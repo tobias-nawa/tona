@@ -9,6 +9,7 @@
 
 #include "backend/env.h"
 #include "backend/metal/device.h"
+#include "backend/metal/matmul.h"
 #include "backend/metal/seq.h"
 #include "backend/metal/weights.h"
 #include "backend/ple_stats.h"
@@ -58,15 +59,6 @@ struct Scratch {
     Buf tscore, bits;                                  // prefill: indexer scores and block bitmaps per token
     Buf ple_stage;                                     // the n-gram rows of the pass, copied from the mapping
     Buf glist;                                         // the experts the pass uses (moe_group), for mvg
-};
-
-// Routed experts of a mat-vec: one slot per chosen expert (expert ids[s]), slot s reads input s / xdiv
-struct Slots {
-    uint32_t n = 1;
-    Buf ids;
-    uint32_t xstride = 0, xdiv = 1;
-    bool grouped = false;  // moe_group ran: experts grouped (mvg); else one slot per expert (one token)
-    Buf tab;               // the arena's offset table of the matrix (kernels/moe_table.metal); nil: expert * bytes
 };
 
 // Inputs of the DeltaNet recurrence of nb tokens: qkv [nb][ch], alpha and beta [nb][v heads]
@@ -155,9 +147,8 @@ public:
 
 private:
     void mv(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, int nb);
-    bool use_mma(const Mat& w, int nb) const;
-    int mv_chunk(int n) const;
     void mv_experts(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, const Slots& sl);
+    MvConfig mv_config() const;
     void norm_rows(Dispatch& d, const Buf& w, uint32_t rows, uint32_t w_rows, const Buf& xn);
     void hc_mix(Dispatch& d, const GatedResidual& gr, bool inject, int nb);
     struct HcOut {
