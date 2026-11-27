@@ -108,6 +108,12 @@ struct AttnParams {
     float scale;
 };
 
+// Decode attention over all cached positions (kernels/dense.metal): parts per head in the part buffer
+struct AttnDParams {
+    uint nh, nkv, hd, ncells, parts;
+    float scale;
+};
+
 struct RouteParams {
     uint n_expert, n_used;
 };

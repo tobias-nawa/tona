@@ -7,6 +7,8 @@
 #endif
 #if TONA_HAVE_METAL
 #include "backend/metal/metal.h"
+#include "model/qwen35moe.h"
+#include "model/qwen4exp.h"
 #endif
 
 namespace tona::backend {
@@ -47,11 +49,14 @@ inline void register_builtin() {
                    builtin::make_reference});
 #endif
 #if TONA_HAVE_METAL
-    registry::add(
-        {"metal",
-         metal::probe,
-         {{ArchId::Qwen4Exp, registry::QuantSet(metal::weight_types()), registry::Tier::Experimental}},
-         [](const ModelBase& m, const CreateOptions& o) { return metal::create(model_as<Qwen4ExpModel>(m), o); }});
+    registry::add({"metal",
+                   metal::probe,
+                   {{ArchId::Qwen4Exp, registry::QuantSet(metal::weight_types()), registry::Tier::Experimental},
+                    {ArchId::Qwen35Moe, registry::QuantSet(metal::weight_types()), registry::Tier::Experimental}},
+                   [](const ModelBase& m, const CreateOptions& o) -> std::unique_ptr<Backend> {
+                       if (m.arch() == ArchId::Qwen35Moe) return metal::create(model_as<Qwen35MoeModel>(m), o);
+                       return metal::create(model_as<Qwen4ExpModel>(m), o);
+                   }});
 #endif
 }
 

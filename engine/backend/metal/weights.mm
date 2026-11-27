@@ -33,6 +33,8 @@ Weights::Weights(Device& dev, const Qwen4ExpModel& m) : dev_(dev) {
     add(m.gguf(), arena_ ? arena_->tensor_names() : std::vector<std::string>{});
 }
 
+Weights::Weights(Device& dev, const Gguf& g) : dev_(dev) { add(g); }
+
 namespace {
 
 // Probe TONA_METAL_WINDOW_MB: smaller buffers, so that a command buffer binds only the pieces its layers read (a model

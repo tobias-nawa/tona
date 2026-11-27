@@ -20,4 +20,5 @@ using namespace metal;
 #include "moe.metal"
 #include "ple.metal"
 #include "mtp_pick.metal"
+#include "dense.metal"
 // clang-format on

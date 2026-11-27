@@ -1,0 +1,77 @@
+// Kernels of the models with one residual stream and full-context attention (qwen35moe, arch/qwen35moe): the plain
+// residual add, the DeltaNet readout with a silu gate, and decode attention over every cached position.
+
+// R[i] += y[i]
+kernel void add_rows(device float* R [[buffer(0)]], device const float* y [[buffer(1)]], constant uint& n [[buffer(2)]],
+                     uint i [[thread_position_in_grid]]) {
+    if (i < n) R[i] += y[i];
+}
+
+// dn_out with the silu gate of Qwen3.5 (z * sigmoid(z)) instead of the Coder's sigmoid(z) (cpu/ref_blocks.cpp, OutGate)
+kernel void dn_out_silu(device float* o [[buffer(0)]], device const float* z [[buffer(1)]],
+                        device const float* w [[buffer(2)]], constant DnParams& P [[buffer(3)]],
+                        uint head [[threadgroup_position_in_grid]], uint tid [[thread_index_in_threadgroup]],
+                        uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
+    threadgroup float tmp[8];
+    device float* oh = o + head * 128;
+    const float v = tid < 128 ? oh[tid] : 0.f;
+    const float ss = tg_sum(v * v, tmp, tid, sg, lane);
+    const float scale = 1.0f / sqrt(ss / 128.0f + P.eps);
+    if (tid < 128) {
+        const float g = z[head * 128 + tid];
+        oh[tid] = v * scale * w[tid] * (g / (1.0f + exp(-g)));
+    }
+}
+
+// Decode attention over the positions 0 .. ncells - 1 (all cached), split as attend_part: threadgroup (part p, Q head
+// h) takes positions p * ATTN_PART ... and writes [hd | max | sum] to part[h][p] (stride P.parts). The split depends on
+// the position alone, never on the width of the pass.
+kernel void attend_dpart(device const float* q [[buffer(0)]], device const float* kc [[buffer(1)]],
+                         device const float* vc [[buffer(2)]], device float* part [[buffer(3)]],
+                         constant AttnDParams& P [[buffer(4)]], uint2 tg [[threadgroup_position_in_grid]],
+                         uint tid [[thread_index_in_threadgroup]], uint sg [[simdgroup_index_in_threadgroup]],
+                         uint lane [[thread_index_in_simdgroup]]) {
+    threadgroup float tmp[8];
+    threadgroup float sc[ATTN_PART];
+    const uint h = tg.y, c0 = tg.x * ATTN_PART, n = min(ATTN_PART, P.ncells - c0);
+    const uint kvh = h / (P.nh / P.nkv);
+    device const float4* qh = (device const float4*)(q + h * 2 * P.hd);
+    for (uint c = sg; c < n; c += 8) {
+        device const float4* k = (device const float4*)(kc + (ulong(c0 + c) * P.nkv + kvh) * P.hd);
+        float d = 0.f;
+        for (uint i = lane; i < P.hd / 4; i += 32) d += dot(qh[i], k[i]);
+        d = simd_sum(d);
+        if (lane == 0) sc[c] = d * P.scale;
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    const float mx = tg_max(tid < n ? sc[tid] : -INFINITY, tmp, sg, lane);
+    const float e = tid < n ? exp(sc[tid] - mx) : 0.f;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if (tid < n) sc[tid] = e;
+    const float sum = tg_sum(e, tmp, tid, sg, lane);
+    device float* out = part + (ulong(h) * P.parts + tg.x) * (P.hd + 2);
+    for (uint i = tid; i < P.hd; i += 256) {
+        float acc = 0.f;
+        for (uint c = 0; c < n; ++c) acc += sc[c] * vc[(ulong(c0 + c) * P.nkv + kvh) * P.hd + i];
+        out[i] = acc;
+    }
+    if (tid == 0) out[P.hd] = mx, out[P.hd + 1] = sum;
+}
+
+// The parts of Q head h in part order, scaled to the common maximum, times sigmoid(gate)
+kernel void attend_djoin(device const float* q [[buffer(0)]], device const float* part [[buffer(1)]],
+                         device float* o [[buffer(2)]], constant AttnDParams& P [[buffer(3)]],
+                         uint h [[threadgroup_position_in_grid]], uint tid [[thread_index_in_threadgroup]]) {
+    const uint parts = (P.ncells + ATTN_PART - 1) / ATTN_PART;
+    device const float* ph = part + ulong(h) * P.parts * (P.hd + 2);
+    float mx = -INFINITY;
+    for (uint p = 0; p < parts; ++p) mx = max(mx, ph[p * (P.hd + 2) + P.hd]);
+    float sum = 0.f;
+    for (uint p = 0; p < parts; ++p) sum += exp(ph[p * (P.hd + 2) + P.hd] - mx) * ph[p * (P.hd + 2) + P.hd + 1];
+    device const float* gate = q + h * 2 * P.hd + P.hd;
+    for (uint i = tid; i < P.hd; i += 256) {
+        float acc = 0.f;
+        for (uint p = 0; p < parts; ++p) acc += exp(ph[p * (P.hd + 2) + P.hd] - mx) * ph[p * (P.hd + 2) + i];
+        o[h * P.hd + i] = acc / sum * sigmoidf(gate[i]);
+    }
+}

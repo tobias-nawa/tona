@@ -1,0 +1,100 @@
+// One forward pass of nb tokens of one qwen35moe sequence (Ornith 1.5 35B-A3B), encoded into a command buffer: one
+// residual stream; per layer a norm, gated DeltaNet or gated attention over every cached position, the residual add,
+// a norm, the routed MoE with its gated shared expert and the residual add. The order of operations follows
+// engine/cpu/ref_qwen35moe.cpp Qwen35MoeOracle::step. The products go through matmul.h, so every pass width gives
+// bit-identical logits as on the Coder's path (pass.h).
+#pragma once
+#include <cstdint>
+#include <functional>
+#include <vector>
+
+#include "backend/metal/device.h"
+#include "backend/metal/matmul.h"
+#include "backend/metal/weights.h"
+#include "model/qwen35moe.h"
+
+namespace tona::metal::q35 {
+
+constexpr int BMAX = 8;  // tokens of a decode pass (backend::BMAX)
+// Prefill attention tokens per dispatch, each slice its own command buffer (the Coder's ATTN_SLICE, pass.h)
+constexpr uint32_t ATTN_SLICE = 512;
+
+// The recurrent part of a sequence: per DeltaNet layer its state [v heads][128][128] and conv window
+struct Recurrent {
+    std::vector<Buf> state, win;
+};
+
+// One slot: the recurrent part live, before the last pass of more than one token (backup) and at the save point;
+// the inputs of the last decode pass's recurrence (commit(m < nb) replays them); K and V per attention layer
+struct State {
+    Recurrent live, backup, saved;
+    std::vector<Buf> keep_qkv, keep_alpha, keep_beta;
+    std::vector<Buf> kv_k, kv_v;  // [max_ctx + 8][kv heads][head dim]
+};
+
+struct PassIn {
+    const int32_t* tokens = nullptr;
+    int nb = 1;
+    int64_t pos = 0;       // position of tokens[0]
+    Buf logits;            // [nb][vocab]; no buffer: the LM head is skipped
+    bool prefill = false;  // GEMMs and tiled attention; nb up to the chunk
+};
+
+class Pass {
+public:
+    // cap: most tokens of one pass (BMAX for decode, the prefill chunk)
+    Pass(Device& dev, Weights& w, const Qwen35MoeModel& m, int64_t max_ctx, int cap);
+    State make_state();
+    void begin(id<MTLComputeCommandEncoder> enc, const PassIn& in);
+    void layer(id<MTLComputeCommandEncoder> enc, State& st, const PassIn& in, uint32_t l);
+    void finish(id<MTLComputeCommandEncoder> enc, const PassIn& in);
+    // LM head of tokens [t0, t0 + n) of the last pass after finish (the final norm ran), into logits [n][vocab]
+    void head(id<MTLComputeCommandEncoder> enc, int t0, int n, const Buf& logits);
+    // After the backup was copied back: the DeltaNet recurrence of the first m tokens of the last pass again
+    void replay_dn(id<MTLComputeCommandEncoder> enc, State& st, int m);
+    uint32_t layers() const { return h_.n_layer; }
+    int cap() const { return cap_; }
+    uint32_t router_nans() const { return (uint32_t)nan_.i32()[0]; }
+    // Called before each long part ("attend" slice, "experts") of a prefill: returns the encoder to go on with
+    std::function<id<MTLComputeCommandEncoder>(const char*)> split;
+
+private:
+    struct DnIn {
+        Buf qkv, alpha, beta;
+        int nb = 0;
+    };
+    MvConfig mv_config() const;
+    void mv(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, int nb);
+    void norm(Dispatch& d, T w, const Buf& out, int nb);
+    void add(Dispatch& d, int nb);
+    void deltanet(Dispatch& d, const Qwen35Layer& L, int i, State& st, int nb);
+    void dn_recur(Dispatch& d, const DeltaNetWeights& w, int i, Recurrent& r, const DnIn& in);
+    void attention(Dispatch& d, const Qwen35Layer& L, int i, State& st, const PassIn& in);
+    void attend_decode(Dispatch& d, int i, State& st, const PassIn& in);
+    void attend_prefill(Dispatch& d, int i, State& st, const PassIn& in);
+    void moe(Dispatch& d, const MoeWeights& w, int nb);
+    void shared_expert(Dispatch& d, const MoeWeights& w, int nb);
+    void write_positions(int64_t pos, int nb);
+    void part(Dispatch& d, const char* name) {
+        if (split) d.enc = split(name);
+    }
+
+    Device& dev_;
+    Weights& w_;
+    const Qwen35MoeModel& m_;
+    const Qwen35Hparams& h_;
+    int64_t max_ctx_;
+    int cap_;
+    bool gemm_ = false;               // the pass being encoded is a prefill
+    MvConfig mvc_;                    // the switches of the Coder's path (pass.h), read once
+    std::vector<int> slot_of_layer_;  // index into the DeltaNet or the attention buffers of a State
+    // Scratch [cap][...] per token
+    Buf R_, xn_, y_, qkv_, z_, alpha_, beta_, conv_, o_, qfull_;
+    Buf rlogits_, ids_, ew_, g_, u_, eout_, sg_, su_, so_, gd_;
+    Buf tok_, cs_pos_, nan_, goff_, perm_, glist_;
+    Buf attn_part_;  // decode attention: [head][part][hd | max | sum]
+    Buf bits_;       // prefill attention: every block selected (dense causal attention through attend_t)
+    uint32_t parts_cap_ = 0;
+};
+
+}  // namespace tona::metal::q35

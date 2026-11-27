@@ -18,7 +18,6 @@
 #include "backend/builtin.h"
 #include "backend/registry.h"
 #include "model/model_registry.h"
-#include "model/qwen4exp.h"
 #include "model/tokenizer.h"
 
 namespace {
@@ -114,8 +113,8 @@ int run(int argc, char** argv) {
     const Options o = parse(argc, argv);
     check(o);
     tona::backend::register_builtin();
-    const auto model_ptr = tona::load_model_as<tona::Qwen4ExpModel>(o.model);
-    const tona::Qwen4ExpModel& model = *model_ptr;
+    const auto model_ptr = tona::load_model(o.model);
+    const tona::ModelBase& model = *model_ptr;
     const tona::Tokenizer tok(model.gguf());
     tona::backend::CreateOptions co;
     co.max_ctx = o.ctx;
@@ -123,7 +122,7 @@ int run(int argc, char** argv) {
     const size_t eq = o.env.find('=');
     setenv(o.env.substr(0, eq).c_str(), o.env.substr(eq + 1).c_str(), 1);  // read when B's passes are built
     auto b = tona::backend::registry::create("auto", model, co);
-    const size_t vocab = model.hp().vocab;
+    const size_t vocab = model.moe_shape().vocab;
     std::fprintf(stderr, "A %s, B %s with %s, passes of %d\n", a->info().name.c_str(), b->info().name.c_str(),
                  o.env.c_str(), o.width);
     for (size_t k = 0; k < o.texts.size(); k++) {
