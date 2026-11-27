@@ -54,8 +54,11 @@ Pass::Pass(Device& dev, Weights& w, const NemotronHMoeModel& m, int64_t max_ctx,
     mixed_ = per_token(h.latent), su_ = per_token(h.shexp_ff), so_ = per_token(d);
     tok_ = per_token(1), nan_ = dev.floats(1);
     goff_ = dev.floats(experts + 1), perm_ = per_token(used), glist_ = per_token(used);
+    attn_group_ = attn_group_from_env();
     parts_cap_ = (uint32_t)ceil_div(max_ctx, ATTN_PART);
-    attn_part_ = dev.floats((uint64_t)h.n_head * parts_cap_ * (h.head_dim + 2));
+    // The old kernel's parts of one token, or ATTN_GPARTS per token of a pass for attend_gpart
+    attn_part_ = dev.floats((uint64_t)h.n_head * std::max<uint64_t>(parts_cap_, (uint64_t)BMAX * ATTN_GPARTS) *
+                            (h.head_dim + 2));
     int n_ssm = 0, n_attn = 0;
     for (const NemotronLayer& L : m.layers())
         slot_of_layer_.push_back(L.kind == BoltBlockKind::Attention ? n_attn++

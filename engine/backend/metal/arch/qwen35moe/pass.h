@@ -118,8 +118,10 @@ private:
     Buf R_, xn_, y_, qkv_, z_, alpha_, beta_, conv_, o_, qfull_;
     Buf rlogits_, ids_, ew_, g_, u_, eout_, sg_, su_, so_, gd_;
     Buf tok_, cs_pos_, nan_, goff_, perm_, glist_;
-    Buf attn_part_;  // decode attention: [head][part][hd | max | sum]
-    Buf bits_;       // prefill attention: every block selected (dense causal attention through attend_t)
+    // Decode attention: [token][head][part][hd | max | sum]; TONA_METAL_ATTN_GROUP (backend/metal/pass.h)
+    Buf attn_part_;
+    bool attn_group_ = true;
+    Buf bits_;  // prefill attention: every block selected (dense causal attention through attend_t)
     uint32_t parts_cap_ = 0;
     int mtp_kv_ = -1;  // attention slot of the MTP layer; -1: none
     MtpBufs mb_;

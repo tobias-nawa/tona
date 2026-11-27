@@ -25,6 +25,9 @@ constexpr int MV_BMAX = 4;  // tokens per f32 mat-vec dispatch with TONA_METAL_M
 // server (2026-11-12-mac-mma-server-ab.md); 0 brings the f32 path back, and so does TONA_DETERMINISTIC (every width
 // bit-identical, as the reference drops its wide kernel). Read by the pass and by the pass costs, which must agree.
 inline bool mma_from_env() { return !env::flag("TONA_DETERMINISTIC") && env::integer("TONA_METAL_MMA", 1) != 0; }
+// TONA_METAL_ATTN_GROUP=0: the dense decode attention of Ornith and Bolt per (part, Q head) and token (attend_dpart)
+// instead of per (part, KV head) for the whole pass (attend_gpart); same parts, for the A/B and the bit-exact check
+inline bool attn_group_from_env() { return env::integer("TONA_METAL_ATTN_GROUP", 1) != 0; }
 // TONA_METAL_MMA_WIDE: up to 8 tokens per MMA dispatch (W5 to W8 in one) instead of chunks of 4 plus an f32 rest. On
 // by default: W8 rows bit-equal to the 4-token chunks, decode +2.6 % code, +1.2 % text in the server
 // (research/measurements/2026-11-13-mac-mma-wide-server-ab.md); 0 brings the 4-token chunks back.

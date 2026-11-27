@@ -65,6 +65,12 @@ void Pass::attention(Dispatch& d, const NemotronLayer& L, int i, State& st, cons
             d.run("attend_flat", {q_, st.kv_k[i], st.kv_v[i], o_}, p, MTLSizeMake(std::min(ATTN_SLICE, nb - t), nkv, 1),
                   n1(32 * (nh / nkv)));
         }
+    } else if (attn_group_) {
+        // All tokens and Q heads of a KV head per part (kernels/attend_group.metal)
+        const AttnGParams p{nh, nkv, hd, (uint32_t)(in.pos + 1), ATTN_GPARTS, nb, nq, scale};
+        d.run("attend_gpart_plain", {q_, st.kv_k[i], st.kv_v[i], attn_part_}, p,
+              MTLSizeMake(attn_gparts_of(p), nkv, nb), n1(32ull * (nh / nkv)));
+        d.run("attend_gjoin_plain", {q_, attn_part_, o_}, p, MTLSizeMake(nh, nb, 1), n1(256));
     } else {
         // Per token over its positions 0 .. pos + t, split into parts of ATTN_PART (kernels/dense.metal)
         for (uint32_t t = 0; t < nb; t++) {

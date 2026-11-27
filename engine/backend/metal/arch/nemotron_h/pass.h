@@ -88,7 +88,9 @@ private:
     Buf R_, xn_, y_, zx_, xbc_, ys_, q_, o_;
     Buf rlogits_, ids_, ew_, lat_, u_, eout_, mixed_, su_, so_;
     Buf tok_, nan_, goff_, perm_, glist_;
-    Buf attn_part_;  // decode attention: [head][part][hd | max | sum]
+    // Decode attention: [token][head][part][hd | max | sum]; TONA_METAL_ATTN_GROUP (backend/metal/pass.h)
+    Buf attn_part_;
+    bool attn_group_ = true;
     uint32_t parts_cap_ = 0;
 };
 

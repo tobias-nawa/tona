@@ -47,8 +47,11 @@ Pass::Pass(Device& dev, Weights& w, const Qwen35MoeModel& m, int64_t max_ctx, in
     sg_ = per_token(h.shexp_ff), su_ = per_token(h.shexp_ff), so_ = per_token(d), gd_ = per_token(1);
     tok_ = per_token(1), cs_pos_ = per_token(h.rope_dims), nan_ = dev.floats(1);
     goff_ = dev.floats(h.n_expert + 1), perm_ = per_token(used), glist_ = per_token(used);
+    attn_group_ = attn_group_from_env();
     parts_cap_ = (uint32_t)ceil_div(max_ctx, ATTN_PART);
-    attn_part_ = dev.floats((uint64_t)h.n_head * parts_cap_ * (h.head_dim + 2));
+    // The old kernel's parts of one token, or ATTN_GPARTS per token of a pass for attend_gpart
+    attn_part_ = dev.floats((uint64_t)h.n_head * std::max<uint64_t>(parts_cap_, (uint64_t)BMAX * ATTN_GPARTS) *
+                            (h.head_dim + 2));
     bits_ = dev.floats(max_ctx / DENSE_BLOCK / 32 + 2);
     std::memset(bits_.b.contents, 0xff, bits_.b.length);
     int n_dn = 0, n_attn = 0;
@@ -214,6 +217,14 @@ void Pass::attention_kv(Dispatch& d, const GatedAttentionWeights& w, int i, Stat
 // Per token over its positions 0 .. pos + t, split into parts of ATTN_PART (flash-decoding, as attend_part)
 void Pass::attend_decode(Dispatch& d, int i, State& st, const PassIn& in) {
     const uint32_t hd = h_.head_dim, nq = h_.n_head * hd;
+    if (attn_group_) {  // all tokens and Q heads of a KV head per part (kernels/attend_group.metal)
+        const uint32_t c0 = (uint32_t)(in.pos + 1), nb = (uint32_t)in.nb;
+        const AttnGParams p{h_.n_head, h_.n_head_kv, hd, c0, ATTN_GPARTS, nb, 2 * nq, 1.0f / std::sqrt((float)hd)};
+        d.run("attend_gpart", {qfull_, st.kv_k[i], st.kv_v[i], attn_part_}, p,
+              MTLSizeMake(attn_gparts_of(p), h_.n_head_kv, in.nb), n1(32ull * (h_.n_head / h_.n_head_kv)));
+        d.run("attend_gjoin", {qfull_, attn_part_, o_}, p, MTLSizeMake(h_.n_head, in.nb, 1), n1(256));
+        return;
+    }
     for (int t = 0; t < in.nb; t++) {
         const AttnDParams p{
             h_.n_head, h_.n_head_kv, hd, (uint32_t)(in.pos + t + 1), parts_cap_, 1.0f / std::sqrt((float)hd)};
