@@ -4,7 +4,8 @@
 enable_language(OBJCXX)
 add_library(tona_backend_metal STATIC arena.mm arena_cold.mm arena_govern.mm arena_purge.mm backend.mm device.mm keepalive.mm matmul.mm mtp_vocab.mm pass.mm pass_layers.mm pass_mtp.mm profile.mm runner_cold.mm
     runner.mm runner_mtp.mm seq.mm weights.mm
-    arch/qwen35moe/backend.mm arch/qwen35moe/pass.mm arch/qwen35moe/runner.mm
+    arch/qwen35moe/backend.mm arch/qwen35moe/pass.mm arch/qwen35moe/pass_mtp.mm arch/qwen35moe/runner.mm
+    arch/qwen35moe/runner_mtp.mm
     arch/nemotron_h/backend.mm arch/nemotron_h/pass.mm arch/nemotron_h/pass_blocks.mm arch/nemotron_h/runner.mm)
 target_include_directories(tona_backend_metal PUBLIC ${PROJECT_SOURCE_DIR})
 target_compile_options(tona_backend_metal PRIVATE -fobjc-arc)

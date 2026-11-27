@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "backend/env.h"
 #include "backend/host_logits.h"
 #include "backend/nan_guard.h"
 #include "backend/snap_layout.h"
@@ -54,12 +55,14 @@ Layout layout_of(const Qwen35Hparams& h) {
 
 Runner::Runner(Device& dev, Weights& w, const Qwen35MoeModel& m, int64_t max_ctx, int seqs, int chunk)
     : dev_(dev),
-      pass_(dev, w, m, max_ctx, chunk),
+      pass_(dev, w, m, max_ctx, chunk, m.hp().n_mtp > 0 && !env::flag("TONA_NO_MTP")),
       layout_(layout_of(m.hp())),
       max_ctx_(max_ctx),
       vocab_(m.hp().vocab),
-      chunk_(chunk) {
+      chunk_(chunk),
+      m_(m) {
     logits_ = dev.floats((uint64_t)BMAX * backend::SMAX * vocab_);
+    if (m.hp().n_mtp > 0 && !env::flag("TONA_NO_MTP")) mtp_setup(m);
     for (int i = 0; i < seqs; i++) {
         slots_.push_back(std::make_unique<Slot>());
         slots_.back()->st = pass_.make_state();
@@ -77,6 +80,7 @@ void Runner::use(int s) {
 
 // A decode pass is short (tens of ms): one command buffer
 void Runner::run(Slot& s, const int32_t* tok, int nb, const Buf& logits, bool backup) {
+    fw_ = {&s, s.pos, nb};
     @autoreleasepool {
         id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
         if (backup) blit_all(cb, s.st.live, s.st.backup);
@@ -125,6 +129,7 @@ void Runner::commit(int m) {
             [enc endEncoding];
             finish(cb);
         }
+        if (fw_.s == &s) fw_.n = m;
     }
     s.tokens.insert(s.tokens.end(), s.pass.begin(), s.pass.begin() + m);
     s.pos += m;
@@ -166,6 +171,10 @@ void Runner::by_layer(State& st, const PassIn& in) {
 }
 
 void Runner::prefill_chunk(Slot& s, const int32_t* tok, int nb, std::vector<float>* nll, size_t at, int64_t total) {
+    // The target's h before the chunk for its first MTP entry, before the chunk overwrites the residual
+    std::vector<float> h0;
+    if (const float* h = has_mtp() ? trunk_h(s, s.pos - 1) : nullptr) h0.assign(h, h + m_.hp().d);
+    fw_ = {&s, s.pos, nb};
     @autoreleasepool {
         by_layer(s.st, PassIn{tok, nb, s.pos, Buf{}, true});
     }
@@ -178,6 +187,7 @@ void Runner::prefill_chunk(Slot& s, const int32_t* tok, int nb, std::vector<floa
         const int k = (int)std::min<int64_t>({NLL_ROWS, nb - t0, total - 1 - (int64_t)at - t0});
         nll_of(tok + t0 + 1, t0, k, nll->data() + at + t0);  // tok runs on past the chunk to the end of the prompt
     }
+    if (has_mtp()) mtp_prefill(s, tok, nb, h0.empty() ? nullptr : h0.data());  // after nll_of: both use xn_
 }
 
 void Runner::nll_of(const int32_t* next, int t0, int n, float* out) {
@@ -215,6 +225,7 @@ void Runner::reset() {
     s.tokens.clear(), s.pass.clear(), s.snap_tokens.clear();
     s.pos = s.snap_pos = 0;
     s.snap = false;
+    s.mtp.on_reset(), s.mtp.nb = 0, fw_.n = 0;
 }
 
 // The save point keeps only the recurrent part: K and V rows before the position are never written again
@@ -231,6 +242,7 @@ void Runner::load_state() {
         throw std::runtime_error("Metal backend: load_state without a save point or before commit");
     copy(s.st.saved, s.st.live);
     s.pos = s.snap_pos, s.tokens = s.snap_tokens;
+    s.mtp.valid = std::min(s.mtp.valid, s.pos), s.mtp.nb = 0, s.mtp.scan = 0, fw_.n = 0;
 }
 
 // The save point's recurrent part and the first pos rows of K and V of every attention layer into RAM

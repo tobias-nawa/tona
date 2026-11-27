@@ -29,7 +29,7 @@ constexpr uint32_t DENSE_BLOCK = 8;
 
 }  // namespace
 
-Pass::Pass(Device& dev, Weights& w, const Qwen35MoeModel& m, int64_t max_ctx, int cap)
+Pass::Pass(Device& dev, Weights& w, const Qwen35MoeModel& m, int64_t max_ctx, int cap, bool mtp)
     : dev_(dev), w_(w), m_(m), h_(m.hp()), max_ctx_(max_ctx), cap_(std::max(cap, BMAX)) {
     const Qwen35Hparams& h = h_;
     check_shapes(h);
@@ -53,6 +53,9 @@ Pass::Pass(Device& dev, Weights& w, const Qwen35MoeModel& m, int64_t max_ctx, in
     std::memset(bits_.b.contents, 0xff, bits_.b.length);
     int n_dn = 0, n_attn = 0;
     for (uint32_t l = 0; l < h.n_layer; l++) slot_of_layer_.push_back(h.is_attn(l) ? n_attn++ : n_dn++);
+    if (!mtp) return;
+    mtp_kv_ = n_attn;
+    mb_.e = per_token(d), mb_.hin = per_token(d), mb_.x = per_token(2 * d), mb_.R = per_token(d);
 }
 
 State Pass::make_state() {
@@ -74,6 +77,10 @@ State Pass::make_state() {
         s.keep_qkv.push_back(dev_.floats((uint64_t)BMAX * ch));
         s.keep_alpha.push_back(dev_.floats((uint64_t)BMAX * h.dn_v_heads));
         s.keep_beta.push_back(dev_.floats((uint64_t)BMAX * h.dn_v_heads));
+    }
+    if (mtp_kv_ >= 0) {
+        s.kv_k.push_back(dev_.floats((max_ctx_ + 8) * nkv));
+        s.kv_v.push_back(dev_.floats((max_ctx_ + 8) * nkv));
     }
     return s;
 }
@@ -181,12 +188,8 @@ void Pass::replay_dn(id<MTLComputeCommandEncoder> enc, State& st, int m) {
 // K and V of the nb tokens join the cache first, then Q with its gate attends over every position up to its own
 void Pass::attention(Dispatch& d, const Qwen35Layer& L, int i, State& st, const PassIn& in) {
     const GatedAttentionWeights& w = L.attn;
-    const uint32_t hd = h_.head_dim, nkv = h_.n_head_kv, nq = h_.n_head * hd, nb = in.nb;
-    const uint64_t at = (uint64_t)in.pos * nkv * hd * 4;
-    mv(d, w_.mat(w.k), xn_, st.kv_k[i].at(at), nb);
-    d.run("norm_rope", {st.kv_k[i].at(at), w_.vec(w.k_norm), cs_pos_},
-          NormRopeParams{hd, hd, h_.rope_dims, nkv, nkv * hd, h_.rms_eps}, n1((uint64_t)nkv * nb), n1(256));
-    mv(d, w_.mat(w.v), xn_, st.kv_v[i].at(at), nb);
+    const uint32_t hd = h_.head_dim, nq = h_.n_head * hd, nb = in.nb;
+    attention_kv(d, w, i, st, in);
     mv(d, w_.mat(w.q), xn_, qfull_, nb);
     d.run("norm_rope", {qfull_, w_.vec(w.q_norm), cs_pos_},
           NormRopeParams{hd, 2 * hd, h_.rope_dims, h_.n_head, 2 * nq, h_.rms_eps}, n1((uint64_t)h_.n_head * nb),
@@ -197,6 +200,15 @@ void Pass::attention(Dispatch& d, const Qwen35Layer& L, int i, State& st, const 
     else
         attend_decode(d, i, st, in);
     mv(d, w_.mat(w.o), o_, y_, nb);
+}
+
+void Pass::attention_kv(Dispatch& d, const GatedAttentionWeights& w, int i, State& st, const PassIn& in) {
+    const uint32_t hd = h_.head_dim, nkv = h_.n_head_kv, nb = in.nb;
+    const uint64_t at = (uint64_t)in.pos * nkv * hd * 4;
+    mv(d, w_.mat(w.k), xn_, st.kv_k[i].at(at), nb);
+    d.run("norm_rope", {st.kv_k[i].at(at), w_.vec(w.k_norm), cs_pos_},
+          NormRopeParams{hd, hd, h_.rope_dims, nkv, nkv * hd, h_.rms_eps}, n1((uint64_t)nkv * nb), n1(256));
+    mv(d, w_.mat(w.v), xn_, st.kv_v[i].at(at), nb);
 }
 
 // Per token over its positions 0 .. pos + t, split into parts of ATTN_PART (flash-decoding, as attend_part)

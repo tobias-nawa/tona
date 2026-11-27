@@ -6,6 +6,8 @@
 
 #include "backend/backend.h"
 #include "backend/metal/arch/qwen35moe/pass.h"
+#include "backend/metal/mtp_vocab.h"
+#include "backend/mtp_track.h"
 
 namespace tona::metal::q35 {
 
@@ -14,6 +16,9 @@ struct Slot {
     std::vector<int32_t> tokens, pass, snap_tokens;  // accepted, of the pass awaiting commit, of the save point
     int64_t pos = 0, snap_pos = 0;
     bool snap = false;
+    // MTP layer (backend/mtp_track.h, as the Coder's Slot): its last h (hout) and the target's h at mtp.hlast_pos
+    backend::MtpTrack mtp;
+    std::vector<float> hout, hlast;
 };
 
 // Bytes of one slot's layout, for stashes
@@ -48,6 +53,15 @@ public:
     const Layout& layout() const { return layout_; }
     uint64_t router_nans() const { return nans_; }
 
+    // MTP layer (runner_mtp.mm), semantics of backend::Backend; TONA_NO_MTP=1 leaves it out as the reference does
+    bool has_mtp() const { return mvocab_ != nullptr; }
+    backend::MtpPick mtp_fill(int32_t next);
+    backend::MtpPick mtp_step(int32_t tok);
+    const float* mtp_logits() const { return pass_.mtp_bufs().logits.f32(); }
+    const MtpVocab& mtp_vocab() const { return *mvocab_; }
+    int64_t mtp_passes() const { return mtp_passes_; }
+    int64_t mtp_stale() const { return mtp_stale_; }
+
 private:
     void run(Slot& s, const int32_t* tok, int nb, const Buf& logits, bool backup);
     void prefill_chunk(Slot& s, const int32_t* tok, int nb, std::vector<float>* nll, size_t at, int64_t total);
@@ -55,6 +69,13 @@ private:
     void nll_of(const int32_t* next, int t0, int n, float* out);
     void copy(const Recurrent& from, Recurrent& to);
     void check_idle(const char* what) const;
+    void mtp_setup(const Qwen35MoeModel& m);
+    // The target's h at position q, or nullptr (counted as stale with count)
+    const float* trunk_h(const Slot& s, int64_t q, bool count = true);
+    void mtp_pass(Slot& s, const int32_t* toks, const float* const* hs, const MtpIn& in);
+    void mtp_catch_up(Slot& s, int64_t end_pos, int32_t next);
+    void mtp_prefill(Slot& s, const int32_t* tok, int nb, const float* h0);
+    backend::MtpPick mtp_pick() const;
 
     Device& dev_;
     Pass pass_;
@@ -66,6 +87,14 @@ private:
     std::vector<std::unique_ptr<Slot>> slots_;
     int cur_ = 0;
     uint64_t nans_ = 0;
+    const Qwen35MoeModel& m_;
+    std::unique_ptr<MtpVocab> mvocab_;
+    struct {
+        const Slot* s = nullptr;
+        int64_t pos = 0;
+        int n = 0;
+    } fw_;  // the rows of the target's residual after the last pass: its h at [pos, pos + n) of slot s
+    int64_t mtp_passes_ = 0, mtp_stale_ = 0;
 };
 
 }  // namespace tona::metal::q35

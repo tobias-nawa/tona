@@ -34,6 +34,7 @@
 #include "backend/registry.h"
 #include "cpu/ref.h"
 #include "model/model_registry.h"
+#include "model/qwen35moe.h"
 #include "model/qwen4exp.h"
 #include "model/tokenizer.h"
 #include "tools/tona_check_mtp.h"
@@ -303,6 +304,24 @@ int prefill_check(tona::backend::Backend& be, const Trace& tr, unsigned seed, si
     return differ == 0 ? 0 : 1;
 }
 
+// --mtp: the MTP head instead of the trunk (tools/tona_check_mtp.h)
+int run_mtp(const Options& o, const tona::ModelBase& model, const tona::Tokenizer& tok,
+            tona::backend::CreateOptions co) {
+    if (o.dump.empty() && o.golden.empty()) throw std::invalid_argument("--mtp needs --dump or --golden");
+    const tona::check::MtpOptions mo{o.prompt, o.n_gen, o.mtp_steps, 8, o.dump, o.golden, 0.1, o.mtp_prompt};
+    if (o.mtp == "embedded") {  // the MTP layer inside the model file (Ornith)
+        if (model.mtp_source() != tona::MtpSource::EmbeddedInModel)
+            throw std::invalid_argument("--mtp embedded: the model file has no MTP layer");
+        auto be = tona::backend::registry::create(o.backend, model, co);
+        return tona::check::mtp_check(*be, tok, mo, tona::model_as<tona::Qwen35MoeModel>(model).hp().vocab);
+    }
+    const tona::Qwen4ExpModel& coder = tona::model_as<tona::Qwen4ExpModel>(model);  // the MTP file is the Coder's
+    const tona::MtpHead head(o.mtp, coder.hp());
+    co.mtp = &head;
+    auto be = tona::backend::registry::create(o.backend, model, co);
+    return tona::check::mtp_check(*be, tok, mo, coder.hp().vocab);
+}
+
 int run(int argc, char** argv) {
     const Options o = parse(argc, argv);
     tona::backend::register_builtin();
@@ -311,15 +330,7 @@ int run(int argc, char** argv) {
     const tona::Tokenizer tok(model.gguf());
     tona::backend::CreateOptions co;
     co.max_ctx = o.ctx;
-    if (!o.mtp.empty()) {
-        if (o.dump.empty() && o.golden.empty()) throw std::invalid_argument("--mtp needs --dump or --golden");
-        const tona::Qwen4ExpModel& coder = tona::model_as<tona::Qwen4ExpModel>(model);  // the MTP file is the Coder's
-        const tona::MtpHead head(o.mtp, coder.hp());
-        co.mtp = &head;
-        auto be = tona::backend::registry::create(o.backend, model, co);
-        const tona::check::MtpOptions mo{o.prompt, o.n_gen, o.mtp_steps, 8, o.dump, o.golden, 0.1, o.mtp_prompt};
-        return tona::check::mtp_check(*be, tok, mo, coder.hp().vocab);
-    }
+    if (!o.mtp.empty()) return run_mtp(o, model, tok, co);
     auto be = tona::backend::registry::create(o.backend, model, co);
     // Its own mapping: the reference backend unmaps the model file once the weights are on the GPU
     const auto ref_model = tona::load_model(o.model);

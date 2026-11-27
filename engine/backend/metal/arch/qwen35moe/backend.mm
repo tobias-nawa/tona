@@ -1,5 +1,5 @@
 // The Backend of qwen35moe (Ornith) on Metal: passes of up to BMAX tokens, TONA_SEQS slots, save points and stashes,
-// prefill in chunks. Not yet: the MTP layer inside the model file and DFlash (both throw or report none, as the
+// prefill in chunks, the MTP layer inside the model file (TONA_NO_MTP=1 leaves it out). Not yet: DFlash (throws, as the
 // interface allows, docs/backends/README.md#interface-contract).
 #include <algorithm>
 #include <stdexcept>
@@ -29,6 +29,22 @@ std::string device_name(id<MTLDevice> dev) {
 int seqs_from_env() { return (int)std::clamp<int64_t>(env::integer("TONA_SEQS", 1), 1, backend::SMAX); }
 int chunk_from_env() { return (int)std::clamp<int64_t>(env::integer("TONA_PREFILL_CHUNK", 2048) / 32 * 32, 0, 4096); }
 
+// Pass costs of Ornith Q4_K_M on the M1 Max at a 3,500-token depth, medians of 3 rounds (tona-bench --mtp embedded,
+// research/measurements/2026-11-27-mac-ornith-mtp.md); the fill is its value at width 3 (2.1 to 5.3 ms over the
+// widths), as the Coder's table takes it. Across conversations the slots run one after the other, so the pass of N
+// tokens is taken as one of width N, as on the Coder's path.
+const backend::PassCosts& ornith_pass_costs() {
+    static const backend::PassCosts c = [] {
+        const double ms[backend::BMAX + 1] = {0, 25.9, 40.4, 51.3, 62.5, 74.1, 89.2, 100.9, 110.8};
+        backend::PassCosts p;
+        std::copy(ms, ms + backend::BMAX + 1, p.pass);
+        std::copy(ms, ms + backend::BMAX + 1, p.multi);
+        p.step = 1.56, p.fill = 3.1;
+        return p;
+    }();
+    return c;
+}
+
 class Qwen35Backend final : public backend::Backend {
 public:
     Qwen35Backend(const Qwen35MoeModel& m, const backend::CreateOptions& o)
@@ -41,7 +57,9 @@ public:
         dev_.keepalive_reads(w_.buffers());
         info_.name = device_name(dev_.dev());
         info_.vram_bytes = w_.mapped_bytes() + dev_.allocated();
-        info_.kv_bytes = run_.seqs() * (3 * run_.layout().recurrent + max_ctx_ * run_.layout().kv_row());
+        // The MTP layer's K and V are one more attention layer per slot
+        const uint64_t kv_row = run_.layout().kv_row() + (run_.has_mtp() ? 2 * run_.layout().kv : 0);
+        info_.kv_bytes = run_.seqs() * (3 * run_.layout().recurrent + max_ctx_ * kv_row);
     }
 
     backend::Info info() const override { return info_; }
@@ -99,16 +117,29 @@ public:
     void draft(int, const float*, int) override { unsupported("the DFlash drafter"); }
     const float* draft_logits() const override { return nullptr; }
     const float* draft_gate() const override { return nullptr; }
-    bool has_mtp() const override { return false; }
-    backend::MtpPick mtp_fill(int32_t) override { unsupported("the MTP layer"); }
-    backend::MtpPick mtp_step(int32_t) override { unsupported("the MTP layer"); }
-    void mtp_step_multi(const int*, const int32_t*, int, backend::MtpPick*) override { unsupported("the MTP layer"); }
+    bool has_mtp() const override { return run_.has_mtp(); }
+    const backend::PassCosts* pass_costs() const override { return &ornith_pass_costs(); }
+    backend::MtpPick mtp_fill(int32_t next) override { return counted(run_.mtp_fill(next)); }
+    backend::MtpPick mtp_step(int32_t tok) override { return counted(run_.mtp_step(tok)); }
+    // One slot after the other (the reference runs them in one pass)
+    void mtp_step_multi(const int* slots, const int32_t* toks, int k, backend::MtpPick* out) override {
+        const int was = run_.slot();
+        for (int i = 0; i < k; i++) run_.use(slots[i]), out[i] = mtp_step(toks[i]);
+        run_.use(was);
+    }
+    // The logits are in shared memory after every pass
     void mtp_keep_logits(bool) override {}
-    const float* mtp_logits() const override { return nullptr; }
-    size_t mtp_rows() const override { return 0; }
-    int32_t mtp_token(size_t) const override { return -1; }
+    const float* mtp_logits() const override { return run_.has_mtp() ? run_.mtp_logits() : nullptr; }
+    size_t mtp_rows() const override { return run_.has_mtp() ? run_.mtp_vocab().rows() : 0; }
+    int32_t mtp_token(size_t r) const override { return run_.has_mtp() ? run_.mtp_vocab().token(r) : -1; }
 
 private:
+    backend::MtpPick counted(backend::MtpPick p) {
+        stats_.mtp_passes = run_.mtp_passes(), stats_.mtp_stale = run_.mtp_stale();
+        stats_.mtp_dyn = run_.mtp_vocab().loaded();
+        return p;
+    }
+
     Device dev_;
     Weights w_;
     q35::Runner run_;

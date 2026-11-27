@@ -6,9 +6,11 @@
 #include <cstdint>
 #include <vector>
 
+#include "backend/backend.h"
 #include "backend/metal/device.h"
 #include "backend/metal/weights.h"
 #include "backend/mtp_vocab.h"
+#include "model/gguf.h"
 #include "model/qwen4exp.h"
 
 namespace tona::metal {
@@ -16,6 +18,8 @@ namespace tona::metal {
 class MtpVocab {
 public:
     MtpVocab(Device& dev, const Qwen4ExpModel& m);
+    // The LM head out of any model with this tokenizer (Ornith shares the token list with the Coder)
+    MtpVocab(Device& dev, const TensorInfo& out, uint32_t vocab);
     // Rows for the tokens of the context from scan on (the slot's: MtpTrack::scan, reset on reset and load_state) and
     // for next (< 0: none) that have none
     void sync(const std::vector<int32_t>& tokens, int32_t next, size_t& scan);
@@ -32,5 +36,10 @@ private:
     backend::MtpVocabMap map_;  // token of each row, -1: free
     int64_t loaded_ = 0;
 };
+
+// Argmax of the head's rows (NaN as -FLT_MAX, ties to the smaller row, free rows skipped) and its probability
+backend::MtpPick host_pick(const float* logits, const MtpVocab& v);
+// The pick the GPU reduced (kernels/mtp_pick.metal): out = {row as bits, max, sum, NaN count}
+backend::MtpPick gpu_pick(const float* out, const MtpVocab& v);
 
 }  // namespace tona::metal

@@ -40,10 +40,28 @@ struct PassIn {
     bool prefill = false;  // GEMMs and tiled attention; nb up to the chunk
 };
 
+// One pass of the MTP layer (blk.<n_layer>, engine/gpu/arch/qwen35moe/mtp.cpp): entries [pos, pos + nb). The caller
+// writes e (the token's embedding) and hin (the target's h, 0: unknown) per entry first. kv_only: only K and V of
+// the layer; otherwise R after the layer is the h of the next step and logits holds the truncated LM head of the last
+// entry.
+struct MtpIn {
+    int nb = 1;
+    int64_t pos = 0;
+    bool kv_only = false;
+    bool prefill = false;  // GEMMs, KV only, nb up to mtp_part()
+};
+
+struct MtpBufs {
+    Buf e, hin, x, R;  // per entry: embedding, target h, [enorm(e) | hnorm(h)], the layer's own residual stream
+    Mat head;          // rows of the target's LM head (MtpVocab)
+    Buf logits;        // [rows] of the truncated head
+    Buf rows, pick_part, pick_out, pick_done;  // the pick on the GPU (kernels/mtp_pick.metal); no pick_out: on the host
+};
+
 class Pass {
 public:
-    // cap: most tokens of one pass (BMAX for decode, the prefill chunk)
-    Pass(Device& dev, Weights& w, const Qwen35MoeModel& m, int64_t max_ctx, int cap);
+    // cap: most tokens of one pass (BMAX for decode, the prefill chunk); mtp: build the MTP layer's buffers
+    Pass(Device& dev, Weights& w, const Qwen35MoeModel& m, int64_t max_ctx, int cap, bool mtp);
     State make_state();
     void begin(id<MTLComputeCommandEncoder> enc, const PassIn& in);
     void layer(id<MTLComputeCommandEncoder> enc, State& st, const PassIn& in, uint32_t l);
@@ -55,6 +73,12 @@ public:
     uint32_t layers() const { return h_.n_layer; }
     int cap() const { return cap_; }
     uint32_t router_nans() const { return (uint32_t)nan_.i32()[0]; }
+    // MTP layer (pass_mtp.mm); its K and V are the last attention slot of a State, never stashed
+    void mtp(id<MTLComputeCommandEncoder> enc, State& st, const MtpIn& in);
+    MtpBufs& mtp_bufs() { return mb_; }
+    const MtpBufs& mtp_bufs() const { return mb_; }
+    int mtp_part() const { return cap_; }
+    const Buf& residual() const { return R_; }  // the target's h of each token of the last pass, before the final norm
     // Called before each long part ("attend" slice, "experts") of a prefill: returns the encoder to go on with
     std::function<id<MTLComputeCommandEncoder>(const char*)> split;
 
@@ -70,6 +94,8 @@ private:
     void deltanet(Dispatch& d, const Qwen35Layer& L, int i, State& st, int nb);
     void dn_recur(Dispatch& d, const DeltaNetWeights& w, int i, Recurrent& r, const DnIn& in);
     void attention(Dispatch& d, const Qwen35Layer& L, int i, State& st, const PassIn& in);
+    // K (normed, roped) and V of the pass's tokens into the cache of attention slot i
+    void attention_kv(Dispatch& d, const GatedAttentionWeights& w, int i, State& st, const PassIn& in);
     void attend_decode(Dispatch& d, int i, State& st, const PassIn& in);
     void attend_prefill(Dispatch& d, int i, State& st, const PassIn& in);
     void moe(Dispatch& d, const MoeWeights& w, int nb);
@@ -95,6 +121,8 @@ private:
     Buf attn_part_;  // decode attention: [head][part][hd | max | sum]
     Buf bits_;       // prefill attention: every block selected (dense causal attention through attend_t)
     uint32_t parts_cap_ = 0;
+    int mtp_kv_ = -1;  // attention slot of the MTP layer; -1: none
+    MtpBufs mb_;
 };
 
 }  // namespace tona::metal::q35
