@@ -14,9 +14,9 @@ namespace tona::metal {
 
 const std::map<uint32_t, std::string>& kernel_types() {
     static const std::map<uint32_t, std::string> names = {
-        {0, "F32"},     {1, "F16"},     {8, "Q80"},        {12, "Q4K"},   {13, "Q5K"},  {14, "Q6K"},
-        {16, "IQ2XXS"}, {18, "IQ3XXS"}, {20, "IQ4NL"},     {21, "IQ3S"},  {22, "IQ2S"}, {23, "IQ4XS"},
-        {30, "BF16"},   {42, "Q20"},    {1018, "IQ3XXSR"}, {1019, "Q6KT"}};
+        {0, "F32"},     {1, "F16"},     {8, "Q80"},    {12, "Q4K"},       {13, "Q5K"},   {14, "Q6K"},
+        {16, "IQ2XXS"}, {18, "IQ3XXS"}, {20, "IQ4NL"}, {21, "IQ3S"},      {22, "IQ2S"},  {23, "IQ4XS"},
+        {30, "BF16"},   {40, "NVFP4"},  {42, "Q20"},   {1018, "IQ3XXSR"}, {1019, "Q6KT"}};
     return names;
 }
 

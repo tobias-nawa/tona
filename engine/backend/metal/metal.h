@@ -12,6 +12,7 @@
 namespace tona {
 class Qwen4ExpModel;
 class Qwen35MoeModel;
+class NemotronHMoeModel;
 }  // namespace tona
 
 namespace tona::metal {
@@ -21,5 +22,7 @@ std::set<uint32_t> weight_types();  // the ggml types with a kernel (weights.h)
 std::unique_ptr<backend::Backend> create(const Qwen4ExpModel& m, const backend::CreateOptions& o);
 // arch/qwen35moe/backend.mm
 std::unique_ptr<backend::Backend> create(const Qwen35MoeModel& m, const backend::CreateOptions& o);
+// arch/nemotron_h/backend.mm
+std::unique_ptr<backend::Backend> create(const NemotronHMoeModel& m, const backend::CreateOptions& o);
 
 }  // namespace tona::metal

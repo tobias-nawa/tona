@@ -114,6 +114,24 @@ struct AttnDParams {
     float scale;
 };
 
+// Mamba-2 block of nb tokens (kernels/mamba2.metal): in_proj rows [z | x B C | dt] of in_dim, conv channels ch
+struct M2Params {
+    uint in_dim, inner, ch, heads, head_dim, state, groups, conv, nb;
+    float eps;
+};
+
+// Prefill attention without gate, one simdgroup per Q head over every position up to its token (kernels/mamba2.metal)
+struct AttnFParams {
+    uint nh, nkv, hd, pos0, t_base, nb;
+    float scale;
+};
+
+// Sigmoid routing with a selection bias (backend/route_policy.h sigmoid_route)
+struct RouteSParams {
+    uint n_expert, n_used;
+    float scale;
+};
+
 struct RouteParams {
     uint n_expert, n_used;
 };
