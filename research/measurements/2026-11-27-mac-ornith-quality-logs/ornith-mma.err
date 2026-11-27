@@ -1,0 +1,4 @@
+A metal-apple-m1-max, B metal-apple-m1-max with TONA_METAL_MMA=1, passes of 8
+text 0: <repo>/work/quality/code.txt, 10009 tokens
+text 1: <repo>/work/quality/shell.txt, 10009 tokens
+text 2: <repo>/work/quality/text.txt, 10009 tokens
