@@ -25,7 +25,8 @@ kernel void dn_out_silu(device float* o [[buffer(0)]], device const float* z [[b
 
 // Decode attention over the positions 0 .. ncells - 1 (all cached), split as attend_part: threadgroup (part p, Q head
 // h) takes positions p * ATTN_PART ... and writes [hd | max | sum] to part[h][p] (stride P.parts). The split depends on
-// the position alone, never on the width of the pass.
+// the position alone, never on the width of the pass. G: q holds [q | gate] per head (Ornith); else q alone (Bolt).
+template <bool G>
 kernel void attend_dpart(device const float* q [[buffer(0)]], device const float* kc [[buffer(1)]],
                          device const float* vc [[buffer(2)]], device float* part [[buffer(3)]],
                          constant AttnDParams& P [[buffer(4)]], uint2 tg [[threadgroup_position_in_grid]],
@@ -35,7 +36,7 @@ kernel void attend_dpart(device const float* q [[buffer(0)]], device const float
     threadgroup float sc[ATTN_PART];
     const uint h = tg.y, c0 = tg.x * ATTN_PART, n = min(ATTN_PART, P.ncells - c0);
     const uint kvh = h / (P.nh / P.nkv);
-    device const float4* qh = (device const float4*)(q + h * 2 * P.hd);
+    device const float4* qh = (device const float4*)(q + h * (G ? 2 : 1) * P.hd);
     for (uint c = sg; c < n; c += 8) {
         device const float4* k = (device const float4*)(kc + (ulong(c0 + c) * P.nkv + kvh) * P.hd);
         float d = 0.f;
@@ -58,7 +59,8 @@ kernel void attend_dpart(device const float* q [[buffer(0)]], device const float
     if (tid == 0) out[P.hd] = mx, out[P.hd + 1] = sum;
 }
 
-// The parts of Q head h in part order, scaled to the common maximum, times sigmoid(gate)
+// The parts of Q head h in part order, scaled to the common maximum, times sigmoid(gate) when G
+template <bool G>
 kernel void attend_djoin(device const float* q [[buffer(0)]], device const float* part [[buffer(1)]],
                          device float* o [[buffer(2)]], constant AttnDParams& P [[buffer(3)]],
                          uint h [[threadgroup_position_in_grid]], uint tid [[thread_index_in_threadgroup]]) {
@@ -72,6 +74,16 @@ kernel void attend_djoin(device const float* q [[buffer(0)]], device const float
     for (uint i = tid; i < P.hd; i += 256) {
         float acc = 0.f;
         for (uint p = 0; p < parts; ++p) acc += exp(ph[p * (P.hd + 2) + P.hd] - mx) * ph[p * (P.hd + 2) + i];
-        o[h * P.hd + i] = acc / sum * sigmoidf(gate[i]);
+        o[h * P.hd + i] = G ? acc / sum * sigmoidf(gate[i]) : acc / sum;
     }
 }
+
+// clang-format off
+#define ATTEND_D(G, SUFFIX) \
+    template [[host_name("attend_dpart" SUFFIX)]] kernel void attend_dpart<G>(device const float*, device const float*, \
+        device const float*, device float*, constant AttnDParams&, uint2, uint, uint, uint); \
+    template [[host_name("attend_djoin" SUFFIX)]] kernel void attend_djoin<G>(device const float*, device const float*, \
+        device float*, constant AttnDParams&, uint, uint);
+// clang-format on
+ATTEND_D(true, "")
+ATTEND_D(false, "_plain")
