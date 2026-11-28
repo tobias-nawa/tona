@@ -222,10 +222,11 @@ Step update_checks_step(const Settings& s, const Target& t) {
 UnitSpec unit_spec(const Settings& s, const Target& t) {
     UnitSpec u;
     u.root = t.root;
-    if (const CatalogEntry* m = find_entry(s.model)) u.model_file = (model_dir(t.models_dir, *m) / m->files[0].name());
+    if (const CatalogEntry* m = find_entry(s.model))
+        u.model_file = (model_dir(t.models_dir, *m) / m->files[0].name()).string();
     if (const CatalogEntry* d = find_entry(drafter_entry_id(s.drafter, s.model))) {
         u.drafter_flag = "--" + s.drafter;
-        u.drafter_file = model_dir(t.models_dir, *d) / d->files[0].name();
+        u.drafter_file = (model_dir(t.models_dir, *d) / d->files[0].name()).string();
     }
     u.profile = t.root + "/profiles/" + s.model + ".bin";
     u.prompt_cache = t.cache_dir;
