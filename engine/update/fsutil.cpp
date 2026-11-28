@@ -57,6 +57,16 @@ Dir Dir::make_subdir(const std::string& name) const {
     return open_subdir(name);
 }
 
+bool Dir::rename_child(const std::string& from, const std::string& to) const {
+    return ::renameat(fd_, from.c_str(), fd_, to.c_str()) == 0;
+}
+
+void Dir::unlink_child(const std::string& name) const { ::unlinkat(fd_, name.c_str(), 0); }
+
+void Dir::link_dir_child(const std::string& name, const std::string& target) const {
+    if (::symlinkat(target.c_str(), fd_, name.c_str()) != 0) fail("cannot create " + name + " link");
+}
+
 FileWriter::FileWriter(const Dir& dir, const std::string& name) {
     fd_ = ::openat(dir.fd(), name.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
     if (fd_ < 0) fail("cannot create " + name);

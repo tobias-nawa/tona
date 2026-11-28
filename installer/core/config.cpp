@@ -20,7 +20,7 @@ namespace {
 
 std::string model_file(const std::string& repo, const std::string& id) {
     for (const ModelInfo& m : load_catalog(repo))
-        if (m.id == id) return (fs::path(repo) / "work/models" / id / m.first_file).string();
+        if (m.id == id) return (fs::path(repo) / "work" / "models" / id / m.first_file).lexically_normal().string();
     return {};
 }
 

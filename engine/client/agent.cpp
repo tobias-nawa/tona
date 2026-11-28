@@ -1,6 +1,10 @@
 #include "client/agent.h"
 
+#ifdef _WIN32
+#include <process.h>
+#else
 #include <unistd.h>
+#endif
 
 #include <filesystem>
 #include <fstream>
@@ -42,7 +46,12 @@ std::string write_file_atomic(const std::string& path, const std::string& conten
     fs::create_directories(target.parent_path(), ec);
     if (ec) return target.parent_path().string() + ": " + ec.message();
     // The pid in the name: two tona invocations never write the same temporary file
-    const fs::path tmp = target.string() + "." + std::to_string(::getpid()) + ".tmp";
+#ifdef _WIN32
+    const auto pid = _getpid();
+#else
+    const auto pid = ::getpid();
+#endif
+    const fs::path tmp = target.string() + "." + std::to_string(pid) + ".tmp";
     {
         std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
         f << content;

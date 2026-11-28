@@ -46,7 +46,9 @@ std::string loading_line(const json& status) {
 // The journal of the service says why it did not come up
 void print_journal(std::ostream& err) {
     err << "\r\033[Ktona-server did not come up. Log:\n";
+#ifndef _WIN32
     err << install::run("journalctl --user -u tona-server -n 15 -o cat --no-pager 2>&1").out;
+#endif
 }
 
 }  // namespace
@@ -91,7 +93,11 @@ bool wait_until_ready(int port, int wait_s, std::ostream& out, std::ostream& err
             }
             out << "\r\033[K" << loading_line(status) << std::flush;
         } else {
+#ifdef _WIN32
+            const bool failed = false;
+#else
             const bool failed = install::run("systemctl --user -q is-failed tona-server 2>/dev/null").status == 0;
+#endif
             const auto waited = std::chrono::steady_clock::now() - t0;
             if (failed || waited > std::chrono::seconds(wait_s)) return print_journal(err), false;
         }

@@ -1,7 +1,11 @@
 #include "update/crypto.h"
 
 #include <openssl/evp.h>
+#ifdef _WIN32
+#include <openssl/rand.h>
+#else
 #include <sys/random.h>
+#endif
 
 #include <algorithm>
 #include <stdexcept>
@@ -120,7 +124,9 @@ bool is_lower_hex(std::string_view s, size_t len) {
 }
 
 void random_bytes(uint8_t* out, size_t n) {
-#if defined(__APPLE__)
+#if defined(_WIN32)
+    if (n > 0 && RAND_bytes(out, static_cast<int>(n)) != 1) throw std::runtime_error("RAND_bytes failed");
+#elif defined(__APPLE__)
     // getentropy reads the kernel CSPRNG like getrandom(flags 0), at most 256 bytes per call (getentropy(2))
     for (size_t done = 0; done < n;) {
         const size_t chunk = std::min<size_t>(n - done, 256);

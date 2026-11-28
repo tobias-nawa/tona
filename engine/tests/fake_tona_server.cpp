@@ -4,6 +4,8 @@
 #include <charconv>
 #include <chrono>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <thread>
 
@@ -16,6 +18,15 @@ int main(int argc, char** argv) try {
             const std::string v = argv[i + 1];
             std::from_chars(v.data(), v.data() + v.size(), port);
         }
+#ifdef _WIN32
+    // On Windows test_update_script_service installs fake_tona_server as bin/tona as well; verify sibling tona-server
+    if (port <= 0 && argc >= 3 && std::string(argv[1]) == "start" && std::string(argv[2]) == "--foreground") {
+        std::ifstream srv(std::filesystem::path(argv[0]).parent_path() / "tona-server", std::ios::binary);
+        char magic[2] = {};
+        if (!srv.read(magic, 2) || magic[0] != 'M' || magic[1] != 'Z') return 1;
+        if (const char* p = std::getenv("TONA_FAKE_PORT")) std::from_chars(p, p + std::strlen(p), port);
+    }
+#endif
     if (port <= 0) return 2;
     httplib::Server svr;
     svr.Get("/status", [](const httplib::Request&, httplib::Response& res) {

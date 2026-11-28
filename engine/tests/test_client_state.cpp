@@ -229,7 +229,7 @@ void test_language_detection() {
     EXPECT(languages_text(l) == "Rust 87 %, Shell/Bash 13 %");
     EXPECT(detect_languages((dir.path() / "missing").string()).empty());
     EXPECT(language_of("a.rs") == "Rust" && language_of("Makefile").empty() && language_of("x.CS").empty());
-    setenv("HOME", "/home/x", 1);
+    set_env("HOME", "/home/x");
     EXPECT(expand_home("~/p") == "/home/x/p" && expand_home("/a") == "/a" && expand_home("~u/p") == "~u/p");
 }
 

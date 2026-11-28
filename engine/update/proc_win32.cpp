@@ -1,0 +1,210 @@
+// Windows implementations of process control for update/switch.h and update/script_service.h.
+#include <windows.h>
+
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "update/script_service.h"
+#include "update/switch.h"
+
+namespace fs = std::filesystem;
+
+namespace tona::update {
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+// Quoting matching Microsoft's CommandLineToArgvW rules
+std::string quote_arg(const std::string& arg) {
+    if (!arg.empty() && arg.find_first_of(" \t\n\v\"") == std::string::npos) return arg;
+    std::string out = "\"";
+    size_t slashes = 0;
+    for (const char c : arg) {
+        if (c == '\\') {
+            slashes++;
+        } else if (c == '"') {
+            out.append(slashes * 2 + 1, '\\');
+            out.push_back('"');
+            slashes = 0;
+        } else {
+            out.append(slashes, '\\');
+            out.push_back(c);
+            slashes = 0;
+        }
+    }
+    out.append(slashes * 2, '\\');
+    out.push_back('"');
+    return out;
+}
+
+std::string build_cmdline(const std::vector<std::string>& argv) {
+    std::string cmd;
+    for (size_t i = 0; i < argv.size(); i++) {
+        if (i > 0) cmd.push_back(' ');
+        cmd += quote_arg(argv[i]);
+    }
+    return cmd;
+}
+
+int read_pid(const std::string& file) {
+    std::ifstream in(file);
+    long pid = 0;
+    in >> pid;
+    return in && pid > 1 && pid < (1L << 30) ? static_cast<int>(pid) : 0;
+}
+
+bool wait_gone(int pid, int seconds) {
+    const auto end = Clock::now() + std::chrono::seconds(seconds);
+    while (process_running(pid)) {
+        if (Clock::now() >= end) return false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    return true;
+}
+
+bool stop_server(const ScriptService& s, std::string& why) {
+    const int pid = read_pid(s.pid_file);
+    if (const std::string name = process_name(pid); pid > 0 && (name == "tona-server" || name == "tona")) {
+        HANDLE h = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, static_cast<DWORD>(pid));
+        if (h) {
+            TerminateProcess(h, 0);
+            CloseHandle(h);
+        }
+        if (!wait_gone(pid, s.stop_seconds)) {
+            why = "the old server (pid " + std::to_string(pid) + ") does not exit";
+            return false;
+        }
+    }
+    std::error_code ec;
+    fs::remove(s.pid_file, ec);
+    return true;
+}
+
+bool address_free(const ScriptService& s) {
+    const auto end = Clock::now() + std::chrono::seconds(5);
+    while (server_answers(s.status_url)) {
+        if (Clock::now() >= end) return false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    return true;
+}
+
+// Copies the current environment block and sets `key=value`
+std::vector<char> env_with(const std::string& key, const std::string& value) {
+    std::map<std::string, std::string> entries;
+    if (LPCH raw = GetEnvironmentStringsA()) {
+        for (const char* p = raw; *p;) {
+            const std::string entry(p);
+            p += entry.size() + 1;
+            const size_t eq = entry.find('=');
+            if (eq != std::string::npos && eq > 0) entries[entry.substr(0, eq)] = entry.substr(eq + 1);
+        }
+        FreeEnvironmentStringsA(raw);
+    }
+    entries[key] = value;
+    std::vector<char> block;
+    for (const auto& [k, v] : entries) {
+        const std::string line = k + "=" + v;
+        block.insert(block.end(), line.begin(), line.end());
+        block.push_back('\0');
+    }
+    block.push_back('\0');
+    return block;
+}
+
+}  // namespace
+
+bool run_command(const std::vector<std::string>& argv, int seconds, std::string& why) {
+    if (argv.empty()) return false;
+    std::string cmd = build_cmdline(argv);
+    STARTUPINFOA si{};
+    si.cb = sizeof si;
+    PROCESS_INFORMATION pi{};
+    if (!CreateProcessA(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+        why = "cannot start " + argv[0];
+        return false;
+    }
+    const DWORD timeout_ms = seconds > 0 ? static_cast<DWORD>(seconds) * 1000 : 0;
+    const DWORD wait = WaitForSingleObject(pi.hProcess, timeout_ms);
+    if (wait == WAIT_TIMEOUT) {
+        TerminateProcess(pi.hProcess, 1);
+        WaitForSingleObject(pi.hProcess, 5000);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        why = argv[0] + " timed out";
+        return false;
+    }
+    DWORD code = 1;
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    if (wait == WAIT_OBJECT_0 && code == 0) return true;
+    why = argv[0] + " failed";
+    return false;
+}
+
+bool process_running(int pid) {
+    if (pid <= 0) return false;
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(pid));
+    if (!h) return GetLastError() == ERROR_ACCESS_DENIED;
+    DWORD code = 0;
+    const bool alive = GetExitCodeProcess(h, &code) != 0 && code == STILL_ACTIVE;
+    CloseHandle(h);
+    return alive;
+}
+
+std::string process_name(int pid) {
+    if (pid <= 0) return {};
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(pid));
+    if (!h) return {};
+    char buf[32768];
+    DWORD size = sizeof buf;
+    const bool ok = QueryFullProcessImageNameA(h, 0, buf, &size) != 0;
+    CloseHandle(h);
+    return ok ? fs::path(std::string(buf, size)).stem().string() : std::string();
+}
+
+bool restart_script_service(const ScriptService& s, std::string& why) {
+    if (!stop_server(s, why)) return false;
+    if (!address_free(s)) {
+        why = "a server that tona start did not start answers at " + s.status_url + "; stop it first";
+        return false;
+    }
+    std::error_code ec;
+    fs::create_directories(fs::path(s.pid_file).parent_path(), ec);
+    fs::create_directories(fs::path(s.log_file).parent_path(), ec);
+    SECURITY_ATTRIBUTES sa{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
+    HANDLE log_h = CreateFileA(s.log_file.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa,
+                               OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    HANDLE nul_h = CreateFileA("NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING,
+                               FILE_ATTRIBUTE_NORMAL, nullptr);
+    STARTUPINFOA si{};
+    si.cb = sizeof si;
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdInput = nul_h;
+    si.hStdOutput = log_h;
+    si.hStdError = log_h;
+    std::string cmd = build_cmdline({s.program, "start", "--foreground"});
+    std::vector<char> env = env_with("TONA_INSTALL_DIR", s.install_dir);
+    PROCESS_INFORMATION pi{};
+    const bool ok = CreateProcessA(s.program.c_str(), cmd.data(), nullptr, nullptr, TRUE,
+                                   CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP, env.data(), nullptr, &si, &pi) != 0;
+    if (log_h != INVALID_HANDLE_VALUE) CloseHandle(log_h);
+    if (nul_h != INVALID_HANDLE_VALUE) CloseHandle(nul_h);
+    if (!ok) {
+        why = "cannot start " + s.program;
+        return false;
+    }
+    std::ofstream(s.pid_file) << pi.dwProcessId << "\n";
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return true;
+}
+
+}  // namespace tona::update

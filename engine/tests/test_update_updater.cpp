@@ -155,7 +155,9 @@ void test_roll_back_key() {
         fs::create_directories(rig.env.layout.version(v));
         up::activate_version(rig.env.layout, v);
     }
+#ifndef _WIN32
     ::chmod(rig.env.layout.root.c_str(), 0700);
+#endif
     auto u = rig.make();
     u->roll_back();
     EXPECT(wait_until([&] { return rig.restarts == 1 && idle(*u); }));
@@ -165,16 +167,27 @@ void test_roll_back_key() {
 
 void test_runs_from_release() {
     up::Layout l;
+#if defined(_WIN32)
+    l.root = "C:/tona-nonexistent-root";
+    EXPECT(up::Updater::runs_from_release(l, "C:/tona-nonexistent-root/versions/0.3.0/bin/tona.exe"));
+    EXPECT(up::Updater::runs_from_release(l, "C:\\tona-nonexistent-root\\versions\\0.3.0\\bin\\tona.exe"));
+    EXPECT(!up::Updater::runs_from_release(l, "C:/tona-nonexistent-root/versions"));
+    EXPECT(!up::Updater::runs_from_release(l, "C:/tona-nonexistent-root/current/bin/tona.exe"));
+    EXPECT(!up::Updater::runs_from_release(l, "C:/tona-nonexistent-root/versions-evil/bin/tona.exe"));
+#elif defined(__APPLE__)
     l.root = "/tmp/tona-nonexistent-root";
-#if defined(__APPLE__)
     // /tmp is a symlink to /private/tmp on macOS, and the root is compared canonically
     EXPECT(up::Updater::runs_from_release(l, "/private/tmp/tona-nonexistent-root/versions/0.3.0/bin/tona"));
-#else
-    EXPECT(up::Updater::runs_from_release(l, "/tmp/tona-nonexistent-root/versions/0.3.0/bin/tona"));
-#endif
     EXPECT(!up::Updater::runs_from_release(l, "/tmp/tona-nonexistent-root/versions"));
     EXPECT(!up::Updater::runs_from_release(l, "/tmp/tona-nonexistent-root/current/bin/tona"));
     EXPECT(!up::Updater::runs_from_release(l, "/tmp/tona-nonexistent-root/versions-evil/bin/tona"));
+#else
+    l.root = "/tmp/tona-nonexistent-root";
+    EXPECT(up::Updater::runs_from_release(l, "/tmp/tona-nonexistent-root/versions/0.3.0/bin/tona"));
+    EXPECT(!up::Updater::runs_from_release(l, "/tmp/tona-nonexistent-root/versions"));
+    EXPECT(!up::Updater::runs_from_release(l, "/tmp/tona-nonexistent-root/current/bin/tona"));
+    EXPECT(!up::Updater::runs_from_release(l, "/tmp/tona-nonexistent-root/versions-evil/bin/tona"));
+#endif
     EXPECT(!up::Updater::runs_from_release(l, "/home/user/inference-engine/work/build/tona"));
     EXPECT(!up::Updater::runs_from_release(l, ""));
 }
@@ -199,44 +212,52 @@ void test_base_url_rules() {
 
 void test_environment() {
     std::string why;
-    ::unsetenv("TONA_UPDATE_BASE");
+    unset_env("TONA_UPDATE_BASE");
     const auto def = up::resolve_base(why);
     EXPECT(def.has_value() && def->url == "https://github.com/tobias-nawa/tona/releases");
-    ::setenv("TONA_UPDATE_BASE", "http://evil.example/r", 1);
+    set_env("TONA_UPDATE_BASE", "http://evil.example/r");
     EXPECT(!up::resolve_base(why).has_value() && !why.empty());  // never a silent fallback
-    ::setenv("TONA_UPDATE_BASE", "http://127.0.0.1:9/r", 1);
+    set_env("TONA_UPDATE_BASE", "http://127.0.0.1:9/r");
     EXPECT(up::resolve_base(why).has_value());
-    ::unsetenv("TONA_UPDATE_BASE");
-    ::setenv("TONA_INSTALL_DIR", "/some/where", 1);
+    unset_env("TONA_UPDATE_BASE");
+    set_env("TONA_INSTALL_DIR", "/some/where");
     EXPECT(up::install_root() == "/some/where");
-    ::unsetenv("TONA_INSTALL_DIR");
-    ::setenv("XDG_DATA_HOME", "/data", 1);
+    unset_env("TONA_INSTALL_DIR");
+    set_env("XDG_DATA_HOME", "/data");
     EXPECT(up::install_root() == "/data/tona");
-    ::unsetenv("XDG_DATA_HOME");
-    ::setenv("HOME", "/home/x", 1);
+    unset_env("XDG_DATA_HOME");
+    set_env("HOME", "/home/x");
     EXPECT(up::install_root() == "/home/x/.local/share/tona");
+#ifdef _WIN32
+    unset_env("HOME");
+    set_env("LOCALAPPDATA", "C:/AppData/Local");
+    EXPECT(up::install_root() == "C:/AppData/Local/tona");
+    EXPECT(up::state_dir() == "C:/AppData/Local/tona/state");
+#endif
 }
 
 void test_default_updater_from_environment() {
     TempDir dir("updater-default");
-    ::setenv("TONA_INSTALL_DIR", (dir.path() / "tona").c_str(), 1);
-    ::setenv("TONA_UPDATE_BASE", "http://evil.example/r", 1);
+    set_env("TONA_INSTALL_DIR", (dir.path() / "tona").string().c_str());
+    set_env("TONA_UPDATE_BASE", "http://evil.example/r");
     std::string note;
     EXPECT(up::make_default_updater("http://127.0.0.1:1", note) == nullptr);
     EXPECT(!note.empty());
-    ::setenv("TONA_UPDATE_BASE", "http://127.0.0.1:9/r", 1);
+    set_env("TONA_UPDATE_BASE", "http://127.0.0.1:9/r");
     note.clear();
     const auto u = up::make_default_updater("http://127.0.0.1:1", note);
     EXPECT(u != nullptr && note.empty());
     EXPECT(u && !u->view().enabled);  // this test binary does not run from <root>/versions
-    ::unsetenv("TONA_UPDATE_BASE");
-    ::unsetenv("TONA_INSTALL_DIR");
+    unset_env("TONA_UPDATE_BASE");
+    unset_env("TONA_INSTALL_DIR");
 }
 
 void test_unreadable_state_blocks_switching_on() {
     Rig rig("updater-badstate");
     fs::create_directories(rig.env.layout.root);
+#ifndef _WIN32
     ::chmod(rig.env.layout.root.c_str(), 0700);
+#endif
     std::ofstream(rig.env.layout.state()) << "not json";
     auto u = rig.make();
     u->set_checks(true);

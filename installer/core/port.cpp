@@ -1,10 +1,15 @@
 #include "core/port.h"
 
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#endif
 
 #include <string>
 
@@ -32,18 +37,26 @@ PortState probe_port(int port) {
     c.set_connection_timeout(0, 300000);
     c.set_read_timeout(1, 0);
     if (auto r = c.Get("/status"); r && r->status == 200) return PortState::Ours;
-#ifdef SOCK_CLOEXEC
+#if defined(_WIN32)
+    const SOCKET fd = ::socket(AF_INET, SOCK_STREAM, 0);
+    if (fd == INVALID_SOCKET) return PortState::Free;  // cannot tell: do not claim a conflict
+#elif defined(SOCK_CLOEXEC)
     const int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) return PortState::Free;  // cannot tell: do not claim a conflict
 #else  // macOS has no SOCK_CLOEXEC; the flag follows at once (an agent launched in between keeps the socket)
     const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
     if (fd >= 0) ::fcntl(fd, F_SETFD, FD_CLOEXEC);
-#endif
     if (fd < 0) return PortState::Free;  // cannot tell: do not claim a conflict
+#endif
     sockaddr_in addr{};
     addr.sin_family = AF_INET, addr.sin_port = htons(static_cast<uint16_t>(port));
     inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
     const bool bound = ::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0;
+#ifdef _WIN32
+    ::closesocket(fd);
+#else
     ::close(fd);
+#endif
     return bound ? PortState::Free : PortState::Busy;
 }
 

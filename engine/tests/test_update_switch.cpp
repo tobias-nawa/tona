@@ -23,7 +23,9 @@ struct Root {
     explicit Root(const std::string& name) : dir(name) {
         layout.root = dir.path() / "tona";
         fs::create_directories(layout.versions());
+#ifndef _WIN32
         ::chmod(layout.root.c_str(), 0700);
+#endif
     }
     void add(const std::string& version, const std::string& behavior) const {
         fs::create_directories(layout.version(version));
@@ -204,16 +206,26 @@ void test_status_probes() {
 
 void test_run_command() {
     std::string why;
+#ifdef _WIN32
+    EXPECT(up::run_command({"cmd.exe", "/c", "exit", "0"}, 5, why));
+    EXPECT(!up::run_command({"cmd.exe", "/c", "exit", "1"}, 5, why));
+    EXPECT(why.contains("failed"));
+    EXPECT(!up::run_command({"tona-no-such-program-xyz"}, 5, why));
+    const auto begin = std::chrono::steady_clock::now();
+    EXPECT(!up::run_command({"ping", "-n", "10", "127.0.0.1"}, 1, why));
+#else
     EXPECT(up::run_command({"true"}, 5, why));
     EXPECT(!up::run_command({"false"}, 5, why));
     EXPECT(why.contains("failed"));
     EXPECT(!up::run_command({"tona-no-such-program-xyz"}, 5, why));
     const auto begin = std::chrono::steady_clock::now();
     EXPECT(!up::run_command({"sleep", "10"}, 1, why));
+#endif
     EXPECT(why.contains("timed out"));
     EXPECT(std::chrono::steady_clock::now() - begin < std::chrono::seconds(4));
 }
 
+#ifndef _WIN32
 // A fake systemctl on PATH writes down its arguments: reset-failed must come before restart, and its failure is ignored
 void test_systemctl_resets_the_start_limit_first() {
     TempDir dir("switch-systemctl");
@@ -233,6 +245,7 @@ void test_systemctl_resets_the_start_limit_first() {
     const std::string calls((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     EXPECT(calls == "--user reset-failed tona-server\n--user restart tona-server\n");
 }
+#endif
 
 void test_activate_links() {
     Root r("switch-links");
@@ -268,7 +281,9 @@ int main() {
         test_cancel();
         test_status_probes();
         test_run_command();
+#ifndef _WIN32
         test_systemctl_resets_the_start_limit_first();
+#endif
         test_activate_links();
     });
 }

@@ -118,6 +118,15 @@ void test_failed_finish_task_shows_its_cause() {
     TempDir dir("finish-task-failed");
     const fs::path& home = dir.path();
     auto w = finished(home, true, "/usr/bin");
+#ifdef _WIN32
+    std::ofstream(home / "root") << "not a directory";
+    w->press(Event::Character(' '));  // PATH off, the update checks stay on
+    w->press(Event::Return);
+    std::string screen = w->screen_text();
+    EXPECT(screen.contains("Last two things") && screen.contains("Failed: ") && screen.contains("not a directory"));
+    EXPECT(!screen.contains("What next"));
+    fs::remove(home / "root");
+#else
     fs::create_directories(home / "root");
     fs::permissions(home / "root", fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec |
                                        fs::perms::others_read | fs::perms::others_exec);
@@ -127,6 +136,7 @@ void test_failed_finish_task_shows_its_cause() {
     EXPECT(screen.contains("Last two things") && screen.contains("Failed: ") && screen.contains("chmod 700"));
     EXPECT(!screen.contains("What next"));
     fs::permissions(home / "root", fs::perms::owner_all);
+#endif
     w->press(Event::Return);
     screen = w->screen_text();
     EXPECT(screen.contains("What next") && !screen.contains("Failed: "));

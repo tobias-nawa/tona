@@ -264,10 +264,17 @@ bool parse_utc_time(std::string_view s, std::time_t& out) {
     tm.tm_hour = fields[3];
     tm.tm_min = fields[4];
     tm.tm_sec = fields[5];
+#ifdef _WIN32
+    const std::time_t t = _mkgmtime(&tm);
+    // Reformatting catches impossible dates (Feb 30, hour 24)
+    std::tm back{};
+    gmtime_s(&back, &t);
+#else
     const std::time_t t = timegm(&tm);
     // Reformatting catches impossible dates (Feb 30, hour 24)
     std::tm back{};
     gmtime_r(&t, &back);
+#endif
     char buf[24];
     std::strftime(buf, sizeof buf, "%Y-%m-%dT%H:%M:%SZ", &back);
     if (s != buf) return false;

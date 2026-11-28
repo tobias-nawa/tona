@@ -1,8 +1,10 @@
 #include "core/disk.h"
 
+#ifndef _WIN32
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
 
 #include <atomic>
 #include <chrono>
@@ -22,6 +24,7 @@ namespace tona::install {
 
 namespace {
 
+#ifndef _WIN32
 using Clock = std::chrono::steady_clock;
 
 std::string mount_source(const std::string& path) {
@@ -38,6 +41,7 @@ std::string to_disk(std::string dev, int depth = 0) {
     if (fs::exists(sys / "partition")) return fs::canonical(sys, ec).parent_path().filename().string();
     return dev;
 }
+#endif
 
 }  // namespace
 
@@ -56,6 +60,7 @@ std::string largest_model_file(const std::string& models_dir) {
     return best >= (1ULL << 30) ? file : std::string{};
 }
 
+#ifndef _WIN32
 namespace {
 
 // random 4 KiB reads from 32 threads, one after the other each (like a ring with depth 32)
@@ -180,5 +185,9 @@ DiskSpeed measure_disk(const std::string& repo, std::string file, double seconds
     close(fd);
     return r;
 }
+#else
+Disk detect_disk(const std::string&) { return {}; }
+DiskSpeed measure_disk(const std::string&, std::string, double) { return {}; }
+#endif
 
 }  // namespace tona::install

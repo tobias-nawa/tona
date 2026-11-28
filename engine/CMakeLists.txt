@@ -46,26 +46,32 @@ endif()
 option(TONA_RELEASE "Release build: no absolute paths in the programs, ROCm runtime found through $ORIGIN/../lib" OFF)
 if(TONA_RELEASE)
     get_filename_component(TONA_SOURCE_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/.. ABSOLUTE)
-    # When prefixes overlap, the last matching map wins (GCC and Clang): the build directory therefore comes after the
-    # source tree it may lie in
-    # -Wdate-time (with -Werror): __DATE__ and __TIME__ would make the programs differ from build to build
-    add_compile_options(-ffile-prefix-map=${TONA_SOURCE_ROOT}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=build -Wdate-time)
-    # The toolchain directory shows up through the header paths in the debug info and differs between machines; the
-    # ROCm path lies inside the venv and comes after it
-    if(DEFINED ENV{VIRTUAL_ENV})
-        add_compile_options(-ffile-prefix-map=$ENV{VIRTUAL_ENV}=/toolchain)
+    if(MSVC)
+        # Reproducible PE/PDB builds: strip absolute source roots and build timestamps
+        add_compile_options(/experimental:deterministic /pathmap:${TONA_SOURCE_ROOT}=.)
+        add_link_options(/Brepro /PDBALTPATH:%_PDB%)
+    else()
+        # When prefixes overlap, the last matching map wins (GCC and Clang): the build directory therefore comes after
+        # the source tree it may lie in
+        # -Wdate-time (with -Werror): __DATE__ and __TIME__ would make the programs differ from build to build
+        add_compile_options(-ffile-prefix-map=${TONA_SOURCE_ROOT}=. -ffile-prefix-map=${CMAKE_BINARY_DIR}=build -Wdate-time)
+        # The toolchain directory shows up through the header paths in the debug info and differs between machines; the
+        # ROCm path lies inside the venv and comes after it
+        if(DEFINED ENV{VIRTUAL_ENV})
+            add_compile_options(-ffile-prefix-map=$ENV{VIRTUAL_ENV}=/toolchain)
+        endif()
+        if(DEFINED ENV{ROCM_PATH})
+            add_compile_options(-ffile-prefix-map=$ENV{ROCM_PATH}=/rocm)
+        endif()
+        # Content-derived build id instead of a random one
+        add_link_options(-Wl,--build-id=sha1)
+        # --hip-link would add an absolute rpath to the toolchain's lib directory (clang HIP driver)
+        add_link_options($<$<LINK_LANGUAGE:HIP>:-fno-rtlib-add-rpath>)
+        # -fopenmp (HIP link of tona_gpu) would add the toolchain's lib directories the same way
+        add_link_options($<$<LINK_LANGUAGE:HIP>:-fno-openmp-implicit-rpath>)
+        set(CMAKE_BUILD_WITH_INSTALL_RPATH ON)
+        set(CMAKE_INSTALL_RPATH "$ORIGIN/../lib")
     endif()
-    if(DEFINED ENV{ROCM_PATH})
-        add_compile_options(-ffile-prefix-map=$ENV{ROCM_PATH}=/rocm)
-    endif()
-    # Content-derived build id instead of a random one
-    add_link_options(-Wl,--build-id=sha1)
-    # --hip-link would add an absolute rpath to the toolchain's lib directory (clang HIP driver)
-    add_link_options($<$<LINK_LANGUAGE:HIP>:-fno-rtlib-add-rpath>)
-    # -fopenmp (HIP link of tona_gpu) would add the toolchain's lib directories the same way
-    add_link_options($<$<LINK_LANGUAGE:HIP>:-fno-openmp-implicit-rpath>)
-    set(CMAKE_BUILD_WITH_INSTALL_RPATH ON)
-    set(CMAKE_INSTALL_RPATH "$ORIGIN/../lib")
 endif()
 
 # Hardening of the host code (engine/cmake/hardening.cmake); the release build always has it. Not part of the
@@ -581,8 +587,6 @@ if(TARGET tona-server)
         VERBATIM)
 endif()
 
-# Updater, installer core, and `tona` client (Phase 1b ports these to Windows)
-if(NOT WIN32)
 # Updater (docs/use/update.md): signature check, download, install. Needs OpenSSL for HTTPS and Ed25519; only `tona` and
 # the update tests link it, so no other program of the reference build gains the dependency. The httplib macro is
 # PUBLIC on purpose: every translation unit of one program must see httplib.h with the same macros.
@@ -592,7 +596,7 @@ include(update/sources.cmake)  # the source list is shared with the installer pr
 add_library(tona_update ${TONA_UPDATE_SOURCES})
 target_include_directories(tona_update PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(tona_update PUBLIC CPPHTTPLIB_OPENSSL_SUPPORT)
-target_link_libraries(tona_update PUBLIC OpenSSL::SSL OpenSSL::Crypto pthread)
+target_link_libraries(tona_update PUBLIC OpenSSL::SSL OpenSSL::Crypto ${TONA_THREAD_LIB} ${TONA_NET_LIB})
 if(APPLE)
     # httplib takes the trusted roots from the macOS keychain (as from the system CA store on Linux)
     target_link_libraries(tona_update PUBLIC "-framework CoreFoundation" "-framework Security")
@@ -606,7 +610,7 @@ tona_unit_test(update_switch SOURCES tests/test_update_switch.cpp LIBS tona_upda
 tona_unit_test(update_updater SOURCES tests/test_update_updater.cpp LIBS tona_update)
 add_executable(fake_tona_server tests/fake_tona_server.cpp)
 target_include_directories(fake_tona_server PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(fake_tona_server PRIVATE pthread)
+target_link_libraries(fake_tona_server PRIVATE ${TONA_THREAD_LIB} ${TONA_NET_LIB})
 tona_unit_test(update_script_service SOURCES tests/test_update_script_service.cpp LIBS tona_update
                ARGS $<TARGET_FILE:fake_tona_server>)
 add_dependencies(test_update_script_service fake_tona_server)
@@ -626,7 +630,7 @@ foreach(f text format server_view languages offer env control doctor settings ui
 endforeach()
 add_library(tona_client STATIC ${TONA_CLIENT_SOURCES})
 target_include_directories(tona_client PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(tona_client PUBLIC tona_install_core tona_update pthread)
+target_link_libraries(tona_client PUBLIC tona_install_core tona_update ${TONA_THREAD_LIB} ${TONA_NET_LIB})
 add_executable(tona tools/tona.cpp)
 target_link_libraries(tona PRIVATE tona_client tona_setup)
 tona_unit_test(client_update SOURCES tests/test_client_update.cpp LIBS tona_client)
@@ -649,4 +653,3 @@ tona_unit_test(client_stub SOURCES tests/test_client_stub.cpp LIBS tona_client
 # Fuzz entry (scripts/fuzz.sh builds the fuzzer with clang): an object target only, so the gates see the file
 add_library(tona_fuzz_minisig OBJECT EXCLUDE_FROM_ALL tests/fuzz/fuzz_minisig.cpp)
 target_link_libraries(tona_fuzz_minisig PRIVATE tona_update)
-endif()

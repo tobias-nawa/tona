@@ -1,10 +1,14 @@
 // Formatting, ANSI drawing and terminal handling of tona.
 #include "client/term.h"
 
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <fcntl.h>
 #include <sys/wait.h>
 #include <termios.h>
 #include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -15,6 +19,9 @@
 #include <ctime>
 #include <format>
 
+#ifdef _WIN32
+#include "core/sys.h"
+#endif
 #include "update/updater.h"
 
 namespace tona::top {
@@ -86,10 +93,21 @@ std::string repeat(const char* glyph, int n) {
 
 namespace {
 
+#ifdef _WIN32
+DWORD saved_in_mode = 0;
+DWORD saved_out_mode = 0;
+bool terminal_raw = false;
+
+void write_terminal(const char* s) {
+    DWORD written = 0;
+    WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), s, static_cast<DWORD>(std::strlen(s)), &written, nullptr);
+}
+#else
 termios saved_termios;
 bool terminal_raw = false;
 
 void write_terminal(const char* s) { (void)!write(STDOUT_FILENO, s, std::strlen(s)); }
+#endif
 
 void on_signal(int sig) {
     term_restore();
@@ -102,11 +120,27 @@ void on_signal(int sig) {
 void term_restore() {
     if (!terminal_raw) return;
     terminal_raw = false;
+#ifdef _WIN32
+    SetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), saved_in_mode);
+    SetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), saved_out_mode);
+#else
     tcsetattr(STDIN_FILENO, TCSANOW, &saved_termios);
+#endif
     write_terminal("\x1b[0m\x1b[?25h\x1b[?1049l");
 }
 
 void term_setup() {
+#ifdef _WIN32
+    HANDLE hin = GetStdHandle(STD_INPUT_HANDLE), hout = GetStdHandle(STD_OUTPUT_HANDLE);
+    GetConsoleMode(hin, &saved_in_mode);
+    GetConsoleMode(hout, &saved_out_mode);
+    const DWORD in_mode = (saved_in_mode & ~(ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT)) | ENABLE_VIRTUAL_TERMINAL_INPUT;
+    SetConsoleMode(hin, in_mode);
+    SetConsoleMode(hout, saved_out_mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+    terminal_raw = true;
+    std::atexit(term_restore);
+    for (int s : {SIGINT, SIGTERM}) signal(s, on_signal);
+#else
     tcgetattr(STDIN_FILENO, &saved_termios);
     termios t = saved_termios;
     t.c_lflag &= ~(ICANON | ECHO);
@@ -115,10 +149,14 @@ void term_setup() {
     terminal_raw = true;
     std::atexit(term_restore);
     for (int s : {SIGINT, SIGTERM, SIGHUP, SIGQUIT}) signal(s, on_signal);
+#endif
     write_terminal("\x1b[?1049h\x1b[?25l");
 }
 
 std::string run(const std::string& cmd, std::string* all) {
+#ifdef _WIN32
+    std::string out = tona::install::run(cmd).out;
+#else
     std::string out;
     int fds[2];
     if (pipe(fds) == 0) {
@@ -140,8 +178,9 @@ std::string run(const std::string& cmd, std::string* all) {
         close(fds[0]);
         if (pid > 0) waitpid(pid, nullptr, 0);
     }
+#endif
     if (all) *all = out;
-    while (!out.empty() && out.back() == '\n') out.pop_back();
+    while (!out.empty() && (out.back() == '\n' || out.back() == '\r')) out.pop_back();
     const size_t nl = out.rfind('\n');
     return nl == std::string::npos ? out : out.substr(nl + 1);
 }

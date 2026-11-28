@@ -1,7 +1,11 @@
 // Installing a release: the resulting layout, and that every failure leaves the installed versions and the state alone.
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <fcntl.h>
 #include <sys/file.h>
 #include <sys/stat.h>
+#endif
 
 #include <filesystem>
 #include <string>
@@ -45,10 +49,12 @@ struct Setup {
     }
 };
 
+#ifndef _WIN32
 mode_t mode_of(const fs::path& p) {
     struct stat st{};
     return ::stat(p.c_str(), &st) == 0 ? st.st_mode & 07777 : 0;
 }
+#endif
 
 void test_fresh_install() {
     Setup s("install-fresh");
@@ -61,13 +67,19 @@ void test_fresh_install() {
     EXPECT(s.seq() == 3);
     const fs::path v = s.env.layout.version("0.3.0");
     EXPECT(read_file((v / "bin/tona-server").string()) == r.assets.at("tona-server"));
+#ifndef _WIN32
     EXPECT(mode_of(v / "bin/tona-server") == 0755);
     EXPECT(mode_of(s.root()) == 0700);
+#endif
     EXPECT(read_file((v / "manifest.json").string()) == r.manifest_text);
     EXPECT(read_file((v / "manifest.json.minisig").string()) == r.signature);
     // The runtime is shared and reachable through lib
     const fs::path rt = s.env.layout.runtime("888888888888");
+#ifndef _WIN32
     EXPECT(mode_of(rt / "libhip.so.7") == 0644);
+#else
+    (void)rt;
+#endif
     EXPECT(read_file((v / "lib/libhip.so.7").string()) == r.assets.at("rocm-888888888888-libhip.so.7"));
     EXPECT(up::read_link((v / "lib").string()) == "../../runtime/rocm-888888888888");
     EXPECT(up::read_link(s.env.layout.current().string()) == "versions/0.3.0");
@@ -237,11 +249,13 @@ void test_install_verifies_again() {
 void test_root_permissions_and_state() {
     Setup s("install-root");
     fs::create_directories(s.root());
+#ifndef _WIN32
     ::chmod(s.root().c_str(), 0755);
     auto out = s.install(make_release("0.3.0", 3));
     EXPECT(!out.ok);
     EXPECT(out.error.contains("chmod 700 " + s.root().string()));  // the message names the fix
     ::chmod(s.root().c_str(), 0700);
+#endif
     // A damaged state file must not reset the rollback counter
     EXPECT(up::save_state(s.env.layout, {5, true}).empty());
     EXPECT(!s.install(make_release("0.3.0", 3)).ok);  // seq 3 < 5
@@ -286,6 +300,15 @@ void test_lock_and_progress() {
     };
     {
         fs::create_directories(s.root());
+#ifdef _WIN32
+        HANDLE h = CreateFileA((s.root() / ".lock").string().c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+                               OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        EXPECT(h != INVALID_HANDLE_VALUE);
+        const auto busy = up::install_release(s.env, check.release, hooks);
+        EXPECT(!busy.ok);
+        EXPECT(busy.error.contains("another update"));
+        if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+#else
         ::chmod(s.root().c_str(), 0700);
         const int fd = ::open((s.root() / ".lock").c_str(), O_RDWR | O_CREAT, 0600);
         EXPECT(::flock(fd, LOCK_EX | LOCK_NB) == 0);
@@ -293,6 +316,7 @@ void test_lock_and_progress() {
         EXPECT(!busy.ok);
         EXPECT(busy.error.contains("another update"));
         ::close(fd);
+#endif
     }
     EXPECT(up::install_release(s.env, check.release, hooks).ok);
     EXPECT(total == check.release.manifest.total_bytes());
@@ -313,8 +337,13 @@ void test_lock_and_progress() {
 void test_fs_primitives() {
     TempDir dir("install-fs");
     const up::Dir d = up::Dir::open(dir.path().string());
+#ifdef _WIN32
+    // A junction where a file or directory should be opened is refused
+    up::set_symlink_atomic("target", (dir.path() / "link").string());
+#else
     // A symlink where a file should be created is refused, and nothing is written through it
     fs::create_symlink(dir.path() / "target", dir.path() / "link");
+#endif
     EXPECT(throws([&] { up::FileWriter w(d, "link"); }));
     EXPECT(!fs::exists(dir.path() / "target"));
     {
@@ -323,7 +352,9 @@ void test_fs_primitives() {
         w.finish(0640);
     }
     EXPECT(throws([&] { up::FileWriter w(d, "f"); }));  // exists: O_EXCL
+#ifndef _WIN32
     EXPECT(mode_of(dir.path() / "f") == 0640);
+#endif
     up::Sha256 h;
     h.update("abc", 3);
     const auto digest = h.finish();

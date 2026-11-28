@@ -8,7 +8,11 @@
 //   tona claude|opencode|junie|pi [folder] [agent options]
 //   tona start|stop|restart|update|autostart|uninstall|--version
 // Variables: TONA_PORT, TONA_START_CMD, TONA_TOOLS, TONA_EFFORT and more; see docs/use/environment.md.
+#ifdef _WIN32
+#include <io.h>
+#else
 #include <unistd.h>
+#endif
 
 #include <cstdio>
 #include <exception>
@@ -36,7 +40,13 @@ constexpr const char* kUsage =
     "       tona claude|opencode|junie|pi [folder] [agent options]\n"
     "       tona start | stop | restart | update | autostart on|off|status | uninstall | --version\n";
 
-bool has_terminal() { return isatty(STDIN_FILENO) && isatty(STDOUT_FILENO); }
+bool has_terminal() {
+#ifdef _WIN32
+    return _isatty(_fileno(stdin)) != 0 && _isatty(_fileno(stdout)) != 0;
+#else
+    return isatty(STDIN_FILENO) && isatty(STDOUT_FILENO);
+#endif
+}
 
 bool ask_yes_no(const std::string& question) {
     std::cout << question << " [y/N] " << std::flush;
@@ -78,9 +88,13 @@ int run_agent_command(const std::vector<std::string>& args, const Env& env) {
     std::unique_ptr<Control> control = system_control(env);
     LaunchIo io;
     io.out = &std::cout, io.err = &std::cerr;
+    // As the shell's `read -p`: the prompt only on a terminal; the end of input counts as no answer
     io.ask = [](const std::string& prompt) {
-        // As the shell's `read -p`: the prompt only on a terminal; the end of input counts as no answer
+#ifdef _WIN32
+        if (_isatty(_fileno(stdin))) std::cerr << prompt << std::flush;
+#else
         if (isatty(STDIN_FILENO)) std::cerr << prompt << std::flush;
+#endif
         std::string answer;
         std::getline(std::cin, answer);
         return answer;

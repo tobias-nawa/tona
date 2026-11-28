@@ -7,6 +7,7 @@
 #include "core/unit.h"
 #include "tests/client_testkit.h"
 #include "update/config.h"
+#include "update/fsutil.h"
 
 using namespace tona::client;
 using namespace tona::test;
@@ -14,6 +15,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
+#ifndef _WIN32
 struct Rig {
     TempDir dir;
     fs::path bin, log;
@@ -218,6 +220,7 @@ void test_checkout_goes_through_just() {
     EXPECT(rig.run(env, "start") == 0 && has(rig.out.str(), "custom start"));
     ::unsetenv("TONA_START_CMD");
 }
+#endif
 
 void test_layout_and_names() {
     TempDir dir("service-layout");
@@ -225,7 +228,11 @@ void test_layout_and_names() {
     EXPECT(has(layout_error(lone), "neither a checkout nor a release installation"));
     fs::create_directories(dir.path() / "installed/versions/0.0.1");
     EXPECT(has(layout_error(Env::for_release((dir.path() / "installed").string())), "no version is installed"));
+#ifdef _WIN32
+    tona::update::set_symlink_atomic("versions/0.0.1", (dir.path() / "installed/current").string());
+#else
     fs::create_directory_symlink("versions/0.0.1", dir.path() / "installed/current");
+#endif
     EXPECT(layout_error(Env::for_release((dir.path() / "installed").string())).empty());
     EXPECT(layout_error(Env::for_checkout(dir.path().string())).empty());  // a checkout needs no versions/
     for (const char* w : {"start", "stop", "restart"}) EXPECT(is_service_command(w));
@@ -236,6 +243,7 @@ void test_layout_and_names() {
 
 int main() {
     return run("service_cmd", [] {
+#ifndef _WIN32
         test_release_starts_and_stops_the_unit();
         test_release_failures_are_not_reported_as_success();
         test_old_unit_is_replaced();
@@ -245,6 +253,7 @@ int main() {
         test_autostart_on_linux_enables_the_unit();
         test_autostart_on_macos_writes_the_launch_agent();
         test_checkout_goes_through_just();
+#endif
         test_layout_and_names();
     });
 }
