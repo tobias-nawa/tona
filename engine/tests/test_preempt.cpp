@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <thread>
@@ -70,12 +71,17 @@ std::shared_ptr<Job> make_job(std::vector<int32_t> prompt, int max_tok, const st
     return j;
 }
 
-std::string collect_job(Job& j, int* parked_pings = nullptr) {
+bool job_done(Job& j) {
+    std::lock_guard lk(j.mu);
+    return j.done;
+}
+
+std::string collect_job(Job& j, std::atomic<int>* parked_pings = nullptr) {
     std::string out;
     tona::server::drain(
         j, [&](const std::string& s) { return out += s, true; }, [] { return true; },
         [&] {
-            if (parked_pings) (*parked_pings)++;
+            if (parked_pings) parked_pings->fetch_add(1);
             return true;
         });
     return out;
@@ -153,8 +159,8 @@ void test_priority_preemption(Harness& h) {
     auto j_aux = make_job(p_aux, 10, "auxiliary");
     std::atomic<bool> submitted_aux{false};
     std::atomic<bool> saw_parked_status{false};
-    int sub_done_order = 0, aux_done_order = 0;
-    std::atomic<int> order{0};
+    std::atomic<bool> aux_done_before_sub_resumed{false};
+    std::atomic<int> sub_pings{0};
 
     be.on_forward = [&](int, int64_t pos) {
         if (!submitted_aux.load() && pos >= 6) {
@@ -162,33 +168,30 @@ void test_priority_preemption(Harness& h) {
             eng.submit(j_aux);
         } else if (submitted_aux.load() && !saw_parked_status.load()) {
             const auto st = eng.status();
-            if (st["engine"]["parked"].get<int>() > 0) saw_parked_status = true;
-            std::this_thread::sleep_for(15ms);
+            if (st["engine"]["parked"].get<int>() > 0) {
+                saw_parked_status = true;
+                for (int i = 0; i < 400 && sub_pings.load() < 1; i++) std::this_thread::sleep_for(5ms);
+            }
+        } else if (be.unstash_calls.load() >= 1 && job_done(*j_aux)) {
+            aux_done_before_sub_resumed = true;
         }
     };
 
     eng.submit(j_sub);
-    int sub_pings = 0;
     std::string out_sub, out_aux;
-    std::thread t_sub([&] {
-        out_sub = collect_job(*j_sub, &sub_pings);
-        sub_done_order = ++order;
-    });
-    std::thread t_aux([&] {
-        out_aux = collect_job(*j_aux);
-        aux_done_order = ++order;
-    });
+    std::thread t_sub([&] { out_sub = collect_job(*j_sub, &sub_pings); });
+    std::thread t_aux([&] { out_aux = collect_job(*j_aux); });
     t_sub.join();
     t_aux.join();
 
     EXPECT(out_sub == exp_sub);
     EXPECT(out_aux == exp_aux);
-    EXPECT(aux_done_order < sub_done_order);
+    EXPECT(aux_done_before_sub_resumed.load());
     EXPECT(be.stash_calls.load() >= 1);
     EXPECT(be.unstash_calls.load() >= 1);
     EXPECT(be.mtp_dirty_on_stash.load() == 0);
     EXPECT(saw_parked_status.load());
-    EXPECT(sub_pings >= 1);
+    EXPECT(sub_pings.load() >= 1);
 }
 
 // 3. SuffixIndex moves with Stream across park/resume and slot change
@@ -349,33 +352,81 @@ void test_kill_switch_off(Harness& h) {
     auto j_sub = make_job({1, 3, 5, 7}, 16, "subagent");
     auto j_aux = make_job({9, 8, 7, 6}, 8, "auxiliary");
     std::atomic<bool> sent_aux{false};
-    int sub_done = 0, aux_done = 0;
-    std::atomic<int> order{0};
+    std::atomic<bool> aux_started_after_sub{false};
     be.on_forward = [&](int, int64_t pos) {
         if (!sent_aux.load() && pos >= 6) {
             sent_aux = true;
             eng.submit(j_aux);
+        } else if (j_aux->live_state.load() == 2 && job_done(*j_sub)) {
+            aux_started_after_sub = true;
         }
     };
     eng.submit(j_sub);
-    std::thread t1([&] {
-        (void)collect_job(*j_sub);
-        sub_done = ++order;
-    });
-    std::thread t2([&] {
-        (void)collect_job(*j_aux);
-        aux_done = ++order;
-    });
+    std::thread t1([&] { (void)collect_job(*j_sub); });
+    std::thread t2([&] { (void)collect_job(*j_aux); });
     t1.join();
     t2.join();
 
     EXPECT(be.stash_calls.load() == 0);
-    EXPECT(sub_done < aux_done);
+    EXPECT(aux_started_after_sub.load());
+}
+
+// 6. Corrupt SSD .park file and unstash stall fail cleanly without leaving parked residue
+void test_resume_failures(Harness& h) {
+    TempDir cache_dir("preempt-bad");
+    EnvGuard g_ram("TONA_PROMPT_RAM_GB", "0");
+    EnvGuard g_disk("TONA_PROMPT_CACHE", cache_dir.path().string().c_str());
+
+    PreemptBackend be_disk(2, VOCAB, 128, true);
+    Generator gen_disk(*h.model, be_disk, nullptr, *h.tok, *h.chat);
+    gen_disk.select_slot({2, 3, 4, 5}, {0});
+    gen_disk.prefill({2, 3, 4, 5});
+    auto st = gen_disk.begin(8, [](int32_t) { return true; });
+    gen_disk.advance({st.get()});
+    tona::server::ParkedSnap snap;
+    EXPECT(gen_disk.park_stream(*st, snap));
+    EXPECT(snap.on_disk());
+    {
+        std::ofstream corrupt(snap.disk_path, std::ios::binary | std::ios::trunc);
+        corrupt << "bad";
+    }
+    bool threw = false;
+    try {
+        (void)gen_disk.resume_stream(*st, snap, {});
+    } catch (const std::runtime_error&) {
+        threw = true;
+    }
+    EXPECT(threw && snap.empty());
+
+    // Engine resume stall reports error to parked job
+    EnvGuard g_ram1("TONA_PROMPT_RAM_GB", "1");
+    EnvGuard g_pre("TONA_AUTO_PREEMPT", "1");
+    EnvGuard g_q("TONA_PREEMPT_QUANTUM_MS", "60000");
+    PreemptBackend be(1, VOCAB, 128, true);
+    Generator gen(*h.model, be, nullptr, *h.tok, *h.chat);
+    Engine eng(gen, *h.tok);
+    auto j_sub = make_job({1, 3, 5, 7}, 16, "subagent");
+    auto j_aux = make_job({9, 8, 7, 6}, 8, "auxiliary");
+    std::atomic<bool> sent_aux{false};
+    be.on_forward = [&](int, int64_t pos) {
+        if (!sent_aux.load() && pos >= 6) {
+            sent_aux = true;
+            be.fail_next_unstash = true;
+            eng.submit(j_aux);
+        }
+    };
+    eng.submit(j_sub);
+    (void)collect_job(*j_aux);
+    (void)collect_job(*j_sub);
+    EXPECT(j_aux->error.empty());
+    EXPECT(j_sub->error == "injected unstash stall");
 }
 
 }  // namespace
 
 int main() {
+    // CI runners (e.g. macOS 14 GB) often have < 8 GB free RAM; disable production reserve for mock stash tests
+    tona::test::set_env("TONA_TEST_STASH_RESERVE_GB", "0");
     return tona::test::run("test_preempt", [] {
         Harness h;
         test_round_robin_bit_identical(h);
@@ -385,5 +436,6 @@ int main() {
         test_parked_disconnect_cleanup(h);
         test_park_copy_stalled(h);
         test_kill_switch_off(h);
+        test_resume_failures(h);
     });
 }

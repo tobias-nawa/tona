@@ -240,10 +240,7 @@ void Engine::loop() {
         // Admit/resume while slots are free, or preempt a lower-priority/expired active slot when full
         while (admit_or_resume()) {
             std::lock_guard lk(mu_);
-            if (quit_) {
-                cleanup_parked();
-                return;
-            }
+            if (quit_) break;
         }
         {
             std::lock_guard lk(mu_);
