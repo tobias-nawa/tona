@@ -19,8 +19,7 @@ namespace tona::server {
 
 class Engine {
 public:
-    Engine(Generator& gen, const tona::Tokenizer& tok)
-        : gen_(gen), tok_(tok), hold_(HoldController::from_env(gen.backend())), th_([this] { loop(); }) {}
+    Engine(Generator& gen, const tona::Tokenizer& tok);
     ~Engine();
     void submit(std::shared_ptr<Job> j);
     int64_t max_ctx() const { return gen_.max_ctx(); }
@@ -37,8 +36,17 @@ private:
         std::string pend;  // not emitted yet: incomplete UTF-8 and a possible start of a stop sequence
         size_t hold = 0;
         bool hit = false, in_think = false;
-        std::chrono::steady_clock::time_point t0;
+        std::chrono::steady_clock::time_point t0, resumed_at;
+        double gen_elapsed_s = 0;  // active decode seconds accumulated across park/resume cycles
+        int64_t resume_passes = 0;
         backend::Stats s0;  // counters at the start of the decode, for TONA_DECODE_DIAG
+    };
+
+    // A mid-generation request parked to RAM/SSD so its GPU slot could serve another request
+    struct ParkedAct {
+        std::unique_ptr<Act> act;
+        ParkedSnap snap;
+        std::chrono::steady_clock::time_point parked_at;
     };
 
     // Priority: auxiliary before main before subagent before warm; weight when drafts are shared across conversations
@@ -59,18 +67,31 @@ private:
     void record(const Job& j, double tpp);
     std::string decode_diag(const Act& a) const;
     void fail_all(const std::exception& e);
+    void prune_cancelled_parked();
+    int pick_preempt_victim(const Job& incoming) const;
+    bool park_act(size_t idx);
+    int best_parked_idx() const;
+    bool resume_parked(size_t idx);
+    bool admit_with_free_slot();
+    bool preempt_for_waiting();
+    bool admit_or_resume();
+    void cleanup_parked();
 
     Generator& gen_;
     const tona::Tokenizer& tok_;
     std::vector<std::unique_ptr<Act>> act_;  // engine thread only
+    std::vector<ParkedAct> parked_;          // engine thread only
     mutable std::mutex st_mu_;
     json totals_ = json::object(), recent_ = json::array();
     mutable std::mutex mu_;
     std::condition_variable cv_;
     std::deque<std::shared_ptr<Job>> q_;
-    std::vector<std::shared_ptr<Job>> cur_;  // running right now (under mu_)
+    std::vector<std::shared_ptr<Job>> cur_;  // running or parked right now (under mu_)
+    int64_t quantum_ms_ = 5000;
+    int parked_n_ = 0;  // mirror of parked_.size() under mu_ for /status
     bool quit_ = false;
-    bool poll_idle_ = true;                 // the backend wants a tick every 250 ms while idle
+    bool poll_idle_ = true;  // the backend wants a tick every 250 ms while idle
+    bool auto_preempt_ = true;
     std::unique_ptr<HoldController> hold_;  // TONA_CLOCK_HOLD, else null; before th_, the thread uses it
     std::thread th_;
 };

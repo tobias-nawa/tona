@@ -147,7 +147,7 @@ void stream_completion(Job& job, const Request& q, const Identity& who, const Ch
             cs.emit(p.feed(s));
             return cs.ok;
         },
-        [&] { return sink.is_writable(); });
+        [&] { return sink.is_writable(); }, [&] { return sink.write(kParkedSse.data(), kParkedSse.size()); });
     cs.emit(p.finish());
     if (!job.error.empty()) {
         const std::string s = sse("", {{"error", {{"message", job.error}, {"type", "server_error"}}}});

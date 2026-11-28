@@ -188,6 +188,12 @@ tona_unit_test(lilicorr
                        server/prefill_warm.cpp server/prompt_cache.cpp server/checkpoint_file.cpp server/draft.cpp
                        server/verify.cpp server/sampling.cpp server/suffix.cpp
                LIBS tona_cpu tona_chat_lib)
+tona_unit_test(preempt
+               SOURCES tests/test_preempt.cpp server/engine.cpp server/engine_report.cpp server/hold_controller.cpp
+                       server/http_util.cpp server/job.cpp server/generator.cpp server/prefill.cpp
+                       server/prefill_warm.cpp server/prompt_cache.cpp server/checkpoint_file.cpp server/draft.cpp
+                       server/verify.cpp server/sampling.cpp server/suffix.cpp
+               LIBS tona_cpu tona_chat_lib ${TONA_THREAD_LIB} ${TONA_NET_LIB})
 add_executable(test_suffix tests/test_suffix.cpp)
 target_link_libraries(test_suffix PRIVATE tona_spec)
 add_test(NAME suffix COMMAND test_suffix)
@@ -423,6 +429,8 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
     tona_openmp_for_pragmas(tona-server)
     tona_openmp_for_pragmas(test_lilicorr)
     target_link_options(test_lilicorr PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
+    tona_openmp_for_pragmas(test_preempt)
+    target_link_options(test_preempt PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
     target_compile_definitions(tona-server PRIVATE TONA_HAVE_REFERENCE=1)
     # The same backend check as on macOS, here against the reference: its output is the golden file other backends
     # compare with where cpu/ref has no counterpart (the MTP head)

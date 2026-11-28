@@ -152,8 +152,8 @@ bool Generator::draft(Stream& s, int cap, bool multi, int n_o, double e_o, bool 
     // state; only the thinking close stays off for it, as before
     if (!has_drafter() && s.forcing) return true;
     if (sfx_min_ > 0 && !s.forcing) {
-        sfx_[s.slot].sync(mg_.tokens());
-        s.from_sfx = sfx_[s.slot].draft(s.last, std::min(s.nd, n_draft), s.sfx) >= sfx_min_ && !s.sfx.empty();
+        s.sfx_idx.sync(mg_.tokens());
+        s.from_sfx = s.sfx_idx.draft(s.last, std::min(s.nd, n_draft), s.sfx) >= sfx_min_ && !s.sfx.empty();
     }
     if (s.forcing)
         draft_forced(s, n_draft);

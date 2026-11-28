@@ -86,6 +86,39 @@ struct Stream {
     int ch_best = 0, ch_i = 0, ch_nmax = 0, ch_no = 0;
     bool ch_probe = false, ch_multi = false;
     std::chrono::steady_clock::time_point ch_t0;
+    SuffixIndex sfx_idx;  // owned per stream so parked conversations keep exact suffix history across slot moves
+};
+
+// Stashed state of a parked mid-generation conversation (in RAM or spilled to a temporary .park SSD file).
+struct ParkedSnap {
+    backend::HostSnap snap;
+    std::string disk_path;
+    std::vector<int32_t> tokens;
+    int64_t pos = 0;
+
+    ParkedSnap() = default;
+    ~ParkedSnap() { release(); }
+    ParkedSnap(const ParkedSnap&) = delete;
+    ParkedSnap& operator=(const ParkedSnap&) = delete;
+    ParkedSnap(ParkedSnap&& o) noexcept
+        : snap(std::move(o.snap)), disk_path(std::move(o.disk_path)), tokens(std::move(o.tokens)), pos(o.pos) {
+        o.disk_path.clear();
+        o.pos = 0;
+    }
+    ParkedSnap& operator=(ParkedSnap&& o) noexcept {
+        if (this == &o) return *this;
+        release();
+        snap = std::move(o.snap);
+        disk_path = std::move(o.disk_path);
+        tokens = std::move(o.tokens);
+        pos = o.pos;
+        o.disk_path.clear();
+        o.pos = 0;
+        return *this;
+    }
+    bool on_disk() const { return !disk_path.empty(); }
+    bool empty() const { return snap.tokens.empty() && disk_path.empty(); }
+    void release() noexcept;
 };
 
 class Generator {
@@ -109,6 +142,11 @@ public:
     // Pick and activate a slot for a new prompt: free (not in busy), with the longest matching start (running tokens
     // or checkpoint), otherwise empty, otherwise the longest unused
     void select_slot(const std::vector<int32_t>& prompt, const std::vector<int>& busy);
+    // Park an active stream between passes: drain MTP/drafter state, stash KV/state to RAM or SSD, and release its
+    // GPU slot. Returns false if memory/disk cannot hold the snapshot or the copy stalled (the slot stays intact).
+    bool park_stream(Stream& s, ParkedSnap& out);
+    // Restore a parked stream onto a free slot (not in busy) and release the parked snapshot.
+    bool resume_stream(Stream& s, ParkedSnap& in, const std::vector<int>& busy);
     int seqs() const { return mg_.seqs(); }
     void use_slot(int s) { mg_.use_slot(s); }
     bool idle_tick() { return mg_.vram_tick(); }  // engine thread, no request running
@@ -201,6 +239,7 @@ private:
     void disk_write(const Stashed& s);
     void disk_prune(const std::string& keep_path);
     bool disk_read(const OnDisk& d, Stashed& s) const;
+    int pick_resume_slot(const std::vector<int>& busy);
     std::vector<float>& snap_logits() { return snap_logits_[mg_.slot()]; }
 
     // --- drafting (draft.cpp)
@@ -266,8 +305,7 @@ private:
     // (research/measurements/2026-10-26-parallel.md), 2-3 as above * 1.12
     double t_xpass_[9] = {0, 24.2, 33.0, 37.1, 41.7, 48.9, 54.0, 58.4, 63.0};
     int64_t passes_ = 0, gen_tokens_ = 0, sfx_passes_ = 0, sfx_tokens_ = 0;
-    SuffixIndex sfx_[backend::SMAX];  // per slot
-    std::vector<Stashed> stash_;      // stashed conversations
+    std::vector<Stashed> stash_;  // stashed conversations
     // At most this much RAM for stashed conversations (backend::prompt_ram_gb): with a 256K context up to ~3 GB each,
     // next to 25 GB of pinned experts
     double ram_gb_ = 12;

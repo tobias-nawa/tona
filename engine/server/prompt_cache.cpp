@@ -217,4 +217,95 @@ void Generator::make_room(double bytes) {
     }
 }
 
+void ParkedSnap::release() noexcept {
+    snap = backend::HostSnap{};
+    tokens.clear();
+    pos = 0;
+    if (!disk_path.empty()) {
+        std::error_code ec;
+        std::filesystem::remove(disk_path, ec);
+        disk_path.clear();
+    }
+}
+
+int Generator::pick_resume_slot(const std::vector<int>& busy) {
+    int best = -1;
+    std::tuple<int, uint64_t> key{};
+    for (int s = 0; s < mg_.seqs(); s++) {
+        if (std::find(busy.begin(), busy.end(), s) != busy.end()) continue;
+        bool empty = !mg_.slot_active(s);
+        if (!empty) {
+            mg_.use_slot(s);
+            empty = mg_.pos() == 0 && !mg_.has_state();
+        }
+        const std::tuple<int, uint64_t> k{empty ? 1 : 0, ~slot_used_[s]};
+        if (best < 0 || k > key) best = s, key = k;
+    }
+    return best;
+}
+
+bool Generator::park_stream(Stream& s, ParkedSnap& out) {
+    if (s.done || s.slot < 0) return false;
+    const int slot = s.slot;
+    mg_.use_slot(slot);
+    catch_up_drafter();
+    mg_.save_state();
+    const double need = static_cast<double>(mg_.stash_bytes());
+    const double free = backend::free_ram_bytes();
+    const bool ram_ok = need == 0 || backend::stash_fits(need, ram_gb_, free, stash_held_bytes(true));
+    const bool disk_ok = !disk_dir_.empty() && (need == 0 || need + backend::stash_reserve_gb() * 1e9 <= free);
+    if (!ram_ok && !disk_ok) return false;
+    if (ram_ok && need > 0) make_room(need);
+    backend::HostSnap snap;
+    try {
+        mg_.stash(snap);
+    } catch (const backend::CopyStalled& e) {
+        fprintf(stderr, "Stream on slot %d not parked: %s\n", slot, e.what());
+        return false;
+    }
+    out.release();
+    out.pos = snap.pos;
+    out.tokens = snap.tokens;
+    if (!ram_ok) {
+        const std::string path = std::format("{}/park-{:016x}-{}.park", disk_dir_, fingerprint_, ++clock_);
+        if (!write_checkpoint(path, fingerprint_, {}, snap)) {
+            fprintf(stderr, "Parked stream not written to SSD: %s\n", path.c_str());
+            return false;
+        }
+        out.disk_path = path;
+    } else {
+        out.snap = std::move(snap);
+    }
+    snap_logits_[slot].clear();
+    if (!mg_.deactivate_slot(slot)) mg_.reset();
+    s.slot = -1;
+    return true;
+}
+
+bool Generator::resume_stream(Stream& s, ParkedSnap& in, const std::vector<int>& busy) {
+    if (in.empty()) return false;
+    const int slot = pick_resume_slot(busy);
+    if (slot < 0) return false;
+    backend::HostSnap disk_snap;
+    const backend::HostSnap* src = &in.snap;
+    if (in.on_disk()) {
+        std::vector<float> unused_logits;
+        if (!read_checkpoint(in.disk_path, {fingerprint_, in.tokens, m_.dims().vocab, mg_.state_bytes()}, unused_logits,
+                             disk_snap) ||
+            !mg_.snap_fits(disk_snap)) {
+            in.release();
+            throw std::runtime_error("parked checkpoint unusable");
+        }
+        src = &disk_snap;
+    }
+    mg_.use_slot(slot);
+    if (mg_.has_state() && mg_.pos() > 0) stash_current(), trim_stash();
+    mg_.unstash(*src);
+    snap_logits_[slot].clear();
+    s.slot = slot;
+    slot_used_[slot] = ++clock_;
+    in.release();
+    return true;
+}
+
 }  // namespace tona::server

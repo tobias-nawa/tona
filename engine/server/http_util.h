@@ -3,11 +3,15 @@
 
 #include <functional>
 #include <string>
+#include <string_view>
 
 #include "server/chat.h"
 #include "server/job.h"
 
 namespace tona::server {
+
+// SSE comment keepalive emitted while a stream is parked (prevents agent read timeouts without altering output)
+inline constexpr std::string_view kParkedSse = ": parked\n\n";
 
 // Id and display name of the Coder: clients (tona, harness configs) address it by this id, so it never changes
 inline constexpr const char* kModelName = "qwen3.8-flash-next-coder";
@@ -34,7 +38,9 @@ json anthropic_error(const std::string& type, const std::string& msg);
 // Output of a job piece by piece until it is done; on_piece(text) returning false cancels.
 // alive: is the client still there? Asked every 0.5 s at most, also when nothing is emitted (without streaming, or
 // while the parser holds back a long tool call): otherwise the engine keeps computing for minutes after ESC.
-void drain(Job& j, const std::function<bool(const std::string&)>& on_piece, const std::function<bool()>& alive);
+// on_parked: optional keepalive emitted while live_state == 3 (parked); returning false cancels.
+void drain(Job& j, const std::function<bool(const std::string&)>& on_piece, const std::function<bool()>& alive,
+           const std::function<bool()>& on_parked = {});
 
 // Waits until the prefill is done. ping() every 5 s: clients give up after 300 s without bytes and resend the request
 // (Claude Code, Codex, OpenCode; research/07-harnesses.md). If ping returns false the client is gone: mark the job
