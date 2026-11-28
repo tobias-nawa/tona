@@ -2,6 +2,7 @@
 // prefill in chunks, the MTP layer inside the model file (TONA_NO_MTP=1 leaves it out). Not yet: DFlash (throws, as the
 // interface allows, docs/backends/README.md#interface-contract).
 #include <algorithm>
+#include <cstring>
 #include <stdexcept>
 #include <string>
 
@@ -40,7 +41,8 @@ const backend::PassCosts& ornith_pass_costs() {
         std::copy(ms, ms + backend::BMAX + 1, p.pass);
         std::copy(ms, ms + backend::BMAX + 1, p.multi);
         p.step = 1.56, p.fill = 2.7;
-        p.serial_multi = env::integer("TONA_METAL_SERIAL_MULTI", 1) != 0;
+        const char* v = env::text("TONA_METAL_SERIAL_MULTI");
+        p.serial_multi = !v || !*v || std::strcmp(v, "auto") == 0 || env::integer("TONA_METAL_SERIAL_MULTI", 1) != 0;
         return p;
     }();
     return c;

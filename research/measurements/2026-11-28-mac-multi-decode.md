@@ -192,3 +192,13 @@ After clean rerun of `coder-16384x4-11` (`hw-rerun-after.txt`, `quiet-rerun-afte
 - CPU use by other programs over 0.5 s: 3.2 % of all threads
 - Quiet check (2026-11-28 16:51:07): ok
 ```
+
+### Step 4a-fixup (`TONA_METAL_SERIAL_MULTI=auto`, default)
+
+Follow-up change: `TONA_METAL_SERIAL_MULTI` defaults to `"auto"` (enabling `serial_multi` when weights are resident,
+`arena == nullptr`, and disabling it when cold SSD arena streaming is active; explicit `"1"`/`"0"` still overrides).
+Verification with `TONA_METAL_SERIAL_MULTI` unset (2 reuse rounds of 128 tokens each):
+
+- Ornith `4K×4` (resident -> `serial_multi = true`): **41.91 tok/s** together (`1.98 tok/pass`, `10.85/agent`).
+- Coder `16K×2` (`13.19 GB` arena -> `serial_multi = false`): **17.64 tok/s** (`17.51..17.78`, `2.33 tok/pass`, `9.23/agent`).
+- Coder `16K×4` (`10.44 GB` arena -> `serial_multi = false`): **10.76 tok/s** (`10.75..10.77`, `1.78 tok/pass`, `2.88/agent`).

@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <stdexcept>
 
 #include "backend/env.h"
@@ -50,18 +51,24 @@ int chunk_from_env() { return (int)std::clamp<int64_t>(env::integer("TONA_PREFIL
 // (2026-11-12-mac-dmt-pass-costs.md). TONA_METAL_MMA_WIDE (one MMA dispatch for up to 8 tokens): W5 to W8 12.9 to
 // 21.2 ms below the 4-token chunks (2026-11-13-mac-mma-wide-pass-costs.md). TONA_METAL_MV5 (dense f32 mat-vecs of up
 // to 5 tokens): W5 4.4 to 4.8 ms, W6 0.7 to 1.3 ms below that, the other widths unchanged (2026-11-13-mac-mv8.md).
-bool serial_multi_from_env() { return env::integer("TONA_METAL_SERIAL_MULTI", 1) != 0; }
+// TONA_METAL_SERIAL_MULTI: "auto" (default) enables serial_multi only when weights are resident (no SSD arena, #5):
+// on cold-arena IQ1_M, wider passes read proportionally more cold experts and flatten the gain; explicit "1"/"0"
+// overrides for A/B testing.
+bool serial_multi_for(bool resident) {
+    const char* v = env::text("TONA_METAL_SERIAL_MULTI");
+    if (!v || !*v || std::strcmp(v, "auto") == 0) return resident;
+    return env::integer("TONA_METAL_SERIAL_MULTI", 1) != 0;
+}
 
 backend::PassCosts pass_costs_of(const double (&ms)[backend::BMAX + 1]) {
     backend::PassCosts p;
     std::copy(ms, ms + backend::BMAX + 1, p.pass);
     std::copy(ms, ms + backend::BMAX + 1, p.multi);
     p.step = 2.13, p.fill = 4.0;
-    p.serial_multi = serial_multi_from_env();
     return p;
 }
 
-const backend::PassCosts& metal_pass_costs(bool tiled) {
+backend::PassCosts metal_pass_costs(bool tiled, bool resident) {
     static const backend::PassCosts f32 = pass_costs_of({0, 44.5, 61.2, 78.5, 94.2, 127.4, 141.6, 159.4, 173.1});
     static const backend::PassCosts mma = pass_costs_of({0, 44.5, 61.2, 78.5, 87.0, 120.5, 134.9, 152.6, 161.4});
     static const backend::PassCosts mma_tiled = pass_costs_of({0, 42.4, 59.7, 75.0, 85.0, 117.0, 131.8, 146.4, 157.0});
@@ -69,10 +76,12 @@ const backend::PassCosts& metal_pass_costs(bool tiled) {
     static const backend::PassCosts wide_tiled = pass_costs_of({0, 42.4, 59.7, 75.0, 85.0, 104.1, 115.7, 127.4, 139.8});
     static const backend::PassCosts mv5 = pass_costs_of({0, 44.5, 61.2, 78.5, 87.0, 101.5, 117.6, 131.4, 144.4});
     static const backend::PassCosts mv5_tiled = pass_costs_of({0, 42.4, 59.7, 75.0, 85.0, 99.7, 114.4, 127.4, 139.8});
-    if (!mma_from_env()) return f32;
-    if (mma_tokens_from_env() > 4 && mv5_from_env()) return tiled ? mv5_tiled : mv5;
-    if (mma_tokens_from_env() > 4) return tiled ? wide_tiled : wide;
-    return tiled ? mma_tiled : mma;
+    backend::PassCosts p = !mma_from_env()                               ? f32
+                           : mma_tokens_from_env() > 4 && mv5_from_env() ? (tiled ? mv5_tiled : mv5)
+                           : mma_tokens_from_env() > 4                   ? (tiled ? wide_tiled : wide)
+                                                                         : (tiled ? mma_tiled : mma);
+    p.serial_multi = serial_multi_for(resident);
+    return p;
 }
 
 // Any matrix in a tile type (model/gguf.cpp allows TONA_Q6_K_T for dense layer matrices only)
@@ -88,7 +97,7 @@ public:
           run_(dev_, w_, m, RunnerOptions{o.max_ctx, seqs_from_env(), chunk_from_env(), o.mtp}),
           max_ctx_(o.max_ctx),
           vocab_(m.hp().vocab),
-          tiled_(has_tiles(m)) {
+          costs_(metal_pass_costs(has_tiles(m), w_.arena() == nullptr)) {
         if (o.drafter || !o.feat_layers.empty()) unsupported("the DFlash drafter");
         if (Arena* a = w_.arena()) a->load(dev_, w_.mapped_bytes(), w_.mapped_bytes() + dev_.allocated());
         info_.name = device_name(dev_.dev());
@@ -154,7 +163,7 @@ public:
     const float* draft_logits() const override { return nullptr; }
     const float* draft_gate() const override { return nullptr; }
     bool has_mtp() const override { return run_.has_mtp(); }
-    const backend::PassCosts* pass_costs() const override { return &metal_pass_costs(tiled_); }
+    const backend::PassCosts* pass_costs() const override { return &costs_; }
     backend::MtpPick mtp_fill(int32_t next) override { return counted(run_.mtp_fill(next)); }
     backend::MtpPick mtp_step(int32_t tok) override { return counted(run_.mtp_step(tok)); }
     // One slot after the other (the reference runs them in one pass)
@@ -193,7 +202,7 @@ private:
     Runner run_;
     int64_t max_ctx_;
     uint32_t vocab_;
-    bool tiled_;  // the file holds TONA_Q6_K_T matrices (its own pass costs)
+    backend::PassCosts costs_;
     backend::Info info_;
     backend::Stats stats_;
 };
