@@ -84,6 +84,8 @@ public:
 
 private:
     void run(Slot& s, const int32_t* tok, int nb, const Buf& logits, bool backup);
+    void run_batch(const int* slots, const int* n, int k, const int32_t* tok, bool backup);
+    void dispatch_pass(Slot& s, id<MTLCommandBuffer> cb, const PassIn& in, double prepared);
     // Commits and waits; with TONA_GPU_GAPS the command buffer goes to the probe, prepared from host time `prepared`
     void finish_timed(id<MTLCommandBuffer> cb, double prepared, const char* what);
     void run_split(Slot& s, id<MTLCommandBuffer> first, const PassIn& in, double prepared);
@@ -105,7 +107,7 @@ private:
                     const ChunkTimes& t);
     void blit(const Recurrent& from, Recurrent& to);
     void check_idle(const char* what) const;
-    void save_hpass(Slot& s, int nb);
+    void save_hpass(Slot& s, int nb, int row0 = 0);
     const float* trunk_h(const Slot& s, int64_t q, bool& stale) const;
     void mtp_pass(Slot& s, const int32_t* toks, const float* const* hs, const MtpPassIn& in);
     void mtp_catch_up(Slot& s, int64_t end_pos, int32_t next);
@@ -176,6 +178,7 @@ private:
     } fw_;  // the rows of the target's residual after the last pass: its h at [pos, pos + n) of slot s
     // TONA_METAL_HPASS_PER_SLOT=0 restores the single shared fw_ (stale h on slots 0..k-2 in multi-slot decode) for A/B
     bool hpass_per_slot_ = env::integer("TONA_METAL_HPASS_PER_SLOT", 1) != 0;
+    bool batch_multi_ = batch_multi_from_env();
     int cur_ = 0;
     uint64_t nans_ = 0;
     bool nan_reported_ = false;  // a NaN warning of this request was printed (cleared by reset)

@@ -44,13 +44,14 @@ void Pass::mtp(id<MTLComputeCommandEncoder> enc, SeqState& st, const MtpPassIn& 
           NormParams{D, D, 2 * D, D, 1, hc, h_.rms_eps, 1.0f}, n1(rows), n1(256));
     mv(d, w_.mat(M.eh_proj), mb_.x, s_.R, (int)rows);
     hc_mix(d, S.gr_attn, true, in.nb);
+    const std::vector<int32_t> none;
+    const PassIn pin{nullptr, in.nb, in.pos, &none, Buf{}, false, false};
     if (in.kv_only) {
-        qsa_kv(d, S, mb_.slot, st, in.pos, in.nb);
+        qsa_kv(d, S, mb_.slot, st, pin);
         std::swap(s_.R, mb_.R);
         return;
     }
-    const std::vector<int32_t> none;
-    qsa(d, S, mb_.slot, st, PassIn{nullptr, in.nb, in.pos, &none, Buf{}, false, false});
+    qsa(d, S, mb_.slot, st, pin);
     hc_combine(d, in.nb);
     hc_mix(d, S.gr_ffn, true, in.nb);
     moe(d, S, in.nb);

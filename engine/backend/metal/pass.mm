@@ -89,30 +89,37 @@ Pass::Pass(Device& dev, Weights& w, const Qwen4ExpModel& m, const MtpHead* mtp, 
           per_token(pool_cap_),
           per_token(pool_cap_ / 32),
           per_token((uint64_t)h.ple_heads * ceil_div(ple_.row_bytes, 4)),
-          per_token(used)};
+          per_token(used),
+          dev.floats((uint64_t)BMAX * h.n_head_kv * h.head_dim),
+          dev.floats((uint64_t)BMAX * h.n_head_kv * h.head_dim),
+          dev.floats((uint64_t)BMAX * h.idx_dim)};
     int n_dn = 0, n_qsa = 0;
     for (uint32_t l = 0; l < h.n_layer; l++) slot_of_layer_.push_back(h.is_qsa(l) ? n_qsa++ : n_dn++);
     mb_.slot = n_qsa;
     if (mtp) mtp_init(*mtp);
 }
 
-// Per token: RoPE table, the tail of its indexer cells; per completed block: its RoPE table
-void Pass::write_positions(int64_t pos, int nb) {
+// Per token of one slot: RoPE table, the tail of its indexer cells; per completed block: its RoPE table
+void Pass::append_positions(int slot, int64_t pos, int nb, int row0) {
     const Hparams& h = h_;
-    blocks_.clear();
     for (int t = 0; t < nb; t++) {
         const int64_t p = pos + t;
         const auto cs = rope_table(h.rope_dims, p, h.rope_base);
-        std::copy(cs.begin(), cs.end(), s_.cs_pos.f32() + (size_t)t * h.rope_dims);
+        std::copy(cs.begin(), cs.end(), s_.cs_pos.f32() + (size_t)(row0 + t) * h.rope_dims);
         if ((p + 1) % h.idx_block == 0) {
             const auto cb = rope_table(h.rope_dims, p + 1 - h.idx_block, h.rope_base);
             std::copy(cb.begin(), cb.end(), s_.cs_blk.f32() + blocks_.size() * h.rope_dims);
-            blocks_.push_back(p + 1 - h.idx_block);
+            blocks_.push_back({slot, p + 1 - h.idx_block});
         }
         const QsaCells c = qsa_cells(p, h.idx_block, h.idx_top_k);
-        int32_t* cells = s_.cells.i32() + (uint64_t)t * cell_cap_;
+        int32_t* cells = s_.cells.i32() + (uint64_t)(row0 + t) * cell_cap_;
         for (int64_t i = 0; i < c.n_tail; i++) cells[c.top_blocks * c.blk + i] = (int32_t)(c.tail0 + i);
     }
+}
+
+void Pass::write_positions(int64_t pos, int nb) {
+    blocks_.clear();
+    append_positions(0, pos, nb, 0);
     s_.nan.i32()[0] = 0;
 }
 
@@ -120,13 +127,25 @@ void Pass::write_positions(int64_t pos, int nb) {
 void Pass::write_inputs(const PassIn& in) {
     const Hparams& h = h_;
     const double t0 = GpuGaps::enabled() ? GpuGaps::now() : 0;
-    const size_t hist0 = in.history->size() - in.nb;
     backend::PleStats::Copy timed(ple_stats_, in.prefill, in.nb);
     // all rows first, so that the read-ahead can ask for their pages together; row j of token t is row t * heads + j
     std::vector<int32_t> rows((size_t)in.nb * h.ple_heads);
-    for (int t = 0; t < in.nb; t++) {
-        s_.tok.i32()[t] = in.tokens[t];
-        tona::ple::rows_at(h, in.history->data(), (int64_t)hist0 + t, rows.data() + (size_t)t * h.ple_heads);
+    if (in.n_batch > 0) {
+        for (int j = 0; j < in.n_batch; j++) {
+            const BatchSlot& b = in.batch[j];
+            const size_t hist0 = b.history->size() - b.nb;
+            for (int t = 0; t < b.nb; t++) {
+                const int g = b.row0 + t;
+                s_.tok.i32()[g] = in.tokens[g];
+                tona::ple::rows_at(h, b.history->data(), (int64_t)hist0 + t, rows.data() + (size_t)g * h.ple_heads);
+            }
+        }
+    } else {
+        const size_t hist0 = in.history->size() - in.nb;
+        for (int t = 0; t < in.nb; t++) {
+            s_.tok.i32()[t] = in.tokens[t];
+            tona::ple::rows_at(h, in.history->data(), (int64_t)hist0 + t, rows.data() + (size_t)t * h.ple_heads);
+        }
     }
     if (backend::ple_prefetch::enabled())
         timed.failed(backend::ple_prefetch::prefetch(ple_.host, ple_.row_bytes, rows.data(), rows.size()));
@@ -136,7 +155,12 @@ void Pass::write_inputs(const PassIn& in) {
         s_.ple_rows.i32()[at] = (int32_t)at;
     }
     const double t1 = GpuGaps::enabled() ? GpuGaps::now() : 0;
-    write_positions(in.pos, in.nb);
+    blocks_.clear();
+    if (in.n_batch > 0)
+        for (int j = 0; j < in.n_batch; j++) append_positions(j, in.batch[j].pos, in.batch[j].nb, in.batch[j].row0);
+    else
+        append_positions(0, in.pos, in.nb, 0);
+    s_.nan.i32()[0] = 0;
     if (GpuGaps::enabled()) rows_s_ = t1 - t0, positions_s_ = GpuGaps::now() - t1;
 }
 
@@ -149,7 +173,12 @@ void Pass::prefetch_rows(const int32_t* seq, int64_t from, int64_t to) {
 
 void Pass::begin(id<MTLComputeCommandEncoder> enc, const PassIn& in) {
     if (in.nb < 1 || in.nb > (in.prefill ? cap_ : BMAX)) throw std::logic_error("Metal: pass width out of range");
-    if (in.pos + in.nb > max_ctx_) throw std::runtime_error("Metal: context full");
+    if (in.n_batch > 0) {
+        for (int j = 0; j < in.n_batch; j++)
+            if (in.batch[j].pos + in.batch[j].nb > max_ctx_) throw std::runtime_error("Metal: context full");
+    } else if (in.pos + in.nb > max_ctx_) {
+        throw std::runtime_error("Metal: context full");
+    }
     gemm_ = in.prefill;
     write_inputs(in);
     Dispatch d{enc, dev_};
@@ -162,13 +191,13 @@ void Pass::layer(id<MTLComputeCommandEncoder> enc, SeqState& st, const PassIn& i
     Dispatch d{enc, dev_};
     const Layer& L = m_.layers()[l];
     const int nb = in.nb;
-    if (l == h_.ple_layer) part(d, "ple"), ple(d, L, st.live, nb);
+    if (l == h_.ple_layer) part(d, "ple"), ple(d, L, st, in);
     part(d, "gated_read");
     hc_mix(d, L.gr_attn, true, nb);
     if (h_.is_qsa(l))
         qsa(d, L, slot_of_layer_[l], st, in);
     else
-        deltanet(d, L, slot_of_layer_[l], st, nb);
+        deltanet(d, L, slot_of_layer_[l], st, in);
     part(d, "gated_read");
     hc_combine(d, nb);
     hc_mix(d, L.gr_ffn, true, nb);
@@ -178,7 +207,12 @@ void Pass::layer(id<MTLComputeCommandEncoder> enc, SeqState& st, const PassIn& i
 }
 
 void Pass::finish(id<MTLComputeCommandEncoder> enc, SeqState& st, const PassIn& in) {
-    st.live.start = (st.live.start + in.nb) % ((h_.ple_conv - 1) * h_.ple_ngram);
+    const uint32_t hist = (h_.ple_conv - 1) * h_.ple_ngram;
+    if (in.n_batch > 0)
+        for (int j = 0; j < in.n_batch; j++)
+            in.batch[j].st->live.start = (in.batch[j].st->live.start + in.batch[j].nb) % hist;
+    else
+        st.live.start = (st.live.start + in.nb) % hist;
     if (!in.logits.b && !in.mix_head) return;
     Dispatch d{enc, dev_};
     part(d, "head");

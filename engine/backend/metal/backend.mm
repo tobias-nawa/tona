@@ -51,12 +51,11 @@ int chunk_from_env() { return (int)std::clamp<int64_t>(env::integer("TONA_PREFIL
 // (2026-11-12-mac-dmt-pass-costs.md). TONA_METAL_MMA_WIDE (one MMA dispatch for up to 8 tokens): W5 to W8 12.9 to
 // 21.2 ms below the 4-token chunks (2026-11-13-mac-mma-wide-pass-costs.md). TONA_METAL_MV5 (dense f32 mat-vecs of up
 // to 5 tokens): W5 4.4 to 4.8 ms, W6 0.7 to 1.3 ms below that, the other widths unchanged (2026-11-13-mac-mv8.md).
-// TONA_METAL_SERIAL_MULTI: "auto" (default) enables serial_multi only when weights are resident (no SSD arena, #5):
-// on cold-arena IQ1_M, wider passes read proportionally more cold experts and flatten the gain; explicit "1"/"0"
-// overrides for A/B testing.
+// TONA_METAL_SERIAL_MULTI: "auto" (default) is false when batched multi-sequence passes are on (slots share one BMAX
+// pass, #5), and otherwise true only when weights are resident (no SSD arena); explicit "1"/"0" overrides for A/B.
 bool serial_multi_for(bool resident) {
     const char* v = env::text("TONA_METAL_SERIAL_MULTI");
-    if (!v || !*v || std::strcmp(v, "auto") == 0) return resident;
+    if (!v || !*v || std::strcmp(v, "auto") == 0) return !batch_multi_from_env() && resident;
     return env::integer("TONA_METAL_SERIAL_MULTI", 1) != 0;
 }
 

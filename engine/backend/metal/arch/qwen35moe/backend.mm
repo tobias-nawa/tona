@@ -10,6 +10,7 @@
 #include "backend/host_logits.h"
 #include "backend/metal/arch/qwen35moe/runner.h"
 #include "backend/metal/metal.h"
+#include "backend/metal/pass.h"
 
 namespace tona::metal {
 
@@ -42,7 +43,10 @@ const backend::PassCosts& ornith_pass_costs() {
         std::copy(ms, ms + backend::BMAX + 1, p.multi);
         p.step = 1.56, p.fill = 2.7;
         const char* v = env::text("TONA_METAL_SERIAL_MULTI");
-        p.serial_multi = !v || !*v || std::strcmp(v, "auto") == 0 || env::integer("TONA_METAL_SERIAL_MULTI", 1) != 0;
+        // With batched multi-sequence passes on, slots share one BMAX pass (serial_multi = false); when off, resident
+        // weights run per-slot passes up to BMAX. Explicit TONA_METAL_SERIAL_MULTI=0/1 overrides for A/B.
+        p.serial_multi = (!v || !*v || std::strcmp(v, "auto") == 0) ? !batch_multi_from_env()
+                                                                    : env::integer("TONA_METAL_SERIAL_MULTI", 1) != 0;
         return p;
     }();
     return c;

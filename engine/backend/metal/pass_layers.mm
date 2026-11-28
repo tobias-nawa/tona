@@ -13,50 +13,91 @@ namespace {
 MTLSize n1(uint64_t n) { return MTLSizeMake(n, 1, 1); }
 uint64_t ceil_div(uint64_t a, uint64_t b) { return (a + b - 1) / b; }
 
+struct TokSlot {
+    SeqState* st;
+    int64_t pos;
+};
+
+TokSlot token_slot(const PassIn& in, SeqState& st, int t) {
+    if (in.n_batch == 0) return {&st, in.pos + t};
+    for (int j = 0; j < in.n_batch; j++) {
+        const BatchSlot& b = in.batch[j];
+        if (t >= b.row0 && t < b.row0 + b.nb) return {b.st, b.pos + (t - b.row0)};
+    }
+    return {&st, in.pos + t};
+}
+
 }  // namespace
 
-void Pass::ple(Dispatch& d, const Layer& L, Recurrent& r, int nb) {
+void Pass::copy_f32(Dispatch& d, const Buf& src, const Buf& dst, uint32_t n) {
+    d.run("copy_f32", {src, dst}, n, n1(ceil_div(n, 256)), n1(256));
+}
+
+void Pass::ple(Dispatch& d, const Layer& L, SeqState& st, const PassIn& in) {
     const Hparams& h = h_;
+    const int nb = in.nb;
     d.run("gather_" + ple_.kernel_type, {s_.ple_stage, s_.ple_rows, s_.e}, GatherParams{h.ple_dim, ple_.row_bytes, 1},
           MTLSizeMake(ceil_div(h.ple_dim / 8, 64), (NSUInteger)h.ple_heads * nb, 1), MTLSizeMake(64, 1, 1));
     mv(d, w_.mat(L.ple_key), s_.e, s_.key, nb);
     mv(d, w_.mat(L.ple_value), s_.e, s_.val, nb);
     const uint32_t hist = (h.ple_conv - 1) * h.ple_ngram;
-    d.run("ple_mix",
-          {s_.R, s_.key, s_.val, w_.vec(L.ple_norm_key), w_.vec(L.ple_norm_query), w_.vec(L.ple_norm_conv),
-           w_.vec(L.ple_conv1d), r.ple_ring},
-          PleParams{h.d, h.n_hc, h.ple_conv, h.ple_ngram, hist, r.start, (uint32_t)nb, h.rms_eps}, n1(h.n_hc), n1(256));
+    const auto mix = [&](Recurrent& r, int row0, int n) {
+        const uint64_t hc_dim = (uint64_t)h.n_hc * h.d;
+        d.run("ple_mix",
+              {s_.R.at((uint64_t)row0 * hc_dim * 4), s_.key.at((uint64_t)row0 * hc_dim * 4),
+               s_.val.at((uint64_t)row0 * h.d * 4), w_.vec(L.ple_norm_key), w_.vec(L.ple_norm_query),
+               w_.vec(L.ple_norm_conv), w_.vec(L.ple_conv1d), r.ple_ring},
+              PleParams{h.d, h.n_hc, h.ple_conv, h.ple_ngram, hist, r.start, (uint32_t)n, h.rms_eps}, n1(h.n_hc),
+              n1(256));
+    };
+    if (in.n_batch == 0) return mix(st.live, 0, nb);
+    for (int j = 0; j < in.n_batch; j++) mix(in.batch[j].st->live, in.batch[j].row0, in.batch[j].nb);
 }
 
 // A decode pass keeps the recurrence's inputs per layer (st.keep), so commit(m < nb) can replay it (replay_dn)
-void Pass::deltanet(Dispatch& d, const Layer& L, int i, SeqState& st, int nb) {
+void Pass::deltanet(Dispatch& d, const Layer& L, int i, SeqState& st, const PassIn& in) {
     const Hparams& h = h_;
-    const uint32_t nv = h.dn_v_heads;
-    const bool keep = !gemm_ && nb <= BMAX;
-    const DnIn in{keep ? st.keep.qkv[i] : s_.qkv, keep ? st.keep.alpha[i] : s_.alpha, keep ? st.keep.beta[i] : s_.beta,
+    const uint32_t nv = h.dn_v_heads, vd = h.dn_v_dim(), ch = 2 * h.dn_k_dim() + vd;
+    const int nb = in.nb;
+    const bool keep = !gemm_ && nb <= BMAX && in.n_batch == 0;
+    const DnIn dn{keep ? st.keep.qkv[i] : s_.qkv, keep ? st.keep.alpha[i] : s_.alpha, keep ? st.keep.beta[i] : s_.beta,
                   nb};
-    const DnParams p{2 * h.dn_k_dim() + h.dn_v_dim(), h.dn_conv, h.dn_k_heads, nv, (uint32_t)nb, h.rms_eps};
+    const DnParams p{ch, h.dn_conv, h.dn_k_heads, nv, (uint32_t)nb, h.rms_eps};
     part(d, "dn_proj");
-    mv(d, w_.mat(L.qkv), s_.mixed, in.qkv, nb);
+    mv(d, w_.mat(L.qkv), s_.mixed, dn.qkv, nb);
     mv(d, w_.mat(L.gate), s_.mixed, s_.z, nb);
-    mv(d, w_.mat(L.beta), s_.mixed, in.beta, nb);
-    mv(d, w_.mat(L.alpha), s_.mixed, in.alpha, nb);
+    mv(d, w_.mat(L.beta), s_.mixed, dn.beta, nb);
+    mv(d, w_.mat(L.alpha), s_.mixed, dn.alpha, nb);
     part(d, "dn_scan");
-    dn_recur(d, L, i, st.live, in);
+    if (in.n_batch == 0) {
+        dn_recur(d, L, i, st.live, dn, s_.o);
+    } else {
+        for (int j = 0; j < in.n_batch; j++) {
+            const BatchSlot& b = in.batch[j];
+            const Buf sq = s_.qkv.at((uint64_t)b.row0 * ch * 4), sa = s_.alpha.at((uint64_t)b.row0 * nv * 4);
+            const Buf sb = s_.beta.at((uint64_t)b.row0 * nv * 4);
+            if (b.nb > 1) {
+                copy_f32(d, sq, b.st->keep.qkv[i], (uint32_t)b.nb * ch);
+                copy_f32(d, sa, b.st->keep.alpha[i], (uint32_t)b.nb * nv);
+                copy_f32(d, sb, b.st->keep.beta[i], (uint32_t)b.nb * nv);
+            }
+            dn_recur(d, L, i, b.st->live, {sq, sa, sb, b.nb}, s_.o.at((uint64_t)b.row0 * vd * 4));
+        }
+    }
     d.run("dn_out", {s_.o, s_.z, w_.vec(L.ssm_norm)}, p, n1((uint64_t)nv * nb), n1(256));
     part(d, "dn_proj");
     mv(d, w_.mat(L.ssm_out), s_.o, s_.y, nb);
 }
 
-// Conv window, L2 norm and state step of in.nb tokens; the outputs into s_.conv and s_.o
-void Pass::dn_recur(Dispatch& d, const Layer& L, int i, Recurrent& r, const DnIn& in) {
+// Conv window, L2 norm and state step of in.nb tokens; the outputs into s_.conv and out
+void Pass::dn_recur(Dispatch& d, const Layer& L, int i, Recurrent& r, const DnIn& in, const Buf& out) {
     const Hparams& h = h_;
     const uint32_t nv = h.dn_v_heads;
     const DnParams p{2 * h.dn_k_dim() + h.dn_v_dim(), h.dn_conv, h.dn_k_heads, nv, (uint32_t)in.nb, h.rms_eps};
     d.run("dn_conv", {in.qkv, r.dn_win[i], w_.vec(L.conv1d), s_.conv}, p, n1(ceil_div(p.ch, 256)), n1(256));
     d.run("dn_l2", {s_.conv}, p, n1(2ull * h.dn_k_heads * in.nb), n1(256));
     // 4 simdgroups of 8 state rows each per threadgroup: 128 rows in 4 threadgroups per V head
-    d.run("dn_step", {r.dn_state[i], s_.conv, in.alpha, in.beta, w_.vec(L.dt_bias), w_.vec(L.a), s_.o}, p,
+    d.run("dn_step", {r.dn_state[i], s_.conv, in.alpha, in.beta, w_.vec(L.dt_bias), w_.vec(L.a), out}, p,
           MTLSizeMake(4, nv, 1), n1(128));
 }
 
@@ -65,25 +106,50 @@ void Pass::replay_dn(id<MTLComputeCommandEncoder> enc, SeqState& st, int m) {
     for (uint32_t l = 0; l < h_.n_layer; l++) {
         if (h_.is_qsa(l)) continue;
         const int i = slot_of_layer_[l];
-        dn_recur(d, m_.layers()[l], i, st.live, DnIn{st.keep.qkv[i], st.keep.alpha[i], st.keep.beta[i], m});
+        dn_recur(d, m_.layers()[l], i, st.live, DnIn{st.keep.qkv[i], st.keep.alpha[i], st.keep.beta[i], m}, s_.o);
     }
 }
 
 // What later tokens read of these nb positions: raw indexer keys, the pool rows of the blocks they complete, K and V
-void Pass::qsa_kv(Dispatch& d, const Layer& L, int i, SeqState& st, int64_t pos, int nb) {
+void Pass::qsa_kv(Dispatch& d, const Layer& L, int i, SeqState& st, const PassIn& in) {
     const Hparams& h = h_;
-    const uint32_t idim = h.idx_dim, blk = h.idx_block, hd = h.head_dim, nkv = h.n_head_kv;
+    const uint32_t idim = h.idx_dim, blk = h.idx_block, hd = h.head_dim, nkv = h.n_head_kv, row = nkv * hd;
+    const int nb = in.nb;
     part(d, "indexer");
-    mv(d, w_.mat(L.idx_k), s_.mixed, st.idx_raw[i].at((uint64_t)pos * idim * 4), nb);
-    for (size_t j = 0; j < blocks_.size(); j++)
-        d.run("idx_pool", {st.idx_raw[i], st.idx_pool[i], w_.vec(L.idx_k_norm), s_.cs_blk.at(j * h.rope_dims * 4)},
-              PoolParams{idim, blk, (uint32_t)blocks_[j], h.rope_dims, h.rms_eps}, n1(1), n1(256));
+    if (in.n_batch == 0) {
+        mv(d, w_.mat(L.idx_k), s_.mixed, st.idx_raw[i].at((uint64_t)in.pos * idim * 4), nb);
+    } else {
+        mv(d, w_.mat(L.idx_k), s_.mixed, s_.idx_k_tmp, nb);
+        for (int j = 0; j < in.n_batch; j++) {
+            const BatchSlot& b = in.batch[j];
+            copy_f32(d, s_.idx_k_tmp.at((uint64_t)b.row0 * idim * 4), b.st->idx_raw[i].at((uint64_t)b.pos * idim * 4),
+                     (uint32_t)b.nb * idim);
+        }
+    }
+    for (size_t j = 0; j < blocks_.size(); j++) {
+        SeqState& bs = in.n_batch > 0 ? *in.batch[blocks_[j].slot].st : st;
+        d.run("idx_pool", {bs.idx_raw[i], bs.idx_pool[i], w_.vec(L.idx_k_norm), s_.cs_blk.at(j * h.rope_dims * 4)},
+              PoolParams{idim, blk, (uint32_t)blocks_[j].pos, h.rope_dims, h.rms_eps}, n1(1), n1(256));
+    }
     part(d, "attn_proj");
-    const uint64_t at = (uint64_t)pos * nkv * hd * 4;
-    mv(d, w_.mat(L.k), s_.mixed, st.kv_k[i].at(at), nb);
-    d.run("norm_rope", {st.kv_k[i].at(at), w_.vec(L.k_norm), s_.cs_pos},
-          NormRopeParams{hd, hd, h.rope_dims, nkv, nkv * hd, h.rms_eps}, n1((uint64_t)nkv * nb), n1(256));
-    mv(d, w_.mat(L.v), s_.mixed, st.kv_v[i].at(at), nb);
+    if (in.n_batch == 0) {
+        const uint64_t at = (uint64_t)in.pos * row * 4;
+        mv(d, w_.mat(L.k), s_.mixed, st.kv_k[i].at(at), nb);
+        d.run("norm_rope", {st.kv_k[i].at(at), w_.vec(L.k_norm), s_.cs_pos},
+              NormRopeParams{hd, hd, h.rope_dims, nkv, row, h.rms_eps}, n1((uint64_t)nkv * nb), n1(256));
+        mv(d, w_.mat(L.v), s_.mixed, st.kv_v[i].at(at), nb);
+        return;
+    }
+    mv(d, w_.mat(L.k), s_.mixed, s_.k_tmp, nb);
+    d.run("norm_rope", {s_.k_tmp, w_.vec(L.k_norm), s_.cs_pos},
+          NormRopeParams{hd, hd, h.rope_dims, nkv, row, h.rms_eps}, n1((uint64_t)nkv * nb), n1(256));
+    mv(d, w_.mat(L.v), s_.mixed, s_.v_tmp, nb);
+    for (int j = 0; j < in.n_batch; j++) {
+        const BatchSlot& b = in.batch[j];
+        const uint32_t n = (uint32_t)b.nb * row;
+        copy_f32(d, s_.k_tmp.at((uint64_t)b.row0 * row * 4), b.st->kv_k[i].at((uint64_t)b.pos * row * 4), n);
+        copy_f32(d, s_.v_tmp.at((uint64_t)b.row0 * row * 4), b.st->kv_v[i].at((uint64_t)b.pos * row * 4), n);
+    }
 }
 
 // Indexer: keys and values first (qsa_kv), then per token score the blocks and pick its cells. A token reads only pool
@@ -91,7 +157,7 @@ void Pass::qsa_kv(Dispatch& d, const Layer& L, int i, SeqState& st, int64_t pos,
 void Pass::qsa(Dispatch& d, const Layer& L, int i, SeqState& st, const PassIn& in) {
     const Hparams& h = h_;
     const uint32_t idim = h.idx_dim, blk = h.idx_block, nb = in.nb;
-    qsa_kv(d, L, i, st, in.pos, in.nb);
+    qsa_kv(d, L, i, st, in);
     part(d, "indexer");
     mv(d, w_.mat(L.idx_q), s_.mixed, s_.qi, nb);
     const uint32_t q_row = h.idx_heads * idim;
@@ -104,10 +170,11 @@ void Pass::qsa(Dispatch& d, const Layer& L, int i, SeqState& st, const PassIn& i
         return;
     }
     for (uint32_t t = 0; t < nb; t++) {
-        const QsaCells c = qsa_cells(in.pos + t, blk, h.idx_top_k);
+        const TokSlot ts = token_slot(in, st, (int)t);
+        const QsaCells c = qsa_cells(ts.pos, blk, h.idx_top_k);
         if (c.top_blocks == 0) continue;
         const uint32_t n_pool = (uint32_t)c.n_pool;
-        d.run("idx_score", {s_.qi.at((uint64_t)t * q_row * 4), st.idx_pool[i], s_.score},
+        d.run("idx_score", {s_.qi.at((uint64_t)t * q_row * 4), ts.st->idx_pool[i], s_.score},
               ScoreParams{idim, h.idx_heads, n_pool}, n1(ceil_div(n_pool, 8)), n1(256));
         d.run("idx_top_r", {s_.score, s_.cells.at((uint64_t)t * cell_cap_ * 4)},
               TopParams{n_pool, (uint32_t)c.top_blocks, blk}, n1(1), n1(1024));
@@ -126,13 +193,14 @@ void Pass::qsa_attend(Dispatch& d, const Layer& L, int i, SeqState& st, const Pa
     part(d, "attend");
     if (gemm_) attend_tiles(d, i, st, in);
     for (uint32_t t = 0; t < nb && !gemm_; t++) {
-        const QsaCells c = qsa_cells(in.pos + t, h.idx_block, h.idx_top_k);
+        const TokSlot ts = token_slot(in, st, (int)t);
+        const QsaCells c = qsa_cells(ts.pos, h.idx_block, h.idx_top_k);
         // Split over the cells: 24 threadgroups serial over 2051 cells took 26 ms of a 66 ms pass at position 2048
         // (research/measurements/2026-11-11-mac-decode-position.md)
         const AttnParams p{h.n_head, nkv, hd, (uint32_t)c.count(), 1.0f / std::sqrt((float)hd)};
         const Buf qt = s_.qfull.at((uint64_t)t * 2 * nq * 4);
-        d.run("attend_part", {qt, st.kv_k[i], st.kv_v[i], s_.cells.at((uint64_t)t * cell_cap_ * 4), attn_part_}, p,
-              MTLSizeMake(ceil_div(p.ncells, ATTN_PART), h.n_head, 1), n1(256));
+        d.run("attend_part", {qt, ts.st->kv_k[i], ts.st->kv_v[i], s_.cells.at((uint64_t)t * cell_cap_ * 4), attn_part_},
+              p, MTLSizeMake(ceil_div(p.ncells, ATTN_PART), h.n_head, 1), n1(256));
         d.run("attend_join", {qt, attn_part_, s_.o.at((uint64_t)t * nq * 4)}, p, n1(h.n_head), n1(256));
     }
     part(d, "attn_proj");

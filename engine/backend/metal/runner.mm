@@ -79,8 +79,6 @@ void Runner::use(int s) {
     cur_ = s;
 }
 
-// One pass of one slot in its own command buffer: the scratch inputs are written on the CPU before encoding, so two
-// passes cannot share a command buffer
 // A whole pass with every part in its own command buffer (Pass::split); layer() and finish() switch to their first
 // part's encoder before they dispatch anything
 void Runner::profiled(SeqState& st, const PassIn& in) {
@@ -101,12 +99,24 @@ void Runner::finish_timed(id<MTLCommandBuffer> cb, double prepared, const char* 
     parts_ = {};
 }
 
-void Runner::save_hpass(Slot& s, int nb) {
+void Runner::save_hpass(Slot& s, int nb, int row0) {
     if (!hpass_per_slot_ || !has_mtp()) return;
-    const uint64_t n = (uint64_t)nb * m_.hp().n_hc * m_.hp().d;
-    const float* R = pass_.residual().f32();
-    s.hpass.assign(R, R + n);
+    const uint64_t hcd = (uint64_t)m_.hp().n_hc * m_.hp().d;
+    const float* R = pass_.residual().f32() + (uint64_t)row0 * hcd;
+    s.hpass.assign(R, R + (uint64_t)nb * hcd);
     s.hpass_pos = s.pos, s.hpass_n = nb;
+}
+
+void Runner::dispatch_pass(Slot& s, id<MTLCommandBuffer> cb, const PassIn& in, double prepared) {
+    if (prof_) return finish(cb), profiled(s.st, in);
+    if (arena_) return run_cold(s, cb, in);
+    if (split_every_ > 0) return run_groups(s, cb, in);
+    if (early_commit_ > 0 && early_commit_ < (int)pass_.layers()) return run_split(s, cb, in, prepared);
+    id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+    pass_.encode(enc, s.st, in);
+    [enc endEncoding];
+    parts_.rows = pass_.rows_s(), parts_.positions = pass_.positions_s();
+    finish_timed(cb, prepared, "pass");
 }
 
 void Runner::run(Slot& s, const int32_t* tok, int nb, const Buf& logits, bool backup) {
@@ -118,30 +128,38 @@ void Runner::run(Slot& s, const int32_t* tok, int nb, const Buf& logits, bool ba
     @autoreleasepool {
         id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
         if (backup) copy(cb, s.st.live, s.st.backup);
-        if (prof_) {
-            finish(cb);
-            profiled(s.st, PassIn{tok, nb, s.pos, &history, logits});
-            save_hpass(s, nb);
-            note_nans("router logits", s.pos);
-            return;
-        }
-        const PassIn in{tok, nb, s.pos, &history, logits};
-        if (arena_) {
-            run_cold(s, cb, in);
-        } else if (split_every_ > 0) {
-            run_groups(s, cb, in);
-        } else if (early_commit_ > 0 && early_commit_ < (int)pass_.layers()) {
-            run_split(s, cb, in, prepared);
-        } else {
-            id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
-            pass_.encode(enc, s.st, in);
-            [enc endEncoding];
-            parts_.rows = pass_.rows_s(), parts_.positions = pass_.positions_s();
-            finish_timed(cb, prepared, "pass");
-        }
+        dispatch_pass(s, cb, PassIn{tok, nb, s.pos, &history, logits}, prepared);
     }
     save_hpass(s, nb);
     note_nans("router logits", s.pos);
+}
+
+void Runner::run_batch(const int* slots, const int* n, int k, const int32_t* tok, bool backup) {
+    const double prepared = GpuGaps::enabled() ? GpuGaps::now() : 0;
+    std::vector<int32_t> hist[backend::SMAX];
+    BatchSlot batch[backend::SMAX];
+    int total = 0;
+    for (int i = 0; i < k; i++) {
+        Slot& s = *slots_[slots[i]];
+        hist[i] = s.tokens;
+        hist[i].insert(hist[i].end(), tok + total, tok + total + n[i]);
+        batch[i] = {&s.st, s.pos, total, n[i], &hist[i]};
+        total += n[i];
+    }
+    if (GpuGaps::enabled()) parts_.history = GpuGaps::now() - prepared;
+    fw_ = {slots_[slots[0]].get(), batch[0].pos, n[0]};
+    @autoreleasepool {
+        id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
+        for (int i = 0; i < k; i++)
+            if (backup && n[i] > 1) copy(cb, batch[i].st->live, batch[i].st->backup);
+        dispatch_pass(*slots_[slots[0]], cb, {tok, total, 0, nullptr, logits_, false, false, batch, k}, prepared);
+    }
+    for (int i = 0; i < k; i++) {
+        Slot& s = *slots_[slots[i]];
+        save_hpass(s, n[i], batch[i].row0);
+        s.pass.assign(tok + batch[i].row0, tok + batch[i].row0 + n[i]);
+    }
+    note_nans("router logits", batch[0].pos);
 }
 
 // Probe TONA_METAL_SPLIT_EVERY=n: a command buffer per n layers, each binding only the weights of its layers, for a
@@ -203,10 +221,16 @@ const float* Runner::forward(const int* slots, const int* n, int k, const int32_
     const Arena::PassScope arena_pass(arena_);  // until the pass's command buffers completed
     dev_.touch();
     if (k < 1 || k > seqs()) throw std::logic_error("Metal backend: forward over no or too many slots");
+    int total = 0;
     for (int i = 0; i < k; i++) {
         const Slot& s = at(slots[i]);
         if (!s.pass.empty()) throw std::logic_error("Metal backend: forward without commit");
         if (n[i] < 1 || n[i] > BMAX) throw std::logic_error("Metal backend: pass width outside 1..8");
+        total += n[i];
+    }
+    if (batch_multi_ && k > 1 && total <= BMAX) {
+        run_batch(slots, n, k, tok, backup);
+        return logits_.f32();
     }
     uint64_t row = 0;
     for (int i = 0; i < k; i++) {

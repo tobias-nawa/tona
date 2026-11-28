@@ -7,6 +7,12 @@ kernel void add_rows(device float* R [[buffer(0)]], device const float* y [[buff
     if (i < n) R[i] += y[i];
 }
 
+// dst[i] = src[i]: scatters per-slot KV / DeltaNet keep slices from a batched multi-sequence pass (#5)
+kernel void copy_f32(device const float* src [[buffer(0)]], device float* dst [[buffer(1)]],
+                     constant uint& n [[buffer(2)]], uint i [[thread_position_in_grid]]) {
+    if (i < n) dst[i] = src[i];
+}
+
 // dn_out with the silu gate of Qwen3.5 (z * sigmoid(z)) instead of the Coder's sigmoid(z) (cpu/ref_blocks.cpp, OutGate)
 kernel void dn_out_silu(device float* o [[buffer(0)]], device const float* z [[buffer(1)]],
                         device const float* w [[buffer(2)]], constant DnParams& P [[buffer(3)]],

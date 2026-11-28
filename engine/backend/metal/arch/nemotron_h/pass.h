@@ -33,12 +33,20 @@ struct State {
     std::vector<Buf> kv_k, kv_v;  // [max_ctx][kv heads][head dim]
 };
 
+struct BatchSlot {
+    State* st = nullptr;
+    int64_t pos = 0;
+    int row0 = 0, nb = 0;
+};
+
 struct PassIn {
     const int32_t* tokens = nullptr;
     int nb = 1;
     int64_t pos = 0;       // position of tokens[0]
     Buf logits;            // [nb][vocab]; no buffer: the LM head is skipped
     bool prefill = false;  // GEMMs and the prefill attention; nb up to the chunk
+    const BatchSlot* batch = nullptr;
+    int n_batch = 0;  // > 0: batched multi-sequence decode over batch[0..n_batch), sum(nb) == in.nb
 };
 
 class Pass {
@@ -65,9 +73,23 @@ private:
     void scaled(Dispatch& d, T scale, const Buf& y, uint32_t n);
     void norm(Dispatch& d, T w, int nb);
     void add(Dispatch& d, const Buf& to, const Buf& from, uint32_t n);
-    void mamba2(Dispatch& d, const NemotronLayer& L, int i, State& st, int nb);
-    void ssm_recur(Dispatch& d, const Mamba2Weights& w, int i, Recurrent& r, const Buf& zx, int nb);
+    void copy_f32(Dispatch& d, const Buf& src, const Buf& dst, uint32_t n);
+    void mamba2(Dispatch& d, const NemotronLayer& L, int i, State& st, const PassIn& in);
+    struct SsmIn {
+        Buf zx, out;
+        int nb = 0;
+    };
+    void ssm_recur(Dispatch& d, const Mamba2Weights& w, int i, Recurrent& r, const SsmIn& in);
     void attention(Dispatch& d, const NemotronLayer& L, int i, State& st, const PassIn& in);
+    void attention_kv(Dispatch& d, const NemotronLayer& L, int i, State& st, const PassIn& in);
+    struct AttnSlice {
+        State* st;
+        int64_t pos;
+        int nb;
+        Buf q, out;
+    };
+    void attend_decode_one(Dispatch& d, uint32_t nkv, int i, const AttnSlice& s);
+    void attend_decode(Dispatch& d, uint32_t nkv, int i, State& st, const PassIn& in);
     void moe(Dispatch& d, const NemotronLayer& L, int nb);
     void experts(Dispatch& d, const NemotronLayer& L, int nb);
     void part(Dispatch& d, const char* name) {
@@ -86,6 +108,7 @@ private:
     std::vector<int> slot_of_layer_;  // index into the Mamba-2 or the attention buffers of a State
     // Scratch [cap][...] per token
     Buf R_, xn_, y_, zx_, xbc_, ys_, q_, o_;
+    Buf k_tmp_, v_tmp_;  // batched multi-sequence decode KV staging [BMAX][kv heads][head dim]
     Buf rlogits_, ids_, ew_, lat_, u_, eout_, mixed_, su_, so_;
     Buf tok_, nan_, goff_, perm_, glist_;
     // Decode attention: [token][head][part][hd | max | sum]; TONA_METAL_ATTN_GROUP (backend/metal/pass.h)
