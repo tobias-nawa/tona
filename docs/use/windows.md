@@ -1,6 +1,6 @@
 # Building on Windows
 
-The core engine (`tona-server.exe`, `tona-check.exe`, `tona-bench.exe`, CPU reference, and measurement tools) builds natively on Windows 11 with MSVC and passes its unit tests. No GPU backend exists on Windows yet; see [cuda.md](../backends/cuda.md) and [blueprint.md](../backends/blueprint.md) to start one. The client, updater, and guided setup (`tona.exe`) are tracked in issue #8.
+The core engine (`tona-server.exe`, `tona-check.exe`, `tona-bench.exe`, CPU reference), updater (`tona_update`), guided setup (`tona setup`), and control centre (`tona.exe`) build natively on Windows 11 with MSVC and pass their unit tests (CI job `engine-windows` in `.github/workflows/tests.yml`). No GPU backend exists on Windows yet; see [cuda.md](../backends/cuda.md) and [blueprint.md](../backends/blueprint.md) to start one.
 
 ## Build from source
 
@@ -8,15 +8,24 @@ Requirements (native Windows, no WSL):
 
 - Windows 10/11 x64 with Visual Studio 2022 Build Tools (`Desktop development with C++`, MSVC 19.44+)
 - CMake 3.28+, Ninja, Git, Python 3.11+
+- OpenSSL 3.x development files (headers and MSVC import libraries; pass `-DOPENSSL_ROOT_DIR=...` if CMake does not find them, and put its `bin` folder on `PATH` for tests)
 - For a CUDA backend: NVIDIA CUDA Toolkit (`nvcc`) and current display driver
 
-Open a **x64 Native Tools Command Prompt** (or run `vcvars64.bat`) and build:
+Open an **x64 Native Tools Command Prompt** (or run `vcvars64.bat`) and build the engine and `tona.exe`:
 
 ```bat
 cmake -S engine -B work\build\engine -G Ninja -DCMAKE_BUILD_TYPE=Release ^
     -DTONA_MODEL=NUL -DTONA_LLAMACPP_BUILD=NUL
 cmake --build work\build\engine
 ctest --test-dir work\build\engine -L unit --output-on-failure
+```
+
+Build and test the standalone installer project:
+
+```bat
+cmake -S installer -B work\build\installer -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build work\build\installer
+ctest --test-dir work\build\installer --output-on-failure
 ```
 
 Test conditions and quiet check:
@@ -53,5 +62,9 @@ WSL2 runs through the Windows WDDM driver (`/dev/dxg`) and Hyper-V memory/I/O vi
 | CPU experts | AVX-512 (`cpu/experts.cpp`) | not built; `cpu/experts_unsupported.cpp` throws |
 | RAM accounting (`backend/budget.h`) | `/proc`, cgroups | `GlobalMemoryStatusEx` and `GetProcessMemoryInfo` (`backend/mem_win32.h`) |
 | Page prefetch (`backend/ple_prefetch.h`) | `madvise` | `PrefetchVirtualMemory` |
+| Install root and config | `~/.local/share/tona`, `~/.config/tona` | `%LOCALAPPDATA%\tona` |
+| Updater `current` link (`update/fsutil_win32.cpp`) | symlink | unprivileged NTFS directory junction (`IO_REPARSE_TAG_MOUNT_POINT`) |
+| Control centre and process launch (`tona.exe`) | POSIX termios, `fork`/`exec` | Win32 console VT mode, `CreateProcess` (`client/term.cpp`, `client/agent_launch.cpp`, `update/proc_win32.cpp`) |
+| Installer hardware probe (`installer/core/hw_win32.cpp`) | `/proc`, `/sys`, `kfd` | CPUID, `GlobalMemoryStatusEx`, registry, `nvidia-smi` |
 | Hardware and quiet probes | `/proc`, `/sys`, `kfd` | `tools/hw_win32.py` (`winreg`, `GlobalMemoryStatusEx`, `GetSystemTimes`, `nvidia-smi`) |
 | Background runs (20+ min) | `nohup`, `systemd-run --user` | PowerShell `Start-Process` redirecting output into `work\` |

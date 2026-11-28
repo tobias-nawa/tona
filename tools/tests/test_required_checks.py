@@ -60,6 +60,7 @@ def test_job_name_parser():
         "ubuntu-no-gpu",
         "coverage",
         "engine-macos",
+        "engine-windows",
         "tests-ok",
     ]
     assert job_names(ROOT / ".github/workflows/check.yml") == [
@@ -79,7 +80,7 @@ def test_workflows_use_github_hosted_runners_only():
     for wf in (ROOT / ".github/workflows").glob("*.yml"):
         for line in wf.read_text(encoding="utf-8").splitlines():
             m = re.match(r"\s*runs-on:\s*(\S+)", line)
-            assert not m or m.group(1).startswith(("ubuntu-", "macos-")), f"{wf.name}: {line.strip()}"
+            assert not m or m.group(1).startswith(("ubuntu-", "macos-", "windows-")), f"{wf.name}: {line.strip()}"
 
 
 def test_summary_jobs_need_every_other_job():
