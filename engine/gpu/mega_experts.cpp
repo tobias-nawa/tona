@@ -132,18 +132,25 @@ bool overflow_registered() {
 // state of one pin_experts() run (pin_layer is called only from there, one thread)
 int64_t g_gtt_left = INT64_MAX;
 size_t g_registered_bytes = 0;
-int64_t pin_overflow_cap(int64_t budget) { return overflow_registered() ? budget : cap_pin_to_gtt(budget); }
+int64_t pin_overflow_cap(int64_t budget, int64_t cold_pin) {
+    if (overflow_registered()) return budget;
+    const int64_t capped = cap_pin_to_gtt(budget);
+    const int64_t gtt = gtt_room();
+    if (gtt == INT64_MAX || cold_pin <= 0) return capped;
+    return std::min(capped, std::max<int64_t>(0, gtt - cold_pin));
+}
 }  // namespace
 
 int64_t Mega::pin_budget() const {
+    const auto cold_pin = (int64_t)cold_slot_pin_bytes();
     const double gb = env::number("TONA_PIN_GB", -1.0);
-    if (gb >= 0) return pin_overflow_cap((int64_t)(gb * 1e9));
-    if (backend::ram_limit_gb() >= 0) return pin_overflow_cap(pin_budget_from_limit());
+    if (gb >= 0) return pin_overflow_cap((int64_t)(gb * 1e9), cold_pin);
+    if (backend::ram_limit_gb() >= 0) return pin_overflow_cap(pin_budget_from_limit(), cold_pin);
     std::ifstream in("/proc/meminfo");
     std::string key;
     long long kb = 0;
     if (!(in >> key >> kb)) kb = 0;  // "MemTotal: <n> kB"
-    return pin_overflow_cap(kb * 1024 - (34LL << 30));
+    return pin_overflow_cap(kb * 1024 - (34LL << 30), cold_pin);
 }
 
 // Which experts per layer fit `budget` bytes: by usage over all layers with TONA_TIERS and a profile when only part of
@@ -180,7 +187,11 @@ void Mega::pin_experts() {
     const std::vector<std::vector<int>> chosen = choose_pinned(budget);
     if (chosen.empty()) return;
     const auto t0 = std::chrono::steady_clock::now();
-    g_gtt_left = overflow_registered() ? gtt_room() : INT64_MAX;
+    // Reserve GTT headroom for Cold sequence slots so lazy KV activation always lands in GTT (never userptr)
+    const int64_t gtt = gtt_room();
+    g_gtt_left = overflow_registered()
+                     ? (gtt == INT64_MAX ? INT64_MAX : std::max<int64_t>(0, gtt - (int64_t)cold_slot_pin_bytes()))
+                     : INT64_MAX;
     g_registered_bytes = 0;
     for (uint32_t l = 0; l < h_.n_layer; l++) pin_layer(l, chosen[l]);
     if (g_registered_bytes) {

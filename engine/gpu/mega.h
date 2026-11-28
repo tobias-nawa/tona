@@ -62,7 +62,8 @@ class Mega final : public backend::Backend,
                    private MegaPrefillData,
                    private MegaTileData,
                    private MegaExpertData,
-                   private MegaDraftData {
+                   private MegaDraftData,
+                   private MegaSeqData {
 public:
     Mega(const ModelBase& m, MegaOptions opt);
     ~Mega() override;
@@ -156,9 +157,11 @@ public:
     // sequence computes the same program in every slot.
     int seqs() const override { return n_seqs_; }
     int slot() const override { return cur_slot_; }
+    bool slot_active(int s) const override { return slot_table_.is_active(s); }
     // Tokens of the restore point of slot s (empty: none), also for slots other than the active one
     const std::vector<int32_t>& snap_tokens_of(int s) const override;
     void use_slot(int s) override;
+    bool deactivate_slot(int s) override;
     // One pass over several slots: slot slots[k] with n[k] tokens (tok one after the other, at most BMAX together),
     // logits [sum n][vocab] in this order, valid until the next pass. Afterwards use_slot + commit per slot. Matvecs,
     // MoE and head see all rows; steps with state run per slot (program of several sequences).
@@ -275,52 +278,44 @@ private:
     void fetch_draft(int nb);
     void stage_multi(const int* slots, const int* n, int k, const int32_t* tok);
 
-    // --- several sequences (mega_seq.cpp)
-    std::vector<SeqBuf> seq_bufs_;
-    void seq_buf(void* dev0, size_t bytes, void* host0 = nullptr) {
+    // --- several sequences (mega_seq.cpp; data in MegaSeqData)
+    void seq_buf(void* dev0, size_t bytes, void* host0 = nullptr, bool zero_init = false) {
         SeqBuf b;
-        b.dev[0] = static_cast<uint8_t*>(dev0), b.host[0] = static_cast<uint8_t*>(host0), b.bytes = bytes;
+        b.dev[0] = static_cast<uint8_t*>(dev0), b.host[0] = static_cast<uint8_t*>(host0);
+        b.bytes = bytes, b.zero_init = zero_init;
         seq_bufs_.push_back(b);
     }
-    void* seq_tr(const void* p, int from, int to) const;  // address in the buffer of slot `from` -> same place in `to`
     bool in_seq(const void* p) const;
     size_t alloc_seq_buffer(SeqBuf& b, int s);
+    void alloc_slot_buffers(int s);
     void alloc_mtp_seq_bufs();
-    void alloc_seqs();       // copies for slot 1 ..., before the expert slots
-    void build_seq_progs();  // programs per slot and for several sequences
-    void retarget_slot_pointers(int from, int to);
-    void* upload_slot_ops(const char* name, const std::vector<MegaOp>& ops, const std::vector<std::string>& labels,
-                          int s);
+    void alloc_seqs();       // registers slot 0 buffers; allocates further slots now only if !lazy_slots_
+    void build_seq_progs();  // canonical patch tables, per-slot programs and multi-sequence programs
+    size_t slot_vram_bytes() const { return backend::slot_vram_bytes(seq_bufs_); }
+    size_t cold_slot_vram_bytes() const { return backend::cold_slot_vram_bytes(seq_bufs_, slot_table_); }
+    size_t cold_slot_pin_bytes() const { return backend::cold_slot_pin_bytes(seq_bufs_, slot_table_, state_bytes()); }
+    void make_room_for_slot(size_t need_vram);
+    void activate_slot(int s);
+    void free_slot_device(int s) noexcept;
+    void free_slot_host(int s) noexcept;
+    void free_slot_storage(int s) noexcept;
+    bool any_awaiting_commit() const;
+    template <class F>
+    void visit_slot_ptrs(F&& fn);
+    void record_host_ptr_refs();
+    void retarget_slot_pointers(int to);
+    void* upload_slot_ops(const char* name, const std::vector<MegaOp>& ops, const std::vector<SeqPtrPatch>& patches,
+                          const std::vector<std::string>& labels, int s);
+    void upload_slot_programs(int s);
+    void rebind_slot_programs(int s);
     void expand_op(SeqExpand& e, size_t k, int sl);
     void expand_program(SeqExpand& e);
     void publish_x_program(const std::vector<MegaOp>& ops, MegaOp*& host, void*& dev);
-    int n_seqs_ = 1, cur_slot_ = 0;
-    std::vector<SeqHost> seq_host_;
     void swap_seq(SeqHost& h);
-    // Program of several sequences: steps with state per slot (seq); pointers to per-token buffers are set by
-    // forward_multi per pass to the first row of the slot (xpatch_)
-    std::vector<MegaOp> xops_;
-    std::vector<std::string> xlabels_;
-    std::vector<XPatch> xpatch_;
-    MegaOp* xops_host_ = nullptr;  // pinned
-    void* d_xops_ = nullptr;
-    // the same for the MTP head (mtp_step_multi); the pick per slot in buffers of its own (mpick_x_ + 4 * slot)
-    std::vector<MegaOp> xmops_;
-    std::vector<std::string> xmlabels_;
-    std::vector<XPatch> xmpatch_;
-    MegaOp* xmops_host_ = nullptr;
-    void* d_xmops_ = nullptr;
-    float *mpick_x_ = nullptr, *mpickx_host_ = nullptr;
-    // h for the next MTP step per slot (device): a row of mtp_hout_ or, if a pass of another slot would overwrite it,
-    // its copy in mtp_hsave_ + slot * hcd
-    const float* mtp_hsrc_[MEGA_SMAX] = {};
-    float* mtp_hsave_ = nullptr;
-    bool last_multi_ = false, multi_pass_ = false;  // multi_pass_: the running pass computes several sequences
     // OEA (TONA_OEA_K0, default 7, 0: off): see ExpertSelect; TONA_OEA_ALL=1 also in passes of one sequence (measuring
     // mode)
     int oea_k0_ = (int)env::integer("TONA_OEA_K0", 7);
     bool oea_all_ = env::flag("TONA_OEA_ALL");
-    int64_t fw_row0_ = 0;  // first row of the active slot in the last pass (h of the target for MTP)
 
     // --- state
     const ModelBase& m_;

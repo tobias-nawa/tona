@@ -179,6 +179,11 @@ void Mega::drop_page_cache(bool release_maps) {
 
 Mega::~Mega() {
     (void)hipDeviceSynchronize();
+    if (cur_slot_ != 0 && cur_slot_ < (int)seq_host_.size()) {
+        swap_seq(seq_host_[cur_slot_]);
+        swap_seq(seq_host_[0]);
+        cur_slot_ = 0;
+    }
     report_prediction();
     report_tokhist(stats_);
     write_profile();
@@ -223,6 +228,7 @@ void Mega::write_profile() const {
 void Mega::release_device() {
     lilicorr_gpu_.reset();
     if (const std::string h = d_bar_ ? gap_hist_info() : ""; !h.empty()) std::fprintf(stderr, "%s\n", h.c_str());
+    for (int s = 1; s < (int)seq_host_.size(); s++) free_slot_device(s);
     for (void* p : allocs_) (void)trace::dev_free(p);
     for (void* p : {d_ops_, d_tasks_, d_bar_, static_cast<void*>(d_params_), static_cast<void*>(d_prof_), d_dops_,
                     d_dtasks_, static_cast<void*>(d_dparams_), static_cast<void*>(d_arr_), d_mops_, d_mtasks_, d_mkops_,
@@ -241,6 +247,7 @@ void Mega::release_device() {
 
 void Mega::release_host() {
     if (hb_fd_ >= 0) close(hb_fd_);
+    for (int s = 1; s < (int)seq_host_.size(); s++) free_slot_host(s);
     for (void* p : {static_cast<void*>(fill_), static_cast<void*>(cpu_io_)})
         if (p) (void)trace::host_free(p);
     for (void* p : pin_allocs_) (void)trace::host_free(p);

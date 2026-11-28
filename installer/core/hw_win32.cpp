@@ -49,6 +49,7 @@ void detect_cpu_win32(Hardware& h) {
     }
     if (max_leaf >= 7) {
         __cpuidex(info, 7, 0);
+        h.avx2 = (info[1] & (1 << 5)) != 0;
         h.avx512 = (info[1] & (1 << 16)) != 0;
         h.avx512_vnni = (info[2] & (1 << 11)) != 0;
     }

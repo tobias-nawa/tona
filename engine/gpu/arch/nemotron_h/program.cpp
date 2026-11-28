@@ -49,8 +49,8 @@ NemotronHProgram::Dims NemotronHProgram::dims_of(const NemotronHparams& h, const
 
 namespace {
 
-// Initial Bolt verify-pass costs (ms, widths 1..8) from research/measurements/2026-11-19-bolt-opt2.md and 7.0 ms
-// initial drafter estimate
+// Bolt verify-pass costs (ms, widths 1..8) from research/measurements/2026-11-19-bolt-opt2.md and measured LiLiCorr
+// draft cost (11.5 ms, research/measurements/2026-11-28-bolt-lilicorr-hip.md)
 const backend::PassCosts& bolt_pass_costs() {
     static constexpr backend::PassCosts kBolt{
         .pass = {0, 24.4, 30.8, 33.8, 36.8, 41.3, 45.8, 50.3, 54.9},
@@ -58,7 +58,7 @@ const backend::PassCosts& bolt_pass_costs() {
         .step = 0,
         .fill = 0,
         .dflash_pass = {0, 24.4, 30.8, 33.8, 36.8, 41.3, 45.8, 50.3, 54.9},
-        .dflash_drf = 7.0,
+        .dflash_drf = 11.5,
     };
     return kBolt;
 }

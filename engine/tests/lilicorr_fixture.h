@@ -131,7 +131,9 @@ inline void add_linear(Spec& s, const std::string& p, uint64_t in, uint64_t out,
 }
 
 inline void add_backbone_spec(Spec& s, const DraftCfg& c) {
-    const uint64_t P = 4ull * (c.d / c.group), qd = (uint64_t)c.n_head * c.hd, kvd = (uint64_t)c.n_kv * c.hd;
+    const uint64_t P = uint64_t(4) * (c.d / c.group);
+    const uint64_t qd = uint64_t(c.n_head) * c.hd;
+    const uint64_t kvd = uint64_t(c.n_kv) * c.hd;
     s.push_back({"fc.weight", {c.target_layers.size() * c.d, c.d}});
     if (c.with_scales) s.push_back({"fc.scale", {1}});
     s.push_back({"enc.output_norm.weight", {c.d}});

@@ -12,7 +12,8 @@ std::string gb(double bytes) { return std::format("{:.1f} GB", bytes / 1e9); }
 
 std::string hardware_text(const Hardware& h, const Module* m) {
     std::string o = std::format("System:  {}\n", h.distro_name);
-    o += std::format("CPU:     {} ({} cores, {} threads{})\n", h.cpu, h.cores, h.threads, h.avx512 ? ", AVX-512" : "");
+    const char* simd = h.avx512 ? ", AVX-512" : h.avx2 ? ", AVX2" : "";
+    o += std::format("CPU:     {} ({} cores, {} threads{})\n", h.cpu, h.cores, h.threads, simd);
     o += std::format("RAM:     {} ({} free){}\n", gb(h.ram_total), gb(h.ram_avail),
                      h.ram_gbs > 0 ? std::format(", reads {:.0f} GB/s", h.ram_gbs) : "");
     for (const Gpu& g : h.gpus)
