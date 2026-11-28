@@ -8,7 +8,7 @@ No home PC runs one model that does everything. Pick a task — coding, research
 
 ## Install
 
-Linux (AMD Radeon RX 9060 XT, 64 GB RAM):
+Linux (AMD Radeon RX 9060 XT, 32 GB RAM or more, 64 GB recommended):
 
 ```sh
 curl -fL -o tona https://github.com/tobias-nawa/tona/releases/latest/download/linux-x86_64-gfx1200-tona && chmod +x tona && ./tona

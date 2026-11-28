@@ -18,6 +18,8 @@ struct Q8Meta {
 };
 
 bool expert_type_supported(uint32_t type);
+// Whether the runtime CPU supports the AVX-512 (F, BW, DQ, VL, VNNI, VBMI) expert kernels; otherwise AVX2 is used.
+bool has_avx512_experts();
 // Bytes per row of n values in the given format
 int64_t row_bytes(uint32_t type, int64_t n);
 

@@ -41,6 +41,7 @@ constexpr const char* kClass = "pc-16gb-vram-64gb-ram";
 Hardware ref_pc(double ram_gib, double vram_gib) {
     Hardware h;
     h.os = "linux", h.cpu_vendor = "AuthenticAMD", h.cpu_family = 26;
+    h.avx2 = true, h.avx512 = true, h.avx512_vnni = true;
     h.ram_total = static_cast<int64_t>(ram_gib * 1073741824.0), h.disk_free = static_cast<int64_t>(1.2e12);
     Gpu g;
     g.vendor = "AMD", g.arch = "gfx1200", g.vram_total = static_cast<int64_t>(vram_gib * 1073741824.0);
@@ -49,8 +50,12 @@ Hardware ref_pc(double ram_gib, double vram_gib) {
 }
 
 void test_hardware_class() {
-    expect(match_hw_class(ref_pc(62.2, 16)).exact,
+    const HwMatch ref = match_hw_class(ref_pc(62.2, 16));
+    expect(ref.exact && ref.cls == kClass,
            "a 64 GB PC with 16 GB VRAM is the measured class (the system reports less)");
+    const HwMatch ram32 = match_hw_class(ref_pc(31.0, 16));
+    expect(ram32.exact && ram32.cls == "pc-16gb-vram-32gb-ram",
+           "a 32 GB PC with 16 GB VRAM matches pc-16gb-vram-32gb-ram");
     const HwMatch small = match_hw_class(ref_pc(30, 12));
     expect(!small.exact && small.cls == kClass, "another machine falls back to the measured class and says so");
 }
