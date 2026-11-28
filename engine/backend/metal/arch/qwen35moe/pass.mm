@@ -48,6 +48,7 @@ Pass::Pass(Device& dev, Weights& w, const Qwen35MoeModel& m, int64_t max_ctx, in
     tok_ = per_token(1), cs_pos_ = per_token(h.rope_dims), nan_ = dev.floats(1);
     goff_ = dev.floats(h.n_expert + 1), perm_ = per_token(used), glist_ = per_token(used);
     attn_group_ = attn_group_from_env();
+    prefill_tiled_ = prefill_tiled_from_env();
     parts_cap_ = (uint32_t)ceil_div(max_ctx, ATTN_PART);
     // The old kernel's parts of one token, or ATTN_GPARTS per token of a pass for attend_gpart
     attn_part_ = dev.floats((uint64_t)h.n_head * std::max<uint64_t>(parts_cap_, (uint64_t)BMAX * ATTN_GPARTS) *
@@ -235,9 +236,21 @@ void Pass::attend_decode(Dispatch& d, int i, State& st, const PassIn& in) {
     }
 }
 
-// Tiles of 8 tokens × one query head (kernels/qsa_prefill.metal attend_t) with every block selected: dense causal
+// Tiled dense causal prefill attention (attend_prefill_256_g), or fallback attend_t when TONA_METAL_PREFILL_TILED=0
 void Pass::attend_prefill(Dispatch& d, int i, State& st, const PassIn& in) {
     const uint32_t hd = h_.head_dim, nq = h_.n_head * hd, group = h_.n_head / h_.n_head_kv;
+    if (prefill_tiled_) {
+        AttnPParams p{
+            h_.n_head, h_.n_head_kv, hd, 2 * nq, nq, (uint32_t)in.pos, 0, (uint32_t)in.nb, 1.0f / std::sqrt((float)hd)};
+        for (uint32_t t = 0; t < (uint32_t)in.nb; t += ATTN_SLICE) {
+            if (t > 0) part(d, "attend");
+            p.t_base = t;
+            d.run("attend_prefill_256_g", {qfull_, st.kv_k[i], st.kv_v[i], o_}, p,
+                  MTLSizeMake(ceil_div(std::min<uint32_t>(ATTN_SLICE, in.nb - t), 8), h_.n_head_kv, ceil_div(group, 8)),
+                  n1(512));
+        }
+        return;
+    }
     AttnTParams p{h_.n_head,
                   h_.n_head_kv,
                   hd,

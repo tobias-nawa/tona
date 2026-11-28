@@ -22,5 +22,6 @@ using namespace metal;
 #include "mtp_pick.metal"
 #include "dense.metal"
 #include "attend_group.metal"
+#include "attend_prefill.metal"
 #include "mamba2.metal"
 // clang-format on

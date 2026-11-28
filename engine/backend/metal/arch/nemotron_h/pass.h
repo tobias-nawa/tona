@@ -91,6 +91,7 @@ private:
     // Decode attention: [token][head][part][hd | max | sum]; TONA_METAL_ATTN_GROUP (backend/metal/pass.h)
     Buf attn_part_;
     bool attn_group_ = true;
+    bool prefill_tiled_ = true;  // TONA_METAL_PREFILL_TILED (backend/metal/pass.h)
     uint32_t parts_cap_ = 0;
 };
 

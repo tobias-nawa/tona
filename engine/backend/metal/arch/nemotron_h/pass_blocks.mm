@@ -58,7 +58,16 @@ void Pass::attention(Dispatch& d, const NemotronLayer& L, int i, State& st, cons
     mv(d, w_.mat(w.v), xn_, st.kv_v[i].at(at), nb);
     mv(d, w_.mat(w.q), xn_, q_, nb);
     part(d, "attend");
-    if (gemm_) {
+    if (gemm_ && prefill_tiled_) {
+        const uint32_t group = nh / nkv;
+        AttnPParams p{nh, nkv, hd, nq, nq, (uint32_t)in.pos, 0, nb, scale};
+        for (uint32_t t = 0; t < nb; t += ATTN_SLICE) {
+            if (t > 0) part(d, "attend");
+            p.t_base = t;
+            d.run("attend_prefill_128", {q_, st.kv_k[i], st.kv_v[i], o_}, p,
+                  MTLSizeMake(ceil_div(std::min(ATTN_SLICE, nb - t), 8), nkv, ceil_div(group, 8)), n1(256));
+        }
+    } else if (gemm_) {
         for (uint32_t t = 0; t < nb; t += ATTN_SLICE) {
             if (t > 0) part(d, "attend");
             const AttnFParams p{nh, nkv, hd, (uint32_t)in.pos, t, nb, scale};

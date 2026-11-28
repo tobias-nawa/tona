@@ -144,6 +144,12 @@ struct AttnFParams {
     float scale;
 };
 
+// Tiled dense causal prefill attention (kernels/attend_prefill.metal): 8 tokens × 8 Q heads per threadgroup
+struct AttnPParams {
+    uint nh, nkv, hd, q_row, o_row, pos0, t_base, nb;
+    float scale;
+};
+
 // Sigmoid routing with a selection bias (backend/route_policy.h sigmoid_route)
 struct RouteSParams {
     uint n_expert, n_used;

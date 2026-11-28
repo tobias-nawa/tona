@@ -13,7 +13,7 @@ target_link_libraries(tona_backend_metal PUBLIC tona_model "-framework Metal" "-
 target_compile_definitions(tona_backend_metal INTERFACE TONA_HAVE_METAL=1)
 
 set(TONA_METAL_KERNELS all.metal params.h decode.metal matvec.metal matvec_mma.metal gemm.metal moe_table.metal ops.metal deltanet.metal qsa.metal qsa_prefill.metal moe.metal
-    ple.metal mtp_pick.metal dense.metal attend_group.metal mamba2.metal)
+    ple.metal mtp_pick.metal dense.metal attend_group.metal attend_prefill.metal mamba2.metal)
 list(TRANSFORM TONA_METAL_KERNELS PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/kernels/)
 set(TONA_METAL_GEN ${CMAKE_CURRENT_BINARY_DIR}/metal-gen)
 add_custom_command(

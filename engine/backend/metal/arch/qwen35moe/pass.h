@@ -121,7 +121,8 @@ private:
     // Decode attention: [token][head][part][hd | max | sum]; TONA_METAL_ATTN_GROUP (backend/metal/pass.h)
     Buf attn_part_;
     bool attn_group_ = true;
-    Buf bits_;  // prefill attention: every block selected (dense causal attention through attend_t)
+    bool prefill_tiled_ = true;  // TONA_METAL_PREFILL_TILED (backend/metal/pass.h)
+    Buf bits_;                   // prefill attention fallback: every block selected (attend_t)
     uint32_t parts_cap_ = 0;
     int mtp_kv_ = -1;  // attention slot of the MTP layer; -1: none
     MtpBufs mb_;

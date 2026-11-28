@@ -28,6 +28,9 @@ inline bool mma_from_env() { return !env::flag("TONA_DETERMINISTIC") && env::int
 // TONA_METAL_ATTN_GROUP=0: the dense decode attention of Ornith and Bolt per (part, Q head) and token (attend_dpart)
 // instead of per (part, KV head) for the whole pass (attend_gpart); same parts, for the A/B and the bit-exact check
 inline bool attn_group_from_env() { return env::integer("TONA_METAL_ATTN_GROUP", 1) != 0; }
+// TONA_METAL_PREFILL_TILED=0: dense prefill attention through attend_t (Ornith) and attend_flat (Bolt) instead of the
+// tiled FlashAttention kernel (kernels/attend_prefill.metal); for A/B and quality checks
+inline bool prefill_tiled_from_env() { return env::integer("TONA_METAL_PREFILL_TILED", 1) != 0; }
 // TONA_METAL_MMA_WIDE: up to 8 tokens per MMA dispatch (W5 to W8 in one) instead of chunks of 4 plus an f32 rest. On
 // by default: W8 rows bit-equal to the 4-token chunks, decode +2.6 % code, +1.2 % text in the server
 // (research/measurements/2026-11-13-mac-mma-wide-server-ab.md); 0 brings the 4-token chunks back.

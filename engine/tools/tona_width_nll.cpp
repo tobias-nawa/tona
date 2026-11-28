@@ -26,11 +26,11 @@
 namespace {
 
 struct Options {
-    std::string model, env, seq;
+    std::string model, env, seq, tail_out;
     std::vector<std::string> texts;
-    int tokens = 10000, width = 4, prefill = 8;
+    int tokens = 10000, width = 4, prefill = 8, tail = 256;
     int64_t ctx = 10240;
-    bool same_width = false;
+    bool same_width = false, prefill_mode = false;
 };
 
 const char* next_arg(int& i, int argc, char** argv, const char* flag) {
@@ -51,6 +51,10 @@ Options parse(int argc, char** argv) {
             o.seq = next_arg(i, argc, argv, "--seq");
         else if (a == "--same-width")
             o.same_width = true;
+        else if (a == "--prefill")
+            o.prefill_mode = true;
+        else if (a == "--tail-out")
+            o.tail_out = next_arg(i, argc, argv, "--tail-out");
         else if (a == "-n")
             o.tokens = std::stoi(next_arg(i, argc, argv, "-n"));
         else if (a == "-w")
@@ -66,7 +70,7 @@ Options parse(int argc, char** argv) {
 }
 
 void check(const Options& o) {
-    const int min_w = o.same_width ? 1 : 2;
+    const int min_w = (o.same_width || o.prefill_mode) ? 1 : 2;
     if (o.env.find('=') == std::string::npos || o.texts.empty() || o.width < min_w)
         throw std::invalid_argument("need --env NAME=VALUE, valid -w and at least one text file");
 }
@@ -91,7 +95,13 @@ std::vector<double> log_probs(const float* lg, size_t n) {
     return out;
 }
 
-void compare_row(int text, int64_t pos, const float* a, const float* b, size_t vocab, int32_t target) {
+struct RowPos {
+    FILE* out;
+    int text;
+    int64_t pos;
+};
+
+void compare_row(RowPos r, const float* a, const float* b, size_t vocab, int32_t target) {
     const std::vector<double> la = log_probs(a, vocab), lb = log_probs(b, vocab);
     double kl = 0;
     size_t ta = 0, tb = 0;
@@ -100,7 +110,8 @@ void compare_row(int text, int64_t pos, const float* a, const float* b, size_t v
         if (la[i] > la[ta]) ta = i;
         if (lb[i] > lb[tb]) tb = i;
     }
-    std::printf("%d %lld %.6f %.6f %.6e %d\n", text, (long long)pos, -la[target], -lb[target], kl, ta == tb ? 1 : 0);
+    std::fprintf(r.out, "%d %lld %.6f %.6f %.6e %d\n", r.text, (long long)r.pos, -la[target], -lb[target], kl,
+                 ta == tb ? 1 : 0);
 }
 
 void apply_env(const std::string& kv) {
@@ -110,9 +121,10 @@ void apply_env(const std::string& kv) {
 
 std::vector<std::vector<int32_t>> encode_texts(const tona::Tokenizer& tok, const Options& o) {
     std::vector<std::vector<int32_t>> out;
+    const int64_t need = o.prefill_mode ? o.tokens + o.tail + 2 : o.tokens + o.prefill + 1;
     for (size_t k = 0; k < o.texts.size(); k++) {
         std::vector<int32_t> t = tok.encode(read_file(o.texts[k]), tona::Tokenizer::Special::none);
-        if ((int64_t)t.size() > o.tokens + o.prefill + 1) t.resize(o.tokens + o.prefill + 1);
+        if ((int64_t)t.size() > need) t.resize((size_t)need);
         if ((int64_t)t.size() + 1 > o.ctx) throw std::runtime_error("--ctx is smaller than the text");
         std::fprintf(stderr, "text %zu: %s, %zu tokens\n", k, o.texts[k].c_str(), t.size());
         out.push_back(std::move(t));
@@ -140,7 +152,7 @@ void run_text(tona::backend::Backend& a, tona::backend::Backend& b, const std::v
         }
         const float* lb = b.forward(&t[i], o.width);
         for (int j = 0; j < o.width; j++)
-            compare_row(text, (int64_t)i + j, rows.data() + j * vocab, lb + j * vocab, vocab, t[i + j + 1]);
+            compare_row({stdout, text, (int64_t)i + j}, rows.data() + j * vocab, lb + j * vocab, vocab, t[i + j + 1]);
         b.commit(o.width);
     }
 }
@@ -175,7 +187,7 @@ void compare_text(tona::backend::Backend& b, const std::vector<int32_t>& t, int 
             throw std::runtime_error("short read from --seq file");
         const float* lb = b.forward(&t[i], o.width);
         for (int j = 0; j < o.width; j++)
-            compare_row(text, (int64_t)i + j, rows.data() + j * vocab, lb + j * vocab, vocab, t[i + j + 1]);
+            compare_row({stdout, text, (int64_t)i + j}, rows.data() + j * vocab, lb + j * vocab, vocab, t[i + j + 1]);
         b.commit(o.width);
     }
 }
@@ -188,6 +200,88 @@ struct SeqFile {
         if (!path.empty()) std::remove(path.c_str());
     }
 };
+
+struct TailIo {
+    FILE* in;
+    FILE* out;
+    size_t vocab;
+};
+
+// Prefill mode: compare Backend::prefill(..., &nll) sequentially across texts (printed as "text pos nll_A nll_B"),
+// and when --tail-out is given also compare post-prefill decode logits (KL and top-1 of the accumulated KV/state)
+void dump_tail(tona::backend::Backend& a, const std::vector<int32_t>& t, size_t start, size_t vocab, FILE* f) {
+    for (size_t i = start; i + 8 < t.size(); i += 8) {
+        const float* lg = a.forward(&t[i], 8);
+        if (std::fwrite(lg, sizeof(float), 8 * vocab, f) != 8 * vocab) throw std::runtime_error("short write tail");
+        a.commit(8);
+    }
+}
+
+void cmp_tail(tona::backend::Backend& b, const std::vector<int32_t>& t, int text, size_t start, TailIo io) {
+    std::vector<float> rows(8 * io.vocab);
+    for (size_t i = start; i + 8 < t.size(); i += 8) {
+        if (std::fread(rows.data(), sizeof(float), 8 * io.vocab, io.in) != 8 * io.vocab)
+            throw std::runtime_error("short read tail");
+        const float* lb = b.forward(&t[i], 8);
+        for (int j = 0; j < 8; j++)
+            compare_row({io.out, text, (int64_t)i + j}, rows.data() + j * io.vocab, lb + j * io.vocab, io.vocab,
+                        t[i + j + 1]);
+        b.commit(8);
+    }
+}
+
+std::vector<std::vector<float>> prefill_pass_a(const tona::ModelBase& model,
+                                               const std::vector<std::vector<int32_t>>& texts, const Options& o,
+                                               FILE* tail_f) {
+    tona::backend::CreateOptions co;
+    co.max_ctx = o.ctx;
+    const size_t vocab = model.moe_shape().vocab;
+    auto a = tona::backend::registry::create("auto", model, co);
+    std::fprintf(stderr, "A %s (prefill seq)\n", a->info().name.c_str());
+    std::vector<std::vector<float>> nll_a(texts.size());
+    for (size_t k = 0; k < texts.size(); k++) {
+        const int n_pf = std::min<int>((int)texts[k].size(), o.tokens + 1);
+        a->reset();
+        a->prefill(texts[k].data(), n_pf, &nll_a[k]);
+        if (tail_f) dump_tail(*a, texts[k], (size_t)n_pf, vocab, tail_f);
+    }
+    return nll_a;
+}
+
+void prefill_pass_b(const tona::ModelBase& model, const std::vector<std::vector<int32_t>>& texts, const Options& o,
+                    const std::vector<std::vector<float>>& nll_a, TailIo io) {
+    tona::backend::CreateOptions co;
+    co.max_ctx = o.ctx;
+    auto b = tona::backend::registry::create("auto", model, co);
+    std::fprintf(stderr, "B %s with %s (prefill seq)\n", b->info().name.c_str(), o.env.c_str());
+    for (size_t k = 0; k < texts.size(); k++) {
+        const int n_pf = std::min<int>((int)texts[k].size(), o.tokens + 1);
+        std::vector<float> nll_b;
+        b->reset();
+        b->prefill(texts[k].data(), n_pf, &nll_b);
+        for (size_t i = 0; i < nll_a[k].size() && i < nll_b.size(); i++)
+            std::printf("%zu %zu %.6f %.6f\n", k, i, nll_a[k][i], nll_b[i]);
+        if (io.in && io.out) cmp_tail(*b, texts[k], (int)k, (size_t)n_pf, io);
+    }
+}
+
+void run_prefill_seq(const tona::ModelBase& model, const std::vector<std::vector<int32_t>>& texts, const Options& o) {
+    const size_t vocab = model.moe_shape().vocab;
+    const bool tail = !o.tail_out.empty() && !o.seq.empty();
+    SeqFile tmp{tail ? o.seq : "", tail ? std::fopen(o.seq.c_str(), "wb") : nullptr};
+    if (tail && !tmp.f) throw std::runtime_error("cannot open --seq file " + o.seq);
+    const auto nll_a = prefill_pass_a(model, texts, o, tmp.f);
+    if (tail) {
+        std::fclose(tmp.f);
+        tmp.f = std::fopen(o.seq.c_str(), "rb");
+        if (!tmp.f) throw std::runtime_error("cannot reopen --seq file " + o.seq);
+    }
+    FILE* tout = tail ? std::fopen(o.tail_out.c_str(), "w") : nullptr;
+    if (tail && !tout) throw std::runtime_error("cannot open --tail-out " + o.tail_out);
+    apply_env(o.env);
+    prefill_pass_b(model, texts, o, nll_a, {tmp.f, tout, vocab});
+    if (tout) std::fclose(tout);
+}
 
 void run_sequential(const tona::ModelBase& model, const std::vector<std::vector<int32_t>>& texts, const Options& o) {
     tona::backend::CreateOptions co;
@@ -217,6 +311,10 @@ int run(int argc, char** argv) {
     const tona::ModelBase& model = *model_ptr;
     const tona::Tokenizer tok(model.gguf());
     const auto texts = encode_texts(tok, o);
+    if (o.prefill_mode) {
+        run_prefill_seq(model, texts, o);
+        return 0;
+    }
     if (!o.seq.empty()) {
         run_sequential(model, texts, o);
         return 0;
