@@ -165,6 +165,10 @@ public:
     virtual void draft(int m, const float* emb, int nb) = 0;
     virtual const float* draft_logits() const = 0;
     virtual const float* draft_gate() const = 0;
+    // LiLiCorr drafter outputs (null when unused): post-output_norm hidden states [nb - 1][d] and anchor context
+    // g_{pos-1} [d]
+    virtual const float* draft_hidden() const { return nullptr; }
+    virtual const float* draft_anchor() const { return nullptr; }
 
     // MTP head: fill catches up the entries to pos() - 1, with next >= 0 also next (proposal behind it);
     // step: tok behind the last entry; step_multi: one per slot, in one pass
