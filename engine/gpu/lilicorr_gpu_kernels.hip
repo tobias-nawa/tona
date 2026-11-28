@@ -76,22 +76,47 @@ __device__ __forceinline__ void write_norm_feat(float* dst, double lp, double lp
     for (int i = 0; i < 5; i++) dst[i] = u[i] * inv * a.norm_w[i] + a.norm_b[i];
 }
 
-// 1 block per slot: finds top-K descending (ties to smaller token ID), full-vocab softmax in double, 5-dim feature
-// LayerNorm(1e-5)
-__global__ void __launch_bounds__(kTopkTpb) k_lc_topk_feat(TopkArgs a) {
+// Packs feat_taps[k][b][c] (stride bmax*d) into feat[b][k*d + c]
+__global__ void __launch_bounds__(256) k_lc_feat_pack(FeatPackArgs a) {
+    const int64_t total = (int64_t)a.nb * a.n_taps * a.d;
+    const int64_t i = (int64_t)blockIdx.x * 256 + threadIdx.x;
+    if (i >= total) return;
+    const int c = (int)(i % a.d);
+    const int64_t bk = i / a.d;
+    const int k = (int)(bk % a.n_taps), b = (int)(bk / a.n_taps);
+    a.feat[i] = a.taps[((int64_t)k * a.bmax + b) * a.d + c];
+}
+
+// Scans contiguous vocab chunk [v0, v1) per thread with scalar cutoff skip; returns NaN count
+__device__ __forceinline__ uint32_t topk_scan_chunk(const float* lg, int64_t v0, int64_t v1, int K, TopkItem* loc) {
+    for (int i = 0; i < K; i++) loc[i] = {-__FLT_MAX__, INT32_MAX};
+    float cut_val = -__FLT_MAX__;
+    int32_t cut_id = INT32_MAX;
+    uint32_t nans = 0;
+    for (int64_t v = v0 + threadIdx.x; v < v1; v += kTopkTpb) {
+        const float raw = lg[v];
+        if (raw != raw) nans++;
+        const float val = logit_clamp(raw);
+        if (val > cut_val || (val == cut_val && (int32_t)v < cut_id)) {
+            topk_insert(loc, K, {val, (int32_t)v});
+            cut_val = loc[K - 1].val;
+            cut_id = loc[K - 1].id;
+        }
+    }
+    return nans;
+}
+
+// Stage 1: kTopkSplits blocks per slot scan contiguous vocab slices in parallel with scalar cutoff filtering
+__global__ void __launch_bounds__(kTopkTpb) k_lc_topk_part(TopkArgs a) {
     __shared__ TopkItem sh_top[kTopkTpb][kMaxTopK];
     __shared__ double sh_z[kTopkTpb];
-    const int s = blockIdx.x, tid = threadIdx.x, K = a.top_k;
+    const int s = blockIdx.x, p = blockIdx.y, tid = threadIdx.x, K = a.top_k;
+    const int64_t chunk = (a.vocab + kTopkSplits - 1) / kTopkSplits;
+    const int64_t v0 = (int64_t)p * chunk, v1 = min(a.vocab, v0 + chunk);
     const float* lg = a.logits + (int64_t)s * a.vocab;
 
     TopkItem loc[kMaxTopK];
-    for (int i = 0; i < K; i++) loc[i] = {-__FLT_MAX__, INT32_MAX};
-    uint32_t nans = 0;
-    for (int64_t v = tid; v < a.vocab; v += kTopkTpb) {
-        const float raw = lg[v];
-        if (raw != raw) nans++;
-        topk_insert(loc, K, {logit_clamp(raw), (int32_t)v});
-    }
+    const uint32_t nans = topk_scan_chunk(lg, v0, v1, K, loc);
     if (nans) atomicAdd(a.nan_cnt, nans);
     for (int i = 0; i < K; i++) sh_top[tid][i] = loc[i];
     __syncthreads();
@@ -100,15 +125,51 @@ __global__ void __launch_bounds__(kTopkTpb) k_lc_topk_feat(TopkArgs a) {
         __syncthreads();
     }
 
-    const double mx = (double)sh_top[0][0].val;
+    const int slot_p = s * kTopkSplits + p;
+    const double mx = v0 < v1 ? (double)sh_top[0][0].val : -INFINITY;
     double z_part = 0.0;
-    for (int64_t v = tid; v < a.vocab; v += kTopkTpb) z_part += exp((double)logit_clamp(lg[v]) - mx);
+    for (int64_t v = v0 + tid; v < v1; v += kTopkTpb) z_part += exp((double)logit_clamp(lg[v]) - mx);
     sh_z[tid] = z_part;
     __syncthreads();
     for (int step = kTopkTpb / 2; step > 0; step /= 2) {
         if (tid < step) sh_z[tid] += sh_z[tid + step];
         __syncthreads();
     }
+    if (tid < K) {
+        a.part_val[(int64_t)slot_p * K + tid] = sh_top[0][tid].val;
+        a.part_id[(int64_t)slot_p * K + tid] = sh_top[0][tid].id;
+    }
+    if (tid == 0) a.part_mx[slot_p] = mx, a.part_z[slot_p] = sh_z[0];
+}
+
+// Stage 2: 1 wave per slot merges the kTopkSplits partial top-K lists and double-precision logsumexp
+__global__ void __launch_bounds__(WAVE) k_lc_topk_finish(TopkArgs a) {
+    __shared__ TopkItem sh_top[kTopkSplits][kMaxTopK];
+    __shared__ double sh_z[kTopkSplits];
+    const int s = blockIdx.x, tid = threadIdx.x, K = a.top_k;
+    if (tid < kTopkSplits) {
+        const int slot_p = s * kTopkSplits + tid;
+        for (int i = 0; i < K; i++)
+            sh_top[tid][i] = {a.part_val[(int64_t)slot_p * K + i], a.part_id[(int64_t)slot_p * K + i]};
+    }
+    __builtin_amdgcn_wave_barrier();
+    for (int step = kTopkSplits / 2; step > 0; step /= 2) {
+        if (tid < step) topk_merge(sh_top[tid], sh_top[tid + step], K);
+        __builtin_amdgcn_wave_barrier();
+    }
+    const double mx = (double)sh_top[0][0].val;
+    if (tid < kTopkSplits) {
+        const int slot_p = s * kTopkSplits + tid;
+        const double zp = a.part_z[slot_p];
+        sh_z[tid] = zp > 0.0 ? zp * exp(a.part_mx[slot_p] - mx) : 0.0;
+    }
+    __builtin_amdgcn_wave_barrier();
+    if (tid == 0) {
+        double tot = 0.0;
+        for (int i = 0; i < kTopkSplits; i++) tot += sh_z[i];
+        sh_z[0] = tot;
+    }
+    __builtin_amdgcn_wave_barrier();
     if (tid < K) {
         const double log_z = log(sh_z[0]);
         const double lp = ((double)sh_top[0][tid].val - mx) - log_z;
@@ -314,7 +375,15 @@ __global__ void __launch_bounds__(128) k_lc_cosine(CosineArgs a) {
 
 }  // namespace
 
-void launch_topk_feat(const TopkArgs& a, hipStream_t st) { k_lc_topk_feat<<<a.slots, kTopkTpb, 0, st>>>(a); }
+void launch_feat_pack(const FeatPackArgs& a, hipStream_t st) {
+    const int64_t total = (int64_t)a.nb * a.n_taps * a.d;
+    k_lc_feat_pack<<<(unsigned)((total + 255) / 256), 256, 0, st>>>(a);
+}
+
+void launch_topk_feat(const TopkArgs& a, hipStream_t st) {
+    k_lc_topk_part<<<dim3((unsigned)a.slots, kTopkSplits), kTopkTpb, 0, st>>>(a);
+    k_lc_topk_finish<<<(unsigned)a.slots, WAVE, 0, st>>>(a);
+}
 
 void launch_linear(const LinearArgs& a, hipStream_t st) {
     const dim3 grid((unsigned)((a.L.out + 31) / 32), (unsigned)((a.nb + 15) / 16));

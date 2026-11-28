@@ -217,31 +217,8 @@ __device__ __noinline__ void op_dattn_wmma(const MegaOp& op, const Ctx& c) {
     }
 }
 
-// Softmax over sc[0..n_cells) in LDS (optional per-head attention sink folded with zero value vector); returns sum.
-template <bool HasSinks>
-__device__ __forceinline__ float dattn_block_softmax(float* sc, int n_cells, float* red, const float* sinks, int h) {
-    float mx = -INFINITY;
-    for (int ci = threadIdx.x; ci < n_cells; ci += THREADS) mx = fmaxf(mx, sc[ci]);
-    mx = block_max(mx, red);
-    if constexpr (HasSinks) {
-        if (sinks) mx = fmaxf(mx, sinks[h]);
-    }
-    float sum = 0;
-    for (int ci = threadIdx.x; ci < n_cells; ci += THREADS) {
-        const float e = __expf(sc[ci] - mx);
-        sc[ci] = e;
-        sum += e;
-    }
-    sum = block_sum(sum, red);
-    if constexpr (HasSinks) {
-        if (sinks) sum += __expf(sinks[h] - mx);
-    }
-    return sum;
-}
-
 // One block per (token, head): keys [max(0, p − window + 1), pos + nb), i.e. the context and the whole block.
-// q, o: nh*128 per token. HasSinks: optional p[7] per-head attention sink logit folded into softmax with zero V.
-template <bool HasSinks = false>
+// q, o: nh*128 per token
 __device__ __noinline__ void op_dattn(const MegaOp& op, const Ctx& c) {
     const float* q = (const float*)op.p[0];
     const float* K = (const float*)op.p[1];
@@ -249,18 +226,19 @@ __device__ __noinline__ void op_dattn(const MegaOp& op, const Ctx& c) {
     float* o = (float*)op.p[3];
     int8_t* q8 = (int8_t*)op.p[4];
     Q8Meta* meta = (Q8Meta*)op.p[5];
-    const float* sinks = HasSinks ? (const float*)op.p[7] : nullptr;
     const int nh = op.i[0], nkv = op.i[1], hd = 128, swa = op.i[3];
     const int64_t ring = op.i[4];
     float* red = c.sm;
     float* qh = c.sm + 64;
     float* sc = qh + 256;
-    float* part = sc + MAX_CELLS - 512;  // partial sums of the 4 groups; n_cells <= MAX_CELLS - 512
+    float* part =
+        sc + MAX_CELLS - 512;  // partial sums of the 4 groups; n_cells <= MAX_CELLS - 512 (checked at build time)
     const int wv = threadIdx.x / WAVE;
     for (int hb = blockIdx.x; hb < nh * c.nb; hb += gridDim.x) {
         const int b = hb / nh, h = hb % nh;
         const int64_t p = c.pos + b, c0 = swa > 0 ? std::max<int64_t>(0, p - swa + 1) : 0;
-        const int n_cells = (int)(c.pos + c.nb - c0), kvh = h / (nh / nkv);
+        const int n_cells = (int)(c.pos + c.nb - c0);
+        const int kvh = h / (nh / nkv);
         lds_sync();
         for (int i = threadIdx.x; i < hd; i += THREADS) qh[i] = q[((int64_t)b * nh + h) * hd + i];
         lds_sync();
@@ -272,7 +250,16 @@ __device__ __noinline__ void op_dattn(const MegaOp& op, const Ctx& c) {
             if (c.lane == 0) sc[ci] = dot * op.f[0];
         }
         lds_sync();
-        const float sum = dattn_block_softmax<HasSinks>(sc, n_cells, red, sinks, h);
+        float mx = -INFINITY;
+        for (int ci = threadIdx.x; ci < n_cells; ci += THREADS) mx = fmaxf(mx, sc[ci]);
+        mx = block_max(mx, red);
+        float sum = 0;
+        for (int ci = threadIdx.x; ci < n_cells; ci += THREADS) {
+            const float e = __expf(sc[ci] - mx);
+            sc[ci] = e;
+            sum += e;
+        }
+        sum = block_sum(sum, red);
         lds_sync();
         const int i = threadIdx.x % hd, grp = threadIdx.x / hd;  // 4 groups share the keys
         float acc = 0;
@@ -350,35 +337,11 @@ __device__ __noinline__ void op_dattn_split(const MegaOp& op, const Ctx& c) {
     }
 }
 
-// Rescale weights w[0..ATT_SPL) and denominator L across split-K partials (optional per-head sink folded with V = 0)
-template <bool HasSinks>
-__device__ __forceinline__ float dattn_merge_weights(const float* src, int ns, const float* sinks, int h,
-                                                     float (&w)[ATT_SPL]) {
-    constexpr int hd = 128;
-    float M = -INFINITY;
-    for (int s = 0; s < ns; s++) M = fmaxf(M, src[s * (hd + 2) + hd]);
-    if constexpr (HasSinks) {
-        if (sinks) M = fmaxf(M, sinks[h]);
-    }
-    float L = 0;
-    if constexpr (HasSinks) {
-        if (sinks) L = __expf(sinks[h] - M);
-    }
-#pragma unroll
-    for (int s = 0; s < ATT_SPL; s++) {
-        w[s] = s < ns ? __expf(src[s * (hd + 2) + hd] - M) : 0.0f;
-        L += s < ns ? w[s] * src[s * (hd + 2) + hd + 1] : 0.0f;
-    }
-    return L;
-}
-
-template <bool HasSinks = false>
 __device__ __noinline__ void op_dattn_merge(const MegaOp& op, const Ctx& c) {
     const float* part = (const float*)op.p[6];
     float* o = (float*)op.p[3];
     int8_t* q8 = (int8_t*)op.p[4];
     Q8Meta* meta = (Q8Meta*)op.p[5];
-    const float* sinks = HasSinks ? (const float*)op.p[7] : nullptr;
     const int nh = op.i[0];
     constexpr int hd = 128;
     for (int64_t u = c.gw; u < (int64_t)c.nb * nh; u += c.GW) {
@@ -394,8 +357,14 @@ __device__ __noinline__ void op_dattn_merge(const MegaOp& op, const Ctx& c) {
         }
         const int ns = (n_cells + ch - 1) / ch;
         const float* src = part + ((int64_t)b * nh + h) * ATT_SPL * (hd + 2);
-        float w[ATT_SPL];
-        const float L = dattn_merge_weights<HasSinks>(src, ns, sinks, h, w);
+        float M = -INFINITY;
+        for (int s = 0; s < ns; s++) M = fmaxf(M, src[s * (hd + 2) + hd]);
+        float L = 0, w[ATT_SPL];
+#pragma unroll
+        for (int s = 0; s < ATT_SPL; s++) {
+            w[s] = s < ns ? __expf(src[s * (hd + 2) + hd] - M) : 0.0f;
+            L += s < ns ? w[s] * src[s * (hd + 2) + hd + 1] : 0.0f;
+        }
 #pragma unroll
         for (int k = 0; k < 4; k++) {
             const int e = c.lane + 32 * k;
@@ -414,54 +383,19 @@ __device__ __noinline__ void op_dattn_merge(const MegaOp& op, const Ctx& c) {
 __device__ __forceinline__ bool dispatch_draft(const MegaOp& op, const Ctx& c) {
     switch (op.kind) {
         case OP_DCONV:
-            op_dconv<false>(op, c);
+            op_dconv(op, c);
             return true;
         case OP_DQK:
-            op_dqk<false>(op, c);
+            op_dqk(op, c);
             return true;
         case OP_DATTN:
-            op_dattn<false>(op, c);
+            op_dattn(op, c);
             return true;
         case OP_DATTN_SPLIT:
             op_dattn_split(op, c);
             return true;
         case OP_DATTN_MERGE:
-            op_dattn_merge<false>(op, c);
-            return true;
-        case OP_DATTN_WMMA:
-            op_dattn_wmma(op, c);
-            return true;
-        default:
-            return false;
-    }
-}
-
-// Extended drafter dispatch for drafter-only profiles (attention sinks, NVFP4 per-tensor scales, anchor ring)
-[[maybe_unused]] __device__ __forceinline__ bool dispatch_draft_ext(const MegaOp& op, const Ctx& c) {
-    switch (op.kind) {
-        case OP_QUANT:
-            op_dquant(op, c);
-            return true;
-        case OP_NORM:
-            op_dnorm(op, c);
-            return true;
-        case OP_SWIGLU:
-            op_dswiglu(op, c);
-            return true;
-        case OP_DCONV:
-            op_dconv<true>(op, c);
-            return true;
-        case OP_DQK:
-            op_dqk<true>(op, c);
-            return true;
-        case OP_DATTN:
-            op_dattn<true>(op, c);
-            return true;
-        case OP_DATTN_SPLIT:
-            op_dattn_split(op, c);
-            return true;
-        case OP_DATTN_MERGE:
-            op_dattn_merge<true>(op, c);
+            op_dattn_merge(op, c);
             return true;
         case OP_DATTN_WMMA:
             op_dattn_wmma(op, c);

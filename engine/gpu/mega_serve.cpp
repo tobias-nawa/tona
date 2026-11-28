@@ -11,6 +11,7 @@
 #include "backend/host_trace.h"
 #include "backend/nan_guard.h"
 #include "gpu/evict_counter.h"
+#include "gpu/lilicorr_gpu.h"
 #include "gpu/mega.h"
 #include "gpu/mega_ops.h"
 #include "gpu/mega_tap.h"
@@ -91,6 +92,8 @@ float* Mega::fetch_logits(int nb) {
     float* dst = nb == 1 ? logits1_.data() : logits_host_.data();
     auto fetch = [&] {
         HIPCHECK(hipMemcpyAsync(dst, logits_, (size_t)nb * h_.vocab * sizeof(float), hipMemcpyDeviceToHost, nullptr));
+        if (feat_taps_)
+            lc::launch_feat_pack({feat_taps_, feat_, nb, (int)feat_layers_.size(), (int)h_.d, MEGA_BMAX}, nullptr);
         if (feat_)
             HIPCHECK(hipMemcpyAsync(feat_host_.data(), feat_, (size_t)nb * feat_layers_.size() * h_.d * sizeof(float),
                                     hipMemcpyDeviceToHost, nullptr));
@@ -457,14 +460,14 @@ void Mega::check_draft_args(int m, const float* emb, int nb) const {
     if (awaiting_commit_) throw std::runtime_error("gpu::Mega: draft before commit");
     if (m < 0 || m > (int)batch_.size() || m > pos_ || (emb && (nb < 2 || nb > MEGA_BMAX)) || pos_ + nb > max_ctx_)
         throw std::runtime_error(std::format("gpu::Mega: draft({}, {}) at position {}", m, nb, pos_));
+    if (emb && danchor_ring_ && pos_ < 1)
+        throw std::runtime_error("gpu::Mega: LiLiCorr drafter requires pos >= 1 for anchor context");
 }
 
 void Mega::draft(int m, const float* emb, int nb) {
     check_draft_args(m, emb, nb);
     if (!emb) nb = 0;
     if (m == 0 && nb == 0) return;
-    if (nb && danchor_ring_ && pos_ < 1)
-        throw std::runtime_error("gpu::Mega: LiLiCorr drafter requires pos >= 1 for anchor context");
     dparams_host_->pos = pos_;
     dparams_host_->nb = nb;
     dparams_host_->commit = m;
@@ -473,11 +476,19 @@ void Mega::draft(int m, const float* emb, int nb) {
         std::memcpy(in2_host_, emb, (size_t)nb * d * sizeof(float));
         HIPCHECK(hipMemcpyAsync(e2_, in2_host_, (size_t)nb * d * sizeof(float), hipMemcpyHostToDevice, nullptr));
     }
+    static const bool draft_prof = env::flag("TONA_MEGA_PROF") || env::flag("TONA_DECODE_DIAG");
+    const bool prof = draft_prof && nb > 0;
+    const auto t0 = std::chrono::steady_clock::now();
     launch_program({std::max(m, nb), nb ? (int)dops_.size() : dinject_end_, d_dops_, d_dtasks_, d_dparams_, nullptr},
                    m ? 0 : dinject_end_, dparams_host_);
+    if (prof) HIPCHECK(hipStreamSynchronize(nullptr));
+    const auto t1 = std::chrono::steady_clock::now();
     if (nb) fetch_draft(nb);
     beat("draft-end", -1);
     HIPCHECK(hipStreamSynchronize(nullptr));
+    if (prof)
+        lc::record_draft_prof(std::chrono::duration<double, std::milli>(t1 - t0).count(),
+                              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t1).count());
     HIPCHECK(hipGetLastError());
     check_aborts();
 }

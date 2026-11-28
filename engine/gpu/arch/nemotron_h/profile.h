@@ -5,7 +5,6 @@
 #pragma once
 
 #include "gpu/mega_kernel.h"
-#include "gpu/mega_op_dattn.h"
 #include "gpu/mega_op_fattn.h"
 #include "gpu/mega_op_mamba.h"
 #include "gpu/mega_op_moe_latent.h"
@@ -26,19 +25,6 @@ struct NemotronHProfile {
     static __device__ __forceinline__ bool dispatch(const MegaOp& op, const Ctx& c) {
         return dispatch_resnorm(op, c) || dispatch_mamba<NB>(op, c) || dispatch_fattn<kBoltAttention>(op, c) ||
                dispatch_moe_latent(op, c);
-    }
-};
-
-// Drafter-only profile for Bolt DFlash / LiLiCorr: separate instantiation so k_mega<NemotronHProfile> adds zero
-// VGPRs from drafter ops.
-struct NemotronHDraftProfile {
-    static constexpr Q6Layout q6 = Q6Layout::kPlain;
-    static constexpr ExtraQuants quants = ExtraQuants::kNvfp4Iq2xxs;
-    static constexpr int max_experts = MEGA_MAX_EXPERTS_WIDE;
-
-    template <int NB>
-    static __device__ __forceinline__ bool dispatch(const MegaOp& op, const Ctx& c) {
-        return dispatch_draft_ext(op, c);
     }
 };
 

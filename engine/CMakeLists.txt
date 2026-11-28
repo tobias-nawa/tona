@@ -383,7 +383,7 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
     # Bolt (nemotron_h_moe): latent MoE block and its prefill kernels
     target_sources(tona_gpu PRIVATE gpu/prefill_moe_latent.hip gpu/arch/nemotron_h/moe_prefill.cpp gpu/arch/nemotron_h/moe.cpp)
     # Bolt (nemotron_h_moe): the architecture module (program, blocks, kernel unit, prefill sequence, DFlash/LiLiCorr)
-    target_sources(tona_gpu PRIVATE gpu/arch/nemotron_h/kernel.hip gpu/prefill_kvstore.hip gpu/arch/nemotron_h/program.cpp gpu/arch/nemotron_h/blocks.cpp gpu/arch/nemotron_h/buffers.cpp gpu/arch/nemotron_h/draft.cpp gpu/arch/nemotron_h/prefill_layer.cpp gpu/lilicorr_gpu.cpp gpu/lilicorr_gpu_kernels.hip)
+    target_sources(tona_gpu PRIVATE gpu/arch/nemotron_h/kernel.hip gpu/arch/nemotron_h/draft_kernel.hip gpu/prefill_kvstore.hip gpu/arch/nemotron_h/program.cpp gpu/arch/nemotron_h/blocks.cpp gpu/arch/nemotron_h/buffers.cpp gpu/arch/nemotron_h/draft.cpp gpu/arch/nemotron_h/prefill_layer.cpp gpu/lilicorr_gpu.cpp gpu/lilicorr_gpu_kernels.hip)
     set_source_files_properties(gpu/arch/nemotron_h/program.cpp gpu/arch/nemotron_h/blocks.cpp gpu/arch/nemotron_h/buffers.cpp gpu/arch/nemotron_h/draft.cpp gpu/arch/nemotron_h/prefill_layer.cpp gpu/lilicorr_gpu.cpp PROPERTIES LANGUAGE HIP)
     set_source_files_properties(gpu/arch/nemotron_h/moe_prefill.cpp gpu/arch/nemotron_h/moe.cpp PROPERTIES LANGUAGE HIP)
     target_include_directories(tona_gpu PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

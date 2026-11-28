@@ -1,10 +1,13 @@
 // Host orchestration for the standalone GPU LiLiCorr scorer (gpu/lilicorr_gpu.h) and Mega::fetch_draft dispatch.
 #include "gpu/lilicorr_gpu.h"
 
+#include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <format>
 #include <stdexcept>
 
+#include "backend/env.h"
 #include "backend/nan_guard.h"
 #include "gpu/alloc_trace.h"
 #include "gpu/mega.h"
@@ -84,6 +87,12 @@ void LiLiCorrGpu::alloc_scratch(size_t& vram_bytes) {
     auto df = [&](size_t n) { return static_cast<float*>(dev_alloc(n * sizeof(float), vram_bytes)); };
     d_cands_ = static_cast<int32_t*>(dev_alloc((size_t)N * sizeof(int32_t), vram_bytes));
     d_nan_ = static_cast<uint32_t*>(dev_alloc(sizeof(uint32_t), vram_bytes));
+    const size_t part_k = (size_t)S * lc::kTopkSplits * (size_t)K;
+    const size_t part_s = (size_t)S * lc::kTopkSplits;
+    d_part_val_ = df(part_k);
+    d_part_id_ = static_cast<int32_t*>(dev_alloc(part_k * sizeof(int32_t), vram_bytes));
+    d_part_mx_ = static_cast<double*>(dev_alloc(part_s * sizeof(double), vram_bytes));
+    d_part_z_ = static_cast<double*>(dev_alloc(part_s * sizeof(double), vram_bytes));
     d_feats_ = df((size_t)N * 5);
     d_tok_emb_ = df((size_t)N * D);
     d_x_ = df((size_t)N * H);
@@ -217,7 +226,9 @@ void LiLiCorrGpu::run(const float* d_logits, const float* d_pass_hidden, const f
     const int S = (int)p_.slots(), K = (int)p_.top_k, N = (int)p_.nodes(), H = (int)p_.hidden;
     if (vocab < K) throw std::runtime_error("gpu::LiLiCorrGpu: vocabulary smaller than candidate_topk");
     HIPCHECK(hipMemsetAsync(d_nan_, 0, sizeof(uint32_t), st));
-    lc::launch_topk_feat({d_logits, feat_norm_w_, feat_norm_b_, d_cands_, d_feats_, d_nan_, vocab, S, K}, st);
+    lc::launch_topk_feat({d_logits, feat_norm_w_, feat_norm_b_, d_cands_, d_feats_, d_nan_, d_part_val_, d_part_id_,
+                          d_part_mx_, d_part_z_, vocab, S, K},
+                         st);
     HIPCHECK(hipMemcpyAsync(h_cands_, d_cands_, (size_t)N * sizeof(int32_t), hipMemcpyDeviceToHost, st));
     HIPCHECK(hipMemcpyAsync(h_nan_, d_nan_, sizeof(uint32_t), hipMemcpyDeviceToHost, st));
     // Overlap pass_hidden, context, and feature MLP while candidates transfer
@@ -273,6 +284,22 @@ bool Mega::draft_lilicorr_result(std::vector<int32_t>& tokens, std::vector<float
     probs = lilicorr_lat_.probs;
     return true;
 }
+
+namespace lc {
+
+void record_draft_prof(double backbone_ms, double scorer_ms) {
+    static double sum_bb = 0.0, sum_sc = 0.0;
+    static int64_t n = 0;
+    sum_bb += backbone_ms;
+    sum_sc += scorer_ms;
+    const int64_t every = std::max<int64_t>(1, env::integer("TONA_MEGA_PROF_EVERY", 16));
+    if (++n < every) return;
+    std::fprintf(stderr, "DRAFT_PROF %lld drafts: dflash_backbone %.2f ms, lilicorr_scorer %.2f ms, total %.2f ms\n",
+                 (long long)n, sum_bb / (double)n, sum_sc / (double)n, (sum_bb + sum_sc) / (double)n);
+    sum_bb = 0.0, sum_sc = 0.0, n = 0;
+}
+
+}  // namespace lc
 
 const ref::LiLiCorrLattice* Mega::draft_lilicorr_lattice() const {
     return (lilicorr_gpu_ && !lilicorr_cpu_ && !lilicorr_lat_.tokens.empty()) ? &lilicorr_lat_ : nullptr;

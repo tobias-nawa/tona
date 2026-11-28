@@ -148,7 +148,7 @@ struct MegaDraftData {
     int dinject_end_ = 0, drank_ = 0;
     const void* head_w_ = nullptr;
     float *e2_ = nullptr, *dlog_ = nullptr, *dgate_ = nullptr, *in2_host_ = nullptr;
-    float *dhidden_ = nullptr, *danchor_ring_ = nullptr;
+    float *dhidden_ = nullptr, *danchor_ring_ = nullptr, *feat_taps_ = nullptr;
     int danchor_ring_rows_ = 0;
     MegaParams *dparams_host_ = nullptr, *d_dparams_ = nullptr;
     PinnedVec dlog_host_, dgate_host_, dhidden_host_, danchor_host_;

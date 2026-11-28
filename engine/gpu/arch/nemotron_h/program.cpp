@@ -70,6 +70,7 @@ void NemotronHProgram::build_mtp() { throw std::runtime_error("gpu::Mega: Bolt h
 // The embedding row of every token becomes the residual stream; its norm feeds the first block
 void NemotronHProgram::build_target() {
     g_.pass_costs_ = &bolt_pass_costs();
+    if (g_.feat_) g_.feat_taps_ = g_.alloc((size_t)g_.feat_layers_.size() * MEGA_BMAX * dm_.d);
     res_ = &NemotronPfRes::reset(g_.pf_arch_, h_.n_layer);
     const float* first = g_.upload_f32(*m_.layers()[0].attn_norm);
     res_->norm[0] = first;
@@ -79,10 +80,11 @@ void NemotronHProgram::build_target() {
 }
 
 void NemotronHProgram::feat(uint32_t b) {
-    if (!g_.feat_) return;
-    const int nfeat = (int)g_.feat_layers_.size() * dm_.d;
+    if (!g_.feat_taps_) return;
+    // Reuse existing OP_RES_NORM copy mode (y = w = null) so NemotronHProfile needs zero new ops
     for (size_t k = 0; k < g_.feat_layers_.size(); k++)
-        if (g_.feat_layers_[k] == (int64_t)b) pb_.op(OP_HC_MEAN, {b_.R, g_.feat_}, {1, dm_.d, nfeat, (int)k * dm_.d});
+        if (g_.feat_layers_[k] == (int64_t)b)
+            pb_.op(OP_RES_NORM, {b_.R, nullptr, nullptr, g_.feat_taps_ + (int64_t)k * MEGA_BMAX * dm_.d}, {dm_.d});
 }
 
 const float* NemotronHProgram::residual_norm(const float* y, const TensorInfo& w) {

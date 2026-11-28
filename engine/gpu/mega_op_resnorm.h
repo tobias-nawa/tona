@@ -69,25 +69,11 @@ __device__ __noinline__ void op_res_norm(const MegaOp& op, const Ctx& c) {
     }
 }
 
-// Plain-stream feature tap (OP_HC_MEAN with hc = 1): R [nb][d] -> out [nb][os] at column o0
-__device__ __noinline__ void op_res_feat(const MegaOp& op, const Ctx& c) {
-    const float* R = (const float*)op.p[0];
-    float* out = (float*)op.p[1];
-    const int d = op.i[1], os = op.i[2], o0 = op.i[3];
-    for (int64_t t = c.gt; t < (int64_t)c.nb * d; t += c.GT) out[(t / d) * os + o0 + (t % d)] = R[t];
-}
-
 // Runs the step if it is a plain residual step; false for the other groups.
 __device__ __forceinline__ bool dispatch_resnorm(const MegaOp& op, const Ctx& c) {
-    if (op.kind == OP_RES_NORM) {
-        op_res_norm(op, c);
-        return true;
-    }
-    if (op.kind == OP_HC_MEAN) {
-        op_res_feat(op, c);
-        return true;
-    }
-    return false;
+    if (op.kind != OP_RES_NORM) return false;
+    op_res_norm(op, c);
+    return true;
 }
 
 }  // namespace

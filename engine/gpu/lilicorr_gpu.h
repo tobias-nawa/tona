@@ -28,11 +28,22 @@ struct Linear {
     float scale = 1.0f;
 };
 
+constexpr int kTopkSplits = 8;
+
+struct FeatPackArgs {
+    const float* taps;
+    float* feat;
+    int nb, n_taps, d, bmax;
+};
+
 struct TopkArgs {
     const float *logits, *norm_w, *norm_b;
     int32_t* cands;
     float* feats;
     uint32_t* nan_cnt;
+    float* part_val;
+    int32_t* part_id;
+    double *part_mx, *part_z;
     int64_t vocab;
     int slots, top_k;
 };
@@ -84,6 +95,7 @@ struct CosineArgs {
     float logit_scale;
 };
 
+void launch_feat_pack(const FeatPackArgs& a, hipStream_t st);
 void launch_topk_feat(const TopkArgs& a, hipStream_t st);
 void launch_linear(const LinearArgs& a, hipStream_t st);
 void launch_combine(const CombineArgs& a, hipStream_t st);
@@ -92,6 +104,7 @@ void launch_attn(const AttnArgs& a, hipStream_t st);
 void launch_factor_in(const FactorInArgs& a, hipStream_t st);
 void launch_l2norm(const L2NormArgs& a, hipStream_t st);
 void launch_cosine(const CosineArgs& a, hipStream_t st);
+void record_draft_prof(double backbone_ms, double scorer_ms);
 
 }  // namespace lc
 
@@ -141,9 +154,10 @@ private:
     lc::Linear factor_in_, out_head_, in_head_, anchor_out_head_;
 
     // Device scratch
-    int32_t* d_cands_ = nullptr;
+    int32_t *d_cands_ = nullptr, *d_part_id_ = nullptr;
     uint32_t* d_nan_ = nullptr;
-    float *d_feats_ = nullptr, *d_tok_emb_ = nullptr, *d_x_ = nullptr, *d_pass_ = nullptr;
+    double *d_part_mx_ = nullptr, *d_part_z_ = nullptr;
+    float *d_part_val_ = nullptr, *d_feats_ = nullptr, *d_tok_emb_ = nullptr, *d_x_ = nullptr, *d_pass_ = nullptr;
     float *d_fh_ = nullptr, *d_fout_ = nullptr, *d_anchor_ = nullptr, *d_norm_ = nullptr;
     float *d_qkv_ = nullptr, *d_ctx_ = nullptr, *d_mlp_ = nullptr;
     float *d_xhat_ = nullptr, *d_ahat_ = nullptr, *d_fac_in_ = nullptr, *d_fac_ = nullptr;
