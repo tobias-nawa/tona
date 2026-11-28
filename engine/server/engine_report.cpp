@@ -60,6 +60,7 @@ json Engine::status() const {
     const double now = tona::progress::now();
     json e = {{"state", "idle"},    {"elapsed", 0.0},  {"prompt", 0}, {"prefill_done", 0},
               {"prefill_total", 0}, {"out_tokens", 0}, {"tok_s", 0.0}};
+    int parked_n = 0;
     {
         std::lock_guard lk(mu_);
         json act = json::array();
@@ -72,6 +73,7 @@ json Engine::status() const {
         e["slots"] = gen_.seqs();
         e["parked"] = parked_n_;
         e["queue"] = q_.size();
+        parked_n = parked_n_;
         json w = json::array();
         for (const auto& q : q_) w.push_back(origin(*q));
         e["waiting"] = w;
@@ -81,8 +83,20 @@ json Engine::status() const {
         e["clock_hold"] = {
             {"holds", h.holds}, {"covered", h.covered}, {"held_s", h.held_s}, {"last_hold_s", h.last_hold_s}};
     }
+    backend::KvPoolStats kp = gen_.mega().kv_pool_stats();
+    kp.slots_parked = parked_n;
+    const json kv_pool = {{"vram_kv_mb", kp.vram_kv_mb()},
+                          {"gtt_kv_mb", kp.gtt_kv_mb()},
+                          {"vram_reserved_mb", static_cast<double>(kp.vram_reserved_bytes) / 1e6},
+                          {"headroom_mb", static_cast<double>(kp.headroom_bytes) / 1e6},
+                          {"slots_active", kp.slots_active},
+                          {"slots_cold", kp.slots_cold},
+                          {"slots_parked", kp.slots_parked},
+                          {"elastic_live", kp.elastic_live},
+                          {"elastic_total", kp.elastic_total},
+                          {"priority", backend::priority_name(kp.priority)}};
     std::lock_guard lk(st_mu_);
-    return {{"engine", e}, {"totals", totals_}, {"recent", recent_}};
+    return {{"engine", e}, {"kv_pool", kv_pool}, {"totals", totals_}, {"recent", recent_}};
 }
 
 // TONA_DECODE_DIAG=1: what the CPU and the expert cache did during this decode (counter differences), to tell a slow

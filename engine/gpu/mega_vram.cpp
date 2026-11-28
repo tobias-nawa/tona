@@ -26,9 +26,11 @@ bool Mega::vram_tick() {
         std::fprintf(stderr, "VRAM governor: the first sample (%.0f MB free) was below the shrink mark, rebased\n",
                      free_bytes / 1e6);
     }
-    if (n == 0) return true;
+    const backend::PoolAction act = kv_pool_.evaluate(free_bytes, n, 0);
+    if (act.elastic_delta == 0) return true;
     prefetch_drain();  // no copy into a slot may be in flight
-    P.step(cache_, n, now, free_bytes);
+    P.step(cache_, act.elastic_delta, now, free_bytes);
+    kv_pool_.set_elastic(P.live_generations(), elastic_steps_);
     return true;
 }
 

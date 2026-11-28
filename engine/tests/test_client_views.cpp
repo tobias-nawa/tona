@@ -356,6 +356,30 @@ void test_old_server_view() {
     EXPECT(parse_status(old, true, "").conversation_count() == 1);
 }
 
+void test_start_page_kv_pool_and_parked() {
+    nlohmann::json doc = nlohmann::json::parse(read_text(g_data + "/status-decode.json"));
+    doc["kv_pool"] = {{"vram_kv_mb", 46.1}, {"gtt_kv_mb", 274.0}, {"slots_active", 2},
+                      {"slots_cold", 2},    {"slots_parked", 1},  {"priority", "work"}};
+    doc["engine"]["active"].push_back({{"id", 99},
+                                       {"state", "parked"},
+                                       {"elapsed", 4.0},
+                                       {"prompt", 1000},
+                                       {"out_tokens", 20},
+                                       {"tok_s", 0.0},
+                                       {"origin", {{"agent", "codex"}, {"project", "tona"}, {"role", "subagent"}}}});
+    UiState s = state("status-decode.json");
+    s.server = parse_status(doc, true, "");
+    EXPECT(s.server.kv_pool.present && s.server.kv_pool.slots_active == 2 && s.server.kv_pool.slots_cold == 2 &&
+           s.server.kv_pool.slots_parked == 1 && s.server.kv_pool.priority == "work");
+    const Lines lines = render(s);
+    expect_fits(lines, 80, 24);
+    const std::string t = plain(lines);
+    expect_no_raw_keys(t);
+    EXPECT(has(t, "priority work"));
+    EXPECT(has(t, "codex") && has(t, "parked"));
+    EXPECT(has(t, "KV pool") && has(t, "46 MB VRAM · 274 MB RAM · 2 active, 2 cold, 1 parked"));
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -365,6 +389,7 @@ int main(int argc, char** argv) {
         test_server_view();
         test_server_view_states();
         test_old_server_view();
+        test_start_page_kv_pool_and_parked();
         test_feed();
         test_start_page();
         test_start_page_memory_without_vram();

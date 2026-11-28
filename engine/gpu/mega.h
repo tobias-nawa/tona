@@ -165,6 +165,7 @@ public:
     int64_t max_ctx() const override { return max_ctx_; }
     const MegaStats& stats() const override { return stats_; }
     backend::Info info() const override { return {"hip-gfx1200", vram_, pin_bytes_, kv_bytes_, kv_host_, slots_}; }
+    backend::KvPoolStats kv_pool_stats() const override;
     size_t vram_bytes() const { return vram_; }
     int ops() const { return (int)ops_.size(); }
     const std::vector<std::pair<std::string, float*>>& taps() const { return taps_; }  // diagnostics (TONA_BOLT_TAP)
@@ -289,7 +290,7 @@ private:
     size_t deferred_vram_bytes() const { return backend::deferred_vram_bytes(seq_bufs_, slot_table_); }
     size_t cold_slot_pin_bytes() const { return backend::cold_slot_pin_bytes(seq_bufs_, slot_table_, state_bytes()); }
     size_t deferred_pin_bytes() const { return backend::deferred_pin_bytes(seq_bufs_, slot_table_, state_bytes()); }
-    void init_kv_dynamic(), ensure_kv_capacity(int s, int64_t needed_pos), shrink_slot_kv(int s);
+    void init_kv_dynamic(), sync_kv_pool(), ensure_kv_capacity(int s, int64_t needed_pos), shrink_slot_kv(int s);
     void repatch_slot(int s), free_slot0_dynamic_host() noexcept;
     void make_room_for_slot(size_t need_vram);
     void activate_slot(int s);

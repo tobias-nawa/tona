@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "backend/env.h"
+#include "backend/kv_pool.h"
 
 namespace tona::backend {
 
@@ -162,6 +163,15 @@ public:
     virtual bool slot_active(int) const { return true; }
     virtual void use_slot(int s) = 0;
     virtual bool deactivate_slot(int) { return false; }
+    // Unified dynamic KV memory pool telemetry (VRAM VMM, stepped GTT, slot counts, priority mode)
+    virtual KvPoolStats kv_pool_stats() const {
+        KvPoolStats st;
+        st.slots_total = seqs();
+        for (int i = 0; i < seqs(); i++) (slot_active(i) ? st.slots_active : st.slots_cold)++;
+        st.priority = priority();
+        st.headroom_bytes = static_cast<size_t>(effective_vram_reserve_mb(st.priority)) << 20;
+        return st;
+    }
 
     // DFlash drafter: catch up m committed features, draft a block of nb with emb
     virtual void draft(int m, const float* emb, int nb) = 0;
