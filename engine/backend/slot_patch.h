@@ -31,10 +31,11 @@ struct SlotBuf {
 
     size_t initial_bytes() const { return init_bytes > 0 ? init_bytes : bytes; }
     size_t span_bytes(int s) const {
+        if (s < 0 || s >= SMAX) return 0;
         return kind == SlotBufKind::SteppedHost && cur_bytes[s] > 0 ? cur_bytes[s] : bytes;
     }
     size_t active_bytes(int s) const {
-        if (!dev[s]) return 0;
+        if (s < 0 || s >= SMAX || !dev[s]) return 0;
         if (kind == SlotBufKind::Fixed) return cur_bytes[s] > 0 ? cur_bytes[s] : bytes;
         return cur_bytes[s];
     }
@@ -128,23 +129,23 @@ public:
     }
 
     int seqs() const { return n_seqs_; }
-    bool is_active(int s) const { return s >= 0 && s < n_seqs_ && active_[s]; }
+    bool is_active(int s) const { return s >= 0 && s < n_seqs_ && s < SMAX && active_[s]; }
 
     int active_count() const {
         int n = 0;
-        for (int s = 0; s < n_seqs_; s++) n += active_[s] ? 1 : 0;
+        for (int s = 0; s < n_seqs_ && s < SMAX; s++) n += active_[s] ? 1 : 0;
         return n;
     }
 
-    bool can_activate(int s) const { return s > 0 && s < n_seqs_ && !active_[s]; }
-    bool can_deactivate(int s, bool busy) const { return s > 0 && s < n_seqs_ && active_[s] && !busy; }
+    bool can_activate(int s) const { return s > 0 && s < n_seqs_ && s < SMAX && !active_[s]; }
+    bool can_deactivate(int s, bool busy) const { return s > 0 && s < n_seqs_ && s < SMAX && active_[s] && !busy; }
 
     void mark_active(int s) {
-        if (s >= 0 && s < n_seqs_) active_[s] = true;
+        if (s >= 0 && s < n_seqs_ && s < SMAX) active_[s] = true;
     }
 
     void mark_cold(int s) {
-        if (s > 0 && s < n_seqs_) active_[s] = false;
+        if (s > 0 && s < n_seqs_ && s < SMAX) active_[s] = false;
     }
 
 private:
@@ -179,7 +180,7 @@ inline size_t cold_slot_vram_bytes(const std::vector<SlotBuf>& bufs, const SlotT
 // ceiling. Reserved out of immovable expert slots (or placed into elastic generations when TONA_VRAM_GOVERNOR=1).
 inline size_t deferred_vram_bytes(const std::vector<SlotBuf>& bufs, const SlotTable& table) {
     size_t bytes = cold_slot_vram_bytes(bufs, table);
-    for (int s = 0; s < table.seqs(); s++) {
+    for (int s = 0; s < table.seqs() && s < SMAX; s++) {
         if (!table.is_active(s)) continue;
         for (const SlotBuf& b : bufs) {
             if (b.host[0]) continue;
@@ -217,7 +218,7 @@ inline size_t cold_slot_pin_bytes(const std::vector<SlotBuf>& bufs, const SlotTa
 inline size_t deferred_pin_bytes(const std::vector<SlotBuf>& bufs, const SlotTable& table, size_t state_bytes) {
     const int cold = table.seqs() - table.active_count();
     size_t bytes = cold > 0 ? (size_t)cold * slot_pin_bytes(bufs, state_bytes) : 0;
-    for (int s = 0; s < table.seqs(); s++) {
+    for (int s = 0; s < table.seqs() && s < SMAX; s++) {
         if (!table.is_active(s)) continue;
         for (const SlotBuf& b : bufs) {
             if (!b.host[0]) continue;

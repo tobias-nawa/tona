@@ -100,23 +100,28 @@ bool Generator::draft_mtp(Stream& s, int n_draft, bool multi, int n_o, double e_
     return true;
 }
 
-void Generator::draft_dflash(Stream& s) {
+void Generator::draft_dflash(Stream& s, int n_max) {
     const int64_t d = m_.dims().d_model;
     std::vector<float> emb((size_t)(s.nd + 1) * d);
     dfl_->embed(s.last, emb.data());
     for (int i = 1; i <= s.nd; i++) dfl_->embed(dfl_->mask_token(), emb.data() + i * d);
     mg_.draft(pending_, emb.data(), s.nd + 1);
     pending_ = 0;
-    for (int32_t t : dfl_->select(s.last, mg_.draft_logits(), mg_.draft_gate(), s.nd + 1, &s.probs)) s.blk.push_back(t);
+    const std::vector<int32_t> picked =
+        dfl_->has_lilicorr()
+            ? dfl_->select_lilicorr(mg_.draft_logits(), mg_.draft_hidden(), mg_.draft_anchor(), &s.probs)
+            : dfl_->select(s.last, mg_.draft_logits(), mg_.draft_gate(), s.nd + 1, &s.probs);
+    for (int32_t t : picked) s.blk.push_back(t);
+    const int nd_keep = std::min(s.nd, n_max);
     // Calibrated: p_i = sigmoid(w * logit(q_i) + b_i), fitted to the acceptances so far
     static const bool calib = tona::env::integer("TONA_DRAFT_CALIB", 1) != 0;
-    s.raw_q.assign(s.probs.begin(), s.probs.begin() + s.nd);
+    s.raw_q.assign(s.probs.begin(), s.probs.begin() + nd_keep);
     if (calib)
-        for (int i = 0; i < s.nd; i++) s.probs[i] = (float)s.calib[s.greedy ? 0 : 1].predict(s.raw_q[i], i);
+        for (int i = 0; i < nd_keep; i++) s.probs[i] = (float)s.calib[s.greedy ? 0 : 1].predict(s.raw_q[i], i);
     // Width: k drafts bring 1 + sum_j prod_{i<=j} p_i tokens in t_pass[k + 1] + drafter
     int best = 0;
     double e = 1, run = 1, best_rate = 1 / (t_pass_[1] + t_drf_);
-    for (int k = 1; k <= s.nd; k++) {
+    for (int k = 1; k <= nd_keep; k++) {
         run *= s.probs[k - 1], e += run;
         if (e / (t_pass_[k + 1] + t_drf_) > best_rate) best_rate = e / (t_pass_[k + 1] + t_drf_), best = k;
     }
@@ -124,16 +129,18 @@ void Generator::draft_dflash(Stream& s) {
     static const bool full = tona::env::flag("TONA_DRAFT_FULL");
     // Probe: every 32nd pass at full width, otherwise the calibration would get no observations after "no drafts"
     // and stay there
-    if (calib && ++s.probe % 32 == 0) best = s.nd;
-    s.blk.resize(1 + (full ? s.nd : best));
+    if (calib && ++s.probe % 32 == 0) best = nd_keep;
+    s.blk.resize(1 + (full ? nd_keep : best));
 }
 
 // Block for the next pass: last and drafts (thinking close, history, MTP head or DFlash2), at most cap tokens.
 // multi: do not shorten the MTP chain by its own rate, allocate does that across all conversations
 bool Generator::draft(Stream& s, int cap, bool multi, int n_o, double e_o, bool defer) {
     const int n_draft = std::min(n_draft_max(), cap - 1);
-    // A large drafter block (8) costs 8.8 instead of 5.3 ms: only after a pass that accepted all drafts, otherwise 4
-    s.nd = s.full ? n_draft : std::min(N_SMALL, n_draft);
+    // A large drafter block (8) costs 8.8 instead of 5.3 ms: only after a pass that accepted all drafts, otherwise 4.
+    // LiLiCorr has a fixed-size lattice (attention_bias [56, 56, 8]), so it always requests block_size - 1 drafts
+    // before cost-based truncation trims s.blk.
+    s.nd = (dfl_ && dfl_->has_lilicorr()) ? dfl_->block_size() - 1 : (s.full ? n_draft : std::min(N_SMALL, n_draft));
     s.blk.assign(1, s.last);
     s.qd.clear(), s.pc.clear();
     s.from_sfx = false, s.forcing = !s.forced.empty(), s.fixed = true;
@@ -146,7 +153,7 @@ bool Generator::draft(Stream& s, int cap, bool multi, int n_o, double e_o, bool 
     if (!has_drafter() && s.forcing) return true;
     if (sfx_min_ > 0 && !s.forcing) {
         sfx_[s.slot].sync(mg_.tokens());
-        s.from_sfx = sfx_[s.slot].draft(s.last, s.nd, s.sfx) >= sfx_min_ && !s.sfx.empty();
+        s.from_sfx = sfx_[s.slot].draft(s.last, std::min(s.nd, n_draft), s.sfx) >= sfx_min_ && !s.sfx.empty();
     }
     if (s.forcing)
         draft_forced(s, n_draft);
@@ -157,7 +164,7 @@ bool Generator::draft(Stream& s, int cap, bool multi, int n_o, double e_o, bool 
     else if (!dfl_) {
         if (!draft_mtp(s, n_draft, multi, n_o, e_o, defer)) return false;
     } else
-        draft_dflash(s);
+        draft_dflash(s, n_draft);
     // Do not draft past max_tokens
     s.blk.resize(std::min<size_t>(s.blk.size(), (size_t)(s.max_tokens - s.n + 1)));
     return true;

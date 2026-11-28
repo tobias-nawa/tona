@@ -17,7 +17,6 @@
 namespace tona::gpu {
 
 bool Mega::in_seq(const void* p) const { return backend::find_slot_ptr(seq_bufs_, 0, p).found(); }
-
 namespace {
 
 size_t alloc_slot_host_buf(SeqBuf& b, int s, int64_t step_init) {

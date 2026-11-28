@@ -24,6 +24,7 @@ void expect(bool ok, const char* what) {
 Hardware ref_pc(double ram_gb) {
     Hardware h;
     h.os = "linux", h.distro = "fedora", h.cpu = "AMD Ryzen 9 9950X", h.cpu_vendor = "AuthenticAMD", h.cpu_family = 26;
+    h.avx2 = true, h.avx512 = true, h.avx512_vnni = true;
     h.ram_total = (int64_t)(ram_gb * 1e9), h.ram_gbs = 72, h.kfd_access = true, h.disk_free = (int64_t)500e9;
     Gpu g;
     g.pci_vendor = 0x1002, g.pci_device = 0x7590, g.vendor = "AMD", g.arch = "gfx1200";
@@ -88,9 +89,22 @@ void test_checks(const Module& m) {
     const Hardware big = ref_pc(66);
     const Settings sb = m.recommend(big);
     expect(!has_error(m, big, sb), "recommendation on the reference PC has no error");
-    Hardware intel = big;
-    intel.cpu_vendor = "GenuineIntel", intel.cpu_family = 6;
-    expect(has_error(m, intel, sb), "CPU other than Zen 5: error (built with -march=znver5)");
+    Hardware avx2_only = big;
+    avx2_only.cpu = "Intel Core i7-13700K", avx2_only.cpu_vendor = "GenuineIntel", avx2_only.cpu_family = 6;
+    avx2_only.avx2 = true, avx2_only.avx512 = false, avx2_only.avx512_vnni = false;
+    expect(!has_error(m, avx2_only, sb), "AVX2 CPU without AVX-512: allowed (AVX2 fallback)");
+    bool has_avx2_note = false;
+    for (const Note& n : m.check(avx2_only, sb)) has_avx2_note |= !n.warn && n.text.contains("AVX2");
+    expect(has_avx2_note, "AVX2-only CPU gets a non-blocking note about the AVX2 fallback");
+    Hardware no_avx2 = avx2_only;
+    no_avx2.avx2 = false;
+    expect(has_error(m, no_avx2, sb), "CPU without AVX2: error (x86-64-v3 required)");
+    Hardware gfx1201 = big;
+    gfx1201.gpus[0].pci_device = 0x7550, gfx1201.gpus[0].arch = "gfx1201";
+    expect(find_module(gfx1201) == nullptr, "gfx1201 is not picked until verified on real hardware");
+    bool has_1201_note = false;
+    for (const Note& n : m.check(gfx1201, sb)) has_1201_note |= n.warn && n.text.contains("TONA_HIP_ARCHS");
+    expect(has_1201_note, "gfx1201 check names TONA_HIP_ARCHS and states it is unverified");
     Settings low = sb;
     low.vram_gb = 6;
     expect(has_error(m, big, low), "VRAM limit below the minimum: error");

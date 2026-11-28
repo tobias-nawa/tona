@@ -55,7 +55,9 @@ void test_num() {
 
 void test_flags() {
     const std::string flags = field(kCpuInfo, "flags", ':');
-    expect(has_flag(flags, "avx512f") && has_flag(flags, "avx512_vnni") && has_flag(flags, "fpu"), "present flags");
+    expect(has_flag(flags, "avx2") && has_flag(flags, "avx512f") && has_flag(flags, "avx512_vnni") &&
+               has_flag(flags, "fpu"),
+           "present flags");
     expect(!has_flag(flags, "avx512") && !has_flag(flags, "avx") && !has_flag(flags, "vnni"), "no partial matches");
     expect(!has_flag("", "avx512f"), "no flags");
     expect(has_flag("avx512f", "avx512f"), "single flag");
@@ -86,6 +88,7 @@ void test_mount_source() {
 
 void test_gfx_name() {
     expect(gfx_name(120000) == "gfx1200", "RDNA4 (reference)");
+    expect(gfx_name(120001) == "gfx1201", "RDNA4 (RX 9070 / R9700)");
     expect(gfx_name(110000) == "gfx1100", "RDNA3");
     expect(gfx_name(90010) == "gfx90a", "CDNA-style versions use hex digits");
     expect(gfx_name(100302) == "gfx1032", "RDNA2");

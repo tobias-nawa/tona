@@ -6,17 +6,14 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <fstream>
 #include <stdexcept>
-#include <thread>
 
-#include "backend/env.h"
-#include "backend/runtime_env.h"
 #include "cpu/detmath.h"
 #include "cpu/experts_act.h"
 #include "cpu/experts_decode.h"
+#include "cpu/experts_internal.h"
 
-namespace tona::cpu {
+namespace tona::cpu::detail::avx512 {
 
 namespace {
 
@@ -34,13 +31,6 @@ using namespace tona::cpu::detail;
     return _mm512_add_epi32(_mm512_unpacklo_epi64(t1, t2), _mm512_unpackhi_epi64(t1, t2));
 }
 
-// Metadata of x per sub-block as float fields (padded to 8), once per call instead of per row; writing them scalar
-// and reading them as a vector right away stalled store forwarding
-constexpr int kMaxSubs = 128;
-struct XMeta {
-    alignas(32) float d[kMaxSubs], s0[kMaxSubs], s1[kMaxSubs];
-};
-
 // What the row kernels need besides the weights: x (int8 + metadata, stride xs values), the vectors in mask, and
 // the output y (stride ys). subs = row length in 32-value sub-blocks.
 struct RowJob {
@@ -49,20 +39,6 @@ struct RowJob {
     const int8_t* xq;
     const XMeta* xm;
     int64_t xs;
-    uint32_t mask;
-    float* y;
-    int64_t ys;
-};
-
-// A matvec over the rows [r0, r1) of nb vectors, with x metadata already expanded to XMeta
-struct MatvecJob {
-    uint32_t type;
-    const uint8_t* w;
-    int64_t row_bytes, in, r0, r1;
-    const int8_t* xq;
-    const XMeta* xm;
-    int64_t xs;
-    int nb;
     uint32_t mask;
     float* y;
     int64_t ys;
@@ -161,15 +137,6 @@ void rows_nb(const RowJob& j, int64_t r0, int64_t r1) {
     for (; r < r1; r++) rows_r<T, 1, NB>(j, r);
 }
 
-void build_xmeta(const Q8Meta* m, int64_t subs, XMeta& o) {
-    for (int64_t j = 0; j < (subs + 7) / 8 * 8; j++) {
-        const bool in_row = j < subs;
-        o.d[j] = in_row ? m[j].d : 0.0f;
-        o.s0[j] = in_row ? (float)m[j].s0 : 0.0f;
-        o.s1[j] = in_row ? (float)m[j].s1 : 0.0f;
-    }
-}
-
 // Tokens in groups of up to 4 per pass over the weights; the tokens of mask must be consecutive
 template <uint32_t T>
 void rows_contiguous(const RowJob& j0, const MatvecJob& a, int n, int first) {
@@ -218,38 +185,6 @@ void rows(const MatvecJob& a) {
     }
 }
 
-// K-quant rows hold whole blocks of 256 values; a row that does not would read past its end
-int64_t k_quant_row_bytes(int64_t n, int64_t block_bytes) {
-    if (n % 256) throw std::runtime_error("cpu::experts: a K-quant row is not a multiple of 256 values");
-    return n / 256 * block_bytes;
-}
-
-int64_t row_bytes_of(uint32_t type, int64_t n) {
-    switch (type) {
-        case 16:
-            return k_quant_row_bytes(n, 66);
-        case 22:
-            return n / 256 * 82;
-        case 18:
-            return n / 256 * 98;
-        case 21:
-            return n / 256 * 110;
-        case 23:
-            return n / 256 * 136;
-        case 20:
-            return n / 32 * 18;
-        case 42:
-            return n / 64 * 18;
-        case 12:
-            return k_quant_row_bytes(n, 144);
-        case 14:
-            return k_quant_row_bytes(n, 210);
-        default:
-            break;
-    }
-    throw std::runtime_error("cpu::experts: format not supported");
-}
-
 void matvec_x(const MatvecJob& a) {
     switch (a.type) {
         case 16:
@@ -274,85 +209,6 @@ void matvec_x(const MatvecJob& a) {
             break;
     }
     throw std::runtime_error("cpu::matvec_q8: format not supported");
-}
-
-}  // namespace
-
-int64_t row_bytes(uint32_t type, int64_t n) { return row_bytes_of(type, n); }
-
-bool expert_type_supported(uint32_t type) {
-    return type == 16 || type == 22 || type == 18 || type == 21 || type == 23 || type == 20 || type == 42 ||
-           type == 12 || type == 14;
-}
-
-void quantize_q8(const float* x, int64_t n, int8_t* q, Q8Meta* m) {
-    for (int64_t b = 0; b < n / 32; b++) {
-        float amax = 0;
-        for (int k = 0; k < 32; k++) amax = std::max(amax, std::fabs(x[b * 32 + k]));
-        const float d = amax / 127.0f;
-        int s0 = 0, s1 = 0;
-        for (int k = 0; k < 32; k++) {
-            const int qi = d > 0 ? (int)std::rint(x[b * 32 + k] / d) : 0;
-            q[b * 32 + k] = (int8_t)qi;
-            (k < 16 ? s0 : s1) += qi;
-        }
-        m[b] = {d, (int16_t)s0, (int16_t)s1};
-    }
-}
-
-void matvec_q8(const MatvecArgs& a) {
-    if (a.nb > 8) throw std::runtime_error("cpu::matvec_q8: at most 8 vectors");
-    if (a.in % 64) throw std::runtime_error("cpu::matvec_q8: row length is not a multiple of 64");
-    if (a.in / 32 > kMaxSubs) throw std::runtime_error("cpu::matvec_q8: row too long");
-    XMeta xmv[8];
-    for (int b = 0; b < a.nb; b++)
-        if (a.mask >> b & 1) build_xmeta(a.xm + b * a.xs / 32, a.in / 32, xmv[b]);
-    matvec_x({a.type, a.w, a.row_bytes, a.in, a.r0, a.r1, a.xq, xmv, a.xs, a.nb, a.mask, a.y, a.ys});
-}
-
-// Threads of the experts: OMP_NUM_THREADS, which main() sets to the physical cores unless a launcher or the user chose
-// (backend/runtime_env.h). Without it (tests, tools that do not restart) also the physical cores: with SMT, 12 instead
-// of 6 threads on the 9600X made the experts slower. The planner's 60 us per CPU expert (backend/cpu_cost.h) was
-// measured at 6 threads on the 9600X (6 physical cores); on the 9950X the engine runs 16 and the constant has not been
-// re-fitted (research/measurements/2026-11-17-omp-threads.md measured decode +1.3 to +4.3 % with 16 against 6 threads).
-int expert_threads() {
-    static const int n = [] {
-        if (env::text("OMP_NUM_THREADS")) return omp_get_max_threads();
-        return runtime_env::detect_physical_cores();
-    }();
-    return n;
-}
-
-namespace {
-
-constexpr int64_t kChunk = 16;  // rows per work chunk
-
-// State shared by the three parallel stages of experts_ffn_fix
-struct FfnCtx {
-    FfnCtx(const FfnArgs& args, ExpertScratch& scratch, int64_t* out)
-        : a(args),
-          s(scratch),
-          xa(reinterpret_cast<XMeta*>(scratch.xa.data())),
-          y(out),
-          mask(args.E.size(), 0),
-          ne((int)args.E.size()) {}
-
-    XMeta xx[8];  // metadata of x, once per layer (left uninitialized, filled by build_xmeta)
-    const FfnArgs& a;
-    ExpertScratch& s;
-    XMeta* xa;  // metadata of the activations per (expert, token), after rounding
-    int64_t* y;
-    std::vector<uint32_t> mask;  // per expert: tokens that use it
-    int ne;
-};
-
-// Throws if matvec_q8 could throw: a throw inside the OpenMP region ends in std::terminate
-void check_ffn_args(const FfnArgs& a) {
-    if (a.nb < 1 || a.nb > 8 || a.d % 64 || a.ff % 64 || a.d / 32 > kMaxSubs || a.ff / 32 > kMaxSubs)
-        throw std::runtime_error("cpu::experts_ffn: shapes do not fit");
-    for (const ExpertW& X : a.E)
-        (void)(X.gate ? row_bytes_of(X.t_gate, a.d) : 0), (void)row_bytes_of(X.t_up, a.d),
-            (void)row_bytes_of(X.t_down, a.ff);
 }
 
 // gate and up (an ungated expert has up only): chunk (expert, 16 rows), y per expert [nb][ff]
@@ -427,10 +283,14 @@ void stage_down(const FfnCtx& c) {
 
 }  // namespace
 
-void experts_ffn(const FfnArgs& a, float* y, ExpertScratch& s) {
-    s.yfix.resize((size_t)a.nb * a.d);
-    experts_ffn_fix(a, s.yfix.data(), s);
-    for (int64_t i = 0; i < a.nb * a.d; i++) y[i] = det::from_fix(s.yfix[i]);
+void matvec_q8(const MatvecArgs& a) {
+    if (a.nb > 8) throw std::runtime_error("cpu::matvec_q8: at most 8 vectors");
+    if (a.in % 64) throw std::runtime_error("cpu::matvec_q8: row length is not a multiple of 64");
+    if (a.in / 32 > kMaxSubs) throw std::runtime_error("cpu::matvec_q8: row too long");
+    XMeta xmv[8];
+    for (int b = 0; b < a.nb; b++)
+        if (a.mask >> b & 1) build_xmeta(a.xm + b * a.xs / 32, a.in / 32, xmv[b]);
+    matvec_x({a.type, a.w, a.row_bytes, a.in, a.r0, a.r1, a.xq, xmv, a.xs, a.nb, a.mask, a.y, a.ys});
 }
 
 void experts_ffn_fix(const FfnArgs& a, int64_t* y, ExpertScratch& s) {
@@ -454,4 +314,4 @@ void experts_ffn_fix(const FfnArgs& a, int64_t* y, ExpertScratch& s) {
     }
 }
 
-}  // namespace tona::cpu
+}  // namespace tona::cpu::detail::avx512

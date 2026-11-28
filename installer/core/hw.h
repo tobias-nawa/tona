@@ -26,7 +26,7 @@ struct Hardware {
     std::string cpu, cpu_vendor;      // model name; vendor_id (AuthenticAMD, GenuineIntel)
     int cpu_family = 0;               // 26 (0x1A): AMD Zen 5
     int cores = 0, threads = 0;
-    bool avx512 = false, avx512_vnni = false;
+    bool avx2 = false, avx512 = false, avx512_vnni = false;
     int64_t ram_total = 0, ram_avail = 0;  // bytes
     double ram_gbs = 0;  // GB/s the CPU reads RAM at, measured at detection (measure_ram_gbs); 0: not measured
     std::vector<Gpu> gpus;

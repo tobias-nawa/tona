@@ -90,6 +90,7 @@ public:
     T lm_head() const override { return output_; }
     ChatFamily chat_family() const override { return ChatFamily::Nemotron; }
     MtpSource mtp_source() const override { return MtpSource::None; }
+    DrafterSupport drafters() const override { return {true, false, false}; }
     void fingerprint(Hasher& h) const override;
     std::string describe() const override;
 
