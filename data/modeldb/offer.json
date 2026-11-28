@@ -1,11 +1,17 @@
 {
   "$schema": "./offer.schema.json",
   "version": 1,
-  "updated": "2026-11-24",
+  "updated": "2026-11-28",
   "hw_classes": [
     {
       "id": "pc-16gb-vram-64gb-ram",
       "label": "PC, 16 GB VRAM, 64 GB RAM",
+      "doc": "docs/hardware/pc-16gb-vram.md",
+      "measured": true
+    },
+    {
+      "id": "pc-16gb-vram-32gb-ram",
+      "label": "PC, 16 GB VRAM, 32 GB RAM",
       "doc": "docs/hardware/pc-16gb-vram.md",
       "measured": true
     },
@@ -88,6 +94,14 @@
     },
     {
       "task": "coding",
+      "hw_class": "pc-16gb-vram-32gb-ram",
+      "recommended": "coder-iq1_m",
+      "alternative": "ornith-1.5-35b-a3b",
+      "reason": "Coder: runs with tiered expert pinning on 32 GB RAM (emulated on the reference). Ornith: smaller and better at Rust.",
+      "source": "research/measurements/2026-11-15-expert-tiers.md"
+    },
+    {
+      "task": "coding",
       "hw_class": "mac-32gb",
       "recommended": "coder-iq1_m",
       "reason": "Coder: the model the Metal backend runs today; the speed is estimated from the M1 Max 32 GB measurement.",
@@ -106,6 +120,13 @@
       "recommended": "nemotron-bolt-74b-a9b-24gb",
       "reason": "Bolt: the largest model that fits this class; coding is not shown. There is no alternative yet.",
       "source": "data/modeldb/models/nemotron-3.5-bolt-74b-a9b-24gb.json"
+    },
+    {
+      "task": "knowledge",
+      "hw_class": "pc-16gb-vram-32gb-ram",
+      "recommended": "nemotron-bolt-74b-a9b-24gb",
+      "reason": "Bolt: fits 16 GB VRAM and 32 GB RAM (experts via page cache or tiered pins; emulated on the reference). There is no alternative yet.",
+      "source": "research/measurements/2026-10-27-ram-limit.md"
     }
   ],
   "models": {

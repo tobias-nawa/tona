@@ -159,6 +159,18 @@ bool reference_class(const Hardware& h, const Gpu& g) {
            ram_bw;
 }
 
+bool has_gfx1201(const Hardware& h) {
+    return std::any_of(h.gpus.begin(), h.gpus.end(),
+                       [](const Gpu& g) { return g.vendor == "AMD" && g.arch == "gfx1201" && !g.integrated; });
+}
+
+void check_cpu(const Hardware& h, std::vector<Note>& n) {
+    if (!h.avx2)
+        n.push_back({true, "this CPU has no AVX2 (x86-64-v3 required): " + h.cpu});
+    else if (!h.avx512 || !h.avx512_vnni)
+        n.push_back({false, "no AVX-512 VNNI on this CPU (" + h.cpu + "): CPU experts use the slower AVX2 path"});
+}
+
 class HipGfx1200 final : public Module {
 public:
     std::string name() const override { return "hip-gfx1200"; }
@@ -214,10 +226,15 @@ public:
 
     std::vector<Note> check(const Hardware& h, const Settings& s) const override {
         std::vector<Note> n;
-        if (!pick(h)) n.push_back({true, "no RX 9060 XT (gfx1200) found; this backend runs only there"});
-        if (h.cpu_vendor != "AuthenticAMD" || h.cpu_family != 26)
-            n.push_back(
-                {true, "the engine is built for Zen 5 (-march=znver5); it will not start on this CPU (" + h.cpu + ")"});
+        if (!pick(h)) {
+            if (has_gfx1201(h))
+                n.push_back({true,
+                             "found RDNA4 gfx1201 (unverified on real hardware); build from source with "
+                             "-DTONA_HIP_ARCHS='gfx1200;gfx1201' to test (docs/hardware/pc-16gb-vram.md)"});
+            else
+                n.push_back({true, "no RX 9060 XT (gfx1200) found; this backend runs only there"});
+        }
+        check_cpu(h, n);
         if (!h.kfd_access) n.push_back({true, "no access to /dev/kfd: add the user to the group render"});
         const double need = VRAM_BASE_GB + 10 * VRAM_SLOT_GB + (s.seqs - 1) * VRAM_SEQ_GB;
         if (s.vram_gb < need)
