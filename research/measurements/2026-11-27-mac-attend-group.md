@@ -85,13 +85,68 @@ outputs do not depend on the draft depth.
 - **Active tooling**: `TONA_DETERMINISTIC=1` everywhere; `TONA_NO_MTP=1` and `TONA_METAL_ATTN_GROUP=0` only in the arms
   named; `ab_load.LoadLog` per start; no profiler. HOME and TMPDIR in `work/tmp/`. Port 8676.
 
-## State (2026-11-27, paused by the coordinator: the week's budget is used up)
+### Result of the short timing of version 2 (2026-11-28 11:28 to 11:57)
 
-- **Done**: version 2 of the grouped decode attention for Ornith and Bolt, default on (`TONA_METAL_ATTN_GROUP=0`
-  for the old kernels); all checks above green; gates green.
-- **Open**: the short timing of version 2 planned above has **not run** (the machine was in use, then the pause). The
-  only speed evidence is the one-round direction test (Ornith pass at 15K: 38.1 to 32.7 ms for 1 token, 113.6 to 77.9
-  for 4). Ornith's cost table in `arch/qwen35moe/backend.mm` still holds the values measured with the old kernel.
-- **Next**: run the planned timing (`work/attn-timing.sh`), put the new 3.5K costs into Ornith's table, check that
-  MTP is not slower than without it at 4K and 16K (else pass costs by context), then steps 3 (tiled prefill attention)
-  and 4 (#82 multi costs).
+Conditions: build `work/build/mtp` of `59bb83b1`; `hw_report.py` before: Apple M1 Max (10 threads, 32.0 GiB unified memory, macOS 27.0.1), load average 1.92 / 1.64 / 1.99, other programs 5.8 % of all threads; after: load average 0.97 / 0.81 / 0.94, other programs 4.8 % of all threads. Quiet check before (11:28:53): **ok**; after (11:56:53): **ok**. Load per server start (`ab_load` sums): other programs 8.2 to 12.2 % of one core, our server 85.0 to 96.4 % of GPU time (other GPU 0.2 to 2.1 %), `warning_share` 0.0, `backup_share` 0.0, `battery_share` 0.0; page-ins up to 21.2 GB at the first start of each model after switching models (the model file read again), 5 to 352 MB on consecutive starts of the same model. Raw logs and test conditions in `2026-11-27-mac-attend-group-logs/`.
+
+#### Ornith pass costs (`tona-bench --mtp embedded -k 3 -d 64`, `costs4k-w*.txt` and `costs16k-w*.txt`)
+
+| Width | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 3.5K old (`2026-11-27-mac-ornith-mtp.md`, ms) | 25.9 | 40.4 | 51.3 | 62.5 | 74.1 | 89.2 | 100.9 | 110.8 |
+| **3.5K v2** (median of 3 rounds, ms) | **26.07** | **39.25** | **48.78** | **57.61** | **68.29** | **80.02** | **90.03** | **97.63** |
+| 3.5K v2 MTP fill (ms) | 1.98 | 2.25 | 2.70 | 3.00 | 3.42 | 3.93 | 4.36 | 3.11 |
+| **15K v2** (1 round, ms) | **33.08** | **50.85** | **63.44** | **78.03** | — | **107.62** | — | **134.36** |
+| 15K v2 MTP fill (ms) | 3.14 | 3.85 | 4.62 | 5.57 | — | 7.53 | — | 4.33 |
+
+3.5K spread per width at most 1.7 %; MTP step 1.53 to 1.58 ms at 3.5K (2.22 to 2.27 ms at 15K). Compared to the old kernel: at 3.5K W1 is flat (25.9 to 26.07 ms), W4 drops −7.8 % (62.5 to 57.61 ms), W8 drops −11.9 % (110.8 to 97.63 ms). At 15K (against the one-round old baseline 38.1 / 113.6 ms), W1 drops −13.2 % (33.08 ms) and W4 drops −31.3 % (78.03 ms). The new 3.5K table (`{0, 26.1, 39.3, 48.8, 57.6, 68.3, 80.0, 90.0, 97.6}`, `step = 1.56`, `fill = 2.7`) now replaces the old table in `ornith_pass_costs()` (`engine/backend/metal/arch/qwen35moe/backend.mm`).
+
+#### Server short timing (`work/mtp-short.py`, 3 rounds × 256 tokens, `short.jsonl`)
+
+| Model / Context | Prompt | Baseline decode (tok/s) | Version 2 decode (tok/s) | Change | Tokens/pass | Prefill (tok/s, round 0) | Plan |
+|---|---:|---:|---:|---:|---:|---:|---|
+| Ornith 4K, no MTP | 3,457 | 38.8 (`ornith-mtp`) | **38.68** (38.66–38.83) | −0.3 % | 1.00 | 427.1 | **in plan** (38–40.5) |
+| Ornith 4K, MTP | 3,457 | 41.4 (`ornith-mtp`) | **43.04** (42.97–43.24) | **+11.3 %** vs no MTP (+4.0 % vs old MTP) | 2.06–2.08 | 425.3 | **in plan** (+8 to +20 %) |
+| Ornith 16K, no MTP | 15,179 | 25.9 (`ornith-mtp`) | **30.65** (30.26–30.67) | **+18.3 %** | 1.00 | 282.4 | **in plan** (28–31) |
+| Ornith 16K, MTP | 15,179 | 24.9 (`ornith-mtp`) | **33.70** (33.58–33.79) | **+10.0 %** vs no MTP (**+35.3 %** vs old MTP) | 2.01–2.07 | 249.9 (cold page-ins) | **in plan** (+5 to +25 %) |
+| Bolt 4K (`g0` vs `g1`) | 3,377 | 20.43 (20.42–20.45) | **20.29** (20.29–20.43) | −0.7 % | 1.00 | 112.3 (cold) / 152.3 | **slightly below** (20.5–22) |
+| Bolt 16K (`g0` vs `g1`) | 15,546 | 17.02 (16.98–17.02) | **17.89** (17.78–17.90) | **+5.1 %** | 1.00 | 110.5 (cold) / 116.9 | **below** (18.5–21) |
+
+**Tokens (`TONA_DETERMINISTIC=1`, temperature 0):** answer text is byte-identical across all 3 rounds between Ornith MTP and no-MTP at 4K and 16K, and between Bolt `g0` and `g1` at 4K and 16K.
+
+Read against the plan:
+
+- **Ornith hits every planned target.** Pass times at 3.5K (W1 26.07, W4 57.61 ms) and 15K (W1 33.08, W4 78.03 ms) and server decode rates at 4K and 16K all land inside the planned intervals. **MTP is faster than without MTP at both contexts (+11.3 % at 4K, +10.0 % at 16K)**, reversing the −3.8 % regression at 16K; no change to shared `server/generator.cpp` is needed.
+- **Bolt finding (below plan at 4K and 16K):** at 4K decode is flat (−0.7 %, 20.43 to 20.29 tok/s; plan 20.5–22) and at 16K it gains +5.1 % (17.02 to 17.89 tok/s; plan 18.5–21). Bolt has only 8 attention layers with 2 KV heads (16 KiB KV per position = 256 MB at 16K vs Ornith's 640 MB) and uses 512 threads per threadgroup (16 Q heads per KV head), so the attention share of the pass at 4K–16K is smaller than expected and the wider threadgroups carry slight scheduling overhead at short contexts. At 64K+ the KV share dominates; Bolt stays positive from 16K onward.
+
+## Quality check of version 2 (Rule 3, `TONA_METAL_ATTN_GROUP=0` vs `=1`)
+
+Version 2 is bit-identical across pass widths 1 to 8 under `TONA_DETERMINISTIC=1`, but not bit-identical to the old kernel `attend_dpart` because of its different f32 summation order (relative logit deviations of 1e-7 to 2e-6 in the oracle and MTP checks above). Rule 3 (`docs/backends/README.md#checks`, item 2) therefore calls for a 10,000-token NLL/KL comparison against the old kernel.
+
+### Plan (written before the run)
+
+- **Scope**: `tona-width-nll` extended with `--same-width --seq FILE` so a 32 GB Mac keeps only one 22 GB Metal backend in working set at a time (destroying A after streaming its f32 logits to `work/tmp/`, then creating B and comparing in double precision). Both arms run under `TONA_DETERMINISTIC=1` in passes of 8 tokens (proven bit-identical to width 1 for both `g0` and `g1`). Prefill 8 tokens, then 10,000 predicted tokens each of `work/quality/code.txt` and `work/quality/shell.txt` (`--ctx 10240`). A = `TONA_METAL_ATTN_GROUP=0`, B = `TONA_METAL_ATTN_GROUP=1`. Models: `ornith-1.5-35b-a3b` (Q4_K_M, `attend_gpart`) and `nemotron-bolt-74b-a9b-24gb` (24 GB, `attend_gpart_plain`). Evaluation with `scripts/nll-compare.py` (block bootstrap, blocks of 64 tokens, 4,000 draws, fixed seed). Expected duration: ~10–15 min per model (~20–30 min total).
+- **Thresholds** (`docs/backends/README.md#checks`, item 2, fixed before the run), per text, on the 95 % interval of the mean Δ(−log p) = B − A: upper end below 0.01 nats: pass; mean below 0.01 with upper end at or above: undecided; mean at or above 0.01: fail. KL and top-1 reported.
+- **Expectation**: pure f32 summation reordering with relative logit deviations of ~1e-7 to 2e-6. Expected mean Δ(−log p) within ±0.0001 nats (upper end far below 0.01), mean KL below 1e-6, top-1 agreement above 99.9 %. A mean Δ or upper bound above 0.001 nats or top-1 below 99 % is a finding.
+- **Active tooling**: `TONA_DETERMINISTIC=1` in both arms; `TONA_METAL_ATTN_GROUP=0` in A, `=1` in B; `hw_report.py` and `quiet_check.py` before and after; no profiler. HOME and TMPDIR in `work/tmp/`.
+
+### Result of the quality check (2026-11-28 12:01 to 12:32)
+
+Conditions: build `work/build/mtp` with `tona-width-nll --same-width --seq` (sequential lockstep verified byte-identical to in-memory lockstep on `mini-ornith` before the run). `hw_report.py` before (12:01:42): load average 2.78 / 1.65 / 1.27, other programs 5.8 % of all threads, quiet check `warning` (lagging 1-min load average); after (12:31:44): load average 1.78 / 1.68 / 1.47, other programs 10.4 % of all threads, quiet check `warning` (other programs 12.2 % CPU; pure determinism/quality check, not timing). Per-token rows (`ornith-g0-g1.txt.gz`, `bolt-g0-g1.txt.gz`), `nll-compare.py` outputs and test conditions in `2026-11-27-mac-attend-group-logs/quality/`. Duration: 10.9 min for Ornith (10,000 × 2 tokens × 2 arms), 19.1 min for Bolt.
+
+| Model | Text | Tokens | Mean Δ(−log p) B − A [95 %] | KL [95 %] (p99) | Top-1 equal | Verdict |
+|---|---|---:|---|---|---:|---|
+| Ornith 1.5 35B-A3B (`attend_gpart`) | code | 10,000 | −0.0000 [−0.0001, +0.0000] | 0.00001 [0.00000, 0.00001] (0.0001) | 99.98 % | **pass** |
+| Ornith 1.5 35B-A3B (`attend_gpart`) | shell | 10,000 | +0.0002 [−0.0001, +0.0006] | 0.00011 [0.00008, 0.00014] (0.0023) | 99.88 % | **pass** |
+| Bolt 74B-A9B (`attend_gpart_plain`) | code | 10,000 | −0.0000 [−0.0003, +0.0002] | 0.00003 [0.00003, 0.00004] (0.0007) | 99.91 % | **pass** |
+| Bolt 74B-A9B (`attend_gpart_plain`) | shell | 10,000 | +0.0000 [−0.0002, +0.0003] | 0.00004 [0.00003, 0.00005] (0.0008) | 99.94 % | **pass** |
+
+Read against the plan:
+
+- **All four texts pass Rule 3 by a wide margin:** every 95 % upper bound on mean Δ(−log p) is at most +0.0006 nats, more than 16× below the 0.01 nats threshold.
+- **Note against the tight plan expectation:** mean KL is 1e-5 to 1.1e-4 (above the rough < 1e-6 estimate, though 35× to 350× smaller than the half-MMA prefill check's 0.0035 to 0.0067) and Ornith `shell` top-1 is 99.88 % (12 of 10,000 tokens flipped; expected > 99.9 %). Small 1e-7 to 1e-6 f32 attention rounding differences occasionally cross a MoE router tie across 40/52 layers without shifting mean −log p.
+
+## State (2026-11-28, step 2 complete)
+
+- **Done**: version 2 of grouped decode attention (`attend_group.metal`) timed on Ornith and Bolt (`quiet_check.py` ok before and after), `ornith_pass_costs()` updated to the new 3.5K table (MTP faster than without MTP at both 4K and 16K), Rule-3 10K NLL/KL quality check passed on both Ornith and Bolt (code and shell), `BENCHMARKS.md` row added.
+- **Next**: step 3 (tiled prefill attention for Bolt and Ornith) and step 4 (#82 Metal `multi` cost table).

@@ -29,17 +29,17 @@ std::string device_name(id<MTLDevice> dev) {
 int seqs_from_env() { return (int)std::clamp<int64_t>(env::integer("TONA_SEQS", 1), 1, backend::SMAX); }
 int chunk_from_env() { return (int)std::clamp<int64_t>(env::integer("TONA_PREFILL_CHUNK", 2048) / 32 * 32, 0, 4096); }
 
-// Pass costs of Ornith Q4_K_M on the M1 Max at a 3,500-token depth, medians of 3 rounds (tona-bench --mtp embedded,
-// research/measurements/2026-11-27-mac-ornith-mtp.md); the fill is its value at width 3 (2.1 to 5.3 ms over the
-// widths), as the Coder's table takes it. Across conversations the slots run one after the other, so the pass of N
-// tokens is taken as one of width N, as on the Coder's path.
+// Pass costs of Ornith Q4_K_M on the M1 Max at a 3,500-token depth with grouped decode attention, medians of 3 rounds
+// (tona-bench --mtp embedded, research/measurements/2026-11-27-mac-attend-group.md); the fill is its value at width 3
+// (2.0 to 4.4 ms over the widths), as the Coder's table takes it. Across conversations the slots run one after the
+// other, so the pass of N tokens is taken as one of width N, as on the Coder's path.
 const backend::PassCosts& ornith_pass_costs() {
     static const backend::PassCosts c = [] {
-        const double ms[backend::BMAX + 1] = {0, 25.9, 40.4, 51.3, 62.5, 74.1, 89.2, 100.9, 110.8};
+        const double ms[backend::BMAX + 1] = {0, 26.1, 39.3, 48.8, 57.6, 68.3, 80.0, 90.0, 97.6};
         backend::PassCosts p;
         std::copy(ms, ms + backend::BMAX + 1, p.pass);
         std::copy(ms, ms + backend::BMAX + 1, p.multi);
-        p.step = 1.56, p.fill = 3.1;
+        p.step = 1.56, p.fill = 2.7;
         return p;
     }();
     return c;
