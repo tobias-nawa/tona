@@ -19,6 +19,7 @@ public:
 
 private:
     void embed_chunk(int j);
+    void feature_taps(uint32_t l);
     void mamba_block(const PfMamba2& P, int pending);
     void attention_block(const PfGatedAttn& A);
 

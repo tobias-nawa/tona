@@ -2,6 +2,8 @@
 // conversations
 #include <algorithm>
 #include <chrono>
+#include <cmath>
+#include <cstdio>
 #include <cstdlib>
 
 #include "backend/env.h"
@@ -9,6 +11,28 @@
 #include "server/generator_env.h"
 
 namespace tona::server {
+
+namespace {
+
+// TONA_LILICORR_CHECK=1: compare GPU LiLiCorr scorer output against CPU ref::LiLiCorr on the same backbone outputs
+void check_lilicorr_gpu(const ref::DFlash& dfl, const backend::Backend& mg, const std::vector<int32_t>& gpu_tok,
+                        const std::vector<float>& gpu_p) {
+    static const bool on = tona::env::flag("TONA_LILICORR_CHECK");
+    if (!on || !mg.draft_logits() || !mg.draft_hidden() || !mg.draft_anchor()) return;
+    std::vector<float> ref_p;
+    const auto ref_t = dfl.select_lilicorr(mg.draft_logits(), mg.draft_hidden(), mg.draft_anchor(), &ref_p);
+    int diff = 0;
+    float max_dp = 0.0f;
+    for (size_t i = 0; i < gpu_tok.size() && i < ref_t.size(); i++) {
+        diff += gpu_tok[i] != ref_t[i];
+        max_dp = std::max(max_dp, std::fabs(gpu_p[i] - ref_p[i]));
+    }
+    if (diff > 0 || max_dp > 1e-3f)
+        std::fprintf(stderr, "LILICORR_CHECK pos=%lld diff_tok=%d/%zu max_dp=%.6f\n", (long long)mg.pos(), diff,
+                     gpu_tok.size(), max_dp);
+}
+
+}  // namespace
 
 // Feed the drafter the features (for MTP: h) of the last pass while they are still there
 void Generator::catch_up_drafter() {
@@ -107,10 +131,15 @@ void Generator::draft_dflash(Stream& s, int n_max) {
     for (int i = 1; i <= s.nd; i++) dfl_->embed(dfl_->mask_token(), emb.data() + i * d);
     mg_.draft(pending_, emb.data(), s.nd + 1);
     pending_ = 0;
-    const std::vector<int32_t> picked =
-        dfl_->has_lilicorr()
-            ? dfl_->select_lilicorr(mg_.draft_logits(), mg_.draft_hidden(), mg_.draft_anchor(), &s.probs)
-            : dfl_->select(s.last, mg_.draft_logits(), mg_.draft_gate(), s.nd + 1, &s.probs);
+    std::vector<int32_t> picked;
+    if (dfl_->has_lilicorr()) {
+        if (mg_.draft_lilicorr_result(picked, s.probs))
+            check_lilicorr_gpu(*dfl_, mg_, picked, s.probs);
+        else
+            picked = dfl_->select_lilicorr(mg_.draft_logits(), mg_.draft_hidden(), mg_.draft_anchor(), &s.probs);
+    } else {
+        picked = dfl_->select(s.last, mg_.draft_logits(), mg_.draft_gate(), s.nd + 1, &s.probs);
+    }
     for (int32_t t : picked) s.blk.push_back(t);
     const int nd_keep = std::min(s.nd, n_max);
     // Calibrated: p_i = sigmoid(w * logit(q_i) + b_i), fitted to the acceptances so far
