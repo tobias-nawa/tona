@@ -14,7 +14,7 @@
 
 namespace tona::cuda {
 
-constexpr size_t kVramReserveBytes = 256ull * 1024 * 1024;          // headless reserve for graphs, cuBLASLt
+constexpr size_t kVramReserveBytes = 512ull * 1024 * 1024;          // headless reserve for CUDA graphs + cuBLASLt
 constexpr size_t kVramDisplayReserveBytes = 1024ull * 1024 * 1024;  // display GPU reserve
 constexpr size_t kCublasLtWorkspaceBytes = 32ull * 1024 * 1024;     // permanent cuBLASLt workspace
 constexpr size_t kDecodeScratchBytes = 32ull * 1024 * 1024;         // Runner Scratch + OffloadEngine (~20 MiB actual)
