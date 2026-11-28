@@ -173,23 +173,23 @@ void Center::draw() {
 }
 
 void Center::read_keys() {
-    char buf[64];
 #ifdef _WIN32
     HANDLE hin = GetStdHandle(STD_INPUT_HANDLE);
     if (WaitForSingleObject(hin, kFrameMs) != WAIT_OBJECT_0) return;
     DWORD avail = 0;
     if (!GetNumberOfConsoleInputEvents(hin, &avail) || avail == 0) return;
+    char buf[64];
     DWORD got = 0;
     if (!ReadFile(hin, buf, sizeof buf, &got, nullptr) || got == 0) return;
     const size_t n = got;
 #else
     pollfd pfd{STDIN_FILENO, POLLIN, 0};
     if (::poll(&pfd, 1, kFrameMs) <= 0) return;
-    const ssize_t r = read(STDIN_FILENO, buf, sizeof buf);
-    if (r <= 0) return;
-    const size_t n = static_cast<size_t>(r);
+    char buf[64];
+    const ssize_t n = read(STDIN_FILENO, buf, sizeof buf);
+    if (n <= 0) return;
 #endif
-    for (const Key& key : parse_keys(std::string(buf, n))) {
+    for (const Key& key : parse_keys(std::string(buf, (size_t)n))) {
         // On the too-small page only q works: nothing else is visible
         if (ui_.width < kMinWidth || ui_.height < kMinHeight) {
             if (key.code == KeyCode::Char && key.ch == 'q') apply({ActionKind::Quit, ""});
@@ -269,11 +269,11 @@ void Center::apply_page(const Action& a) {
     }
 }
 
+#ifdef _WIN32
 namespace {
 
-int exec_handoff(std::vector<std::string>& argv_in, const std::vector<std::pair<std::string, std::string>>& env,
-                 const std::string& chdir_to) {
-#ifdef _WIN32
+int exec_handoff_win32(std::vector<std::string>& argv_in, const std::vector<std::pair<std::string, std::string>>& env,
+                       const std::string& chdir_to) {
     for (const auto& [k, v] : env) _putenv_s(k.c_str(), v.c_str());
     if (!chdir_to.empty() && _chdir(chdir_to.c_str()) != 0) return 1;
     std::string cmd;
@@ -291,19 +291,10 @@ int exec_handoff(std::vector<std::string>& argv_in, const std::vector<std::pair<
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
     return static_cast<int>(code);
-#else
-    for (const auto& [k, v] : env) ::setenv(k.c_str(), v.c_str(), 1);
-    if (!chdir_to.empty() && ::chdir(chdir_to.c_str()) != 0) return 1;
-    std::vector<char*> argv(argv_in.size());
-    std::transform(argv_in.begin(), argv_in.end(), argv.begin(), [](std::string& a) { return a.data(); });
-    argv.push_back(nullptr);
-    ::execvp(argv[0], argv.data());
-    std::perror(argv_in[0].c_str());
-    return 127;
-#endif
 }
 
 }  // namespace
+#endif
 
 int Center::run() {
     const top::PollerConfig cfg{opts_.url, opts_.autostart, local_,
@@ -324,7 +315,20 @@ int Center::run() {
         std::puts(tr("job_stop").c_str());
         if (const std::string err = control_->stop(); !err.empty()) std::fprintf(stderr, "%s\n", err.c_str());
     }
-    if (!exec_.argv.empty()) return exec_handoff(exec_.argv, exec_.env, exec_.chdir);
+    if (!exec_.argv.empty()) {
+#ifdef _WIN32
+        return exec_handoff_win32(exec_.argv, exec_.env, exec_.chdir);
+#else
+        for (const auto& [k, v] : exec_.env) ::setenv(k.c_str(), v.c_str(), 1);
+        if (!exec_.chdir.empty() && ::chdir(exec_.chdir.c_str()) != 0) return 1;
+        std::vector<char*> argv(exec_.argv.size());
+        std::transform(exec_.argv.begin(), exec_.argv.end(), argv.begin(), [](std::string& a) { return a.data(); });
+        argv.push_back(nullptr);
+        ::execvp(argv[0], argv.data());
+        std::perror(exec_.argv[0].c_str());
+        return 127;
+#endif
+    }
     return 0;
 }
 

@@ -40,14 +40,6 @@ constexpr const char* kUsage =
     "       tona claude|opencode|junie|pi [folder] [agent options]\n"
     "       tona start | stop | restart | update | autostart on|off|status | uninstall | --version\n";
 
-bool stdin_is_tty() {
-#ifdef _WIN32
-    return _isatty(_fileno(stdin)) != 0;
-#else
-    return isatty(STDIN_FILENO) != 0;
-#endif
-}
-
 bool has_terminal() {
 #ifdef _WIN32
     return _isatty(_fileno(stdin)) != 0 && _isatty(_fileno(stdout)) != 0;
@@ -96,9 +88,13 @@ int run_agent_command(const std::vector<std::string>& args, const Env& env) {
     std::unique_ptr<Control> control = system_control(env);
     LaunchIo io;
     io.out = &std::cout, io.err = &std::cerr;
+    // As the shell's `read -p`: the prompt only on a terminal; the end of input counts as no answer
     io.ask = [](const std::string& prompt) {
-        // As the shell's `read -p`: the prompt only on a terminal; the end of input counts as no answer
-        if (stdin_is_tty()) std::cerr << prompt << std::flush;
+#ifdef _WIN32
+        if (_isatty(_fileno(stdin))) std::cerr << prompt << std::flush;
+#else
+        if (isatty(STDIN_FILENO)) std::cerr << prompt << std::flush;
+#endif
         std::string answer;
         std::getline(std::cin, answer);
         return answer;

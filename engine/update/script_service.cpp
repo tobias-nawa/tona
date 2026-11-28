@@ -107,11 +107,12 @@ std::string process_name(int pid) {
 ScriptService release_script_service(const Layout& layout, const std::string& status_url) {
     const std::string state = state_dir();
 #ifdef _WIN32
-    const std::string program = (layout.current() / "bin/tona.exe").string();
+    return {(layout.current() / "bin/tona.exe").string(), layout.root.string(), state + "/server.pid",
+            state + "/server.log", status_url};
 #else
-    const std::string program = (layout.current() / "bin/tona").string();
+    return {(layout.current() / "bin/tona").string(), layout.root.string(), state + "/server.pid",
+            state + "/server.log", status_url};
 #endif
-    return {program, layout.root.string(), state + "/server.pid", state + "/server.log", status_url};
 }
 
 bool script_service_alive(const ScriptService& s) { return process_running(read_pid(s.pid_file)); }
