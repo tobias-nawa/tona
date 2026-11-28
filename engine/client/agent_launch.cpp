@@ -163,7 +163,11 @@ int spawn_agent_win32(const AgentCommand& cmd, const std::string& cwd, std::ostr
     si.cb = sizeof si;
     PROCESS_INFORMATION pi{};
     const char* app = batch ? nullptr : (resolved ? exe.c_str() : nullptr);
-    if (!CreateProcessA(app, cmdline.data(), nullptr, nullptr, TRUE, 0, env.data(), nullptr, &si, &pi)) {
+    DWORD old_mode = 0;
+    const BOOL mode_set = SetThreadErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX, &old_mode);
+    const BOOL ok = CreateProcessA(app, cmdline.data(), nullptr, nullptr, TRUE, 0, env.data(), nullptr, &si, &pi);
+    if (mode_set) SetThreadErrorMode(old_mode, nullptr);
+    if (!ok) {
         err << "tona: cannot start " << cmd.program << "\n";
         return 127;
     }
