@@ -72,6 +72,7 @@ void ProgramBuilder::run(ArchProgram& arch) {
     alloc_io();
     init_cache_layout();
     setup_host_io();
+    g_.init_kv_dynamic();
     arch.build_target();
     if (g_.mtp_on_) arch.build_mtp();
     setup_diagnostics();

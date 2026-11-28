@@ -78,9 +78,13 @@ public:
     // The KV cache of one attention layer with its first `hot` cells in VRAM (kv_place.h): whole in VRAM (hot >=
     // max_ctx), whole in pinned RAM (hot <= 0) or split; registered for the sequence slots and the stash
     KvBuf kv_buffer(int64_t hot);
+    // Indexer pool of one QSA layer in VRAM (chunked VMM when enabled, else hipMalloc); registered in seq_bufs_.
+    float* alloc_idx_pool(int64_t max_ctx, int blk, int idim);
     void* dev_buf(const void* src, size_t bytes);
 
 private:
+    void alloc_kv_host_buf(const backend::KvBufGeo& geo, uint8_t*& dev, uint8_t*& host);
+    uint8_t* alloc_kv_vram_buf(const backend::KvBufGeo& geo);
     // --- allocation and set-up around the architecture's steps (mega_build_bufs.cpp, mega_build_slots.cpp)
     void alloc_io();
     void init_cache_layout();

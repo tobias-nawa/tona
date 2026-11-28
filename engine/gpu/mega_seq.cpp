@@ -1,5 +1,6 @@
 // Several sequences side by side: canonical per-slot buffer table, lazy slot activation/deactivation, switching the
 // active slot via index-based pointer rebinding, and the multi-sequence program that runs stateful steps per slot.
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <format>
@@ -17,27 +18,49 @@ namespace tona::gpu {
 
 bool Mega::in_seq(const void* p) const { return backend::find_slot_ptr(seq_bufs_, 0, p).found(); }
 
-// Copy of buffer b for slot s (s > 0): pinned if the buffer lives in host memory, otherwise in VRAM; owned by slot s
-// (freed by free_slot_device/free_slot_host) rather than allocs_/pin_allocs_. Only state buffers (zero_init) are
-// cleared; KV and indexer pools are written at [0..pos) before being read.
-size_t Mega::alloc_seq_buffer(SeqBuf& b, int s) {
-    if (!b.host[0]) {
-        void* p = nullptr;
-        HIPCHECK(trace::dev_malloc(&p, b.bytes + 128));
-        if (b.zero_init) HIPCHECK(hipMemset(p, 0, b.bytes + 128));
-        b.dev[s] = static_cast<uint8_t*>(p);
-        return b.bytes;
-    }
+namespace {
+
+size_t alloc_slot_host_buf(SeqBuf& b, int s, int64_t step_init) {
+    const bool stepped = b.kind == backend::SlotBufKind::SteppedHost;
+    const int64_t cells = stepped ? backend::kv_step_init(b.geo.max_cells, step_init) : 0;
+    const size_t bytes = stepped ? b.geo.bytes_for_cells(cells) : b.bytes;
     void* h = nullptr;
-    HIPCHECK(trace::host_malloc(&h, b.bytes + 64, hipHostMallocMapped | hipHostMallocNonCoherent));
-    if (b.zero_init) std::memset(h, 0, b.bytes + 64);
+    HIPCHECK(trace::host_malloc(&h, bytes + 64, hipHostMallocMapped | hipHostMallocNonCoherent));
+    if (b.zero_init) std::memset(h, 0, bytes + 64);
     void* dptr = nullptr;
     const hipError_t e = hipHostGetDevicePointer(&dptr, h, 0);
     if (e != hipSuccess) {
         (void)trace::host_free(h);
         HIPCHECK(e);
     }
-    b.host[s] = static_cast<uint8_t*>(h), b.dev[s] = static_cast<uint8_t*>(dptr);
+    b.host[s] = static_cast<uint8_t*>(h);
+    b.dev[s] = static_cast<uint8_t*>(dptr);
+    b.cur_bytes[s] = bytes;
+    b.cap_cells[s] = cells;
+    return bytes;
+}
+
+}  // namespace
+
+// Copy of buffer b for slot s (s > 0): VMM VA slice (0 physical VRAM until used) for VmmDevice, initial stepped GTT
+// buffer for SteppedHost, or full fixed VRAM/pinned allocation; owned by slot s (freed by free_slot_device/host).
+size_t Mega::alloc_seq_buffer(SeqBuf& b, int s) {
+    if (b.kind == backend::SlotBufKind::VmmDevice) {
+        const int id = kv_vmm_.alloc_region(b.bytes);
+        if (id >= 0) {
+            b.vmm_id[s] = id;
+            b.dev[s] = kv_vmm_.base(id);
+            b.cur_bytes[s] = 0;
+            return 0;
+        }
+    }
+    if (b.host[0]) return alloc_slot_host_buf(b, s, kv_step_init_);
+    void* p = nullptr;
+    HIPCHECK(trace::dev_malloc(&p, b.bytes + 128));
+    if (b.zero_init) HIPCHECK(hipMemset(p, 0, b.bytes + 128));
+    b.dev[s] = static_cast<uint8_t*>(p);
+    b.cur_bytes[s] = b.bytes;
+    b.vmm_id[s] = -1;
     return b.bytes;
 }
 
@@ -56,9 +79,15 @@ void Mega::alloc_slot_buffers(int s) {
 void Mega::free_slot_device(int s) noexcept {
     if (s <= 0 || s >= (int)seq_host_.size()) return;
     for (SeqBuf& b : seq_bufs_) {
-        if (!b.host[0] && b.dev[s]) {
+        if (b.kind == backend::SlotBufKind::VmmDevice && b.vmm_id[s] >= 0) {
+            (void)kv_vmm_.release_region(b.vmm_id[s]);
+            b.vmm_id[s] = -1;
+            b.dev[s] = nullptr;
+            b.cur_bytes[s] = 0;
+        } else if (!b.host[0] && b.dev[s]) {
             (void)trace::dev_free(b.dev[s]);
             b.dev[s] = nullptr;
+            b.cur_bytes[s] = 0;
         }
     }
     for (void** p : {&seq_host_[s].ops, &seq_host_[s].mops, &seq_host_[s].mkops}) {
@@ -76,6 +105,8 @@ void Mega::free_slot_host(int s) noexcept {
             (void)trace::host_free(b.host[s]);
             b.host[s] = nullptr;
             b.dev[s] = nullptr;
+            b.cur_bytes[s] = 0;
+            b.cap_cells[s] = 0;
         }
     }
     if (seq_host_[s].snap) {
@@ -102,18 +133,17 @@ void Mega::alloc_mtp_seq_bufs() {
     pin_allocs_.push_back(mpickx_host_);
 }
 
-// Registers slot 0's state buffers in seq_bufs_. TONA_LAZY_SLOTS=1 (opt-in) leaves slots 1..n_seqs_-1 Cold until
-// first use; off by default because full-context hipHostMalloc on first activation adds 150-360 ms to the first slot-1
-// prefill (research/measurements/2026-11-28-lazy-slots-stage2a.md; Stage 2b stepped 16K KV cuts this 16x and flips the
-// default).
+// Registers slot 0's state buffers in seq_bufs_. TONA_LAZY_SLOTS defaults to 1 when stepped RAM KV is enabled (16K
+// initial GTT allocation cuts first slot-1 activation ~16x vs full 262K); TONA_LAZY_SLOTS=0 forces eager allocation.
 void Mega::alloc_seqs() {
     for (const auto& [p, bytes] : state_bufs_) seq_buf(p, bytes, nullptr, true);
     seq_host_.assign(n_seqs_, {});
-    lazy_slots_ = env::flag("TONA_LAZY_SLOTS");
+    lazy_slots_ = env::integer("TONA_LAZY_SLOTS", kv_stepped_ ? 1 : 0) != 0;
     slot_table_.init(n_seqs_, true);  // slot 0 active; further slots mark active as allocated
     if (n_seqs_ <= 1) return;
     if (mtp_on_) alloc_mtp_seq_bufs();
-    const size_t per_vram = slot_vram_bytes(), per_pin = backend::slot_pin_bytes(seq_bufs_, state_bytes());
+    const size_t per_vram = backend::slot_init_vram_bytes(seq_bufs_);
+    const size_t per_pin = backend::slot_init_pin_bytes(seq_bufs_, state_bytes());
     if (!lazy_slots_) {
         for (int s = 1; s < n_seqs_; s++) {
             alloc_slot_buffers(s);
@@ -233,7 +263,7 @@ void Mega::make_room_for_slot(size_t need_vram) {
 void Mega::activate_slot(int s) {
     if (s < 0 || s >= n_seqs_) throw std::runtime_error(std::format("gpu::Mega: slot {} of {}", s, n_seqs_));
     if (slot_table_.is_active(s)) return;
-    make_room_for_slot(slot_vram_bytes());
+    make_room_for_slot(backend::slot_init_vram_bytes(seq_bufs_));
     try {
         alloc_slot_buffers(s);
         upload_slot_programs(s);
@@ -339,7 +369,9 @@ void Mega::publish_x_program(const std::vector<MegaOp>& ops, MegaOp*& host, void
 // eager slots (default) are uploaded here; Cold slots (TONA_LAZY_SLOTS=1) upload and rebind on demand in
 // activate_slot().
 void Mega::build_seq_progs() {
-    if (n_seqs_ <= 1) return;
+    const bool has_dyn = std::any_of(seq_bufs_.begin(), seq_bufs_.end(),
+                                     [](const SeqBuf& b) { return b.kind != backend::SlotBufKind::Fixed; });
+    if (n_seqs_ <= 1 && !has_dyn) return;
     for (const auto* tasks : {&tasks_, &mtasks_})
         for (const MegaTask& t : *tasks)
             if (in_seq(t.t.x) || in_seq(t.t.y) || in_seq(t.t.xq.q) || in_seq(t.t.xq.meta))
@@ -350,6 +382,7 @@ void Mega::build_seq_progs() {
         smkseq_patches_ = backend::record_op_patches(mkops_, seq_bufs_);
     }
     record_host_ptr_refs();
+    if (n_seqs_ <= 1) return;
     for (int s = 1; s < n_seqs_; s++)
         if (slot_table_.is_active(s)) upload_slot_programs(s);
     static const std::set<int> stateful = {OP_DN_CONV,    OP_DN_RECUR,    OP_QSA_PREP,    OP_IDX_SCORE,  OP_TOPK,

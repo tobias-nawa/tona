@@ -187,10 +187,10 @@ void Mega::pin_experts() {
     const std::vector<std::vector<int>> chosen = choose_pinned(budget);
     if (chosen.empty()) return;
     const auto t0 = std::chrono::steady_clock::now();
-    // Reserve GTT headroom for Cold sequence slots so lazy KV activation always lands in GTT (never userptr)
+    // Reserve GTT headroom for Cold sequence slots and stepped RAM KV growth so KV always stays in GTT (never userptr)
     const int64_t gtt = gtt_room();
     g_gtt_left = overflow_registered()
-                     ? (gtt == INT64_MAX ? INT64_MAX : std::max<int64_t>(0, gtt - (int64_t)cold_slot_pin_bytes()))
+                     ? (gtt == INT64_MAX ? INT64_MAX : std::max<int64_t>(0, gtt - (int64_t)deferred_pin_bytes()))
                      : INT64_MAX;
     g_registered_bytes = 0;
     for (uint32_t l = 0; l < h_.n_layer; l++) pin_layer(l, chosen[l]);

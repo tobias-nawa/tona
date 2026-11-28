@@ -84,15 +84,11 @@ void Qwen4ExpProgram::layer(uint32_t l) {
 
 void Qwen4ExpProgram::layer_qsa(const Layer& S, PfLayer& F) {
     const Dims& s = dm_;
-    const size_t kv_bytes = (size_t)g_.max_ctx_ * g_.kv_row_, pool_floats = (size_t)(g_.max_ctx_ / s.blk + 1) * s.idim;
-    uint8_t* kv = pb_.alloc_kv(kv_bytes);
-    if (g_.kv_host_) g_.kv_hptr_.push_back(static_cast<uint8_t*>(g_.pin_allocs_.back()));
-    g_.seq_buf(kv, kv_bytes, g_.kv_host_ ? g_.kv_hptr_.back() : nullptr);
+    uint8_t* kv = pb_.kv_buffer(g_.kv_host_ ? 0 : g_.max_ctx_).kv;
     // The ring of raw indexer keys is part of the state: after a jump back to the restore point the unfinished block
     // of 4 needs the keys of its first tokens, which the generation would overwrite
     float* ring = g_.alloc_state((size_t)RAW_RING * s.idim);
-    float* pool = g_.alloc(pool_floats);
-    g_.seq_buf(pool, pool_floats * sizeof(float));
+    float* pool = pb_.alloc_idx_pool(g_.max_ctx_, s.blk, s.idim);
     F.attn.kv = kv, F.attn.idx.raw_ring = ring, F.attn.idx.pool = pool;
     F.attn.idx.idx_k = pb_.pw(*S.idx_k, g_.upload(*S.idx_k));
     F.attn.q = pb_.pw(*S.q, g_.upload(*S.q));

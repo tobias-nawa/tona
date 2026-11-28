@@ -75,13 +75,9 @@ void Qwen4ExpProgram::mtp_input(const Layer& S, const MtpHead& M, PfGR* pgr) {
 
 void Qwen4ExpProgram::mtp_attention(const Layer& S, const MtpHead& M) {
     const Dims& s = dm_;
-    const size_t kv_bytes = (size_t)g_.max_ctx_ * g_.kv_row_, pool_floats = (size_t)(g_.max_ctx_ / s.blk + 1) * s.idim;
-    uint8_t* kv = pb_.alloc_kv(kv_bytes);
-    if (g_.kv_host_) g_.kv_hptr_.push_back(static_cast<uint8_t*>(g_.pin_allocs_.back()));
+    uint8_t* kv = pb_.kv_buffer(g_.kv_host_ ? 0 : g_.max_ctx_).kv;
     float* ring = g_.alloc_state((size_t)RAW_RING * s.idim);
-    float* pool = g_.alloc(pool_floats);
-    g_.seq_buf(kv, kv_bytes, g_.kv_host_ ? g_.kv_hptr_.back() : nullptr);
-    g_.seq_buf(pool, pool_floats * sizeof(float));
+    float* pool = pb_.alloc_idx_pool(g_.max_ctx_, s.blk, s.idim);
     g_.mtp_kv_ = kv, g_.mtp_pool_ = pool, res_->mtp.ring = ring;
     PfMtp& Q = res_->mtp;
     // idx_k, k, v first: the program "KV only" (prompt tokens, g_.mkops_) computes only them

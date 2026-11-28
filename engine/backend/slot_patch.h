@@ -9,16 +9,35 @@
 #include <vector>
 
 #include "backend/backend.h"
+#include "backend/kv_dynamic.h"
 
 namespace tona::backend {
+
+enum class SlotBufKind : uint8_t { Fixed, SteppedHost, VmmDevice };
 
 // One per-slot buffer registered at build time: slot 0 is always present; slots 1..SMAX-1 are allocated lazily and
 // null while Cold. host[s] is non-null when the buffer lives in mapped pinned host memory.
 struct SlotBuf {
     uint8_t* dev[SMAX] = {};
     uint8_t* host[SMAX] = {};
-    size_t bytes = 0;
+    size_t bytes = 0;                     // full max_ctx size in bytes
+    size_t init_bytes = 0;                // initial allocation bytes on activation (0 => bytes)
+    size_t cur_bytes[SMAX] = {};          // currently allocated/committed bytes per slot (0 => bytes if Fixed)
+    int64_t cap_cells[SMAX] = {};         // current cell capacity per slot (SteppedHost)
+    int vmm_id[SMAX] = {-1, -1, -1, -1};  // VMM region handle per slot (-1: none)
+    KvBufGeo geo;                         // cell geometry for dynamic KV/pool buffers
+    SlotBufKind kind = SlotBufKind::Fixed;
     bool zero_init = false;  // true for small recurrent/conv state; false for KV/pool written before read
+
+    size_t initial_bytes() const { return init_bytes > 0 ? init_bytes : bytes; }
+    size_t span_bytes(int s) const {
+        return kind == SlotBufKind::SteppedHost && cur_bytes[s] > 0 ? cur_bytes[s] : bytes;
+    }
+    size_t active_bytes(int s) const {
+        if (!dev[s]) return 0;
+        if (kind == SlotBufKind::Fixed) return cur_bytes[s] > 0 ? cur_bytes[s] : bytes;
+        return cur_bytes[s];
+    }
 };
 
 // Resolved index and byte offset into a SlotBuf table.
@@ -44,7 +63,7 @@ inline SlotPtrRef find_slot_dev_ptr(const std::vector<SlotBuf>& bufs, int slot, 
         const uint8_t* base = bufs[i].dev[slot];
         if (!base) continue;
         const auto b = reinterpret_cast<uintptr_t>(base);
-        if (a >= b && a - b < bufs[i].bytes) return {(size_t)(a - b), (int)i, false};
+        if (a >= b && a - b < bufs[i].span_bytes(slot)) return {(size_t)(a - b), (int)i, false};
     }
     return {};
 }
@@ -56,7 +75,7 @@ inline SlotPtrRef find_slot_host_ptr(const std::vector<SlotBuf>& bufs, int slot,
         const uint8_t* base = bufs[i].host[slot];
         if (!base) continue;
         const auto b = reinterpret_cast<uintptr_t>(base);
-        if (a >= b && a - b < bufs[i].bytes) return {(size_t)(a - b), (int)i, true};
+        if (a >= b && a - b < bufs[i].span_bytes(slot)) return {(size_t)(a - b), (int)i, true};
     }
     return {};
 }
@@ -133,11 +152,20 @@ private:
     bool active_[SMAX] = {true};
 };
 
-// VRAM bytes owned by one sequence slot (device-only buffers; pinned host buffers have host[0] != nullptr).
+// VRAM bytes owned by one full-context sequence slot (device-only buffers; pinned host buffers have host[0] !=
+// nullptr).
 inline size_t slot_vram_bytes(const std::vector<SlotBuf>& bufs) {
     size_t bytes = 0;
     for (const SlotBuf& b : bufs)
         if (!b.host[0]) bytes += b.bytes;
+    return bytes;
+}
+
+// Initial VRAM bytes committed when activating a slot (VmmDevice buffers start at 0 physical VRAM until used).
+inline size_t slot_init_vram_bytes(const std::vector<SlotBuf>& bufs) {
+    size_t bytes = 0;
+    for (const SlotBuf& b : bufs)
+        if (!b.host[0] && b.kind != SlotBufKind::VmmDevice) bytes += b.initial_bytes();
     return bytes;
 }
 
@@ -147,7 +175,22 @@ inline size_t cold_slot_vram_bytes(const std::vector<SlotBuf>& bufs, const SlotT
     return cold > 0 ? (size_t)cold * slot_vram_bytes(bufs) : 0;
 }
 
-// Pinned host bytes owned by one sequence slot (mapped host buffers plus the pinned restore point).
+// Total uncommitted VRAM across all slots up to max_ctx: active slots' uncommitted VMM growth plus cold slots' full
+// ceiling. Reserved out of immovable expert slots (or placed into elastic generations when TONA_VRAM_GOVERNOR=1).
+inline size_t deferred_vram_bytes(const std::vector<SlotBuf>& bufs, const SlotTable& table) {
+    size_t bytes = cold_slot_vram_bytes(bufs, table);
+    for (int s = 0; s < table.seqs(); s++) {
+        if (!table.is_active(s)) continue;
+        for (const SlotBuf& b : bufs) {
+            if (b.host[0]) continue;
+            const size_t cur = b.active_bytes(s);
+            if (b.bytes > cur) bytes += b.bytes - cur;
+        }
+    }
+    return bytes;
+}
+
+// Pinned host bytes owned by one full-context sequence slot (mapped host buffers plus the pinned restore point).
 inline size_t slot_pin_bytes(const std::vector<SlotBuf>& bufs, size_t state_bytes) {
     size_t bytes = state_bytes;
     for (const SlotBuf& b : bufs)
@@ -155,10 +198,34 @@ inline size_t slot_pin_bytes(const std::vector<SlotBuf>& bufs, size_t state_byte
     return bytes;
 }
 
-// Pinned host bytes deferred by slots that are currently Cold (reserved in GTT so lazy activation stays in GTT).
+// Initial pinned host bytes allocated when activating a slot (stepped RAM KV uses its initial step size).
+inline size_t slot_init_pin_bytes(const std::vector<SlotBuf>& bufs, size_t state_bytes) {
+    size_t bytes = state_bytes;
+    for (const SlotBuf& b : bufs)
+        if (b.host[0]) bytes += b.initial_bytes();
+    return bytes;
+}
+
+// Initial pinned host bytes deferred by slots that are currently Cold (uses stepped initial size when stepped).
 inline size_t cold_slot_pin_bytes(const std::vector<SlotBuf>& bufs, const SlotTable& table, size_t state_bytes) {
     const int cold = table.seqs() - table.active_count();
-    return cold > 0 ? (size_t)cold * slot_pin_bytes(bufs, state_bytes) : 0;
+    return cold > 0 ? (size_t)cold * slot_init_pin_bytes(bufs, state_bytes) : 0;
+}
+
+// Total remaining GTT headroom needed if every slot grows to max_ctx (active slots' stepped headroom plus cold slots'
+// full ceiling). Reserved from GTT in pin_experts() so stepped RAM KV never falls back to userptr.
+inline size_t deferred_pin_bytes(const std::vector<SlotBuf>& bufs, const SlotTable& table, size_t state_bytes) {
+    const int cold = table.seqs() - table.active_count();
+    size_t bytes = cold > 0 ? (size_t)cold * slot_pin_bytes(bufs, state_bytes) : 0;
+    for (int s = 0; s < table.seqs(); s++) {
+        if (!table.is_active(s)) continue;
+        for (const SlotBuf& b : bufs) {
+            if (!b.host[0]) continue;
+            const size_t cur = b.active_bytes(s);
+            if (b.bytes > cur) bytes += b.bytes - cur;
+        }
+    }
+    return bytes;
 }
 
 }  // namespace tona::backend

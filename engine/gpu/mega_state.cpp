@@ -24,6 +24,31 @@ namespace {
 size_t pool_bytes_of(const MoeShape& h, int64_t pos) {
     return h.idx_dim ? backend::snap_pool_bytes(pos, h.idx_block, h.idx_dim) : 0;
 }
+
+// Queue VRAM portion and memcpy pinned RAM portion of one layer's KV for stash (to_host=true) or unstash.
+struct KvLayerTransfer {
+    uint8_t* snap_dst = nullptr;
+    uint8_t* dev_kv = nullptr;
+    uint8_t* host_kv = nullptr;
+    size_t kvb = 0;
+    size_t hot_bytes = 0;
+    bool to_host = true;
+};
+
+void queue_kv_layer(std::vector<GuardedCopy::Region>& regions, const KvLayerTransfer& t) {
+    if (t.kvb == 0) return;
+    if (!t.host_kv) {
+        regions.push_back({t.snap_dst, t.dev_kv, t.kvb});
+        return;
+    }
+    if (t.hot_bytes > 0) regions.push_back({t.snap_dst, t.dev_kv, t.hot_bytes});
+    if (t.kvb <= t.hot_bytes) return;
+    const size_t cold = t.kvb - t.hot_bytes;
+    if (t.to_host)
+        std::memcpy(t.snap_dst + t.hot_bytes, t.host_kv, cold);
+    else
+        std::memcpy(t.host_kv, t.snap_dst + t.hot_bytes, cold);
+}
 }  // namespace
 
 // Bytes of the first pos rows of KV buffer i (of n, the MTP layer last) that sit in VRAM although the layer has a
@@ -125,13 +150,9 @@ void Mega::stash(HostSnap& s) const {
     // One pipeline for all regions: state, then KV rows and indexer pool of every QSA layer
     std::vector<GuardedCopy::Region> regions{{s.state.data(), snap_, sb}};
     for (size_t i = 0; i < qsa.size(); i++) {
-        if (!kv_hptr_.empty() && kv_hptr_[i]) {
-            const size_t hb = kv_vram_bytes(i, qsa.size(), snap_pos_);  // the first cells are in VRAM, the rest pinned
-            if (hb) regions.push_back({s.kv.data() + i * kvb, qsa[i].first, hb});
-            std::memcpy(s.kv.data() + i * kvb + hb, kv_hptr_[i], kvb - hb);
-        } else {
-            regions.push_back({s.kv.data() + i * kvb, qsa[i].first, kvb});
-        }
+        uint8_t* hptr = !kv_hptr_.empty() ? kv_hptr_[i] : nullptr;
+        const size_t hb = hptr ? kv_vram_bytes(i, qsa.size(), snap_pos_) : 0;
+        queue_kv_layer(regions, {s.kv.data() + i * kvb, qsa[i].first, hptr, kvb, hb, true});
         if (poolb) regions.push_back({s.pool.data() + i * poolb, qsa[i].second, poolb});
     }
     // HostSnap::state/kv/pool are not zero-filled (backend.h): they are complete only if this copy succeeded. Any other
@@ -173,13 +194,9 @@ bool Mega::restore_state(const HostSnap& s) {
     const auto qsa = qsa_bufs();
     std::vector<GuardedCopy::Region> regions{{const_cast<uint8_t*>(s.state.data()), snap_, s.state.size()}};
     for (size_t i = 0; i < qsa.size(); i++) {
-        if (!kv_hptr_.empty() && kv_hptr_[i]) {
-            const size_t hb = kv_vram_bytes(i, qsa.size(), s.pos);
-            if (hb) regions.push_back({const_cast<uint8_t*>(s.kv.data()) + i * kvb, qsa[i].first, hb});
-            std::memcpy(kv_hptr_[i], s.kv.data() + i * kvb + hb, kvb - hb);
-        } else {
-            regions.push_back({const_cast<uint8_t*>(s.kv.data()) + i * kvb, qsa[i].first, kvb});
-        }
+        uint8_t* hptr = !kv_hptr_.empty() ? kv_hptr_[i] : nullptr;
+        const size_t hb = hptr ? kv_vram_bytes(i, qsa.size(), s.pos) : 0;
+        queue_kv_layer(regions, {const_cast<uint8_t*>(s.kv.data()) + i * kvb, qsa[i].first, hptr, kvb, hb, false});
         if (poolb) regions.push_back({const_cast<uint8_t*>(s.pool.data()) + i * poolb, qsa[i].second, poolb});
     }
     return GuardedCopy::get().to_device(regions, nullptr);  // the source is only read
@@ -192,8 +209,10 @@ void Mega::unstash(const HostSnap& s) {
     if (!snap_fits(s)) throw std::runtime_error("gpu::Mega: unstash with foreign sizes");
     GuardedCopy& gc = GuardedCopy::get();
     snap_valid_ = false;
-    if (!gc.wait_idle({nullptr, pre_st_, pf_cs_}, backend::STREAM_IDLE_S, nullptr) || !restore_state(s))
+    if (!gc.wait_idle({nullptr, pre_st_, pf_cs_}, backend::STREAM_IDLE_S, nullptr))
         throw backend::CopyStalled("gpu::Mega: unstash stalled");
+    ensure_kv_capacity(cur_slot_, s.pos);
+    if (!restore_state(s)) throw backend::CopyStalled("gpu::Mega: unstash stalled");
     if (!s.dring.empty()) {
         ensure_snap_dring(s.dring.size());
         std::memcpy(snap_dring_, s.dring.data(), s.dring.size());  // load_state writes it into VRAM
@@ -218,6 +237,7 @@ void Mega::reset() {
     mtrk_.on_reset();
     trunk_ok_ = false;
     stats_.nan_reported = false;  // one warning per request
+    shrink_slot_kv(cur_slot_);
 }
 
 }  // namespace tona::gpu
