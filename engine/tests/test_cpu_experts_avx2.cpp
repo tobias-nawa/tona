@@ -17,12 +17,12 @@
 
 namespace {
 
+#if defined(__x86_64__) && !defined(_MSC_VER)
+
 int fails = 0;
 void expect(bool ok, const char* what) {
     if (!ok) std::fprintf(stderr, "FAIL: %s\n", what), fails++;
 }
-
-#if defined(__x86_64__) && !defined(_MSC_VER)
 
 void set_fp16(uint8_t* p, float v) {
     const uint16_t h = tona::fp32_to_fp16(v);
@@ -146,10 +146,10 @@ int main() {
             for (int64_t in : {64, 128, 192, 320, 384, 448}) check_format(gen, type, in);
         check_ffn_bitexact(gen, true);
         check_ffn_bitexact(gen, false);
+        if (fails) return 1;
 #else
         std::puts("cpu_experts_avx2: skipped on non-x86_64");
 #endif
-        if (fails) return 1;
         std::puts("cpu_experts_avx2: all passed");
         return 0;
     } catch (const std::exception& e) {
