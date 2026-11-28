@@ -1,0 +1,64 @@
+# AGENTS.md: CUDA backend
+
+Read the root [AGENTS.md](../../../AGENTS.md) and [docs/backends/blueprint.md](../../../docs/backends/blueprint.md) first.
+Architecture proposal and decisions: `research/43-cuda-backend-proposal.md` (D1 to D8), platform notes:
+[docs/backends/cuda.md](../../../docs/backends/cuda.md).
+
+## Platform
+
+NVIDIA GPUs through CUDA (`sm_80`, `sm_89`, `sm_120`). Developed and measured on an NVIDIA GeForce RTX 5060 Ti 16 GB
+(`sm_120`, CUDA 13.2, PCIe 4.0 x8, Linux). Tier 3 (experimental). `info().name` reports `cuda-sm<major><minor>`, e.g.
+`cuda-sm120` or `cuda-sm89`.
+
+## Build
+
+```sh
+cmake -S engine -B work/build/cuda -G Ninja -DTONA_BACKEND_CUDA=ON -DTONA_CUDA_ARCHS=120 -DCMAKE_BUILD_TYPE=Release
+ninja -C work/build/cuda tona-check tona-server tona-bolt-bench
+```
+
+- Off by default (`-DTONA_BACKEND_CUDA=OFF`); the reference AMD/HIP build and CI CPU builds are untouched.
+- `TONA_CUDA_ARCHS` defaults to `"80;89;120"` for a single multi-arch fatbinary; pass `-DTONA_CUDA_ARCHS=120` for
+  faster local iteration on Blackwell.
+- Statically linked into `tona-server`, `tona-check`, and `tona-bolt-bench` as `tona_backend_cuda`, registered in
+  `engine/backend/builtin.h` under `"cuda"`.
+- Host planning tests without GPU or CUDA toolkit: `ctest -L unit` (includes `cuda_plan`).
+
+## Safety
+
+- Query `cudaDevAttrKernelExecTimeout` at startup (`0` on headless Linux, `1` on display GPUs and Windows WDDM).
+- Cap any device polling wait at `TONA_CUDA_WAIT_MS` (default `100` ms, clamped to `[10, 500]` ms when a display
+  watchdog is active, 20x below the 2 s Windows TDR limit).
+- Never call a blocking CUDA runtime call (`cudaDeviceSynchronize`, `cudaMalloc`, pageable `cudaMemcpy`) while a
+  host-polling kernel is live on any stream.
+- Decode runs inside per-`(slot, nb)` CUDA Graphs of short kernels (`~0.6 us` node launch overhead on `sm_120`), which
+  remain preemptible between nodes and never risk tripping display watchdogs.
+- On an aborted or timed-out pass, `recover()` resets the sequence state; two timeout aborts within 60 s stop with
+  `EXIT_GPU_STALLED`.
+
+## Memory
+
+- M1 resident path uploads all `qwen35moe` tensors into VRAM and rejects files that exceed available VRAM after
+  reserving headroom for sequence states, KV cache, scratch buffers, and CUDA Graph overhead.
+- Small 1D norm, bias, decay, and depthwise conv1d tensors are dequantized to f32 once at load time.
+- Per-slot sequence state (`TONA_SEQS` slots, 1 to `SMAX`, default 1): DeltaNet state and conv1d window stored three
+  times (`live`, `backup` for `commit(m < nb)`, `saved` for `save_state`/`load_state`); F16 KV cache stored once per
+  gated-attention layer for `max_ctx` positions.
+
+## Checks that must pass before a change here
+
+1. `tona-check MODEL.gguf "PROMPT" -n 16 --backend cuda` against `cpu/ref_qwen35moe.cpp`: top-1 equal in every step.
+2. Bit-identity across pass widths, slots, rollback, save points, and stash:
+   `TONA_DETERMINISTIC=1 tona-check MODEL.gguf "PROMPT" -n 24 --backend cuda --widths 42 --ref 8` (and with
+   `TONA_SEQS=2`): zero rows differing from width-1.
+3. Quality check: teacher-forced Δ-NLL upper 95% confidence bound `< 0.01 nats` against the CPU reference and between
+   widths (`B = 1` vs `B = 4`).
+4. Speed with spread (7 runs, quiet machine before and after, `tools/hw_report.py`): decode tok/s and % of measured
+   VRAM bandwidth (`427.2 GB/s` on RTX 5060 Ti).
+5. Host unit tests and gates: `ctest -L unit` (`cuda_plan`) and all pre-commit gates green.
+
+## Do not
+
+- change `engine/gpu/` or shared code without a before/after measurement on the reference platform;
+- copy third-party code without license check and origin note;
+- write hostnames, IP addresses, ports, home paths, or running program names into repository files.

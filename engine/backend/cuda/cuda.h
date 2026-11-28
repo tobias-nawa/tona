@@ -1,0 +1,17 @@
+// CUDA backend entry point for engine/backend/builtin.h (NVIDIA Ampere sm_80, Ada sm_89, Blackwell sm_120).
+#pragma once
+#include <cstdint>
+#include <memory>
+#include <set>
+#include <string>
+
+#include "backend/registry.h"
+#include "model/qwen35moe.h"
+
+namespace tona::cuda {
+
+bool probe(std::string& why);
+std::set<uint32_t> weight_types();
+std::unique_ptr<backend::Backend> create(const Qwen35MoeModel& m, const backend::CreateOptions& o);
+
+}  // namespace tona::cuda
