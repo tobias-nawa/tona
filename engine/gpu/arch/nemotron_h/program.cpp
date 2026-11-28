@@ -47,17 +47,42 @@ NemotronHProgram::Dims NemotronHProgram::dims_of(const NemotronHparams& h, const
     return s;
 }
 
+namespace {
+
+// Initial Bolt verify-pass costs (ms, widths 1..8) from research/measurements/2026-11-19-bolt-opt2.md and 7.0 ms
+// initial drafter estimate
+const backend::PassCosts& bolt_pass_costs() {
+    static constexpr backend::PassCosts kBolt{
+        .pass = {0, 24.4, 30.8, 33.8, 36.8, 41.3, 45.8, 50.3, 54.9},
+        .multi = {0, 24.4, 30.8, 33.8, 36.8, 41.3, 45.8, 50.3, 54.9},
+        .step = 0,
+        .fill = 0,
+        .dflash_pass = {0, 24.4, 30.8, 33.8, 36.8, 41.3, 45.8, 50.3, 54.9},
+        .dflash_drf = 7.0,
+    };
+    return kBolt;
+}
+
+}  // namespace
+
 void NemotronHProgram::build_mtp() { throw std::runtime_error("gpu::Mega: Bolt has no MTP head"); }
-void NemotronHProgram::build_drafter() { throw std::runtime_error("gpu::Mega: Bolt has no drafter"); }
 
 // The embedding row of every token becomes the residual stream; its norm feeds the first block
 void NemotronHProgram::build_target() {
+    g_.pass_costs_ = &bolt_pass_costs();
     res_ = &NemotronPfRes::reset(g_.pf_arch_, h_.n_layer);
     const float* first = g_.upload_f32(*m_.layers()[0].attn_norm);
     res_->norm[0] = first;
     pb_.op(OP_RES_NORM, {g_.e_, nullptr, (void*)first, b_.R, b_.xn, b_.qxn.q, b_.qxn.meta}, {dm_.d}, {dm_.eps});
     for (uint32_t b = 0; b < h_.n_layer; b++) block(b);
     head();
+}
+
+void NemotronHProgram::feat(uint32_t b) {
+    if (!g_.feat_) return;
+    const int nfeat = (int)g_.feat_layers_.size() * dm_.d;
+    for (size_t k = 0; k < g_.feat_layers_.size(); k++)
+        if (g_.feat_layers_[k] == (int64_t)b) pb_.op(OP_HC_MEAN, {b_.R, g_.feat_}, {1, dm_.d, nfeat, (int)k * dm_.d});
 }
 
 const float* NemotronHProgram::residual_norm(const float* y, const TensorInfo& w) {
@@ -70,6 +95,7 @@ const float* NemotronHProgram::residual_norm(const float* y, const TensorInfo& w
 // One block, then the residual add and the norm of the next block's input. The latent MoE is the i-th of its kind: the
 // expert caches and the host's selection are indexed by that ordinal.
 void NemotronHProgram::block(uint32_t b) {
+    feat(b);
     const NemotronLayer& L = m_.layers()[b];
     PfLayer& F = g_.pf_[b];
     switch (L.kind) {

@@ -18,8 +18,12 @@ static_assert(kBoltFattnSplits == FA_SPL, "the host sizes the partial results of
 
 using MegaKernel = void (*)(const MegaOp*, const DevTask*, MegaParams*, unsigned*, unsigned long long*, MegaScalars);
 
-// One instantiation per width class; no Q6_K in the file, so one layout
-MegaKernel kernel_ptr(int width_class) {
+// One instantiation per width class; separate drafter profile keeps target kernel VGPRs untouched
+MegaKernel kernel_ptr(int width_class, KernelTraits traits) {
+    if (traits.draft)
+        return width_class == 0   ? k_mega<1, NemotronHDraftProfile>
+               : width_class == 1 ? k_mega<4, NemotronHDraftProfile>
+                                  : k_mega<8, NemotronHDraftProfile>;
     return width_class == 0   ? k_mega<1, NemotronHProfile>
            : width_class == 1 ? k_mega<4, NemotronHProfile>
                               : k_mega<8, NemotronHProfile>;
@@ -28,8 +32,8 @@ MegaKernel kernel_ptr(int width_class) {
 // No RoPE in the model, so no YaRN table
 void init_tables(const rope::YarnTable&) { upload_tables(); }
 
-KernelProbe probe(int width_class, KernelTraits) {
-    const void* kernel = reinterpret_cast<const void*>(kernel_ptr(width_class));
+KernelProbe probe(int width_class, KernelTraits traits) {
+    const void* kernel = reinterpret_cast<const void*>(kernel_ptr(width_class, traits));
     hipFuncAttributes fa{};
     HIPCHECK(hipFuncGetAttributes(&fa, kernel));
     KernelProbe p;
@@ -39,9 +43,10 @@ KernelProbe probe(int width_class, KernelTraits) {
     return p;
 }
 
-void launch(int width_class, KernelTraits, const KernelArgs& a) {
-    hipLaunchKernelGGL(kernel_ptr(width_class), dim3(a.blocks), dim3(THREADS), 0, 0, static_cast<const MegaOp*>(a.ops),
-                       static_cast<const DevTask*>(a.tasks), a.dparams, a.bar, a.prof, a.scalars);
+void launch(int width_class, KernelTraits traits, const KernelArgs& a) {
+    hipLaunchKernelGGL(kernel_ptr(width_class, traits), dim3(a.blocks), dim3(THREADS), 0, 0,
+                       static_cast<const MegaOp*>(a.ops), static_cast<const DevTask*>(a.tasks), a.dparams, a.bar,
+                       a.prof, a.scalars);
 }
 
 }  // namespace

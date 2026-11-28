@@ -12,18 +12,23 @@
 #include <utility>
 #include <vector>
 
+#include "backend/backend.h"
 #include "backend/expert_layout.h"
 #include "backend/mtp_track.h"
 #include "backend/mtp_vocab.h"
+#include "cpu/lilicorr.h"
 #include "gpu/kernel_set.h"
 #include "gpu/mega_elastic.h"
 #include "gpu/mega_mtp_dyn.h"
+#include "gpu/mega_pinned.h"
 #include "gpu/mega_prefill_types.h"
 #include "gpu/mega_types.h"
 #include "model/gguf.h"
 #include "model/qwen4exp.h"
 
 namespace tona::gpu {
+
+class LiLiCorrGpu;
 
 // Experts per layer and the profile: use per (layer, expert), counted per token; TONA_EXPERT_PROFILE loads one (initial
 // contents of the VRAM cache), TONA_EXPERT_PROFILE_OUT writes the sum of the loaded and the newly counted one at exit.
@@ -129,6 +134,29 @@ struct MegaTileData {
     uint32_t weight_type(const TensorInfo& t, const void* dev_w) const {
         return tiled_.contains(dev_w) ? kTaskTile : t.type;
     }
+};
+
+// DFlash / LiLiCorr drafter: second program, host mirrors, anchor ring, optional GPU scorer and per-arch pass costs
+struct MegaDraftData {
+    MegaDraftData();
+    ~MegaDraftData();
+    const Gguf* drafter_ = nullptr;
+    std::vector<MegaOp> dops_;
+    std::vector<MegaTask> dtasks_;
+    std::vector<std::string> dlabels_;
+    void *d_dops_ = nullptr, *d_dtasks_ = nullptr;
+    int dinject_end_ = 0, drank_ = 0;
+    const void* head_w_ = nullptr;
+    float *e2_ = nullptr, *dlog_ = nullptr, *dgate_ = nullptr, *in2_host_ = nullptr;
+    float *dhidden_ = nullptr, *danchor_ring_ = nullptr;
+    int danchor_ring_rows_ = 0;
+    MegaParams *dparams_host_ = nullptr, *d_dparams_ = nullptr;
+    PinnedVec dlog_host_, dgate_host_, dhidden_host_, danchor_host_;
+    std::unique_ptr<LiLiCorrGpu> lilicorr_gpu_;
+    ref::LiLiCorrLattice lilicorr_lat_;
+    bool lilicorr_cpu_ = false;
+    bool lilicorr_check_ = false;
+    const backend::PassCosts* pass_costs_ = nullptr;
 };
 
 }  // namespace tona::gpu

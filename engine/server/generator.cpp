@@ -59,12 +59,16 @@ void Generator::init_stop_tokens(const Tokenizer& tok, const ChatFormat& chat) {
 void Generator::read_env() {
     sfx_min_ = (int)tona::env::integer("TONA_SUFFIX_MIN", sfx_min_);
     if (const backend::PassCosts* c = mg_.pass_costs()) {
-        std::copy(c->pass, c->pass + backend::BMAX + 1, t_mpass_);
-        std::copy(c->multi, c->multi + backend::BMAX + 1, t_xpass_);
-        t_step_ = c->step, t_fill_ = c->fill;
+        if (c->pass[1] > 0) std::copy(c->pass, c->pass + backend::BMAX + 1, t_mpass_);
+        if (c->multi[1] > 0) std::copy(c->multi, c->multi + backend::BMAX + 1, t_xpass_);
+        if (c->step > 0) t_step_ = c->step;
+        if (c->fill > 0) t_fill_ = c->fill;
+        if (c->dflash_pass[1] > 0) std::copy(c->dflash_pass, c->dflash_pass + backend::BMAX + 1, t_pass_);
+        if (c->dflash_drf > 0) t_drf_ = c->dflash_drf;
     }
     t_step_ = tona::env::number("TONA_MTP_STEP_MS", t_step_);
     t_fill_ = tona::env::number("TONA_MTP_FILL_MS", t_fill_);
+    t_drf_ = tona::env::number("TONA_DFLASH_DRF_MS", t_drf_);
     pf_min_ = (int)tona::env::integer("TONA_PREFILL_MIN", pf_min_);
     pf_slice_ = (int)tona::env::integer("TONA_PREFILL_SLICE", pf_slice_);
     slots_ = (int)std::max<int64_t>(1, tona::env::integer("TONA_PROMPT_SLOTS", slots_));
@@ -77,6 +81,10 @@ void Generator::read_env() {
 // -0.269, sampling -0.468 -> -0.369 against the raw q (research/measurements/2026-10-25-width-8.md)
 void Generator::reset_calib() {
     mcal_[0] = mcal_[1] = spec::DraftCalib<7>();
+    if (dfl_ && dfl_->has_lilicorr()) {
+        calib_[0] = calib_[1] = spec::DraftCalib<7>();
+        return;
+    }
     calib_[0] = spec::DraftCalib<7>({0.758, 0.065, -0.253, -0.522, -0.023, -0.533, -0.808, -1.099});
     calib_[1] = spec::DraftCalib<7>({0.582, -0.694, -0.436, -0.552, 0.203, -0.178, -0.054, -0.141});
 }

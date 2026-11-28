@@ -12,6 +12,7 @@
 #include "gpu/matvec_dev.h"
 #include "gpu/mega_util.h"
 #include "gpu/prefill_fattn.h"
+#include "gpu/prefill_kernels.h"
 #include "gpu/prefill_kv_split.h"
 #include "gpu/prefill_kvstore.h"
 #include "gpu/prefill_mamba.h"
@@ -118,6 +119,13 @@ void PrefillRun::Step<NemotronHPrefillTag>::attention_block(const PfGatedAttn& A
     r_.gemmq_out(A.o, b.o16, nh * hd, B.y, d, n);
 }
 
+void PrefillRun::Step<NemotronHPrefillTag>::feature_taps(uint32_t l) {
+    if (!B.feat) return;
+    const auto& fl = M.feat_layers_;
+    for (size_t k = 0; k < fl.size(); k++)
+        if (fl[k] == (int64_t)l) launch_hc_mean({B.R, B.feat, n, 1, D.d, D.nfeat, (int)k * D.d}, st);
+}
+
 // The block, then the residual add and the norm of the next block's input (the last block only adds: the output norm
 // is the head's, head_input)
 void PrefillRun::Step<NemotronHPrefillTag>::body(uint32_t l, int j) {
@@ -125,6 +133,7 @@ void PrefillRun::Step<NemotronHPrefillTag>::body(uint32_t l, int j) {
     const NemotronPfRes& res = NemotronPfRes::of(M.pf_arch_);
     M.beat("prefill", (int)l);
     if (l == 0) embed_chunk(j);
+    feature_taps(l);
     if (res.ordinal[l] >= 0)
         r_.moe((uint32_t)res.ordinal[l], j);
     else if (F.attn.kv)

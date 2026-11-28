@@ -130,7 +130,7 @@ void test_attention_bias_layout(const tona::test::TempDir& dir) {
                        .lilicorr()
                        ->evaluate(logits.data(), hidden.data(), anchor.data());
     // Transposed index [k=0, q=1, h=0] = +30 instead: node 0 is unaffected, node 1 pulls +1 from node 0
-    ov["lilicorr.attention_bias.bias"].assign(4 * 4 * 2, 0.0f);
+    ov["lilicorr.attention_bias.bias"].assign(32u, 0.0f);
     ov["lilicorr.attention_bias.bias"][0 + 1 * 4 + 0 * 16] = 30.0f;
     const auto b = tona::ref::DFlash(tona::Gguf(write_draft(dir, "lc_bias_b.gguf", c, ov)), *base)
                        .lilicorr()
@@ -263,6 +263,26 @@ void test_server_wiring(const tona::test::TempDir& dir) {
     gen.generate(4, [&](int32_t) { return ++emitted < 4; });
     EXPECT(mg.draft_nbs.size() >= 2);
     for (int nb : mg.draft_nbs) EXPECT(nb == 8);
+
+    // GPU LiLiCorr path: draft_lilicorr_result bypasses draft_logits/hidden/anchor (which return nullptr) and applies
+    // PassCosts::dflash_pass + dflash_drf
+    MockBackend mg_gpu(VOCAB, D, 4);
+    mg_gpu.gpu_lc_on = true;
+    mg_gpu.gpu_lc_tokens.assign(7, 3);
+    mg_gpu.gpu_lc_probs.assign(7, 0.9f);
+    mg_gpu.custom_costs = true;
+    mg_gpu.costs = {.pass = {},
+                    .multi = {},
+                    .step = 0,
+                    .fill = 0,
+                    .dflash_pass = {0, 24.4, 30.8, 33.8, 36.8, 41.3, 45.8, 50.3, 54.9},
+                    .dflash_drf = 7.0};
+    tona::server::Generator gen_gpu(*base, mg_gpu, dr.dflash.get(), tok, chat);
+    gen_gpu.prefill({1, 2, 3});
+    emitted = 0;
+    gen_gpu.generate(4, [&](int32_t) { return ++emitted < 4; });
+    EXPECT(mg_gpu.draft_nbs.size() >= 2);
+    for (int nb : mg_gpu.draft_nbs) EXPECT(nb == 8);
 
     // Contrast with DFlash2: after a rejected draft sets s.full = false, nb shrinks to N_SMALL + 1 = 4
     DraftCfg d2;

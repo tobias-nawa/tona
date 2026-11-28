@@ -13,6 +13,7 @@
 #include "gpu/arch_program.h"
 #include "gpu/cu_mask.h"
 #include "gpu/gtt.h"
+#include "gpu/lilicorr_gpu.h"
 #include "gpu/mega.h"
 #include "gpu/mega_dump.h"
 #include "gpu/mega_ops.h"
@@ -80,8 +81,8 @@ Mega::Mega(const ModelBase& m, MegaOptions opt)
                            m.moe_shape().n_expert)),
       blocks_(opt.blocks),
       int8_(opt.int8),
-      feat_layers_(std::move(opt.feat_layers)),
-      drafter_(opt.drafter) {
+      feat_layers_(std::move(opt.feat_layers)) {
+    drafter_ = opt.drafter;
     mtp_ = opt.mtp;
     mtp_on_ = (opt.mtp != nullptr || m.mtp_source() == MtpSource::EmbeddedInModel) && !env::flag("TONA_NO_MTP");
     if (h_.ple_ngram) ple_table_ = m.ngram_input()->table();
@@ -220,6 +221,7 @@ void Mega::write_profile() const {
 }
 
 void Mega::release_device() {
+    lilicorr_gpu_.reset();
     if (const std::string h = d_bar_ ? gap_hist_info() : ""; !h.empty()) std::fprintf(stderr, "%s\n", h.c_str());
     for (void* p : allocs_) (void)trace::dev_free(p);
     for (void* p : {d_ops_, d_tasks_, d_bar_, static_cast<void*>(d_params_), static_cast<void*>(d_prof_), d_dops_,

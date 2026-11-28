@@ -459,18 +459,12 @@ void Mega::check_draft_args(int m, const float* emb, int nb) const {
         throw std::runtime_error(std::format("gpu::Mega: draft({}, {}) at position {}", m, nb, pos_));
 }
 
-// Logits and gate of the positions 1 ... nb - 1 of the block
-void Mega::fetch_draft(int nb) {
-    HIPCHECK(hipMemcpyAsync(dlog_host_.data(), dlog_ + h_.vocab, (size_t)(nb - 1) * h_.vocab * sizeof(float),
-                            hipMemcpyDeviceToHost, nullptr));
-    HIPCHECK(hipMemcpyAsync(dgate_host_.data(), dgate_ + drank_, (size_t)(nb - 1) * drank_ * sizeof(float),
-                            hipMemcpyDeviceToHost, nullptr));
-}
-
 void Mega::draft(int m, const float* emb, int nb) {
     check_draft_args(m, emb, nb);
     if (!emb) nb = 0;
     if (m == 0 && nb == 0) return;
+    if (nb && danchor_ring_ && pos_ < 1)
+        throw std::runtime_error("gpu::Mega: LiLiCorr drafter requires pos >= 1 for anchor context");
     dparams_host_->pos = pos_;
     dparams_host_->nb = nb;
     dparams_host_->commit = m;

@@ -1,0 +1,349 @@
+// Standalone HIP kernels for the LiLiCorr DFlash speculative decoding scorer (gpu/lilicorr_gpu.h).
+// Compiled in its own translation unit outside k_mega, so target megakernel VGPRs are completely unaffected.
+#include <hip/hip_runtime.h>
+
+#include <cfloat>
+#include <cmath>
+#include <cstdint>
+
+#include "gpu/lilicorr_gpu.h"
+#include "gpu/matvec_dev.h"
+#include "gpu/mega_dev.h"
+
+namespace tona::gpu::lc {
+
+namespace {
+
+constexpr int kTopkTpb = 128;
+constexpr int kMaxTopK = 16;
+constexpr float kFeatureNormEps = 1.0e-5f;
+
+// NVFP4 E2M1 doubled codes (matches model/quant.cpp kFp4Doubled)
+__device__ constexpr float kFp4Doubled[16] = {0.0f, 1.0f,  2.0f,  3.0f,  4.0f,  6.0f,  8.0f,  12.0f,
+                                              0.0f, -1.0f, -2.0f, -3.0f, -4.0f, -6.0f, -8.0f, -12.0f};
+
+// UE4M3 scale byte halved (exact match to model/quant.cpp ue4m3_half and matvec_q8_nvfp4.h)
+__device__ __forceinline__ float lc_ue4m3_half(uint32_t x) {
+    const int e = (x >> 3) & 0xF, m = x & 7;
+    const float sub = (float)m * 0x1p-10f;
+    const float nrm = (float)(8 + m) * __uint_as_float((uint32_t)(e - 11 + 127) << 23);
+    return x == 0x7F ? 0.0f : (e == 0 ? sub : nrm);
+}
+
+struct TopkItem {
+    float val;
+    int32_t id;
+};
+
+__device__ __forceinline__ bool topk_better(TopkItem a, TopkItem b) {
+    return a.val > b.val || (a.val == b.val && a.id < b.id);
+}
+
+__device__ __forceinline__ void topk_insert(TopkItem* arr, int k, TopkItem x) {
+    if (!topk_better(x, arr[k - 1])) return;
+    int pos = k - 1;
+    while (pos > 0 && topk_better(x, arr[pos - 1])) {
+        arr[pos] = arr[pos - 1];
+        pos--;
+    }
+    arr[pos] = x;
+}
+
+__device__ __forceinline__ void topk_merge(TopkItem* dst, const TopkItem* b, int k) {
+    TopkItem tmp[kMaxTopK];
+    int ia = 0, ib = 0;
+    for (int i = 0; i < k; i++) tmp[i] = topk_better(dst[ia], b[ib]) ? dst[ia++] : b[ib++];
+    for (int i = 0; i < k; i++) dst[i] = tmp[i];
+}
+
+__device__ __forceinline__ void write_norm_feat(float* dst, double lp, double lp0, int r, int k, const TopkArgs& a) {
+    float u[5];
+    u[0] = (float)lp;
+    u[1] = (float)exp(lp);
+    u[2] = r == 0 ? 0.0f : (float)(lp - lp0);
+    u[3] = k == 1 ? 0.0f : (float)r / (float)(k - 1);
+    u[4] = r == 0 ? 1.0f : 0.0f;
+    double sum = 0.0;
+    for (int i = 0; i < 5; i++) sum += (double)u[i];
+    const double mean = sum / 5.0;
+    double var = 0.0;
+    for (int i = 0; i < 5; i++) {
+        const double d = (double)u[i] - mean;
+        u[i] = (float)d;
+        var += d * d;
+    }
+    const float inv = 1.0f / sqrtf((float)(var / 5.0) + kFeatureNormEps);
+    for (int i = 0; i < 5; i++) dst[i] = u[i] * inv * a.norm_w[i] + a.norm_b[i];
+}
+
+// 1 block per slot: finds top-K descending (ties to smaller token ID), full-vocab softmax in double, 5-dim feature
+// LayerNorm(1e-5)
+__global__ void __launch_bounds__(kTopkTpb) k_lc_topk_feat(TopkArgs a) {
+    __shared__ TopkItem sh_top[kTopkTpb][kMaxTopK];
+    __shared__ double sh_z[kTopkTpb];
+    const int s = blockIdx.x, tid = threadIdx.x, K = a.top_k;
+    const float* lg = a.logits + (int64_t)s * a.vocab;
+
+    TopkItem loc[kMaxTopK];
+    for (int i = 0; i < K; i++) loc[i] = {-__FLT_MAX__, INT32_MAX};
+    uint32_t nans = 0;
+    for (int64_t v = tid; v < a.vocab; v += kTopkTpb) {
+        const float raw = lg[v];
+        if (raw != raw) nans++;
+        topk_insert(loc, K, {logit_clamp(raw), (int32_t)v});
+    }
+    if (nans) atomicAdd(a.nan_cnt, nans);
+    for (int i = 0; i < K; i++) sh_top[tid][i] = loc[i];
+    __syncthreads();
+    for (int step = kTopkTpb / 2; step > 0; step /= 2) {
+        if (tid < step) topk_merge(sh_top[tid], sh_top[tid + step], K);
+        __syncthreads();
+    }
+
+    const double mx = (double)sh_top[0][0].val;
+    double z_part = 0.0;
+    for (int64_t v = tid; v < a.vocab; v += kTopkTpb) z_part += exp((double)logit_clamp(lg[v]) - mx);
+    sh_z[tid] = z_part;
+    __syncthreads();
+    for (int step = kTopkTpb / 2; step > 0; step /= 2) {
+        if (tid < step) sh_z[tid] += sh_z[tid + step];
+        __syncthreads();
+    }
+    if (tid < K) {
+        const double log_z = log(sh_z[0]);
+        const double lp = ((double)sh_top[0][tid].val - mx) - log_z;
+        const int64_t node = (int64_t)s * K + tid;
+        a.cands[node] = sh_top[0][tid].id;
+        write_norm_feat(a.feats + node * 5, lp, -log_z, tid, K, a);
+    }
+}
+
+// Loads a 32x64 tile of W into Bs[32][65] from F32 (type 0) or NVFP4 (type 40)
+__device__ __forceinline__ void load_w_tile(const Linear& L, int64_t n0, int64_t k0, int tid, float (&Bs)[32][65]) {
+    if (L.type == 0) {
+        const auto* wf = static_cast<const float*>(L.w);
+        for (int i = tid; i < 32 * 64; i += 256) {
+            const int r = i >> 6, c = i & 63;
+            Bs[r][c] = (n0 + r < L.out && k0 + c < L.in) ? wf[(n0 + r) * L.in + k0 + c] : 0.0f;
+        }
+        return;
+    }
+    const int r = tid >> 3, g = tid & 7;  // 8 threads per row, each decodes 8 values of the 64-elem NVFP4 block
+    const int sb = g >> 1, h = g & 1;     // sub-block 0..3 (16 elems), half 0..1 (4 bytes -> 8 elems)
+    const int64_t row = n0 + r;
+    if (row >= L.out) {
+        for (int j = 0; j < 4; j++) Bs[r][sb * 16 + h * 4 + j] = 0.0f, Bs[r][sb * 16 + h * 4 + j + 8] = 0.0f;
+        return;
+    }
+    const int64_t row_bytes = (L.in / 64) * 36;
+    const uint8_t* blk = static_cast<const uint8_t*>(L.w) + row * row_bytes + (k0 / 64) * 36;
+    const float d = lc_ue4m3_half(blk[sb]);
+    const uint8_t* qs = blk + 4 + sb * 8 + h * 4;
+    for (int j = 0; j < 4; j++) {
+        const uint8_t q = qs[j];
+        Bs[r][sb * 16 + h * 4 + j] = kFp4Doubled[q & 0x0F] * d;
+        Bs[r][sb * 16 + h * 4 + j + 8] = kFp4Doubled[q >> 4] * d;
+    }
+}
+
+// Tiled FP32 GEMM: Y[nb][out] = X[nb][in] * W[out][in]^T * scale + bias (optional SiLU, optional residual add).
+// Block (32, 8) computes tile BM=16 x BN=32, BK=64 -> 12.5 KB LDS.
+__global__ void __launch_bounds__(256) k_lc_linear(LinearArgs a) {
+    __shared__ float As[16][65];
+    __shared__ float Bs[32][65];
+    const int tx = threadIdx.x, ty = threadIdx.y, tid = ty * 32 + tx;
+    const int64_t n0 = (int64_t)blockIdx.x * 32, m0 = (int64_t)blockIdx.y * 16;
+    float acc0 = 0.0f, acc1 = 0.0f;
+    for (int64_t k0 = 0; k0 < a.L.in; k0 += 64) {
+        for (int i = tid; i < 16 * 64; i += 256) {
+            const int r = i >> 6, c = i & 63;
+            As[r][c] = (m0 + r < a.nb && k0 + c < a.L.in) ? a.x[(m0 + r) * a.L.in + k0 + c] : 0.0f;
+        }
+        load_w_tile(a.L, n0, k0, tid, Bs);
+        __syncthreads();
+        const int kend = (int)min<int64_t>(64, a.L.in - k0);
+        for (int k = 0; k < kend; k++) {
+            const float bv = Bs[tx][k];
+            acc0 += As[ty][k] * bv;
+            acc1 += As[ty + 8][k] * bv;
+        }
+        __syncthreads();
+    }
+    const int64_t col = n0 + tx;
+    if (col >= a.L.out) return;
+    const float bias = a.L.bias ? a.L.bias[col] : 0.0f;
+    auto store = [&](int64_t row, float acc) {
+        if (row >= a.nb) return;
+        float v = acc * a.L.scale + bias;
+        if (a.silu) v = silu_f(v);
+        if (a.add_res)
+            a.y[row * a.L.out + col] += v;
+        else
+            a.y[row * a.L.out + col] = v;
+    };
+    store(m0 + ty, acc0);
+    store(m0 + ty + 8, acc1);
+}
+
+// 4-stream node sum: x[s, r] += pass_states[s] + feat_out[s, r] + slot_emb[s] + rank_emb[r]
+__global__ void __launch_bounds__(256) k_lc_combine(CombineArgs a) {
+    const int64_t total = (int64_t)a.slots * a.top_k * a.hidden;
+    const int64_t i = (int64_t)blockIdx.x * 256 + threadIdx.x;
+    if (i >= total) return;
+    const int c = (int)(i % a.hidden), node = (int)(i / a.hidden);
+    const int s = node / a.top_k, r = node % a.top_k;
+    a.x[i] += a.pass_states[(int64_t)s * a.hidden + c] + a.feat_out[i] + a.slot_emb[(int64_t)s * a.hidden + c] +
+              a.rank_emb[(int64_t)r * a.hidden + c];
+}
+
+// RMSNorm per row: y[r] = x[r] * rsqrt(mean(x[r]^2) + eps) * w
+__global__ void __launch_bounds__(256) k_lc_rmsnorm(RmsNormArgs a) {
+    __shared__ float red[8];
+    const int row = blockIdx.x, tid = threadIdx.x, lane = tid % WAVE, wv = tid / WAVE;
+    const float* xr = a.x + (int64_t)row * a.cols;
+    float* yr = a.y + (int64_t)row * a.cols;
+    float ss = 0.0f;
+    for (int i = tid; i < a.cols; i += 256) ss += xr[i] * xr[i];
+    ss = wave_sum(ss);
+    if (lane == 0) red[wv] = ss;
+    __syncthreads();
+    float tot = 0.0f;
+    for (int i = 0; i < 8; i++) tot += red[i];
+    const float sc = rsqrtf(tot / (float)a.cols + a.eps);
+    for (int i = tid; i < a.cols; i += 256) yr[i] = xr[i] * sc * a.w[i];
+}
+
+// Bidirectional multi-head attention over N nodes (4 waves per block, 1 wave per (head, query_node); dynamic LDS holds
+// 4 * N scores). attention_bias layout in GGUF is [key_node, query_node, head].
+__global__ void __launch_bounds__(128) k_lc_attn(AttnArgs a) {
+    extern __shared__ float sh_sc[];
+    const int wv = threadIdx.x / WAVE, lane = threadIdx.x % WAVE;
+    const int idx = blockIdx.x * 4 + wv;
+    if (idx >= a.heads * a.nodes) return;
+    const int h = idx / a.nodes, qi = idx % a.nodes;
+    const int hd = a.hidden / a.heads;
+    const float scale = rsqrtf((float)hd);
+    const float* q = a.qkv + (int64_t)qi * 3 * a.hidden + (int64_t)h * hd;
+    const float* bh = a.bias + ((int64_t)h * a.nodes + qi) * a.nodes;
+    float* sc = sh_sc + wv * a.nodes;
+
+    float mx = -INFINITY;
+    for (int ki = 0; ki < a.nodes; ki++) {
+        const float* k = a.qkv + (int64_t)ki * 3 * a.hidden + a.hidden + (int64_t)h * hd;
+        float dot = 0.0f;
+        for (int d = lane; d < hd; d += WAVE) dot += q[d] * k[d];
+        const float s = wave_sum(dot) * scale + bh[ki];
+        if (lane == 0) sc[ki] = s;
+        mx = fmaxf(mx, s);
+    }
+    __builtin_amdgcn_wave_barrier();
+    float sum = 0.0f;
+    for (int ki = lane; ki < a.nodes; ki += WAVE) {
+        const float e = expf(sc[ki] - mx);
+        sc[ki] = e;
+        sum += e;
+    }
+    const float inv = 1.0f / wave_sum(sum);
+    __builtin_amdgcn_wave_barrier();
+    float* dst = a.ctx + (int64_t)qi * a.hidden + (int64_t)h * hd;
+    for (int d = lane; d < hd; d += WAVE) {
+        float acc = 0.0f;
+        for (int ki = 0; ki < a.nodes; ki++) {
+            const float* v = a.qkv + (int64_t)ki * 3 * a.hidden + 2 * a.hidden + (int64_t)h * hd;
+            acc += sc[ki] * v[d];
+        }
+        dst[d] = acc * inv;
+    }
+}
+
+// Builds [x_hat_n || a_hat || (x_hat_n * a_hat)] for each node n
+__global__ void __launch_bounds__(256) k_lc_factor_in(FactorInArgs a) {
+    const int64_t total = (int64_t)a.nodes * a.hidden;
+    const int64_t i = (int64_t)blockIdx.x * 256 + threadIdx.x;
+    if (i >= total) return;
+    const int64_t n = i / a.hidden, c = i % a.hidden;
+    const float xv = a.x_hat[i], av = a.a_hat[c];
+    float* dst = a.out + n * 3 * a.hidden;
+    dst[c] = xv;
+    dst[a.hidden + c] = av;
+    dst[2 * a.hidden + c] = xv * av;
+}
+
+// L2 norm in place: x[r] /= max(||x[r]||_2, eps)
+__global__ void __launch_bounds__(256) k_lc_l2norm(L2NormArgs a) {
+    __shared__ float red[8];
+    const int row = blockIdx.x, tid = threadIdx.x, lane = tid % WAVE, wv = tid / WAVE;
+    float* xr = a.x + (int64_t)row * a.cols;
+    float ss = 0.0f;
+    for (int i = tid; i < a.cols; i += 256) ss += xr[i] * xr[i];
+    ss = wave_sum(ss);
+    if (lane == 0) red[wv] = ss;
+    __syncthreads();
+    float tot = 0.0f;
+    for (int i = 0; i < 8; i++) tot += red[i];
+    const float inv = 1.0f / fmaxf(sqrtf(tot), a.eps);
+    for (int i = tid; i < a.cols; i += 256) xr[i] *= inv;
+}
+
+// Scaled cosine scores: 4 waves per block, 1 wave per score entry (first K entries -> first_scores, rest ->
+// trans_scores)
+__global__ void __launch_bounds__(128) k_lc_cosine(CosineArgs a) {
+    const int wv = threadIdx.x / WAVE, lane = threadIdx.x % WAVE;
+    const int idx = blockIdx.x * 4 + wv;
+    const int K = a.top_k, total = K + (a.slots - 1) * K * K;
+    if (idx >= total) return;
+    const float *va = nullptr, *vb = nullptr;
+    if (idx < K) {
+        va = a.anchor_v;
+        vb = a.in_v + (int64_t)idx * a.factor_dim;
+    } else {
+        const int t = idx - K, s = 1 + t / (K * K), i = (t / K) % K, j = t % K;
+        va = a.out_v + (int64_t)((s - 1) * K + i) * a.factor_dim;
+        vb = a.in_v + (int64_t)(s * K + j) * a.factor_dim;
+    }
+    float dot = 0.0f;
+    for (int d = lane; d < a.factor_dim; d += WAVE) dot += va[d] * vb[d];
+    const float sc = wave_sum(dot) * a.logit_scale;
+    if (lane == 0) {
+        if (idx < K)
+            a.first_scores[idx] = sc;
+        else
+            a.trans_scores[idx - K] = sc;
+    }
+}
+
+}  // namespace
+
+void launch_topk_feat(const TopkArgs& a, hipStream_t st) { k_lc_topk_feat<<<a.slots, kTopkTpb, 0, st>>>(a); }
+
+void launch_linear(const LinearArgs& a, hipStream_t st) {
+    const dim3 grid((unsigned)((a.L.out + 31) / 32), (unsigned)((a.nb + 15) / 16));
+    k_lc_linear<<<grid, dim3(32, 8), 0, st>>>(a);
+}
+
+void launch_combine(const CombineArgs& a, hipStream_t st) {
+    const int64_t total = (int64_t)a.slots * a.top_k * a.hidden;
+    k_lc_combine<<<(unsigned)((total + 255) / 256), 256, 0, st>>>(a);
+}
+
+void launch_rmsnorm(const RmsNormArgs& a, hipStream_t st) { k_lc_rmsnorm<<<a.rows, 256, 0, st>>>(a); }
+
+void launch_attn(const AttnArgs& a, hipStream_t st) {
+    const int total = a.heads * a.nodes;
+    const size_t lds = (size_t)4 * a.nodes * sizeof(float);
+    k_lc_attn<<<(unsigned)((total + 3) / 4), 128, lds, st>>>(a);
+}
+
+void launch_factor_in(const FactorInArgs& a, hipStream_t st) {
+    const int64_t total = (int64_t)a.nodes * a.hidden;
+    k_lc_factor_in<<<(unsigned)((total + 255) / 256), 256, 0, st>>>(a);
+}
+
+void launch_l2norm(const L2NormArgs& a, hipStream_t st) { k_lc_l2norm<<<a.rows, 256, 0, st>>>(a); }
+
+void launch_cosine(const CosineArgs& a, hipStream_t st) {
+    const int total = a.top_k + (a.slots - 1) * a.top_k * a.top_k;
+    k_lc_cosine<<<(unsigned)((total + 3) / 4), 128, 0, st>>>(a);
+}
+
+}  // namespace tona::gpu::lc

@@ -26,6 +26,7 @@ struct MegaScalars {
 // Properties of a program that choose among the instantiations of one architecture
 struct KernelTraits {
     bool q6_tile = false;  // the program has Q6_K tile tasks (matvec_phase.h, Q6Layout)
+    bool draft = false;    // drafter program (d_dops_): keeps target kernel free of drafter ops
 };
 
 // Everything a launch hands to the kernel, with the grid size

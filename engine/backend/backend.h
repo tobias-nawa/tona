@@ -116,6 +116,8 @@ struct Info {
 struct PassCosts {
     double pass[BMAX + 1] = {}, multi[BMAX + 1] = {};
     double step = 0, fill = 0;
+    double dflash_pass[BMAX + 1] = {};
+    double dflash_drf = 0;
 };
 
 class Backend {
@@ -169,6 +171,13 @@ public:
     // g_{pos-1} [d]
     virtual const float* draft_hidden() const { return nullptr; }
     virtual const float* draft_anchor() const { return nullptr; }
+    // Optional GPU-evaluated LiLiCorr result: returns true and fills tokens/probs when the backend already scored
+    // the lattice on device (avoiding the logits D2H copy). False falls back to CPU ref::DFlash::select_lilicorr.
+    virtual bool draft_lilicorr_result(std::vector<int32_t>& tokens, std::vector<float>& probs) const {
+        (void)tokens;
+        (void)probs;
+        return false;
+    }
 
     // MTP head: fill catches up the entries to pos() - 1, with next >= 0 also next (proposal behind it);
     // step: tok behind the last entry; step_multi: one per slot, in one pass
