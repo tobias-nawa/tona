@@ -92,6 +92,12 @@ void Runner::run(Slot& s, const int32_t* tok, int nb, const Buf& logits, bool ba
         [enc endEncoding];
         finish(cb);
     }
+    if (hpass_per_slot_ && has_mtp()) {
+        const uint64_t n = (uint64_t)nb * m_.hp().d;
+        const float* R = pass_.residual().f32();
+        s.hpass.assign(R, R + n);
+        s.hpass_pos = s.pos, s.hpass_n = nb;
+    }
     const uint32_t n = pass_.router_nans();
     nans_ += n;
     nan::report("router logits", n, "position " + std::to_string(s.pos));
@@ -130,6 +136,7 @@ void Runner::commit(int m) {
             finish(cb);
         }
         if (fw_.s == &s) fw_.n = m;
+        if (s.hpass_n > 0) s.hpass_n = m;
     }
     s.tokens.insert(s.tokens.end(), s.pass.begin(), s.pass.begin() + m);
     s.pos += m;
@@ -188,6 +195,7 @@ void Runner::prefill_chunk(Slot& s, const int32_t* tok, int nb, std::vector<floa
         nll_of(tok + t0 + 1, t0, k, nll->data() + at + t0);  // tok runs on past the chunk to the end of the prompt
     }
     if (has_mtp()) mtp_prefill(s, tok, nb, h0.empty() ? nullptr : h0.data());  // after nll_of: both use xn_
+    s.hpass_n = 0;
 }
 
 void Runner::nll_of(const int32_t* next, int t0, int n, float* out) {
@@ -225,7 +233,7 @@ void Runner::reset() {
     s.tokens.clear(), s.pass.clear(), s.snap_tokens.clear();
     s.pos = s.snap_pos = 0;
     s.snap = false;
-    s.mtp.on_reset(), s.mtp.nb = 0, fw_.n = 0;
+    s.mtp.on_reset(), s.mtp.nb = 0, fw_.n = 0, s.hpass_n = 0;
 }
 
 // The save point keeps only the recurrent part: K and V rows before the position are never written again
@@ -242,7 +250,7 @@ void Runner::load_state() {
         throw std::runtime_error("Metal backend: load_state without a save point or before commit");
     copy(s.st.saved, s.st.live);
     s.pos = s.snap_pos, s.tokens = s.snap_tokens;
-    s.mtp.valid = std::min(s.mtp.valid, s.pos), s.mtp.nb = 0, s.mtp.scan = 0, fw_.n = 0;
+    s.mtp.valid = std::min(s.mtp.valid, s.pos), s.mtp.nb = 0, s.mtp.scan = 0, fw_.n = 0, s.hpass_n = 0;
 }
 
 // The save point's recurrent part and the first pos rows of K and V of every attention layer into RAM

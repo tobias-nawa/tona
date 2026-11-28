@@ -25,9 +25,12 @@ struct Slot {
     int64_t pos = 0, snap_pos = 0;
     bool snap = false;
     // MTP: which entries are computed, the last pass and the scan of the dynamic rows (backend/mtp_track.h); its last
-    // h (hout); hlast: the target's h at mtp.hlast_pos, kept for the start of the next fill
+    // h (hout); hlast: the target's h at mtp.hlast_pos, kept for the start of the next fill; hpass: this slot's target
+    // residual rows [hpass_pos, hpass_pos + hpass_n) kept across other slots' passes in forward_multi (#5)
     backend::MtpTrack mtp;
-    std::vector<float> hout, hlast;
+    std::vector<float> hout, hlast, hpass;
+    int64_t hpass_pos = 0;
+    int hpass_n = 0;
     std::vector<int32_t> ahead;  // tokens of the next target pass known so far (the fill's next, the drafts stepped)
 };
 
@@ -102,6 +105,7 @@ private:
                     const ChunkTimes& t);
     void blit(const Recurrent& from, Recurrent& to);
     void check_idle(const char* what) const;
+    void save_hpass(Slot& s, int nb);
     const float* trunk_h(const Slot& s, int64_t q, bool& stale) const;
     void mtp_pass(Slot& s, const int32_t* toks, const float* const* hs, const MtpPassIn& in);
     void mtp_catch_up(Slot& s, int64_t end_pos, int32_t next);
@@ -170,6 +174,8 @@ private:
         int64_t pos = 0;
         int n = 0;
     } fw_;  // the rows of the target's residual after the last pass: its h at [pos, pos + n) of slot s
+    // TONA_METAL_HPASS_PER_SLOT=0 restores the single shared fw_ (stale h on slots 0..k-2 in multi-slot decode) for A/B
+    bool hpass_per_slot_ = env::integer("TONA_METAL_HPASS_PER_SLOT", 1) != 0;
     int cur_ = 0;
     uint64_t nans_ = 0;
     bool nan_reported_ = false;  // a NaN warning of this request was printed (cleared by reset)

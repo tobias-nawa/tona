@@ -283,7 +283,7 @@ private:
     void forward_and_verify(const std::vector<Stream*>& go);
     void trim_fixed_block(Stream& s, int cap);
     std::vector<Stream*> begin_pass(const std::vector<Stream*>& live);
-    std::vector<Stream*> draft_all(const std::vector<Stream*>& go, int cap);
+    std::vector<Stream*> draft_all(const std::vector<Stream*>& go, int cap, bool share);
     void count_think(Stream& s, int32_t token);
 
     const ModelBase& m_;
@@ -340,6 +340,7 @@ private:
     std::atomic<int> idle_parks_{0};
     bool stash_skip_logged_ = false;  // the "not stashed" reason is logged once
     bool aborted_ = false;
+    bool serial_multi_ = false;  // forward_multi runs one pass per slot (PassCosts::serial_multi)
 };
 
 }  // namespace tona::server

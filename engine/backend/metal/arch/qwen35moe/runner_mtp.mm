@@ -36,6 +36,12 @@ void Runner::mtp_setup(const Qwen35MoeModel& m) {
 }
 
 const float* Runner::trunk_h(const Slot& s, int64_t q, bool count) {
+    if (hpass_per_slot_) {
+        const backend::HLoc at = s.mtp.h_of(q, {s.hpass_n > 0, s.hpass_pos, s.hpass_n});
+        mtp_stale_ += count && at.src == backend::HSource::Unknown;
+        if (at.src == backend::HSource::Pass) return s.hpass.data() + (uint64_t)at.row * m_.hp().d;
+        return at.src == backend::HSource::Saved ? s.hlast.data() : nullptr;
+    }
     const backend::HLoc at = s.mtp.h_of(q, {fw_.s == &s, fw_.pos, fw_.n});
     mtp_stale_ += count && at.src == backend::HSource::Unknown;
     if (at.src == backend::HSource::Pass) return pass_.residual().f32() + (uint64_t)at.row * m_.hp().d;

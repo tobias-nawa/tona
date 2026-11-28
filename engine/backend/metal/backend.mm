@@ -41,19 +41,23 @@ int chunk_from_env() { return (int)std::clamp<int64_t>(env::integer("TONA_PREFIL
 // Pass costs on the M1 Max with the Coder (variant DM) and the head cut to 164 experts, 512 tokens of context, with
 // the routed experts grouped by expert (research/measurements/2026-11-12-mac-moe-grouped.md; step and fill from
 // 2026-11-12-mac-verify-profile.md): every token past the first adds ~16 ms here against ~6 on the reference, so the
-// reference's costs push the width far past its best. The fill grows with the width (2.8 to
-// 7.2 ms); 4.0 is its value at width 3. Across conversations the pass of N tokens costs about the same as one of
-// width N (no measurement of forward_multi yet). With TONA_METAL_MMA every chunk of 4 tokens (MV_BMAX) costs 6.7 to
-// 7.2 ms less, W8's two chunks 11.7 ms (research/measurements/2026-11-12-mac-mma-pass-costs.md). DM-T (Q6_K layer
-// matrices as TONA_Q6_K_T) with MMA: 1.5 to 6.2 ms below DM at every width (2026-11-12-mac-dmt-pass-costs.md).
-// TONA_METAL_MMA_WIDE (one MMA dispatch for up to 8 tokens): W5 to W8 12.9 to 21.2 ms below the 4-token chunks
-// (2026-11-13-mac-mma-wide-pass-costs.md). TONA_METAL_MV5 (dense f32 mat-vecs of up to 5 tokens): W5 4.4 to 4.8 ms,
-// W6 0.7 to 1.3 ms below that, the other widths unchanged (2026-11-13-mac-mv8.md).
+// reference's costs push the width far past its best. The fill grows with the width (2.8 to 7.2 ms); 4.0 is its value
+// at width 3. forward_multi runs each slot in its own pass (up to BMAX tokens per slot), so serial_multi lets the
+// generator plan each slot's draft width independently instead of capping all slots together at BMAX = 8 (#5;
+// TONA_METAL_SERIAL_MULTI=0 restores the shared cap for A/B). With TONA_METAL_MMA every chunk of 4 tokens (MV_BMAX)
+// costs 6.7 to 7.2 ms less, W8's two chunks 11.7 ms (research/measurements/2026-11-12-mac-mma-pass-costs.md). DM-T
+// (Q6_K layer matrices as TONA_Q6_K_T) with MMA: 1.5 to 6.2 ms below DM at every width
+// (2026-11-12-mac-dmt-pass-costs.md). TONA_METAL_MMA_WIDE (one MMA dispatch for up to 8 tokens): W5 to W8 12.9 to
+// 21.2 ms below the 4-token chunks (2026-11-13-mac-mma-wide-pass-costs.md). TONA_METAL_MV5 (dense f32 mat-vecs of up
+// to 5 tokens): W5 4.4 to 4.8 ms, W6 0.7 to 1.3 ms below that, the other widths unchanged (2026-11-13-mac-mv8.md).
+bool serial_multi_from_env() { return env::integer("TONA_METAL_SERIAL_MULTI", 1) != 0; }
+
 backend::PassCosts pass_costs_of(const double (&ms)[backend::BMAX + 1]) {
     backend::PassCosts p;
     std::copy(ms, ms + backend::BMAX + 1, p.pass);
     std::copy(ms, ms + backend::BMAX + 1, p.multi);
     p.step = 2.13, p.fill = 4.0;
+    p.serial_multi = serial_multi_from_env();
     return p;
 }
 

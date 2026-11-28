@@ -293,6 +293,10 @@ tona_unit_test(pyjson SOURCES tests/test_pyjson.cpp LIBS tona_chat_lib)
 tona_unit_test(checkpoint_file SOURCES tests/test_checkpoint_file.cpp server/checkpoint_file.cpp)
 tona_unit_test(run_split SOURCES tests/test_run_split.cpp)
 tona_unit_test(drafter_options SOURCES tests/test_drafter_options.cpp LIBS tona_model)
+tona_unit_test(generator_serial SOURCES tests/test_generator_serial.cpp server/generator.cpp server/prefill.cpp
+               server/prefill_warm.cpp server/prompt_cache.cpp server/checkpoint_file.cpp server/draft.cpp
+               server/verify.cpp server/sampling.cpp server/suffix.cpp model/progress.cpp LIBS tona_cpu tona_chat_lib
+               OpenMP::OpenMP_CXX)
 tona_unit_test(job SOURCES tests/test_job.cpp server/job.cpp LIBS ${TONA_THREAD_LIB} ${TONA_NET_LIB})
 # Environment read once per process: two scenarios as two processes
 tona_unit_test(request_options SOURCES tests/test_request_options.cpp server/request_options.cpp LIBS tona_chat_lib ${TONA_THREAD_LIB} ${TONA_NET_LIB}

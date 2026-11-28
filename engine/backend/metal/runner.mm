@@ -101,6 +101,14 @@ void Runner::finish_timed(id<MTLCommandBuffer> cb, double prepared, const char* 
     parts_ = {};
 }
 
+void Runner::save_hpass(Slot& s, int nb) {
+    if (!hpass_per_slot_ || !has_mtp()) return;
+    const uint64_t n = (uint64_t)nb * m_.hp().n_hc * m_.hp().d;
+    const float* R = pass_.residual().f32();
+    s.hpass.assign(R, R + n);
+    s.hpass_pos = s.pos, s.hpass_n = nb;
+}
+
 void Runner::run(Slot& s, const int32_t* tok, int nb, const Buf& logits, bool backup) {
     const double prepared = GpuGaps::enabled() ? GpuGaps::now() : 0;
     fw_ = {&s, s.pos, nb};
@@ -113,6 +121,7 @@ void Runner::run(Slot& s, const int32_t* tok, int nb, const Buf& logits, bool ba
         if (prof_) {
             finish(cb);
             profiled(s.st, PassIn{tok, nb, s.pos, &history, logits});
+            save_hpass(s, nb);
             note_nans("router logits", s.pos);
             return;
         }
@@ -131,6 +140,7 @@ void Runner::run(Slot& s, const int32_t* tok, int nb, const Buf& logits, bool ba
             finish_timed(cb, prepared, "pass");
         }
     }
+    save_hpass(s, nb);
     note_nans("router logits", s.pos);
 }
 
@@ -227,6 +237,7 @@ void Runner::commit(int m) {
             finish_timed(cb, prepared, "commit");
         }
         if (fw_.s == &s) fw_.n = m;
+        if (s.hpass_n > 0) s.hpass_n = m;
     }
     s.tokens.insert(s.tokens.end(), s.pass.begin(), s.pass.begin() + m);
     s.pos += m;
@@ -341,6 +352,7 @@ void Runner::prefill_chunk(Slot& s, const int32_t* tok, int nb, std::vector<floa
     }
     const double t_mtp = GpuGaps::now();
     if (has_mtp()) mtp_prefill(s, tok, nb, h0.empty() ? nullptr : h0.data());  // after nll_of: both use the scratch
+    s.hpass_n = 0;
     if (env::flag("TONA_METAL_CB_LOG"))
         std::fprintf(stderr, "Metal: prefill chunk: MTP %.1f ms, whole chunk %.1f ms\n", (GpuGaps::now() - t_mtp) * 1e3,
                      (GpuGaps::now() - t_chunk) * 1e3);
@@ -386,7 +398,7 @@ void Runner::reset() {
     clear(s.st);
     s.tokens.clear(), s.pass.clear(), s.snap_tokens.clear();
     s.pos = s.snap_pos = 0;
-    s.mtp.on_reset(), s.mtp.nb = 0, fw_.n = 0;
+    s.mtp.on_reset(), s.mtp.nb = 0, fw_.n = 0, s.hpass_n = 0;
     s.snap = false;
     nan_reported_ = false;
 }
@@ -421,7 +433,7 @@ void Runner::load_state() {
         throw std::runtime_error("Metal backend: load_state without a save point or before commit");
     blit(s.st.saved, s.st.live);
     s.pos = s.snap_pos, s.tokens = s.snap_tokens;
-    s.mtp.valid = std::min(s.mtp.valid, s.pos), s.mtp.nb = 0, s.mtp.scan = 0, fw_.n = 0;
+    s.mtp.valid = std::min(s.mtp.valid, s.pos), s.mtp.nb = 0, s.mtp.scan = 0, fw_.n = 0, s.hpass_n = 0;
 }
 
 void Runner::stash(backend::HostSnap& out) const {
