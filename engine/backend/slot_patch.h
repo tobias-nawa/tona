@@ -109,23 +109,23 @@ public:
     }
 
     int seqs() const { return n_seqs_; }
-    bool is_active(int s) const { return s >= 0 && s < n_seqs_ && active_[s]; }
+    bool is_active(int s) const { return s >= 0 && s < n_seqs_ && s < SMAX && active_[s]; }
 
     int active_count() const {
         int n = 0;
-        for (int s = 0; s < n_seqs_; s++) n += active_[s] ? 1 : 0;
+        for (int s = 0; s < n_seqs_ && s < SMAX; s++) n += active_[s] ? 1 : 0;
         return n;
     }
 
-    bool can_activate(int s) const { return s > 0 && s < n_seqs_ && !active_[s]; }
-    bool can_deactivate(int s, bool busy) const { return s > 0 && s < n_seqs_ && active_[s] && !busy; }
+    bool can_activate(int s) const { return s > 0 && s < n_seqs_ && s < SMAX && !active_[s]; }
+    bool can_deactivate(int s, bool busy) const { return s > 0 && s < n_seqs_ && s < SMAX && active_[s] && !busy; }
 
     void mark_active(int s) {
-        if (s >= 0 && s < n_seqs_) active_[s] = true;
+        if (s >= 0 && s < n_seqs_ && s < SMAX) active_[s] = true;
     }
 
     void mark_cold(int s) {
-        if (s > 0 && s < n_seqs_) active_[s] = false;
+        if (s > 0 && s < n_seqs_ && s < SMAX) active_[s] = false;
     }
 
 private:
