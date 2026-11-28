@@ -268,6 +268,88 @@ __device__ __noinline__ void op_dswiglu(const MegaOp& op, const Ctx& c) {
     }
 }
 
+using dbf8 = __bf16 __attribute__((ext_vector_type(8)));
+using df8 = float __attribute__((ext_vector_type(8)));
+
+__device__ __forceinline__ dbf8 dbf16_x8(const float* p) {
+    const float4 a = reinterpret_cast<const float4*>(p)[0], b = reinterpret_cast<const float4*>(p)[1];
+    return dbf8{(__bf16)a.x, (__bf16)a.y, (__bf16)a.z, (__bf16)a.w, (__bf16)b.x, (__bf16)b.y, (__bf16)b.z, (__bf16)b.w};
+}
+
+struct Dbf16Mat {
+    const float* x;
+    const uint16_t* w;
+    float* y;
+    int in, rows;
+};
+
+// One 16-row tile of Y[nb][rows] = X[nb][in] * W[rows][in]^T via gfx1200 BF16 WMMA (single read of W across all nb)
+__device__ __forceinline__ void dbf16_wmma_tile(const Dbf16Mat& m, const Ctx& c, int64_t tile) {
+    const int r = c.lane & 15, g = c.lane >> 4;
+    const int64_t row = tile * 16 + r;
+    const uint16_t* wr = m.w + std::min<int64_t>(row, (int64_t)m.rows - 1) * m.in + 8 * g;
+    const float* xr = m.x + (int64_t)min(r, c.nb - 1) * m.in + 8 * g;
+    df8 acc = {};
+    for (int k = 0; k < m.in; k += 32) {
+        const dbf8 b0 = *reinterpret_cast<const dbf8*>(wr + k);
+        const dbf8 b1 = *reinterpret_cast<const dbf8*>(wr + k + 16);
+        const dbf8 a0 = dbf16_x8(xr + k);
+        const dbf8 a1 = dbf16_x8(xr + k + 16);
+        acc = __builtin_amdgcn_wmma_f32_16x16x16_bf16_w32_gfx12(a0, b0, acc);
+        acc = __builtin_amdgcn_wmma_f32_16x16x16_bf16_w32_gfx12(a1, b1, acc);
+    }
+    if (row < m.rows) {
+#pragma unroll
+        for (int e = 0; e < 8; e++)
+            if (8 * g + e < c.nb) m.y[(int64_t)(8 * g + e) * m.rows + row] = acc[e];
+    }
+}
+
+// Deterministic 1-pass F32 BF16 dot for one output row across all nb tokens (matches row_bf16 rounding, 1 read of W)
+__device__ __forceinline__ void dbf16_det_row(const Dbf16Mat& m, const Ctx& c, int64_t row) {
+    const uint4* wr = reinterpret_cast<const uint4*>(m.w + row * m.in);
+    const int n_chunks = m.in / 8;
+    float acc[BMAX] = {};
+    for (int ch = c.lane; ch < n_chunks; ch += WAVE) {
+        const uint4 v = wr[ch];
+        const float wv[8] = {__uint_as_float(v.x << 16), __uint_as_float(v.x & 0xffff0000u),
+                             __uint_as_float(v.y << 16), __uint_as_float(v.y & 0xffff0000u),
+                             __uint_as_float(v.z << 16), __uint_as_float(v.z & 0xffff0000u),
+                             __uint_as_float(v.w << 16), __uint_as_float(v.w & 0xffff0000u)};
+        for (int b = 0; b < c.nb; b++) {
+            const float4 x0 = reinterpret_cast<const float4*>(m.x + (int64_t)b * m.in)[2 * ch];
+            const float4 x1 = reinterpret_cast<const float4*>(m.x + (int64_t)b * m.in)[2 * ch + 1];
+            acc[b] += wv[0] * x0.x + wv[1] * x0.y + wv[2] * x0.z + wv[3] * x0.w;
+            acc[b] += wv[4] * x1.x + wv[5] * x1.y + wv[6] * x1.z + wv[7] * x1.w;
+        }
+    }
+    for (int b = 0; b < c.nb; b++) {
+        const float s = wave_sum(acc[b]);
+        if (c.lane == 0) m.y[(int64_t)b * m.rows + row] = s;
+    }
+}
+
+// Fused BF16 matmul for up to 3 matrices sharing X (p[0] = x, p[1..6] = (w0,y0,w1,y1,w2,y2), i[0] = in, i[1..3] =
+// rows0..2; in % 32 == 0, rows % 16 == 0). Uses gfx1200 BF16 WMMA on wide passes and 1-pass F32 when deterministic.
+__device__ __noinline__ void op_dbf16_mv(const MegaOp& op, const Ctx& c) {
+    const float* x = (const float*)op.p[0];
+    const uint16_t* ws[3] = {(const uint16_t*)op.p[1], (const uint16_t*)op.p[3], (const uint16_t*)op.p[5]};
+    float* ys[3] = {(float*)op.p[2], (float*)op.p[4], (float*)op.p[6]};
+    const int in = op.i[0], rs[3] = {op.i[1], op.i[2], op.i[3]};
+    const bool wide = c.P->wide_min > 0 && c.nb >= c.P->wide_min;
+    const int64_t div = wide ? 16 : 1;
+    const int64_t u0 = rs[0] / div, u1 = rs[1] / div, tot = u0 + u1 + rs[2] / div;
+    for (int64_t u = c.gw; u < tot; u += c.GW) {
+        const int idx = u < u0 ? 0 : (u < u0 + u1 ? 1 : 2);
+        const int64_t loc = idx == 0 ? u : (idx == 1 ? u - u0 : u - u0 - u1);
+        const Dbf16Mat mat{x, ws[idx], ys[idx], in, rs[idx]};
+        if (wide)
+            dbf16_wmma_tile(mat, c, loc);
+        else
+            dbf16_det_row(mat, c, loc);
+    }
+}
+
 __device__ __forceinline__ bool dispatch_draft_ext(const MegaOp& op, const Ctx& c) {
     switch (op.kind) {
         case OP_QUANT:
@@ -296,6 +378,9 @@ __device__ __forceinline__ bool dispatch_draft_ext(const MegaOp& op, const Ctx& 
             return true;
         case OP_DATTN_WMMA:
             op_dattn_wmma(op, c);
+            return true;
+        case OP_DBF16_MV:
+            op_dbf16_mv(op, c);
             return true;
         default:
             return false;

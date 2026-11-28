@@ -179,71 +179,125 @@ __global__ void __launch_bounds__(WAVE) k_lc_topk_finish(TopkArgs a) {
     }
 }
 
-// Loads a 32x64 tile of W into Bs[32][65] from F32 (type 0) or NVFP4 (type 40)
-__device__ __forceinline__ void load_w_tile(const Linear& L, int64_t n0, int64_t k0, int tid, float (&Bs)[32][65]) {
-    if (L.type == 0) {
-        const auto* wf = static_cast<const float*>(L.w);
-        for (int i = tid; i < 32 * 64; i += 256) {
-            const int r = i >> 6, c = i & 63;
-            Bs[r][c] = (n0 + r < L.out && k0 + c < L.in) ? wf[(n0 + r) * L.in + k0 + c] : 0.0f;
+// Loads a 64x32 tile of X into transposed As[32][68] (float4 coalesced when in % 4 == 0)
+__device__ __forceinline__ void load_x_tile(const float* x, int nb, int64_t in, int64_t m0, int64_t k0,
+                                            float (&As)[32][68]) {
+    const int tid = threadIdx.y * 8 + threadIdx.x;
+    if ((in & 3) == 0 && k0 + 32 <= in) {
+#pragma unroll
+        for (int q = 0; q < 4; q++) {
+            const int idx = tid + q * 128, r = idx >> 3, c = (idx & 7) << 2;
+            const float4 v =
+                m0 + r < nb ? *reinterpret_cast<const float4*>(x + (m0 + r) * in + k0 + c) : make_float4(0, 0, 0, 0);
+            As[c + 0][r] = v.x, As[c + 1][r] = v.y, As[c + 2][r] = v.z, As[c + 3][r] = v.w;
         }
         return;
     }
-    const int r = tid >> 3, g = tid & 7;  // 8 threads per row, each decodes 8 values of the 64-elem NVFP4 block
-    const int sb = g >> 1, h = g & 1;     // sub-block 0..3 (16 elems), half 0..1 (4 bytes -> 8 elems)
-    const int64_t row = n0 + r;
-    if (row >= L.out) {
-        for (int j = 0; j < 4; j++) Bs[r][sb * 16 + h * 4 + j] = 0.0f, Bs[r][sb * 16 + h * 4 + j + 8] = 0.0f;
+    for (int i = tid; i < 64 * 32; i += 128) {
+        const int r = i >> 5, c = i & 31;
+        As[c][r] = (m0 + r < nb && k0 + c < in) ? x[(m0 + r) * in + k0 + c] : 0.0f;
+    }
+}
+
+// Loads a 32x32 F32 tile of W into transposed Bs[32][36] (float4 coalesced when in % 4 == 0)
+__device__ __forceinline__ void load_w_f32(const Linear& L, int64_t n0, int64_t k0, int tid, float (&Bs)[32][36]) {
+    const auto* wf = static_cast<const float*>(L.w);
+    if ((L.in & 3) == 0 && k0 + 32 <= L.in) {
+#pragma unroll
+        for (int q = 0; q < 2; q++) {
+            const int idx = tid + q * 128, r = idx >> 3, c = (idx & 7) << 2;
+            const float4 v = n0 + r < L.out ? *reinterpret_cast<const float4*>(wf + (n0 + r) * L.in + k0 + c)
+                                            : make_float4(0, 0, 0, 0);
+            Bs[c + 0][r] = v.x, Bs[c + 1][r] = v.y, Bs[c + 2][r] = v.z, Bs[c + 3][r] = v.w;
+        }
         return;
     }
+    for (int i = tid; i < 32 * 32; i += 128) {
+        const int r = i >> 5, c = i & 31;
+        Bs[c][r] = (n0 + r < L.out && k0 + c < L.in) ? wf[(n0 + r) * L.in + k0 + c] : 0.0f;
+    }
+}
+
+// Loads a 32x32 NVFP4 tile of W into transposed Bs[32][36] (128 threads = 32 rows x 2 sub-blocks x 2 halves)
+__device__ __forceinline__ void load_w_nvfp4(const Linear& L, int64_t n0, int64_t k0, int tid, float (&Bs)[32][36]) {
+    const int r = tid >> 2, g = tid & 3, sb_loc = g >> 1, h = g & 1;
+    const int64_t row = n0 + r;
+    const int c0 = sb_loc * 16 + h * 4;
+    if (row >= L.out) {
+        for (int j = 0; j < 4; j++) Bs[c0 + j][r] = 0.0f, Bs[c0 + j + 8][r] = 0.0f;
+        return;
+    }
+    const int sb = (int)((k0 >> 4) & 2) + sb_loc;
     const int64_t row_bytes = (L.in / 64) * 36;
     const uint8_t* blk = static_cast<const uint8_t*>(L.w) + row * row_bytes + (k0 / 64) * 36;
     const float d = lc_ue4m3_half(blk[sb]);
     const uint8_t* qs = blk + 4 + sb * 8 + h * 4;
+#pragma unroll
     for (int j = 0; j < 4; j++) {
         const uint8_t q = qs[j];
-        Bs[r][sb * 16 + h * 4 + j] = kFp4Doubled[q & 0x0F] * d;
-        Bs[r][sb * 16 + h * 4 + j + 8] = kFp4Doubled[q >> 4] * d;
+        Bs[c0 + j][r] = kFp4Doubled[q & 0x0F] * d;
+        Bs[c0 + j + 8][r] = kFp4Doubled[q >> 4] * d;
     }
 }
 
-// Tiled FP32 GEMM: Y[nb][out] = X[nb][in] * W[out][in]^T * scale + bias (optional SiLU, optional residual add).
-// Block (32, 8) computes tile BM=16 x BN=32, BK=64 -> 12.5 KB LDS.
-__global__ void __launch_bounds__(256) k_lc_linear(LinearArgs a) {
-    __shared__ float As[16][65];
-    __shared__ float Bs[32][65];
-    const int tx = threadIdx.x, ty = threadIdx.y, tid = ty * 32 + tx;
-    const int64_t n0 = (int64_t)blockIdx.x * 32, m0 = (int64_t)blockIdx.y * 16;
-    float acc0 = 0.0f, acc1 = 0.0f;
-    for (int64_t k0 = 0; k0 < a.L.in; k0 += 64) {
-        for (int i = tid; i < 16 * 64; i += 256) {
-            const int r = i >> 6, c = i & 63;
-            As[r][c] = (m0 + r < a.nb && k0 + c < a.L.in) ? a.x[(m0 + r) * a.L.in + k0 + c] : 0.0f;
+__device__ __forceinline__ void store_linear_tile(const LinearArgs& a, int64_t m0, int64_t n0,
+                                                  const float (&acc)[4][4]) {
+    const int mr = threadIdx.y * 4, nc = threadIdx.x * 4;
+    float b[4];
+#pragma unroll
+    for (int j = 0; j < 4; j++) b[j] = (a.L.bias && n0 + nc + j < a.L.out) ? a.L.bias[n0 + nc + j] : 0.0f;
+#pragma unroll
+    for (int i = 0; i < 4; i++) {
+        const int64_t row = m0 + mr + i;
+        if (row >= a.nb) continue;
+#pragma unroll
+        for (int j = 0; j < 4; j++) {
+            const int64_t col = n0 + nc + j;
+            if (col >= a.L.out) continue;
+            float v = acc[i][j] * a.L.scale + b[j];
+            if (a.silu) v = silu_f(v);
+            if (a.add_res)
+                a.y[row * a.L.out + col] += v;
+            else
+                a.y[row * a.L.out + col] = v;
         }
-        load_w_tile(a.L, n0, k0, tid, Bs);
+    }
+}
+
+// Register-tiled FP32 GEMM: Y[nb][out] = X[nb][in] * W[out][in]^T * scale + bias (optional SiLU, residual).
+// Block (8, 16) = 128 threads computes BM=64 x BN=32, BK=32 (4x4 per thread, 13.3 KB LDS): all N <= 64 lattice
+// nodes share a single read of each weight matrix (grid.y = 1).
+__global__ void __launch_bounds__(128) k_lc_linear(LinearArgs a) {
+    __shared__ __attribute__((aligned(16))) float As[32][68];
+    __shared__ __attribute__((aligned(16))) float Bs[32][36];
+    const int tx = threadIdx.x, ty = threadIdx.y, tid = ty * 8 + tx;
+    const int64_t n0 = (int64_t)blockIdx.x * 32, m0 = (int64_t)blockIdx.y * 64;
+    const int mr = ty * 4, nc = tx * 4;
+    float acc[4][4] = {};
+    for (int64_t k0 = 0; k0 < a.L.in; k0 += 32) {
+        load_x_tile(a.x, a.nb, a.L.in, m0, k0, As);
+        if (a.L.type == 0)
+            load_w_f32(a.L, n0, k0, tid, Bs);
+        else
+            load_w_nvfp4(a.L, n0, k0, tid, Bs);
         __syncthreads();
-        const int kend = (int)min<int64_t>(64, a.L.in - k0);
+        const int kend = (int)min<int64_t>(32, a.L.in - k0);
+#pragma unroll 4
         for (int k = 0; k < kend; k++) {
-            const float bv = Bs[tx][k];
-            acc0 += As[ty][k] * bv;
-            acc1 += As[ty + 8][k] * bv;
+            const float4 av = *reinterpret_cast<const float4*>(&As[k][mr]);
+            const float4 bv = *reinterpret_cast<const float4*>(&Bs[k][nc]);
+            acc[0][0] = fmaf(av.x, bv.x, acc[0][0]), acc[0][1] = fmaf(av.x, bv.y, acc[0][1]);
+            acc[0][2] = fmaf(av.x, bv.z, acc[0][2]), acc[0][3] = fmaf(av.x, bv.w, acc[0][3]);
+            acc[1][0] = fmaf(av.y, bv.x, acc[1][0]), acc[1][1] = fmaf(av.y, bv.y, acc[1][1]);
+            acc[1][2] = fmaf(av.y, bv.z, acc[1][2]), acc[1][3] = fmaf(av.y, bv.w, acc[1][3]);
+            acc[2][0] = fmaf(av.z, bv.x, acc[2][0]), acc[2][1] = fmaf(av.z, bv.y, acc[2][1]);
+            acc[2][2] = fmaf(av.z, bv.z, acc[2][2]), acc[2][3] = fmaf(av.z, bv.w, acc[2][3]);
+            acc[3][0] = fmaf(av.w, bv.x, acc[3][0]), acc[3][1] = fmaf(av.w, bv.y, acc[3][1]);
+            acc[3][2] = fmaf(av.w, bv.z, acc[3][2]), acc[3][3] = fmaf(av.w, bv.w, acc[3][3]);
         }
         __syncthreads();
     }
-    const int64_t col = n0 + tx;
-    if (col >= a.L.out) return;
-    const float bias = a.L.bias ? a.L.bias[col] : 0.0f;
-    auto store = [&](int64_t row, float acc) {
-        if (row >= a.nb) return;
-        float v = acc * a.L.scale + bias;
-        if (a.silu) v = silu_f(v);
-        if (a.add_res)
-            a.y[row * a.L.out + col] += v;
-        else
-            a.y[row * a.L.out + col] = v;
-    };
-    store(m0 + ty, acc0);
-    store(m0 + ty + 8, acc1);
+    store_linear_tile(a, m0, n0, acc);
 }
 
 // 4-stream node sum: x[s, r] += pass_states[s] + feat_out[s, r] + slot_emb[s] + rank_emb[r]
@@ -386,8 +440,8 @@ void launch_topk_feat(const TopkArgs& a, hipStream_t st) {
 }
 
 void launch_linear(const LinearArgs& a, hipStream_t st) {
-    const dim3 grid((unsigned)((a.L.out + 31) / 32), (unsigned)((a.nb + 15) / 16));
-    k_lc_linear<<<grid, dim3(32, 8), 0, st>>>(a);
+    const dim3 grid((unsigned)((a.L.out + 31) / 32), (unsigned)((a.nb + 63) / 64));
+    k_lc_linear<<<grid, dim3(8, 16), 0, st>>>(a);
 }
 
 void launch_combine(const CombineArgs& a, hipStream_t st) {

@@ -43,6 +43,11 @@ float block_scale(const Gguf& G, int l, const char* name) {
     return opt_scale(G, std::format("blk.{}.{}.scale", l, name));
 }
 
+bool bf16_wmma_ok(const TensorInfo& t) {
+    const int64_t in = (int64_t)t.dims[0], rows = (int64_t)t.elements() / in;
+    return t.type == 30 && in % 32 == 0 && rows % 16 == 0;
+}
+
 }  // namespace
 
 NemotronHProgram::DraftDims NemotronHProgram::draft_dims(const Gguf& G) {
@@ -172,24 +177,44 @@ void NemotronHProgram::draft_attention_half(const Gguf& G, const DraftDims& D, c
     const int d = dm_.d;
     const DraftBufs& B = db_;
     auto bt = [&](const char* name) -> const TensorInfo& { return block_tensor(G, l, name); };
+    const bool use_bf16 = env::integer("TONA_WIDE_DRAFT", 1) != 0;
     pb_.op(OP_NORM, {B.x, (void*)g_.upload_f32(bt("attn_norm.weight")), B.hn, B.qhn.q, B.qhn.meta}, {d}, {D.eps, 1.0f});
-    pb_.mv_begin();
-    pb_.addw(bt("attn_conv_proj.weight"), g_.upload(bt("attn_conv_proj.weight")), B.hn, &B.qhn, B.dyn);
-    pb_.mv_end("d.conv_proj");
+    const TensorInfo& cp = bt("attn_conv_proj.weight");
+    const void* w_cp = g_.upload(cp);
+    if (use_bf16 && bf16_wmma_ok(cp)) {
+        pb_.op(OP_DBF16_MV, {B.hn, (void*)w_cp, B.dyn}, {d, D.p4, 0, 0});
+    } else {
+        pb_.mv_begin();
+        pb_.addw(cp, w_cp, B.hn, &B.qhn, B.dyn);
+        pb_.mv_end("d.conv_proj");
+    }
     pb_.op(OP_DCONV, {B.hn, B.dyn, (void*)abase, B.h2, B.qh2.q, B.qh2.meta}, {d, D.group, 0, 0}, {1.0f});
-    pb_.mv_begin();
-    pb_.addw(bt("attn_q.weight"), g_.upload(bt("attn_q.weight")), B.h2, &B.qh2, B.qb);
-    pb_.addw(bt("attn_k.weight"), L.wk[l], B.h2, &B.qh2, B.kb);
-    pb_.addw(bt("attn_v.weight"), L.wv[l], B.h2, &B.qh2, B.vb);
-    pb_.mv_end("d.qkv");
+    const TensorInfo &tq = bt("attn_q.weight"), &tk = bt("attn_k.weight"), &tv = bt("attn_v.weight");
+    const void* w_q = g_.upload(tq);
+    if (use_bf16 && bf16_wmma_ok(tq) && bf16_wmma_ok(tk) && bf16_wmma_ok(tv)) {
+        pb_.op(OP_DBF16_MV, {B.h2, (void*)w_q, B.qb, (void*)L.wk[l], B.kb, (void*)L.wv[l], B.vb},
+               {d, D.qd, D.kvd, D.kvd});
+    } else {
+        pb_.mv_begin();
+        pb_.addw(tq, w_q, B.h2, &B.qh2, B.qb);
+        pb_.addw(tk, L.wk[l], B.h2, &B.qh2, B.kb);
+        pb_.addw(tv, L.wv[l], B.h2, &B.qh2, B.vb);
+        pb_.mv_end("d.qkv");
+    }
     pb_.op(OP_DQK,
            {B.qb, (void*)g_.upload_f32(bt("attn_q_norm.weight")), B.kb, B.vb, (void*)L.knorm[l], L.Kc[l], L.Vc[l],
             (void*)L.qkv_scales[l]},
            {D.nh, D.nkv, 0, D.ring, D.attn_old ? 0 : 1}, {D.eps, D.base});
     draft_attention_op(D, L, l);
-    pb_.mv_begin();
-    pb_.addw(bt("attn_output.weight"), g_.upload(bt("attn_output.weight")), B.ob, &B.qob, B.ab);
-    pb_.mv_end("d.o");
+    const TensorInfo& to = bt("attn_output.weight");
+    const void* w_o = g_.upload(to);
+    if (use_bf16 && bf16_wmma_ok(to)) {
+        pb_.op(OP_DBF16_MV, {B.ob, (void*)w_o, B.ab}, {D.qd, d, 0, 0});
+    } else {
+        pb_.mv_begin();
+        pb_.addw(to, w_o, B.ob, &B.qob, B.ab);
+        pb_.mv_end("d.o");
+    }
     const float o_scale = block_scale(G, l, "attn_output");
     pb_.op(OP_DCONV, {B.ab, B.dyn, (void*)abase, B.x, nullptr, nullptr}, {d, D.group, 1, 1}, {o_scale});
 }
@@ -217,10 +242,17 @@ void NemotronHProgram::draft_ffn_half(const Gguf& G, const DraftDims& D, int l, 
     const int d = dm_.d;
     const DraftBufs& B = db_;
     auto bt = [&](const char* name) -> const TensorInfo& { return block_tensor(G, l, name); };
+    const bool use_bf16 = env::integer("TONA_WIDE_DRAFT", 1) != 0;
     pb_.op(OP_NORM, {B.x, (void*)g_.upload_f32(bt("ffn_norm.weight")), B.hn, B.qhn.q, B.qhn.meta}, {d}, {D.eps, 1.0f});
-    pb_.mv_begin();
-    pb_.addw(bt("ffn_conv_proj.weight"), g_.upload(bt("ffn_conv_proj.weight")), B.hn, &B.qhn, B.dyn);
-    pb_.mv_end("d.conv_proj");
+    const TensorInfo& cp = bt("ffn_conv_proj.weight");
+    const void* w_cp = g_.upload(cp);
+    if (use_bf16 && bf16_wmma_ok(cp)) {
+        pb_.op(OP_DBF16_MV, {B.hn, (void*)w_cp, B.dyn}, {d, D.p4, 0, 0});
+    } else {
+        pb_.mv_begin();
+        pb_.addw(cp, w_cp, B.hn, &B.qhn, B.dyn);
+        pb_.mv_end("d.conv_proj");
+    }
     pb_.op(OP_DCONV, {B.hn, B.dyn, (void*)fbase, B.h2, B.qh2.q, B.qh2.meta}, {d, D.group, 0, 0}, {1.0f});
     pb_.mv_begin();
     pb_.addw(bt("ffn_gate.weight"), g_.upload(bt("ffn_gate.weight")), B.h2, &B.qh2, B.fg);

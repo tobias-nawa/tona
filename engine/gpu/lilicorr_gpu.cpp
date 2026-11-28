@@ -168,9 +168,11 @@ LiLiCorrGpu::LiLiCorrGpu(const Gguf& draft, const ModelBase& target, size_t& vra
     in_head_ = upload_linear(b, "lilicorr.in_head", H, p_.factor_dim, vram_bytes);
     anchor_out_head_ = upload_linear(b, "lilicorr.anchor_out_head", H, p_.factor_dim, vram_bytes);
     alloc_scratch(vram_bytes);
+    HIPCHECK(hipEventCreateWithFlags(&ev_cands_, hipEventDisableTiming));
 }
 
 LiLiCorrGpu::~LiLiCorrGpu() {
+    if (ev_cands_) (void)hipEventDestroy(ev_cands_);
     for (void* p : dev_allocs_) (void)trace::dev_free(p);
     for (void* p : host_allocs_) (void)trace::host_free(p);
 }
@@ -231,12 +233,13 @@ void LiLiCorrGpu::run(const float* d_logits, const float* d_pass_hidden, const f
                          st);
     HIPCHECK(hipMemcpyAsync(h_cands_, d_cands_, (size_t)N * sizeof(int32_t), hipMemcpyDeviceToHost, st));
     HIPCHECK(hipMemcpyAsync(h_nan_, d_nan_, sizeof(uint32_t), hipMemcpyDeviceToHost, st));
-    // Overlap pass_hidden, context, and feature MLP while candidates transfer
+    HIPCHECK(hipEventRecord(ev_cands_, st));
+    // Run pass_hidden, context, and feature MLP on GPU while CPU wakes on ev_cands_ to gather token embeddings
     lc::launch_linear({pass_hidden_proj_, d_pass_hidden, d_pass_, S}, st);
     lc::launch_linear({context_proj_, d_anchor_ctx, d_anchor_, 1}, st);
     lc::launch_linear({feat_up_, d_feats_, d_fh_, N, true, false}, st);
     lc::launch_linear({feat_down_, d_fh_, d_fout_, N}, st);
-    HIPCHECK(hipStreamSynchronize(st));
+    HIPCHECK(hipEventSynchronize(ev_cands_));
     if (*h_nan_ > 0) tona::nan::report("LiLiCorr GPU logits", *h_nan_);
 
     lookup_token_embeddings(N);

@@ -168,6 +168,7 @@ private:
     int32_t* h_cands_ = nullptr;
     uint32_t* h_nan_ = nullptr;
     float *h_tok_emb_ = nullptr, *h_scores_ = nullptr;
+    hipEvent_t ev_cands_ = nullptr;
 };
 
 }  // namespace tona::gpu
