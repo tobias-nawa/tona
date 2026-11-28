@@ -292,13 +292,14 @@ private:
     void alloc_seqs();       // registers slot 0 buffers; allocates further slots now only if !lazy_slots_
     void build_seq_progs();  // canonical patch tables, per-slot programs and multi-sequence programs
     size_t slot_vram_bytes() const { return backend::slot_vram_bytes(seq_bufs_); }
-    size_t cold_slot_vram_bytes() const { return backend::cold_slot_vram_bytes(seq_bufs_, slot_table_); }
+    size_t deferred_vram_bytes() const { return backend::deferred_vram_bytes(seq_bufs_, slot_table_); }
     size_t cold_slot_pin_bytes() const { return backend::cold_slot_pin_bytes(seq_bufs_, slot_table_, state_bytes()); }
+    size_t deferred_pin_bytes() const { return backend::deferred_pin_bytes(seq_bufs_, slot_table_, state_bytes()); }
+    void init_kv_dynamic(), ensure_kv_capacity(int s, int64_t needed_pos), shrink_slot_kv(int s);
+    void repatch_slot(int s), free_slot0_dynamic_host() noexcept;
     void make_room_for_slot(size_t need_vram);
     void activate_slot(int s);
-    void free_slot_device(int s) noexcept;
-    void free_slot_host(int s) noexcept;
-    void free_slot_storage(int s) noexcept;
+    void free_slot_device(int s) noexcept, free_slot_host(int s) noexcept, free_slot_storage(int s) noexcept;
     bool any_awaiting_commit() const;
     template <class F>
     void visit_slot_ptrs(F&& fn);

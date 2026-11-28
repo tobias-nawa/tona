@@ -175,6 +175,7 @@ void Mega::fetch_pick(int nb) {
 // One pass of the MTP head: token b at pos0 + b, h per token from hs[b] (nullptr: 0); want: logits of the last row
 void Mega::mtp_pass(const int32_t* toks, int nb, int64_t pos0, const float* const* hs, bool want, bool kv_only) {
     if (nb < 1 || nb > MEGA_BMAX || pos0 + nb > max_ctx_) throw std::runtime_error("gpu::Mega: mtp pass outside");
+    ensure_kv_capacity(cur_slot_, pos0 + nb);
     backend::HostTrace::mark("mtp_begin", nb);
     const float* h = mtp_stage_inputs(toks, nb, hs);
     mparams_host_->pos = pos0, mparams_host_->nb = nb, mparams_host_->mtp_h = h, mparams_host_->nseq = 0;
@@ -280,6 +281,7 @@ void Mega::mtp_stage_multi(const int* slots, const int32_t* toks, int k, int64_t
         if (toks[i] < 0 || toks[i] >= (int32_t)h_.vocab) throw std::runtime_error("gpu::Mega: mtp token outside");
         pos[i] = mtrk_.pos + mtrk_.nb;
         if (pos[i] + 1 > max_ctx_) throw std::runtime_error("gpu::Mega: mtp pass outside");
+        ensure_kv_capacity(slots[i], pos[i] + 1);
         dequantize_row(et.type, et.data + (int64_t)toks[i] * erb, mtp_in_host_ + i * d, d);
         HIPCHECK(hipMemcpyAsync(mtp_hin_ + i * hcd, mtp_hsrc_[slots[i]], hcd * sizeof(float), hipMemcpyDeviceToDevice,
                                 nullptr));

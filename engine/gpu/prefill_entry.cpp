@@ -214,6 +214,7 @@ void PrefillRun::run_groups(Mega& m, const PfJob& all, const std::function<void(
 void Mega::prefill(const int32_t* tokens, int n, std::vector<float>* nll) {
     vram_tick();
     if (!PrefillRun::begin(*this, tokens, n)) return;
+    ensure_kv_capacity(cur_slot_, pos_ + n);
     if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
     // Context of the drafter: the last dswa positions of the prompt (the window of its attention)
     const int64_t end = pos_ + n;

@@ -182,6 +182,7 @@ const float* Mega::forward(const int32_t* tokens, int nb) {
     if (nb < 1 || nb > MEGA_BMAX) throw std::runtime_error(std::format("gpu::Mega: {} tokens per pass", nb));
     if (awaiting_commit_) throw std::runtime_error("gpu::Mega: forward without commit of the previous pass");
     if (pos_ + nb > max_ctx_) throw std::runtime_error("gpu::Mega: context full");
+    ensure_kv_capacity(cur_slot_, pos_ + nb);
     vram_tick();
     check_slots_fit(nb);
     batch_.assign(tokens, tokens + nb);
@@ -289,6 +290,7 @@ void Mega::stage_multi(const int* slots, const int* n, int k, const int32_t* tok
         use_slot(slots[i]);
         if (awaiting_commit_) throw std::runtime_error("gpu::Mega: forward without commit of the previous pass");
         if (pos_ + n[i] > max_ctx_) throw std::runtime_error("gpu::Mega: context full");
+        ensure_kv_capacity(slots[i], pos_ + n[i]);
         std::vector<int32_t> hist(tokens_.end() - std::min<size_t>(tokens_.size(), ng), tokens_.end());
         const size_t s0 = hist.size();
         hist.insert(hist.end(), tok + b0, tok + b0 + n[i]);

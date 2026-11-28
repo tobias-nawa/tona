@@ -43,23 +43,89 @@ uint8_t* ProgramBuilder::alloc_kv(size_t bytes, bool host) {
     return static_cast<uint8_t*>(dptr);
 }
 
+void ProgramBuilder::alloc_kv_host_buf(const backend::KvBufGeo& geo, uint8_t*& dev, uint8_t*& host) {
+    const size_t max_bytes = geo.bytes_for_cells(geo.max_cells);
+    const int64_t init_cells = g_.kv_stepped_ ? backend::kv_step_init(geo.max_cells, g_.kv_step_init_) : geo.max_cells;
+    const size_t init_bytes = geo.bytes_for_cells(init_cells);
+    const bool stepped = g_.kv_stepped_ && init_cells < geo.max_cells;
+    void* h = nullptr;
+    HIPCHECK(trace::host_malloc(&h, init_bytes + 64, hipHostMallocMapped | hipHostMallocNonCoherent));
+    if (!stepped) {
+        std::memset(h, 0, init_bytes + 64);
+        g_.pin_allocs_.push_back(h);
+    }
+    void* dptr = nullptr;
+    const hipError_t e = hipHostGetDevicePointer(&dptr, h, 0);
+    if (e != hipSuccess) {
+        if (stepped) (void)trace::host_free(h);
+        HIPCHECK(e);
+    }
+    dev = static_cast<uint8_t*>(dptr);
+    host = static_cast<uint8_t*>(h);
+    SeqBuf b;
+    b.dev[0] = dev;
+    b.host[0] = host;
+    b.bytes = max_bytes;
+    b.init_bytes = init_bytes;
+    b.cur_bytes[0] = init_bytes;
+    b.cap_cells[0] = init_cells;
+    b.geo = geo;
+    b.kind = stepped ? backend::SlotBufKind::SteppedHost : backend::SlotBufKind::Fixed;
+    g_.seq_bufs_.push_back(b);
+}
+
+uint8_t* ProgramBuilder::alloc_kv_vram_buf(const backend::KvBufGeo& geo) {
+    const size_t max_bytes = geo.bytes_for_cells(geo.max_cells);
+    const int id = g_.kv_vmm_.alloc_region(max_bytes);
+    if (id >= 0) {
+        uint8_t* dev = g_.kv_vmm_.base(id);
+        const int64_t init_pos = backend::kv_step_init(g_.max_ctx_, g_.kv_step_init_);
+        const size_t init_raw = geo.bytes_for_cells(geo.cells_for_pos(init_pos));
+        const size_t init_gran =
+            init_raw > 0 ? g_.kv_vmm_.round_up(init_raw + KvVmmArena::kReadPad) : g_.kv_vmm_.granule();
+        SeqBuf b;
+        b.dev[0] = dev;
+        b.bytes = max_bytes;
+        b.init_bytes = std::min(max_bytes, init_gran);
+        b.cur_bytes[0] = 0;
+        b.vmm_id[0] = id;
+        b.geo = geo;
+        b.kind = backend::SlotBufKind::VmmDevice;
+        g_.seq_bufs_.push_back(b);
+        return dev;
+    }
+    uint8_t* dev = reinterpret_cast<uint8_t*>(g_.alloc(max_bytes / sizeof(float) + 16));
+    g_.seq_buf(dev, max_bytes);
+    return dev;
+}
+
 KvBuf ProgramBuilder::kv_buffer(int64_t hot) {
-    const size_t row = (size_t)g_.kv_row_, cells = (size_t)g_.max_ctx_;
+    const size_t row = (size_t)g_.kv_row_;
+    const int64_t cells = g_.max_ctx_;
     KvBuf k;
-    if (hot > 0 && hot < (int64_t)cells) {
+    if (hot > 0 && hot < cells) {
         k.hot = hot;
-        k.kv = alloc_kv((size_t)hot * row, false);
-        k.cold = alloc_kv((cells - (size_t)hot) * row, true);
-        g_.kv_hptr_.push_back(static_cast<uint8_t*>(g_.pin_allocs_.back()));
-        g_.seq_buf(k.kv, (size_t)hot * row);
-        g_.seq_buf(k.cold, (cells - (size_t)hot) * row, g_.kv_hptr_.back());
+        k.kv = alloc_kv_vram_buf({row, hot, 0, 1, 0});
+        uint8_t* cold_host = nullptr;
+        alloc_kv_host_buf({row, cells - hot, hot, 1, 0}, k.cold, cold_host);
+        g_.kv_hptr_.push_back(cold_host);
         return k;
     }
     const bool host = hot <= 0;
-    k.kv = alloc_kv(cells * row, host);
-    if (g_.kv_host_) g_.kv_hptr_.push_back(host ? static_cast<uint8_t*>(g_.pin_allocs_.back()) : nullptr);
-    g_.seq_buf(k.kv, cells * row, host ? g_.kv_hptr_.back() : nullptr);
+    if (host) {
+        uint8_t* h = nullptr;
+        alloc_kv_host_buf({row, cells, 0, 1, 0}, k.kv, h);
+        if (g_.kv_host_) g_.kv_hptr_.push_back(h);
+        return k;
+    }
+    k.kv = alloc_kv_vram_buf({row, cells, 0, 1, 0});
+    if (g_.kv_host_) g_.kv_hptr_.push_back(nullptr);
     return k;
+}
+
+float* ProgramBuilder::alloc_idx_pool(int64_t max_ctx, int blk, int idim) {
+    const backend::KvBufGeo geo{(size_t)idim * sizeof(float), max_ctx / blk + 1, 0, blk, 1};
+    return reinterpret_cast<float*>(alloc_kv_vram_buf(geo));
 }
 
 // Device buffer with the contents of src (zeros without src), counted as VRAM of the engine
