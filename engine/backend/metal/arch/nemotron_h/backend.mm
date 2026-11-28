@@ -1,7 +1,8 @@
 // The Backend of nemotron_h_moe (Bolt) on Metal: passes of up to BMAX tokens, TONA_SEQS slots, save points and
-// stashes, prefill in chunks. Bolt has no MTP layer; DFlash is not supported (both throw or report none, as the
+// stashes, prefill in chunks, and DFlash + LiLiCorr speculative drafting. Bolt has no MTP layer (throws, as the
 // interface allows, docs/backends/README.md#interface-contract). The structure follows arch/qwen35moe/backend.mm.
 #include <algorithm>
+#include <cstring>
 #include <stdexcept>
 #include <string>
 
@@ -9,6 +10,7 @@
 #include "backend/host_logits.h"
 #include "backend/metal/arch/nemotron_h/runner.h"
 #include "backend/metal/metal.h"
+#include "backend/metal/pass.h"
 
 namespace tona::metal {
 
@@ -29,19 +31,39 @@ std::string device_name(id<MTLDevice> dev) {
 int seqs_from_env() { return (int)std::clamp<int64_t>(env::integer("TONA_SEQS", 1), 1, backend::SMAX); }
 int chunk_from_env() { return (int)std::clamp<int64_t>(env::integer("TONA_PREFILL_CHUNK", 2048) / 32 * 32, 0, 4096); }
 
+nh::RunnerCfg runner_cfg(const backend::CreateOptions& o) {
+    return {o.max_ctx, seqs_from_env(), chunk_from_env(), o.drafter, o.feat_layers};
+}
+
+// Pass costs of Bolt 74B-A9B on the M1 Max at 3,500-token depth with mvm_NVFP4, medians of 3 rounds
+// (tona-bench, research/measurements/2026-11-28-mac-bolt-lilicorr.md); dflash_drf is the single-CB DFlash + GPU
+// LiLiCorr time (14.5 ms, or 235 ms with TONA_LILICORR_CPU=1).
+const backend::PassCosts& bolt_pass_costs() {
+    static const backend::PassCosts c = [] {
+        const double ms[backend::BMAX + 1] = {0, 48.3, 63.2, 86.2, 89.3, 102.1, 117.4, 130.6, 142.6};
+        backend::PassCosts p;
+        std::copy(ms, ms + backend::BMAX + 1, p.pass);
+        std::copy(ms, ms + backend::BMAX + 1, p.multi);
+        std::copy(ms, ms + backend::BMAX + 1, p.dflash_pass);
+        p.dflash_drf = env::flag("TONA_LILICORR_CPU") ? 235.0 : 14.5;
+        const char* v = env::text("TONA_METAL_SERIAL_MULTI");
+        p.serial_multi = (!v || !*v || std::strcmp(v, "auto") == 0) ? !batch_multi_from_env()
+                                                                    : env::integer("TONA_METAL_SERIAL_MULTI", 1) != 0;
+        return p;
+    }();
+    return c;
+}
+
 class NemotronHBackend final : public backend::Backend {
 public:
     NemotronHBackend(const NemotronHMoeModel& m, const backend::CreateOptions& o)
-        : w_(dev_, m.gguf()),
-          run_(dev_, w_, m, o.max_ctx, seqs_from_env(), chunk_from_env()),
-          max_ctx_(o.max_ctx),
-          vocab_(m.hp().vocab) {
-        if (o.drafter || !o.feat_layers.empty()) unsupported("the DFlash drafter");
+        : w_(dev_, m.gguf()), run_(dev_, w_, m, runner_cfg(o)), max_ctx_(o.max_ctx), vocab_(m.hp().vocab) {
         if (o.mtp) unsupported("an MTP head file");
         dev_.keepalive_reads(w_.buffers());
         info_.name = device_name(dev_.dev());
         info_.vram_bytes = w_.mapped_bytes() + dev_.allocated();
-        info_.kv_bytes = run_.seqs() * (3 * run_.layout().recurrent + max_ctx_ * run_.layout().kv_row());
+        info_.kv_bytes =
+            run_.seqs() * (3 * run_.layout().recurrent + max_ctx_ * run_.layout().kv_row() + 2 * run_.dring_bytes());
     }
 
     backend::Info info() const override { return info_; }
@@ -89,16 +111,27 @@ public:
     void unstash(const backend::HostSnap& s) override { run_.unstash(s); }
     bool snap_fits(const backend::HostSnap& s) const override { return run_.snap_fits(s); }
     size_t state_bytes() const override { return run_.layout().recurrent + 4; }
-    size_t dring_bytes() const override { return 0; }
+    size_t dring_bytes() const override { return run_.dring_bytes(); }
     size_t kv_row_bytes() const override { return run_.layout().kv_row(); }
 
     int seqs() const override { return run_.seqs(); }
     int slot() const override { return run_.slot(); }
     void use_slot(int s) override { run_.use(s); }
 
-    void draft(int, const float*, int) override { unsupported("the DFlash drafter"); }
-    const float* draft_logits() const override { return nullptr; }
-    const float* draft_gate() const override { return nullptr; }
+    void draft(int m, const float* emb, int nb) override { run_.draft(m, emb, nb); }
+    const float* draft_logits() const override { return run_.draft_logits(); }
+    const float* draft_gate() const override { return run_.draft_gate(); }
+    const float* draft_hidden() const override { return run_.draft_hidden(); }
+    const float* draft_anchor() const override { return run_.draft_anchor(); }
+    bool draft_lilicorr_result(std::vector<int32_t>& tokens, std::vector<float>& probs) const override {
+        const int32_t* t = run_.draft_tokens();
+        const float* p = run_.draft_probs();
+        if (!t || !p) return false;
+        tokens.assign(t, t + run_.draft_picks());
+        probs.assign(p, p + run_.draft_picks());
+        return true;
+    }
+    const backend::PassCosts* pass_costs() const override { return &bolt_pass_costs(); }
     bool has_mtp() const override { return false; }
     backend::MtpPick mtp_fill(int32_t) override { unsupported("the MTP layer"); }
     backend::MtpPick mtp_step(int32_t) override { unsupported("the MTP layer"); }

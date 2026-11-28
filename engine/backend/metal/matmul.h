@@ -18,6 +18,7 @@ struct MvConfig {
     uint32_t mvg_split = 0;  // slots per threadgroup row of a grouped expert (0: one row)
     uint32_t vocab = 0;      // rows of the LM head (no MMA for it)
     uint32_t n_used = 0;     // experts per token (the GEMM grid of the routed experts)
+    uint32_t mma_min_rows = 2048;
 };
 
 // Routed experts of a mat-vec: one slot per chosen expert (expert ids[s]), slot s reads input s / xdiv

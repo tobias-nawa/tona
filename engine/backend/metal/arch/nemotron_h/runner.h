@@ -5,15 +5,25 @@
 #include <vector>
 
 #include "backend/backend.h"
+#include "backend/metal/arch/nemotron_h/dflash.h"
+#include "backend/metal/arch/nemotron_h/lilicorr.h"
 #include "backend/metal/arch/nemotron_h/pass.h"
 
 namespace tona::metal::nh {
 
 struct Slot {
     State st;
+    DFlashSlot dflash;
     std::vector<int32_t> tokens, pass, snap_tokens;  // accepted, of the pass awaiting commit, of the save point
     int64_t pos = 0, snap_pos = 0;
     bool snap = false;
+};
+
+struct RunnerCfg {
+    int64_t max_ctx = 0;
+    int seqs = 1, chunk = 2048;
+    const Gguf* drafter = nullptr;
+    std::vector<int64_t> feat_layers;
 };
 
 // Bytes of one slot's layout, for stashes
@@ -26,10 +36,20 @@ struct Layout {
 
 class Runner {
 public:
-    Runner(Device& dev, Weights& w, const NemotronHMoeModel& m, int64_t max_ctx, int seqs, int chunk);
+    Runner(Device& dev, Weights& w, const NemotronHMoeModel& m, const RunnerCfg& cfg);
     const float* forward(const int* slots, const int* n, int k, const int32_t* tok, bool backup);
     void commit(int m);
     void prefill(const int32_t* tok, int n, std::vector<float>* nll);
+    void draft(int m, const float* emb, int nb);
+    bool has_dflash() const { return dflash_ != nullptr; }
+    const float* draft_logits() const { return dflash_ ? dflash_->logits() : nullptr; }
+    const float* draft_gate() const { return dflash_ ? dflash_->gate() : nullptr; }
+    const float* draft_hidden() const { return dflash_ ? dflash_->hidden() : nullptr; }
+    const float* draft_anchor() const;
+    const int32_t* draft_tokens() const { return lc_valid_ && lilicorr_ ? lilicorr_->tokens() : nullptr; }
+    const float* draft_probs() const { return lc_valid_ && lilicorr_ ? lilicorr_->probs() : nullptr; }
+    int draft_picks() const { return dflash_ ? dflash_->block_size() - 1 : 0; }
+    size_t dring_bytes() const { return dflash_ ? dflash_->dring_bytes() : 0; }
     int chunk() const { return chunk_; }
     void reset();
     void save_state();
@@ -49,12 +69,18 @@ public:
     uint64_t router_nans() const { return nans_; }
 
 private:
+    struct PrefillChunk {
+        const int32_t* tok = nullptr;
+        int nb = 0;
+        std::vector<float>* nll = nullptr;
+        size_t at = 0;
+        int64_t total = 0, win0 = 0;
+    };
     void run(Slot& s, const int32_t* tok, int nb, const Buf& logits, bool backup);
     void run_batch(const int* slots, const int* n, int k, const int32_t* tok, bool backup);
-    void prefill_chunk(Slot& s, const int32_t* tok, int nb, std::vector<float>* nll, size_t at, int64_t total);
+    void prefill_chunk(Slot& s, const PrefillChunk& c);
     void by_layer(State& st, const PassIn& in);
     void nll_of(const int32_t* next, int t0, int n, float* out);
-    void copy(const Recurrent& from, Recurrent& to);
     void check_idle(const char* what) const;
 
     Device& dev_;
@@ -64,10 +90,14 @@ private:
     uint32_t vocab_;
     int chunk_;
     Buf logits_, head_;
+    std::unique_ptr<DFlashPass> dflash_;
+    std::unique_ptr<LiLiCorrPass> lilicorr_;
     std::vector<std::unique_ptr<Slot>> slots_;
     int cur_ = 0;
     uint64_t nans_ = 0;
-    bool batch_multi_ = true;  // TONA_METAL_BATCH_MULTI (backend/metal/pass.h)
+    bool batch_multi_ = true;    // TONA_METAL_BATCH_MULTI (backend/metal/pass.h)
+    bool lilicorr_cpu_ = false;  // TONA_LILICORR_CPU=1: fall back to CPU LiLiCorr scorer
+    bool lc_valid_ = false;
 };
 
 }  // namespace tona::metal::nh
