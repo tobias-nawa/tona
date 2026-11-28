@@ -42,28 +42,33 @@ ninja -C work/build/cuda tona-check tona-server tona-bolt-bench
   per-`(slot, nb)` CUDA Graph.
 - Offload path (`slots_per_layer < n_expert`, planned by `plan.h` honoring `TONA_VRAM_GB`, `TONA_RAM_GB`,
   `TONA_VRAM_RESERVE_MB`, and optional `TONA_EXPERT_SLOTS`) holds dense weights, KV cache, and an LRU expert slot
-  arena in VRAM, pins all experts in host RAM when budget allows (`backend/budget.h`), computes cache misses on the CPU
-  with `tona::cpu::experts_ffn_fix` (bit-exact AVX2 / AVX-512) overlapped with GPU hits and shared experts, combines
-  both sides in fixed-point `int64_t` (`det::to_fix` / `det::from_fix`) for placement-invariant bit-identity, and
-  promotes up to `TONA_CUDA_FILL_K` (default `2`) missed experts per layer asynchronously on a non-blocking copy
-  stream.
+  arena in VRAM, pins all experts (plus zero-copy `cudaHostAllocMapped` `tok_embd_` when `TONA_CUDA_HOST_EMBD=1`,
+  default on) in host RAM when budget allows (`backend/budget.h`), computes cache misses on the CPU with
+  `tona::cpu::experts_ffn_fix` (bit-exact AVX2 / AVX-512) overlapped with GPU hits and shared experts, combines both
+  sides in fixed-point `int64_t` (`det::to_fix` / `det::from_fix`) for placement-invariant bit-identity, and promotes
+  up to `TONA_CUDA_FILL_K` (default `2`, boosted to `8` for empty slots) missed experts per layer asynchronously on a
+  non-blocking copy stream.
 - Small 1D norm, bias, decay, and depthwise conv1d tensors are dequantized to f32 once at load time.
 - Per-slot sequence state (`TONA_SEQS` slots, 1 to `SMAX`, default 1): DeltaNet state and conv1d window stored three
   times (`live`, `backup` for `commit(m < nb)`, `saved` for `save_state`/`load_state`); F16 KV cache stored once per
-  gated-attention layer for `max_ctx` positions.
+  gated-attention layer for `max_ctx` positions. Decode GQA uses fixed `kAttnSplits = 64` splits with F16 `TileC = 16`
+  shared tiles (`kernels/attn.h`) for high GDDR7 bandwidth and width bit-identity.
 - Embedded MTP speculative drafter (`mtp.h`, `mtp.cu`, `kernels/mtp_ops.h`): enabled automatically when the model carries
   an embedded MTP layer (`TONA_CUDA_MTP=0` to disable). Uploads the MTP layer and a truncated LM head copied in VRAM from
   `output.weight` (`backend::MtpVocabMap`, `MtpList::Wide` 41,500 static rows + `TONA_MTP_DYN=8192` dynamic ring rows, or
   `TONA_MTP_VOCAB=full`), runs chained single-token draft steps via per-slot CUDA Graphs, and exposes calibrated
   `pass_costs()` (`cuda_pass_costs_qwen35`) so the shared `Generator` picks the optimal draft depth.
-- Chunked Tensor-Core prefill (`prefill.h`, `prefill.cu`, `prefill_moe.cu`, `cublaslt.h`, `kernels/prefill_ops.h`):
-  dynamically loads `libcublasLt.so` at runtime (`dlopen`, no `cublasLt.h` build dependency) and prefills prompts of at
-  least `TONA_CUDA_PREFILL_MIN` tokens (default `64`) in chunks of `choose_prefill_chunk()` (default `2048` when usable
-  VRAM >= 12 GiB, `512` otherwise; override with `TONA_CUDA_PREFILL_CHUNK`). Dense projections and MoE expert GEMMs run
-  in FP16 input with FP32 accumulation (`CUBLAS_COMPUTE_32F`, `TONA_CUDA_PREFILL_FP16_ACC=1` opt-in diagnostic only);
-  missing offloaded experts stream from pinned host RAM in double-buffered batches of 8 over `copy_stream_` overlapped
-  with GPU dequant + GEMM, and MoE outputs accumulate in `int64_t` fixed-point for placement-invariant bit-identity.
-  MTP prompt KV rows are prefilled in batched Tensor-Core GEMMs (`run_mtp_kv_batch`) rather than 8-token decode loops.
+- Chunked Tensor-Core prefill (`prefill.h`, `prefill.cu`, `prefill_moe.cu`, `cublaslt.h`, `kernels/prefill_ops.h`,
+  `kernels/flash_attn_tc.h`): dynamically loads `libcublasLt.so` at runtime (`dlopen`, no `cublasLt.h` build dependency)
+  and prefills prompts of at least `TONA_CUDA_PREFILL_MIN` tokens (default `64`) in chunks of `choose_prefill_chunk()`
+  (default `2048` when usable VRAM >= 12 GiB, `512` otherwise; override with `TONA_CUDA_PREFILL_CHUNK`). Dense
+  projections and MoE expert GEMMs run in FP16 input with FP32 accumulation (`CUBLAS_COMPUTE_32F`,
+  `TONA_CUDA_PREFILL_FP16_ACC=1` opt-in diagnostic only); GQA prefill runs Tensor-Core FlashAttention-2
+  (`k_gqa_prefill_tc_256`, `mma.sync.aligned.m16n8k16`, 48 KiB swizzled shared memory, `TONA_CUDA_FLASH_TC=1` default);
+  in offloaded mode the aliased `~234 MiB` prefill workspace borrows the tail layer(s) of the VRAM expert arena
+  (`Weights::borrow_arena_`, zero static pool during decode, cleanly evicted via `OffloadEngine::evict_tail_layers`);
+  missing experts stream in double-buffered batches of 8 over `copy_stream_` with `int64_t` fixed-point MoE
+  accumulation; MTP prompt KV rows are prefilled in batched Tensor-Core GEMMs (`run_mtp_kv_batch`).
 
 ## Checks that must pass before a change here
 
