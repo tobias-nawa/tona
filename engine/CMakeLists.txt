@@ -410,6 +410,8 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
     set_source_files_properties(${TONA_SERVER_SOURCES} PROPERTIES LANGUAGE HIP)
     target_link_libraries(tona-server PRIVATE tona_gpu tona_cpu tona_chat_lib tona_backend)
     tona_openmp_for_pragmas(tona-server)
+    tona_openmp_for_pragmas(test_lilicorr)
+    target_link_options(test_lilicorr PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
     target_compile_definitions(tona-server PRIVATE TONA_HAVE_REFERENCE=1)
     # The same backend check as on macOS, here against the reference: its output is the golden file other backends
     # compare with where cpu/ref has no counterpart (the MTP head)

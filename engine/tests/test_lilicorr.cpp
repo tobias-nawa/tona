@@ -130,7 +130,7 @@ void test_attention_bias_layout(const tona::test::TempDir& dir) {
                        .lilicorr()
                        ->evaluate(logits.data(), hidden.data(), anchor.data());
     // Transposed index [k=0, q=1, h=0] = +30 instead: node 0 is unaffected, node 1 pulls +1 from node 0
-    ov["lilicorr.attention_bias.bias"].assign(4 * 4 * 2, 0.0f);
+    ov["lilicorr.attention_bias.bias"].assign(size_t(4) * 4 * 2, 0.0f);
     ov["lilicorr.attention_bias.bias"][0 + 1 * 4 + 0 * 16] = 30.0f;
     const auto b = tona::ref::DFlash(tona::Gguf(write_draft(dir, "lc_bias_b.gguf", c, ov)), *base)
                        .lilicorr()

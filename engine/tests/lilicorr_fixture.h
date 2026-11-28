@@ -66,6 +66,7 @@ inline std::string write_tiny_bolt(const TempDir& dir, const std::string& file, 
            {"blk.1.attn_output.weight", {D, D}}};
 
     std::vector<std::string> toks;
+    toks.reserve(VOCAB);
     std::vector<int32_t> ttypes(VOCAB, 1);
     for (uint64_t i = 0; i < VOCAB; i++) toks.push_back("t" + std::to_string(i));
     toks[11] = "<|im_end|>", ttypes[11] = 3;
@@ -130,7 +131,9 @@ inline void add_linear(Spec& s, const std::string& p, uint64_t in, uint64_t out,
 }
 
 inline void add_backbone_spec(Spec& s, const DraftCfg& c) {
-    const uint64_t P = 4 * (c.d / c.group), qd = c.n_head * c.hd, kvd = c.n_kv * c.hd;
+    const uint64_t P = uint64_t(4) * (c.d / c.group);
+    const uint64_t qd = uint64_t(c.n_head) * c.hd;
+    const uint64_t kvd = uint64_t(c.n_kv) * c.hd;
     s.push_back({"fc.weight", {c.target_layers.size() * c.d, c.d}});
     if (c.with_scales) s.push_back({"fc.scale", {1}});
     s.push_back({"enc.output_norm.weight", {c.d}});
