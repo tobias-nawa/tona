@@ -16,6 +16,7 @@ namespace {
 }  // namespace
 
 bool expert_type_supported(uint32_t) { unsupported("expert_type_supported"); }
+bool has_avx512_experts() { return false; }
 int64_t row_bytes(uint32_t, int64_t) { unsupported("row_bytes"); }
 int expert_threads() { unsupported("expert_threads"); }
 void quantize_q8(const float*, int64_t, int8_t*, Q8Meta*) { unsupported("quantize_q8"); }

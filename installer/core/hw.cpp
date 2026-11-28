@@ -27,6 +27,7 @@ using parse::num;
 std::string gpu_name(uint32_t vendor, uint32_t device) {
     if (vendor == 0x1002 && device == 0x7590) return "Radeon RX 9060 XT";
     if (vendor == 0x1002 && device == 0x7550) return "Radeon RX 9070 / 9070 XT";
+    if (vendor == 0x1002 && device == 0x7551) return "Radeon AI PRO R9700";
     return {};
 }
 
@@ -59,6 +60,7 @@ void detect_cpu_and_memory(Hardware& h) {
     h.cores = (int)num(field(cpu, "cpu cores", ':'));
     h.threads = (int)std::thread::hardware_concurrency();
     const std::string flags = field(cpu, "flags", ':');
+    h.avx2 = parse::has_flag(flags, "avx2");
     h.avx512 = parse::has_flag(flags, "avx512f");
     h.avx512_vnni = parse::has_flag(flags, "avx512_vnni");
     const std::string mem = read_file("/proc/meminfo");

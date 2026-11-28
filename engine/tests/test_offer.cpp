@@ -43,6 +43,15 @@ void test_offers() {
     expect(offer_for("coding", "no-such-class") == nullptr, "unknown class has no offer");
     const HwClass* hw = find_hw_class(kClass);
     expect(hw && hw->measured, "the reference class is measured");
+    constexpr const char* kClass32 = "pc-16gb-vram-32gb-ram";
+    const HwClass* hw32 = find_hw_class(kClass32);
+    expect(hw32 && hw32->measured, "the 32 GB RAM PC class is measured (emulated on the reference)");
+    const Offer* coding32 = offer_for("coding", kClass32);
+    expect(coding32 && coding32->recommended == "coder-iq1_m" && coding32->alternative == "ornith-1.5-35b-a3b",
+           "32 GB coding offers Coder and Ornith");
+    const Offer* knowledge32 = offer_for("knowledge", kClass32);
+    expect(knowledge32 && knowledge32->recommended == "nemotron-bolt-74b-a9b-24gb" && knowledge32->alternative.empty(),
+           "32 GB knowledge offers Bolt");
     for (const Offer& o : offers()) {
         expect(model_card(o.recommended) != nullptr, "the recommended model has a card");
         expect(o.alternative.empty() || (o.alternative != o.recommended && model_card(o.alternative)),

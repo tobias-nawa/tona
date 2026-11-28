@@ -1,0 +1,159 @@
+// Unit test of the portable AVX2 CPU expert path across all 9 supported quant formats, gated and ungated FFNs,
+// verified against dequantize_row and (on AVX-512 CPUs) bit-for-bit against the AVX-512 path. No model, no GPU.
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <exception>
+#include <random>
+#include <vector>
+
+#include "cpu/experts.h"
+#include "model/gguf.h"
+#include "model/quant.h"
+
+#if defined(__x86_64__) && !defined(_MSC_VER)
+#include "cpu/experts_internal.h"
+#endif
+
+namespace {
+
+int fails = 0;
+void expect(bool ok, const char* what) {
+    if (!ok) std::fprintf(stderr, "FAIL: %s\n", what), fails++;
+}
+
+#if defined(__x86_64__) && !defined(_MSC_VER)
+
+void set_fp16(uint8_t* p, float v) {
+    const uint16_t h = tona::fp32_to_fp16(v);
+    std::memcpy(p, &h, 2);
+}
+
+// Fill random valid blocks for type so scales are finite and non-NaN
+std::vector<uint8_t> random_weights(std::mt19937& gen, uint32_t type, int64_t rows, int64_t in) {
+    const int64_t rb = tona::cpu::row_bytes(type, in);
+    const tona::GgmlTypeInfo* ti = tona::ggml_type_info(type);
+    std::vector<uint8_t> w(static_cast<size_t>(rows * rb));
+    for (uint8_t& b : w) b = static_cast<uint8_t>(gen());
+    auto scale = [&] { return 0.002f + 0.0005f * static_cast<float>(gen() % 40); };
+    for (size_t off = 0; off < w.size(); off += ti->block_bytes) {
+        if (type == 12) {
+            set_fp16(&w[off], scale());
+            set_fp16(&w[off + 2], scale());
+        } else if (type == 14) {
+            set_fp16(&w[off + 208], scale());
+        } else {
+            set_fp16(&w[off], scale());
+        }
+    }
+    return w;
+}
+
+void check_format(std::mt19937& gen, uint32_t type, int64_t in) {
+    constexpr int NB = 4;
+    const int64_t out = 19, rb = tona::cpu::row_bytes(type, in);
+    const std::vector<uint8_t> w = random_weights(gen, type, out, in);
+    std::normal_distribution<float> dist(0.0f, 1.0f);
+    std::vector<float> xf(static_cast<size_t>(NB * in)), dq(static_cast<size_t>(NB * in));
+    for (float& v : xf) v = dist(gen);
+    std::vector<int8_t> xq(static_cast<size_t>(NB * in));
+    std::vector<tona::cpu::Q8Meta> xm(static_cast<size_t>(NB * in / 32));
+    for (int b = 0; b < NB; b++) tona::cpu::quantize_q8(&xf[b * in], in, &xq[b * in], &xm[b * in / 32]);
+    for (int64_t i = 0; i < NB * in; i++) dq[i] = xq[i] * xm[i / 32].d;
+
+    std::vector<float> row(static_cast<size_t>(in));
+    for (uint32_t mask : {0b1111u, 0b1011u, 0b0001u}) {
+        std::vector<float> y2(static_cast<size_t>(NB * out), -7.0f), y5(static_cast<size_t>(NB * out), -7.0f);
+        const tona::cpu::MatvecArgs a2{type,      w.data(), rb, in,   2,         out - 1, xq.data(),
+                                       xm.data(), in,       NB, mask, y2.data(), out};
+        tona::cpu::detail::avx2::matvec_q8(a2);
+        if (tona::cpu::has_avx512_experts()) {
+            tona::cpu::MatvecArgs a5 = a2;
+            a5.y = y5.data();
+            tona::cpu::detail::avx512::matvec_q8(a5);
+            expect(std::memcmp(y2.data(), y5.data(), y2.size() * sizeof(float)) == 0,
+                   "AVX2 matvec_q8 is bit-identical to AVX-512");
+        }
+        double worst = 0;
+        for (int64_t r = 2; r < out - 1; r++) {
+            tona::dequantize_row(type, w.data() + r * rb, row.data(), in);
+            for (int b = 0; b < NB; b++) {
+                if (!(mask >> b & 1)) continue;
+                double ref = 0, mag = 0;
+                for (int64_t i = 0; i < in; i++)
+                    ref += static_cast<double>(row[i]) * dq[b * in + i],
+                        mag += std::fabs(static_cast<double>(row[i]) * dq[b * in + i]);
+                worst = std::max(worst, std::fabs(y2[b * out + r] - ref) / std::max(mag, 1e-20));
+            }
+        }
+        expect(worst < 1e-5, "AVX2 matvec_q8 matches dequantize_row reference");
+    }
+}
+
+void check_ffn_bitexact(std::mt19937& gen, bool gated) {
+    constexpr int NB = 4, NE = 3;
+    const int64_t d = 256, ff = 256;
+    const uint32_t t_up = gated ? 12u : 16u, t_dn = gated ? 14u : 16u;
+    std::vector<std::vector<uint8_t>> wg, wu, wd;
+    std::vector<tona::cpu::ExpertW> E;
+    for (int e = 0; e < NE; e++) {
+        if (gated) wg.push_back(random_weights(gen, t_up, ff, d));
+        wu.push_back(random_weights(gen, t_up, ff, d));
+        wd.push_back(random_weights(gen, t_dn, d, ff));
+        E.push_back(
+            {gated ? t_up : 0u, t_up, t_dn, gated ? wg.back().data() : nullptr, wu.back().data(), wd.back().data()});
+    }
+    std::normal_distribution<float> dist(0.0f, 1.0f);
+    std::vector<float> xf(static_cast<size_t>(NB * d)), wgt(static_cast<size_t>(NB * NE), 0.0f);
+    for (float& v : xf) v = dist(gen);
+    for (int b = 0; b < NB; b++)
+        for (int e = 0; e < NE; e++)
+            if ((b + e) % 2 == 0) wgt[b * NE + e] = 0.25f + 0.1f * static_cast<float>(e);
+    std::vector<int8_t> xq(static_cast<size_t>(NB * d));
+    std::vector<tona::cpu::Q8Meta> xm(static_cast<size_t>(NB * d / 32));
+    for (int b = 0; b < NB; b++) tona::cpu::quantize_q8(&xf[b * d], d, &xq[b * d], &xm[b * d / 32]);
+
+    std::vector<int64_t> y2(static_cast<size_t>(NB * d)), y5(static_cast<size_t>(NB * d));
+    tona::cpu::ExpertScratch s2, s5;
+    const tona::cpu::FfnArgs args{E, d, ff, xq.data(), xm.data(), NB, wgt.data()};
+    tona::cpu::detail::avx2::experts_ffn_fix(args, y2.data(), s2);
+    if (tona::cpu::has_avx512_experts()) {
+        tona::cpu::detail::avx512::experts_ffn_fix(args, y5.data(), s5);
+        expect(y2 == y5,
+               gated ? "AVX2 gated FFN is bit-identical to AVX-512" : "AVX2 ungated FFN is bit-identical to AVX-512");
+    }
+    std::vector<float> yd(static_cast<size_t>(NB * d));
+    tona::cpu::experts_ffn(args, yd.data(), s2);
+    bool nonzero = false;
+    for (float v : yd) nonzero |= v != 0.0f;
+    expect(nonzero, "dispatched experts_ffn produces non-zero output");
+}
+
+#endif
+
+}  // namespace
+
+int main() {
+    try {
+#if defined(__x86_64__) && !defined(_MSC_VER)
+        std::mt19937 gen(42);
+        for (uint32_t type : {16u, 22u, 18u, 21u, 23u, 20u, 42u, 12u, 14u}) {
+            expect(tona::cpu::expert_type_supported(type), "type supported");
+            check_format(gen, type, 256);
+        }
+        // Tail cases (subs % 8 != 0) for formats with 32/64-element blocks
+        for (uint32_t type : {20u, 42u})
+            for (int64_t in : {64, 128, 192, 320, 384, 448}) check_format(gen, type, in);
+        check_ffn_bitexact(gen, true);
+        check_ffn_bitexact(gen, false);
+#else
+        std::puts("cpu_experts_avx2: skipped on non-x86_64");
+#endif
+        if (fails) return 1;
+        std::puts("cpu_experts_avx2: all passed");
+        return 0;
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "FAIL: exception: %s\n", e.what());
+        return 1;
+    }
+}

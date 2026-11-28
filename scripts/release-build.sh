@@ -76,8 +76,8 @@ source toolchain/env.sh
 lock12=${lock_sha:0:12}
 
 jobs=${TONA_JOBS:-4}
-echo "== Engine (TONA_RELEASE=ON, -j$jobs)"
-cmake -S "$src/engine" -B "$engine_build" -G Ninja -DTONA_RELEASE=ON -DTONA_MODEL=/nonexistent/model.gguf \
+echo "== Engine (TONA_RELEASE=ON, TONA_PORTABLE_X86=ON, -j$jobs)"
+cmake -S "$src/engine" -B "$engine_build" -G Ninja -DTONA_RELEASE=ON -DTONA_PORTABLE_X86=ON -DTONA_MODEL=/nonexistent/model.gguf \
     -DTONA_LLAMACPP_BUILD=/nonexistent >/dev/null
 cmake --build "$engine_build" -j"$jobs" --target tona-server tona
 
