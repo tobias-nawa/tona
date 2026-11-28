@@ -10,6 +10,12 @@
 
 namespace tona::cuda {
 
+namespace {
+
+size_t align256(size_t v) { return (v + 255) & ~size_t{255}; }
+
+}  // namespace
+
 DevMat Weights::upload_mat(const TensorInfo& t) {
     DevMat dm;
     dm.type = t.type;
@@ -20,6 +26,20 @@ DevMat Weights::upload_mat(const TensorInfo& t) {
     dm.buf.alloc(t.bytes);
     cuda_check(cudaMemcpy(dm.buf.raw(), t.data, t.bytes, cudaMemcpyHostToDevice), "upload_mat");
     total_bytes_ += t.bytes;
+    return dm;
+}
+
+DevMat Weights::upload_mat_mapped(const TensorInfo& t) {
+    DevMat dm;
+    dm.type = t.type;
+    dm.k = static_cast<int64_t>(t.dims[0]);
+    dm.out_rows = static_cast<int64_t>(t.dims[1]);
+    dm.row_bytes = type_row_bytes(t.type, dm.k);
+    dm.exp_bytes = (t.dims.size() >= 3) ? static_cast<int64_t>(bytes_per_expert(&t)) : 0;
+    dm.host_buf.alloc_mapped(t.bytes);
+    std::memcpy(dm.host_buf.as<uint8_t>(), t.data, t.bytes);
+    dm.ext_ptr = dm.host_buf.dev_as<uint8_t>();
+    pinned_bytes_ += t.bytes;
     return dm;
 }
 
@@ -37,6 +57,39 @@ DevMat Weights::upload_exps_arena(const TensorInfo& t, int slots) {
         total_bytes_ += arena_bytes;
     }
     return dm;
+}
+
+DevMat Weights::upload_exps_slice(const TensorInfo& t, int slots, uint8_t* dst) {
+    DevMat dm;
+    dm.type = t.type;
+    dm.k = static_cast<int64_t>(t.dims[0]);
+    dm.out_rows = static_cast<int64_t>(t.dims[1]);
+    dm.row_bytes = type_row_bytes(t.type, dm.k);
+    dm.exp_bytes = static_cast<int64_t>(bytes_per_expert(&t));
+    dm.ext_ptr = dst;
+    const size_t arena_bytes = static_cast<size_t>(slots) * static_cast<size_t>(dm.exp_bytes);
+    if (arena_bytes > 0 && dst) {
+        cuda_check(cudaMemcpy(dst, t.data, arena_bytes, cudaMemcpyHostToDevice), "upload_exps_slice");
+    }
+    return dm;
+}
+
+void Weights::alloc_borrow_arena(const Qwen35MoeModel& m, const OffloadPlan& plan) {
+    if (!plan.borrow_prefill_scratch || plan.borrow_layers <= 0 || plan.slots_per_layer <= 0) return;
+    const uint32_t nl = m.hp().n_layer;
+    borrow_layers_ = std::min<int>(plan.borrow_layers, static_cast<int>(nl));
+    size_t total = 0;
+    const uint32_t first = nl - static_cast<uint32_t>(borrow_layers_);
+    for (uint32_t l = first; l < nl; ++l) {
+        const MoeWeights& src = m.layers()[l].moe;
+        total += align256(static_cast<size_t>(plan.slots_per_layer) * bytes_per_expert(src.gate_exps));
+        total += align256(static_cast<size_t>(plan.slots_per_layer) * bytes_per_expert(src.up_exps));
+        total += align256(static_cast<size_t>(plan.slots_per_layer) * bytes_per_expert(src.down_exps));
+    }
+    if (total > 0) {
+        borrow_arena_.alloc(total);
+        total_bytes_ += total;
+    }
 }
 
 DevBuf Weights::upload_f32(const TensorInfo& t) {
@@ -108,9 +161,12 @@ void Weights::upload_mtp(const Qwen35Mtp& src) {
 Weights::Weights(const Qwen35MoeModel& m, const OffloadPlan& plan)
     : slots_per_layer_(plan.slots_per_layer), resident_(plan.resident) {
     const Qwen35Hparams& h = m.hp();
-    tok_embd_ = upload_mat(*m.tok_embd());
+    tok_embd_ = plan.host_embd ? upload_mat_mapped(*m.tok_embd()) : upload_mat(*m.tok_embd());
     output_norm_ = upload_f32(*m.output_norm());
     output_ = upload_mat(*m.output());
+    alloc_borrow_arena(m, plan);
+    const uint32_t borrow_first = h.n_layer - static_cast<uint32_t>(borrow_layers_);
+    size_t borrow_off = 0;
 
     layers_.reserve(h.n_layer);
     for (uint32_t l = 0; l < h.n_layer; ++l) {
@@ -143,9 +199,21 @@ Weights::Weights(const Qwen35MoeModel& m, const OffloadPlan& plan)
             dl.moe.up_exps = upload_mat(*src.moe.up_exps);
             dl.moe.down_exps = upload_mat(*src.moe.down_exps);
         } else {
-            dl.moe.gate_exps = upload_exps_arena(*src.moe.gate_exps, slots_per_layer_);
-            dl.moe.up_exps = upload_exps_arena(*src.moe.up_exps, slots_per_layer_);
-            dl.moe.down_exps = upload_exps_arena(*src.moe.down_exps, slots_per_layer_);
+            if (borrow_layers_ > 0 && l >= borrow_first && borrow_arena_.raw()) {
+                uint8_t* base = borrow_arena_.as<uint8_t>();
+                auto take = [&](const TensorInfo& ti) {
+                    uint8_t* p = base + borrow_off;
+                    borrow_off += align256(static_cast<size_t>(slots_per_layer_) * bytes_per_expert(&ti));
+                    return upload_exps_slice(ti, slots_per_layer_, p);
+                };
+                dl.moe.gate_exps = take(*src.moe.gate_exps);
+                dl.moe.up_exps = take(*src.moe.up_exps);
+                dl.moe.down_exps = take(*src.moe.down_exps);
+            } else {
+                dl.moe.gate_exps = upload_exps_arena(*src.moe.gate_exps, slots_per_layer_);
+                dl.moe.up_exps = upload_exps_arena(*src.moe.up_exps, slots_per_layer_);
+                dl.moe.down_exps = upload_exps_arena(*src.moe.down_exps, slots_per_layer_);
+            }
             setup_host_exps(src.moe, dl.host_exps, plan.pin_experts);
         }
         dl.moe.shexp_gate_inp = upload_f32(*src.moe.shexp_gate_inp);

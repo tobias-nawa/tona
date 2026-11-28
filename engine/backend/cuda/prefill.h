@@ -1,4 +1,5 @@
-// Chunked Tensor-Core prefill engine (cuBLASLt FP16 + double-buffered async PCIe expert streaming) for qwen35moe.
+// Chunked Tensor-Core prefill engine (cuBLASLt FP16 + Tensor-Core FlashAttention-2 + double-buffered PCIe MoE).
+// Aliases non-overlapping phase buffers into a single pool that borrows tail expert-arena VRAM during prefill.
 #pragma once
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
@@ -47,6 +48,40 @@ struct PrefillReq {
     MtpEngine* mtp = nullptr;
 };
 
+struct PfMem {
+    int32_t* toks = nullptr;
+    void* step = nullptr;
+    int* nan = nullptr;
+    float* H = nullptr;
+    __half* xn_f16 = nullptr;
+    __half* w_f16 = nullptr;
+    __half* a_f16 = nullptr;
+    __half* c_f16 = nullptr;
+    // Phase A (DeltaNet)
+    float* dn_qkv = nullptr;
+    float* dn_conv = nullptr;
+    float* dn_gate = nullptr;
+    float* dn_ba = nullptr;
+    // Phase B (GQA Attention)
+    float* at_qfull = nullptr;
+    float* at_q = nullptr;
+    float* at_gate = nullptr;
+    float* at_k = nullptr;
+    float* at_v = nullptr;
+    // Phase C (MoE + MTP KV + NLL)
+    float* xn_f32 = nullptr;
+    float* sh_down = nullptr;
+    int64_t* moe_acc = nullptr;
+    float* y0 = nullptr;
+    float* y1 = nullptr;
+    float* router = nullptr;
+    int* exp_ids = nullptr;
+    float* exp_w = nullptr;
+    int32_t* all_idx = nullptr;
+    float* all_w = nullptr;
+    uint8_t* stage_raw[2] = {nullptr, nullptr};
+};
+
 class PrefillEngine {
 public:
     PrefillEngine(const Weights& w, const Qwen35Hparams& h, int chunk_size, cudaStream_t st);
@@ -57,10 +92,12 @@ public:
     bool available() const { return chunk_size_ > 0 && lt_.available(); }
     int chunk_size() const { return available() ? chunk_size_ : 0; }
     size_t allocated_bytes() const { return alloc_bytes_; }
+    bool borrowed() const { return borrowed_; }
 
     void run(const PrefillReq& req, cudaStream_t st);
 
 private:
+    size_t bind_workspace(uint8_t* base);
     void alloc_buffers();
     void gemm_mat(const DevMat& mat, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st);
     void gemm_raw(const RawMat& mat, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st);
@@ -80,6 +117,8 @@ private:
     Qwen35Hparams h_;
     int chunk_size_ = 0;
     bool fp16_acc_ = false;
+    bool flash_tc_ = true;
+    bool borrowed_ = false;
     CublasLt lt_;
     CudaStream copy_stream_;
     cudaEvent_t ev_stage_[2] = {nullptr, nullptr};
@@ -88,13 +127,8 @@ private:
     size_t stage_up_off_ = 0;
     size_t stage_down_off_ = 0;
 
-    DevBuf d_toks_, d_step_, d_H_, d_xn_f16_, d_xn_f32_, d_w_f16_, d_c_f16_, d_a_f16_;
-    DevBuf d_y0_, d_y1_, d_moe_acc_;
-    DevBuf d_q_, d_gate_, d_k_, d_v_, d_dn_ba_;
-    DevBuf d_router_, d_exp_ids_, d_exp_w_, d_nan_;
-    DevBuf d_all_idx_, d_all_w_;
-    DevBuf stage_raw_[2];
-
+    DevBuf pool_buf_;
+    PfMem m_;
     PinnedBuf h_exp_ids_, h_exp_w_, h_all_idx_, h_all_w_;
     std::vector<ExpBucket> buckets_;
     std::vector<uint32_t> dn_idx_map_;

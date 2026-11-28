@@ -11,7 +11,8 @@
 
 namespace tona::cuda::kern {
 
-constexpr int kAttnSplits = 16;
+// 64 splits * n_kv(2) = 128 blocks across 36 SMs (3.55 blocks/SM) for full GDDR7 KV bandwidth; fixed across B = 1..8.
+constexpr int kAttnSplits = 64;
 
 struct AttnDecodeArgs {
     const float* q;      // [nb, n_head, head_dim]
@@ -29,27 +30,44 @@ struct AttnDecodeArgs {
 
 template <int HD, int TileC>
 __device__ __forceinline__ void stage_f16_tile(const AttnDecodeArgs& a, int kvh, int base, int cnt,
-                                               float (&s_k)[TileC][HD], float (&s_v)[TileC][HD]) {
+                                               __half (&s_k)[TileC][HD], __half (&s_v)[TileC][HD]) {
     constexpr int kVecs = HD / 8;  // 8 halfs = 16 bytes (uint4)
     for (int idx = threadIdx.x; idx < cnt * kVecs; idx += blockDim.x) {
         const int t = idx / kVecs;
         const int v = idx % kVecs;
         const int64_t row_off = (static_cast<int64_t>(base + t) * a.n_kv + kvh) * HD + v * 8;
-        const uint4 kp = *reinterpret_cast<const uint4*>(a.kv_k + row_off);
-        const uint4 vp = *reinterpret_cast<const uint4*>(a.kv_v + row_off);
-        const uint32_t ku[4] = {kp.x, kp.y, kp.z, kp.w};
-        const uint32_t vu[4] = {vp.x, vp.y, vp.z, vp.w};
-        float* dk = &s_k[t][v * 8];
-        float* dv = &s_v[t][v * 8];
+        *reinterpret_cast<uint4*>(&s_k[t][v * 8]) = *reinterpret_cast<const uint4*>(a.kv_k + row_off);
+        *reinterpret_cast<uint4*>(&s_v[t][v * 8]) = *reinterpret_cast<const uint4*>(a.kv_v + row_off);
+    }
+}
+
+__device__ __forceinline__ void gqa_accum_row(const __half2* kh, const __half2* vh, const float (&qr)[8], float& m_max,
+                                              float& l_sum, float (&acc)[8]) {
+    float dot = 0.0f;
 #pragma unroll
-        for (int p = 0; p < 4; ++p) {
-            const float2 kf = __half22float2(*reinterpret_cast<const __half2*>(&ku[p]));
-            const float2 vf = __half22float2(*reinterpret_cast<const __half2*>(&vu[p]));
-            dk[2 * p] = kf.x;
-            dk[2 * p + 1] = kf.y;
-            dv[2 * p] = vf.x;
-            dv[2 * p + 1] = vf.y;
-        }
+    for (int p = 0; p < 4; ++p) {
+        const float2 kf = __half22float2(kh[p]);
+        dot = fmaf(qr[2 * p], kf.x, fmaf(qr[2 * p + 1], kf.y, dot));
+    }
+#pragma unroll
+    for (int off = 16; off > 0; off >>= 1) dot += __shfl_xor_sync(0xFFFFFFFFu, dot, off);
+    float p = 0.0f;
+    if (dot > m_max) {
+        const float alpha = (m_max == -INFINITY) ? 0.0f : expf(m_max - dot);
+        l_sum = l_sum * alpha + 1.0f;
+#pragma unroll
+        for (int i = 0; i < 8; ++i) acc[i] *= alpha;
+        m_max = dot;
+        p = 1.0f;
+    } else {
+        p = expf(dot - m_max);
+        l_sum += p;
+    }
+#pragma unroll
+    for (int q = 0; q < 4; ++q) {
+        const float2 vf = __half22float2(vh[q]);
+        acc[2 * q] = fmaf(p, vf.x, acc[2 * q]);
+        acc[2 * q + 1] = fmaf(p, vf.y, acc[2 * q + 1]);
     }
 }
 
@@ -63,8 +81,21 @@ __global__ void k_gqa_split_256(AttnDecodeArgs a) {
     const int warp = threadIdx.x / 32;
     const int lane = threadIdx.x & 31;
     const int qh = kvh * group + warp;
-    const float qscale = rsqrtf(static_cast<float>(HD));
 
+    const int ctx_b = a.step->pos + b + 1;
+    const int per_split = (ctx_b + kAttnSplits - 1) / kAttnSplits;
+    const int c0 = split * per_split;
+    const int c1 = min(ctx_b, c0 + per_split);
+    const int64_t slot = (static_cast<int64_t>(b) * a.n_head + qh) * kAttnSplits + split;
+    if (c0 >= c1) {
+        if (lane == 0) {
+            a.part_ml[slot * 2] = -INFINITY;
+            a.part_ml[slot * 2 + 1] = 0.0f;
+        }
+        return;
+    }
+
+    const float qscale = rsqrtf(static_cast<float>(HD));
     float qr[kElems];
     float acc[kElems];
     const float* qptr = a.q + (static_cast<int64_t>(b) * a.n_head + qh) * HD + lane * kElems;
@@ -74,13 +105,8 @@ __global__ void k_gqa_split_256(AttnDecodeArgs a) {
         acc[i] = 0.0f;
     }
 
-    const int ctx_b = a.step->pos + b + 1;
-    const int per_split = (ctx_b + kAttnSplits - 1) / kAttnSplits;
-    const int c0 = split * per_split;
-    const int c1 = min(ctx_b, c0 + per_split);
-
-    __shared__ float s_k[TileC][HD];
-    __shared__ float s_v[TileC][HD];
+    __shared__ __half s_k[TileC][HD];
+    __shared__ __half s_v[TileC][HD];
     float m_max = -INFINITY;
     float l_sum = 0.0f;
 
@@ -89,39 +115,12 @@ __global__ void k_gqa_split_256(AttnDecodeArgs a) {
         stage_f16_tile<HD, TileC>(a, kvh, base, cnt, s_k, s_v);
         __syncthreads();
         for (int t = 0; t < cnt; ++t) {
-            const float4 k0 = reinterpret_cast<const float4*>(&s_k[t][lane * 8])[0];
-            const float4 k1 = reinterpret_cast<const float4*>(&s_k[t][lane * 8])[1];
-            float dot = qr[0] * k0.x + qr[1] * k0.y + qr[2] * k0.z + qr[3] * k0.w + qr[4] * k1.x + qr[5] * k1.y +
-                        qr[6] * k1.z + qr[7] * k1.w;
-#pragma unroll
-            for (int off = 16; off > 0; off >>= 1) dot += __shfl_xor_sync(0xFFFFFFFFu, dot, off);
-            float p = 0.0f;
-            if (dot > m_max) {
-                const float alpha = (m_max == -INFINITY) ? 0.0f : expf(m_max - dot);
-                l_sum = l_sum * alpha + 1.0f;
-#pragma unroll
-                for (int i = 0; i < 8; ++i) acc[i] *= alpha;
-                m_max = dot;
-                p = 1.0f;
-            } else {
-                p = expf(dot - m_max);
-                l_sum += p;
-            }
-            const float4 v0 = reinterpret_cast<const float4*>(&s_v[t][lane * 8])[0];
-            const float4 v1 = reinterpret_cast<const float4*>(&s_v[t][lane * 8])[1];
-            acc[0] = fmaf(p, v0.x, acc[0]);
-            acc[1] = fmaf(p, v0.y, acc[1]);
-            acc[2] = fmaf(p, v0.z, acc[2]);
-            acc[3] = fmaf(p, v0.w, acc[3]);
-            acc[4] = fmaf(p, v1.x, acc[4]);
-            acc[5] = fmaf(p, v1.y, acc[5]);
-            acc[6] = fmaf(p, v1.z, acc[6]);
-            acc[7] = fmaf(p, v1.w, acc[7]);
+            gqa_accum_row(reinterpret_cast<const __half2*>(&s_k[t][lane * 8]),
+                          reinterpret_cast<const __half2*>(&s_v[t][lane * 8]), qr, m_max, l_sum, acc);
         }
         __syncthreads();
     }
 
-    const int64_t slot = (static_cast<int64_t>(b) * a.n_head + qh) * kAttnSplits + split;
     float* po = a.part_o + slot * HD + lane * kElems;
 #pragma unroll
     for (int i = 0; i < kElems; ++i) po[i] = acc[i];
@@ -191,7 +190,7 @@ inline void launch_gqa_decode(const AttnDecodeArgs& a, cudaStream_t st) {
     const int group = a.n_head / a.n_kv;
     if (a.head_dim == 256 && group <= 32) {
         dim3 g1(kAttnSplits, a.n_kv, a.nb);
-        k_gqa_split_256<256, 8><<<g1, group * 32, 0, st>>>(a);
+        k_gqa_split_256<256, 16><<<g1, group * 32, 0, st>>>(a);
         dim3 g2(a.n_head, a.nb);
         k_gqa_combine_256<<<g2, 256, 0, st>>>(a);
         return;

@@ -64,6 +64,7 @@ OffloadEngine::OffloadEngine(const Weights& w, const Qwen35Hparams& h) : w_(w), 
     d_cpu_fix_.alloc(B * d * sizeof(int64_t));
     dev_bytes_ = d_work_.bytes() + d_cpu_fix_.bytes();
     pinned_mask_.assign(h_.n_expert, 0);
+    miss_pos_.assign(h_.n_expert, -1);
 }
 
 OffloadEngine::~OffloadEngine() {
@@ -110,7 +111,7 @@ void OffloadEngine::plan_layer(uint32_t l, int nb, LayerWorkPlan& plan, cudaStre
     plan.fill_slots.clear();
 
     // Map missed expert_id -> index in plan.cpu_exps
-    std::vector<int> miss_pos(h_.n_expert, -1);
+    std::fill(miss_pos_.begin(), miss_pos_.end(), -1);
     for (int b = 0; b < nb; ++b) {
         for (int k = 0; k < nu; ++k) {
             const int e = ids[b * nu + k];
@@ -126,17 +127,19 @@ void OffloadEngine::plan_layer(uint32_t l, int nb, LayerWorkPlan& plan, cudaStre
             } else {
                 tmap[b * nu + k] = -1;
                 ++stats_.misses;
-                if (miss_pos[e] < 0) {
-                    miss_pos[e] = static_cast<int>(plan.cpu_exps.size());
+                if (miss_pos_[e] < 0) {
+                    miss_pos_[e] = static_cast<int>(plan.cpu_exps.size());
                     plan.cpu_exps.push_back(e);
                 }
             }
         }
     }
 
-    fill_cpu_weights(ids, ew, miss_pos, nb, nu, plan);
+    fill_cpu_weights(ids, ew, miss_pos_, nb, nu, plan);
     stats_.cpu_experts += plan.n_cpu_exps;
-    choose_lru_fills(cache, fill_k_, plan.cpu_exps, pinned_mask_, plan);
+    // Refill empty slots (e.g. tail layer borrowed by prefill) rapidly on copy_stream_ without stalling compute.
+    const int eff_fill_k = cache.has_empty() ? std::max(fill_k_, 8) : fill_k_;
+    choose_lru_fills(cache, eff_fill_k, plan.cpu_exps, pinned_mask_, plan);
 
     // Ensure any previous pass's async refill into layer l's VRAM arena finished before GPU reads it.
     cuda_check(cudaStreamWaitEvent(compute_st, ev_fill_done_[l], 0), "wait ev_fill_done");
@@ -207,5 +210,12 @@ void OffloadEngine::finish_layer(uint32_t l, int nb, const LayerWorkPlan& plan, 
 }
 
 void OffloadEngine::sync_copies() { copy_stream_.sync(); }
+
+void OffloadEngine::evict_tail_layers(int n_tail) {
+    sync_copies();
+    const int nl = static_cast<int>(caches_.size());
+    const int first = std::max(0, nl - n_tail);
+    for (int l = first; l < nl; ++l) caches_[l].invalidate_all();
+}
 
 }  // namespace tona::cuda

@@ -29,7 +29,7 @@ OffloadLimits read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs) {
     lim.max_ctx = max_ctx;
     lim.seqs = seqs;
     lim.free_vram = dev.free_vram;
-    const int64_t res_mb = env::integer("TONA_VRAM_RESERVE_MB", dev.has_watchdog ? 1024 : 512);
+    const int64_t res_mb = env::integer("TONA_VRAM_RESERVE_MB", dev.has_watchdog ? 1024 : 256);
     lim.reserve_vram = static_cast<size_t>(std::max<int64_t>(128, res_mb)) * 1024ull * 1024ull;
     const double vram_gb = backend::vram_limit_gb();
     if (vram_gb > 0.0) lim.vram_cap_bytes = static_cast<size_t>(vram_gb * 1e9);
@@ -39,6 +39,7 @@ OffloadLimits read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs) {
     lim.forced_slots = static_cast<int>(env::integer("TONA_EXPERT_SLOTS", -1));
     lim.enable_mtp = (env::integer("TONA_CUDA_MTP", 1) != 0);
     lim.requested_prefill_chunk = static_cast<int>(env::integer("TONA_CUDA_PREFILL_CHUNK", 0));
+    lim.can_map_host = dev.can_map_host && (env::integer("TONA_CUDA_HOST_EMBD", 1) != 0);
     return lim;
 }
 

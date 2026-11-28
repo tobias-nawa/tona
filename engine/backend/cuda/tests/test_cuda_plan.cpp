@@ -79,13 +79,14 @@ void test_resident_and_offload_plan() {
     lim.free_ram_bytes = 64ull * 1024 * 1024 * 1024;
     const OffloadPlan op = plan_offload_vram(wp, l.n_dn ? hp : hp, l, lim);
     EXPECT(op.dense_fits && !op.resident);
-    EXPECT(op.slots_per_layer >= 150 && op.slots_per_layer < 256);
-    EXPECT(op.pin_experts && op.pinned_ram_bytes == wp.experts);
+    EXPECT(op.slots_per_layer >= 170 && op.slots_per_layer < 256);
+    EXPECT(op.pin_experts && op.host_embd && op.pinned_ram_bytes == wp.experts + wp.embedding);
+    EXPECT(op.borrow_prefill_scratch && op.borrow_layers == 1);
 
     // Tight RAM cap disables pinning cleanly
     lim.ram_cap_bytes = 12ull * 1024 * 1024 * 1024;
     const OffloadPlan no_pin = plan_offload_vram(wp, hp, l, lim);
-    EXPECT(no_pin.dense_fits && !no_pin.pin_experts && no_pin.pinned_ram_bytes == 0);
+    EXPECT(no_pin.dense_fits && !no_pin.pin_experts && !no_pin.host_embd && no_pin.pinned_ram_bytes == 0);
 
     // Explicit TONA_VRAM_GB cap lowers slots_per_layer cleanly
     lim.vram_cap_bytes = 7ull * 1024 * 1024 * 1024;
@@ -95,7 +96,7 @@ void test_resident_and_offload_plan() {
 
 void test_lru_cache() {
     LruCache c(8, 3);
-    EXPECT(c.lookup(0) == 0 && c.lookup(1) == 1 && c.lookup(2) == 2 && c.lookup(3) == -1);
+    EXPECT(c.lookup(0) == 0 && c.lookup(1) == 1 && c.lookup(2) == 2 && c.lookup(3) == -1 && !c.has_empty());
     c.touch_slot(0);  // order now: 1 (LRU), 2, 0 (MRU)
     std::vector<uint8_t> pinned(8, 0);
     EXPECT(c.pick_victim(pinned) == 1);
@@ -105,6 +106,15 @@ void test_lru_cache() {
     EXPECT(c.lookup(2) == -1 && c.lookup(5) == 2);
     pinned[0] = pinned[1] = pinned[5] = 1;
     EXPECT(c.pick_victim(pinned) == -1);  // all slots pinned in this pass
+
+    c.invalidate_all();
+    EXPECT(c.has_empty() && c.lookup(0) == -1 && c.lookup(5) == -1);
+    std::fill(pinned.begin(), pinned.end(), 0);
+    EXPECT(c.pick_victim(pinned) == 0);
+    c.install(0, 7);
+    c.install(1, 6);
+    c.install(2, 5);
+    EXPECT(!c.has_empty() && c.lookup(7) == 0);
 }
 
 void test_mtp_and_prefill_plan() {
@@ -130,8 +140,9 @@ void test_mtp_and_prefill_plan() {
     lim.free_ram_bytes = 64ull * 1024 * 1024 * 1024;
     const OffloadPlan op = plan_offload_vram(wp, hp, l, lim);
     EXPECT(op.dense_fits && op.mtp_enabled && op.mtp_vram_bytes == mtp_b);
-    EXPECT(op.prefill_chunk == 2048 && op.prefill_scratch_bytes == 448ull * 1024 * 1024);
-    EXPECT(op.slots_per_layer >= 140 && op.slots_per_layer < 256);
+    EXPECT(op.prefill_chunk == 2048 && op.borrow_prefill_scratch && op.borrow_layers == 1);
+    EXPECT(op.prefill_scratch_bytes == kCublasLtWorkspaceBytes);
+    EXPECT(op.slots_per_layer >= 165 && op.slots_per_layer < 256);
 
     lim.enable_mtp = false;
     lim.requested_prefill_chunk = -1;

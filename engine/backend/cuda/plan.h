@@ -14,8 +14,10 @@
 
 namespace tona::cuda {
 
-constexpr size_t kVramReserveBytes = 512ull * 1024 * 1024;          // headless reserve for driver, graphs, scratch
+constexpr size_t kVramReserveBytes = 256ull * 1024 * 1024;          // headless reserve for graphs, cuBLASLt
 constexpr size_t kVramDisplayReserveBytes = 1024ull * 1024 * 1024;  // display GPU reserve
+constexpr size_t kCublasLtWorkspaceBytes = 32ull * 1024 * 1024;     // permanent cuBLASLt workspace
+constexpr size_t kDecodeScratchBytes = 32ull * 1024 * 1024;         // Runner Scratch + OffloadEngine (~20 MiB actual)
 constexpr int64_t kDefaultWaitMs = 100;                             // 20x below 2 s Windows WDDM TDR
 constexpr double kStallWindowSec = 60.0;
 
@@ -96,6 +98,7 @@ struct OffloadLimits {
     int forced_slots = -1;     // >= 0 overrides computed slots_per_layer
     bool enable_mtp = true;
     int requested_prefill_chunk = 0;  // 0 = auto, < 0 = disable chunked prefill
+    bool can_map_host = true;         // zero-copy pinned host tok_embd when offloaded
 };
 
 struct OffloadPlan {
@@ -104,13 +107,17 @@ struct OffloadPlan {
     size_t expert_vram_bytes = 0;
     size_t mtp_vram_bytes = 0;
     size_t prefill_scratch_bytes = 0;
+    size_t prefill_pool_bytes = 0;
     size_t pinned_ram_bytes = 0;
     int slots_per_layer = 0;
     int n_expert = 0;
     int prefill_chunk = 0;
+    int borrow_layers = 0;
     bool dense_fits = false;
     bool resident = false;
     bool pin_experts = false;
+    bool host_embd = false;
+    bool borrow_prefill_scratch = false;
     bool mtp_enabled = false;
 };
 
@@ -136,11 +143,38 @@ inline int choose_prefill_chunk(int64_t max_ctx, size_t usable_vram, int request
     return static_cast<int>(std::min<int64_t>(auto_sz, ctx_cap));
 }
 
+// Aliased prefill workspace pool bytes (base live buffers + max(DeltaNet, Attention, MoE) phase union).
+inline size_t estimate_prefill_pool_bytes(const Qwen35Hparams& h, int chunk, size_t expert_bytes) {
+    if (chunk <= 0) return 0;
+    auto a256 = [](size_t v) { return (v + 255) & ~size_t{255}; };
+    const size_t T = static_cast<size_t>(chunk);
+    const size_t d = h.d;
+    const size_t kd = static_cast<size_t>(h.dn_k_heads) * h.dn_head_dim;
+    const size_t vd = static_cast<size_t>(h.dn_v_heads) * h.dn_head_dim;
+    const size_t ch = 2 * kd + vd;
+    const size_t aq = static_cast<size_t>(h.n_head) * h.head_dim;
+    const size_t akv = static_cast<size_t>(h.n_head_kv) * h.head_dim;
+    const size_t max_in = std::max({2 * d, vd, aq, static_cast<size_t>(h.expert_ff), static_cast<size_t>(h.shexp_ff)});
+    const size_t max_w = std::max({ch * d, 2 * aq * d, aq * d, vd * d, size_t{4096} * d});
+    const size_t base = a256(T * sizeof(int32_t)) + a256(64) + a256(sizeof(int)) + a256(T * d * sizeof(float)) +
+                        a256(T * d * 2) + a256(max_w * 2) + a256(T * max_in * 2);
+    const size_t ph_dn = a256(T * ch * 4) + a256(T * ch * 4) + a256(T * vd * 4) + a256(T * 2 * h.dn_v_heads * 4);
+    const size_t ph_at =
+        a256(T * 2 * aq * 4) + a256(T * aq * 4) + a256(T * aq * 4) + a256(T * akv * 4) + a256(T * akv * 4);
+    const size_t max_nu = T * h.n_expert_used;
+    const size_t moe_out = std::max({d, static_cast<size_t>(h.expert_ff), static_cast<size_t>(h.shexp_ff)});
+    const size_t stage_b = 2 * 8 * (a256(expert_bytes) + 768);
+    const size_t ph_moe = a256(T * d * 4) + a256(T * d * 4) + a256(T * d * 8) +
+                          a256(std::max(T * moe_out * 4, size_t{32} * 4096 * 4)) + a256(T * moe_out * 4) +
+                          a256(T * h.n_expert * 4) + 4 * a256(max_nu * 4) + a256(stage_b);
+    return base + std::max({ph_dn, ph_at, ph_moe}) + (4ull * 1024 * 1024);
+}
+
 inline size_t estimate_prefill_scratch(int chunk) {
     if (chunk <= 0) return 0;
-    if (chunk >= 2048) return 448ull * 1024 * 1024;
-    if (chunk >= 1024) return 256ull * 1024 * 1024;
-    return 160ull * 1024 * 1024;
+    if (chunk >= 2048) return 288ull * 1024 * 1024;
+    if (chunk >= 1024) return 192ull * 1024 * 1024;
+    return 128ull * 1024 * 1024;
 }
 
 // Calibrated RTX 5060 Ti 16 GB (sm_120) speculative cost table (ms) for Generator width selection.
@@ -168,49 +202,100 @@ inline backend::PassCosts cuda_pass_costs_qwen35(bool offload) {
     return c;
 }
 
+inline void plan_host_tier(const WeightPlan& wp, const OffloadLimits& lim, OffloadPlan& p) {
+    if (p.resident || wp.experts == 0) return;
+    // Reserve 4.5 GB host RAM (page cache + prompt stash + slack, matching engine/backend/budget.h).
+    constexpr size_t kHostHeadroom = 4500ull * 1000 * 1000;
+    size_t avail_ram = lim.free_ram_bytes;
+    if (lim.ram_cap_bytes > 0) avail_ram = std::min(avail_ram, lim.ram_cap_bytes);
+    if (avail_ram > kHostHeadroom && wp.experts <= avail_ram - kHostHeadroom) {
+        p.pin_experts = true;
+        p.pinned_ram_bytes = wp.experts;
+        if (lim.can_map_host && wp.embedding > 0 && wp.experts + wp.embedding <= avail_ram - kHostHeadroom) {
+            p.host_embd = true;
+            p.pinned_ram_bytes += wp.embedding;
+        }
+    }
+}
+
+inline int compute_vram_slots(size_t usable, size_t fixed, size_t per_slot, int n_expert, int forced_slots) {
+    const size_t rem = (usable > fixed) ? (usable - fixed) : 0;
+    int s = (per_slot > 0) ? static_cast<int>(std::min<size_t>(n_expert, rem / per_slot)) : n_expert;
+    return (forced_slots >= 0) ? std::clamp(forced_slots, 0, n_expert) : s;
+}
+
+inline bool try_plan_resident(const WeightPlan& wp, size_t state_kv, size_t static_pf, size_t mtp_b,
+                              const OffloadLimits& lim, OffloadPlan& p) {
+    const size_t base = wp.embedding + wp.dense + state_kv + kDecodeScratchBytes + static_pf;
+    const bool res_mtp = (mtp_b > 0 && base + mtp_b + wp.experts <= p.usable_vram_bytes);
+    if (lim.forced_slots >= 0 || base + (res_mtp ? mtp_b : 0) + wp.experts > p.usable_vram_bytes) return false;
+    p.mtp_enabled = res_mtp;
+    p.mtp_vram_bytes = res_mtp ? mtp_b : 0;
+    p.prefill_scratch_bytes = static_pf;
+    p.fixed_vram_bytes = base + p.mtp_vram_bytes;
+    p.dense_fits = true;
+    p.slots_per_layer = p.n_expert;
+    p.expert_vram_bytes = wp.experts;
+    p.resident = true;
+    return true;
+}
+
+inline void resolve_borrow_and_slots(const WeightPlan& wp, const Qwen35Hparams& h, size_t base_fixed,
+                                     const OffloadLimits& lim, OffloadPlan& p) {
+    const size_t per_slot = static_cast<size_t>(h.n_layer) * wp.expert_bytes;
+    int slots = compute_vram_slots(p.usable_vram_bytes, p.fixed_vram_bytes, per_slot, p.n_expert, lim.forced_slots);
+    const size_t one_layer = static_cast<size_t>(slots) * wp.expert_bytes;
+    const int max_borrow = std::max(1, static_cast<int>(h.n_layer / 4));
+    if (p.prefill_pool_bytes > 0 && slots >= 16 && one_layer > 0) {
+        const int bl = static_cast<int>((p.prefill_pool_bytes + one_layer - 1) / one_layer);
+        if (bl <= max_borrow) {
+            p.borrow_prefill_scratch = true;
+            p.borrow_layers = bl;
+        }
+    }
+    if (p.prefill_pool_bytes > 0 && !p.borrow_prefill_scratch) {
+        p.prefill_scratch_bytes = kCublasLtWorkspaceBytes + p.prefill_pool_bytes;
+        p.fixed_vram_bytes = base_fixed + p.prefill_pool_bytes + p.mtp_vram_bytes;
+        p.dense_fits = p.fixed_vram_bytes <= p.usable_vram_bytes;
+        if (!p.dense_fits) return;
+        slots = compute_vram_slots(p.usable_vram_bytes, p.fixed_vram_bytes, per_slot, p.n_expert, lim.forced_slots);
+    }
+    p.slots_per_layer = slots;
+    p.expert_vram_bytes = static_cast<size_t>(slots) * per_slot;
+    p.resident = (slots >= p.n_expert);
+}
+
 inline OffloadPlan plan_offload_vram(const WeightPlan& wp, const Qwen35Hparams& h, const SeqLayout& sl,
                                      const OffloadLimits& lim) {
     OffloadPlan p;
     p.n_expert = static_cast<int>(h.n_expert);
     const size_t n_seq = static_cast<size_t>(std::max(1, lim.seqs));
-    const size_t state_b = n_seq * 3 * sl.recurrent;
-    const size_t kv_b = n_seq * static_cast<size_t>(std::max<int64_t>(1, lim.max_ctx)) * sl.kv_row();
-    const size_t scratch_b = 128ull * 1024 * 1024;
+    const size_t state_kv =
+        n_seq * (3 * sl.recurrent + static_cast<size_t>(std::max<int64_t>(1, lim.max_ctx)) * sl.kv_row());
     size_t usable = (lim.free_vram > lim.reserve_vram) ? (lim.free_vram - lim.reserve_vram) : 0;
     if (lim.vram_cap_bytes > 0) usable = std::min(usable, lim.vram_cap_bytes);
     p.usable_vram_bytes = usable;
 
     p.prefill_chunk = choose_prefill_chunk(lim.max_ctx, usable, lim.requested_prefill_chunk);
-    p.prefill_scratch_bytes = estimate_prefill_scratch(p.prefill_chunk);
+    p.prefill_pool_bytes = estimate_prefill_pool_bytes(h, p.prefill_chunk, wp.expert_bytes);
+    const size_t static_pf = (p.prefill_chunk > 0) ? (kCublasLtWorkspaceBytes + p.prefill_pool_bytes) : 0;
     const size_t mtp_b = lim.enable_mtp ? estimate_mtp_vram(wp, h, sl, lim.seqs, lim.max_ctx) : 0;
-    const size_t base_fixed = wp.embedding + wp.dense + state_b + kv_b + scratch_b + p.prefill_scratch_bytes;
+    if (try_plan_resident(wp, state_kv, static_pf, mtp_b, lim, p)) return p;
+
+    plan_host_tier(wp, lim, p);
+    const size_t emb_vram = p.host_embd ? 0 : wp.embedding;
+    const size_t min_pf = (p.prefill_chunk > 0) ? kCublasLtWorkspaceBytes : 0;
+    const size_t base_fixed = emb_vram + wp.dense + state_kv + kDecodeScratchBytes + min_pf;
     if (mtp_b > 0 && base_fixed + mtp_b <= usable) {
         p.mtp_enabled = true;
         p.mtp_vram_bytes = mtp_b;
     }
+    p.prefill_scratch_bytes = min_pf;
     p.fixed_vram_bytes = base_fixed + p.mtp_vram_bytes;
     p.dense_fits = p.fixed_vram_bytes <= usable;
     if (!p.dense_fits) return p;
 
-    const size_t rem = usable - p.fixed_vram_bytes;
-    const size_t per_slot_all_layers = static_cast<size_t>(h.n_layer) * wp.expert_bytes;
-    int slots = (per_slot_all_layers > 0) ? static_cast<int>(std::min<size_t>(h.n_expert, rem / per_slot_all_layers))
-                                          : static_cast<int>(h.n_expert);
-    if (lim.forced_slots >= 0) slots = std::clamp(lim.forced_slots, 0, static_cast<int>(h.n_expert));
-    p.slots_per_layer = slots;
-    p.expert_vram_bytes = static_cast<size_t>(slots) * per_slot_all_layers;
-    p.resident = (slots >= static_cast<int>(h.n_expert));
-
-    if (!p.resident && wp.experts > 0) {
-        // Reserve 4.5 GB host RAM (page cache + prompt stash + slack, matching engine/backend/budget.h).
-        constexpr size_t kHostHeadroom = 4500ull * 1000 * 1000;
-        size_t avail_ram = lim.free_ram_bytes;
-        if (lim.ram_cap_bytes > 0) avail_ram = std::min(avail_ram, lim.ram_cap_bytes);
-        if (avail_ram > kHostHeadroom && wp.experts <= avail_ram - kHostHeadroom) {
-            p.pin_experts = true;
-            p.pinned_ram_bytes = wp.experts;
-        }
-    }
+    resolve_borrow_and_slots(wp, h, base_fixed, lim, p);
     return p;
 }
 
@@ -227,11 +312,20 @@ public:
         slot_to_exp_.assign(n_slots_, -1);
         slot_stamp_.assign(n_slots_, 0);
         stamp_ = 0;
+        empty_count_ = 0;
         for (int s = 0; s < n_slots_; ++s) {
             exp_to_slot_[s] = s;
             slot_to_exp_[s] = s;
             slot_stamp_[s] = ++stamp_;
         }
+    }
+
+    void invalidate_all() {
+        std::fill(exp_to_slot_.begin(), exp_to_slot_.end(), -1);
+        std::fill(slot_to_exp_.begin(), slot_to_exp_.end(), -1);
+        std::fill(slot_stamp_.begin(), slot_stamp_.end(), 0);
+        stamp_ = 0;
+        empty_count_ = n_slots_;
     }
 
     int lookup(int exp_id) const { return (exp_id >= 0 && exp_id < n_expert_) ? exp_to_slot_[exp_id] : -1; }
@@ -258,6 +352,7 @@ public:
     void install(int slot, int exp_id) {
         if (slot < 0 || slot >= n_slots_ || exp_id < 0 || exp_id >= n_expert_) return;
         const int old = slot_to_exp_[slot];
+        if (old < 0 && empty_count_ > 0) --empty_count_;
         if (old >= 0 && old < n_expert_) exp_to_slot_[old] = -1;
         slot_to_exp_[slot] = exp_id;
         exp_to_slot_[exp_id] = slot;
@@ -265,11 +360,13 @@ public:
     }
 
     int n_slots() const { return n_slots_; }
+    bool has_empty() const { return empty_count_ > 0; }
     int slot_expert(int slot) const { return slot_to_exp_[slot]; }
 
 private:
     int n_expert_ = 0;
     int n_slots_ = 0;
+    int empty_count_ = 0;
     std::vector<int> exp_to_slot_;
     std::vector<int> slot_to_exp_;
     std::vector<uint64_t> slot_stamp_;

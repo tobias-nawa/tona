@@ -54,6 +54,7 @@ public:
     void finish_layer(uint32_t l, int nb, const LayerWorkPlan& plan, cudaStream_t compute_st);
 
     void sync_copies();
+    void evict_tail_layers(int n_tail);
     int lookup_slot(uint32_t l, int exp_id) const { return caches_[l].lookup(exp_id); }
 
     const int* d_tok_map() const { return d_work_.as<int>(); }
@@ -80,6 +81,7 @@ private:
     size_t dev_bytes_ = 0;
 
     std::vector<uint8_t> pinned_mask_;
+    std::vector<int> miss_pos_;
     std::vector<cpu::ExpertW> cpu_ew_;
     cpu::ExpertScratch cpu_scratch_;
     OffloadStats stats_;

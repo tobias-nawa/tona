@@ -85,19 +85,32 @@ public:
         cuda_check(cudaHostAlloc(&ptr_, bytes, cudaHostAllocDefault), "cudaHostAlloc");
         bytes_ = bytes;
     }
+    void alloc_mapped(size_t bytes) {
+        reset();
+        if (bytes == 0) return;
+        cuda_check(cudaHostAlloc(&ptr_, bytes, cudaHostAllocMapped), "cudaHostAllocMapped");
+        cuda_check(cudaHostGetDevicePointer(&dev_ptr_, ptr_, 0), "cudaHostGetDevicePointer");
+        bytes_ = bytes;
+    }
     void reset() {
         if (ptr_) cudaFreeHost(ptr_);
         ptr_ = nullptr;
+        dev_ptr_ = nullptr;
         bytes_ = 0;
     }
     template <typename T>
     T* as() const {
         return static_cast<T*>(ptr_);
     }
+    template <typename T>
+    T* dev_as() const {
+        return static_cast<T*>(dev_ptr_);
+    }
     size_t bytes() const { return bytes_; }
 
 private:
     void* ptr_ = nullptr;
+    void* dev_ptr_ = nullptr;
     size_t bytes_ = 0;
 };
 
@@ -151,6 +164,8 @@ struct DeviceInfo {
     int major = 0;
     int minor = 0;
     bool has_watchdog = false;
+    bool can_map_host = false;
+    int l2_persist_max = 0;
     int64_t wait_ms = kDefaultWaitMs;
     size_t free_vram = 0;
     size_t total_vram = 0;
@@ -169,10 +184,31 @@ inline DeviceInfo init_device() {
     int tdr = 0;
     cuda_check(cudaDeviceGetAttribute(&tdr, cudaDevAttrKernelExecTimeout, d.device), "exec timeout");
     d.has_watchdog = (tdr != 0);
+    int can_map = 0;
+    if (cudaDeviceGetAttribute(&can_map, cudaDevAttrCanMapHostMemory, d.device) == cudaSuccess) {
+        d.can_map_host = (can_map != 0);
+    }
+    int l2p = 0;
+    if (cudaDeviceGetAttribute(&l2p, cudaDevAttrMaxPersistingL2CacheSize, d.device) == cudaSuccess) {
+        d.l2_persist_max = l2p;
+    }
     d.wait_ms = clamp_wait_ms(env::integer("TONA_CUDA_WAIT_MS", kDefaultWaitMs), d.has_watchdog);
     cuda_check(cudaMemGetInfo(&d.free_vram, &d.total_vram), "cudaMemGetInfo");
     d.arch_name = format_arch_name(d.major, d.minor);
     return d;
+}
+
+inline void configure_l2_persist(cudaStream_t st, void* base_ptr, size_t bytes, int max_persist) {
+    if (!base_ptr || bytes == 0 || max_persist <= 0) return;
+    const size_t win = std::min(bytes, static_cast<size_t>(max_persist));
+    (void)cudaDeviceSetLimit(cudaLimitPersistingL2CacheSize, win);
+    cudaStreamAttrValue attr{};
+    attr.accessPolicyWindow.base_ptr = base_ptr;
+    attr.accessPolicyWindow.num_bytes = win;
+    attr.accessPolicyWindow.hitRatio = 1.0f;
+    attr.accessPolicyWindow.hitProp = cudaAccessPropertyPersisting;
+    attr.accessPolicyWindow.missProp = cudaAccessPropertyStreaming;
+    (void)cudaStreamSetAttribute(st, cudaStreamAttributeAccessPolicyWindow, &attr);
 }
 
 }  // namespace tona::cuda

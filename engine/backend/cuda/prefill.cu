@@ -5,6 +5,7 @@
 
 #include "backend/cuda/kernels/attn.h"
 #include "backend/cuda/kernels/dequant_elem.h"
+#include "backend/cuda/kernels/flash_attn_tc.h"
 #include "backend/cuda/kernels/ops.h"
 #include "backend/cuda/kernels/prefill_ops.h"
 #include "backend/cuda/prefill.h"
@@ -19,10 +20,11 @@ constexpr int kStageBatch = 8;
 
 size_t align256(size_t v) { return (v + 255) & ~size_t{255}; }
 
-DevBuf pf_alloc(size_t bytes, size_t& total) {
-    DevBuf b(bytes);
-    total += bytes;
-    return b;
+template <typename T>
+T* bump(uint8_t* base, size_t& off, size_t bytes) {
+    T* p = base ? reinterpret_cast<T*>(base + off) : nullptr;
+    off += align256(bytes);
+    return p;
 }
 
 }  // namespace
@@ -32,6 +34,7 @@ PrefillEngine::PrefillEngine(const Weights& w, const Qwen35Hparams& h, int chunk
     (void)st;
     kern::upload_quant_tables();
     fp16_acc_ = (env::integer("TONA_CUDA_PREFILL_FP16_ACC", 0) != 0);
+    flash_tc_ = (env::integer("TONA_CUDA_FLASH_TC", 1) != 0);
     dn_idx_map_.assign(h_.n_layer, 0);
     attn_idx_map_.assign(h_.n_layer, 0);
     uint32_t dn_i = 0, at_i = 0;
@@ -59,7 +62,7 @@ PrefillEngine::~PrefillEngine() {
     }
 }
 
-void PrefillEngine::alloc_buffers() {
+size_t PrefillEngine::bind_workspace(uint8_t* base) {
     const size_t T = static_cast<size_t>(chunk_size_);
     const size_t d = h_.d;
     const size_t kd = static_cast<size_t>(h_.dn_k_heads) * h_.dn_head_dim;
@@ -67,60 +70,88 @@ void PrefillEngine::alloc_buffers() {
     const size_t ch = 2 * kd + vd;
     const size_t aq = static_cast<size_t>(h_.n_head) * h_.head_dim;
     const size_t akv = static_cast<size_t>(h_.n_head_kv) * h_.head_dim;
-    const size_t max_out =
-        std::max({ch, 2 * aq, d, static_cast<size_t>(h_.expert_ff), static_cast<size_t>(h_.shexp_ff)});
+    const size_t moe_out = std::max({d, static_cast<size_t>(h_.expert_ff), static_cast<size_t>(h_.shexp_ff)});
     const size_t max_in =
         std::max({2 * d, vd, aq, static_cast<size_t>(h_.expert_ff), static_cast<size_t>(h_.shexp_ff)});
+    const size_t max_out = std::max({ch, 2 * aq, moe_out});
     const size_t max_w = std::max({ch * d, 2 * aq * d, aq * d, vd * d, size_t{4096} * d});
 
-    size_t& tot = alloc_bytes_;
-    tot += lt_.workspace_bytes();
-    d_toks_ = pf_alloc(T * sizeof(int32_t), tot);
-    d_step_ = pf_alloc(sizeof(kern::StepParams), tot);
-    d_H_ = pf_alloc(T * d * sizeof(float), tot);
-    d_xn_f16_ = pf_alloc(T * d * sizeof(__half), tot);
-    d_xn_f32_ = pf_alloc(T * d * sizeof(float), tot);
-    d_w_f16_ = pf_alloc(max_w * sizeof(__half), tot);
-    d_a_f16_ = pf_alloc(T * max_in * sizeof(__half), tot);
-    d_y0_ = pf_alloc(T * max_out * sizeof(float), tot);
-    d_y1_ = pf_alloc(T * max_out * sizeof(float), tot);
-    if (fp16_acc_) d_c_f16_ = pf_alloc(T * max_out * sizeof(__half), tot);
-    d_moe_acc_ = pf_alloc(T * d * sizeof(int64_t), tot);
-    d_q_ = pf_alloc(T * std::max(aq, vd) * sizeof(float), tot);
-    d_gate_ = pf_alloc(T * std::max(aq, vd) * sizeof(float), tot);
-    d_k_ = pf_alloc(T * std::max(akv, kd) * sizeof(float), tot);
-    d_v_ = pf_alloc(T * std::max(akv, kd) * sizeof(float), tot);
-    d_dn_ba_ = pf_alloc(T * 2 * h_.dn_v_heads * sizeof(float), tot);
-    d_router_ = pf_alloc(T * h_.n_expert * sizeof(float), tot);
-    const size_t max_assign = T * h_.n_expert_used;
-    d_exp_ids_ = pf_alloc(max_assign * sizeof(int), tot);
-    d_exp_w_ = pf_alloc(max_assign * sizeof(float), tot);
-    d_nan_ = pf_alloc(sizeof(int), tot);
-    d_all_idx_ = pf_alloc(max_assign * sizeof(int32_t), tot);
-    d_all_w_ = pf_alloc(max_assign * sizeof(float), tot);
+    size_t off = 0;
+    m_.toks = bump<int32_t>(base, off, T * sizeof(int32_t));
+    m_.step = bump<void>(base, off, sizeof(kern::StepParams));
+    m_.nan = bump<int>(base, off, sizeof(int));
+    m_.H = bump<float>(base, off, T * d * sizeof(float));
+    m_.xn_f16 = bump<__half>(base, off, T * d * sizeof(__half));
+    m_.w_f16 = bump<__half>(base, off, max_w * sizeof(__half));
+    m_.a_f16 = bump<__half>(base, off, T * max_in * sizeof(__half));
+    m_.c_f16 = fp16_acc_ ? bump<__half>(base, off, T * max_out * sizeof(__half)) : nullptr;
 
-    h_exp_ids_.alloc(max_assign * sizeof(int));
-    h_exp_w_.alloc(max_assign * sizeof(float));
-    h_all_idx_.alloc(max_assign * sizeof(int32_t));
-    h_all_w_.alloc(max_assign * sizeof(float));
+    const size_t ph0 = off;
+    size_t dn_off = ph0;
+    m_.dn_qkv = bump<float>(base, dn_off, T * ch * sizeof(float));
+    m_.dn_conv = bump<float>(base, dn_off, T * ch * sizeof(float));
+    m_.dn_gate = bump<float>(base, dn_off, T * vd * sizeof(float));
+    m_.dn_ba = bump<float>(base, dn_off, T * 2 * h_.dn_v_heads * sizeof(float));
 
+    size_t at_off = ph0;
+    m_.at_qfull = bump<float>(base, at_off, T * 2 * aq * sizeof(float));
+    m_.at_q = bump<float>(base, at_off, T * aq * sizeof(float));
+    m_.at_gate = bump<float>(base, at_off, T * aq * sizeof(float));
+    m_.at_k = bump<float>(base, at_off, T * akv * sizeof(float));
+    m_.at_v = bump<float>(base, at_off, T * akv * sizeof(float));
+
+    size_t moe_off = ph0;
+    const size_t max_nu = T * h_.n_expert_used;
+    m_.xn_f32 = bump<float>(base, moe_off, T * d * sizeof(float));
+    m_.sh_down = bump<float>(base, moe_off, T * d * sizeof(float));
+    m_.moe_acc = bump<int64_t>(base, moe_off, std::max(T * d * sizeof(int64_t), 2 * T * akv * sizeof(float)));
+    m_.y0 = bump<float>(base, moe_off, std::max(T * moe_out * sizeof(float), size_t{32} * 4096 * sizeof(float)));
+    m_.y1 = bump<float>(base, moe_off, T * moe_out * sizeof(float));
+    m_.router = bump<float>(base, moe_off, T * h_.n_expert * sizeof(float));
+    m_.exp_ids = bump<int>(base, moe_off, max_nu * sizeof(int));
+    m_.exp_w = bump<float>(base, moe_off, max_nu * sizeof(float));
+    m_.all_idx = bump<int32_t>(base, moe_off, max_nu * sizeof(int32_t));
+    m_.all_w = bump<float>(base, moe_off, max_nu * sizeof(float));
+    if (stage_exp_stride_ > 0) {
+        m_.stage_raw[0] = bump<uint8_t>(base, moe_off, kStageBatch * stage_exp_stride_);
+        m_.stage_raw[1] = bump<uint8_t>(base, moe_off, kStageBatch * stage_exp_stride_);
+    }
+    return std::max({dn_off, at_off, moe_off});
+}
+
+void PrefillEngine::alloc_buffers() {
     if (!w_.resident() && !w_.layers().empty()) {
         const HostLayerExps& he = w_.layers()[0].host_exps;
         stage_up_off_ = align256(static_cast<size_t>(he.gate_eb));
         stage_down_off_ = stage_up_off_ + align256(static_cast<size_t>(he.up_eb));
         stage_exp_stride_ = stage_down_off_ + align256(static_cast<size_t>(he.down_eb));
-        for (int i = 0; i < 2; ++i) stage_raw_[i] = pf_alloc(kStageBatch * stage_exp_stride_, tot);
     }
+    const size_t pool_bytes = bind_workspace(nullptr);
+    alloc_bytes_ = lt_.workspace_bytes();
+    if (!w_.resident() && w_.borrow_arena() && w_.borrow_arena_bytes() >= pool_bytes) {
+        borrowed_ = true;
+        bind_workspace(w_.borrow_arena());
+    } else {
+        borrowed_ = false;
+        pool_buf_.alloc(pool_bytes);
+        alloc_bytes_ += pool_bytes;
+        bind_workspace(pool_buf_.as<uint8_t>());
+    }
+    const size_t max_assign = static_cast<size_t>(chunk_size_) * h_.n_expert_used;
+    h_exp_ids_.alloc(max_assign * sizeof(int));
+    h_exp_w_.alloc(max_assign * sizeof(float));
+    h_all_idx_.alloc(max_assign * sizeof(int32_t));
+    h_all_w_.alloc(max_assign * sizeof(float));
 }
 
 void PrefillEngine::gemm_raw(const RawMat& mat, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st) {
-    kern::launch_dequant_to_f16({mat.type, mat.ptr, d_w_f16_.as<__half>(), mat.rb, mat.out_rows, mat.k}, st);
+    kern::launch_dequant_to_f16({mat.type, mat.ptr, m_.w_f16, mat.rb, mat.out_rows, mat.k}, st);
     if (fp16_acc_) {
-        lt_.gemm_nt(x_f16, d_w_f16_.as<__half>(), d_c_f16_.as<__half>(), {n_tok, mat.out_rows, mat.k, true}, st);
+        lt_.gemm_nt(x_f16, m_.w_f16, m_.c_f16, {n_tok, mat.out_rows, mat.k, true}, st);
         const int n = n_tok * mat.out_rows;
-        kern::k_f16_to_f32<<<(n + 255) / 256, 256, 0, st>>>(d_c_f16_.as<__half>(), y_f32, n);
+        kern::k_f16_to_f32<<<(n + 255) / 256, 256, 0, st>>>(m_.c_f16, y_f32, n);
     } else {
-        lt_.gemm_nt(x_f16, d_w_f16_.as<__half>(), y_f32, {n_tok, mat.out_rows, mat.k, false}, st);
+        lt_.gemm_nt(x_f16, m_.w_f16, y_f32, {n_tok, mat.out_rows, mat.k, false}, st);
     }
 }
 
@@ -136,45 +167,40 @@ void PrefillEngine::run_deltanet_layer(SeqState& seq, uint32_t l, uint32_t dn_id
     const int ch = 2 * kd + vd;
     const int vh = static_cast<int>(h_.dn_v_heads);
 
-    float* beta = d_dn_ba_.as<float>();
+    float* beta = m_.dn_ba;
     float* alpha = beta + static_cast<int64_t>(n_tok) * vh;
-    gemm_mat(dn.qkv, d_xn_f16_.as<__half>(), d_y0_.as<float>(), n_tok, st);
-    gemm_mat(dn.gate, d_xn_f16_.as<__half>(), d_gate_.as<float>(), n_tok, st);
-    gemm_mat(dn.beta, d_xn_f16_.as<__half>(), beta, n_tok, st);
-    gemm_mat(dn.alpha, d_xn_f16_.as<__half>(), alpha, n_tok, st);
+    gemm_mat(dn.qkv, m_.xn_f16, m_.dn_qkv, n_tok, st);
+    gemm_mat(dn.gate, m_.xn_f16, m_.dn_gate, n_tok, st);
+    gemm_mat(dn.beta, m_.xn_f16, beta, n_tok, st);
+    gemm_mat(dn.alpha, m_.xn_f16, alpha, n_tok, st);
 
-    kern::ConvSiluArgs ca{d_y0_.as<float>(),
-                          dn.conv1d.as<float>(),
-                          seq.live.dn_conv[dn_idx],
-                          d_y1_.as<float>(),
-                          ch,
-                          static_cast<int>(h_.dn_conv),
-                          n_tok};
+    kern::ConvSiluArgs ca{
+        m_.dn_qkv, dn.conv1d.as<float>(), seq.live.dn_conv[dn_idx], m_.dn_conv, ch, static_cast<int>(h_.dn_conv),
+        n_tok};
     kern::k_dn_conv_silu<<<(ch + 255) / 256, 256, 0, st>>>(ca);
 
-    kern::DnL2Args la{d_y1_.as<float>(),
-                      d_k_.as<float>(),
-                      d_v_.as<float>(),
-                      d_q_.as<float>(),
-                      kd,
-                      vd,
-                      static_cast<int>(h_.dn_k_heads),
-                      static_cast<int>(h_.dn_head_dim),
-                      h_.rms_eps};
+    // Alias q, k, v inside dn_qkv (now dead) and write DeltaNet output into dn_conv (dead after split).
+    float* dn_q = m_.dn_qkv;
+    float* dn_k = dn_q + static_cast<int64_t>(n_tok) * kd;
+    float* dn_v = dn_k + static_cast<int64_t>(n_tok) * kd;
+    kern::DnL2Args la{
+        m_.dn_conv, dn_q, dn_k, dn_v, kd, vd, static_cast<int>(h_.dn_k_heads), static_cast<int>(h_.dn_head_dim),
+        h_.rms_eps};
     const int split_blks = 2 * static_cast<int>(h_.dn_k_heads) + (vd + 127) / 128;
     kern::k_dn_split_l2norm<<<dim3(split_blks, n_tok), 128, 0, st>>>(la);
 
-    kern::DeltaNetArgs dna{d_k_.as<float>(),
-                           d_v_.as<float>(),
-                           d_q_.as<float>(),
-                           d_gate_.as<float>(),
+    float* dn_out = m_.dn_conv;
+    kern::DeltaNetArgs dna{dn_q,
+                           dn_k,
+                           dn_v,
+                           m_.dn_gate,
                            beta,
                            alpha,
                            dn.dt_bias.as<float>(),
                            dn.a_log.as<float>(),
                            dn.ssm_norm.as<float>(),
                            seq.live.dn_state[dn_idx],
-                           d_y0_.as<float>(),
+                           dn_out,
                            static_cast<int>(h_.dn_k_heads),
                            vh,
                            static_cast<int>(h_.dn_head_dim),
@@ -182,17 +208,17 @@ void PrefillEngine::run_deltanet_layer(SeqState& seq, uint32_t l, uint32_t dn_id
                            h_.rms_eps};
     if (h_.dn_head_dim == 128) {
         kern::k_deltanet_prefill_128<<<dim3(vh, 4), 128, 0, st>>>(dna);
-        kern::k_dn_norm_gate_batch<<<dim3(vh, n_tok), 128, 0, st>>>(d_y0_.as<float>(), d_gate_.as<float>(),
-                                                                    dn.ssm_norm.as<float>(), vh, 128, h_.rms_eps);
+        kern::k_dn_norm_gate_batch<<<dim3(vh, n_tok), 128, 0, st>>>(dn_out, m_.dn_gate, dn.ssm_norm.as<float>(), vh,
+                                                                    128, h_.rms_eps);
     } else {
         kern::k_deltanet_gen<<<vh, 32, 0, st>>>(dna);
     }
 
     const int dn_n = n_tok * vd;
-    kern::k_f32_to_f16<<<(dn_n + 255) / 256, 256, 0, st>>>(d_y0_.as<float>(), d_a_f16_.as<__half>(), dn_n);
-    gemm_mat(dn.ssm_out, d_a_f16_.as<__half>(), d_y1_.as<float>(), n_tok, st);
+    kern::k_f32_to_f16<<<(dn_n + 255) / 256, 256, 0, st>>>(dn_out, m_.a_f16, dn_n);
+    gemm_mat(dn.ssm_out, m_.a_f16, m_.dn_qkv, n_tok, st);
     const int rn = n_tok * static_cast<int>(h_.d);
-    kern::k_add_residual<<<(rn + 255) / 256, 256, 0, st>>>(d_H_.as<float>(), d_y1_.as<float>(), rn);
+    kern::k_add_residual<<<(rn + 255) / 256, 256, 0, st>>>(m_.H, m_.dn_qkv, rn);
 }
 
 void PrefillEngine::run_attn_layer(SeqState& seq, uint32_t l, uint32_t attn_idx, int n_tok, int64_t pos0,
@@ -203,24 +229,24 @@ void PrefillEngine::run_attn_layer(SeqState& seq, uint32_t l, uint32_t attn_idx,
     const int hd = static_cast<int>(h_.head_dim);
     const int aq = nh * hd;
 
-    gemm_mat(at.q, d_xn_f16_.as<__half>(), d_y0_.as<float>(), n_tok, st);
-    gemm_mat(at.k, d_xn_f16_.as<__half>(), d_k_.as<float>(), n_tok, st);
-    gemm_mat(at.v, d_xn_f16_.as<__half>(), d_v_.as<float>(), n_tok, st);
+    gemm_mat(at.q, m_.xn_f16, m_.at_qfull, n_tok, st);
+    gemm_mat(at.k, m_.xn_f16, m_.at_k, n_tok, st);
+    gemm_mat(at.v, m_.xn_f16, m_.at_v, n_tok, st);
 
     kern::StepParams sp{};
     sp.pos = static_cast<int32_t>(pos0);
     sp.nb = n_tok;
-    cuda_check(cudaMemcpyAsync(d_step_.raw(), &sp, sizeof(sp), cudaMemcpyHostToDevice, st), "pf attn step");
+    cuda_check(cudaMemcpyAsync(m_.step, &sp, sizeof(sp), cudaMemcpyHostToDevice, st), "pf attn step");
 
-    kern::AttnPrepArgs pa{d_y0_.as<float>(),
-                          d_k_.as<float>(),
-                          d_v_.as<float>(),
+    kern::AttnPrepArgs pa{m_.at_qfull,
+                          m_.at_k,
+                          m_.at_v,
                           at.q_norm.as<float>(),
                           at.k_norm.as<float>(),
                           w_.rope_inv_freq(),
-                          d_step_.as<kern::StepParams>(),
-                          d_q_.as<float>(),
-                          d_gate_.as<float>(),
+                          static_cast<const kern::StepParams*>(m_.step),
+                          m_.at_q,
+                          m_.at_gate,
                           seq.kv_k[attn_idx].as<__half>(),
                           seq.kv_v[attn_idx].as<__half>(),
                           nh,
@@ -232,25 +258,30 @@ void PrefillEngine::run_attn_layer(SeqState& seq, uint32_t l, uint32_t attn_idx,
     kern::k_attn_prep_q<<<dim3(nh, n_tok), 256, 0, st>>>(pa);
     kern::k_attn_prep_kv<<<dim3(nkv, n_tok), 256, 0, st>>>(pa);
 
+    float* attn_out = m_.at_qfull;  // at_qfull is dead after k_attn_prep_q
     if (hd == 256 && (nh / nkv) <= 32) {
-        kern::AttnPrefillArgs afa{d_q_.as<float>(),
+        kern::AttnPrefillArgs afa{m_.at_q,
                                   seq.kv_k[attn_idx].as<__half>(),
                                   seq.kv_v[attn_idx].as<__half>(),
-                                  d_y1_.as<float>(),
+                                  attn_out,
                                   nh,
                                   nkv,
                                   hd,
                                   static_cast<int>(pos0),
                                   n_tok};
-        kern::k_gqa_prefill_256<16><<<dim3(n_tok, nkv), (nh / nkv) * 32, 0, st>>>(afa);
+        if (flash_tc_) {
+            kern::launch_gqa_prefill_tc_256(afa, st);
+        } else {
+            kern::k_gqa_prefill_256<16><<<dim3(n_tok, nkv), (nh / nkv) * 32, 0, st>>>(afa);
+        }
     } else {
-        kern::AttnDecodeArgs da{d_q_.as<float>(),
+        kern::AttnDecodeArgs da{m_.at_q,
                                 seq.kv_k[attn_idx].as<__half>(),
                                 seq.kv_v[attn_idx].as<__half>(),
-                                d_step_.as<kern::StepParams>(),
+                                static_cast<const kern::StepParams*>(m_.step),
                                 nullptr,
                                 nullptr,
-                                d_y1_.as<float>(),
+                                attn_out,
                                 nh,
                                 nkv,
                                 hd,
@@ -259,11 +290,11 @@ void PrefillEngine::run_attn_layer(SeqState& seq, uint32_t l, uint32_t attn_idx,
     }
 
     const int an = n_tok * aq;
-    kern::k_attn_gate<<<(an + 255) / 256, 256, 0, st>>>(d_y1_.as<float>(), d_gate_.as<float>(), an);
-    kern::k_f32_to_f16<<<(an + 255) / 256, 256, 0, st>>>(d_y1_.as<float>(), d_a_f16_.as<__half>(), an);
-    gemm_mat(at.o, d_a_f16_.as<__half>(), d_y0_.as<float>(), n_tok, st);
+    kern::k_attn_gate<<<(an + 255) / 256, 256, 0, st>>>(attn_out, m_.at_gate, an);
+    kern::k_f32_to_f16<<<(an + 255) / 256, 256, 0, st>>>(attn_out, m_.a_f16, an);
+    gemm_mat(at.o, m_.a_f16, m_.at_q, n_tok, st);
     const int rn = n_tok * static_cast<int>(h_.d);
-    kern::k_add_residual<<<(rn + 255) / 256, 256, 0, st>>>(d_H_.as<float>(), d_y0_.as<float>(), rn);
+    kern::k_add_residual<<<(rn + 255) / 256, 256, 0, st>>>(m_.H, m_.at_q, rn);
 }
 
 void PrefillEngine::run_mtp_kv_batch(int slot, int n_tok, int64_t pos0, MtpEngine& mtp, cudaStream_t st) {
@@ -279,32 +310,34 @@ void PrefillEngine::run_mtp_kv_batch(int slot, int n_tok, int64_t pos0, MtpEngin
                             w_.tok_embd().row_bytes,
                             dm.enorm.as<float>(),
                             dm.hnorm.as<float>(),
-                            d_H_.as<float>(),
+                            m_.H,
                             mtp.prefill_h0(slot, pos0),
-                            d_toks_.as<int32_t>(),
-                            d_xn_f32_.as<float>(),
-                            d_a_f16_.as<__half>(),
+                            m_.toks,
+                            m_.xn_f32,
+                            m_.a_f16,
                             d,
                             n_tok,
                             h_.rms_eps};
     kern::k_mtp_in_batch<<<dim3(2, n_tok), 256, 0, st>>>(ia);
-    gemm_mat(dm.eh_proj, d_a_f16_.as<__half>(), d_y0_.as<float>(), n_tok, st);
-    kern::k_rmsnorm_to_f16<<<n_tok, 256, 0, st>>>(d_y0_.as<float>(), dm.layer.attn_norm.as<float>(),
-                                                  d_xn_f16_.as<__half>(), nullptr, d, h_.rms_eps);
-    gemm_mat(at.k, d_xn_f16_.as<__half>(), d_k_.as<float>(), n_tok, st);
-    gemm_mat(at.v, d_xn_f16_.as<__half>(), d_v_.as<float>(), n_tok, st);
+    gemm_mat(dm.eh_proj, m_.a_f16, m_.y0, n_tok, st);
+    kern::k_rmsnorm_to_f16<<<n_tok, 256, 0, st>>>(m_.y0, dm.layer.attn_norm.as<float>(), m_.xn_f16, nullptr, d,
+                                                  h_.rms_eps);
+    float* mtp_k = reinterpret_cast<float*>(m_.moe_acc);
+    float* mtp_v = mtp_k + static_cast<int64_t>(n_tok) * nkv * hd;
+    gemm_mat(at.k, m_.xn_f16, mtp_k, n_tok, st);
+    gemm_mat(at.v, m_.xn_f16, mtp_v, n_tok, st);
 
     kern::StepParams sp{};
     sp.pos = static_cast<int32_t>(pos0);
     sp.nb = n_tok;
-    cuda_check(cudaMemcpyAsync(d_step_.raw(), &sp, sizeof(sp), cudaMemcpyHostToDevice, st), "pf mtp step");
+    cuda_check(cudaMemcpyAsync(m_.step, &sp, sizeof(sp), cudaMemcpyHostToDevice, st), "pf mtp step");
     kern::AttnPrepArgs pa{nullptr,
-                          d_k_.as<float>(),
-                          d_v_.as<float>(),
+                          mtp_k,
+                          mtp_v,
                           nullptr,
                           at.k_norm.as<float>(),
                           w_.rope_inv_freq(),
-                          d_step_.as<kern::StepParams>(),
+                          static_cast<const kern::StepParams*>(m_.step),
                           nullptr,
                           nullptr,
                           mtp.slot_kv_k(slot),
@@ -316,15 +349,15 @@ void PrefillEngine::run_mtp_kv_batch(int slot, int n_tok, int64_t pos0, MtpEngin
                           w_.rope_mscale(),
                           h_.rms_eps};
     kern::k_attn_prep_kv<<<dim3(nkv, n_tok), 256, 0, st>>>(pa);
-    mtp.finish_prefill_kv(slot, pos0 + n_tok, d_H_.as<float>() + static_cast<int64_t>(n_tok - 1) * d, st);
+    mtp.finish_prefill_kv(slot, pos0 + n_tok, m_.H + static_cast<int64_t>(n_tok - 1) * d, st);
 }
 
 void PrefillEngine::compute_chunk_nll(int n_tok, int global_off, int total_n, const int32_t* all_toks,
                                       std::vector<float>& nll, cudaStream_t st) {
     const int d = static_cast<int>(h_.d);
     const int vocab = static_cast<int>(h_.vocab);
-    kern::k_rmsnorm_to_f16<<<n_tok, 256, 0, st>>>(d_H_.as<float>(), w_.output_norm().as<float>(),
-                                                  d_xn_f16_.as<__half>(), nullptr, d, h_.rms_eps);
+    kern::k_rmsnorm_to_f16<<<n_tok, 256, 0, st>>>(m_.H, w_.output_norm().as<float>(), m_.xn_f16, nullptr, d,
+                                                  h_.rms_eps);
     const int sub_t = std::min(n_tok, 32);
     DevBuf sub_logits(static_cast<size_t>(sub_t) * vocab * sizeof(float));
     std::vector<float> h_lg(static_cast<size_t>(sub_t) * vocab);
@@ -336,10 +369,10 @@ void PrefillEngine::compute_chunk_nll(int n_tok, int global_off, int total_n, co
             const int nr = std::min(row_tile, vocab - r0);
             const RawMat rm{w_.output().type, w_.output().ptr() + static_cast<int64_t>(r0) * w_.output().row_bytes,
                             w_.output().row_bytes, nr, d};
-            gemm_raw(rm, d_xn_f16_.as<__half>() + static_cast<int64_t>(t0) * d, d_y0_.as<float>(), nt, st);
+            gemm_raw(rm, m_.xn_f16 + static_cast<int64_t>(t0) * d, m_.y0, nt, st);
             for (int b = 0; b < nt; ++b) {
                 cuda_check(cudaMemcpyAsync(sub_logits.as<float>() + static_cast<int64_t>(b) * vocab + r0,
-                                           d_y0_.as<float>() + static_cast<int64_t>(b) * nr, nr * sizeof(float),
+                                           m_.y0 + static_cast<int64_t>(b) * nr, nr * sizeof(float),
                                            cudaMemcpyDeviceToDevice, st),
                            "pf nll tile");
             }
@@ -359,29 +392,34 @@ void PrefillEngine::run(const PrefillReq& req, cudaStream_t st) {
     if (req.n <= 0) return;
     SeqState& seq = *req.seq;
     if (seq.pending_nb != 0) throw std::logic_error("CUDA prefill: uncommitted pass");
-    if (req.offload) req.offload->sync_copies();
+    if (req.offload) {
+        if (borrowed_) {
+            req.offload->evict_tail_layers(w_.borrow_layers());
+        } else {
+            req.offload->sync_copies();
+        }
+    }
     const int d = static_cast<int>(h_.d);
     if (req.nll) req.nll->assign(req.n > 1 ? req.n - 1 : 0, 0.0f);
 
     for (int off = 0; off < req.n; off += chunk_size_) {
         const int nt = std::min(chunk_size_, req.n - off);
         const int64_t pos0 = seq.pos;
-        cuda_check(cudaMemcpyAsync(d_toks_.raw(), req.tokens + off, static_cast<size_t>(nt) * sizeof(int32_t),
+        cuda_check(cudaMemcpyAsync(m_.toks, req.tokens + off, static_cast<size_t>(nt) * sizeof(int32_t),
                                    cudaMemcpyHostToDevice, st),
                    "pf toks");
-        kern::k_embed_batch<<<dim3((d + 255) / 256, nt), 256, 0, st>>>({w_.tok_embd().ptr(), w_.tok_embd().type,
-                                                                        w_.tok_embd().row_bytes, d,
-                                                                        d_toks_.as<int32_t>(), nt, d_H_.as<float>()});
+        kern::k_embed_batch<<<dim3((d + 255) / 256, nt), 256, 0, st>>>(
+            {w_.tok_embd().ptr(), w_.tok_embd().type, w_.tok_embd().row_bytes, d, m_.toks, nt, m_.H});
         for (uint32_t l = 0; l < h_.n_layer; ++l) {
-            kern::k_rmsnorm_to_f16<<<nt, 256, 0, st>>>(d_H_.as<float>(), w_.layers()[l].attn_norm.as<float>(),
-                                                       d_xn_f16_.as<__half>(), nullptr, d, h_.rms_eps);
+            kern::k_rmsnorm_to_f16<<<nt, 256, 0, st>>>(m_.H, w_.layers()[l].attn_norm.as<float>(), m_.xn_f16, nullptr,
+                                                       d, h_.rms_eps);
             if (w_.layers()[l].kind == Qwen35LayerKind::DeltaNet) {
                 run_deltanet_layer(seq, l, dn_idx_map_[l], nt, st);
             } else {
                 run_attn_layer(seq, l, attn_idx_map_[l], nt, pos0, st);
             }
-            kern::k_rmsnorm_to_f16<<<nt, 256, 0, st>>>(d_H_.as<float>(), w_.layers()[l].post_attn_norm.as<float>(),
-                                                       d_xn_f16_.as<__half>(), d_xn_f32_.as<float>(), d, h_.rms_eps);
+            kern::k_rmsnorm_to_f16<<<nt, 256, 0, st>>>(m_.H, w_.layers()[l].post_attn_norm.as<float>(), m_.xn_f16,
+                                                       m_.xn_f32, d, h_.rms_eps);
             run_moe_layer(l, nt, req.offload, st);
         }
         if (req.mtp) run_mtp_kv_batch(req.slot, nt, pos0, *req.mtp, st);

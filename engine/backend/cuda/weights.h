@@ -12,14 +12,16 @@ namespace tona::cuda {
 
 struct DevMat {
     DevBuf buf;
+    PinnedBuf host_buf;
+    uint8_t* ext_ptr = nullptr;
     uint32_t type = 0;
     int64_t k = 0;
     int64_t out_rows = 0;
     int64_t row_bytes = 0;
     int64_t exp_bytes = 0;
 
-    const uint8_t* ptr() const { return buf.as<uint8_t>(); }
-    uint8_t* mut_ptr() const { return buf.as<uint8_t>(); }
+    const uint8_t* ptr() const { return ext_ptr ? ext_ptr : buf.as<uint8_t>(); }
+    uint8_t* mut_ptr() const { return ext_ptr ? ext_ptr : buf.as<uint8_t>(); }
 };
 
 struct DevDeltaNet {
@@ -87,17 +89,24 @@ public:
     size_t pinned_bytes() const { return pinned_bytes_; }
     int slots_per_layer() const { return slots_per_layer_; }
     bool resident() const { return resident_; }
+    uint8_t* borrow_arena() const { return borrow_arena_.as<uint8_t>(); }
+    size_t borrow_arena_bytes() const { return borrow_arena_.bytes(); }
+    int borrow_layers() const { return borrow_layers_; }
 
 private:
     DevMat upload_mat(const TensorInfo& t);
+    DevMat upload_mat_mapped(const TensorInfo& t);
     DevMat upload_exps_arena(const TensorInfo& t, int slots);
+    DevMat upload_exps_slice(const TensorInfo& t, int slots, uint8_t* dst);
     DevBuf upload_f32(const TensorInfo& t);
     void setup_host_exps(const MoeWeights& src, HostLayerExps& dst, bool pin);
     void upload_mtp(const Qwen35Mtp& src);
+    void alloc_borrow_arena(const Qwen35MoeModel& m, const OffloadPlan& plan);
 
     DevMat tok_embd_;
     DevBuf output_norm_;
     DevMat output_;
+    DevBuf borrow_arena_;
     std::vector<DevLayer> layers_;
     DevMtp mtp_;
     bool has_mtp_ = false;
@@ -106,6 +115,7 @@ private:
     size_t total_bytes_ = 0;
     size_t pinned_bytes_ = 0;
     int slots_per_layer_ = 0;
+    int borrow_layers_ = 0;
     bool resident_ = true;
 };
 

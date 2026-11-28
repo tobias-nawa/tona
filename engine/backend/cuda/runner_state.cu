@@ -48,6 +48,10 @@ Runner::Runner(const DeviceInfo& dev, const Weights& w, const Qwen35MoeModel& m,
         mtp_ = std::make_unique<MtpEngine>(m, w_, sc_, MtpConfig{max_ctx_, seqs, use_graphs_}, stream_.get());
         trunk_h_.alloc(static_cast<size_t>(seqs) * backend::BMAX * h_.d * sizeof(float));
     }
+    if (env::integer("TONA_CUDA_L2_PERSIST", 0) != 0 && !slots_.empty() && dev_.l2_persist_max > 0) {
+        configure_l2_persist(stream_.get(), slots_[0].live.blob.raw(), slots_[0].live.blob.bytes(),
+                             dev_.l2_persist_max);
+    }
     alloc_bytes_ =
         sc_.total_bytes + (offload_ ? offload_->allocated_bytes() : 0) + (mtp_ ? mtp_->allocated_bytes() : 0) +
         trunk_h_.bytes() +
