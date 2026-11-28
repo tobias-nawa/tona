@@ -264,25 +264,6 @@ void test_server_wiring(const tona::test::TempDir& dir) {
     EXPECT(mg.draft_nbs.size() >= 2);
     for (int nb : mg.draft_nbs) EXPECT(nb == 8);
 
-    // GPU LiLiCorr path: draft_lilicorr_result bypasses draft_logits/hidden/anchor (which return nullptr) and applies
-    // PassCosts::dflash_pass + dflash_drf
-    MockBackend mg_gpu(VOCAB, D, 4);
-    mg_gpu.gpu_lc_on = true;
-    mg_gpu.gpu_lc_tokens.assign(7, 3);
-    mg_gpu.gpu_lc_probs.assign(7, 0.9f);
-    mg_gpu.custom_costs = true;
-    mg_gpu.costs = {.pass = {},
-                    .multi = {},
-                    .step = 0,
-                    .fill = 0,
-                    .dflash_pass = {0, 24.4, 30.8, 33.8, 36.8, 41.3, 45.8, 50.3, 54.9},
-                    .dflash_drf = 11.5};
-    tona::server::Generator gen_gpu(*base, mg_gpu, dr.dflash.get(), tok, chat);
-    gen_gpu.prefill({1, 2, 3});
-    emitted = 0;
-    gen_gpu.generate(4, [&](int32_t) { return ++emitted < 4; });
-    EXPECT(mg_gpu.draft_nbs.size() >= 2);
-    for (int nb : mg_gpu.draft_nbs) EXPECT(nb == 8);
     // Contrast with DFlash2: after a rejected draft sets s.full = false, nb shrinks to N_SMALL + 1 = 4
     DraftCfg d2;
     d2.block_size = 8, d2.lilicorr = false, d2.sel_rank = 4, d2.sel_topk = 4, d2.with_sinks = false;
@@ -294,6 +275,71 @@ void test_server_wiring(const tona::test::TempDir& dir) {
     emitted = 0;
     gen2.generate(4, [&](int32_t) { return ++emitted < 4; });
     EXPECT(mg2.draft_nbs.size() >= 2 && mg2.draft_nbs[0] == 8 && mg2.draft_nbs[1] == 4);
+}
+
+// Covers GPU LiLiCorr scorer result path, PassCosts fields in Generator::read_env, base Backend::draft_lilicorr_result
+// default, and TONA_LILICORR_CHECK=1 (null buffers, exact match, and deliberate token mismatch).
+void test_gpu_lilicorr_wiring(const tona::test::TempDir& dir) {
+    const auto base = tona::load_model(write_tiny_bolt(dir, "bolt_gpu_srv.gguf"));
+    DraftCfg lc;
+    lc.block_size = 8, lc.lc_hidden = 4, lc.lc_topk = 4, lc.lc_heads = 2, lc.lc_layers = 2;
+    auto dr = tona::server::make_drafters(*base, write_draft(dir, "srv_gpu_lc.gguf", lc), "");
+    tona::Tokenizer tok(base->gguf());
+    const tona::server::ChatFormat& chat = tona::server::chat_format(base->chat_family());
+
+    MockBackend mg(VOCAB, D, 4);
+    std::vector<int32_t> dt;
+    std::vector<float> dp;
+    EXPECT(!static_cast<const tona::backend::Backend&>(mg).tona::backend::Backend::draft_lilicorr_result(dt, dp));
+
+    tona::test::set_env("TONA_LILICORR_CHECK", "1");
+    mg.gpu_lc_on = true;
+    mg.gpu_lc_tokens.assign(7, 3);
+    mg.gpu_lc_probs.assign(7, 0.9f);
+    mg.custom_costs = true;
+    mg.costs = {.pass = {0, 24.4, 30.8, 33.8, 36.8, 41.3, 45.8, 50.3, 54.9},
+                .multi = {0, 24.4, 30.8, 33.8, 36.8, 41.3, 45.8, 50.3, 54.9},
+                .step = 1.2,
+                .fill = 1.5,
+                .dflash_pass = {0, 24.4, 30.8, 33.8, 36.8, 41.3, 45.8, 50.3, 54.9},
+                .dflash_drf = 11.5};
+
+    // Case 1: null draft_logits/hidden/anchor (normal GPU fast path) -> check_lilicorr_gpu returns early
+    {
+        tona::server::Generator gen(*base, mg, dr.dflash.get(), tok, chat);
+        gen.prefill({1, 2, 3});
+        int emitted = 0;
+        gen.generate(4, [&](int32_t) { return ++emitted < 4; });
+        EXPECT(mg.draft_nbs.size() >= 2);
+        for (int nb : mg.draft_nbs) EXPECT(nb == 8);
+    }
+
+    // Case 2: exposed buffers + exact match against CPU ref::LiLiCorr
+    mg.gpu_lc_expose_bufs = true;
+    mg.gpu_lc_tokens =
+        dr.dflash->select_lilicorr(mg.draft_logits(), mg.draft_hidden(), mg.draft_anchor(), &mg.gpu_lc_probs);
+    mg.reset();
+    mg.draft_nbs.clear();
+    {
+        tona::server::Generator gen(*base, mg, dr.dflash.get(), tok, chat);
+        gen.prefill({1, 2, 3});
+        int emitted = 0;
+        gen.generate(4, [&](int32_t) { return ++emitted < 4; });
+        EXPECT(!mg.draft_nbs.empty());
+    }
+
+    // Case 3: deliberate 1-token mismatch exercises the LILICORR_CHECK diagnostic line
+    mg.gpu_lc_tokens[0] ^= 1;
+    mg.reset();
+    mg.draft_nbs.clear();
+    {
+        tona::server::Generator gen(*base, mg, dr.dflash.get(), tok, chat);
+        gen.prefill({1, 2, 3});
+        int emitted = 0;
+        gen.generate(4, [&](int32_t) { return ++emitted < 4; });
+        EXPECT(!mg.draft_nbs.empty());
+    }
+    tona::test::unset_env("TONA_LILICORR_CHECK");
 }
 
 }  // namespace
@@ -308,5 +354,6 @@ int main() {
         test_dflash_lilicorr_e2e(dir);
         test_dflash2_and_refusals(dir);
         test_server_wiring(dir);
+        test_gpu_lilicorr_wiring(dir);
     });
 }

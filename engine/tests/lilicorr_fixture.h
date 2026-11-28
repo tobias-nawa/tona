@@ -298,10 +298,10 @@ public:
         dgate_.assign((size_t)(nb - 1) * gate_rank_, 0.1f);
         dhid_.assign((size_t)(nb - 1) * d_, 0.2f);
     }
-    const float* draft_logits() const override { return gpu_lc_on ? nullptr : dlog_.data(); }
+    const float* draft_logits() const override { return (gpu_lc_on && !gpu_lc_expose_bufs) ? nullptr : dlog_.data(); }
     const float* draft_gate() const override { return dgate_.data(); }
-    const float* draft_hidden() const override { return gpu_lc_on ? nullptr : dhid_.data(); }
-    const float* draft_anchor() const override { return gpu_lc_on ? nullptr : anchor_.data(); }
+    const float* draft_hidden() const override { return (gpu_lc_on && !gpu_lc_expose_bufs) ? nullptr : dhid_.data(); }
+    const float* draft_anchor() const override { return (gpu_lc_on && !gpu_lc_expose_bufs) ? nullptr : anchor_.data(); }
     bool draft_lilicorr_result(std::vector<int32_t>& tokens, std::vector<float>& probs) const override {
         if (!gpu_lc_on) return false;
         tokens = gpu_lc_tokens;
@@ -310,6 +310,7 @@ public:
     }
     const tona::backend::PassCosts* pass_costs() const override { return custom_costs ? &costs : nullptr; }
     bool gpu_lc_on = false;
+    bool gpu_lc_expose_bufs = false;
     std::vector<int32_t> gpu_lc_tokens;
     std::vector<float> gpu_lc_probs;
     bool custom_costs = false;
