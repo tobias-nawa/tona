@@ -303,9 +303,9 @@ void test_no_color() {
     EXPECT(has(bare, "\x1b[1m") && has(bare, "█") && bare.contains("\x1b[0m"));
     EXPECT(strip_color("\x1b[1;31mx\x1b[0m") == "\x1b[1mx\x1b[0m");
     EXPECT(strip_color("\x1b[38;5;196mx\x1b[0m") == "x\x1b[0m");
-    setenv("NO_COLOR", "1", 1);
+    set_env("NO_COLOR", "1");
     EXPECT(no_color_requested());
-    unsetenv("NO_COLOR");
+    unset_env("NO_COLOR");
     EXPECT(!no_color_requested());
 }
 

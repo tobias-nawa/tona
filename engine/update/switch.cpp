@@ -1,8 +1,10 @@
 #include "update/switch.h"
 
+#ifndef _WIN32
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#endif
 
 #include <chrono>
 #include <csignal>
@@ -12,7 +14,9 @@
 #include "third_party/nlohmann/json.hpp"
 #include "update/activate.h"
 
+#ifndef _WIN32
 extern char** environ;
+#endif
 
 namespace tona::update {
 
@@ -84,6 +88,7 @@ bool server_is_idle(const std::string& status_url) {
     return engine.value("state", "idle") == "idle" && engine.value("queue", 0) == 0 && no_active;
 }
 
+#ifndef _WIN32
 bool run_command(const std::vector<std::string>& argv, int seconds, std::string& why) {
     std::vector<char*> args;
     args.reserve(argv.size() + 1);
@@ -109,6 +114,7 @@ bool run_command(const std::vector<std::string>& argv, int seconds, std::string&
     why = argv[0] + " failed";
     return false;
 }
+#endif
 
 bool restart_with_systemctl(std::string& why) {
     // Several restarts in a row (update, rollback, fallback) hit the unit's start limit; the result does not matter

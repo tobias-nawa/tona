@@ -27,14 +27,20 @@ std::optional<UpdateBase> resolve_base(std::string& error) {
 std::string install_root() {
     if (const char* dir = tona::env::text("TONA_INSTALL_DIR")) return dir;
     if (const char* data = tona::env::text("XDG_DATA_HOME")) return std::string(data) + "/tona";
-    const char* home = tona::env::text("HOME");
-    return home ? std::string(home) + "/.local/share/tona" : std::string();
+    if (const char* home = tona::env::text("HOME")) return std::string(home) + "/.local/share/tona";
+#ifdef _WIN32
+    if (const char* app = tona::env::text("LOCALAPPDATA")) return std::string(app) + "/tona";
+#endif
+    return {};
 }
 
 std::string state_dir() {
     if (const char* state = tona::env::text("XDG_STATE_HOME")) return std::string(state) + "/tona";
-    const char* home = tona::env::text("HOME");
-    return home ? std::string(home) + "/.local/state/tona" : std::string();
+    if (const char* home = tona::env::text("HOME")) return std::string(home) + "/.local/state/tona";
+#ifdef _WIN32
+    if (const char* app = tona::env::text("LOCALAPPDATA")) return std::string(app) + "/tona/state";
+#endif
+    return {};
 }
 
 }  // namespace tona::update

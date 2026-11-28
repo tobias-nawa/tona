@@ -1,9 +1,14 @@
 // The program itself, as a user runs it: the built `tona` copied into a release layout in a temporary directory,
 // started with its own HOME, PATH and install folder, against a stub server on port 8677 (the test port of this work;
 // the server on 8662 is never touched). stdin and stdout are no terminal, so the control centre falls back to its text.
+#ifdef _WIN32
+#include <windows.h>
+#include <winsock2.h>
+#else
 #include <fcntl.h>
 #include <spawn.h>
 #include <sys/wait.h>
+#endif
 
 #include <cstdlib>
 #include <iterator>
@@ -14,6 +19,7 @@
 #include "core/release_steps.h"
 #include "tests/client_testkit.h"
 #include "third_party/httplib.h"
+#include "update/fsutil.h"
 #include "update/manifest.h"
 
 using namespace tona::test;
@@ -61,6 +67,11 @@ struct Rig {
         root = dir.path() / "share/tona", bin = dir.path() / "fakebin";
         const fs::path versioned = root / "versions/0.0.1/bin";
         fs::create_directories(versioned), fs::create_directories(bin), fs::create_directories(dir.path() / "home");
+#ifdef _WIN32
+        program = versioned / "tona.exe";
+        fs::copy_file(g_tona, program);
+        tona::update::set_symlink_atomic("versions/0.0.1", (root / "current").string());
+#else
         fs::copy_file(g_tona, versioned / "tona");
         program = versioned / "tona";
         fs::create_directory_symlink("versions/0.0.1", root / "current");
@@ -69,20 +80,81 @@ struct Rig {
                                        << "\npwd -P >> " << dir.path() / "calls.log" << "\nexit 0\n";
             fs::permissions(bin / name_, fs::perms::owner_all);
         }
+#endif
     }
     std::string calls() const { return read_text((dir.path() / "calls.log").string()); }
 
     Result run(const std::string& args, const fs::path& exe = {}, const fs::path& install = {}) const {
+        const fs::path target = exe.empty() ? program : exe;
+        const fs::path root_dir = install.empty() ? root : install;
+#ifdef _WIN32
+        return run_win32(args, target, root_dir);
+#else
+        return run_posix(args, target, root_dir);
+#endif
+    }
+
+#ifdef _WIN32
+    Result run_win32(const std::string& args, const fs::path& target, const fs::path& root_dir) const {
+        const fs::path out = dir.path() / "stdout", err = dir.path() / "stderr";
+        SECURITY_ATTRIBUTES sa{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
+        HANDLE nul_h = CreateFileA("NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING,
+                                   FILE_ATTRIBUTE_NORMAL, nullptr);
+        HANDLE out_h = CreateFileA(out.string().c_str(), GENERIC_WRITE, FILE_SHARE_READ, &sa, CREATE_ALWAYS,
+                                   FILE_ATTRIBUTE_NORMAL, nullptr);
+        HANDLE err_h = CreateFileA(err.string().c_str(), GENERIC_WRITE, FILE_SHARE_READ, &sa, CREATE_ALWAYS,
+                                   FILE_ATTRIBUTE_NORMAL, nullptr);
+        STARTUPINFOA si{};
+        si.cb = sizeof si;
+        si.dwFlags = STARTF_USESTDHANDLES;
+        si.hStdInput = nul_h, si.hStdOutput = out_h, si.hStdError = err_h;
+        std::string cmd = "\"" + target.string() + "\"" + (args.empty() ? "" : " " + args);
+        const char* sysroot = std::getenv("SystemRoot");
+        const char* cur_path = std::getenv("PATH");
+        const std::vector<std::string> env_lines = {
+            "HOME=" + (dir.path() / "home").string(),
+            "PATH=" + bin.string() + (cur_path ? std::string(";") + cur_path : ""),
+            "TONA_INSTALL_DIR=" + root_dir.string(),
+            "XDG_STATE_HOME=" + (dir.path() / "state").string(),
+            "TONA_PORT=" + std::to_string(kPort),
+            std::string("SystemRoot=") + (sysroot ? sysroot : "C:\\Windows"),
+        };
+        std::vector<char> env_block;
+        for (const std::string& line : env_lines) {
+            env_block.insert(env_block.end(), line.begin(), line.end());
+            env_block.push_back('\0');
+        }
+        env_block.push_back('\0');
+        PROCESS_INFORMATION pi{};
+        int code = -1;
+        if (CreateProcessA(target.string().c_str(), cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW,
+                           env_block.data(), nullptr, &si, &pi)) {
+            WaitForSingleObject(pi.hProcess, 30000);
+            DWORD ec = 1;
+            GetExitCodeProcess(pi.hProcess, &ec);
+            code = static_cast<int>(ec);
+            CloseHandle(pi.hThread), CloseHandle(pi.hProcess);
+        }
+        for (HANDLE h : {nul_h, out_h, err_h})
+            if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+        auto strip_cr = [](std::string s) {
+            std::erase(s, '\r');
+            return s;
+        };
+        return {code, strip_cr(read_text(out.string())), strip_cr(read_text(err.string()))};
+    }
+#else
+    Result run_posix(const std::string& args, const fs::path& target, const fs::path& root_dir) const {
         const fs::path out = dir.path() / "stdout", err = dir.path() / "stderr";
         // posix_spawn, not system(): no shell parses the arguments, and the child gets exactly this environment
         std::vector<std::string> argv = {"env",
                                          "-i",
                                          "HOME=" + (dir.path() / "home").string(),
                                          "PATH=" + bin.string() + ":/usr/bin:/bin",
-                                         "TONA_INSTALL_DIR=" + (install.empty() ? root : install).string(),
+                                         "TONA_INSTALL_DIR=" + root_dir.string(),
                                          "XDG_STATE_HOME=" + (dir.path() / "state").string(),
                                          "TONA_PORT=" + std::to_string(kPort),
-                                         (exe.empty() ? program : exe).string()};
+                                         target.string()};
         std::istringstream words(args);
         argv.insert(argv.end(), std::istream_iterator<std::string>(words), std::istream_iterator<std::string>());
         std::vector<char*> raw;
@@ -101,8 +173,10 @@ struct Rig {
         posix_spawn_file_actions_destroy(&actions);
         return {WIFEXITED(status) ? WEXITSTATUS(status) : -1, read_text(out.string()), read_text(err.string())};
     }
+#endif
 };
 
+#ifndef _WIN32
 // What `tona start --foreground` needs to get as far as the server: tona.conf, the model file the settings name and a
 // stand-in tona-server whose script is `body`. Returns the model file.
 fs::path install_server(const Rig& rig, const std::string& body, in::Settings settings = {}) {
@@ -119,6 +193,7 @@ fs::path install_server(const Rig& rig, const std::string& body, in::Settings se
     fs::permissions(server, fs::perms::owner_all);
     return file;
 }
+#endif
 
 void test_usage_and_unknown_commands() {
     Rig rig("main-usage");
@@ -143,6 +218,7 @@ void test_without_a_terminal_the_centre_prints_the_status() {
     EXPECT(up.code == 0 && has(up.out, "8677"));
 }
 
+#ifndef _WIN32
 void test_an_agent_and_the_service_commands() {
     Rig rig("main-agent");
     StubServer stub;
@@ -173,6 +249,7 @@ void test_an_agent_and_the_service_commands() {
     const Result gone = rig.run("install-service");  // a `just` recipe of a checkout now
     EXPECT(gone.code == 2 && has(gone.err, "unknown command 'install-service'"));
 }
+#endif
 
 void test_version_and_nothing_installed() {
     Rig rig("main-version");
@@ -193,6 +270,7 @@ void test_version_and_nothing_installed() {
     EXPECT(empty.run("start").code == 1);
 }
 
+#ifndef _WIN32
 // `tona start --foreground`: the settings of tona.conf become the arguments and the environment of the server, which
 // replaces the process (a stand-in that writes them down)
 void test_start_foreground_runs_the_server_with_the_settings() {
@@ -262,12 +340,18 @@ void test_uninstall_with_models() {
     const Result r = rig.run("uninstall --yes --models");
     EXPECT(r.code == 0 && has(r.out, "with the models") && !fs::exists(rig.root));
 }
+#endif
 
 void test_a_copy_outside_any_installation_says_so() {
     Rig rig("main-lone");
     fs::create_directories(rig.dir.path() / "lone");
-    fs::copy_file(g_tona, rig.dir.path() / "lone/tona");
-    const Result r = rig.run("start", rig.dir.path() / "lone/tona", rig.dir.path() / "empty");
+#ifdef _WIN32
+    const fs::path copy = rig.dir.path() / "lone/tona.exe";
+#else
+    const fs::path copy = rig.dir.path() / "lone/tona";
+#endif
+    fs::copy_file(g_tona, copy);
+    const Result r = rig.run("start", copy, rig.dir.path() / "empty");
     EXPECT(r.code == 1 && has(r.err, "neither a checkout nor a release installation"));
     EXPECT(rig.calls().empty());  // nothing was started
 }
@@ -280,11 +364,15 @@ int main(int argc, char** argv) {
     return run("tona_main", [] {
         test_usage_and_unknown_commands();
         test_without_a_terminal_the_centre_prints_the_status();
+#ifndef _WIN32
         test_an_agent_and_the_service_commands();
+#endif
         test_a_copy_outside_any_installation_says_so();
         test_version_and_nothing_installed();
+#ifndef _WIN32
         test_start_foreground_runs_the_server_with_the_settings();
         test_uninstall_removes_the_installation_only();
         test_uninstall_with_models();
+#endif
     });
 }

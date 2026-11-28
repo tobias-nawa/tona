@@ -1,7 +1,9 @@
 // The launcher with a fake agent on PATH that writes down its arguments, working directory and environment, against a
 // stub server on port 8676 (the test port of this work; the server on 8662 is never touched). The terminal of the exit
 // question is a function.
+#ifndef _WIN32
 #include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -9,6 +11,7 @@
 #include <thread>
 
 #include "client/agent_launch.h"
+#include "core/sys.h"
 #include "tests/client_testkit.h"
 #include "third_party/httplib.h"
 
@@ -108,11 +111,15 @@ struct Rig {
         had_path = path != nullptr;
         old_path = had_path ? path : "";
         old_cwd = fs::current_path();
-        ::setenv("HOME", home.c_str(), 1);
-        ::setenv("PATH", (bin.string() + ":" + old_path).c_str(), 1);
+        set_env("HOME", home.string().c_str());
+#ifdef _WIN32
+        set_env("PATH", (bin.string() + ";" + old_path).c_str());
+#else
+        set_env("PATH", (bin.string() + ":" + old_path).c_str());
+#endif
         for (const char* v : {"TONA_TOOLS", "TONA_EFFORT", "TONA_MODE", "TONA_COMPACT", "TONA_PORT",
                               "TONA_API_KEY_FILE", "PI_CODING_AGENT_DIR"})
-            ::unsetenv(v);
+            unset_env(v);
         env = Env::for_checkout(repo.string());
         env.port = kPort;
         control.server = &server;
@@ -121,9 +128,9 @@ struct Rig {
     }
     ~Rig() {
         if (had_path)
-            ::setenv("PATH", old_path.c_str(), 1);
+            set_env("PATH", old_path.c_str());
         else
-            ::unsetenv("PATH");
+            unset_env("PATH");
         std::error_code ec;
         fs::current_path(old_cwd, ec);
     }
@@ -131,12 +138,33 @@ struct Rig {
     Rig& operator=(const Rig&) = delete;
 
     void fake_agent(const std::string& name) const {
+#ifdef _WIN32
+        const fs::path py_file = dir.path() / "fake_agent.py";
+        if (!fs::exists(py_file)) {
+            std::ofstream(py_file)
+                << "import os, pathlib, sys\n"
+                   "out = pathlib.Path(sys.argv[1])\n"
+                   "name = sys.argv[2]\n"
+                   "out.mkdir(parents=True, exist_ok=True)\n"
+                   "(out / f'{name}.args').write_bytes(b''.join(a.encode() + b'\\0' for a in sys.argv[3:]))\n"
+                   "(out / f'{name}.cwd').write_text(os.getcwd() + '\\n', encoding='utf-8')\n"
+                   "(out / f'{name}.pwd').write_text(os.environ.get('PWD', '') + '\\n', encoding='utf-8')\n"
+                   "(out / f'{name}.env').write_bytes(b''.join(f'{k}={v}\\0'.encode() for k, v in "
+                   "os.environ.items()))\n"
+                   "sys.exit(int(os.environ.get('FAKE_EXIT', '0')))\n";
+        }
+        const std::string py = tona::install::which("python").value_or("python");
+        const fs::path script = bin / (name + ".cmd");
+        std::ofstream(script) << "@echo off\r\n\"" << py << "\" -I \"" << py_file.string() << "\" \""
+                              << (dir.path() / "out").string() << "\" " << name << " %*\r\n";
+#else
         const fs::path script = bin / name;
         std::ofstream(script) << "#!/bin/sh\nd=" << dir.path() / "out" << "\nmkdir -p \"$d\"\n"
                               << R"(printf '%s\0' "$@" > "$d/)" << name << ".args\"\n"
                               << "pwd -P > \"$d/" << name << ".cwd\"\necho \"$PWD\" > \"$d/" << name << ".pwd\"\n"
                               << "env -0 > \"$d/" << name << ".env\"\nexit \"${FAKE_EXIT:-0}\"\n";
         fs::permissions(script, fs::perms::owner_all);
+#endif
     }
     std::vector<std::string> args_of(const std::string& agent) const {
         return split_nul(read_text((dir.path() / "out" / (agent + ".args")).string()));
@@ -148,7 +176,7 @@ struct Rig {
     }
     std::string file_of(const std::string& agent, const char* ext) const {
         std::string t = read_text((dir.path() / "out" / (agent + "." + ext)).string());
-        while (!t.empty() && t.back() == '\n') t.pop_back();
+        while (!t.empty() && (t.back() == '\n' || t.back() == '\r')) t.pop_back();
         return t;
     }
     bool ran(const std::string& agent) const { return fs::exists(dir.path() / "out" / (agent + ".args")); }
@@ -190,18 +218,18 @@ void test_no_folder_runs_in_the_current_directory() {
 void test_the_agent_exit_code_is_the_result() {
     Rig rig("launch-exit");
     StubServer stub;
-    ::setenv("FAKE_EXIT", "7", 1);
+    set_env("FAKE_EXIT", "7");
     EXPECT(rig.run({"claude"}) == 7);
-    ::unsetenv("FAKE_EXIT");
+    unset_env("FAKE_EXIT");
 }
 
 void test_model_and_settings_come_from_the_server_and_the_conf() {
     Rig rig("launch-model");
     StubServer stub(R"json({"data": [{"id": "other-model", "display_name": "Other (local)"}]})json");
     std::ofstream(rig.repo / "work/tona.conf") << "TONA_EFFORT='high'\n";
-    ::setenv("TONA_COMPACT", "200k", 1);
+    set_env("TONA_COMPACT", "200k");
     EXPECT(rig.run({"claude"}) == 0);
-    ::unsetenv("TONA_COMPACT");
+    unset_env("TONA_COMPACT");
     EXPECT(rig.env_of("claude", "ANTHROPIC_MODEL") == "other-model");
     EXPECT(rig.env_of("claude", "CLAUDE_CODE_AUTO_COMPACT_WINDOW") == "200k");
     const std::vector<std::string> args = rig.args_of("claude");
@@ -219,11 +247,11 @@ void test_the_coder_is_the_fallback_without_the_models_route() {
 void test_key_file_from_the_environment_and_no_key() {
     Rig rig("launch-key");
     StubServer stub;
-    ::setenv("TONA_API_KEY_FILE", (rig.dir.path() / "other-key").c_str(), 1);
+    set_env("TONA_API_KEY_FILE", (rig.dir.path() / "other-key").string().c_str());
     EXPECT(rig.run({"claude"}) == 0 && rig.env_of("claude", "ANTHROPIC_AUTH_TOKEN") == "local");  // no such file
     std::ofstream(rig.dir.path() / "other-key") << "abc";
     EXPECT(rig.run({"claude"}) == 0 && rig.env_of("claude", "ANTHROPIC_AUTH_TOKEN") == "abc");
-    ::unsetenv("TONA_API_KEY_FILE");
+    unset_env("TONA_API_KEY_FILE");
 }
 
 void test_the_other_agents_start_the_same_way() {
@@ -236,10 +264,10 @@ void test_the_other_agents_start_the_same_way() {
     EXPECT(json::parse(rig.env_of("opencode", "OPENCODE_CONFIG_CONTENT"))["provider"]["tona"]["models"].size() == 1);
     EXPECT(rig.run({"junie", rig.project.string()}) == 0);
     EXPECT(rig.args_of("junie")[0] == "--model-location" && fs::exists(rig.repo / "work/tona/junie-models/tona.json"));
-    ::setenv("PI_CODING_AGENT_DIR", (rig.dir.path() / "pi").c_str(), 1);
+    set_env("PI_CODING_AGENT_DIR", (rig.dir.path() / "pi").string().c_str());
     EXPECT(rig.run({"pi", rig.project.string()}) == 0);
     EXPECT(rig.args_of("pi")[0] == "--model" && fs::exists(rig.dir.path() / "pi/models.json"));
-    ::unsetenv("PI_CODING_AGENT_DIR");
+    unset_env("PI_CODING_AGENT_DIR");
 }
 
 void test_exit_question_stops_the_server_it_started() {
@@ -285,8 +313,13 @@ void test_a_failing_stop_is_reported_and_a_broken_agent_gives_127() {
     rig.control.server->reset();
 
     StubServer stub;
+#ifdef _WIN32
+    fs::remove(rig.bin / "claude.cmd");
+    std::ofstream(rig.bin / "claude.exe") << "not a valid PE\n";
+#else
     std::ofstream(rig.bin / "claude") << "#!/nonexistent/interpreter\n";  // found on PATH, but cannot be executed
-    ::setenv("PATH", rig.bin.c_str(), 1);  // no other claude further down the path that execvp could fall back to
+#endif
+    set_env("PATH", rig.bin.string().c_str());  // no other claude further down the path
     EXPECT(rig.run({"claude"}) == 127);
 }
 
@@ -298,15 +331,23 @@ void test_no_terminal_means_stop() {
 
 void test_agent_not_installed_and_server_that_never_comes_up() {
     Rig rig("launch-errors");
+#ifdef _WIN32
+    fs::remove(rig.bin / "pi.cmd");
+#else
     fs::remove(rig.bin / "pi");
-    ::setenv("PATH", rig.bin.c_str(), 1);  // nothing else: pi is not found
+#endif
+    set_env("PATH", rig.bin.string().c_str());  // nothing else: pi is not found
     EXPECT(rig.run({"pi"}) == 1 && has(rig.err.str(), "tona: pi is not installed") && rig.control.starts == 0);
 
     // The start worked as far as the command goes, but no server answers (the unit failed or is slow)
     struct SilentControl : FakeControl {
         std::string start() override { return starts++, ""; }
     } silent;
-    ::setenv("PATH", (rig.bin.string() + ":/usr/bin:/bin").c_str(), 1);
+#ifdef _WIN32
+    set_env("PATH", (rig.bin.string() + ";" + rig.old_path).c_str());
+#else
+    set_env("PATH", (rig.bin.string() + ":/usr/bin:/bin").c_str());
+#endif
     EXPECT(run_agent(rig.env, silent, {"claude"}, rig.io, LaunchOptions{1}) == 1);
     EXPECT(silent.starts == 1 && !rig.ran("claude") && has(rig.err.str(), "did not come up"));
 

@@ -1,8 +1,5 @@
 #include "update/state.h"
 
-#include <fcntl.h>
-#include <unistd.h>
-
 #include <fstream>
 #include <sstream>
 
@@ -58,8 +55,8 @@ std::string save_state(const Layout& layout, const State& state) {
             if (!w.write(body.data(), body.size())) throw FsError("cannot write state.json");
             w.finish(0600);
         }
-        if (::renameat(root.fd(), tmp.c_str(), root.fd(), "state.json") != 0) {
-            ::unlinkat(root.fd(), tmp.c_str(), 0);
+        if (!root.rename_child(tmp, "state.json")) {
+            root.unlink_child(tmp);
             throw FsError("cannot replace state.json");
         }
         fsync_dir(root);

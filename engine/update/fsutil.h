@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -15,27 +16,44 @@ struct FsError : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
 
-// Owns a directory file descriptor
+// Owns a directory file descriptor (POSIX) or verified directory path (Windows)
 class Dir {
 public:
     Dir() = default;
+#ifdef _WIN32
+    explicit Dir(std::filesystem::path path) : path_(std::move(path)) {}
+    ~Dir() = default;
+    Dir(Dir&&) noexcept = default;
+    Dir& operator=(Dir&&) noexcept = default;
+    const std::filesystem::path& path() const { return path_; }
+#else
     explicit Dir(int fd) : fd_(fd) {}
     ~Dir();
     Dir(Dir&& o) noexcept : fd_(o.release()) {}
     Dir& operator=(Dir&& o) noexcept;
-    Dir(const Dir&) = delete;
-    Dir& operator=(const Dir&) = delete;
     int fd() const { return fd_; }
     int release();
+#endif
+    Dir(const Dir&) = delete;
+    Dir& operator=(const Dir&) = delete;
 
     // Opens an existing directory by path; a symlink as last component is refused
     static Dir open(const std::string& path);
     // Creates the directory `name` (mode 0700, fails if it exists) and opens it
     Dir make_subdir(const std::string& name) const;
     Dir open_subdir(const std::string& name) const;
+    // Replaces `to` with `from` inside this directory; returns false on failure
+    bool rename_child(const std::string& from, const std::string& to) const;
+    void unlink_child(const std::string& name) const;
+    // Creates a directory link `name` inside this directory pointing to `target`; throws FsError on failure
+    void link_dir_child(const std::string& name, const std::string& target) const;
 
 private:
+#ifdef _WIN32
+    std::filesystem::path path_;
+#else
     int fd_ = -1;
+#endif
 };
 
 // Writes `name` in `dir` (O_EXCL, refuses an existing file or symlink): created 0600, finished with fsync and the
@@ -50,7 +68,11 @@ public:
     void finish(int mode);
 
 private:
+#ifdef _WIN32
+    void* handle_ = nullptr;
+#else
     int fd_ = -1;
+#endif
 };
 
 // Re-reads `name` from disk: it must be a regular file of exactly `size` bytes with this SHA-256 (hex).

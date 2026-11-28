@@ -1,11 +1,16 @@
 #include "core/space.h"
 
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <sys/stat.h>
-#include <sys/statvfs.h>
 #include <unistd.h>
+#endif
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -27,6 +32,7 @@ bool file_here(const fs::path& file, const ModelFile& f) {
     return file_marked_verified(file, f) || (fs::is_regular_file(file, ec) && fs::file_size(file, ec) == f.size);
 }
 
+#ifndef _WIN32
 // The folder that exists, going up from `p`
 fs::path existing_part(fs::path p) {
     std::error_code ec;
@@ -43,6 +49,7 @@ bool real_filesystem(const std::string& type) {
     static const std::set<std::string> kinds = {"ext4", "xfs", "btrfs", "f2fs", "exfat", "ntfs3", "ntfs", "zfs"};
     return kinds.contains(type);
 }
+#endif
 
 // Languages the old model is strong in and the new one is not: what the swap costs
 std::string weaker_in(const std::string& from, const std::string& to) {
@@ -137,6 +144,19 @@ std::string duration_text(double seconds) {
 
 std::vector<Place> find_places(const std::string& current_dir) {
     std::vector<Place> out;
+#ifdef _WIN32
+    std::error_code ec;
+    const std::string cur_root = fs::absolute(current_dir, ec).root_name().string();
+    char drives[512] = {};
+    const DWORD n = GetLogicalDriveStringsA(sizeof drives - 1, drives);
+    for (const char* p = drives; p < drives + n && *p; p += std::strlen(p) + 1) {
+        if (GetDriveTypeA(p) != DRIVE_FIXED) continue;
+        const std::string root(p);
+        if (!cur_root.empty() && root.starts_with(cur_root)) continue;
+        const fs::space_info sp = fs::space(root, ec);
+        if (!ec) out.push_back({root, static_cast<uint64_t>(sp.available)});
+    }
+#else
     std::set<dev_t> seen = {device_of(current_dir)};
     std::ifstream in("/proc/mounts");
     for (std::string line; std::getline(in, line);) {
@@ -147,10 +167,12 @@ std::vector<Place> find_places(const std::string& current_dir) {
         for (size_t p; (p = mnt.find("\\040")) != std::string::npos;) mnt.replace(p, 4, " ");
         if (!real_filesystem(type) || mnt.starts_with("/boot") || ::access(mnt.c_str(), W_OK) != 0) continue;
         const dev_t d = device_of(mnt);
-        struct statvfs st{};
-        if (!seen.insert(d).second || statvfs(mnt.c_str(), &st) != 0) continue;
-        out.push_back({mnt, static_cast<uint64_t>(st.f_bavail) * st.f_frsize});
+        std::error_code ec;
+        const fs::space_info sp = fs::space(mnt, ec);
+        if (!seen.insert(d).second || ec) continue;
+        out.push_back({mnt, static_cast<uint64_t>(sp.available)});
     }
+#endif
     return out;
 }
 
@@ -166,7 +188,7 @@ void add_shorter_list(const Settings& s, const Selection& sel, const std::string
     const size_t n = sel.models.size();
     for (size_t keep = n; keep-- > 1 && out.size() < 2;) {
         for (unsigned mask = 1; mask < (1U << n) && out.size() < 2; mask++) {
-            if (static_cast<size_t>(__builtin_popcount(mask)) != keep) continue;
+            if (static_cast<size_t>(std::popcount(mask)) != keep) continue;
             std::vector<std::string> now, later;
             for (size_t i = 0; i < n; i++) (mask >> i & 1U ? now : later).push_back(sel.models[i]);
             Selection part;

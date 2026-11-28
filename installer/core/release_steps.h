@@ -3,8 +3,6 @@
 // catalog (catalog.h); the systemd user unit starts <root>/current/bin/tona-server (unit.h).
 #pragma once
 
-#include <sys/types.h>
-
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -52,7 +50,7 @@ std::vector<std::string> path_hint(const std::string& bin_dir, const std::string
 
 // Writes `text` to `path` through a temporary file and a rename, so a reader never sees half of it; returns an error
 // text, empty on success
-std::string write_atomic(const std::filesystem::path& path, const std::string& text, mode_t mode);
+std::string write_atomic(const std::filesystem::path& path, const std::string& text, unsigned mode);
 
 // Creates the key file (mode 0600, 32 random bytes as hex) if it does not exist or is empty
 std::string ensure_api_key(const std::string& path);

@@ -1,11 +1,17 @@
 #include "client/agent_launch.h"
 
+#ifdef _WIN32
+#include <direct.h>
+#include <windows.h>
+#else
 #include <sys/wait.h>
 #include <unistd.h>
+#endif
 
 #include <csignal>
 #include <cstdlib>
 #include <filesystem>
+#include <map>
 #include <ostream>
 
 #include "backend/env.h"
@@ -36,7 +42,8 @@ std::string logical_dir(const std::string& arg) {
 
 std::string project_of(const std::string& dir) {
     // ${PWD##*/}: everything after the last slash, so the root directory has no name
-    return dir.substr(dir.rfind('/') + 1);
+    const size_t slash = dir.find_last_of("/\\");
+    return slash == std::string::npos ? dir : dir.substr(slash + 1);
 }
 
 std::string conf_value(const install::Values& v, const char* key, const std::string& fallback) {
@@ -96,7 +103,85 @@ AgentSettings agent_settings(const Env& env) {
     return s;
 }
 
-int spawn_agent(const AgentCommand& cmd, const std::string& cwd, std::ostream& err) {
+#ifdef _WIN32
+namespace {
+
+std::string quote_win_arg(const std::string& arg) {
+    if (!arg.empty() && arg.find_first_of(" \t\n\v\"") == std::string::npos) return arg;
+    std::string out = "\"";
+    size_t slashes = 0;
+    for (const char c : arg) {
+        if (c == '\\') {
+            slashes++;
+        } else if (c == '"') {
+            out.append(slashes * 2 + 1, '\\');
+            out.push_back('"');
+            slashes = 0;
+        } else {
+            out.append(slashes, '\\');
+            out.push_back(c);
+            slashes = 0;
+        }
+    }
+    out.append(slashes * 2, '\\');
+    out.push_back('"');
+    return out;
+}
+
+std::vector<char> build_win_env(const std::string& cwd, const std::vector<std::pair<std::string, std::string>>& extra) {
+    std::map<std::string, std::string> entries;
+    if (LPCH raw = GetEnvironmentStringsA()) {
+        for (const char* p = raw; *p;) {
+            const std::string entry(p);
+            p += entry.size() + 1;
+            const size_t eq = entry.find('=');
+            if (eq != std::string::npos && eq > 0) entries[entry.substr(0, eq)] = entry.substr(eq + 1);
+        }
+        FreeEnvironmentStringsA(raw);
+    }
+    if (!cwd.empty()) entries["PWD"] = cwd;
+    for (const auto& [k, v] : extra) entries[k] = v;
+    std::vector<char> block;
+    for (const auto& [k, v] : entries) {
+        const std::string line = k + "=" + v;
+        block.insert(block.end(), line.begin(), line.end());
+        block.push_back('\0');
+    }
+    block.push_back('\0');
+    return block;
+}
+
+int spawn_agent_win32(const AgentCommand& cmd, const std::string& cwd, std::ostream& err) {
+    const std::optional<std::string> resolved = install::which(cmd.program);
+    const std::string exe = resolved ? *resolved : cmd.program;
+    const std::string ext = fs::path(exe).extension().string();
+    const bool batch = ext == ".cmd" || ext == ".bat" || ext == ".CMD" || ext == ".BAT";
+    std::string cmdline = batch ? "cmd.exe /c " + quote_win_arg(exe) : quote_win_arg(exe);
+    for (const std::string& a : cmd.args) cmdline += " " + quote_win_arg(a);
+    std::vector<char> env = build_win_env(cwd, cmd.env);
+    STARTUPINFOA si{};
+    si.cb = sizeof si;
+    PROCESS_INFORMATION pi{};
+    const char* app = batch ? nullptr : (resolved ? exe.c_str() : nullptr);
+    if (!CreateProcessA(app, cmdline.data(), nullptr, nullptr, TRUE, 0, env.data(), nullptr, &si, &pi)) {
+        err << "tona: cannot start " << cmd.program << "\n";
+        return 127;
+    }
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    DWORD code = 1;
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return static_cast<int>(code);
+}
+
+bool change_dir(const std::string& path) { return _chdir(path.c_str()) == 0; }
+
+}  // namespace
+#else
+namespace {
+
+int spawn_agent_posix(const AgentCommand& cmd, const std::string& cwd, std::ostream& err) {
     std::vector<char*> argv{const_cast<char*>(cmd.program.c_str())};
     for (const std::string& a : cmd.args) argv.push_back(const_cast<char*>(a.c_str()));
     argv.push_back(nullptr);
@@ -125,6 +210,19 @@ int spawn_agent(const AgentCommand& cmd, const std::string& cwd, std::ostream& e
     return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
 }
 
+bool change_dir(const std::string& path) { return ::chdir(path.c_str()) == 0; }
+
+}  // namespace
+#endif
+
+int spawn_agent(const AgentCommand& cmd, const std::string& cwd, std::ostream& err) {
+#ifdef _WIN32
+    return spawn_agent_win32(cmd, cwd, err);
+#else
+    return spawn_agent_posix(cmd, cwd, err);
+#endif
+}
+
 int run_agent(const Env& env, Control& control, const std::vector<std::string>& args, LaunchIo& io,
               const LaunchOptions& options) {
     const std::string agent = args.empty() ? "" : args[0];
@@ -136,7 +234,7 @@ int run_agent(const Env& env, Control& control, const std::vector<std::string>& 
     std::string cwd;
     if (!rest.empty() && !rest[0].empty() && fs::is_directory(rest[0], ec)) {
         cwd = logical_dir(rest[0]);
-        if (::chdir(rest[0].c_str()) != 0) return *io.err << "tona: cannot enter " << rest[0] << "\n", 1;
+        if (!change_dir(rest[0])) return *io.err << "tona: cannot enter " << rest[0] << "\n", 1;
         rest.erase(rest.begin());
     } else {
         cwd = logical_dir(".");

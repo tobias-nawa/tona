@@ -190,7 +190,11 @@ void test_file_from_other_repo(const fs::path& dir) {
     std::ofstream(dir / "have/m-00001-of-00002.gguf", std::ios::binary) << a;
     const std::string linked = (dir / "linked").string();
     EXPECT(in::fetch_model(e, linked, src, (dir / "have").string(), [](const std::string&) {}).empty());
+#ifdef _WIN32
+    EXPECT(fs::exists(dir / "linked/two/m-00002-of-00002.gguf") && in::model_present(linked, e));
+#else
     EXPECT(fs::is_symlink(dir / "linked/two/m-00002-of-00002.gguf") && in::model_present(linked, e));
+#endif
 }
 
 void test_mac_plan(const fs::path& dir, const std::string& repo) {
@@ -200,9 +204,10 @@ void test_mac_plan(const fs::path& dir, const std::string& repo) {
     EXPECT(st.size() > 3 && st[1].title.contains("coder-iq1_m") && st[2].title.contains("mtp-q8_0"));
     for (const in::Step& step : st) EXPECT(!step.title.contains("coder-dmt-164"));
     const in::UnitSpec u = in::unit_spec(s, t);
-    EXPECT(u.drafter_flag == "--mtp" && u.drafter_file.contains("/mtp-q8_0/"));
+    EXPECT(u.drafter_flag == "--mtp" && fs::path(u.drafter_file).generic_string().contains("/mtp-q8_0/"));
     // a checkout reads the catalog through tools/get_model.py --list
-    EXPECT(in::render(s, repo).contains("work/models/mtp-q8_0/"));
+    const std::string conf = in::render(s, repo);
+    EXPECT(conf.contains("work/models/mtp-q8_0/") || conf.contains("work\\models\\mtp-q8_0\\"));
 }
 
 }  // namespace

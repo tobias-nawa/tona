@@ -1,8 +1,10 @@
 #include "core/release_steps.h"
 
+#ifndef _WIN32
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
 
 #include <cstdio>
 #include <cstdlib>
@@ -26,19 +28,33 @@ namespace fs = std::filesystem;
 
 namespace tona::install {
 
-std::string write_atomic(const fs::path& path, const std::string& text, mode_t mode) {
+std::string write_atomic(const fs::path& path, const std::string& text, unsigned mode) {
     std::error_code ec;
     fs::create_directories(path.parent_path(), ec);
     if (ec) return path.parent_path().string() + ": " + ec.message();
     const fs::path tmp = path.string() + ".new";
+#ifdef _WIN32
+    (void)mode;
+    fs::remove(tmp, ec);
+    {
+        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+        if (!f) return tmp.string() + ": cannot create";
+        f.write(text.data(), static_cast<std::streamsize>(text.size()));
+        f.flush();
+        if (!f) return tmp.string() + ": cannot write";
+    }
+    fs::rename(tmp, path, ec);
+    return ec ? path.string() + ": " + ec.message() : "";
+#else
     ::unlink(tmp.c_str());
-    const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, mode);
+    const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, static_cast<mode_t>(mode));
     if (fd < 0) return tmp.string() + ": cannot create";
     const bool ok = ::write(fd, text.data(), text.size()) == static_cast<ssize_t>(text.size()) && ::fsync(fd) == 0;
     ::close(fd);
     if (!ok) return tmp.string() + ": cannot write";
     fs::rename(tmp, path, ec);
     return ec ? path.string() + ": " + ec.message() : "";
+#endif
 }
 
 namespace {
@@ -246,6 +262,17 @@ void link_commands(const std::string& bin_dir, const std::vector<CommandLink>& l
     std::error_code ec;
     fs::create_directories(bin_dir, ec);
     for (const CommandLink& l : links) {
+#ifdef _WIN32
+        const fs::path plain = fs::path(bin_dir) / l.name;
+        if (fs::exists(plain, ec)) {
+            out(plain.string() + " exists and is not a link: left alone");
+            continue;
+        }
+        const fs::path shim = fs::path(bin_dir) / (l.name + ".cmd");
+        const std::string body = "@echo off\r\n\"" + l.target + "\" %*\r\n";
+        const std::string err = write_atomic(shim, body, 0755);
+        out(err.empty() ? "linked  " + shim.string() : err);
+#else
         const fs::path link = fs::path(bin_dir) / l.name;
         if (fs::exists(fs::symlink_status(link, ec)) && !fs::is_symlink(link)) {
             out(link.string() + " exists and is not a link: left alone");
@@ -254,6 +281,7 @@ void link_commands(const std::string& bin_dir, const std::vector<CommandLink>& l
         fs::remove(link, ec);
         fs::create_symlink(l.target, link, ec);
         out(ec ? link.string() + ": " + ec.message() : "linked  " + link.string());
+#endif
     }
 }
 

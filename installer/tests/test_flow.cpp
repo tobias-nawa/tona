@@ -1,6 +1,12 @@
 // The flow of the installer without a screen: pages, pre-selection per task, language and hardware class, tasks that
 // are only coming, room proposals, space options, the command line and the exit codes. No network, no model files.
+#ifdef _WIN32
+#include <process.h>
+#include <windows.h>
+#include <winioctl.h>
+#else
 #include <unistd.h>
+#endif
 
 #include <cstdio>
 #include <filesystem>
@@ -282,8 +288,13 @@ void test_space() {
 // Files with the pinned size are "here" (the install step verifies them, it does not fetch them); the sizes of a row
 // include the drafter, and the parts add up
 void present_files_body() {
+#ifdef _WIN32
+    const auto pid = static_cast<long>(_getpid());
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / std::format("tona-test-space-{}", pid);
+#else
     const std::filesystem::path dir = std::filesystem::path(getenv("TMPDIR") ? getenv("TMPDIR") : "/var/tmp") /
                                       std::format("tona-test-space-{}", static_cast<long>(getpid()));
+#endif
     std::filesystem::remove_all(dir);
     expect(model_bytes("coder-iq1_m") == entry_bytes("coder-iq1_m") + entry_bytes("mtp-q8_0"),
            "the size of the Coder row includes its drafter");
@@ -293,8 +304,18 @@ void present_files_body() {
         const CatalogEntry* e = find_entry(id);
         for (const ModelFile& f : e->files) {
             std::filesystem::create_directories(dir / id);
-            std::ofstream(dir / id / f.name()).close();
-            std::filesystem::resize_file(dir / id / f.name(), f.size);  // sparse: no disk used
+            const std::filesystem::path p = dir / id / f.name();
+            std::ofstream(p).close();
+#ifdef _WIN32
+            // Mark sparse on NTFS so resize_file to ~55 GB allocates zero disk clusters
+            HANDLE h = CreateFileW(p.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (h != INVALID_HANDLE_VALUE) {
+                DWORD bytes = 0;
+                DeviceIoControl(h, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &bytes, nullptr);
+                CloseHandle(h);
+            }
+#endif
+            std::filesystem::resize_file(p, f.size);  // sparse: no disk used
         }
     }
     const LoadSplit all = model_split("coder-iq1_m", dir.string());

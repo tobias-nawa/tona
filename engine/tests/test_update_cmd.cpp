@@ -142,7 +142,7 @@ void test_unit_name_from_the_cgroup() {
 // Without a model file nothing starts; a checkout is not a release installation
 void test_foreground_plan_refusals() {
     TempDir dir("cmd-foreground");
-    ::setenv("HOME", dir.path().c_str(), 1);
+    set_env("HOME", dir.path().string().c_str());
     const tona::client::Env release = tona::client::Env::for_release((dir.path() / "root").string());
     const tona::client::ForegroundPlan p = tona::client::plan_foreground(release);
     EXPECT(has(p.error, "model file missing") && has(p.error, "tona setup"));

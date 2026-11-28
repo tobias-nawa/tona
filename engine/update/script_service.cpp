@@ -30,6 +30,7 @@ int read_pid(const std::string& file) {
     return in && pid > 1 && pid < (1L << 30) ? static_cast<int>(pid) : 0;
 }
 
+#ifndef _WIN32
 bool wait_gone(int pid, int seconds) {
     const auto end = Clock::now() + std::chrono::seconds(seconds);
     while (process_running(pid)) {
@@ -67,9 +68,11 @@ bool address_free(const ScriptService& s) {
     }
     return true;
 }
+#endif
 
 }  // namespace
 
+#ifndef _WIN32
 // A zombie still answers kill(pid, 0). The server is orphaned on purpose (nohup), and when PID 1 does not reap (a
 // container whose PID 1 is `tail -f /dev/null`, as on GitHub's container jobs) an ended server stays a zombie
 bool process_running(int pid) {
@@ -99,15 +102,21 @@ std::string process_name(int pid) {
     return name;
 #endif
 }
+#endif
 
 ScriptService release_script_service(const Layout& layout, const std::string& status_url) {
     const std::string state = state_dir();
-    return {(layout.current() / "bin/tona").string(), layout.root.string(), state + "/server.pid",
-            state + "/server.log", status_url};
+#ifdef _WIN32
+    const std::string program = (layout.current() / "bin/tona.exe").string();
+#else
+    const std::string program = (layout.current() / "bin/tona").string();
+#endif
+    return {program, layout.root.string(), state + "/server.pid", state + "/server.log", status_url};
 }
 
 bool script_service_alive(const ScriptService& s) { return process_running(read_pid(s.pid_file)); }
 
+#ifndef _WIN32
 bool restart_script_service(const ScriptService& s, std::string& why) {
     if (!stop_server(s, why)) return false;
     if (!address_free(s)) {
@@ -122,5 +131,6 @@ bool restart_script_service(const ScriptService& s, std::string& why) {
         R"(TONA_INSTALL_DIR="$3" nohup "$0" start --foreground >>"$1" 2>&1 </dev/null & echo $! >"$2")";
     return run_command({"/bin/sh", "-c", cmd, s.program, s.log_file, s.pid_file, s.install_dir}, 10, why);
 }
+#endif
 
 }  // namespace tona::update

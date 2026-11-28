@@ -1,8 +1,13 @@
 #include "client/app.h"
 
+#ifdef _WIN32
+#include <direct.h>
+#include <windows.h>
+#else
 #include <poll.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -139,9 +144,16 @@ void Center::refresh_loaded() {
 }
 
 void Center::tick() {
+#ifdef _WIN32
+    CONSOLE_SCREEN_BUFFER_INFO csbi{};
+    const bool ok = GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &csbi) != 0;
+    ui_.width = ok ? csbi.srWindow.Right - csbi.srWindow.Left + 1 : 80;
+    ui_.height = ok ? csbi.srWindow.Bottom - csbi.srWindow.Top + 1 : 24;
+#else
     winsize ws{};
     ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws);
     ui_.width = ws.ws_col ? ws.ws_col : 80, ui_.height = ws.ws_row ? ws.ws_row : 24;
+#endif
     ui_.now = (long long)std::time(nullptr);
     fill_from_feed(ui_, sh_);
     drain_posted();
@@ -152,16 +164,32 @@ void Center::tick() {
 
 void Center::draw() {
     const std::string frame = frame_text(render(ui_), !no_color_requested());
+#ifdef _WIN32
+    DWORD written = 0;
+    WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), frame.data(), static_cast<DWORD>(frame.size()), &written, nullptr);
+#else
     (void)!write(STDOUT_FILENO, frame.data(), frame.size());
+#endif
 }
 
 void Center::read_keys() {
+    char buf[64];
+#ifdef _WIN32
+    HANDLE hin = GetStdHandle(STD_INPUT_HANDLE);
+    if (WaitForSingleObject(hin, kFrameMs) != WAIT_OBJECT_0) return;
+    DWORD avail = 0;
+    if (!GetNumberOfConsoleInputEvents(hin, &avail) || avail == 0) return;
+    DWORD got = 0;
+    if (!ReadFile(hin, buf, sizeof buf, &got, nullptr) || got == 0) return;
+    const size_t n = got;
+#else
     pollfd pfd{STDIN_FILENO, POLLIN, 0};
     if (::poll(&pfd, 1, kFrameMs) <= 0) return;
-    char buf[64];
-    const ssize_t n = read(STDIN_FILENO, buf, sizeof buf);
-    if (n <= 0) return;
-    for (const Key& key : parse_keys(std::string(buf, (size_t)n))) {
+    const ssize_t r = read(STDIN_FILENO, buf, sizeof buf);
+    if (r <= 0) return;
+    const size_t n = static_cast<size_t>(r);
+#endif
+    for (const Key& key : parse_keys(std::string(buf, n))) {
         // On the too-small page only q works: nothing else is visible
         if (ui_.width < kMinWidth || ui_.height < kMinHeight) {
             if (key.code == KeyCode::Char && key.ch == 'q') apply({ActionKind::Quit, ""});
@@ -241,6 +269,42 @@ void Center::apply_page(const Action& a) {
     }
 }
 
+namespace {
+
+int exec_handoff(std::vector<std::string>& argv_in, const std::vector<std::pair<std::string, std::string>>& env,
+                 const std::string& chdir_to) {
+#ifdef _WIN32
+    for (const auto& [k, v] : env) _putenv_s(k.c_str(), v.c_str());
+    if (!chdir_to.empty() && _chdir(chdir_to.c_str()) != 0) return 1;
+    std::string cmd;
+    for (size_t i = 0; i < argv_in.size(); i++) {
+        if (i > 0) cmd.push_back(' ');
+        cmd += "\"" + argv_in[i] + "\"";
+    }
+    STARTUPINFOA si{};
+    si.cb = sizeof si;
+    PROCESS_INFORMATION pi{};
+    if (!CreateProcessA(nullptr, cmd.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &si, &pi)) return 127;
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    DWORD code = 1;
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return static_cast<int>(code);
+#else
+    for (const auto& [k, v] : env) ::setenv(k.c_str(), v.c_str(), 1);
+    if (!chdir_to.empty() && ::chdir(chdir_to.c_str()) != 0) return 1;
+    std::vector<char*> argv(argv_in.size());
+    std::transform(argv_in.begin(), argv_in.end(), argv.begin(), [](std::string& a) { return a.data(); });
+    argv.push_back(nullptr);
+    ::execvp(argv[0], argv.data());
+    std::perror(argv_in[0].c_str());
+    return 127;
+#endif
+}
+
+}  // namespace
+
 int Center::run() {
     const top::PollerConfig cfg{opts_.url, opts_.autostart, local_,
                                 &quit_,    &show_log_,      [this] { start_pending_ = true; }};
@@ -260,16 +324,7 @@ int Center::run() {
         std::puts(tr("job_stop").c_str());
         if (const std::string err = control_->stop(); !err.empty()) std::fprintf(stderr, "%s\n", err.c_str());
     }
-    if (!exec_.argv.empty()) {
-        for (const auto& [k, v] : exec_.env) ::setenv(k.c_str(), v.c_str(), 1);
-        if (!exec_.chdir.empty() && ::chdir(exec_.chdir.c_str()) != 0) return 1;
-        std::vector<char*> argv(exec_.argv.size());
-        std::transform(exec_.argv.begin(), exec_.argv.end(), argv.begin(), [](std::string& a) { return a.data(); });
-        argv.push_back(nullptr);
-        ::execvp(argv[0], argv.data());
-        std::perror(exec_.argv[0].c_str());
-        return 127;
-    }
+    if (!exec_.argv.empty()) return exec_handoff(exec_.argv, exec_.env, exec_.chdir);
     return 0;
 }
 

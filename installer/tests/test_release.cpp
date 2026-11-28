@@ -1,7 +1,9 @@
 // Release installation without a checkout: the systemd unit, the embedded catalog, model download with resume and
 // checks, and the first installation of a signed release against a local server. Nothing here touches the real
 // ~/.config or calls systemctl: HOME and every directory are below a temporary folder.
+#ifndef _WIN32
 #include <sys/stat.h>
+#endif
 
 #include <algorithm>
 #include <cstdlib>
@@ -26,10 +28,12 @@ namespace {
 
 std::string slurp(const fs::path& p) { return tona::test::read_file(p.string()); }
 
+#ifndef _WIN32
 mode_t mode_of(const fs::path& p) {
     struct stat st{};
     return ::stat(p.c_str(), &st) == 0 ? st.st_mode & 07777 : 0;
 }
+#endif
 
 in::UnitSpec reference_spec() {
     in::UnitSpec u;
@@ -141,7 +145,10 @@ void test_unit_file_and_key(const fs::path& dir) {
     const fs::path key = dir / "config/tona/api-key";
     EXPECT(in::ensure_api_key(key.string()).empty());
     const std::string first = slurp(key);
-    EXPECT(first.size() == 64 && mode_of(key) == 0600);
+    EXPECT(first.size() == 64);
+#ifndef _WIN32
+    EXPECT(mode_of(key) == 0600);
+#endif
     EXPECT(in::ensure_api_key(key.string()).empty() && slurp(key) == first);  // an existing key is kept
 }
 
@@ -227,7 +234,11 @@ void test_model_link(const fs::path& dir) {
     const std::string models = (dir / "linked").string();
     EXPECT(in::fetch_model(e, models, loopback_source(srv), (dir / "existing").string(), [](const std::string&) {
            }).empty());
+#ifdef _WIN32
+    EXPECT(fs::exists(fs::path(models) / "tiny/tiny.gguf") && in::model_present(models, e));
+#else
     EXPECT(fs::is_symlink(fs::path(models) / "tiny/tiny.gguf") && in::model_present(models, e));
+#endif
     // A file with other content is refused
     std::ofstream(dir / "existing/tiny.gguf", std::ios::binary) << std::string(4096, 'y');
     EXPECT(!in::fetch_model(e, (dir / "linked2").string(), loopback_source(srv), (dir / "existing").string(),
@@ -260,7 +271,11 @@ void test_first_install(const fs::path& dir) {
     EXPECT(at != steps.end());
     const in::Step& links = *at;
     links.action([](const std::string&) {});
+#ifdef _WIN32
+    EXPECT(slurp(dir / "bin/tona.cmd").contains(t.root + "/current/bin/tona"));
+#else
     EXPECT(fs::read_symlink(dir / "bin/tona") == t.root + "/current/bin/tona");  // the one command
+#endif
     EXPECT(!fs::exists(dir / "bin/tona-install"));
 }
 
@@ -287,8 +302,13 @@ void test_command_links_and_path_hint(const fs::path& dir) {
     std::vector<std::string> lines;
     in::link_commands(bin, {{"tona", "/x/current/bin/tona"}, {"other", "/x/current/bin/other"}},
                       [&](const std::string& l) { lines.push_back(l); });
+#ifdef _WIN32
+    EXPECT(slurp(bin + "/tona.cmd").contains("/x/current/bin/tona"));
+    EXPECT(!fs::exists(bin + "/other.cmd") && slurp(bin + "/other") == "mine" && lines.size() == 2);
+#else
     EXPECT(fs::is_symlink(bin + "/tona") && fs::read_symlink(bin + "/tona") == "/x/current/bin/tona");
     EXPECT(!fs::is_symlink(bin + "/other") && slurp(bin + "/other") == "mine" && lines.size() == 2);
+#endif
     EXPECT(in::path_hint(bin, "/usr/bin:" + bin + ":/bin").empty());
     const std::vector<std::string> hint = in::path_hint(bin, "/usr/bin:/bin");
     EXPECT(hint.size() == 4 && hint[1].contains("bash") && hint[2].contains("zsh") &&
@@ -335,7 +355,9 @@ void test_plan_order_and_paths(const fs::path& dir) {
     EXPECT(st[0].title.contains("signed release"));
     EXPECT(st[1].title.contains("coder-iq1_m") && st[2].title.contains("mtp-q8_0"));
     const in::UnitSpec u = in::unit_spec(s, t);
-    EXPECT(u.model_file.starts_with(t.root + "/models/coder-iq1_m/") && u.model_file.ends_with("00001-of-00002.gguf"));
+    const std::string model_gen = fs::path(u.model_file).generic_string();
+    const std::string root_gen = fs::path(t.root).generic_string();
+    EXPECT(model_gen.starts_with(root_gen + "/models/coder-iq1_m/") && model_gen.ends_with("00001-of-00002.gguf"));
     EXPECT(u.drafter_flag == "--mtp" && u.profile == t.root + "/profiles/coder-iq1_m.bin");
     // The unit is always written; enabling it (autostart) is the user's choice and off by default
     const auto unit_step = [&](const in::Settings& cfg) {
@@ -402,7 +424,7 @@ void test_macos_plan(const fs::path& dir) {
 int main() {
     return run("release", [] {
         TempDir dir("release");
-        ::setenv("HOME", (dir.path() / "home").c_str(), 1);
+        set_env("HOME", (dir.path() / "home").string().c_str());
         test_unit_text();
         test_server_launch();
         test_unit_quoting();

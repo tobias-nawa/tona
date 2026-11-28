@@ -26,13 +26,21 @@ bool looks_like_installation(const fs::path& root) {
 
 // The link of the command `tona` that setup made, only if it points into this installation
 void remove_command_link(const fs::path& root, std::ostream& out) {
-    const fs::path link = fs::path(install::home()) / ".local/bin/tona";
     std::error_code ec;
+#ifdef _WIN32
+    const fs::path shim = fs::path(install::home()) / ".local/bin/tona.cmd";
+    if (!fs::exists(shim, ec)) return;
+    if (!install::read_file(shim.string()).contains(root.string())) return;
+    fs::remove(shim, ec);
+    if (!ec) out << "removed " << shim.string() << "\n";
+#else
+    const fs::path link = fs::path(install::home()) / ".local/bin/tona";
     if (!fs::is_symlink(link, ec)) return;
     const fs::path target = fs::read_symlink(link, ec);
     if (ec || !target.string().starts_with(root.string() + "/")) return;
     fs::remove(link, ec);
     if (!ec) out << "removed " << link.string() << "\n";
+#endif
 }
 
 void remove_unit(bool macos, std::ostream& out) {
@@ -108,11 +116,12 @@ int run_uninstall(const Env& env, Control& control, const std::vector<std::strin
 }
 
 std::string version_of_exe(const std::string& exe) {
+    const std::string g = fs::path(exe).generic_string();
     const std::string marker = "/versions/";
-    const size_t at = exe.rfind(marker);
+    const size_t at = g.rfind(marker);
     if (at == std::string::npos) return "dev";
-    const size_t start = at + marker.size(), end = exe.find('/', start);
-    return end == std::string::npos ? "dev" : exe.substr(start, end - start);
+    const size_t start = at + marker.size(), end = g.find('/', start);
+    return end == std::string::npos ? "dev" : g.substr(start, end - start);
 }
 
 std::string version_line(const std::string& exe) {

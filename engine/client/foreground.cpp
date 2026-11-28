@@ -1,6 +1,12 @@
 #include "client/foreground.h"
 
+#ifdef _WIN32
+#include <direct.h>
+#include <process.h>
+#include <windows.h>
+#else
 #include <unistd.h>
+#endif
 
 #include <cerrno>
 #include <cstdlib>
@@ -67,7 +73,11 @@ void limit_memory(double ram_gb, std::ostream& err) {
 void write_pid_file(const Env& env) {
     std::error_code ec;
     fs::create_directories(env.state_dir, ec);
+#ifdef _WIN32
+    std::ofstream(env.server_pid()) << _getpid() << "\n";
+#else
     std::ofstream(env.server_pid()) << ::getpid() << "\n";
+#endif
 }
 
 }  // namespace
@@ -79,6 +89,28 @@ int run_foreground(const Env& env, std::ostream& err) {
         write_pid_file(env);
     else
         limit_memory(p.ram_gb, err);
+#ifdef _WIN32
+    for (const auto& [name, value] : p.launch.env) _putenv_s(name.c_str(), value.c_str());
+    if (_chdir(p.launch.workdir.c_str()) != 0) return err << "tona: cannot enter " << p.launch.workdir << "\n", 1;
+    std::string cmd;
+    for (size_t i = 0; i < p.launch.argv.size(); i++) {
+        if (i > 0) cmd.push_back(' ');
+        cmd += "\"" + p.launch.argv[i] + "\"";
+    }
+    STARTUPINFOA si{};
+    si.cb = sizeof si;
+    PROCESS_INFORMATION pi{};
+    if (!CreateProcessA(nullptr, cmd.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &si, &pi)) {
+        err << "tona: cannot start " << p.launch.argv[0] << ": error " << GetLastError() << "\n";
+        return 1;
+    }
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    DWORD code = 1;
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return static_cast<int>(code);
+#else
     for (const auto& [name, value] : p.launch.env) ::setenv(name.c_str(), value.c_str(), 1);
     if (::chdir(p.launch.workdir.c_str()) != 0) return err << "tona: cannot enter " << p.launch.workdir << "\n", 1;
     std::vector<char*> argv;
@@ -88,6 +120,7 @@ int run_foreground(const Env& env, std::ostream& err) {
     ::execv(argv[0], argv.data());
     err << "tona: cannot start " << p.launch.argv[0] << ": " << std::strerror(errno) << "\n";
     return 1;
+#endif
 }
 
 }  // namespace tona::client

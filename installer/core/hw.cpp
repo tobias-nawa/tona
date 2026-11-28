@@ -1,7 +1,8 @@
 #include "core/hw.h"
 
-#include <sys/statvfs.h>
+#if !defined(__APPLE__) && !defined(_WIN32)
 #include <unistd.h>
+#endif
 
 #include <filesystem>
 #include <format>
@@ -18,7 +19,7 @@ namespace tona::install {
 
 namespace {
 
-#ifndef __APPLE__
+#if !defined(__APPLE__) && !defined(_WIN32)
 using parse::field;
 using parse::num;
 
@@ -140,8 +141,9 @@ void detect_storage(Hardware& h, const std::string& repo) {
     fs::path where = fs::exists(work) ? work : fs::path(repo);
     // a release root does not exist before the first installation: measure where it will be created
     while (!fs::exists(where) && where.has_parent_path() && where != where.parent_path()) where = where.parent_path();
-    struct statvfs st{};
-    if (statvfs(where.c_str(), &st) == 0) h.disk_free = (int64_t)st.f_bavail * (int64_t)st.f_frsize;
+    std::error_code ec;
+    const fs::space_info sp = fs::space(where, ec);
+    if (!ec) h.disk_free = static_cast<int64_t>(sp.available);
     h.disk = detect_disk(where.string());
     h.disk_path = repo;
 }
@@ -150,7 +152,9 @@ void detect_storage(Hardware& h, const std::string& repo) {
 
 Hardware detect(const std::string& repo) {
     Hardware h;
-#ifdef __APPLE__
+#if defined(_WIN32)
+    detect_win32(h);
+#elif defined(__APPLE__)
     detect_macos(h);
 #else
     detect_os(h);
