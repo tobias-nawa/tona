@@ -1,7 +1,10 @@
 // The launcher with a fake agent on PATH that writes down its arguments, working directory and environment, against a
 // stub server on port 8676 (the test port of this work; the server on 8662 is never touched). The terminal of the exit
 // question is a function.
-#ifndef _WIN32
+#ifdef _WIN32
+#include <windows.h>
+#include <winsock2.h>
+#else
 #include <unistd.h>
 #endif
 
@@ -11,7 +14,6 @@
 #include <thread>
 
 #include "client/agent_launch.h"
-#include "core/sys.h"
 #include "tests/client_testkit.h"
 #include "third_party/httplib.h"
 
@@ -23,6 +25,38 @@ using nlohmann::json;
 namespace {
 
 constexpr int kPort = 8676;
+#ifdef _WIN32
+std::string g_self_exe;
+
+int fake_agent_main(const fs::path& out_dir, const std::string& name, int argc, char** argv) {
+    fs::create_directories(out_dir);
+    {
+        std::ofstream f(out_dir / (name + ".args"), std::ios::binary);
+        for (int i = 1; i < argc; i++) {
+            const std::string a = argv[i];
+            f.write(a.data(), static_cast<std::streamsize>(a.size()));
+            f.put('\0');
+        }
+    }
+    std::ofstream(out_dir / (name + ".cwd"), std::ios::binary) << fs::current_path().string() << "\n";
+    const char* pwd = std::getenv("PWD");
+    std::ofstream(out_dir / (name + ".pwd"), std::ios::binary) << (pwd ? pwd : "") << "\n";
+    {
+        std::ofstream f(out_dir / (name + ".env"), std::ios::binary);
+        if (LPCH raw = GetEnvironmentStringsA()) {
+            for (const char* p = raw; *p;) {
+                const std::string e(p);
+                p += e.size() + 1;
+                f.write(e.data(), static_cast<std::streamsize>(e.size()));
+                f.put('\0');
+            }
+            FreeEnvironmentStringsA(raw);
+        }
+    }
+    const char* code = std::getenv("FAKE_EXIT");
+    return code && *code ? std::atoi(code) : 0;
+}
+#endif
 
 // Answers /status, /health and /v1/models like the real server; `models` empty: that route is missing (404)
 class StubServer {
@@ -114,6 +148,7 @@ struct Rig {
         set_env("HOME", home.string().c_str());
 #ifdef _WIN32
         set_env("PATH", (bin.string() + ";" + old_path).c_str());
+        set_env("TONA_FAKE_AGENT_OUT", (dir.path() / "out").string().c_str());
 #else
         set_env("PATH", (bin.string() + ":" + old_path).c_str());
 #endif
@@ -127,6 +162,9 @@ struct Rig {
         io.ask = [this](const std::string& q) { return question = q, answer; };
     }
     ~Rig() {
+#ifdef _WIN32
+        unset_env("TONA_FAKE_AGENT_OUT");
+#endif
         if (had_path)
             set_env("PATH", old_path.c_str());
         else
@@ -139,24 +177,7 @@ struct Rig {
 
     void fake_agent(const std::string& name) const {
 #ifdef _WIN32
-        const fs::path py_file = dir.path() / "fake_agent.py";
-        if (!fs::exists(py_file)) {
-            std::ofstream(py_file)
-                << "import os, pathlib, sys\n"
-                   "out = pathlib.Path(sys.argv[1])\n"
-                   "name = sys.argv[2]\n"
-                   "out.mkdir(parents=True, exist_ok=True)\n"
-                   "(out / f'{name}.args').write_bytes(b''.join(a.encode() + b'\\0' for a in sys.argv[3:]))\n"
-                   "(out / f'{name}.cwd').write_text(os.getcwd() + '\\n', encoding='utf-8')\n"
-                   "(out / f'{name}.pwd').write_text(os.environ.get('PWD', '') + '\\n', encoding='utf-8')\n"
-                   "(out / f'{name}.env').write_bytes(b''.join(f'{k}={v}\\0'.encode() for k, v in "
-                   "os.environ.items()))\n"
-                   "sys.exit(int(os.environ.get('FAKE_EXIT', '0')))\n";
-        }
-        const std::string py = tona::install::which("python").value_or("python");
-        const fs::path script = bin / (name + ".cmd");
-        std::ofstream(script) << "@echo off\r\n\"" << py << "\" -I \"" << py_file.string() << "\" \""
-                              << (dir.path() / "out").string() << "\" " << name << " %*\r\n";
+        fs::copy_file(g_self_exe, bin / (name + ".exe"), fs::copy_options::overwrite_existing);
 #else
         const fs::path script = bin / name;
         std::ofstream(script) << "#!/bin/sh\nd=" << dir.path() / "out" << "\nmkdir -p \"$d\"\n"
@@ -314,8 +335,7 @@ void test_a_failing_stop_is_reported_and_a_broken_agent_gives_127() {
 
     StubServer stub;
 #ifdef _WIN32
-    fs::remove(rig.bin / "claude.cmd");
-    std::ofstream(rig.bin / "claude.exe") << "not a valid PE\n";
+    std::ofstream(rig.bin / "claude.exe", std::ios::binary | std::ios::trunc) << "not a valid PE\n";
 #else
     std::ofstream(rig.bin / "claude") << "#!/nonexistent/interpreter\n";  // found on PATH, but cannot be executed
 #endif
@@ -332,7 +352,7 @@ void test_no_terminal_means_stop() {
 void test_agent_not_installed_and_server_that_never_comes_up() {
     Rig rig("launch-errors");
 #ifdef _WIN32
-    fs::remove(rig.bin / "pi.cmd");
+    fs::remove(rig.bin / "pi.exe");
 #else
     fs::remove(rig.bin / "pi");
 #endif
@@ -359,7 +379,19 @@ void test_agent_not_installed_and_server_that_never_comes_up() {
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+#ifdef _WIN32
+    char self_buf[MAX_PATH];
+    const DWORD n = GetModuleFileNameA(nullptr, self_buf, MAX_PATH);
+    g_self_exe = n > 0 && n < MAX_PATH ? std::string(self_buf, n) : (argc > 0 ? argv[0] : "");
+    if (const char* out_dir = std::getenv("TONA_FAKE_AGENT_OUT"); out_dir && *out_dir && !g_self_exe.empty()) {
+        const std::string stem = fs::path(g_self_exe).stem().string();
+        if (is_agent(stem)) return fake_agent_main(out_dir, stem, argc, argv);
+    }
+#else
+    (void)argc;
+    (void)argv;
+#endif
     return run("agent_launch", [] {
         test_claude_in_a_folder_with_spaces();
         test_no_folder_runs_in_the_current_directory();
