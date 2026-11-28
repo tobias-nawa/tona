@@ -14,7 +14,11 @@ std::vector<std::string> models_of(const Settings& s) {
 
 std::vector<ModelInfo> load_catalog(const std::string& repo) {
     // one source for catalog and checksums: toolchain/models.toml through tools/get_model.py
+#ifdef _WIN32
+    const RunResult r = run("python -I \"" + repo + "/tools/get_model.py\" --list");
+#else
     const RunResult r = run("python3 -I " + quote(repo + "/tools/get_model.py") + " --list");
+#endif
     std::vector<ModelInfo> out;
     if (r.status != 0) return out;
     const auto j = nlohmann::json::parse(r.out, nullptr, false);

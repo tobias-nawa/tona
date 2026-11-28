@@ -1,7 +1,9 @@
 // Progress of the download and the check (sizes, rate, remaining time, the sink) and the final page "What next"
 // (fixed columns, PATH hint). No network, no model files. Usage: test_progress
+#ifndef _WIN32
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
 
 #include <cstdlib>
 #include <filesystem>
@@ -78,13 +80,16 @@ void test_what_next() {
     const std::vector<std::string> with = in::what_next_lines(hint, {"claude"});
     EXPECT(with.size() == 7 + 1 + hint.size() && with[7].empty() && with[8] == hint[0]);
     // the lookup uses PATH: a fake folder with one executable
-    const std::string dir = "/tmp/tona-test-agents-" + std::to_string(::getpid());
-    std::filesystem::create_directories(dir);
+    TempDir agents("agents");
+    const std::string dir = agents.path().string();
+#ifdef _WIN32
+    std::ofstream(agents.path() / "opencode.exe") << "stub";
+#else
     std::ofstream(dir + "/opencode") << "#!/bin/sh\n";
     ::chmod((dir + "/opencode").c_str(), 0755);
-    ::setenv("PATH", dir.c_str(), 1);
+#endif
+    set_env("PATH", dir.c_str());
     EXPECT(in::installed_agents() == std::vector<std::string>{"opencode"});
-    std::filesystem::remove_all(dir);
     EXPECT(in::path_hint("/home/u/.local/bin", "/usr/bin:/home/u/.local/bin").empty());
 }
 

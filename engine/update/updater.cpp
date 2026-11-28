@@ -1,8 +1,8 @@
 #include "update/updater.h"
 
-#include <unistd.h>
-
-#if defined(__APPLE__)
+#if defined(_WIN32)
+#include <windows.h>
+#elif defined(__APPLE__)
 #include <mach-o/dyld.h>
 #endif
 
@@ -27,7 +27,12 @@ constexpr auto kCheckInterval = std::chrono::hours(24);
 // Path of this program with its links resolved (through `current` into versions/<v>/bin)
 std::string self_exe() {
     std::error_code ec;
-#if defined(__APPLE__)
+#if defined(_WIN32)
+    char buf[32768];
+    const DWORD n = GetModuleFileNameA(nullptr, buf, sizeof buf);
+    if (n == 0 || n >= sizeof buf) return {};
+    const fs::path real = fs::canonical(std::string(buf, n), ec);
+#elif defined(__APPLE__)
     uint32_t n = 0;
     _NSGetExecutablePath(nullptr, &n);
     std::string p(n, '\0');
@@ -72,8 +77,8 @@ bool Updater::runs_from_release(const Layout& layout, const std::string& exe) {
     std::error_code ec;
     const fs::path canonical_root = fs::weakly_canonical(versions, ec);
     if (ec) return false;
-    const std::string prefix = canonical_root.string() + "/";
-    return exe.starts_with(prefix);
+    const std::string prefix = canonical_root.generic_string() + "/";
+    return fs::path(exe).generic_string().starts_with(prefix);
 }
 
 void Updater::launch(std::function<void()> job) {
@@ -220,7 +225,7 @@ std::unique_ptr<Updater> make_default_updater(const std::string& status_url, std
     env.fetch.allow_http_loopback = base->allow_http_loopback;
     SwitchConfig sw;
     sw.status_url = status_url;
-#if defined(__APPLE__)
+#if defined(__APPLE__) || defined(_WIN32)
     const ScriptService service = release_script_service(env.layout, status_url);
     sw.restart = [service](std::string& why) { return restart_script_service(service, why); };
     sw.alive = [service] { return script_service_alive(service); };

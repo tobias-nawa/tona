@@ -1,7 +1,10 @@
 #include "core/model_fetch.h"
 
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <sys/stat.h>
-#include <sys/statvfs.h>
+#endif
 
 #include <algorithm>
 #include <cstdio>
@@ -31,6 +34,16 @@ struct Totals {
 fs::path mark_of(const fs::path& file) { return file.parent_path() / (file.filename().string() + ".sha256ok"); }
 
 nlohmann::json mark_value(const fs::path& resolved, const ModelFile& want) {
+#ifdef _WIN32
+    WIN32_FILE_ATTRIBUTE_DATA fad{};
+    if (!GetFileAttributesExW(resolved.c_str(), GetFileExInfoStandard, &fad)) return nullptr;
+    const uint64_t size = (static_cast<uint64_t>(fad.nFileSizeHigh) << 32) | fad.nFileSizeLow;
+    const uint64_t ft =
+        (static_cast<uint64_t>(fad.ftLastWriteTime.dwHighDateTime) << 32) | fad.ftLastWriteTime.dwLowDateTime;
+    constexpr uint64_t kUnixEpoch100ns = 116444736000000000ULL;
+    const int64_t mtime_ns = ft >= kUnixEpoch100ns ? static_cast<int64_t>((ft - kUnixEpoch100ns) * 100) : 0;
+    return {{"size", static_cast<int64_t>(size)}, {"mtime_ns", mtime_ns}, {"sha256", want.sha256}};
+#else
     struct stat st{};
     if (::stat(resolved.c_str(), &st) != 0) return nullptr;
 #ifdef __APPLE__
@@ -40,6 +53,7 @@ nlohmann::json mark_value(const fs::path& resolved, const ModelFile& want) {
 #endif
     const int64_t mtime_ns = static_cast<int64_t>(mt.tv_sec) * 1000000000 + mt.tv_nsec;
     return {{"size", static_cast<int64_t>(st.st_size)}, {"mtime_ns", mtime_ns}, {"sha256", want.sha256}};
+#endif
 }
 
 // Hashes the file once and writes the mark (next to `marked`, which may be a link to `file`)
@@ -111,9 +125,19 @@ std::string link_file(const ModelFile& f, const fs::path& src, const fs::path& d
     if (!verify_and_mark(src, dest, f, out, tot)) return src.string() + ": does not match the pinned revision";
     std::error_code ec;
     fs::remove(dest, ec);
-    fs::create_symlink(fs::canonical(src), dest, ec);
+    const fs::path real = fs::canonical(src);
+#ifdef _WIN32
+    // File symlinks on Windows require elevation or Developer Mode; hard-link on the same volume, else copy
+    fs::create_hard_link(real, dest, ec);
+    if (ec) {
+        ec.clear();
+        fs::copy_file(real, dest, fs::copy_options::overwrite_existing, ec);
+    }
+#else
+    fs::create_symlink(real, dest, ec);
+#endif
     if (ec) return dest.string() + ": " + ec.message();
-    out("linked  " + f.name() + " -> " + fs::canonical(src).string());
+    out("linked  " + f.name() + " -> " + real.string());
     return "";
 }
 
@@ -180,9 +204,9 @@ std::string fetch_model(const CatalogEntry& e, const std::string& models_dir, co
     std::error_code ec;
     fs::create_directories(dir, ec);
     if (ec) return dir.string() + ": " + ec.message();
-    struct statvfs vfs{};
     const uint64_t need = missing_bytes(e, dir);
-    if (::statvfs(dir.c_str(), &vfs) == 0 && static_cast<uint64_t>(vfs.f_bavail) * vfs.f_frsize < need)
+    const fs::space_info sp = fs::space(dir, ec);
+    if (!ec && sp.available < need)
         return std::format("not enough free space in {}: {} needed", dir.string(),
                            size_text(static_cast<double>(need)));
     Totals tot = totals_of(e, dir, from_dir);

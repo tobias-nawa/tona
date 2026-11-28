@@ -1,7 +1,9 @@
 #include "core/shell_path.h"
 
+#ifndef _WIN32
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
 
 #include <cstdlib>
 #include <format>
@@ -26,12 +28,16 @@ std::string env_or_empty(const char* name) {
 }
 
 std::string tilde(const std::string& path, const std::string& home) {
-    return !home.empty() && path.starts_with(home + "/") ? "~" + path.substr(home.size()) : path;
+    const std::string p = fs::path(path).generic_string();
+    const std::string h = fs::path(home).generic_string();
+    return !h.empty() && p.starts_with(h + "/") ? "~" + p.substr(h.size()) : path;
 }
 
 // "$HOME/.local/bin" below the home folder, so the profile still works if the folder moves
 std::string dir_expr(const std::string& dir, const std::string& home) {
-    return !home.empty() && dir.starts_with(home + "/") ? "$HOME" + dir.substr(home.size()) : dir;
+    const std::string d = fs::path(dir).generic_string();
+    const std::string h = fs::path(home).generic_string();
+    return !h.empty() && d.starts_with(h + "/") ? "$HOME" + d.substr(h.size()) : dir;
 }
 
 std::string read_text(const fs::path& p) {
@@ -64,9 +70,24 @@ fs::path resolve(const fs::path& p, std::error_code& ec) {
     return fs::canonical(p, ec);
 }
 
-mode_t mode_of(const fs::path& p) {
+unsigned mode_of(const fs::path& p) {
+#ifdef _WIN32
+    (void)p;
+    return 0644;
+#else
     struct stat st{};
-    return ::stat(p.c_str(), &st) == 0 ? (st.st_mode & 07777) : 0644;
+    return ::stat(p.c_str(), &st) == 0 ? static_cast<unsigned>(st.st_mode & 07777) : 0644;
+#endif
+}
+
+bool writable(const fs::path& target) {
+#ifdef _WIN32
+    std::error_code ec;
+    const fs::perms p = fs::status(target, ec).permissions();
+    return !ec && (p & fs::perms::owner_write) != fs::perms::none;
+#else
+    return ::access(target.c_str(), W_OK) == 0;
+#endif
 }
 
 // Writes `text` over the file `p` (or what it links to), keeping its mode; "" on success, else why not
@@ -75,7 +96,7 @@ std::string write_profile(const fs::path& p, const std::string& text) {
     const fs::path target = resolve(p, ec);
     if (ec) return p.string() + ": link does not resolve";
     const bool exists = fs::exists(target, ec);
-    if (exists && ::access(target.c_str(), W_OK) != 0) return target.string() + ": not writable";
+    if (exists && !writable(target)) return target.string() + ": not writable";
     return write_atomic(target, text, exists ? mode_of(target) : 0644);
 }
 
@@ -135,11 +156,24 @@ std::vector<ProfileFile> profile_files(const PathEnv& env) {
 }
 
 bool on_path(const std::string& path_env, const std::string& dir) {
+    const fs::path want(dir);
     std::string rest = path_env;
     while (!rest.empty()) {
-        const size_t colon = rest.find(':');
-        if (fs::path(rest.substr(0, colon)) == fs::path(dir)) return true;
-        rest = colon == std::string::npos ? "" : rest.substr(colon + 1);
+#ifdef _WIN32
+        size_t sep = std::string::npos;
+        for (size_t i = 0; i < rest.size(); i++) {
+            const bool drive =
+                i == 1 && rest[i] == ':' && i + 1 < rest.size() && (rest[i + 1] == '\\' || rest[i + 1] == '/');
+            if (rest[i] == ';' || (rest[i] == ':' && !drive)) {
+                sep = i;
+                break;
+            }
+        }
+#else
+        const size_t sep = rest.find(':');
+#endif
+        if (fs::path(rest.substr(0, sep)) == want) return true;
+        rest = sep == std::string::npos ? "" : rest.substr(sep + 1);
     }
     return false;
 }

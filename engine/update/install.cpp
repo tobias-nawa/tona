@@ -1,8 +1,12 @@
 #include "update/install.h"
 
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <filesystem>
@@ -23,18 +27,37 @@ namespace {
 class RootLock {
 public:
     explicit RootLock(const std::string& path) {
+#ifdef _WIN32
+        const DWORD attr = GetFileAttributesA(path.c_str());
+        if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+            throw FsError("another update is running");
+        handle_ = CreateFileA(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS,
+                              FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (handle_ == INVALID_HANDLE_VALUE) throw FsError("another update is running");
+#else
         fd_ = ::open(path.c_str(), O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
         if (fd_ < 0 || ::flock(fd_, LOCK_EX | LOCK_NB) != 0) {
             if (fd_ >= 0) ::close(fd_);
             throw FsError("another update is running");
         }
+#endif
     }
-    ~RootLock() { ::close(fd_); }
+    ~RootLock() {
+#ifdef _WIN32
+        if (handle_ != INVALID_HANDLE_VALUE) CloseHandle(handle_);
+#else
+        ::close(fd_);
+#endif
+    }
     RootLock(const RootLock&) = delete;
     RootLock& operator=(const RootLock&) = delete;
 
 private:
+#ifdef _WIN32
+    HANDLE handle_ = INVALID_HANDLE_VALUE;
+#else
     int fd_ = -1;
+#endif
 };
 
 void clear_staging(const Layout& layout) {
@@ -82,7 +105,9 @@ public:
 
 private:
     static void refuse_root() {
+#ifndef _WIN32
         if (::geteuid() == 0) throw FsError("refusing to install as root");
+#endif
     }
 
     // A platform without runtime files (macOS) has no shared runtime directory and no lib link
@@ -154,9 +179,14 @@ private:
         if (!need_runtime) check_existing_runtime();
         write_text(vdir, "manifest.json", rel_.manifest_text);
         write_text(vdir, "manifest.json.minisig", rel_.signature_text);
-        const std::string link_target = "../../runtime/rocm-" + m_.lock_id();
-        if (has_runtime && ::symlinkat(link_target.c_str(), vdir.fd(), "lib") != 0)
-            throw FsError("cannot create lib link");
+        if (has_runtime) {
+#ifdef _WIN32
+            // NTFS junctions store an absolute target, so point directly at the final runtime path
+            vdir.link_dir_child("lib", env_.layout.runtime(m_.lock_id()).string());
+#else
+            vdir.link_dir_child("lib", "../../runtime/rocm-" + m_.lock_id());
+#endif
+        }
         if (need_runtime) rename_noreplace((stage_path / "rt").string(), env_.layout.runtime(m_.lock_id()).string());
         rename_noreplace((stage_path / "v").string(), env_.layout.version(m_.version).string());
     }

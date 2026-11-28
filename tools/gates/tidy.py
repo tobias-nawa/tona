@@ -103,6 +103,9 @@ PLATFORM_ONLY = {
     "Windows": (
         "engine/backend/mem_win32.h",
         "engine/io/uring_win32.cpp",
+        "engine/update/fsutil_win32.cpp",
+        "engine/update/proc_win32.cpp",
+        "installer/core/hw_win32.cpp",
     ),
 }
 

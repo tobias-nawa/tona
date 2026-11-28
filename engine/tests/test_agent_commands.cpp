@@ -1,7 +1,5 @@
 // What each agent module makes of a context: program, arguments, environment and the files it writes. No process, no
 // server (the launcher with a fake agent is test_agent_launch.cpp).
-#include <unistd.h>
-
 #include <algorithm>
 
 #include "client/agent.h"
@@ -165,7 +163,7 @@ void test_files_that_cannot_be_written_are_errors() {
     fs::create_directories(d + "/target/inside");
     EXPECT(has(write_file_atomic(d + "/target", "x"), "cannot replace"));  // a directory is not replaced by a file
     EXPECT(fs::exists(d + "/target/inside"));
-    EXPECT(!fs::exists(d + "/target." + std::to_string(getpid()) + ".tmp"));  // the temporary file is gone again
+    EXPECT(!fs::exists(d + "/target." + std::to_string(pid()) + ".tmp"));  // the temporary file is gone again
     std::ofstream(d + "/file") << "a file where a directory is needed";
     EXPECT(!write_file_atomic(d + "/file/sub/x", "x").empty());
     AgentContext c = context(d + "/file");  // junie keeps its profile below the state directory

@@ -12,11 +12,13 @@ set(FTXUI_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(FTXUI_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(ftxui)
 # The engine project compiles with -Werror for all targets; the pinned third-party code is not ours to fix
-foreach(t screen dom component)
-    if(TARGET ${t})
-        target_compile_options(${t} PRIVATE -Wno-error)
-    endif()
-endforeach()
+if(NOT MSVC)
+    foreach(t screen dom component)
+        if(TARGET ${t})
+            target_compile_options(${t} PRIVATE -Wno-error)
+        endif()
+    endforeach()
+endif()
 
 add_library(tona_setup STATIC
     ${TONA_INSTALLER_DIR}/setup.cpp ${TONA_INSTALLER_DIR}/headless.cpp ${TONA_INSTALLER_DIR}/tui.cpp
@@ -24,4 +26,8 @@ add_library(tona_setup STATIC
     ${TONA_INSTALLER_DIR}/tui_install.cpp ${TONA_INSTALLER_DIR}/tui_finish.cpp ${TONA_INSTALLER_DIR}/tui_dump.cpp ${TONA_INSTALLER_DIR}/tui_widgets.cpp)
 target_include_directories(tona_setup PUBLIC ${TONA_INSTALLER_DIR})
 target_link_libraries(tona_setup PUBLIC tona_install_core ftxui::screen ftxui::dom ftxui::component)
-target_compile_options(tona_setup PRIVATE -Wall -Wextra -Werror)
+if(MSVC)
+    target_compile_options(tona_setup PRIVATE /W4)
+else()
+    target_compile_options(tona_setup PRIVATE -Wall -Wextra -Werror)
+endif()

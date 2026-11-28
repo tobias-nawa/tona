@@ -2,6 +2,7 @@
 // has to be kept in the repository.
 #pragma once
 
+#include <openssl/bio.h>
 #include <openssl/pem.h>
 #include <openssl/x509v3.h>
 
@@ -26,10 +27,10 @@ struct X509Deleter {
     void operator()(X509* p) const { X509_free(p); }
 };
 
-inline void write_pem(const std::string& path, const std::function<int(FILE*)>& writer) {
-    FILE* f = std::fopen(path.c_str(), "w");
-    if (!f || writer(f) != 1) throw std::runtime_error("cannot write " + path);
-    std::fclose(f);
+inline void write_pem(const std::string& path, const std::function<int(BIO*)>& writer) {
+    // BIO_new_file avoids passing a CRT FILE* across the OpenSSL DLL boundary on Windows (OPENSSL_Applink)
+    std::unique_ptr<BIO, decltype(&BIO_free)> bio(BIO_new_file(path.c_str(), "wb"), &BIO_free);
+    if (!bio || writer(bio.get()) != 1) throw std::runtime_error("cannot write " + path);
 }
 
 inline void add_san(X509* x, const std::string& ip) {
@@ -62,9 +63,9 @@ inline SelfSigned make_self_signed(const std::string& dir, const char* san_ip = 
     detail::add_san(x.get(), san_ip);
     X509_sign(x.get(), key.get(), EVP_sha256());
     SelfSigned out{dir + "/cert.pem", dir + "/key.pem"};
-    detail::write_pem(out.cert_path, [&](FILE* f) { return PEM_write_X509(f, x.get()); });
-    detail::write_pem(out.key_path, [&](FILE* f) {
-        return PEM_write_PrivateKey(f, key.get(), nullptr, nullptr, 0, nullptr, nullptr);
+    detail::write_pem(out.cert_path, [&](BIO* b) { return PEM_write_bio_X509(b, x.get()); });
+    detail::write_pem(out.key_path, [&](BIO* b) {
+        return PEM_write_bio_PrivateKey(b, key.get(), nullptr, nullptr, 0, nullptr, nullptr);
     });
     return out;
 }

@@ -47,5 +47,8 @@ Hardware detect(const std::string& repo);
 #ifdef __APPLE__
 void detect_macos(Hardware& h);  // everything but the drive (hw_macos.cpp)
 #endif
+#ifdef _WIN32
+void detect_win32(Hardware& h);  // everything but the drive (hw_win32.cpp)
+#endif
 
 }  // namespace tona::install

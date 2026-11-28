@@ -1,6 +1,7 @@
 // The Finish screen between the installation and "What next": the tasks that change things outside Tona's own folders
 // (the shell profiles) or switch a background job (the update checks). Each one is ticked by the user; nothing here
 // runs before Enter.
+#include <filesystem>
 #include <format>
 #include <vector>
 
@@ -17,7 +18,9 @@ namespace tona::install {
 namespace {
 
 std::string tilde_of(const std::string& path, const std::string& home) {
-    return !home.empty() && path.starts_with(home + "/") ? "~" + path.substr(home.size()) : path;
+    const std::string p = std::filesystem::path(path).generic_string();
+    const std::string h = std::filesystem::path(home).generic_string();
+    return !h.empty() && p.starts_with(h + "/") ? "~" + p.substr(h.size()) : path;
 }
 
 }  // namespace

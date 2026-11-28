@@ -1,6 +1,8 @@
 // PATH in the shell profiles: which files, one block, no second block, symlinked and read-only files, ZDOTDIR, and the
 // removal of exactly the block. HOME and every file are below a temporary folder. Usage: test_shell_path
+#ifndef _WIN32
 #include <sys/stat.h>
+#endif
 
 #include <filesystem>
 #include <fstream>
@@ -93,6 +95,7 @@ void test_zdotdir_and_xdg() {
     EXPECT(fs::exists(dir.path() / "xdg/fish/conf.d/tona.fish"));
 }
 
+#ifndef _WIN32
 void test_symlink_and_mode() {
     TempDir dir("shell-path-link");
     const fs::path home = dir.path() / "home";
@@ -110,13 +113,14 @@ void test_symlink_and_mode() {
     in::remove_from_path(env, kQuiet);
     EXPECT(fs::is_symlink(home / ".zshrc") && slurp(dir.path() / "dotfiles/zshrc") == "# managed\n");
 }
+#endif
 
 void test_unwritable_file_falls_back_to_the_hint() {
     TempDir dir("shell-path-ro");
     const fs::path home = dir.path() / "home";
     put(home / ".zshrc", "# locked\n");
     put(home / ".bashrc", "# open\n");
-    ::chmod((home / ".zshrc").c_str(), 0444);
+    fs::permissions(home / ".zshrc", fs::perms::owner_read | fs::perms::group_read | fs::perms::others_read);
     const in::PathEnv env = env_for(home, "/bin/zsh");
     const std::vector<in::ProfileFile> failed = in::add_to_path(env, home.string() + "/.local/bin", kQuiet);
     EXPECT(failed.size() == 1 && failed[0].shell == "zsh");
@@ -124,6 +128,7 @@ void test_unwritable_file_falls_back_to_the_hint() {
     // the last page shows the lines for the shell the user is in, since its file has no block
     const std::vector<std::string> advice = in::path_advice(env, home.string() + "/.local/bin", true);
     EXPECT(advice.size() == 4 && advice[2].contains("zsh") && advice[2].contains(">> ~/.zshrc"));
+    fs::permissions(home / ".zshrc", fs::perms::owner_all);
 }
 
 void test_advice() {
@@ -168,7 +173,9 @@ int main() {
         test_shells_and_files();
         test_login_shell_creates_its_file_and_others_wait();
         test_zdotdir_and_xdg();
+#ifndef _WIN32
         test_symlink_and_mode();
+#endif
         test_unwritable_file_falls_back_to_the_hint();
         test_advice();
         test_remove_takes_exactly_the_block();

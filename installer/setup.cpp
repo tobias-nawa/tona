@@ -5,7 +5,11 @@
 // that starts it. Every choice of the pages also works on the command line (headless.cpp).
 #include "setup.h"
 
+#ifdef _WIN32
+#include <io.h>
+#else
 #include <unistd.h>
+#endif
 
 #include <cstdio>
 #include <filesystem>
@@ -51,7 +55,13 @@ Target make_target(const Options& o) {
     return t;
 }
 
-bool has_terminal() { return isatty(STDIN_FILENO) && isatty(STDOUT_FILENO); }
+bool has_terminal() {
+#ifdef _WIN32
+    return _isatty(_fileno(stdin)) != 0 && _isatty(_fileno(stdout)) != 0;
+#else
+    return isatty(STDIN_FILENO) && isatty(STDOUT_FILENO);
+#endif
+}
 
 // The folders the options name must exist; returns an exit code, 0 when they do
 int check_paths(Options& o) {

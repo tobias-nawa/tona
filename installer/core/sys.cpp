@@ -1,9 +1,13 @@
 #include "core/sys.h"
 
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <sys/wait.h>
 #include <unistd.h>
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
+#endif
 #endif
 
 #include <cerrno>
@@ -31,13 +35,22 @@ std::string trim(const std::string& s) {
 }
 
 std::string home() {
-    const char* h = std::getenv("HOME");
-    return h ? h : "";
+    if (const char* h = std::getenv("HOME"); h && *h) return h;
+#ifdef _WIN32
+    if (const char* u = std::getenv("USERPROFILE"); u && *u) return u;
+#endif
+    return {};
 }
 
 std::string self_exe() {
     std::error_code ec;
-#ifdef __APPLE__
+#if defined(_WIN32)
+    char buf[32768];
+    const DWORD n = GetModuleFileNameA(nullptr, buf, sizeof buf);
+    if (n == 0 || n >= sizeof buf) return {};
+    const std::filesystem::path real = std::filesystem::canonical(std::string(buf, n), ec);
+    return ec ? std::string() : real.string();
+#elif defined(__APPLE__)
     // macOS has no /proc: the loader holds the path, and canonical resolves its links as readlink does on Linux
     uint32_t n = 0;
     _NSGetExecutablePath(nullptr, &n);
@@ -56,15 +69,41 @@ std::optional<std::string> which(const std::string& cmd) {
     const char* path = std::getenv("PATH");
     if (!path) return std::nullopt;
     std::istringstream dirs(path);
+#ifdef _WIN32
+    std::error_code ec;
+    for (std::string d; std::getline(dirs, d, ';');) {
+        if (d.empty()) continue;
+        for (const char* ext : {"", ".exe", ".cmd", ".bat"}) {
+            const std::filesystem::path p = std::filesystem::path(d) / (cmd + ext);
+            if (std::filesystem::is_regular_file(p, ec)) return p.string();
+        }
+    }
+#else
     for (std::string d; std::getline(dirs, d, ':');) {
         std::string p = (d.empty() ? "." : d) + "/" + cmd;
         if (access(p.c_str(), X_OK) == 0) return p;
     }
+#endif
     return std::nullopt;
 }
 
 namespace {
 
+#ifdef _WIN32
+void feed_chunk(const char* buf, DWORD n, RunResult& r, std::string& line,
+                const std::function<void(const std::string&)>& on_line) {
+    for (DWORD i = 0; i < n; i++) {
+        const char c = buf[i];
+        r.out.push_back(c);
+        if (c != '\n' && c != '\r') {
+            line.push_back(c);
+            continue;
+        }
+        if (on_line && !line.empty()) on_line(line);
+        line.clear();
+    }
+}
+#else
 // Starts "sh -c cmd" with stdout and stderr on a pipe; returns the read end and the child's pid (-1 on failure).
 std::pair<int, pid_t> spawn(const std::string& cmd) {
     int fds[2];
@@ -104,11 +143,44 @@ void read_lines(int fd, RunResult& r, const std::function<void(const std::string
     }
     if (on_line && !line.empty()) on_line(line);
 }
+#endif
 
 }  // namespace
 
 RunResult run(const std::string& cmd, const std::function<void(const std::string&)>& on_line) {
     RunResult r;
+#ifdef _WIN32
+    SECURITY_ATTRIBUTES sa{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
+    HANDLE rd = nullptr, wr = nullptr;
+    if (!CreatePipe(&rd, &wr, &sa, 0)) return r;
+    SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);
+    STARTUPINFOA si{};
+    si.cb = sizeof si;
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdOutput = wr;
+    si.hStdError = wr;
+    si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    std::string line_cmd = "cmd.exe /C " + cmd;
+    PROCESS_INFORMATION pi{};
+    const bool ok =
+        CreateProcessA(nullptr, line_cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
+    CloseHandle(wr);
+    if (!ok) {
+        CloseHandle(rd);
+        return r;
+    }
+    std::string line;
+    char buf[4096];
+    for (DWORD n = 0; ReadFile(rd, buf, sizeof buf, &n, nullptr) && n > 0;) feed_chunk(buf, n, r, line, on_line);
+    if (on_line && !line.empty()) on_line(line);
+    CloseHandle(rd);
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    DWORD code = 1;
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    r.status = static_cast<int>(code);
+#else
     const auto [fd, pid] = spawn(cmd);
     if (fd < 0) return r;
     read_lines(fd, r, on_line);
@@ -117,6 +189,7 @@ RunResult run(const std::string& cmd, const std::function<void(const std::string
     while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {
     }
     r.status = WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+#endif
     return r;
 }
 
