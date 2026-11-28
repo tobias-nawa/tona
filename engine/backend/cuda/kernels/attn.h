@@ -131,7 +131,7 @@ __global__ void k_gqa_split_256(AttnDecodeArgs a) {
     }
 }
 
-__global__ void k_gqa_combine_256(AttnDecodeArgs a) {
+static __global__ void k_gqa_combine_256(AttnDecodeArgs a) {
     const int qh = blockIdx.x;
     const int b = blockIdx.y;
     const int d = threadIdx.x;
@@ -152,7 +152,7 @@ __global__ void k_gqa_combine_256(AttnDecodeArgs a) {
 }
 
 // General fallback for non-256 head_dim (e.g. synthetic tiny qwen35moe models).
-__global__ void k_gqa_gen(AttnDecodeArgs a) {
+static __global__ void k_gqa_gen(AttnDecodeArgs a) {
     const int qh = blockIdx.x;
     const int b = blockIdx.y;
     if (qh >= a.n_head || threadIdx.x != 0) return;

@@ -13,21 +13,21 @@
 
 namespace tona::cuda::kern {
 
-// Global L1-cached LUTs (avoid __constant__ 1-addr/warp broadcast serialization on high-entropy IQ weights).
-__device__ uint64_t c_iq2xxs_grid[256];
-__device__ uint64_t c_iq2s_grid[1024];
-__device__ uint32_t c_iq3xxs_grid[256];
-__device__ uint32_t c_iq3s_grid[512];
-__device__ uint8_t c_ksigns[128];
-__device__ int8_t c_kvalues[16];
-__device__ uint64_t c_kmask3[128];
+// Global L1-cached LUTs (per TU via static __device__; each TU calls upload_quant_tables() once).
+static __device__ uint64_t c_iq2xxs_grid[256];
+static __device__ uint64_t c_iq2s_grid[1024];
+static __device__ uint32_t c_iq3xxs_grid[256];
+static __device__ uint32_t c_iq3s_grid[512];
+static __device__ uint8_t c_ksigns[128];
+static __device__ int8_t c_kvalues[16];
+static __device__ uint64_t c_kmask3[128];
 
 inline void check_tbl(cudaError_t err, const char* what) {
     if (err != cudaSuccess)
         throw std::runtime_error(std::string("CUDA quant table ") + what + ": " + cudaGetErrorString(err));
 }
 
-inline void upload_quant_tables() {
+static inline void upload_quant_tables() {
     static bool done = false;
     if (done) return;
     using namespace tona::tables;

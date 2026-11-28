@@ -36,14 +36,16 @@ __device__ __forceinline__ float det_from_fix(int64_t a) {
     return static_cast<float>(static_cast<double>(a) * 0x1p-36);
 }
 
-__global__ void k_silu_mul_det(const float* __restrict__ g, const float* __restrict__ u, float* __restrict__ o, int n) {
+static __global__ void k_silu_mul_det(const float* __restrict__ g, const float* __restrict__ u, float* __restrict__ o,
+                                      int n) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < n) o[i] = __fmul_rn(det_silu(g[i]), u[i]);
 }
 
 // Bounded GPU wait on a pinned host flag (Proposal D5 watchdog safety).
 // Exits cleanly and sets *timed_out = 1 if %globaltimer exceeds wait_ns before *flag >= target.
-__global__ void k_wait_host_flag(const volatile int* flag, int target, uint64_t wait_ns, volatile int* timed_out) {
+static __global__ void k_wait_host_flag(const volatile int* flag, int target, uint64_t wait_ns,
+                                        volatile int* timed_out) {
     if (threadIdx.x != 0 || blockIdx.x != 0) return;
     uint64_t t0 = 0;
     asm volatile("mov.u64 %0, %%globaltimer;" : "=l"(t0));
@@ -72,7 +74,7 @@ struct MoeCombineArgs {
 
 // Grid: nb blocks of 256 threads. Sums GPU hits + CPU misses in int64 fixed-point (det::to_fix/from_fix)
 // so resident and CPU-offloaded runs are bitwise-identical regardless of expert cache placement.
-__global__ void k_moe_combine(MoeCombineArgs a) {
+static __global__ void k_moe_combine(MoeCombineArgs a) {
     const int b = blockIdx.x;
     const int tid = threadIdx.x;
     const float* xb = a.x_norm + static_cast<int64_t>(b) * a.d;

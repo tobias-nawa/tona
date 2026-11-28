@@ -54,6 +54,7 @@ public:
     void finish_layer(uint32_t l, int nb, const LayerWorkPlan& plan, cudaStream_t compute_st);
 
     void sync_copies();
+    int lookup_slot(uint32_t l, int exp_id) const { return caches_[l].lookup(exp_id); }
 
     const int* d_tok_map() const { return d_work_.as<int>(); }
     const int* d_gpu_slots() const { return d_work_.as<int>() + work_cap_; }

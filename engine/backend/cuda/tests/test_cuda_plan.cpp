@@ -107,6 +107,46 @@ void test_lru_cache() {
     EXPECT(c.pick_victim(pinned) == -1);  // all slots pinned in this pass
 }
 
+void test_mtp_and_prefill_plan() {
+    Qwen35Hparams hp = ornith_hp();
+    hp.n_mtp = 1;
+    const SeqLayout l = compute_seq_layout(hp);
+
+    WeightPlan wp;
+    wp.embedding = 300ull * 1024 * 1024;
+    wp.dense = 1400ull * 1024 * 1024;
+    wp.dense_lm_head = 417ull * 1024 * 1024;
+    wp.mtp = 530ull * 1024 * 1024;
+    wp.expert_bytes = 2039808ull;
+    wp.experts = wp.expert_bytes * 40 * 256;
+
+    const size_t mtp_b = estimate_mtp_vram(wp, hp, l, 1, 4096);
+    EXPECT(mtp_b > wp.mtp && mtp_b < 750ull * 1024 * 1024);
+
+    OffloadLimits lim;
+    lim.max_ctx = 4096;
+    lim.seqs = 1;
+    lim.free_vram = 15850ull * 1024 * 1024;
+    lim.free_ram_bytes = 64ull * 1024 * 1024 * 1024;
+    const OffloadPlan op = plan_offload_vram(wp, hp, l, lim);
+    EXPECT(op.dense_fits && op.mtp_enabled && op.mtp_vram_bytes == mtp_b);
+    EXPECT(op.prefill_chunk == 2048 && op.prefill_scratch_bytes == 448ull * 1024 * 1024);
+    EXPECT(op.slots_per_layer >= 140 && op.slots_per_layer < 256);
+
+    lim.enable_mtp = false;
+    lim.requested_prefill_chunk = -1;
+    const OffloadPlan no_m3 = plan_offload_vram(wp, hp, l, lim);
+    EXPECT(!no_m3.mtp_enabled && no_m3.prefill_chunk == 0 && no_m3.slots_per_layer > op.slots_per_layer);
+
+    EXPECT(choose_prefill_chunk(512, 16ull << 30, 0) == 512);
+    EXPECT(choose_prefill_chunk(16384, 8ull << 30, 0) == 512);
+    EXPECT(choose_prefill_chunk(16384, 16ull << 30, 2048) == 2048);
+
+    const tona::backend::PassCosts pc = cuda_pass_costs_qwen35(true);
+    EXPECT(pc.step > 0.0 && pc.fill > 0.0);
+    for (int i = 1; i < tona::backend::BMAX; ++i) EXPECT(pc.pass[i + 1] > pc.pass[i]);
+}
+
 }  // namespace
 
 int main() {
@@ -115,5 +155,6 @@ int main() {
         test_wait_and_watchdog();
         test_resident_and_offload_plan();
         test_lru_cache();
+        test_mtp_and_prefill_plan();
     });
 }

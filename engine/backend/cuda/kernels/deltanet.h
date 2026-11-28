@@ -120,7 +120,7 @@ __global__ void k_deltanet_128(DeltaNetArgs a) {
 }
 
 // General fallback for non-128 head_dim (e.g. synthetic tiny qwen35moe models). One thread per V head.
-__global__ void k_deltanet_gen(DeltaNetArgs a) {
+static __global__ void k_deltanet_gen(DeltaNetArgs a) {
     const int vh = blockIdx.x;
     if (vh >= a.v_heads || threadIdx.x != 0) return;
     const int S = a.head_dim;

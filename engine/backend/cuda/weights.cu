@@ -79,6 +79,32 @@ void Weights::setup_host_exps(const MoeWeights& src, HostLayerExps& dst, bool pi
     }
 }
 
+void Weights::upload_mtp(const Qwen35Mtp& src) {
+    mtp_.eh_proj = upload_mat(*src.eh_proj);
+    mtp_.enorm = upload_f32(*src.enorm);
+    mtp_.hnorm = upload_f32(*src.hnorm);
+    mtp_.shared_head_norm = upload_f32(*src.shared_head_norm);
+    DevLayer& dl = mtp_.layer;
+    dl.kind = Qwen35LayerKind::GatedAttn;
+    dl.attn_norm = upload_f32(*src.layer.attn_norm);
+    dl.post_attn_norm = upload_f32(*src.layer.post_attn_norm);
+    dl.attn.q = upload_mat(*src.layer.attn.q);
+    dl.attn.k = upload_mat(*src.layer.attn.k);
+    dl.attn.v = upload_mat(*src.layer.attn.v);
+    dl.attn.o = upload_mat(*src.layer.attn.o);
+    if (src.layer.attn.q_norm) dl.attn.q_norm = upload_f32(*src.layer.attn.q_norm);
+    if (src.layer.attn.k_norm) dl.attn.k_norm = upload_f32(*src.layer.attn.k_norm);
+    dl.moe.router = upload_mat(*src.layer.moe.router);
+    dl.moe.gate_exps = upload_mat(*src.layer.moe.gate_exps);
+    dl.moe.up_exps = upload_mat(*src.layer.moe.up_exps);
+    dl.moe.down_exps = upload_mat(*src.layer.moe.down_exps);
+    dl.moe.shexp_gate_inp = upload_f32(*src.layer.moe.shexp_gate_inp);
+    dl.moe.shexp_gate = upload_mat(*src.layer.moe.shexp_gate);
+    dl.moe.shexp_up = upload_mat(*src.layer.moe.shexp_up);
+    dl.moe.shexp_down = upload_mat(*src.layer.moe.shexp_down);
+    has_mtp_ = true;
+}
+
 Weights::Weights(const Qwen35MoeModel& m, const OffloadPlan& plan)
     : slots_per_layer_(plan.slots_per_layer), resident_(plan.resident) {
     const Qwen35Hparams& h = m.hp();
@@ -128,6 +154,7 @@ Weights::Weights(const Qwen35MoeModel& m, const OffloadPlan& plan)
         dl.moe.shexp_down = upload_mat(*src.moe.shexp_down);
         layers_.push_back(std::move(dl));
     }
+    if (plan.mtp_enabled && h.n_mtp > 0) upload_mtp(m.mtp());
 
     const int half = static_cast<int>(h.rope_dims / 2);
     const rope::YarnTable& yarn = rope::yarn_active(h.rope_base);

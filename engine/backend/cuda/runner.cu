@@ -68,45 +68,6 @@ void launch_or_capture(CudaGraphExec& g, cudaStream_t st, Fn&& fn) {
 
 }  // namespace
 
-Runner::Runner(const DeviceInfo& dev, const Weights& w, const Qwen35MoeModel& m, int64_t max_ctx, int seqs)
-    : dev_(dev), w_(w), h_(m.hp()), layout_(compute_seq_layout(h_)), max_ctx_(max_ctx) {
-    if (h_.n_expert > 512) throw std::runtime_error("CUDA backend: n_expert > 512 is not supported");
-    if (h_.head_dim > 256) throw std::runtime_error("CUDA backend: head_dim > 256 is not supported");
-    if (h_.dn_conv > 8) throw std::runtime_error("CUDA backend: dn_conv > 8 is not supported");
-    kern::upload_quant_tables();
-    use_graphs_ = (env::integer("TONA_CUDA_GRAPH", 1) != 0);
-
-    dn_idx_map_.assign(h_.n_layer, 0);
-    attn_idx_map_.assign(h_.n_layer, 0);
-    uint32_t dn_i = 0, at_i = 0;
-    for (uint32_t l = 0; l < h_.n_layer; ++l) {
-        if (w_.layers()[l].kind == Qwen35LayerKind::DeltaNet) {
-            dn_idx_map_[l] = dn_i++;
-        } else {
-            attn_idx_map_[l] = at_i++;
-        }
-    }
-
-    sc_ = alloc_scratch(h_, kern::kAttnSplits, sizeof(kern::StepParams), sizeof(kern::Q8Meta), stream_.get());
-    slots_.reserve(seqs);
-    for (int s = 0; s < seqs; ++s) slots_.push_back(make_seq(h_, layout_, max_ctx_, stream_.get()));
-    if (w_.resident()) {
-        graphs_.resize(static_cast<size_t>(seqs) * backend::BMAX);
-    } else {
-        offload_ = std::make_unique<OffloadEngine>(w_, h_);
-        graphs_pre_.resize(static_cast<size_t>(seqs) * backend::BMAX * h_.n_layer);
-        graphs_sh_.resize(static_cast<size_t>(backend::BMAX) * h_.n_layer);
-        graphs_hit_.resize(static_cast<size_t>(backend::BMAX) * h_.n_layer);
-    }
-    h_logits_.alloc(static_cast<size_t>(seqs) * backend::BMAX * h_.vocab * sizeof(float));
-    h_nan_.alloc(sizeof(int));
-    *h_nan_.as<int>() = 0;
-    alloc_bytes_ =
-        sc_.total_bytes + (offload_ ? offload_->allocated_bytes() : 0) +
-        static_cast<size_t>(seqs) * (3 * layout_.recurrent + static_cast<size_t>(max_ctx_) * layout_.kv_row());
-    stream_.sync();
-}
-
 void Runner::encode_deltanet(int slot_idx, uint32_t l, uint32_t dn_idx, int nb) {
     cudaStream_t st = stream_.get();
     const DevDeltaNet& dn = w_.layers()[l].dn;
@@ -441,6 +402,7 @@ void Runner::check_sync_timeout(cudaError_t err) {
 }
 
 void Runner::run_slot(int slot_idx, const int32_t* tokens, int nb, float* host_logits, bool backup) {
+    kern::upload_quant_tables();
     SeqState& s = slots_[slot_idx];
     if (s.pos + nb > max_ctx_) throw std::runtime_error("CUDA backend: context length exceeded");
     for (int i = 0; i < nb; ++i) {
@@ -459,6 +421,14 @@ void Runner::run_slot(int slot_idx, const int32_t* tokens, int nb, float* host_l
         exec_resident(slot_idx, nb);
     } else {
         run_pass_offload(slot_idx, nb);
+    }
+    if (mtp_) {
+        float* dst = trunk_h_.as<float>() + static_cast<int64_t>(slot_idx) * backend::BMAX * h_.d;
+        cuda_check(cudaMemcpyAsync(dst, sc_.r.raw(), static_cast<size_t>(nb) * h_.d * sizeof(float),
+                                   cudaMemcpyDeviceToDevice, st),
+                   "copy trunk_h");
+        fw_pos_[slot_idx] = s.pos;
+        fw_nb_[slot_idx] = nb;
     }
     if (host_logits) {
         cuda_check(cudaMemcpyAsync(host_logits, sc_.logits.raw(), static_cast<size_t>(nb) * h_.vocab * sizeof(float),

@@ -62,6 +62,14 @@ struct DevLayer {
     HostLayerExps host_exps;
 };
 
+struct DevMtp {
+    DevMat eh_proj;
+    DevBuf enorm;
+    DevBuf hnorm;
+    DevBuf shared_head_norm;
+    DevLayer layer;
+};
+
 class Weights {
 public:
     Weights(const Qwen35MoeModel& m, const OffloadPlan& plan);
@@ -71,6 +79,8 @@ public:
     const DevMat& output() const { return output_; }
     const std::vector<DevLayer>& layers() const { return layers_; }
     std::vector<DevLayer>& mut_layers() { return layers_; }
+    const DevMtp& mtp() const { return mtp_; }
+    bool has_mtp_weights() const { return has_mtp_; }
     const double* rope_inv_freq() const { return rope_inv_freq_.as<double>(); }
     float rope_mscale() const { return rope_mscale_; }
     size_t total_bytes() const { return total_bytes_; }
@@ -83,11 +93,14 @@ private:
     DevMat upload_exps_arena(const TensorInfo& t, int slots);
     DevBuf upload_f32(const TensorInfo& t);
     void setup_host_exps(const MoeWeights& src, HostLayerExps& dst, bool pin);
+    void upload_mtp(const Qwen35Mtp& src);
 
     DevMat tok_embd_;
     DevBuf output_norm_;
     DevMat output_;
     std::vector<DevLayer> layers_;
+    DevMtp mtp_;
+    bool has_mtp_ = false;
     DevBuf rope_inv_freq_;
     float rope_mscale_ = 1.0f;
     size_t total_bytes_ = 0;

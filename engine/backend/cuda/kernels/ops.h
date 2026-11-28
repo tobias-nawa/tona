@@ -21,8 +21,8 @@ __device__ __forceinline__ float op_sigmoid(float x) { return 1.0f / (1.0f + exp
 
 __device__ __forceinline__ float op_silu(float x) { return x / (1.0f + expf(-x)); }
 
-__global__ void k_embed(const uint8_t* __restrict__ table, uint32_t type, int64_t row_bytes, int d,
-                        const StepParams* __restrict__ step, float* __restrict__ out) {
+static __global__ void k_embed(const uint8_t* __restrict__ table, uint32_t type, int64_t row_bytes, int d,
+                               const StepParams* __restrict__ step, float* __restrict__ out) {
     const int b = blockIdx.y;
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (b >= step->nb || i >= d) return;
@@ -32,8 +32,8 @@ __global__ void k_embed(const uint8_t* __restrict__ table, uint32_t type, int64_
 }
 
 // General RMSNorm for any vector length d >= 1 (1 block of 256 threads per token).
-__global__ void k_rmsnorm(const float* __restrict__ x, const float* __restrict__ w, float* __restrict__ y, int d,
-                          float eps) {
+static __global__ void k_rmsnorm(const float* __restrict__ x, const float* __restrict__ w, float* __restrict__ y, int d,
+                                 float eps) {
     const int b = blockIdx.x;
     const int tid = threadIdx.x;
     const float* xb = x + static_cast<int64_t>(b) * d;
@@ -58,7 +58,7 @@ __global__ void k_rmsnorm(const float* __restrict__ x, const float* __restrict__
     for (int i = tid; i < d; i += blockDim.x) yb[i] = xb[i] * inv * (w ? w[i] : 1.0f);
 }
 
-__global__ void k_add_residual(float* __restrict__ r, const float* __restrict__ y, int n) {
+static __global__ void k_add_residual(float* __restrict__ r, const float* __restrict__ y, int n) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < n) r[i] += y[i];
 }
@@ -75,7 +75,7 @@ struct ConvSiluArgs {
     int nb;
 };
 
-__global__ void k_dn_conv_silu(ConvSiluArgs a) {
+static __global__ void k_dn_conv_silu(ConvSiluArgs a) {
     const int c = blockIdx.x * blockDim.x + threadIdx.x;
     if (c >= a.ch) return;
     const int km1 = a.k_size - 1;
@@ -108,7 +108,7 @@ struct DnL2Args {
     float eps;
 };
 
-__global__ void k_dn_split_l2norm(DnL2Args a) {
+static __global__ void k_dn_split_l2norm(DnL2Args a) {
     const int b = blockIdx.y;
     const int ch = 2 * a.k_dim + a.v_dim;
     const float* src = a.conv_out + static_cast<int64_t>(b) * ch;
@@ -195,7 +195,7 @@ __device__ __forceinline__ void apply_head_norm_rope(const AttnPrepArgs& a, cons
 }
 
 // De-interleave [q_h, gate_h], RMSNorm + partial NeoX/YaRN RoPE on Q. Grid: (n_head, nb), blockDim = 256.
-__global__ void k_attn_prep_q(AttnPrepArgs a) {
+static __global__ void k_attn_prep_q(AttnPrepArgs a) {
     const int h = blockIdx.x;
     const int b = blockIdx.y;
     const int tid = threadIdx.x;
@@ -211,7 +211,7 @@ __global__ void k_attn_prep_q(AttnPrepArgs a) {
 
 // RMSNorm + partial NeoX/YaRN RoPE on K, then store K and V as F16 into KV cache at (step->pos + b).
 // Grid: (n_kv, nb), blockDim = 256.
-__global__ void k_attn_prep_kv(AttnPrepArgs a) {
+static __global__ void k_attn_prep_kv(AttnPrepArgs a) {
     const int kvh = blockIdx.x;
     const int b = blockIdx.y;
     const int tid = threadIdx.x;
@@ -228,12 +228,13 @@ __global__ void k_attn_prep_kv(AttnPrepArgs a) {
     }
 }
 
-__global__ void k_attn_gate(float* __restrict__ o, const float* __restrict__ gate, int n) {
+static __global__ void k_attn_gate(float* __restrict__ o, const float* __restrict__ gate, int n) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < n) o[i] *= op_sigmoid(gate[i]);
 }
 
-__global__ void k_silu_mul(const float* __restrict__ g, const float* __restrict__ u, float* __restrict__ o, int n) {
+static __global__ void k_silu_mul(const float* __restrict__ g, const float* __restrict__ u, float* __restrict__ o,
+                                  int n) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < n) o[i] = op_silu(g[i]) * u[i];
 }
@@ -344,7 +345,7 @@ __device__ __forceinline__ void router_softmax(const RouterArgs& a, int b, float
 }
 
 // 256-thread block per token: parallel NaN clean, double softmax, and exact top-k (tie-break smaller index).
-__global__ void k_router_topk(RouterArgs a) {
+static __global__ void k_router_topk(RouterArgs a) {
     const int b = blockIdx.x;
     const int tid = threadIdx.x;
     __shared__ float s_p[512];

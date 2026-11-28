@@ -6,6 +6,7 @@
 
 #include "backend/backend.h"
 #include "backend/cuda/device.h"
+#include "backend/cuda/mtp.h"
 #include "backend/cuda/offload.h"
 #include "backend/cuda/plan.h"
 #include "backend/cuda/seq.h"
@@ -16,7 +17,8 @@ namespace tona::cuda {
 
 class Runner {
 public:
-    Runner(const DeviceInfo& dev, const Weights& w, const Qwen35MoeModel& m, int64_t max_ctx, int seqs);
+    Runner(const DeviceInfo& dev, const Weights& w, const Qwen35MoeModel& m, int64_t max_ctx, int seqs,
+           bool enable_mtp);
 
     const float* forward(const int* slots, const int* n, int k, const int32_t* tok, bool backup);
     void commit(int m);
@@ -29,6 +31,21 @@ public:
     size_t stash_bytes() const;
     void unstash(const backend::HostSnap& in);
     bool snap_fits(const backend::HostSnap& in) const;
+
+    bool has_mtp() const { return mtp_ != nullptr; }
+    backend::MtpPick mtp_fill(int32_t next);
+    backend::MtpPick mtp_step(int32_t tok);
+    void mtp_step_multi(const int* slots, const int32_t* toks, int k, backend::MtpPick* out);
+    void mtp_keep_logits(bool on);
+    const float* mtp_logits() const;
+    size_t mtp_rows() const { return mtp_ ? mtp_->rows() : 0; }
+    int32_t mtp_token(size_t r) const { return mtp_ ? mtp_->token(r) : -1; }
+    const MtpStats* mtp_stats() const { return mtp_ ? &mtp_->stats() : nullptr; }
+    MtpEngine* mtp_engine() { return mtp_.get(); }
+    OffloadEngine* offload_engine() { return offload_.get(); }
+    cudaStream_t stream() const { return stream_.get(); }
+    SeqState& cur_mut() { return slots_[cur_slot_]; }
+    void invalidate_pass_window(int slot);
 
     int seqs() const { return static_cast<int>(slots_.size()); }
     int slot() const { return cur_slot_; }
@@ -74,6 +91,10 @@ private:
     std::vector<CudaGraphExec> graphs_sh_;   // offload shared expert: [BMAX * n_layer]
     std::vector<CudaGraphExec> graphs_hit_;  // offload all-hit MoE tail: [BMAX * n_layer]
     std::unique_ptr<OffloadEngine> offload_;
+    std::unique_ptr<MtpEngine> mtp_;
+    DevBuf trunk_h_;  // [seqs * BMAX, d] f32: trunk hidden states for MTP catch-up
+    std::vector<int64_t> fw_pos_;
+    std::vector<int64_t> fw_nb_;
     LayerWorkPlan work_plan_;
     PinnedBuf h_logits_;
     PinnedBuf h_nan_;

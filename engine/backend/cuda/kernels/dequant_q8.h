@@ -290,8 +290,8 @@ __device__ __forceinline__ float apply_sub_q8(const Dec32& o, const int32_t* xi,
     return fmaf(m.d, r, acc);
 }
 
-__global__ void k_quantize_x_q8(const float* __restrict__ x, int8_t* __restrict__ xq, Q8Meta* __restrict__ meta, int k,
-                                int n_vecs) {
+static __global__ void k_quantize_x_q8(const float* __restrict__ x, int8_t* __restrict__ xq, Q8Meta* __restrict__ meta,
+                                       int k, int n_vecs) {
     const int sub_global = blockIdx.x * (blockDim.x / 32) + (threadIdx.x / 32);
     const int subs_per_vec = k / 32;
     if (sub_global >= n_vecs * subs_per_vec) return;

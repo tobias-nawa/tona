@@ -8,6 +8,7 @@
 #include "backend/cuda/cuda.h"
 #include "backend/cuda/device.h"
 #include "backend/cuda/plan.h"
+#include "backend/cuda/prefill.h"
 #include "backend/cuda/runner.h"
 #include "backend/cuda/weights.h"
 #include "backend/env.h"
@@ -36,6 +37,8 @@ OffloadLimits read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs) {
     const double ram_gb = backend::ram_limit_gb();
     if (ram_gb > 0.0) lim.ram_cap_bytes = static_cast<size_t>(ram_gb * 1e9);
     lim.forced_slots = static_cast<int>(env::integer("TONA_EXPERT_SLOTS", -1));
+    lim.enable_mtp = (env::integer("TONA_CUDA_MTP", 1) != 0);
+    lim.requested_prefill_chunk = static_cast<int>(env::integer("TONA_CUDA_PREFILL_CHUNK", 0));
     return lim;
 }
 
@@ -55,9 +58,13 @@ public:
                                      std::to_string(op.usable_vram_bytes / (1024 * 1024)) + " MiB usable");
         }
         w_ = std::make_unique<Weights>(m, op);
-        run_ = std::make_unique<Runner>(dev_, *w_, m, max_ctx_, seqs);
+        run_ = std::make_unique<Runner>(dev_, *w_, m, max_ctx_, seqs, op.mtp_enabled);
+        if (op.prefill_chunk > 0) {
+            pf_ = std::make_unique<PrefillEngine>(*w_, m.hp(), op.prefill_chunk, run_->stream());
+        }
+        pass_costs_ = cuda_pass_costs_qwen35(!w_->resident());
         info_.name = dev_.arch_name;
-        info_.vram_bytes = w_->total_bytes() + run_->allocated_bytes();
+        info_.vram_bytes = w_->total_bytes() + run_->allocated_bytes() + (pf_ ? pf_->allocated_bytes() : 0);
         info_.pinned_bytes = w_->pinned_bytes();
         info_.kv_bytes = static_cast<size_t>(seqs) * (3 * sl.recurrent + static_cast<size_t>(max_ctx_) * sl.kv_row());
         info_.expert_slots = w_->slots_per_layer();
@@ -82,8 +89,17 @@ public:
     void commit(int m) override { run_->commit(m); }
 
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
-        if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
+        if (n <= 0) return;
         const int s = run_->slot();
+        const int min_pf = static_cast<int>(env::integer("TONA_CUDA_PREFILL_MIN", 64));
+        if (pf_ && pf_->available() && n >= min_pf) {
+            if (run_->cur_mut().pos + n > max_ctx_) throw std::runtime_error("CUDA backend: context length exceeded");
+            run_->invalidate_pass_window(s);
+            pf_->run({s, &run_->cur_mut(), tokens, n, nll, run_->offload_engine(), run_->mtp_engine()}, run_->stream());
+            sync_stats();
+            return;
+        }
+        if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
         for (int i = 0; i < n; i += backend::BMAX) {
             const int nb = std::min(backend::BMAX, n - i);
             const float* lg = run_->forward(&s, &nb, 1, tokens + i, false);
@@ -96,7 +112,7 @@ public:
         sync_stats();
     }
 
-    int prefill_chunk() const override { return 0; }
+    int prefill_chunk() const override { return (pf_ && pf_->available()) ? pf_->chunk_size() : 0; }
     void reset() override { run_->reset(); }
     void recover() override { run_->recover(); }
     int64_t pos() const override { return run_->cur().pos; }
@@ -123,14 +139,27 @@ public:
     void draft(int, const float*, int) override { unsupported("the DFlash drafter"); }
     const float* draft_logits() const override { return nullptr; }
     const float* draft_gate() const override { return nullptr; }
-    bool has_mtp() const override { return false; }
-    backend::MtpPick mtp_fill(int32_t) override { unsupported("MTP head"); }
-    backend::MtpPick mtp_step(int32_t) override { unsupported("MTP head"); }
-    void mtp_step_multi(const int*, const int32_t*, int, backend::MtpPick*) override { unsupported("MTP head"); }
-    void mtp_keep_logits(bool) override {}
-    const float* mtp_logits() const override { return nullptr; }
-    size_t mtp_rows() const override { return 0; }
-    int32_t mtp_token(size_t) const override { return -1; }
+    bool has_mtp() const override { return run_->has_mtp(); }
+    const backend::PassCosts* pass_costs() const override { return &pass_costs_; }
+    backend::MtpPick mtp_fill(int32_t next) override {
+        const backend::MtpPick pk = run_->mtp_fill(next);
+        sync_stats();
+        return pk;
+    }
+    backend::MtpPick mtp_step(int32_t tok) override {
+        const backend::MtpPick pk = run_->mtp_step(tok);
+        sync_stats();
+        return pk;
+    }
+    void mtp_step_multi(const int* slots, const int32_t* toks, int k, backend::MtpPick* out) override {
+        run_->mtp_step_multi(slots, toks, k, out);
+        stats_.mtp_multi += 1;
+        sync_stats();
+    }
+    void mtp_keep_logits(bool on) override { run_->mtp_keep_logits(on); }
+    const float* mtp_logits() const override { return run_->mtp_logits(); }
+    size_t mtp_rows() const override { return run_->mtp_rows(); }
+    int32_t mtp_token(size_t r) const override { return run_->mtp_token(r); }
 
 private:
     void sync_stats() {
@@ -144,6 +173,11 @@ private:
             stats_.upload_bytes = os->upload_bytes;
             stats_.cpu_s = os->cpu_s;
         }
+        if (const MtpStats* ms = run_->mtp_stats()) {
+            stats_.mtp_passes = ms->passes;
+            stats_.mtp_stale = ms->stale;
+            stats_.mtp_dyn = ms->dyn_rows;
+        }
     }
 
     DeviceInfo dev_;
@@ -151,6 +185,8 @@ private:
     uint32_t vocab_ = 0;
     std::unique_ptr<Weights> w_;
     std::unique_ptr<Runner> run_;
+    std::unique_ptr<PrefillEngine> pf_;
+    backend::PassCosts pass_costs_{};
     backend::Info info_;
     backend::Stats stats_;
 };

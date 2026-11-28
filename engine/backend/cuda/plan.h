@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "backend/backend.h"
 #include "model/model_base.h"
 #include "model/qwen35moe.h"
 
@@ -93,19 +94,79 @@ struct OffloadLimits {
     size_t free_ram_bytes = 0;
     size_t ram_cap_bytes = 0;  // 0 = no explicit TONA_RAM_GB cap
     int forced_slots = -1;     // >= 0 overrides computed slots_per_layer
+    bool enable_mtp = true;
+    int requested_prefill_chunk = 0;  // 0 = auto, < 0 = disable chunked prefill
 };
 
 struct OffloadPlan {
     size_t fixed_vram_bytes = 0;
     size_t usable_vram_bytes = 0;
     size_t expert_vram_bytes = 0;
+    size_t mtp_vram_bytes = 0;
+    size_t prefill_scratch_bytes = 0;
     size_t pinned_ram_bytes = 0;
     int slots_per_layer = 0;
     int n_expert = 0;
+    int prefill_chunk = 0;
     bool dense_fits = false;
     bool resident = false;
     bool pin_experts = false;
+    bool mtp_enabled = false;
 };
+
+// Estimate VRAM needed for embedded MTP head (layer weights, truncated LM head, MTP KV, scratch).
+inline size_t estimate_mtp_vram(const WeightPlan& wp, const Qwen35Hparams& h, const SeqLayout& sl, int seqs,
+                                int64_t max_ctx) {
+    if (h.n_mtp == 0 || wp.mtp == 0) return 0;
+    constexpr size_t kTruncRows = 41500 + 8192;  // MtpList::Wide + default TONA_MTP_DYN
+    const size_t head_rb = (h.vocab > 0) ? (wp.dense_lm_head / h.vocab) : 0;
+    const size_t trunc_head = std::min(static_cast<size_t>(h.vocab), kTruncRows) * head_rb;
+    const size_t mtp_kv = static_cast<size_t>(std::max(1, seqs)) * static_cast<size_t>(std::max<int64_t>(1, max_ctx)) *
+                          2 * sl.kv_half_one;
+    const size_t mtp_scratch = 16ull * 1024 * 1024;
+    return wp.mtp + trunc_head + mtp_kv + mtp_scratch;
+}
+
+// Choose chunked Tensor-Core prefill size (0 disables chunked prefill).
+inline int choose_prefill_chunk(int64_t max_ctx, size_t usable_vram, int requested) {
+    if (requested < 0) return 0;
+    const int64_t ctx_cap = std::max<int64_t>(64, std::min<int64_t>(2048, max_ctx));
+    if (requested > 0) return static_cast<int>(std::clamp<int64_t>(requested, 64, ctx_cap));
+    const int64_t auto_sz = (usable_vram >= 12ull * 1024 * 1024 * 1024) ? 2048 : 512;
+    return static_cast<int>(std::min<int64_t>(auto_sz, ctx_cap));
+}
+
+inline size_t estimate_prefill_scratch(int chunk) {
+    if (chunk <= 0) return 0;
+    if (chunk >= 2048) return 448ull * 1024 * 1024;
+    if (chunk >= 1024) return 256ull * 1024 * 1024;
+    return 160ull * 1024 * 1024;
+}
+
+// Calibrated RTX 5060 Ti 16 GB (sm_120) speculative cost table (ms) for Generator width selection.
+inline backend::PassCosts cuda_pass_costs_qwen35(bool offload) {
+    backend::PassCosts c{};
+    if (offload) {
+        // Measured Ornith-1.5-35B-Q4_K_M widths 1, 2, 4, 8 (9.04, 12.13, 16.57, 23.11 ms) + linear interp.
+        const double p[backend::BMAX + 1] = {0.0, 9.04, 12.13, 14.35, 16.57, 18.20, 19.84, 21.48, 23.11};
+        for (int i = 0; i <= backend::BMAX; ++i) {
+            c.pass[i] = p[i];
+            c.multi[i] = p[i];
+        }
+        c.fill = 1.2;
+        c.step = 0.85;
+    } else {
+        // Measured resident Qwen3.5-35B-A3B widths 1, 2, 4, 8 (7.21, 9.07, 11.99, 17.08 ms).
+        const double p[backend::BMAX + 1] = {0.0, 7.21, 9.07, 10.53, 11.99, 13.26, 14.54, 15.81, 17.08};
+        for (int i = 0; i <= backend::BMAX; ++i) {
+            c.pass[i] = p[i];
+            c.multi[i] = p[i];
+        }
+        c.fill = 1.0;
+        c.step = 0.75;
+    }
+    return c;
+}
 
 inline OffloadPlan plan_offload_vram(const WeightPlan& wp, const Qwen35Hparams& h, const SeqLayout& sl,
                                      const OffloadLimits& lim) {
@@ -115,11 +176,19 @@ inline OffloadPlan plan_offload_vram(const WeightPlan& wp, const Qwen35Hparams& 
     const size_t state_b = n_seq * 3 * sl.recurrent;
     const size_t kv_b = n_seq * static_cast<size_t>(std::max<int64_t>(1, lim.max_ctx)) * sl.kv_row();
     const size_t scratch_b = 128ull * 1024 * 1024;
-    p.fixed_vram_bytes = wp.embedding + wp.dense + state_b + kv_b + scratch_b;
-
     size_t usable = (lim.free_vram > lim.reserve_vram) ? (lim.free_vram - lim.reserve_vram) : 0;
     if (lim.vram_cap_bytes > 0) usable = std::min(usable, lim.vram_cap_bytes);
     p.usable_vram_bytes = usable;
+
+    p.prefill_chunk = choose_prefill_chunk(lim.max_ctx, usable, lim.requested_prefill_chunk);
+    p.prefill_scratch_bytes = estimate_prefill_scratch(p.prefill_chunk);
+    const size_t mtp_b = lim.enable_mtp ? estimate_mtp_vram(wp, h, sl, lim.seqs, lim.max_ctx) : 0;
+    const size_t base_fixed = wp.embedding + wp.dense + state_b + kv_b + scratch_b + p.prefill_scratch_bytes;
+    if (mtp_b > 0 && base_fixed + mtp_b <= usable) {
+        p.mtp_enabled = true;
+        p.mtp_vram_bytes = mtp_b;
+    }
+    p.fixed_vram_bytes = base_fixed + p.mtp_vram_bytes;
     p.dense_fits = p.fixed_vram_bytes <= usable;
     if (!p.dense_fits) return p;
 
