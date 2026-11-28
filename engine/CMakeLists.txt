@@ -110,9 +110,9 @@ find_package(OpenMP REQUIRED)
 include(openmp_pragmas.cmake)  # tona_openmp_for_pragmas(): -fopenmp for HIP sources that have a pragma
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$" OR MSVC)
     # experts.cpp is AVX-512 only (GCC/Clang syntax); on arm64 and MSVC every expert entry point throws
-    add_library(tona_cpu cpu/ref_factory.cpp cpu/ref_ops.cpp cpu/ref_blocks.cpp cpu/ref_helper.cpp cpu/ref_qwen4exp.cpp cpu/ref_qwen35moe.cpp cpu/ref_mamba2.cpp cpu/ref_nemotron_h.cpp cpu/dflash.cpp cpu/experts_unsupported.cpp)
+    add_library(tona_cpu cpu/ref_factory.cpp cpu/ref_ops.cpp cpu/ref_blocks.cpp cpu/ref_helper.cpp cpu/ref_qwen4exp.cpp cpu/ref_qwen35moe.cpp cpu/ref_mamba2.cpp cpu/ref_nemotron_h.cpp cpu/dflash.cpp cpu/lilicorr.cpp cpu/experts_unsupported.cpp)
 else()
-    add_library(tona_cpu cpu/ref_factory.cpp cpu/ref_ops.cpp cpu/ref_blocks.cpp cpu/ref_helper.cpp cpu/ref_qwen4exp.cpp cpu/ref_qwen35moe.cpp cpu/ref_mamba2.cpp cpu/ref_nemotron_h.cpp cpu/dflash.cpp cpu/experts.cpp)
+    add_library(tona_cpu cpu/ref_factory.cpp cpu/ref_ops.cpp cpu/ref_blocks.cpp cpu/ref_helper.cpp cpu/ref_qwen4exp.cpp cpu/ref_qwen35moe.cpp cpu/ref_mamba2.cpp cpu/ref_nemotron_h.cpp cpu/dflash.cpp cpu/lilicorr.cpp cpu/experts.cpp)
 endif()
 if(NOT MSVC)
     set_source_files_properties(cpu/experts.cpp PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
@@ -174,6 +174,11 @@ tona_unit_test(model_arch SOURCES tests/test_model_arch.cpp LIBS tona_model)
 tona_unit_test(ref_ops SOURCES tests/test_ref_ops.cpp LIBS tona_cpu)
 tona_unit_test(qwen35moe SOURCES tests/test_qwen35moe.cpp LIBS tona_cpu)
 tona_unit_test(nemotron_h SOURCES tests/test_nemotron_h.cpp LIBS tona_cpu)
+tona_unit_test(lilicorr
+               SOURCES tests/test_lilicorr.cpp server/drafter_factory.cpp server/generator.cpp server/prefill.cpp
+                       server/prefill_warm.cpp server/prompt_cache.cpp server/checkpoint_file.cpp server/draft.cpp
+                       server/verify.cpp server/sampling.cpp server/suffix.cpp
+               LIBS tona_cpu tona_chat_lib)
 add_executable(test_suffix tests/test_suffix.cpp)
 target_link_libraries(test_suffix PRIVATE tona_spec)
 add_test(NAME suffix COMMAND test_suffix)
@@ -406,6 +411,8 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
     set_source_files_properties(${TONA_SERVER_SOURCES} PROPERTIES LANGUAGE HIP)
     target_link_libraries(tona-server PRIVATE tona_gpu tona_cpu tona_chat_lib tona_backend)
     tona_openmp_for_pragmas(tona-server)
+    tona_openmp_for_pragmas(test_lilicorr)
+    target_link_options(test_lilicorr PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
     target_compile_definitions(tona-server PRIVATE TONA_HAVE_REFERENCE=1)
     # The same backend check as on macOS, here against the reference: its output is the golden file other backends
     # compare with where cpu/ref has no counterpart (the MTP head)

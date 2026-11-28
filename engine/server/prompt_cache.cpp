@@ -30,7 +30,10 @@ uint64_t model_fingerprint(const ModelBase& m, const backend::Backend& mg) {
     m.fingerprint(h);
     // Sizes and layout of the states: if a commit changes the KV row or the states, old files no longer fit
     const uint64_t sizes[4] = {mg.state_bytes(), mg.dring_bytes(), mg.kv_row_bytes(), DISK_VERSION};
-    h.bytes(sizes, sizeof sizes);
+    uint8_t size_bytes[sizeof sizes];
+    for (size_t k = 0; k < 4; k++)
+        for (size_t j = 0; j < 8; j++) size_bytes[k * 8 + j] = static_cast<uint8_t>((sizes[k] >> (8 * j)) & 0xffu);
+    h.bytes(size_bytes, sizeof size_bytes);
     return h.digest();
 }
 
