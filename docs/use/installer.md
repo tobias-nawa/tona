@@ -13,7 +13,7 @@ command line (`installer/core/flow.h`). Release against checkout: [release.md](.
 | Tasks | what you want to do; unbuilt tasks are "coming" and cannot be switched on | coding and knowledge |
 | Languages | only with coding: your languages; strongest model per language | none |
 | Models | per task the recommendation (on) and at most one alternative (off), with size, decode range, strengths; total download | the recommendations |
-| Room | memory Tona may take, priority in a shortage, who may connect, start at login, parallel agents, context per agent | balanced, this PC only, no autostart, 2 agents, auto |
+| Room | memory Tona may take, priority in a shortage, who may connect, start at login | balanced, this PC only, no autostart |
 | Go | steps, progress, next commands | |
 
 **Keys:** Enter main action, arrows or `j` `k` move, Space on/off, Esc or Backspace back, `?` help, `q` quit (not while a
@@ -100,19 +100,22 @@ whether the PC is also used for other work.
 
 ### Parallel agents and context
 
+Both settings live under `e` (Advanced). More agents work automatically: idle sessions park in RAM or on the SSD and
+return when needed, so the defaults rarely need tuning.
+
 | Field | Values | Default |
 |---|---|---|
 | Parallel agents | 1 to 4 | 2 |
 | Context per agent | auto, 64K, 128K, 256K (Mac: 32K, one agent) | auto |
 
 Auto keeps the RAM the experts need to stay pinned (31.6 GB for the Coder) and gives each agent the largest context that
-fits in the rest, at least 32K. A fixed size is used as chosen; if the experts then do not fit, the page says so.
+fits in the rest, at least 32K. A fixed size is used as chosen; if the experts then do not fit, the Room page says so.
 The speed line under the memory bars follows both fields. Same settings in `tona config`: `agents`, `context`
 ([client](client.md)).
 
 ### Advanced settings (`e`)
 
-RAM and VRAM limit, drafter, effort, shared experts (OEA), subagent
+Parallel agents, context per agent, RAM and VRAM limit, drafter, effort, shared experts (OEA), subagent
 effort, keeping the GPU warm, port, API key, checkpoints on the SSD, the command `tona`. A digit edits a number row; Enter
 keeps, Esc drops. Changing "Room" recomputes the RAM limit.
 

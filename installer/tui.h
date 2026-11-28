@@ -58,6 +58,7 @@ public:
     void stage_failed(const std::string& message);  // the last step failed and said `message`
     bool press(const ftxui::Event& e) { return on_event(e); }
     std::string screen_text() { return ui::render_text(frame(body(), keys_element())); }
+    const Settings& settings() const { return st_.settings; }
 
     // Every page and state as text at 80 x 24, for the documentation and for a look without a terminal. Uses the
     // machine as it is; the states that need a special machine are staged.
