@@ -1,9 +1,11 @@
 #include <cmath>
+#include <cstring>
 #include <stdexcept>
 #include <vector>
 
 #include "backend/cuda/weights.h"
 #include "backend/rope_yarn.h"
+#include "cpu/experts.h"
 #include "model/quant.h"
 
 namespace tona::cuda {
@@ -21,6 +23,22 @@ DevMat Weights::upload_mat(const TensorInfo& t) {
     return dm;
 }
 
+DevMat Weights::upload_exps_arena(const TensorInfo& t, int slots) {
+    DevMat dm;
+    dm.type = t.type;
+    dm.k = static_cast<int64_t>(t.dims[0]);
+    dm.out_rows = static_cast<int64_t>(t.dims[1]);
+    dm.row_bytes = type_row_bytes(t.type, dm.k);
+    dm.exp_bytes = static_cast<int64_t>(bytes_per_expert(&t));
+    const size_t arena_bytes = static_cast<size_t>(slots) * static_cast<size_t>(dm.exp_bytes);
+    if (arena_bytes > 0) {
+        dm.buf.alloc(arena_bytes);
+        cuda_check(cudaMemcpy(dm.buf.raw(), t.data, arena_bytes, cudaMemcpyHostToDevice), "upload_exps_arena");
+        total_bytes_ += arena_bytes;
+    }
+    return dm;
+}
+
 DevBuf Weights::upload_f32(const TensorInfo& t) {
     const size_t n = static_cast<size_t>(t.elements());
     std::vector<float> host(n);
@@ -32,7 +50,37 @@ DevBuf Weights::upload_f32(const TensorInfo& t) {
     return b;
 }
 
-Weights::Weights(const Qwen35MoeModel& m) {
+void Weights::setup_host_exps(const MoeWeights& src, HostLayerExps& dst, bool pin) {
+    dst.t_gate = src.gate_exps->type;
+    dst.t_up = src.up_exps->type;
+    dst.t_down = src.down_exps->type;
+    if (!cpu::expert_type_supported(dst.t_gate) || !cpu::expert_type_supported(dst.t_up) ||
+        !cpu::expert_type_supported(dst.t_down)) {
+        throw std::runtime_error("CUDA offload: CPU expert kernel does not support this expert quant type");
+    }
+    dst.gate_eb = static_cast<int64_t>(bytes_per_expert(src.gate_exps));
+    dst.up_eb = static_cast<int64_t>(bytes_per_expert(src.up_exps));
+    dst.down_eb = static_cast<int64_t>(bytes_per_expert(src.down_exps));
+    if (pin) {
+        dst.pin_gate.alloc(src.gate_exps->bytes);
+        dst.pin_up.alloc(src.up_exps->bytes);
+        dst.pin_down.alloc(src.down_exps->bytes);
+        std::memcpy(dst.pin_gate.as<uint8_t>(), src.gate_exps->data, src.gate_exps->bytes);
+        std::memcpy(dst.pin_up.as<uint8_t>(), src.up_exps->data, src.up_exps->bytes);
+        std::memcpy(dst.pin_down.as<uint8_t>(), src.down_exps->data, src.down_exps->bytes);
+        dst.gate = dst.pin_gate.as<uint8_t>();
+        dst.up = dst.pin_up.as<uint8_t>();
+        dst.down = dst.pin_down.as<uint8_t>();
+        pinned_bytes_ += src.gate_exps->bytes + src.up_exps->bytes + src.down_exps->bytes;
+    } else {
+        dst.gate = src.gate_exps->data;
+        dst.up = src.up_exps->data;
+        dst.down = src.down_exps->data;
+    }
+}
+
+Weights::Weights(const Qwen35MoeModel& m, const OffloadPlan& plan)
+    : slots_per_layer_(plan.slots_per_layer), resident_(plan.resident) {
     const Qwen35Hparams& h = m.hp();
     tok_embd_ = upload_mat(*m.tok_embd());
     output_norm_ = upload_f32(*m.output_norm());
@@ -64,9 +112,16 @@ Weights::Weights(const Qwen35MoeModel& m) {
             if (src.attn.k_norm) dl.attn.k_norm = upload_f32(*src.attn.k_norm);
         }
         dl.moe.router = upload_mat(*src.moe.router);
-        dl.moe.gate_exps = upload_mat(*src.moe.gate_exps);
-        dl.moe.up_exps = upload_mat(*src.moe.up_exps);
-        dl.moe.down_exps = upload_mat(*src.moe.down_exps);
+        if (resident_) {
+            dl.moe.gate_exps = upload_mat(*src.moe.gate_exps);
+            dl.moe.up_exps = upload_mat(*src.moe.up_exps);
+            dl.moe.down_exps = upload_mat(*src.moe.down_exps);
+        } else {
+            dl.moe.gate_exps = upload_exps_arena(*src.moe.gate_exps, slots_per_layer_);
+            dl.moe.up_exps = upload_exps_arena(*src.moe.up_exps, slots_per_layer_);
+            dl.moe.down_exps = upload_exps_arena(*src.moe.down_exps, slots_per_layer_);
+            setup_host_exps(src.moe, dl.host_exps, plan.pin_experts);
+        }
         dl.moe.shexp_gate_inp = upload_f32(*src.moe.shexp_gate_inp);
         dl.moe.shexp_gate = upload_mat(*src.moe.shexp_gate);
         dl.moe.shexp_up = upload_mat(*src.moe.shexp_up);

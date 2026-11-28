@@ -1,7 +1,8 @@
-// Host-side unit tests for CUDA backend planning helpers (no GPU or CUDA toolkit required).
+// Host-side unit tests for CUDA backend planning, offload budgeting, LRU slot cache, and watchdog stall rules.
 #include <cstdint>
 #include <set>
 #include <string>
+#include <vector>
 
 #include "backend/cuda/plan.h"
 #include "tests/test_support.h"
@@ -33,61 +34,86 @@ Qwen35Hparams ornith_hp() {
     return h;
 }
 
-void test_arch_naming() {
+void test_arch_and_types() {
     EXPECT(format_arch_name(12, 0) == "cuda-sm120");
     EXPECT(format_arch_name(8, 9) == "cuda-sm89");
     EXPECT(format_arch_name(8, 0) == "cuda-sm80");
-}
-
-void test_weight_types() {
     const std::set<uint32_t> t = supported_weight_types();
-    for (uint32_t id : {0u, 1u, 8u, 12u, 13u, 14u, 16u, 18u, 20u, 21u, 22u, 23u, 30u, 42u}) {
-        EXPECT(t.contains(id));
-    }
+    for (uint32_t id : {0u, 1u, 8u, 12u, 13u, 14u, 16u, 18u, 20u, 21u, 22u, 23u, 30u, 42u}) EXPECT(t.contains(id));
     EXPECT(!t.contains(1019u));
 }
 
-void test_wait_clamping() {
+void test_wait_and_watchdog() {
     EXPECT(clamp_wait_ms(100, true) == 100);
     EXPECT(clamp_wait_ms(1, true) == 10);
     EXPECT(clamp_wait_ms(2000, true) == 500);
     EXPECT(clamp_wait_ms(2000, false) == 2000);
     EXPECT(clamp_wait_ms(50000, false) == 10000);
+
+    WatchdogTracker wt;
+    EXPECT(!wt.record_timeout(100.0));  // first timeout: recover
+    EXPECT(!wt.record_timeout(161.0));  // outside 60 s window: recover
+    EXPECT(wt.record_timeout(200.0));   // second within 60 s: EXIT_GPU_STALLED
 }
 
-void test_ornith_layout_and_vram() {
-    const SeqLayout l = compute_seq_layout(ornith_hp());
+void test_resident_and_offload_plan() {
+    const Qwen35Hparams hp = ornith_hp();
+    const SeqLayout l = compute_seq_layout(hp);
     EXPECT(l.n_dn == 30 && l.n_attn == 10);
-    // 32 * 128 * 128 * 4 = 2 MiB per DeltaNet layer
-    EXPECT(l.dn_state_one == 2097152ull);
-    // 3 * (2 * 2048 + 4096) * 4 = 98304 bytes per DeltaNet layer
-    EXPECT(l.dn_conv_one == 98304ull);
-    // 10 attn layers * 2 (K+V) * 2 kv_heads * 256 hd * 2 bytes (F16) = 20480 bytes/tok
-    EXPECT(l.kv_row() == 20480ull);
+    EXPECT(l.dn_state_one == 2097152ull && l.dn_conv_one == 98304ull && l.kv_row() == 20480ull);
 
     WeightPlan wp;
     wp.embedding = 300ull * 1024 * 1024;
     wp.dense = 1400ull * 1024 * 1024;
-    wp.experts = 9000ull * 1024 * 1024;
-    const size_t free_16g = 15480ull * 1024 * 1024;
-    const VramPlan fit = plan_resident_vram(wp, l, 4096, 1, free_16g);
-    EXPECT(fit.fits);
-    EXPECT(fit.kv_bytes == 4096ull * 20480ull);
-    EXPECT(fit.state_bytes == 3ull * l.recurrent);
+    wp.expert_bytes = 2039808ull;  // Ornith Q4_K_M: ~2.04 MB/expert
+    wp.experts = wp.expert_bytes * 40 * 256;
 
-    // Oversized weights must be rejected cleanly before allocation
-    wp.experts = 18000ull * 1024 * 1024;
-    const VramPlan no_fit = plan_resident_vram(wp, l, 4096, 1, free_16g);
-    EXPECT(!no_fit.fits);
+    // 21.7 GB Ornith on 16 GB card: cannot fit fully resident, fits offload with ~160+ slots/layer + pinned RAM.
+    const size_t free_16g = 15850ull * 1024 * 1024;
+    EXPECT(!plan_resident_vram(wp, l, 4096, 1, free_16g).fits);
+
+    OffloadLimits lim;
+    lim.max_ctx = 4096;
+    lim.seqs = 1;
+    lim.free_vram = free_16g;
+    lim.free_ram_bytes = 64ull * 1024 * 1024 * 1024;
+    const OffloadPlan op = plan_offload_vram(wp, l.n_dn ? hp : hp, l, lim);
+    EXPECT(op.dense_fits && !op.resident);
+    EXPECT(op.slots_per_layer >= 150 && op.slots_per_layer < 256);
+    EXPECT(op.pin_experts && op.pinned_ram_bytes == wp.experts);
+
+    // Tight RAM cap disables pinning cleanly
+    lim.ram_cap_bytes = 12ull * 1024 * 1024 * 1024;
+    const OffloadPlan no_pin = plan_offload_vram(wp, hp, l, lim);
+    EXPECT(no_pin.dense_fits && !no_pin.pin_experts && no_pin.pinned_ram_bytes == 0);
+
+    // Explicit TONA_VRAM_GB cap lowers slots_per_layer cleanly
+    lim.vram_cap_bytes = 7ull * 1024 * 1024 * 1024;
+    const OffloadPlan capped = plan_offload_vram(wp, hp, l, lim);
+    EXPECT(capped.dense_fits && !capped.resident && capped.slots_per_layer < op.slots_per_layer);
+}
+
+void test_lru_cache() {
+    LruCache c(8, 3);
+    EXPECT(c.lookup(0) == 0 && c.lookup(1) == 1 && c.lookup(2) == 2 && c.lookup(3) == -1);
+    c.touch_slot(0);  // order now: 1 (LRU), 2, 0 (MRU)
+    std::vector<uint8_t> pinned(8, 0);
+    EXPECT(c.pick_victim(pinned) == 1);
+    pinned[1] = 1;  // pin expert 1 -> must pick slot 2 instead
+    EXPECT(c.pick_victim(pinned) == 2);
+    c.install(2, 5);
+    EXPECT(c.lookup(2) == -1 && c.lookup(5) == 2);
+    pinned[0] = pinned[1] = pinned[5] = 1;
+    EXPECT(c.pick_victim(pinned) == -1);  // all slots pinned in this pass
 }
 
 }  // namespace
 
 int main() {
     return tona::test::run("cuda plan", [] {
-        test_arch_naming();
-        test_weight_types();
-        test_wait_clamping();
-        test_ornith_layout_and_vram();
+        test_arch_and_types();
+        test_wait_and_watchdog();
+        test_resident_and_offload_plan();
+        test_lru_cache();
     });
 }

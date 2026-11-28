@@ -20,14 +20,16 @@ struct MatvecArgs {
     const Q8Meta* meta;
     const float* xf;
     float* y;
-    const int* exp_ids;  // nullptr for dense; [nb * n_used] on device for indexed experts
+    const int* exp_ids;     // nullptr for dense; [n_work] device slot/expert IDs
+    const int* work_x_idx;  // optional [n_work] input vector index; nullptr uses work_idx / x_div
     int64_t row_bytes;
     int64_t exp_bytes;
     int k;
     int out_rows;
-    int n_used;  // 1 for dense; n_expert_used for indexed experts
+    int n_used;  // 1 for dense; n_expert_used for resident experts
     int nb;
-    int x_div;  // input vector index = blockIdx.y / x_div (n_used for gate/up, 1 for down)
+    int x_div;   // input vector index = blockIdx.y / x_div when work_x_idx == nullptr
+    int n_work;  // > 0 overrides nb * n_used grid.y for sparse offload hit worklists
 };
 
 template <int L, int NB>
@@ -104,8 +106,7 @@ __global__ void k_matvec_q8(MatvecArgs a) {
     }
 }
 
-// Indexed expert matvec: blockIdx.y enumerates (token b, active slot e) in [0, nb * n_used).
-// Every (b, e) executes identical NB=1 math, guaranteeing bit-identity between B=1 and B=2..8.
+// Indexed expert matvec: L = 8 lanes per row matches tona::cpu::experts_ffn_fix bit-for-bit across all K.
 template <uint32_t T, int L>
 __global__ void k_matvec_q8_exp(MatvecArgs a) {
     constexpr int kRowsPerWarp = 32 / L;
@@ -115,7 +116,7 @@ __global__ void k_matvec_q8_exp(MatvecArgs a) {
     if (row >= a.out_rows) return;
     const int work_idx = blockIdx.y;
     const int exp_id = a.exp_ids[work_idx];
-    const int x_idx = work_idx / a.x_div;
+    const int x_idx = a.work_x_idx ? a.work_x_idx[work_idx] : (work_idx / a.x_div);
     const uint8_t* row_ptr = a.w + static_cast<int64_t>(exp_id) * a.exp_bytes + static_cast<int64_t>(row) * a.row_bytes;
     const int subs = a.k / 32;
     const int8_t* xb = a.xq + static_cast<int64_t>(x_idx) * a.k;
@@ -277,16 +278,14 @@ inline void dispatch_q8_lanes(const MatvecArgs& a, cudaStream_t st) {
 template <uint32_t T>
 inline void dispatch_q8(const MatvecArgs& a, cudaStream_t st) {
     if (a.exp_ids) {
-        const int threads = 256;
-        if (a.k <= 512) {
-            const int rows_blk = (threads / 32) * 4;
-            dim3 grid((a.out_rows + rows_blk - 1) / rows_blk, a.nb * a.n_used);
-            k_matvec_q8_exp<T, 8><<<grid, threads, 0, st>>>(a);
-        } else {
-            const int rows_blk = (threads / 32) * 2;
-            dim3 grid((a.out_rows + rows_blk - 1) / rows_blk, a.nb * a.n_used);
-            k_matvec_q8_exp<T, 16><<<grid, threads, 0, st>>>(a);
-        }
+        const int nw = (a.n_work > 0) ? a.n_work : (a.nb * a.n_used);
+        if (nw <= 0) return;
+        const int threads = 128;
+        // Always L = 8 lanes/row for expert matvecs so GPU and CPU experts_ffn_fix sum in the exact same order.
+        // 128 threads/block (16 rows/block) doubles block count vs 256 to eliminate tail-wave quantization on 36 SMs.
+        const int rows_blk = (threads / 32) * 4;
+        dim3 grid((a.out_rows + rows_blk - 1) / rows_blk, nw);
+        k_matvec_q8_exp<T, 8><<<grid, threads, 0, st>>>(a);
         return;
     }
     switch (a.nb) {

@@ -8,10 +8,11 @@
 
 namespace tona::cuda::kern {
 
+// Matches tona::cpu::Q8Meta layout bit-for-bit (8 bytes) so GPU metadata copies directly to CPU experts.
 struct Q8Meta {
     float d;
-    int32_t s0;
-    int32_t s1;
+    int16_t s0;
+    int16_t s1;
 };
 
 struct Dec32 {
@@ -99,8 +100,8 @@ __device__ __forceinline__ void decode_sub_q8<12>(const uint8_t* row, int sub, D
     const uint32_t w[8] = {a.x, a.y, a.z, a.w, c.x, c.y, c.z, c.w};
 #pragma unroll
     for (int k = 0; k < 8; ++k) o.w[k] = static_cast<int32_t>((w[k] >> sh) & 0x0F0F0F0Fu);
-    o.s_lo = o.s_hi = fp16_bits_to_f32(ld_u16(b)) * static_cast<float>(sc);
-    o.b_lo = o.b_hi = -fp16_bits_to_f32(ld_u16(b + 2)) * static_cast<float>(mn);
+    o.s_lo = o.s_hi = __fmul_rn(fp16_bits_to_f32(ld_u16(b)), static_cast<float>(sc));
+    o.b_lo = o.b_hi = __fmul_rn(-fp16_bits_to_f32(ld_u16(b + 2)), static_cast<float>(mn));
 }
 
 template <>
@@ -126,8 +127,8 @@ __device__ __forceinline__ void decode_sub_q8<13>(const uint8_t* row, int sub, D
         const uint32_t qh4 = ((qh[k] >> ib) & 0x01010101u) << 4;
         o.w[k] = static_cast<int32_t>(ql4 | qh4);
     }
-    o.s_lo = o.s_hi = fp16_bits_to_f32(ld_u16(b)) * static_cast<float>(sc);
-    o.b_lo = o.b_hi = -fp16_bits_to_f32(ld_u16(b + 2)) * static_cast<float>(mn);
+    o.s_lo = o.s_hi = __fmul_rn(fp16_bits_to_f32(ld_u16(b)), static_cast<float>(sc));
+    o.b_lo = o.b_hi = __fmul_rn(-fp16_bits_to_f32(ld_u16(b + 2)), static_cast<float>(mn));
 }
 
 template <>
@@ -148,10 +149,10 @@ __device__ __forceinline__ void decode_sub_q8<14>(const uint8_t* row, int sub, D
     }
     const int8_t* sc = reinterpret_cast<const int8_t*>(b + 192) + 8 * half;
     const float d = fp16_bits_to_f32(ld_u16(b + 208));
-    o.s_lo = d * static_cast<float>(sc[2 * part]);
-    o.s_hi = d * static_cast<float>(sc[2 * part + 1]);
-    o.b_lo = -32.0f * o.s_lo;
-    o.b_hi = -32.0f * o.s_hi;
+    o.s_lo = __fmul_rn(d, static_cast<float>(sc[2 * part]));
+    o.s_hi = __fmul_rn(d, static_cast<float>(sc[2 * part + 1]));
+    o.b_lo = __fmul_rn(-32.0f, o.s_lo);
+    o.b_hi = __fmul_rn(-32.0f, o.s_hi);
 }
 
 template <>
@@ -199,7 +200,8 @@ __device__ __forceinline__ void decode_sub_q8<16>(const uint8_t* row, int sub, D
         o.w[2 * l] = apply_sign_mask(static_cast<uint32_t>(g), static_cast<uint32_t>(mk));
         o.w[2 * l + 1] = apply_sign_mask(static_cast<uint32_t>(g >> 32), static_cast<uint32_t>(mk >> 32));
     }
-    o.s_lo = o.s_hi = fp16_bits_to_f32(ld_u16(b)) * 0.125f * static_cast<float>(1 + 2 * static_cast<int>(aux >> 28));
+    o.s_lo = o.s_hi = __fmul_rn(__fmul_rn(fp16_bits_to_f32(ld_u16(b)), 0.125f),
+                                static_cast<float>(1 + 2 * static_cast<int>(aux >> 28)));
 }
 
 template <>
@@ -218,9 +220,9 @@ __device__ __forceinline__ void decode_sub_q8<22>(const uint8_t* row, int sub, D
         o.w[2 * l] = apply_sign_mask(static_cast<uint32_t>(g), sign_mask4(sb));
         o.w[2 * l + 1] = apply_sign_mask(static_cast<uint32_t>(g >> 32), sign_mask4(sb >> 4));
     }
-    const float d = fp16_bits_to_f32(ld_u16(b)) * 0.125f;
-    o.s_lo = d * static_cast<float>(1 + 2 * (sc & 0xF));
-    o.s_hi = d * static_cast<float>(1 + 2 * (sc >> 4));
+    const float d = __fmul_rn(fp16_bits_to_f32(ld_u16(b)), 0.125f);
+    o.s_lo = __fmul_rn(d, static_cast<float>(1 + 2 * (sc & 0xF)));
+    o.s_hi = __fmul_rn(d, static_cast<float>(1 + 2 * (sc >> 4)));
 }
 
 template <>
@@ -281,7 +283,7 @@ __device__ __forceinline__ float apply_sub_q8(const Dec32& o, const int32_t* xi,
             hi = dp4a_s8(o.w[k + 4], xi[k + 4], hi);
         }
     }
-    float r = fmaf(o.s_hi, static_cast<float>(hi), o.s_lo * static_cast<float>(lo));
+    float r = fmaf(o.s_hi, static_cast<float>(hi), __fmul_rn(o.s_lo, static_cast<float>(lo)));
     if constexpr (is_u8_weight<T>()) {
         r = fmaf(o.b_hi, static_cast<float>(m.s1), fmaf(o.b_lo, static_cast<float>(m.s0), r));
     }
@@ -298,16 +300,15 @@ __global__ void k_quantize_x_q8(const float* __restrict__ x, int8_t* __restrict_
     float amax = fabsf(v);
 #pragma unroll
     for (int off = 16; off > 0; off >>= 1) amax = fmaxf(amax, __shfl_xor_sync(0xFFFFFFFFu, amax, off));
-    const float d = amax / 127.0f;
-    const float inv_d = (d > 0.0f) ? (1.0f / d) : 0.0f;
-    const int32_t q = max(-127, min(127, __float2int_rn(v * inv_d)));
+    const float d = __fdiv_rn(amax, 127.0f);
+    const int32_t q = (d > 0.0f) ? max(-127, min(127, __float2int_rn(__fdiv_rn(v, d)))) : 0;
     xq[sub_global * 32 + lane] = static_cast<int8_t>(q);
     int32_t hsum = q;
 #pragma unroll
     for (int off = 8; off > 0; off >>= 1) hsum += __shfl_xor_sync(0xFFFFFFFFu, hsum, off);
     const int32_t s0 = __shfl_sync(0xFFFFFFFFu, hsum, 0);
     const int32_t s1 = __shfl_sync(0xFFFFFFFFu, hsum, 16);
-    if (lane == 0) meta[sub_global] = {d, s0, s1};
+    if (lane == 0) meta[sub_global] = {d, static_cast<int16_t>(s0), static_cast<int16_t>(s1)};
 }
 
 inline void launch_quantize_q8(const float* x, int8_t* xq, Q8Meta* meta, int k, int n_vecs, cudaStream_t st) {

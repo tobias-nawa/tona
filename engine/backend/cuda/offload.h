@@ -1,0 +1,87 @@
+// CUDA M2 expert offload coordinator: per-layer LRU cache, overlapped CPU miss compute (tona::cpu::experts_ffn_fix),
+// and asynchronous PCIe H2D slot refills on a dedicated non-blocking copy stream.
+#pragma once
+#include <cuda_runtime.h>
+
+#include <cstdint>
+#include <vector>
+
+#include "backend/backend.h"
+#include "backend/cuda/device.h"
+#include "backend/cuda/plan.h"
+#include "backend/cuda/weights.h"
+#include "cpu/experts.h"
+#include "model/qwen35moe.h"
+
+namespace tona::cuda {
+
+struct OffloadStats {
+    int64_t hits = 0;
+    int64_t misses = 0;
+    int64_t cpu_experts = 0;
+    int64_t fills = 0;
+    double upload_bytes = 0.0;
+    double cpu_s = 0.0;
+};
+
+struct LayerWorkPlan {
+    int n_gpu_work = 0;
+    int n_cpu_exps = 0;
+    std::vector<int> cpu_exps;
+    std::vector<float> cpu_w;  // [nb * n_cpu_exps]
+    std::vector<int> fill_exps;
+    std::vector<int> fill_slots;
+};
+
+class OffloadEngine {
+public:
+    OffloadEngine(const Weights& w, const Qwen35Hparams& h);
+    ~OffloadEngine();
+    OffloadEngine(const OffloadEngine&) = delete;
+    OffloadEngine& operator=(const OffloadEngine&) = delete;
+
+    // Copy routing output + quantized x from GPU to pinned host memory and record ev_route_.
+    void copy_route_d2h(const int* d_exp_ids, const float* d_exp_w, const int8_t* d_xq, const void* d_xmeta, int nb,
+                        cudaStream_t compute_st);
+
+    // Wait for route D2H, classify hits vs misses via LRU cache, upload GPU hit plan, and ensure prior refill done.
+    void plan_layer(uint32_t l, int nb, LayerWorkPlan& plan, cudaStream_t compute_st);
+
+    // Execute missed experts on CPU (bit-exact AVX2/AVX-512) in parallel with GPU resident+shared experts.
+    void run_cpu_misses(uint32_t l, int nb, const LayerWorkPlan& plan);
+
+    // Copy CPU fixed-point output to GPU and schedule async LRU slot promotion after ev_moe_done[l].
+    void finish_layer(uint32_t l, int nb, const LayerWorkPlan& plan, cudaStream_t compute_st);
+
+    void sync_copies();
+
+    const int* d_tok_map() const { return d_work_.as<int>(); }
+    const int* d_gpu_slots() const { return d_work_.as<int>() + work_cap_; }
+    const int* d_gpu_xidx() const { return d_work_.as<int>() + 2 * work_cap_; }
+    const int64_t* d_cpu_fix() const { return d_cpu_fix_.as<int64_t>(); }
+    size_t allocated_bytes() const { return dev_bytes_; }
+    const OffloadStats& stats() const { return stats_; }
+
+private:
+    const Weights& w_;
+    Qwen35Hparams h_;
+    int fill_k_ = 2;
+    size_t work_cap_ = 0;
+    CudaStream copy_stream_;
+    cudaEvent_t ev_route_ = nullptr;
+    std::vector<cudaEvent_t> ev_moe_done_;
+    std::vector<cudaEvent_t> ev_fill_done_;
+    std::vector<LruCache> caches_;
+
+    PinnedBuf h_exp_ids_, h_exp_w_, h_xq_, h_xmeta_;
+    PinnedBuf h_work_, h_cpu_fix_;
+    DevBuf d_work_, d_cpu_fix_;
+    size_t dev_bytes_ = 0;
+
+    std::vector<uint8_t> pinned_mask_;
+    std::vector<cpu::ExpertW> cpu_ew_;
+    cpu::ExpertScratch cpu_scratch_;
+    OffloadStats stats_;
+};
+
+}  // namespace tona::cuda

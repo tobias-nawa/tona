@@ -382,47 +382,4 @@ __global__ void k_router_topk(RouterArgs a) {
     }
 }
 
-struct MoeCombineArgs {
-    float* residual;
-    const float* exp_down;     // [nb, n_used, d]
-    const float* exp_w;        // [nb, n_used]
-    const float* sh_down;      // [nb, d]
-    const float* sh_gate_inp;  // [d]
-    const float* x_norm;       // [nb, d]
-    int d;
-    int n_used;
-};
-
-// Grid: nb blocks of 256 threads: compute shared-expert sigmoid gate once per token, combine routed + shared into R.
-__global__ void k_moe_combine(MoeCombineArgs a) {
-    const int b = blockIdx.x;
-    const int tid = threadIdx.x;
-    const float* xb = a.x_norm + static_cast<int64_t>(b) * a.d;
-    double gd = 0.0;
-    for (int i = tid; i < a.d; i += blockDim.x)
-        gd += static_cast<double>(a.sh_gate_inp[i]) * static_cast<double>(xb[i]);
-#pragma unroll
-    for (int off = 16; off > 0; off >>= 1) gd += __shfl_xor_sync(0xFFFFFFFFu, gd, off);
-    __shared__ double wsum[8];
-    if ((tid & 31) == 0) wsum[tid / 32] = gd;
-    __syncthreads();
-    __shared__ float s_gate;
-    if (tid == 0) {
-        double tot = 0.0;
-        for (int k = 0; k < blockDim.x / 32; ++k) tot += wsum[k];
-        s_gate = op_sigmoid(static_cast<float>(tot));
-    }
-    __syncthreads();
-    const float gate = s_gate;
-    float* rb = a.residual + static_cast<int64_t>(b) * a.d;
-    const float* sh = a.sh_down + static_cast<int64_t>(b) * a.d;
-    const float* ew = a.exp_w + static_cast<int64_t>(b) * a.n_used;
-    const float* ed = a.exp_down + static_cast<int64_t>(b) * a.n_used * a.d;
-    for (int i = tid; i < a.d; i += blockDim.x) {
-        float acc = 0.0f;
-        for (int k = 0; k < a.n_used; ++k) acc += ew[k] * ed[static_cast<int64_t>(k) * a.d + i];
-        rb[i] += acc + sh[i] * gate;
-    }
-}
-
 }  // namespace tona::cuda::kern

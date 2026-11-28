@@ -1,9 +1,10 @@
-// CUDA Backend implementation of tona::backend::Backend for resident qwen35moe (M1).
+// CUDA Backend implementation of tona::backend::Backend for resident and offloaded qwen35moe (M1 + M2).
 #include <algorithm>
 #include <cstdio>
 #include <stdexcept>
 #include <string>
 
+#include "backend/budget.h"
 #include "backend/cuda/cuda.h"
 #include "backend/cuda/device.h"
 #include "backend/cuda/plan.h"
@@ -22,6 +23,22 @@ namespace {
 
 int seqs_from_env() { return static_cast<int>(std::clamp<int64_t>(env::integer("TONA_SEQS", 1), 1, backend::SMAX)); }
 
+OffloadLimits read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs) {
+    OffloadLimits lim;
+    lim.max_ctx = max_ctx;
+    lim.seqs = seqs;
+    lim.free_vram = dev.free_vram;
+    const int64_t res_mb = env::integer("TONA_VRAM_RESERVE_MB", dev.has_watchdog ? 1024 : 512);
+    lim.reserve_vram = static_cast<size_t>(std::max<int64_t>(128, res_mb)) * 1024ull * 1024ull;
+    const double vram_gb = backend::vram_limit_gb();
+    if (vram_gb > 0.0) lim.vram_cap_bytes = static_cast<size_t>(vram_gb * 1e9);
+    lim.free_ram_bytes = static_cast<size_t>(std::max(0.0, backend::free_ram_bytes()));
+    const double ram_gb = backend::ram_limit_gb();
+    if (ram_gb > 0.0) lim.ram_cap_bytes = static_cast<size_t>(ram_gb * 1e9);
+    lim.forced_slots = static_cast<int>(env::integer("TONA_EXPERT_SLOTS", -1));
+    return lim;
+}
+
 class CudaBackend final : public backend::Backend {
 public:
     CudaBackend(const Qwen35MoeModel& m, const backend::CreateOptions& o)
@@ -30,17 +47,20 @@ public:
         if (o.mtp) unsupported("external MTP head");
         const int seqs = seqs_from_env();
         const SeqLayout sl = compute_seq_layout(m.hp());
-        const VramPlan vp = plan_resident_vram(m.plan(), sl, max_ctx_, seqs, dev_.free_vram);
-        if (!vp.fits) {
-            throw std::runtime_error("CUDA backend: resident model requires " +
-                                     std::to_string(vp.total_bytes / (1024 * 1024)) + " MiB VRAM, only " +
-                                     std::to_string(vp.usable_bytes / (1024 * 1024)) + " MiB usable");
+        const OffloadLimits lim = read_limits(dev_, max_ctx_, seqs);
+        const OffloadPlan op = plan_offload_vram(m.plan(), m.hp(), sl, lim);
+        if (!op.dense_fits) {
+            throw std::runtime_error("CUDA backend: dense weights + KV require " +
+                                     std::to_string(op.fixed_vram_bytes / (1024 * 1024)) + " MiB VRAM, only " +
+                                     std::to_string(op.usable_vram_bytes / (1024 * 1024)) + " MiB usable");
         }
-        w_ = std::make_unique<Weights>(m);
+        w_ = std::make_unique<Weights>(m, op);
         run_ = std::make_unique<Runner>(dev_, *w_, m, max_ctx_, seqs);
         info_.name = dev_.arch_name;
         info_.vram_bytes = w_->total_bytes() + run_->allocated_bytes();
+        info_.pinned_bytes = w_->pinned_bytes();
         info_.kv_bytes = static_cast<size_t>(seqs) * (3 * sl.recurrent + static_cast<size_t>(max_ctx_) * sl.kv_row());
+        info_.expert_slots = w_->slots_per_layer();
     }
 
     backend::Info info() const override { return info_; }
@@ -55,8 +75,7 @@ public:
         const float* lg = run_->forward(slots, n, k, tok, true);
         stats_.launches += k;
         if (k > 1) stats_.multi_passes += 1;
-        stats_.nan_rows = run_->router_nans();
-        stats_.nan_reported = run_->nan_reported();
+        sync_stats();
         return lg;
     }
 
@@ -74,6 +93,7 @@ public:
             }
             run_->commit(nb);
         }
+        sync_stats();
     }
 
     int prefill_chunk() const override { return 0; }
@@ -113,6 +133,19 @@ public:
     int32_t mtp_token(size_t) const override { return -1; }
 
 private:
+    void sync_stats() {
+        stats_.nan_rows = run_->router_nans();
+        stats_.nan_reported = run_->nan_reported();
+        if (const OffloadStats* os = run_->offload_stats()) {
+            stats_.expert_hits = os->hits;
+            stats_.expert_misses = os->misses;
+            stats_.cpu_experts = os->cpu_experts;
+            stats_.fills = os->fills;
+            stats_.upload_bytes = os->upload_bytes;
+            stats_.cpu_s = os->cpu_s;
+        }
+    }
+
     DeviceInfo dev_;
     int64_t max_ctx_ = 0;
     uint32_t vocab_ = 0;

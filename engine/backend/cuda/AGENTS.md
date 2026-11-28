@@ -38,8 +38,15 @@ ninja -C work/build/cuda tona-check tona-server tona-bolt-bench
 
 ## Memory
 
-- M1 resident path uploads all `qwen35moe` tensors into VRAM and rejects files that exceed available VRAM after
-  reserving headroom for sequence states, KV cache, scratch buffers, and CUDA Graph overhead.
+- Resident path (`slots_per_layer == n_expert`) uploads all `qwen35moe` tensors into VRAM and executes a single
+  per-`(slot, nb)` CUDA Graph.
+- Offload path (`slots_per_layer < n_expert`, planned by `plan.h` honoring `TONA_VRAM_GB`, `TONA_RAM_GB`,
+  `TONA_VRAM_RESERVE_MB`, and optional `TONA_EXPERT_SLOTS`) holds dense weights, KV cache, and an LRU expert slot
+  arena in VRAM, pins all experts in host RAM when budget allows (`backend/budget.h`), computes cache misses on the CPU
+  with `tona::cpu::experts_ffn_fix` (bit-exact AVX2 / AVX-512) overlapped with GPU hits and shared experts, combines
+  both sides in fixed-point `int64_t` (`det::to_fix` / `det::from_fix`) for placement-invariant bit-identity, and
+  promotes up to `TONA_CUDA_FILL_K` (default `2`) missed experts per layer asynchronously on a non-blocking copy
+  stream.
 - Small 1D norm, bias, decay, and depthwise conv1d tensors are dequantized to f32 once at load time.
 - Per-slot sequence state (`TONA_SEQS` slots, 1 to `SMAX`, default 1): DeltaNet state and conv1d window stored three
   times (`live`, `backup` for `commit(m < nb)`, `saved` for `save_state`/`load_state`); F16 KV cache stored once per

@@ -1,4 +1,4 @@
-// Pure host-side planning helpers for the CUDA backend (VRAM budget, layout sizing, watchdog wait cap, arch naming).
+// Pure host-side planning helpers for the CUDA backend (VRAM budget, offload slot arena, LRU cache, watchdog).
 // Has no CUDA runtime headers so it compiles and is unit-tested under ctest -L unit even with -DTONA_BACKEND_CUDA=OFF.
 #pragma once
 #include <algorithm>
@@ -6,14 +6,17 @@
 #include <cstdint>
 #include <set>
 #include <string>
+#include <vector>
 
 #include "model/model_base.h"
 #include "model/qwen35moe.h"
 
 namespace tona::cuda {
 
-constexpr size_t kVramReserveBytes = 512ull * 1024 * 1024;  // headroom for driver, graphs, and scratch
-constexpr int64_t kDefaultWaitMs = 100;                     // 20x below 2 s Windows WDDM TDR
+constexpr size_t kVramReserveBytes = 512ull * 1024 * 1024;          // headless reserve for driver, graphs, scratch
+constexpr size_t kVramDisplayReserveBytes = 1024ull * 1024 * 1024;  // display GPU reserve
+constexpr int64_t kDefaultWaitMs = 100;                             // 20x below 2 s Windows WDDM TDR
+constexpr double kStallWindowSec = 60.0;
 
 inline std::string format_arch_name(int major, int minor) { return "cuda-sm" + std::to_string(major * 10 + minor); }
 
@@ -72,7 +75,6 @@ inline VramPlan plan_resident_vram(const WeightPlan& wp, const SeqLayout& sl, in
     VramPlan p;
     p.weights_bytes = wp.embedding + wp.dense + wp.experts;
     const size_t n_slots = static_cast<size_t>(std::max(1, seqs));
-    // Three recurrent copies per slot: live, rollback backup, and save_state snapshot.
     p.state_bytes = n_slots * 3 * sl.recurrent;
     p.kv_bytes = n_slots * static_cast<size_t>(std::max<int64_t>(1, max_ctx)) * sl.kv_row();
     p.scratch_bytes = 128ull * 1024 * 1024;
@@ -81,5 +83,141 @@ inline VramPlan plan_resident_vram(const WeightPlan& wp, const SeqLayout& sl, in
     p.fits = p.total_bytes <= p.usable_bytes;
     return p;
 }
+
+struct OffloadLimits {
+    int64_t max_ctx = 4096;
+    int seqs = 1;
+    size_t free_vram = 0;
+    size_t reserve_vram = kVramReserveBytes;
+    size_t vram_cap_bytes = 0;  // 0 = no explicit TONA_VRAM_GB cap
+    size_t free_ram_bytes = 0;
+    size_t ram_cap_bytes = 0;  // 0 = no explicit TONA_RAM_GB cap
+    int forced_slots = -1;     // >= 0 overrides computed slots_per_layer
+};
+
+struct OffloadPlan {
+    size_t fixed_vram_bytes = 0;
+    size_t usable_vram_bytes = 0;
+    size_t expert_vram_bytes = 0;
+    size_t pinned_ram_bytes = 0;
+    int slots_per_layer = 0;
+    int n_expert = 0;
+    bool dense_fits = false;
+    bool resident = false;
+    bool pin_experts = false;
+};
+
+inline OffloadPlan plan_offload_vram(const WeightPlan& wp, const Qwen35Hparams& h, const SeqLayout& sl,
+                                     const OffloadLimits& lim) {
+    OffloadPlan p;
+    p.n_expert = static_cast<int>(h.n_expert);
+    const size_t n_seq = static_cast<size_t>(std::max(1, lim.seqs));
+    const size_t state_b = n_seq * 3 * sl.recurrent;
+    const size_t kv_b = n_seq * static_cast<size_t>(std::max<int64_t>(1, lim.max_ctx)) * sl.kv_row();
+    const size_t scratch_b = 128ull * 1024 * 1024;
+    p.fixed_vram_bytes = wp.embedding + wp.dense + state_b + kv_b + scratch_b;
+
+    size_t usable = (lim.free_vram > lim.reserve_vram) ? (lim.free_vram - lim.reserve_vram) : 0;
+    if (lim.vram_cap_bytes > 0) usable = std::min(usable, lim.vram_cap_bytes);
+    p.usable_vram_bytes = usable;
+    p.dense_fits = p.fixed_vram_bytes <= usable;
+    if (!p.dense_fits) return p;
+
+    const size_t rem = usable - p.fixed_vram_bytes;
+    const size_t per_slot_all_layers = static_cast<size_t>(h.n_layer) * wp.expert_bytes;
+    int slots = (per_slot_all_layers > 0) ? static_cast<int>(std::min<size_t>(h.n_expert, rem / per_slot_all_layers))
+                                          : static_cast<int>(h.n_expert);
+    if (lim.forced_slots >= 0) slots = std::clamp(lim.forced_slots, 0, static_cast<int>(h.n_expert));
+    p.slots_per_layer = slots;
+    p.expert_vram_bytes = static_cast<size_t>(slots) * per_slot_all_layers;
+    p.resident = (slots >= static_cast<int>(h.n_expert));
+
+    if (!p.resident && wp.experts > 0) {
+        // Reserve 4.5 GB host RAM (page cache + prompt stash + slack, matching engine/backend/budget.h).
+        constexpr size_t kHostHeadroom = 4500ull * 1000 * 1000;
+        size_t avail_ram = lim.free_ram_bytes;
+        if (lim.ram_cap_bytes > 0) avail_ram = std::min(avail_ram, lim.ram_cap_bytes);
+        if (avail_ram > kHostHeadroom && wp.experts <= avail_ram - kHostHeadroom) {
+            p.pin_experts = true;
+            p.pinned_ram_bytes = wp.experts;
+        }
+    }
+    return p;
+}
+
+// Per-layer fixed-capacity LRU slot cache mapping expert IDs [0..n_expert) to VRAM slots [0..n_slots).
+class LruCache {
+public:
+    LruCache() = default;
+    LruCache(int n_expert, int n_slots) { reset(n_expert, n_slots); }
+
+    void reset(int n_expert, int n_slots) {
+        n_expert_ = n_expert;
+        n_slots_ = std::clamp(n_slots, 0, n_expert);
+        exp_to_slot_.assign(n_expert_, -1);
+        slot_to_exp_.assign(n_slots_, -1);
+        slot_stamp_.assign(n_slots_, 0);
+        stamp_ = 0;
+        for (int s = 0; s < n_slots_; ++s) {
+            exp_to_slot_[s] = s;
+            slot_to_exp_[s] = s;
+            slot_stamp_[s] = ++stamp_;
+        }
+    }
+
+    int lookup(int exp_id) const { return (exp_id >= 0 && exp_id < n_expert_) ? exp_to_slot_[exp_id] : -1; }
+
+    void touch_slot(int slot) {
+        if (slot >= 0 && slot < n_slots_) slot_stamp_[slot] = ++stamp_;
+    }
+
+    // Pick least-recently-used slot whose current expert is not marked pinned in pinned_exp[0..n_expert).
+    int pick_victim(const std::vector<uint8_t>& pinned_exp) const {
+        int best = -1;
+        uint64_t best_stamp = UINT64_MAX;
+        for (int s = 0; s < n_slots_; ++s) {
+            const int e = slot_to_exp_[s];
+            if (e >= 0 && e < static_cast<int>(pinned_exp.size()) && pinned_exp[e]) continue;
+            if (slot_stamp_[s] < best_stamp) {
+                best_stamp = slot_stamp_[s];
+                best = s;
+            }
+        }
+        return best;
+    }
+
+    void install(int slot, int exp_id) {
+        if (slot < 0 || slot >= n_slots_ || exp_id < 0 || exp_id >= n_expert_) return;
+        const int old = slot_to_exp_[slot];
+        if (old >= 0 && old < n_expert_) exp_to_slot_[old] = -1;
+        slot_to_exp_[slot] = exp_id;
+        exp_to_slot_[exp_id] = slot;
+        slot_stamp_[slot] = ++stamp_;
+    }
+
+    int n_slots() const { return n_slots_; }
+    int slot_expert(int slot) const { return slot_to_exp_[slot]; }
+
+private:
+    int n_expert_ = 0;
+    int n_slots_ = 0;
+    std::vector<int> exp_to_slot_;
+    std::vector<int> slot_to_exp_;
+    std::vector<uint64_t> slot_stamp_;
+    uint64_t stamp_ = 0;
+};
+
+// Track GPU timeout aborts: two timeouts within kStallWindowSec (60 s) signal fatal stall (EXIT_GPU_STALLED).
+struct WatchdogTracker {
+    bool has_prev = false;
+    double prev_sec = 0.0;
+
+    bool record_timeout(double now_sec) {
+        if (has_prev && (now_sec - prev_sec) <= kStallWindowSec) return true;
+        has_prev = true;
+        prev_sec = now_sec;
+        return false;
+    }
+};
 
 }  // namespace tona::cuda

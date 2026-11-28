@@ -1,10 +1,11 @@
-// Resident GPU weight storage for qwen35moe on CUDA. Small 1D/conv tensors are dequantized to F32 once at load.
+// GPU weight storage and host expert tier (pinned RAM or GGUF mmap) for qwen35moe on CUDA.
 #pragma once
 #include <cstddef>
 #include <cstdint>
 #include <vector>
 
 #include "backend/cuda/device.h"
+#include "backend/cuda/plan.h"
 #include "model/qwen35moe.h"
 
 namespace tona::cuda {
@@ -18,6 +19,7 @@ struct DevMat {
     int64_t exp_bytes = 0;
 
     const uint8_t* ptr() const { return buf.as<uint8_t>(); }
+    uint8_t* mut_ptr() const { return buf.as<uint8_t>(); }
 };
 
 struct DevDeltaNet {
@@ -34,10 +36,19 @@ struct DevAttn {
     DevBuf k_norm;  // [head_dim] f32
 };
 
+struct HostLayerExps {
+    PinnedBuf pin_gate, pin_up, pin_down;
+    const uint8_t* gate = nullptr;
+    const uint8_t* up = nullptr;
+    const uint8_t* down = nullptr;
+    uint32_t t_gate = 0, t_up = 0, t_down = 0;
+    int64_t gate_eb = 0, up_eb = 0, down_eb = 0;
+};
+
 struct DevMoe {
     DevMat router;
-    DevMat gate_exps, up_exps, down_exps;
-    DevBuf shexp_gate_inp;  // [d] f32
+    DevMat gate_exps, up_exps, down_exps;  // holds slots_per_layer experts (all n_expert when resident)
+    DevBuf shexp_gate_inp;                 // [d] f32
     DevMat shexp_gate, shexp_up, shexp_down;
 };
 
@@ -48,23 +59,30 @@ struct DevLayer {
     DevDeltaNet dn;
     DevAttn attn;
     DevMoe moe;
+    HostLayerExps host_exps;
 };
 
 class Weights {
 public:
-    explicit Weights(const Qwen35MoeModel& m);
+    Weights(const Qwen35MoeModel& m, const OffloadPlan& plan);
 
     const DevMat& tok_embd() const { return tok_embd_; }
     const DevBuf& output_norm() const { return output_norm_; }
     const DevMat& output() const { return output_; }
     const std::vector<DevLayer>& layers() const { return layers_; }
+    std::vector<DevLayer>& mut_layers() { return layers_; }
     const double* rope_inv_freq() const { return rope_inv_freq_.as<double>(); }
     float rope_mscale() const { return rope_mscale_; }
     size_t total_bytes() const { return total_bytes_; }
+    size_t pinned_bytes() const { return pinned_bytes_; }
+    int slots_per_layer() const { return slots_per_layer_; }
+    bool resident() const { return resident_; }
 
 private:
     DevMat upload_mat(const TensorInfo& t);
+    DevMat upload_exps_arena(const TensorInfo& t, int slots);
     DevBuf upload_f32(const TensorInfo& t);
+    void setup_host_exps(const MoeWeights& src, HostLayerExps& dst, bool pin);
 
     DevMat tok_embd_;
     DevBuf output_norm_;
@@ -73,6 +91,9 @@ private:
     DevBuf rope_inv_freq_;
     float rope_mscale_ = 1.0f;
     size_t total_bytes_ = 0;
+    size_t pinned_bytes_ = 0;
+    int slots_per_layer_ = 0;
+    bool resident_ = true;
 };
 
 }  // namespace tona::cuda

@@ -34,6 +34,19 @@ struct SeqState {
     int32_t pending_tokens[backend::BMAX] = {};
 };
 
+struct Scratch {
+    DevBuf step, nan_rows;
+    DevBuf r, xnorm, y, xq, xmeta;
+    DevBuf qkv, conv, dn_q, dn_k, dn_v, dn_z, dn_beta, dn_alpha, dn_out;
+    DevBuf qfull, q, gate, k, v, attn_out, part_o, part_ml;
+    DevBuf router, exp_ids, exp_w, exp_g, exp_u, exp_act, exp_down;
+    DevBuf sh_g, sh_u, sh_act, sh_xq, sh_xmeta, sh_down;
+    DevBuf logits;
+    size_t total_bytes = 0;
+};
+
+Scratch alloc_scratch(const Qwen35Hparams& h, int attn_splits, size_t step_bytes, size_t meta_bytes, cudaStream_t st);
+
 SeqState make_seq(const Qwen35Hparams& h, const SeqLayout& l, int64_t max_ctx, cudaStream_t st);
 void clear_seq(SeqState& s, cudaStream_t st);
 void copy_recurrent(const Recurrent& from, Recurrent& to, cudaStream_t st);

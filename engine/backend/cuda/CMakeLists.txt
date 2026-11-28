@@ -11,10 +11,12 @@ find_package(CUDAToolkit REQUIRED)
 add_library(tona_backend_cuda STATIC
     weights.cu
     seq.cu
+    offload.cu
     runner.cu
+    runner_state.cu
     backend.cu)
 target_include_directories(tona_backend_cuda PUBLIC ${PROJECT_SOURCE_DIR})
-target_link_libraries(tona_backend_cuda PUBLIC tona_model CUDA::cudart)
+target_link_libraries(tona_backend_cuda PUBLIC tona_model tona_cpu CUDA::cudart)
 target_compile_definitions(tona_backend_cuda INTERFACE TONA_HAVE_CUDA=1)
 set_target_properties(tona_backend_cuda PROPERTIES
     CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}"
