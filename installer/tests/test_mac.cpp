@@ -121,7 +121,16 @@ void test_estimates() {
     future.cpu = "Apple M9";
     EXPECT(m->estimate(future, s, "coder-iq1_m").decode.hi == 0 &&
            !m->estimate(future, s, "coder-iq1_m").setup.empty());
-    EXPECT(m->estimate(h, s, "ornith-1.5-35b-a3b").decode.hi == 0);
+    EXPECT(m->estimate(h, s, "unknown-model").decode.hi == 0);
+    // Ornith and Bolt have M1 Max 32 GB anchors and scale down with longer context
+    const in::Estimate orn = m->estimate(h, s, "ornith-1.5-35b-a3b");
+    const in::Estimate bolt = m->estimate(h, s, "nemotron-bolt-74b-a9b-24gb");
+    EXPECT(holds(orn.decode, 33.7) && holds(orn.prefill, 370.9) && orn.context_tokens == 16000);
+    EXPECT(holds(bolt.decode, 17.9) && holds(bolt.prefill, 156.3) && bolt.context_tokens == 16000);
+    in::Settings s64 = s;
+    s64.ctx = 65536;
+    EXPECT(m->estimate(h, s64, "ornith-1.5-35b-a3b").per_agent.hi < orn.per_agent.hi);
+    EXPECT(m->estimate(h, s64, "nemotron-bolt-74b-a9b-24gb").per_agent.hi < bolt.per_agent.hi);
 }
 
 // engine/model/gguf.cpp opens part i of a split as <prefix of part 1>-<i>-of-<n>.gguf (tests/test_gguf.cpp)
