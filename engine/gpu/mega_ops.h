@@ -60,14 +60,16 @@ enum Kind : int32_t {
     OP_MOE_SUM_LAT,   // latent MoE: sum of w_e * out_e in the latent space, float and int8
     OP_MOE_ADD,       // y = a + b (projected routed experts plus the shared expert)
     OP_QUANT_LAT,     // latent MoE: the latent input x to int8 (one wave per block of 32)
+    OP_DBF16_MV,      // drafter: fused BF16 matmul (gfx1200 BF16 WMMA on wide passes, 1-pass F32 when deterministic)
 };
 const char* const kind_names[] = {
-    "matvec",    "embed",      "combine",    "mix",        "dn.conv",   "dn.recur",   "qsa.prep", "qsa.score",
-    "qsa.topk",  "qsa.attn",   "ple.gate",   "ple.conv",   "moe.act",   "moe.sum",    "dn.norm",  "host.wait",
-    "moe.copy",  "quant",      "feat",       "d.norm",     "d.conv",    "d.qk",       "d.attn",   "d.swiglu",
-    "host.y",    "qsa.attn",   "qsa.merge",  "d.attn",     "d.merge",   "qsa.attn",   "d.attn",   "mtp.in",
-    "route",     "mtp.pick",   "mtp.proj",   "mtp.dyn",    "fa.prep",   "fa.attn",    "fa.merge", "res.norm",
-    "route.sig", "mamba.conv", "mamba.scan", "mamba.norm", "moe.relu2", "moe.sumlat", "moe.add",  "quant.lat"};
+    "matvec",     "embed",      "combine",   "mix",        "dn.conv",  "dn.recur",  "qsa.prep",
+    "qsa.score",  "qsa.topk",   "qsa.attn",  "ple.gate",   "ple.conv", "moe.act",   "moe.sum",
+    "dn.norm",    "host.wait",  "moe.copy",  "quant",      "feat",     "d.norm",    "d.conv",
+    "d.qk",       "d.attn",     "d.swiglu",  "host.y",     "qsa.attn", "qsa.merge", "d.attn",
+    "d.merge",    "qsa.attn",   "d.attn",    "mtp.in",     "route",    "mtp.pick",  "mtp.proj",
+    "mtp.dyn",    "fa.prep",    "fa.attn",   "fa.merge",   "res.norm", "route.sig", "mamba.conv",
+    "mamba.scan", "mamba.norm", "moe.relu2", "moe.sumlat", "moe.add",  "quant.lat", "d.bf16"};
 
 // Waves per block: one block per CU with 16 waves holds as many waves at once as 2 blocks of 8 without a block
 // having to wait for the room of a second one (2 blocks of 8 per CU deadlocked with the desktop,

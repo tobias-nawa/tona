@@ -62,6 +62,7 @@ class Mega final : public backend::Backend,
                    private MegaPrefillData,
                    private MegaTileData,
                    private MegaExpertData,
+                   private MegaDraftData,
                    private MegaSeqData {
 public:
     Mega(const ModelBase& m, MegaOptions opt);
@@ -121,7 +122,12 @@ public:
     // then compute a block of nb tokens at pos() with emb ([nb][d] embeddings). Afterwards draft_logits() [nb -
     // 1][vocab] and draft_gate() [nb - 1][rank] of the positions 1 ... nb - 1.
     void draft(int m, const float* emb, int nb) override;
-    const float* draft_logits() const override { return dlog_host_.data(); }
+    const float* draft_logits() const override { return dlog_host_.empty() ? nullptr : dlog_host_.data(); }
+    const float* draft_hidden() const override { return dhidden_host_.empty() ? nullptr : dhidden_host_.data(); }
+    const float* draft_anchor() const override { return danchor_host_.empty() ? nullptr : danchor_host_.data(); }
+    bool draft_lilicorr_result(std::vector<int32_t>& tokens, std::vector<float>& probs) const override;
+    const ref::LiLiCorrLattice* draft_lilicorr_lattice() const;
+    const backend::PassCosts* pass_costs() const override { return pass_costs_; }
     // MTP: entry p in the KV of the MTP head = token at p with h of the target at p - 1 (h after the last layer, before
     // the head mixer; p = 0: h = 0). mtp_fill catches the entries up to pos() - 1 (h from the last forward or the saved
     // h at pos() - 1) and with next >= 0 computes the entry at pos(): logits [vocab] for pos() + 1 (first draft),
@@ -143,7 +149,7 @@ public:
     void clock_hold(bool on) override;  // TONA_CLOCK_HOLD: the GPU clock stays up while the server is idle
     int32_t mtp_token(size_t r) const override { return mtp_vocab_.empty() ? (int32_t)r : mtp_vocab_[r]; }
     bool has_mtp() const override { return mtp_on_; }
-    const float* draft_gate() const override { return dgate_host_.data(); }
+    const float* draft_gate() const override { return dgate_host_.empty() ? nullptr : dgate_host_.data(); }
 
     // Several sequences: slots 0 ... seqs() - 1 (TONA_SEQS, default 2) with their own state, KV cache, pool and restore
     // point, allocated at start. use_slot(s) selects the slot all other calls act on (forward, commit, prefill, mtp_*,
@@ -387,18 +393,6 @@ private:
     size_t kv_vram_bytes(size_t i, size_t n, int64_t pos) const;  // of buffer i of n: bytes of pos rows in VRAM
     void ensure_snap_dring(size_t bytes), save_drafter_ring();
     bool restore_state(const HostSnap& s);
-
-    // --- drafter: second program (feeding up to dinject_end_, then the block)
-    const Gguf* drafter_ = nullptr;
-    std::vector<MegaOp> dops_;
-    std::vector<MegaTask> dtasks_;
-    std::vector<std::string> dlabels_;
-    void *d_dops_ = nullptr, *d_dtasks_ = nullptr;
-    int dinject_end_ = 0, drank_ = 0;
-    const void* head_w_ = nullptr;
-    float *e2_ = nullptr, *dlog_ = nullptr, *dgate_ = nullptr, *in2_host_ = nullptr;
-    MegaParams *dparams_host_ = nullptr, *d_dparams_ = nullptr;
-    PinnedVec dlog_host_, dgate_host_;
 
     uint8_t* staging_ = nullptr;
     // CPU mode (TONA_CPU_EXPERTS, default on): the CPU computes misses from RAM (cpu/experts), the cache is filled on

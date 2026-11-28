@@ -50,12 +50,42 @@ private:
 
     // --- target program (program.cpp, blocks.cpp)
     void block(uint32_t b);
+    void feat(uint32_t b);
     void mamba(const NemotronLayer& L, PfMamba2& P);
     void attention(const NemotronLayer& L, PfGatedAttn& A);
     void tap_block(uint32_t b);
     // R' = R + y, xn = norm(R') * w for the next consumer; returns the uploaded gain (the prefill reads it)
     const float* residual_norm(const float* y, const TensorInfo& w);
     void head();
+
+    // --- DFlash / LiLiCorr drafter (draft.cpp)
+    struct DraftDims {
+        int nh, nkv, hd, ff, layers, group, swa, qd, kvd, p4, ring, block_size;
+        float eps, base;
+        bool attn_old, has_lilicorr;
+    };
+    struct DraftLayers {
+        std::vector<float*> Kc, Vc, kin, vin;
+        std::vector<const void*> wk, wv;
+        std::vector<const float*> knorm, sinks, qkv_scales;
+    };
+    struct DraftBufs {
+        float *x = nullptr, *hn = nullptr, *dyn = nullptr, *h2 = nullptr;
+        Q8Vec qhn{}, qh2{};
+        float *qb = nullptr, *kb = nullptr, *vb = nullptr, *ob = nullptr, *ab = nullptr;
+        Q8Vec qob{};
+        float *fg = nullptr, *fu = nullptr, *fa = nullptr;
+        Q8Vec qfa{};
+    };
+    DraftDims draft_dims(const Gguf& G);
+    void draft_inject(const Gguf& G, const DraftDims& D, DraftLayers& L);
+    void draft_block_buffers(const DraftDims& D);
+    void draft_layer(const Gguf& G, const DraftDims& D, const DraftLayers& L, int l);
+    void draft_attention_half(const Gguf& G, const DraftDims& D, const DraftLayers& L, int l, const float* abase);
+    void draft_attention_op(const DraftDims& D, const DraftLayers& L, int l);
+    void draft_ffn_half(const Gguf& G, const DraftDims& D, int l, const float* fbase);
+    void draft_head(const Gguf& G, const DraftDims& D);
+    void draft_finish(const Gguf& G, const DraftDims& D);
 
     size_t kv_main_ = 0;  // attention blocks (KvSplit buffers)
     ProgramBuilder& pb_;
@@ -64,6 +94,8 @@ private:
     const NemotronHparams& h_;
     const Dims dm_;
     Bufs b_;
+    DraftBufs db_;
+    float* dattn_part_ = nullptr;
     LatentMoe moe_;
     uint32_t moe_ord_ = 0;  // the next MoE block's ordinal among the MoE blocks
     bool tap_;              // TONA_BOLT_TAP
