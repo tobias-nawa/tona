@@ -109,14 +109,12 @@ void Wizard::room_changed() {
 }
 
 // The rows in the order of the page
-enum class Row { Use, Access, Port, Login, Tight, Agents, Context };
+enum class Row { Use, Access, Port, Login, Tight };
 
-std::vector<Row> room_rows() {
-    return {Row::Use, Row::Access, Row::Port, Row::Login, Row::Tight, Row::Agents, Row::Context};
-}
+std::vector<Row> room_rows() { return {Row::Use, Row::Access, Row::Port, Row::Login, Row::Tight}; }
 
 // One line for the row under the cursor; the long explanations are behind `e`
-std::string room_help(Row row, const Limits& l) {
+std::string room_help(Row row) {
     switch (row) {
         case Row::Use:
             return "A server dedicated to Tona may take more of the memory.";
@@ -127,15 +125,9 @@ std::string room_help(Row row, const Limits& l) {
         case Row::Login:
             return "The server then starts at login and holds its memory.";
         case Row::Tight:
-            return "Not active yet; your choice is stored.";
-        case Row::Agents:
-            return l.max_agents == 1 ? "This backend is measured with one agent."
-                                     : "Every agent has its own context; more agents need more memory.";
-        case Row::Context:
             break;
     }
-    return l.auto_context ? "auto: the largest context that keeps all experts in RAM (full speed)."
-                          : "The size this backend is measured with.";
+    return "Not active yet; your choice is stored.";
 }
 
 // Cached port probe so key presses do not stall for a second on an unresponsive port
@@ -206,8 +198,6 @@ Element Wizard::room_body() {
     const auto row = [&](Row id, const std::string& label, const std::string& value) {
         return row_el(id, label, ui::plain(value));
     };
-    const Limits lim = st_.module ? st_.module->limits() : Limits{};
-    const std::vector<int> ctx = context_options(s(), lim);
     Elements l = {ui::title("What for")};
     l.push_back(
         row(Row::Use, "Use", radios({"I work on " + this_machine(mac), "only for Tona, a server"}, server_only_)));
@@ -225,8 +215,6 @@ Element Wizard::room_body() {
     l.push_back(row_el(Row::Tight, "When it gets tight",
                        is_at(Row::Tight) ? ui::plain(tight_radios + "  (coming)")
                                          : hbox({ui::plain(tight_radios), ui::dim("  (coming)")})));
-    l.push_back(row(Row::Agents, "Parallel agents", radios(agent_labels(lim.max_agents), s().seqs - 1)));
-    l.push_back(row(Row::Context, "Context per agent", radios(context_labels(ctx), context_choice(s(), ctx))));
     if (models_of(s()).size() <= 2 || message_.empty()) l.push_back(ui::blank());
     for (Element& b : room_bars(r)) l.push_back(std::move(b));
     const std::string speed = speed_line();
@@ -234,8 +222,9 @@ Element Wizard::room_body() {
         end = std::min(speed.find('\n', at), speed.size());
         l.push_back(at == 0 ? ui::dim(speed.substr(at, end - at)) : ui::plain(speed.substr(at, end - at)));
     }
+    l.push_back(ui::dim("More agents work automatically; idle ones park in RAM/SSD (press e to tune)."));
     if (l.size() < static_cast<size_t>(ui::kBody - (message_.empty() ? 0 : 1)))
-        l.push_back(ui::dim(room_help(rows[static_cast<size_t>(cursor_)], lim)));
+        l.push_back(ui::dim(room_help(rows[static_cast<size_t>(cursor_)])));
     if (!message_.empty()) l.push_back(ui::warn(message_));
     return vbox(l);
 }
@@ -252,7 +241,6 @@ static void change_context(Settings& s, const Limits& l, int dir) {
 // The left and right arrows (dir) and the space bar change the answer of the row under the cursor
 void Wizard::change_room_row(int dir) {
     const bool mac = st_.h.os == "macos";
-    const Limits lim = st_.module ? st_.module->limits() : Limits{};
     switch (room_rows()[static_cast<size_t>(cursor_)]) {
         case Row::Use:
             server_only_ = !server_only_;
@@ -273,12 +261,6 @@ void Wizard::change_room_row(int dir) {
         case Row::Tight:
             priority_ = static_cast<Priority>((static_cast<int>(priority_) + dir + 3) % 3);
             break;
-        case Row::Agents:
-            s().seqs = (s().seqs - 1 + dir + lim.max_agents) % lim.max_agents + 1;
-            break;
-        case Row::Context:
-            change_context(s(), lim, dir);
-            break;
     }
     room_changed();
 }
@@ -297,12 +279,25 @@ bool Wizard::key_room(const Event& e) {
 
 namespace {
 
-std::vector<AdvRow> engine_rows(Settings& s, bool coder) {
+std::vector<AdvRow> engine_rows(Settings& s, const Limits& lim, bool coder) {
     // Static, not captured: a lambda holding a copy of a const vector copies it again when the row is moved, and that
     // copy may throw
     static const std::vector<std::string> drafters = {"mtp", "dflash", "none"};
     static const std::vector<std::string> efforts = {"low", "medium", "high"};
+    const std::vector<int> ctx = context_options(s, lim);
     return {
+        {"Parallel agents",
+         lim.max_agents == 1 ? "This backend is measured with one agent."
+                             : "Every agent has its own context; idle agents park in RAM/SSD automatically.",
+         radios(agent_labels(lim.max_agents), s.seqs - 1),
+         [&s, max = lim.max_agents](int d) { s.seqs = (s.seqs - 1 + d + max) % max + 1; },
+         {}},
+        {"Context per agent",
+         lim.auto_context ? "auto: the largest context that keeps all experts in RAM (full speed)."
+                          : "The size this backend is measured with.",
+         radios(context_labels(ctx), context_choice(s, ctx)),
+         [&s, &lim](int d) { change_context(s, lim, d); },
+         {}},
         {"RAM limit of the engine",
          "How much memory the engine may use, page cache included. From 31.6 GB all experts are pinned in RAM; more "
          "gains nothing.",
@@ -367,16 +362,17 @@ std::vector<AdvRow> option_rows(Settings& s) {
 
 }  // namespace
 
-int Wizard::advanced_rows() const { return 11; }
+int Wizard::advanced_rows() const { return 13; }
 
 Element Wizard::advanced_body() {
-    std::vector<AdvRow> rows = engine_rows(s(), s().model == "coder-iq1_m");
+    const Limits lim = st_.module ? st_.module->limits() : Limits{};
+    std::vector<AdvRow> rows = engine_rows(s(), lim, s().model == "coder-iq1_m");
     for (AdvRow& r : option_rows(s())) rows.push_back(std::move(r));
     Elements l = {ui::title("Advanced")};
     for (size_t i = 0; i < rows.size(); i++) {
         const bool here = static_cast<int>(i) == adv_cursor_;
         const std::string value = here && editing_ ? edit_ + "_" : rows[i].value;
-        l.push_back(ui::highlight(ui::plain(ui::cursor(here) + ui::pad(rows[i].label, 32) + value), here));
+        l.push_back(ui::highlight(ui::plain(ui::cursor(here) + ui::pad(rows[i].label, 28) + value), here));
     }
     l.push_back(ui::blank());
     if (adv_cursor_ < static_cast<int>(rows.size()))
@@ -417,12 +413,13 @@ bool row_key(const Event& e, const AdvRow& row, bool& editing, std::string& edit
 
 bool Wizard::key_advanced(const Event& e) {
     const bool used = key_advanced_row(e);
-    resolve_context(st_.module, s());  // the RAM limit moves the context of "auto"
+    resolve_context(st_.module, s());  // RAM limit or agent count moves the context of "auto"
     return used;
 }
 
 bool Wizard::key_advanced_row(const Event& e) {
-    std::vector<AdvRow> rows = engine_rows(s(), s().model == "coder-iq1_m");
+    const Limits lim = st_.module ? st_.module->limits() : Limits{};
+    std::vector<AdvRow> rows = engine_rows(s(), lim, s().model == "coder-iq1_m");
     for (AdvRow& r : option_rows(s())) rows.push_back(std::move(r));
     if (editing_) return edit_key(e, editing_, edit_, rows[adv_cursor_]);
     if (ui::is_down(e) && adv_cursor_ + 1 < static_cast<int>(rows.size())) return ++adv_cursor_, true;

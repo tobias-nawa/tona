@@ -1,6 +1,7 @@
 // Snapshots of the pages that show speed and steps: the model page, its details and the Go page, on
 // an invented reference PC (the dump of the Wizard at 80 x 24). Usage: test_tui
 #include <filesystem>
+#include <memory>
 #include <regex>
 #include <string>
 
@@ -102,17 +103,19 @@ void test_running_page(const std::string& run) {
     EXPECT(run.contains("Ctrl+C ends after the step; a download resumes where it left off"));
 }
 
-// Room: the two fields with their default, the speed range of the model for them, nothing about them in "advanced"
+// Room: no Parallel agents / Context per agent rows, shows the auto-parking hint; both sit under Advanced (e)
 void test_room_page(const std::string& room, const std::string& advanced) {
-    EXPECT(room.contains("Parallel agents") && room.contains("(•) 2"));
-    EXPECT(room.contains("Context per agent") && room.contains("(•) auto") && room.contains("256K"));
+    EXPECT(!room.contains("Parallel agents") && !room.contains("Context per agent"));
+    EXPECT(room.contains("More agents work automatically; idle ones park in RAM/SSD (press e to tune)."));
     // one line per chosen model: the sizes are planned per model; rate of each agent and of all together
     EXPECT(room.contains("Decode on this PC, estimated"));
     EXPECT(std::regex_search(room, std::regex("Coder +2 x 128K +[0-9]+–[0-9]+ tok/s each, [0-9]+–[0-9]+ together")));
     EXPECT(std::regex_search(room, std::regex("Bolt +2 x [0-9]+K +[0-9]+–[0-9]+ tok/s each")) &&
            !room.contains("not pinned"));  // auto: 38 GB, experts pinned
     EXPECT(room.contains("Port") && !room.contains("check for a new release"));
-    EXPECT(!advanced.contains("Context per") && !advanced.contains("Simultaneous"));
+    EXPECT(advanced.contains("Parallel agents") && advanced.contains("(•) 2"));
+    EXPECT(advanced.contains("Context per agent") && advanced.contains("(•) auto") && advanced.contains("256K"));
+    EXPECT(!advanced.contains("Simultaneous"));
 }
 
 // The model page follows the language page (Python, TypeScript, Rust: Ornith is strong in Rust), and the columns,
@@ -169,15 +172,19 @@ void test_mac_machine() {
     EXPECT(!dump.contains("Ornith") && !dump.contains("Bolt"));  // models the Metal backend cannot run are not offered
     const std::string room = page(dump, "Room");
     EXPECT(room.contains("Decode on this Mac") && room.contains("I work on this Mac"));
-    // the Mac runs one agent at 32K: both are marked, nothing else is offered
-    EXPECT(room.contains("Parallel agents     (•) 1\n") || room.contains("(•) 1 "));
-    EXPECT(room.contains("(•) 32K") && !room.contains("256K") && !room.contains("auto"));
+    EXPECT(!room.contains("Parallel agents") && !room.contains("Context per agent"));
+    EXPECT(room.contains("More agents work automatically; idle ones park in RAM/SSD (press e to tune)."));
     EXPECT(room.contains("(coming)") && std::regex_search(room, std::regex("Coder +1 x 32K")));
+    // the Mac runs one agent at 32K: both are marked under Advanced (e), nothing else is offered
+    const std::string advanced = page(dump, "Room (e)");
+    EXPECT(advanced.contains("Parallel agents") && advanced.contains("(•) 1"));
+    EXPECT(advanced.contains("Context per agent") && advanced.contains("(•) 32K") && !advanced.contains("256K") &&
+           !advanced.contains("auto"));
     const std::string text = in::hardware_text(h, nullptr);
     EXPECT(text.contains("free under /Users/x/.local/share/tona") && !text.contains("(?"));
 }
 
-// A size that is no radio (a hand-written configuration) is listed and marked, never an empty choice
+// A size that is no radio (a hand-written configuration) is listed and marked under Advanced (e), never an empty choice
 void test_room_marks_the_current_context() {
     in::Start st;
     st.h = ref_pc();
@@ -188,9 +195,65 @@ void test_room_marks_the_current_context() {
     st.settings = in::apply_selection(st.recommended, st.selection);
     st.settings.ctx_auto = false, st.settings.ctx = 32768;
     in::Wizard w(std::move(st), in::Options{}, in::release_target("/Users/x/.local/share/tona"));
-    const std::string room = page(w.dump_all(), "Room");
-    EXPECT(room.contains("(•) 32K") && room.contains("( ) auto") && room.contains("256K"));
-    EXPECT(count(room, std::regex("Context per agent[^\n]*\\(•\\)")) == 1);
+    const std::string advanced = page(w.dump_all(), "Room (e)");
+    EXPECT(advanced.contains("(•) 32K") && advanced.contains("( ) auto") && advanced.contains("256K"));
+    EXPECT(count(advanced, std::regex("Context per agent[^\n]*\\(•\\)")) == 1);
+}
+
+std::unique_ptr<in::Wizard> wizard_on_room() {
+    in::Start st;
+    st.h = ref_pc();
+    st.module = in::find_module(st.h);
+    st.match = in::match_hw_class(st.h);
+    st.recommended = st.module->recommend(st.h);
+    st.selection = in::default_selection(st.match.cls);
+    st.settings = in::apply_selection(st.recommended, st.selection);
+    auto w = std::make_unique<in::Wizard>(std::move(st), in::Options{}, in::release_target("/tmp/tona-test-tui"));
+    for (int i = 0; i < 4; i++) w->press(ftxui::Event::Return);  // Machine -> Tasks -> Languages -> Models -> Room
+    return w;
+}
+
+// Tuning Parallel agents under Advanced (e) cycles seqs and re-resolves auto context live
+void test_advanced_agents() {
+    using ftxui::Event;
+    auto w = wizard_on_room();
+    for (int i = 0; i < 6; i++) w->press(Event::ArrowDown);
+    EXPECT(w->screen_text().contains("Not active yet; your choice is stored."));
+    EXPECT(w->settings().seqs == 2 && w->settings().ctx_auto && w->settings().ctx == 131072);
+    w->press(Event::Character('e'));  // open Advanced (cursor lands on Parallel agents)
+    w->press(Event::ArrowRight);      // 2 -> 3 agents (auto stays 128K for Coder on 38 GB)
+    EXPECT(w->settings().seqs == 3 && w->settings().ctx_auto && w->settings().ctx == 131072);
+    EXPECT(w->screen_text().contains("(•) 3"));
+    w->press(Event::ArrowRight);  // 3 -> 4 agents (auto drops to 64K so experts stay pinned)
+    EXPECT(w->settings().seqs == 4 && w->settings().ctx_auto && w->settings().ctx == 65536);
+    EXPECT(w->screen_text().contains("(•) 4"));
+    w->press(Event::ArrowLeft);  // 4 -> 3 agents (auto resolves back to 128K)
+    EXPECT(w->settings().seqs == 3 && w->settings().ctx_auto && w->settings().ctx == 131072);
+    w->press(Event::Character(' '));  // Space also cycles: 3 -> 4
+    EXPECT(w->settings().seqs == 4 && w->settings().ctx == 65536);
+}
+
+// Tuning Context per agent under Advanced (e) updates ctx / ctx_auto and Room's speed line
+void test_advanced_context() {
+    using ftxui::Event;
+    auto w = wizard_on_room();
+    w->press(Event::Character('e'));
+    w->press(Event::ArrowRight);  // 2 -> 3
+    w->press(Event::ArrowRight);  // 3 -> 4 (auto = 64K)
+    w->press(Event::ArrowDown);   // move to Context per agent
+    w->press(Event::ArrowRight);  // auto -> 64K
+    EXPECT(!w->settings().ctx_auto && w->settings().ctx == 65536);
+    w->press(Event::ArrowRight);  // 64K -> 128K
+    EXPECT(!w->settings().ctx_auto && w->settings().ctx == 131072);
+    EXPECT(w->screen_text().contains("(•) 128K"));
+    w->press(Event::Escape);  // back to Room: speed line shows the tuned 4 x 128K
+    EXPECT(std::regex_search(w->screen_text(), std::regex("Coder +4 x 128K")));
+    w->press(Event::Character('e'));
+    w->press(Event::ArrowDown);
+    w->press(Event::ArrowRight);  // 128K -> 256K
+    EXPECT(!w->settings().ctx_auto && w->settings().ctx == 262144);
+    w->press(Event::ArrowRight);  // 256K -> auto (re-resolved for 4 agents: 64K)
+    EXPECT(w->settings().ctx_auto && w->settings().ctx == 65536);
 }
 
 }  // namespace
@@ -199,6 +262,8 @@ int main() {
     return run("tui", [] {
         test_mac_machine();
         test_room_marks_the_current_context();
+        test_advanced_agents();
+        test_advanced_context();
         test_pages("Decode at 16K context, estimated for this PC from GPU, RAM and CPU.", "tok/s");
         return 0;
     });
