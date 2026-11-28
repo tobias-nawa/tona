@@ -177,7 +177,10 @@ struct Rig {
 
     void fake_agent(const std::string& name) const {
 #ifdef _WIN32
-        fs::copy_file(g_self_exe, bin / (name + ".exe"), fs::copy_options::overwrite_existing);
+        const fs::path dst = bin / (name + ".exe");
+        std::error_code ec;
+        fs::create_hard_link(g_self_exe, dst, ec);
+        if (ec) fs::copy_file(g_self_exe, dst, fs::copy_options::overwrite_existing);
 #else
         const fs::path script = bin / name;
         std::ofstream(script) << "#!/bin/sh\nd=" << dir.path() / "out" << "\nmkdir -p \"$d\"\n"
@@ -335,6 +338,7 @@ void test_a_failing_stop_is_reported_and_a_broken_agent_gives_127() {
 
     StubServer stub;
 #ifdef _WIN32
+    fs::remove(rig.bin / "claude.exe");
     std::ofstream(rig.bin / "claude.exe", std::ios::binary | std::ios::trunc) << "not a valid PE\n";
 #else
     std::ofstream(rig.bin / "claude") << "#!/nonexistent/interpreter\n";  // found on PATH, but cannot be executed
