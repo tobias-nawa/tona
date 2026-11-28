@@ -58,7 +58,7 @@ licences. **Coming:** documents and images, speech to text, text to speech, imag
 |---|---|
 | AMD RX 9060 XT (gfx1200), Linux | supported, the reference ([numbers](docs/backends/reference-platform.md)) |
 | Apple silicon, macOS 15+ | experimental ([docs/use/macos.md](docs/use/macos.md)) |
-| Windows 11 (MSVC) | early dev, core engine builds, no GPU backend yet ([docs/use/windows.md](docs/use/windows.md)) |
+| Windows 11 (MSVC) | early dev, engine and tona client build, no GPU backend yet ([docs/use/windows.md](docs/use/windows.md)) |
 | NVIDIA (CUDA, Linux and Windows) | early dev, blueprint ready ([docs/backends/cuda.md](docs/backends/cuda.md)) |
 | Other GPUs, CPU only | not yet |
 

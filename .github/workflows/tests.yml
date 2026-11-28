@@ -5,8 +5,10 @@ name: tests
 # would test another program. The container image is pinned by digest; dnf installs the packages of the day inside it.
 # The unit tests run on any x86-64 CPU with AVX2 (TONA_MARCH=x86-64-v3); the reference build keeps -march=znver5.
 # GPU checks cannot run on GitHub: the maintainer sets the commit status `gpu-golden` (scripts/gpu-status.sh).
-# The job names are the names the rulesets require: engine-cpu-tests, engine-sanitizers, coverage. The job engine-macos
-# (Apple silicon, Metal backend) is not required yet; see docs/use/macos.md and scripts/github-setup.sh.
+# The job names are the names the rulesets require: engine-cpu-tests, engine-sanitizers, coverage. The jobs
+# engine-macos (Apple silicon, Metal backend) and engine-windows (MSVC host engine, updater, client, and installer
+# unit tests; no GPU backend yet) are not required yet; see docs/use/macos.md, docs/use/windows.md, and
+# scripts/github-setup.sh.
 # A container job runs as root, and the updater refuses to install as root (engine/update/install.cpp), so its
 # tests would fail there: the tests run as the unprivileged user `ci`, which owns the workspace.
 
@@ -309,11 +311,119 @@ jobs:
           cmake --build build/installer
           ctest --test-dir build/installer --output-on-failure --no-tests=error
 
+  engine-windows:
+    needs: changes
+    if: needs.changes.outputs.cpp == 'true' || needs.changes.outputs.ci == 'true'
+    # Native MSVC build and unit tests of the host engine, updater, client, and installer (docs/use/windows.md).
+    # No GPU backend yet; only the unit tests run (no model).
+    name: engine-windows
+    permissions:
+      contents: read
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: MSVC environment and OpenSSL
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vsPath = (& $vswhere -latest -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath).Trim()
+          if (-not $vsPath) { throw 'Visual Studio C++ build tools not found' }
+          $vcvars = Join-Path $vsPath 'VC\Auxiliary\Build\vcvars64.bat'
+          if (-not (Test-Path $vcvars)) { throw "vcvars64.bat not found at $vcvars" }
+
+          $env:_TONA_VCVARS = $vcvars
+          $oldPath = @($env:PATH -split ';' | Where-Object { $_ })
+          $lines = & cmd.exe /d /c 'call "%_TONA_VCVARS%" >nul && set'
+          if ($LASTEXITCODE -ne 0) { throw "vcvars64.bat failed ($LASTEXITCODE)" }
+          foreach ($line in $lines) {
+            $eq = $line.IndexOf('=')
+            if ($eq -le 0) { continue }
+            $k = $line.Substring(0, $eq)
+            $v = $line.Substring($eq + 1)
+            if ($k -eq '_TONA_VCVARS' -or $k -ieq 'PROMPT') { continue }
+            if ($k -ieq 'PATH') {
+              $newDirs = @($v -split ';' | Where-Object { $_ -and ($oldPath -notcontains $_) })
+              [array]::Reverse($newDirs)
+              foreach ($d in $newDirs) { $d | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append }
+            } elseif ([Environment]::GetEnvironmentVariable($k) -ne $v -and $v -notmatch '[\r\n]') {
+              "$k=$v" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+            }
+          }
+
+          $vsNinja = Join-Path $vsPath 'Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja'
+          if (-not (Get-Command ninja -ErrorAction SilentlyContinue) -and (Test-Path (Join-Path $vsNinja 'ninja.exe'))) {
+            $vsNinja | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
+
+          function Find-OpenSSL {
+            $candidates = @()
+            if ($env:OPENSSL_ROOT_DIR) { $candidates += $env:OPENSSL_ROOT_DIR }
+            $candidates += @(
+              'C:\Program Files\OpenSSL',
+              'C:\Program Files\OpenSSL-Win64',
+              'C:\vcpkg\installed\x64-windows'
+            )
+            $candidates += @(Get-ChildItem -Path 'C:\Program Files' -Directory -Filter 'OpenSSL*' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+            foreach ($dir in ($candidates | Select-Object -Unique)) {
+              if (-not $dir -or -not (Test-Path (Join-Path $dir 'include\openssl\ssl.h'))) { continue }
+              $libDir = Join-Path $dir 'lib'
+              if ((Test-Path $libDir) -and (Get-ChildItem -Path $libDir -Recurse -Filter '*ssl*.lib' -ErrorAction SilentlyContinue | Select-Object -First 1)) {
+                return $dir
+              }
+            }
+            return $null
+          }
+
+          $openssl = Find-OpenSSL
+          if (-not $openssl) {
+            choco install openssl -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "choco install openssl failed ($LASTEXITCODE)" }
+            $openssl = Find-OpenSSL
+          }
+          if (-not $openssl) { throw 'OpenSSL headers and MSVC import libraries not found' }
+          "OPENSSL_ROOT_DIR=$openssl" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          $opensslBin = Join-Path $openssl 'bin'
+          if (Test-Path $opensslBin) {
+            $opensslBin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
+          Write-Host "VS: $vsPath"
+          Write-Host "OpenSSL: $openssl"
+      - name: Verify toolchain
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Get-Command cl, cmake, ninja, python | Format-Table Name, Source -AutoSize
+          cmake --version
+          ninja --version
+      - name: Configure
+        shell: pwsh
+        run: cmake -S engine -B build/win-eng -G Ninja -DCMAKE_BUILD_TYPE=Release -DTONA_MODEL=NUL -DTONA_LLAMACPP_BUILD=NUL "-DOPENSSL_ROOT_DIR=$env:OPENSSL_ROOT_DIR"
+      - name: Build
+        shell: pwsh
+        run: cmake --build build/win-eng
+      - name: Unit tests
+        shell: pwsh
+        run: ctest --test-dir build/win-eng -L unit --output-on-failure --no-tests=error
+      - name: Installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cmake -S installer -B build/win-inst -G Ninja -DCMAKE_BUILD_TYPE=Release "-DOPENSSL_ROOT_DIR=$env:OPENSSL_ROOT_DIR"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build build/win-inst
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ctest --test-dir build/win-inst --output-on-failure --no-tests=error
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
   tests-ok:
     # The one check the ruleset requires for this workflow: skipped jobs count as fine, failed or cancelled ones do not.
     name: tests-ok
     if: always()
-    needs: [changes, engine-cpu-tests, engine-sanitizers, clang-tidy, hardening, mini-tokens, ubuntu-no-gpu, coverage, engine-macos]
+    needs: [changes, engine-cpu-tests, engine-sanitizers, clang-tidy, hardening, mini-tokens, ubuntu-no-gpu, coverage, engine-macos, engine-windows]
     runs-on: ubuntu-24.04
     permissions: {}
     steps:
