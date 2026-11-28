@@ -280,15 +280,18 @@ void Generator::advance(const std::vector<Stream*>& live) {
 void Generator::select_slot(const std::vector<int32_t>& prompt, const std::vector<int>& busy) {
     int best = -1;
     std::tuple<size_t, int, uint64_t> key{};
+    auto prefix = [&](const std::vector<int32_t>& p) {
+        return !p.empty() && p.size() <= prompt.size() && std::equal(p.begin(), p.end(), prompt.begin()) ? p.size() : 0;
+    };
     for (int s = 0; s < mg_.seqs(); s++) {
         if (std::find(busy.begin(), busy.end(), s) != busy.end()) continue;
-        mg_.use_slot(s);
-        auto prefix = [&](const std::vector<int32_t>& p) {
-            return !p.empty() && p.size() <= prompt.size() && std::equal(p.begin(), p.end(), prompt.begin()) ? p.size()
-                                                                                                             : 0;
-        };
-        const size_t len = std::max(prefix(mg_.tokens()), mg_.has_state() ? prefix(mg_.snap_tokens()) : 0);
-        const bool empty = mg_.pos() == 0 && !mg_.has_state();
+        size_t len = 0;
+        bool empty = true;
+        if (mg_.slot_active(s)) {
+            mg_.use_slot(s);
+            len = std::max(prefix(mg_.tokens()), mg_.has_state() ? prefix(mg_.snap_tokens()) : 0);
+            empty = mg_.pos() == 0 && !mg_.has_state();
+        }
         // longest start, then empty, then the longest unused
         const std::tuple<size_t, int, uint64_t> k{len, empty, ~slot_used_[s]};
         if (best < 0 || k > key) best = s, key = k;
