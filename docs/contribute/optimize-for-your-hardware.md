@@ -43,7 +43,7 @@ On the reference platform path A is a change to the reference backend; AGENTS.md
    - **No GPU** on a real machine (`GPU: none detected`): path C.
    - **Not interactive** (`codex exec`, `claude -p`, scheduled runs): an ASK is never a yes; list it under "Open
      questions" in the PR text and skip that part.
-   - **Runs of 20 minutes or more** start detached (`nohup`, `systemd-run --user`), log to `work/`, write a result file,
+   - **Runs of 20 minutes or more** start detached (`nohup` or `systemd-run --user` on Linux/macOS; PowerShell `Start-Process` on Windows, see [windows.md](../use/windows.md)), log to `work/`, write a result file,
      and are polled with short commands. State in `work/optimize-state.md` (git-ignored; steps ticked, open runs,
      numbers only).
    - **No shell:** print the commands, let the human run them and paste the output; attribution stays `Assisted-by`
@@ -85,7 +85,7 @@ On the reference platform path A is a change to the reference backend; AGENTS.md
    needs [backends/README.md](../backends/README.md#checks). Run R3 to R6 of [measurement.md](measurement.md#recipes).
 9. **Select the checks:** `python3 tools/select_checks.py` ([verification.md](verification.md#which-checks-a-change-needs));
    run them all.
-10. **Gates:** `just lint`, `just test` until green; never touch a gate to get
+10. **Gates:** `just lint`, `just test` until green (on Windows: `pre-commit` and `ctest -L unit`, see [windows.md](../use/windows.md)); never touch a gate to get
     past it.
 11. **Record:** several runs, for each chosen model (the others stay unmeasured) with spread, one file per run under `research/measurements/` with test conditions, one row
     in [BENCHMARKS.md](../../BENCHMARKS.md), every rate named, speeds compared with `scripts/ab.py`
