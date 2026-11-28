@@ -69,10 +69,13 @@ void ProgramBuilder::size_slots() {
     if (g_.slots_ <= 0) {
         const int64_t reserve = env::integer("TONA_VRAM_RESERVE_MB", 1024) << 20;
         const int64_t pad = (int64_t)h_.n_layer * kMatvecReadPad;
+        // Without the elastic VRAM governor, keep VRAM for Cold sequence slots out of fixed expert slots so later
+        // slot activation cannot OOM or eat into the desktop reserve
+        const int64_t cold_vram = env::flag("TONA_VRAM_GOVERNOR") ? 0 : (int64_t)g_.cold_slot_vram_bytes();
         // The workspace is not allocated yet but belongs to the VRAM that is spoken for
-        int64_t avail = vram_free_sysfs() - reserve - pad - (int64_t)g_.pf_arena_bytes_;
+        int64_t avail = vram_free_sysfs() - reserve - pad - (int64_t)g_.pf_arena_bytes_ - cold_vram;
         if (backend::vram_limit_gb() >= 0)  // limit TONA_VRAM_GB minus what is already in use
-            avail = std::min(avail, (int64_t)(backend::vram_limit_gb() * 1e9) - (int64_t)g_.vram_ - pad);
+            avail = std::min(avail, (int64_t)(backend::vram_limit_gb() * 1e9) - (int64_t)g_.vram_ - pad - cold_vram);
         g_.slots_ = (int)std::clamp<int64_t>(avail / (int64_t)per_layer_bytes_, 0, g_.experts_.max_experts());
         if (g_.slots_ < (int)h_.n_expert_used)
             throw std::runtime_error(
@@ -98,7 +101,8 @@ void ProgramBuilder::plan_elastic() {
     if (!env::flag("TONA_VRAM_GOVERNOR") || g_.slots_ <= 0) return;
     const int k = (int)std::clamp<int64_t>(env::integer("TONA_VRAM_STEP_SLOTS", 4), 1, 16);
     const int core_min = g_.cpu_mode_ ? std::max(32, 2 * (int)h_.n_expert_used) : (int)h_.n_expert_used * MEGA_BMAX;
-    const int64_t want_mb = env::integer("TONA_VRAM_ELASTIC_MB", 1536);
+    // Cold-slot VRAM goes into evictable elastic generations instead of immovable core slots
+    const int64_t want_mb = env::integer("TONA_VRAM_ELASTIC_MB", 1536) + (int64_t)(g_.cold_slot_vram_bytes() >> 20);
     const int want = (int)((want_mb << 20) / (int64_t)per_layer_bytes_ + 1);
     int steps = std::min(want, g_.slots_ - core_min) / k;
     const auto waste = [&](int n) {

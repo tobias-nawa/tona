@@ -159,7 +159,9 @@ public:
     // Slots
     virtual int seqs() const = 0;
     virtual int slot() const = 0;
+    virtual bool slot_active(int) const { return true; }
     virtual void use_slot(int s) = 0;
+    virtual bool deactivate_slot(int) { return false; }
 
     // DFlash drafter: catch up m committed features, draft a block of nb with emb
     virtual void draft(int m, const float* emb, int nb) = 0;
