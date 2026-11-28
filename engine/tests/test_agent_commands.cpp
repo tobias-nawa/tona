@@ -40,6 +40,11 @@ void test_claude_settings_and_order() {
     EXPECT(env_of(cmd, "ANTHROPIC_BASE_URL") == "http://127.0.0.1:8676");
     EXPECT(env_of(cmd, "ANTHROPIC_AUTH_TOKEN") == "secretkey");
     EXPECT(env_of(cmd, "ANTHROPIC_MODEL") == "qwen3.8-flash-next-coder");
+    EXPECT(env_of(cmd, "ANTHROPIC_DEFAULT_HAIKU_MODEL") == "qwen3.8-flash-next-coder");
+    EXPECT(env_of(cmd, "ANTHROPIC_DEFAULT_SONNET_MODEL") == "qwen3.8-flash-next-coder");
+    EXPECT(env_of(cmd, "ANTHROPIC_DEFAULT_OPUS_MODEL") == "qwen3.8-flash-next-coder");
+    EXPECT(env_of(cmd, "ANTHROPIC_CUSTOM_MODEL_OPTION") == "qwen3.8-flash-next-coder");
+    EXPECT(env_of(cmd, "ANTHROPIC_CUSTOM_MODEL_OPTION_NAME") == c.model_name);
     EXPECT(env_of(cmd, "ANTHROPIC_CUSTOM_HEADERS") == "X-Tona-Project: shop");
     EXPECT(env_of(cmd, "CLAUDE_CODE_MAX_CONTEXT_TOKENS") == "262144");
     EXPECT(env_of(cmd, "CLAUDE_CODE_AUTO_COMPACT_WINDOW") == "128k");
@@ -49,8 +54,10 @@ void test_claude_settings_and_order() {
     EXPECT(cmd.args == head);  // the user's own arguments come last and arrive unsplit
 
     c.n_ctx = 65536;  // below 128K compacting at 128k would never happen
+    c.model_name.clear();
     AgentCommand small;
-    EXPECT(claude_command(c, {}, small).empty() && env_of(small, "CLAUDE_CODE_AUTO_COMPACT_WINDOW") == "<unset>");
+    EXPECT(claude_command(c, {}, small).empty() && env_of(small, "CLAUDE_CODE_AUTO_COMPACT_WINDOW") == "<unset>" &&
+           env_of(small, "ANTHROPIC_CUSTOM_MODEL_OPTION_NAME") == "<unset>");
 }
 
 void test_claude_effort_tools_and_mode() {

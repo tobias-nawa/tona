@@ -108,6 +108,15 @@ void test_estimates() {
     slow_seq.disk_speed = {true, 0, 0, 3000, ""};
     EXPECT(holds(m->estimate(slow_seq, s, "coder-iq1_m").decode, 17.9));
     EXPECT(holds(m->estimate(h, m->recommend(h), "coder-iq1_m").decode, 17.9) && iq1.width < 0.151);
+    // Longer contexts shrink the Metal expert arena at ~4.03 GB per 64K (f32 QSA KV + indexer): the load curve must
+    // drop accordingly and cover the measured M1 Max 32 GB Coder anchors (16K 19.0, 64K 13.2, 128K 7.3 tok/s)
+    in::Settings s16 = s, s64 = s, s128 = s;
+    s16.ctx = 16384, s64.ctx = 65536, s128.ctx = 131072;
+    const in::Estimate e16 = m->estimate(h, s16, "coder-iq1_m");
+    const in::Estimate e64 = m->estimate(h, s64, "coder-iq1_m");
+    const in::Estimate e128 = m->estimate(h, s128, "coder-iq1_m");
+    EXPECT(holds(e16.per_agent, 19.0) && holds(e64.per_agent, 13.2) && holds(e128.per_agent, 7.3));
+    EXPECT(e16.per_agent.hi > e64.per_agent.hi && e64.per_agent.lo > e128.per_agent.hi);
     // another chip of the backend: plus or minus 30 %, and a lower centre with less memory bandwidth
     in::Hardware pro = h;
     pro.cpu = "Apple M4 Pro";

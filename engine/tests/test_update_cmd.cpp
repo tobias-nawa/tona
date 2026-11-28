@@ -54,6 +54,12 @@ struct Rig {
     std::string current() const { return up::linked_version(env.layout, "current"); }
 };
 
+int count_occurrences(const std::string& text, const std::string& needle) {
+    int n = 0;
+    for (size_t at = 0; (at = text.find(needle, at)) != std::string::npos; at += needle.size()) n++;
+    return n;
+}
+
 void test_a_checkout_has_no_update() {
     Rig rig("cmd-update-source");
     rig.server.serve_latest(make_release("0.3.0", 3));
@@ -88,7 +94,7 @@ void test_shows_asks_installs_and_restarts() {
     // The user says yes
     EXPECT(rig.run(*u, {}, true) == 0);
     EXPECT(rig.current() == "0.3.0" && rig.restarts == 1);
-    EXPECT(has(rig.out.str(), "running the new version"));
+    EXPECT(count_occurrences(rig.out.str(), "running the new version") == 1 && rig.err.str().empty());
     EXPECT(tona::update::load_state(rig.env.layout).state.seq == 3);
 }
 
@@ -97,6 +103,7 @@ void test_yes_needs_no_terminal() {
     rig.server.serve_latest(make_release("0.3.0", 3));
     const auto u = rig.updater();
     EXPECT(rig.run(*u, {"--yes"}, std::nullopt) == 0 && rig.current() == "0.3.0" && rig.restarts == 1);
+    EXPECT(count_occurrences(rig.out.str(), "running the new version") == 1);
 }
 
 // The new version does not start: back to the old one, reported as a failure, and the release is not offered again
@@ -111,7 +118,8 @@ void test_failing_release_rolls_back_and_is_not_offered_again() {
     rig.next_start_fails = true;
     const auto u = rig.updater();
     EXPECT(rig.run(*u, {"--yes"}, std::nullopt) == tona::client::kExitFailed);
-    EXPECT(has(rig.err.str(), "the previous one runs again") && rig.current() == "0.3.0");
+    EXPECT(count_occurrences(rig.err.str(), "the previous one runs again") == 1 &&
+           count_occurrences(rig.out.str(), "the previous one runs again") == 0 && rig.current() == "0.3.0");
     // The sequence of the failed release is kept: 0.4.0 is not offered again
     EXPECT(tona::update::load_state(rig.env.layout).state.seq == 4);
     EXPECT(rig.run(*u, {}, true) == 0 && has(rig.out.str(), "Up to date") && rig.asked.empty());
@@ -128,7 +136,7 @@ void test_rollback_on_purpose() {
     const auto u = rig.updater();
     EXPECT(rig.run(*u, {"--rollback"}, false) == 0 && has(rig.asked, "previous version") && rig.current() == "0.4.0");
     EXPECT(rig.run(*u, {"--rollback"}, true) == 0 && rig.current() == "0.3.0");
-    EXPECT(has(rig.out.str(), "running the previous version"));
+    EXPECT(count_occurrences(rig.out.str(), "running the previous version") == 1 && rig.err.str().empty());
 }
 
 void test_unit_name_from_the_cgroup() {

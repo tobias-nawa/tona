@@ -31,9 +31,10 @@ constexpr double MODEL_GPU_GB = 20.5;
 // set the experts do not get (dense weights, KV, buffers): coder-iq1_m 26.8 GB working set less the 10.8 GB expert
 // budget of that start (same file); coder-dmt-164 keeps its 17 GB of experts resident (ungeprueft: no start log of
 // the split). Bytes per token as the Coder's (docs/backends/reference-platform.md), dmt-164 with its 17 GB of experts.
-// int8 KV cache per conversation and position: the Coder's 0.23 GB at 16K, the same model as on the PC
-// (modules/hip_gfx1200.cpp)
-constexpr double KV_BYTES_PER_POS = 0.23e9 / 16384;
+// Metal QSA KV cache and indexer per conversation and position (engine/backend/metal/seq.mm): 13 QSA layers
+// (12 target + 1 MTP), f32 K and V (2 * 2 * 256) + raw indexer keys (128) + pooled blocks (128 / 4) = 61,568 B/pos
+// (~1.01 GB at 16K, ~4.03 GB at 64K).
+constexpr double KV_BYTES_PER_POS = 61568.0;
 struct MacAnchor {
     const char* model;
     double decode, prefill;
