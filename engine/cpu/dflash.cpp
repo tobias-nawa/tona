@@ -7,29 +7,16 @@
 #include <string>
 
 #include "backend/nan_guard.h"
+#include "cpu/ref_ops.h"
+#include "model/binder.h"
 #include "model/quant.h"
 
 namespace tona::ref {
 
 namespace {
 
-float silu(float x) { return x / (1.0f + std::exp(-x)); }
-
-std::vector<float> dequant_all(const TensorInfo& t) {
-    std::vector<float> out(t.elements());
-    dequantize_row(t.type, t.data, out.data(), (int64_t)out.size());
-    return out;
-}
-
-void rms_norm(float* x, int64_t n, float eps, const float* w) {
-    double ss = 0;
-    for (int64_t i = 0; i < n; i++) ss += (double)x[i] * x[i];
-    const float scale = 1.0f / std::sqrt((float)(ss / n) + eps);
-    for (int64_t i = 0; i < n; i++) x[i] = x[i] * scale * (w ? w[i] : 1.0f);
-}
-
-// NeoX RoPE over all n dimensions (M-RoPE with sections [n/2, 0, 0, 0] is exactly this)
-void rope(float* x, int64_t n, int64_t pos, float base) {
+// NeoX RoPE over all n dimensions (M-RoPE with sections [n/2, 0, 0, 0] is exactly this; no YaRN table on drafters)
+void draft_rope(float* x, int64_t n, int64_t pos, float base) {
     const int64_t half = n / 2;
     for (int64_t i = 0; i < half; i++) {
         const double theta = (double)pos * std::pow((double)base, -2.0 * i / n);
@@ -40,8 +27,9 @@ void rope(float* x, int64_t n, int64_t pos, float base) {
     }
 }
 
-// Y[b] = W X[b] for nb vectors; every row is unpacked once
-void matmul(const TensorInfo& w, const float* X, float* Y, int nb) {
+// Y[b] = W X[b] (* scale if non-null) for nb vectors; every row is unpacked once. When scale is null, no extra
+// multiply happens so DFlash2 stays bit-identical.
+void matmul(const TensorInfo& w, const float* X, float* Y, int nb, const float* scale = nullptr) {
     const int64_t in = (int64_t)w.dims[0], out = (int64_t)w.dims[1];
     const GgmlTypeInfo* ti = ggml_type_info(w.type);
     const int64_t row_bytes = in / ti->block_elems * ti->block_bytes;
@@ -55,7 +43,8 @@ void matmul(const TensorInfo& w, const float* X, float* Y, int nb) {
                 double acc = 0;
                 const float* x = X + (int64_t)b * in;
                 for (int64_t i = 0; i < in; i++) acc += (double)row[i] * x[i];
-                Y[(int64_t)b * out + o] = (float)acc;
+                const float v = (float)acc;
+                Y[(int64_t)b * out + o] = scale ? v * *scale : v;
             }
         }
     }
@@ -72,9 +61,30 @@ const float* nan_free_row(const float* lg, int64_t V, std::vector<float>& buf, i
     return buf.data();
 }
 
+void read_opt_scale(Binder& b, const std::string& name, float& val, bool& has) {
+    if (T s = b.optional(name, {1})) val = dequant_all(*s)[0], has = true;
+}
+
+LiLiCorrParams read_lilicorr_params(const Gguf& g, int64_t d, int64_t n_layer, int block_size, float eps) {
+    LiLiCorrParams p;
+    p.n_embd = d;
+    p.n_layer_base = n_layer;
+    p.block_size = block_size;
+    p.hidden = (int64_t)g.get_uint("lilicorr.hidden_size");
+    p.top_k = (int64_t)g.get_uint("lilicorr.candidate_topk");
+    p.heads = (int64_t)g.get_uint("lilicorr.num_heads");
+    p.layers = (int64_t)g.get_uint("lilicorr.num_layers");
+    p.factor_dim = (int64_t)g.get_uint("lilicorr.factor_dim");
+    p.mlp_hidden = (int64_t)g.get_uint("lilicorr.mlp_hidden_size");
+    p.rms_eps = eps;
+    p.vector_eps = g.has("lilicorr.vector_eps") ? (float)g.get_float("lilicorr.vector_eps") : 1.0e-4f;
+    p.logit_scale = g.has("lilicorr.logit_scale") ? (float)g.get_float("lilicorr.logit_scale") : 8.0f;
+    return p;
+}
+
 }  // namespace
 
-DFlash::DFlash(const Gguf& g, const Qwen4ExpModel& target) : target_(target) {
+void DFlash::read_hparams(const Gguf& g) {
     if (g.get_string("general.architecture") != "dflash") throw std::runtime_error("DFlash: not a dflash file");
     d_ = (int64_t)g.get_uint("dflash.embedding_length");
     n_head_ = (int64_t)g.get_uint("dflash.attention.head_count");
@@ -82,41 +92,94 @@ DFlash::DFlash(const Gguf& g, const Qwen4ExpModel& target) : target_(target) {
     hd_ = (int64_t)g.get_uint("dflash.attention.key_length");
     ff_ = (int64_t)g.get_uint("dflash.feed_forward_length");
     n_swa_ = g.has("dflash.attention.sliding_window") ? (int64_t)g.get_uint("dflash.attention.sliding_window") : 0;
+    block_size_ = g.has("dflash.block_size") ? (int)g.get_uint("dflash.block_size") : 16;
     block_kernel_ = (int64_t)g.get_uint("dflash.conv_kernel_size");
     group_ = (int64_t)g.get_uint("dflash.conv_group_size");
-    rank_ = (int64_t)g.get_uint("dflash.selector_rank");
-    top_k_ = (int64_t)g.get_uint("dflash.selector_top_k");
+    rank_ = g.has("dflash.selector_rank") ? (int64_t)g.get_uint("dflash.selector_rank") : 0;
+    top_k_ = g.has("dflash.selector_top_k") ? (int64_t)g.get_uint("dflash.selector_top_k") : 0;
     eps_ = (float)g.get_float("dflash.attention.layer_norm_rms_epsilon");
     rope_base_ = (float)g.get_float("dflash.rope.freq_base");
     mask_token_ = (int32_t)g.get_uint("tokenizer.ggml.mask_token_id");
     target_layers_ = g.get_int_array("dflash.target_layers");
-    if (d_ != (int64_t)target.hp().d || block_kernel_ != 2)
+}
+
+void DFlash::bind_head(Binder& b, const Gguf& g, int64_t n_layer, bool has_lc) {
+    if (has_lc) {
+        lilicorr_ = std::make_unique<LiLiCorr>(b, target_, read_lilicorr_params(g, d_, n_layer, block_size_, eps_));
+        const size_t ring_rows = (size_t)block_size_ + 1;
+        g_ring_.assign(ring_rows * (size_t)d_, 0.0f);
+        g_pos_.assign(ring_rows, -1);
+        return;
+    }
+    const uint64_t V = target_.lm_head()->dims[1];
+    sel_hidden_ = b.need("selector_hidden.weight", {(uint64_t)d_, (uint64_t)rank_});
+    sel_prev_ = b.need("selector_predecessor.weight", {(uint64_t)rank_, V});
+    sel_next_ = b.need("selector_successor.weight", {(uint64_t)rank_, V});
+}
+
+void DFlash::check_target_shapes() const {
+    if (!target_.embedding_table() || !target_.lm_head() || d_ != (int64_t)target_.dims().d_model ||
+        block_kernel_ != 2 || target_layers_.empty() || group_ <= 0 || d_ % group_ != 0)
         throw std::runtime_error("DFlash: shapes do not match the target model");
+}
+
+bool DFlash::validate_head_kind(const Gguf& g) const {
     if (g.has("dflash.attention.causal") && std::get<bool>(g.kv().at("dflash.attention.causal").v))
         throw std::runtime_error("DFlash: causal drafters are not supported");
-    auto t = [&](const std::string& name) {
-        const TensorInfo* p = g.find(name);
-        if (!p) throw std::runtime_error("DFlash: tensor missing: " + name);
-        return p;
-    };
-    fc_ = t("fc.weight");
-    sel_hidden_ = t("selector_hidden.weight");
-    sel_prev_ = t("selector_predecessor.weight");
-    sel_next_ = t("selector_successor.weight");
-    enc_norm_ = dequant_all(*t("enc.output_norm.weight"));
-    out_norm_ = dequant_all(*t("output_norm.weight"));
+    const bool has_lc = g.has("lilicorr.candidate_topk") && g.get_uint("lilicorr.candidate_topk") > 0;
+    if (has_lc && top_k_ > 0) throw std::runtime_error("DFlash: file declares both DFlash2 selector and LiLiCorr");
+    if (!has_lc && (rank_ <= 0 || top_k_ <= 0))
+        throw std::runtime_error("DFlash: file has neither DFlash2 selector nor LiLiCorr head");
+    return has_lc;
+}
+
+DFlash::DFlash(const Gguf& g, const ModelBase& target) : target_(target) {
+    read_hparams(g);
+    check_target_shapes();
+    const bool has_lc = validate_head_kind(g);
+    Binder b(g, "DFlash");
+    const uint64_t d_in = (uint64_t)target_layers_.size() * (uint64_t)d_;
+    fc_ = b.need("fc.weight", {d_in, (uint64_t)d_});
+    read_opt_scale(b, "fc.scale", fc_scale_, has_fc_scale_);
+    enc_norm_ = dequant_all(*b.need("enc.output_norm.weight", {(uint64_t)d_}));
+    out_norm_ = dequant_all(*b.need("output_norm.weight", {(uint64_t)d_}));
+
     const int64_t n_layer = (int64_t)g.get_uint("dflash.block_count");
-    layers_.resize(n_layer);
+    bind_layers(b, n_layer);
+    bind_head(b, g, n_layer, has_lc);
+    b.expect_all_used();
+}
+
+void DFlash::bind_layers(Binder& b, int64_t n_layer) {
+    const uint64_t D = (uint64_t)d_, QD = (uint64_t)(n_head_ * hd_), KVD = (uint64_t)(n_kv_ * hd_);
+    const uint64_t P = (uint64_t)(2 * block_kernel_ * (d_ / group_));
+    layers_.resize((size_t)n_layer);
     for (int64_t l = 0; l < n_layer; l++) {
-        Layer& L = layers_[l];
+        Layer& L = layers_[(size_t)l];
         const std::string p = "blk." + std::to_string(l) + ".";
-        L.attn_norm = t(p + "attn_norm.weight"), L.q = t(p + "attn_q.weight"), L.k = t(p + "attn_k.weight");
-        L.v = t(p + "attn_v.weight"), L.o = t(p + "attn_output.weight");
-        L.q_norm = t(p + "attn_q_norm.weight"), L.k_norm = t(p + "attn_k_norm.weight");
-        L.ffn_norm = t(p + "ffn_norm.weight"), L.gate = t(p + "ffn_gate.weight"), L.up = t(p + "ffn_up.weight");
-        L.down = t(p + "ffn_down.weight");
-        L.attn_conv_base = t(p + "attn_conv_base"), L.attn_conv_proj = t(p + "attn_conv_proj.weight");
-        L.ffn_conv_base = t(p + "ffn_conv_base"), L.ffn_conv_proj = t(p + "ffn_conv_proj.weight");
+        L.attn_norm = b.need(p + "attn_norm.weight", {D});
+        L.q = b.need(p + "attn_q.weight", {D, QD});
+        L.k = b.need(p + "attn_k.weight", {D, KVD});
+        L.v = b.need(p + "attn_v.weight", {D, KVD});
+        L.o = b.need(p + "attn_output.weight", {QD, D});
+        read_opt_scale(b, p + "attn_q.scale", L.q_scale, L.has_q_scale);
+        read_opt_scale(b, p + "attn_k.scale", L.k_scale, L.has_k_scale);
+        read_opt_scale(b, p + "attn_v.scale", L.v_scale, L.has_v_scale);
+        read_opt_scale(b, p + "attn_output.scale", L.o_scale, L.has_o_scale);
+        L.q_norm = b.need(p + "attn_q_norm.weight", {(uint64_t)hd_});
+        L.k_norm = b.need(p + "attn_k_norm.weight", {(uint64_t)hd_});
+        if (T sinks = b.optional(p + "attn_sinks.weight", {(uint64_t)n_head_})) L.attn_sinks = dequant_all(*sinks);
+        L.ffn_norm = b.need(p + "ffn_norm.weight", {D});
+        L.gate = b.need(p + "ffn_gate.weight", {D, (uint64_t)ff_});
+        L.up = b.need(p + "ffn_up.weight", {D, (uint64_t)ff_});
+        L.down = b.need(p + "ffn_down.weight", {(uint64_t)ff_, D});
+        read_opt_scale(b, p + "ffn_gate.scale", L.gate_scale, L.has_gate_scale);
+        read_opt_scale(b, p + "ffn_up.scale", L.up_scale, L.has_up_scale);
+        read_opt_scale(b, p + "ffn_down.scale", L.down_scale, L.has_down_scale);
+        L.attn_conv_base = b.need(p + "attn_conv_base", {D, (uint64_t)block_kernel_, 2});
+        L.attn_conv_proj = b.need(p + "attn_conv_proj.weight", {D, P});
+        L.ffn_conv_base = b.need(p + "ffn_conv_base", {D, (uint64_t)block_kernel_, 2});
+        L.ffn_conv_proj = b.need(p + "ffn_conv_proj.weight", {D, P});
         L.attn_norm_w = dequant_all(*L.attn_norm), L.q_norm_w = dequant_all(*L.q_norm);
         L.k_norm_w = dequant_all(*L.k_norm), L.ffn_norm_w = dequant_all(*L.ffn_norm);
         L.attn_base = dequant_all(*L.attn_conv_base), L.ffn_base = dequant_all(*L.ffn_conv_base);
@@ -125,28 +188,44 @@ DFlash::DFlash(const Gguf& g, const Qwen4ExpModel& target) : target_(target) {
 
 void DFlash::reset() {
     for (auto& L : layers_) L.K.clear(), L.V.clear();
+    std::fill(g_pos_.begin(), g_pos_.end(), -1);
 }
 
 // k: n_kv heads of hd each; norm per head, RoPE at pos
 void DFlash::kv_rope_norm(Layer& L, float* k, int64_t pos) const {
     for (int64_t h = 0; h < n_kv_; h++) {
         rms_norm(k + h * hd_, hd_, eps_, L.k_norm_w.data());
-        rope(k + h * hd_, hd_, pos, rope_base_);
+        draft_rope(k + h * hd_, hd_, pos, rope_base_);
     }
 }
 
 void DFlash::inject(const float* feat, int64_t pos) {
-    std::vector<float> g(d_);
-    matmul(*fc_, feat, g.data(), 1);
+    if (pos < 0) throw std::runtime_error("DFlash: negative inject position");
+    std::vector<float> g((size_t)d_);
+    matmul(*fc_, feat, g.data(), 1, has_fc_scale_ ? &fc_scale_ : nullptr);
     rms_norm(g.data(), d_, eps_, enc_norm_.data());
-    for (auto& L : layers_) {
-        std::vector<float> k(n_kv_ * hd_), v(n_kv_ * hd_);
-        matmul(*L.k, g.data(), k.data(), 1);
-        matmul(*L.v, g.data(), v.data(), 1);
-        kv_rope_norm(L, k.data(), pos);
-        if ((int64_t)L.K.size() <= pos) L.K.resize(pos + 1), L.V.resize(pos + 1);
-        L.K[pos] = std::move(k), L.V[pos] = std::move(v);
+    if (lilicorr_) {
+        const size_t slot = (size_t)pos % g_pos_.size();
+        std::copy(g.begin(), g.end(), g_ring_.begin() + (std::ptrdiff_t)(slot * (size_t)d_));
+        g_pos_[slot] = pos;
     }
+    for (auto& L : layers_) {
+        std::vector<float> k((size_t)(n_kv_ * hd_)), v((size_t)(n_kv_ * hd_));
+        matmul(*L.k, g.data(), k.data(), 1, L.has_k_scale ? &L.k_scale : nullptr);
+        matmul(*L.v, g.data(), v.data(), 1, L.has_v_scale ? &L.v_scale : nullptr);
+        kv_rope_norm(L, k.data(), pos);
+        if ((int64_t)L.K.size() <= pos) L.K.resize((size_t)(pos + 1)), L.V.resize((size_t)(pos + 1));
+        L.K[(size_t)pos] = std::move(k), L.V[(size_t)pos] = std::move(v);
+    }
+}
+
+const float* DFlash::anchor_context(int64_t pos) const {
+    if (pos < 0 || g_pos_.empty())
+        throw std::runtime_error(std::format("DFlash: anchor context unavailable at position {}", pos));
+    const size_t slot = (size_t)pos % g_pos_.size();
+    if (g_pos_[slot] != pos)
+        throw std::runtime_error(std::format("DFlash: anchor context missing for position {}", pos));
+    return g_ring_.data() + slot * (size_t)d_;
 }
 
 // x[t][c] <- sum over tap of (dyn[t][g + G*(tap + 2*side)] + base[c + d*(tap + 2*side)]) * x[t - tap][c], g = c / group
@@ -180,7 +259,8 @@ void DFlash::gather_scores(const AttnIn& in, int t, int64_t hh, std::vector<doub
         for (int64_t i = 0; i < hd_; i++) dot += (double)qh[i] * kc[i];
         s.push_back(dot * scale), vs.push_back(vc);
     };
-    for (int64_t c = c0; c < in.pos; c++) add(in.L.K[c].data() + kvh * hd_, in.L.V[c].data() + kvh * hd_);
+    for (int64_t c = c0; c < in.pos; c++)
+        add(in.L.K[(size_t)c].data() + kvh * hd_, in.L.V[(size_t)c].data() + kvh * hd_);
     for (int u = 0; u < in.n; u++) {
         if (n_swa_ > 0 && p - (in.pos + u) >= n_swa_) continue;
         add(in.k.data() + u * kvd + kvh * hd_, in.v.data() + u * kvd + kvh * hd_);
@@ -191,7 +271,8 @@ std::vector<float> DFlash::attend(const Layer& L, const std::vector<float>& q, c
                                   const std::vector<float>& v, int64_t pos, int n) const {
     const int64_t qd = n_head_ * hd_;
     const AttnIn in{L, q, k, v, pos, n};
-    std::vector<float> o(n * qd);
+    const bool has_sinks = !L.attn_sinks.empty();
+    std::vector<float> o((size_t)(n * qd));
 #ifdef _MSC_VER
 #pragma omp parallel for schedule(static)
 #else
@@ -202,8 +283,13 @@ std::vector<float> DFlash::attend(const Layer& L, const std::vector<float>& q, c
             std::vector<double> s;
             std::vector<const float*> vs;
             gather_scores(in, t, hh, s, vs);
-            const double mx = *std::max_element(s.begin(), s.end());
+            double mx = *std::max_element(s.begin(), s.end());
             double sum = 0;
+            if (has_sinks) {
+                const double sk = (double)L.attn_sinks[(size_t)hh];
+                mx = std::max(mx, sk);
+                sum = std::exp(sk - mx);
+            }
             for (auto& e : s) sum += (e = std::exp(e - mx));
             float* oh = o.data() + t * qd + hh * hd_;
             for (int64_t i = 0; i < hd_; i++) {
@@ -220,25 +306,25 @@ void DFlash::layer_attention(Layer& L, std::vector<float>& x, int64_t pos, int n
     const int64_t qd = n_head_ * hd_, kvd = n_kv_ * hd_, P = 2 * block_kernel_ * (d_ / group_);
     std::vector<float> h = x;
     for (int t = 0; t < n; t++) rms_norm(h.data() + t * d_, d_, eps_, L.attn_norm_w.data());
-    std::vector<float> dyn(n * P);
+    std::vector<float> dyn((size_t)(n * P));
     matmul(*L.attn_conv_proj, h.data(), dyn.data(), n);
     conv(h, dyn, L.attn_base, 0, n);
-    std::vector<float> q(n * qd), k(n * kvd), v(n * kvd);
-    matmul(*L.q, h.data(), q.data(), n);
-    matmul(*L.k, h.data(), k.data(), n);
-    matmul(*L.v, h.data(), v.data(), n);
+    std::vector<float> q((size_t)(n * qd)), k((size_t)(n * kvd)), v((size_t)(n * kvd));
+    matmul(*L.q, h.data(), q.data(), n, L.has_q_scale ? &L.q_scale : nullptr);
+    matmul(*L.k, h.data(), k.data(), n, L.has_k_scale ? &L.k_scale : nullptr);
+    matmul(*L.v, h.data(), v.data(), n, L.has_v_scale ? &L.v_scale : nullptr);
     for (int t = 0; t < n; t++) {
         for (int64_t hh = 0; hh < n_head_; hh++) {
             rms_norm(q.data() + t * qd + hh * hd_, hd_, eps_, L.q_norm_w.data());
-            rope(q.data() + t * qd + hh * hd_, hd_, pos + t, rope_base_);
+            draft_rope(q.data() + t * qd + hh * hd_, hd_, pos + t, rope_base_);
         }
         kv_rope_norm(L, k.data() + t * kvd, pos + t);
     }
     const std::vector<float> o = attend(L, q, k, v, pos, n);
-    std::vector<float> a(n * d_);
-    matmul(*L.o, o.data(), a.data(), n);
+    std::vector<float> a((size_t)(n * d_));
+    matmul(*L.o, o.data(), a.data(), n, L.has_o_scale ? &L.o_scale : nullptr);
     conv(a, dyn, L.attn_base, 1, n);
-    for (int64_t i = 0; i < n * d_; i++) x[i] += a[i];  // ffn_inp
+    for (int64_t i = 0; i < n * d_; i++) x[(size_t)i] += a[(size_t)i];  // ffn_inp
 }
 
 // Feed-forward half of a layer: x += conv_out(down(silu(gate) * up)) of the conv_in-filtered norm(x)
@@ -246,22 +332,24 @@ void DFlash::layer_ffn(const Layer& L, std::vector<float>& x, int n) const {
     const int64_t P = 2 * block_kernel_ * (d_ / group_);
     std::vector<float> f = x;
     for (int t = 0; t < n; t++) rms_norm(f.data() + t * d_, d_, eps_, L.ffn_norm_w.data());
-    std::vector<float> dynf(n * P);
+    std::vector<float> dynf((size_t)(n * P));
     matmul(*L.ffn_conv_proj, f.data(), dynf.data(), n);
     conv(f, dynf, L.ffn_base, 0, n);
-    std::vector<float> gt(n * ff_), up(n * ff_), y(n * d_);
-    matmul(*L.gate, f.data(), gt.data(), n);
-    matmul(*L.up, f.data(), up.data(), n);
-    for (int64_t i = 0; i < n * ff_; i++) gt[i] = silu(gt[i]) * up[i];
-    matmul(*L.down, gt.data(), y.data(), n);
+    std::vector<float> gt((size_t)(n * ff_)), up((size_t)(n * ff_)), y((size_t)(n * d_));
+    matmul(*L.gate, f.data(), gt.data(), n, L.has_gate_scale ? &L.gate_scale : nullptr);
+    matmul(*L.up, f.data(), up.data(), n, L.has_up_scale ? &L.up_scale : nullptr);
+    for (int64_t i = 0; i < n * ff_; i++) gt[(size_t)i] = silu(gt[(size_t)i]) * up[(size_t)i];
+    matmul(*L.down, gt.data(), y.data(), n, L.has_down_scale ? &L.down_scale : nullptr);
     conv(y, dynf, L.ffn_base, 1, n);
-    for (int64_t i = 0; i < n * d_; i++) x[i] += y[i];
+    for (int64_t i = 0; i < n * d_; i++) x[(size_t)i] += y[(size_t)i];
 }
 
 std::vector<int32_t> DFlash::draft(int32_t last, int64_t pos, int n) {
+    if (lilicorr_ && n != block_size_)
+        throw std::runtime_error(std::format("DFlash: LiLiCorr requires block size {}, got {}", block_size_, n));
     for (const auto& L : layers_)
         if ((int64_t)L.K.size() < pos) throw std::runtime_error("DFlash: context not fed up to the position");
-    std::vector<float> x(n * d_);
+    std::vector<float> x((size_t)(n * d_));
     for (int t = 0; t < n; t++) embed(t == 0 ? last : mask_token_, x.data() + t * d_);
     for (auto& L : layers_) {
         layer_attention(L, x, pos, n);
@@ -269,25 +357,34 @@ std::vector<int32_t> DFlash::draft(int32_t last, int64_t pos, int n) {
     }
     for (int t = 0; t < n; t++) rms_norm(x.data() + t * d_, d_, eps_, out_norm_.data());
     // The head only for the mask positions 1 ... n - 1
-    const int64_t V = (int64_t)target_.output()->dims[1];
-    std::vector<float> logits((n - 1) * V), gate((n - 1) * rank_);
-    matmul(*target_.output(), x.data() + d_, logits.data(), n - 1);
+    const int64_t V = (int64_t)target_.lm_head()->dims[1];
+    std::vector<float> logits((size_t)((n - 1) * V));
+    matmul(*target_.lm_head(), x.data() + d_, logits.data(), n - 1);
+    if (lilicorr_) return lilicorr_->select(logits.data(), x.data() + d_, anchor_context(pos - 1));
+    std::vector<float> gate((size_t)((n - 1) * rank_));
     matmul(*sel_hidden_, x.data() + d_, gate.data(), n - 1);
     return select(last, logits.data(), gate.data(), n);
 }
 
 void DFlash::embed(int32_t token, float* out) const {
-    const auto& emb = *target_.tok_embd();
+    const auto& emb = *target_.embedding_table();
     const GgmlTypeInfo* ti = ggml_type_info(emb.type);
     dequantize_row(emb.type, emb.data + token * (d_ / ti->block_elems * ti->block_bytes), out, d_);
 }
 
+std::vector<int32_t> DFlash::select_lilicorr(const float* logits, const float* pass_hidden, const float* anchor_ctx,
+                                             std::vector<float>* probs, LiLiCorrLattice* lattice) const {
+    if (!lilicorr_) throw std::runtime_error("DFlash: select_lilicorr called on a non-LiLiCorr drafter");
+    return lilicorr_->select(logits, pass_hidden, anchor_ctx, probs, lattice);
+}
+
 std::vector<int32_t> DFlash::select(int32_t last, const float* logits, const float* gate, int n,
                                     std::vector<float>* probs) const {
+    if (lilicorr_) throw std::runtime_error("DFlash: select called on a LiLiCorr drafter; use select_lilicorr");
     if (probs) probs->clear();
-    const int64_t V = (int64_t)target_.output()->dims[1];
+    const int64_t V = (int64_t)target_.lm_head()->dims[1];
     auto row = [&](const TensorInfo& t, int64_t r) {
-        std::vector<float> out(rank_);
+        std::vector<float> out((size_t)rank_);
         const GgmlTypeInfo* ti = ggml_type_info(t.type);
         dequantize_row(t.type, t.data + r * (rank_ / ti->block_elems * ti->block_bytes), out.data(), rank_);
         return out;
@@ -303,7 +400,7 @@ std::vector<int32_t> DFlash::select(int32_t last, const float* logits, const flo
         // Top-k in one pass (like partial_sort with ties going to the smaller index, only without sorting all V):
         // indices ascend, so on a tie the earlier insertion wins; the list is sorted descending
         std::vector<int32_t> cand;
-        cand.reserve(top_k_ + 1);
+        cand.reserve((size_t)top_k_ + 1);
         for (int64_t c = 0; c < V; c++) {
             if ((int64_t)cand.size() == top_k_ && !(lg[c] > lg[cand.back()])) continue;
             auto at = std::upper_bound(cand.begin(), cand.end(), (int32_t)c,
@@ -311,16 +408,16 @@ std::vector<int32_t> DFlash::select(int32_t last, const float* logits, const flo
             cand.insert(at, (int32_t)c);
             if ((int64_t)cand.size() > top_k_) cand.pop_back();
         }
-        const auto pr = row(*sel_prev_, prev_cand[prev_k]);
+        const auto pr = row(*sel_prev_, prev_cand[(size_t)prev_k]);
         const float* gi = gate + (i - 1) * rank_;
         int best = 0;
         double best_s = -INFINITY;
-        std::vector<double> sc(top_k_);
+        std::vector<double> sc((size_t)top_k_);
         for (int64_t kk = 0; kk < top_k_; kk++) {
-            const auto nx = row(*sel_next_, cand[kk]);
-            double s = lg[cand[kk]];
-            for (int64_t r = 0; r < rank_; r++) s += (double)nx[r] * pr[r] * gi[r];
-            sc[kk] = s;
+            const auto nx = row(*sel_next_, cand[(size_t)kk]);
+            double s = lg[cand[(size_t)kk]];
+            for (int64_t r = 0; r < rank_; r++) s += (double)nx[(size_t)r] * pr[(size_t)r] * gi[r];
+            sc[(size_t)kk] = s;
             if (s > best_s) best_s = s, best = (int)kk;
         }
         if (probs) {
@@ -328,7 +425,7 @@ std::vector<int32_t> DFlash::select(int32_t last, const float* logits, const flo
             for (double v : sc) z += std::exp(v - best_s);
             probs->push_back((float)(1.0 / z));
         }
-        out.push_back(cand[best]);
+        out.push_back(cand[(size_t)best]);
         prev_cand = cand, prev_k = best;
     }
     return out;
