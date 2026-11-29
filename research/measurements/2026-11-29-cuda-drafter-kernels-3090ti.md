@@ -247,3 +247,38 @@ machine); the drafter and correctness runs before it show the same spread as bef
   (embedding upload and result copy into the graph), the gate at code 2K (fixed width 3 is 5 % faster).
 - The resident cost table is measured on this card only; other cards use it scaled by bandwidth, unchecked.
 - Rule 3 is not needed: no target number changed (bit-identical at every width, equal SHAs).
+
+## sm_89 check (RTX 4090, 2026-11-29)
+
+Correctness only, no speed numbers: the kernels of this file were measured on sm_86; this section runs the same checks on
+Ada (sm_89) from a clean checkout of `9418ff55` (`git status` empty), and the base `23a74b54` for the plain arm.
+
+Plan (written before the runs): scope = the checks of section 1 on sm_89; expectation = every check equal as on the
+3090 Ti (0 values differ in `test_cuda_matvec`, 0 not bit-identical, equal SHAs in all arms, 0 `TONA_LILICORR_CHECK`
+lines); a difference is a finding to report with its first differing position, not to fix here. Active tooling:
+`TONA_DETERMINISTIC=1` in the model checks and the SHA runs, `TONA_LILICORR_CHECK=1` in the last arm,
+`TONA_BACKEND=cuda`, `CUDA_VISIBLE_DEVICES=0`.
+
+Build: cmake Release, `-DTONA_CUDA_ARCHS=89 -DTONA_PORTABLE_X86=ON`, g++ 14, nvcc 13.4; models verified against the
+hashes of the source repositories (Ornith 35B Q4_K_M, Bolt 74B 24GB, LiLiCorr drafter: SHA-256 equal to the files
+listed on the model pages). Shared cloud VM (the container is limited to about 10 cores of CPU time, 72 threads are
+visible); another job (CPU-only) ran on it during part of these checks.
+
+| Check | Result |
+|---|---|
+| `test_cuda_matvec` (all kernels against the replaced ones, NB = 1..8) | ok |
+| `test_cuda_lilicorr` | ok (the two "NaN value(s) in LiLiCorr logits" warnings of the test appear identically in the base build) |
+| `tona-check --widths 42 --ref 4`, `TONA_DETERMINISTIC=1`, Ornith 35B Q4_K_M | top-1 equal 4 of 4, 105 rows, **0 not bit-identical** |
+| same, Bolt | top-1 equal 4 of 4, 105 rows, **0 not bit-identical** |
+| `tona-bolt-bench --check-widths 2,3,4,5,6,7,8`, `TONA_DETERMINISTIC=1`, 2048-token prompt, Bolt (new and base build) | 0 positions differ at every width, in both builds |
+| SHA of 256 tokens, 5 prompts (47 to 14,511 tokens), `TONA_DETERMINISTIC=1`: base plain, new plain, new dflash, new dflash with `TONA_LILICORR_CHECK=1` | all equal, 5 of 5 prompts in every arm |
+| `TONA_LILICORR_CHECK=1` mismatch lines | 0 |
+
+Output SHA-256 prefixes (equal in all four arms): code `bdb7b7e562441852`, prose `51cca314a975dd17`, code 2K
+`1be01783c356ba47`, prose 2K `b2512b75e68d834e`, code 16K `5b6e2ba81230dd2f`.
+
+Not run: `tona-check` has no `--check-widths` (that option belongs to `tona-bolt-bench`, which runs Bolt only), so Ornith
+35B has the `tona-check --widths` check and no `--check-widths` run. The test conditions at the end of the run: GPU
+free of other programs, 11 % of the threads used by other programs (the CPU job), kernel 6.8, driver 615.71.10; the
+quiet check before the checks failed to run (the helper script `hw_win32.py` was missing on the VM), so there is no
+before-record for the GPU runs.
