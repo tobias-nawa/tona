@@ -87,7 +87,7 @@ macOS statements are [S] or from general knowledge and marked **unchecked**.
 
 - A hang is not caused by the pressure itself but by direct reclaim in the engine thread (#103: 5 GB MemAvailable after a
   copy led to a 48 min stand; 29.6 s evicted per 120 s with 4 KB pages, 2.85 s with huge pages, measurements of 2026-11-11).
-  The existing 8 GB reserve (`STASH_RESERVE_GB`) is the empirical "do not go below" line.
+  The existing 8 GB reserve (`ram_reserve_gb` of balanced, `stash_reserve_gb()`) is the empirical "do not go below" line.
 - Reaction time budget: kernel throttling starts when allocations hit `memory.high`; a user-space reaction of 2 to 4 s (trigger
   window 2 s) is slower than a burst of a build (several GB in seconds). So the proactive part matters more than the reactive:
   keep `MemAvailable` above the reserve by construction (working RAM, see proposal) and use the trigger only for the slow

@@ -13,11 +13,18 @@ const std::vector<int>& context_steps() {
     return steps;
 }
 
+double kv_budget_bytes(const ContextBudget& b, int ctx) {
+    if (b.agents <= 0 || ctx <= 0 || b.kv_bytes_per_pos <= 0) return 0;
+    if (!b.dynamic_kv || b.agents == 1) return static_cast<double>(ctx) * b.kv_bytes_per_pos * b.agents;
+    const int init_step = std::min(ctx, kDynamicKvInit);
+    return (static_cast<double>(ctx) + static_cast<double>(b.agents - 1) * init_step) * b.kv_bytes_per_pos;
+}
+
 int plan_context(const ContextBudget& b) {
     const double room_bytes = std::max(0.0, b.ram_gb - b.pin_gb) * 1e9;
     const std::vector<int>& steps = context_steps();
     for (auto it = steps.rbegin(); it != steps.rend(); ++it)
-        if (*it * b.kv_bytes_per_pos * b.agents <= room_bytes) return *it;
+        if (kv_budget_bytes(b, *it) <= room_bytes) return *it;
     return kContextFloor;
 }
 

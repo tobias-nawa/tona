@@ -6,6 +6,7 @@
 #include <cstring>
 #include <functional>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include "backend/backend.h"
@@ -33,6 +34,7 @@ public:
     std::function<int32_t(const std::vector<int32_t>& history, uint64_t state_hash)> token_rule;
     bool fail_next_stash = false;
     bool fail_next_unstash = false;
+    bool park_request = false;  // what the real backend sets under Work priority and short VRAM
 
     std::atomic<int> stash_calls{0};
     std::atomic<int> unstash_calls{0};
@@ -87,6 +89,7 @@ public:
     }
 
     int prefill_chunk() const override { return 0; }
+    bool take_park_request() override { return std::exchange(park_request, false); }
 
     void reset() override {
         Slot& s = slots_[(size_t)cur_];

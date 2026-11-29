@@ -175,7 +175,8 @@ void test_mac_machine() {
     EXPECT(room.contains("Decode on this Mac") && room.contains("I work on this Mac"));
     EXPECT(!room.contains("Parallel agents") && !room.contains("Context per agent"));
     EXPECT(room.contains("More agents work automatically; idle ones park in RAM/SSD (press e to tune)."));
-    EXPECT(room.contains("(coming)") && std::regex_search(room, std::regex("Coder +1 x 32K")));
+    EXPECT(room.contains("When it gets tight") && !room.contains("(coming)") &&
+           std::regex_search(room, std::regex("Coder +1 x 32K")));
     // the Mac runs one agent at 32K: both are marked under Advanced (e), nothing else is offered
     const std::string advanced = page(dump, "Room (e)");
     EXPECT(advanced.contains("Parallel agents") && advanced.contains("(•) 1"));
@@ -219,7 +220,7 @@ void test_advanced_agents() {
     using ftxui::Event;
     auto w = wizard_on_room();
     for (int i = 0; i < 6; i++) w->press(Event::ArrowDown);
-    EXPECT(w->screen_text().contains("Not active yet; your choice is stored."));
+    EXPECT(w->screen_text().contains("Controls VRAM reserve, elastic shrink and preemption"));
     EXPECT(w->settings().seqs == 2 && w->settings().ctx_auto && w->settings().ctx == 131072);
     w->press(Event::Character('e'));  // open Advanced (cursor lands on Parallel agents)
     w->press(Event::ArrowRight);      // 2 -> 3 agents (auto stays 128K for Coder on 38 GB)
