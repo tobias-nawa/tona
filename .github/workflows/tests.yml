@@ -1,9 +1,9 @@
 name: tests
 
 # Unit tests of the host code (no model, no GPU), with sanitizers and with coverage gates. The compiler is the one of
-# the reference platform (Fedora 44, GCC 16): the engine uses C++23 and is built with -Werror, so another compiler
+# the hip-gfx1200 profile (Fedora 44, GCC 16): the engine uses C++23 and is built with -Werror, so another compiler
 # would test another program. The container image is pinned by digest; dnf installs the packages of the day inside it.
-# The unit tests run on any x86-64 CPU with AVX2 (TONA_MARCH=x86-64-v3); the reference build keeps -march=znver5.
+# The unit tests run on any x86-64 CPU with AVX2 (TONA_MARCH=x86-64-v3); the default build keeps -march=znver5.
 # GPU checks cannot run on GitHub: the maintainer sets the commit status `gpu-golden` (scripts/gpu-status.sh).
 # The job names are the names the rulesets require: engine-cpu-tests, engine-sanitizers, coverage. The jobs
 # engine-macos (Apple silicon, Metal backend) and engine-windows (MSVC host engine, updater, client, and installer
@@ -189,7 +189,7 @@ jobs:
   ubuntu-no-gpu:
     needs: changes
     if: needs.changes.outputs.cpp == 'true' || needs.changes.outputs.py == 'true' || needs.changes.outputs.ci == 'true'
-    # What a contributor on Ubuntu without the reference GPU does (docs/contribute/development.md): setup.sh --no-gpu, the gates with
+    # What a contributor on Ubuntu without an AMD GPU does (docs/contribute/development.md): setup.sh --no-gpu, the gates with
     # clang-tidy, the CPU unit tests, the Python tests. The other jobs run on Fedora only; four defects
     # showed only on a fresh Ubuntu: GCC 13 without znver5, ninja before 1.12 in build-fresh.sh, `just` before 1.40,
     # the PEP 668 pip. No GPU is needed for any step.

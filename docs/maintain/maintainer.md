@@ -40,7 +40,7 @@ Weekly, 45 minutes. Start with the filter `is:open no:label`.
 2. Template incomplete: `needs-info` and S1.
 3. Duplicate: close with the link to the first issue.
 4. Question or idea: move it to Discussions (S2). A feature is built only after a proposal is accepted (S3, `accepted`).
-5. Bug on the reference: reproduce it on the reference machine, then `confirmed`, or `cannot-repro` with what you ran. No
+5. Bug on a tier-1 backend: reproduce it on a machine of that profile, then `confirmed`, or `cannot-repro` with what you ran. No
    repro from the reporter: `needs-repro`.
 6. Bug on another backend: `backend` plus that backend's label, mention its owner, do not reproduce it. No owner:
    `owner-needed` and S6.
@@ -63,7 +63,7 @@ Cheapest check first; stop at the first failure and say which.
 6. `python3 tools/select_checks.py --base origin/main --head <sha>` names the change class and the checks. For anything
    that reaches a golden check, do the GPU check as written there, with the scripts of `main`, batched with other pull
    requests (runbook 6).
-7. Reference rule: shared code needs before/after on the reference with spread; slower or different tokens: reject
+7. Rule 1: shared code needs before/after on each affected profile with spread; slower or different tokens: reject
    (AGENTS.md rules 1 and 3). A bug fix needs a test. A speed claim needs the files and the BENCHMARKS.md row.
 8. A backend pull request touches only `engine/backends/<name>/`, its docs and a build option, and has a named owner
    (runbook 4).
@@ -97,7 +97,7 @@ Only the latest release is supported; an older one gets "update".
    default. Accept with `accepted`, or `wontfix` with the reason.
 2. **Owner:** named in `engine/backends/<name>/AGENTS.md`, `.github/CODEOWNERS` (created with the first backend) and the
    backend list of the README.
-3. **Pull request:** only `engine/backends/<name>/`, docs and the build option. Shared code only if the reference stays
+3. **Pull request:** only `engine/backends/<name>/`, docs and the build option. Shared code only if tier-1 backends stay
    bit-exact and as fast ([backends/README.md](../backends/README.md#ground-rules)).
 4. **Tier 2:** after 3 weeks stable, the owner's public CI, the checks of [backends/README.md](../backends/README.md#checks) and either a
    second person who can build it or a public CI job that builds and tests the backend from the documented steps on a
@@ -108,7 +108,7 @@ Only the latest release is supported; an older one gets "update".
 7. 60 days later without a new owner: demote or remove in one pull request, mentioning the owner; the code stays in the
    history.
 
-A broken backend never blocks a release of the reference ([backends/README.md](../backends/README.md#time-limits)).
+A broken backend never blocks a release of a tier-1 backend ([backends/README.md](../backends/README.md#time-limits)).
 
 ## 5. Release
 

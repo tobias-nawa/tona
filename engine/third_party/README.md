@@ -16,8 +16,8 @@ Code ported or taken from [llama.cpp / ggml](https://github.com/ggml-org/llama.c
 
 | File | What |
 |---|---|
-| `engine/model/quant_tables.h` | lookup tables of the IQ formats (`ggml/src/ggml-common.h`), unchanged |
-| `engine/model/unicode_tables.h` | Unicode category and whitespace tables, unchanged |
-| `engine/model/quant.cpp` | dequantization of the GGUF block formats, ported |
-| `engine/model/tokenizer.cpp` | UTF-8 decoding and the qwen35 pre-tokenizer split, ported |
-| `engine/gpu/mega_mtp.cpp` (`quantize_iq4_*`) | scale search of `quantize_row_iq4_nl_impl` (`ggml/src/ggml-quants.c`): candidate scales and least-squares refit, rewritten |
+| `engine/gguf/quant_tables.h` | lookup tables of the IQ formats (`ggml/src/ggml-common.h`), unchanged |
+| `engine/gguf/unicode_tables.h` | Unicode category and whitespace tables, unchanged |
+| `engine/gguf/quant.cpp` | dequantization of the GGUF block formats, ported |
+| `engine/gguf/tokenizer.cpp` | UTF-8 decoding and the qwen35 pre-tokenizer split, ported |
+| `engine/backends/hip/models/qwen4exp/mega_mtp.cpp` (`quantize_iq4_*`) | scale search of `quantize_row_iq4_nl_impl` (`ggml/src/ggml-quants.c`): candidate scales and least-squares refit, rewritten |

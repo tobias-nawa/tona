@@ -10,7 +10,7 @@ Read first: [AGENTS.md](../../AGENTS.md), [backends/README.md](README.md), `engi
 and your class file, [measurement.md](../contribute/measurement.md), [verification.md](../contribute/verification.md), [reference-platform.md](reference-platform.md).
 
 A backend implements `tona::backend::Backend`: one call computes a whole forward pass; the backend owns forward pass, prefill,
-state, slots, drafts, memory plan and expert strategy. Everything else is shared. The reference (`engine/backends/hip/`, HIP, megakernel) is
+state, slots, drafts, memory plan and expert strategy. Everything else is shared. The HIP backend (`engine/backends/hip/`, megakernel) is
 the yardstick, not a template. A backend starts at **tier 3** ([backends/README.md](README.md#tiers)): experimental, named owner, off by
 default.
 
@@ -82,8 +82,8 @@ docs/hardware/<class>.md                   updated in the same pull request
 - **Static linking while a platform has one backend.** Loading with `dlopen` comes with the first binary that carries optional
   backends: one exported C symbol `tona_backend_plugin_v1()` returning `{abi, build_id, registry entry}`, a refused load on any
   `build_id` mismatch, `$ORIGIN/../lib/tona/libtona_backend_<name>.so` as search path, no `dlclose`. Whoever builds it also builds
-  the loader; requirements: (1) the reference path is unchanged (`isa-diff`, `bench-set`); (2) a library that cannot load leaves a
-  clear message and the reference or CPU path usable; (3) `info().name` says which backend runs (`"cuda-sm89"`); (4) a stale
+  the loader; requirements: (1) the HIP path is unchanged (`isa-diff`, `bench-set`); (2) a library that cannot load leaves a
+  clear message and the HIP or CPU path usable; (3) `info().name` says which backend runs (`"cuda-sm89"`); (4) a stale
   library is refused; (5) the installer still ships one package ([backends/README.md](README.md#selection)).
 - **Per-backend `AGENTS.md`** template:
 
@@ -110,7 +110,7 @@ Read the root [AGENTS.md](../../../AGENTS.md) and [docs/backends/blueprint.md](.
 <check commands from backend.md and blueprint, bit-identity, quality rule>
 
 ## Do not
-- change shared code (`model/`, `server/`, `cpu/`, `backend/`) without a before/after on the reference;
+- change shared code (`core/`, `models/`, `cpu/`, `gguf/`, `base/`, `server/`) without a before/after on the affected profiles;
 - copy third-party code without license check and origin note.
 ````
 
@@ -122,17 +122,17 @@ reimplement them.
 
 If shared code must change (a new quant type, a generator hook, a field in `Stats` or `Info`):
 1. Make it a separate pull request or commit with a reason independent of your backend.
-2. Measure the reference before and after: `scripts/isa-diff.py` prints `all kernels identical`; `scripts/bench-set.py` with
+2. Measure the affected profiles before and after: `scripts/isa-diff.py` prints `all kernels identical`; `scripts/bench-set.py` with
    alternating builds (`scripts/ab.py`), same tokens, speed within the spread; the goldens `python3 tools/select_checks.py` names
    ([verification.md](../contribute/verification.md#which-checks-a-change-needs)).
-3. State "effect on the reference" with numbers; a slower reference is refused (rule 1).
+3. State the profiles affected with numbers; a slower tier-1 backend is refused (rule 1).
 4. `backend.h` keeps every existing method (add, do not reshape); a method your backend cannot serve throws.
 
 ## What to watch out for
 
 ### The reference never gets worse
 
-Rule 1 of [AGENTS.md](../../AGENTS.md). Anything per pass or per token is measured on the reference before and after.
+Rule 1 of [AGENTS.md](../../AGENTS.md). Anything per pass or per token is measured on each affected profile before and after.
 
 ### Bit-identity and quality
 
@@ -146,7 +146,7 @@ Rule 1 of [AGENTS.md](../../AGENTS.md). Anything per pass or per token is measur
 
 ### GPU watchdogs and timeouts
 
-On the reference a hung kernel triggers a GPU reset that takes the desktop with it ([AGENTS.md](../../AGENTS.md#gpu-safety-reference-backend),
+On HIP a hung kernel triggers a GPU reset that takes the desktop with it ([AGENTS.md](../../engine/backends/hip/AGENTS.md#safety),
 `research/09-gpu-reset.md`). Measure your platform in phase 0 in a throwaway process and write limit, source and behavior into the
 backend's `AGENTS.md`.
 
@@ -175,11 +175,11 @@ Rules for every platform:
 
 ### Memory planning per class and the desktop
 
-- Budget = capacity minus what desktop and OS keep, read from the driver or OS, not the runtime's "free memory": the reference reads
+- Budget = capacity minus what desktop and OS keep, read from the driver or OS, not the runtime's "free memory": the HIP backend reads
   `/sys/class/drm/card*/device/mem_info_vram_used` because `hipMemGetInfo` does not see the desktop
   ([reference-platform.md](reference-platform.md#what-runs-next-to-the-engine)). Mac `recommendedMaxWorkingSetSize` is a ceiling,
   not a plan.
-- Keep a desktop reserve: 1.4 GB plus `TONA_VRAM_RESERVE_MB` (1024) on the reference.
+- Keep a desktop reserve: 1.4 GB plus `TONA_VRAM_RESERVE_MB` (1024) on the HIP backend.
 - Use `TONA_RAM_GB`, `TONA_VRAM_GB` and the pin rule in `engine/core/memory/budget.h`. Allocate large host buffers once at start and pin
   them; pageable sources and re-registering host memory caused queue evictions on AMD
   (`research/measurements/2026-10-23-pinned-buffers.md`).
@@ -187,7 +187,7 @@ Rules for every platform:
 ### Expert strategy
 
 Decide by measurement in this order: (1) all experts resident; (2) hot ones resident, the rest on the CPU (host bandwidth: DDR5 72
-GB/s on the reference, 58 on one CCD, DDR4 about 40 [K]); (3) the rest streamed over the link or from the SSD. The hit-rate curve
+GB/s on the RX 9060 XT machine, 58 on one CCD, DDR4 about 40 [K]); (3) the rest streamed over the link or from the SSD. The hit-rate curve
 (33 % resident about 85 % hits, 67 % about 94 %) is a provisional llama.cpp anchor, unchecked below 33 %; replace it with the cache
 simulation on your route traces (`tools/cache_sim/`). Dropping or substituting an expert on a miss (`TONA_MISS_DROP`) is a lossy lever.
 

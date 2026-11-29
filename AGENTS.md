@@ -1,8 +1,8 @@
 # AGENTS.md
 
 Instructions for every contributor, human or agent. Read this file completely before you change anything.
-`CLAUDE.md` only imports it; per-backend rules live in `engine/backend/<name>/AGENTS.md`. Before you change files
-under `engine/backend/<name>/`, read that file (not every agent loads nested ones on its own).
+`CLAUDE.md` only imports it; per-backend rules live in `engine/backends/<name>/AGENTS.md`. Before you change files
+under `engine/backends/<name>/`, read that file (not every agent loads nested ones on its own).
 
 **If the user says "optimize Tona for my hardware" (or similar), follow
 [docs/contribute/optimize-for-your-hardware.md](docs/contribute/optimize-for-your-hardware.md) from start to end, including the preparation
@@ -11,10 +11,10 @@ of the pull request text.**
 ## What this is
 
 Tona runs local AI models, the right one for each task (coding with agents, knowledge and research; documents,
-speech and images are coming), and sets up the tools to use them (OpenAI- and Anthropic-compatible API). It is **optimized for
-one reference platform** and exploits it fully: AMD RX 9060 XT (RDNA4, gfx1200, 16 GB) with a Zen 5 CPU and DDR5
-(numbers: [docs/backends/reference-platform.md](docs/backends/reference-platform.md)). Other hardware comes as separate backends
-([docs/backends/README.md](docs/backends/README.md), status table in the [README](README.md#hardware)).
+speech and images are coming), and sets up the tools to use them (OpenAI- and Anthropic-compatible API). Every backend is
+optimized for its own hardware inside its own module (`engine/backends/<name>/`); no platform has priority in shared
+code. Hardware classes and their numbers: [docs/hardware/](docs/hardware/README.md); backends and tiers:
+[docs/backends/README.md](docs/backends/README.md), status table in the [README](README.md#hardware).
 
 ## Approach
 
@@ -29,8 +29,9 @@ one reference platform** and exploits it fully: AMD RX 9060 XT (RDNA4, gfx1200, 
 
 ## Rules that are never negotiable
 
-1. **The reference never gets worse.** No change to shared code may lower quality or speed of the reference backend.
-   The reference backend takes no consideration for other backends.
+1. **No tier-1 backend gets worse.** A change to shared code (`core/`, `models/`, `cpu/`, `gguf/`, `base/`, `server/`)
+   carries before/after on a machine of each affected profile (`tools/select_checks.py` names them) and on one
+   counter-candidate profile of another architecture. A backend takes no consideration for other backends.
 2. **Measure, do not guess.** Every claim about speed or quality needs several runs with their spread, one file per
    run under `research/measurements/` (date in the name) and one row in [BENCHMARKS.md](BENCHMARKS.md). Name every
    rate: decode or prefill. Compare speeds with `scripts/ab.py`
@@ -100,7 +101,9 @@ anything under `research/` and `work/` that someone else produced.
 | OpenMP | every source with `#pragma omp` is compiled with `-fopenmp` (a HIP-language source got none, its pragmas were dead) | `tools/gates/openmp.py` (compile database) | the repository |
 | Markdown links | every relative link and `#anchor` in a tracked `.md` file resolves | `tools/gates/md_links.py` | the repository |
 | Measurement logs | no process lists (`"top"` field) in `research/measurements/*.jsonl` | `tools/gates/measurement_privacy.py` | the repository |
-| Architecture isolation | no `ArchId` or architecture header in kernel headers, no `switch` over `ArchId` outside the registries and factories | `tools/gates/arch_isolation.py` | the repository |
+| Architecture isolation | no `ArchId` or architecture header in kernel headers, no `switch` over `ArchId` outside `models/model_registry`, `models/arch`, `core/registry` and `*factory*` files | `tools/gates/arch_isolation.py` | the repository |
+| Layers | every `#include "..."` of `engine/` follows `engine/layers.toml`; one model module never includes another | `tools/gates/layers.py` | the repository |
+| Directory size | at most 60 files per directory of `engine/` and `installer/` | `tools/gates/dir_size.py` | the repository |
 | Comments | `TODO(#n)` only, no banner comments, no commented-out code | `tools/gates/comments.py` | the repository |
 | English | no German text outside the user-interface allow list | `tools/gates/english.py` | the repository |
 | Hardening | release programs: FORTIFY_SOURCE=3, stack protector, CET, PIE, full RELRO, no executable stack | `tools/check_hardening.py` (release build, CI job `hardening`) | the repository |
@@ -109,7 +112,7 @@ anything under `research/` and `work/` that someone else produced.
 | Workflows | actionlint (syntax), zizmor (security), `tools/gates/workflows.py` (`statuses: write`, self-hosted runners, `github.event.*` in `run:`, actions that send text to an LLM service) | actionlint, zizmor | `.pre-commit-config.yaml` (`rev`) |
 | Hidden content | no zero-width, bidi, tag or other invisible characters, no HTML comments in agent-facing files (`AGENTS.md`, `CLAUDE.md`, skills, templates, `data/modeldb/`, bench prompts) | `tools/gates/hidden_chars.py` | the repository |
 | Agent configuration | a pull request changes `.mcp.json`, `.claude/`, `.cursor/`, `.vscode/`, hooks, workflows or instruction files only when the maintainer opens it | `tools/gates/agent_config.py` (CI job `agent-config`) | the repository |
-| Code owners | the instruction files, CI, gates, updater, release scripts and the reference backend stay with the maintainer in `.github/CODEOWNERS` | `tools/gates/codeowners.py` | the repository |
+| Code owners | the instruction files, CI, gates, updater, release scripts and `engine/core/` stay with the maintainer in `.github/CODEOWNERS` | `tools/gates/codeowners.py` | the repository |
 | Commit trailers | `Assisted-by: <agent>:<model>` form; no tool as `Co-Authored-By` or `Signed-off-by`, no `Claude-Session:`, no "Generated with" | `tools/gates/commit_trailers.py` (commit-msg hook, CI job `commits`) | the repository |
 | Pull request text | exactly one `AI use:` line (`none`, or the tool with an `Assisted-by:` line); the rights statement is plain text in the template | `tools/gates/pr_text.py` (CI job `pr-text`) | the repository |
 | Dependencies | every dependency is pinned (hash, SHA, exact tag) and listed with its licence in `docs/contribute/licenses.md` | `tools/gates/dependencies.py` | the repository |
@@ -185,10 +188,9 @@ Playbook with decision tree (backend exists, new backend, or not enough hardware
 human, and what the pull request must contain: [docs/contribute/optimize-for-your-hardware.md](docs/contribute/optimize-for-your-hardware.md).
 Hardware classes and their concept files: [docs/hardware/](docs/hardware/README.md).
 
-## GPU safety (reference backend)
+## Backend safety
 
-The megakernel waits on the CPU inside the kernel. Never call a blocking HIP function while it waits; a hung kernel
-triggers a GPU reset that takes the desktop with it. Waits pause the kernel after 100 ms (`TONA_MEGA_YIELD_MS`).
+Backend-specific safety rules (the HIP megakernel waits on the CPU inside the kernel): `engine/backends/<name>/AGENTS.md`.
 
 ## Contributing
 
@@ -199,7 +201,7 @@ triggers a GPU reset that takes the desktop with it. Waits pause the kernel afte
   changes. The release version is computed from these titles (`scripts/release-next.py`, `tools/gates/pr_title.py`).
   Commits inside a pull request may be free-form; they keep the trailer rules below.
 - One topic per PR, filled-in [PR template](.github/PULL_REQUEST_TEMPLATE.md): tests run, measurements before and
-  after, effect on the reference.
+  after, profiles affected.
 - **AI use is allowed.** You are responsible for every line and must be able to explain it without the tool. State
   the tools you used in the `AI use:` line of the PR description. No autonomous agents opening PRs or issues. No AI-written security
   reports without your own verification ([SECURITY.md](SECURITY.md)).
@@ -222,7 +224,7 @@ triggers a GPU reset that takes the desktop with it. Waits pause the kernel afte
 
 | Path | Content |
 |---|---|
-| `engine/` | engine: `model/` (GGUF, tokenizer), `server/` (API, generator), `backend/` (interface), `gpu/` (reference backend), `cpu/` |
+| `engine/` | engine: `base/` (environment, platform), `gguf/` (file format, quants, tokenizer), `models/<arch>/` (one module per model: hparams, oracle, chat format), `core/` (backend interface, memory, experts, speculation), `backends/<name>/` (hip, metal; `models/<arch>/` inside each), `server/` (API, generator), `apps/` (program mains), `testing/` (shared test helpers); tests next to their module (`<module>/tests/`) |
 | `docs/backends/blueprint.md`, `docs/backends/` | phases, gates and traps for a new GPU backend; one page per candidate (CUDA, other AMD, Metal, Vulkan) |
 | `engine/update/` | the updater of `tona`: signature check, download, install, switch ([docs/use/update.md](docs/use/update.md)); needs OpenSSL |
 | `installer/` | code of `tona setup`: hardware detection, recommendation, setup |

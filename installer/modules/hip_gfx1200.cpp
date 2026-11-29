@@ -1,4 +1,4 @@
-// Module of the reference backend: RX 9060 XT (gfx1200) with HIP, megakernel, experts in RAM for the CPU.
+// Module of the HIP backend: RX 9060 XT (gfx1200) with HIP, megakernel, experts in RAM for the CPU.
 // Speeds are the rates on the models' cards in the offer data (measured on the reference PC,
 // docs/backends/reference-platform.md), scaled to this machine by the bandwidth model of core/speed.h.
 #include <algorithm>
@@ -174,7 +174,7 @@ void check_cpu(const Hardware& h, std::vector<Note>& n) {
 class HipGfx1200 final : public Module {
 public:
     std::string name() const override { return "hip-gfx1200"; }
-    std::string title() const override { return "AMD RDNA4 gfx1200 (RX 9060 XT), HIP, reference backend"; }
+    std::string title() const override { return "AMD RDNA4 gfx1200 (RX 9060 XT), HIP"; }
 
     const Gpu* pick(const Hardware& h) const override {
         for (const Gpu& g : h.gpus)

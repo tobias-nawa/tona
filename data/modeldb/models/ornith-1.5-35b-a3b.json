@@ -108,7 +108,7 @@
       "fits": "yes",
       "basis": "measured",
       "variant": "Q4_K_M",
-      "notes": "reference platform: 154 expert slots per layer, 13.94 GB VRAM used by tona-server, 20.4 GB pinned host memory, KV int8 at 64K context 0.75 GB"
+      "notes": "RX 9060 XT profile: 154 expert slots per layer, 13.94 GB VRAM used by tona-server, 20.4 GB pinned host memory, KV int8 at 64K context 0.75 GB"
     },
     "pc-24gb": {
       "fits": "yes",

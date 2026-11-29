@@ -41,7 +41,7 @@ megakernel waits, stop processes by PID, own port (8662 is this repository's def
 - `TONA_DESKTOP_GUARD=off` only when the owner of the machine explicitly allows a run beside their work.
 - No VRAM-pressure tests (balloons, a second GPU program that fills VRAM) on the GPU that drives the desktop without a
   reserve and the owner's consent. (2026-11-15: such a test ended the desktop session.)
-- The desktop's VRAM grows with uptime and open programs (1.4 GB after a reboot, 2 to 3 GB later on the reference
+- The desktop's VRAM grows with uptime and open programs (1.4 GB after a reboot, 2 to 3 GB later on the RX 9060 XT machine
   machine) and long-context prefill depends on the expert slots that fit: write the desktop VRAM and the slot count of
   every server start into the measurement file.
 

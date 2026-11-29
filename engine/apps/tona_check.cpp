@@ -321,7 +321,7 @@ int run(int argc, char** argv) {
         return tona::check::mtp_check(*be, tok, mo, coder.hp().vocab);
     }
     auto be = tona::backend::registry::create(o.backend, model, co);
-    // Its own mapping: the reference backend unmaps the model file once the weights are on the GPU
+    // Its own mapping: the HIP backend unmaps the model file once the weights are on the GPU
     const auto ref_model = tona::load_model(o.model);
     const auto ref_oracle = tona::ref::make_oracle(*ref_model);
     tona::ref::Oracle& ref = *ref_oracle;

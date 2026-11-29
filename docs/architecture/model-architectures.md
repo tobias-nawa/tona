@@ -1,6 +1,6 @@
 # ADR: several model architectures in one engine (Coder, Ornith, Bolt)
 
-Accepted 2026-11-15 and built for the Coder, Ornith and Bolt on the HIP reference backend (status 2026-11-25, code read, not rerun).
+Accepted 2026-11-15 and built for the Coder, Ornith and Bolt on the HIP backend (status 2026-11-25, code read, not rerun).
 The plan and its tickets are in the git history of this page.
 
 | Part | State |

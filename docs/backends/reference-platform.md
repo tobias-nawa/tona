@@ -1,6 +1,6 @@
-# Reference platform
+# AMD RX 9060 XT profile (hip-gfx1200)
 
-The machine the reference backend exploits. "Measured" numbers come from `research/measurements/` (file in the source
+The machine the HIP backend is tuned on. "Measured" numbers come from `research/measurements/` (file in the source
 column).
 
 | | | Source |

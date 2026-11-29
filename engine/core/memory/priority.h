@@ -1,6 +1,6 @@
 // TONA_PRIORITY: the user's answer to "who goes first when memory is short" (work, balanced, tona; alias speed),
 // written by the installer and by `tona config set priority`. Read by the Metal backend's reserve and by the
-// reference backend's unified KvPool, VRAM reserve, elastic governor, and preemption quantum.
+// HIP backend's unified KvPool, VRAM reserve, elastic governor, and preemption quantum.
 #pragma once
 
 #include <algorithm>
@@ -38,7 +38,7 @@ inline const char* priority_name(Priority p) {
     return "balanced";
 }
 
-// Balanced preserves reference platform defaults bit for bit (1024 MiB VRAM reserve, 8 GB RAM stash reserve, 5 s
+// Balanced preserves the RX 9060 XT profile defaults bit for bit (1024 MiB VRAM reserve, 8 GB RAM stash reserve, 5 s
 // preemption quantum, 30 s elastic grow calm wait; research/44-memory-priority.md).
 struct PriorityPolicy {
     Priority mode = Priority::Balanced;

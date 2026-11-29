@@ -12,7 +12,7 @@ namespace tona::gpu {
 
 namespace {
 
-// PCIe 5.0 x16: the link of the reference platform, where the 15 us of the planner were tuned (the result is flat
+// PCIe 5.0 x16: the link of the RX 9060 XT profile, where the 15 us of the planner were tuned (the result is flat
 // between 8 and 25 us, research/measurements/2026-10-24-misses.md) and where the GPU-direct reads reach the link rate
 // (55.7 GB/s H2D, research/measurements/2026-10-22-micro.md; 43 to 61 GB/s in the expert step,
 // 2026-11-16-expert-bandwidth.md)

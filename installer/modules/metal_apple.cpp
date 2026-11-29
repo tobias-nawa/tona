@@ -131,7 +131,7 @@ public:
         s.seqs = 1;          // the one setup measured on the Mac (limits() below holds what the pages offer)
         s.ctx = 32768;       // the context of every server measurement on the Mac
         s.ctx_auto = false;  // "auto" has no Mac plan: the measured size stays
-        s.oea = false;       // shared experts of parallel conversations: reference backend only
+        s.oea = false;       // shared experts of parallel conversations: HIP backend only
         s.prompt_cache_gb = h.disk_free > 150 * GB ? 16 : 4;
         return s;
     }

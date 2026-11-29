@@ -83,7 +83,7 @@ worktree without credentials.
 - Nothing foreign: no copied code, no new dependency without an accepted issue, no hidden characters, nothing that
   executes at build or test time that the topic does not need.
 - Instruction files in the diff (`AGENTS.md`, skills, MCP, hook and editor configs): maintainer only; read the raw bytes.
-- Shared code: before/after on the reference with spread; tokens identical or the quality check done.
+- Shared code: before/after on each affected profile with spread; tokens identical or the quality check done.
 - `AI use:` and `Assisted-by:` are provenance, not a verdict.
 
 ### GPU check for a pull request from someone else

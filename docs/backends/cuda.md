@@ -17,7 +17,7 @@ Classes: [pc-12gb-vram.md](../hardware/pc-12gb-vram.md), [pc-16gb-vram.md](../ha
 | Numbers on the 3060 | 22.9 tok/s (`-ncmoe 25`), 35B-A3B IQ3_XXS; see [pc-12gb-vram.md](../hardware/pc-12gb-vram.md) | [V] |
 | llama.cpp CUDA backend | the yardstick: CUDA graphs for decode, `mmq` integer kernels, flash attention, tensor-core paths. MIT: kernels may be adapted with an origin note | [K] |
 
-## What transfers from the reference
+## What transfers from the HIP backend
 
 | Reference technique | On CUDA | Notes |
 |---|---|---|
@@ -26,12 +26,12 @@ Classes: [pc-12gb-vram.md](../hardware/pc-12gb-vram.md), [pc-16gb-vram.md](../ha
 | Expert pinning, slots in VRAM, AVX-512 CPU path | yes, shared logic in `engine/core/memory/budget.h` | PCIe 4.0 x8 on 4060 Ti and 5060 Ti 16 GB (about 14 GB/s usable [K]) makes streaming the bottleneck |
 | WMMA f16 / bf16 | `nvcuda::wmma` or `mma.sync` (PTX), Ampere and later | |
 | int8 matrix units | `mma.sync` s8, Ampere and later | candidate for 8-bit prefill |
-| FP8 | Ada and later (e4m3, e5m2 `mma`), Hopper wgmma | the reference's fp8 GEMM maps to Ada and Blackwell; none on Ampere |
+| FP8 | Ada and later (e4m3, e5m2 `mma`), Hopper wgmma | the HIP backend's fp8 GEMM maps to Ada and Blackwell; none on Ampere |
 | FP4 / NVFP4 | Blackwell only | possible lossy requantization target |
 | Int4 matrix path (reference: 341 TOPS on gfx1200) | not a general CUDA path | check in phase 0 |
 | Launch cost 2.1 us per kernel | CUDA graphs cut it; measure | llama.cpp uses them for decode |
 
-The reference's int8/fp8 choices (`k_wide`, int8 dense path) follow RDNA4 throughput ratios; derive yours from the phase 0
+The HIP backend's int8/fp8 choices (`k_wide`, int8 dense path) follow RDNA4 throughput ratios; derive yours from the phase 0
 compute peaks.
 
 ## Watchdog and timeouts
@@ -43,7 +43,7 @@ compute peaks.
   with a display and none without [S]. Whether Wayland triggers it with current drivers is **unchecked**; phase 0 queries
   the attribute and runs a throwaway long kernel only after warning the user.
 - **Linux, headless or compute-only GPU:** no limit reported [S]; the engine's wait cap still applies.
-- Design: a wait cap and pause like the reference (kernel ends voluntarily, host restarts from the step), or short launches
+- Design: a wait cap and pause like the HIP backend (kernel ends voluntarily, host restarts from the step), or short launches
   in a CUDA graph; decide from the measured limit.
 
 ## Open questions

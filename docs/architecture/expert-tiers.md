@@ -16,7 +16,7 @@ go. Status 2026-11-25 (code read, not rerun); **estimate** and **unchecked** mar
 
 The Coder (IQ1_M: 48 layers x 256 experts of 2.05 MB, 25.15 GB) keeps experts in a per-layer VRAM slot cache (about 84 of 256
 slots, LRU/ClassLRU, seeded from the profile), a pinned RAM stage (`Mega::pin_experts`) and the model file (page cache and SSD,
-read in place by the CPU). `budget.h` pins "all or none". Decode on the reference PC before the 9950X
+read in place by the CPU). `budget.h` pins "all or none". Decode on the RX 9060 XT PC before the 9950X
 (`research/measurements/2026-11-16-pc-dm-vs-coder.md`, short code / long decode): 64 GB class 109 / 77 tok/s, 32 GB class (26 GB
 budget) 63 / 42, 16 GB class (10 GB budget) 10 / 14.
 

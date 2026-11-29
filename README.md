@@ -49,14 +49,14 @@ Tona speaks the OpenAI and the Anthropic API on `http://127.0.0.1:8662`, so othe
 | Ornith 1.5 35B-A3B (Q4_K_M) | coding, Rust | 117 / 66 tok/s |
 | Nemotron 3.5 Bolt 74B-A9B (2-bit) | knowledge and research | 41 / 37 tok/s |
 
-Measured on the reference PC ([BENCHMARKS.md](BENCHMARKS.md)). Models come from Hugging Face and keep their own
+Measured on the RX 9060 XT PC ([BENCHMARKS.md](BENCHMARKS.md)). Models come from Hugging Face and keep their own
 licences. **Coming:** documents and images, speech to text, text to speech, image generation.
 
 ## Hardware
 
 | Platform | Status |
 |---|---|
-| AMD RX 9060 XT (gfx1200), Linux | supported, the reference ([numbers](docs/backends/reference-platform.md)) |
+| AMD RX 9060 XT (gfx1200), Linux | supported, tier 1 ([numbers](docs/backends/reference-platform.md)) |
 | Apple silicon, macOS 15+ | experimental ([docs/use/macos.md](docs/use/macos.md)) |
 | Windows 11 (MSVC) | early dev, engine and tona client build, no GPU backend yet ([docs/use/windows.md](docs/use/windows.md)) |
 | NVIDIA (CUDA, Linux and Windows) | early dev, blueprint ready ([docs/backends/cuda.md](docs/backends/cuda.md)) |

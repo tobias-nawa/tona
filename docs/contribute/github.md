@@ -12,7 +12,7 @@ What protects the repository on GitHub and what to check by hand.
 | `.github/workflows/scorecard.yml` | OpenSSF Scorecard (SARIF, public score) |
 | `.github/workflows/release.yml` | tag `v*`: builds, attests, creates a **draft**; no secrets ([docs/maintain/release.md](../maintain/release.md)) |
 | `.github/dependabot.yml` | weekly grouped updates for `github-actions`, `pip`, `pre-commit`, 7-day cooldown |
-| `.github/CODEOWNERS` | maintainer owns instruction files, CI, gates, updater, release scripts, reference backend; a backend owner owns the folder but not its `AGENTS.md` |
+| `.github/CODEOWNERS` | maintainer owns instruction files, CI, gates, updater, release scripts, `engine/core/`; a backend owner owns the folder but not its `AGENTS.md` |
 | `SECURITY.md` | private reporting first, e-mail second; latest release only; reply within 7 days |
 | `scripts/github-setup.sh` | settings that exist only in the API |
 

@@ -100,7 +100,7 @@ conversation). Without it a backend may round wide passes differently; quality i
 3. **Tasks:** `scripts/bench-effort.py medium` (23 tasks; finds gross failures only, the reference varies by 1-2 of 46).
 4. **Speed:** `scripts/bench-set.py` (one conversation) and `scripts/bench-parallel.py URL 2`, several runs, alternating
    with the comparison version; name every rate (decode or prefill).
-5. **Reference unchanged:** `bench-set` on the reference before and after any shared change: same tokens, speed within
+5. **Tier-1 backends unchanged:** `bench-set` on each affected profile before and after any shared change: same tokens, speed within
    spread.
 
 `tona-server`, `tona-gen` (greedy generation) and `tona-check` (any backend against `cpu/ref_*.cpp`) select through the
@@ -111,9 +111,9 @@ registry; `tona-hip-gen` and the other `tona-hip-*` tools run the HIP backend on
 Evidence (goldens, quality check, benchmarks) is per model: a pull request names the model(s) it measured, the rest are
 "not measured" and can be taken over in the issue.
 
-- **Tier 1, reference:** maintainers own the hardware; release-blocking; all gates, goldens and benchmarks per change.
+- **Tier 1:** maintainers own the hardware; release-blocking; all gates, goldens and benchmarks per change.
 - **Tier 2, maintained:** a named maintainer with the hardware; CI on their hardware or a runner they provide; checks
-  pass. A regression blocks that backend's release notes, not the reference.
+  pass. A regression blocks that backend's release notes, not tier 1.
 - **Tier 3, experimental:** a named maintainer and docs, no CI, no guarantee; off by default (build option); removed
   without a maintainer.
 

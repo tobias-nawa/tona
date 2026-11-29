@@ -14,7 +14,7 @@ To run the engine: Linux with the amdgpu driver, access to `/dev/kfd` (group `re
   (`libssl-dev` on Debian and Ubuntu, `openssl-devel` on Fedora),
 - about 12 GB of free disk space for the ROCm toolchain (`just lint` needs it for clang-tidy).
 
-Without the reference GPU run `scripts/setup.sh --no-gpu`: same toolchain and gate tools, no step that needs the device.
+Without a supported GPU run `scripts/setup.sh --no-gpu`: same toolchain and gate tools, no step that needs the device.
 macOS: [macos.md](../use/macos.md).
 
 ## First build

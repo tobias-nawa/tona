@@ -22,9 +22,11 @@ ninja -C work/build/mtl tona-check tona-server
 - The kernels (`kernels/all.metal` and what it includes) are compiled at build time into `tona.metallib` next to the
   programs. That needs the Metal toolchain: `xcodebuild -downloadComponent MetalToolchain`. Releases ship only the
   prebuilt library.
-- Development only: `TONA_METAL_SOURCES=engine/backend/metal/kernels` compiles the kernel sources at start instead.
+- Development only: `TONA_METAL_SOURCES=engine/backends/metal/kernels` compiles the kernel sources at start instead.
   Never compare speeds of two builds while this is set: both read the same sources, whatever their binary
   (`research/measurements/2026-11-11-mac-densek.md`, the invalid first A/B).
+- Registry: the backend's entry is `register.mm` (`tona::metal::register_backend()`), called by the generated
+  `register_builtin()`.
 - Host tests without GPU and model: `ctest -L unit` (includes `metal_host`).
 
 ## Safety
@@ -103,7 +105,7 @@ but its own count matched held-out prompts better (85.2 against 75.6 % of uses i
    after the prefill against the width-1 run. A GEMM output row is reduced over K alone, never across the tokens of a
    tile; keep it that way (docs/use/prompt-cache.md).
 4. MTP head (`--mtp MTP.gguf`, `runner_mtp.mm`, `pass_mtp.mm`): `tona-check ... --mtp MTP.gguf --golden FILE`
-   against a golden file of the reference (`--dump` on the PC, same models and prompt). The MTP pass reuses the layer
+   against a golden file of the HIP backend (`--dump` on a `hip-gfx1200` machine, same models and prompt). The MTP pass reuses the layer
    encoders with the head's own layer and QSA buffers (the last slot of each SeqState, never stashed); keep those
    encoders free of `m_.layers()`.
 5. Kernels and their parameter structs: `kernels/params.h` is the one definition for both sides; change it, never a
@@ -111,6 +113,6 @@ but its own count matched held-out prompts better (85.2 against 75.6 % of uses i
 
 ## Do not
 
-- change shared code (`model/`, `server/`, `cpu/`, `backend/`) without a before/after on the reference;
+- change shared code (`core/`, `models/`, `cpu/`, `gguf/`, `base/`, `server/`) without a before/after on the affected profiles;
 - copy third-party code without license check and origin note;
 - name the programs that ran on the machine in measurement files (background load as sums only).

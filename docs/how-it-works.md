@@ -9,7 +9,7 @@ hits: [prompt-cache.md](use/prompt-cache.md).
 - Own HIP kernels in C++23, no ggml at run time; GGUF files; llama.cpp is the oracle for parity tests.
 - One model module (`engine/models/`), kernel unit (`engine/backends/hip/models/`) and CPU oracle (`engine/models/<arch>/ref/`) per
   architecture; any other `general.architecture` is rejected at load ([model-architectures.md](architecture/model-architectures.md)).
-- The reference backend `hip-gfx1200` (megakernel) serves all three models; Metal serves the Coder only and is
+- The HIP backend `hip-gfx1200` (megakernel) serves all three models; Metal serves the Coder only and is
   experimental ([macos.md](use/macos.md)). `tona-server --list-backends` prints the matrix.
 - Experts live in VRAM slots and pinned RAM; the CPU computes misses with AVX-512. A persistent megakernel computes
   decode, WMMA GEMMs compute prefill. Prompt cache over VRAM, RAM and SSD.
