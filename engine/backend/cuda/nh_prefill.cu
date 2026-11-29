@@ -97,6 +97,7 @@ NhPrefillEngine::NhPrefillEngine(const NemotronHMoeModel& m, const NhWeights& w,
                                  cudaStream_t st)
     : w_(w), h_(m.hp()), chunk_size_(chunk_size), max_ctx_(max_ctx) {
     if (!lt_.available() || chunk_size_ <= 0) return;
+    lt_.set_canon_m(chunk_size_);
     fp16_acc_ = (env::integer("TONA_CUDA_PREFILL_FP16_ACC", 0) != 0);
     mamba_idx_map_.assign(h_.n_layer, 0);
     attn_idx_map_.assign(h_.n_layer, 0);
@@ -160,14 +161,15 @@ NhPrefillEngine::~NhPrefillEngine() {
     }
 }
 
-void NhPrefillEngine::gemm_raw(const RawMat& rm, const __half* x_f16, float* y_f32, int m_tok, cudaStream_t st) {
+void NhPrefillEngine::gemm_raw(const RawMat& rm, const __half* x_f16, float* y_f32, int m_tok, cudaStream_t st,
+                               int canon_m) {
     const __half* w16 = m_.w_f16;
     if (rm.type == 1) {
         w16 = reinterpret_cast<const __half*>(rm.ptr);
     } else {
         kern::launch_dequant_to_f16({rm.type, rm.ptr, m_.w_f16, rm.row_bytes, rm.out_rows, rm.k}, st);
     }
-    lt_.gemm_nt(x_f16, w16, y_f32, {m_tok, rm.out_rows, rm.k, fp16_acc_}, st);
+    lt_.gemm_nt(x_f16, w16, y_f32, {m_tok, rm.out_rows, rm.k, fp16_acc_, -1, canon_m}, st);
 }
 
 void NhPrefillEngine::gemm_mat(const DevMat& mat, const __half* x_f16, float* y_f32, int m_tok, cudaStream_t st) {

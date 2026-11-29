@@ -21,13 +21,13 @@ constexpr int kLtWsSlices = 4;
 
 // A prompt cut at another token must leave the same state (docs/use/prompt-cache.md), so a row must be summed in the
 // same order whatever M is. cuBLASLt breaks that in two ways (measured with the cut check of tona-check,
-// research/measurements/2026-11-29-cuda-spark-unified.md), and the plan avoids both:
-//  - the heuristic picks another tiling for every M: shapes below kLtCanonM reuse the algorithm chosen for M =
-//  kLtCanonM;
-//  - thin shapes (N <= 64, DeltaNet beta and alpha) change their sum order with M even with one algorithm: they run
-//    a kernel with one fixed order (kernels/gemm_rows.h).
-// TONA_CUDA_LT_CANON=0 gives every shape its own heuristic choice again.
-constexpr int kLtCanonM = 2048;
+// research/measurements/2026-11-29-cuda-spark-unified.md). TONA_CUDA_LT_CANON selects what the plan does about it:
+//  0: nothing, every shape takes the heuristic's algorithm;
+//  1 (default): dense GEMMs below the prefill chunk reuse the algorithm of M = chunk (set_canon_m), and thin shapes
+//     (N <= 64, DeltaNet beta and alpha) run a kernel with one fixed order (kernels/gemm_rows.h); free in speed;
+//  2: also the experts' GEMMs (M = tokens routed to one expert) use the algorithm of M = kLtExpertCanonM. Below that
+//     M the order still changed with M (measured), and it costs prefill speed (Coder about -21 %).
+constexpr int kLtExpertCanonM = 512;
 
 struct LtAlgo {
     uint64_t data[8];
@@ -45,8 +45,11 @@ struct LtShapeKey {
     int m;
     int n;
     int k;
-    int flags;  // bit 0: fp16_acc, bit 1: sliced workspace
-    bool operator==(const LtShapeKey& o) const { return m == o.m && n == o.n && k == o.k && flags == o.flags; }
+    int flags;      // bit 0: fp16_acc, bit 1: sliced workspace
+    int canon = 0;  // GemmShape::canon_m
+    bool operator==(const LtShapeKey& o) const {
+        return m == o.m && n == o.n && k == o.k && flags == o.flags && canon == o.canon;
+    }
 };
 
 struct LtShapeHash {
@@ -54,7 +57,7 @@ struct LtShapeHash {
         size_t h = static_cast<size_t>(s.m) * 2654435761ull;
         h ^= static_cast<size_t>(s.n) * 2246822519ull + (h << 6) + (h >> 2);
         h ^= static_cast<size_t>(s.k) * 3266489917ull + (h << 6) + (h >> 2);
-        h ^= static_cast<size_t>(s.flags) * 668265263ull;
+        h ^= static_cast<size_t>(s.flags) * 668265263ull + static_cast<size_t>(s.canon) * 374761393ull;
         return h;
     }
 };
@@ -73,6 +76,8 @@ struct GemmShape {
     int k = 0;
     bool fp16_acc = false;
     int ws_slice = -1;  // -1: full 32 MiB workspace; 0..3: disjoint 8 MiB slice for concurrent streams
+    int canon_m =
+        0;  // 0: the algorithm of the prefill chunk below the chunk size; > 0: the algorithm of M = canon_m for every M
 };
 
 class CublasLt {
@@ -109,6 +114,8 @@ public:
     CublasLt& operator=(const CublasLt&) = delete;
 
     bool available() const { return handle_ != nullptr; }
+    // The largest M the prefill uses (its chunk size); call before the first gemm_nt
+    void set_canon_m(int m) { canon_m_ = m; }
     size_t workspace_bytes() const { return ws_.bytes(); }
 
     // Row-major C[M, N] = A[M, K] * B[N, K]^T (A, B are __half; C is float when !fp16_acc, __half when fp16_acc).
@@ -129,8 +136,7 @@ public:
         void* ws_ptr = sliced ? (ws_.as<uint8_t>() + static_cast<size_t>(sh.ws_slice) * slice_b) : ws_.raw();
         const size_t ws_len = sliced ? slice_b : ws_.bytes();
 
-        const LtShapeKey key{sh.m, sh.n, sh.k, (sh.fp16_acc ? 1 : 0) | (sliced ? 2 : 0)};
-        const LtPlan& pl = get_plan(key, ws_len);
+        const LtPlan& pl = get_plan(shape_key(sh, sliced), ws_len);
         const float af = 1.0f;
         const float bf = 0.0f;
         const __half ah = __float2half(1.0f);
@@ -144,6 +150,12 @@ public:
     }
 
 private:
+    // canon < 0: this shape keeps the heuristic's algorithm (experts' GEMMs unless TONA_CUDA_LT_CANON=2)
+    LtShapeKey shape_key(const GemmShape& sh, bool sliced) const {
+        const int canon = (sh.canon_m > 0 && !experts_canon_) ? -1 : sh.canon_m;
+        return {sh.m, sh.n, sh.k, (sh.fp16_acc ? 1 : 0) | (sliced ? 2 : 0), canon};
+    }
+
     const LtPlan& get_plan(const LtShapeKey& key, size_t max_ws) {
         auto it = cache_.find(key);
         if (it != cache_.end()) return it->second;
@@ -181,7 +193,7 @@ private:
         return cache_.emplace(key, pl).first->second;
     }
 
-    // One algorithm per plan: the one of M = kLtCanonM when M is below it and the algorithm fits, else the heuristic's
+    // One algorithm per plan: the one of M = canon_m_ when M is below it and the algorithm fits, else the heuristic's
     bool pick_algo(LtPlan& pl, const LtShapeKey& key, size_t max_ws) {
         void* pref = nullptr;
         constexpr int kPrefMaxWs = 1;
@@ -193,8 +205,9 @@ private:
         pref_destroy_(pref);
         if (rc != 0 || found == 0) return false;
         pl.algo = heur.algo;
-        if (!canon_ || !check_ || key.m >= kLtCanonM) return true;
-        const LtAlgo canon = get_plan({kLtCanonM, key.n, key.k, key.flags}, max_ws).algo;
+        const int cm = key.canon > 0 ? key.canon : canon_m_;
+        if (!canon_ || !check_ || key.canon < 0 || (key.canon == 0 && key.m >= cm) || key.m == cm) return true;
+        const LtAlgo canon = get_plan({cm, key.n, key.k, key.flags, key.canon}, max_ws).algo;
         LtHeuristic res{};
         if (check_(handle_, pl.desc, pl.la, pl.lb, pl.lc, pl.lc, &canon, &res) == 0 && res.state == 0 &&
             res.workspace_size <= max_ws)
@@ -226,7 +239,9 @@ private:
     void* lib_ = nullptr;
     void* handle_ = nullptr;
     DevBuf ws_;
+    int canon_m_ = 2048;
     bool canon_ = env::integer("TONA_CUDA_LT_CANON", 1) != 0;
+    bool experts_canon_ = env::integer("TONA_CUDA_LT_CANON", 1) >= 2;
     std::unordered_map<LtShapeKey, LtPlan, LtShapeHash> cache_;
 
     int (*create_)(void**) = nullptr;

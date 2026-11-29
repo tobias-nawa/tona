@@ -24,10 +24,10 @@ void PrefillEngine::run_one_expert(const DevMoe& moe, const ExpPtrs& ep, const E
     const int32_t* tidx = m_.all_idx + bk.offset;
     const float* tw = m_.all_w + bk.offset;
     kern::k_moe_gather_f16<<<dim3((d + 255) / 256, nt), 256, 0, st>>>(m_.xn_f16, tidx, m_.a_f16, d, nt);
-    gemm_raw({moe.gate_exps.type, ep.g, moe.gate_exps.row_bytes, eff, d}, m_.a_f16, m_.y0, nt, st);
-    gemm_raw({moe.up_exps.type, ep.u, moe.up_exps.row_bytes, eff, d}, m_.a_f16, m_.y1, nt, st);
+    gemm_raw({moe.gate_exps.type, ep.g, moe.gate_exps.row_bytes, eff, d}, m_.a_f16, m_.y0, nt, st, kLtExpertCanonM);
+    gemm_raw({moe.up_exps.type, ep.u, moe.up_exps.row_bytes, eff, d}, m_.a_f16, m_.y1, nt, st, kLtExpertCanonM);
     kern::k_silu_mul_to_f16<<<(nt * eff + 255) / 256, 256, 0, st>>>(m_.y0, m_.y1, m_.a_f16, nt * eff);
-    gemm_raw({moe.down_exps.type, ep.d, moe.down_exps.row_bytes, d, eff}, m_.a_f16, m_.y0, nt, st);
+    gemm_raw({moe.down_exps.type, ep.d, moe.down_exps.row_bytes, d, eff}, m_.a_f16, m_.y0, nt, st, kLtExpertCanonM);
     kern::k_moe_scatter_add<<<dim3((d + 255) / 256, nt), 256, 0, st>>>(m_.y0, tidx, tw, m_.moe_acc, d, nt);
 }
 
@@ -49,12 +49,12 @@ void PrefillEngine::run_one_expert_slice(const DevMoe& moe, const ExpPtrs& ep, c
 
     kern::k_moe_gather_f16<<<dim3((d + 255) / 256, nt), 256, 0, st>>>(m_.xn_f16, tidx, af, d, nt);
     kern::launch_dequant_to_f16({moe.gate_exps.type, ep.g, wf, moe.gate_exps.row_bytes, eff, d}, st);
-    lt_.gemm_nt(af, wf, y0, {nt, eff, d, false, sidx}, st);
+    lt_.gemm_nt(af, wf, y0, {nt, eff, d, false, sidx, kLtExpertCanonM}, st);
     kern::launch_dequant_to_f16({moe.up_exps.type, ep.u, wf, moe.up_exps.row_bytes, eff, d}, st);
-    lt_.gemm_nt(af, wf, y1, {nt, eff, d, false, sidx}, st);
+    lt_.gemm_nt(af, wf, y1, {nt, eff, d, false, sidx, kLtExpertCanonM}, st);
     kern::k_silu_mul_to_f16<<<(nt * eff + 255) / 256, 256, 0, st>>>(y0, y1, af, nt * eff);
     kern::launch_dequant_to_f16({moe.down_exps.type, ep.d, wf, moe.down_exps.row_bytes, d, eff}, st);
-    lt_.gemm_nt(af, wf, y0, {nt, d, eff, false, sidx}, st);
+    lt_.gemm_nt(af, wf, y0, {nt, d, eff, false, sidx, kLtExpertCanonM}, st);
     kern::k_moe_scatter_add_atomic<<<dim3((d + 255) / 256, nt), 256, 0, st>>>(y0, tidx, tw, m_.moe_acc, d, nt);
 }
 

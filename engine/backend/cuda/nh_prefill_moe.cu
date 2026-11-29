@@ -39,9 +39,9 @@ void NhPrefillEngine::run_one_expert(const NhDevMoe& dm, const ExpPtrs& ep, cons
     const int32_t* tidx = m_.all_idx + bk.offset;
     const float* tw = m_.all_w + bk.offset;
     kern::k_moe_gather_f16<<<dim3((lat + 255) / 256, nt), 256, 0, st>>>(m_.xl16, tidx, m_.a_f16, lat, nt);
-    gemm_raw({dm.up_exps.type, ep.u, dm.up_exps.row_bytes, eff, lat}, m_.a_f16, m_.y0, nt, st);
+    gemm_raw({dm.up_exps.type, ep.u, dm.up_exps.row_bytes, eff, lat}, m_.a_f16, m_.y0, nt, st, kLtExpertCanonM);
     kern::k_relu_sq_to_f16<<<(nt * eff + 255) / 256, 256, 0, st>>>(m_.y0, m_.a_f16, nt * eff);
-    gemm_raw({dm.down_exps.type, ep.d, dm.down_exps.row_bytes, lat, eff}, m_.a_f16, m_.y0, nt, st);
+    gemm_raw({dm.down_exps.type, ep.d, dm.down_exps.row_bytes, lat, eff}, m_.a_f16, m_.y0, nt, st, kLtExpertCanonM);
     kern::k_moe_scatter_add<<<dim3((lat + 255) / 256, nt), 256, 0, st>>>(m_.y0, tidx, tw, m_.moe_acc, lat, nt);
 }
 
@@ -125,13 +125,13 @@ void NhPrefillEngine::run_one_expert_slice(const NhDevMoe& dm, const ExpJob& job
     if (dm.up_exps.type != 1) {
         kern::launch_dequant_to_f16({dm.up_exps.type, job.ep.u, w_s, dm.up_exps.row_bytes, eff, lat}, wst);
     }
-    lt_.gemm_nt_stream(a_s, uw16, y_s, {nt, eff, lat, false}, s_idx, wst);
+    lt_.gemm_nt_stream(a_s, uw16, y_s, {nt, eff, lat, false, -1, kLtExpertCanonM}, s_idx, wst);
     kern::k_relu_sq_to_f16<<<(nt * eff + 255) / 256, 256, 0, wst>>>(y_s, a_s, nt * eff);
     const __half* dw16 = (dm.down_exps.type == 1) ? reinterpret_cast<const __half*>(job.ep.d) : w_s;
     if (dm.down_exps.type != 1) {
         kern::launch_dequant_to_f16({dm.down_exps.type, job.ep.d, w_s, dm.down_exps.row_bytes, lat, eff}, wst);
     }
-    lt_.gemm_nt_stream(a_s, dw16, y_s, {nt, lat, eff, false}, s_idx, wst);
+    lt_.gemm_nt_stream(a_s, dw16, y_s, {nt, lat, eff, false, -1, kLtExpertCanonM}, s_idx, wst);
     kern::k_moe_scatter_add_atomic<<<dim3((lat + 255) / 256, nt), 256, 0, wst>>>(y_s, tidx, tw, m_.moe_acc, lat, nt);
 }
 
