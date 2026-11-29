@@ -1,0 +1,242 @@
+// CUDA path of the Qwen3 embedder: weights stay Q8_0 in device memory, a batch of sequences is one forward pass over
+// all its tokens (prefill only, no KV cache beyond the pass). Kernels: gemm.cuh, ops.cuh, attn.cuh.
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <format>
+#include <map>
+
+#include "model/quant.h"
+#include "models/qwen3_embed/cuda/attn.cuh"
+#include "models/qwen3_embed/cuda/gemm.cuh"
+#include "models/qwen3_embed/cuda/ops.cuh"
+#include "models/qwen3_embed/embedder.h"
+#include "models/qwen3_embed/q8.h"
+
+namespace tona::qwen3_embed {
+
+namespace {
+
+using namespace cu;
+
+// Tokens of one pass; sequences are never split, so every sequence (at most kMaxSeqTokens) fits
+constexpr int kPassTokens = 16384;
+static_assert(kPassTokens % kBM == 0 && kPassTokens >= kMaxSeqTokens);
+
+struct DevMat {
+    Buf<int8_t> q;
+    Buf<float> d;
+    int n = 0, k = 0;
+};
+
+struct DevLayer {
+    Buf<float> attn_norm, ffn_norm, q_norm, k_norm;
+    DevMat q, k, v, o, gate, up, down;
+};
+
+DevMat upload_matrix(const TensorInfo& t) {
+    DevMat m;
+    m.k = (int)t.dims[0], m.n = (int)t.dims[1];
+    m.q.alloc((size_t)m.n * m.k);
+    m.d.alloc((size_t)m.n * m.k / kBlock);
+    constexpr int kRows = 256;  // repack in pieces: the host copy stays small
+    Q8Rows tmp;
+    for (int r = 0; r < m.n; r += kRows) {
+        const int n = std::min(kRows, m.n - r);
+        unpack_q8_0(t, r, n, tmp);
+        m.q.upload(tmp.q.data(), tmp.q.size(), (size_t)r * m.k);
+        m.d.upload(tmp.d.data(), tmp.d.size(), (size_t)r * m.k / kBlock);
+    }
+    return m;
+}
+
+Buf<float> upload_f32(T t) {
+    Buf<float> b(t->elements());
+    b.upload(reinterpret_cast<const float*>(t->data), t->elements());
+    return b;
+}
+
+// Activation and scratch buffers of one pass
+struct Work {
+    Buf<float> h, q, k, v, o, g, u, out;
+    Buf<int8_t> aq;
+    Buf<float> ad;
+    Buf<int32_t> ids, pos, seq0, last;
+    void alloc(const Dims& dm) {
+        const size_t n = kPassTokens;
+        h.alloc(n * dm.d), q.alloc(n * dm.q_dim()), k.alloc(n * dm.kv_dim()), v.alloc(n * dm.kv_dim());
+        o.alloc(n * dm.q_dim()), g.alloc(n * dm.ff), u.alloc(n * dm.ff), out.alloc(n * dm.d);
+        const size_t kmax = std::max({(size_t)dm.d, (size_t)dm.q_dim(), (size_t)dm.ff});
+        aq.alloc(n * kmax), ad.alloc(n * kmax / kBlock);
+        ids.alloc(n), pos.alloc(n), seq0.alloc(n), last.alloc(n);
+    }
+};
+
+void mm(const Work& w, const DevMat& m, float* out, int tokens, bool acc) {
+    GemmArgs g{w.aq.get(), m.q.get(), w.ad.get(), m.d.get(), out, tokens, m.n, m.k, acc ? 1 : 0};
+    launch_gemm(g, nullptr);
+}
+
+int blocks_for_warps(int warps) { return (warps + 7) / 8; }
+
+// TONA_EMBED_PROF=1: device time per kind of kernel, printed after every embed() call. Events between the kernels; the
+// kernels run back to back, so the gap before an event is the time of the kernel launched since the last one.
+class Prof {
+public:
+    Prof() : on_(std::getenv("TONA_EMBED_PROF") != nullptr) {}
+    void tick(const char* name) {
+        if (!on_) return;
+        cudaEvent_t e;
+        TONA_CK(cudaEventCreate(&e));
+        TONA_CK(cudaEventRecord(e));
+        marks_.emplace_back(name, e);
+    }
+    void report() {
+        if (!on_ || marks_.empty()) return;
+        TONA_CK(cudaEventSynchronize(marks_.back().second));
+        std::map<std::string, float> ms;
+        for (size_t i = 1; i < marks_.size(); i++) {
+            float t = 0;
+            TONA_CK(cudaEventElapsedTime(&t, marks_[i - 1].second, marks_[i].second));
+            ms[marks_[i].first] += t;
+        }
+        for (auto& [n, e] : marks_) cudaEventDestroy(e);
+        marks_.clear();
+        for (const auto& [n, t] : ms) fprintf(stderr, "prof %-12s %9.2f ms\n", n.c_str(), t);
+    }
+
+private:
+    bool on_;
+    std::vector<std::pair<std::string, cudaEvent_t>> marks_;
+};
+
+class CudaEmbedder final : public Embedder {
+public:
+    CudaEmbedder(const Model& m, int device) : m_(m), dm_(m.dims()) {
+        int n = 0;
+        if (cudaGetDeviceCount(&n) != cudaSuccess || n == 0) throw std::runtime_error("no CUDA device");
+        TONA_CK(cudaSetDevice(device));
+        cudaDeviceProp p{};
+        TONA_CK(cudaGetDeviceProperties(&p, device));
+        name_ = std::format("cuda-sm{}{}", p.major, p.minor);
+        if (dm_.head_dim != kAttnHeadDim) throw std::runtime_error("the CUDA path needs head_dim 128");
+        if (dm_.d > 4096 || dm_.d % 128 || dm_.q_dim() % 128 || dm_.ff % 128 || dm_.kv_dim() % 64)
+            throw std::runtime_error("the CUDA path needs d <= 4096 and widths that are multiples of 128");
+        const RopeTable rt = make_rope_table((int)dm_.head_dim, dm_.rope_base, kMaxSeqTokens);
+        cos_.alloc(rt.cos.size()), sin_.alloc(rt.sin.size());
+        cos_.upload(rt.cos.data(), rt.cos.size()), sin_.upload(rt.sin.data(), rt.sin.size());
+        emb_ = upload_matrix(*m.tok_embd());
+        out_norm_ = upload_f32(m.out_norm());
+        for (const Layer& L : m.layers()) {
+            DevLayer d;
+            d.attn_norm = upload_f32(L.attn_norm), d.ffn_norm = upload_f32(L.ffn_norm);
+            d.q_norm = upload_f32(L.attn.q_norm), d.k_norm = upload_f32(L.attn.k_norm);
+            d.q = upload_matrix(*L.attn.q), d.k = upload_matrix(*L.attn.k), d.v = upload_matrix(*L.attn.v);
+            d.o = upload_matrix(*L.attn.o);
+            d.gate = upload_matrix(*L.gate), d.up = upload_matrix(*L.up), d.down = upload_matrix(*L.down);
+            layers_.push_back(std::move(d));
+        }
+        w_.alloc(dm_);
+    }
+
+    std::string backend() const override { return name_; }
+    double last_seconds() const override { return seconds_; }
+
+    std::vector<std::vector<float>> embed(const std::vector<std::vector<int32_t>>& seqs) override {
+        for (const auto& s : seqs) check_sequence(dm_, s);
+        std::vector<std::vector<float>> out(seqs.size());
+        seconds_ = 0;
+        size_t first = 0;
+        while (first < seqs.size()) {
+            size_t end = first;
+            int tokens = 0;
+            while (end < seqs.size() && tokens + (int)seqs[end].size() <= kPassTokens)
+                tokens += (int)seqs[end++].size();
+            run_pass(seqs, first, end, tokens, out);
+            first = end;
+        }
+        return out;
+    }
+
+private:
+    void run_pass(const std::vector<std::vector<int32_t>>& seqs, size_t first, size_t end, int tokens,
+                  std::vector<std::vector<float>>& out) {
+        std::vector<int32_t> ids, pos, seq0, last;
+        for (size_t s = first; s < end; s++) {
+            const int start = (int)ids.size();
+            for (size_t i = 0; i < seqs[s].size(); i++)
+                ids.push_back(seqs[s][i]), pos.push_back((int)i), seq0.push_back(start);
+            last.push_back((int)ids.size() - 1);
+        }
+        const auto t0 = std::chrono::steady_clock::now();
+        w_.ids.upload(ids.data(), ids.size()), w_.pos.upload(pos.data(), pos.size());
+        w_.seq0.upload(seq0.data(), seq0.size()), w_.last.upload(last.data(), last.size());
+        prof_.tick("start");
+        forward(tokens, (int)last.size());
+        prof_.report();
+        std::vector<float> host((size_t)last.size() * dm_.d);
+        TONA_CK(cudaMemcpy(host.data(), w_.out.get(), host.size() * sizeof(float), cudaMemcpyDeviceToHost));
+        seconds_ += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        for (size_t s = first; s < end; s++)
+            out[s].assign(host.begin() + (s - first) * dm_.d, host.begin() + (s - first + 1) * dm_.d);
+    }
+
+    void forward(int t, int n_seq) {
+        k_embed<<<t, 256>>>(emb_.q.get(), emb_.d.get(), w_.ids.get(), w_.h.get(), (int)dm_.d);
+        prof_.tick("embed");
+        for (const DevLayer& L : layers_) layer(L, t);
+        k_final<<<n_seq, 256>>>(w_.h.get(), w_.last.get(), out_norm_.get(), w_.out.get(), (int)dm_.d, dm_.eps);
+        prof_.tick("final");
+        TONA_CK(cudaGetLastError());
+        TONA_CK(cudaDeviceSynchronize());
+    }
+
+    void layer(const DevLayer& L, int t) {
+        const int d = (int)dm_.d, nh = (int)dm_.n_head, nkv = (int)dm_.n_head_kv, hd = (int)dm_.head_dim;
+        k_norm_quant<<<t, 256>>>(w_.h.get(), L.attn_norm.get(), w_.aq.get(), w_.ad.get(), d, dm_.eps);
+        prof_.tick("norm_quant");
+        mm(w_, L.q, w_.q.get(), t, false), mm(w_, L.k, w_.k.get(), t, false), mm(w_, L.v, w_.v.get(), t, false);
+        prof_.tick("gemm_qkv");
+        k_qk_norm_rope<<<blocks_for_warps(t * nh), 256>>>(w_.q.get(), L.q_norm.get(), cos_.get(), sin_.get(),
+                                                          w_.pos.get(), t, nh, hd, dm_.eps);
+        k_qk_norm_rope<<<blocks_for_warps(t * nkv), 256>>>(w_.k.get(), L.k_norm.get(), cos_.get(), sin_.get(),
+                                                           w_.pos.get(), t, nkv, hd, dm_.eps);
+        prof_.tick("qk_rope");
+        k_attention<<<blocks_for_warps(t * nh), 256>>>(w_.q.get(), w_.k.get(), w_.v.get(), w_.seq0.get(), w_.o.get(), t,
+                                                       nh, nkv, 1.0f / std::sqrt((float)hd));
+        prof_.tick("attention");
+        k_quant_rows<<<t, 256>>>(w_.o.get(), w_.aq.get(), w_.ad.get(), (int)dm_.q_dim());
+        prof_.tick("quant");
+        mm(w_, L.o, w_.h.get(), t, true);
+        prof_.tick("gemm_o");
+        k_norm_quant<<<t, 256>>>(w_.h.get(), L.ffn_norm.get(), w_.aq.get(), w_.ad.get(), d, dm_.eps);
+        prof_.tick("norm_quant");
+        mm(w_, L.gate, w_.g.get(), t, false), mm(w_, L.up, w_.u.get(), t, false);
+        prof_.tick("gemm_gate_up");
+        k_swiglu_quant<<<t, 256>>>(w_.g.get(), w_.u.get(), w_.aq.get(), w_.ad.get(), (int)dm_.ff);
+        prof_.tick("swiglu");
+        mm(w_, L.down, w_.h.get(), t, true);
+        prof_.tick("gemm_down");
+    }
+
+    const Model& m_;
+    Dims dm_;
+    std::string name_;
+    DevMat emb_;
+    Buf<float> out_norm_, cos_, sin_;
+    std::vector<DevLayer> layers_;
+    Work w_;
+    Prof prof_;
+    double seconds_ = 0;
+};
+
+}  // namespace
+
+std::unique_ptr<Embedder> make_cuda_embedder(const Model& m, int device) {
+    return std::make_unique<CudaEmbedder>(m, device);
+}
+
+}  // namespace tona::qwen3_embed

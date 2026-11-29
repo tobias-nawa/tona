@@ -1,0 +1,268 @@
+// Each CUDA kernel of the Qwen3 embedder against its CPU primitive on random data (the GEMM and the quantizers bit for
+// bit, the kernels with exp or a different summation order within a stated tolerance). Needs a CUDA GPU.
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <vector>
+
+#include "cpu/ref_ops.h"
+#include "model/quant.h"
+#include "models/qwen3_embed/cuda/attn.cuh"
+#include "models/qwen3_embed/cuda/gemm.cuh"
+#include "models/qwen3_embed/cuda/ops.cuh"
+#include "models/qwen3_embed/embedder.h"
+#include "models/qwen3_embed/q8.h"
+#include "tests/test_support.h"
+
+namespace {
+
+using namespace tona::qwen3_embed;
+using tona::qwen3_embed::cu::Buf;
+
+struct Rng {
+    uint64_t s = 0x9E3779B97F4A7C15ull;
+    uint32_t next() { return (uint32_t)((s = s * 6364136223846793005ull + 1442695040888963407ull) >> 33); }
+    float uni() { return (float)next() / 1073741824.0f - 1.0f; }  // [-1, 1)
+};
+
+std::vector<float> random_floats(Rng& r, size_t n, float scale) {
+    std::vector<float> v(n);
+    for (float& x : v) x = r.uni() * scale;
+    return v;
+}
+
+template <class T>
+Buf<T> up(const std::vector<T>& v) {
+    Buf<T> b(v.size());
+    b.upload(v.data(), v.size());
+    return b;
+}
+
+template <class T>
+std::vector<T> down(const Buf<T>& b, size_t n) {
+    std::vector<T> v(n);
+    TONA_CK(cudaMemcpy(v.data(), b.get(), n * sizeof(T), cudaMemcpyDeviceToHost));
+    return v;
+}
+
+double max_rel_diff(const std::vector<float>& a, const std::vector<float>& b) {
+    double worst = 0;
+    for (size_t i = 0; i < a.size(); i++)
+        worst = std::max(worst, std::fabs((double)a[i] - b[i]) / (1.0 + std::fabs((double)b[i])));
+    return worst;
+}
+
+// A Q8_0 weight matrix [n][k] as the GGUF holds it, with a TensorInfo pointing at the blocks
+struct Weights {
+    std::vector<BlockQ8> blocks;
+    tona::TensorInfo info;
+    Weights(Rng& r, int n, int k) : blocks((size_t)n * k / kBlock) {
+        for (BlockQ8& b : blocks) {
+            b.d = tona::fp32_to_fp16(0.001f + 0.01f * (r.uni() + 1.0f));
+            for (int8_t& q : b.qs) q = (int8_t)(r.next() % 255 - 127);
+        }
+        info.dims = {(uint64_t)k, (uint64_t)n};
+        info.type = 8;
+        info.data = reinterpret_cast<const uint8_t*>(blocks.data());
+    }
+};
+
+bool same_q8(const Q8Rows& cpu, const std::vector<int8_t>& q, const std::vector<float>& d) {
+    return std::memcmp(cpu.q.data(), q.data(), cpu.q.size()) == 0 &&
+           std::memcmp(cpu.d.data(), d.data(), cpu.d.size() * 4) == 0;
+}
+
+void test_quant_rows(Rng& r) {
+    const int t = 7, k = 3072;
+    const auto x = random_floats(r, (size_t)t * k, 3.0f);
+    Q8Rows cpu;
+    quantize_rows(x.data(), t, k, cpu);
+    const auto dx = up(x);
+    Buf<int8_t> q((size_t)t * k);
+    Buf<float> d((size_t)t * k / 32);
+    cu::k_quant_rows<<<t, 256>>>(dx.get(), q.get(), d.get(), k);
+    TONA_CK(cudaDeviceSynchronize());
+    EXPECT(same_q8(cpu, down(q, (size_t)t * k), down(d, (size_t)t * k / 32)));
+}
+
+void test_gemm(Rng& r, int m, int n, int k, bool accumulate) {
+    Weights w(r, n, k);
+    const auto x = random_floats(r, (size_t)m * k, 2.0f);
+    Q8Rows a;
+    quantize_rows(x.data(), m, k, a);
+    auto base = random_floats(r, (size_t)m * n, 1.0f);
+    std::vector<float> want = base;
+    matmul_q8(a, w.info, want.data(), accumulate);
+
+    Q8Rows wq;
+    unpack_q8_0(w.info, 0, n, wq);
+    const int mpad = (m + 63) / 64 * 64;
+    a.q.resize((size_t)mpad * k), a.d.resize((size_t)mpad * k / 32);
+    Buf<int8_t> da = up(a.q), dw = up(wq.q);
+    Buf<float> dad = up(a.d), dwd = up(wq.d), out = up(base);
+    cu::launch_gemm({da.get(), dw.get(), dad.get(), dwd.get(), out.get(), m, n, k, accumulate ? 1 : 0}, nullptr);
+    TONA_CK(cudaDeviceSynchronize());
+    const auto got = down(out, (size_t)m * n);
+    EXPECT(std::memcmp(got.data(), want.data(), got.size() * 4) == 0);
+}
+
+void test_embed(Rng& r) {
+    const int d = 256, vocab = 40, t = 9;
+    Weights w(r, vocab, d);
+    Q8Rows rows;
+    unpack_q8_0(w.info, 0, vocab, rows);
+    std::vector<int32_t> ids = {3, 0, 39, 17, 17, 5, 22, 8, 1};
+    Buf<int8_t> tq = up(rows.q);
+    Buf<float> td = up(rows.d), h((size_t)t * d);
+    Buf<int32_t> did = up(ids);
+    cu::k_embed<<<t, 256>>>(tq.get(), td.get(), did.get(), h.get(), d);
+    TONA_CK(cudaDeviceSynchronize());
+    const auto got = down(h, (size_t)t * d);
+    std::vector<float> want((size_t)t * d);
+    for (int i = 0; i < t; i++)
+        tona::dequantize_row(8, &w.blocks[(size_t)ids[(size_t)i] * d / 32], &want[(size_t)i * d], d);
+    EXPECT(std::memcmp(got.data(), want.data(), got.size() * 4) == 0);
+}
+
+void test_norm_quant(Rng& r) {
+    const int t = 5, d = 1024;
+    const float eps = 1e-6f;
+    auto x = random_floats(r, (size_t)t * d, 4.0f);
+    const auto w = random_floats(r, d, 1.5f);
+    std::vector<float> y = x;
+    for (int i = 0; i < t; i++) tona::ref::rms_norm(&y[(size_t)i * d], d, eps, w.data());
+    Q8Rows cpu;
+    quantize_rows(y.data(), t, d, cpu);
+    const auto dx = up(x), dw = up(w);
+    Buf<int8_t> q((size_t)t * d);
+    Buf<float> sc((size_t)t * d / 32);
+    cu::k_norm_quant<<<t, 256>>>(dx.get(), dw.get(), q.get(), sc.get(), d, eps);
+    TONA_CK(cudaDeviceSynchronize());
+    EXPECT(same_q8(cpu, down(q, (size_t)t * d), down(sc, (size_t)t * d / 32)));
+}
+
+void test_swiglu(Rng& r) {
+    const int t = 4, ff = 3072;
+    const auto g = random_floats(r, (size_t)t * ff, 6.0f), u = random_floats(r, (size_t)t * ff, 3.0f);
+    std::vector<float> y(g.size());
+    for (size_t i = 0; i < y.size(); i++) y[i] = tona::ref::silu(g[i]) * u[i];
+    Q8Rows cpu;
+    quantize_rows(y.data(), t, ff, cpu);
+    const auto dg = up(g), du = up(u);
+    Buf<int8_t> q((size_t)t * ff);
+    Buf<float> sc((size_t)t * ff / 32);
+    cu::k_swiglu_quant<<<t, 256>>>(dg.get(), du.get(), q.get(), sc.get(), ff);
+    TONA_CK(cudaDeviceSynchronize());
+    const auto gq = down(q, (size_t)t * ff);
+    size_t diff = 0;
+    for (size_t i = 0; i < gq.size(); i++) diff += std::abs((int)gq[i] - (int)cpu.q[i]) > 1;
+    EXPECT(diff == 0);  // expf of the device and of libm may differ by one ulp: at most one step in a value
+}
+
+void test_qk_norm_rope(Rng& r) {
+    const int t = 11, nh = 4, hd = 128;
+    const float eps = 1e-6f;
+    auto x = random_floats(r, (size_t)t * nh * hd, 2.0f);
+    const auto w = random_floats(r, hd, 1.2f);
+    std::vector<int32_t> pos(t);
+    for (int i = 0; i < t; i++) pos[(size_t)i] = i < 6 ? i : i - 6;  // two sequences
+    const RopeTable rt = make_rope_table(hd, 1e6f, 64);
+    std::vector<float> want = x;
+    for (int i = 0; i < t * nh; i++) {
+        float* v = &want[(size_t)i * hd];
+        tona::ref::rms_norm(v, hd, eps, w.data());
+        for (int j = 0; j < hd / 2; j++) {
+            const float c = rt.cos[(size_t)pos[(size_t)(i / nh)] * 64 + j],
+                        s = rt.sin[(size_t)pos[(size_t)(i / nh)] * 64 + j];
+            const float x0 = v[j], x1 = v[j + 64];
+            v[j] = x0 * c - x1 * s;
+            v[j + 64] = x0 * s + x1 * c;
+        }
+    }
+    Buf<float> dx = up(x), dw = up(w), dc = up(rt.cos), ds = up(rt.sin);
+    Buf<int32_t> dp = up(pos);
+    cu::k_qk_norm_rope<<<(t * nh + 7) / 8, 256>>>(dx.get(), dw.get(), dc.get(), ds.get(), dp.get(), t, nh, hd, eps);
+    TONA_CK(cudaDeviceSynchronize());
+    const auto got = down(dx, x.size());
+    EXPECT(std::memcmp(got.data(), want.data(), got.size() * 4) == 0);
+}
+
+void test_attention(Rng& r) {
+    const int nh = 4, nkv = 2, hd = 128, lens[2] = {9, 14}, t = 23;
+    const auto q = random_floats(r, (size_t)t * nh * hd, 1.5f), k = random_floats(r, (size_t)t * nkv * hd, 1.5f),
+               v = random_floats(r, (size_t)t * nkv * hd, 1.0f);
+    std::vector<int32_t> seq0(t);
+    for (int i = 0; i < t; i++) seq0[(size_t)i] = i < lens[0] ? 0 : lens[0];
+    const float scale = 1.0f / std::sqrt((float)hd);
+    std::vector<float> want((size_t)t * nh * hd);
+    for (int i = 0; i < t; i++) {
+        for (int h = 0; h < nh; h++) {
+            const int kvh = h / (nh / nkv);
+            std::vector<double> s;
+            double mx = -1e30;
+            for (int j = seq0[(size_t)i]; j <= i; j++) {
+                double dot = 0;
+                for (int c = 0; c < hd; c++)
+                    dot += (double)q[((size_t)i * nh + h) * hd + c] * k[((size_t)j * nkv + kvh) * hd + c];
+                s.push_back(dot * scale), mx = std::max(mx, s.back());
+            }
+            double sum = 0;
+            for (double& e : s) sum += (e = std::exp(e - mx));
+            for (int c = 0; c < hd; c++) {
+                double o = 0;
+                for (size_t j = 0; j < s.size(); j++)
+                    o += s[j] / sum * v[((size_t)(seq0[(size_t)i] + (int)j) * nkv + kvh) * hd + c];
+                want[((size_t)i * nh + h) * hd + c] = (float)o;
+            }
+        }
+    }
+    const auto dq = up(q), dk = up(k), dv = up(v);
+    Buf<int32_t> ds = up(seq0);
+    Buf<float> out(want.size());
+    cu::k_attention<<<(t * nh + 7) / 8, 256>>>(dq.get(), dk.get(), dv.get(), ds.get(), out.get(), t, nh, nkv, scale);
+    TONA_CK(cudaDeviceSynchronize());
+    EXPECT(max_rel_diff(down(out, want.size()), want) < 1e-5);
+}
+
+void test_final(Rng& r) {
+    const int d = 1024, t = 12;
+    const float eps = 1e-6f;
+    const auto h = random_floats(r, (size_t)t * d, 5.0f), w = random_floats(r, d, 1.3f);
+    const std::vector<int32_t> last = {4, 11};
+    std::vector<float> want;
+    for (int s : last) {
+        std::vector<float> y(h.begin() + (size_t)s * d, h.begin() + (size_t)(s + 1) * d);
+        tona::ref::rms_norm(y.data(), d, eps, w.data());
+        double ss = 0;
+        for (float e : y) ss += (double)e * e;
+        const float inv = (float)(1.0 / std::sqrt(ss));
+        for (float& e : y) e *= inv;
+        want.insert(want.end(), y.begin(), y.end());
+    }
+    const auto dh = up(h), dw = up(w);
+    Buf<int32_t> dl = up(last);
+    Buf<float> out(want.size());
+    cu::k_final<<<2, 256>>>(dh.get(), dl.get(), dw.get(), out.get(), d, eps);
+    TONA_CK(cudaDeviceSynchronize());
+    const auto got = down(out, want.size());
+    EXPECT(std::memcmp(got.data(), want.data(), got.size() * 4) == 0);
+}
+
+}  // namespace
+
+int main() {
+    return tona::test::run("qwen3_embed_cuda", [] {
+        Rng r;
+        test_quant_rows(r);
+        test_embed(r);
+        test_norm_quant(r);
+        test_swiglu(r);
+        test_qk_norm_rope(r);
+        test_attention(r);
+        test_final(r);
+        test_gemm(r, 64, 64, 128, false);
+        test_gemm(r, 100, 192, 1024, false);
+        test_gemm(r, 333, 128, 3072, true);
+        test_gemm(r, 17, 64, 2048, true);
+    });
+}

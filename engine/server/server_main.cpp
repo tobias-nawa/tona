@@ -1,4 +1,5 @@
-// HTTP server with the Anthropic (/v1/messages) and OpenAI API (/v1/chat/completions), streaming over SSE.
+// HTTP server with the Anthropic (/v1/messages) and OpenAI API (/v1/chat/completions), streaming over SSE. A Qwen3
+// embedding GGUF is served as /v1/embeddings (OpenAI) instead, on the CPU or CUDA (--backend).
 // One engine thread works through the queue (engine.h), the HTTP threads read the output.
 // Usage: tona-server MODEL.gguf (--dflash DRAFTER.gguf | --mtp MTP.gguf) [--host 127.0.0.1] [--port 8662] [--ctx 16384]
 //                   [--thinking on|off] [--profile EXPERTS.bin] [--api-key-file FILE] [--backend NAME|auto]
@@ -23,6 +24,7 @@
 #include "backend/runtime_env.h"
 #include "model/model_registry.h"
 #include "model/progress.h"
+#include "models/qwen3_embed/model.h"
 #include "server/drafter_factory.h"
 #include "server/drafter_options.h"
 #include "server/http_util.h"
@@ -96,8 +98,42 @@ int parse_options(int argc, char** argv, ServerOptions& opt) {
     return 0;
 }
 
+// True if the file is an embedding model (models/qwen3_embed): it gets the embedding routes and no chat engine. A file
+// that cannot be opened is no embedding model here; load_all reports the error.
+bool is_embedding_file(const char* path) {
+    try {
+        return tona::qwen3_embed::is_qwen3_embedding(tona::Gguf(path));
+    } catch (const std::exception&) {
+        return false;
+    }
+}
+
+// The embedding model: its own backend choice (cpu, cuda or auto), no drafter, no generator
+void load_embedder(ServerContext& c, const char* model_path) {
+    const auto t0 = std::chrono::steady_clock::now();
+    tona::progress::begin("Open model");
+    const std::string& b = c.opt.backend;
+    if (b != "auto" && b != "cpu" && b != "cuda")
+        throw std::runtime_error("backend " + b + " has no path for the embedding model (cpu, cuda and auto do)");
+    if (!c.opt.dflash_path.empty() || !c.opt.mtp_path.empty())
+        throw std::runtime_error("an embedding model takes no drafter");
+    c.embed = std::make_unique<tona::qwen3_embed::EmbeddingService>(model_path, b);
+    tona::server::set_model_identity(tona::server::identity_of(c.embed->model().name()));
+    tona::progress::finish();
+    const double load_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    {
+        std::lock_guard lk(c.load_mu);
+        c.config["backend"] = c.embed->backend();
+        c.config["purpose"] = "embeddings";
+        c.config["load_s"] = load_s;
+    }
+    c.ready = true;
+    fprintf(stderr, "embedding model loaded in %.1f s on %s\n", load_s, c.embed->backend().c_str());
+}
+
 // Loads the model, drafter, backend, generator and engine, then publishes the numbers for /status
 void load_all(ServerContext& c, const char* model_path) {
+    if (c.embedding) return load_embedder(c, model_path);
     const ServerOptions& opt = c.opt;
     const auto t0 = std::chrono::steady_clock::now();
     tona::progress::begin("Open model");
@@ -173,8 +209,13 @@ static int run(int argc, char** argv) {
 #endif
     tona::server::register_gate(ctx);
     tona::server::register_status_routes(ctx);
-    tona::server::register_anthropic_routes(ctx);
-    tona::server::register_openai_routes(ctx);
+    ctx.embedding = is_embedding_file(argv[1]);
+    if (ctx.embedding) {
+        tona::server::register_embeddings_routes(ctx);
+    } else {
+        tona::server::register_anthropic_routes(ctx);
+        tona::server::register_openai_routes(ctx);
+    }
     if (!ctx.svr.bind_to_port(opt.host, opt.port)) {
         fprintf(stderr, "Error: cannot listen on %s:%d\n", opt.host.c_str(), opt.port);
         return 1;

@@ -11,6 +11,7 @@
 #include "model/model_base.h"
 #include "model/qwen4exp.h"
 #include "model/tokenizer.h"
+#include "models/qwen3_embed/service.h"
 #include "server/api.h"
 #include "server/chat_format.h"
 #include "server/engine.h"
@@ -44,6 +45,10 @@ struct ServerContext {
     std::unique_ptr<tona::backend::Backend> mg;  // reference backend gpu::Mega
     std::unique_ptr<Generator> gen;
     std::unique_ptr<Engine> engine;
+    // An embedding model instead of a chat model: only the embedding service is loaded, engine and the chat parts stay
+    // null, and /v1/embeddings is served instead of the chat routes (register_embeddings_routes)
+    bool embedding = false;
+    std::unique_ptr<tona::qwen3_embed::EmbeddingService> embed;
 };
 
 std::vector<int32_t> prompt_of(const ServerContext& ctx, const Request& q);
@@ -58,5 +63,7 @@ void register_gate(ServerContext& ctx);
 void register_status_routes(ServerContext& ctx);
 void register_anthropic_routes(ServerContext& ctx);
 void register_openai_routes(ServerContext& ctx);
+// POST /v1/embeddings (OpenAI) on ctx.embed
+void register_embeddings_routes(ServerContext& ctx);
 
 }  // namespace tona::server

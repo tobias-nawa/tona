@@ -42,7 +42,7 @@ json status_body(ServerContext& ctx) {
         out["config"] = ctx.config;
         if (!ctx.load_error.empty()) out["error"] = ctx.load_error;
     }
-    if (ctx.ready) out.update(ctx.engine->status());
+    if (ctx.ready && ctx.engine) out.update(ctx.engine->status());
     return out;
 }
 
@@ -62,6 +62,11 @@ bool browser_guard(const ServerContext& ctx, const httplib::Request& req, httpli
             .dump(),
         "application/json");
     return false;
+}
+
+// Context in tokens: the engine's, or for an embedding model the longest input
+int64_t context_of(const ServerContext& ctx) {
+    return ctx.engine ? (int64_t)ctx.engine->max_ctx() : (int64_t)tona::qwen3_embed::kMaxSeqTokens;
 }
 
 }  // namespace
@@ -96,7 +101,7 @@ void register_status_routes(ServerContext& ctx) {
     });
     // n_ctx: context size for clients (just claude derives CLAUDE_CODE_MAX_CONTEXT_TOKENS from it)
     ctx.svr.Get("/health", [&ctx](const httplib::Request&, httplib::Response& res) {
-        res.set_content(json({{"status", "ok"}, {"n_ctx", ctx.engine->max_ctx()}}).dump(), "application/json");
+        res.set_content(json({{"status", "ok"}, {"n_ctx", context_of(ctx)}}).dump(), "application/json");
     });
     ctx.svr.Get("/v1/models", [&ctx](const httplib::Request&, httplib::Response& res) {
         // Both shapes in one: OpenAI (object) and Anthropic (type, display_name)
@@ -106,7 +111,7 @@ void register_status_routes(ServerContext& ctx) {
                           {"owned_by", "local"},
                           {"display_name", model_display_name()},
                           {"created_at", "2026-10-23T00:00:00Z"},
-                          {"meta", {{"n_ctx", ctx.engine->max_ctx()}}}};
+                          {"meta", {{"n_ctx", context_of(ctx)}}}};
         res.set_content(json({{"object", "list"}, {"data", {mdl}}, {"has_more", false}}).dump(), "application/json");
     });
     // An exception in a handler goes to the log and to the client as an error in the API's format, instead of an empty
