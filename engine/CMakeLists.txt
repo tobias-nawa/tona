@@ -211,7 +211,7 @@ add_test(NAME draft_calib COMMAND test_draft_calib)
 # Tests with the pinned model (tools/get_model.py coder-iq1_m), if present
 set(TONA_MODEL ${CMAKE_CURRENT_SOURCE_DIR}/../work/models/coder-iq1_m/Qwen3.8-Flash-Next-GSQ-RCO-IQ1_M-00001-of-00002.gguf
     CACHE FILEPATH "Part 1 of the model for tests")
-add_library(tona_chat_lib server/chat.cpp server/chat_format.cpp server/chat_qwen3_render.cpp server/chat_qwen3_parser.cpp server/chat_nemotron_render.cpp server/api.cpp
+add_library(tona_chat_lib server/chat.cpp server/chat_format.cpp server/chat_qwen3_render.cpp server/chat_qwen3_parser.cpp server/chat_nemotron_render.cpp server/chat_inkling_render.cpp server/chat_inkling_parser.cpp server/api.cpp
     server/api_anthropic.cpp server/api_openai.cpp)
 target_include_directories(tona_chat_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 # Fuzz entry (scripts/fuzz.sh builds the fuzzer with clang): an object target only, so the gates see the file
@@ -226,6 +226,7 @@ target_link_libraries(test_chat PRIVATE tona_chat_lib)
 add_test(NAME chat COMMAND test_chat)
 set_tests_properties(gguf suffix suffix_index draft_calib chat PROPERTIES LABELS unit)
 tona_unit_test(mtp_scorer SOURCES tests/test_mtp_scorer.cpp backend/mtp_scorer.cpp LIBS tona_model OpenMP::OpenMP_CXX)
+tona_unit_test(chat_inkling SOURCES tests/test_chat_inkling.cpp LIBS tona_chat_lib)
 tona_unit_test(api_anthropic SOURCES tests/test_api_anthropic.cpp LIBS tona_chat_lib)
 tona_unit_test(api_openai SOURCES tests/test_api_openai.cpp LIBS tona_chat_lib)
 tona_unit_test(api_common SOURCES tests/test_api_common.cpp LIBS tona_chat_lib)
@@ -338,6 +339,25 @@ if(EXISTS ${TONA_ORNITH_MODEL})
     endif()
     add_test(NAME chat_tokens_ornith COMMAND tona-chat --model ${TONA_ORNITH_MODEL} --tokens
              ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/chat_cases.json ${TONA_ORNITH_MODEL})
+endif()
+
+# Inkling-2-Mini's file: the tokenizer against ids from the model's own tokenizer.json (tests/tokenizer_vs_hf.py)
+set(TONA_INKLING_MODEL ${CMAKE_CURRENT_SOURCE_DIR}/../work/models/inkling-2-mini/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf
+    CACHE FILEPATH "Inkling-2-Mini GGUF for tests")
+if(EXISTS ${TONA_INKLING_MODEL})
+    add_executable(test_inkling_tokens tests/test_inkling_tokens.cpp)
+    target_include_directories(test_inkling_tokens PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(test_inkling_tokens PRIVATE tona_model)
+    add_test(NAME inkling_tokens COMMAND test_inkling_tokens ${TONA_INKLING_MODEL}
+             ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/inkling_tokens.json)
+    # The chat format against the GGUF's own template (byte for byte) and the pieces against the whole text
+    find_program(TONA_SYS_PYTHON python3 PATHS /usr/bin NO_DEFAULT_PATH)
+    if(TONA_SYS_PYTHON)
+        add_test(NAME chat_vs_jinja_inkling COMMAND ${TONA_SYS_PYTHON} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/chat_vs_jinja.py
+                 $<TARGET_FILE:tona-chat> ${TONA_INKLING_MODEL} ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/chat_cases_inkling.json)
+    endif()
+    add_test(NAME chat_tokens_inkling COMMAND tona-chat --model ${TONA_INKLING_MODEL} --tokens
+             ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/chat_cases_inkling.json ${TONA_INKLING_MODEL})
 endif()
 
 # Cross-check against ggml from the pinned llama.cpp build (scripts/build-llamacpp.sh), tests only

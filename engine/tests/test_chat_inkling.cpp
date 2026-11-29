@@ -1,0 +1,122 @@
+// The Inkling output parser: output fed in steps of any size (as when streaming) gives the same result as in one piece;
+// thinking, text, tool calls, a truncated call, and the format's constants.
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#include "server/chat.h"
+#include "server/chat_format.h"
+#include "tests/test_support.h"
+
+using tona::server::json;
+using tona::server::OutputParser;
+
+namespace {
+
+const tona::server::ChatFormat& fmt() { return tona::server::chat_format(tona::ChatFamily::Inkling); }
+
+struct Result {
+    std::string thinking, text;
+    std::vector<tona::server::ToolCall> calls;
+    bool truncated = false;
+};
+
+Result run(const std::string& out, size_t step) {
+    const auto parser = fmt().make_parser(true, json::array());
+    Result r;
+    auto take = [&](const std::vector<OutputParser::Event>& ev) {
+        for (const auto& e : ev) {
+            if (e.kind == OutputParser::Event::thinking)
+                r.thinking += e.delta;
+            else if (e.kind == OutputParser::Event::text)
+                r.text += e.delta;
+            else
+                r.calls.push_back(e.call);
+        }
+    };
+    for (size_t i = 0; i < out.size(); i += step) take(parser->feed(out.substr(i, step)));
+    take(parser->finish());
+    r.truncated = parser->truncated();
+    return r;
+}
+
+void test_blocks() {
+    const std::string out =
+        "<|message_model|><|content_thinking|>Look at the file. <b>\n<|end_message|>"
+        "<|message_model|><|content_text|> Reading it.\n<|end_message|>"
+        "<|message_model|>read_file<|content_invoke_tool_json|>{\"name\":\"read_file\",\"args\":{\"path\":\"/a\","
+        "\"n\":10,\"o\":{\"x\":[1,2]}}}<|end_message|>"
+        "<|message_model|>get<|content_invoke_tool_json|>{\"name\":\"get\",\"args\":{}}<|end_message|>"
+        "<|content_model_end_sampling|>";
+    for (size_t step : {1, 2, 5, 17, 1000}) {
+        const Result r = run(out, step);
+        EXPECT(r.thinking == "Look at the file. <b>\n");  // bodies are kept as written
+        EXPECT(r.text == " Reading it.\n");
+        EXPECT(r.calls.size() == 2 && !r.truncated);
+        if (r.calls.size() != 2) continue;
+        EXPECT(r.calls[0].name == "read_file" && r.calls[0].args["path"] == "/a" && r.calls[0].args["n"] == 10);
+        EXPECT(r.calls[0].args["o"] == json::parse(R"({"x": [1, 2]})"));
+        EXPECT(r.calls[1].name == "get" && r.calls[1].args.is_object() && r.calls[1].args.empty());
+    }
+}
+
+void test_edges() {
+    // Angle brackets in text are text; a tool error is text; the name in the JSON wins over the header
+    const std::string out =
+        "<|message_model|><|content_text|>a < b <|not a tag <|end<|end_message|>"
+        "<|message_model|><|content_tool_error|>boom<|end_message|>"
+        "<|message_model|>x<|content_invoke_tool_json|>{\"name\":\"y\",\"args\":{\"k\":\"v\"}}<|end_message|>";
+    for (size_t step : {1, 3, 1000}) {
+        const Result r = run(out, step);
+        EXPECT(r.text == "a < b <|not a tag <|endboom");
+        EXPECT(r.calls.size() == 1 && r.calls[0].name == "y" && r.calls[0].args["k"] == "v");
+    }
+    // Arguments as a JSON string (some clients send them so) are parsed
+    const Result s =
+        run("<|message_model|>f<|content_invoke_tool_json|>{\"name\":\"f\",\"args\":\"{\\\"a\\\":1}\"}"
+            "<|end_message|>",
+            4);
+    EXPECT(s.calls.size() == 1 && s.calls[0].args["a"] == 1);
+}
+
+void test_truncated() {
+    // A call that is cut off is dropped; a complete JSON without <|end_message|> counts; a cut text block stays text
+    const Result cut =
+        run("<|message_model|><|content_text|>hi<|end_message|><|message_model|>f<|content_invoke_tool_json|>"
+            "{\"name\":\"f\",\"args\":{\"a\":",
+            3);
+    EXPECT(cut.text == "hi" && cut.calls.empty() && cut.truncated);
+    const Result whole = run("<|message_model|>f<|content_invoke_tool_json|>{\"name\":\"f\",\"args\":{\"a\":1}}", 3);
+    EXPECT(whole.calls.size() == 1 && !whole.truncated);
+    const Result half = run("<|message_model|><|content_text|>unfinis", 2);
+    EXPECT(half.text == "unfinis" && !half.truncated);
+}
+
+void test_constants() {
+    EXPECT(fmt().turn_start() == "<|message_user|>");
+    EXPECT(fmt().stop_texts().size() == 1 && fmt().stop_texts()[0] == "<|content_model_end_sampling|>");
+    EXPECT(fmt().think_close(true) == "<|end_message|>" && fmt().think_end() == "<|end_message|>");
+    // No generation prompt: the prompt ends with the last message; thinking off is effort 0
+    const std::string off = tona::server::render_chat(fmt(), {{"user", "hi", "", {}}}, json::array(), false);
+    EXPECT(off ==
+           "<|message_system|><|content_text|>Thinking effort level: 0<|end_message|>"
+           "<|message_user|><|content_text|>hi<|end_message|>");
+    EXPECT(tona::server::render_chat(fmt(), {{"user", "hi", "", {}}}, json::array(), true, "")
+               .find("level: 0.9<|end_message|>") != std::string::npos);
+    EXPECT(tona::test::throws([] { (void)tona::server::render_chat(fmt(), {}, json::array(), true); }));
+    EXPECT(tona::test::throws(
+        [] { (void)tona::server::render_chat(fmt(), {{"user", "x", "", {}}}, json::array(), true, "ultra"); }));
+    EXPECT(tona::test::throws(
+        [] { (void)tona::server::render_chat(fmt(), {{"bot", "x", "", {}}}, json::array(), true); }));
+}
+
+}  // namespace
+
+int main() {
+    return tona::test::run("test_chat_inkling", [] {
+        test_blocks();
+        test_edges();
+        test_truncated();
+        test_constants();
+    });
+}

@@ -1,6 +1,9 @@
 #include "server/chat.h"
 
+#include <algorithm>
 #include <format>
+#include <string>
+#include <vector>
 
 namespace tona::server {
 
@@ -41,37 +44,47 @@ void dump_string(const std::string& s, std::string& out) {
     out += '"';
 }
 
-void dump(const json& j, std::string& out);
+struct Style {
+    const char* item;
+    const char* key;
+    bool sort;
+};
 
-void dump_object(const json& j, std::string& out) {
+void dump(const json& j, std::string& out, const Style& st);
+
+void dump_object(const json& j, std::string& out, const Style& st) {
+    std::vector<const std::string*> keys;
+    for (auto it = j.begin(); it != j.end(); ++it) keys.push_back(&it.key());
+    // Python sorts str keys by code point, which is the byte order of UTF-8
+    if (st.sort) std::sort(keys.begin(), keys.end(), [](const auto* a, const auto* b) { return *a < *b; });
     out += '{';
     bool first = true;
-    for (auto it = j.begin(); it != j.end(); ++it) {
-        if (!first) out += ", ";
+    for (const std::string* k : keys) {
+        if (!first) out += st.item;
         first = false;
-        dump_string(it.key(), out);
-        out += ": ";
-        dump(it.value(), out);
+        dump_string(*k, out);
+        out += st.key;
+        dump(j.at(*k), out, st);
     }
     out += '}';
 }
 
-void dump_array(const json& j, std::string& out) {
+void dump_array(const json& j, std::string& out, const Style& st) {
     out += '[';
     for (size_t i = 0; i < j.size(); i++) {
-        if (i) out += ", ";
-        dump(j[i], out);
+        if (i) out += st.item;
+        dump(j[i], out, st);
     }
     out += ']';
 }
 
-void dump(const json& j, std::string& out) {
+void dump(const json& j, std::string& out, const Style& st) {
     switch (j.type()) {
         case json::value_t::object:
-            dump_object(j, out);
+            dump_object(j, out, st);
             break;
         case json::value_t::array:
-            dump_array(j, out);
+            dump_array(j, out, st);
             break;
         case json::value_t::string:
             dump_string(j.get<std::string>(), out);
@@ -98,7 +111,13 @@ void dump(const json& j, std::string& out) {
 
 std::string to_pyjson(const json& j) {
     std::string s;
-    dump(j, s);
+    dump(j, s, {", ", ": ", false});
+    return s;
+}
+
+std::string to_compact_json(const json& j, bool sort_keys) {
+    std::string s;
+    dump(j, s, {",", ":", sort_keys});
     return s;
 }
 

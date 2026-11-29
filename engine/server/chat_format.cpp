@@ -2,6 +2,7 @@
 
 #include <stdexcept>
 
+#include "server/chat_inkling.h"
 #include "server/chat_nemotron.h"
 #include "server/chat_qwen3.h"
 
@@ -11,6 +12,7 @@ const ChatFormat& chat_format(ChatFamily family) {
     static const Qwen3CoderFormat qwen3;
     static const NemotronFormat nemotron;
     static const Qwen3CoderFormat qwen35(false);
+    static const InklingFormat inkling;
     switch (family) {
         case ChatFamily::Qwen3Coder:
             return qwen3;
@@ -19,7 +21,7 @@ const ChatFormat& chat_format(ChatFamily family) {
         case ChatFamily::Nemotron:
             return nemotron;
         case ChatFamily::Inkling:
-            throw std::runtime_error("the Inkling chat format is not implemented yet");
+            return inkling;
     }
     throw std::logic_error("unhandled ChatFamily");
 }

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Compares the tokenizer against llama-tokenize (llama.cpp b11822): corpus, special cases, random texts.
+"""Compares the tokenizer against llama-tokenize (llama.cpp b11822, b12828 for inkling2):
+corpus, special cases, random texts.
 
 Usage: engine/tests/tokenizer_vs_llamacpp.py TONA_TOKENIZE LLAMA_TOKENIZE MODEL.gguf CORPUS [--fuzz N]
 Compares the ID sequences exactly and checks decode(encode(x)) == x for valid UTF-8.

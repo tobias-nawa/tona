@@ -12,7 +12,7 @@ void add_block(Request& q, Message& cur, const json& b) {
     if (t == "tool_result") {
         std::string s = b.contains("content") ? text_of(b["content"]) : "";
         if (b.value("is_error", false)) s = "Error: " + s;
-        q.msgs.push_back({"tool", s, "", {}});
+        q.msgs.push_back({"tool", s, "", {}, b.value("tool_use_id", "")});
     } else if (t == "text") {
         cur.content += (cur.content.empty() ? "" : "\n") + b.value("text", "");
     } else if (t == "thinking") {
