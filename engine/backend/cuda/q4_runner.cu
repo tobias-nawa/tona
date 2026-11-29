@@ -81,6 +81,12 @@ void Q4Runner::encode_ple(int slot_idx, int nb) {
                          hc,
                          h_.rms_eps};
     kern::k_ple_gate_norm<<<dim3(hc, nb), 256, 0, st>>>(ga);
+    if (nb > 1) {
+        float* dst = pend_ple_.as<float>() + static_cast<int64_t>(slot_idx) * backend::BMAX * hcd;
+        cuda_check(cudaMemcpyAsync(dst, sc_.ple_normed.raw(), static_cast<size_t>(nb) * hcd * sizeof(float),
+                                   cudaMemcpyDeviceToDevice, st),
+                   "q4 save pend_ple");
+    }
     kern::PleConvArgs ca{sc_.R.as<float>(),
                          sc_.ple_gated.as<float>(),
                          sc_.ple_normed.as<float>(),
@@ -105,6 +111,21 @@ void Q4Runner::encode_deltanet(int slot_idx, uint32_t l, uint32_t dn_idx, int nb
     const int kd = static_cast<int>(h_.dn_k_dim());
     const int vd = static_cast<int>(h_.dn_v_dim());
     const int ch = 2 * kd + vd;
+    if (nb > 1) {
+        const int vh = static_cast<int>(h_.dn_v_heads);
+        const int64_t sl_off = static_cast<int64_t>(slot_idx) * layout_.n_dn + dn_idx;
+        float* dq = pend_dn_qkv_.as<float>() + sl_off * backend::BMAX * ch;
+        float* db = pend_dn_ba_.as<float>() + sl_off * 2 * backend::BMAX * vh;
+        cuda_check(cudaMemcpyAsync(dq, sc_.qkv.raw(), static_cast<size_t>(nb) * ch * sizeof(float),
+                                   cudaMemcpyDeviceToDevice, st),
+                   "q4 save pend_qkv");
+        cuda_check(cudaMemcpyAsync(db, sc_.dn_beta.raw(), static_cast<size_t>(nb) * vh * sizeof(float),
+                                   cudaMemcpyDeviceToDevice, st),
+                   "q4 save pend_beta");
+        cuda_check(cudaMemcpyAsync(db + static_cast<int64_t>(backend::BMAX) * vh, sc_.dn_alpha.raw(),
+                                   static_cast<size_t>(nb) * vh * sizeof(float), cudaMemcpyDeviceToDevice, st),
+                   "q4 save pend_alpha");
+    }
     kern::ConvSiluArgs ca{sc_.qkv.as<float>(),
                           dn.conv1d.as<float>(),
                           slots_[slot_idx].live.dn_conv[dn_idx],
@@ -159,6 +180,13 @@ void Q4Runner::encode_qsa_proj(int slot_idx, uint32_t l, uint32_t qsa_idx, int n
     kern::launch_matvec(qsa.k.type, q4_dense_mv(qsa.k, sc_, mx, sc_.k.as<float>(), nb), st);
     kern::launch_matvec(qsa.v.type, q4_dense_mv(qsa.v, sc_, mx, sc_.v.as<float>(), nb), st);
     kern::launch_matvec(qsa.idx_q.type, q4_dense_mv(qsa.idx_q, sc_, mx, sc_.idx_q.as<float>(), nb), st);
+    if (nb > 1) {
+        const int64_t sl_off = static_cast<int64_t>(slot_idx) * layout_.n_qsa + qsa_idx;
+        float* di = pend_idx_k_.as<float>() + sl_off * backend::BMAX * h_.idx_dim;
+        cuda_check(cudaMemcpyAsync(di, sc_.idx_k_raw.raw(), static_cast<size_t>(nb) * h_.idx_dim * sizeof(float),
+                                   cudaMemcpyDeviceToDevice, st),
+                   "q4 save pend_idx");
+    }
 
     kern::QsaIdxUpdateArgs ua{sc_.idx_k_raw.as<float>(),
                               qsa.idx_k_norm.as<float>(),

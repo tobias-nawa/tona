@@ -175,6 +175,23 @@ static __global__ void k_ple_conv_silu(PleConvArgs a) {
     for (int i = 0; i < hlen; ++i) a.hist[static_cast<int64_t>(i) * a.hc_dim + ch] = ring[i];
 }
 
+// Fast recurrent rollback helper: shift PLE history ring by nb tokens without touching R.
+static __global__ void k_ple_hist_only(const float* __restrict__ normed, float* __restrict__ hist, int hc_dim,
+                                       int k_size, int dil, int nb) {
+    const int ch = blockIdx.x * blockDim.x + threadIdx.x;
+    if (ch >= hc_dim) return;
+    const int hlen = (k_size - 1) * dil;
+    if (hlen <= 0) return;
+    float ring[16];
+    for (int i = 0; i < hlen; ++i) ring[i] = hist[static_cast<int64_t>(i) * hc_dim + ch];
+    for (int b = 0; b < nb; ++b) {
+        const float cur = normed[static_cast<int64_t>(b) * hc_dim + ch];
+        for (int i = 0; i + 1 < hlen; ++i) ring[i] = ring[i + 1];
+        ring[hlen - 1] = cur;
+    }
+    for (int i = 0; i < hlen; ++i) hist[static_cast<int64_t>(i) * hc_dim + ch] = ring[i];
+}
+
 struct Q4MtpInArgs {
     const uint8_t* emb_table;
     uint32_t emb_type;

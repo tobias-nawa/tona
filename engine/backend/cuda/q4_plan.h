@@ -158,10 +158,10 @@ inline OffloadPlan plan_q4_offload_vram(const WeightPlan& wp, const Hparams& h, 
     return p;
 }
 
-// Initial RTX 5060 Ti 16 GB cost table (ms) for Coder IQ1_M + external mtp-q8_0.
+// Calibrated RTX 5060 Ti 16 GB cost table (ms) for 58 GB Coder IQ1_M + external mtp-q8_0.
 inline backend::PassCosts cuda_pass_costs_qwen4exp() {
     backend::PassCosts c{};
-    const double p[backend::BMAX + 1] = {0.0, 26.0, 31.0, 35.5, 40.0, 44.0, 48.0, 52.0, 56.0};
+    const double p[backend::BMAX + 1] = {0.0, 34.0, 41.2, 47.2, 58.0, 65.0, 70.0, 81.0, 90.8};
     for (int i = 0; i <= backend::BMAX; ++i) {
         c.pass[i] = p[i];
         c.multi[i] = p[i];

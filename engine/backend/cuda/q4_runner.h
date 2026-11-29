@@ -73,6 +73,7 @@ private:
     void encode_pass_resident(int slot_idx, int nb);
     void run_pass_offload(int slot_idx, int nb);
     void run_slot(int slot_idx, const int32_t* tokens, int nb, float* host_logits, bool backup);
+    void replay_recurrent(int slot_idx, int m);
     void exec_resident(int slot_idx, int nb);
     void exec_layer_pre(int slot_idx, uint32_t l, int nb);
     void exec_layer_sh(uint32_t l, int nb);
@@ -98,6 +99,8 @@ private:
     std::unique_ptr<Q4OffloadEngine> offload_;
     std::unique_ptr<Q4MtpEngine> mtp_;
     DevBuf trunk_h_;  // [seqs * BMAX, n_hc * d] f32
+    // Pending recurrent inputs saved during nb > 1 passes for ~0.8 ms GPU-only partial commit rollback.
+    DevBuf pend_ple_, pend_dn_qkv_, pend_dn_ba_, pend_idx_k_;
     std::vector<int64_t> fw_pos_;
     std::vector<int64_t> fw_nb_;
     LayerWorkPlan work_plan_;

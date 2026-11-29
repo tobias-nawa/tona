@@ -6,10 +6,12 @@
 #include <stdexcept>
 #include <string_view>
 
+#include "backend/cuda/kernels/deltanet.h"
 #include "backend/cuda/kernels/dequant_q8.h"
 #include "backend/cuda/kernels/matvec.h"
 #include "backend/cuda/kernels/mtp_ops.h"
 #include "backend/cuda/kernels/ops.h"
+#include "backend/cuda/kernels/q4_ops.h"
 #include "backend/cuda/q4_runner.h"
 #include "backend/env.h"
 #include "backend/snap_layout.h"
@@ -117,12 +119,78 @@ Q4Runner::Q4Runner(const DeviceInfo& dev, const Q4Weights& w, const Qwen4ExpMode
         mtp_ = std::make_unique<Q4MtpEngine>(m, w_, sc_, MtpConfig{max_ctx_, seqs, use_graphs_}, stream_.get());
         trunk_h_.alloc(static_cast<size_t>(seqs) * backend::BMAX * h_.n_hc * h_.d * sizeof(float));
     }
+    const size_t ch = 2 * static_cast<size_t>(h_.dn_k_dim()) + h_.dn_v_dim();
+    pend_ple_.alloc(static_cast<size_t>(seqs) * backend::BMAX * h_.n_hc * h_.d * sizeof(float));
+    if (layout_.n_dn > 0) {
+        pend_dn_qkv_.alloc(static_cast<size_t>(seqs) * layout_.n_dn * backend::BMAX * ch * sizeof(float));
+        pend_dn_ba_.alloc(static_cast<size_t>(seqs) * layout_.n_dn * 2 * backend::BMAX * h_.dn_v_heads * sizeof(float));
+    }
+    if (layout_.n_qsa > 0) {
+        pend_idx_k_.alloc(static_cast<size_t>(seqs) * layout_.n_qsa * backend::BMAX * h_.idx_dim * sizeof(float));
+    }
     alloc_bytes_ =
         sc_.total_bytes + (offload_ ? offload_->allocated_bytes() : 0) + (mtp_ ? mtp_->allocated_bytes() : 0) +
-        trunk_h_.bytes() +
+        trunk_h_.bytes() + pend_ple_.bytes() + pend_dn_qkv_.bytes() + pend_dn_ba_.bytes() + pend_idx_k_.bytes() +
         static_cast<size_t>(seqs) * (3 * layout_.recurrent + static_cast<size_t>(max_ctx_) * layout_.kv_row() +
                                      layout_.idx_pool_bytes(max_ctx_, h_.idx_block, h_.idx_dim));
     stream_.sync();
+}
+
+void Q4Runner::replay_recurrent(int slot_idx, int m) {
+    cudaStream_t st = stream_.get();
+    Q4SeqState& s = slots_[slot_idx];
+    copy_q4_recurrent(s.backup, s.live, st);
+    kern::StepParams sp{};
+    sp.pos = static_cast<int32_t>(s.pos);
+    sp.nb = m;
+    cuda_check(cudaMemcpyAsync(sc_.step.raw(), &sp, sizeof(sp), cudaMemcpyHostToDevice, st), "q4 replay step");
+
+    const int hcd = static_cast<int>(h_.n_hc * h_.d);
+    const float* p_ple = pend_ple_.as<float>() + static_cast<int64_t>(slot_idx) * backend::BMAX * hcd;
+    kern::k_ple_hist_only<<<(hcd + 255) / 256, 256, 0, st>>>(p_ple, s.live.ple_hist, hcd, static_cast<int>(h_.ple_conv),
+                                                             static_cast<int>(h_.ple_ngram), m);
+
+    const int kd = static_cast<int>(h_.dn_k_dim());
+    const int vd = static_cast<int>(h_.dn_v_dim());
+    const int ch = 2 * kd + vd;
+    const int vh = static_cast<int>(h_.dn_v_heads);
+    const int split_blks = 2 * static_cast<int>(h_.dn_k_heads) + (vd + 127) / 128;
+    for (uint32_t l = 0; l < h_.n_layer; ++l) {
+        if (w_.layers()[l].is_qsa) {
+            const uint32_t qi = qsa_idx_map_[l];
+            const int64_t off = static_cast<int64_t>(slot_idx) * layout_.n_qsa + qi;
+            const float* pk = pend_idx_k_.as<float>() + off * backend::BMAX * h_.idx_dim;
+            kern::QsaIdxUpdateArgs ua{pk,
+                                      w_.layers()[l].qsa.idx_k_norm.as<float>(),
+                                      w_.rope_inv_freq(),
+                                      sc_.step.as<kern::StepParams>(),
+                                      s.live.idx_raw[qi],
+                                      s.idx_pool[qi].as<float>(),
+                                      static_cast<int>(h_.idx_dim),
+                                      static_cast<int>(h_.idx_block),
+                                      static_cast<int>(h_.rope_dims),
+                                      w_.rope_mscale(),
+                                      h_.rms_eps};
+            kern::k_qsa_idx_update<<<1, std::max<int>(128, static_cast<int>(h_.idx_dim)), 0, st>>>(ua);
+            continue;
+        }
+        const uint32_t di = dn_idx_map_[l];
+        const DevDeltaNet& dn = w_.layers()[l].dn;
+        const int64_t off = static_cast<int64_t>(slot_idx) * layout_.n_dn + di;
+        const float* pq = pend_dn_qkv_.as<float>() + off * backend::BMAX * ch;
+        const float* pb = pend_dn_ba_.as<float>() + off * 2 * backend::BMAX * vh;
+        const float* pa = pb + static_cast<int64_t>(backend::BMAX) * vh;
+        kern::k_dn_conv_silu<<<(ch + 255) / 256, 256, 0, st>>>(
+            {pq, dn.conv1d.as<float>(), s.live.dn_conv[di], sc_.conv.as<float>(), ch, static_cast<int>(h_.dn_conv), m});
+        kern::k_dn_split_l2norm<<<dim3(split_blks, m), 128, 0, st>>>(
+            {sc_.conv.as<float>(), sc_.dn_q.as<float>(), sc_.dn_k.as<float>(), sc_.dn_v.as<float>(), kd, vd,
+             static_cast<int>(h_.dn_k_heads), static_cast<int>(h_.dn_head_dim), h_.rms_eps});
+        kern::launch_deltanet({sc_.dn_q.as<float>(), sc_.dn_k.as<float>(), sc_.dn_v.as<float>(), sc_.dn_z.as<float>(),
+                               pb, pa, dn.dt_bias.as<float>(), dn.a_log.as<float>(), dn.ssm_norm.as<float>(),
+                               s.live.dn_state[di], sc_.dn_out.as<float>(), static_cast<int>(h_.dn_k_heads), vh,
+                               static_cast<int>(h_.dn_head_dim), m, h_.rms_eps, true},
+                              st);
+    }
 }
 
 void Q4Runner::commit(int m) {
@@ -131,8 +199,8 @@ void Q4Runner::commit(int m) {
     const int64_t old_pos = s.pos;
     const int32_t tok0 = s.pending_tokens[0];
     if (m < s.pending_nb) {
-        copy_q4_recurrent(s.backup, s.live, stream_.get());
-        run_slot(cur_slot_, s.pending_tokens, m, nullptr, false);
+        replay_recurrent(cur_slot_, m);
+        fw_nb_[cur_slot_] = m;
     }
     for (int i = 0; i < m; ++i) s.tokens.push_back(s.pending_tokens[i]);
     s.pos += m;
