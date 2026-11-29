@@ -3,6 +3,7 @@
 #include <cstring>
 
 #include "backend/cuda/kernels/dequant_elem.h"
+#include "backend/cuda/kernels/moe_tc_gemm.h"
 #include "backend/cuda/kernels/ops.h"
 #include "backend/cuda/kernels/prefill_ops.h"
 #include "backend/cuda/prefill.h"
@@ -57,8 +58,72 @@ void PrefillEngine::run_one_expert_slice(const DevMoe& moe, const ExpPtrs& ep, c
     kern::k_moe_scatter_add_atomic<<<dim3((d + 255) / 256, nt), 256, 0, st>>>(y0, tidx, tw, m_.moe_acc, d, nt);
 }
 
+bool PrefillEngine::moe_tc_eligible(const DevMoe& moe, size_t n_vram_exps) const {
+    const auto supported = [](uint32_t t) { return t == 12 || t == 14 || t == 8; };
+    return moe_tc_ && !fp16_acc_ && n_vram_exps > 0 && (h_.d % 256) == 0 && (h_.expert_ff % 256) == 0 &&
+           moe.gate_exps.type == moe.up_exps.type && supported(moe.gate_exps.type) && supported(moe.down_exps.type);
+}
+
+// Fills h_moe_tasks_ with 32-token tiles per resident expert; returns the task count and the highest token end.
+int PrefillEngine::build_moe_tc_tasks(const std::vector<std::pair<int, int>>& vram_exps, int& max_end) {
+    auto* tasks = h_moe_tasks_.as<kern::MoeTcTask>();
+    int n_tasks = 0;
+    max_end = 0;
+    for (const auto& [e, slot] : vram_exps) {
+        const ExpBucket& bk = buckets_[e];
+        const int nt = static_cast<int>(bk.toks.size());
+        if (nt <= 0) continue;
+        max_end = std::max(max_end, bk.offset + nt);
+        for (int m0 = 0; m0 < nt; m0 += 32) {
+            tasks[n_tasks++] = {slot, bk.offset, m0, std::min(32, nt - m0)};
+        }
+    }
+    return n_tasks;
+}
+
+// Grouped tensor-core path over all resident experts; false means "not taken" and the caller uses cuBLASLt.
+bool PrefillEngine::run_vram_experts_tc(const DevMoe& moe, const std::vector<std::pair<int, int>>& vram_exps,
+                                        cudaStream_t st) {
+    const int d = static_cast<int>(h_.d);
+    const int eff = static_cast<int>(h_.expert_ff);
+    int max_end = 0;
+    const int n_tasks = build_moe_tc_tasks(vram_exps, max_end);
+    const size_t task_bytes = static_cast<size_t>(n_tasks) * sizeof(kern::MoeTcTask);
+    if (n_tasks <= 0 || static_cast<size_t>(max_end) * eff > w_f16_elems_ || task_bytes > y_elems_ * sizeof(float)) {
+        return false;
+    }
+    auto* d_tasks = reinterpret_cast<kern::MoeTcTask*>(m_.y0);
+    cuda_check(cudaMemcpyAsync(d_tasks, h_moe_tasks_.as<kern::MoeTcTask>(), task_bytes, cudaMemcpyHostToDevice, st),
+               "pf moe_tc tasks");
+    kern::MoeTcGateUpArgs ga{m_.xn_f16,
+                             moe.gate_exps.ptr(),
+                             moe.up_exps.ptr(),
+                             m_.all_idx,
+                             d_tasks,
+                             m_.w_f16,
+                             moe.gate_exps.row_bytes,
+                             moe.gate_exps.exp_bytes,
+                             moe.up_exps.row_bytes,
+                             moe.up_exps.exp_bytes,
+                             d,
+                             eff};
+    kern::MoeTcDownArgs da{m_.w_f16,
+                           moe.down_exps.ptr(),
+                           m_.all_idx,
+                           m_.all_w,
+                           d_tasks,
+                           m_.moe_acc,
+                           moe.down_exps.row_bytes,
+                           moe.down_exps.exp_bytes,
+                           d,
+                           eff};
+    return kern::launch_moe_tc_gate_up(moe.gate_exps.type, moe.up_exps.type, n_tasks, ga, st) &&
+           kern::launch_moe_tc_down(moe.down_exps.type, n_tasks, da, st);
+}
+
 void PrefillEngine::run_vram_experts(const DevMoe& moe, const std::vector<std::pair<int, int>>& vram_exps,
                                      cudaStream_t st) {
+    if (moe_tc_eligible(moe, vram_exps.size()) && run_vram_experts_tc(moe, vram_exps, st)) return;
     const int max_slice_nt = chunk_size_ / kLtWsSlices;
     const size_t exp_w_elems = static_cast<size_t>(h_.d) * h_.expert_ff;
     const bool use_par =

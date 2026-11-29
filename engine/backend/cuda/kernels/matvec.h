@@ -221,10 +221,22 @@ __global__ void k_matvec_f16_exp(MatvecArgs a) {
     if (j == 0) a.y[static_cast<int64_t>(work_idx) * a.out_rows + row] = acc;
 }
 
+// Threads per block of the quantized matvecs; the per-row reduction order does not depend on it. More, smaller blocks
+// keep all SMs busy on small matrices: 64 measured best on the 128-SM RTX 4090, 128 on the 36..48-SM parts.
+inline int matvec_block_threads() {
+    static const int threads = [] {
+        int dev = 0;
+        int sms = 0;
+        cudaGetDevice(&dev);
+        cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, dev);
+        return sms >= 100 ? 64 : 128;
+    }();
+    return threads;
+}
+
 template <uint32_t T, int NB>
 inline void dispatch_q8_lanes(const MatvecArgs& a, cudaStream_t st) {
-    // 128 threads/block doubles grid block count vs 256 on 128-SM GPUs without changing per-row reduction order.
-    const int threads = 128;
+    const int threads = matvec_block_threads();
     if (a.k <= 512) {
         constexpr int L = 8;
         const int rows_blk = (threads / 32) * (32 / L);
@@ -268,7 +280,7 @@ inline void dispatch_q8_exp(const MatvecArgs& a, int nw, cudaStream_t st) {
         }
     }
     // Always L = 8 lanes/row for expert matvecs so GPU and CPU experts_ffn_fix sum in the exact same order.
-    const int threads = 128;
+    const int threads = matvec_block_threads();
     const int rows_blk = (threads / 32) * 4;
     dim3 grid((a.out_rows + rows_blk - 1) / rows_blk, nw);
     k_matvec_q8_exp<T, 8><<<grid, threads, 0, st>>>(a);

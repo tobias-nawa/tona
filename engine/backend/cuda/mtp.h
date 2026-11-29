@@ -93,6 +93,7 @@ private:
     void sync_vocab(MtpSlot& s, const std::vector<int32_t>& tokens, int32_t next, cudaStream_t st);
     void encode_mtp_attn(int slot, int nb, bool kv_only, cudaStream_t st);
     void encode_mtp_moe_head(int slot, int nb, bool copy_hout, cudaStream_t st);
+    void encode_mtp_pick(int slot, int nb, bool copy_hout, cudaStream_t st);
     void encode_mtp_pass(int slot, int nb, bool kv_only, bool copy_hout, cudaStream_t st);
     void run_pass(const MtpPassReq& req, cudaStream_t st);
     backend::MtpPick read_pick() const;
