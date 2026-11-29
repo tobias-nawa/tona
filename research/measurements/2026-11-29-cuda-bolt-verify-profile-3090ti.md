@@ -110,3 +110,26 @@ kernels. Estimates, each from the table above:
    (0.81 ms) could run beside the latent-down projection; estimate -0.3 to -0.5 ms.
 
 Not built in this round: lever 1 has no diagnosis, lever 2 changes 6 kernels across 3 files and needs its own plan.
+
+## Lever 2, fusion of small kernels: residual add into the next RMSNorm (built, measured, dropped)
+
+Plan (written before the run). Question: do the ~1,000 launches per pass cost time in the gaps (5 ms per pass in the
+trace), so that removing 200 of them gives -1 to -1.5 ms (about 5 us per launch)? First fusion, the one with the most
+launches and no new kernel: the residual add of every block (`k_add_scaled` after Mamba and attention, `k_add2_residual`
+after MoE; 88 launches per pass) goes into the next `k_rmsnorm_q8_t` (its `AddRes` path, extended by a scale and a
+second delta, the same expressions `res + y * scale` and `res + (y + y2)`). The add of a layer whose input is tapped
+for the drafter, and at the end of each of the 4 graph parts, stays a separate launch. Check: `--check-widths 2..8`,
+`tona-check --widths 42 --ref 4`. Speed: `tona-bolt-bench` widths 1, 2, 3, 8, 3 rounds interleaved against `08864994`
+(development build). Expectation: -0.4 ms (88 launches x ~5 us), -1.5 to -3 % at width 1. Decision: under -1 % at every
+width: drop the fusion and with it the plan for the other 100 launches (combine + quantize, gate norm + quantize), because
+they would remove fewer launches than this one.
+
+Result: bit-identical (0 positions differ at widths 2 to 8, 0 of 92 rows not bit-identical), but the pass time did not
+move: width 1 9.98 -> 9.98 ms (0.0 %), width 2 12.54 -> 12.51 (-0.2 %), width 3 15.14 -> 14.80 (-2.2 %, one round
+differs by 0.4 ms, the other two by 0.1), width 8 27.45 -> 27.58 (+0.5 %). Removing 88 launches therefore saves at most
+~0.1 ms (roughly 1 us per launch inside a graph), not 5 us. The 5 ms of "gap" in the Nsight trace is mostly the
+dependency latency of a kernel chain that the next kernel waits for (the tail of each kernel) and not the launch cost;
+fusion does not remove it, forks that overlap independent chains do (the shared expert: -2 to -5 %).
+Decision: dropped, the code is not in the tree. The plan for fusing quantize into the matvec prologue and ReLU^2 into the
+expert epilogue is not pursued: the ReLU^2 is already fused with its quantize (`k_relu_sq_q8`), and the remaining
+fusions would remove fewer launches than the 88 measured here.
