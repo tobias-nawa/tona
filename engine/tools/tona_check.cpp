@@ -11,7 +11,8 @@
 // --ref N only the first N steps run on the CPU reference, the rest follow the backend's own top-1: on a real model the
 // reference takes seconds per token, while the widths and prefill checks need long traces. Usage: tona-check MODEL.gguf
 // "PROMPT" [--backend NAME|auto] [-n TOKENS] [--ctx N] [--widths SEED] [--prefill SEED]
-//                   [--ref N] [--cuts A,B,..] [--mtp MTP.gguf (--dump OUT | --golden FILE) [-n N] [--mtp-steps N]
+//                   [--ref N] [--cuts A,B,..] [--nll-out FILE] [--mtp MTP.gguf (--dump OUT | --golden FILE) [-n N]
+//                   [--mtp-steps N]
 //                   [--mtp-prompt forward|fill|prefill]]
 // With --mtp the MTP head is checked instead (tools/tona_check_mtp.h): --dump writes a golden file of its picks and
 // logits, --golden replays one, also one made by another backend, and compares.
@@ -48,11 +49,25 @@ struct Options {
     int64_t widths_seed = -1;    // < 0: no widths run
     int64_t prefill_seed = -1;   // < 0: no prefill run
     int64_t ref_steps = -1;      // < 0: every step against the CPU reference
+    std::string nll_out = {};    // --nll-out FILE: the prefill's -log p per token, one per line (paired comparisons)
     std::vector<int> cuts = {};  // --cuts a,b,..: one extra cut run of --prefill at these positions
     std::string mtp = {}, dump = {}, golden = {};
     int mtp_steps = 3;
     std::string mtp_prompt = "forward";
 };
+
+// The options whose value is a plain string (names and files)
+bool parse_text_option(Options& o, const std::string& a, const std::string& v) {
+    std::string* dst = a == "--backend"      ? &o.backend
+                       : a == "--mtp"        ? &o.mtp
+                       : a == "--dump"       ? &o.dump
+                       : a == "--golden"     ? &o.golden
+                       : a == "--mtp-prompt" ? &o.mtp_prompt
+                       : a == "--nll-out"    ? &o.nll_out
+                                             : nullptr;
+    if (dst) *dst = v;
+    return dst != nullptr;
+}
 
 std::vector<int> parse_cuts(const std::string& v) {
     std::vector<int> cuts;
@@ -70,9 +85,8 @@ Options parse(int argc, char** argv) {
     Options o{argv[1], argv[2]};
     for (int i = 3; i + 1 < argc; i += 2) {
         const std::string a = argv[i], v = argv[i + 1];
-        if (a == "--backend")
-            o.backend = v;
-        else if (a == "-n")
+        if (parse_text_option(o, a, v)) continue;
+        if (a == "-n")
             o.n_gen = std::stoi(v);
         else if (a == "--ctx")
             o.ctx = std::stoll(v);
@@ -84,16 +98,8 @@ Options parse(int argc, char** argv) {
             o.ref_steps = std::stoll(v);
         else if (a == "--cuts")
             o.cuts = parse_cuts(v);
-        else if (a == "--mtp")
-            o.mtp = v;
-        else if (a == "--dump")
-            o.dump = v;
-        else if (a == "--golden")
-            o.golden = v;
         else if (a == "--mtp-steps")
             o.mtp_steps = std::stoi(v);
-        else if (a == "--mtp-prompt")
-            o.mtp_prompt = v;
         else
             throw std::invalid_argument("unknown option " + a);
     }
@@ -254,11 +260,17 @@ double trace_nll(const Trace& tr, int i, size_t vocab) {
 }
 
 // Prefill, then the rest of the trace token by token against the width-1 run; the -log p of the prefilled tokens
-int prefill_quality(tona::backend::Backend& be, const Trace& tr, int n, size_t vocab) {
+int prefill_quality(tona::backend::Backend& be, const Trace& tr, int n, size_t vocab, const std::string& nll_out) {
     be.use_slot(0);
     be.reset();
     std::vector<float> nll;
     be.prefill(tr.seq.data(), n, &nll);
+    if (!nll_out.empty()) {
+        std::FILE* f = std::fopen(nll_out.c_str(), "w");
+        if (!f) throw std::runtime_error("cannot write " + nll_out);
+        for (const float x : nll) std::fprintf(f, "%.9g\n", x);
+        std::fclose(f);
+    }
     // The maximum alone cannot tell a tie (one spike) from a drift: also the means of both paths, how many tokens
     // differ by more than 0.01 nat (the rule of thumb in docs/backends/README.md) and the first of them
     double nll_diff = 0, sum_pre = 0, sum_dec = 0, sum_abs = 0;
@@ -348,7 +360,7 @@ int prefill_check(const Options& o, tona::backend::Backend& be, const Trace& tr,
         if (!same) describe_diff(whole, cut);
         differ += !same;
     }
-    prefill_quality(be, tr, n, vocab);
+    prefill_quality(be, tr, n, vocab, o.nll_out);
     return differ == 0 ? 0 : 1;
 }
 
