@@ -63,7 +63,7 @@ Estimates follow [docs/hardware/README.md](../hardware/README.md#how-the-files-e
 ## Layout
 
 ```text
-engine/core/<name>/
+engine/backends/<name>/
   AGENTS.md            rules of this backend (template below)
   CMakeLists.txt       one library, built only with -DTONA_BACKEND_<NAME>=ON
   <name>_backend.cpp   the Backend implementation (host code)

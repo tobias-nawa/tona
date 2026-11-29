@@ -77,7 +77,7 @@ def engine_files(paths: list[str]) -> list[str]:
     for path in paths:
         verdict = select_rules.outside_engine(path)
         if verdict is None:
-            if not path.startswith("engine/testing/"):
+            if not select_rules.is_test_path(path):
                 found.append(path)
         elif verdict.everything or (verdict.cls not in ("C0", "C1") and not verdict.installer):
             found.append(path)

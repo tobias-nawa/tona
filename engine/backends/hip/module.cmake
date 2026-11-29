@@ -46,7 +46,7 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
         ${CMAKE_CURRENT_LIST_DIR}/runtime/mega_vram.cpp ${CMAKE_CURRENT_LIST_DIR}/models/qwen4exp/layer.cpp
         ${CMAKE_CURRENT_LIST_DIR}/models/qwen4exp/moe.cpp ${PROJECT_SOURCE_DIR}/core/spec/mtp_scorer.cpp
         ${CMAKE_CURRENT_LIST_DIR}/models/qwen4exp/mtp.cpp ${CMAKE_CURRENT_LIST_DIR}/models/qwen4exp/mtp_dyn.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/models/qwen4exp/mega_mtp_dyn.cpp ${CMAKE_CURRENT_LIST_DIR}/models/qwen4exp/draft.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/runtime/mega_mtp_dyn.cpp ${CMAKE_CURRENT_LIST_DIR}/models/qwen4exp/draft.cpp
         ${CMAKE_CURRENT_LIST_DIR}/runtime/mega_build.cpp ${CMAKE_CURRENT_LIST_DIR}/models/qwen4exp/program.cpp
         ${CMAKE_CURRENT_LIST_DIR}/models/qwen4exp/buffers.cpp ${CMAKE_CURRENT_LIST_DIR}/models/qwen35moe/program.cpp
         ${CMAKE_CURRENT_LIST_DIR}/models/qwen35moe/buffers.cpp ${CMAKE_CURRENT_LIST_DIR}/models/qwen35moe/layers.cpp
@@ -77,7 +77,7 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
         ${CMAKE_CURRENT_LIST_DIR}/runtime/mega_elastic.cpp ${CMAKE_CURRENT_LIST_DIR}/runtime/mega_vram.cpp
         ${CMAKE_CURRENT_LIST_DIR}/models/qwen4exp/layer.cpp ${CMAKE_CURRENT_LIST_DIR}/models/qwen4exp/moe.cpp
         ${CMAKE_CURRENT_LIST_DIR}/models/qwen4exp/mtp.cpp ${CMAKE_CURRENT_LIST_DIR}/models/qwen4exp/mtp_dyn.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/models/qwen4exp/mega_mtp_dyn.cpp ${CMAKE_CURRENT_LIST_DIR}/models/qwen4exp/draft.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/runtime/mega_mtp_dyn.cpp ${CMAKE_CURRENT_LIST_DIR}/models/qwen4exp/draft.cpp
         ${CMAKE_CURRENT_LIST_DIR}/runtime/mega_build.cpp ${CMAKE_CURRENT_LIST_DIR}/models/qwen4exp/program.cpp
         ${CMAKE_CURRENT_LIST_DIR}/models/qwen4exp/buffers.cpp ${CMAKE_CURRENT_LIST_DIR}/models/qwen35moe/program.cpp
         ${CMAKE_CURRENT_LIST_DIR}/models/qwen35moe/buffers.cpp ${CMAKE_CURRENT_LIST_DIR}/models/qwen35moe/layers.cpp
@@ -106,13 +106,13 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
         ${CMAKE_CURRENT_LIST_DIR}/models/nemotron_h/program.cpp ${CMAKE_CURRENT_LIST_DIR}/models/nemotron_h/blocks.cpp
         ${CMAKE_CURRENT_LIST_DIR}/models/nemotron_h/buffers.cpp ${CMAKE_CURRENT_LIST_DIR}/models/nemotron_h/draft.cpp
         ${CMAKE_CURRENT_LIST_DIR}/models/nemotron_h/prefill_layer.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/models/nemotron_h/lilicorr_gpu.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/runtime/lilicorr_gpu.cpp
         ${CMAKE_CURRENT_LIST_DIR}/models/nemotron_h/lilicorr_gpu_kernels.hip)
     set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/models/nemotron_h/program.cpp
         ${CMAKE_CURRENT_LIST_DIR}/models/nemotron_h/blocks.cpp ${CMAKE_CURRENT_LIST_DIR}/models/nemotron_h/buffers.cpp
         ${CMAKE_CURRENT_LIST_DIR}/models/nemotron_h/draft.cpp
         ${CMAKE_CURRENT_LIST_DIR}/models/nemotron_h/prefill_layer.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/models/nemotron_h/lilicorr_gpu.cpp PROPERTIES LANGUAGE HIP)
+        ${CMAKE_CURRENT_LIST_DIR}/runtime/lilicorr_gpu.cpp PROPERTIES LANGUAGE HIP)
     set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/models/nemotron_h/moe_prefill.cpp
         ${CMAKE_CURRENT_LIST_DIR}/models/nemotron_h/moe.cpp PROPERTIES LANGUAGE HIP)
     # The architectures this backend serves: one register.cpp per model module, called by the generated

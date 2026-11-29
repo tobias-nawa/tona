@@ -53,7 +53,7 @@ void parse_memory(const json& status, ServerView& v) {
     v.mem.unified = gpu.value("unified", false);
     v.mem.ram_total = jnum(ram, "total"), v.mem.ram_available = jnum(ram, "available");
     const json cfg = status.contains("config") ? status["config"] : json::object();
-    // Pinned experts, plus the KV cache when it lives in RAM (server_main.cpp: config.kv_in)
+    // Pinned experts, plus the KV cache when it lives in RAM (apps/tona_server.cpp: config.kv_in)
     double tona = jnum(cfg, "pinned_gb");
     if (jstr(cfg, "kv_in") == "RAM") tona += jnum(cfg, "kv_gb");
     v.mem.ram_tona = tona * 1e9;

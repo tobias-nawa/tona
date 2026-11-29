@@ -19,7 +19,7 @@
 #include "backends/hip/probe/route_sig_step.h"
 #include "backends/hip/tools/tona_hip_check.h"
 #include "core/experts/expert_route.h"
-#include "models/nemotron_h/tests/route_ref_data.h"
+#include "core/tests/route_ref_data.h"
 
 using tona::tools::DeviceBuffer;
 namespace gpu = tona::gpu;

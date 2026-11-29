@@ -4,7 +4,7 @@
 #pragma clang diagnostic ignored "-Wunused-function"
 
 #include "backends/hip/kernels/gemm/gemm_dequant_dev.h"
-#include "backends/hip/models/nemotron_h/gemm_q_bolt.h"
+#include "backends/hip/kernels/gemm/gemm_q_bolt.h"
 
 namespace tona::gpu {
 

@@ -34,3 +34,5 @@ tona_unit_test(env_budget SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_env_budge
 add_test(NAME env_budget_unlimited COMMAND test_env_budget unlimited)
 tona_unit_test(ram_governor SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_ram_governor.cpp)
 set_tests_properties(env_budget_unlimited PROPERTIES LABELS unit)
+tona_unit_test(route_policy SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_route_policy.cpp ARGS
+    ${PROJECT_SOURCE_DIR}/testing/data/route_ref.txt)

@@ -10,10 +10,10 @@
 #include <string>
 #include <vector>
 
-#include "backends/hip/models/nemotron_h/lilicorr_gpu.h"
+#include "backends/hip/runtime/lilicorr_gpu.h"
 #include "backends/hip/runtime/mega_util.h"
-#include "cpu/dflash.h"
 #include "models/model_registry.h"
+#include "models/nemotron_h/dflash.h"
 #include "testing/lilicorr_fixture.h"
 #include "testing/test_support.h"
 

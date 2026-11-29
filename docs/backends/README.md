@@ -20,7 +20,7 @@ expert strategy; the rest is shared.
 | `tools/`, `scripts/`, benchmarks | memory plan, expert cache, kernels |
 
 Interface: `engine/core/backend.h` (`tona::backend::Backend`). Reference backend: `engine/backends/hip/` (`gpu::Mega`). New
-backends: `engine/core/<name>/`, one library each.
+backends: `engine/backends/<name>/`, one library each.
 
 ## Selection
 

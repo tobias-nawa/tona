@@ -35,9 +35,9 @@ def test_pattern_matching(pattern, path, hit):
 
 
 def test_the_last_match_wins():
-    text = f"/engine/core/foo/ @owner\n/engine/backend/foo/AGENTS.md {M}\n"
-    assert owners(text, "engine/core/foo/x.cpp") == ["@owner"]
-    assert owners(text, "engine/core/foo/AGENTS.md") == [M]
+    text = f"/engine/backends/foo/ @owner\n/engine/backends/foo/AGENTS.md {M}\n"
+    assert owners(text, "engine/backends/foo/x.cpp") == ["@owner"]
+    assert owners(text, "engine/backends/foo/AGENTS.md") == [M]
 
 
 def test_the_real_file_keeps_the_protected_paths_with_the_maintainer():
@@ -50,12 +50,12 @@ def test_the_real_file_keeps_the_protected_paths_with_the_maintainer():
 
 
 def test_a_backend_owner_without_a_line_for_agents_md_is_caught():
-    text = REAL + "/engine/core/foo/ @someone\n"
-    problems = codeowners.check(text, ["engine/core/foo/AGENTS.md", "engine/core/foo/x.cpp"])
+    text = REAL + "/engine/backends/foo/ @someone\n"
+    problems = codeowners.check(text, ["engine/backends/foo/AGENTS.md", "engine/backends/foo/x.cpp"])
     assert len(problems) == 1
-    assert "engine/core/foo/AGENTS.md: owned by @someone" in problems[0]
-    fixed = text + f"/engine/core/foo/AGENTS.md {M}\n"
-    assert codeowners.check(fixed, ["engine/core/foo/AGENTS.md"]) == []
+    assert "engine/backends/foo/AGENTS.md: owned by @someone" in problems[0]
+    fixed = text + f"/engine/backends/foo/AGENTS.md {M}\n"
+    assert codeowners.check(fixed, ["engine/backends/foo/AGENTS.md"]) == []
 
 
 def test_an_extra_owner_or_a_missing_rule_is_caught():

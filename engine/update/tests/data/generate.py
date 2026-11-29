@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerates the signature test vectors of the updater tests (engine/testing/test_update_*.cpp).
+"""Regenerates the signature test vectors of the updater tests (engine/update/tests/test_update_*.cpp).
 
 The keys are TEST keys derived from fixed seeds (deterministic, public on purpose); they must never be built into a
 release binary. Ed25519 comes from the `cryptography` package, BLAKE2b from hashlib; only the minisign file format is

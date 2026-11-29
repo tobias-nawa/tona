@@ -10,7 +10,7 @@ lives once in `tools/agent_files/<skill>.md`; this script writes it to the three
 No symlinks: git checks a committed symlink out as a text file on Windows without developer mode, and some agents
 refuse to write through one (research/43-agent-harnesses.md).
 
-Nested instruction files: next to every `AGENTS.md` below the repository root (`engine/core/<name>/AGENTS.md`) the
+Nested instruction files: next to every `AGENTS.md` below the repository root (`engine/backends/<name>/AGENTS.md`) the
 script also keeps a `CLAUDE.md` that holds only `@AGENTS.md`. Claude Code reads `AGENTS.md` only where no `CLAUDE.md`
 exists, and its documentation does not say whether a nested `AGENTS.md` loads when the root has a `CLAUDE.md`. The
 one-line file makes it load either way and costs nothing in the harnesses that read `AGENTS.md` directly. Delete this

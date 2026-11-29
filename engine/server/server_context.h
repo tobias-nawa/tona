@@ -7,10 +7,10 @@
 #include <string>
 #include <vector>
 
-#include "cpu/dflash.h"
 #include "gguf/tokenizer.h"
 #include "models/chat/chat_format.h"
 #include "models/model_base.h"
+#include "models/nemotron_h/dflash.h"
 #include "models/qwen4exp/qwen4exp.h"
 #include "server/api.h"
 #include "server/engine.h"

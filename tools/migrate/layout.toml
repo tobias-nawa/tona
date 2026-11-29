@@ -1,9 +1,10 @@
-# Path mapping of the target layout (docs/how-it-works.md, "Source layout"), read by tools/migrate_paths.py.
+# Path mapping of the target layout (docs/contribute/development.md, "Layout of the repository"), read by
+# tools/migrate_paths.py.
 #
 # Every path of the repository is mapped by the FIRST rule that matches, so specific rules come before general ones.
 #   kind = "regex"   `from` matches the whole path, `to` may use \1 \2 ...   (default)
 #   kind = "prefix"  `from` ends with "/", the rest of the path is kept
-#   stage = N        the rule is active from `--stage N` on (default 1); stage 2 moves the chat formats
+#   stage = N        the rule is active from `--stage N` on (default 1); stage 2 moves the chat formats and the files of the layer table
 #   cuda = true      the rule is active with `--cuda-split` only (flat CUDA tree of an open branch)
 #   fallback = true  the rule catches files nobody classified; the script lists every file it maps, for a human
 # A path that no rule matches stays where it is.
@@ -21,6 +22,7 @@ old_roots = ["backend", "gpu", "io", "model", "spec", "tests", "tools"]
 skip = [
     "research/", "work/", "engine/third_party/", "tools/migrate/", "tools/migrate_paths.py",
     "tools/tests/test_migrate_paths.py", ".git/",
+    "bench/agent/toolcall32.py",  # tool-call prompts: the workload names made-up paths, not files of this tree
 ]
 
 # Instruction files (AGENTS.md, skills, ...) are changed by the maintainer only: the script never edits their text, it
@@ -110,6 +112,58 @@ to = 'engine/core/spec/'
 
 # ---------------------------------------------------------------------------------------------------------------------
 # CUDA branches (flat engine/backend/cuda/): --cuda-split. Ornith = qwen35moe (unprefixed files), q4_ = qwen4exp, nh_ = nemotron_h.
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Stage 2: files whose module follows from their includes (the layer table engine/layers.toml); they match old and
+# stage-1 paths, so open branches and this tree map the same
+
+# Ops that more than one model uses (the Coder's attention in Bolt's drafter, DeltaNet and MTP in Ornith)
+[[rule]]
+stage = 2
+from = 'engine/(?:gpu|backends/hip/models/qwen4exp)/((?:mega_op_(?:attn|dattn|draft|draft_ext|qsa|idx|topk|dn|mtp|mtp_dyn)|topk_dev)\.h)'
+to = 'engine/backends/hip/kernels/ops/\1'
+
+# Headers of the shared GEMM and prefill code that one model implements
+[[rule]]
+stage = 2
+from = 'engine/(?:gpu|backends/hip/models/nemotron_h)/(gemm_q_bolt\.h)'
+to = 'engine/backends/hip/kernels/gemm/\1'
+
+[[rule]]
+stage = 2
+from = 'engine/(?:gpu|backends/hip/models/nemotron_h)/(prefill_kvstore\.h)'
+to = 'engine/backends/hip/kernels/\1'
+
+# Parts of the runtime: the Mega object holds them (the dynamic MTP head, the LiLiCorr drafter)
+[[rule]]
+stage = 2
+from = 'engine/(?:gpu|backends/hip/models/qwen4exp)/(mega_mtp_dyn\.(?:h|cpp))'
+to = 'engine/backends/hip/runtime/\1'
+
+[[rule]]
+stage = 2
+from = 'engine/(?:gpu|backends/hip/models/nemotron_h)/(lilicorr_gpu\.(?:h|cpp))'
+to = 'engine/backends/hip/runtime/\1'
+
+[[rule]]
+stage = 2
+from = 'engine/cpu/dflash\.(h|cpp)'
+to = 'engine/models/nemotron_h/dflash.\1'
+
+[[rule]]
+stage = 2
+from = 'engine/server/server_main\.cpp'
+to = 'engine/apps/tona_server.cpp'
+
+[[rule]]
+stage = 2
+from = 'engine/(?:tests|base/tests|models/nemotron_h/tests)/(test_nan_guard|test_lilicorr)\.cpp'
+to = 'engine/server/tests/\1.cpp'
+
+[[rule]]
+stage = 2
+from = 'engine/(?:tests|models/nemotron_h/tests)/(test_route_policy\.cpp|route_ref_data\.h)'
+to = 'engine/core/tests/\1'
 
 [[rule]]
 cuda = true

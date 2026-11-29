@@ -30,10 +30,10 @@
 #include "core/backend.h"
 #include "core/memory/priority.h"
 #include "core/spec/draft_calib.h"
-#include "cpu/dflash.h"
 #include "gguf/tokenizer.h"
 #include "models/chat/chat_format.h"
 #include "models/model_base.h"
+#include "models/nemotron_h/dflash.h"
 #include "server/sampling.h"
 #include "server/suffix.h"
 

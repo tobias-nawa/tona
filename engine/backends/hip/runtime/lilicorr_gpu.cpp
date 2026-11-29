@@ -1,5 +1,5 @@
 // Host orchestration for the standalone GPU LiLiCorr scorer (gpu/lilicorr_gpu.h) and Mega::fetch_draft dispatch.
-#include "backends/hip/models/nemotron_h/lilicorr_gpu.h"
+#include "backends/hip/runtime/lilicorr_gpu.h"
 
 #include <algorithm>
 #include <cstdio>

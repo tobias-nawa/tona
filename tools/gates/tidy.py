@@ -76,8 +76,8 @@ def changed_files(base: str) -> list[str]:
 
 # Sources that only build on one platform: their compile database exists only there (the Metal backend needs
 # Apple's toolchain; tona-bench and tona-width-nll link it), so this platform can neither configure nor lint them.
-# The reference backend and the Linux-only sources (io_uring, AVX-512 experts, the llama.cpp comparison) in turn
-# build only on Linux.
+# The HIP backend (with its tools and tests) and the Linux-only sources (io_uring, AVX-512 experts, the llama.cpp
+# comparison) in turn build only on Linux.
 PLATFORM_ONLY = {
     "Linux": (
         "engine/backends/hip/",
@@ -89,14 +89,7 @@ PLATFORM_ONLY = {
         "engine/cpu/experts/experts_decode_avx2.h",
         "engine/cpu/experts/experts_dispatch.cpp",
         "engine/cpu/experts/experts_internal.h",
-        "engine/backends/hip/tests/attn_wmma_ref.h",
-        "engine/backends/hip/tools/tona_hip_check.h",
         "engine/gguf/tests/test_dequant_ggml.cpp",
-        "engine/backends/hip/tests/test_gpu_",
-        "engine/apps/tona_gpu_",
-        "engine/apps/tona_expert_check",
-        "engine/apps/tona_gemm_",
-        "engine/apps/tona_wide_probe",
     ),
     "Darwin": (
         "engine/backends/metal/",

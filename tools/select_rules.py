@@ -32,10 +32,12 @@ TEST_DATA_PREFIXES = ("data/mini-models/",)
 
 # Engine files off the hot path (C2): everything else in the engine counts as hot path (C3), the higher class
 OFF_HOT_PATH = re.compile(
-    r"engine/(update/|tools/tona_(top|chat|gguf|model|tokenize|ref|ple|sfx|spec|wide|expert|gemm)"
-    r"|server/(api|routes_|chat|http_util|request_options|system_status|server_main))"
+    r"engine/(update/|apps/tona_(top|chat|gguf|model|tokenize|ref|ple|sfx|spec)|backends/hip/tools/tona_(wide|expert|gemm)"
+    r"|server/(api|routes_|http_util|request_options|system_status)|apps/tona_server\.|models/(?:[^/]+/)?chat/)"
 )
-COMPUTE_PATHS = re.compile(r"engine/(gpu/|cpu/|model/quant)")  # code whose numbers decide the output
+COMPUTE_PATHS = re.compile(
+    r"engine/(backends/hip/|cpu/|gguf/quant|models/(?:[^/]+/)?ref/|models/nemotron_h/dflash)"
+)  # code whose numbers decide the output
 # File name parts that mark long-context state and memory pressure paths; a name part, so that `mapping` is no `pin`
 LONG_CONTEXT = {
     "rope", "yarn", "idx", "topk", "kv", "cache", "seq", "stash", "checkpoint", "ctx", "context", "budget", "plan",
@@ -130,8 +132,15 @@ def extras(verdict: Verdict, path: str) -> Verdict:
     return verdict
 
 
+TEST_DIR = re.compile(r"^engine/(?:testing/|(?:.+/)?tests/)")  # shared test helpers and every module's tests
+
+
+def is_test_path(path: str) -> bool:
+    return bool(TEST_DIR.match(path))
+
+
 def engine_class(path: str, device: bool) -> str:
-    if path.startswith("engine/testing/"):
+    if is_test_path(path):
         return "C1"
     if device:
         return "C5"

@@ -56,7 +56,7 @@ repos:
         files: \.(cpp|h|hpp|hip|cu|mm|metal)$
         # Generated files must stay byte-identical to the generator output (tools/gen_tables.py,
         # scripts/build-mtp-vocab.py), so they are never formatted.
-        exclude: ^engine/(model|gguf|models/qwen4exp/data)/(quant_tables\.h|unicode_tables\.h|mtp_vocab\w*\.inc)$
+        exclude: ^engine/(gguf/(quant_tables|unicode_tables)\.h|models/qwen4exp/data/mtp_vocab\w*\.inc)$
 
       - id: clang-format-fix
         name: clang-format (rewrites, `just fmt`)
@@ -66,7 +66,7 @@ repos:
         files: \.(cpp|h|hpp|hip|cu|mm|metal)$
         # Generated files must stay byte-identical to the generator output (tools/gen_tables.py,
         # scripts/build-mtp-vocab.py), so they are never formatted.
-        exclude: ^engine/(model|gguf|models/qwen4exp/data)/(quant_tables\.h|unicode_tables\.h|mtp_vocab\w*\.inc)$
+        exclude: ^engine/(gguf/(quant_tables|unicode_tables)\.h|models/qwen4exp/data/mtp_vocab\w*\.inc)$
         stages: [manual]
 
       # Gates with the limits of AGENTS.md: they take the changed files as arguments.
@@ -161,6 +161,21 @@ repos:
         language: python
         entry: python tools/gates/arch_isolation.py
         files: ^engine/.*\.(cpp|h|hpp|hip|cu)$
+
+      # The whole tree each time: a moved file or a changed table changes the verdict for files nobody touched
+      - id: layers
+        name: includes follow the module table (engine/layers.toml)
+        language: python
+        entry: python tools/gates/layers.py
+        files: ^engine/(.*\.(cpp|h|hpp|hip|cu|mm|metal|inc)|layers\.toml)$
+        pass_filenames: false
+
+      - id: dir-size
+        name: at most 60 files per source directory
+        language: python
+        entry: python tools/gates/dir_size.py
+        files: ^(engine|installer)/
+        pass_filenames: false
 
       - id: functions
         name: function size, complexity, parameters (lizard)

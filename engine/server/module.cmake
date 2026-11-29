@@ -1,7 +1,7 @@
 # Server (server/): the chat and API library (tona_chat_lib), the source list of tona-server (TONA_SERVER_SOURCES;
 # the program is defined in apps/module.cmake) and the tests that compile server sources
 set(TONA_SERVER_SOURCES
-    ${CMAKE_CURRENT_LIST_DIR}/server_main.cpp ${CMAKE_CURRENT_LIST_DIR}/drafter_factory.cpp
+    ${PROJECT_SOURCE_DIR}/apps/tona_server.cpp ${CMAKE_CURRENT_LIST_DIR}/drafter_factory.cpp
     ${CMAKE_CURRENT_LIST_DIR}/routes_common.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_status.cpp
     ${CMAKE_CURRENT_LIST_DIR}/routes_anthropic.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_openai.cpp
     ${CMAKE_CURRENT_LIST_DIR}/http_util.cpp ${CMAKE_CURRENT_LIST_DIR}/request_guard.cpp
@@ -72,3 +72,16 @@ tona_unit_test(request_options SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_requ
              ARGS defaults)
 add_test(NAME request_options_temperature COMMAND test_request_options temperature)
 set_tests_properties(request_options_temperature PROPERTIES LABELS unit)
+tona_unit_test(nan_guard SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_nan_guard.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp)
+tona_unit_test(lilicorr
+               SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_lilicorr.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/drafter_factory.cpp ${CMAKE_CURRENT_LIST_DIR}/generator.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/prefill.cpp
+                       ${CMAKE_CURRENT_LIST_DIR}/prefill_warm.cpp ${CMAKE_CURRENT_LIST_DIR}/prompt_cache.cpp
+                       ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp ${CMAKE_CURRENT_LIST_DIR}/draft.cpp
+                       ${CMAKE_CURRENT_LIST_DIR}/verify.cpp ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp
+                       ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp
+               LIBS tona_cpu tona_chat_lib)
+# When ROCm is active, TONA_SERVER_SOURCES (including server/verify.cpp with #pragma omp) are compiled as HIP
+target_link_options(test_lilicorr PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)

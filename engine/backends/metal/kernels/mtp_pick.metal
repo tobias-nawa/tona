@@ -1,5 +1,5 @@
 // The pick of the MTP head's truncated LM head on the GPU, as the reference
-// (engine/backends/hip/models/qwen4exp/mega_op_mtp.h, op_mtp_pick): each threadgroup reduces its slice of the rows to
+// (engine/backends/hip/kernels/ops/mega_op_mtp.h, op_mtp_pick): each threadgroup reduces its slice of the rows to
 // {row, max, sum of exp(l - max), NaN count}; the threadgroup that finishes last merges all slices in index order (one
 // dispatch instead of two: 33 against 41 us per pick, micro probe in
 // research/measurements/2026-11-14-mac-mtp-gpu-pick.md), so q's bits never depend on which slice finished first. Logits

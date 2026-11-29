@@ -3,7 +3,7 @@
 // Part of the drafter kernel translation unit (arch/<name>/draft_kernel.hip, no -fgpu-rdc).
 #pragma once
 
-#include "backends/hip/models/qwen4exp/mega_op_dattn.h"
+#include "backends/hip/kernels/ops/mega_op_dattn.h"
 
 namespace tona::gpu {
 namespace {

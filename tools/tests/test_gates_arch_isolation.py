@@ -4,7 +4,7 @@ import arch_isolation
 import pytest
 from conftest import write
 
-KERNEL = "engine/backends/hip/models/qwen4exp/mega_op_qsa.h"
+KERNEL = "engine/backends/hip/kernels/ops/mega_op_qsa.h"
 
 
 def run(monkeypatch, *files):
@@ -23,7 +23,9 @@ def test_kernel_header_naming_arch_id_is_reported_with_line(repo, monkeypatch, c
     assert f"{KERNEL}:2: kernel header names ArchId" in err
 
 
-@pytest.mark.parametrize("header", ["model/arch.h", "model/qwen35moe.h", "gpu/arch/qwen35moe/kernel_set.h"])
+@pytest.mark.parametrize(
+    "header", ["models/arch.h", "models/qwen35moe/qwen35moe.h", "backends/hip/models/qwen35moe/kernel_set.h"]
+)
 def test_kernel_header_including_an_architecture_header_is_reported(repo, monkeypatch, capsys, header):
     err = violation(
         repo, monkeypatch, capsys, "engine/backends/hip/kernels/matvec/matvec_phase.h", f'#include "{header}"\n'
@@ -32,7 +34,7 @@ def test_kernel_header_including_an_architecture_header_is_reported(repo, monkey
 
 
 def test_kernel_header_with_shared_includes_passes(repo, monkeypatch):
-    write(repo, KERNEL, '#include "gpu/mega_op_common.h"\n#include "model/quant_tables.h"\n')
+    write(repo, KERNEL, '#include "backends/hip/kernels/ops/mega_op_common.h"\n#include "gguf/quant_tables.h"\n')
     assert run(monkeypatch, KERNEL) == 0
 
 
@@ -41,20 +43,15 @@ def test_comment_mentioning_the_rule_is_ignored(repo, monkeypatch):
     assert run(monkeypatch, KERNEL) == 0
 
 
-def test_arch_directory_including_another_architecture_is_reported(repo, monkeypatch, capsys):
-    err = violation(
-        repo,
-        monkeypatch,
-        capsys,
-        "engine/backends/hip/models/qwen4exp/kernel.hip",
-        '#include "gpu/arch/nemotron_h/mamba.h"\n',
-    )
-    assert "of architecture nemotron_h (own: qwen4exp)" in err
+def test_kernel_header_of_another_model_module_is_reported(repo, monkeypatch, capsys):
+    err = violation(repo, monkeypatch, capsys, KERNEL, '#include "backends/hip/models/nemotron_h/mamba_dev.h"\n')
+    assert "kernel header includes backends/hip/models/nemotron_h/mamba_dev.h" in err
 
 
-def test_arch_directory_including_its_own_headers_passes(repo, monkeypatch):
-    write(repo, "engine/backends/hip/models/qwen4exp/kernel.hip", '#include "gpu/arch/qwen4exp/kernel_set.h"\n')
-    assert run(monkeypatch, "engine/backends/hip/models/qwen4exp/kernel.hip") == 0
+def test_kernel_header_of_its_own_model_module_passes(repo, monkeypatch):
+    own = "engine/backends/hip/models/qwen4exp/mega_op_ple.h"
+    write(repo, own, '#include "backends/hip/models/qwen4exp/ple_dev.h"\n#include "models/qwen4exp/qwen4exp.h"\n')
+    assert run(monkeypatch, own) == 0
 
 
 @pytest.mark.parametrize("head", ["switch (model.arch())", "switch (arch)", "switch (ArchId(x))"])
@@ -75,14 +72,19 @@ def test_case_arch_id_is_reported(repo, monkeypatch, capsys):
         "engine/models/arch.cpp",
         "engine/core/registry.cpp",
         "engine/backends/hip/models/qwen35moe/program_factory.cpp",
-        "engine/backends/hip/runtime/mega_build.cpp",
-        "engine/backends/hip/runtime/prefill_run.cpp",
         "engine/models/ref/ref_factory.cpp",
     ],
 )
 def test_mapping_files_may_switch_over_the_architecture(repo, monkeypatch, path):
     write(repo, path, "switch (id) { case ArchId::Qwen4Exp: break; }\nswitch (m.arch()) {}\n")
     assert run(monkeypatch, path) == 0
+
+
+def test_the_hip_runtime_is_no_mapping_file(repo, monkeypatch, capsys):
+    err = violation(
+        repo, monkeypatch, capsys, "engine/backends/hip/runtime/mega_build.cpp", "case ArchId::Qwen4Exp: break;\n"
+    )
+    assert "case ArchId::" in err
 
 
 def test_switch_over_something_else_passes(repo, monkeypatch):

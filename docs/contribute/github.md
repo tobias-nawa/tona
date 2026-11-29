@@ -109,7 +109,7 @@ every rebase the new head needs it again.
 
 ## What CodeQL does not see
 
-GPU code (`.hip`, `.cu` are no supported extensions, so `engine/backends/hip/*.hip` is unanalysed; device code in `.h` is read as
+GPU code (`.hip`, `.cu` are no supported extensions, so the `.hip` files of `engine/backends/hip/` are unanalysed; device code in `.h` is read as
 C++), generated code, `engine/third_party/`, logic and numerics (golden and quality checks,
 [verification.md](verification.md)). clang-tidy and the fuzzers (`scripts/fuzz.sh`) overlap with it. Not used: Semgrep,
 cppcheck, Codacy, DeepSource, GitHub Advanced Security (`research/25-security-scanners.md`); gitleaks replaces paid

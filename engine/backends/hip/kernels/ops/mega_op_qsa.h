@@ -4,8 +4,8 @@
 #pragma once
 
 #include "backends/hip/kernels/ops/mega_op_common.h"
-#include "backends/hip/models/qwen4exp/mega_op_idx.h"
-#include "backends/hip/models/qwen4exp/mega_op_topk.h"
+#include "backends/hip/kernels/ops/mega_op_idx.h"
+#include "backends/hip/kernels/ops/mega_op_topk.h"
 
 namespace tona::gpu {
 namespace {

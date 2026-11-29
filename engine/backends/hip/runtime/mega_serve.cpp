@@ -8,8 +8,8 @@
 #include <cstring>
 
 #include "backends/hip/kernels/mega_ops.h"
-#include "backends/hip/models/nemotron_h/lilicorr_gpu.h"
 #include "backends/hip/runtime/evict_counter.h"
+#include "backends/hip/runtime/lilicorr_gpu.h"
 #include "backends/hip/runtime/mega.h"
 #include "backends/hip/runtime/mega_tap.h"
 #include "backends/hip/runtime/mega_util.h"

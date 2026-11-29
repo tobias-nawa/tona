@@ -7,10 +7,10 @@
 #include <string>
 
 #include "backends/hip/kernels/mega_ops.h"
-#include "backends/hip/models/nemotron_h/lilicorr_gpu.h"
 #include "backends/hip/platform/cu_mask.h"
 #include "backends/hip/platform/gtt.h"
 #include "backends/hip/runtime/arch_program.h"
+#include "backends/hip/runtime/lilicorr_gpu.h"
 #include "backends/hip/runtime/mega.h"
 #include "backends/hip/runtime/mega_dump.h"
 #include "backends/hip/runtime/mega_tap.h"

@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-#include "backends/hip/models/qwen4exp/mega_op_idx.h"
+#include "backends/hip/kernels/ops/mega_op_idx.h"
 #include "backends/hip/tools/tona_hip_check.h"
 
 using tona::tools::DeviceBuffer;

@@ -59,7 +59,7 @@ NEEDS = {
         "golden checks, bit-exactness and speed comparison (`scripts/ab.py`) by a maintainer on the reference GPU",
     ),
     "backend": (
-        "Another backend (`engine/core/<name>/`)",
+        "Another backend (`engine/backends/<name>/`)",
         "that backend's tests and evidence from its owner; if shared code changed, the reference must stay identical"
         " (maintainer: golden check and speed comparison)",
     ),
@@ -101,7 +101,7 @@ def areas_of(path: str) -> set[str]:
 
 def engine_areas(path: str) -> set[str]:
     names = select_rules.parts(path)
-    found = {"backend"} if path.startswith("engine/core/") else {"host"}
+    found = {"backend"} if path.startswith("engine/backends/") else {"host"}
     if select_rules.COMPUTE_PATHS.match(path):
         found = {"device"}
     if names & select_rules.LONG_CONTEXT:

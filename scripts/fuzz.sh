@@ -29,7 +29,9 @@ fuzz() {
         -artifact_prefix="$dir/findings/" -print_final_stats=1 "$dir/corpus" || status=1
 }
 
-fuzz api engine/server/{api,api_anthropic,api_openai,chat,chat_format,chat_qwen3_render,chat_qwen3_parser,chat_nemotron_render}.cpp
-fuzz gguf engine/models/{gguf,quant,quant_tile}.cpp
+fuzz api engine/server/{api,api_anthropic,api_openai}.cpp \
+    engine/models/chat/{chat,chat_format,chat_qwen3_render,chat_qwen3_parser}.cpp \
+    engine/models/nemotron_h/chat/chat_nemotron_render.cpp
+fuzz gguf engine/gguf/{gguf,quant,quant_tile}.cpp
 fuzz minisig engine/update/{crypto,minisig,manifest,url}.cpp -lcrypto
 exit "$status"

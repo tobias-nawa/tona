@@ -15,8 +15,8 @@
 #include <string>
 #include <vector>
 
+#include "backends/hip/kernels/ops/mega_op_topk.h"
 #include "backends/hip/kernels/prefill_kernels.h"
-#include "backends/hip/models/qwen4exp/mega_op_topk.h"
 #include "backends/hip/runtime/mega_types.h"
 #include "backends/hip/tools/tona_hip_check.h"
 

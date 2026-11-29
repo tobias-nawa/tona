@@ -3,8 +3,8 @@
 #include "backends/hip/kernels/matvec/matvec_dev.h"
 #include "backends/hip/kernels/mega_dev.h"
 #include "backends/hip/kernels/mega_kernel.h"
+#include "backends/hip/kernels/ops/mega_op_draft_ext.h"
 #include "backends/hip/models/nemotron_h/draft_kernel.h"
-#include "backends/hip/models/qwen4exp/mega_op_draft_ext.h"
 #include "backends/hip/runtime/mega_util.h"
 
 static_assert(!TONA_MATVEC_STAGED, "row_staged needs an LDS buffer, k_mega passes none");

@@ -16,19 +16,6 @@ tona_unit_test(model_arch SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_model_arc
 tona_unit_test(ref_ops SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_ref_ops.cpp LIBS tona_cpu)
 tona_unit_test(qwen35moe SOURCES ${CMAKE_CURRENT_LIST_DIR}/qwen35moe/tests/test_qwen35moe.cpp LIBS tona_cpu)
 tona_unit_test(nemotron_h SOURCES ${CMAKE_CURRENT_LIST_DIR}/nemotron_h/tests/test_nemotron_h.cpp LIBS tona_cpu)
-tona_unit_test(lilicorr
-               SOURCES ${CMAKE_CURRENT_LIST_DIR}/nemotron_h/tests/test_lilicorr.cpp
-               ${PROJECT_SOURCE_DIR}/server/drafter_factory.cpp ${PROJECT_SOURCE_DIR}/server/generator.cpp
-               ${PROJECT_SOURCE_DIR}/server/prefill.cpp
-                       ${PROJECT_SOURCE_DIR}/server/prefill_warm.cpp ${PROJECT_SOURCE_DIR}/server/prompt_cache.cpp
-                       ${PROJECT_SOURCE_DIR}/server/checkpoint_file.cpp ${PROJECT_SOURCE_DIR}/server/draft.cpp
-                       ${PROJECT_SOURCE_DIR}/server/verify.cpp ${PROJECT_SOURCE_DIR}/server/sampling.cpp
-                       ${PROJECT_SOURCE_DIR}/server/suffix.cpp
-               LIBS tona_cpu tona_chat_lib)
-# When ROCm is active, TONA_SERVER_SOURCES (including server/verify.cpp with #pragma omp) are compiled as HIP
-target_link_options(test_lilicorr PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
 tona_unit_test(ple_prefetch SOURCES ${CMAKE_CURRENT_LIST_DIR}/qwen4exp/tests/test_ple_prefetch.cpp)
 tona_unit_test(rope_yarn SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_rope_yarn.cpp ARGS
     ${PROJECT_SOURCE_DIR}/testing/data/yarn_ref.txt)
-tona_unit_test(route_policy SOURCES ${CMAKE_CURRENT_LIST_DIR}/nemotron_h/tests/test_route_policy.cpp ARGS
-    ${PROJECT_SOURCE_DIR}/testing/data/route_ref.txt)

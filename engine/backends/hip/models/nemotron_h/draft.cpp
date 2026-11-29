@@ -11,8 +11,8 @@
 #include <string_view>
 
 #include "backends/hip/kernels/mega_ops.h"
-#include "backends/hip/models/nemotron_h/lilicorr_gpu.h"
 #include "backends/hip/models/nemotron_h/program.h"
+#include "backends/hip/runtime/lilicorr_gpu.h"
 #include "backends/hip/runtime/mega_util.h"
 #include "base/env.h"
 

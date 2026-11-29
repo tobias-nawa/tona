@@ -3,7 +3,7 @@
 #pragma once
 
 #include "backends/hip/kernels/ops/mega_op_common.h"
-#include "backends/hip/models/qwen4exp/mega_op_mtp_dyn.h"
+#include "backends/hip/kernels/ops/mega_op_mtp_dyn.h"
 
 namespace tona::gpu {
 namespace {

@@ -5,21 +5,22 @@
 
 #include "backends/hip/platform/device_probe.h"
 #include "backends/hip/runtime/mega.h"
+#include "core/registry.h"
 
 namespace tona::gpu {
 
 namespace {
 
 // Same constructor call and options as before the registry. Mega takes the model through ModelBase; the
-// architecture's own program and kernels are chosen inside (gpu/mega_build.cpp).
+// architecture's own program and kernels are chosen inside (runtime/arch_registry.h).
 std::unique_ptr<backend::Backend> make(const ModelBase& m, const backend::CreateOptions& o) {
     return std::make_unique<Mega>(m, MegaOptions{-1, o.max_ctx, 0, true, o.feat_layers, o.drafter, o.mtp, true});
 }
 
-// ggml types with a kernel in the megakernel for the Coder: the cases of dispatch_float in gpu/matvec_phase.h (the int8
-// and wide paths serve subsets of it) and the host-repacked Q6_K tile layout (1019, model/quant_tile.cpp). A type
-// outside this list is a task that no kernel case would run, so the registry refuses the file at load. Keep it equal
-// to dispatch_float when a case is added there.
+// ggml types with a kernel in the megakernel for the Coder: the cases of dispatch_float in
+// kernels/matvec/matvec_phase.h (the int8 and wide paths serve subsets of it) and the host-repacked Q6_K tile layout
+// (1019, gguf/quant_tile.cpp). A type outside this list is a task that no kernel case would run, so the registry
+// refuses the file at load. Keep it equal to dispatch_float when a case is added there.
 backend::registry::QuantSet coder_types() { return {0, 1, 8, 12, 13, 14, 18, 20, 21, 22, 23, 30, 42, 1019}; }
 
 // Ornith (qwen35moe) as its Q4_K_M file has it: F32 norms, Q4_K and Q6_K weights

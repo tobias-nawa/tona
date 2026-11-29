@@ -7,7 +7,7 @@ hits: [prompt-cache.md](use/prompt-cache.md).
 ## Overview
 
 - Own HIP kernels in C++23, no ggml at run time; GGUF files; llama.cpp is the oracle for parity tests.
-- One model module (`engine/models/`), kernel unit (`engine/backends/hip/models/`) and CPU oracle (`engine/cpu/ref_*.cpp`) per
+- One model module (`engine/models/`), kernel unit (`engine/backends/hip/models/`) and CPU oracle (`engine/models/<arch>/ref/`) per
   architecture; any other `general.architecture` is rejected at load ([model-architectures.md](architecture/model-architectures.md)).
 - The reference backend `hip-gfx1200` (megakernel) serves all three models; Metal serves the Coder only and is
   experimental ([macos.md](use/macos.md)). `tona-server --list-backends` prints the matrix.
@@ -29,7 +29,7 @@ hits: [prompt-cache.md](use/prompt-cache.md).
 | Drafter | MTP head (own GGUF) or DFlash2 | MTP layer in the model file | none; history drafts only |
 | Expert types | IQ1_M family | Q4_K, Q6_K | IQ2_XXS (Mamba projections NVFP4) |
 
-Sources: `engine/models/{qwen4exp,qwen35moe,nemotron_h_moe}.h`, `engine/backends/builtin.h`, `toolchain/models.toml`. Coder:
+Sources: `engine/models/{qwen4exp/qwen4exp,qwen35moe/qwen35moe,nemotron_h/nemotron_h_moe}.h`, `engine/backends/builtin.h`, `toolchain/models.toml`. Coder:
 experts 25.15 GB (2.05 MB per expert and layer), dense weights 4.11 GB ([reference-platform.md](backends/reference-platform.md)).
 
 ## How the engine computes

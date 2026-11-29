@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reference values of the two routing policies for engine/models/nemotron_h/tests/test_route_policy.cpp and test_gpu_route_sig.hip.
+"""Reference values of the two routing policies for engine/core/tests/test_route_policy.cpp and test_gpu_route_sig.hip.
 
 Written from the definitions of the policies in float64 and independent of engine/models/nemotron_h/route_policy.h:
   softmax:  p = softmax(r); the K largest p; weight = p / sum of the chosen p

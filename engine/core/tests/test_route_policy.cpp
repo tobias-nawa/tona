@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "core/experts/expert_route.h"
-#include "models/nemotron_h/tests/route_ref_data.h"
+#include "core/tests/route_ref_data.h"
 #include "testing/test_support.h"
 
 namespace {

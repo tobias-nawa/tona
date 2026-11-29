@@ -6,10 +6,10 @@
 #include <string>
 #include <vector>
 
-#include "cpu/dflash.h"
 #include "gguf/tokenizer.h"
 #include "models/chat/chat_format.h"
 #include "models/model_registry.h"
+#include "models/nemotron_h/dflash.h"
 #include "models/nemotron_h/nemotron_h_moe.h"
 #include "models/nemotron_h/ref/lilicorr.h"
 #include "server/drafter_factory.h"

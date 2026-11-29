@@ -18,12 +18,16 @@ needs_status_shell = pytest.mark.skipif(
 
 ALL = ["gpu", "cpu plan", "prefill", "prefill dflash", "server"]
 GEN = ["gpu", "cpu plan", "prefill", "prefill dflash"]
+FORWARD = "engine/backends/hip/kernels/forward.hip"
+GEMM_DEV = "engine/backends/hip/kernels/gemm/gemm_dev.h"
+OPS = "engine/backends/hip/kernels/ops.hip"
+API = "engine/server/api.h"
 
 # What `ninja -t deps` prints: object, then the files it was compiled from (the dependency log)
 DEPS = """\
-CMakeFiles/tona_gpu.dir/gpu/ops.hip.o: #deps 3, deps mtime 1 (VALID)
-    /repo/engine/gpu/ops.hip
-    /repo/engine/gpu/gemm_dev.h
+CMakeFiles/tona_gpu.dir/backends/hip/kernels/ops.hip.o: #deps 3, deps mtime 1 (VALID)
+    /repo/engine/backends/hip/kernels/ops.hip
+    /repo/engine/backends/hip/kernels/gemm/gemm_dev.h
     /usr/include/stdio.h
 
 CMakeFiles/tona_server.dir/server/api.cpp.o: #deps 2, deps mtime 1 (VALID)
@@ -42,26 +46,19 @@ CMakeFiles/tona_server.dir/server/api.cpp.o
 
 def graph(**tests) -> sg.Graph:
     """A small build: the generator and the server share the GPU library, the tests have one binary each."""
-    shared = {
-        "engine/backends/hip/kernels/forward.hip",
-        "engine/backends/hip/runtime/mega.h",
-        "engine/backends/hip/kernels/gemm/gemm_dev.h",
-        "engine/base/stall.h",
-    }
+    shared = {FORWARD, "engine/backends/hip/runtime/mega.h", GEMM_DEV, "engine/base/stall.h"}
     return sg.Graph(
         Path("/repo"),
         {
             "tona-hip-gen": frozenset(
                 shared | {"engine/backends/hip/tools/tona_hip_gen.cpp", "engine/models/ref/ref.cpp"}
             ),
-            "tona-server": frozenset(
-                shared | {"engine/server/engine.cpp", "engine/server/api.cpp", "engine/server/api.h"}
-            ),
+            "tona-server": frozenset(shared | {"engine/server/engine.cpp", "engine/server/api.cpp", API}),
             "tona": frozenset({"engine/apps/tona.cpp", "engine/update/fetch.cpp"}),
             "test_x": frozenset({"engine/backends/hip/tests/test_x.cpp", "engine/server/api.h"}),
             "test_stall": frozenset({"engine/base/tests/test_stall.cpp", "engine/base/stall.h"}),
         },
-        frozenset({"engine/backends/hip/kernels/forward.hip", "engine/backends/hip/kernels/gemm/gemm_dev.h"}),
+        frozenset({FORWARD, GEMM_DEV}),
         {"x": ("test_x", True), "stall": ("test_stall", True), "model_shapes": ("tona", False)} | tests,
     )
 
@@ -130,7 +127,7 @@ def test_a_test_named_after_long_context_code_raises_no_hint(monkeypatch):
 
 
 def test_a_device_header_runs_everything_and_asks_for_bit_exact_and_speed(fake_graph):
-    data = plan("engine/backends/hip/kernels/gemm/gemm_dev.h")
+    data = plan(GEMM_DEV)
     assert data["goldens"] == ALL and data["class"] == "C5"
     assert data["bit_exact"] and data["speed"] and data["kernel_identity"]
     assert data["recipes"] == ["R0", "R1", "R3", "R4", "R5"]
@@ -216,16 +213,13 @@ def test_long_context_and_pressure_paths_are_named(monkeypatch):
 
 
 def test_the_class_follows_the_highest_file(fake_graph):
-    data = plan("README.md", "scripts/ab.py", "engine/server/engine.cpp", "engine/backends/hip/kernels/gemm/gemm_dev.h")
+    data = plan("README.md", "scripts/ab.py", "engine/server/engine.cpp", GEMM_DEV)
     assert data["class"] == "C5" and data["classes"] == ["C0", "C1", "C3", "C5"]
 
 
 def test_object_deps_and_target_files_read_the_ninja_output():
     deps = sg.object_deps(DEPS, Path("/repo"))
-    assert deps["CMakeFiles/tona_gpu.dir/gpu/ops.hip.o"] == {
-        "engine/backends/hip/kernels/ops.hip",
-        "engine/backends/hip/kernels/gemm/gemm_dev.h",
-    }
+    assert deps["CMakeFiles/tona_gpu.dir/backends/hip/kernels/ops.hip.o"] == {OPS, GEMM_DEV}
     files = sg.target_files(INPUTS, Path("/repo"), deps)
     assert files == {"engine/server/api.cpp", "engine/server/api.h"}  # outside files and work/ drop out
 
@@ -372,7 +366,7 @@ def test_load_builds_the_graph_from_the_ninja_and_ctest_output(tmp_path, monkeyp
     monkeypatch.setattr(sg.shutil, "which", lambda name: "/usr/bin/ninja")
     loaded = sg.load(tmp_path)
     assert loaded.root == Path("/repo") and list(loaded.targets) == ["tona-server"]
-    assert loaded.device == {"engine/backends/hip/kernels/ops.hip", "engine/backends/hip/kernels/gemm/gemm_dev.h"}
+    assert loaded.device == {OPS, GEMM_DEV}
     assert loaded.tests == {"x": ("test_x", True), "m": ("tona-model", False)}
     assert loaded.reaching("engine/server/api.h") == ["tona-server"] and loaded.known("engine/server/api.cpp")
 
