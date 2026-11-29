@@ -301,5 +301,4 @@ void Mega::sync_kv_pool() {
 }
 
 backend::KvPoolStats Mega::kv_pool_stats() const { return kv_pool_.snapshot(); }
-
 }  // namespace tona::gpu

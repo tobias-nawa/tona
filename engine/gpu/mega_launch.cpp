@@ -130,7 +130,7 @@ void Mega::start_kernel(const LaunchArgs& a, int o0) {
     static const bool k8 = env::flag("TONA_MEGA_K8");
     const int width_class = a.nb <= 4 && !k8 ? kix(a.nb) : 2;
     const MegaScalars scalars = scalars_for({o0, a.o1}, timeout_ms, wall_khz_, d_bar_, stats_.launches);
-    kernels_->launch(width_class, {tile_tasks_.contains(a.tasks)},
+    kernels_->launch(width_class, {tile_tasks_.contains(a.tasks), a.ops == d_dops_},
                      {a.ops, a.tasks, a.dparams, bar, a.prof, scalars, (unsigned)kblocks_[kix(a.nb)]});
     evict_begin();  // after the launch call: the kernel is already starting, a late baseline can only lower the credit
 }

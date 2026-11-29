@@ -1,4 +1,5 @@
 // Helpers of the HTTP routes: ids, server-sent events, error bodies, and the waits that watch a job.
+#include <atomic>
 #include <chrono>
 #include <set>
 #include <string>
@@ -136,8 +137,9 @@ void test_drain_emits_parked_keepalive_and_cancels_on_disconnect() {
     tona::test::set_env("TONA_PARKED_PING_MS", "20");
     Job j;
     j.live_state = 3;
+    std::atomic<int> ping_n{0};
     std::thread driver([&] {
-        std::this_thread::sleep_for(65ms);
+        for (int i = 0; i < 400 && ping_n.load() < 1; i++) std::this_thread::sleep_for(5ms);
         j.live_state = 2;
         j.push("ok");
         finish_later(j, 15ms);
@@ -148,6 +150,7 @@ void test_drain_emits_parked_keepalive_and_cancels_on_disconnect() {
         j, [&](const std::string& s) { return got += s, true; }, [] { return true; },
         [&] {
             pings += std::string(tona::server::kParkedSse);
+            ping_n.fetch_add(1);
             return true;
         });
     driver.join();
