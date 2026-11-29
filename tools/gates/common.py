@@ -12,6 +12,8 @@ CPP_SUFFIXES = (".cpp", ".h", ".hpp", ".hip", ".cu")
 # Size gates also cover the Metal backend; clang-tidy does not (its compile database is Linux only)
 SIZE_SUFFIXES = (*CPP_SUFFIXES, ".mm", ".metal")
 SCRIPT_SUFFIXES = (".py", ".sh")
+# tona-app (app/): Go and the browser code it embeds; the size gates hold for them as for C++
+APP_SUFFIXES = (".go", ".js")
 
 
 def repo_root() -> Path:

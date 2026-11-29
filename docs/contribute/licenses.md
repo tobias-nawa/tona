@@ -8,6 +8,9 @@
   ([bench/corpus/LICENSE-python.txt](../../bench/corpus/LICENSE-python.txt)).
 - The vendored and ported code in [engine/third_party/](../../engine/third_party/README.md) (cpp-httplib, nlohmann/json,
   parts of llama.cpp/ggml) is MIT under its own copyright.
+- The fonts in `app/web/fonts/` (Schibsted Grotesk, JetBrains Mono), embedded in `tona-app`, are unmodified files of
+  [google/fonts](https://github.com/google/fonts) at commit `5026800714d07231937d92eb4cceabf06e05d74e` under the SIL
+  Open Font License 1.1, with its texts next to them; `app/web/web_test.go` checks their SHA-256.
 
 Releases ship these texts as `tona-LICENSES.txt`. The shipped ROCm libraries are unmodified AMD binaries; their licence
 texts are in `LICENSES.txt` next to them. AMD, Radeon and ROCm are trademarks of Advanced Micro Devices, Inc.
@@ -66,6 +69,8 @@ package or repository declares (PyPI metadata, GitHub licence field), read on 20
 | rhysd/actionlint | `.pre-commit-config.yaml` | MIT |
 | zizmorcore/zizmor-pre-commit | `.pre-commit-config.yaml` | the hook repository declares none; zizmor itself is MIT |
 | github.com/zricethezav/gitleaks/v8 | `.pre-commit-config.yaml` (gitleaks, built from this module path) | MIT |
+| go (the Go toolchain) | `toolchain/go.toml`, `scripts/go.sh`: builds and tests `tona-app`; its standard library is linked into it | BSD-3-Clause |
+| golang.org/x/vuln/cmd/govulncheck | `toolchain/go.toml`, hook `govulncheck` (`go run` of this module path) | BSD-3-Clause |
 | Homebrew `libomp` (LLVM OpenMP runtime) | `scripts/release-build-macos.sh`, shipped as `libomp.dylib` in the macOS release | Apache-2.0 with LLVM exception (`licenses/llvm-LICENSE.TXT`) |
 | Homebrew `openssl@3` | same, linked statically into the macOS `tona` | Apache-2.0 (`licenses/openssl-LICENSE.txt`) |
 | actions/checkout, actions/setup-python, actions/cache, actions/attest, actions/upload-artifact, actions/download-artifact | `.github/workflows/` | MIT |
