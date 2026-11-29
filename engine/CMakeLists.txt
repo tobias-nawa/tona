@@ -699,6 +699,7 @@ tona_unit_test(update_cmd SOURCES tests/test_update_cmd.cpp LIBS tona_client)
 tona_unit_test(tona_main SOURCES tests/test_tona_main.cpp LIBS tona_client ARGS $<TARGET_FILE:tona>)
 add_dependencies(test_tona_main tona)
 tona_unit_test(client_text SOURCES tests/test_client_text.cpp LIBS tona_client)
+tona_unit_test(client_detect SOURCES tests/test_client_detect.cpp LIBS tona_client)
 tona_unit_test(client_state SOURCES tests/test_client_state.cpp LIBS tona_client
                ARGS ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/client)
 tona_unit_test(client_views SOURCES tests/test_client_views.cpp LIBS tona_client

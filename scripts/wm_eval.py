@@ -6,6 +6,9 @@ false-positive rate on text without the mark, and the quality check on the model
         one prose answer per prompt from a running server (own port, never 8662), non-thinking, one request at a time
     wm_eval.py detect TONA MODEL.gguf TEXTS.jsonl [--first 100,200,500] [--edit 0.1,0.3] [--human FILE...]
         marked share per length and per edit share, with `tona detect`; --human: windows of public-domain text
+    wm_eval.py stats LOG
+        the lines `wm_stats` of a server log (TONA_WM_STATS=1): mean of -log p - entropy over responses (0 for a sampler
+        that draws from the model's distribution) with a 95 % interval (bootstrap over responses)
     wm_eval.py stats A.log B.log
         the lines `wm_stats` of two server logs (TONA_WM_STATS=1): mean -log p and entropy per response,
         difference B - A with a 95 % interval (bootstrap over responses)
@@ -216,7 +219,12 @@ def boot_diff(a: list[float], b: list[float]) -> tuple[float, float, float]:
 
 
 def cmd_stats(a: argparse.Namespace) -> None:
-    sa, sb = load_stats(a.a), load_stats(a.b)
+    sa = load_stats(a.a)
+    if not a.b:
+        d, lo, hi = boot_diff([0.0] * len(sa), [r[0] - r[1] for r in sa])
+        print(f"responses: {len(sa)}; mean(-log p - entropy) = {d:+.4f} nats (95 % interval {lo:+.4f} .. {hi:+.4f})")
+        return
+    sb = load_stats(a.b)
     print(f"responses: A {len(sa)}, B {len(sb)}; tokens: A {sum(r[2] for r in sa)}, B {sum(r[2] for r in sb)}")
     for name, i in (("-log p of the drawn token (nats)", 0), ("entropy of the model (nats)", 1)):
         d, lo, hi = boot_diff([r[i] for r in sa], [r[i] for r in sb])
@@ -238,7 +246,7 @@ def main() -> int:
     d.add_argument("--first", default="100,200,500"), d.add_argument("--edit", default="0.1,0.3")
     d.add_argument("--human", nargs="*", default=[])
     s = sub.add_parser("stats")
-    s.add_argument("a"), s.add_argument("b")
+    s.add_argument("a"), s.add_argument("b", nargs="?")
     args = ap.parse_args()
     {"gen": cmd_gen, "detect": cmd_detect, "stats": cmd_stats}[args.cmd](args)
     return 0

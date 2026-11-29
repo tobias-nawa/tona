@@ -11,6 +11,7 @@ and not `0`. Measurement switches and test hooks are listed at the end ([Diagnos
 | `TONA_BACKEND` | text | `auto` | Backend to create (`hip-gfx1200`, ...); `auto` takes the first that accepts the machine; `--backend` wins; an unknown name stops the start and lists candidates. |
 | `TONA_METAL_SOURCES` | text | unset | Metal, development: kernel source directory (`engine/backend/metal/kernels`) compiled at start instead of `tona.metallib`. |
 | `TONA_DETERMINISTIC` | flag | off | Every batch width computes bit-identically (passes up to 4 tokens, no wide kernel). |
+| `TONA_WM_STATS` | flag | off | Measurement: the server prints per answer the model's own mean -log p and entropy of the tokens drawn ([text-mark.md](text-mark.md)). |
 | `TONA_RAM_GB` | number | unset | RAM the engine may hold (pinned experts, KV in RAM, conversation buffers); unset: unlimited. |
 | `TONA_VRAM_GB` | number | unset | VRAM the engine may use instead of "all except the reserve". |
 | `TONA_PROMPT_RAM_GB` | number | 12, or derived from `TONA_RAM_GB` | Upper bound of RAM for stored conversations; `0` stores none. |
