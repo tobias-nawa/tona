@@ -75,6 +75,8 @@ public:
     int borrow_layers() const { return borrow_layers_; }
 
 private:
+    uint8_t* arena_take(size_t bytes);
+    void alloc_weight_arena(const Qwen4ExpModel& m, const MtpHead* mtp, const OffloadPlan& plan);
     DevMat upload_mat(const TensorInfo& t);
     DevMat upload_mat_mapped(const TensorInfo& t);
     DevMat upload_exps_arena(const TensorInfo& t, int slots);
@@ -88,11 +90,14 @@ private:
     void upload_rope(uint32_t rope_dims, float rope_base, DevBuf& out_freq, float& out_mscale);
     void upload_mtp(const MtpHead& src, uint32_t rope_dims);
 
+    DevBuf weight_arena_;
+    uint8_t* arena_cur_ = nullptr;
+    size_t arena_rem_ = 0;
+    DevBuf borrow_arena_;
     DevMat tok_embd_;
     DevMat output_;
     DevGR gr_head_;
     DevPle ple_;
-    DevBuf borrow_arena_;
     std::vector<Q4DevLayer> layers_;
     Q4DevMtp mtp_;
     bool has_mtp_ = false;

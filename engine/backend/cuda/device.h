@@ -25,12 +25,16 @@ public:
     ~DevBuf() { reset(); }
     DevBuf(const DevBuf&) = delete;
     DevBuf& operator=(const DevBuf&) = delete;
-    DevBuf(DevBuf&& o) noexcept : ptr_(std::exchange(o.ptr_, nullptr)), bytes_(std::exchange(o.bytes_, 0)) {}
+    DevBuf(DevBuf&& o) noexcept
+        : ptr_(std::exchange(o.ptr_, nullptr)),
+          bytes_(std::exchange(o.bytes_, 0)),
+          owned_(std::exchange(o.owned_, true)) {}
     DevBuf& operator=(DevBuf&& o) noexcept {
         if (this != &o) {
             reset();
             ptr_ = std::exchange(o.ptr_, nullptr);
             bytes_ = std::exchange(o.bytes_, 0);
+            owned_ = std::exchange(o.owned_, true);
         }
         return *this;
     }
@@ -40,15 +44,23 @@ public:
         if (bytes == 0) return;
         cuda_check(cudaMalloc(&ptr_, bytes), "cudaMalloc");
         bytes_ = bytes;
+        owned_ = true;
+    }
+    void bind(void* p, size_t bytes) {
+        reset();
+        ptr_ = p;
+        bytes_ = bytes;
+        owned_ = false;
     }
     void zero(cudaStream_t st = nullptr) {
         if (!ptr_ || bytes_ == 0) return;
         cuda_check(cudaMemsetAsync(ptr_, 0, bytes_, st), "cudaMemsetAsync");
     }
     void reset() {
-        if (ptr_) cudaFree(ptr_);
+        if (ptr_ && owned_) cudaFree(ptr_);
         ptr_ = nullptr;
         bytes_ = 0;
+        owned_ = true;
     }
     void* raw() const { return ptr_; }
     template <typename T>
@@ -60,6 +72,7 @@ public:
 private:
     void* ptr_ = nullptr;
     size_t bytes_ = 0;
+    bool owned_ = true;
 };
 
 class PinnedBuf {
