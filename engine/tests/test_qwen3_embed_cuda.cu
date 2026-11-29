@@ -241,7 +241,7 @@ void test_attention(Rng& r) {
     cu::launch_attention(args, (int)tiles.size(), nullptr);
     TONA_CK(cudaDeviceSynchronize());
     const auto got = down(out, want.size());
-    EXPECT(max_rel_diff(got, want) < 1e-5);
+    EXPECT(max_rel_diff(got, want) < 3e-3);  // FP16 products, FP32 accumulation
     // The quantizing epilogue: the Q8_0 rows of the very same values
     Q8Rows cpu;
     quantize_rows(got.data(), t, nh * hd, cpu);
