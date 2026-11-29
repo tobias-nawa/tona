@@ -150,7 +150,7 @@ MoeShape Qwen35MoeModel::moe_shape() const {
 // adds nothing.
 void Qwen35MoeModel::fingerprint(Hasher& h) const {
     if (const rope::YarnTable& y = rope::yarn_active(hp_.rope_base); y.factor > 1.0) {
-        h.value(y.mul);
+        h.bytes(y.mul, rope::YARN_PAIRS * sizeof(double));  // the 64-dimension table, as before
         h.value(y.mscale);
     }
 }

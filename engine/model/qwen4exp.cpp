@@ -293,7 +293,7 @@ void Qwen4ExpModel::fingerprint(Hasher& h) const {
     // YaRN rotates the keys of the QSA layers by other angles: a checkpoint of one mode is wrong in the other. Off
     // keeps the old fingerprint
     if (const rope::YarnTable& y = rope::yarn_active(hp_.rope_base); y.factor > 1.0) {
-        h.value(y.mul);
+        h.bytes(y.mul, rope::YARN_PAIRS * sizeof(double));  // the 64-dimension table, as before
         h.value(y.mscale);
     }
 }
