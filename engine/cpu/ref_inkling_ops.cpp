@@ -116,7 +116,8 @@ std::vector<float> attend_rel(const RelAttend& s, const float* q, const std::vec
             double dot = 0;
             for (int64_t i = 0; i < hd; i++) dot += (double)q[h * hd + i] * k[i];
             const int64_t dist = last - (first + j);
-            lg[j] = (float)dot * scale + (dist < s.extent ? bias[dist * nh + h] : 0.0f) - sink[h];
+            const float mask = (dist < s.extent ? bias[dist * nh + h] : 0.0f) - sink[h];
+            lg[j] = (float)dot * scale + (s.f16_mask ? round_f16(mask) : mask);
         }
         lg[n] = 0.0f;  // the sink: a key with logit 0 and no value
         const float mx = *std::max_element(lg.begin(), lg.end());

@@ -111,16 +111,25 @@ std::vector<float> Inkling2Oracle::attention(uint32_t slot, uint32_t ip, const s
     Vec k = short_conv(S.hist_k, taps, mv(*L.k, in[1]), weights(*L.k_conv).data(), L.local ? nullptr : kd.data(), nkv);
     Vec v = short_conv(S.hist_v, taps, mv(*L.v, in[2]), weights(*L.v_conv).data(), L.local ? nullptr : vd.data(), nkv);
     clip_qkvr(L, q, k, v, r);
+    if (trace_)
+        for (const auto& [name, vec] : {std::pair{"Qcur", &q}, {"Kcur", &k}, {"Vcur", &v}, {"Rcur", &r}})
+            trace_->note(name, slot, *vec);
+    const bool emu = ggml_emulation();
+    if (emu)
+        for (auto* vec : {&q, &k, &v})
+            for (auto& x : *vec) x = round_f16(x);  // llama.cpp's flash attention takes Q, and keeps K and V, in F16
     S.k.insert(S.k.end(), k.begin(), k.end());
     S.v.insert(S.v.end(), v.begin(), v.end());
 
     const Vec bias = bias_table(L, r);
     const int64_t first = L.local ? std::max<int64_t>(0, pos_ - (int64_t)h_.window + 1) : 0;
-    Vec o =
-        attend_rel({nh, nkv, hd, (int64_t)h_.rel_extent, first, pos_}, q.data(), S.k, S.v, bias.data(), sink.data());
+    Vec o = attend_rel({nh, nkv, hd, (int64_t)h_.rel_extent, first, pos_, emu}, q.data(), S.k, S.v, bias.data(),
+                       sink.data());
     const Vec g = mv(*L.gate, in[0]);
     for (size_t i = 0; i < o.size(); i++) o[i] *= sigmoid(g[i]);
-    return short_conv(S.hist_o, taps, mv(*L.o, o), weights(*L.post_conv).data(), nullptr, 0);
+    Vec out = short_conv(S.hist_o, taps, mv(*L.o, o), weights(*L.post_conv).data(), nullptr, 0);
+    if (trace_) trace_->note("attn_out", slot, out);
+    return out;
 }
 
 std::vector<float> Inkling2Oracle::moe(uint32_t ip, const Vec& x, Trace* trace) {
@@ -152,13 +161,15 @@ std::vector<float> Inkling2Oracle::layer(uint32_t slot, uint32_t ip, const Vec& 
         for (size_t i = 0; i < x.size(); i++) x[i] += cur[i];
     }
     const Vec ffn_inp = x;
+    if (trace_) trace_->note("ffn_inp", slot, ffn_inp);
     Vec y = depth_mix(blocks, x, weights(*L.ffn_res_query), 1)[0];
     if (messages) y = control(ip, 3, y, *messages);
     rms_norm(y.data(), h_.d, h_.rms_eps, weights(*L.ffn_norm).data());
     Vec f = moe(ip, y, trace_);
     f = short_conv(slots_[slot].hist_f, h_.conv, f, weights(*L.ffn_post_conv).data(), nullptr, 0);
+    if (trace_) trace_->note("ffn_out", slot, f);
     for (size_t i = 0; i < f.size(); i++) f[i] += ffn_inp[i];
-    if (trace_) trace_->residual.push_back(f);
+    if (trace_) trace_->residual.push_back(f), trace_->note("l_out", slot, f);
     return f;
 }
 
@@ -198,6 +209,7 @@ std::vector<float> Inkling2Oracle::step(int32_t token, Trace* trace) {
 
     Vec x = depth_mix(blocks, cur, weights(*m_.output_res_query()), 1)[0];
     rms_norm(x.data(), h_.d, h_.rms_eps, weights(*m_.output_norm()).data());
+    if (trace_) trace_->note("result_norm", 0, x);
     Vec logits(h_.vocab);
     matvec(*m_.output(), x.data(), logits.data());
     // The rows beyond the tokenizer's vocabulary are never read: -inf keeps the padded width of the backend's logits

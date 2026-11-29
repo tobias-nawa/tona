@@ -42,7 +42,8 @@ Routing route_sigmoid_eps(const std::vector<float>& logits, const float* bias, i
 // (the sink has no value). bias: [extent][n_head], rows beyond extent are zero.
 struct RelAttend {
     int64_t n_head, n_head_kv, head_dim, extent;
-    int64_t first, last;  // the cached positions the query sees; the query is at last
+    int64_t first, last;    // the cached positions the query sees; the query is at last
+    bool f16_mask = false;  // the mask (bias - sink) rounded to F16 as llama.cpp's flash attention takes it
 };
 std::vector<float> attend_rel(const RelAttend& s, const float* q, const std::vector<float>& K,
                               const std::vector<float>& V, const float* bias, const float* sink);
