@@ -100,11 +100,11 @@ if(TONA_COVERAGE)
     add_link_options(--coverage)
 endif()
 
-add_library(tona_model model/gguf.cpp model/quant.cpp model/quant_tile.cpp model/qwen4exp.cpp model/qwen35moe.cpp model/nemotron_h_moe.cpp model/arch.cpp model/binder.cpp model/blocks.cpp model/model_registry.cpp model/tokenizer.cpp model/pretok_pixtral.cpp model/progress.cpp ${TONA_ROWS_SOURCE})
+add_library(tona_model model/gguf.cpp model/quant.cpp model/quant_iq1.cpp model/quant_tile.cpp model/qwen4exp.cpp model/qwen35moe.cpp model/nemotron_h_moe.cpp model/inkling2_loop.cpp model/arch.cpp model/binder.cpp model/blocks.cpp model/model_registry.cpp model/tokenizer.cpp model/pretok_pixtral.cpp model/progress.cpp ${TONA_ROWS_SOURCE})
 target_include_directories(tona_model PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 # The reference must match ggml bit for bit: no FMA contraction
 if(NOT MSVC)
-    set_source_files_properties(model/quant.cpp model/quant_tile.cpp PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
+    set_source_files_properties(model/quant.cpp model/quant_iq1.cpp model/quant_tile.cpp PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
 endif()
 # CPU experts must round bit-identically to the GPU (cpu/detmath.h): explicit fma only
 
@@ -182,6 +182,7 @@ tona_unit_test(model_arch SOURCES tests/test_model_arch.cpp LIBS tona_model)
 tona_unit_test(ref_ops SOURCES tests/test_ref_ops.cpp LIBS tona_cpu)
 tona_unit_test(qwen35moe SOURCES tests/test_qwen35moe.cpp LIBS tona_cpu)
 tona_unit_test(nemotron_h SOURCES tests/test_nemotron_h.cpp LIBS tona_cpu)
+tona_unit_test(inkling2_loop SOURCES tests/test_inkling2_loop.cpp LIBS tona_cpu)
 tona_unit_test(cpu_experts_avx2 SOURCES tests/test_cpu_experts_avx2.cpp LIBS tona_cpu)
 tona_unit_test(lilicorr
                SOURCES tests/test_lilicorr.cpp server/drafter_factory.cpp server/generator.cpp server/prefill.cpp

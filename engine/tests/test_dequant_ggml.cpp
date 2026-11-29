@@ -80,7 +80,7 @@ static void random_float_block(uint32_t t, std::vector<uint8_t>& buf, int n, std
 }
 
 static void check_random_blocks(std::mt19937_64& rng) {
-    const uint32_t types[] = {0, 1, 8, 12, 13, 14, 16, 18, 20, 21, 22, 23, 30, 40, 42};
+    const uint32_t types[] = {0, 1, 8, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 30, 40, 42};
     for (uint32_t t : types) {
         const tona::GgmlTypeInfo* ti = tona::ggml_type_info(t);
         const int blocks = 64;

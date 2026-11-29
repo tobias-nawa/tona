@@ -15,6 +15,8 @@ std::unique_ptr<Oracle> make_oracle(const ModelBase& m) {
             return std::make_unique<Qwen35MoeOracle>(model_as<Qwen35MoeModel>(m));
         case ArchId::NemotronHMoe:
             return std::make_unique<NemotronHOracle>(model_as<NemotronHMoeModel>(m));
+        case ArchId::Inkling2Loop:
+            throw std::runtime_error("no CPU oracle for inkling2_loop yet");
     }
     throw std::logic_error("unhandled ArchId");
 }

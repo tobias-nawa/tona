@@ -18,6 +18,8 @@ const ChatFormat& chat_format(ChatFamily family) {
             return qwen35;
         case ChatFamily::Nemotron:
             return nemotron;
+        case ChatFamily::Inkling:
+            throw std::runtime_error("the Inkling chat format is not implemented yet");
     }
     throw std::logic_error("unhandled ChatFamily");
 }
