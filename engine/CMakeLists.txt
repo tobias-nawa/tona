@@ -210,6 +210,9 @@ add_test(NAME suffix_index COMMAND test_suffix_index)
 add_executable(test_draft_calib tests/test_draft_calib.cpp)
 target_include_directories(test_draft_calib PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME draft_calib COMMAND test_draft_calib)
+add_executable(test_cycle_gate tests/test_cycle_gate.cpp)
+target_include_directories(test_cycle_gate PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME cycle_gate COMMAND test_cycle_gate)
 
 # Tests with the pinned model (tools/get_model.py coder-iq1_m), if present
 set(TONA_MODEL ${CMAKE_CURRENT_SOURCE_DIR}/../work/models/coder-iq1_m/Qwen3.8-Flash-Next-GSQ-RCO-IQ1_M-00001-of-00002.gguf
@@ -227,7 +230,7 @@ target_link_libraries(tona-chat PRIVATE tona_chat_lib tona_model)
 add_executable(test_chat tests/test_chat.cpp)
 target_link_libraries(test_chat PRIVATE tona_chat_lib)
 add_test(NAME chat COMMAND test_chat)
-set_tests_properties(gguf suffix suffix_index draft_calib chat PROPERTIES LABELS unit)
+set_tests_properties(gguf suffix suffix_index draft_calib cycle_gate chat PROPERTIES LABELS unit)
 tona_unit_test(mtp_scorer SOURCES tests/test_mtp_scorer.cpp backend/mtp_scorer.cpp LIBS tona_model OpenMP::OpenMP_CXX)
 tona_unit_test(api_anthropic SOURCES tests/test_api_anthropic.cpp LIBS tona_chat_lib)
 tona_unit_test(api_openai SOURCES tests/test_api_openai.cpp LIBS tona_chat_lib)

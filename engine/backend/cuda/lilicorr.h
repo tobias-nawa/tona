@@ -5,6 +5,7 @@
 #include <cuda_runtime.h>
 
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 #include "backend/cuda/device.h"
@@ -31,7 +32,9 @@ public:
     size_t bytes() const { return bytes_; }
     // Queues the scorer on st; inputs are device pointers: logits [slots][vocab], hidden [slots][n_embd] (post
     // output_norm), anchor [n_embd]. Scores and the NaN count are copied to pinned host memory in the same stream.
-    void enqueue(const float* logits, const float* hidden, const float* anchor, cudaStream_t st);
+    // mark (optional): called between the stages for the drafter's timing (TONA_DRAFT_PROF=2)
+    void enqueue(const float* logits, const float* hidden, const float* anchor, cudaStream_t st,
+                 const std::function<void()>& mark = {});
     // After the stream is synchronised: lattice and greedy walk
     void fetch(ref::LiLiCorrLattice& out) const;
 

@@ -79,7 +79,7 @@ public:
         if (op.base.prefill_chunk > 0) {
             pf_ = std::make_unique<NhPrefillEngine>(m, *w_, op.base.prefill_chunk, max_ctx_, run_->stream());
         }
-        pass_costs_ = cuda_pass_costs_nemotron_h(dev_.bw_gbps);
+        pass_costs_ = cuda_pass_costs_nemotron_h(dev_.bw_gbps, w_->pinned_bytes() == 0);
         info_.name = dev_.arch_name;
         info_.vram_bytes = w_->total_bytes() + run_->allocated_bytes() + (pf_ ? pf_->allocated_bytes() : 0) +
                            (drafter_ ? drafter_->bytes() : 0);

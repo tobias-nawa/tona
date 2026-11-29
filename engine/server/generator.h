@@ -33,6 +33,7 @@
 #include "server/chat_format.h"
 #include "server/sampling.h"
 #include "server/suffix.h"
+#include "spec/cycle_gate.h"
 #include "spec/draft_calib.h"
 
 namespace tona::server {
@@ -75,6 +76,9 @@ struct Stream {
     int nd = 0;
     double ms_drf = 0;
     spec::DraftCalib<7> calib[2], mcal[2];
+    spec::CycleGate gate;  // block drafter on or off per cycle (draft.cpp); gate_on: this cycle is timed for it
+    std::chrono::steady_clock::time_point gate_t0;
+    bool gate_on = false;
     int64_t probe = 0;
     bool full = true;
     int64_t passes = 0, gen_tokens = 0, sfx_passes = 0, sfx_tokens = 0;
@@ -250,6 +254,7 @@ private:
     void draft_from_history(Stream& s, int n_draft);
     bool draft_mtp(Stream& s, int n_draft, bool multi, int n_o, double e_o, bool defer);
     void draft_dflash(Stream& s, int n_max);
+    void draft_dflash_gated(Stream& s, int n_max);
     void catch_up_drafter();  // feed the drafter the features of the last pass
     // DFlash2 or an MTP head is present; a model without either runs one token per pass and feeds nothing
     bool has_drafter() const { return dfl_ || mg_.has_mtp(); }

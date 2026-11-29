@@ -124,6 +124,17 @@ bool Generator::draft_mtp(Stream& s, int n_draft, bool multi, int n_o, double e_
     return true;
 }
 
+// One conversation only (the cycle time of several would overlap). TONA_DRAFT_GATE=0 drafts in every cycle.
+// A cycle ends in post(), which gives the gate its tokens and time.
+void Generator::draft_dflash_gated(Stream& s, int n_max) {
+    static const bool on = tona::env::integer("TONA_DRAFT_GATE", 1) != 0;
+    s.gate_on = on && mg_.seqs() == 1 && !s.forcing;
+    if (s.gate_on) s.gate_t0 = std::chrono::steady_clock::now();
+    if (!s.gate_on || s.gate.use_spec()) return draft_dflash(s, n_max);
+    catch_up_drafter();  // plain cycle: only the features of the last pass go into the drafter
+    s.raw_q.clear(), s.probs.clear();
+}
+
 void Generator::draft_dflash(Stream& s, int n_max) {
     const int64_t d = m_.dims().d_model;
     std::vector<float> emb((size_t)(s.nd + 1) * d);
@@ -159,7 +170,9 @@ void Generator::draft_dflash(Stream& s, int n_max) {
     // Probe: every 32nd pass at full width, otherwise the calibration would get no observations after "no drafts"
     // and stay there
     if (calib && ++s.probe % 32 == 0) best = nd_keep;
-    s.blk.resize(1 + (full ? nd_keep : best));
+    // TONA_DRAFT_WIDTH=k: always k drafts (measures the verify cost and the acceptance per width)
+    static const int fixed_k = (int)tona::env::integer("TONA_DRAFT_WIDTH", 0);
+    s.blk.resize(1 + (fixed_k > 0 ? std::min(fixed_k, nd_keep) : full ? nd_keep : best));
 }
 
 // Block for the next pass: last and drafts (thinking close, history, MTP head or DFlash2), at most cap tokens.
@@ -192,8 +205,9 @@ bool Generator::draft(Stream& s, int cap, bool multi, int n_o, double e_o, bool 
         return true;
     else if (!dfl_) {
         if (!draft_mtp(s, n_draft, multi, n_o, e_o, defer)) return false;
-    } else
-        draft_dflash(s, n_draft);
+    } else {
+        draft_dflash_gated(s, n_draft);
+    }
     // Do not draft past max_tokens
     s.blk.resize(std::min<size_t>(s.blk.size(), (size_t)(s.max_tokens - s.n + 1)));
     return true;

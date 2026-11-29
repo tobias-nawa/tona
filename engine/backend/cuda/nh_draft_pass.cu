@@ -143,17 +143,46 @@ void NhDrafter::encode_head() {
     kern::k_dr_norm<<<nb, 256, 0, st_>>>({x_.as<float>(), out_norm_.as<float>(), hid_.as<float>(), nullptr,
                                           step_.as<kern::DrStep>(), d_, 0, 0, eps_, 1.0f});
     mv(w_.output(), hid_.as<float>() + d_, log_.as<float>(), nb - 1);
+    mark_next();
     kern::k_dr_anchor<<<(d_ + 255) / 256, 256, 0, st_>>>(anchor_ring_.as<float>(), step_.as<kern::DrStep>(), ring_rows_,
                                                          d_, anchor_.as<float>());
-    lc_->enqueue(log_.as<float>(), hid_.as<float>() + d_, anchor_.as<float>(), st_);
+    lc_->enqueue(log_.as<float>(), hid_.as<float>() + d_, anchor_.as<float>(), st_,
+                 stage_prof_ ? std::function<void()>([this] { mark_next(); }) : std::function<void()>());
+}
+
+void NhDrafter::mark(int i) {
+    if (stage_prof_) cuda_check(cudaEventRecord(ev_[(size_t)i], st_), "drafter stage event");
+}
+
+void NhDrafter::mark_next() {
+    if (stage_prof_) mark(stage_i_++);
 }
 
 void NhDrafter::encode_block() {
+    stage_i_ = 0;
+    mark_next();
     for (const Layer& L : layers_) {
         encode_attention(L);
+        mark_next();
         encode_ffn(L);
+        mark_next();
     }
     encode_head();
+}
+
+void NhDrafter::report_stages() {
+    const size_t n = (size_t)stage_i_ - 1;
+    if (stage_ms_.size() != n) stage_ms_.assign(n, 0.0), stage_n_ = 0;
+    for (size_t i = 0; i < n; i++) {
+        float ms = 0;
+        cudaEventElapsedTime(&ms, ev_[i], ev_[i + 1]);
+        stage_ms_[i] += ms;
+    }
+    if (++stage_n_ < 32) return;
+    std::fprintf(stderr, "DRAFT_STAGES (ungraphed, ms per draft) layers attn/ffn:");
+    for (size_t i = 0; i < n; i++) std::fprintf(stderr, " %.2f", stage_ms_[i] / stage_n_);
+    std::fprintf(stderr, "\n");
+    std::fill(stage_ms_.begin(), stage_ms_.end(), 0.0), stage_n_ = 0;
 }
 
 void NhDrafter::fetch_host() {
@@ -193,10 +222,15 @@ void NhDrafter::draft_impl(int m, const float* emb, int nb, int64_t pos) {
         cuda_check(cudaMemcpyAsync(x_.raw(), emb, (size_t)nb * d_ * sizeof(float), cudaMemcpyHostToDevice, st_),
                    "drafter emb h2d");
         set_step(pos);
-        launch_or_capture_graph(g_blk_, st_, [&] { encode_block(); });
+        if (stage_prof_) {
+            encode_block();
+        } else {
+            launch_or_capture_graph(g_blk_, st_, [&] { encode_block(); });
+        }
         if (host_mode_) fetch_host();
     }
     cuda_check(cudaStreamSynchronize(st_), "drafter sync");
+    if (emb && stage_prof_) report_stages();
     if (emb) lc_->fetch(lat_), have_lat_ = true;
 }
 

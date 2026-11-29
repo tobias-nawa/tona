@@ -135,6 +135,11 @@ NhDrafter::NhDrafter(const Gguf& g, const NhWeights& w, const LcEmbed& emb, cuda
     enc_norm_ = upload_f32(need(g, "enc.output_norm.weight"));
     out_norm_ = upload_f32(need(g, "output_norm.weight"));
     load_layers(g);
+    stage_prof_ = env::integer("TONA_DRAFT_PROF", 0) == 2;
+    if (stage_prof_) {
+        ev_.resize(2 * layers_.size() + 16);
+        for (auto& e : ev_) cuda_check(cudaEventCreate(&e), "drafter stage event create");
+    }
     lc_ = std::make_unique<LilicorrCuda>(g, emb);
     bytes_ += lc_->bytes();
     alloc_buffers();
