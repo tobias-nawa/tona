@@ -43,6 +43,7 @@ json status_body(ServerContext& ctx) {
         if (!ctx.load_error.empty()) out["error"] = ctx.load_error;
     }
     if (ctx.ready) out.update(ctx.engine->status());
+    out["vision"] = vision_json(ctx);
     return out;
 }
 
@@ -106,7 +107,12 @@ void register_status_routes(ServerContext& ctx) {
                           {"owned_by", "local"},
                           {"display_name", model_display_name()},
                           {"created_at", "2026-10-23T00:00:00Z"},
-                          {"meta", {{"n_ctx", ctx.engine->max_ctx()}}}};
+                          {"meta", {{"n_ctx", ctx.engine->max_ctx()}}},
+                          // llama.cpp's and OpenRouter's way of saying what a model reads, for clients that detect it
+                          {"architecture",
+                           {{"input_modalities", ctx.tower ? json::array({"text", "image"}) : json::array({"text"})},
+                            {"output_modalities", json::array({"text"})}}},
+                          {"vision", vision_json(ctx)}};
         res.set_content(json({{"object", "list"}, {"data", {mdl}}, {"has_more", false}}).dump(), "application/json");
     });
     // An exception in a handler goes to the log and to the client as an error in the API's format, instead of an empty
