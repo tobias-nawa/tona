@@ -15,7 +15,7 @@ namespace {
 
 Color ansi(int index) { return Color(static_cast<Color::Palette16>(index)); }
 
-Element apply(Element e, const Style& st) {
+Element with_style(Element e, const Style& st) {
     if (st.fg >= 0) e = std::move(e) | color(ansi(st.fg));
     if (st.bg >= 0) e = std::move(e) | bgcolor(ansi(st.bg));
     if (st.bold) e = bold(std::move(e));
@@ -24,7 +24,7 @@ Element apply(Element e, const Style& st) {
     return e;
 }
 
-Element styled(const std::string& s, Role r) { return apply(text(s), style_of(r, use_color())); }
+Element styled(const std::string& s, Role r) { return with_style(text(s), style_of(r, use_color())); }
 
 }  // namespace
 
@@ -41,13 +41,13 @@ Element good(const std::string& s) { return styled(s, Role::Ok); }
 Element warn(const std::string& s) { return styled(s, Role::Tight); }
 Element bad(const std::string& s) { return styled(s, Role::Bad); }
 Element blank() { return text(""); }
-Element rule() { return apply(separator(), style_of(Role::Dim, use_color())); }
+Element rule() { return with_style(separator(), style_of(Role::Dim, use_color())); }
 
 Element pill(const std::string& s) { return styled(" " + s + " ", Role::Active); }
 
 Element highlight(Element e, bool on) {
     if (!on || !use_color()) return e;
-    return apply(hbox({std::move(e), filler()}), style_of(Role::Selected));
+    return with_style(hbox({std::move(e), filler()}), style_of(Role::Selected));
 }
 
 Element highlight_cell(const std::string& s, bool on) {
