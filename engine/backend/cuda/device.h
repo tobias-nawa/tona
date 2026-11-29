@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -17,18 +18,6 @@ namespace tona::cuda {
 inline void cuda_check(cudaError_t err, const char* what) {
     if (err == cudaSuccess) return;
     throw std::runtime_error(std::string("CUDA ") + what + ": " + cudaGetErrorString(err));
-}
-
-// Chunk large H2D uploads at 64 MiB: on GB10 UMA (CUDA 13.5 / KMD 620.70.06), a single cudaMemcpy H2D above 256 MiB
-// from an mmap'd file drops 1,200x from 37 GB/s to 0.03 GB/s (research/measurements/2026-11-29-cuda-dgx-spark-gb10.md).
-inline void cuda_memcpy_h2d(void* dst, const void* src, size_t bytes, const char* what) {
-    constexpr size_t kMaxChunk = 64ull << 20;
-    auto* d = static_cast<uint8_t*>(dst);
-    const auto* s = static_cast<const uint8_t*>(src);
-    for (size_t off = 0; off < bytes; off += kMaxChunk) {
-        const size_t n = std::min(kMaxChunk, bytes - off);
-        cuda_check(cudaMemcpy(d + off, s + off, n, cudaMemcpyHostToDevice), what);
-    }
 }
 
 class DevBuf {
@@ -139,6 +128,23 @@ private:
     void* dev_ptr_ = nullptr;
     size_t bytes_ = 0;
 };
+
+// Stage H2D weight uploads through a reusable 32 MiB pinned buffer: on GB10 UMA (CUDA 13.5 / KMD 620.70.06), direct
+// cudaMemcpy from MAP_SHARED file mappings collapses ~1,000x to 0.01-0.05 GB/s, whereas pinned staging sustains
+// 17+ GB/s (research/measurements/2026-11-29-cuda-dgx-spark-gb10.md).
+inline void cuda_memcpy_h2d(void* dst, const void* src, size_t bytes, PinnedBuf& stage, const char* what) {
+    if (bytes == 0) return;
+    constexpr size_t kChunk = 32ull << 20;
+    if (stage.bytes() < kChunk) stage.alloc(kChunk);
+    auto* d = static_cast<uint8_t*>(dst);
+    const auto* s = static_cast<const uint8_t*>(src);
+    uint8_t* p = stage.as<uint8_t>();
+    for (size_t off = 0; off < bytes; off += kChunk) {
+        const size_t n = std::min(kChunk, bytes - off);
+        std::memcpy(p, s + off, n);
+        cuda_check(cudaMemcpy(d + off, p, n, cudaMemcpyHostToDevice), what);
+    }
+}
 
 class CudaStream {
 public:

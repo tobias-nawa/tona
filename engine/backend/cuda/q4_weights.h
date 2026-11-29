@@ -94,6 +94,7 @@ private:
     uint8_t* arena_cur_ = nullptr;
     size_t arena_rem_ = 0;
     DevBuf borrow_arena_;
+    PinnedBuf upload_stage_;
     DevMat tok_embd_;
     DevMat output_;
     DevGR gr_head_;
