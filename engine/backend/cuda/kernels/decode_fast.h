@@ -297,9 +297,77 @@ inline bool launch_f32_pair(const MatvecPairArgs& p, cudaStream_t st) {
     }
 }
 
+// Second matrix of a pair as plain MatvecArgs (same input, own weights, output and row count).
+__host__ __device__ inline MatvecArgs pair_second_args(const MatvecPairArgs& p) {
+    MatvecArgs a1 = p.a0;
+    a1.w = p.w1;
+    a1.y = p.y1;
+    a1.row_bytes = p.row_bytes1;
+    a1.exp_bytes = p.exp_bytes1;
+    a1.out_rows = p.out_rows1;
+    return a1;
+}
+
+// Paired coalesced dense kernels run the very same bodies as the single launches, so a pair and two single launches
+// give identical bits at every batch width.
+template <int L, int NB>
+__global__ void k_q4k_dense_coal_pair(MatvecPairArgs p) {
+    q4k_dense_coal_body<L, NB>(blockIdx.z != 0 ? pair_second_args(p) : p.a0);
+}
+
+template <int NB>
+__global__ void k_q6k_dense_smem_pair(MatvecPairArgs p) {
+    q6k_dense_smem_body<NB>(blockIdx.z != 0 ? pair_second_args(p) : p.a0);
+}
+
+template <int NB>
+inline void dispatch_dense_pair_nb(uint32_t type, const MatvecPairArgs& p, cudaStream_t st) {
+    const int max_r = (p.a0.out_rows > p.out_rows1) ? p.a0.out_rows : p.out_rows1;
+    if (type == 14) {
+        k_q6k_dense_smem_pair<NB><<<dim3((max_r + 3) / 4, 1, 2), 128, 0, st>>>(p);
+    } else if (p.a0.k >= 1024) {
+        k_q4k_dense_coal_pair<32, NB><<<dim3((max_r + 3) / 4, 1, 2), 128, 0, st>>>(p);
+    } else {
+        k_q4k_dense_coal_pair<16, NB><<<dim3((max_r + 7) / 8, 1, 2), 128, 0, st>>>(p);
+    }
+}
+
+// Pair launch for two dense Q4_K / Q6_K matrices that both take the coalesced kernels; false when either does not.
+inline bool launch_dense_fast_pair(uint32_t type, const MatvecPairArgs& p, cudaStream_t st) {
+    if (!q8_dense_fast_applies(type, p.a0) || !q8_dense_fast_applies(type, pair_second_args(p))) return false;
+    switch (p.a0.nb) {
+        case 1:
+            dispatch_dense_pair_nb<1>(type, p, st);
+            return true;
+        case 2:
+            dispatch_dense_pair_nb<2>(type, p, st);
+            return true;
+        case 3:
+            dispatch_dense_pair_nb<3>(type, p, st);
+            return true;
+        case 4:
+            dispatch_dense_pair_nb<4>(type, p, st);
+            return true;
+        case 5:
+            dispatch_dense_pair_nb<5>(type, p, st);
+            return true;
+        case 6:
+            dispatch_dense_pair_nb<6>(type, p, st);
+            return true;
+        case 7:
+            dispatch_dense_pair_nb<7>(type, p, st);
+            return true;
+        default:
+            dispatch_dense_pair_nb<8>(type, p, st);
+            return true;
+    }
+}
+
 // Launch two matvecs sharing the same quantized input (xq/meta) or FP32 input in a single grid when types match.
 inline void launch_matvec_pair(uint32_t type0, uint32_t type1, const MatvecPairArgs& p, cudaStream_t st) {
-    if (type0 == type1 && !q8_dense_fast_applies(type0, p.a0)) {
+    if (type0 == type1 && q8_dense_fast_applies(type0, p.a0)) {
+        if (launch_dense_fast_pair(type0, p, st)) return;
+    } else if (type0 == type1) {
         if (type0 == 0 && launch_f32_pair(p, st)) return;
         if ((p.a0.k % 32) == 0) {
             if (type0 == 12 && launch_q8_pair_typed<12>(p, st)) return;
@@ -308,13 +376,7 @@ inline void launch_matvec_pair(uint32_t type0, uint32_t type1, const MatvecPairA
         }
     }
     launch_matvec(type0, p.a0, st);
-    MatvecArgs a1 = p.a0;
-    a1.w = p.w1;
-    a1.y = p.y1;
-    a1.row_bytes = p.row_bytes1;
-    a1.exp_bytes = p.exp_bytes1;
-    a1.out_rows = p.out_rows1;
-    launch_matvec(type1, a1, st);
+    launch_matvec(type1, pair_second_args(p), st);
 }
 
 }  // namespace tona::cuda::kern
