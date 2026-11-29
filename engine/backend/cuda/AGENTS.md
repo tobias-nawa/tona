@@ -60,8 +60,23 @@ ninja -C work/build/cuda tona-check tona-server tona-bolt-bench
   `Q4MtpEngine` drafter, `Q4PrefillEngine` (`chunk = 1024`, borrowing 2-3 tail expert layers), and fast GPU-only
   partial-commit rollback (`Q4Runner::replay_recurrent`, 11.7 MiB pending buffers captured in `nb > 1` CUDA Graphs,
   `~0.8 ms` vs `~50 ms` full re-run). On 16 GB RTX 5060 Ti (`ctx = 18000`): 113 expert slots/layer without MTP (80 with
-  2.65 GB `mtp-q8_0`), 2K/8K/16K prefill `662 / 621 / 570 tok/s`, server MTP `25.68 / 23.68 / 22.49 tok/s` (code / prose
-  / 16K, 100 % bit-exact `Plain == MTP`), no-MTP `33.62 tok/s`.
+  2.65 GB `mtp-q8_0`), 2K/8K/16K prefill `790 / 721 / 653 tok/s` (after coalesced dequant + cached cuBLASLt; `662 / 621 / 570` in initial M4b), server MTP `25.68 / 23.68 / 22.49 tok/s` (code / prose / 16K, 100 % bit-exact `Plain == MTP`), no-MTP `33.62 tok/s`.
+- **`nemotron_h_moe` (Nemotron 3.5 Bolt 74B-A9B 22.02 GB, `nh_*.{h,cu}`, `kernels/mamba2.h`, `kernels/nh_ops.h`):**
+  88 blocks (40 Mamba-2 SSM + 8 plain GQA `HD = 128` + 40 uneven Latent MoE with `240–496` `IQ2_XXS` experts,
+  `latent = 1024`, sigmoid+bias top-K routing, ungated squared-ReLU, `NVFP4` `type 40` dense/shared weights with bit-exact
+  3-instruction `ue4m3_half_dev`). Unified 32-thread warp-only FP32 `k_mamba_scan_warp_128` (`sv[8][4]` in registers,
+  zero FP64, zero `__syncthreads()`, bit-identical across decode `B = 1..8`, GPU-only `replay_recurrent`, and prefill),
+  `k_gqa_prefill_tc_128` Tensor-Core FA2 + 64-split F16-tile decode, 2-arena VRAM packing with 32 MiB staged `PinnedBuf`
+  H2D upload, and `chunk = 2048` default prefill (`NhPrefillEngine`, tail-borrowed workspace). On 16 GB RTX 5060 Ti
+  (`ctx = 18000`, 150 min slots/layer): 2K/8K/16K/32K prefill **`1,333 / 1,461 / 1,472 / 1,404 tok/s`** (`+82.5–102.7 %`
+  vs `llama.cpp -ncmoe 38`), warm `tona-bolt-bench` decode **`40.72 tok/s`** (`B = 2/4/8`: `69.7 / 113.3 / 162.8 tok/s`),
+  `tona-server` plain `24.28–28.40 tok/s` (100 % bit-exact `Plain == History-Drafts`), Rule 3 prefill `mean |d nll|`
+  **`4.617e-04 nats`**, 100 % placement-invariant across GPU/CPU expert splits.
+- **Coalesced prefill dequant & cached `CublasLt::LtPlan` (`kernels/prefill_ops.h`, `cublaslt.h`):**
+  `k_dequant_q8_to_f16` stages 4 warps in 8 KiB `__shared__` for coalesced 128-byte `uint4` global stores (0 bit diffs,
+  all 12 block-quant formats including NVFP4 `type 40`), and `CublasLt` caches matmul descriptors + layouts alongside
+  heuristic algos per `(m, n, k, fp16_acc)` (boosting Ornith 35B 2K/8K/16K prefill to `2,277 / 2,373 / 2,294 tok/s` on
+  RTX 5060 Ti).
 - Small 1D norm, bias, decay, and depthwise conv1d tensors are dequantized to f32 once at load time.
 - Per-slot sequence state (`TONA_SEQS` slots, 1 to `SMAX`, default 1): DeltaNet state and conv1d window stored three
   times (`live`, `backup` for `commit(m < nb)`, `saved` for `save_state`/`load_state`); F16 KV cache stored once per
