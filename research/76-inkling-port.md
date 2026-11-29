@@ -30,12 +30,14 @@ Licence: both repositories have no licence file. The cards and the GGUF header n
 Apache-2.0; a Model Acceptable Use Policy is linked and applies. The policy text is not read. Nothing from the
 repositories was executed.
 
-llama.cpp state (GitHub, 2026-11-29): merged are #32217 (Inkling 2 text and vision), #32694 (Inkling 2 Mini), #32704 (shared
-loop slots after the scale pass), #32855, #32940, #32948, #33053, #33060 (CUDA fusions), #33062 (NVFP4 pass-through), #33186 (tau
-after the embedding), #32218 and #33073 (DSpark drafters). Open: #32695 (a second "looped arch" patch; the architecture is
-already in master through #32694), #32268 (per-expert scales, embedding norm for tokens only, chat parser), #33198,
-#33058, #32777, #33130 (loop state, split and cache of looped layers). This corrects the model record: the support is
-merged, not open.
+llama.cpp state (GitHub, 2026-11-29): the architecture is merged. #32217 (Inkling 2 text and vision), #32694 (Inkling 2 Mini),
+#32704 (shared loop slots after the scale pass), #32855, #32940, #32948, #33053, #33060 (CUDA fusions), #33062 (NVFP4
+pass-through), #33186 (tau after the embedding), #32218 and #33073 (DSpark drafters) are merged. Still open and not needed
+for the reference: #32695 (a second looped-arch patch), #32268 (per-expert NVFP4 scales, embedding norm for tokens only,
+chat parser), #33198, #33058, #32777, #33130 (placement and cache of looped layers).
+
+Reference pin for the logit check: release b12828 (commit 2881150433e3, 2026-11-28), the first release with #33186. It is
+a yardstick built under `work/`, not a dependency of the product build.
 
 ## 2. Architecture
 
@@ -154,7 +156,7 @@ numbers for quality are vendor claims and are not repeated.
 2. IQ1_S and IQ2_XS: dequantization against ggml (bit-exact test), CPU expert row functions.
 3. Tokenizer `inkling2` and chat family (N6: `tests/tokenizer_vs_llamacpp.py`, `tests/chat_vs_jinja.py`).
 4. CPU oracle (`ref::Oracle`): all new ops in `cpu/ref_ops`, one function per block, each tested at real layer
-   dimensions. Then N7: top-1 and logits against llama.cpp (HIP build at a pinned commit that contains #32704 and #33186),
+   dimensions. Then N7: top-1 and logits against llama.cpp (HIP build at b12828),
    one code prompt, one prose prompt, 64 teacher-forced steps, one 32K prompt.
 5. GPU blocks one at a time (N1 to N5): convolution, bias attention with sink and window, depth mix, controller, SITU MoE
    with the new quants, head with soft cap. Each block alone against the CPU primitive, then wired.
@@ -188,11 +190,18 @@ numbers for quality are vendor claims and are not repeated.
 | vLLM, SGLang, Transformers | named by the card as supported; not opened, their code is not needed for the check |
 | llama.cpp #33130, #33058, #32777 (open) | expert bank sharing and splitting of looped layers; relevant for a later spill ticket, not read in detail |
 
-## 9. Decisions for the coordinator
+## 9. Decisions (coordinator, 2026-11-29)
 
-| # | Question | Options | Recommendation |
-|---|---|---|---|
-| 1 | Reference for N7 | A: llama.cpp HIP build at a new pinned commit (needs the pin in the repository's toolchain list, and a GPU slot for the build and the runs) B: CPU-only llama.cpp build, slower, no GPU slot | A for the logits, B only for the first small prompt |
-| 2 | KV format in Phase B | A: f16, bit-comparable to the reference, about 73K tokens B: int8 from the start, about 146K tokens, needs the rule-3 quality check first | A; int8 as its own step afterwards |
-| 3 | Scope of the first GPU program | A: decode and prefill without drafter B: with DSpark from the start | A |
-| 4 | Missing kernels | A: IQ1_S and IQ2_XS (the IQ3_S file needs both) B: take the IQ3_XXS or Q2_K_XL file first if its tensor types avoid them (not checked, the directories were not read) | A; B only if a check shows the other file needs fewer new types |
+| # | Question | Decision |
+|---|---|---|
+| 1 | Reference for the logit check | llama.cpp HIP build at b12828 under `work/` for the logits; a CPU-only build for the first small prompt |
+| 2 | KV format | f16 first; int8 as its own step with the rule-3 quality check |
+| 3 | First GPU program | no drafter |
+| 4 | Missing kernels | IQ1_S and IQ2_XS: CPU dequantization first (done, bit-exact with ggml b11822), then HIP |
+
+## 10. Progress
+
+| Step | State |
+|---|---|
+| 1 Model module `inkling2_loop`, registry entry | done: binds all 704 tensors of the IQ3_S file, visit list, weight plan (2.89 GB per token, 108.9 passes/s ceiling, as estimated in section 5) |
+| 2 IQ1_S and IQ2_XS, CPU | done: bit-exact with ggml on random blocks and on 2816 real rows of all 704 tensors (`test_dequant_ggml` with the model); HIP kernels still to do |
