@@ -1,11 +1,13 @@
 // CUDA Backend implementation of tona::backend::Backend for nemotron_h_moe (Bolt 74B).
 #include <algorithm>
+#include <cstring>
 #include <stdexcept>
 #include <string>
 
 #include "backend/budget.h"
 #include "backend/cuda/cuda.h"
 #include "backend/cuda/device.h"
+#include "backend/cuda/nh_draft.h"
 #include "backend/cuda/nh_plan.h"
 #include "backend/cuda/nh_prefill.h"
 #include "backend/cuda/nh_runner.h"
@@ -21,15 +23,20 @@ namespace {
     throw std::runtime_error(std::string("CUDA nemotron_h_moe: ") + what + " is not supported");
 }
 
+// 192 MiB: the estimate carries slack and the base reserve already holds a cushion; with the full estimate the 24 GB
+// card fell from all 496 expert slots to 240 although the drafter fits
+// (research/measurements/2026-11-29-cuda-lilicorr-3090ti.md)
+constexpr size_t kDrafterSlack = 192ull << 20;
+
 int nh_seqs_from_env() { return static_cast<int>(std::clamp<int64_t>(env::integer("TONA_SEQS", 1), 1, backend::SMAX)); }
 
-OffloadLimits nh_read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs) {
+OffloadLimits nh_read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs, size_t extra_reserve) {
     OffloadLimits lim;
     lim.max_ctx = max_ctx;
     lim.seqs = seqs;
     lim.free_vram = dev.free_vram;
     const int64_t res_mb = env::integer("TONA_VRAM_RESERVE_MB", dev.has_watchdog ? 1024 : 512);
-    lim.reserve_vram = static_cast<size_t>(std::max<int64_t>(128, res_mb)) * 1024ull * 1024ull;
+    lim.reserve_vram = static_cast<size_t>(std::max<int64_t>(128, res_mb)) * 1024ull * 1024ull + extra_reserve;
     const double vram_gb = backend::vram_limit_gb();
     if (vram_gb > 0.0) lim.vram_cap_bytes = static_cast<size_t>(vram_gb * 1e9);
     lim.free_ram_bytes = static_cast<size_t>(std::max(0.0, backend::free_ram_bytes()));
@@ -46,11 +53,13 @@ class NhCudaBackend final : public backend::Backend {
 public:
     NhCudaBackend(const NemotronHMoeModel& m, const backend::CreateOptions& o)
         : dev_(init_device()), max_ctx_(o.max_ctx), vocab_(m.hp().vocab) {
-        if (o.drafter || !o.feat_layers.empty()) nh_unsupported("the DFlash drafter");
+        if (o.drafter && (o.feat_layers.empty() || nh_seqs_from_env() != 1))
+            nh_unsupported("the DFlash drafter with other settings than one slot and its feature layers");
         if (o.mtp) nh_unsupported("an external MTP head");
         const int seqs = nh_seqs_from_env();
         const NhSeqLayout sl = compute_nh_seq_layout(m.hp(), m.layers());
-        const OffloadLimits lim = nh_read_limits(dev_, max_ctx_, seqs);
+        const OffloadLimits lim =
+            nh_read_limits(dev_, max_ctx_, seqs, o.drafter ? NhDrafter::estimate_bytes(*o.drafter) - kDrafterSlack : 0);
         const NhOffloadPlan op = plan_nh_offload_vram(m.plan(), m.hp(), m.layers(), sl, lim);
         if (!op.base.dense_fits) {
             throw std::runtime_error("CUDA nemotron_h_moe: dense weights + KV require " +
@@ -59,12 +68,21 @@ public:
         }
         w_ = std::make_unique<NhWeights>(m, op);
         run_ = std::make_unique<NhRunner>(dev_, *w_, m, max_ctx_, seqs);
+        if (o.drafter) {
+            const LcEmbed emb{w_->tok_embd().ptr(), w_->tok_embd().type, w_->tok_embd().row_bytes, m.hp().vocab};
+            drafter_ = std::make_unique<NhDrafter>(*o.drafter, *w_, emb, run_->stream());
+            if (drafter_->tap_layers() != o.feat_layers)
+                nh_unsupported("feature layers that differ from the drafter's");
+            run_->set_feature_taps(drafter_->feat_pass(), drafter_->tap_layers());
+            snap_ring_.alloc(drafter_->ring_bytes());
+        }
         if (op.base.prefill_chunk > 0) {
             pf_ = std::make_unique<NhPrefillEngine>(m, *w_, op.base.prefill_chunk, max_ctx_, run_->stream());
         }
-        pass_costs_ = cuda_pass_costs_nemotron_h();
+        pass_costs_ = cuda_pass_costs_nemotron_h(dev_.bw_gbps);
         info_.name = dev_.arch_name;
-        info_.vram_bytes = w_->total_bytes() + run_->allocated_bytes() + (pf_ ? pf_->allocated_bytes() : 0);
+        info_.vram_bytes = w_->total_bytes() + run_->allocated_bytes() + (pf_ ? pf_->allocated_bytes() : 0) +
+                           (drafter_ ? drafter_->bytes() : 0);
         info_.pinned_bytes = w_->pinned_bytes();
         info_.kv_bytes =
             static_cast<size_t>(seqs) * (3 * sl.recurrent + static_cast<size_t>(max_ctx_) * sl.kv_row_bytes);
@@ -91,26 +109,11 @@ public:
 
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
         if (n <= 0) return;
-        const int s = run_->slot();
         const int min_pf = static_cast<int>(env::integer("TONA_CUDA_PREFILL_MIN", 64));
-        if (pf_ && pf_->available() && n >= min_pf) {
-            if (run_->cur_mut().pos + n > max_ctx_) {
-                throw std::runtime_error("CUDA nemotron_h_moe: context length exceeded");
-            }
-            pf_->run({&run_->cur_mut(), tokens, n, nll, run_->offload_engine()}, run_->stream());
-            sync_stats();
-            return;
-        }
-        if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
-        for (int i = 0; i < n; i += backend::BMAX) {
-            const int nb = std::min(backend::BMAX, n - i);
-            const float* lg = run_->forward(&s, &nb, 1, tokens + i, false);
-            for (int t = 0; nll && t < nb && i + t + 1 < n; ++t) {
-                (*nll)[i + t] = static_cast<float>(
-                    backend::neg_log_p(lg + static_cast<size_t>(t) * vocab_, vocab_, tokens[i + t + 1]));
-            }
-            run_->commit(nb);
-        }
+        if (pf_ && pf_->available() && n >= min_pf)
+            prefill_chunked(tokens, n, nll);
+        else
+            prefill_forward(tokens, n, nll);
         sync_stats();
     }
 
@@ -121,25 +124,56 @@ public:
     int64_t max_ctx() const override { return max_ctx_; }
     const std::vector<int32_t>& tokens() const override { return run_->cur().tokens; }
 
-    void save_state() override { run_->save_state(); }
-    void load_state() override { run_->load_state(); }
+    void save_state() override {
+        run_->save_state();
+        if (drafter_) drafter_->save_ring(snap_ring_.as<uint8_t>()), has_ring_ = true;
+    }
+    void load_state() override {
+        run_->load_state();
+        if (drafter_ && has_ring_) drafter_->load_ring(snap_ring_.as<uint8_t>());
+    }
     bool has_state() const override { return run_->cur().has_saved; }
     const std::vector<int32_t>& snap_tokens() const override { return run_->cur().snap_tokens; }
     const std::vector<int32_t>& snap_tokens_of(int s) const override { return run_->at(s).snap_tokens; }
-    void stash(backend::HostSnap& s) const override { run_->stash(s); }
+    void stash(backend::HostSnap& s) const override {
+        run_->stash(s);
+        s.dring.clear();
+        if (drafter_ && has_ring_)
+            s.dring.assign(snap_ring_.as<uint8_t>(), snap_ring_.as<uint8_t>() + snap_ring_.bytes());
+    }
     size_t stash_bytes() const override { return run_->stash_bytes(); }
-    void unstash(const backend::HostSnap& s) override { run_->unstash(s); }
-    bool snap_fits(const backend::HostSnap& s) const override { return run_->snap_fits(s); }
+    void unstash(const backend::HostSnap& s) override {
+        run_->unstash(s);
+        if (drafter_ && s.dring.size() == snap_ring_.bytes())
+            std::memcpy(snap_ring_.as<uint8_t>(), s.dring.data(), s.dring.size()), has_ring_ = true;
+    }
+    bool snap_fits(const backend::HostSnap& s) const override {
+        return run_->snap_fits(s) && (s.dring.empty() || (drafter_ && s.dring.size() == snap_ring_.bytes()));
+    }
     size_t state_bytes() const override { return run_->layout().recurrent; }
-    size_t dring_bytes() const override { return 0; }
+    size_t dring_bytes() const override { return drafter_ ? drafter_->ring_bytes() : 0; }
     size_t kv_row_bytes() const override { return run_->layout().kv_row_bytes; }
 
     int seqs() const override { return run_->seqs(); }
     int slot() const override { return run_->slot(); }
     void use_slot(int s) override { run_->use_slot(s); }
 
-    void draft(int, const float*, int) override { nh_unsupported("the DFlash drafter"); }
-    const float* draft_logits() const override { return nullptr; }
+    void draft(int m, const float* emb, int nb) override {
+        if (!drafter_) nh_unsupported("the DFlash drafter");
+        drafter_->draft(m, emb, nb, run_->cur().pos);
+    }
+    const float* draft_logits() const override {
+        return drafter_ && drafter_->host_mode() ? drafter_->host_logits() : nullptr;
+    }
+    const float* draft_hidden() const override {
+        return drafter_ && drafter_->host_mode() ? drafter_->host_hidden() : nullptr;
+    }
+    const float* draft_anchor() const override {
+        return drafter_ && drafter_->host_mode() ? drafter_->host_anchor() : nullptr;
+    }
+    bool draft_lilicorr_result(std::vector<int32_t>& tokens, std::vector<float>& probs) const override {
+        return drafter_ && drafter_->result(tokens, probs);
+    }
     const float* draft_gate() const override { return nullptr; }
     bool has_mtp() const override { return false; }
     const backend::PassCosts* pass_costs() const override { return &pass_costs_; }
@@ -152,6 +186,35 @@ public:
     int32_t mtp_token(size_t) const override { return -1; }
 
 private:
+    // Chunked prefill; the drafter gets the features of the last kWindow positions and injects them afterwards
+    void prefill_chunked(const int32_t* tokens, int n, std::vector<float>* nll) {
+        if (run_->cur_mut().pos + n > max_ctx_)
+            throw std::runtime_error("CUDA nemotron_h_moe: context length exceeded");
+        const int64_t end = run_->cur().pos + n;
+        const int64_t base = std::max<int64_t>(run_->cur().pos, end - NhDrafter::kWindow);
+        NhPrefillTaps taps;
+        if (drafter_) taps = {drafter_->feat_window(), &drafter_->tap_layers(), base};
+        pf_->run({&run_->cur_mut(), tokens, n, nll, run_->offload_engine(), drafter_ ? &taps : nullptr},
+                 run_->stream());
+        if (drafter_) drafter_->inject_window(base, static_cast<int>(end - base));
+    }
+
+    // Short prompts: ordinary passes, the drafter follows each one
+    void prefill_forward(const int32_t* tokens, int n, std::vector<float>* nll) {
+        const int s = run_->slot();
+        if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
+        for (int i = 0; i < n; i += backend::BMAX) {
+            const int nb = std::min(backend::BMAX, n - i);
+            const float* lg = run_->forward(&s, &nb, 1, tokens + i, false);
+            for (int t = 0; nll && t < nb && i + t + 1 < n; ++t) {
+                (*nll)[i + t] = static_cast<float>(
+                    backend::neg_log_p(lg + static_cast<size_t>(t) * vocab_, vocab_, tokens[i + t + 1]));
+            }
+            run_->commit(nb);
+            if (drafter_) drafter_->draft(nb, nullptr, 0, run_->cur().pos);
+        }
+    }
+
     void sync_stats() {
         stats_.nan_rows = run_->router_nans();
         stats_.nan_reported = run_->nan_reported();
@@ -171,6 +234,9 @@ private:
     std::unique_ptr<NhWeights> w_;
     std::unique_ptr<NhRunner> run_;
     std::unique_ptr<NhPrefillEngine> pf_;
+    std::unique_ptr<NhDrafter> drafter_;
+    PinnedBuf snap_ring_;
+    bool has_ring_ = false;
     backend::PassCosts pass_costs_{};
     backend::Info info_;
     backend::Stats stats_;

@@ -32,7 +32,10 @@ add_library(tona_backend_cuda STATIC
     nh_prefill_moe.cu
     nh_runner.cu
     nh_runner_state.cu
-    nh_backend.cu)
+    nh_backend.cu
+    nh_draft.cu
+    nh_draft_pass.cu
+    lilicorr.cu)
 target_include_directories(tona_backend_cuda PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(tona_backend_cuda PUBLIC tona_model tona_cpu CUDA::cudart ${CMAKE_DL_LIBS})
 target_compile_definitions(tona_backend_cuda INTERFACE TONA_HAVE_CUDA=1)
@@ -49,3 +52,11 @@ set_target_properties(test_cuda_gemm_rows PROPERTIES CUDA_ARCHITECTURES "${TONA_
 target_link_libraries(test_cuda_gemm_rows PRIVATE CUDA::cudart)
 add_test(NAME cuda_gemm_rows COMMAND test_cuda_gemm_rows)
 set_tests_properties(cuda_gemm_rows PROPERTIES LABELS gpu)
+
+# LiLiCorr scorer against ref::LiLiCorr (F32 + NVFP4 weights, ties, NaN logits); needs the GPU, no model file
+add_executable(test_cuda_lilicorr tests/test_cuda_lilicorr.cu)
+target_include_directories(test_cuda_lilicorr PRIVATE ${PROJECT_SOURCE_DIR}/tests)
+target_link_libraries(test_cuda_lilicorr PRIVATE tona_backend_cuda)
+set_target_properties(test_cuda_lilicorr PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+add_test(NAME cuda_lilicorr COMMAND test_cuda_lilicorr)
+set_tests_properties(cuda_lilicorr PROPERTIES LABELS gpu)

@@ -2,6 +2,7 @@
 #include <stdexcept>
 
 #include "backend/cuda/kernels/attn.h"
+#include "backend/cuda/kernels/draft_ops.h"
 #include "backend/cuda/kernels/mamba2.h"
 #include "backend/cuda/kernels/matvec.h"
 #include "backend/cuda/kernels/nh_ops.h"
@@ -29,6 +30,22 @@ kern::MatvecArgs nh_dense_mv(const DevMat& m, const NhScratch& sc, const float* 
 }
 
 }  // namespace
+
+void NhRunner::set_feature_taps(float* feat, const std::vector<int64_t>& layers) {
+    feat_ = feat;
+    tap_layers_ = layers;
+}
+
+void NhRunner::tap_features(uint32_t l, int nb) {
+    if (!feat_) return;
+    const int d = static_cast<int>(h_.d);
+    for (size_t k = 0; k < tap_layers_.size(); ++k) {
+        if (tap_layers_[k] != static_cast<int64_t>(l)) continue;
+        kern::FeatTapArgs a{
+            sc_.R.as<float>(), feat_, nb, d, static_cast<int>(k), static_cast<int>(tap_layers_.size()), 0, 0};
+        kern::k_feat_tap<<<dim3((d + 255) / 256, nb), 256, 0, stream_.get()>>>(a);
+    }
+}
 
 void NhRunner::encode_mamba(int slot_idx, uint32_t l, uint32_t m_idx, int nb) {
     cudaStream_t st = stream_.get();
@@ -291,6 +308,7 @@ void NhRunner::encode_pass_resident(int slot_idx, int nb) {
                                                              sc_.step.as<kern::StepParams>(), sc_.R.as<float>());
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
         const NhDevLayer& dl = w_.layers()[l];
+        tap_features(l, nb);
         kern::launch_rmsnorm_q8({sc_.R.as<float>(), dl.attn_norm.as<float>(), sc_.xn.as<float>(), sc_.xq.as<int8_t>(),
                                  sc_.xmeta.as<kern::Q8Meta>(), d, h_.rms_eps},
                                 nb, st);
@@ -317,6 +335,7 @@ void NhRunner::run_pass_offload(int slot_idx, int nb) {
     kern::k_embed<<<dim3((d + 255) / 256, nb), 256, 0, st>>>(emb.ptr(), emb.type, emb.row_bytes, d,
                                                              sc_.step.as<kern::StepParams>(), sc_.R.as<float>());
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
+        tap_features(l, nb);
         exec_block_pre(slot_idx, l, nb);
         const NhDevLayer& dl = w_.layers()[l];
         if (dl.kind != BoltBlockKind::Moe) continue;
