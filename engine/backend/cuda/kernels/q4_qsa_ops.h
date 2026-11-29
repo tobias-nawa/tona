@@ -293,7 +293,7 @@ __device__ __forceinline__ void stage_sparse_tile(const QsaSparseAttnArgs& a, co
     }
 }
 
-// Sparse-cell split-K GQA decode (HD = 256, fixed kAttnSplits = 64 for width bit-identity).
+// Sparse-cell split-K GQA decode (HD = 256, fixed kAttnSplits for width bit-identity).
 template <int HD, int TileC>
 __global__ void k_qsa_sparse_split_256(QsaSparseAttnArgs a) {
     constexpr int kElems = HD / 32;

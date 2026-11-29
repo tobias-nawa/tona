@@ -238,7 +238,7 @@ __device__ __forceinline__ void gqa_accum_row_4(const __half2* kh, const __half2
     }
 }
 
-// Split-K FlashDecoding GQA for HD = 128, fixed kAttnSplits = 64. Grid: (kAttnSplits, n_kv, nb), blk =
+// Split-K FlashDecoding GQA for HD = 128, fixed kAttnSplits. Grid: (kAttnSplits, n_kv, nb), blk =
 // (n_head/n_kv)*32.
 template <int TileC>
 static __global__ void k_gqa_split_128(AttnDecodeArgs a) {
