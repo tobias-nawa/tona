@@ -143,13 +143,14 @@ Line item_line(const Item& m, const ListInput& in, bool cursor, int inner) {
     Line line;
     line.cursor = cursor;
     line.cells = {{cursor ? "▌" : " ", Role::Accent},
-                  {m.marked ? "[x] " : "[ ] ", base},
+                  {in.boxes ? (m.marked ? "[x] " : "[ ] ") : "  ", base},
                   rank_cell(m, in.purposes),
                   {pad(m.name, wide ? 22 : 16), cursor ? Role::Title : base},
                   {pad(briefs(m, in.purposes), wide ? 12 : 9), Role::Dim},
                   {pad_left(m.size_gb > 0 ? size_text(m.size_gb) : "", 8) + "  ", base},
                   speed_cell(m, base),
-                  {std::string(f.mark) + " " + pad(f.word, 8), g == Group::TooLarge ? Role::Bad : f.role}};
+                  {m.size_gb > 0 ? std::string(f.mark) + " " + pad(f.word, 8) : std::string(10, ' '),
+                   g == Group::TooLarge ? Role::Bad : f.role}};
     tail_cells(line, m, inner);
     clip(line, inner);
     return line;
@@ -277,9 +278,11 @@ std::string verdict_text(const Item& m, const ListInput& in) {
     return "Available";
 }
 
+constexpr int kLabel = 10;  // columns of the label of a fact: "Weaker at" and a space
+
 // The value wrapped at spaces under its label: a long license or a list of languages is never cut
 void fact_lines(std::vector<Line>& out, const std::string& label, const Cell& value, int width) {
-    const int room = std::max(8, width - 8);
+    const int room = std::max(8, width - kLabel);
     std::string rest = value.text;
     bool first = true;
     do {
@@ -292,7 +295,7 @@ void fact_lines(std::vector<Line>& out, const std::string& label, const Cell& va
         rest = rest.substr(part.size());
         while (rest.starts_with(' ')) rest.erase(0, 1);
         Line line;
-        line.cells = {{pad(first ? label : "", 8), Role::Dim}, {part, value.role}};
+        line.cells = {{pad(first ? label : "", kLabel), Role::Dim}, {part, value.role}};
         out.push_back(std::move(line));
         first = false;
     } while (!rest.empty());
@@ -308,9 +311,11 @@ std::vector<Line> detail(const Item& m, const ListInput& in, int width) {
     out.push_back({{{verdict_text(m, in), pick ? Role::Star : Role::New}}, false, {}});
     out.push_back({});
     for (const Fact& fact : m.facts) fact_lines(out, fact.label, {fact.value, fact.role}, width);
-    fact_lines(out, "Fit", {std::string(f.mark) + " " + f.long_text, f.role}, width);
-    if (!in.machine.empty()) fact_lines(out, "", {"on " + in.machine, Role::Dim}, width);
-    if (m.size_gb > 0) fact_lines(out, "Size", {size_text(m.size_gb), Role::Plain}, width);
+    if (m.size_gb > 0) {
+        fact_lines(out, "Fit", {std::string(f.mark) + " " + f.long_text, f.role}, width);
+        if (!in.machine.empty()) fact_lines(out, "", {"on " + in.machine, Role::Dim}, width);
+        fact_lines(out, "Size", {size_text(m.size_gb), Role::Plain}, width);
+    }
     if (!m.license.empty()) fact_lines(out, "Licence", {m.license, Role::Plain}, width);
     return out;
 }
@@ -319,7 +324,7 @@ Line detail_line(const Item& m, int width) {
     const FitText f = fit_text(m.fit);
     Line line;
     line.cells = {{" " + m.name + "  ", Role::Title},
-                  {std::string(f.mark) + " " + f.word, f.role},
+                  {m.size_gb > 0 ? std::string(f.mark) + " " + f.word : "", f.role},
                   {m.why.empty() ? "" : "  " + m.why, Role::Plain}};
     clip(line, width);
     return line;

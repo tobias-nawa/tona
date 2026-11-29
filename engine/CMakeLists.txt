@@ -658,7 +658,7 @@ include(${TONA_INSTALLER_CORE_DIR}/core.cmake)
 include(${TONA_INSTALLER_CORE_DIR}/setup.cmake)  # `tona setup` and FTXUI
 set(TONA_CLIENT_SOURCES)
 foreach(f text format server_view languages offer env control doctor settings ui keys keys_pages view view_util view_start
-          view_states view_models view_agents view_settings view_modal screen history commands commands_more feed app
+          view_states view_models view_models_data view_agents view_settings view_modal screen history commands commands_more feed app
           app_actions term poller agent agent_claude agent_opencode agent_junie agent_pi agent_server agent_launch
           service_cmd foreground update_cmd manage_cmd)
     list(APPEND TONA_CLIENT_SOURCES client/${f}.cpp)

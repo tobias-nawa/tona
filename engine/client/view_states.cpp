@@ -106,7 +106,7 @@ Lines view_help(const UiState& s, int) {
     } else if (s.tab == Tab::Models) {
         row("Enter", tr("k_switch_to"), tr("help_asks")), row("d", tr("k_download")),
             row("x", tr("k_remove"), tr("help_asks"));
-        row("f t m", tr("help_filters"));
+        row("f t m", tr("help_filters")), row("/ s h", tr("help_list"));
     } else if (s.tab == Tab::Agents) {
         row("Tab", tr("k_field")), row("←→ Space", tr("k_pick")), row("w", tr("k_take_suggestion")),
             row("Enter", tr("k_start"));

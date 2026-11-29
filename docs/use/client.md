@@ -8,7 +8,7 @@ coding agents, background server, updater. Everything a page does is also a comm
 | Page | Key | What it does |
 |---|---|---|
 | Start | `1` | one row per conversation (`writes` = decode rate, `reads in` = prefill rate), graphics and memory, last requests, hints; load phases; if the server is down, what `tona doctor` found |
-| Models | `2` | the offer (installed, to download, coming), filters, model card. `Enter` switches (asks), `d` downloads, `x` removes (asks) |
+| Models | `2` | the offer in groups with state (running, installed, download), filters `f` `t` `m`, `/` search, `s` sort, detail lines (pane from 110 columns). `Enter` switches (asks), `d` downloads, `x` removes (asks) |
 | Agents | `3` | agent, project folder, languages found, loaded model and a suggestion if another installed model suits the languages better, tools, thinking effort. `Enter` runs the command shown |
 | Settings | `4` | rows of [engine/client/settings.cpp](../../engine/client/settings.cpp); `s` writes `tona.conf`, `z` fills in the installer's recommendation |
 

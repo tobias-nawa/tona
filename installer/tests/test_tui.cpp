@@ -232,8 +232,8 @@ void test_models_132x32() {
     auto w = wizard_on_models(132, 32);
     const std::string t = w->screen_text();
     EXPECT(line_count(t) == 32 && lines_fit(t, 132));
-    EXPECT(t.contains("Our pick for knowledge label") && t.contains("│") && t.contains("Licence MIT"));
-    EXPECT(t.contains("Fit     ✓ all in graphics memory") && t.contains("on 16 GB VRAM, 64 GB RAM"));
+    EXPECT(t.contains("Our pick for knowledge label") && t.contains("│") && t.contains("Licence   MIT"));
+    EXPECT(t.contains("Fit       ✓ all in graphics memory") && t.contains("on 16 GB VRAM, 64 GB RAM"));
     EXPECT(!t.contains("Model 001  ✓"));  // the detail line under the list belongs to the narrow page
     EXPECT(t.contains("1 of 50"));
 }

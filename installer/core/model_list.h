@@ -58,6 +58,7 @@ struct ListInput {
     std::vector<Item> items;
     std::vector<Purpose> purposes;
     std::string machine;  // "16 GB VRAM, 64 GB RAM": the detail pane says what "fits" refers to
+    bool boxes = true;    // a [x] column for the models the user switches on; false where nothing is switched
 };
 
 // What survives between two frames
@@ -76,6 +77,13 @@ struct Input {
     enum Code { Up, Down, PageUp, PageDown, Home, End, Enter, Esc, Backspace, Text } code = Text;
     std::string text;  // Text: what was typed (one UTF-8 character)
 };
+
+// How a file of `size_gb` sits on a machine: all in graphics memory (up to 90 % of it), experts in RAM, or tight (less
+// than 4 GB left for the context). Rule of thumb, not a measurement: the experts sit in RAM and the rest in graphics
+// memory, so RAM plus graphics memory minus 8 GB holds the file; `one_memory` (a Mac) counts the graphics memory
+// alone. A model of the offer runs on its class by definition (`offered`): it is never "too large". Unknown memory
+// (ram_gb <= 0) is "experts in RAM".
+Fit fit_for(double size_gb, double ram_gb, double vram_gb, bool one_memory, bool offered);
 
 Rank rank_of(const Item& m, const std::vector<Purpose>& purposes);
 bool for_chosen_purpose(const Item& m, const std::vector<Purpose>& purposes);

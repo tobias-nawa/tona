@@ -44,6 +44,12 @@ std::vector<std::string> tasks_of(const std::string& model_id) {
 ModelCard card_from(const offer::ModelCard& m) {
     ModelCard c;
     c.id = m.id, c.name = m.name, c.size_gb = m.size_gb(), c.tasks = tasks_of(m.id);
+    for (const offer::Offer& o : offer::offers()) {
+        auto& list = o.recommended == m.id ? c.recommended_for : c.alternative_for;
+        if ((o.recommended == m.id || o.alternative == m.id) &&
+            std::find(list.begin(), list.end(), o.task) == list.end())
+            list.push_back(o.task);
+    }
     bool any_open = false;
     for (const offer::LanguageVerdict& v : m.languages) {
         if (v.level == offer::Level::Strong) c.strong.push_back(language_label(v.language));

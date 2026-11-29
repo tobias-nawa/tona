@@ -74,6 +74,14 @@ bool less_by(Sort sort, const Item& a, const Item& b, const std::vector<Purpose>
 
 }  // namespace
 
+Fit fit_for(double size_gb, double ram_gb, double vram_gb, bool one_memory, bool offered) {
+    if (ram_gb <= 0 && !one_memory) return Fit::Ram;
+    const double room = one_memory ? vram_gb : ram_gb + vram_gb - 8;
+    if (size_gb > room) return offered ? Fit::Tight : Fit::TooLarge;
+    if (size_gb > room - 4) return Fit::Tight;
+    return size_gb <= 0.9 * vram_gb ? Fit::Vram : Fit::Ram;
+}
+
 bool for_chosen_purpose(const Item& m, const std::vector<Purpose>& purposes) {
     return std::any_of(m.purposes.begin(), m.purposes.end(), [&](const std::string& p) { return chosen(purposes, p); });
 }

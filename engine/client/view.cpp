@@ -57,8 +57,11 @@ KeyHints page_hints(const UiState& s) {
             return {{"a", tr("k_agent")},   {"w", tr("k_switch")}, {"u", tr("k_update")},
                     {"r", tr("k_restart")}, {"q", tr("k_close")},  {"?", tr("k_help")}};
         case Tab::Models:
-            return {{"↑↓", tr("k_choose")}, {"Enter", tr("k_switch_to")}, {"d", tr("k_download")},
-                    {"x", tr("k_remove")},  {"f", tr("k_filter")},        {"?", tr("k_help")}};
+            if (s.list.typing)
+                return {
+                    {"", tr("k_type_search")}, {"↑↓", tr("k_choose")}, {"Enter", tr("k_keep")}, {"Esc", tr("k_clear")}};
+            return {{"↑↓", tr("k_move")},  {"Enter", tr("k_switch_to")}, {"d", tr("k_download")}, {"x", tr("k_remove")},
+                    {"f", tr("k_filter")}, {"/", tr("k_search")},        {"s", tr("k_sort")},     {"?", tr("k_help")}};
         case Tab::Agents:
             return {{"Tab", tr("k_field")},   {"←→", tr("k_pick")},  {"w", tr("k_take_suggestion")},
                     {"Enter", tr("k_start")}, {"Esc", tr("k_back")}, {"?", tr("k_help")}};

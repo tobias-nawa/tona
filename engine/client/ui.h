@@ -11,13 +11,30 @@
 #include "client/offer.h"
 #include "client/server_view.h"
 #include "client/settings.h"
+#include "core/model_list.h"
 #include "core/plan.h"
 
 namespace tona::client {
 
 enum class Tab { Start, Models, Agents, Settings };
 
-enum class KeyCode { None, Char, Up, Down, Left, Right, Enter, Esc, Backspace, Tab, BackTab };
+enum class KeyCode {
+    None,
+    Char,
+    Up,
+    Down,
+    Left,
+    Right,
+    PageUp,
+    PageDown,
+    Home,
+    End,
+    Enter,
+    Esc,
+    Backspace,
+    Tab,
+    BackTab
+};
 struct Key {
     KeyCode code = KeyCode::None;
     char ch = 0;  // KeyCode::Char: one byte (UTF-8 text arrives byte by byte and is put together by the text field)
@@ -138,7 +155,7 @@ struct UiState {
 
     // Cursors and forms
     int start_cursor = 0;
-    int models_cursor = 0;
+    install::list::ListState list;  // the Models page: sort, search, the cursor by model id
     ModelFilter filter;
     AgentForm agents;
     SettingsForm settings;
@@ -146,6 +163,15 @@ struct UiState {
 
 // The rows of the Models page for the current filter, in section order
 std::vector<ModelRow> model_rows(const UiState& s);
+// The models as items of the shared list, one per row, in the order of `rows`
+install::list::ListInput model_list_input(const UiState& s, const std::vector<ModelRow>& rows);
+// Columns from which the Models page shows the detail pane beside the list
+constexpr int kModelsPaneFrom = 110;
+// Columns and rows of the list for the size of the terminal (the keys need them to keep the cursor in view)
+int models_list_width(const UiState& s);
+int models_list_rows(const UiState& s);
+// The two lines under the detail line at 80 columns: weaker at and speed, licence (none for a model that is coming)
+std::vector<std::string> model_extra_lines(const ModelCard& c);
 // The card of the cursor row, or nullptr
 const ModelRow* selected_model(const UiState& s, const std::vector<ModelRow>& rows);
 // Names of the tasks and languages the filter cycles through

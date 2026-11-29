@@ -44,6 +44,17 @@ void test_score_and_groups() {
     EXPECT(list::group_of(coming, in.purposes) == list::Group::Coming);
 }
 
+void test_fit_rule() {
+    EXPECT(list::fit_for(10, 64, 16, false, false) == list::Fit::Vram);  // up to 90 % of graphics memory
+    EXPECT(list::fit_for(30, 64, 16, false, false) == list::Fit::Ram);
+    EXPECT(list::fit_for(70, 64, 16, false, false) == list::Fit::Tight);  // 72 GB room, 2 GB left
+    EXPECT(list::fit_for(80, 64, 16, false, false) == list::Fit::TooLarge);
+    EXPECT(list::fit_for(80, 64, 16, false, true) == list::Fit::Tight);  // the offer of the class runs by definition
+    EXPECT(list::fit_for(20, 32, 26, true, true) == list::Fit::Vram);    // a Mac counts its one memory
+    EXPECT(list::fit_for(58, 32, 26, true, true) == list::Fit::Tight);   // and streams the rest from the SSD
+    EXPECT(list::fit_for(500, 0, 0, false, false) == list::Fit::Ram);    // memory unknown
+}
+
 void test_order_is_by_group() {
     const list::ListInput in = synthetic_models(50);
     list::ListState st;
@@ -203,7 +214,7 @@ void test_detail() {
     EXPECT(joined(d[0]) == "Model 000" && joined(d[1]) == "Our pick for coding label");
     bool why = false, fit = false;
     for (const list::Line& l : d) {
-        why |= joined(l).starts_with("Why     Best");
+        why |= joined(l).starts_with("Why       Best");
         fit |= joined(l).contains("✓ experts stream from RAM");
         EXPECT(list::text_width(joined(l)) <= 40);
     }
@@ -228,6 +239,7 @@ void test_theme() {
 int main() {
     return run("model_list", [] {
         test_score_and_groups();
+        test_fit_rule();
         test_order_is_by_group();
         test_cursor_skips_headers();
         test_window_and_scrollbar();

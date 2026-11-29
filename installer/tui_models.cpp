@@ -24,16 +24,6 @@ double gpu_gb(const Hardware& h) {
     return h.gpus.empty() ? 0 : static_cast<double>(h.gpus.front().vram_total) / 1e9;
 }
 
-// Rule of thumb, not a measurement: the experts sit in RAM and the rest in graphics memory, so RAM plus graphics memory
-// minus 8 GB for the system holds the file; a Mac has one memory. A model of the offer runs on this class by
-// definition, so it is never "too big": with less than 4 GB left for the context it is "tight".
-list::Fit fit_of(const Hardware& h, double size_gb) {
-    const double vram = gpu_gb(h);
-    const double room = h.os == "macos" ? vram : nominal_ram_gb(h) + vram - 8;
-    if (size_gb > room - 4) return list::Fit::Tight;
-    return size_gb <= 0.9 * vram ? list::Fit::Vram : list::Fit::Ram;
-}
-
 // The text after "strong: " or "weak: "
 std::string after_colon(const std::string& part) {
     const size_t at = part.find(':');
@@ -86,7 +76,7 @@ list::Item Wizard::model_item(const offer::ModelCard& c, const std::string& dir,
     }
     const Estimate e = model_estimate(c.id);
     m.speed = (e.decode.lo + e.decode.hi) / 2, m.speed_text = e.decode.hi > 0 ? speed_text(e) : "";
-    m.fit = fit_of(st_.h, m.size_gb);
+    m.fit = list::fit_for(m.size_gb, nominal_ram_gb(st_.h), gpu_gb(st_.h), st_.h.os == "macos", true);
     m.added = static_cast<int>(index), m.license = c.license.text;
     m.marked = contains(st_.selection.models, c.id);
     m.state = model_split(c.id, dir).download == 0 ? "on disk" : "";
