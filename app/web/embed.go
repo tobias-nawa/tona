@@ -3,7 +3,7 @@ package web
 
 import "embed"
 
-// Files is index.html at the root, plus app.css, js/ and fonts/.
+// Files is index.html at the root, plus app.css, icon.svg, js/ and fonts/.
 //
-//go:embed index.html app.css js fonts
+//go:embed index.html app.css icon.svg js fonts
 var Files embed.FS
