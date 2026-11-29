@@ -2,6 +2,7 @@
 // architectures is written for one model family): the prompt through the prefill, then greedy decode in passes of one
 // token, both timed, with the counters of the expert tiers and, with TONA_MEGA_PROF=1, the time per step of a pass.
 // Usage: tona-bolt-bench MODEL.gguf IDS.txt [--prompt N] [--gen N] [--ctx N] [--prefill-rounds R] [--widths W,...]
+//   [--nll-out FILE]
 //   IDS.txt: token ids (tona-tokenize); the first N are the prompt (default all but --gen). The decode starts after a
 //   prompt prefilled in one call; --prefill-rounds R repeats the prefill from a reset state R more times (warm).
 //   --repeat R: R times (reset, prefill, greedy decode), one "generated ids hash" line per repeat with the expert
@@ -28,6 +29,7 @@
 
 #include "backend/builtin.h"
 #include "backend/env.h"
+#include "backend/host_logits.h"
 #include "backend/registry.h"
 #if TONA_HAVE_REFERENCE
 #include "gpu/mega.h"
@@ -44,6 +46,7 @@ struct Options {
     int64_t ctx = 0;
     std::vector<int> check_widths;  // --check-widths 2,3,4: logits of every position against passes of one token
     std::string logits_out;  // --logits-out FILE: the logits of the first decode pass of the first repeat (float32)
+    std::string nll_out;     // --nll-out FILE: -log p of the next id at every teacher-forced decode step (one per line)
 };
 
 std::vector<int> parse_widths(const std::string& list) {
@@ -74,6 +77,8 @@ Options parse(int argc, char** argv) {
             o.check_widths = parse_widths(argv[i + 1]);
         else if (!std::strcmp(argv[i], "--logits-out"))
             o.logits_out = argv[i + 1];
+        else if (!std::strcmp(argv[i], "--nll-out"))
+            o.nll_out = argv[i + 1];
         else if (!std::strcmp(argv[i], "--repeat"))
             o.repeat = tona::tools::parse_int(argv[i + 1]);
         else if (!std::strcmp(argv[i], "--prefill-rounds"))
@@ -223,6 +228,21 @@ void repeat_decode(tona::backend::Backend& be, const std::vector<int32_t>& ids, 
     }
 }
 
+// --nll-out: gen teacher-forced passes of one token after the prompt; -log p of the id that follows, one value per line
+void teacher_nll(tona::backend::Backend& be, const std::vector<int32_t>& ids, int n_prompt, const Options& o,
+                 size_t vocab) {
+    std::ofstream out(o.nll_out);
+    double sum = 0;
+    for (int i = 0; i < o.gen; i++) {
+        const float* lg = be.forward(ids.data() + n_prompt - 1 + i, 1);
+        const double nll = tona::backend::neg_log_p(lg, vocab, ids[n_prompt + i]);
+        be.commit(1);
+        out << nll << "\n";
+        sum += nll;
+    }
+    std::printf("teacher-forced: %d steps, mean nll %.6f\n", o.gen, sum / o.gen);
+}
+
 void reset_mega_prof(tona::backend::Backend& be) {
 #if TONA_HAVE_REFERENCE
     auto* mega = dynamic_cast<tona::gpu::Mega*>(&be);
@@ -258,6 +278,10 @@ int run(int argc, char** argv) {
     reset_mega_prof(*be);
     if (!o.check_widths.empty()) {
         check_widths(*be, ids, n_prompt, o, vocab);
+        return 0;
+    }
+    if (!o.nll_out.empty()) {
+        teacher_nll(*be, ids, n_prompt, o, vocab);
         return 0;
     }
     if (!o.widths.empty()) {
