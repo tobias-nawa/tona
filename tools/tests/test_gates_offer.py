@@ -170,6 +170,7 @@ def licence_card(note=None):
         "source": "research/m.md",
         "name": "MIT",
         "url": "https://example.org/LICENSE",
+        "text_url": TEXT_URL,
     }
     if note:
         lic["licence_note"] = note
