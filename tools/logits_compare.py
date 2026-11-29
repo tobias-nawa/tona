@@ -7,6 +7,8 @@ REF is the file the others are measured against. Per OTHER: the share of positio
 and largest absolute logit difference (after removing each row's mean, which softmax does not see), KL(REF || OTHER) of
 the softmax distributions (mean and largest) and the number of positions where the reference's top-1 is not in the
 other's top-5. Positions are matched by their index in the sequence; all dumps must hold the same ones.
+A dump may be padded beyond the tokenizer's vocabulary (the CPU oracle returns the padded head width): the wider one is
+cut to the narrower width, provided every dropped column is -inf; anything else is refused.
 """
 
 import struct
@@ -22,6 +24,15 @@ def load(path: str) -> tuple[np.ndarray, np.ndarray]:
         rec = np.dtype([("i", "<i4"), ("v", "<f4", (vocab,))])
         data = np.frombuffer(f.read(), dtype=rec, count=count)
     return data["i"], data["v"].astype(np.float64)
+
+
+def crop_to_common(ref: np.ndarray, other: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Cuts the wider of two logit matrices to the narrower width; the dropped columns must be -inf (padding)."""
+    width = min(ref.shape[1], other.shape[1])
+    for name, m in (("reference", ref), ("other", other)):
+        if m.shape[1] > width and not np.isneginf(m[:, width:]).all():
+            raise ValueError(f"{name} has {m.shape[1]} columns, the other {width}, and the extra ones are not -inf")
+    return ref[:, :width], other[:, :width]
 
 
 def log_softmax(x: np.ndarray) -> np.ndarray:
@@ -57,7 +68,12 @@ def main(argv: list[str]) -> int:
             print(f"{path}: other positions than {argv[1]}")
             return 1
         print(f"{argv[1]} vs {path}")
-        for key, value in compare(ref, other).items():
+        try:
+            r, o = crop_to_common(ref, other)
+        except ValueError as e:
+            print(f"  {e}")
+            return 1
+        for key, value in compare(r, o).items():
             print(f"  {key:34s} {value:.6g}")
     return 0
 
