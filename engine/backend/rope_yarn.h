@@ -110,7 +110,8 @@ struct CosSin {
 // cos and sin of pair i at position pos, scaled by mscale, in double: theta = pos * (base^(-2i/n_rot) * mul[i]). The
 // one formula of the CPU reference and of every host-side RoPE table.
 inline CosSin pair_cos_sin(const YarnTable& yarn, int64_t n_rot, int64_t pos, float base, int64_t i) {
-    if (i < 0 || i >= yarn.pairs || 2 * yarn.pairs != n_rot) {  // a table built for another n_rot has other numbers
+    // a table built for another n_rot has other numbers
+    if (i < 0 || i >= yarn.pairs || yarn.pairs * int64_t{2} != n_rot) {
         std::fprintf(stderr, "YaRN: pair %lld of a table for %d dimensions used with n_rot %lld\n", (long long)i,
                      2 * yarn.pairs, (long long)n_rot);
         std::abort();
