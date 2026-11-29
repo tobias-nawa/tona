@@ -238,7 +238,7 @@ ListView layout(const ListInput& in, ListState& st, int width, int rows) {
     st.scroll = window_start(st.scroll, cursor_row, total, rows);
     const int inner = width - 2;
     for (int r = 0; r < rows; r++) {
-        const size_t e = static_cast<size_t>(st.scroll + r);
+        const size_t e = static_cast<size_t>(st.scroll) + static_cast<size_t>(r);
         Line line;
         if (e < entries.size()) {
             const Entry& en = entries[e];

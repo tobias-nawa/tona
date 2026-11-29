@@ -20,7 +20,7 @@ inline li::ListInput synthetic_models(int n) {
         li::Item m;
         m.id = std::format("model-{:03}", i), m.name = std::format("Model {:03}", i);
         m.purposes = {ids[i % 6]};
-        if (i % 5 == 0) m.purposes.push_back(ids[(i + 1) % 6]);
+        if (i % 5 == 0) m.purposes.emplace_back(ids[(i + 1) % 6]);
         m.size_gb = 0.6 + i * 1.3;
         m.speed = i % 4 == 0 ? 0 : 20 + i;
         m.speed_text = m.speed > 0 ? std::format("{:.0f} tok/s", m.speed) : "";
