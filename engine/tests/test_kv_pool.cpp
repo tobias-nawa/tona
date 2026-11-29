@@ -187,8 +187,47 @@ void test_engine_status_exports_kv_pool() {
     EXPECT(st.contains("kv_pool") && st["kv_pool"].is_object());
     const auto& kp = st["kv_pool"];
     EXPECT(kp["slots_active"] == 1 && kp["slots_cold"] == 3 && kp["slots_parked"] == 0);
-    EXPECT(kp["priority"] == "work");
+    EXPECT(kp["priority"] == "work" && kp["idle_parked"] == 0);
     EXPECT(kp["headroom_mb"].get<double>() > 2000.0);
+}
+
+// The policy's ram_reserve_gb is the stash reserve (one source of truth); balanced stays 8 GB
+void test_stash_reserve_follows_policy() {
+    EnvGuard g("TONA_TEST_STASH_RESERVE_GB", nullptr);
+    using tona::backend::stash_reserve_gb_for;
+    EXPECT(stash_reserve_gb_for(Priority::Balanced) == 8.0);
+    EXPECT(stash_reserve_gb_for(Priority::Work) == 10.0);
+    EXPECT(stash_reserve_gb_for(Priority::Tona) == 6.0);
+    EXPECT(tona::backend::stash_reserve_gb() ==
+           tona::backend::priority_policy(tona::backend::priority()).ram_reserve_gb);
+    EnvGuard t("TONA_TEST_STASH_RESERVE_GB", "1.5");
+    EXPECT(stash_reserve_gb_for(Priority::Work) == 1.5);
+}
+
+// A park request parks one idle conversation (least recently used), never a slot a stream runs on
+void test_park_request_parks_idle_only() {
+    const tona::test::TempDir dir("kv-pool-park");
+    const std::string path = tona::test::lc::write_tiny_bolt(dir, "tiny.gguf");
+    const auto model = tona::load_model(path);
+    const tona::Tokenizer tok(model->gguf());
+    const tona::server::ChatFormat& chat = tona::server::chat_format(model->chat_family());
+    tona::test::preempt::PreemptBackend be(3, tona::test::lc::VOCAB, 128, false);
+    tona::server::Generator gen(*model, be, nullptr, tok, chat);
+    gen.select_slot({2, 3, 4, 5}, {0});  // idle conversation on slot 1 (slot 0 is busy)
+    gen.prefill({2, 3, 4, 5});
+    gen.select_slot({6, 7, 8, 9}, {0, 1});  // the running stream on slot 2
+    gen.prefill({6, 7, 8, 9});
+    auto st = gen.begin(8, [](int32_t) { return true; });
+    EXPECT(st->slot == 2 && be.slot_active(1));
+
+    EXPECT(!gen.park_idle_if_requested({2}));  // nothing requested
+    be.park_request = true;
+    EXPECT(gen.park_idle_if_requested({2}));
+    EXPECT(!be.slot_active(1) && be.slot_active(2) && gen.idle_parks() == 1);
+    be.park_request = true;
+    EXPECT(!gen.park_idle_if_requested({2}));  // only the running stream is left: it is never parked
+    EXPECT(be.slot_active(2) && be.deactivate_calls == 1 && gen.idle_parks() == 1);
+    EXPECT(!be.park_request);  // a request is taken once
 }
 
 }  // namespace
@@ -200,5 +239,7 @@ int main() {
         test_kv_pool_accounting();
         test_kv_pool_pressure_and_growth_decisions();
         test_engine_status_exports_kv_pool();
+        test_stash_reserve_follows_policy();
+        test_park_request_parks_idle_only();
     });
 }

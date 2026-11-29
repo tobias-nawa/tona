@@ -81,4 +81,30 @@ inline int64_t effective_preempt_quantum_ms(Priority p) {
 // installer's tona split already raises the limit. Work and balanced keep it: no unmeasured value in between.
 inline double pass_room_gb(Priority p) { return p == Priority::Tona && ram_limit_gb() < 0 ? 0.0 : TIERED_CACHE_MIN_GB; }
 
+// RAM that must stay free after a stash is copied (host MemAvailable and the cgroup headroom alike). Measured, not
+// derived: with 5.0 GB left after the copy the engine thread hung for 48 min in hipMemcpy of the stash (--ctx 540672,
+// 2 sequence slots, MemoryMax 54G: memory.current 52.9 of 58 GB, anon 9.5 + shmem 43.2, MemAvailable 5 GB, 0.5 GB
+// free, no kernel message; research/measurements/2026-10-31-long-context-topk.md). The cause is not established;
+// 8 GB is twice the 4 GB first guess, which the hang case (5.0 GB left) would still have passed.
+// The reserve is the priority policy's ram_reserve_gb (work 10, balanced 8, tona 6 GB): one source of truth.
+// TONA_TEST_STASH_RESERVE_GB lowers the reserve to reproduce the stash-copy hang; not for production
+inline double stash_reserve_gb_for(Priority p) {
+    const double test = env_gb("TONA_TEST_STASH_RESERVE_GB");
+    return test >= 0 ? test : priority_policy(p).ram_reserve_gb;
+}
+
+inline double stash_reserve_gb() {
+    static const double v = stash_reserve_gb_for(priority());
+    return v;
+}
+
+// Does a stash of `bytes` fit? Only if it fits the budget alone (`cap_gb`, TONA_PROMPT_RAM_GB or derived) and the free
+// RAM leaves stash_reserve_gb() after the copy, counting `evictable` bytes of older stashes that would be dropped
+// first. Pinned memory (shmem in the cgroup) is never free: free_ram_bytes counts it as used. Without the check the
+// copy was made first and trimmed afterwards: a 1M conversation (16.8 GB) on top of 45 GB of pinned memory was
+// OOM-killed although TONA_PROMPT_RAM_GB=0.
+inline bool stash_fits(double bytes, double cap_gb, double free_bytes, double evictable) {
+    return bytes <= cap_gb * 1e9 && bytes + stash_reserve_gb() * 1e9 <= free_bytes + evictable;
+}
+
 }  // namespace tona::backend

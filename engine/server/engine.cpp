@@ -233,10 +233,16 @@ void Engine::loop() {
             while (poll_idle_ && !cv_.wait_for(lk, std::chrono::milliseconds(250), ready)) {
                 lk.unlock();
                 poll_idle_ = gen_.idle_tick();
+                gen_.park_idle_if_requested({});
                 lk.lock();
             }
             cv_.wait(lk, ready);
             if (quit_) break;
+        }
+        {
+            std::vector<int> busy;
+            for (const auto& a : act_) busy.push_back(a->st->slot);
+            gen_.park_idle_if_requested(busy);
         }
         // Admit/resume while slots are free, or preempt a lower-priority/expired active slot when full
         while (admit_or_resume()) {

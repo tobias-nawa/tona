@@ -27,6 +27,7 @@ bool Mega::vram_tick() {
                      free_bytes / 1e6);
     }
     const backend::PoolAction act = kv_pool_.evaluate(free_bytes, n, 0);
+    if (act.request_park) park_request_ = true;
     if (act.elastic_delta == 0) return true;
     prefetch_drain();  // no copy into a slot may be in flight
     P.step(cache_, act.elastic_delta, now, free_bytes);

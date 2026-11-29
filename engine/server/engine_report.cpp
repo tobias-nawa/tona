@@ -92,6 +92,7 @@ json Engine::status() const {
                           {"slots_active", kp.slots_active},
                           {"slots_cold", kp.slots_cold},
                           {"slots_parked", kp.slots_parked},
+                          {"idle_parked", gen_.idle_parks()},
                           {"elastic_live", kp.elastic_live},
                           {"elastic_total", kp.elastic_total},
                           {"priority", backend::priority_name(kp.priority)}};

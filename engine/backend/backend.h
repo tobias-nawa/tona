@@ -138,6 +138,9 @@ public:
     // Between passes, from the engine thread: housekeeping of the backend (the VRAM governor). True: call again every
     // 250 ms while idle; false: nothing to do ever (the default)
     virtual bool vram_tick() { return false; }
+    // True once after the backend asked to park an idle conversation (KvPool request_park under Work priority); the
+    // caller parks one and the request is cleared
+    virtual bool take_park_request() { return false; }
     virtual void reset() = 0;    // back to position 0
     virtual void recover() = 0;  // after an error in a pass: make the state usable again
     virtual int64_t pos() const = 0;

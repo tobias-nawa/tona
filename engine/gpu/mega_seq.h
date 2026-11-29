@@ -86,6 +86,7 @@ struct MegaSeqData {
     bool kv_stepped_ = true;  // TONA_KV_STEPPED=0: allocate full max_ctx RAM KV upfront
     bool lazy_slots_ = true;  // TONA_LAZY_SLOTS: default 1 when kv_stepped_, 0 when TONA_KV_STEPPED=0
     bool last_multi_ = false, multi_pass_ = false;
+    bool park_request_ = false;  // set by vram_tick under Work priority, taken by the engine thread between passes
 };
 
 }  // namespace tona::gpu

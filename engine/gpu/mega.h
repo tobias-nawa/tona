@@ -20,6 +20,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "backend/backend.h"
@@ -180,6 +181,7 @@ public:
     bool kv_host() const { return kv_host_; }
     int slots() const { return slots_; }
     size_t pinned_bytes() const { return pin_bytes_; }
+    bool take_park_request() override { return std::exchange(park_request_, false); }
     bool vram_tick() override;  // gpu/mega_vram.cpp: the elastic pool follows the free VRAM (TONA_VRAM_GOVERNOR)
     // Occupancy per HIP: at most this many blocks at once; LDS per block, VGPRs (the larger of the two kernels)
     int max_blocks() const { return max_blocks_; }
