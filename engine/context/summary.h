@@ -15,6 +15,7 @@ std::vector<Message> summary_request(const std::vector<Message>& section, const 
 
 struct ParsedSummary {
     std::string text, edits;
+    int rating = 0;   // 1-5 from the IMPORTANCE line, 0 if missing
     bool ok = false;  // a SUMMARY block with text was found
 };
 ParsedSummary parse_summary(const std::string& output);
@@ -23,6 +24,7 @@ ParsedSummary parse_summary(const std::string& output);
 // no usable SUMMARY block
 struct SummaryResult {
     std::string text, edits;
+    int rating = 0;
     bool model = false;
 };
 SummaryResult finish_summary(const std::string& output, const std::vector<Message>& section);

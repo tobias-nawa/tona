@@ -133,12 +133,71 @@ std::vector<RankedSection> rank_sections(const std::vector<Message>& msgs, const
         r.section = cands[i].section;
         r.relevance = rel[i], r.trending = trend[i];
         r.age = std::pow(0.5, (double)(newest - cands[i].section) / std::max(0.1, w.age_half_life));
-        r.score = w.relevance * r.relevance + w.age * r.age + w.trending * r.trending +
+        r.f = cands[i].f;
+        r.score = w.relevance * r.relevance + w.age * r.age + w.trending * r.trending + w.importance * r.f.importance -
+                  w.stale * r.f.stale - w.refetch * r.f.refetch + w.open * r.f.open + w.rating * cands[i].rating +
                   (cands[i].was_selected ? w.sticky : 0);
         out.push_back(r);
     }
     std::stable_sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.score > b.score; });
     return out;
+}
+
+namespace {
+
+double overlap(const std::vector<std::string>& a, const std::vector<std::string>& b) {
+    size_t i = 0, j = 0, both = 0;
+    while (i < a.size() && j < b.size()) {
+        if (a[i] == b[j])
+            both++, i++, j++;
+        else if (a[i] < b[j])
+            i++;
+        else
+            j++;
+    }
+    const size_t uni = a.size() + b.size() - both;
+    return uni ? (double)both / (double)uni : 0;
+}
+
+std::vector<std::string> term_set(const std::string& text) {
+    std::vector<std::string> t = terms(text);
+    std::sort(t.begin(), t.end());
+    t.erase(std::unique(t.begin(), t.end()), t.end());
+    return t;
+}
+
+}  // namespace
+
+std::vector<size_t> select_by_value(const std::vector<RankedSection>& ranked, const std::vector<Candidate>& cands,
+                                    size_t budget, const RankWeights& w) {
+    std::unordered_map<size_t, size_t> by_section;  // section index -> candidate index
+    for (size_t i = 0; i < cands.size(); i++) by_section[cands[i].section] = i;
+    std::vector<std::vector<std::string>> sets(cands.size());
+    for (size_t i = 0; i < cands.size(); i++) sets[i] = term_set(cands[i].summary);
+    std::vector<size_t> left, chosen;
+    for (const auto& r : ranked) left.push_back(by_section[r.section]);
+    std::unordered_map<size_t, double> score;
+    for (const auto& r : ranked) score[by_section[r.section]] = r.score;
+    size_t used = 0;
+    while (!left.empty()) {
+        size_t best = left.size();
+        double best_value = -1e300;
+        for (size_t k = 0; k < left.size(); k++) {
+            const size_t c = left[k];
+            if (used + cands[c].tokens > budget || score[c] <= 0) continue;
+            double sim = 0;
+            for (const size_t j : chosen) sim = std::max(sim, overlap(sets[c], sets[j]));
+            const double s = score[c] - w.mmr * sim * score[c];
+            if (s <= 0) continue;
+            const double value = w.knapsack ? s / (double)std::max<size_t>(cands[c].tokens, 1) : s;
+            if (value > best_value) best = k, best_value = value;
+        }
+        if (best == left.size()) break;
+        used += cands[left[best]].tokens;
+        chosen.push_back(left[best]);
+        left.erase(left.begin() + (ptrdiff_t)best);
+    }
+    return chosen;
 }
 
 }  // namespace tona::context

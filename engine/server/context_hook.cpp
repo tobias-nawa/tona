@@ -14,12 +14,16 @@ namespace tona::server {
 
 namespace {
 
+constexpr const char* kWeightNames = "relevance,age,trending,importance,stale,refetch,open,rating";
+
 bool parse_weights(const char* text, context::RankWeights& w) {
     std::istringstream in(text);
-    double a = 0, b = 0, c = 0;
-    char s1 = 0, s2 = 0;
-    if (!(in >> a >> s1 >> b >> s2 >> c) || s1 != ',' || s2 != ',') return false;
-    w.relevance = a, w.age = b, w.trending = c;
+    double v[8];
+    char sep = 0;
+    for (int i = 0; i < 8; i++)
+        if (!(in >> v[i]) || (i < 7 && !(in >> sep && sep == ','))) return false;
+    w.relevance = v[0], w.age = v[1], w.trending = v[2], w.importance = v[3];
+    w.stale = v[4], w.refetch = v[5], w.open = v[6], w.rating = v[7];
     return true;
 }
 
@@ -37,7 +41,9 @@ ContextSettings ContextSettings::from_env(int64_t n_ctx) {
     p.recall = tona::env::integer("TONA_LOOKBACK_RECALL", 1) != 0;
     p.recall_cover = tona::env::number("TONA_LOOKBACK_RECALL_COVER", p.recall_cover);
     if (const char* w = tona::env::text("TONA_LOOKBACK_WEIGHTS"); w && !parse_weights(w, p.weights))
-        fprintf(stderr, "TONA_LOOKBACK_WEIGHTS: expected \"relevance,age,trending\", using the defaults\n");
+        fprintf(stderr, "TONA_LOOKBACK_WEIGHTS: expected %s, using the defaults\n", kWeightNames);
+    p.weights.mmr = tona::env::number("TONA_LOOKBACK_MMR", p.weights.mmr);
+    p.weights.knapsack = tona::env::integer("TONA_LOOKBACK_KNAPSACK", 1) != 0;
     s.step_tokens = (size_t)tona::env::integer("TONA_LOOKBACK_STEP_TOKENS", (int64_t)s.step_tokens);
     s.idle_s = tona::env::number("TONA_LOOKBACK_IDLE_S", s.idle_s);
     s.summaries = tona::env::integer("TONA_LOOKBACK_SUMMARIES", 1) != 0;
@@ -157,7 +163,7 @@ bool ContextHook::summarize_one() {
     context::SummaryResult r = context::finish_summary(out, work->msgs);
     if (!r.model) digests_++;
     sections_summarized_++;
-    sm.text = std::move(r.text), sm.model = r.model;
+    sm.text = std::move(r.text), sm.model = r.model, sm.rating = r.rating;
     return store_.store_summary(work->session, work->key, std::move(sm), r.edits, set_.params.evergreen_chars);
 }
 

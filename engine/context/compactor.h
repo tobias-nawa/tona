@@ -14,7 +14,8 @@ struct CompactParams {
     double summary_frac = 0.20;  // budget of the context message (evergreen and summaries)
     double tail_frac = 0.25;     // budget of the last turns kept verbatim
     size_t evergreen_chars = 4000;
-    bool ranking = true;  // false: the newest sections first (ablation)
+    bool ranking = true;        // false: the newest sections first (ablation)
+    std::string dump_features;  // file that gets one line per candidate at every compaction (weight fitting)
     // Recall of compacted-away sections when the conversation returns to their topic
     bool recall = true;
     double recall_frac = 0.10;   // budget of the recalled block

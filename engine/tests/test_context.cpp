@@ -1,5 +1,6 @@
 // Context module: sections, session store, evergreen list, ranking and the compaction rewrite
 #include "context/compactor.h"
+#include "context/features.h"
 #include "context/summary.h"
 #include "tests/test_support.h"
 
@@ -163,7 +164,7 @@ void test_compact_stable_head() {
     // The sections the model summarized come before digests and appear in the head
     const auto work = st.next_work();
     EXPECT(work && !work->msgs.empty());
-    EXPECT(st.store_summary(work->session, work->key, {"MODEL SUMMARY of the first section.", 9, true}, "+ goal: g",
+    EXPECT(st.store_summary(work->session, work->key, {"MODEL SUMMARY of the first section.", 9, 4, true}, "+ goal: g",
                             4000));
     EXPECT(st.pending_sections() > 0 && st.sessions() == 1);
     st.clear();
@@ -265,6 +266,59 @@ void test_archive_recall() {
     EXPECT(c.msgs[0].role == "system");
 }
 
+// Sections: 0 reads a file and states a rule, 1 edits the file (so 0 is stale), 2 has a failing test no later section
+// clears, 3 only lists
+void test_features() {
+    std::vector<Message> h{msg("system", "s")};
+    h.push_back(msg("user", "Never touch vendor/. Read ledger/a.py please."));
+    h.push_back(call("Read", "file_path", "ledger/a.py"));
+    h.push_back(msg("tool", "def f(): pass"));
+    h.push_back(msg("assistant", "read it"));
+    h.push_back(msg("user", "now edit ledger/a.py"));
+    h.push_back(call("Edit", "file_path", "ledger/a.py"));
+    h.push_back(msg("tool", "ok"));
+    h.push_back(msg("assistant", "Decision: keep it simple."));
+    h.push_back(msg("user", "run the tests"));
+    Message bash = call("Bash", "command", "pytest -q");
+    h.push_back(bash);
+    h.push_back(msg("tool", "FAILED tests/test_a.py\nE   KeyError: 'x'\n1 failed"));
+    h.push_back(msg("assistant", "failing"));
+    h.push_back(msg("user", "list the files"));
+    h.push_back(call("Bash", "command", "ls ledger"));
+    h.push_back(msg("tool", "a.py b.py"));
+    std::vector<uint64_t> hs;
+    std::vector<size_t> ts;
+    hashes_of(h, hs, ts);
+    const auto sec = split_sections(h, hs, ts, 1, 1000000);
+    EXPECT(sec.size() == 4);
+    const HistoryIndex idx(h, sec);
+    const auto f0 = idx.features(0), f1 = idx.features(1), f2 = idx.features(2), f3 = idx.features(3);
+    EXPECT(f0.importance > f3.importance);                 // a user rule beats a listing
+    EXPECT(f0.stale > 0.9 && f1.stale < 0.1);              // the read before the edit is overwritten, the edit is not
+    EXPECT(f0.refetch > 0.2 && f3.refetch > 0.5);          // file contents and listings can be fetched again
+    EXPECT(f2.open == 1 && f1.open == 0 && f0.open == 0);  // the failing test stays open
+}
+
+// Value per token and redundancy: a small section beats a big one, a copy of a chosen section stays out
+void test_selection() {
+    std::vector<Candidate> c(3);
+    c[0].section = 0, c[0].summary = "alpha beta gamma delta epsilon", c[0].tokens = 400;
+    c[1].section = 1, c[1].summary = "alpha beta gamma delta epsilon", c[1].tokens = 100;  // copy of 0, smaller
+    c[2].section = 2, c[2].summary = "completely different words here", c[2].tokens = 100;
+    std::vector<RankedSection> ranked(3);
+    for (size_t i = 0; i < 3; i++) ranked[i].section = i, ranked[i].score = 1.0 - 0.1 * (double)i;
+    RankWeights w;
+    w.mmr = 1.0;
+    auto chosen = select_by_value(ranked, c, 1000, w);
+    EXPECT(chosen.size() == 2 && chosen[0] == 1 && chosen[1] == 2);  // the copy (0) is penalized below zero value
+    w.mmr = 0;
+    EXPECT(select_by_value(ranked, c, 1000, w).size() == 3);
+    w.knapsack = false;
+    chosen = select_by_value(ranked, c, 500, w);
+    EXPECT(chosen[0] == 0);
+    EXPECT(select_by_value(ranked, c, 50, w).empty());
+}
+
 }  // namespace
 
 int main() {
@@ -280,5 +334,7 @@ int main() {
         test_tool_pairs_whole();
         test_recall_returns();
         test_archive_recall();
+        test_features();
+        test_selection();
     });
 }

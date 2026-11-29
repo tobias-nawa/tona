@@ -19,6 +19,7 @@ namespace tona::context {
 struct SectionSummary {
     std::string text;
     size_t tokens = 0;
+    int rating = 0;      // 1-5 as the model rated it, 0 if not
     bool model = false;  // written by the model (false: extractive digest)
 };
 

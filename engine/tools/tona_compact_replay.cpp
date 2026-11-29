@@ -2,7 +2,9 @@
 // every compaction as a file the probes score (tools/compaction/probes.py).
 //   tona-compact-replay --messages M.json --out DIR --variant engine|digest|recency|harness|mask|none
 //       [--from I] [--to J] [--stride K] [--n-ctx N] [--overhead T] [--chars-per-token R] [--server HOST:PORT]
-//       [--labels FILE] [--trigger F] [--head F] [--tail F] [--weights A,B,C] [--step-tokens N] [--max-events N]
+//       [--labels FILE] [--trigger F] [--head F] [--tail F] [--weights REL,AGE,TREND,IMP,STALE,REFETCH,OPEN,RATING]
+//       [--mmr F] [--knapsack 0|1]
+//       [--dump-features FILE] [--step-tokens N] [--max-events N]
 // Variants that need the model (engine, harness) call the chat endpoint of --server; digest and recency use the
 // extractive summaries only, mask and none need nothing.
 #include <cstdio>
@@ -75,7 +77,7 @@ void summarize_all(Run& r, context::SessionStore& store) {
         std::string reply;
         if (w->tokens >= 300) reply = ask(r, *w);
         context::SummaryResult res = context::finish_summary(reply, w->msgs);
-        store.store_summary(w->session, w->key, {res.text, 0, res.model}, res.edits, 4000);
+        store.store_summary(w->session, w->key, {res.text, 0, res.rating, res.model}, res.edits, 4000);
     }
 }
 
@@ -85,7 +87,12 @@ context::CompactParams params_of(const Run& r) {
     p.trigger = r.a.num("trigger", p.trigger), p.summary_frac = r.a.num("head", p.summary_frac);
     p.tail_frac = r.a.num("tail", p.tail_frac), p.ranking = r.variant != "recency";
     const std::string w = r.a.str("weights");
-    if (!w.empty()) std::sscanf(w.c_str(), "%lf,%lf,%lf", &p.weights.relevance, &p.weights.age, &p.weights.trending);
+    auto& x = p.weights;
+    if (!w.empty())
+        std::sscanf(w.c_str(), "%lf,%lf,%lf,%lf,%lf,%lf,%lf,%lf", &x.relevance, &x.age, &x.trending, &x.importance,
+                    &x.stale, &x.refetch, &x.open, &x.rating);
+    x.mmr = r.a.num("mmr", x.mmr), x.knapsack = r.a.num("knapsack", 1) != 0;
+    p.dump_features = r.a.str("dump-features");
     return p;
 }
 

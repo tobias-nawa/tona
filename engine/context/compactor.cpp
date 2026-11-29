@@ -1,6 +1,7 @@
 #include "context/compactor.h"
 
 #include <algorithm>
+#include <fstream>
 #include <numeric>
 
 #include "context/summary.h"
@@ -58,32 +59,60 @@ Entry make_entry(const Snapshot& snap, const std::vector<Message>& msgs, size_t 
     return e;
 }
 
+// One JSON line per candidate: what the ranking saw and whether the selection kept it (the data the weights are fitted
+// on, tools/compaction/fit_weights.py)
+void dump_features(const std::string& path, const Snapshot& snap, const std::vector<RankedSection>& ranked,
+                   const std::vector<Candidate>& cands, const std::vector<size_t>& chosen) {
+    std::ofstream out(path, std::ios::app);
+    for (const auto& r : ranked) {
+        const Section& sec = snap.sections[r.section];
+        const size_t c = (size_t)(std::find_if(cands.begin(), cands.end(),
+                                               [&](const Candidate& x) { return x.section == r.section; }) -
+                                  cands.begin());
+        const server::json j = {{"end", snap.hashes.size()},
+                                {"first", sec.first},
+                                {"last", sec.last},
+                                {"tokens", sec.tokens},
+                                {"relevance", r.relevance},
+                                {"age", r.age},
+                                {"trending", r.trending},
+                                {"importance", r.f.importance},
+                                {"stale", r.f.stale},
+                                {"refetch", r.f.refetch},
+                                {"open", r.f.open},
+                                {"rating", cands[c].rating},
+                                {"chosen", std::find(chosen.begin(), chosen.end(), c) != chosen.end()}};
+        out << j.dump() << "\n";
+    }
+}
+
 std::vector<size_t> select_entries(const Snapshot& snap, const std::vector<Message>& msgs,
                                    const std::vector<Entry>& entries, const CompactParams& p, size_t budget) {
-    std::vector<Candidate> cands;
-    for (const auto& e : entries) {
-        const Section& sec = snap.sections[e.section];
-        Candidate c;
-        c.section = e.section, c.summary = e.text;
-        c.items = anchors(clip_middle(join_text(msgs, sec.first, sec.last, 4000), 30000, 10000), 40);
-        c.was_selected = std::find(snap.frozen.keys.begin(), snap.frozen.keys.end(), sec.key) != snap.frozen.keys.end();
-        cands.push_back(std::move(c));
-    }
-    std::vector<size_t> order;  // indices into entries, best first
-    if (p.ranking) {
+    std::vector<size_t> chosen;
+    if (!p.ranking) {  // newest first
+        size_t used = 0;
+        for (size_t i = entries.size(); i-- > 0;)
+            if (used + entries[i].tokens <= budget) used += entries[i].tokens, chosen.push_back(i);
+    } else {
+        const HistoryIndex index(msgs, snap.sections);
+        std::vector<Candidate> cands;
+        for (const auto& e : entries) {
+            const Section& sec = snap.sections[e.section];
+            Candidate c;
+            c.section = e.section, c.summary = e.text, c.tokens = e.tokens;
+            c.items = anchors(clip_middle(join_text(msgs, sec.first, sec.last, 4000), 30000, 10000), 40);
+            c.was_selected =
+                std::find(snap.frozen.keys.begin(), snap.frozen.keys.end(), sec.key) != snap.frozen.keys.end();
+            c.f = index.features(e.section);
+            if (const auto it = snap.summaries.find(sec.key); it != snap.summaries.end() && it->second.rating > 0)
+                c.rating = (it->second.rating - 1) / 4.0;
+            cands.push_back(std::move(c));
+        }
         const auto ranked =
             rank_sections(msgs, snap.sections, cands, relevance_query(msgs, snap.sections.back().first), p.weights);
-        for (const auto& r : ranked)
-            for (size_t i = 0; i < entries.size(); i++)
-                if (entries[i].section == r.section) order.push_back(i);
-    } else {
-        order.resize(entries.size());
-        std::iota(order.rbegin(), order.rend(), 0);  // newest first
+        for (const size_t c : select_by_value(ranked, cands, budget, p.weights)) chosen.push_back(c);
+        if (!p.dump_features.empty()) dump_features(p.dump_features, snap, ranked, cands, chosen);
     }
-    std::vector<size_t> chosen;
-    size_t used = 0;
-    for (const size_t i : order)
-        if (used + entries[i].tokens <= budget) used += entries[i].tokens, chosen.push_back(i);
     std::sort(chosen.begin(), chosen.end());  // chronological
     return chosen;
 }

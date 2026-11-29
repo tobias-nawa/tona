@@ -17,7 +17,8 @@ constexpr const char* kSystem =
     "instruction of the user about how to work (never..., always..., use...). decision: a choice taken, with its "
     "reason. open: unfinished work; remove it when done. Edit lines: \"+ kind: text\" adds, \"~ E3: text\" "
     "changes, \"- E3\" removes. Write NONE if nothing changes.\n"
-    "Answer in exactly this form:\nSUMMARY\n<text>\nEVERGREEN\n<edit lines or NONE>";
+    "Rate how much a later step may need this section, from 1 (nothing) to 5 (essential), on the IMPORTANCE line.\n"
+    "Answer in exactly this form:\nSUMMARY\n<text>\nIMPORTANCE\n<1-5>\nEVERGREEN\n<edit lines or NONE>";
 
 std::string lower(std::string s) {
     std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return (char)std::tolower(c); });
@@ -73,19 +74,34 @@ std::vector<Message> summary_request(const std::vector<Message>& section, const 
     return {{"system", kSystem, "", {}}, {"user", user, "", {}}};
 }
 
+namespace {
+
+int rating_after(const std::string& output, size_t imp) {
+    for (size_t i = imp + 11; i < output.size() && i < imp + 20; i++)
+        if (output[i] >= '1' && output[i] <= '5') return output[i] - '0';
+    return 0;
+}
+
+std::string strip(std::string s) {
+    while (!s.empty() && std::isspace((unsigned char)s.front())) s.erase(0, 1);
+    while (!s.empty() && std::isspace((unsigned char)s.back())) s.pop_back();
+    return s;
+}
+
+}  // namespace
+
 ParsedSummary parse_summary(const std::string& output) {
     ParsedSummary r;
     const size_t s = output.find("SUMMARY");
     if (s == std::string::npos) return r;
-    const size_t e = output.find("\nEVERGREEN", s);
-    const size_t text_begin = s + 7;
-    r.text = output.substr(text_begin, (e == std::string::npos ? output.size() : e) - text_begin);
+    const size_t e = output.find("\nEVERGREEN", s), imp = output.find("\nIMPORTANCE", s);
+    const size_t text_end = imp != std::string::npos && (e == std::string::npos || imp < e) ? imp : e;
+    r.text = strip(output.substr(s + 7, (text_end == std::string::npos ? output.size() : text_end) - s - 7));
+    if (imp != std::string::npos) r.rating = rating_after(output, imp);
     if (e != std::string::npos) {
         r.edits = output.substr(e + 10);
         if (r.edits.find("NONE") != std::string::npos && r.edits.find('+') == std::string::npos) r.edits.clear();
     }
-    while (!r.text.empty() && std::isspace((unsigned char)r.text.front())) r.text.erase(0, 1);
-    while (!r.text.empty() && std::isspace((unsigned char)r.text.back())) r.text.pop_back();
     r.ok = r.text.size() >= 20;
     return r;
 }
@@ -94,6 +110,7 @@ SummaryResult finish_summary(const std::string& output, const std::vector<Messag
     const ParsedSummary ps = parse_summary(output);
     SummaryResult r;
     r.model = ps.ok;
+    r.rating = ps.rating;
     r.text = ps.ok ? ps.text + "\n" + artifact_trail(section) : digest(section);
     if (ps.ok) r.edits = ps.edits;
     return r;

@@ -89,3 +89,21 @@ def test_label_scores_count_stale_facts_as_errors():
     assert probes.label_scores(only_this, both, end)["stale"] == (0, 1)
     assert probes.label_scores(only_this, both, end)["superseded"] == (1, 1)
     del msgs, labels
+
+
+def test_fit_recovers_the_direction_of_the_features():
+    import random
+
+    import fit_weights
+
+    r = random.Random(3)
+    rows = []
+    for _ in range(300):
+        x = [r.random() for _ in fit_weights.FEATURES]
+        y = 1 if x[3] - x[4] + 0.1 * r.random() > 0.3 else 0  # importance up, stale down
+        rows.append((x, y))
+    cols = list(range(len(fit_weights.FEATURES)))
+    w, _ = fit_weights.fit(rows, cols, epochs=300)
+    assert w[3] > 0 > w[4]
+    assert abs(w[3]) > abs(w[1]) and abs(w[4]) > abs(w[1])
+    assert fit_weights.auc(rows, lambda x: w[3] * x[3] + w[4] * x[4]) > 0.9
