@@ -205,3 +205,4 @@ numbers for quality are vendor claims and are not repeated.
 |---|---|
 | 1 Model module `inkling2_loop`, registry entry | done: binds all 704 tensors of the IQ3_S file, visit list, weight plan (2.89 GB per token, 108.9 passes/s ceiling, as estimated in section 5) |
 | 2 IQ1_S and IQ2_XS, CPU | done: bit-exact with ggml on random blocks and on 2816 real rows of all 704 tensors (`test_dequant_ggml` with the model); HIP kernels still to do |
+| 3 Tokenizer `inkling2`, chat format `Inkling`, tool-call parser | done: 0 token differences against the model's `tokenizer.json` on 4487 texts (449,809 tokens) and on the stdlib corpus; 0 against llama.cpp b12828 on 140 texts; chat render byte-identical to the GGUF template on 23 cases. Open: thinking-budget counter (`engine/server/engine.cpp`) and forced `tool_choice` prefix (`engine/server/api.cpp`) still assume Qwen tags |
