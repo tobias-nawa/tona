@@ -74,6 +74,9 @@ Model::Model(const std::string& path) : gguf_(path), tok_(gguf_) {
 }
 
 std::vector<int32_t> Model::encode(const std::string& text) const {
+    // Decision: special-token text in a document stays literal text (llama.cpp parses it as the control token). Text of
+    // files must never become control tokens of the model; 52 of 4,537 index chunks differ from llama.cpp for this
+    // reason (research/measurements/2026-11-29-qwen3-embedding.md).
     std::vector<int32_t> ids = tok_.encode(text, Tokenizer::Special::none);
     ids.push_back(dims_.eos);
     return ids;

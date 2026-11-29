@@ -183,3 +183,23 @@ Raw outputs: `work/results/spark/2026-11-29-embedder/` (ignored).
 
 Open: the literal handling of special-token text in the input (the engine keeps it as text, which suits a search index of
 code; llama.cpp parses it) is a decision for the maintainer; the GEMM tuning above; the HIP path is a separate ticket.
+
+## Decisions
+
+- **Decision: FP16 attention, because retrieval quality is unchanged.** The minimum cosine on the 43 texts against the
+  engine CPU is 2e-5 under the noise floor (0.99928 against 0.9993), but on all 4,537 chunks of the index the mean cosine
+  against the independent llama.cpp vectors is 0.99962 before and after, and the top-10 neighbours in common are 0.9788
+  after against 0.9778 before. For a search index that is the quality check that matters.
+- **Decision: special-token text in documents stays literal text.** Text from files must never turn into control tokens
+  of the model; this is also a safety property. The reference tokenizer (llama.cpp) parses such text as the special
+  token. Numbers: 52 of the 4,537 chunks differ in their token ids, all of them hold special-token text (the end tag of a
+  thinking block, chat markers); their cosine against llama.cpp goes down to 0.889. The 4,485 chunks with identical ids have a
+  minimum of 0.99599 and a mean of 0.99972. `test_qwen3_embed` checks that `</think>`, `<|im_start|>` and `<|endoftext|>` in
+  input text tokenize as plain text.
+
+## Open points
+
+- GEMM: the four product groups are 28 of 41.6 s and reach 65 to 95 TOPS against 165 TOPS for the mma loop with the
+  Q8_0 scale arithmetic. Next steps: a deeper pipeline with more blocks per SM, `ldmatrix` for the fragments, TMA bulk
+  copies for the tiles. Not done in this ticket.
+- The HIP path is a separate ticket; the entry in the API capabilities waits for #69.

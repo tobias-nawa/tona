@@ -76,6 +76,12 @@ void test_model(const char* path) {
     const Model& m = svc.model();
     const std::vector<int32_t> ids = m.encode("def add(a, b):\n    return a + b");
     EXPECT(ids.back() == m.dims().eos && ids.size() > 5);
+    // Text of a document is never a control token: the markers of the chat format and of thinking stay plain text
+    const std::vector<int32_t> lit = m.encode("</think> <|im_start|>user <|endoftext|>");
+    constexpr int32_t kFirstControl =
+        151643;  // <|endoftext|> in the Qwen3 vocabulary; everything from here on is special
+    for (size_t i = 0; i + 1 < lit.size(); i++) EXPECT(lit[i] < kFirstControl);
+    EXPECT(lit.back() == m.dims().eos && lit.size() > 10);
     const Embedded r =
         svc.embed({"def add(a, b): return a + b", "def add(a, b): return a + b", "the weather is cold today"});
     EXPECT(r.vectors.size() == 3 && r.vectors[0].size() == m.dims().d);

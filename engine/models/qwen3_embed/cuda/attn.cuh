@@ -2,7 +2,8 @@
 // One block handles a tile of query tokens of one sequence for one KV head, with all query heads of that KV group
 // (GQA), so every K and V tile read from global memory serves up to kAttnRows rows. Flash attention on the FP16 tensor
 // cores (FP32 accumulation, online softmax in FP32): Q, K, V and the probabilities are rounded to FP16 for the products,
-// as the F16 K/V cache and flash attention of llama.cpp do. The error is far below that of the Q8_0 activations.
+// as the F16 K/V cache and flash attention of llama.cpp do. Decision: FP16 products, because the retrieval quality of the
+// index is unchanged (research/measurements/2026-11-29-qwen3-embedding.md).
 #pragma once
 
 #include <algorithm>
