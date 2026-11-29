@@ -1,4 +1,4 @@
-#include "server/chat_tokens.h"
+#include "models/chat/chat_tokens.h"
 #include "server/server_context.h"
 
 namespace tona::server {

@@ -115,6 +115,22 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
         ${CMAKE_CURRENT_LIST_DIR}/models/nemotron_h/lilicorr_gpu.cpp PROPERTIES LANGUAGE HIP)
     set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/models/nemotron_h/moe_prefill.cpp
         ${CMAKE_CURRENT_LIST_DIR}/models/nemotron_h/moe.cpp PROPERTIES LANGUAGE HIP)
+    # The architectures this backend serves: one register.cpp per model module, called by the generated
+    # register_models() (runtime/arch_registry.h)
+    set(TONA_HIP_MODELS qwen4exp qwen35moe nemotron_h)
+    set(TONA_HIP_MODEL_DECLS "")
+    set(TONA_HIP_MODEL_CALLS "")
+    foreach(m IN LISTS TONA_HIP_MODELS)
+        string(APPEND TONA_HIP_MODEL_DECLS "void register_${m}();\n")
+        string(APPEND TONA_HIP_MODEL_CALLS "    register_${m}();\n")
+        target_sources(tona_gpu PRIVATE ${CMAKE_CURRENT_LIST_DIR}/models/${m}/register.cpp)
+        set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/models/${m}/register.cpp PROPERTIES LANGUAGE HIP)
+    endforeach()
+    configure_file(${CMAKE_CURRENT_LIST_DIR}/models/register_models.cpp.in ${CMAKE_BINARY_DIR}/hip_register_models.cpp
+                   @ONLY)
+    target_sources(tona_gpu PRIVATE ${CMAKE_CURRENT_LIST_DIR}/runtime/arch_registry.cpp
+                                    ${CMAKE_BINARY_DIR}/hip_register_models.cpp)
+    set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/runtime/arch_registry.cpp PROPERTIES LANGUAGE HIP)
     target_include_directories(tona_gpu PUBLIC ${PROJECT_SOURCE_DIR})
     target_compile_options(tona_gpu PUBLIC $<$<COMPILE_LANGUAGE:HIP>:${TONA_HIP_ISYSTEM}>)
     # Line tables in GPU code: on a hang rocgdb shows the source line of every wave (scripts/gpu-watch.sh)

@@ -5,9 +5,9 @@
 #include <exception>
 #include <string>
 
+#include "models/chat/chat.h"
+#include "models/chat/chat_format.h"
 #include "server/api.h"
-#include "server/chat.h"
-#include "server/chat_format.h"
 
 using tona::server::json;
 

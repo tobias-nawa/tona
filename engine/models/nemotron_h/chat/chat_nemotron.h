@@ -3,7 +3,7 @@
 // chat_format.h; the GGUF's own template is the reference (tests/chat_vs_jinja.py, byte-equal).
 #pragma once
 
-#include "server/chat_format.h"
+#include "models/chat/chat_format.h"
 
 namespace tona::server {
 

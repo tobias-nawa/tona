@@ -14,9 +14,9 @@ set(TONA_SERVER_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp ${CMAKE_CURRENT_LIST_DIR}/draft.cpp
     ${CMAKE_CURRENT_LIST_DIR}/verify.cpp
     ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp)
-add_library(tona_chat_lib ${CMAKE_CURRENT_LIST_DIR}/chat.cpp ${CMAKE_CURRENT_LIST_DIR}/chat_format.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/chat_qwen3_render.cpp ${CMAKE_CURRENT_LIST_DIR}/chat_qwen3_parser.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/chat_nemotron_render.cpp ${CMAKE_CURRENT_LIST_DIR}/api.cpp
+add_library(tona_chat_lib ${PROJECT_SOURCE_DIR}/models/chat/chat.cpp ${PROJECT_SOURCE_DIR}/models/chat/chat_format.cpp
+    ${PROJECT_SOURCE_DIR}/models/chat/chat_qwen3_render.cpp ${PROJECT_SOURCE_DIR}/models/chat/chat_qwen3_parser.cpp
+    ${PROJECT_SOURCE_DIR}/models/nemotron_h/chat/chat_nemotron_render.cpp ${CMAKE_CURRENT_LIST_DIR}/api.cpp
     ${CMAKE_CURRENT_LIST_DIR}/api_anthropic.cpp ${CMAKE_CURRENT_LIST_DIR}/api_openai.cpp)
 target_include_directories(tona_chat_lib PUBLIC ${PROJECT_SOURCE_DIR})
 add_executable(test_chat ${CMAKE_CURRENT_LIST_DIR}/tests/test_chat.cpp)

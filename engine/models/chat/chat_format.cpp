@@ -1,9 +1,9 @@
-#include "server/chat_format.h"
+#include "models/chat/chat_format.h"
 
 #include <stdexcept>
 
-#include "server/chat_nemotron.h"
-#include "server/chat_qwen3.h"
+#include "models/chat/chat_qwen3.h"
+#include "models/nemotron_h/chat/chat_nemotron.h"
 
 namespace tona::server {
 

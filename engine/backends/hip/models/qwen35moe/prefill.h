@@ -1,5 +1,5 @@
-// Ornith's prefill sequence (arch/qwen35moe/prefill_layer.cpp), chosen by prefill_sequence() in prefill_run.cpp, and
-// the phase buffers only it uses.
+// Ornith's prefill sequence (arch/qwen35moe/prefill_layer.cpp), registered in register.cpp (runtime/arch_registry.h),
+// and the phase buffers only it uses.
 #pragma once
 
 #include <any>

@@ -13,11 +13,11 @@
 
 #include "gguf/gguf.h"
 #include "gguf/tokenizer.h"
+#include "models/chat/chat.h"
+#include "models/chat/chat_format.h"
+#include "models/chat/chat_tokens.h"
 #include "models/model_registry.h"
 #include "server/api.h"
-#include "server/chat.h"
-#include "server/chat_format.h"
-#include "server/chat_tokens.h"
 
 using tona::server::json;
 

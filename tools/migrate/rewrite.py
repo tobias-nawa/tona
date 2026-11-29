@@ -138,6 +138,22 @@ def _cmake_target(match: re.Match[str], old_dir: str, ctx: Context) -> tuple[str
     return (target, base, glob) if target in ctx.known or target in ctx.dirs else None
 
 
+def _cmake_text(match: re.Match[str], new_target: str, out_base: str, in_engine: bool, glob: bool) -> str:
+    """The token for `new_target` as the file writes it: relative to its base, a module file naming another module of
+    engine/ through ${PROJECT_SOURCE_DIR} instead of ../"""
+    tok, pre, var = match.group("tok"), match.group("pre"), match.group("var")
+    rel = _rel(new_target, out_base)
+    if var and in_engine and new_target.startswith("engine/") and rel.startswith(".."):
+        var, rel = "PROJECT_SOURCE_DIR", new_target[len("engine/") :]
+    if glob:
+        rel = posixpath.join(rel, tok.rsplit("/", 1)[-1])
+    if tok.endswith("/"):
+        rel += "/"
+    if var is None and pre and not rel.startswith(".."):
+        return rel
+    return (f"${{{var}}}/" if var else "") + rel
+
+
 def rewrite_cmake(text: str, old_path: str, new_path: str, ctx: Context) -> str:
     old_dir, new_dir = posixpath.dirname(old_path), posixpath.dirname(new_path)
 
@@ -146,20 +162,13 @@ def rewrite_cmake(text: str, old_path: str, new_path: str, ctx: Context) -> str:
         if found is None:
             return match.group(0)
         old_target, base, glob = found
-        tok, pre, var = match.group("tok"), match.group("pre"), match.group("var")
+        pre, var = match.group("pre"), match.group("var")
         new_target = ctx.new_target(old_target)
         local = var is None or var in ("CMAKE_CURRENT_SOURCE_DIR", "CMAKE_CURRENT_LIST_DIR")
         out_base = new_dir if local else base
         if new_target == old_target and out_base == (old_dir if local else base) and not (pre and not var):
             return match.group(0)
-        rel = _rel(new_target, out_base)
-        if glob:
-            rel = posixpath.join(rel, tok.rsplit("/", 1)[-1])
-        if tok.endswith("/"):
-            rel += "/"
-        if var is None and pre and not rel.startswith(".."):
-            return rel
-        return (f"${{{var}}}/" if var else "") + rel
+        return _cmake_text(match, new_target, out_base, local and old_path.startswith("engine/"), glob)
 
     return CMAKE_TOKEN.sub(repl, text)
 

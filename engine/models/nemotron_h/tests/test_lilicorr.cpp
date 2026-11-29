@@ -8,10 +8,10 @@
 
 #include "cpu/dflash.h"
 #include "gguf/tokenizer.h"
+#include "models/chat/chat_format.h"
 #include "models/model_registry.h"
 #include "models/nemotron_h/nemotron_h_moe.h"
 #include "models/nemotron_h/ref/lilicorr.h"
-#include "server/chat_format.h"
 #include "server/drafter_factory.h"
 #include "server/drafter_options.h"
 #include "server/generator.h"

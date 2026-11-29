@@ -1,7 +1,7 @@
 // Chat format of the Qwen3 family (Coder, and Ornith: ChatML turns, <think>, XML tool calls). Part of chat_format.h.
 #pragma once
 
-#include "server/chat_format.h"
+#include "models/chat/chat_format.h"
 
 namespace tona::server {
 

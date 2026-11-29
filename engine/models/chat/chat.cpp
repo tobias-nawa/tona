@@ -1,4 +1,4 @@
-#include "server/chat.h"
+#include "models/chat/chat.h"
 
 #include <format>
 

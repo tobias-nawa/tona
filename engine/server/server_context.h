@@ -9,10 +9,10 @@
 
 #include "cpu/dflash.h"
 #include "gguf/tokenizer.h"
+#include "models/chat/chat_format.h"
 #include "models/model_base.h"
 #include "models/qwen4exp/qwen4exp.h"
 #include "server/api.h"
-#include "server/chat_format.h"
 #include "server/engine.h"
 #include "server/generator.h"
 #include "third_party/httplib.h"

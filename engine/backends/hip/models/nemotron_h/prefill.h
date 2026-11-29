@@ -1,5 +1,5 @@
-// Bolt's prefill sequence (arch/nemotron_h/prefill_*.cpp), chosen by prefill_sequence() in prefill_run.cpp, and the
-// phase buffers only it uses.
+// Bolt's prefill sequence (arch/nemotron_h/prefill_*.cpp), registered in register.cpp (runtime/arch_registry.h), and
+// the phase buffers only it uses.
 #pragma once
 
 #include <any>

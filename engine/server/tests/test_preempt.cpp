@@ -11,8 +11,8 @@
 #include <vector>
 
 #include "gguf/tokenizer.h"
+#include "models/chat/chat_format.h"
 #include "models/model_registry.h"
-#include "server/chat_format.h"
 #include "server/engine.h"
 #include "server/http_util.h"
 #include "server/tests/preempt_fixture.h"

@@ -30,7 +30,7 @@ public:
     virtual void build_drafter() = 0;
 };
 
-// The one place that maps the loaded model to its architecture
+// The model's architecture program, from its entry in runtime/arch_registry.h
 std::unique_ptr<ArchProgram> make_arch_program(ProgramBuilder& pb);
 
 // The megakernel of the model's architecture, next to the program builder it belongs to. A function of its own, not

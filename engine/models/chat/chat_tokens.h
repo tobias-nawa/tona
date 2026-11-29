@@ -2,7 +2,7 @@
 #pragma once
 
 #include "gguf/tokenizer.h"
-#include "server/chat.h"
+#include "models/chat/chat.h"
 
 namespace tona::server {
 

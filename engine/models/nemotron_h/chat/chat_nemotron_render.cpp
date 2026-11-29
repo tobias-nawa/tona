@@ -6,9 +6,9 @@
 #include <stdexcept>
 #include <string_view>
 
-#include "server/chat_nemotron.h"
-#include "server/chat_qwen3.h"
-#include "server/chat_util.h"
+#include "models/chat/chat_qwen3.h"
+#include "models/chat/chat_util.h"
+#include "models/nemotron_h/chat/chat_nemotron.h"
 
 namespace tona::server {
 

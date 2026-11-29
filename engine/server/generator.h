@@ -32,8 +32,8 @@
 #include "core/spec/draft_calib.h"
 #include "cpu/dflash.h"
 #include "gguf/tokenizer.h"
+#include "models/chat/chat_format.h"
 #include "models/model_base.h"
-#include "server/chat_format.h"
 #include "server/sampling.h"
 #include "server/suffix.h"
 

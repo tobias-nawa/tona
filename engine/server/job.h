@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-#include "server/chat.h"
+#include "models/chat/chat.h"
 #include "server/generator.h"
 #include "third_party/httplib.h"
 

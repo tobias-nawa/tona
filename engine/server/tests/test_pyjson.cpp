@@ -1,5 +1,5 @@
 // to_pyjson must give what Jinja's tojson (Python json.dumps) gives: the chat template embeds tool schemas with it.
-#include "server/chat.h"
+#include "models/chat/chat.h"
 #include "testing/test_support.h"
 
 using tona::server::json;

@@ -2,8 +2,8 @@
 // pieces
 #include <stdexcept>
 
-#include "server/chat_qwen3.h"
-#include "server/chat_util.h"
+#include "models/chat/chat_qwen3.h"
+#include "models/chat/chat_util.h"
 
 namespace tona::server {
 

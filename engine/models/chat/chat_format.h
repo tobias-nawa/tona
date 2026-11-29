@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "models/arch.h"
-#include "server/chat.h"
+#include "models/chat/chat.h"
 
 namespace tona::server {
 

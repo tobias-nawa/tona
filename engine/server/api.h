@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-#include "server/chat_format.h"
+#include "models/chat/chat_format.h"
 
 namespace tona::server {
 

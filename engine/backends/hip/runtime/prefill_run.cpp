@@ -12,30 +12,15 @@
 
 #include "backends/hip/kernels/matvec/matvec_dev.h"
 #include "backends/hip/kernels/prefill_order.h"
-#include "backends/hip/models/nemotron_h/prefill.h"
-#include "backends/hip/models/qwen35moe/prefill.h"
-#include "backends/hip/models/qwen4exp/prefill.h"
 #include "backends/hip/runtime/alloc_trace.h"
+#include "backends/hip/runtime/arch_registry.h"
 #include "backends/hip/runtime/mega_util.h"
 #include "base/env.h"
 #include "base/progress.h"
 
 namespace tona::gpu {
 
-// The one place that maps the loaded model to its prefill sequence
-const PrefillSequence& prefill_sequence(const ModelBase& m) {
-    switch (m.arch()) {
-        case ArchId::Qwen4Exp:
-            return qwen4exp_prefill_sequence();
-        case ArchId::Qwen35Moe:
-            return qwen35moe_prefill_sequence();
-        case ArchId::NemotronHMoe:
-            return nemotron_h_prefill_sequence();
-        default:
-            throw std::runtime_error(std::string("gpu::Mega: no prefill kernels for ") +
-                                     std::string(arch_name(m.arch())));
-    }
-}
+const PrefillSequence& prefill_sequence(const ModelBase& m) { return arch_entry(m.arch()).prefill(); }
 
 PrefillRun::PrefillRun(Mega& m, const PfJob& job)
     : M(m),

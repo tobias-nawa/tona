@@ -395,7 +395,7 @@ to = 'engine/backends/hip/runtime/'
 
 [[rule]]
 stage = 2
-from = 'engine/server/(chat_format|chat_util|chat_tokens|chat_segments)\.(h|cpp)'
+from = 'engine/server/(chat|chat_format|chat_util|chat_tokens|chat_segments)\.(h|cpp)'
 to = 'engine/models/chat/\1.\2'
 
 [[rule]]
