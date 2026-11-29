@@ -68,9 +68,7 @@ void NhWeights::bind_expert_arena(const TensorInfo& t, int slots, uint8_t* base,
     if (alloc_b == 0) return;
     uint8_t* dst = base + off;
     out.buf.bind(dst, alloc_b);
-    if (slots == n_exp) {
-        cuda_check(cudaMemcpy(dst, t.data, alloc_b, cudaMemcpyHostToDevice), "nh upload resident exps");
-    }
+    cuda_check(cudaMemcpy(dst, t.data, alloc_b, cudaMemcpyHostToDevice), "nh upload exps");
     off += align_up(alloc_b);
 }
 

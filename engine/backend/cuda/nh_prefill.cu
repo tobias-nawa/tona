@@ -237,11 +237,11 @@ void NhPrefillEngine::run_attn_layer(NhSeqState& seq, uint32_t l, uint32_t a_idx
                                  seq.kv_k[a_idx].as<__half>(),
                                  seq.kv_v[a_idx].as<__half>(),
                                  m_.at_out,
-                                 static_cast<int>(pos0),
-                                 n_tok,
                                  nh,
                                  nkv,
-                                 hd};
+                                 hd,
+                                 static_cast<int>(pos0),
+                                 n_tok};
         kern::launch_gqa_prefill_tc_128(pa, st);
     } else {
         kern::AttnDecodeArgs da{m_.at_q,
