@@ -158,7 +158,7 @@ __device__ __forceinline__ void decode_sub_q8<14>(const uint8_t* row, int sub, D
 template <>
 __device__ __forceinline__ void decode_sub_q8<20>(const uint8_t* row, int sub, Dec32& o) {
     const uint8_t* b = row + sub * 18;
-    const uint32_t* t = reinterpret_cast<const uint32_t*>(c_kvalues);
+    const uint32_t* t = reinterpret_cast<const uint32_t*>(c_kvalues.v);
     const uint32_t t0 = t[0], t1 = t[1], t2 = t[2], t3 = t[3];
 #pragma unroll
     for (int k = 0; k < 4; ++k) {
@@ -175,7 +175,7 @@ __device__ __forceinline__ void decode_sub_q8<23>(const uint8_t* row, int sub, D
     const int ib = sub & 7;
     const uint16_t sh = ld_u16(b + 2);
     const int ls = ((b[4 + ib / 2] >> (4 * (ib & 1))) & 0xF) | (((sh >> (2 * ib)) & 3) << 4);
-    const uint32_t* t = reinterpret_cast<const uint32_t*>(c_kvalues);
+    const uint32_t* t = reinterpret_cast<const uint32_t*>(c_kvalues.v);
     const uint32_t t0 = t[0], t1 = t[1], t2 = t[2], t3 = t[3];
     const uint32_t* qs = reinterpret_cast<const uint32_t*>(b + 8 + 16 * ib);
 #pragma unroll
@@ -195,8 +195,8 @@ __device__ __forceinline__ void decode_sub_q8<16>(const uint8_t* row, int sub, D
     const uint32_t aux = ld_u32_a2(b + 6 + 8 * ib);
 #pragma unroll
     for (int l = 0; l < 4; ++l) {
-        const uint64_t g = __ldg(&c_iq2xxs_grid[(q4 >> (8 * l)) & 0xFFu]);
-        const uint64_t mk = __ldg(&c_kmask3[(aux >> (7 * l)) & 127u]);
+        const uint64_t g = __ldg(&c_iq2xxs_grid.v[(q4 >> (8 * l)) & 0xFFu]);
+        const uint64_t mk = __ldg(&c_kmask3.v[(aux >> (7 * l)) & 127u]);
         o.w[2 * l] = apply_sign_mask(static_cast<uint32_t>(g), static_cast<uint32_t>(mk));
         o.w[2 * l + 1] = apply_sign_mask(static_cast<uint32_t>(g >> 32), static_cast<uint32_t>(mk >> 32));
     }
@@ -215,7 +215,7 @@ __device__ __forceinline__ void decode_sub_q8<22>(const uint8_t* row, int sub, D
 #pragma unroll
     for (int l = 0; l < 4; ++l) {
         const int idx = static_cast<int>((qs4 >> (8 * l)) & 0xFFu) | ((qh << (8 - 2 * l)) & 0x300);
-        const uint64_t g = __ldg(&c_iq2s_grid[idx]);
+        const uint64_t g = __ldg(&c_iq2s_grid.v[idx]);
         const uint32_t sb = (sg4 >> (8 * l)) & 0xFFu;
         o.w[2 * l] = apply_sign_mask(static_cast<uint32_t>(g), sign_mask4(sb));
         o.w[2 * l + 1] = apply_sign_mask(static_cast<uint32_t>(g >> 32), sign_mask4(sb >> 4));
@@ -237,9 +237,9 @@ __device__ __forceinline__ void decode_sub_q8<18>(const uint8_t* row, int sub, D
     for (int l = 0; l < 4; ++l) {
         const uint32_t qq = (l < 2) ? q0 : q1;
         const int sh = 16 * (l & 1);
-        const uint32_t g1 = __ldg(&c_iq3xxs_grid[(qq >> sh) & 0xFFu]);
-        const uint32_t g2 = __ldg(&c_iq3xxs_grid[(qq >> (sh + 8)) & 0xFFu]);
-        const uint64_t mk = __ldg(&c_kmask3[(aux >> (7 * l)) & 127u]);
+        const uint32_t g1 = __ldg(&c_iq3xxs_grid.v[(qq >> sh) & 0xFFu]);
+        const uint32_t g2 = __ldg(&c_iq3xxs_grid.v[(qq >> (sh + 8)) & 0xFFu]);
+        const uint64_t mk = __ldg(&c_kmask3.v[(aux >> (7 * l)) & 127u]);
         o.w[2 * l] = apply_sign_mask(g1, static_cast<uint32_t>(mk));
         o.w[2 * l + 1] = apply_sign_mask(g2, static_cast<uint32_t>(mk >> 32));
     }
@@ -263,8 +263,8 @@ __device__ __forceinline__ void decode_sub_q8<21>(const uint8_t* row, int sub, D
         const int i1 = static_cast<int>((qq >> sh) & 0xFFu) | ((qh << (8 - 2 * l)) & 256);
         const int i2 = static_cast<int>((qq >> (sh + 8)) & 0xFFu) | ((qh << (7 - 2 * l)) & 256);
         const uint32_t sb = (sg4 >> (8 * l)) & 0xFFu;
-        o.w[2 * l] = apply_sign_mask(__ldg(&c_iq3s_grid[i1]), sign_mask4(sb));
-        o.w[2 * l + 1] = apply_sign_mask(__ldg(&c_iq3s_grid[i2]), sign_mask4(sb >> 4));
+        o.w[2 * l] = apply_sign_mask(__ldg(&c_iq3s_grid.v[i1]), sign_mask4(sb));
+        o.w[2 * l + 1] = apply_sign_mask(__ldg(&c_iq3s_grid.v[i2]), sign_mask4(sb >> 4));
     }
     o.s_lo = o.s_hi = fp16_bits_to_f32(ld_u16(b)) * static_cast<float>(1 + 2 * sc);
 }

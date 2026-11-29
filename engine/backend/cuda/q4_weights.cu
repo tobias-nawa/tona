@@ -166,14 +166,20 @@ void Q4Weights::setup_host_exps(const MoeWeights& src, HostLayerExps& dst, bool 
 void Q4Weights::alloc_borrow_arena(const Qwen4ExpModel& m, const OffloadPlan& plan) {
     if (!plan.borrow_prefill_scratch || plan.borrow_layers <= 0 || plan.slots_per_layer <= 0) return;
     const uint32_t nl = m.hp().n_layer;
-    borrow_layers_ = std::min<int>(plan.borrow_layers, static_cast<int>(nl));
+    const int max_bl = std::max(1, static_cast<int>(nl / 2));
+    borrow_layers_ = std::min<int>(plan.borrow_layers, max_bl);
     size_t total = 0;
-    const uint32_t first = nl - static_cast<uint32_t>(borrow_layers_);
-    for (uint32_t l = first; l < nl; ++l) {
-        const MoeWeights& src = m.moe_weights(l);
-        total += q4_align256(static_cast<size_t>(plan.slots_per_layer) * bytes_per_expert(src.gate_exps));
-        total += q4_align256(static_cast<size_t>(plan.slots_per_layer) * bytes_per_expert(src.up_exps));
-        total += q4_align256(static_cast<size_t>(plan.slots_per_layer) * bytes_per_expert(src.down_exps));
+    while (true) {
+        total = 0;
+        const uint32_t first = nl - static_cast<uint32_t>(borrow_layers_);
+        for (uint32_t l = first; l < nl; ++l) {
+            const MoeWeights& src = m.moe_weights(l);
+            total += q4_align256(static_cast<size_t>(plan.slots_per_layer) * bytes_per_expert(src.gate_exps));
+            total += q4_align256(static_cast<size_t>(plan.slots_per_layer) * bytes_per_expert(src.up_exps));
+            total += q4_align256(static_cast<size_t>(plan.slots_per_layer) * bytes_per_expert(src.down_exps));
+        }
+        if (total >= plan.prefill_pool_bytes || borrow_layers_ >= max_bl) break;
+        ++borrow_layers_;
     }
     if (total > 0) {
         borrow_arena_.alloc(total);

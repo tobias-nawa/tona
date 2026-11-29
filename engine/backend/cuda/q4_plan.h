@@ -61,7 +61,7 @@ inline size_t estimate_q4_mtp_vram(size_t mtp_weights_bytes, const WeightPlan& w
     return mtp_weights_bytes + trunc_head + mtp_kv + mtp_pool + (32ull * 1024 * 1024);
 }
 
-inline size_t estimate_q4_prefill_pool_bytes(const Hparams& h, int chunk, size_t expert_bytes) {
+inline size_t estimate_q4_prefill_pool_bytes(const Hparams& h, int chunk, int64_t max_ctx, size_t expert_bytes) {
     if (chunk <= 0) return 0;
     auto a256 = [](size_t v) { return (v + 255) & ~size_t{255}; };
     const size_t T = static_cast<size_t>(chunk);
@@ -71,20 +71,24 @@ inline size_t estimate_q4_prefill_pool_bytes(const Hparams& h, int chunk, size_t
     const size_t vd = h.dn_v_dim();
     const size_t aq = static_cast<size_t>(h.n_head) * h.head_dim;
     const size_t akv = static_cast<size_t>(h.n_head_kv) * h.head_dim;
+    const size_t moe_out = std::max({d, static_cast<size_t>(h.expert_ff), static_cast<size_t>(h.shexp_ff)});
     const size_t max_in =
         std::max({hcd, 2 * d, vd, aq, static_cast<size_t>(h.expert_ff), static_cast<size_t>(h.shexp_ff)});
     const size_t max_w = std::max({ch * d, 2 * aq * d, aq * d, vd * d, hcd * h.hc_rank, size_t{4096} * d});
     const size_t base = a256(T * sizeof(int32_t)) + a256(64) + a256(sizeof(int)) + a256(T * hcd * 4) +
                         a256(T * hcd * 4) + a256(T * d * 4) + a256(T * d * 2) + a256(max_w * 2) + a256(T * max_in * 2) +
                         a256(T * h.n_hc * 4);
-    const size_t ph_dn = a256(T * ch * 4) + a256(T * ch * 4) + a256(T * vd * 4) + a256(T * 2 * h.dn_v_heads * 4);
+    const size_t ph_dn = a256(std::max(T * ch, T * hcd) * 4) + a256(std::max(T * ch, T * hcd) * 4) +
+                         a256(std::max(T * vd, T * hcd) * 4) + a256(T * 2 * h.dn_v_heads * 4);
+    const size_t stride = static_cast<size_t>(std::max<int64_t>(1, max_ctx) / std::max<uint32_t>(1, h.idx_block) + 1);
     const size_t max_cells = static_cast<size_t>(h.idx_top_k) + h.idx_block;
     const size_t ph_qsa = a256(T * 2 * aq * 4) + a256(T * aq * 4) + a256(T * aq * 4) + a256(T * akv * 4) +
                           a256(T * akv * 4) + a256(T * h.idx_dim * 4) + a256(T * h.idx_heads * h.idx_dim * 4) +
-                          a256(T * max_cells * 4) + a256(T * 4) + a256(T * 8192 * 4);
+                          a256(T * stride * 4) + a256(T * max_cells * 4) + a256(T * 4);
     const size_t stage_b = 2 * 8 * (a256(2 * expert_bytes) + 768);
-    const size_t ph_moe = a256(T * d * 4) + a256(T * d * 8) + a256(T * std::max<size_t>(d, h.expert_ff) * 4) +
-                          a256(T * std::max<size_t>(d, h.expert_ff) * 4) + a256(T * h.n_expert * 4) +
+    const size_t ph_moe = a256(T * d * 4) + a256(std::max({T * d * 8, 2 * T * akv * 4, T * hcd * 4})) +
+                          a256(std::max({T * moe_out * 4, T * hcd * 4, size_t{32} * 4096 * 4})) +
+                          a256(std::max(T * moe_out * 4, T * h.idx_dim * 4)) + a256(T * h.n_expert * 4) +
                           4 * a256(T * h.n_expert_used * 4) + a256(stage_b);
     return base + std::max({ph_dn, ph_qsa, ph_moe}) + (8ull * 1024 * 1024);
 }
@@ -120,7 +124,7 @@ inline OffloadPlan plan_q4_offload_vram(const WeightPlan& wp, const Hparams& h, 
     p.usable_vram_bytes = usable;
 
     p.prefill_chunk = choose_q4_prefill_chunk(lim.max_ctx, usable, lim.requested_prefill_chunk);
-    p.prefill_pool_bytes = estimate_q4_prefill_pool_bytes(h, p.prefill_chunk, wp.expert_bytes);
+    p.prefill_pool_bytes = estimate_q4_prefill_pool_bytes(h, p.prefill_chunk, lim.max_ctx, wp.expert_bytes);
     const size_t static_pf = (p.prefill_chunk > 0) ? (kCublasLtWorkspaceBytes + p.prefill_pool_bytes) : 0;
     const size_t mtp_b = lim.enable_mtp ? estimate_q4_mtp_vram(mtp_weights_bytes, wp, h, sl, lim.seqs, lim.max_ctx) : 0;
     if (try_plan_resident(wp, state_kv, static_pf, mtp_b, lim, p)) return p;
@@ -128,7 +132,7 @@ inline OffloadPlan plan_q4_offload_vram(const WeightPlan& wp, const Hparams& h, 
     plan_host_tier(wp, lim, p);
     const size_t emb_vram = p.host_embd ? 0 : wp.embedding;
     const size_t min_pf = (p.prefill_chunk > 0) ? kCublasLtWorkspaceBytes : 0;
-    const size_t base_fixed = emb_vram + wp.dense + state_kv + (64ull * 1024 * 1024) + min_pf;
+    const size_t base_fixed = emb_vram + wp.dense + state_kv + (128ull * 1024 * 1024) + min_pf;
     if (mtp_b > 0 && base_fixed + mtp_b <= usable) {
         p.mtp_enabled = true;
         p.mtp_vram_bytes = mtp_b;
