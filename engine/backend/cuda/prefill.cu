@@ -35,6 +35,7 @@ PrefillEngine::PrefillEngine(const Weights& w, const Qwen35Hparams& h, int chunk
     kern::upload_quant_tables();
     fp16_acc_ = (env::integer("TONA_CUDA_PREFILL_FP16_ACC", 0) != 0);
     flash_tc_ = (env::integer("TONA_CUDA_FLASH_TC", 1) != 0);
+    moe_tc_ = (env::integer("TONA_CUDA_MOE_TC", 1) != 0);
     dn_idx_map_.assign(h_.n_layer, 0);
     attn_idx_map_.assign(h_.n_layer, 0);
     uint32_t dn_i = 0, at_i = 0;
@@ -154,6 +155,7 @@ void PrefillEngine::alloc_buffers() {
     h_exp_w_.alloc(max_assign * sizeof(float));
     h_all_idx_.alloc(max_assign * sizeof(int32_t));
     h_all_w_.alloc(max_assign * sizeof(float));
+    h_moe_tasks_.alloc((max_assign / 32 + h_.n_expert + 64) * 16);
 }
 
 void PrefillEngine::gemm_raw(const RawMat& mat, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st) {

@@ -4,6 +4,7 @@
 #include <string_view>
 
 #include "backend/cuda/kernels/attn.h"
+#include "backend/cuda/kernels/decode_fast.h"
 #include "backend/cuda/kernels/matvec.h"
 #include "backend/cuda/kernels/moe_ops.h"
 #include "backend/cuda/kernels/mtp_ops.h"
@@ -159,8 +160,10 @@ void MtpEngine::encode_mtp_attn(int slot, int nb, bool kv_only, cudaStream_t st)
 
     mtp_norm_q8(m_mr_.as<float>(), mtp.layer.attn_norm.as<float>(), sc_, h_, nb, st);
     const float* xn = sc_.xnorm.as<float>();
-    kern::launch_matvec(at.k.type, mtp_mv(at.k, sc_, xn, sc_.k.as<float>(), nb), st);
-    kern::launch_matvec(at.v.type, mtp_mv(at.v, sc_, xn, sc_.v.as<float>(), nb), st);
+    kern::launch_matvec_pair(at.k.type, at.v.type,
+                             {mtp_mv(at.k, sc_, xn, sc_.k.as<float>(), nb), at.v.ptr(), sc_.v.as<float>(),
+                              at.v.row_bytes, at.v.exp_bytes, static_cast<int>(at.v.out_rows)},
+                             st);
     if (!kv_only) kern::launch_matvec(at.q.type, mtp_mv(at.q, sc_, xn, sc_.qfull.as<float>(), nb), st);
 
     kern::AttnPrepArgs pa{sc_.qfull.as<float>(),
@@ -197,10 +200,10 @@ void MtpEngine::encode_mtp_attn(int slot, int nb, bool kv_only, cudaStream_t st)
                             nb};
     kern::launch_gqa_decode(da, st);
     const int aq = nh * hd;
-    kern::k_attn_gate<<<(nb * aq + 255) / 256, 256, 0, st>>>(sc_.attn_out.as<float>(), sc_.gate.as<float>(), nb * aq);
-    kern::launch_quantize_q8(sc_.attn_out.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.as<kern::Q8Meta>(), aq, nb, st);
+    kern::launch_attn_gate_q8(
+        {sc_.attn_out.as<float>(), sc_.gate.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.as<kern::Q8Meta>(), aq, nb},
+        st);
     kern::launch_matvec(at.o.type, mtp_mv(at.o, sc_, sc_.attn_out.as<float>(), sc_.y.as<float>(), nb), st);
-    kern::k_add_residual<<<(nb * d + 255) / 256, 256, 0, st>>>(m_mr_.as<float>(), sc_.y.as<float>(), nb * d);
 }
 
 void MtpEngine::encode_mtp_moe_head(int slot, int nb, bool copy_hout, cudaStream_t st) {
@@ -213,11 +216,17 @@ void MtpEngine::encode_mtp_moe_head(int slot, int nb, bool copy_hout, cudaStream
     const int eff = static_cast<int>(h_.expert_ff);
     const int sff = static_cast<int>(h_.shexp_ff);
 
-    mtp_norm_q8(m_mr_.as<float>(), mtp.layer.post_attn_norm.as<float>(), sc_, h_, nb, st);
+    if (d >= 32 && (d % 32) == 0) {
+        kern::k_rmsnorm_q8<<<nb, 256, 0, st>>>(
+            {m_mr_.as<float>(), mtp.layer.post_attn_norm.as<float>(), sc_.xnorm.as<float>(), sc_.xq.as<int8_t>(),
+             sc_.xmeta.as<kern::Q8Meta>(), d, h_.rms_eps, m_mr_.as<float>(), sc_.y.as<float>()});
+    } else {
+        kern::k_add_residual<<<(nb * d + 255) / 256, 256, 0, st>>>(m_mr_.as<float>(), sc_.y.as<float>(), nb * d);
+        mtp_norm_q8(m_mr_.as<float>(), mtp.layer.post_attn_norm.as<float>(), sc_, h_, nb, st);
+    }
     kern::launch_matvec(moe.router.type, mtp_mv(moe.router, sc_, xn, sc_.router.as<float>(), nb), st);
-    kern::RouterArgs ra{sc_.router.as<float>(), sc_.exp_ids.as<int>(),         sc_.exp_w.as<float>(),
-                        sc_.nan_rows.as<int>(), static_cast<int>(h_.n_expert), n_used};
-    kern::k_router_topk<<<nb, 32, 0, st>>>(ra);
+    kern::k_router_topk<<<nb, 32, 0, st>>>({sc_.router.as<float>(), sc_.exp_ids.as<int>(), sc_.exp_w.as<float>(),
+                                            sc_.nan_rows.as<int>(), static_cast<int>(h_.n_expert), n_used});
 
     auto mk_exp = [&](const DevMat& mat, const float* xf, float* y, int x_div) {
         kern::MatvecArgs a = mtp_mv(mat, sc_, xf, y, nb);
@@ -227,32 +236,30 @@ void MtpEngine::encode_mtp_moe_head(int slot, int nb, bool copy_hout, cudaStream
         a.x_div = x_div;
         return a;
     };
-    kern::launch_matvec(moe.gate_exps.type, mk_exp(moe.gate_exps, xn, sc_.exp_g.as<float>(), n_used), st);
-    kern::launch_matvec(moe.up_exps.type, mk_exp(moe.up_exps, xn, sc_.exp_u.as<float>(), n_used), st);
-    kern::k_silu_mul_det<<<(nb * n_used * eff + 255) / 256, 256, 0, st>>>(sc_.exp_g.as<float>(), sc_.exp_u.as<float>(),
-                                                                          sc_.exp_act.as<float>(), nb * n_used * eff);
-    kern::launch_matvec(moe.shexp_gate.type, mtp_mv(moe.shexp_gate, sc_, xn, sc_.sh_g.as<float>(), nb), st);
-    kern::launch_matvec(moe.shexp_up.type, mtp_mv(moe.shexp_up, sc_, xn, sc_.sh_u.as<float>(), nb), st);
-    kern::k_silu_mul<<<(nb * sff + 255) / 256, 256, 0, st>>>(sc_.sh_g.as<float>(), sc_.sh_u.as<float>(),
-                                                             sc_.sh_act.as<float>(), nb * sff);
-    kern::launch_quantize_q8(sc_.exp_act.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.as<kern::Q8Meta>(), eff,
-                             nb * n_used, st);
+    auto pair = [](const kern::MatvecArgs& a0, const DevMat& m1, float* y1) -> kern::MatvecPairArgs {
+        return {a0, m1.ptr(), y1, m1.row_bytes, m1.exp_bytes, static_cast<int>(m1.out_rows)};
+    };
+    kern::launch_matvec_pair(
+        moe.gate_exps.type, moe.up_exps.type,
+        pair(mk_exp(moe.gate_exps, xn, sc_.exp_g.as<float>(), n_used), moe.up_exps, sc_.exp_u.as<float>()), st);
+    kern::launch_matvec_pair(
+        moe.shexp_gate.type, moe.shexp_up.type,
+        pair(mtp_mv(moe.shexp_gate, sc_, xn, sc_.sh_g.as<float>(), nb), moe.shexp_up, sc_.sh_u.as<float>()), st);
+    kern::launch_silu_mul_q8(true,
+                             {sc_.exp_g.as<float>(), sc_.exp_u.as<float>(), sc_.exp_act.as<float>(),
+                              sc_.xq.as<int8_t>(), sc_.xmeta.as<kern::Q8Meta>(), eff, nb * n_used},
+                             st);
     kern::launch_matvec(moe.down_exps.type, mk_exp(moe.down_exps, sc_.exp_act.as<float>(), sc_.exp_down.as<float>(), 1),
                         st);
-    kern::launch_quantize_q8(sc_.sh_act.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.as<kern::Q8Meta>(), sff, nb, st);
+    kern::launch_silu_mul_q8(false,
+                             {sc_.sh_g.as<float>(), sc_.sh_u.as<float>(), sc_.sh_act.as<float>(), sc_.xq.as<int8_t>(),
+                              sc_.xmeta.as<kern::Q8Meta>(), sff, nb},
+                             st);
     kern::launch_matvec(moe.shexp_down.type,
                         mtp_mv(moe.shexp_down, sc_, sc_.sh_act.as<float>(), sc_.sh_down.as<float>(), nb), st);
-    kern::MoeCombineArgs mc{m_mr_.as<float>(),
-                            sc_.exp_down.as<float>(),
-                            sc_.exp_w.as<float>(),
-                            nullptr,
-                            nullptr,
-                            sc_.sh_down.as<float>(),
-                            moe.shexp_gate_inp.as<float>(),
-                            xn,
-                            d,
-                            n_used};
-    kern::k_moe_combine<<<dim3(nb, (d + 255) / 256), 256, 0, st>>>(mc);
+    kern::k_moe_combine<<<dim3(nb, (d + 255) / 256), 256, 0, st>>>(
+        {m_mr_.as<float>(), sc_.exp_down.as<float>(), sc_.exp_w.as<float>(), nullptr, nullptr, sc_.sh_down.as<float>(),
+         moe.shexp_gate_inp.as<float>(), xn, d, n_used});
 
     const float* last_r = m_mr_.as<float>() + static_cast<int64_t>(nb - 1) * d;
     if (copy_hout) {

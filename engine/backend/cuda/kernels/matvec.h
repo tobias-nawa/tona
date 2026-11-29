@@ -263,8 +263,8 @@ __global__ void k_matvec_f16_exp(MatvecArgs a) {
 
 template <uint32_t T, int NB>
 inline void dispatch_q8_lanes(const MatvecArgs& a, cudaStream_t st) {
-    // 128 threads/block doubles grid block count vs 256 on 128-SM GPUs without changing per-row reduction order.
-    const int threads = 128;
+    // 64 threads/block maximizes SM occupancy on small matrices (512-2048 rows) across 128-SM GPUs; bit-exact order.
+    const int threads = 64;
     if (a.k <= 512) {
         constexpr int L = 8;
         const int rows_blk = (threads / 32) * (32 / L);
@@ -281,9 +281,9 @@ inline void dispatch_q8(const MatvecArgs& a, cudaStream_t st) {
     if (a.exp_ids) {
         const int nw = (a.n_work > 0) ? a.n_work : (a.nb * a.n_used);
         if (nw <= 0) return;
-        const int threads = 128;
+        const int threads = 64;
         // Always L = 8 lanes/row for expert matvecs so GPU and CPU experts_ffn_fix sum in the exact same order.
-        // 128 threads/block (16 rows/block) doubles block count vs 256 to eliminate tail-wave quantization on 36 SMs.
+        // 64 threads/block (8 rows/block) gives 512 blocks on 8x512 experts (4 blocks/SM on 128-SM RTX 4090).
         const int rows_blk = (threads / 32) * 4;
         dim3 grid((a.out_rows + rows_blk - 1) / rows_blk, nw);
         k_matvec_q8_exp<T, 8><<<grid, threads, 0, st>>>(a);

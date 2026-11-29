@@ -327,46 +327,95 @@ struct RmsNormQ8Args {
     Q8Meta* meta;
     int d;
     float eps;
+    float* add_dst = nullptr;
+    const float* add_y = nullptr;
 };
 
-// Fused RMSNorm + Q8_1 quantization (single global read of x when d <= 4096, bit-identical quantization per sub-block).
-static __global__ void k_rmsnorm_q8(RmsNormQ8Args a) {
-    const int b = blockIdx.x;
+// Sum of squares of (x + optional add_y) over one row; writes the sum back to add_dst. With use_cache each warp keeps
+// its values in `cached` (one global read of x).
+static __device__ __forceinline__ float rmsnorm_q8_sumsq(const RmsNormQ8Args& a, int64_t row_off, bool use_cache,
+                                                         float* cached) {
     const int tid = threadIdx.x;
     const int warp = tid >> 5;
     const int lane = tid & 31;
-    const float* xb = a.x + static_cast<int64_t>(b) * a.d;
+    const float* xb = a.x + row_off;
+    float* dst_b = a.add_dst ? (a.add_dst + row_off) : nullptr;
+    const float* add_b = a.add_y ? (a.add_y + row_off) : nullptr;
     const int subs = a.d >> 5;
-    float cached[16];
-    const bool use_cache = (subs <= 128);
     float ss = 0.0f;
     if (use_cache) {
         int slot = 0;
         for (int sub = warp; sub < subs; sub += 8) {
-            const float v = xb[sub * 32 + lane];
+            const int idx = sub * 32 + lane;
+            float v = xb[idx];
+            if (add_b) {
+                v += add_b[idx];
+                dst_b[idx] = v;
+            }
             cached[slot++] = v;
             ss += v * v;
         }
     } else {
         for (int i = tid; i < a.d; i += 256) {
-            const float v = xb[i];
+            float v = xb[i];
+            if (add_b) {
+                v += add_b[i];
+                dst_b[i] = v;
+            }
             ss += v * v;
         }
     }
+    return ss;
+}
+
+// Block-wide reduction of the per-thread sums of squares into the RMS scale (8 warps).
+static __device__ __forceinline__ float rmsnorm_q8_inv(float ss, int d, float eps) {
+    const int tid = threadIdx.x;
+    const int lane = tid & 31;
 #pragma unroll
     for (int off = 16; off > 0; off >>= 1) ss += __shfl_xor_sync(0xFFFFFFFFu, ss, off);
     __shared__ float wsum[8];
-    if (lane == 0) wsum[warp] = ss;
+    if (lane == 0) wsum[tid >> 5] = ss;
     __syncthreads();
     if (tid == 0) {
         float tot = 0.0f;
         for (int k = 0; k < 8; ++k) tot += wsum[k];
-        wsum[0] = rsqrtf(tot / static_cast<float>(a.d) + a.eps);
+        wsum[0] = rsqrtf(tot / static_cast<float>(d) + eps);
     }
     __syncthreads();
-    const float inv = wsum[0];
-    float* yb = a.y + static_cast<int64_t>(b) * a.d;
-    int8_t* xqb = a.xq + static_cast<int64_t>(b) * a.d;
+    return wsum[0];
+}
+
+// Q8_1 quantization of one 32-value sub-block held by a warp (value v of this lane).
+static __device__ __forceinline__ void rmsnorm_q8_quant_sub(float v, int lane, int8_t* xq, Q8Meta* meta) {
+    float amax = fabsf(v);
+#pragma unroll
+    for (int off = 16; off > 0; off >>= 1) amax = fmaxf(amax, __shfl_xor_sync(0xFFFFFFFFu, amax, off));
+    const float sc = __fdiv_rn(amax, 127.0f);
+    const int32_t q = (sc > 0.0f) ? max(-127, min(127, __float2int_rn(__fdiv_rn(v, sc)))) : 0;
+    *xq = static_cast<int8_t>(q);
+    int32_t hsum = q;
+#pragma unroll
+    for (int off = 8; off > 0; off >>= 1) hsum += __shfl_xor_sync(0xFFFFFFFFu, hsum, off);
+    const int32_t s0 = __shfl_sync(0xFFFFFFFFu, hsum, 0);
+    const int32_t s1 = __shfl_sync(0xFFFFFFFFu, hsum, 16);
+    if (lane == 0) *meta = {sc, static_cast<int16_t>(s0), static_cast<int16_t>(s1)};
+}
+
+// Fused (optional residual add +) RMSNorm + Q8_1 quantization (single global read of x when d <= 4096).
+static __global__ void k_rmsnorm_q8(RmsNormQ8Args a) {
+    const int b = blockIdx.x;
+    const int warp = threadIdx.x >> 5;
+    const int lane = threadIdx.x & 31;
+    const int64_t row_off = static_cast<int64_t>(b) * a.d;
+    const int subs = a.d >> 5;
+    float cached[16];
+    const bool use_cache = (subs <= 128);
+    const float ss = rmsnorm_q8_sumsq(a, row_off, use_cache, cached);
+    const float inv = rmsnorm_q8_inv(ss, a.d, a.eps);
+    const float* xb = a.x + row_off;
+    float* yb = a.y + row_off;
+    int8_t* xqb = a.xq + row_off;
     Q8Meta* mb = a.meta + static_cast<int64_t>(b) * subs;
     int slot = 0;
     for (int sub = warp; sub < subs; sub += 8) {
@@ -374,18 +423,7 @@ static __global__ void k_rmsnorm_q8(RmsNormQ8Args a) {
         const float raw_x = use_cache ? cached[slot++] : xb[idx];
         const float v = raw_x * inv * (a.w ? a.w[idx] : 1.0f);
         yb[idx] = v;
-        float amax = fabsf(v);
-#pragma unroll
-        for (int off = 16; off > 0; off >>= 1) amax = fmaxf(amax, __shfl_xor_sync(0xFFFFFFFFu, amax, off));
-        const float sc = __fdiv_rn(amax, 127.0f);
-        const int32_t q = (sc > 0.0f) ? max(-127, min(127, __float2int_rn(__fdiv_rn(v, sc)))) : 0;
-        xqb[idx] = static_cast<int8_t>(q);
-        int32_t hsum = q;
-#pragma unroll
-        for (int off = 8; off > 0; off >>= 1) hsum += __shfl_xor_sync(0xFFFFFFFFu, hsum, off);
-        const int32_t s0 = __shfl_sync(0xFFFFFFFFu, hsum, 0);
-        const int32_t s1 = __shfl_sync(0xFFFFFFFFu, hsum, 16);
-        if (lane == 0) mb[sub] = {sc, static_cast<int16_t>(s0), static_cast<int16_t>(s1)};
+        rmsnorm_q8_quant_sub(v, lane, xqb + idx, mb + sub);
     }
 }
 

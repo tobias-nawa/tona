@@ -106,6 +106,9 @@ private:
     void run_one_expert(const DevMoe& moe, const ExpPtrs& ep, const ExpBucket& bk, cudaStream_t st);
     void run_one_expert_slice(const DevMoe& moe, const ExpPtrs& ep, const ExpBucket& bk, int sidx);
     void run_vram_experts(const DevMoe& moe, const std::vector<std::pair<int, int>>& vram_exps, cudaStream_t st);
+    bool moe_tc_eligible(const DevMoe& moe, size_t n_vram_exps) const;
+    int build_moe_tc_tasks(const std::vector<std::pair<int, int>>& vram_exps, int& max_end);
+    bool run_vram_experts_tc(const DevMoe& moe, const std::vector<std::pair<int, int>>& vram_exps, cudaStream_t st);
     void enqueue_host_batch(const HostLayerExps& he, const std::vector<int>& host_exps, size_t start, size_t cnt,
                             int buf_idx);
     void build_buckets(uint32_t l, int n_tok, OffloadEngine* offload, std::vector<std::pair<int, int>>& vram_exps,
@@ -120,6 +123,7 @@ private:
     int chunk_size_ = 0;
     bool fp16_acc_ = false;
     bool flash_tc_ = true;
+    bool moe_tc_ = true;
     bool borrowed_ = false;
     size_t w_f16_elems_ = 0;
     size_t a_f16_elems_ = 0;
@@ -137,7 +141,7 @@ private:
 
     DevBuf pool_buf_;
     PfMem m_;
-    PinnedBuf h_exp_ids_, h_exp_w_, h_all_idx_, h_all_w_;
+    PinnedBuf h_exp_ids_, h_exp_w_, h_all_idx_, h_all_w_, h_moe_tasks_;
     std::vector<ExpBucket> buckets_;
     std::vector<uint32_t> dn_idx_map_;
     std::vector<uint32_t> attn_idx_map_;
