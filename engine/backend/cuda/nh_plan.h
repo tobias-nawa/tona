@@ -222,7 +222,7 @@ inline NhOffloadPlan plan_nh_offload_vram(const WeightPlan& wp, const NemotronHp
     return out;
 }
 
-inline backend::PassCosts cuda_pass_costs_nemotron_h(double bw_gbps = 427.0) {
+inline backend::PassCosts cuda_pass_costs_nemotron_h(double bw_gbps = 427.0, bool resident = false) {
     backend::PassCosts c{};
     // Calibrated on RTX 5060 Ti 16 GB (sm_120) with Bolt 74B-A9B (22.02 GB, ctx 18000, warm LRU).
     const double p[backend::BMAX + 1] = {0.0, 24.4, 28.7, 30.3, 35.3, 36.8, 42.2, 43.5, 49.0};
@@ -237,6 +237,16 @@ inline backend::PassCosts cuda_pass_costs_nemotron_h(double bw_gbps = 427.0) {
     const double k = 427.0 / std::max(bw_gbps, 100.0);
     for (int i = 1; i <= backend::BMAX; ++i) c.dflash_pass[i] = p[i] * k;
     c.dflash_drf = 20.0 * k;
+    if (resident) {
+        // All experts in VRAM: the verify pass grows with the experts that the extra tokens touch, not with the
+        // slot misses. Measured on the RTX 3090 Ti (957.6 GB/s, TONA_DRAFT_WIDTH, median pass of code 2K,
+        // research/measurements/2026-11-29-cuda-drafter-kernels-3090ti.md); the drafter takes 5.1 ms and the
+        // injection of the last pass the rest.
+        const double r[backend::BMAX + 1] = {0.0, 9.8, 11.7, 13.6, 15.4, 17.9, 19.7, 21.5, 24.7};
+        const double kr = 957.6 / std::max(bw_gbps, 100.0);
+        for (int i = 1; i <= backend::BMAX; ++i) c.dflash_pass[i] = r[i] * kr;
+        c.dflash_drf = 5.6 * kr;
+    }
     return c;
 }
 

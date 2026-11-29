@@ -5,6 +5,7 @@
 #include <cuda_runtime.h>
 
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 #include "backend/cuda/device.h"
@@ -31,7 +32,9 @@ public:
     size_t bytes() const { return bytes_; }
     // Queues the scorer on st; inputs are device pointers: logits [slots][vocab], hidden [slots][n_embd] (post
     // output_norm), anchor [n_embd]. Scores and the NaN count are copied to pinned host memory in the same stream.
-    void enqueue(const float* logits, const float* hidden, const float* anchor, cudaStream_t st);
+    // mark (optional): called between the stages for the drafter's timing (TONA_DRAFT_PROF=2)
+    void enqueue(const float* logits, const float* hidden, const float* anchor, cudaStream_t st,
+                 const std::function<void()>& mark = {});
     // After the stream is synchronised: lattice and greedy walk
     void fetch(ref::LiLiCorrLattice& out) const;
 
@@ -45,6 +48,7 @@ private:
     kern::lc::Linear upload_linear(Binder& b, const std::string& prefix, int64_t in_dim, int64_t out_dim);
     void bind_weights(const Gguf& g);
     void alloc_scratch();
+    void linear(kern::lc::LinearArgs a, cudaStream_t st);
     void run_layer(const Layer& L, cudaStream_t st);
     void score(cudaStream_t st);
 
@@ -62,7 +66,7 @@ private:
     float *feats_ = nullptr, *tok_emb_ = nullptr, *x_ = nullptr, *pass_ = nullptr, *fh_ = nullptr, *fout_ = nullptr;
     float *anchor_h_ = nullptr, *norm_ = nullptr, *qkv_ = nullptr, *ctx_ = nullptr, *mlp_ = nullptr, *xhat_ = nullptr;
     float *ahat_ = nullptr, *fac_in_ = nullptr, *fac_ = nullptr, *out_v_ = nullptr, *in_v_ = nullptr, *anc_v_ = nullptr;
-    float *scores_ = nullptr, *part_val_ = nullptr;
+    float *scores_ = nullptr, *part_val_ = nullptr, *part_ = nullptr;
     int32_t* part_id_ = nullptr;
     double *part_mx_ = nullptr, *part_z_ = nullptr;
     PinnedBuf h_scores_, h_cands_, h_nan_;

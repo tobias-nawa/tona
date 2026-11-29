@@ -162,24 +162,56 @@ struct DrAttnArgs {
     float scale;
 };
 
-// Window attention of every (block row, head): cells [max(0, p - swa + 1), pos + nb), sink folded in as a zero value
+__device__ __forceinline__ float dot_h16(const float (&q)[16], uint4 r0, uint4 r1) {
+    const uint32_t w[8] = {r0.x, r0.y, r0.z, r0.w, r1.x, r1.y, r1.z, r1.w};
+    float dot = 0.0f;
+#pragma unroll
+    for (int i = 0; i < 8; i++) {
+        const float2 k = __half22float2(*reinterpret_cast<const __half2*>(&w[i]));
+        dot = fmaf(q[2 * i], k.x, dot);
+        dot = fmaf(q[2 * i + 1], k.y, dot);
+    }
+    return dot;
+}
+
+// Scaled scores of query (b, h) against cells c0 .. c0 + n - 1 into sc
+__device__ __forceinline__ void dr_attn_scores(const DrAttnArgs& a, int h, int b, int64_t c0, int n, float* sc) {
+    const int lane = threadIdx.x & 31, wv = threadIdx.x >> 5, kvh = h / (a.nh / a.nkv);
+    const int sl = lane & 7, cw = lane >> 3;
+    float q[16];
+    const float4* qp = reinterpret_cast<const float4*>(a.q + ((int64_t)b * a.nh + h) * 128 + sl * 16);
+#pragma unroll
+    for (int i = 0; i < 4; i++) {
+        const float4 v = qp[i];
+        q[4 * i] = v.x, q[4 * i + 1] = v.y, q[4 * i + 2] = v.z, q[4 * i + 3] = v.w;
+    }
+    for (int base = wv * 4; base < n; base += 32) {
+        const int ci = base + cw;
+        float dot = 0.0f;
+        if (ci < n) {
+            const uint4* kp =
+                reinterpret_cast<const uint4*>(a.Kc + (((c0 + ci) % a.ring) * a.nkv + kvh) * 128 + sl * 16);
+            dot = dot_h16(q, kp[0], kp[1]);
+        }
+#pragma unroll
+        for (int o = 4; o > 0; o >>= 1) dot += __shfl_xor_sync(0xFFFFFFFFu, dot, o);
+        if (sl == 0 && ci < n) sc[ci] = dot * a.scale;
+    }
+}
+
+// Window attention of every (block row, head): cells [max(0, p - swa + 1), pos + nb), sink folded in as a zero value.
+// Scores: 8 lanes per cell (32 bytes of K each), 32 cells per round; values: one warp per cell row (8 bytes of V per
+// lane), 8 cell groups summed at the end. A warp per cell with 2-byte V loads per thread was latency bound at 260 us
+// per layer (research/measurements/2026-11-29-cuda-drafter-kernels-3090ti.md).
 static __global__ void __launch_bounds__(256) k_dr_attn(DrAttnArgs a) {
     extern __shared__ float sc[];
-    __shared__ float red[32], part[128];
+    __shared__ float red[32];
+    __shared__ float4 part[8][32];
     const int h = blockIdx.x, b = blockIdx.y, lane = threadIdx.x & 31, wv = threadIdx.x >> 5;
     const int64_t pos = a.step->pos, p = pos + b;
     const int64_t c0 = a.swa > 0 ? (p - a.swa + 1 > 0 ? p - a.swa + 1 : 0) : 0;
     const int n = (int)(pos + a.nb - c0), kvh = h / (a.nh / a.nkv);
-    const float4 qv = reinterpret_cast<const float4*>(a.q + ((int64_t)b * a.nh + h) * 128)[lane];
-    for (int ci = wv; ci < n; ci += 8) {
-        const uint2 raw = reinterpret_cast<const uint2*>(a.Kc + (((c0 + ci) % a.ring) * a.nkv + kvh) * 128)[lane];
-        const float2 k0 = __half22float2(*reinterpret_cast<const __half2*>(&raw.x));
-        const float2 k1 = __half22float2(*reinterpret_cast<const __half2*>(&raw.y));
-        float dot = qv.x * k0.x + qv.y * k0.y + qv.z * k1.x + qv.w * k1.y;
-#pragma unroll
-        for (int o = 16; o > 0; o >>= 1) dot += __shfl_xor_sync(0xFFFFFFFFu, dot, o);
-        if (lane == 0) sc[ci] = dot * a.scale;
-    }
+    dr_attn_scores(a, h, b, c0, n, sc);
     __syncthreads();
     float mx = -INFINITY;
     for (int ci = threadIdx.x; ci < n; ci += 256) mx = fmaxf(mx, sc[ci]);
@@ -192,13 +224,23 @@ static __global__ void __launch_bounds__(256) k_dr_attn(DrAttnArgs a) {
     }
     sum = dr_block_sum(sum, red);
     if (a.sinks) sum += __expf(a.sinks[h] - mx);
-    const int i = threadIdx.x & 127, grp = threadIdx.x >> 7;
-    float acc = 0.0f;
-    for (int ci = grp; ci < n; ci += 2)
-        acc += sc[ci] * __half2float(a.Vc[(((c0 + ci) % a.ring) * a.nkv + kvh) * 128 + i]);
-    if (grp == 1) part[i] = acc;
+    float4 acc = make_float4(0.0f, 0.0f, 0.0f, 0.0f);
+    for (int ci = wv; ci < n; ci += 8) {
+        const uint2 raw = reinterpret_cast<const uint2*>(a.Vc + (((c0 + ci) % a.ring) * a.nkv + kvh) * 128)[lane];
+        const float2 v0 = __half22float2(*reinterpret_cast<const __half2*>(&raw.x));
+        const float2 v1 = __half22float2(*reinterpret_cast<const __half2*>(&raw.y));
+        const float e = sc[ci];
+        acc.x = fmaf(e, v0.x, acc.x), acc.y = fmaf(e, v0.y, acc.y);
+        acc.z = fmaf(e, v1.x, acc.z), acc.w = fmaf(e, v1.y, acc.w);
+    }
+    part[wv][lane] = acc;
     __syncthreads();
-    if (grp == 0) a.out[((int64_t)b * a.nh + h) * 128 + i] = (acc + part[i]) / sum;
+    if (threadIdx.x >= 128) return;
+    const int d = threadIdx.x;
+    float o = 0.0f;
+#pragma unroll
+    for (int g = 0; g < 8; g++) o += reinterpret_cast<const float*>(&part[g][d >> 2])[d & 3];
+    a.out[((int64_t)b * a.nh + h) * 128 + d] = o / sum;
 }
 
 struct DrSwigluArgs {

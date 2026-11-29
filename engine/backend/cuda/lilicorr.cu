@@ -13,6 +13,7 @@ namespace tona::cuda {
 namespace {
 
 constexpr int64_t kMaxTopK = 16;
+constexpr int64_t kPartFloats = 1 << 20;  // split-K partials of the scorer's linear layers (4 MiB)
 
 ref::LiLiCorrParams read_params(const Gguf& g) {
     ref::LiLiCorrParams p;
@@ -124,6 +125,7 @@ void LilicorrCuda::alloc_scratch() {
     qkv_ = alloc_f(N * 3 * H), ctx_ = alloc_f(N * H), mlp_ = alloc_f(N * p_.mlp_hidden), xhat_ = alloc_f(N * H);
     ahat_ = alloc_f(H), fac_in_ = alloc_f(N * 3 * H), fac_ = alloc_f(N * H);
     out_v_ = alloc_f(N * F), in_v_ = alloc_f(N * F), anc_v_ = alloc_f(F);
+    part_ = alloc_f(kPartFloats);
     n_scores_ = K + (S - 1) * K * K;
     scores_ = alloc_f(n_scores_);
     h_scores_.alloc(n_scores_ * sizeof(float));
@@ -137,15 +139,20 @@ LilicorrCuda::LilicorrCuda(const Gguf& draft, const LcEmbed& emb) : emb_(emb), p
     alloc_scratch();
 }
 
+void LilicorrCuda::linear(kern::lc::LinearArgs a, cudaStream_t st) {
+    a.part = part_, a.part_cap = kPartFloats;
+    kern::lc::launch_linear(a, st);
+}
+
 void LilicorrCuda::run_layer(const Layer& L, cudaStream_t st) {
     const int N = (int)p_.nodes(), H = (int)p_.hidden;
     kern::lc::launch_rmsnorm({x_, L.attn_norm, norm_, N, H, p_.rms_eps}, st);
-    kern::lc::launch_linear({L.in_proj, norm_, qkv_, N}, st);
+    linear({L.in_proj, norm_, qkv_, N}, st);
     kern::lc::launch_attn({qkv_, attn_bias_, ctx_, N, H, (int)p_.heads}, st);
-    kern::lc::launch_linear({L.out_proj, ctx_, x_, N, false, true}, st);
+    linear({L.out_proj, ctx_, x_, N, false, true}, st);
     kern::lc::launch_rmsnorm({x_, L.ffn_norm, norm_, N, H, p_.rms_eps}, st);
-    kern::lc::launch_linear({L.ffn_up, norm_, mlp_, N, true, false}, st);
-    kern::lc::launch_linear({L.ffn_down, mlp_, x_, N, false, true}, st);
+    linear({L.ffn_up, norm_, mlp_, N, true, false}, st);
+    linear({L.ffn_down, mlp_, x_, N, false, true}, st);
 }
 
 void LilicorrCuda::score(cudaStream_t st) {
@@ -153,33 +160,41 @@ void LilicorrCuda::score(cudaStream_t st) {
     kern::lc::launch_rmsnorm({x_, out_norm_, xhat_, N, H, p_.rms_eps}, st);
     kern::lc::launch_rmsnorm({anchor_h_, anchor_norm_, ahat_, 1, H, p_.rms_eps}, st);
     kern::lc::launch_factor_in({xhat_, ahat_, fac_in_, N, H}, st);
-    kern::lc::launch_linear({factor_in_, fac_in_, fac_, N, true, false}, st);
-    kern::lc::launch_linear({out_head_, fac_, out_v_, N}, st);
-    kern::lc::launch_linear({in_head_, fac_, in_v_, N}, st);
-    kern::lc::launch_linear({anchor_head_, ahat_, anc_v_, 1}, st);
+    linear({factor_in_, fac_in_, fac_, N, true, false}, st);
+    linear({out_head_, fac_, out_v_, N}, st);
+    linear({in_head_, fac_, in_v_, N}, st);
+    linear({anchor_head_, ahat_, anc_v_, 1}, st);
     kern::lc::launch_l2norm({out_v_, N, F, p_.vector_eps}, st);
     kern::lc::launch_l2norm({in_v_, N, F, p_.vector_eps}, st);
     kern::lc::launch_l2norm({anc_v_, 1, F, p_.vector_eps}, st);
     kern::lc::launch_cosine({anc_v_, out_v_, in_v_, scores_, scores_ + K, S, K, F, p_.logit_scale}, st);
 }
 
-void LilicorrCuda::enqueue(const float* logits, const float* hidden, const float* anchor, cudaStream_t st) {
+void LilicorrCuda::enqueue(const float* logits, const float* hidden, const float* anchor, cudaStream_t st,
+                           const std::function<void()>& mark) {
+    auto mk = [&] {
+        if (mark) mark();
+    };
     const int S = (int)p_.slots(), K = (int)p_.top_k, N = (int)p_.nodes(), H = (int)p_.hidden;
     cuda_check(cudaMemsetAsync(nan_, 0, sizeof(uint32_t), st), "lc nan clear");
     kern::lc::launch_topk_feat({logits, feat_norm_w_, feat_norm_b_, cands_, feats_, nan_, part_val_, part_id_, part_mx_,
                                 part_z_, emb_.vocab, S, K},
                                st);
-    kern::lc::launch_linear({pass_proj_, hidden, pass_, S}, st);
-    kern::lc::launch_linear({context_proj_, anchor, anchor_h_, 1}, st);
-    kern::lc::launch_linear({feat_up_, feats_, fh_, N, true, false}, st);
-    kern::lc::launch_linear({feat_down_, fh_, fout_, N}, st);
+    mk();
+    linear({pass_proj_, hidden, pass_, S}, st);
+    linear({context_proj_, anchor, anchor_h_, 1}, st);
+    linear({feat_up_, feats_, fh_, N, true, false}, st);
+    linear({feat_down_, fh_, fout_, N}, st);
     float* gathered = token_proj_.w ? tok_emb_ : x_;
     k_lc_gather<<<dim3((unsigned)((p_.n_embd + 255) / 256), (unsigned)N), 256, 0, st>>>(emb_, cands_, (int)p_.n_embd,
                                                                                         gathered);
-    if (token_proj_.w) kern::lc::launch_linear({token_proj_, tok_emb_, x_, N}, st);
+    if (token_proj_.w) linear({token_proj_, tok_emb_, x_, N}, st);
     kern::lc::launch_combine({x_, pass_, fout_, slot_emb_, rank_emb_, S, K, H}, st);
+    mk();
     for (const Layer& L : layers_) run_layer(L, st);
+    mk();
     score(st);
+    mk();
     cuda_check(cudaMemcpyAsync(h_scores_.as<float>(), scores_, n_scores_ * sizeof(float), cudaMemcpyDeviceToHost, st),
                "lc scores d2h");
     cuda_check(cudaMemcpyAsync(h_cands_.as<int32_t>(), cands_, (size_t)N * sizeof(int32_t), cudaMemcpyDeviceToHost, st),
