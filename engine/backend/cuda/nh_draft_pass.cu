@@ -1,9 +1,12 @@
 // NhDrafter passes: context injection of committed features, the draft block, and the head.
 #include <algorithm>
+#include <chrono>
+#include <cstdio>
 #include <stdexcept>
 
 #include "backend/cuda/kernels/dequant_q8.h"
 #include "backend/cuda/nh_draft.h"
+#include "backend/env.h"
 
 namespace tona::cuda {
 
@@ -166,7 +169,19 @@ void NhDrafter::fetch_host() {
         "drafter anchor d2h");
 }
 
+// TONA_DRAFT_PROF=1: mean wall time of the block drafts (injection, block, scorer, copies) every 32 drafts
 void NhDrafter::draft(int m, const float* emb, int nb, int64_t pos) {
+    static const bool prof = env::flag("TONA_DRAFT_PROF");
+    const auto t0 = std::chrono::steady_clock::now();
+    draft_impl(m, emb, nb, pos);
+    if (!prof || !emb) return;
+    static double sum = 0;
+    static int n = 0;
+    sum += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    if (++n == 32) std::fprintf(stderr, "DRAFT_PROF 32 drafts: %.2f ms each\n", sum / n), sum = 0, n = 0;
+}
+
+void NhDrafter::draft_impl(int m, const float* emb, int nb, int64_t pos) {
     if (m < 0 || m > kMaxRows || (emb && nb != block_)) throw std::runtime_error("CUDA drafter: bad draft arguments");
     if (emb && pos < 1) throw std::runtime_error("CUDA drafter: LiLiCorr needs a context before the block");
     if (m > 0) {

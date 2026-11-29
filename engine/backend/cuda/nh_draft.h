@@ -73,6 +73,7 @@ private:
     void encode_ffn(const Layer& L);
     void encode_head();
     void fetch_host();
+    void draft_impl(int m, const float* emb, int nb, int64_t pos);
 
     cudaStream_t st_;
     const NhWeights& w_;
