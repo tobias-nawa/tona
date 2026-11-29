@@ -61,23 +61,23 @@ Buf<float> upload_f32(T t) {
 
 // Activation and scratch buffers of one pass
 struct Work {
-    Buf<float> h, q, k, v, o, g, u, out;
-    Buf<int8_t> aq;
-    Buf<float> ad;
+    Buf<float> h, q, k, v, out;
+    Buf<int8_t> aq, gq;  // activations of the products; gq: silu(gate) * up, a wider row than aq
+    Buf<float> ad, gd;
     Buf<int32_t> ids, pos, seq0, last;
     Buf<AttnTile> tiles;
     void alloc(const Dims& dm) {
         const size_t n = kPassTokens;
         h.alloc(n * dm.d), q.alloc(n * dm.q_dim()), k.alloc(n * dm.kv_dim()), v.alloc(n * dm.kv_dim());
-        o.alloc(n * dm.q_dim()), g.alloc(n * dm.ff), u.alloc(n * dm.ff), out.alloc(n * dm.d);
+        out.alloc(n * dm.d), gq.alloc(n * dm.ff), gd.alloc(n * dm.ff / kBlock);
         const size_t kmax = std::max({(size_t)dm.d, (size_t)dm.q_dim(), (size_t)dm.ff});
         aq.alloc(n * kmax), ad.alloc(n * kmax / kBlock);
         ids.alloc(n), pos.alloc(n), seq0.alloc(n), last.alloc(n), tiles.alloc(n);
     }
 };
 
-void mm(const Work& w, const DevMat& m, float* out, int tokens, bool acc) {
-    GemmArgs g{w.aq.get(), m.q.get(), w.ad.get(), m.d.get(), out, tokens, m.n, m.k, acc ? 1 : 0};
+void mm(const DevMat& m, const int8_t* aq, const float* ad, float* out, int tokens, bool acc) {
+    GemmArgs g{aq, m.q.get(), ad, m.d.get(), out, tokens, m.n, m.k, acc ? 1 : 0};
     launch_gemm(g, nullptr);
 }
 
@@ -206,27 +206,28 @@ private:
         const int d = (int)dm_.d, nh = (int)dm_.n_head, nkv = (int)dm_.n_head_kv, hd = (int)dm_.head_dim;
         k_norm_quant<<<t, 256>>>(w_.h.get(), L.attn_norm.get(), w_.aq.get(), w_.ad.get(), d, dm_.eps);
         prof_.tick("norm_quant");
-        mm(w_, L.q, w_.q.get(), t, false), mm(w_, L.k, w_.k.get(), t, false), mm(w_, L.v, w_.v.get(), t, false);
+        mm(L.q, w_.aq.get(), w_.ad.get(), w_.q.get(), t, false),
+            mm(L.k, w_.aq.get(), w_.ad.get(), w_.k.get(), t, false),
+            mm(L.v, w_.aq.get(), w_.ad.get(), w_.v.get(), t, false);
         prof_.tick("gemm_qkv");
         k_qk_norm_rope<<<blocks_for_warps(t * nh), 256>>>(w_.q.get(), L.q_norm.get(), cos_.get(), sin_.get(),
                                                           w_.pos.get(), t, nh, hd, dm_.eps);
         k_qk_norm_rope<<<blocks_for_warps(t * nkv), 256>>>(w_.k.get(), L.k_norm.get(), cos_.get(), sin_.get(),
                                                            w_.pos.get(), t, nkv, hd, dm_.eps);
         prof_.tick("qk_rope");
-        launch_attention(w_.q.get(), w_.k.get(), w_.v.get(), w_.tiles.get(), n_tiles_, w_.o.get(), nh, nkv,
-                         1.0f / std::sqrt((float)hd), nullptr);
+        launch_attention({w_.q.get(), w_.k.get(), w_.v.get(), w_.tiles.get(), nullptr, w_.aq.get(), w_.ad.get(), nh,
+                          nkv, 1.0f / std::sqrt((float)hd)},
+                         n_tiles_, nullptr);
         prof_.tick("attention");
-        k_quant_rows<<<t, 256>>>(w_.o.get(), w_.aq.get(), w_.ad.get(), (int)dm_.q_dim());
-        prof_.tick("quant");
-        mm(w_, L.o, w_.h.get(), t, true);
+        mm(L.o, w_.aq.get(), w_.ad.get(), w_.h.get(), t, true);
         prof_.tick("gemm_o");
         k_norm_quant<<<t, 256>>>(w_.h.get(), L.ffn_norm.get(), w_.aq.get(), w_.ad.get(), d, dm_.eps);
         prof_.tick("norm_quant");
-        mm(w_, L.gate, w_.g.get(), t, false), mm(w_, L.up, w_.u.get(), t, false);
+        GemmArgs gu{w_.aq.get(), L.gate.q.get(), w_.ad.get(), L.gate.d.get(), nullptr, t, L.gate.n, L.gate.k, 0};
+        gu.swiglu = 1, gu.wq2 = L.up.q.get(), gu.wd2 = L.up.d.get(), gu.oq = w_.gq.get(), gu.od = w_.gd.get();
+        launch_gemm(gu, nullptr);
         prof_.tick("gemm_gate_up");
-        k_swiglu_quant<<<t, 256>>>(w_.g.get(), w_.u.get(), w_.aq.get(), w_.ad.get(), (int)dm_.ff);
-        prof_.tick("swiglu");
-        mm(w_, L.down, w_.h.get(), t, true);
+        mm(L.down, w_.gq.get(), w_.gd.get(), w_.h.get(), t, true);
         prof_.tick("gemm_down");
     }
 

@@ -40,25 +40,6 @@ __global__ void k_norm_quant(const float* h, const float* w, int8_t* aq, float* 
     for (int g = warp; g < d / 32; g += 8) quant_block(y[g * 32 + lane], &aq[(size_t)t * d + g * 32 + lane], &ad[(size_t)t * (d / 32) + g]);
 }
 
-// silu(g) * u quantized to Q8_0 rows; one block of 256 threads per token
-__global__ void k_swiglu_quant(const float* g, const float* u, int8_t* aq, float* ad, int ff) {
-    const int t = blockIdx.x, warp = threadIdx.x >> 5, lane = threadIdx.x & 31;
-    for (int b = warp; b < ff / 32; b += 8) {
-        const size_t i = (size_t)t * ff + b * 32 + lane;
-        const float x = g[i], v = x / (1.0f + expf(-x)) * u[i];
-        quant_block(v, &aq[i], &ad[(size_t)t * (ff / 32) + b]);
-    }
-}
-
-// Plain Q8_0 quantization of rows x [t][k]; one block of 256 threads per token
-__global__ void k_quant_rows(const float* x, int8_t* aq, float* ad, int k) {
-    const int t = blockIdx.x, warp = threadIdx.x >> 5, lane = threadIdx.x & 31;
-    for (int b = warp; b < k / 32; b += 8) {
-        const size_t i = (size_t)t * k + b * 32 + lane;
-        quant_block(x[i], &aq[i], &ad[(size_t)t * (k / 32) + b]);
-    }
-}
-
 // Per head RMS norm and NeoX RoPE of x [t][n_heads][hd] in place; one warp per (token, head). pos[t] is the position
 // of the token in its sequence; hd is a multiple of 64 and at most 256.
 __global__ void k_qk_norm_rope(float* x, const float* w, const float* cs, const float* sn, const int32_t* pos, int n_tokens,

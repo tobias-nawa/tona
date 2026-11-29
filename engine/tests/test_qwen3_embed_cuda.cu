@@ -72,19 +72,6 @@ bool same_q8(const Q8Rows& cpu, const std::vector<int8_t>& q, const std::vector<
            std::memcmp(cpu.d.data(), d.data(), cpu.d.size() * 4) == 0;
 }
 
-void test_quant_rows(Rng& r) {
-    const int t = 7, k = 3072;
-    const auto x = random_floats(r, (size_t)t * k, 3.0f);
-    Q8Rows cpu;
-    quantize_rows(x.data(), t, k, cpu);
-    const auto dx = up(x);
-    Buf<int8_t> q((size_t)t * k);
-    Buf<float> d((size_t)t * k / 32);
-    cu::k_quant_rows<<<t, 256>>>(dx.get(), q.get(), d.get(), k);
-    TONA_CK(cudaDeviceSynchronize());
-    EXPECT(same_q8(cpu, down(q, (size_t)t * k), down(d, (size_t)t * k / 32)));
-}
-
 void test_gemm(Rng& r, int m, int n, int k, bool accumulate) {
     Weights w(r, n, k);
     const auto x = random_floats(r, (size_t)m * k, 2.0f);
@@ -141,21 +128,36 @@ void test_norm_quant(Rng& r) {
     EXPECT(same_q8(cpu, down(q, (size_t)t * d), down(sc, (size_t)t * d / 32)));
 }
 
-void test_swiglu(Rng& r) {
-    const int t = 4, ff = 3072;
-    const auto g = random_floats(r, (size_t)t * ff, 6.0f), u = random_floats(r, (size_t)t * ff, 3.0f);
-    std::vector<float> y(g.size());
+// The gate and up products with silu(gate) * up quantized in the epilogue against the CPU primitives
+void test_gemm_swiglu(Rng& r) {
+    const int m = 100, ff = 192, k = 1024;
+    Weights wg(r, ff, k), wu(r, ff, k);
+    const auto x = random_floats(r, (size_t)m * k, 2.0f);
+    Q8Rows a;
+    quantize_rows(x.data(), m, k, a);
+    std::vector<float> g((size_t)m * ff, 0.0f), u = g, y(g.size());
+    matmul_q8(a, wg.info, g.data(), false);
+    matmul_q8(a, wu.info, u.data(), false);
     for (size_t i = 0; i < y.size(); i++) y[i] = tona::ref::silu(g[i]) * u[i];
     Q8Rows cpu;
-    quantize_rows(y.data(), t, ff, cpu);
-    const auto dg = up(g), du = up(u);
-    Buf<int8_t> q((size_t)t * ff);
-    Buf<float> sc((size_t)t * ff / 32);
-    cu::k_swiglu_quant<<<t, 256>>>(dg.get(), du.get(), q.get(), sc.get(), ff);
+    quantize_rows(y.data(), m, ff, cpu);
+
+    Q8Rows qg, qu;
+    unpack_q8_0(wg.info, 0, ff, qg);
+    unpack_q8_0(wu.info, 0, ff, qu);
+    const int mpad = (m + 63) / 64 * 64;
+    a.q.resize((size_t)mpad * k), a.d.resize((size_t)mpad * k / 32);
+    Buf<int8_t> da = up(a.q), dg = up(qg.q), du = up(qu.q), oq((size_t)m * ff);
+    Buf<float> dad = up(a.d), dgd = up(qg.d), dud = up(qu.d), od((size_t)m * ff / 32);
+    cu::GemmArgs ga{da.get(), dg.get(), dad.get(), dgd.get(), nullptr, m, ff, k, 0};
+    ga.swiglu = 1, ga.wq2 = du.get(), ga.wd2 = dud.get(), ga.oq = oq.get(), ga.od = od.get();
+    cu::launch_gemm(ga, nullptr);
     TONA_CK(cudaDeviceSynchronize());
-    const auto gq = down(q, (size_t)t * ff);
+    const auto gq = down(oq, (size_t)m * ff);
+    const auto gd = down(od, (size_t)m * ff / 32);
     size_t diff = 0;
     for (size_t i = 0; i < gq.size(); i++) diff += std::abs((int)gq[i] - (int)cpu.q[i]) > 1;
+    for (size_t i = 0; i < gd.size(); i++) diff += std::fabs(gd[i] - cpu.d[i]) > 1e-3 * std::fabs(cpu.d[i]);
     EXPECT(diff == 0);  // expf of the device and of libm may differ by one ulp: at most one step in a value
 }
 
@@ -220,9 +222,20 @@ void test_attention(Rng& r) {
     const auto tiles = cu::build_attn_tiles({lens[0], lens[1]}, nh / nkv);
     Buf<cu::AttnTile> dt = up(tiles);
     Buf<float> out(want.size());
-    cu::launch_attention(dq.get(), dk.get(), dv.get(), dt.get(), (int)tiles.size(), out.get(), nh, nkv, scale, nullptr);
+    cu::AttnArgs args{dq.get(), dk.get(), dv.get(), dt.get(), out.get(), nullptr, nullptr, nh, nkv, scale};
+    cu::launch_attention(args, (int)tiles.size(), nullptr);
     TONA_CK(cudaDeviceSynchronize());
-    EXPECT(max_rel_diff(down(out, want.size()), want) < 1e-5);
+    const auto got = down(out, want.size());
+    EXPECT(max_rel_diff(got, want) < 1e-5);
+    // The quantizing epilogue: the Q8_0 rows of the very same values
+    Q8Rows cpu;
+    quantize_rows(got.data(), t, nh * hd, cpu);
+    Buf<int8_t> oq(want.size());
+    Buf<float> od(want.size() / 32);
+    args.oq = oq.get(), args.od = od.get();
+    cu::launch_attention(args, (int)tiles.size(), nullptr);
+    TONA_CK(cudaDeviceSynchronize());
+    EXPECT(same_q8(cpu, down(oq, want.size()), down(od, want.size() / 32)));
 }
 
 void test_final(Rng& r) {
@@ -254,10 +267,9 @@ void test_final(Rng& r) {
 int main() {
     return tona::test::run("qwen3_embed_cuda", [] {
         Rng r;
-        test_quant_rows(r);
         test_embed(r);
         test_norm_quant(r);
-        test_swiglu(r);
+        test_gemm_swiglu(r);
         test_qk_norm_rope(r);
         test_attention(r);
         test_final(r);

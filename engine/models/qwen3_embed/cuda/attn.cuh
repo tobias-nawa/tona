@@ -38,6 +38,18 @@ inline std::vector<AttnTile> build_attn_tiles(const std::vector<int>& lens, int 
     return tiles;
 }
 
+// Arguments of k_attention. The result is FP32 in out, or, when oq is set, quantized to Q8_0 rows (oq, od) exactly as
+// quant_block of ops.cuh does it, so the o projection reads it without a separate pass.
+struct AttnArgs {
+    const float *q, *k, *v;
+    const AttnTile* tiles;
+    float* out;
+    int8_t* oq;
+    float* od;
+    int n_head, n_kv;
+    float scale;
+};
+
 // s[2][4] += Q rows (2) . K rows (4) over the 128 dimensions
 __device__ __forceinline__ void attn_scores(const float* qs, const float* ks, int tr, int tc, float (&s)[2][4]) {
     for (int d = 0; d < kAttnHeadDim; d += 4) {
@@ -104,9 +116,23 @@ __device__ __forceinline__ void attn_load_kv(float* ks, float* vs, const float* 
     }
 }
 
+// Q8_0 quantization of the 8 values of this thread; the 32-value block is held by 4 neighbouring threads. All threads of
+// the 4 take part in the shuffles, rows past the end of the sequence only skip the stores.
+__device__ __forceinline__ void attn_store_q8(const AttnArgs& a, const float (&o)[8], size_t at, bool valid) {
+    float amax = 0.0f;
+    for (int e = 0; e < 8; e++) amax = fmaxf(amax, fabsf(o[e]));
+    amax = fmaxf(amax, __shfl_xor_sync(0xFFFFFFFFu, amax, 1));
+    amax = fmaxf(amax, __shfl_xor_sync(0xFFFFFFFFu, amax, 2));
+    const float sc = amax / 127.0f, id = sc != 0.0f ? 1.0f / sc : 0.0f;
+    if (!valid) return;
+    alignas(8) int8_t q[8];
+    for (int e = 0; e < 8; e++) q[e] = (int8_t)roundf(o[e] * id);
+    *(int2*)(a.oq + at) = *(const int2*)q;
+    if ((threadIdx.x & 3) == 0) a.od[at / 32] = __half2float(__float2half_rn(sc));
+}
+
 // out [t][n_head * 128]; grid (tiles, n_kv). Query head h reads KV head h / (n_head / n_kv); the group size divides 64.
-__global__ void __launch_bounds__(kAttnThreads) k_attention(const float* q, const float* k, const float* v, const AttnTile* tiles,
-                                                            float* out, int n_head, int n_kv, float scale) {
+__global__ void __launch_bounds__(kAttnThreads) k_attention(AttnArgs a) {
     extern __shared__ __align__(16) float sm[];
     float* qs = sm;
     float* ks = qs + kAttnRows * kQPad;
@@ -114,16 +140,16 @@ __global__ void __launch_bounds__(kAttnThreads) k_attention(const float* q, cons
     float* pt = vs + kAttnKeys * kAttnHeadDim;
     float* cs = pt + kAttnKeys * kAttnRows;
     float* ls = cs + kAttnRows;
-    const AttnTile T = tiles[blockIdx.x];
-    const int kvh = blockIdx.y, group = n_head / n_kv, qt = kAttnRows / group;
-    const int qd = n_head * kAttnHeadDim, kd = n_kv * kAttnHeadDim;
+    const AttnTile T = a.tiles[blockIdx.x];
+    const int kvh = blockIdx.y, group = a.n_head / a.n_kv, qt = kAttnRows / group;
+    const int qd = a.n_head * kAttnHeadDim, kd = a.n_kv * kAttnHeadDim;
     const int tid = threadIdx.x, tr = tid >> 3, tc = tid & 7, rg = tid >> 4, dg = tid & 15;
     const int nq = min(qt, T.len - T.q0), q_hi = min(T.q0 + qt, T.len);
-    attn_load_q(qs, q, T, kvh, group, nq, qd);
+    attn_load_q(qs, a.q, T, kvh, group, nq, qd);
     float m[2] = {-INFINITY, -INFINITY}, lp[2] = {0.0f, 0.0f}, acc[4][8] = {};
     for (int j0 = 0; j0 < q_hi; j0 += kAttnKeys) {
         __syncthreads();
-        attn_load_kv(ks, vs, k, v, T, j0, kvh, kd);
+        attn_load_kv(ks, vs, a.k, a.v, T, j0, kvh, kd);
         __syncthreads();
         float s[2][4] = {};
         attn_scores(qs, ks, tr, tc, s);
@@ -132,7 +158,7 @@ __global__ void __launch_bounds__(kAttnThreads) k_attention(const float* q, cons
             float sv[4];
             for (int i = 0; i < 4; i++) {
                 const int j = j0 + tc + 8 * i;
-                sv[i] = j <= tq && j < T.len ? s[rr][i] * scale : -INFINITY;
+                sv[i] = j <= tq && j < T.len ? s[rr][i] * a.scale : -INFINITY;
             }
             attn_softmax_row(sv, row, tc, m[rr], lp[rr], pt, cs);
         }
@@ -146,20 +172,24 @@ __global__ void __launch_bounds__(kAttnThreads) k_attention(const float* q, cons
     __syncthreads();
     for (int r = 0; r < 4; r++) {
         const int row = 4 * rg + r, ql = row / group, g = row % group;
-        if (ql >= nq) continue;
         const float inv = 1.0f / ls[row];
-        float* o = out + (size_t)(T.start + T.q0 + ql) * qd + (kvh * group + g) * kAttnHeadDim + 8 * dg;
-        *(float4*)o = make_float4(acc[r][0] * inv, acc[r][1] * inv, acc[r][2] * inv, acc[r][3] * inv);
-        *(float4*)(o + 4) = make_float4(acc[r][4] * inv, acc[r][5] * inv, acc[r][6] * inv, acc[r][7] * inv);
+        float o[8];
+        for (int e = 0; e < 8; e++) o[e] = acc[r][e] * inv;
+        const size_t at = (size_t)(T.start + T.q0 + ql) * qd + (kvh * group + g) * kAttnHeadDim + 8 * dg;
+        if (a.oq) {
+            attn_store_q8(a, o, at, ql < nq);
+        } else if (ql < nq) {
+            *(float4*)(a.out + at) = make_float4(o[0], o[1], o[2], o[3]);
+            *(float4*)(a.out + at + 4) = make_float4(o[4], o[5], o[6], o[7]);
+        }
     }
 }
 
-inline void launch_attention(const float* q, const float* k, const float* v, const AttnTile* tiles, int n_tiles, float* out,
-                             int n_head, int n_kv, float scale, cudaStream_t st) {
+inline void launch_attention(const AttnArgs& a, int n_tiles, cudaStream_t st) {
     constexpr int bytes = kAttnSmemFloats * (int)sizeof(float);
     static const cudaError_t once = cudaFuncSetAttribute(k_attention, cudaFuncAttributeMaxDynamicSharedMemorySize, bytes);
     TONA_CK(once);
-    k_attention<<<dim3(n_tiles, n_kv), kAttnThreads, bytes, st>>>(q, k, v, tiles, out, n_head, n_kv, scale);
+    k_attention<<<dim3(n_tiles, a.n_kv), kAttnThreads, bytes, st>>>(a);
 }
 
 }  // namespace tona::qwen3_embed::cu

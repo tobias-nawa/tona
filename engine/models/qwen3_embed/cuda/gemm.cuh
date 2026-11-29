@@ -16,6 +16,13 @@ struct GemmArgs {
     float* out;
     int M, N, K;
     int accumulate;
+    // swiglu: the block computes 32 columns of this product (rows of wq, wd: the gate) and the same 32 of the up
+    // product (wq2, wd2) and writes silu(gate) * up quantized to Q8_0 rows (oq, od; N is the width of both) instead of out
+    int swiglu = 0;
+    const int8_t* wq2 = nullptr;
+    const float* wd2 = nullptr;
+    int8_t* oq = nullptr;
+    float* od = nullptr;
 };
 
 __device__ __forceinline__ void cp_async16(void* dst, const void* src) {
@@ -46,12 +53,16 @@ __device__ __forceinline__ void gemm_load(GemmSmem& s, const GemmArgs& g, int m0
     for (int i = 0; i < 4; i++) {
         const int c = tid + i * 128, row = c >> 3, col = (c & 7) * 16;
         cp_async16(&s.a[st][row][col], g.aq + (size_t)(m0 + row) * g.K + kt * kBK + col);
-        cp_async16(&s.w[st][row][col], g.wq + (size_t)(n0 + row) * g.K + kt * kBK + col);
+        const bool up = g.swiglu && row >= 32;
+        const int wr = n0 + (g.swiglu ? row & 31 : row);
+        cp_async16(&s.w[st][row][col], (up ? g.wq2 : g.wq) + (size_t)wr * g.K + kt * kBK + col);
     }
-    if (tid < 64)
+    if (tid < 64) {
         cp_async16(&s.ad[st][tid][0], g.ad + (size_t)(m0 + tid) * nb + kt * kBKB);
-    else
-        cp_async16(&s.wd[st][tid - 64][0], g.wd + (size_t)(n0 + tid - 64) * nb + kt * kBKB);
+    } else {
+        const int row = tid - 64, wr = n0 + (g.swiglu ? row & 31 : row);
+        cp_async16(&s.wd[st][row][0], (g.swiglu && row >= 32 ? g.wd2 : g.wd) + (size_t)wr * nb + kt * kBKB);
+    }
 }
 
 // One block of 32 along K for the warp's 32 x 32 tile
@@ -105,10 +116,40 @@ __device__ __forceinline__ void gemm_store(const GemmArgs& g, int m0, int n0, in
     }
 }
 
+// silu(gate) * up of the warps' tiles, quantized to Q8_0 as quant_block (ops.cuh) does. The up warps (wn 1) hand their
+// accumulators to the gate warps (wn 0) through shared memory: both hold the same rows and columns in the same lanes.
+__device__ void gemm_store_swiglu(GemmSmem& s, const GemmArgs& g, int m0, int n0, const float (&acc)[2][4][4]) {
+    float* ex = reinterpret_cast<float*>(&s);
+    const int lane = threadIdx.x & 31, gr = lane >> 2, t = lane & 3, warp = threadIdx.x >> 5, wm = warp & 1, wn = warp >> 1;
+    __syncthreads();
+    if (wn == 1)
+        for (int i = 0; i < 32; i++) ex[((wm * 32 + i) << 5) + lane] = acc[i >> 4][(i >> 2) & 3][i & 3];
+    __syncthreads();
+    if (wn == 1) return;
+    for (int mi = 0; mi < 2; mi++) {
+        for (int half = 0; half < 2; half++) {
+            float v[8], amax = 0.0f;
+            for (int j = 0; j < 8; j++) {
+                const int i = mi * 16 + (j >> 1) * 4 + half * 2 + (j & 1);
+                const float x = acc[mi][j >> 1][half * 2 + (j & 1)], u = ex[((wm * 32 + i) << 5) + lane];
+                v[j] = x / (1.0f + expf(-x)) * u;
+                amax = fmaxf(amax, fabsf(v[j]));
+            }
+            amax = fmaxf(amax, __shfl_xor_sync(0xFFFFFFFFu, amax, 1));
+            amax = fmaxf(amax, __shfl_xor_sync(0xFFFFFFFFu, amax, 2));
+            const float sc = amax / 127.0f, id = sc != 0.0f ? 1.0f / sc : 0.0f;
+            const int r = m0 + wm * 32 + mi * 16 + gr + half * 8;
+            if (r >= g.M) continue;
+            for (int j = 0; j < 8; j++) g.oq[(size_t)r * g.N + n0 + (j >> 1) * 8 + 2 * t + (j & 1)] = (int8_t)roundf(v[j] * id);
+            if (t == 0) g.od[(size_t)r * (g.N / 32) + n0 / 32] = __half2float(__float2half_rn(sc));
+        }
+    }
+}
+
 __global__ void __launch_bounds__(128) k_gemm_q8(GemmArgs g) {
     __shared__ __align__(16) GemmSmem s;
     const int warp = threadIdx.x >> 5, wm = warp & 1, wn = warp >> 1;
-    const int m0 = blockIdx.y * kBM, n0 = blockIdx.x * kBN, ntiles = g.K / kBK;
+    const int m0 = blockIdx.y * kBM, n0 = blockIdx.x * (g.swiglu ? 32 : kBN), ntiles = g.K / kBK;
     float acc[2][4][4] = {};
     gemm_load(s, g, m0, n0, 0, 0);
     cp_commit();
@@ -124,11 +165,14 @@ __global__ void __launch_bounds__(128) k_gemm_q8(GemmArgs g) {
         for (int kbi = 0; kbi < kBKB; kbi++) gemm_block(s, kt & 1, kbi, wm, wn, acc);
         __syncthreads();
     }
-    gemm_store(g, m0, n0, wm, wn, acc);
+    if (g.swiglu)
+        gemm_store_swiglu(s, g, m0, n0, acc);
+    else
+        gemm_store(g, m0, n0, wm, wn, acc);
 }
 
 inline void launch_gemm(const GemmArgs& g, cudaStream_t st) {
-    const dim3 grid(g.N / kBN, (g.M + kBM - 1) / kBM);
+    const dim3 grid(g.N / (g.swiglu ? 32 : kBN), (g.M + kBM - 1) / kBM);
     k_gemm_q8<<<grid, 128, 0, st>>>(g);
 }
 
