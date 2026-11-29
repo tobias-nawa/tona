@@ -20,6 +20,7 @@ struct OffloadStats {
     int64_t misses = 0;
     int64_t cpu_experts = 0;
     int64_t fills = 0;
+    int64_t promoted = 0;  // misses copied over PCIe into a slot before their layer's kernel (nemotron_h_moe)
     double upload_bytes = 0.0;
     double cpu_s = 0.0;
 };

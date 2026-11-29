@@ -65,6 +65,14 @@ void test_wait_and_watchdog() {
     EXPECT(wt.record_timeout(200.0));   // second within 60 s: EXIT_GPU_STALLED
 }
 
+void test_default_reserve() {
+    EXPECT(cuda_default_reserve_mb(true) == 1024);
+    // The headless reserve must cover the graphs of every pass width (~100 MiB) plus the lazily loaded cuBLASLt
+    // kernels of a prefill that follows: 640 MiB passed on the 16 GB card, 512 MiB failed
+    EXPECT(cuda_default_reserve_mb(false) >= 640);
+    EXPECT(static_cast<size_t>(cuda_default_reserve_mb(false)) << 20 == kVramReserveBytes);
+}
+
 void test_resident_and_offload_plan() {
     const Qwen35Hparams hp = ornith_hp();
     const SeqLayout l = compute_seq_layout(hp);
@@ -151,7 +159,7 @@ void test_mtp_and_prefill_plan() {
     EXPECT(op.dense_fits && op.mtp_enabled && op.mtp_vram_bytes == mtp_b);
     EXPECT(op.prefill_chunk == 2048 && op.borrow_prefill_scratch && op.borrow_layers == 1);
     EXPECT(op.prefill_scratch_bytes == kCublasLtWorkspaceBytes);
-    EXPECT(op.slots_per_layer >= 165 && op.slots_per_layer < 256);
+    EXPECT(op.slots_per_layer >= 155 && op.slots_per_layer < 256);
 
     lim.enable_mtp = false;
     lim.requested_prefill_chunk = -1;
@@ -165,6 +173,14 @@ void test_mtp_and_prefill_plan() {
     const tona::backend::PassCosts pc = cuda_pass_costs_qwen35(true);
     EXPECT(pc.step > 0.0 && pc.fill > 0.0);
     for (int i = 1; i < tona::backend::BMAX; ++i) EXPECT(pc.pass[i + 1] > pc.pass[i]);
+
+    // Offloaded with every miss promoted over PCIe: the gate is off (drafting wins at every width) and a wide verify
+    // pass costs less than two plain passes, which the CPU path did not allow
+    const tona::backend::PassCosts pp = cuda_pass_costs_nemotron_h(427.0, false, true);
+    EXPECT(!pp.dflash_gate);
+    EXPECT(pp.dflash_pass[4] < 2.0 * pp.dflash_pass[1]);
+    for (int i = 1; i < tona::backend::BMAX; ++i) EXPECT(pp.dflash_pass[i + 1] > pp.dflash_pass[i]);
+    EXPECT(cuda_pass_costs_nemotron_h(427.0, false, false).dflash_gate);
 }
 
 tona::Hparams coder_hp() {
@@ -299,6 +315,14 @@ void test_nh_plan() {
 
     const tona::backend::PassCosts pc = cuda_pass_costs_nemotron_h();
     for (int i = 1; i < tona::backend::BMAX; ++i) EXPECT(pc.pass[i + 1] > pc.pass[i]);
+
+    // Offloaded with every miss promoted over PCIe: the gate is off (drafting wins at every width) and a wide verify
+    // pass costs less than two plain passes, which the CPU path did not allow
+    const tona::backend::PassCosts pp = cuda_pass_costs_nemotron_h(427.0, false, true);
+    EXPECT(!pp.dflash_gate);
+    EXPECT(pp.dflash_pass[4] < 2.0 * pp.dflash_pass[1]);
+    for (int i = 1; i < tona::backend::BMAX; ++i) EXPECT(pp.dflash_pass[i + 1] > pp.dflash_pass[i]);
+    EXPECT(cuda_pass_costs_nemotron_h(427.0, false, false).dflash_gate);
 }
 
 }  // namespace
@@ -307,6 +331,7 @@ int main() {
     return tona::test::run("cuda plan", [] {
         test_arch_and_types();
         test_wait_and_watchdog();
+        test_default_reserve();
         test_resident_and_offload_plan();
         test_lru_cache();
         test_mtp_and_prefill_plan();

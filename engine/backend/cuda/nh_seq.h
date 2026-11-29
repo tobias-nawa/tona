@@ -93,10 +93,15 @@ public:
     size_t allocated_bytes() const { return dev_bytes_; }
 
 private:
+    // Misses beyond cpu_keep_ are copied into victim slots before this layer's expert kernel and computed by the GPU:
+    // their work moves from the CPU list to the GPU list
+    void promote_misses(int moe_idx, int nb, int nu, LayerWorkPlan& plan);
+
     const NhWeights& w_;
     NemotronHparams h_;
     size_t lat_ = 0;
     int fill_k_ = 2;
+    int cpu_keep_ = -1;  // misses left to the CPU per layer; < 0: all of them (no promotion)
     size_t work_cap_ = 0;
     CudaStream copy_stream_;
     cudaEvent_t ev_route_ = nullptr;
@@ -108,7 +113,7 @@ private:
     DevBuf d_work_, d_cpu_fix_;
     size_t dev_bytes_ = 0;
     std::vector<uint8_t> pinned_mask_;
-    std::vector<int> miss_pos_;
+    std::vector<int> miss_pos_, promote_slot_, kept_;
     std::vector<cpu::ExpertW> cpu_ew_;
     cpu::ExpertScratch cpu_scratch_;
     OffloadStats stats_;

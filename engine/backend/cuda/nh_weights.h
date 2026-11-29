@@ -63,6 +63,7 @@ public:
     int min_slots() const { return plan_.base.slots_per_layer; }
     size_t total_bytes() const { return vram_bytes_; }
     size_t pinned_bytes() const { return pinned_bytes_; }
+    bool experts_pinned() const { return host_exps_buf_.as<uint8_t>() != nullptr; }
     void* borrow_ptr() const { return borrow_arena_.raw(); }
     size_t borrow_bytes() const { return borrow_arena_.bytes(); }
     int borrow_layers() const { return borrow_layers_; }
