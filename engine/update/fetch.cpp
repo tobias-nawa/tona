@@ -133,7 +133,7 @@ std::optional<Url> next_url(const Url& from, const std::string& location) {
 
 FetchResult fetch(const FetchConfig& cfg, const FetchRequest& req, const Sink& sink, const Progress& progress) {
     FetchResult out;
-    Transfer t{cfg, req, sink, progress, Sha256(), 0, req.exact_bytes ? req.exact_bytes : req.max_bytes};
+    Transfer t{cfg, req, sink, progress, Sha256(), 0, req.exact_bytes ? req.exact_bytes : req.max_bytes, {}};
     auto url = parse_url(req.url);
     if (url) t.origin = url->origin();
     for (int hop_no = 0; url; hop_no++) {
