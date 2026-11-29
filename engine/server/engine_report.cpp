@@ -19,12 +19,13 @@ json status_entry(const Job& j, double now, int64_t prefill_done, int64_t prefil
     return {{"id", j.id},
             {"state", st == 0   ? "idle"
                       : st == 1 ? "prefill"
+                      : st == 3 ? "parked"
                                 : "decode"},
             {"elapsed", st ? dt : 0.0},
             {"prompt", j.prompt.size()},
             {"prefill_done", st == 1 ? prefill_done : 0},
             {"prefill_total", st == 1 ? prefill_total : 0},
-            {"out_tokens", st == 2 ? out : 0},
+            {"out_tokens", st == 2 || st == 3 ? out : 0},
             {"tok_s", st == 2 && dt > 0 ? out / dt : 0.0},
             {"origin", Engine::origin(j)}};
 }
@@ -63,11 +64,13 @@ json Engine::status() const {
         std::lock_guard lk(mu_);
         json act = json::array();
         for (const auto& a : cur_) act.push_back(status_entry(*a, now, pd, pt));
-        // engine: the request in prefill, otherwise the first (fields as with a single request)
+        // engine: the request in prefill, otherwise decode, otherwise the first (fields as with a single request)
         for (const json& a : act)
-            if (a["state"] == "prefill" || e["state"] == "idle") e = a;
+            if (a["state"] == "prefill" || e["state"] == "idle" || (e["state"] == "parked" && a["state"] == "decode"))
+                e = a;
         e["active"] = act;
         e["slots"] = gen_.seqs();
+        e["parked"] = parked_n_;
         e["queue"] = q_.size();
         json w = json::array();
         for (const auto& q : q_) w.push_back(origin(*q));
@@ -106,7 +109,7 @@ void Engine::finish(Act& a) {
     Job& j = *a.job;
     const Stream& st = *a.st;
     j.why = st.why;
-    j.gen_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - a.t0).count();
+    j.gen_s = a.gen_elapsed_s + std::chrono::duration<double>(std::chrono::steady_clock::now() - a.t0).count();
     if (!a.hit && !a.pend.empty()) j.push(a.pend);
     const int64_t np = st.passes, sp = st.sfx_passes;
     const double tpp = np ? (double)st.gen_tokens / np : 0.0;

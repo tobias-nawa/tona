@@ -215,7 +215,7 @@ void stream_message(Job& job, const Request& q, const std::string& id, const Cha
             es.emit(p.feed(s));
             return es.ok;
         },
-        [&] { return sink.is_writable(); });
+        [&] { return sink.is_writable(); }, [&] { return sink.write(kParkedSse.data(), kParkedSse.size()); });
     es.emit(p.finish());
     es.close();
     if (!job.error.empty()) es.put("error", anthropic_error("api_error", job.error));

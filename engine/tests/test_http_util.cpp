@@ -1,4 +1,5 @@
 // Helpers of the HTTP routes: ids, server-sent events, error bodies, and the waits that watch a job.
+#include <atomic>
 #include <chrono>
 #include <set>
 #include <string>
@@ -132,6 +133,39 @@ void test_wait_started_gives_up_when_the_client_leaves() {
     EXPECT(j.cancel && pings == 1);
 }
 
+void test_drain_emits_parked_keepalive_and_cancels_on_disconnect() {
+    tona::test::set_env("TONA_PARKED_PING_MS", "20");
+    Job j;
+    j.live_state = 3;
+    std::atomic<int> ping_n{0};
+    std::thread driver([&] {
+        for (int i = 0; i < 400 && ping_n.load() < 1; i++) std::this_thread::sleep_for(5ms);
+        j.live_state = 2;
+        j.push("ok");
+        finish_later(j, 15ms);
+    });
+    std::string got;
+    std::string pings;
+    tona::server::drain(
+        j, [&](const std::string& s) { return got += s, true; }, [] { return true; },
+        [&] {
+            pings += std::string(tona::server::kParkedSse);
+            ping_n.fetch_add(1);
+            return true;
+        });
+    driver.join();
+    EXPECT(got == "ok" && !j.cancel);
+    EXPECT(pings.contains(": parked\n\n"));
+
+    // Client disconnects while parked: on_parked returns false -> cancel immediately
+    Job j2;
+    j2.live_state = 3;
+    int calls = 0;
+    tona::server::drain(j2, [](const std::string&) { return true; }, [] { return true; }, [&] { return ++calls < 1; });
+    EXPECT(j2.cancel && calls == 1);
+    tona::test::unset_env("TONA_PARKED_PING_MS");
+}
+
 }  // namespace
 
 int main() {
@@ -146,5 +180,6 @@ int main() {
         test_drain_cancels_when_the_client_is_gone();
         test_wait_started();
         test_wait_started_gives_up_when_the_client_leaves();
+        test_drain_emits_parked_keepalive_and_cancels_on_disconnect();
     });
 }

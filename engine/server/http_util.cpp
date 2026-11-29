@@ -1,10 +1,13 @@
 #include "server/http_util.h"
 
+#include <algorithm>
 #include <chrono>
 #include <ctime>
 #include <format>
 #include <mutex>
 #include <random>
+
+#include "backend/env.h"
 
 namespace tona::server {
 
@@ -79,14 +82,39 @@ json anthropic_error(const std::string& type, const std::string& msg) {
     return {{"type", "error"}, {"error", {{"type", type}, {"message", msg}}}};
 }
 
-void drain(Job& j, const std::function<bool(const std::string&)>& on_piece, const std::function<bool()>& alive) {
+namespace {
+
+struct ParkedWatch {
+    int64_t ping_ms = 5000;
+    std::chrono::steady_clock::time_point last = std::chrono::steady_clock::now();
+    bool was_parked = false;
+
+    bool tick(bool parked, const std::function<bool()>& on_parked, std::chrono::steady_clock::time_point now) {
+        if (!parked || !on_parked) {
+            was_parked = false;
+            return true;
+        }
+        if (was_parked && now - last < std::chrono::milliseconds(ping_ms)) return true;
+        was_parked = true;
+        last = now;
+        return on_parked();
+    }
+};
+
+}  // namespace
+
+void drain(Job& j, const std::function<bool(const std::string&)>& on_piece, const std::function<bool()>& alive,
+           const std::function<bool()>& on_parked) {
+    const int64_t ping_ms = std::max<int64_t>(10, tona::env::integer("TONA_PARKED_PING_MS", 5000));
+    const auto wait_ms = std::chrono::milliseconds(std::min<int64_t>(500, ping_ms));
     auto last = std::chrono::steady_clock::now();
+    ParkedWatch pw{ping_ms, last, false};
     while (true) {
         std::string s;
         bool fin;
         {
             std::unique_lock lk(j.mu);
-            j.cv.wait_for(lk, std::chrono::milliseconds(500), [&] { return j.done || !j.pieces.empty(); });
+            j.cv.wait_for(lk, wait_ms, [&] { return j.done || !j.pieces.empty(); });
             if (!j.pieces.empty()) {
                 s = std::move(j.pieces.front());
                 j.pieces.pop_front();
@@ -98,7 +126,12 @@ void drain(Job& j, const std::function<bool(const std::string&)>& on_piece, cons
             return;
         }
         if (fin && s.empty()) return;
-        if (const auto now = std::chrono::steady_clock::now(); !fin && now - last >= std::chrono::milliseconds(500)) {
+        const auto now = std::chrono::steady_clock::now();
+        if (!pw.tick(j.live_state.load() == 3, on_parked, now)) {
+            j.cancel = true;
+            return;
+        }
+        if (!fin && now - last >= std::chrono::milliseconds(500)) {
             last = now;
             if (!alive()) {
                 j.cancel = true;
