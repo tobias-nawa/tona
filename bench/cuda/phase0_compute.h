@@ -155,7 +155,7 @@ __global__ void k_mma_fp8_f16(float* out, int seed) {
 }
 
 __global__ void k_mma_fp4_f32(float* out, int seed) {
-#if defined(__CUDA_ARCH_FEAT_SM120_ALL)
+#if defined(__CUDA_ARCH_FEAT_SM120_ALL) || defined(__CUDA_ARCH_FEAT_SM121_ALL)
     uint32_t a0 = 0x22222222u + seed, a1 = 0x22222222u, a2 = 0x22222222u, a3 = 0x22222222u;
     uint32_t b0 = 0x22222222u - seed, b1 = 0x22222222u;
     uint32_t sa = 0x7f7f7f7fu;

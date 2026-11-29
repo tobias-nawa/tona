@@ -23,6 +23,15 @@ constexpr double kStallWindowSec = 60.0;
 
 inline std::string format_arch_name(int major, int minor) { return "cuda-sm" + std::to_string(major * 10 + minor); }
 
+// On integrated Unified Memory GPUs (e.g. GB10, cudaDevAttrIntegrated=1), cudaMemGetInfo reports Linux MemFree and
+// excludes reclaimable page cache while cudaMalloc reclaims it on demand
+// (research/measurements/2026-11-29-cuda-phase0-dgx-spark-gb10.md). free_ram already takes min(MemAvailable, cgroup
+// headroom), so clamping to cuda_total prevents false offload and OOMs.
+inline size_t effective_free_vram(size_t cuda_free, size_t cuda_total, size_t free_ram, bool integrated) {
+    if (integrated && free_ram > 0) return std::min(cuda_total, free_ram);
+    return cuda_free;
+}
+
 inline std::set<uint32_t> supported_weight_types() {
     // F32, F16, Q8_0, Q4_K, Q5_K, Q6_K, IQ2_XXS, IQ3_XXS, IQ4_NL, IQ3_S, IQ2_S, IQ4_XS, BF16, Q2_0
     return {0, 1, 8, 12, 13, 14, 16, 18, 20, 21, 22, 23, 30, 42};

@@ -178,6 +178,7 @@ struct DeviceInfo {
     int minor = 0;
     bool has_watchdog = false;
     bool can_map_host = false;
+    bool integrated = false;
     int64_t wait_ms = kDefaultWaitMs;
     size_t free_vram = 0;
     size_t total_vram = 0;
@@ -199,6 +200,10 @@ inline DeviceInfo init_device() {
     int can_map = 0;
     if (cudaDeviceGetAttribute(&can_map, cudaDevAttrCanMapHostMemory, d.device) == cudaSuccess) {
         d.can_map_host = (can_map != 0);
+    }
+    int integ = 0;
+    if (cudaDeviceGetAttribute(&integ, cudaDevAttrIntegrated, d.device) == cudaSuccess) {
+        d.integrated = (integ != 0);
     }
     d.wait_ms = clamp_wait_ms(env::integer("TONA_CUDA_WAIT_MS", kDefaultWaitMs), d.has_watchdog);
     cuda_check(cudaMemGetInfo(&d.free_vram, &d.total_vram), "cudaMemGetInfo");
