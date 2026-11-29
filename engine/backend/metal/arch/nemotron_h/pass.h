@@ -126,7 +126,8 @@ private:
     // Decode attention: [token][head][part][hd | max | sum]; TONA_METAL_ATTN_GROUP (backend/metal/pass.h)
     Buf attn_part_;
     bool attn_group_ = true;
-    bool prefill_tiled_ = true;  // TONA_METAL_PREFILL_TILED (backend/metal/pass.h)
+    bool prefill_tiled_ = true;   // TONA_METAL_PREFILL_TILED (backend/metal/pass.h)
+    bool moe_group_fast_ = true;  // TONA_METAL_MOE_GROUP_FAST (parallel simdgroup prefix scan)
     uint32_t parts_cap_ = 0;
     std::vector<int> feat_idx_;  // DFlash feature slot per target layer (-1: not tapped)
     uint32_t n_feat_ = 0;

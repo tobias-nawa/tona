@@ -34,6 +34,9 @@ inline bool prefill_tiled_from_env() { return env::integer("TONA_METAL_PREFILL_T
 // TONA_METAL_FAST_ROLLBACK=0: copy recurrent live<->backup buffers with blit encoders instead of split-buffer
 // read/write + pointer swap (for 100 % bit-exact A/B)
 inline bool fast_rollback_from_env() { return env::integer("TONA_METAL_FAST_ROLLBACK", 1) != 0; }
+// TONA_METAL_MOE_GROUP_FAST=0: use serial e==0 prefix sum in moe_group instead of parallel simdgroup scan (bit-exact
+// A/B)
+inline bool moe_group_fast_from_env() { return env::integer("TONA_METAL_MOE_GROUP_FAST", 1) != 0; }
 // TONA_METAL_BATCH_MULTI=0: run forward_multi slots one after the other instead of sharing one batched verify pass
 // across all active slots (sum(n[i]) <= BMAX, #5); for A/B and bit-exact checks
 inline bool batch_multi_from_env() { return env::integer("TONA_METAL_BATCH_MULTI", 1) != 0; }

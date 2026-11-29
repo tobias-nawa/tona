@@ -42,6 +42,7 @@ Pass::Pass(Device& dev, Weights& w, const Qwen35MoeModel& m, int64_t max_ctx, in
     R_ = per_token(d), xn_ = per_token(d), y_ = per_token(d);
     qkv_ = per_token(ch), z_ = per_token(vd), alpha_ = per_token(h.dn_v_heads), beta_ = per_token(h.dn_v_heads);
     conv_ = per_token(ch), o_ = per_token(std::max(vd, nq)), qfull_ = per_token(2 * nq);
+    moe_group_fast_ = moe_group_fast_from_env();
     k_tmp_ = dev.floats((uint64_t)BMAX * h.n_head_kv * h.head_dim);
     v_tmp_ = dev.floats((uint64_t)BMAX * h.n_head_kv * h.head_dim);
     rlogits_ = per_token(h.n_expert), ids_ = per_token(used), ew_ = per_token(used);
@@ -335,8 +336,8 @@ void Pass::moe(Dispatch& d, const MoeWeights& w, int nb) {
     part(d, "experts");
     const bool grouped = gemm_ || nb > 1;  // a single token has one slot per expert
     if (grouped)
-        d.run("moe_group", {ids_, goff_, perm_, glist_}, GroupParams{n_expert, slots, gemm_ ? 0u : mvc_.mvg_split},
-              n1(1), n1(1024));
+        d.run(moe_group_fast_ ? "moe_group_fast" : "moe_group", {ids_, goff_, perm_, glist_},
+              GroupParams{n_expert, slots, gemm_ ? 0u : mvc_.mvg_split}, n1(1), n1(1024));
     const Groups g{goff_, perm_, glist_};
     const MvConfig c = mv_config();
     mv_experts(d, c, w_.mat(w.gate_exps), xn_, g_, {{slots, ids_, h_.d, used, grouped, {}}, g});

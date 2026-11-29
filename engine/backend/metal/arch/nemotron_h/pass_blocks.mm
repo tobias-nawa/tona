@@ -164,8 +164,8 @@ void Pass::experts(Dispatch& d, const NemotronLayer& L, int nb) {
     const uint32_t used = L.n_used, slots = used * nb, lat = h_.latent;
     const bool grouped = gemm_ || nb > 1;  // a single token has one slot per expert
     if (grouped)
-        d.run("moe_group", {ids_, goff_, perm_, glist_}, GroupParams{L.n_expert, slots, gemm_ ? 0u : mvc_.mvg_split},
-              n1(1), n1(1024));
+        d.run(moe_group_fast_ ? "moe_group_fast" : "moe_group", {ids_, goff_, perm_, glist_},
+              GroupParams{L.n_expert, slots, gemm_ ? 0u : mvc_.mvg_split}, n1(1), n1(1024));
     const Groups g{goff_, perm_, glist_};
     MvConfig c = mv_config();
     c.n_used = used;
