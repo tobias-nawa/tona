@@ -180,10 +180,11 @@ void test_edits_weaken_gradually() {
     EXPECT(found[0] >= trials * 95 / 100 && found[1] >= trials * 8 / 10);
 }
 
+// Gate tokens sit above the stand-in vocabulary (5000), so a drawn token never switches a gate by chance
 void test_gates_switch_the_mark_off() {
     wm::GateTables gates;
-    gates.think_open = 900, gates.think_end = 901, gates.call_open = 902, gates.call_end = 903;
-    gates.tick_pieces = {{910, "```"}, {911, "``"}, {912, "`"}, {913, "```python"}};
+    gates.think_open = 7000, gates.think_end = 7001, gates.call_open = 7002, gates.call_end = 7003;
+    gates.tick_pieces = {{7010, "```"}, {7011, "``"}, {7012, "`"}, {7013, "```python"}};
     std::mt19937_64 rng(6);
     // Prose, then each gated span of 300 tokens drawn without the mark, then prose again
     const auto span = [&](int32_t open, int32_t close, size_t n) {
@@ -192,8 +193,8 @@ void test_gates_switch_the_mark_off() {
         v.push_back(close);
         return v;
     };
-    const std::vector<std::vector<int32_t>> spans = {span(900, 901, 300), span(902, 903, 300), span(910, 910, 300),
-                                                     span(913, 910, 300), span(911, 912, 0)};
+    const std::vector<std::vector<int32_t>> spans = {span(7000, 7001, 300), span(7002, 7003, 300),
+                                                     span(7010, 7010, 300), span(7013, 7010, 300), span(7011, 7012, 0)};
     for (size_t k = 0; k < 4; k++) {
         std::vector<int32_t> text = generate(rng, 200, true, gates);
         const size_t before = wm::detect(text, gates).scored;
@@ -204,7 +205,7 @@ void test_gates_switch_the_mark_off() {
     }
     // "``" then "`" is a fence too
     std::vector<int32_t> text = generate(rng, 100, true, gates);
-    for (const int32_t t : {911, 912}) text.push_back(t);
+    for (const int32_t t : {7011, 7012}) text.push_back(t);
     for (int i = 0; i < 100; i++) text.push_back((int32_t)(rng() % 5000));
     const size_t scored = wm::detect(text, gates).scored;
     EXPECT(scored <= 100 + 2 + wm::kContext + 1);
