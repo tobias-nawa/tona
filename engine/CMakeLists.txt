@@ -210,14 +210,26 @@ add_test(NAME draft_calib COMMAND test_draft_calib)
 # Tests with the pinned model (tools/get_model.py coder-iq1_m), if present
 set(TONA_MODEL ${CMAKE_CURRENT_SOURCE_DIR}/../work/models/coder-iq1_m/Qwen3.8-Flash-Next-GSQ-RCO-IQ1_M-00001-of-00002.gguf
     CACHE FILEPATH "Part 1 of the model for tests")
+# Vision input (images in the API, the tower of the mmproj file): host code, no GPU, no architecture identifiers
+add_library(tona_vision vision/sha256.cpp vision/image_decode.cpp vision/mmproj.cpp vision/preprocess.cpp vision/image_tokens.cpp vision/encoder_ref.cpp)
+target_include_directories(tona_vision PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(tona_vision PUBLIC tona_model OpenMP::OpenMP_CXX)
+tona_unit_test(vision_decode SOURCES tests/test_vision_decode.cpp LIBS tona_vision)
+tona_unit_test(vision_mmproj SOURCES tests/test_vision_mmproj.cpp LIBS tona_vision)
+tona_unit_test(vision_preprocess SOURCES tests/test_vision_preprocess.cpp LIBS tona_vision)
+tona_unit_test(vision_tokens SOURCES tests/test_vision_tokens.cpp LIBS tona_vision)
+tona_unit_test(vision_encoder SOURCES tests/test_vision_encoder.cpp LIBS tona_vision)
 add_library(tona_chat_lib server/chat.cpp server/chat_format.cpp server/chat_qwen3_render.cpp server/chat_qwen3_parser.cpp server/chat_nemotron_render.cpp server/api.cpp
-    server/api_anthropic.cpp server/api_openai.cpp)
+    server/api_anthropic.cpp server/api_openai.cpp server/api_image.cpp server/prompt_images.cpp)
+target_link_libraries(tona_chat_lib PUBLIC tona_vision)
 target_include_directories(tona_chat_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 # Fuzz entry (scripts/fuzz.sh builds the fuzzer with clang): an object target only, so the gates see the file
 add_library(tona_fuzz_api OBJECT EXCLUDE_FROM_ALL tests/fuzz/fuzz_api.cpp)
 target_link_libraries(tona_fuzz_api PRIVATE tona_chat_lib)
 add_library(tona_fuzz_gguf OBJECT EXCLUDE_FROM_ALL tests/fuzz/fuzz_gguf.cpp)
 target_link_libraries(tona_fuzz_gguf PRIVATE tona_model)
+add_library(tona_fuzz_image OBJECT EXCLUDE_FROM_ALL tests/fuzz/fuzz_image.cpp)
+target_link_libraries(tona_fuzz_image PRIVATE tona_vision)
 add_executable(tona-chat tools/tona_chat.cpp)
 target_link_libraries(tona-chat PRIVATE tona_chat_lib tona_model)
 add_executable(test_chat tests/test_chat.cpp)
@@ -228,6 +240,7 @@ tona_unit_test(mtp_scorer SOURCES tests/test_mtp_scorer.cpp backend/mtp_scorer.c
 tona_unit_test(api_anthropic SOURCES tests/test_api_anthropic.cpp LIBS tona_chat_lib)
 tona_unit_test(api_openai SOURCES tests/test_api_openai.cpp LIBS tona_chat_lib)
 tona_unit_test(api_common SOURCES tests/test_api_common.cpp LIBS tona_chat_lib)
+tona_unit_test(api_images SOURCES tests/test_api_images.cpp LIBS tona_chat_lib)
 if(NOT MSVC)  # HIP megakernel wait_clock.h uses GCC/Clang __ATOMIC_* builtins
     tona_unit_test(wait_clock SOURCES tests/test_wait_clock.cpp)
     tona_unit_test(evict_counter SOURCES tests/test_evict_counter.cpp)

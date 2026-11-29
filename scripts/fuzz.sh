@@ -1,6 +1,6 @@
 #!/bin/bash
 # Fuzzing of the server inputs (API parsing, chat rendering, output parser), the GGUF loader and the update signature and manifest parsers with libFuzzer, ASan and UBSan.
-# Usage: scripts/fuzz.sh [seconds per target, default 300] [target...]   (targets: api gguf minisig; default all)
+# Usage: scripts/fuzz.sh [seconds per target, default 300] [target...]   (targets: api gguf minisig image; default all)
 # Every target has its own folder $FUZZ_OUT/<target>/ (default work/fuzz) with the fuzzer, its corpus and its findings,
 # so two runs of different targets never share a file. The compiler is the ROCm toolchain's clang++, or FUZZ_CXX
 # (CI: the clang of the distribution). All targets run; the exit code is 1 when any of them found a crash, a leak, a
@@ -29,7 +29,8 @@ fuzz() {
         -artifact_prefix="$dir/findings/" -print_final_stats=1 "$dir/corpus" || status=1
 }
 
-fuzz api engine/server/{api,api_anthropic,api_openai,chat,chat_format,chat_qwen3_render,chat_qwen3_parser,chat_nemotron_render}.cpp
+fuzz api engine/server/{api,api_anthropic,api_openai,api_image,chat,chat_format,chat_qwen3_render,chat_qwen3_parser,chat_nemotron_render}.cpp engine/vision/{image_decode,sha256}.cpp
 fuzz gguf engine/model/{gguf,quant,quant_tile}.cpp
 fuzz minisig engine/update/{crypto,minisig,manifest,url}.cpp -lcrypto
+fuzz image engine/vision/{image_decode,sha256}.cpp
 exit "$status"

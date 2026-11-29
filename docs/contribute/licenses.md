@@ -45,6 +45,7 @@ package or repository declares (PyPI metadata, GitHub licence field), read on 20
 |---|---|---|
 | FTXUI (`ftxui`, `LICENSE-ftxui`) | FetchContent in `installer/setup.cmake` | MIT |
 | cpp-httplib (`LICENSE-httplib`), nlohmann/json (`LICENSE-nlohmann-json`), llama.cpp / ggml (`LICENSE-ggml`) | vendored in `engine/third_party/` | MIT |
+| stb_image (`stb_image.h`, `LICENSE-stb`) | vendored in `engine/third_party/`, v2.34 at commit `6b5799bae8a1fe3792691ef4b72ae26434c3e799` | MIT or public domain (the file offers both) |
 | rocm, rocm-profiler, rocm-sdk-core, rocm-sdk-devel, rocm-sdk-device-gfx1200, rocm-sdk-libraries | `toolchain/rocm-10.1.lock` (AMD wheels) | many open-source licences per component; texts in `LICENSES.txt` next to the libraries (not read per package) |
 | pre-commit, cfgv, identify, nodeenv, platformdirs, python-discovery, virtualenv, filelock, pyyaml | `tools/gates/requirements.txt` | MIT (nodeenv: BSD) |
 | distlib | same | PSF-2.0 |
