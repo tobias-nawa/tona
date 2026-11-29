@@ -13,10 +13,21 @@
 #include <unordered_map>
 
 #include "backend/cuda/device.h"
+#include "backend/cuda/kernels/gemm_rows.h"
 
 namespace tona::cuda {
 
 constexpr int kLtWsSlices = 4;
+
+// A prompt cut at another token must leave the same state (docs/use/prompt-cache.md), so a row must be summed in the
+// same order whatever M is. cuBLASLt breaks that in two ways (measured with the cut check of tona-check,
+// research/measurements/2026-11-29-cuda-spark-unified.md), and the plan avoids both:
+//  - the heuristic picks another tiling for every M: shapes below kLtCanonM reuse the algorithm chosen for M =
+//  kLtCanonM;
+//  - thin shapes (N <= 64, DeltaNet beta and alpha) change their sum order with M even with one algorithm: they run
+//    a kernel with one fixed order (kernels/gemm_rows.h).
+// TONA_CUDA_LT_CANON=0 gives every shape its own heuristic choice again.
+constexpr int kLtCanonM = 2048;
 
 struct LtAlgo {
     uint64_t data[8];
@@ -110,6 +121,9 @@ public:
         if (!handle_) throw std::runtime_error("CUDA backend: libcublasLt is not available");
         if (sh.m <= 0 || sh.n <= 0 || sh.k <= 0) return;
 
+        if (canon_ && !sh.fp16_acc && kern::launch_gemm_rows_nt({a, b, static_cast<float*>(c), sh.m, sh.n, sh.k}, st))
+            return;
+
         const bool sliced = (sh.ws_slice >= 0 && sh.ws_slice < kLtWsSlices);
         const size_t slice_b = ws_.bytes() / kLtWsSlices;
         void* ws_ptr = sliced ? (ws_.as<uint8_t>() + static_cast<size_t>(sh.ws_slice) * slice_b) : ws_.raw();
@@ -139,7 +153,6 @@ private:
         constexpr int kOpT = 1;
         constexpr int kAttrTransA = 3;
         constexpr int kAttrTransB = 4;
-        constexpr int kPrefMaxWs = 1;
         const bool fp16_acc = (key.flags & 1) != 0;
         const cudaDataType_t c_type = fp16_acc ? CUDA_R_16F : CUDA_R_32F;
         const cudaDataType_t scale_type = fp16_acc ? CUDA_R_16F : CUDA_R_32F;
@@ -158,22 +171,35 @@ private:
         check_lt(layout_create_(&pl.lc, c_type, static_cast<uint64_t>(key.n), static_cast<uint64_t>(key.m), key.n),
                  "layout C");
 
-        void* pref = nullptr;
-        check_lt(pref_create_(&pref), "pref_create");
-        check_lt(pref_set_(pref, kPrefMaxWs, &max_ws, sizeof(max_ws)), "pref_set ws");
-        LtHeuristic heur{};
-        int found = 0;
-        const int st_h = get_heur_(handle_, pl.desc, pl.la, pl.lb, pl.lc, pl.lc, pref, 1, &heur, &found);
-        pref_destroy_(pref);
-        if (st_h != 0 || found == 0) {
+        if (!pick_algo(pl, key, max_ws)) {
             layout_destroy_(pl.la);
             layout_destroy_(pl.lb);
             layout_destroy_(pl.lc);
             desc_destroy_(pl.desc);
             throw std::runtime_error("CUDA cuBLASLt: no heuristic algorithm found");
         }
-        pl.algo = heur.algo;
         return cache_.emplace(key, pl).first->second;
+    }
+
+    // One algorithm per plan: the one of M = kLtCanonM when M is below it and the algorithm fits, else the heuristic's
+    bool pick_algo(LtPlan& pl, const LtShapeKey& key, size_t max_ws) {
+        void* pref = nullptr;
+        constexpr int kPrefMaxWs = 1;
+        check_lt(pref_create_(&pref), "pref_create");
+        check_lt(pref_set_(pref, kPrefMaxWs, &max_ws, sizeof(max_ws)), "pref_set ws");
+        LtHeuristic heur{};
+        int found = 0;
+        const int rc = get_heur_(handle_, pl.desc, pl.la, pl.lb, pl.lc, pl.lc, pref, 1, &heur, &found);
+        pref_destroy_(pref);
+        if (rc != 0 || found == 0) return false;
+        pl.algo = heur.algo;
+        if (!canon_ || !check_ || key.m >= kLtCanonM) return true;
+        const LtAlgo canon = get_plan({kLtCanonM, key.n, key.k, key.flags}, max_ws).algo;
+        LtHeuristic res{};
+        if (check_(handle_, pl.desc, pl.la, pl.lb, pl.lc, pl.lc, &canon, &res) == 0 && res.state == 0 &&
+            res.workspace_size <= max_ws)
+            pl.algo = canon;
+        return true;
     }
 
     static void check_lt(int rc, const char* what) {
@@ -193,12 +219,14 @@ private:
         pref_destroy_ = reinterpret_cast<decltype(pref_destroy_)>(dlsym(lib_, "cublasLtMatmulPreferenceDestroy"));
         pref_set_ = reinterpret_cast<decltype(pref_set_)>(dlsym(lib_, "cublasLtMatmulPreferenceSetAttribute"));
         get_heur_ = reinterpret_cast<decltype(get_heur_)>(dlsym(lib_, "cublasLtMatmulAlgoGetHeuristic"));
+        check_ = reinterpret_cast<decltype(check_)>(dlsym(lib_, "cublasLtMatmulAlgoCheck"));
         matmul_ = reinterpret_cast<decltype(matmul_)>(dlsym(lib_, "cublasLtMatmul"));
     }
 
     void* lib_ = nullptr;
     void* handle_ = nullptr;
     DevBuf ws_;
+    bool canon_ = env::integer("TONA_CUDA_LT_CANON", 1) != 0;
     std::unordered_map<LtShapeKey, LtPlan, LtShapeHash> cache_;
 
     int (*create_)(void**) = nullptr;
@@ -212,6 +240,7 @@ private:
     int (*pref_destroy_)(void*) = nullptr;
     int (*pref_set_)(void*, int, const void*, size_t) = nullptr;
     int (*get_heur_)(void*, void*, void*, void*, void*, void*, void*, int, LtHeuristic*, int*) = nullptr;
+    int (*check_)(void*, void*, void*, void*, void*, void*, const LtAlgo*, LtHeuristic*) = nullptr;
     int (*matmul_)(void*, void*, const void*, const void*, void*, const void*, void*, const void*, const void*, void*,
                    void*, void*, const LtAlgo*, void*, size_t, cudaStream_t) = nullptr;
 };

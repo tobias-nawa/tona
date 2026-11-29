@@ -41,3 +41,11 @@ set_target_properties(tona_backend_cuda PROPERTIES
     CUDA_SEPARABLE_COMPILATION OFF)
 target_compile_options(tona_backend_cuda PRIVATE
     $<$<COMPILE_LANGUAGE:CUDA>:-O3;-Xcompiler=-Wall,-Wextra,-fPIC>)
+
+# GPU test (not in the unit label: needs a device): rows of the thin GEMM are independent of M
+add_executable(test_cuda_gemm_rows tests/test_gemm_rows.cu)
+target_include_directories(test_cuda_gemm_rows PRIVATE ${PROJECT_SOURCE_DIR})
+set_target_properties(test_cuda_gemm_rows PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+target_link_libraries(test_cuda_gemm_rows PRIVATE CUDA::cudart)
+add_test(NAME cuda_gemm_rows COMMAND test_cuda_gemm_rows)
+set_tests_properties(cuda_gemm_rows PROPERTIES LABELS gpu)
