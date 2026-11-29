@@ -109,6 +109,67 @@ void NhPrefillEngine::build_buckets(int moe_idx, int n_tok, NhOffloadEngine* off
     }
 }
 
+void NhPrefillEngine::run_one_expert_slice(const NhDevMoe& dm, const ExpJob& job, int s_idx, size_t max_slice_a) {
+    const int lat = static_cast<int>(h_.latent ? h_.latent : h_.d);
+    const int eff = static_cast<int>(dm.expert_ff);
+    const ExpBucket& bk = buckets_[job.exp];
+    const int nt = static_cast<int>(bk.toks.size());
+    cudaStream_t wst = moe_streams_[s_idx].get();
+    __half* w_s = m_.w_f16 + static_cast<size_t>(s_idx) * static_cast<size_t>(eff) * lat;
+    __half* a_s = m_.a_f16 + static_cast<size_t>(s_idx) * max_slice_a;
+    float* y_s = m_.y0 + static_cast<size_t>(s_idx) * max_slice_a;
+    const int32_t* tidx = m_.all_idx + bk.offset;
+    const float* tw = m_.all_w + bk.offset;
+    kern::k_moe_gather_f16<<<dim3((lat + 255) / 256, nt), 256, 0, wst>>>(m_.xl16, tidx, a_s, lat, nt);
+    const __half* uw16 = (dm.up_exps.type == 1) ? reinterpret_cast<const __half*>(job.ep.u) : w_s;
+    if (dm.up_exps.type != 1) {
+        kern::launch_dequant_to_f16({dm.up_exps.type, job.ep.u, w_s, dm.up_exps.row_bytes, eff, lat}, wst);
+    }
+    lt_.gemm_nt_stream(a_s, uw16, y_s, {nt, eff, lat, false}, s_idx, wst);
+    kern::k_relu_sq_to_f16<<<(nt * eff + 255) / 256, 256, 0, wst>>>(y_s, a_s, nt * eff);
+    const __half* dw16 = (dm.down_exps.type == 1) ? reinterpret_cast<const __half*>(job.ep.d) : w_s;
+    if (dm.down_exps.type != 1) {
+        kern::launch_dequant_to_f16({dm.down_exps.type, job.ep.d, w_s, dm.down_exps.row_bytes, lat, eff}, wst);
+    }
+    lt_.gemm_nt_stream(a_s, dw16, y_s, {nt, lat, eff, false}, s_idx, wst);
+    kern::k_moe_scatter_add_atomic<<<dim3((lat + 255) / 256, nt), 256, 0, wst>>>(y_s, tidx, tw, m_.moe_acc, lat, nt);
+}
+
+void NhPrefillEngine::run_experts_parallel(const NhDevMoe& dm, const std::vector<ExpJob>& jobs, cudaStream_t st) {
+    const int lat = static_cast<int>(h_.latent ? h_.latent : h_.d);
+    const int eff = static_cast<int>(dm.expert_ff);
+    const size_t exp_w_elems = static_cast<size_t>(eff) * lat;
+    const size_t stride_dim = static_cast<size_t>(std::max(lat, eff));
+    const size_t slice_cap = std::min(a_f16_elems_, y0_elems_) / kLtWsSlices;
+    const int max_slice_nt = static_cast<int>(slice_cap / stride_dim);
+    const bool use_par =
+        !fp16_acc_ && jobs.size() >= 4 && (exp_w_elems * kLtWsSlices <= w_f16_elems_) && max_slice_nt >= 64;
+    if (!use_par) {
+        for (const ExpJob& job : jobs) run_one_expert(dm, job.ep, buckets_[job.exp], st);
+        return;
+    }
+    const size_t max_slice_a = static_cast<size_t>(max_slice_nt) * stride_dim;
+    for (const ExpJob& job : jobs) {
+        if (static_cast<int>(buckets_[job.exp].toks.size()) > max_slice_nt) {
+            run_one_expert(dm, job.ep, buckets_[job.exp], st);
+        }
+    }
+    cuda_check(cudaEventRecord(ev_moe_start_, st), "nh pf moe start");
+    for (int s_idx = 0; s_idx < kLtWsSlices; ++s_idx) {
+        cuda_check(cudaStreamWaitEvent(moe_streams_[s_idx].get(), ev_moe_start_, 0), "nh pf moe wait start");
+    }
+    size_t par_idx = 0;
+    for (const ExpJob& job : jobs) {
+        const int nt = static_cast<int>(buckets_[job.exp].toks.size());
+        if (nt <= 0 || nt > max_slice_nt) continue;
+        run_one_expert_slice(dm, job, static_cast<int>((par_idx++) % kLtWsSlices), max_slice_a);
+    }
+    for (int s_idx = 0; s_idx < kLtWsSlices; ++s_idx) {
+        cuda_check(cudaEventRecord(ev_moe_done_[s_idx], moe_streams_[s_idx].get()), "nh pf moe done");
+        cuda_check(cudaStreamWaitEvent(st, ev_moe_done_[s_idx], 0), "nh pf moe join");
+    }
+}
+
 void NhPrefillEngine::run_moe_layer(uint32_t l, int n_tok, NhOffloadEngine* offload, cudaStream_t st) {
     const NhDevLayer& dl = w_.layers()[l];
     const NhDevMoe& dm = dl.moe;
@@ -149,11 +210,14 @@ void NhPrefillEngine::run_moe_layer(uint32_t l, int n_tok, NhOffloadEngine* offl
     if (!host_exps.empty()) {
         enqueue_host_batch(he, host_exps, 0, std::min<size_t>(kNhStageBatch, host_exps.size()), 0);
     }
+    std::vector<ExpJob> jobs;
+    jobs.reserve(vram_exps.size());
     for (const auto& [e, slot] : vram_exps) {
-        const ExpPtrs ep{dm.up_exps.ptr() + static_cast<int64_t>(slot) * dm.up_exps.exp_bytes,
-                         dm.down_exps.ptr() + static_cast<int64_t>(slot) * dm.down_exps.exp_bytes};
-        run_one_expert(dm, ep, buckets_[e], st);
+        jobs.push_back({e,
+                        {dm.up_exps.ptr() + static_cast<int64_t>(slot) * dm.up_exps.exp_bytes,
+                         dm.down_exps.ptr() + static_cast<int64_t>(slot) * dm.down_exps.exp_bytes}});
     }
+    run_experts_parallel(dm, jobs, st);
     for (size_t base = 0; base < host_exps.size(); base += kNhStageBatch) {
         const int cur = static_cast<int>((base / kNhStageBatch) & 1);
         const int nxt = cur ^ 1;
@@ -168,10 +232,12 @@ void NhPrefillEngine::run_moe_layer(uint32_t l, int n_tok, NhOffloadEngine* offl
         }
         cuda_check(cudaStreamWaitEvent(st, ev_stage_[cur], 0), "nh pf wait stage");
         const uint8_t* raw = m_.stage_raw[cur];
+        jobs.clear();
         for (size_t i = 0; i < cnt; ++i) {
             const uint8_t* ep_base = raw + i * stage_exp_stride_;
-            run_one_expert(dm, {ep_base, ep_base + stage_down_off_}, buckets_[host_exps[base + i]], st);
+            jobs.push_back({host_exps[base + i], {ep_base, ep_base + stage_down_off_}});
         }
+        run_experts_parallel(dm, jobs, st);
         cuda_check(cudaEventRecord(ev_free_[cur], st), "nh pf ev_free");
     }
 

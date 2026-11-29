@@ -52,6 +52,8 @@ void NhPrefillEngine::bind_workspace(uint8_t* base, size_t cap) {
     m_.R = c.take<float>(T * d);
     m_.xn = c.take<float>(T * d);
     m_.xn16 = c.take<__half>(T * d);
+    w_f16_elems_ = max_w;
+    a_f16_elems_ = T * max_in;
     m_.w_f16 = c.take<__half>(max_w);
     m_.a_f16 = c.take<__half>(T * max_in);
     const size_t ph_off = c.off;
@@ -78,7 +80,8 @@ void NhPrefillEngine::bind_workspace(uint8_t* base, size_t cap) {
     m_.xl16 = c.take<__half>(T * lat);
     m_.moe_acc = c.take<int64_t>(T * lat);
     m_.y_lat = c.take<float>(T * lat);
-    m_.y0 = c.take<float>(std::max(T * moe_out, size_t{32} * 4096));
+    y0_elems_ = std::max(T * moe_out, size_t{32} * 4096);
+    m_.y0 = c.take<float>(y0_elems_);
     m_.router = c.take<float>(T * h_.n_expert_max);
     m_.exp_ids = c.take<int>(T * max_nu);
     m_.exp_w = c.take<float>(T * max_nu);
@@ -132,6 +135,10 @@ NhPrefillEngine::NhPrefillEngine(const NemotronHMoeModel& m, const NhWeights& w,
     h_all_idx_.alloc(max_nu * sizeof(int32_t));
     h_all_w_.alloc(max_nu * sizeof(float));
     buckets_.resize(h_.n_expert_max);
+    cuda_check(cudaEventCreateWithFlags(&ev_moe_start_, cudaEventDisableTiming), "nh pf ev_moe_start");
+    for (int i = 0; i < kLtWsSlices; ++i) {
+        cuda_check(cudaEventCreateWithFlags(&ev_moe_done_[i], cudaEventDisableTiming), "nh pf ev_moe_done");
+    }
     for (int i = 0; i < 2; ++i) {
         cuda_check(cudaEventCreateWithFlags(&ev_stage_[i], cudaEventDisableTiming), "nh pf ev_stage");
         cuda_check(cudaEventCreateWithFlags(&ev_free_[i], cudaEventDisableTiming), "nh pf ev_free");
@@ -141,6 +148,11 @@ NhPrefillEngine::NhPrefillEngine(const NemotronHMoeModel& m, const NhWeights& w,
 
 NhPrefillEngine::~NhPrefillEngine() {
     (void)cudaStreamSynchronize(copy_stream_.get());
+    for (int i = 0; i < kLtWsSlices; ++i) {
+        (void)cudaStreamSynchronize(moe_streams_[i].get());
+        if (ev_moe_done_[i]) cudaEventDestroy(ev_moe_done_[i]);
+    }
+    if (ev_moe_start_) cudaEventDestroy(ev_moe_start_);
     for (int i = 0; i < 2; ++i) {
         if (ev_stage_[i]) cudaEventDestroy(ev_stage_[i]);
         if (ev_free_[i]) cudaEventDestroy(ev_free_[i]);
@@ -183,7 +195,12 @@ void NhPrefillEngine::run_mamba_layer(NhSeqState& seq, uint32_t l, uint32_t m_id
                            static_cast<int>(md.conv),
                            n_tok,
                            sm.in_scale};
-    kern::k_mamba_conv_silu<<<(conv_dim + 255) / 256, 256, 0, st>>>(ca);
+    if (n_tok >= 32) {
+        kern::k_mamba_conv_silu_batch<<<dim3((conv_dim + 255) / 256, n_tok), 256, 0, st>>>(ca);
+        kern::k_mamba_conv_save_state<<<(conv_dim + 255) / 256, 256, 0, st>>>(ca);
+    } else {
+        kern::k_mamba_conv_silu<<<(conv_dim + 255) / 256, 256, 0, st>>>(ca);
+    }
 
     kern::MambaScanArgs sa{m_.conv_out,
                            m_.zxbcdt,

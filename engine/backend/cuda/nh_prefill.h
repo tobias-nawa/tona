@@ -83,7 +83,13 @@ private:
     void gemm_mat(const DevMat& mat, const __half* x_f16, float* y_f32, int m_tok, cudaStream_t st);
     void run_mamba_layer(NhSeqState& seq, uint32_t l, uint32_t m_idx, int n_tok, cudaStream_t st);
     void run_attn_layer(NhSeqState& seq, uint32_t l, uint32_t a_idx, int n_tok, int64_t pos0, cudaStream_t st);
+    struct ExpJob {
+        int exp = 0;
+        ExpPtrs ep{};
+    };
     void run_one_expert(const NhDevMoe& dm, const ExpPtrs& ep, const ExpBucket& bk, cudaStream_t st);
+    void run_one_expert_slice(const NhDevMoe& dm, const ExpJob& job, int s_idx, size_t max_slice_a);
+    void run_experts_parallel(const NhDevMoe& dm, const std::vector<ExpJob>& jobs, cudaStream_t st);
     void enqueue_host_batch(const NhHostMoeExps& he, const std::vector<int>& host_exps, size_t start, size_t cnt,
                             int buf_idx);
     void build_buckets(int moe_idx, int n_tok, NhOffloadEngine* offload, std::vector<std::pair<int, int>>& vram_exps,
@@ -108,8 +114,14 @@ private:
     size_t stage_down_off_ = 0;
     PinnedBuf h_exp_ids_, h_exp_w_, h_all_idx_, h_all_w_;
     CudaStream copy_stream_;
+    CudaStream moe_streams_[kLtWsSlices];
+    cudaEvent_t ev_moe_start_ = nullptr;
+    cudaEvent_t ev_moe_done_[kLtWsSlices] = {};
     cudaEvent_t ev_stage_[2] = {nullptr, nullptr};
     cudaEvent_t ev_free_[2] = {nullptr, nullptr};
+    size_t w_f16_elems_ = 0;
+    size_t a_f16_elems_ = 0;
+    size_t y0_elems_ = 0;
     std::vector<ExpBucket> buckets_;
     size_t alloc_bytes_ = 0;
 };

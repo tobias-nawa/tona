@@ -9,8 +9,9 @@
 #include <cstdint>
 
 #include "backend/cuda/kernels/attn.h"
-#include "backend/cuda/kernels/flash_attn_tc.h"
+#include "backend/cuda/kernels/dequant_q8.h"
 #include "backend/cuda/kernels/moe_ops.h"
+#include "backend/cuda/kernels/nh_fattn_128.h"
 #include "backend/cuda/kernels/ops.h"
 
 namespace tona::cuda::kern {
@@ -42,47 +43,119 @@ struct SigmoidRouterArgs {
     float scale;
 };
 
-// Bit-exact sigmoid + bias top-k routing matching backend/route_policy.h (n_expert <= 512). Grid: (nb), block = 256.
+struct RouteCand {
+    float val;
+    int idx;
+    float score;
+};
+
+__device__ __forceinline__ bool nh_cand_better(const RouteCand& a, const RouteCand& b) {
+    constexpr int kNone = 1 << 30;
+    if (b.idx == kNone) return a.idx != kNone;
+    return a.idx != kNone && (a.val > b.val || (a.val == b.val && a.idx < b.idx));
+}
+
+template <int StartOff>
+__device__ __forceinline__ RouteCand nh_warp_best(RouteCand c) {
+#pragma unroll
+    for (int off = StartOff; off > 0; off >>= 1) {
+        RouteCand o{__shfl_xor_sync(0xFFFFFFFFu, c.val, off), __shfl_xor_sync(0xFFFFFFFFu, c.idx, off),
+                    __shfl_xor_sync(0xFFFFFFFFu, c.score, off)};
+        if (nh_cand_better(o, c)) c = o;
+    }
+    return c;
+}
+
+__device__ __forceinline__ RouteCand nh_block_best(RouteCand c, int warp, int lane, float* swv, int* swi, float* sws) {
+    c = nh_warp_best<16>(c);
+    if (lane == 0) swv[warp] = c.val, swi[warp] = c.idx, sws[warp] = c.score;
+    __syncthreads();
+    if (warp == 0) {
+        RouteCand g{(lane < 8) ? swv[lane] : -INFINITY, (lane < 8) ? swi[lane] : (1 << 30),
+                    (lane < 8) ? sws[lane] : 0.0f};
+        g = nh_warp_best<4>(g);
+        if (lane == 0) swi[0] = g.idx, sws[0] = g.score;
+    }
+    __syncthreads();
+    return {0.0f, swi[0], sws[0]};
+}
+
+__device__ __forceinline__ RouteCand nh_load_route_item(const float* row, const float* bias, int idx, int n_expert,
+                                                        int& has_nan) {
+    if (idx >= n_expert) return {-INFINITY, 1 << 30, 0.0f};
+    const float r = row[idx];
+    has_nan |= isnan(r) ? 1 : 0;
+    const float sc = nh_route_score(r);
+    return {nh_route_key(sc, bias ? bias[idx] : 0.0f), idx, sc};
+}
+
+// Bit-exact 256-thread (8-warp, <=2 items/thread) sigmoid + bias top-k routing (n_expert <= 512, n_used <= 32).
 static __global__ void k_router_sigmoid_topk(SigmoidRouterArgs a) {
     const int b = blockIdx.x;
     const int tid = threadIdx.x;
+    const int warp = tid >> 5;
+    const int lane = tid & 31;
     const float* row = a.logits + static_cast<int64_t>(b) * a.n_expert;
-    __shared__ float s_score[512];
-    __shared__ float s_key[512];
-    __shared__ uint8_t s_used[512];
-    __shared__ int s_has_nan;
-    if (tid == 0) s_has_nan = 0;
+
+    int has_nan = 0;
+    RouteCand c0 = nh_load_route_item(row, a.bias, tid, a.n_expert, has_nan);
+    RouteCand c1 = nh_load_route_item(row, a.bias, tid + 256, a.n_expert, has_nan);
+    __shared__ float s_wv[8], s_ws[8];
+    __shared__ int s_wi[8], s_nan;
+    if (tid == 0) s_nan = 0;
     __syncthreads();
-    for (int e = tid; e < a.n_expert; e += blockDim.x) {
-        const float r = row[e];
-        if (isnan(r)) atomicOr(&s_has_nan, 1);
-        const float sc = nh_route_score(r);
-        s_score[e] = sc;
-        s_key[e] = nh_route_key(sc, a.bias ? a.bias[e] : 0.0f);
-        s_used[e] = 0;
-    }
+    if (__any_sync(0xFFFFFFFFu, has_nan) && lane == 0) atomicOr(&s_nan, 1);
     __syncthreads();
-    if (tid != 0) return;
-    if (s_has_nan && a.nan_rows) atomicAdd(a.nan_rows, 1);
+    if (tid == 0 && s_nan && a.nan_rows) atomicAdd(a.nan_rows, 1);
+
     int* ids = a.out_ids + static_cast<int64_t>(b) * a.n_used;
     float* ws = a.out_w + static_cast<int64_t>(b) * a.n_used;
-    float sum = 0.0f;
+    float sum = 0.0f, my_sc = 0.0f;
     for (int k = 0; k < a.n_used; ++k) {
-        int best = -1;
-        float bv = -INFINITY;
-        for (int e = 0; e < a.n_expert; ++e) {
-            if (s_used[e]) continue;
-            const float kv = s_key[e];
-            if (best < 0 || kv > bv) {
-                bv = kv;
-                best = e;
-            }
+        const RouteCand c = nh_cand_better(c1, c0) ? c1 : c0;
+        const RouteCand best = nh_block_best(c, warp, lane, s_wv, s_wi, s_ws);
+        if (best.idx == c0.idx) c0.idx = 1 << 30;
+        if (best.idx == c1.idx) c1.idx = 1 << 30;
+        if (warp == 0) {
+            sum += best.score;
+            if (lane == k) ids[k] = best.idx, my_sc = best.score;
         }
-        s_used[best] = 1;
-        ids[k] = best;
-        sum += s_score[best];
     }
-    for (int k = 0; k < a.n_used; ++k) ws[k] = nh_route_weight(s_score[ids[k]], sum, a.scale);
+    if (tid < a.n_used) ws[tid] = nh_route_weight(my_sc, sum, a.scale);
+}
+
+// Fused ReLU^2 + Q8_1 quantization (bit-exact with k_relu_sq + k_quantize_x_q8). Grid: ((subs+3)/4, n_rows), blk=128.
+static __global__ void k_relu_sq_q8(const float* __restrict__ in, float* __restrict__ act_out, int8_t* __restrict__ xq,
+                                    Q8Meta* __restrict__ meta, int k, int n_rows) {
+    const int subs = k >> 5;
+    const int sub = blockIdx.x * 4 + (threadIdx.x >> 5);
+    const int row = blockIdx.y;
+    const int lane = threadIdx.x & 31;
+    if (sub >= subs || row >= n_rows) return;
+    const int64_t base = static_cast<int64_t>(row) * k + sub * 32;
+    const float x = in[base + lane];
+    const float v = (x > 0.0f) ? (x * x) : 0.0f;
+    if (act_out) act_out[base + lane] = v;
+    q8_quant_warp_sub(v, lane, xq + base, meta + static_cast<int64_t>(row) * subs + sub);
+}
+
+// Atomic fixed-point scatter-add for concurrent multi-stream MoE prefill (bit-exact order-invariant int64).
+static __global__ void k_moe_scatter_add_atomic(const float* __restrict__ y_in, const int32_t* __restrict__ tok_idx,
+                                                const float* __restrict__ tok_w, int64_t* __restrict__ acc, int d,
+                                                int nt) {
+    const int col = blockIdx.x * blockDim.x + threadIdx.x;
+    const int t = blockIdx.y;
+    if (col >= d || t >= nt) return;
+    const int tok = tok_idx[t];
+    const float v = __fmul_rn(tok_w[t], y_in[static_cast<int64_t>(t) * d + col]);
+    atomicAdd(reinterpret_cast<unsigned long long*>(acc + static_cast<int64_t>(tok) * d + col),
+              static_cast<unsigned long long>(det_to_fix(v)));
+}
+
+static __global__ void k_add2_residual(float* __restrict__ dst, const float* __restrict__ a,
+                                       const float* __restrict__ b, int n) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) dst[i] += a[i] + b[i];
 }
 
 static __global__ void k_relu_sq(const float* __restrict__ in, float* __restrict__ out, int n) {
@@ -112,19 +185,17 @@ struct LatentCombineArgs {
 // Fixed-point int64_t combine of GPU + CPU experts in latent space (placement-invariant bit-identity). Grid: (nb), 256.
 static __global__ void k_latent_moe_combine(LatentCombineArgs a) {
     const int b = blockIdx.x;
-    const int tid = threadIdx.x;
+    const int i = blockIdx.y * blockDim.x + threadIdx.x;
+    if (i >= a.lat) return;
     const float* wb = a.exp_w + static_cast<int64_t>(b) * a.n_used;
     const int* tmap = a.tok_map ? (a.tok_map + static_cast<int64_t>(b) * a.n_used) : nullptr;
     const int64_t* cfix = a.cpu_fix ? (a.cpu_fix + static_cast<int64_t>(b) * a.lat) : nullptr;
-    float* yb = a.y_lat + static_cast<int64_t>(b) * a.lat;
-    for (int i = tid; i < a.lat; i += blockDim.x) {
-        int64_t acc = cfix ? cfix[i] : 0;
-        for (int k = 0; k < a.n_used; ++k) {
-            const int widx = tmap ? tmap[k] : (b * a.n_used + k);
-            if (widx >= 0) acc += det_to_fix(wb[k] * a.exp_down[static_cast<int64_t>(widx) * a.lat + i]);
-        }
-        yb[i] = det_from_fix(acc);
+    int64_t acc = cfix ? cfix[i] : 0;
+    for (int k = 0; k < a.n_used; ++k) {
+        const int widx = tmap ? tmap[k] : (b * a.n_used + k);
+        if (widx >= 0) acc += det_to_fix(wb[k] * a.exp_down[static_cast<int64_t>(widx) * a.lat + i]);
     }
+    a.y_lat[static_cast<int64_t>(b) * a.lat + i] = det_from_fix(acc);
 }
 
 struct KvStorePlainArgs {
@@ -290,199 +361,6 @@ static __global__ void k_gqa_plain_gen(AttnDecodeArgs a) {
     }
     const float inv = (l_sum > 0.0f) ? (1.0f / l_sum) : 0.0f;
     for (int i = lane; i < a.head_dim; i += 32) op[i] *= inv;
-}
-
-#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
-
-__device__ __forceinline__ int tc_swz128(int row, int col_half) { return (row << 7) | (col_half ^ ((row & 7) << 3)); }
-
-__device__ __forceinline__ void tc_load_q_128(const AttnPrefillArgs& a, int q_base, int qh, __half* s_q) {
-    constexpr float kScaleLog2 = 0.08838834764831845f * 1.4426950408889634f;  // 1/sqrt(128) * log2(e)
-    for (int idx = threadIdx.x; idx < 64 * 16; idx += 128) {
-        const int r = idx >> 4;
-        const int c8 = (idx & 15) << 3;
-        uint4 v{0, 0, 0, 0};
-        const int qi = q_base + r;
-        if (qi < a.n_tok) {
-            const float* qp = a.q + (static_cast<int64_t>(qi) * a.n_head + qh) * 128 + c8;
-            const float4 f0 = reinterpret_cast<const float4*>(qp)[0];
-            const float4 f1 = reinterpret_cast<const float4*>(qp)[1];
-            v.x = tc_pack_h2(f0.x * kScaleLog2, f0.y * kScaleLog2);
-            v.y = tc_pack_h2(f0.z * kScaleLog2, f0.w * kScaleLog2);
-            v.z = tc_pack_h2(f1.x * kScaleLog2, f1.y * kScaleLog2);
-            v.w = tc_pack_h2(f1.z * kScaleLog2, f1.w * kScaleLog2);
-        }
-        *reinterpret_cast<uint4*>(&s_q[tc_swz128(r, c8)]) = v;
-    }
-}
-
-__device__ __forceinline__ void tc_load_kv_128(const __half* kv, int kv_base, int cnt, int n_kv, int kvh,
-                                               __half* s_kv) {
-    for (int idx = threadIdx.x; idx < 32 * 16; idx += 128) {
-        const int r = idx >> 4;
-        const int c8 = (idx & 15) << 3;
-        uint4 v{0, 0, 0, 0};
-        if (r < cnt)
-            v = *reinterpret_cast<const uint4*>(kv + (static_cast<int64_t>(kv_base + r) * n_kv + kvh) * 128 + c8);
-        *reinterpret_cast<uint4*>(&s_kv[tc_swz128(r, c8)]) = v;
-    }
-}
-
-__device__ __forceinline__ void tc_softmax_pack_128(const float (&s)[4][4], float (&m_max)[2], float (&l_sum)[2],
-                                                    float (&o)[16][4], uint32_t (&p_frag)[2][4]) {
-    float mt0 = -INFINITY;
-    float mt1 = -INFINITY;
-#pragma unroll
-    for (int nt = 0; nt < 4; ++nt) {
-        mt0 = fmaxf(mt0, fmaxf(s[nt][0], s[nt][1]));
-        mt1 = fmaxf(mt1, fmaxf(s[nt][2], s[nt][3]));
-    }
-    mt0 = fmaxf(mt0, __shfl_xor_sync(0xFFFFFFFFu, mt0, 1));
-    mt0 = fmaxf(mt0, __shfl_xor_sync(0xFFFFFFFFu, mt0, 2));
-    mt1 = fmaxf(mt1, __shfl_xor_sync(0xFFFFFFFFu, mt1, 1));
-    mt1 = fmaxf(mt1, __shfl_xor_sync(0xFFFFFFFFu, mt1, 2));
-    const bool ok0 = (mt0 > -INFINITY);
-    const bool ok1 = (mt1 > -INFINITY);
-    if (ok0) {
-        const float nm0 = fmaxf(m_max[0], mt0);
-        const float al0 = (m_max[0] == -INFINITY) ? 0.0f : exp2f(m_max[0] - nm0);
-        m_max[0] = nm0;
-        l_sum[0] *= al0;
-        if (al0 != 1.0f) {
-#pragma unroll
-            for (int d = 0; d < 16; ++d) o[d][0] *= al0, o[d][1] *= al0;
-        }
-    }
-    if (ok1) {
-        const float nm1 = fmaxf(m_max[1], mt1);
-        const float al1 = (m_max[1] == -INFINITY) ? 0.0f : exp2f(m_max[1] - nm1);
-        m_max[1] = nm1;
-        l_sum[1] *= al1;
-        if (al1 != 1.0f) {
-#pragma unroll
-            for (int d = 0; d < 16; ++d) o[d][2] *= al1, o[d][3] *= al1;
-        }
-    }
-    float ps0 = 0.0f;
-    float ps1 = 0.0f;
-#pragma unroll
-    for (int nt = 0; nt < 4; ++nt) {
-        const float p0 = ok0 ? exp2f(s[nt][0] - m_max[0]) : 0.0f;
-        const float p1 = ok0 ? exp2f(s[nt][1] - m_max[0]) : 0.0f;
-        const float p2 = ok1 ? exp2f(s[nt][2] - m_max[1]) : 0.0f;
-        const float p3 = ok1 ? exp2f(s[nt][3] - m_max[1]) : 0.0f;
-        ps0 += p0 + p1;
-        ps1 += p2 + p3;
-        p_frag[nt >> 1][(nt & 1) << 1] = tc_pack_h2(p0, p1);
-        p_frag[nt >> 1][((nt & 1) << 1) + 1] = tc_pack_h2(p2, p3);
-    }
-    ps0 += __shfl_xor_sync(0xFFFFFFFFu, ps0, 1);
-    ps0 += __shfl_xor_sync(0xFFFFFFFFu, ps0, 2);
-    ps1 += __shfl_xor_sync(0xFFFFFFFFu, ps1, 1);
-    ps1 += __shfl_xor_sync(0xFFFFFFFFu, ps1, 2);
-    l_sum[0] += ps0;
-    l_sum[1] += ps1;
-}
-
-__device__ __forceinline__ void tc_qk_gemm_128(const __half* s_q, const __half* s_k, int warp, int lane,
-                                               float (&s)[4][4]) {
-#pragma unroll
-    for (int nt = 0; nt < 4; ++nt) s[nt][0] = s[nt][1] = s[nt][2] = s[nt][3] = 0.0f;
-    const int ar = warp * 16 + (lane & 15);
-    const int ac_off = (lane >> 4) << 3;
-    const int br_off = lane & 7;
-    const int bc_off = ((lane >> 3) & 1) << 3;
-#pragma unroll
-    for (int k = 0; k < 128; k += 16) {
-        uint32_t af[4];
-        tc_ldm_x4(af, tc_smem_u32(&s_q[tc_swz128(ar, k + ac_off)]));
-#pragma unroll
-        for (int nt = 0; nt < 4; ++nt) {
-            uint32_t bf[2];
-            tc_ldm_x2(bf, tc_smem_u32(&s_k[tc_swz128(nt * 8 + br_off, k + bc_off)]));
-            tc_mma_m16n8k16(s[nt], af, bf);
-        }
-    }
-}
-
-__device__ __forceinline__ void tc_pv_gemm_128(const uint32_t (&p_frag)[2][4], const __half* s_v, int lane,
-                                               float (&o)[16][4]) {
-    const int vr_off = lane & 15;
-#pragma unroll
-    for (int kt = 0; kt < 2; ++kt) {
-#pragma unroll
-        for (int dt = 0; dt < 16; ++dt) {
-            uint32_t bf[2];
-            tc_ldm_x2_trans(bf, tc_smem_u32(&s_v[tc_swz128(kt * 16 + vr_off, dt * 8)]));
-            tc_mma_m16n8k16(o[dt], p_frag[kt], bf);
-        }
-    }
-}
-
-__device__ __forceinline__ void tc_store_out_128(const AttnPrefillArgs& a, int q_base, int qh, int row0, int tid,
-                                                 const float (&l_sum)[2], const float (&o)[16][4]) {
-    const float inv0 = (l_sum[0] > 0.0f) ? (1.0f / l_sum[0]) : 0.0f;
-    const float inv1 = (l_sum[1] > 0.0f) ? (1.0f / l_sum[1]) : 0.0f;
-    const int r0 = q_base + row0;
-    const int r1 = r0 + 8;
-    float* op0 = (r0 < a.n_tok) ? (a.out + (static_cast<int64_t>(r0) * a.n_head + qh) * 128) : nullptr;
-    float* op1 = (r1 < a.n_tok) ? (a.out + (static_cast<int64_t>(r1) * a.n_head + qh) * 128) : nullptr;
-#pragma unroll
-    for (int dt = 0; dt < 16; ++dt) {
-        const int c = dt * 8 + tid * 2;
-        if (op0) op0[c] = o[dt][0] * inv0, op0[c + 1] = o[dt][1] * inv0;
-        if (op1) op1[c] = o[dt][2] * inv1, op1[c + 1] = o[dt][3] * inv1;
-    }
-}
-
-// Tensor-Core FlashAttention-2 (mma.sync.aligned.m16n8k16) for HD = 128 (24 KiB smem -> 4 blocks/SM on sm_120).
-static __global__ void __launch_bounds__(128, 4) k_gqa_prefill_tc_128(AttnPrefillArgs a) {
-    const int qh = blockIdx.x;
-    const int q_base = blockIdx.y * 64;
-    if (qh >= a.n_head || q_base >= a.n_tok) return;
-    const int kvh = qh / (a.n_head / a.n_kv);
-    const int warp = threadIdx.x >> 5;
-    const int lane = threadIdx.x & 31;
-    const int gid = lane >> 2;
-    const int tid = lane & 3;
-    __shared__ __half s_q[64 * 128];
-    __shared__ __half s_kv[32 * 128];
-    tc_load_q_128(a, q_base, qh, s_q);
-    float o[16][4];
-#pragma unroll
-    for (int d = 0; d < 16; ++d) o[d][0] = o[d][1] = o[d][2] = o[d][3] = 0.0f;
-    float m_max[2] = {-INFINITY, -INFINITY};
-    float l_sum[2] = {0.0f, 0.0f};
-    const int kv_end = a.pos0 + min(a.n_tok, q_base + 64);
-    const int full_end = a.pos0 + q_base;
-    const int qpos0 = a.pos0 + q_base + warp * 16 + gid;
-    for (int kv_base = 0; kv_base < kv_end; kv_base += 32) {
-        const int cnt = min(32, kv_end - kv_base);
-        tc_load_kv_128(a.kv_k, kv_base, cnt, a.n_kv, kvh, s_kv);
-        __syncthreads();
-        float s[4][4];
-        tc_qk_gemm_128(s_q, s_kv, warp, lane, s);
-        __syncthreads();
-        tc_load_kv_128(a.kv_v, kv_base, cnt, a.n_kv, kvh, s_kv);
-        if (kv_base + 31 > full_end) tc_apply_causal(s, qpos0, kv_base, tid);
-        uint32_t p_frag[2][4];
-        tc_softmax_pack_128(s, m_max, l_sum, o, p_frag);
-        __syncthreads();
-        tc_pv_gemm_128(p_frag, s_kv, lane, o);
-        __syncthreads();
-    }
-    tc_store_out_128(a, q_base, qh, warp * 16 + gid, tid, l_sum, o);
-}
-
-#else
-
-static __global__ void k_gqa_prefill_tc_128(AttnPrefillArgs) {}
-
-#endif
-
-inline void launch_gqa_prefill_tc_128(const AttnPrefillArgs& a, cudaStream_t st) {
-    dim3 grid(a.n_head, (a.n_tok + 63) / 64);
-    k_gqa_prefill_tc_128<<<grid, 128, 0, st>>>(a);
 }
 
 }  // namespace tona::cuda::kern

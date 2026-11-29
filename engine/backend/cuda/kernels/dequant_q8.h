@@ -346,4 +346,79 @@ inline void launch_quantize_q8(const float* x, int8_t* xq, Q8Meta* meta, int k, 
     k_quantize_x_q8<<<blocks, warps_per_blk * 32, 0, st>>>(x, xq, meta, k, n_vecs);
 }
 
+__device__ __forceinline__ void q8_quant_warp_sub(float v, int lane, int8_t* q_out, Q8Meta* m_out) {
+    float amax = fabsf(v);
+#pragma unroll
+    for (int sh = 16; sh > 0; sh >>= 1) amax = fmaxf(amax, __shfl_xor_sync(0xFFFFFFFFu, amax, sh));
+    const float d_q = __fdiv_rn(amax, 127.0f);
+    const int32_t qi = (d_q > 0.0f) ? max(-127, min(127, __float2int_rn(__fdiv_rn(v, d_q)))) : 0;
+    q_out[lane] = static_cast<int8_t>(qi);
+    int32_t hsum = qi;
+#pragma unroll
+    for (int off = 8; off > 0; off >>= 1) hsum += __shfl_xor_sync(0xFFFFFFFFu, hsum, off);
+    const int32_t s0 = __shfl_sync(0xFFFFFFFFu, hsum, 0);
+    const int32_t s1 = __shfl_sync(0xFFFFFFFFu, hsum, 16);
+    if (lane == 0) *m_out = {d_q, static_cast<int16_t>(s0), static_cast<int16_t>(s1)};
+}
+
+// Single-read register-cached fused RMSNorm + Q8_1 quantize (d <= 4096, d % 32 == 0).
+struct RmsNormQ8Args {
+    const float* x;
+    const float* w;
+    float* out;
+    int8_t* xq;
+    Q8Meta* meta;
+    int d;
+    float eps;
+};
+
+template <int NWarps>
+static __global__ void k_rmsnorm_q8(RmsNormQ8Args a) {
+    const int b = blockIdx.x;
+    const int tid = threadIdx.x;
+    const int warp = tid >> 5;
+    const int lane = tid & 31;
+    const int subs = a.d >> 5;
+    const float* xb = a.x + static_cast<int64_t>(b) * a.d;
+    float* ob = a.out + static_cast<int64_t>(b) * a.d;
+    float vx[8];
+    float ss = 0.0f;
+    int n_loc = 0;
+    for (int sub = warp; sub < subs; sub += NWarps) {
+        const float v = xb[sub * 32 + lane];
+        vx[n_loc++] = v;
+        ss = fmaf(v, v, ss);
+    }
+#pragma unroll
+    for (int sh = 16; sh > 0; sh >>= 1) ss += __shfl_xor_sync(0xFFFFFFFFu, ss, sh);
+    __shared__ float ws[NWarps];
+    if (lane == 0) ws[warp] = ss;
+    __syncthreads();
+    if (tid == 0) {
+        float tot = 0.0f;
+#pragma unroll
+        for (int k = 0; k < NWarps; ++k) tot += ws[k];
+        ws[0] = rsqrtf(tot / static_cast<float>(a.d) + a.eps);
+    }
+    __syncthreads();
+    const float inv = ws[0];
+    int8_t* qb = a.xq + static_cast<int64_t>(b) * a.d;
+    Q8Meta* mb = a.meta + static_cast<int64_t>(b) * subs;
+    int li = 0;
+    for (int sub = warp; sub < subs; sub += NWarps) {
+        const int idx = sub * 32 + lane;
+        const float v = vx[li++] * inv * a.w[idx];
+        ob[idx] = v;
+        q8_quant_warp_sub(v, lane, qb + sub * 32, mb + sub);
+    }
+}
+
+inline void launch_rmsnorm_q8(const RmsNormQ8Args& a, int nb, cudaStream_t st) {
+    if (a.d > 2048) {
+        k_rmsnorm_q8<16><<<nb, 512, 0, st>>>(a);
+    } else {
+        k_rmsnorm_q8<8><<<nb, 256, 0, st>>>(a);
+    }
+}
+
 }  // namespace tona::cuda::kern

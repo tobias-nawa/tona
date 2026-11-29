@@ -26,12 +26,17 @@ struct LtHeuristic {
     int reserved[4];
 };
 
+constexpr int kLtWsSlices = 4;
+
 struct LtShapeKey {
     int m;
     int n;
     int k;
     int fp16_acc;
-    bool operator==(const LtShapeKey& o) const { return m == o.m && n == o.n && k == o.k && fp16_acc == o.fp16_acc; }
+    int sliced;
+    bool operator==(const LtShapeKey& o) const {
+        return m == o.m && n == o.n && k == o.k && fp16_acc == o.fp16_acc && sliced == o.sliced;
+    }
 };
 
 struct LtShapeHash {
@@ -40,6 +45,7 @@ struct LtShapeHash {
         h ^= static_cast<size_t>(s.n) * 2246822519ull + (h << 6) + (h >> 2);
         h ^= static_cast<size_t>(s.k) * 3266489917ull + (h << 6) + (h >> 2);
         h ^= static_cast<size_t>(s.fp16_acc) * 668265263ull;
+        h ^= static_cast<size_t>(s.sliced) * 374761393ull;
         return h;
     }
 };
@@ -89,17 +95,30 @@ public:
 
     // Row-major C[M, N] = A[M, K] * B[N, K]^T (A, B are __half; C is float when !fp16_acc, __half when fp16_acc).
     void gemm_nt(const __half* a, const __half* b, void* c, const GemmShape& sh, cudaStream_t st) {
+        gemm_nt_impl(a, b, c, sh, -1, st);
+    }
+
+    void gemm_nt_stream(const __half* a, const __half* b, void* c, const GemmShape& sh, int ws_slice, cudaStream_t st) {
+        gemm_nt_impl(a, b, c, sh, ws_slice, st);
+    }
+
+    void gemm_nt_impl(const __half* a, const __half* b, void* c, const GemmShape& sh, int ws_slice, cudaStream_t st) {
         if (!handle_) throw std::runtime_error("CUDA backend: libcublasLt is not available");
         if (sh.m <= 0 || sh.n <= 0 || sh.k <= 0) return;
-        const LtPlan& plan = get_plan({sh.m, sh.n, sh.k, sh.fp16_acc ? 1 : 0});
+        const int sliced = (ws_slice >= 0) ? 1 : 0;
+        const LtPlan& plan = get_plan({sh.m, sh.n, sh.k, sh.fp16_acc ? 1 : 0, sliced});
         const float af = 1.0f;
         const float bf = 0.0f;
         const __half ah = __float2half(1.0f);
         const __half bh = __float2half(0.0f);
         const void* alpha = sh.fp16_acc ? static_cast<const void*>(&ah) : static_cast<const void*>(&af);
         const void* beta = sh.fp16_acc ? static_cast<const void*>(&bh) : static_cast<const void*>(&bf);
+        const size_t slice_bytes = ws_.bytes() / kLtWsSlices;
+        void* ws_ptr =
+            sliced ? static_cast<uint8_t*>(ws_.raw()) + static_cast<size_t>(ws_slice) * slice_bytes : ws_.raw();
+        const size_t ws_len = sliced ? slice_bytes : ws_.bytes();
         const int rc = matmul_(handle_, plan.desc, alpha, b, plan.la, a, plan.lb, beta, c, plan.lc, c, plan.lc,
-                               &plan.algo, ws_.raw(), ws_.bytes(), st);
+                               &plan.algo, ws_ptr, ws_len, st);
         check_lt(rc, "cublasLtMatmul");
     }
 
@@ -144,7 +163,7 @@ private:
 
         void* pref = nullptr;
         check_lt(pref_create_(&pref), "pref_create");
-        const size_t max_ws = ws_.bytes();
+        const size_t max_ws = key.sliced ? (ws_.bytes() / kLtWsSlices) : ws_.bytes();
         check_lt(pref_set_(pref, kPrefMaxWs, &max_ws, sizeof(max_ws)), "pref_set ws");
         LtHeuristic heur{};
         int found = 0;
