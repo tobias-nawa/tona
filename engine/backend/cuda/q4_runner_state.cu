@@ -128,6 +128,7 @@ Q4Runner::Q4Runner(const DeviceInfo& dev, const Q4Weights& w, const Qwen4ExpMode
     if (layout_.n_qsa > 0) {
         pend_idx_k_.alloc(static_cast<size_t>(seqs) * layout_.n_qsa * backend::BMAX * h_.idx_dim * sizeof(float));
     }
+    graphs_replay_.resize(static_cast<size_t>(seqs) * (backend::BMAX - 1));
     alloc_bytes_ =
         sc_.total_bytes + (offload_ ? offload_->allocated_bytes() : 0) + (mtp_ ? mtp_->allocated_bytes() : 0) +
         trunk_h_.bytes() + pend_ple_.bytes() + pend_dn_qkv_.bytes() + pend_dn_ba_.bytes() + pend_idx_k_.bytes() +
@@ -145,51 +146,61 @@ void Q4Runner::replay_recurrent(int slot_idx, int m) {
     sp.nb = m;
     cuda_check(cudaMemcpyAsync(sc_.step.raw(), &sp, sizeof(sp), cudaMemcpyHostToDevice, st), "q4 replay step");
 
-    const int hcd = static_cast<int>(h_.n_hc * h_.d);
-    const float* p_ple = pend_ple_.as<float>() + static_cast<int64_t>(slot_idx) * backend::BMAX * hcd;
-    kern::k_ple_hist_only<<<(hcd + 255) / 256, 256, 0, st>>>(p_ple, s.live.ple_hist, hcd, static_cast<int>(h_.ple_conv),
-                                                             static_cast<int>(h_.ple_ngram), m);
+    auto encode = [&] {
+        const int hcd = static_cast<int>(h_.n_hc * h_.d);
+        const float* p_ple = pend_ple_.as<float>() + static_cast<int64_t>(slot_idx) * backend::BMAX * hcd;
+        kern::k_ple_hist_only<<<(hcd + 255) / 256, 256, 0, st>>>(
+            p_ple, s.live.ple_hist, hcd, static_cast<int>(h_.ple_conv), static_cast<int>(h_.ple_ngram), m);
 
-    const int kd = static_cast<int>(h_.dn_k_dim());
-    const int vd = static_cast<int>(h_.dn_v_dim());
-    const int ch = 2 * kd + vd;
-    const int vh = static_cast<int>(h_.dn_v_heads);
-    const int split_blks = 2 * static_cast<int>(h_.dn_k_heads) + (vd + 127) / 128;
-    for (uint32_t l = 0; l < h_.n_layer; ++l) {
-        if (w_.layers()[l].is_qsa) {
-            const uint32_t qi = qsa_idx_map_[l];
-            const int64_t off = static_cast<int64_t>(slot_idx) * layout_.n_qsa + qi;
-            const float* pk = pend_idx_k_.as<float>() + off * backend::BMAX * h_.idx_dim;
-            kern::QsaIdxUpdateArgs ua{pk,
-                                      w_.layers()[l].qsa.idx_k_norm.as<float>(),
-                                      w_.rope_inv_freq(),
-                                      sc_.step.as<kern::StepParams>(),
-                                      s.live.idx_raw[qi],
-                                      s.idx_pool[qi].as<float>(),
-                                      static_cast<int>(h_.idx_dim),
-                                      static_cast<int>(h_.idx_block),
-                                      static_cast<int>(h_.rope_dims),
-                                      w_.rope_mscale(),
-                                      h_.rms_eps};
-            kern::k_qsa_idx_update<<<1, std::max<int>(128, static_cast<int>(h_.idx_dim)), 0, st>>>(ua);
-            continue;
+        const int kd = static_cast<int>(h_.dn_k_dim());
+        const int vd = static_cast<int>(h_.dn_v_dim());
+        const int ch = 2 * kd + vd;
+        const int vh = static_cast<int>(h_.dn_v_heads);
+        const int split_blks = 2 * static_cast<int>(h_.dn_k_heads) + (vd + 127) / 128;
+        for (uint32_t l = 0; l < h_.n_layer; ++l) {
+            if (w_.layers()[l].is_qsa) {
+                const uint32_t qi = qsa_idx_map_[l];
+                const int64_t off = static_cast<int64_t>(slot_idx) * layout_.n_qsa + qi;
+                const float* pk = pend_idx_k_.as<float>() + off * backend::BMAX * h_.idx_dim;
+                kern::QsaIdxUpdateArgs ua{pk,
+                                          w_.layers()[l].qsa.idx_k_norm.as<float>(),
+                                          w_.rope_inv_freq(),
+                                          sc_.step.as<kern::StepParams>(),
+                                          s.live.idx_raw[qi],
+                                          s.idx_pool[qi].as<float>(),
+                                          static_cast<int>(h_.idx_dim),
+                                          static_cast<int>(h_.idx_block),
+                                          static_cast<int>(h_.rope_dims),
+                                          w_.rope_mscale(),
+                                          h_.rms_eps};
+                kern::k_qsa_idx_update<<<1, std::max<int>(128, static_cast<int>(h_.idx_dim)), 0, st>>>(ua);
+                continue;
+            }
+            const uint32_t di = dn_idx_map_[l];
+            const DevDeltaNet& dn = w_.layers()[l].dn;
+            const int64_t off = static_cast<int64_t>(slot_idx) * layout_.n_dn + di;
+            const float* pq = pend_dn_qkv_.as<float>() + off * backend::BMAX * ch;
+            const float* pb = pend_dn_ba_.as<float>() + off * 2 * backend::BMAX * vh;
+            const float* pa = pb + static_cast<int64_t>(backend::BMAX) * vh;
+            kern::k_dn_conv_silu<<<(ch + 255) / 256, 256, 0, st>>>({pq, dn.conv1d.as<float>(), s.live.dn_conv[di],
+                                                                    sc_.conv.as<float>(), ch,
+                                                                    static_cast<int>(h_.dn_conv), m});
+            kern::k_dn_split_l2norm<<<dim3(split_blks, m), 128, 0, st>>>(
+                {sc_.conv.as<float>(), sc_.dn_q.as<float>(), sc_.dn_k.as<float>(), sc_.dn_v.as<float>(), kd, vd,
+                 static_cast<int>(h_.dn_k_heads), static_cast<int>(h_.dn_head_dim), h_.rms_eps});
+            kern::launch_deltanet_replay(
+                {sc_.dn_q.as<float>(), sc_.dn_k.as<float>(), sc_.dn_v.as<float>(), sc_.dn_z.as<float>(), pb, pa,
+                 dn.dt_bias.as<float>(), dn.a_log.as<float>(), dn.ssm_norm.as<float>(), s.live.dn_state[di],
+                 sc_.dn_out.as<float>(), static_cast<int>(h_.dn_k_heads), vh, static_cast<int>(h_.dn_head_dim), m,
+                 h_.rms_eps, true},
+                st);
         }
-        const uint32_t di = dn_idx_map_[l];
-        const DevDeltaNet& dn = w_.layers()[l].dn;
-        const int64_t off = static_cast<int64_t>(slot_idx) * layout_.n_dn + di;
-        const float* pq = pend_dn_qkv_.as<float>() + off * backend::BMAX * ch;
-        const float* pb = pend_dn_ba_.as<float>() + off * 2 * backend::BMAX * vh;
-        const float* pa = pb + static_cast<int64_t>(backend::BMAX) * vh;
-        kern::k_dn_conv_silu<<<(ch + 255) / 256, 256, 0, st>>>(
-            {pq, dn.conv1d.as<float>(), s.live.dn_conv[di], sc_.conv.as<float>(), ch, static_cast<int>(h_.dn_conv), m});
-        kern::k_dn_split_l2norm<<<dim3(split_blks, m), 128, 0, st>>>(
-            {sc_.conv.as<float>(), sc_.dn_q.as<float>(), sc_.dn_k.as<float>(), sc_.dn_v.as<float>(), kd, vd,
-             static_cast<int>(h_.dn_k_heads), static_cast<int>(h_.dn_head_dim), h_.rms_eps});
-        kern::launch_deltanet({sc_.dn_q.as<float>(), sc_.dn_k.as<float>(), sc_.dn_v.as<float>(), sc_.dn_z.as<float>(),
-                               pb, pa, dn.dt_bias.as<float>(), dn.a_log.as<float>(), dn.ssm_norm.as<float>(),
-                               s.live.dn_state[di], sc_.dn_out.as<float>(), static_cast<int>(h_.dn_k_heads), vh,
-                               static_cast<int>(h_.dn_head_dim), m, h_.rms_eps, true},
-                              st);
+    };
+    if (use_graphs_ && m >= 1 && m < backend::BMAX) {
+        const size_t idx = static_cast<size_t>(slot_idx) * (backend::BMAX - 1) + (m - 1);
+        q4_launch_or_capture(graphs_replay_[idx], st, encode);
+    } else {
+        encode();
     }
 }
 
@@ -222,6 +233,7 @@ void Q4Runner::recover() {
     for (auto& g : graphs_pre_) g.reset();
     for (auto& g : graphs_sh_) g.reset();
     for (auto& g : graphs_hit_) g.reset();
+    for (auto& g : graphs_replay_) g.reset();
     if (mtp_) mtp_->on_recover();
     reset();
 }
@@ -458,6 +470,7 @@ void Q4MtpEngine::on_reset(int slot, cudaStream_t st) {
 }
 void Q4MtpEngine::on_recover() {
     for (auto& g : step_graphs_) g.reset();
+    for (auto& g : fill_graphs_) g.reset();
 }
 void Q4MtpEngine::keep_logits(bool on) {
     if (on && !h_mlog_.as<float>()) h_mlog_.alloc(static_cast<size_t>(slots_.size()) * h_.vocab * sizeof(float));

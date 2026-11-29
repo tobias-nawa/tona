@@ -41,11 +41,8 @@ __device__ __forceinline__ int32_t apply_sign_mask(uint32_t g, uint32_t m) {
 }
 
 __device__ __forceinline__ uint32_t sign_mask4(uint32_t s) {
-    const uint32_t m0 = (s & 1u) ? 0x000000FFu : 0u;
-    const uint32_t m1 = (s & 2u) ? 0x0000FF00u : 0u;
-    const uint32_t m2 = (s & 4u) ? 0x00FF0000u : 0u;
-    const uint32_t m3 = (s & 8u) ? 0xFF000000u : 0u;
-    return m0 | m1 | m2 | m3;
+    const uint32_t b = ((s & 0xFu) * 0x00204081u) & 0x01010101u;
+    return b * 0xFFu;
 }
 
 __device__ __forceinline__ int32_t lut16_s8(uint32_t q4, uint32_t t0, uint32_t t1, uint32_t t2, uint32_t t3) {
@@ -297,7 +294,7 @@ __device__ __forceinline__ void decode_sub_q8<40>(const uint8_t* row, int sub, D
 }
 
 template <uint32_t T>
-__device__ __forceinline__ float apply_sub_q8(const Dec32& o, const int32_t* xi, const Q8Meta& m, float acc) {
+__device__ __forceinline__ float sub_dot_r(const Dec32& o, const int32_t* xi, const Q8Meta& m) {
     int32_t lo = 0;
     int32_t hi = 0;
 #pragma unroll
@@ -314,7 +311,12 @@ __device__ __forceinline__ float apply_sub_q8(const Dec32& o, const int32_t* xi,
     if constexpr (is_u8_weight<T>()) {
         r = fmaf(o.b_hi, static_cast<float>(m.s1), fmaf(o.b_lo, static_cast<float>(m.s0), r));
     }
-    return fmaf(m.d, r, acc);
+    return r;
+}
+
+template <uint32_t T>
+__device__ __forceinline__ float apply_sub_q8(const Dec32& o, const int32_t* xi, const Q8Meta& m, float acc) {
+    return fmaf(m.d, sub_dot_r<T>(o, xi, m), acc);
 }
 
 static __global__ void k_quantize_x_q8(const float* __restrict__ x, int8_t* __restrict__ xq, Q8Meta* __restrict__ meta,
@@ -361,63 +363,93 @@ __device__ __forceinline__ void q8_quant_warp_sub(float v, int lane, int8_t* q_o
     if (lane == 0) *m_out = {d_q, static_cast<int16_t>(s0), static_cast<int16_t>(s1)};
 }
 
-// Single-read register-cached fused RMSNorm + Q8_1 quantize (d <= 4096, d % 32 == 0).
 struct RmsNormQ8Args {
     const float* x;
-    const float* w;
-    float* out;
+    const float* w;  // nullptr: unit weight
+    float* y;
     int8_t* xq;
     Q8Meta* meta;
     int d;
     float eps;
+    float* res_io = nullptr;       // when non-null: res_io[i] += add_y[i] in place before norm
+    const float* add_y = nullptr;  // residual delta added to res_io
 };
 
-template <int NWarps>
-static __global__ void k_rmsnorm_q8(RmsNormQ8Args a) {
+template <bool AddRes>
+__device__ __forceinline__ float rmsnorm_load_elem(const RmsNormQ8Args& a, int64_t off_b, int idx) {
+    if constexpr (AddRes) {
+        const float v = a.res_io[off_b + idx] + a.add_y[off_b + idx];
+        a.res_io[off_b + idx] = v;
+        return v;
+    }
+    return a.x[off_b + idx];
+}
+
+constexpr int kRmsCacheSubs = 128;  // d <= 4096 stays in registers (one global read)
+
+// Fused [optional residual add +] RMSNorm + Q8_1 quantization, NWarps warps per row (bit-identical per NWarps).
+template <bool AddRes, int NWarps>
+__global__ void k_rmsnorm_q8_t(RmsNormQ8Args a) {
     const int b = blockIdx.x;
     const int tid = threadIdx.x;
     const int warp = tid >> 5;
     const int lane = tid & 31;
+    const int64_t off_b = static_cast<int64_t>(b) * a.d;
     const int subs = a.d >> 5;
-    const float* xb = a.x + static_cast<int64_t>(b) * a.d;
-    float* ob = a.out + static_cast<int64_t>(b) * a.d;
-    float vx[8];
+    float cached[kRmsCacheSubs / NWarps];
+    const bool use_cache = (subs <= kRmsCacheSubs);
     float ss = 0.0f;
-    int n_loc = 0;
-    for (int sub = warp; sub < subs; sub += NWarps) {
-        const float v = xb[sub * 32 + lane];
-        vx[n_loc++] = v;
-        ss = fmaf(v, v, ss);
+    if (use_cache) {
+        int slot = 0;
+        for (int sub = warp; sub < subs; sub += NWarps) {
+            const float v = rmsnorm_load_elem<AddRes>(a, off_b, sub * 32 + lane);
+            cached[slot++] = v;
+            ss = fmaf(v, v, ss);
+        }
+    } else {
+        for (int i = tid; i < a.d; i += NWarps * 32) {
+            const float v = rmsnorm_load_elem<AddRes>(a, off_b, i);
+            ss = fmaf(v, v, ss);
+        }
     }
 #pragma unroll
-    for (int sh = 16; sh > 0; sh >>= 1) ss += __shfl_xor_sync(0xFFFFFFFFu, ss, sh);
-    __shared__ float ws[NWarps];
-    if (lane == 0) ws[warp] = ss;
+    for (int off = 16; off > 0; off >>= 1) ss += __shfl_xor_sync(0xFFFFFFFFu, ss, off);
+    __shared__ float wsum[NWarps];
+    if (lane == 0) wsum[warp] = ss;
     __syncthreads();
     if (tid == 0) {
         float tot = 0.0f;
 #pragma unroll
-        for (int k = 0; k < NWarps; ++k) tot += ws[k];
-        ws[0] = rsqrtf(tot / static_cast<float>(a.d) + a.eps);
+        for (int k = 0; k < NWarps; ++k) tot += wsum[k];
+        wsum[0] = rsqrtf(tot / static_cast<float>(a.d) + a.eps);
     }
     __syncthreads();
-    const float inv = ws[0];
-    int8_t* qb = a.xq + static_cast<int64_t>(b) * a.d;
+    const float inv = wsum[0];
+    const float* src = AddRes ? (a.res_io + off_b) : (a.x + off_b);
+    float* yb = a.y + off_b;
+    int8_t* xqb = a.xq + off_b;
     Q8Meta* mb = a.meta + static_cast<int64_t>(b) * subs;
-    int li = 0;
+    int slot = 0;
     for (int sub = warp; sub < subs; sub += NWarps) {
         const int idx = sub * 32 + lane;
-        const float v = vx[li++] * inv * a.w[idx];
-        ob[idx] = v;
-        q8_quant_warp_sub(v, lane, qb + sub * 32, mb + sub);
+        const float raw_x = use_cache ? cached[slot++] : src[idx];
+        const float v = raw_x * inv * (a.w ? a.w[idx] : 1.0f);
+        yb[idx] = v;
+        q8_quant_warp_sub(v, lane, xqb + sub * 32, mb + sub);
     }
 }
 
 inline void launch_rmsnorm_q8(const RmsNormQ8Args& a, int nb, cudaStream_t st) {
+    const bool add = (a.res_io && a.add_y);
     if (a.d > 2048) {
-        k_rmsnorm_q8<16><<<nb, 512, 0, st>>>(a);
+        if (add)
+            k_rmsnorm_q8_t<true, 16><<<nb, 512, 0, st>>>(a);
+        else
+            k_rmsnorm_q8_t<false, 16><<<nb, 512, 0, st>>>(a);
+    } else if (add) {
+        k_rmsnorm_q8_t<true, 8><<<nb, 256, 0, st>>>(a);
     } else {
-        k_rmsnorm_q8<8><<<nb, 256, 0, st>>>(a);
+        k_rmsnorm_q8_t<false, 8><<<nb, 256, 0, st>>>(a);
     }
 }
 

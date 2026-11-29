@@ -18,6 +18,24 @@ namespace {
 
 constexpr int kQ4PickBlocks = 64;
 
+bool q4_mtp_is_float(uint32_t t) { return t == 0 || t == 1 || t == 30; }
+
+template <typename Fn>
+void q4_mtp_launch_graph(CudaGraphExec& g, cudaStream_t st, Fn&& fn) {
+    if (!g) {
+        cuda_check(cudaStreamBeginCapture(st, cudaStreamCaptureModeThreadLocal), "q4 mtp gbegin");
+        fn();
+        cudaGraph_t raw = nullptr;
+        cuda_check(cudaStreamEndCapture(st, &raw), "q4 mtp gend");
+        cudaGraphExec_t exec = nullptr;
+        cudaError_t err = cudaGraphInstantiate(&exec, raw, 0);
+        cudaGraphDestroy(raw);
+        cuda_check(err, "q4 mtp ginst");
+        g.set(exec);
+    }
+    cuda_check(cudaGraphLaunch(g.get(), st), "q4 mtp glaunch");
+}
+
 kern::MatvecArgs q4_mtp_mv(const DevMat& m, const Q4Scratch& sc, const float* xf, float* y, int nb) {
     kern::MatvecArgs a{};
     a.w = m.ptr();
@@ -67,6 +85,7 @@ Q4MtpEngine::Q4MtpEngine(const Qwen4ExpModel& m, const Q4Weights& w, Q4Scratch& 
 
     slots_.resize(cfg.seqs);
     step_graphs_.resize(cfg.seqs);
+    fill_graphs_.resize(static_cast<size_t>(cfg.seqs) * backend::BMAX);
     const size_t kv_bytes = static_cast<size_t>(max_ctx_) * layout_.kv_half_one;
     const size_t pool_bytes =
         static_cast<size_t>(max_ctx_ / std::max<uint32_t>(1, h_.idx_block) + 1) * h_.idx_dim * sizeof(float);
@@ -93,14 +112,19 @@ void Q4MtpEngine::encode_gr(const DevGR& gr, float* R_buf, float* inj_out, int n
     const int rank = static_cast<int>(h_.hc_rank);
     kern::k_hc_norm<<<dim3(hc, nb), 256, 0, st>>>(R_buf, gr.norm.as<float>(), sc_.xn.as<float>(), nullptr, d,
                                                   h_.rms_eps);
-    kern::launch_quantize_q8(sc_.xn.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.as<kern::Q8Meta>(), hcd, nb, st);
+    if (!q4_mtp_is_float(gr.down.type) || (inj_out && gr.inject.ptr() && !q4_mtp_is_float(gr.inject.type))) {
+        kern::launch_quantize_q8(sc_.xn.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.as<kern::Q8Meta>(), hcd, nb, st);
+    }
     kern::launch_matvec(gr.down.type, q4_mtp_mv(gr.down, sc_, sc_.xn.as<float>(), sc_.hc_lo.as<float>(), nb), st);
     if (inj_out && gr.inject.ptr()) {
         kern::launch_matvec(gr.inject.type, q4_mtp_mv(gr.inject, sc_, sc_.xn.as<float>(), inj_out, nb), st);
     }
     kern::k_hc_silu_div<<<(nb * rank + 255) / 256, 256, 0, st>>>(sc_.hc_lo.as<float>(), nullptr, nb * rank,
                                                                  1.0f / static_cast<float>(hc));
-    kern::launch_quantize_q8(sc_.hc_lo.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.as<kern::Q8Meta>(), rank, nb, st);
+    if (!q4_mtp_is_float(gr.up.type)) {
+        kern::launch_quantize_q8(sc_.hc_lo.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.as<kern::Q8Meta>(), rank, nb,
+                                 st);
+    }
     kern::launch_matvec(gr.up.type, q4_mtp_mv(gr.up, sc_, sc_.hc_lo.as<float>(), sc_.hc_gate.as<float>(), nb), st);
     kern::k_hc_mix_gate<<<dim3((d + 255) / 256, nb), 256, 0, st>>>(sc_.xn.as<float>(), sc_.hc_gate.as<float>(),
                                                                    sc_.mixed.as<float>(), nullptr, d, hc);
@@ -278,7 +302,7 @@ void Q4MtpEngine::encode_moe_head(int slot, int nb, bool copy_hout, cudaStream_t
     kern::launch_matvec(moe.router.type, q4_mtp_mv(moe.router, sc_, mx, sc_.router.as<float>(), nb), st);
     kern::RouterArgs ra{sc_.router.as<float>(), sc_.exp_ids.as<int>(),          sc_.exp_w.as<float>(),
                         sc_.nan_rows.as<int>(), static_cast<int>(mtp.n_expert), n_used};
-    kern::k_router_topk<<<nb, 256, 0, st>>>(ra);
+    kern::k_router_topk<<<nb, 32, 0, st>>>(ra);
 
     auto mk_exp = [&](const DevMat& mat, const float* xf, float* y, int x_div) {
         kern::MatvecArgs a = q4_mtp_mv(mat, sc_, xf, y, nb);
@@ -303,8 +327,6 @@ void Q4MtpEngine::encode_moe_head(int slot, int nb, bool copy_hout, cudaStream_t
     kern::launch_quantize_q8(sc_.sh_act.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.as<kern::Q8Meta>(), sff, nb, st);
     kern::launch_matvec(moe.shexp_down.type,
                         q4_mtp_mv(moe.shexp_down, sc_, sc_.sh_act.as<float>(), sc_.sh_down.as<float>(), nb), st);
-    // Combine routed + shared into sc_.y (zeroed first via residual = 0? Use zeroed y + k_moe_combine).
-    cuda_check(cudaMemsetAsync(sc_.y.raw(), 0, static_cast<size_t>(nb) * d * sizeof(float), st), "q4 mtp zero y");
     kern::MoeCombineArgs mc{sc_.y.as<float>(),
                             sc_.exp_down.as<float>(),
                             sc_.exp_w.as<float>(),
@@ -314,8 +336,9 @@ void Q4MtpEngine::encode_moe_head(int slot, int nb, bool copy_hout, cudaStream_t
                             moe.shexp_gate_inp.as<float>(),
                             mx,
                             d,
-                            n_used};
-    kern::k_moe_combine<<<nb, 256, 0, st>>>(mc);
+                            n_used,
+                            true};
+    kern::k_moe_combine<<<dim3(nb, (d + 255) / 256), 256, 0, st>>>(mc);
     kern::k_hc_combine<<<dim3((d + 255) / 256, nb), 256, 0, st>>>(m_mr_.as<float>(), sc_.y.as<float>(),
                                                                   sc_.inject.as<float>(), d, hc, nb);
 
@@ -368,7 +391,12 @@ void Q4MtpEngine::run_pass(const MtpPassReq& req, cudaStream_t st) {
         cudaMemcpyAsync(m_toks_.raw(), req.toks, static_cast<size_t>(nb) * sizeof(int32_t), cudaMemcpyHostToDevice, st),
         "q4 mtp toks");
     cuda_check(cudaMemcpyAsync(m_hvalid_.raw(), hv, static_cast<size_t>(nb), cudaMemcpyHostToDevice, st), "q4 mtp hv");
-    encode_pass(slot, nb, kv_only, !kv_only, st);
+    if (use_graphs_ && !kv_only) {
+        CudaGraphExec& g = fill_graphs_[static_cast<size_t>(slot) * backend::BMAX + (nb - 1)];
+        q4_mtp_launch_graph(g, st, [&] { encode_pass(slot, nb, false, true, st); });
+    } else {
+        encode_pass(slot, nb, kv_only, !kv_only, st);
+    }
     if (!kv_only) {
         cuda_check(cudaMemcpyAsync(h_pick_.as<float>(), pick_out_.raw(), 3 * sizeof(float), cudaMemcpyDeviceToHost, st),
                    "q4 mtp pick");
@@ -438,19 +466,7 @@ backend::MtpPick Q4MtpEngine::step(int slot, int32_t tok, cudaStream_t st) {
     cuda_check(cudaMemcpyAsync(m_hin_.raw(), sl.hout.raw(), sl.hout.bytes(), cudaMemcpyDeviceToDevice, st),
                "q4 mtp st hin");
     if (use_graphs_) {
-        CudaGraphExec& g = step_graphs_[slot];
-        if (!g) {
-            cuda_check(cudaStreamBeginCapture(st, cudaStreamCaptureModeThreadLocal), "q4 mtp gbegin");
-            encode_pass(slot, 1, false, true, st);
-            cudaGraph_t raw = nullptr;
-            cuda_check(cudaStreamEndCapture(st, &raw), "q4 mtp gend");
-            cudaGraphExec_t exec = nullptr;
-            cudaError_t err = cudaGraphInstantiate(&exec, raw, 0);
-            cudaGraphDestroy(raw);
-            cuda_check(err, "q4 mtp ginst");
-            g.set(exec);
-        }
-        cuda_check(cudaGraphLaunch(g.get(), st), "q4 mtp glaunch");
+        q4_mtp_launch_graph(step_graphs_[slot], st, [&] { encode_pass(slot, 1, false, true, st); });
     } else {
         encode_pass(slot, 1, false, true, st);
     }

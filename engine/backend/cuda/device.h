@@ -2,8 +2,10 @@
 #pragma once
 #include <cuda_runtime.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -127,6 +129,23 @@ private:
     size_t bytes_ = 0;
 };
 
+// Stage H2D weight uploads through a reusable 32 MiB pinned buffer: on GB10 UMA (CUDA 13.5 / KMD 620.70.06), direct
+// cudaMemcpy from MAP_SHARED file mappings collapses ~1,000x to 0.01-0.05 GB/s, whereas pinned staging sustains
+// 17+ GB/s (research/measurements/2026-11-29-cuda-dgx-spark-gb10.md).
+inline void cuda_memcpy_h2d(void* dst, const void* src, size_t bytes, PinnedBuf& stage, const char* what) {
+    if (bytes == 0) return;
+    constexpr size_t kChunk = 32ull << 20;
+    if (stage.bytes() < kChunk) stage.alloc(kChunk);
+    auto* d = static_cast<uint8_t*>(dst);
+    const auto* s = static_cast<const uint8_t*>(src);
+    uint8_t* p = stage.as<uint8_t>();
+    for (size_t off = 0; off < bytes; off += kChunk) {
+        const size_t n = std::min(kChunk, bytes - off);
+        std::memcpy(p, s + off, n);
+        cuda_check(cudaMemcpy(d + off, p, n, cudaMemcpyHostToDevice), what);
+    }
+}
+
 class CudaStream {
 public:
     CudaStream() { cuda_check(cudaStreamCreateWithFlags(&st_, cudaStreamNonBlocking), "cudaStreamCreate"); }
@@ -172,15 +191,33 @@ private:
     cudaGraphExec_t exec_ = nullptr;
 };
 
+template <typename Fn>
+inline void launch_or_capture_graph(CudaGraphExec& g, cudaStream_t st, Fn&& fn) {
+    if (!g) {
+        cuda_check(cudaStreamBeginCapture(st, cudaStreamCaptureModeThreadLocal), "graph begin capture");
+        fn();
+        cudaGraph_t raw = nullptr;
+        cuda_check(cudaStreamEndCapture(st, &raw), "graph end capture");
+        cudaGraphExec_t exec = nullptr;
+        cudaError_t err = cudaGraphInstantiate(&exec, raw, 0);
+        cudaGraphDestroy(raw);
+        cuda_check(err, "graph instantiate");
+        g.set(exec);
+    }
+    cuda_check(cudaGraphLaunch(g.get(), st), "cudaGraphLaunch");
+}
+
 struct DeviceInfo {
     int device = 0;
     int major = 0;
     int minor = 0;
     bool has_watchdog = false;
     bool can_map_host = false;
+    bool integrated = false;
     int64_t wait_ms = kDefaultWaitMs;
     size_t free_vram = 0;
     size_t total_vram = 0;
+    double bw_gbps = 448.0;
     std::string arch_name;
 };
 
@@ -199,6 +236,19 @@ inline DeviceInfo init_device() {
     int can_map = 0;
     if (cudaDeviceGetAttribute(&can_map, cudaDevAttrCanMapHostMemory, d.device) == cudaSuccess) {
         d.can_map_host = (can_map != 0);
+    }
+    int integ = 0;
+    if (cudaDeviceGetAttribute(&integ, cudaDevAttrIntegrated, d.device) == cudaSuccess) {
+        d.integrated = (integ != 0);
+    }
+    int mem_khz = 0;
+    int bus_bits = 0;
+    if (cudaDeviceGetAttribute(&mem_khz, cudaDevAttrMemoryClockRate, d.device) == cudaSuccess &&
+        cudaDeviceGetAttribute(&bus_bits, cudaDevAttrGlobalMemoryBusWidth, d.device) == cudaSuccess && mem_khz > 0 &&
+        bus_bits > 0) {
+        // Integrated LPDDR5X (GB10) reports effective MT/s in mem_khz (1x), discrete GDDR reports clock (2x DDR).
+        const double mult = d.integrated ? 1.0 : 2.0;
+        d.bw_gbps = mult * static_cast<double>(mem_khz) * 1e3 * (static_cast<double>(bus_bits) / 8.0) / 1e9;
     }
     d.wait_ms = clamp_wait_ms(env::integer("TONA_CUDA_WAIT_MS", kDefaultWaitMs), d.has_watchdog);
     cuda_check(cudaMemGetInfo(&d.free_vram, &d.total_vram), "cudaMemGetInfo");

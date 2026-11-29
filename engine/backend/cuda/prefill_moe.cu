@@ -30,6 +30,70 @@ void PrefillEngine::run_one_expert(const DevMoe& moe, const ExpPtrs& ep, const E
     kern::k_moe_scatter_add<<<dim3((d + 255) / 256, nt), 256, 0, st>>>(m_.y0, tidx, tw, m_.moe_acc, d, nt);
 }
 
+void PrefillEngine::run_one_expert_slice(const DevMoe& moe, const ExpPtrs& ep, const ExpBucket& bk, int sidx) {
+    const int nt = static_cast<int>(bk.toks.size());
+    if (nt <= 0) return;
+    cudaStream_t st = moe_streams_[sidx].get();
+    const int d = static_cast<int>(h_.d);
+    const int eff = static_cast<int>(h_.expert_ff);
+    const size_t w_stride = w_f16_elems_ / kLtWsSlices;
+    const size_t a_stride = a_f16_elems_ / kLtWsSlices;
+    const size_t y_stride = y_elems_ / kLtWsSlices;
+    __half* wf = m_.w_f16 + static_cast<size_t>(sidx) * w_stride;
+    __half* af = m_.a_f16 + static_cast<size_t>(sidx) * a_stride;
+    float* y0 = m_.y0 + static_cast<size_t>(sidx) * y_stride;
+    float* y1 = m_.y1 + static_cast<size_t>(sidx) * y_stride;
+    const int32_t* tidx = m_.all_idx + bk.offset;
+    const float* tw = m_.all_w + bk.offset;
+
+    kern::k_moe_gather_f16<<<dim3((d + 255) / 256, nt), 256, 0, st>>>(m_.xn_f16, tidx, af, d, nt);
+    kern::launch_dequant_to_f16({moe.gate_exps.type, ep.g, wf, moe.gate_exps.row_bytes, eff, d}, st);
+    lt_.gemm_nt(af, wf, y0, {nt, eff, d, false, sidx}, st);
+    kern::launch_dequant_to_f16({moe.up_exps.type, ep.u, wf, moe.up_exps.row_bytes, eff, d}, st);
+    lt_.gemm_nt(af, wf, y1, {nt, eff, d, false, sidx}, st);
+    kern::k_silu_mul_to_f16<<<(nt * eff + 255) / 256, 256, 0, st>>>(y0, y1, af, nt * eff);
+    kern::launch_dequant_to_f16({moe.down_exps.type, ep.d, wf, moe.down_exps.row_bytes, d, eff}, st);
+    lt_.gemm_nt(af, wf, y0, {nt, d, eff, false, sidx}, st);
+    kern::k_moe_scatter_add_atomic<<<dim3((d + 255) / 256, nt), 256, 0, st>>>(y0, tidx, tw, m_.moe_acc, d, nt);
+}
+
+void PrefillEngine::run_vram_experts(const DevMoe& moe, const std::vector<std::pair<int, int>>& vram_exps,
+                                     cudaStream_t st) {
+    const int max_slice_nt = chunk_size_ / kLtWsSlices;
+    const size_t exp_w_elems = static_cast<size_t>(h_.d) * h_.expert_ff;
+    const bool use_par =
+        !fp16_acc_ && vram_exps.size() >= 4 && (exp_w_elems * kLtWsSlices <= w_f16_elems_) &&
+        (static_cast<size_t>(max_slice_nt) * std::max<size_t>(h_.d, h_.expert_ff) * kLtWsSlices <= a_f16_elems_);
+    auto mk_ep = [&](int slot) -> ExpPtrs {
+        return {moe.gate_exps.ptr() + static_cast<int64_t>(slot) * moe.gate_exps.exp_bytes,
+                moe.up_exps.ptr() + static_cast<int64_t>(slot) * moe.up_exps.exp_bytes,
+                moe.down_exps.ptr() + static_cast<int64_t>(slot) * moe.down_exps.exp_bytes};
+    };
+    if (!use_par) {
+        for (const auto& [e, slot] : vram_exps) run_one_expert(moe, mk_ep(slot), buckets_[e], st);
+        return;
+    }
+    cuda_check(cudaEventRecord(ev_moe_go_, st), "pf ev_moe_go");
+    for (int s = 0; s < kLtWsSlices; ++s) {
+        cuda_check(cudaStreamWaitEvent(moe_streams_[s].get(), ev_moe_go_, 0), "pf moe wait go");
+    }
+    std::vector<std::pair<int, int>> big_exps;
+    int rr = 0;
+    for (const auto& [e, slot] : vram_exps) {
+        if (static_cast<int>(buckets_[e].toks.size()) > max_slice_nt) {
+            big_exps.emplace_back(e, slot);
+            continue;
+        }
+        run_one_expert_slice(moe, mk_ep(slot), buckets_[e], rr % kLtWsSlices);
+        ++rr;
+    }
+    for (int s = 0; s < kLtWsSlices; ++s) {
+        cuda_check(cudaEventRecord(ev_moe_done_[s], moe_streams_[s].get()), "pf ev_moe_done");
+        cuda_check(cudaStreamWaitEvent(st, ev_moe_done_[s], 0), "pf moe join");
+    }
+    for (const auto& [e, slot] : big_exps) run_one_expert(moe, mk_ep(slot), buckets_[e], st);
+}
+
 void PrefillEngine::enqueue_host_batch(const HostLayerExps& he, const std::vector<int>& host_exps, size_t start,
                                        size_t cnt, int buf_idx) {
     cudaStream_t cst = copy_stream_.get();
@@ -104,7 +168,7 @@ void PrefillEngine::run_moe_layer(uint32_t l, int n_tok, OffloadEngine* offload,
 
     gemm_mat(moe.router, m_.xn_f16, m_.router, n_tok, st);
     kern::RouterArgs ra{m_.router, m_.exp_ids, m_.exp_w, m_.nan, static_cast<int>(h_.n_expert), n_used};
-    kern::k_router_topk<<<n_tok, 256, 0, st>>>(ra);
+    kern::k_router_topk<<<n_tok, 32, 0, st>>>(ra);
     const size_t total_nu = static_cast<size_t>(n_tok) * n_used;
     cuda_check(cudaMemcpyAsync(h_exp_ids_.as<int>(), m_.exp_ids, total_nu * sizeof(int), cudaMemcpyDeviceToHost, st),
                "pf d2h ids");
@@ -126,12 +190,7 @@ void PrefillEngine::run_moe_layer(uint32_t l, int n_tok, OffloadEngine* offload,
     if (!host_exps.empty()) {
         enqueue_host_batch(he, host_exps, 0, std::min<size_t>(kStageBatch, host_exps.size()), 0);
     }
-    for (const auto& [e, slot] : vram_exps) {
-        const ExpPtrs ep{moe.gate_exps.ptr() + static_cast<int64_t>(slot) * moe.gate_exps.exp_bytes,
-                         moe.up_exps.ptr() + static_cast<int64_t>(slot) * moe.up_exps.exp_bytes,
-                         moe.down_exps.ptr() + static_cast<int64_t>(slot) * moe.down_exps.exp_bytes};
-        run_one_expert(moe, ep, buckets_[e], st);
-    }
+    run_vram_experts(moe, vram_exps, st);
     for (size_t base = 0; base < host_exps.size(); base += kStageBatch) {
         const int cur = static_cast<int>((base / kStageBatch) & 1);
         const int nxt = cur ^ 1;

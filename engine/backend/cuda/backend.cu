@@ -28,12 +28,12 @@ OffloadLimits read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs) {
     OffloadLimits lim;
     lim.max_ctx = max_ctx;
     lim.seqs = seqs;
-    lim.free_vram = dev.free_vram;
+    lim.free_ram_bytes = static_cast<size_t>(std::max(0.0, backend::free_ram_bytes()));
+    lim.free_vram = effective_free_vram(dev.free_vram, dev.total_vram, lim.free_ram_bytes, dev.integrated);
     const int64_t res_mb = env::integer("TONA_VRAM_RESERVE_MB", dev.has_watchdog ? 1024 : 512);
     lim.reserve_vram = static_cast<size_t>(std::max<int64_t>(128, res_mb)) * 1024ull * 1024ull;
     const double vram_gb = backend::vram_limit_gb();
     if (vram_gb > 0.0) lim.vram_cap_bytes = static_cast<size_t>(vram_gb * 1e9);
-    lim.free_ram_bytes = static_cast<size_t>(std::max(0.0, backend::free_ram_bytes()));
     const double ram_gb = backend::ram_limit_gb();
     if (ram_gb > 0.0) lim.ram_cap_bytes = static_cast<size_t>(ram_gb * 1e9);
     lim.forced_slots = static_cast<int>(env::integer("TONA_EXPERT_SLOTS", -1));
@@ -63,7 +63,7 @@ public:
         if (op.prefill_chunk > 0) {
             pf_ = std::make_unique<PrefillEngine>(*w_, m.hp(), op.prefill_chunk, run_->stream());
         }
-        pass_costs_ = cuda_pass_costs_qwen35(!w_->resident());
+        pass_costs_ = cuda_pass_costs_qwen35(!w_->resident(), dev_.bw_gbps);
         info_.name = dev_.arch_name;
         info_.vram_bytes = w_->total_bytes() + run_->allocated_bytes() + (pf_ ? pf_->allocated_bytes() : 0);
         info_.pinned_bytes = w_->pinned_bytes();

@@ -66,21 +66,58 @@ void launch_or_capture(CudaGraphExec& g, cudaStream_t st, Fn&& fn) {
     cuda_check(cudaGraphLaunch(g.get(), st), "cudaGraphLaunch");
 }
 
+void launch_norm_q8(const float* x, const float* w, const Scratch& sc, const Qwen35Hparams& h, int nb,
+                    cudaStream_t st) {
+    const int d = static_cast<int>(h.d);
+    if (d >= 32 && (d % 32) == 0) {
+        kern::launch_rmsnorm_q8(
+            {x, w, sc.xnorm.as<float>(), sc.xq.as<int8_t>(), sc.xmeta.as<kern::Q8Meta>(), d, h.rms_eps}, nb, st);
+        return;
+    }
+    kern::k_rmsnorm<<<nb, 256, 0, st>>>(x, w, sc.xnorm.as<float>(), d, h.rms_eps);
+    kern::launch_quantize_q8(sc.xnorm.as<float>(), sc.xq.as<int8_t>(), sc.xmeta.as<kern::Q8Meta>(), d, nb, st);
+}
+
+void launch_add_norm_q8(const float* w, const Scratch& sc, const Qwen35Hparams& h, int nb, cudaStream_t st) {
+    const int d = static_cast<int>(h.d);
+    float* r = sc.r.as<float>();
+    const float* y = sc.y.as<float>();
+    if (d >= 32 && (d % 32) == 0) {
+        kern::launch_rmsnorm_q8(
+            {nullptr, w, sc.xnorm.as<float>(), sc.xq.as<int8_t>(), sc.xmeta.as<kern::Q8Meta>(), d, h.rms_eps, r, y}, nb,
+            st);
+        return;
+    }
+    kern::k_add_residual<<<(nb * d + 255) / 256, 256, 0, st>>>(r, y, nb * d);
+    kern::k_rmsnorm<<<nb, 256, 0, st>>>(r, w, sc.xnorm.as<float>(), d, h.rms_eps);
+    kern::launch_quantize_q8(sc.xnorm.as<float>(), sc.xq.as<int8_t>(), sc.xmeta.as<kern::Q8Meta>(), d, nb, st);
+}
+
 }  // namespace
 
 void Runner::encode_deltanet(int slot_idx, uint32_t l, uint32_t dn_idx, int nb) {
     cudaStream_t st = stream_.get();
     const DevDeltaNet& dn = w_.layers()[l].dn;
     const float* xn = sc_.xnorm.as<float>();
-    kern::launch_matvec(dn.qkv.type, dense_mv(dn.qkv, sc_, xn, sc_.qkv.as<float>(), nb), st);
-    kern::launch_matvec(dn.gate.type, dense_mv(dn.gate, sc_, xn, sc_.dn_z.as<float>(), nb), st);
-    kern::launch_matvec(dn.beta.type, dense_mv(dn.beta, sc_, xn, sc_.dn_beta.as<float>(), nb), st);
-    kern::launch_matvec(dn.alpha.type, dense_mv(dn.alpha, sc_, xn, sc_.dn_alpha.as<float>(), nb), st);
-
     const int kd = static_cast<int>(h_.dn_k_heads * h_.dn_head_dim);
     const int vd = static_cast<int>(h_.dn_v_heads * h_.dn_head_dim);
     const int ch = 2 * kd + vd;
-    kern::ConvSiluArgs ca{sc_.qkv.as<float>(),
+    const int vh = static_cast<int>(h_.dn_v_heads);
+    float* qkv_dst = sc_.qkv.as<float>();
+    float* beta_dst = sc_.dn_beta.as<float>();
+    float* alpha_dst = sc_.dn_alpha.as<float>();
+    if (nb > 1 && pend_dn_qkv_.raw()) {
+        const int64_t off = static_cast<int64_t>(slot_idx) * layout_.n_dn + dn_idx;
+        qkv_dst = pend_dn_qkv_.as<float>() + off * backend::BMAX * ch;
+        beta_dst = pend_dn_ba_.as<float>() + off * 2 * backend::BMAX * vh;
+        alpha_dst = beta_dst + static_cast<int64_t>(backend::BMAX) * vh;
+    }
+    kern::launch_matvec(dn.qkv.type, dense_mv(dn.qkv, sc_, xn, qkv_dst, nb), st);
+    kern::launch_matvec(dn.gate.type, dense_mv(dn.gate, sc_, xn, sc_.dn_z.as<float>(), nb), st);
+    kern::launch_matvec(dn.beta.type, dense_mv(dn.beta, sc_, xn, beta_dst, nb), st);
+    kern::launch_matvec(dn.alpha.type, dense_mv(dn.alpha, sc_, xn, alpha_dst, nb), st);
+
+    kern::ConvSiluArgs ca{qkv_dst,
                           dn.conv1d.as<float>(),
                           slots_[slot_idx].live.dn_conv[dn_idx],
                           sc_.conv.as<float>(),
@@ -105,15 +142,15 @@ void Runner::encode_deltanet(int slot_idx, uint32_t l, uint32_t dn_idx, int nb) 
                           sc_.dn_k.as<float>(),
                           sc_.dn_v.as<float>(),
                           sc_.dn_z.as<float>(),
-                          sc_.dn_beta.as<float>(),
-                          sc_.dn_alpha.as<float>(),
+                          beta_dst,
+                          alpha_dst,
                           dn.dt_bias.as<float>(),
                           dn.a_log.as<float>(),
                           dn.ssm_norm.as<float>(),
                           slots_[slot_idx].live.dn_state[dn_idx],
                           sc_.dn_out.as<float>(),
                           static_cast<int>(h_.dn_k_heads),
-                          static_cast<int>(h_.dn_v_heads),
+                          vh,
                           static_cast<int>(h_.dn_head_dim),
                           nb,
                           h_.rms_eps};
@@ -172,25 +209,19 @@ void Runner::encode_attn(int slot_idx, uint32_t l, uint32_t attn_idx, int nb) {
 
 void Runner::encode_layer_pre(int slot_idx, uint32_t l, int nb) {
     cudaStream_t st = stream_.get();
-    const int d = static_cast<int>(h_.d);
     const DevLayer& dl = w_.layers()[l];
-    kern::k_rmsnorm<<<nb, 256, 0, st>>>(sc_.r.as<float>(), dl.attn_norm.as<float>(), sc_.xnorm.as<float>(), d,
-                                        h_.rms_eps);
-    kern::launch_quantize_q8(sc_.xnorm.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.as<kern::Q8Meta>(), d, nb, st);
+    launch_norm_q8(sc_.r.as<float>(), dl.attn_norm.as<float>(), sc_, h_, nb, st);
     if (dl.kind == Qwen35LayerKind::DeltaNet) {
         encode_deltanet(slot_idx, l, dn_idx_map_[l], nb);
     } else {
         encode_attn(slot_idx, l, attn_idx_map_[l], nb);
     }
-    kern::k_add_residual<<<(nb * d + 255) / 256, 256, 0, st>>>(sc_.r.as<float>(), sc_.y.as<float>(), nb * d);
-    kern::k_rmsnorm<<<nb, 256, 0, st>>>(sc_.r.as<float>(), dl.post_attn_norm.as<float>(), sc_.xnorm.as<float>(), d,
-                                        h_.rms_eps);
-    kern::launch_quantize_q8(sc_.xnorm.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.as<kern::Q8Meta>(), d, nb, st);
+    launch_add_norm_q8(dl.post_attn_norm.as<float>(), sc_, h_, nb, st);
     kern::launch_matvec(dl.moe.router.type,
                         dense_mv(dl.moe.router, sc_, sc_.xnorm.as<float>(), sc_.router.as<float>(), nb), st);
     kern::RouterArgs ra{sc_.router.as<float>(), sc_.exp_ids.as<int>(),         sc_.exp_w.as<float>(),
                         sc_.nan_rows.as<int>(), static_cast<int>(h_.n_expert), static_cast<int>(h_.n_expert_used)};
-    kern::k_router_topk<<<nb, 256, 0, st>>>(ra);
+    kern::k_router_topk<<<nb, 32, 0, st>>>(ra);
 }
 
 void Runner::encode_moe_resident(uint32_t l, int nb) {
@@ -235,7 +266,7 @@ void Runner::encode_moe_resident(uint32_t l, int nb) {
                             xn,
                             static_cast<int>(h_.d),
                             n_used};
-    kern::k_moe_combine<<<nb, 256, 0, st>>>(mc);
+    kern::k_moe_combine<<<dim3(nb, (static_cast<int>(h_.d) + 255) / 256), 256, 0, st>>>(mc);
 }
 
 void Runner::encode_layer_sh(uint32_t l, int nb) {
@@ -304,7 +335,7 @@ void Runner::launch_moe_combine(uint32_t l, int nb, bool has_cpu) {
                             sc_.xnorm.as<float>(),
                             static_cast<int>(h_.d),
                             static_cast<int>(h_.n_expert_used)};
-    kern::k_moe_combine<<<nb, 256, 0, st>>>(mc);
+    kern::k_moe_combine<<<dim3(nb, (static_cast<int>(h_.d) + 255) / 256), 256, 0, st>>>(mc);
 }
 
 void Runner::encode_pass_resident(int slot_idx, int nb) {
@@ -317,9 +348,7 @@ void Runner::encode_pass_resident(int slot_idx, int nb) {
         encode_layer_pre(slot_idx, l, nb);
         encode_moe_resident(l, nb);
     }
-    kern::k_rmsnorm<<<nb, 256, 0, st>>>(sc_.r.as<float>(), w_.output_norm().as<float>(), sc_.xnorm.as<float>(), d,
-                                        h_.rms_eps);
-    kern::launch_quantize_q8(sc_.xnorm.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.as<kern::Q8Meta>(), d, nb, st);
+    launch_norm_q8(sc_.r.as<float>(), w_.output_norm().as<float>(), sc_, h_, nb, st);
     kern::launch_matvec(w_.output().type, dense_mv(w_.output(), sc_, sc_.xnorm.as<float>(), sc_.logits.as<float>(), nb),
                         st);
 }
@@ -382,9 +411,7 @@ void Runner::run_pass_offload(int slot_idx, int nb) {
             launch_moe_combine(l, nb, work_plan_.n_cpu_exps > 0);
         }
     }
-    kern::k_rmsnorm<<<nb, 256, 0, st>>>(sc_.r.as<float>(), w_.output_norm().as<float>(), sc_.xnorm.as<float>(), d,
-                                        h_.rms_eps);
-    kern::launch_quantize_q8(sc_.xnorm.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.as<kern::Q8Meta>(), d, nb, st);
+    launch_norm_q8(sc_.r.as<float>(), w_.output_norm().as<float>(), sc_, h_, nb, st);
     kern::launch_matvec(w_.output().type, dense_mv(w_.output(), sc_, sc_.xnorm.as<float>(), sc_.logits.as<float>(), nb),
                         st);
 }

@@ -50,12 +50,21 @@ PrefillEngine::PrefillEngine(const Weights& w, const Qwen35Hparams& h, int chunk
         cuda_check(cudaEventCreateWithFlags(&ev_stage_[i], cudaEventDisableTiming), "pf ev_stage");
         cuda_check(cudaEventCreateWithFlags(&ev_free_[i], cudaEventDisableTiming), "pf ev_free");
     }
+    cuda_check(cudaEventCreateWithFlags(&ev_moe_go_, cudaEventDisableTiming), "pf ev_moe_go");
+    for (int i = 0; i < kLtWsSlices; ++i) {
+        cuda_check(cudaEventCreateWithFlags(&ev_moe_done_[i], cudaEventDisableTiming), "pf ev_moe_done");
+    }
     alloc_buffers();
     buckets_.resize(h_.n_expert);
 }
 
 PrefillEngine::~PrefillEngine() {
     (void)cudaStreamSynchronize(copy_stream_.get());
+    for (int i = 0; i < kLtWsSlices; ++i) (void)cudaStreamSynchronize(moe_streams_[i].get());
+    if (ev_moe_go_) cudaEventDestroy(ev_moe_go_);
+    for (int i = 0; i < kLtWsSlices; ++i) {
+        if (ev_moe_done_[i]) cudaEventDestroy(ev_moe_done_[i]);
+    }
     for (int i = 0; i < 2; ++i) {
         if (ev_stage_[i]) cudaEventDestroy(ev_stage_[i]);
         if (ev_free_[i]) cudaEventDestroy(ev_free_[i]);
@@ -75,6 +84,9 @@ size_t PrefillEngine::bind_workspace(uint8_t* base) {
         std::max({2 * d, vd, aq, static_cast<size_t>(h_.expert_ff), static_cast<size_t>(h_.shexp_ff)});
     const size_t max_out = std::max({ch, 2 * aq, moe_out});
     const size_t max_w = std::max({ch * d, 2 * aq * d, aq * d, vd * d, size_t{4096} * d});
+    w_f16_elems_ = max_w;
+    a_f16_elems_ = T * max_in;
+    y_elems_ = T * moe_out;
 
     size_t off = 0;
     m_.toks = bump<int32_t>(base, off, T * sizeof(int32_t));
@@ -177,7 +189,12 @@ void PrefillEngine::run_deltanet_layer(SeqState& seq, uint32_t l, uint32_t dn_id
     kern::ConvSiluArgs ca{
         m_.dn_qkv, dn.conv1d.as<float>(), seq.live.dn_conv[dn_idx], m_.dn_conv, ch, static_cast<int>(h_.dn_conv),
         n_tok};
-    kern::k_dn_conv_silu<<<(ch + 255) / 256, 256, 0, st>>>(ca);
+    if (n_tok >= 32) {
+        kern::k_dn_conv_silu_batch<<<dim3((ch + 255) / 256, (n_tok + 15) / 16), 256, 0, st>>>(ca);
+        kern::k_dn_conv_save_state<<<(ch + 255) / 256, 256, 0, st>>>(ca);
+    } else {
+        kern::k_dn_conv_silu<<<(ch + 255) / 256, 256, 0, st>>>(ca);
+    }
 
     // Alias q, k, v inside dn_qkv (now dead) and write DeltaNet output into dn_conv (dead after split).
     float* dn_q = m_.dn_qkv;
@@ -207,7 +224,7 @@ void PrefillEngine::run_deltanet_layer(SeqState& seq, uint32_t l, uint32_t dn_id
                            n_tok,
                            h_.rms_eps};
     if (h_.dn_head_dim == 128) {
-        kern::k_deltanet_prefill_128<<<dim3(vh, 4), 128, 0, st>>>(dna);
+        kern::k_deltanet_prefill_128_fast<<<dim3(vh, 8), 128, 0, st>>>(dna);
         kern::k_dn_norm_gate_batch<<<dim3(vh, n_tok), 128, 0, st>>>(
             {dn_out, m_.dn_gate, dn.ssm_norm.as<float>(), vh, 128, h_.rms_eps, false});
     } else {

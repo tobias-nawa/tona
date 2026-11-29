@@ -24,7 +24,7 @@ DevMat Weights::upload_mat(const TensorInfo& t) {
     dm.row_bytes = type_row_bytes(t.type, dm.k);
     dm.exp_bytes = (t.dims.size() >= 3) ? static_cast<int64_t>(bytes_per_expert(&t)) : 0;
     dm.buf.alloc(t.bytes);
-    cuda_check(cudaMemcpy(dm.buf.raw(), t.data, t.bytes, cudaMemcpyHostToDevice), "upload_mat");
+    cuda_memcpy_h2d(dm.buf.raw(), t.data, t.bytes, upload_stage_, "upload_mat");
     total_bytes_ += t.bytes;
     return dm;
 }
@@ -53,7 +53,7 @@ DevMat Weights::upload_exps_arena(const TensorInfo& t, int slots) {
     const size_t arena_bytes = static_cast<size_t>(slots) * static_cast<size_t>(dm.exp_bytes);
     if (arena_bytes > 0) {
         dm.buf.alloc(arena_bytes);
-        cuda_check(cudaMemcpy(dm.buf.raw(), t.data, arena_bytes, cudaMemcpyHostToDevice), "upload_exps_arena");
+        cuda_memcpy_h2d(dm.buf.raw(), t.data, arena_bytes, upload_stage_, "upload_exps_arena");
         total_bytes_ += arena_bytes;
     }
     return dm;
@@ -69,7 +69,7 @@ DevMat Weights::upload_exps_slice(const TensorInfo& t, int slots, uint8_t* dst) 
     dm.ext_ptr = dst;
     const size_t arena_bytes = static_cast<size_t>(slots) * static_cast<size_t>(dm.exp_bytes);
     if (arena_bytes > 0 && dst) {
-        cuda_check(cudaMemcpy(dst, t.data, arena_bytes, cudaMemcpyHostToDevice), "upload_exps_slice");
+        cuda_memcpy_h2d(dst, t.data, arena_bytes, upload_stage_, "upload_exps_slice");
     }
     return dm;
 }
@@ -236,6 +236,7 @@ Weights::Weights(const Qwen35MoeModel& m, const OffloadPlan& plan)
     cuda_check(cudaMemcpy(rope_inv_freq_.raw(), inv_freq.data(), rope_inv_freq_.bytes(), cudaMemcpyHostToDevice),
                "upload_rope");
     total_bytes_ += rope_inv_freq_.bytes();
+    upload_stage_.reset();
 }
 
 }  // namespace tona::cuda

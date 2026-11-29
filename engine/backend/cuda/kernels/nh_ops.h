@@ -139,19 +139,6 @@ static __global__ void k_relu_sq_q8(const float* __restrict__ in, float* __restr
     q8_quant_warp_sub(v, lane, xq + base, meta + static_cast<int64_t>(row) * subs + sub);
 }
 
-// Atomic fixed-point scatter-add for concurrent multi-stream MoE prefill (bit-exact order-invariant int64).
-static __global__ void k_moe_scatter_add_atomic(const float* __restrict__ y_in, const int32_t* __restrict__ tok_idx,
-                                                const float* __restrict__ tok_w, int64_t* __restrict__ acc, int d,
-                                                int nt) {
-    const int col = blockIdx.x * blockDim.x + threadIdx.x;
-    const int t = blockIdx.y;
-    if (col >= d || t >= nt) return;
-    const int tok = tok_idx[t];
-    const float v = __fmul_rn(tok_w[t], y_in[static_cast<int64_t>(t) * d + col]);
-    atomicAdd(reinterpret_cast<unsigned long long*>(acc + static_cast<int64_t>(tok) * d + col),
-              static_cast<unsigned long long>(det_to_fix(v)));
-}
-
 static __global__ void k_add2_residual(float* __restrict__ dst, const float* __restrict__ a,
                                        const float* __restrict__ b, int n) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;

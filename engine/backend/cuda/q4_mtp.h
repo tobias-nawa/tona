@@ -89,6 +89,7 @@ private:
     PinnedBuf h_pick_, h_mlog_;
     std::vector<Q4MtpSlot> slots_;
     std::vector<CudaGraphExec> step_graphs_;
+    std::vector<CudaGraphExec> fill_graphs_;
     size_t alloc_bytes_ = 0;
     MtpStats stats_;
 };

@@ -98,10 +98,10 @@ DevMat Q4Weights::upload_mat(const TensorInfo& t) {
     dm.exp_bytes = (t.dims.size() >= 3) ? static_cast<int64_t>(bytes_per_expert(&t)) : 0;
     if (uint8_t* p = arena_take(t.bytes)) {
         dm.ext_ptr = p;
-        cuda_check(cudaMemcpy(p, t.data, t.bytes, cudaMemcpyHostToDevice), "q4 upload_mat");
+        cuda_memcpy_h2d(p, t.data, t.bytes, upload_stage_, "q4 upload_mat");
     } else {
         dm.buf.alloc(t.bytes);
-        cuda_check(cudaMemcpy(dm.buf.raw(), t.data, t.bytes, cudaMemcpyHostToDevice), "q4 upload_mat");
+        cuda_memcpy_h2d(dm.buf.raw(), t.data, t.bytes, upload_stage_, "q4 upload_mat");
         total_bytes_ += t.bytes;
     }
     return dm;
@@ -132,10 +132,10 @@ DevMat Q4Weights::upload_exps_arena(const TensorInfo& t, int slots) {
     if (arena_bytes > 0) {
         if (uint8_t* p = arena_take(arena_bytes)) {
             dm.ext_ptr = p;
-            cuda_check(cudaMemcpy(p, t.data, arena_bytes, cudaMemcpyHostToDevice), "q4 upload_exps");
+            cuda_memcpy_h2d(p, t.data, arena_bytes, upload_stage_, "q4 upload_exps");
         } else {
             dm.buf.alloc(arena_bytes);
-            cuda_check(cudaMemcpy(dm.buf.raw(), t.data, arena_bytes, cudaMemcpyHostToDevice), "q4 upload_exps");
+            cuda_memcpy_h2d(dm.buf.raw(), t.data, arena_bytes, upload_stage_, "q4 upload_exps");
             total_bytes_ += arena_bytes;
         }
     }
@@ -152,7 +152,7 @@ DevMat Q4Weights::upload_exps_slice(const TensorInfo& t, int slots, uint8_t* dst
     dm.ext_ptr = dst;
     const size_t arena_bytes = static_cast<size_t>(slots) * static_cast<size_t>(dm.exp_bytes);
     if (arena_bytes > 0 && dst) {
-        cuda_check(cudaMemcpy(dst, t.data, arena_bytes, cudaMemcpyHostToDevice), "q4 upload_exps_slice");
+        cuda_memcpy_h2d(dst, t.data, arena_bytes, upload_stage_, "q4 upload_exps_slice");
     }
     return dm;
 }
@@ -370,6 +370,7 @@ Q4Weights::Q4Weights(const Qwen4ExpModel& m, const MtpHead* mtp, const OffloadPl
     }
     if (plan.mtp_enabled && mtp) upload_mtp(*mtp, h.rope_dims);
     upload_rope(h.rope_dims, h.rope_base, rope_inv_freq_, rope_mscale_);
+    upload_stage_.reset();
 }
 
 }  // namespace tona::cuda

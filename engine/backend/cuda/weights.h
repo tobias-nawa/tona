@@ -107,6 +107,7 @@ private:
     DevBuf output_norm_;
     DevMat output_;
     DevBuf borrow_arena_;
+    PinnedBuf upload_stage_;
     std::vector<DevLayer> layers_;
     DevMtp mtp_;
     bool has_mtp_ = false;

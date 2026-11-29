@@ -37,9 +37,16 @@ Qwen35Hparams ornith_hp() {
 }
 
 void test_arch_and_types() {
+    EXPECT(format_arch_name(12, 1) == "cuda-sm121");
     EXPECT(format_arch_name(12, 0) == "cuda-sm120");
     EXPECT(format_arch_name(8, 9) == "cuda-sm89");
     EXPECT(format_arch_name(8, 0) == "cuda-sm80");
+    const size_t g = 1024ull * 1024 * 1024;
+    EXPECT(effective_free_vram(15 * g, 16 * g, 96 * g, false) == 15 * g);     // discrete ignores host RAM
+    EXPECT(effective_free_vram(85 * g, 121 * g, 116 * g, true) == 116 * g);   // UMA reclaims page cache
+    EXPECT(effective_free_vram(118 * g, 121 * g, 116 * g, true) == 116 * g);  // UMA honors cgroup cap
+    EXPECT(effective_free_vram(85 * g, 121 * g, 200 * g, true) == 121 * g);   // UMA clamps to cuda_total
+    EXPECT(effective_free_vram(85 * g, 121 * g, 0, true) == 85 * g);          // fallback when free_ram unavailable
     const std::set<uint32_t> t = supported_weight_types();
     for (uint32_t id : {0u, 1u, 8u, 12u, 13u, 14u, 16u, 18u, 20u, 21u, 22u, 23u, 30u, 42u}) EXPECT(t.contains(id));
     EXPECT(!t.contains(1019u));
@@ -219,6 +226,15 @@ void test_q4_plan() {
     const tona::backend::PassCosts pc = cuda_pass_costs_qwen4exp();
     EXPECT(pc.step > 0.0 && pc.fill > 0.0);
     for (int i = 1; i < tona::backend::BMAX; ++i) EXPECT(pc.pass[i + 1] > pc.pass[i]);
+
+    // 116 GiB Unified Memory (DGX Spark GB10): 58 GB Coder IQ1_M + 4.1 GB MTP fits 100% resident.
+    lim.max_ctx = 32768;
+    lim.free_vram = 116ull * 1024 * 1024 * 1024;
+    lim.free_ram_bytes = 116ull * 1024 * 1024 * 1024;
+    const OffloadPlan uma = plan_q4_offload_vram(wp, hp, sl, lim, mtp_wb);
+    EXPECT(uma.dense_fits && uma.resident && uma.mtp_enabled);
+    EXPECT(uma.slots_per_layer == static_cast<int>(hp.n_expert));
+    EXPECT(!uma.pin_experts && !uma.host_embd && !uma.borrow_prefill_scratch);
 }
 
 void test_nh_plan() {

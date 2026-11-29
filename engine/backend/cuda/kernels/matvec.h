@@ -11,49 +11,9 @@
 #include <string>
 
 #include "backend/cuda/kernels/dequant_q8.h"
+#include "backend/cuda/kernels/matvec_exp_fast.h"
 
 namespace tona::cuda::kern {
-
-struct MatvecArgs {
-    const uint8_t* w;
-    const int8_t* xq;
-    const Q8Meta* meta;
-    const float* xf;
-    float* y;
-    const int* exp_ids;     // nullptr for dense; [n_work] device slot/expert IDs
-    const int* work_x_idx;  // optional [n_work] input vector index; nullptr uses work_idx / x_div
-    int64_t row_bytes;
-    int64_t exp_bytes;
-    int k;
-    int out_rows;
-    int n_used;  // 1 for dense; n_expert_used for resident experts
-    int nb;
-    int x_div;   // input vector index = blockIdx.y / x_div when work_x_idx == nullptr
-    int n_work;  // > 0 overrides nb * n_used grid.y for sparse offload hit worklists
-};
-
-template <int L, int NB>
-__device__ __forceinline__ void reduce_lanes(float (&acc)[NB]) {
-#pragma unroll
-    for (int b = 0; b < NB; ++b) {
-#pragma unroll
-        for (int off = L / 2; off > 0; off >>= 1) acc[b] += __shfl_xor_sync(0xFFFFFFFFu, acc[b], off);
-    }
-}
-
-__device__ __forceinline__ void load_x_sub(const int8_t* xb, int sub, int32_t (&xi)[8]) {
-    const uint4* xp = reinterpret_cast<const uint4*>(xb + sub * 32);
-    const uint4 v0 = xp[0];
-    const uint4 v1 = xp[1];
-    xi[0] = static_cast<int32_t>(v0.x);
-    xi[1] = static_cast<int32_t>(v0.y);
-    xi[2] = static_cast<int32_t>(v0.z);
-    xi[3] = static_cast<int32_t>(v0.w);
-    xi[4] = static_cast<int32_t>(v1.x);
-    xi[5] = static_cast<int32_t>(v1.y);
-    xi[6] = static_cast<int32_t>(v1.z);
-    xi[7] = static_cast<int32_t>(v1.w);
-}
 
 template <uint32_t T, int L, int NB>
 __global__ void k_matvec_q8(MatvecArgs a) {
@@ -263,6 +223,7 @@ __global__ void k_matvec_f16_exp(MatvecArgs a) {
 
 template <uint32_t T, int NB>
 inline void dispatch_q8_lanes(const MatvecArgs& a, cudaStream_t st) {
+    // 128 threads/block doubles grid block count vs 256 on 128-SM GPUs without changing per-row reduction order.
     const int threads = 128;
     if (a.k <= 512) {
         constexpr int L = 8;
@@ -276,18 +237,68 @@ inline void dispatch_q8_lanes(const MatvecArgs& a, cudaStream_t st) {
 }
 
 template <uint32_t T>
+constexpr bool is_sb256_exp_w32() {
+    return T == 13 || T == 16 || T == 18 || T == 21 || T == 22 || T == 23;
+}
+
+template <uint32_t T>
+inline void dispatch_q8_exp(const MatvecArgs& a, int nw, cudaStream_t st) {
+    if constexpr (T == 12) {
+        if (is_q4k_aligned(a)) {
+            if (a.k >= 1024) {
+                k_q4k_exp_w32_coal<<<dim3((a.out_rows + 3) / 4, nw), 128, 0, st>>>(a);
+                return;
+            }
+            if (a.k >= 256) {
+                k_q4k_exp_l8_coal<<<dim3((a.out_rows + 15) / 16, nw), 128, 0, st>>>(a);
+                return;
+            }
+        }
+    }
+    if constexpr (T == 14) {
+        if (is_q6k_aligned(a)) {
+            k_q6k_exp_smem<<<dim3((a.out_rows + 3) / 4, nw), 128, 0, st>>>(a);
+            return;
+        }
+    }
+    if constexpr (is_sb256_exp_w32<T>()) {
+        if ((a.k & 255) == 0 && a.k >= 1024) {
+            k_matvec_q8_exp_w32<T><<<dim3((a.out_rows + 3) / 4, nw), 128, 0, st>>>(a);
+            return;
+        }
+    }
+    // Always L = 8 lanes/row for expert matvecs so GPU and CPU experts_ffn_fix sum in the exact same order.
+    const int threads = 128;
+    const int rows_blk = (threads / 32) * 4;
+    dim3 grid((a.out_rows + rows_blk - 1) / rows_blk, nw);
+    k_matvec_q8_exp<T, 8><<<grid, threads, 0, st>>>(a);
+}
+
+template <uint32_t T>
+inline bool dispatch_q8_dense_fast(const MatvecArgs& a, cudaStream_t st) {
+    if constexpr (T == 12) {
+        if (a.k >= 512 && is_q4k_aligned(a)) {
+            dispatch_q4k_dense(a, st);
+            return true;
+        }
+    }
+    if constexpr (T == 14) {
+        if (is_q6k_aligned(a)) {
+            dispatch_q6k_dense(a, st);
+            return true;
+        }
+    }
+    return false;
+}
+
+template <uint32_t T>
 inline void dispatch_q8(const MatvecArgs& a, cudaStream_t st) {
     if (a.exp_ids) {
         const int nw = (a.n_work > 0) ? a.n_work : (a.nb * a.n_used);
-        if (nw <= 0) return;
-        const int threads = 128;
-        // Always L = 8 lanes/row for expert matvecs so GPU and CPU experts_ffn_fix sum in the exact same order.
-        // 128 threads/block (16 rows/block) doubles block count vs 256 to eliminate tail-wave quantization on 36 SMs.
-        const int rows_blk = (threads / 32) * 4;
-        dim3 grid((a.out_rows + rows_blk - 1) / rows_blk, nw);
-        k_matvec_q8_exp<T, 8><<<grid, threads, 0, st>>>(a);
+        if (nw > 0) dispatch_q8_exp<T>(a, nw, st);
         return;
     }
+    if (dispatch_q8_dense_fast<T>(a, st)) return;
     switch (a.nb) {
         case 1:
             dispatch_q8_lanes<T, 1>(a, st);
@@ -368,6 +379,10 @@ inline void dispatch_f32(const MatvecArgs& a, cudaStream_t st) {
 
 template <bool IsBf16>
 inline void dispatch_f16(const MatvecArgs& a, cudaStream_t st) {
+    if (is_f16_v8_aligned(a)) {
+        dispatch_f16_v8<IsBf16>(a, st);
+        return;
+    }
     const int threads = 256;
     const int rows_blk = (threads / 32) * 2;
     if (a.exp_ids) {

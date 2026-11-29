@@ -23,6 +23,15 @@ constexpr double kStallWindowSec = 60.0;
 
 inline std::string format_arch_name(int major, int minor) { return "cuda-sm" + std::to_string(major * 10 + minor); }
 
+// On integrated Unified Memory GPUs (e.g. GB10, cudaDevAttrIntegrated=1), cudaMemGetInfo reports Linux MemFree and
+// excludes reclaimable page cache while cudaMalloc reclaims it on demand
+// (research/measurements/2026-11-29-cuda-phase0-dgx-spark-gb10.md). free_ram already takes min(MemAvailable, cgroup
+// headroom), so clamping to cuda_total prevents false offload and OOMs.
+inline size_t effective_free_vram(size_t cuda_free, size_t cuda_total, size_t free_ram, bool integrated) {
+    if (integrated && free_ram > 0) return std::min(cuda_total, free_ram);
+    return cuda_free;
+}
+
 inline std::set<uint32_t> supported_weight_types() {
     // F32, F16, Q8_0, Q4_K, Q5_K, Q6_K, IQ2_XXS, IQ3_XXS, IQ4_NL, IQ3_S, IQ2_S, IQ4_XS, BF16, NVFP4, Q2_0
     return {0, 1, 8, 12, 13, 14, 16, 18, 20, 21, 22, 23, 30, 40, 42};
@@ -137,10 +146,10 @@ inline size_t estimate_mtp_vram(const WeightPlan& wp, const Qwen35Hparams& h, co
 // Choose chunked Tensor-Core prefill size (0 disables chunked prefill).
 inline int choose_prefill_chunk(int64_t max_ctx, size_t usable_vram, int requested) {
     if (requested < 0) return 0;
-    const int64_t ctx_cap = std::max<int64_t>(64, std::min<int64_t>(2048, max_ctx));
-    if (requested > 0) return static_cast<int>(std::clamp<int64_t>(requested, 64, ctx_cap));
+    const int64_t cap = std::max<int64_t>(64, std::min<int64_t>(4096, max_ctx));
+    if (requested > 0) return static_cast<int>(std::clamp<int64_t>(requested, 64, cap));
     const int64_t auto_sz = (usable_vram >= 12ull * 1024 * 1024 * 1024) ? 2048 : 512;
-    return static_cast<int>(std::min<int64_t>(auto_sz, ctx_cap));
+    return static_cast<int>(std::min<int64_t>(auto_sz, cap));
 }
 
 // Aliased prefill workspace pool bytes (base live buffers + max(DeltaNet, Attention, MoE) phase union).
@@ -177,27 +186,28 @@ inline size_t estimate_prefill_scratch(int chunk) {
     return 128ull * 1024 * 1024;
 }
 
-// Calibrated RTX 5060 Ti 16 GB (sm_120) speculative cost table (ms) for Generator width selection.
-inline backend::PassCosts cuda_pass_costs_qwen35(bool offload) {
+// Calibrated NVIDIA speculative cost table (ms) for Generator width selection, scaled by memory bandwidth vs 448 GB/s.
+inline backend::PassCosts cuda_pass_costs_qwen35(bool offload, double bw_gbps = 448.0) {
     backend::PassCosts c{};
+    const double scale = std::clamp(448.0 / std::max(100.0, bw_gbps), 0.45, 2.0);
     if (offload) {
         // Measured Ornith-1.5-35B-Q4_K_M widths 1, 2, 4, 8 (9.04, 12.13, 16.57, 23.11 ms) + linear interp.
         const double p[backend::BMAX + 1] = {0.0, 9.04, 12.13, 14.35, 16.57, 18.20, 19.84, 21.48, 23.11};
         for (int i = 0; i <= backend::BMAX; ++i) {
-            c.pass[i] = p[i];
-            c.multi[i] = p[i];
+            c.pass[i] = p[i] * scale;
+            c.multi[i] = p[i] * scale;
         }
-        c.fill = 1.2;
-        c.step = 0.85;
+        c.fill = 1.2 * scale;
+        c.step = 0.85 * scale;
     } else {
-        // Measured resident Qwen3.5-35B-A3B widths 1, 2, 4, 8 (7.21, 9.07, 11.99, 17.08 ms).
+        // Measured resident Qwen3.5-35B-A3B widths 1, 2, 4, 8 (7.21, 9.07, 11.99, 17.08 ms at 448 GB/s).
         const double p[backend::BMAX + 1] = {0.0, 7.21, 9.07, 10.53, 11.99, 13.26, 14.54, 15.81, 17.08};
         for (int i = 0; i <= backend::BMAX; ++i) {
-            c.pass[i] = p[i];
-            c.multi[i] = p[i];
+            c.pass[i] = p[i] * scale;
+            c.multi[i] = p[i] * scale;
         }
-        c.fill = 1.0;
-        c.step = 0.75;
+        c.fill = 1.0 * scale;
+        c.step = 0.75 * scale;
     }
     return c;
 }
