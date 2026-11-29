@@ -200,9 +200,14 @@ std::vector<float> Inkling2Oracle::step(int32_t token, Trace* trace) {
     rms_norm(x.data(), h_.d, h_.rms_eps, weights(*m_.output_norm()).data());
     Vec logits(h_.vocab);
     matvec(*m_.output(), x.data(), logits.data());
-    logits.resize(h_.vocab_real);
-    if (h_.final_softcap != 0.0f)
-        for (auto& v : logits) v = h_.final_softcap * std::tanh(v / h_.final_softcap);
+    // The rows beyond the tokenizer's vocabulary are never read: -inf keeps the padded width of the backend's logits
+    const float cap = h_.final_softcap;
+    for (uint32_t i = 0; i < h_.vocab; i++) {
+        if (i >= h_.vocab_real)
+            logits[i] = -INFINITY;
+        else if (cap != 0.0f)
+            logits[i] = cap * std::tanh(logits[i] / cap);
+    }
     pos_++;
     trace_ = nullptr;
     return logits;
