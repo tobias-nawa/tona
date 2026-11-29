@@ -17,10 +17,10 @@ namespace tona::install {
 struct ModelSource;
 
 struct LicenceInfo {
-    std::string name;      // SPDX id or official name; "not stated" when the publisher states none
-    std::string url;       // the text of the licence (or the model page for a model outside the offer data)
-    std::string note;      // one plain line with the main condition; empty: none worth a line
-    std::string text_url;  // the text as a raw file from the recorded source; empty: none recorded
+    std::string name;        // SPDX id or official name; "not stated" when the publisher states none
+    std::string url;         // the text of the licence (or the model page for a model outside the offer data)
+    std::string note{};      // one plain line with the main condition; empty: none worth a line
+    std::string text_url{};  // the text as a raw file from the recorded source; empty: none recorded
 };
 
 // File next to the model files: licence name, link and the text of the hub's LICENSE file when the repository has one

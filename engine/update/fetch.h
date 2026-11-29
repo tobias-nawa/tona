@@ -31,7 +31,7 @@ struct FetchRequest {
     uint64_t offset = 0;
     // "Authorization: Bearer <token>" for the first address only: a redirect to another origin (the signed links of a
     // content network) never gets it. Empty: no header.
-    std::string bearer;
+    std::string bearer{};
 };
 
 struct FetchResult {
