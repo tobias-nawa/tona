@@ -267,7 +267,8 @@ void test_download_dialog_without_licence_or_condition() {
     UiState s = state("status-decode.json");
     s.tab = Tab::Models, s.modal = Modal::Confirm, s.ask = Ask::Download, s.ask_arg = s.offer.cards[1].id;
     std::string t = plain(render(s));
-    EXPECT(has(t, "Download Ornith?") && !has(t, "Condition") && !has(t, "Licence "));
+    EXPECT(has(t, "Download Ornith?") && !has(t, "Condition") &&
+           !has(t, "https://"));  // the page behind has a "Licence" row too
     s.offer.cards[1].license_name = "MIT", s.offer.cards[1].license_url = "https://example.org/LICENSE";
     t = plain(render(s));
     EXPECT(has(t, "MIT") && has(t, "https://example.org/LICENSE") && !has(t, "Condition"));
