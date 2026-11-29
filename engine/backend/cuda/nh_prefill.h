@@ -15,12 +15,20 @@
 
 namespace tona::cuda {
 
+// Drafter features of a prefill: inputs of `layers` for the tokens at positions >= base go to feat[position - base]
+struct NhPrefillTaps {
+    float* feat = nullptr;
+    const std::vector<int64_t>* layers = nullptr;
+    int64_t base = 0;
+};
+
 struct NhPrefillRunReq {
     NhSeqState* seq = nullptr;
     const int32_t* tokens = nullptr;
     int n = 0;
     std::vector<float>* nll = nullptr;
     NhOffloadEngine* offload = nullptr;
+    const NhPrefillTaps* taps = nullptr;
 };
 
 class NhPrefillEngine {
@@ -95,6 +103,7 @@ private:
     void build_buckets(int moe_idx, int n_tok, NhOffloadEngine* offload, std::vector<std::pair<int, int>>& vram_exps,
                        std::vector<int>& host_exps, cudaStream_t st);
     void run_moe_layer(uint32_t l, int n_tok, NhOffloadEngine* offload, cudaStream_t st);
+    void tap_features(const NhPrefillTaps& t, uint32_t l, int nt, int64_t pos0, cudaStream_t st);
     void compute_chunk_nll(int n_tok, int global_off, int total_n, const int32_t* all_toks, std::vector<float>& nll,
                            cudaStream_t st);
 

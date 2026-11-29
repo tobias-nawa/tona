@@ -30,6 +30,8 @@ public:
     void unstash(const backend::HostSnap& in);
     bool snap_fits(const backend::HostSnap& in) const;
 
+    // Inputs of these layers go to feat ([8][layers * d]) on every pass (drafter features); before the first pass
+    void set_feature_taps(float* feat, const std::vector<int64_t>& layers);
     NhOffloadEngine* offload_engine() { return offload_.get(); }
     cudaStream_t stream() const { return stream_.get(); }
     NhSeqState& cur_mut() { return slots_[cur_slot_]; }
@@ -46,6 +48,7 @@ public:
     const OffloadStats* offload_stats() const { return offload_ ? &offload_->stats() : nullptr; }
 
 private:
+    void tap_features(uint32_t l, int nb);
     void encode_mamba(int slot_idx, uint32_t l, uint32_t m_idx, int nb);
     void encode_attn(int slot_idx, uint32_t l, uint32_t a_idx, int nb);
     void encode_moe_pre(uint32_t l, int nb);
@@ -83,6 +86,8 @@ private:
     LayerWorkPlan work_plan_;
     PinnedBuf h_logits_, h_nan_;
     WatchdogTracker watchdog_;
+    float* feat_ = nullptr;
+    std::vector<int64_t> tap_layers_;
     int cur_slot_ = 0;
     size_t alloc_bytes_ = 0;
     int64_t nan_rows_ = 0;

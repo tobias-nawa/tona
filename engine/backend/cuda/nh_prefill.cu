@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <stdexcept>
 
+#include "backend/cuda/kernels/draft_ops.h"
 #include "backend/cuda/kernels/mamba2.h"
 #include "backend/cuda/kernels/nh_ops.h"
 #include "backend/cuda/kernels/ops.h"
@@ -280,6 +281,18 @@ void NhPrefillEngine::run_attn_layer(NhSeqState& seq, uint32_t l, uint32_t a_idx
     kern::k_add_scaled<<<(n_tok * d + 255) / 256, 256, 0, st>>>(m_.R, m_.xn, 1.0f, n_tok * d);
 }
 
+void NhPrefillEngine::tap_features(const NhPrefillTaps& t, uint32_t l, int nt, int64_t pos0, cudaStream_t st) {
+    const int d = static_cast<int>(h_.d);
+    const int first = static_cast<int>(std::max<int64_t>(0, t.base - pos0));
+    if (first >= nt) return;
+    for (size_t k = 0; k < t.layers->size(); ++k) {
+        if ((*t.layers)[k] != static_cast<int64_t>(l)) continue;
+        kern::FeatTapArgs a{
+            m_.R, t.feat, nt, d, static_cast<int>(k), static_cast<int>(t.layers->size()), first, pos0 + first - t.base};
+        kern::k_feat_tap<<<dim3((d + 255) / 256, nt - first), 256, 0, st>>>(a);
+    }
+}
+
 void NhPrefillEngine::run(const NhPrefillRunReq& req, cudaStream_t st) {
     if (req.n <= 0) return;
     if (borrow_ && req.offload && w_.borrow_layers() > 0) req.offload->evict_tail_layers(w_.borrow_layers());
@@ -296,6 +309,7 @@ void NhPrefillEngine::run(const NhPrefillRunReq& req, cudaStream_t st) {
             {emb.ptr(), emb.type, emb.row_bytes, d, m_.toks, nt, m_.R});
         for (uint32_t l = 0; l < h_.n_layer; ++l) {
             const NhDevLayer& dl = w_.layers()[l];
+            if (req.taps) tap_features(*req.taps, l, nt, pos0, st);
             kern::k_rmsnorm_to_f16<<<nt, 256, 0, st>>>(m_.R, dl.attn_norm.as<float>(), m_.xn16, m_.xn, d, h_.rms_eps);
             if (dl.kind == BoltBlockKind::Mamba2) {
                 run_mamba_layer(*req.seq, l, mamba_idx_map_[l], nt, st);

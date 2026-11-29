@@ -222,7 +222,7 @@ inline NhOffloadPlan plan_nh_offload_vram(const WeightPlan& wp, const NemotronHp
     return out;
 }
 
-inline backend::PassCosts cuda_pass_costs_nemotron_h() {
+inline backend::PassCosts cuda_pass_costs_nemotron_h(double bw_gbps = 427.0) {
     backend::PassCosts c{};
     // Calibrated on RTX 5060 Ti 16 GB (sm_120) with Bolt 74B-A9B (22.02 GB, ctx 18000, warm LRU).
     const double p[backend::BMAX + 1] = {0.0, 24.4, 28.7, 30.3, 35.3, 36.8, 42.2, 43.5, 49.0};
@@ -232,6 +232,11 @@ inline backend::PassCosts cuda_pass_costs_nemotron_h() {
     }
     c.fill = 0.0;
     c.step = 0.0;
+    // DFlash: the passes scale with the memory bandwidth of the card (the table is the 427 GB/s 5060 Ti); the
+    // drafter reads ~1.1 GB per draft
+    const double k = 427.0 / std::max(bw_gbps, 100.0);
+    for (int i = 1; i <= backend::BMAX; ++i) c.dflash_pass[i] = p[i] * k;
+    c.dflash_drf = 20.0 * k;
     return c;
 }
 
