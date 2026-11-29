@@ -40,7 +40,7 @@ ninja -C work/build/cuda tona-check tona-server tona-bolt-bench
 
 - Resident path (`slots_per_layer == n_expert`) uploads all `qwen35moe` tensors into VRAM and executes a single
   per-`(slot, nb)` CUDA Graph.
-- Offload path (`slots_per_layer < n_expert`, planned by `plan.h` honoring `TONA_VRAM_GB`, `TONA_RAM_GB`,
+- Offload path (`slots_per_layer < n_expert`, planned by `plan.h` / `q4_plan.h` honoring `TONA_VRAM_GB`, `TONA_RAM_GB`,
   `TONA_VRAM_RESERVE_MB`, and optional `TONA_EXPERT_SLOTS`) holds dense weights, KV cache, and an LRU expert slot
   arena in VRAM, pins all experts (plus zero-copy `cudaHostAllocMapped` `tok_embd_` when `TONA_CUDA_HOST_EMBD=1`,
   default on) in host RAM when budget allows (`backend/budget.h`), computes cache misses on the CPU with
@@ -48,6 +48,20 @@ ninja -C work/build/cuda tona-check tona-server tona-bolt-bench
   sides in fixed-point `int64_t` (`det::to_fix` / `det::from_fix`) for placement-invariant bit-identity, and promotes
   up to `TONA_CUDA_FILL_K` (default `2`, boosted to `8` for empty slots) missed experts per layer asynchronously on a
   non-blocking copy stream.
+- **Contiguous VRAM arenas (`q4_weights.cu`, `DevBuf::bind`):** NVIDIA's driver rounds small `cudaMalloc` allocations to
+  2 MiB slabs (~725 MiB lost across ~850 tensors on 48-layer `qwen4exp`). Pack layer weights into one contiguous
+  `weight_arena_` and tail-layer borrowable experts into `borrow_arena_`, binding non-owning `DevBuf` views into them.
+- **Compile-time quant LUTs (`kernels/dequant_elem.h`, `kernels/dequant_q8.h`):** Never define `static __device__`
+  mutable lookup arrays in headers included across multiple `.cu` TUs (`CUDA_SEPARABLE_COMPILATION OFF` collides symbols
+  in `__cudaRegisterVar`). Keep all 7 quant LUTs as `__device__ constexpr DevTbl<T, N>`.
+- **`qwen4exp` (Coder IQ1_M + external `mtp-q8_0`, `q4_*.{h,cu}`, `kernels/q4_ops.h`, `kernels/q4_qsa_ops.h`):**
+  4-stream hyper-connections, host-mmap PLE table (`fill_ple_host`), 36 DeltaNet + 12 QSA sparse-attention layers
+  (deterministic ascending `k_qsa_topk_blocks`, never `atomicAdd` emission), 256-expert mixed-IQ MoE, external
+  `Q4MtpEngine` drafter, `Q4PrefillEngine` (`chunk = 1024`, borrowing 2-3 tail expert layers), and fast GPU-only
+  partial-commit rollback (`Q4Runner::replay_recurrent`, 11.7 MiB pending buffers captured in `nb > 1` CUDA Graphs,
+  `~0.8 ms` vs `~50 ms` full re-run). On 16 GB RTX 5060 Ti (`ctx = 18000`): 113 expert slots/layer without MTP (80 with
+  2.65 GB `mtp-q8_0`), 2K/8K/16K prefill `662 / 621 / 570 tok/s`, server MTP `25.68 / 23.68 / 22.49 tok/s` (code / prose
+  / 16K, 100 % bit-exact `Plain == MTP`), no-MTP `33.62 tok/s`.
 - Small 1D norm, bias, decay, and depthwise conv1d tensors are dequantized to f32 once at load time.
 - Per-slot sequence state (`TONA_SEQS` slots, 1 to `SMAX`, default 1): DeltaNet state and conv1d window stored three
   times (`live`, `backup` for `commit(m < nb)`, `saved` for `save_state`/`load_state`); F16 KV cache stored once per
