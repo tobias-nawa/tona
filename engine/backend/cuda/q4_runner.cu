@@ -17,6 +17,8 @@ namespace tona::cuda {
 
 namespace {
 
+bool q4_is_float_mat(uint32_t t) { return t == 0 || t == 1 || t == 30; }
+
 kern::MatvecArgs q4_dense_mv(const DevMat& m, const Q4Scratch& sc, const float* xf, float* y, int nb) {
     kern::MatvecArgs a{};
     a.w = m.ptr();
@@ -45,14 +47,19 @@ void Q4Runner::encode_gr(const DevGR& gr, float* inj_out, int nb) {
     const int rank = static_cast<int>(h_.hc_rank);
     kern::k_hc_norm<<<dim3(hc, nb), 256, 0, st>>>(sc_.R.as<float>(), gr.norm.as<float>(), sc_.xn.as<float>(), nullptr,
                                                   d, h_.rms_eps);
-    kern::launch_quantize_q8(sc_.xn.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.as<kern::Q8Meta>(), hcd, nb, st);
+    if (!q4_is_float_mat(gr.down.type) || (inj_out && gr.inject.ptr() && !q4_is_float_mat(gr.inject.type))) {
+        kern::launch_quantize_q8(sc_.xn.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.as<kern::Q8Meta>(), hcd, nb, st);
+    }
     kern::launch_matvec(gr.down.type, q4_dense_mv(gr.down, sc_, sc_.xn.as<float>(), sc_.hc_lo.as<float>(), nb), st);
     if (inj_out && gr.inject.ptr()) {
         kern::launch_matvec(gr.inject.type, q4_dense_mv(gr.inject, sc_, sc_.xn.as<float>(), inj_out, nb), st);
     }
     kern::k_hc_silu_div<<<(nb * rank + 255) / 256, 256, 0, st>>>(sc_.hc_lo.as<float>(), nullptr, nb * rank,
                                                                  1.0f / static_cast<float>(hc));
-    kern::launch_quantize_q8(sc_.hc_lo.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.as<kern::Q8Meta>(), rank, nb, st);
+    if (!q4_is_float_mat(gr.up.type)) {
+        kern::launch_quantize_q8(sc_.hc_lo.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.as<kern::Q8Meta>(), rank, nb,
+                                 st);
+    }
     kern::launch_matvec(gr.up.type, q4_dense_mv(gr.up, sc_, sc_.hc_lo.as<float>(), sc_.hc_gate.as<float>(), nb), st);
     kern::k_hc_mix_gate<<<dim3((d + 255) / 256, nb), 256, 0, st>>>(sc_.xn.as<float>(), sc_.hc_gate.as<float>(),
                                                                    sc_.mixed.as<float>(), nullptr, d, hc);
@@ -64,7 +71,9 @@ void Q4Runner::encode_ple(int slot_idx, int nb) {
     const int hc = static_cast<int>(h_.n_hc);
     const int hcd = hc * d;
     const DevPle& pl = w_.ple();
-    kern::launch_quantize_q8(sc_.ple_emb.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.as<kern::Q8Meta>(), d, nb, st);
+    if (!q4_is_float_mat(pl.key.type) || !q4_is_float_mat(pl.value.type)) {
+        kern::launch_quantize_q8(sc_.ple_emb.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.as<kern::Q8Meta>(), d, nb, st);
+    }
     kern::launch_matvec(pl.key.type, q4_dense_mv(pl.key, sc_, sc_.ple_emb.as<float>(), sc_.ple_key.as<float>(), nb),
                         st);
     kern::launch_matvec(pl.value.type, q4_dense_mv(pl.value, sc_, sc_.ple_emb.as<float>(), sc_.ple_val.as<float>(), nb),
@@ -349,7 +358,6 @@ void Q4Runner::encode_moe_resident(uint32_t l, int nb) {
     kern::launch_quantize_q8(sc_.sh_act.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.as<kern::Q8Meta>(), sff, nb, st);
     kern::launch_matvec(moe.shexp_down.type,
                         q4_dense_mv(moe.shexp_down, sc_, sc_.sh_act.as<float>(), sc_.sh_down.as<float>(), nb), st);
-    cuda_check(cudaMemsetAsync(sc_.y.raw(), 0, static_cast<size_t>(nb) * d * sizeof(float), st), "q4 zero y");
     kern::MoeCombineArgs mc{sc_.y.as<float>(),
                             sc_.exp_down.as<float>(),
                             sc_.exp_w.as<float>(),
@@ -359,8 +367,9 @@ void Q4Runner::encode_moe_resident(uint32_t l, int nb) {
                             moe.shexp_gate_inp.as<float>(),
                             mx,
                             d,
-                            n_used};
-    kern::k_moe_combine<<<nb, 256, 0, st>>>(mc);
+                            n_used,
+                            true};
+    kern::k_moe_combine<<<dim3(nb, (d + 255) / 256), 256, 0, st>>>(mc);
     kern::k_hc_combine<<<dim3((d + 255) / 256, nb), 256, 0, st>>>(
         sc_.R.as<float>(), sc_.y.as<float>(), sc_.inject.as<float>(), d, static_cast<int>(h_.n_hc), nb);
 }
@@ -416,7 +425,6 @@ void Q4Runner::launch_moe_combine(uint32_t l, int nb, bool has_cpu) {
     cudaStream_t st = stream_.get();
     const DevMoe& moe = w_.layers()[l].moe;
     const int d = static_cast<int>(h_.d);
-    cuda_check(cudaMemsetAsync(sc_.y.raw(), 0, static_cast<size_t>(nb) * d * sizeof(float), st), "q4 off zero y");
     kern::MoeCombineArgs mc{sc_.y.as<float>(),
                             sc_.exp_down.as<float>(),
                             sc_.exp_w.as<float>(),
@@ -426,8 +434,9 @@ void Q4Runner::launch_moe_combine(uint32_t l, int nb, bool has_cpu) {
                             moe.shexp_gate_inp.as<float>(),
                             sc_.mixed.as<float>(),
                             d,
-                            static_cast<int>(h_.n_expert_used)};
-    kern::k_moe_combine<<<nb, 256, 0, st>>>(mc);
+                            static_cast<int>(h_.n_expert_used),
+                            true};
+    kern::k_moe_combine<<<dim3(nb, (d + 255) / 256), 256, 0, st>>>(mc);
     kern::k_hc_combine<<<dim3((d + 255) / 256, nb), 256, 0, st>>>(
         sc_.R.as<float>(), sc_.y.as<float>(), sc_.inject.as<float>(), d, static_cast<int>(h_.n_hc), nb);
 }

@@ -37,8 +37,8 @@ kern::MatvecArgs mtp_mv(const DevMat& m, const Scratch& sc, const float* xf, flo
 void mtp_norm_q8(const float* x, const float* w, const Scratch& sc, const Qwen35Hparams& h, int nb, cudaStream_t st) {
     const int d = static_cast<int>(h.d);
     if (d >= 32 && (d % 32) == 0) {
-        kern::k_rmsnorm_q8<<<nb, 256, 0, st>>>(
-            {x, w, sc.xnorm.as<float>(), sc.xq.as<int8_t>(), sc.xmeta.as<kern::Q8Meta>(), d, h.rms_eps});
+        kern::launch_rmsnorm_q8(
+            {x, w, sc.xnorm.as<float>(), sc.xq.as<int8_t>(), sc.xmeta.as<kern::Q8Meta>(), d, h.rms_eps}, nb, st);
         return;
     }
     kern::k_rmsnorm<<<nb, 256, 0, st>>>(x, w, sc.xnorm.as<float>(), d, h.rms_eps);

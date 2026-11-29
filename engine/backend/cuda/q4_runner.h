@@ -96,6 +96,7 @@ private:
     std::vector<CudaGraphExec> graphs_pre_;
     std::vector<CudaGraphExec> graphs_sh_;
     std::vector<CudaGraphExec> graphs_hit_;
+    std::vector<CudaGraphExec> graphs_replay_;
     std::unique_ptr<Q4OffloadEngine> offload_;
     std::unique_ptr<Q4MtpEngine> mtp_;
     DevBuf trunk_h_;  // [seqs * BMAX, n_hc * d] f32

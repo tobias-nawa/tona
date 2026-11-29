@@ -41,11 +41,8 @@ __device__ __forceinline__ int32_t apply_sign_mask(uint32_t g, uint32_t m) {
 }
 
 __device__ __forceinline__ uint32_t sign_mask4(uint32_t s) {
-    const uint32_t m0 = (s & 1u) ? 0x000000FFu : 0u;
-    const uint32_t m1 = (s & 2u) ? 0x0000FF00u : 0u;
-    const uint32_t m2 = (s & 4u) ? 0x00FF0000u : 0u;
-    const uint32_t m3 = (s & 8u) ? 0xFF000000u : 0u;
-    return m0 | m1 | m2 | m3;
+    const uint32_t b = ((s & 0xFu) * 0x00204081u) & 0x01010101u;
+    return b * 0xFFu;
 }
 
 __device__ __forceinline__ int32_t lut16_s8(uint32_t q4, uint32_t t0, uint32_t t1, uint32_t t2, uint32_t t3) {
@@ -270,7 +267,7 @@ __device__ __forceinline__ void decode_sub_q8<21>(const uint8_t* row, int sub, D
 }
 
 template <uint32_t T>
-__device__ __forceinline__ float apply_sub_q8(const Dec32& o, const int32_t* xi, const Q8Meta& m, float acc) {
+__device__ __forceinline__ float sub_dot_r(const Dec32& o, const int32_t* xi, const Q8Meta& m) {
     int32_t lo = 0;
     int32_t hi = 0;
 #pragma unroll
@@ -287,7 +284,12 @@ __device__ __forceinline__ float apply_sub_q8(const Dec32& o, const int32_t* xi,
     if constexpr (is_u8_weight<T>()) {
         r = fmaf(o.b_hi, static_cast<float>(m.s1), fmaf(o.b_lo, static_cast<float>(m.s0), r));
     }
-    return fmaf(m.d, r, acc);
+    return r;
+}
+
+template <uint32_t T>
+__device__ __forceinline__ float apply_sub_q8(const Dec32& o, const int32_t* xi, const Q8Meta& m, float acc) {
+    return fmaf(m.d, sub_dot_r<T>(o, xi, m), acc);
 }
 
 static __global__ void k_quantize_x_q8(const float* __restrict__ x, int8_t* __restrict__ xq, Q8Meta* __restrict__ meta,
@@ -327,15 +329,43 @@ struct RmsNormQ8Args {
     Q8Meta* meta;
     int d;
     float eps;
+    float* res_io = nullptr;       // when non-null: res_io[i] += add_y[i] in place before norm
+    const float* add_y = nullptr;  // residual delta added to res_io
 };
 
-// Fused RMSNorm + Q8_1 quantization (single global read of x when d <= 4096, bit-identical quantization per sub-block).
-static __global__ void k_rmsnorm_q8(RmsNormQ8Args a) {
+template <bool AddRes>
+__device__ __forceinline__ float rmsnorm_load_elem(const RmsNormQ8Args& a, int64_t off_b, int idx) {
+    if constexpr (AddRes) {
+        const float v = a.res_io[off_b + idx] + a.add_y[off_b + idx];
+        a.res_io[off_b + idx] = v;
+        return v;
+    }
+    return a.x[off_b + idx];
+}
+
+__device__ __forceinline__ void rmsnorm_store_q8_sub(float v, int idx, int sub, int lane, int8_t* xqb, Q8Meta* mb) {
+    float amax = fabsf(v);
+#pragma unroll
+    for (int off = 16; off > 0; off >>= 1) amax = fmaxf(amax, __shfl_xor_sync(0xFFFFFFFFu, amax, off));
+    const float sc = __fdiv_rn(amax, 127.0f);
+    const int32_t q = (sc > 0.0f) ? max(-127, min(127, __float2int_rn(__fdiv_rn(v, sc)))) : 0;
+    xqb[idx] = static_cast<int8_t>(q);
+    int32_t hsum = q;
+#pragma unroll
+    for (int off = 8; off > 0; off >>= 1) hsum += __shfl_xor_sync(0xFFFFFFFFu, hsum, off);
+    const int32_t s0 = __shfl_sync(0xFFFFFFFFu, hsum, 0);
+    const int32_t s1 = __shfl_sync(0xFFFFFFFFu, hsum, 16);
+    if (lane == 0) mb[sub] = {sc, static_cast<int16_t>(s0), static_cast<int16_t>(s1)};
+}
+
+// Fused [optional residual add +] RMSNorm + Q8_1 quantization (single global read when d <= 4096, bit-identical).
+template <bool AddRes>
+__global__ void k_rmsnorm_q8_t(RmsNormQ8Args a) {
     const int b = blockIdx.x;
     const int tid = threadIdx.x;
     const int warp = tid >> 5;
     const int lane = tid & 31;
-    const float* xb = a.x + static_cast<int64_t>(b) * a.d;
+    const int64_t off_b = static_cast<int64_t>(b) * a.d;
     const int subs = a.d >> 5;
     float cached[16];
     const bool use_cache = (subs <= 128);
@@ -343,13 +373,13 @@ static __global__ void k_rmsnorm_q8(RmsNormQ8Args a) {
     if (use_cache) {
         int slot = 0;
         for (int sub = warp; sub < subs; sub += 8) {
-            const float v = xb[sub * 32 + lane];
+            const float v = rmsnorm_load_elem<AddRes>(a, off_b, sub * 32 + lane);
             cached[slot++] = v;
             ss += v * v;
         }
     } else {
         for (int i = tid; i < a.d; i += 256) {
-            const float v = xb[i];
+            const float v = rmsnorm_load_elem<AddRes>(a, off_b, i);
             ss += v * v;
         }
     }
@@ -365,27 +395,25 @@ static __global__ void k_rmsnorm_q8(RmsNormQ8Args a) {
     }
     __syncthreads();
     const float inv = wsum[0];
-    float* yb = a.y + static_cast<int64_t>(b) * a.d;
-    int8_t* xqb = a.xq + static_cast<int64_t>(b) * a.d;
+    const float* src = AddRes ? (a.res_io + off_b) : (a.x + off_b);
+    float* yb = a.y + off_b;
+    int8_t* xqb = a.xq + off_b;
     Q8Meta* mb = a.meta + static_cast<int64_t>(b) * subs;
     int slot = 0;
     for (int sub = warp; sub < subs; sub += 8) {
         const int idx = sub * 32 + lane;
-        const float raw_x = use_cache ? cached[slot++] : xb[idx];
+        const float raw_x = use_cache ? cached[slot++] : src[idx];
         const float v = raw_x * inv * (a.w ? a.w[idx] : 1.0f);
         yb[idx] = v;
-        float amax = fabsf(v);
-#pragma unroll
-        for (int off = 16; off > 0; off >>= 1) amax = fmaxf(amax, __shfl_xor_sync(0xFFFFFFFFu, amax, off));
-        const float sc = __fdiv_rn(amax, 127.0f);
-        const int32_t q = (sc > 0.0f) ? max(-127, min(127, __float2int_rn(__fdiv_rn(v, sc)))) : 0;
-        xqb[idx] = static_cast<int8_t>(q);
-        int32_t hsum = q;
-#pragma unroll
-        for (int off = 8; off > 0; off >>= 1) hsum += __shfl_xor_sync(0xFFFFFFFFu, hsum, off);
-        const int32_t s0 = __shfl_sync(0xFFFFFFFFu, hsum, 0);
-        const int32_t s1 = __shfl_sync(0xFFFFFFFFu, hsum, 16);
-        if (lane == 0) mb[sub] = {sc, static_cast<int16_t>(s0), static_cast<int16_t>(s1)};
+        rmsnorm_store_q8_sub(v, idx, sub, lane, xqb, mb);
+    }
+}
+
+inline void launch_rmsnorm_q8(const RmsNormQ8Args& a, int nb, cudaStream_t st) {
+    if (a.res_io && a.add_y) {
+        k_rmsnorm_q8_t<true><<<nb, 256, 0, st>>>(a);
+    } else {
+        k_rmsnorm_q8_t<false><<<nb, 256, 0, st>>>(a);
     }
 }
 

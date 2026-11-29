@@ -70,6 +70,7 @@ struct MoeCombineArgs {
     const float* x_norm;       // [nb, d]
     int d;
     int n_used;
+    bool overwrite = false;
 };
 
 // Grid: nb blocks of 256 threads. Sums GPU hits + CPU misses in int64 fixed-point (det::to_fix/from_fix)
@@ -107,7 +108,8 @@ static __global__ void k_moe_combine(MoeCombineArgs a) {
             if (widx < 0) continue;
             acc_fix += det_to_fix(__fmul_rn(ew[k], a.exp_down[static_cast<int64_t>(widx) * a.d + i]));
         }
-        rb[i] += det_from_fix(acc_fix) + sh[i] * gate;
+        const float out = det_from_fix(acc_fix) + sh[i] * gate;
+        rb[i] = a.overwrite ? out : (rb[i] + out);
     }
 }
 
