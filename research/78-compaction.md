@@ -366,3 +366,178 @@ the draft-length policy for prose.
 Search: `scan.py arxiv` topic `kv-cache` with `--no-book`, topics v1: windows 2025-11-29 to 2026-06-12 completed, then the run was stopped (later months not covered by the tool, those papers come from web search);
 web search and page reads for the rest; GitHub issues were not searched with the tool (no compaction topic exists in
 `topics.toml`; a topic `compaction` could be added by the maintainer).
+
+---
+
+## 9. Captured requests (2026-11-29)
+
+Measured, not read from docs. A stub server stands in for the engine and logs every request body; no model and no GPU ran.
+The stub is a scripted fake model: it issues planned tool calls inside a throwaway sample project (read, edit, shell,
+search), reports a chosen `usage.input_tokens`, and answers a compaction request with a canned summary. Because the model
+is scripted, the summary content and the harness retry paths are not exercised; the shape of the requests is.
+
+### 9.1 Setup and limits
+
+| Item | Value |
+|---|---|
+| Harnesses captured | Claude Code 2.1.332, OpenCode 1.18.35, pi 1.5.0, Junie 26.11.3 (closed source) |
+| Environment | the one `tona claude` sets (`engine/client/agent_claude.cpp`); OpenCode, pi and Junie with the provider block that `tona` writes (`agent_opencode.cpp`, `agent_pi.cpp`, `agent_junie.cpp`), context 262,144, output 8,192 (Claude Code, OpenCode) and 16,384 (pi) |
+| Scenarios | S1 chat without tools; S2 10 reads, 5 edits, 3 commands; S3 a 90 KB file read twice and a 2.6 KB command output; S4 compaction in the middle of a tool loop (right after a tool result); S5 two compactions in one session; S6 `/compact <focus>`. Each with auto-compact (reported tokens above the threshold) and with a manual `/compact` |
+| Not captured (not installed, so no custom-URL test) | Codex CLI, Goose, Crush, Aider, Cline CLI, Kilo, Zed, Continue, OpenHands. Their rows in section 1 stay source reading |
+| Rig | `work/w24/` (ignored; README there says how to rerun after a harness update) |
+
+Privacy: the captured bodies hold the system prompt and local paths and stay in `work/w24/`. This section holds structure,
+sizes and, for the open-source harnesses, instruction text seen in the captured request (the source file was not read in
+this pass). Claude Code is described, not quoted.
+
+### 9.2 Per harness
+
+| | Claude Code 2.1.332 | OpenCode 1.18.35 | pi 1.5.0 | Junie 26.11.3 |
+|---|---|---|---|---|
+| Request kind | normal streaming `/v1/messages`, not a tool call | normal streaming `/v1/chat/completions`, no tools | normal streaming `/v1/messages`, no tools | **none**: no summarization request of the whole history seen |
+| Same prefix as the previous request | **yes**: system, tools and every previous message identical (after dropping `cache_control`); the old last answer plus one instruction block are appended. In a tool loop (S4) the instruction is appended to the same user message as the last tool result | **no**: fresh request, own system prompt, one user message holding a text transcript | **no**: fresh request, own system prompt, one user message holding a text transcript | not applicable |
+| Instruction | 6,361 chars manual, 6,912 auto, +56 with focus text; starts with "CRITICAL: Respond with TEXT ONLY. Do NOT call any tools."; asks for an analysis block then a summary block with 9 numbered parts (requests, concepts, files and code, errors, problem solving, all user messages, pending tasks, current work, optional next step); security-relevant user rules must stay verbatim; auto adds one sentence that the request came from the system, not the user; focus text is appended as "Additional Instructions:" | system: "You are a context summarization agent. You are given a conversation between a user and an agent. ..." (630 chars); user message ends with a template (Objective, Important Details, Work State with Completed/Active/Blocked, Next Move, Relevant Files) and rules (keep exact paths, symbols, commands, error strings) | system: "You are a context summarization assistant. ... Do NOT continue the conversation ... ONLY output the structured summary." (310 chars); user message ends with `# Instructions` and a template (Original Request, Progress So Far, Context Needed to Continue) | per step: system "You are a task step summarizer", one user message with observation, action and result, asks for one short sentence; 17 such side requests per 18 steps |
+| Sent besides the history | same system, same tool list (the tools are present, calls rejected by the instruction), `max_tokens` 8,192 | no tools, `max_tokens` 8,192; transcript lines `[User]`, `[Assistant tool call]`, `[Tool result]`; each tool result clipped to about 2,000 characters (a 90 KB file became 2,029 characters plus `[truncated]`) | no tools, `max_tokens` 16,384; each tool result clipped to about 2,000 characters (`[... 49275 more characters truncated]`) | n/a |
+| Second compaction (S5) | history now starts with the first summary; instruction unchanged | the first summary is passed in `<prior-summary>` with an instruction to merge it; transcript holds only the turns after it | not captured (history of S2 size is below its keep-recent window, see below) | n/a |
+| Trigger measured | fired between 250,000 and 252,000 reported tokens at context 262,144 (about context minus 10-12K); 128K `CLAUDE_CODE_AUTO_COMPACT_WINDOW` (what Tona sets) had **no effect** here: 140,000 and 200,000 did not fire | fired between 252,000 and 254,500: `limit.context - limit.output` = 253,952 | fired between 240,000 and 246,000: `contextWindow - 16,384` = 245,760; needs history above its keep-recent window (about 20K tokens), else the manual command answers "Nothing to compact (session too small)" | no auto trigger seen at 300,000; `/compact` answers "Context will be compressed before the next task" and does nothing at once |
+| Next request after the compaction | 2 messages: project memory files and git status as reminders, the summary as a user message, the last answer, **up to 5 recently read or edited files re-injected** as "Called the Read tool ... Result" reminders (a file above 5,000 tokens only as a path note); system and tools identical; in S4 the loop continues with the kept tool call | system and tools identical to the earlier main requests; then a synthetic user turn "What did we do so far?", the summary as assistant message, then either a synthetic "Continue if you have next steps ..." user turn (auto) or the user's next message (manual); in S4 the kept tail of the tool loop follows | system and tools identical; a first user message "The conversation history before this point was compacted into the following summary: <summary>", then the kept raw tail (about the last 20K tokens: tool calls and results unclipped, one result of 52,895 bytes stayed whole) | the next task starts a fresh history: system, a "History processor" message carrying the previous issue and its answer, the new task; no LLM request |
+
+Observed sizes of the compaction request (body bytes): Claude Code S1 70.9 K, S2 78.1-78.8 K, S3 293.7-294.3 K (tool
+results are **not** clipped, one result of 103 K characters), S4 75.8 K, S5 second 81.4 K; OpenCode 2.2 K (S1), 7.3-8.3 K
+(S2, S4), 8.8 K (S3); pi 3.5 K (S3, clipped transcript). Claude Code's request costs the full window in tokens; OpenCode's
+and pi's cost a few thousand.
+
+### 9.3 What changes between scenarios (against S1)
+
+- **Instruction**: identical in all scenarios for each harness. Variants only by trigger (Claude Code auto +1 sentence), by
+  focus text (Claude Code +"Additional Instructions"), by prior summary (OpenCode `<prior-summary>`). OpenCode does not take
+  a focus: `/compact focus ...` typed in the TUI was sent as an ordinary user message (38 characters), not as a command.
+- **Size**: Claude Code grows with the whole history (S3: 4x S2 because large tool results are kept whole); OpenCode and pi
+  stay near 3-9 K because of the 2,000-character clip. Clipping is a harness property, not an engine choice.
+- **Re-injected files**: Claude Code only (S2: the 5 most recently read or edited files; S3: the large file only as a path
+  note). OpenCode and pi re-inject nothing; pi keeps the raw tail instead (S3).
+- **Mid-loop (S4)**: Claude Code and OpenCode compact right after a tool result and continue the tool loop with the kept
+  tail. The compaction request of Claude Code in that case ends with the last tool result plus the instruction in one user
+  message, so the predicted prompt (previous request plus its output) does **not** match: the tool result and its call
+  are new content after the stored one.
+- **After a user turn (S1, S2, S3 auto)**: Claude Code sends the compaction request before the next user message is sent;
+  its history is exactly the previous request, the previous answer and the instruction. This is the request-boundary case
+  that section 6.2 needed, and it holds for the manual `/compact` as well.
+- **Small histories**: pi and Junie do nothing at S1 and S2 size (pi: below its keep-recent window).
+
+### 9.4 Predictability for the engine
+
+| Harness | Detect | Predict when | Prefix help |
+|---|---|---|---|
+| Claude Code | last user block starts with "CRITICAL: Respond with TEXT ONLY. Do NOT call any tools." (fixed text over 6 KB; a hash of its first 200 characters is enough); request carries the same tools as the main requests | the harness compares the usage it was told with a threshold of about context minus 10-12K tokens, where context is `CLAUDE_CODE_MAX_CONTEXT_TOKENS` (Tona sets the server context); the engine sees the same number, so it knows one request ahead; our `TONA_COMPACT` 128K setting did not move the threshold in this version (not reproduced as effective; check with a real server before relying on it) | whole history is a prefix hit if the stash holds the previous prompt plus output; the summary decode is the only cost |
+| OpenCode | system message starts "You are a context summarization agent"; no tools | `limit.context - limit.output` (253,952 here); exact | nothing before the instruction; after the swap system and tools (about 18K tokens here) are identical, so only the head hits: the fork checkpoint (research/35) covers it |
+| pi | system starts "You are a context summarization assistant"; no tools | `contextWindow - 16,384` (245,760 here), and only when the history exceeds its keep-recent window | same as OpenCode (head about 9K tokens) |
+| Junie | per-step summarizer system prompt (side requests, every step); no history compaction seen | n/a | n/a |
+
+The usage the harness reads is what the engine reports, so the engine controls when a harness fires (for example a
+`usage.input_tokens` that includes or leaves out cached tokens moves the trigger). Reporting honestly is the rule; the
+point is that the trigger is computable from `n_ctx`.
+
+### 9.5 Consequences for the earlier sections
+
+- Section 1 and 6.1 said OpenCode sends "the whole conversation then the prompt (prefix-friendly)". In 1.18.35 the request
+  is a fresh one with a summarizer system prompt and a clipped transcript: **cache-breaking**, like pi. Only Claude Code of
+  the four captured harnesses keeps the prefix.
+- Section 6.2 (speculative compaction): for Claude Code the request is at a request boundary after a user turn (auto and
+  manual) and the instruction is fixed, so a stored answer could match; mid-loop (S4) it does not. For OpenCode and pi the
+  request cannot match a stored prompt, so only a summary computed by the engine itself and delivered through an API would
+  help. Greedy decoding of the stored answer is still identical by construction.
+- Lever 1 (cache-correct compaction) matters for Claude Code only; for OpenCode and pi the summarization request is small
+  (3-9 K) and the head after the swap is the only reusable part.
+- Lever 3 stays an adoption question: none of the four calls a server compaction API against a custom URL (none sent the
+  compaction parameter or a `compaction_trigger` item in about 750 captured requests; Claude Code sends only a `clear_thinking` context-management edit).
+- Open: whether `CLAUDE_CODE_AUTO_COMPACT_WINDOW` works against a real server (the stub may differ); it decides whether
+  `TONA_COMPACT` does anything.
+
+---
+
+## 10. Scored rolling memory (prior art, 2026-11-29)
+
+Question: score every piece of session information by importance, recency and frequency of use, and drop or summarize the
+low scores first. Marks as at the top; **[meta]** = GitHub API metadata only. A subagent did the reading (page summaries,
+not raw text); the OpenHands condenser source and the Letta, Mem0, LangMem and Graphiti code were not opened.
+
+### 10.1 Classic scored memories
+
+| Work | Scored item | Rule | On coding tasks |
+|---|---|---|---|
+| Generative Agents, 2304.03442 [abstract][src] | each memory | sum of recency, importance, relevance, each min-max scaled to [0,1], weights 1; recency = 0.995 per game hour since last retrieval; importance = LLM rating 1-10 at creation; relevance = embedding cosine to the query | no |
+| MemoryBank, 2305.10250 [abstract][src] | each memory | forgetting curve R = e^(-t/S); S starts at 1; each recall adds 1 to S and resets t (simplified, exploratory) | no |
+| MemGPT / Letta, 2310.08560 [abstract][src] | no per-item score | FIFO queue; warning at about 70 % of the window so the model can save; at about 100 % evict a fixed share (example 50 %) and write a recursive summary of old summary plus evicted messages; evicted messages stay fetchable | no |
+| A-MEM 2502.12110, Mem0 2504.19413, Zep/Graphiti 2501.13956 [abstract] | notes, facts, temporal graph | link or extract and consolidate; no decay score on the abstract pages | no |
+
+### 10.2 Context management for agents, 2025-2026
+
+| Work | What is scored or removed | Evidence on coding |
+|---|---|---|
+| Anthropic context editing `clear_tool_uses_20250919` [doc] | nothing scored: oldest tool results cleared first above a trigger (default 100K), last 3 pairs protected, `exclude_tools` never cleared | vendor claims only |
+| SWE-agent history processors [src] (MIT, 20.9K stars, push 2026-11-23 [meta]) | tags only: last N observations, a re-shown file replaces its earlier view (a crude re-read rule) | SWE-bench |
+| Complexity Trap 2508.21433 [abstract] | none; observation masking equals LLM summary in solve rate at about half the cost | SWE-bench Verified |
+| Hidden Costs of Forgetting 2610.35496 [abstract] | nothing scored; 42 deletion configs, 9,400 runs; deleting old reasoning is fine if delayed; agents re-fetch deleted content; under cache-aware pricing no configuration saves cost | SWE-bench Verified |
+| What Context Does a Coding Agent Need 2607.09691 [abstract] | none; source text beats NL summaries (4/45 vs 27/45), skeletons are no better than deletion; about 9 % of outcomes flip at temperature 0 | SWE-bench Verified |
+| SWE-Pruner 2601.16746 [abstract][meta] | lines of a tool output, chosen by a 0.6B model for a goal the agent states; -23 to -54 % tokens (MIT, 319 stars) | SWE-bench Verified |
+| Agent-Controlled Forgetting 2610.10590 [abstract] | model picks old tool results, originals archived; about 50 % fewer input tokens, 17 % longer, one case | anecdotal |
+| Beyond Compaction (CWL) 2606.11213 [abstract] | typed episodes; keep user turns and active exploration, shed actions already persisted | one 80M-token session |
+| Measure Before You Manage 2608.31057 [abstract][src] | objects by age and access count (below) | 55 coding trajectories |
+| Selective Forgetting 2608.28978 [abstract][meta] | graph nodes by weighted recency, access frequency, degree centrality and age; prune every 400 turns; -9.8 % nodes, F1 unchanged | LongMemEval, not coding |
+| A-MAC 2603.04549 [abstract][meta] | admission by 5 factors (utility, confidence, novelty, recency, type prior; the prior matters most) | LoCoMo, not coding |
+| OSL-MR 2606.10616 [abstract] | retention with miss, reacquisition and staleness penalties; beats recency and Generative-Agents baselines | LoCoMo, LongMemEval |
+| ACON 2510.00615, AgentFold 2510.24699, AdaCoM 2605.30785, ACM 2607.23809 [abstract] | learned or model-driven compression, no per-item score | not coding, or no numbers |
+| OpenCode DCP (dedup of identical calls, purge of errored inputs; AGPL-3.0, 4.5K stars [meta]), pi-context-prune (MIT, 253 stars [meta], self-reported -63 % unopened) | rules, no scores | self-reported |
+
+### 10.3 The closest work: Measure Before You Manage (2608.31057, 2026-08-31)
+
+55 archived coding-agent trajectories. The object-aware policy scores by age and access count (reuse weight
+1 + 0.35 * min(k, 5)); baselines FIFO, LRU, uniform compression and a Generative-Agents-style score. Metric: repeated tool
+calls (a process measure, not solve rate). Calibration set (15 tasks): 0.30 against 1.93 for FIFO (Holm p = 0.0146);
+held-out set (8 tasks): not significant against FIFO (p = 0.5). The paper states that access counts are contaminated:
+automatic re-inclusion of an object in the prompt updates its access clock, so LRU collapses towards creation order. It has
+no summary baseline and no SWE-bench or Terminal-Bench run.
+
+### 10.4 Attention mass as a frequency signal
+
+H2O 2306.14048 (tokens with the largest accumulated attention), SnapKV 2404.14469 (attention of an observation window at the
+end of the prompt), StreamingLLM 2309.17453 (sinks plus window) and MemDecay 2607.10582 (per-region priority and decay,
+refreshed on attention, half-lives of 14-189 decode steps, 1.7K-token contexts) all use attention for **KV eviction**. A
+rate-distortion position paper (2607.08032 [abstract]) argues that attention and recency fail because they discard before
+the next query is known. **No work found that accumulates attention mass over decode steps and maps it to text spans to
+choose what a summary keeps.** Attention-guided prompt compression of the LLMLingua kind was not searched separately.
+
+### 10.5 Signals for "frequency of use" in a coding session
+
+| Signal | Available where | Caveat |
+|---|---|---|
+| File re-reads (the model's own Read of a path it saw before) | harness log and the request history | the harness re-injection after a compaction (Claude Code, section 9) is not a demand event: count only calls the model made |
+| Path or symbol mentioned in later assistant text or tool arguments | request history; the engine can match strings in its own stash | needs string matching against stored tool results; false hits on short names |
+| Tool result referenced later (a later call uses a value, error string or path from it) | the engine sees both sides | heuristic: n-gram overlap between a later assistant turn and an earlier tool result |
+| Edit count and recency of edit of a file | tool calls with a known edit tool name (names differ per harness, section 9) | per-harness name table |
+| Attention mass of later decode steps onto an earlier tool result | **engine only**: the harness never sees it | not available in the megakernel path today (the kernel does not export attention weights; cost unmeasured); only the full-attention layers (12 of 48 in Coder) have a KV to read |
+| Repeated identical tool calls | request history | this is the failure signal of 2608.31057, not a retention signal |
+
+No paper measures any of these as a retention signal against a summary baseline on SWE-bench or Terminal-Bench (searches:
+agent memory importance, recency and frequency eviction; coding-agent context management with tool-result clearing and
+observation pruning; accumulated attention for summary selection; GitHub searches for importance, recency, frequency memory
+and context-pruning plugins; Terminal-Bench was not searched by name).
+
+### 10.6 Reading for Tona (**estimate**)
+
+1. The score parts exist separately; one use on coding trajectories exists (2608.31057), on few tasks and without a summary
+   baseline. A combined importance, recency and frequency score at compaction time is untested on solve rate.
+2. The baselines that hold on SWE-bench are simple: observation masking (2508.21433), delayed deletion (2610.35496) and
+   line pruning (2601.16746). A scored policy has to beat masking at equal wall time, not tokens (section 3a).
+3. Dropping items has a re-fetch cost (2610.35496, 2610.10590: agents re-read what was deleted) and a prefix cost: a policy
+   that rewrites the middle of the history misses the cache. In our harness map (section 9) only Claude Code keeps the
+   prefix at compaction; OpenCode and pi send a fresh transcript they clip themselves, so an engine-side score would have
+   to enter through the API of the compaction (section 2.3) or through an answer the engine writes, not through the history
+   the harness holds. The harness owns the history; the engine can only score what it is asked to summarize.
+4. The engine's own angle is attention mass per text span, which no paper uses for summaries. A test would need the
+   attention weights of the 12 full-attention layers over decode steps, mapped to spans of earlier tool results, then probes
+   of section 4 (path recall, task continuity) on a fixed trace with and without the scored selection.
+5. A cheap first experiment needs no engine change: on the captured and on recorded real sessions, compute the demand-event
+   counts of 10.5 per tool result and check how many later turns depend on results with count 0 (how much a count-based
+   drop would have cost).
