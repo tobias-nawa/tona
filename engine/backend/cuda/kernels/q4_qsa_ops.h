@@ -196,26 +196,40 @@ __device__ __forceinline__ uint32_t q4_radix_kth_ord(const float* sc, int n_pool
     return s_prefix;
 }
 
-__device__ __forceinline__ void q4_emit_tie_and_tail(const QsaScoreArgs& a, int b, uint32_t thresh, int gt_cnt) {
-    const int pos = a.step->pos + b;
-    const int n_pool = (pos + 1) / a.blk;
-    const int top_blks = a.top_k / a.blk;
-    const float* sc = a.scores + static_cast<int64_t>(b) * a.score_stride;
-    int32_t* out = a.cells + static_cast<int64_t>(b) * a.max_cells;
-    int dst = gt_cnt;
+__device__ __forceinline__ int q4_collect_topk_blocks(const float* sc, int n_pool, int top_blks, uint32_t thresh,
+                                                      int* s_blks, int cap) {
+    int dst = 0;
     for (int i = 0; i < n_pool && dst < top_blks; ++i) {
-        if (f32_to_ord(sc[i]) == thresh) {
-            for (int m = 0; m < a.blk; ++m) out[dst * a.blk + m] = i * a.blk + m;
+        if (f32_to_ord(sc[i]) > thresh) {
+            if (dst < cap) s_blks[dst] = i;
             ++dst;
         }
     }
-    int cidx = dst * a.blk;
-    for (int p = n_pool * a.blk; p <= pos; ++p) out[cidx++] = p;
-    a.n_cells[b] = cidx;
+    for (int i = 0; i < n_pool && dst < top_blks; ++i) {
+        if (f32_to_ord(sc[i]) == thresh) {
+            if (dst < cap) s_blks[dst] = i;
+            ++dst;
+        }
+    }
+    return dst;
 }
 
-// Exact O(n_pool) 4-pass 8-bit radix top-K block selector (tie-break smaller index) + tail cells. Grid: (nb),
-// block=256.
+__device__ __forceinline__ void q4_emit_topk_fallback(const float* sc, int n_pool, int top_blks, uint32_t thresh,
+                                                      int blk, int32_t* out) {
+    int dst = 0;
+    for (int pass = 0; pass < 2; ++pass) {
+        for (int i = 0; i < n_pool && dst < top_blks; ++i) {
+            const uint32_t o = f32_to_ord(sc[i]);
+            if ((pass == 0 && o > thresh) || (pass == 1 && o == thresh)) {
+                for (int m = 0; m < blk; ++m) out[dst * blk + m] = i * blk + m;
+                ++dst;
+            }
+        }
+    }
+}
+
+// Exact O(n_pool) 4-pass 8-bit radix top-K block selector (deterministic ascending emission, tie-break smaller index) +
+// tail cells. Grid: (nb), block=256.
 static __global__ void k_qsa_topk_blocks(QsaScoreArgs a) {
     const int b = blockIdx.x;
     const int tid = threadIdx.x;
@@ -229,17 +243,22 @@ static __global__ void k_qsa_topk_blocks(QsaScoreArgs a) {
     }
     const float* sc = a.scores + static_cast<int64_t>(b) * a.score_stride;
     const uint32_t thresh = q4_radix_kth_ord(sc, n_pool, top_blks);
-    __shared__ int s_gt_cnt;
-    if (tid == 0) s_gt_cnt = 0;
+    __shared__ int s_blks[256];
+    __shared__ int s_nblk;
+    if (tid == 0) s_nblk = q4_collect_topk_blocks(sc, n_pool, top_blks, thresh, s_blks, 256);
     __syncthreads();
-    for (int i = tid; i < n_pool; i += 256) {
-        if (f32_to_ord(sc[i]) > thresh) {
-            const int dst = atomicAdd(&s_gt_cnt, 1);
-            for (int m = 0; m < a.blk; ++m) out[dst * a.blk + m] = i * a.blk + m;
-        }
+    const int nblk = s_nblk;
+    if (nblk <= 256) {
+        const int total_sel = nblk * a.blk;
+        for (int idx = tid; idx < total_sel; idx += 256) out[idx] = s_blks[idx / a.blk] * a.blk + (idx % a.blk);
+    } else if (tid == 0) {
+        q4_emit_topk_fallback(sc, n_pool, top_blks, thresh, a.blk, out);
     }
-    __syncthreads();
-    if (tid == 0) q4_emit_tie_and_tail(a, b, thresh, s_gt_cnt);
+    if (tid == 0) {
+        int cidx = nblk * a.blk;
+        for (int p = n_pool * a.blk; p <= pos; ++p) out[cidx++] = p;
+        a.n_cells[b] = cidx;
+    }
 }
 
 struct QsaSparseAttnArgs {
