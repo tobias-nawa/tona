@@ -163,12 +163,17 @@ void LilicorrCuda::score(cudaStream_t st) {
     kern::lc::launch_cosine({anc_v_, out_v_, in_v_, scores_, scores_ + K, S, K, F, p_.logit_scale}, st);
 }
 
-void LilicorrCuda::enqueue(const float* logits, const float* hidden, const float* anchor, cudaStream_t st) {
+void LilicorrCuda::enqueue(const float* logits, const float* hidden, const float* anchor, cudaStream_t st,
+                           const std::function<void()>& mark) {
+    auto mk = [&] {
+        if (mark) mark();
+    };
     const int S = (int)p_.slots(), K = (int)p_.top_k, N = (int)p_.nodes(), H = (int)p_.hidden;
     cuda_check(cudaMemsetAsync(nan_, 0, sizeof(uint32_t), st), "lc nan clear");
     kern::lc::launch_topk_feat({logits, feat_norm_w_, feat_norm_b_, cands_, feats_, nan_, part_val_, part_id_, part_mx_,
                                 part_z_, emb_.vocab, S, K},
                                st);
+    mk();
     kern::lc::launch_linear({pass_proj_, hidden, pass_, S}, st);
     kern::lc::launch_linear({context_proj_, anchor, anchor_h_, 1}, st);
     kern::lc::launch_linear({feat_up_, feats_, fh_, N, true, false}, st);
@@ -178,8 +183,11 @@ void LilicorrCuda::enqueue(const float* logits, const float* hidden, const float
                                                                                         gathered);
     if (token_proj_.w) kern::lc::launch_linear({token_proj_, tok_emb_, x_, N}, st);
     kern::lc::launch_combine({x_, pass_, fout_, slot_emb_, rank_emb_, S, K, H}, st);
+    mk();
     for (const Layer& L : layers_) run_layer(L, st);
+    mk();
     score(st);
+    mk();
     cuda_check(cudaMemcpyAsync(h_scores_.as<float>(), scores_, n_scores_ * sizeof(float), cudaMemcpyDeviceToHost, st),
                "lc scores d2h");
     cuda_check(cudaMemcpyAsync(h_cands_.as<int32_t>(), cands_, (size_t)N * sizeof(int32_t), cudaMemcpyDeviceToHost, st),

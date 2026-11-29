@@ -6,6 +6,7 @@
 #include <cuda_runtime.h>
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -74,6 +75,9 @@ private:
     void encode_head();
     void fetch_host();
     void draft_impl(int m, const float* emb, int nb, int64_t pos);
+    void mark(int i);
+    void mark_next();
+    void report_stages();
 
     cudaStream_t st_;
     const NhWeights& w_;
@@ -95,6 +99,10 @@ private:
     size_t bytes_ = 0, ring_bytes_ = 0;
     ref::LiLiCorrLattice lat_;
     bool have_lat_ = false;
+    bool stage_prof_ = false;  // TONA_DRAFT_PROF=2: ungraphed block with events between the stages
+    std::vector<cudaEvent_t> ev_;
+    std::vector<double> stage_ms_;
+    int stage_n_ = 0, stage_i_ = 0;
 };
 
 }  // namespace tona::cuda
