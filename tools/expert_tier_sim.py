@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Offline replay of a TONA_ROUTE_TRACE file over the expert tiers (docs/architecture/expert-tiers.md).
 
-The trace holds, per layer and pass, the union of the experts the pass needs (engine/backends/hip/runtime/mega_select.cpp). The replay
-runs a per-layer LRU as the VRAM slot cache, then sends every VRAM miss to the warm tier (pinned RAM, chosen by a
-ranking) or to the cold tier (an LRU over the page cache), and counts what reaches the SSD. One RAM room R is split
-between pins and page cache; the table shows which split leaves the fewest SSD reads.
+The trace holds, per layer and pass, the union of the experts the pass needs
+(engine/backends/hip/runtime/mega_select.cpp). The replay runs a per-layer LRU as the VRAM slot cache, then sends every
+VRAM miss to the warm tier (pinned RAM, chosen by a ranking) or to the cold tier (an LRU over the page cache), and
+counts what reaches the SSD. One RAM room R is split between pins and page cache; the table shows which split leaves the
+fewest SSD reads.
 
 Usage: tools/expert_tier_sim.py TRACE PROFILE --tokens N [--slots 84] [--room 6.6 22.6] [--q 0.2]
 """
