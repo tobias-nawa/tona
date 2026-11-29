@@ -68,8 +68,7 @@ Out run(const Inputs& in, int64_t pos0, int64_t rdelta, const std::vector<int32_
     a.tk = tk->get<float>(), a.k_norm = kw->get<float>(), a.tv = tv->get<float>(), a.kv = kv.get<uint8_t>(),
     a.row = ROW;
     a.n = N, a.pos0 = pos0, a.nh = NH, a.nkv = NKV, a.hd = HD, a.blk = INT_MAX, a.eps = 1e-6f, a.base = 1e7f;
-    a.rdelta = rdelta, a.axes = axes.empty() ? nullptr : ax.get<int32_t>();
-    tona::gpu::launch_qsa_prep(a, nullptr);
+    tona::gpu::launch_qsa_prep(a, nullptr, {rdelta, axes.empty() ? nullptr : ax.get<int32_t>()});
     CHECK(hipDeviceSynchronize());
     return {download<float>(qn, qn_n), download<float>(*tk, (size_t)N * NKV * HD), download<uint8_t>(kv, kv_n)};
 }

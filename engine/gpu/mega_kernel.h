@@ -74,7 +74,6 @@ __device__ __forceinline__ void init_ctx(Ctx& c, MegaParams* P, float* sm, int w
     c.lane = threadIdx.x % WAVE;
     c.P = P;
     c.pos = P->pos;
-    c.rdelta = P->rdelta;
     c.nb = P->nb;
     c.commit = P->commit, c.parity = P->parity, c.r0 = 0;
     c.sm = sm;
@@ -89,7 +88,6 @@ __device__ __forceinline__ void step_ctx(Ctx& c, const MegaOp& op, MegaParams* P
     if (multi) {
         const int s = op.seq;
         c.pos = s >= 0 ? P->spos[s] : P->pos, c.r0 = s >= 0 ? P->sb0[s] : 0;
-        c.rdelta = s >= 0 ? P->srdelta[s] : P->rdelta;
         c.commit = s >= 0 ? P->scommit[s] : P->commit, c.parity = s >= 0 ? P->sparity[s] : P->parity;
         if (s >= 0) c.nb = P->snb[s];
     }

@@ -57,7 +57,6 @@ __device__ __forceinline__ void wave_q8(float v, int64_t i, int8_t* q, Q8Meta* m
 
 struct Ctx {
     int64_t gw, GW, gt, GT, pos;
-    int64_t rdelta;  // RoPE position minus cache index of the sequence (MegaParams::rdelta)
     int lane, nb;
     int commit, parity, r0;  // DeltaNet commit count and buffer half; first row of the sequence in the pass (n_cells)
     MegaParams* P;

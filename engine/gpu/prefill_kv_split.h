@@ -25,19 +25,20 @@ inline int kv_tokens_before(const KvCut& c, int64_t pos0, int n) {
     return c.cold ? (int)std::clamp<int64_t>(c.hot - pos0, 0, n) : n;
 }
 
-inline void launch_qsa_prep_cut(QsaPrepArgs a, const KvCut& c, hipStream_t st) {
+inline void launch_qsa_prep_cut(QsaPrepArgs a, const KvCut& c, hipStream_t st, QsaMrope m = {}) {
     const int n1 = kv_tokens_before(c, a.pos0, a.n);
-    if (n1 == a.n) return launch_qsa_prep(a, st);
+    if (n1 == a.n) return launch_qsa_prep(a, st, m);
     QsaPrepArgs rest = a;
     rest.kv = c.cold - c.hot * a.row;
     rest.n = a.n - n1, rest.pos0 = a.pos0 + n1;
     rest.qfull += (int64_t)n1 * 2 * a.nh * a.hd, rest.qn += (int64_t)n1 * a.nh * a.hd;
     rest.g += (int64_t)n1 * a.nh * a.hd;
-    if (rest.axes) rest.axes += (int64_t)n1 * 3;
+    QsaMrope mrest = m;
+    if (mrest.axes) mrest.axes += (int64_t)n1 * 3;
     rest.tk += (int64_t)n1 * a.nkv * a.hd, rest.tv += (int64_t)n1 * a.nkv * a.hd;
     a.n = n1;
-    if (n1 > 0) launch_qsa_prep(a, st);
-    launch_qsa_prep(rest, st);
+    if (n1 > 0) launch_qsa_prep(a, st, m);
+    launch_qsa_prep(rest, st, mrest);
 }
 
 // Bolt's K and V store (head size 128, tk and tv [token][nkv][128])

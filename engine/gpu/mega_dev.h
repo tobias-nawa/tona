@@ -55,15 +55,31 @@ __device__ __forceinline__ int64_t rope_axis_pos(int i, const RopeAxes& a) {
     return r == 0 ? a.t : r == 1 ? a.h : a.w;
 }
 
-// One wave: RMSNorm ⊙ w over NV*32 values, then RoPE on the first 64 (pairs lane, lane + 32), src -> dst. axes: the
-// three positions of the token (prefill after an image), else null and every pair rotates by pos.
+// One wave: RMSNorm ⊙ w over NV*32 values, then RoPE on the first 64 (pairs lane, lane + 32), src -> dst
+template <int NV>
+__device__ __forceinline__ void wave_norm_rope(const float* src, float* dst, const float* w, int64_t pos, float base,
+                                               float eps) {
+    const int lane = threadIdx.x % WAVE;
+    float v[NV], ss = 0;
+#pragma unroll
+    for (int k = 0; k < NV; k++) v[k] = src[lane + 32 * k], ss += v[k] * v[k];
+    const float scale = rsqrtf(wave_sum(ss) / (NV * 32) + eps);
+#pragma unroll
+    for (int k = 0; k < NV; k++) v[k] *= scale * w[lane + 32 * k];
+    rope_pair_yarn(v[0], v[1], lane, pos, base);
+#pragma unroll
+    for (int k = 0; k < NV; k++) dst[lane + 32 * k] = v[k];
+}
+
 struct NormRopeCfg {
     float base, eps;
 };
 
+// The same with M-RoPE: axes (the three positions of the token, prefill after an image) or null (pos on every pair).
+// A copy, not a parameter of wave_norm_rope: the text-only kernels keep their code.
 template <int NV>
-__device__ __forceinline__ void wave_norm_rope(const float* src, float* dst, const float* w, int64_t pos,
-                                               NormRopeCfg cfg, const RopeAxes* axes = nullptr) {
+__device__ __forceinline__ void wave_norm_rope_m(const float* src, float* dst, const float* w, int64_t pos,
+                                                 const RopeAxes* axes, NormRopeCfg cfg) {
     const int lane = threadIdx.x % WAVE;
     float v[NV], ss = 0;
 #pragma unroll

@@ -17,6 +17,9 @@ struct FattnCfg {
     bool gate;     // attn_q holds [q, gate] per head; the output is multiplied by sigmoid(gate)
     bool qk_norm;  // RMSNorm of the q and k heads with their weights, before RoPE
     bool rope;     // NeoX RoPE on the first 64 dimensions (the YaRN table of the unit), q and k
+    // RoPE position = cache index + the M-RoPE delta of the sequence (images in the prompt). Only profiles with a
+    // vision tower set it; the others compile without the read, so their code is that of a text-only kernel.
+    bool mrope = false;
 };
 
 // Chunks per (token, head) and their smallest size. The size depends on the number of positions only, never on the
@@ -62,7 +65,7 @@ __device__ __forceinline__ void prep_q8(const float (&v)[NV], int8_t* q, float* 
 // norm weights, p[4] k [nb][nkv][hd], p[5] k norm weights, p[11] int8 cache, p[12] v [nb][nkv][hd]; i[0] nh, i[1] nkv,
 // i[6] cache row bytes; f[0] eps, f[1] RoPE base. A cache split by position (kv_place.h): p[13] the pinned part, i[7]
 // the cells before it (p[11]). One wave per q head, K head and V head of every token. rpos: the RoPE position (the
-// cache index plus the M-RoPE offset of the sequence, Ctx::rdelta); the cache index of K and V stays pos.
+// cache index plus the M-RoPE offset of the sequence, MegaParams::rdelta); the cache index of K and V stays pos.
 template <FattnCfg Cfg>
 __device__ __forceinline__ void fattn_prep_q(const MegaOp& op, const Ctx& c, int b, int u, int64_t rpos) {
     constexpr int HD = Cfg.hd, NV = HD / 32;
@@ -101,12 +104,14 @@ __device__ __forceinline__ void fattn_prep_kv(const MegaOp& op, int b, int u, in
 template <FattnCfg Cfg>
 __device__ __noinline__ void op_fattn_prep(const MegaOp& op, const Ctx& c) {
     const int nh = op.i[0], per = nh + 2 * op.i[1];
+    int64_t rdelta = 0;
+    if constexpr (Cfg.mrope) rdelta = op.seq >= 0 ? c.P->srdelta[op.seq] : c.P->rdelta;
     for (int64_t u0 = c.gw; u0 < (int64_t)c.nb * per; u0 += c.GW) {
         const int b = (int)(u0 / per), u = (int)(u0 % per);
         if (u < nh)
-            fattn_prep_q<Cfg>(op, c, b, u, c.pos + b + c.rdelta);
+            fattn_prep_q<Cfg>(op, c, b, u, c.pos + b + rdelta);
         else
-            fattn_prep_kv<Cfg>(op, b, u, c.pos + b, c.pos + b + c.rdelta);
+            fattn_prep_kv<Cfg>(op, b, u, c.pos + b, c.pos + b + rdelta);
     }
 }
 
