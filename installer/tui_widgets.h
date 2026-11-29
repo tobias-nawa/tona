@@ -44,6 +44,9 @@ ftxui::Elements wrap(const std::string& s, int width = 79);
 ftxui::Element spread(const std::string& left, const std::string& right, int width = kWidth);
 ftxui::Element spread_good(const std::string& left, const std::string& right, int width = kWidth);
 
+// "~/.local/share/tona" for a path below the home folder
+std::string short_path(const std::string& p);
+
 // Cut to `width` glyphs with an ellipsis; pad to `width` glyphs with spaces
 std::string fit(const std::string& s, int width);
 std::string pad(const std::string& s, int width);
@@ -71,6 +74,8 @@ bool is_right(const ftxui::Event& e);
 
 // The cells of a rendered screen as plain text, trailing blanks cut: the text dump of a page
 std::string screen_text(const ftxui::Screen& s);
+// Renders an element into a screen of fixed size; the cells keep their colors for the tests
+ftxui::Screen render_screen(const ftxui::Element& e, int width = kWidth, int height = kHeight);
 // Renders an element into an 80 x 24 screen and returns its text
 std::string render_text(const ftxui::Element& e, int width = kWidth, int height = kHeight);
 

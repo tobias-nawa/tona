@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdlib>
 
+#include "core/sys.h"
 #include "ftxui/screen/string.hpp"
 
 using namespace ftxui;
@@ -107,6 +108,11 @@ Element spread_good(const std::string& left, const std::string& right, int width
     return hbox({title(pad(left, width - string_width(right))), good(right)});
 }
 
+std::string short_path(const std::string& p) {
+    const std::string h = home();
+    return !h.empty() && p.starts_with(h) ? "~" + p.substr(h.size()) : p;
+}
+
 std::string fit(const std::string& s, int width) {
     if (string_width(s) <= width) return s;
     std::string out;
@@ -185,10 +191,14 @@ std::string screen_text(const Screen& s) {
     return out;
 }
 
-std::string render_text(const Element& e, int width, int height) {
+Screen render_screen(const Element& e, int width, int height) {
     Screen screen = Screen::Create(Dimension::Fixed(width), Dimension::Fixed(height));
     Render(screen, e | size(WIDTH, EQUAL, width) | size(HEIGHT, EQUAL, height));
-    return screen_text(screen);
+    return screen;
+}
+
+std::string render_text(const Element& e, int width, int height) {
+    return screen_text(render_screen(e, width, height));
 }
 
 }  // namespace tona::install::ui

@@ -8,6 +8,7 @@
 #include "core/flow.h"
 #include "core/module.h"
 #include "core/report.h"
+#include "tests/list_testkit.h"
 #include "tests/test_support.h"
 #include "tui.h"
 
@@ -119,25 +120,148 @@ void test_room_page(const std::string& room, const std::string& advanced) {
     EXPECT(!advanced.contains("Simultaneous"));
 }
 
-// The model page follows the language page (Python, TypeScript, Rust: Ornith is strong in Rust), and the columns,
-// the sums and the rule are in place
+// The model page follows the language page (Python, TypeScript, Rust: Ornith is strong in Rust): the purposes on top,
+// the list in groups with the position, the detail line of the model under the cursor, the sums and the speed line
 void test_follows_languages(const std::string& models) {
-    EXPECT(models.contains("[x] Coder") && models.contains("[x] Ornith (alternative)") && models.contains("[x] Bolt"));
+    EXPECT(models.contains("[x] ★ Coder") && models.contains("[x] ◆ Ornith") && models.contains("[x] ★ Bolt"));
     EXPECT(!models.contains("is stronger in your languages") && !models.contains("is off"));
-    EXPECT(models.contains("strong: JavaScript, Rust"));
-    EXPECT(std::regex_search(models, std::regex("Coder +[0-9]+–[0-9]+ tok/s +[0-9]+\\.[0-9] GB +download")));
-    EXPECT(models.contains("To download   ") && models.contains("Free          ") && models.contains("Time          "));
-    EXPECT(models.contains("\n\nKnowledge and research\n"));
-    EXPECT(models.contains("Your models") && models.contains("preselected from your languages"));
-    EXPECT(std::regex_search(models, std::regex("\n +Model +Speed per agent +Size +Status\n")));
+    EXPECT(models.contains("strong: Python, JavaScript, C#"));  // the detail line of the first row
+    EXPECT(std::regex_search(models, std::regex("Coder +code +62\\.5 GB +[0-9]+–[0-9]+ tok/s +✓ \\+RAM")));
+    EXPECT(models.contains(" To download ") && models.contains("   Free ") && models.contains("Mbit/s"));
+    EXPECT(models.contains("For 1■Coding  2■Knowledge  3–Documents") && models.contains("– coming"));
+    EXPECT(models.contains("── Recommended for you · 3 ") && models.contains("1 of 3"));
+    EXPECT(models.contains("/ search") && models.contains("sort recommended ▼"));
 }
 
 // A drive that holds Coder and Bolt but not Ornith too: Ornith stays off and the page says why in one line
 void test_proposal_too_big() {
     const std::string models = page(dump_of(fs::temp_directory_path() / "tona-test-tui", 100e9), "Models");
-    EXPECT(models.contains("[ ] Ornith (alternative)") && models.contains("[x] Coder"));
+    EXPECT(models.contains("[ ] ◆ Ornith") && models.contains("[x] ★ Coder"));
     EXPECT(models.contains("Ornith (21.7 GB) is off: not enough free disk"));
     EXPECT(!models.contains("add it with the space bar"));
+}
+
+std::unique_ptr<in::Wizard> wizard_on_room();
+
+std::unique_ptr<in::Wizard> wizard_on_models(int cols, int rows) {
+    auto w = wizard_on_room();
+    w->press(ftxui::Event::Escape);  // Room -> Models
+    w->use_models(synthetic_models(50));
+    w->set_size(cols, rows);
+    return w;
+}
+
+size_t line_count(const std::string& text) { return count(text, std::regex("\n")); }
+
+bool lines_fit(const std::string& text, int width) {
+    size_t from = 0;
+    while (from < text.size()) {
+        const size_t nl = text.find('\n', from);
+        const std::string line = text.substr(from, nl - from);
+        if (tona::install::list::text_width(line) > width) return false;
+        from = nl + 1;
+    }
+    return true;
+}
+
+// Sort with s, search with / (q is text there), Enter keeps the search, Esc clears it
+void check_sort_and_search(in::Wizard& wz) {
+    using ftxui::Event;
+    auto* w = &wz;
+    w->press(Event::Home);
+    w->press(Event::Character('s'));
+    EXPECT(w->screen_text().contains("sort size ▼"));
+    w->press(Event::Character('/'));
+    for (const char c : std::string("model-04")) w->press(Event::Character(c));
+    const std::string t = w->screen_text();
+    EXPECT(t.contains("/ model-04▏") && t.contains("1 of 10") && t.contains("type to search"));
+    w->press(Event::Character('q'));  // text in the search, not quit
+    EXPECT(w->screen_text().contains("/ model-04q▏") && w->screen_text().contains("0 of 0"));
+    w->press(Event::Backspace);
+    w->press(Event::Return);
+    EXPECT(!w->screen_text().contains("type to search") && w->screen_text().contains("1 of 10"));
+    w->press(Event::Escape);  // clears the search; the page stays
+    EXPECT(w->screen_text().contains("1 of 50") && !w->screen_text().contains("/ model"));
+}
+
+// 50 models at 80 x 24: the window holds 24 rows with the headers, the scrollbar and the position; keys move,
+// search and sort, and the page never grows
+void test_models_80x24() {
+    using ftxui::Event;
+    auto w = wizard_on_models(80, 24);
+    std::string t = w->screen_text();
+    EXPECT(line_count(t) == 24 && lines_fit(t, 80));
+    EXPECT(t.contains("── Recommended for you · ") && t.contains("1 of 50") && t.contains("┃"));
+    EXPECT(t.contains("Model 001  ✓ fits") && t.contains("i details") && t.contains("To download"));
+    for (int i = 0; i < 20; i++) w->press(Event::ArrowDown);
+    t = w->screen_text();
+    EXPECT(t.contains("21 of 50") && line_count(t) == 24 && lines_fit(t, 80));
+    w->press(Event::End);
+    t = w->screen_text();
+    EXPECT(t.contains("50 of 50") && t.contains("── Too large for this PC · "));
+    check_sort_and_search(*w);
+    w->press(Event::Character('3'));  // Documents: coming, nothing switches
+    EXPECT(w->screen_text().contains("Documents and images is coming."));
+}
+
+// The offer data: Space switches the model under the cursor, a purpose key switches a task with its models; a model of
+// a task that is off sits under "Other purposes" and says what to do first
+void test_models_keys() {
+    using ftxui::Event;
+    auto w = wizard_on_room();
+    w->press(Event::Escape);
+    EXPECT(w->screen_text().contains("[x] ★ Coder") && w->settings().model == "coder-iq1_m");
+    w->press(Event::Character(' '));
+    EXPECT(w->screen_text().contains("[ ] ★ Coder"));
+    w->press(Event::Character(' '));
+    w->press(Event::Character('2'));  // Knowledge off: Bolt leaves the recommended group
+    std::string t = w->screen_text();
+    EXPECT(t.contains("── Recommended for you · 2 ") && t.contains("── Other purposes · 1 ") &&
+           t.contains("[ ]   Bolt"));
+    w->press(Event::End);
+    w->press(Event::Character(' '));
+    EXPECT(w->screen_text().contains("Switch on its purpose first"));
+    w->press(Event::Character('2'));
+    EXPECT(w->screen_text().contains("── Recommended for you · 3 ") && w->screen_text().contains("[x] ★ Bolt"));
+    w->press(Event::Character('i'));
+    EXPECT(w->screen_text().contains("Bolt · 22.0 GB"));
+}
+
+// 132 x 32: the detail pane stands beside the list and the list takes the height
+void test_models_132x32() {
+    auto w = wizard_on_models(132, 32);
+    const std::string t = w->screen_text();
+    EXPECT(line_count(t) == 32 && lines_fit(t, 132));
+    EXPECT(t.contains("Our pick for knowledge label") && t.contains("│") && t.contains("Licence MIT"));
+    EXPECT(t.contains("Fit     ✓ all in graphics memory") && t.contains("on 16 GB VRAM, 64 GB RAM"));
+    EXPECT(!t.contains("Model 001  ✓"));  // the detail line under the list belongs to the narrow page
+    EXPECT(t.contains("1 of 50"));
+}
+
+// NO_COLOR: no color in any cell, the cursor row is inverse; with color it has the selection background
+void test_models_no_color() {
+    const auto colors = [](in::Wizard& w, bool& inverse) {
+        const ftxui::Screen s = w.screen_image();
+        bool any = false;
+        for (int y = 0; y < s.dimy(); y++)
+            for (int x = 0; x < s.dimx(); x++) {
+                const ftxui::Cell& p = s.PixelAt(x, y);
+                any |= p.foreground_color != ftxui::Color::Default || p.background_color != ftxui::Color::Default;
+                inverse |= p.inverted;
+            }
+        return any;
+    };
+    for (const auto& [cols, rows] : {std::pair{80, 24}, std::pair{132, 32}}) {
+        auto w = wizard_on_models(cols, rows);
+        bool inverse = false;
+        EXPECT(colors(*w, inverse));  // with color
+        set_env("NO_COLOR", "1");
+        const std::string plain = w->screen_text();
+        inverse = false;
+        EXPECT(!colors(*w, inverse) && inverse);
+        unset_env("NO_COLOR");
+        EXPECT(plain == w->screen_text());  // the same words with and without color
+    }
 }
 
 void test_pages(const char* footer, const char* unit) {
@@ -265,6 +389,10 @@ int main() {
         test_room_marks_the_current_context();
         test_advanced_agents();
         test_advanced_context();
+        test_models_80x24();
+        test_models_keys();
+        test_models_132x32();
+        test_models_no_color();
         test_pages("Decode at 16K context, estimated for this PC from GPU, RAM and CPU.", "tok/s");
         return 0;
     });

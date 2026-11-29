@@ -8,6 +8,7 @@
 #include <chrono>
 #include <deque>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <utility>
@@ -15,6 +16,7 @@
 
 #include "core/cli_args.h"
 #include "core/flow.h"
+#include "core/model_list.h"
 #include "core/progress.h"
 #include "core/report.h"
 #include "core/room.h"
@@ -57,7 +59,11 @@ public:
     void stage_finished();
     void stage_failed(const std::string& message);  // the last step failed and said `message`
     bool press(const ftxui::Event& e) { return on_event(e); }
-    std::string screen_text() { return ui::render_text(frame(body(), keys_element())); }
+    std::string screen_text() { return ui::render_text(frame(body(), keys_element()), cols_, rows_); }
+    void set_size(int cols, int rows) { cols_ = cols, rows_ = rows; }
+    ftxui::Screen screen_image() { return ui::render_screen(frame(body(), keys_element()), cols_, rows_); }
+    // The model page shows these models instead of the offer data (tests with many models)
+    void use_models(list::ListInput in) { models_override_ = std::move(in); }
     const Settings& settings() const { return st_.settings; }
 
     // Every page and state as text at 80 x 24, for the documentation and for a look without a terminal. Uses the
@@ -81,15 +87,24 @@ private:
     ftxui::Element tasks_body();
     ftxui::Element languages_body() const;
     ftxui::Elements plan_rows() const;
-    ftxui::Element models_body();
-    ftxui::Elements model_list(const std::string& dir) const;
-    ftxui::Elements model_totals(const std::string& dir) const;
     ftxui::Element details_body() const;
     // speed of a model on this machine under the current settings; hi == 0 without a backend module
     Estimate model_estimate(const std::string& id) const;
     bool key_tasks(const ftxui::Event& e);
     bool key_languages(const ftxui::Event& e);
+
+    // the model page (tui_models.cpp)
+    ftxui::Element models_body();
+    ftxui::Element purpose_chips() const;
+    ftxui::Elements model_notes() const;
+    ftxui::Element model_totals(const std::string& dir) const;
+    ftxui::Element list_element(const list::ListView& v, int width) const;
+    list::ListInput model_input() const;
+    list::Item model_item(const offer::ModelCard& c, const std::string& dir, size_t index) const;
     bool key_models(const ftxui::Event& e);
+    bool toggle_purpose(size_t index);
+    bool key_model_row(const ftxui::Event& e, const list::ListInput& in);
+    bool searching() const { return page_ == Page::Models && view_ == View::Pages && list_.typing; }
 
     // room and advanced settings (tui_room.cpp)
     ftxui::Element room_body();
@@ -160,9 +175,12 @@ private:
     Page page_ = Page::Machine;
     View view_ = View::Pages;
     View before_help_ = View::Pages;
-    int cursor_ = 0;       // row on the current page or state
-    int adv_cursor_ = 0;   // row in the advanced settings
-    bool report_ = false;  // the hardware report on the page without a graphics card
+    int cols_ = ui::kWidth, rows_ = ui::kHeight;  // the terminal, at least 80 x 24
+    std::optional<list::ListInput> models_override_;
+    list::ListState list_;  // the model page: sort, search, cursor
+    int cursor_ = 0;        // row on the current page or state
+    int adv_cursor_ = 0;    // row in the advanced settings
+    bool report_ = false;   // the hardware report on the page without a graphics card
     bool show_log_ = false;
     std::atomic<bool> fetch_failed_ = false;  // the installation stopped at a download
     bool server_only_ = false;

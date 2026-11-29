@@ -116,6 +116,12 @@ struct ListView {
 // puts the cursor on a shown model. Only the rows of the window are formatted.
 ListView layout(const ListInput& in, ListState& st, int width, int rows);
 
+// The short words of a task id: the column in the list ("code") and the chip above it ("Coding")
+std::string purpose_brief(const std::string& id);
+std::string purpose_chip(const std::string& id);
+// The text of a line without roles
+std::string text_of(const Line& line);
+
 // Width in columns of a text (every glyph used here is narrow)
 int text_width(const std::string& s);
 std::string pad(const std::string& s, int width);       // cut with an ellipsis or fill with spaces

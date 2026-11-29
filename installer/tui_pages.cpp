@@ -17,12 +17,6 @@ namespace {
 
 constexpr double GIB = 1073741824.0;
 
-// "~/.local/share/tona" for a path below the home folder
-std::string short_path(const std::string& p) {
-    const std::string h = home();
-    return !h.empty() && p.starts_with(h) ? "~" + p.substr(h.size()) : p;
-}
-
 Element machine_row(const std::string& label, const std::string& value, const std::string& mark, bool ok) {
     return hbox({ui::plain(ui::pad(label, 16) + ui::pad(value, 46)), ok ? ui::good(" " + mark) : ui::bad(" " + mark)});
 }
@@ -59,43 +53,6 @@ Element basis_element_for(const std::string& word, offer::Basis b) {
                                             : ui::plain(word);
 }
 
-// The models a user can switch on the model page, in the order of the page
-std::vector<std::string> model_rows(const Selection& sel, const std::string& cls) {
-    std::vector<std::string> rows;
-    for (const TaskModels& tm : task_models(sel, cls)) {
-        rows.push_back(tm.recommended->id);
-        if (tm.alternative) rows.push_back(tm.alternative->id);
-    }
-    return rows;
-}
-
-std::string chosen_language_labels(const Selection& sel) {
-    std::string out;
-    for (const std::string& id : sel.languages)
-        for (const offer::Language& l : offer::languages())
-            if (l.id == id) out += (out.empty() ? "" : ", ") + l.label;
-    return out;
-}
-
-void push_labeled_verdict(Elements& parts, const std::string& text, bool is_good) {
-    const size_t colon = text.find(':');
-    const auto accent = [is_good](const std::string& s) { return is_good ? ui::good(s) : ui::warn(s); };
-    if (colon == std::string::npos) {
-        parts.push_back(accent(text));
-        return;
-    }
-    parts.push_back(accent(text.substr(0, colon + 1)));
-    parts.push_back(ui::dim(text.substr(colon + 1)));
-}
-
-Element verdict_row(const VerdictParts& v) {
-    Elements parts = {ui::plain("      ")};
-    if (!v.strong.empty()) push_labeled_verdict(parts, v.strong, true);
-    if (!v.strong.empty() && !v.weak.empty()) parts.push_back(ui::dim(" · "));
-    if (!v.weak.empty()) push_labeled_verdict(parts, v.weak, false);
-    return hbox(std::move(parts));
-}
-
 }  // namespace
 
 Elements Wizard::machine_rows() {
@@ -106,9 +63,9 @@ Elements Wizard::machine_rows() {
     l.push_back(machine_row("Graphics card", gpu_text(g), gpu_ok ? "ok" : "not supported", gpu_ok));
     l.push_back(machine_row("Processor", std::format("{} · {} {}", h.cpu, h.cores, "cores"), "ok", true));
     l.push_back(machine_row("Memory", std::format("{:.0f} GB", nominal_ram_gb(h)), "ok", true));
-    l.push_back(machine_row("Free disk",
-                            size_text(static_cast<double>(h.disk_free)) + " " + "under " + short_path(target_.dir()),
-                            "ok", h.disk_free > 0));
+    l.push_back(machine_row(
+        "Free disk", size_text(static_cast<double>(h.disk_free)) + " " + "under " + ui::short_path(target_.dir()), "ok",
+        h.disk_free > 0));
     if (g && g->vram_used > 300'000'000)
         l.push_back(machine_row(
             "Screen",
@@ -223,111 +180,6 @@ bool Wizard::key_languages(const Event& e) {
     else if (ui::is_back(e))
         back();
     return true;
-}
-
-// Per task a group: the rows in fixed columns (name, speed, size, status), then what the model is strong and weak in
-Elements Wizard::model_list(const std::string& dir) const {
-    // the column names above the rows, in the columns of the rows (cursor and box take 6)
-    Elements l = {ui::dim(ui::pad("", 6) + ui::pad("Model", 22) + ui::pad("Speed per agent", 17) + ui::pad("Size", 10) +
-                          "Status")};
-    int row = 0;
-    for (const TaskModels& tm : task_models(st_.selection, st_.match.cls)) {
-        const std::string langs = tm.task->id == "coding" ? chosen_language_labels(st_.selection) : "";
-        if (l.size() > 1) l.push_back(ui::blank());
-        l.push_back(langs.empty() ? ui::title(tm.task->label)
-                                  : hbox({ui::title(tm.task->label), ui::dim(" · " + langs)}));
-        for (const offer::ModelCard* c : {tm.recommended, tm.alternative}) {
-            if (!c) continue;
-            const bool here = row == cursor_;
-            const bool present = model_split(c->id, dir).download == 0;
-            const std::string name = c->name + (c == tm.recommended ? "" : " (alternative)");
-            const std::string prefix = ui::cursor(here) + ui::box(contains(st_.selection.models, c->id)) + " " +
-                                       ui::pad(name, 22) + ui::pad(speed_text(model_estimate(c->id)), 17) +
-                                       ui::pad(size_text(static_cast<double>(model_bytes(c->id))), 10);
-            const std::string status = present ? "already here" : "download";
-            Element line = here ? ui::plain(prefix + status)
-                                : hbox({ui::plain(prefix), present ? ui::good(status) : ui::plain(status)});
-            l.push_back(ui::highlight(std::move(line), here));
-            l.push_back(verdict_row(verdict_parts(*c)));
-            row++;
-        }
-    }
-    return l;
-}
-
-// The sums below a rule, then the lines about models that are off or worth adding
-Elements Wizard::model_totals(const std::string& dir) const {
-    const LoadSplit load = load_split(apply_selection(s(), st_.selection), dir);
-    std::string rule;
-    for (int i = 0; i < 78; i++) rule += "─";
-    Elements l = {
-        ui::dim(rule),
-        hbox({ui::dim(ui::pad("To download", 14)), ui::title(load_text(load))}),
-        hbox({ui::dim(ui::pad("Free", 14)), ui::plain(ui::pad(size_text(static_cast<double>(st_.h.disk_free)), 10)),
-              ui::dim(ui::fit("in " + short_path(target_.dir()), 54))}),
-        hbox({ui::dim(ui::pad("Time", 14)), ui::plain(duration_text(seconds_to_load(load.download))),
-              ui::dim(std::format("  (assumed {:.0f} Mbit/s)", kAssumedMbit))}),
-    };
-    for (const std::string& id : unfit_)
-        if (const offer::ModelCard* c = offer::model_card(id); c && !contains(st_.selection.models, id))
-            l.push_back(ui::warn(ui::fit(std::format("{} ({}) is off: not enough free disk", c->name,
-                                                     size_text(static_cast<double>(model_bytes(c->id)))),
-                                         78)));
-    for (const std::string& id : models_to_consider(st_.selection, st_.match.cls))
-        if (const offer::ModelCard* c = offer::model_card(id); c && !contains(unfit_, id))
-            l.push_back(ui::warn(
-                ui::fit(std::format("{} {}: {} ({})", c->name, "is stronger in your languages",
-                                    "add it with the space bar", size_text(static_cast<double>(model_bytes(c->id)))),
-                        78)));
-    return l;
-}
-
-Element Wizard::models_body() {
-    const std::string dir = models_dir_of(target_);
-    // the preselection follows the languages of the page before
-    Elements l = {st_.selection.languages.empty() ? ui::title("Your models")
-                                                  : ui::spread("Your models", "preselected from your languages")};
-    for (Element& e : model_list(dir)) l.push_back(std::move(e));
-    for (Element& e : model_totals(dir)) l.push_back(std::move(e));
-    if (!message_.empty()) l.push_back(ui::warn(message_));
-    l.push_back(ui::dim(speed_footer(st_.h.os == "macos")));
-    return vbox(l);
-}
-
-bool Wizard::key_models(const Event& e) {
-    const std::vector<std::string> rows = model_rows(st_.selection, st_.match.cls);
-    const int n = static_cast<int>(rows.size());
-    if (ui::is_down(e) && cursor_ + 1 < n) return ++cursor_, true;
-    if (ui::is_up(e) && cursor_ > 0) return --cursor_, true;
-    if (ui::is_space(e) && cursor_ < n) {
-        toggle_model(st_.selection, rows[cursor_], st_.match.cls);
-        s() = apply_selection(s(), st_.selection);
-        resolve_context(st_.module, s());  // the model sets how much RAM its experts need
-        message_.clear();
-        return true;
-    }
-    if (e == Event::Character('i') && cursor_ < n) return view_ = View::Details, true;
-    if (e == Event::Return) return forward(), true;
-    if (ui::is_back(e)) return back(), true;
-    return true;
-}
-
-Estimate Wizard::model_estimate(const std::string& id) const {
-    return st_.module ? st_.module->estimate(st_.h, s(), id) : Estimate{};
-}
-
-Element Wizard::details_body() const {
-    const std::vector<std::string> rows = model_rows(st_.selection, st_.match.cls);
-    const offer::ModelCard* c = cursor_ < static_cast<int>(rows.size()) ? offer::model_card(rows[cursor_]) : nullptr;
-    if (!c) return ui::plain("");
-    Elements l = {ui::title(std::format("{} · {}", c->name, size_text(static_cast<double>(model_bytes(c->id)))))};
-    l.push_back(ui::blank());
-    for (const std::string& line : speed_detail_lines(model_estimate(c->id)))
-        for (Element& w : ui::wrap(line)) l.push_back(std::move(w));
-    l.push_back(ui::blank());
-    for (const std::string& line : detail_lines(*c))
-        for (Element& w : ui::wrap(line)) l.push_back(std::move(w));
-    return vbox(l);
 }
 
 }  // namespace tona::install

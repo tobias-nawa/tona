@@ -41,6 +41,30 @@ std::string pad_left(const std::string& s, int width) {
     return w >= width ? pad(s, width) : std::string(static_cast<size_t>(width - w), ' ') + s;
 }
 
+std::string purpose_brief(const std::string& id) {
+    static const std::pair<const char*, const char*> words[] = {{"coding", "code"},    {"knowledge", "know"},
+                                                                {"documents", "docs"}, {"transcription", "audio"},
+                                                                {"vision", "see"},     {"images", "img"}};
+    for (const auto& [key, word] : words)
+        if (id == key) return word;
+    return id;
+}
+
+std::string purpose_chip(const std::string& id) {
+    static const std::pair<const char*, const char*> words[] = {{"coding", "Coding"},       {"knowledge", "Knowledge"},
+                                                                {"documents", "Documents"}, {"transcription", "Audio"},
+                                                                {"speech", "Speech"},       {"images", "Images"}};
+    for (const auto& [key, word] : words)
+        if (id == key) return word;
+    return id;
+}
+
+std::string text_of(const Line& line) {
+    std::string s;
+    for (const Cell& c : line.cells) s += c.text;
+    return s;
+}
+
 namespace {
 
 struct FitText {
@@ -75,7 +99,7 @@ Cell rank_cell(const Item& m, const std::vector<Purpose>& purposes) {
 std::string briefs(const Item& m, const std::vector<Purpose>& purposes) {
     std::string out;
     for (const std::string& id : m.purposes) {
-        std::string word = id;
+        std::string word = purpose_brief(id);
         for (const Purpose& p : purposes)
             if (p.id == id && !p.brief.empty()) word = p.brief;
         out += (out.empty() ? "" : ",") + word;
@@ -97,26 +121,22 @@ void clip(Line& line, int width) {
     }
 }
 
-Cell speed_cell(const Item& m, Role base, bool wide) {
-    if (m.speed_text.empty()) return {pad("–", wide ? 14 : 12), Role::Dim};
-    return {pad(m.speed_text, wide ? 14 : 12), base};
+Cell speed_cell(const Item& m, Role base) {
+    if (m.speed_text.empty()) return {pad("–", 14), Role::Dim};
+    return {pad(m.speed_text, 14), base};
 }
 
 // What follows the fit column: the licence, the word "new" or the state, the issue
-void tail_cells(Line& line, const Item& m, bool wide) {
+void tail_cells(Line& line, const Item& m, int inner) {
     const std::string word = m.state.empty() && m.is_new ? "new" : m.state;
-    const Role role = m.state.empty() ? Role::New : Role::Dim;
-    if (wide) {
-        line.cells.push_back({pad(m.license, 13), Role::Dim});
-        line.cells.push_back({pad(word, 9), role});
-        line.cells.push_back({m.issue, Role::Dim});
-    } else if (!word.empty()) {
-        line.cells.push_back({pad(word, 9), role});
-    }
+    line.cells.push_back({pad(word, 9), m.state.empty() ? Role::New : Role::Dim});
+    if (inner < 100) return;
+    line.cells.push_back({pad(m.license, 13), Role::Dim});
+    line.cells.push_back({m.issue, Role::Dim});
 }
 
 Line item_line(const Item& m, const ListInput& in, bool cursor, int inner) {
-    const bool wide = inner >= 98;
+    const bool wide = inner >= 84;
     const Group g = group_of(m, in.purposes);
     const Role base = g >= Group::OtherPurposes ? Role::Dim : Role::Plain;
     const FitText f = fit_text(m.fit);
@@ -125,12 +145,12 @@ Line item_line(const Item& m, const ListInput& in, bool cursor, int inner) {
     line.cells = {{cursor ? "▌" : " ", Role::Accent},
                   {m.marked ? "[x] " : "[ ] ", base},
                   rank_cell(m, in.purposes),
-                  {pad(m.name, wide ? 22 : 18), cursor ? Role::Title : base},
-                  {pad(briefs(m, in.purposes), wide ? 13 : 11), Role::Dim},
+                  {pad(m.name, wide ? 22 : 16), cursor ? Role::Title : base},
+                  {pad(briefs(m, in.purposes), wide ? 12 : 9), Role::Dim},
                   {pad_left(m.size_gb > 0 ? size_text(m.size_gb) : "", 8) + "  ", base},
-                  speed_cell(m, base, wide),
+                  speed_cell(m, base),
                   {std::string(f.mark) + " " + pad(f.word, 8), g == Group::TooLarge ? Role::Bad : f.role}};
-    tail_cells(line, m, wide);
+    tail_cells(line, m, inner);
     clip(line, inner);
     return line;
 }
@@ -257,11 +277,25 @@ std::string verdict_text(const Item& m, const ListInput& in) {
     return "Available";
 }
 
-Line fact_line(const std::string& label, const Cell& value, int width) {
-    Line line;
-    line.cells = {{pad(label, 8), Role::Dim}, value};
-    clip(line, width);
-    return line;
+// The value wrapped at spaces under its label: a long license or a list of languages is never cut
+void fact_lines(std::vector<Line>& out, const std::string& label, const Cell& value, int width) {
+    const int room = std::max(8, width - 8);
+    std::string rest = value.text;
+    bool first = true;
+    do {
+        std::string part = rest;
+        if (text_width(part) > room) {
+            const std::string head = head_of(part, room);
+            const size_t sp = head.rfind(' ');
+            part = sp == std::string::npos || sp == 0 ? head : head.substr(0, sp);
+        }
+        rest = rest.substr(part.size());
+        while (rest.starts_with(' ')) rest.erase(0, 1);
+        Line line;
+        line.cells = {{pad(first ? label : "", 8), Role::Dim}, {part, value.role}};
+        out.push_back(std::move(line));
+        first = false;
+    } while (!rest.empty());
 }
 
 }  // namespace
@@ -273,11 +307,11 @@ std::vector<Line> detail(const Item& m, const ListInput& in, int width) {
     out.push_back({{{m.name, Role::Title}}, false, {}});
     out.push_back({{{verdict_text(m, in), pick ? Role::Star : Role::New}}, false, {}});
     out.push_back({});
-    for (const Fact& fact : m.facts) out.push_back(fact_line(fact.label, {fact.value, fact.role}, width));
-    out.push_back(fact_line("Fit", {std::string(f.mark) + " " + f.long_text, f.role}, width));
-    if (!in.machine.empty()) out.push_back(fact_line("", {"on " + in.machine, Role::Dim}, width));
-    if (m.size_gb > 0) out.push_back(fact_line("Size", {size_text(m.size_gb), Role::Plain}, width));
-    if (!m.license.empty()) out.push_back(fact_line("Licence", {m.license, Role::Plain}, width));
+    for (const Fact& fact : m.facts) fact_lines(out, fact.label, {fact.value, fact.role}, width);
+    fact_lines(out, "Fit", {std::string(f.mark) + " " + f.long_text, f.role}, width);
+    if (!in.machine.empty()) fact_lines(out, "", {"on " + in.machine, Role::Dim}, width);
+    if (m.size_gb > 0) fact_lines(out, "Size", {size_text(m.size_gb), Role::Plain}, width);
+    if (!m.license.empty()) fact_lines(out, "Licence", {m.license, Role::Plain}, width);
     return out;
 }
 
