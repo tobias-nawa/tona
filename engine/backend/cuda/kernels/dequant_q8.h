@@ -55,6 +55,17 @@ __device__ __forceinline__ int32_t lut16_s8(uint32_t q4, uint32_t t0, uint32_t t
     return static_cast<int32_t>((hi & hi_mask) | (lo & ~hi_mask));
 }
 
+// 8 nibbles through a 16-entry int8 table t0..t3 in 6 byte permutes (lut16_s8 takes about 25 instructions per 4):
+// lo gets the low nibbles of the 4 bytes of q, hi the high nibbles. __byte_perm reads the low 3 bits of each selector
+// nibble, so bit 3 only picks the upper table half in the final permute (llama.cpp get_int_from_table_16, PR 21074).
+__device__ __forceinline__ void lut16x8_s8(uint32_t q, uint4 t, uint32_t& lo, uint32_t& hi) {
+    const uint32_t pick = 0x32103210u | ((q & 0x88888888u) >> 1);
+    const uint32_t a = __byte_perm(__byte_perm(t.x, t.y, q), __byte_perm(t.z, t.w, q), pick);
+    const uint32_t b = __byte_perm(__byte_perm(t.x, t.y, q >> 16), __byte_perm(t.z, t.w, q >> 16), pick >> 16);
+    lo = __byte_perm(a, b, 0x6420);
+    hi = __byte_perm(a, b, 0x7531);
+}
+
 template <uint32_t T>
 __device__ __forceinline__ void decode_sub_q8(const uint8_t* row, int sub, Dec32& o);
 
@@ -156,12 +167,14 @@ template <>
 __device__ __forceinline__ void decode_sub_q8<20>(const uint8_t* row, int sub, Dec32& o) {
     const uint8_t* b = row + sub * 18;
     const uint32_t* t = reinterpret_cast<const uint32_t*>(c_kvalues.v);
-    const uint32_t t0 = t[0], t1 = t[1], t2 = t[2], t3 = t[3];
+    const uint4 tt = make_uint4(t[0], t[1], t[2], t[3]);
 #pragma unroll
     for (int k = 0; k < 4; ++k) {
         const uint32_t q = ld_u32_a2(b + 2 + 4 * k);
-        o.w[k] = lut16_s8(q & 0x0F0F0F0Fu, t0, t1, t2, t3);
-        o.w[k + 4] = lut16_s8((q >> 4) & 0x0F0F0F0Fu, t0, t1, t2, t3);
+        uint32_t lo, hi;
+        lut16x8_s8(q, tt, lo, hi);
+        o.w[k] = static_cast<int32_t>(lo);
+        o.w[k + 4] = static_cast<int32_t>(hi);
     }
     o.s_lo = o.s_hi = fp16_bits_to_f32(ld_u16(b));
 }
@@ -173,32 +186,43 @@ __device__ __forceinline__ void decode_sub_q8<23>(const uint8_t* row, int sub, D
     const uint16_t sh = ld_u16(b + 2);
     const int ls = ((b[4 + ib / 2] >> (4 * (ib & 1))) & 0xF) | (((sh >> (2 * ib)) & 3) << 4);
     const uint32_t* t = reinterpret_cast<const uint32_t*>(c_kvalues.v);
-    const uint32_t t0 = t[0], t1 = t[1], t2 = t[2], t3 = t[3];
+    const uint4 tt = make_uint4(t[0], t[1], t[2], t[3]);
     const uint32_t* qs = reinterpret_cast<const uint32_t*>(b + 8 + 16 * ib);
 #pragma unroll
     for (int k = 0; k < 4; ++k) {
         const uint32_t q = qs[k];
-        o.w[k] = lut16_s8(q & 0x0F0F0F0Fu, t0, t1, t2, t3);
-        o.w[k + 4] = lut16_s8((q >> 4) & 0x0F0F0F0Fu, t0, t1, t2, t3);
+        uint32_t lo, hi;
+        lut16x8_s8(q, tt, lo, hi);
+        o.w[k] = static_cast<int32_t>(lo);
+        o.w[k + 4] = static_cast<int32_t>(hi);
     }
     o.s_lo = o.s_hi = fp16_bits_to_f32(ld_u16(b)) * static_cast<float>(ls - 32);
 }
 
-template <>
-__device__ __forceinline__ void decode_sub_q8<16>(const uint8_t* row, int sub, Dec32& o) {
+// IQ2_XXS signs from ALU instead of c_kmask3: ksigns_iq2xs[i] is i with its parity in bit 7. The grid comes from
+// global memory or, in kernels that stage it, from shared memory (stage_iq2xxs_grid): a divergent 8-byte gather costs
+// one L1 wavefront per distinct line, in shared memory about one per bank conflict
+// (research/measurements/2026-11-29-cuda-drafter-kernels-3090ti.md).
+__device__ __forceinline__ void decode_iq2xxs(const uint8_t* row, int sub, Dec32& o, const uint64_t* grid) {
     const uint8_t* b = row + (sub >> 3) * 66;
     const int ib = sub & 7;
     const uint32_t q4 = ld_u32_a2(b + 2 + 8 * ib);
     const uint32_t aux = ld_u32_a2(b + 6 + 8 * ib);
 #pragma unroll
     for (int l = 0; l < 4; ++l) {
-        const uint64_t g = __ldg(&c_iq2xxs_grid.v[(q4 >> (8 * l)) & 0xFFu]);
-        const uint64_t mk = __ldg(&c_kmask3.v[(aux >> (7 * l)) & 127u]);
-        o.w[2 * l] = apply_sign_mask(static_cast<uint32_t>(g), static_cast<uint32_t>(mk));
-        o.w[2 * l + 1] = apply_sign_mask(static_cast<uint32_t>(g >> 32), static_cast<uint32_t>(mk >> 32));
+        const uint64_t g = grid[(q4 >> (8 * l)) & 0xFFu];
+        const uint32_t s7 = (aux >> (7 * l)) & 127u;
+        const uint32_t s = s7 | ((__popc(s7) & 1u) << 7);
+        o.w[2 * l] = apply_sign_mask(static_cast<uint32_t>(g), sign_mask4(s));
+        o.w[2 * l + 1] = apply_sign_mask(static_cast<uint32_t>(g >> 32), sign_mask4(s >> 4));
     }
     o.s_lo = o.s_hi = __fmul_rn(__fmul_rn(fp16_bits_to_f32(ld_u16(b)), 0.125f),
                                 static_cast<float>(1 + 2 * static_cast<int>(aux >> 28)));
+}
+
+template <>
+__device__ __forceinline__ void decode_sub_q8<16>(const uint8_t* row, int sub, Dec32& o) {
+    decode_iq2xxs(row, sub, o, c_iq2xxs_grid.v);
 }
 
 template <>
@@ -269,10 +293,7 @@ __device__ __forceinline__ void decode_sub_q8<21>(const uint8_t* row, int sub, D
 // NVFP4 (type 40): 64 weights = 4 sub-blocks of 16; one 32-weight sub maps to 2 sub-blocks (s_lo, s_hi).
 template <>
 __device__ __forceinline__ void decode_sub_q8<40>(const uint8_t* row, int sub, Dec32& o) {
-    constexpr uint32_t kT0 = 0x03020100u;
-    constexpr uint32_t kT1 = 0x0C080604u;
-    constexpr uint32_t kT2 = 0xFDFEFF00u;
-    constexpr uint32_t kT3 = 0xF4F8FAFCu;
+    const uint4 kT = make_uint4(0x03020100u, 0x0C080604u, 0xFDFEFF00u, 0xF4F8FAFCu);
     const uint8_t* b = row + (sub >> 1) * 36;
     const int s0 = (sub & 1) * 2;
     const uint8_t* q0p = b + 4 + s0 * 8;
@@ -281,14 +302,13 @@ __device__ __forceinline__ void decode_sub_q8<40>(const uint8_t* row, int sub, D
     const uint32_t a1 = ld_u32_a2(q0p + 4);
     const uint32_t c0 = ld_u32_a2(q1p);
     const uint32_t c1 = ld_u32_a2(q1p + 4);
-    o.w[0] = lut16_s8(a0 & 0x0F0F0F0Fu, kT0, kT1, kT2, kT3);
-    o.w[1] = lut16_s8(a1 & 0x0F0F0F0Fu, kT0, kT1, kT2, kT3);
-    o.w[2] = lut16_s8((a0 >> 4) & 0x0F0F0F0Fu, kT0, kT1, kT2, kT3);
-    o.w[3] = lut16_s8((a1 >> 4) & 0x0F0F0F0Fu, kT0, kT1, kT2, kT3);
-    o.w[4] = lut16_s8(c0 & 0x0F0F0F0Fu, kT0, kT1, kT2, kT3);
-    o.w[5] = lut16_s8(c1 & 0x0F0F0F0Fu, kT0, kT1, kT2, kT3);
-    o.w[6] = lut16_s8((c0 >> 4) & 0x0F0F0F0Fu, kT0, kT1, kT2, kT3);
-    o.w[7] = lut16_s8((c1 >> 4) & 0x0F0F0F0Fu, kT0, kT1, kT2, kT3);
+    uint32_t w[8];
+    lut16x8_s8(a0, kT, w[0], w[2]);
+    lut16x8_s8(a1, kT, w[1], w[3]);
+    lut16x8_s8(c0, kT, w[4], w[6]);
+    lut16x8_s8(c1, kT, w[5], w[7]);
+#pragma unroll
+    for (int k = 0; k < 8; ++k) o.w[k] = static_cast<int32_t>(w[k]);
     o.s_lo = ue4m3_half_dev(b[s0]);
     o.s_hi = ue4m3_half_dev(b[s0 + 1]);
 }

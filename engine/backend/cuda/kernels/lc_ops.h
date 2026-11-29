@@ -22,6 +22,8 @@ struct LinearArgs {
     int nb;
     bool silu = false;
     bool add_res = false;
+    float* part = nullptr;  // split-K partial sums [splits][nb][out]; nullptr: one block column runs the whole K
+    int64_t part_cap = 0;   // floats in part
 };
 
 struct CombineArgs {
@@ -166,14 +168,16 @@ __device__ __forceinline__ void store_linear_tile(const LinearArgs& a, int64_t m
 
 // Dense layer of all nodes with scale, bias and optional SiLU or residual add. One 8x16 block computes 64 rows x 32
 // outputs in steps of 32 inputs; all nodes (at most 64) share a single read of each weight matrix.
-static __global__ void __launch_bounds__(128) k_lc_linear(LinearArgs a) {
+// blockIdx.z: split of kc inputs (a multiple of 32), partial sums to a.part when it is set
+static __global__ void __launch_bounds__(128) k_lc_linear(LinearArgs a, int64_t kc) {
     __shared__ __align__(16) float As[32][68];
     __shared__ __align__(16) float Bs[32][36];
     const int tx = threadIdx.x, ty = threadIdx.y, tid = ty * 8 + tx;
     const int64_t n0 = (int64_t)blockIdx.x * 32, m0 = (int64_t)blockIdx.y * 64;
+    const int64_t k_begin = (int64_t)blockIdx.z * kc, k_end = k_begin + kc < a.L.in ? k_begin + kc : a.L.in;
     const int mr = ty * 4, nc = tx * 4;
     float acc[4][4] = {};
-    for (int64_t k0 = 0; k0 < a.L.in; k0 += 32) {
+    for (int64_t k0 = k_begin; k0 < k_end; k0 += 32) {
         load_x_tile(a.x, a.nb, a.L.in, m0, k0, As);
         if (a.L.type == 0)
             load_w_f32(a.L, n0, k0, tid, Bs);
@@ -193,7 +197,31 @@ static __global__ void __launch_bounds__(128) k_lc_linear(LinearArgs a) {
         }
         __syncthreads();
     }
-    store_linear_tile(a, m0, n0, acc);
+    if (!a.part) {
+        store_linear_tile(a, m0, n0, acc);
+        return;
+    }
+    float* pz = a.part + (int64_t)blockIdx.z * a.nb * a.L.out;
+#pragma unroll
+    for (int i = 0; i < 4; i++)
+#pragma unroll
+        for (int j = 0; j < 4; j++)
+            if (m0 + mr + i < a.nb && n0 + nc + j < a.L.out) pz[(m0 + mr + i) * a.L.out + n0 + nc + j] = acc[i][j];
+}
+
+// Sum of the split-K partials in split order, then scale, bias and the activation or residual of store_linear_tile
+static __global__ void k_lc_linear_sum(LinearArgs a, int splits) {
+    const int64_t i = (int64_t)blockIdx.x * 256 + threadIdx.x, n = (int64_t)a.nb * a.L.out;
+    if (i >= n) return;
+    float acc = 0.0f;
+    for (int z = 0; z < splits; z++) acc += a.part[z * n + i];
+    const int64_t col = i % a.L.out;
+    float v = acc * a.L.scale + (a.L.bias ? a.L.bias[col] : 0.0f);
+    if (a.silu) v = silu_lc(v);
+    if (a.add_res)
+        a.y[i] += v;
+    else
+        a.y[i] = v;
 }
 
 // x[s, r] += pass_states[s] + feat_out[s, r] + slot_emb[s] + rank_emb[r]
@@ -312,9 +340,19 @@ static __global__ void __launch_bounds__(128) k_lc_cosine(CosineArgs a) {
     if (lane == 0) (idx < K ? a.first_scores + idx : a.trans_scores + (idx - K))[0] = sc;
 }
 
+// Split K so the grid has about 256 blocks: one column of 32 outputs per block leaves a 1024-output layer at 32 blocks,
+// latency bound at 120 us (research/measurements/2026-11-29-cuda-drafter-kernels-3090ti.md)
 inline void launch_linear(const LinearArgs& a, cudaStream_t st) {
-    const dim3 grid((unsigned)((a.L.out + 31) / 32), (unsigned)((a.nb + 63) / 64));
-    k_lc_linear<<<grid, dim3(8, 16), 0, st>>>(a);
+    const int64_t cols = (a.L.out + 31) / 32, rows = (a.nb + 63) / 64, steps = (a.L.in + 31) / 32;
+    int64_t splits = a.part ? (256 + cols * rows - 1) / (cols * rows) : 1;
+    splits = splits < steps / 4 ? splits : (steps / 4 > 1 ? steps / 4 : 1);
+    while (splits > 1 && splits * a.nb * a.L.out > a.part_cap) splits--;
+    const int64_t kc = (steps + splits - 1) / splits * 32;
+    splits = (a.L.in + kc - 1) / kc;
+    LinearArgs b = a;
+    if (splits == 1) b.part = nullptr;
+    k_lc_linear<<<dim3((unsigned)cols, (unsigned)rows, (unsigned)splits), dim3(8, 16), 0, st>>>(b, kc);
+    if (splits > 1) k_lc_linear_sum<<<(unsigned)(((int64_t)a.nb * a.L.out + 255) / 256), 256, 0, st>>>(b, (int)splits);
 }
 inline void launch_combine(const CombineArgs& a, cudaStream_t st) {
     k_lc_combine<<<(unsigned)(((int64_t)a.slots * a.top_k * a.hidden + 255) / 256), 256, 0, st>>>(a);

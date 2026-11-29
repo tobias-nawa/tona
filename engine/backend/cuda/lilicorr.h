@@ -48,6 +48,7 @@ private:
     kern::lc::Linear upload_linear(Binder& b, const std::string& prefix, int64_t in_dim, int64_t out_dim);
     void bind_weights(const Gguf& g);
     void alloc_scratch();
+    void linear(kern::lc::LinearArgs a, cudaStream_t st);
     void run_layer(const Layer& L, cudaStream_t st);
     void score(cudaStream_t st);
 
@@ -65,7 +66,7 @@ private:
     float *feats_ = nullptr, *tok_emb_ = nullptr, *x_ = nullptr, *pass_ = nullptr, *fh_ = nullptr, *fout_ = nullptr;
     float *anchor_h_ = nullptr, *norm_ = nullptr, *qkv_ = nullptr, *ctx_ = nullptr, *mlp_ = nullptr, *xhat_ = nullptr;
     float *ahat_ = nullptr, *fac_in_ = nullptr, *fac_ = nullptr, *out_v_ = nullptr, *in_v_ = nullptr, *anc_v_ = nullptr;
-    float *scores_ = nullptr, *part_val_ = nullptr;
+    float *scores_ = nullptr, *part_val_ = nullptr, *part_ = nullptr;
     int32_t* part_id_ = nullptr;
     double *part_mx_ = nullptr, *part_z_ = nullptr;
     PinnedBuf h_scores_, h_cands_, h_nan_;

@@ -5,6 +5,7 @@
 
 #include <cstdint>
 
+#include "backend/cuda/kernels/dequant_q8_staged.h"
 #include "backend/cuda/kernels/matvec_dense_fast.h"
 
 namespace tona::cuda::kern {
@@ -169,6 +170,7 @@ __global__ void k_matvec_q8_exp_w32(MatvecArgs a) {
     const int g = lane >> 3;
     const int j = lane & 7;
     const int row = blockIdx.x * (blockDim.x / 32) + (threadIdx.x / 32);
+    const uint64_t* grid = stage_iq2xxs_grid<T>();
     if (row >= a.out_rows) return;
     const int work_idx = blockIdx.y;
     const int exp_id = a.exp_ids[work_idx];
@@ -184,7 +186,7 @@ __global__ void k_matvec_q8_exp_w32(MatvecArgs a) {
         if (sb < n_sb) {
             const int sub = sb * 8 + j;
             Dec32 o{};
-            decode_sub_q8<T>(row_ptr, sub, o);
+            decode_sub_g<T>(row_ptr, sub, o, grid);
             int32_t xi[8];
             load_x_sub(xb, sub, xi);
             const Q8Meta m = mb[sub];
@@ -203,6 +205,64 @@ __global__ void k_matvec_q8_exp_w32(MatvecArgs a) {
         for (int off = 4; off > 0; off >>= 1) acc += __shfl_xor_sync(0xFFu, acc, off);
         if (j == 0) a.y[static_cast<int64_t>(work_idx) * a.out_rows + row] = acc;
     }
+}
+
+// k_matvec_q8_exp_w32<T> with R rows per warp: the row's per-lane math, shuffles and butterfly are the same, the R rows
+// share the activation loads and keep R row reads in flight. One row per warp issues one 264-byte chain per warp and
+// reaches 300 GB/s on the Bolt experts (research/measurements/2026-11-29-cuda-drafter-kernels-3090ti.md).
+// Butterfly of the 8 lanes of group 0 per row, as k_matvec_q8_exp_w32
+template <int R>
+__device__ __forceinline__ void store_exp_rows(const MatvecArgs& a, float (&acc)[R], int row0, int work_idx) {
+    const int j = threadIdx.x & 7;
+#pragma unroll
+    for (int i = 0; i < R; ++i) {
+#pragma unroll
+        for (int off = 4; off > 0; off >>= 1) acc[i] += __shfl_xor_sync(0xFFu, acc[i], off);
+        if (j == 0 && row0 + i < a.out_rows) a.y[static_cast<int64_t>(work_idx) * a.out_rows + row0 + i] = acc[i];
+    }
+}
+
+template <uint32_t T, int R>
+__global__ void k_matvec_q8_exp_w32_rows(MatvecArgs a) {
+    const int lane = threadIdx.x & 31, g = lane >> 3, j = lane & 7;
+    const int row0 = (blockIdx.x * (blockDim.x / 32) + (threadIdx.x / 32)) * R;
+    const uint64_t* grid = stage_iq2xxs_grid<T>();
+    if (row0 >= a.out_rows) return;
+    const int work_idx = blockIdx.y;
+    const int x_idx = a.work_x_idx ? a.work_x_idx[work_idx] : (work_idx / a.x_div);
+    const uint8_t* base = a.w + static_cast<int64_t>(a.exp_ids[work_idx]) * a.exp_bytes;
+    const int n_sb = a.k >> 8;
+    const int8_t* xb = a.xq + static_cast<int64_t>(x_idx) * a.k;
+    const Q8Meta* mb = a.meta + static_cast<int64_t>(x_idx) * (a.k >> 5);
+    float acc[R] = {};
+    for (int sb0 = 0; sb0 < n_sb; sb0 += 4) {
+        const int sb = sb0 + g;
+        float r[R] = {}, md = 0.0f;
+        if (sb < n_sb) {
+            const int sub = sb * 8 + j;
+            Dec32 o[R];
+#pragma unroll
+            for (int i = 0; i < R; ++i)
+                decode_sub_g<T>(base + static_cast<int64_t>(min(row0 + i, a.out_rows - 1)) * a.row_bytes, sub, o[i],
+                                grid);
+            int32_t xi[8];
+            load_x_sub(xb, sub, xi);
+            const Q8Meta m = mb[sub];
+            md = m.d;
+#pragma unroll
+            for (int i = 0; i < R; ++i) r[i] = sub_dot_r<T>(o[i], xi, m);
+        }
+#pragma unroll
+        for (int k = 0; k < 4; ++k) {
+            const float dk = __shfl_sync(0xFFFFFFFFu, md, j + 8 * k);
+#pragma unroll
+            for (int i = 0; i < R; ++i) {
+                const float rk = __shfl_sync(0xFFFFFFFFu, r[i], j + 8 * k);
+                if (g == 0 && (sb0 + k) < n_sb) acc[i] = fmaf(dk, rk, acc[i]);
+            }
+        }
+    }
+    if (g == 0) store_exp_rows<R>(a, acc, row0, work_idx);
 }
 
 }  // namespace tona::cuda::kern

@@ -11,7 +11,9 @@
 #include <string>
 
 #include "backend/cuda/kernels/dequant_q8.h"
+#include "backend/cuda/kernels/dequant_q8_staged.h"
 #include "backend/cuda/kernels/matvec_exp_fast.h"
+#include "backend/cuda/kernels/matvec_wide.h"
 
 namespace tona::cuda::kern {
 
@@ -21,6 +23,7 @@ __global__ void k_matvec_q8(MatvecArgs a) {
     const int lane = threadIdx.x & 31;
     const int j = lane & (L - 1);
     const int row = (blockIdx.x * (blockDim.x / 32) + (threadIdx.x / 32)) * kRowsPerWarp + (lane / L);
+    const uint64_t* grid = stage_iq2xxs_grid<T>();
     if (row >= a.out_rows) return;
     const uint8_t* row_ptr = a.w + static_cast<int64_t>(row) * a.row_bytes;
     const int subs = a.k / 32;
@@ -32,9 +35,9 @@ __global__ void k_matvec_q8(MatvecArgs a) {
         for (int sub0 = j; sub0 < subs; sub0 += 2 * L) {
             Dec32 o0{};
             Dec32 o1{};
-            decode_sub_q8<T>(row_ptr, sub0, o0);
+            decode_sub_g<T>(row_ptr, sub0, o0, grid);
             const bool has1 = (sub0 + L < subs);
-            if (has1) decode_sub_q8<T>(row_ptr, sub0 + L, o1);
+            if (has1) decode_sub_g<T>(row_ptr, sub0 + L, o1, grid);
 #pragma unroll
             for (int b = 0; b < NB; ++b) {
                 int32_t xi0[8];
@@ -50,7 +53,7 @@ __global__ void k_matvec_q8(MatvecArgs a) {
     } else {
         for (int sub0 = j; sub0 < subs; sub0 += L) {
             Dec32 o0{};
-            decode_sub_q8<T>(row_ptr, sub0, o0);
+            decode_sub_g<T>(row_ptr, sub0, o0, grid);
 #pragma unroll
             for (int b = 0; b < NB; ++b) {
                 int32_t xi0[8];
@@ -240,6 +243,8 @@ constexpr bool is_sb256_exp_w32() {
     return T == 13 || T == 16 || T == 18 || T == 21 || T == 22 || T == 23;
 }
 
+constexpr int kExpRows = 4;  // rows per warp of the IQ2_XXS experts (test_cuda_matvec --bench)
+
 template <uint32_t T>
 inline void dispatch_q8_exp(const MatvecArgs& a, int nw, cudaStream_t st) {
     if constexpr (T == 12) {
@@ -262,7 +267,11 @@ inline void dispatch_q8_exp(const MatvecArgs& a, int nw, cudaStream_t st) {
     }
     if constexpr (is_sb256_exp_w32<T>()) {
         if ((a.k & 255) == 0 && a.k >= 1024) {
-            k_matvec_q8_exp_w32<T><<<dim3((a.out_rows + 3) / 4, nw), 128, 0, st>>>(a);
+            if (T == 16 && wide_mv_enabled())
+                k_matvec_q8_exp_w32_rows<T, kExpRows>
+                    <<<dim3((a.out_rows + 4 * kExpRows - 1) / (4 * kExpRows), nw), 128, 0, st>>>(a);
+            else
+                k_matvec_q8_exp_w32<T><<<dim3((a.out_rows + 3) / 4, nw), 128, 0, st>>>(a);
             return;
         }
     }
@@ -478,7 +487,7 @@ inline bool launch_matvec_iq(uint32_t type, const MatvecArgs& a, cudaStream_t st
 }
 
 inline void launch_matvec(uint32_t type, const MatvecArgs& a, cudaStream_t st) {
-    if (launch_matvec_std(type, a, st) || launch_matvec_iq(type, a, st)) return;
+    if (launch_matvec_wide(type, a, st) || launch_matvec_std(type, a, st) || launch_matvec_iq(type, a, st)) return;
     throw std::runtime_error("CUDA matvec: unsupported ggml type " + std::to_string(type));
 }
 

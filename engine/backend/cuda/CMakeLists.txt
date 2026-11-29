@@ -52,3 +52,10 @@ target_link_libraries(test_cuda_lilicorr PRIVATE tona_backend_cuda)
 set_target_properties(test_cuda_lilicorr PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
 add_test(NAME cuda_lilicorr COMMAND test_cuda_lilicorr)
 set_tests_properties(cuda_lilicorr PROPERTIES LABELS gpu)
+
+# Tensor-Core and multi-row matvecs against the kernels they replace, bit for bit; needs the GPU, no model file
+add_executable(test_cuda_matvec tests/test_cuda_matvec.cu)
+target_link_libraries(test_cuda_matvec PRIVATE tona_backend_cuda)
+set_target_properties(test_cuda_matvec PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+add_test(NAME cuda_matvec COMMAND test_cuda_matvec)
+set_tests_properties(cuda_matvec PROPERTIES LABELS gpu)
