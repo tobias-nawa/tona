@@ -127,9 +127,9 @@ they would remove fewer launches than this one.
 Result: bit-identical (0 positions differ at widths 2 to 8, 0 of 92 rows not bit-identical), but the pass time did not
 move: width 1 9.98 -> 9.98 ms (0.0 %), width 2 12.54 -> 12.51 (-0.2 %), width 3 15.14 -> 14.80 (-2.2 %, one round
 differs by 0.4 ms, the other two by 0.1), width 8 27.45 -> 27.58 (+0.5 %). Removing 88 launches therefore saves at most
-~0.1 ms (roughly 1 us per launch inside a graph), not 5 us. The 5 ms of "gap" in the Nsight trace is mostly the
-dependency latency of a kernel chain that the next kernel waits for (the tail of each kernel) and not the launch cost;
-fusion does not remove it, forks that overlap independent chains do (the shared expert: -2 to -5 %).
+~0.1 ms (roughly 1 us per launch inside a graph), not 5 us. The 5 ms of "gap" in the Nsight trace therefore do not come from the launch count; where they come from is not checked
+(untested guess: the wait of each kernel for the end of the one before it). Forks that overlap independent chains did
+reduce the pass (the shared expert: -2 to -5 % at widths 1 to 3), fusion did not.
 Decision: dropped, the code is not in the tree. The plan for fusing quantize into the matvec prologue and ReLU^2 into the
 expert epilogue is not pursued: the ReLU^2 is already fused with its quantize (`k_relu_sq_q8`), and the remaining
 fusions would remove fewer launches than the 88 measured here.
