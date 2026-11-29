@@ -14,6 +14,10 @@
 
 namespace tona::cuda {
 
+namespace kern {
+struct MatvecArgs;
+}
+
 class NhRunner {
 public:
     NhRunner(const DeviceInfo& dev, const NhWeights& w, const NemotronHMoeModel& m, int64_t max_ctx, int seqs);
@@ -51,7 +55,15 @@ private:
     void tap_features(uint32_t l, int nb);
     void encode_mamba(int slot_idx, uint32_t l, uint32_t m_idx, int nb);
     void encode_attn(int slot_idx, uint32_t l, uint32_t a_idx, int nb);
-    void encode_moe_pre(uint32_t l, int nb);
+    void encode_moe_pre(uint32_t l, int nb, bool resident = false);
+    struct PrePlan {
+        bool fused = false, lat_in_kernel = false, fork_latent = false, sh_now = false;
+    };
+    PrePlan plan_moe_pre(const NhDevMoe& dm, const kern::MatvecArgs& rmv, const kern::MatvecArgs& lmv,
+                         bool resident) const;
+    void fork_moe_latent(uint32_t l, int nb);
+    bool latent_fusable(const NhDevMoe& dm, const kern::MatvecArgs& lmv) const;
+    void encode_moe_latent(uint32_t l, int nb, cudaStream_t st, bool matvec_done);
     void encode_moe_sh(uint32_t l, int nb, cudaStream_t st, cudaEvent_t after_up = nullptr);
     void fork_moe_sh(uint32_t l, int nb);
     void encode_moe_resident(uint32_t l, int nb);
@@ -81,7 +93,11 @@ private:
     // share only read-only inputs): its three small kernels reach 200 to 300 GB/s alone (TONA_CUDA_SH_FORK=0 to turn
     // off)
     CudaStream side_stream_;
-    CudaEvent ev_fork_, ev_sh_in_, ev_sh_done_;
+    CudaStream lat_stream_;
+    CudaEvent ev_fork_, ev_sh_in_, ev_sh_done_, ev_lat_fork_, ev_lat_done_;
+    bool lat_fork_ = true;  // TONA_CUDA_LAT_FORK=0 turns it off
+    bool lat_forked_ = false;
+    bool sh_late_ = true;  // TONA_CUDA_SH_LATE=0 turns it off
     bool sh_fork_ = true;
     // F32 router and top-k as one kernel, the last block runs the top-k (TONA_CUDA_ROUTER_FUSED: 0 off, 1 router +
     // top-k, 2 default, adds the latent-down matvec; one token only); counters, one per layer

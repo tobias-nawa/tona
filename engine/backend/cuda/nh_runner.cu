@@ -164,38 +164,70 @@ void NhRunner::encode_attn(int slot_idx, uint32_t l, uint32_t a_idx, int nb) {
     kern::k_add_scaled<<<(nb * d + 255) / 256, 256, 0, st>>>(sc_.R.as<float>(), sc_.y.as<float>(), 1.0f, nb * d);
 }
 
-void NhRunner::encode_moe_pre(uint32_t l, int nb) {
-    cudaStream_t st = stream_.get();
+// The latent-down matvec (unless the fused kernel ran it) and the quantization of its output
+void NhRunner::encode_moe_latent(uint32_t l, int nb, cudaStream_t st, bool matvec_done) {
     const NhDevMoe& dm = w_.layers()[l].moe;
     const int d = static_cast<int>(h_.d);
     const int lat = static_cast<int>(h_.latent ? h_.latent : h_.d);
-    const float* xn = sc_.xn.as<float>();
-    const kern::MatvecArgs rmv = nh_dense_mv(dm.router, sc_, xn, sc_.router.as<float>(), nb);
-    kern::SigmoidRouterArgs ra{
-        sc_.router.as<float>(), dm.router_bias.as<float>(),    sc_.exp_ids.as<int>(),       sc_.exp_w.as<float>(),
-        sc_.nan_rows.as<int>(), static_cast<int>(dm.n_expert), static_cast<int>(dm.n_used), h_.expert_scale};
-    kern::MatvecArgs lmv{};
-    bool lat_done = false;
-    if (router_fused_ > 0 && dm.router.type == 0 && kern::router_fused_usable(rmv)) {
-        if (router_fused_ > 1 && dm.latent_down.ptr()) {
-            lmv = nh_dense_mv(dm.latent_down, sc_, xn, sc_.xl.as<float>(), nb);
-            lat_done = kern::latent_fused_usable(lmv, dm.latent_down.type);
-        }
-        kern::launch_router_fused(rmv, ra, lat_done ? &lmv : nullptr, barrier_.as<unsigned>() + l, st);
-    } else {
-        kern::launch_matvec(dm.router.type, rmv, st);
-        kern::k_router_sigmoid_topk<<<nb, 256, 0, st>>>(ra);
-    }
-    if (lat_done) {
-        // latent-down rows ran inside the fused kernel
+    if (matvec_done) {
+        // the fused router kernel wrote sc_.xl
     } else if (dm.latent_down.ptr()) {
-        kern::launch_matvec(dm.latent_down.type, nh_dense_mv(dm.latent_down, sc_, xn, sc_.xl.as<float>(), nb), st);
+        kern::launch_matvec(dm.latent_down.type,
+                            nh_dense_mv(dm.latent_down, sc_, sc_.xn.as<float>(), sc_.xl.as<float>(), nb), st);
     } else {
         cuda_check(cudaMemcpyAsync(sc_.xl.raw(), sc_.xn.raw(), static_cast<size_t>(nb) * d * sizeof(float),
                                    cudaMemcpyDeviceToDevice, st),
                    "nh copy xl");
     }
     kern::launch_quantize_q8(sc_.xl.as<float>(), sc_.xl_xq.as<int8_t>(), sc_.xl_xmeta.as<kern::Q8Meta>(), lat, nb, st);
+}
+
+NhRunner::PrePlan NhRunner::plan_moe_pre(const NhDevMoe& dm, const kern::MatvecArgs& rmv, const kern::MatvecArgs& lmv,
+                                         bool resident) const {
+    PrePlan p;
+    p.fused = router_fused_ > 0 && dm.router.type == 0 && kern::router_fused_usable(rmv);
+    p.lat_in_kernel = p.fused && router_fused_ > 1 && latent_fusable(dm, lmv);
+    p.fork_latent = resident && lat_fork_ && !p.lat_in_kernel;
+    p.sh_now = resident && sh_fork_ && (p.fused || !sh_late_);
+    return p;
+}
+
+bool NhRunner::latent_fusable(const NhDevMoe& dm, const kern::MatvecArgs& lmv) const {
+    return dm.latent_down.ptr() && kern::latent_fused_usable(lmv, dm.latent_down.type);
+}
+
+void NhRunner::fork_moe_latent(uint32_t l, int nb) {
+    cuda_check(cudaEventRecord(ev_lat_fork_.get(), stream_.get()), "nh rec lat fork");
+    cuda_check(cudaStreamWaitEvent(lat_stream_.get(), ev_lat_fork_.get(), 0), "nh wait lat fork");
+    encode_moe_latent(l, nb, lat_stream_.get(), false);
+    cuda_check(cudaEventRecord(ev_lat_done_.get(), lat_stream_.get()), "nh rec lat done");
+}
+
+// resident: the latent projection runs on lat_stream_ beside the router and top-k and the shared expert on
+// side_stream_ (encode_moe_resident joins both). The shared expert starts after the router matvec: router, shared up
+// and latent projection together saturate DRAM, while the top-k phase leaves it at 40 % (nsys GPU metrics, width 8)
+void NhRunner::encode_moe_pre(uint32_t l, int nb, bool resident) {
+    cudaStream_t st = stream_.get();
+    const NhDevMoe& dm = w_.layers()[l].moe;
+    const kern::MatvecArgs rmv = nh_dense_mv(dm.router, sc_, sc_.xn.as<float>(), sc_.router.as<float>(), nb);
+    kern::SigmoidRouterArgs ra{
+        sc_.router.as<float>(), dm.router_bias.as<float>(),    sc_.exp_ids.as<int>(),       sc_.exp_w.as<float>(),
+        sc_.nan_rows.as<int>(), static_cast<int>(dm.n_expert), static_cast<int>(dm.n_used), h_.expert_scale};
+    kern::MatvecArgs lmv = nh_dense_mv(dm.latent_down, sc_, sc_.xn.as<float>(), sc_.xl.as<float>(), nb);
+    const PrePlan pp = plan_moe_pre(dm, rmv, lmv, resident);
+    const bool fused = pp.fused, lat_in_kernel = pp.lat_in_kernel;
+    lat_forked_ = pp.fork_latent;
+    const bool sh_now = pp.sh_now;
+    if (sh_now) fork_moe_sh(l, nb);
+    if (lat_forked_) fork_moe_latent(l, nb);
+    if (fused) {
+        kern::launch_router_fused(rmv, ra, lat_in_kernel ? &lmv : nullptr, barrier_.as<unsigned>() + l, st);
+    } else {
+        kern::launch_matvec(dm.router.type, rmv, st);
+        if (resident && sh_fork_ && sh_late_) fork_moe_sh(l, nb);  // streams while the top-k runs
+        kern::k_router_sigmoid_topk<<<nb, 256, 0, st>>>(ra);
+    }
+    if (!lat_forked_) encode_moe_latent(l, nb, st, lat_in_kernel);
 }
 
 // after_up: recorded behind the up projection, the point from which sc_.xq may be overwritten
@@ -232,6 +264,7 @@ void NhRunner::fork_moe_sh(uint32_t l, int nb) {
 void NhRunner::encode_moe_resident(uint32_t l, int nb) {
     cudaStream_t st = stream_.get();
     if (!sh_fork_) encode_moe_sh(l, nb, st);
+    if (lat_forked_) cuda_check(cudaStreamWaitEvent(st, ev_lat_done_.get(), 0), "nh wait lat done");
     const NhDevMoe& dm = w_.layers()[l].moe;
     const int n_used = static_cast<int>(dm.n_used);
     const int eff = static_cast<int>(dm.expert_ff);
@@ -344,8 +377,7 @@ void NhRunner::encode_pass_resident(int slot_idx, int nb, uint32_t l0, uint32_t 
         } else if (dl.kind == BoltBlockKind::Attention) {
             encode_attn(slot_idx, l, attn_idx_map_[l], nb);
         } else {
-            if (sh_fork_) fork_moe_sh(l, nb);
-            encode_moe_pre(l, nb);
+            encode_moe_pre(l, nb, true);
             encode_moe_resident(l, nb);
         }
     }

@@ -42,11 +42,70 @@ concurrent kernels dilate by 10 to 30 %.
 kernels, 0.0 %); at width 2 a fork gives -0.2 %, within spread. Priority of streams (give the router the high-priority
 stream so its blocks start first) was not tried.
 
-**Decision: dropped.** Widths 1 is covered by the fused kernel (same gain, kept); the fork adds a third stream and two
-events per layer for -0.2 % to +0.6 % at widths 2 to 4 and no change in the traced wall at width 8. The code is not kept.
+**First decision (dropped; reopened, see the second round).** Width 1 is covered by the fused kernel (same gain, kept); the fork adds a third stream and two
+events per layer for -0.2 % to +0.6 % at widths 2 to 4 and no change in the traced wall at width 8. The code was not kept at that point.
 
 **Fresh search (2026-11-30).** Multi-stream overlap of independent small MoE ops (router, shared expert, latent
 projection): [MonoMoE, arXiv 2609.04244](https://arxiv.org/abs/2609.04244) schedules them inside one persistent kernel with
 readiness flags instead of streams; [Understanding GPU Megakernels, arXiv 2611.00495](https://arxiv.org/abs/2611.00495)
 finds the overlap gain depends on the free resources, which fits the dilation seen here. No engine PR found that
 measures a third stream for a latent projection.
+
+## Second round: shared resource, ordering, priorities (kept)
+
+**Plan.** Size: variants x widths 2, 4, 8 x 3 interleaved rounds (spread 0.01 to 0.05 ms, so 3 rounds decide 1 %),
+each batch under 6 minutes. Expectation: if DRAM is the shared resource, starting the shared-expert matvec after the
+router (during the top-k) shortens the chain by the DRAM time of 5.7 MB (6 us); stream priorities change nothing when the
+resource is DRAM.
+
+**Shared resource (Nsight Systems GPU metrics, 100 kHz, width 8, 8 passes, window router start to expert-up start in
+10 us bins, percent of peak).**
+
+| Bin (us) | 0-10 | 10-20 | 20-30 | 30-40 |
+|---|---|---|---|---|
+| base: DRAM read | 69 | 43 | 47 | 44 |
+| base: SMs active | 90 | 85 | 73 | 45 |
+| fork: DRAM read | 79 | 42 | 40 | 65 |
+| fork: SMs active | 82 | 60 | 65 | 97 |
+
+DRAM read is the limit only in the first 10 to 20 us, where router, shared-expert up and latent matvec read their 16 MB
+together (79 % of the peak with the fork, near the copy rate of 88 %); in the top-k phase it sits at 40 to 47 %. SM
+occupancy is 60 to 90 % and not the limit. A capped grid for the forked kernel therefore cannot help (it would leave SMs
+that are not the bottleneck) and was not built.
+
+Stream priorities (dev switch, main stream at the highest priority, forks at the lowest, 3 rounds widths 2, 4, 8, removed again): fork 9.120, 10.353, 12.580 ms, with priority 9.123, 10.353, 12.593 ms: no effect (as expected for a DRAM
+limit).
+norm), so the opposite: the shared expert, which is off the critical chain, starts after the router matvec
+(`TONA_CUDA_SH_LATE`), so that it streams while the top-k phase leaves DRAM idle.
+
+**Result (3 rounds interleaved, ms per pass; this batch only has widths 2, 4, 8, the pass time of a width depends on which
+widths ran before it in the same process, so only rows of one batch compare).**
+
+| Config | width 2 | width 4 | width 8 |
+|---|---|---|---|
+| base | 9.140 | 10.330 | 12.663 |
+| latent fork | 9.103 | 10.347 | 12.583 |
+| latent fork + shared expert late | 8.963 (-1.9 %) | 10.143 (-1.8 %) | 12.433 (-1.8 %) |
+| shared expert late only | 8.967 (-1.9 %) | 10.310 | 12.700 |
+
+**Final run (defaults on against `TONA_CUDA_LAT_FORK=0 TONA_CUDA_SH_LATE=0`, both with the fused kernel at width 1,
+3 rounds, widths 1, 2, 3, 4, 8, ms per pass).**
+
+| Width | off | on | Change |
+|---:|---|---|---:|
+| 1 | 7.757 | 7.760 | 0.0 % |
+| 2 | 8.910 | 8.730 | -2.0 % |
+| 3 | 9.753 | 9.500 | -2.6 % |
+| 4 | 10.310 | 10.123 | -1.8 % |
+| 8 | 12.697 | 12.470 | -1.8 % |
+
+Server decode (2 rounds x 3 runs, tok/s): plain unchanged (131.1 to 131.3, width 1), dflash code 320.5 to 324.0 -> 327.0
+to 330.8 (+2.0 %), dflash prose 178.6 to 179.3 -> 182.3 to 183.2 (+2.0 %). All output SHA equal; under
+`TONA_DETERMINISTIC=1` plain and dflash have the same SHA on both prompts; `--check-widths 2..8`: 0 differ; `tona-check
+--widths 42 --ref 4`: 0 not bit-identical.
+
+**Decision: kept.** `TONA_CUDA_LAT_FORK` and `TONA_CUDA_SH_LATE` are on by default (0 turns each off); the latent
+projection runs on a third stream beside the router and top-k, the shared expert starts after the router matvec. Width 1
+keeps the fused kernel. Mechanism: the chain before the experts is DRAM bound for the first 10 to 20 us and idle in
+the top-k phase; ordering the shared expert into the idle phase turns the chain saving of the fork into a pass saving.
+Open: the same ordering idea for the NVFP4 `ssm_in` against the Mamba conv and scan (not measured).
