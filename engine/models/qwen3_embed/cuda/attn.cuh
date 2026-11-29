@@ -1,37 +1,165 @@
 // Causal attention of the embedder: every token attends to the tokens before it in its own sequence. head_dim 128.
+// One block handles a tile of query tokens of one sequence for one KV head, with all query heads of that KV group
+// (GQA), so every K and V tile read from global memory serves up to kAttnRows rows. FP32 on the CUDA cores, online softmax.
 #pragma once
+
+#include <algorithm>
+#include <vector>
 
 #include "models/qwen3_embed/cuda/util.cuh"
 
 namespace tona::qwen3_embed::cu {
 
 constexpr int kAttnHeadDim = 128;
+constexpr int kAttnRows = 64;      // (token, head) rows per block
+constexpr int kAttnKeys = 32;      // keys per step
+constexpr int kAttnThreads = 256;  // 32 row pairs x 8 key lanes in the score step, 16 row quads x 16 column groups in the value step
+constexpr int kQPad = kAttnHeadDim + 4;
+// Floats of dynamic shared memory: Q tile, K tile, V tile, P transposed, rescale factor and sum per row
+constexpr int kAttnSmemFloats = kAttnRows * kQPad + kAttnKeys * kQPad + kAttnKeys * kAttnHeadDim + kAttnKeys * kAttnRows + 2 * kAttnRows;
 
-// out [t][n_head * 128]; one warp per (token, head), each lane holds 4 of the 128 dimensions. Online softmax over the
-// keys of the sequence; seq0[t] is the row of the first token of the sequence of token t. Query head h reads KV head
-// h / (n_head / n_kv).
-__global__ void k_attention(const float* q, const float* k, const float* v, const int32_t* seq0, float* out, int n_tokens,
-                            int n_head, int n_kv, float scale) {
-    const int gw = (blockIdx.x * blockDim.x + threadIdx.x) >> 5, lane = threadIdx.x & 31;
-    if (gw >= n_tokens * n_head) return;
-    const int t = gw / n_head, h = gw % n_head, kvh = h / (n_head / n_kv);
-    const size_t qd = (size_t)n_head * kAttnHeadDim, kd = (size_t)n_kv * kAttnHeadDim;
-    const float4 qv = *(const float4*)(q + t * qd + h * kAttnHeadDim + lane * 4);
-    float m = -INFINITY, l = 0.0f;
-    float4 acc = make_float4(0, 0, 0, 0);
-    for (int j = seq0[t]; j <= t; j++) {
-        const float4 kk = *(const float4*)(k + j * kd + kvh * kAttnHeadDim + lane * 4);
-        float s = qv.x * kk.x + qv.y * kk.y + qv.z * kk.z + qv.w * kk.w;
-        s = warp_sum(s) * scale;
-        const float mn = fmaxf(m, s), corr = expf(m - mn), p = expf(s - mn);
-        const float4 vv = *(const float4*)(v + j * kd + kvh * kAttnHeadDim + lane * 4);
-        l = l * corr + p;
-        acc.x = acc.x * corr + p * vv.x, acc.y = acc.y * corr + p * vv.y;
-        acc.z = acc.z * corr + p * vv.z, acc.w = acc.w * corr + p * vv.w;
-        m = mn;
+// Query tokens [q0, q0 + tokens per tile) of the sequence that starts at row `start` and has `len` tokens
+struct AttnTile {
+    int start, len, q0;
+};
+
+// Tiles of all sequences, the ones with the most keys first so the late blocks are short
+inline std::vector<AttnTile> build_attn_tiles(const std::vector<int>& lens, int group) {
+    const int qt = kAttnRows / group;
+    std::vector<AttnTile> tiles;
+    int start = 0;
+    for (const int len : lens) {
+        for (int q0 = 0; q0 < len; q0 += qt) tiles.push_back({start, len, q0});
+        start += len;
     }
-    const float inv = 1.0f / l;
-    *(float4*)(out + t * qd + h * kAttnHeadDim + lane * 4) = make_float4(acc.x * inv, acc.y * inv, acc.z * inv, acc.w * inv);
+    std::stable_sort(tiles.begin(), tiles.end(), [qt](const AttnTile& a, const AttnTile& b) {
+        return std::min(a.q0 + qt, a.len) > std::min(b.q0 + qt, b.len);
+    });
+    return tiles;
+}
+
+// s[2][4] += Q rows (2) . K rows (4) over the 128 dimensions
+__device__ __forceinline__ void attn_scores(const float* qs, const float* ks, int tr, int tc, float (&s)[2][4]) {
+    for (int d = 0; d < kAttnHeadDim; d += 4) {
+        const float4 qa = *(const float4*)&qs[(2 * tr) * kQPad + d], qb = *(const float4*)&qs[(2 * tr + 1) * kQPad + d];
+        for (int i = 0; i < 4; i++) {
+            const float4 kk = *(const float4*)&ks[(tc + 8 * i) * kQPad + d];
+            s[0][i] = fmaf(qa.x, kk.x, fmaf(qa.y, kk.y, fmaf(qa.z, kk.z, fmaf(qa.w, kk.w, s[0][i]))));
+            s[1][i] = fmaf(qb.x, kk.x, fmaf(qb.y, kk.y, fmaf(qb.z, kk.z, fmaf(qb.w, kk.w, s[1][i]))));
+        }
+    }
+}
+
+// Online softmax step of one row for this thread's 4 keys; writes P (transposed) and the rescale factor
+__device__ __forceinline__ void attn_softmax_row(float (&sv)[4], int row, int tc, float& m, float& lp, float* pt, float* cs) {
+    float mx = fmaxf(fmaxf(sv[0], sv[1]), fmaxf(sv[2], sv[3]));
+    for (int o = 1; o < 8; o <<= 1) mx = fmaxf(mx, __shfl_xor_sync(0xFFFFFFFFu, mx, o));
+    const float mn = fmaxf(m, mx);
+    const float corr = mn == -INFINITY ? 1.0f : expf(m - mn);
+    float sum = 0.0f;
+    for (int i = 0; i < 4; i++) {
+        const float p = mn == -INFINITY ? 0.0f : expf(sv[i] - mn);
+        pt[(tc + 8 * i) * kAttnRows + row] = p;
+        sum += p;
+    }
+    lp = lp * corr + sum;
+    m = mn;
+    if (tc == 0) cs[row] = corr;
+}
+
+// acc[4 rows][8 columns] = acc * corr + P . V for the K/V tile in shared memory
+__device__ __forceinline__ void attn_values(const float* vs, const float* pt, const float* cs, int rg, int dg, float (&acc)[4][8]) {
+    for (int r = 0; r < 4; r++) {
+        const float c = cs[4 * rg + r];
+        for (int e = 0; e < 8; e++) acc[r][e] *= c;
+    }
+    for (int c = 0; c < kAttnKeys; c++) {
+        const float4 p = *(const float4*)&pt[c * kAttnRows + 4 * rg];
+        const float4 v0 = *(const float4*)&vs[c * kAttnHeadDim + 8 * dg], v1 = *(const float4*)&vs[c * kAttnHeadDim + 8 * dg + 4];
+        const float pr[4] = {p.x, p.y, p.z, p.w}, vv[8] = {v0.x, v0.y, v0.z, v0.w, v1.x, v1.y, v1.z, v1.w};
+        for (int r = 0; r < 4; r++)
+            for (int e = 0; e < 8; e++) acc[r][e] = fmaf(pr[r], vv[e], acc[r][e]);
+    }
+}
+
+__device__ __forceinline__ void attn_load_q(float* qs, const float* q, const AttnTile& T, int kvh, int group, int nq, int qd) {
+    for (int i = threadIdx.x; i < kAttnRows * 32; i += kAttnThreads) {
+        const int r = i >> 5, c4 = i & 31, ql = r / group, g = r % group;
+        float4 val = make_float4(0, 0, 0, 0);
+        if (ql < nq) val = *(const float4*)(q + (size_t)(T.start + T.q0 + ql) * qd + (kvh * group + g) * kAttnHeadDim + c4 * 4);
+        *(float4*)&qs[r * kQPad + c4 * 4] = val;
+    }
+}
+
+__device__ __forceinline__ void attn_load_kv(float* ks, float* vs, const float* k, const float* v, const AttnTile& T, int j0, int kvh, int kd) {
+    for (int i = threadIdx.x; i < kAttnKeys * 32; i += kAttnThreads) {
+        const int c = i >> 5, c4 = i & 31, j = j0 + c;
+        float4 kk = make_float4(0, 0, 0, 0), vv = kk;
+        if (j < T.len) {
+            kk = *(const float4*)(k + (size_t)(T.start + j) * kd + kvh * kAttnHeadDim + c4 * 4);
+            vv = *(const float4*)(v + (size_t)(T.start + j) * kd + kvh * kAttnHeadDim + c4 * 4);
+        }
+        *(float4*)&ks[c * kQPad + c4 * 4] = kk;
+        *(float4*)&vs[c * kAttnHeadDim + c4 * 4] = vv;
+    }
+}
+
+// out [t][n_head * 128]; grid (tiles, n_kv). Query head h reads KV head h / (n_head / n_kv); the group size divides 64.
+__global__ void __launch_bounds__(kAttnThreads) k_attention(const float* q, const float* k, const float* v, const AttnTile* tiles,
+                                                            float* out, int n_head, int n_kv, float scale) {
+    extern __shared__ __align__(16) float sm[];
+    float* qs = sm;
+    float* ks = qs + kAttnRows * kQPad;
+    float* vs = ks + kAttnKeys * kQPad;
+    float* pt = vs + kAttnKeys * kAttnHeadDim;
+    float* cs = pt + kAttnKeys * kAttnRows;
+    float* ls = cs + kAttnRows;
+    const AttnTile T = tiles[blockIdx.x];
+    const int kvh = blockIdx.y, group = n_head / n_kv, qt = kAttnRows / group;
+    const int qd = n_head * kAttnHeadDim, kd = n_kv * kAttnHeadDim;
+    const int tid = threadIdx.x, tr = tid >> 3, tc = tid & 7, rg = tid >> 4, dg = tid & 15;
+    const int nq = min(qt, T.len - T.q0), q_hi = min(T.q0 + qt, T.len);
+    attn_load_q(qs, q, T, kvh, group, nq, qd);
+    float m[2] = {-INFINITY, -INFINITY}, lp[2] = {0.0f, 0.0f}, acc[4][8] = {};
+    for (int j0 = 0; j0 < q_hi; j0 += kAttnKeys) {
+        __syncthreads();
+        attn_load_kv(ks, vs, k, v, T, j0, kvh, kd);
+        __syncthreads();
+        float s[2][4] = {};
+        attn_scores(qs, ks, tr, tc, s);
+        for (int rr = 0; rr < 2; rr++) {
+            const int row = 2 * tr + rr, tq = T.q0 + row / group;
+            float sv[4];
+            for (int i = 0; i < 4; i++) {
+                const int j = j0 + tc + 8 * i;
+                sv[i] = j <= tq && j < T.len ? s[rr][i] * scale : -INFINITY;
+            }
+            attn_softmax_row(sv, row, tc, m[rr], lp[rr], pt, cs);
+        }
+        __syncthreads();
+        attn_values(vs, pt, cs, rg, dg, acc);
+    }
+    for (int rr = 0; rr < 2; rr++) {
+        for (int o = 1; o < 8; o <<= 1) lp[rr] += __shfl_xor_sync(0xFFFFFFFFu, lp[rr], o);
+        if (tc == 0) ls[2 * tr + rr] = lp[rr];
+    }
+    __syncthreads();
+    for (int r = 0; r < 4; r++) {
+        const int row = 4 * rg + r, ql = row / group, g = row % group;
+        if (ql >= nq) continue;
+        const float inv = 1.0f / ls[row];
+        float* o = out + (size_t)(T.start + T.q0 + ql) * qd + (kvh * group + g) * kAttnHeadDim + 8 * dg;
+        *(float4*)o = make_float4(acc[r][0] * inv, acc[r][1] * inv, acc[r][2] * inv, acc[r][3] * inv);
+        *(float4*)(o + 4) = make_float4(acc[r][4] * inv, acc[r][5] * inv, acc[r][6] * inv, acc[r][7] * inv);
+    }
+}
+
+inline void launch_attention(const float* q, const float* k, const float* v, const AttnTile* tiles, int n_tiles, float* out,
+                             int n_head, int n_kv, float scale, cudaStream_t st) {
+    constexpr int bytes = kAttnSmemFloats * (int)sizeof(float);
+    static const cudaError_t once = cudaFuncSetAttribute(k_attention, cudaFuncAttributeMaxDynamicSharedMemorySize, bytes);
+    TONA_CK(once);
+    k_attention<<<dim3(n_tiles, n_kv), kAttnThreads, bytes, st>>>(q, k, v, tiles, out, n_head, n_kv, scale);
 }
 
 }  // namespace tona::qwen3_embed::cu

@@ -629,6 +629,13 @@ if(APPLE)
 endif()
 
 
+# Linux without the HIP toolchain: the server as plain C++ for the embedding model on CUDA or the CPU. Chat models need a
+# backend that links in on top (a CUDA backend adds its own tona-server and takes precedence).
+if(UNIX AND NOT APPLE AND NOT TARGET tona-server AND TONA_EMBED_CUDA)
+    add_executable(tona-server ${TONA_SERVER_SOURCES} server/suffix.cpp)
+    target_link_libraries(tona-server PRIVATE tona_cpu tona_chat_lib tona_backend tona_qwen3_embed)
+endif()
+
 # Windows: the server and backend tools as plain C++; backends (CUDA) link in once added
 if(WIN32)
     add_executable(tona-server ${TONA_SERVER_SOURCES} server/suffix.cpp)

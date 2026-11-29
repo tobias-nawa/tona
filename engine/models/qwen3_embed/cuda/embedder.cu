@@ -65,13 +65,14 @@ struct Work {
     Buf<int8_t> aq;
     Buf<float> ad;
     Buf<int32_t> ids, pos, seq0, last;
+    Buf<AttnTile> tiles;
     void alloc(const Dims& dm) {
         const size_t n = kPassTokens;
         h.alloc(n * dm.d), q.alloc(n * dm.q_dim()), k.alloc(n * dm.kv_dim()), v.alloc(n * dm.kv_dim());
         o.alloc(n * dm.q_dim()), g.alloc(n * dm.ff), u.alloc(n * dm.ff), out.alloc(n * dm.d);
         const size_t kmax = std::max({(size_t)dm.d, (size_t)dm.q_dim(), (size_t)dm.ff});
         aq.alloc(n * kmax), ad.alloc(n * kmax / kBlock);
-        ids.alloc(n), pos.alloc(n), seq0.alloc(n), last.alloc(n);
+        ids.alloc(n), pos.alloc(n), seq0.alloc(n), last.alloc(n), tiles.alloc(n);
     }
 };
 
@@ -123,6 +124,8 @@ public:
         TONA_CK(cudaGetDeviceProperties(&p, device));
         name_ = std::format("cuda-sm{}{}", p.major, p.minor);
         if (dm_.head_dim != kAttnHeadDim) throw std::runtime_error("the CUDA path needs head_dim 128");
+        if (dm_.n_head % dm_.n_head_kv || kAttnRows % (dm_.n_head / dm_.n_head_kv))
+            throw std::runtime_error("the CUDA path needs a GQA group size that divides 64");
         if (dm_.d > 4096 || dm_.d % 128 || dm_.q_dim() % 128 || dm_.ff % 128 || dm_.kv_dim() % 64)
             throw std::runtime_error("the CUDA path needs d <= 4096 and widths that are multiples of 128");
         const RopeTable rt = make_rope_table((int)dm_.head_dim, dm_.rope_base, kMaxSeqTokens);
@@ -165,7 +168,9 @@ private:
     void run_pass(const std::vector<std::vector<int32_t>>& seqs, size_t first, size_t end, int tokens,
                   std::vector<std::vector<float>>& out) {
         std::vector<int32_t> ids, pos, seq0, last;
+        std::vector<int> lens;
         for (size_t s = first; s < end; s++) {
+            lens.push_back((int)seqs[s].size());
             const int start = (int)ids.size();
             for (size_t i = 0; i < seqs[s].size(); i++)
                 ids.push_back(seqs[s][i]), pos.push_back((int)i), seq0.push_back(start);
@@ -174,6 +179,9 @@ private:
         const auto t0 = std::chrono::steady_clock::now();
         w_.ids.upload(ids.data(), ids.size()), w_.pos.upload(pos.data(), pos.size());
         w_.seq0.upload(seq0.data(), seq0.size()), w_.last.upload(last.data(), last.size());
+        const auto tiles = build_attn_tiles(lens, (int)(dm_.n_head / dm_.n_head_kv));
+        w_.tiles.upload(tiles.data(), tiles.size());
+        n_tiles_ = (int)tiles.size();
         prof_.tick("start");
         forward(tokens, (int)last.size());
         prof_.report();
@@ -205,8 +213,8 @@ private:
         k_qk_norm_rope<<<blocks_for_warps(t * nkv), 256>>>(w_.k.get(), L.k_norm.get(), cos_.get(), sin_.get(),
                                                            w_.pos.get(), t, nkv, hd, dm_.eps);
         prof_.tick("qk_rope");
-        k_attention<<<blocks_for_warps(t * nh), 256>>>(w_.q.get(), w_.k.get(), w_.v.get(), w_.seq0.get(), w_.o.get(), t,
-                                                       nh, nkv, 1.0f / std::sqrt((float)hd));
+        launch_attention(w_.q.get(), w_.k.get(), w_.v.get(), w_.tiles.get(), n_tiles_, w_.o.get(), nh, nkv,
+                         1.0f / std::sqrt((float)hd), nullptr);
         prof_.tick("attention");
         k_quant_rows<<<t, 256>>>(w_.o.get(), w_.aq.get(), w_.ad.get(), (int)dm_.q_dim());
         prof_.tick("quant");
@@ -231,6 +239,7 @@ private:
     Work w_;
     Prof prof_;
     double seconds_ = 0;
+    int n_tiles_ = 0;
 };
 
 }  // namespace

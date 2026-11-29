@@ -188,7 +188,7 @@ void test_qk_norm_rope(Rng& r) {
 }
 
 void test_attention(Rng& r) {
-    const int nh = 4, nkv = 2, hd = 128, lens[2] = {9, 14}, t = 23;
+    const int nh = 4, nkv = 2, hd = 128, lens[2] = {45, 130}, t = 175;
     const auto q = random_floats(r, (size_t)t * nh * hd, 1.5f), k = random_floats(r, (size_t)t * nkv * hd, 1.5f),
                v = random_floats(r, (size_t)t * nkv * hd, 1.0f);
     std::vector<int32_t> seq0(t);
@@ -217,9 +217,10 @@ void test_attention(Rng& r) {
         }
     }
     const auto dq = up(q), dk = up(k), dv = up(v);
-    Buf<int32_t> ds = up(seq0);
+    const auto tiles = cu::build_attn_tiles({lens[0], lens[1]}, nh / nkv);
+    Buf<cu::AttnTile> dt = up(tiles);
     Buf<float> out(want.size());
-    cu::k_attention<<<(t * nh + 7) / 8, 256>>>(dq.get(), dk.get(), dv.get(), ds.get(), out.get(), t, nh, nkv, scale);
+    cu::launch_attention(dq.get(), dk.get(), dv.get(), dt.get(), (int)tiles.size(), out.get(), nh, nkv, scale, nullptr);
     TONA_CK(cudaDeviceSynchronize());
     EXPECT(max_rel_diff(down(out, want.size()), want) < 1e-5);
 }
