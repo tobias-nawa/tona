@@ -105,7 +105,6 @@ NhRunner::NhRunner(const DeviceInfo& dev, const NhWeights& w, const NemotronHMoe
     if (h_.n_expert_max > 512) throw std::runtime_error("CUDA nemotron_h_moe: n_expert > 512 is not supported");
     use_graphs_ = (env::integer("TONA_CUDA_GRAPH", 1) != 0);
     sh_fork_ = (env::integer("TONA_CUDA_SH_FORK", 1) != 0);
-    lat_fork_ = (env::integer("TONA_CUDA_LAT_FORK", 1) != 0);
 
     mamba_idx_map_.assign(h_.n_layer, 0);
     attn_idx_map_.assign(h_.n_layer, 0);

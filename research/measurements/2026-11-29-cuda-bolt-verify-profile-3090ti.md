@@ -148,3 +148,18 @@ before the expert up projection (the experts overwrite `xq` only after that). Sa
   widths 1 to 4, 0 to -1 % at width 8 (hides about half of the 25 us x 40 of the latent projection, as the shared expert did).
   Noise of one number about 2 %. Decision: no width worse beyond noise and the mean over widths 1 to 8 better than -0.5 %:
   keep; else drop.
+
+### Lever 3 result (`c54da154` against `08864994`, clean checkouts, interleaved; `quiet_check` before and after: ok)
+
+- **Bits:** `tona-check --widths 42 --ref 4` 0 of 105 rows not bit-identical; `--check-widths 2..8` 0 positions differ;
+  SHA of plain and dflash equal between old and new on 5 prompts and in all 48 matrix runs.
+- **Pass time** (`tona-bolt-bench`, ms, mean of 3 rounds, old -> new): width 1 9.91 -> 9.77 (-1.4 %), 2 12.70 -> 12.51
+  (-1.5 %), 3 15.19 -> 15.31 (+0.8 %), 4 17.52 -> 17.65 (+0.8 %), 5 20.54 -> 20.06 (-2.3 %), 6 22.23 -> 22.71 (+2.2 %), 7
+  25.47 -> 25.38 (-0.4 %), 8 26.96 -> 27.63 (+2.5 %). Mean over the 8 widths **+0.07 %**; single numbers vary by +-2 %
+  between rounds. The development run (-1.3 % mean) did not repeat.
+- **Server** (6 runs per cell), tok/s, old -> new: plain code 103.9 -> 106.0 (+2.0 %), prose 103.6 -> 105.6 (+1.9 %),
+  code 2K 101.3 -> 102.3 (+1.0 %), prose 2K 101.0 -> 102.0 (+1.0 %), spreads 0.5 to 2.6 tok/s; dflash 230.4 -> 230.6,
+  163.7 -> 163.5, 130.3 -> 129.7, 144.7 -> 143.3 (-1.0 to +0.1 %).
+- **Decision (plan rule: mean over widths 1 to 8 better than -0.5 %):** not met (+0.07 %), the code is reverted. The only
+  consistent gain is plain decode (+1.0 to +2.0 %, width 1: -1.4 %), the wide passes of dflash show +2 % worse at widths 6 and 8
+  (inside the noise). The commit stays in the history (`c54da154`) if plain decode alone is judged worth a third stream.

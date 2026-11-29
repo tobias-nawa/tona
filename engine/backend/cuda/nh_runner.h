@@ -51,8 +51,7 @@ private:
     void tap_features(uint32_t l, int nb);
     void encode_mamba(int slot_idx, uint32_t l, uint32_t m_idx, int nb);
     void encode_attn(int slot_idx, uint32_t l, uint32_t a_idx, int nb);
-    void encode_moe_pre(uint32_t l, int nb, bool fork_latent = false);
-    void encode_moe_latent(uint32_t l, int nb, cudaStream_t st);
+    void encode_moe_pre(uint32_t l, int nb);
     void encode_moe_sh(uint32_t l, int nb, cudaStream_t st, cudaEvent_t after_up = nullptr);
     void fork_moe_sh(uint32_t l, int nb);
     void encode_moe_resident(uint32_t l, int nb);
@@ -82,10 +81,7 @@ private:
     // share only read-only inputs): its three small kernels reach 200 to 300 GB/s alone (TONA_CUDA_SH_FORK=0 to turn
     // off)
     CudaStream side_stream_;
-    // The latent-down projection and its quantization (read-only inputs) run on this one beside the router and top-k
-    CudaStream lat_stream_;
-    CudaEvent ev_fork_, ev_sh_in_, ev_sh_done_, ev_lat_fork_, ev_lat_done_;
-    bool lat_fork_ = true;  // TONA_CUDA_LAT_FORK=0 turns it off
+    CudaEvent ev_fork_, ev_sh_in_, ev_sh_done_;
     bool sh_fork_ = true;
     NhScratch sc_;
     std::vector<NhSeqState> slots_;
