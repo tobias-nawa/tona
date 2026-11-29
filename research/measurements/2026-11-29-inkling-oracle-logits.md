@@ -125,3 +125,42 @@ the oracle and the floor stay at the same size from layer 5 on (`l_out-12`: 0.10
 the exp approximation of its flash attention) fits but is not shown. **Pending:** the oracle on 9216 tokens (past 8192,
 where tau differs from 1) and on 32768 tokens, with the same ids (`work/n7/l9k.ids`, `long.ids`: prose and code from
 `docs/` and `engine/`), to run outside the PC's daytime queue (a VM CPU or after the night block); llama.cpp's side exists.
+
+## Run 3 plan (written before the runs): oracle at 9216 and 32768 tokens
+
+- Scope: the CPU oracle (`tona-logits-dump --oracle --last 16`) on the same ids as llama.cpp's runs of run 2
+  (`l9k.ids`, 9216 tokens; `long.ids`, 32768 tokens; prose and code from `docs/` and `engine/`), the logits of the last
+  16 positions, compared with `tools/logits_compare.py` against llama.cpp pure CPU and no-repack of the same lengths.
+  The 9216 run first, the 32768 run after its timing is known. One run per length, deterministic. Machine: a cloud
+  host with an Intel Xeon w9-3475X (36 cores / 72 threads, AVX-512), CPU only, shared with a GPU job of another
+  worker that also loads the CPU now and then; the commit is `e3bc13e4` built with GCC 14, `-march=znver5
+  -mno-avx512vp2intersect` (the CPU lacks that one instruction set; no other difference from the PC build).
+- Expectation: top-1 equal on 100 % of the 16 positions and KL mean near 0.003 to 0.005 (the 4096-token run: 0.0034 against
+  pure CPU and 0.0050 against no repack, largest 0.020 to 0.035). Tolerance x2: KL mean up to 0.010, KL largest up to
+  0.07, top-1 at least 15 of 16. Source: run 2, 4096 tokens. Outside this is a finding. Rate: about 0.6 s per token on
+  the PC, so 9216 tokens take about 1.5 h there; the host has twice the cores but lower clocks and per-core AVX-512
+  throughput: expected within 0.5x to 2x of the PC's time, to be measured.
+- Active tooling: none (`TONA_*` variables: none); no trace, no profiler.
+
+## Run 3 result: oracle at 9216 tokens
+
+Test conditions: Intel Xeon w9-3475X (36 cores / 72 threads, AVX-512), RAM 219.7 GiB (190.9 GiB available before the run),
+Ubuntu 24.04, kernel 6.8, GCC 14, CPU only. The shell's cgroup allowed about 9.9 CPUs (`cpu.max` 987428/100000), not the
+72 threads; the run used 8 threads (`OMP_NUM_THREADS=8`) after a first start with all 72 threads was too slow under that
+limit and was stopped. `tools/quiet_check.py` is not part of the VM image: load average before the run 8.3 (1 min), other
+programs 1.7 % of the threads, swap in use 0.23 GiB. Output SHA-256 `e6597e09...13c8`; the run is deterministic.
+
+| Prompt, 16 positions | Pair | Top-1 equal | Mean abs logit difference | Largest | KL mean / max |
+|---|---|---|---|---|---|
+| 9216 | oracle vs llama.cpp pure CPU | 100 % | 0.276 | 4.31 | 0.00022 / 0.0022 |
+| 9216 | oracle vs llama.cpp no repack | 100 % | 0.313 | 4.76 | 0.0013 / 0.018 |
+| 9216 | llama.cpp pure CPU vs no repack (floor) | 100 % | 0.327 | 4.47 | 0.0016 / 0.024 |
+
+Inside the plan's expectation (top-1 100 %, KL mean up to 0.010, largest up to 0.07), and below the 4096-token run
+(0.0034 / 0.0050). The oracle is as close to llama.cpp as llama.cpp's two CPU modes are to each other, so past 8192
+tokens (tau differs from 1) no wrong op shows. The earlier note that the oracle's KL grows with context is not
+confirmed at 9216 tokens. Duration: 18,221 s (5.06 h, 0.50 s per token, 8 threads at about 680 % CPU, decode-free
+teacher-forced pass over all 9216 positions; not a product rate).
+
+32768 tokens: not run. At the measured 0.50 s per token (more with the longer window of attention) it needs at least
+4.6 h x 3.6 = 18 h on this host's CPU quota. Still pending, for a host with an unthrottled CPU or the PC's night block.
