@@ -171,7 +171,7 @@ void Generator::post(Stream& s, const float* lg, double ms_fw) {
     const int drafted = (int)s.blk.size() - 1;
     log_pass(s, a, ms_fw);
     if (!s.from_sfx && !s.forcing) (dfl_ ? s.calib : s.mcal)[s.greedy ? 0 : 1].observe(s.raw_q.data(), drafted, a);
-    mg_.commit(a + 1);
+    backend_.commit(a + 1);
     s.prev_n = (int)s.blk.size(), s.prev_e = a + 1;
     // TONA_TOKEN_LOG=<file>: accepted tokens per pass (coverage of shortened heads)
     static FILE* tl = tona::env::text("TONA_TOKEN_LOG") ? std::fopen(tona::env::text("TONA_TOKEN_LOG"), "a")

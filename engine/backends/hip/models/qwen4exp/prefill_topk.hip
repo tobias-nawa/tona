@@ -1,9 +1,12 @@
 // Block selection of the QSA prefill: the n_top best pool blocks of a token, cells ascending, then the tail. The result
 // is bit-identical to op_topk of the megakernel (threshold = n_top-th largest score as an unsigned integer, ties go to
 // the earlier block); the attention reads the cells in this order, so a different order would change its numbers.
-#include "backends/hip/kernels/ops/topk_dev.h"
 #include "backends/hip/kernels/prefill_dev.h"
 #include "backends/hip/kernels/prefill_kernels.h"
+
+// After the prefill headers, as before the move: included first, the build fails with -Wunused-function on the
+// file-local helpers of matvec_tables.h
+#include "backends/hip/kernels/ops/topk_dev.h"
 
 namespace tona::gpu {
 
