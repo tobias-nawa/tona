@@ -94,7 +94,8 @@ tool code (a template runtime, a generated parser with a licence header) without
 ## 4. Models the installer offers or downloads
 
 Models are not part of Tona. `tona setup` and `tools/get_model.py` fetch them from their publisher under the model's
-own licence. Records: `data/modeldb/models/` (`license.verified` is true only when the licence text itself was read).
+own licence. Records: `data/modeldb/models/` (`license.verified` is true only when the licence text was read from an official source of the rights holder that
+covers these weights: model repository, code repository or model card text, recorded with URL and date in `text_source`).
 
 | Licence | Class | Conditions |
 |---|---|---|
