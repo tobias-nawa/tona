@@ -7,11 +7,14 @@
 
 #include "backend/registry.h"
 #include "model/qwen35moe.h"
+#include "model/qwen4exp.h"
 
 namespace tona::cuda {
 
 bool probe(std::string& why);
 std::set<uint32_t> weight_types();
 std::unique_ptr<backend::Backend> create(const Qwen35MoeModel& m, const backend::CreateOptions& o);
+std::unique_ptr<backend::Backend> create(const Qwen4ExpModel& m, const backend::CreateOptions& o);
+std::unique_ptr<backend::Backend> create_any(const ModelBase& m, const backend::CreateOptions& o);
 
 }  // namespace tona::cuda

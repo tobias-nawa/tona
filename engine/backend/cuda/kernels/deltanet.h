@@ -25,6 +25,7 @@ struct DeltaNetArgs {
     int head_dim;
     int nb;
     float eps;
+    bool use_sigmoid_gate = false;
 };
 
 __device__ __forceinline__ float dn_sigmoid(float x) { return 1.0f / (1.0f + expf(-x)); }
@@ -50,7 +51,8 @@ __device__ __forceinline__ void dn_norm_gate_128(const DeltaNetArgs& a, int vh, 
             const float inv = rsqrtf((wsum[0] + wsum[1] + wsum[2] + wsum[3]) / static_cast<float>(S) + a.eps);
             const float nw = a.norm_w ? a.norm_w[threadIdx.x] : 1.0f;
             const float z = a.z[(b * a.v_heads + vh) * S + threadIdx.x];
-            a.out[(b * a.v_heads + vh) * S + threadIdx.x] = v * inv * nw * dn_silu(z);
+            const float g = a.use_sigmoid_gate ? dn_sigmoid(z) : dn_silu(z);
+            a.out[(b * a.v_heads + vh) * S + threadIdx.x] = v * inv * nw * g;
         }
         __syncthreads();
     }
@@ -156,7 +158,8 @@ static __global__ void k_deltanet_gen(DeltaNetArgs a) {
         const float inv = rsqrtf(ss / static_cast<float>(S) + a.eps);
         for (int vi = 0; vi < S; ++vi) {
             const float nw = a.norm_w ? a.norm_w[vi] : 1.0f;
-            oj[vi] = oj[vi] * inv * nw * dn_silu(zj[vi]);
+            const float g = a.use_sigmoid_gate ? dn_sigmoid(zj[vi]) : dn_silu(zj[vi]);
+            oj[vi] = oj[vi] * inv * nw * g;
         }
     }
 }

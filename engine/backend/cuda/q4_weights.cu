@@ -1,0 +1,285 @@
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <stdexcept>
+#include <vector>
+
+#include "backend/cuda/q4_weights.h"
+#include "backend/rope_yarn.h"
+#include "cpu/experts.h"
+#include "model/quant.h"
+
+namespace tona::cuda {
+
+namespace {
+
+size_t q4_align256(size_t v) { return (v + 255) & ~size_t{255}; }
+
+}  // namespace
+
+size_t q4_mtp_weight_bytes(const MtpHead* mtp) {
+    if (!mtp) return 0;
+    size_t total = 0;
+    for (const auto& t : mtp->gguf.tensors()) {
+        if (t.name == "token_embd.weight" || t.name == "output.weight") continue;
+        total += t.bytes;
+    }
+    return total;
+}
+
+DevMat Q4Weights::upload_mat(const TensorInfo& t) {
+    DevMat dm;
+    dm.type = t.type;
+    dm.k = static_cast<int64_t>(t.dims[0]);
+    dm.out_rows = static_cast<int64_t>(t.dims[1]);
+    dm.row_bytes = type_row_bytes(t.type, dm.k);
+    dm.exp_bytes = (t.dims.size() >= 3) ? static_cast<int64_t>(bytes_per_expert(&t)) : 0;
+    dm.buf.alloc(t.bytes);
+    cuda_check(cudaMemcpy(dm.buf.raw(), t.data, t.bytes, cudaMemcpyHostToDevice), "q4 upload_mat");
+    total_bytes_ += t.bytes;
+    return dm;
+}
+
+DevMat Q4Weights::upload_mat_mapped(const TensorInfo& t) {
+    DevMat dm;
+    dm.type = t.type;
+    dm.k = static_cast<int64_t>(t.dims[0]);
+    dm.out_rows = static_cast<int64_t>(t.dims[1]);
+    dm.row_bytes = type_row_bytes(t.type, dm.k);
+    dm.exp_bytes = (t.dims.size() >= 3) ? static_cast<int64_t>(bytes_per_expert(&t)) : 0;
+    dm.host_buf.alloc_mapped(t.bytes);
+    std::memcpy(dm.host_buf.as<uint8_t>(), t.data, t.bytes);
+    dm.ext_ptr = dm.host_buf.dev_as<uint8_t>();
+    pinned_bytes_ += t.bytes;
+    return dm;
+}
+
+DevMat Q4Weights::upload_exps_arena(const TensorInfo& t, int slots) {
+    DevMat dm;
+    dm.type = t.type;
+    dm.k = static_cast<int64_t>(t.dims[0]);
+    dm.out_rows = static_cast<int64_t>(t.dims[1]);
+    dm.row_bytes = type_row_bytes(t.type, dm.k);
+    dm.exp_bytes = static_cast<int64_t>(bytes_per_expert(&t));
+    const size_t arena_bytes = static_cast<size_t>(slots) * static_cast<size_t>(dm.exp_bytes);
+    if (arena_bytes > 0) {
+        dm.buf.alloc(arena_bytes);
+        cuda_check(cudaMemcpy(dm.buf.raw(), t.data, arena_bytes, cudaMemcpyHostToDevice), "q4 upload_exps");
+        total_bytes_ += arena_bytes;
+    }
+    return dm;
+}
+
+DevMat Q4Weights::upload_exps_slice(const TensorInfo& t, int slots, uint8_t* dst) {
+    DevMat dm;
+    dm.type = t.type;
+    dm.k = static_cast<int64_t>(t.dims[0]);
+    dm.out_rows = static_cast<int64_t>(t.dims[1]);
+    dm.row_bytes = type_row_bytes(t.type, dm.k);
+    dm.exp_bytes = static_cast<int64_t>(bytes_per_expert(&t));
+    dm.ext_ptr = dst;
+    const size_t arena_bytes = static_cast<size_t>(slots) * static_cast<size_t>(dm.exp_bytes);
+    if (arena_bytes > 0 && dst) {
+        cuda_check(cudaMemcpy(dst, t.data, arena_bytes, cudaMemcpyHostToDevice), "q4 upload_exps_slice");
+    }
+    return dm;
+}
+
+DevBuf Q4Weights::upload_f32(const TensorInfo& t) {
+    const size_t n = static_cast<size_t>(t.elements());
+    std::vector<float> host(n);
+    const int64_t k = static_cast<int64_t>(t.dims[0]);
+    dequantize_rows(t.type, t.data, 0, static_cast<int64_t>(n) / k, k, host.data());
+    DevBuf b(n * sizeof(float));
+    cuda_check(cudaMemcpy(b.raw(), host.data(), b.bytes(), cudaMemcpyHostToDevice), "q4 upload_f32");
+    total_bytes_ += b.bytes();
+    return b;
+}
+
+DevGR Q4Weights::upload_gr(const GatedResidual& g) {
+    DevGR out;
+    out.norm = upload_f32(*g.norm);
+    out.down = upload_mat(*g.down);
+    out.up = upload_mat(*g.up);
+    if (g.inject) out.inject = upload_mat(*g.inject);
+    return out;
+}
+
+DevQsa Q4Weights::upload_qsa(const Layer& src) {
+    DevQsa q;
+    q.q = upload_mat(*src.q);
+    q.k = upload_mat(*src.k);
+    q.v = upload_mat(*src.v);
+    q.o = upload_mat(*src.o);
+    if (src.q_norm) q.q_norm = upload_f32(*src.q_norm);
+    if (src.k_norm) q.k_norm = upload_f32(*src.k_norm);
+    q.idx_q = upload_mat(*src.idx_q);
+    q.idx_k = upload_mat(*src.idx_k);
+    q.idx_q_norm = upload_f32(*src.idx_q_norm);
+    q.idx_k_norm = upload_f32(*src.idx_k_norm);
+    return q;
+}
+
+DevDeltaNet Q4Weights::upload_dn(const Layer& src) {
+    DevDeltaNet dn;
+    dn.qkv = upload_mat(*src.qkv);
+    dn.gate = upload_mat(*src.gate);
+    dn.beta = upload_mat(*src.beta);
+    dn.alpha = upload_mat(*src.alpha);
+    dn.ssm_out = upload_mat(*src.ssm_out);
+    dn.conv1d = upload_f32(*src.conv1d);
+    dn.dt_bias = upload_f32(*src.dt_bias);
+    dn.a_log = upload_f32(*src.a);
+    dn.ssm_norm = upload_f32(*src.ssm_norm);
+    return dn;
+}
+
+void Q4Weights::setup_host_exps(const MoeWeights& src, HostLayerExps& dst, bool pin) {
+    dst.t_gate = src.gate_exps->type;
+    dst.t_up = src.up_exps->type;
+    dst.t_down = src.down_exps->type;
+    if (!cpu::expert_type_supported(dst.t_gate) || !cpu::expert_type_supported(dst.t_up) ||
+        !cpu::expert_type_supported(dst.t_down)) {
+        throw std::runtime_error("CUDA qwen4exp: CPU expert kernel does not support this quant type");
+    }
+    dst.gate_eb = static_cast<int64_t>(bytes_per_expert(src.gate_exps));
+    dst.up_eb = static_cast<int64_t>(bytes_per_expert(src.up_exps));
+    dst.down_eb = static_cast<int64_t>(bytes_per_expert(src.down_exps));
+    if (pin) {
+        dst.pin_gate.alloc(src.gate_exps->bytes);
+        dst.pin_up.alloc(src.up_exps->bytes);
+        dst.pin_down.alloc(src.down_exps->bytes);
+        std::memcpy(dst.pin_gate.as<uint8_t>(), src.gate_exps->data, src.gate_exps->bytes);
+        std::memcpy(dst.pin_up.as<uint8_t>(), src.up_exps->data, src.up_exps->bytes);
+        std::memcpy(dst.pin_down.as<uint8_t>(), src.down_exps->data, src.down_exps->bytes);
+        dst.gate = dst.pin_gate.as<uint8_t>();
+        dst.up = dst.pin_up.as<uint8_t>();
+        dst.down = dst.pin_down.as<uint8_t>();
+        pinned_bytes_ += src.gate_exps->bytes + src.up_exps->bytes + src.down_exps->bytes;
+    } else {
+        dst.gate = src.gate_exps->data;
+        dst.up = src.up_exps->data;
+        dst.down = src.down_exps->data;
+    }
+}
+
+void Q4Weights::alloc_borrow_arena(const Qwen4ExpModel& m, const OffloadPlan& plan) {
+    if (!plan.borrow_prefill_scratch || plan.borrow_layers <= 0 || plan.slots_per_layer <= 0) return;
+    const uint32_t nl = m.hp().n_layer;
+    borrow_layers_ = std::min<int>(plan.borrow_layers, static_cast<int>(nl));
+    size_t total = 0;
+    const uint32_t first = nl - static_cast<uint32_t>(borrow_layers_);
+    for (uint32_t l = first; l < nl; ++l) {
+        const MoeWeights& src = m.moe_weights(l);
+        total += q4_align256(static_cast<size_t>(plan.slots_per_layer) * bytes_per_expert(src.gate_exps));
+        total += q4_align256(static_cast<size_t>(plan.slots_per_layer) * bytes_per_expert(src.up_exps));
+        total += q4_align256(static_cast<size_t>(plan.slots_per_layer) * bytes_per_expert(src.down_exps));
+    }
+    if (total > 0) {
+        borrow_arena_.alloc(total);
+        total_bytes_ += total;
+    }
+}
+
+void Q4Weights::upload_rope(uint32_t rope_dims, float rope_base, DevBuf& out_freq, float& out_mscale) {
+    const int half = static_cast<int>(rope_dims / 2);
+    const rope::YarnTable& yarn = rope::yarn_active(rope_base);
+    out_mscale = yarn.mscale;
+    std::vector<double> inv_freq(half);
+    for (int i = 0; i < half; ++i) {
+        const double mul = (i < rope::YARN_PAIRS) ? yarn.mul[i] : 1.0;
+        inv_freq[i] = std::pow(static_cast<double>(rope_base), -2.0 * i / static_cast<double>(rope_dims)) * mul;
+    }
+    out_freq.alloc(inv_freq.size() * sizeof(double));
+    cuda_check(cudaMemcpy(out_freq.raw(), inv_freq.data(), out_freq.bytes(), cudaMemcpyHostToDevice), "q4 upload_rope");
+    total_bytes_ += out_freq.bytes();
+}
+
+void Q4Weights::upload_mtp(const MtpHead& src, uint32_t rope_dims) {
+    mtp_.n_expert = src.n_expert;
+    mtp_.n_used = src.n_used;
+    mtp_.eh_proj = upload_mat(*src.eh_proj);
+    mtp_.enorm = upload_f32(*src.enorm);
+    mtp_.hnorm = upload_f32(*src.hnorm);
+    mtp_.gr_head = upload_gr(src.gr_head);
+    Q4DevLayer& dl = mtp_.layer;
+    dl.is_qsa = true;
+    dl.gr_attn = upload_gr(src.L.gr_attn);
+    dl.gr_ffn = upload_gr(src.L.gr_ffn);
+    dl.qsa = upload_qsa(src.L);
+    dl.moe.router = upload_mat(*src.L.router);
+    dl.moe.gate_exps = upload_mat(*src.L.gate_exps);
+    dl.moe.up_exps = upload_mat(*src.L.up_exps);
+    dl.moe.down_exps = upload_mat(*src.L.down_exps);
+    dl.moe.shexp_gate_inp = upload_f32(*src.L.shexp_gate_inp);
+    dl.moe.shexp_gate = upload_mat(*src.L.shexp_gate);
+    dl.moe.shexp_up = upload_mat(*src.L.shexp_up);
+    dl.moe.shexp_down = upload_mat(*src.L.shexp_down);
+    upload_rope(rope_dims, src.rope_base, mtp_.rope_inv_freq, mtp_.rope_mscale);
+    has_mtp_ = true;
+}
+
+Q4Weights::Q4Weights(const Qwen4ExpModel& m, const MtpHead* mtp, const OffloadPlan& plan)
+    : slots_per_layer_(plan.slots_per_layer), resident_(plan.resident) {
+    const Hparams& h = m.hp();
+    tok_embd_ = plan.host_embd ? upload_mat_mapped(*m.tok_embd()) : upload_mat(*m.tok_embd());
+    output_ = upload_mat(*m.output());
+    gr_head_ = upload_gr(m.gr_head());
+    const Layer& pl = m.layers()[h.ple_layer];
+    ple_.key = upload_mat(*pl.ple_key);
+    ple_.value = upload_mat(*pl.ple_value);
+    ple_.conv1d = upload_f32(*pl.ple_conv1d);
+    ple_.norm_key = upload_f32(*pl.ple_norm_key);
+    ple_.norm_query = upload_f32(*pl.ple_norm_query);
+    ple_.norm_conv = upload_f32(*pl.ple_norm_conv);
+
+    alloc_borrow_arena(m, plan);
+    const uint32_t borrow_first = h.n_layer - static_cast<uint32_t>(borrow_layers_);
+    size_t borrow_off = 0;
+
+    layers_.reserve(h.n_layer);
+    for (uint32_t l = 0; l < h.n_layer; ++l) {
+        const Layer& src = m.layers()[l];
+        Q4DevLayer dl;
+        dl.is_qsa = h.is_qsa(l);
+        dl.gr_attn = upload_gr(src.gr_attn);
+        dl.gr_ffn = upload_gr(src.gr_ffn);
+        if (dl.is_qsa) {
+            dl.qsa = upload_qsa(src);
+        } else {
+            dl.dn = upload_dn(src);
+        }
+        dl.moe.router = upload_mat(*src.router);
+        if (resident_) {
+            dl.moe.gate_exps = upload_mat(*src.gate_exps);
+            dl.moe.up_exps = upload_mat(*src.up_exps);
+            dl.moe.down_exps = upload_mat(*src.down_exps);
+        } else {
+            if (borrow_layers_ > 0 && l >= borrow_first && borrow_arena_.raw()) {
+                uint8_t* base = borrow_arena_.as<uint8_t>();
+                auto take = [&](const TensorInfo& ti) {
+                    uint8_t* p = base + borrow_off;
+                    borrow_off += q4_align256(static_cast<size_t>(slots_per_layer_) * bytes_per_expert(&ti));
+                    return upload_exps_slice(ti, slots_per_layer_, p);
+                };
+                dl.moe.gate_exps = take(*src.gate_exps);
+                dl.moe.up_exps = take(*src.up_exps);
+                dl.moe.down_exps = take(*src.down_exps);
+            } else {
+                dl.moe.gate_exps = upload_exps_arena(*src.gate_exps, slots_per_layer_);
+                dl.moe.up_exps = upload_exps_arena(*src.up_exps, slots_per_layer_);
+                dl.moe.down_exps = upload_exps_arena(*src.down_exps, slots_per_layer_);
+            }
+            setup_host_exps(m.moe_weights(l), dl.host_exps, plan.pin_experts);
+        }
+        dl.moe.shexp_gate_inp = upload_f32(*src.shexp_gate_inp);
+        dl.moe.shexp_gate = upload_mat(*src.shexp_gate);
+        dl.moe.shexp_up = upload_mat(*src.shexp_up);
+        dl.moe.shexp_down = upload_mat(*src.shexp_down);
+        layers_.push_back(std::move(dl));
+    }
+    if (plan.mtp_enabled && mtp) upload_mtp(*mtp, h.rope_dims);
+    upload_rope(h.rope_dims, h.rope_base, rope_inv_freq_, rope_mscale_);
+}
+
+}  // namespace tona::cuda

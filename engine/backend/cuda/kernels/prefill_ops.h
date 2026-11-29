@@ -236,16 +236,25 @@ static __global__ void k_deltanet_prefill_128(DeltaNetArgs a) {
     for (int r = 0; r < 8; ++r) st_head[(row0 + r) * 32 + lane] = rows[r];
 }
 
-// Per-head RMSNorm + SiLU gate after k_deltanet_prefill_128. Grid: (v_heads, T), blockDim = 128.
-static __global__ void k_dn_norm_gate_batch(float* __restrict__ out, const float* __restrict__ z,
-                                            const float* __restrict__ nw, int v_heads, int head_dim, float eps) {
+struct DnNormGateArgs {
+    float* out;
+    const float* z;
+    const float* nw;
+    int v_heads;
+    int head_dim;
+    float eps;
+    bool use_sigmoid = false;
+};
+
+// Per-head RMSNorm + SiLU/Sigmoid gate after k_deltanet_prefill_128. Grid: (v_heads, T), blockDim = 128.
+static __global__ void k_dn_norm_gate_batch(DnNormGateArgs a) {
     const int vh = blockIdx.x;
     const int t = blockIdx.y;
     const int tid = threadIdx.x;
-    float* ob = out + (static_cast<int64_t>(t) * v_heads + vh) * head_dim;
-    const float* zb = z + (static_cast<int64_t>(t) * v_heads + vh) * head_dim;
+    float* ob = a.out + (static_cast<int64_t>(t) * a.v_heads + vh) * a.head_dim;
+    const float* zb = a.z + (static_cast<int64_t>(t) * a.v_heads + vh) * a.head_dim;
     float ss = 0.0f;
-    for (int i = tid; i < head_dim; i += blockDim.x) ss += ob[i] * ob[i];
+    for (int i = tid; i < a.head_dim; i += blockDim.x) ss += ob[i] * ob[i];
 #pragma unroll
     for (int off = 16; off > 0; off >>= 1) ss += __shfl_xor_sync(0xFFFFFFFFu, ss, off);
     __shared__ float wsum[4];
@@ -254,12 +263,13 @@ static __global__ void k_dn_norm_gate_batch(float* __restrict__ out, const float
     if (tid == 0) {
         float tot = 0.0f;
         for (int k = 0; k < blockDim.x / 32; ++k) tot += wsum[k];
-        wsum[0] = rsqrtf(tot / static_cast<float>(head_dim) + eps);
+        wsum[0] = rsqrtf(tot / static_cast<float>(a.head_dim) + a.eps);
     }
     __syncthreads();
     const float inv = wsum[0];
-    for (int i = tid; i < head_dim; i += blockDim.x) {
-        ob[i] = ob[i] * inv * (nw ? nw[i] : 1.0f) * dn_silu(zb[i]);
+    for (int i = tid; i < a.head_dim; i += blockDim.x) {
+        const float g = a.use_sigmoid ? dn_sigmoid(zb[i]) : dn_silu(zb[i]);
+        ob[i] = ob[i] * inv * (a.nw ? a.nw[i] : 1.0f) * g;
     }
 }
 

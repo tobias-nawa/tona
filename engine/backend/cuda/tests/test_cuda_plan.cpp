@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "backend/cuda/plan.h"
+#include "backend/cuda/q4_plan.h"
 #include "tests/test_support.h"
 
 namespace {
@@ -158,6 +159,67 @@ void test_mtp_and_prefill_plan() {
     for (int i = 1; i < tona::backend::BMAX; ++i) EXPECT(pc.pass[i + 1] > pc.pass[i]);
 }
 
+tona::Hparams coder_hp() {
+    tona::Hparams h;
+    h.n_layer = 48;
+    h.d = 2560;
+    h.n_hc = 4;
+    h.hc_rank = 64;
+    h.ple_conv = 4;
+    h.ple_ngram = 3;
+    h.dn_k_heads = 16;
+    h.dn_v_heads = 32;
+    h.dn_head_dim = 128;
+    h.dn_conv = 4;
+    h.n_head = 16;
+    h.n_head_kv = 2;
+    h.head_dim = 256;
+    h.rope_dims = 64;
+    h.idx_dim = 128;
+    h.idx_heads = 16;
+    h.idx_block = 32;
+    h.idx_top_k = 2048;
+    h.n_expert = 512;
+    h.n_expert_used = 10;
+    h.expert_ff = 768;
+    h.shexp_ff = 768;
+    h.vocab = 248320;
+    h.full_attn_interval = 4;
+    return h;
+}
+
+void test_q4_plan() {
+    const tona::Hparams hp = coder_hp();
+    const Q4SeqLayout sl = compute_q4_seq_layout(hp);
+    EXPECT(sl.n_dn == 36 && sl.n_qsa == 12);
+    EXPECT(sl.kv_row() == 12ull * 2 * 2 * 256 * 2);
+    EXPECT(sl.ple_hist_bytes == 9ull * 4 * 2560 * 4);
+
+    WeightPlan wp;
+    wp.embedding = 600ull * 1024 * 1024;
+    wp.dense = 2400ull * 1024 * 1024;
+    wp.dense_lm_head = 500ull * 1024 * 1024;
+    wp.expert_bytes = 1020000ull;  // IQ1_M ~1.0 MB/expert
+    wp.experts = wp.expert_bytes * 48 * 512;
+
+    const size_t mtp_wb = 4100ull * 1024 * 1024;
+    OffloadLimits lim;
+    lim.max_ctx = 16384;
+    lim.seqs = 1;
+    lim.free_vram = 15850ull * 1024 * 1024;
+    lim.free_ram_bytes = 96ull * 1024 * 1024 * 1024;
+
+    const OffloadPlan op = plan_q4_offload_vram(wp, hp, sl, lim, mtp_wb);
+    EXPECT(op.dense_fits && !op.resident && op.mtp_enabled);
+    EXPECT(op.host_embd && op.pin_experts);
+    EXPECT(op.slots_per_layer >= 120 && op.slots_per_layer < 512);
+    EXPECT(op.borrow_prefill_scratch && op.borrow_layers >= 1);
+
+    const tona::backend::PassCosts pc = cuda_pass_costs_qwen4exp();
+    EXPECT(pc.step > 0.0 && pc.fill > 0.0);
+    for (int i = 1; i < tona::backend::BMAX; ++i) EXPECT(pc.pass[i + 1] > pc.pass[i]);
+}
+
 }  // namespace
 
 int main() {
@@ -167,5 +229,6 @@ int main() {
         test_resident_and_offload_plan();
         test_lru_cache();
         test_mtp_and_prefill_plan();
+        test_q4_plan();
     });
 }

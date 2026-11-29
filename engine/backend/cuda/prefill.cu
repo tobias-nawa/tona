@@ -208,8 +208,8 @@ void PrefillEngine::run_deltanet_layer(SeqState& seq, uint32_t l, uint32_t dn_id
                            h_.rms_eps};
     if (h_.dn_head_dim == 128) {
         kern::k_deltanet_prefill_128<<<dim3(vh, 4), 128, 0, st>>>(dna);
-        kern::k_dn_norm_gate_batch<<<dim3(vh, n_tok), 128, 0, st>>>(dn_out, m_.dn_gate, dn.ssm_norm.as<float>(), vh,
-                                                                    128, h_.rms_eps);
+        kern::k_dn_norm_gate_batch<<<dim3(vh, n_tok), 128, 0, st>>>(
+            {dn_out, m_.dn_gate, dn.ssm_norm.as<float>(), vh, 128, h_.rms_eps, false});
     } else {
         kern::k_deltanet_gen<<<vh, 32, 0, st>>>(dna);
     }

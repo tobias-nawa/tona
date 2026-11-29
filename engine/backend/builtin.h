@@ -57,11 +57,11 @@ inline void register_builtin() {
          [](const ModelBase& m, const CreateOptions& o) { return metal::create(model_as<Qwen4ExpModel>(m), o); }});
 #endif
 #if TONA_HAVE_CUDA
-    registry::add(
-        {"cuda",
-         cuda::probe,
-         {{ArchId::Qwen35Moe, registry::QuantSet(cuda::weight_types()), registry::Tier::Experimental}},
-         [](const ModelBase& m, const CreateOptions& o) { return cuda::create(model_as<Qwen35MoeModel>(m), o); }});
+    registry::add({"cuda",
+                   cuda::probe,
+                   {{ArchId::Qwen35Moe, registry::QuantSet(cuda::weight_types()), registry::Tier::Experimental},
+                    {ArchId::Qwen4Exp, registry::QuantSet(cuda::weight_types()), registry::Tier::Experimental}},
+                   cuda::create_any});
 #endif
 }
 
