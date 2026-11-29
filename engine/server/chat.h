@@ -22,6 +22,8 @@ struct Message {
     std::string content;
     std::string reasoning;  // assistant only
     std::vector<ToolCall> calls;
+    std::string call_id =
+        "";  // tool only: the id of the call this message answers (formats that name the result's tool)
 };
 
 // Piece of the rendered chat: template scaffold (special tokens apply) or foreign content (system prompt, user text,
@@ -33,6 +35,8 @@ struct ChatPiece {
 };
 // json like Jinja's tojson (Python json.dumps: ", " and ": ", non-ASCII unchanged)
 std::string to_pyjson(const json& j);
+// json.dumps(separators=(",", ":"), sort_keys=sort_keys), non-ASCII unchanged
+std::string to_compact_json(const json& j, bool sort_keys);
 
 // Splits the model output piece by piece into thinking, text and tool calls. Parts of tags and trailing whitespace
 // are held back until it is clear where they belong. One implementation per chat family (chat_format.h).

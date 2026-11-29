@@ -1,6 +1,6 @@
 // Byte-level BPE tokenizer for tokenizer.ggml.model = "gpt2", rebuilt after llama.cpp b11822 (src/llama-vocab.cpp,
 // src/unicode.cpp) so the token sequences are identical. The pre-tokenizer (the regex split before BPE) is chosen by
-// tokenizer.ggml.pre: "qwen35" and "pixtral" (Tekken). Checked against llama-tokenize in
+// tokenizer.ggml.pre: "qwen35", "pixtral" (Tekken) and "inkling2" (GPT-4o). Checked against llama-tokenize in
 // tests/tokenizer_vs_llamacpp.py.
 #pragma once
 
