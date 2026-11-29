@@ -46,7 +46,9 @@ one reference platform** and exploits it fully: AMD RX 9060 XT (RDNA4, gfx1200, 
    environment variables that are on), plus its **size**: the decision it serves and the arithmetic for the smallest
    size that makes it, with the time it costs; who queues or reviews a run checks that size
    ([measurement.md](docs/contribute/measurement.md#size-of-a-run)). The results are then read against that plan; a
-   result outside the expectation is a finding, not noise. Which runs, how many and how large:
+   result outside the expectation is a finding, not noise. **A measured gain is never dropped at the first try**:
+   measure why it is small, attack that cause, search again, and record all of it before the change is dropped
+   ([measurement.md](docs/contribute/measurement.md#before-a-gain-is-dropped)). Which runs, how many and how large:
    [docs/contribute/measurement.md](docs/contribute/measurement.md).
 3. **Bit-exact or measured.** A refactor of compute code must produce identical tokens (`TONA_DETERMINISTIC=1`). A
    change that alters numbers needs the quality check in [docs/backends/README.md](docs/backends/README.md#checks).

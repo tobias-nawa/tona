@@ -72,7 +72,8 @@ Not measured: <!-- ids, or none; others can pick them up in the issue -->
 
 <!-- Before and after, several runs, spread. Name every rate (decode / prefill). Add a row to BENCHMARKS.md
      and a file under research/measurements/ that opens with the plan written before the run: scope, size with the
-     arithmetic behind it, expectation with tolerance, active tooling (AGENTS.md rule 2). -->
+     arithmetic behind it, expectation with tolerance, active tooling (AGENTS.md rule 2). A dropped gain needs its
+     drop record (docs/contribute/measurement.md). -->
 
 | Setup | Before | After | Runs |
 |---|---|---|---|
