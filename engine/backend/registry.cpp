@@ -14,14 +14,33 @@ std::vector<Entry>& list() {
 
 const char* tier_name(Tier t) {
     switch (t) {
-        case Tier::Reference:
+        case Tier::One:
             return "tier 1";
-        case Tier::Maintained:
+        case Tier::Two:
             return "tier 2";
-        case Tier::Experimental:
+        case Tier::Three:
             return "tier 3";
     }
     return "?";
+}
+
+std::vector<std::string>& auto_order() {
+    static std::vector<std::string> o;
+    return o;
+}
+
+size_t order_of(const Entry& e) {
+    const auto& o = auto_order();
+    for (size_t i = 0; i < o.size(); ++i)
+        if (o[i] == e.name) return i;
+    throw std::logic_error("backend " + e.name + " is missing from the auto order (engine/backend/auto_order.txt)");
+}
+
+// a ranks before b for arch: the better tier first, then the auto order
+bool ranks_before(const Entry& a, const Entry& b, ArchId arch) {
+    const Tier ta = a.support(arch)->tier, tb = b.support(arch)->tier;
+    if (ta != tb) return ta < tb;
+    return order_of(a) < order_of(b);
 }
 
 std::string type_name(uint32_t type) { return ggml_type_info(type)->name; }
@@ -42,9 +61,12 @@ void add(Entry e) {
 
 const std::vector<Entry>& entries() { return list(); }
 
+void set_auto_order(std::vector<std::string> names) { auto_order() = std::move(names); }
+
 const Entry& pick(std::string_view name, ArchId arch) {
     const bool any = name.empty() || name == "auto";
     std::string tried;
+    const Entry* best = nullptr;
     for (const Entry& e : list()) {
         if (!any && e.name != name) continue;
         std::string why;
@@ -52,9 +74,12 @@ const Entry& pick(std::string_view name, ArchId arch) {
             tried += std::format("\n  {}: no support for {}", e.name, arch_name(arch));
         else if (!e.probe(why))
             tried += "\n  " + e.name + ": " + why;
-        else
+        else if (!any)
             return e;
+        else if (!best || ranks_before(e, *best, arch))
+            best = &e;
     }
+    if (best) return *best;
     if (list().empty()) throw std::runtime_error("this program was built without a backend");
     if (tried.empty()) {
         std::string names;

@@ -83,7 +83,7 @@ json Engine::status() const {
         e["clock_hold"] = {
             {"holds", h.holds}, {"covered", h.covered}, {"held_s", h.held_s}, {"last_hold_s", h.last_hold_s}};
     }
-    backend::KvPoolStats kp = gen_.mega().kv_pool_stats();
+    backend::KvPoolStats kp = gen_.backend().kv_pool_stats();
     kp.slots_parked = parked_n;
     const json kv_pool = {{"vram_kv_mb", kp.vram_kv_mb()},
                           {"gtt_kv_mb", kp.gtt_kv_mb()},
@@ -105,7 +105,7 @@ json Engine::status() const {
 std::string Engine::decode_diag(const Act& a) const {
     static const bool on = tona::env::flag("TONA_DECODE_DIAG");
     if (!on) return "";
-    const auto& n = gen_.mega().stats();
+    const auto& n = gen_.backend().stats();
     const auto& o = a.s0;
     const double passes = std::max<double>(a.st->passes, 1);
     return std::format(
@@ -157,7 +157,7 @@ void Engine::finish_warm(Job& j) {
 }
 
 void Engine::record(const Job& j, double tpp) {
-    const auto& ms = gen_.mega().stats();
+    const auto& ms = gen_.backend().stats();
     const json r = {{"time", (int64_t)std::time(nullptr)},
                     {"prompt", j.prompt.size()},
                     {"reused", j.info.reused},

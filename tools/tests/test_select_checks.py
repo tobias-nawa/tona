@@ -46,7 +46,7 @@ def graph(**tests) -> sg.Graph:
     return sg.Graph(
         Path("/repo"),
         {
-            "tona-gpu-gen": frozenset(shared | {"engine/tools/tona_gpu_gen.cpp", "engine/cpu/ref.cpp"}),
+            "tona-hip-gen": frozenset(shared | {"engine/tools/tona_gpu_gen.cpp", "engine/cpu/ref.cpp"}),
             "tona-server": frozenset(
                 shared | {"engine/server/engine.cpp", "engine/server/api.cpp", "engine/server/api.h"}
             ),
@@ -422,7 +422,7 @@ def test_a_cmake_change_that_leaves_the_golden_commands_alone_needs_no_golden(fa
 def test_changed_compiler_flags_of_the_server_run_only_the_server_golden(fake_graph, monkeypatch):
     data = cmake_plan(monkeypatch, ["tona-server"], "engine/CMakeLists.txt")
     assert data["goldens"] == ["server"] and data["class"] == "C3" and not data["bit_exact"]
-    data = cmake_plan(monkeypatch, ["tona-gpu-gen", "tona-server"], "engine/CMakeLists.txt")
+    data = cmake_plan(monkeypatch, ["tona-hip-gen", "tona-server"], "engine/CMakeLists.txt")
     assert data["goldens"] == ALL and data["class"] == "C5"
 
 
@@ -441,8 +441,8 @@ def test_select_cmake_compares_normalized_commands(tmp_path, monkeypatch):
 
     monkeypatch.setattr(cm, "SCRATCH", tmp_path)
     commands = {
-        "base": {"tona-gpu-gen": "cc -I{src}/a -o {build}/x\ncc2", "tona-server": "cc -O2 -I{src}/a"},
-        "head": {"tona-gpu-gen": "cc2\ncc -I{src}/a -o {build}/x", "tona-server": "cc -O3 -I{src}/a"},
+        "base": {"tona-hip-gen": "cc -I{src}/a -o {build}/x\ncc2", "tona-server": "cc -O2 -I{src}/a"},
+        "head": {"tona-hip-gen": "cc2\ncc -I{src}/a -o {build}/x", "tona-server": "cc -O3 -I{src}/a"},
     }
 
     def fake_configure(repo, rev, dest):

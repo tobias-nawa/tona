@@ -3,7 +3,7 @@
 // rounding as wave_q8), weights unpacked per 32-value sub-block (magnitude u8, sign applied to x) and multiplied
 // with vpdpbusd. Expert formats in the Coder: IQ2_S, IQ3_XXS, IQ3_S, IQ4_XS (gate/up), IQ4_NL, Q2_0 (down); in Ornith:
 // Q4_K (gate/up), Q6_K (down); in Bolt: IQ2_XXS (up and down).
-// Bit-identical with the experts on the GPU (check: tona-expert-check).
+// Bit-identical with the experts on the GPU (check: tona-hip-expert-check).
 #pragma once
 
 #include <cstdint>

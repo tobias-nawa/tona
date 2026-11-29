@@ -10,6 +10,8 @@ Usage:
   migrate_paths.py --dry-run              print what would change, touch nothing
   --cuda-split                            split the flat engine/backend/cuda/ of the CUDA branches per model
   --stage N                               apply only rules up to stage N (stage 2 = chat formats move to models/)
+  --no-format                             leave the rewritten sources unformatted (default: the pinned clang-format
+                                          of pre-commit sorts the rewritten includes)
 
 Run it after `git merge origin/main` on a branch. Files it cannot place, directory references without a single target
 and includes that resolve nowhere are printed at the end: those need a human. The mapping is tools/migrate/layout.toml.
@@ -29,6 +31,7 @@ from tools.migrate import rules
 from tools.migrate.rewrite import Context, rewrite_text
 
 DIR_LIMIT = 60
+FORMATTED = {".cpp", ".h", ".hpp", ".hip", ".cu", ".mm", ".metal"}
 
 
 def git(*args: str) -> str:
@@ -74,6 +77,26 @@ def rewrite_all(files: list[str], ctx: Context, write: bool) -> list[str]:
             if write:
                 Path(path).write_text(new, encoding="utf-8")
     return changed
+
+
+def format_sources(paths: list[str]) -> None:
+    """Formats the rewritten files with the repository's pinned formatters (pre-commit hooks clang-format-fix and
+    ruff-format-fix): sorted includes, and lines that the longer paths pushed past the limit."""
+    existing = [p for p in paths if Path(p).exists()]
+    for hook, suffixes in (("clang-format-fix", FORMATTED), ("ruff-format-fix", {".py"})):
+        files = [p for p in existing if Path(p).suffix in suffixes]
+        if not files:
+            continue
+        try:
+            subprocess.run(
+                ["pre-commit", "run", hook, "--hook-stage", "manual", "--files", *files],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        except FileNotFoundError:
+            print("pre-commit not found: run `just fmt` on the rewritten files", file=sys.stderr)
+            return
 
 
 def move_all(files: list[str], ctx: Context, dry_run: bool) -> list[tuple[str, str]]:
@@ -135,6 +158,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--from-rev")
     ap.add_argument("--cuda-split", action="store_true")
     ap.add_argument("--stage", type=int, default=99)
+    ap.add_argument("--no-format", action="store_true")
     ap.add_argument("--layout", type=Path, default=rules.DEFAULT_LAYOUT)
     args = ap.parse_args(argv)
     if args.rewrite_only and args.moves_only:
@@ -154,12 +178,15 @@ def main(argv: list[str]) -> int:
         errors = check(files, ctx)
         print("\n".join(errors[:200]))
         return 1 if errors else 0
+    changed = []
     if not args.moves_only:
         changed = rewrite_all(files, ctx, write=not args.dry_run)
         print(f"rewrote {len(changed)} files")
     if not args.rewrite_only:
         moves = move_all(files, ctx, args.dry_run)
         print(f"moved {len(moves)} files")
+    if changed and not args.dry_run and not args.no_format:
+        format_sources([layout.map_file(ctx.old_of(p)) for p in changed])
     report(files, ctx)
     return 0
 

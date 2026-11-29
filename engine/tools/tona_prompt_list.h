@@ -1,4 +1,4 @@
-// The prompt list of `tona-gpu-gen --prompts-file` (scripts/golden.sh): several prompts in one process, so the model
+// The prompt list of `tona-hip-gen --prompts-file` (scripts/golden.sh): several prompts in one process, so the model
 // loads once (18 s) instead of once per prompt.
 #pragma once
 

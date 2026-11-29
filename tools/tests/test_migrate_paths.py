@@ -209,3 +209,28 @@ def test_instruction_files_are_listed_not_edited(repo):
     out = run(repo).stdout
     assert read(repo, "AGENTS.md") == "see engine/gpu/mega.h\n"
     assert "instruction files with old paths" in out and "AGENTS.md" in out
+
+
+def test_program_names_are_renamed_as_whole_words():
+    sys.path.insert(0, str(SCRIPT.parent.parent))
+    from tools.migrate import rules
+
+    layout = rules.load(REAL_LAYOUT)
+    text = "run tona-gpu-gen, then tona-gpu-gen-old and build/tona-bolt-bench --x; tona-gpu-generic\n"
+    assert layout.rename_programs(text) == (
+        "run tona-hip-gen, then tona-gpu-gen-old and build/tona-hip-bench --x; tona-gpu-generic\n"
+    )
+    assert layout.rename_programs(layout.rename_programs(text)) == layout.rename_programs(text)
+
+
+def test_directory_follows_its_files_when_they_moved_together():
+    sys.path.insert(0, str(SCRIPT.parent.parent))
+    from tools.migrate import rules
+    from tools.migrate.rewrite import Context
+
+    layout = rules.load(REAL_LAYOUT)
+    known = {"engine/tests/data/update/a.minisig", "engine/tests/data/update/b.json", "engine/tests/test_gguf.cpp"}
+    ctx = Context(layout, known)
+    assert ctx.dir_target("engine/tests/data/update/") == "engine/update/tests/data/"
+    assert ctx.dir_target("engine/tests/data/update") == "engine/update/tests/data"
+    assert ctx.dir_target("engine/tests/") == "engine/testing/"  # files in several places: the [[dir]] table

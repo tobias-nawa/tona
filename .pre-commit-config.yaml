@@ -56,7 +56,7 @@ repos:
         files: \.(cpp|h|hpp|hip|cu|mm|metal)$
         # Generated files must stay byte-identical to the generator output (tools/gen_tables.py,
         # scripts/build-mtp-vocab.py), so they are never formatted.
-        exclude: ^engine/model/(quant_tables\.h|unicode_tables\.h|mtp_vocab\.inc)$
+        exclude: ^engine/(model|gguf|models/qwen4exp/data)/(quant_tables\.h|unicode_tables\.h|mtp_vocab\w*\.inc)$
 
       - id: clang-format-fix
         name: clang-format (rewrites, `just fmt`)
@@ -66,7 +66,7 @@ repos:
         files: \.(cpp|h|hpp|hip|cu|mm|metal)$
         # Generated files must stay byte-identical to the generator output (tools/gen_tables.py,
         # scripts/build-mtp-vocab.py), so they are never formatted.
-        exclude: ^engine/model/(quant_tables\.h|unicode_tables\.h|mtp_vocab\.inc)$
+        exclude: ^engine/(model|gguf|models/qwen4exp/data)/(quant_tables\.h|unicode_tables\.h|mtp_vocab\w*\.inc)$
         stages: [manual]
 
       # Gates with the limits of AGENTS.md: they take the changed files as arguments.

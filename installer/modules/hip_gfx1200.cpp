@@ -35,7 +35,7 @@ constexpr double KV_READ_CODER = 0;
 constexpr double VRAM_BASE_GB = 6.3, VRAM_SLOT_GB = 0.0982, VRAM_SEQ_GB = 0.422;
 
 // The setup of every rate on the models' cards (docs/backends/reference-platform.md), named here once
-constexpr const char* REFERENCE_SETUP = "RX 9060 XT 16 GB, Ryzen 9 9950X, 64 GB DDR5-6000";
+constexpr const char* MEASURED_SETUP = "RX 9060 XT 16 GB, Ryzen 9 9950X, 64 GB DDR5-6000";
 
 // Expert slots of the setup the cards were measured on: what recommend() gives the reference PC (14.8 GB VRAM limit,
 // two conversations), so its estimate is the card's number and not 1 % less.
@@ -147,7 +147,7 @@ Anchor reference_anchor(const offer::Rate& r) {
         315, 32, REFERENCE_SLOTS * VRAM_SLOT_GB, REFERENCE_RAM_FOR_EXPERTS_GB, REFERENCE_RAM_GBS, REFERENCE_DRIVE_GBS,
         1,   1};
     a.decode = r.decode_tps.value_or(0), a.prefill = r.prefill_tps.value_or(0), a.context_tokens = r.context_tokens;
-    a.label = REFERENCE_SETUP;
+    a.label = MEASURED_SETUP;
     return a;
 }
 

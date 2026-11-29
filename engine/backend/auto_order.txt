@@ -1,0 +1,4 @@
+# The order "auto" falls back on when two usable backends serve an architecture at the same tier (backend/registry.h).
+# One registry name per line; every backend a build links must be listed.
+hip-gfx1200
+metal

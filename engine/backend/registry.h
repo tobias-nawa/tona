@@ -1,6 +1,8 @@
 // Backend selection at start (docs/backends/README.md#selection): every backend compiled into a program registers here,
-// explicitly from main (no static initializers, so the linker drops nothing and the order is fixed). "auto" takes the
-// first registered backend whose probe accepts this machine and which serves the model's architecture.
+// explicitly from main through register_builtin() (no static initializers, so the linker drops nothing). "auto" takes,
+// among the backends whose probe accepts this machine and which serve the model's architecture, the one with the best
+// tier for that architecture, then the first in the auto order (data, set_auto_order); registration order never
+// decides.
 //
 // A backend declares which architectures it serves, with which ggml weight types (the types it has a kernel for) and
 // at which tier (docs/backends/README.md#tiers). An unsupported pair stops at load with the reason, not at the first
@@ -22,7 +24,7 @@
 
 namespace tona::backend::registry {
 
-enum class Tier { Reference = 1, Maintained = 2, Experimental = 3 };
+enum class Tier { One = 1, Two = 2, Three = 3 };
 
 // The ggml types a backend has a kernel for, for one architecture
 class QuantSet {
@@ -57,7 +59,11 @@ struct Entry {
 void add(Entry e);
 const std::vector<Entry>& entries();
 
-// The entry for name ("auto" or empty: first whose probe passes and which serves arch); throws std::runtime_error
+// The order "auto" falls back on between usable backends of the same tier (engine/backend/auto_order.txt, which
+// register_builtin() passes); a usable backend missing from it is a std::logic_error at pick
+void set_auto_order(std::vector<std::string> names);
+
+// The entry for name ("auto" or empty: the best usable one that serves arch, see above); throws std::runtime_error
 // naming every candidate and why it was not taken
 const Entry& pick(std::string_view name, ArchId arch);
 

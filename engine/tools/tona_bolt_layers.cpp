@@ -1,6 +1,6 @@
 // N2c for Bolt: every block of the GPU program against the CPU oracle. The GPU program copies the residual stream after
 // each of the 88 blocks into a buffer of its own (TONA_BOLT_TAP, set by this tool); the oracle's trace holds the same
-// residual per block. Usage: tona-bolt-layers MODEL.gguf IDS.txt [--n N] [--width W]
+// residual per block. Usage: tona-hip-layers MODEL.gguf IDS.txt [--n N] [--width W]
 //   The first N ids (default 8) go through the backend in passes of W tokens (1 to 8, default 1) and one by one through
 //   the oracle; per position and block the deviation max|gpu - oracle| / max|oracle| is printed, per block kind the
 //   worst of them, and the exit status is 1 if a block is above --tol (default 0.05).
@@ -38,7 +38,7 @@ struct Options {
 };
 
 Options parse(int argc, char** argv) {
-    if (argc < 3) throw std::invalid_argument("usage: tona-bolt-layers MODEL.gguf IDS.txt [--n N] [--width W]");
+    if (argc < 3) throw std::invalid_argument("usage: tona-hip-layers MODEL.gguf IDS.txt [--n N] [--width W]");
     Options o{argv[1], argv[2]};
     for (int i = 3; i < argc; i++) {
         const bool more = i + 1 < argc;

@@ -125,8 +125,8 @@ struct ParkedSnap {
 
 class Generator {
 public:
-    // dfl: DFlash2 drafter; nullptr: drafts come from the MTP head in mg
-    Generator(const ModelBase& m, backend::Backend& mg, ref::DFlash* dfl, const Tokenizer& tok, const ChatFormat& chat);
+    // dfl: DFlash2 drafter; nullptr: drafts come from the MTP head in the backend
+    Generator(const ModelBase& m, backend::Backend& be, ref::DFlash* dfl, const Tokenizer& tok, const ChatFormat& chat);
 
     // Compute the prompt to the end; afterwards the logits of the last token are ready
     PrefillInfo prefill(const std::vector<int32_t>& prompt);
@@ -149,9 +149,9 @@ public:
     bool park_stream(Stream& s, ParkedSnap& out);
     // Restore a parked stream onto a free slot (not in busy) and release the parked snapshot.
     bool resume_stream(Stream& s, ParkedSnap& in, const std::vector<int>& busy);
-    int seqs() const { return mg_.seqs(); }
-    void use_slot(int s) { mg_.use_slot(s); }
-    bool idle_tick() { return mg_.vram_tick(); }  // engine thread, no request running
+    int seqs() const { return backend_.seqs(); }
+    void use_slot(int s) { backend_.use_slot(s); }
+    bool idle_tick() { return backend_.vram_tick(); }  // engine thread, no request running
     // Work priority under short VRAM: if the backend asked, stash the least recently used idle conversation (not in
     // busy, never a running stream) to RAM and release its slot. True if one was parked.
     bool park_idle_if_requested(const std::vector<int>& busy);
@@ -163,7 +163,7 @@ public:
     int64_t max_ctx() const { return max_ctx_; }
     // After an exception: reset the megakernel; the next prefill computes from scratch
     void recover() {
-        mg_.recover();
+        backend_.recover();
         pending_ = 0;
     }
     double tokens_per_pass() const { return passes_ ? (double)gen_tokens_ / passes_ : 0; }
@@ -173,8 +173,8 @@ public:
     int64_t suffix_passes() const { return sfx_passes_; }
     int64_t suffix_tokens() const { return sfx_tokens_; }
     // for /status, only from the engine thread
-    const backend::Backend& mega() const { return mg_; }
-    backend::Backend& backend() { return mg_; }
+    const backend::Backend& backend() const { return backend_; }
+    backend::Backend& backend() { return backend_; }
     int stashed() const { return (int)stash_.size(); }
     int on_disk() const { return (int)disk_.size(); }
 
@@ -246,7 +246,7 @@ private:
     void disk_prune(const std::string& keep_path);
     bool disk_read(const OnDisk& d, Stashed& s) const;
     int pick_resume_slot(const std::vector<int>& busy);
-    std::vector<float>& snap_logits() { return snap_logits_[mg_.slot()]; }
+    std::vector<float>& snap_logits() { return snap_logits_[backend_.slot()]; }
 
     // --- drafting (draft.cpp)
     // Block for the next pass (at most cap tokens); with several conversations: n_o tokens and w * E of the others.
@@ -258,7 +258,7 @@ private:
     void draft_dflash(Stream& s, int n_max);
     void catch_up_drafter();  // feed the drafter the features of the last pass
     // DFlash2 or an MTP head is present; a model without either runs one token per pass and feeds nothing
-    bool has_drafter() const { return dfl_ || mg_.has_mtp(); }
+    bool has_drafter() const { return dfl_ || backend_.has_mtp(); }
     // MTP head chain: begin after the catch-up, push evaluates the proposal (true: continue with s.blk.back()), end
     // shortens. Several conversations take their steps together (mtp_step_multi)
     void chain_begin(Stream& s, bool multi, int n_o, double e_o);
@@ -287,7 +287,7 @@ private:
     void count_think(Stream& s, int32_t token);
 
     const ModelBase& m_;
-    backend::Backend& mg_;
+    backend::Backend& backend_;
     ref::DFlash* dfl_;
     int64_t max_ctx_;
     std::vector<float> last_logits_, snap_logits_[backend::SMAX];  // snap: belongs to the checkpoint, per slot

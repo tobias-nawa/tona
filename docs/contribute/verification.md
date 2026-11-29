@@ -111,7 +111,7 @@ dependency log of `--build`, default `work/build/engine`):
 
 | Binary the file goes into | Checks |
 |---|---|
-| `tona-gpu-gen` | golden gpu, cpu plan, prefill, prefill dflash |
+| `tona-hip-gen` | golden gpu, cpu plan, prefill, prefill dflash |
 | `tona-server` | golden server |
 | only test binaries | their unit tests (`ctest -R`) |
 | other tools (`tona`, `tona-chat`, ...) | their unit tests |
@@ -119,7 +119,7 @@ dependency log of `--build`, default `work/build/engine`):
 Documents, `research/`, `*.md`: gates only. `scripts/`, `tools/`, `bench/`: gates and `just test`. `installer/`: its
 own build and tests. **All** checks: `toolchain/`, the golden scripts and prompt, `scripts/build-mtp-vocab.py`,
 `tools/gen_tables.py`, CMake files outside `engine/`, and anything the tool cannot decide (it never checks less). A
-change of `engine/CMakeLists.txt` configures base and HEAD and compares the build commands of `tona-gpu-gen` and
+change of `engine/CMakeLists.txt` configures base and HEAD and compares the build commands of `tona-hip-gen` and
 `tona-server`. The tool also flags when bit-exactness and speed before/after apply (`engine/gpu/`, `engine/cpu/`,
 quantization) and **long-context run needed** (context length, KV cache, RoPE/YaRN, indexer, top-k attention, stash,
 prompt cache, memory planning) or **pressure series needed** (memory, pinning, stalls), by file name.

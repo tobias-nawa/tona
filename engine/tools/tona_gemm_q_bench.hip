@@ -2,7 +2,7 @@
 // TONA_CHECK_E experts (default 32, the segment limit of one launch) of TONA_CHECK_T tokens each (default 48; the real
 // prefill sees about 27 per expert and pass, research/measurements/2026-11-02-prefill-int8.md). The hash of the
 // output is equal between two builds exactly when the results are bit-identical.
-// Usage: tona-gemm-q-bench MODEL.gguf
+// Usage: tona-hip-gemm-q-bench MODEL.gguf
 #include <hip/hip_runtime.h>
 
 #include <bit>
@@ -66,7 +66,7 @@ void run_case(const TensorInfo& t, int tokens, std::mt19937& rng) {
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        fprintf(stderr, "Usage: tona-gemm-q-bench MODEL.gguf\n");
+        fprintf(stderr, "Usage: tona-hip-gemm-q-bench MODEL.gguf\n");
         return 2;
     }
     try {

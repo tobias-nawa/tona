@@ -1,5 +1,5 @@
 // Text generation without a server, on the GPU forward pass; optionally checked against the CPU reference.
-// Usage: tona-gpu-gen MODEL.gguf "PROMPT" [-n TOKENS] [--slots N] [--ctx N] [--check N] [--ignore-eos]
+// Usage: tona-hip-gen MODEL.gguf "PROMPT" [-n TOKENS] [--slots N] [--ctx N] [--check N] [--ignore-eos]
 //                   [--mega [--blocks N]]
 //   --mega: megakernel forward pass (int8; TONA_MEGA_F32=1 for float matvecs); without --slots as many expert slots
 //     as the free VRAM allows
@@ -11,7 +11,7 @@
 //     first each alone, then together in passes of 2-4 tokens; bitwise comparison of the logits per row, also
 //     with swapped slots. See tona_gpu_gen_multi.cpp for the TONA_MULTI_* variables.
 //   --batch-check N / --batch-bench N (--mega only): verify pass against single steps / time per pass of width 1-4
-//   --prompts-file FILE (--mega only; instead of PROMPT: tona-gpu-gen MODEL.gguf --prompts-file FILE ...): the model
+//   --prompts-file FILE (--mega only; instead of PROMPT: tona-hip-gen MODEL.gguf --prompts-file FILE ...): the model
 //     loads once and the prompts of FILE run one after the other, each from a reset state; stdout of each goes to
 //     its own file. Format: tona_prompt_list.h.
 //   --prompt-nb N (--mega only, without --dflash and --check): the prompt in passes of N tokens (1 to 4) instead of
@@ -208,7 +208,7 @@ int main(int argc, char** argv) {
         Options o;
         if (!parse_options(argc, argv, o)) {
             std::fprintf(stderr,
-                         "Usage: tona-gpu-gen MODEL.gguf \"PROMPT\" [-n N] [--slots N] [--ctx N] [--check N]\n");
+                         "Usage: tona-hip-gen MODEL.gguf \"PROMPT\" [-n N] [--slots N] [--ctx N] [--check N]\n");
             return 2;
         }
         const auto t0 = Clock::now();

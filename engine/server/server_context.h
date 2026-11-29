@@ -41,7 +41,7 @@ struct ServerContext {
     std::unique_ptr<tona::Gguf> dg;
     std::unique_ptr<tona::ref::DFlash> dfl;
     std::unique_ptr<tona::MtpHead> mtp;
-    std::unique_ptr<tona::backend::Backend> mg;  // reference backend gpu::Mega
+    std::unique_ptr<tona::backend::Backend> backend;  // the backend the registry picked
     std::unique_ptr<Generator> gen;
     std::unique_ptr<Engine> engine;
 };

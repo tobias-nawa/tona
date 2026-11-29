@@ -1,7 +1,7 @@
-// Speed of a model on the GPU backend through the generic backend interface (the tona-gpu-gen of the other
+// Speed of a model on the GPU backend through the generic backend interface (the tona-hip-gen of the other
 // architectures is written for one model family): the prompt through the prefill, then greedy decode in passes of one
 // token, both timed, with the counters of the expert tiers and, with TONA_MEGA_PROF=1, the time per step of a pass.
-// Usage: tona-bolt-bench MODEL.gguf IDS.txt [--prompt N] [--gen N] [--ctx N] [--prefill-rounds R] [--widths W,...]
+// Usage: tona-hip-bench MODEL.gguf IDS.txt [--prompt N] [--gen N] [--ctx N] [--prefill-rounds R] [--widths W,...]
 //   IDS.txt: token ids (tona-tokenize); the first N are the prompt (default all but --gen). The decode starts after a
 //   prompt prefilled in one call; --prefill-rounds R repeats the prefill from a reset state R more times (warm).
 //   --repeat R: R times (reset, prefill, greedy decode), one "generated ids hash" line per repeat with the expert
@@ -56,7 +56,7 @@ std::vector<int> parse_widths(const std::string& list) {
 }
 
 Options parse(int argc, char** argv) {
-    if (argc < 3) throw std::invalid_argument("usage: tona-bolt-bench MODEL.gguf IDS.txt [options]");
+    if (argc < 3) throw std::invalid_argument("usage: tona-hip-bench MODEL.gguf IDS.txt [options]");
     Options o;
     o.model = argv[1], o.ids = argv[2];
     for (int i = 3; i + 1 < argc; i += 2) {

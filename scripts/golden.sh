@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Golden output check for refactors: greedy text of fixed prompts in deterministic mode, compared byte for byte.
 # Usage: scripts/golden.sh record|compare [build dir, default work/build/engine]
-# The prompts of a variant run in one tona-gpu-gen process (--prompts-file, state reset between them).
+# The prompts of a variant run in one tona-hip-gen process (--prompts-file, state reset between them).
 # record writes work/golden/<prompt>.txt; compare runs again and diffs against them. Run with the GPU otherwise idle.
 # GOLDEN_PLAN=gpu|cpu (default gpu) is passed as TONA_PLAN. The gpu references live in work/golden/, the cpu
 # references (experts on the CPU) in work/golden/cpu/.
@@ -9,11 +9,11 @@
 # profile; references in work/golden/mini/ (the same sub-folders). It checks host logic, not the kernels' numbers on
 # real weights.
 # GOLDEN_MODE=prefill runs the ~13K-token prompt scripts/bench-long-code.txt with --prefill --ctx 16384 (the default
-# context is too small), then decodes 64 tokens. tona-gpu-gen takes the prefill path only with a drafter, so only
+# context is too small), then decodes 64 tokens. tona-hip-gen takes the prefill path only with a drafter, so only
 # GOLDEN_DRAFTER=dflash (references in prefill-dflash/) checks the prefill kernels; without it the prompt runs through
 # the megakernel in verify passes of width 4 (--prompt-nb 4, 157 s instead of 359 s for single steps) and the 64
 # decoded tokens run at width 1 on that state. What this no longer checks: the width-1 kernel path over the 13K prompt
-# positions. Width 4 and width 1 are bit-identical (tona-gpu-gen --batch-check 13328: 13328 of 13328 positions equal,
+# positions. Width 4 and width 1 are bit-identical (tona-hip-gen --batch-check 13328: 13328 of 13328 positions equal,
 # research/measurements/2026-11-02-golden-prefill-nb.md), so the reference is the one recorded with single steps.
 # GOLDEN_PROMPT_NB=1 restores single steps (the full check; run it in the scale run and before a release).
 # References: work/golden/prefill/ and work/golden/prefill-dflash/ (under work/golden/cpu/ for the cpu plan).
@@ -24,7 +24,7 @@ cd "$(dirname "$0")/.."
 mode=${1:?record or compare}
 build=${2:-work/build/engine}
 # A stale build proves nothing: exit 2 unless the binary is newer than its sources
-scripts/build-fresh.sh "$build" tona-gpu-gen || exit 2
+scripts/build-fresh.sh "$build" tona-hip-gen || exit 2
 # GOLDEN_MODEL_FILE=path: another file of the same weights (a repacked variant must give the references of the original)
 model=${GOLDEN_MODEL_FILE:-work/models/coder-iq1_m/Qwen3.8-Flash-Next-GSQ-RCO-IQ1_M-00001-of-00002.gguf}
 drafter=work/models/draft/dflash-Qwen3.8-Flash-Next-Q8_0.gguf
@@ -59,7 +59,7 @@ if [[ $variant == prefill ]]; then
     names=(long)
     prompts[long]=$(cat scripts/bench-long-code.txt)
 fi
-# One process for all prompts of the variant: the model loads once (18 s) and tona-gpu-gen resets the state between the
+# One process for all prompts of the variant: the model loads once (18 s) and tona-hip-gen resets the state between the
 # prompts (--prompts-file). The references are the ones of one process per prompt, byte for byte.
 list=$out/prompts.list
 for name in "${names[@]}"; do
@@ -76,7 +76,7 @@ fi
 status=0
 systemd-run --user --scope -q -p MemoryMax="$limit" -p MemorySwapMax=0 \
     env TONA_DETERMINISTIC=1 TONA_PLAN="$plan" ${profile:+TONA_EXPERT_PROFILE="$profile"} \
-    "$build/tona-gpu-gen" "$model" --prompts-file "$list" "${flags[@]}" \
+    "$build/tona-hip-gen" "$model" --prompts-file "$list" "${flags[@]}" \
     >/dev/null 2>"$out/gen.log" || { echo "run failed, see $out/gen.log"; exit 1; }
 for name in "${names[@]}"; do
     if [[ $mode == record ]]; then

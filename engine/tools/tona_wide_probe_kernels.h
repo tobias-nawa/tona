@@ -1,4 +1,4 @@
-// Kernels of tona-wide-probe: the megakernel's int8 matvec phase (k_probe) and the wide-pass candidate that unpacks
+// Kernels of tona-hip-wide-probe: the megakernel's int8 matvec phase (k_probe) and the wide-pass candidate that unpacks
 // into f16 and uses WMMA (k_wide). Included once into tona_wide_probe.hip.
 #pragma once
 

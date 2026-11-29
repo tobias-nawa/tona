@@ -1,0 +1,44 @@
+#include "gpu/register.h"
+
+#include <memory>
+#include <string>
+
+#include "gpu/device_probe.h"
+#include "gpu/mega.h"
+
+namespace tona::gpu {
+
+namespace {
+
+// Same constructor call and options as before the registry. Mega takes the model through ModelBase; the
+// architecture's own program and kernels are chosen inside (gpu/mega_build.cpp).
+std::unique_ptr<backend::Backend> make(const ModelBase& m, const backend::CreateOptions& o) {
+    return std::make_unique<Mega>(m, MegaOptions{-1, o.max_ctx, 0, true, o.feat_layers, o.drafter, o.mtp, true});
+}
+
+// ggml types with a kernel in the megakernel for the Coder: the cases of dispatch_float in gpu/matvec_phase.h (the int8
+// and wide paths serve subsets of it) and the host-repacked Q6_K tile layout (1019, model/quant_tile.cpp). A type
+// outside this list is a task that no kernel case would run, so the registry refuses the file at load. Keep it equal
+// to dispatch_float when a case is added there.
+backend::registry::QuantSet coder_types() { return {0, 1, 8, 12, 13, 14, 18, 20, 21, 22, 23, 30, 42, 1019}; }
+
+// Ornith (qwen35moe) as its Q4_K_M file has it: F32 norms, Q4_K and Q6_K weights
+backend::registry::QuantSet ornith_types() { return {0, 12, 14}; }
+
+// Bolt (nemotron_h_moe): F32 norms and small tensors, Q8_0 (embedding, LM head, attention, latent projections), IQ2_XXS
+// (experts) and NVFP4 (Mamba-2 projections); the kernel of Bolt carries the loops of the last two (ExtraQuants)
+backend::registry::QuantSet bolt_types() { return {0, 8, 16, 40}; }
+
+}  // namespace
+
+void register_backend() {
+    namespace reg = backend::registry;
+    reg::add({"hip-gfx1200",
+              hip_device_present,
+              {{ArchId::Qwen4Exp, coder_types(), reg::Tier::One},
+               {ArchId::Qwen35Moe, ornith_types(), reg::Tier::Two},
+               {ArchId::NemotronHMoe, bolt_types(), reg::Tier::Two}},
+              make});
+}
+
+}  // namespace tona::gpu

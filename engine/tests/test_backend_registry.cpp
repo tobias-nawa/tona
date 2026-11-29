@@ -1,6 +1,6 @@
-// Backend selection: "auto" takes the first backend whose probe passes and which serves the architecture, a name takes
-// only that backend, an unsupported architecture or weight type is refused with the reason, and every failure names
-// the candidates
+// Backend selection: "auto" takes the usable backend with the best tier for the architecture, then the first in the
+// auto order (never the registration order), a name takes only that backend, an unsupported architecture or weight type
+// is refused with the reason, and every failure names the candidates
 #include <cstdio>
 #include <stdexcept>
 #include <string>
@@ -23,7 +23,7 @@ std::unique_ptr<tona::backend::Backend> none(const tona::ModelBase&, const tona:
 }
 constexpr uint32_t F32 = 0, Q8_0 = 8, IQ2_XXS = 16;
 
-std::vector<reg::ArchSupport> coder_only() { return {{ArchId::Qwen4Exp, {F32, Q8_0}, reg::Tier::Reference}}; }
+std::vector<reg::ArchSupport> coder_only() { return {{ArchId::Qwen4Exp, {F32, Q8_0}, reg::Tier::One}}; }
 
 // The message of the exception pick(name, arch) throws, or "" if it does not throw
 std::string error_of(const char* name, ArchId arch = ArchId::Qwen4Exp) {
@@ -67,15 +67,16 @@ std::string write_model(const tona::test::TempDir& dir, const std::string& tenso
     return path;
 }
 
-// Registered in order: auto skips a backend whose probe fails and takes the first that passes
-void test_auto_takes_the_first_working() {
+// auto skips a backend whose probe fails; of the working ones of one tier the auto order decides, not the registration
+void test_auto_follows_the_order() {
     EXPECT(error_of("auto").contains("without a backend"));
+    reg::set_auto_order({"slow", "third", "second", "first", "bolt-only"});
     reg::add({"first", no, coder_only(), none});
     EXPECT(error_of("auto").contains("first: no such device"));
     reg::add({"second", yes, coder_only(), none});
     reg::add({"third", yes, coder_only(), none});
-    EXPECT(reg::pick("auto", ArchId::Qwen4Exp).name == "second");
-    EXPECT(reg::pick("", ArchId::Qwen4Exp).name == "second");
+    EXPECT(reg::pick("auto", ArchId::Qwen4Exp).name == "third");
+    EXPECT(reg::pick("", ArchId::Qwen4Exp).name == "third");
 }
 
 void test_names_pick_one_or_list_the_candidates() {
@@ -105,9 +106,9 @@ void test_architecture_refusal() {
         EXPECT(e.contains(std::string(name) + ": no support for nemotron_h_moe"));
     EXPECT(error_of("second", ArchId::Qwen35Moe).contains("second: no support for qwen35moe"));
 
-    reg::add({"bolt-only", yes, {{ArchId::NemotronHMoe, {F32, IQ2_XXS}, reg::Tier::Maintained}}, none});
+    reg::add({"bolt-only", yes, {{ArchId::NemotronHMoe, {F32, IQ2_XXS}, reg::Tier::Two}}, none});
     EXPECT(reg::pick("auto", ArchId::NemotronHMoe).name == "bolt-only");
-    EXPECT(reg::pick("auto", ArchId::Qwen4Exp).name == "second");  // the new entry does not take the Coder
+    EXPECT(reg::pick("auto", ArchId::Qwen4Exp).name == "third");  // the new entry does not take the Coder
 }
 
 // create() names the first tensor whose type the backend has no kernel for
@@ -137,17 +138,32 @@ void test_support_matrix() {
     EXPECT(m.contains("bolt-only") && m.contains("nemotron_h_moe") && m.contains("tier 2") && m.contains("IQ2_XXS"));
 }
 
+// A better tier wins over the auto order; a usable backend of the same tier missing from the order is a build error
+void test_tier_before_order() {
+    reg::add({"slow", yes, {{ArchId::Qwen4Exp, {F32, Q8_0}, reg::Tier::Three}}, none});
+    EXPECT(reg::pick("auto", ArchId::Qwen4Exp).name == "third");
+    reg::add({"unlisted", yes, coder_only(), none});
+    bool refused = false;
+    try {
+        reg::pick("auto", ArchId::Qwen4Exp);
+    } catch (const std::logic_error& e) {
+        refused = std::string(e.what()).contains("unlisted is missing from the auto order");
+    }
+    EXPECT(refused);
+}
+
 }  // namespace
 
 int main() {
     return tona::test::run("backend registry", [] {
         const tona::test::TempDir dir("backend-registry");
-        test_auto_takes_the_first_working();
+        test_auto_follows_the_order();
         test_names_pick_one_or_list_the_candidates();
         test_a_name_registers_once();
         test_architecture_refusal();
         test_weight_type_refusal(dir);
         test_quant_set_from_a_table();
         test_support_matrix();
+        test_tier_before_order();
     });
 }

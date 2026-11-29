@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Achieved bandwidth of the expert matvec steps per quant type and pass width.
 
-Reads the log of `tona-gpu-gen MODEL PROMPT --mega --batch-bench N` run with TONA_MEGA_PROF=1 TONA_PROF_LAYERS=1
+Reads the log of `tona-hip-gen MODEL PROMPT --mega --batch-bench N` run with TONA_MEGA_PROF=1 TONA_PROF_LAYERS=1
 (per-layer step times `moe.gate_up#l`, `moe.down#l`, the mean GPU-computed experts `nu#l` of each layer and, of
 them, the ones read over PCIe `gd#l`) and the
 GGUF directory of the model, and prints per (step, type) and width: time, bytes read by the GPU, GB/s. Bytes are

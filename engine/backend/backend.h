@@ -1,7 +1,7 @@
 // Interface of a backend: everything the generator and the server need from a forward pass. One call computes a
 // whole pass (no single ops), so every backend can exploit its platform (megakernel on gfx1200, Metal, CUDA, ...).
-// The reference backend is gpu::Mega; it gets no abstraction in the hot path (one indirect call per pass; checked
-// with bench-set before and after). A backend that cannot do something (e.g. no DFlash drafter) throws when called;
+// No backend gets an abstraction in its hot path: one indirect call per pass (checked on gpu::Mega with bench-set
+// before and after). A backend that cannot do something (e.g. no DFlash drafter) throws when called;
 // the generator asks has_mtp() first and uses DFlash only if it is loaded.
 //
 // Sequence of a pass: forward(tokens, nb) or forward_multi over several slots, then exactly one commit(m) per
@@ -113,7 +113,7 @@ struct Info {
 // Costs (ms) the server's width choice of speculative decoding weighs against the expected tokens: a pass of width 1 to
 // BMAX of one conversation with the MTP head, a pass of N tokens across conversations, a chained head step and the
 // head's fill. Fixed per backend, so the width depends on the request alone. A backend without its own numbers returns
-// nullptr from pass_costs() and the server keeps the reference's (engine/server/generator.h).
+// nullptr from pass_costs() and the server keeps its start values, measured on gpu::Mega (engine/server/generator.h).
 struct PassCosts {
     double pass[BMAX + 1] = {}, multi[BMAX + 1] = {};
     double step = 0, fill = 0;

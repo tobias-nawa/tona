@@ -167,7 +167,7 @@ struct QLaunch {
 
 // Tokens per tile 128 from this mean of tokens per segment on (TONA_GEMMQ_T128_MIN, 0 turns the wide tile off):
 // below it the second half of most tiles is empty and only the unpacking is spent twice as wide.
-// 96: between T = 64 (wide tile 1 to 25 % slower) and T = 100 (8 to 13 % faster) of tona-gemm-q-bench
+// 96: between T = 64 (wide tile 1 to 25 % slower) and T = 100 (8 to 13 % faster) of tona-hip-gemm-q-bench
 // (research/measurements/2026-11-16-prefill-lever7.md); T = 160 is slower again (5 to 13 %), the mean is a weak
 // predictor, the end-to-end gain (+0.45 to +0.62 %) is in the same file
 int wide_min() {

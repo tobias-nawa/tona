@@ -1,7 +1,7 @@
 // Checks and measures gpu::matvec on real weights: per format all tensors with the most common row length merged
 // into one large matrix (up to --cap MB, so the 32 MiB Infinity Cache does not distort the timing), result against
 // the CPU reference (dequantization bit-exact, dot product in double).
-// Usage: tona-gpu-matvec MODEL.gguf [--types 22,18,...] [--cap 512] [--runs 10]
+// Usage: tona-hip-matvec MODEL.gguf [--types 22,18,...] [--cap 512] [--runs 10]
 #include <hip/hip_runtime.h>
 
 #include <algorithm>
@@ -238,7 +238,7 @@ namespace {
 
 int run(int argc, char** argv) {
     if (argc < 2) {
-        fprintf(stderr, "Usage: tona-gpu-matvec MODEL.gguf [--types 22,18] [--cap MB] [--runs N]\n");
+        fprintf(stderr, "Usage: tona-hip-matvec MODEL.gguf [--types 22,18] [--cap MB] [--runs N]\n");
         return 2;
     }
     const Options o = parse_options(argc, argv);

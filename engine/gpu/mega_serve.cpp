@@ -109,7 +109,7 @@ float* Mega::fetch_logits(int nb) {
 }
 
 // TONA_MEGA_PROF_EVERY=n (with TONA_MEGA_PROF): the profile of the last n passes to stderr, by kind of step, with the
-// mean pass width; the server has no other way to show it (tona-gpu-gen is Coder-only)
+// mean pass width; the server has no other way to show it (tona-hip-gen is Coder-only)
 static void report_profile(const std::vector<std::pair<std::string, double>>& rows, int64_t n, double width) {
     // TONA_PROF_LAYERS: the rows nu#l and gd#l are expert counts times 1000, not times; they stay out of the total
     // and every row is printed (a per-layer step is far below 1 % of a pass)

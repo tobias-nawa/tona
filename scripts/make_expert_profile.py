@@ -5,7 +5,7 @@ The profile (engine/backend/expert_profile.h) seeds the VRAM expert cache and ra
 model with one reaches its steady state sooner (research/measurements/2026-11-19-expert-profiles.md). It counts the
 experts of one GGUF and is named after the model id, the folder name under work/models/: toolchain/profiles/<id>.bin
 ships with the installer and scripts/ab.py picks it by that id. Coder profiles come from scripts/make-profile.sh
-(chat prompts, its own tool); this script drives `tona-bolt-bench`, which runs any model of the generic backend
+(chat prompts, its own tool); this script drives `tona-hip-bench`, which runs any model of the generic backend
 interface (prefill of a prompt, then greedy decode), once for the code slice and once for the prose slice.
 
 No train-on-test: both slices start at MIN_OFFSET characters, after every prompt of the workloads in
@@ -60,7 +60,7 @@ def count(build: Path, model: Path, ids: Path, tokens: int, gen: int, profile: P
     env["TONA_EXPERT_PROFILE_OUT"] = str(profile)
     if profile.exists():
         env["TONA_EXPERT_PROFILE"] = str(profile)  # the counts accumulate over the runs
-    cmd = [str(build / "tona-bolt-bench"), str(model), str(ids), "--prompt", str(tokens), "--gen", str(gen)]
+    cmd = [str(build / "tona-hip-bench"), str(model), str(ids), "--prompt", str(tokens), "--gen", str(gen)]
     cmd += ["--ctx", str(tokens + gen + DECODE_MARGIN)]
     if sys.platform != "darwin":  # a leak ends the scope, not the desktop (docs/contribute/shared-machine.md)
         cmd = ["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=54G", "-p", "MemorySwapMax=0", *cmd]
@@ -70,7 +70,7 @@ def count(build: Path, model: Path, ids: Path, tokens: int, gen: int, profile: P
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--model", required=True, help="GGUF, in work/models/<model id>/")
-    ap.add_argument("--build", required=True, help="build directory with tona-tokenize and tona-bolt-bench")
+    ap.add_argument("--build", required=True, help="build directory with tona-tokenize and tona-hip-bench")
     ap.add_argument("--out", default=None, help="default toolchain/profiles/<model id>.bin")
     ap.add_argument("--code-corpus", default="work/corpus/code.txt")
     ap.add_argument("--prose-corpus", default="work/corpus/prose.txt")

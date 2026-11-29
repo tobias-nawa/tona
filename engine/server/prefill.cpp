@@ -40,12 +40,12 @@ size_t Generator::prefill_slices(const int32_t* ids, size_t m) {
     size_t i = 0;
     while (i < m) {
         const size_t k = std::min(slice, m - i);
-        mg_.prefill(ids + i, (int)k);
+        backend_.prefill(ids + i, (int)k);
         i += k;
         if (i < m && yield_) {
-            const int s = mg_.slot();
+            const int s = backend_.slot();
             yield_();
-            mg_.use_slot(s);
+            backend_.use_slot(s);
         }
         // A warm-up gives way at a slice boundary
         if (i < m && abort_ && abort_()) {
@@ -69,25 +69,25 @@ Generator::RunResult Generator::run_prompt(const int32_t* ids, size_t n, bool fi
         t0 = Clock::now();
         return v;
     };
-    const RunSplit sp = split_run(n, final, force, (size_t)pf_min_, mg_.prefill_chunk() > 0);
+    const RunSplit sp = split_run(n, final, force, (size_t)pf_min_, backend_.prefill_chunk() > 0);
     size_t done = 0;
     if (sp.prefill) {
         done = prefill_slices(ids, sp.prefill);
         if (dbg)
             std::fprintf(stderr, "run_prompt: prefill %zu tokens %.1f ms (MTP included: %.1f ms)\n", done, ms(),
-                         mg_.stats().mtp_pf_s * 1e3);
+                         backend_.stats().mtp_pf_s * 1e3);
         if (done < sp.prefill) return {done, false};
     }
     ids += done;
     for (size_t i = 0; i < sp.forward;) {
         const int nb = (int)std::min<size_t>(4, sp.forward - i);
-        const float* lg = mg_.forward(ids + i, nb);
+        const float* lg = backend_.forward(ids + i, nb);
         std::copy(lg + (nb - 1) * V, lg + nb * V, last_logits_.begin());
-        mg_.commit(nb);
+        backend_.commit(nb);
         if (dfl_)
-            mg_.draft(nb, nullptr, 0);
-        else if (mg_.has_mtp())
-            mg_.mtp_fill(-1);
+            backend_.draft(nb, nullptr, 0);
+        else if (backend_.has_mtp())
+            backend_.mtp_fill(-1);
         i += nb;
     }
     if (dbg) std::fprintf(stderr, "run_prompt: remainder through forward %.1f ms\n", ms());
@@ -97,10 +97,11 @@ Generator::RunResult Generator::run_prompt(const int32_t* ids, size_t n, bool fi
 // Candidates: running tokens, checkpoint, stashed conversations; the longest match wins
 Generator::Source Generator::find_source(const std::vector<int32_t>& prompt) const {
     Source src;
-    if (!mg_.tokens().empty() && strict_prefix_of(mg_.tokens(), prompt)) src.pick = 0, src.len = mg_.tokens().size();
-    const size_t snap_len = mg_.has_state() ? mg_.snap_tokens().size() : 0;
-    if (snap_len > src.len && prefix_of(mg_.snap_tokens(), prompt) &&
-        usable(snap_len, !snap_logits_[mg_.slot()].empty(), prompt))
+    if (!backend_.tokens().empty() && strict_prefix_of(backend_.tokens(), prompt))
+        src.pick = 0, src.len = backend_.tokens().size();
+    const size_t snap_len = backend_.has_state() ? backend_.snap_tokens().size() : 0;
+    if (snap_len > src.len && prefix_of(backend_.snap_tokens(), prompt) &&
+        usable(snap_len, !snap_logits_[backend_.slot()].empty(), prompt))
         src.pick = 1, src.len = snap_len;
     for (size_t i = 0; i < stash_.size(); i++)
         if (stash_[i].snap.tokens.size() > src.len && prefix_of(stash_[i].snap.tokens, prompt) &&
@@ -126,8 +127,9 @@ Generator::CheckpointPlan Generator::plan_checkpoints(const std::vector<int32_t>
         if (l > lcp && l < t.size()) lcp = l, tail = t.size() - l;
     };
     for (const Stashed& e : stash_) consider(e.snap.tokens);
-    for (int s = 0; s < mg_.seqs(); s++) consider(mg_.snap_tokens_of(s));  // also conversations in other slots
-    constexpr size_t margin = 16;  // tokens at the seam can be merged differently
+    for (int s = 0; s < backend_.seqs(); s++)
+        consider(backend_.snap_tokens_of(s));  // also conversations in other slots
+    constexpr size_t margin = 16;              // tokens at the seam can be merged differently
     CheckpointPlan plan;
     // From 1,024 lost tokens (~0.8 s) a new checkpoint pays off (stashing takes ~60-180 ms); so it moves along
     if (slots_ >= 2 && lcp >= best_len + 1024 && tail <= 8192 && prompt.size() > tail + margin)
@@ -170,16 +172,16 @@ size_t Generator::restore_source(const Source& src, PrefillInfo& info) {
         fprintf(stderr, "Restore failed: %s; the prompt is computed from the start\n", e.what());
         keep_ = 0;
         info.slot = -1;
-        mg_.reset();  // the stalled copy has ended (CopyStalled is thrown only then), so this cannot hang on it
+        backend_.reset();  // the stalled copy has ended (CopyStalled is thrown only then), so this cannot hang on it
         return 0;
     }
 }
 
 size_t Generator::restore_chosen(const Source& src, PrefillInfo& info) {
-    if (src.pick == 0) return mg_.tokens().size();
+    if (src.pick == 0) return backend_.tokens().size();
     if (src.pick == 1) {
-        mg_.load_state();  // end of the previous prompt
-        return mg_.tokens().size();
+        backend_.load_state();  // end of the previous prompt
+        return backend_.tokens().size();
     }
     const auto ts = Clock::now();
     if (src.pick == 2) {
@@ -190,19 +192,19 @@ size_t Generator::restore_chosen(const Source& src, PrefillInfo& info) {
         stash_current();
         const Stashed& got =
             *std::find_if(stash_.begin(), stash_.end(), [&](const Stashed& s) { return s.used == keep_; });
-        mg_.unstash(got.snap);
+        backend_.unstash(got.snap);
         snap_logits() = got.logits;
         keep_ = 0;
         trim_stash();
         info.slot = 1;
         info.swap_ms = ms_since(ts);
-        return mg_.tokens().size();
+        return backend_.tokens().size();
     }
     stash_current();
     trim_stash();
     info.swap_ms = ms_since(ts);
     info.slot = -1;
-    if (mg_.pos() > 0 || mg_.has_state()) mg_.reset();
+    if (backend_.pos() > 0 || backend_.has_state()) backend_.reset();
     return 0;
 }
 
@@ -221,7 +223,7 @@ size_t Generator::last_message_start(const std::vector<int32_t>& prompt, size_t 
 size_t Generator::checkpoint_at(const std::vector<int32_t>& prompt, size_t from, size_t at, bool tail,
                                 PrefillInfo& info) {
     run_prompt(prompt.data() + from, at - from, false);
-    mg_.save_state();
+    backend_.save_state();
     snap_logits().clear();
     const auto ts = Clock::now();
     stash_current(true, tail);
@@ -258,7 +260,7 @@ PrefillInfo Generator::prefill(const std::vector<int32_t>& prompt) {
     if ((int64_t)prompt.size() >= max_ctx_)
         throw std::runtime_error(std::format("prompt of {} tokens, context {}", prompt.size(), max_ctx_));
     if (prompt.empty()) throw std::runtime_error("empty prompt");
-    if (pending_ && dfl_) mg_.draft(pending_, nullptr, 0), pending_ = 0;
+    if (pending_ && dfl_) backend_.draft(pending_, nullptr, 0), pending_ = 0;
     auto secs = [&] { return std::chrono::duration<double>(Clock::now() - t0).count(); };
     Source src = find_source(prompt);
     const CheckpointPlan plan = plan_checkpoints(prompt, src.len);
@@ -277,7 +279,7 @@ PrefillInfo Generator::prefill(const std::vector<int32_t>& prompt) {
     const size_t computed = prompt.size() - from;
     const size_t written = write_checkpoints(prompt, from, plan, info);
     run_prompt(prompt.data() + written, prompt.size() - written, true, after_ckpt || written > from);
-    mg_.save_state();
+    backend_.save_state();
     snap_logits() = last_logits_;
     info.computed = computed;
     info.seconds = secs();

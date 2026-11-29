@@ -1,7 +1,7 @@
 // Megakernel experiment: all matvecs of one token (real weights, 10 experts per layer) in three ways: one kernel
 // per matvec, one kernel per phase, one persistent kernel for everything (own barrier with a time limit). Small
 // steps (norms, DeltaNet, attention) are missing; the phases follow the dependencies of the real forward pass.
-// Usage: tona-gpu-chain MODEL.gguf [--reps N] [--runs N] [--q8]
+// Usage: tona-hip-chain MODEL.gguf [--reps N] [--runs N] [--q8]
 //   --q8: int8 path for all formats that have it (x quantized once, all tasks read it)
 #include <hip/hip_runtime.h>
 
@@ -255,7 +255,7 @@ void run(const char* model_path, const Options& o) {
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        fprintf(stderr, "Usage: tona-gpu-chain MODEL.gguf [--reps N] [--runs N] [--q8]\n");
+        fprintf(stderr, "Usage: tona-hip-chain MODEL.gguf [--reps N] [--runs N] [--q8]\n");
         return 2;
     }
     try {

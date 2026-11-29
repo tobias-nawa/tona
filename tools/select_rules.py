@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass, field
 
 GOLDEN_BINARIES = {
-    "tona-gpu-gen": ["gpu", "cpu plan", "prefill", "prefill dflash"],
+    "tona-hip-gen": ["gpu", "cpu plan", "prefill", "prefill dflash"],
     "tona-server": ["server"],
 }
 ALL_GOLDENS = ["gpu", "cpu plan", "prefill", "prefill dflash", "server"]

@@ -8,7 +8,7 @@ and not `0`. Measurement switches and test hooks are listed at the end ([Diagnos
 
 | Variable | Type | Default | Meaning |
 |---|---|---|---|
-| `TONA_BACKEND` | text | `auto` | Backend to create (`hip-gfx1200`, ...); `auto` takes the first that accepts the machine; `--backend` wins; an unknown name stops the start and lists candidates. |
+| `TONA_BACKEND` | text | `auto` | Backend to create (`hip-gfx1200`, ...); `auto` takes the best tier for the model among those that accept the machine, then `engine/backend/auto_order.txt`; `--backend` wins; an unknown name stops the start and lists candidates. |
 | `TONA_METAL_SOURCES` | text | unset | Metal, development: kernel source directory (`engine/backend/metal/kernels`) compiled at start instead of `tona.metallib`. |
 | `TONA_DETERMINISTIC` | flag | off | Every batch width computes bit-identically (passes up to 4 tokens, no wide kernel). |
 | `TONA_RAM_GB` | number | unset | RAM the engine may hold (pinned experts, KV in RAM, conversation buffers); unset: unlimited. |
@@ -166,7 +166,7 @@ Single-kernel path (`engine/gpu/matvec.hip`, `forward*.hip`), not the megakernel
 
 | Variable | Type | Default | Meaning |
 |---|---|---|---|
-| `OMP_NUM_THREADS` | text (OpenMP) | physical cores | Threads of every OpenMP team. `tona-server` and `tona-gpu-gen` set it at start (6 on the 9600X, 16 on the 9950X) via the one-time restart below (`backend/runtime_env.h`); your value stays. Not set on macOS. |
+| `OMP_NUM_THREADS` | text (OpenMP) | physical cores | Threads of every OpenMP team. `tona-server` and `tona-hip-gen` set it at start (6 on the 9600X, 16 on the 9950X) via the one-time restart below (`backend/runtime_env.h`); your value stays. Not set on macOS. |
 | `OMP_WAIT_POLICY` | text (OpenMP) | `passive` | Set by the same restart if neither this nor `GOMP_SPINCOUNT` is set; waiting threads sleep, so a pre-empted team member gets its slice (decode at 130K with 8 busy threads 62 instead of 38 tok/s). `active`: old behavior. |
 | `HSA_USERPTR_FOR_PAGED_MEM` | text (ROCm) | `0` | Set to `0` by the same restart if unset: `hipHostMalloc` memory becomes a kernel GTT buffer that page migration cannot invalidate, so the driver stops evicting queues under page-cache pressure ([measurement](../../research/measurements/2026-11-01-slow-decode.md)). The GTT is half the RAM (`mem_info_gtt_total`): pins are capped to what is left (log `host memory: pinned experts limited ...`); if the fixed buffers alone do not fit, the start fails naming this variable. `1`: userptr. The start log says `host memory: GTT` or `userptr`. |
 
@@ -299,9 +299,9 @@ Metal probes:
 
 - `TONA_METAL_PROFILE`: GPU time per part of a pass (slows passes; never for speed results). `TONA_METAL_CB_LOG`: per prefill chunk command-buffer count, longest (must stay under 0.5 s), idle and encode times. `TONA_GPU_GAPS` (N): split GPU idle time between decode command buffers, a line per N passes. `TONA_METAL_PICK_CHECK`: run the host scan too and print mismatches. `TONA_METAL_MVG_SPLIT` (S = 1 to 4): spread expert rows over several threadgroup rows; undecided, 1 and 2 slower. `TONA_METAL_PIN` (`rset`, `mlock`, `mlock-dense`): keep mapped weights resident; no gain under memory pressure. `TONA_METAL_PIN_OWN`: backend buffers in a residency set (wires about 0.17 GB). `TONA_PLE_STATS`: time the n-gram row copy and count major faults.
 
-`tona-gpu-gen` and test tools (statistics on stderr, text on stdout):
+`tona-hip-gen` and test tools (statistics on stderr, text on stdout):
 
 - `TONA_MEGA_F32` (`--mega`): float matvecs. `TONA_GPU_INT8` (`--teacher`): label the run int8. `TONA_DFLASH_CPU`, `TONA_DFLASH_CHECK`, `TONA_DFLASH_FIXED`, `TONA_DFLASH_EMA`, `TONA_DFLASH_CALIB` (`--dflash`): CPU reference drafter, CPU/GPU draft comparison, fixed draft length, moving-average pass times, calibration print. `TONA_PROMPT_NB` (4), `TONA_DRAFT_PROBE`, `TONA_DRAFT_SMALL`: prompt tokens per pass, extra probe draft, small block after non-full acceptance.
 - `--teacher --mega`: `TONA_TEACHER_NB` (1) tokens per pass, `TONA_TEACHER_ACC` accept 1 to 4 in turn, `TONA_TEACHER_TAIL` N tokens teacher-forced through the megakernel, `TONA_TEACHER_SPECIAL` control tokens to ids, `TONA_TEACHER_SPLIT` head checkpoint at a token, `TONA_TEACHER_CUTS` prefill cut points (equal logits under `TONA_DETERMINISTIC=1`), `TONA_TEACHER_NLL` file of "position -log p" (`scripts/nll-pair.py`; `--check N` compares the CPU reference), `TONA_TEACHER_DUMP` -log p and logits per tail token (about 1 MB each), `TONA_TEACHER_REF` compare with such a dump (`TONA_TEACHER_OUT` per-token lines for `scripts/nll-compare.py`).
 - `--batch-bench`: `TONA_BENCH_NB` (0: widths 1 to 4). `--batch-check`: `TONA_BATCH_NB` (4), `TONA_BATCH_REF_NB` (1). `--multi-check`: `TONA_MULTI_NB` (2), `TONA_MULTI_B` second-conversation file, `TONA_MULTI_DUMP`, `TONA_MULTI_HALF` (f16 rows, bitwise comparison meaningless), `TONA_MULTI_SWAPS` (2).
-- `TONA_CHECK_T` (150): `tona-gemm-check` tokens per expert. `TONA_HC_NC` (64), `TONA_HC_MULT` (1), `TONA_PROBE_BLOCKS_PER_CU` (2): `tona-wide-probe` settings. `tona-expert-check` sets `TONA_Q8_LANES=8` for itself.
+- `TONA_CHECK_T` (150): `tona-hip-gemm-check` tokens per expert. `TONA_HC_NC` (64), `TONA_HC_MULT` (1), `TONA_PROBE_BLOCKS_PER_CU` (2): `tona-hip-wide-probe` settings. `tona-hip-expert-check` sets `TONA_Q8_LANES=8` for itself.

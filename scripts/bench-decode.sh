@@ -2,7 +2,7 @@
 # Decode measurement of the engine: three prompts (code, code, explanation), RUNS runs each, speculation with the
 # DFlash2 drafter, everything automatic (slots from VRAM, pinned experts from RAM, profile if present).
 # Usage: scripts/bench-decode.sh [runs, default 3] [more environment variables, e.g. TONA_PLAN=cpu]
-# Environment: TONA_BUILD = build directory holding tona-gpu-gen (default work/build/engine), so before/after runs can
+# Environment: TONA_BUILD = build directory holding tona-hip-gen (default work/build/engine), so before/after runs can
 # compare two builds without copying the script.
 # Output: per prompt the median and range of tok/s (decode), plus hits and the breakdown of misses.
 set -euo pipefail
@@ -11,7 +11,7 @@ RUNS=${1:-3}
 shift || true
 M=work/models/coder-iq1_m/Qwen3.8-Flash-Next-GSQ-RCO-IQ1_M-00001-of-00002.gguf
 D=work/models/draft/dflash-Qwen3.8-Flash-Next-Q8_0.gguf
-BIN=${TONA_BUILD:-work/build/engine}/tona-gpu-gen
+BIN=${TONA_BUILD:-work/build/engine}/tona-hip-gen
 PROFILE=$PWD/work/profile/experts-coder.bin
 OUT=$({ mkdir -p work/tmp; mktemp -d work/tmp/bench-decode.XXXXXX; })
 # Memory limit: the process plus pinned experts; the rest of the RAM stays with the system
@@ -33,7 +33,7 @@ for name in csv rust explain; do
             env TONA_MEGA_INFO=1 TONA_EXPERT_PROFILE="$PROFILE" "$@" \
             "$BIN" "$M" "${P[$name]}" -n 200 --mega --dflash "$D" >"$OUT/$name-$i.txt" 2>"$log" || {
             echo "$name run $i: failed, see $log"; tail -3 "$log"; continue; }
-        # log text of tona-gpu-gen: engine/tools/tona_gpu_gen_spec_report.cpp
+        # log text of tona-hip-gen: engine/tools/tona_gpu_gen_spec_report.cpp
         values+=("$(grep -oP 'per pass, \K[0-9.]+(?= tok/s)' "$log" | tail -1)")
     done
     last=$OUT/$name-$RUNS.log

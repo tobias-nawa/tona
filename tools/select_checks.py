@@ -76,9 +76,9 @@ def cmake_verdict(path: str, differing: list[str] | None) -> Verdict:
     why = (
         "build commands of " + ", ".join(differing) if differing else "build commands of the golden binaries unchanged"
     )
-    cls = "C5" if "tona-gpu-gen" in differing else ("C3" if differing else "C1")
+    cls = "C5" if "tona-hip-gen" in differing else ("C3" if differing else "C1")
     # unit_all: a changed CMake file may add or change any test
-    return Verdict(path, why, cls=cls, goldens=goldens, unit_all=True, compute="tona-gpu-gen" in differing)
+    return Verdict(path, why, cls=cls, goldens=goldens, unit_all=True, compute="tona-hip-gen" in differing)
 
 
 def engine_verdict(path: str, status: str, graph: Graph) -> Verdict:

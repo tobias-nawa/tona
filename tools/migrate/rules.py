@@ -36,6 +36,7 @@ class Layout:
     skip: list[str]
     instruction_files: list[str]
     cmake_vars: dict[str, str]
+    programs: dict[str, str] = field(default_factory=dict)
     stage: int = 99
     cuda_split: bool = False
     fallback_hits: set[str] = field(default_factory=set)
@@ -77,6 +78,13 @@ class Layout:
         """A reference to a directory that only exists in the old layout."""
         return re.compile(r"(?<![\w-])engine/(?:" + "|".join(sorted(self.old_roots)) + ")/")
 
+    def rename_programs(self, text: str) -> str:
+        """Old program names (`[programs]`) replaced by the new ones, as whole words."""
+        if not self.programs:
+            return text
+        names = "|".join(re.escape(n) for n in sorted(self.programs, key=len, reverse=True))
+        return re.sub(rf"(?<![\w-])({names})(?![\w-])", lambda m: self.programs[m.group(1)], text)
+
     def unmapped(self, path: str) -> bool:
         """A file below engine/ that no rule covers and whose top directory is not part of the target layout."""
         parts = path.split("/")
@@ -110,6 +118,7 @@ def load(path: Path = DEFAULT_LAYOUT, stage: int = 99, cuda_split: bool = False)
         instruction_files=data["instruction_files"],
         dir_rules=data.get("dir", []),
         cmake_vars=data["cmake_vars"],
+        programs=data.get("programs", {}),
         stage=stage,
         cuda_split=cuda_split,
     )

@@ -77,8 +77,8 @@ Bolt has at most 496 experts per layer (240 in the smallest), pruned unevenly. S
 ### 3.2 Registry
 
 `backend::registry::Entry` has `name`, `probe`, `archs` (`ArchSupport{arch, QuantSet types, Tier}`) and `create(const ModelBase&, ..)`.
-`pick(name)` takes the model: "auto" chooses the first backend whose probe passes and lists `model.arch()`, otherwise the error names
-every backend and why. Before `create` the registry compares `model.weight_types()` with `ArchSupport::types` and names the first
+`pick(name)` takes the model: "auto" chooses, of the backends whose probe passes and which list `model.arch()`, the one with the best
+tier, then the first in `engine/backend/auto_order.txt`; otherwise the error names every backend and why. Before `create` the registry compares `model.weight_types()` with `ArchSupport::types` and names the first
 tensor without a kernel. The downcast lives in each architecture's factory, never in pass code. `add()` still accepts the old Metal
 shape (Coder only). The matrix is printed by `tona-server --list-backends`; tiers: [backends/README.md](../backends/README.md#tiers).
 

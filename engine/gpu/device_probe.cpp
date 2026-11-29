@@ -1,0 +1,58 @@
+#include "gpu/device_probe.h"
+
+#include <unistd.h>
+
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <sstream>
+#include <system_error>
+
+#include "gpu/cu_mask.h"
+
+#ifndef TONA_HIP_TARGETS
+#define TONA_HIP_TARGETS ""
+#endif
+
+namespace tona::gpu {
+
+std::string kfd_gfx_target(std::string_view properties) {
+    const long long v = kfd_property(properties, "gfx_target_version");
+    if (v <= 0) return "";
+    return std::format("gfx{}{:x}{:x}", v / 10000, (v / 100) % 100, v % 100);
+}
+
+bool has_gfx_target(const std::string& nodes, const std::vector<std::string>& targets, std::string& why) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    std::string found;
+    for (const auto& e : fs::directory_iterator(nodes, ec)) {
+        std::ifstream in(e.path() / "properties");
+        std::stringstream text;
+        text << in.rdbuf();
+        const std::string gfx = kfd_gfx_target(text.str());
+        if (gfx.empty()) continue;
+        for (const std::string& t : targets)
+            if (t == gfx) return true;
+        found += (found.empty() ? "" : ", ") + gfx;
+    }
+    std::string built;
+    for (const std::string& t : targets) built += (built.empty() ? "" : ", ") + t;
+    why = found.empty() ? "no GPU in the KFD topology"
+                        : std::format("GPU {} has no code in this build (built for {})", found, built);
+    return false;
+}
+
+bool hip_device_present(std::string& why) {
+    if (access("/dev/kfd", R_OK | W_OK) != 0) {
+        why = "no access to /dev/kfd (AMD kernel driver)";
+        return false;
+    }
+    std::vector<std::string> targets;
+    std::stringstream list(TONA_HIP_TARGETS);
+    for (std::string t; std::getline(list, t, ',');)
+        if (!t.empty()) targets.push_back(t);
+    return has_gfx_target("/sys/class/kfd/kfd/topology/nodes", targets, why);
+}
+
+}  // namespace tona::gpu

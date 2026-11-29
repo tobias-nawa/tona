@@ -116,7 +116,7 @@ experts as slots; the CPU computes missing experts with AVX-512; PCIe 5.0 x16 mo
 1. 16 GB RAM: run `scripts/bench-set.py` under `systemd-run -p MemoryMax=12G` with `TONA_RAM_GB=12` and no pinning
    (`TONA_PIN_GB`, [environment.md](../use/environment.md)), page cache cleared before each run, three rounds, plan first
    (docs/contribute/measurement.md). Fill the 16 GB row.
-2. gfx1201: build with the second target only after `rocminfo` shows it; run `tona-gpu-gen --check`
+2. gfx1201: build with the second target only after `rocminfo` shows it; run `tona-hip-gen --check`
    ([backends/README.md](../backends/README.md#checks)), then the bench set.
 3. NVIDIA / RDNA3: start from [backends/README.md](../backends/README.md); measure the micro-benchmarks of
    `research/measurements/2026-10-22-micro.md` on your card (bandwidth, WMMA throughput, grid sync) and write the table

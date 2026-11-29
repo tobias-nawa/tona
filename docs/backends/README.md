@@ -26,12 +26,14 @@ backends: `engine/backend/<name>/`, one library each.
 
 One binary, backend chosen at start.
 
-- **Registry** (`engine/backend/registry.h`): `main` registers every linked backend explicitly, in the order `auto` tries
-  them. `tona-server --backend NAME|auto` (or `TONA_BACKEND`); each backend has a probe saying whether the machine can
-  run it and why not. Options: `backend::CreateOptions` (`engine/backend/options.h`).
+- **Registry** (`engine/backend/registry.h`): `main` calls `register_builtin()`, which CMake generates from the backends
+  the build links (`engine/backend/register_all.cpp.in`); each backend registers its own entry. `tona-server --backend
+  NAME|auto` (or `TONA_BACKEND`); each backend has a probe saying whether the machine can run it and why not (HIP: access
+  to `/dev/kfd` and a GPU of the build's targets in the KFD topology). Options: `backend::CreateOptions` (`engine/backend/options.h`).
 - **Architectures and weight types:** an entry declares its architectures, per architecture the ggml weight types it has
-  kernels for, and its tier (`ArchSupport`). `auto` takes the first backend whose probe passes and which lists the
-  architecture. Before `create` the registry names the first tensor without a kernel ("blk.1.ffn_up_exps.weight is
+  kernels for, and its tier (`ArchSupport`). `auto` takes, of the backends whose probe passes and which list the
+  architecture, the one with the best tier for it, then the first in `engine/backend/auto_order.txt`; the registration
+  order never decides. Before `create` the registry names the first tensor without a kernel ("blk.1.ffn_up_exps.weight is
   IQ2_XXS; hip-gfx1200 has no kernel for it for nemotron_h_moe"); embedding tables are not checked. `tona-server
   --list-backends` prints the matrix. A new quant type is declared in the same change as its kernel.
 - **Linked statically:** `hip-gfx1200` on Linux (ROCm toolchain), `metal` on macOS (`-DTONA_BACKEND_METAL=ON`). `dlopen`
@@ -84,8 +86,8 @@ conversation). Without it a backend may round wide passes differently; quality i
 
 ## Checks
 
-1. **Correctness:** `tona-gpu-gen MODEL.gguf "PROMPT" --check N` compares the first N steps' logits with `cpu/ref_*.cpp`.
-2. **Quality over long texts:** `tona-gpu-gen --multi-check` with `TONA_MULTI_DUMP=FILE`, 10,000 tokens each of code and
+1. **Correctness:** `tona-hip-gen MODEL.gguf "PROMPT" --check N` compares the first N steps' logits with `cpu/ref_*.cpp`.
+2. **Quality over long texts:** `tona-hip-gen --multi-check` with `TONA_MULTI_DUMP=FILE`, 10,000 tokens each of code and
    shell, then `scripts/nll-compare.py REFERENCE.txt VARIANT.txt` (method `research/measurements/2026-10-26-oea.md`;
    for long-context changes also the teacher-forced tail at 32K, `2026-10-29-indexcache.md`). Report KL and top-1.
    Rule on the 95 % interval of the mean Δ(-log p), per text:
@@ -101,8 +103,8 @@ conversation). Without it a backend may round wide passes differently; quality i
 5. **Reference unchanged:** `bench-set` on the reference before and after any shared change: same tokens, speed within
    spread.
 
-`tona-server` and `tona-check` (any backend against `cpu/ref_*.cpp`) select through the registry; `tona-gpu-gen` knows
-only the reference.
+`tona-server`, `tona-gen` (greedy generation) and `tona-check` (any backend against `cpu/ref_*.cpp`) select through the
+registry; `tona-hip-gen` and the other `tona-hip-*` tools run the HIP backend only.
 
 ## Tiers
 

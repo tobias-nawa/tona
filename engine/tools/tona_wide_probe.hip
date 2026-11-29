@@ -2,7 +2,7 @@
 // (row_q8, x in LDS, 32 blocks x 16 waves like k_mega) against f16 WMMA with unpacking in LDS (gemm_q of the
 // prefill) and the k_wide candidate. Per format the tensors with row length d are joined into one matrix up to
 // --cap MB (above the Infinity Cache).
-// Usage: tona-wide-probe MODEL.gguf [--types 14,12] [--cap 256] [--runs 20] [--hc | --exps [--phase N]]
+// Usage: tona-hip-wide-probe MODEL.gguf [--types 14,12] [--cap 256] [--runs 20] [--hc | --exps [--phase N]]
 //   --hc: hyper-connection matvecs in Q8_0, 320 x 10240 and 10240 x 320, random weights in 64 copies in turn (cold
 //     as in a pass), 32 blocks x 16 waves, nb = 1 and 4, us per step (including ~2 us kernel launch)
 //   --tile: Q6_K layer matrices in GGUF order against TONA_Q6_K_T (tile order), row kernel and k_wide, W = 1..8,
@@ -444,7 +444,7 @@ namespace {
 
 int run(int argc, char** argv) {
     if (argc < 2) {
-        fprintf(stderr, "Usage: tona-wide-probe MODEL.gguf [--types 14,12] [--cap 256] [--runs 20]\n");
+        fprintf(stderr, "Usage: tona-hip-wide-probe MODEL.gguf [--types 14,12] [--cap 256] [--runs 20]\n");
         return 2;
     }
     const Options o = parse_options(argc, argv);

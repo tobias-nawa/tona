@@ -31,6 +31,19 @@ instruction_files = [
     "docs/contribute/optimize-for-your-hardware.md", "CONTRIBUTING.md", "SECURITY.md",
 ]
 
+# Programs renamed with the layout (D10): HIP-only tools carry the backend in their name. Every text the script rewrites
+# gets the new name; a name inside a longer word is left alone.
+[programs]
+tona-gpu-gen = "tona-hip-gen"
+tona-gpu-chain = "tona-hip-chain"
+tona-gpu-matvec = "tona-hip-matvec"
+tona-bolt-layers = "tona-hip-layers"
+tona-bolt-bench = "tona-hip-bench"
+tona-expert-check = "tona-hip-expert-check"
+tona-gemm-check = "tona-hip-gemm-check"
+tona-gemm-q-bench = "tona-hip-gemm-q-bench"
+tona-wide-probe = "tona-hip-wide-probe"
+
 # CMake variables that stand for a directory (path of the directory, repository relative).
 [cmake_vars]
 PROJECT_SOURCE_DIR = "engine"
@@ -266,7 +279,7 @@ to = 'engine/cpu/'
 # core/: backend-neutral runtime
 
 [[rule]]
-from = 'engine/backend/(budget|ram_governor|vram_governor|va_ledger|priority|kv_dynamic|slot_patch|snap_layout)\.h'
+from = 'engine/backend/(budget|ram_governor|vram_governor|va_ledger|priority|kv_dynamic|kv_pool|slot_patch|snap_layout)\.h'
 to = 'engine/core/memory/\1.h'
 
 [[rule]]
@@ -295,7 +308,11 @@ to = 'engine/backends/metal/'
 # core/ fallback for the rest of engine/backend/ (backend.h, options.h, registry.*, host_logits.h, host_trace.h, ...)
 
 [[rule]]
-from = 'engine/backend/(builtin\.h)'
+from = 'engine/backend/(image_rows\.h)'
+to = 'engine/core/\1'
+
+[[rule]]
+from = 'engine/backend/(builtin\.h|register_all\.cpp\.in|auto_order\.txt)'
 to = 'engine/backends/\1'
 
 [[rule]]
@@ -335,9 +352,14 @@ to = 'engine/backends/hip/models/nemotron_h/\1'
 from = 'engine/gpu/(\w*inkling\w*\.(?:h|cpp|hip))'
 to = 'engine/backends/hip/models/inkling/\1'
 
+# the registry entry of the backend
+[[rule]]
+from = 'engine/gpu/(register\.(?:h|cpp))'
+to = 'engine/backends/hip/\1'
+
 # platform probes
 [[rule]]
-from = 'engine/gpu/((?:kfd_smi|pcie_link|gtt|gtt_budget|cu_mask|clock_hold|trace_path|guarded_copy)\.(?:h|cpp))'
+from = 'engine/gpu/((?:kfd_smi|pcie_link|gtt|gtt_budget|cu_mask|clock_hold|trace_path|guarded_copy|device_probe)\.(?:h|cpp))'
 to = 'engine/backends/hip/platform/\1'
 
 # device code: kernels (model-neutral)
@@ -402,11 +424,42 @@ from = 'engine/server/'
 to = 'engine/server/'
 
 # ---------------------------------------------------------------------------------------------------------------------
+# client/: split by role so no directory passes 60 files (D6)
+
+[[rule]]
+from = 'engine/client/(agent\w*\.(?:h|cpp))'
+to = 'engine/client/agents/\1'
+
+[[rule]]
+from = 'engine/client/((?:commands\w*|manage_cmd|service_cmd|update_cmd|doctor)\.(?:h|cpp))'
+to = 'engine/client/commands/\1'
+
+[[rule]]
+from = 'engine/client/((?:view\w*|server_view|screen|term|ui|keys\w*|format|text|languages)\.(?:h|cpp)|texts_\w+\.inc)'
+to = 'engine/client/views/\1'
+
+# ---------------------------------------------------------------------------------------------------------------------
 # apps/: program mains; HIP-only probes move to the backend
 
 [[rule]]
-from = 'engine/tools/(tona_hip_check\.h|tona_wide_probe\w*|tona_\w+\.hip)'
+from = 'engine/tools/tona_gpu_gen(\w*)\.(cpp|h)'
+to = 'engine/backends/hip/tools/tona_hip_gen\1.\2'
+
+[[rule]]
+from = 'engine/tools/tona_bolt_(bench|layers)\.cpp'
+to = 'engine/backends/hip/tools/tona_hip_\1.cpp'
+
+[[rule]]
+from = 'engine/tools/tona_gpu_(chain|matvec)\.hip'
+to = 'engine/backends/hip/tools/tona_hip_\1.hip'
+
+[[rule]]
+from = 'engine/tools/(tona_hip_check\.h|tona_wide_probe\w*\.(?:h|hip)|tona_prompt_list\.(?:h|cpp)|tona_\w+\.hip)'
 to = 'engine/backends/hip/tools/\1'
+
+[[rule]]
+from = 'engine/tools/(tona_args\.h)'
+to = 'engine/base/\1'
 
 [[rule]]
 kind = "prefix"
@@ -456,12 +509,33 @@ from = 'engine/tests/(test_offer\.cpp)'
 to = 'engine/offer/tests/\1'
 
 [[rule]]
-from = 'engine/tests/((?:test_(?:api_\w+|chat|chat_\w+|checkpoint_file|drafter_options|hold_policy|http_util|job|preempt|pyjson|request_guard|request_options|run_split|sampling|suffix_index)|preempt_fixture)\.\w+|chat_vs_jinja\.py)'
+from = 'engine/tests/((?:test_(?:api_\w+|chat|chat_\w+|checkpoint_file|drafter_options|hold_policy|http_util|job|kv_pool|preempt|pyjson|request_guard|request_options|run_split|sampling|suffix_index)|preempt_fixture)\.\w+|chat_vs_jinja\.py)'
 to = 'engine/server/tests/\1'
 
 [[rule]]
-from = 'engine/tests/(test_(?:suffix|draft_calib)\.cpp)'
+from = 'engine/tests/(test_(?:suffix|draft_calib|cycle_gate)\.cpp)'
 to = 'engine/core/spec/tests/\1'
+
+# branches: vision (D12), Kolibri
+[[rule]]
+from = 'engine/tests/(test_vision_(?:decode|preprocess)\.cpp)'
+to = 'engine/media/image/tests/\1'
+
+[[rule]]
+from = 'engine/tests/(test_vision_(?:encoder|mmproj|tokens)\.cpp)'
+to = 'engine/models/qwen35moe/vision/tests/\1'
+
+[[rule]]
+from = 'engine/tests/(test_image_rows\.cpp)'
+to = 'engine/core/tests/\1'
+
+[[rule]]
+from = 'engine/tests/(kolibri\w*\.py)'
+to = 'engine/models/kolibri/tests/\1'
+
+[[rule]]
+from = 'engine/tests/(test_nvfp4_round\.cpp)'
+to = 'engine/gguf/tests/\1'
 
 [[rule]]
 from = 'engine/tests/(test_(?:backend_registry|cpu_cost|env_budget|expert_host|expert_layout|expert_route|expert_tiers|kv_dynamic|mtp_scorer|mtp_shared|ram_governor|route_rank|shared_host|slot_patch|vram_governor)\.cpp)'
@@ -500,8 +574,8 @@ from = 'engine/tests/(test_cpu_experts\w*\.cpp)'
 to = 'engine/cpu/tests/\1'
 
 [[rule]]
-from = 'engine/tests/(test_prompt_list\.cpp)'
-to = 'engine/apps/tests/\1'
+from = 'engine/tests/(test_prompt_list\.cpp|test_hip_probe\.cpp)'
+to = 'engine/backends/hip/tests/\1'
 
 [[rule]]
 from = 'engine/tests/(attn_wmma_ref|fattn_\w+|mega_rig|test_gpu_\w+)\.(\w+)'

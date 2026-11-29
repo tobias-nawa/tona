@@ -6,7 +6,7 @@ GitHub applies the last matching line of `.github/CODEOWNERS`. A backend owner w
 (`/engine/backend/foo/ @someone`) would therefore also own the `AGENTS.md` inside it unless a later line takes it back.
 The gate resolves owners the way GitHub does and fails when
 - the file is missing or a line has a pattern but no `@owner`;
-- one of the PROTECTED paths (instruction files, CI and gates, updater and release scripts, the reference backend with
+- one of the PROTECTED paths (instruction files, CI and gates, updater and release scripts, core, the HIP backend with
   the megakernel, the CODEOWNERS file itself) is not owned by the maintainer;
 - a tracked `AGENTS.md`, `CLAUDE.md` or `SKILL.md` anywhere, or a file under `.claude/`, `.agents/`, `.github/`,
   `tools/gates/` is not owned by the maintainer (a new backend folder with an owner line and no AGENTS.md line below it

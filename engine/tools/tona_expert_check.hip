@@ -1,6 +1,6 @@
 // Bit-exactness CPU vs GPU for the experts: per expert format one matrix of a real expert through
 // gpu::matvec_q8 (8 lanes per row like the expert groups in the megakernel) and cpu::matvec_q8; also det::silu and
-// the int8 rounding on both sides. Reports the first deviating place. Usage: tona-expert-check MODEL.gguf
+// the int8 rounding on both sides. Reports the first deviating place. Usage: tona-hip-expert-check MODEL.gguf
 #include <hip/hip_runtime.h>
 
 #include <cstdio>
@@ -119,7 +119,7 @@ int check_expert_type(const tona::TensorInfo& t, std::mt19937& rng, std::normal_
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        fprintf(stderr, "Usage: tona-expert-check MODEL.gguf\n");
+        fprintf(stderr, "Usage: tona-hip-expert-check MODEL.gguf\n");
         return 2;
     }
     setenv("TONA_Q8_LANES", "8", 1);

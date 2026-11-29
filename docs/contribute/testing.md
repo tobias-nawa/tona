@@ -118,7 +118,7 @@ deviations from the median and outside the range is marked "outlier" and cannot 
 ## Determinism of the prefill plans: `scripts/bolt-determinism.sh`
 
 With `TONA_DETERMINISTIC=1` one prompt must give the same logits and tokens in every prefill plan and repeat. The script
-runs `tona-bolt-bench` (Bolt, or Ornith with `BOLT_MODEL`, `BOLT_IDS`, `BOLT_PROFILE`) through the plans, prints the
+runs `tona-hip-bench` (Bolt, or Ornith with `BOLT_MODEL`, `BOLT_IDS`, `BOLT_PROFILE`) through the plans, prints the
 hashes and exits 1 on any difference; needs model and GPU (queue). To find where two plans or builds part, run both with
 `TONA_PF_HASH=1` and compare the `pfhash` lines.
 
@@ -129,7 +129,7 @@ MB, loads in 0.1 s.
 
 ```sh
 python3 tools/get_model.py mini                   # work/models/mini/mini.gguf and mini-mtp.gguf; also mini-ornith, mini-bolt
-tona-gpu-gen work/models/mini/mini.gguf "Write a function" -n 32 --mega --check 4
+tona-hip-gen work/models/mini/mini.gguf "Write a function" -n 32 --mega --check 4
 GOLDEN_MODEL=mini scripts/golden.sh record        # references in work/golden/mini/
 GOLDEN_MODEL=mini scripts/golden.sh compare       # also GOLDEN_PLAN=cpu and GOLDEN_MODE=prefill
 GOLDEN_MODEL=mini scripts/golden-server.sh compare   # both APIs, MTP head of the mini model
@@ -168,7 +168,7 @@ llama.cpp and the CPU reference compare logit by logit (`research/measurements/2
 variant (`--variant a`; `--experts` default 128, 12.4 GB; about a minute). For speed and shape-dependent kernel paths
 before a real file exists, not for quality or expert reuse. On macOS `tona-bench` measures it.
 
-**Forcing expert misses:** `tona-gpu-gen --slots N` (N at least 10) or `TONA_VRAM_GB` limits the slots per layer (10
+**Forcing expert misses:** `tona-hip-gen --slots N` (N at least 10) or `TONA_VRAM_GB` limits the slots per layer (10
 slots: 71 % hits); `TONA_PLAN=cpu` runs pinned experts on the CPU; tokens stay equal. For the server the limit is the
 VRAM in use plus 0.5 MB per slot plus about 3 MB; `TONA_VRAM_LOG=1` prints the slots. Stash and restore need one slot
 (`TONA_SEQS=1`).

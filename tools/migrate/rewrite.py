@@ -33,6 +33,7 @@ class Context:
     unresolved: set[str] = field(default_factory=set)
     flagged: set[str] = field(default_factory=set)
     dirs: set[str] = field(init=False)
+    _dir_homes: dict[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self.dirs = set()
@@ -48,7 +49,26 @@ class Context:
         """New path of an existing file or directory in old coordinates."""
         if old in self.known:
             return self.layout.map_file(old)
-        return self.layout.map_dir(old)
+        return self.dir_target(old)
+
+    def dir_target(self, old: str) -> str:
+        """New path of a directory: where all its files went when they moved together (tests/data/update/ ->
+        update/tests/data/), else the `[[dir]]` table. Trailing slash kept."""
+        base = old.rstrip("/") + "/"
+        if base not in self._dir_homes:
+            self._dir_homes[base] = self._dir_home(base)
+        home = self._dir_homes[base]
+        return home if old.endswith("/") else home.rstrip("/")
+
+    def _dir_home(self, base: str) -> str:
+        homes = set()
+        for path in self.known:
+            if path.startswith(base):
+                new, rest = self.layout.map_file(path), path[len(base) :]
+                homes.add(new[: -len(rest)] if new.endswith("/" + rest) else None)
+        if len(homes) == 1 and None not in homes:
+            return homes.pop()
+        return self.layout.map_dir(base)
 
 
 def _norm(path: str) -> str:
@@ -173,7 +193,7 @@ def rewrite_plain(text: str, old_path: str, ctx: Context) -> str:
                 ctx.flagged.add(f"{old_path}: glob {tok}")
             return pre + new_base + tok[len(base) :]
         if tok.endswith("/") or tok in ctx.dirs:
-            new = ctx.layout.map_dir(tok)
+            new = ctx.dir_target(tok)
             if new != tok and (tok.rstrip("/") + "/") in ctx.layout.ambiguous_dirs:
                 ctx.flagged.add(f"{old_path}: directory {tok} has no single target")
             return pre + new
@@ -186,7 +206,7 @@ def rewrite_text(path: str, text: str, ctx: Context) -> str:
     """The new content of the file at `path` (its old coordinates come from the context)."""
     old_path = ctx.old_of(path)
     new_path = ctx.layout.map_file(old_path)
-    suffix = posixpath.splitext(path)[1]
+    suffix = posixpath.splitext(path.removesuffix(".in"))[1]  # a CMake template (x.cpp.in) is code
     name = posixpath.basename(path)
     if suffix in CODE_SUFFIX:
         text = rewrite_includes(text, old_path, new_path, ctx)
@@ -194,4 +214,4 @@ def rewrite_text(path: str, text: str, ctx: Context) -> str:
         text = rewrite_cmake(text, old_path, new_path, ctx)
     if suffix == ".md":
         text = rewrite_markdown(text, old_path, new_path, ctx)
-    return rewrite_plain(text, old_path, ctx)
+    return ctx.layout.rename_programs(rewrite_plain(text, old_path, ctx))

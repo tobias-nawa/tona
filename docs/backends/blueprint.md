@@ -56,7 +56,7 @@ Estimates follow [docs/hardware/README.md](../hardware/README.md#how-the-files-e
 1. `tona-check MODEL.gguf "PROMPT" -n N --backend NAME` against `cpu/ref_*.cpp` (f32): top-1 and logit deviation per step.
 2. `TONA_DETERMINISTIC=1`: every pass width 1 to `BMAX` gives bit-identical logits for a token alone, in a speculative pass and next
    to another slot ([Bit-identity](#bit-identity-and-quality)).
-3. `tona-gpu-gen --multi-check` with `TONA_MULTI_DUMP` and `scripts/nll-compare.py`: upper end of the 95 % interval of the mean
+3. `tona-hip-gen --multi-check` with `TONA_MULTI_DUMP` and `scripts/nll-compare.py`: upper end of the 95 % interval of the mean
    Δ-NLL below 0.01 nats.
 4. Speed: decode at least 70 % of the bandwidth bound of the pass; if lower, say what limits it with a measurement.
 
@@ -76,8 +76,9 @@ docs/hardware/<class>.md                   updated in the same pull request
 
 - **Build option default OFF.** Without it the engine builds and runs as before; CI builds without it.
 - **Selection through the registry** (`engine/backend/registry.h`, `--backend NAME|auto`, `TONA_BACKEND`): each backend registers a
-  name, probe and factory explicitly from `main` (no static initializers). `auto` takes the first backend whose probe passes and
-  lists every candidate with its reason otherwise. The reference stays statically linked and bit-identical.
+  name, probe and factory through the generated `register_builtin()` called from `main` (no static initializers). `auto` takes
+  the usable backend with the best tier for the architecture, then the first in `engine/backend/auto_order.txt`, and lists every
+  candidate with its reason otherwise. The reference stays statically linked and bit-identical.
 - **Static linking while a platform has one backend.** Loading with `dlopen` comes with the first binary that carries optional
   backends: one exported C symbol `tona_backend_plugin_v1()` returning `{abi, build_id, registry entry}`, a refused load on any
   `build_id` mismatch, `$ORIGIN/../lib/tona/libtona_backend_<name>.so` as search path, no `dlclose`. Whoever builds it also builds

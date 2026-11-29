@@ -1,7 +1,7 @@
 // Checks the prefill building blocks (gpu/gemm): unpacking to f16 against the CPU reference (model/quant) for every
 // format of the model, the GEMM with odd shapes against a sum in double, the GEMM that unpacks in LDS against
 // unpack + f16 GEMM, and the fp8 GEMM against the f16 GEMM. Also measures the unpack throughput.
-// Usage: tona-gemm-check MODEL.gguf
+// Usage: tona-hip-gemm-check MODEL.gguf
 // TONA_CHECK_T: tokens per expert in the unpack-in-LDS check (default 150).
 #include <hip/hip_runtime.h>
 
@@ -302,7 +302,7 @@ int run_checks(const char* model_path) {
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        fprintf(stderr, "Usage: tona-gemm-check MODEL.gguf\n");
+        fprintf(stderr, "Usage: tona-hip-gemm-check MODEL.gguf\n");
         return 2;
     }
     try {

@@ -118,11 +118,11 @@ void load_all(ServerContext& c, const char* model_path) {
     bo.feat_layers = c.dfl ? c.dfl->target_layers() : std::vector<int64_t>{};
     bo.drafter = c.dg.get();
     bo.mtp = c.mtp.get();
-    c.mg = tona::backend::registry::create(opt.backend, *c.model, bo);
-    c.gen = std::make_unique<tona::server::Generator>(*c.model, *c.mg, c.dfl.get(), *c.tok, *c.chat);
+    c.backend = tona::backend::registry::create(opt.backend, *c.model, bo);
+    c.gen = std::make_unique<tona::server::Generator>(*c.model, *c.backend, c.dfl.get(), *c.tok, *c.chat);
     c.engine = std::make_unique<tona::server::Engine>(*c.gen, *c.tok);
     tona::progress::finish();
-    const auto& info = c.mg->info();
+    const auto& info = c.backend->info();
     const double load_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     {
         std::lock_guard lk(c.load_mu);

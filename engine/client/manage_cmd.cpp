@@ -4,6 +4,7 @@
 #include <ostream>
 
 #include "core/autostart.h"
+#include "core/hw.h"
 #include "core/module.h"
 #include "core/shell_path.h"
 #include "core/sys.h"
@@ -125,11 +126,9 @@ std::string version_of_exe(const std::string& exe) {
 }
 
 std::string version_line(const std::string& exe) {
-#ifdef __APPLE__
-    const std::string backend = install::metal_apple_module().name();
-#else
-    const std::string backend = install::hip_gfx1200_module().name();
-#endif
+    // the backend module of this machine's GPU, as the setup picks it; "." because only the drive needs the checkout
+    const install::Module* m = install::find_module(install::detect("."));
+    const std::string backend = m ? m->name() : "no supported GPU";
     return "tona " + version_of_exe(exe) + " " + std::string(update::kPlatform) + " " + backend + "\n";
 }
 
