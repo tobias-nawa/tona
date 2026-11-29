@@ -64,7 +64,7 @@ void respond_plain(Job& job, const Request& q, const Identity& who, const ChatFo
                    httplib::Response& res) {
     const auto parser = fmt.make_parser(q.thinking, q.tools);
     OutputParser& p = *parser;
-    prime(p, q);
+    prime(p, q, &fmt);
     std::string thinking, text;
     json calls = json::array();
     auto take = [&](const std::vector<OutputParser::Event>& ev) {
@@ -140,7 +140,7 @@ void stream_completion(Job& job, const Request& q, const Identity& who, const Ch
     }
     const auto parser = fmt.make_parser(q.thinking, q.tools);
     OutputParser& p = *parser;
-    prime(p, q);
+    prime(p, q, &fmt);
     drain(
         job,
         [&](const std::string& s) {

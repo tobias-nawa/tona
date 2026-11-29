@@ -125,6 +125,8 @@ class Generator {
 public:
     // dfl: DFlash2 drafter; nullptr: drafts come from the MTP head in mg
     Generator(const ModelBase& m, backend::Backend& mg, ref::DFlash* dfl, const Tokenizer& tok, const ChatFormat& chat);
+    // The token that closes a thinking block in this model family (-1: none in the vocabulary)
+    int32_t think_end_token() const { return think_end_; }
 
     // Compute the prompt to the end; afterwards the logits of the last token are ready
     PrefillInfo prefill(const std::vector<int32_t>& prompt);
@@ -317,7 +319,7 @@ private:
     std::function<void()> yield_;
     std::function<bool()> abort_;  // warm-up only: true ends the computation at the next slice boundary
     // The 4-byte and 1-byte members last, so the class has no padding between members (clang-analyzer Padding)
-    int32_t think_end_ = -1;  // </think>
+    int32_t think_end_ = -1;  // the format's think_end() as a token
     int pending_ = 0;         // tokens of the last pass the drafter has not been fed yet
     // Slots including the running one (TONA_PROMPT_SLOTS; 1: only the running one). 4 were too few: 6 conversations in
     // turn took 97 s instead of 4.7 s of prefill (research/measurements/2026-10-26-conversations-16.md)

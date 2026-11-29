@@ -134,4 +134,8 @@ std::unique_ptr<OutputParser> InklingFormat::make_parser(bool, const json&) cons
 // The model ends a thinking block with <|end_message|>; no trained sentence that asks it to answer now exists
 std::string InklingFormat::think_close(bool) const { return kEnd; }
 
+std::string InklingFormat::forced_call(const std::string& name) const {
+    return name.empty() ? "<|message_model|>" : "<|message_model|>" + name + "<|content_invoke_tool_json|>";
+}
+
 }  // namespace tona::server

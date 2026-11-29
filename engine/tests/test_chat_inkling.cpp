@@ -96,6 +96,9 @@ void test_constants() {
     EXPECT(fmt().turn_start() == "<|message_user|>");
     EXPECT(fmt().stop_texts().size() == 1 && fmt().stop_texts()[0] == "<|content_model_end_sampling|>");
     EXPECT(fmt().think_close(true) == "<|end_message|>" && fmt().think_end() == "<|end_message|>");
+    // A forced tool_choice starts the call in this family's syntax (the Qwen default is `<tool_call>`)
+    EXPECT(fmt().forced_call("") == "<|message_model|>");
+    EXPECT(fmt().forced_call("read") == "<|message_model|>read<|content_invoke_tool_json|>");
     // No generation prompt: the prompt ends with the last message; thinking off is effort 0
     const std::string off = tona::server::render_chat(fmt(), {{"user", "hi", "", {}}}, json::array(), false);
     EXPECT(off ==

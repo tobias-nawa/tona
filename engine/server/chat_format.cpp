@@ -8,6 +8,10 @@
 
 namespace tona::server {
 
+std::string ChatFormat::forced_call(const std::string& name) const {
+    return name.empty() ? "<tool_call>\n<function=" : "<tool_call>\n<function=" + name + ">\n";
+}
+
 const ChatFormat& chat_format(ChatFamily family) {
     static const Qwen3CoderFormat qwen3;
     static const NemotronFormat nemotron;

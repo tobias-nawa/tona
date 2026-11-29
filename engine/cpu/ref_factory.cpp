@@ -1,6 +1,7 @@
 #include <stdexcept>
 
 #include "cpu/ref.h"
+#include "cpu/ref_inkling2_loop.h"
 #include "cpu/ref_nemotron_h.h"
 #include "cpu/ref_qwen35moe.h"
 #include "cpu/ref_qwen4exp.h"
@@ -16,7 +17,7 @@ std::unique_ptr<Oracle> make_oracle(const ModelBase& m) {
         case ArchId::NemotronHMoe:
             return std::make_unique<NemotronHOracle>(model_as<NemotronHMoeModel>(m));
         case ArchId::Inkling2Loop:
-            throw std::runtime_error("no CPU oracle for inkling2_loop yet");
+            return std::make_unique<Inkling2Oracle>(model_as<Inkling2LoopModel>(m));
     }
     throw std::logic_error("unhandled ArchId");
 }

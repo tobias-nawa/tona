@@ -27,12 +27,18 @@ struct Request {
     // Start of the answer that is already given: forced from tool_choice (scaffold, "<tool_call>\n<function=..."),
     // prefill from a last assistant message (content). The answer contains neither; the parser is told (prime).
     std::string forced, prefill;
+    // forced came from tool_choice (name empty: any tool): the text is the format's (forced_text), forced holds the
+    // default text
+    bool force_tool = false;
+    std::string force_name;
 };
 
 // Prompt of the request in pieces: chat template, then forced and prefill
 std::vector<ChatPiece> request_pieces(const ChatFormat& fmt, const Request& q);
 // Feed the given start to the parser (its events are not part of the answer)
-void prime(OutputParser& p, const Request& q);
+// The text of the forced start: the format's call syntax for a tool_choice, else q.forced (fmt null: q.forced)
+std::string forced_text(const ChatFormat* fmt, const Request& q);
+void prime(OutputParser& p, const Request& q, const ChatFormat* fmt = nullptr);
 
 // Text of a content field: string or list of blocks ({type: text, text}); images are omitted
 std::string text_of(const json& c);
