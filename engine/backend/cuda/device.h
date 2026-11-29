@@ -2,6 +2,7 @@
 #pragma once
 #include <cuda_runtime.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
@@ -16,6 +17,18 @@ namespace tona::cuda {
 inline void cuda_check(cudaError_t err, const char* what) {
     if (err == cudaSuccess) return;
     throw std::runtime_error(std::string("CUDA ") + what + ": " + cudaGetErrorString(err));
+}
+
+// Chunk large H2D uploads at 64 MiB: on GB10 UMA (CUDA 13.5 / KMD 620.70.06), a single cudaMemcpy H2D above 256 MiB
+// from an mmap'd file drops 1,200x from 37 GB/s to 0.03 GB/s (research/measurements/2026-11-29-cuda-dgx-spark-gb10.md).
+inline void cuda_memcpy_h2d(void* dst, const void* src, size_t bytes, const char* what) {
+    constexpr size_t kMaxChunk = 64ull << 20;
+    auto* d = static_cast<uint8_t*>(dst);
+    const auto* s = static_cast<const uint8_t*>(src);
+    for (size_t off = 0; off < bytes; off += kMaxChunk) {
+        const size_t n = std::min(kMaxChunk, bytes - off);
+        cuda_check(cudaMemcpy(d + off, s + off, n, cudaMemcpyHostToDevice), what);
+    }
 }
 
 class DevBuf {
