@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <exception>
 #include <fstream>
 #include <stdexcept>
 #include <vector>
@@ -85,7 +86,8 @@ bool throws_as(F&& f) {
         f();
     } catch (const E&) {
         return true;
-    } catch (...) {
+    } catch (const std::exception&) {
+        return false;  // another exception type: the refusal is not the one expected
     }
     return false;
 }
