@@ -82,8 +82,7 @@ process, tokenizing excluded for the engine):
 | llama.cpp b11876 CUDA, 4 sequences in parallel, tokens/s | 21,456 | 21,422 | 21,281 | 21,386 | 175 |
 
 These are prefill-only rates (an embedding has no decode). Index of 1,000 files: 164.6 s (engine), 109.2 s (llama.cpp).
-The engine figure is inside the expected band of 5,000 to 40,000 tokens/s and above its 5060 Ti figure of research/74
-(19,000 tokens/s for llama.cpp) only on the Spark's own llama.cpp run, which is the yardstick here. Decision from the
+The engine figure is inside the expected band of 5,000 to 40,000 tokens/s but below the llama.cpp yardstick on the same machine. Decision from the
 plan: the engine is 34 % below the yardstick, so the kernels (GEMM tiling, attention, launch count) are tuned before the
 route is offered to the scheduler; for #67 the cost until then is 14,000 tokens/s on this machine.
 
