@@ -2,8 +2,10 @@
 
 Candidate backend for NVIDIA Ampere (sm_80/86), Ada (sm_89) and Blackwell (sm_100/120), typically 12 and 16 GB (RTX 3060 to
 5070 Ti). Follow [blueprint.md](blueprint.md); this page is platform knowledge for phase 0 and the
-proposal. Nothing here has been run on NVIDIA by us. Marks: [V] read, [S] search result only, [M] measured by us, [K]
-general knowledge (2026-11-11).
+proposal. Phase 0 was measured on an RTX 5060 Ti 16 GB (`sm_120`, CUDA 13.2, headless Linux, PCIe 4.0 x8) in
+[2026-11-28-cuda-phase0-rtx5060ti.md](../../research/measurements/2026-11-28-cuda-phase0-rtx5060ti.md); architecture
+proposal: [43-cuda-backend-proposal.md](../../research/43-cuda-backend-proposal.md). Marks: [V] read, [S] search result only, [M] measured by us, [K]
+general knowledge (2026-11-28).
 
 Classes: [pc-12gb-vram.md](../hardware/pc-12gb-vram.md), [pc-16gb-vram.md](../hardware/pc-16gb-vram.md),
 [pc-24gb-and-larger.md](../hardware/pc-24gb-and-larger.md).
@@ -21,15 +23,15 @@ Classes: [pc-12gb-vram.md](../hardware/pc-12gb-vram.md), [pc-16gb-vram.md](../ha
 
 | Reference technique | On CUDA | Notes |
 |---|---|---|
-| Megakernel, one launch per pass | yes, with cooperative launch | `cudaLaunchCooperativeKernel` guarantees residency, so a grid barrier is legal (`cudaDevAttrCooperativeLaunch`, [K]); grid limited to what fits at once (one block per SM). Measure the barrier on 46 to 84 SMs in phase 0 (reference: 0.75 us on 32 CUs) |
-| CPU to GPU flag in host memory | possible (pinned memory, `volatile` reads) | forbids any blocking runtime call meanwhile; see watchdog |
-| Expert pinning, slots in VRAM, AVX-512 CPU path | yes, shared logic in `engine/backend/budget.h` | PCIe 4.0 x8 on 4060 Ti and 5060 Ti 16 GB (about 14 GB/s usable [K]) makes streaming the bottleneck |
-| WMMA f16 / bf16 | `nvcuda::wmma` or `mma.sync` (PTX), Ampere and later | |
-| int8 matrix units | `mma.sync` s8, Ampere and later | candidate for 8-bit prefill |
-| FP8 | Ada and later (e4m3, e5m2 `mma`), Hopper wgmma | the reference's fp8 GEMM maps to Ada and Blackwell; none on Ampere |
-| FP4 / NVFP4 | Blackwell only | possible lossy requantization target |
-| Int4 matrix path (reference: 341 TOPS on gfx1200) | not a general CUDA path | check in phase 0 |
-| Launch cost 2.1 us per kernel | CUDA graphs cut it; measure | llama.cpp uses them for decode |
+| Megakernel, one launch per pass | yes, with cooperative launch | `cudaLaunchCooperativeKernel` guarantees residency (`cudaDevAttrCooperativeLaunch = 1` [M], max `6 blks/SM = 216 blks` on 36 SMs); `grid.sync()` measured **0.534-0.780 us/barrier** [M] (reference: 0.75 us on 32 CUs) |
+| CPU to GPU flag in host memory | yes (pinned mapped memory, `volatile` + `__threadfence_system()`) | measured **0.802 us** half-RTT / 1.604 us RTT [M]; forbids any blocking runtime call meanwhile; enforce `TONA_CUDA_WAIT_MS=100` ms `globaltimer` cap |
+| Expert pinning, slots in VRAM, AVX-512/AVX2 CPU path | yes, shared logic in `engine/backend/budget.h` | PCIe 4.0 x8 measured **14.27 GB/s** pinned H2D, 14.14 D2H, 20.82 bidir [M] (pageable D2H drops 25 % to 10.57 GB/s); CPU computes decode misses, pinned double-buffered async H2D streams prefill |
+| WMMA f16 / bf16 | `nvcuda::wmma` or `mma.sync` (PTX), Ampere and later | GeForce `sm_120` measured **53.9 TFLOPS** `f16/bf16 -> f32` (1/2-rate FP32 accum) vs **107.7 TFLOPS** `f16 -> f16` (`cuBLASLt` 97.5) [M] |
+| int8 matrix units | `mma.sync` s8 (`m16n8k32`), Ampere and later | measured **215.5 TOPS** (4.0x `f16 -> f32`) via PTX [M]; col-major `cuBLASLt` INT8 returned `NOT_SUPPORTED` on `sm_120` |
+| FP8 | Ada and later (`e4m3`, `e5m2` `mma`), Hopper wgmma | measured **191.9 TFLOPS** (`cuBLASLt` `e4m3`) and **215.5 TFLOPS** PTX `fp8 -> f16` (107.8 `fp8 -> f32`) [M] |
+| FP4 / NVFP4 | Blackwell only (`-gencode arch=compute_120a,code=sm_120a`) | `mxf4` measured **430.3 TFLOPS** [M]; requires `sm_120a` (rejected on base `sm_120`); deferred lossy requantization target |
+| Int4 matrix path (reference: 341 TOPS on gfx1200) | slow / emulated on Blackwell `sm_120` | `m16n8k64.s4` compiles on `sm_120` but measures only **40.6 TOPS** (0.19x INT8) [M]; do not use |
+| Launch cost 2.1 us per kernel | CUDA graphs cut it to **0.603 us/node** dependent [M] | 0.381 us/node empty (1,000 nodes), `launch+sync` 6.58 us, back-to-back 2.89 us [M]; ties `grid.sync()` without TDR risk |
 
 The reference's int8/fp8 choices (`k_wide`, int8 dense path) follow RDNA4 throughput ratios; derive yours from the phase 0
 compute peaks.
@@ -48,11 +50,11 @@ compute peaks.
 
 ## Open questions
 
-1. Grid barrier cost and launch overhead per SM count on an RTX 4070 and 5070.
-2. Is a persistent kernel acceptable with a desktop on the card (attribute, TDR)? If not, a graph of short kernels.
-3. Do IQ and K-quant matvecs reach 70 % of bandwidth on Ada with our block layout? Compare llama.cpp's `mmq`.
-4. 12 GB and PCIe 4.0: is CPU compute of missing experts faster than streaming (DDR4 about 40 GB/s [K])?
-5. Which int8 against f16 tensor-core ratio do the 4070 and 5070 give at sustained clock (reference: f16 93, int8 183 TOPS)?
+1. Grid barrier cost and launch overhead per SM count: measured on RTX 5060 Ti (36 SMs, `sm_120`): `grid.sync()` **0.534-0.780 us/barrier**, CUDA Graph dependent **0.603 us/node** [M]. Still open on Ada 46-84 SMs (RTX 4070 / 4090).
+2. Is a persistent kernel acceptable with a desktop on the card (attribute, TDR)? Headless Linux reports `cudaDevAttrKernelExecTimeout = 0` [M], and CUDA Graph dependent replay (0.603 us/node) matches `grid.sync()`, so the proposal chooses CUDA Graphs by default for Windows TDR and desktop safety. Wayland desktop timeout remains unchecked.
+3. Do IQ and K-quant matvecs reach 70 % of bandwidth (299 GB/s on RTX 5060 Ti) with our block layout? Compare llama.cpp's `mmq` in M0.
+4. 12 GB and PCIe 4.0: is CPU compute of missing experts faster than streaming (DDR4 about 40 GB/s [K])? PCIe 4.0 x8 measured **14.27 GB/s** [M], so even DDR4 CPU compute beats streaming by ~2.8x.
+5. Which int8 against f16 tensor-core ratio do consumer cards give at sustained clock? Measured on RTX 5060 Ti (2,910 MHz) [M]: `int8 -> i32` **215.5 TOPS** vs `f16 -> f32` **53.9 TFLOPS** (4.0x) and `f16 -> f16` **107.7 TFLOPS** (2.0x); `cuBLASLt` FP8 **191.9 TFLOPS**; `mxf4` FP4 **430.3 TFLOPS** (`sm_120a`).
 
 ## First steps
 

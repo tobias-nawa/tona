@@ -29,7 +29,9 @@
 #include "backend/builtin.h"
 #include "backend/env.h"
 #include "backend/registry.h"
+#if TONA_HAVE_REFERENCE
 #include "gpu/mega.h"
+#endif
 #include "model/model_registry.h"
 #include "tona_args.h"
 
@@ -95,6 +97,7 @@ double since(Clock::time_point t) { return std::chrono::duration<double>(Clock::
 
 int32_t argmax(const float* lg, size_t n) { return (int32_t)(std::max_element(lg, lg + n) - lg); }
 
+#if TONA_HAVE_REFERENCE
 void print_profile(tona::gpu::Mega& mg) {
     double total = 0;
     const auto prof = mg.profile();
@@ -104,6 +107,7 @@ void print_profile(tona::gpu::Mega& mg) {
                 total / 1e3);
     for (const auto& [name, us] : prof) std::printf("  %-24s %8.0f us  %4.1f %%\n", name.c_str(), us, 100 * us / total);
 }
+#endif
 
 struct Counters {
     int64_t hits, misses, cpu, gd;
@@ -219,6 +223,24 @@ void repeat_decode(tona::backend::Backend& be, const std::vector<int32_t>& ids, 
     }
 }
 
+void reset_mega_prof(tona::backend::Backend& be) {
+#if TONA_HAVE_REFERENCE
+    auto* mega = dynamic_cast<tona::gpu::Mega*>(&be);
+    if (mega && tona::env::flag("TONA_MEGA_PROF")) (void)mega->profile(true);  // the prefill is not in the profile
+#else
+    (void)be;
+#endif
+}
+
+void finish_mega_prof(tona::backend::Backend& be) {
+#if TONA_HAVE_REFERENCE
+    auto* mega = dynamic_cast<tona::gpu::Mega*>(&be);
+    if (mega && tona::env::flag("TONA_MEGA_PROF")) print_profile(*mega);
+#else
+    (void)be;
+#endif
+}
+
 int run(int argc, char** argv) {
     const Options o = parse(argc, argv);
     const std::unique_ptr<tona::ModelBase> model = tona::load_model(o.model);
@@ -231,10 +253,9 @@ int run(int argc, char** argv) {
     tona::backend::CreateOptions co;
     co.max_ctx = o.ctx > 0 ? o.ctx : (int64_t)n_prompt + o.gen + 64;
     const auto be = tona::backend::registry::create("auto", *model, co);
-    auto* mega = dynamic_cast<tona::gpu::Mega*>(be.get());
     const size_t vocab = model->moe_shape().vocab;
     prefill_rounds(*be, ids, n_prompt, o.rounds);
-    if (mega && tona::env::flag("TONA_MEGA_PROF")) (void)mega->profile(true);  // the prefill is not in the profile
+    reset_mega_prof(*be);
     if (!o.check_widths.empty()) {
         check_widths(*be, ids, n_prompt, o, vocab);
         return 0;
@@ -244,7 +265,7 @@ int run(int argc, char** argv) {
         return 0;
     }
     repeat_decode(*be, ids, n_prompt, o, vocab);
-    if (mega && tona::env::flag("TONA_MEGA_PROF")) print_profile(*mega);
+    finish_mega_prof(*be);
     return 0;
 }
 

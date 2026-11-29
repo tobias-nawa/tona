@@ -1,0 +1,122 @@
+// GPU weight storage and host expert tier (pinned RAM or GGUF mmap) for qwen35moe on CUDA.
+#pragma once
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+#include "backend/cuda/device.h"
+#include "backend/cuda/plan.h"
+#include "model/qwen35moe.h"
+
+namespace tona::cuda {
+
+struct DevMat {
+    DevBuf buf;
+    PinnedBuf host_buf;
+    uint8_t* ext_ptr = nullptr;
+    uint32_t type = 0;
+    int64_t k = 0;
+    int64_t out_rows = 0;
+    int64_t row_bytes = 0;
+    int64_t exp_bytes = 0;
+
+    const uint8_t* ptr() const { return ext_ptr ? ext_ptr : buf.as<uint8_t>(); }
+    uint8_t* mut_ptr() const { return ext_ptr ? ext_ptr : buf.as<uint8_t>(); }
+};
+
+struct DevDeltaNet {
+    DevMat qkv, gate, beta, alpha, ssm_out;
+    DevBuf conv1d;    // [ch, K] f32
+    DevBuf dt_bias;   // [v_heads] f32
+    DevBuf a_log;     // [v_heads] f32
+    DevBuf ssm_norm;  // [head_dim] f32
+};
+
+struct DevAttn {
+    DevMat q, k, v, o;
+    DevBuf q_norm;  // [head_dim] f32
+    DevBuf k_norm;  // [head_dim] f32
+};
+
+struct HostLayerExps {
+    PinnedBuf pin_gate, pin_up, pin_down;
+    const uint8_t* gate = nullptr;
+    const uint8_t* up = nullptr;
+    const uint8_t* down = nullptr;
+    uint32_t t_gate = 0, t_up = 0, t_down = 0;
+    int64_t gate_eb = 0, up_eb = 0, down_eb = 0;
+};
+
+struct DevMoe {
+    DevMat router;
+    DevMat gate_exps, up_exps, down_exps;  // holds slots_per_layer experts (all n_expert when resident)
+    DevBuf shexp_gate_inp;                 // [d] f32
+    DevMat shexp_gate, shexp_up, shexp_down;
+};
+
+struct DevLayer {
+    Qwen35LayerKind kind = Qwen35LayerKind::DeltaNet;
+    DevBuf attn_norm;       // [d] f32
+    DevBuf post_attn_norm;  // [d] f32
+    DevDeltaNet dn;
+    DevAttn attn;
+    DevMoe moe;
+    HostLayerExps host_exps;
+};
+
+struct DevMtp {
+    DevMat eh_proj;
+    DevBuf enorm;
+    DevBuf hnorm;
+    DevBuf shared_head_norm;
+    DevLayer layer;
+};
+
+class Weights {
+public:
+    Weights(const Qwen35MoeModel& m, const OffloadPlan& plan);
+
+    const DevMat& tok_embd() const { return tok_embd_; }
+    const DevBuf& output_norm() const { return output_norm_; }
+    const DevMat& output() const { return output_; }
+    const std::vector<DevLayer>& layers() const { return layers_; }
+    std::vector<DevLayer>& mut_layers() { return layers_; }
+    const DevMtp& mtp() const { return mtp_; }
+    bool has_mtp_weights() const { return has_mtp_; }
+    const double* rope_inv_freq() const { return rope_inv_freq_.as<double>(); }
+    float rope_mscale() const { return rope_mscale_; }
+    size_t total_bytes() const { return total_bytes_; }
+    size_t pinned_bytes() const { return pinned_bytes_; }
+    int slots_per_layer() const { return slots_per_layer_; }
+    bool resident() const { return resident_; }
+    uint8_t* borrow_arena() const { return borrow_arena_.as<uint8_t>(); }
+    size_t borrow_arena_bytes() const { return borrow_arena_.bytes(); }
+    int borrow_layers() const { return borrow_layers_; }
+
+private:
+    DevMat upload_mat(const TensorInfo& t);
+    DevMat upload_mat_mapped(const TensorInfo& t);
+    DevMat upload_exps_arena(const TensorInfo& t, int slots);
+    DevMat upload_exps_slice(const TensorInfo& t, int slots, uint8_t* dst);
+    DevBuf upload_f32(const TensorInfo& t);
+    void setup_host_exps(const MoeWeights& src, HostLayerExps& dst, bool pin);
+    void upload_mtp(const Qwen35Mtp& src);
+    void alloc_borrow_arena(const Qwen35MoeModel& m, const OffloadPlan& plan);
+
+    DevMat tok_embd_;
+    DevBuf output_norm_;
+    DevMat output_;
+    DevBuf borrow_arena_;
+    std::vector<DevLayer> layers_;
+    DevMtp mtp_;
+    bool has_mtp_ = false;
+    DevBuf rope_inv_freq_;
+    float rope_mscale_ = 1.0f;
+    size_t total_bytes_ = 0;
+    size_t pinned_bytes_ = 0;
+    int slots_per_layer_ = 0;
+    int borrow_layers_ = 0;
+    bool resident_ = true;
+};
+
+}  // namespace tona::cuda

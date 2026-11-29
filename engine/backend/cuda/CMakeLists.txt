@@ -1,0 +1,43 @@
+# CUDA backend (NVIDIA sm_80, sm_89, sm_120), included by engine/CMakeLists.txt with -DTONA_BACKEND_CUDA=ON
+# (tier 3, off by default). One static library linked into tona-server, tona-check, and tona-bolt-bench.
+set_directory_properties(PROPERTIES COMPILE_OPTIONS "")
+set(TONA_CUDA_ARCHS "80;89;120" CACHE STRING "CUDA SM architectures for tona_backend_cuda")
+set(CMAKE_CUDA_ARCHITECTURES ${TONA_CUDA_ARCHS})
+set(CMAKE_CUDA_STANDARD 20)
+set(CMAKE_CUDA_STANDARD_REQUIRED ON)
+enable_language(CUDA)
+find_package(CUDAToolkit REQUIRED)
+
+add_library(tona_backend_cuda STATIC
+    weights.cu
+    seq.cu
+    offload.cu
+    mtp.cu
+    prefill.cu
+    prefill_moe.cu
+    runner.cu
+    runner_state.cu
+    backend.cu
+    q4_weights.cu
+    q4_seq.cu
+    q4_mtp.cu
+    q4_prefill.cu
+    q4_prefill_moe.cu
+    q4_runner.cu
+    q4_runner_state.cu
+    q4_backend.cu
+    nh_weights.cu
+    nh_seq.cu
+    nh_prefill.cu
+    nh_prefill_moe.cu
+    nh_runner.cu
+    nh_runner_state.cu
+    nh_backend.cu)
+target_include_directories(tona_backend_cuda PUBLIC ${PROJECT_SOURCE_DIR})
+target_link_libraries(tona_backend_cuda PUBLIC tona_model tona_cpu CUDA::cudart ${CMAKE_DL_LIBS})
+target_compile_definitions(tona_backend_cuda INTERFACE TONA_HAVE_CUDA=1)
+set_target_properties(tona_backend_cuda PROPERTIES
+    CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}"
+    CUDA_SEPARABLE_COMPILATION OFF)
+target_compile_options(tona_backend_cuda PRIVATE
+    $<$<COMPILE_LANGUAGE:CUDA>:-O3;-Xcompiler=-Wall,-Wextra,-fPIC>)
