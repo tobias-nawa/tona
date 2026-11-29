@@ -58,7 +58,7 @@ void test_screen_text_per_class() {
     const in::LicenceInfo mit = in::licence_of(*in::find_entry("ornith-1.5-35b-a3b"));  // no condition: no line
     EXPECT(mit.name == "MIT" && mit.note.empty() && in::licence_lines(mit).size() == 2);
     const in::LicenceInfo nc{"CC-BY-NC-4.0", "https://creativecommons.org/licenses/by-nc/4.0/legalcode",
-                             "Non-commercial use only."};
+                             "Non-commercial use only.", ""};
     EXPECT(in::licence_lines(nc).back() == "Condition: Non-commercial use only.");
     const auto rows = in::licence_rows(nc);
     EXPECT(rows.size() == 3 && rows[0].first == "Licence" && rows[1].first == "Text" && rows[2].first == "Condition");
