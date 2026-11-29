@@ -119,8 +119,8 @@ above did. Final design (`b4628357`), `TONA_CUDA_LT_CANON`:
 | 1 (default) | dense below the chunk + thin kernel | Ornith yes; Coder, Bolt no | 1107 / 842 (-0.6 / -0.8 %) | 1155 / 1130 |
 | 2 | also experts at the algorithm of M = 512 | all three | 888 / 708 (-20 / -17 %) | 1179 / 1153 (+1.8 / +1.7 %) |
 
-Ornith is cut-invariant at the default because its experts run the tensor-core MoE kernel (a fixed order per row). Open: Coder
-and Bolt are cut-invariant only at level 2; for Bolt that level is faster, so it could be that engine's default.
+Ornith is cut-invariant at the default because its experts run the tensor-core MoE kernel (a fixed order per row). Bolt now defaults to level 2 (section 6); Coder stays at level 1 and is not cut-invariant (known limit in
+`docs/use/prompt-cache.md`).
 
 ## 4. Speed (`b4628357`; `cc6ec11c` for comparison; median (min-max), 3 runs unless noted)
 
@@ -176,9 +176,8 @@ down in code); Coder text is identical, so its -1.0 to -1.7 % is speed alone.
 
 ## 5. Findings and open points
 
-- **Ornith decode on the GB10 is 1.3 % (B=1) to 4.3 % (B=8) and 5.2 % (MTP code) slower than `cc6ec11c`.** Coder is equal. The
-  change is not the cut fix (it touches prefill only): between `cc6ec11c` and `b4628357` the merges brought the decode work of
-  other GPUs (paired launches, fused kernels) into the Ornith path. Not bisected here; B=8 is out of the plan's tolerance.
+- **Ornith decode on the GB10 was 1.3 % (B=1) to 4.3 % (B=8) and 5.2 % (MTP code) slower than `cc6ec11c`.** Coder is equal.
+  Cause and fix: section 6.
 - **First campaign** (`ca949560`, every shape canonical at M = 2048, same VM): Coder prefill 595 / 559 / 530 / 479 tok/s cold
   (-40 %), which led to the final design in section 3. Ornith, Bolt and the correctness results were the same. Raw files kept
   locally.
@@ -186,3 +185,48 @@ down in code); Coder text is identical, so its -1.0 to -1.7 % is speed alone.
 - `test_preempt` still needs GCC 14 on the GB10 (system compiler 13.3).
 - Not run: llama.cpp (unchanged from the earlier Spark files), Bolt MTP/LiLiCorr on the Spark (the drafter came with the same
   merge but is outside this ticket).
+
+## 6. Follow-up on `9418ff55` and later: merge, Ornith decode bisect, Bolt default
+
+**Merge.** `feat/cuda` `9418ff55` (tensor-core matvec and drafter kernels of W20b) merged without a code conflict; `gemm_rows`
+and `TONA_CUDA_LT_CANON` were untouched by it. After the merge (`b294f6e3`): widths 0 not bit-identical for all three models,
+plain = MTP 6/6 with the same SHAs as before the merge (Ornith `64a2e00a` / `32b2cc34` / `242f4d3a`, Coder `3a39efd6` /
+`798bb8a6` / `b5023d38`).
+
+**Bisect of the Ornith decode drop** (`tona-bolt-bench --widths 1,8`, 256 tokens, 3 runs, one build per commit, Ornith decode
+tok/s B=1 / B=8; `f0fb7cd5` to `711655a3`, the first merges, hang in Ornith decode on the GB10 and were skipped):
+
+| Commit | What | B=1 | B=8 |
+|---|---|---:|---:|
+| `cc6ec11c` | measured Spark branch | 89.0 | 304.6 |
+| `ba4fa755` | `feat/cuda` with the Spark branch merged | 88.9 | 305.8 |
+| `eb5bbf92` | **merge of the 4090 branch** | **84.5** | **287.5** |
+| `49a38716` | one reduction order per width (W11) | 86.4 | 287.4 |
+| `d92def0d` | paired launch for coalesced Q4_K/Q6_K (W11) | 87.7 | 292.2 |
+| `9418ff55` | W20b | 87.6 | 292.5 |
+
+**Cause.** The 4090 branch pairs the experts' gate and up matvecs in one grid (`launch_matvec_pair`, `decode_fast.h`). On the
+GB10 that reads the experts slower than two launches of the Spark 1-warp expert kernels. Switch experiment on `9418ff55` (not
+committed, `PAIR_OFF`): no pairing at all 90.5 / 314 tok/s; no pairing for experts only **91.7 / 320**; no pairing for dense
+only 86.4 / 286.6 (the dense pair is neutral to good); default 87.7 / 293.8.
+
+**Fix** (`12ef5580`, complexity split in `5e1d58e6`): `launch_matvec_pair` takes the two single launches for expert matvecs on
+compute capability 12.1; every other GPU keeps the paired launch. Tokens are unchanged (SHA-256 equal, 6/6 plain = MTP,
+widths 0 not bit-identical). Final `5e1d58e6`, same VM, median (min-max):
+
+| | `cc6ec11c` (first campaign) | `b4628357` | `5e1d58e6` |
+|---|---|---|---|
+| Ornith decode B=1, tok/s | 88.75 | 87.61 | **91.36** (91.33-91.38) |
+| Ornith decode B=8, tok/s | 304.42 | 291.33 | **319.0** (317.1-321.6) |
+| Ornith decode B=1, 5 repeats | 88.11 | 86.82 | 90.7 (90.5-90.7) |
+| Ornith MTP code / prose / 16K, tok/s | 123.7 / 98.4 / 96.8 | 117.3 / 107.2 / 98.5 | **124.3 / 112.5 / 104.8** |
+| Coder decode B=1 / B=8 | 35.66 / 136.4 | 35.64 / 136.3 | 35.61 / 139.7 |
+| Bolt decode B=1 / B=8 | - | 37.19 / 180.1 | 36.73 / 192.6 |
+
+Ornith is now +2.9 % (B=1) and +4.8 % (B=8) above `cc6ec11c`. Coder B=8 (+2.5 %) and Bolt B=8 (+7 %) moved with the W20b
+kernels, not with this change (the expert pair is Ornith only: the pair kernels cover Q4_K, Q6_K and Q8_0).
+
+**Bolt default.** `TONA_CUDA_LT_CANON` defaults per engine now: Bolt 2 (cut-invariant, no loss), Ornith and Coder 1; the
+variable still overrides. With the default, Bolt cut invariance is byte-equal (cuts 1 and 100, 3 rounds) and Bolt prefill is
+1168 (1148-1182) warm at 2K and 1137 (1137-1147) at 16K, against 1155 / 1130 at level 1. Coder at level 1 stays not
+cut-invariant; documented in `docs/use/prompt-cache.md`.

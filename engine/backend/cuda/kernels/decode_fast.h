@@ -377,8 +377,8 @@ inline bool expert_pair_enabled() {
     return on;
 }
 
-// Launch two matvecs sharing the same quantized input (xq/meta) or FP32 input in a single grid when types match.
-// The paired grids of the same-typed matvecs; false when none applies
+// The paired grids of two same-typed matvecs sharing the quantized input (xq/meta) or the FP32 input; false when none
+// applies
 inline bool launch_pair_typed(uint32_t type0, uint32_t type1, const MatvecPairArgs& p, cudaStream_t st) {
     if (type0 != type1) return false;
     if (q8_dense_fast_applies(type0, p.a0)) return launch_dense_fast_pair(type0, p, st);
@@ -389,6 +389,7 @@ inline bool launch_pair_typed(uint32_t type0, uint32_t type1, const MatvecPairAr
     return type0 == 8 && launch_q8_pair_typed<8>(p, st);
 }
 
+// Launch two matvecs in a single grid when the types match and a paired kernel exists, else one after the other
 inline void launch_matvec_pair(uint32_t type0, uint32_t type1, const MatvecPairArgs& p, cudaStream_t st) {
     const bool single = p.a0.exp_ids != nullptr && !expert_pair_enabled();
     if (!single && launch_pair_typed(type0, type1, p, st)) return;
