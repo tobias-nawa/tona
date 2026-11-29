@@ -168,6 +168,12 @@ public:
     const float* forward_multi(const int* slots, const int* n, int k, const int32_t* tok) override;
 
     int64_t pos() const override { return pos_; }
+    // Image rows need the plain embedding (a PLE model would look the n-grams of the virtual ids up)
+    bool set_image_rows(const backend::ImageRows* rows) override {
+        if (rows && (ple_table_ || (int)rows->width != (int)h_.d)) return false;
+        image_rows_ = rows;
+        return true;
+    }
     int64_t max_ctx() const override { return max_ctx_; }
     const MegaStats& stats() const override { return stats_; }
     backend::Info info() const override { return {"hip-gfx1200", vram_, pin_bytes_, kv_bytes_, kv_host_, slots_}; }
@@ -477,6 +483,10 @@ private:
     // Embedding (and PLE vector) per token on the CPU, for prefill and decode. seq: history (at least the last
     // ple_ngram tokens, otherwise up to the start), from off the n tokens; out [n][h_.in_row()]
     void embed_tokens(const int32_t* seq, size_t off, int n, float* out) const;
+    // One token's embedding: the table row, or for a virtual id the row of the encoder. Throws for an id outside the
+    // vocabulary that is not virtual, and for a virtual id without a row
+    void embed_row(int32_t id, float* out) const;
+    const backend::ImageRows* image_rows_ = nullptr;
     // n-gram table of the Coder (null: none), its rows through io_uring (TONA_PLE_IO=mmap: through the mapping)
     const TensorInfo* ple_table_ = nullptr;
     mutable std::unique_ptr<DirectRows> ple_io_;

@@ -28,6 +28,9 @@
 #include "server/drafter_options.h"
 #include "server/http_util.h"
 #include "server/server_context.h"
+#ifdef TONA_HAVE_VISION_HIP
+#include "vision/encoder_hip.h"
+#endif
 
 using tona::server::ServerContext;
 using tona::server::ServerOptions;
@@ -145,6 +148,26 @@ void load_tower(ServerContext& c, const char* model_path) {
     }
 }
 
+// The HIP encoder for the tower. The weights are streamed layer by layer from host memory by default, so the VRAM the
+// text path planned for stays free between images; TONA_VISION_TOWER=resident keeps the tower in VRAM instead.
+void attach_encoder(ServerContext& c) {
+#ifdef TONA_HAVE_VISION_HIP
+    if (!c.tower) return;
+    try {
+        const char* where = std::getenv("TONA_VISION_TOWER");
+        const bool resident = where && std::string(where) == "resident";
+        auto enc = std::make_shared<tona::vision::HipEncoder>(
+            *c.tower, resident ? tona::vision::TowerPlacement::Resident : tona::vision::TowerPlacement::Streamed);
+        c.engine->set_image_encoder(std::move(enc), c.tower->dims().proj_dim);
+        c.vision_encoder = true;
+    } catch (const std::exception& e) {
+        fprintf(stderr, "Warning: image encoder off: %s\n", e.what());
+    }
+#else
+    (void)c;
+#endif
+}
+
 // Loads the model, drafter, backend, generator and engine, then publishes the numbers for /status
 void load_all(ServerContext& c, const char* model_path) {
     const ServerOptions& opt = c.opt;
@@ -171,6 +194,7 @@ void load_all(ServerContext& c, const char* model_path) {
     c.mg = tona::backend::registry::create(opt.backend, *c.model, bo);
     c.gen = std::make_unique<tona::server::Generator>(*c.model, *c.mg, c.dfl.get(), *c.tok, *c.chat);
     c.engine = std::make_unique<tona::server::Engine>(*c.gen, *c.tok);
+    attach_encoder(c);
     tona::progress::finish();
     const auto& info = c.mg->info();
     const double load_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();

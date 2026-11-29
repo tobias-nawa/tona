@@ -191,7 +191,7 @@ tona_unit_test(lilicorr
 # When ROCm is active, TONA_SERVER_SOURCES (including server/verify.cpp with #pragma omp) are compiled as HIP
 target_link_options(test_lilicorr PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
 tona_unit_test(preempt
-               SOURCES tests/test_preempt.cpp server/engine.cpp server/engine_report.cpp server/hold_controller.cpp
+               SOURCES tests/test_preempt.cpp server/engine.cpp server/image_rows.cpp server/engine_report.cpp server/hold_controller.cpp
                        server/http_util.cpp server/job.cpp server/generator.cpp server/prefill.cpp
                        server/prefill_warm.cpp server/prompt_cache.cpp server/checkpoint_file.cpp server/draft.cpp
                        server/verify.cpp server/sampling.cpp server/suffix.cpp
@@ -221,6 +221,7 @@ tona_unit_test(vision_mmproj SOURCES tests/test_vision_mmproj.cpp LIBS tona_visi
 tona_unit_test(vision_preprocess SOURCES tests/test_vision_preprocess.cpp LIBS tona_vision)
 tona_unit_test(vision_tokens SOURCES tests/test_vision_tokens.cpp LIBS tona_vision)
 tona_unit_test(vision_encoder SOURCES tests/test_vision_encoder.cpp LIBS tona_vision)
+tona_unit_test(image_rows SOURCES tests/test_image_rows.cpp LIBS tona_vision)
 add_library(tona_chat_lib server/chat.cpp server/chat_format.cpp server/chat_qwen3_render.cpp server/chat_qwen3_parser.cpp server/chat_nemotron_render.cpp server/api.cpp
     server/api_anthropic.cpp server/api_openai.cpp server/api_image.cpp server/prompt_images.cpp)
 target_link_libraries(tona_chat_lib PUBLIC tona_vision)
@@ -391,7 +392,7 @@ endif()
 set(TONA_SERVER_SOURCES
     server/server_main.cpp server/drafter_factory.cpp server/routes_common.cpp server/routes_status.cpp
     server/routes_anthropic.cpp server/routes_openai.cpp server/http_util.cpp server/request_guard.cpp server/job.cpp
-    server/request_options.cpp server/system_status.cpp server/engine.cpp server/hold_controller.cpp server/engine_report.cpp
+    server/request_options.cpp server/system_status.cpp server/engine.cpp server/image_rows.cpp server/hold_controller.cpp server/engine_report.cpp
     server/generator.cpp server/prefill.cpp server/prefill_warm.cpp server/prompt_cache.cpp server/checkpoint_file.cpp server/draft.cpp server/verify.cpp
     server/sampling.cpp)
 
@@ -488,6 +489,20 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
     target_link_libraries(test_gpu_topk PRIVATE tona_gpu)
     add_test(NAME gpu_topk COMMAND test_gpu_topk)
     set_tests_properties(gpu_topk PROPERTIES LABELS gpu)
+    # HIP encoder of the vision tower against the CPU reference: the tiny hand-written tower (needs the GPU, no model)
+    add_library(tona_vision_hip STATIC vision/encoder_hip.hip)
+    target_include_directories(tona_vision_hip PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_options(tona_vision_hip PUBLIC $<$<COMPILE_LANGUAGE:HIP>:${TONA_HIP_ISYSTEM}>)
+    target_link_libraries(tona_vision_hip PUBLIC tona_vision)
+    target_link_libraries(tona-server PRIVATE tona_vision_hip)
+    target_compile_definitions(tona-server PRIVATE TONA_HAVE_VISION_HIP=1)
+    add_executable(test_gpu_vision tests/test_gpu_vision.hip)
+    target_include_directories(test_gpu_vision PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(test_gpu_vision PRIVATE tona_vision_hip)
+    add_test(NAME gpu_vision COMMAND test_gpu_vision)
+    set_tests_properties(gpu_vision PROPERTIES LABELS gpu)
+    add_executable(tona-vision-gpu tools/tona_vision_gpu.hip)
+    target_link_libraries(tona-vision-gpu PRIVATE tona_vision_hip)
     # k_route with NaN, +inf and mixed rows: experts in range, counts add up, NaN rows counted; needs the GPU
     add_executable(test_gpu_route tests/test_gpu_route.hip)
     target_include_directories(test_gpu_route PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

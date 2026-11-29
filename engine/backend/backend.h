@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "backend/env.h"
+#include "backend/image_rows.h"
 
 namespace tona::backend {
 
@@ -134,6 +135,12 @@ public:
     // Prompt: n tokens from pos() in chunks (prefill_chunk() > 0: own path; 0: forward only); nll: -log p per token
     virtual void prefill(const int32_t* tokens, int n, std::vector<float>* nll = nullptr) = 0;
     virtual int prefill_chunk() const = 0;
+    // Rows of the images in the next prefill (for the virtual ids in its tokens, backend/image_rows.h); nullptr clears.
+    // A backend that cannot take images returns false and the server refuses image requests for it
+    virtual bool set_image_rows(const ImageRows* rows) {
+        (void)rows;
+        return false;
+    }
     // Between passes, from the engine thread: housekeeping of the backend (the VRAM governor). True: call again every
     // 250 ms while idle; false: nothing to do ever (the default)
     virtual bool vram_tick() { return false; }

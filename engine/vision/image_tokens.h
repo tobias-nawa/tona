@@ -10,12 +10,13 @@
 #include <cstdint>
 #include <vector>
 
+#include "backend/image_rows.h"
 #include "vision/preprocess.h"
 
 namespace tona::vision {
 
-constexpr int32_t kVirtualBase = 0x40000000;
-constexpr bool is_virtual_id(int32_t id) { return id >= kVirtualBase; }
+constexpr int32_t kVirtualBase = backend::kVirtualIdBase;
+constexpr bool is_virtual_id(int32_t id) { return backend::is_virtual_token(id); }
 
 // Row k of the image with this pixel hash and plan
 int32_t virtual_id(const Digest& hash, const Plan& plan, int k);
