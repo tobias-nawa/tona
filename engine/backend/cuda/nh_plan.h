@@ -239,10 +239,10 @@ inline backend::PassCosts cuda_pass_costs_nemotron_h(double bw_gbps = 427.0, boo
     c.dflash_drf = 20.0 * k;
     if (resident) {
         // All experts in VRAM: the verify pass grows with the experts that the extra tokens touch, not with the
-        // slot misses. Measured on the RTX 3090 Ti (957.6 GB/s, TONA_DRAFT_WIDTH, median pass of code 2K,
-        // research/measurements/2026-11-29-cuda-drafter-kernels-3090ti.md); the drafter takes 5.1 ms and the
-        // injection of the last pass the rest.
-        const double r[backend::BMAX + 1] = {0.0, 9.8, 11.7, 13.6, 15.4, 17.9, 19.7, 21.5, 24.7};
+        // slot misses. Measured on the RTX 3090 Ti (957.6 GB/s, TONA_DRAFT_WIDTH, median pass of code 2K, width 1
+        // scaled from the last table by width 2, research/measurements/2026-11-29-cuda-w20c-3090ti.md); the
+        // drafter takes 5.1 ms and the injection of the last pass the rest.
+        const double r[backend::BMAX + 1] = {0.0, 10.4, 12.45, 14.28, 16.07, 17.56, 19.07, 20.80, 22.73};
         const double kr = 957.6 / std::max(bw_gbps, 100.0);
         for (int i = 1; i <= backend::BMAX; ++i) c.dflash_pass[i] = r[i] * kr;
         c.dflash_drf = 5.6 * kr;
