@@ -8,10 +8,12 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <format>
 #include <fstream>
 #include <vector>
 
+#include "core/licence.h"
 #include "core/progress.h"
 #include "core/space.h"
 #include "nlohmann/json.hpp"
@@ -24,7 +26,8 @@ namespace tona::install {
 namespace {
 
 constexpr size_t kChunk = 16 << 20;
-constexpr int kTransferSeconds = 24 * 3600;  // 29 GB on a slow line; a stall is caught by the read timeout
+constexpr int kTransferSeconds = 24 * 3600;   // 29 GB on a slow line; a stall is caught by the read timeout
+constexpr const char* kGatedMark = "gated:";  // download_rest -> fetch_file: "gated:<status>", never retried
 
 // Bytes of the whole model per phase, for the progress of the screen: `base` is what earlier files already contributed
 struct Totals {
@@ -79,7 +82,7 @@ std::string download_rest(const ModelSource& src, const std::string& url, const 
     if (have == f.size) return "";
     std::ofstream file(part, std::ios::binary | std::ios::app);
     if (!file) return "cannot write " + part.string();
-    update::FetchRequest req{url, 0, f.size - have, kTransferSeconds, have};
+    update::FetchRequest req{url, 0, f.size - have, kTransferSeconds, have, src.token};
     int shown = -1;
     const auto r = update::fetch(
         src.fetch, req,
@@ -93,6 +96,7 @@ std::string download_rest(const ModelSource& src, const std::string& url, const 
                             size_text(static_cast<double>(f.size))));
         });
     file.close();
+    if (!r.ok && is_gate_status(r.status)) return kGatedMark + std::to_string(r.status);
     return r.ok ? "" : r.error;
 }
 
@@ -106,6 +110,9 @@ std::string fetch_file(const CatalogEntry& e, const ModelFile& f, const fs::path
                         attempt > 1 ? ", resuming" : ""));
         err = download_rest(src, url, part, f, out, tot);
         if (err.empty()) break;
+        if (err.starts_with(kGatedMark))
+            return gated_message(hub_page(src.base, e), std::stoi(err.substr(std::string(kGatedMark).size())),
+                                 !src.token.empty());
         out("  interrupted: " + err);
     }
     if (!err.empty()) return f.name() + ": " + err;
@@ -168,6 +175,11 @@ Totals totals_of(const CatalogEntry& e, const fs::path& dir, const std::string& 
 
 }  // namespace
 
+std::string hf_token_from_env() {
+    const char* t = std::getenv("HF_TOKEN");
+    return t ? t : "";
+}
+
 std::string model_url(const ModelSource& src, const CatalogEntry& e, const ModelFile& f) {
     return src.base + "/" + e.repo_of(f) + "/resolve/" + e.revision_of(f) + "/" + f.path;
 }
@@ -223,6 +235,7 @@ std::string fetch_model(const CatalogEntry& e, const std::string& models_dir, co
                                                                       : fetch_file(e, f, dir, src, out, tot);
         if (!err.empty()) return err;
     }
+    store_licence(e, dir, src, licence_of(e), out);
     return "";
 }
 

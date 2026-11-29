@@ -11,7 +11,9 @@ Rules for every record:
   aggregator, search summary; `own`: one of our measurement files). A fact without a source is left out.
 - Benchmarks keep vendor claims, independent results and our own measurements apart (`kind`), with the variant that was
   measured; a score of the full-precision model is not a score of a 2-bit quant.
-- `license.verified` is true only when the license text itself was read.
+- `license.verified` is true only when the license text itself was read from an official source of the rights holder that
+  covers these weights (model repo, code repo or model card text), recorded in `license.text_source` with its URL and the
+  date it was read. Where the file lies does not change the grant.
 - Soft knowledge (strengths, behaviour, user reports) goes into `soft`, each user report with its link and date.
 - `purpose` and `architecture.why_this_design` give the builder's own stated reasons, not our guess; if the builder says
   nothing, leave the field out and add an `open_questions` entry.

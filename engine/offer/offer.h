@@ -85,6 +85,10 @@ struct License {
     Text text;              // one line for the UI
     bool verified = false;  // the license text itself was read
     std::string source;
+    Text name;             // SPDX id or official name, shown before the download
+    std::string url;       // link to the licence text
+    Text licence_note;     // one plain line with the main condition; empty: the licence has none worth a line
+    std::string text_url;  // the licence text as a raw file (the recorded source); stored when the repo has none
 };
 
 struct ModelCard {

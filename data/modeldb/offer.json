@@ -161,7 +161,11 @@
       "license": {
         "text": "Qwen Community License 1.0: free for private and own use; a coding product sold to others needs its own license",
         "verified": true,
-        "source": "research/42-model-licenses.md"
+        "source": "research/42-model-licenses.md",
+        "name": "Qwen Community License 1.0",
+        "url": "https://huggingface.co/Qwen/Qwen3.8-Flash-Next/blob/main/LICENSE",
+        "text_url": "https://huggingface.co/Qwen/Qwen3.8-Flash-Next/raw/main/LICENSE",
+        "licence_note": "Free for your own use; a coding assistant sold as a product, or a hosted AI service, needs a separate licence from Qwen."
       }
     },
     "ornith-1.5-35b-a3b": {
@@ -196,7 +200,10 @@
       "license": {
         "text": "MIT",
         "verified": false,
-        "source": "research/2026-11-25-ornith-license.md"
+        "source": "research/2026-11-25-ornith-license.md",
+        "name": "MIT",
+        "url": "https://github.com/ornith-ai/Ornith-1",
+        "text_url": "https://raw.githubusercontent.com/ornith-ai/Ornith-1/main/LICENSE"
       }
     },
     "nemotron-bolt-74b-a9b-24gb": {
@@ -230,7 +237,10 @@
       "license": {
         "text": "OpenMDW-1.1: free to use, license text verified",
         "verified": true,
-        "source": "data/modeldb/models/nemotron-3.5-bolt-74b-a9b-24gb.json"
+        "source": "data/modeldb/models/nemotron-3.5-bolt-74b-a9b-24gb.json",
+        "name": "OpenMDW-1.1",
+        "url": "https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-LiLiCorr-GGUF/blob/main/LICENSE",
+        "text_url": "https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-LiLiCorr-GGUF/raw/main/LICENSE"
       }
     }
   }

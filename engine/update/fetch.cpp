@@ -26,6 +26,7 @@ struct Transfer {
     Sha256 hash;
     uint64_t bytes = 0;
     uint64_t limit = 0;
+    std::string origin;  // of the first address: the only one that gets the bearer token
 };
 
 bool scheme_allowed(const FetchConfig& cfg, const Url& u) {
@@ -110,6 +111,7 @@ std::string one_hop(Transfer& t, const Url& u, Hop& hop) {
     const auto cli = make_client(t.cfg, t.req, u);
     httplib::Headers headers = {{"User-Agent", "tona-update"}, {"Accept-Encoding", "identity"}};
     if (t.req.offset != 0) headers.emplace("Range", "bytes=" + std::to_string(t.req.offset) + "-");
+    if (!t.req.bearer.empty() && u.origin() == t.origin) headers.emplace("Authorization", "Bearer " + t.req.bearer);
     const auto res = cli->Get(
         u.target, headers, [&](const httplib::Response& r) { return on_response(r, t, hop); },
         [&](const char* d, size_t n) { return on_data(d, n, t, hop); });
@@ -133,6 +135,7 @@ FetchResult fetch(const FetchConfig& cfg, const FetchRequest& req, const Sink& s
     FetchResult out;
     Transfer t{cfg, req, sink, progress, Sha256(), 0, req.exact_bytes ? req.exact_bytes : req.max_bytes};
     auto url = parse_url(req.url);
+    if (url) t.origin = url->origin();
     for (int hop_no = 0; url; hop_no++) {
         if (!scheme_allowed(cfg, *url)) {
             out.error = "refusing a non-https address";
@@ -141,6 +144,7 @@ FetchResult fetch(const FetchConfig& cfg, const FetchRequest& req, const Sink& s
         Hop hop;
         if (std::string err = one_hop(t, *url, hop); !err.empty()) {
             out.error = std::move(err);
+            out.status = hop.status;
             return out;
         }
         if (hop.status == (req.offset != 0 ? 206 : 200)) {

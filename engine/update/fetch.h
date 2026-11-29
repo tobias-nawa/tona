@@ -1,6 +1,7 @@
 // HTTPS download with hard limits: certificate and host name are verified, redirects are bounded and may only lead to
 // https (plain http only to 127.0.0.1 in tests), the body is cut off at the size the signed manifest promised and is
-// hashed while it arrives. Nothing is sent except the request itself.
+// hashed while it arrives. Nothing is sent except the request itself and, when one is given, a bearer token to the
+// first origin.
 #pragma once
 
 #include <atomic>
@@ -28,6 +29,9 @@ struct FetchRequest {
     // start, otherwise it is an error (never a silent restart). `max_bytes`/`exact_bytes` then count the remaining
     // bytes; `FetchResult::sha256` covers only the bytes received in this call.
     uint64_t offset = 0;
+    // "Authorization: Bearer <token>" for the first address only: a redirect to another origin (the signed links of a
+    // content network) never gets it. Empty: no header.
+    std::string bearer;
 };
 
 struct FetchResult {
@@ -35,6 +39,7 @@ struct FetchResult {
     std::string error;
     uint64_t bytes = 0;
     std::string sha256;  // hex of the received bytes
+    int status = 0;      // HTTP status of the answer the transfer failed on (401, 403, 404, ...), else 0
 };
 
 // Receives each chunk; false aborts the transfer

@@ -74,6 +74,16 @@ void test_close_dialog() {
     EXPECT(handle_key(s, ch('q')).kind == ActionKind::Quit);
 }
 
+// d asks first: the dialog shows the licence, Enter downloads, Esc fetches nothing
+void test_download_asks_first(UiState& s) {
+    EXPECT(handle_key(s, ch('d')).kind == ActionKind::None && s.modal == Modal::Confirm && s.ask == Ask::Download);
+    EXPECT(s.ask_arg == "nemotron-bolt-74b-a9b-24gb");
+    EXPECT(handle_key(s, code(KeyCode::Esc)).kind == ActionKind::None && s.modal == Modal::None);
+    handle_key(s, ch('d'));
+    const Action fetch = handle_key(s, code(KeyCode::Enter));
+    EXPECT(fetch.kind == ActionKind::Download && fetch.arg == "nemotron-bolt-74b-a9b-24gb" && s.modal == Modal::None);
+}
+
 void test_models_page_keys() {
     UiState s = running_state();
     s.tab = Tab::Models;
@@ -89,7 +99,7 @@ void test_models_page_keys() {
     const Action go = handle_key(s, code(KeyCode::Enter));
     EXPECT(go.kind == ActionKind::SwitchModel && go.arg == "ornith-1.5-35b-a3b" && s.modal == Modal::None);
     handle_key(s, code(KeyCode::Down));
-    EXPECT(handle_key(s, ch('d')).arg == "nemotron-bolt-74b-a9b-24gb");  // d downloads the model to fetch
+    test_download_asks_first(s);
     handle_key(s, code(KeyCode::Down));
     handle_key(s, code(KeyCode::Enter));  // coming: says so, asks nothing
     EXPECT(s.modal == Modal::None && !s.message.empty());
