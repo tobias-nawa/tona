@@ -3,11 +3,15 @@
 Run: python3 -m unittest discover -s bench/needle
 """
 
+import contextlib
+import io
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import corpus
 import haystack
 import stats
 
@@ -66,6 +70,44 @@ class HaystackTest(unittest.TestCase):
         needles = haystack.make_needles(2)
         q = haystack.multi_question(needles, 2)
         self.assertTrue(all(n.name in q for n in needles))
+
+
+class CorpusTest(unittest.TestCase):
+    def test_glob_of_the_folder_writes_nothing(self):
+        # `corpus.py bench/needle/*.py` once emptied haystack.py (#52)
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d, "haystack.py")
+            src.write_text("x = 1\n")
+            other = Path(d, "report.py")
+            other.write_text("y = 2\n")
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(corpus.main([str(src), str(other)]), 2)
+                self.assertEqual(corpus.main([str(src), str(other), "--force"]), 2)
+            self.assertEqual(src.read_text(), "x = 1\n")
+
+    def test_checks(self):
+        with tempfile.TemporaryDirectory() as d:
+            pool = Path(d, "pool.txt")
+            self.assertIsNone(corpus.check_args(pool, [d], False))
+            self.assertIn("directory", corpus.check_args(pool, [str(Path(d, "nope"))], False))
+            pool.write_text("old")
+            self.assertIn("--force", corpus.check_args(pool, [d], False))
+            self.assertIsNone(corpus.check_args(pool, [d], True))
+
+    def test_writes_a_pool_from_a_tree(self):
+        with tempfile.TemporaryDirectory() as d:
+            tree = Path(d, "src")
+            tree.mkdir()
+            Path(tree, "a.cpp").write_text("int a = 1;\n" * 60)
+            out = Path(d, "pool.txt")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(corpus.main([str(out), str(tree)]), 0)
+            self.assertEqual(len(haystack.split_pool(out.read_text())), 1)
+
+    def test_help_exits_cleanly(self):
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as e:
+            corpus.main(["--help"])
+        self.assertEqual(e.exception.code, 0)
 
 
 class StatsTest(unittest.TestCase):
