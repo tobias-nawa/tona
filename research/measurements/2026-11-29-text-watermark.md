@@ -23,11 +23,11 @@ Own port, never 8662. Every server start under the queue.
 
 ### a. Detection and false positives (kind `gpu`)
 
-- Scope: 200 prose prompts (`scripts/wm_eval.py gen`), 500 tokens each, arm B; the same prompts on arm A as the unmarked
+- Scope: 50 prose prompts (`scripts/wm_eval.py gen`), 500 tokens each, arm B; the same prompts on arm A as the unmarked
   control. `wm_eval.py detect`: first 100, 200, 500 tokens and all tokens; edits of 10 % and 30 % of the words (replace,
   delete, insert in equal parts); 150 windows each of 150 and 400 words from three public-domain books (Austen, Melville,
   Darwin; texts of `scripts/wm_eval.py --human`) as human text. Unit-level on a synthetic model: `test_watermark`.
-- Duration: about 30 min per arm for generation, a minute for detection.
+- Duration: about 8 min per arm for generation, a minute for detection.
 - Expectation (tolerance): vLLM #70164 reports 99.5 to 100 % found at 200 tokens at p <= 0.01 (Qwen3-8B, T 1.0 and 0.7). Our
   threshold is p <= 1e-6: 200 tokens are 6,000 coin flips (sd 38.7), p 1e-6 needs z 4.75, so a mean bit of 0.5306. Own
   estimate for top-k 20 prose at T 0.7 (mean bit 0.54 to 0.57): found at 100 tokens 40 to 85 %, at 200 tokens 80 to 98 %, at
@@ -37,16 +37,19 @@ Own port, never 8662. Every server start under the queue.
 
 ### b. Quality (kind `gpu`)
 
-- Scope: the 200 prompts of (a) on arm B with `TONA_WM_STATS=1`. The base build has no statistics line and the server has
+- Scope: the 50 prompts of (a) on arm B with `TONA_WM_STATS=1`. The base build has no statistics line and the server has
   no switch to turn the mark off, so the check is within B: for a sampler that draws from the model's distribution, the
   mean of -log p(drawn token) equals the mean entropy of that distribution in expectation, per position and so per response.
   `wm_eval.py stats LOG` prints mean(-log p - entropy) over responses with a bootstrap interval. A tilt of the draw
   towards likely tokens (a distorting mark) would make it negative. Also the text statistics of arm A against arm B
   (length, distinct words) from (a).
 - Metric: mean over responses of (-log p - entropy), nats, bootstrap interval over responses.
-- Expectation: 0.000 +- 0.010 nats (per-response sd about 0.15 nats over 200 responses gives an interval of about +-0.02,
-  so 200 prompts may leave the upper end above 0.01; then more prompts, rule above).
-- Duration: about 1 h.
+- Expectation: 0.000, interval about +-0.04 nats (per-response sd about 0.15 nats over 50 responses). Decision: this run
+  catches an implementation fault (a distorting mark shifts the mean by clearly more than 0.05 nats); the per-step
+  distribution itself is proven equal (research/88, section 3) and checked exactly by `test_one_layer_is_unbiased_exactly`.
+  50 instead of 200 prompts: 200 would still not resolve 0.01 nats (interval about +-0.02) and cost four times the GPU
+  time. Interval includes 0 and |mean| < 0.05: keep; otherwise a finding, find the fault.
+- Duration: about 15 min (inside the run of (a)).
 
 ### c. Speed (kind `exclusive`, `scripts/ab.py`)
 
