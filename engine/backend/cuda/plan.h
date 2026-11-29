@@ -186,27 +186,28 @@ inline size_t estimate_prefill_scratch(int chunk) {
     return 128ull * 1024 * 1024;
 }
 
-// Calibrated RTX 5060 Ti 16 GB (sm_120) speculative cost table (ms) for Generator width selection.
-inline backend::PassCosts cuda_pass_costs_qwen35(bool offload) {
+// Calibrated NVIDIA speculative cost table (ms) for Generator width selection, scaled by memory bandwidth vs 448 GB/s.
+inline backend::PassCosts cuda_pass_costs_qwen35(bool offload, double bw_gbps = 448.0) {
     backend::PassCosts c{};
+    const double scale = std::clamp(448.0 / std::max(100.0, bw_gbps), 0.45, 2.0);
     if (offload) {
         // Measured Ornith-1.5-35B-Q4_K_M widths 1, 2, 4, 8 (9.04, 12.13, 16.57, 23.11 ms) + linear interp.
         const double p[backend::BMAX + 1] = {0.0, 9.04, 12.13, 14.35, 16.57, 18.20, 19.84, 21.48, 23.11};
         for (int i = 0; i <= backend::BMAX; ++i) {
-            c.pass[i] = p[i];
-            c.multi[i] = p[i];
+            c.pass[i] = p[i] * scale;
+            c.multi[i] = p[i] * scale;
         }
-        c.fill = 1.2;
-        c.step = 0.85;
+        c.fill = 1.2 * scale;
+        c.step = 0.85 * scale;
     } else {
-        // Measured resident Qwen3.5-35B-A3B widths 1, 2, 4, 8 (7.21, 9.07, 11.99, 17.08 ms).
+        // Measured resident Qwen3.5-35B-A3B widths 1, 2, 4, 8 (7.21, 9.07, 11.99, 17.08 ms at 448 GB/s).
         const double p[backend::BMAX + 1] = {0.0, 7.21, 9.07, 10.53, 11.99, 13.26, 14.54, 15.81, 17.08};
         for (int i = 0; i <= backend::BMAX; ++i) {
-            c.pass[i] = p[i];
-            c.multi[i] = p[i];
+            c.pass[i] = p[i] * scale;
+            c.multi[i] = p[i] * scale;
         }
-        c.fill = 1.0;
-        c.step = 0.75;
+        c.fill = 1.0 * scale;
+        c.step = 0.75 * scale;
     }
     return c;
 }

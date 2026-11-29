@@ -191,6 +191,22 @@ private:
     cudaGraphExec_t exec_ = nullptr;
 };
 
+template <typename Fn>
+inline void launch_or_capture_graph(CudaGraphExec& g, cudaStream_t st, Fn&& fn) {
+    if (!g) {
+        cuda_check(cudaStreamBeginCapture(st, cudaStreamCaptureModeThreadLocal), "graph begin capture");
+        fn();
+        cudaGraph_t raw = nullptr;
+        cuda_check(cudaStreamEndCapture(st, &raw), "graph end capture");
+        cudaGraphExec_t exec = nullptr;
+        cudaError_t err = cudaGraphInstantiate(&exec, raw, 0);
+        cudaGraphDestroy(raw);
+        cuda_check(err, "graph instantiate");
+        g.set(exec);
+    }
+    cuda_check(cudaGraphLaunch(g.get(), st), "cudaGraphLaunch");
+}
+
 struct DeviceInfo {
     int device = 0;
     int major = 0;
@@ -201,6 +217,7 @@ struct DeviceInfo {
     int64_t wait_ms = kDefaultWaitMs;
     size_t free_vram = 0;
     size_t total_vram = 0;
+    double bw_gbps = 448.0;
     std::string arch_name;
 };
 
@@ -223,6 +240,15 @@ inline DeviceInfo init_device() {
     int integ = 0;
     if (cudaDeviceGetAttribute(&integ, cudaDevAttrIntegrated, d.device) == cudaSuccess) {
         d.integrated = (integ != 0);
+    }
+    int mem_khz = 0;
+    int bus_bits = 0;
+    if (cudaDeviceGetAttribute(&mem_khz, cudaDevAttrMemoryClockRate, d.device) == cudaSuccess &&
+        cudaDeviceGetAttribute(&bus_bits, cudaDevAttrGlobalMemoryBusWidth, d.device) == cudaSuccess && mem_khz > 0 &&
+        bus_bits > 0) {
+        // Integrated LPDDR5X (GB10) reports effective MT/s in mem_khz (1x), discrete GDDR reports clock (2x DDR).
+        const double mult = d.integrated ? 1.0 : 2.0;
+        d.bw_gbps = mult * static_cast<double>(mem_khz) * 1e3 * (static_cast<double>(bus_bits) / 8.0) / 1e9;
     }
     d.wait_ms = clamp_wait_ms(env::integer("TONA_CUDA_WAIT_MS", kDefaultWaitMs), d.has_watchdog);
     cuda_check(cudaMemGetInfo(&d.free_vram, &d.total_vram), "cudaMemGetInfo");

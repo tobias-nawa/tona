@@ -238,7 +238,12 @@ void Q4PrefillEngine::run_deltanet_layer(Q4SeqState& seq, uint32_t l, uint32_t d
     kern::ConvSiluArgs ca{
         m_.dn_qkv, dn.conv1d.as<float>(), seq.live.dn_conv[dn_idx], m_.dn_conv, ch, static_cast<int>(h_.dn_conv),
         n_tok};
-    kern::k_dn_conv_silu<<<(ch + 255) / 256, 256, 0, st>>>(ca);
+    if (n_tok >= 32) {
+        kern::k_dn_conv_silu_batch<<<dim3((ch + 255) / 256, (n_tok + 15) / 16), 256, 0, st>>>(ca);
+        kern::k_dn_conv_save_state<<<(ch + 255) / 256, 256, 0, st>>>(ca);
+    } else {
+        kern::k_dn_conv_silu<<<(ch + 255) / 256, 256, 0, st>>>(ca);
+    }
 
     float* dn_q = m_.dn_qkv;
     float* dn_k = dn_q + static_cast<int64_t>(n_tok) * kd;
@@ -268,7 +273,7 @@ void Q4PrefillEngine::run_deltanet_layer(Q4SeqState& seq, uint32_t l, uint32_t d
                            h_.rms_eps,
                            true};
     if (h_.dn_head_dim == 128) {
-        kern::k_deltanet_prefill_128<<<dim3(vh, 4), 128, 0, st>>>(dna);
+        kern::k_deltanet_prefill_128_fast<<<dim3(vh, 8), 128, 0, st>>>(dna);
         kern::k_dn_norm_gate_batch<<<dim3(vh, n_tok), 128, 0, st>>>(
             {dn_out, m_.dn_gate, dn.ssm_norm.as<float>(), vh, 128, h_.rms_eps, true});
     } else {

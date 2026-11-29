@@ -188,7 +188,7 @@ void Q4PrefillEngine::run_moe_layer(uint32_t l, int n_tok, Q4OffloadEngine* offl
 
     gemm_mat(moe.router, m_.mixed16, m_.router, n_tok, st);
     kern::RouterArgs ra{m_.router, m_.exp_ids, m_.exp_w, m_.nan, static_cast<int>(h_.n_expert), n_used};
-    kern::k_router_topk<<<n_tok, 256, 0, st>>>(ra);
+    kern::k_router_topk<<<n_tok, 32, 0, st>>>(ra);
     const size_t total_nu = static_cast<size_t>(n_tok) * n_used;
     cuda_check(cudaMemcpyAsync(h_exp_ids_.as<int>(), m_.exp_ids, total_nu * sizeof(int), cudaMemcpyDeviceToHost, st),
                "q4 pf d2h ids");

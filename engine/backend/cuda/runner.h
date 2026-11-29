@@ -73,6 +73,7 @@ private:
     void exec_layer_pre(int slot_idx, uint32_t l, int nb);
     void exec_layer_sh(uint32_t l, int nb);
     void exec_layer_hit(uint32_t l, int nb);
+    void replay_deltanet(int slot_idx, int m);
     void check_sync_timeout(cudaError_t err);
 
     DeviceInfo dev_;
@@ -86,10 +87,13 @@ private:
     CudaStream stream_;
     Scratch sc_;
     std::vector<SeqState> slots_;
-    std::vector<CudaGraphExec> graphs_;      // resident: [seqs * BMAX]
-    std::vector<CudaGraphExec> graphs_pre_;  // offload: [seqs * BMAX * n_layer]
-    std::vector<CudaGraphExec> graphs_sh_;   // offload shared expert: [BMAX * n_layer]
-    std::vector<CudaGraphExec> graphs_hit_;  // offload all-hit MoE tail: [BMAX * n_layer]
+    std::vector<CudaGraphExec> graphs_;         // resident: [seqs * BMAX]
+    std::vector<CudaGraphExec> graphs_pre_;     // offload: [seqs * BMAX * n_layer]
+    std::vector<CudaGraphExec> graphs_sh_;      // offload shared expert: [BMAX * n_layer]
+    std::vector<CudaGraphExec> graphs_hit_;     // offload all-hit MoE tail: [BMAX * n_layer]
+    std::vector<CudaGraphExec> graphs_replay_;  // fast DeltaNet-only rollback: [seqs * (BMAX - 1)]
+    DevBuf pend_dn_qkv_;                        // [seqs * n_dn, BMAX * ch] f32 saved for commit(m < nb) replay
+    DevBuf pend_dn_ba_;                         // [seqs * n_dn, 2 * BMAX * v_heads] f32 saved for replay
     std::unique_ptr<OffloadEngine> offload_;
     std::unique_ptr<MtpEngine> mtp_;
     DevBuf trunk_h_;  // [seqs * BMAX, d] f32: trunk hidden states for MTP catch-up

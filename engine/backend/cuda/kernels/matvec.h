@@ -263,7 +263,8 @@ __global__ void k_matvec_f16_exp(MatvecArgs a) {
 
 template <uint32_t T, int NB>
 inline void dispatch_q8_lanes(const MatvecArgs& a, cudaStream_t st) {
-    const int threads = 256;
+    // 128 threads/block doubles grid block count vs 256 on 128-SM GPUs without changing per-row reduction order.
+    const int threads = 128;
     if (a.k <= 512) {
         constexpr int L = 8;
         const int rows_blk = (threads / 32) * (32 / L);

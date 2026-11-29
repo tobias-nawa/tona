@@ -11,8 +11,8 @@
 
 namespace tona::cuda::kern {
 
-// 64 splits * n_kv(2) = 128 blocks across 36 SMs (3.55 blocks/SM) for full GDDR7 KV bandwidth; fixed across B = 1..8.
-constexpr int kAttnSplits = 64;
+// 128 splits * n_kv(2) = 256 blocks (2 blocks/SM on 128-SM RTX 4090, 7.1/SM on RTX 5060 Ti); fixed across B = 1..8.
+constexpr int kAttnSplits = 128;
 
 struct AttnDecodeArgs {
     const float* q;      // [nb, n_head, head_dim]

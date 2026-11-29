@@ -58,7 +58,7 @@ __device__ __forceinline__ void dn_norm_gate_128(const DeltaNetArgs& a, int vh, 
     }
 }
 
-template <int NB>
+template <int NB, bool StateOnly = false>
 __global__ void k_deltanet_128(DeltaNetArgs a) {
     constexpr int S = 128;
     const int vh = blockIdx.x;
@@ -77,7 +77,7 @@ __global__ void k_deltanet_128(DeltaNetArgs a) {
 
     for (int b = 0; b < NB; ++b) {
         if (threadIdx.x < S) {
-            s_q[b][threadIdx.x] = a.q[(b * a.k_heads + kh) * S + threadIdx.x];
+            if constexpr (!StateOnly) s_q[b][threadIdx.x] = a.q[(b * a.k_heads + kh) * S + threadIdx.x];
             s_k[b][threadIdx.x] = a.k[(b * a.k_heads + kh) * S + threadIdx.x];
             s_v[b][threadIdx.x] = a.v[(b * a.v_heads + vh) * S + threadIdx.x];
         }
@@ -109,16 +109,20 @@ __global__ void k_deltanet_128(DeltaNetArgs a) {
             row.y = fmaf(kv.y, dlt, row.y);
             row.z = fmaf(kv.z, dlt, row.z);
             row.w = fmaf(kv.w, dlt, row.w);
-            const float4 qv = reinterpret_cast<const float4*>(s_q[b])[lane];
-            float ov = row.x * qv.x + row.y * qv.y + row.z * qv.z + row.w * qv.w;
+            if constexpr (!StateOnly) {
+                const float4 qv = reinterpret_cast<const float4*>(s_q[b])[lane];
+                float ov = row.x * qv.x + row.y * qv.y + row.z * qv.z + row.w * qv.w;
 #pragma unroll
-            for (int off = 16; off > 0; off >>= 1) ov += __shfl_xor_sync(0xFFFFFFFFu, ov, off);
-            if (lane == 0) s_out[b][vi] = ov * qscale;
+                for (int off = 16; off > 0; off >>= 1) ov += __shfl_xor_sync(0xFFFFFFFFu, ov, off);
+                if (lane == 0) s_out[b][vi] = ov * qscale;
+            }
         }
         st_head[vi * 32 + lane] = row;
     }
-    __syncthreads();
-    dn_norm_gate_128<S, NB>(a, vh, s_out);
+    if constexpr (!StateOnly) {
+        __syncthreads();
+        dn_norm_gate_128<S, NB>(a, vh, s_out);
+    }
 }
 
 // General fallback for non-128 head_dim (e.g. synthetic tiny qwen35moe models). One thread per V head.
@@ -164,37 +168,42 @@ static __global__ void k_deltanet_gen(DeltaNetArgs a) {
     }
 }
 
-inline void launch_deltanet(const DeltaNetArgs& a, cudaStream_t st) {
+template <bool StateOnly = false>
+inline void launch_deltanet_impl(const DeltaNetArgs& a, cudaStream_t st) {
     if (a.head_dim != 128) {
         k_deltanet_gen<<<a.v_heads, 32, 0, st>>>(a);
         return;
     }
     switch (a.nb) {
         case 1:
-            k_deltanet_128<1><<<a.v_heads, 256, 0, st>>>(a);
+            k_deltanet_128<1, StateOnly><<<a.v_heads, 256, 0, st>>>(a);
             return;
         case 2:
-            k_deltanet_128<2><<<a.v_heads, 256, 0, st>>>(a);
+            k_deltanet_128<2, StateOnly><<<a.v_heads, 256, 0, st>>>(a);
             return;
         case 3:
-            k_deltanet_128<3><<<a.v_heads, 256, 0, st>>>(a);
+            k_deltanet_128<3, StateOnly><<<a.v_heads, 256, 0, st>>>(a);
             return;
         case 4:
-            k_deltanet_128<4><<<a.v_heads, 256, 0, st>>>(a);
+            k_deltanet_128<4, StateOnly><<<a.v_heads, 256, 0, st>>>(a);
             return;
         case 5:
-            k_deltanet_128<5><<<a.v_heads, 256, 0, st>>>(a);
+            k_deltanet_128<5, StateOnly><<<a.v_heads, 256, 0, st>>>(a);
             return;
         case 6:
-            k_deltanet_128<6><<<a.v_heads, 256, 0, st>>>(a);
+            k_deltanet_128<6, StateOnly><<<a.v_heads, 256, 0, st>>>(a);
             return;
         case 7:
-            k_deltanet_128<7><<<a.v_heads, 256, 0, st>>>(a);
+            k_deltanet_128<7, StateOnly><<<a.v_heads, 256, 0, st>>>(a);
             return;
         default:
-            k_deltanet_128<8><<<a.v_heads, 256, 0, st>>>(a);
+            k_deltanet_128<8, StateOnly><<<a.v_heads, 256, 0, st>>>(a);
             return;
     }
 }
+
+inline void launch_deltanet(const DeltaNetArgs& a, cudaStream_t st) { launch_deltanet_impl<false>(a, st); }
+
+inline void launch_deltanet_replay(const DeltaNetArgs& a, cudaStream_t st) { launch_deltanet_impl<true>(a, st); }
 
 }  // namespace tona::cuda::kern

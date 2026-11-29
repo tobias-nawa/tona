@@ -278,7 +278,7 @@ void Q4MtpEngine::encode_moe_head(int slot, int nb, bool copy_hout, cudaStream_t
     kern::launch_matvec(moe.router.type, q4_mtp_mv(moe.router, sc_, mx, sc_.router.as<float>(), nb), st);
     kern::RouterArgs ra{sc_.router.as<float>(), sc_.exp_ids.as<int>(),          sc_.exp_w.as<float>(),
                         sc_.nan_rows.as<int>(), static_cast<int>(mtp.n_expert), n_used};
-    kern::k_router_topk<<<nb, 256, 0, st>>>(ra);
+    kern::k_router_topk<<<nb, 32, 0, st>>>(ra);
 
     auto mk_exp = [&](const DevMat& mat, const float* xf, float* y, int x_div) {
         kern::MatvecArgs a = q4_mtp_mv(mat, sc_, xf, y, nb);

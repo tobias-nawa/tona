@@ -260,127 +260,60 @@ __device__ __forceinline__ void warp_argmax(float& v, int& idx) {
     }
 }
 
-__device__ __forceinline__ void block_argmax(float v, int idx, float* s_bv, int* s_bi, int& out_i, float& out_v) {
-    const int tid = threadIdx.x;
-    const int lane = tid & 31;
-    const int warp = tid / 32;
-    warp_argmax(v, idx);
-    if (lane == 0) {
-        s_bv[warp] = v;
-        s_bi[warp] = idx;
-    }
-    __syncthreads();
-    if (tid == 0) {
-        float bv = -2.0f;
-        int bi = 1 << 30;
-        for (int w = 0; w < 8; ++w) {
-            if (s_bv[w] > bv || (s_bv[w] == bv && s_bi[w] < bi)) {
-                bv = s_bv[w];
-                bi = s_bi[w];
-            }
+static __device__ __forceinline__ int warp_pick_max(const float* vals, int n_local, int lane, float& bv) {
+    bv = -INFINITY;
+    int bi = 1 << 30;
+    for (int j = 0; j < n_local; ++j) {
+        const float pv = vals[j];
+        const int e = lane + j * 32;
+        if (pv > bv || (pv == bv && e < bi)) {
+            bv = pv;
+            bi = e;
         }
-        out_i = bi;
-        out_v = bv;
     }
+    warp_argmax(bv, bi);
+    return bi;
 }
 
-__device__ __forceinline__ double router_clean_max(const RouterArgs& a, int b, float* s_p) {
-    const int tid = threadIdx.x;
-    const int lane = tid & 31;
-    const int warp = tid / 32;
+// 1-warp (32-thread) register-resident NaN clean, exact top-k on raw logits (tie-break smaller index), and parallel
+// double softmax over only the k winners. Zero shared memory, zero __syncthreads(); works for n_expert <= 512.
+static __global__ void k_router_topk(RouterArgs a) {
+    if (threadIdx.x >= 32) return;
+    const int b = blockIdx.x;
+    const int lane = threadIdx.x;
     const float* row = a.logits + static_cast<int64_t>(b) * a.n_expert;
-    __shared__ float s_wmax[8];
-    __shared__ int s_nan;
-    if (tid == 0) s_nan = 0;
-    __syncthreads();
-    float lmax = -INFINITY;
-    for (int e = tid; e < a.n_expert; e += 256) {
+    float vals[16];
+    int n_local = 0;
+    int has_nan = 0;
+    for (int e = lane; e < a.n_expert; e += 32) {
         float v = row[e];
         if (!isfinite(v)) {
             v = 0.0f;
-            atomicOr(&s_nan, 1);
+            has_nan = 1;
         }
-        s_p[e] = v;
-        if (v > lmax) lmax = v;
+        vals[n_local++] = v;
     }
-#pragma unroll
-    for (int off = 16; off > 0; off >>= 1) lmax = fmaxf(lmax, __shfl_xor_sync(0xFFFFFFFFu, lmax, off));
-    if (lane == 0) s_wmax[warp] = lmax;
-    __syncthreads();
-    if (tid == 0) {
-        float mx = -INFINITY;
-        for (int w = 0; w < 8; ++w) mx = fmaxf(mx, s_wmax[w]);
-        s_wmax[0] = mx;
-        if (s_nan && a.nan_rows) atomicAdd(a.nan_rows, 1);
-    }
-    __syncthreads();
-    return static_cast<double>(s_wmax[0]);
-}
-
-__device__ __forceinline__ void router_softmax(const RouterArgs& a, int b, float* s_p, double* s_ex) {
-    const int tid = threadIdx.x;
-    const int lane = tid & 31;
-    const int warp = tid / 32;
-    const double mx_d = router_clean_max(a, b, s_p);
-    __shared__ double s_wsum[8];
-    double lsum = 0.0;
-    for (int e = tid; e < a.n_expert; e += 256) {
-        const double ex = exp(static_cast<double>(s_p[e]) - mx_d);
-        s_ex[e] = ex;
-        lsum += ex;
-    }
-#pragma unroll
-    for (int off = 16; off > 0; off >>= 1) lsum += __shfl_xor_sync(0xFFFFFFFFu, lsum, off);
-    if (lane == 0) s_wsum[warp] = lsum;
-    __syncthreads();
-    if (tid == 0) {
-        double tot = 0.0;
-        for (int w = 0; w < 8; ++w) tot += s_wsum[w];
-        s_wsum[0] = tot;
-    }
-    __syncthreads();
-    const double sum = s_wsum[0];
-    for (int e = tid; e < a.n_expert; e += 256) s_p[e] = static_cast<float>(s_ex[e] / sum);
-    __syncthreads();
-}
-
-// 256-thread block per token: parallel NaN clean, double softmax, and exact top-k (tie-break smaller index).
-static __global__ void k_router_topk(RouterArgs a) {
-    const int b = blockIdx.x;
-    const int tid = threadIdx.x;
-    __shared__ float s_p[512];
-    __shared__ double s_ex[512];
-    __shared__ float s_bv[8];
-    __shared__ int s_bi[8];
-    router_softmax(a, b, s_p, s_ex);
+    if (__any_sync(0xFFFFFFFFu, has_nan) && lane == 0 && a.nan_rows) atomicAdd(a.nan_rows, 1);
 
     int* out_id = a.exp_ids + static_cast<int64_t>(b) * a.n_used;
     float* out_w = a.exp_w + static_cast<int64_t>(b) * a.n_used;
-    double wsum = 0.0;
+    double my_top = 0.0;
+    double mx = 0.0;
     for (int k = 0; k < a.n_used; ++k) {
-        float bv = -2.0f;
-        int bi = 1 << 30;
-        for (int e = tid; e < a.n_expert; e += 256) {
-            const float pv = s_p[e];
-            if (pv > bv || (pv == bv && e < bi)) {
-                bv = pv;
-                bi = e;
-            }
+        float bv = -INFINITY;
+        const int bi = warp_pick_max(vals, n_local, lane, bv);
+        if ((bi & 31) == lane) vals[bi >> 5] = -INFINITY;
+        if (lane == k) {
+            out_id[k] = bi;
+            my_top = static_cast<double>(bv);
         }
-        int best_i = 0;
-        float best_v = 0.0f;
-        block_argmax(bv, bi, s_bv, s_bi, best_i, best_v);
-        if (tid == 0) {
-            s_p[best_i] = -2.0f;
-            out_id[k] = best_i;
-            out_w[k] = best_v;
-            wsum += static_cast<double>(best_v);
-        }
-        __syncthreads();
+        if (k == 0) mx = static_cast<double>(bv);
     }
-    if (tid == 0) {
-        for (int k = 0; k < a.n_used; ++k) out_w[k] = static_cast<float>(static_cast<double>(out_w[k]) / wsum);
-    }
+    const double ex = (lane < a.n_used) ? exp(my_top - mx) : 0.0;
+    double wsum = ex;
+#pragma unroll
+    for (int off = 16; off > 0; off >>= 1) wsum += __shfl_xor_sync(0xFFFFFFFFu, wsum, off);
+    if (lane < a.n_used) out_w[lane] = static_cast<float>(ex / wsum);
 }
 
 }  // namespace tona::cuda::kern

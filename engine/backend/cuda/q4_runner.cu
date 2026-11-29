@@ -315,7 +315,7 @@ void Q4Runner::encode_layer_pre(int slot_idx, uint32_t l, int nb) {
                         q4_dense_mv(dl.moe.router, sc_, sc_.mixed.as<float>(), sc_.router.as<float>(), nb), st);
     kern::RouterArgs ra{sc_.router.as<float>(), sc_.exp_ids.as<int>(),         sc_.exp_w.as<float>(),
                         sc_.nan_rows.as<int>(), static_cast<int>(h_.n_expert), static_cast<int>(h_.n_expert_used)};
-    kern::k_router_topk<<<nb, 256, 0, st>>>(ra);
+    kern::k_router_topk<<<nb, 32, 0, st>>>(ra);
 }
 
 void Q4Runner::encode_moe_resident(uint32_t l, int nb) {

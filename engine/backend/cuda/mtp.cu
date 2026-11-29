@@ -34,6 +34,17 @@ kern::MatvecArgs mtp_mv(const DevMat& m, const Scratch& sc, const float* xf, flo
     return a;
 }
 
+void mtp_norm_q8(const float* x, const float* w, const Scratch& sc, const Qwen35Hparams& h, int nb, cudaStream_t st) {
+    const int d = static_cast<int>(h.d);
+    if (d >= 32 && (d % 32) == 0) {
+        kern::k_rmsnorm_q8<<<nb, 256, 0, st>>>(
+            {x, w, sc.xnorm.as<float>(), sc.xq.as<int8_t>(), sc.xmeta.as<kern::Q8Meta>(), d, h.rms_eps});
+        return;
+    }
+    kern::k_rmsnorm<<<nb, 256, 0, st>>>(x, w, sc.xnorm.as<float>(), d, h.rms_eps);
+    kern::launch_quantize_q8(sc.xnorm.as<float>(), sc.xq.as<int8_t>(), sc.xmeta.as<kern::Q8Meta>(), d, nb, st);
+}
+
 }  // namespace
 
 MtpEngine::MtpEngine(const Qwen35MoeModel& m, const Weights& w, Scratch& sc, const MtpConfig& cfg, cudaStream_t st)
@@ -62,6 +73,7 @@ MtpEngine::MtpEngine(const Qwen35MoeModel& m, const Weights& w, Scratch& sc, con
 
     slots_.resize(seqs);
     step_graphs_.resize(seqs);
+    fill_graphs_.resize(static_cast<size_t>(seqs) * backend::BMAX);
     const size_t kv_bytes = static_cast<size_t>(max_ctx_) * layout_.kv_half_one;
     for (int s = 0; s < seqs; ++s) {
         slots_[s].kv_k.alloc(kv_bytes);
@@ -145,9 +157,7 @@ void MtpEngine::encode_mtp_attn(int slot, int nb, bool kv_only, cudaStream_t st)
     eha.meta = m_mmeta_.as<kern::Q8Meta>();
     kern::launch_matvec(mtp.eh_proj.type, eha, st);
 
-    kern::k_rmsnorm<<<nb, 256, 0, st>>>(m_mr_.as<float>(), mtp.layer.attn_norm.as<float>(), sc_.xnorm.as<float>(), d,
-                                        h_.rms_eps);
-    kern::launch_quantize_q8(sc_.xnorm.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.as<kern::Q8Meta>(), d, nb, st);
+    mtp_norm_q8(m_mr_.as<float>(), mtp.layer.attn_norm.as<float>(), sc_, h_, nb, st);
     const float* xn = sc_.xnorm.as<float>();
     kern::launch_matvec(at.k.type, mtp_mv(at.k, sc_, xn, sc_.k.as<float>(), nb), st);
     kern::launch_matvec(at.v.type, mtp_mv(at.v, sc_, xn, sc_.v.as<float>(), nb), st);
@@ -203,13 +213,11 @@ void MtpEngine::encode_mtp_moe_head(int slot, int nb, bool copy_hout, cudaStream
     const int eff = static_cast<int>(h_.expert_ff);
     const int sff = static_cast<int>(h_.shexp_ff);
 
-    kern::k_rmsnorm<<<nb, 256, 0, st>>>(m_mr_.as<float>(), mtp.layer.post_attn_norm.as<float>(), sc_.xnorm.as<float>(),
-                                        d, h_.rms_eps);
-    kern::launch_quantize_q8(sc_.xnorm.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.as<kern::Q8Meta>(), d, nb, st);
+    mtp_norm_q8(m_mr_.as<float>(), mtp.layer.post_attn_norm.as<float>(), sc_, h_, nb, st);
     kern::launch_matvec(moe.router.type, mtp_mv(moe.router, sc_, xn, sc_.router.as<float>(), nb), st);
     kern::RouterArgs ra{sc_.router.as<float>(), sc_.exp_ids.as<int>(),         sc_.exp_w.as<float>(),
                         sc_.nan_rows.as<int>(), static_cast<int>(h_.n_expert), n_used};
-    kern::k_router_topk<<<nb, 256, 0, st>>>(ra);
+    kern::k_router_topk<<<nb, 32, 0, st>>>(ra);
 
     auto mk_exp = [&](const DevMat& mat, const float* xf, float* y, int x_div) {
         kern::MatvecArgs a = mtp_mv(mat, sc_, xf, y, nb);
@@ -244,7 +252,7 @@ void MtpEngine::encode_mtp_moe_head(int slot, int nb, bool copy_hout, cudaStream
                             xn,
                             d,
                             n_used};
-    kern::k_moe_combine<<<nb, 256, 0, st>>>(mc);
+    kern::k_moe_combine<<<dim3(nb, (d + 255) / 256), 256, 0, st>>>(mc);
 
     const float* last_r = m_mr_.as<float>() + static_cast<int64_t>(nb - 1) * d;
     if (copy_hout) {
@@ -252,8 +260,7 @@ void MtpEngine::encode_mtp_moe_head(int slot, int nb, bool copy_hout, cudaStream
                                    cudaMemcpyDeviceToDevice, st),
                    "mtp copy hout");
     }
-    kern::k_rmsnorm<<<1, 256, 0, st>>>(last_r, mtp.shared_head_norm.as<float>(), sc_.xnorm.as<float>(), d, h_.rms_eps);
-    kern::launch_quantize_q8(sc_.xnorm.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.as<kern::Q8Meta>(), d, 1, st);
+    mtp_norm_q8(last_r, mtp.shared_head_norm.as<float>(), sc_, h_, 1, st);
     kern::MatvecArgs ha = mtp_mv(w_.output(), sc_, sc_.xnorm.as<float>(), m_mlog_.as<float>(), 1);
     if (!full_head_) {
         ha.w = trunc_head_.as<uint8_t>();
@@ -299,7 +306,12 @@ void MtpEngine::run_pass(const MtpPassReq& req, cudaStream_t st) {
         "mtp toks");
     cuda_check(cudaMemcpyAsync(m_hvalid_.raw(), hv, static_cast<size_t>(nb), cudaMemcpyHostToDevice, st), "mtp hvalid");
 
-    encode_mtp_pass(slot, nb, kv_only, !kv_only, st);
+    if (use_graphs_ && !kv_only) {
+        CudaGraphExec& g = fill_graphs_[static_cast<size_t>(slot) * backend::BMAX + (nb - 1)];
+        launch_or_capture_graph(g, st, [&] { encode_mtp_pass(slot, nb, false, true, st); });
+    } else {
+        encode_mtp_pass(slot, nb, kv_only, !kv_only, st);
+    }
     if (!kv_only) {
         cuda_check(cudaMemcpyAsync(h_pick_.as<float>(), pick_out_.raw(), 3 * sizeof(float), cudaMemcpyDeviceToHost, st),
                    "mtp d2h pick");
@@ -374,19 +386,7 @@ backend::MtpPick MtpEngine::step(int slot, int32_t tok, cudaStream_t st) {
                "mtp step hin");
 
     if (use_graphs_) {
-        CudaGraphExec& g = step_graphs_[slot];
-        if (!g) {
-            cuda_check(cudaStreamBeginCapture(st, cudaStreamCaptureModeThreadLocal), "mtp graph begin");
-            encode_mtp_pass(slot, 1, false, true, st);
-            cudaGraph_t raw = nullptr;
-            cuda_check(cudaStreamEndCapture(st, &raw), "mtp graph end");
-            cudaGraphExec_t exec = nullptr;
-            cudaError_t err = cudaGraphInstantiate(&exec, raw, 0);
-            cudaGraphDestroy(raw);
-            cuda_check(err, "mtp graph instantiate");
-            g.set(exec);
-        }
-        cuda_check(cudaGraphLaunch(g.get(), st), "mtp graph launch");
+        launch_or_capture_graph(step_graphs_[slot], st, [&] { encode_mtp_pass(slot, 1, false, true, st); });
     } else {
         encode_mtp_pass(slot, 1, false, true, st);
     }
@@ -472,6 +472,7 @@ void MtpEngine::on_reset(int slot, cudaStream_t st) {
 
 void MtpEngine::on_recover() {
     for (auto& g : step_graphs_) g.reset();
+    for (auto& g : fill_graphs_) g.reset();
 }
 
 void MtpEngine::keep_logits(bool on) {
