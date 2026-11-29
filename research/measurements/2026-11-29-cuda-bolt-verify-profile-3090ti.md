@@ -133,3 +133,18 @@ reduce the pass (the shared expert: -2 to -5 % at widths 1 to 3), fusion did not
 Decision: dropped, the code is not in the tree. The plan for fusing quantize into the matvec prologue and ReLU^2 into the
 expert epilogue is not pursued: the ReLU^2 is already fused with its quantize (`k_relu_sq_q8`), and the remaining
 fusions would remove fewer launches than the 88 measured here.
+
+## Lever 3: latent projection on a third stream next to the router (plan, then result)
+
+Plan (written before the clean run). In each resident MoE layer the router matvec and top-k and the latent-down
+projection with its quantization read the same input (`xn`, `xq`) and feed the routed experts; they run one after
+the other now. The latent chain (`k_matvec_q8_rows` 25 us and a quantize, 40 per pass) moves to its own stream and joins
+before the expert up projection (the experts overwrite `xq` only after that). Same kernels, so bits cannot change.
+`TONA_CUDA_LAT_FORK=0` turns it off.
+- Development look (3 rounds, interleaved, fork off against on, `tona-bolt-bench`): widths 1, 2, 3, 4, 6, 8 -2.1, +1.3,
+  -1.4, -3.2, -0.5, -1.5 %; `--check-widths 2..8` 0 differ, `tona-check --widths` 0 of 92 not bit-identical.
+- Clean run: `08864994` (shared-expert fork) against the new commit, 3 rounds interleaved at widths 1 to 8, SHA of plain and
+  dflash on 5 prompts, server code, prose, code 2K, prose 2K (3 requests x 2 starts per arm). Expectation: -1 to -2 % at
+  widths 1 to 4, 0 to -1 % at width 8 (hides about half of the 25 us x 40 of the latent projection, as the shared expert did).
+  Noise of one number about 2 %. Decision: no width worse beyond noise and the mean over widths 1 to 8 better than -0.5 %:
+  keep; else drop.
