@@ -124,11 +124,10 @@ bool Generator::draft_mtp(Stream& s, int n_draft, bool multi, int n_o, double e_
     return true;
 }
 
-// One conversation only (the cycle time of several would overlap). TONA_DRAFT_GATE=0 drafts in every cycle.
-// A cycle ends in post(), which gives the gate its tokens and time.
+// One conversation only (the cycle time of several would overlap). Gate off (backend default or TONA_DRAFT_GATE=0):
+// drafts in every cycle. A cycle ends in post(), which gives the gate its tokens and time.
 void Generator::draft_dflash_gated(Stream& s, int n_max) {
-    static const bool on = tona::env::integer("TONA_DRAFT_GATE", 1) != 0;
-    s.gate_on = on && mg_.seqs() == 1 && !s.forcing;
+    s.gate_on = gate_ && mg_.seqs() == 1 && !s.forcing;
     if (s.gate_on) s.gate_t0 = std::chrono::steady_clock::now();
     if (!s.gate_on || s.gate.use_spec()) return draft_dflash(s, n_max);
     catch_up_drafter();  // plain cycle: only the features of the last pass go into the drafter

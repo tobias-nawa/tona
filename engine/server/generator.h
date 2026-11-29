@@ -296,6 +296,7 @@ private:
     // Pass time per width (ms) and drafter; start values from research/measurements/2026-10-23-verify-pass.md, used to
     // pick the width; widths 5-8 relative to 4 from research/measurements/2026-10-25-width-8.md (5 int8, 6-8 k_wide)
     double t_pass_[9] = {0, 22.9, 31.3, 37.0, 41.7, 50.6, 57.3, 62.6, 67.6}, t_drf_ = 6.3;
+    bool gate_ = true;  // cycle gate of DFlash: backend default, TONA_DRAFT_GATE
     int64_t probe_ = 0;
     // Acceptance probabilities of the drafts, calibrated online (TONA_DRAFT_CALIB=0: raw). One per mode, because with
     // sampling a draft is accepted only with p(d) instead of always when it is the argmax: [0] greedy, [1] sampling

@@ -246,6 +246,9 @@ inline backend::PassCosts cuda_pass_costs_nemotron_h(double bw_gbps = 427.0, boo
         const double kr = 957.6 / std::max(bw_gbps, 100.0);
         for (int i = 1; i <= backend::BMAX; ++i) c.dflash_pass[i] = r[i] * kr;
         c.dflash_drf = 5.6 * kr;
+        // Gate off: without it decode is 0.3 to 8.2 % faster on all six workloads, code 2K 111.9 -> 121.1 tok/s
+        // (1.85 -> 2.67 tokens per pass; research/measurements/2026-11-29-cuda-w20c-3090ti.md, section 6)
+        c.dflash_gate = false;
     }
     return c;
 }

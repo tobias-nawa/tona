@@ -126,6 +126,8 @@ struct PassCosts {
     double step = 0, fill = 0;
     double dflash_pass[BMAX + 1] = {};
     double dflash_drf = 0;
+    // Default of the cycle gate (spec/cycle_gate.h); TONA_DRAFT_GATE overrides it
+    bool dflash_gate = true;
 };
 
 class Backend {
