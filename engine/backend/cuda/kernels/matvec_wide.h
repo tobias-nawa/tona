@@ -47,13 +47,12 @@ inline void launch_rows(const MatvecArgs& a, cudaStream_t st) {
     by_nb(a.nb, [&](auto n) { dispatch_q8_rows<T, decltype(n)::value, R>(a, st); });
 }
 
-// NVFP4: R rows per lane group up to 2 tokens (one weight read per R rows, no Tensor-Core padding to 8 columns), on the
-// 18560-row SSM input up to 5; Tensor Cores above. With 2 and 4 tiles per block the Tensor Cores lead from 3 tokens on
-// the 4096- and 12288-row matrices (test_cuda_matvec --bench, 4096x8192 at 4 tokens 610 against 478 GB/s) and from 6
-// on the SSM input (545 against 470); at 18560 x 4096 and 3 tokens the rows stay ahead (688 against 577,
-// research/measurements/2026-11-29-cuda-w20c-3090ti.md)
+// NVFP4: R rows per lane group up to 4 tokens (one weight read per R rows, no Tensor-Core padding to 8 columns), on the
+// 18560-row SSM input up to 7; Tensor Cores above. The 2- and 4-tile Tensor-Core kernel leads in the matvec bench from
+// 3 tokens (4096x8192 at 4 tokens 610 against 478 GB/s), but a pass at width 3, 6 and 7 was 2 to 3 % slower with that
+// dispatch (research/measurements/2026-11-29-cuda-w20c-3090ti.md, section 7)
 inline bool launch_wide_nvfp4(const MatvecArgs& a, cudaStream_t st) {
-    if (a.k > 512 && (a.nb <= 2 || (a.nb <= 5 && a.out_rows >= 16384))) {
+    if (a.k > 512 && (a.nb <= 4 || (a.nb <= 7 && a.out_rows >= 16384))) {
         if (a.nb == 2)
             launch_rows<40, 2>(a, st);
         else
