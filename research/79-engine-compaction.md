@@ -46,10 +46,12 @@ Deviations from the ticket, with the reason:
   39 s at 1,500 tok/s (prefill rate of research/35). The harness's own compaction costs the summary decode (30 to 115 s)
   plus the head prefill (4 to 26 s). The engine saves the decode and pays the prefill of the tail, so head and tail
   fractions are the main stall lever: 0.15 and 0.10 give about 33K tokens, 22 s.
-- Round 2 lever (not built): compact in the pause. When the prompt crosses 0.65 `n_ctx` and no summary is missing, the
-  idle worker freezes the compaction and warms the rewritten prefix (a warm-up job, cached on the SSD or in RAM), so the
-  request that crosses the threshold finds the head in the cache and prefills only its new messages. The stall then
-  moves out of the foreground completely. Relevance would use the turns of that moment, which are the freshest.
+- Pre-compaction in the pause (built in round 1). When the prompt passes `TONA_ENGINE_COMPACT_PRE` (0.65 of `n_ctx`)
+  and no summary is missing, the idle worker freezes the compaction for the newest request and computes the rewritten
+  prompt with a warm-up job (cached in RAM or on the SSD, interrupted by any request at a slice boundary). The request
+  that would cross the trigger then finds its head in the cache and prefills only its new messages. Measured with and
+  without (`TONA_ENGINE_COMPACT_PREWARM=0`, and `TONA_ENGINE_COMPACT_PRE=0` for compaction only at the trigger). Relevance
+  uses the turns of that moment, the freshest ones.
 
 ## 3. Replay rig
 
@@ -85,8 +87,8 @@ Scope. Corpus: five windows of the recorded session, each about 500K tokens of h
 plus the five captured harness sessions of research/78 section 9 for the request shapes. Variants of section 3 with
 `n_ctx` 131,072, overhead 15K tokens (tool descriptions, as measured in the captures). Rounds: three per variant on the
 same windows (the model answers are greedy, so rounds measure the server, not the answers; the spread across windows is
-the spread that counts). Model: Coder IQ1_M on a CUDA VM, `TONA_DETERMINISTIC=1`; the PC GPU only for the final stall
-and A/A timing.
+the spread that counts). Model: Coder IQ1_M on the PC GPU through the queue, in parts of at most about 20 minutes (one window or
+variant per part, resumable from the event files), `TONA_DETERMINISTIC=1`. The recorded session stays on this machine.
 
 Expectation (source) and tolerance:
 
@@ -99,6 +101,8 @@ Expectation (source) and tolerance:
 | model time at compaction, `engine` | 0 s (summaries exist) | by construction; idle GPU time instead |
 | model time at compaction, `harness` | 30 to 115 s | research/78 section 0 (estimate) |
 | prefill after the rewrite, `engine` | 22 to 40 s at 128K | section 2 |
+| stall of the request after the threshold, with prewarm | prefill of the new messages only (a few seconds) | warm-up reuses the checkpoint of the head |
+| stall of that request without prewarm | 22 to 40 s | section 2 |
 | idle GPU time | 5 s per section, about 10 min per hour of agent work | 10 s per job, one section per 3 to 5 minutes (estimate) |
 | foreground slowdown A/A | not measurable (below the spread of `ab.py`) | cancel on arrival, bounded prefill |
 
@@ -110,7 +114,9 @@ Questions and decisions per result: (1) does `engine` match `harness` on recall 
 tune for stall; no: find the category that loses and fix it first (summary prompt, evergreen rules, budget split).
 (2) does ranking beat `recency`? yes: keep, record weights; no: keep recency and drop the ranker code. (3) does the
 model summary beat `digest`? no: ship the digest and no idle GPU work at all. (4) A/A: does an idle job slow a
-foreground request? yes: interruptible prefill or park.
+foreground request? yes: interruptible prefill or park. (5) prewarm: is the stall of the first request after the
+rewrite below 5 s with it and near the prefill estimate without it? no: look at the cache hit (checkpoint at the end of
+the head) before anything else.
 
 ## 5. What is open
 
@@ -119,7 +125,7 @@ foreground request? yes: interruptible prefill or park.
 - Tuning of the weights, the budget split (head 0.20, tail 0.25) and the step size on the dev windows; the final numbers go
   into this file.
 - Embedder relevance (W44, `/v1/embeddings`) against BM25 when it exists.
-- Persistence with the stash; the pre-compaction in the pause (section 2); the `/v1/messages` compaction block of the
+- Persistence with the stash; the `/v1/messages` compaction block of the
   Anthropic API for harnesses that adopt it (none of the four captured ones calls it).
 
 ## Prior art

@@ -39,6 +39,8 @@ ContextSettings ContextSettings::from_env(int64_t n_ctx) {
     s.step_tokens = (size_t)tona::env::integer("TONA_ENGINE_COMPACT_STEP_TOKENS", (int64_t)s.step_tokens);
     s.idle_s = tona::env::number("TONA_ENGINE_COMPACT_IDLE_S", s.idle_s);
     s.summaries = tona::env::integer("TONA_ENGINE_COMPACT_SUMMARIES", 1) != 0;
+    s.pre = tona::env::number("TONA_ENGINE_COMPACT_PRE", s.pre);
+    s.prewarm = tona::env::integer("TONA_ENGINE_COMPACT_PREWARM", 1) != 0;
     return s;
 }
 
@@ -60,6 +62,10 @@ context::TokenCounter ContextHook::counter() const {
 }
 
 void ContextHook::rewrite(Request& q) {
+    if (set_.pre > 0 && !q.warm) {
+        std::lock_guard lk(last_mu_);
+        last_ = q;
+    }
     const auto count = counter();
     const size_t overhead = count(q.tools.dump()) + 64;
     const context::Snapshot snap = store_.observe(q.msgs, count);
@@ -86,6 +92,8 @@ json ContextHook::status() const {
             {"digests", digests_.load()},
             {"idle_jobs", idle_jobs_.load()},
             {"idle_cancelled", idle_cancelled_.load()},
+            {"precompactions", precompactions_.load()},
+            {"prewarms", prewarms_.load()},
             {"idle_gpu_s", idle_gpu_s_.load()}};
 }
 
@@ -99,6 +107,8 @@ void ContextHook::loop() {
         lk.unlock();
         try {
             while (summarize_one()) {
+            }
+            while (precompact_one()) {
             }
         } catch (const std::exception& e) {
             fprintf(stderr, "%s Section summary failed: %s\n", hms().c_str(), e.what());
@@ -142,6 +152,45 @@ bool ContextHook::summarize_one() {
     sections_summarized_++;
     sm.text = std::move(r.text), sm.model = r.model;
     return store_.store_summary(work->session, work->key, std::move(sm), r.edits, set_.params.evergreen_chars);
+}
+
+}  // namespace tona::server
+
+namespace tona::server {
+
+// Compacts the newest request in a pause and computes the rewritten prompt, so the request that would cross the
+// trigger finds its head in the cache (a warm-up job gives way to any request at a slice boundary)
+bool ContextHook::precompact_one() {
+    if (set_.pre <= 0 || !ctx_.engine || ctx_.engine->idle_ms() < (int64_t)(set_.idle_s * 1000)) return false;
+    std::optional<Request> q;
+    {
+        std::lock_guard lk(last_mu_);
+        q = last_;
+    }
+    if (!q || store_.pending_sections() > 0) return false;
+    const auto count = counter();
+    const context::Snapshot snap = store_.observe(q->msgs, count);
+    context::CompactParams p = set_.params;
+    p.trigger = set_.pre;
+    const context::Compacted c = context::compact(snap, q->msgs, count(q->tools.dump()) + 64, p, count);
+    if (!c.rewritten) return false;
+    if (c.fresh) {
+        store_.set_frozen(snap.id, c.frozen);
+        precompactions_++;
+    }
+    const uint64_t head = context::hash64(c.fresh ? c.frozen.head.back().content : snap.frozen.head.back().content);
+    if (!set_.prewarm || warmed_[snap.id] == head) return false;
+    Request w = *q;
+    w.msgs = c.msgs;
+    auto job = std::make_shared<Job>();
+    job->prompt = prompt_of(ctx_, w);
+    job->warm = true, job->role = "warm";
+    ctx_.engine->submit(job);
+    drain(*job, [](const std::string&) { return true; }, [] { return true; });
+    if (!job->error.empty() || job->cancel || job->info.aborted) return false;
+    warmed_[snap.id] = head;
+    prewarms_++;
+    return true;
 }
 
 }  // namespace tona::server
