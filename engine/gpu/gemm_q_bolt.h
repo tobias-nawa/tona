@@ -1,4 +1,5 @@
-// GEMM with NVFP4 and IQ2_XXS weights, the part of gemm_q (gpu/gemm.h) that lives in its own unit (gemm_q_bolt.hip).
+// GEMM with NVFP4, IQ2_XXS, IQ2_XS and IQ1_S weights, the part of gemm_q (gpu/gemm.h) that lives in its own unit
+// (gemm_q_bolt.hip).
 #pragma once
 
 #include <hip/hip_runtime.h>

@@ -59,6 +59,11 @@ template <uint32_t T>
 constexpr bool q8_unsigned() {
     return T == 12 || T == 13 || T == 14 || T == 42 || T == 1019;
 }
+// IQ1_S: signed ternary grid with an offset per sub-block (delta of the format), so the offset path of apply_q8 runs
+template <uint32_t T>
+constexpr bool q8_bias() {
+    return q8_unsigned<T>() || T == 19;
+}
 // Apply the sign by byte mask (0xFF = negative); valid for bytes 1..127 (grid values are never 0)
 __device__ __forceinline__ int apply_sign(uint32_t g, uint32_t m) { return (int)((g ^ m) + (m & 0x01010101u)); }
 
@@ -95,7 +100,7 @@ __device__ __forceinline__ float apply_q8(const Dec& o, const int* xi, const Q8M
             lo = dot4s(o.w[k], xi[k], lo), hi = dot4s(o.w[k + 4], xi[k + 4], hi);
     }
     float r = fmaf(o.s_hi, (float)hi, o.s_lo * (float)lo);
-    if constexpr (q8_unsigned<T>()) r = fmaf(o.b_hi, (float)m.s1, fmaf(o.b_lo, (float)m.s0, r));
+    if constexpr (q8_bias<T>()) r = fmaf(o.b_hi, (float)m.s1, fmaf(o.b_lo, (float)m.s0, r));
     return fmaf(m.d, r, s);
 }
 

@@ -10,6 +10,7 @@
 
 #include "gpu/matvec_q8_core.h"
 #include "gpu/matvec_q8_iq.h"
+#include "gpu/matvec_q8_iq1.h"
 #include "gpu/matvec_q8_kquants.h"
 #include "gpu/matvec_q8_nvfp4.h"
 #include "gpu/matvec_q8_tile.h"

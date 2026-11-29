@@ -1,8 +1,10 @@
-// NVFP4 (type 40) and IQ2_XXS (type 16) on the GPU against the CPU dequantization (model/quant.cpp), no other kernel
-// involved: (1) the int8 matvec of the real k_mega with a test-only profile (gpu/probe/quant_matvec_kernels.hip) at 1,
-// 4 and 8 tokens and with 8, 16 and 32 lanes per row, and its wide (WMMA) pass; (2) dequant_f16 bit for bit; (3) gemm_q
-// against double. Random blocks always; with TONA_MODEL=<Bolt GGUF> also the first rows of the file's own tensors of
-// both types. TONA_BOLT_SPEED=1 adds the time of a decode matvec against the VRAM bandwidth (prints GB/s).
+// Built twice: as test_gpu_bolt_quant (NVFP4 and IQ2_XXS) and, with TONA_INKLING_QUANT, as test_gpu_inkling_quant
+// (IQ2_XXS, IQ2_XS and IQ1_S, types 16, 17, 19; the probe kernel set of the Inkling loops, TONA_MODEL = the Inkling
+// GGUF). NVFP4 (type 40) and IQ2_XXS (type 16) on the GPU against the CPU dequantization (model/quant.cpp), no other
+// kernel involved: (1) the int8 matvec of the real k_mega with a test-only profile (gpu/probe/quant_matvec_kernels.hip)
+// at 1, 4 and 8 tokens and with 8, 16 and 32 lanes per row, and its wide (WMMA) pass; (2) dequant_f16 bit for bit; (3)
+// gemm_q against double. Random blocks always; with TONA_MODEL=<Bolt GGUF> also the first rows of the file's own
+// tensors of both types. TONA_BOLT_SPEED=1 adds the time of a decode matvec against the VRAM bandwidth (prints GB/s).
 // Bounds (stated before the first run): int8 path against the dequantized weights times the dequantized int8 x,
 // relative to the sum of the absolute terms of the row: 1e-5 (float summation only); IQ2_XXS bit-equal to the CPU
 // experts' matvec_q8 (8 lanes); wide pass 3e-3 (f16 weights and x); dequant_f16 equal in every bit; gemm_q 1e-4.
@@ -51,13 +53,12 @@ struct Weights {
 // moderate range, IQ2_XXS d as a small half
 Weights random_weights(uint32_t type, int64_t in, int64_t rows, uint32_t seed) {
     std::mt19937 rng(seed);
-    Weights w{type == 16 ? "random IQ2_XXS" : "random NVFP4", type, in, rows, {}};
+    Weights w{"random type " + std::to_string(type), type, in, rows, {}};
     w.bytes.resize((size_t)(rows * w.row_bytes()));
     for (auto& b : w.bytes) b = (uint8_t)rng();
-    const int blk = type == 16 ? 66 : 36;
-    if (type != 16 && type != 40) return w;
+    const int blk = tona::ggml_type_info(type)->block_bytes;
     for (size_t o = 0; o + blk <= w.bytes.size(); o += blk) {
-        if (type == 16) {
+        if (type != 40) {
             const _Float16 d = (_Float16)(0.002f + 0.01f * (float)(rng() % 100) / 100.0f);
             std::memcpy(&w.bytes[o], &d, 2);
         } else {
@@ -70,6 +71,18 @@ Weights random_weights(uint32_t type, int64_t in, int64_t rows, uint32_t seed) {
 // Rows of the file's own tensors: the first of the type, and for IQ2_XXS also the first shared-expert one
 std::vector<Weights> real_weights(const tona::Gguf& g, int64_t max_rows) {
     std::vector<Weights> out;
+#ifdef TONA_INKLING_QUANT
+    // The first expert tensor of each type; the file's tensors are [in, rows, experts], expert 0 comes first
+    for (uint32_t type : {16u, 17u, 19u})
+        for (const auto& t : g.tensors()) {
+            if (t.type != type || !t.name.contains("_exps")) continue;
+            Weights w{t.name, type, (int64_t)t.dims[0], std::min<int64_t>(max_rows, (int64_t)t.dims[1]), {}};
+            w.bytes.assign(t.data, t.data + w.rows * w.row_bytes());
+            out.push_back(std::move(w));
+            break;
+        }
+    return out;
+#endif
     for (uint32_t type : {40u, 16u})
         for (const char* key : {type == 40 ? "ssm_in" : "_exps", type == 40 ? "ssm_out" : "shexp"}) {
             for (const auto& t : g.tensors()) {
@@ -323,11 +336,20 @@ void check_all(Rig& rig, const Weights& w) {
 }  // namespace
 
 int main() {
+#ifdef TONA_INKLING_QUANT
+    Rig rig(tona::gpu::probe::inkling_quant_kernels());
+    std::vector<Weights> all;
+    for (const uint32_t type : {16u, 17u, 19u}) {
+        all.push_back(random_weights(type, 1024, 517, 2 + type));
+        all.push_back(random_weights(type, 2560, 301, 3 + type));
+    }
+#else
     Rig rig(tona::gpu::probe::quant_matvec_kernels());
     std::vector<Weights> all;
     all.push_back(random_weights(40, 4096, 517, 1));
     all.push_back(random_weights(16, 1024, 517, 2));
     all.push_back(random_weights(16, 2560, 301, 3));
+#endif
     std::unique_ptr<tona::Gguf> g;
     if (const char* path = tona::env::text("TONA_MODEL")) {
         g = std::make_unique<tona::Gguf>(path);

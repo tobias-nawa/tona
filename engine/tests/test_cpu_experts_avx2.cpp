@@ -1,4 +1,4 @@
-// Unit test of the portable AVX2 CPU expert path across all 9 supported quant formats, gated and ungated FFNs,
+// Unit test of the portable AVX2 CPU expert path across all 11 supported quant formats, gated and ungated FFNs,
 // verified against dequantize_row and (on AVX-512 CPUs) bit-for-bit against the AVX-512 path. No model, no GPU.
 #include <cmath>
 #include <cstdio>
@@ -137,13 +137,15 @@ int main() {
     try {
 #if defined(__x86_64__) && !defined(_MSC_VER)
         std::mt19937 gen(42);
-        for (uint32_t type : {16u, 22u, 18u, 21u, 23u, 20u, 42u, 12u, 14u}) {
+        for (uint32_t type : {16u, 17u, 19u, 22u, 18u, 21u, 23u, 20u, 42u, 12u, 14u}) {
             expect(tona::cpu::expert_type_supported(type), "type supported");
             check_format(gen, type, 256);
         }
         // Tail cases (subs % 8 != 0) for formats with 32/64-element blocks
         for (uint32_t type : {20u, 42u})
             for (int64_t in : {64, 128, 192, 320, 384, 448}) check_format(gen, type, in);
+        for (uint32_t type : {17u, 19u})
+            for (int64_t in : {512, 768}) check_format(gen, type, in);
         check_ffn_bitexact(gen, true);
         check_ffn_bitexact(gen, false);
         if (fails) return 1;

@@ -187,7 +187,9 @@ k_mega(const MegaOp* __restrict__ ops, const DevTask* __restrict__ tasks, MegaPa
     unsigned long long* const start = reinterpret_cast<unsigned long long*>(bar + 4);
     unsigned long long* const acc = reinterpret_cast<unsigned long long*>(bar + 8);
     // The IQ2_XXS grid goes into LDS before the barrier inside TABS_DECL; absent for a profile without the format
-    if constexpr (profile_quants<Prof>() == ExtraQuants::kNvfp4Iq2xxs) load_iq2xxs_lds();
+    if constexpr (profile_quants<Prof>() == ExtraQuants::kNvfp4Iq2xxs ||
+                  profile_quants<Prof>() == ExtraQuants::kInkling)
+        load_iq2xxs_lds();
     TABS_DECL;
     __shared__ __attribute__((aligned(16))) float sm[SM_FLOATS];
     if (threadIdx.x == 0) {

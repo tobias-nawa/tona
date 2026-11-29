@@ -34,6 +34,9 @@ const KernelSet& resnorm_kernels();
 // The matvec phase with the NVFP4 and IQ2_XXS loops (ExtraQuants::kNvfp4Iq2xxs in gpu/matvec_phase.h), no other step
 const KernelSet& quant_matvec_kernels();
 
+// The same with the IQ2_XXS, IQ2_XS and IQ1_S loops of Inkling (ExtraQuants::kInkling)
+const KernelSet& inkling_quant_kernels();
+
 // The Mamba-2 steps (gpu/mega_op_mamba.h)
 const KernelSet& mamba_kernels();
 

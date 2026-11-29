@@ -517,7 +517,7 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
     set_tests_properties(gpu_attn_wmma PROPERTIES LABELS gpu)
 
     # The real k_mega with test-only profiles (gpu/probe/), as KernelSets; only tests link this
-    add_library(tona_gpu_probes STATIC gpu/probe/fattn_kernels.hip gpu/probe/resnorm_kernels.hip gpu/probe/quant_matvec_kernels.hip gpu/probe/mamba_kernels.hip gpu/probe/latent_moe_kernels.hip)
+    add_library(tona_gpu_probes STATIC gpu/probe/fattn_kernels.hip gpu/probe/resnorm_kernels.hip gpu/probe/quant_matvec_kernels.hip gpu/probe/inkling_quant_kernels.hip gpu/probe/mamba_kernels.hip gpu/probe/latent_moe_kernels.hip)
     target_include_directories(tona_gpu_probes PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_options(tona_gpu_probes PUBLIC $<$<COMPILE_LANGUAGE:HIP>:${TONA_HIP_ISYSTEM}>)
     target_compile_definitions(tona_gpu_probes PRIVATE CHAIN_WAVES=${TONA_CHAIN_WAVES})
@@ -542,6 +542,13 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
     target_link_libraries(test_gpu_bolt_quant PRIVATE tona_gpu_probes tona_cpu tona_model)
     add_test(NAME gpu_bolt_quant COMMAND test_gpu_bolt_quant)
     set_tests_properties(gpu_bolt_quant PROPERTIES LABELS gpu)
+    # The same test for IQ2_XXS, IQ2_XS and IQ1_S (Inkling); with TONA_MODEL also the Inkling file's own tensors
+    add_executable(test_gpu_inkling_quant tests/test_gpu_bolt_quant.hip)
+    target_compile_definitions(test_gpu_inkling_quant PRIVATE TONA_INKLING_QUANT=1)
+    target_include_directories(test_gpu_inkling_quant PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    target_link_libraries(test_gpu_inkling_quant PRIVATE tona_gpu_probes tona_cpu tona_model)
+    add_test(NAME gpu_inkling_quant COMMAND test_gpu_inkling_quant)
+    set_tests_properties(gpu_inkling_quant PROPERTIES LABELS gpu)
     # The Mamba-2 steps (mega_op_mamba.h, prefill_mamba.hip) against the oracle's state-space step, the replay commit
     add_executable(test_gpu_mamba tests/test_gpu_mamba.hip)
     target_include_directories(test_gpu_mamba PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests)

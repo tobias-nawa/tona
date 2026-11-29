@@ -46,8 +46,8 @@ bool has_avx512_experts() {
 int64_t row_bytes(uint32_t type, int64_t n) { return detail::row_bytes_of(type, n); }
 
 bool expert_type_supported(uint32_t type) {
-    return type == 16 || type == 22 || type == 18 || type == 21 || type == 23 || type == 20 || type == 42 ||
-           type == 12 || type == 14;
+    return type == 16 || type == 17 || type == 19 || type == 22 || type == 18 || type == 21 || type == 23 ||
+           type == 20 || type == 42 || type == 12 || type == 14;
 }
 
 void quantize_q8(const float* x, int64_t n, int8_t* q, Q8Meta* m) {
