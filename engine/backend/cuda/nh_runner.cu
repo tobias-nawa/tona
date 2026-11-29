@@ -184,6 +184,7 @@ void NhRunner::encode_moe_sh(uint32_t l, int nb) {
 
 void NhRunner::encode_moe_resident(uint32_t l, int nb) {
     cudaStream_t st = stream_.get();
+    encode_moe_sh(l, nb);
     const NhDevMoe& dm = w_.layers()[l].moe;
     const int n_used = static_cast<int>(dm.n_used);
     const int eff = static_cast<int>(dm.expert_ff);
@@ -205,7 +206,6 @@ void NhRunner::encode_moe_resident(uint32_t l, int nb) {
     da.n_used = n_used;
     da.x_div = 1;
     kern::launch_matvec(dm.down_exps.type, da, st);
-    encode_moe_sh(l, nb);
     launch_moe_finish(l, nb, false, false);
 }
 

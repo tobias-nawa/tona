@@ -122,6 +122,7 @@ void unstash_nh_seq(NhSeqState& s, const NemotronHparams& h, const NhSeqLayout& 
     if (layout.recurrent > 0) {
         cuda_check(cudaMemcpyAsync(s.saved.blob.raw(), in.state.data(), layout.recurrent, cudaMemcpyHostToDevice, st),
                    "nh unstash state");
+        copy_nh_recurrent(s.saved, s.live, st);
     }
     const size_t n = static_cast<size_t>(in.pos);
     size_t off = 0;
@@ -137,9 +138,12 @@ void unstash_nh_seq(NhSeqState& s, const NemotronHparams& h, const NhSeqLayout& 
         }
     }
     cuda_check(cudaStreamSynchronize(st), "nh unstash sync");
+    s.pos = in.pos;
+    s.tokens = in.tokens;
     s.has_saved = true;
     s.snap_pos = in.pos;
     s.snap_tokens = in.tokens;
+    s.pending_nb = 0;
 }
 
 bool snap_fits_nh_seq(const NemotronHparams&, const NhSeqLayout& layout, const backend::HostSnap& in, int64_t max_ctx) {
