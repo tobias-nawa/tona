@@ -14,7 +14,7 @@
 
 namespace tona::cuda {
 
-constexpr size_t kVramReserveBytes = 512ull * 1024 * 1024;          // headless reserve for CUDA graphs + cuBLASLt
+constexpr size_t kVramReserveBytes = 768ull * 1024 * 1024;          // headless reserve for CUDA graphs + cuBLASLt
 constexpr size_t kVramDisplayReserveBytes = 1024ull * 1024 * 1024;  // display GPU reserve
 constexpr size_t kCublasLtWorkspaceBytes = 32ull * 1024 * 1024;     // permanent cuBLASLt workspace
 constexpr size_t kDecodeScratchBytes = 32ull * 1024 * 1024;         // Runner Scratch + OffloadEngine (~20 MiB actual)
@@ -94,6 +94,15 @@ inline VramPlan plan_resident_vram(const WeightPlan& wp, const SeqLayout& sl, in
     p.usable_bytes = (free_vram > reserve) ? (free_vram - reserve) : 0;
     p.fits = p.total_bytes <= p.usable_bytes;
     return p;
+}
+
+// VRAM left free when slots are sized automatically (TONA_VRAM_RESERVE_MB). A headless card (no display watchdog)
+// keeps kVramReserveBytes: after a run of every pass width the CUDA graphs hold ~100 MiB, and cuBLASLt loads the
+// kernels of a new GEMM shape lazily when a prefill needs them. With 512 MiB the 16 GB card had 2 MiB left and that
+// load failed (cublasLtMatmul error 14 in `tona-check --widths 42 --prefill 42`; 640 MiB passed,
+// research/measurements/2026-11-29-cuda-5060ti-bolt-dflash.md)
+constexpr int64_t cuda_default_reserve_mb(bool has_watchdog) {
+    return has_watchdog ? 1024 : static_cast<int64_t>(kVramReserveBytes >> 20);
 }
 
 struct OffloadLimits {
