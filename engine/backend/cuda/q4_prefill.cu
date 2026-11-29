@@ -34,6 +34,7 @@ Q4PrefillEngine::Q4PrefillEngine(const Qwen4ExpModel& model, const Q4Weights& w,
     (void)st;
     kern::upload_quant_tables();
     lt_.set_canon_m(chunk_size_);
+    lt_.set_default_level(1);
     flash_tc_ = (env::integer("TONA_CUDA_FLASH_TC", 1) != 0);
     score_stride_ = static_cast<int>(std::max<int64_t>(1, max_ctx) / std::max<uint32_t>(1, h_.idx_block) + 1);
     max_cells_ = static_cast<int>(h_.idx_top_k + h_.idx_block);

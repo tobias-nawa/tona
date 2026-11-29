@@ -98,6 +98,8 @@ NhPrefillEngine::NhPrefillEngine(const NemotronHMoeModel& m, const NhWeights& w,
     : w_(w), h_(m.hp()), chunk_size_(chunk_size), max_ctx_(max_ctx) {
     if (!lt_.available() || chunk_size_ <= 0) return;
     lt_.set_canon_m(chunk_size_);
+    lt_.set_default_level(
+        2);  // Bolt: cut-invariant and 1.7 % faster (research/measurements/2026-11-29-cuda-spark-unified.md)
     fp16_acc_ = (env::integer("TONA_CUDA_PREFILL_FP16_ACC", 0) != 0);
     mamba_idx_map_.assign(h_.n_layer, 0);
     attn_idx_map_.assign(h_.n_layer, 0);

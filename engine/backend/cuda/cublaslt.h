@@ -23,7 +23,8 @@ constexpr int kLtWsSlices = 4;
 // same order whatever M is. cuBLASLt breaks that in two ways (measured with the cut check of tona-check,
 // research/measurements/2026-11-29-cuda-spark-unified.md). TONA_CUDA_LT_CANON selects what the plan does about it:
 //  0: nothing, every shape takes the heuristic's algorithm;
-//  1 (default): dense GEMMs below the prefill chunk reuse the algorithm of M = chunk (set_canon_m), and thin shapes
+//  1 (default; Bolt: 2): dense GEMMs below the prefill chunk reuse the algorithm of M = chunk (set_canon_m), and thin
+//  shapes
 //     (N <= 64, DeltaNet beta and alpha) run a kernel with one fixed order (kernels/gemm_rows.h); free in speed;
 //  2: also the experts' GEMMs (M = tokens routed to one expert) use the algorithm of M = kLtExpertCanonM. Below that
 //     M the order still changed with M (measured), and it costs prefill speed (Coder about -21 %).
@@ -116,6 +117,12 @@ public:
     bool available() const { return handle_ != nullptr; }
     // The largest M the prefill uses (its chunk size); call before the first gemm_nt
     void set_canon_m(int m) { canon_m_ = m; }
+    // The engine's default level of TONA_CUDA_LT_CANON (the variable still wins)
+    void set_default_level(int level) {
+        level_ = level_env_ >= 0 ? static_cast<int>(level_env_) : level;
+        canon_ = level_ >= 1;
+        experts_canon_ = level_ >= 2;
+    }
     size_t workspace_bytes() const { return ws_.bytes(); }
 
     // Row-major C[M, N] = A[M, K] * B[N, K]^T (A, B are __half; C is float when !fp16_acc, __half when fp16_acc).
@@ -240,8 +247,10 @@ private:
     void* handle_ = nullptr;
     DevBuf ws_;
     int canon_m_ = 2048;
-    bool canon_ = env::integer("TONA_CUDA_LT_CANON", 1) != 0;
-    bool experts_canon_ = env::integer("TONA_CUDA_LT_CANON", 1) >= 2;
+    int64_t level_env_ = env::integer("TONA_CUDA_LT_CANON", -1);  // < 0: not set, the engine's default holds
+    int level_ = 1;
+    bool canon_ = true;
+    bool experts_canon_ = false;
     std::unordered_map<LtShapeKey, LtPlan, LtShapeHash> cache_;
 
     int (*create_)(void**) = nullptr;
