@@ -214,6 +214,8 @@ set(TONA_MODEL ${CMAKE_CURRENT_SOURCE_DIR}/../work/models/coder-iq1_m/Qwen3.8-Fl
 add_library(tona_vision vision/sha256.cpp vision/image_decode.cpp vision/mmproj.cpp vision/preprocess.cpp vision/image_tokens.cpp vision/encoder_ref.cpp)
 target_include_directories(tona_vision PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(tona_vision PUBLIC tona_model OpenMP::OpenMP_CXX)
+add_executable(tona-vision-ref tools/tona_vision_ref.cpp)
+target_link_libraries(tona-vision-ref PRIVATE tona_vision)
 tona_unit_test(vision_decode SOURCES tests/test_vision_decode.cpp LIBS tona_vision)
 tona_unit_test(vision_mmproj SOURCES tests/test_vision_mmproj.cpp LIBS tona_vision)
 tona_unit_test(vision_preprocess SOURCES tests/test_vision_preprocess.cpp LIBS tona_vision)
