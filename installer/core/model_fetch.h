@@ -36,9 +36,9 @@ bool file_marked_verified(const std::filesystem::path& file, const ModelFile& wa
 
 // Fetches all files of `e` into <models_dir>/<id>/ and verifies them. Files found in `from_dir` (may be empty) are
 // verified and linked instead. Returns an error text, empty on success. A refusal of a gated repository (401, 403)
-// returns the steps the user takes on the hub (licence.h) and is not retried. On success the licence of the model is
-// stored next to the files (licence.h, store_licence). Nothing but a complete, verified file ever
-// has its final name.
+// returns the steps the user takes on the hub (licence.h) and is not retried. Before the first file the licence of the
+// model is stored next to the files (licence.h, store_licence). Nothing but a complete, verified file ever has its
+// final name.
 std::string fetch_model(const CatalogEntry& e, const std::string& models_dir, const ModelSource& src,
                         const std::string& from_dir, const LineFn& out);
 

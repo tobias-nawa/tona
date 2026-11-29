@@ -221,6 +221,7 @@ std::string fetch_model(const CatalogEntry& e, const std::string& models_dir, co
     if (!ec && sp.available < need)
         return std::format("not enough free space in {}: {} needed", dir.string(),
                            size_text(static_cast<double>(need)));
+    store_licence(e, dir, src, licence_of(e), out);  // first: the licence is on disk before the first byte of a model
     Totals tot = totals_of(e, dir, from_dir);
     for (const ModelFile& f : e.files) {
         const fs::path dest = dir / f.name();
@@ -235,7 +236,6 @@ std::string fetch_model(const CatalogEntry& e, const std::string& models_dir, co
                                                                       : fetch_file(e, f, dir, src, out, tot);
         if (!err.empty()) return err;
     }
-    store_licence(e, dir, src, licence_of(e), out);
     return "";
 }
 

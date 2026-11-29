@@ -94,11 +94,19 @@ void test_gated_download(const fs::path& dir) {
         EXPECT(srv.hits(file_url(e)) == 1);  // not retried: asking again does not change the answer
         const std::string with = in::fetch_model(e, models, source_of(srv, "secret"), "", [](const std::string&) {});
         EXPECT(has(with, "token you set was refused"));
-        EXPECT(srv.last_headers()["Authorization"] == "Bearer secret");
+        EXPECT(srv.last_headers().at("Authorization") == "Bearer secret");
         EXPECT(!has(with, "secret"));  // the token never appears in a message
     }
 }
 
+// last_headers() returns a copy: look at one copy, never compare iterators of two
+bool sent_token(TestServer& s) {
+    const auto headers = s.last_headers();
+    return headers.find("Authorization") != headers.end();
+}
+
+// The bearer token goes to the first address only: not to the target of a redirect (another port or host is another
+// origin), not when none is given, and the update and install paths give none
 void test_token_stays_on_the_first_origin() {
     TestServer first, second;
     Route redirect;
@@ -111,11 +119,29 @@ void test_token_stays_on_the_first_origin() {
     tona::update::FetchRequest req{"http://127.0.0.1:" + std::to_string(first.port()) + "/file", 100, 0, 10, 0, "tok"};
     std::string body;
     EXPECT(tona::update::fetch_text(cfg, req, body).ok && body == "data");
-    EXPECT(first.last_headers()["Authorization"] == "Bearer tok");
-    EXPECT(second.last_headers().find("Authorization") == second.last_headers().end());
+    EXPECT(first.last_headers().at("Authorization") == "Bearer tok");
+    EXPECT(!sent_token(second));  // the redirect target never sees it
     req.bearer.clear();
     EXPECT(tona::update::fetch_text(cfg, req, body).ok);
-    EXPECT(first.last_headers().find("Authorization") == first.last_headers().end());
+    EXPECT(!sent_token(first) && !sent_token(second));  // no token given, none sent
+    // a redirect inside the first origin keeps it
+    first.set("/a", [&] {
+        Route r;
+        r.status = 302;
+        r.location = "/b";
+        return r;
+    }());
+    first.set("/b", Route("data"));
+    req.url = "http://127.0.0.1:" + std::to_string(first.port()) + "/a";
+    req.bearer = "tok";
+    EXPECT(tona::update::fetch_text(cfg, req, body).ok && sent_token(first));
+    // a request built the way the update and install paths build it has no bearer at all
+    const tona::update::FetchRequest plain{req.url, 100, 0, 10};
+    EXPECT(plain.bearer.empty());
+    // http is refused outside loopback tests, so a token never travels in clear text to a real host
+    tona::update::FetchConfig strict;
+    req.url = "http://example.org/file";
+    EXPECT(!tona::update::fetch_text(strict, req, body).ok);
 }
 
 void test_licence_is_stored_next_to_the_model(const fs::path& dir) {
@@ -153,7 +179,7 @@ void test_licence_is_stored_next_to_the_model(const fs::path& dir) {
     in::store_licence(rec, rdir, source_of(srv, "tok"), info, [](const std::string&) {});
     const std::string rtext = slurp(rdir / in::kLicenceFile);
     EXPECT(has(rtext, "MIT License\nCopyright (c) the rights holder") && !has(rtext, "no licence file"));
-    EXPECT(srv.last_headers().find("Authorization") == srv.last_headers().end());  // no token to the other origin
+    EXPECT(!sent_token(srv));  // no token to the other origin
     // a model that is not downloaded: name and link with a hint
     const std::string unread = in::licence_text((dir / "empty").string(), e);
     EXPECT(has(unread, "Licence: MIT") && has(unread, "not downloaded"));

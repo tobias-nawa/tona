@@ -38,12 +38,19 @@ std::string read_file(const fs::path& p) {
     return ss.str();
 }
 
-// One request for a licence text: `got` is set when the server answered at all (also "no such file")
-std::string fetch_licence(const ModelSource& src, const std::string& url, const std::string& token, bool& got) {
+// What the hub said to the requests for a licence text
+struct Reply {
+    bool answered = false;  // the server said something (also "no such file"); a network failure is tried again later
+    bool gated = false;     // 401 or 403: the repository is gated, the download reports it
+};
+
+// One request for a licence text
+std::string fetch_licence(const ModelSource& src, const std::string& url, const std::string& token, Reply& reply) {
     update::FetchRequest req{url, kMaxLicenceBytes, 0, kLicenceSeconds, 0, token};
     std::string body;
     const update::FetchResult r = update::fetch_text(src.fetch, req, body);
-    got = got || r.ok || r.status != 0;
+    reply.answered = reply.answered || r.ok || r.status != 0;
+    reply.gated = reply.gated || is_gate_status(r.status);
     return r.ok ? printable(body) : "";
 }
 
@@ -123,14 +130,14 @@ void store_licence(const CatalogEntry& e, const fs::path& dir, const ModelSource
     std::error_code ec;
     if (fs::exists(file, ec)) return;
     std::string text;
-    bool answered = false;  // the server said something (also "no such file"); a network failure is tried again later
+    Reply reply;
     for (const char* name : {"LICENSE", "LICENSE.md", "LICENSE.txt"}) {
-        text = fetch_licence(src, src.base + "/" + e.repo + "/resolve/" + e.revision + "/" + name, src.token, answered);
-        if (!text.empty()) break;
+        text = fetch_licence(src, src.base + "/" + e.repo + "/resolve/" + e.revision + "/" + name, src.token, reply);
+        if (!text.empty() || reply.gated) break;
     }
     // the recorded source of the rights holder, another origin than the hub: no token goes there
-    if (text.empty() && !info.text_url.empty()) text = fetch_licence(src, info.text_url, "", answered);
-    if (text.empty() && !answered) return;
+    if (text.empty() && !reply.gated && !info.text_url.empty()) text = fetch_licence(src, info.text_url, "", reply);
+    if (text.empty() && (!reply.answered || reply.gated)) return;  // a gated repository: the download says so
     std::string content = header_of(info);
     content += text.empty()
                    ? "\nThe repository has no licence file at this revision. Read the licence at the link above.\n"

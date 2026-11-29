@@ -258,7 +258,8 @@ void test_download_dialog_shows_the_licence() {
     const std::string t = plain(lines);
     EXPECT(has(t, "Download Ornith?") && has(t, "Licence") && has(t, "Qwen Community License 1.0"));
     EXPECT(has(t, "https://example.org/LICENSE") && has(t, "Condition") && has(t, "needs its own licence."));
-    EXPECT(!has(t, "conversations"));  // a download cuts nothing
+    // a download cuts nothing: none of the lines of the other dialogs
+    EXPECT(!has(t, "are running and are cut") && !has(t, "No conversation is running."));
 }
 
 // The update dialog with release notes in the form CHANGELOG.md gives them (Markdown, long lines, blank lines)
