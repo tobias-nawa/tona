@@ -63,7 +63,7 @@ public:
         if (op.prefill_chunk > 0) {
             pf_ = std::make_unique<PrefillEngine>(*w_, m.hp(), op.prefill_chunk, run_->stream());
         }
-        pass_costs_ = cuda_pass_costs_qwen35(!w_->resident());
+        pass_costs_ = cuda_pass_costs_qwen35(!w_->resident(), dev_.bw_gbps);
         info_.name = dev_.arch_name;
         info_.vram_bytes = w_->total_bytes() + run_->allocated_bytes() + (pf_ ? pf_->allocated_bytes() : 0);
         info_.pinned_bytes = w_->pinned_bytes();

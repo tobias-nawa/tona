@@ -104,6 +104,8 @@ private:
     void run_deltanet_layer(SeqState& seq, uint32_t l, uint32_t dn_idx, int n_tok, cudaStream_t st);
     void run_attn_layer(SeqState& seq, uint32_t l, uint32_t attn_idx, int n_tok, int64_t pos0, cudaStream_t st);
     void run_one_expert(const DevMoe& moe, const ExpPtrs& ep, const ExpBucket& bk, cudaStream_t st);
+    void run_one_expert_slice(const DevMoe& moe, const ExpPtrs& ep, const ExpBucket& bk, int sidx);
+    void run_vram_experts(const DevMoe& moe, const std::vector<std::pair<int, int>>& vram_exps, cudaStream_t st);
     void enqueue_host_batch(const HostLayerExps& he, const std::vector<int>& host_exps, size_t start, size_t cnt,
                             int buf_idx);
     void build_buckets(uint32_t l, int n_tok, OffloadEngine* offload, std::vector<std::pair<int, int>>& vram_exps,
@@ -119,8 +121,14 @@ private:
     bool fp16_acc_ = false;
     bool flash_tc_ = true;
     bool borrowed_ = false;
+    size_t w_f16_elems_ = 0;
+    size_t a_f16_elems_ = 0;
+    size_t y_elems_ = 0;
     CublasLt lt_;
     CudaStream copy_stream_;
+    CudaStream moe_streams_[kLtWsSlices];
+    cudaEvent_t ev_moe_go_ = nullptr;
+    cudaEvent_t ev_moe_done_[kLtWsSlices] = {};
     cudaEvent_t ev_stage_[2] = {nullptr, nullptr};
     cudaEvent_t ev_free_[2] = {nullptr, nullptr};
     size_t stage_exp_stride_ = 0;

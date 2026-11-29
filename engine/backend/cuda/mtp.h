@@ -118,6 +118,7 @@ private:
 
     std::vector<MtpSlot> slots_;
     std::vector<CudaGraphExec> step_graphs_;  // [seqs] for nb = 1 chained step
+    std::vector<CudaGraphExec> fill_graphs_;  // [seqs * BMAX] for !kv_only fill passes
     size_t alloc_bytes_ = 0;
     MtpStats stats_;
 };

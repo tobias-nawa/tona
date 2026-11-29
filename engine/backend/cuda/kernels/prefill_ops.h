@@ -12,6 +12,7 @@
 #include "backend/cuda/kernels/dequant_q8.h"
 #include "backend/cuda/kernels/moe_ops.h"
 #include "backend/cuda/kernels/ops.h"
+#include "backend/cuda/kernels/prefill_fast.h"
 
 namespace tona::cuda::kern {
 
@@ -61,53 +62,65 @@ static __global__ void k_dequant_elem_to_f16(DeqF16Args a) {
     a.out[idx] = __float2half_rn(dequant_elem(a.type, a.w + static_cast<int64_t>(row) * a.row_bytes, col));
 }
 
+inline bool launch_dequant_q8_f16(const DeqF16Args& a, cudaStream_t st) {
+    const int64_t total = static_cast<int64_t>(a.out_rows) * (a.k / 32);
+    const int blks = static_cast<int>((total + 255) / 256);
+    switch (a.type) {
+        case 8:
+            k_dequant_q8_to_f16<8><<<blks, 256, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
+            return true;
+        case 12:
+            k_dequant_q8_to_f16<12><<<blks, 256, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
+            return true;
+        case 13:
+            k_dequant_q8_to_f16<13><<<blks, 256, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
+            return true;
+        case 14:
+            k_dequant_q8_to_f16<14><<<blks, 256, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
+            return true;
+        case 16:
+            k_dequant_q8_to_f16<16><<<blks, 256, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
+            return true;
+        case 18:
+            k_dequant_q8_to_f16<18><<<blks, 256, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
+            return true;
+        case 20:
+            k_dequant_q8_to_f16<20><<<blks, 256, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
+            return true;
+        case 21:
+            k_dequant_q8_to_f16<21><<<blks, 256, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
+            return true;
+        case 22:
+            k_dequant_q8_to_f16<22><<<blks, 256, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
+            return true;
+        case 23:
+            k_dequant_q8_to_f16<23><<<blks, 256, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
+            return true;
+        case 42:
+            k_dequant_q8_to_f16<42><<<blks, 256, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
+            return true;
+        default:
+            return false;
+    }
+}
+
 inline void launch_dequant_to_f16(const DeqF16Args& a, cudaStream_t st) {
     if (a.type == 1) {
         cudaMemcpyAsync(a.out, a.w, static_cast<size_t>(a.out_rows) * a.k * sizeof(__half), cudaMemcpyDeviceToDevice,
                         st);
         return;
     }
-    if ((a.k % 32) == 0) {
-        const int64_t total = static_cast<int64_t>(a.out_rows) * (a.k / 32);
-        const int blks = static_cast<int>((total + 255) / 256);
-        switch (a.type) {
-            case 8:
-                k_dequant_q8_to_f16<8><<<blks, 256, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
-                return;
-            case 12:
-                k_dequant_q8_to_f16<12><<<blks, 256, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
-                return;
-            case 13:
-                k_dequant_q8_to_f16<13><<<blks, 256, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
-                return;
-            case 14:
-                k_dequant_q8_to_f16<14><<<blks, 256, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
-                return;
-            case 16:
-                k_dequant_q8_to_f16<16><<<blks, 256, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
-                return;
-            case 18:
-                k_dequant_q8_to_f16<18><<<blks, 256, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
-                return;
-            case 20:
-                k_dequant_q8_to_f16<20><<<blks, 256, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
-                return;
-            case 21:
-                k_dequant_q8_to_f16<21><<<blks, 256, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
-                return;
-            case 22:
-                k_dequant_q8_to_f16<22><<<blks, 256, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
-                return;
-            case 23:
-                k_dequant_q8_to_f16<23><<<blks, 256, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
-                return;
-            case 42:
-                k_dequant_q8_to_f16<42><<<blks, 256, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
-                return;
-            default:
-                break;
+    if ((a.k % 256) == 0 && (a.type == 12 || a.type == 14)) {
+        const int64_t n_sbs = static_cast<int64_t>(a.out_rows) * (a.k >> 8);
+        const int blks = static_cast<int>((n_sbs + 7) / 8);  // 8 warps (256 threads) per block
+        if (a.type == 12) {
+            k_dequant_q4k_to_f16<<<blks, 256, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
+        } else {
+            k_dequant_q6k_to_f16<<<blks, 256, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
         }
+        return;
     }
+    if ((a.k % 32) == 0 && launch_dequant_q8_f16(a, st)) return;
     const int64_t total = static_cast<int64_t>(a.out_rows) * a.k;
     k_dequant_elem_to_f16<<<static_cast<int>((total + 255) / 256), 256, 0, st>>>(a);
 }

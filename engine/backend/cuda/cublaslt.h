@@ -1,5 +1,6 @@
 // Dynamic cuBLASLt wrapper (dlopen libcublasLt.so.13/12) for FP16 Tensor-Core GEMMs during chunked prefill.
-// Requires no cublasLt-dev headers at compile time and caches heuristic algos per (M, N, K, fp16_acc) shape.
+// Caches descriptors, layouts, and heuristic algos per (M, N, K, fp16_acc, ws_mode) and supports disjoint workspace
+// slices for concurrent multi-stream MoE expert GEMMs.
 #pragma once
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
@@ -8,11 +9,14 @@
 
 #include <cstdint>
 #include <stdexcept>
+#include <string>
 #include <unordered_map>
 
 #include "backend/cuda/device.h"
 
 namespace tona::cuda {
+
+constexpr int kLtWsSlices = 4;
 
 struct LtAlgo {
     uint64_t data[8];
@@ -30,8 +34,8 @@ struct LtShapeKey {
     int m;
     int n;
     int k;
-    int fp16_acc;
-    bool operator==(const LtShapeKey& o) const { return m == o.m && n == o.n && k == o.k && fp16_acc == o.fp16_acc; }
+    int flags;  // bit 0: fp16_acc, bit 1: sliced workspace
+    bool operator==(const LtShapeKey& o) const { return m == o.m && n == o.n && k == o.k && flags == o.flags; }
 };
 
 struct LtShapeHash {
@@ -39,9 +43,17 @@ struct LtShapeHash {
         size_t h = static_cast<size_t>(s.m) * 2654435761ull;
         h ^= static_cast<size_t>(s.n) * 2246822519ull + (h << 6) + (h >> 2);
         h ^= static_cast<size_t>(s.k) * 3266489917ull + (h << 6) + (h >> 2);
-        h ^= static_cast<size_t>(s.fp16_acc) * 668265263ull;
+        h ^= static_cast<size_t>(s.flags) * 668265263ull;
         return h;
     }
+};
+
+struct LtPlan {
+    void* desc = nullptr;
+    void* la = nullptr;
+    void* lb = nullptr;
+    void* lc = nullptr;
+    LtAlgo algo{};
 };
 
 struct GemmShape {
@@ -49,6 +61,7 @@ struct GemmShape {
     int n = 0;
     int k = 0;
     bool fp16_acc = false;
+    int ws_slice = -1;  // -1: full 32 MiB workspace; 0..3: disjoint 8 MiB slice for concurrent streams
 };
 
 class CublasLt {
@@ -70,6 +83,13 @@ public:
     }
 
     ~CublasLt() {
+        for (auto& [_, pl] : cache_) {
+            if (pl.la && layout_destroy_) layout_destroy_(pl.la);
+            if (pl.lb && layout_destroy_) layout_destroy_(pl.lb);
+            if (pl.lc && layout_destroy_) layout_destroy_(pl.lc);
+            if (pl.desc && desc_destroy_) desc_destroy_(pl.desc);
+        }
+        cache_.clear();
         if (handle_ && destroy_) destroy_(handle_);
         if (lib_) dlclose(lib_);
     }
@@ -83,71 +103,74 @@ public:
     // Row-major C[M, N] = A[M, K] * B[N, K]^T (A, B are __half; C is float when !fp16_acc, __half when fp16_acc).
     void gemm_nt(const __half* a, const __half* b, void* c, const GemmShape& sh, cudaStream_t st) {
         if (!handle_) throw std::runtime_error("CUDA backend: libcublasLt is not available");
-        const int m = sh.m;
-        const int n = sh.n;
-        const int k = sh.k;
-        const bool fp16_acc = sh.fp16_acc;
-        if (m <= 0 || n <= 0 || k <= 0) return;
+        if (sh.m <= 0 || sh.n <= 0 || sh.k <= 0) return;
 
-        // Column-major view: C_cm[N, M] = B_cm[K, N]^T * A_cm[K, M]
+        const bool sliced = (sh.ws_slice >= 0 && sh.ws_slice < kLtWsSlices);
+        const size_t slice_b = ws_.bytes() / kLtWsSlices;
+        void* ws_ptr = sliced ? (ws_.as<uint8_t>() + static_cast<size_t>(sh.ws_slice) * slice_b) : ws_.raw();
+        const size_t ws_len = sliced ? slice_b : ws_.bytes();
+
+        const LtShapeKey key{sh.m, sh.n, sh.k, (sh.fp16_acc ? 1 : 0) | (sliced ? 2 : 0)};
+        const LtPlan& pl = get_plan(key, ws_len);
+        const float af = 1.0f;
+        const float bf = 0.0f;
+        const __half ah = __float2half(1.0f);
+        const __half bh = __float2half(0.0f);
+        const void* alpha = sh.fp16_acc ? static_cast<const void*>(&ah) : static_cast<const void*>(&af);
+        const void* beta = sh.fp16_acc ? static_cast<const void*>(&bh) : static_cast<const void*>(&bf);
+
+        const int rc = matmul_(handle_, pl.desc, alpha, b, pl.la, a, pl.lb, beta, c, pl.lc, c, pl.lc, &pl.algo, ws_ptr,
+                               ws_len, st);
+        check_lt(rc, "cublasLtMatmul");
+    }
+
+private:
+    const LtPlan& get_plan(const LtShapeKey& key, size_t max_ws) {
+        auto it = cache_.find(key);
+        if (it != cache_.end()) return it->second;
         constexpr int kCompute32F = 68;
         constexpr int kCompute16F = 64;
         constexpr int kOpN = 0;
         constexpr int kOpT = 1;
         constexpr int kAttrTransA = 3;
         constexpr int kAttrTransB = 4;
-
+        constexpr int kPrefMaxWs = 1;
+        const bool fp16_acc = (key.flags & 1) != 0;
         const cudaDataType_t c_type = fp16_acc ? CUDA_R_16F : CUDA_R_32F;
         const cudaDataType_t scale_type = fp16_acc ? CUDA_R_16F : CUDA_R_32F;
         const int comp = fp16_acc ? kCompute16F : kCompute32F;
 
-        void* desc = nullptr;
-        void* la = nullptr;
-        void* lb = nullptr;
-        void* lc = nullptr;
-        check_lt(desc_create_(&desc, comp, scale_type), "desc_create");
+        LtPlan pl{};
+        check_lt(desc_create_(&pl.desc, comp, scale_type), "desc_create");
         int op_a = kOpT;
         int op_b = kOpN;
-        check_lt(desc_set_(desc, kAttrTransA, &op_a, sizeof(op_a)), "desc_set transA");
-        check_lt(desc_set_(desc, kAttrTransB, &op_b, sizeof(op_b)), "desc_set transB");
-        check_lt(layout_create_(&la, CUDA_R_16F, static_cast<uint64_t>(k), static_cast<uint64_t>(n), k), "layout A");
-        check_lt(layout_create_(&lb, CUDA_R_16F, static_cast<uint64_t>(k), static_cast<uint64_t>(m), k), "layout B");
-        check_lt(layout_create_(&lc, c_type, static_cast<uint64_t>(n), static_cast<uint64_t>(m), n), "layout C");
+        check_lt(desc_set_(pl.desc, kAttrTransA, &op_a, sizeof(op_a)), "desc_set transA");
+        check_lt(desc_set_(pl.desc, kAttrTransB, &op_b, sizeof(op_b)), "desc_set transB");
+        check_lt(layout_create_(&pl.la, CUDA_R_16F, static_cast<uint64_t>(key.k), static_cast<uint64_t>(key.n), key.k),
+                 "layout A");
+        check_lt(layout_create_(&pl.lb, CUDA_R_16F, static_cast<uint64_t>(key.k), static_cast<uint64_t>(key.m), key.k),
+                 "layout B");
+        check_lt(layout_create_(&pl.lc, c_type, static_cast<uint64_t>(key.n), static_cast<uint64_t>(key.m), key.n),
+                 "layout C");
 
-        const LtAlgo algo = find_algo({m, n, k, fp16_acc ? 1 : 0}, desc, la, lb, lc);
-        const float af = 1.0f;
-        const float bf = 0.0f;
-        const __half ah = __float2half(1.0f);
-        const __half bh = __float2half(0.0f);
-        const void* alpha = fp16_acc ? static_cast<const void*>(&ah) : static_cast<const void*>(&af);
-        const void* beta = fp16_acc ? static_cast<const void*>(&bh) : static_cast<const void*>(&bf);
-
-        const int rc =
-            matmul_(handle_, desc, alpha, b, la, a, lb, beta, c, lc, c, lc, &algo, ws_.raw(), ws_.bytes(), st);
-        layout_destroy_(la);
-        layout_destroy_(lb);
-        layout_destroy_(lc);
-        desc_destroy_(desc);
-        check_lt(rc, "cublasLtMatmul");
-    }
-
-private:
-    LtAlgo find_algo(const LtShapeKey& key, void* desc, void* la, void* lb, void* lc) {
-        auto it = cache_.find(key);
-        if (it != cache_.end()) return it->second;
-        constexpr int kPrefMaxWs = 1;
         void* pref = nullptr;
         check_lt(pref_create_(&pref), "pref_create");
-        const size_t max_ws = ws_.bytes();
         check_lt(pref_set_(pref, kPrefMaxWs, &max_ws, sizeof(max_ws)), "pref_set ws");
         LtHeuristic heur{};
         int found = 0;
-        const int st_h = get_heur_(handle_, desc, la, lb, lc, lc, pref, 1, &heur, &found);
+        const int st_h = get_heur_(handle_, pl.desc, pl.la, pl.lb, pl.lc, pl.lc, pref, 1, &heur, &found);
         pref_destroy_(pref);
-        if (st_h != 0 || found == 0) throw std::runtime_error("CUDA cuBLASLt: no heuristic algorithm found");
-        cache_.emplace(key, heur.algo);
-        return heur.algo;
+        if (st_h != 0 || found == 0) {
+            layout_destroy_(pl.la);
+            layout_destroy_(pl.lb);
+            layout_destroy_(pl.lc);
+            desc_destroy_(pl.desc);
+            throw std::runtime_error("CUDA cuBLASLt: no heuristic algorithm found");
+        }
+        pl.algo = heur.algo;
+        return cache_.emplace(key, pl).first->second;
     }
+
     static void check_lt(int rc, const char* what) {
         if (rc != 0)
             throw std::runtime_error(std::string("CUDA cuBLASLt error in ") + what + ": " + std::to_string(rc));
@@ -171,7 +194,7 @@ private:
     void* lib_ = nullptr;
     void* handle_ = nullptr;
     DevBuf ws_;
-    std::unordered_map<LtShapeKey, LtAlgo, LtShapeHash> cache_;
+    std::unordered_map<LtShapeKey, LtPlan, LtShapeHash> cache_;
 
     int (*create_)(void**) = nullptr;
     int (*destroy_)(void*) = nullptr;
