@@ -67,7 +67,7 @@ void ProgramBuilder::size_slots() {
     per_layer_bytes_ = 0;
     for (const auto& C : g_.cache_) per_layer_bytes_ += C.slot_bytes;
     if (g_.slots_ <= 0) {
-        const int64_t reserve = env::integer("TONA_VRAM_RESERVE_MB", 1024) << 20;
+        const int64_t reserve = backend::effective_vram_reserve_mb(g_.kv_pool_.priority()) << 20;
         const int64_t pad = (int64_t)h_.n_layer * kMatvecReadPad;
         // Without the elastic VRAM governor, keep uncommitted VMM KV and Cold slot VRAM out of fixed expert slots so
         // later slot activation or VMM growth cannot OOM or eat into the desktop reserve
@@ -189,8 +189,10 @@ void ProgramBuilder::grow_elastic() {
     if (made == 0) return;
     g_.vram_ += (size_t)made * g_.elastic_.generation_bytes();
     backend::VramMarks marks;
-    marks.reserve = env::integer("TONA_VRAM_RESERVE_MB", 1024) << 20;
+    marks.reserve = backend::effective_vram_reserve_mb(g_.kv_pool_.priority()) << 20;
+    marks.calm_s = g_.kv_pool_.policy().elastic_grow_calm_s;
     g_.elastic_.start_governor(marks, made);
+    g_.kv_pool_.set_elastic(made, g_.elastic_steps_);
     if (const char* f = env::text("TONA_VRAM_FAKE_FREE"); f && !g_.elastic_.load_fake(f))
         std::fprintf(stderr, "TONA_VRAM_FAKE_FREE: cannot read %s, the card is read instead\n", f);
     if (env::text("TONA_VRAM_LOG"))
