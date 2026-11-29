@@ -1,0 +1,68 @@
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
+from tools.migrate import cmake_split  # noqa: E402
+
+OLD = """\
+add_library(tona_chat server/chat.cpp)
+if(HIP)
+    add_library(tona_gpu gpu/a.hip)
+endif()
+"""
+NEW = """\
+add_library(tona_chat server/chat.cpp server/extra.cpp)
+# images
+add_library(tona_vision media/image.cpp)
+target_link_libraries(tona_vision PUBLIC tona_chat)
+if(HIP)
+    add_library(tona_gpu gpu/a.hip)
+    add_library(tona_vision_hip gpu/v.hip)
+endif()
+"""
+
+
+def test_whole_commands_with_their_conditions():
+    s = cmake_split.statements(NEW.splitlines(keepends=True))
+    assert len(s) == 5
+    guards, text = cmake_split.unwrap(s[4])
+    assert guards == ["if(HIP)"] and text.strip() == "add_library(tona_vision_hip gpu/v.hip)"
+    assert cmake_split.guarded(guards, "x()\n") == "if(HIP)\nx()\nendif()\n"
+
+
+def test_added_runs_and_changed_commands():
+    runs, lost = cmake_split.changes(OLD.splitlines(keepends=True), NEW.splitlines(keepends=True))
+    added = [cmake_split.first_line(s) for run in runs for s in run]
+    assert added == [
+        "add_library(tona_vision media/image.cpp)",
+        "target_link_libraries(tona_vision PUBLIC tona_chat)",
+        "add_library(tona_vision_hip gpu/v.hip)",
+    ]
+    assert lost == ["changed: add_library(tona_chat server/chat.cpp server/extra.cpp)"]
+
+
+def test_paths_as_a_module_file_names_them():
+    new_paths = {"engine/server/chat.cpp", "engine/server/extra.cpp", "engine/media/image.cpp"}
+    text, found = cmake_split.localize(
+        "add_x(server/chat.cpp media/image.cpp)\n", "engine/server/module.cmake", new_paths
+    )
+    assert text == "add_x(${CMAKE_CURRENT_LIST_DIR}/chat.cpp ${PROJECT_SOURCE_DIR}/media/image.cpp)\n"
+    assert found == ["server/chat.cpp", "media/image.cpp"]
+
+
+def test_the_module_owning_most_paths(tmp_path):
+    modules = {"engine/server/module.cmake", "engine/backends/hip/module.cmake"}
+    assert cmake_split.module_of(["backends/hip/models/q/v.hip", "server/a.cpp", "backends/hip/b.hip"], modules) == (
+        "engine/backends/hip/module.cmake"
+    )
+    assert cmake_split.module_of(["media/image.cpp"], modules) == cmake_split.MAIN
+
+
+def test_main_gets_blocks_before_the_cuid_loop(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "engine").mkdir()
+    (tmp_path / cmake_split.MAIN).write_text("include(a)\nif(TARGET tona_gpu)\nendif()\n")
+    cmake_split.append(cmake_split.MAIN, "add_x()\n")
+    assert (tmp_path / cmake_split.MAIN).read_text() == "include(a)\nadd_x()\n\nif(TARGET tona_gpu)\nendif()\n"

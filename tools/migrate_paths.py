@@ -27,7 +27,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools.migrate import rules
+from tools.migrate import cmake_split, rules
 from tools.migrate.rewrite import Context, rewrite_text
 
 DIR_LIMIT = 60
@@ -135,7 +135,7 @@ def report(files: list[str], ctx: Context) -> None:
     unmapped = [p for p in files if ctx.layout.unmapped(p)]
     stale = ctx.layout.stale_pattern()
     instructions = [p for p in files if ctx.layout.instruction(p) and stale.search(read_text(p) or "")]
-    fallback = sorted(p for p in ctx.layout.fallback_hits if p in ctx.known or p.endswith("(dir)"))
+    fallback = sorted(p for p in ctx.layout.fallback_hits if p in files or p.endswith("(dir)"))
     for title, items in (
         ("unmapped files (need a rule)", unmapped),
         ("instruction files with old paths (the maintainer edits them, see the draft)", instructions),
@@ -160,6 +160,11 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--stage", type=int, default=99)
     ap.add_argument("--no-format", action="store_true")
     ap.add_argument("--layout", type=Path, default=rules.DEFAULT_LAYOUT)
+    ap.add_argument(
+        "--split-cmake",
+        metavar="BASE..BRANCH",
+        help="first append the lines BRANCH added to engine/CMakeLists.txt since BASE to the module files (R7)",
+    )
     args = ap.parse_args(argv)
     if args.rewrite_only and args.moves_only:
         ap.error("--moves-only and --rewrite-only exclude each other")
@@ -168,7 +173,10 @@ def main(argv: list[str]) -> int:
     layout = rules.load(args.layout, args.stage, args.cuda_split)
     files = list_files()
     origin = rename_origins(args.from_rev)
-    ctx = Context(layout, set(files) | set(origin.values()), origin)
+    known = set(files) | set(origin.values())
+    if args.split_cmake:
+        known |= set(git("ls-tree", "-r", "--name-only", args.split_cmake.split("..")[0]).splitlines())
+    ctx = Context(layout, known, origin)
     current = sorted(ctx.old_of(f) for f in files)
     problems = rules.fixed_point_errors(layout, sorted(ctx.known)) + rules.collisions(layout, current)
     if problems:
@@ -178,6 +186,9 @@ def main(argv: list[str]) -> int:
         errors = check(files, ctx)
         print("\n".join(errors[:200]))
         return 1 if errors else 0
+    if args.split_cmake:
+        base, branch = args.split_cmake.split("..")
+        print("\n".join(cmake_split.split(base, branch, ctx)))
     changed = []
     if not args.moves_only:
         changed = rewrite_all(files, ctx, write=not args.dry_run)
