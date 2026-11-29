@@ -287,6 +287,8 @@ int main(int argc, char** argv) {
     fails += check_dense<40>(12288, 4096, bench);              // drafter gate, up
     fails += check_dense<40>(4096, 12288, bench);              // drafter down
     fails += check_dense<40>(1000, 512, bench);                // L = 8, rows not a multiple of 16
+    fails += check_dense<40>(8200, 1024, bench);               // 2 tiles per block, last block partial
+    fails += check_dense<40>(1000, 1024, bench);               // 4 tiles per block, last block partial
     fails += check_dense<8>(4096, 4096, bench);                // Bolt attention q, o
     fails += check_dense<8>(1024, 4096, bench);                // Bolt latent down
     fails += check_dense<8>(4096, 1024, bench);                // Bolt latent up

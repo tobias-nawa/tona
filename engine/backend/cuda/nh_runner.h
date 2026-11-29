@@ -56,7 +56,8 @@ private:
     void encode_moe_resident(uint32_t l, int nb);
     void encode_moe_offload_gpu(uint32_t l, int nb, int n_gpu_work);
     void launch_moe_finish(uint32_t l, int nb, bool offloaded, bool has_cpu);
-    void encode_pass_resident(int slot_idx, int nb);
+    void encode_pass_resident(int slot_idx, int nb, uint32_t l0, uint32_t l1);
+    uint32_t part_end(int p) const;
     void run_pass_offload(int slot_idx, int nb);
     void run_slot(int slot_idx, const int32_t* tokens, int nb, float* host_logits, bool backup);
     void replay_recurrent(int slot_idx, int m);
@@ -77,7 +78,8 @@ private:
     CudaStream stream_;
     NhScratch sc_;
     std::vector<NhSeqState> slots_;
-    std::vector<CudaGraphExec> graphs_;
+    static constexpr int kGraphParts = 4;
+    std::vector<CudaGraphExec> graphs_;  // resident: [seqs][BMAX][kGraphParts]
     std::vector<CudaGraphExec> graphs_blk_;
     std::vector<CudaGraphExec> graphs_sh_;
     std::vector<CudaGraphExec> graphs_hit_;

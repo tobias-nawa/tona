@@ -34,13 +34,26 @@ void nh_launch_or_capture(CudaGraphExec& g, cudaStream_t st, Fn&& fn) {
 
 }  // namespace
 
+// Last layer (exclusive) of graph part p: 2, 8, 32, then all. One graph of the whole pass (~1170 nodes) held the
+// host ~1.2 ms in cudaGraphLaunch before the GPU started; small first parts let the GPU start after a few layers
+// while the host launches the rest (research/measurements/2026-11-29-cuda-w20c-3090ti.md).
+uint32_t NhRunner::part_end(int p) const {
+    return p + 1 >= kGraphParts ? h_.n_layer : std::min<uint32_t>(h_.n_layer, 2u << (2 * p));
+}
+
 void NhRunner::exec_resident(int slot_idx, int nb) {
     if (!use_graphs_) {
-        encode_pass_resident(slot_idx, nb);
+        encode_pass_resident(slot_idx, nb, 0, h_.n_layer);
         return;
     }
-    CudaGraphExec& g = graphs_[static_cast<size_t>(slot_idx) * backend::BMAX + (nb - 1)];
-    nh_launch_or_capture(g, stream_.get(), [&] { encode_pass_resident(slot_idx, nb); });
+    uint32_t l0 = 0;
+    for (int p = 0; p < kGraphParts; ++p) {
+        const uint32_t l1 = part_end(p);
+        if (l1 <= l0 && p + 1 < kGraphParts) continue;
+        CudaGraphExec& g = graphs_[(static_cast<size_t>(slot_idx) * backend::BMAX + (nb - 1)) * kGraphParts + p];
+        nh_launch_or_capture(g, stream_.get(), [&] { encode_pass_resident(slot_idx, nb, l0, l1); });
+        l0 = l1;
+    }
 }
 
 void NhRunner::exec_block_pre(int slot_idx, uint32_t l, int nb) {
@@ -114,7 +127,7 @@ NhRunner::NhRunner(const DeviceInfo& dev, const NhWeights& w, const NemotronHMoe
     for (int s = 0; s < seqs; ++s) slots_.push_back(make_nh_seq(h_, layout_, max_ctx_, stream_.get()));
 
     if (w_.resident()) {
-        graphs_.resize(static_cast<size_t>(seqs) * backend::BMAX);
+        graphs_.resize(static_cast<size_t>(seqs) * backend::BMAX * kGraphParts);
     } else {
         offload_ = std::make_unique<NhOffloadEngine>(w_, h_);
         graphs_blk_.resize(static_cast<size_t>(seqs) * backend::BMAX * h_.n_layer);

@@ -300,13 +300,15 @@ void NhRunner::launch_moe_finish(uint32_t l, int nb, bool offloaded, bool has_cp
     }
 }
 
-void NhRunner::encode_pass_resident(int slot_idx, int nb) {
+void NhRunner::encode_pass_resident(int slot_idx, int nb, uint32_t l0, uint32_t l1) {
     cudaStream_t st = stream_.get();
     const int d = static_cast<int>(h_.d);
-    const DevMat& emb = w_.tok_embd();
-    kern::k_embed<<<dim3((d + 255) / 256, nb), 256, 0, st>>>(emb.ptr(), emb.type, emb.row_bytes, d,
-                                                             sc_.step.as<kern::StepParams>(), sc_.R.as<float>());
-    for (uint32_t l = 0; l < h_.n_layer; ++l) {
+    if (l0 == 0) {
+        const DevMat& emb = w_.tok_embd();
+        kern::k_embed<<<dim3((d + 255) / 256, nb), 256, 0, st>>>(emb.ptr(), emb.type, emb.row_bytes, d,
+                                                                 sc_.step.as<kern::StepParams>(), sc_.R.as<float>());
+    }
+    for (uint32_t l = l0; l < l1; ++l) {
         const NhDevLayer& dl = w_.layers()[l];
         tap_features(l, nb);
         kern::launch_rmsnorm_q8({sc_.R.as<float>(), dl.attn_norm.as<float>(), sc_.xn.as<float>(), sc_.xq.as<int8_t>(),
@@ -321,6 +323,7 @@ void NhRunner::encode_pass_resident(int slot_idx, int nb) {
             encode_moe_resident(l, nb);
         }
     }
+    if (l1 < h_.n_layer) return;
     kern::launch_rmsnorm_q8({sc_.R.as<float>(), w_.output_norm().as<float>(), sc_.xn.as<float>(), sc_.xq.as<int8_t>(),
                              sc_.xmeta.as<kern::Q8Meta>(), d, h_.rms_eps},
                             nb, st);

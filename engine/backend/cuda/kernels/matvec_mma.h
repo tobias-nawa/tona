@@ -1,6 +1,8 @@
-// Matvec for NB = 1..8 activation rows on int8 Tensor Cores (mma.sync m16n8k16 s8): a block of 4 warps computes a
-// 16-row weight tile for all NB rows from one read of the weights, where k_matvec_q8 re-reads the activations per row
-// and is bound by L1 traffic at NB = 8 (research/measurements/2026-11-29-cuda-drafter-kernels-3090ti.md).
+// Matvec for NB = 1..8 activation rows on int8 Tensor Cores (mma.sync m16n8k16 s8): a block computes TM 16-row
+// weight tiles for all NB rows from one read of the weights, where k_matvec_q8 re-reads the activations per row and is
+// bound by L1 traffic at NB = 8 (research/measurements/2026-11-29-cuda-drafter-kernels-3090ti.md). One tile per block
+// spent as many bytes on the staged activations as on the weights; TM = 2 or 4 shares them
+// (research/measurements/2026-11-29-cuda-w20c-3090ti.md).
 // Bit-identical to k_matvec_q8<T, L, NB>: the integer half-sub dots are exact in both, and each of the L virtual lanes
 // accumulates its subs in the same order with the same fmaf chain, followed by the same butterfly tree
 // (reduce_lanes<L>).
@@ -19,17 +21,6 @@ constexpr int kCols = 8;    // activation rows (the N of the mma)
 constexpr int kChunk = 16;  // subs (32 weights each) per pipeline stage of the staged kernel
 constexpr int kStages = 3;  // cp.async ring depth (default)
 constexpr int kPad = 16;    // bytes after each staged row: 16-byte bank shift per row, no conflicts
-
-// Activation rows of a block: the B column g of this lane, the meta columns 2q and 2q + 1, and the output cell of
-// the epilogue (thread t: tile row t / 8, column t % 8); -1: no output
-struct Cols {
-    int xg, xm0, xm1, ycell;
-};
-
-__device__ __forceinline__ Cols dense_cols(int nb) {
-    const int lane = threadIdx.x & 31, g = lane >> 2, q = lane & 3, b = threadIdx.x & 7;
-    return {g < nb ? g : 0, 2 * q < nb ? 2 * q : 0, 2 * q + 1 < nb ? 2 * q + 1 : 0, b < nb ? b : -1};
-}
 
 // D = A (16 x 16 s8, row) * B (16 x 8 s8, col), exact int32
 __device__ __forceinline__ void mma_s8(uint32_t a0, uint32_t a1, uint32_t b0, int32_t (&d)[4]) {
@@ -61,23 +52,11 @@ __device__ __forceinline__ void apply_x(const Frag& f, uint32_t xlo, uint32_t xh
     }
 }
 
-// apply_x with the activations of sub `sub` from global memory
-__device__ __forceinline__ void apply(const MatvecArgs& a, const Frag& f, const Cols& c, int sub, float (&acc)[4]) {
-    const int q = threadIdx.x & 3;
-    const int subs = a.k >> 5;
-    const int8_t* xp = a.xq + static_cast<int64_t>(c.xg) * a.k + sub * 32 + 4 * q;
-    const uint32_t xlo = __ldg(reinterpret_cast<const uint32_t*>(xp));
-    const uint32_t xhi = __ldg(reinterpret_cast<const uint32_t*>(xp + 16));
-    const float d0 = __ldg(&a.meta[static_cast<int64_t>(c.xm0) * subs + sub].d);
-    const float d1 = __ldg(&a.meta[static_cast<int64_t>(c.xm1) * subs + sub].d);
-    apply_x(f, xlo, xhi, d0, d1, acc);
-}
-
 // Butterfly of reduce_lanes<L> (v[j] += v[j + off], off = L/2 .. 1), written out: a local array would live in
 // local memory
-template <int L>
+template <int L, int kCells>
 __device__ __forceinline__ float tree(const float* red, int cell) {
-    auto v = [&](int j) { return red[j * kRows * kCols + cell]; };
+    auto v = [&](int j) { return red[j * kCells + cell]; };
     if constexpr (L == 8)
         return ((v(0) + v(4)) + (v(2) + v(6))) + ((v(1) + v(5)) + (v(3) + v(7)));
     else
@@ -85,24 +64,27 @@ __device__ __forceinline__ float tree(const float* red, int cell) {
                (((v(1) + v(9)) + (v(5) + v(13))) + ((v(3) + v(11)) + (v(7) + v(15))));
 }
 
-// Virtual lane v = s * W + warp of every lane into red[v][row][col], then one cell per thread (the first 128) through
-// the tree. red holds L * 128 floats; the caller has synchronized the block.
-template <int L, int W>
-__device__ __forceinline__ void epilogue(const MatvecArgs& a, const Cols& c, int row0, const float (&acc)[L / W][4],
-                                         float* red) {
+// Virtual lane v = s * WT + ws of every lane (WT warps per tile, ws the warp's index in its tile) into
+// red[v][tile row][col], then one cell per thread through the tree. red holds L * TM * 128 floats; the caller has
+// synchronized the block.
+template <int L, int W, int TM>
+__device__ __forceinline__ void epilogue(const MatvecArgs& a, int row0, const float (&acc)[L * TM / W][4], float* red) {
+    constexpr int WT = W / TM, kCells = TM * kRows * kCols;
     const int warp = threadIdx.x >> 5, lane = threadIdx.x & 31, g = lane >> 2, q = lane & 3;
+    const int tile = warp / WT, ws = warp % WT;
 #pragma unroll
-    for (int s = 0; s < L / W; ++s) {
-        float* rv = red + (s * W + warp) * kRows * kCols;
+    for (int s = 0; s < L / WT; ++s) {
+        float* rv = red + (s * WT + ws) * kCells + tile * kRows * kCols;
         rv[g * kCols + 2 * q] = acc[s][0];
         rv[g * kCols + 2 * q + 1] = acc[s][1];
         rv[(g + 8) * kCols + 2 * q] = acc[s][2];
         rv[(g + 8) * kCols + 2 * q + 1] = acc[s][3];
     }
     __syncthreads();
-    const int cell = threadIdx.x, row = row0 + (cell >> 3);
-    if (cell < kRows * kCols && c.ycell >= 0 && row < a.out_rows)
-        a.y[static_cast<int64_t>(c.ycell) * a.out_rows + row] = tree<L>(red, cell);
+    for (int cell = threadIdx.x; cell < kCells; cell += W * 32) {
+        const int row = row0 + (cell >> 3), b = cell & 7;
+        if (b < a.nb && row < a.out_rows) a.y[static_cast<int64_t>(b) * a.out_rows + row] = tree<L, kCells>(red, cell);
+    }
 }
 
 template <uint32_t T>
@@ -143,14 +125,14 @@ struct Staged<8> {
     }
 };
 
-// A ring slot: the weight rows, the activations of the chunk in B-fragment order x[sub][half][column][16 bytes] (a
-// warp reads 32 consecutive words), their scales d[sub][column]
-template <uint32_t T>
-inline constexpr int kWeightBytes = kRows * (Staged<T>::kChunkBytes + kPad);
+// A ring slot: the weight rows of the TM tiles, the activations of the chunk in B-fragment order
+// x[sub][half][column][16 bytes] (a warp reads 32 consecutive words), their scales d[sub][column]
+template <uint32_t T, int TM>
+inline constexpr int kWeightBytes = TM * kRows * (Staged<T>::kChunkBytes + kPad);
 constexpr int kXBytes = kChunk * 2 * kCols * 16;
 constexpr int kDBytes = kChunk * kCols * 4;
-template <uint32_t T>
-inline constexpr int kStageBytes = kWeightBytes<T> + kXBytes + kDBytes;
+template <uint32_t T, int TM>
+inline constexpr int kStageBytes = kWeightBytes<T, TM> + kXBytes + kDBytes;
 
 __device__ __forceinline__ void cp_async16(void* smem, const void* gmem) {
     const uint32_t s = static_cast<uint32_t>(__cvta_generic_to_shared(smem));
@@ -171,17 +153,17 @@ __device__ __forceinline__ void cp_async_wait() {
 
 // Chunk `chunk` of the tile's rows and of the nb activation rows into a ring slot (rows past out_rows and columns
 // past nb are never read into an output)
-template <uint32_t T, int W>
+template <uint32_t T, int W, int TM>
 __device__ __forceinline__ void load_stage(const MatvecArgs& a, int row0, int chunk, uint8_t* slot) {
     constexpr int kVec = Staged<T>::kChunkBytes / 16, kPitch = Staged<T>::kChunkBytes + kPad;
-    for (int i = threadIdx.x; i < kRows * kVec; i += W * 32) {
+    for (int i = threadIdx.x; i < TM * kRows * kVec; i += W * 32) {
         const int r = i / kVec, v = i - r * kVec;
         if (row0 + r >= a.out_rows) continue;
         const uint8_t* src = a.w + static_cast<int64_t>(row0 + r) * a.row_bytes +
                              static_cast<int64_t>(chunk) * Staged<T>::kChunkBytes + v * 16;
         cp_async16(slot + r * kPitch + v * 16, src);
     }
-    uint8_t* xs = slot + kWeightBytes<T>;
+    uint8_t* xs = slot + kWeightBytes<T, TM>;
     const int sub0 = chunk * kChunk, subs = a.k >> 5;
     for (int i = threadIdx.x; i < kChunk * 2 * kCols; i += W * 32) {
         const int b = i & 7, sh = i >> 3;  // sh = sub * 2 + half
@@ -194,47 +176,48 @@ __device__ __forceinline__ void load_stage(const MatvecArgs& a, int row0, int ch
     }
 }
 
-// Dense tile through a cp.async ring; L: virtual lanes of the k_matvec_q8 being matched (8 for k <= 512, else 16);
-// W warps, warp w owns the subs with sub % W == w
-template <uint32_t T, int L, int W, int S = kStages>
+// TM dense tiles through a cp.async ring; L: virtual lanes of the k_matvec_q8 being matched (8 for k <= 512, else
+// 16); W warps, W / TM per tile, warp ws of a tile owns the subs with sub % (W / TM) == ws
+template <uint32_t T, int L, int W, int S, int TM>
 __global__ void __launch_bounds__(W * 32) k_matvec_mma(MatvecArgs a) {
     extern __shared__ __align__(16) uint8_t smem[];
-    constexpr int kPitch = Staged<T>::kChunkBytes + kPad;
-    const int row0 = blockIdx.x * kRows, warp = threadIdx.x >> 5, lane = threadIdx.x & 31;
+    constexpr int kPitch = Staged<T>::kChunkBytes + kPad, WT = W / TM;
+    const int row0 = blockIdx.x * kRows * TM, warp = threadIdx.x >> 5, lane = threadIdx.x & 31;
+    const int tile = warp / WT, ws = warp % WT;
     const int chunks = (a.k >> 5) / kChunk;
-    const Cols c = dense_cols(a.nb);
     __shared__ float ue4m3[Staged<T>::kScaleTable ? 256 : 1];
     if constexpr (Staged<T>::kScaleTable)
         for (int i = threadIdx.x; i < 256; i += W * 32) ue4m3[i] = ue4m3_half_dev(static_cast<uint8_t>(i));
-    float acc[L / W][4] = {};
+    float acc[L / WT][4] = {};
 #pragma unroll
     for (int s = 0; s < S - 1; ++s) {
-        if (s < chunks) load_stage<T, W>(a, row0, s, smem + s * kStageBytes<T>);
+        if (s < chunks) load_stage<T, W, TM>(a, row0, s, smem + s * kStageBytes<T, TM>);
         cp_async_commit();
     }
     for (int ch = 0; ch < chunks; ++ch) {
         cp_async_wait<S - 2>();
         __syncthreads();
         const int nx = ch + S - 1;
-        if (nx < chunks) load_stage<T, W>(a, row0, nx, smem + (nx % S) * kStageBytes<T>);
+        if (nx < chunks) load_stage<T, W, TM>(a, row0, nx, smem + (nx % S) * kStageBytes<T, TM>);
         cp_async_commit();
-        const uint8_t* stage = smem + (ch % S) * kStageBytes<T>;
-        const uint8_t* slot = stage + (lane >> 2) * kPitch;
-        // virtual lane of sub ch * kChunk + cc: (warp + W * i) % L, accumulator slot ((W * i) % L) / W
+        const uint8_t* stage = smem + (ch % S) * kStageBytes<T, TM>;
+        const uint8_t* slot = stage + (tile * kRows + (lane >> 2)) * kPitch;
+        // virtual lane of sub ch * kChunk + cc: (ws + WT * i) % L, accumulator slot ((WT * i) % L) / WT
 #pragma unroll
-        for (int i = 0; i < kChunk / W; ++i) {
-            const int cc = warp + W * i;
+        for (int i = 0; i < kChunk / WT; ++i) {
+            const int cc = ws + WT * i;
             Frag f;
             Staged<T>::word(slot, cc, lane & 3, 0, ue4m3, f);
             Staged<T>::word(slot + 8 * kPitch, cc, lane & 3, 1, ue4m3, f);
-            const uint32_t* xw = reinterpret_cast<const uint32_t*>(stage + kWeightBytes<T>) + cc * 64 + lane;
-            const float2 d = reinterpret_cast<const float2*>(stage + kWeightBytes<T> + kXBytes)[cc * 4 + (lane & 3)];
-            apply_x(f, xw[0], xw[32], d.x, d.y, acc[((W * i) % L) / W]);
+            const uint32_t* xw = reinterpret_cast<const uint32_t*>(stage + kWeightBytes<T, TM>) + cc * 64 + lane;
+            const float2 d =
+                reinterpret_cast<const float2*>(stage + kWeightBytes<T, TM> + kXBytes)[cc * 4 + (lane & 3)];
+            apply_x(f, xw[0], xw[32], d.x, d.y, acc[((WT * i) % L) / WT]);
         }
     }
     cp_async_wait<0>();
     __syncthreads();
-    epilogue<L, W>(a, c, row0, acc, reinterpret_cast<float*>(smem));
+    epilogue<L, W, TM>(a, row0, acc, reinterpret_cast<float*>(smem));
 }
 
 template <uint32_t T>
@@ -243,21 +226,30 @@ inline bool staged_usable(const MatvecArgs& a) {
            (reinterpret_cast<uintptr_t>(a.w) & 15u) == 0;
 }
 
-template <uint32_t T, int L, int W = L, int S = kStages>
+template <uint32_t T, int L, int W = L, int S = kStages, int TM = 1>
 inline void launch_staged_l(const MatvecArgs& a, cudaStream_t st) {
-    constexpr int kRed = L * kRows * kCols * 4;
-    constexpr int kSmem = S * kStageBytes<T> > kRed ? S * kStageBytes<T> : kRed;
+    constexpr int kRed = L * TM * kRows * kCols * 4;
+    constexpr int kSmem = S * kStageBytes<T, TM> > kRed ? S * kStageBytes<T, TM> : kRed;
     static_assert(kSmem <= 48 * 1024, "matvec_mma: stage ring above the default shared memory limit");
-    k_matvec_mma<T, L, W, S><<<(a.out_rows + kRows - 1) / kRows, W * 32, kSmem, st>>>(a);
+    static_assert(W % TM == 0 && kChunk % (W / TM) == 0 && L % (W / TM) == 0, "matvec_mma: warps do not tile the subs");
+    k_matvec_mma<T, L, W, S, TM><<<(a.out_rows + kRows * TM - 1) / (kRows * TM), W * 32, kSmem, st>>>(a);
 }
 
-// Same lane split as dispatch_q8_lanes: L = 8 for k <= 512, else 16
+// Same lane split as dispatch_q8_lanes: L = 8 for k <= 512, else 16. NVFP4 from 8192 rows: 2 tiles, 8 warps, 3
+// stages; below: 4 tiles, 16 warps, 2 stages (fastest medians of 7 interleaved rounds under the power cap,
+// research/measurements/2026-11-29-cuda-w20c-3090ti.md).
 template <uint32_t T>
 inline void launch_staged(const MatvecArgs& a, cudaStream_t st) {
-    if (a.k <= 512)
+    if (a.k <= 512) {
         launch_staged_l<T, 8>(a, st);
-    else
+    } else if constexpr (T == 40) {
+        if (a.out_rows >= 8192)
+            launch_staged_l<T, 16, 8, 3, 2>(a, st);
+        else
+            launch_staged_l<T, 16, 16, 2, 4>(a, st);
+    } else {
         launch_staged_l<T, 16>(a, st);
+    }
 }
 
 }  // namespace tona::cuda::kern::mma
