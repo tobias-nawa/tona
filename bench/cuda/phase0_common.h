@@ -16,6 +16,7 @@
 
 static int g_reps = 7;
 static int g_sms = 0;
+static int g_cc = 0;
 
 static void emit(const char* test, const char* var, double param, const char* unit, double value) {
     printf("{\"test\":\"%s\",\"var\":\"%s\",\"param\":%.6g,\"unit\":\"%s\",\"value\":%.6g}\n", test, var, param, unit,

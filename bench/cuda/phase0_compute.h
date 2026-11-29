@@ -120,6 +120,7 @@ __global__ void k_mma_int4_i32(float* out, int seed) {
 }
 
 __global__ void k_mma_fp8_f32(float* out, int seed) {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 890
     uint32_t a0 = 0x38383838u + seed, a1 = 0x38383838u, a2 = 0x38383838u, a3 = 0x38383838u;
     uint32_t b0 = 0x38383838u - seed, b1 = 0x38383838u;
     float c[kMmaAcc][4] = {};
@@ -135,9 +136,13 @@ __global__ void k_mma_fp8_f32(float* out, int seed) {
     }
     float s = c[0][0] + c[1][1] + c[2][2] + c[3][3];
     if (s == -1.0f) out[0] = s;
+#else
+    if (seed == -999) out[0] = 0.0f;
+#endif
 }
 
 __global__ void k_mma_fp8_f16(float* out, int seed) {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 890
     uint32_t a0 = 0x38383838u + seed, a1 = 0x38383838u, a2 = 0x38383838u, a3 = 0x38383838u;
     uint32_t b0 = 0x38383838u - seed, b1 = 0x38383838u;
     uint32_t c[kMmaAcc][2] = {};
@@ -152,6 +157,9 @@ __global__ void k_mma_fp8_f16(float* out, int seed) {
         }
     }
     if ((c[0][0] ^ c[1][1] ^ c[2][0] ^ c[3][1]) == 0xdeadbeefu) out[0] = 1.0f;
+#else
+    if (seed == -999) out[0] = 0.0f;
+#endif
 }
 
 __global__ void k_mma_fp4_f32(float* out, int seed) {
@@ -340,9 +348,13 @@ static void bench_compute() {
     run_ptx_peak("MMA bf16 -> f32", k_mma_bf16_f32, 2.0 * 16 * 8 * 16, mma_ops, "TFLOPS");
     run_ptx_peak("MMA int8 -> i32", k_mma_int8_i32, 2.0 * 16 * 8 * 32, mma_ops, "TOPS");
     run_ptx_peak("MMA int4 -> i32", k_mma_int4_i32, 2.0 * 16 * 8 * 64, mma_ops, "TOPS");
-    run_ptx_peak("MMA fp8 e4m3 -> f32", k_mma_fp8_f32, 2.0 * 16 * 8 * 32, mma_ops, "TFLOPS");
-    run_ptx_peak("MMA fp8 e4m3 -> f16", k_mma_fp8_f16, 2.0 * 16 * 8 * 32, mma_ops, "TFLOPS");
-    run_ptx_peak("MMA mxf4 fp4 -> f32", k_mma_fp4_f32, 2.0 * 16 * 8 * 64, mma_ops, "TFLOPS");
+    if (g_cc >= 89) {
+        run_ptx_peak("MMA fp8 e4m3 -> f32", k_mma_fp8_f32, 2.0 * 16 * 8 * 32, mma_ops, "TFLOPS");
+        run_ptx_peak("MMA fp8 e4m3 -> f16", k_mma_fp8_f16, 2.0 * 16 * 8 * 32, mma_ops, "TFLOPS");
+    }
+    if (g_cc >= 120) {
+        run_ptx_peak("MMA mxf4 fp4 -> f32", k_mma_fp4_f32, 2.0 * 16 * 8 * 64, mma_ops, "TFLOPS");
+    }
 
     LtApi api{};
     if (!load_cublaslt(api)) {

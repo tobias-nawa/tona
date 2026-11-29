@@ -76,6 +76,7 @@ static void print_device_info() {
     cudaDeviceProp p{};
     CHECK_CUDA(cudaGetDeviceProperties(&p, 0));
     g_sms = p.multiProcessorCount;
+    g_cc = p.major * 10 + p.minor;
     int drv = 0;
     int rt = 0;
     CHECK_CUDA(cudaDriverGetVersion(&drv));
