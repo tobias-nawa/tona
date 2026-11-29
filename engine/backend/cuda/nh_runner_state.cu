@@ -105,12 +105,9 @@ NhRunner::NhRunner(const DeviceInfo& dev, const NhWeights& w, const NemotronHMoe
     if (h_.n_expert_max > 512) throw std::runtime_error("CUDA nemotron_h_moe: n_expert > 512 is not supported");
     use_graphs_ = (env::integer("TONA_CUDA_GRAPH", 1) != 0);
     sh_fork_ = (env::integer("TONA_CUDA_SH_FORK", 1) != 0);
-    router_fused_ = (env::integer("TONA_CUDA_ROUTER_FUSED", 0) != 0);
+    router_fused_ = static_cast<int>(env::integer("TONA_CUDA_ROUTER_FUSED", 2));
     barrier_.alloc(128 * sizeof(unsigned));
     cuda_check(cudaMemset(barrier_.raw(), 0, 128 * sizeof(unsigned)), "nh barrier init");
-    int n_sm = 0;
-    cuda_check(cudaDeviceGetAttribute(&n_sm, cudaDevAttrMultiProcessorCount, 0), "nh sm count");
-    router_max_blocks_ = n_sm;  // the fused router spins on a barrier: every block must be resident at once
 
     mamba_idx_map_.assign(h_.n_layer, 0);
     attn_idx_map_.assign(h_.n_layer, 0);

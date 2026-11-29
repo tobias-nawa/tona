@@ -91,12 +91,15 @@ the launch gap (about 1.5 us in a graph) and the ramp of the top-k kernel, minus
 per layer, 0.1 to 0.2 ms of 13.4 ms (0.7 to 1.5 %). That is below the 2 % rule; the build tests whether a barrier is
 cheaper than a graph node here.
 
-## Result of step 1 (2026-11-30)
+## Result (2026-11-30)
 
-Router plus top-k as one kernel is bit-identical (`--check-widths 2..8`: 0 differences, `tona-check --widths`: 0 not
-bit-identical) and gives -1.1 % at width 1, 0.0 % at width 4 and -0.1 % at width 8
-(`research/measurements/2026-11-30-cuda-bolt-persistent-4090.md`). A counter barrier on 30 to 62 blocks costs about what a
-graph-node gap costs on the 4090, so fusing small chains moves the pass by less than 2 % and is not extended. A persistent
-kernel for the whole pass would add the same barrier cost about 1,000 times against 0.8 ms of total gap time. The
-levers left are not launch structure but the bytes: the pass is 53 to 57 % of the stream rate at width 8 and 89 % at width 1.
-Decision: dropped; the switch `TONA_CUDA_ROUTER_FUSED` (default off) stays on the branch `feat/cuda-w60` only.
+First version, counter barrier: -1.1 % at width 1, 0.0 % at 4, -0.1 % at 8; dropped too early. Cause measured (nsys): the
+fused kernel lasts as long as router plus top-k, the barrier is free, nothing overlaps because the top-k is a serial
+chain of 22 block reductions. Second version, no wait ("last block done": the last block of the grid runs the top-k),
+with the latent-down matvec as extra blocks of the same grid at one token: **-2.5 % pass time at width 1** (7.96 to
+7.76 ms), plain server decode +2.6 %, dflash unchanged, bit-identical. Widths 2 to 8 stay on the base kernels (the
+last block runs tokens one after the other: +1.9 % at width 2; one warp per token top-k: 14 us against 6.7 us).
+Kept: `TONA_CUDA_ROUTER_FUSED=2` default. The lesson for a persistent kernel here: what pays is removing a dependent
+chain of small launches at one token, not a barrier-synchronised grid; the whole-pass persistent kernel stays
+untested and is bounded by 0.8 ms of total gap time against 1,000 barriers.
+Details: `research/measurements/2026-11-30-cuda-bolt-persistent-4090.md`.

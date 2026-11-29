@@ -174,14 +174,21 @@ void NhRunner::encode_moe_pre(uint32_t l, int nb) {
     kern::SigmoidRouterArgs ra{
         sc_.router.as<float>(), dm.router_bias.as<float>(),    sc_.exp_ids.as<int>(),       sc_.exp_w.as<float>(),
         sc_.nan_rows.as<int>(), static_cast<int>(dm.n_expert), static_cast<int>(dm.n_used), h_.expert_scale};
-    if (router_fused_ && dm.router.type == 0 && kern::router_fused_usable(rmv) &&
-        (rmv.out_rows + 7) / 8 <= router_max_blocks_) {
-        kern::launch_router_fused(rmv, ra, barrier_.as<unsigned>() + l, st);
+    kern::MatvecArgs lmv{};
+    bool lat_done = false;
+    if (router_fused_ > 0 && dm.router.type == 0 && kern::router_fused_usable(rmv)) {
+        if (router_fused_ > 1 && dm.latent_down.ptr()) {
+            lmv = nh_dense_mv(dm.latent_down, sc_, xn, sc_.xl.as<float>(), nb);
+            lat_done = kern::latent_fused_usable(lmv, dm.latent_down.type);
+        }
+        kern::launch_router_fused(rmv, ra, lat_done ? &lmv : nullptr, barrier_.as<unsigned>() + l, st);
     } else {
         kern::launch_matvec(dm.router.type, rmv, st);
         kern::k_router_sigmoid_topk<<<nb, 256, 0, st>>>(ra);
     }
-    if (dm.latent_down.ptr()) {
+    if (lat_done) {
+        // latent-down rows ran inside the fused kernel
+    } else if (dm.latent_down.ptr()) {
         kern::launch_matvec(dm.latent_down.type, nh_dense_mv(dm.latent_down, sc_, xn, sc_.xl.as<float>(), nb), st);
     } else {
         cuda_check(cudaMemcpyAsync(sc_.xl.raw(), sc_.xn.raw(), static_cast<size_t>(nb) * d * sizeof(float),
