@@ -56,7 +56,7 @@ gives 40 pairs, so **3 texts are the minimum at every length**, 4 where the pref
 ## Use
 
 ```sh
-# a pool of source files, once (about 6 MB of code are 1.9 M tokens)
+# a pool of source files, once (about 6 MB of code are 1.9 M tokens; --force replaces an existing pool)
 bench/needle/corpus.py work/needle-pool.txt engine docs bench --max-mb 8
 
 # server with --ctx for the length, then per variant and length
