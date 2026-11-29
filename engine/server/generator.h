@@ -24,6 +24,7 @@
 #include <memory>
 #include <random>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "backend/backend.h"
@@ -36,6 +37,7 @@
 #include "server/sampling.h"
 #include "server/suffix.h"
 #include "spec/draft_calib.h"
+#include "watermark/mark.h"
 
 namespace tona::server {
 
@@ -57,6 +59,14 @@ struct PrefillInfo {
 // A running generation of one conversation: state between passes, so that several conversations can run in one pass
 // (Generator::advance). The fields belong to the generator.
 struct Stream {
+    // Text mark: the cursor after the committed tokens, the contexts marked so far; off for greedy and for requests
+    // that did not ask for it
+    bool wm = false;
+    watermark::Cursor wm_base;
+    std::unordered_set<uint64_t> wm_seen;
+    // TONA_WM_STATS: the model's own probabilities of the tokens drawn (research/88-text-watermark.md, quality)
+    int wm_n = 0, wm_marked = 0;
+    double wm_nll = 0, wm_ent = 0;
     int slot = 0;  // slot in the megakernel
     int max_tokens = 0;
     std::function<bool(int32_t)> on_token;
@@ -285,6 +295,9 @@ private:
     std::vector<Stream*> begin_pass(const std::vector<Stream*>& live);
     std::vector<Stream*> draft_all(const std::vector<Stream*>& go, int cap);
     void count_think(Stream& s, int32_t token);
+    // Reweights d for the token after cursor c when it carries the mark; commit: the context counts as used
+    void mark_dist(Stream& s, const watermark::Cursor& c, Dist& d, bool commit) const;
+    static void mark_stats(Stream& s, const Dist& before, int32_t token);
 
     const ModelBase& m_;
     backend::Backend& mg_;
@@ -292,6 +305,7 @@ private:
     int64_t max_ctx_;
     std::vector<float> last_logits_, snap_logits_[backend::SMAX];  // snap: belongs to the checkpoint, per slot
     std::vector<int32_t> stops_;                                   // end tokens
+    watermark::GateTables wm_tables_;   // reasoning, tool call and code fence tokens of the vocabulary
     std::vector<int32_t> think_force_;  // closing text when the thinking budget is reached, ends with </think>
     uint64_t slot_used_[backend::SMAX] = {};
     // Pass time per width (ms) and drafter; start values from research/measurements/2026-10-23-verify-pass.md, used to

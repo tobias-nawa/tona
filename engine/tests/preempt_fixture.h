@@ -1,6 +1,7 @@
 // Multi-slot stateful mock Backend for Stage 2c preemption and park/resume unit tests.
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <cstring>
@@ -32,6 +33,9 @@ public:
     std::function<void(int slot, int64_t pos)> on_forward;
     // Optional deterministic next-token override (returns token in [0..vocab-1], or < 0 to use state-hash formula)
     std::function<int32_t(const std::vector<int32_t>& history, uint64_t state_hash)> token_rule;
+    // Not empty: every position gets these logits (one row of `vocab` values) instead of a single peak, for sampling
+    // tests
+    std::vector<float> flat_row;
     bool fail_next_stash = false;
     bool fail_next_unstash = false;
     bool park_request = false;  // what the real backend sets under Work priority and short VRAM
@@ -274,7 +278,10 @@ private:
             h = step_hash(h, tok[i]);
             hist.push_back(tok[i]);
             const int32_t pred = pick_token(hist, h);
-            out[(size_t)i * vocab_ + (size_t)pred] = 5.0f;
+            if (flat_row.empty())
+                out[(size_t)i * vocab_ + (size_t)pred] = 5.0f;
+            else
+                std::copy(flat_row.begin(), flat_row.end(), out + (size_t)i * vocab_);
         }
     }
 

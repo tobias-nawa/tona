@@ -102,6 +102,9 @@ endif()
 
 add_library(tona_model model/gguf.cpp model/quant.cpp model/quant_tile.cpp model/qwen4exp.cpp model/qwen35moe.cpp model/nemotron_h_moe.cpp model/arch.cpp model/binder.cpp model/blocks.cpp model/model_registry.cpp model/tokenizer.cpp model/pretok_pixtral.cpp model/progress.cpp ${TONA_ROWS_SOURCE})
 target_include_directories(tona_model PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+# The text mark of sampled prose and its detector (research/88-text-watermark.md); `tona detect` and the sampler share it
+add_library(tona_watermark watermark/mark.cpp watermark/detect.cpp)
+target_link_libraries(tona_watermark PUBLIC tona_model)
 # The reference must match ggml bit for bit: no FMA contraction
 if(NOT MSVC)
     set_source_files_properties(model/quant.cpp model/quant_tile.cpp PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
@@ -197,6 +200,15 @@ tona_unit_test(preempt
                        server/verify.cpp server/sampling.cpp server/suffix.cpp
                LIBS tona_cpu tona_chat_lib ${TONA_THREAD_LIB} ${TONA_NET_LIB})
 target_link_options(test_preempt PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
+tona_unit_test(watermark SOURCES tests/test_watermark.cpp server/sampling.cpp LIBS tona_watermark
+               ARGS ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/public_domain_prose.txt)
+tona_unit_test(watermark_gen
+               SOURCES tests/test_watermark_gen.cpp server/engine.cpp server/engine_report.cpp
+                       server/hold_controller.cpp server/http_util.cpp server/job.cpp server/generator.cpp
+                       server/prefill.cpp server/prefill_warm.cpp server/prompt_cache.cpp server/checkpoint_file.cpp
+                       server/draft.cpp server/verify.cpp server/sampling.cpp server/suffix.cpp
+               LIBS tona_cpu tona_chat_lib ${TONA_THREAD_LIB} ${TONA_NET_LIB})
+target_link_options(test_watermark_gen PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
 add_executable(test_suffix tests/test_suffix.cpp)
 target_link_libraries(test_suffix PRIVATE tona_spec)
 add_test(NAME suffix COMMAND test_suffix)
@@ -213,6 +225,7 @@ set(TONA_MODEL ${CMAKE_CURRENT_SOURCE_DIR}/../work/models/coder-iq1_m/Qwen3.8-Fl
 add_library(tona_chat_lib server/chat.cpp server/chat_format.cpp server/chat_qwen3_render.cpp server/chat_qwen3_parser.cpp server/chat_nemotron_render.cpp server/api.cpp
     server/api_anthropic.cpp server/api_openai.cpp)
 target_include_directories(tona_chat_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(tona_chat_lib PUBLIC tona_watermark)
 # Fuzz entry (scripts/fuzz.sh builds the fuzzer with clang): an object target only, so the gates see the file
 add_library(tona_fuzz_api OBJECT EXCLUDE_FROM_ALL tests/fuzz/fuzz_api.cpp)
 target_link_libraries(tona_fuzz_api PRIVATE tona_chat_lib)
@@ -440,6 +453,7 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
     tona_openmp_for_pragmas(test_lilicorr)
     target_link_options(test_lilicorr PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
     tona_openmp_for_pragmas(test_preempt)
+    tona_openmp_for_pragmas(test_watermark_gen)
     target_link_options(test_preempt PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
     tona_openmp_for_pragmas(test_kv_pool)
     target_link_options(test_kv_pool PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
@@ -669,12 +683,12 @@ set(TONA_CLIENT_SOURCES)
 foreach(f text format server_view languages offer env control doctor settings ui keys keys_pages view view_util view_start
           view_states view_models view_agents view_settings view_modal screen history commands commands_more feed app
           app_actions term poller agent agent_claude agent_opencode agent_junie agent_pi agent_server agent_launch
-          service_cmd foreground update_cmd manage_cmd)
+          service_cmd foreground update_cmd manage_cmd detect_cmd)
     list(APPEND TONA_CLIENT_SOURCES client/${f}.cpp)
 endforeach()
 add_library(tona_client STATIC ${TONA_CLIENT_SOURCES})
 target_include_directories(tona_client PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(tona_client PUBLIC tona_install_core tona_update ${TONA_THREAD_LIB} ${TONA_NET_LIB})
+target_link_libraries(tona_client PUBLIC tona_install_core tona_update tona_watermark ${TONA_THREAD_LIB} ${TONA_NET_LIB})
 add_executable(tona tools/tona.cpp)
 target_link_libraries(tona PRIVATE tona_client tona_setup)
 tona_unit_test(client_update SOURCES tests/test_client_update.cpp LIBS tona_client)
