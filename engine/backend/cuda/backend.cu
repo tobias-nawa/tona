@@ -109,6 +109,7 @@ public:
                     backend::neg_log_p(lg + static_cast<size_t>(t) * vocab_, vocab_, tokens[i + t + 1]));
             }
             run_->commit(nb);
+            if (run_->has_mtp()) run_->mtp_fill(-1);
         }
         sync_stats();
     }
