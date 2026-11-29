@@ -11,10 +11,11 @@
 // --ref N only the first N steps run on the CPU reference, the rest follow the backend's own top-1: on a real model the
 // reference takes seconds per token, while the widths and prefill checks need long traces. Usage: tona-check MODEL.gguf
 // "PROMPT" [--backend NAME|auto] [-n TOKENS] [--ctx N] [--widths SEED] [--prefill SEED]
-//                   [--ref N] [--mtp MTP.gguf (--dump OUT | --golden FILE) [-n N] [--mtp-steps N]
+//                   [--ref N] [--cuts A,B,..] [--mtp MTP.gguf (--dump OUT | --golden FILE) [-n N] [--mtp-steps N]
 //                   [--mtp-prompt forward|fill|prefill]]
 // With --mtp the MTP head is checked instead (tools/tona_check_mtp.h): --dump writes a golden file of its picks and
 // logits, --golden replays one, also one made by another backend, and compares.
+// --cuts A,B,..: the first cut run of --prefill uses these positions (a state that differs says where, field by field).
 // TONA_REF_TRACE_OUT=file (Ornith) writes the oracle's per-layer residual for tools/tap_compare.py (next to the GPU's
 // TONA_TAP_OUT).
 // Exit code 1 if a step's top-1 differs, a row of the widths run is not bit-identical or a cut changes the state.
@@ -44,13 +45,24 @@ struct Options {
     std::string model, prompt, backend = "auto";
     int n_gen = 8;
     int64_t ctx = 4096;
-    int64_t widths_seed = -1;   // < 0: no widths run
-    int64_t prefill_seed = -1;  // < 0: no prefill run
-    int64_t ref_steps = -1;     // < 0: every step against the CPU reference
+    int64_t widths_seed = -1;    // < 0: no widths run
+    int64_t prefill_seed = -1;   // < 0: no prefill run
+    int64_t ref_steps = -1;      // < 0: every step against the CPU reference
+    std::vector<int> cuts = {};  // --cuts a,b,..: one extra cut run of --prefill at these positions
     std::string mtp = {}, dump = {}, golden = {};
     int mtp_steps = 3;
     std::string mtp_prompt = "forward";
 };
+
+std::vector<int> parse_cuts(const std::string& v) {
+    std::vector<int> cuts;
+    for (size_t at = 0; at < v.size();) {
+        const size_t comma = std::min(v.find(',', at), v.size());
+        cuts.push_back(std::stoi(v.substr(at, comma - at)));
+        at = comma + 1;
+    }
+    return cuts;
+}
 
 Options parse(int argc, char** argv) {
     if (argc < 3)
@@ -70,6 +82,8 @@ Options parse(int argc, char** argv) {
             o.prefill_seed = std::stoll(v);
         else if (a == "--ref")
             o.ref_steps = std::stoll(v);
+        else if (a == "--cuts")
+            o.cuts = parse_cuts(v);
         else if (a == "--mtp")
             o.mtp = v;
         else if (a == "--dump")
@@ -285,7 +299,39 @@ int prefill_quality(tona::backend::Backend& be, const Trace& tr, int n, size_t v
     return 0;
 }
 
-int prefill_check(tona::backend::Backend& be, const Trace& tr, unsigned seed, size_t vocab) {
+// Where two states differ: bytes per field, and the state read as f32 (the recurrent state of every backend so far)
+void describe_diff(const char* field, const tona::backend::Bytes& a, const tona::backend::Bytes& b, bool as_f32) {
+    if (a.size() != b.size()) {
+        std::fprintf(stderr, "  %s: sizes %zu and %zu\n", field, a.size(), b.size());
+        return;
+    }
+    size_t bytes = 0, first = a.size();
+    for (size_t i = 0; i < a.size(); i++) {
+        if (a[i] == b[i]) continue;
+        bytes += 1;
+        first = std::min(first, i);
+    }
+    std::fprintf(stderr, "  %s: %zu of %zu bytes differ, first at %zu\n", field, bytes, a.size(), first);
+    if (!as_f32 || bytes == 0) return;
+    double max_d = 0, max_v = 0;
+    for (size_t i = 0; i + 4 <= a.size(); i += 4) {
+        float x, y;
+        std::memcpy(&x, &a[i], 4), std::memcpy(&y, &b[i], 4);
+        if (!std::isfinite(x) || !std::isfinite(y)) continue;
+        max_d = std::max(max_d, (double)std::fabs(x - y)), max_v = std::max(max_v, (double)std::fabs(x));
+    }
+    std::fprintf(stderr, "  %s as f32: max |d| %.3e, largest value %.3e\n", field, max_d, max_v);
+}
+
+void describe_diff(const tona::backend::HostSnap& a, const tona::backend::HostSnap& b) {
+    describe_diff("state", a.state, b.state, true);
+    describe_diff("kv", a.kv, b.kv, false);
+    describe_diff("pool", a.pool, b.pool, false);
+    if (a.tokens != b.tokens) std::fprintf(stderr, "  tokens differ\n");
+}
+
+int prefill_check(const Options& o, tona::backend::Backend& be, const Trace& tr, size_t vocab) {
+    const unsigned seed = (unsigned)o.prefill_seed;
     if (be.prefill_chunk() <= 0) throw std::runtime_error("--prefill: the backend has no prefill kernels");
     const int n = (int)tr.seq.size() * 2 / 3;
     const tona::backend::HostSnap whole = prefill_state(be, tr, n, {});
@@ -294,9 +340,12 @@ int prefill_check(tona::backend::Backend& be, const Trace& tr, unsigned seed, si
     for (int round = 0; round < 3; round++) {
         std::vector<int> cuts;
         for (int c = 1 + (int)(rng() % 40); c < n; c += 1 + (int)(rng() % be.prefill_chunk())) cuts.push_back(c);
-        const bool same = same_state(whole, prefill_state(be, tr, n, cuts));
+        if (round == 0 && !o.cuts.empty()) cuts = o.cuts;
+        const tona::backend::HostSnap cut = prefill_state(be, tr, n, cuts);
+        const bool same = same_state(whole, cut);
         std::fprintf(stderr, "Cut invariance (seed %u, round %d): %zu cuts, state %s\n", seed, round, cuts.size(),
                      same ? "byte-equal" : "DIFFERS");
+        if (!same) describe_diff(whole, cut);
         differ += !same;
     }
     prefill_quality(be, tr, n, vocab);
@@ -351,7 +400,7 @@ int run(int argc, char** argv) {
     std::fprintf(stderr, "Check: %d steps, top-1 equal in %d, worst relative deviation %.2e\n", t.steps, t.same_top1,
                  t.worst);
     const int wide = o.widths_seed < 0 ? 0 : widths(*be, tr, (unsigned)o.widths_seed, vocab);
-    const int pre = o.prefill_seed < 0 ? 0 : prefill_check(*be, tr, (unsigned)o.prefill_seed, vocab);
+    const int pre = o.prefill_seed < 0 ? 0 : prefill_check(o, *be, tr, vocab);
     return t.same_top1 == t.steps && wide == 0 && pre == 0 ? 0 : 1;
 }
 
