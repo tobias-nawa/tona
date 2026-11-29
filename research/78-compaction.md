@@ -399,7 +399,7 @@ this pass). Claude Code is described, not quoted.
 | Instruction | 6,361 chars manual, 6,912 auto, +56 with focus text; starts with "CRITICAL: Respond with TEXT ONLY. Do NOT call any tools."; asks for an analysis block then a summary block with 9 numbered parts (requests, concepts, files and code, errors, problem solving, all user messages, pending tasks, current work, optional next step); security-relevant user rules must stay verbatim; auto adds one sentence that the request came from the system, not the user; focus text is appended as "Additional Instructions:" | system: "You are a context summarization agent. You are given a conversation between a user and an agent. ..." (630 chars); user message ends with a template (Objective, Important Details, Work State with Completed/Active/Blocked, Next Move, Relevant Files) and rules (keep exact paths, symbols, commands, error strings) | system: "You are a context summarization assistant. ... Do NOT continue the conversation ... ONLY output the structured summary." (310 chars); user message ends with `# Instructions` and a template (Original Request, Progress So Far, Context Needed to Continue) | per step: system "You are a task step summarizer", one user message with observation, action and result, asks for one short sentence; 17 such side requests per 18 steps |
 | Sent besides the history | same system, same tool list (the tools are present, calls rejected by the instruction), `max_tokens` 8,192 | no tools, `max_tokens` 8,192; transcript lines `[User]`, `[Assistant tool call]`, `[Tool result]`; each tool result clipped to about 2,000 characters (a 90 KB file became 2,029 characters plus `[truncated]`) | no tools, `max_tokens` 16,384; each tool result clipped to about 2,000 characters (`[... 49275 more characters truncated]`) | n/a |
 | Second compaction (S5) | history now starts with the first summary; instruction unchanged | the first summary is passed in `<prior-summary>` with an instruction to merge it; transcript holds only the turns after it | not captured (history of S2 size is below its keep-recent window, see below) | n/a |
-| Trigger measured | fired between 250,000 and 252,000 reported tokens at context 262,144 (about context minus 10-12K); 128K `CLAUDE_CODE_AUTO_COMPACT_WINDOW` (what Tona sets) had **no effect** here: 140,000 and 200,000 did not fire | fired between 252,000 and 254,500: `limit.context - limit.output` = 253,952 | fired between 240,000 and 246,000: `contextWindow - 16,384` = 245,760; needs history above its keep-recent window (about 20K tokens), else the manual command answers "Nothing to compact (session too small)" | no auto trigger seen at 300,000; `/compact` answers "Context will be compressed before the next task" and does nothing at once |
+| Trigger measured | fired between 250,000 and 252,000 reported tokens at context 262,144 (about context minus 10-12K); 128K `CLAUDE_CODE_AUTO_COMPACT_WINDOW` (what Tona sets) showed no effect against the stub (140,000 and 200,000 did not fire) but works with a realistic request size, see section 9.6 | fired between 252,000 and 254,500: `limit.context - limit.output` = 253,952 | fired between 240,000 and 246,000: `contextWindow - 16,384` = 245,760; needs history above its keep-recent window (about 20K tokens), else the manual command answers "Nothing to compact (session too small)" | no auto trigger seen at 300,000; `/compact` answers "Context will be compressed before the next task" and does nothing at once |
 | Next request after the compaction | 2 messages: project memory files and git status as reminders, the summary as a user message, the last answer, **up to 5 recently read or edited files re-injected** as "Called the Read tool ... Result" reminders (a file above 5,000 tokens only as a path note); system and tools identical; in S4 the loop continues with the kept tool call | system and tools identical to the earlier main requests; then a synthetic user turn "What did we do so far?", the summary as assistant message, then either a synthetic "Continue if you have next steps ..." user turn (auto) or the user's next message (manual); in S4 the kept tail of the tool loop follows | system and tools identical; a first user message "The conversation history before this point was compacted into the following summary: <summary>", then the kept raw tail (about the last 20K tokens: tool calls and results unclipped, one result of 52,895 bytes stayed whole) | the next task starts a fresh history: system, a "History processor" message carrying the previous issue and its answer, the new task; no LLM request |
 
 Observed sizes of the compaction request (body bytes): Claude Code S1 70.9 K, S2 78.1-78.8 K, S3 293.7-294.3 K (tool
@@ -429,7 +429,7 @@ and pi's cost a few thousand.
 
 | Harness | Detect | Predict when | Prefix help |
 |---|---|---|---|
-| Claude Code | last user block starts with "CRITICAL: Respond with TEXT ONLY. Do NOT call any tools." (fixed text over 6 KB; a hash of its first 200 characters is enough); request carries the same tools as the main requests | the harness compares the usage it was told with a threshold of about context minus 10-12K tokens, where context is `CLAUDE_CODE_MAX_CONTEXT_TOKENS` (Tona sets the server context); the engine sees the same number, so it knows one request ahead; our `TONA_COMPACT` 128K setting did not move the threshold in this version (not reproduced as effective; check with a real server before relying on it) | whole history is a prefix hit if the stash holds the previous prompt plus output; the summary decode is the only cost |
+| Claude Code | last user block starts with "CRITICAL: Respond with TEXT ONLY. Do NOT call any tools." (fixed text over 6 KB; a hash of its first 200 characters is enough); request carries the same tools as the main requests | the harness compares the usage it was told with a threshold of about context minus 10-12K tokens, where context is `CLAUDE_CODE_MAX_CONTEXT_TOKENS` (Tona sets the server context); the engine sees the same number, so it knows one request ahead; `TONA_COMPACT` (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`) moves it: the window minus `CLAUDE_CODE_MAX_OUTPUT_TOKENS` (8,192) is the effective window, and Claude Code compacts about 13K below that (section 9.6) | whole history is a prefix hit if the stash holds the previous prompt plus output; the summary decode is the only cost |
 | OpenCode | system message starts "You are a context summarization agent"; no tools | `limit.context - limit.output` (253,952 here); exact | nothing before the instruction; after the swap system and tools (about 18K tokens here) are identical, so only the head hits: the fork checkpoint (research/35) covers it |
 | pi | system starts "You are a context summarization assistant"; no tools | `contextWindow - 16,384` (245,760 here), and only when the history exceeds its keep-recent window | same as OpenCode (head about 9K tokens) |
 | Junie | per-step summarizer system prompt (side requests, every step); no history compaction seen | n/a | n/a |
@@ -451,8 +451,67 @@ point is that the trigger is computable from `n_ctx`.
   (3-9 K) and the head after the swap is the only reusable part.
 - Lever 3 stays an adoption question: none of the four calls a server compaction API against a custom URL (none sent the
   compaction parameter or a `compaction_trigger` item in about 750 captured requests; Claude Code sends only a `clear_thinking` context-management edit).
-- Open: whether `CLAUDE_CODE_AUTO_COMPACT_WINDOW` works against a real server (the stub may differ); it decides whether
-  `TONA_COMPACT` does anything.
+- `CLAUDE_CODE_AUTO_COMPACT_WINDOW` does work; the earlier "no effect" came from the stub (section 9.6).
+
+### 9.6 Does `TONA_COMPACT` take effect in Claude Code? (2026-11-29, #55)
+
+Yes. Section 9.2 reported "no effect" for `CLAUDE_CODE_AUTO_COMPACT_WINDOW=128k`; that was an artifact of the stub.
+
+**Docs** (Claude Code, model configuration and environment variables). The variable takes a token count of at least
+100,000; `k` and `M` suffixes need 2.1.304 or later (2.1.332 here, so `128k` is valid; a bare `200` would mean 200
+tokens). It takes precedence over `/autocompact`, `--autocompact` and the `autoCompactWindow` setting, and the window is
+capped at the model's context window. `CLAUDE_CODE_MAX_CONTEXT_TOKENS` sets the window Claude Code assumes for a model id
+it does not recognize (our id `qwen3.8-flash-next-coder` is not recognized: it applies on its own); for a recognized id it
+only applies together with `DISABLE_COMPACT`.
+
+**Cause of the stub result.** `claude --debug-file` prints one line per turn:
+`autocompact: tokens=... level=ok|warn|compact effectiveWindow=119808`. `effectiveWindow` = 128,000 - 8,192
+(`CLAUDE_CODE_MAX_OUTPUT_TOKENS`), source `env`: the variable was honoured in every stub run. The stub reported
+`usage.input_tokens` of 140,000 to 300,000 for a conversation of a few hundred bytes. Claude Code measures the fixed part
+(system prompt, tools) as reported tokens minus its own estimate of the messages and logged `fixed prefix ~143168 >
+threshold 106808 - compaction cannot help`, then bailed out (`Reactive compact: no assistant messages in summarize set`).
+It compacted only when the window itself sat below the reported value (n_ctx 131,072 or 150,000: 3 of 3 runs) or near
+n_ctx (the 250K of section 9.2). A faked usage number therefore cannot test the trigger; the request size must grow with it.
+
+**Bisect with the stub** (fake usage 140K, 150K, 200K or 235K on the first answer, then a second turn; 30 runs, 4 of them
+compacted: three with n_ctx at or below the reported value, one with the model id `claude-sonnet-4-5`, whose own window
+is 200K and which was given 200K):
+
+| Variation | Compaction |
+|---|---|
+| `128k` or `128000`, n_ctx 262,144 | no |
+| window `100000`, n_ctx 262,144 | no |
+| without `CLAUDE_CODE_MAX_CONTEXT_TOKENS` / without every other variable `tona claude` sets / `autoCompactWindow` 128000 in settings instead of the variable | no |
+| model id `claude-sonnet-4-5` (150K), `claude-sonnet-5`, `claude-stub`, `qwen3-coder`, `stub-model[1m]` | no |
+| `CLAUDE_CODE_MAX_CONTEXT_TOKENS` 131,072 / 150,000 / 200,000 with 128k | yes (reported value above the window) |
+
+None of the variations decides the outcome; the reported number against the real message size does.
+
+**Real-shaped run.** The server code answers `/health` with `n_ctx`, `/v1/models` with the id, `display_name` and `meta.n_ctx`,
+and the usage as `input_tokens` = computed, `cache_read_input_tokens` = reused (`engine/server/routes_*.cpp`). The stub was
+changed to answer these the same way, with the id `qwen3.8-flash-next-coder`, and to report `usage` = request body bytes / 3.5
+split 10 % computed and 90 % cached. The server itself could not run: the CPU build of `tona-server` has no backend (only
+`hip-gfx1200`), and GPU jobs were out of scope. Claude Code ran through `tona claude` itself (`TONA_PORT` on the stub, default
+`TONA_COMPACT=128k`, real settings written by `engine/client/agent_claude.cpp`), four typed messages of about 92 KB (random
+words):
+
+| Request | Reported input tokens | Note |
+|---|---|---|
+| 1 | 44,781 | first message |
+| 2 | 71,137 | |
+| 3 | 97,124 | |
+| 4 | 99,157 | **compaction request** (347 KB body), debug log levels over the session `ok, ok, warn, compact`, `effectiveWindow=119808`, threshold source `env` |
+| 5 | 47,120 | request after the compaction |
+
+The fourth message would have brought the context to about 123K; Claude Code compacted before sending it, at about 97K
+reported plus the new message. Without the variable the same conversation would have run on to about 250K (section 9.2).
+
+**What users see.** `TONA_COMPACT=128k` makes Claude Code compact at about 107K tokens of context, not 128K: the window
+minus the 8,192 output reserve minus a margin of about 13K that Claude Code keeps. The debug line is the check
+(`claude --debug`, `autocompact: ... effectiveWindow=`). No code change is needed.
+
+Rig: `work/w24/` plus the changes of this pass (ignored): stub answers like the server (`REAL_SERVER=1`), reports tokens
+from the body size (`TOKENS_FROM_SIZE=1`), `claude --debug-file` for the trigger lines.
 
 ---
 
