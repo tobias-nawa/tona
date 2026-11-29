@@ -28,6 +28,22 @@ void nh_require_data(const TensorInfo& t) {
 
 }  // namespace
 
+void NhWeights::stage_h2d(uint8_t* dst, const void* src, size_t bytes) {
+    if (bytes == 0) return;
+    uint8_t* stg = stage_buf_.as<uint8_t>();
+    const size_t cap = stage_buf_.bytes();
+    if (!stg || cap == 0) {
+        cuda_check(cudaMemcpy(dst, src, bytes, cudaMemcpyHostToDevice), "nh h2d");
+        return;
+    }
+    const auto* sp = static_cast<const uint8_t*>(src);
+    for (size_t off = 0; off < bytes; off += cap) {
+        const size_t n = std::min(cap, bytes - off);
+        std::memcpy(stg, sp + off, n);
+        cuda_check(cudaMemcpy(dst + off, stg, n, cudaMemcpyHostToDevice), "nh staged h2d");
+    }
+}
+
 void NhWeights::upload_arena_mat(const TensorInfo& t, size_t& off, DevMat& out) {
     nh_require_data(t);
     out.type = t.type;
@@ -37,7 +53,7 @@ void NhWeights::upload_arena_mat(const TensorInfo& t, size_t& off, DevMat& out) 
     out.exp_bytes = 0;
     uint8_t* dst = weight_arena_.as<uint8_t>() + off;
     out.buf.bind(dst, t.bytes);
-    cuda_check(cudaMemcpy(dst, t.data, t.bytes, cudaMemcpyHostToDevice), "nh arena mat");
+    stage_h2d(dst, t.data, t.bytes);
     off += align_up(t.bytes);
 }
 
@@ -68,7 +84,7 @@ void NhWeights::bind_expert_arena(const TensorInfo& t, int slots, uint8_t* base,
     if (alloc_b == 0) return;
     uint8_t* dst = base + off;
     out.buf.bind(dst, alloc_b);
-    cuda_check(cudaMemcpy(dst, t.data, alloc_b, cudaMemcpyHostToDevice), "nh upload exps");
+    stage_h2d(dst, t.data, alloc_b);
     off += align_up(alloc_b);
 }
 
@@ -206,6 +222,7 @@ NhWeights::NhWeights(const NemotronHMoeModel& m, const NhOffloadPlan& plan) : pl
     const size_t w_bytes = measure_weight_arena(m);
     weight_arena_.alloc(w_bytes);
     vram_bytes_ = weight_arena_.bytes() + borrow_arena_.bytes();
+    stage_buf_.alloc(32ull * 1024 * 1024);
 
     size_t w_off = 0;
     size_t b_off = 0;
@@ -244,6 +261,7 @@ NhWeights::NhWeights(const NemotronHMoeModel& m, const NhOffloadPlan& plan) : pl
         }
     }
     if (!resident()) pin_host_experts(m);
+    stage_buf_.reset();
 }
 
 }  // namespace tona::cuda

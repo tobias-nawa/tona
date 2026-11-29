@@ -69,6 +69,7 @@ public:
 
 private:
     static size_t align_up(size_t v) { return (v + 255) & ~size_t{255}; }
+    void stage_h2d(uint8_t* dst, const void* src, size_t bytes);
     void upload_arena_mat(const TensorInfo& t, size_t& off, DevMat& out);
     void upload_arena_f32(const TensorInfo& t, size_t& off, DevBuf& out);
     void bind_expert_arena(const TensorInfo& t, int slots, uint8_t* base, size_t& off, DevMat& out);
@@ -90,6 +91,7 @@ private:
     std::vector<NhDevLayer> layers_;
     std::vector<uint32_t> moe_blocks_;
     PinnedBuf host_exps_buf_;
+    PinnedBuf stage_buf_;
     size_t vram_bytes_ = 0;
     size_t pinned_bytes_ = 0;
 };

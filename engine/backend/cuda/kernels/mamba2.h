@@ -68,105 +68,100 @@ struct MambaScanArgs {
 
 __device__ __forceinline__ float mamba_softplus(float x) { return (x > 20.0f) ? x : log1pf(expf(x)); }
 
-__device__ __forceinline__ double blk_reduce_d(double v, double* sm) {
+template <int N, int Bit>
+__device__ __forceinline__ void mb_halve(const float (&p)[2 * N], float (&q)[N], int lane) {
+    const bool hi = (lane & Bit) != 0;
 #pragma unroll
-    for (int off = 16; off > 0; off >>= 1) v += __shfl_xor_sync(0xFFFFFFFFu, v, off);
-    const int tid = threadIdx.x;
-    if ((tid & 31) == 0) sm[tid >> 5] = v;
-    __syncthreads();
-    double tot = 0.0;
-    if (tid == 0) {
-        const int nw = blockDim.x >> 5;
-        for (int w = 0; w < nw; ++w) tot += sm[w];
+    for (int j = 0; j < N; ++j) {
+        const float keep = hi ? p[j + N] : p[j];
+        const float send = hi ? p[j] : p[j + N];
+        q[j] = keep + __shfl_xor_sync(0xFFFFFFFFu, send, Bit);
     }
-    __syncthreads();
-    return tot;
 }
 
-// Coalesced Mamba-2 decode scan for state_size == 128, nb <= 8. Grid: (heads, 4), block = 128 (16 head_dim rows/blk).
-static __global__ void k_mamba_scan_decode_128(MambaScanArgs a) {
-    const int h = blockIdx.x;
-    const int slice = blockIdx.y;
-    const int n = threadIdx.x;
-    if (h >= a.heads) return;
-    const int per_blk = (a.head_dim + gridDim.y - 1) / gridDim.y;
-    const int i0 = slice * per_blk;
-    const int i1 = min(a.head_dim, i0 + per_blk);
+// Warp-only FP32 reduction for 8 state rows (N = 128 = 32 lanes x 4): returns dot product of row (lane >> 2) in lane.
+// Zero FP64 and zero __syncthreads() (matching engine/gpu/mamba_dev.h mb_read).
+__device__ __forceinline__ float mb_read_8x4(const float (&sv)[8][4], const float (&cv)[4], int lane) {
+    float p[8];
+#pragma unroll
+    for (int r = 0; r < 8; ++r) {
+        float a = sv[r][0] * cv[0];
+        a = fmaf(sv[r][1], cv[1], a);
+        a = fmaf(sv[r][2], cv[2], a);
+        p[r] = fmaf(sv[r][3], cv[3], a);
+    }
+    float q4[4];
+    float q2[2];
+    float q1[1];
+    mb_halve<4, 16>(p, q4, lane);
+    mb_halve<2, 8>(q4, q2, lane);
+    mb_halve<1, 4>(q2, q1, lane);
+    float t = q1[0];
+    t += __shfl_xor_sync(0xFFFFFFFFu, t, 2);
+    t += __shfl_xor_sync(0xFFFFFFFFu, t, 1);
+    return t;
+}
+
+// Unified warp-only Mamba-2 scan for state_size == 128 and head_dim % 8 == 0 (decode, rollback, and prefill).
+// Each warp owns 8 head_dim rows x 128 state columns in registers (sv[8][4]) across all nb tokens, giving bit-exact
+// identity across decode widths B=1..8, replay_recurrent, and chunked prefill with zero FP64 and zero __syncthreads().
+static __global__ void __launch_bounds__(128) k_mamba_scan_warp_128(MambaScanArgs a) {
+    const int slices = a.head_dim >> 3;
+    const int gw = blockIdx.x * 4 + (threadIdx.x >> 5);
+    if (gw >= a.heads * slices) return;
+    const int lane = threadIdx.x & 31;
+    const int h = gw / slices;
+    const int i0 = (gw % slices) << 3;
     const int g = h / (a.heads / a.groups);
     const float a_val = a.a_vec[h];
     const float d_val = a.d_skip[h];
     const float dtb = a.dt_bias[h];
+    const int row_base = h * a.head_dim + i0;
+    const int b_off = a.inner + g * 128 + lane;
+    const int c_off = a.inner + (a.groups + g) * 128 + lane;
 
-    float dt[8];
-    float dec[8];
-    float br[8];
-    float cr[8];
-    const int b_off = a.inner + g * a.state_size + n;
-    const int c_off = a.inner + (a.groups + g) * a.state_size + n;
-    for (int b = 0; b < a.nb; ++b) {
-        const float raw_dt = a.dt_in[static_cast<int64_t>(b) * a.dt_stride + a.dt_off + h] * a.in_scale + dtb;
-        dt[b] = mamba_softplus(raw_dt);
-        dec[b] = expf(dt[b] * a_val);
-        const float* cb = a.conv + static_cast<int64_t>(b) * a.conv_dim;
-        br[b] = cb[b_off];
-        cr[b] = cb[c_off];
+    float sv[8][4];
+#pragma unroll
+    for (int r = 0; r < 8; ++r) {
+        const float* srow = a.state + static_cast<int64_t>(row_base + r) * 128;
+#pragma unroll
+        for (int k = 0; k < 4; ++k) sv[r][k] = srow[lane + 32 * k];
     }
 
-    __shared__ double sm[4];
-    for (int i = i0; i < i1; ++i) {
-        const int at = h * a.head_dim + i;
-        float* srow = a.state + static_cast<int64_t>(at) * 128;
-        float sv = srow[n];
-        for (int b = 0; b < a.nb; ++b) {
-            const float xv = a.conv[static_cast<int64_t>(b) * a.conv_dim + at];
-            sv = sv * dec[b] + br[b] * (xv * dt[b]);
-            if (a.y_out) {
-                const double acc = blk_reduce_d(static_cast<double>(sv) * static_cast<double>(cr[b]), sm);
-                if (n == 0) a.y_out[static_cast<int64_t>(b) * a.inner + at] = static_cast<float>(acc) + xv * d_val;
-            }
-        }
-        srow[n] = sv;
-    }
-}
-
-// Register-resident exact sequential Mamba-2 prefill scan (state_size == 128, up to 8 rows/blk). Grid: (heads, 8),
-// block = 128. Keeps all 8 state rows in registers across the entire chunk (zero intermediate VRAM state traffic).
-static __global__ void k_mamba_scan_prefill_128(MambaScanArgs a) {
-    const int h = blockIdx.x;
-    const int slice = blockIdx.y;
-    const int n = threadIdx.x;
-    if (h >= a.heads) return;
-    const int per_blk = (a.head_dim + gridDim.y - 1) / gridDim.y;
-    const int i0 = slice * per_blk;
-    const int i1 = min(a.head_dim, i0 + per_blk);
-    const int cnt = i1 - i0;
-    const int g = h / (a.heads / a.groups);
-    const float a_val = a.a_vec[h];
-    const float d_val = a.d_skip[h];
-    const float dtb = a.dt_bias[h];
-    const int b_off = a.inner + g * 128 + n;
-    const int c_off = a.inner + (a.groups + g) * 128 + n;
-
-    float sv[8];
-    for (int r = 0; r < cnt; ++r) sv[r] = a.state[static_cast<int64_t>(h * a.head_dim + i0 + r) * 128 + n];
-
-    __shared__ double sm[4];
+    const int out_r = lane >> 2;
     for (int t = 0; t < a.nb; ++t) {
         const float raw_dt = a.dt_in[static_cast<int64_t>(t) * a.dt_stride + a.dt_off + h] * a.in_scale + dtb;
         const float dt = mamba_softplus(raw_dt);
         const float dec = expf(dt * a_val);
         const float* cb = a.conv + static_cast<int64_t>(t) * a.conv_dim;
-        const float bv = cb[b_off];
-        const float cv = cb[c_off];
-        for (int r = 0; r < cnt; ++r) {
-            const int at = h * a.head_dim + i0 + r;
-            const float xv = cb[at];
-            sv[r] = sv[r] * dec + bv * (xv * dt);
-            const double acc = blk_reduce_d(static_cast<double>(sv[r]) * static_cast<double>(cv), sm);
-            if (n == 0) a.y_out[static_cast<int64_t>(t) * a.inner + at] = static_cast<float>(acc) + xv * d_val;
+        float bv[4];
+        float cv[4];
+#pragma unroll
+        for (int k = 0; k < 4; ++k) {
+            bv[k] = cb[b_off + 32 * k];
+            cv[k] = cb[c_off + 32 * k];
+        }
+        float xv[8];
+#pragma unroll
+        for (int r = 0; r < 8; ++r) {
+            xv[r] = cb[row_base + r];
+            const float xdt = xv[r] * dt;
+#pragma unroll
+            for (int k = 0; k < 4; ++k) sv[r][k] = fmaf(bv[k], xdt, sv[r][k] * dec);
+        }
+        if (a.y_out) {
+            const float ysum = mb_read_8x4(sv, cv, lane);
+            if ((lane & 3) == 0)
+                a.y_out[static_cast<int64_t>(t) * a.inner + row_base + out_r] = ysum + xv[out_r] * d_val;
         }
     }
-    for (int r = 0; r < cnt; ++r) a.state[static_cast<int64_t>(h * a.head_dim + i0 + r) * 128 + n] = sv[r];
+
+#pragma unroll
+    for (int r = 0; r < 8; ++r) {
+        float* srow = a.state + static_cast<int64_t>(row_base + r) * 128;
+#pragma unroll
+        for (int k = 0; k < 4; ++k) srow[lane + 32 * k] = sv[r][k];
+    }
 }
 
 // General fallback Mamba-2 scan for arbitrary state_size (e.g. mini-models with state_size < 128). Grid: (heads),
@@ -205,15 +200,10 @@ static __global__ void k_mamba_scan_gen(MambaScanArgs a) {
     }
 }
 
-inline void launch_mamba_scan(const MambaScanArgs& a, bool prefill, cudaStream_t st) {
-    if (a.state_size == 128 && a.head_dim <= 64) {
-        if (prefill) {
-            const int slices = (a.head_dim + 7) / 8;
-            k_mamba_scan_prefill_128<<<dim3(a.heads, slices), 128, 0, st>>>(a);
-        } else {
-            const int slices = (a.head_dim + 15) / 16;
-            k_mamba_scan_decode_128<<<dim3(a.heads, slices), 128, 0, st>>>(a);
-        }
+inline void launch_mamba_scan(const MambaScanArgs& a, bool, cudaStream_t st) {
+    if (a.state_size == 128 && (a.head_dim & 7) == 0) {
+        const int total_warps = a.heads * (a.head_dim >> 3);
+        k_mamba_scan_warp_128<<<(total_warps + 3) / 4, 128, 0, st>>>(a);
     } else {
         k_mamba_scan_gen<<<a.heads, 32, 0, st>>>(a);
     }

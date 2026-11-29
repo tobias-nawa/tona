@@ -221,14 +221,13 @@ __device__ __forceinline__ float deq_elem_std(uint32_t type, const uint8_t* src,
     }
 }
 
-// Device-side UE4M3 scale byte (half of UE4M3 value, matching model/quant.cpp ue4m3_half bit-for-bit).
+// Device-side UE4M3 scale byte (half of UE4M3 value, bit-identical to model/quant.cpp and gpu/matvec_q8_nvfp4.h).
 __device__ __forceinline__ float ue4m3_half_dev(uint8_t x) {
-    if (x == 0 || x == 0x7Fu) return 0.0f;
-    const int exp = (x >> 3) & 0xF;
-    const int man = x & 0x7;
-    const float raw =
-        (exp == 0) ? ldexpf(static_cast<float>(man), -9) : ldexpf(1.0f + static_cast<float>(man) * 0.125f, exp - 7);
-    return raw * 0.5f;
+    const int e = (x >> 3) & 0xF;
+    const int m = x & 7;
+    const float sub = static_cast<float>(m) * 0x1p-10f;
+    const float nrm = static_cast<float>(8 + m) * __uint_as_float(static_cast<uint32_t>(e + 116) << 23);
+    return (x == 0x7Fu) ? 0.0f : ((e == 0) ? sub : nrm);
 }
 
 __device__ __forceinline__ float deq_elem_nvfp4(const uint8_t* src, int i) {
