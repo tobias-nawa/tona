@@ -86,8 +86,9 @@ bool PrefillRun::begin(Mega& m, const int32_t* tokens, int n) {
     m.prefetch_drain();  // the prefill reads the expert slots
     if (m.pos_ + n > m.max_ctx_) throw std::runtime_error("gpu::Mega: context full");
     for (int i = 0; i < n; i++)
-        if (tokens[i] < 0 || tokens[i] >= (int32_t)m.h_.vocab)
-            throw std::runtime_error("gpu::Mega: token outside the vocabulary");
+        if (tokens[i] < 0 ||
+            (tokens[i] >= (int32_t)m.h_.vocab && !(m.image_rows_ && backend::is_virtual_token(tokens[i]))))
+            throw std::runtime_error("gpu::Mega: token outside the vocabulary");  // a virtual id needs rows to read
     return true;
 }
 

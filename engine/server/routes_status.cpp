@@ -110,7 +110,8 @@ void register_status_routes(ServerContext& ctx) {
                           {"meta", {{"n_ctx", ctx.engine->max_ctx()}}},
                           // llama.cpp's and OpenRouter's way of saying what a model reads, for clients that detect it
                           {"architecture",
-                           {{"input_modalities", ctx.tower ? json::array({"text", "image"}) : json::array({"text"})},
+                           {{"input_modalities",
+                             ctx.tower && ctx.vision_encoder ? json::array({"text", "image"}) : json::array({"text"})},
                             {"output_modalities", json::array({"text"})}}},
                           {"vision", vision_json(ctx)}};
         res.set_content(json({{"object", "list"}, {"data", {mdl}}, {"has_more", false}}).dump(), "application/json");

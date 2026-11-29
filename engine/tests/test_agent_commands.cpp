@@ -100,6 +100,14 @@ void test_opencode_inline_config() {
     EXPECT(cfg["instructions"][0] == c.hint_file);
     EXPECT(!has(env_of(cmd, "OPENCODE_CONFIG_CONTENT"), "secretkey"));
 
+    EXPECT(!p["models"]["other-model"].contains("modalities") && !p["models"]["other-model"].contains("attachment"));
+    c.vision = true;  // the server reads images: OpenCode must offer attachments
+    AgentCommand seeing;
+    EXPECT(opencode_command(c, {}, seeing).empty());
+    const json seen = json::parse(env_of(seeing, "OPENCODE_CONFIG_CONTENT"));
+    const json& vm = seen["provider"]["tona"]["models"]["other-model"];
+    EXPECT(vm["attachment"] == true && vm["modalities"]["input"] == json::array({"text", "image"}));
+
     c.settings.tools = "lean";
     AgentCommand lean;
     EXPECT(opencode_command(c, {}, lean).empty());
