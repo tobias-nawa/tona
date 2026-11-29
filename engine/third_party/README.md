@@ -23,5 +23,7 @@ Code ported or taken from [llama.cpp / ggml](https://github.com/ggml-org/llama.c
 | `engine/model/quant_tables.h` | lookup tables of the IQ formats (`ggml/src/ggml-common.h`), unchanged |
 | `engine/model/unicode_tables.h` | Unicode category and whitespace tables, unchanged |
 | `engine/model/quant.cpp` | dequantization of the GGUF block formats, ported |
+| `engine/vision/preprocess.cpp` | `smart_resize` size plan and the Pillow-compatible bicubic resize (`tools/mtmd/mtmd-image.cpp`), rewritten |
+| `engine/vision/encoder_ref.cpp` | structure, 2D rotary angles and position-table resize of the Qwen3-VL tower (`tools/mtmd/models/qwen3vl.cpp`, `ggml/src/ggml-cpu/ops.cpp`), rewritten |
 | `engine/model/tokenizer.cpp` | UTF-8 decoding and the qwen35 pre-tokenizer split, ported |
 | `engine/gpu/mega_mtp.cpp` (`quantize_iq4_*`) | scale search of `quantize_row_iq4_nl_impl` (`ggml/src/ggml-quants.c`): candidate scales and least-squares refit, rewritten |
