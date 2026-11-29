@@ -95,7 +95,7 @@ inline size_t estimate_nh_prefill_pool_bytes(const NemotronHparams& h, int chunk
 inline int choose_nh_prefill_chunk(int64_t max_ctx, size_t usable, int req_ch) {
     if (req_ch < 0) return 0;
     const int64_t cap = std::max<int64_t>(64, std::min<int64_t>(req_ch > 0 ? 4096 : 2048, max_ctx));
-    const int64_t auto_sz = (usable >= (48ull << 30)) ? 2048 : (usable >= (12ull << 30) ? 1024 : 512);
+    const int64_t auto_sz = (usable >= (12ull << 30)) ? 2048 : 512;
     const int64_t want = (req_ch > 0) ? req_ch : auto_sz;
     return static_cast<int>(std::clamp<int64_t>(want, 64, cap));
 }
@@ -224,7 +224,8 @@ inline NhOffloadPlan plan_nh_offload_vram(const WeightPlan& wp, const NemotronHp
 
 inline backend::PassCosts cuda_pass_costs_nemotron_h() {
     backend::PassCosts c{};
-    const double p[backend::BMAX + 1] = {0.0, 22.0, 26.0, 30.0, 34.0, 38.0, 42.0, 46.0, 50.0};
+    // Calibrated on RTX 5060 Ti 16 GB (sm_120) with Bolt 74B-A9B (22.02 GB, ctx 18000, warm LRU).
+    const double p[backend::BMAX + 1] = {0.0, 24.4, 28.7, 30.3, 35.3, 36.8, 42.2, 43.5, 49.0};
     for (int i = 0; i <= backend::BMAX; ++i) {
         c.pass[i] = p[i];
         c.multi[i] = p[i];
