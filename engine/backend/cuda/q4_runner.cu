@@ -35,6 +35,8 @@ kern::MatvecArgs q4_dense_mv(const DevMat& m, const Q4Scratch& sc, const float* 
 
 }  // namespace
 
+void Q4Runner::ensure_quant_tables() { kern::upload_quant_tables(); }
+
 void Q4Runner::encode_gr(const DevGR& gr, float* inj_out, int nb) {
     cudaStream_t st = stream_.get();
     const int d = static_cast<int>(h_.d);

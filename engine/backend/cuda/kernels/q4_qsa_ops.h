@@ -27,7 +27,9 @@ __device__ __forceinline__ float q4_blk_rms_inv(const float* x, int d, float eps
         ws[0] = rsqrtf(tot / static_cast<float>(d) + eps);
     }
     __syncthreads();
-    return ws[0];
+    const float inv = ws[0];
+    __syncthreads();
+    return inv;
 }
 
 __device__ __forceinline__ void q4_rope_vec(float* s_x, const double* inv_freq, int rope_dims, int pos, float mscale) {

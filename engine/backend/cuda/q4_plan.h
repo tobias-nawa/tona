@@ -82,7 +82,7 @@ inline size_t estimate_q4_prefill_pool_bytes(const Hparams& h, int chunk, size_t
     const size_t ph_qsa = a256(T * 2 * aq * 4) + a256(T * aq * 4) + a256(T * aq * 4) + a256(T * akv * 4) +
                           a256(T * akv * 4) + a256(T * h.idx_dim * 4) + a256(T * h.idx_heads * h.idx_dim * 4) +
                           a256(T * max_cells * 4) + a256(T * 4) + a256(T * 8192 * 4);
-    const size_t stage_b = 2 * 8 * (a256(expert_bytes) + 768);
+    const size_t stage_b = 2 * 8 * (a256(2 * expert_bytes) + 768);
     const size_t ph_moe = a256(T * d * 4) + a256(T * d * 8) + a256(T * std::max<size_t>(d, h.expert_ff) * 4) +
                           a256(T * std::max<size_t>(d, h.expert_ff) * 4) + a256(T * h.n_expert * 4) +
                           4 * a256(T * h.n_expert_used * 4) + a256(stage_b);

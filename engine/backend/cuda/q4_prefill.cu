@@ -131,10 +131,15 @@ size_t Q4PrefillEngine::bind_workspace(uint8_t* base) {
 
 void Q4PrefillEngine::alloc_buffers() {
     if (!w_.resident() && !w_.layers().empty()) {
-        const HostLayerExps& he = w_.layers()[0].host_exps;
-        stage_up_off_ = q4_pf_align(static_cast<size_t>(he.gate_eb));
-        stage_down_off_ = stage_up_off_ + q4_pf_align(static_cast<size_t>(he.up_eb));
-        stage_exp_stride_ = stage_down_off_ + q4_pf_align(static_cast<size_t>(he.down_eb));
+        size_t max_g = 0, max_u = 0, max_d = 0;
+        for (const auto& dl : w_.layers()) {
+            max_g = std::max(max_g, static_cast<size_t>(dl.host_exps.gate_eb));
+            max_u = std::max(max_u, static_cast<size_t>(dl.host_exps.up_eb));
+            max_d = std::max(max_d, static_cast<size_t>(dl.host_exps.down_eb));
+        }
+        stage_up_off_ = q4_pf_align(max_g);
+        stage_down_off_ = stage_up_off_ + q4_pf_align(max_u);
+        stage_exp_stride_ = stage_down_off_ + q4_pf_align(max_d);
     }
     const size_t pool_bytes = bind_workspace(nullptr);
     alloc_bytes_ = lt_.workspace_bytes();

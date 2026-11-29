@@ -59,6 +59,7 @@ public:
     const OffloadStats* offload_stats() const { return offload_ ? &offload_->stats() : nullptr; }
 
 private:
+    static void ensure_quant_tables();
     void encode_gr(const DevGR& gr, float* inj_out, int nb);
     void encode_ple(int slot_idx, int nb);
     void encode_deltanet(int slot_idx, uint32_t l, uint32_t dn_idx, int nb);

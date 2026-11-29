@@ -282,7 +282,6 @@ void fill_ple_host(const Qwen4ExpModel& m, const std::vector<int32_t>& prefix, c
     const int64_t d = static_cast<int64_t>(h.d);
     const int64_t pdim = static_cast<int64_t>(h.ple_dim);
     const uint32_t nheads = h.ple_heads;
-#pragma omp parallel for schedule(static) if (n >= 32)
     for (int i = 0; i < n; ++i) {
         int64_t rows[32];
         ple::rows_at(h, seq.data(), static_cast<int64_t>(keep) + i, rows);
