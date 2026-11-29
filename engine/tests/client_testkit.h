@@ -40,16 +40,16 @@ inline cl::ModelCard card(const std::string& id, const std::string& name, double
 
 inline cl::Offer test_offer() {
     cl::Offer o;
-    o.tasks = {{"coding", "Coden", false}, {"knowledge", "Wissen", false}};
+    o.tasks = {{"coding", "Coding", false}, {"knowledge", "Knowledge", false}};
     cl::ModelCard coder = card("coder-iq1_m", "Coder", 55, {"Python", "JavaScript", "C#"});
     coder.decode_tok_s = 96, coder.speed_context = 16000, coder.speed_basis = cl::Basis::Measured;
     cl::ModelCard ornith = card("ornith-1.5-35b-a3b", "Ornith", 21, {"Rust", "Go"});
     ornith.decode_tok_s = 120, ornith.speed_context = 16000, ornith.speed_basis = cl::Basis::Measured,
-    ornith.weak_note = "Messung läuft";
+    ornith.weak_note = "measurement running";
     cl::ModelCard bolt = card("nemotron-bolt-74b-a9b-24gb", "Bolt", 41, {});
     bolt.tasks = {"knowledge"};
     cl::ModelCard coming;
-    coming.name = "Qwen3.8 27B", coming.coming = true, coming.note = "laut Hersteller stark, wird gerade eingebaut";
+    coming.name = "Qwen3.8 27B", coming.coming = true, coming.note = "vendor says strong, being built in";
     coming.tasks = {"coding"};
     o.cards = {coder, ornith, bolt, coming};
     return o;
@@ -78,7 +78,7 @@ inline cl::UiState test_state(const std::string& status_file, const std::string&
     s.ram_total_gb = 64, s.vram_total_gb = 16;
     s.rates = {0, 20, 60, 90, 96, 96, 80, 96, 40, 96};
     s.projects = {"tona", "shop"};
-    s.agents.project = "~/projekte/sensor-daemon";
+    s.agents.project = "~/projects/sensor-daemon";
     s.languages = {{"Rust", 0.81}, {"Shell", 0.12}};
     s.now = 1763925000;
     s.launches = {{"claude", "~/tona", "Coder", 1763924000}};

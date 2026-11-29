@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/theme.h"
 #include "ftxui/component/event.hpp"
 #include "ftxui/dom/elements.hpp"
 #include "ftxui/screen/screen.hpp"
@@ -21,7 +22,8 @@ bool use_color();  // false when NO_COLOR is set to anything non-empty (no-color
 
 using KeyHint = std::pair<std::string, std::string>;  // key, label (empty key renders label dim alone)
 
-// Lines in the styles of the pages
+// Lines in the styles of the pages; `paint` takes any role of core/theme.h
+ftxui::Element paint(const std::string& s, Role r);
 ftxui::Element plain(const std::string& s);
 ftxui::Element title(const std::string& s);
 ftxui::Element dim(const std::string& s);

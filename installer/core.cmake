@@ -19,7 +19,7 @@ add_custom_command(OUTPUT ${CATALOG_DATA}
 # command line, backend modules
 set(TONA_CORE_SOURCES)
 foreach(f sys hw hw_ram speed disk pkgs plan config steps context_plan report hw_macos catalog model_fetch unit release_steps
-         autostart flow space room describe step_text cli_args cli_plan start port progress shell_path)
+         autostart flow space room describe step_text cli_args cli_plan start port progress shell_path theme)
     list(APPEND TONA_CORE_SOURCES ${TONA_INSTALLER_DIR}/core/${f}.cpp)
 endforeach()
 if(WIN32)

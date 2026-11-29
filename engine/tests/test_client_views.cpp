@@ -151,7 +151,7 @@ void test_agents_and_settings_pages() {
     std::string t = plain(lines);
     EXPECT(has(t, "(•) Claude Code") && has(t, "found: Rust 81 %, Shell 12 %"));
     EXPECT(has(t, "Suggestion: Ornith suits Rust better.") && has(t, "key w"));
-    EXPECT(has(t, "Command: tona claude ~/projekte/sensor-daemon"));
+    EXPECT(has(t, "Command: tona claude ~/projects/sensor-daemon"));
     EXPECT(!has(t, "Tona never switches") && !has(t, "Enter starts."));
     EXPECT(has(t, "A switch would cut the 2 running conversations."));
     EXPECT(has(t, "Started recently") && has(t, "17 min ago"));

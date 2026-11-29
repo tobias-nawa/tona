@@ -139,7 +139,7 @@ void test_models_on_a_mac() {
 void test_agents_page() {
     UiState s = running_state();
     handle_key(s, ch('3'));
-    EXPECT(agent_command(s) == "tona claude ~/projekte/sensor-daemon");
+    EXPECT(agent_command(s) == "tona claude ~/projects/sensor-daemon");
     handle_key(s, code(KeyCode::Right));
     EXPECT(s.agents.agent == 1 && agent_command(s).starts_with("tona opencode"));
     handle_key(s, code(KeyCode::Tab));  // Tab moves between the fields: now the project text
@@ -158,7 +158,7 @@ void test_agents_page() {
     handle_key(s, ch(' '));
     s.agents.field = AgentForm::Effort;
     handle_key(s, code(KeyCode::Right));
-    EXPECT(agent_command(s) == "TONA_TOOLS=lean TONA_EFFORT=high tona opencode ~/projekte/sensor-daemon");
+    EXPECT(agent_command(s) == "TONA_TOOLS=lean TONA_EFFORT=high tona opencode ~/projects/sensor-daemon");
     EXPECT(handle_key(s, code(KeyCode::Enter)).kind == ActionKind::LaunchAgent);
 }
 
