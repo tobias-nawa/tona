@@ -32,7 +32,7 @@
     "verified": true,
     "commercial_use": "limited",
     "redistribution": "limited",
-    "notes": "LICENSE read. Weights: free for research, personal use and startups; use is barred for any purpose if you (or your employer/affiliates) had more than 5M USD gross revenue in the prior year or raised more than 5M USD in funding (personal/research use excepted), or if you offer a product competing with the licensor. Share-a-Like clause applies the licence to the model, derivatives and outputs; use-based restrictions must be passed on; hosting as a service counts as distribution; broader commercial licences are sold by the vendor. Verdict policy (README, 2026-11-19): this licence term does not lower tona_fit; kept here for an installer label."
+    "notes": "LICENSE read. Weights: free for research, personal use and startups; use is barred for any purpose if you (or your employer/affiliates) had more than 5M USD gross revenue in the prior year or raised more than 5M USD in funding (personal/research use excepted), or if you offer a product competing with the licensor. Share-a-Like clause applies the licence to the model, derivatives and outputs; use-based restrictions must be passed on; hosting as a service counts as distribution; broader commercial licences are sold by the vendor. Commercial use is limited or conditional; the installer shows the licence name and link."
   },
   "architecture": {
     "kind": "vision-language, Qwen3.5-style hybrid (18 linear-attention plus 6 full-attention layers, 24 layers), 12-layer vision tower",

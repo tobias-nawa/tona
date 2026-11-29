@@ -32,7 +32,7 @@
     "verified": true,
     "commercial_use": "no",
     "redistribution": "limited",
-    "notes": "LICENSE of this repo read: grant is FOR NON-COMMERCIAL PURPOSES ONLY and Non-Commercial means for research or evaluation purposes only; same text as read for Qwen-Image-2.1. The card languages are not listed in the header; en and zh are taken from the card's prompt examples and the base record. Verdict policy (README, 2026-11-19): this licence term does not lower tona_fit; kept here for an installer label."
+    "notes": "LICENSE of this repo read: grant is FOR NON-COMMERCIAL PURPOSES ONLY and Non-Commercial means for research or evaluation purposes only; same text as read for Qwen-Image-2.1. The card languages are not listed in the header; en and zh are taken from the card's prompt examples and the base record. Licence covers research/evaluation only; never offered (docs/contribute/licence-policy.md, section 4)."
   },
   "architecture": {
     "kind": "single-stream diffusion transformer, dense (same 7B visual generation architecture as Qwen-Image-2.1), text encoder in the same repo",
@@ -114,9 +114,10 @@
     "maturity": "Alibaba Qwen; 29k downloads for the original and 1.8M for the unsloth GGUF on the HF API 2026-11-19."
   },
   "tona_fit": {
-    "verdict": "candidate",
+    "verdict": "reject",
     "reason": "Quality and speed make it a good local image model (same architecture as qwen-image-2.1, Qwen's own Turbo checkpoint). Compare with z-image-turbo, moss-image-sft and flux3-image-klein on our own prompts before choosing the default.",
     "blockers": [
+      "licence: research/evaluation only",
       "diffusion pipeline not in Tona"
     ]
   },
