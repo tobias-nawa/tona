@@ -33,6 +33,8 @@ PrefillEngine::PrefillEngine(const Weights& w, const Qwen35Hparams& h, int chunk
     : w_(w), h_(h), chunk_size_(chunk_size) {
     (void)st;
     kern::upload_quant_tables();
+    lt_.set_canon_m(chunk_size_);
+    lt_.set_default_level(1);
     fp16_acc_ = (env::integer("TONA_CUDA_PREFILL_FP16_ACC", 0) != 0);
     flash_tc_ = (env::integer("TONA_CUDA_FLASH_TC", 1) != 0);
     moe_tc_ = (env::integer("TONA_CUDA_MOE_TC", 1) != 0);
@@ -158,14 +160,15 @@ void PrefillEngine::alloc_buffers() {
     h_moe_tasks_.alloc((max_assign / 32 + h_.n_expert + 64) * 16);
 }
 
-void PrefillEngine::gemm_raw(const RawMat& mat, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st) {
+void PrefillEngine::gemm_raw(const RawMat& mat, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st,
+                             int canon_m) {
     kern::launch_dequant_to_f16({mat.type, mat.ptr, m_.w_f16, mat.rb, mat.out_rows, mat.k}, st);
     if (fp16_acc_) {
-        lt_.gemm_nt(x_f16, m_.w_f16, m_.c_f16, {n_tok, mat.out_rows, mat.k, true}, st);
+        lt_.gemm_nt(x_f16, m_.w_f16, m_.c_f16, {n_tok, mat.out_rows, mat.k, true, -1, canon_m}, st);
         const int n = n_tok * mat.out_rows;
         kern::k_f16_to_f32<<<(n + 255) / 256, 256, 0, st>>>(m_.c_f16, y_f32, n);
     } else {
-        lt_.gemm_nt(x_f16, m_.w_f16, y_f32, {n_tok, mat.out_rows, mat.k, false}, st);
+        lt_.gemm_nt(x_f16, m_.w_f16, y_f32, {n_tok, mat.out_rows, mat.k, false, -1, canon_m}, st);
     }
 }
 
