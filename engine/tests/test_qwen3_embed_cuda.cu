@@ -67,9 +67,21 @@ struct Weights {
     }
 };
 
-bool same_q8(const Q8Rows& cpu, const std::vector<int8_t>& q, const std::vector<float>& d) {
+// Scales [rows][nb] as the CPU primitives hold them to the block-major [nb][ld] of the device kernels (rows >= `rows`
+// are 0)
+std::vector<float> block_major(const std::vector<float>& d, int rows, int nb, int ld) {
+    std::vector<float> out((size_t)nb * ld, 0.0f);
+    for (int r = 0; r < rows; r++)
+        for (int b = 0; b < nb; b++) out[(size_t)b * ld + r] = d[(size_t)r * nb + b];
+    return out;
+}
+
+// The device result q [rows][k] and block-major scales d [nb][rows] against the CPU rows
+bool same_q8(const Q8Rows& cpu, const std::vector<int8_t>& q, const std::vector<float>& d, int rows) {
+    const int nb = (int)(cpu.d.size() / rows);
+    const auto want = block_major(cpu.d, rows, nb, rows);
     return std::memcmp(cpu.q.data(), q.data(), cpu.q.size()) == 0 &&
-           std::memcmp(cpu.d.data(), d.data(), cpu.d.size() * 4) == 0;
+           std::memcmp(want.data(), d.data(), want.size() * 4) == 0;
 }
 
 void test_gemm(Rng& r, int m, int n, int k, bool accumulate) {
@@ -83,11 +95,13 @@ void test_gemm(Rng& r, int m, int n, int k, bool accumulate) {
 
     Q8Rows wq;
     unpack_q8_0(w.info, 0, n, wq);
-    const int mpad = (m + 63) / 64 * 64;
-    a.q.resize((size_t)mpad * k), a.d.resize((size_t)mpad * k / 32);
+    const int mpad = (m + 127) / 128 * 128;
+    a.q.resize((size_t)mpad * k);
     Buf<int8_t> da = up(a.q), dw = up(wq.q);
-    Buf<float> dad = up(a.d), dwd = up(wq.d), out = up(base);
-    cu::launch_gemm({da.get(), dw.get(), dad.get(), dwd.get(), out.get(), m, n, k, accumulate ? 1 : 0}, nullptr);
+    Buf<float> dad = up(block_major(a.d, m, k / 32, mpad)), dwd = up(block_major(wq.d, n, k / 32, n)), out = up(base);
+    cu::GemmArgs ga{da.get(), dw.get(), dad.get(), dwd.get(), out.get(), m, n, k, accumulate ? 1 : 0};
+    ga.ad_ld = mpad;
+    cu::launch_gemm(ga, nullptr);
     TONA_CK(cudaDeviceSynchronize());
     const auto got = down(out, (size_t)m * n);
     EXPECT(std::memcmp(got.data(), want.data(), got.size() * 4) == 0);
@@ -123,14 +137,14 @@ void test_norm_quant(Rng& r) {
     const auto dx = up(x), dw = up(w);
     Buf<int8_t> q((size_t)t * d);
     Buf<float> sc((size_t)t * d / 32);
-    cu::k_norm_quant<<<t, 256>>>(dx.get(), dw.get(), q.get(), sc.get(), d, eps);
+    cu::k_norm_quant<<<t, 256>>>(dx.get(), dw.get(), q.get(), sc.get(), t, d, eps);
     TONA_CK(cudaDeviceSynchronize());
-    EXPECT(same_q8(cpu, down(q, (size_t)t * d), down(sc, (size_t)t * d / 32)));
+    EXPECT(same_q8(cpu, down(q, (size_t)t * d), down(sc, (size_t)t * d / 32), t));
 }
 
 // The gate and up products with silu(gate) * up quantized in the epilogue against the CPU primitives
 void test_gemm_swiglu(Rng& r) {
-    const int m = 100, ff = 192, k = 1024;
+    const int m = 150, ff = 192, k = 1024;
     Weights wg(r, ff, k), wu(r, ff, k);
     const auto x = random_floats(r, (size_t)m * k, 2.0f);
     Q8Rows a;
@@ -145,19 +159,20 @@ void test_gemm_swiglu(Rng& r) {
     Q8Rows qg, qu;
     unpack_q8_0(wg.info, 0, ff, qg);
     unpack_q8_0(wu.info, 0, ff, qu);
-    const int mpad = (m + 63) / 64 * 64;
-    a.q.resize((size_t)mpad * k), a.d.resize((size_t)mpad * k / 32);
+    const int mpad = (m + 127) / 128 * 128;
+    a.q.resize((size_t)mpad * k);
     Buf<int8_t> da = up(a.q), dg = up(qg.q), du = up(qu.q), oq((size_t)m * ff);
-    Buf<float> dad = up(a.d), dgd = up(qg.d), dud = up(qu.d), od((size_t)m * ff / 32);
+    Buf<float> dad = up(block_major(a.d, m, k / 32, mpad)), dgd = up(block_major(qg.d, ff, k / 32, ff));
+    Buf<float> dud = up(block_major(qu.d, ff, k / 32, ff)), od((size_t)ff / 32 * mpad);
     cu::GemmArgs ga{da.get(), dg.get(), dad.get(), dgd.get(), nullptr, m, ff, k, 0};
-    ga.swiglu = 1, ga.wq2 = du.get(), ga.wd2 = dud.get(), ga.oq = oq.get(), ga.od = od.get();
+    ga.ad_ld = mpad, ga.swiglu = 1, ga.wq2 = du.get(), ga.wd2 = dud.get(), ga.oq = oq.get(), ga.od = od.get();
     cu::launch_gemm(ga, nullptr);
     TONA_CK(cudaDeviceSynchronize());
     const auto gq = down(oq, (size_t)m * ff);
-    const auto gd = down(od, (size_t)m * ff / 32);
+    const auto gd = down(od, (size_t)ff / 32 * mpad), want_d = block_major(cpu.d, m, ff / 32, mpad);
     size_t diff = 0;
     for (size_t i = 0; i < gq.size(); i++) diff += std::abs((int)gq[i] - (int)cpu.q[i]) > 1;
-    for (size_t i = 0; i < gd.size(); i++) diff += std::fabs(gd[i] - cpu.d[i]) > 1e-3 * std::fabs(cpu.d[i]);
+    for (size_t i = 0; i < gd.size(); i++) diff += std::fabs(gd[i] - want_d[i]) > 1e-3 * std::fabs(want_d[i]);
     EXPECT(diff == 0);  // expf of the device and of libm may differ by one ulp: at most one step in a value
 }
 
@@ -222,7 +237,7 @@ void test_attention(Rng& r) {
     const auto tiles = cu::build_attn_tiles({lens[0], lens[1]}, nh / nkv);
     Buf<cu::AttnTile> dt = up(tiles);
     Buf<float> out(want.size());
-    cu::AttnArgs args{dq.get(), dk.get(), dv.get(), dt.get(), out.get(), nullptr, nullptr, nh, nkv, scale};
+    cu::AttnArgs args{dq.get(), dk.get(), dv.get(), dt.get(), out.get(), nullptr, nullptr, nh, nkv, scale, t};
     cu::launch_attention(args, (int)tiles.size(), nullptr);
     TONA_CK(cudaDeviceSynchronize());
     const auto got = down(out, want.size());
@@ -235,7 +250,7 @@ void test_attention(Rng& r) {
     args.oq = oq.get(), args.od = od.get();
     cu::launch_attention(args, (int)tiles.size(), nullptr);
     TONA_CK(cudaDeviceSynchronize());
-    EXPECT(same_q8(cpu, down(oq, want.size()), down(od, want.size() / 32)));
+    EXPECT(same_q8(cpu, down(oq, want.size()), down(od, want.size() / 32), t));
 }
 
 void test_final(Rng& r) {
@@ -273,9 +288,9 @@ int main() {
         test_qk_norm_rope(r);
         test_attention(r);
         test_final(r);
-        test_gemm(r, 64, 64, 128, false);
-        test_gemm(r, 100, 192, 1024, false);
+        test_gemm(r, 64, 128, 128, false);
+        test_gemm(r, 100, 256, 1024, false);
         test_gemm(r, 333, 128, 3072, true);
-        test_gemm(r, 17, 64, 2048, true);
+        test_gemm(r, 17, 128, 2048, true);
     });
 }

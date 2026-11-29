@@ -21,8 +21,8 @@ __global__ void k_embed(const int8_t* tq, const float* td, const int32_t* ids, f
     for (int c = threadIdx.x; c < d; c += blockDim.x) h[(size_t)t * d + c] = td[(size_t)id * (d / 32) + c / 32] * (float)tq[(size_t)id * d + c];
 }
 
-// x = rms_norm(h[t]) * w, quantized to Q8_0 rows (aq [t][d], ad [t][d/32]); one block of 256 threads per token, d <= 4096
-__global__ void k_norm_quant(const float* h, const float* w, int8_t* aq, float* ad, int d, float eps) {
+// x = rms_norm(h[t]) * w, quantized to Q8_0 rows (aq [t][d]; the scales block-major, ad [d/32][ld]); one block of 256 threads per token, d <= 4096
+__global__ void k_norm_quant(const float* h, const float* w, int8_t* aq, float* ad, int ld, int d, float eps) {
     __shared__ float y[4096];
     __shared__ double red[8];
     const int t = blockIdx.x, warp = threadIdx.x >> 5, lane = threadIdx.x & 31;
@@ -37,7 +37,7 @@ __global__ void k_norm_quant(const float* h, const float* w, int8_t* aq, float* 
     const float scale = 1.0f / sqrtf((float)(tot / d) + eps);
     for (int c = threadIdx.x; c < d; c += blockDim.x) y[c] = x[c] * scale * w[c];
     __syncthreads();
-    for (int g = warp; g < d / 32; g += 8) quant_block(y[g * 32 + lane], &aq[(size_t)t * d + g * 32 + lane], &ad[(size_t)t * (d / 32) + g]);
+    for (int g = warp; g < d / 32; g += 8) quant_block(y[g * 32 + lane], &aq[(size_t)t * d + g * 32 + lane], &ad[(size_t)g * ld + t]);
 }
 
 // Per head RMS norm and NeoX RoPE of x [t][n_heads][hd] in place; one warp per (token, head). pos[t] is the position

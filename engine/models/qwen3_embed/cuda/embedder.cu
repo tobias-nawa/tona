@@ -37,19 +37,26 @@ struct DevLayer {
     DevMat q, k, v, o, gate, up, down;
 };
 
-DevMat upload_matrix(const TensorInfo& t) {
+// The Q8_0 matrix on the device: int8 values [n][k] and the scales per block of 32 along k, either [n][k/32] (rows of a
+// table) or block-major [k/32][n] (a weight of a product, whose tile is then read with 16-byte copies)
+DevMat upload_matrix(const TensorInfo& t, bool block_major) {
     DevMat m;
     m.k = (int)t.dims[0], m.n = (int)t.dims[1];
+    const size_t nb = (size_t)m.k / kBlock;
     m.q.alloc((size_t)m.n * m.k);
-    m.d.alloc((size_t)m.n * m.k / kBlock);
+    m.d.alloc((size_t)m.n * nb);
+    std::vector<float> major(block_major ? (size_t)m.n * nb : 0);
     constexpr int kRows = 256;  // repack in pieces: the host copy stays small
     Q8Rows tmp;
     for (int r = 0; r < m.n; r += kRows) {
         const int n = std::min(kRows, m.n - r);
         unpack_q8_0(t, r, n, tmp);
         m.q.upload(tmp.q.data(), tmp.q.size(), (size_t)r * m.k);
-        m.d.upload(tmp.d.data(), tmp.d.size(), (size_t)r * m.k / kBlock);
+        if (!block_major) m.d.upload(tmp.d.data(), tmp.d.size(), (size_t)r * nb);
+        for (size_t i = 0; block_major && i < (size_t)n; i++)
+            for (size_t b = 0; b < nb; b++) major[b * (size_t)m.n + (size_t)r + i] = tmp.d[i * nb + b];
     }
+    if (block_major) m.d.upload(major.data(), major.size());
     return m;
 }
 
@@ -71,13 +78,14 @@ struct Work {
         h.alloc(n * dm.d), q.alloc(n * dm.q_dim()), k.alloc(n * dm.kv_dim()), v.alloc(n * dm.kv_dim());
         out.alloc(n * dm.d), gq.alloc(n * dm.ff), gd.alloc(n * dm.ff / kBlock);
         const size_t kmax = std::max({(size_t)dm.d, (size_t)dm.q_dim(), (size_t)dm.ff});
-        aq.alloc(n * kmax), ad.alloc(n * kmax / kBlock);
+        aq.alloc(n * kmax), ad.alloc(n * kmax / kBlock);  // scales: [k block][kPassTokens]
         ids.alloc(n), pos.alloc(n), seq0.alloc(n), last.alloc(n), tiles.alloc(n);
     }
 };
 
 void mm(const DevMat& m, const int8_t* aq, const float* ad, float* out, int tokens, bool acc) {
     GemmArgs g{aq, m.q.get(), ad, m.d.get(), out, tokens, m.n, m.k, acc ? 1 : 0};
+    g.ad_ld = kPassTokens;
     launch_gemm(g, nullptr);
 }
 
@@ -131,15 +139,17 @@ public:
         const RopeTable rt = make_rope_table((int)dm_.head_dim, dm_.rope_base, kMaxSeqTokens);
         cos_.alloc(rt.cos.size()), sin_.alloc(rt.sin.size());
         cos_.upload(rt.cos.data(), rt.cos.size()), sin_.upload(rt.sin.data(), rt.sin.size());
-        emb_ = upload_matrix(*m.tok_embd());
+        emb_ = upload_matrix(*m.tok_embd(), false);
         out_norm_ = upload_f32(m.out_norm());
         for (const Layer& L : m.layers()) {
             DevLayer d;
             d.attn_norm = upload_f32(L.attn_norm), d.ffn_norm = upload_f32(L.ffn_norm);
             d.q_norm = upload_f32(L.attn.q_norm), d.k_norm = upload_f32(L.attn.k_norm);
-            d.q = upload_matrix(*L.attn.q), d.k = upload_matrix(*L.attn.k), d.v = upload_matrix(*L.attn.v);
-            d.o = upload_matrix(*L.attn.o);
-            d.gate = upload_matrix(*L.gate), d.up = upload_matrix(*L.up), d.down = upload_matrix(*L.down);
+            d.q = upload_matrix(*L.attn.q, true), d.k = upload_matrix(*L.attn.k, true),
+            d.v = upload_matrix(*L.attn.v, true);
+            d.o = upload_matrix(*L.attn.o, true);
+            d.gate = upload_matrix(*L.gate, true), d.up = upload_matrix(*L.up, true),
+            d.down = upload_matrix(*L.down, true);
             layers_.push_back(std::move(d));
         }
         w_.alloc(dm_);
@@ -204,7 +214,7 @@ private:
 
     void layer(const DevLayer& L, int t) {
         const int d = (int)dm_.d, nh = (int)dm_.n_head, nkv = (int)dm_.n_head_kv, hd = (int)dm_.head_dim;
-        k_norm_quant<<<t, 256>>>(w_.h.get(), L.attn_norm.get(), w_.aq.get(), w_.ad.get(), d, dm_.eps);
+        k_norm_quant<<<t, 256>>>(w_.h.get(), L.attn_norm.get(), w_.aq.get(), w_.ad.get(), kPassTokens, d, dm_.eps);
         prof_.tick("norm_quant");
         mm(L.q, w_.aq.get(), w_.ad.get(), w_.q.get(), t, false),
             mm(L.k, w_.aq.get(), w_.ad.get(), w_.k.get(), t, false),
@@ -216,15 +226,16 @@ private:
                                                            w_.pos.get(), t, nkv, hd, dm_.eps);
         prof_.tick("qk_rope");
         launch_attention({w_.q.get(), w_.k.get(), w_.v.get(), w_.tiles.get(), nullptr, w_.aq.get(), w_.ad.get(), nh,
-                          nkv, 1.0f / std::sqrt((float)hd)},
+                          nkv, 1.0f / std::sqrt((float)hd), kPassTokens},
                          n_tiles_, nullptr);
         prof_.tick("attention");
         mm(L.o, w_.aq.get(), w_.ad.get(), w_.h.get(), t, true);
         prof_.tick("gemm_o");
-        k_norm_quant<<<t, 256>>>(w_.h.get(), L.ffn_norm.get(), w_.aq.get(), w_.ad.get(), d, dm_.eps);
+        k_norm_quant<<<t, 256>>>(w_.h.get(), L.ffn_norm.get(), w_.aq.get(), w_.ad.get(), kPassTokens, d, dm_.eps);
         prof_.tick("norm_quant");
         GemmArgs gu{w_.aq.get(), L.gate.q.get(), w_.ad.get(), L.gate.d.get(), nullptr, t, L.gate.n, L.gate.k, 0};
-        gu.swiglu = 1, gu.wq2 = L.up.q.get(), gu.wd2 = L.up.d.get(), gu.oq = w_.gq.get(), gu.od = w_.gd.get();
+        gu.ad_ld = kPassTokens, gu.swiglu = 1, gu.wq2 = L.up.q.get(), gu.wd2 = L.up.d.get(), gu.oq = w_.gq.get(),
+        gu.od = w_.gd.get();
         launch_gemm(gu, nullptr);
         prof_.tick("gemm_gate_up");
         mm(L.down, w_.gq.get(), w_.gd.get(), w_.h.get(), t, true);

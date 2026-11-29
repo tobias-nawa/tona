@@ -38,7 +38,7 @@ inline std::vector<AttnTile> build_attn_tiles(const std::vector<int>& lens, int 
     return tiles;
 }
 
-// Arguments of k_attention. The result is FP32 in out, or, when oq is set, quantized to Q8_0 rows (oq, od) exactly as
+// Arguments of k_attention. The result is FP32 in out, or, when oq is set, quantized to Q8_0 rows (oq, block-major scales od) exactly as
 // quant_block of ops.cuh does it, so the o projection reads it without a separate pass.
 struct AttnArgs {
     const float *q, *k, *v;
@@ -48,6 +48,7 @@ struct AttnArgs {
     float* od;
     int n_head, n_kv;
     float scale;
+    int ld;  // rows between two k blocks of the scales od
 };
 
 // s[2][4] += Q rows (2) . K rows (4) over the 128 dimensions
@@ -128,7 +129,7 @@ __device__ __forceinline__ void attn_store_q8(const AttnArgs& a, const float (&o
     alignas(8) int8_t q[8];
     for (int e = 0; e < 8; e++) q[e] = (int8_t)roundf(o[e] * id);
     *(int2*)(a.oq + at) = *(const int2*)q;
-    if ((threadIdx.x & 3) == 0) a.od[at / 32] = __half2float(__float2half_rn(sc));
+    if ((threadIdx.x & 3) == 0) a.od[((at % ((size_t)a.n_head * kAttnHeadDim)) / 32) * a.ld + at / ((size_t)a.n_head * kAttnHeadDim)] = __half2float(__float2half_rn(sc));
 }
 
 // out [t][n_head * 128]; grid (tiles, n_kv). Query head h reads KV head h / (n_head / n_kv); the group size divides 64.
