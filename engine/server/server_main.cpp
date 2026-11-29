@@ -23,6 +23,7 @@
 #include "backend/runtime_env.h"
 #include "model/model_registry.h"
 #include "model/progress.h"
+#include "server/context_hook.h"
 #include "server/drafter_factory.h"
 #include "server/drafter_options.h"
 #include "server/http_util.h"
@@ -121,6 +122,8 @@ void load_all(ServerContext& c, const char* model_path) {
     c.mg = tona::backend::registry::create(opt.backend, *c.model, bo);
     c.gen = std::make_unique<tona::server::Generator>(*c.model, *c.mg, c.dfl.get(), *c.tok, *c.chat);
     c.engine = std::make_unique<tona::server::Engine>(*c.gen, *c.tok);
+    if (auto cs = tona::server::ContextSettings::from_env(opt.ctx); cs.enabled)
+        c.context = std::make_unique<tona::server::ContextHook>(c, std::move(cs));
     tona::progress::finish();
     const auto& info = c.mg->info();
     const double load_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();

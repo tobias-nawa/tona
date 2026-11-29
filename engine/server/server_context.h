@@ -13,6 +13,7 @@
 #include "model/tokenizer.h"
 #include "server/api.h"
 #include "server/chat_format.h"
+#include "server/context_hook.h"
 #include "server/engine.h"
 #include "server/generator.h"
 #include "third_party/httplib.h"
@@ -44,6 +45,7 @@ struct ServerContext {
     std::unique_ptr<tona::backend::Backend> mg;  // reference backend gpu::Mega
     std::unique_ptr<Generator> gen;
     std::unique_ptr<Engine> engine;
+    std::unique_ptr<ContextHook> context;  // TONA_ENGINE_COMPACT=1; after the engine, so it goes first
 };
 
 std::vector<int32_t> prompt_of(const ServerContext& ctx, const Request& q);

@@ -213,6 +213,16 @@ set(TONA_MODEL ${CMAKE_CURRENT_SOURCE_DIR}/../work/models/coder-iq1_m/Qwen3.8-Fl
 add_library(tona_chat_lib server/chat.cpp server/chat_format.cpp server/chat_qwen3_render.cpp server/chat_qwen3_parser.cpp server/chat_nemotron_render.cpp server/api.cpp
     server/api_anthropic.cpp server/api_openai.cpp)
 target_include_directories(tona_chat_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+
+# Context module: sections, session store, ranking and the compaction rewrite (#74); pure logic, no GPU
+add_library(tona_context context/text.cpp context/section.cpp context/evergreen.cpp context/session.cpp
+    context/summary.cpp context/rank.cpp context/compactor.cpp)
+target_include_directories(tona_context PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+tona_unit_test(context SOURCES tests/test_context.cpp LIBS tona_context)
+add_executable(tona-compact-replay tools/tona_compact_replay.cpp tools/compact_replay/replay_io.cpp
+    tools/compact_replay/replay_variants.cpp)
+target_include_directories(tona-compact-replay PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(tona-compact-replay PRIVATE tona_context ${TONA_THREAD_LIB} ${TONA_NET_LIB})
 # Fuzz entry (scripts/fuzz.sh builds the fuzzer with clang): an object target only, so the gates see the file
 add_library(tona_fuzz_api OBJECT EXCLUDE_FROM_ALL tests/fuzz/fuzz_api.cpp)
 target_link_libraries(tona_fuzz_api PRIVATE tona_chat_lib)
@@ -385,7 +395,7 @@ set(TONA_SERVER_SOURCES
     server/routes_anthropic.cpp server/routes_openai.cpp server/http_util.cpp server/request_guard.cpp server/job.cpp
     server/request_options.cpp server/system_status.cpp server/engine.cpp server/hold_controller.cpp server/engine_report.cpp
     server/generator.cpp server/prefill.cpp server/prefill_warm.cpp server/prompt_cache.cpp server/checkpoint_file.cpp server/draft.cpp server/verify.cpp
-    server/sampling.cpp)
+    server/sampling.cpp server/context_hook.cpp)
 
 # GPU part (HIP, gfx1200): only with the toolchain active (source toolchain/env.sh)
 if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
@@ -435,7 +445,7 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
     target_link_libraries(tona-gpu-gen PRIVATE tona_gpu tona_cpu)
     add_executable(tona-server ${TONA_SERVER_SOURCES} server/suffix.cpp)
     set_source_files_properties(${TONA_SERVER_SOURCES} PROPERTIES LANGUAGE HIP)
-    target_link_libraries(tona-server PRIVATE tona_gpu tona_cpu tona_chat_lib tona_backend)
+    target_link_libraries(tona-server PRIVATE tona_gpu tona_cpu tona_chat_lib tona_context tona_backend)
     tona_openmp_for_pragmas(tona-server)
     tona_openmp_for_pragmas(test_lilicorr)
     target_link_options(test_lilicorr PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
@@ -597,7 +607,7 @@ endif()
 # macOS: the same server as plain C++; its backends link in below (docs/use/macos.md)
 if(APPLE)
     add_executable(tona-server ${TONA_SERVER_SOURCES} server/suffix.cpp)
-    target_link_libraries(tona-server PRIVATE tona_cpu tona_chat_lib tona_backend)
+    target_link_libraries(tona-server PRIVATE tona_cpu tona_chat_lib tona_context tona_backend)
     if(TONA_BACKEND_METAL)
         target_link_libraries(tona-server PRIVATE tona_backend_metal)
         # Any backend against the CPU reference, step by step (docs/backends/README.md#checks)
@@ -616,7 +626,7 @@ endif()
 # Windows: the server and backend tools as plain C++; backends (CUDA) link in once added
 if(WIN32)
     add_executable(tona-server ${TONA_SERVER_SOURCES} server/suffix.cpp)
-    target_link_libraries(tona-server PRIVATE tona_cpu tona_chat_lib tona_backend ws2_32)
+    target_link_libraries(tona-server PRIVATE tona_cpu tona_chat_lib tona_context tona_backend ws2_32)
     add_executable(tona-check tools/tona_check.cpp tools/tona_check_mtp.cpp)
     target_link_libraries(tona-check PRIVATE tona_cpu tona_backend)
     add_executable(tona-bench tools/tona_bench.cpp)

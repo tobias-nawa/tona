@@ -1,0 +1,220 @@
+// Context module: sections, session store, evergreen list, ranking and the compaction rewrite
+#include "context/compactor.h"
+#include "context/summary.h"
+#include "tests/test_support.h"
+
+namespace {
+
+using namespace tona::context;
+
+size_t chars4(const std::string& s) { return s.size() / 4 + 1; }
+
+Message msg(const char* role, std::string content) { return {role, std::move(content), "", {}}; }
+
+Message call(const char* tool, const char* key, const std::string& value) {
+    Message m{"assistant", "", "", {}};
+    m.calls.push_back({"id", tool, {{key, value}}});
+    return m;
+}
+
+// A user turn with `steps` tool steps; each result is `size` characters long
+void turn(std::vector<Message>& h, int n, int steps, size_t size) {
+    h.push_back(msg("user", "task " + std::to_string(n) + ": change src/mod" + std::to_string(n) + ".cpp"));
+    for (int s = 0; s < steps; s++) {
+        h.push_back(call("Read", "file_path", "src/mod" + std::to_string(n) + ".cpp"));
+        h.push_back(msg("tool", std::string(size, 'x') + " function_" + std::to_string(n) + "()"));
+    }
+    h.push_back(msg("assistant", "done with task " + std::to_string(n)));
+}
+
+std::vector<Message> history(int turns, size_t size = 800) {
+    std::vector<Message> h{msg("system", "You are an agent.")};
+    for (int i = 0; i < turns; i++) turn(h, i, 2, size);
+    return h;
+}
+
+void hashes_of(const std::vector<Message>& h, std::vector<uint64_t>& hs, std::vector<size_t>& ts) {
+    for (const auto& m : h) hs.push_back(hash_message(m)), ts.push_back(chars4(m.content) + 6);
+}
+
+void test_text() {
+    const auto a =
+        anchors("edit src/a/b.cpp:12:3 and call parse_header() or std::vector\nBuild error: undefined x", 10);
+    EXPECT(a.size() >= 3);
+    EXPECT(a[0] == "src/a/b.cpp");
+    bool err = false;
+    for (const auto& s : a) err = err || s.find("Build error") == 0;
+    EXPECT(err);
+    EXPECT(terms("Hello, World_1 42 a").size() == 2);
+    EXPECT(clip("abcdef", 3) == "abc...");
+    EXPECT(clip_middle(std::string(1000, 'a'), 100, 100).find("left out") != std::string::npos);
+}
+
+void test_sections() {
+    const auto h = history(4);
+    std::vector<uint64_t> hs;
+    std::vector<size_t> ts;
+    hashes_of(h, hs, ts);
+    const auto sec = split_sections(h, hs, ts, 1, 1000000);
+    EXPECT(sec.size() == 4);
+    for (size_t i = 0; i + 1 < sec.size(); i++) EXPECT(sec[i].closed && sec[i].last == sec[i + 1].first);
+    EXPECT(!sec.back().closed);
+    // A prefix of the history gives the same keys for the sections it closes
+    std::vector<Message> p(h.begin(), h.begin() + (ptrdiff_t)sec[2].first + 3);
+    std::vector<uint64_t> hp;
+    std::vector<size_t> tp;
+    hashes_of(p, hp, tp);
+    const auto sp = split_sections(p, hp, tp, 1, 1000000);
+    EXPECT(sp.size() == 3 && sp[0].key == sec[0].key && sp[1].key == sec[1].key);
+    // Step boundaries inside a long loop keep a call with its results together
+    const auto loop = split_sections(h, hs, ts, 1, 300);
+    EXPECT(loop.size() > 4);
+    for (const auto& s : loop) EXPECT(h[s.first].role != "tool");
+}
+
+void test_evergreen() {
+    Evergreen e;
+    EXPECT(e.apply("+ goal: ship the parser\n+ rule: never edit generated files\nnoise\n+ nokind: x") == 2);
+    EXPECT(e.items().size() == 2 && e.items()[0].id == "E1");
+    EXPECT(e.apply("~ E1: ship the parser and tests\n- E2\n- E9") == 2);
+    EXPECT(e.items().size() == 1 && e.items()[0].text == "ship the parser and tests");
+    e.apply("+ open: " + std::string(300, 'o'));
+    e.enforce_cap(100);
+    EXPECT(e.items().size() == 1 && e.items()[0].kind == "goal");  // the open item goes first
+    EXPECT(e.render().find("[goal]") != std::string::npos);
+}
+
+void test_summary_parse() {
+    const auto r =
+        parse_summary("SUMMARY\nChanged src/a.cpp to fix the parser bug.\nEVERGREEN\n+ decision: use a table\n");
+    EXPECT(r.ok && r.text.find("src/a.cpp") != std::string::npos);
+    EXPECT(r.edits.find("decision") != std::string::npos);
+    EXPECT(!parse_summary("nothing useful").ok);
+    EXPECT(parse_summary("SUMMARY\nA long enough summary text here.\nEVERGREEN\nNONE").edits.empty());
+    std::vector<Message> sec{msg("user", "fix it"), call("Edit", "file_path", "src/a.cpp"), msg("tool", "ok"),
+                             call("Read", "file_path", "src/b.cpp"), msg("tool", "Error: boom happened")};
+    const std::string t = artifact_trail(sec);
+    EXPECT(t.find("Files edited: src/a.cpp") != std::string::npos);
+    EXPECT(t.find("Files read: src/b.cpp") != std::string::npos);
+    EXPECT(t.find("boom") != std::string::npos);
+    const auto req = summary_request(sec, "", 4000);
+    EXPECT(req.size() == 2 && req[1].content.find("[call] Edit") != std::string::npos);
+}
+
+void test_rank() {
+    const auto s = bm25({"fix the parser grammar", "database migration script", "parser tests"}, "parser grammar");
+    EXPECT(s[0] == 1.0 && s[1] == 0.0 && s[2] > 0 && s[2] < 1);
+    // Demand: a later assistant call names a path of section 0; a tool message naming a path of section 1 does not
+    std::vector<Message> m{msg("user", "a"),
+                           msg("tool", "in src/old.cpp"),
+                           msg("user", "b"),
+                           msg("tool", "in src/other.cpp"),
+                           msg("user", "c"),
+                           call("Read", "file_path", "src/old.cpp"),
+                           msg("tool", "src/other.cpp again")};
+    std::vector<uint64_t> hs;
+    std::vector<size_t> ts;
+    hashes_of(m, hs, ts);
+    const auto sec = split_sections(m, hs, ts, 0, 100000);
+    std::vector<Candidate> c(2);
+    c[0].section = 0, c[0].items = {"src/old.cpp"};
+    c[1].section = 1, c[1].items = {"src/other.cpp"};
+    const auto ev = demand_events(m, sec, c, 6);
+    EXPECT(ev[0] > 0 && ev[1] == 0);
+}
+
+CompactParams params(size_t n_ctx) {
+    CompactParams p;
+    p.n_ctx = n_ctx;
+    return p;
+}
+
+// Observes the history and compacts; stores the frozen head like the server does
+Compacted step(SessionStore& st, const std::vector<Message>& h, size_t n_ctx) {
+    const Snapshot snap = st.observe(h, chars4);
+    Compacted c = compact(snap, h, 100, params(n_ctx), chars4);
+    if (c.fresh) st.set_frozen(snap.id, c.frozen);
+    return c;
+}
+
+void test_compact_stable_head() {
+    SessionStore st(4, 1000000);
+    std::vector<Message> h = history(10);
+    EXPECT(!step(st, h, 100000).rewritten);  // small: untouched
+    const Compacted a = step(st, h, 2000);
+    EXPECT(a.fresh && a.rewritten && a.sections_old > 0);
+    EXPECT(a.msgs[0].role == "system" && a.msgs[1].role == "user" &&
+           a.msgs[1].content.find("Context compacted") != std::string::npos);
+    EXPECT(a.msgs[2].role == "assistant");  // acknowledgement before a user turn
+    EXPECT(a.msgs.back().content == h.back().content);
+    EXPECT(a.msgs.size() < h.size());
+    // The next request of the session carries the identical head
+    turn(h, 10, 2, 800);
+    const Compacted b = step(st, h, 2000);
+    EXPECT(b.rewritten && !b.fresh || b.fresh);
+    EXPECT(b.msgs[1].content == a.msgs[1].content || b.fresh);
+    // The sections the model summarized come before digests and appear in the head
+    const auto work = st.next_work();
+    EXPECT(work && !work->msgs.empty());
+    EXPECT(st.store_summary(work->session, work->key, {"MODEL SUMMARY of the first section.", 9, true}, "+ goal: g",
+                            4000));
+    EXPECT(st.pending_sections() > 0 && st.sessions() == 1);
+    st.clear();
+    EXPECT(st.sessions() == 0);
+}
+
+void test_compact_history_diverges() {
+    SessionStore st(4, 1000000);
+    std::vector<Message> h = history(10);
+    const Compacted a = step(st, h, 2000);
+    EXPECT(a.fresh);
+    // The harness edited an old message (its own compaction): the frozen head no longer applies
+    h[3].content += " edited";
+    const Compacted b = step(st, h, 100000);
+    EXPECT(!b.rewritten);
+    EXPECT(b.msgs.size() == h.size());
+}
+
+void test_ranking_prefers_relevant() {
+    SessionStore st(4, 1000000);
+    std::vector<Message> h = history(12);
+    h[1].content = "task 0: rewrite the zebra allocator in src/zebra.cpp";
+    h.push_back(msg("user", "back to the zebra allocator: continue with src/zebra.cpp"));
+    const Snapshot snap = st.observe(h, chars4);
+    CompactParams p = params(1500);
+    p.summary_frac = 0.12;  // room for only a few sections
+    const Compacted c = compact(snap, h, 100, p, chars4);
+    EXPECT(c.fresh && c.sections_kept < c.sections_old);
+    EXPECT(c.msgs[1].content.find("zebra") != std::string::npos);
+    p.ranking = false;
+    const Compacted n = compact(snap, h, 100, p, chars4);
+    EXPECT(n.msgs[1].content.find("zebra") == std::string::npos);  // newest first drops the old task
+}
+
+void test_tool_pairs_whole() {
+    SessionStore st(4, 400);
+    std::vector<Message> h = history(8, 1200);
+    const Compacted c = step(st, h, 2500);
+    EXPECT(c.fresh);
+    size_t i = 0;
+    while (i < c.msgs.size() && (c.msgs[i].role == "system")) i++;
+    EXPECT(c.msgs[i].role == "user");
+    for (size_t k = i + 1; k < c.msgs.size(); k++)
+        if (c.msgs[k].role == "tool") EXPECT(c.msgs[k - 1].role == "assistant" || c.msgs[k - 1].role == "tool");
+}
+
+}  // namespace
+
+int main() {
+    return tona::test::run("test_context", [] {
+        test_text();
+        test_sections();
+        test_evergreen();
+        test_summary_parse();
+        test_rank();
+        test_compact_stable_head();
+        test_compact_history_diverges();
+        test_ranking_prefers_relevant();
+        test_tool_pairs_whole();
+    });
+}

@@ -1,0 +1,36 @@
+// What the model is asked in an idle pause, how its answer is read, and the parts the engine writes itself: the
+// trail of touched files, commands and errors comes from the tool calls, not from the model, so it stays exact.
+#pragma once
+
+#include <string>
+#include <vector>
+
+#include "context/text.h"
+
+namespace tona::context {
+
+// System and user message that ask the model to summarize `section` and to edit the evergreen list
+std::vector<Message> summary_request(const std::vector<Message>& section, const std::string& evergreen_listing,
+                                     size_t transcript_chars);
+
+struct ParsedSummary {
+    std::string text, edits;
+    bool ok = false;  // a SUMMARY block with text was found
+};
+ParsedSummary parse_summary(const std::string& output);
+
+// The stored form of a model answer: the summary with the engine's trail appended, or the digest if the answer has
+// no usable SUMMARY block
+struct SummaryResult {
+    std::string text, edits;
+    bool model = false;
+};
+SummaryResult finish_summary(const std::string& output, const std::vector<Message>& section);
+
+// Files edited and read, commands and error lines of a section, from its tool calls and results
+std::string artifact_trail(const std::vector<Message>& section);
+
+// Extractive summary without the model: the request, the end of the last assistant message and the trail
+std::string digest(const std::vector<Message>& section);
+
+}  // namespace tona::context

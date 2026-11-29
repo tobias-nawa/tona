@@ -43,6 +43,7 @@ json status_body(ServerContext& ctx) {
         if (!ctx.load_error.empty()) out["error"] = ctx.load_error;
     }
     if (ctx.ready) out.update(ctx.engine->status());
+    if (ctx.ready && ctx.context) out["context"] = ctx.context->status();
     return out;
 }
 
