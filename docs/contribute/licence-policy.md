@@ -48,15 +48,15 @@ runtime libraries, Go or Python code that ships, JavaScript, fonts and images of
 |---|---|---|
 | MIT, MIT-0, BSD-2-Clause, BSD-3-Clause, ISC, 0BSD, Zlib, BSL-1.0, Unlicense, CC0-1.0, PSF-2.0, NCSA, Unicode-3.0 / Unicode-DFS-2016, blessing | Allow | copyright notice and licence text go into `tona-LICENSES.txt` |
 | Apache-2.0, Apache-2.0 WITH LLVM-exception | Allow | licence text in `tona-LICENSES.txt`; the library's `NOTICE` file (if it has one) is copied unchanged into the same file; a changed file carries a change note |
-| OFL-1.1 (fonts) | Allow | font shipped inside the app, not sold alone; licence text and copyright shipped; a modified font drops the reserved name |
+| OFL-1.1 (fonts) | Allow | font may be bundled with software but not sold by itself; licence text and copyright shipped; the font files stay under OFL; a modified font does not use a Reserved Font Name |
 | GCC-exception runtime (`GPL-3.0-or-later WITH GCC-exception-3.1`: libstdc++, libgcc) | Allow | the system or toolchain runtime, dynamic or static; never other GPL parts of the toolchain |
 | glibc and other system libraries under LGPL | Allow | linked dynamically, not shipped; the release does not bundle them |
-| MPL-2.0 | Condition | file-level copyleft: use the project unmodified; ship the licence text and a link to the exact source tag in `tona-LICENSES.txt`; a file you change under MPL stays MPL and its source is published |
-| EPL-2.0, CDDL-1.0 | Condition | same as MPL-2.0; secondary licences and patent terms read first **[legal check]** |
-| LGPL-2.1, LGPL-3.0 | Condition | a shared library, never linked statically and never copied into a source file; ship the licence text and the source link; the user can replace the library. A release that is signed and self-updating needs the maintainer's decision first **[legal check]** |
+| MPL-2.0 | Condition | file-level copyleft (§3.3: the larger work may be MIT, the MPL files stay MPL); an executable that contains MPL code needs the source of those files available and the recipients told where (§3.2); licence notices stay unaltered (§3.4); ship the licence text and the link to the exact source tag in `tona-LICENSES.txt`; a file you change stays MPL and is published |
+| EPL-2.0, CDDL-1.0 | Condition | same as MPL-2.0 (source of the covered files available, covered files stay under the licence); both end the licence of a recipient who sues over patents (EPL §7, CDDL §6.2); the CDDL leaves the court to a notice in the project (§9), so read that notice first; both texts were read only in excerpts **[legal check]** |
+| LGPL-3.0 (LGPL-2.1 the same way) | Condition | policy: a shared library, never linked statically, never copied into a source file; ship the library's licence text and the GPL text and say prominently that the library is used (LGPL-3.0 §4a to 4c); keep the library replaceable. Our MIT terms do not restrict modification or reverse engineering for debugging (§4 opening), so the combination is allowed. Static linking would also be possible by §4d0 because the source of Tona is public, but we do not use it. The "installation information" of §4e applies only to a "User Product", which GPL-3.0 §0 defines as a consumer product, i.e. tangible property: a software download is not one. Not covered if Tona is ever shipped inside a device **[legal check]** |
 | Dual licences (`MIT OR GPL-2.0`, `Apache-2.0 OR BSD-2-Clause`) | Condition | take the permissive option; write that option into licenses.md |
 | A permissive licence with an extra clause (a field-of-use or attribution-in-UI clause) | Condition | the maintainer reads the text; the clause is named in licenses.md |
-| GPL-2.0, GPL-3.0, AGPL-3.0 | Never | also not as a bundled separate program next to `tona` **[legal check]** (aggregation) |
+| GPL-2.0, GPL-3.0, AGPL-3.0 | Never | also not as a bundled separate program next to `tona`: bundling it would add the duty to offer its source, and we do not take that on **[legal check]** whether a separate program counts as mere aggregation |
 | SSPL-1.0, BUSL-1.1, Elastic-2.0, Commons Clause, PolyForm Noncommercial, any "source available" or "fair code" licence | Never | |
 | CC-BY-NC, CC-BY-ND, any non-commercial or no-derivatives term, JSON licence ("good, not evil") | Never | |
 | No licence file, "all rights reserved", a licence only in a README or a card tag | Never | use another library or write our own |
@@ -99,11 +99,26 @@ own licence. Records: `data/modeldb/models/` (`license.verified` is true only wh
 | Licence | Class | Conditions |
 |---|---|---|
 | Apache-2.0, MIT, BSD, OpenMDW-1.1, CC-BY-4.0 | Allow | name and link shown in the details (key `i`) |
-| Custom open-weight licence (Qwen Community License 1.0, Gemma terms, Llama community licence, NVIDIA Open Model License, Tencent Hy, LFM Open License, OpenRAIL-M, Swift Open License and similar) | Condition | the licence text was read and recorded; the user can lawfully use the model in the way Tona uses it; name and link are shown **before** the download; the user confirms when the text has conditions on use (acceptable use policy, a field-of-use limit, a user or revenue threshold, a click-through or gated download); Tona never skips a publisher's gate, so a gated model needs the user's own acceptance and token |
-| Non-commercial or research-only (CC-BY-NC-4.0, Qwen Research, Apple AMLR, CircleStone NC) | Condition | does not lower the model verdict (project rule: Tona is free and downloads from the publisher); the installer shows a clear notice ("private or research use only") and the user confirms **[legal check]**: whether a user running Tona at work counts as commercial use is the user's question; the notice must not suggest otherwise |
-| A licence that excludes the EU or a territory the user lives in | Never | the user is not licensed; the verdict stays blocked |
+| Custom open-weight licence with use or redistribution conditions (Qwen Community License 1.0, Gemma Terms of Use, Llama community licence, NVIDIA Open Model License, Tencent Hy, OpenRAIL-M and similar) | Condition | the licence text was read and recorded; name and link are shown **before** the download; the user confirms when the text has conditions on use (acceptable use policy, a user or revenue threshold, a business-model clause); a gated download needs the user's own acceptance and token, Tona never skips a gate. What each text asks is in the table below |
+| Non-commercial (CC-BY-NC-4.0) | Condition | CC-BY-NC allows use that is "not primarily intended for or directed towards commercial advantage or monetary compensation" (§1.9), so private and hobby use is licensed. The verdict is not lowered (project rule: Tona downloads from the publisher); the installer shows "non-commercial use only" and the user confirms |
+| Research or evaluation only (Qwen Research License Agreement, Apple AMLR) | Never | the text grants "research or evaluation purposes only" (Qwen §1(i)) or "non-commercial scientific research and academic development" (Apple §1); everyday use through Tona is not covered, so the user is not licensed. This differs from the modeldb rule of 2026-11-19, which keeps such models in the verdict **[maintainer decision]** |
+| A licence that excludes any territory (EU, UK, South Korea, USA or others) | Never | Tona cannot know where the user lives, so the user may be unlicensed; the verdict stays blocked |
+| A licence with an exclusion for one model type only (Llama 3.2 multimodal: EU) | Condition for other types, Never for the excluded type | the acceptable use policy of Llama 3.2 withholds the grant of §1(a) from "an individual domiciled in, or a company with a principal place of business in, the European Union" for multimodal models; end users of a product that incorporates them are exempt. Tona offers a Llama 3.2 multimodal model to nobody |
 | No licence, "not stated", a card tag without a text | Never | not offered until the publisher states a licence we have read; a tag that contradicts the card text counts as unclear |
 | Weights that carry a licence of their own base model (fine-tunes, requantizations, expert-pruned copies) | Condition | the strictest of the chain applies; the base licence is recorded next to the derivative |
+
+What the custom licences ask (texts read on 2026-11-29, [sources](#sources-read)):
+
+| Licence | Use | Redistribution (weights, quantized or other derivatives) |
+|---|---|---|
+| Qwen Community License 1.0 | free; a model name on the user interface for products above 100 M monthly users or US$ 20 M monthly revenue (§1); a separate licence before commercial use for whoever runs a "Model as a Service" or "AI Work Assistant" business, internal use exempt (§2). Tona is free software and runs no such business; a company that offers Tona commercially answers for itself | copyright and permission notice go with every copy; derivatives allowed |
+| Gemma Terms of Use (versions before Gemma 4) | the Prohibited Use Policy is part of the terms (§3.2(1)) and Google may update it; Google may restrict use of its Gemma services remotely; outputs belong to the user (§3.3) | all four conditions of §3.1: pass the use restrictions on, give a copy of the terms, mark changes, ship a Notice file; "Model Derivatives" include modified and distilled models, quantization is not named **[legal check]** |
+| Gemma 4 | Apache-2.0 (the "Gemma 4 license" page is the standard Apache-2.0 text) | Apache-2.0 duties |
+| Llama community licence (3.1, 4) | acceptable use policy applies; above 700 M monthly users on the release date a licence from Meta is needed (§2); no EU exclusion in these texts | copy of the agreement; "Built with Llama" displayed; a model created or improved with the materials or their outputs carries "Llama" at the start of its name; a Notice file (§1.b) |
+| NVIDIA Open Model License | no commercial limit; rights end if a guardrail is bypassed without a similar one (§2.1) or if the user sues over copyright or patents in the model (§2.1); the user owns the outputs, NVIDIA claims none (§2.4); export and sanctions laws apply (§11) | a Notice file with "Licensed by NVIDIA Corporation under the NVIDIA Open Model License" (§3.1) |
+| OpenMDW-1.1 | no restriction on use, none on outputs; rights end if the user sues over patents or copyright in the model | copy of the agreement and all notices of origin |
+| Qwen Research License Agreement | research or evaluation only (§1(i), §2(a)); see the table above | would need the agreement copy, change notices, Notice file and "Built with Qwen" (§3, §4(b)); not applicable because the model is not offered |
+| Apple AMLR | research purposes only | would need a copy of the agreement (§2); not applicable |
 
 **What Tona redistributes.** Nothing by default: users download from the publisher. Tona publishes weights (a requantized
 or pruned derivative on Hugging Face, a mirror, a release asset) only when all hold:
@@ -183,11 +198,32 @@ reaches `tona-LICENSES.txt` for a new library, and the model rules of section 4 
 
 ## Sources read
 
-Texts in this repository: `LICENSE` (MIT), `licenses/llvm-LICENSE.TXT` (Apache-2.0 WITH LLVM-exception),
-`licenses/openssl-LICENSE.txt` (Apache-2.0), `data/mini-models/licenses/qwen-community-1.0.txt`,
-`openmdw-1.1.txt`, `mit-ornith.txt`, [research/42-model-licenses.md](../../research/42-model-licenses.md),
-[research/46-code-provenance.md](../../research/46-code-provenance.md). All other SPDX ids are named by their list
-entry at <https://spdx.org/licenses/>; their full texts were not reread for this page.
+Read on 2026-11-29. "Full" is the complete text, "excerpt" the clauses named in this page (fetched as a page and
+summarised by a tool, so quote the original before you rely on a wording).
 
-Guidance used: [Linux Foundation, generative AI](https://www.linuxfoundation.org/legal/generative-ai),
+| Licence | Link | Read |
+|---|---|---|
+| MIT | [LICENSE](../../LICENSE) | full (repository) |
+| Apache-2.0 WITH LLVM-exception, Apache-2.0 (OpenSSL) | `licenses/llvm-LICENSE.TXT`, `licenses/openssl-LICENSE.txt` | full (repository) |
+| Qwen Community License 1.0 | `data/mini-models/licenses/qwen-community-1.0.txt` | full (repository) |
+| OpenMDW-1.1 | `data/mini-models/licenses/openmdw-1.1.txt` | full (repository) |
+| Qwen Research License Agreement (release 2026-09-20) | <https://huggingface.co/Qwen/Qwen-Image-2.1/raw/main/LICENSE> | excerpt |
+| Apple AMLR | <https://huggingface.co/apple/FastFrames-S/raw/main/LICENSE> | excerpt |
+| Gemma Terms of Use (modified 2026-04-01), Prohibited Use Policy | <https://ai.google.dev/gemma/terms>, <https://ai.google.dev/gemma/prohibited_use_policy> (both redirect to gemma.ai, host not checked further) | excerpt |
+| Gemma 4 licence | <https://ai.google.dev/gemma/docs/gemma_4_license> (redirects to a page titled Apache License 2.0) | opening lines |
+| Llama 3.1, Llama 4 community licence | <https://www.llama.com/llama3_1/license/>, <https://www.llama.com/llama4/license/> | excerpt |
+| Llama 3.2 licence and acceptable use policy | <https://www.llama.com/llama3_2/license/>, <https://www.llama.com/llama3_2/use-policy/> | excerpt (EU clause) |
+| NVIDIA Open Model License | <https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/> | excerpt |
+| CC-BY-NC-4.0 | <https://creativecommons.org/licenses/by-nc/4.0/legalcode.en> | excerpt |
+| OFL-1.1 | <https://openfontlicense.org/open-font-license-official-text/> | conditions 1 to 5 |
+| MPL-2.0 | <https://www.mozilla.org/en-US/MPL/2.0/> | §3.1 to 3.4 |
+| LGPL-3.0, GPL-3.0 | <https://www.gnu.org/licenses/lgpl-3.0.txt>, <https://www.gnu.org/licenses/gpl-3.0.txt> | LGPL §4, GPL "User Product" definition |
+| EPL-2.0 | <https://www.eclipse.org/org/documents/epl-2.0/EPL-2.0.txt> | excerpt |
+| CDDL-1.0 | <https://spdx.org/licenses/CDDL-1.0.html> | excerpt |
+
+Not read: BSD, ISC, Zlib, BSL-1.0, PSF-2.0, NCSA, Unicode, CC0, CC-BY, CC-BY-SA, OpenRAIL-M, Tencent Hy, AGPL, SSPL,
+BUSL (named by SPDX id at <https://spdx.org/licenses/>). Also used:
+[research/42-model-licenses.md](../../research/42-model-licenses.md),
+[research/46-code-provenance.md](../../research/46-code-provenance.md),
+[Linux Foundation, generative AI](https://www.linuxfoundation.org/legal/generative-ai),
 [GitHub Terms of Service D.6](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service#6-contributions-under-repository-license).
