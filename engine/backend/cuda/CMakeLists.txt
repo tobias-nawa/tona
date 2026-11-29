@@ -20,6 +20,7 @@ add_library(tona_backend_cuda STATIC
     backend.cu
     q4_weights.cu
     q4_seq.cu
+    q4_seq_promote.cu
     q4_mtp.cu
     q4_prefill.cu
     q4_prefill_moe.cu

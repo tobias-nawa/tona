@@ -68,6 +68,7 @@ public:
     float rope_mscale() const { return rope_mscale_; }
     size_t total_bytes() const { return total_bytes_; }
     size_t pinned_bytes() const { return pinned_bytes_; }
+    bool experts_pinned() const { return experts_pinned_; }
     int slots_per_layer() const { return slots_per_layer_; }
     bool resident() const { return resident_; }
     uint8_t* borrow_arena() const { return borrow_arena_.as<uint8_t>(); }
@@ -106,6 +107,7 @@ private:
     float rope_mscale_ = 1.0f;
     size_t total_bytes_ = 0;
     size_t pinned_bytes_ = 0;
+    bool experts_pinned_ = false;
     int slots_per_layer_ = 0;
     int borrow_layers_ = 0;
     bool resident_ = true;

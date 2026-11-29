@@ -8,6 +8,7 @@
 
 #include "backend/backend.h"
 #include "backend/cuda/device.h"
+#include "backend/cuda/miss_promote.h"
 #include "backend/cuda/plan.h"
 #include "backend/cuda/weights.h"
 #include "cpu/experts.h"
@@ -66,9 +67,15 @@ public:
     const OffloadStats& stats() const { return stats_; }
 
 private:
+    // Misses beyond cpu_keep_ are copied into victim slots before the layer's kernel and computed by the GPU
+    void promote_misses(uint32_t l, int nb, int nu, int keep, LayerWorkPlan& plan);
+    void calibrate_share();
+
     const Weights& w_;
     Qwen35Hparams h_;
     int fill_k_ = 2;
+    int cpu_keep_ = -1;  // TONA_CUDA_CPU_KEEP: -1 no promotion, k misses left to the CPU, kKeepAuto the share_ model
+    ShareModel share_;
     size_t work_cap_ = 0;
     CudaStream copy_stream_;
     cudaEvent_t ev_route_ = nullptr;
@@ -83,6 +90,7 @@ private:
 
     std::vector<uint8_t> pinned_mask_;
     std::vector<int> miss_pos_;
+    MissPromoter promoter_;
     std::vector<cpu::ExpertW> cpu_ew_;
     cpu::ExpertScratch cpu_scratch_;
     OffloadStats stats_;

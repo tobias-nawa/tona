@@ -224,6 +224,7 @@ void Q4Weights::setup_host_exps(const MoeWeights& src, HostLayerExps& dst, bool 
     dst.up_eb = static_cast<int64_t>(bytes_per_expert(src.up_exps));
     dst.down_eb = static_cast<int64_t>(bytes_per_expert(src.down_exps));
     if (pin) {
+        experts_pinned_ = true;
         dst.pin_gate.alloc(src.gate_exps->bytes);
         dst.pin_up.alloc(src.up_exps->bytes);
         dst.pin_down.alloc(src.down_exps->bytes);
