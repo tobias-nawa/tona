@@ -167,7 +167,7 @@ inline void dispatch_f16_v8(const MatvecArgs& a, cudaStream_t st) {
 
 // Zero-redundancy coalesced Q4_K dense matvec: 8 lanes load 128 B contiguous uint4 per super-block.
 template <int L, int NB>
-__global__ void k_q4k_dense_coal(MatvecArgs a) {
+__device__ __forceinline__ void q4k_dense_coal_body(const MatvecArgs& a) {
     constexpr int kRowsPerWarp = 32 / L;
     const int lane = threadIdx.x & 31;
     const int j = lane & (L - 1);
@@ -233,6 +233,11 @@ __global__ void k_q4k_dense_coal(MatvecArgs a) {
     }
 }
 
+template <int L, int NB>
+__global__ void k_q4k_dense_coal(MatvecArgs a) {
+    q4k_dense_coal_body<L, NB>(a);
+}
+
 template <int NB>
 inline void dispatch_q4k_dense_lanes(const MatvecArgs& a, cudaStream_t st) {
     if (a.k >= 1024) {
@@ -273,7 +278,7 @@ inline void dispatch_q4k_dense(const MatvecArgs& a, cudaStream_t st) {
 
 // Warp-staged SMEM Q6_K dense matvec: 4 coalesced uint32 loads/lane stage 2 super-blocks (420 B), zero LDG.U16.
 template <int NB>
-__global__ void k_q6k_dense_smem(MatvecArgs a) {
+__device__ __forceinline__ void q6k_dense_smem_body(const MatvecArgs& a) {
     __shared__ uint32_t s_buf[4][108];
     const int warp = threadIdx.x >> 5;
     const int lane = threadIdx.x & 31;
@@ -336,6 +341,11 @@ __global__ void k_q6k_dense_smem(MatvecArgs a) {
 #pragma unroll
         for (int b = 0; b < NB; ++b) a.y[b * a.out_rows + row] = acc[b];
     }
+}
+
+template <int NB>
+__global__ void k_q6k_dense_smem(MatvecArgs a) {
+    q6k_dense_smem_body<NB>(a);
 }
 
 inline void dispatch_q6k_dense(const MatvecArgs& a, cudaStream_t st) {

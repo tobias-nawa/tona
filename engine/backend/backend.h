@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <string>
 #include <type_traits>
@@ -87,7 +88,14 @@ struct DefaultInitAllocator : std::allocator<T> {
     }
     template <class U, class... A>
     void construct(U* p, A&&... a) {
-        ::new (static_cast<void*>(p)) U(std::forward<A>(a)...);
+        // A byte copy for trivial types: the placement new made g++-14 -O3 report a 32-byte write into the
+        // 1..15-byte buffer of a vector::resize (-Wstringop-overflow, false positive in the dead move loop).
+        if constexpr (std::is_trivially_copyable_v<U> && sizeof...(A) == 1 &&
+                      (std::is_same_v<std::remove_cvref_t<A>, U> && ...)) {
+            (std::memcpy(static_cast<void*>(p), std::addressof(a), sizeof(U)), ...);
+        } else {
+            ::new (static_cast<void*>(p)) U(std::forward<A>(a)...);
+        }
     }
 };
 using Bytes = std::vector<uint8_t, DefaultInitAllocator<uint8_t>>;
