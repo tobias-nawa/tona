@@ -50,6 +50,7 @@ struct PassIn {
     Buf feat_out;     // optional: [feat_n][n_feat * d] float (defaults to Pass's internal feat_ when feat_n > 0)
     int feat_t0 = 0;  // first token in [0, nb) to tap for DFlash
     int feat_n = 0;   // tokens to tap (0: disabled)
+    bool split_backup = false;  // read recurrent state from live and write to backup (zero-blit speculative pass)
 };
 
 class Pass {
@@ -89,7 +90,8 @@ private:
         Buf zx, out;
         int nb = 0;
     };
-    void ssm_recur(Dispatch& d, const Mamba2Weights& w, int i, Recurrent& r, const SsmIn& in);
+    void ssm_recur(Dispatch& d, const Mamba2Weights& w, int i, const Recurrent& r_in, Recurrent& r_out,
+                   const SsmIn& in);
     void attention(Dispatch& d, const NemotronLayer& L, int i, State& st, const PassIn& in);
     void attention_kv(Dispatch& d, const NemotronLayer& L, int i, State& st, const PassIn& in);
     struct AttnSlice {

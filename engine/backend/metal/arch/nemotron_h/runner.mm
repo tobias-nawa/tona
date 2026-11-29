@@ -64,6 +64,7 @@ Runner::Runner(Device& dev, Weights& w, const NemotronHMoeModel& m, const Runner
       vocab_(m.hp().vocab),
       chunk_(cfg.chunk),
       batch_multi_(batch_multi_from_env()),
+      fast_rollback_(fast_rollback_from_env()),
       lilicorr_cpu_(env::flag("TONA_LILICORR_CPU")) {
     logits_ = dev.floats((uint64_t)BMAX * backend::SMAX * vocab_);
     if (cfg.drafter) {
@@ -102,12 +103,13 @@ const float* Runner::draft_anchor() const {
 
 // A decode pass is short (tens of ms): one command buffer
 void Runner::run(Slot& s, const int32_t* tok, int nb, const Buf& logits, bool backup) {
+    const bool split = backup && fast_rollback_;
     @autoreleasepool {
         id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
-        if (backup) blit_all(cb, s.st.live, s.st.backup);
+        if (backup && !split) blit_all(cb, s.st.live, s.st.backup);
         id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
         PassIn in{};
-        in.tokens = tok, in.nb = nb, in.pos = s.pos, in.logits = logits;
+        in.tokens = tok, in.nb = nb, in.pos = s.pos, in.logits = logits, in.split_backup = split;
         if (dflash_) in.feat_out = s.dflash.feat_keep, in.feat_t0 = 0, in.feat_n = nb;
         pass_.begin(enc, in);
         for (uint32_t l = 0; l < pass_.layers(); l++) pass_.layer(enc, s.st, in, l);
@@ -115,6 +117,7 @@ void Runner::run(Slot& s, const int32_t* tok, int nb, const Buf& logits, bool ba
         [enc endEncoding];
         finish(cb);
     }
+    if (split) std::swap(s.st.live, s.st.backup);
     const uint32_t n = pass_.router_nans();
     nans_ += n;
     nan::report("router logits", n, "position " + std::to_string(s.pos));
@@ -128,13 +131,15 @@ void Runner::run_batch(const int* slots, const int* n, int k, const int32_t* tok
         batch[i] = {&s.st, s.pos, total, n[i]};
         total += n[i];
     }
+    const bool split = backup && fast_rollback_;
     @autoreleasepool {
         id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
-        for (int i = 0; i < k; i++)
-            if (backup && n[i] > 1) blit_all(cb, batch[i].st->live, batch[i].st->backup);
+        if (backup && !split)
+            for (int i = 0; i < k; i++)
+                if (n[i] > 1) blit_all(cb, batch[i].st->live, batch[i].st->backup);
         id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
         PassIn in{};
-        in.tokens = tok, in.nb = total, in.logits = logits_, in.batch = batch, in.n_batch = k;
+        in.tokens = tok, in.nb = total, in.logits = logits_, in.batch = batch, in.n_batch = k, in.split_backup = split;
         if (dflash_) in.feat_t0 = 0, in.feat_n = total;
         pass_.begin(enc, in);
         for (uint32_t l = 0; l < pass_.layers(); l++) pass_.layer(enc, *batch[0].st, in, l);
@@ -148,6 +153,9 @@ void Runner::run_batch(const int* slots, const int* n, int k, const int32_t* tok
         [enc endEncoding];
         finish(cb);
     }
+    if (split)
+        for (int i = 0; i < k; i++)
+            if (n[i] > 1) std::swap(batch[i].st->live, batch[i].st->backup);
     for (int i = 0; i < k; i++) slots_[slots[i]]->pass.assign(tok + batch[i].row0, tok + batch[i].row0 + n[i]);
     const uint32_t nr = pass_.router_nans();
     nans_ += nr;
@@ -184,9 +192,10 @@ void Runner::commit(int m) {
     const int nb = (int)s.pass.size();
     if (m < 1 || m > nb) throw std::logic_error("Metal backend: commit outside 1..nb of the pass");
     if (m < nb) {
+        if (fast_rollback_) std::swap(s.st.live, s.st.backup);
         @autoreleasepool {
             id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
-            blit_all(cb, s.st.backup, s.st.live);
+            if (!fast_rollback_) blit_all(cb, s.st.backup, s.st.live);
             id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
             pass_.replay_ssm(enc, s.st, m);
             [enc endEncoding];

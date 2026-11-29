@@ -45,7 +45,8 @@ struct PassIn {
     Buf logits;            // [nb][vocab]; no buffer: the LM head is skipped
     bool prefill = false;  // GEMMs and tiled attention; nb up to the chunk
     const BatchSlot* batch = nullptr;
-    int n_batch = 0;  // > 0: batched multi-sequence decode over batch[0..n_batch), sum(nb) == in.nb
+    int n_batch = 0;            // > 0: batched multi-sequence decode over batch[0..n_batch), sum(nb) == in.nb
+    bool split_backup = false;  // read recurrent state from live and write to backup (zero-blit speculative pass)
 };
 
 // One pass of the MTP layer (blk.<n_layer>, engine/gpu/arch/qwen35moe/mtp.cpp): entries [pos, pos + nb). The caller
@@ -94,6 +95,7 @@ private:
     struct DnIn {
         Buf qkv, alpha, beta;
         int nb = 0;
+        Buf out;
     };
     MvConfig mv_config() const;
     void mv(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, int nb);
@@ -101,7 +103,8 @@ private:
     void add(Dispatch& d, int nb);
     void copy_f32(Dispatch& d, const Buf& src, const Buf& dst, uint32_t n);
     void deltanet(Dispatch& d, const Qwen35Layer& L, int i, State& st, const PassIn& in);
-    void dn_recur(Dispatch& d, const DeltaNetWeights& w, int i, Recurrent& r, const DnIn& in, const Buf& out);
+    void dn_recur(Dispatch& d, const DeltaNetWeights& w, int i, const Recurrent& r_in, Recurrent& r_out,
+                  const DnIn& in);
     void attention(Dispatch& d, const Qwen35Layer& L, int i, State& st, const PassIn& in);
     // K (normed, roped) and V of the pass's tokens into the cache of attention slot i
     void attention_kv(Dispatch& d, const GatedAttentionWeights& w, int i, State& st, const PassIn& in);

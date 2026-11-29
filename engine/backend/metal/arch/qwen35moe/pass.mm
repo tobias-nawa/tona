@@ -172,14 +172,15 @@ void Pass::deltanet(Dispatch& d, const Qwen35Layer& L, int i, State& st, const P
     const uint32_t nv = h_.dn_v_heads, vd = (uint32_t)D.v_dim(), ch = (uint32_t)(2 * D.k_dim() + vd);
     const int nb = in.nb;
     const bool keep = !gemm_ && nb <= BMAX && in.n_batch == 0;
-    const DnIn dn{keep ? st.keep_qkv[i] : qkv_, keep ? st.keep_alpha[i] : alpha_, keep ? st.keep_beta[i] : beta_, nb};
+    const DnIn dn{keep ? st.keep_qkv[i] : qkv_, keep ? st.keep_alpha[i] : alpha_, keep ? st.keep_beta[i] : beta_, nb,
+                  o_};
     const DnParams p{ch, h_.dn_conv, h_.dn_k_heads, nv, (uint32_t)nb, h_.rms_eps};
     mv(d, w_.mat(L.dn.qkv), xn_, dn.qkv, nb);
     mv(d, w_.mat(L.dn.gate), xn_, z_, nb);
     mv(d, w_.mat(L.dn.beta), xn_, dn.beta, nb);
     mv(d, w_.mat(L.dn.alpha), xn_, dn.alpha, nb);
     if (in.n_batch == 0) {
-        dn_recur(d, L.dn, i, st.live, dn, o_);
+        dn_recur(d, L.dn, i, st.live, in.split_backup ? st.backup : st.live, dn);
     } else {
         for (int j = 0; j < in.n_batch; j++) {
             const BatchSlot& b = in.batch[j];
@@ -190,21 +191,23 @@ void Pass::deltanet(Dispatch& d, const Qwen35Layer& L, int i, State& st, const P
                 copy_f32(d, sa, b.st->keep_alpha[i], (uint32_t)b.nb * nv);
                 copy_f32(d, sb, b.st->keep_beta[i], (uint32_t)b.nb * nv);
             }
-            dn_recur(d, L.dn, i, b.st->live, {sq, sa, sb, b.nb}, o_.at((uint64_t)b.row0 * vd * 4));
+            Recurrent& dst = (in.split_backup && b.nb > 1) ? b.st->backup : b.st->live;
+            dn_recur(d, L.dn, i, b.st->live, dst, {sq, sa, sb, b.nb, o_.at((uint64_t)b.row0 * vd * 4)});
         }
     }
     d.run("dn_out_silu", {o_, z_, w_.vec(L.dn.ssm_norm)}, p, n1((uint64_t)nv * nb), n1(256));
     mv(d, w_.mat(L.dn.ssm_out), o_, y_, nb);
 }
 
-void Pass::dn_recur(Dispatch& d, const DeltaNetWeights& w, int i, Recurrent& r, const DnIn& in, const Buf& out) {
+void Pass::dn_recur(Dispatch& d, const DeltaNetWeights& w, int i, const Recurrent& r_in, Recurrent& r_out,
+                    const DnIn& in) {
     const DeltaNetDims D = h_.deltanet();
     const uint32_t nv = h_.dn_v_heads;
     const DnParams p{(uint32_t)(2 * D.k_dim() + D.v_dim()), h_.dn_conv, h_.dn_k_heads, nv, (uint32_t)in.nb, h_.rms_eps};
-    d.run("dn_conv", {in.qkv, r.win[i], w_.vec(w.conv1d), conv_}, p, n1(ceil_div(p.ch, 256)), n1(256));
+    d.run("dn_conv", {in.qkv, r_in.win[i], r_out.win[i], w_.vec(w.conv1d), conv_}, p, n1(ceil_div(p.ch, 256)), n1(256));
     d.run("dn_l2", {conv_}, p, n1(2ull * h_.dn_k_heads * in.nb), n1(256));
-    d.run("dn_step", {r.state[i], conv_, in.alpha, in.beta, w_.vec(w.dt_bias), w_.vec(w.a), out}, p,
-          MTLSizeMake(4, nv, 1), n1(128));
+    d.run("dn_step", {r_in.state[i], r_out.state[i], conv_, in.alpha, in.beta, w_.vec(w.dt_bias), w_.vec(w.a), in.out},
+          p, MTLSizeMake(4, nv, 1), n1(128));
 }
 
 void Pass::replay_dn(id<MTLComputeCommandEncoder> enc, State& st, int m) {
@@ -213,7 +216,8 @@ void Pass::replay_dn(id<MTLComputeCommandEncoder> enc, State& st, int m) {
     for (uint32_t l = 0; l < h_.n_layer; l++) {
         if (h_.is_attn(l)) continue;
         const int i = slot_of_layer_[l];
-        dn_recur(d, m_.layers()[l].dn, i, st.live, DnIn{st.keep_qkv[i], st.keep_alpha[i], st.keep_beta[i], m}, o_);
+        dn_recur(d, m_.layers()[l].dn, i, st.live, st.live,
+                 DnIn{st.keep_qkv[i], st.keep_alpha[i], st.keep_beta[i], m, o_});
     }
 }
 

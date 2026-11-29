@@ -31,6 +31,9 @@ inline bool attn_group_from_env() { return env::integer("TONA_METAL_ATTN_GROUP",
 // TONA_METAL_PREFILL_TILED=0: dense prefill attention through attend_t (Ornith) and attend_flat (Bolt) instead of the
 // tiled FlashAttention kernel (kernels/attend_prefill.metal); for A/B and quality checks
 inline bool prefill_tiled_from_env() { return env::integer("TONA_METAL_PREFILL_TILED", 1) != 0; }
+// TONA_METAL_FAST_ROLLBACK=0: copy recurrent live<->backup buffers with blit encoders instead of split-buffer
+// read/write + pointer swap (for 100 % bit-exact A/B)
+inline bool fast_rollback_from_env() { return env::integer("TONA_METAL_FAST_ROLLBACK", 1) != 0; }
 // TONA_METAL_BATCH_MULTI=0: run forward_multi slots one after the other instead of sharing one batched verify pass
 // across all active slots (sum(n[i]) <= BMAX, #5); for A/B and bit-exact checks
 inline bool batch_multi_from_env() { return env::integer("TONA_METAL_BATCH_MULTI", 1) != 0; }
