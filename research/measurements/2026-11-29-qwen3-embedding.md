@@ -120,3 +120,66 @@ Expectation: at least 25,000 tokens/s (the attention step alone measured 25,400 
 steps remove time from the other 60 %), with a spread under 1 %. A result below 21,386 tokens/s would make the llama.cpp
 route the better one for the scheduler until it is understood. Active tooling in the final run: none (no profiler, no
 `TONA_*` variable).
+
+## Tuning results
+
+Run D of the plan above, unchanged, on the same machine in the same session, built from the sources of commit
+54d118f8 (a clean work tree; the rented host has no access to the repository, so the sources were copied, not fetched).
+`tools/hw_report.py` as above, no `TONA_*` variable, no profiler; `tools/quiet_check.py` ok before, between the engine and
+llama.cpp runs, and after. The host is shared at the provider's level.
+
+| | warm-up | pass 1 | pass 2 | pass 3 | mean of 3 | spread |
+|---|---|---|---|---|---|---|
+| engine CUDA, tokens/s | 56,349 | 56,025 | 55,953 | 55,929 | 55,969 | 96 (0.17 %) |
+| llama.cpp b11876 CUDA, 4 sequences in parallel, tokens/s | 21,182 | 21,322 | 21,378 | 21,339 | 21,346 | 56 (0.26 %) |
+
+Prefill only. Index of 1,000 files: 41.7 s (engine) against 109.4 s (llama.cpp), 2.62 times the yardstick. The expectation
+of the plan (at least 25,000 tokens/s, spread under 1 %) is met and exceeded; the figure of the first run (14,188) was
+3.9 times lower. For the scheduler (#67): 56,000 tokens/s on this machine.
+
+**Where the time went** (`TONA_EMBED_PROF=1`, one pass over the corpus per row, so the totals carry the event gaps and
+are a guide to the order of the steps, not rates):
+
+| Step | seconds per pass | tokens/s | what changed |
+|---|---|---|---|
+| start | 163.4 | 14,300 | attention 61 % |
+| attention tiled in FP32 | 91.8 | 25,400 | a block per 32 query tokens and both heads of a KV head, K and V tiles in shared memory |
+| fused epilogues | 78.9 | 29,600 | SwiGLU and the attention output quantized in the epilogue |
+| 128 x 128 GEMM tiles | 86.8 | 26,900 | slower: the 4-byte copies of the scales were a third of the GEMM time |
+| block-major scales | 69.3 | 33,700 | a scale tile is 32 copies of 16 bytes |
+| attention on FP16 tensor cores | 50.7 | 46,100 | FP32 accumulation and softmax |
+| warp per token for norm and quantization | 47.8 | 48,800 | no block-wide synchronization |
+| Q norm and RoPE in the attention, FP16 K and V | 41.6 | 56,200 | the FP32 traffic of Q, K and V is gone |
+
+Findings on the way: (1) a copy-only experiment (no mma, no scale arithmetic, no loads, one at a time) showed the matrix
+product limited by its tile loads, not by the tensor cores or the scale arithmetic; (2) a loop of independent
+`mma.sync` int8 products reaches 230 TOPS on this chip, 165 TOPS with the per-block scale arithmetic of Q8_0, and the
+GEMM reaches 65 to 95 TOPS, so the four product groups, 28 of the 41.6 s, are the next step (a deeper pipeline with more
+blocks per SM, `ldmatrix`, TMA copies); (3) two blocks per SM (two stages of 22.5 KB) beat three stages of one block.
+
+**Vectors after the tuning.** Tokens: 43 of 43 identical to llama.cpp on the 43 texts, as before. Cosine on the 43 texts:
+
+| Pair | min cosine | mean cosine |
+|---|---|---|
+| engine CUDA now against engine CPU | 0.99928 | 0.99966 |
+| engine CUDA now against llama.cpp CPU | 0.99916 | 0.99968 |
+| engine CUDA now against llama.cpp CUDA | 0.99911 | 0.99965 |
+| engine CUDA now against engine CUDA before (FP32 attention) | 0.99919 | 0.99965 |
+
+The minimum against the engine CPU is 0.99928: 2e-5 below the 0.9993 that the pairs before the tuning set as the noise
+floor (llama.cpp against itself: 0.99933). The FP16 products add noise of the same order; the mean moved by 4e-5. On the
+4,537 chunks of the index, against the independent llama.cpp vectors (one request per chunk): mean cosine 0.99962 both before and
+after the attention change, top-10 neighbours in common 0.9788 after against 0.9778 before. The 52 chunks whose token
+ids differ from llama.cpp's (all of them hold literal special-token text such as the end tag of a thinking block, which
+llama.cpp parses as the special token and the engine keeps as plain text) have cosines down to 0.889; the 4,485 chunks with
+identical ids have a minimum of 0.99599 and a mean of 0.99972.
+
+**API.** `tona-server` on the Spark with the embedding model, `scripts/embed_api_check.py`: the OpenAI request form, batch
+of 43 inputs, base64 form, a single string, and three refused forms (empty list, token ids, no input) answer as designed;
+the vectors equal those of `tona-embed` (minimum cosine 1.0). The server builds on Linux with `-DTONA_EMBED_CUDA=ON` as a
+plain C++ target for the embedding model; a chat backend that adds its own `tona-server` takes precedence.
+
+Raw outputs: `work/results/spark/2026-11-29-embedder/` (ignored).
+
+Open: the literal handling of special-token text in the input (the engine keeps it as text, which suits a search index of
+code; llama.cpp parses it) is a decision for the maintainer; the GEMM tuning above; the HIP path is a separate ticket.
