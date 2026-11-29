@@ -146,10 +146,10 @@ inline size_t estimate_mtp_vram(const WeightPlan& wp, const Qwen35Hparams& h, co
 // Choose chunked Tensor-Core prefill size (0 disables chunked prefill).
 inline int choose_prefill_chunk(int64_t max_ctx, size_t usable_vram, int requested) {
     if (requested < 0) return 0;
-    const int64_t ctx_cap = std::max<int64_t>(64, std::min<int64_t>(2048, max_ctx));
-    if (requested > 0) return static_cast<int>(std::clamp<int64_t>(requested, 64, ctx_cap));
+    const int64_t cap = std::max<int64_t>(64, std::min<int64_t>(4096, max_ctx));
+    if (requested > 0) return static_cast<int>(std::clamp<int64_t>(requested, 64, cap));
     const int64_t auto_sz = (usable_vram >= 12ull * 1024 * 1024 * 1024) ? 2048 : 512;
-    return static_cast<int>(std::min<int64_t>(auto_sz, ctx_cap));
+    return static_cast<int>(std::min<int64_t>(auto_sz, cap));
 }
 
 // Aliased prefill workspace pool bytes (base live buffers + max(DeltaNet, Attention, MoE) phase union).

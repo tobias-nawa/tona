@@ -95,8 +95,9 @@ inline size_t estimate_q4_prefill_pool_bytes(const Hparams& h, int chunk, int64_
 
 inline int choose_q4_prefill_chunk(int64_t max_ctx, size_t usable, int req_ch) {
     if (req_ch < 0) return 0;
-    const int64_t cap = std::max<int64_t>(64, std::min<int64_t>(2048, max_ctx));
-    const int64_t want = (req_ch > 0) ? req_ch : (usable >= (12ull << 30) ? 1024 : 512);
+    const int64_t cap = std::max<int64_t>(64, std::min<int64_t>(4096, max_ctx));
+    const int64_t auto_sz = (usable >= (48ull << 30)) ? 2048 : (usable >= (12ull << 30) ? 1024 : 512);
+    const int64_t want = (req_ch > 0) ? req_ch : auto_sz;
     return static_cast<int>(std::clamp<int64_t>(want, 64, cap));
 }
 
