@@ -24,8 +24,8 @@ constexpr double kStallWindowSec = 60.0;
 inline std::string format_arch_name(int major, int minor) { return "cuda-sm" + std::to_string(major * 10 + minor); }
 
 inline std::set<uint32_t> supported_weight_types() {
-    // F32, F16, Q8_0, Q4_K, Q5_K, Q6_K, IQ2_XXS, IQ3_XXS, IQ4_NL, IQ3_S, IQ2_S, IQ4_XS, BF16, Q2_0
-    return {0, 1, 8, 12, 13, 14, 16, 18, 20, 21, 22, 23, 30, 42};
+    // F32, F16, Q8_0, Q4_K, Q5_K, Q6_K, IQ2_XXS, IQ3_XXS, IQ4_NL, IQ3_S, IQ2_S, IQ4_XS, BF16, NVFP4, Q2_0
+    return {0, 1, 8, 12, 13, 14, 16, 18, 20, 21, 22, 23, 30, 40, 42};
 }
 
 // Clamp TONA_CUDA_WAIT_MS to safe bounds; watchdog GPUs cannot exceed 500 ms per wait.

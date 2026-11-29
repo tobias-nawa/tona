@@ -60,7 +60,8 @@ inline void register_builtin() {
     registry::add({"cuda",
                    cuda::probe,
                    {{ArchId::Qwen35Moe, registry::QuantSet(cuda::weight_types()), registry::Tier::Experimental},
-                    {ArchId::Qwen4Exp, registry::QuantSet(cuda::weight_types()), registry::Tier::Experimental}},
+                    {ArchId::Qwen4Exp, registry::QuantSet(cuda::weight_types()), registry::Tier::Experimental},
+                    {ArchId::NemotronHMoe, registry::QuantSet(cuda::weight_types()), registry::Tier::Experimental}},
                    cuda::create_any});
 #endif
 }

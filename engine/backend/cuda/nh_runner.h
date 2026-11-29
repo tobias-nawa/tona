@@ -1,0 +1,92 @@
+// CUDA pass runner for nemotron_h_moe (Bolt 74B: Mamba-2 + GQA + uneven Latent MoE), resident & offloaded.
+#pragma once
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+#include "backend/backend.h"
+#include "backend/cuda/device.h"
+#include "backend/cuda/nh_plan.h"
+#include "backend/cuda/nh_seq.h"
+#include "backend/cuda/nh_weights.h"
+#include "backend/cuda/plan.h"
+#include "model/nemotron_h_moe.h"
+
+namespace tona::cuda {
+
+class NhRunner {
+public:
+    NhRunner(const DeviceInfo& dev, const NhWeights& w, const NemotronHMoeModel& m, int64_t max_ctx, int seqs);
+
+    const float* forward(const int* slots, const int* n, int k, const int32_t* tok, bool backup);
+    void commit(int m);
+    void reset();
+    void recover();
+
+    void save_state();
+    void load_state();
+    void stash(backend::HostSnap& out) const;
+    size_t stash_bytes() const;
+    void unstash(const backend::HostSnap& in);
+    bool snap_fits(const backend::HostSnap& in) const;
+
+    NhOffloadEngine* offload_engine() { return offload_.get(); }
+    cudaStream_t stream() const { return stream_.get(); }
+    NhSeqState& cur_mut() { return slots_[cur_slot_]; }
+
+    int seqs() const { return static_cast<int>(slots_.size()); }
+    int slot() const { return cur_slot_; }
+    void use_slot(int s);
+    const NhSeqState& cur() const { return slots_[cur_slot_]; }
+    const NhSeqState& at(int s) const { return slots_[s]; }
+    const NhSeqLayout& layout() const { return layout_; }
+    size_t allocated_bytes() const { return alloc_bytes_; }
+    int64_t router_nans() const { return nan_rows_; }
+    bool nan_reported() const { return nan_reported_; }
+    const OffloadStats* offload_stats() const { return offload_ ? &offload_->stats() : nullptr; }
+
+private:
+    void encode_mamba(int slot_idx, uint32_t l, uint32_t m_idx, int nb);
+    void encode_attn(int slot_idx, uint32_t l, uint32_t a_idx, int nb);
+    void encode_moe_pre(uint32_t l, int nb);
+    void encode_moe_sh(uint32_t l, int nb);
+    void encode_moe_resident(uint32_t l, int nb);
+    void encode_moe_offload_gpu(uint32_t l, int nb, int n_gpu_work);
+    void launch_moe_finish(uint32_t l, int nb, bool offloaded, bool has_cpu);
+    void encode_pass_resident(int slot_idx, int nb);
+    void run_pass_offload(int slot_idx, int nb);
+    void run_slot(int slot_idx, const int32_t* tokens, int nb, float* host_logits, bool backup);
+    void replay_recurrent(int slot_idx, int m);
+    void exec_resident(int slot_idx, int nb);
+    void exec_block_pre(int slot_idx, uint32_t l, int nb);
+    void exec_moe_sh(int moe_idx, uint32_t l, int nb);
+    void exec_moe_hit(int moe_idx, uint32_t l, int nb);
+    void check_sync_timeout(cudaError_t err);
+
+    DeviceInfo dev_;
+    const NhWeights& w_;
+    NemotronHparams h_;
+    NhSeqLayout layout_;
+    std::vector<uint32_t> mamba_idx_map_;
+    std::vector<uint32_t> attn_idx_map_;
+    int64_t max_ctx_ = 0;
+    bool use_graphs_ = true;
+    CudaStream stream_;
+    NhScratch sc_;
+    std::vector<NhSeqState> slots_;
+    std::vector<CudaGraphExec> graphs_;
+    std::vector<CudaGraphExec> graphs_blk_;
+    std::vector<CudaGraphExec> graphs_sh_;
+    std::vector<CudaGraphExec> graphs_hit_;
+    std::unique_ptr<NhOffloadEngine> offload_;
+    DevBuf pend_xbc_, pend_dt_;
+    LayerWorkPlan work_plan_;
+    PinnedBuf h_logits_, h_nan_;
+    WatchdogTracker watchdog_;
+    int cur_slot_ = 0;
+    size_t alloc_bytes_ = 0;
+    int64_t nan_rows_ = 0;
+    bool nan_reported_ = false;
+};
+
+}  // namespace tona::cuda

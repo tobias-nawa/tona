@@ -269,6 +269,33 @@ __device__ __forceinline__ void decode_sub_q8<21>(const uint8_t* row, int sub, D
     o.s_lo = o.s_hi = fp16_bits_to_f32(ld_u16(b)) * static_cast<float>(1 + 2 * sc);
 }
 
+// NVFP4 (type 40): 64 weights = 4 sub-blocks of 16; one 32-weight sub maps to 2 sub-blocks (s_lo, s_hi).
+template <>
+__device__ __forceinline__ void decode_sub_q8<40>(const uint8_t* row, int sub, Dec32& o) {
+    constexpr uint32_t kT0 = 0x03020100u;
+    constexpr uint32_t kT1 = 0x0C080604u;
+    constexpr uint32_t kT2 = 0xFDFEFF00u;
+    constexpr uint32_t kT3 = 0xF4F8FAFCu;
+    const uint8_t* b = row + (sub >> 1) * 36;
+    const int s0 = (sub & 1) * 2;
+    const uint8_t* q0p = b + 4 + s0 * 8;
+    const uint8_t* q1p = q0p + 8;
+    const uint32_t a0 = ld_u32_a2(q0p);
+    const uint32_t a1 = ld_u32_a2(q0p + 4);
+    const uint32_t c0 = ld_u32_a2(q1p);
+    const uint32_t c1 = ld_u32_a2(q1p + 4);
+    o.w[0] = lut16_s8(a0 & 0x0F0F0F0Fu, kT0, kT1, kT2, kT3);
+    o.w[1] = lut16_s8(a1 & 0x0F0F0F0Fu, kT0, kT1, kT2, kT3);
+    o.w[2] = lut16_s8((a0 >> 4) & 0x0F0F0F0Fu, kT0, kT1, kT2, kT3);
+    o.w[3] = lut16_s8((a1 >> 4) & 0x0F0F0F0Fu, kT0, kT1, kT2, kT3);
+    o.w[4] = lut16_s8(c0 & 0x0F0F0F0Fu, kT0, kT1, kT2, kT3);
+    o.w[5] = lut16_s8(c1 & 0x0F0F0F0Fu, kT0, kT1, kT2, kT3);
+    o.w[6] = lut16_s8((c0 >> 4) & 0x0F0F0F0Fu, kT0, kT1, kT2, kT3);
+    o.w[7] = lut16_s8((c1 >> 4) & 0x0F0F0F0Fu, kT0, kT1, kT2, kT3);
+    o.s_lo = ue4m3_half_dev(b[s0]);
+    o.s_hi = ue4m3_half_dev(b[s0 + 1]);
+}
+
 template <uint32_t T>
 __device__ __forceinline__ float apply_sub_q8(const Dec32& o, const int32_t* xi, const Q8Meta& m, float acc) {
     int32_t lo = 0;

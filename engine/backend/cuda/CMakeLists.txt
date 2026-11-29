@@ -25,7 +25,14 @@ add_library(tona_backend_cuda STATIC
     q4_prefill_moe.cu
     q4_runner.cu
     q4_runner_state.cu
-    q4_backend.cu)
+    q4_backend.cu
+    nh_weights.cu
+    nh_seq.cu
+    nh_prefill.cu
+    nh_prefill_moe.cu
+    nh_runner.cu
+    nh_runner_state.cu
+    nh_backend.cu)
 target_include_directories(tona_backend_cuda PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(tona_backend_cuda PUBLIC tona_model tona_cpu CUDA::cudart ${CMAKE_DL_LIBS})
 target_compile_definitions(tona_backend_cuda INTERFACE TONA_HAVE_CUDA=1)

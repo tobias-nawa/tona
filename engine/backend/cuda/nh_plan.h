@@ -1,0 +1,236 @@
+// Pure host-side VRAM/RAM planning for nemotron_h_moe (Bolt 74B: Mamba-2 + GQA + uneven Latent MoE) on CUDA.
+// No CUDA runtime headers so it compiles and is unit-tested under ctest -L unit even with -DTONA_BACKEND_CUDA=OFF.
+#pragma once
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+#include "backend/cuda/plan.h"
+#include "model/nemotron_h_moe.h"
+
+namespace tona::cuda {
+
+struct NhSeqLayout {
+    uint32_t n_mamba = 0;
+    uint32_t n_attn = 0;
+    uint32_t n_moe = 0;
+    size_t ssm_one = 0;             // [ssm_inner * ssm_state] f32
+    size_t conv_one = 0;            // [(ssm_conv - 1) * conv_dim] f32
+    size_t recurrent = 0;           // contiguous live/backup/saved blob
+    std::vector<uint32_t> attn_kv;  // n_kv per attention layer
+    size_t kv_row_bytes = 0;        // sum over attention layers of 2 * n_kv * head_dim * sizeof(uint16_t)
+};
+
+inline NhSeqLayout compute_nh_seq_layout(const NemotronHparams& h, const std::vector<NemotronLayer>& layers) {
+    NhSeqLayout l;
+    const Mamba2Dims m = h.mamba2();
+    l.ssm_one = static_cast<size_t>(m.inner) * m.state * sizeof(float);
+    l.conv_one = static_cast<size_t>(m.conv > 1 ? m.conv - 1 : 0) * m.conv_dim() * sizeof(float);
+    for (const NemotronLayer& ly : layers) {
+        if (ly.kind == BoltBlockKind::Mamba2) {
+            ++l.n_mamba;
+        } else if (ly.kind == BoltBlockKind::Attention) {
+            ++l.n_attn;
+            l.attn_kv.push_back(ly.n_kv);
+            l.kv_row_bytes += 2 * static_cast<size_t>(ly.n_kv) * h.head_dim * sizeof(uint16_t);
+        } else {
+            ++l.n_moe;
+        }
+    }
+    l.recurrent = static_cast<size_t>(l.n_mamba) * (l.ssm_one + l.conv_one);
+    return l;
+}
+
+struct NhMoeLayerPlan {
+    uint32_t block = 0;
+    uint32_t n_expert = 0;
+    uint32_t n_used = 0;
+    uint32_t expert_ff = 0;
+    size_t one_exp_bytes = 0;  // up + down bytes for one expert (256-aligned)
+    int slots = 0;
+};
+
+struct NhOffloadPlan {
+    OffloadPlan base;
+    std::vector<NhMoeLayerPlan> moe;
+    size_t max_exp_bytes = 0;
+    uint32_t max_expert_ff = 0;
+    uint32_t max_n_used = 0;
+};
+
+inline size_t nh_align256(size_t v) { return (v + 255) & ~size_t{255}; }
+
+inline size_t estimate_nh_prefill_pool_bytes(const NemotronHparams& h, int chunk, size_t max_exp_bytes,
+                                             uint32_t max_eff, uint32_t max_n_used, uint32_t max_nkv) {
+    if (chunk <= 0) return 0;
+    const size_t T = static_cast<size_t>(chunk);
+    const size_t d = h.d;
+    const size_t lat = h.latent ? h.latent : d;
+    const Mamba2Dims m = h.mamba2();
+    const size_t in_dim = m.in_proj_dim();
+    const size_t conv_dim = m.conv_dim();
+    const size_t aq = static_cast<size_t>(h.n_head) * h.head_dim;
+    const size_t akv = static_cast<size_t>(max_nkv) * h.head_dim;
+    const size_t max_in = std::max(
+        {d, static_cast<size_t>(m.inner), aq, static_cast<size_t>(h.shexp_ff), static_cast<size_t>(max_eff), lat});
+    const size_t max_w =
+        std::max({in_dim * d, static_cast<size_t>(m.inner) * d, aq * d, static_cast<size_t>(h.shexp_ff) * d,
+                  static_cast<size_t>(max_eff) * lat, size_t{4096} * d});
+    const size_t base = nh_align256(T * sizeof(int32_t)) + nh_align256(64) + nh_align256(sizeof(int)) +
+                        nh_align256(T * d * 4) + nh_align256(T * d * 4) + nh_align256(T * d * 2) +
+                        nh_align256(max_w * 2) + nh_align256(T * max_in * 2);
+    const size_t ph_mamba =
+        nh_align256(T * in_dim * 4) + nh_align256(T * conv_dim * 4) + nh_align256(T * static_cast<size_t>(m.inner) * 4);
+    const size_t ph_attn = nh_align256(T * aq * 4) + nh_align256(T * aq * 4) + 2 * nh_align256(T * akv * 4);
+    const size_t stage_b = 2 * 8 * (nh_align256(max_exp_bytes) + 512);
+    const size_t moe_out = std::max({d, lat, static_cast<size_t>(max_eff), static_cast<size_t>(h.shexp_ff)});
+    const size_t ph_moe =
+        nh_align256(T * d * 4) + nh_align256(T * lat * 4) + nh_align256(T * lat * 2) + nh_align256(T * lat * 8) +
+        nh_align256(T * lat * 4) + nh_align256(std::max(T * moe_out * 4, size_t{32} * 4096 * 4)) +
+        nh_align256(T * h.n_expert_max * 4) + 4 * nh_align256(T * max_n_used * 4) + nh_align256(stage_b);
+    return base + std::max({ph_mamba, ph_attn, ph_moe}) + (8ull * 1024 * 1024);
+}
+
+inline int choose_nh_prefill_chunk(int64_t max_ctx, size_t usable, int req_ch) {
+    if (req_ch < 0) return 0;
+    const int64_t cap = std::max<int64_t>(64, std::min<int64_t>(2048, max_ctx));
+    const int64_t want = (req_ch > 0) ? req_ch : (usable >= (12ull << 30) ? 1024 : 512);
+    return static_cast<int>(std::clamp<int64_t>(want, 64, cap));
+}
+
+inline void nh_assign_slots(std::vector<NhMoeLayerPlan>& moe, size_t avail, int forced_slots, size_t& exp_vram) {
+    exp_vram = 0;
+    if (forced_slots >= 0) {
+        for (auto& mp : moe) {
+            mp.slots = std::min<int>(forced_slots, static_cast<int>(mp.n_expert));
+            exp_vram += static_cast<size_t>(mp.slots) * mp.one_exp_bytes;
+        }
+        return;
+    }
+    size_t total_exp = 0;
+    for (const auto& mp : moe) total_exp += static_cast<size_t>(mp.n_expert) * mp.one_exp_bytes;
+    if (total_exp == 0) return;
+    const double frac = std::min(1.0, static_cast<double>(avail) / static_cast<double>(total_exp));
+    for (auto& mp : moe) {
+        const int want = static_cast<int>(static_cast<double>(mp.n_expert) * frac);
+        mp.slots = std::clamp<int>(want, 0, static_cast<int>(mp.n_expert));
+        exp_vram += static_cast<size_t>(mp.slots) * mp.one_exp_bytes;
+    }
+    // Trim any rounding overshoot from largest layers so exp_vram <= avail strictly.
+    while (exp_vram > avail) {
+        bool trimmed = false;
+        for (auto& mp : moe) {
+            if (mp.slots > 0 && exp_vram > avail) {
+                --mp.slots;
+                exp_vram -= mp.one_exp_bytes;
+                trimmed = true;
+            }
+        }
+        if (!trimmed) break;
+    }
+}
+
+inline void nh_try_borrow(const std::vector<NhMoeLayerPlan>& moe, OffloadPlan& p) {
+    if (p.prefill_pool_bytes == 0 || moe.empty()) return;
+    const int max_b = std::max(1, static_cast<int>(moe.size() / 4));
+    size_t sum = 0;
+    int bl = 0;
+    for (int i = static_cast<int>(moe.size()) - 1; i >= 0 && bl < max_b; --i) {
+        if (moe[i].slots < 8) break;
+        sum += static_cast<size_t>(moe[i].slots) * moe[i].one_exp_bytes;
+        ++bl;
+        if (sum >= p.prefill_pool_bytes) {
+            p.borrow_prefill_scratch = true;
+            p.borrow_layers = bl;
+            return;
+        }
+    }
+}
+
+inline uint32_t nh_collect_moe_plans(const std::vector<NemotronLayer>& layers, NhOffloadPlan& out) {
+    uint32_t max_nkv = 1;
+    for (uint32_t l = 0; l < layers.size(); ++l) {
+        const NemotronLayer& ly = layers[l];
+        if (ly.kind == BoltBlockKind::Attention) max_nkv = std::max(max_nkv, ly.n_kv);
+        if (ly.kind != BoltBlockKind::Moe) continue;
+        const size_t one_u = ly.moe.up_exps->bytes / ly.n_expert;
+        const size_t one_d = ly.moe.down_exps->bytes / ly.n_expert;
+        const size_t eb = nh_align256(one_u) + nh_align256(one_d);
+        out.moe.push_back({l, ly.n_expert, ly.n_used, ly.expert_ff, eb, 0});
+        out.max_exp_bytes = std::max(out.max_exp_bytes, eb);
+        out.max_expert_ff = std::max(out.max_expert_ff, ly.expert_ff);
+        out.max_n_used = std::max(out.max_n_used, ly.n_used);
+    }
+    return max_nkv;
+}
+
+inline void nh_finalize_residency(NhOffloadPlan& out) {
+    bool all_res = true;
+    int min_s = out.moe.empty() ? 0 : out.moe[0].slots;
+    for (const auto& mp : out.moe) {
+        if (mp.slots < static_cast<int>(mp.n_expert)) all_res = false;
+        min_s = std::min(min_s, mp.slots);
+    }
+    out.base.resident = all_res;
+    out.base.slots_per_layer = min_s;
+}
+
+inline NhOffloadPlan plan_nh_offload_vram(const WeightPlan& wp, const NemotronHparams& h,
+                                          const std::vector<NemotronLayer>& layers, const NhSeqLayout& sl,
+                                          const OffloadLimits& lim) {
+    NhOffloadPlan out;
+    OffloadPlan& p = out.base;
+    p.n_expert = static_cast<int>(h.n_expert_max);
+    const uint32_t max_nkv = nh_collect_moe_plans(layers, out);
+
+    const size_t n_seq = static_cast<size_t>(std::max(1, lim.seqs));
+    const size_t state_kv =
+        n_seq * (3 * sl.recurrent + static_cast<size_t>(std::max<int64_t>(1, lim.max_ctx)) * sl.kv_row_bytes);
+    size_t usable = (lim.free_vram > lim.reserve_vram) ? (lim.free_vram - lim.reserve_vram) : 0;
+    if (lim.vram_cap_bytes > 0) usable = std::min(usable, lim.vram_cap_bytes);
+    p.usable_vram_bytes = usable;
+    p.prefill_chunk = choose_nh_prefill_chunk(lim.max_ctx, usable, lim.requested_prefill_chunk);
+    p.prefill_pool_bytes = estimate_nh_prefill_pool_bytes(h, p.prefill_chunk, out.max_exp_bytes, out.max_expert_ff,
+                                                          out.max_n_used, max_nkv);
+    const size_t static_pf = (p.prefill_chunk > 0) ? (kCublasLtWorkspaceBytes + p.prefill_pool_bytes) : 0;
+    if (try_plan_resident(wp, state_kv, static_pf, 0, lim, p)) {
+        for (auto& mp : out.moe) mp.slots = static_cast<int>(mp.n_expert);
+        return out;
+    }
+
+    plan_host_tier(wp, lim, p);
+    const size_t emb_vram = p.host_embd ? 0 : wp.embedding;
+    const size_t min_pf = (p.prefill_chunk > 0) ? kCublasLtWorkspaceBytes : 0;
+    const size_t base_fixed = emb_vram + wp.dense + state_kv + (160ull * 1024 * 1024) + min_pf;
+    p.prefill_scratch_bytes = min_pf;
+    p.fixed_vram_bytes = base_fixed;
+    p.dense_fits = p.fixed_vram_bytes <= usable;
+    if (!p.dense_fits) return out;
+
+    nh_assign_slots(out.moe, usable - p.fixed_vram_bytes, lim.forced_slots, p.expert_vram_bytes);
+    nh_try_borrow(out.moe, p);
+    if (p.prefill_pool_bytes > 0 && !p.borrow_prefill_scratch) {
+        p.prefill_scratch_bytes = static_pf;
+        p.fixed_vram_bytes = base_fixed + p.prefill_pool_bytes;
+        p.dense_fits = p.fixed_vram_bytes <= usable;
+        if (!p.dense_fits) return out;
+        nh_assign_slots(out.moe, usable - p.fixed_vram_bytes, lim.forced_slots, p.expert_vram_bytes);
+    }
+    nh_finalize_residency(out);
+    return out;
+}
+
+inline backend::PassCosts cuda_pass_costs_nemotron_h() {
+    backend::PassCosts c{};
+    const double p[backend::BMAX + 1] = {0.0, 22.0, 26.0, 30.0, 34.0, 38.0, 42.0, 46.0, 50.0};
+    for (int i = 0; i <= backend::BMAX; ++i) {
+        c.pass[i] = p[i];
+        c.multi[i] = p[i];
+    }
+    c.fill = 0.0;
+    c.step = 0.0;
+    return c;
+}
+
+}  // namespace tona::cuda

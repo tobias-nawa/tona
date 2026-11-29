@@ -101,6 +101,9 @@ inline void launch_dequant_to_f16(const DeqF16Args& a, cudaStream_t st) {
             case 23:
                 k_dequant_q8_to_f16<23><<<blks, 256, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
                 return;
+            case 40:
+                k_dequant_q8_to_f16<40><<<blks, 256, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
+                return;
             case 42:
                 k_dequant_q8_to_f16<42><<<blks, 256, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
                 return;

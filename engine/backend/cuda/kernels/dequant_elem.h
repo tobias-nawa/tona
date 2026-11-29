@@ -221,6 +221,27 @@ __device__ __forceinline__ float deq_elem_std(uint32_t type, const uint8_t* src,
     }
 }
 
+// Device-side UE4M3 scale byte (half of UE4M3 value, matching model/quant.cpp ue4m3_half bit-for-bit).
+__device__ __forceinline__ float ue4m3_half_dev(uint8_t x) {
+    if (x == 0 || x == 0x7Fu) return 0.0f;
+    const int exp = (x >> 3) & 0xF;
+    const int man = x & 0x7;
+    const float raw =
+        (exp == 0) ? ldexpf(static_cast<float>(man), -9) : ldexpf(1.0f + static_cast<float>(man) * 0.125f, exp - 7);
+    return raw * 0.5f;
+}
+
+__device__ __forceinline__ float deq_elem_nvfp4(const uint8_t* src, int i) {
+    static constexpr int8_t kFp4[16] = {0, 1, 2, 3, 4, 6, 8, 12, 0, -1, -2, -3, -4, -6, -8, -12};
+    const uint8_t* b = src + (i / 64) * 36;
+    const int off = i & 63;
+    const int sb = off >> 4;
+    const int j = off & 15;
+    const uint8_t q = b[4 + sb * 8 + (j & 7)];
+    const int nib = (j < 8) ? (q & 0x0F) : (q >> 4);
+    return __fmul_rn(static_cast<float>(kFp4[nib]), ue4m3_half_dev(b[sb]));
+}
+
 __device__ __forceinline__ float deq_elem_iq(uint32_t type, const uint8_t* src, int i) {
     switch (type) {
         case 16:
@@ -234,6 +255,8 @@ __device__ __forceinline__ float deq_elem_iq(uint32_t type, const uint8_t* src, 
             return deq_elem_iq3_s(src, i);
         case 22:
             return deq_elem_iq2_s(src, i);
+        case 40:
+            return deq_elem_nvfp4(src, i);
         case 42: {
             const uint8_t* b = src + (i / 64) * 18;
             const int j = i & 63;

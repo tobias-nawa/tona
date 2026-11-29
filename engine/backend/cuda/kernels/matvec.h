@@ -452,6 +452,9 @@ inline bool launch_matvec_iq(uint32_t type, const MatvecArgs& a, cudaStream_t st
         case 23:
             dispatch_q8<23>(a, st);
             return true;
+        case 40:
+            dispatch_q8<40>(a, st);
+            return true;
         case 42:
             dispatch_q8<42>(a, st);
             return true;
