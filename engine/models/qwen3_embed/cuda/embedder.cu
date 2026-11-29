@@ -68,14 +68,16 @@ Buf<float> upload_f32(T t) {
 
 // Activation and scratch buffers of one pass
 struct Work {
-    Buf<float> h, q, k, v, out;
+    Buf<float> h, q, k, out;
+    Buf<__half> kh, vh;  // K after norm and RoPE, V: FP16 for the attention
     Buf<int8_t> aq, gq;  // activations of the products; gq: silu(gate) * up, a wider row than aq
     Buf<float> ad, gd;
     Buf<int32_t> ids, pos, seq0, last;
     Buf<AttnTile> tiles;
     void alloc(const Dims& dm) {
         const size_t n = kPassTokens;
-        h.alloc(n * dm.d), q.alloc(n * dm.q_dim()), k.alloc(n * dm.kv_dim()), v.alloc(n * dm.kv_dim());
+        h.alloc(n * dm.d), q.alloc(n * dm.q_dim()), k.alloc(n * dm.kv_dim()), kh.alloc(n * dm.kv_dim()),
+            vh.alloc(n * dm.kv_dim());
         out.alloc(n * dm.d), gq.alloc(n * dm.ff), gd.alloc(n * dm.ff / kBlock);
         const size_t kmax = std::max({(size_t)dm.d, (size_t)dm.q_dim(), (size_t)dm.ff});
         aq.alloc(n * kmax), ad.alloc(n * kmax / kBlock);  // scales: [k block][kPassTokens]
@@ -86,6 +88,13 @@ struct Work {
 void mm(const DevMat& m, const int8_t* aq, const float* ad, float* out, int tokens, bool acc) {
     GemmArgs g{aq, m.q.get(), ad, m.d.get(), out, tokens, m.n, m.k, acc ? 1 : 0};
     g.ad_ld = kPassTokens;
+    launch_gemm(g, nullptr);
+}
+
+// The same product with the result as FP16
+void mm_half(const DevMat& m, const int8_t* aq, const float* ad, __half* out, int tokens) {
+    GemmArgs g{aq, m.q.get(), ad, m.d.get(), nullptr, tokens, m.n, m.k, 0};
+    g.out16 = out, g.ad_ld = kPassTokens;
     launch_gemm(g, nullptr);
 }
 
@@ -214,24 +223,25 @@ private:
 
     void layer(const DevLayer& L, int t) {
         const int d = (int)dm_.d, nh = (int)dm_.n_head, nkv = (int)dm_.n_head_kv, hd = (int)dm_.head_dim;
-        k_norm_quant<<<t, 256>>>(w_.h.get(), L.attn_norm.get(), w_.aq.get(), w_.ad.get(), kPassTokens, d, dm_.eps);
+        k_norm_quant<<<(t + 7) / 8, 256>>>(w_.h.get(), L.attn_norm.get(), w_.aq.get(), w_.ad.get(), kPassTokens, d,
+                                           dm_.eps, t);
         prof_.tick("norm_quant");
         mm(L.q, w_.aq.get(), w_.ad.get(), w_.q.get(), t, false),
-            mm(L.k, w_.aq.get(), w_.ad.get(), w_.k.get(), t, false),
-            mm(L.v, w_.aq.get(), w_.ad.get(), w_.v.get(), t, false);
+            mm(L.k, w_.aq.get(), w_.ad.get(), w_.k.get(), t, false);
+        mm_half(L.v, w_.aq.get(), w_.ad.get(), w_.vh.get(), t);
         prof_.tick("gemm_qkv");
-        k_qk_norm_rope<<<blocks_for_warps(t * nh), 256>>>(w_.q.get(), L.q_norm.get(), cos_.get(), sin_.get(),
-                                                          w_.pos.get(), t, nh, hd, dm_.eps);
-        k_qk_norm_rope<<<blocks_for_warps(t * nkv), 256>>>(w_.k.get(), L.k_norm.get(), cos_.get(), sin_.get(),
-                                                           w_.pos.get(), t, nkv, hd, dm_.eps);
-        prof_.tick("qk_rope");
-        launch_attention({w_.q.get(), w_.k.get(), w_.v.get(), w_.tiles.get(), nullptr, w_.aq.get(), w_.ad.get(), nh,
-                          nkv, 1.0f / std::sqrt((float)hd), kPassTokens},
-                         n_tiles_, nullptr);
+        k_qk_norm_rope<<<blocks_for_warps(t * nkv), 256>>>(w_.k.get(), w_.kh.get(), L.k_norm.get(), cos_.get(),
+                                                           sin_.get(), w_.pos.get(), t, nkv, hd, dm_.eps);
+        prof_.tick("k_rope");
+        launch_attention(
+            {w_.q.get(), w_.kh.get(), w_.vh.get(), L.q_norm.get(), cos_.get(), sin_.get(), dm_.eps, w_.tiles.get(),
+             nullptr, w_.aq.get(), w_.ad.get(), nh, nkv, 1.0f / std::sqrt((float)hd), kPassTokens},
+            n_tiles_, nullptr);
         prof_.tick("attention");
         mm(L.o, w_.aq.get(), w_.ad.get(), w_.h.get(), t, true);
         prof_.tick("gemm_o");
-        k_norm_quant<<<t, 256>>>(w_.h.get(), L.ffn_norm.get(), w_.aq.get(), w_.ad.get(), kPassTokens, d, dm_.eps);
+        k_norm_quant<<<(t + 7) / 8, 256>>>(w_.h.get(), L.ffn_norm.get(), w_.aq.get(), w_.ad.get(), kPassTokens, d,
+                                           dm_.eps, t);
         prof_.tick("norm_quant");
         GemmArgs gu{w_.aq.get(), L.gate.q.get(), w_.ad.get(), L.gate.d.get(), nullptr, t, L.gate.n, L.gate.k, 0};
         gu.ad_ld = kPassTokens, gu.swiglu = 1, gu.wq2 = L.up.q.get(), gu.wd2 = L.up.d.get(), gu.oq = w_.gq.get(),

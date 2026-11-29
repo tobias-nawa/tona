@@ -40,8 +40,13 @@ inline std::vector<AttnTile> build_attn_tiles(const std::vector<int>& lens, int 
 
 // Arguments of k_attention. The result is FP32 in out, or, when oq is set, quantized to Q8_0 rows (oq, block-major scales
 // od) exactly as quant_block of ops.cuh does it, so the o projection reads it without a separate pass.
+// Query rows arrive as the raw FP32 product; their per head RMS norm (weights w) and NeoX RoPE (tables cos, sin) are done as
+// the rows are loaded. K and V arrive as FP16 (K already normalized and rotated).
 struct AttnArgs {
-    const float *q, *k, *v;
+    const float* q;
+    const __half *k, *v;
+    const float *qw, *cos, *sin;
+    float eps;
     const AttnTile* tiles;
     float* out;
     int8_t* oq;
@@ -69,28 +74,62 @@ __device__ __forceinline__ uint32_t pack_half2(float lo, float hi) {
     return *reinterpret_cast<uint32_t*>(&h);
 }
 
-// The 4 registers of the A fragment (16 rows x 16 k) of query rows r0 and r0 + 8 for k = k0 .. k0 + 15, from FP32
-__device__ __forceinline__ void attn_q_frag(uint32_t (&a)[4], const float* row0, const float* row1, int k0, int t) {
-    const float2 x0 = row0 ? *(const float2*)(row0 + k0 + 2 * t) : make_float2(0, 0);
-    const float2 x1 = row1 ? *(const float2*)(row1 + k0 + 2 * t) : make_float2(0, 0);
-    const float2 x2 = row0 ? *(const float2*)(row0 + k0 + 8 + 2 * t) : make_float2(0, 0);
-    const float2 x3 = row1 ? *(const float2*)(row1 + k0 + 8 + 2 * t) : make_float2(0, 0);
-    a[0] = pack_half2(x0.x, x0.y), a[1] = pack_half2(x1.x, x1.y), a[2] = pack_half2(x2.x, x2.y), a[3] = pack_half2(x3.x, x3.y);
+// The 32 values of a query row (position pos) that this lane holds, after RMS norm and RoPE: y[kk * 4 + j] is dimension
+// 16 kk + 2 t + j for j 0, 1 and 16 kk + 8 + 2 t + j - 2 for j 2, 3; the RoPE partner (+ 64) is kk + 4 of the same lane.
+__device__ __forceinline__ void attn_q_row(float (&y)[32], const float* row, int pos, const AttnArgs& a, int t) {
+    double ss = 0;
+    for (int kk = 0; kk < 8; kk++) {
+        const float2 u = *(const float2*)(row + kk * 16 + 2 * t), v = *(const float2*)(row + kk * 16 + 8 + 2 * t);
+        y[kk * 4] = u.x, y[kk * 4 + 1] = u.y, y[kk * 4 + 2] = v.x, y[kk * 4 + 3] = v.y;
+        ss += (double)u.x * u.x + (double)u.y * u.y + (double)v.x * v.x + (double)v.y * v.y;
+    }
+    ss += __shfl_xor_sync(0xFFFFFFFFu, ss, 1);
+    ss += __shfl_xor_sync(0xFFFFFFFFu, ss, 2);
+    const float scale = 1.0f / sqrtf((float)(ss / kAttnHeadDim) + a.eps);
+    for (int kk = 0; kk < 8; kk++) {
+        const float2 u = *(const float2*)(a.qw + kk * 16 + 2 * t), v = *(const float2*)(a.qw + kk * 16 + 8 + 2 * t);
+        y[kk * 4] = y[kk * 4] * scale * u.x, y[kk * 4 + 1] = y[kk * 4 + 1] * scale * u.y;
+        y[kk * 4 + 2] = y[kk * 4 + 2] * scale * v.x, y[kk * 4 + 3] = y[kk * 4 + 3] * scale * v.y;
+    }
+    for (int kk = 0; kk < 4; kk++) {
+        for (int j = 0; j < 4; j++) {
+            const int i = kk * 16 + (j < 2 ? 2 * t + j : 8 + 2 * t + j - 2);
+            const float c = a.cos[(size_t)pos * (kAttnHeadDim / 2) + i], s = a.sin[(size_t)pos * (kAttnHeadDim / 2) + i];
+            const float x0 = y[kk * 4 + j], x1 = y[(kk + 4) * 4 + j];
+            y[kk * 4 + j] = x0 * c - x1 * s;
+            y[(kk + 4) * 4 + j] = x0 * s + x1 * c;
+        }
+    }
 }
 
-// Copies the keys j0 .. j0 + 63 of the sequence (K and V of one KV head) as FP16 into shared memory; rows past the end are 0
+// The A fragments (16 rows x 128) of query rows g and g + 8 of the warp; a null row (past the end of the sequence) is 0
+__device__ __forceinline__ void attn_q_frags(uint32_t (&qf)[8][4], const float* const (&qrow)[2], const int (&tq)[2],
+                                             const AttnArgs& a, int t) {
+    float y[2][32];
+    for (int r = 0; r < 2; r++) {
+        // every lane takes part in the shuffles of attn_q_row: a missing row reads row 0 and is zeroed afterwards
+        attn_q_row(y[r], qrow[r] ? qrow[r] : a.q, qrow[r] ? tq[r] : 0, a, t);
+        for (int i = 0; i < 32 && !qrow[r]; i++) y[r][i] = 0.0f;
+    }
+    for (int kk = 0; kk < 8; kk++) {
+        qf[kk][0] = pack_half2(y[0][kk * 4], y[0][kk * 4 + 1]), qf[kk][1] = pack_half2(y[1][kk * 4], y[1][kk * 4 + 1]);
+        qf[kk][2] = pack_half2(y[0][kk * 4 + 2], y[0][kk * 4 + 3]), qf[kk][3] = pack_half2(y[1][kk * 4 + 2], y[1][kk * 4 + 3]);
+    }
+}
+
+// Copies the keys j0 .. j0 + 63 of the sequence (K and V of one KV head) into shared memory; rows past the end are 0
 __device__ __forceinline__ void attn_load_kv(__half (*ks)[kKPad], __half (*vs)[kKPad], const AttnArgs& a, const AttnTile& T,
                                              int j0, int kvh) {
     const int kd = a.n_kv * kAttnHeadDim;
-    for (int i = threadIdx.x; i < kAttnKeys * 32; i += kAttnThreads) {
-        const int c = i >> 5, c4 = i & 31, j = j0 + c;
-        float4 kk = make_float4(0, 0, 0, 0), vv = kk;
+    for (int i = threadIdx.x; i < kAttnKeys * 16; i += kAttnThreads) {
+        const int c = i >> 4, ch = i & 15, j = j0 + c;
+        uint4 kk = make_uint4(0, 0, 0, 0), vv = kk;
         if (j < T.len) {
-            kk = *(const float4*)(a.k + (size_t)(T.start + j) * kd + kvh * kAttnHeadDim + c4 * 4);
-            vv = *(const float4*)(a.v + (size_t)(T.start + j) * kd + kvh * kAttnHeadDim + c4 * 4);
+            kk = *(const uint4*)(a.k + (size_t)(T.start + j) * kd + kvh * kAttnHeadDim + ch * 8);
+            vv = *(const uint4*)(a.v + (size_t)(T.start + j) * kd + kvh * kAttnHeadDim + ch * 8);
         }
-        *(uint2*)&ks[c][c4 * 4] = make_uint2(pack_half2(kk.x, kk.y), pack_half2(kk.z, kk.w));
-        *(uint2*)&vs[c][c4 * 4] = make_uint2(pack_half2(vv.x, vv.y), pack_half2(vv.z, vv.w));
+        *(uint4*)&ks[c][ch * 8] = kk;
+        *(uint4*)&vs[c][ch * 8] = vv;
     }
 }
 
@@ -180,7 +219,7 @@ __global__ void __launch_bounds__(kAttnThreads) k_attention(AttnArgs a) {
     const int warp = threadIdx.x >> 5, lane = threadIdx.x & 31, g = lane >> 2, t = lane & 3;
     const int nq = min(qt, T.len - T.q0), q_hi = min(T.q0 + qt, T.len);
     const int row[2] = {warp * 16 + g, warp * 16 + g + 8};  // rows of the block: ql * group + head within the group
-    const float* qrow[2];
+    const float* qrow[2];  // raw rows (null past the end of the sequence)
     int tq[2], hd[2];
     for (int r = 0; r < 2; r++) {
         const int ql = row[r] / group;
@@ -188,7 +227,7 @@ __global__ void __launch_bounds__(kAttnThreads) k_attention(AttnArgs a) {
         qrow[r] = ql < nq ? a.q + (size_t)(T.start + tq[r]) * qd + hd[r] * kAttnHeadDim : nullptr;
     }
     uint32_t qf[8][4];
-    for (int kk = 0; kk < 8; kk++) attn_q_frag(qf[kk], qrow[0], qrow[1], kk * 16, t);
+    attn_q_frags(qf, qrow, tq, a, t);
     float m[2] = {-INFINITY, -INFINITY}, l[2] = {0.0f, 0.0f}, o[16][4] = {};
     for (int j0 = 0; j0 < q_hi; j0 += kAttnKeys) {
         __syncthreads();

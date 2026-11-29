@@ -107,6 +107,33 @@ void test_gemm(Rng& r, int m, int n, int k, bool accumulate) {
     EXPECT(std::memcmp(got.data(), want.data(), got.size() * 4) == 0);
 }
 
+// The FP16 result of a product against the CPU product rounded to FP16
+void test_gemm_half(Rng& r) {
+    const int m = 150, n = 128, k = 1024;
+    Weights w(r, n, k);
+    const auto x = random_floats(r, (size_t)m * k, 2.0f);
+    Q8Rows a;
+    quantize_rows(x.data(), m, k, a);
+    std::vector<float> want((size_t)m * n, 0.0f);
+    matmul_q8(a, w.info, want.data(), false);
+    Q8Rows wq;
+    unpack_q8_0(w.info, 0, n, wq);
+    const int mpad = (m + 127) / 128 * 128;
+    a.q.resize((size_t)mpad * k);
+    Buf<int8_t> da = up(a.q), dw = up(wq.q);
+    Buf<float> dad = up(block_major(a.d, m, k / 32, mpad)), dwd = up(block_major(wq.d, n, k / 32, n));
+    Buf<__half> out((size_t)m * n);
+    cu::GemmArgs ga{da.get(), dw.get(), dad.get(), dwd.get(), nullptr, m, n, k, 0};
+    ga.ad_ld = mpad, ga.out16 = out.get();
+    cu::launch_gemm(ga, nullptr);
+    TONA_CK(cudaDeviceSynchronize());
+    const auto got = down(out, (size_t)m * n);
+    bool same = true;
+    for (size_t i = 0; i < got.size(); i++)
+        same = same && __half_as_ushort(got[i]) == __half_as_ushort(__float2half_rn(want[i]));
+    EXPECT(same);
+}
+
 void test_embed(Rng& r) {
     const int d = 256, vocab = 40, t = 9;
     Weights w(r, vocab, d);
@@ -137,7 +164,7 @@ void test_norm_quant(Rng& r) {
     const auto dx = up(x), dw = up(w);
     Buf<int8_t> q((size_t)t * d);
     Buf<float> sc((size_t)t * d / 32);
-    cu::k_norm_quant<<<t, 256>>>(dx.get(), dw.get(), q.get(), sc.get(), t, d, eps);
+    cu::k_norm_quant<<<(t + 7) / 8, 256>>>(dx.get(), dw.get(), q.get(), sc.get(), t, d, eps, t);
     TONA_CK(cudaDeviceSynchronize());
     EXPECT(same_q8(cpu, down(q, (size_t)t * d), down(sc, (size_t)t * d / 32), t));
 }
@@ -198,18 +225,35 @@ void test_qk_norm_rope(Rng& r) {
     }
     Buf<float> dx = up(x), dw = up(w), dc = up(rt.cos), ds = up(rt.sin);
     Buf<int32_t> dp = up(pos);
-    cu::k_qk_norm_rope<<<(t * nh + 7) / 8, 256>>>(dx.get(), dw.get(), dc.get(), ds.get(), dp.get(), t, nh, hd, eps);
+    Buf<__half> dout(x.size());
+    cu::k_qk_norm_rope<<<(t * nh + 7) / 8, 256>>>(dx.get(), dout.get(), dw.get(), dc.get(), ds.get(), dp.get(), t, nh,
+                                                  hd, eps);
     TONA_CK(cudaDeviceSynchronize());
-    const auto got = down(dx, x.size());
-    EXPECT(std::memcmp(got.data(), want.data(), got.size() * 4) == 0);
+    const auto got = down(dout, x.size());
+    bool same = true;
+    for (size_t i = 0; i < got.size(); i++)
+        same = same && __half_as_ushort(got[i]) == __half_as_ushort(__float2half_rn(want[i]));
+    EXPECT(same);
 }
 
-void test_attention(Rng& r) {
-    const int nh = 4, nkv = 2, hd = 128, lens[2] = {45, 130}, t = 175;
-    const auto q = random_floats(r, (size_t)t * nh * hd, 1.5f), k = random_floats(r, (size_t)t * nkv * hd, 1.5f),
-               v = random_floats(r, (size_t)t * nkv * hd, 1.0f);
-    std::vector<int32_t> seq0(t);
-    for (int i = 0; i < t; i++) seq0[(size_t)i] = i < lens[0] ? 0 : lens[0];
+// RMS norm and NeoX RoPE of the query rows as the engine's CPU path does them, in place
+void norm_rope_rows(std::vector<float>& q, const std::vector<int>& pos, int nh, const std::vector<float>& w, float eps,
+                    const RopeTable& rt) {
+    for (size_t i = 0; i < pos.size() * (size_t)nh; i++) {
+        float* v = &q[i * 128];
+        tona::ref::rms_norm(v, 128, eps, w.data());
+        for (int j = 0; j < 64; j++) {
+            const float c = rt.cos[(size_t)pos[i / nh] * 64 + j], s = rt.sin[(size_t)pos[i / nh] * 64 + j];
+            const float x0 = v[j], x1 = v[j + 64];
+            v[j] = x0 * c - x1 * s;
+            v[j + 64] = x0 * s + x1 * c;
+        }
+    }
+}
+
+std::vector<float> double_attention(const std::vector<float>& q, const std::vector<float>& k,
+                                    const std::vector<float>& v, const std::vector<int>& seq0, int nh, int nkv) {
+    const int hd = 128, t = (int)seq0.size();
     const float scale = 1.0f / std::sqrt((float)hd);
     std::vector<float> want((size_t)t * nh * hd);
     for (int i = 0; i < t; i++) {
@@ -233,11 +277,35 @@ void test_attention(Rng& r) {
             }
         }
     }
-    const auto dq = up(q), dk = up(k), dv = up(v);
+    return want;
+}
+
+std::vector<__half> to_half(std::vector<float>& x) {
+    std::vector<__half> h(x.size());
+    for (size_t i = 0; i < x.size(); i++) h[i] = __float2half_rn(x[i]), x[i] = __half2float(h[i]);
+    return h;
+}
+
+void test_attention(Rng& r) {
+    const int nh = 4, nkv = 2, hd = 128, lens[2] = {45, 130}, t = 175;
+    const float eps = 1e-6f;
+    auto q = random_floats(r, (size_t)t * nh * hd, 1.5f), k = random_floats(r, (size_t)t * nkv * hd, 1.5f),
+         v = random_floats(r, (size_t)t * nkv * hd, 1.0f);
+    const auto qw = random_floats(r, hd, 1.2f);
+    std::vector<int> seq0(t), pos(t);
+    for (int i = 0; i < t; i++) seq0[(size_t)i] = i < lens[0] ? 0 : lens[0], pos[(size_t)i] = i - seq0[(size_t)i];
+    const RopeTable rt = make_rope_table(hd, 1e6f, 256);
+    const auto dq = up(q), dqw = up(qw), dcos = up(rt.cos), dsin = up(rt.sin);
+    norm_rope_rows(q, pos, nh, qw, eps, rt);
+    const auto hk = to_half(k), hv = to_half(v);  // K and V arrive as FP16: the reference reads the rounded values
+    const auto want = double_attention(q, k, v, seq0, nh, nkv);
+    const auto dk = up(hk), dv = up(hv);
     const auto tiles = cu::build_attn_tiles({lens[0], lens[1]}, nh / nkv);
     Buf<cu::AttnTile> dt = up(tiles);
     Buf<float> out(want.size());
-    cu::AttnArgs args{dq.get(), dk.get(), dv.get(), dt.get(), out.get(), nullptr, nullptr, nh, nkv, scale, t};
+    cu::AttnArgs args{dq.get(), dk.get(),  dv.get(), dqw.get(), dcos.get(), dsin.get(), eps,
+                      dt.get(), out.get(), nullptr,  nullptr,   nh,         nkv,        1.0f / std::sqrt((float)hd),
+                      t};
     cu::launch_attention(args, (int)tiles.size(), nullptr);
     TONA_CK(cudaDeviceSynchronize());
     const auto got = down(out, want.size());
@@ -292,5 +360,6 @@ int main() {
         test_gemm(r, 100, 256, 1024, false);
         test_gemm(r, 333, 128, 3072, true);
         test_gemm(r, 17, 128, 2048, true);
+        test_gemm_half(r);
     });
 }

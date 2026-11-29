@@ -26,6 +26,7 @@ struct GemmArgs {
     const float* wd2 = nullptr;
     int8_t* oq = nullptr;
     float* od = nullptr;
+    __half* out16 = nullptr;  // when set, the result goes here as FP16 (no accumulate) instead of into out
     int ad_ld = 0;  // rows between two k blocks of the scales ad and od (block-major); the scales wd, wd2 are N rows apart
 };
 
@@ -125,8 +126,12 @@ __device__ __forceinline__ void gemm_store(const GemmArgs& g, int m0, int n0, in
             for (int half = 0; half < 2; half++) {
                 const int r = m0 + wm * 64 + mi * 16 + gr + half * 8, c = n0 + wn * 32 + ni * 8 + 2 * t;
                 if (r >= g.M) continue;
-                float2* o = (float2*)(g.out + (size_t)r * g.N + c);
                 const float v0 = acc[mi][ni][half * 2], v1 = acc[mi][ni][half * 2 + 1];
+                if (g.out16) {
+                    *(__half2*)(g.out16 + (size_t)r * g.N + c) = __floats2half2_rn(v0, v1);
+                    continue;
+                }
+                float2* o = (float2*)(g.out + (size_t)r * g.N + c);
                 if (g.accumulate) {
                     const float2 old = *o;
                     *o = make_float2(old.x + v0, old.y + v1);

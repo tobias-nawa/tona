@@ -21,33 +21,33 @@ __global__ void k_embed(const int8_t* tq, const float* td, const int32_t* ids, f
     for (int c = threadIdx.x; c < d; c += blockDim.x) h[(size_t)t * d + c] = td[(size_t)id * (d / 32) + c / 32] * (float)tq[(size_t)id * d + c];
 }
 
-// x = rms_norm(h[t]) * w, quantized to Q8_0 rows (aq [t][d]; the scales block-major, ad [d/32][ld]); one block of 256 threads per token, d <= 4096
-__global__ void k_norm_quant(const float* h, const float* w, int8_t* aq, float* ad, int ld, int d, float eps) {
-    __shared__ float y[4096];
-    __shared__ double red[8];
-    const int t = blockIdx.x, warp = threadIdx.x >> 5, lane = threadIdx.x & 31;
+// x = rms_norm(h[t]) * w, quantized to Q8_0 rows (aq [t][d]; the scales block-major, ad [d/32][ld]); one warp per token,
+// 8 tokens per block of 256 threads, no block-wide synchronization. The sum of squares is in double, so the order of its
+// terms does not change the float result.
+__global__ void __launch_bounds__(256) k_norm_quant(const float* h, const float* w, int8_t* aq, float* ad, int ld, int d,
+                                                    float eps, int n_tokens) {
+    const int t = blockIdx.x * 8 + (threadIdx.x >> 5), lane = threadIdx.x & 31;
+    if (t >= n_tokens) return;
     const float* x = h + (size_t)t * d;
     double ss = 0;
-    for (int c = threadIdx.x; c < d; c += blockDim.x) ss += (double)x[c] * x[c];
+    for (int c = lane; c < d; c += 32) ss += (double)x[c] * x[c];
     ss = warp_sum(ss);
-    if (lane == 0) red[warp] = ss;
-    __syncthreads();
-    double tot = 0;
-    for (int i = 0; i < 8; i++) tot += red[i];
-    const float scale = 1.0f / sqrtf((float)(tot / d) + eps);
-    for (int c = threadIdx.x; c < d; c += blockDim.x) y[c] = x[c] * scale * w[c];
-    __syncthreads();
-    for (int g = warp; g < d / 32; g += 8) quant_block(y[g * 32 + lane], &aq[(size_t)t * d + g * 32 + lane], &ad[(size_t)g * ld + t]);
+    const float scale = 1.0f / sqrtf((float)(ss / d) + eps);
+    for (int g = 0; g < d / 32; g++) {
+        const int c = g * 32 + lane;
+        quant_block(x[c] * scale * w[c], &aq[(size_t)t * d + c], &ad[(size_t)g * ld + t]);
+    }
 }
 
-// Per head RMS norm and NeoX RoPE of x [t][n_heads][hd] in place; one warp per (token, head). pos[t] is the position
-// of the token in its sequence; hd is a multiple of 64 and at most 256.
-__global__ void k_qk_norm_rope(float* x, const float* w, const float* cs, const float* sn, const int32_t* pos, int n_tokens,
-                               int n_heads, int hd, float eps) {
+// Per head RMS norm and NeoX RoPE of x [t][n_heads][hd], rounded to FP16 into out; one warp per (token, head). pos[t] is
+// the position of the token in its sequence; hd is a multiple of 64 and at most 256.
+__global__ void k_qk_norm_rope(const float* x, __half* out, const float* w, const float* cs, const float* sn, const int32_t* pos,
+                               int n_tokens, int n_heads, int hd, float eps) {
     const int gw = (blockIdx.x * blockDim.x + threadIdx.x) >> 5, lane = threadIdx.x & 31;
     if (gw >= n_tokens * n_heads) return;
     const int t = gw / n_heads;
-    float* v = x + (size_t)gw * hd;
+    const float* v = x + (size_t)gw * hd;
+    __half* o = out + (size_t)gw * hd;
     const int per = hd / 32, half = hd / 2;
     float e[8];
     double ss = 0;
@@ -60,8 +60,8 @@ __global__ void k_qk_norm_rope(float* x, const float* w, const float* cs, const 
     for (int j = 0; j < per / 2; j++) {
         const int i = lane + 32 * j;
         const float x0 = e[j], x1 = e[j + per / 2];
-        v[i] = x0 * c[i] - x1 * s[i];
-        v[i + half] = x0 * s[i] + x1 * c[i];
+        o[i] = __float2half_rn(x0 * c[i] - x1 * s[i]);
+        o[i + half] = __float2half_rn(x0 * s[i] + x1 * c[i]);
     }
 }
 
