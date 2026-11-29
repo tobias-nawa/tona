@@ -187,17 +187,10 @@ int check_dense(int rows, int k, bool bench) {
     return fails;
 }
 
-constexpr int kExpVariants = 7;
-
 // Routed IQ2_XXS experts, distinct random experts per token: one row per warp against R rows per warp
 template <int R>
 void exp_rows(const kern::MatvecArgs& a, int nw) {
     kern::k_matvec_q8_exp_w32_rows<16, R><<<dim3((a.out_rows + 4 * R - 1) / (4 * R), nw), 128>>>(a);
-}
-
-template <int R>
-void exp_rows_al(const kern::MatvecArgs& a, int nw) {
-    kern::k_matvec_q8_exp_w32_rows_al<16, R><<<dim3((a.out_rows + 4 * R - 1) / (4 * R), nw), 128>>>(a);
 }
 
 int check_experts(int rows, int k, int n_expert, int n_used, bool per_token, bool bench) {
@@ -212,16 +205,11 @@ int check_experts(int rows, int k, int n_expert, int n_used, bool per_token, boo
         h.insert(h.end(), perm.begin(), perm.begin() + n_used);
     }
     cuda_check(cudaMemcpy(ids.raw(), h.data(), h.size() * 4, cudaMemcpyHostToDevice), "ids");
-    const std::function<void(const kern::MatvecArgs&, int)> v[kExpVariants] = {
+    const std::function<void(const kern::MatvecArgs&, int)> v[4] = {
         [](const kern::MatvecArgs& a, int nw) {
             kern::k_matvec_q8_exp_w32<16><<<dim3((a.out_rows + 3) / 4, nw), 128>>>(a);
         },
-        exp_rows<2>,
-        exp_rows<4>,
-        exp_rows<8>,
-        exp_rows_al<2>,
-        exp_rows_al<4>,
-        exp_rows_al<8>};
+        exp_rows<2>, exp_rows<4>, exp_rows<8>};
     int fails = 0;
     for (int nb : {1, 8}) {
         kern::MatvecArgs a = c.a;
@@ -229,7 +217,7 @@ int check_experts(int rows, int k, int n_expert, int n_used, bool per_token, boo
         const int nw = nb * n_used;
         a.y = c.y_old.as<float>();
         v[0](a, nw);
-        for (int i = 1; i < kExpVariants; i++) {
+        for (int i = 1; i < 4; i++) {
             a.y = c.y_new.as<float>();
             v[i](a, nw);
             cuda_check(cudaDeviceSynchronize(), "experts");
@@ -239,9 +227,8 @@ int check_experts(int rows, int k, int n_expert, int n_used, bool per_token, boo
         }
         if (!bench) continue;
         const double gb = (double)a.row_bytes * rows * nw / 1e9;
-        std::printf("BENCH experts %dx%d nb %d (GB/s, 1/2/4/8 rows per warp, then 2/4/8 with word loads):", rows, k,
-                    nb);
-        for (int i = 0; i < kExpVariants; i++) std::printf(" %.0f", gb / time_ms([&] { v[i](a, nw); }, 50) * 1e3);
+        std::printf("BENCH experts %dx%d nb %d (GB/s, 1/2/4/8 rows per warp):", rows, k, nb);
+        for (int i = 0; i < 4; i++) std::printf(" %.0f", gb / time_ms([&] { v[i](a, nw); }, 50) * 1e3);
         std::printf("\n");
     }
     return fails;

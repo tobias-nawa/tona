@@ -243,6 +243,8 @@ constexpr bool is_sb256_exp_w32() {
     return T == 13 || T == 16 || T == 18 || T == 21 || T == 22 || T == 23;
 }
 
+constexpr int kExpRows = 4;  // rows per warp of the IQ2_XXS experts (test_cuda_matvec --bench)
+
 template <uint32_t T>
 inline void dispatch_q8_exp(const MatvecArgs& a, int nw, cudaStream_t st) {
     if constexpr (T == 12) {
@@ -266,7 +268,8 @@ inline void dispatch_q8_exp(const MatvecArgs& a, int nw, cudaStream_t st) {
     if constexpr (is_sb256_exp_w32<T>()) {
         if ((a.k & 255) == 0 && a.k >= 1024) {
             if (T == 16 && wide_mv_enabled())
-                launch_exp_iq2xxs_rows<T>(a, nw, st);
+                k_matvec_q8_exp_w32_rows<T, kExpRows>
+                    <<<dim3((a.out_rows + 4 * kExpRows - 1) / (4 * kExpRows), nw), 128, 0, st>>>(a);
             else
                 k_matvec_q8_exp_w32<T><<<dim3((a.out_rows + 3) / 4, nw), 128, 0, st>>>(a);
             return;
