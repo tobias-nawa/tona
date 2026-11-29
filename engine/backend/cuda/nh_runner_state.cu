@@ -82,12 +82,12 @@ void NhRunner::exec_block_pre(int slot_idx, uint32_t l, int nb) {
 
 void NhRunner::exec_moe_sh(int moe_idx, uint32_t l, int nb) {
     if (!use_graphs_) {
-        encode_moe_sh(l, nb);
+        encode_moe_sh(l, nb, stream_.get());
         return;
     }
     const size_t nm = w_.moe_blocks().size();
     const size_t idx = static_cast<size_t>(nb - 1) * nm + static_cast<size_t>(moe_idx);
-    nh_launch_or_capture(graphs_sh_[idx], stream_.get(), [&] { encode_moe_sh(l, nb); });
+    nh_launch_or_capture(graphs_sh_[idx], stream_.get(), [&] { encode_moe_sh(l, nb, stream_.get()); });
 }
 
 void NhRunner::exec_moe_hit(int moe_idx, uint32_t l, int nb) {
@@ -104,6 +104,7 @@ NhRunner::NhRunner(const DeviceInfo& dev, const NhWeights& w, const NemotronHMoe
     : dev_(dev), w_(w), h_(m.hp()), layout_(compute_nh_seq_layout(h_, m.layers())), max_ctx_(max_ctx) {
     if (h_.n_expert_max > 512) throw std::runtime_error("CUDA nemotron_h_moe: n_expert > 512 is not supported");
     use_graphs_ = (env::integer("TONA_CUDA_GRAPH", 1) != 0);
+    sh_fork_ = (env::integer("TONA_CUDA_SH_FORK", 1) != 0);
 
     mamba_idx_map_.assign(h_.n_layer, 0);
     attn_idx_map_.assign(h_.n_layer, 0);

@@ -184,12 +184,13 @@ void NhRunner::encode_moe_pre(uint32_t l, int nb) {
     kern::launch_quantize_q8(sc_.xl.as<float>(), sc_.xl_xq.as<int8_t>(), sc_.xl_xmeta.as<kern::Q8Meta>(), lat, nb, st);
 }
 
-void NhRunner::encode_moe_sh(uint32_t l, int nb) {
-    cudaStream_t st = stream_.get();
+// after_up: recorded behind the up projection, the point from which sc_.xq may be overwritten
+void NhRunner::encode_moe_sh(uint32_t l, int nb, cudaStream_t st, cudaEvent_t after_up) {
     const NhDevMoe& dm = w_.layers()[l].moe;
     const int sff = static_cast<int>(h_.shexp_ff);
     kern::launch_matvec(dm.shexp_up.type, nh_dense_mv(dm.shexp_up, sc_, sc_.xn.as<float>(), sc_.sh_u.as<float>(), nb),
                         st);
+    if (after_up) cuda_check(cudaEventRecord(after_up, st), "nh rec sh_in");
     if ((sff & 31) == 0) {
         const int subs = sff >> 5;
         kern::k_relu_sq_q8<<<dim3((subs + 3) / 4, nb), 128, 0, st>>>(sc_.sh_u.as<float>(), sc_.sh_act.as<float>(),
@@ -206,9 +207,17 @@ void NhRunner::encode_moe_sh(uint32_t l, int nb) {
     kern::launch_matvec(dm.shexp_down.type, sda, st);
 }
 
+void NhRunner::fork_moe_sh(uint32_t l, int nb) {
+    cudaStream_t st = stream_.get(), side = side_stream_.get();
+    cuda_check(cudaEventRecord(ev_fork_.get(), st), "nh rec fork");
+    cuda_check(cudaStreamWaitEvent(side, ev_fork_.get(), 0), "nh wait fork");
+    encode_moe_sh(l, nb, side, ev_sh_in_.get());
+    cuda_check(cudaEventRecord(ev_sh_done_.get(), side), "nh rec sh_done");
+}
+
 void NhRunner::encode_moe_resident(uint32_t l, int nb) {
     cudaStream_t st = stream_.get();
-    encode_moe_sh(l, nb);
+    if (!sh_fork_) encode_moe_sh(l, nb, st);
     const NhDevMoe& dm = w_.layers()[l].moe;
     const int n_used = static_cast<int>(dm.n_used);
     const int eff = static_cast<int>(dm.expert_ff);
@@ -220,6 +229,7 @@ void NhRunner::encode_moe_resident(uint32_t l, int nb) {
     ua.n_used = n_used;
     ua.x_div = n_used;
     kern::launch_matvec(dm.up_exps.type, ua, st);
+    if (sh_fork_) cuda_check(cudaStreamWaitEvent(st, ev_sh_in_.get(), 0), "nh wait sh_in");
     if ((eff & 31) == 0) {
         const int subs = eff >> 5;
         kern::k_relu_sq_q8<<<dim3((subs + 3) / 4, nb * n_used), 128, 0, st>>>(
@@ -237,6 +247,7 @@ void NhRunner::encode_moe_resident(uint32_t l, int nb) {
     da.n_used = n_used;
     da.x_div = 1;
     kern::launch_matvec(dm.down_exps.type, da, st);
+    if (sh_fork_) cuda_check(cudaStreamWaitEvent(st, ev_sh_done_.get(), 0), "nh wait sh_done");
     launch_moe_finish(l, nb, false, false);
 }
 
@@ -319,6 +330,7 @@ void NhRunner::encode_pass_resident(int slot_idx, int nb, uint32_t l0, uint32_t 
         } else if (dl.kind == BoltBlockKind::Attention) {
             encode_attn(slot_idx, l, attn_idx_map_[l], nb);
         } else {
+            if (sh_fork_) fork_moe_sh(l, nb);
             encode_moe_pre(l, nb);
             encode_moe_resident(l, nb);
         }

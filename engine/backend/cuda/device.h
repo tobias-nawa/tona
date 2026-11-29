@@ -161,6 +161,20 @@ private:
     cudaStream_t st_ = nullptr;
 };
 
+class CudaEvent {
+public:
+    CudaEvent() { cuda_check(cudaEventCreateWithFlags(&ev_, cudaEventDisableTiming), "cudaEventCreate"); }
+    ~CudaEvent() {
+        if (ev_) cudaEventDestroy(ev_);
+    }
+    CudaEvent(const CudaEvent&) = delete;
+    CudaEvent& operator=(const CudaEvent&) = delete;
+    cudaEvent_t get() const { return ev_; }
+
+private:
+    cudaEvent_t ev_ = nullptr;
+};
+
 class CudaGraphExec {
 public:
     CudaGraphExec() = default;
