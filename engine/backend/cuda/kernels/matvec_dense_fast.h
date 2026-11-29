@@ -368,4 +368,24 @@ inline void dispatch_q6k_dense(const MatvecArgs& a, cudaStream_t st) {
     }
 }
 
+// Threads per block of the quantized matvecs; the per-row reduction order does not depend on it. More, smaller blocks
+// keep all SMs busy on small matrices: 64 measured best on the 128-SM RTX 4090, 128 on the 36..48-SM parts.
+inline int matvec_block_threads() {
+    static const int threads = [] {
+        int dev = 0;
+        int sms = 0;
+        cudaGetDevice(&dev);
+        cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, dev);
+        return sms >= 100 ? 64 : 128;
+    }();
+    return threads;
+}
+
+// True when launch_matvec takes a coalesced dense kernel for this matrix; callers that fuse launches must then keep
+// the same kernel so that the reduction order does not depend on the batch width.
+inline bool q8_dense_fast_applies(uint32_t type, const MatvecArgs& a) {
+    if (a.exp_ids) return false;
+    return (type == 12 && a.k >= 512 && is_q4k_aligned(a)) || (type == 14 && is_q6k_aligned(a));
+}
+
 }  // namespace tona::cuda::kern

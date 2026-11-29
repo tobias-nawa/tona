@@ -299,7 +299,7 @@ inline bool launch_f32_pair(const MatvecPairArgs& p, cudaStream_t st) {
 
 // Launch two matvecs sharing the same quantized input (xq/meta) or FP32 input in a single grid when types match.
 inline void launch_matvec_pair(uint32_t type0, uint32_t type1, const MatvecPairArgs& p, cudaStream_t st) {
-    if (type0 == type1) {
+    if (type0 == type1 && !q8_dense_fast_applies(type0, p.a0)) {
         if (type0 == 0 && launch_f32_pair(p, st)) return;
         if ((p.a0.k % 32) == 0) {
             if (type0 == 12 && launch_q8_pair_typed<12>(p, st)) return;

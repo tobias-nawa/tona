@@ -221,19 +221,6 @@ __global__ void k_matvec_f16_exp(MatvecArgs a) {
     if (j == 0) a.y[static_cast<int64_t>(work_idx) * a.out_rows + row] = acc;
 }
 
-// Threads per block of the quantized matvecs; the per-row reduction order does not depend on it. More, smaller blocks
-// keep all SMs busy on small matrices: 64 measured best on the 128-SM RTX 4090, 128 on the 36..48-SM parts.
-inline int matvec_block_threads() {
-    static const int threads = [] {
-        int dev = 0;
-        int sms = 0;
-        cudaGetDevice(&dev);
-        cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, dev);
-        return sms >= 100 ? 64 : 128;
-    }();
-    return threads;
-}
-
 template <uint32_t T, int NB>
 inline void dispatch_q8_lanes(const MatvecArgs& a, cudaStream_t st) {
     const int threads = matvec_block_threads();
