@@ -109,24 +109,30 @@ def ground_truth(old):
     }
 
 
-def score(old, comp):
+def score(old, comp, tail_len):
+    """(hits, total) per category over the items that the verbatim tail does not already contain."""
     truth = ground_truth(old)
+    tail = comp[len(comp) - tail_len :] if tail_len else []
     text = "\n".join(text_of(m) for m in comp)
-    ct = terms(text, 3)
+    tail_text = "\n".join(text_of(m) for m in tail)
+    ct, tt = terms(text, 3), terms(tail_text, 3)
     out = {}
     for k in ("paths_edited", "paths_read", "symbols"):
-        out[k] = (sum(present(i, text) for i in truth[k]), len(truth[k]))
+        items = [i for i in truth[k] if not present(i, tail_text)]
+        out[k] = (sum(present(i, text) for i in items), len(items))
     for k in ("goal", "rules", "decisions"):
-        out[k] = (sum(term_recall(i, ct) for i in truth[k]), len(truth[k]))
-    out["last_error"] = (sum(i[:80] in text for i in truth["last_error"]), len(truth["last_error"]))
+        items = [i for i in truth[k] if not term_recall(i, tt)]
+        out[k] = (sum(term_recall(i, ct) for i in items), len(items))
+    items = [i for i in truth["last_error"] if i[:80] not in tail_text]
+    out["last_error"] = (sum(i[:80] in text for i in items), len(items))
     return out
 
 
 def load_event(path, orig):
     with open(path, encoding="utf-8") as fh:
         ev = json.load(fh)
-    old, _ = replaced_part(orig[: ev["end"]], ev["messages"])
-    res = score(old, ev["messages"])
+    old, tail_len = replaced_part(orig[: ev["end"]], ev["messages"])
+    res = score(old, ev["messages"], tail_len)
     keys = ("tokens", "stall_s", "model_s", "sections_old", "sections_kept", "digests")
     res["_meta"] = {k: ev[k] for k in keys if k in ev}
     res["_meta"]["replaced_messages"] = len(old)

@@ -81,6 +81,16 @@ Continuity (`tools/compaction/continuity.py`, next step of the rig): the model g
 history at the same point (greedy) and the next step is compared: same tool and same target (path or first word of the
 command). Needs the model on a server; the uncompacted prompt is up to 128K tokens.
 
+Synthetic sessions (in the repository, reproducible by anyone): `tools/compaction/synth_session.py` writes a made-up
+multi-hour coding session from a seed (all text new): goal first, rules in the second message, tool calls with results
+of very different size, files read again, decisions with a reason, errors fixed some turns later, tool pauses mostly
+under 3 s and user pauses of minutes with a break of more than ten minutes now and then. `engine/tests/data/compaction/
+synth-small.json` (30 turns, 391 messages, 5.5 h, about 30K tokens) is the committed sample; `--turns 400 --seed 2`
+makes a long one on demand. `tools/tests/test_compaction_rig.py` checks the generator, the probes and the structure; the
+ctest `compact_replay` runs the digest variant on the sample at `n_ctx` 12,000. The recall probes and `continuity.py`
+read the same event files, so the comparison runs on the synthetic set in CI (digest, mask, none) and with a model
+wherever one is available (engine, harness). Recorded real sessions stay on the machine of their owner as test material.
+
 ## 4. Measurement plan (first round)
 
 Scope. Corpus: five windows of the recorded session, each about 500K tokens of history (three to four compactions at 128K),
