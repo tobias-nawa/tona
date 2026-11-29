@@ -1,0 +1,60 @@
+# Fuzz entries (scripts/fuzz.sh builds the fuzzers with clang; object targets only, so the gates see the files) and
+# the tests that need a model file under work/models/ (skipped when it is missing)
+# Fuzz entry (scripts/fuzz.sh builds the fuzzer with clang): an object target only, so the gates see the file
+add_library(tona_fuzz_api OBJECT EXCLUDE_FROM_ALL ${CMAKE_CURRENT_LIST_DIR}/fuzz/fuzz_api.cpp)
+target_link_libraries(tona_fuzz_api PRIVATE tona_chat_lib)
+add_library(tona_fuzz_gguf OBJECT EXCLUDE_FROM_ALL ${CMAKE_CURRENT_LIST_DIR}/fuzz/fuzz_gguf.cpp)
+target_link_libraries(tona_fuzz_gguf PRIVATE tona_model)
+# Fuzz entry (scripts/fuzz.sh builds the fuzzer with clang): an object target only, so the gates see the file
+add_library(tona_fuzz_minisig OBJECT EXCLUDE_FROM_ALL ${CMAKE_CURRENT_LIST_DIR}/fuzz/fuzz_minisig.cpp)
+target_link_libraries(tona_fuzz_minisig PRIVATE tona_update)
+
+if(EXISTS ${TONA_MODEL})
+    add_test(NAME model_shapes COMMAND tona-model ${TONA_MODEL})
+    add_test(NAME cpu_experts COMMAND test_cpu_experts)
+    # jinja2 from the system Python (the toolchain Python does not have it)
+    find_program(TONA_SYS_PYTHON python3 PATHS /usr/bin NO_DEFAULT_PATH)
+    if(TONA_SYS_PYTHON)
+        add_test(NAME chat_vs_jinja COMMAND ${TONA_SYS_PYTHON} -I ${PROJECT_SOURCE_DIR}/server/tests/chat_vs_jinja.py
+                 $<TARGET_FILE:tona-chat> ${TONA_MODEL} ${PROJECT_SOURCE_DIR}/testing/data/chat_cases.json)
+    endif()
+    add_test(NAME chat_tokens COMMAND tona-chat --tokens ${PROJECT_SOURCE_DIR}/testing/data/chat_cases.json
+        ${TONA_MODEL})
+    set_tests_properties(cpu_experts PROPERTIES ENVIRONMENT TONA_MODEL=${TONA_MODEL})
+else()
+    # otherwise `just test` is green with few tests and the core paths go unchecked
+    message(WARNING "Model missing (${TONA_MODEL}): model_shapes, cpu_experts, chat_vs_jinja, chat_tokens, tokenizer_llamacpp "
+                    "and dequant_ggml_model are skipped")
+endif()
+
+# Tests with the Bolt file (nemotron_h_moe), if present: the module binds every tensor, the chat format equals the GGUF's
+# template byte for byte, the pieces tokenize like the whole text
+set(TONA_BOLT_MODEL
+    ${PROJECT_SOURCE_DIR}/../work/models/nemotron-bolt-74b-a9b-24gb/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB.gguf
+    CACHE FILEPATH "Nemotron 3.5 Bolt GGUF for tests")
+if(EXISTS ${TONA_BOLT_MODEL})
+    find_program(TONA_SYS_PYTHON python3 PATHS /usr/bin NO_DEFAULT_PATH)
+    add_test(NAME model_shapes_bolt COMMAND tona-model ${TONA_BOLT_MODEL})
+    if(TONA_SYS_PYTHON)
+        add_test(NAME chat_vs_jinja_nemotron COMMAND ${TONA_SYS_PYTHON} -I
+            ${PROJECT_SOURCE_DIR}/server/tests/chat_vs_jinja.py
+                 $<TARGET_FILE:tona-chat> ${TONA_BOLT_MODEL}
+                 ${PROJECT_SOURCE_DIR}/testing/data/chat_cases_nemotron.json)
+    endif()
+    add_test(NAME chat_tokens_nemotron COMMAND tona-chat --model ${TONA_BOLT_MODEL} --tokens
+             ${PROJECT_SOURCE_DIR}/testing/data/chat_cases_nemotron.json ${TONA_BOLT_MODEL})
+endif()
+
+# Ornith's file: its chat template against ours, byte for byte (the family comes from the model)
+set(TONA_ORNITH_MODEL ${PROJECT_SOURCE_DIR}/../work/models/ornith-1.5-35b-a3b/Ornith-1.5-35B-Q4_K_M.gguf
+    CACHE FILEPATH "Ornith model for tests")
+if(EXISTS ${TONA_ORNITH_MODEL})
+    find_program(TONA_SYS_PYTHON python3 PATHS /usr/bin NO_DEFAULT_PATH)
+    if(TONA_SYS_PYTHON)
+        add_test(NAME chat_vs_jinja_ornith COMMAND ${TONA_SYS_PYTHON} -I
+            ${PROJECT_SOURCE_DIR}/server/tests/chat_vs_jinja.py
+                 $<TARGET_FILE:tona-chat> ${TONA_ORNITH_MODEL} ${PROJECT_SOURCE_DIR}/testing/data/chat_cases.json)
+    endif()
+    add_test(NAME chat_tokens_ornith COMMAND tona-chat --model ${TONA_ORNITH_MODEL} --tokens
+             ${PROJECT_SOURCE_DIR}/testing/data/chat_cases.json ${TONA_ORNITH_MODEL})
+endif()

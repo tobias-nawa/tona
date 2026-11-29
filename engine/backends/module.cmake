@@ -1,0 +1,23 @@
+# The backends a build links: Metal as its own CMake project directory, and register_builtin() of the programs that
+# create a backend (backends/builtin.h), generated from the backends that registered themselves above
+option(TONA_BACKEND_METAL "Metal backend for Apple silicon (tier 3, engine/backends/metal/AGENTS.md)" OFF)
+if(APPLE AND TONA_BACKEND_METAL)
+    add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/metal)
+endif()
+
+# register_builtin() of the programs that create a backend (backends/builtin.h): one call per backend this build links,
+# in no order of their own; "auto" ranks the usable ones by tier, then by backends/auto_order.txt
+get_property(TONA_REGISTERED_BACKENDS GLOBAL PROPERTY TONA_REGISTERED_BACKENDS)
+get_property(TONA_BACKEND_LIBS GLOBAL PROPERTY TONA_BACKEND_LIBS)
+set(TONA_REGISTER_DECLS "")
+set(TONA_REGISTER_CALLS "")
+foreach(ns IN LISTS TONA_REGISTERED_BACKENDS)
+    string(APPEND TONA_REGISTER_DECLS "namespace ${ns} {\nvoid register_backend();\n}\n")
+    string(APPEND TONA_REGISTER_CALLS "    ${ns}::register_backend();\n")
+endforeach()
+file(STRINGS ${CMAKE_CURRENT_LIST_DIR}/auto_order.txt TONA_AUTO_ORDER_NAMES REGEX "^[^#]")
+list(TRANSFORM TONA_AUTO_ORDER_NAMES REPLACE "^(.+)$" "\"\\1\"")
+list(JOIN TONA_AUTO_ORDER_NAMES ", " TONA_AUTO_ORDER)
+configure_file(${CMAKE_CURRENT_LIST_DIR}/register_all.cpp.in ${CMAKE_CURRENT_BINARY_DIR}/register_all.cpp @ONLY)
+add_library(tona_backends STATIC ${CMAKE_CURRENT_BINARY_DIR}/register_all.cpp)
+target_link_libraries(tona_backends PUBLIC tona_backend ${TONA_BACKEND_LIBS})

@@ -1,4 +1,4 @@
-# The code of `tona setup` (the program is built by engine/CMakeLists.txt) and its tests: a project of its own, so the
+# The code of `tona setup` (the program is built by engine/client/module.cmake) and its tests: a project of its own, so the
 # tests need a C++ compiler, CMake, Python 3 and the OpenSSL development files and no HIP. Build and test:
 #   cmake -S installer -B work/build/installer -G Ninja && cmake --build work/build/installer && ctest --test-dir work/build/installer
 cmake_minimum_required(VERSION 3.28)
@@ -25,7 +25,7 @@ if(TONA_HARDEN)
 endif()
 
 # The updater of tona (engine/update/), for the first installation of a release: the same signature check, download
-# and layout, no second path. PUBLIC httplib macro as in engine/CMakeLists.txt.
+# and layout, no second path. PUBLIC httplib macro as in engine/update/module.cmake.
 find_package(OpenSSL REQUIRED)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 include(${CMAKE_CURRENT_SOURCE_DIR}/../engine/update/sources.cmake)
@@ -37,7 +37,7 @@ if(WIN32)
 else()
     target_link_libraries(tona_update PUBLIC OpenSSL::SSL OpenSSL::Crypto pthread)
 endif()
-if(APPLE)  # cpp-httplib reads the system certificates through these (as in engine/CMakeLists.txt)
+if(APPLE)  # cpp-httplib reads the system certificates through these (as in engine/update/module.cmake)
     target_link_libraries(tona_update PUBLIC "-framework CoreFoundation" "-framework Security")
 endif()
 
