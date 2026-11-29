@@ -58,11 +58,9 @@ used; the prose prompt below is the repository docs, first 52,000 characters.
 - Level 2 changes every token's -log p slightly (0 of 9649 and 0 of 10919 identical), but the mean change is below its
   noise. All bounds are 6 to 16 times below the gate: **Rule 3 passes**, within the expectation (|delta| < 0.003, bound
   < 0.005). Level 2 stays the Bolt default.
-- Side finding, outside the Rule 3 question: every one of these `tona-check` runs exits 1 because the cut-invariance
-  round of `--prefill` (same call, 3 rounds with 10 to 11 random cuts) reports "state DIFFERS" in all 3 rounds, at
-  level 1 and at level 2, on both prompts (12 of 12 rounds). So on `sm_86` and this prompt length level 2 does not make
-  the Bolt prefill cut-invariant; the unified note's check was done on the Spark (`sm_121`). The scored -log p above
-  come from the first prefill of the call; the exit code is not used. Not investigated further here.
+- Side finding, withdrawn: every one of these `tona-check` runs exits 1 because the cut-invariance round of the same
+  call reported "state DIFFERS" (12 of 12 rounds). That was a setup error (no `TONA_CUDA_PREFILL_MIN=1`), see section 3.
+  The scored -log p above come from the first prefill of the call and are not affected.
 
 ## 2. The dflash gain at level 1 and level 2 (`fb0b597f`, 6 runs per cell, 3 requests x 2 starts, opposite order)
 
@@ -90,6 +88,33 @@ the resident Bolt). `quiet_check` before and after: ok. SM clock mean 1696 MHz o
   to explain the gain. The differences between levels in the other dflash cells (-2.2 % to +4 %, prose 2K +4.0 %,
   code 16K -2.2 %) are inside the 10 to 15 % spread of those cells, except prose 2K where 140.0 (135.1-143.4) and 145.6
   (140.5-148.5) barely overlap.
+
+## 3. Cut invariance on `sm_86`: the "state DIFFERS" of section 1 was a test-setup error (`39ee3aca`)
+
+Section 1 reported "state DIFFERS" in 12 of 12 rounds at level 1 and 2. The cause is in the call, not in the engine:
+`tona-check --prefill` needs `TONA_CUDA_PREFILL_MIN=1` (the unified note says so), and section 1 ran without it. The
+first piece of a cut run is 1 to 40 tokens; below 64 tokens (`TONA_CUDA_PREFILL_MIN`) it takes the decode path, whose
+numbers differ from the prefill's. The diff of that run shows it: `kv` differs "first at 0", i.e. from the first
+position. The scored -log p of section 1 (first prefill of the call, one piece) are not affected.
+
+Runs with `TONA_CUDA_PREFILL_MIN=1`, `TONA_DETERMINISTIC=1`, `--prefill 7 --ref 0`, 3 rounds, code prompt of 2,816
+(Bolt) and 2,847 (Ornith) tokens, 2 or 3 random cuts per round:
+
+| Model | `TONA_CUDA_LT_CANON` | Result |
+|---|---|---|
+| Bolt | default (2) | **byte-equal** (3 of 3 rounds) |
+| Bolt | 1 | DIFFERS (3 of 3): state differs from byte 4,317,184, kv from byte 4 |
+| Bolt | 2 | **byte-equal** |
+| Bolt | 0 | DIFFERS (3 of 3), state from byte 224 |
+| Ornith | default, 1, 2 | **byte-equal** (3 of 3 each) |
+
+The long prompt of the benchmarks (13,160 tokens for Bolt, 9 to 10 cuts per round, via `scripts/cut-invariance.sh`):
+Bolt with the default and Ornith (13,328 tokens, same cuts) **byte-equal in 3 of 3 rounds each**. So the prompt cache is exact on `sm_86` for Bolt (level 2) and
+Ornith; level 2 does what the unified note found on `sm_121`, and level 1 and 0 differ for Bolt as expected there. Nothing
+to fix. The Coder model is not on this VM (it needs more than 24 GB), so it is not checked here.
+
+The case is now a script, `scripts/cut-invariance.sh` (sets `TONA_CUDA_PREFILL_MIN=1` itself, exits 1 on any DIFFERS,
+described in `docs/contribute/testing.md`); the GPU test of this repository for it is that script.
 
 ## Test conditions
 
