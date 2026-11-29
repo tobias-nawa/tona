@@ -19,20 +19,16 @@ shared-KV attention of `5b0750e0` is not in this state (section 1: it is why Bol
   relative, Ornith's MTP dump byte-identical to the one of `5b0750e0` (the dropped attention is bit-exact there).
 - **Active tooling**: `TONA_DETERMINISTIC=1`, no profiler, no `TONA_METAL_SOURCES`.
 
-### 2. Speed (Mac, at night, idle machine)
+### 2. Speed: postponed, documentation only
 
-- **Scope**: `tona-bench -p P -d 32 -b 1 -r 3` (one warmup and 3 counted rounds), Ornith and Bolt, P = 16,000
-  (`--ctx 16384`) and 64,000 (`--ctx 64512`). About 1.2 h.
-- **Expectation**: within 5 % below the rates of `5b0750e0` in `2026-11-29-metal-bf16-kv.md` (the same code plus the
-  multi-token attention and the add-RMSNorm fusion that are not in this state): Ornith 16K decode 29 to 32 and
-  prefill 340 to 365, 64K 20 to 22 and 165 to 175 tok/s; Bolt 16K 17 to 18.5 and 150 to 158, 64K 12 to 13 and 114 to
-  121 tok/s. Main has no Metal backend for these models, so there is no arm to compare against.
-- **Active tooling**: none; `hw_report.py` and `quiet_check.py` before and after.
+No speed run for this change. Main has no Metal backend for these models, so there is no comparison arm, and the
+speed of the code is documented in the files listed above. Speed is measured where it decides something: the pull
+request that shows Mac speeds to users measures the shipped state.
 
 ## Results (2026-11-29)
 
 Conditions at the time of the checks (17:24): load average 9.6 (my own build of the test targets just finished), other
-programs 12.5 % of all CPU threads, quiet check warning. Correctness runs, not timing.
+programs 12.5 % of all CPU threads, quiet check warning. Correctness runs, not timing; the state of the code is that of the Mac checks (`11d3d483`).
 
 ### 1. Correctness
 
