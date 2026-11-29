@@ -37,6 +37,17 @@ std::vector<double> bm25(const std::vector<std::string>& docs, const std::string
 std::vector<double> demand_events(const std::vector<Message>& msgs, const std::vector<Section>& sections,
                                   const std::vector<Candidate>& cands, double event_half_life);
 
+// A section whose original text covers the current request: cover = share of the idf mass of the request's terms
+// (terms in at least one candidate, stop words dropped) that the section contains
+struct RecallHit {
+    size_t cand = 0;
+    double cover = 0, mass = 0;  // mass: idf mass matched (ties between equal covers)
+    size_t matched = 0;
+};
+// Candidates given as sorted distinct term lists; hits with at least min_matched terms and min_cover, best first
+std::vector<RecallHit> recall_hits(const std::vector<const std::vector<std::string>*>& docs, const std::string& query,
+                                   double min_cover, size_t min_matched);
+
 // Scores, best first
 std::vector<RankedSection> rank_sections(const std::vector<Message>& msgs, const std::vector<Section>& sections,
                                          const std::vector<Candidate>& cands, const std::string& query,

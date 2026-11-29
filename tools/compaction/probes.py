@@ -12,7 +12,14 @@ items that exist only in the replaced part are still present in the compacted te
   decisions: assistant sentences that state a choice
   last_error: the newest error line of a tool result
 
-Usage: probes.py MESSAGES.json EVENT_DIR [EVENT_DIR ...]  (prints a table per directory, as JSON with --json)
+With --labels (the sidecar of synth_session.py) the planted facts are scored per class on the same events:
+
+  keep: share of the facts that are in the replaced part and still in the compacted text
+  fade: share kept (information only, dropping is allowed)
+  superseded: the new value present; stale = the old value present while the new one is missing (worse than missing)
+  returns: at the checkpoint events right after the topic came back, the share of its facts present
+
+Usage: probes.py MESSAGES.json EVENT_DIR [EVENT_DIR ...] [--labels FILE]  (a table per directory, JSON with --json)
 """
 
 import argparse
@@ -128,15 +135,50 @@ def score(old, comp, tail_len):
     return out
 
 
-def load_event(path, orig):
+def load_event(path, orig, labels=None):
     with open(path, encoding="utf-8") as fh:
         ev = json.load(fh)
     old, tail_len = replaced_part(orig[: ev["end"]], ev["messages"])
     res = score(old, ev["messages"], tail_len)
+    if labels:
+        res["_labels"] = label_scores(labels, ev, len(old))
     keys = ("tokens", "stall_s", "model_s", "sections_old", "sections_kept", "digests")
     res["_meta"] = {k: ev[k] for k in keys if k in ev}
     res["_meta"]["replaced_messages"] = len(old)
     return res
+
+
+def has_all(needles, text):
+    return all(n in text for n in needles)
+
+
+def label_scores(labels, ev, replaced_len):
+    """{class: (hits, total)} plus "stale" for one event; only facts that the compaction replaced count."""
+    text = "\n".join(text_of(m) for m in ev["messages"])
+    out = {"keep": [0, 0], "fade": [0, 0], "superseded": [0, 0], "stale": [0, 0], "returns": [0, 0]}
+    checkpoint = {c["fact"] for c in labels["checkpoints"] if c["end"] == ev["end"]}
+    for f in labels["facts"]:
+        if f["class"] in ("keep", "fade") and f["msg"] < replaced_len:
+            tally(out[f["class"]], has_all(f["needles"], text))
+        elif f["class"] == "superseded":
+            score_superseded(out, f, text, (ev["end"], replaced_len))
+        elif f["class"] == "returns" and f["id"] in checkpoint and f["msg"] < replaced_len:
+            tally(out["returns"], has_all(f["needles"], text))
+    return {k: tuple(v) for k, v in out.items()}
+
+
+def score_superseded(out, f, text, bounds):
+    end, replaced_len = bounds
+    if "new" not in f or f["msg_new"] >= end or f["msg_old"] >= replaced_len:
+        return
+    new_in = has_all(f["new"], text)
+    tally(out["superseded"], new_in)
+    tally(out["stale"], has_all(f["old"], text) and not new_in)
+
+
+def tally(pair, hit):
+    pair[0] += bool(hit)
+    pair[1] += 1
 
 
 def aggregate(results):
@@ -147,20 +189,34 @@ def aggregate(results):
     return rows
 
 
+def aggregate_labels(results):
+    rows = {}
+    for k in ("keep", "fade", "superseded", "stale", "returns"):
+        pairs = [r["_labels"][k] for r in results if "_labels" in r and r["_labels"][k][1]]
+        rows[k] = (sum(h for h, _ in pairs) / sum(t for _, t in pairs), sum(t for _, t in pairs)) if pairs else None
+    return rows
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("messages")
     ap.add_argument("dirs", nargs="+")
+    ap.add_argument("--labels", help="sidecar of synth_session.py")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args()
     with open(a.messages, encoding="utf-8") as fh:
         orig = json.load(fh)
+    labels = None
+    if a.labels:
+        with open(a.labels, encoding="utf-8") as fh:
+            labels = json.load(fh)
     report = {}
     for d in a.dirs:
-        results = [load_event(p, orig) for p in sorted(glob.glob(f"{d}/event-*.json"))]
+        results = [load_event(p, orig, labels) for p in sorted(glob.glob(f"{d}/event-*.json"))]
         report[d] = {
             "events": len(results),
             "recall": aggregate(results),
+            "labels": aggregate_labels(results) if labels else None,
             "tokens": statistics.mean(r["_meta"].get("tokens", 0) for r in results) if results else 0,
         }
     if a.json:
@@ -168,6 +224,8 @@ def main():
         return
     for d, r in report.items():
         print(f"{d}: {r['events']} events, mean tokens after {r['tokens']:.0f}")
+        for k, v in (r["labels"] or {}).items():
+            print(f"  [{k:10s}]", "n/a" if v is None else f"{v[0]:.3f} (n={v[1]})")
         for k, v in r["recall"].items():
             print(f"  {k:13s}", "n/a" if v is None else f"{v[0]:.3f} +- {v[1]:.3f} (n={v[2]})")
 

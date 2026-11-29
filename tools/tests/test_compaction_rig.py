@@ -15,14 +15,16 @@ SAMPLE = ROOT / "engine" / "tests" / "data" / "compaction" / "synth-small.json"
 
 
 def test_generator_is_deterministic_and_matches_the_committed_sample():
-    a = synth_session.generate(30, 1, 1500)
-    assert a == synth_session.generate(30, 1, 1500)
-    assert a != synth_session.generate(30, 2, 1500)
+    a, labels = synth_session.generate(30, 1, 1500)
+    assert (a, labels) == synth_session.generate(30, 1, 1500)
+    assert a != synth_session.generate(30, 2, 1500)[0]
     assert json.loads(SAMPLE.read_text(encoding="utf-8")) == json.loads(json.dumps(a, separators=(",", ":")))
+    sidecar = json.loads(SAMPLE.with_suffix(".labels.json").read_text(encoding="utf-8"))
+    assert sidecar == json.loads(json.dumps(labels))
 
 
 def test_session_has_the_structure_the_probes_look_for():
-    msgs = synth_session.generate(30, 1, 1500)
+    msgs, _ = synth_session.generate(30, 1, 1500)
     assert msgs[0]["role"] == "user" and "ledgerd" in msgs[0]["content"]
     assert "Never" in msgs[2]["content"] or "Always" in msgs[2]["content"] or "Use Decimal" in msgs[2]["content"]
     tools = {c["name"] for m in msgs for c in m["calls"]}
@@ -36,11 +38,11 @@ def test_session_has_the_structure_the_probes_look_for():
 
 
 def test_probes_find_what_a_compaction_kept_and_lost():
-    msgs = synth_session.generate(30, 1, 1500)
+    msgs, _ = synth_session.generate(30, 1, 1500)
     end = len(msgs) - 1
     while msgs[end - 1]["role"] == "assistant":
         end -= 1
-    tail = msgs[end - 40 : end]
+    tail = msgs[end - 6 : end]
     while tail[0]["role"] == "tool":
         tail = tail[1:]
     old = msgs[: end - len(tail)]
@@ -55,3 +57,35 @@ def test_probes_find_what_a_compaction_kept_and_lost():
     assert kept["paths_edited"][1] > 0 and kept["paths_edited"][0] == kept["paths_edited"][1]
     assert lost["paths_edited"][0] == 0
     assert probes.replaced_part(msgs[:end], [note, *tail])[1] == len(tail)
+
+
+def test_labels_point_at_their_facts_and_cover_every_class():
+    msgs, labels = synth_session.generate(30, 1, 1500)
+    classes = {}
+    for f in labels["facts"]:
+        classes.setdefault(f["class"], []).append(f)
+        for needle, idx in [(n, f["msg"]) for n in f.get("needles", [])] + [
+            (n, f["msg_old"]) for n in f.get("old", [])
+        ]:
+            assert needle in synth_session.json.dumps(msgs[idx])
+        for needle in f.get("new", []):
+            assert needle in synth_session.json.dumps(msgs[f["msg_new"]])
+    assert {"keep", "fade", "superseded", "returns"} <= set(classes)
+    assert all(len(v) >= 3 for v in classes.values())
+    returns = classes["returns"]
+    assert all(f["return_msg"] - f["msg"] > 100 for f in returns)  # quiet for many messages
+    assert [c["end"] for c in labels["checkpoints"]] == [f["return_msg"] + 1 for f in returns]
+    assert all(msgs[c["end"] - 1]["role"] == "user" for c in labels["checkpoints"])
+
+
+def test_label_scores_count_stale_facts_as_errors():
+    msgs, labels = synth_session.generate(30, 1, 1500)
+    sup = next(f for f in labels["facts"] if f["class"] == "superseded" and "new" in f)
+    end = sup["msg_new"] + 5
+    old_only = {"end": end, "messages": [{"role": "user", "content": sup["old"][0], "calls": []}]}
+    both = {"end": end, "messages": [{"role": "user", "content": sup["old"][0] + " " + sup["new"][0], "calls": []}]}
+    only_this = {"facts": [sup], "checkpoints": []}
+    assert probes.label_scores(only_this, old_only, end)["stale"] == (1, 1)
+    assert probes.label_scores(only_this, both, end)["stale"] == (0, 1)
+    assert probes.label_scores(only_this, both, end)["superseded"] == (1, 1)
+    del msgs, labels

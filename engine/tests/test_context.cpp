@@ -129,10 +129,17 @@ CompactParams params(size_t n_ctx) {
     return p;
 }
 
+bool has(const std::vector<Message>& msgs, const std::string& needle) {
+    for (const auto& m : msgs)
+        if (m.content.find(needle) != std::string::npos) return true;
+    return false;
+}
+
 // Observes the history and compacts; stores the frozen head like the server does
 Compacted step(SessionStore& st, const std::vector<Message>& h, size_t n_ctx) {
     const Snapshot snap = st.observe(h, chars4);
     Compacted c = compact(snap, h, 100, params(n_ctx), chars4);
+    if (c.recall_changed && !c.fresh) st.set_recalled(snap.id, c.recalled);
     if (c.fresh) st.set_frozen(snap.id, c.frozen);
     return c;
 }
@@ -203,6 +210,61 @@ void test_tool_pairs_whole() {
         if (c.msgs[k].role == "tool") EXPECT(c.msgs[k - 1].role == "assistant" || c.msgs[k - 1].role == "tool");
 }
 
+// A topic from turn 3 is compacted away (the head has room for few sections), then the user returns to it
+void test_recall_returns() {
+    SessionStore st(4, 1000000);
+    std::vector<Message> h = history(12);
+    const size_t zebra = 1 + 3 * 6;  // first message of turn 3 (a turn has 1 + 2 * 2 + 1 = 6 messages)
+    EXPECT(h[zebra].role == "user");
+    h[zebra].content = "task 3: the zebra allocator signs blocks with salt_x93k";
+    Snapshot snap = st.observe(h, chars4);
+    CompactParams p = params(1500);
+    p.summary_frac = 0.05;
+    Compacted c = compact(snap, h, 100, p, chars4);
+    EXPECT(c.fresh && !has(c.msgs, "salt_x93k"));
+    st.set_frozen(snap.id, c.frozen);
+    // Unrelated request: nothing comes back
+    h.push_back(msg("user", "now rename a variable in src/mod2.cpp"));
+    snap = st.observe(h, chars4);
+    c = compact(snap, h, 100, p, chars4);
+    EXPECT(c.rewritten && c.recalled.keys.empty() && !has(c.msgs, "Recalled context"));
+    // The return: the block sits between head and tail and carries the original text
+    h.push_back(msg("assistant", "ok"));
+    h.push_back(msg("user", "back to the zebra allocator: which salt_x93k signs the blocks?"));
+    snap = st.observe(h, chars4);
+    c = compact(snap, h, 100, p, chars4);
+    EXPECT(c.recall_changed && c.recalled.keys.size() == 1 && has(c.msgs, "salt_x93k"));
+    size_t at = 0;
+    while (at < c.msgs.size() && c.msgs[at].content.find("Recalled context") == std::string::npos) at++;
+    EXPECT(at > 1 && at + 1 < c.msgs.size() && c.msgs[at].role == "user");
+    EXPECT(c.msgs[1].content.find("Context compacted") != std::string::npos);  // the head is untouched
+    st.set_recalled(snap.id, c.recalled);
+    // The block stays for the next request of the turn and does not change
+    h.push_back(msg("assistant", "checking"));
+    h.push_back(msg("tool", "result"));
+    snap = st.observe(h, chars4);
+    const Compacted d = compact(snap, h, 100, p, chars4);
+    EXPECT(!d.recall_changed && d.recalled.text == c.recalled.text);
+}
+
+// The harness drops its old history: the sections that fell out stay in the archive and can still come back
+void test_archive_recall() {
+    SessionStore st(4, 1000000);
+    std::vector<Message> h = history(8);
+    const size_t zebra = 1 + 4 * 6;
+    h[zebra].content = "task 4: the zebra allocator signs blocks with salt_x93k";
+    st.observe(h, chars4);
+    // The harness keeps system, first turn and a short new tail
+    std::vector<Message> h2(h.begin(), h.begin() + 8);
+    turn(h2, 20, 1, 100);
+    h2.push_back(msg("user", "back to the zebra allocator: which salt_x93k signs the blocks?"));
+    const Snapshot snap = st.observe(h2, chars4);
+    EXPECT(snap.archive && !snap.archive->empty());
+    const Compacted c = compact(snap, h2, 100, params(100000), chars4);
+    EXPECT(c.rewritten && c.recalled.keys.size() == 1 && has(c.msgs, "salt_x93k"));
+    EXPECT(c.msgs[0].role == "system");
+}
+
 }  // namespace
 
 int main() {
@@ -216,5 +278,7 @@ int main() {
         test_compact_history_diverges();
         test_ranking_prefers_relevant();
         test_tool_pairs_whole();
+        test_recall_returns();
+        test_archive_recall();
     });
 }

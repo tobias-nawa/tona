@@ -55,6 +55,46 @@ std::vector<double> bm25(const std::vector<std::string>& docs, const std::string
     return score;
 }
 
+namespace {
+
+bool stop_word(const std::string& w) {
+    static const std::unordered_set<std::string> stop = {
+        "the", "and", "to", "which", "it",     "is",   "of",  "in",  "for", "that", "this", "back", "what",
+        "how", "did", "we", "you",   "please", "with", "was", "are", "can", "our",  "from", "use"};
+    return stop.count(w) > 0;
+}
+
+}  // namespace
+
+std::vector<RecallHit> recall_hits(const std::vector<const std::vector<std::string>*>& docs, const std::string& query,
+                                   double min_cover, size_t min_matched) {
+    std::unordered_map<std::string, int> df;
+    for (const auto* d : docs)
+        for (const auto& w : *d) df[w]++;
+    std::vector<std::pair<std::string, double>> q;  // term, idf
+    std::unordered_set<std::string> seen;
+    for (auto& w : terms(query)) {
+        const auto it = df.find(w);
+        if (stop_word(w) || it == df.end() || !seen.insert(w).second) continue;
+        q.emplace_back(w, std::log(1 + ((double)docs.size() - it->second + 0.5) / (it->second + 0.5)));
+    }
+    double all = 0;
+    for (const auto& t : q) all += t.second;
+    std::vector<RecallHit> out;
+    for (size_t i = 0; i < docs.size() && all > 0; i++) {
+        RecallHit h;
+        h.cand = i;
+        for (const auto& t : q)
+            if (std::binary_search(docs[i]->begin(), docs[i]->end(), t.first)) h.mass += t.second, h.matched++;
+        h.cover = h.mass / all;
+        if (h.matched >= min_matched && h.cover >= min_cover) out.push_back(h);
+    }
+    std::stable_sort(out.begin(), out.end(), [](const auto& a, const auto& b) {
+        return a.cover != b.cover ? a.cover > b.cover : a.mass > b.mass;
+    });
+    return out;
+}
+
 std::vector<double> demand_events(const std::vector<Message>& msgs, const std::vector<Section>& sections,
                                   const std::vector<Candidate>& cands, double event_half_life) {
     // item -> (section of the assistant message that names it), one entry per message

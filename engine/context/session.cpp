@@ -45,8 +45,9 @@ SessionStore::Session& SessionStore::locate(const std::vector<Message>& msgs, co
         const size_t len = common_prefix(s.hashes, hashes);
         if (len > best_len) best = &s, best_len = len;
     }
-    // A history that shares less than half with the stored one is another conversation with the same start
-    if (best && best_len * 2 >= std::min(best->hashes.size(), hashes.size())) return *best;
+    // The same start (system messages and first message) is the same conversation: when the harness drops or rewrites
+    // its history, the sections that fell out stay in the archive of the session
+    if (best && best_len > body_start(msgs)) return *best;
     if (sessions_.size() >= max_) {
         const auto old = std::min_element(sessions_.begin(), sessions_.end(),
                                           [](const Session& a, const Session& b) { return a.seen < b.seen; });
@@ -58,17 +59,57 @@ SessionStore::Session& SessionStore::locate(const std::vector<Message>& msgs, co
     return sessions_.back();
 }
 
+void SessionStore::archive_dropped(Session& s, size_t keep) const {
+    auto arc = std::make_shared<std::vector<ArchiveEntry>>(*s.archive);
+    for (const auto& sec : s.sections) {
+        if (!sec.closed || sec.first < keep) continue;
+        ArchiveEntry e;
+        e.key = sec.key;
+        e.msgs.assign(s.msgs.begin() + (ptrdiff_t)sec.first, s.msgs.begin() + (ptrdiff_t)sec.last);
+        if (const auto it = s.summaries.find(sec.key); it != s.summaries.end()) e.summary = it->second.text;
+        for (const auto& m : e.msgs) e.chars += m.content.size();
+        arc->push_back(std::move(e));
+    }
+    size_t total = 0;
+    for (const auto& e : *arc) total += e.chars;
+    while (total > archive_cap_ && !arc->empty()) {  // the lowest score first, the oldest among equals
+        const auto victim = std::min_element(
+            arc->begin(), arc->end(), [](const ArchiveEntry& a, const ArchiveEntry& b) { return a.score < b.score; });
+        total -= victim->chars;
+        arc->erase(victim);
+    }
+    s.archive = std::move(arc);
+}
+
+void SessionStore::index_terms(Session& s) const {
+    std::shared_ptr<TermIndex> idx;
+    for (const auto& sec : s.sections) {
+        if (!sec.closed || s.terms->count(sec.key)) continue;
+        if (!idx) idx = std::make_shared<TermIndex>(*s.terms);
+        std::string text;
+        for (size_t i = sec.first; i < sec.last; i++) text += transcript(s.msgs[i], 20000);
+        std::vector<std::string> t = terms(text);
+        std::sort(t.begin(), t.end());
+        t.erase(std::unique(t.begin(), t.end()), t.end());
+        (*idx)[sec.key] = std::move(t);
+    }
+    if (idx) s.terms = std::move(idx);
+}
+
 void SessionStore::extend(Session& s, const std::vector<Message>& msgs, const std::vector<uint64_t>& hashes,
                           const TokenCounter& count) {
     const size_t keep = common_prefix(s.hashes, hashes);
+    if (keep < s.msgs.size()) archive_dropped(s, keep);
     s.msgs.resize(keep), s.hashes.resize(keep), s.tokens.resize(keep);
     for (size_t i = keep; i < msgs.size(); i++) {
         s.msgs.push_back(msgs[i]);
         s.hashes.push_back(hashes[i]);
         s.tokens.push_back(message_tokens(msgs[i], count));
     }
-    if (s.frozen.valid() && s.frozen.prefix != prefix_hash(s.hashes, s.frozen.cut)) s.frozen = Frozen{};
+    if (s.frozen.valid() && s.frozen.prefix != prefix_hash(s.hashes, s.frozen.cut))
+        s.frozen = Frozen{}, s.recalled = Recalled{};
     s.sections = split_sections(s.msgs, s.hashes, s.tokens, body_start(s.msgs), step_cap_);
+    index_terms(s);
 }
 
 Snapshot SessionStore::observe(const std::vector<Message>& msgs, const TokenCounter& count) {
@@ -83,6 +124,7 @@ Snapshot SessionStore::observe(const std::vector<Message>& msgs, const TokenCoun
     snap.id = s.id;
     snap.hashes = s.hashes, snap.tokens = s.tokens, snap.sections = s.sections, snap.summaries = s.summaries;
     snap.evergreen = s.evergreen, snap.frozen = s.frozen;
+    snap.recalled = s.recalled, snap.terms = s.terms, snap.archive = s.archive;
     return snap;
 }
 
@@ -92,6 +134,19 @@ void SessionStore::set_frozen(uint64_t id, Frozen f) {
         if (s.id == id) {
             f.prefix = prefix_hash(s.hashes, f.cut);
             s.frozen = std::move(f);
+            s.recalled = Recalled{};
+        }
+}
+
+void SessionStore::set_recalled(uint64_t id, Recalled r) {
+    std::lock_guard lk(mu_);
+    for (auto& s : sessions_)
+        if (s.id == id) {
+            auto arc = std::make_shared<std::vector<ArchiveEntry>>(*s.archive);
+            for (auto& e : *arc)
+                if (std::find(r.keys.begin(), r.keys.end(), e.key) != r.keys.end()) e.score = 1;
+            s.archive = std::move(arc);
+            s.recalled = std::move(r);
         }
 }
 

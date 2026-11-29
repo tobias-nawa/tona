@@ -5,6 +5,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <unordered_map>
@@ -32,6 +33,28 @@ struct Frozen {
     bool valid() const { return cut > 0; }
 };
 
+// Sections brought back into the prompt because the conversation returned to their topic: the block that sits between
+// the frozen head and the verbatim tail. It only grows until the next compaction, so the tail is prefilled again only
+// when a new section comes in.
+struct Recalled {
+    std::vector<uint64_t> keys;
+    std::string text;
+    size_t tokens = 0;
+};
+
+// A section the harness dropped from its history: the original messages stay here, so a later return to the topic can
+// still bring them back. Size-capped; the lowest score goes first.
+struct ArchiveEntry {
+    uint64_t key = 0;
+    std::vector<Message> msgs;
+    std::string summary;  // empty if the section never got one
+    double score = 0;     // raised when the section is recalled
+    size_t chars = 0;
+};
+
+// Distinct terms of every closed section's original text (sorted), for the relevance of a recall
+using TermIndex = std::unordered_map<uint64_t, std::vector<std::string>>;
+
 // What a compaction needs from a session, copied under the lock
 struct Snapshot {
     uint64_t id = 0;
@@ -41,6 +64,9 @@ struct Snapshot {
     std::unordered_map<uint64_t, SectionSummary> summaries;
     Evergreen evergreen;
     Frozen frozen;
+    Recalled recalled;
+    std::shared_ptr<const TermIndex> terms;
+    std::shared_ptr<const std::vector<ArchiveEntry>> archive;
 };
 
 // One section waiting for a summary: the messages and the evergreen list the summarizer sees
@@ -53,11 +79,14 @@ struct SummaryWork {
 
 class SessionStore {
 public:
-    SessionStore(size_t max_sessions, size_t step_cap) : max_(max_sessions), step_cap_(step_cap) {}
+    SessionStore(size_t max_sessions, size_t step_cap, size_t archive_chars = size_t{64} << 20)
+        : max_(max_sessions), step_cap_(step_cap), archive_cap_(archive_chars) {}
 
     // Registers the history of a request (a new session or the one it continues) and returns its state
     Snapshot observe(const std::vector<Message>& msgs, const TokenCounter& count);
+    // A new compaction: stores the head and clears the recalled block
     void set_frozen(uint64_t id, Frozen f);
+    void set_recalled(uint64_t id, Recalled r);
     // The oldest closed section without a summary of the session seen last; empty if there is none
     std::optional<SummaryWork> next_work() const;
     // Stores a summary and applies the evergreen edits; false if the session or the section is gone
@@ -77,15 +106,20 @@ private:
         std::unordered_map<uint64_t, SectionSummary> summaries;
         Evergreen evergreen;
         Frozen frozen;
+        Recalled recalled;
+        std::shared_ptr<const TermIndex> terms = std::make_shared<TermIndex>();
+        std::shared_ptr<const std::vector<ArchiveEntry>> archive = std::make_shared<std::vector<ArchiveEntry>>();
         std::chrono::steady_clock::time_point seen;
     };
     Session& locate(const std::vector<Message>& msgs, const std::vector<uint64_t>& hashes);
+    void archive_dropped(Session& s, size_t keep) const;
+    void index_terms(Session& s) const;
     void extend(Session& s, const std::vector<Message>& msgs, const std::vector<uint64_t>& hashes,
                 const TokenCounter& count);
 
     mutable std::mutex mu_;
     std::vector<Session> sessions_;
-    size_t max_, step_cap_;
+    size_t max_, step_cap_, archive_cap_;
     uint64_t next_id_ = 1;
 };
 

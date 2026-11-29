@@ -1,6 +1,6 @@
-# 79: Engine-side context compaction: design, replay rig and measurement plan (#74, #55)
+# 79: Lookback, incremental ranked context compaction in the engine: design, replay rig and measurement plan (#74, #55)
 
-Status: design and rig written, nothing measured yet. Rates quoted are estimates from earlier measurements and are marked
+Lookback is the name of the feature; the code lives in `engine/context/`. Status: design and rig written, nothing measured yet. Rates quoted are estimates from earlier measurements and are marked
 as such. Prior art and the captured harness requests: research/78-compaction.md (branch `research/compaction`, sections 1,
 3a, 4, 6, 9, 10); the cited papers below were read as abstracts there.
 
@@ -8,17 +8,19 @@ as such. Prior art and the captured harness requests: research/78-compaction.md 
 
 The engine keeps the session history itself and compacts it, the same for every harness. Everything runs in
 `engine/context/` (pure logic, unit tested, no GPU) and `engine/server/context_hook.*` (the server side). Off unless
-`TONA_ENGINE_COMPACT=1`; with it off no code path runs and tokens are bit-identical.
+`TONA_LOOKBACK=1`; with it off no code path runs and tokens are bit-identical.
 
 | Part | Design |
 |---|---|
 | Session store | Conversation = system messages plus first message; a request that shares at least half of its history with a stored session continues it (longest common prefix of the message hashes), otherwise a new session. Eight sessions, least recently seen goes first. Messages, sections, summaries and the evergreen list live in RAM only, are never logged and go with the session. Persistence with the stash is not built (a restart loses summaries, the next idle pauses make them again). |
-| Sections | A user turn and the agent steps that followed it. A boundary is a user message after a non-user message, and, inside a long agent loop, the assistant message after a tool result once the section holds `TONA_ENGINE_COMPACT_STEP_TOKENS` (6000) tokens. A tool call and its results stay in one section. The split of a prefix of the history is the prefix of the split, so a section keeps its identity (hash of its messages) while the history grows. |
+| Sections | A user turn and the agent steps that followed it. A boundary is a user message after a non-user message, and, inside a long agent loop, the assistant message after a tool result once the section holds `TONA_LOOKBACK_STEP_TOKENS` (6000) tokens. A tool call and its results stay in one section. The split of a prefix of the history is the prefix of the split, so a section keeps its identity (hash of its messages) while the history grows. |
 | Idle summaries | In a pause the model summarizes the oldest closed section that has no summary: at most 250 words, paths, symbols, commands, errors and decisions verbatim, greedy (reproducible). Once per section, never a summary of summaries. The engine appends the trail itself from the tool calls (files edited and read, commands, error lines), so the artifact trail does not depend on the model. Sections under 300 tokens get the extractive digest, the model adds nothing there. |
 | Evergreen | Same pass: the model edits a list of goals (2), rules, decisions, open items (`+ kind: text`, `~ E3: text`, `- E3`), capped at 4000 characters, open items and the oldest first out. Never ranked out. |
 | Ranking | score = 0.5 relevance + 0.2 age + 0.3 trending (start values, tuned in section 5), each in [0,1]. Relevance: BM25 of the summary against the last six messages. Age: 0.5^(sections from the newest / 8). Trending: demand events, i.e. later assistant messages (calls and text) that name an anchor of the section (path, symbol, error line), weighted 0.5^(sections since the event / 6), log-scaled. Only assistant messages count, so the re-injection of files after a harness compaction (user and tool messages) is no event. A section the last compaction kept gets +0.05, which keeps the head stable. |
-| Compaction | Trigger: estimated prompt above `TONA_ENGINE_COMPACT_AT` (0.75) of `n_ctx`. Result: system messages unchanged, one user message (standing context, then the selected summaries oldest first, within 0.20 of `n_ctx` minus the evergreen), an acknowledgement when the next message is a user turn, then the last turns verbatim (up to 0.25 of `n_ctx`, starting at a section boundary, so a call never loses its results). Sections without a summary enter as digest. |
+| Compaction | Trigger: estimated prompt above `TONA_LOOKBACK_AT` (0.75) of `n_ctx`. Result: system messages unchanged, one user message (standing context, then the selected summaries oldest first, within 0.20 of `n_ctx` minus the evergreen), an acknowledgement when the next message is a user turn, then the last turns verbatim (up to 0.25 of `n_ctx`, starting at a section boundary, so a call never loses its results). Sections without a summary enter as digest. |
 | Stability | The rewritten head is stored in the session (`Frozen`) and put into every later request unchanged while the replaced messages are unchanged (hash check). The next compaction only moves the cut forward and re-selects. If the harness edits an old message the head is dropped and the request goes through as the harness sent it. |
+| Recall (return to a topic) | Every request with a frozen head is checked: the sections that were compacted away (and the archive, below) are scored against the current user turn by the share of the idf mass of its terms that their original text contains (stop words dropped, at least two terms, `TONA_LOOKBACK_RECALL_COVER` 0.5). Up to three sections come back as one "recalled context" block between the frozen head and the verbatim tail: the original text if it fits a third of the recall budget (0.10 of `n_ctx`), else the summary. The block only grows until the next compaction, so the tail is prefilled again only when a section is added; the head and its prefix cache stay intact. |
+| Archive | The session keeps the original messages of every closed section. When the harness drops or rewrites its own history (its prefix diverges from the stored one), the sections that fell out move to an archive of the session (RAM, 64 MB of text, the lowest score goes first, recalled sections score 1), and stay recallable. With no frozen head the system messages serve as head. |
 | Usage | `usage` reports what the model processed (rewritten prompt, cache hits), as it always does. The harness therefore sees a prompt far below its own window, never reaches its own compaction threshold, and keeps its own full history; the engine rewrites each request. `/status` has a `context` block with counters. |
 
 Deviations from the ticket, with the reason:
@@ -46,11 +48,11 @@ Deviations from the ticket, with the reason:
   39 s at 1,500 tok/s (prefill rate of research/35). The harness's own compaction costs the summary decode (30 to 115 s)
   plus the head prefill (4 to 26 s). The engine saves the decode and pays the prefill of the tail, so head and tail
   fractions are the main stall lever: 0.15 and 0.10 give about 33K tokens, 22 s.
-- Pre-compaction in the pause (built in round 1). When the prompt passes `TONA_ENGINE_COMPACT_PRE` (0.65 of `n_ctx`)
+- Pre-compaction in the pause (built in round 1). When the prompt passes `TONA_LOOKBACK_PRE` (0.65 of `n_ctx`)
   and no summary is missing, the idle worker freezes the compaction for the newest request and computes the rewritten
   prompt with a warm-up job (cached in RAM or on the SSD, interrupted by any request at a slice boundary). The request
   that would cross the trigger then finds its head in the cache and prefills only its new messages. Measured with and
-  without (`TONA_ENGINE_COMPACT_PREWARM=0`, and `TONA_ENGINE_COMPACT_PRE=0` for compaction only at the trigger). Relevance
+  without (`TONA_LOOKBACK_PREWARM=0`, and `TONA_LOOKBACK_PRE=0` for compaction only at the trigger). Relevance
   uses the turns of that moment, the freshest ones.
 
 ## 3. Replay rig
@@ -66,7 +68,7 @@ harness's own summaries dropped).
 | `engine` | this design; summaries by the model in sequence (the idle worker's prompts and parser) | yes |
 | `digest` | the same without model summaries (extractive digests, evergreen empty): what the design gives for free | no |
 | `recency` | `engine` with ranking off: newest sections first | yes |
-| `harness` | rolling summary as OpenCode and Claude Code do it: at 0.9 `n_ctx` the model summarizes prior summary plus the old part (tool results clipped to 2,000 characters), last 20K tokens raw | yes |
+| `harness` | harness-style rolling summary in the shape captured in research/78 section 9: at 0.9 `n_ctx` the model summarizes prior summary plus the old part (tool results clipped to 2,000 characters), last 20K tokens raw | yes |
 | `mask` | observation masking: tool results older than the newest ten replaced by a stub until half the window | no |
 | `none` | the uncompacted history, where it fits | no |
 
@@ -80,6 +82,16 @@ measurement asks the model.
 Continuity (`tools/compaction/continuity.py`, next step of the rig): the model gets the compacted and the uncompacted
 history at the same point (greedy) and the next step is compared: same tool and same target (path or first word of the
 command). Needs the model on a server; the uncompacted prompt is up to 128K tokens.
+
+Ground truth (labels). The generator plants facts on purpose, with message positions, in a sidecar
+(`synth-small.labels.json`): `keep` (goal, rules, decisions in force, open items, state of an edited file), `fade`
+(resolved error, one-off output, dead end), `superseded` (a decision reversed, a value corrected; old and new needle) and
+`returns` (a topic mentioned, quiet for many turns, then brought back by a user message; the sidecar lists the request
+boundary right after it as a checkpoint). Three tracks per class per session. `probes.py --labels` scores per class on
+the events and the checkpoints: keep recall, fade retention (information), superseded recall of the new value,
+stale rate (old value present while the new one is missing: counted as an error, worse than a missing fact), returns
+recall at the checkpoints; cost is the prompt tokens after the rewrite and the model seconds. `tona-compact-replay
+--labels` also emits an event at every checkpoint, for every variant, so recall is compared at the moment of the return.
 
 Synthetic sessions (in the repository, reproducible by anyone): `tools/compaction/synth_session.py` writes a made-up
 multi-hour coding session from a seed (all text new): goal first, rules in the second message, tool calls with results
@@ -128,6 +140,21 @@ foreground request? yes: interruptible prefill or park. (5) prewarm: is the stal
 rewrite below 5 s with it and near the prefill estimate without it? no: look at the cache hit (checkpoint at the end of
 the head) before anything else.
 
+Expectation for the labels (first round, synthetic set): keep at least 0.9 for `engine` and below that for `harness`
+(estimate: a single summary of 3,000 tokens cannot hold three rules, decisions and open items over 30 turns); stale rate
+`engine` near 0 because the latest value sits in the verbatim tail or in a newer summary, `harness` above 0 when the old
+value survives in an older summary; returns recall with recall on at least 0.8, with recall off about the keep recall of
+the summary only (the planted salt is in the original text, rarely in a 250-word summary); `harness` cannot recall.
+
+## Round 2 (planned): a search tool over the session store
+
+After automatic recall has numbers: a tool the model calls itself ("search earlier context"). Route: a small MCP server
+that `tona claude` and `tona opencode` configure, so the harness sees it as an ordinary tool; the engine adding the tool
+and answering its calls internally only if MCP is unworkable. Schema under 200 tokens, each result capped at 1 to 2K
+tokens: the best sections with their ids. Measured against automatic recall alone: recall per label (the `returns` class
+first), tool calls per hour, tokens spent on calls and results, and whether the Coder calls it when it should and leaves
+it alone when it should not.
+
 ## 5. What is open
 
 - Unit tests and build: the code is written and passes the format, length, complexity and comment gates; the build and
@@ -147,6 +174,5 @@ Forgetting (2610.35496): masking and delayed deletion match summaries on SWE-ben
 configuration saves cost, hence the `mask` variant and the prefix stability of the head; What Context Does a Coding
 Agent Need (2607.09691): source text beats natural-language summaries, hence the verbatim tail and the engine-written
 trail; Beyond Token Savings (2609.32961) and TurnCost (2610.15093): wall time counts, not tokens, hence the stall
-measurement; OpenCode's background pre-computation (30 to 60 s ahead) and Anthropic's background compaction are the
-one-shot cousins of the idle summaries; Generative Agents (2304.03442) for the three-part score; MemGPT (2310.08560) for
+measurement; background pre-computation of one summary (research/78 section 3d) is the one-shot cousin of the idle summaries; Generative Agents (2304.03442) for the three-part score; MemGPT (2310.08560) for
 the always-resident core memory that the evergreen list copies.

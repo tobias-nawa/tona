@@ -107,21 +107,99 @@ Frozen build_frozen(const Snapshot& snap, const std::vector<Message>& msgs, size
     const size_t body = body_start(msgs);
     f.head.assign(msgs.begin(), msgs.begin() + (ptrdiff_t)body);
     f.head.push_back({"user", text, "", {}});
-    if (msgs[cut].role == "user") f.head.push_back({"assistant", "Understood. I continue from these notes.", "", {}});
     f.head_tokens = std::accumulate(snap.tokens.begin(), snap.tokens.begin() + (ptrdiff_t)cut, size_t{0});
     return f;
 }
 
-std::vector<Message> with_head(const Frozen& f, const std::vector<Message>& msgs) {
+constexpr const char* kAck = "Understood. I continue from these notes.";
+
+// System messages, the context message, the recalled block if there is one, then the verbatim tail. Acknowledgements
+// keep the roles alternating; the first one is the same with and without a recalled block, so the cache holds up to it.
+std::vector<Message> assemble(const Frozen& f, const Recalled& rec, const std::vector<Message>& msgs) {
     std::vector<Message> out = f.head;
+    const bool tail_user = f.cut < msgs.size() && msgs[f.cut].role == "user";
+    if (!rec.text.empty()) {
+        out.push_back({"assistant", kAck, "", {}});
+        out.push_back({"user", rec.text, "", {}});
+        if (tail_user) out.push_back({"assistant", "Noted. I use them for the current request.", "", {}});
+    } else if (tail_user) {
+        out.push_back({"assistant", kAck, "", {}});
+    }
     out.insert(out.end(), msgs.begin() + (ptrdiff_t)f.cut, msgs.end());
     return out;
 }
 
-size_t head_cost(const Frozen& f, const TokenCounter& count) {
-    size_t n = 0;
+size_t head_cost(const Frozen& f, const Recalled& rec, const TokenCounter& count) {
+    size_t n = 40 + rec.tokens;  // acknowledgements
     for (const auto& m : f.head) n += 6 + count(m.content);
     return n;
+}
+
+// A section that can come back: its original messages (in the request or in the archive), terms and summary
+struct RecallCand {
+    uint64_t key = 0;
+    const std::vector<std::string>* terms = nullptr;
+    const Message* first = nullptr;
+    size_t n = 0;
+    std::string summary;
+};
+
+std::vector<RecallCand> recall_candidates(const Snapshot& snap, const std::vector<Message>& msgs, size_t cut) {
+    std::vector<RecallCand> out;
+    const size_t body = body_start(msgs);
+    const auto add = [&](uint64_t key, const Message* first, size_t n, std::string summary) {
+        if (!snap.terms) return;
+        const auto t = snap.terms->find(key);
+        const auto& rk = snap.recalled.keys;
+        if (t == snap.terms->end() || std::find(rk.begin(), rk.end(), key) != rk.end()) return;
+        out.push_back({key, &t->second, first, n, std::move(summary)});
+    };
+    for (const auto& sec : snap.sections) {
+        if (!sec.closed || sec.first < body || sec.last > cut) continue;
+        const auto it = snap.summaries.find(sec.key);
+        add(sec.key, &msgs[sec.first], sec.last - sec.first, it == snap.summaries.end() ? "" : it->second.text);
+    }
+    if (snap.archive)
+        for (const auto& e : *snap.archive) add(e.key, e.msgs.data(), e.msgs.size(), e.summary);
+    return out;
+}
+
+std::string current_request(const std::vector<Message>& msgs) {
+    size_t from = msgs.size();
+    while (from > 0 && !(msgs[from - 1].role == "user" && !msgs[from - 1].content.empty())) from--;
+    std::string q;
+    for (size_t i = from > 0 ? from - 1 : 0; i < msgs.size(); i++) q += transcript(msgs[i], 800);
+    return clip(q, 3000);
+}
+
+// The original text of a section if it fits the cap, else its summary, else the clipped original
+std::string recall_text(const RecallCand& c, size_t cap_tokens, const TokenCounter& count) {
+    std::string orig;
+    for (size_t i = 0; i < c.n; i++) orig += transcript(c.first[i], 1500);
+    if (count(orig) <= cap_tokens) return "### Earlier section (original text)\n" + orig + "\n";
+    if (!c.summary.empty()) return "### Earlier section (summary)\n" + c.summary + "\n";
+    return "### Earlier section (clipped)\n" + clip_middle(orig, cap_tokens * 2, cap_tokens) + "\n";
+}
+
+// Brings back the sections that cover the current request; the block only grows until the next compaction
+Recalled update_recall(const Snapshot& snap, const std::vector<Message>& msgs, size_t cut, const CompactParams& p,
+                       const TokenCounter& count) {
+    Recalled rec = snap.recalled;
+    const size_t budget = (size_t)(p.recall_frac * (double)p.n_ctx);
+    const auto cands = recall_candidates(snap, msgs, cut);
+    std::vector<const std::vector<std::string>*> docs;
+    for (const auto& c : cands) docs.push_back(c.terms);
+    const auto hits = recall_hits(docs, current_request(msgs), p.recall_cover, 2);
+    size_t added = 0;
+    for (const auto& h : hits) {
+        if (added >= p.recall_sections || rec.tokens >= budget) break;
+        const std::string t = recall_text(cands[h.cand], std::max<size_t>(budget / p.recall_sections, 1), count);
+        const size_t n = count(t);
+        if (rec.tokens + n > budget) continue;
+        if (rec.text.empty()) rec.text = "[Recalled context: earlier work that relates to the current request]\n\n";
+        rec.text += t, rec.tokens += n, rec.keys.push_back(cands[h.cand].key), added++;
+    }
+    return rec;
 }
 
 // The part of a new compaction after the cut is known: choose the sections, build and apply the head
@@ -139,10 +217,36 @@ bool compact_fresh(Compacted& r, const Snapshot& snap, const std::vector<Message
     for (const size_t i : chosen) keys.push_back(snap.sections[entries[i].section].key);
     const std::string text = context_text(snap.evergreen, entries, chosen, entries.size() - chosen.size());
     r.frozen = build_frozen(snap, msgs, cut, text, keys);
-    r.msgs = with_head(r.frozen, msgs);
+    r.msgs = assemble(r.frozen, Recalled{}, msgs);
     r.rewritten = r.fresh = true;
     r.sections_old = entries.size(), r.sections_kept = chosen.size();
     r.digests = (size_t)std::count_if(chosen.begin(), chosen.end(), [&](size_t i) { return entries[i].digest; });
+    return true;
+}
+
+// Without a frozen head (no compaction yet, or the harness rewrote its history) the system messages are the head, so
+// sections of the archive can still come back
+Frozen system_head(const Snapshot& snap, const std::vector<Message>& msgs) {
+    Frozen f;
+    f.cut = body_start(msgs);
+    f.head.assign(msgs.begin(), msgs.begin() + (ptrdiff_t)f.cut);
+    f.head_tokens = std::accumulate(snap.tokens.begin(), snap.tokens.begin() + (ptrdiff_t)f.cut, size_t{0});
+    return f;
+}
+
+// Applies the frozen head and the recalled block to r; false if the request stays as it came
+bool apply_head(Compacted& r, const Snapshot& snap, const std::vector<Message>& msgs, const CompactParams& p,
+                const TokenCounter& count) {
+    const bool frozen = snap.frozen.valid() && snap.frozen.cut <= msgs.size();
+    const bool archived = (snap.archive && !snap.archive->empty()) || !snap.recalled.keys.empty();
+    if (!frozen && !(p.recall && archived)) return false;
+    const Frozen f = frozen ? snap.frozen : system_head(snap, msgs);
+    r.recalled = p.recall ? update_recall(snap, msgs, f.cut, p, count) : snap.recalled;
+    r.recall_changed = r.recalled.keys.size() != snap.recalled.keys.size();
+    if (!frozen && r.recalled.keys.empty()) return false;
+    r.msgs = assemble(f, r.recalled, msgs);
+    r.rewritten = true;
+    r.prompt_tokens = r.prompt_tokens - std::min(r.prompt_tokens, f.head_tokens) + head_cost(f, r.recalled, count);
     return true;
 }
 
@@ -152,22 +256,19 @@ Compacted compact(const Snapshot& snap, const std::vector<Message>& msgs, size_t
                   const CompactParams& p, const TokenCounter& count) {
     Compacted r;
     r.msgs = msgs;
-    const size_t all = std::accumulate(snap.tokens.begin(), snap.tokens.end(), size_t{0});
-    r.prompt_tokens = overhead_tokens + all;
-    const Frozen& f = snap.frozen;
-    const bool frozen = f.valid() && f.cut <= msgs.size();
-    if (frozen) {
-        r.msgs = with_head(f, msgs);
-        r.rewritten = true;
-        r.prompt_tokens = overhead_tokens + all - std::min(all, f.head_tokens) + head_cost(f, count);
-    }
+    r.prompt_tokens = overhead_tokens + std::accumulate(snap.tokens.begin(), snap.tokens.end(), size_t{0});
+    const size_t all = r.prompt_tokens - overhead_tokens;
+    const bool frozen = apply_head(r, snap, msgs, p, count) && snap.frozen.valid() && snap.frozen.cut <= msgs.size();
     if (snap.sections.size() < 2 || (double)r.prompt_tokens <= p.trigger * (double)p.n_ctx) return r;
     const size_t body = body_start(msgs);
-    const size_t cut = tail_start(snap, (size_t)(p.tail_frac * (double)p.n_ctx), frozen ? f.cut : body);
-    if (cut <= body || cut >= msgs.size() || (frozen && cut <= f.cut)) return r;
+    const size_t cut = tail_start(snap, (size_t)(p.tail_frac * (double)p.n_ctx), frozen ? snap.frozen.cut : body);
+    if (cut <= body || cut >= msgs.size() || (frozen && cut <= snap.frozen.cut)) return r;
+    const bool had_recall = !snap.recalled.keys.empty();
     if (!compact_fresh(r, snap, msgs, p, count, cut)) return r;
+    r.recalled = Recalled{};
+    r.recall_changed = had_recall;
     const size_t head_all = std::accumulate(snap.tokens.begin(), snap.tokens.begin() + (ptrdiff_t)cut, size_t{0});
-    r.prompt_tokens = overhead_tokens + all - head_all + head_cost(r.frozen, count);
+    r.prompt_tokens = overhead_tokens + all - head_all + head_cost(r.frozen, r.recalled, count);
     return r;
 }
 

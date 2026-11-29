@@ -22,6 +22,8 @@ import json
 import random
 from datetime import UTC, datetime, timedelta
 
+import synth_facts
+
 VERBS = ("parse", "merge", "split", "load", "store", "render", "check", "build", "scan", "apply", "close", "open")
 NOUNS = ("ledger", "entry", "account", "balance", "period", "report", "invoice", "batch", "rule", "journal", "index")
 MODULES = ("parser", "store", "report", "cli", "rules", "batch", "export", "audit")
@@ -51,6 +53,10 @@ TASKS = (
     "rename {n} to {n2} everywhere in {m}",
     "explain how {m} handles an empty {n}",
 )
+GOAL = (
+    "We are building a small bookkeeping service called ledgerd in Python. Today: get the reports module "
+    "production ready and keep the tests green."
+)
 START = datetime(2026, 3, 2, 9, 0, 0, tzinfo=UTC)
 
 
@@ -63,6 +69,50 @@ class Gen:
         self.files = []
         self.next_id = 1
         self.pending_error = None
+        self.facts, self.checkpoints, self.tags, self.sup = [], [], {}, {}
+
+    def tag(self):
+        return f"{self.r.getrandbits(24):06x}"
+
+    def find(self, needle):
+        """Index of the newest message that contains the needle."""
+        for i in range(len(self.out) - 1, -1, -1):
+            m = self.out[i]
+            if needle in m["content"] or any(needle in json.dumps(c["args"]) for c in m["calls"]):
+                return i
+        raise ValueError(needle)
+
+    def fact(self, cls, kind, needles):
+        self.facts.append(
+            {
+                "id": f"F{len(self.facts) + 1}",
+                "class": cls,
+                "kind": kind,
+                "needles": needles,
+                "msg": self.find(needles[0]),
+            }
+        )
+
+    def fact_old(self, kind, old):
+        f = {
+            "id": f"F{len(self.facts) + 1}",
+            "class": "superseded",
+            "kind": kind,
+            "old": [old],
+            "msg_old": self.find(old),
+        }
+        self.facts.append(f)
+        self.sup[(kind, old)] = f
+
+    def fact_new(self, kind, old, new):
+        f = self.sup[(kind, old)]
+        f["new"], f["msg_new"] = [new], self.find(new)
+
+    def checkpoint(self, track):
+        """Request boundary right after the user message that brings the topic of that track back."""
+        f = [x for x in self.facts if x["class"] == "returns"][track]
+        f["return_msg"] = len(self.out) - 1
+        self.checkpoints.append({"end": len(self.out), "fact": f["id"]})
 
     def stamp(self, gap):
         self.now += timedelta(seconds=gap)
@@ -138,8 +188,14 @@ class Gen:
             body = f"{self.r.randint(12, 60)} passed in {self.r.uniform(0.4, 4):.2f}s"
         self.step("Run the tests.", "Bash", {"command": "pytest -q tests/"}, body)
 
-    def turn(self, n):
-        module, noun = self.r.choice(MODULES), self.r.choice(NOUNS)
+    def turn(self, n, actions, quiet):
+        if any(a == "return_back" for a, _ in actions):
+            for a, track in actions:
+                synth_facts.run_action(self, a, track, self.tags)
+            self.say("Done with that question.")
+            return
+        module = self.r.choice([m for m in MODULES if m not in quiet])
+        noun = self.r.choice(NOUNS)
         task = self.r.choice(TASKS).format(n=noun, n2=self.r.choice(NOUNS), m=module)
         self.user(f"Please {task}.")
         self.step(
@@ -149,37 +205,46 @@ class Gen:
             "\n".join(f"ledger/{m}.py:{self.r.randint(1, 200)}: {self.name()}" for m in MODULES[:4]),
         )
         self.read(module, f"Reading {module} to see how it handles {noun}.")
-        if self.files and self.r.random() < 0.5:
-            self.read(
-                self.files[self.r.randrange(len(self.files))].split("/")[1][:-3],
-                "Reading it again, I need the details.",
-            )
+        self.reread(quiet)
         if self.r.random() < 0.4:
             self.say(self.r.choice(DECISIONS))
         self.edit(module, f"Changing {module} for the task.")
         failing = self.r.random() < 0.3 and self.pending_error is None
         self.run_tests(module, self.r.choice(ERRORS) if failing else None)
+        self.fix_pending(n, failing)
+        for a, track in actions:
+            synth_facts.run_action(self, a, track, self.tags)
+        self.say(f"Done: {task}. Tests ran with the result above.")
+
+    def reread(self, quiet):
+        again = [f.split("/")[1][:-3] for f in self.files if f.split("/")[1][:-3] not in quiet]
+        if again and self.r.random() < 0.5:
+            self.read(self.r.choice(again), "Reading it again, I need the details.")
+
+    def fix_pending(self, n, failing):
         if self.pending_error and not failing and n % 3 == 0:
             m, err = self.pending_error
             self.read(m, f"The earlier failure was {err.split(':')[0]}; reading {m} again.")
             self.edit(m, "Fixing the cause of that failure.")
             self.run_tests(m)
             self.pending_error = None
-        self.say(f"Done: {task}. Tests ran with the result above.")
 
 
 def generate(turns, seed, result_chars):
+    """The session and its labels: ({messages}, {"facts": [...], "checkpoints": [...]})."""
     g = Gen(seed, result_chars)
-    g.user(
-        "We are building a small bookkeeping service called ledgerd in Python. Today: get the reports module "
-        "production ready and keep the tests green."
-    )
+    g.user(GOAL)
+    g.fact("keep", "goal", ["ledgerd"])
     g.say("Understood. I will work in small steps and keep the tests green.")
-    g.user(" ".join(g.r.sample(RULES, 3)) + " Please remember this for the whole session.")
+    rules = g.r.sample(RULES, 3)
+    g.user(" ".join(rules) + " Please remember this for the whole session.")
+    for rule in rules:
+        g.fact("keep", "rule", [rule[:-1]])
     g.say("Noted. I will follow these rules.")
+    plan, quiet = synth_facts.schedule(turns), synth_facts.quiet_modules(turns)
     for n in range(turns):
-        g.turn(n)
-    return g.out
+        g.turn(n, plan.get(n, []), quiet.get(n, set()))
+    return g.out, {"facts": g.facts, "checkpoints": g.checkpoints}
 
 
 def main():
@@ -189,9 +254,11 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--result-chars", type=int, default=2000, help="typical tool result size; some are larger")
     a = ap.parse_args()
-    msgs = generate(a.turns, a.seed, a.result_chars)
+    msgs, labels = generate(a.turns, a.seed, a.result_chars)
     with open(a.out, "w", encoding="utf-8") as fh:
         json.dump(msgs, fh, separators=(",", ":"))
+    with open(a.out.removesuffix(".json") + ".labels.json", "w", encoding="utf-8") as fh:
+        json.dump(labels, fh, indent=1)
 
 
 if __name__ == "__main__":

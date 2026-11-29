@@ -27,20 +27,22 @@ bool parse_weights(const char* text, context::RankWeights& w) {
 
 ContextSettings ContextSettings::from_env(int64_t n_ctx) {
     ContextSettings s;
-    s.enabled = tona::env::flag("TONA_ENGINE_COMPACT");
+    s.enabled = tona::env::flag("TONA_LOOKBACK");
     auto& p = s.params;
     p.n_ctx = (size_t)n_ctx;
-    p.trigger = tona::env::number("TONA_ENGINE_COMPACT_AT", p.trigger);
-    p.summary_frac = tona::env::number("TONA_ENGINE_COMPACT_HEAD", p.summary_frac);
-    p.tail_frac = tona::env::number("TONA_ENGINE_COMPACT_TAIL", p.tail_frac);
-    p.ranking = tona::env::integer("TONA_ENGINE_COMPACT_RANK", 1) != 0;
-    if (const char* w = tona::env::text("TONA_ENGINE_COMPACT_WEIGHTS"); w && !parse_weights(w, p.weights))
-        fprintf(stderr, "TONA_ENGINE_COMPACT_WEIGHTS: expected \"relevance,age,trending\", using the defaults\n");
-    s.step_tokens = (size_t)tona::env::integer("TONA_ENGINE_COMPACT_STEP_TOKENS", (int64_t)s.step_tokens);
-    s.idle_s = tona::env::number("TONA_ENGINE_COMPACT_IDLE_S", s.idle_s);
-    s.summaries = tona::env::integer("TONA_ENGINE_COMPACT_SUMMARIES", 1) != 0;
-    s.pre = tona::env::number("TONA_ENGINE_COMPACT_PRE", s.pre);
-    s.prewarm = tona::env::integer("TONA_ENGINE_COMPACT_PREWARM", 1) != 0;
+    p.trigger = tona::env::number("TONA_LOOKBACK_AT", p.trigger);
+    p.summary_frac = tona::env::number("TONA_LOOKBACK_HEAD", p.summary_frac);
+    p.tail_frac = tona::env::number("TONA_LOOKBACK_TAIL", p.tail_frac);
+    p.ranking = tona::env::integer("TONA_LOOKBACK_RANK", 1) != 0;
+    p.recall = tona::env::integer("TONA_LOOKBACK_RECALL", 1) != 0;
+    p.recall_cover = tona::env::number("TONA_LOOKBACK_RECALL_COVER", p.recall_cover);
+    if (const char* w = tona::env::text("TONA_LOOKBACK_WEIGHTS"); w && !parse_weights(w, p.weights))
+        fprintf(stderr, "TONA_LOOKBACK_WEIGHTS: expected \"relevance,age,trending\", using the defaults\n");
+    s.step_tokens = (size_t)tona::env::integer("TONA_LOOKBACK_STEP_TOKENS", (int64_t)s.step_tokens);
+    s.idle_s = tona::env::number("TONA_LOOKBACK_IDLE_S", s.idle_s);
+    s.summaries = tona::env::integer("TONA_LOOKBACK_SUMMARIES", 1) != 0;
+    s.pre = tona::env::number("TONA_LOOKBACK_PRE", s.pre);
+    s.prewarm = tona::env::integer("TONA_LOOKBACK_PREWARM", 1) != 0;
     return s;
 }
 
@@ -70,6 +72,10 @@ void ContextHook::rewrite(Request& q) {
     const size_t overhead = count(q.tools.dump()) + 64;
     const context::Snapshot snap = store_.observe(q.msgs, count);
     context::Compacted c = context::compact(snap, q.msgs, overhead, set_.params, count);
+    if (c.recall_changed && !c.fresh) {
+        store_.set_recalled(snap.id, c.recalled);
+        recalls_++;
+    }
     if (c.fresh) {
         store_.set_frozen(snap.id, c.frozen);
         compactions_++;
@@ -92,6 +98,7 @@ json ContextHook::status() const {
             {"digests", digests_.load()},
             {"idle_jobs", idle_jobs_.load()},
             {"idle_cancelled", idle_cancelled_.load()},
+            {"recalls", recalls_.load()},
             {"precompactions", precompactions_.load()},
             {"prewarms", prewarms_.load()},
             {"idle_gpu_s", idle_gpu_s_.load()}};
@@ -172,8 +179,13 @@ bool ContextHook::precompact_one() {
     const context::Snapshot snap = store_.observe(q->msgs, count);
     context::CompactParams p = set_.params;
     p.trigger = set_.pre;
+    p.recall = false;  // the warmed prefix is the head, a recalled block depends on the request
     const context::Compacted c = context::compact(snap, q->msgs, count(q->tools.dump()) + 64, p, count);
     if (!c.rewritten) return false;
+    if (c.recall_changed && !c.fresh) {
+        store_.set_recalled(snap.id, c.recalled);
+        recalls_++;
+    }
     if (c.fresh) {
         store_.set_frozen(snap.id, c.frozen);
         precompactions_++;
@@ -182,13 +194,18 @@ bool ContextHook::precompact_one() {
     if (!set_.prewarm || warmed_[snap.id] == head) return false;
     Request w = *q;
     w.msgs = c.msgs;
+    return warm(w, snap.id, head);
+}
+
+// A warm-up job for the rewritten prompt; true once the whole prompt is computed
+bool ContextHook::warm(const Request& w, uint64_t session, uint64_t head) {
     auto job = std::make_shared<Job>();
     job->prompt = prompt_of(ctx_, w);
     job->warm = true, job->role = "warm";
     ctx_.engine->submit(job);
     drain(*job, [](const std::string&) { return true; }, [] { return true; });
     if (!job->error.empty() || job->cancel || job->info.aborted) return false;
-    warmed_[snap.id] = head;
+    warmed_[session] = head;
     prewarms_++;
     return true;
 }
