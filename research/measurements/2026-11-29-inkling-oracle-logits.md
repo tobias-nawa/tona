@@ -43,3 +43,85 @@ All new ops are in the path (depth attention, loop controller and messages, shor
 relative-bias attention with sink, SITU MoE, soft cap). A wrong op would move the distribution far outside KL 0.01; none
 does. Open: per-block comparison against llama.cpp tensors (`cb` names) to bound the remaining distance, and the long
 prompts.
+
+## Run 2 plan (written before the runs): noise floor, ties, block-wise comparison
+
+- Scope: (1) llama.cpp b12828 CPU a second time with 16 threads instead of 6 (prose and code, same 64 positions) as its
+  own noise floor; (2) classification of every position where top-1 differs by the margin of the top two tokens;
+  (3) per-visit tensors (`l_out`, `ffn_inp`, `attn_out`, `ffn_out`, `Qcur`, `Kcur`, `Vcur`, `Rcur`, `result_norm`) of
+  the prose prompt at positions 46 (a tie position) and 93 (the last), from llama.cpp (6 and 16 threads) and the oracle
+  (`--trace`), compared with `tools/trace_compare.py`; (4) a 32K-token prompt (prose and code) with top-1 and KL as
+  above on the last 16 positions. One run per cell, all deterministic. Duration: llama.cpp about 3 min per prompt,
+  oracle about 2 min for 94 tokens; the 32K oracle run is long and is sized after the first timing.
+- Expectation: thread count alone moves llama.cpp's logits by KL 0.001 to 0.003 (the Q8 activation dots and chunk
+  boundaries differ; source: the oracle distance in run 1 is of that size). The two differing top-1 positions have a top-2
+  margin below 0.15 nats. In the block-wise comparison, the relative error of the oracle against llama.cpp (L2 distance
+  over the L2 norm) stays within a factor of 3 of llama.cpp against itself at every visit; a first visit beyond that
+  factor is a finding (a wrong op). The residual stream error grows with depth for both.
+- Active tooling: `llama-logits-trace` (the dump program with the graph callback), `tona-logits-dump --trace`; no
+  `TONA_*` variable; llama.cpp with the GPU hidden (`HIP_VISIBLE_DEVICES=-1`, the GPU was held by other jobs).
+
+## Run 2 result: noise floor and ties
+
+llama.cpp was run in three CPU modes on the same ids: the first run's mode (`--mode cpu`; with the GPU visible the
+scheduler still offloads the large prompt matmuls to it), pure CPU (GPU hidden), and pure CPU without weight repacking
+(`--no-repack`). The thread count (6 or 16) changes nothing in pure CPU mode (bit-identical logits and tensors).
+
+| Pair (64 positions) | Prose top-1 equal | Prose KL mean / max | Code top-1 equal | Code KL mean / max |
+|---|---|---|---|---|
+| llama.cpp, GPU-assisted vs pure CPU | 93.75 % | 0.0029 / 0.015 | 100 % | 0.00054 / 0.0058 |
+| llama.cpp, pure CPU vs no repack | 93.75 % | 0.0026 / 0.011 | 100 % | 0.00078 / 0.011 |
+| llama.cpp, GPU-assisted vs no repack | 100 % | 0.0024 / 0.014 | 100 % | 0.0010 / 0.019 |
+| oracle vs llama.cpp, GPU-assisted (run 1) | 96.9 % | 0.0024 / 0.018 | 100 % | 0.0012 / 0.027 |
+| oracle vs llama.cpp, pure CPU | 93.75 % | 0.0032 / 0.014 | 100 % | 0.0012 / 0.020 |
+| oracle vs llama.cpp, no repack | 96.9 % | 0.0028 / 0.024 | 100 % | 0.00076 / 0.016 |
+
+The distance of the oracle to llama.cpp is the distance of llama.cpp to itself in another mode. The two prose positions
+where the oracle's top-1 differs from run 1's llama.cpp (46 and 82) are ties: the top-2 margin is 0.041 and 0.106 nats in
+llama.cpp, 0.010 and 0.030 in the oracle; llama.cpp's own modes flip top-1 at 42, 46, 50 and 87 with margins of 0.003 to
+0.09. No op error: classified as ties. The oracle is deterministic (two runs, difference 0).
+
+## Run 2 result: block-wise comparison (prose, positions 46 and 93)
+
+`tools/trace_compare.py`, relative L2 distance per tensor, floor = llama.cpp pure CPU against no repack.
+
+- Layer 0, oracle as it is: Q, K, V 1.1e-2, 9e-3, 3.5e-3 against a floor of 1e-7. The cause is llama.cpp's activation
+  rounding: with `TONA_REF_Q8ACT=ggml` (inputs rounded to Q8_K blocks of 256 or Q8_0 blocks of 32, as ggml's dot products
+  take them; BF16 weights get BF16 inputs) Q, K, V and R of layer 0 agree to 1e-7, the floor. The embedding, its norm, the
+  matvecs, the clipping, tau, the convolutions and the router input are therefore exact.
+- Layer 0 attention output (`ffn_inp-0`) stays at 6e-5 (position 0) to 1.5e-3 (position 93) with that emulation, and the MoE
+  output (`ffn_out-0`) at 7e-3. Not explained: F16 rounding of Q, K, V and the mask lowers it a little (1.7e-3 to 1.5e-3),
+  F16 accumulation of the value sum as in ggml's flash attention made it worse (2.7e-3) and was dropped. Open candidates:
+  the attention core of ggml (exp, online softmax order) and the IQ1_S / Q2_0 expert dot products.
+- From layer 5 on, the oracle's distance and the floor are of the same size at every tensor (both 1e-2 to 1e-1, growing
+  with depth, largest in the second loop pass: `l_out-36` 0.055 against 0.073). At position 93 the largest ratio of
+  the oracle's distance to the floor is 2.4 from the 6th visit on (Rcur of slot 5) and 1.7 from the 13th visit on. The distance is the amplification of rounding noise by the loop, not a
+  wrong op.
+
+Conclusion: no visit diverges beyond what llama.cpp's own modes differ by; the layer-0 attention and MoE residual of 1e-3
+to 1e-2 against a floor of 1e-7 is a precision difference whose last part is not pinned down; the logits are inside the
+floor.
+
+## Run 2 result: long prompts
+
+The plan named a 32K prompt. The oracle takes 0.60 s per token (4096 tokens in 2476 s, all cores, shared machine), so 32K
+tokens would need about 5.5 h of the PC's CPU queue; the coordinator moved that run out of the daytime queue. Done
+instead: one 4096-token prompt (2048 tokens of prose from the docs, then 2048 tokens of code from the engine; the window of
+1024 is passed four times), the logits of the last 16 positions, and the per-visit tensors at positions 2000 and 4095.
+llama.cpp alone was also run at 9216 tokens and at 32768 tokens (both against its own no-repack mode).
+
+| Prompt, 16 positions | Pair | Top-1 equal | KL mean / max |
+|---|---|---|---|
+| 4096 | llama.cpp pure CPU vs no repack | 100 % | 0.0011 / 0.0067 |
+| 4096 | oracle vs llama.cpp pure CPU | 100 % | 0.0034 / 0.020 |
+| 4096 | oracle vs llama.cpp no repack | 100 % | 0.0050 / 0.035 |
+| 9216 | llama.cpp pure CPU vs no repack | 100 % | 0.0016 / 0.024 |
+| 32768 | llama.cpp pure CPU vs no repack | 100 % | 0.00002 / 0.0001 |
+
+Inside the expectation (top-1 at least 95 %, KL below 0.01), but at 4096 tokens the oracle's KL is 3 to 5 times
+llama.cpp's own spread, where at 94 to 157 tokens it was equal to it. Block-wise at position 4095 the layer outputs of
+the oracle and the floor stay at the same size from layer 5 on (`l_out-12`: 0.109 against 0.042 is the largest ratio,
+2.6); the layer-0 offset is as above. A cause that grows with context (the F16 value sum and mask rounding of llama.cpp,
+the exp approximation of its flash attention) fits but is not shown. **Pending:** the oracle on 9216 tokens (past 8192,
+where tau differs from 1) and on 32768 tokens, with the same ids (`work/n7/l9k.ids`, `long.ids`: prose and code from
+`docs/` and `engine/`), to run outside the PC's daytime queue (a VM CPU or after the night block); llama.cpp's side exists.
