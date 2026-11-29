@@ -66,3 +66,12 @@ def test_main_gets_blocks_before_the_cuid_loop(tmp_path, monkeypatch):
     (tmp_path / cmake_split.MAIN).write_text("include(a)\nif(TARGET tona_gpu)\nendif()\n")
     cmake_split.append(cmake_split.MAIN, "add_x()\n")
     assert (tmp_path / cmake_split.MAIN).read_text() == "include(a)\nadd_x()\n\nif(TARGET tona_gpu)\nendif()\n"
+
+
+def test_words_a_branch_added_to_an_existing_command():
+    old = ["add_library(t", "a.cpp", "b.cpp)"]
+    new = ["add_library(t", "a.cpp", "x.cpp", "b.cpp", "y.cpp)"]
+    assert (
+        cmake_split.edit_words("add_library(t a.cpp b.cpp)\n", old, new) == "add_library(t a.cpp x.cpp b.cpp y.cpp)\n"
+    )
+    assert cmake_split.edit_words("add_library(t c.cpp)\n", old, new) is None
