@@ -363,18 +363,35 @@ inline bool launch_dense_fast_pair(uint32_t type, const MatvecPairArgs& p, cudaS
     }
 }
 
+// The GB10 (sm_121) reads the experts' gate and up faster in two launches of the 1-warp expert kernels than in one
+// paired grid: Ornith decode +4.5 % (B=1) and +9 % (B=8) there
+// (research/measurements/2026-11-29-cuda-spark-unified.md); the other GPUs keep the paired launch
+inline bool expert_pair_enabled() {
+    static const bool on = [] {
+        int dev = 0, major = 0, minor = 0;
+        cudaGetDevice(&dev);
+        cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor, dev);
+        cudaDeviceGetAttribute(&minor, cudaDevAttrComputeCapabilityMinor, dev);
+        return !(major == 12 && minor == 1);
+    }();
+    return on;
+}
+
 // Launch two matvecs sharing the same quantized input (xq/meta) or FP32 input in a single grid when types match.
+// The paired grids of the same-typed matvecs; false when none applies
+inline bool launch_pair_typed(uint32_t type0, uint32_t type1, const MatvecPairArgs& p, cudaStream_t st) {
+    if (type0 != type1) return false;
+    if (q8_dense_fast_applies(type0, p.a0)) return launch_dense_fast_pair(type0, p, st);
+    if (type0 == 0) return launch_f32_pair(p, st);
+    if ((p.a0.k % 32) != 0) return false;
+    if (type0 == 12) return launch_q8_pair_typed<12>(p, st);
+    if (type0 == 14) return launch_q8_pair_typed<14>(p, st);
+    return type0 == 8 && launch_q8_pair_typed<8>(p, st);
+}
+
 inline void launch_matvec_pair(uint32_t type0, uint32_t type1, const MatvecPairArgs& p, cudaStream_t st) {
-    if (type0 == type1 && q8_dense_fast_applies(type0, p.a0)) {
-        if (launch_dense_fast_pair(type0, p, st)) return;
-    } else if (type0 == type1) {
-        if (type0 == 0 && launch_f32_pair(p, st)) return;
-        if ((p.a0.k % 32) == 0) {
-            if (type0 == 12 && launch_q8_pair_typed<12>(p, st)) return;
-            if (type0 == 14 && launch_q8_pair_typed<14>(p, st)) return;
-            if (type0 == 8 && launch_q8_pair_typed<8>(p, st)) return;
-        }
-    }
+    const bool single = p.a0.exp_ids != nullptr && !expert_pair_enabled();
+    if (!single && launch_pair_typed(type0, type1, p, st)) return;
     launch_matvec(type0, p.a0, st);
     launch_matvec(type1, pair_second_args(p), st);
 }
