@@ -88,3 +88,35 @@ route is offered to the scheduler; for #67 the cost until then is 14,000 tokens/
 
 Not done: the HTTP route `/v1/embeddings` is covered by the build but was not exercised against a running server on
 the Spark; the superseding note in research/74 belongs on the branch that holds that file.
+
+## Tuning of the CUDA path (plan, written before the tuning runs)
+
+**Question and decision.** Where do the 34 % to the llama.cpp yardstick go, and can the engine beat 21,386 tokens/s on
+the same 1,000-file index? Decision: the engine's kernels are tuned until the figure is above the yardstick with a margin
+that the spread does not explain; each step is kept only if the vectors stay within the noise floor of the table above
+and the kernel tests stay green.
+
+**Diagnosis.** `TONA_EMBED_PROF=1` (device time per kind of kernel, events between the kernels), one pass over the
+corpus, before any change: attention 61 %, the four GEMM groups 24 %, the elementwise kernels (SwiGLU, RoPE, norms and
+quantization) 15 % of 163 s. The profile adds event gaps, so its totals are a guide, not a rate.
+
+**Steps, in this order, each with its own profile and a vector check.**
+1. Attention: a block per tile of 32 query tokens and the two query heads of a KV head, K and V tiles in shared memory.
+2. Fusions that keep the arithmetic bit for bit: SwiGLU and quantization into the epilogue of the gate and up
+   products, quantization of the attention output into the attention epilogue. Expectation: the traffic of the FP32
+   intermediates is the limit of the elementwise kernels (273 GB/s unified memory), so each fusion removes its share
+   of that time.
+3. GEMM: larger tiles and a deeper pipeline for the same accumulation order per output element; the products stay
+   identical to the CPU primitive.
+4. Pass size and packing of the chunks by length.
+
+**Check per step.** `test_qwen3_embed_cuda` and `test_qwen3_embed` ok; minimum cosine against the engine CPU vectors of the
+43 fixed texts >= 0.9993 (the noise floor measured above); GEMM, quantization and norm kernels stay bit-identical to
+their CPU primitives.
+
+**Final measurement.** The run of D unchanged (4,537 chunks, one warm-up pass and three timed passes, engine and
+llama.cpp, same machine in the same session, quiet check before, between and after), built from a pushed commit.
+Expectation: at least 25,000 tokens/s (the attention step alone measured 25,400 in a single profiled pass; the later
+steps remove time from the other 60 %), with a spread under 1 %. A result below 21,386 tokens/s would make the llama.cpp
+route the better one for the scheduler until it is understood. Active tooling in the final run: none (no profiler, no
+`TONA_*` variable).
