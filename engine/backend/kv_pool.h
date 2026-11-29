@@ -59,7 +59,8 @@ public:
     }
 
     void set_slot_state(int slot, bool active, size_t vram_bytes, size_t gtt_bytes) {
-        if (slot < 0 || slot >= n_seqs_) return;
+        // The array bound check lets GCC 14 prove the index in range (-Warray-bounds after inlining in tests).
+        if (slot < 0 || slot >= n_seqs_ || static_cast<size_t>(slot) >= active_.size()) return;
         active_[static_cast<size_t>(slot)] = active;
         vram_slot_[static_cast<size_t>(slot)] = active ? vram_bytes : 0;
         gtt_slot_[static_cast<size_t>(slot)] = active ? gtt_bytes : 0;
