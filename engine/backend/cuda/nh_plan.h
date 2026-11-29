@@ -222,7 +222,8 @@ inline NhOffloadPlan plan_nh_offload_vram(const WeightPlan& wp, const NemotronHp
     return out;
 }
 
-inline backend::PassCosts cuda_pass_costs_nemotron_h(double bw_gbps = 427.0, bool resident = false) {
+inline backend::PassCosts cuda_pass_costs_nemotron_h(double bw_gbps = 427.0, bool resident = false,
+                                                     bool promotes = false) {
     backend::PassCosts c{};
     // Calibrated on RTX 5060 Ti 16 GB (sm_120) with Bolt 74B-A9B (22.02 GB, ctx 18000, warm LRU).
     const double p[backend::BMAX + 1] = {0.0, 24.4, 28.7, 30.3, 35.3, 36.8, 42.2, 43.5, 49.0};
@@ -237,6 +238,19 @@ inline backend::PassCosts cuda_pass_costs_nemotron_h(double bw_gbps = 427.0, boo
     const double k = 427.0 / std::max(bw_gbps, 100.0);
     for (int i = 1; i <= backend::BMAX; ++i) c.dflash_pass[i] = p[i] * k;
     c.dflash_drf = 20.0 * k;
+    if (promotes && !resident) {
+        // Offloaded, every miss copied over PCIe into a slot (NhOffloadEngine::promote_misses): the pass grows with
+        // the width by ~3.5 ms per token, not by the CPU's misses. Median pass of tona-bolt-bench --widths 1..8 on
+        // the RTX 5060 Ti (prompt 2048, ids of real text, 3 runs within 0.1 ms; the drafter takes 6.7 ms of a cycle
+        // measured in the server, research/measurements/2026-11-29-cuda-5060ti-bolt-dflash.md)
+        const double q[backend::BMAX + 1] = {0.0, 19.4, 22.5, 26.8, 28.7, 34.4, 36.5, 42.5, 43.9};
+        for (int i = 1; i <= backend::BMAX; ++i) {
+            c.pass[i] = c.multi[i] = q[i];
+            c.dflash_pass[i] = q[i] * k;
+        }
+        c.dflash_drf = 6.7 * k;
+        c.dflash_gate = false;
+    }
     if (resident) {
         // All experts in VRAM: the verify pass grows with the experts that the extra tokens touch, not with the
         // slot misses. Measured on the RTX 3090 Ti (957.6 GB/s, TONA_DRAFT_WIDTH, median pass of code 2K, width 1

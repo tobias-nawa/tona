@@ -35,7 +35,7 @@ OffloadLimits nh_read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs, s
     lim.max_ctx = max_ctx;
     lim.seqs = seqs;
     lim.free_vram = dev.free_vram;
-    const int64_t res_mb = env::integer("TONA_VRAM_RESERVE_MB", dev.has_watchdog ? 1024 : 512);
+    const int64_t res_mb = env::integer("TONA_VRAM_RESERVE_MB", cuda_default_reserve_mb(dev.has_watchdog));
     lim.reserve_vram = static_cast<size_t>(std::max<int64_t>(128, res_mb)) * 1024ull * 1024ull + extra_reserve;
     const double vram_gb = backend::vram_limit_gb();
     if (vram_gb > 0.0) lim.vram_cap_bytes = static_cast<size_t>(vram_gb * 1e9);
@@ -79,7 +79,7 @@ public:
         if (op.base.prefill_chunk > 0) {
             pf_ = std::make_unique<NhPrefillEngine>(m, *w_, op.base.prefill_chunk, max_ctx_, run_->stream());
         }
-        pass_costs_ = cuda_pass_costs_nemotron_h(dev_.bw_gbps, w_->pinned_bytes() == 0);
+        pass_costs_ = cuda_pass_costs_nemotron_h(dev_.bw_gbps, w_->pinned_bytes() == 0, w_->experts_pinned());
         info_.name = dev_.arch_name;
         info_.vram_bytes = w_->total_bytes() + run_->allocated_bytes() + (pf_ ? pf_->allocated_bytes() : 0) +
                            (drafter_ ? drafter_->bytes() : 0);
@@ -223,6 +223,7 @@ private:
             stats_.expert_misses = os->misses;
             stats_.cpu_experts = os->cpu_experts;
             stats_.fills = os->fills;
+            stats_.gpu_direct = os->promoted;
             stats_.upload_bytes = os->upload_bytes;
             stats_.cpu_s = os->cpu_s;
         }

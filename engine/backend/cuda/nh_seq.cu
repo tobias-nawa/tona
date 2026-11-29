@@ -208,6 +208,10 @@ NhScratch alloc_nh_scratch(const NemotronHparams& h, const NhScratchSizes& sz, c
 NhOffloadEngine::NhOffloadEngine(const NhWeights& w, const NemotronHparams& h)
     : w_(w), h_(h), lat_(h.latent ? h.latent : h.d) {
     fill_k_ = static_cast<int>(std::clamp<int64_t>(env::integer("TONA_CUDA_FILL_K", 2), 0, 8));
+    // Pinned experts: an expert crosses PCIe 4.0 x8 in ~0.1 ms, its CPU compute took 0.3 ms (EPYC 7742, 24 threads)
+    // and costs a layer's launch latency in the width-1 pass; promoting every miss took the pass from 33.7 to 19.2 ms
+    // (research/measurements/2026-11-29-cuda-5060ti-bolt-dflash.md). Unpinned experts keep the CPU path.
+    cpu_keep_ = static_cast<int>(env::integer("TONA_CUDA_CPU_KEEP", w_.experts_pinned() ? 0 : -1));
     cuda_check(cudaEventCreateWithFlags(&ev_route_, cudaEventDisableTiming), "nh ev_route");
     const size_t nm = w_.moe_blocks().size();
     ev_moe_done_.resize(nm, nullptr);
@@ -232,6 +236,7 @@ NhOffloadEngine::NhOffloadEngine(const NhWeights& w, const NemotronHparams& h)
     dev_bytes_ = d_work_.bytes() + d_cpu_fix_.bytes();
     pinned_mask_.assign(h_.n_expert_max, 0);
     miss_pos_.assign(h_.n_expert_max, -1);
+    promote_slot_.assign(h_.n_expert_max, -1);
 }
 
 NhOffloadEngine::~NhOffloadEngine() {
@@ -300,6 +305,7 @@ void NhOffloadEngine::plan_layer(int moe_idx, int nb, LayerWorkPlan& plan, cudaS
             }
         }
     }
+    if (cpu_keep_ >= 0 && static_cast<int>(plan.cpu_exps.size()) > cpu_keep_) promote_misses(moe_idx, nb, nu, plan);
     nh_fill_cpu_weights(ids, ew, miss_pos_, nb, nu, plan);
     stats_.cpu_experts += plan.n_cpu_exps;
     const int eff_fill_k = cache.has_empty() ? std::max(fill_k_, 8) : fill_k_;
@@ -308,6 +314,57 @@ void NhOffloadEngine::plan_layer(int moe_idx, int nb, LayerWorkPlan& plan, cudaS
     cuda_check(cudaMemcpyAsync(d_work_.raw(), h_work_.as<int>(), 3 * work_cap_ * sizeof(int), cudaMemcpyHostToDevice,
                                compute_st),
                "nh h2d work");
+}
+
+void NhOffloadEngine::promote_misses(int moe_idx, int nb, int nu, LayerWorkPlan& plan) {
+    const NhDevMoe& dm = w_.layers()[w_.moe_blocks()[moe_idx]].moe;
+    const NhHostMoeExps& he = dm.host_exps;
+    LruCache& cache = caches_[moe_idx];
+    cudaStream_t cst = copy_stream_.get();
+    const int* ids = h_exp_ids_.as<int>();
+    int* tmap = h_work_.as<int>();
+    int* g_slots = tmap + work_cap_;
+    int* g_xidx = tmap + 2 * work_cap_;
+    const int n_move = static_cast<int>(plan.cpu_exps.size()) - cpu_keep_;
+    std::vector<int>& slot_of = promote_slot_;
+    kept_.clear();
+    for (int i = 0; i < static_cast<int>(plan.cpu_exps.size()); ++i) {
+        const int e = plan.cpu_exps[i];
+        const int v = i < n_move ? cache.pick_victim(pinned_mask_) : -1;
+        if (v < 0) {
+            kept_.push_back(e);
+            continue;
+        }
+        const int old_e = cache.slot_expert(v);
+        if (old_e >= 0) pinned_mask_[old_e] = 1;
+        pinned_mask_[e] = 1;
+        cuda_check(cudaMemcpyAsync(dm.up_exps.mut_ptr() + static_cast<int64_t>(v) * he.up_eb,
+                                   he.up + static_cast<int64_t>(e) * he.up_eb, he.up_eb, cudaMemcpyHostToDevice, cst),
+                   "nh promote up");
+        cuda_check(
+            cudaMemcpyAsync(dm.down_exps.mut_ptr() + static_cast<int64_t>(v) * he.down_eb,
+                            he.down + static_cast<int64_t>(e) * he.down_eb, he.down_eb, cudaMemcpyHostToDevice, cst),
+            "nh promote down");
+        cache.install(v, e);
+        slot_of[e] = v;
+        stats_.promoted += 1;
+        stats_.upload_bytes += static_cast<double>(he.up_eb + he.down_eb);
+    }
+    cuda_check(cudaEventRecord(ev_fill_done_[moe_idx], cst), "nh rec promote");
+    for (int b = 0; b < nb; ++b) {
+        for (int k = 0; k < nu; ++k) {
+            const int e = ids[b * nu + k];
+            if (tmap[b * nu + k] >= 0 || slot_of[e] < 0) continue;
+            const int widx = plan.n_gpu_work++;
+            g_slots[widx] = slot_of[e];
+            g_xidx[widx] = b;
+            tmap[b * nu + k] = widx;
+        }
+    }
+    for (const int e : plan.cpu_exps) slot_of[e] = -1;
+    plan.cpu_exps = kept_;
+    std::fill(miss_pos_.begin(), miss_pos_.end(), -1);
+    for (int i = 0; i < static_cast<int>(kept_.size()); ++i) miss_pos_[kept_[i]] = i;
 }
 
 void NhOffloadEngine::run_cpu_misses(int moe_idx, int nb, const LayerWorkPlan& plan) {
