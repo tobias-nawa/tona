@@ -12,9 +12,24 @@
 #include "backend/cuda/kernels/flash_attn_tc.h"
 #include "backend/cuda/kernels/moe_ops.h"
 #include "backend/cuda/kernels/ops.h"
-#include "backend/route_policy.h"
 
 namespace tona::cuda::kern {
+
+__device__ __forceinline__ float nh_route_clean(float r) {
+    return isnan(r) ? -FLT_MAX : fminf(fmaxf(r, -FLT_MAX), FLT_MAX);
+}
+
+__device__ __forceinline__ float nh_route_score(float r) { return 1.0f / (1.0f + expf(-nh_route_clean(r))); }
+
+__device__ __forceinline__ float nh_route_key(float s, float bias) {
+    const float k = s + bias;
+    return isnan(k) ? -FLT_MAX : k;
+}
+
+__device__ __forceinline__ float nh_route_weight(float s, float sum, float scale) {
+    constexpr float kMinSum = 6.103515625e-5f;
+    return (s / fmaxf(sum, kMinSum)) * scale;
+}
 
 struct SigmoidRouterArgs {
     const float* logits;  // [nb, n_expert]
@@ -29,7 +44,6 @@ struct SigmoidRouterArgs {
 
 // Bit-exact sigmoid + bias top-k routing matching backend/route_policy.h (n_expert <= 512). Grid: (nb), block = 256.
 static __global__ void k_router_sigmoid_topk(SigmoidRouterArgs a) {
-    namespace sr = tona::backend::sigmoid_route;
     const int b = blockIdx.x;
     const int tid = threadIdx.x;
     const float* row = a.logits + static_cast<int64_t>(b) * a.n_expert;
@@ -42,9 +56,9 @@ static __global__ void k_router_sigmoid_topk(SigmoidRouterArgs a) {
     for (int e = tid; e < a.n_expert; e += blockDim.x) {
         const float r = row[e];
         if (isnan(r)) atomicOr(&s_has_nan, 1);
-        const float sc = sr::score(r);
+        const float sc = nh_route_score(r);
         s_score[e] = sc;
-        s_key[e] = sr::key(sc, a.bias ? a.bias[e] : 0.0f);
+        s_key[e] = nh_route_key(sc, a.bias ? a.bias[e] : 0.0f);
         s_used[e] = 0;
     }
     __syncthreads();
@@ -68,7 +82,7 @@ static __global__ void k_router_sigmoid_topk(SigmoidRouterArgs a) {
         ids[k] = best;
         sum += s_score[best];
     }
-    for (int k = 0; k < a.n_used; ++k) ws[k] = sr::weight(s_score[ids[k]], sum, a.scale);
+    for (int k = 0; k < a.n_used; ++k) ws[k] = nh_route_weight(s_score[ids[k]], sum, a.scale);
 }
 
 static __global__ void k_relu_sq(const float* __restrict__ in, float* __restrict__ out, int n) {

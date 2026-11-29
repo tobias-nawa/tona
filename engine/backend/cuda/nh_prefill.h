@@ -102,7 +102,7 @@ private:
     std::vector<uint32_t> mamba_idx_map_;
     std::vector<uint32_t> attn_idx_map_;
     CublasLt lt_;
-    DevBuf lt_ws_, pool_;
+    DevBuf pool_;
     Workspace m_{};
     size_t stage_exp_stride_ = 0;
     size_t stage_down_off_ = 0;

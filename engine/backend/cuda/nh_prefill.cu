@@ -115,17 +115,16 @@ NhPrefillEngine::NhPrefillEngine(const NemotronHMoeModel& m, const NhWeights& w,
     stage_down_off_ = nh_align256(max_up_eb);
     stage_exp_stride_ = nh_align256(stage_down_off_ + max_down_eb);
 
-    lt_ws_.alloc(kCublasLtWorkspaceBytes);
     const size_t need_pool = estimate_nh_prefill_pool_bytes(h_, chunk_size_, w_.plan().max_exp_bytes,
                                                             w_.plan().max_expert_ff, w_.plan().max_n_used, max_nkv_);
     if (w_.borrow_ptr() && w_.borrow_bytes() >= need_pool) {
         borrow_ = true;
         bind_workspace(static_cast<uint8_t*>(w_.borrow_ptr()), w_.borrow_bytes());
-        alloc_bytes_ = lt_ws_.bytes();
+        alloc_bytes_ = lt_.workspace_bytes();
     } else {
         pool_.alloc(need_pool);
         bind_workspace(pool_.as<uint8_t>(), pool_.bytes());
-        alloc_bytes_ = lt_ws_.bytes() + pool_.bytes();
+        alloc_bytes_ = lt_.workspace_bytes() + pool_.bytes();
     }
     const size_t max_nu = static_cast<size_t>(chunk_size_) * std::max<uint32_t>(1, w_.plan().max_n_used);
     h_exp_ids_.alloc(max_nu * sizeof(int));
@@ -155,7 +154,7 @@ void NhPrefillEngine::gemm_raw(const RawMat& rm, const __half* x_f16, float* y_f
     } else {
         kern::launch_dequant_to_f16({rm.type, rm.ptr, m_.w_f16, rm.row_bytes, rm.out_rows, rm.k}, st);
     }
-    lt_.gemm_f16_tn_f32({w16, x_f16, y_f32, rm.out_rows, m_tok, rm.k, lt_ws_.raw(), lt_ws_.bytes(), fp16_acc_}, st);
+    lt_.gemm_nt(x_f16, w16, y_f32, {m_tok, rm.out_rows, rm.k, fp16_acc_}, st);
 }
 
 void NhPrefillEngine::gemm_mat(const DevMat& mat, const __half* x_f16, float* y_f32, int m_tok, cudaStream_t st) {

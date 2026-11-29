@@ -66,6 +66,8 @@ struct MambaScanArgs {
     float in_scale;
 };
 
+__device__ __forceinline__ float mamba_softplus(float x) { return (x > 20.0f) ? x : log1pf(expf(x)); }
+
 __device__ __forceinline__ double blk_reduce_d(double v, double* sm) {
 #pragma unroll
     for (int off = 16; off > 0; off >>= 1) v += __shfl_xor_sync(0xFFFFFFFFu, v, off);
@@ -103,7 +105,7 @@ static __global__ void k_mamba_scan_decode_128(MambaScanArgs a) {
     const int c_off = a.inner + (a.groups + g) * a.state_size + n;
     for (int b = 0; b < a.nb; ++b) {
         const float raw_dt = a.dt_in[static_cast<int64_t>(b) * a.dt_stride + a.dt_off + h] * a.in_scale + dtb;
-        dt[b] = op_softplus(raw_dt);
+        dt[b] = mamba_softplus(raw_dt);
         dec[b] = expf(dt[b] * a_val);
         const float* cb = a.conv + static_cast<int64_t>(b) * a.conv_dim;
         br[b] = cb[b_off];
@@ -151,7 +153,7 @@ static __global__ void k_mamba_scan_prefill_128(MambaScanArgs a) {
     __shared__ double sm[4];
     for (int t = 0; t < a.nb; ++t) {
         const float raw_dt = a.dt_in[static_cast<int64_t>(t) * a.dt_stride + a.dt_off + h] * a.in_scale + dtb;
-        const float dt = op_softplus(raw_dt);
+        const float dt = mamba_softplus(raw_dt);
         const float dec = expf(dt * a_val);
         const float* cb = a.conv + static_cast<int64_t>(t) * a.conv_dim;
         const float bv = cb[b_off];
@@ -179,7 +181,7 @@ static __global__ void k_mamba_scan_gen(MambaScanArgs a) {
     const float dtb = a.dt_bias[h];
     for (int t = 0; t < a.nb; ++t) {
         const float raw_dt = a.dt_in[static_cast<int64_t>(t) * a.dt_stride + a.dt_off + h] * a.in_scale + dtb;
-        const float dt = op_softplus(raw_dt);
+        const float dt = mamba_softplus(raw_dt);
         const float dec = expf(dt * a_val);
         const float* cb = a.conv + static_cast<int64_t>(t) * a.conv_dim;
         const float* B = cb + a.inner + g * a.state_size;

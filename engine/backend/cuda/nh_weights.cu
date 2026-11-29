@@ -174,7 +174,7 @@ void NhWeights::pin_host_experts(const NemotronHMoeModel& m) {
         const NemotronLayer& L = m.layers()[blk];
         total += align_up(L.moe.up_exps->bytes) + align_up(L.moe.down_exps->bytes);
     }
-    if (plan_.base.pin_host_experts && total > 0) {
+    if (plan_.base.pin_experts && total > 0) {
         host_exps_buf_.alloc(total);
         pinned_bytes_ += host_exps_buf_.bytes();
     }
@@ -188,7 +188,7 @@ void NhWeights::pin_host_experts(const NemotronHMoeModel& m) {
         he.down_eb = L.moe.down_exps->bytes / L.n_expert;
         he.up_rb = he.up_eb / L.moe.up_exps->dims[1];
         he.down_rb = he.down_eb / L.moe.down_exps->dims[1];
-        if (host_exps_buf_.raw()) {
+        if (host_exps_buf_.as<uint8_t>()) {
             uint8_t* p = host_exps_buf_.as<uint8_t>();
             std::memcpy(p + off, L.moe.up_exps->data, L.moe.up_exps->bytes);
             he.up = p + off;
@@ -215,12 +215,12 @@ NhWeights::NhWeights(const NemotronHMoeModel& m, const NhOffloadPlan& plan) : pl
         const TensorInfo& t = *m.tok_embd();
         nh_require_data(t);
         tok_embd_host_.alloc_mapped(t.bytes);
-        std::memcpy(tok_embd_host_.raw(), t.data, t.bytes);
+        std::memcpy(tok_embd_host_.as<uint8_t>(), t.data, t.bytes);
         tok_embd_.type = t.type;
         tok_embd_.k = t.dims[0];
         tok_embd_.out_rows = t.dims[1];
         tok_embd_.row_bytes = t.bytes / t.dims[1];
-        tok_embd_.dev_ptr_override = tok_embd_host_.dev_ptr();
+        tok_embd_.ext_ptr = tok_embd_host_.dev_as<uint8_t>();
         pinned_bytes_ += tok_embd_host_.bytes();
     } else {
         upload_arena_mat(*m.tok_embd(), w_off, tok_embd_);
