@@ -241,6 +241,7 @@ void Engine::loop() {
         }
         {
             std::vector<int> busy;
+            busy.reserve(act_.size());
             for (const auto& a : act_) busy.push_back(a->st->slot);
             gen_.park_idle_if_requested(busy);
         }
