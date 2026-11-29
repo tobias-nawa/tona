@@ -51,7 +51,7 @@ __device__ __forceinline__ float2 q4k_sb_r_exact(const Q4kSbCtx& ctx, int sb, bo
 }
 
 // Bit-exact coalesced Q4_K expert (L = 8, 4 rows/warp): best for short K = 512.
-__global__ void k_q4k_exp_l8_coal(MatvecArgs a) {
+static __global__ void k_q4k_exp_l8_coal(MatvecArgs a) {
     const int lane = threadIdx.x & 31;
     const int j = lane & 7;
     const int row = (blockIdx.x * (blockDim.x / 32) + (threadIdx.x / 32)) * 4 + (lane >> 3);
@@ -76,7 +76,7 @@ __global__ void k_q4k_exp_l8_coal(MatvecArgs a) {
 }
 
 // Bit-exact 1-warp-per-row coalesced Q4_K expert (4 super-blocks/iter, exact L = 8 sequential fmaf order).
-__global__ void k_q4k_exp_w32_coal(MatvecArgs a) {
+static __global__ void k_q4k_exp_w32_coal(MatvecArgs a) {
     const int lane = threadIdx.x & 31;
     const int g = lane >> 3;
     const int j = lane & 7;
@@ -109,7 +109,7 @@ __global__ void k_q4k_exp_w32_coal(MatvecArgs a) {
 }
 
 // Bit-exact warp-staged SMEM Q6_K expert (zero LDG.U16, exact L = 8 sequential fmaf order).
-__global__ void k_q6k_exp_smem(MatvecArgs a) {
+static __global__ void k_q6k_exp_smem(MatvecArgs a) {
     __shared__ uint32_t s_buf[4][108];
     const int warp = threadIdx.x >> 5;
     const int lane = threadIdx.x & 31;
