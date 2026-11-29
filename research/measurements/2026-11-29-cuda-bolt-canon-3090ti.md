@@ -64,6 +64,33 @@ used; the prose prompt below is the repository docs, first 52,000 characters.
   the Bolt prefill cut-invariant; the unified note's check was done on the Spark (`sm_121`). The scored -log p above
   come from the first prefill of the call; the exit code is not used. Not investigated further here.
 
+## 2. The dflash gain at level 1 and level 2 (`fb0b597f`, 6 runs per cell, 3 requests x 2 starts, opposite order)
+
+Decode tok/s, B=1, 256 tokens, mean (min-max); tokens per pass of dflash in brackets. dflash has the gate off (default of
+the resident Bolt). `quiet_check` before and after: ok. SM clock mean 1696 MHz over 453 samples, software power cap in
+397 of them.
+
+| Workload | plain L1 | dflash L1 | gain L1 | plain L2 | dflash L2 | gain L2 |
+|---|---|---|---|---|---|---|
+| code (47) | 102.6 (102.1-103.5) | 229.3 (225.5-234.4) [5.73] | +124 % | 102.4 (102.2-102.7) | 228.8 (224.9-234.7) [5.73] | +123 % |
+| prose (48) | 102.1 (101.9-102.4) | 162.3 (156.7-168.1) [3.57] | +59 % | 102.0 (101.7-102.4) | 162.1 (156.4-167.7) [3.57] | +59 % |
+| code 2K | 100.1 (99.8-100.5) | 128.4 (120.5-137.3) [2.77] | **+28 %** | 100.4 (100.2-100.6) | 130.0 (129.4-130.8) [2.83] | **+29 %** |
+| prose 2K | 99.9 (99.5-100.1) | 140.0 (135.1-143.4) [3.27] | +40 % | 99.7 (99.2-100.1) | 145.6 (140.5-148.5) [3.38] | +46 % |
+| code 16K | 93.5 (93.3-93.7) | 117.0 (115.7-118.6) [3.01] | +25 % | 93.4 (93.2-93.5) | 114.4 (110.8-120.3) [2.90] | +22 % |
+| prose 16K | 93.4 (93.2-93.5) | 117.5 (103.1-128.9) [3.02] | +26 % | 93.3 (93.1-93.5) | 120.4 (116.5-123.1) [3.19] | +29 % |
+
+- Plain is equal between the levels (+-0.3 %). plain = dflash SHA in every cell and run, at both levels. Level 1 and
+  level 2 give equal SHAs on the two short prompts and different ones on the four longer prompts (the prefill state
+  differs; section 1 has the quality bound).
+- The earlier statement "of the +30 % at code 2K only +19 % come from the kernels, the rest from the token stream" is
+  **not supported**: in the same token stream (level 1) dflash at code 2K is **+28 %** over plain, level 2 +29 %. The
+  +19 % came from a different build and day (`2391bcaa`, 118.9 tok/s with spread 105.7 to 129.5), a spread this wide
+  covers a difference of that size. Dflash at code 2K is 120 to 137 tok/s at level 1 in this run alone.
+- The tokens per pass differ by 2 % at code 2K (2.77 against 2.83): the level changes the token stream, but not enough
+  to explain the gain. The differences between levels in the other dflash cells (-2.2 % to +4 %, prose 2K +4.0 %,
+  code 16K -2.2 %) are inside the 10 to 15 % spread of those cells, except prose 2K where 140.0 (135.1-143.4) and 145.6
+  (140.5-148.5) barely overlap.
+
 ## Test conditions
 
 Shared cloud VM, RTX 3090 Ti 24 GB (`sm_86`), 280 W power limit (default 450 W), CUDA 13.2, driver 595.112.07, Ubuntu
