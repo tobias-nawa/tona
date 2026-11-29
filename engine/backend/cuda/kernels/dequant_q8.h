@@ -203,11 +203,8 @@ __device__ __forceinline__ void decode_sub_q8<23>(const uint8_t* row, int sub, D
 // global memory or, in kernels that stage it, from shared memory (stage_iq2xxs_grid): a divergent 8-byte gather costs
 // one L1 wavefront per distinct line, in shared memory about one per bank conflict
 // (research/measurements/2026-11-29-cuda-drafter-kernels-3090ti.md).
-__device__ __forceinline__ void decode_iq2xxs(const uint8_t* row, int sub, Dec32& o, const uint64_t* grid) {
-    const uint8_t* b = row + (sub >> 3) * 66;
-    const int ib = sub & 7;
-    const uint32_t q4 = ld_u32_a2(b + 2 + 8 * ib);
-    const uint32_t aux = ld_u32_a2(b + 6 + 8 * ib);
+__device__ __forceinline__ void decode_iq2xxs_words(uint32_t d_bits, uint32_t q4, uint32_t aux, Dec32& o,
+                                                    const uint64_t* grid) {
 #pragma unroll
     for (int l = 0; l < 4; ++l) {
         const uint64_t g = grid[(q4 >> (8 * l)) & 0xFFu];
@@ -216,8 +213,14 @@ __device__ __forceinline__ void decode_iq2xxs(const uint8_t* row, int sub, Dec32
         o.w[2 * l] = apply_sign_mask(static_cast<uint32_t>(g), sign_mask4(s));
         o.w[2 * l + 1] = apply_sign_mask(static_cast<uint32_t>(g >> 32), sign_mask4(s >> 4));
     }
-    o.s_lo = o.s_hi = __fmul_rn(__fmul_rn(fp16_bits_to_f32(ld_u16(b)), 0.125f),
+    o.s_lo = o.s_hi = __fmul_rn(__fmul_rn(fp16_bits_to_f32(static_cast<uint16_t>(d_bits)), 0.125f),
                                 static_cast<float>(1 + 2 * static_cast<int>(aux >> 28)));
+}
+
+__device__ __forceinline__ void decode_iq2xxs(const uint8_t* row, int sub, Dec32& o, const uint64_t* grid) {
+    const uint8_t* b = row + (sub >> 3) * 66;
+    const int ib = sub & 7;
+    decode_iq2xxs_words(ld_u16(b), ld_u32_a2(b + 2 + 8 * ib), ld_u32_a2(b + 6 + 8 * ib), o, grid);
 }
 
 template <>

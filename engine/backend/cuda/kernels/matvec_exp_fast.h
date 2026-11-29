@@ -265,4 +265,85 @@ __global__ void k_matvec_q8_exp_w32_rows(MatvecArgs a) {
     if (g == 0) store_exp_rows<R>(a, acc, row0, work_idx);
 }
 
+// IQ2_XXS from 32-bit loads: the 66-byte super-blocks start at 0 or 2 modulo 4, the scale and the 8 bytes of a
+// sub-block are read as aligned words and shifted (4 loads instead of 6 half-word and byte loads). Needs a 4-byte
+// aligned row (iq2xxs_words_usable); the bits are those of decode_iq2xxs.
+__device__ __forceinline__ void decode_iq2xxs_al(const uint8_t* row, int sub, Dec32& o, const uint64_t* grid) {
+    const uint8_t* b = row + (sub >> 3) * 66;
+    const int ib = sub & 7;
+    const bool odd = (reinterpret_cast<uintptr_t>(b) & 2) != 0;
+    const uint32_t* wp = reinterpret_cast<const uint32_t*>(reinterpret_cast<uintptr_t>(b) & ~static_cast<uintptr_t>(3));
+    const int i0 = odd ? 1 + 2 * ib : 2 * ib;
+    const uint32_t w0 = wp[0], wa = wp[i0], wb = wp[i0 + 1];
+    uint32_t hc = 0;
+    if (!odd) hc = *reinterpret_cast<const uint16_t*>(wp + i0 + 2);
+    const uint32_t d_bits = odd ? (w0 >> 16) : (w0 & 0xFFFFu);
+    const uint32_t q4 = odd ? wa : __funnelshift_r(wa, wb, 16);
+    const uint32_t aux = odd ? wb : ((wb >> 16) | (hc << 16));
+    decode_iq2xxs_words(d_bits, q4, aux, o, grid);
+}
+
+inline bool iq2xxs_words_usable(const MatvecArgs& a) {
+    return ((a.row_bytes | a.exp_bytes | reinterpret_cast<uintptr_t>(a.w)) & 3) == 0;
+}
+
+// k_matvec_q8_exp_w32_rows with decode_iq2xxs_al
+template <uint32_t T, int R>
+__global__ void k_matvec_q8_exp_w32_rows_al(MatvecArgs a) {
+    const int lane = threadIdx.x & 31, g = lane >> 3, j = lane & 7;
+    const int row0 = (blockIdx.x * (blockDim.x / 32) + (threadIdx.x / 32)) * R;
+    const uint64_t* grid = stage_iq2xxs_grid<T>();
+    if (row0 >= a.out_rows) return;
+    const int work_idx = blockIdx.y;
+    const int x_idx = a.work_x_idx ? a.work_x_idx[work_idx] : (work_idx / a.x_div);
+    const uint8_t* base = a.w + static_cast<int64_t>(a.exp_ids[work_idx]) * a.exp_bytes;
+    const int n_sb = a.k >> 8;
+    const int8_t* xb = a.xq + static_cast<int64_t>(x_idx) * a.k;
+    const Q8Meta* mb = a.meta + static_cast<int64_t>(x_idx) * (a.k >> 5);
+    float acc[R] = {};
+    for (int sb0 = 0; sb0 < n_sb; sb0 += 4) {
+        const int sb = sb0 + g;
+        float r[R] = {}, md = 0.0f;
+        if (sb < n_sb) {
+            const int sub = sb * 8 + j;
+            Dec32 o[R];
+#pragma unroll
+            for (int i = 0; i < R; ++i)
+                decode_iq2xxs_al(base + static_cast<int64_t>(min(row0 + i, a.out_rows - 1)) * a.row_bytes, sub, o[i],
+                                 grid);
+            int32_t xi[8];
+            load_x_sub(xb, sub, xi);
+            const Q8Meta m = mb[sub];
+            md = m.d;
+#pragma unroll
+            for (int i = 0; i < R; ++i) r[i] = sub_dot_r<T>(o[i], xi, m);
+        }
+#pragma unroll
+        for (int k = 0; k < 4; ++k) {
+            const float dk = __shfl_sync(0xFFFFFFFFu, md, j + 8 * k);
+#pragma unroll
+            for (int i = 0; i < R; ++i) {
+                const float rk = __shfl_sync(0xFFFFFFFFu, r[i], j + 8 * k);
+                if (g == 0 && (sb0 + k) < n_sb) acc[i] = fmaf(dk, rk, acc[i]);
+            }
+        }
+    }
+    if (g == 0) store_exp_rows<R>(a, acc, row0, work_idx);
+}
+
+constexpr int kExpRows = 4;  // rows per warp of the IQ2_XXS experts (test_cuda_matvec --bench)
+// From this many tokens the experts read their weights as aligned words (8 tokens: 633 -> 663 and 659 -> 683 GB/s; one
+// token: 3 % slower; research/measurements/2026-11-29-cuda-w20c-3090ti.md, section 10)
+constexpr int kExpWordsMinNb = 6;
+
+// The routed IQ2_XXS experts: R rows per warp, as aligned words from kExpWordsMinNb tokens on
+template <uint32_t T>
+inline void launch_exp_iq2xxs_rows(const MatvecArgs& a, int nw, cudaStream_t st) {
+    const dim3 grid((a.out_rows + 4 * kExpRows - 1) / (4 * kExpRows), nw);
+    if (a.nb >= kExpWordsMinNb && iq2xxs_words_usable(a))
+        k_matvec_q8_exp_w32_rows_al<T, kExpRows><<<grid, 128, 0, st>>>(a);
+    else
+        k_matvec_q8_exp_w32_rows<T, kExpRows><<<grid, 128, 0, st>>>(a);
+}
+
 }  // namespace tona::cuda::kern
