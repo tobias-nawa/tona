@@ -105,12 +105,13 @@ __global__ void k_matvec_q8_exp(MatvecArgs a) {
     if (j == 0) a.y[static_cast<int64_t>(work_idx) * a.out_rows + row] = acc;
 }
 
+// One warp's rows of the F32 matvec. gwarp is the warp index over the whole grid: the arithmetic of a row does not
+// depend on the block shape, so a persistent kernel with its own block layout calls the same body.
 template <int L, int NB>
-__global__ void k_matvec_f32_v4(MatvecArgs a) {
+__device__ __forceinline__ void matvec_f32_v4_warp(const MatvecArgs& a, int gwarp, int lane) {
     constexpr int kRowsPerWarp = 32 / L;
-    const int lane = threadIdx.x & 31;
     const int j = lane & (L - 1);
-    const int row = (blockIdx.x * (blockDim.x / 32) + (threadIdx.x / 32)) * kRowsPerWarp + (lane / L);
+    const int row = gwarp * kRowsPerWarp + (lane / L);
     if (row >= a.out_rows) return;
     const float4* wrow = reinterpret_cast<const float4*>(a.w + static_cast<int64_t>(row) * a.row_bytes);
     const int k4 = a.k / 4;
@@ -133,6 +134,11 @@ __global__ void k_matvec_f32_v4(MatvecArgs a) {
 #pragma unroll
         for (int b = 0; b < NB; ++b) a.y[b * a.out_rows + row] = acc[b];
     }
+}
+
+template <int L, int NB>
+__global__ void k_matvec_f32_v4(MatvecArgs a) {
+    matvec_f32_v4_warp<L, NB>(a, blockIdx.x * (blockDim.x / 32) + (threadIdx.x / 32), threadIdx.x & 31);
 }
 
 template <int L, int NB>

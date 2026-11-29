@@ -90,8 +90,9 @@ __device__ __forceinline__ RouteCand nh_load_route_item(const float* row, const 
 }
 
 // Bit-exact 256-thread (8-warp, <=2 items/thread) sigmoid + bias top-k routing (n_expert <= 512, n_used <= 32).
-static __global__ void k_router_sigmoid_topk(SigmoidRouterArgs a) {
-    const int b = blockIdx.x;
+// Body of one token's routing: a block of 256 threads, b is the token. Shared by the standalone kernel and the fused
+// router kernel (nh_router_fused.h).
+static __device__ __forceinline__ void nh_router_topk_token(const SigmoidRouterArgs& a, int b) {
     const int tid = threadIdx.x;
     const int warp = tid >> 5;
     const int lane = tid & 31;
@@ -123,6 +124,8 @@ static __global__ void k_router_sigmoid_topk(SigmoidRouterArgs a) {
     }
     if (tid < a.n_used) ws[tid] = nh_route_weight(my_sc, sum, a.scale);
 }
+
+static __global__ void k_router_sigmoid_topk(SigmoidRouterArgs a) { nh_router_topk_token(a, blockIdx.x); }
 
 // Fused ReLU^2 + Q8_1 quantization (bit-exact with k_relu_sq + k_quantize_x_q8). Grid: ((subs+3)/4, n_rows), blk=128.
 static __global__ void k_relu_sq_q8(const float* __restrict__ in, float* __restrict__ act_out, int8_t* __restrict__ xq,

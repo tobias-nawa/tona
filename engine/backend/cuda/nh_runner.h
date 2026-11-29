@@ -83,6 +83,10 @@ private:
     CudaStream side_stream_;
     CudaEvent ev_fork_, ev_sh_in_, ev_sh_done_;
     bool sh_fork_ = true;
+    // F32 router and top-k as one kernel with a counter barrier per layer (TONA_CUDA_ROUTER_FUSED=1)
+    bool router_fused_ = false;
+    DevBuf barrier_;
+    int router_max_blocks_ = 0;
     NhScratch sc_;
     std::vector<NhSeqState> slots_;
     static constexpr int kGraphParts = 4;
