@@ -262,6 +262,17 @@ void test_download_dialog_shows_the_licence() {
     EXPECT(!has(t, "are running and are cut") && !has(t, "No conversation is running."));
 }
 
+// A card without a licence line (not in the offer data) and one without a condition: the dialog shows what there is
+void test_download_dialog_without_licence_or_condition() {
+    UiState s = state("status-decode.json");
+    s.tab = Tab::Models, s.modal = Modal::Confirm, s.ask = Ask::Download, s.ask_arg = s.offer.cards[1].id;
+    std::string t = plain(render(s));
+    EXPECT(has(t, "Download Ornith?") && !has(t, "Condition") && !has(t, "Licence "));
+    s.offer.cards[1].license_name = "MIT", s.offer.cards[1].license_url = "https://example.org/LICENSE";
+    t = plain(render(s));
+    EXPECT(has(t, "MIT") && has(t, "https://example.org/LICENSE") && !has(t, "Condition"));
+}
+
 // The update dialog with release notes in the form CHANGELOG.md gives them (Markdown, long lines, blank lines)
 void test_update_dialog_release_notes() {
     UiState s = state("status-decode.json");
@@ -416,6 +427,7 @@ int main(int argc, char** argv) {
         test_states();
         test_dialogs();
         test_download_dialog_shows_the_licence();
+        test_download_dialog_without_licence_or_condition();
         test_update_dialog_release_notes();
         test_too_small_and_sizes();
         test_no_color();

@@ -241,3 +241,16 @@ def test_a_model_that_is_not_offered_is_not_checked(small):
     data = with_record(small, name="not stated")
     data["offers"] = []
     assert offer.check_licences(small, data) == []
+
+
+def test_an_offered_id_without_a_card_is_left_to_check_models(small):
+    data = with_record(small)
+    data["offers"][0]["recommended"] = "ghost"
+    assert offer.check_licences(small, data) == []
+
+
+def test_check_stops_at_schema_problems(small, monkeypatch):
+    (small / "data/modeldb").mkdir(parents=True, exist_ok=True)
+    (small / "data/modeldb/offer.json").write_text(json.dumps(small_offer()))
+    monkeypatch.setattr(offer, "check_schema", lambda root, data: ["schema: broken"])
+    assert offer.check(small) == ["schema: broken"]

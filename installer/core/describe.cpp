@@ -153,7 +153,7 @@ std::vector<std::string> detail_lines(const offer::ModelCard& c) {
     out.reserve(offer::languages().size() + 1);
     for (std::string& line : licence_lines({c.license.name, c.license.url, c.license.licence_note}))
         out.push_back(std::move(line));
-    if (!c.license.verified) out.push_back("The licence text is not checked yet.");
+    if (!c.license.verified) out.emplace_back("The licence text is not checked yet.");
     for (const offer::Language& l : offer::languages())
         if (const offer::LanguageVerdict* v = c.verdict(l.id); v && v->level != offer::Level::Open)
             out.push_back(std::format("{}: {} [{}]", l.label, v->detail, basis_text(v->basis)));

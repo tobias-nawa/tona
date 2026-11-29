@@ -15,7 +15,7 @@ namespace tona::install {
 
 namespace {
 
-constexpr uint64_t kMaxLicenceBytes = 256 * 1024;  // a licence is a few pages; more is not a licence text
+constexpr uint64_t kMaxLicenceBytes = uint64_t{256} * 1024;  // a licence is a few pages; more is not a licence text
 constexpr int kLicenceSeconds = 30;
 
 // "MIT (research/...)" -> "MIT": the catalog line carries its evidence in brackets
@@ -75,7 +75,12 @@ std::vector<std::pair<std::string, std::string>> licence_rows(const LicenceInfo&
 
 std::vector<std::string> licence_lines(const LicenceInfo& l) {
     std::vector<std::string> lines;
-    for (const auto& [k, v] : licence_rows(l)) lines.push_back(k + ": " + v);
+    for (const auto& [k, v] : licence_rows(l)) {
+        std::string line = k;
+        line += ": ";
+        line += v;
+        lines.push_back(std::move(line));
+    }
     return lines;
 }
 

@@ -63,6 +63,7 @@ def verified(path: Path, want: dict, mark: Path) -> bool:
     return True
 
 
+LICENCE_NAMES = ("LICENSE", "LICENSE.md", "LICENSE.txt")
 LICENCE_FILE = "TONA-LICENCE.txt"  # same name and layout as installer/core/licence.h
 
 
@@ -82,41 +83,58 @@ def gated_message(page: str, status: int, token_given: bool) -> str:
     return text
 
 
-def licence_of(name: str, m: dict) -> tuple[str, str, str]:
-    """Name, link and condition: the offer card when there is one, else the catalog line and the hub page."""
+def licence_of(name: str, m: dict) -> tuple[str, str, str, str]:
+    """Name, link, condition and text source: the offer card, else the catalog line and the hub page."""
     card = json.loads((REPO / "data/modeldb/offer.json").read_text())["models"].get(name, {}).get("license", {})
     if card.get("name"):
-        return card["name"], card["url"], card.get("licence_note", "")
-    return (m.get("license", "").split(" (")[0] or "not stated", f"https://huggingface.co/{m['repo']}", "")
+        return card["name"], card["url"], card.get("licence_note", ""), card.get("text_url", "")
+    return (m.get("license", "").split(" (")[0] or "not stated", f"https://huggingface.co/{m['repo']}", "", "")
 
 
-def licence_lines(info: tuple[str, str, str]) -> list[str]:
-    name, url, note = info
+def licence_lines(info: tuple[str, ...]) -> list[str]:
+    name, url, note = info[:3]
     return [f"Licence: {name}", f"Text: {url}"] + ([f"Condition: {note}"] if note else [])
 
 
-def store_licence(m: dict, out: Path, info: tuple[str, str, str], base: str = "https://huggingface.co") -> None:
-    """TONA-LICENCE.txt next to the files: name, link and the hub's LICENSE file when the revision has one."""
+def licence_text(url: str, token: str = "") -> str | None:
+    """The text at url, control characters removed; "" when there is none, None when nobody answered."""
+    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"} if token else {})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            body = r.read(256 * 1024 + 1)
+    except urllib.error.HTTPError:
+        return ""
+    except OSError:
+        return None
+    if not 0 < len(body) <= 256 * 1024:
+        return ""
+    return "".join(c for c in body.decode("utf-8", "replace") if c >= " " or c in "\n\t")
+
+
+def store_licence(m: dict, out: Path, info: tuple[str, ...], base: str = "https://huggingface.co") -> None:
+    """TONA-LICENCE.txt next to the files: name, link and the licence text: the hub's LICENSE file when the revision
+    has one, else the text of the source recorded for the rights holder (another origin: no token goes there)."""
     target = out / LICENCE_FILE
     if target.exists():
         return
+    sources = [
+        (f"{base}/{m['repo']}/resolve/{m['revision']}/{n}", os.environ.get("HF_TOKEN", "")) for n in LICENCE_NAMES
+    ]
+    if len(info) > 3 and info[3]:
+        sources.append((info[3], ""))
     text = ""
-    for name in ("LICENSE", "LICENSE.md", "LICENSE.txt"):
-        try:
-            with urllib.request.urlopen(f"{base}/{m['repo']}/resolve/{m['revision']}/{name}", timeout=30) as r:
-                body = r.read(256 * 1024 + 1)
-        except urllib.error.HTTPError:
-            continue
-        except OSError:
-            return  # no answer from the hub: try again next time
-        if 0 < len(body) <= 256 * 1024:
-            text = "".join(c for c in body.decode("utf-8", "replace") if c >= " " or c in "\n\t")
+    for url, token in sources:
+        got = licence_text(url, token)
+        if got is None:
+            return  # no answer: try again next time
+        if got:
+            text = got
             break
     note = text or "\nThe repository has no licence file at this revision. Read the licence at the link above.\n"
     target.write_text("\n".join(licence_lines(info)) + "\n\n" + note.strip("\n") + "\n")
 
 
-def announce_licence(info: tuple[str, str, str], out: Path, m: dict) -> None:
+def announce_licence(info: tuple[str, ...], out: Path, m: dict) -> None:
     """The licence goes to the screen before the first byte of a download."""
     if not present(out, m):
         print("\n".join(licence_lines(info)), file=sys.stderr)

@@ -19,7 +19,7 @@ namespace {
 
 std::string slurp(const fs::path& p) { return tona::test::read_file(p.string()); }
 
-bool has(const std::string& text, const std::string& part) { return text.find(part) != std::string::npos; }
+bool has(const std::string& text, const std::string& part) { return text.contains(part); }
 
 in::CatalogEntry tiny_entry(const std::string& body) {
     tona::update::Sha256 h;
@@ -100,10 +100,7 @@ void test_gated_download(const fs::path& dir) {
 }
 
 // last_headers() returns a copy: look at one copy, never compare iterators of two
-bool sent_token(TestServer& s) {
-    const auto headers = s.last_headers();
-    return headers.find("Authorization") != headers.end();
-}
+bool sent_token(TestServer& s) { return s.last_headers().contains("Authorization"); }
 
 // The bearer token goes to the first address only: not to the target of a redirect (another port or host is another
 // origin), not when none is given, and the update and install paths give none

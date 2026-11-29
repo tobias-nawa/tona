@@ -84,6 +84,23 @@ void test_download_asks_first(UiState& s) {
     EXPECT(fetch.kind == ActionKind::Download && fetch.arg == "nemotron-bolt-74b-a9b-24gb" && s.modal == Modal::None);
 }
 
+// First start, nothing installed: the second choice asks before it downloads the recommendation
+void test_first_start_download_asks_first() {
+    UiState s = running_state();
+    s.loaded_id.clear();
+    for (auto& m : s.catalog) m.present = false;
+    EXPECT(nothing_installed(s));
+    s.start_cursor = 0;
+    EXPECT(handle_key(s, code(KeyCode::Enter)).kind == ActionKind::RunInstaller);
+    s.start_cursor = 1;
+    EXPECT(handle_key(s, code(KeyCode::Enter)).kind == ActionKind::None && s.ask == Ask::Download);
+    EXPECT(s.ask_arg == s.offer.cards.front().id);
+    EXPECT(handle_key(s, code(KeyCode::Enter)).kind == ActionKind::Download);
+    s.offer.cards.clear();  // nothing to recommend: the installer is the way
+    s.start_cursor = 1;
+    EXPECT(handle_key(s, code(KeyCode::Enter)).kind == ActionKind::RunInstaller);
+}
+
 void test_models_page_keys() {
     UiState s = running_state();
     s.tab = Tab::Models;
@@ -318,6 +335,7 @@ int main(int argc, char** argv) {
         test_tabs_and_help();
         test_close_dialog();
         test_models_page_keys();
+        test_first_start_download_asks_first();
         test_models_filters();
         test_agents_page();
         test_suggestion_never_switches();
