@@ -62,3 +62,51 @@ IQ2_XXS), and a shared expert 5376 x 4096 up and 4096 x 5376 down (IQ2_XXS).
   traffic is close to the upper bound used here.
 - Small kernels dominate the rest: the shared expert reads 0.45 GB in 1.94 ms (235 GB/s, 5.7 MB per matrix, about 24
   us per launch where 6 us would stream it), as do the router, norms, quantize and the Mamba kernels.
+
+## Result (question 2): shared expert on a second stream (`08864994` against `39ee3aca`, clean checkouts, interleaved)
+
+`quiet_check` before: warning (the build just before the run), after: ok. SM clock mean 1806 MHz over 347 samples,
+software power cap in 178 of them. Development builds (3 rounds, `TONA_CUDA_SH_FORK=0` against 1) gave the same picture
+as the clean builds below (widths 1 to 3 and 6 better by 2.8 to 4.4 %, widths 5, 7, 8 within +-1 %).
+
+- **Bits:** `tona-check --widths 42 --ref 4` (`TONA_DETERMINISTIC=1`) 0 of 105 rows not bit-identical; `--check-widths 2..8`
+  0 positions differ; SHA of plain and dflash equal between old and new on 5 prompts and on all 48 runs of the matrix.
+- **Pass time** (`tona-bolt-bench`, ms, mean of 2 rounds, old -> new):
+
+| Width | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---|---|---|---|---|---|---|---|
+| old | 10.16 | 12.97 | 15.28 | 18.10 | 20.64 | 23.21 | 24.86 | 27.87 |
+| new | 9.93 | 12.36 | 14.66 | 17.91 | 20.75 | 22.81 | 25.21 | 27.73 |
+| change | -2.2 % | **-4.8 %** | **-4.0 %** | -1.0 % | +0.5 % | -1.7 % | +1.4 % | -0.5 % |
+
+- **Server** (6 runs per cell, 3 requests x 2 starts, opposite order), tok/s, old -> new:
+
+| Workload | plain | dflash |
+|---|---|---|
+| code (47) | 102.2 -> 103.7 (+1.5 %) | 228.9 -> 229.3 (+0.2 %) |
+| prose (48) | 101.6 -> 103.5 (+1.9 %) | 161.3 -> 163.3 (+1.2 %) |
+| code 2K | 99.8 -> 101.6 (+1.8 %) | 127.4 -> 129.5 (+1.6 %) |
+| prose 2K | 99.2 -> 101.0 (+1.8 %) | 143.5 -> 144.7 (+0.8 %) |
+
+- Read against the plan (widths 1 to 3 -1 to -2 %, width 8 0 to -1 %): the narrow widths gain more than expected
+  (-2.2 to -4.8 %), the wide ones are inside the noise. Plain decode, which runs at width 1, gains +1.5 to +1.9 % with
+  spreads under 0.8 tok/s. Dflash gains +0.2 to +1.6 %, inside its 10 % spread except at code 2K and prose.
+- **Decision (plan rule): keep**, default on, `TONA_CUDA_SH_FORK=0` turns it off. Bit-identical, better at widths 1 to 3
+  and in plain decode, no width worse beyond noise.
+
+## Next lever (from the profile)
+
+The whole pass at width 8 is 27.7 ms of which, per the trace, 20 ms are kernel time and 5 ms gaps between ~1,000
+kernels. Estimates, each from the table above:
+
+1. **Routed experts, 7.0 ms at <= 450 GB/s.** At 700 GB/s they would take 4.4 ms (-2.6 ms, -9 % of the pass). The last
+   round's narrow loads did not help (section 10 of the w20c note), so the limit is elsewhere (occupancy of the
+   9,216-block grid with 128 threads, activation reads, expert-id indirection); not found without hardware counters.
+2. **Fuse the small kernels of a layer.** RMSNorm + quantize (89 launches, 0.69 ms), router top-k, ReLU^2 + quantize
+   (about 1,000 launches in total, ~1.7 ms of "small" kernels plus the ~5 ms gaps): fusing the quantize into the
+   matvec prologue and the ReLU^2 into the expert up epilogue removes about 200 launches per pass; estimate -1 to
+   -1.5 ms (-4 to -5 %), bit-identical if the arithmetic is unchanged.
+3. **More forks**: the attention-free Mamba layers have 5 kernels per layer in one chain and the f32 router matvec
+   (0.81 ms) could run beside the latent-down projection; estimate -0.3 to -0.5 ms.
+
+Not built in this round: lever 1 has no diagnosis, lever 2 changes 6 kernels across 3 files and needs its own plan.
