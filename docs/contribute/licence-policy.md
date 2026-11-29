@@ -85,7 +85,7 @@ Compilers, linters, formatters, test runners, CI actions, pre-commit hooks, scri
 | Every Allow and Condition licence of section 2 | Allow | listed and pinned |
 | GPL, LGPL, MPL | Allow | the tool runs as a separate program or Python package from its own environment; none of its code or output code is copied into the repository or a release; not imported by shipped code |
 | AGPL-3.0, SSPL-1.0, BUSL-1.1 | Never | |
-| No licence file | Never | exception only for a hook repository that holds just a `.pre-commit-hooks.yaml` manifest, when the tool it runs is permissive; the case is named in licenses.md **[maintainer decision]** |
+| No licence file, also for a hook repository that only holds a manifest | Never | replace it with the tool's own package or repository under an Allow licence |
 | A tool whose terms forbid use for open-source or AI work | Never | |
 
 Generated output of a tool (formatted code, compiled objects, coverage data) is ours; do not commit output that embeds
