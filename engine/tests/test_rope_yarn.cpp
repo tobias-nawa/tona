@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
+#include <stdexcept>
 #include <vector>
 
 #include "backend/rope_yarn.h"
@@ -78,6 +79,45 @@ void test_n_rot() {
     EXPECT(&tona::rope::yarn_active(BASE) == &tona::rope::yarn_active(BASE, 64));
 }
 
+template <class E, class F>
+bool throws_as(F&& f) {
+    try {
+        f();
+    } catch (const E&) {
+        return true;
+    } catch (...) {
+    }
+    return false;
+}
+
+void test_refusals() {
+    using tona::rope::yarn_table;
+    EXPECT((throws_as<std::invalid_argument>([] { yarn_table(1.0, 1.0, BASE, 0); })));
+    EXPECT((throws_as<std::invalid_argument>([] { yarn_table(1.0, 1.0, BASE, 63); })));
+    EXPECT((throws_as<std::invalid_argument>([] { yarn_table(4.0, 1.0, BASE, 258); })));
+    const auto t = yarn_table(4.0, 1.0, BASE, 64);
+    EXPECT((throws_as<std::out_of_range>([&] { tona::rope::pair_cos_sin(t, 64, 1, (float)BASE, 32); })));
+    EXPECT((throws_as<std::out_of_range>([&] { tona::rope::pair_cos_sin(t, 64, 1, (float)BASE, -1); })));
+    EXPECT((throws_as<std::out_of_range>([&] { tona::rope::pair_cos_sin(t, 128, 1, (float)BASE, 0); })));
+    EXPECT((!throws_as<std::out_of_range>([&] { tona::rope::pair_cos_sin(t, 64, 1, (float)BASE, 31); })));
+}
+
+// The model fingerprints: off adds nothing, so the fingerprints of before stay valid; on adds the 32 pairs and mscale
+void test_fingerprint() {
+    tona::test::unset_env("TONA_ROPE_YARN"), tona::test::unset_env("TONA_YARN_MSCALE");
+    tona::Hasher off;
+    tona::rope::hash_yarn(off, 1.0e6);
+    EXPECT(off.digest() == tona::Hasher::BASIS);
+    tona::test::set_env("TONA_ROPE_YARN", "4");
+    const auto t = tona::rope::yarn_table(4.0, tona::rope::yarn_default_mscale(4.0), 2.0e6);
+    tona::Hasher want, on;
+    want.bytes(t.mul, tona::rope::YARN_PAIRS * sizeof(double));
+    want.value(t.mscale);
+    tona::rope::hash_yarn(on, 2.0e6);
+    EXPECT(on.digest() == want.digest() && on.digest() != tona::Hasher::BASIS);
+    tona::test::unset_env("TONA_ROPE_YARN");
+}
+
 void test_env() {
     tona::test::unset_env("TONA_ROPE_YARN"), tona::test::unset_env("TONA_YARN_MSCALE");
     EXPECT(tona::rope::yarn_from_env(BASE).factor == 1.0);
@@ -100,6 +140,8 @@ int main(int argc, char** argv) {
         test_reference(argc > 1 ? argv[1] : "tests/data/yarn_ref.txt");
         test_shape_and_off();
         test_n_rot();
+        test_refusals();
+        test_fingerprint();
         test_env();
     });
 }

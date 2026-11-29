@@ -292,10 +292,7 @@ void Qwen4ExpModel::fingerprint(Hasher& h) const {
     if (hp_.idx_top_k != hp_.idx_top_k_gguf) h.value(hp_.idx_top_k);
     // YaRN rotates the keys of the QSA layers by other angles: a checkpoint of one mode is wrong in the other. Off
     // keeps the old fingerprint
-    if (const rope::YarnTable& y = rope::yarn_active(hp_.rope_base); y.factor > 1.0) {
-        h.bytes(y.mul, rope::YARN_PAIRS * sizeof(double));  // the 64-dimension table, as before
-        h.value(y.mscale);
-    }
+    rope::hash_yarn(h, hp_.rope_base);
 }
 
 std::string Qwen4ExpModel::describe() const {

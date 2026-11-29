@@ -16,12 +16,15 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <format>
 #include <map>
 #include <mutex>
 #include <numbers>
+#include <stdexcept>
 #include <utility>
 
 #include "backend/env.h"
+#include "model/hasher.h"
 
 namespace tona::rope {
 
@@ -47,8 +50,8 @@ constexpr double YARN_ORIG_CTX = 262144, YARN_BETA_FAST = 32, YARN_BETA_SLOW = 1
 
 inline YarnTable yarn_table(double factor, double mscale, double base, int n_rot = 2 * YARN_PAIRS) {
     if (n_rot < 2 || n_rot % 2 != 0 || n_rot / 2 > YARN_MAX_PAIRS) {
-        std::fprintf(stderr, "YaRN: %d rotated dimensions are outside 2..%d (even)\n", n_rot, 2 * YARN_MAX_PAIRS);
-        std::abort();
+        throw std::invalid_argument(
+            std::format("YaRN: {} rotated dimensions are outside 2..{} (even)", n_rot, 2 * YARN_MAX_PAIRS));
     }
     YarnTable t{};
     t.factor = factor;
@@ -103,6 +106,15 @@ inline const YarnTable& yarn_active(double base, int n_rot = 2 * YARN_PAIRS) {
     return it->second;
 }
 
+// What the model fingerprints add: YaRN rotates the keys by other angles, so a checkpoint of one mode is wrong in the
+// other. Off adds nothing, so the fingerprints of before stay valid. Only the 64-dimension table of the GPU is hashed.
+inline void hash_yarn(Hasher& h, double base) {
+    if (const YarnTable& y = yarn_active(base); y.factor > 1.0) {
+        h.bytes(y.mul, YARN_PAIRS * sizeof(double));
+        h.value(y.mscale);
+    }
+}
+
 struct CosSin {
     double c, s;
 };
@@ -112,9 +124,8 @@ struct CosSin {
 inline CosSin pair_cos_sin(const YarnTable& yarn, int64_t n_rot, int64_t pos, float base, int64_t i) {
     // a table built for another n_rot has other numbers
     if (i < 0 || i >= yarn.pairs || yarn.pairs * int64_t{2} != n_rot) {
-        std::fprintf(stderr, "YaRN: pair %lld of a table for %d dimensions used with n_rot %lld\n", (long long)i,
-                     2 * yarn.pairs, (long long)n_rot);
-        std::abort();
+        throw std::out_of_range(
+            std::format("YaRN: pair {} of a table for {} dimensions used with n_rot {}", i, 2 * yarn.pairs, n_rot));
     }
     const double theta = (double)pos * (std::pow((double)base, -2.0 * i / n_rot) * yarn.mul[i]);
     return {std::cos(theta) * yarn.mscale, std::sin(theta) * yarn.mscale};
