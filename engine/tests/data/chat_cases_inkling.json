@@ -1,0 +1,578 @@
+[
+ {
+  "messages": [
+   {
+    "role": "user",
+    "content": "Hallo"
+   }
+  ],
+  "thinking": true,
+  "effort": "high"
+ },
+ {
+  "messages": [
+   {
+    "role": "user",
+    "content": "Hallo"
+   }
+  ],
+  "thinking": false,
+  "effort": "none"
+ },
+ {
+  "messages": [
+   {
+    "role": "user",
+    "content": "x"
+   }
+  ],
+  "thinking": true,
+  "effort": "minimal"
+ },
+ {
+  "messages": [
+   {
+    "role": "user",
+    "content": "x"
+   }
+  ],
+  "thinking": true,
+  "effort": "low"
+ },
+ {
+  "messages": [
+   {
+    "role": "user",
+    "content": "x"
+   }
+  ],
+  "thinking": true,
+  "effort": "medium"
+ },
+ {
+  "messages": [
+   {
+    "role": "user",
+    "content": "x"
+   }
+  ],
+  "thinking": true,
+  "effort": "xhigh"
+ },
+ {
+  "messages": [
+   {
+    "role": "user",
+    "content": "x"
+   }
+  ],
+  "thinking": true,
+  "effort": "max"
+ },
+ {
+  "messages": [
+   {
+    "role": "system",
+    "content": "Du bist knapp."
+   },
+   {
+    "role": "user",
+    "content": "Frage"
+   }
+  ],
+  "thinking": true,
+  "effort": "high"
+ },
+ {
+  "messages": [
+   {
+    "role": "system",
+    "content": "A"
+   },
+   {
+    "role": "system",
+    "content": "B"
+   },
+   {
+    "role": "user",
+    "content": "Frage"
+   }
+  ],
+  "thinking": true,
+  "effort": "high"
+ },
+ {
+  "messages": [
+   {
+    "role": "system",
+    "content": "Only system"
+   }
+  ],
+  "thinking": true,
+  "effort": "high"
+ },
+ {
+  "messages": [
+   {
+    "role": "user",
+    "content": ""
+   }
+  ],
+  "thinking": true,
+  "effort": "high"
+ },
+ {
+  "messages": [
+   {
+    "role": "user",
+    "content": "  spaces \n\n and <|end_message|> text <|message_user|>"
+   }
+  ],
+  "thinking": true,
+  "effort": "high"
+ },
+ {
+  "messages": [
+   {
+    "role": "user",
+    "content": "1"
+   },
+   {
+    "role": "assistant",
+    "content": "2"
+   },
+   {
+    "role": "user",
+    "content": "3"
+   }
+  ],
+  "thinking": true,
+  "effort": "high"
+ },
+ {
+  "messages": [
+   {
+    "role": "user",
+    "content": "1"
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "reasoning_content": "think it over"
+   },
+   {
+    "role": "user",
+    "content": "3"
+   }
+  ],
+  "thinking": true,
+  "effort": "high"
+ },
+ {
+  "messages": [
+   {
+    "role": "user",
+    "content": "1"
+   },
+   {
+    "role": "assistant",
+    "content": "answer",
+    "reasoning_content": "think\n"
+   },
+   {
+    "role": "user",
+    "content": "3"
+   }
+  ],
+  "thinking": true,
+  "effort": "high"
+ },
+ {
+  "messages": [
+   {
+    "role": "user",
+    "content": "1"
+   },
+   {
+    "role": "assistant",
+    "content": ""
+   }
+  ],
+  "thinking": true,
+  "effort": "high"
+ },
+ {
+  "messages": [
+   {
+    "role": "user",
+    "content": "Wetter?"
+   }
+  ],
+  "thinking": true,
+  "effort": "high",
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "get_weather",
+     "description": "Weather of a city.",
+     "parameters": {
+      "type": "object",
+      "required": [
+       "city"
+      ],
+      "properties": {
+       "city": {
+        "type": "string",
+        "description": "City, e.g. K\u00f6ln"
+       },
+       "unit": {
+        "type": "string",
+        "enum": [
+         "c",
+         "f"
+        ]
+       },
+       "days": {
+        "type": "integer",
+        "minimum": 1
+       }
+      }
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "read_file",
+     "description": "",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "path": {
+        "type": "string"
+       }
+      }
+     }
+    }
+   },
+   {
+    "function": {
+     "name": "noop"
+    }
+   }
+  ]
+ },
+ {
+  "messages": [
+   {
+    "role": "user",
+    "content": "Wetter?"
+   }
+  ],
+  "thinking": true,
+  "effort": "medium",
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "get_weather",
+     "description": "Weather of a city.",
+     "parameters": {
+      "type": "object",
+      "required": [
+       "city"
+      ],
+      "properties": {
+       "city": {
+        "type": "string",
+        "description": "City, e.g. K\u00f6ln"
+       },
+       "unit": {
+        "type": "string",
+        "enum": [
+         "c",
+         "f"
+        ]
+       },
+       "days": {
+        "type": "integer",
+        "minimum": 1
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "messages": [
+   {
+    "role": "user",
+    "content": "Wetter K\u00f6ln?"
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "id": "c1",
+      "type": "function",
+      "function": {
+       "name": "get_weather",
+       "arguments": {
+        "unit": "c",
+        "city": "K\u00f6ln",
+        "days": 3
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "tool",
+    "tool_call_id": "c1",
+    "content": "{\"t\": 4}"
+   },
+   {
+    "role": "assistant",
+    "content": "Kalt."
+   }
+  ],
+  "thinking": true,
+  "effort": "high",
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "get_weather",
+     "description": "Weather of a city.",
+     "parameters": {
+      "type": "object",
+      "required": [
+       "city"
+      ],
+      "properties": {
+       "city": {
+        "type": "string",
+        "description": "City, e.g. K\u00f6ln"
+       },
+       "unit": {
+        "type": "string",
+        "enum": [
+         "c",
+         "f"
+        ]
+       },
+       "days": {
+        "type": "integer",
+        "minimum": 1
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "messages": [
+   {
+    "role": "user",
+    "content": "x"
+   },
+   {
+    "role": "assistant",
+    "content": "Ich sehe nach.",
+    "tool_calls": [
+     {
+      "id": "a",
+      "type": "function",
+      "function": {
+       "name": "read_file",
+       "arguments": {
+        "path": "/a b"
+       }
+      }
+     },
+     {
+      "id": "b",
+      "type": "function",
+      "function": {
+       "name": "get_weather",
+       "arguments": {
+        "city": "\u00c4",
+        "opts": {
+         "z": 1,
+         "a": [
+          1,
+          2.5,
+          true,
+          null
+         ],
+         "m": {
+          "y": 1,
+          "b": 2
+         }
+        }
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "tool",
+    "tool_call_id": "a",
+    "content": "A"
+   },
+   {
+    "role": "tool",
+    "tool_call_id": "b",
+    "content": "B"
+   },
+   {
+    "role": "tool",
+    "content": "no id"
+   },
+   {
+    "role": "assistant",
+    "content": "done"
+   }
+  ],
+  "thinking": true,
+  "effort": "high",
+  "tools": [
+   {
+    "type": "function",
+    "function": {
+     "name": "get_weather",
+     "description": "Weather of a city.",
+     "parameters": {
+      "type": "object",
+      "required": [
+       "city"
+      ],
+      "properties": {
+       "city": {
+        "type": "string",
+        "description": "City, e.g. K\u00f6ln"
+       },
+       "unit": {
+        "type": "string",
+        "enum": [
+         "c",
+         "f"
+        ]
+       },
+       "days": {
+        "type": "integer",
+        "minimum": 1
+       }
+      }
+     }
+    }
+   },
+   {
+    "type": "function",
+    "function": {
+     "name": "read_file",
+     "description": "",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "path": {
+        "type": "string"
+       }
+      }
+     }
+    }
+   }
+  ]
+ },
+ {
+  "messages": [
+   {
+    "role": "user",
+    "content": "x"
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "reasoning_content": "r",
+    "tool_calls": [
+     {
+      "id": "a",
+      "type": "function",
+      "function": {
+       "name": "noop",
+       "arguments": {}
+      }
+     }
+    ]
+   },
+   {
+    "role": "tool",
+    "tool_call_id": "zz",
+    "content": "?"
+   }
+  ],
+  "thinking": true,
+  "effort": "high",
+  "tools": [
+   {
+    "function": {
+     "name": "noop"
+    }
+   }
+  ]
+ },
+ {
+  "messages": [
+   {
+    "role": "user",
+    "content": "x"
+   },
+   {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "id": "q",
+      "type": "function",
+      "function": {
+       "name": "noop",
+       "arguments": {
+        "Zeta": 1,
+        "alpha": "\u00e9\"\\\n",
+        "Beta": "\u2028 \u00e9 \ud83d\ude00"
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "thinking": true,
+  "effort": "high",
+  "tools": [
+   {
+    "function": {
+     "name": "noop"
+    }
+   }
+  ]
+ },
+ {
+  "messages": [
+   {
+    "role": "tool",
+    "tool_call_id": "c9",
+    "content": "first"
+   },
+   {
+    "role": "user",
+    "content": "go"
+   }
+  ],
+  "thinking": true,
+  "effort": "high"
+ }
+]

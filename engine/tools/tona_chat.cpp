@@ -33,11 +33,12 @@ std::vector<tona::server::Message> messages_of(const json& c) {
     for (const auto& m : c["messages"]) {
         tona::server::Message x;
         x.role = m["role"];
+        if (m.contains("tool_call_id")) x.call_id = m["tool_call_id"];
         if (m.contains("content") && m["content"].is_string()) x.content = m["content"];
         if (m.contains("reasoning_content")) x.reasoning = m["reasoning_content"];
         if (m.contains("tool_calls"))
             for (const auto& t : m["tool_calls"])
-                x.calls.push_back({"", t["function"]["name"], t["function"]["arguments"]});
+                x.calls.push_back({t.value("id", ""), t["function"]["name"], t["function"]["arguments"]});
         msgs.push_back(std::move(x));
     }
     return msgs;
