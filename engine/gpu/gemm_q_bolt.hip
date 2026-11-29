@@ -1,5 +1,5 @@
-// GEMM with the weights in NVFP4 and IQ2_XXS (Bolt) and in IQ2_XS and IQ1_S (Inkling); a unit of its own so that the
-// machine code of the units of the other architectures does not move (kernels: gpu/gemm_q_dev.h).
+// GEMM with the weights in NVFP4 and IQ2_XXS (Bolt); a unit of its own so that the machine code of the units of the
+// other architectures does not move (kernels: gpu/gemm_q_dev.h).
 #include "gpu/gemm_q_bolt.h"
 // The unpackers of the other formats stay unused in this unit
 #pragma clang diagnostic ignored "-Wunused-function"
@@ -10,12 +10,11 @@ namespace tona::gpu {
 
 namespace {
 
-constexpr QFormat FORMATS[] = {
-    {16, launch_gemm_q<16>}, {17, launch_gemm_q<17>}, {19, launch_gemm_q<19>}, {40, launch_gemm_q<40>}};
+constexpr QFormat FORMATS[] = {{16, launch_gemm_q<16>}, {40, launch_gemm_q<40>}};
 
 }  // namespace
 
-bool gemm_q_bolt_type(uint32_t type) { return type == 16 || type == 17 || type == 19 || type == 40; }
+bool gemm_q_bolt_type(uint32_t type) { return type == 16 || type == 40; }
 
 void gemm_q_bolt(uint32_t type, const GemmQSeg* segs, int nseg, hipStream_t stream) {
     upload_tables();
