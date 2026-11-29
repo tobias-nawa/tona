@@ -20,3 +20,11 @@ def test_finite_extra_columns_are_refused():
     wide = np.zeros((2, 8))
     with pytest.raises(ValueError):
         logits_compare.crop_to_common(ref, wide)
+
+
+def test_shared_padding_is_dropped():
+    ref = np.random.default_rng(2).normal(size=(3, 6))
+    padded = np.concatenate([ref, np.full((3, 2), -np.inf)], axis=1)
+    r, o = logits_compare.crop_to_common(padded, padded)
+    assert r.shape == (3, 6)
+    assert logits_compare.compare(r, o)["mean KL"] == 0.0

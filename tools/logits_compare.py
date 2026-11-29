@@ -8,7 +8,8 @@ and largest absolute logit difference (after removing each row's mean, which sof
 the softmax distributions (mean and largest) and the number of positions where the reference's top-1 is not in the
 other's top-5. Positions are matched by their index in the sequence; all dumps must hold the same ones.
 A dump may be padded beyond the tokenizer's vocabulary (the CPU oracle returns the padded head width): the wider one is
-cut to the narrower width, provided every dropped column is -inf; anything else is refused.
+cut to the narrower width, provided every dropped column is -inf; anything else is refused. Columns that are -inf
+in both dumps are dropped too.
 """
 
 import struct
@@ -32,7 +33,9 @@ def crop_to_common(ref: np.ndarray, other: np.ndarray) -> tuple[np.ndarray, np.n
     for name, m in (("reference", ref), ("other", other)):
         if m.shape[1] > width and not np.isneginf(m[:, width:]).all():
             raise ValueError(f"{name} has {m.shape[1]} columns, the other {width}, and the extra ones are not -inf")
-    return ref[:, :width], other[:, :width]
+    ref, other = ref[:, :width], other[:, :width]
+    keep = ~(np.isneginf(ref).all(axis=0) & np.isneginf(other).all(axis=0))  # padding both dumps share
+    return ref[:, keep], other[:, keep]
 
 
 def log_softmax(x: np.ndarray) -> np.ndarray:
