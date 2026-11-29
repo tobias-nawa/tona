@@ -2,7 +2,7 @@
 // Keeps NemotronHProfile's translation unit (kernel.hip) byte-identical to main.
 #pragma once
 
-#include "gpu/kernel_set.h"
+#include "backends/hip/runtime/kernel_set.h"
 
 namespace tona::gpu {
 

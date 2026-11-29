@@ -1,6 +1,6 @@
 // Prefill kernels of the per-layer embedding (PLE): gating of the streams and the dilated causal conv.
-#include "gpu/prefill_dev.h"
-#include "gpu/prefill_kernels.h"
+#include "backends/hip/kernels/prefill_dev.h"
+#include "backends/hip/kernels/prefill_kernels.h"
 
 namespace tona::gpu {
 

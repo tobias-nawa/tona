@@ -1,8 +1,8 @@
 // backend/stall.h: the time limits of the stash copy.
 #include <type_traits>
 
-#include "backend/stall.h"
-#include "tests/test_support.h"
+#include "base/stall.h"
+#include "testing/test_support.h"
 
 namespace {
 

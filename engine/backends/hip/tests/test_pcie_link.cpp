@@ -4,8 +4,8 @@
 #include <fstream>
 #include <string>
 
-#include "gpu/pcie_link.h"
-#include "tests/test_support.h"
+#include "backends/hip/platform/pcie_link.h"
+#include "testing/test_support.h"
 
 using namespace tona::gpu;
 

@@ -5,7 +5,7 @@
 #include <any>
 #include <vector>
 
-#include "gpu/prefill_run.h"
+#include "backends/hip/kernels/prefill_run.h"
 
 namespace tona::gpu {
 

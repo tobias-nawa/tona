@@ -1,7 +1,7 @@
 // The megakernel of Bolt (nemotron_h_moe), as the host sees it: defined in gpu/arch/nemotron_h/kernel.hip.
 #pragma once
 
-#include "gpu/kernel_set.h"
+#include "backends/hip/runtime/kernel_set.h"
 
 namespace tona::gpu {
 

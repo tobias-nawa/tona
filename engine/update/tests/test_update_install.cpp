@@ -10,12 +10,12 @@
 #include <filesystem>
 #include <string>
 
-#include "tests/test_support.h"
-#include "tests/update_testkit.h"
+#include "testing/test_support.h"
 #include "update/activate.h"
 #include "update/fsutil.h"
 #include "update/install.h"
 #include "update/state.h"
+#include "update/tests/update_testkit.h"
 
 using namespace tona::test;
 namespace fs = std::filesystem;

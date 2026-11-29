@@ -9,11 +9,11 @@
 #include <cstdint>
 #include <vector>
 
-#include "backend/rope_yarn.h"
-#include "gpu/kernel_set.h"
-#include "gpu/mega_ops.h"
-#include "gpu/mega_types.h"
-#include "tools/tona_hip_check.h"
+#include "backends/hip/kernels/mega_ops.h"
+#include "backends/hip/runtime/kernel_set.h"
+#include "backends/hip/runtime/mega_types.h"
+#include "backends/hip/tools/tona_hip_check.h"
+#include "models/rope_yarn.h"
 
 using tona::tools::DeviceBuffer;
 

@@ -6,14 +6,14 @@
 #include <cstring>
 #include <vector>
 
-#include "backend/host_logits.h"
-#include "backend/rope_yarn.h"
-#include "backend/snap_layout.h"
-#include "model/gguf.h"
-#include "model/ple.h"
-#include "model/quant.h"
-#include "model/quant_iq4.h"
-#include "tests/test_support.h"
+#include "core/host_logits.h"
+#include "core/memory/snap_layout.h"
+#include "gguf/gguf.h"
+#include "gguf/quant.h"
+#include "gguf/quant_iq4.h"
+#include "models/qwen4exp/ple.h"
+#include "models/rope_yarn.h"
+#include "testing/test_support.h"
 
 namespace {
 

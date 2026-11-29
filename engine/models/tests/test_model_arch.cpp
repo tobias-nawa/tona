@@ -5,13 +5,13 @@
 #include <utility>
 #include <vector>
 
-#include "model/arch.h"
-#include "model/binder.h"
-#include "model/blocks.h"
-#include "model/hasher.h"
-#include "model/model_base.h"
-#include "model/model_registry.h"
-#include "tests/test_support.h"
+#include "gguf/hasher.h"
+#include "models/arch.h"
+#include "models/binder.h"
+#include "models/blocks.h"
+#include "models/model_base.h"
+#include "models/model_registry.h"
+#include "testing/test_support.h"
 
 using tona::test::GgufWriter;
 using tona::test::throws;

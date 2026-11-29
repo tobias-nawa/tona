@@ -6,9 +6,9 @@ The plan and its tickets are in the git history of this page.
 | Part | State |
 |---|---|
 | Model layer: `arch.h`, `model_base.h`, `binder.h`, `blocks.h`, one module per architecture, `load_model` in `model_registry.cpp` | built; the Coder's class is `Qwen4ExpModel` |
-| Registry with `ArchSupport{arch, types, tier}`, refusal at load naming the first tensor without a kernel, `tona-server --list-backends` | built (`engine/backend/registry.h`, `builtin.h`) |
-| Server: `ChatFamily`, `ChatFormat`, pixtral pre-tokenizer, `fingerprint` | built (`engine/server/chat_qwen3_*.cpp`, `chat_nemotron_*.cpp`, `engine/model/pretok_pixtral.cpp`) |
-| HIP builder split, one kernel translation unit per architecture | built: `engine/gpu/arch/{qwen4exp,qwen35moe,nemotron_h}/` |
+| Registry with `ArchSupport{arch, types, tier}`, refusal at load naming the first tensor without a kernel, `tona-server --list-backends` | built (`engine/core/registry.h`, `builtin.h`) |
+| Server: `ChatFamily`, `ChatFormat`, pixtral pre-tokenizer, `fingerprint` | built (`engine/server/chat_qwen3_*.cpp`, `chat_nemotron_*.cpp`, `engine/gguf/pretok_pixtral.cpp`) |
+| HIP builder split, one kernel translation unit per architecture | built: `engine/backends/hip/models/{qwen4exp,qwen35moe,nemotron_h}/` |
 | CPU reference per architecture | built: `engine/cpu/ref_{qwen4exp,qwen35moe,nemotron_h}.cpp` |
 | Isolation gate | built: `tools/gates/arch_isolation.py` |
 | Ornith, Bolt (NVFP4, IQ2_XXS, Mamba-2 with replay commit, latent MoE, tokenizer, chat) | built, tier Maintained, catalogued as tested (`toolchain/models.toml`) |
@@ -61,7 +61,7 @@ Bolt has at most 496 experts per layer (240 in the smallest), pruned unevenly. S
 
 ## 3. Design
 
-### 3.1 Model layer (`engine/model/`)
+### 3.1 Model layer (`engine/models/`)
 
 | File | Content |
 |---|---|
@@ -78,7 +78,7 @@ Bolt has at most 496 experts per layer (240 in the smallest), pruned unevenly. S
 
 `backend::registry::Entry` has `name`, `probe`, `archs` (`ArchSupport{arch, QuantSet types, Tier}`) and `create(const ModelBase&, ..)`.
 `pick(name)` takes the model: "auto" chooses, of the backends whose probe passes and which list `model.arch()`, the one with the best
-tier, then the first in `engine/backend/auto_order.txt`; otherwise the error names every backend and why. Before `create` the registry compares `model.weight_types()` with `ArchSupport::types` and names the first
+tier, then the first in `engine/backends/auto_order.txt`; otherwise the error names every backend and why. Before `create` the registry compares `model.weight_types()` with `ArchSupport::types` and names the first
 tensor without a kernel. The downcast lives in each architecture's factory, never in pass code. `add()` still accepts the old Metal
 shape (Coder only). The matrix is printed by `tona-server --list-backends`; tiers: [backends/README.md](../backends/README.md#tiers).
 
@@ -87,7 +87,7 @@ shape (Coder only). The matrix is printed by `tona-server --list-backends`; tier
 - **Builder.** `ProgramBuilder` keeps the toolbox (`op`, `addw`, `mv_begin/mv_end`, `group`, state, KV and weight allocation, slots,
   `run()`) and calls an `ArchProgram` per architecture (`alloc_buffers`, `build_target`, `build_mtp`, `kernels`). Layer loops are
   data over block builders (`deltanet_block`, `gated_attention_block`, `mamba2_block`, `moe_block`). Coder-only files live in
-  `engine/gpu/arch/qwen4exp/`. Gate for the move: `TONA_MEGA_DUMP_PROGRAM` byte-equal to the baseline.
+  `engine/backends/hip/models/qwen4exp/`. Gate for the move: `TONA_MEGA_DUMP_PROGRAM` byte-equal to the baseline.
 - **Kernel profile.** `k_mega<int NB, class Profile>`; the profile carries op families, the Q6_K layout, head sizes and LDS floats;
   `run_op` composes the dispatch with `if constexpr`. Each architecture has `arch/<name>/kernel.hip` with NB 1, 4, 8 and a
   `KernelSet`; `Mega::start_kernel` calls `KernelSet::pick(nb, program_traits)` (one indirect call per pass).
@@ -120,7 +120,7 @@ of Mamba. The prompt-cache key adds `ModelBase::fingerprint`.
   checked against llama.cpp-hip (N7; `scripts/build-llamacpp.sh`). CPU experts (`cpu/experts.cpp`) are a table of row functions per
   quant type with `expert_type_supported`.
 - **Metal.** Unchanged view (`model/qwen4exp.h`, old registry `Entry`). Mac step: register with the new `Entry`, declare
-  `ArchSupport{Qwen4Exp, types, tier 3}`, run the checks of `engine/backend/metal/AGENTS.md`. Ornith and Bolt are refused with a
+  `ArchSupport{Qwen4Exp, types, tier 3}`, run the checks of `engine/backends/metal/AGENTS.md`. Ornith and Bolt are refused with a
   message.
 - **Server.** `ServerContext::model` is `std::unique_ptr<ModelBase>`; tools needing Coder specifics (`tona-check`, `tona`) use
   `model_as<Model>`. `ChatFamily` (`Qwen3Coder`, `Nemotron`) selects a `ChatFormat` (renderer, parser, thinking close text, sampling
@@ -169,7 +169,7 @@ op headers only the new translation unit includes cannot change the Coder, so C1
 | Check | Question | Decision |
 |---|---|---|
 | C1 `scripts/isa-diff.py` against the baseline build | Did an instruction, register count or LDS size of any kernel change? | Identical: go on. Changed in a Coder kernel: find the cause or revert. Changed in a new architecture's kernel: expected, N1 applies. No GPU needed |
-| C2 `TONA_MEGA_DUMP_PROGRAM` byte-equal to baseline (default start with MTP and drafter; CPU-expert mode with two slots) | Same op programs, task tables, buffer layout? | Different and unintended: fix. Intended: re-record goldens, run C4. For tickets touching `engine/model/`, `engine/backend/` or `engine/gpu/` host code |
+| C2 `TONA_MEGA_DUMP_PROGRAM` byte-equal to baseline (default start with MTP and drafter; CPU-expert mode with two slots) | Same op programs, task tables, buffer layout? | Different and unintended: fix. Intended: re-record goldens, run C4. For tickets touching `engine/models/`, `engine/core/` or `engine/backends/hip/` host code |
 | C3 Goldens with `TONA_DETERMINISTIC=1` | Same tokens? | Different: a logic bug, bisect. Run the golden of the touched path: `gpu` (model, program, passes), `GOLDEN_PLAN=cpu` (planning, selection), both prefill goldens, `golden-server.sh` (server) |
 | C4 Pass curve: batch bench, `TONA_BENCH_HASH=1`, W = 1, 4, 8, 3 interleaved runs | Did a pass get slower? | Only if C1 shows a kernel change or the ticket touches per-pass hot-path host code (`gpu/mega.hip`, `mega_serve.cpp`, `mega_seq.cpp`, `mega_select*.cpp`, `mega_experts.cpp`, `mega_prefetch.cpp`, `mega_state.cpp`, `mega_mtp*.cpp`, `mega_abort.cpp`, `prefill_run.cpp`, `prefill_moe_run.cpp`). Slower beyond `noise.toml`: fix, no merge |
 | C5 `scripts/ab.py` production A/B with the real server and MTP | Production decode and prefill unchanged after the wave? | Once per wave; slower: bisect with C4 |

@@ -26,16 +26,16 @@
 #include <string>
 #include <vector>
 
-#include "backend/backend.h"
-#include "backend/env.h"
-#include "backend/priority.h"
+#include "base/env.h"
+#include "core/backend.h"
+#include "core/memory/priority.h"
+#include "core/spec/draft_calib.h"
 #include "cpu/dflash.h"
-#include "model/model_base.h"
-#include "model/tokenizer.h"
+#include "gguf/tokenizer.h"
+#include "models/model_base.h"
 #include "server/chat_format.h"
 #include "server/sampling.h"
 #include "server/suffix.h"
-#include "spec/draft_calib.h"
 
 namespace tona::server {
 

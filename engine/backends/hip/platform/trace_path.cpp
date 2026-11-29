@@ -1,4 +1,4 @@
-#include "gpu/trace_path.h"
+#include "backends/hip/platform/trace_path.h"
 
 namespace tona::gpu::trace {
 

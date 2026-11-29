@@ -7,8 +7,8 @@
 #include <cstdint>
 #include <vector>
 
-#include "cpu/ref_ops.h"
-#include "model/blocks.h"
+#include "models/blocks.h"
+#include "models/ref/ref_ops.h"
 
 namespace tona::ref {
 

@@ -4,8 +4,8 @@
 #include <cstdint>
 #include <vector>
 
-#include "gpu/prefill_check.h"
-#include "tests/test_support.h"
+#include "backends/hip/kernels/prefill_check.h"
+#include "testing/test_support.h"
 
 using namespace tona::gpu;
 

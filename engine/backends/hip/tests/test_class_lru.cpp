@@ -7,8 +7,8 @@
 #include <unordered_set>
 #include <vector>
 
-#include "gpu/mega_cache.h"
-#include "tests/test_support.h"
+#include "backends/hip/runtime/mega_cache.h"
+#include "testing/test_support.h"
 
 using namespace tona::gpu;
 namespace backend = tona::backend;

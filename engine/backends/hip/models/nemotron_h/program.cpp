@@ -1,13 +1,13 @@
 // Bolt as an ArchProgram: construction, shape checks and the flow of the target program (embedding, blocks, head).
-#include "gpu/arch/nemotron_h/program.h"
+#include "backends/hip/models/nemotron_h/program.h"
 
 #include <algorithm>
 #include <stdexcept>
 
-#include "backend/env.h"
-#include "gpu/arch/nemotron_h/prefill.h"
-#include "gpu/mega_ops.h"
-#include "gpu/mega_util.h"
+#include "backends/hip/kernels/mega_ops.h"
+#include "backends/hip/models/nemotron_h/prefill.h"
+#include "backends/hip/runtime/mega_util.h"
+#include "base/env.h"
 
 namespace tona::gpu {
 

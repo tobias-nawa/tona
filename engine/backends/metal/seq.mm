@@ -1,4 +1,4 @@
-#include "backend/metal/seq.h"
+#include "backends/metal/seq.h"
 
 #include <cstring>
 #include <stdexcept>

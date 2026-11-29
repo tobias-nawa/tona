@@ -1,9 +1,9 @@
 // Host side of the dynamic rows of the MTP draft head at run time (see mega_mtp_dyn.h).
-#include "gpu/mega_mtp_dyn.h"
+#include "backends/hip/models/qwen4exp/mega_mtp_dyn.h"
 
 #include <algorithm>
 
-#include "gpu/mega_util.h"
+#include "backends/hip/runtime/mega_util.h"
 
 namespace tona::gpu {
 

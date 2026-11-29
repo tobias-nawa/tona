@@ -1,4 +1,4 @@
-#include "tools/tona_prompt_list.h"
+#include "backends/hip/tools/tona_prompt_list.h"
 
 #include <fstream>
 #include <iterator>

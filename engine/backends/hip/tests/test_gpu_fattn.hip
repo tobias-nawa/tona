@@ -16,11 +16,11 @@
 #include <string>
 #include <vector>
 
-#include "cpu/ref_ops.h"
+#include "backends/hip/kernels/prefill_fattn.h"
+#include "backends/hip/kernels/prefill_kernels.h"
+#include "backends/hip/probe/probe_kernels.h"
 #include "fattn_rig.h"
-#include "gpu/prefill_fattn.h"
-#include "gpu/prefill_kernels.h"
-#include "gpu/probe/probe_kernels.h"
+#include "models/ref/ref_ops.h"
 
 namespace {
 

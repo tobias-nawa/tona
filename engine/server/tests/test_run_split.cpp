@@ -1,7 +1,7 @@
 // How a stretch of a prompt is split between the prefill and forward: the rule that makes a hit on a checkpoint
 // compute the same tokens as a cold run of the whole prompt.
 #include "server/run_split.h"
-#include "tests/test_support.h"
+#include "testing/test_support.h"
 
 using tona::server::RunSplit;
 using tona::server::split_run;

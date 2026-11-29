@@ -1,7 +1,7 @@
 // Host side of the per-layer tap (gpu/mega_tap.h): after a pass, the tapped residuals go to the file.
-#include "gpu/mega_tap.h"
+#include "backends/hip/runtime/mega_tap.h"
 
-#include "gpu/mega_util.h"
+#include "backends/hip/runtime/mega_util.h"
 
 namespace tona::gpu {
 

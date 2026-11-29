@@ -8,14 +8,14 @@
 #include <memory>
 #include <vector>
 
-#include "backend/backend.h"
-#include "backend/metal/gpu_gaps.h"
-#include "backend/metal/mtp_vocab.h"
-#include "backend/metal/pass.h"
-#include "backend/metal/profile.h"
-#include "backend/metal/seq.h"
-#include "backend/metal/stop_wait.h"
-#include "backend/mtp_track.h"
+#include "backends/metal/gpu_gaps.h"
+#include "backends/metal/mtp_vocab.h"
+#include "backends/metal/pass.h"
+#include "backends/metal/profile.h"
+#include "backends/metal/seq.h"
+#include "backends/metal/stop_wait.h"
+#include "core/backend.h"
+#include "core/spec/mtp_track.h"
 
 namespace tona::metal {
 

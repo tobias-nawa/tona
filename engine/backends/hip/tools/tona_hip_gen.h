@@ -11,11 +11,11 @@
 #include <string>
 #include <vector>
 
+#include "backends/hip/kernels/forward.h"
+#include "backends/hip/runtime/mega.h"
 #include "cpu/dflash.h"
-#include "cpu/ref.h"
-#include "gpu/forward.h"
-#include "gpu/mega.h"
-#include "model/tokenizer.h"
+#include "gguf/tokenizer.h"
+#include "models/ref/ref.h"
 
 namespace tona::gen {
 

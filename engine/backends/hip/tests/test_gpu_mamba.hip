@@ -15,11 +15,11 @@
 #include <random>
 #include <vector>
 
-#include "cpu/ref_mamba2.h"
-#include "gpu/mega_ops.h"
-#include "gpu/prefill_mamba.h"
-#include "gpu/probe/probe_kernels.h"
+#include "backends/hip/kernels/mega_ops.h"
+#include "backends/hip/models/nemotron_h/prefill_mamba.h"
+#include "backends/hip/probe/probe_kernels.h"
 #include "mega_rig.h"
+#include "models/nemotron_h/ref/ref_mamba2.h"
 
 namespace {
 

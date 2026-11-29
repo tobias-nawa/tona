@@ -3,8 +3,8 @@
 #include <fstream>
 #include <string>
 
-#include "gpu/cu_mask.h"
-#include "tests/test_support.h"
+#include "backends/hip/platform/cu_mask.h"
+#include "testing/test_support.h"
 
 using namespace tona::gpu;
 

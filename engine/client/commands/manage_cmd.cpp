@@ -1,4 +1,4 @@
-#include "client/manage_cmd.h"
+#include "client/commands/manage_cmd.h"
 
 #include <filesystem>
 #include <ostream>

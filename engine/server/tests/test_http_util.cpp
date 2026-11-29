@@ -6,7 +6,7 @@
 #include <thread>
 
 #include "server/http_util.h"
-#include "tests/test_support.h"
+#include "testing/test_support.h"
 
 using tona::server::Job;
 using tona::server::json;

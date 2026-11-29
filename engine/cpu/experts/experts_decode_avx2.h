@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <cstring>
 
-#include "model/quant_tables.h"
+#include "gguf/quant_tables.h"
 
 namespace tona::cpu::detail::avx2_dec {
 

@@ -1,8 +1,8 @@
-#include "model/pretok_pixtral.h"
+#include "gguf/pretok_pixtral.h"
 
 #include <utility>
 
-#include "model/unicode_class.h"
+#include "gguf/unicode_class.h"
 
 namespace tona {
 

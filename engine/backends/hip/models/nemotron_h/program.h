@@ -8,9 +8,9 @@
 
 #include <vector>
 
-#include "gpu/arch/nemotron_h/moe.h"
-#include "gpu/arch_program.h"
-#include "gpu/mega_build.h"
+#include "backends/hip/models/nemotron_h/moe.h"
+#include "backends/hip/runtime/arch_program.h"
+#include "backends/hip/runtime/mega_build.h"
 
 namespace tona::gpu {
 

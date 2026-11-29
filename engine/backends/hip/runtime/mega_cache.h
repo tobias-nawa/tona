@@ -10,9 +10,9 @@
 #include <unordered_set>
 #include <vector>
 
-#include "backend/expert_order.h"
-#include "backend/route_policy.h"
-#include "gpu/kv_place.h"
+#include "backends/hip/runtime/kv_place.h"
+#include "core/experts/expert_order.h"
+#include "models/nemotron_h/route_policy.h"
 
 namespace tona::gpu {
 

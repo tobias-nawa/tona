@@ -1,10 +1,10 @@
-#include "model/model_registry.h"
+#include "models/model_registry.h"
 
 #include <stdexcept>
 
-#include "model/nemotron_h_moe.h"
-#include "model/qwen35moe.h"
-#include "model/qwen4exp.h"
+#include "models/nemotron_h/nemotron_h_moe.h"
+#include "models/qwen35moe/qwen35moe.h"
+#include "models/qwen4exp/qwen4exp.h"
 
 namespace tona {
 

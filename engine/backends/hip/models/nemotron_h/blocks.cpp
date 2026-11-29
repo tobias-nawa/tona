@@ -5,11 +5,11 @@
 #include <cstdint>
 #include <stdexcept>
 
-#include "gpu/arch/nemotron_h/kernel_set.h"
-#include "gpu/arch/nemotron_h/program.h"
-#include "gpu/arch/nemotron_h/state.h"
-#include "gpu/mega_ops.h"
-#include "gpu/mega_util.h"
+#include "backends/hip/kernels/mega_ops.h"
+#include "backends/hip/models/nemotron_h/kernel_set.h"
+#include "backends/hip/models/nemotron_h/program.h"
+#include "backends/hip/models/nemotron_h/state.h"
+#include "backends/hip/runtime/mega_util.h"
 
 namespace tona::gpu {
 

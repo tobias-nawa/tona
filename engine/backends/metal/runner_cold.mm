@@ -12,8 +12,8 @@
 #include <utility>
 #include <vector>
 
-#include "backend/metal/runner.h"
-#include "backend/metal/stop_wait.h"
+#include "backends/metal/runner.h"
+#include "backends/metal/stop_wait.h"
 
 namespace tona::metal {
 

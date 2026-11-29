@@ -11,8 +11,8 @@
 #include <fstream>
 #include <vector>
 
-#include "backend/mtp_scorer.h"
-#include "tests/test_guard.h"
+#include "core/spec/mtp_scorer.h"
+#include "testing/test_guard.h"
 
 using namespace tona::backend;
 

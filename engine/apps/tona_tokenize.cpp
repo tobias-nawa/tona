@@ -10,8 +10,8 @@
 #include <sstream>
 #include <string>
 
-#include "model/gguf.h"
-#include "model/tokenizer.h"
+#include "gguf/gguf.h"
+#include "gguf/tokenizer.h"
 
 int main(int argc, char** argv) {
     if (argc < 2) {

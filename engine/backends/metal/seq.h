@@ -6,10 +6,10 @@
 #pragma once
 #include <vector>
 
-#include "backend/backend.h"
-#include "backend/metal/device.h"
-#include "backend/snap_layout.h"
-#include "model/qwen4exp.h"
+#include "backends/metal/device.h"
+#include "core/backend.h"
+#include "core/memory/snap_layout.h"
+#include "models/qwen4exp/qwen4exp.h"
 
 namespace tona::metal {
 

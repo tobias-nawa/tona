@@ -23,18 +23,18 @@
 #include <utility>
 #include <vector>
 
-#include "backend/backend.h"
-#include "backend/cpu_cost.h"
-#include "backend/env.h"
-#include "gpu/matvec.h"
-#include "gpu/mega_cache.h"
-#include "gpu/mega_data.h"
-#include "gpu/mega_pinned.h"
-#include "gpu/mega_prefill_types.h"
-#include "gpu/mega_seq.h"
-#include "gpu/mega_types.h"
-#include "io/uring.h"
-#include "model/qwen4exp.h"
+#include "backends/hip/kernels/matvec/matvec.h"
+#include "backends/hip/runtime/mega_cache.h"
+#include "backends/hip/runtime/mega_data.h"
+#include "backends/hip/runtime/mega_pinned.h"
+#include "backends/hip/runtime/mega_prefill_types.h"
+#include "backends/hip/runtime/mega_seq.h"
+#include "backends/hip/runtime/mega_types.h"
+#include "base/env.h"
+#include "base/io/uring.h"
+#include "core/backend.h"
+#include "core/experts/cpu_cost.h"
+#include "models/qwen4exp/qwen4exp.h"
 
 namespace tona::cpu {
 struct ExpertScratch;

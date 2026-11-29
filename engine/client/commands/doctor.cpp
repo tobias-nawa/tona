@@ -1,10 +1,10 @@
-#include "client/doctor.h"
+#include "client/commands/doctor.h"
 
 #include <filesystem>
 #include <format>
 
 #include "client/control.h"
-#include "client/text.h"
+#include "client/views/text.h"
 #include "core/catalog.h"
 #include "core/hw.h"
 #include "core/sys.h"

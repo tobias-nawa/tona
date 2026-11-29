@@ -1,11 +1,11 @@
-#include "client/view.h"
+#include "client/views/view.h"
 
 #include <algorithm>
 #include <format>
 
-#include "client/format.h"
-#include "client/term.h"
-#include "client/text.h"
+#include "client/views/format.h"
+#include "client/views/term.h"
+#include "client/views/text.h"
 
 namespace tona::client {
 

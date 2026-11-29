@@ -7,7 +7,7 @@
 // added in turn, 16 cells per softmax step, the same sum tree), so the result is bit-identical to it. Device code only.
 #pragma once
 
-#include "gpu/fattn_tile.h"
+#include "backends/hip/kernels/fattn_tile.h"
 
 namespace tona::gpu {
 namespace {

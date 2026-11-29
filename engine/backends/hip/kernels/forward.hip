@@ -5,14 +5,14 @@
 #include <numeric>
 #include <stdexcept>
 
-#include "backend/env.h"
-#include "backend/nan_guard.h"
-#include "gpu/forward.h"
-#include "gpu/forward_util.h"
-#include "gpu/matvec.h"
-#include "gpu/ops.h"
-#include "model/ple.h"
-#include "model/quant.h"
+#include "backends/hip/kernels/forward.h"
+#include "backends/hip/kernels/forward_util.h"
+#include "backends/hip/kernels/matvec/matvec.h"
+#include "backends/hip/kernels/ops.h"
+#include "base/env.h"
+#include "base/nan_guard.h"
+#include "gguf/quant.h"
+#include "models/qwen4exp/ple.h"
 
 namespace tona::gpu {
 

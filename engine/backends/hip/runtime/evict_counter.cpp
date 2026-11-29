@@ -1,4 +1,4 @@
-#include "gpu/evict_counter.h"
+#include "backends/hip/runtime/evict_counter.h"
 
 #include <fcntl.h>
 #include <hip/hip_runtime.h>
@@ -11,9 +11,9 @@
 #include <fstream>
 #include <stdexcept>
 
-#include "backend/env.h"
-#include "gpu/mega_types.h"
-#include "gpu/mega_util.h"
+#include "backends/hip/runtime/mega_types.h"
+#include "backends/hip/runtime/mega_util.h"
+#include "base/env.h"
 
 namespace tona::gpu {
 

@@ -10,7 +10,7 @@
 #include <stdexcept>
 #include <string>
 
-#include "model/gguf.h"
+#include "gguf/gguf.h"
 
 namespace {
 

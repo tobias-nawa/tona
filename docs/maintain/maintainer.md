@@ -65,7 +65,7 @@ Cheapest check first; stop at the first failure and say which.
    requests (runbook 6).
 7. Reference rule: shared code needs before/after on the reference with spread; slower or different tokens: reject
    (AGENTS.md rules 1 and 3). A bug fix needs a test. A speed claim needs the files and the BENCHMARKS.md row.
-8. A backend pull request touches only `engine/backend/<name>/`, its docs and a build option, and has a named owner
+8. A backend pull request touches only `engine/core/<name>/`, its docs and a build option, and has a named owner
    (runbook 4).
 9. Merge: squash, subject with the issue number (`#n`), the author's `Assisted-by:` line kept. Post `gpu-golden` for the
    sha you merge.
@@ -95,9 +95,9 @@ Only the latest release is supported; an older one gets "update".
 
 1. **Proposal** (issue form "Backend proposal"): hardware, a named owner who has it, evidence, a build option off by
    default. Accept with `accepted`, or `wontfix` with the reason.
-2. **Owner:** named in `engine/backend/<name>/AGENTS.md`, `.github/CODEOWNERS` (created with the first backend) and the
+2. **Owner:** named in `engine/core/<name>/AGENTS.md`, `.github/CODEOWNERS` (created with the first backend) and the
    backend list of the README.
-3. **Pull request:** only `engine/backend/<name>/`, docs and the build option. Shared code only if the reference stays
+3. **Pull request:** only `engine/core/<name>/`, docs and the build option. Shared code only if the reference stays
    bit-exact and as fast ([backends/README.md](../backends/README.md#ground-rules)).
 4. **Tier 2:** after 3 weeks stable, the owner's public CI, the checks of [backends/README.md](../backends/README.md#checks) and either a
    second person who can build it or a public CI job that builds and tests the backend from the documented steps on a

@@ -4,9 +4,9 @@
 
 #include <cstdint>
 
-#include "backend/backend.h"
-#include "gpu/matvec.h"
-#include "gpu/mega_mailbox_fwd.h"
+#include "backends/hip/kernels/matvec/matvec.h"
+#include "backends/hip/runtime/mega_mailbox_fwd.h"
+#include "core/backend.h"
 
 namespace tona::gpu {
 

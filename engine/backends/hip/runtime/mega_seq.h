@@ -7,11 +7,11 @@
 #include <string>
 #include <vector>
 
-#include "backend/kv_pool.h"
-#include "backend/mtp_track.h"
-#include "backend/slot_patch.h"
-#include "gpu/kv_vmm.h"
-#include "gpu/mega_types.h"
+#include "backends/hip/runtime/kv_vmm.h"
+#include "backends/hip/runtime/mega_types.h"
+#include "core/memory/kv_pool.h"
+#include "core/memory/slot_patch.h"
+#include "core/spec/mtp_track.h"
 
 namespace tona::gpu {
 

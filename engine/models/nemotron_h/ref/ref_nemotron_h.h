@@ -7,8 +7,8 @@
 #include <cstdint>
 #include <vector>
 
-#include "cpu/ref.h"
-#include "model/nemotron_h_moe.h"
+#include "models/nemotron_h/nemotron_h_moe.h"
+#include "models/ref/ref.h"
 
 namespace tona::ref {
 

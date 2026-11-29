@@ -1,4 +1,4 @@
-#include "backend/metal/pass.h"
+#include "backends/metal/pass.h"
 
 #include <cmath>
 #include <cstring>
@@ -6,10 +6,10 @@
 #include <stdexcept>
 #include <vector>
 
-#include "backend/metal/gpu_gaps.h"
-#include "backend/metal/host_math.h"
-#include "backend/metal/kernels/params.h"
-#include "backend/ple_prefetch.h"
+#include "backends/metal/gpu_gaps.h"
+#include "backends/metal/host_math.h"
+#include "backends/metal/kernels/params.h"
+#include "models/qwen4exp/ple_prefetch.h"
 
 namespace tona::metal {
 

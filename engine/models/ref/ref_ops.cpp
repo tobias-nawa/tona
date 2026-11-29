@@ -1,12 +1,12 @@
-#include "cpu/ref_ops.h"
+#include "models/ref/ref_ops.h"
 
 #include <algorithm>
 #include <cmath>
 #include <numeric>
 
-#include "backend/env.h"
-#include "backend/rope_yarn.h"
-#include "model/quant.h"
+#include "base/env.h"
+#include "gguf/quant.h"
+#include "models/rope_yarn.h"
 
 namespace tona::ref {
 

@@ -1,4 +1,4 @@
-#include "model/qwen4exp.h"
+#include "models/qwen4exp/qwen4exp.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -6,10 +6,10 @@
 #include <set>
 #include <stdexcept>
 
-#include "backend/env.h"
-#include "backend/rope_yarn.h"
-#include "model/blocks.h"
-#include "model/ple.h"
+#include "base/env.h"
+#include "models/blocks.h"
+#include "models/qwen4exp/ple.h"
+#include "models/rope_yarn.h"
 
 namespace tona {
 

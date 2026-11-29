@@ -1,4 +1,4 @@
-#include "model/progress.h"
+#include "base/progress.h"
 
 #include <atomic>
 #include <chrono>

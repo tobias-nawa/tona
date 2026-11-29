@@ -4,13 +4,13 @@
 // added. The decode counterpart is moe.cpp and mega_op_moe_latent.h; the oracle is NemotronHOracle::moe.
 #include <cstdint>
 
-#include "gpu/expert_parts.h"
-#include "gpu/matvec_dev.h"
-#include "gpu/mega_util.h"
-#include "gpu/prefill_check.h"
-#include "gpu/prefill_moe_latent.h"
-#include "gpu/prefill_route_sig.h"
-#include "gpu/prefill_run.h"
+#include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "backends/hip/kernels/prefill_check.h"
+#include "backends/hip/kernels/prefill_run.h"
+#include "backends/hip/models/nemotron_h/prefill_moe_latent.h"
+#include "backends/hip/models/nemotron_h/prefill_route_sig.h"
+#include "backends/hip/runtime/expert_parts.h"
+#include "backends/hip/runtime/mega_util.h"
 
 namespace tona::gpu {
 

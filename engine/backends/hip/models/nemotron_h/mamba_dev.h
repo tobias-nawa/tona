@@ -8,8 +8,8 @@
 #include <cmath>
 #include <cstdint>
 
-#include "gpu/matvec_dev.h"
-#include "gpu/mega_dev.h"
+#include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "backends/hip/kernels/mega_dev.h"
 
 namespace tona::gpu {
 namespace {

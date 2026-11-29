@@ -13,7 +13,7 @@
 // Device code only, included by prefill_attn.hip.
 #pragma once
 
-#include "gpu/attn_wmma1.h"
+#include "backends/hip/kernels/attn_wmma1.h"
 
 namespace tona::gpu {
 namespace {

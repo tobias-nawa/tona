@@ -2,8 +2,8 @@
 #include <cstdio>
 #include <vector>
 
-#include "spec/suffix.h"
-#include "tests/test_guard.h"
+#include "core/spec/suffix.h"
+#include "testing/test_guard.h"
 
 static int g_fail = 0;
 #define EXPECT(c)                                                                       \

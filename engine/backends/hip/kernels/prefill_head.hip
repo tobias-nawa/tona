@@ -1,6 +1,6 @@
 // Prefill kernels of the LM head check (negative log-likelihood of the next token) and a fill helper.
-#include "gpu/prefill_dev.h"
-#include "gpu/prefill_kernels.h"
+#include "backends/hip/kernels/prefill_dev.h"
+#include "backends/hip/kernels/prefill_kernels.h"
 
 namespace tona::gpu {
 

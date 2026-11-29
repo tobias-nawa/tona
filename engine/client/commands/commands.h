@@ -8,11 +8,11 @@
 #include <string>
 #include <vector>
 
+#include "client/commands/doctor.h"
 #include "client/control.h"
-#include "client/doctor.h"
 #include "client/offer.h"
-#include "client/server_view.h"
 #include "client/settings.h"
+#include "client/views/server_view.h"
 
 namespace tona::client {
 

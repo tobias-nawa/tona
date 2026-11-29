@@ -1,13 +1,13 @@
-#include "cpu/lilicorr.h"
+#include "models/nemotron_h/ref/lilicorr.h"
 
 #include <algorithm>
 #include <cmath>
 #include <format>
 #include <stdexcept>
 
-#include "backend/nan_guard.h"
-#include "cpu/ref_ops.h"
-#include "model/quant.h"
+#include "base/nan_guard.h"
+#include "gguf/quant.h"
+#include "models/ref/ref_ops.h"
 
 namespace tona::ref {
 

@@ -1,10 +1,10 @@
-#include "gpu/register.h"
+#include "backends/hip/register.h"
 
 #include <memory>
 #include <string>
 
-#include "gpu/device_probe.h"
-#include "gpu/mega.h"
+#include "backends/hip/platform/device_probe.h"
+#include "backends/hip/runtime/mega.h"
 
 namespace tona::gpu {
 

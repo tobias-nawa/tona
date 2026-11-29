@@ -1,8 +1,8 @@
 // K and V of a chunk into the int8 KV cache without norm or RoPE (Bolt's attention has neither): the counterpart of
 // OP_FATTN_PREP's K and V units with all three flags off, with the same rounding, so a prompt cached by the prefill is
 // the cache the decode passes would have written.
-#include "gpu/prefill_dev.h"
-#include "gpu/prefill_kvstore.h"
+#include "backends/hip/kernels/prefill_dev.h"
+#include "backends/hip/models/nemotron_h/prefill_kvstore.h"
 
 namespace tona::gpu {
 

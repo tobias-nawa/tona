@@ -1,15 +1,15 @@
 // Ornith as an ArchProgram: construction, shape checks and the flow of the target program (embedding, layers, head).
-#include "gpu/arch/qwen35moe/program.h"
+#include "backends/hip/models/qwen35moe/program.h"
 
 #include <cstdio>
 #include <stdexcept>
 #include <string>
 
-#include "backend/env.h"
-#include "gpu/arch/qwen35moe/prefill.h"
-#include "gpu/mega_ops.h"
-#include "gpu/mega_tap.h"
-#include "gpu/mega_util.h"
+#include "backends/hip/kernels/mega_ops.h"
+#include "backends/hip/models/qwen35moe/prefill.h"
+#include "backends/hip/runtime/mega_tap.h"
+#include "backends/hip/runtime/mega_util.h"
+#include "base/env.h"
 
 namespace tona::gpu {
 

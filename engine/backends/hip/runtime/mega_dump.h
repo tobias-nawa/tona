@@ -9,7 +9,7 @@
 #include <string_view>
 #include <vector>
 
-#include "gpu/mega.h"
+#include "backends/hip/runtime/mega.h"
 
 namespace tona::gpu {
 

@@ -16,10 +16,10 @@
 #include <string>
 #include <vector>
 
-#include "gpu/matvec.h"
-#include "model/gguf.h"
-#include "model/quant.h"
-#include "tona_args.h"
+#include "backends/hip/kernels/matvec/matvec.h"
+#include "base/tona_args.h"
+#include "gguf/gguf.h"
+#include "gguf/quant.h"
 #include "tona_hip_check.h"
 
 using tona::tools::DeviceBuffer;

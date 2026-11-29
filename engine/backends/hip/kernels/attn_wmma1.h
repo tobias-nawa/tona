@@ -3,8 +3,8 @@
 // reference of attn_wmma2.h and as the fallback (TONA_ATTN_WMMA_OLD=1).
 #pragma once
 
-#include "gpu/prefill_dev.h"
-#include "gpu/prefill_kernels.h"
+#include "backends/hip/kernels/prefill_dev.h"
+#include "backends/hip/kernels/prefill_kernels.h"
 
 namespace tona::gpu {
 namespace {

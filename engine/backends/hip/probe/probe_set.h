@@ -2,11 +2,11 @@
 // class, the probe of its resources and the launch, in the translation unit of the profile (no -fgpu-rdc).
 #pragma once
 
-#include "gpu/kernel_set.h"
-#include "gpu/matvec_dev.h"
-#include "gpu/mega_dev.h"
-#include "gpu/mega_kernel.h"
-#include "gpu/mega_util.h"
+#include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "backends/hip/kernels/mega_dev.h"
+#include "backends/hip/kernels/mega_kernel.h"
+#include "backends/hip/runtime/kernel_set.h"
+#include "backends/hip/runtime/mega_util.h"
 
 static_assert(!TONA_MATVEC_STAGED, "row_staged needs an LDS buffer, k_mega passes none");
 

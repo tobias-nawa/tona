@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <string>
 
-#include "gpu/gtt_budget.h"
+#include "backends/hip/platform/gtt_budget.h"
 
 namespace tona::gpu {
 

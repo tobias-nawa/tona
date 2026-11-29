@@ -4,8 +4,8 @@
 #include <format>
 #include <stdexcept>
 
-#include "backend/env.h"
-#include "gpu/matvec.h"
+#include "backends/hip/kernels/matvec/matvec.h"
+#include "base/env.h"
 
 #define HIPCHECK(x)                                                                                           \
     do {                                                                                                      \

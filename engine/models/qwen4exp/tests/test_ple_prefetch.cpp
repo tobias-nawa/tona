@@ -10,8 +10,8 @@
 #include <cstdio>
 #include <vector>
 
-#include "backend/ple_prefetch.h"
-#include "tests/test_support.h"
+#include "models/qwen4exp/ple_prefetch.h"
+#include "testing/test_support.h"
 
 namespace pf = tona::backend::ple_prefetch;
 

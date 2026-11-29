@@ -16,9 +16,9 @@ list(TRANSFORM TONA_METAL_KERNELS PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/kernels/)
 set(TONA_METAL_GEN ${CMAKE_CURRENT_BINARY_DIR}/metal-gen)
 add_custom_command(
     OUTPUT ${TONA_METAL_GEN}/quant_tables.metal
-    COMMAND ${CMAKE_COMMAND} -DIN=${PROJECT_SOURCE_DIR}/model/quant_tables.h -DOUT=${TONA_METAL_GEN}/quant_tables.metal
+    COMMAND ${CMAKE_COMMAND} -DIN=${PROJECT_SOURCE_DIR}/gguf/quant_tables.h -DOUT=${TONA_METAL_GEN}/quant_tables.metal
             -P ${CMAKE_CURRENT_SOURCE_DIR}/tables.cmake
-    DEPENDS ${PROJECT_SOURCE_DIR}/model/quant_tables.h ${CMAKE_CURRENT_SOURCE_DIR}/tables.cmake)
+    DEPENDS ${PROJECT_SOURCE_DIR}/gguf/quant_tables.h ${CMAKE_CURRENT_SOURCE_DIR}/tables.cmake)
 # Without fast math, so that every pass width is bit-identical (kernels/all.metal); fast math only as a measurement arm
 option(TONA_METAL_FAST_MATH "Compile the Metal kernels with fast math (measurements only; breaks width bit-identity)" OFF)
 if(TONA_METAL_FAST_MATH)

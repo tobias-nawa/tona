@@ -3,8 +3,8 @@
 #include <cstdio>
 #include <random>
 
-#include "spec/draft_calib.h"
-#include "tests/test_guard.h"
+#include "core/spec/draft_calib.h"
+#include "testing/test_guard.h"
 
 static int g_fail = 0;
 #define EXPECT(c)                                                                         \

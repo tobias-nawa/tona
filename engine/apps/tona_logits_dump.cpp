@@ -19,11 +19,11 @@
 #include <string>
 #include <vector>
 
-#include "backend/builtin.h"
-#include "backend/registry.h"
-#include "cpu/ref.h"
-#include "model/model_registry.h"
-#include "tona_args.h"
+#include "backends/builtin.h"
+#include "base/tona_args.h"
+#include "core/registry.h"
+#include "models/model_registry.h"
+#include "models/ref/ref.h"
 
 namespace {
 

@@ -8,12 +8,12 @@
 #include <cstdlib>
 #include <stdexcept>
 
-#include "backend/env.h"
-#include "backend/host_logits.h"
-#include "backend/metal/device.h"
-#include "backend/metal/metal.h"
-#include "backend/metal/runner.h"
-#include "backend/metal/weights.h"
+#include "backends/metal/device.h"
+#include "backends/metal/metal.h"
+#include "backends/metal/runner.h"
+#include "backends/metal/weights.h"
+#include "base/env.h"
+#include "core/host_logits.h"
 
 namespace tona::metal {
 

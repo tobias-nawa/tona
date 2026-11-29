@@ -25,25 +25,25 @@
 #include <cstdint>
 #include <stdexcept>
 
-#include "gpu/matvec.h"
-#include "model/quant_tables.h"
+#include "backends/hip/kernels/matvec/matvec.h"
+#include "gguf/quant_tables.h"
 
 // Not every translation unit uses every function (e.g. dot_sub<14> only with TONA_MATVEC_V1)
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-function"
 
-#include "gpu/matvec_barrier.h"
-#include "gpu/matvec_dot_sub.h"
-#include "gpu/matvec_loops.h"
-#include "gpu/matvec_phase.h"
-#include "gpu/matvec_q8_core.h"
-#include "gpu/matvec_q8_iq.h"
-#include "gpu/matvec_q8_kquants.h"
-#include "gpu/matvec_q8_nvfp4.h"
-#include "gpu/matvec_q8_row.h"
-#include "gpu/matvec_rows_float.h"
-#include "gpu/matvec_tables.h"
-#include "gpu/matvec_task.h"
-#include "gpu/matvec_wide.h"
+#include "backends/hip/kernels/matvec/matvec_barrier.h"
+#include "backends/hip/kernels/matvec/matvec_dot_sub.h"
+#include "backends/hip/kernels/matvec/matvec_loops.h"
+#include "backends/hip/kernels/matvec/matvec_phase.h"
+#include "backends/hip/kernels/matvec/matvec_q8_core.h"
+#include "backends/hip/kernels/matvec/matvec_q8_iq.h"
+#include "backends/hip/kernels/matvec/matvec_q8_kquants.h"
+#include "backends/hip/kernels/matvec/matvec_q8_nvfp4.h"
+#include "backends/hip/kernels/matvec/matvec_q8_row.h"
+#include "backends/hip/kernels/matvec/matvec_rows_float.h"
+#include "backends/hip/kernels/matvec/matvec_tables.h"
+#include "backends/hip/kernels/matvec/matvec_task.h"
+#include "backends/hip/kernels/matvec/matvec_wide.h"
 
 #pragma clang diagnostic pop

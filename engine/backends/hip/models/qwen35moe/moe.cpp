@@ -1,8 +1,8 @@
 // MoE steps of an Ornith layer: router, the union of the experts of all tokens (UMAX places, a mask per token), the
 // shared expert with its scalar gate, and the sum.
-#include "gpu/arch/qwen35moe/program.h"
-#include "gpu/mega_ops.h"
-#include "gpu/mega_util.h"
+#include "backends/hip/kernels/mega_ops.h"
+#include "backends/hip/models/qwen35moe/program.h"
+#include "backends/hip/runtime/mega_util.h"
 
 namespace tona::gpu {
 

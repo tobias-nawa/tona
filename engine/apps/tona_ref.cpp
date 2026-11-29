@@ -17,13 +17,13 @@
 #include <numeric>
 #include <string>
 
-#include "backend/nan_guard.h"
-#include "cpu/ref.h"
-#include "model/hasher.h"
-#include "model/model_registry.h"
-#include "model/tokenizer.h"
+#include "base/nan_guard.h"
+#include "base/tona_args.h"
+#include "gguf/hasher.h"
+#include "gguf/tokenizer.h"
+#include "models/model_registry.h"
+#include "models/ref/ref.h"
 #include "server/sampling.h"
-#include "tona_args.h"
 
 namespace {
 

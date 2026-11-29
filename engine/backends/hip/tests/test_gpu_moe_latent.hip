@@ -12,9 +12,9 @@
 #include <random>
 #include <vector>
 
+#include "backends/hip/models/nemotron_h/prefill_moe_latent.h"
+#include "backends/hip/probe/probe_kernels.h"
 #include "cpu/detmath.h"
-#include "gpu/prefill_moe_latent.h"
-#include "gpu/probe/probe_kernels.h"
 #include "mega_rig.h"
 
 namespace {

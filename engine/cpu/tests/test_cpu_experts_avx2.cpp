@@ -7,12 +7,12 @@
 #include <random>
 #include <vector>
 
-#include "cpu/experts.h"
-#include "model/gguf.h"
-#include "model/quant.h"
+#include "cpu/experts/experts.h"
+#include "gguf/gguf.h"
+#include "gguf/quant.h"
 
 #if defined(__x86_64__) && !defined(_MSC_VER)
-#include "cpu/experts_internal.h"
+#include "cpu/experts/experts_internal.h"
 #endif
 
 namespace {

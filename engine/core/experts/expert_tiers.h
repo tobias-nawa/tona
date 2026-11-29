@@ -7,8 +7,8 @@
 #include <cstdint>
 #include <vector>
 
-#include "backend/expert_layout.h"
-#include "backend/expert_profile.h"
+#include "core/experts/expert_layout.h"
+#include "core/experts/expert_profile.h"
 
 namespace tona::backend {
 

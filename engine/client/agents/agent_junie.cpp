@@ -1,4 +1,4 @@
-#include "client/agent.h"
+#include "client/agents/agent.h"
 #include "third_party/nlohmann/json.hpp"
 
 namespace tona::client {

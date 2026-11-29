@@ -6,8 +6,8 @@
 
 #include <cstddef>
 
-#include "gpu/mega_cache.h"
-#include "model/blocks.h"
+#include "backends/hip/runtime/mega_cache.h"
+#include "models/blocks.h"
 
 namespace tona::gpu {
 

@@ -26,12 +26,12 @@
 #include <stdexcept>
 #include <vector>
 
-#include "backend/env.h"
-#include "gpu/gemm.h"
-#include "gpu/matvec_dev.h"
-#include "model/gguf.h"
-#include "model/quant.h"
-#include "tona_args.h"
+#include "backends/hip/kernels/gemm/gemm.h"
+#include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "base/env.h"
+#include "base/tona_args.h"
+#include "gguf/gguf.h"
+#include "gguf/quant.h"
 #include "tona_hip_check.h"
 #include "tona_wide_probe_abl.h"
 #include "tona_wide_probe_kernels.h"

@@ -5,15 +5,15 @@
 #include <memory>
 #include <string>
 
-#include "backend/kv_pool.h"
-#include "backend/priority.h"
-#include "model/model_registry.h"
-#include "model/tokenizer.h"
+#include "core/memory/kv_pool.h"
+#include "core/memory/priority.h"
+#include "gguf/tokenizer.h"
+#include "models/model_registry.h"
 #include "server/chat_format.h"
 #include "server/engine.h"
-#include "tests/lilicorr_fixture.h"
-#include "tests/preempt_fixture.h"
-#include "tests/test_support.h"
+#include "server/tests/preempt_fixture.h"
+#include "testing/lilicorr_fixture.h"
+#include "testing/test_support.h"
 
 using tona::backend::KvPool;
 using tona::backend::KvPoolStats;

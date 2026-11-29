@@ -3,13 +3,13 @@
 #include <filesystem>
 #include <fstream>
 
-#include "client/format.h"
 #include "client/history.h"
-#include "client/languages.h"
 #include "client/settings.h"
+#include "client/tests/client_testkit.h"
+#include "client/views/format.h"
+#include "client/views/languages.h"
 #include "core/hw.h"
 #include "offer/offer.h"
-#include "tests/client_testkit.h"
 
 using namespace tona::client;
 using namespace tona::test;

@@ -2,8 +2,8 @@
 // an unpacked sub-block with x. Part of matvec_dev.h; do not include on its own.
 #pragma once
 
-#include "gpu/matvec.h"
-#include "gpu/matvec_tables.h"
+#include "backends/hip/kernels/matvec/matvec.h"
+#include "backends/hip/kernels/matvec/matvec_tables.h"
 
 namespace tona::gpu {
 namespace {

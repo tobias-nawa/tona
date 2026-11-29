@@ -1,7 +1,7 @@
 #include <cmath>
 
-#include "gpu/ops.h"
-#include "gpu/yarn_dev.h"
+#include "backends/hip/kernels/ops.h"
+#include "backends/hip/kernels/yarn_dev.h"
 
 namespace tona::gpu::ops {
 

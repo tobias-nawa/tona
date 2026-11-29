@@ -7,9 +7,9 @@
 #include <format>
 #include <fstream>
 
-#include "backend/budget.h"
-#include "backend/priority.h"
-#include "backend/stall.h"
+#include "base/stall.h"
+#include "core/memory/budget.h"
+#include "core/memory/priority.h"
 #include "server/checkpoint_file.h"
 #include "server/generator.h"
 

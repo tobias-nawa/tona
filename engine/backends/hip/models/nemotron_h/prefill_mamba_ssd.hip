@@ -18,9 +18,9 @@
 #include <format>
 #include <stdexcept>
 
-#include "gpu/mamba_dev.h"
-#include "gpu/prefill_dev.h"
-#include "gpu/prefill_mamba.h"
+#include "backends/hip/kernels/prefill_dev.h"
+#include "backends/hip/models/nemotron_h/mamba_dev.h"
+#include "backends/hip/models/nemotron_h/prefill_mamba.h"
 
 namespace tona::gpu {
 

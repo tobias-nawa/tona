@@ -5,8 +5,8 @@
 #include <string>
 #include <vector>
 
-#include "model/gguf.h"
-#include "tests/test_support.h"
+#include "gguf/gguf.h"
+#include "testing/test_support.h"
 
 namespace fs = std::filesystem;
 

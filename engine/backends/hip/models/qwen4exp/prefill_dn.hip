@@ -1,7 +1,7 @@
 // Prefill kernels of the DeltaNet layers: causal conv, L2 norm of q/k, the delta rule (two forms) and the output norm.
-#include "gpu/prefill_dev.h"
-#include "gpu/prefill_kernels.h"
-#include "gpu/prefill_split.h"
+#include "backends/hip/kernels/prefill_dev.h"
+#include "backends/hip/kernels/prefill_kernels.h"
+#include "backends/hip/kernels/prefill_split.h"
 
 namespace tona::gpu {
 

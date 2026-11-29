@@ -12,8 +12,8 @@
 #include <set>
 #include <vector>
 
-#include "gpu/mega_op_mtp.h"
-#include "tools/tona_hip_check.h"
+#include "backends/hip/models/qwen4exp/mega_op_mtp.h"
+#include "backends/hip/tools/tona_hip_check.h"
 
 using tona::tools::DeviceBuffer;
 namespace g = tona::gpu;

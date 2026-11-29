@@ -4,12 +4,12 @@
 #include <fstream>
 #include <string>
 
-#include "tests/test_support.h"
-#include "tests/update_testkit.h"
-#include "tests/update_teststatus.h"
+#include "testing/test_support.h"
 #include "update/activate.h"
 #include "update/config.h"
 #include "update/state.h"
+#include "update/tests/update_testkit.h"
+#include "update/tests/update_teststatus.h"
 #include "update/updater.h"
 
 using namespace tona::test;

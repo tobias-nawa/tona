@@ -1,4 +1,4 @@
-#include "gpu/mega_elastic.h"
+#include "backends/hip/runtime/mega_elastic.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -6,8 +6,8 @@
 #include <format>
 #include <stdexcept>
 
-#include "gpu/mega_extra.h"
-#include "gpu/mega_util.h"
+#include "backends/hip/runtime/mega_extra.h"
+#include "backends/hip/runtime/mega_util.h"
 
 namespace tona::gpu {
 

@@ -1,4 +1,4 @@
-#include "gpu/alloc_trace.h"
+#include "backends/hip/runtime/alloc_trace.h"
 
 #include <unistd.h>
 
@@ -7,8 +7,8 @@
 #include <cstring>
 #include <mutex>
 
-#include "backend/env.h"
-#include "gpu/trace_path.h"
+#include "backends/hip/platform/trace_path.h"
+#include "base/env.h"
 
 namespace tona::gpu::trace {
 

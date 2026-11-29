@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-#include "client/agent.h"
+#include "client/agents/agent.h"
 #include "client/control.h"
 #include "client/env.h"
 

@@ -10,7 +10,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "model/gguf.h"
+#include "gguf/gguf.h"
 
 namespace tona {
 

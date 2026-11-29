@@ -2,7 +2,7 @@
 // DeltaNet and full-context gated attention layers, then the shared MoE.
 #pragma once
 
-#include "gpu/arch/qwen35moe/prefill.h"
+#include "backends/hip/models/qwen35moe/prefill.h"
 
 namespace tona::gpu {
 

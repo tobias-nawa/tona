@@ -11,12 +11,12 @@
 #include <stdexcept>
 #include <vector>
 
-#include "backend/backend.h"
-#include "backend/env.h"
-#include "gpu/alloc_trace.h"
-#include "gpu/kv_place.h"
-#include "model/gguf.h"
-#include "model/quant.h"
+#include "backends/hip/runtime/alloc_trace.h"
+#include "backends/hip/runtime/kv_place.h"
+#include "base/env.h"
+#include "core/backend.h"
+#include "gguf/gguf.h"
+#include "gguf/quant.h"
 
 #define HIPCHECK(x)                                                                                           \
     do {                                                                                                      \

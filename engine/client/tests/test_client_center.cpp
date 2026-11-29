@@ -6,8 +6,8 @@
 
 #include "client/app.h"
 #include "client/env.h"
+#include "client/tests/client_testkit.h"
 #include "core/sys.h"
-#include "tests/client_testkit.h"
 
 using namespace tona::client;
 using namespace tona::test;

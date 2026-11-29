@@ -2,7 +2,7 @@
 #pragma once
 
 #include "client/settings.h"
-#include "client/ui.h"
+#include "client/views/ui.h"
 
 namespace tona::client {
 

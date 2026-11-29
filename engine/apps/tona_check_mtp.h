@@ -5,8 +5,8 @@
 #include <cstddef>
 #include <string>
 
-#include "backend/backend.h"
-#include "model/tokenizer.h"
+#include "core/backend.h"
+#include "gguf/tokenizer.h"
 
 namespace tona::check {
 

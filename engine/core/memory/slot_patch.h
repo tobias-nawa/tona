@@ -8,8 +8,8 @@
 #include <iterator>
 #include <vector>
 
-#include "backend/backend.h"
-#include "backend/kv_dynamic.h"
+#include "core/backend.h"
+#include "core/memory/kv_dynamic.h"
 
 namespace tona::backend {
 

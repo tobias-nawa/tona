@@ -1,6 +1,6 @@
 // gpu/gtt_budget.h: the cap of the pinned experts to the GTT and the check which kind of host memory is in use
-#include "gpu/gtt_budget.h"
-#include "tests/test_support.h"
+#include "backends/hip/platform/gtt_budget.h"
+#include "testing/test_support.h"
 
 int main() {
     using namespace tona::gpu;

@@ -2,8 +2,8 @@
 // each task by format and path. Part of matvec_dev.h; do not include on its own.
 #pragma once
 
-#include "gpu/matvec_loops.h"
-#include "gpu/matvec_wide.h"
+#include "backends/hip/kernels/matvec/matvec_loops.h"
+#include "backends/hip/kernels/matvec/matvec_wide.h"
 
 namespace tona::gpu {
 namespace {

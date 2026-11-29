@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-#include "backend/expert_layout.h"
+#include "core/experts/expert_layout.h"
 
 namespace tona::backend {
 

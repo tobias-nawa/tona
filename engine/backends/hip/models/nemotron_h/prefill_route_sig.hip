@@ -1,6 +1,6 @@
 // Prefill routing with the sigmoid policy (prefill_route_sig.h).
-#include "gpu/prefill_route_sig.h"
-#include "gpu/route_sig_dev.h"
+#include "backends/hip/models/nemotron_h/prefill_route_sig.h"
+#include "backends/hip/models/nemotron_h/route_sig_dev.h"
 
 namespace tona::gpu {
 

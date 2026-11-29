@@ -5,7 +5,7 @@
 #include <memory>
 #include <string>
 
-#include "model/model_base.h"
+#include "models/model_base.h"
 
 namespace tona {
 

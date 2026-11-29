@@ -6,11 +6,11 @@ Order of work and traps for a Tona backend on a GPU that has none yet (path B of
 [CUDA](cuda.md), [other AMD GPUs](hip-other-amd.md), [Metal](metal.md), [Vulkan](vulkan.md),
 [Intel Xe2](intel-xe2.md).
 
-Read first: [AGENTS.md](../../AGENTS.md), [backends/README.md](README.md), `engine/backend/backend.h`, [docs/hardware/README.md](../hardware/README.md)
+Read first: [AGENTS.md](../../AGENTS.md), [backends/README.md](README.md), `engine/core/backend.h`, [docs/hardware/README.md](../hardware/README.md)
 and your class file, [measurement.md](../contribute/measurement.md), [verification.md](../contribute/verification.md), [reference-platform.md](reference-platform.md).
 
 A backend implements `tona::backend::Backend`: one call computes a whole forward pass; the backend owns forward pass, prefill,
-state, slots, drafts, memory plan and expert strategy. Everything else is shared. The reference (`engine/gpu/`, HIP, megakernel) is
+state, slots, drafts, memory plan and expert strategy. Everything else is shared. The reference (`engine/backends/hip/`, HIP, megakernel) is
 the yardstick, not a template. A backend starts at **tier 3** ([backends/README.md](README.md#tiers)): experimental, named owner, off by
 default.
 
@@ -25,9 +25,9 @@ Every phase ends with a gate; do not start the next before it is met and written
 |---|---|---|
 | 0 Inventory | the table below, one file per question under `research/measurements/<date>-<name>-<topic>.md`; ceiling written as "the ceiling is X, we are at Y, the next step is Z" | every row has a file or a stated reason it does not apply; watchdog limit and behavior after a timeout measured or cited |
 | P Proposal | `research/<nn>-<name>-backend-proposal.md`, modeled on `research/40-mac-backend-proposal.md`: a decision table (proposal, disadvantage), measured starting point, order of work, expected rates, risks | **the human decides**; the agent stops after the proposal and its PR text |
-| M0 Kernels | throwaway benchmarks in `bench/<name>/`: expert matvec per quant type at B = 1, 2, 4, 8; dense matvec at B = 1 to 8; (linear-)attention step at short and long context; dequant bit-exact against `engine/model/quant.cpp` | every kernel has a measured time and share of bandwidth; the resident-pass estimate is rewritten from measured parts |
+| M0 Kernels | throwaway benchmarks in `bench/<name>/`: expert matvec per quant type at B = 1, 2, 4, 8; dense matvec at B = 1 to 8; (linear-)attention step at short and long context; dequant bit-exact against `engine/gguf/quant.cpp` | every kernel has a measured time and share of bandwidth; the resident-pass estimate is rewritten from measured parts |
 | M1 Resident | the `Backend` implementation (`forward`, `commit`, `reset`, `recover`, slots, `save_state`/`load_state`, `stash`/`unstash`; `prefill` through `forward` first; MTP and DFlash may throw, [contract](README.md#drafts-optional)) on a model that fits resident | checks 1 to 3 below pass; decode measured with spread against the M0 estimate; the reference untouched or measured before and after (`isa-diff`, `bench-set`) |
-| M2 Offload | only where the class file says memory is short: expert slots, pinned RAM, SSD (pin rules of `engine/backend/budget.h`), a miss path (CPU compute or GPU wait, with a **cap** and **recovery**), prediction only after measuring its recall (`tools/cache_sim/`); cache size by measurement under background load (a larger Mac cache cut decode from 13.9 to 2.3 tok/s, `research/38-moe-on-mac.md`) | tokens identical to the resident run (`TONA_DETERMINISTIC=1`); no aborted pass or watchdog event in R8 (20 requests under pressure, `TONA_DIAG=1`, [measurement.md](../contribute/measurement.md#recipes), rule of three for zero events); rates with spread against the estimate |
+| M2 Offload | only where the class file says memory is short: expert slots, pinned RAM, SSD (pin rules of `engine/core/memory/budget.h`), a miss path (CPU compute or GPU wait, with a **cap** and **recovery**), prediction only after measuring its recall (`tools/cache_sim/`); cache size by measurement under background load (a larger Mac cache cut decode from 13.9 to 2.3 tok/s, `research/38-moe-on-mac.md`) | tokens identical to the resident run (`TONA_DETERMINISTIC=1`); no aborted pass or watchdog event in R8 (20 requests under pressure, `TONA_DIAG=1`, [measurement.md](../contribute/measurement.md#recipes), rule of three for zero events); rates with spread against the estimate |
 | M3 Speculation, prefill | MTP head (`has_mtp`, `mtp_fill`, `mtp_step`) at B = 2 to 8; prefill with `prefill_chunk() > 0` and its own matrix-unit path | bit-identity at all widths including drafts; a path that rounds differently only without the switch and with the Δ-NLL result; tokens per pass (code and text separately), decode and prefill rates with spread |
 | M4 More models | the backend reads shapes from the GGUF; license check ([research/42-model-licenses.md](../../research/42-model-licenses.md)); update the tier list in [docs/hardware/](../hardware/README.md) | M1 checks per model; a BENCHMARKS.md row per model and rate |
 
@@ -63,7 +63,7 @@ Estimates follow [docs/hardware/README.md](../hardware/README.md#how-the-files-e
 ## Layout
 
 ```text
-engine/backend/<name>/
+engine/core/<name>/
   AGENTS.md            rules of this backend (template below)
   CMakeLists.txt       one library, built only with -DTONA_BACKEND_<NAME>=ON
   <name>_backend.cpp   the Backend implementation (host code)
@@ -75,9 +75,9 @@ docs/hardware/<class>.md                   updated in the same pull request
 ```
 
 - **Build option default OFF.** Without it the engine builds and runs as before; CI builds without it.
-- **Selection through the registry** (`engine/backend/registry.h`, `--backend NAME|auto`, `TONA_BACKEND`): each backend registers a
+- **Selection through the registry** (`engine/core/registry.h`, `--backend NAME|auto`, `TONA_BACKEND`): each backend registers a
   name, probe and factory through the generated `register_builtin()` called from `main` (no static initializers). `auto` takes
-  the usable backend with the best tier for the architecture, then the first in `engine/backend/auto_order.txt`, and lists every
+  the usable backend with the best tier for the architecture, then the first in `engine/backends/auto_order.txt`, and lists every
   candidate with its reason otherwise. The reference stays statically linked and bit-identical.
 - **Static linking while a platform has one backend.** Loading with `dlopen` comes with the first binary that carries optional
   backends: one exported C symbol `tona_backend_plugin_v1()` returning `{abi, build_id, registry entry}`, a refused load on any
@@ -117,7 +117,7 @@ Read the root [AGENTS.md](../../../AGENTS.md) and [docs/backends/blueprint.md](.
 ## What is shared and never touched
 
 From [backends/README.md](README.md#split): `model/` (GGUF loader, tokenizer, quant formats), `server/`, `cpu/ref_*.cpp`, `tools/`,
-`scripts/`, `bench/` of others, `engine/backend/backend.h`, the goldens in `work/golden/` and `bench/sha.toml`. Use them; do not
+`scripts/`, `bench/` of others, `engine/core/backend.h`, the goldens in `work/golden/` and `bench/sha.toml`. Use them; do not
 reimplement them.
 
 If shared code must change (a new quant type, a generator hook, a field in `Stats` or `Info`):
@@ -165,7 +165,7 @@ Rules for every platform:
 3. **Split long work** so no submission reaches the limit (Mac: split at 1 s, margin 4.5x).
 4. **Recovery:** an aborted pass leaves the state as before (write KV and recurrent state after the pass or restore the generator's
    checkpoint); the generator repeats the pass; `recover()` makes the state usable. After a real timeout: no retry loop, recreate the
-   queue once, a second error within a minute stops the backend with a clear message (`EXIT_GPU_STALLED`, `engine/backend/stall.h`).
+   queue once, a second error within a minute stops the backend with a clear message (`EXIT_GPU_STALLED`, `engine/base/stall.h`).
 5. **Forward progress between blocks is not guaranteed everywhere.** A grid barrier or spin on another block's flag needs all blocks
    resident: cooperative launch (CUDA, HIP) guarantees it, Vulkan and Metal do not (OOPSLA 2021 [S]; a fused megakernel measured
    1.8x slower than separate dispatches on an M4 Pro, arXiv 2610.31479). Then the barrier becomes a dispatch boundary.
@@ -180,7 +180,7 @@ Rules for every platform:
   ([reference-platform.md](reference-platform.md#what-runs-next-to-the-engine)). Mac `recommendedMaxWorkingSetSize` is a ceiling,
   not a plan.
 - Keep a desktop reserve: 1.4 GB plus `TONA_VRAM_RESERVE_MB` (1024) on the reference.
-- Use `TONA_RAM_GB`, `TONA_VRAM_GB` and the pin rule in `engine/backend/budget.h`. Allocate large host buffers once at start and pin
+- Use `TONA_RAM_GB`, `TONA_VRAM_GB` and the pin rule in `engine/core/memory/budget.h`. Allocate large host buffers once at start and pin
   them; pageable sources and re-registering host memory caused queue evictions on AMD
   (`research/measurements/2026-10-23-pinned-buffers.md`).
 
@@ -193,7 +193,7 @@ simulation on your route traces (`tools/cache_sim/`). Dropping or substituting a
 
 ### Quant formats
 
-`engine/model/quant.cpp` is the reference of every format; your device dequant must be bit-identical on random blocks before a kernel
+`engine/gguf/quant.cpp` is the reference of every format; your device dequant must be bit-identical on random blocks before a kernel
 uses it. A platform with another native dot format (int8, fp8, fp4) converts activations on the fly and must pass the quality rule.
 A format without a fast path may be dequantized to f16 in registers at the cost of bandwidth: measure.
 
@@ -230,7 +230,7 @@ Everything else the agent decides and records in the measurement file.
 
 ## Sources
 
-[backends/README.md](README.md), `engine/backend/backend.h`, [reference-platform.md](reference-platform.md), `research/09-gpu-reset.md`,
+[backends/README.md](README.md), `engine/core/backend.h`, [reference-platform.md](reference-platform.md), `research/09-gpu-reset.md`,
 `research/21-backends.md`, `research/23-waiting-in-kernel.md`; Mac notes `research/38-moe-on-mac.md`, `39-mac-engines-2026-11.md`,
 `40-mac-backend-proposal.md`, `41-mac-reconciliation.md`, `research/measurements/2026-11-11-mac-*.md`; source marks:
 [docs/hardware/README.md](../hardware/README.md#source-marks).

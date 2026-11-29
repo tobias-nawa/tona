@@ -2,8 +2,8 @@
 // resolve a unit of a task. Part of matvec_dev.h; do not include on its own.
 #pragma once
 
-#include "gpu/matvec_q8_core.h"
-#include "gpu/matvec_tables.h"
+#include "backends/hip/kernels/matvec/matvec_q8_core.h"
+#include "backends/hip/kernels/matvec/matvec_tables.h"
 
 namespace tona::gpu {
 namespace {

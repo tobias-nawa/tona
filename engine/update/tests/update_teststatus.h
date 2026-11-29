@@ -5,7 +5,7 @@
 #include <string>
 #include <thread>
 
-#include "tests/update_testkit.h"
+#include "update/tests/update_testkit.h"
 
 namespace tona::test {
 

@@ -1,4 +1,4 @@
-#include "model/gguf.h"
+#include "gguf/gguf.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -15,7 +15,7 @@
 #include <regex>
 #include <stdexcept>
 
-#include "model/quant.h"
+#include "gguf/quant.h"
 
 namespace tona {
 

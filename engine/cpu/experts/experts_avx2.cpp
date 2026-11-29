@@ -8,9 +8,9 @@
 #include <stdexcept>
 
 #include "cpu/detmath.h"
-#include "cpu/experts.h"
-#include "cpu/experts_decode_avx2.h"
-#include "cpu/experts_internal.h"
+#include "cpu/experts/experts.h"
+#include "cpu/experts/experts_decode_avx2.h"
+#include "cpu/experts/experts_internal.h"
 
 namespace tona::cpu::detail::avx2 {
 

@@ -4,7 +4,7 @@
 #include <vector>
 
 #include "server/suffix.h"
-#include "tests/test_support.h"
+#include "testing/test_support.h"
 
 using tona::server::SuffixIndex;
 

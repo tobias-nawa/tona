@@ -6,15 +6,15 @@
 #include <stdexcept>
 #include <thread>
 
-#include "backend/env.h"
-#include "backend/host_trace.h"
-#include "backend/omp_guard.h"
-#include "gpu/matvec_dev.h"
-#include "gpu/mega_extra.h"
-#include "gpu/mega_util.h"
-#include "gpu/prefill_run.h"
-#include "model/progress.h"
-#include "model/quant.h"
+#include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "backends/hip/kernels/prefill_run.h"
+#include "backends/hip/runtime/mega_extra.h"
+#include "backends/hip/runtime/mega_util.h"
+#include "base/env.h"
+#include "base/omp_guard.h"
+#include "base/progress.h"
+#include "core/host_trace.h"
+#include "gguf/quant.h"
 
 namespace tona::gpu {
 

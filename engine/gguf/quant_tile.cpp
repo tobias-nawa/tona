@@ -3,8 +3,8 @@
 #include <format>
 #include <stdexcept>
 
-#include "model/gguf.h"
-#include "model/quant.h"
+#include "gguf/gguf.h"
+#include "gguf/quant.h"
 
 namespace tona {
 

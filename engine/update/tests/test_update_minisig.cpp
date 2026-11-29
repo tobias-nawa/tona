@@ -2,10 +2,10 @@
 // every way a signature file or a signed file can be wrong.
 #include <string>
 
-#include "tests/test_support.h"
-#include "tests/update_testkit.h"
+#include "testing/test_support.h"
 #include "update/keys.h"
 #include "update/minisig.h"
+#include "update/tests/update_testkit.h"
 
 using namespace tona::test;
 namespace {

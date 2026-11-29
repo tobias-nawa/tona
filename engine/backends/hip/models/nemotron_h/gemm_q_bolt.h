@@ -5,7 +5,7 @@
 
 #include <cstdint>
 
-#include "gpu/gemm.h"
+#include "backends/hip/kernels/gemm/gemm.h"
 
 namespace tona::gpu {
 

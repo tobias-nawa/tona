@@ -2,13 +2,13 @@
 // and probe them. A launch needs the kernel in the same translation unit (no -fgpu-rdc); the host code in
 // gpu/mega_launch.cpp reaches these functions through the KernelSet.
 
-#include "gpu/arch/nemotron_h/draft_kernel.h"
-#include "gpu/arch/nemotron_h/kernel_set.h"
-#include "gpu/arch/nemotron_h/profile.h"
-#include "gpu/matvec_dev.h"
-#include "gpu/mega_dev.h"
-#include "gpu/mega_kernel.h"
-#include "gpu/mega_util.h"
+#include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "backends/hip/kernels/mega_dev.h"
+#include "backends/hip/kernels/mega_kernel.h"
+#include "backends/hip/models/nemotron_h/draft_kernel.h"
+#include "backends/hip/models/nemotron_h/kernel_set.h"
+#include "backends/hip/models/nemotron_h/profile.h"
+#include "backends/hip/runtime/mega_util.h"
 
 static_assert(!TONA_MATVEC_STAGED, "row_staged needs an LDS buffer, k_mega passes none");
 

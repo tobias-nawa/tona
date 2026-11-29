@@ -7,12 +7,12 @@
 #include <set>
 #include <stdexcept>
 
-#include "backend/env.h"
-#include "gpu/mega.h"
-#include "gpu/mega_dump.h"
-#include "gpu/mega_ops.h"
-#include "gpu/mega_util.h"
-#include "gpu/prefill_run.h"
+#include "backends/hip/kernels/mega_ops.h"
+#include "backends/hip/kernels/prefill_run.h"
+#include "backends/hip/runtime/mega.h"
+#include "backends/hip/runtime/mega_dump.h"
+#include "backends/hip/runtime/mega_util.h"
+#include "base/env.h"
 
 namespace tona::gpu {
 

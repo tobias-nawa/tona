@@ -1,7 +1,7 @@
 // Encode a rendered chat: scaffold with special tokens, foreign content without (server/chat.h, ChatPiece)
 #pragma once
 
-#include "model/tokenizer.h"
+#include "gguf/tokenizer.h"
 #include "server/chat.h"
 
 namespace tona::server {

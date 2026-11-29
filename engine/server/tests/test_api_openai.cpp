@@ -3,7 +3,7 @@
 #include <string>
 
 #include "server/api.h"
-#include "tests/test_support.h"
+#include "testing/test_support.h"
 
 using tona::server::from_openai;
 using tona::server::json;

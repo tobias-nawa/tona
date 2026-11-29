@@ -3,8 +3,8 @@
 
 #include <cstdint>
 
-#include "gpu/mega_types.h"
-#include "gpu/wait_clock.h"
+#include "backends/hip/kernels/wait_clock.h"
+#include "backends/hip/runtime/mega_types.h"
 
 namespace tona::gpu {
 namespace {

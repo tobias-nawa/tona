@@ -6,10 +6,10 @@
 #include <cstdint>
 #include <vector>
 
-#include "backend/metal/device.h"
-#include "backend/metal/weights.h"
-#include "backend/mtp_vocab.h"
-#include "model/qwen4exp.h"
+#include "backends/metal/device.h"
+#include "backends/metal/weights.h"
+#include "models/qwen4exp/mtp_vocab.h"
+#include "models/qwen4exp/qwen4exp.h"
 
 namespace tona::metal {
 

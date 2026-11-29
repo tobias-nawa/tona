@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-#include "client/commands.h"
+#include "client/commands/commands.h"
 
 namespace tona::client {
 

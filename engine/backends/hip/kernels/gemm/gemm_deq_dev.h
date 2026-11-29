@@ -2,7 +2,7 @@
 // in gemm_dequant.hip). Same formulas as dot_sub in matvec_dev.h, without x. Shared by gemm_dequant.hip and gemm_q.hip.
 #pragma once
 
-#include "gpu/matvec_dev.h"
+#include "backends/hip/kernels/matvec/matvec_dev.h"
 
 namespace tona::gpu {
 namespace {

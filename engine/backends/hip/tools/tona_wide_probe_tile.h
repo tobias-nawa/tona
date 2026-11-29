@@ -13,8 +13,8 @@
 #include <random>
 #include <vector>
 
-#include "gpu/matvec_dev.h"
-#include "model/gguf.h"
+#include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "gguf/gguf.h"
 #include "tona_hip_check.h"
 
 namespace {
@@ -22,7 +22,7 @@ namespace {
 constexpr int kTileRows = 8;
 
 // Lane of the 8x8 fragment that holds group q (8 weights) of row r8 in a chunk of 32 weights
-// (engine/model/quant_tile.cpp)
+// (engine/gguf/quant_tile.cpp)
 __host__ __device__ inline int tile_lane(int r8, int q) {
     return ((r8 & 4) << 2) | ((r8 & 3) << 1) | ((q & 2) << 2) | (q & 1);
 }

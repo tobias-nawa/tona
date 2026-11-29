@@ -3,7 +3,7 @@
 // tona_gpu_probe_route, which only tests link.
 #pragma once
 
-#include "gpu/mega_types.h"
+#include "backends/hip/runtime/mega_types.h"
 
 namespace tona::gpu::probe {
 

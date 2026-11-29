@@ -7,10 +7,10 @@
 #include <string>
 #include <vector>
 
-#include "model/gguf.h"
-#include "model/pretok_pixtral.h"
-#include "model/tokenizer.h"
-#include "tests/test_support.h"
+#include "gguf/gguf.h"
+#include "gguf/pretok_pixtral.h"
+#include "gguf/tokenizer.h"
+#include "testing/test_support.h"
 
 using tona::Tokenizer;
 using tona::test::GgufWriter;

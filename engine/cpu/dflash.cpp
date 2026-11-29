@@ -6,10 +6,10 @@
 #include <stdexcept>
 #include <string>
 
-#include "backend/nan_guard.h"
-#include "cpu/ref_ops.h"
-#include "model/binder.h"
-#include "model/quant.h"
+#include "base/nan_guard.h"
+#include "gguf/quant.h"
+#include "models/binder.h"
+#include "models/ref/ref_ops.h"
 
 namespace tona::ref {
 

@@ -1,14 +1,14 @@
-#include "cpu/ref_nemotron_h.h"
+#include "models/nemotron_h/ref/ref_nemotron_h.h"
 
 #include <algorithm>
 #include <format>
 #include <numeric>
 #include <stdexcept>
 
-#include "backend/nan_guard.h"
-#include "backend/route_policy.h"
-#include "cpu/ref_mamba2.h"
-#include "cpu/ref_ops.h"
+#include "base/nan_guard.h"
+#include "models/nemotron_h/ref/ref_mamba2.h"
+#include "models/nemotron_h/route_policy.h"
+#include "models/ref/ref_ops.h"
 
 namespace tona::ref {
 

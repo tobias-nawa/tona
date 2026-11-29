@@ -3,10 +3,10 @@
 #include <cmath>
 #include <cstdint>
 
-#include "gpu/arch/qwen35moe/kernel_set.h"
-#include "gpu/arch/qwen35moe/program.h"
-#include "gpu/mega_ops.h"
-#include "gpu/mega_util.h"
+#include "backends/hip/kernels/mega_ops.h"
+#include "backends/hip/models/qwen35moe/kernel_set.h"
+#include "backends/hip/models/qwen35moe/program.h"
+#include "backends/hip/runtime/mega_util.h"
 
 namespace tona::gpu {
 

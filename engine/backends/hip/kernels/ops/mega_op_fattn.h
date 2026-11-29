@@ -6,8 +6,8 @@
 // (arch/<name>/kernel.hip, no -fgpu-rdc); only the profiles of architectures with full attention include it.
 #pragma once
 
-#include "gpu/fattn_tile.h"
-#include "gpu/mega_op_common.h"
+#include "backends/hip/kernels/fattn_tile.h"
+#include "backends/hip/kernels/ops/mega_op_common.h"
 
 namespace tona::gpu {
 namespace {

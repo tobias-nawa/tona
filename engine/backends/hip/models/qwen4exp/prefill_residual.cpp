@@ -1,9 +1,9 @@
 // The Coder's residual in the prefill: four gated streams. Gated residual (norm of the streams, down, up, mix) and the
 // combine of the previous sublayer, which waits until it is known whether a norm follows.
-#include "backend/env.h"
-#include "gpu/arch/qwen4exp/prefill_step.h"
-#include "gpu/matvec_dev.h"
-#include "gpu/mega_util.h"
+#include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "backends/hip/models/qwen4exp/prefill_step.h"
+#include "backends/hip/runtime/mega_util.h"
+#include "base/env.h"
 
 namespace tona::gpu {
 

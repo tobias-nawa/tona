@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-#include "backend/env.h"
+#include "base/env.h"
 
 namespace tona::backend {
 
@@ -21,10 +21,10 @@ enum class MtpList { Wide, Narrow };  // 41,500 ids; 16,000 ids (the scorer rank
 // and ids outside the vocabulary are dropped. `who` names the backend in the error message.
 inline std::vector<int32_t> mtp_vocab_list(uint32_t vocab, MtpList which, const char* file, const char* who) {
     static constexpr int32_t wide[] = {
-#include "model/mtp_vocab.inc"
+#include "models/qwen4exp/data/mtp_vocab.inc"
     };
     static constexpr int32_t narrow[] = {
-#include "model/mtp_vocab_dyn.inc"
+#include "models/qwen4exp/data/mtp_vocab_dyn.inc"
     };
     const size_t nmax = (size_t)env::integer("TONA_MTP_VOCAB_N", vocab);
     std::vector<uint8_t> seen(vocab);

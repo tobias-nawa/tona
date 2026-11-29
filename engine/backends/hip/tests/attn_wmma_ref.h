@@ -1,8 +1,8 @@
 // Frozen copy of k_attn_wmma as it was before the gather pipeline (commit 75f85ac). test_gpu_attn_wmma compares
 // the production kernel with it byte for byte; do not change this file when the kernel changes.
 #pragma once
-#include "gpu/prefill_dev.h"
-#include "gpu/prefill_kernels.h"
+#include "backends/hip/kernels/prefill_dev.h"
+#include "backends/hip/kernels/prefill_kernels.h"
 
 namespace tona::gpu::ref {
 

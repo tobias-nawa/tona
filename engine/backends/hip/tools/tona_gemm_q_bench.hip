@@ -12,9 +12,9 @@
 #include <random>
 #include <vector>
 
-#include "backend/env.h"
-#include "gpu/gemm.h"
-#include "model/qwen4exp.h"
+#include "backends/hip/kernels/gemm/gemm.h"
+#include "base/env.h"
+#include "models/qwen4exp/qwen4exp.h"
 #include "tona_hip_check.h"
 
 using namespace tona;

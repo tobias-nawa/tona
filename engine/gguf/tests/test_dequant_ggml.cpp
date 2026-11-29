@@ -6,10 +6,10 @@
 #include <random>
 #include <vector>
 
-#include "backend/env.h"
+#include "base/env.h"
 #include "ggml.h"
-#include "model/gguf.h"
-#include "model/quant.h"
+#include "gguf/gguf.h"
+#include "gguf/quant.h"
 
 static int g_fail = 0;
 

@@ -1,4 +1,4 @@
-#include "cpu/ref_mamba2.h"
+#include "models/nemotron_h/ref/ref_mamba2.h"
 
 #include <cmath>
 #include <cstring>

@@ -3,10 +3,10 @@
 // size class of the router rows for 496 experts. Host only, the tensors are descriptions without data.
 #include <cstdint>
 
-#include "backend/expert_layout.h"
-#include "gpu/expert_parts.h"
-#include "gpu/mega_mailbox_fwd.h"
-#include "tests/test_support.h"
+#include "backends/hip/runtime/expert_parts.h"
+#include "backends/hip/runtime/mega_mailbox_fwd.h"
+#include "core/experts/expert_layout.h"
+#include "testing/test_support.h"
 
 namespace {
 

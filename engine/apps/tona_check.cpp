@@ -29,14 +29,14 @@
 #include <string>
 #include <vector>
 
-#include "backend/builtin.h"
-#include "backend/host_logits.h"
-#include "backend/registry.h"
-#include "cpu/ref.h"
-#include "model/model_registry.h"
-#include "model/qwen4exp.h"
-#include "model/tokenizer.h"
-#include "tools/tona_check_mtp.h"
+#include "apps/tona_check_mtp.h"
+#include "backends/builtin.h"
+#include "core/host_logits.h"
+#include "core/registry.h"
+#include "gguf/tokenizer.h"
+#include "models/model_registry.h"
+#include "models/qwen4exp/qwen4exp.h"
+#include "models/ref/ref.h"
 
 namespace {
 

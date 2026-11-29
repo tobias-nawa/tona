@@ -8,16 +8,16 @@
 #include <string>
 #include <string_view>
 
-#include "backend/env.h"
-#include "cpu/experts.h"
-#include "gpu/clock_hold.h"
-#include "gpu/evict_counter.h"
-#include "gpu/expert_parts.h"
-#include "gpu/kfd_smi.h"
-#include "gpu/mega_build.h"
-#include "gpu/mega_ops.h"
-#include "gpu/mega_util.h"
-#include "gpu/pcie_link.h"
+#include "backends/hip/kernels/mega_ops.h"
+#include "backends/hip/platform/clock_hold.h"
+#include "backends/hip/platform/kfd_smi.h"
+#include "backends/hip/platform/pcie_link.h"
+#include "backends/hip/runtime/evict_counter.h"
+#include "backends/hip/runtime/expert_parts.h"
+#include "backends/hip/runtime/mega_build.h"
+#include "backends/hip/runtime/mega_util.h"
+#include "base/env.h"
+#include "cpu/experts/experts.h"
 
 namespace tona::gpu {
 

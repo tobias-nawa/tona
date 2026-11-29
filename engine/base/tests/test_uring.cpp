@@ -6,8 +6,8 @@
 #include <string>
 #include <vector>
 
-#include "io/uring.h"
-#include "tests/test_support.h"
+#include "base/io/uring.h"
+#include "testing/test_support.h"
 
 namespace {
 

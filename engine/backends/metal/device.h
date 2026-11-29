@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-#include "backend/metal/keepalive.h"
+#include "backends/metal/keepalive.h"
 
 namespace tona::metal {
 

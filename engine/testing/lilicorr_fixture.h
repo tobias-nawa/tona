@@ -7,8 +7,8 @@
 #include <utility>
 #include <vector>
 
-#include "backend/backend.h"
-#include "tests/test_support.h"
+#include "core/backend.h"
+#include "testing/test_support.h"
 
 namespace tona::test::lc {
 

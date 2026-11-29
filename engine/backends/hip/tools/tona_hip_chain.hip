@@ -16,9 +16,9 @@
 #include <stdexcept>
 #include <vector>
 
-#include "gpu/matvec.h"
-#include "model/qwen4exp.h"
-#include "tona_args.h"
+#include "backends/hip/kernels/matvec/matvec.h"
+#include "base/tona_args.h"
+#include "models/qwen4exp/qwen4exp.h"
 
 void hip_check(hipError_t err, const char* what) {
     if (err != hipSuccess) throw std::runtime_error(std::format("{}: {}", what, hipGetErrorString(err)));

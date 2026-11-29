@@ -26,12 +26,12 @@
 #include <string>
 #include <vector>
 
-#include "backend/builtin.h"
-#include "backend/env.h"
-#include "backend/registry.h"
-#include "gpu/mega.h"
-#include "model/model_registry.h"
-#include "tona_args.h"
+#include "backends/builtin.h"
+#include "backends/hip/runtime/mega.h"
+#include "base/env.h"
+#include "base/tona_args.h"
+#include "core/registry.h"
+#include "models/model_registry.h"
 
 namespace {
 

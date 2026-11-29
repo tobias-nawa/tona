@@ -4,8 +4,8 @@
 #include <cstdlib>
 #include <vector>
 
-#include "backend/env.h"
-#include "backend/host_trace.h"
+#include "base/env.h"
+#include "core/host_trace.h"
 #include "server/generator.h"
 #include "server/generator_env.h"
 

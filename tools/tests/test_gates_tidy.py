@@ -48,15 +48,15 @@ def test_lintable_needs_a_tree_a_suffix_and_an_existing_file(repo):
 
 
 def test_lintable_leaves_out_sources_of_another_platform_and_says_so(repo, monkeypatch, capsys):
-    for name in ("engine/a.cpp", "engine/backend/metal/m.cpp"):
+    for name in ("engine/a.cpp", "engine/backends/metal/m.cpp"):
         write(repo, name)
-    monkeypatch.setattr(tidy, "OTHER_PLATFORM", ("engine/backend/metal/",))
-    assert tidy.lintable(["engine/a.cpp", "engine/backend/metal/m.cpp"]) == ["engine/a.cpp"]
-    assert "engine/backend/metal/m.cpp" in capsys.readouterr().err
+    monkeypatch.setattr(tidy, "OTHER_PLATFORM", ("engine/backends/metal/",))
+    assert tidy.lintable(["engine/a.cpp", "engine/backends/metal/m.cpp"]) == ["engine/a.cpp"]
+    assert "engine/backends/metal/m.cpp" in capsys.readouterr().err
     monkeypatch.setattr(tidy, "OTHER_PLATFORM", ())
-    assert tidy.lintable(["engine/a.cpp", "engine/backend/metal/m.cpp"]) == [
+    assert tidy.lintable(["engine/a.cpp", "engine/backends/metal/m.cpp"]) == [
         "engine/a.cpp",
-        "engine/backend/metal/m.cpp",
+        "engine/backends/metal/m.cpp",
     ]
 
 
@@ -115,10 +115,10 @@ def test_plan_sources_lints_headers_through_their_includers(repo):
 
 def test_config_dir_is_the_nearest_clang_tidy(repo):
     write(repo, ".clang-tidy")
-    write(repo, "engine/gpu/.clang-tidy")
-    write(repo, "engine/gpu/k.cpp")
+    write(repo, "engine/backends/hip/.clang-tidy")
+    write(repo, "engine/backends/hip/runtime/k.cpp")
     write(repo, "engine/a.cpp")
-    assert tidy.config_dir("engine/gpu/k.cpp") == repo / "engine/gpu"
+    assert tidy.config_dir("engine/backends/hip/runtime/k.cpp") == repo / "engine/backends/hip"
     assert tidy.config_dir("engine/a.cpp") == repo
 
 
@@ -199,16 +199,16 @@ def test_main_with_a_header_only_file_lints_it_on_its_own(repo, monkeypatch, cap
 
 
 def test_each_platform_leaves_out_what_only_the_other_builds():
-    assert "engine/backend/metal/" in tidy.other_platform("Linux")
-    assert "engine/gpu/" not in tidy.other_platform("Linux")
-    assert "engine/gpu/" in tidy.other_platform("Darwin")
-    assert "engine/backend/metal/" not in tidy.other_platform("Darwin")
+    assert "engine/backends/metal/" in tidy.other_platform("Linux")
+    assert "engine/backends/hip/" not in tidy.other_platform("Linux")
+    assert "engine/backends/hip/" in tidy.other_platform("Darwin")
+    assert "engine/backends/metal/" not in tidy.other_platform("Darwin")
 
 
 def test_objective_cpp_sources_are_lintable(repo, monkeypatch):
-    write(repo, "engine/backend/metal/pass.mm")
+    write(repo, "engine/backends/metal/pass.mm")
     monkeypatch.setattr(tidy, "OTHER_PLATFORM", ())
-    assert tidy.lintable(["engine/backend/metal/pass.mm"]) == ["engine/backend/metal/pass.mm"]
+    assert tidy.lintable(["engine/backends/metal/pass.mm"]) == ["engine/backends/metal/pass.mm"]
 
 
 def test_linux_toolchain_is_the_rocm_one(repo):
@@ -250,8 +250,10 @@ def test_system_toolchain_is_the_one_on_the_path(monkeypatch):
 
 def test_system_mode_leaves_out_what_the_host_database_lacks(repo, capsys):
     write(repo, "engine/a.cpp")
-    write(repo, "engine/gpu/b.cpp")
+    write(repo, "engine/backends/hip/runtime/b.cpp")
     write_database(repo, ["engine/a.cpp"])
-    kept = tidy.host_only("work/build/engine", ["engine/a.cpp", "engine/gpu/b.cpp", "engine/gpu/c.h"])
-    assert kept == ["engine/a.cpp", "engine/gpu/c.h"]
+    kept = tidy.host_only(
+        "work/build/engine", ["engine/a.cpp", "engine/backends/hip/runtime/b.cpp", "engine/backends/hip/runtime/c.h"]
+    )
+    assert kept == ["engine/a.cpp", "engine/backends/hip/runtime/c.h"]
     assert "1 source(s) not in work/build/engine" in capsys.readouterr().err

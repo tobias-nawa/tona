@@ -7,9 +7,9 @@
 #include <format>
 #include <stdexcept>
 
-#include "backend/env.h"
-#include "gpu/matvec.h"
-#include "gpu/matvec_dev.h"
+#include "backends/hip/kernels/matvec/matvec.h"
+#include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "base/env.h"
 
 namespace tona::gpu {
 

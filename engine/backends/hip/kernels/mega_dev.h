@@ -7,8 +7,8 @@
 
 #include <cstdint>
 
+#include "backends/hip/kernels/yarn_dev.h"
 #include "cpu/detmath.h"
-#include "gpu/yarn_dev.h"
 
 namespace tona::gpu {
 namespace {

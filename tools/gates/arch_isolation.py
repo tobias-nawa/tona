@@ -5,13 +5,13 @@ Usage: arch_isolation.py [FILE...]  (no arguments: all tracked files)
 This is check C6 of docs/architecture/model-architectures.md. Three rules keep a model architecture from leaking into
 code that every architecture shares:
 
-1. Kernel headers (engine/gpu/mega_op_*.h, matvec_*.h, mega_kernel.h) do not name `ArchId` and do not include an
+1. Kernel headers (engine/backends/hip/mega_op_*.h, matvec_*.h, mega_kernel.h) do not name `ArchId` and do not include an
    architecture header (anything under arch/, the model layer's arch.h, model_base.h and the per-architecture model
    headers). A kernel decides by its profile (a template parameter), never by asking which model runs: the Coder's
    machine code must not change when another architecture is added.
-2. Architecture directories (engine/gpu/arch/<name>/) do not include the headers of another architecture directory.
+2. Architecture directories (engine/backends/hip/models/<name>/) do not include the headers of another architecture directory.
 3. `switch (..arch..)` and `case ArchId::..` appear only where an architecture is mapped to its code: `model_registry.*`
-   and `arch.*` in engine/model/, the backend registries, files named `*factory*`, and the two places of the HIP
+   and `arch.*` in engine/models/, the backend registries, files named `*factory*`, and the two places of the HIP
    backend that pick the architecture's program: `make_arch_program` in gpu/mega_build.cpp and `prefill_sequence` in
    gpu/prefill_run.cpp. Everywhere else the branch belongs into the architecture's own module, behind an interface.
 
@@ -23,13 +23,13 @@ import sys
 
 from common import CPP_SUFFIXES, fail_if_empty, gate_files, repo_root, report
 
-KERNEL_HEADER = re.compile(r"^engine/gpu/(mega_op_[^/]+|matvec_[^/]+|mega_kernel)\.h$")
-ARCH_DIR = re.compile(r"^engine/gpu/arch/([^/]+)/")
+KERNEL_HEADER = re.compile(r"^engine/backends/hip/(mega_op_[^/]+|matvec_[^/]+|mega_kernel)\.h$")
+ARCH_DIR = re.compile(r"^engine/backends/hip/models/([^/]+)/")
 # Where an architecture is mapped to its code: the one `switch` of the model layer, the registries, the factories, the
 # HIP backend's choice of program builder and prefill sequence (host, cold path)
 MAPPING_FILE = re.compile(
-    r"^engine/model/(model_registry|arch)\.[^/]+$|^engine/backend/registry\.[^/]+$|/[^/]*factory[^/]*$"
-    r"|^engine/gpu/(mega_build|prefill_run)\.cpp$"
+    r"^engine/models/(model_registry|arch)\.[^/]+$|^engine/core/registry\.[^/]+$|/[^/]*factory[^/]*$"
+    r"|^engine/backends/hip/(mega_build|prefill_run)\.cpp$"
 )
 # Headers of the model layer that belong to one architecture (or to the architecture mechanism itself)
 ARCH_MODEL_HEADERS = {"arch.h", "model_base.h", "qwen4exp.h", "qwen35moe.h", "nemotron_h_moe.h"}

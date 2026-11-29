@@ -8,9 +8,9 @@
 #include <string>
 #include <vector>
 
-#include "backend/mtp_track.h"
-#include "backend/mtp_vocab.h"
-#include "tests/test_support.h"
+#include "core/spec/mtp_track.h"
+#include "models/qwen4exp/mtp_vocab.h"
+#include "testing/test_support.h"
 
 namespace {
 
@@ -23,7 +23,7 @@ using backend::MtpVocabMap;
 
 std::vector<int32_t> old_fixed_list(uint32_t vocab, const char* vf, size_t nmax) {
     static constexpr int32_t builtin[] = {
-#include "model/mtp_vocab.inc"
+#include "models/qwen4exp/data/mtp_vocab.inc"
     };
     std::vector<uint8_t> seen(vocab);
     std::vector<int32_t> list;

@@ -1,4 +1,4 @@
-#include "client/agent_launch.h"
+#include "client/agents/agent_launch.h"
 
 #ifdef _WIN32
 #include <direct.h>
@@ -14,9 +14,9 @@
 #include <map>
 #include <ostream>
 
-#include "backend/env.h"
-#include "client/agent_server.h"
-#include "client/format.h"
+#include "base/env.h"
+#include "client/agents/agent_server.h"
+#include "client/views/format.h"
 #include "core/config.h"
 #include "core/sys.h"
 

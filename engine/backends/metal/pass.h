@@ -1,18 +1,18 @@
 // One forward pass of nb consecutive tokens (1 <= nb <= BMAX) of one sequence, encoded into a command buffer: layer by
 // layer, mat-vecs over all nb tokens at once, the recurrent parts token by token inside their kernels. Every token is
 // computed with the same arithmetic whatever nb is, so all pass widths give bit-identical logits. The order of
-// operations follows engine/cpu/ref_qwen4exp.cpp Qwen4ExpOracle::step.
+// operations follows engine/models/qwen4exp/ref/ref_qwen4exp.cpp Qwen4ExpOracle::step.
 #pragma once
 #include <algorithm>
 #include <functional>
 #include <vector>
 
-#include "backend/env.h"
-#include "backend/metal/device.h"
-#include "backend/metal/seq.h"
-#include "backend/metal/weights.h"
-#include "backend/ple_stats.h"
-#include "model/qwen4exp.h"
+#include "backends/metal/device.h"
+#include "backends/metal/seq.h"
+#include "backends/metal/weights.h"
+#include "base/env.h"
+#include "models/qwen4exp/ple_stats.h"
+#include "models/qwen4exp/qwen4exp.h"
 
 namespace tona::metal {
 
@@ -85,10 +85,10 @@ struct PassIn {
     bool mix_head = false;                          // gated read of the head without logits (for head())
 };
 
-// One MTP pass: entries [pos, pos + nb) of the MTP head (engine/gpu/mega_build_mtp.cpp). The caller writes the inputs
-// first: e [nb][hc][d] the token's embedding once per stream, hin [nb][hc][d] the h of each entry (0: unknown).
-// kv_only: only the KV and indexer keys of the entries; otherwise R after the block is the h of the next step and
-// logits [rows] holds the truncated LM head of the last entry.
+// One MTP pass: entries [pos, pos + nb) of the MTP head (engine/backends/hip/runtime/mega_build_mtp.cpp). The caller
+// writes the inputs first: e [nb][hc][d] the token's embedding once per stream, hin [nb][hc][d] the h of each entry (0:
+// unknown). kv_only: only the KV and indexer keys of the entries; otherwise R after the block is the h of the next step
+// and logits [rows] holds the truncated LM head of the last entry.
 struct MtpPassIn {
     int nb = 1;
     int64_t pos = 0;

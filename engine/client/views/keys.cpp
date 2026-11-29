@@ -2,8 +2,8 @@
 // The pages' own keys are in keys_pages.cpp.
 #include <algorithm>
 
-#include "client/keys_internal.h"
-#include "client/text.h"
+#include "client/views/keys_internal.h"
+#include "client/views/text.h"
 
 namespace tona::client {
 

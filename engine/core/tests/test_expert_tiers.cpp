@@ -2,8 +2,8 @@
 #include <cstdint>
 #include <vector>
 
-#include "backend/expert_tiers.h"
-#include "tests/test_support.h"
+#include "core/experts/expert_tiers.h"
+#include "testing/test_support.h"
 
 namespace {
 

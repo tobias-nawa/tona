@@ -1,4 +1,4 @@
-#include "client/format.h"
+#include "client/views/format.h"
 
 #include <algorithm>
 #include <charconv>
@@ -7,7 +7,7 @@
 #include <ctime>
 #include <format>
 
-#include "client/term.h"
+#include "client/views/term.h"
 
 namespace tona::client {
 

@@ -1,4 +1,4 @@
-#include "gpu/mega_select.h"
+#include "backends/hip/runtime/mega_select.h"
 
 #include <algorithm>
 #include <bit>
@@ -8,12 +8,12 @@
 #include <cstring>
 #include <numeric>
 
-#include "backend/env.h"
-#include "backend/omp_guard.h"
-#include "backend/route_rank.h"
-#include "gpu/expert_parts.h"
-#include "gpu/mega_ops.h"
-#include "gpu/mega_util.h"
+#include "backends/hip/kernels/mega_ops.h"
+#include "backends/hip/runtime/expert_parts.h"
+#include "backends/hip/runtime/mega_util.h"
+#include "base/env.h"
+#include "base/omp_guard.h"
+#include "core/experts/route_rank.h"
 
 namespace tona::gpu {
 

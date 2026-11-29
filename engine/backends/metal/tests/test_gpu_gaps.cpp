@@ -2,8 +2,8 @@
 // command buffers outside the recorded calls or across a long pause make no gap
 #include <cmath>
 
-#include "backend/metal/gpu_gaps.h"
-#include "tests/test_support.h"
+#include "backends/metal/gpu_gaps.h"
+#include "testing/test_support.h"
 
 using tona::metal::GpuGaps;
 

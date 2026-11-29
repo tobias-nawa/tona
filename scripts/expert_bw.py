@@ -21,7 +21,7 @@ from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-# type name -> (values per block, bytes per block), engine/model/gguf.cpp
+# type name -> (values per block, bytes per block), engine/gguf/gguf.cpp
 BLOCK = {
     "IQ3_XXS": (256, 98),
     "IQ2_S": (256, 82),

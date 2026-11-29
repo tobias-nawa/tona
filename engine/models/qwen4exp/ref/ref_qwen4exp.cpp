@@ -1,4 +1,4 @@
-#include "cpu/ref_qwen4exp.h"
+#include "models/qwen4exp/ref/ref_qwen4exp.h"
 
 #include <algorithm>
 #include <cmath>
@@ -6,12 +6,12 @@
 #include <format>
 #include <stdexcept>
 
-#include "backend/nan_guard.h"
-#include "cpu/ref_blocks.h"
-#include "cpu/ref_helper.h"
-#include "cpu/ref_ops.h"
-#include "model/ple.h"
-#include "model/quant.h"
+#include "base/nan_guard.h"
+#include "gguf/quant.h"
+#include "models/qwen4exp/ple.h"
+#include "models/ref/ref_blocks.h"
+#include "models/ref/ref_helper.h"
+#include "models/ref/ref_ops.h"
 
 namespace tona::ref {
 

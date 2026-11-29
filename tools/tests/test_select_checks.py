@@ -42,19 +42,26 @@ CMakeFiles/tona_server.dir/server/api.cpp.o
 
 def graph(**tests) -> sg.Graph:
     """A small build: the generator and the server share the GPU library, the tests have one binary each."""
-    shared = {"engine/gpu/forward.hip", "engine/gpu/mega.h", "engine/gpu/gemm_dev.h", "engine/backend/stall.h"}
+    shared = {
+        "engine/backends/hip/kernels/forward.hip",
+        "engine/backends/hip/runtime/mega.h",
+        "engine/backends/hip/kernels/gemm/gemm_dev.h",
+        "engine/base/stall.h",
+    }
     return sg.Graph(
         Path("/repo"),
         {
-            "tona-hip-gen": frozenset(shared | {"engine/tools/tona_gpu_gen.cpp", "engine/cpu/ref.cpp"}),
+            "tona-hip-gen": frozenset(
+                shared | {"engine/backends/hip/tools/tona_hip_gen.cpp", "engine/models/ref/ref.cpp"}
+            ),
             "tona-server": frozenset(
                 shared | {"engine/server/engine.cpp", "engine/server/api.cpp", "engine/server/api.h"}
             ),
-            "tona": frozenset({"engine/tools/tona.cpp", "engine/update/fetch.cpp"}),
-            "test_x": frozenset({"engine/tests/test_x.cpp", "engine/server/api.h"}),
-            "test_stall": frozenset({"engine/tests/test_stall.cpp", "engine/backend/stall.h"}),
+            "tona": frozenset({"engine/apps/tona.cpp", "engine/update/fetch.cpp"}),
+            "test_x": frozenset({"engine/backends/hip/tests/test_x.cpp", "engine/server/api.h"}),
+            "test_stall": frozenset({"engine/base/tests/test_stall.cpp", "engine/base/stall.h"}),
         },
-        frozenset({"engine/gpu/forward.hip", "engine/gpu/gemm_dev.h"}),
+        frozenset({"engine/backends/hip/kernels/forward.hip", "engine/backends/hip/kernels/gemm/gemm_dev.h"}),
         {"x": ("test_x", True), "stall": ("test_stall", True), "model_shapes": ("tona", False)} | tests,
     )
 
@@ -110,27 +117,27 @@ def test_mini_model_data_triggers_no_golden(fake_graph):
 
 
 def test_a_test_file_runs_its_unit_test_and_no_golden(fake_graph):
-    data = plan("engine/tests/test_x.cpp")
+    data = plan("engine/backends/hip/tests/test_x.cpp")
     assert (data["class"], data["goldens"], data["unit_tests"]) == ("C1", [], ["x"])
     assert data["skipped"] == ALL and not data["bit_exact"] and not data["speed"]
 
 
 def test_a_test_named_after_long_context_code_raises_no_hint(monkeypatch):
     g = graph()
-    g.targets["t"] = frozenset({"engine/tests/test_rope_yarn.cpp"})
+    g.targets["t"] = frozenset({"engine/models/tests/test_rope_yarn.cpp"})
     monkeypatch.setattr(sg, "load", lambda build: g)
-    assert plan("engine/tests/test_rope_yarn.cpp")["needs"] == []
+    assert plan("engine/models/tests/test_rope_yarn.cpp")["needs"] == []
 
 
 def test_a_device_header_runs_everything_and_asks_for_bit_exact_and_speed(fake_graph):
-    data = plan("engine/gpu/gemm_dev.h")
+    data = plan("engine/backends/hip/kernels/gemm/gemm_dev.h")
     assert data["goldens"] == ALL and data["class"] == "C5"
     assert data["bit_exact"] and data["speed"] and data["kernel_identity"]
     assert data["recipes"] == ["R0", "R1", "R3", "R4", "R5"]
 
 
 def test_host_code_in_the_gpu_directory_is_compute_but_not_device_code(fake_graph):
-    data = plan("engine/gpu/mega.h")
+    data = plan("engine/backends/hip/runtime/mega.h")
     assert data["bit_exact"] and data["speed"] and not data["kernel_identity"] and data["class"] == "C3"
 
 
@@ -148,7 +155,7 @@ def test_an_api_file_is_off_the_hot_path_and_reaches_its_unit_test(fake_graph):
 
 
 def test_the_generator_tool_runs_the_generator_goldens_only(fake_graph):
-    data = plan("engine/tools/tona_gpu_gen.cpp")
+    data = plan("engine/backends/hip/tools/tona_hip_gen.cpp")
     assert data["goldens"] == GEN and data["skipped"] == ["server"]
 
 
@@ -159,7 +166,7 @@ def test_a_binary_without_golden_check_needs_only_its_unit_tests(fake_graph):
 
 
 def test_the_unit_tests_of_a_shared_header_are_named(fake_graph):
-    assert plan("engine/backend/stall.h")["unit_tests"] == ["stall"]
+    assert plan("engine/base/stall.h")["unit_tests"] == ["stall"]
 
 
 def test_an_engine_file_in_no_binary_triggers_everything(fake_graph):
@@ -174,7 +181,7 @@ def test_a_new_header_is_covered_by_the_includers_in_the_change(fake_graph):
 
 
 def test_test_data_runs_all_unit_tests(fake_graph):
-    data = plan("engine/tests/data/chat_cases.json")
+    data = plan("engine/testing/data/chat_cases.json")
     assert data["unit_all"] and data["goldens"] == [] and data["class"] == "C1"
 
 
@@ -197,7 +204,7 @@ def test_long_context_and_pressure_paths_are_named(monkeypatch):
     g.targets["tona-server"] |= {
         "engine/server/checkpoint_file.cpp",
         "engine/server/prompt_cache.cpp",
-        "engine/gpu/mapping.cpp",
+        "engine/backends/hip/runtime/mapping.cpp",
     }
     monkeypatch.setattr(sg, "load", lambda build: g)
     assert plan("engine/server/prompt_cache.cpp")["needs"] == ["long-context run"]
@@ -205,17 +212,20 @@ def test_long_context_and_pressure_paths_are_named(monkeypatch):
     assert data["needs"] == ["long-context run", "pressure series"]
     assert data["class"] == "C8" and "C7" in data["classes"] and {"R7", "R8", "R4"} <= set(data["recipes"])
     # a name part decides, not a substring: `mapping` is no `pin`
-    assert plan("engine/gpu/mapping.cpp")["needs"] == []
+    assert plan("engine/backends/hip/runtime/mapping.cpp")["needs"] == []
 
 
 def test_the_class_follows_the_highest_file(fake_graph):
-    data = plan("README.md", "scripts/ab.py", "engine/server/engine.cpp", "engine/gpu/gemm_dev.h")
+    data = plan("README.md", "scripts/ab.py", "engine/server/engine.cpp", "engine/backends/hip/kernels/gemm/gemm_dev.h")
     assert data["class"] == "C5" and data["classes"] == ["C0", "C1", "C3", "C5"]
 
 
 def test_object_deps_and_target_files_read_the_ninja_output():
     deps = sg.object_deps(DEPS, Path("/repo"))
-    assert deps["CMakeFiles/tona_gpu.dir/gpu/ops.hip.o"] == {"engine/gpu/ops.hip", "engine/gpu/gemm_dev.h"}
+    assert deps["CMakeFiles/tona_gpu.dir/gpu/ops.hip.o"] == {
+        "engine/backends/hip/kernels/ops.hip",
+        "engine/backends/hip/kernels/gemm/gemm_dev.h",
+    }
     files = sg.target_files(INPUTS, Path("/repo"), deps)
     assert files == {"engine/server/api.cpp", "engine/server/api.h"}  # outside files and work/ drop out
 
@@ -311,7 +321,7 @@ def test_the_status_script_skips_the_goldens_for_a_script_change(status_repo, tm
 
 @needs_status_shell
 def test_the_status_script_runs_everything_when_the_build_graph_is_missing(status_repo, tmp_path):
-    write(status_repo, "engine/gpu/x.h", "x")
+    write(status_repo, "engine/backends/hip/runtime/x.h", "x")
     commit_all(status_repo)
     ran = tmp_path / "ran"
     done = run_status(status_repo, ran, "missing", "--own")
@@ -323,7 +333,7 @@ def test_the_status_script_runs_everything_when_the_build_graph_is_missing(statu
 @needs_status_shell
 def test_the_status_script_runs_the_cheapest_first_and_stops_at_the_first_red(status_repo, tmp_path):
     # the gpu check fails: second in the order
-    write(status_repo, "engine/gpu/x.h", "x")
+    write(status_repo, "engine/backends/hip/runtime/x.h", "x")
     commit_all(status_repo)
     ran = tmp_path / "ran"
     done = run_status(status_repo, ran, "missing", "--own", fail="decode/gpu/none golden.sh")
@@ -334,7 +344,7 @@ def test_the_status_script_runs_the_cheapest_first_and_stops_at_the_first_red(st
 
 @needs_status_shell
 def test_the_status_script_keeps_going_when_asked(status_repo, tmp_path):
-    write(status_repo, "engine/gpu/x.h", "x")
+    write(status_repo, "engine/backends/hip/runtime/x.h", "x")
     commit_all(status_repo)
     ran = tmp_path / "ran"
     done = run_status(status_repo, ran, "missing", "--own", "--keep-going", fail="decode/gpu/none golden.sh")
@@ -362,7 +372,7 @@ def test_load_builds_the_graph_from_the_ninja_and_ctest_output(tmp_path, monkeyp
     monkeypatch.setattr(sg.shutil, "which", lambda name: "/usr/bin/ninja")
     loaded = sg.load(tmp_path)
     assert loaded.root == Path("/repo") and list(loaded.targets) == ["tona-server"]
-    assert loaded.device == {"engine/gpu/ops.hip", "engine/gpu/gemm_dev.h"}
+    assert loaded.device == {"engine/backends/hip/kernels/ops.hip", "engine/backends/hip/kernels/gemm/gemm_dev.h"}
     assert loaded.tests == {"x": ("test_x", True), "m": ("tona-model", False)}
     assert loaded.reaching("engine/server/api.h") == ["tona-server"] and loaded.known("engine/server/api.cpp")
 
@@ -474,7 +484,7 @@ def test_select_cmake_configures_from_the_archive(tmp_path, monkeypatch):
 
 @needs_status_shell
 def test_the_status_script_refuses_to_run_scripts_from_a_checkout_ahead_of_the_base(status_repo, tmp_path):
-    write(status_repo, "engine/gpu/x.h", "x")
+    write(status_repo, "engine/backends/hip/runtime/x.h", "x")
     commit_all(status_repo)
     ran = tmp_path / "ran"
     done = run_status(status_repo, ran)
@@ -484,7 +494,7 @@ def test_the_status_script_refuses_to_run_scripts_from_a_checkout_ahead_of_the_b
 
 @needs_status_shell
 def test_the_status_script_checks_a_pull_request_head_with_the_scripts_of_the_base(status_repo, tmp_path):
-    write(status_repo, "engine/gpu/x.h", "x")
+    write(status_repo, "engine/backends/hip/runtime/x.h", "x")
     commit_all(status_repo)
     head = git(status_repo, "rev-parse", "HEAD").strip()
     git(status_repo, "checkout", "-q", "main")

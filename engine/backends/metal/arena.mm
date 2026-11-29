@@ -1,4 +1,4 @@
-#include "backend/metal/arena.h"
+#include "backends/metal/arena.h"
 
 #include <dispatch/dispatch.h>
 #include <fcntl.h>
@@ -16,13 +16,13 @@
 #include <stdexcept>
 #include <utility>
 
-#include "backend/budget.h"
-#include "backend/env.h"
-#include "backend/expert_profile.h"
-#include "backend/expert_tiers.h"
-#include "backend/metal/host_math.h"
-#include "backend/metal/weights.h"
-#include "backend/priority.h"
+#include "backends/metal/host_math.h"
+#include "backends/metal/weights.h"
+#include "base/env.h"
+#include "core/experts/expert_profile.h"
+#include "core/experts/expert_tiers.h"
+#include "core/memory/budget.h"
+#include "core/memory/priority.h"
 
 namespace tona::metal {
 

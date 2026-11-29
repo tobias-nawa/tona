@@ -84,7 +84,7 @@ def cmake_verdict(path: str, differing: list[str] | None) -> Verdict:
 def engine_verdict(path: str, status: str, graph: Graph) -> Verdict:
     reached = graph.reaching(path)
     if not reached:
-        if path.startswith("engine/tests/") and not path.endswith(SOURCE_SUFFIXES):
+        if path.startswith("engine/testing/") and not path.endswith(SOURCE_SUFFIXES):
             return Verdict(path, "test data: all unit tests", cls="C1", unit_all=True)
         if status == "A" and path.endswith(SOURCE_SUFFIXES):
             return Verdict(path, "new file the build does not know yet: its includers are in this change", cls="C1")
@@ -96,7 +96,7 @@ def engine_verdict(path: str, status: str, graph: Graph) -> Verdict:
     for binary in reached:
         verdict.goldens += [g for g in rules.GOLDEN_BINARIES.get(binary, []) if g not in verdict.goldens]
     verdict.unit = sorted(n for n, (exe, unit) in graph.tests.items() if unit and exe in reached)
-    return verdict if path.startswith("engine/tests/") else rules.extras(verdict, path)
+    return verdict if path.startswith("engine/testing/") else rules.extras(verdict, path)
 
 
 @dataclass

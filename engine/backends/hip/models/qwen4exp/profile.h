@@ -3,14 +3,14 @@
 // kernel translation unit includes it, and with it the op headers of these families.
 #pragma once
 
-#include "gpu/mega_kernel.h"
-#include "gpu/mega_op_attn.h"
-#include "gpu/mega_op_dattn.h"
-#include "gpu/mega_op_dn.h"
-#include "gpu/mega_op_moe.h"
-#include "gpu/mega_op_mtp.h"
-#include "gpu/mega_op_norm.h"
-#include "gpu/mega_op_ple.h"
+#include "backends/hip/kernels/mega_kernel.h"
+#include "backends/hip/kernels/ops/mega_op_attn.h"
+#include "backends/hip/kernels/ops/mega_op_moe.h"
+#include "backends/hip/kernels/ops/mega_op_norm.h"
+#include "backends/hip/models/qwen4exp/mega_op_dattn.h"
+#include "backends/hip/models/qwen4exp/mega_op_dn.h"
+#include "backends/hip/models/qwen4exp/mega_op_mtp.h"
+#include "backends/hip/models/qwen4exp/mega_op_ple.h"
 
 namespace tona::gpu {
 namespace {

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Count which experts a model uses on a mix of code and prose and write its expert profile.
 
-The profile (engine/backend/expert_profile.h) seeds the VRAM expert cache and ranks the pinned experts at start, so a
+The profile (engine/core/experts/expert_profile.h) seeds the VRAM expert cache and ranks the pinned experts at start, so a
 model with one reaches its steady state sooner (research/measurements/2026-11-19-expert-profiles.md). It counts the
 experts of one GGUF and is named after the model id, the folder name under work/models/: toolchain/profiles/<id>.bin
 ships with the installer and scripts/ab.py picks it by that id. Coder profiles come from scripts/make-profile.sh

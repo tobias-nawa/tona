@@ -1,6 +1,6 @@
 // FP8 GEMM (E4M3, WMMA fp8, gfx12) and the f16 -> E4M3 conversion of its operands.
-#include "backend/env.h"
-#include "gpu/gemm_dev.h"
+#include "backends/hip/kernels/gemm/gemm_dev.h"
+#include "base/env.h"
 
 namespace tona::gpu {
 

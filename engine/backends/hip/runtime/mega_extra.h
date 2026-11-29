@@ -7,7 +7,7 @@
 #include <cstddef>
 #include <vector>
 
-#include "gpu/mega_cache.h"
+#include "backends/hip/runtime/mega_cache.h"
 
 namespace tona::gpu {
 

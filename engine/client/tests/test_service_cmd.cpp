@@ -2,10 +2,10 @@
 // that write down their arguments: what a release installation and a checkout run, what is shown, and what fails.
 #include <cstdlib>
 
-#include "client/service_cmd.h"
+#include "client/commands/service_cmd.h"
+#include "client/tests/client_testkit.h"
 #include "core/autostart.h"
 #include "core/unit.h"
-#include "tests/client_testkit.h"
 #include "update/config.h"
 #include "update/fsutil.h"
 

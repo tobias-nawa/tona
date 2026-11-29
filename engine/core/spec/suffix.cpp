@@ -1,4 +1,4 @@
-#include "spec/suffix.h"
+#include "core/spec/suffix.h"
 
 #include <algorithm>
 #include <queue>

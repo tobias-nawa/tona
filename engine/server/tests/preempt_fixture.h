@@ -9,8 +9,8 @@
 #include <utility>
 #include <vector>
 
-#include "backend/backend.h"
-#include "backend/stall.h"
+#include "base/stall.h"
+#include "core/backend.h"
 
 namespace tona::test::preempt {
 

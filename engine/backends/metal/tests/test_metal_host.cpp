@@ -3,8 +3,8 @@
 #include <cstdio>
 #include <exception>
 
-#include "backend/metal/host_math.h"
-#include "backend/metal/stop_wait.h"
+#include "backends/metal/host_math.h"
+#include "backends/metal/stop_wait.h"
 
 static int g_fail = 0;
 #define EXPECT(c)                                                                       \

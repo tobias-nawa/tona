@@ -7,8 +7,8 @@
 #include <string>
 #include <vector>
 
-#include "backend/backend.h"
-#include "model/hasher.h"
+#include "core/backend.h"
+#include "gguf/hasher.h"
 
 namespace tona::server {
 

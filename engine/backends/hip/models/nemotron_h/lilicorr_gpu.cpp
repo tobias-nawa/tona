@@ -1,5 +1,5 @@
 // Host orchestration for the standalone GPU LiLiCorr scorer (gpu/lilicorr_gpu.h) and Mega::fetch_draft dispatch.
-#include "gpu/lilicorr_gpu.h"
+#include "backends/hip/models/nemotron_h/lilicorr_gpu.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -7,13 +7,13 @@
 #include <format>
 #include <stdexcept>
 
-#include "backend/env.h"
-#include "backend/nan_guard.h"
-#include "gpu/alloc_trace.h"
-#include "gpu/mega.h"
-#include "gpu/mega_util.h"
-#include "model/progress.h"
-#include "model/quant.h"
+#include "backends/hip/runtime/alloc_trace.h"
+#include "backends/hip/runtime/mega.h"
+#include "backends/hip/runtime/mega_util.h"
+#include "base/env.h"
+#include "base/nan_guard.h"
+#include "base/progress.h"
+#include "gguf/quant.h"
 
 namespace tona::gpu {
 

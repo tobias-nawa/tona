@@ -1,7 +1,7 @@
 // gpu/kfd_smi.h: parsing of the KFD SMI event lines, on the CPU. The lines are the formats of KFD_EVENT_FMT_* in
 // include/uapi/linux/kfd_ioctl.h, with the event number and a space in front (kfd_smi_event_add).
-#include "gpu/kfd_smi.h"
-#include "tests/test_support.h"
+#include "backends/hip/platform/kfd_smi.h"
+#include "testing/test_support.h"
 
 using namespace tona::gpu::smi;
 

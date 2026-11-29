@@ -2,9 +2,9 @@
 // matvec_dev.h; do not include on its own.
 #pragma once
 
-#include "gpu/matvec_q8_row.h"
-#include "gpu/matvec_rows_float.h"
-#include "gpu/matvec_task.h"
+#include "backends/hip/kernels/matvec/matvec_q8_row.h"
+#include "backends/hip/kernels/matvec/matvec_rows_float.h"
+#include "backends/hip/kernels/matvec/matvec_task.h"
 
 namespace tona::gpu {
 namespace {

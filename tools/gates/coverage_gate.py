@@ -12,7 +12,7 @@ Gates (tools/gates/coverage-floor.json holds the floor):
     the new value to commit. A change that lowers the floor itself fails (compared with the file on --base).
   * patch (with --base): new and changed lines need >= 80 % coverage (diff-cover), C++ and Python together.
 
-Scope: the host code under engine/ without engine/tests, engine/third_party and engine/gpu (device code and the
+Scope: the host code under engine/ without engine/testing, engine/third_party and engine/backends/hip (device code and the
 code that needs the GPU; AGENTS.md "Code gates"), and Python under tools/ and scripts/. Branch coverage is only
 reported. Both CI (.github/workflows/tests.yml) and `just coverage` call this file.
 """
@@ -34,7 +34,7 @@ PATCH_MIN = 80.0
 FLOOR_MARGIN = 0.5
 RAISE_HINT_MARGIN = 1.5  # points above the floor at which the job asks to raise it (a full point above the margin)
 CPP_FILTER = "engine/"
-CPP_EXCLUDES = ("engine/tests/", "engine/third_party/", "engine/gpu/")
+CPP_EXCLUDES = ("engine/testing/", "engine/third_party/", "engine/backends/hip/")
 # The CPU target of the coverage build equals the CI one, so that local and CI numbers are the same
 CPP_CMAKE_ARGS = (
     "-DCMAKE_BUILD_TYPE=Debug",

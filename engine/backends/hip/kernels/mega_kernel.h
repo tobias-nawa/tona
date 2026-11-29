@@ -6,10 +6,10 @@
 
 #include <concepts>
 
-#include "gpu/kernel_set.h"
-#include "gpu/mega_op_common.h"
-#include "gpu/mega_op_matvec.h"
-#include "gpu/mega_op_wait.h"
+#include "backends/hip/kernels/ops/mega_op_common.h"
+#include "backends/hip/kernels/ops/mega_op_matvec.h"
+#include "backends/hip/kernels/ops/mega_op_wait.h"
+#include "backends/hip/runtime/kernel_set.h"
 
 namespace tona::gpu {
 namespace {

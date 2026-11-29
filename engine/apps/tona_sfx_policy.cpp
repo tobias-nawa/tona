@@ -10,10 +10,10 @@
 #include <string>
 #include <vector>
 
-#include "model/gguf.h"
-#include "model/tokenizer.h"
+#include "base/tona_args.h"
+#include "gguf/gguf.h"
+#include "gguf/tokenizer.h"
 #include "server/suffix.h"
-#include "tona_args.h"
 #include "tona_corpus.h"
 
 namespace {

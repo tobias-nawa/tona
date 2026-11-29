@@ -10,9 +10,9 @@
 #include <string>
 #include <vector>
 
-#include "model/binder.h"
-#include "model/blocks.h"
-#include "model/model_base.h"
+#include "models/binder.h"
+#include "models/blocks.h"
+#include "models/model_base.h"
 
 namespace tona {
 

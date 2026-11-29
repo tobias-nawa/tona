@@ -1,5 +1,5 @@
-// Small ops of the pass, as engine/cpu/ref_qwen4exp.cpp computes them (sums in float instead of double). One
-// threadgroup of 256 threads per row where a row needs a reduction.
+// Small ops of the pass, as engine/models/qwen4exp/ref/ref_qwen4exp.cpp computes them (sums in float instead of
+// double). One threadgroup of 256 threads per row where a row needs a reduction.
 
 static inline float sigmoidf(float x) { return 1.0f / (1.0f + exp(-x)); }
 static inline float siluf(float x) { return x / (1.0f + exp(-x)); }

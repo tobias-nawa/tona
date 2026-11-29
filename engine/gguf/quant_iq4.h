@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <cstring>
 
-#include "model/quant.h"
+#include "gguf/quant.h"
 
 namespace tona::iq4 {
 

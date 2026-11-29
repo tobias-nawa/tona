@@ -1,4 +1,4 @@
-#include "backend/metal/runner.h"
+#include "backends/metal/runner.h"
 
 #include <algorithm>
 #include <chrono>
@@ -9,11 +9,11 @@
 #include <string>
 #include <vector>
 
-#include "backend/env.h"
-#include "backend/host_logits.h"
-#include "backend/nan_guard.h"
-#include "backend/snap_layout.h"
-#include "model/ple.h"
+#include "base/env.h"
+#include "base/nan_guard.h"
+#include "core/host_logits.h"
+#include "core/memory/snap_layout.h"
+#include "models/qwen4exp/ple.h"
 
 namespace tona::metal {
 
@@ -234,7 +234,7 @@ void Runner::commit(int m) {
 }
 
 // One command buffer for the inputs and the embedding, one per layer, one for the end; committed together, waited on
-// once. Each must stay at most 0.5 s (engine/backend/metal/AGENTS.md): a longer one is reported once on stderr;
+// once. Each must stay at most 0.5 s (engine/backends/metal/AGENTS.md): a longer one is reported once on stderr;
 // TONA_METAL_CB_LOG=1 prints the longest of every chunk and the GPU time by kind of command buffer.
 void Runner::by_layer(SeqState& st, const PassIn& in) {
     const uint32_t layers = pass_.layers();

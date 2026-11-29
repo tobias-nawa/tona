@@ -3,7 +3,7 @@
 // of the expert caches under their ordinal among the MoE blocks (NemotronPfRes::ordinal).
 #pragma once
 
-#include "gpu/arch/nemotron_h/prefill.h"
+#include "backends/hip/models/nemotron_h/prefill.h"
 
 namespace tona::gpu {
 

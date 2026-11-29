@@ -2,7 +2,7 @@
 
 Same idea as the Coder's mini model (shapes.py, tensors.py): the real file's tokenizer, chat template and quant type per
 tensor role, random weights, few layers and experts. Ornith has one residual stream, so there is no gated residual and
-no PLE; the MTP layer lives in the same file (blk.<n_layer>). Names and shape rules: engine/model/qwen35moe.cpp.
+no PLE; the MTP layer lives in the same file (blk.<n_layer>). Names and shape rules: engine/models/qwen35moe/qwen35moe.cpp.
 The expert width is 256 (the real 512): the Q4_K and Q6_K blocks of the down projection need rows of 256 inputs.
 """
 

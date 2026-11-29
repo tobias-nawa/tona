@@ -1,7 +1,7 @@
 // Test-only profile of the matvec phase with the NVFP4 and IQ2_XXS loops (probe_kernels.h): k_mega runs OP_MATVEC steps
 // only, as it does for a model whose profile names ExtraQuants::kNvfp4Iq2xxs.
-#include "gpu/probe/probe_kernels.h"
-#include "gpu/probe/probe_set.h"
+#include "backends/hip/probe/probe_kernels.h"
+#include "backends/hip/probe/probe_set.h"
 
 namespace tona::gpu::probe {
 namespace {

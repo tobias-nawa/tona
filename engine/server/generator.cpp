@@ -7,10 +7,10 @@
 #include <stdexcept>
 #include <tuple>
 
-#include "backend/budget.h"
-#include "backend/env.h"
-#include "backend/host_trace.h"
-#include "model/progress.h"
+#include "base/env.h"
+#include "base/progress.h"
+#include "core/host_trace.h"
+#include "core/memory/budget.h"
 #include "server/generator_env.h"
 
 namespace tona::server {

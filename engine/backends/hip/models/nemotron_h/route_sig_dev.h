@@ -6,8 +6,8 @@
 
 #include <hip/hip_runtime.h>
 
-#include "backend/route_policy.h"
-#include "gpu/matvec_dev.h"
+#include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "models/nemotron_h/route_policy.h"
 
 namespace tona::gpu {
 namespace {

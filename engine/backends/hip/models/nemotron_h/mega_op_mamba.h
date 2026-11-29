@@ -9,8 +9,8 @@
 // the same); both are 1 for the other types.
 #pragma once
 
-#include "gpu/mamba_dev.h"
-#include "gpu/mega_op_common.h"
+#include "backends/hip/kernels/ops/mega_op_common.h"
+#include "backends/hip/models/nemotron_h/mamba_dev.h"
 
 namespace tona::gpu {
 namespace {

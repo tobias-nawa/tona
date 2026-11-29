@@ -6,11 +6,11 @@
 #include <cmath>
 #include <string_view>
 
-#include "backend/env.h"
-#include "backend/runtime_env.h"
+#include "base/env.h"
+#include "base/runtime_env.h"
 #include "cpu/detmath.h"
-#include "cpu/experts.h"
-#include "cpu/experts_internal.h"
+#include "cpu/experts/experts.h"
+#include "cpu/experts/experts_internal.h"
 
 namespace tona::cpu {
 

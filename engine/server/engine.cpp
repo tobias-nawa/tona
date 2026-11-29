@@ -3,9 +3,9 @@
 #include <algorithm>
 #include <cstdlib>
 
-#include "backend/env.h"
-#include "backend/priority.h"
-#include "model/progress.h"
+#include "base/env.h"
+#include "base/progress.h"
+#include "core/memory/priority.h"
 #include "server/http_util.h"
 
 namespace tona::server {

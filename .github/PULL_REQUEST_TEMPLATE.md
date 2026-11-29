@@ -25,7 +25,7 @@ Change type: <!-- exactly one word: bugfix | technique | backend | refactor | no
 
 ## Platform
 
-- Backend: <!-- e.g. hip-gfx1200 (reference), or engine/backend/<name> -->
+- Backend: <!-- e.g. hip-gfx1200 (reference), or engine/core/<name> -->
 - [ ] hardware class and concept file checked (docs/hardware/)
 
 ## Test conditions

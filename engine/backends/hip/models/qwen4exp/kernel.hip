@@ -2,8 +2,8 @@
 // launch needs the kernel in the same translation unit (no -fgpu-rdc); the host code in gpu/mega_launch.cpp reaches
 // the functions through the KernelSet.
 
-#include "gpu/arch/qwen4exp/kernel_set.h"
-#include "gpu/arch/qwen4exp/kernel_unit.h"
+#include "backends/hip/models/qwen4exp/kernel_set.h"
+#include "backends/hip/models/qwen4exp/kernel_unit.h"
 
 namespace tona::gpu {
 

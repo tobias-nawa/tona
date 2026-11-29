@@ -19,14 +19,14 @@
 #include <filesystem>
 #include <iostream>
 
-#include "client/agent_launch.h"
+#include "client/agents/agent_launch.h"
 #include "client/app.h"
-#include "client/commands.h"
+#include "client/commands/commands.h"
+#include "client/commands/manage_cmd.h"
+#include "client/commands/service_cmd.h"
+#include "client/commands/update_cmd.h"
 #include "client/control.h"
 #include "client/foreground.h"
-#include "client/manage_cmd.h"
-#include "client/service_cmd.h"
-#include "client/update_cmd.h"
 #include "core/sys.h"
 #include "setup.h"
 

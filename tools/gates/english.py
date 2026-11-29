@@ -16,7 +16,7 @@ from common import repo_root, report, tracked_files
 # Vendored and quoted third-party text: not ours, so not scanned.
 THIRD_PARTY = ("engine/third_party/", "licenses/", "bench/corpus/")
 # Inputs that tests make up (German strings): never real data.
-TEST_PATHS = ("engine/tests/", "installer/tests/", "tools/tests/")
+TEST_PATHS = ("engine/testing/", "installer/tests/", "tools/tests/")
 
 URL = re.compile(r"https?://\S+")
 # Words that are German and not English (no "die", "der", "das", "mit": they are English words or labels too).

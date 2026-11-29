@@ -7,8 +7,8 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "backend/rope_yarn.h"
-#include "gpu/mega_types.h"
+#include "backends/hip/runtime/mega_types.h"
+#include "models/rope_yarn.h"
 
 namespace tona::gpu {
 

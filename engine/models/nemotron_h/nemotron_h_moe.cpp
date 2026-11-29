@@ -1,4 +1,4 @@
-#include "model/nemotron_h_moe.h"
+#include "models/nemotron_h/nemotron_h_moe.h"
 
 #include <algorithm>
 #include <format>

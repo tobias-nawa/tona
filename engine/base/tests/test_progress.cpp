@@ -2,8 +2,8 @@
 #include <thread>
 #include <vector>
 
-#include "model/progress.h"
-#include "tests/test_support.h"
+#include "base/progress.h"
+#include "testing/test_support.h"
 
 namespace {
 

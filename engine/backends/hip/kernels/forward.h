@@ -10,8 +10,8 @@
 #include <unordered_map>
 #include <vector>
 
-#include "gpu/matvec.h"
-#include "model/qwen4exp.h"
+#include "backends/hip/kernels/matvec/matvec.h"
+#include "models/qwen4exp/qwen4exp.h"
 
 namespace tona::gpu {
 

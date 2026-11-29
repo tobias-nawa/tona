@@ -18,8 +18,8 @@
 #include <utility>
 #include <vector>
 
-#include "backend/env.h"
-#include "backend/kv_pool.h"
+#include "base/env.h"
+#include "core/memory/kv_pool.h"
 
 namespace tona::backend {
 

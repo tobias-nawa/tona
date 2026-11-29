@@ -1,4 +1,4 @@
-#include "gpu/cu_mask.h"
+#include "backends/hip/platform/cu_mask.h"
 
 #include <algorithm>
 #include <charconv>

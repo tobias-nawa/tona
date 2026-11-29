@@ -1,6 +1,6 @@
 # Environment variables
 
-`TONA_*` variables are read through `engine/backend/env.h`, once per process. Unset or empty means the default. A
+`TONA_*` variables are read through `engine/base/env.h`, once per process. Unset or empty means the default. A
 non-number prints `TONA_X: "abc" is not a number, using <default>` and uses the default. Flags are on when set, non-empty
 and not `0`. Measurement switches and test hooks are listed at the end ([Diagnostics and tests](#diagnostics-and-tests)).
 
@@ -8,8 +8,8 @@ and not `0`. Measurement switches and test hooks are listed at the end ([Diagnos
 
 | Variable | Type | Default | Meaning |
 |---|---|---|---|
-| `TONA_BACKEND` | text | `auto` | Backend to create (`hip-gfx1200`, ...); `auto` takes the best tier for the model among those that accept the machine, then `engine/backend/auto_order.txt`; `--backend` wins; an unknown name stops the start and lists candidates. |
-| `TONA_METAL_SOURCES` | text | unset | Metal, development: kernel source directory (`engine/backend/metal/kernels`) compiled at start instead of `tona.metallib`. |
+| `TONA_BACKEND` | text | `auto` | Backend to create (`hip-gfx1200`, ...); `auto` takes the best tier for the model among those that accept the machine, then `engine/backends/auto_order.txt`; `--backend` wins; an unknown name stops the start and lists candidates. |
+| `TONA_METAL_SOURCES` | text | unset | Metal, development: kernel source directory (`engine/backends/metal/kernels`) compiled at start instead of `tona.metallib`. |
 | `TONA_DETERMINISTIC` | flag | off | Every batch width computes bit-identically (passes up to 4 tokens, no wide kernel). |
 | `TONA_RAM_GB` | number | unset | RAM the engine may hold (pinned experts, KV in RAM, conversation buffers); unset: unlimited. |
 | `TONA_VRAM_GB` | number | unset | VRAM the engine may use instead of "all except the reserve". |
@@ -139,7 +139,7 @@ checks of [verification.md](../contribute/verification.md).
 
 ## gpu (matvec, ops)
 
-Single-kernel path (`engine/gpu/matvec.hip`, `forward*.hip`), not the megakernel.
+Single-kernel path (`engine/backends/hip/kernels/matvec/matvec.hip`, `forward*.hip`), not the megakernel.
 
 | Variable | Type | Default | Meaning |
 |---|---|---|---|
@@ -150,7 +150,7 @@ Single-kernel path (`engine/gpu/matvec.hip`, `forward*.hip`), not the megakernel
 
 | Variable | Type | Default | Meaning |
 |---|---|---|---|
-| `TONA_PF_EXTRA_SLOTS` | integer | 1 | 1: the prefill workspace holds extra expert slots between prefills (`engine/gpu/mega_extra.h`, check `scripts/extra-slots-check.sh`); 0: idle. |
+| `TONA_PF_EXTRA_SLOTS` | integer | 1 | 1: the prefill workspace holds extra expert slots between prefills (`engine/backends/hip/runtime/mega_extra.h`, check `scripts/extra-slots-check.sh`); 0: idle. |
 | `TONA_PF_EXTRA_RANKS` | integer | 2 | Blocks per layer of the extra slots (1 to 16). |
 | `TONA_PF_LAYERED` | integer | 1 | 0: always chunk by chunk. |
 | `TONA_PF_LAYERED_MIN` | integer | unset | Go layer by layer from this many tokens (default: more than one chunk). |
@@ -232,7 +232,7 @@ prompt, stores its checkpoints and samples nothing; the next request starting wi
 
 ## tools
 
-Read by the programs in `engine/tools/`.
+Read by the programs in `engine/apps/`.
 
 | Variable | Type | Default | Meaning |
 |---|---|---|---|

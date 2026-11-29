@@ -10,8 +10,8 @@
 #include <unordered_set>
 #include <vector>
 
-#include "backend/expert_route.h"
-#include "tests/test_support.h"
+#include "core/experts/expert_route.h"
+#include "testing/test_support.h"
 
 namespace {
 

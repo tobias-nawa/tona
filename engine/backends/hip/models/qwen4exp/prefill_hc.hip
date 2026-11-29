@@ -1,8 +1,8 @@
 // Prefill kernels for the residual streams (hyper-connections) and the gated residual: broadcast, norm, mix, combine,
 // conversions and the ring store.
-#include "gpu/prefill_dev.h"
-#include "gpu/prefill_kernels.h"
-#include "gpu/prefill_split.h"
+#include "backends/hip/kernels/prefill_dev.h"
+#include "backends/hip/kernels/prefill_kernels.h"
+#include "backends/hip/kernels/prefill_split.h"
 
 namespace tona::gpu {
 

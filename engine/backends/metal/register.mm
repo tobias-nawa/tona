@@ -1,8 +1,8 @@
 // The Metal backend's entry in the backend registry (backend/registry.h); register_builtin() (generated from
 // backend/register_all.cpp.in) calls it when the build links this backend
-#include "backend/metal/metal.h"
-#include "backend/registry.h"
-#include "model/qwen4exp.h"
+#include "backends/metal/metal.h"
+#include "core/registry.h"
+#include "models/qwen4exp/qwen4exp.h"
 
 namespace tona::metal {
 

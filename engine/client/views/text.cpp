@@ -1,4 +1,4 @@
-#include "client/text.h"
+#include "client/views/text.h"
 
 #include <cmath>
 #include <format>
@@ -14,10 +14,10 @@ struct Entry {
 
 // One table for every sentence the client shows: the views never write sentences themselves
 constexpr Entry kTexts[] = {
-#include "client/texts_common.inc"
-#include "client/texts_dialogs.inc"
-#include "client/texts_models.inc"
-#include "client/texts_pages.inc"
+#include "client/views/texts_common.inc"
+#include "client/views/texts_dialogs.inc"
+#include "client/views/texts_models.inc"
+#include "client/views/texts_pages.inc"
 };
 
 const Entry* find(std::string_view key) {

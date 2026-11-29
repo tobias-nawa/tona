@@ -1,6 +1,6 @@
 // Host and Origin checks of the local server (DNS rebinding, cross-site requests)
 #include "server/request_guard.h"
-#include "tests/test_support.h"
+#include "testing/test_support.h"
 
 namespace {
 

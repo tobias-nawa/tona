@@ -2,8 +2,8 @@
 // and "per pass, N tok/s" from it; change a line and the pattern in the same commit.
 #include <cstdio>
 
-#include "backend/env.h"
-#include "tona_gpu_gen_spec.h"
+#include "base/env.h"
+#include "tona_hip_gen_spec.h"
 
 namespace tona::gen {
 

@@ -3,8 +3,8 @@
 #include <cstdio>
 #include <functional>
 
-#include "gpu/evict_counter.h"
-#include "gpu/wait_clock.h"
+#include "backends/hip/kernels/wait_clock.h"
+#include "backends/hip/runtime/evict_counter.h"
 
 static int g_fail = 0;
 #define EXPECT(c)                                                                       \

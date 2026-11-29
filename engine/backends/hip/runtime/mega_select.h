@@ -6,9 +6,9 @@
 
 #include <vector>
 
-#include "backend/expert_route.h"
-#include "backend/expert_split.h"
-#include "gpu/mega.h"
+#include "backends/hip/runtime/mega.h"
+#include "core/experts/expert_route.h"
+#include "core/experts/expert_split.h"
 
 namespace tona::gpu {
 

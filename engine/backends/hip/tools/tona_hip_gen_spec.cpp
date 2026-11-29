@@ -4,11 +4,11 @@
 // (selector probabilities, pass times without reloading); TONA_DFLASH_FIXED=1 always uses N. TONA_DFLASH_EMA=1
 // measures pass times with a moving average; that picks worse when experts reload, because one expensive pass
 // deters the choice for good.
-#include "tona_gpu_gen_spec.h"
+#include "tona_hip_gen_spec.h"
 
 #include <stdexcept>
 
-#include "backend/env.h"
+#include "base/env.h"
 
 namespace tona::gen {
 

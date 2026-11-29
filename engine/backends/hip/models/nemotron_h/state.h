@@ -7,8 +7,8 @@
 
 #include <cstddef>
 
-#include "gpu/mega_prefill_types.h"
-#include "model/blocks.h"
+#include "backends/hip/runtime/mega_prefill_types.h"
+#include "models/blocks.h"
 
 namespace tona::gpu {
 

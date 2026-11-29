@@ -6,9 +6,9 @@
 #include <string>
 #include <vector>
 
-#include "backend/expert_layout.h"
-#include "backend/expert_profile.h"
-#include "tests/test_support.h"
+#include "core/experts/expert_layout.h"
+#include "core/experts/expert_profile.h"
+#include "testing/test_support.h"
 
 namespace {
 

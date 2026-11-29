@@ -1,7 +1,7 @@
-// Host-side numbers of a pass that depend only on the position and the token history, as engine/cpu/ref_qwen4exp.cpp
-// computes them: the RoPE table, the n-gram rows of the PLE lookup and the cell counts of the QSA indexer; and the
-// buffer windows over the weight files. Plain C++,
-// tested without a GPU (tests/test_metal_host.cpp).
+// Host-side numbers of a pass that depend only on the position and the token history, as
+// engine/models/qwen4exp/ref/ref_qwen4exp.cpp computes them: the RoPE table, the n-gram rows of the PLE lookup and the
+// cell counts of the QSA indexer; and the buffer windows over the weight files. Plain C++, tested without a GPU
+// (tests/test_metal_host.cpp).
 #pragma once
 #include <algorithm>
 #include <cmath>
@@ -9,9 +9,9 @@
 #include <stdexcept>
 #include <vector>
 
-#include "backend/rope_yarn.h"
-#include "model/ple.h"
-#include "model/qwen4exp.h"
+#include "models/qwen4exp/ple.h"
+#include "models/qwen4exp/qwen4exp.h"
+#include "models/rope_yarn.h"
 
 namespace tona::metal {
 

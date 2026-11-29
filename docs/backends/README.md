@@ -19,20 +19,20 @@ expert strategy; the rest is shared.
 | `cpu/ref_*.cpp`: f32 reference | state, slots, checkpoints |
 | `tools/`, `scripts/`, benchmarks | memory plan, expert cache, kernels |
 
-Interface: `engine/backend/backend.h` (`tona::backend::Backend`). Reference backend: `engine/gpu/` (`gpu::Mega`). New
-backends: `engine/backend/<name>/`, one library each.
+Interface: `engine/core/backend.h` (`tona::backend::Backend`). Reference backend: `engine/backends/hip/` (`gpu::Mega`). New
+backends: `engine/core/<name>/`, one library each.
 
 ## Selection
 
 One binary, backend chosen at start.
 
-- **Registry** (`engine/backend/registry.h`): `main` calls `register_builtin()`, which CMake generates from the backends
-  the build links (`engine/backend/register_all.cpp.in`); each backend registers its own entry. `tona-server --backend
+- **Registry** (`engine/core/registry.h`): `main` calls `register_builtin()`, which CMake generates from the backends
+  the build links (`engine/backends/register_all.cpp.in`); each backend registers its own entry. `tona-server --backend
   NAME|auto` (or `TONA_BACKEND`); each backend has a probe saying whether the machine can run it and why not (HIP: access
-  to `/dev/kfd` and a GPU of the build's targets in the KFD topology). Options: `backend::CreateOptions` (`engine/backend/options.h`).
+  to `/dev/kfd` and a GPU of the build's targets in the KFD topology). Options: `backend::CreateOptions` (`engine/core/options.h`).
 - **Architectures and weight types:** an entry declares its architectures, per architecture the ggml weight types it has
   kernels for, and its tier (`ArchSupport`). `auto` takes, of the backends whose probe passes and which list the
-  architecture, the one with the best tier for it, then the first in `engine/backend/auto_order.txt`; the registration
+  architecture, the one with the best tier for it, then the first in `engine/backends/auto_order.txt`; the registration
   order never decides. Before `create` the registry names the first tensor without a kernel ("blk.1.ffn_up_exps.weight is
   IQ2_XXS; hip-gfx1200 has no kernel for it for nemotron_h_moe"); embedding tables are not checked. `tona-server
   --list-backends` prints the matrix. A new quant type is declared in the same change as its kernel.

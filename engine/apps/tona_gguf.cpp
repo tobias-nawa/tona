@@ -6,7 +6,7 @@
 #include <exception>
 #include <variant>
 
-#include "model/gguf.h"
+#include "gguf/gguf.h"
 
 namespace {
 

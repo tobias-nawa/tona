@@ -11,7 +11,7 @@
 #include <unordered_set>
 #include <vector>
 
-#include "backend/class_lru.h"
+#include "core/experts/class_lru.h"
 
 namespace tona::backend {
 

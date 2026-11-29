@@ -1,8 +1,8 @@
-#include "client/screen.h"
+#include "client/views/screen.h"
 
 #include <cstdlib>
 
-#include "client/format.h"
+#include "client/views/format.h"
 
 namespace tona::client {
 

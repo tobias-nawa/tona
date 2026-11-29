@@ -1,12 +1,12 @@
-// The MTP head as a pass (engine/gpu/mega_build_mtp.cpp, same order): per (entry, stream) x = [enorm(e) | hnorm(h)],
-// eh_proj into the head's own residual streams, then a QSA block with its own KV and an MoE like a layer of the
-// target, its own gated read and the truncated LM head of the target. The head runs as a decode pass of up to BMAX
-// entries; it swaps its residual streams in, so R of the target (its h for the next fill) stays untouched.
+// The MTP head as a pass (engine/backends/hip/runtime/mega_build_mtp.cpp, same order): per (entry, stream) x =
+// [enorm(e) | hnorm(h)], eh_proj into the head's own residual streams, then a QSA block with its own KV and an MoE like
+// a layer of the target, its own gated read and the truncated LM head of the target. The head runs as a decode pass of
+// up to BMAX entries; it swaps its residual streams in, so R of the target (its h for the next fill) stays untouched.
 #include <algorithm>
 #include <utility>
 
-#include "backend/metal/kernels/params.h"
-#include "backend/metal/pass.h"
+#include "backends/metal/kernels/params.h"
+#include "backends/metal/pass.h"
 
 namespace tona::metal {
 

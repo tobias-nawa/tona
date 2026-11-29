@@ -4,7 +4,7 @@
 #include <string>
 
 #include "server/job.h"
-#include "tests/test_support.h"
+#include "testing/test_support.h"
 
 using tona::server::Job;
 using tona::server::json;

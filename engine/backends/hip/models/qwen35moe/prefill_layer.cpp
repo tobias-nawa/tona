@@ -7,14 +7,14 @@
 #include <cmath>
 #include <stdexcept>
 
-#include "gpu/arch/qwen35moe/prefill_step.h"
-#include "gpu/matvec_dev.h"
-#include "gpu/mega_extra.h"
-#include "gpu/mega_util.h"
-#include "gpu/prefill_fattn.h"
-#include "gpu/prefill_kv_split.h"
-#include "gpu/prefill_res.h"
-#include "model/qwen35moe.h"
+#include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "backends/hip/kernels/prefill_fattn.h"
+#include "backends/hip/kernels/prefill_kv_split.h"
+#include "backends/hip/kernels/prefill_res.h"
+#include "backends/hip/models/qwen35moe/prefill_step.h"
+#include "backends/hip/runtime/mega_extra.h"
+#include "backends/hip/runtime/mega_util.h"
+#include "models/qwen35moe/qwen35moe.h"
 
 namespace tona::gpu {
 

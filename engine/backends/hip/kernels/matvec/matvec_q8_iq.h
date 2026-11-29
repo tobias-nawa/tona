@@ -2,7 +2,7 @@
 // tables (Tabs), the signs from a byte mask. Part of matvec_dev.h; do not include on its own.
 #pragma once
 
-#include "gpu/matvec_q8_core.h"
+#include "backends/hip/kernels/matvec/matvec_q8_core.h"
 
 #ifndef TONA_Q8_RAW16
 #define TONA_Q8_RAW16 1

@@ -1,18 +1,18 @@
 // Mega::build(): the op programs and everything they point to.
-#include "gpu/mega_build.h"
+#include "backends/hip/runtime/mega_build.h"
 
 #include <stdexcept>
 
-#include "backend/env.h"
-#include "gpu/arch/nemotron_h/kernel_set.h"
-#include "gpu/arch/nemotron_h/program.h"
-#include "gpu/arch/qwen35moe/kernel_set.h"
-#include "gpu/arch/qwen35moe/program.h"
-#include "gpu/arch/qwen4exp/kernel_set.h"
-#include "gpu/arch/qwen4exp/program.h"
-#include "gpu/mega_dump.h"
-#include "gpu/mega_util.h"
-#include "model/arch.h"
+#include "backends/hip/models/nemotron_h/kernel_set.h"
+#include "backends/hip/models/nemotron_h/program.h"
+#include "backends/hip/models/qwen35moe/kernel_set.h"
+#include "backends/hip/models/qwen35moe/program.h"
+#include "backends/hip/models/qwen4exp/kernel_set.h"
+#include "backends/hip/models/qwen4exp/program.h"
+#include "backends/hip/runtime/mega_dump.h"
+#include "backends/hip/runtime/mega_util.h"
+#include "base/env.h"
+#include "models/arch.h"
 
 namespace tona::gpu {
 

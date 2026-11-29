@@ -7,8 +7,8 @@
 #include <stdexcept>
 #include <vector>
 
-#include "gpu/mega_extra.h"
-#include "tests/test_support.h"
+#include "backends/hip/runtime/mega_extra.h"
+#include "testing/test_support.h"
 
 using namespace tona::gpu;
 

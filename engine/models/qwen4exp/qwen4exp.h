@@ -9,9 +9,9 @@
 #include <string>
 #include <vector>
 
-#include "model/binder.h"
-#include "model/gguf.h"
-#include "model/model_base.h"
+#include "gguf/gguf.h"
+#include "models/binder.h"
+#include "models/model_base.h"
 
 namespace tona {
 

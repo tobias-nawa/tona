@@ -9,9 +9,9 @@
 #include <string>
 #include <vector>
 
-#include "gpu/arch_program.h"
-#include "gpu/mega.h"
-#include "model/qwen35moe.h"
+#include "backends/hip/runtime/arch_program.h"
+#include "backends/hip/runtime/mega.h"
+#include "models/qwen35moe/qwen35moe.h"
 
 namespace tona::gpu {
 

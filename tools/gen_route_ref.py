@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Reference values of the two routing policies for engine/tests/test_route_policy.cpp and test_gpu_route_sig.hip.
+"""Reference values of the two routing policies for engine/models/nemotron_h/tests/test_route_policy.cpp and test_gpu_route_sig.hip.
 
-Written from the definitions of the policies in float64 and independent of engine/backend/route_policy.h:
+Written from the definitions of the policies in float64 and independent of engine/models/nemotron_h/route_policy.h:
   softmax:  p = softmax(r); the K largest p; weight = p / sum of the chosen p
   sigmoid:  s = sigmoid(r); the K largest s + bias; weight = s / max(sum of the chosen s, 2^-14) * scale
             (the rule of DeepSeek-V3 and Nemotron-H with `exp_probs_b`, one group; the floor on the sum is llama.cpp's
@@ -10,7 +10,7 @@ A tie goes to the smaller expert index. The inputs are not stored: logits and bi
 the C++ tests implement the same way (xorshift64*, 24 bits per value, scaled by a power of two, so every value is the
 same float in both languages).
 
-Usage: python3 tools/gen_route_ref.py > engine/tests/data/route_ref.txt
+Usage: python3 tools/gen_route_ref.py > engine/testing/data/route_ref.txt
 Format per case: `case name E K gate scale bias levels seed`, then the chosen experts in rank order and their weights.
 """
 

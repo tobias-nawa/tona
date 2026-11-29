@@ -2,7 +2,7 @@
 // slow: the process held by a profiler, and first passes under memory pressure
 // (research/measurements/2026-11-16-mac-arena-fill-steps.md). Under pressure the engine must get slower, not fail. A
 // GPU that hangs ends in macOS's watchdog: a command buffer that runs or waits for about 5 s is aborted and its status
-// turns to error (engine/backend/metal/AGENTS.md). So the wait fails at once on that error or on a buffer that
+// turns to error (engine/backends/metal/AGENTS.md). So the wait fails at once on that error or on a buffer that
 // completed without reaching the stop, and otherwise only when the waiting thread itself ran `limit_s` of CPU time
 // (it was not held or paging) in as much wall time: a stop that never comes without the watchdog's error is a bug.
 #pragma once

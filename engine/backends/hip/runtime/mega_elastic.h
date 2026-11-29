@@ -18,9 +18,9 @@
 #include <utility>
 #include <vector>
 
-#include "backend/va_ledger.h"
-#include "backend/vram_governor.h"
-#include "gpu/mega_cache.h"
+#include "backends/hip/runtime/mega_cache.h"
+#include "core/memory/va_ledger.h"
+#include "core/memory/vram_governor.h"
 
 namespace tona::gpu {
 

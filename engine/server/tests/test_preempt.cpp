@@ -10,14 +10,14 @@
 #include <thread>
 #include <vector>
 
-#include "model/model_registry.h"
-#include "model/tokenizer.h"
+#include "gguf/tokenizer.h"
+#include "models/model_registry.h"
 #include "server/chat_format.h"
 #include "server/engine.h"
 #include "server/http_util.h"
-#include "tests/lilicorr_fixture.h"
-#include "tests/preempt_fixture.h"
-#include "tests/test_support.h"
+#include "server/tests/preempt_fixture.h"
+#include "testing/lilicorr_fixture.h"
+#include "testing/test_support.h"
 
 using namespace std::chrono_literals;
 using tona::server::Engine;

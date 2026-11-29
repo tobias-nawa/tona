@@ -1,4 +1,4 @@
-#include "backend/metal/weights.h"
+#include "backends/metal/weights.h"
 
 #include <sys/mman.h>
 #include <unistd.h>
@@ -6,9 +6,9 @@
 #include <algorithm>
 #include <stdexcept>
 
-#include "backend/env.h"
-#include "backend/metal/host_math.h"
-#include "model/quant.h"
+#include "backends/metal/host_math.h"
+#include "base/env.h"
+#include "gguf/quant.h"
 
 namespace tona::metal {
 

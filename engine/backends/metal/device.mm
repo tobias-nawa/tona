@@ -1,4 +1,4 @@
-#include "backend/metal/device.h"
+#include "backends/metal/device.h"
 
 #include <mach-o/dyld.h>
 
@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <vector>
 
-#include "backend/env.h"
+#include "base/env.h"
 
 namespace tona::metal {
 
@@ -23,7 +23,7 @@ std::string slurp(const std::filesystem::path& p) {
     return s.str();
 }
 
-// engine/model/quant_tables.h as MSL constants; the build does the same with tables.cmake
+// engine/gguf/quant_tables.h as MSL constants; the build does the same with tables.cmake
 std::string tables_msl(const std::filesystem::path& header) {
     std::string t = slurp(header);
     t = std::regex_replace(
@@ -89,7 +89,7 @@ id<MTLLibrary> load_library(id<MTLDevice> dev) {
         return lib;
     }
     throw std::runtime_error("Metal: tona.metallib not found next to the program or in ../lib/tona "
-                             "(developers: TONA_METAL_SOURCES=engine/backend/metal/kernels)");
+                             "(developers: TONA_METAL_SOURCES=engine/backends/metal/kernels)");
 }
 
 namespace {

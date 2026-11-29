@@ -4,7 +4,7 @@
 // Host-visible declarations; the kernels are in the .hip files of this directory.
 #pragma once
 
-#include "gpu/kernel_set.h"
+#include "backends/hip/runtime/kernel_set.h"
 
 namespace tona::gpu::probe {
 

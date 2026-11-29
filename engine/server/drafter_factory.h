@@ -7,8 +7,8 @@
 #include <string>
 
 #include "cpu/dflash.h"
-#include "model/model_base.h"
-#include "model/qwen4exp.h"
+#include "models/model_base.h"
+#include "models/qwen4exp/qwen4exp.h"
 
 namespace tona::server {
 

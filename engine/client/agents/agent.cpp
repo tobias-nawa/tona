@@ -1,4 +1,4 @@
-#include "client/agent.h"
+#include "client/agents/agent.h"
 
 #ifdef _WIN32
 #include <process.h>

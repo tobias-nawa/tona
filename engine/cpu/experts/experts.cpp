@@ -1,4 +1,4 @@
-#include "cpu/experts.h"
+#include "cpu/experts/experts.h"
 
 #include <immintrin.h>
 #include <omp.h>
@@ -9,9 +9,9 @@
 #include <stdexcept>
 
 #include "cpu/detmath.h"
-#include "cpu/experts_act.h"
-#include "cpu/experts_decode.h"
-#include "cpu/experts_internal.h"
+#include "cpu/experts/experts_act.h"
+#include "cpu/experts/experts_decode.h"
+#include "cpu/experts/experts_internal.h"
 
 namespace tona::cpu::detail::avx512 {
 

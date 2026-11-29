@@ -10,12 +10,12 @@
 #include <string>
 #include <vector>
 
+#include "backends/hip/models/nemotron_h/lilicorr_gpu.h"
+#include "backends/hip/runtime/mega_util.h"
 #include "cpu/dflash.h"
-#include "gpu/lilicorr_gpu.h"
-#include "gpu/mega_util.h"
-#include "model/model_registry.h"
-#include "tests/lilicorr_fixture.h"
-#include "tests/test_support.h"
+#include "models/model_registry.h"
+#include "testing/lilicorr_fixture.h"
+#include "testing/test_support.h"
 
 namespace {
 

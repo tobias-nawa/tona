@@ -13,9 +13,9 @@
 #include <tuple>
 #include <vector>
 
-#include "gpu/gemm.h"
-#include "gpu/mega.h"
-#include "gpu/prefill_kernels.h"
+#include "backends/hip/kernels/gemm/gemm.h"
+#include "backends/hip/kernels/prefill_kernels.h"
+#include "backends/hip/runtime/mega.h"
 
 namespace tona::gpu {
 

@@ -1,9 +1,9 @@
 // Prefill kernels of the MoE layers: routing, grouping of the tokens by expert, SwiGLU and the weighted sum.
-#include "gpu/mega_mailbox_fwd.h"
-#include "gpu/prefill_check.h"
-#include "gpu/prefill_dev.h"
-#include "gpu/prefill_kernels.h"
-#include "gpu/prefill_split.h"
+#include "backends/hip/kernels/prefill_check.h"
+#include "backends/hip/kernels/prefill_dev.h"
+#include "backends/hip/kernels/prefill_kernels.h"
+#include "backends/hip/kernels/prefill_split.h"
+#include "backends/hip/runtime/mega_mailbox_fwd.h"
 
 namespace tona::gpu {
 

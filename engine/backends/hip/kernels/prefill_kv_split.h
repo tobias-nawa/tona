@@ -9,8 +9,8 @@
 #include <algorithm>
 #include <cstdint>
 
-#include "gpu/prefill_kernels.h"
-#include "gpu/prefill_kvstore.h"
+#include "backends/hip/kernels/prefill_kernels.h"
+#include "backends/hip/models/nemotron_h/prefill_kvstore.h"
 
 namespace tona::gpu {
 

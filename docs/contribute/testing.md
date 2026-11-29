@@ -24,7 +24,7 @@ into `work/diag` (no measurable cost; up to ~45 GB per fault; newest dump kept, 
 
 ## Writing a test
 
-- Add the file to `engine/tests/`, register `tona_unit_test(<name> SOURCES ... LIBS ...)` in `engine/CMakeLists.txt`.
+- Add the file to `engine/testing/`, register `tona_unit_test(<name> SOURCES ... LIBS ...)` in `engine/CMakeLists.txt`.
   `tests/test_support.h` has `EXPECT`, `TempDir` and a GGUF writer.
 - Test behavior, not implementation.
 - A value read once per process (`static`) needs one process per setting (see `request_options`, `env_budget`).
@@ -40,7 +40,7 @@ just coverage origin/main      # also the changed lines against that base, as in
 ```
 
 `tools/gates/coverage_gate.py` (CI too). Reports in `work/build/coverage/` (`cpp.xml`, `python.xml`, HTML). C++: line
-coverage of `engine/` host code from the `unit` tests, without `engine/tests/`, `engine/third_party/`, `engine/gpu/`
+coverage of `engine/` host code from the `unit` tests, without `engine/testing/`, `engine/third_party/`, `engine/backends/hip/`
 and server code that needs ROCm. Python: `tools/` and `scripts/`.
 
 | Gate | Rule |

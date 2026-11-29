@@ -1,10 +1,10 @@
 // The target program: embedding, the layers (QSA attention or DeltaNet, then router), PLE and the head.
-#include "backend/env.h"
-#include "backend/idx_share.h"
-#include "gpu/arch/qwen4exp/prefill.h"
-#include "gpu/arch/qwen4exp/program.h"
-#include "gpu/mega_ops.h"
-#include "gpu/mega_util.h"
+#include "backends/hip/kernels/mega_ops.h"
+#include "backends/hip/models/qwen4exp/prefill.h"
+#include "backends/hip/models/qwen4exp/program.h"
+#include "backends/hip/runtime/mega_util.h"
+#include "base/env.h"
+#include "models/qwen4exp/idx_share.h"
 
 namespace tona::gpu {
 

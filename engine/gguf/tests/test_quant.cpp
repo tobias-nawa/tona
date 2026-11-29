@@ -8,9 +8,9 @@
 #include <cstring>
 #include <vector>
 
-#include "model/gguf.h"
-#include "model/quant.h"
-#include "tests/test_support.h"
+#include "gguf/gguf.h"
+#include "gguf/quant.h"
+#include "testing/test_support.h"
 
 namespace {
 

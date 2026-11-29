@@ -1,4 +1,4 @@
-#include "gpu/mega_extra.h"
+#include "backends/hip/runtime/mega_extra.h"
 
 #include <algorithm>
 #include <cstdint>

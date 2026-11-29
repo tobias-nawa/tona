@@ -1,4 +1,5 @@
-// Router and expert sum of one token, as engine/cpu/ref_qwen4exp.cpp Qwen4ExpOracle::moe. Needs ops.metal.
+// Router and expert sum of one token, as engine/models/qwen4exp/ref/ref_qwen4exp.cpp Qwen4ExpOracle::moe. Needs
+// ops.metal.
 
 // Reductions over a threadgroup of 1024 (32 simdgroups); every thread gets the result
 static inline float tg1024_max(float v, threadgroup float* tmp, uint sg, uint lane) {

@@ -1,12 +1,12 @@
 // The Coder as an ArchProgram: construction.
-#include "gpu/arch/qwen4exp/program.h"
+#include "backends/hip/models/qwen4exp/program.h"
 
 #include <algorithm>
 #include <stdexcept>
 
-#include "backend/env.h"
-#include "gpu/mega_ops.h"
-#include "gpu/mega_util.h"
+#include "backends/hip/kernels/mega_ops.h"
+#include "backends/hip/runtime/mega_util.h"
+#include "base/env.h"
 
 namespace tona::gpu {
 

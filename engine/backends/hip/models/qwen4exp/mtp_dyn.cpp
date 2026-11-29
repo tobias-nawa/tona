@@ -7,12 +7,12 @@
 #include <cstring>
 #include <string>
 
-#include "backend/env.h"
-#include "backend/mtp_scorer.h"
-#include "gpu/arch/qwen4exp/program.h"
-#include "gpu/matvec_dev.h"
-#include "gpu/mega_ops.h"
-#include "gpu/mega_util.h"
+#include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "backends/hip/kernels/mega_ops.h"
+#include "backends/hip/models/qwen4exp/program.h"
+#include "backends/hip/runtime/mega_util.h"
+#include "base/env.h"
+#include "core/spec/mtp_scorer.h"
 
 namespace tona::gpu {
 

@@ -5,7 +5,7 @@
 #include <utility>
 #include <vector>
 
-#include "tona_gpu_gen.h"
+#include "tona_hip_gen.h"
 
 namespace tona::gen {
 

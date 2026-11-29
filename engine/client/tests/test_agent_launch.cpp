@@ -13,8 +13,8 @@
 #include <cstdlib>
 #include <thread>
 
-#include "client/agent_launch.h"
-#include "tests/client_testkit.h"
+#include "client/agents/agent_launch.h"
+#include "client/tests/client_testkit.h"
 #include "third_party/httplib.h"
 
 using namespace tona::client;

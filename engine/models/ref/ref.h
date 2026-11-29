@@ -8,7 +8,7 @@
 #include <stdexcept>
 #include <vector>
 
-#include "model/model_base.h"
+#include "models/model_base.h"
 
 namespace tona::ref {
 

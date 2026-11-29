@@ -1,4 +1,4 @@
-#include "gpu/gtt.h"
+#include "backends/hip/platform/gtt.h"
 
 #include <hip/hip_runtime.h>
 #include <sys/mman.h>
@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-#include "backend/env.h"
+#include "base/env.h"
 
 namespace tona::gpu {
 

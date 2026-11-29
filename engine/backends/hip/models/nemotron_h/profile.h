@@ -4,11 +4,11 @@
 // the matvec loops of NVFP4 and IQ2_XXS. Only this architecture's kernel translation unit includes it.
 #pragma once
 
-#include "gpu/mega_kernel.h"
-#include "gpu/mega_op_fattn.h"
-#include "gpu/mega_op_mamba.h"
-#include "gpu/mega_op_moe_latent.h"
-#include "gpu/mega_op_resnorm.h"
+#include "backends/hip/kernels/mega_kernel.h"
+#include "backends/hip/kernels/ops/mega_op_fattn.h"
+#include "backends/hip/kernels/ops/mega_op_resnorm.h"
+#include "backends/hip/models/nemotron_h/mega_op_mamba.h"
+#include "backends/hip/models/nemotron_h/mega_op_moe_latent.h"
 
 namespace tona::gpu {
 namespace {

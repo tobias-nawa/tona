@@ -7,7 +7,7 @@ hits: [prompt-cache.md](use/prompt-cache.md).
 ## Overview
 
 - Own HIP kernels in C++23, no ggml at run time; GGUF files; llama.cpp is the oracle for parity tests.
-- One model module (`engine/model/`), kernel unit (`engine/gpu/arch/`) and CPU oracle (`engine/cpu/ref_*.cpp`) per
+- One model module (`engine/models/`), kernel unit (`engine/backends/hip/models/`) and CPU oracle (`engine/cpu/ref_*.cpp`) per
   architecture; any other `general.architecture` is rejected at load ([model-architectures.md](architecture/model-architectures.md)).
 - The reference backend `hip-gfx1200` (megakernel) serves all three models; Metal serves the Coder only and is
   experimental ([macos.md](use/macos.md)). `tona-server --list-backends` prints the matrix.
@@ -29,12 +29,12 @@ hits: [prompt-cache.md](use/prompt-cache.md).
 | Drafter | MTP head (own GGUF) or DFlash2 | MTP layer in the model file | none; history drafts only |
 | Expert types | IQ1_M family | Q4_K, Q6_K | IQ2_XXS (Mamba projections NVFP4) |
 
-Sources: `engine/model/{qwen4exp,qwen35moe,nemotron_h_moe}.h`, `engine/backend/builtin.h`, `toolchain/models.toml`. Coder:
+Sources: `engine/models/{qwen4exp,qwen35moe,nemotron_h_moe}.h`, `engine/backends/builtin.h`, `toolchain/models.toml`. Coder:
 experts 25.15 GB (2.05 MB per expert and layer), dense weights 4.11 GB ([reference-platform.md](backends/reference-platform.md)).
 
 ## How the engine computes
 
-- **Backend interface** (`engine/backend/backend.h`): one whole pass per call (`forward`, up to `BMAX` = 8 tokens, or
+- **Backend interface** (`engine/core/backend.h`): one whole pass per call (`forward`, up to `BMAX` = 8 tokens, or
   `forward_multi`, then `commit(m)` per slot), at most `SMAX` = 4 slots. The registry refuses an unsupported
   architecture/weight-type pair at load and names the first tensor without a kernel ([backends/README.md](backends/README.md)).
 - **Megakernel:** one persistent kernel per pass, 16 waves per CU with a grid barrier with a time limit; one translation
@@ -109,7 +109,7 @@ experts 25.15 GB (2.05 MB per expert and layer), dense weights 4.11 GB ([referen
   The GTT is half the RAM (32.5 GB); the overflow is registered as userptr (`TONA_PIN_OVERFLOW`, `TONA_GTT_MARGIN_MB`).
 - **32 GB RAM:** experts stay in the file; the CPU computes them from the page cache or NVMe. Dense weights are dropped from
   the page cache after upload (`TONA_KEEP_CACHE=1` keeps them).
-- **Limits (`engine/backend/budget.h`):** `TONA_RAM_GB` is the engine's whole RAM including page cache (the service sets
+- **Limits (`engine/core/memory/budget.h`):** `TONA_RAM_GB` is the engine's whole RAM including page cache (the service sets
   `MemoryMax` to it). All experts are pinned if 4.5 GB remain (from about 31.6 GB). With an expert profile
   (`TONA_EXPERT_PROFILE`, shipped in `toolchain/profiles/`) and at least 70 % of experts fitting (`TONA_TIERS`), the most
   used are pinned by one ranking over all layers with 1.5 GB of page cache beside them: at the 26 GB class decode +40 to

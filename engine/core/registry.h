@@ -18,9 +18,9 @@
 #include <utility>
 #include <vector>
 
-#include "backend/backend.h"
-#include "backend/options.h"
-#include "model/model_base.h"
+#include "core/backend.h"
+#include "core/options.h"
+#include "models/model_base.h"
 
 namespace tona::backend::registry {
 
@@ -59,7 +59,7 @@ struct Entry {
 void add(Entry e);
 const std::vector<Entry>& entries();
 
-// The order "auto" falls back on between usable backends of the same tier (engine/backend/auto_order.txt, which
+// The order "auto" falls back on between usable backends of the same tier (engine/backends/auto_order.txt, which
 // register_builtin() passes); a usable backend missing from it is a std::logic_error at pick
 void set_auto_order(std::vector<std::string> names);
 

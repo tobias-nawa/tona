@@ -1,10 +1,10 @@
-#include "gpu/mega_dump.h"
+#include "backends/hip/runtime/mega_dump.h"
 
 #include <algorithm>
 #include <format>
 #include <stdexcept>
 
-#include "gpu/prefill_run.h"
+#include "backends/hip/kernels/prefill_run.h"
 
 namespace tona::gpu {
 

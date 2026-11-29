@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-#include "cpu/ref.h"
+#include "models/ref/ref.h"
 
 namespace tona::ref {
 

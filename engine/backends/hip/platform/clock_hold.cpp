@@ -1,4 +1,4 @@
-#include "gpu/clock_hold.h"
+#include "backends/hip/platform/clock_hold.h"
 
 #include <hip/hip_runtime.h>
 
@@ -8,7 +8,7 @@
 #include <mutex>
 #include <thread>
 
-#include "gpu/mega.h"
+#include "backends/hip/runtime/mega.h"
 
 namespace tona::gpu {
 

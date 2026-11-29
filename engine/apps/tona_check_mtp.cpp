@@ -2,7 +2,7 @@
 // continuation) and per MTP call its pick and top 5 (token, logit); OUT.f32 holds the full logit rows of the first
 // calls (vocab floats each, NaN for tokens outside a truncated head). A replay feeds the golden tokens and picks, so
 // both backends see the same inputs whatever their own picks.
-#include "tools/tona_check_mtp.h"
+#include "apps/tona_check_mtp.h"
 
 #include <algorithm>
 #include <cmath>

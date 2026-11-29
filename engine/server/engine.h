@@ -10,7 +10,7 @@
 #include <thread>
 #include <vector>
 
-#include "model/tokenizer.h"
+#include "gguf/tokenizer.h"
 #include "server/generator.h"
 #include "server/hold_controller.h"
 #include "server/job.h"

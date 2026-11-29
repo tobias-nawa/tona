@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <string>
 
-#include "model/binder.h"
+#include "models/binder.h"
 
 namespace tona {
 

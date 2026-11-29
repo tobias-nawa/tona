@@ -4,11 +4,11 @@
 #include <format>
 #include <numeric>
 
-#include "backend/nan_guard.h"
-#include "backend/omp_guard.h"
-#include "gpu/forward.h"
-#include "gpu/forward_util.h"
-#include "gpu/ops.h"
+#include "backends/hip/kernels/forward.h"
+#include "backends/hip/kernels/forward_util.h"
+#include "backends/hip/kernels/ops.h"
+#include "base/nan_guard.h"
+#include "base/omp_guard.h"
 
 namespace tona::gpu {
 

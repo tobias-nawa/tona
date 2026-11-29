@@ -8,9 +8,9 @@
 #include <vector>
 
 #include "cpu/dflash.h"
-#include "model/model_base.h"
-#include "model/qwen4exp.h"
-#include "model/tokenizer.h"
+#include "gguf/tokenizer.h"
+#include "models/model_base.h"
+#include "models/qwen4exp/qwen4exp.h"
 #include "server/api.h"
 #include "server/chat_format.h"
 #include "server/engine.h"

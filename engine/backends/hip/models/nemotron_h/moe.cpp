@@ -15,14 +15,14 @@
 //   mv lat_up              back to the full width
 //   moe.add                y = up + shared
 // The reference is NemotronHOracle::moe (cpu/ref_nemotron_h.cpp), llama.cpp b11822 src/models/nemotron-h-moe.cpp.
-#include "gpu/arch/nemotron_h/moe.h"
+#include "backends/hip/models/nemotron_h/moe.h"
 
 #include <algorithm>
 #include <format>
 #include <stdexcept>
 
-#include "gpu/mega_ops.h"
-#include "gpu/mega_util.h"
+#include "backends/hip/kernels/mega_ops.h"
+#include "backends/hip/runtime/mega_util.h"
 
 namespace tona::gpu {
 

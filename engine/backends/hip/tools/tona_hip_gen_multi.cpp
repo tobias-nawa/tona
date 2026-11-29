@@ -13,8 +13,8 @@
 #include <iterator>
 #include <stdexcept>
 
-#include "backend/env.h"
-#include "tona_gpu_gen.h"
+#include "base/env.h"
+#include "tona_hip_gen.h"
 
 namespace tona::gen {
 

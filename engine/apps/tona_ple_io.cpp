@@ -10,9 +10,9 @@
 #include <random>
 #include <vector>
 
-#include "io/uring.h"
-#include "model/gguf.h"
-#include "tona_args.h"
+#include "base/io/uring.h"
+#include "base/tona_args.h"
+#include "gguf/gguf.h"
 
 namespace {
 

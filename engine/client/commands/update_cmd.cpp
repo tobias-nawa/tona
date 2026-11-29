@@ -1,4 +1,4 @@
-#include "client/update_cmd.h"
+#include "client/commands/update_cmd.h"
 
 #include <algorithm>
 #include <format>

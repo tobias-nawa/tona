@@ -7,17 +7,17 @@
 #include <cmath>
 #include <stdexcept>
 
-#include "backend/env.h"
-#include "gpu/arch/nemotron_h/prefill_step.h"
-#include "gpu/matvec_dev.h"
-#include "gpu/mega_util.h"
-#include "gpu/prefill_fattn.h"
-#include "gpu/prefill_kernels.h"
-#include "gpu/prefill_kv_split.h"
-#include "gpu/prefill_kvstore.h"
-#include "gpu/prefill_mamba.h"
-#include "gpu/prefill_res.h"
-#include "model/nemotron_h_moe.h"
+#include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "backends/hip/kernels/prefill_fattn.h"
+#include "backends/hip/kernels/prefill_kernels.h"
+#include "backends/hip/kernels/prefill_kv_split.h"
+#include "backends/hip/kernels/prefill_res.h"
+#include "backends/hip/models/nemotron_h/prefill_kvstore.h"
+#include "backends/hip/models/nemotron_h/prefill_mamba.h"
+#include "backends/hip/models/nemotron_h/prefill_step.h"
+#include "backends/hip/runtime/mega_util.h"
+#include "base/env.h"
+#include "models/nemotron_h/nemotron_h_moe.h"
 
 namespace tona::gpu {
 

@@ -1,6 +1,6 @@
 // PrefillRun: setup of the workspace and the borrowed slots, the order of the layers over the chunks, and the
 // progress report.
-#include "gpu/prefill_run.h"
+#include "backends/hip/kernels/prefill_run.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -10,15 +10,15 @@
 #include <stdexcept>
 #include <vector>
 
-#include "backend/env.h"
-#include "gpu/alloc_trace.h"
-#include "gpu/arch/nemotron_h/prefill.h"
-#include "gpu/arch/qwen35moe/prefill.h"
-#include "gpu/arch/qwen4exp/prefill.h"
-#include "gpu/matvec_dev.h"
-#include "gpu/mega_util.h"
-#include "gpu/prefill_order.h"
-#include "model/progress.h"
+#include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "backends/hip/kernels/prefill_order.h"
+#include "backends/hip/models/nemotron_h/prefill.h"
+#include "backends/hip/models/qwen35moe/prefill.h"
+#include "backends/hip/models/qwen4exp/prefill.h"
+#include "backends/hip/runtime/alloc_trace.h"
+#include "backends/hip/runtime/mega_util.h"
+#include "base/env.h"
+#include "base/progress.h"
 
 namespace tona::gpu {
 

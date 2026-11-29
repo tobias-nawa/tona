@@ -2,14 +2,14 @@
 // endpoint (the same kit as the updater tests); plus the pieces of `tona start --foreground` that need no process.
 #include <sstream>
 
+#include "client/commands/update_cmd.h"
 #include "client/foreground.h"
-#include "client/update_cmd.h"
-#include "tests/client_testkit.h"
-#include "tests/update_testkit.h"
-#include "tests/update_teststatus.h"
+#include "client/tests/client_testkit.h"
 #include "update/activate.h"
 #include "update/fsutil.h"
 #include "update/state.h"
+#include "update/tests/update_testkit.h"
+#include "update/tests/update_teststatus.h"
 
 using namespace tona::test;
 namespace {

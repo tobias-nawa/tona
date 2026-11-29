@@ -1,7 +1,7 @@
 // Tests for the time limits of the waits in the megakernel (gpu/wait_clock.h): gaps between polls, cap, deadline
 #include <cstdio>
 
-#include "gpu/wait_clock.h"
+#include "backends/hip/kernels/wait_clock.h"
 
 static int g_fail = 0;
 #define EXPECT(c)                                                                       \

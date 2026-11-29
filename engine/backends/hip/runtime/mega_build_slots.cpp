@@ -4,14 +4,14 @@
 #include <cstdio>
 #include <cstring>
 
-#include "backend/budget.h"
-#include "backend/env.h"
-#include "gpu/mega_build.h"
-#include "gpu/mega_dump.h"
-#include "gpu/mega_extra.h"
-#include "gpu/mega_ops.h"
-#include "gpu/mega_util.h"
-#include "gpu/prefill_check.h"
+#include "backends/hip/kernels/mega_ops.h"
+#include "backends/hip/kernels/prefill_check.h"
+#include "backends/hip/runtime/mega_build.h"
+#include "backends/hip/runtime/mega_dump.h"
+#include "backends/hip/runtime/mega_extra.h"
+#include "backends/hip/runtime/mega_util.h"
+#include "base/env.h"
+#include "core/memory/budget.h"
 
 namespace tona::gpu {
 

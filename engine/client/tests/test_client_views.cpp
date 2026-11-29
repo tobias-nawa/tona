@@ -6,9 +6,9 @@
 #include <set>
 
 #include "client/feed.h"
-#include "client/screen.h"
-#include "client/term.h"
-#include "tests/client_testkit.h"
+#include "client/tests/client_testkit.h"
+#include "client/views/screen.h"
+#include "client/views/term.h"
 
 using namespace tona::client;
 using namespace tona::test;

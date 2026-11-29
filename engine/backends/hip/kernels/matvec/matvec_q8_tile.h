@@ -8,8 +8,8 @@
 // 2026-11-13-pc-q6k-tile.md).
 #pragma once
 
-#include "gpu/matvec_q8_core.h"
-#include "gpu/matvec_q8_kquants.h"
+#include "backends/hip/kernels/matvec/matvec_q8_core.h"
+#include "backends/hip/kernels/matvec/matvec_q8_kquants.h"
 
 namespace tona::gpu {
 namespace {
@@ -33,7 +33,7 @@ __device__ __forceinline__ uint32_t tile_spread_hi(uint32_t x) {
 }
 
 // Sub-block (chunk of 32 weights) sub of the row in a tile of 8 rows with k weights each. Lane of the 8x8 fragment of
-// row r8, group q: ((r8 & 4) << 2) | ((r8 & 3) << 1) | ((q & 2) << 2) | (q & 1) (engine/model/quant_tile.cpp). The
+// row r8, group q: ((r8 & 4) << 2) | ((r8 & 3) << 1) | ((q & 2) << 2) | (q & 1) (engine/gguf/quant_tile.cpp). The
 // groups q = 0, 1 are adjacent entries, as are q = 2, 3 eight entries on. A tile word holds 8 weights as nibbles in
 // order; the even and odd ones are separated by masks and one v_perm interleaves them back, so x needs no permutation.
 __device__ __forceinline__ void decode_tile(const uint8_t* row, int k, int sub, Dec& o) {

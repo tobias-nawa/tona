@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-#include "backend/metal/device.h"
+#include "backends/metal/device.h"
 
 namespace tona::metal {
 

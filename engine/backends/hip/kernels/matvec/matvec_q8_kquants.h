@@ -2,7 +2,7 @@
 // a Dec. Part of matvec_dev.h; do not include on its own.
 #pragma once
 
-#include "gpu/matvec_q8_core.h"
+#include "backends/hip/kernels/matvec/matvec_q8_core.h"
 
 namespace tona::gpu {
 namespace {

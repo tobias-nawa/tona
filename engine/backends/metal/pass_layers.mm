@@ -1,10 +1,10 @@
-// Encoders of the layer parts for nb tokens: n-gram embedding, DeltaNet, QSA and MoE (engine/cpu/ref_qwen4exp.cpp, same
-// names)
+// Encoders of the layer parts for nb tokens: n-gram embedding, DeltaNet, QSA and MoE
+// (engine/models/qwen4exp/ref/ref_qwen4exp.cpp, same names)
 #include <cmath>
 
-#include "backend/metal/host_math.h"
-#include "backend/metal/kernels/params.h"
-#include "backend/metal/pass.h"
+#include "backends/metal/host_math.h"
+#include "backends/metal/kernels/params.h"
+#include "backends/metal/pass.h"
 
 namespace tona::metal {
 

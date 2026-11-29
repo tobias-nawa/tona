@@ -1,11 +1,11 @@
-#include "cpu/ref_qwen35moe.h"
+#include "models/qwen35moe/ref/ref_qwen35moe.h"
 
 #include <format>
 #include <numeric>
 #include <stdexcept>
 
-#include "cpu/ref_blocks.h"
-#include "cpu/ref_ops.h"
+#include "models/ref/ref_blocks.h"
+#include "models/ref/ref_ops.h"
 
 namespace tona::ref {
 

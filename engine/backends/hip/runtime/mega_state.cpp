@@ -2,11 +2,11 @@
 #include <chrono>
 #include <cstring>
 
-#include "backend/snap_layout.h"
-#include "backend/stall.h"
-#include "gpu/guarded_copy.h"
-#include "gpu/mega.h"
-#include "gpu/mega_util.h"
+#include "backends/hip/platform/guarded_copy.h"
+#include "backends/hip/runtime/mega.h"
+#include "backends/hip/runtime/mega_util.h"
+#include "base/stall.h"
+#include "core/memory/snap_layout.h"
 
 namespace tona::gpu {
 

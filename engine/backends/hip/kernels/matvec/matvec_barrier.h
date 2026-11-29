@@ -5,7 +5,7 @@
 
 #include <cstdint>
 
-#include "gpu/wait_clock.h"
+#include "backends/hip/kernels/wait_clock.h"
 
 namespace tona::gpu {
 namespace {

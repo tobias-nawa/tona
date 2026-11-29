@@ -1,8 +1,8 @@
-#include "client/server_view.h"
+#include "client/views/server_view.h"
 
 #include <algorithm>
 
-#include "client/term.h"
+#include "client/views/term.h"
 
 namespace tona::client {
 

@@ -3,7 +3,7 @@
 // prefill_layer.cpp (layers), prefill_mtp.cpp (MTP entries) and prefill_residual.cpp (the gated residual).
 #pragma once
 
-#include "gpu/arch/qwen4exp/prefill.h"
+#include "backends/hip/models/qwen4exp/prefill.h"
 
 namespace tona::gpu {
 

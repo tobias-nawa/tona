@@ -1,5 +1,5 @@
 // Formatting, ANSI drawing and terminal handling of tona.
-#include "client/term.h"
+#include "client/views/term.h"
 
 #ifdef _WIN32
 #include <windows.h>

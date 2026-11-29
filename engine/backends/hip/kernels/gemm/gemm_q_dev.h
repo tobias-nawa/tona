@@ -6,9 +6,9 @@
 
 #include <cstdlib>
 
-#include "backend/env.h"
-#include "gpu/gemm_deq_dev.h"
-#include "gpu/gemm_dev.h"
+#include "backends/hip/kernels/gemm/gemm_deq_dev.h"
+#include "backends/hip/kernels/gemm/gemm_dev.h"
+#include "base/env.h"
 
 namespace tona::gpu {
 

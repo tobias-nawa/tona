@@ -8,10 +8,10 @@
 #include <sstream>
 #include <string>
 
-#include "backend/env.h"
-#include "gpu/matvec_dev.h"
-#include "gpu/mega_util.h"
-#include "gpu/prefill_run.h"
+#include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "backends/hip/kernels/prefill_run.h"
+#include "backends/hip/runtime/mega_util.h"
+#include "base/env.h"
 
 namespace tona::gpu {
 

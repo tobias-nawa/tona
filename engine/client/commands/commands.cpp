@@ -1,12 +1,12 @@
-#include "client/commands.h"
+#include "client/commands/commands.h"
 
 #include <algorithm>
 #include <ostream>
 
-#include "client/commands_internal.h"
-#include "client/term.h"
-#include "client/text.h"
-#include "client/ui.h"
+#include "client/commands/commands_internal.h"
+#include "client/views/term.h"
+#include "client/views/text.h"
+#include "client/views/ui.h"
 #include "third_party/httplib.h"
 
 namespace tona::client {

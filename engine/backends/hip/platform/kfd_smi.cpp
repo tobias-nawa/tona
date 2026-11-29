@@ -1,4 +1,4 @@
-#include "gpu/kfd_smi.h"
+#include "backends/hip/platform/kfd_smi.h"
 
 #include <fcntl.h>
 #include <poll.h>
@@ -13,8 +13,8 @@
 #include <ctime>
 #include <thread>
 
-#include "backend/env.h"
-#include "gpu/trace_path.h"
+#include "backends/hip/platform/trace_path.h"
+#include "base/env.h"
 
 namespace tona::gpu::smi {
 

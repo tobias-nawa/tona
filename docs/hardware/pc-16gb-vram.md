@@ -55,7 +55,7 @@ experts as slots; the CPU computes missing experts with AVX-512; PCIe 5.0 x16 mo
 
 **Status: emulated on the reference** with `systemd-run -p MemoryMax=` / `TONA_RAM_GB`; measured.
 
-- Usable RAM next to desktop and agents is about 26 to 29 GB. `engine/backend/budget.h` pins all experts if they fit; with
+- Usable RAM next to desktop and agents is about 26 to 29 GB. `engine/core/memory/budget.h` pins all experts if they fit; with
   a usage profile and at least 70 % fitting it pins the most used (`TONA_TIERS`, on by default: 26 GB class +40 to +100 %
   decode, +70 to +90 % prefill, 2026-11-15-expert-tiers); below 70 % nothing is pinned (pins and page cache displace each
   other). The 26 GB figures below predate this.

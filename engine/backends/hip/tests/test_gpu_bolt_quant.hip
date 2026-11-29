@@ -17,14 +17,14 @@
 #include <string>
 #include <vector>
 
-#include "backend/env.h"
-#include "cpu/experts.h"
-#include "gpu/gemm.h"
-#include "gpu/matvec_dev.h"
-#include "gpu/probe/probe_kernels.h"
+#include "backends/hip/kernels/gemm/gemm.h"
+#include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "backends/hip/probe/probe_kernels.h"
+#include "base/env.h"
+#include "cpu/experts/experts.h"
+#include "gguf/gguf.h"
+#include "gguf/quant.h"
 #include "mega_rig.h"
-#include "model/gguf.h"
-#include "model/quant.h"
 
 namespace {
 

@@ -7,8 +7,8 @@
 #include <cstdint>
 #include <string_view>
 
-#include "backend/budget.h"
-#include "backend/env.h"
+#include "base/env.h"
+#include "core/memory/budget.h"
 
 namespace tona::backend {
 

@@ -7,7 +7,7 @@
 
 #include <cstdint>
 
-#include "backend/rope_yarn.h"
+#include "models/rope_yarn.h"
 
 namespace tona::gpu::ops {
 

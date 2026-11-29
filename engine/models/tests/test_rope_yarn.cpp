@@ -5,8 +5,8 @@
 #include <fstream>
 #include <vector>
 
-#include "backend/rope_yarn.h"
-#include "tests/test_support.h"
+#include "models/rope_yarn.h"
+#include "testing/test_support.h"
 
 namespace {
 

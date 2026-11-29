@@ -1,7 +1,7 @@
 // Test-only profile of the Mamba-2 steps (probe_kernels.h).
-#include "gpu/mega_op_mamba.h"
-#include "gpu/probe/probe_kernels.h"
-#include "gpu/probe/probe_set.h"
+#include "backends/hip/models/nemotron_h/mega_op_mamba.h"
+#include "backends/hip/probe/probe_kernels.h"
+#include "backends/hip/probe/probe_set.h"
 
 namespace tona::gpu::probe {
 namespace {

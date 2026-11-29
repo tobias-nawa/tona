@@ -10,7 +10,7 @@
 #include <algorithm>
 #include <cstdint>
 
-#include "gpu/matvec_tables.h"
+#include "backends/hip/kernels/matvec/matvec_tables.h"
 
 namespace tona::gpu {
 namespace {

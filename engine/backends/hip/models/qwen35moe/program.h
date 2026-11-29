@@ -7,8 +7,8 @@
 
 #include <vector>
 
-#include "gpu/arch_program.h"
-#include "gpu/mega_build.h"
+#include "backends/hip/runtime/arch_program.h"
+#include "backends/hip/runtime/mega_build.h"
 
 namespace tona::gpu {
 

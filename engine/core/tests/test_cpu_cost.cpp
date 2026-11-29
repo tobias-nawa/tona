@@ -2,8 +2,8 @@
 // one, comes back when the load ends and does not flap in between.
 #include <vector>
 
-#include "backend/cpu_cost.h"
-#include "tests/test_support.h"
+#include "core/experts/cpu_cost.h"
+#include "testing/test_support.h"
 
 namespace {
 

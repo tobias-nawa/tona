@@ -6,9 +6,9 @@
 #include <cmath>
 #include <cstdint>
 
-#include "gpu/lilicorr_gpu.h"
-#include "gpu/matvec_dev.h"
-#include "gpu/mega_dev.h"
+#include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "backends/hip/kernels/mega_dev.h"
+#include "backends/hip/models/nemotron_h/lilicorr_gpu.h"
 
 namespace tona::gpu::lc {
 

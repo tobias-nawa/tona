@@ -7,7 +7,7 @@
 #include <string_view>
 #include <vector>
 
-#include "model/gguf.h"
+#include "gguf/gguf.h"
 
 namespace tona {
 

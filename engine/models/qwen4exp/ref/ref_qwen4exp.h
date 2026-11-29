@@ -5,8 +5,8 @@
 #include <cstdint>
 #include <vector>
 
-#include "cpu/ref.h"
-#include "model/qwen4exp.h"
+#include "models/qwen4exp/qwen4exp.h"
+#include "models/ref/ref.h"
 
 namespace tona::ref {
 

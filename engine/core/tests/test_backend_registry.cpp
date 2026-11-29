@@ -5,8 +5,8 @@
 #include <stdexcept>
 #include <string>
 
-#include "backend/registry.h"
-#include "tests/test_support.h"
+#include "core/registry.h"
+#include "testing/test_support.h"
 
 namespace reg = tona::backend::registry;
 using tona::ArchId;

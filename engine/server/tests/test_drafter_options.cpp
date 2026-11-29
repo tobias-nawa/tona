@@ -2,9 +2,9 @@
 // no architecture.
 #include <string>
 
-#include "model/arch.h"
+#include "models/arch.h"
 #include "server/drafter_options.h"
-#include "tests/test_support.h"
+#include "testing/test_support.h"
 
 using tona::DrafterSupport;
 using tona::server::drafter_error;

@@ -1,6 +1,6 @@
 // backend/runtime_env.h: when does the process restart itself, and with which variables?
-#include "backend/runtime_env.h"
-#include "tests/test_support.h"
+#include "base/runtime_env.h"
+#include "testing/test_support.h"
 
 static void test_restart_plan() {
     using tona::runtime_env::plan;

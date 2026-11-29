@@ -12,19 +12,19 @@
 #include <utility>
 #include <vector>
 
-#include "backend/backend.h"
-#include "backend/expert_layout.h"
-#include "backend/mtp_track.h"
-#include "backend/mtp_vocab.h"
-#include "cpu/lilicorr.h"
-#include "gpu/kernel_set.h"
-#include "gpu/mega_elastic.h"
-#include "gpu/mega_mtp_dyn.h"
-#include "gpu/mega_pinned.h"
-#include "gpu/mega_prefill_types.h"
-#include "gpu/mega_types.h"
-#include "model/gguf.h"
-#include "model/qwen4exp.h"
+#include "backends/hip/models/qwen4exp/mega_mtp_dyn.h"
+#include "backends/hip/runtime/kernel_set.h"
+#include "backends/hip/runtime/mega_elastic.h"
+#include "backends/hip/runtime/mega_pinned.h"
+#include "backends/hip/runtime/mega_prefill_types.h"
+#include "backends/hip/runtime/mega_types.h"
+#include "core/backend.h"
+#include "core/experts/expert_layout.h"
+#include "core/spec/mtp_track.h"
+#include "gguf/gguf.h"
+#include "models/nemotron_h/ref/lilicorr.h"
+#include "models/qwen4exp/mtp_vocab.h"
+#include "models/qwen4exp/qwen4exp.h"
 
 namespace tona::gpu {
 

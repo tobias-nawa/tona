@@ -3,7 +3,7 @@
 // include elsewhere.
 #pragma once
 
-#include "gpu/mega_op_common.h"
+#include "backends/hip/kernels/ops/mega_op_common.h"
 
 namespace tona::gpu {
 namespace {

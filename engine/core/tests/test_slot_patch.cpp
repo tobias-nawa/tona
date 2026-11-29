@@ -3,8 +3,8 @@
 #include <cstdint>
 #include <vector>
 
-#include "backend/slot_patch.h"
-#include "tests/test_support.h"
+#include "core/memory/slot_patch.h"
+#include "testing/test_support.h"
 
 namespace {
 

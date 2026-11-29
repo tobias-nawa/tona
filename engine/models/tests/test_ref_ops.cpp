@@ -3,8 +3,8 @@
 #include <cmath>
 #include <vector>
 
-#include "cpu/ref_ops.h"
-#include "tests/test_support.h"
+#include "models/ref/ref_ops.h"
+#include "testing/test_support.h"
 
 namespace ref = tona::ref;
 

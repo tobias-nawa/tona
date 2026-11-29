@@ -1,11 +1,11 @@
 // Separate megakernel translation unit for Bolt's DFlash / LiLiCorr drafter (NemotronHDraftProfile).
 // Isolated from arch/nemotron_h/kernel.hip so k_mega<NemotronHProfile> compiles with identical ISA and VGPR budget.
-#include "gpu/arch/nemotron_h/draft_kernel.h"
-#include "gpu/matvec_dev.h"
-#include "gpu/mega_dev.h"
-#include "gpu/mega_kernel.h"
-#include "gpu/mega_op_draft_ext.h"
-#include "gpu/mega_util.h"
+#include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "backends/hip/kernels/mega_dev.h"
+#include "backends/hip/kernels/mega_kernel.h"
+#include "backends/hip/models/nemotron_h/draft_kernel.h"
+#include "backends/hip/models/qwen4exp/mega_op_draft_ext.h"
+#include "backends/hip/runtime/mega_util.h"
 
 static_assert(!TONA_MATVEC_STAGED, "row_staged needs an LDS buffer, k_mega passes none");
 

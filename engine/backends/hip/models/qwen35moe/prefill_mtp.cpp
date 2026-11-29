@@ -4,12 +4,12 @@
 #include <algorithm>
 #include <climits>
 
-#include "backend/omp_guard.h"
-#include "gpu/arch/qwen35moe/prefill_step.h"
-#include "gpu/matvec_dev.h"
-#include "gpu/mega_util.h"
-#include "gpu/prefill_res.h"
-#include "model/quant.h"
+#include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "backends/hip/kernels/prefill_res.h"
+#include "backends/hip/models/qwen35moe/prefill_step.h"
+#include "backends/hip/runtime/mega_util.h"
+#include "base/omp_guard.h"
+#include "gguf/quant.h"
 
 namespace tona::gpu {
 

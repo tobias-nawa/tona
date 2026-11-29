@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "server/checkpoint_file.h"
-#include "tests/test_support.h"
+#include "testing/test_support.h"
 
 using tona::backend::HostSnap;
 using namespace tona::server;

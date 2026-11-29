@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <stdexcept>
 
-#include "model/quant_tables.h"
+#include "gguf/quant_tables.h"
 
 namespace tona::gpu {
 namespace {

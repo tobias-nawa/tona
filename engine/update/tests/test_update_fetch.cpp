@@ -1,10 +1,10 @@
 // Download limits of the updater against a local server: size, truncation, redirects, schemes, certificates, timeouts.
 #include <string>
 
-#include "tests/test_support.h"
-#include "tests/update_testkit.h"
-#include "tests/update_testtls.h"
+#include "testing/test_support.h"
 #include "update/fetch.h"
+#include "update/tests/update_testkit.h"
+#include "update/tests/update_testtls.h"
 
 using namespace tona::test;
 namespace {

@@ -1,8 +1,8 @@
-// The MTP head of a slot (engine/gpu/mega_mtp.cpp, same semantics): entry p takes the embedding of token p and the
-// target's h at p - 1 and proposes token p + 1. fill catches the entries up to pos - 1 (KV only) and, with next,
-// computes the entry at pos; step chains one entry behind the last with the head's own h. The target's h is known only
-// for the rows of its last pass and the saved row at hlast_pos; other entries are computed with h = 0 and counted as
-// stale.
+// The MTP head of a slot (engine/backends/hip/models/qwen4exp/mega_mtp.cpp, same semantics): entry p takes the
+// embedding of token p and the target's h at p - 1 and proposes token p + 1. fill catches the entries up to pos - 1 (KV
+// only) and, with next, computes the entry at pos; step chains one entry behind the last with the head's own h. The
+// target's h is known only for the rows of its last pass and the saved row at hlast_pos; other entries are computed
+// with h = 0 and counted as stale.
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
@@ -10,8 +10,8 @@
 #include <stdexcept>
 #include <vector>
 
-#include "backend/metal/runner.h"
-#include "model/quant.h"
+#include "backends/metal/runner.h"
+#include "gguf/quant.h"
 
 namespace tona::metal {
 

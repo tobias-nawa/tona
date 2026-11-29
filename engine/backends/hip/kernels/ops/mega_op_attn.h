@@ -2,8 +2,8 @@
 // Part of the kernel translation unit (arch/<name>/kernel.hip, no -fgpu-rdc); do not include elsewhere.
 #pragma once
 
-#include "gpu/mega_op_common.h"
-#include "gpu/mega_op_qsa.h"
+#include "backends/hip/kernels/ops/mega_op_common.h"
+#include "backends/hip/models/qwen4exp/mega_op_qsa.h"
 
 namespace tona::gpu {
 namespace {

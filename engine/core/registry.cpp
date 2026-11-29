@@ -1,4 +1,4 @@
-#include "backend/registry.h"
+#include "core/registry.h"
 
 #include <format>
 #include <stdexcept>
@@ -33,7 +33,7 @@ size_t order_of(const Entry& e) {
     const auto& o = auto_order();
     for (size_t i = 0; i < o.size(); ++i)
         if (o[i] == e.name) return i;
-    throw std::logic_error("backend " + e.name + " is missing from the auto order (engine/backend/auto_order.txt)");
+    throw std::logic_error("backend " + e.name + " is missing from the auto order (engine/backends/auto_order.txt)");
 }
 
 // a ranks before b for arch: the better tier first, then the auto order

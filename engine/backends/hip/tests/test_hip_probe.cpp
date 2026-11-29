@@ -3,8 +3,8 @@
 #include <fstream>
 #include <string>
 
-#include "gpu/device_probe.h"
-#include "tests/test_support.h"
+#include "backends/hip/platform/device_probe.h"
+#include "testing/test_support.h"
 
 using namespace tona::gpu;
 

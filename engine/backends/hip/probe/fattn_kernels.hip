@@ -1,8 +1,8 @@
 // Test-only profiles of the full-attention steps and of the QSA attention (probe_kernels.h).
-#include "gpu/mega_op_attn.h"
-#include "gpu/mega_op_fattn.h"
-#include "gpu/probe/probe_kernels.h"
-#include "gpu/probe/probe_set.h"
+#include "backends/hip/kernels/ops/mega_op_attn.h"
+#include "backends/hip/kernels/ops/mega_op_fattn.h"
+#include "backends/hip/probe/probe_kernels.h"
+#include "backends/hip/probe/probe_set.h"
 
 namespace tona::gpu::probe {
 namespace {

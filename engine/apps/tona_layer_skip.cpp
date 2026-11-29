@@ -23,13 +23,13 @@
 #include <string>
 #include <vector>
 
-#include "cpu/ref.h"
-#include "cpu/ref_helper.h"
-#include "model/model_registry.h"
-#include "model/quant.h"
-#include "model/tokenizer.h"
+#include "base/tona_args.h"
+#include "gguf/quant.h"
+#include "gguf/tokenizer.h"
+#include "models/model_registry.h"
+#include "models/ref/ref.h"
+#include "models/ref/ref_helper.h"
 #include "server/sampling.h"
-#include "tona_args.h"
 
 namespace {
 

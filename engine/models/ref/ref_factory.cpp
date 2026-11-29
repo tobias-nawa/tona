@@ -1,9 +1,9 @@
 #include <stdexcept>
 
-#include "cpu/ref.h"
-#include "cpu/ref_nemotron_h.h"
-#include "cpu/ref_qwen35moe.h"
-#include "cpu/ref_qwen4exp.h"
+#include "models/nemotron_h/ref/ref_nemotron_h.h"
+#include "models/qwen35moe/ref/ref_qwen35moe.h"
+#include "models/qwen4exp/ref/ref_qwen4exp.h"
+#include "models/ref/ref.h"
 
 namespace tona::ref {
 

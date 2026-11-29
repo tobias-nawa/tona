@@ -6,8 +6,8 @@
 #include <cstdint>
 #include <iterator>
 
-#include "model/unicode_case_tables.h"
-#include "model/unicode_tables.h"
+#include "gguf/unicode_case_tables.h"
+#include "gguf/unicode_tables.h"
 
 namespace tona::unicode {
 

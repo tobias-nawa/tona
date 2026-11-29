@@ -3,8 +3,8 @@
 // Part of matvec_dev.h; do not include on its own.
 #pragma once
 
-#include "gpu/matvec_dot_sub.h"
-#include "gpu/matvec_tables.h"
+#include "backends/hip/kernels/matvec/matvec_dot_sub.h"
+#include "backends/hip/kernels/matvec/matvec_tables.h"
 
 namespace tona::gpu {
 namespace {

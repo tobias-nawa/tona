@@ -6,10 +6,10 @@
 #include <sstream>
 #include <string>
 
-#include "client/text.h"
-#include "client/ui.h"
-#include "client/view.h"
-#include "tests/test_support.h"
+#include "client/views/text.h"
+#include "client/views/ui.h"
+#include "client/views/view.h"
+#include "testing/test_support.h"
 
 namespace tona::test {
 

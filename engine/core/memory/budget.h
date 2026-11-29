@@ -10,11 +10,11 @@
 #include <cstring>
 #include <string>
 
-#include "backend/env.h"
+#include "base/env.h"
 #if defined(__APPLE__)
-#include "backend/mem_macos.h"
+#include "base/mem_macos.h"
 #elif defined(_WIN32)
-#include "backend/mem_win32.h"
+#include "base/mem_win32.h"
 #endif
 
 namespace tona::backend {

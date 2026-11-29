@@ -1,12 +1,12 @@
-#include "client/ui.h"
+#include "client/views/ui.h"
 
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <set>
 
-#include "client/term.h"
-#include "client/text.h"
+#include "client/views/term.h"
+#include "client/views/text.h"
 
 namespace tona::client {
 

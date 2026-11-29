@@ -4,11 +4,11 @@
 
 #include <algorithm>
 
-#include "gpu/matvec_q8_core.h"
-#include "gpu/matvec_q8_iq.h"
-#include "gpu/matvec_q8_kquants.h"
-#include "gpu/matvec_q8_nvfp4.h"
-#include "gpu/matvec_q8_tile.h"
+#include "backends/hip/kernels/matvec/matvec_q8_core.h"
+#include "backends/hip/kernels/matvec/matvec_q8_iq.h"
+#include "backends/hip/kernels/matvec/matvec_q8_kquants.h"
+#include "backends/hip/kernels/matvec/matvec_q8_nvfp4.h"
+#include "backends/hip/kernels/matvec/matvec_q8_tile.h"
 
 namespace tona::gpu {
 namespace {

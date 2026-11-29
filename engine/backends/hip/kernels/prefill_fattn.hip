@@ -1,9 +1,9 @@
 // Prefill attention over the whole prefix on WMMA (prefill_fattn.h): the tile of the decode step (fattn_tile.h) with
 // rows = tokens x heads of one KV head and a causal mask per row.
-#include "backend/env.h"
-#include "gpu/fattn_tile.h"
-#include "gpu/fattn_wave.h"
-#include "gpu/prefill_fattn.h"
+#include "backends/hip/kernels/fattn_tile.h"
+#include "backends/hip/kernels/fattn_wave.h"
+#include "backends/hip/kernels/prefill_fattn.h"
+#include "base/env.h"
 
 namespace tona::gpu {
 

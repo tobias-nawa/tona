@@ -7,17 +7,17 @@
 #include <string>
 #include <string_view>
 
-#include "backend/env.h"
-#include "backend/host_trace.h"
-#include "backend/nan_guard.h"
-#include "gpu/evict_counter.h"
-#include "gpu/matvec_dev.h"
-#include "gpu/mega.h"
-#include "gpu/mega_kernels.h"
-#include "gpu/mega_ops.h"
-#include "gpu/mega_util.h"
-#include "model/progress.h"
-#include "model/quant_iq4.h"
+#include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "backends/hip/kernels/mega_kernels.h"
+#include "backends/hip/kernels/mega_ops.h"
+#include "backends/hip/runtime/evict_counter.h"
+#include "backends/hip/runtime/mega.h"
+#include "backends/hip/runtime/mega_util.h"
+#include "base/env.h"
+#include "base/nan_guard.h"
+#include "base/progress.h"
+#include "core/host_trace.h"
+#include "gguf/quant_iq4.h"
 
 namespace tona::gpu {
 

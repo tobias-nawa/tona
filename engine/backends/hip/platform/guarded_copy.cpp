@@ -1,4 +1,4 @@
-#include "gpu/guarded_copy.h"
+#include "backends/hip/platform/guarded_copy.h"
 
 #include <unistd.h>
 
@@ -13,10 +13,10 @@
 #include <thread>
 #include <vector>
 
-#include "backend/env.h"
-#include "backend/stall.h"
-#include "gpu/alloc_trace.h"
-#include "gpu/mega_util.h"
+#include "backends/hip/runtime/alloc_trace.h"
+#include "backends/hip/runtime/mega_util.h"
+#include "base/env.h"
+#include "base/stall.h"
 
 namespace tona::gpu {
 

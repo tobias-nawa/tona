@@ -1,5 +1,5 @@
 // HIP VMM wrapper for chunked VRAM KV and indexer pools (gpu/kv_vmm.h).
-#include "gpu/kv_vmm.h"
+#include "backends/hip/runtime/kv_vmm.h"
 
 #include <algorithm>
 #include <array>
@@ -7,7 +7,7 @@
 #include <format>
 #include <stdexcept>
 
-#include "backend/env.h"
+#include "base/env.h"
 
 namespace tona::gpu {
 

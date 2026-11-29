@@ -1,6 +1,6 @@
 // Prefill residual step of the plain residual stream (prefill_res.h).
-#include "gpu/prefill_dev.h"
-#include "gpu/prefill_res.h"
+#include "backends/hip/kernels/prefill_dev.h"
+#include "backends/hip/kernels/prefill_res.h"
 
 namespace tona::gpu {
 

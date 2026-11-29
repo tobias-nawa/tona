@@ -5,7 +5,7 @@
 
 #include <cstdint>
 
-#include "model/qwen4exp.h"
+#include "models/qwen4exp/qwen4exp.h"
 
 namespace tona::ple {
 

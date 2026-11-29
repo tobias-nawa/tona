@@ -17,12 +17,12 @@
 #include <fstream>
 #include <thread>
 
-#include "backend/builtin.h"
-#include "backend/env.h"
-#include "backend/registry.h"
-#include "backend/runtime_env.h"
-#include "model/model_registry.h"
-#include "model/progress.h"
+#include "backends/builtin.h"
+#include "base/env.h"
+#include "base/progress.h"
+#include "base/runtime_env.h"
+#include "core/registry.h"
+#include "models/model_registry.h"
 #include "server/drafter_factory.h"
 #include "server/drafter_options.h"
 #include "server/http_util.h"

@@ -1,6 +1,6 @@
 // Group decoders of the GGUF weight types, shared by the Metal backend and the benchmarks in bench/mac. Each dec()
-// decodes group g (8 consecutive weights) of a row starting at p, following engine/model/quant.cpp. The IQ tables
-// come first: engine/model/quant_tables.h converted to MSL (shaders.mm).
+// decodes group g (8 consecutive weights) of a row starting at p, following engine/gguf/quant.cpp. The IQ tables
+// come first: engine/gguf/quant_tables.h converted to MSL (shaders.mm).
 
 static inline float h2f(device const uchar* p) { return float(*(device const half*)p); }
 static inline uint rd32(device const uchar* p) {

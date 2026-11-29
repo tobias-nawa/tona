@@ -15,7 +15,7 @@ out=${FUZZ_OUT:-work/fuzz}
 wanted=("$@")
 status=0
 
-# fuzz TARGET SOURCE...: builds engine/tests/fuzz/fuzz_<target>.cpp with the given engine sources and runs it
+# fuzz TARGET SOURCE...: builds engine/testing/fuzz/fuzz_<target>.cpp with the given engine sources and runs it
 fuzz() {
     local target=$1
     shift
@@ -23,13 +23,13 @@ fuzz() {
     local dir=$out/$target
     mkdir -p "$dir/corpus" "$dir/findings"
     "$CXX" -std=c++23 -O1 -g -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=undefined -Iengine \
-        "engine/tests/fuzz/fuzz_$target.cpp" "$@" -o "$dir/fuzz"
-    cp -n "engine/tests/fuzz/seeds/$target"/* "$dir/corpus/" 2>/dev/null || true
+        "engine/testing/fuzz/fuzz_$target.cpp" "$@" -o "$dir/fuzz"
+    cp -n "engine/testing/fuzz/seeds/$target"/* "$dir/corpus/" 2>/dev/null || true
     "$dir/fuzz" -max_total_time="$secs" -max_len=8192 -timeout=10 -rss_limit_mb=4096 \
         -artifact_prefix="$dir/findings/" -print_final_stats=1 "$dir/corpus" || status=1
 }
 
 fuzz api engine/server/{api,api_anthropic,api_openai,chat,chat_format,chat_qwen3_render,chat_qwen3_parser,chat_nemotron_render}.cpp
-fuzz gguf engine/model/{gguf,quant,quant_tile}.cpp
+fuzz gguf engine/models/{gguf,quant,quant_tile}.cpp
 fuzz minisig engine/update/{crypto,minisig,manifest,url}.cpp -lcrypto
 exit "$status"

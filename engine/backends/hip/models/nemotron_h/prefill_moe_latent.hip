@@ -1,7 +1,7 @@
 // Prefill kernels of the latent MoE (prefill_moe_latent.h).
-#include "gpu/prefill_dev.h"
-#include "gpu/prefill_moe_latent.h"
-#include "gpu/prefill_split.h"
+#include "backends/hip/kernels/prefill_dev.h"
+#include "backends/hip/kernels/prefill_split.h"
+#include "backends/hip/models/nemotron_h/prefill_moe_latent.h"
 
 namespace tona::gpu {
 

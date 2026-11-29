@@ -3,8 +3,8 @@
 #include <format>
 #include <stdexcept>
 
-#include "backend/budget.h"
-#include "backend/priority.h"
+#include "core/memory/budget.h"
+#include "core/memory/priority.h"
 #include "server/generator.h"
 
 namespace tona::server {

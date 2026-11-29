@@ -2,11 +2,11 @@
 // Part of the kernel translation unit (arch/<name>/kernel.hip, no -fgpu-rdc); do not include elsewhere.
 #pragma once
 
-#include "gpu/lds_sync.h"
-#include "gpu/matvec_dev.h"
-#include "gpu/mega_dev.h"
-#include "gpu/mega_ops.h"
-#include "gpu/mega_types.h"
+#include "backends/hip/kernels/lds_sync.h"
+#include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "backends/hip/kernels/mega_dev.h"
+#include "backends/hip/kernels/mega_ops.h"
+#include "backends/hip/runtime/mega_types.h"
 
 namespace tona::gpu {
 namespace {

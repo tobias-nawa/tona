@@ -1,4 +1,4 @@
-#include "gpu/pcie_link.h"
+#include "backends/hip/platform/pcie_link.h"
 
 #include <algorithm>
 #include <charconv>
@@ -6,7 +6,7 @@
 #include <fstream>
 #include <system_error>
 
-#include "backend/env.h"
+#include "base/env.h"
 
 namespace tona::gpu {
 

@@ -1,6 +1,6 @@
 // The sigmoid routing step as a kernel of its own (route_sig_step.h).
-#include "gpu/mega_op_route_sig.h"
-#include "gpu/probe/route_sig_step.h"
+#include "backends/hip/models/nemotron_h/mega_op_route_sig.h"
+#include "backends/hip/probe/route_sig_step.h"
 
 namespace tona::gpu::probe {
 namespace {

@@ -3,9 +3,9 @@
 // idle, so it must never be called while k_mega runs or waits for the CPU.
 #include <cstdio>
 
-#include "backend/env.h"
-#include "gpu/mega.h"
-#include "gpu/mega_util.h"
+#include "backends/hip/runtime/mega.h"
+#include "backends/hip/runtime/mega_util.h"
+#include "base/env.h"
 
 namespace tona::gpu {
 

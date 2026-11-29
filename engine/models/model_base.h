@@ -7,10 +7,10 @@
 #include <stdexcept>
 #include <string>
 
-#include "model/arch.h"
-#include "model/blocks.h"
-#include "model/gguf.h"
-#include "model/hasher.h"
+#include "gguf/gguf.h"
+#include "gguf/hasher.h"
+#include "models/arch.h"
+#include "models/blocks.h"
 
 namespace tona {
 

@@ -20,7 +20,7 @@
 //   --dflash DRAFTER.gguf [--draft N]: speculation with the DFlash2 drafter on the GPU, N draft tokens per pass
 //     (at most 7), greedy; reports acceptance and tokens per pass. See tona_gpu_gen_spec.cpp for TONA_DFLASH_*.
 // stdout carries the generated text only (scripts/golden.sh compares it byte for byte); logs go to stderr.
-#include "tona_gpu_gen.h"
+#include "tona_hip_gen.h"
 
 #include <cstdlib>
 #include <cstring>
@@ -29,10 +29,10 @@
 #include <fstream>
 #include <stdexcept>
 
-#include "backend/env.h"
-#include "backend/runtime_env.h"
-#include "tona_args.h"
-#include "tools/tona_prompt_list.h"
+#include "backends/hip/tools/tona_prompt_list.h"
+#include "base/env.h"
+#include "base/runtime_env.h"
+#include "base/tona_args.h"
 
 namespace tona::gen {
 

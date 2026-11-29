@@ -6,8 +6,8 @@
 #include <set>
 #include <string>
 
-#include "backend/backend.h"
-#include "backend/options.h"
+#include "core/backend.h"
+#include "core/options.h"
 
 namespace tona {
 class Qwen4ExpModel;

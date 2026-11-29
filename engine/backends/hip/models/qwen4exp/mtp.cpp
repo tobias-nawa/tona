@@ -5,13 +5,13 @@
 #include <algorithm>
 #include <string_view>
 
-#include "backend/env.h"
-#include "backend/mtp_vocab.h"
-#include "backend/omp_guard.h"
-#include "gpu/arch/qwen4exp/program.h"
-#include "gpu/matvec_dev.h"
-#include "gpu/mega_ops.h"
-#include "gpu/mega_util.h"
+#include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "backends/hip/kernels/mega_ops.h"
+#include "backends/hip/models/qwen4exp/program.h"
+#include "backends/hip/runtime/mega_util.h"
+#include "base/env.h"
+#include "base/omp_guard.h"
+#include "models/qwen4exp/mtp_vocab.h"
 
 namespace tona::gpu {
 

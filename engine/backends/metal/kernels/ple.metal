@@ -1,5 +1,5 @@
 // n-gram embedding (PLE) of nb consecutive tokens after the lookup and the key/value mat-vecs, as
-// engine/cpu/ref_qwen4exp.cpp Qwen4ExpOracle::ple_gated and Qwen4ExpOracle::ple. Needs ops.metal.
+// engine/models/qwen4exp/ref/ref_qwen4exp.cpp Qwen4ExpOracle::ple_gated and Qwen4ExpOracle::ple. Needs ops.metal.
 
 // Per stream c: gate = sigmoid(sgn(s) sqrt(max(|s|, 1e-6))) with s = norm(key_c) . norm(R_c) / sqrt(d);
 // gated = val * gate; normed = norm(gated) * w_conv; causal depthwise conv with dilation over the ring;

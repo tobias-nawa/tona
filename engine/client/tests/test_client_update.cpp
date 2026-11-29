@@ -2,9 +2,9 @@
 // takes the state and returns the message. What the pages show about an update is tested in test_client_views.cpp.
 #include <string>
 
-#include "client/term.h"
-#include "tests/test_support.h"
-#include "tests/update_testkit.h"
+#include "client/views/term.h"
+#include "testing/test_support.h"
+#include "update/tests/update_testkit.h"
 #include "update/updater.h"
 
 using namespace tona::test;

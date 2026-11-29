@@ -1,6 +1,6 @@
 """Sizes of the mini model and the key-value overrides they imply.
 
-Every value is bound by a fixed assumption of the kernels (engine/model/qwen4exp.cpp, engine/gpu/mega_init.cpp);
+Every value is bound by a fixed assumption of the kernels (engine/models/qwen4exp/qwen4exp.cpp, engine/backends/hip/runtime/mega_init.cpp);
 the reasons are in docs/contribute/testing.md.
 """
 

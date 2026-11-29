@@ -3,9 +3,9 @@
 #include <functional>
 #include <string>
 
-#include "tests/test_support.h"
-#include "tests/update_testkit.h"
+#include "testing/test_support.h"
 #include "update/manifest.h"
+#include "update/tests/update_testkit.h"
 
 using namespace tona::test;
 namespace {

@@ -1,7 +1,7 @@
-#include "gpu/arch/nemotron_h/state.h"
+#include "backends/hip/models/nemotron_h/state.h"
 
-#include "gpu/mega.h"
-#include "gpu/prefill_mamba.h"
+#include "backends/hip/models/nemotron_h/prefill_mamba.h"
+#include "backends/hip/runtime/mega.h"
 
 namespace tona::gpu {
 

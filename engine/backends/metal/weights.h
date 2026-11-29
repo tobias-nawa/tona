@@ -7,9 +7,9 @@
 #include <string>
 #include <vector>
 
-#include "backend/metal/arena.h"
-#include "backend/metal/device.h"
-#include "model/qwen4exp.h"
+#include "backends/metal/arena.h"
+#include "backends/metal/device.h"
+#include "models/qwen4exp/qwen4exp.h"
 
 namespace tona::metal {
 

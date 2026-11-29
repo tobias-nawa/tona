@@ -19,10 +19,10 @@
 #include <string>
 #include <vector>
 
-#include "backend/builtin.h"
-#include "backend/registry.h"
-#include "model/model_registry.h"
-#include "model/qwen4exp.h"
+#include "backends/builtin.h"
+#include "core/registry.h"
+#include "models/model_registry.h"
+#include "models/qwen4exp/qwen4exp.h"
 
 namespace {
 

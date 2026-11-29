@@ -8,8 +8,8 @@
 #include <cstdint>
 #include <vector>
 
-#include "gpu/mega_build.h"
-#include "model/nemotron_h_moe.h"
+#include "backends/hip/runtime/mega_build.h"
+#include "models/nemotron_h/nemotron_h_moe.h"
 
 namespace tona::gpu {
 

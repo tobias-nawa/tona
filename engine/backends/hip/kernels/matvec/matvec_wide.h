@@ -8,12 +8,12 @@
 // Part of matvec_dev.h; do not include on its own.
 #pragma once
 
-#include "gpu/matvec_q8_core.h"
-#include "gpu/matvec_q8_iq.h"
-#include "gpu/matvec_q8_kquants.h"
-#include "gpu/matvec_q8_nvfp4.h"
-#include "gpu/matvec_q8_tile.h"
-#include "gpu/matvec_task.h"
+#include "backends/hip/kernels/matvec/matvec_q8_core.h"
+#include "backends/hip/kernels/matvec/matvec_q8_iq.h"
+#include "backends/hip/kernels/matvec/matvec_q8_kquants.h"
+#include "backends/hip/kernels/matvec/matvec_q8_nvfp4.h"
+#include "backends/hip/kernels/matvec/matvec_q8_tile.h"
+#include "backends/hip/kernels/matvec/matvec_task.h"
 
 namespace tona::gpu {
 namespace {

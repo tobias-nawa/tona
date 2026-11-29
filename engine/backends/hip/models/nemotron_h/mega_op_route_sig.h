@@ -6,9 +6,9 @@
 // Part of the kernel translation unit (arch/<name>/kernel.hip, no -fgpu-rdc).
 #pragma once
 
-#include "backend/route_policy.h"
-#include "gpu/mega_op_moe.h"
-#include "gpu/route_sig_dev.h"
+#include "backends/hip/kernels/ops/mega_op_moe.h"
+#include "backends/hip/models/nemotron_h/route_sig_dev.h"
+#include "models/nemotron_h/route_policy.h"
 
 namespace tona::gpu {
 namespace {

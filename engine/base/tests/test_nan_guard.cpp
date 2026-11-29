@@ -8,9 +8,9 @@
 #include <random>
 #include <vector>
 
-#include "backend/nan_guard.h"
+#include "base/nan_guard.h"
 #include "server/sampling.h"
-#include "tests/test_support.h"
+#include "testing/test_support.h"
 
 using tona::server::Dist;
 using tona::server::Sampling;

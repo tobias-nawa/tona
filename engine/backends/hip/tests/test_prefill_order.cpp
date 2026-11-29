@@ -2,8 +2,8 @@
 // The Bolt and Ornith prefill write the norm of the next layer's input into one buffer shared by all chunks; in the
 // layer-by-layer order that norm belongs to another chunk at every step but the ones that follow their own chunk's
 // previous layer (a missing remake gave KL 11.5 against the chunk-by-chunk result).
-#include "gpu/prefill_order.h"
-#include "tests/test_support.h"
+#include "backends/hip/kernels/prefill_order.h"
+#include "testing/test_support.h"
 
 int main() {
     using namespace tona::gpu;

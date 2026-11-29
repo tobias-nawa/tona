@@ -5,7 +5,7 @@
 #include <stdexcept>
 #include <vector>
 
-#include "cpu/experts.h"
+#include "cpu/experts/experts.h"
 
 namespace tona::cpu::detail {
 

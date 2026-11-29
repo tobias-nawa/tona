@@ -3,8 +3,8 @@
 // include elsewhere.
 #pragma once
 
-#include "gpu/mega_op_common.h"
-#include "gpu/topk_dev.h"
+#include "backends/hip/kernels/ops/mega_op_common.h"
+#include "backends/hip/models/qwen4exp/topk_dev.h"
 
 namespace tona::gpu {
 namespace {

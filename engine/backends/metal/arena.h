@@ -17,9 +17,9 @@
 #include <thread>
 #include <vector>
 
-#include "backend/metal/device.h"
-#include "backend/ram_governor.h"
-#include "model/qwen4exp.h"
+#include "backends/metal/device.h"
+#include "core/memory/ram_governor.h"
+#include "models/qwen4exp/qwen4exp.h"
 
 namespace tona::metal {
 

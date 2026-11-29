@@ -9,8 +9,8 @@
 #include <format>
 #include <stdexcept>
 
-#include "gpu/gemm.h"
-#include "gpu/lds_sync.h"
+#include "backends/hip/kernels/gemm/gemm.h"
+#include "backends/hip/kernels/lds_sync.h"
 
 #define HIPCHECK(x)                                                                                           \
     do {                                                                                                      \

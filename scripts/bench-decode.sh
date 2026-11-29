@@ -33,7 +33,7 @@ for name in csv rust explain; do
             env TONA_MEGA_INFO=1 TONA_EXPERT_PROFILE="$PROFILE" "$@" \
             "$BIN" "$M" "${P[$name]}" -n 200 --mega --dflash "$D" >"$OUT/$name-$i.txt" 2>"$log" || {
             echo "$name run $i: failed, see $log"; tail -3 "$log"; continue; }
-        # log text of tona-hip-gen: engine/tools/tona_gpu_gen_spec_report.cpp
+        # log text of tona-hip-gen: engine/backends/hip/tools/tona_hip_gen_spec_report.cpp
         values+=("$(grep -oP 'per pass, \K[0-9.]+(?= tok/s)' "$log" | tail -1)")
     done
     last=$OUT/$name-$RUNS.log

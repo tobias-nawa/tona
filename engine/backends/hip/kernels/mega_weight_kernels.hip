@@ -5,10 +5,10 @@
 #include <cmath>
 #include <cstring>
 
-#include "gpu/matvec_dev.h"
-#include "gpu/mega_dev.h"
-#include "gpu/mega_kernels.h"
-#include "gpu/mega_util.h"
+#include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "backends/hip/kernels/mega_dev.h"
+#include "backends/hip/kernels/mega_kernels.h"
+#include "backends/hip/runtime/mega_util.h"
 
 namespace tona::gpu {
 

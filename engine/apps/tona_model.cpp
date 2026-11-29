@@ -10,8 +10,8 @@
 #include <stdexcept>
 #include <string>
 
-#include "model/model_registry.h"
-#include "model/qwen4exp.h"
+#include "models/model_registry.h"
+#include "models/qwen4exp/qwen4exp.h"
 
 namespace {
 

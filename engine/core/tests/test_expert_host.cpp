@@ -12,10 +12,10 @@
 #include <unordered_set>
 #include <vector>
 
-#include "backend/expert_order.h"
-#include "backend/expert_profile.h"
-#include "backend/expert_split.h"
-#include "tests/test_support.h"
+#include "core/experts/expert_order.h"
+#include "core/experts/expert_profile.h"
+#include "core/experts/expert_split.h"
+#include "testing/test_support.h"
 
 namespace {
 

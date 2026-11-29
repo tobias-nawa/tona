@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <cstdint>
 
-#include "backend/ram_governor.h"
+#include "core/memory/ram_governor.h"
 
 namespace tona::backend {
 

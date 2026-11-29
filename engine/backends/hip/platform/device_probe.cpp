@@ -1,4 +1,4 @@
-#include "gpu/device_probe.h"
+#include "backends/hip/platform/device_probe.h"
 
 #include <unistd.h>
 
@@ -8,7 +8,7 @@
 #include <sstream>
 #include <system_error>
 
-#include "gpu/cu_mask.h"
+#include "backends/hip/platform/cu_mask.h"
 
 #ifndef TONA_HIP_TARGETS
 #define TONA_HIP_TARGETS ""

@@ -8,7 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "backend/priority.h"
+#include "core/memory/priority.h"
 
 namespace tona::backend {
 

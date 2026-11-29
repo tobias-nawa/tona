@@ -6,11 +6,11 @@
 #include <fstream>
 #include <regex>
 
-#include "backend/budget.h"
-#include "backend/env.h"
-#include "gpu/mega.h"
-#include "gpu/mega_util.h"
-#include "model/progress.h"
+#include "backends/hip/runtime/mega.h"
+#include "backends/hip/runtime/mega_util.h"
+#include "base/env.h"
+#include "base/progress.h"
+#include "core/memory/budget.h"
 
 namespace tona::gpu {
 

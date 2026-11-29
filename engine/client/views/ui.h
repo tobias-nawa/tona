@@ -6,11 +6,11 @@
 #include <string>
 #include <vector>
 
-#include "client/doctor.h"
-#include "client/languages.h"
+#include "client/commands/doctor.h"
 #include "client/offer.h"
-#include "client/server_view.h"
 #include "client/settings.h"
+#include "client/views/languages.h"
+#include "client/views/server_view.h"
 #include "core/plan.h"
 
 namespace tona::client {

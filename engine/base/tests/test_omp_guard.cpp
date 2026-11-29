@@ -5,8 +5,8 @@
 #include <string>
 #include <vector>
 
-#include "backend/omp_guard.h"
-#include "tests/test_guard.h"
+#include "base/omp_guard.h"
+#include "testing/test_guard.h"
 
 using tona::backend::OmpErrors;
 

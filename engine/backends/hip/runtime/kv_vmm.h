@@ -11,7 +11,7 @@
 #include <cstdint>
 #include <vector>
 
-#include "backend/kv_dynamic.h"
+#include "core/memory/kv_dynamic.h"
 
 namespace tona::gpu {
 

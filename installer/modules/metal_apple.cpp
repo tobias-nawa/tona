@@ -21,7 +21,7 @@ namespace {
 
 constexpr double GB = 1e9;
 // The Mac model: 20.5 GB of matrices in the GPU working set, the 28.8 GB n-gram table read through the page cache
-// (engine/backend/metal/AGENTS.md, Memory). Below 32 GB of RAM it has not run.
+// (engine/backends/metal/AGENTS.md, Memory). Below 32 GB of RAM it has not run.
 constexpr double MIN_RAM_GB = 32 * 1.073741824;  // 32 GiB as sold, in GB
 constexpr double MODEL_GPU_GB = 20.5;
 // Measured on the M1 Max 32 GB, server with --ctx 32768. coder-dmt-164 with the MTP-164 drafter: bench-set decode

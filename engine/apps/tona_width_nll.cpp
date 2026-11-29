@@ -15,11 +15,11 @@
 #include <string>
 #include <vector>
 
-#include "backend/builtin.h"
-#include "backend/registry.h"
-#include "model/model_registry.h"
-#include "model/qwen4exp.h"
-#include "model/tokenizer.h"
+#include "backends/builtin.h"
+#include "core/registry.h"
+#include "gguf/tokenizer.h"
+#include "models/model_registry.h"
+#include "models/qwen4exp/qwen4exp.h"
 
 namespace {
 

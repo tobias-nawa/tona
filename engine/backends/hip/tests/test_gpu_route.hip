@@ -12,10 +12,10 @@
 #include <set>
 #include <vector>
 
-#include "gpu/mega_mailbox_fwd.h"
-#include "gpu/prefill_check.h"
-#include "gpu/prefill_kernels.h"
-#include "tools/tona_hip_check.h"
+#include "backends/hip/kernels/prefill_check.h"
+#include "backends/hip/kernels/prefill_kernels.h"
+#include "backends/hip/runtime/mega_mailbox_fwd.h"
+#include "backends/hip/tools/tona_hip_check.h"
 
 using tona::tools::DeviceBuffer;
 

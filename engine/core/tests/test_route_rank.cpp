@@ -8,8 +8,8 @@
 #include <random>
 #include <vector>
 
-#include "backend/route_rank.h"
-#include "tests/test_support.h"
+#include "core/experts/route_rank.h"
+#include "testing/test_support.h"
 
 namespace {
 

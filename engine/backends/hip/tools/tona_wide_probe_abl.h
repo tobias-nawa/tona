@@ -10,7 +10,7 @@
 // Output is meaningless except for mode 3. Included once into tona_wide_probe.hip.
 #pragma once
 
-#include "gpu/matvec_dev.h"
+#include "backends/hip/kernels/matvec/matvec_dev.h"
 #include "tona_wide_probe_kernels.h"
 
 namespace {

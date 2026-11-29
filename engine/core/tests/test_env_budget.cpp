@@ -14,11 +14,11 @@
 #include <string>
 #include <vector>
 
-#include "backend/budget.h"
-#include "backend/env.h"
-#include "backend/idx_share.h"
-#include "backend/priority.h"
-#include "tests/test_support.h"
+#include "base/env.h"
+#include "core/memory/budget.h"
+#include "core/memory/priority.h"
+#include "models/qwen4exp/idx_share.h"
+#include "testing/test_support.h"
 
 namespace {
 

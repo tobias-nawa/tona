@@ -1,8 +1,8 @@
 // Texts and number formats of the client: no empty text, no duplicate keys, number format
 #include <set>
 
-#include "client/text.h"
-#include "tests/test_support.h"
+#include "client/views/text.h"
+#include "testing/test_support.h"
 
 using namespace tona::client;
 using namespace tona::test;

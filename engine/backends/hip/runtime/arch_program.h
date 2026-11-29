@@ -5,9 +5,9 @@
 
 #include <memory>
 
-#include "backend/expert_layout.h"
-#include "gpu/kernel_set.h"
-#include "model/model_base.h"
+#include "backends/hip/runtime/kernel_set.h"
+#include "core/experts/expert_layout.h"
+#include "models/model_base.h"
 
 namespace tona::gpu {
 

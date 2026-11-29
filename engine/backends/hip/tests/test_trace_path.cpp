@@ -1,6 +1,6 @@
 // gpu/trace_path.h: the PID in the TONA_ALLOC_TRACE path.
-#include "gpu/trace_path.h"
-#include "tests/test_support.h"
+#include "backends/hip/platform/trace_path.h"
+#include "testing/test_support.h"
 
 namespace {
 

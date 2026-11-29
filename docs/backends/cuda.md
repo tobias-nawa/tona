@@ -23,7 +23,7 @@ Classes: [pc-12gb-vram.md](../hardware/pc-12gb-vram.md), [pc-16gb-vram.md](../ha
 |---|---|---|
 | Megakernel, one launch per pass | yes, with cooperative launch | `cudaLaunchCooperativeKernel` guarantees residency, so a grid barrier is legal (`cudaDevAttrCooperativeLaunch`, [K]); grid limited to what fits at once (one block per SM). Measure the barrier on 46 to 84 SMs in phase 0 (reference: 0.75 us on 32 CUs) |
 | CPU to GPU flag in host memory | possible (pinned memory, `volatile` reads) | forbids any blocking runtime call meanwhile; see watchdog |
-| Expert pinning, slots in VRAM, AVX-512 CPU path | yes, shared logic in `engine/backend/budget.h` | PCIe 4.0 x8 on 4060 Ti and 5060 Ti 16 GB (about 14 GB/s usable [K]) makes streaming the bottleneck |
+| Expert pinning, slots in VRAM, AVX-512 CPU path | yes, shared logic in `engine/core/memory/budget.h` | PCIe 4.0 x8 on 4060 Ti and 5060 Ti 16 GB (about 14 GB/s usable [K]) makes streaming the bottleneck |
 | WMMA f16 / bf16 | `nvcuda::wmma` or `mma.sync` (PTX), Ampere and later | |
 | int8 matrix units | `mma.sync` s8, Ampere and later | candidate for 8-bit prefill |
 | FP8 | Ada and later (e4m3, e5m2 `mma`), Hopper wgmma | the reference's fp8 GEMM maps to Ada and Blackwell; none on Ampere |

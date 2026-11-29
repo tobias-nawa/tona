@@ -14,12 +14,12 @@
 #include <exception>
 #include <vector>
 
-#include "backend/expert_route.h"
-#include "gpu/mega_ops.h"
-#include "gpu/prefill_route_sig.h"
-#include "gpu/probe/route_sig_step.h"
-#include "tests/route_ref_data.h"
-#include "tools/tona_hip_check.h"
+#include "backends/hip/kernels/mega_ops.h"
+#include "backends/hip/models/nemotron_h/prefill_route_sig.h"
+#include "backends/hip/probe/route_sig_step.h"
+#include "backends/hip/tools/tona_hip_check.h"
+#include "core/experts/expert_route.h"
+#include "models/nemotron_h/tests/route_ref_data.h"
 
 using tona::tools::DeviceBuffer;
 namespace gpu = tona::gpu;

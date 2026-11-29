@@ -1,5 +1,6 @@
-// QSA layer of one token, as engine/cpu/ref_qwen4exp.cpp Qwen4ExpOracle::qsa: the indexer pools raw keys per block,
-// scores the blocks, and attention runs over the top blocks plus the block in progress. Needs ops.metal.
+// QSA layer of one token, as engine/models/qwen4exp/ref/ref_qwen4exp.cpp Qwen4ExpOracle::qsa: the indexer pools raw
+// keys per block, scores the blocks, and attention runs over the top blocks plus the block in progress. Needs
+// ops.metal.
 
 static inline float tg_max(float v, threadgroup float* tmp, uint sg, uint lane) {
     v = simd_max(v);

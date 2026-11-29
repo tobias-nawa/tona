@@ -10,10 +10,10 @@
 #include <set>
 #include <vector>
 
+#include "backends/hip/kernels/matvec/matvec.h"
 #include "cpu/detmath.h"
-#include "cpu/experts.h"
-#include "gpu/matvec.h"
-#include "model/gguf.h"
+#include "cpu/experts/experts.h"
+#include "gguf/gguf.h"
 #include "tona_hip_check.h"
 
 using tona::tools::DeviceBuffer;

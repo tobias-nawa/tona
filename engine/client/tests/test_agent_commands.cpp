@@ -2,9 +2,9 @@
 // server (the launcher with a fake agent is test_agent_launch.cpp).
 #include <algorithm>
 
-#include "client/agent.h"
+#include "client/agents/agent.h"
 #include "client/env.h"
-#include "tests/client_testkit.h"
+#include "client/tests/client_testkit.h"
 
 using namespace tona::client;
 using namespace tona::test;

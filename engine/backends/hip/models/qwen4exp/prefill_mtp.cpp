@@ -1,11 +1,11 @@
 // The Coder's MTP entries of the prompt (QSA head over the four streams) and the input of the LM head for the check.
 #include <algorithm>
 
-#include "backend/omp_guard.h"
-#include "gpu/arch/qwen4exp/prefill_step.h"
-#include "gpu/matvec_dev.h"
-#include "gpu/mega_util.h"
-#include "model/quant.h"
+#include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "backends/hip/models/qwen4exp/prefill_step.h"
+#include "backends/hip/runtime/mega_util.h"
+#include "base/omp_guard.h"
+#include "gguf/quant.h"
 
 namespace tona::gpu {
 

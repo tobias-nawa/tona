@@ -1,10 +1,11 @@
-// The pick of the MTP head's truncated LM head on the GPU, as the reference (engine/gpu/mega_op_mtp.h, op_mtp_pick):
-// each threadgroup reduces its slice of the rows to {row, max, sum of exp(l - max), NaN count}; the threadgroup that
-// finishes last merges all slices in index order (one dispatch instead of two: 33 against 41 us per pick, micro probe
-// in research/measurements/2026-11-14-mac-mtp-gpu-pick.md), so q's bits never depend on which slice finished first.
-// Logits are clamped (NaN = -FLT_MAX, +-inf = +-FLT_MAX), so the first valid row wins at the least; on a tie the
-// smaller row wins (as the host's first-greater scan). Free rows (token < 0) are skipped. The host reads 4 floats and
-// takes q = 1 / sum.
+// The pick of the MTP head's truncated LM head on the GPU, as the reference
+// (engine/backends/hip/models/qwen4exp/mega_op_mtp.h, op_mtp_pick): each threadgroup reduces its slice of the rows to
+// {row, max, sum of exp(l - max), NaN count}; the threadgroup that finishes last merges all slices in index order (one
+// dispatch instead of two: 33 against 41 us per pick, micro probe in
+// research/measurements/2026-11-14-mac-mtp-gpu-pick.md), so q's bits never depend on which slice finished first. Logits
+// are clamped (NaN = -FLT_MAX, +-inf = +-FLT_MAX), so the first valid row wins at the least; on a tie the smaller row
+// wins (as the host's first-greater scan). Free rows (token < 0) are skipped. The host reads 4 floats and takes q = 1 /
+// sum.
 
 static inline float pick_clamp(float v) { return isnan(v) ? -FLT_MAX : clamp(v, -FLT_MAX, FLT_MAX); }
 

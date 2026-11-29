@@ -5,8 +5,8 @@
 #include <cstdio>
 #include <stdexcept>
 
-#include "backend/env.h"
-#include "backend/metal/arena.h"
+#include "backends/metal/arena.h"
+#include "base/env.h"
 
 namespace tona::metal {
 

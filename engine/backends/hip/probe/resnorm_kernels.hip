@@ -1,7 +1,7 @@
 // Test-only profile of the plain residual step (probe_kernels.h).
-#include "gpu/mega_op_resnorm.h"
-#include "gpu/probe/probe_kernels.h"
-#include "gpu/probe/probe_set.h"
+#include "backends/hip/kernels/ops/mega_op_resnorm.h"
+#include "backends/hip/probe/probe_kernels.h"
+#include "backends/hip/probe/probe_set.h"
 
 namespace tona::gpu::probe {
 namespace {

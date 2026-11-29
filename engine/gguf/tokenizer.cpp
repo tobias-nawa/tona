@@ -1,4 +1,4 @@
-#include "model/tokenizer.h"
+#include "gguf/tokenizer.h"
 
 #include <algorithm>
 #include <format>
@@ -7,8 +7,8 @@
 #include <stdexcept>
 #include <variant>
 
-#include "model/pretok_pixtral.h"
-#include "model/unicode_class.h"
+#include "gguf/pretok_pixtral.h"
+#include "gguf/unicode_class.h"
 
 namespace tona {
 

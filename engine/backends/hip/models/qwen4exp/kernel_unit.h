@@ -4,12 +4,12 @@
 // allocated in every kernel of their unit, and the Coder's kernel must not carry the other size class's variable.
 #pragma once
 
-#include "gpu/arch/qwen4exp/kernel_set.h"
-#include "gpu/arch/qwen4exp/profile.h"
-#include "gpu/matvec_dev.h"
-#include "gpu/mega_dev.h"
-#include "gpu/mega_kernel.h"
-#include "gpu/mega_util.h"
+#include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "backends/hip/kernels/mega_dev.h"
+#include "backends/hip/kernels/mega_kernel.h"
+#include "backends/hip/models/qwen4exp/kernel_set.h"
+#include "backends/hip/models/qwen4exp/profile.h"
+#include "backends/hip/runtime/mega_util.h"
 
 static_assert(!TONA_MATVEC_STAGED, "row_staged needs an LDS buffer, k_mega passes none");
 

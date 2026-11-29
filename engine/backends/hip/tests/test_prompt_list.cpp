@@ -1,6 +1,6 @@
 // tools/tona_prompt_list.h: the prompt list of tona-hip-gen --prompts-file.
-#include "tests/test_support.h"
-#include "tools/tona_prompt_list.h"
+#include "backends/hip/tools/tona_prompt_list.h"
+#include "testing/test_support.h"
 
 namespace {
 

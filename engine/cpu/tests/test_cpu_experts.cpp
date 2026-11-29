@@ -10,10 +10,10 @@
 #include <set>
 #include <vector>
 
-#include "backend/env.h"
-#include "cpu/experts.h"
-#include "model/gguf.h"
-#include "model/quant.h"
+#include "base/env.h"
+#include "cpu/experts/experts.h"
+#include "gguf/gguf.h"
+#include "gguf/quant.h"
 
 namespace {
 

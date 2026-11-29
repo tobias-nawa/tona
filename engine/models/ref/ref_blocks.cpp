@@ -1,11 +1,11 @@
-#include "cpu/ref_blocks.h"
+#include "models/ref/ref_blocks.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <stdexcept>
 
-#include "backend/nan_guard.h"
+#include "base/nan_guard.h"
 
 namespace tona::ref {
 

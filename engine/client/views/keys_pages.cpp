@@ -1,8 +1,8 @@
 // The keys of each page of the control centre
 #include <algorithm>
 
-#include "client/keys_internal.h"
-#include "client/text.h"
+#include "client/views/keys_internal.h"
+#include "client/views/text.h"
 
 namespace tona::client {
 

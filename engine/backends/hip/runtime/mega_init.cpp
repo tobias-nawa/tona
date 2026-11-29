@@ -6,20 +6,20 @@
 #include <cstdlib>
 #include <string>
 
-#include "backend/env.h"
-#include "backend/expert_profile.h"
-#include "backend/rope_yarn.h"
-#include "cpu/experts.h"
-#include "gpu/arch_program.h"
-#include "gpu/cu_mask.h"
-#include "gpu/gtt.h"
-#include "gpu/lilicorr_gpu.h"
-#include "gpu/mega.h"
-#include "gpu/mega_dump.h"
-#include "gpu/mega_ops.h"
-#include "gpu/mega_tap.h"
-#include "gpu/mega_util.h"
-#include "model/progress.h"
+#include "backends/hip/kernels/mega_ops.h"
+#include "backends/hip/models/nemotron_h/lilicorr_gpu.h"
+#include "backends/hip/platform/cu_mask.h"
+#include "backends/hip/platform/gtt.h"
+#include "backends/hip/runtime/arch_program.h"
+#include "backends/hip/runtime/mega.h"
+#include "backends/hip/runtime/mega_dump.h"
+#include "backends/hip/runtime/mega_tap.h"
+#include "backends/hip/runtime/mega_util.h"
+#include "base/env.h"
+#include "base/progress.h"
+#include "core/experts/expert_profile.h"
+#include "cpu/experts/experts.h"
+#include "models/rope_yarn.h"
 
 namespace tona::gpu {
 

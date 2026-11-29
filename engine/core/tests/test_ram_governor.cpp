@@ -2,8 +2,8 @@
 #include <algorithm>
 #include <cstdint>
 
-#include "backend/ram_governor.h"
-#include "tests/test_support.h"
+#include "core/memory/ram_governor.h"
+#include "testing/test_support.h"
 
 using tona::backend::RamGovernor;
 using tona::backend::RamSample;

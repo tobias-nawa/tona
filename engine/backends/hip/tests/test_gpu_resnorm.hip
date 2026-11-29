@@ -11,8 +11,8 @@
 #include <random>
 #include <vector>
 
-#include "gpu/prefill_res.h"
-#include "gpu/probe/probe_kernels.h"
+#include "backends/hip/kernels/prefill_res.h"
+#include "backends/hip/probe/probe_kernels.h"
 #include "mega_rig.h"
 
 namespace {

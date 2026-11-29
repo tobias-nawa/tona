@@ -1,9 +1,9 @@
 // The never-remap ledger and the VRAM governor state machine (backend/va_ledger.h, backend/vram_governor.h).
 #include <cstdint>
 
-#include "backend/va_ledger.h"
-#include "backend/vram_governor.h"
-#include "tests/test_support.h"
+#include "core/memory/va_ledger.h"
+#include "core/memory/vram_governor.h"
+#include "testing/test_support.h"
 
 namespace {
 

@@ -10,7 +10,7 @@
 #include <stdexcept>
 #include <string>
 
-#include "backend/rope_yarn.h"
+#include "models/rope_yarn.h"
 
 namespace tona::gpu {
 namespace {

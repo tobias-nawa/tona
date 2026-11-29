@@ -1,4 +1,4 @@
-#include "backend/mtp_scorer.h"
+#include "core/spec/mtp_scorer.h"
 
 #include <algorithm>
 #include <chrono>
@@ -10,7 +10,7 @@
 #include <fstream>
 #include <system_error>
 
-#include "model/quant.h"
+#include "gguf/quant.h"
 
 namespace tona::backend {
 

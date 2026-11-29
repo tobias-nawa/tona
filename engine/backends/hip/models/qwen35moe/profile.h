@@ -4,12 +4,12 @@
 // shared expert. Only this architecture's kernel translation unit includes it.
 #pragma once
 
-#include "gpu/mega_kernel.h"
-#include "gpu/mega_op_dn.h"
-#include "gpu/mega_op_fattn.h"
-#include "gpu/mega_op_moe.h"
-#include "gpu/mega_op_mtp.h"
-#include "gpu/mega_op_resnorm.h"
+#include "backends/hip/kernels/mega_kernel.h"
+#include "backends/hip/kernels/ops/mega_op_fattn.h"
+#include "backends/hip/kernels/ops/mega_op_moe.h"
+#include "backends/hip/kernels/ops/mega_op_resnorm.h"
+#include "backends/hip/models/qwen4exp/mega_op_dn.h"
+#include "backends/hip/models/qwen4exp/mega_op_mtp.h"
 
 namespace tona::gpu {
 namespace {

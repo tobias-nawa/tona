@@ -8,8 +8,8 @@
 #include <format>
 #include <string>
 
-#include "gpu/mega_mailbox_fwd.h"
-#include "gpu/wait_clock.h"
+#include "backends/hip/kernels/wait_clock.h"
+#include "backends/hip/runtime/mega_mailbox_fwd.h"
 
 namespace tona::gpu {
 

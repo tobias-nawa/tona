@@ -1,7 +1,7 @@
 // Prefill kernels of the quantized self-attention (QSA) layers before the attention itself: preparation of q/K/V and
 // the indexer, scoring of the pool blocks and the top-k selection.
-#include "gpu/prefill_dev.h"
-#include "gpu/prefill_kernels.h"
+#include "backends/hip/kernels/prefill_dev.h"
+#include "backends/hip/kernels/prefill_kernels.h"
 
 namespace tona::gpu {
 

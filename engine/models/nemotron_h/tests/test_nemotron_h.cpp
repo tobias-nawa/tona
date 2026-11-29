@@ -8,11 +8,11 @@
 #include <utility>
 #include <vector>
 
-#include "cpu/ref.h"
-#include "cpu/ref_mamba2.h"
-#include "model/model_registry.h"
-#include "model/nemotron_h_moe.h"
-#include "tests/test_support.h"
+#include "models/model_registry.h"
+#include "models/nemotron_h/nemotron_h_moe.h"
+#include "models/nemotron_h/ref/ref_mamba2.h"
+#include "models/ref/ref.h"
+#include "testing/test_support.h"
 
 using tona::test::GgufWriter;
 using tona::test::throws;

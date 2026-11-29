@@ -7,16 +7,16 @@
 #include <vector>
 
 #include "cpu/dflash.h"
-#include "cpu/lilicorr.h"
-#include "model/model_registry.h"
-#include "model/nemotron_h_moe.h"
-#include "model/tokenizer.h"
+#include "gguf/tokenizer.h"
+#include "models/model_registry.h"
+#include "models/nemotron_h/nemotron_h_moe.h"
+#include "models/nemotron_h/ref/lilicorr.h"
 #include "server/chat_format.h"
 #include "server/drafter_factory.h"
 #include "server/drafter_options.h"
 #include "server/generator.h"
-#include "tests/lilicorr_fixture.h"
-#include "tests/test_support.h"
+#include "testing/lilicorr_fixture.h"
+#include "testing/test_support.h"
 
 using namespace tona::test::lc;
 using tona::test::throws;

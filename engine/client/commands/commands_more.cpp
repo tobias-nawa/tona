@@ -3,11 +3,11 @@
 #include <cctype>
 #include <ostream>
 
-#include "client/commands.h"
-#include "client/commands_internal.h"
-#include "client/format.h"
-#include "client/text.h"
-#include "client/ui.h"
+#include "client/commands/commands.h"
+#include "client/commands/commands_internal.h"
+#include "client/views/format.h"
+#include "client/views/text.h"
+#include "client/views/ui.h"
 
 namespace tona::client {
 

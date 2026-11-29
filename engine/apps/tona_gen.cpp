@@ -10,11 +10,11 @@
 #include <string>
 #include <vector>
 
-#include "backend/builtin.h"
-#include "backend/registry.h"
-#include "model/model_registry.h"
-#include "model/tokenizer.h"
-#include "tona_args.h"
+#include "backends/builtin.h"
+#include "base/tona_args.h"
+#include "core/registry.h"
+#include "gguf/tokenizer.h"
+#include "models/model_registry.h"
 
 namespace {
 

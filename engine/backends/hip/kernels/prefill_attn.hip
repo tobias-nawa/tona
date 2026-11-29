@@ -1,9 +1,9 @@
 // Prefill kernels of the attention over the KV cache (int8): a scalar form and a flash-attention form with WMMA.
-#include "backend/env.h"
-#include "gpu/attn_wmma1.h"
-#include "gpu/attn_wmma2.h"
-#include "gpu/prefill_dev.h"
-#include "gpu/prefill_kernels.h"
+#include "backends/hip/kernels/attn_wmma1.h"
+#include "backends/hip/kernels/attn_wmma2.h"
+#include "backends/hip/kernels/prefill_dev.h"
+#include "backends/hip/kernels/prefill_kernels.h"
+#include "base/env.h"
 
 namespace tona::gpu {
 

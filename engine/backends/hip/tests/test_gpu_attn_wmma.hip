@@ -17,7 +17,7 @@
 #include <vector>
 
 #include "attn_wmma_ref.h"
-#include "tools/tona_hip_check.h"
+#include "backends/hip/tools/tona_hip_check.h"
 
 using tona::tools::DeviceBuffer;
 namespace gpu = tona::gpu;

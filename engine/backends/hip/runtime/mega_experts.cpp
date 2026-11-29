@@ -8,16 +8,16 @@
 #include <string>
 #include <string_view>
 
-#include "backend/budget.h"
-#include "backend/env.h"
-#include "backend/expert_profile.h"
-#include "backend/expert_tiers.h"
-#include "backend/omp_guard.h"
-#include "gpu/expert_parts.h"
-#include "gpu/gtt.h"
-#include "gpu/mega.h"
-#include "gpu/mega_util.h"
-#include "model/progress.h"
+#include "backends/hip/platform/gtt.h"
+#include "backends/hip/runtime/expert_parts.h"
+#include "backends/hip/runtime/mega.h"
+#include "backends/hip/runtime/mega_util.h"
+#include "base/env.h"
+#include "base/omp_guard.h"
+#include "base/progress.h"
+#include "core/experts/expert_profile.h"
+#include "core/experts/expert_tiers.h"
+#include "core/memory/budget.h"
 
 namespace tona::gpu {
 

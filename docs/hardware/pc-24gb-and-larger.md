@@ -87,6 +87,6 @@ with it.
 
 1. 24 GB gfx1100: build the micro-benchmarks, then the reference kernels with `--offload-arch=gfx1100`; the first failures
    name missing instructions (FP8, int4 WMMA). Port in the order of [backends/README.md](../backends/README.md#checks).
-2. NVIDIA: new CUDA backend. Start with the pass interface in `engine/backend/backend.h`, run the CPU cross-check first.
+2. NVIDIA: new CUDA backend. Start with the pass interface in `engine/core/backend.h`, run the CPU cross-check first.
 3. 32 GB cards: set `TONA_EXPERT_SLOTS` to all experts and measure decode without the CPU path (the simplest
    configuration).

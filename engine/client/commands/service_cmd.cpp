@@ -1,4 +1,4 @@
-#include "client/service_cmd.h"
+#include "client/commands/service_cmd.h"
 
 #include <chrono>
 #include <cstdlib>

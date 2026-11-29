@@ -1,5 +1,5 @@
-// Gated DeltaNet of nb consecutive tokens, as engine/cpu/ref_qwen4exp.cpp Qwen4ExpOracle::deltanet once per token, in
-// order. Needs ops.metal (sigmoidf, siluf, softplusf, tg_sum). Head dim 128 (checked on the host).
+// Gated DeltaNet of nb consecutive tokens, as engine/models/qwen4exp/ref/ref_qwen4exp.cpp Qwen4ExpOracle::deltanet once
+// per token, in order. Needs ops.metal (sigmoidf, siluf, softplusf, tg_sum). Head dim 128 (checked on the host).
 
 // Causal depthwise conv over [kconv - 1 old inputs; current] with SiLU; then the window moves by one; token by token.
 // Weight (k, c) at c * kconv + k; window [kconv - 1][ch], oldest first; qkv and out [nb][ch].

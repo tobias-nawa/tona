@@ -3,7 +3,7 @@
 Usage: codeowners.py   (reads .github/CODEOWNERS and the tracked files; no arguments)
 
 GitHub applies the last matching line of `.github/CODEOWNERS`. A backend owner who is given a folder
-(`/engine/backend/foo/ @someone`) would therefore also own the `AGENTS.md` inside it unless a later line takes it back.
+(`/engine/core/foo/ @someone`) would therefore also own the `AGENTS.md` inside it unless a later line takes it back.
 The gate resolves owners the way GitHub does and fails when
 - the file is missing or a line has a pattern but no `@owner`;
 - one of the PROTECTED paths (instruction files, CI and gates, updater and release scripts, core, the HIP backend with
@@ -45,8 +45,8 @@ PROTECTED = [
     "scripts/release-build.sh",
     "scripts/github-setup.sh",
     "docs/maintain/release.md",
-    "engine/gpu/mega_abort.cpp",
-    "engine/backend/backend.h",
+    "engine/backends/hip/runtime/mega_abort.cpp",
+    "engine/core/backend.h",
     "scripts/gpu_queue.py",
 ]
 GUARDED_NAMES = ("AGENTS.md", "CLAUDE.md", "SKILL.md")

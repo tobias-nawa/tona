@@ -1,10 +1,10 @@
 // GEMM with the weights in NVFP4 and IQ2_XXS (Bolt); a unit of its own so that the machine code of the units of the
 // other architectures does not move (kernels: gpu/gemm_q_dev.h).
-#include "gpu/gemm_q_bolt.h"
+#include "backends/hip/models/nemotron_h/gemm_q_bolt.h"
 // The unpackers of the other formats stay unused in this unit
 #pragma clang diagnostic ignored "-Wunused-function"
 
-#include "gpu/gemm_q_dev.h"
+#include "backends/hip/kernels/gemm/gemm_q_dev.h"
 
 namespace tona::gpu {
 

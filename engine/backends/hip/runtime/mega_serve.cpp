@@ -7,15 +7,15 @@
 #include <chrono>
 #include <cstring>
 
-#include "backend/env.h"
-#include "backend/host_trace.h"
-#include "backend/nan_guard.h"
-#include "gpu/evict_counter.h"
-#include "gpu/lilicorr_gpu.h"
-#include "gpu/mega.h"
-#include "gpu/mega_ops.h"
-#include "gpu/mega_tap.h"
-#include "gpu/mega_util.h"
+#include "backends/hip/kernels/mega_ops.h"
+#include "backends/hip/models/nemotron_h/lilicorr_gpu.h"
+#include "backends/hip/runtime/evict_counter.h"
+#include "backends/hip/runtime/mega.h"
+#include "backends/hip/runtime/mega_tap.h"
+#include "backends/hip/runtime/mega_util.h"
+#include "base/env.h"
+#include "base/nan_guard.h"
+#include "core/host_trace.h"
 
 namespace tona::gpu {
 

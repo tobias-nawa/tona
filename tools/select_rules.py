@@ -17,8 +17,8 @@ TRIGGER_FILES = {
     "scripts/golden.sh",
     "scripts/golden-server.sh",
     "scripts/bench-long-code.txt",  # prompt of the prefill variants and of the server golden
-    "scripts/build-mtp-vocab.py",  # generates engine/model/mtp_vocab.inc
-    "tools/gen_tables.py",  # generates engine/model/quant_tables.h and unicode_tables.h
+    "scripts/build-mtp-vocab.py",  # generates engine/models/qwen4exp/data/mtp_vocab.inc
+    "tools/gen_tables.py",  # generates engine/gguf/quant_tables.h and unicode_tables.h
 }
 TRIGGER_PREFIXES = ("toolchain/",)  # CMake files are compared by tools/select_cmake.py
 DOC_PREFIXES = ("docs/", "research/", "licenses/", ".github/")
@@ -131,7 +131,7 @@ def extras(verdict: Verdict, path: str) -> Verdict:
 
 
 def engine_class(path: str, device: bool) -> str:
-    if path.startswith("engine/tests/"):
+    if path.startswith("engine/testing/"):
         return "C1"
     if device:
         return "C5"

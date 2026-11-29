@@ -4,11 +4,11 @@
 #include <functional>
 #include <sstream>
 
-#include "client/commands.h"
+#include "client/commands/commands.h"
+#include "client/tests/client_testkit.h"
 #include "core/config.h"
 #include "core/context_plan.h"
 #include "core/module.h"
-#include "tests/client_testkit.h"
 
 using namespace tona::client;
 using namespace tona::test;

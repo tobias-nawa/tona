@@ -6,10 +6,10 @@
 #include <cstring>
 #include <thread>
 
-#include "backend/env.h"
-#include "gpu/mega_ops.h"
-#include "gpu/mega_select.h"
-#include "gpu/mega_util.h"
+#include "backends/hip/kernels/mega_ops.h"
+#include "backends/hip/runtime/mega_select.h"
+#include "backends/hip/runtime/mega_util.h"
+#include "base/env.h"
 
 namespace tona::gpu {
 

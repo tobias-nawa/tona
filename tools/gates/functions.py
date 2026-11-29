@@ -3,7 +3,7 @@
 Usage: functions.py [FILE...]  (no arguments: all tracked files)
 
 Nesting depth (at most 5) is checked by clang-tidy (readability-function-size, .clang-tidy): lizard's nesting count
-is wrong for C++ (consecutive brace-less loops add up; engine/cpu/ref.cpp hc_mix, depth 2, measured as 6).
+is wrong for C++ (consecutive brace-less loops add up; engine/models/ref/ref.cpp hc_mix, depth 2, measured as 6).
 
 An agent reads and checks a short, flat function in one go. There is no exception list: split the function, and pass
 many related values as one struct (for GPU kernels this costs nothing, the kernel arguments are one buffer either

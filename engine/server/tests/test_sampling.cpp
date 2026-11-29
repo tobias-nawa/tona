@@ -5,7 +5,7 @@
 #include <vector>
 
 #include "server/sampling.h"
-#include "tests/test_support.h"
+#include "testing/test_support.h"
 
 using tona::server::Dist;
 using tona::server::Sampling;

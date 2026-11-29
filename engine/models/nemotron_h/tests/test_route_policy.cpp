@@ -10,9 +10,9 @@
 #include <string>
 #include <vector>
 
-#include "backend/expert_route.h"
-#include "tests/route_ref_data.h"
-#include "tests/test_support.h"
+#include "core/experts/expert_route.h"
+#include "models/nemotron_h/tests/route_ref_data.h"
+#include "testing/test_support.h"
 
 namespace {
 

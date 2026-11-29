@@ -1,9 +1,9 @@
 // Test-only profile of the latent MoE steps (probe_kernels.h): the steps of mega_op_moe_latent.h and the sigmoid
 // routing.
-#include "gpu/mega_op_moe_latent.h"
-#include "gpu/mega_op_route_sig.h"
-#include "gpu/probe/probe_kernels.h"
-#include "gpu/probe/probe_set.h"
+#include "backends/hip/models/nemotron_h/mega_op_moe_latent.h"
+#include "backends/hip/models/nemotron_h/mega_op_route_sig.h"
+#include "backends/hip/probe/probe_kernels.h"
+#include "backends/hip/probe/probe_set.h"
 
 namespace tona::gpu::probe {
 namespace {

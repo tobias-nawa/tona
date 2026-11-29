@@ -1,2 +1,2 @@
 # Cryptographic and fixture test vectors carry exact LF/CRLF bytes; never rewrite line endings on checkout.
-engine/tests/data/** -text
+engine/testing/data/** -text

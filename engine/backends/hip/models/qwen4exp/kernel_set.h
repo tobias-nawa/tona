@@ -1,7 +1,7 @@
 // The megakernel of the Coder (qwen4exp), as the host sees it: defined in gpu/arch/qwen4exp/kernel.hip.
 #pragma once
 
-#include "gpu/kernel_set.h"
+#include "backends/hip/runtime/kernel_set.h"
 
 namespace tona::gpu {
 

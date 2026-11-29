@@ -1,6 +1,6 @@
 #include <string>
 
-#include "client/agent.h"
+#include "client/agents/agent.h"
 
 namespace tona::client {
 

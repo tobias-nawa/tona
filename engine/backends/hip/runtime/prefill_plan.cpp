@@ -4,11 +4,11 @@
 #include <cstdint>
 #include <stdexcept>
 
-#include "backend/env.h"
-#include "gpu/alloc_trace.h"
-#include "gpu/mega_extra.h"
-#include "gpu/prefill_check.h"
-#include "gpu/prefill_run.h"
+#include "backends/hip/kernels/prefill_check.h"
+#include "backends/hip/kernels/prefill_run.h"
+#include "backends/hip/runtime/alloc_trace.h"
+#include "backends/hip/runtime/mega_extra.h"
+#include "base/env.h"
 
 namespace tona::gpu {
 
