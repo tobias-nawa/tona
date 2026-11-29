@@ -90,9 +90,12 @@ bool PrefillRun::Step<Qwen35MoePrefillTag>::attn_layer(const PfLayer& F, bool ta
     r_.share_x8(false);
     // The quantized attention's preparation without its indexer: no pool unit (block size beyond any position), no
     // indexer heads
+    // An image request rotates every token by its own (t, h, w); text after an image by its cache index + the delta
+    const int32_t* axes = M.rope_ax_.upload(M.image_rows_, pos0, n, st);
     launch_qsa_prep_cut(
-        {b.qfull, b.qn,    b.g, A.q_norm, b.tk, A.k_norm, b.tv, kv, M.kv_row_, nullptr, nullptr, nullptr, nullptr,
-         nullptr, nullptr, n,   pos0,     nh,   nkv,      hd,   0,  0,         INT_MAX, D.eps,   D.base},
+        {b.qfull, b.qn,    b.g,     A.q_norm,      b.tk, A.k_norm, b.tv, kv,  M.kv_row_, nullptr, nullptr,
+         nullptr, nullptr, nullptr, nullptr,       n,    pos0,     nh,   nkv, hd,        0,       0,
+         INT_MAX, D.eps,   D.base,  M.rope_.delta, axes},
         cut, st);
     if (tail) return false;
     const FattnPrefillArgs a{b.qn,     kv,     M.kv_row_, b.g, b.o16, pos0, n, nh, nkv, hd, 1.0f / std::sqrt((float)hd),

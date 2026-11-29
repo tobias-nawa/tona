@@ -24,12 +24,27 @@ def post(url, body):
         return json.load(r)
 
 
-def body_for(question, image_path):
-    content = [{"type": "text", "text": question}]
-    if image_path:
-        b64 = base64.b64encode(image_path.read_bytes()).decode()
-        content.insert(0, {"type": "image_url", "image_url": {"url": "data:image/png;base64," + b64}})
-    return {"messages": [{"role": "user", "content": content}], "temperature": 0, "max_tokens": 48}
+def img_part(image_id):
+    b64 = base64.b64encode((HERE / "images" / (image_id + ".png")).read_bytes()).decode()
+    return {"type": "image_url", "image_url": {"url": "data:image/png;base64," + b64}}
+
+
+def body_for(item, with_images, llama=False):
+    """Messages of one item: earlier turns (history) first, the images in the first user turn, the question last."""
+    ids = (item.get("images") or [item["id"]]) if with_images else []
+    turns = [*item.get("history", []), {"q": item["q"]}]
+    msgs = []
+    for k, t in enumerate(turns):
+        content = [{"type": "text", "text": t["q"]}]
+        if k == 0:
+            content = [img_part(i) for i in ids] + content
+        msgs.append({"role": "user", "content": content})
+        if "a" in t:
+            msgs.append({"role": "assistant", "content": t["a"]})
+    body = {"messages": msgs, "temperature": 0, "max_tokens": 48}
+    if llama:
+        body.update({"cache_prompt": False, "chat_template_kwargs": {"enable_thinking": False}})
+    return body
 
 
 def correct(answer, accept):
@@ -37,10 +52,10 @@ def correct(answer, accept):
     return any(x.lower() in a for x in accept)
 
 
-def one(url, item):
-    base = post(url, body_for(item["q"], None))["usage"]["prompt_tokens"]
+def one(url, item, llama):
+    base = post(url, body_for(item, False, llama))["usage"]["prompt_tokens"]
     t0 = time.perf_counter()
-    r = post(url, body_for(item["q"], HERE / "images" / (item["id"] + ".png")))
+    r = post(url, body_for(item, True, llama))
     wall = time.perf_counter() - t0
     ans = (r["choices"][0]["message"]["content"] or "").strip()
     return {
@@ -56,14 +71,16 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--rounds", type=int, default=1)
     ap.add_argument("--only", default="")
+    ap.add_argument("--questions", default="questions.jsonl", help="questions.jsonl or hard_questions.jsonl")
+    ap.add_argument("--llama", action="store_true", help="llama-server: no prompt cache, thinking off")
     a = ap.parse_args()
-    items = [json.loads(line) for line in (HERE / "questions.jsonl").read_text().splitlines() if line]
+    items = [json.loads(line) for line in (HERE / a.questions).read_text().splitlines() if line]
     if a.only:
         items = [i for i in items if i["id"] in a.only.split(",")]
     with open(a.out, "w", encoding="utf-8") as out:
         for rnd in range(a.rounds):
             for it in items:
-                rec = one(a.url, it)
+                rec = one(a.url, it, a.llama)
                 rec["round"] = rnd
                 out.write(json.dumps(rec) + "\n")
                 out.flush()

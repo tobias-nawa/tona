@@ -14,7 +14,7 @@ std::string key_of(const vision::ImageSpan& sp) {
 }  // namespace
 
 const backend::ImageRows* ImageRowCache::begin(const std::vector<vision::ImageSpan>& spans,
-                                               const std::vector<ImagePart>& images) {
+                                               const std::vector<ImagePart>& images, size_t n_tokens) {
     where_.clear();
     cur_.clear();
     for (size_t i = 0; i < spans.size(); i++) {
@@ -23,6 +23,8 @@ const backend::ImageRows* ImageRowCache::begin(const std::vector<vision::ImageSp
             where_[vision::virtual_id(spans[i].hash, spans[i].plan, k)] = {int(i), k};
     }
     rows_.width = width_;
+    rows_.rope.clear();
+    for (const vision::Pos3& p : vision::mrope_positions(n_tokens, spans)) rows_.rope.push_back({p.t, p.h, p.w});
     rows_.lookup = [this](int32_t id) { return lookup(id); };
     return &rows_;
 }

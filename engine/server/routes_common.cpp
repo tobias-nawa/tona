@@ -23,15 +23,15 @@ void fill_prompt(const ServerContext& ctx, const Request& q, Job& job) {
 json vision_json(const ServerContext& ctx) {
     if (!ctx.tower) return {{"loaded", false}};
     const auto& d = ctx.tower->dims();
-    return {{"loaded", true},
-            {"encoder", ctx.vision_encoder},
-            {"positions",
-             "sequential"},  // image rows take consecutive 1D positions; M-RoPE is not wired into the GPU kernels yet
-            {"tokens_max", ctx.vision_setup.budget.max_tokens},
-            {"tokens_limit", ctx.vision_setup.hard_max_tokens},
-            {"tower_mb", ctx.tower->weight_bytes() / 1e6},
-            {"patch", d.patch},
-            {"formats", json::array({"png", "jpeg", "gif"})}};
+    return {
+        {"loaded", true},
+        {"encoder", ctx.vision_encoder},
+        {"positions", "mrope"},  // image rows take (t, h, w) positions, the text after them continues at the maximum
+        {"tokens_max", ctx.vision_setup.budget.max_tokens},
+        {"tokens_limit", ctx.vision_setup.hard_max_tokens},
+        {"tower_mb", ctx.tower->weight_bytes() / 1e6},
+        {"patch", d.patch},
+        {"formats", json::array({"png", "jpeg", "gif"})}};
 }
 
 json warm_json(const Job& j) {

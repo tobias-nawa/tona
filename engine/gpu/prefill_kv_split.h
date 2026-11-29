@@ -33,6 +33,7 @@ inline void launch_qsa_prep_cut(QsaPrepArgs a, const KvCut& c, hipStream_t st) {
     rest.n = a.n - n1, rest.pos0 = a.pos0 + n1;
     rest.qfull += (int64_t)n1 * 2 * a.nh * a.hd, rest.qn += (int64_t)n1 * a.nh * a.hd;
     rest.g += (int64_t)n1 * a.nh * a.hd;
+    if (rest.axes) rest.axes += (int64_t)n1 * 3;
     rest.tk += (int64_t)n1 * a.nkv * a.hd, rest.tv += (int64_t)n1 * a.nkv * a.hd;
     a.n = n1;
     if (n1 > 0) launch_qsa_prep(a, st);

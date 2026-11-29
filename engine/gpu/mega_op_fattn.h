@@ -61,15 +61,16 @@ __device__ __forceinline__ void prep_q8(const float (&v)[NV], int8_t* q, float* 
 // op: p[0] attn_q output per token (nh * hd, or nh * 2 hd with gate), p[1] q out [nb][nh][hd], p[2] gate out, p[3] q
 // norm weights, p[4] k [nb][nkv][hd], p[5] k norm weights, p[11] int8 cache, p[12] v [nb][nkv][hd]; i[0] nh, i[1] nkv,
 // i[6] cache row bytes; f[0] eps, f[1] RoPE base. A cache split by position (kv_place.h): p[13] the pinned part, i[7]
-// the cells before it (p[11]). One wave per q head, K head and V head of every token.
+// the cells before it (p[11]). One wave per q head, K head and V head of every token. rpos: the RoPE position (the
+// cache index plus the M-RoPE offset of the sequence, Ctx::rdelta); the cache index of K and V stays pos.
 template <FattnCfg Cfg>
-__device__ __forceinline__ void fattn_prep_q(const MegaOp& op, const Ctx& c, int b, int u, int64_t pos) {
+__device__ __forceinline__ void fattn_prep_q(const MegaOp& op, const Ctx& c, int b, int u, int64_t rpos) {
     constexpr int HD = Cfg.hd, NV = HD / 32;
     const int nh = op.i[0];
     const int64_t stride = (Cfg.gate ? 2 : 1) * HD;
     const float* qf = (const float*)op.p[0] + ((int64_t)b * nh + u) * stride;
     float v[NV];
-    prep_vec<NV, Cfg.qk_norm, Cfg.rope>(qf, (const float*)op.p[3], pos, op, v);
+    prep_vec<NV, Cfg.qk_norm, Cfg.rope>(qf, (const float*)op.p[3], rpos, op, v);
     float* qn = (float*)op.p[1] + ((int64_t)b * nh + u) * HD;
 #pragma unroll
     for (int k = 0; k < NV; k++) qn[c.lane + 32 * k] = v[k];
@@ -80,7 +81,7 @@ __device__ __forceinline__ void fattn_prep_q(const MegaOp& op, const Ctx& c, int
 }
 
 template <FattnCfg Cfg>
-__device__ __forceinline__ void fattn_prep_kv(const MegaOp& op, int b, int u, int64_t pos) {
+__device__ __forceinline__ void fattn_prep_kv(const MegaOp& op, int b, int u, int64_t pos, int64_t rpos) {
     constexpr int HD = Cfg.hd, NV = HD / 32, NS = HD / 32;
     const int nh = op.i[0], nkv = op.i[1];
     const bool is_v = u >= nh + nkv;
@@ -88,9 +89,9 @@ __device__ __forceinline__ void fattn_prep_kv(const MegaOp& op, int b, int u, in
     const float* src = (const float*)(is_v ? op.p[12] : op.p[4]) + ((int64_t)b * nkv + h) * HD;
     float v[NV];
     if (is_v)
-        prep_vec<NV, false, false>(src, nullptr, pos, op, v);
+        prep_vec<NV, false, false>(src, nullptr, rpos, op, v);
     else
-        prep_vec<NV, Cfg.qk_norm, Cfg.rope>(src, (const float*)op.p[5], pos, op, v);
+        prep_vec<NV, Cfg.qk_norm, Cfg.rope>(src, (const float*)op.p[5], rpos, op, v);
     const bool cold = op.p[13] && pos >= op.i[7];
     uint8_t* r = cold ? (uint8_t*)op.p[13] + (pos - op.i[7]) * op.i[6] : (uint8_t*)op.p[11] + pos * op.i[6];
     prep_q8<NV>(v, (int8_t*)r + (int64_t)h * 2 * HD + (is_v ? HD : 0),
@@ -103,9 +104,9 @@ __device__ __noinline__ void op_fattn_prep(const MegaOp& op, const Ctx& c) {
     for (int64_t u0 = c.gw; u0 < (int64_t)c.nb * per; u0 += c.GW) {
         const int b = (int)(u0 / per), u = (int)(u0 % per);
         if (u < nh)
-            fattn_prep_q<Cfg>(op, c, b, u, c.pos + b);
+            fattn_prep_q<Cfg>(op, c, b, u, c.pos + b + c.rdelta);
         else
-            fattn_prep_kv<Cfg>(op, b, u, c.pos + b);
+            fattn_prep_kv<Cfg>(op, b, u, c.pos + b, c.pos + b + c.rdelta);
     }
 }
 

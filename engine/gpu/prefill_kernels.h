@@ -204,6 +204,10 @@ struct QsaPrepArgs {
     int64_t pos0;
     int nh, nkv, hd, idim, ih, blk;
     float eps, base;
+    // M-RoPE (images in the prompt): q and K rotate by pos + rdelta, or by the (t, h, w) triple of the token when axes
+    // is set ([n][3] int32, positions of this chunk); the cache index and the indexer stay at pos
+    int64_t rdelta = 0;
+    const int32_t* axes = nullptr;
 };
 // YaRN table of the RoPE in launch_qsa_prep (constant memory of this translation unit); native until set
 void set_prefill_yarn(const rope::YarnTable& t);

@@ -50,7 +50,7 @@ __device__ __forceinline__ QsaPrep qsa_prep_args(const MegaOp& op) {
 // Unit u of token b, positions pos: q head u (norm + RoPE) and its gate
 __device__ __forceinline__ void qsa_prep_q(const QsaPrep a, const Ctx c, int b, int64_t u, int64_t pos) {
     const float* qf = a.qfull + (int64_t)b * 2 * a.nh * a.hd;
-    wave_norm_rope<8>(qf + u * 2 * a.hd, a.qn + (int64_t)b * a.nh * a.hd + u * a.hd, a.q_norm, pos, a.base, a.eps);
+    wave_norm_rope<8>(qf + u * 2 * a.hd, a.qn + (int64_t)b * a.nh * a.hd + u * a.hd, a.q_norm, pos, {a.base, a.eps});
     for (int i = c.lane; i < a.hd; i += WAVE)
         a.g[(int64_t)b * a.nh * a.hd + u * a.hd + i] = qf[u * 2 * a.hd + a.hd + i];
 }
@@ -60,7 +60,7 @@ __device__ __forceinline__ void qsa_prep_kv(const QsaPrep a, const Ctx c, int b,
     const bool is_v = u >= a.nh + a.nkv;
     const int h = (int)(u - a.nh - (is_v ? a.nkv : 0));
     float* src = (is_v ? (float*)a.tv : a.tk) + ((int64_t)b * a.nkv + h) * a.hd;
-    if (!is_v) wave_norm_rope<8>(src, src, a.k_norm, pos, a.base, a.eps);
+    if (!is_v) wave_norm_rope<8>(src, src, a.k_norm, pos, {a.base, a.eps});
     float v[8];
 #pragma unroll
     for (int k = 0; k < 8; k++) v[k] = src[c.lane + 32 * k];
@@ -111,7 +111,7 @@ __device__ __noinline__ void op_qsa_prep(const MegaOp& op, const Ctx& c) {
         } else if (qsa_select(op, pos)) {
             const int64_t h = u - a.nh - 2 * a.nkv - 1;
             float* iq = a.idx_q + (int64_t)b * a.ih * a.idim + h * a.idim;
-            wave_norm_rope<4>(iq, iq, a.idx_q_norm, pos, a.base, a.eps);
+            wave_norm_rope<4>(iq, iq, a.idx_q_norm, pos, {a.base, a.eps});
         }
     }
 }

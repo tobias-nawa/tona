@@ -11,6 +11,8 @@ namespace {
 struct QsaUnit {
     int64_t t, u, pos;
     int lane;
+    int64_t rpos;          // RoPE position of the token (pos + rdelta)
+    const RopeAxes* axes;  // its three M-RoPE positions, or null
 };
 
 // K or V of one KV head to int8 in the KV cache (K gets norm + RoPE first)
@@ -18,7 +20,7 @@ __device__ __forceinline__ void qsa_kv_unit(const QsaPrepArgs a, const QsaUnit w
     const bool is_v = w.u >= a.nh + a.nkv;
     const int h = (int)(w.u - a.nh - (is_v ? a.nkv : 0));
     float* src = (is_v ? (float*)a.tv : a.tk) + (w.t * a.nkv + h) * a.hd;
-    if (!is_v) wave_norm_rope<8>(src, src, a.k_norm, w.pos, a.base, a.eps);
+    if (!is_v) wave_norm_rope<8>(src, src, a.k_norm, w.rpos, {a.base, a.eps}, w.axes);
     float v[8];
 #pragma unroll
     for (int k = 0; k < 8; k++) v[k] = src[w.lane + 32 * k];
@@ -53,23 +55,24 @@ __device__ __forceinline__ void qsa_pool_unit(const QsaPrepArgs a, const QsaUnit
 
 __global__ void k_qsa_prep(QsaPrepArgs a) {
     const auto& [qfull, qn, g, q_norm, tk, k_norm, tv, kv, row, rk, ring, pool, idx_k_norm, iq, idx_q_norm, n, pos0, nh,
-                 nkv, hd, idim, ih, blk, eps, base] = a;
+                 nkv, hd, idim, ih, blk, eps, base, rdelta, axes] = a;
     const int64_t per = nh + 2 * nkv + 1 + ih;
     const int64_t u0 = ((int64_t)blockIdx.x * TPB + threadIdx.x) / WAVE;
     const int lane = threadIdx.x % WAVE;
     if (u0 >= n * per) return;
     const int64_t t = u0 / per, u = u0 % per, pos = pos0 + t;
     const float* qf = qfull + t * 2 * nh * hd;
+    const RopeAxes* ax = axes ? reinterpret_cast<const RopeAxes*>(axes) + t : nullptr;
     if (u < nh) {
-        wave_norm_rope<8>(qf + u * 2 * hd, qn + t * nh * hd + u * hd, q_norm, pos, base, eps);
+        wave_norm_rope<8>(qf + u * 2 * hd, qn + t * nh * hd + u * hd, q_norm, pos + rdelta, {base, eps}, ax);
         for (int i = lane; i < hd; i += WAVE) g[t * nh * hd + u * hd + i] = qf[u * 2 * hd + hd + i];
     } else if (u < nh + 2 * nkv) {
-        qsa_kv_unit(a, {t, u, pos, lane});
+        qsa_kv_unit(a, {t, u, pos, lane, pos + rdelta, ax});
     } else if (u == nh + 2 * nkv) {
-        qsa_pool_unit(a, {t, u, pos, lane});
+        qsa_pool_unit(a, {t, u, pos, lane, pos, nullptr});
     } else {
         float* q = iq + t * ih * idim + (u - nh - 2 * nkv - 1) * idim;
-        wave_norm_rope<4>(q, q, idx_q_norm, pos, base, eps);
+        wave_norm_rope<4>(q, q, idx_q_norm, pos, {base, eps});
     }
 }
 

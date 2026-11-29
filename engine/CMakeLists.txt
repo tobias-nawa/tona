@@ -538,6 +538,12 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
     target_link_libraries(test_gpu_idx_score PRIVATE tona_gpu)
     add_test(NAME gpu_idx_score COMMAND test_gpu_idx_score)
     set_tests_properties(gpu_idx_score PROPERTIES LABELS gpu)
+    # k_qsa_prep with M-RoPE: (p, p, p) and delta 0 bit-identical to the plain RoPE, delta and axes as specified; GPU only
+    add_executable(test_gpu_qsa_mrope tests/test_gpu_qsa_mrope.hip)
+    target_include_directories(test_gpu_qsa_mrope PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(test_gpu_qsa_mrope PRIVATE tona_gpu)
+    add_test(NAME gpu_qsa_mrope COMMAND test_gpu_qsa_mrope)
+    set_tests_properties(gpu_qsa_mrope PROPERTIES LABELS gpu)
     # k_attn_wmma against its frozen predecessor, byte for byte (tests/attn_wmma_ref.h); needs the GPU, no model
     add_executable(test_gpu_attn_wmma tests/test_gpu_attn_wmma.hip)
     target_include_directories(test_gpu_attn_wmma PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests)

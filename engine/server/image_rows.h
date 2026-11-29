@@ -21,8 +21,10 @@ public:
     explicit ImageRowCache(std::shared_ptr<vision::ImageEncoder> enc, int width, size_t keep = 8)
         : enc_(std::move(enc)), width_(width), keep_(keep) {}
 
-    // The rows of the job's images as a backend lookup; valid until the next begin()
-    const backend::ImageRows* begin(const std::vector<vision::ImageSpan>& spans, const std::vector<ImagePart>& images);
+    // The rows of the job's images as a backend lookup, with the M-RoPE positions of its n_tokens prompt tokens; valid
+    // until the next begin()
+    const backend::ImageRows* begin(const std::vector<vision::ImageSpan>& spans, const std::vector<ImagePart>& images,
+                                    size_t n_tokens);
     void end() { rows_.lookup = nullptr; }
     int encoded() const { return encoded_; }  // images encoded since start
 

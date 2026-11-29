@@ -169,11 +169,7 @@ public:
 
     int64_t pos() const override { return pos_; }
     // Image rows need the plain embedding (a PLE model would look the n-grams of the virtual ids up)
-    bool set_image_rows(const backend::ImageRows* rows) override {
-        if (rows && (ple_table_ || (int)rows->width != (int)h_.d)) return false;
-        image_rows_ = rows;
-        return true;
-    }
+    bool set_image_rows(const backend::ImageRows* rows) override;
     int64_t max_ctx() const override { return max_ctx_; }
     const MegaStats& stats() const override { return stats_; }
     backend::Info info() const override { return {"hip-gfx1200", vram_, pin_bytes_, kv_bytes_, kv_host_, slots_}; }
@@ -353,6 +349,8 @@ private:
     uint8_t* snap_ = nullptr;
     bool snap_valid_ = false;
     int64_t snap_pos_ = 0;
+    RopeState rope_;       // M-RoPE of the slot: RoPE position minus cache index (gpu/mega_rope.h), 0 without images
+    RopeAxesBuf rope_ax_;  // positions of the chunk of an image prefill
     std::vector<int32_t> snap_tokens_;
     int snap_commit_ = 0, snap_parity_ = 0;
     unsigned long long *d_prof_ = nullptr, *d_arr_ = nullptr;

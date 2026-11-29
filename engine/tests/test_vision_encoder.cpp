@@ -6,7 +6,6 @@
 #include "vision/encoder_ref.h"
 
 using namespace tona::vision;
-namespace fs = std::filesystem;
 
 namespace {
 
@@ -43,7 +42,7 @@ void test_positions(const Mmproj& m) {
 void test_embed(const Mmproj& m) {
     const Plan p = plan_8x8();
     Image flat;
-    flat.w = 8, flat.h = 8, flat.rgb.assign(8 * 8 * 3, 255);  // every normalised value is 1.0
+    flat.w = 8, flat.h = 8, flat.rgb.assign(size_t{8} * 8 * 3, 255);  // every normalised value is 1.0
     const auto x = embed_patches(m, flat, p);
     const auto w0 = tensor_f32(*m.patch0), w1 = tensor_f32(*m.patch1), b = tensor_f32(*m.patch_b);
     const auto pos = position_rows(m, p);

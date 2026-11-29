@@ -327,7 +327,7 @@ PrefillInfo Engine::prefill_with_images(Job& j) {
     };
     if (j.spans.empty()) return run();
     if (!image_rows_) throw std::runtime_error("this server has no image encoder");
-    const backend::ImageRows* rows = image_rows_->begin(j.spans, j.images);
+    const backend::ImageRows* rows = image_rows_->begin(j.spans, j.images, j.prompt.size());
     if (!gen_.backend().set_image_rows(rows)) throw std::runtime_error("this backend cannot take image rows");
     struct Clear {
         Engine& e;

@@ -98,6 +98,7 @@ struct HostSnap {
     std::vector<int32_t> tokens;
     int64_t pos = 0;
     int commit = 0, parity = 0;
+    int64_t rope_delta = 0;  // M-RoPE: RoPE position minus cache index after the last image (0: text only)
     Bytes state, kv, pool, dring;
     size_t bytes() const { return state.size() + kv.size() + pool.size() + dring.size(); }
 };
