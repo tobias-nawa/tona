@@ -29,12 +29,19 @@ public:
         since_cpu_ = 0;
         if (measured_ms <= 0.0 || calibrated_ms <= 0.0) return;
         last_[n_++ % kCalls] = measured_ms / calibrated_ms;
+        if (log_ && since_log_++ % 20 == 0)
+            std::fprintf(stderr, "PRICETRACK t=%.2fs call %.3f ms vs %.3f ms calibrated, scale %.2f\n", seconds(),
+                         measured_ms, calibrated_ms, applied_);
         if (n_ < kCalls) return;
         const double lo = *std::min_element(last_, last_ + kCalls), hi = *std::max_element(last_, last_ + kCalls);
+        const double before = applied_;
         if (lo > applied_ * kFactor)
             applied_ = std::min(lo, kMaxScale);
         else if (hi < applied_ / kFactor)
             applied_ = std::max(hi, 0.25);
+        if (log_ && applied_ != before)
+            std::fprintf(stderr, "PRICETRACK t=%.2fs scale %.2f -> %.2f (last ratios %.2f %.2f %.2f)\n", seconds(),
+                         before, applied_, last_[0], last_[1], last_[2]);
     }
     // At every layer plan: counts the plans since the CPU was measured
     void plan() { ++since_cpu_; }
@@ -58,6 +65,7 @@ private:
     double last_[kCalls] = {};
     int n_ = 0;
     int since_cpu_ = 0;
+    int since_log_ = 0;
 };
 
 }  // namespace tona::cuda
