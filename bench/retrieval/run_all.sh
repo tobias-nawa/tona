@@ -24,7 +24,7 @@ q3=dense:qwen3-0.6b,dense:qwen3-0.6b+dim=512+int8,hybrid:qwen3-0.6b,hybrid:qwen3
 case "${STAGE:-all}" in
     1) default="$lex,$q3" ;;
     2) default="fts5-trigram,dense:qwen3-0.6b,dense:embeddinggemma2,hybrid:embeddinggemma2,dense:jina-code-1.5b,hybrid:jina-code-1.5b" ;;
-    3) default="fts5-trigram,dense:qwen3-0.6b,rerank:qwen3-0.6b:qwen3-0.6b,late:lateon-edge,late:lateon" ;;
+    3) default="fts5-trigram,bm25,hybrid:qwen3-0.6b+lex=both+w=2,rerank:qwen3-0.6b:qwen3-0.6b+lex=both+w=2,late:lateon-edge,late:lateon" ;;
     tune) h=hybrid:qwen3-0.6b
         default="fts5-trigram,bm25,dense:qwen3-0.6b,$h,$h+rrf=10,$h+w=2,$h+w=3,$h+level=file,$h+lex=bm25,$h+lex=both,$h+lex=both+level=file,$h+lex=both+w=2,$h+lex=bm25+level=file,$h+lex=bm25+level=file+w=2" ;;
     all) default="$lex,$q3,rerank:qwen3-0.6b:qwen3-0.6b,dense:embeddinggemma2,hybrid:embeddinggemma2,dense:jina-code-1.5b,hybrid:jina-code-1.5b,late:lateon-edge,late:lateon" ;;
