@@ -87,3 +87,21 @@ Auto picked keep 1 of 1, 3 to 4 of 4, 6 to 8 of 8 (calibration varies per start:
 It is at or below the best fixed setting at every width and 8 to 15 % faster than the old default 0. All CPU-side numbers drift up from
 round 1 to 3 (also for -1 and 8), so the first-round advantage of auto at width 8 (20.9 vs 24.5 to 27.2) is partly position; rounds 2 and 3
 give auto a 0 to 11 % lead over the best fixed. No outlier in the 15 auto runs.
+
+## Thread reduction on a measured stall (replaces the VM-flag rule)
+
+The hypervisor flag is also set on WSL2 and on Windows hosts with VBS, so a flag rule would cut threads without any steal. The count
+now stays the full core count and drops to `vm_threads` (5/8, 26 gives 16) only after `cpu/stall_guard.h` sees both: one call of the
+experts more than 6x the running median and above 5 ms, and steal ticks in `/proc/stat` since the last look (read on a candidate only).
+One stderr line, then the rest of the process runs with the reduced count. No `/proc/stat` (not Linux), bare metal and WSL2: no steal, no switch.
+
+Plan: 26 runs at the default 26 threads (`OMP_NUM_THREADS` unset, keep -1, widths 1/4/8, `TONA_VRAM_GB=14`). Expectation: about 30 % of the
+runs see a stall (earlier: 4 of 13); after the switch none of the passes is slow. Raw: `work/results/rtx4090vm/2026-11-30-persistent/guard_floor{1ms,5ms}.txt`.
+
+Result with the 5 ms floor: 9 of 26 runs switched (at a stall of 13 to 17 ms per call, median call 0.04 to 0.07 ms). Slow passes (over 40 ms): 1,
+the stalled run 7, whose width-1 pass averaged 240 ms (steal 4.4 % of the run) before the switch; widths 4 and 8 of that run were normal
+(18.1, 24.8 ms) after it. No slow pass in any run after its switch. Median pass at widths 1/4/8: runs without a switch 10.84 / 16.54 / 24.64 ms,
+runs with a switch 10.85 / 17.86 / 25.06 ms (the switched runs include the stalled call and the 16-thread part). Cost of the guard itself:
+two clock reads per expert call. With the first floor (1 ms) 11 of 20 runs switched on 1 to 2.5 ms calls that were noise; 5 ms removed those.
+Run 22 shows one mild w8 stall (31.4 ms) in the pass that triggered; a stall before the first steal tick is seen is not caught (the steal
+counter ticks at 100 Hz), which is the cost of the steal condition.
