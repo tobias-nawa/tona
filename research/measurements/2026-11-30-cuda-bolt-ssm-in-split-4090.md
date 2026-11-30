@@ -23,11 +23,11 @@ pick another kernel variant for 4.5k rows than for 10k); only the time decides h
 
 Width 1: +0.2 % (0.02 ms), no gain.
 
-**Cause (Nsight Systems, width 1, the same build).** With the split the conv kernel takes 21 us on average instead of a few: the z matvec
-runs on all SMs at the same time and conv and scan queue behind its blocks, so the overlap moves their time into the z kernel's shadow
-instead of removing it. The matvec kernel of the in-projection (type 40) averages 26.5 us when split in two (full 37.6 us for the
-combined launches before), i.e. the two halves cost 53 us together, more than the 37.6 us of the whole: the smaller grids use the 128 SMs
-worse, which eats what the overlap saves.
+**Cause (Nsight Systems, width 1, 128-token prompt, 16 generated; top-13 kernels by time only, prefill included, so indicative).** With
+the split, `k_mamba_conv_silu` averages 21 us (it is not among the top kernels without the split, where it is a few us): the z matvec runs on
+all SMs at the same moment and conv queues behind its blocks. The summed time of the type-40 matvec kernels rises from 48.1 ms (1280
+launches, 37.6 us) to 50.9 ms (1920 launches, 26.5 us), +5.8 %: two smaller grids use the 128 SMs worse than one. Both effects eat what
+the overlap saves. A per-kernel timeline of one layer was not taken.
 
 **Decision: dropped, code reverted.** The same result as the latent fork (`2026-11-30-cuda-bolt-latent-fork-4090.md`): a second
 kernel beside a short one does not run concurrently when it fills the GPU; the window of idle DRAM is too short for a kernel that needs the whole GPU.
