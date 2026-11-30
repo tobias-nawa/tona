@@ -143,28 +143,27 @@ void TeamPool::force_mode(WaitMode m) {
 
 TeamPool::~TeamPool() {
     stop_.store(true, std::memory_order_seq_cst);
-    for (auto& s : slots_) {
-        s->go.v.fetch_add(1, std::memory_order_seq_cst);
-        wake_all(s->go);
-    }
+    go_.v.fetch_add(1u << 8, std::memory_order_seq_cst);
+    wake_all(go_);
     for (auto& t : threads_) t.join();
 }
 
 void TeamPool::grow(int workers) {
     while (static_cast<int>(threads_.size()) < workers) {
         const int tid = static_cast<int>(threads_.size()) + 1;
-        slots_.push_back(std::make_unique<Slot>());
-        threads_.emplace_back([this, tid] { worker_main(tid); });
+        // The word as it is now: the worker waits for the next call, not for one that came before it existed
+        const uint32_t seen = go_.v.load(std::memory_order_acquire);
+        threads_.emplace_back([this, tid, seen] { worker_main(tid, seen); });
     }
 }
 
-void TeamPool::worker_main(int tid) {
-    WaitFlag& go = slots_[static_cast<size_t>(tid) - 1]->go;
-    uint32_t seen = 0;
+void TeamPool::worker_main(int tid, uint32_t seen) {
     for (;;) {
-        const bool parked = wait_change(go, seen, shared_.budget_us.load(std::memory_order_relaxed), shared_);
-        seen = go.v.load(std::memory_order_acquire);
+        const bool parked = wait_change(go_, seen, shared_.budget_us.load(std::memory_order_relaxed), shared_);
+        seen = go_.v.load(std::memory_order_acquire);
         if (stop_.load(std::memory_order_acquire)) return;
+        // Not in this call's team: the master does not wait for this worker
+        if (tid >= static_cast<int>(seen & 0xffu)) continue;
         if (parked) {
             const uint64_t lat = (now_ns() - shared_.t_publish_ns) / 1000;
             uint32_t cur = shared_.wake_us.load(std::memory_order_relaxed);
@@ -186,6 +185,7 @@ void TeamPool::run_impl(int n, void* ctx, Fn fn) {
         fn(ctx, t);
         return;
     }
+    n = std::min(n, 255);  // the team size shares a word with the generation
     grow(n - 1);
     shared_.n = n;
     ctx_ = ctx;
@@ -195,11 +195,9 @@ void TeamPool::run_impl(int n, void* ctx, Fn fn) {
     shared_.wake_us.store(0, std::memory_order_relaxed);
     shared_.t_publish_ns = now_ns();
     check_power(shared_.t_publish_ns);
-    for (int w = 1; w < n; ++w) {
-        WaitFlag& go = slots_[static_cast<size_t>(w) - 1]->go;
-        go.v.fetch_add(1, std::memory_order_seq_cst);
-        if (go.waiters.load(std::memory_order_seq_cst) > 0) wake_all(go);
-    }
+    gen_ += 1u << 8;
+    go_.v.store(gen_ | static_cast<uint32_t>(n), std::memory_order_seq_cst);
+    if (go_.waiters.load(std::memory_order_seq_cst) > 0) wake_all(go_);
     Team t0(0, shared_);
     fn(ctx, t0);
     barrier_arrive(shared_.join, n, shared_);

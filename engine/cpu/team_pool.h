@@ -110,12 +110,14 @@ private:
     using Fn = void (*)(void*, Team&);
     void run_impl(int n, void* ctx, Fn fn);
     void grow(int workers);
-    void worker_main(int tid);
+    void worker_main(int tid, uint32_t seen);
     void check_power(uint64_t now);
 
-    struct Slot {
-        WaitFlag go;
-    };
+    // The call a worker waits for: generation in the upper 24 bits, team size in the lower 8. One word for all
+    // workers, so a parked team is woken by a single futex call instead of one per worker, and a worker that reads the
+    // word knows from the word alone whether the call is its own
+    WaitFlag go_;
+    uint32_t gen_ = 0;
     std::mutex mu_;
     TeamShared shared_;
     WaitParams params_;
@@ -125,7 +127,6 @@ private:
     bool pure_passive_ = false;  // TONA_CPU_WAIT=passive: no spin anywhere (measurement override)
     bool frozen_ = false;        // force_mode(Spin or Passive): the controller leaves the budget alone
     uint64_t next_power_ns_ = 0;
-    std::vector<std::unique_ptr<Slot>> slots_;
     std::vector<std::thread> threads_;
     void* ctx_ = nullptr;
     Fn fn_ = nullptr;
