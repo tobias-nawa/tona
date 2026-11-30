@@ -10,6 +10,7 @@
 
 #include "backend/cuda/cublaslt.h"
 #include "backend/cuda/device.h"
+#include "backend/cuda/kernels/moe_tc_gemm.h"
 #include "backend/cuda/mtp.h"
 #include "backend/cuda/offload.h"
 #include "backend/cuda/seq.h"
@@ -30,6 +31,14 @@ struct RawMat {
     int64_t rb = 0;
     int out_rows = 0;
     int k = 0;
+};
+
+// The three weight arrays of the experts one tensor-core call reads, and the stride between two experts of each: the
+// arena of the VRAM slots, or a staged batch of streamed experts
+struct TcWeights {
+    const uint8_t *gate, *up, *down;
+    int64_t row_g, row_u, row_d;  // bytes of one row
+    int64_t eb_g, eb_u, eb_d;     // bytes between two experts
 };
 
 struct ExpPtrs {
@@ -107,8 +116,11 @@ private:
     void run_one_expert_slice(const DevMoe& moe, const ExpPtrs& ep, const ExpBucket& bk, int sidx);
     void run_vram_experts(const DevMoe& moe, const std::vector<std::pair<int, int>>& vram_exps, cudaStream_t st);
     bool moe_tc_eligible(const DevMoe& moe, size_t n_vram_exps) const;
-    int build_moe_tc_tasks(const std::vector<std::pair<int, int>>& vram_exps, int& max_end);
+    int build_moe_tc_tasks(const std::vector<std::pair<int, int>>& experts, int& max_end, kern::MoeTcTask* tasks);
+    bool run_experts_tc(const TcWeights& w, const std::vector<std::pair<int, int>>& experts, cudaStream_t st);
     bool run_vram_experts_tc(const DevMoe& moe, const std::vector<std::pair<int, int>>& vram_exps, cudaStream_t st);
+    bool run_staged_experts_tc(const DevMoe& moe, const std::vector<int>& host_exps, size_t base, size_t cnt,
+                               const uint8_t* raw, cudaStream_t st);
     void enqueue_host_batch(const HostLayerExps& he, const std::vector<int>& host_exps, size_t start, size_t cnt,
                             int buf_idx);
     void build_buckets(uint32_t l, int n_tok, OffloadEngine* offload, std::vector<std::pair<int, int>>& vram_exps,
@@ -136,6 +148,9 @@ private:
     cudaEvent_t ev_stage_[2] = {nullptr, nullptr};
     cudaEvent_t ev_free_[2] = {nullptr, nullptr};
     size_t stage_exp_stride_ = 0;
+    cudaEvent_t ev_tasks_[2] = {};  // the host task list of region i is free again (its copy has run)
+    int tasks_region_ = 0;
+    size_t tasks_cap_ = 0;  // entries of one region of h_moe_tasks_
     size_t stage_up_off_ = 0;
     size_t stage_down_off_ = 0;
 

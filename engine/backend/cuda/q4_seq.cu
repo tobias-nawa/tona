@@ -4,6 +4,7 @@
 #include <stdexcept>
 
 #include "backend/cuda/kernels/attn.h"
+#include "backend/cuda/miss_promote.h"
 #include "backend/cuda/q4_seq.h"
 #include "backend/env.h"
 #include "backend/snap_layout.h"
@@ -294,6 +295,9 @@ void fill_ple_host(const Qwen4ExpModel& m, const std::vector<int32_t>& prefix, c
 
 Q4OffloadEngine::Q4OffloadEngine(const Q4Weights& w, const Hparams& h) : w_(w), h_(h) {
     fill_k_ = static_cast<int>(std::clamp<int64_t>(env::integer("TONA_CUDA_FILL_K", 2), 0, 8));
+    // Pinned experts: every miss crosses PCIe into a slot and the GPU computes it, instead of the CPU (Bolt:
+    // research/measurements/2026-11-29-cuda-5060ti-bolt-dflash.md); TONA_CUDA_CPU_KEEP=-1 keeps the CPU path
+    cpu_keep_ = static_cast<int>(env::integer("TONA_CUDA_CPU_KEEP", w_.experts_pinned() ? kKeepAuto : -1));
     cuda_check(cudaEventCreateWithFlags(&ev_route_, cudaEventDisableTiming), "q4 ev_route");
     ev_moe_done_.resize(h_.n_layer, nullptr);
     ev_fill_done_.resize(h_.n_layer, nullptr);
@@ -316,6 +320,8 @@ Q4OffloadEngine::Q4OffloadEngine(const Q4Weights& w, const Hparams& h) : w_(w), 
     dev_bytes_ = d_work_.bytes() + d_cpu_fix_.bytes();
     pinned_mask_.assign(h_.n_expert, 0);
     miss_pos_.assign(h_.n_expert, -1);
+    promoter_.init(h_.n_expert);
+    if (cpu_keep_ == kKeepAuto) calibrate_share();
 }
 
 Q4OffloadEngine::~Q4OffloadEngine() {
@@ -382,6 +388,9 @@ void Q4OffloadEngine::plan_layer(uint32_t l, int nb, LayerWorkPlan& plan, cudaSt
             }
         }
     }
+    const int n_miss = static_cast<int>(plan.cpu_exps.size());
+    const int keep = choose_keep(cpu_keep_, share_, n_miss);
+    if (keep >= 0 && n_miss > keep) promote_misses(l, nb, nu, keep, plan);
     q4_fill_cpu_w(ids, ew, miss_pos_, nb, nu, plan);
     stats_.cpu_experts += plan.n_cpu_exps;
     const int eff_fill_k = cache.has_empty() ? std::max(fill_k_, 8) : fill_k_;

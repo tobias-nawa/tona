@@ -7,6 +7,7 @@
 #include "backend/cuda/nh_plan.h"
 #include "backend/cuda/plan.h"
 #include "backend/cuda/q4_plan.h"
+#include "backend/cuda/share_model.h"
 #include "tests/test_support.h"
 
 namespace {
@@ -71,6 +72,23 @@ void test_default_reserve() {
     // kernels of a prefill that follows: 640 MiB passed on the 16 GB card, 512 MiB failed
     EXPECT(cuda_default_reserve_mb(false) >= 640);
     EXPECT(static_cast<size_t>(cuda_default_reserve_mb(false)) << 20 == kVramReserveBytes);
+}
+
+void test_share_model() {
+    // This VM: the CPU takes 0.3 ms per expert after 0.1 ms, a copy 0.1 ms: everything goes over PCIe at every width
+    ShareModel slow_cpu;
+    slow_cpu.cpu0 = 0.1, slow_cpu.cpu_per = 0.3, slow_cpu.pcie_per = 0.1, slow_cpu.valid = true;
+    for (int n = 1; n <= 16; ++n) EXPECT(slow_cpu.keep_for(n) == 0);
+    // A fast CPU behind a slow link keeps a part, the larger the more misses
+    ShareModel fast_cpu;
+    fast_cpu.cpu0 = 0.02, fast_cpu.cpu_per = 0.05, fast_cpu.pcie_per = 0.2, fast_cpu.valid = true;
+    EXPECT(fast_cpu.keep_for(1) == 1);
+    EXPECT(fast_cpu.keep_for(8) >= 4 && fast_cpu.keep_for(8) <= 8);
+    EXPECT(fast_cpu.keep_for(8) >= fast_cpu.keep_for(4));
+    // A fixed setting wins over the model; an unusable calibration promotes everything
+    EXPECT(choose_keep(2, fast_cpu, 8) == 2 && choose_keep(-1, fast_cpu, 8) == -1);
+    EXPECT(choose_keep(kKeepAuto, fast_cpu, 8) == fast_cpu.keep_for(8));
+    EXPECT(choose_keep(kKeepAuto, ShareModel{}, 8) == 0);
 }
 
 void test_resident_and_offload_plan() {
@@ -332,6 +350,7 @@ int main() {
         test_arch_and_types();
         test_wait_and_watchdog();
         test_default_reserve();
+        test_share_model();
         test_resident_and_offload_plan();
         test_lru_cache();
         test_mtp_and_prefill_plan();
