@@ -53,7 +53,8 @@ megakernel waits, stop processes by PID, own port (8662 is this repository's def
   directories, other worktrees, logs, model copies, caches): list the contents, find each result, log and script in the
   repository (a measurement file, a commit) or in a pinned source it can be rebuilt from, commit what is missing first
   (aggregates, no private data), then delete and say what you checked. When in doubt, keep it.
-- Test servers on their own port, never on the port of the machine owner's server, and under
+- Test servers on a free port chosen at start (`just _free-port`), never a fixed one and never the port of the machine
+  owner's server: with a fixed port, two workers end up talking to each other's server, and under
   `systemd-run --user --scope -p MemoryMax=<class> -p MemorySwapMax=0`, so a runaway server cannot swap the desktop.
 - Large files (models, builds, traces, benchmark data) under `work/` (ignored) or `/var/tmp`, never `/tmp` where it
   is RAM.
