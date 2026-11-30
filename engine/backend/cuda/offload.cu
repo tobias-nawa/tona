@@ -158,7 +158,10 @@ void OffloadEngine::plan_layer(uint32_t l, int nb, LayerWorkPlan& plan, cudaStre
     const int n_miss = static_cast<int>(plan.cpu_exps.size());
     price_.plan();
     int keep = choose_keep(cpu_keep_, live_share(), n_miss, nb);
-    if (cpu_keep_ == kKeepAuto && keep == 0 && n_miss > 0 && price_.probe_due()) keep = 1;  // measure the CPU again
+    if (cpu_keep_ == kKeepAuto && keep == 0 && n_miss > 0 && price_.probe_due()) {
+        keep = 1;
+        price_.probed();
+    }  // measure the CPU again
     if (keep >= 0 && n_miss > keep) promote_misses(l, nb, nu, keep, plan);
     fill_cpu_weights(ids, ew, miss_pos_, nb, nu, plan);
     stats_.cpu_experts += plan.n_cpu_exps;

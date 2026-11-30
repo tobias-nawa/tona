@@ -7,7 +7,10 @@
 // so every kProbeEvery layer plans one miss goes to the CPU as a probe. Host only, so the unit test covers it.
 #pragma once
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 
 namespace tona::cuda {
 
@@ -39,9 +42,18 @@ public:
     // The factor on the calibrated CPU prices
     double scale() const { return applied_; }
     // A loaded CPU is measured again once in a while, even when the copies carry all misses
+    // The probe was taken: logged under TONA_ROUTE_WAIT
+    void probed() const {
+        if (log_) std::fprintf(stderr, "PRICETRACK t=%.2fs probe at scale %.2f\n", seconds(), applied_);
+    }
     bool probe_due() const { return applied_ > kProbeScale && since_cpu_ >= kProbeEvery; }
 
 private:
+    static double seconds() {
+        static const auto t0 = std::chrono::steady_clock::now();
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    }
+    bool log_ = std::getenv("TONA_ROUTE_WAIT") != nullptr;
     double applied_ = 1.0;
     double last_[kCalls] = {};
     int n_ = 0;
