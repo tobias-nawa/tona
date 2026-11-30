@@ -18,6 +18,9 @@ using ValMap = std::map<std::string, std::vector<float>>;
 
 inline constexpr uint64_t D = 8, VOCAB = 16, LATENT = 4, SHEXP = 6;
 
+// std::string::contains is C++23; the CUDA tests compile this header as C++20
+inline bool has(const std::string& s, const char* part) { return s.find(part) != std::string::npos; }
+
 inline void write_tensors(GgufWriter& w, const Spec& tensors, const ValMap& overrides, uint64_t seed) {
     uint64_t off = 0;
     for (const auto& [n, d] : tensors) {
@@ -37,7 +40,7 @@ inline void write_tensors(GgufWriter& w, const Spec& tensors, const ValMap& over
             for (auto& x : v) {
                 seed = seed * 6364136223846793005ull + 1442695040888963407ull;
                 const float u = (float)((seed >> 40) & 0xFFFF) / 65535.0f - 0.5f;
-                x = n.contains("norm.weight") ? 1.0f + 0.1f * u : n.contains(".scale") ? 1.0f + 0.5f * u : 0.4f * u;
+                x = has(n, "norm.weight") ? 1.0f + 0.1f * u : has(n, ".scale") ? 1.0f + 0.5f * u : 0.4f * u;
             }
         }
         const size_t at = w.b.size();
