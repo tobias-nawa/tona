@@ -116,7 +116,7 @@ int Evergreen::apply(const std::string& edits, const std::string& scope, int tur
             n++;
         } else if (line[0] == '+' && parse_add(rest, kind, text)) {
             n += add(kind, clip(text, 400), scope, turn) ? 1 : 0;
-        } else if (line[0] == '~' && rest.find(':') != std::string::npos) {
+        } else if (line[0] == '~' && rest.contains(':')) {
             const size_t colon = rest.find(':');
             n += replace(trim(rest.substr(0, colon)), clip(trim(rest.substr(colon + 1)), 400), scope, turn) ? 1 : 0;
         }
@@ -143,7 +143,7 @@ std::string Evergreen::render() const {
             if (e.kind != kind || !is_current(e)) continue;
             s += "- [" + e.kind + "] " + (e.scope.empty() ? "" : "(" + e.scope + ") ") + e.text;
             if (e.status == "conflict") s += " (possible conflict with " + e.link + ": ask the user which one holds)";
-            s += "\n";
+            s += '\n';
         }
     return s;
 }
@@ -163,7 +163,7 @@ void Evergreen::enforce_cap(size_t max_chars) {
                 victim = i;
         if (victim == items_.size()) break;
         items_[victim].status = "closed";
-        items_[victim].history.push_back("dropped to fit the cap");
+        items_[victim].history.emplace_back("dropped to fit the cap");
     }
 }
 
