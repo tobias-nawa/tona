@@ -119,7 +119,7 @@ void OffloadEngine::plan_layer(uint32_t l, int nb, LayerWorkPlan& plan, cudaStre
     int* g_slots = tmap + work_cap_;
     int* g_xidx = tmap + 2 * work_cap_;
     LruCache& cache = caches_[l];
-    trace_route(l, nb, nu, ids, cache);
+    trace_route(l, nb, nu, ids, cache, la_.candidates(l, nb));
     la_.observe(l, nb, nu, ids, cache);
 
     std::fill(pinned_mask_.begin(), pinned_mask_.end(), 0);

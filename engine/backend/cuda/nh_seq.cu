@@ -287,7 +287,7 @@ void NhOffloadEngine::plan_layer(int moe_idx, int nb, LayerWorkPlan& plan, cudaS
     int* g_slots = tmap + work_cap_;
     int* g_xidx = tmap + 2 * work_cap_;
     LruCache& cache = caches_[moe_idx];
-    trace_route(static_cast<uint32_t>(moe_idx), nb, nu, ids, cache);
+    trace_route(static_cast<uint32_t>(moe_idx), nb, nu, ids, cache, la_.candidates(static_cast<uint32_t>(moe_idx), nb));
     la_.observe(static_cast<uint32_t>(moe_idx), nb, nu, ids, cache);
 
     std::fill(pinned_mask_.begin(), pinned_mask_.begin() + ne, 0);

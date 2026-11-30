@@ -72,3 +72,18 @@ Sweep, MTP server, passive, 3 interleaved rounds (n = 6), one SHA `ee8b0efdbb740
 Final check of the defaults (2 rounds, n = 4): prefetch off 194.4 | on 204.5 (+5.2 %) | spin (prefetch switches itself off) 214.7 (+10.4 %), same SHA.
 
 Summary of the three engines, passive wait policy, defaults on: Ornith +9.1 %, Bolt +11.8 %, Coder +3.9 to +5.2 %; with spin the Coder (+10 %) and Ornith (+17 %) gain more from the CPU than from the prefetch, Bolt equal (spin 187 to 193, prefetch 192).
+
+## Coder predictor: can the hit share of the prefetch rise? (trace study, no code built)
+
+Plan: the prefetch of the Coder covers 32 to 38 % of the misses with 3 copies. Question: does a better candidate list raise this clearly (the build threshold: +10 points of covered misses at equal copies)? Method: one Coder MTP decode (256 tokens, SHA `ee8b0efdbb740a89`), prefetch off (`TONA_CUDA_PREFETCH=0`, otherwise the prefetch hides the misses it covers), `TONA_CUDA_LOOKAHEAD=1 TONA_ROUTE_TRACE=<file>`; the trace now also prints the 24 candidates per token of each layer after a `|`. Offline replay of 1457 layer passes (passes before 20 skipped), 2.8 misses per pass.
+
+| Candidate list | Covered misses | Precision (copies used) |
+|---|---|---|
+| top 8 (union over the tokens) | 44.0 % | |
+| top 16 | 71.3 % | |
+| top 8 plus experts requested in this layer in the last 3 passes | 45.3 % | |
+| 3 copies, rank by rank over the tokens (built) | 37.6 % | 34.5 % |
+| 3 copies, by the number of tokens that list the expert in the top 8 | 36.4 % | 33.4 % |
+| 3 copies, by the sum of 1 / rank | 35.3 % | 32.4 % |
+
+Verdict: no clear lift, nothing built. The history of the layer adds 1.3 points; the other rankings are 1 to 2 points below the rank-by-rank order. The coverage is limited by the quality of the candidates, not by the order: the top 16 hold 71 % of the misses, but copying 16 experts costs more than it saves (Ornith 8 of 16: -23 %). A two-layer lookahead runs the router of layer l + 2 on the input of layer l; the prediction of l + 1 from l is already the 44 % case, a larger distance only lowers it (prior art: research/measurements/2026-10-24-expert-prediction.md), so it is not built. The drafter idea (SP-MoE) does not carry over: the MTP head of the Coder is one MoE layer with its own experts, its routing says nothing about the 48 target layers. Reopen when a predictor with learned per-layer weights is available (trained on the traces of this file's method).
