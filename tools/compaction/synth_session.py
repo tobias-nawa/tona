@@ -230,7 +230,7 @@ class Gen:
             self.pending_error = None
 
 
-def generate(turns, seed, result_chars, paraphrase=False):
+def generate(turns, seed, result_chars, paraphrase=False, scoped=False):
     """The session and its labels: ({messages}, {"facts": [...], "checkpoints": [...]})."""
     g = Gen(seed, result_chars)
     g.user(GOAL)
@@ -241,7 +241,7 @@ def generate(turns, seed, result_chars, paraphrase=False):
     for rule in rules:
         g.fact("keep", "rule", [rule[:-1]])
     g.say("Noted. I will follow these rules.")
-    plan, quiet = synth_facts.schedule(turns, paraphrase), synth_facts.quiet_modules(turns)
+    plan, quiet = synth_facts.schedule(turns, paraphrase, scoped), synth_facts.quiet_modules(turns)
     for n in range(turns):
         g.turn(n, plan.get(n, []), quiet.get(n, set()))
     return g.out, {"facts": g.facts, "checkpoints": g.checkpoints}
@@ -253,9 +253,10 @@ def main():
     ap.add_argument("--turns", type=int, default=12)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--paraphrase", action="store_true", help="also plant reversals that share no identifier")
+    ap.add_argument("--scoped", action="store_true", help="also plant two-product decisions and a scope correction")
     ap.add_argument("--result-chars", type=int, default=2000, help="typical tool result size; some are larger")
     a = ap.parse_args()
-    msgs, labels = generate(a.turns, a.seed, a.result_chars, a.paraphrase)
+    msgs, labels = generate(a.turns, a.seed, a.result_chars, a.paraphrase, a.scoped)
     with open(a.out, "w", encoding="utf-8") as fh:
         json.dump(msgs, fh, separators=(",", ":"))
     with open(a.out.removesuffix(".json") + ".labels.json", "w", encoding="utf-8") as fh:

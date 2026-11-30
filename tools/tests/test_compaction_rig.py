@@ -72,6 +72,16 @@ def test_paraphrased_reversals_share_no_identifier_and_count_apart():
     assert all(f["kind"] != "paraphrase" for f in plain[1]["facts"])
 
 
+def test_scoped_cases_plant_two_products_and_a_scope_correction():
+    msgs, labels = synth_session.generate(40, 1, 1500, False, True)
+    scope = [f for f in labels["facts"] if f["class"] == "scope"]
+    assert len(scope) == 9 and sum(f["kind"] == "scope_correction" for f in scope) == 3
+    for f in scope:
+        assert all(n in synth_session.json.dumps(msgs[f["msg"]]) for n in f["needles"])
+    assert not any(f["class"] == "superseded" and f["kind"] == "two_products" for f in labels["facts"])
+    assert not any(f["class"] == "scope" for f in synth_session.generate(40, 1, 1500)[1]["facts"])
+
+
 def test_labels_point_at_their_facts_and_cover_every_class():
     msgs, labels = synth_session.generate(30, 1, 1500)
     classes = {}

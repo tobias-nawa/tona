@@ -20,6 +20,9 @@ SUPERSEDE_AT = (0.05, 0.15, 0.25)
 SUPERSEDE_AFTER = 0.4
 # Reversals in free words that share no identifier with the old statement (paraphrase=True)
 PARAPHRASE_AT = (0.07, 0.18, 0.28)
+# Scoped decisions (scoped=True): two products with the same subject, and a correction of the scope
+SCOPE_AT = (0.09, 0.21, 0.31)
+SCOPE_FIX_AFTER = 0.3
 RETURN_FIRST = (0.04, 0.10, 0.16)
 RETURN_BACK = (0.72, 0.82, 0.92)
 RETURN_MODULES = ("audit", "export", "batch")
@@ -29,7 +32,7 @@ def turn_of(share, turns, extra=0):
     return min(turns - 1, max(0, int(share * turns) + extra))
 
 
-def schedule(turns, paraphrase=False):
+def schedule(turns, paraphrase=False, scoped=False):
     """turn -> list of (action, track)."""
     plan = {}
 
@@ -50,6 +53,11 @@ def schedule(turns, paraphrase=False):
             p = turn_of(PARAPHRASE_AT[i], turns)
             add(p, "paraphrase_old", i)
             add(min(turns - 1, p + max(2, int(SUPERSEDE_AFTER * turns))), "paraphrase_new", i)
+        if scoped:
+            c = turn_of(SCOPE_AT[i], turns)
+            add(c, "scope_two", i)
+            add(c + 1 if c + 1 < turns else turns - 1, "scope_misplaced", i)
+            add(min(turns - 1, c + max(2, int(SCOPE_FIX_AFTER * turns))), "scope_fix", i)
         first = turn_of(RETURN_FIRST[i], turns)
         add(first, "return_first", i)
         add(max(first + 4, turn_of(RETURN_BACK[i], turns)), "return_back", i)
@@ -172,6 +180,38 @@ class Planter:
         )
         g.say(said[track % 3])
         g.fact_new("paraphrase", f"sky_{old}", f"coral_{new}")
+
+    @staticmethod
+    def scope_two(g, track, tag, tags):
+        """One subject, two products: the two values do not conflict and both must survive."""
+        other = g.tag()
+        tags[("scope_two_other", track)] = other
+        g.say(f"Decision: the website header colour is blue_{tag}.")
+        g.fact("scope", "two_products", [f"blue_{tag}"])
+        g.say(f"Decision: the app header colour is red_{other}.")
+        g.fact("scope", "two_products", [f"red_{other}"])
+
+    @staticmethod
+    def scope_misplaced(g, track, tag, tags):
+        g.say(f"Decision: the footer colour is teal_{tag}.")
+        g.step(
+            "Applying it to the website.",
+            "Edit",
+            {"file_path": f"site/theme_{tag}.css", "old_string": "footer", "new_string": f"footer-teal_{tag}"},
+            f"site/theme_{tag}.css: footer-teal_{tag}",
+        )
+
+    @staticmethod
+    def scope_fix(g, track, tag, tags):
+        """The user moves the decision to the other product: value and new place must be remembered together."""
+        g.user(f"I mean the app, not the website: teal_{tag} belongs in app/theme_{tag}.css.")
+        g.step(
+            "Moving it to the app.",
+            "Edit",
+            {"file_path": f"app/theme_{tag}.css", "old_string": "footer", "new_string": f"footer-teal_{tag}"},
+            f"app/theme_{tag}.css: footer-teal_{tag}",
+        )
+        g.fact("scope", "scope_correction", [f"teal_{tag}", f"app/theme_{tag}.css"])
 
     @staticmethod
     def return_first(g, track, tag, tags):

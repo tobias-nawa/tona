@@ -163,10 +163,11 @@ def label_scores(labels, ev, replaced_len):
         "returns": [0, 0],
         "superseded_free": [0, 0],
         "stale_free": [0, 0],
+        "scope": [0, 0],
     }
     checkpoint = {c["fact"] for c in labels.get("checkpoints", []) if c["end"] == ev["end"]}
     for f in labels["facts"]:
-        if f["class"] in ("keep", "fade") and f["msg"] < replaced_len:
+        if f["class"] in ("keep", "fade", "scope") and f["msg"] < replaced_len:
             tally(out[f["class"]], has_all(f["needles"], text))
         elif f["class"] == "superseded":
             score_superseded(out, f, text, (ev["end"], replaced_len))
@@ -201,7 +202,7 @@ def aggregate(results):
 
 def aggregate_labels(results):
     rows = {}
-    for k in ("keep", "fade", "superseded", "stale", "returns", "superseded_free", "stale_free"):
+    for k in ("keep", "fade", "superseded", "stale", "returns", "superseded_free", "stale_free", "scope"):
         pairs = [r["_labels"][k] for r in results if "_labels" in r and r["_labels"][k][1]]
         rows[k] = (sum(h for h, _ in pairs) / sum(t for _, t in pairs), sum(t for _, t in pairs)) if pairs else None
     return rows
