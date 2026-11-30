@@ -33,7 +33,7 @@ ARMS=bm25,dense:qwen3-0.6b bench/retrieval/run_all.sh    # a subset
 python3 bench/retrieval/paraphrase.py assemble --rev "$(cat bench/retrieval/data/commit.txt)" --raw bench/retrieval/data --out /tmp/x   # rebuild the set from the data
 ```
 
-`run_all.sh` writes `work/retrieval/<date>-all/`: `dev-all.summary.json` (every arm, every class, paired difference to `fts5-trigram`),
+`run_all.sh` writes `work/retrieval/<date>-stage<N>/ (or -stageall)`: `dev-all.summary.json` (every arm, every class, paired difference to `fts5-trigram`),
 the quiet check before and after, `hw.md`, `freeze.txt` (package versions) and the logs. An arm that fails to build (a model that needs another
 library version) is listed under `_errors` in the summary and does not stop the others. All files stay under `work/`.
 

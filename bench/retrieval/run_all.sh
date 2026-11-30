@@ -3,6 +3,8 @@
 #
 #   bench/retrieval/run_all.sh                 # all arms, quoting and paraphrase queries
 #   ARMS=bm25,dense:qwen3-0.6b bench/retrieval/run_all.sh   # a subset
+#   STAGE=1 bench/retrieval/run_all.sh         # staged: 1 lexical + qwen3 dense/hybrid, 2 other models, 3 rerank + late
+#                                              # read each stage's summary and log before starting the next
 #
 # Needs: git with the commit named in bench/retrieval/data/commit.txt, python3.11+ with venv, network for pip and
 # Hugging Face (about 12 GB of model files), an NVIDIA GPU for speed (CPU works, hours). Everything it writes is
@@ -17,8 +19,17 @@ git cat-file -e "$rev^{commit}" 2>/dev/null || { echo "commit $rev is not in thi
 export HF_HOME="$root/work/hf-cache"
 bench/retrieval/venv.sh
 py="$root/work/venv-retrieval/bin/python"
-arms=${ARMS:-grep-rare,bm25,fts5-trigram,fts5-unicode61,dense:qwen3-0.6b,dense:qwen3-0.6b+dim=512+int8,hybrid:qwen3-0.6b,hybrid:qwen3-0.6b+dim=512+int8,rerank:qwen3-0.6b:qwen3-0.6b,dense:embeddinggemma2,hybrid:embeddinggemma2,dense:jina-code-1.5b,hybrid:jina-code-1.5b,late:lateon-edge,late:lateon}
-out="$root/work/retrieval/$(date +%Y-%m-%d)-all"
+lex=fts5-trigram,fts5-unicode61,bm25,grep-rare
+q3=dense:qwen3-0.6b,dense:qwen3-0.6b+dim=512+int8,hybrid:qwen3-0.6b,hybrid:qwen3-0.6b+dim=512+int8
+case "${STAGE:-all}" in
+    1) default="$lex,$q3" ;;
+    2) default="fts5-trigram,dense:qwen3-0.6b,dense:embeddinggemma2,hybrid:embeddinggemma2,dense:jina-code-1.5b,hybrid:jina-code-1.5b" ;;
+    3) default="fts5-trigram,dense:qwen3-0.6b,rerank:qwen3-0.6b:qwen3-0.6b,late:lateon-edge,late:lateon" ;;
+    all) default="$lex,$q3,rerank:qwen3-0.6b:qwen3-0.6b,dense:embeddinggemma2,hybrid:embeddinggemma2,dense:jina-code-1.5b,hybrid:jina-code-1.5b,late:lateon-edge,late:lateon" ;;
+    *) echo "STAGE must be 1, 2, 3 or all" >&2; exit 1 ;;
+esac
+arms=${ARMS:-$default}
+out="$root/work/retrieval/$(date +%Y-%m-%d)-stage${STAGE:-all}"
 mkdir -p "$out"
 python3 tools/quiet_check.py --json > "$out/quiet-before.json" || true
 python3 tools/hw_report.py > "$out/hw.md"
