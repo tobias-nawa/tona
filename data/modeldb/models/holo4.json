@@ -33,7 +33,7 @@
     "verified": true,
     "commercial_use": "limited",
     "redistribution": "limited",
-    "notes": "LICENSE files read: Holo4-27B ships the CC BY-NC 4.0 text (non-commercial) plus the Apache text of its Qwen3.8 base; Holo4-35B-A3B ships Apache-2.0 only. So the 27B weights are not for commercial use; the 35B-A3B is unrestricted. Verdict policy (README, 2026-11-19): this licence term does not lower tona_fit; kept here for an installer label."
+    "notes": "LICENSE files read: Holo4-27B ships the CC BY-NC 4.0 text (non-commercial) plus the Apache text of its Qwen3.8 base; Holo4-35B-A3B ships Apache-2.0 only. So the 27B weights are not for commercial use; the 35B-A3B is unrestricted. Non-commercial use only for the CC-BY-NC models."
   },
   "architecture": {
     "kind": "27B: dense Qwen3.8 vision-language; 35B-A3B: Qwen3.6 MoE vision-language",

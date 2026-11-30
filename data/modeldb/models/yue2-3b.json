@@ -30,7 +30,7 @@
     "verified": false,
     "commercial_use": "no",
     "redistribution": "limited",
-    "notes": "Card tag cc-by-nc-4.0 and a LICENSE file plus third-party licences (SnakeBeta NVIDIA MIT, stable-audio-tools MIT) in the repo; texts not read. Non-commercial per the CC licence name. Verdict policy (README, 2026-11-19): this licence term does not lower tona_fit; kept here for an installer label."
+    "notes": "Card tag cc-by-nc-4.0 and a LICENSE file plus third-party licences (SnakeBeta NVIDIA MIT, stable-audio-tools MIT) in the repo; texts not read. Non-commercial per the CC licence name. Non-commercial use only."
   },
   "architecture": {
     "kind": "3.6B-parameter causal LM (YuE2ForCausalLM, custom code) generating music with the YuE2-Vae audio codec",
