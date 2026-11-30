@@ -64,3 +64,11 @@ Final measurement with the defaults, n = 9 warm requests per cell, 3 interleaved
 | Bolt dflash | 171.7 (170.5 to 172.8) | **192.0 (+11.8 %)** | 186.7 (160.7 to 194.8) | 185.9 |
 
 With a cheap CPU call (the spin arm) every miss goes to the CPU and the copies of the prefetch only compete for the PCIe link and the victim slots: prefetch plus spin is slower than spin alone on both models. Prefetch is therefore off when the share model sends all misses to the CPU (`prefetch_active()`); the spin arm after that change: Ornith 248 to 252 tok/s, Bolt 189 to 193 (one round). On Bolt the passive prefetch (192) is as fast as spin (187 to 193), on Ornith spin is faster (244 against 228): input for the adaptive spin of #100.
+
+## Coder (q4 engine), same method
+
+Lookahead statistics (4000 layer plans): 34.9 distinct experts per layer and pass, 2.84 misses; top 8 candidates: recall 63.1 %, of the misses 50.4 %, 2.9 candidates not resident of which 1.4 used (the Coder routes 10 experts per token, so the narrow top is less precise than on Ornith and Bolt); top 16: 84.3 % and 76.9 %.
+Sweep, MTP server, passive, 3 interleaved rounds (n = 6), one SHA `ee8b0efdbb740a89`: off 196.7 | 1 copy 198.3 | 2: 202.6 | **3: 204.4 (+3.9 %)** | 4: 202.3. `tona-check --widths 42 --ref 4` with prefetch 2: 20 rows, 0 not bit-identical. Default 3 (`kPrefetchCoder`).
+Final check of the defaults (2 rounds, n = 4): prefetch off 194.4 | on 204.5 (+5.2 %) | spin (prefetch switches itself off) 214.7 (+10.4 %), same SHA.
+
+Summary of the three engines, passive wait policy, defaults on: Ornith +9.1 %, Bolt +11.8 %, Coder +3.9 to +5.2 %; with spin the Coder (+10 %) and Ornith (+17 %) gain more from the CPU than from the prefetch, Bolt equal (spin 187 to 193, prefetch 192).
