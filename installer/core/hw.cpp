@@ -10,6 +10,7 @@
 #include <sstream>
 #include <thread>
 
+#include "core/hw_nvidia.h"
 #include "core/parse.h"
 #include "core/sys.h"
 

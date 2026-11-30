@@ -41,15 +41,6 @@ struct Hardware {
 // buffer cannot be allocated. Not part of detect(): the installer measures it once per run for the speed estimate.
 double measure_ram_gbs(int threads);
 
-namespace parse {
-struct NvidiaRow;
-}
-// Fills the NVIDIA cards of `gpus` from the rows of nvidia-smi (hw_nvidia.cpp): a card of sysfs without memory gets the
-// first row, with `add_missing` (Windows has no sysfs) a row without a card becomes one
-void apply_nvidia_rows(std::vector<Gpu>& gpus, const std::vector<parse::NvidiaRow>& rows, bool add_missing);
-// nvidia-smi, when present, into h.gpus
-void detect_nvidia(Hardware& h, bool add_missing);
-
 // repo: root of the engine repository (for the free space under work/)
 Hardware detect(const std::string& repo);
 

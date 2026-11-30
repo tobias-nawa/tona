@@ -1,5 +1,7 @@
 // NVIDIA cards from nvidia-smi: name, memory, compute capability, PCI device id. Linux (cards found in sysfs get
 // their memory here) and Windows (no sysfs: every row is a card) share it.
+#include "core/hw_nvidia.h"
+
 #include <string>
 
 #include "core/hw.h"

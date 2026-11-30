@@ -6,6 +6,7 @@
 #include "core/describe.h"
 #include "core/flow.h"
 #include "core/hw.h"
+#include "core/hw_nvidia.h"
 #include "core/module.h"
 #include "core/parse.h"
 #include "core/pkgs.h"

@@ -8,6 +8,7 @@
 #include <thread>
 
 #include "core/hw.h"
+#include "core/hw_nvidia.h"
 #include "core/sys.h"
 
 namespace tona::install {
