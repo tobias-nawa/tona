@@ -190,7 +190,7 @@ dialog input {
 .kids, .back { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 14px; }
 .kids b, .back b { width: 100%; color: var(--muted); font-weight: 600; }
 .kids { margin-top: 8px; }
-.back { margin-top: auto; border-top: 1px solid var(--line); padding-top: 14px; }
+.back { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 14px; }
 .linkrow { display: contents; }
 .md { overflow-wrap: anywhere; color: var(--ink-soft); }
 .md > :first-child { margin-top: 0; }
