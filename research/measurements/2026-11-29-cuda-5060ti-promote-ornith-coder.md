@@ -174,3 +174,38 @@ width. Each width runs on the next segment of the ids file; swapping the order s
 54.6 / 50.9 ms, widths 4,3 give 62.8 / 42.3 ms; widths 7,8 give 104.6 / 85.8, widths 8,7 give 103.5 / 72.9 (the first width
 measured is slower in each pair). The odd "width 3 slower than width 4" is this effect, not a kernel path at an odd width.
 Next step for a better table: one segment for all widths (same tokens, widths 1 to 8 interleaved), cache warmed first.
+
+### Pass-cost tables, second try with a fixed bench
+
+Bench fix (`tona-bolt-bench --widths`): every width runs the same text segment after an untimed run of it from a reset state
+(the first width of the process runs it twice); the help text says so. Pass ms at widths 1 to 8, three width orders (1..8,
+8..1, 4,7,2,8,1,5,3,6), the first position of each order excluded where it was slower (Ornith first width 8: 28.5 against
+22.9 ms, first width 4: 16.6 against 14.8 ms; Coder shows no such effect, spread 0.07 ms or less):
+
+| Model | w1 | w2 | w3 | w4 | w5 | w6 | w7 | w8 |
+|---|---|---|---|---|---|---|---|---|
+| Ornith (CPU misses) | 8.10 | 10.57 | 12.63 | 14.80 | 16.71 | 18.90 | 21.10 | 22.90 |
+| Coder (promoted) | 27.00 | 38.16 | 49.40 | 59.91 | 70.29 | 81.11 | 92.98 | 103.46 |
+
+The curves are monotone; the old "width 3 slower than width 4" was the segment order. Coder grows by about 10.5 ms per token
+at a warm cache, so a wide verify pass costs 4 times its width-1 pass; Ornith about 2.1 ms per token.
+
+Server A/B, old table (`p6`) against these values (`p9`), same code otherwise, spec, det=0, 1 cold + 5 warm, 2 rounds with
+reversed order, 10 samples per cell, tok/s median (min-max):
+
+| Model | Load | Old | New | Change |
+|---|---|---|---|---|
+| Ornith | code | 168.1 (166.5-170.0) | 171.9 (170.5-174.9) | +2.3 % |
+| Ornith | prose | 153.6 (150.4-155.3) | 150.6 (148.4-151.2) | -2.0 % |
+| Coder | code | 69.5 (69.4-69.5) | 68.6 (68.5-68.8) | -1.3 % |
+| Coder | prose | 39.6 (39.5-39.6) | 39.8 (39.8-39.8) | +0.5 % |
+
+Code and prose disagree again, by 2.3 % at most. A fixed draft count (`TONA_DRAFT_WIDTH` 1, 2, 3, 5, 7 on Ornith, plain table
+`p9`) gives 171.2 to 172.8 tok/s on code and 147.9 to 150.7 on prose with `draft=0/0` in the log: the switch does not reach the
+embedded MTP path of Ornith, so the best width per workload cannot be read from it. What the table does: it prices a pass,
+and the generator chooses the width from that price and its acceptance estimate; with prices that are now right the choice
+still moves by 2 % either way, so the table is not the lever, the acceptance estimate is.
+
+Decision: the tables in `plan.h` and `q4_plan.h` stay as they are (no gain that holds for both workloads); the values above are
+the reference for a later change of the width choice. Next: measure the best width per workload for the embedded MTP chain
+(a switch on the chain length), then decide whether one table can serve both.
