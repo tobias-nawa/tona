@@ -69,6 +69,10 @@ struct MegaParams {
     // Yield instead of abort: if block 0 waits longer than yield_ms for the CPU, all blocks end and the CPU restarts
     // the kernel at that step once it is done (0: abort after HOST_WAIT_MS)
     int32_t yield_ms;
+    // RoPE position minus cache index (M-RoPE after an image, 0 without one), of the pass and per slot: the decode
+    // steps rotate at pos + rdelta and store at pos
+    int64_t rdelta;
+    int64_t srdelta[MEGA_SMAX];
 };
 
 // Mailbox in host memory (coherent, mapped): at the router the GPU reports gpu_seq and waits for cpu_seq; in

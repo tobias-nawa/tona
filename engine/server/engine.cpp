@@ -328,6 +328,29 @@ bool Engine::interrupted(const Job& j) {
     return std::any_of(q_.begin(), q_.end(), [](const auto& q) { return !q->warm; });
 }
 
+// The prompt through the generator; the rows of its images are at the backend for the time of the prefill
+PrefillInfo Engine::prefill_with_images(Job& j) {
+    auto run = [&] {
+        return j.warm ? gen_.prefill_warm(j.prompt, [this, &j] { return interrupted(j); }) : gen_.prefill(j.prompt);
+    };
+    if (j.spans.empty()) return run();
+    if (!image_rows_) throw std::runtime_error("this server has no image encoder");
+    const backend::ImageRows* rows = image_rows_->begin(j.spans, j.images, j.prompt.size());
+    if (!gen_.backend().set_image_rows(rows)) throw std::runtime_error("this backend cannot take image rows");
+    struct Clear {
+        Engine& e;
+        ~Clear() {
+            e.gen_.backend().set_image_rows(nullptr);
+            e.image_rows_->end();
+        }
+    } clear{*this};
+    return run();
+}
+
+void Engine::set_image_encoder(std::shared_ptr<vision::ImageEncoder> enc, int width) {
+    image_rows_ = std::make_unique<ImageRowCache>(std::move(enc), width);
+}
+
 // Pick a slot and compute the prompt; on an error once more from scratch, then report it. false: the job is closed.
 bool Engine::prefill_job(Job& j, const std::vector<int>& busy) {
     for (;; j.attempt++) {
@@ -336,8 +359,7 @@ bool Engine::prefill_job(Job& j, const std::vector<int>& busy) {
             j.live_t0 = tona::progress::now();
             tona::progress::prefill(0, 0);
             j.live_state = 1;
-            j.info =
-                j.warm ? gen_.prefill_warm(j.prompt, [this, &j] { return interrupted(j); }) : gen_.prefill(j.prompt);
+            j.info = prefill_with_images(j);
             return true;
         } catch (const std::exception& e) {
             fprintf(stderr, "%s Request failed: %s\n", hms().c_str(), e.what());

@@ -37,8 +37,36 @@ func (e *HTTPError) Loading() bool { return e.Status == http.StatusServiceUnavai
 
 // Message is one turn of a conversation in the OpenAI format.
 type Message struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
+	Role       string     `json:"role"`
+	Content    string     `json:"content"`
+	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
+	ToolCallID string     `json:"tool_call_id,omitempty"`
+}
+
+// ToolCall is a function the model wants to call; Arguments is a JSON text that the caller must check.
+type ToolCall struct {
+	ID       string       `json:"id"`
+	Type     string       `json:"type"`
+	Function FunctionCall `json:"function"`
+}
+
+// FunctionCall is the name and arguments of a call.
+type FunctionCall struct {
+	Name      string `json:"name"`
+	Arguments string `json:"arguments"`
+}
+
+// Tool describes one function the model may call (OpenAI format); Parameters is a JSON schema.
+type Tool struct {
+	Type     string  `json:"type"`
+	Function ToolDef `json:"function"`
+}
+
+// ToolDef is the function part of a Tool.
+type ToolDef struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	Parameters  json.RawMessage `json:"parameters"`
 }
 
 // Client is safe for concurrent use.
@@ -143,7 +171,16 @@ func statusOf(err error) Status {
 // Chat starts a streamed completion. It returns once the engine sent its headers, so a stopped or loading engine is
 // an error here and never a half-written answer.
 func (c *Client) Chat(ctx context.Context, msgs []Message) (*Stream, error) {
-	body, err := json.Marshal(map[string]any{"messages": msgs, "stream": true})
+	return c.ChatTools(ctx, msgs, nil)
+}
+
+// ChatTools is Chat with functions the model may call. The calls come out of the stream with Stream.Calls.
+func (c *Client) ChatTools(ctx context.Context, msgs []Message, tools []Tool) (*Stream, error) {
+	req := map[string]any{"messages": msgs, "stream": true}
+	if len(tools) > 0 {
+		req["tools"] = tools
+	}
+	body, err := json.Marshal(req)
 	if err != nil {
 		return nil, err
 	}

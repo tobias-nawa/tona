@@ -344,7 +344,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.cpp == 'true' || needs.changes.outputs.ci == 'true'
     # Native MSVC build and unit tests of the host engine, updater, client, and installer (docs/use/windows.md).
-    # No GPU backend yet; only the unit tests run (no model).
+    # No GPU backend yet: the unit tests, the mini-model token check of the CPU reference, the setup plan and the
+    # server's refusal without a backend run (no download).
     name: engine-windows
     permissions:
       contents: read
@@ -437,6 +438,43 @@ jobs:
       - name: Unit tests
         shell: pwsh
         run: ctest --test-dir build/win-eng -L unit --output-on-failure --no-tests=error
+      - name: Mini-model token check (MSVC)
+        # The CPU reference built by MSVC must choose the same tokens as the GCC build on the three mini models.
+        # Tokens only: the logits round differently per compiler (the logit digests are checked in mini-tokens).
+        shell: pwsh
+        env:
+          OMP_NUM_THREADS: "4"
+        run: |
+          python -I tools/mini_token_check.py compare --tokens-only --build build/win-eng --models build/models
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Setup plan without a GPU
+        # No module fits this machine: the plan says so (backend null, exit code 3), nothing is installed or downloaded.
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = (& build/win-eng/tona.exe setup --dry-run --json | Out-String)
+          if ($LASTEXITCODE -ne 3) { throw "tona setup --dry-run exited $LASTEXITCODE, expected 3 (no backend)" }
+          $plan = $out | ConvertFrom-Json
+          if ($plan.schema -ne 1 -or $plan.exit_code -ne 3) { throw "unexpected plan: $out" }
+          if ($null -ne $plan.hardware.backend) { throw "a backend was chosen without a GPU: $($plan.hardware.backend)" }
+          if ($plan.hardware.ram_bytes -le 0 -or $plan.hardware.disk_free_bytes -le 0) { throw "hardware probe empty: $out" }
+          Write-Host "plan ok: class $($plan.hardware.class), ram $($plan.hardware.ram_bytes) bytes, no backend"
+          exit 0  # the expected exit code 3 of tona setup would otherwise end the step
+      - name: Server without a backend
+        # tona-server has no backend on Windows yet: it must open the model, say so and exit 1, not hang or crash.
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $model = (Get-ChildItem build/models -Recurse -Filter mini-ornith.gguf | Select-Object -First 1).FullName
+          if (-not $model) { throw 'mini Ornith model missing (built by the token check); the Coder mini needs --mtp or --dflash' }
+          $l = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+          $l.Start(); $port = $l.LocalEndpoint.Port; $l.Stop()
+          $env:TONA_ERROR_LINGER_S = '0'
+          $p = Start-Process build/win-eng/tona-server.exe -ArgumentList "`"$model`"", '--port', $port -NoNewWindow -PassThru -RedirectStandardError build/server.err -RedirectStandardOutput build/server.out
+          if (-not $p.WaitForExit(120000)) { Stop-Process -Id $p.Id -Force; throw 'tona-server did not exit within 120 s' }
+          Get-Content build/server.err
+          if ($p.ExitCode -ne 1) { throw "tona-server exited $($p.ExitCode), expected 1" }
+          if (-not (Select-String -Path build/server.err -Pattern 'built without a backend' -Quiet)) { throw 'the error does not name the missing backend' }
       - name: Installer
         shell: pwsh
         run: |
