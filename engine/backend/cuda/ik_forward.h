@@ -22,6 +22,8 @@ public:
 
     // The logits [vocab] (rows beyond the tokenizer's vocabulary are -inf); the trace as ref::Inkling2Oracle::step
     std::vector<float> step(int32_t token, ref::Trace* trace = nullptr);
+    // A pass of n tokens (n <= 8) from pos(); the logits of the last n_log of them [n_log][vocab] into out
+    void forward(const int32_t* tokens, int n, int n_log, float* out);
     int64_t pos() const;
     int64_t max_ctx() const;
     void reset();

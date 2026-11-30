@@ -17,18 +17,19 @@ constexpr int kIkMaxStates = 9;
 struct IkMixArgs {
     const float* states;   // [n_tok][n_states][d]: the newest block state first, the current input last
     const float* queries;  // [n_queries][d]
-    float* out;            // [n_tok][n_queries][d]
+    float* out;            // [n_queries][n_tok][d]
     int d, n_states, n_queries, n_tok;
     float eps;
+    int tok_off = 0;  // with ptrs: the first token of the call inside the state vectors
     // Fused RMS norm of every output (norm_eps > 0): weights per query, null for none
     float norm_eps = 0.0f;
     const float* norm_w[3] = {};
-    // One token only: when ptrs[0] is set, the states are these device vectors (same order) instead of `states`
+    // When ptrs[0] is set, the states are these device vectors [token][d] (same order) instead of `states`
     const float* ptrs[kIkMaxStates];
 };
 
 __device__ inline const float* ik_state(const IkMixArgs& a, int t, int s) {
-    return a.ptrs[0] ? a.ptrs[s] : a.states + ((int64_t)t * a.n_states + s) * a.d;
+    return a.ptrs[0] ? a.ptrs[s] + (int64_t)(t + a.tok_off) * a.d : a.states + ((int64_t)t * a.n_states + s) * a.d;
 }
 
 // One warp takes a state at a time: the norm scale and the raw score by float lane sums over a few values and a double
@@ -80,7 +81,7 @@ static __global__ void k_ik_depth_mix(IkMixArgs a) {
     __syncthreads();
     if (threadIdx.x == 0) ik_softmax_states(w, a.n_states);
     __syncthreads();
-    float* o = a.out + ((int64_t)t * a.n_queries + q) * a.d;
+    float* o = a.out + ((int64_t)q * a.n_tok + t) * a.d;  // [query][token][d]: one query's tokens are contiguous
     for (int i = threadIdx.x; i < a.d; i += blockDim.x) {
         float acc = 0.0f;
         for (int s = 0; s < a.n_states; ++s) acc = __fadd_rn(acc, __fmul_rn(w[s], ik_state(a, t, s)[i] * scale[s]));

@@ -84,11 +84,11 @@ public:
         if (pos() + nb > max_ctx_) throw std::runtime_error("CUDA inkling2_loop: context length exceeded");
         if (nb > 1) fw_->mark_hist();
         pending_.assign(tokens, tokens + nb);
-        for (int i = 0; i < nb; ++i) {
-            const std::vector<float> lg = fw_->step(tokens[i]);
-            // rows of the tokenizer's vocabulary, as the server reads them (the padding rows are -inf)
-            std::memcpy(logits_.data() + (size_t)i * h_.vocab_real, lg.data(), (size_t)h_.vocab_real * sizeof(float));
-        }
+        padded_.resize((size_t)nb * h_.vocab);
+        fw_->forward(tokens, nb, nb, padded_.data());
+        for (int i = 0; i < nb; ++i)  // rows of the tokenizer's vocabulary, as the server reads them
+            std::memcpy(logits_.data() + (size_t)i * h_.vocab_real, padded_.data() + (size_t)i * h_.vocab,
+                        (size_t)h_.vocab_real * sizeof(float));
         stats_.launches += nb;
         return logits_.data();
     }
@@ -104,7 +104,7 @@ public:
         if (m < nb) {  // roll the histories back to before the pass and run the accepted tokens again
             fw_->rewind_hist();
             fw_->set_pos(pos());
-            for (int i = 0; i < m; ++i) fw_->step(pending_[i]);
+            fw_->forward(pending_.data(), m, 0, nullptr);
         }
         tokens_.insert(tokens_.end(), pending_.begin(), pending_.begin() + m);
         pending_.clear();
@@ -114,15 +114,18 @@ public:
         if (n <= 0) return;
         if (pos() + n > max_ctx_) throw std::runtime_error("CUDA inkling2_loop: context length exceeded");
         if (nll) nll->assign((size_t)n - 1, 0.0f);
-        for (int i = 0; i < n; ++i) {
-            const std::vector<float> lg = fw_->step(tokens[i]);
-            if (nll && i + 1 < n)
-                (*nll)[(size_t)i] = (float)backend::neg_log_p(lg.data(), h_.vocab_real, tokens[i + 1]);
-            tokens_.push_back(tokens[i]);
+        for (int i = 0; i < n; i += kChunk) {
+            const int c = std::min(kChunk, n - i);
+            padded_.resize((size_t)c * h_.vocab);
+            fw_->forward(tokens + i, c, nll ? c : 0, padded_.data());
+            for (int t = 0; nll && t < c && i + t + 1 < n; ++t)
+                (*nll)[(size_t)(i + t)] =
+                    (float)backend::neg_log_p(padded_.data() + (size_t)t * h_.vocab, h_.vocab_real, tokens[i + t + 1]);
+            tokens_.insert(tokens_.end(), tokens + i, tokens + i + c);
         }
     }
 
-    int prefill_chunk() const override { return 0; }
+    int prefill_chunk() const override { return kChunk; }
 
     void reset() override {
         fw_->reset();
@@ -212,6 +215,8 @@ private:
     int64_t max_ctx_ = 0;
     std::unique_ptr<IkForward> fw_;
     std::vector<float> logits_;
+    std::vector<float> padded_;
+    static constexpr int kChunk = 8;  // tokens per prefill pass: the widest pass of IkForward
     std::vector<int32_t> tokens_, pending_, snap_tokens_;
     bool has_saved_ = false;
     backend::Info info_;

@@ -93,7 +93,7 @@ int check_head() {
     a.w = dw.as<uint8_t>(), a.xq = dxq.as<int8_t>(), a.meta = dmeta.as<kern::Q8Meta>(), a.y = dlog.as<float>();
     a.row_bytes = tona::type_row_bytes(13, kD), a.k = kD, a.out_rows = kReal, a.n_used = 1, a.nb = 1, a.x_div = 1;
     kern::launch_matvec(13, a, nullptr);
-    k_ik_softcap<<<(kVocab + 255) / 256, 256>>>(dlog.as<float>(), kVocab, kReal, 30.0f, 1);
+    k_ik_softcap<<<(kVocab + 255) / 256, 256>>>(dlog.as<float>(), nullptr, kVocab, kReal, 30.0f, 1);
     cuda_check(cudaDeviceSynchronize(), "head");
     const auto got = download<float>(dlog, (size_t)kVocab);
     const auto xq = download<int8_t>(dxq, (size_t)kD);

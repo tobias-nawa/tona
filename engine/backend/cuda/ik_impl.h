@@ -35,6 +35,7 @@ struct IkSlot {
 };
 
 constexpr int kSideK = 0, kSideV = 1, kSideG = 2;
+constexpr int kMaxPass = 8;  // tokens of one pass; the buffers are sized for it by warm_up()
 
 struct IkForward::Impl {
     Impl(const Inkling2LoopModel& model, int64_t max_ctx);
@@ -56,7 +57,7 @@ struct IkForward::Impl {
              const TensorInfo* const* norms = nullptr);
     IkCtlArgs ctl_args(const Inkling2Loop& L, int c, float* x, const float* message, int slot);
     void control(const Inkling2Loop& L, int c, float* x, const float* message);
-    void rms(float* x, const TensorInfo* weight);  // in place
+    void rms(float* x, const TensorInfo* weight, int n_vec = 1);  // in place, n_vec vectors
     IkConvArgs conv_args(DevBuf& hist, const float* x, const float* w, float* out, const float* dyn, int channels);
     void run_conv(const IkConvArgs& a);
     void conv(DevBuf& hist, const float* x, const float* w, float* out, const float* dyn, int channels);
@@ -64,6 +65,11 @@ struct IkForward::Impl {
     void copy(float* dst, const float* src, size_t n);
 
     std::vector<float> step(int32_t token, ref::Trace* tr);
+    void run(const int32_t* tokens, int n, int n_log, float* out, ref::Trace* tr);
+    void warm_up();
+    void launch_pass(bool graphable);
+    void fetch_logits(int n_log, float* out);
+    void upload_inputs(const int32_t* tokens, int n);
     // State (ik_state.cu)
     std::vector<DevBuf*> state_bufs();  // histories of every slot, then the rings of the local ones, in slot order
     std::vector<DevBuf*> hist_bufs();
@@ -79,7 +85,7 @@ struct IkForward::Impl {
     void attention(const Inkling2Visit& v, float* in[3], float* out);
     void attention_core(const Inkling2Visit& v, float* in[3]);
     void moe(const Inkling2Layer& L, float* y, float* out);
-    void head();
+    void head(int n_logits);
     std::vector<const float*> block_ptrs() const;
 
     const Inkling2LoopModel& m;
@@ -87,6 +93,7 @@ struct IkForward::Impl {
     std::vector<Inkling2Visit> sched;
     int64_t max_ctx;
     int64_t pos = 0;
+    int nt = 1, n_logits = 1, tok_off = 0;  // tokens of the pass in flight, logits wanted, offset into the block states
     ref::Trace* trace = nullptr;
     int ring_len = 0;
     std::unordered_map<const TensorInfo*, DevBuf> raw_, f32_;

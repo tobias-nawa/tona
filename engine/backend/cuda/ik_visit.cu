@@ -7,7 +7,7 @@
 namespace tona::cuda {
 
 void IkForward::Impl::begin_visit(const Inkling2Visit& v) {
-    const size_t d = h.d;
+    const size_t d = nt * h.d;  // all vectors of the pass: [token][d]
     float* cur = sc("cur", d);
     if (v.in_core && !v.messages && v.layer == h.loop_start) {  // the first core visit: keep the prelude
         copy(sc("prelude", d), cur, d);
@@ -35,7 +35,7 @@ void IkForward::Impl::begin_visit(const Inkling2Visit& v) {
 // buffer of three vectors
 void IkForward::Impl::attention_mix(const Inkling2Visit& v, float* in[3]) {
     const Inkling2Layer& L = m.layers()[v.layer];
-    const size_t d = h.d;
+    const size_t d = nt * h.d;
     float* cur = sc("cur", d);
     float* base = sc("in", 3 * d);
     for (int j = 0; j < 3; ++j) in[j] = base + (size_t)j * d;
@@ -56,7 +56,7 @@ void IkForward::Impl::attention_mix(const Inkling2Visit& v, float* in[3]) {
 // feeds the same input to all three: they alias in[0] then and no copies are made.
 void IkForward::Impl::attention_inputs(const Inkling2Visit& v, float* in[3]) {
     const Inkling2Layer& L = m.layers()[v.layer];
-    const size_t d = h.d;
+    const size_t d = nt * h.d;
     prof.mark(kPartBegin);
     attention_mix(v, in);
     prof.mark(kPartMix);
@@ -70,7 +70,7 @@ void IkForward::Impl::attention_inputs(const Inkling2Visit& v, float* in[3]) {
     prof.mark(kPartCtl);
     const TensorInfo* norms[3] = {L.q_inp_norm, L.k_inp_norm, L.v_inp_norm};
     if (!L.attn_res_query || v.messages)
-        for (int j = 0; j < 3; ++j) rms(in[j], L.local ? L.attn_norm : norms[j]);
+        for (int j = 0; j < 3; ++j) rms(in[j], L.local ? L.attn_norm : norms[j], nt);
     if (L.local && !v.messages && L.attn_res_query) in[1] = in[2] = in[0];
 }
 
@@ -80,10 +80,11 @@ void IkForward::Impl::attention_core(const Inkling2Visit& v, float* in[3]) {
     IkSlot& S = slots[v.slot];
     const int nh = (int)h.n_head, nkv = (int)h.n_head_kv, hd = (int)h.head_dim, rel = (int)h.rel, kvn = nkv * hd;
     const bool shared = in[1] == in[0];
-    quantize(qx_in, in[0], (int)h.d, shared ? 1 : 3);
+    quantize(qx_in, in[0], (int)h.d, (shared ? 1 : 3) * nt);
     const int vi[3] = {0, shared ? 0 : 1, shared ? 0 : 2};
-    float *q = sc("q", (size_t)nh * hd), *r = sc("r", (size_t)nh * rel), *kp = sc("kp", kvn), *vp = sc("vp", kvn);
-    float *kk = sc("kk", kvn), *vv = sc("vv", kvn), *kd = sc("kd", 32), *vd = sc("vd", 32);
+    const size_t T = (size_t)nt;
+    float *q = sc("q", T * nh * hd), *r = sc("r", T * nh * rel), *kp = sc("kp", T * kvn), *vp = sc("vp", T * kvn);
+    float *kk = sc("kk", T * kvn), *vv = sc("vv", T * kvn), *kd = sc("kd", T * 32), *vd = sc("vd", T * 32);
     // The K chain, the V chain and the output gate run on side streams (one graph branch each) while Q, R and the
     // sink run here; they join before the clips (K, V) and before the gate multiplication (gate)
     cudaStream_t main_st = st;
@@ -97,14 +98,14 @@ void IkForward::Impl::attention_core(const Inkling2Visit& v, float* in[3]) {
     if (!L.local) mv(*L.v_conv_proj, qx_in, vi[2], in[2], vd);
     conv(S.hist_v, vp, w32(*L.v_conv), vv, L.local ? nullptr : vd, kvn);
     st = side[kSideG];
-    mv(*L.gate, qx_in, 0, in[0], sc("g", (size_t)nh * hd));
+    mv(*L.gate, qx_in, 0, in[0], sc("g", T * nh * hd));
     st = main_st;
     mv(*L.q, qx_in, 0, in[0], q);
     mv(*L.rel, qx_in, 0, in[0], r);
-    mv(*L.sink, qx_in, 0, in[0], sc("sink", nh));
+    mv(*L.sink, qx_in, 0, in[0], sc("sink", T * nh));
     join(kSideK), join(kSideV);
     prof.mark(kPartQkv);
-    IkClipArgs c{q,   kk, vv,  r,         w32(*L.q_clip), w32(*L.rel_clip), L.local ? nullptr : sc("tau", 1), 1, nh,
+    IkClipArgs c{q,   kk, vv,  r,         w32(*L.q_clip), w32(*L.rel_clip), L.local ? nullptr : sc("tau", T), nt, nh,
                  nkv, hd, rel, h.qk_clip, h.rel_clip,     h.rms_eps};
     c.kc = S.kc.as<uint16_t>(), c.vc = S.vc.as<uint16_t>(), c.pos = pos_dev.as<int64_t>(),
     c.ring = L.local ? ring_len : 0;
@@ -122,8 +123,9 @@ void IkForward::Impl::attention(const Inkling2Visit& v, float* in[3], float* out
     IkSlot& S = slots[v.slot];
     const int nh = (int)h.n_head, hd = (int)h.head_dim;
     attention_core(v, in);
-    float* o = sc("attn", (size_t)nh * hd);
-    qx_o.ensure((size_t)nh * hd);
+    const size_t T = (size_t)nt;
+    float* o = sc("attn", T * nh * hd);
+    qx_o.ensure(T * nh * hd);
     join(kSideG);  // the merge multiplies by the gate and quantizes
     IkAttnArgs a{sc("q", 0),
                  sc("r", 0),
@@ -131,16 +133,16 @@ void IkForward::Impl::attention(const Inkling2Visit& v, float* in[3], float* out
                  S.kc.as<uint16_t>(),
                  S.vc.as<uint16_t>(),
                  w32(*L.rel_bias),
-                 sc("part_o", (size_t)nh * kIkSplits * hd),
-                 sc("part_m", (size_t)nh * kIkSplits),
-                 sc("part_s", (size_t)nh * kIkSplits),
+                 sc("part_o", T * nh * kIkSplits * hd),
+                 sc("part_m", T * nh * kIkSplits),
+                 sc("part_s", T * nh * kIkSplits),
                  o,
                  nh,
                  (int)h.n_head_kv,
                  hd,
                  (int)h.rel,
                  (int)h.rel_extent,
-                 1,
+                 nt,
                  L.local ? (int)h.window : 0,
                  L.local ? ring_len : 0,
                  pos,
@@ -151,44 +153,44 @@ void IkForward::Impl::attention(const Inkling2Visit& v, float* in[3], float* out
     launch_ik_attention(a, st);
     prof.mark(kKindAttn);
     prof.mark(kPartAttn);
-    float* proj = sc("oproj", h.d);
+    float* proj = sc("oproj", T * h.d);
     mv(*L.o, qx_o, 0, o, proj);
     IkConvArgs ca = conv_args(S.hist_o, proj, w32(*L.post_conv), out, nullptr, (int)h.d);
-    if (!trace && !v.pushes_block) ca.add = sc("cur", h.d);  // the residual add rides in the convolution
+    if (!trace && !v.pushes_block) ca.add = sc("cur", T * h.d);  // the residual add rides in the convolution
     run_conv(ca);
     prof.mark(kPartOproj);
 }
 
 void IkForward::Impl::moe(const Inkling2Layer& L, float* y, float* out) {
-    const int d = (int)h.d, ff = (int)h.expert_ff, nu = (int)h.n_used;
+    const int d = (int)h.d, ff = (int)h.expert_ff, nu = (int)h.n_used, nw = nt * nu;  // nw: (token, expert) pairs
     const MoeWeights& w = L.moe;
-    quantize(qx_y, y, d, 1);
+    quantize(qx_y, y, d, nt);
     prof.mark(kPartQuantY);
-    int* ids = reinterpret_cast<int*>(sc("ids", (size_t)nu));
-    float* wts = sc("wts", (size_t)nu);
+    int* ids = reinterpret_cast<int*>(sc("ids", (size_t)nw));
+    float* wts = sc("wts", (size_t)nw);
     launch_ik_route(
-        {y, w32(*w.router), w32(*w.router_bias), ids, wts, d, (int)h.n_expert, nu, 1, 1e-20f, h.expert_scale},
-        sc("route_score", (size_t)h.n_expert), sc("route_key", (size_t)h.n_expert), st);
+        {y, w32(*w.router), w32(*w.router_bias), ids, wts, d, (int)h.n_expert, nu, nt, 1e-20f, h.expert_scale},
+        sc("route_score", (size_t)h.n_expert * nt), sc("route_key", (size_t)h.n_expert * nt), st);
     prof.mark(kPartRoute);
     kern::MatvecArgs a{};
-    a.xq = qx_y.xq.as<int8_t>(), a.meta = qx_y.meta.as<kern::Q8Meta>(), a.exp_ids = ids, a.n_used = nu, a.n_work = nu;
+    a.xq = qx_y.xq.as<int8_t>(), a.meta = qx_y.meta.as<kern::Q8Meta>(), a.exp_ids = ids, a.n_used = nu, a.n_work = nw;
     a.nb = 1, a.x_div = nu, a.k = d, a.out_rows = 2 * ff, a.w = raw(*w.gate_exps).as<uint8_t>(),
-    a.y = sc("gu", (size_t)nu * 2 * ff);
+    a.y = sc("gu", (size_t)nw * 2 * ff);
     a.row_bytes = type_row_bytes(w.gate_exps->type, d), a.exp_bytes = a.row_bytes * 2 * ff;
     kern::launch_matvec(w.gate_exps->type, a, st);
     prof.mark(kKindMv);
-    qx_act.ensure((size_t)nu * ff);
-    k_ik_situ_quant<<<(unsigned)((nu * ff + 255) / 256), 256, 0, st>>>(
-        {a.y, qx_act.xq.as<int8_t>(), qx_act.meta.as<kern::Q8Meta>(), ff, nu, h.situ_gate, h.situ_up});
+    qx_act.ensure((size_t)nw * ff);
+    k_ik_situ_quant<<<(unsigned)(((size_t)nw * ff + 255) / 256), 256, 0, st>>>(
+        {a.y, qx_act.xq.as<int8_t>(), qx_act.meta.as<kern::Q8Meta>(), ff, nw, h.situ_gate, h.situ_up});
     prof.mark(kKindMisc);
     kern::MatvecArgs b = a;
     b.xq = qx_act.xq.as<int8_t>(), b.meta = qx_act.meta.as<kern::Q8Meta>(), b.x_div = 1, b.k = ff, b.out_rows = d;
-    b.w = raw(*w.down_exps).as<uint8_t>(), b.y = sc("ey", (size_t)nu * d);
+    b.w = raw(*w.down_exps).as<uint8_t>(), b.y = sc("ey", (size_t)nw * d);
     b.row_bytes = type_row_bytes(w.down_exps->type, ff), b.exp_bytes = b.row_bytes * d;
     kern::launch_matvec(w.down_exps->type, b, st);
     prof.mark(kKindMv);
     if (out) {  // otherwise the combine is part of the FFN convolution
-        k_ik_moe_combine<<<(unsigned)((d + 255) / 256), 256, 0, st>>>(b.y, wts, out, d, nu, 1);
+        k_ik_moe_combine<<<(unsigned)(((size_t)nt * d + 255) / 256), 256, 0, st>>>(b.y, wts, out, d, nu, nt);
         prof.mark(kKindMisc);
     }
     prof.mark(kPartExperts);
@@ -201,7 +203,7 @@ void IkForward::Impl::moe(const Inkling2Layer& L, float* y, float* out) {
 
 void IkForward::Impl::run_visit(const Inkling2Visit& v) {
     const Inkling2Layer& L = m.layers()[v.layer];
-    const size_t d = h.d;
+    const size_t d = nt * h.d;
     begin_visit(v);
     float* cur = sc("cur", d);
     float* in[3];
@@ -224,12 +226,12 @@ void IkForward::Impl::run_visit(const Inkling2Visit& v) {
     mix(block_ptrs(), x, w32(*L.ffn_res_query), 1, y, ffn_fused ? ffn_norm : nullptr);
     if (!ffn_fused) {
         if (v.messages) control(L.loop, 3, y, sc("msg", 4 * d) + 3 * d);
-        rms(y, L.ffn_norm);
+        rms(y, L.ffn_norm, nt);
     }
     prof.mark(kPartResid);
     if (!trace) {  // combine, convolution and residual add in one kernel
         moe(L, y, nullptr);
-        IkConvArgs ca = conv_args(slots[v.slot].hist_f, nullptr, w32(*L.ffn_post_conv), cur, nullptr, (int)d);
+        IkConvArgs ca = conv_args(slots[v.slot].hist_f, nullptr, w32(*L.ffn_post_conv), cur, nullptr, (int)h.d);
         ca.ey = sc("ey", 0), ca.wts = sc("wts", 0), ca.n_used = (int)h.n_used, ca.add = x;
         run_conv(ca);
         prof.mark(kPartFfnConv);
@@ -238,7 +240,7 @@ void IkForward::Impl::run_visit(const Inkling2Visit& v) {
     float* f = sc("f", d);
     moe(L, y, f);
     float* fc = sc("fc", d);
-    conv(slots[v.slot].hist_f, f, w32(*L.ffn_post_conv), fc, nullptr, (int)d);
+    conv(slots[v.slot].hist_f, f, w32(*L.ffn_post_conv), fc, nullptr, (int)h.d);
     note("ffn_out", v.slot, fc, d);
     k_ik_add3<<<(unsigned)((d + 255) / 256), 256, 0, st>>>(fc, x, cur, (int64_t)d);  // l_out is the new stream
     prof.mark(kKindMisc);

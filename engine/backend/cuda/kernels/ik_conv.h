@@ -20,8 +20,8 @@ struct IkConvArgs {
     int channels, taps, n_tok, n_heads;
     float factor;  // 1 / sqrt(taps_factor * taps + 1)
     // Fused neighbours (all null: plain convolution). add: [n_tok][channels] added to the result (the residual).
-    // ey, wts, n_used: the input is the weighted sum of n_used expert outputs [n_used][channels] in routing order
-    // (the MoE combine) instead of x.
+    // ey, wts, n_used: the input is the weighted sum of n_used expert outputs [n_tok][n_used][channels] in routing
+    // order (the MoE combine) instead of x.
     const float* add = nullptr;
     const float *ey = nullptr, *wts = nullptr;
     int n_used = 0;
@@ -37,8 +37,9 @@ static __global__ void k_ik_short_conv(IkConvArgs a) {
         float xv;
         if (a.ey) {
             xv = 0.0f;
+            const int64_t base = (int64_t)t * a.n_used;
             for (int u = 0; u < a.n_used; ++u)
-                xv = __fadd_rn(xv, __fmul_rn(a.wts[u], a.ey[(int64_t)u * a.channels + c]));
+                xv = __fadd_rn(xv, __fmul_rn(a.wts[base + u], a.ey[(base + u) * a.channels + c]));
         } else {
             xv = a.x[(int64_t)t * a.channels + c];
         }

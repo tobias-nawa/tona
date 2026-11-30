@@ -21,7 +21,7 @@ IkForward::Impl::Impl(const Inkling2LoopModel& model, int64_t max_ctx_)
     }
     pos_dev.alloc(8);
     use_graph = !env::flag("TONA_IK_GRAPH_OFF");
-    ring_len = (int)h.window + 8;  // the window plus the widest call
+    ring_len = (int)h.window + kMaxPass;  // the window plus the widest pass
     blocks.resize(kBlockPool);
     bank.resize(kBankPool);
     slots.resize(h.n_visits());
@@ -101,11 +101,11 @@ void IkForward::Impl::quantize(IkQuantX& q, const float* x, int k, int n_vecs) {
 void IkForward::Impl::mv(const TensorInfo& w, IkQuantX& q, int vec, const float* x, float* y) {
     const int in = (int)w.dims[0], out = (int)w.dims[1];
     kern::MatvecArgs a{};
-    a.w = raw(w).as<uint8_t>(), a.xq = q.xq.as<int8_t>() + (size_t)vec * in,
-    a.meta = q.meta.as<kern::Q8Meta>() + (size_t)vec * (in / 32), a.xf = x;
+    a.w = raw(w).as<uint8_t>(), a.xq = q.xq.as<int8_t>() + (size_t)vec * nt * in,
+    a.meta = q.meta.as<kern::Q8Meta>() + (size_t)vec * nt * (in / 32), a.xf = x;
     a.y = y;
     a.row_bytes = type_row_bytes(w.type, in), a.exp_bytes = a.row_bytes * out;
-    a.k = in, a.out_rows = out, a.n_used = 1, a.nb = 1, a.x_div = 1;
+    a.k = in, a.out_rows = out, a.n_used = 1, a.nb = nt, a.x_div = 1;
     kern::launch_matvec(w.type, a, st);
     prof.mark(kKindMv);
 }
@@ -125,7 +125,8 @@ void IkForward::Impl::note(const char* name, uint32_t slot, const float* dev, si
 void IkForward::Impl::mix(const std::vector<const float*>& oldest_first, const float* last, const float* queries,
                           int nq, float* out, const TensorInfo* const* norms) {
     IkMixArgs a{};
-    a.queries = queries, a.out = out, a.d = (int)h.d, a.n_queries = nq, a.n_tok = 1, a.eps = 1e-6f;
+    a.queries = queries, a.out = out, a.d = (int)h.d, a.n_queries = nq, a.n_tok = nt, a.eps = 1e-6f;
+    a.tok_off = tok_off;
     for (size_t i = oldest_first.size(); i-- > 0;) a.ptrs[a.n_states++] = oldest_first[i];
     a.ptrs[a.n_states++] = last;
     if (norms) {
@@ -139,7 +140,9 @@ void IkForward::Impl::mix(const std::vector<const float*>& oldest_first, const f
 IkCtlArgs IkForward::Impl::ctl_args(const Inkling2Loop& L, int c, float* x, const float* message, int slot) {
     const int rank = (int)h.gate_rank, d = (int)h.d;
     const std::string gate = "ctl_gate" + std::to_string(slot);
-    return {x, message, w32(*L.down[c]), w32(*L.gain[c]), w32(*L.forget[c]), sc(gate.c_str(), rank), x, d, rank, 1};
+    return {
+        x,    message, w32(*L.down[c]), w32(*L.gain[c]), w32(*L.forget[c]), sc(gate.c_str(), (size_t)rank * nt), x, d,
+        rank, nt};
 }
 
 void IkForward::Impl::control(const Inkling2Loop& L, int c, float* x, const float* message) {
@@ -147,8 +150,8 @@ void IkForward::Impl::control(const Inkling2Loop& L, int c, float* x, const floa
     prof.mark(kKindCtl);
 }
 
-void IkForward::Impl::rms(float* x, const TensorInfo* weight) {
-    launch_ik_rmsnorm({x, weight ? w32(*weight) : nullptr, x, (int)h.d, 1, h.rms_eps}, st);
+void IkForward::Impl::rms(float* x, const TensorInfo* weight, int n_vec) {
+    launch_ik_rmsnorm({x, weight ? w32(*weight) : nullptr, x, (int)h.d, n_vec, h.rms_eps}, st);
     prof.mark(kKindRms);
 }
 
@@ -156,7 +159,7 @@ IkConvArgs IkForward::Impl::conv_args(DevBuf& hist, const float* x, const float*
                                       int channels) {
     const int heads = dyn ? (int)h.n_head_kv : 1;
     const float f = 1.0f / std::sqrt((float)((dyn ? 2 : 1) * (int)h.conv + 1));
-    return {x, out, hist.as<float>(), w, dyn, channels, (int)h.conv, 1, heads, f};
+    return {x, out, hist.as<float>(), w, dyn, channels, (int)h.conv, nt, heads, f};
 }
 
 void IkForward::Impl::run_conv(const IkConvArgs& a) {
@@ -174,31 +177,40 @@ std::vector<const float*> IkForward::Impl::block_ptrs() const {
     return p;
 }
 
-void IkForward::Impl::head() {
-    float* cur = sc("cur", h.d);
-    float* x = sc("head_x", h.d);
+// The logits of the last nl tokens of the pass into the device buffer "logits" [nl][vocab]
+void IkForward::Impl::head(int nl) {
+    if (nl == 0) return;
+    const size_t d = h.d;
+    float* cur = sc("cur", nt * d);
+    float* x = sc("head_x", nl * d);
+    const int skipped = nt - nl;
+    tok_off = skipped;
+    const int n_all = nt;
+    nt = nl;
     mix(block_ptrs(), cur, w32(*m.output_res_query()), 1, x);
-    rms(x, m.output_norm());
-    note("result_norm", 0, x, h.d);
-    quantize(qx_head, x, (int)h.d, 1);
-    float* lg = sc("logits", h.vocab);
+    nt = n_all, tok_off = 0;
+    rms(x, m.output_norm(), nl);
+    note("result_norm", 0, x, d);
+    quantize(qx_head, x, (int)d, nl);
+    float* lg = sc("logits", (size_t)nl * h.vocab);
+    float* rows = sc("logits_raw", (size_t)nl * h.vocab_real);
     kern::MatvecArgs a{};
     const TensorInfo& w = *m.output();
     a.w = raw(w).as<uint8_t>(), a.xq = qx_head.xq.as<int8_t>(), a.meta = qx_head.meta.as<kern::Q8Meta>(), a.xf = x;
-    a.y = lg, a.row_bytes = type_row_bytes(w.type, (int)h.d), a.k = (int)h.d, a.out_rows = (int)h.vocab_real;
-    a.n_used = 1, a.nb = 1, a.x_div = 1;
+    a.y = rows, a.row_bytes = type_row_bytes(w.type, (int)d), a.k = (int)d, a.out_rows = (int)h.vocab_real;
+    a.n_used = 1, a.nb = nl, a.x_div = 1;
     kern::launch_matvec(w.type, a, st);
     prof.mark(kKindMv);
-    k_ik_softcap<<<(unsigned)((h.vocab + 255) / 256), 256, 0, st>>>(lg, (int)h.vocab, (int)h.vocab_real,
-                                                                    h.final_softcap, 1);
+    k_ik_softcap<<<(unsigned)(((size_t)nl * h.vocab + 255) / 256), 256, 0, st>>>(
+        lg, rows, (int)h.vocab, (int)h.vocab_real, h.final_softcap, nl);
     prof.mark(kPartHead);
 }
 
 void IkForward::Impl::forward_body() {
-    rms(sc("cur", h.d), m.tok_embd_norm());
+    rms(sc("cur", nt * h.d), m.tok_embd_norm(), nt);
     n_blocks = n_bank = prelude_blocks = 0;
     for (const Inkling2Visit& v : sched) run_visit(v);
-    head();
+    head(n_logits);
 }
 
 // The whole token as one graph: the launches are the same every token, only the data differs
@@ -218,41 +230,81 @@ void IkForward::Impl::capture_graph() {
     cudaGraphDestroy(g);
 }
 
-// The embedding row of the token is a host lookup (the table stays in RAM); everything else runs on the device
-std::vector<float> IkForward::Impl::step(int32_t token, ref::Trace* tr) {
-    if (token < 0 || token >= (int32_t)h.vocab_real)
-        throw std::runtime_error("IkForward::step: token outside the vocabulary");
-    trace = tr && tr->want_named ? tr : nullptr;  // a trace copies to the host: no graph for it
-    const std::vector<float> row = ref::dequant(*m.tok_embd(), token, h.d);
-    const float tau = 1.0f + h.log_alpha * std::log(std::max(1.0f, (float)(pos + 1) / (float)h.log_floor));
-    cuda_check(cudaMemcpyAsync(sc("cur", h.d), row.data(), h.d * 4, cudaMemcpyHostToDevice, st), "embedding");
-    cuda_check(cudaMemcpyAsync(sc("tau", 1), &tau, 4, cudaMemcpyHostToDevice, st), "tau");
+// The embedding rows are a host lookup (the table stays in RAM) and the log-length temperatures a host formula; both go
+// to the device with the position before a pass
+void IkForward::Impl::upload_inputs(const int32_t* tokens, int n) {
+    for (int i = 0; i < n; ++i)
+        if (tokens[i] < 0 || tokens[i] >= (int32_t)h.vocab_real)
+            throw std::runtime_error("IkForward::step: token outside the vocabulary");
+    std::vector<float> rows((size_t)n * h.d), taus((size_t)n);
+    for (int i = 0; i < n; ++i) {
+        const std::vector<float> row = ref::dequant(*m.tok_embd(), tokens[i], h.d);
+        std::copy(row.begin(), row.end(), rows.begin() + (size_t)i * h.d);
+        taus[(size_t)i] = 1.0f + h.log_alpha * std::log(std::max(1.0f, (float)(pos + i + 1) / (float)h.log_floor));
+    }
+    cuda_check(cudaMemcpyAsync(sc("cur", (size_t)n * h.d), rows.data(), rows.size() * 4, cudaMemcpyHostToDevice, st),
+               "embedding");
+    cuda_check(cudaMemcpyAsync(sc("tau", (size_t)n), taus.data(), taus.size() * 4, cudaMemcpyHostToDevice, st), "tau");
     cuda_check(cudaMemcpyAsync(pos_dev.raw(), &pos, 8, cudaMemcpyHostToDevice, st), "pos");
     cuda_check(cudaStreamSynchronize(st), "inputs");  // the host copies above are only valid until here
-    const bool traced = tr && tr->want_named;
+}
+
+// The graph of the one-token pass when it can run, else the launches one by one
+void IkForward::Impl::launch_pass(bool graphable) {
     prof.begin_step();
-    if (use_graph && warmed && !traced && !graph) capture_graph();
-    if (graph && !traced) {
+    if (use_graph && warmed && graphable && !graph) capture_graph();
+    if (graph && graphable)
         cuda_check(cudaGraphLaunch(graph, st), "graph launch");
-    } else {
+    else
         forward_body();
-        warmed = true;
-    }
     prof.queued();
-    std::vector<float> logits(h.vocab);
-    cuda_check(cudaMemcpyAsync(logits.data(), sc("logits", h.vocab), h.vocab * 4, cudaMemcpyDeviceToHost, st),
+}
+
+void IkForward::Impl::fetch_logits(int n_log, float* out) {
+    cuda_check(cudaMemcpyAsync(out, sc("logits", (size_t)n_log * h.vocab), (size_t)n_log * h.vocab * 4,
+                               cudaMemcpyDeviceToHost, st),
                "logits");
+}
+
+// A pass of n tokens; the logits of the last n_log tokens end up in out [n_log][vocab] (host)
+void IkForward::Impl::run(const int32_t* tokens, int n, int n_log, float* out, ref::Trace* tr) {
+    if (n < 1 || n > kMaxPass || n_log < 0 || n_log > std::min(n, 8))
+        throw std::logic_error("IkForward: pass width out of range");
+    trace = tr && tr->want_named && n == 1 ? tr : nullptr;  // a trace copies to the host: no graph for it
+    nt = n, n_logits = n_log, tok_off = 0;
+    upload_inputs(tokens, n);
+    launch_pass(n == 1 && n_log == 1 && !trace);
+    if (n_log > 0) fetch_logits(n_log, out);
     cuda_check(cudaStreamSynchronize(st), "logits");
     prof.mark(kPartCopy);
     prof.end_step();
-    pos++;
+    pos += n;
     trace = nullptr;
+}
+
+// Sizes every buffer for the widest pass, then runs one token eagerly: only after that a graph may be captured
+void IkForward::Impl::warm_up() {
+    const std::vector<int32_t> toks((size_t)kMaxPass, 0);
+    std::vector<float> lg((size_t)8 * h.vocab);
+    run(toks.data(), kMaxPass, 8, lg.data(), nullptr);
+    reset();
+    run(toks.data(), 1, 1, lg.data(), nullptr);
+    reset();
+    warmed = true;
+}
+
+std::vector<float> IkForward::Impl::step(int32_t token, ref::Trace* tr) {
+    std::vector<float> logits(h.vocab);
+    run(&token, 1, 1, logits.data(), tr);
     return logits;
 }
 
 IkForward::IkForward(const Inkling2LoopModel& m, int64_t max_ctx) : p_(std::make_unique<Impl>(m, max_ctx)) {}
 IkForward::~IkForward() = default;
 std::vector<float> IkForward::step(int32_t token, ref::Trace* trace) { return p_->step(token, trace); }
+void IkForward::forward(const int32_t* tokens, int n, int n_log, float* out) {
+    p_->run(tokens, n, n_log, out, nullptr);
+}
 int64_t IkForward::pos() const { return p_->pos; }
 void IkForward::reset() { p_->reset(); }
 

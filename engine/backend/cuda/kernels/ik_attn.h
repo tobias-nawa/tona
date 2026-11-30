@@ -74,7 +74,7 @@ static __global__ void k_ik_clip_qkvr(IkClipArgs a) {
     if (!row.is_kv) return;
     int64_t at = 0;
     if (a.kc) {
-        const int64_t slot = a.ring ? *a.pos % a.ring : *a.pos;
+        const int64_t p = *a.pos + t, slot = a.ring ? p % a.ring : p;
         at = slot * a.n_head_kv * a.head_dim + (int64_t)(blockIdx.x - a.n_head) * a.head_dim + i;
         reinterpret_cast<__half*>(a.kc)[at] = __float2half(res);
     }

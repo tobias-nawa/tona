@@ -68,10 +68,7 @@ int64_t IkForward::max_ctx() const { return p_->max_ctx; }
 
 void IkForward::set_pos(int64_t pos) { p_->pos = pos; }
 
-void IkForward::warm() {
-    step(0);
-    reset();
-}
+void IkForward::warm() { p_->warm_up(); }
 
 void IkForward::save() {
     gather(p_->state_bufs(), p_->saved, p_->st);

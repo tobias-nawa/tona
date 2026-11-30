@@ -7,6 +7,7 @@
 //   --check-schedule: also runs one oracle step and compares the visits it ran with Inkling2Hparams::schedule().
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -28,7 +29,7 @@ struct Options {
     int last = 64;
     int64_t ctx = 0;
     std::set<size_t> trace_pos;
-    int time_n = 0;
+    int time_n = 0, width = 0;
     bool check_schedule = false, oracle = false;
 };
 
@@ -38,6 +39,8 @@ bool parse_option(Options& o, const std::string& a, char* value) {
     if (!value) return false;
     if (a == "--time")
         o.time_n = std::atoi(value);
+    else if (a == "--width")
+        o.width = std::atoi(value);
     else if (a == "--last")
         o.last = std::atoi(value);
     else if (a == "--ctx")
@@ -108,8 +111,7 @@ int time_run(tona::cuda::IkForward& fw, const std::vector<int32_t>& ids, int n_d
         return std::chrono::duration<double>(b - a).count();
     };
     std::vector<float> lg;
-    fw.step(ids[0]);  // the first step uploads the weights
-    fw.reset();
+    fw.warm();  // uploads the weights and sizes the buffers
     const auto t0 = Clock::now();
     for (const int32_t id : ids) lg = fw.step(id);
     const auto t1 = Clock::now();
@@ -120,6 +122,36 @@ int time_run(tona::cuda::IkForward& fw, const std::vector<int32_t>& ids, int n_d
     const auto t2 = Clock::now();
     std::printf("prompt %zu tokens: %.2f tok/s; decode %d tokens: %.2f tok/s\n", ids.size(),
                 (double)ids.size() / sec(t0, t1), n_decode, n_decode / sec(t1, t2));
+    return 0;
+}
+
+// The prompt in passes of w tokens against one token per step: the largest and the mean deviation of the logits
+int width_run(tona::cuda::IkForward& fw, const std::vector<int32_t>& ids, int w) {
+    fw.warm();
+    std::vector<std::vector<float>> ref;
+    for (const int32_t id : ids) ref.push_back(fw.step(id));
+    fw.reset();
+    double worst = 0, sum = 0;
+    size_t n = 0, bad = 0;
+    const auto t0 = std::chrono::steady_clock::now();
+    for (size_t i = 0; i < ids.size(); i += (size_t)w) {
+        const int c = (int)std::min<size_t>((size_t)w, ids.size() - i);
+        std::vector<float> lg((size_t)c * ref[0].size());
+        fw.forward(ids.data() + i, c, c, lg.data());
+        for (int t = 0; t < c; t++, n++) {
+            const std::vector<float>& a = ref[i + (size_t)t];
+            const float* b = lg.data() + (size_t)t * a.size();
+            double d = 0;
+            for (size_t k = 0; k < a.size(); k++)
+                if (std::isfinite(a[k])) d = std::max(d, (double)std::fabs(a[k] - b[k]));
+            worst = std::max(worst, d), sum += d, bad += std::memcmp(a.data(), b, a.size() * 4) != 0;
+        }
+    }
+    const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    std::printf(
+        "width %d: %.1f tok/s with the logits of every token; %zu tokens, %zu not bit-identical, max |d| %.3g, mean "
+        "max |d| %.3g\n",
+        w, (double)n / sec, n, bad, worst, sum / (double)n);
     return 0;
 }
 
@@ -157,6 +189,8 @@ int run(const Options& o) {
         oracle = std::make_unique<tona::ref::Inkling2Oracle>(model);
     else
         fw = std::make_unique<tona::cuda::IkForward>(model, o.ctx > 0 ? o.ctx : (int64_t)ids.size() + o.time_n + 16);
+    if (fw) fw->warm();
+    if (fw && o.width > 0) return width_run(*fw, ids, o.width);
     if (fw && o.time_n > 0) return time_run(*fw, ids, o.time_n);
     dump(o, ids, model.hp().vocab, fw.get(), oracle.get());
     return 0;

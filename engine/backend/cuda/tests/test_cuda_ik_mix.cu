@@ -51,16 +51,21 @@ double worst_abs(const std::vector<float>& a, const std::vector<float>& b) {
 std::vector<float> mix_gpu(const std::vector<float>& st, const std::vector<float>& qs, int n_states, int nq, int n_tok,
                            int width) {
     DevBuf dst = upload(st), dq = upload(qs), out((size_t)n_tok * nq * kD * 4);
+    std::vector<float> res((size_t)n_tok * nq * kD);  // [token][query][d]; a call writes [query][token of the call][d]
     for (int t = 0; t < n_tok; t += width) {
         const int n = std::min(width, n_tok - t);
         IkMixArgs a{};
         a.states = dst.as<float>() + (size_t)t * n_states * kD, a.queries = dq.as<float>();
-        a.out = out.as<float>() + (size_t)t * nq * kD, a.d = kD, a.n_states = n_states, a.n_queries = nq;
+        a.out = out.as<float>(), a.d = kD, a.n_states = n_states, a.n_queries = nq;
         a.n_tok = n, a.eps = 1e-6f;
         launch_ik_depth_mix(a, nullptr);
+        cuda_check(cudaDeviceSynchronize(), "sync");
+        const std::vector<float> call = download(out, (size_t)n * nq * kD);
+        for (int q = 0; q < nq; ++q)
+            for (int i = 0; i < n; ++i)
+                std::copy_n(call.begin() + ((size_t)q * n + i) * kD, kD, res.begin() + ((size_t)(t + i) * nq + q) * kD);
     }
-    cuda_check(cudaDeviceSynchronize(), "sync");
-    return download(out, (size_t)n_tok * nq * kD);
+    return res;
 }
 
 int check_mix(int n_states, int nq, int n_tok) {

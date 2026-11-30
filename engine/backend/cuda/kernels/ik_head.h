@@ -24,12 +24,14 @@ static __global__ void k_ik_rmsnorm(const float* x, const float* weight, float* 
         out[(int64_t)blockIdx.x * d + i] = xr[i] * scale * (weight ? weight[i] : 1.0f);
 }
 
-// logits [n_tok][width]: the first real columns get cap tanh(x / cap), the padding columns -inf
-static __global__ void k_ik_softcap(float* logits, int width, int real, float cap, int n_tok) {
+// logits [n_tok][width]: the first real columns get cap tanh(x / cap), the padding columns -inf. raw [n_tok][real]
+// holds the matvec output when given (the matvec writes rows of `real`), else the values are in logits already
+static __global__ void k_ik_softcap(float* logits, const float* raw, int width, int real, float cap, int n_tok) {
     const int64_t i = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= (int64_t)n_tok * width) return;
-    const int col = (int)(i % width);
-    logits[i] = col >= real ? -INFINITY : (cap != 0.0f ? cap * tanhf(logits[i] / cap) : logits[i]);
+    const int row = (int)(i / width), col = (int)(i % width);
+    const float x = raw ? (col < real ? raw[(int64_t)row * real + col] : 0.0f) : logits[i];
+    logits[i] = col >= real ? -INFINITY : (cap != 0.0f ? cap * tanhf(x / cap) : x);
 }
 
 struct IkNormArgs {
