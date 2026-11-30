@@ -8,9 +8,13 @@ Kinds (--kind, default exclusive):
     exclusive  the whole machine: speed measurements, anything whose numbers a second job would distort
     gpu        the GPU only: quality runs, goldens, correctness checks, micro benchmarks without timing claims
     cpu        no GPU at all: builds, CPU oracle runs, replays, training on the CPU
-A gpu job and a cpu job run side by side; an exclusive job waits for both and blocks both. Two jobs of the same kind
-never overlap. The GPU side is the flock on TONA_GPU_LOCK (default work/gpu.lock), the CPU side a second flock on
-<lock>.cpu; an exclusive job takes the CPU side first, so a cpu job that also needs the GPU cannot deadlock with it.
+A gpu job and a cpu job run side by side; an exclusive job waits for both and blocks both. Two gpu jobs never overlap;
+up to TONA_QUEUE_CPU_SLOTS cpu jobs (default 2) run side by side, each with CMAKE_BUILD_PARALLEL_LEVEL set to
+cores / slots unless the caller set it. The GPU side is the flock on TONA_GPU_LOCK (default work/gpu.lock), the CPU
+side a second flock on <lock>.cpu: a cpu job holds it shared, an exclusive job exclusive, so the kernel keeps them
+apart even without the tickets; the number of cpu jobs is counted from the live tickets (a dead job's ticket goes
+with its process). An exclusive job takes the CPU side first, so a cpu job that also needs the GPU cannot deadlock
+with it.
 
 `flock` alone wakes a random waiter when the lock is released, so a five-minute build can wait behind an hour of
 measurements that arrived later. Here every caller draws a ticket (a number under a short mutex), waits until no live
@@ -52,9 +56,26 @@ KINDS = ("exclusive", "gpu", "cpu")
 STOPPED_FOR_DESKTOP = 75  # EX_TEMPFAIL: run it again once the desktop is free
 
 
+def cpu_slots() -> int:
+    try:
+        return max(1, int(os.environ.get("TONA_QUEUE_CPU_SLOTS", "2")))
+    except ValueError:
+        return 2
+
+
 def conflicts(a: str, b: str) -> bool:
-    """Two kinds may not run at the same time: equal kinds, or either one exclusive."""
+    """Two kinds may not run at the same time: equal kinds, or either one exclusive. (Two cpu jobs conflict only
+    when all cpu slots are taken: see blocked_by.)"""
     return a == b or "exclusive" in (a, b)
+
+
+def blocked_by(kind: str, older: list[str], slots: int) -> int:
+    """How many of the older live tickets (kinds) keep a ticket of this kind waiting."""
+    if kind != "cpu":
+        return sum(conflicts(kind, k) for k in older)
+    exclusive = older.count("exclusive")
+    cpu = older.count("cpu")
+    return exclusive + (cpu - slots + 1 if cpu >= slots else 0)
 
 
 def git_common_root(root: Path) -> Path | None:
@@ -139,11 +160,11 @@ def wait_turn(qdir: Path, mine: Path) -> None:
     kind = ticket_kind(mine)
     announced = False
     while True:
-        ahead = [t for t in tickets(qdir) if t[2] < mine and conflicts(kind, ticket_kind(t[2]))]
+        ahead = blocked_by(kind, [ticket_kind(t[2]) for t in tickets(qdir) if t[2] < mine], cpu_slots())
         if not ahead:
             return
         if not announced:
-            print(f"gpu queue: {len(ahead)} ahead of you ({kind})", file=sys.stderr, flush=True)
+            print(f"gpu queue: {ahead} ahead of you ({kind})", file=sys.stderr, flush=True)
             announced = True
         time.sleep(POLL_S)
 
@@ -251,6 +272,8 @@ def held_env(kind: str) -> dict[str, str]:
     env = dict(os.environ)
     if kind == "cpu":
         env["TONA_CPU_LOCK_HELD"] = "1"
+        # cpu jobs side by side share the cores; a build with one job per thread in each would oversubscribe
+        env.setdefault("CMAKE_BUILD_PARALLEL_LEVEL", str(max(1, (os.cpu_count() or 1) // cpu_slots())))
     else:
         env["TONA_GPU_LOCK_HELD"] = "1"
     return env
@@ -268,8 +291,10 @@ def run(command: list[str], label: str, kind: str = "exclusive") -> int:
             desktop_guard.wait_until_away(label)
         with contextlib.ExitStack() as stack:
             fds = [stack.enter_context(open(path, "a")) for path in lock_files(lock, kind)]
-            for fd in fds:
-                fcntl.flock(fd, fcntl.LOCK_EX)  # a plain `flock` caller may still hold it; wait for that one
+            for path, fd in zip(lock_files(lock, kind), fds, strict=True):
+                # cpu jobs share the CPU side with each other; everything else takes a lock alone
+                shared = kind == "cpu" and path == cpu_lock_path(lock)
+                fcntl.flock(fd, fcntl.LOCK_SH if shared else fcntl.LOCK_EX)  # a plain `flock` caller may hold it
             if kind != "cpu" and not wait_for_free_gpu(label):
                 return STOPPED_FOR_DESKTOP  # nothing was started; queue it again
             # The command inherits the locked descriptors: if this wrapper dies, the locks live as long as the job
@@ -314,16 +339,17 @@ def interrupt(*_) -> None:
 
 
 def holder(lock: Path) -> str:
-    """PID that holds a flock on the lock file, from /proc/locks; empty when free or unknown."""
+    """PIDs that hold a flock on the lock file, from /proc/locks; empty when free or unknown."""
+    pids = []
     try:
         inode = lock.stat().st_ino
         for line in Path("/proc/locks").read_text().splitlines():
             f = line.split()
             if len(f) > 5 and f[1] == "FLOCK" and f[5].split(":")[-1] == str(inode):
-                return f[4]
+                pids.append(f[4])
     except OSError:
         pass
-    return ""
+    return ", ".join(pids)
 
 
 def status() -> int:

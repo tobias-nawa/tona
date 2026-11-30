@@ -25,6 +25,9 @@ megakernel waits, stop processes by PID, own port (8662 is this repository's def
 - **A `gpu` or `exclusive` job starts on a free GPU.** The queue waits up to 120 s until the VRAM and GTT of earlier
   jobs are back at the desktop level, then stops with exit 75 and names the holders (PID and command). What is left of
   a job's process group is stopped (SIGTERM, then SIGKILL) when the job ends. `TONA_GPU_FREE_CHECK=0` skips the check.
+- **`cpu` jobs run side by side**: up to `TONA_QUEUE_CPU_SLOTS` of them (default 2), each with
+  `CMAKE_BUILD_PARALLEL_LEVEL` set to cores / slots unless you set it. An `exclusive` job waits for all of them and blocks
+  them; `gpu` jobs are unchanged.
 - **Never build while a speed measurement runs** (compiling distorts tok/s). The queue orders a build only as a `cpu`
   job.
 

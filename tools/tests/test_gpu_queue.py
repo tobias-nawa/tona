@@ -292,3 +292,48 @@ def test_leftovers_of_a_job_are_stopped_when_it_ends(tmp_path, monkeypatch):
     while gpu_queue.alive(pid) and time.time() < deadline:
         time.sleep(0.05)
     assert not gpu_queue.alive(pid)
+
+
+# --- cpu jobs run side by side, up to TONA_QUEUE_CPU_SLOTS
+
+
+def test_blocked_by_counts_cpu_slots():
+    b = gpu_queue.blocked_by
+    assert b("cpu", [], 2) == 0 and b("cpu", ["cpu"], 2) == 0  # a slot is free
+    assert b("cpu", ["cpu", "cpu"], 2) == 1  # both slots taken: one job must end first
+    assert b("cpu", ["cpu", "cpu", "cpu"], 2) == 2
+    assert b("cpu", ["gpu"], 2) == 0 and b("cpu", ["exclusive"], 2) == 1
+    assert b("exclusive", ["cpu", "cpu"], 2) == 2 and b("gpu", ["cpu"], 2) == 0 and b("gpu", ["gpu"], 2) == 1
+
+
+def test_two_cpu_jobs_overlap_and_exclusive_waits_for_both(tmp_path, monkeypatch):
+    log = tmp_path / "log"
+    env = {k: v for k, v in os.environ.items() if k not in ("TONA_GPU_LOCK_HELD", "TONA_CPU_LOCK_HELD")}
+    env["TONA_GPU_LOCK"] = str(tmp_path / "gpu.lock")
+    env["TONA_QUEUE_CPU_SLOTS"] = "2"
+    env["TONA_GPU_FREE_CHECK"] = "0"
+    env["TONA_DESKTOP_GUARD"] = "off"
+    script = str(ROOT / "scripts" / "gpu_queue.py")
+    a = _start(script, env, log, "A", "cpu", 0.8)
+    time.sleep(0.2)
+    b = _start(script, env, log, "B", "cpu", 0.8)
+    time.sleep(0.2)
+    c = _start(script, env, log, "C", "cpu", 0.1)  # a third cpu job: no slot left
+    time.sleep(0.1)
+    x = _start(script, env, log, "X", "exclusive", 0)
+    for p in (a, b, c, x):
+        assert p.wait(15) == 0
+    out = log.read_text()
+    assert out.index("B") < out.index("a")  # B started while A still ran
+    assert out.index("C") > min(out.index("a"), out.index("b"))  # C waited for a slot
+    assert out.index("X") > max(out.index("a"), out.index("b"), out.index("c"))  # exclusive waited for all cpu jobs
+
+
+def test_a_cpu_job_gets_its_share_of_the_cores(tmp_path, monkeypatch):
+    monkeypatch.delenv("CMAKE_BUILD_PARALLEL_LEVEL", raising=False)
+    monkeypatch.setenv("TONA_QUEUE_CPU_SLOTS", "4")
+    monkeypatch.setattr(os, "cpu_count", lambda: 32)
+    assert gpu_queue.held_env("cpu")["CMAKE_BUILD_PARALLEL_LEVEL"] == "8"
+    monkeypatch.setenv("CMAKE_BUILD_PARALLEL_LEVEL", "3")
+    assert gpu_queue.held_env("cpu")["CMAKE_BUILD_PARALLEL_LEVEL"] == "3"  # the caller's value stays
+    assert "CMAKE_BUILD_PARALLEL_LEVEL" not in {k for k in gpu_queue.held_env("gpu") if k not in os.environ}
