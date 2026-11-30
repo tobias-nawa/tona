@@ -54,7 +54,7 @@ func TestYardstick(t *testing.T) {
 		variants = append(variants, struct {
 			name  string
 			terms int
-		}{fmt.Sprintf("%d-longest", n), n})
+		}{fmt.Sprintf("%d-words", n), n})
 	}
 	rounds, _ := strconv.Atoi(os.Getenv("TONA_SEARCH_ROUNDS"))
 	rounds = max(rounds, 1)

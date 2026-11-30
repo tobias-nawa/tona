@@ -255,11 +255,16 @@ func TestRouter(t *testing.T) {
 	}
 }
 
-func TestLongestKeepsOrder(t *testing.T) {
-	terms, _ := parseQuery("aaa bbbbbb cc dddd eeeeeee ffff")
-	got := longest(terms, 3)
-	if len(got) != 3 || got[0].text != "bbbbbb" || got[1].text != "dddd" || got[2].text != "eeeeeee" {
-		t.Errorf("%v", got)
+func TestSentenceQueryUsesThePorterArm(t *testing.T) {
+	r := newRig(t)
+	r.note("Garden", "We plant beans and compost the beds in spring near the old shed\n")
+	defer func(m int) { maxTriTerms = m }(maxTriTerms)
+	maxTriTerms = 3
+	if got := srcs(r.search("where do we plant beans and compost beds near the shed")); len(got) != 1 {
+		t.Errorf("a long query is answered by the porter arm: %v", got)
+	}
+	if got := srcs(r.search("lant bean")); len(got) != 1 {
+		t.Errorf("a short query still matches parts of words: %v", got)
 	}
 }
 

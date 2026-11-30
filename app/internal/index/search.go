@@ -6,7 +6,6 @@ import (
 	"sort"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 )
 
 const (
@@ -16,9 +15,9 @@ const (
 
 // The shortcut below is a variable so that the yardstick test can switch them off and measure its cost in ranking.
 var (
-	// maxTriTerms: a pasted sentence has words in every chunk; ranking the match set of fifteen of them took 80 to 120 ms. The
+	// maxTriTerms (limit of words for the trigram arm; above it the porter arm answers alone): a pasted sentence has words in every chunk; ranking the match set of fifteen of them took 80 to 120 ms. The
 	// longest words are the rarest, so the trigram arm keeps those.
-	maxTriTerms = 10
+	maxTriTerms = 6
 )
 
 // Arm is a list of chunk ids, best first, for a query. The two lexical arms are built in; the semantic arm of the
@@ -160,7 +159,9 @@ func (ix *Index) triArm(terms []term, kinds []string) ([]int64, error) {
 	if len(long) == 0 {
 		return ix.scan(short, kinds)
 	}
-	long = longest(long, maxTriTerms)
+	if len(long) > maxTriTerms {
+		return nil, nil // a pasted sentence: the porter arm answers it
+	}
 	and, err := ix.fts("tri", join(long, "AND", func(t term) string { return quote(t.text) }), short, kinds)
 	if err != nil || len(long) == 1 {
 		return and, err
@@ -295,29 +296,6 @@ func indexRunes(hay, needle []rune) int {
 		}
 	}
 	return -1
-}
-
-// longest keeps the n longest terms, in their order.
-func longest(terms []term, n int) []term {
-	if len(terms) <= n {
-		return terms
-	}
-	byLen := append([]term(nil), terms...)
-	sort.SliceStable(byLen, func(i, j int) bool {
-		return utf8.RuneCountInString(byLen[i].text) > utf8.RuneCountInString(byLen[j].text)
-	})
-	keep := map[string]bool{}
-	for _, t := range byLen[:n] {
-		keep[t.text] = true
-	}
-	var out []term
-	for _, t := range terms {
-		if keep[t.text] && len(out) < n {
-			out = append(out, t)
-			delete(keep, t.text)
-		}
-	}
-	return out
 }
 
 // dropHeading removes a first line that is the heading the hit already names, so the hit does not say it twice

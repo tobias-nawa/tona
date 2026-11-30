@@ -137,3 +137,49 @@ Reading, against the rule of Plan 2 and Plan 3:
   Options, not built: a pasted query over about 8 words runs the porter arm only; or the trigram arm runs on the rarest words found by `fts5vocab`.
 - The first section's numbers were taken with the 6-word cap and with the skip rule; the typed classes (at most 3 words) are not touched by either, so they stand.
   They are still the numbers of the disturbed machine; a re-run when `quiet_check.py` says ok is due and will replace them.
+
+### Plan 4 (before the third yardstick run): trigram arm keeps the rarest words, not the longest
+
+Decision of the maintainer: replace "the longest words" by "the words with the fewest chunks" (document frequency from the `fts5vocab` table of the trigram
+index, the count of a word bounded by the count of its rarest trigram), so an identifier or odd token inside a pasted sentence still matches by substring; the
+porter arm keeps all words. Same corpus, queries, split, bootstrap and rule as Plan 2 and 3. Variants: no cap, 4, 6, 8 rarest words, 1 timing round each. Target:
+p95 under 100 ms for the sentence classes (behaviour, symbol-doc, heading, heading-para, symbol-doc-para) at 17,995 chunks. Expectation: a count of 6 loses less than
+the 6 longest (-0.0136 on behaviour), since the rarest words are the discriminating ones, and the lookup in `fts5vocab` adds 1 to 3 ms. Same machine conditions as before (busy).
+
+### Plan 5 (after the third run, before the fourth)
+
+Third run (results below): at equal counts the rarest words lose more ranking than the longest ones (6: behaviour -0.0234 against -0.0136), so the expectation of Plan 4 was
+wrong; 4, 6 and 8 rarest all fail the rule (behaviour -0.029, -0.023, -0.0085, intervals below zero). The rule leaves only counts above 8. Fourth run: `none`, 9 and 10 rarest
+words, same set; the decision is the same rule plus the time: a cap is kept only if it passes the rule and its sentence-class p95 beats 10 longest words (behaviour 149, heading 150,
+symbol-doc 201, heading-para 151, symbol-doc-para 181 ms, first run).
+
+### Results 3 (third and fourth yardstick run: rarest words) and Plan 6
+
+Rarest words by `fts5vocab` document frequency (third and fourth run, 4, 6, 8, 9, 10 words), difference of MRR@10 to no cap, behaviour / heading-para / symbol-doc-para / heading / symbol-doc:
+4: -0.0289 / -0.0634 / -0.0466 / -0.0063 / -0.0120 (all intervals below zero); 6: -0.0234 / -0.0291 / -0.0264 / -0.0010 / -0.0028; 8: -0.0085 [-0.0170, -0.0024] / -0.0073 / -0.0060 / 0 / -0.0008;
+9: -0.0040 / +0.0029 / -0.0001 / 0 / 0; 10: -0.0005 [-0.0015, 0.0000] / -0.0004 / +0.0014 / 0 / 0. Time, p95 in ms for behaviour / heading / symbol-doc (none: 144 to 149 / 146 to 157 / 188 to 192):
+4: 61 / 77 / 91; 6: 88 / 104 / 146; 8: 126 / 139 / 189; 10: 144 / 147 / 188 (no gain). The rarest words lose more ranking than the longest at equal count, and the counts that pass the rule (9, 10) give no
+speed. The approach is dropped (drop record: the cost is the number of phrase terms in the trigram arm, and any cap that keeps ranking keeps most of them; the vocab lookup was not
+the problem, the arm is). The code goes back to the longest words.
+
+**Plan 6.** The remaining lever for sentence queries is the arm itself: above N long words the query is a pasted sentence and only the porter arm answers it (15 ms p95 in its own timing);
+below N both arms run unchanged. Variants: none, N = 6, 8, 10; same set, rule and bootstrap. Expectation: sentence classes fall to about 20 to 60 ms p95; ranking loses on the quoting classes where a
+long quoted comment needs a substring match (symbol-doc, heading) by up to -0.01, and on the paraphrase classes less (the stemmer was as good as trigrams there: research/73, +0.02 to +0.04).
+Rule: the smallest N with p95 under 100 ms in every sentence class whose intervals contain zero or whose mean is above -0.005; if none passes, no limit and the finding stands.
+
+### Results 4 (fifth yardstick run: the porter arm alone above N long words)
+
+Difference of MRR@10 to the run without a limit [95 % interval] and p95 in ms (none: behaviour 144, heading 148, heading-para 149, symbol-doc 190, symbol-doc-para 154):
+
+| limit | behaviour | heading-para | symbol-doc-para | heading | symbol-doc |
+|---|---|---|---|---|---|
+| more than 6 words | +0.0004 [-0.0160, +0.0158], p95 30 | +0.0058 [-0.0267, +0.0387], 28 | +0.0208 [-0.0031, +0.0456], 52 | -0.0035 [-0.0070, -0.0008], 87 | +0.0001 [-0.0038, +0.0038], 76 |
+| more than 8 words | +0.0007, 119 | +0.0083, 51 | +0.0128, 131 | -0.0012 [-0.0035, 0.0000], 122 | -0.0014, 185 |
+| more than 10 words | +0.0014, 146 | -0.0010, 149 | -0.0046, 156 | 0, 147 | 0, 188 |
+
+Decision by the rule of Plan 6: **6** is the smallest tested limit and meets it: every sentence class under 100 ms p95 (30, 28, 52, 87, 76 ms at 17,995 chunks on the busy machine), every
+interval contains zero except `heading` whose mean (-0.0035) is above -0.005. Queries of up to 6 words (everything typed, most pasted identifiers and phrases) run both arms unchanged;
+above 6 long words only the porter arm answers. The ranking of the paraphrase classes does not suffer (it gains, within the interval: the stemmer is as good as trigrams there), the quoting classes lose
+at most 0.0035. Cost: a pasted sentence no longer matches by substring (a part of a word, an identifier cut in the middle); the words of the sentence still match whole and as stems.
+The product keeps `maxTriTerms = 6` with this meaning. The earlier cap on the longest words is gone from the code (it gave 10 % where this gives 70 to 80 %).
+The typed classes of the first section have at most 3 words and are unchanged by this; their numbers still wait for the quiet re-run.
