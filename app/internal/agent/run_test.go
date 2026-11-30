@@ -227,6 +227,11 @@ func TestDeleteAsksFirst(t *testing.T) {
 			if err != nil {
 				t.Error("declined delete happened")
 			}
+			for _, v := range g.r.History.Views() {
+				if v.Role == "tool" && (v.Failed || v.Summary != "Kept Customers (not allowed)") {
+					t.Errorf("a refusal is a calm line: %+v", v)
+				}
+			}
 			if !strings.Contains(g.fake.bodies[1], "The user declined") {
 				t.Errorf("the model was not told: %s", g.fake.bodies[1])
 			}

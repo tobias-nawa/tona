@@ -165,7 +165,7 @@ func (e *Env) write(a args) Result {
 		return problem("Writing "+a.Path, err)
 	}
 	if q := shrink(len(pg.Text), len(a.Text)); q != "" && !e.Ask(fmt.Sprintf("Replace the text of %s? %s", a.Path, q)) {
-		return declined("Writing " + a.Path)
+		return declined("Kept " + a.Path + " (not allowed)")
 	}
 	if _, err := e.Notes.SaveAs(e.Actor, a.Path, a.Text, pg.Rev); err != nil {
 		return problem("Writing "+a.Path, err)
@@ -181,8 +181,9 @@ func shrink(old, now int) string {
 	return fmt.Sprintf("The new text is %d %% shorter.", 100-now*100/old)
 }
 
-func declined(what string) Result {
-	return fail(what+": the user said no", "The user declined this change. Do not try it again; say what you did not do.")
+// declined is not a failure: nothing went wrong, so the page shows a calm line.
+func declined(summary string) Result {
+	return Result{Summary: summary, Text: "The user declined this change. Do not try it again; say what you did not do."}
 }
 
 func (e *Env) appendTo(a args) Result {
@@ -252,7 +253,7 @@ func (e *Env) remove(a args) Result {
 	if pages > 1 || size > askBytes || e.deleted+pages >= askPages {
 		q := fmt.Sprintf("Delete %s, %d pages with %d bytes of text? You can bring them back from Changes.", a.Path, pages, size)
 		if !e.Ask(q) {
-			return declined("Deleting " + a.Path)
+			return declined("Kept " + a.Path + " (not allowed)")
 		}
 	}
 	if _, err := e.Notes.DeleteAs(e.Actor, a.Path, true); err != nil {
