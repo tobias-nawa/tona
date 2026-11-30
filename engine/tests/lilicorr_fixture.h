@@ -6,6 +6,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <version>
 
 #include "backend/backend.h"
 #include "tests/test_support.h"
@@ -15,6 +16,15 @@ namespace tona::test::lc {
 using Dims = std::vector<uint64_t>;
 using Spec = std::vector<std::pair<std::string, Dims>>;
 using ValMap = std::map<std::string, std::vector<float>>;
+
+// The CUDA test compiles this header as C++20 (nvcc), where std::string::contains does not exist yet.
+inline bool has(const std::string& s, const char* part) {
+#ifdef __cpp_lib_string_contains
+    return s.contains(part);
+#else
+    return s.find(part) != std::string::npos;
+#endif
+}
 
 inline constexpr uint64_t D = 8, VOCAB = 16, LATENT = 4, SHEXP = 6;
 
@@ -37,10 +47,7 @@ inline void write_tensors(GgufWriter& w, const Spec& tensors, const ValMap& over
             for (auto& x : v) {
                 seed = seed * 6364136223846793005ull + 1442695040888963407ull;
                 const float u = (float)((seed >> 40) & 0xFFFF) / 65535.0f - 0.5f;
-                // find, not contains: the CUDA test is a C++20 translation unit
-                const bool is_norm = n.find("norm.weight") != std::string::npos;
-                const bool is_scale = n.find(".scale") != std::string::npos;
-                x = is_norm ? 1.0f + 0.1f * u : is_scale ? 1.0f + 0.5f * u : 0.4f * u;
+                x = has(n, "norm.weight") ? 1.0f + 0.1f * u : has(n, ".scale") ? 1.0f + 0.5f * u : 0.4f * u;
             }
         }
         const size_t at = w.b.size();
