@@ -16,6 +16,10 @@ int expert_bm(int nt) {
 }
 // Weight rows per block of the 64-row expert tile: the activation tile is read once for twice the rows (test switch
 // TONA_IK_BN)
+int dense_bn() {
+    static const int bn = (int)env::integer("TONA_IK_BN_DENSE", 64);
+    return bn;
+}
 int expert_bn() {
     static const int bn = (int)env::integer("TONA_IK_BN", 128);
     return bn;
@@ -29,7 +33,9 @@ void IkForward::Impl::gemm_dense(const TensorInfo& w, IkQuantX& q, int vec, floa
     a.w = raw(w).as<uint8_t>(), a.xh = q.xh.as<__half>() + (size_t)vec * nt * in, a.tasks = dense_task.as<IkGemmTask>();
     a.y = y, a.row_bytes = type_row_bytes(w.type, in), a.exp_bytes = 0, a.k = in, a.out_rows = out, a.x_div = 1;
     a.n_tasks = (nt + 127) / 128;
-    if (!ik_gemm_launch<128>(w.type, a, a.n_tasks, st)) throw std::runtime_error("IkForward: GEMM type");
+    const bool ok = dense_bn() == 128 ? ik_gemm_launch<128, 128>(w.type, a, a.n_tasks, st)
+                                      : ik_gemm_launch<128>(w.type, a, a.n_tasks, st);
+    if (!ok) throw std::runtime_error("IkForward: GEMM type");
     prof.mark(kKindMv);
 }
 
@@ -61,10 +67,12 @@ void IkForward::Impl::launch_experts(uint32_t type, const kern::MatvecArgs& m, c
     a.y = m.y, a.row_bytes = m.row_bytes, a.exp_bytes = m.exp_bytes, a.k = m.k, a.out_rows = m.out_rows;
     a.n_tasks_dev = gcount.as<int>(), a.x_div = m.x_div, a.n_tasks = (int)(nt * h.n_used / bm + h.n_expert);
     const bool wide_n = expert_bn() == 128;
-    const bool ok = bm == 128  ? ik_gemm_launch<128>(type, a, a.n_tasks, st)
-                    : bm == 64 ? (wide_n ? ik_gemm_launch<64, 128>(type, a, a.n_tasks, st)
-                                         : ik_gemm_launch<64>(type, a, a.n_tasks, st))
-                               : ik_gemm_launch<32>(type, a, a.n_tasks, st);
+    const bool ok =
+        bm == 128
+            ? (wide_n ? ik_gemm_launch<128, 128>(type, a, a.n_tasks, st) : ik_gemm_launch<128>(type, a, a.n_tasks, st))
+        : bm == 64
+            ? (wide_n ? ik_gemm_launch<64, 128>(type, a, a.n_tasks, st) : ik_gemm_launch<64>(type, a, a.n_tasks, st))
+            : ik_gemm_launch<32>(type, a, a.n_tasks, st);
     if (!ok) throw std::runtime_error("IkForward: expert GEMM type");
 }
 

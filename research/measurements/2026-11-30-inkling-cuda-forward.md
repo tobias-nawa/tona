@@ -440,3 +440,35 @@ Changes under test (wide passes only; the narrow passes keep their kernels and s
 | Active tooling | none; both GPUs busy at once (the quiet check is taken before and after) |
 | Size | 4 rounds x 4 prompts, 2 arms in parallel: about 25 minutes |
 | Check after | rule 3 at chunk 2,048 as before (code on GPU 0, shell on GPU 1 in parallel): the router logits and the controllers change in the last float bits, the clips sum in float |
+
+### Run 4, glue of the wide pass: results
+
+Conditions: same VM; the timing runs used both GPUs at once (one arm on each, swapped every round); `quiet_check` ok
+before (21:07) and after (21:17); rule-3 runs on both GPUs (code on GPU 0, shell on GPU 1), quiet check ok before
+(21:17) and after (21:23).
+
+Prefill rate (tok/s, mean of rounds 2 and 3 of the four runs; the GPUs differ by 1 to 2 %, each arm ran twice on each):
+
+| Prompt | A (c325a0b9) | B | Gain | Expectation |
+|---|---|---|---|---|
+| 512 tokens (chunk 512) | 1,223 (1,208 to 1,243) | 1,408 (1,390 to 1,421) | +15.1 % | +20 % |
+| 4,096 (chunk 2,048) | 1,440 (1,427 to 1,457) | 1,813 (1,798 to 1,825) | +25.9 % | +28 % |
+| 16,384 | 1,357 (1,344 to 1,371) | 1,687 (1,674 to 1,699) | +24.3 % | +28 % |
+| 32,768 | 1,268 (1,256 to 1,279) | 1,555 (1,542 to 1,566) | +22.6 % | +28 % |
+
+Within the 5-point tolerance except the short prompt (-5 points: it spends relatively less in the router and the
+clips). Profile of one 2,048-token chunk after the changes (graph off): 1,090 ms (from 1,382): experts 542 (50 %),
+dense projections 184, controllers 75, attention 70, o-proj 55, clips 45 (from 90), residual and mix 37, router 22
+(from 110), FFN conv 24. Per change on the 4,096 prompt (single runs, chunk 2,048): router and BF16 projections
+1,447 to 1,630 tok/s (+12.7 %), controllers 1,630 to 1,690 (+3.7 %), clips and the 16-token variant of the row GEMM
+1,690 to 1,833 (+8.5 %).
+
+Rule 3 at chunk 2,048 (pooled from four offsets, 9,996 tokens per text):
+
+| Text | Mean d (wide - narrow) | 95 % interval | Per run (mean d) |
+|---|---|---|---|
+| Code | -0.00173 | [-0.00442, +0.00096] | -0.0056, -0.0049, -0.0001, +0.0041 |
+| Shell | -0.00178 | [-0.00432, +0.00077] | -0.0001, -0.0017, -0.0060, +0.0010 |
+
+Verdict: pass (upper ends 0.0010 and 0.0008, limit 0.01). Kept.
+
