@@ -32,9 +32,11 @@ def test_chunks_overlap_by_whole_lines():
     assert first.splitlines()[-1] in second.splitlines()
 
 
-def test_one_long_line_is_its_own_chunk():
-    chunks = rcorpus.chunk_text("short\n" + "x " * 300 + "\nshort again", target=20, overlap=0)
-    assert any(len(c.split()) >= 300 for c in chunks)
+def test_one_long_line_is_cut_into_pieces_of_about_the_target():
+    line = "x " * 300
+    chunks = rcorpus.chunk_text("short\n" + line + "\nshort again", target=20, overlap=0)
+    assert max(len(c.split()) for c in chunks) <= 40
+    assert sum(len(c.split()) for c in chunks) >= 300
 
 
 def test_terms_split_identifiers_and_keep_the_whole():

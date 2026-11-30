@@ -63,13 +63,28 @@ def count_pieces(text: str) -> int:
     return len(PIECE.findall(text))
 
 
+def split_long_lines(text: str, target: int, count: Callable[[str], int]) -> tuple[list[str], list[int]]:
+    """Lines of `text` with their token sizes; a line over `target` becomes equal character pieces."""
+    lines: list[str] = []
+    sizes: list[int] = []
+    for line in text.splitlines():
+        size = count(line)
+        parts = -(-size // target) if size > target else 1
+        step = -(-len(line) // parts)
+        for i in range(parts):
+            piece = line[i * step : (i + 1) * step] if parts > 1 else line
+            lines.append(piece)
+            sizes.append(count(piece) if parts > 1 else size)
+    return lines, sizes
+
+
 def chunk_text(text: str, target: int, overlap: int, count: Callable[[str], int] = count_pieces) -> list[str]:
     """Line windows of about `target` tokens; each window starts `overlap` tokens before the end of the last one.
 
-    Lines are never cut, so a single longer line is its own chunk.
+    A line longer than `target` is cut into equal character pieces of about `target` tokens first: one data line can
+    hold 50k tokens, and a chunk must fit the encoders (39 of 32,783 chunks exceeded 1024 tokens before the cut).
     """
-    lines = text.splitlines()
-    sizes = [count(line) for line in lines]
+    lines, sizes = split_long_lines(text, target, count)
     chunks: list[str] = []
     start = 0
     while start < len(lines):
