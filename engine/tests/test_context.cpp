@@ -222,7 +222,8 @@ void test_digest_fold_and_render() {
     EXPECT(d2 && d2->digest == "OVERVIEW A" && d2->sections == 2);
     // The overview goes into the context message only when the share is on
     CompactParams on = params(2000), off = params(2000);
-    on.digest_frac = 0.3;
+    on.digest_frac = 0.3, off.digest_frac = 0;
+    EXPECT(CompactParams{}.digest_frac == 0.25);  // the share is part of the design, not an ablation
     const Snapshot snap = st.observe(h, chars4);
     EXPECT(compact(snap, h, 100, on, chars4).msgs[1].content.contains("OVERVIEW A"));
     EXPECT(!compact(snap, h, 100, off, chars4).msgs[1].content.contains("OVERVIEW A"));

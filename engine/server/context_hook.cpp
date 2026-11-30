@@ -35,6 +35,7 @@ ContextSettings ContextSettings::from_env(int64_t n_ctx) {
     auto& p = s.params;
     p.n_ctx = (size_t)n_ctx;
     p.trigger = tona::env::number("TONA_LOOKBACK_AT", p.trigger);
+    p.digest_frac = tona::env::number("TONA_LOOKBACK_DIGEST", p.digest_frac);
     p.summary_frac = tona::env::number("TONA_LOOKBACK_HEAD", p.summary_frac);
     p.tail_frac = tona::env::number("TONA_LOOKBACK_TAIL", p.tail_frac);
     p.ranking = tona::env::integer("TONA_LOOKBACK_RANK", 1) != 0;
@@ -102,6 +103,7 @@ json ContextHook::status() const {
             {"requests_rewritten", rewritten_.load()},
             {"sections_summarized", sections_summarized_.load()},
             {"digests", digests_.load()},
+            {"digest_steps", digest_steps_.load()},
             {"idle_jobs", idle_jobs_.load()},
             {"idle_cancelled", idle_cancelled_.load()},
             {"recalls", recalls_.load()},
@@ -119,7 +121,7 @@ void ContextHook::loop() {
         if (idle < (int64_t)(set_.idle_s * 1000)) continue;
         lk.unlock();
         try {
-            while (summarize_one()) {
+            while (summarize_one() || digest_one()) {
             }
             while (precompact_one()) {
             }
@@ -128,6 +130,40 @@ void ContextHook::loop() {
         }
         lk.lock();
     }
+}
+
+// One model answer in idle time: false if a request interrupted the job (the work is tried again later)
+bool ContextHook::idle_answer(std::vector<Message> msgs, int max_tokens, std::string& out) {
+    Request q;
+    q.msgs = std::move(msgs);
+    q.thinking = false, q.max_tokens = max_tokens, q.temperature = 0;
+    auto job = std::make_shared<Job>();
+    job->prompt = prompt_of(ctx_, q);
+    configure_job(*job, q);
+    job->idle = true, job->role = "idle";
+    idle_jobs_++;
+    ctx_.engine->submit(job);
+    const auto parser = ctx_.chat->make_parser(false, json::array());
+    const auto take = [&](const std::vector<OutputParser::Event>& ev) {
+        for (const auto& e : ev)
+            if (e.kind == OutputParser::Event::text) out += e.delta;
+    };
+    drain(*job, [&](const std::string& s) { return take(parser->feed(s)), !quit_; }, [] { return true; });
+    take(parser->finish());
+    idle_gpu_s_ = idle_gpu_s_.load() + job->info.seconds + job->gen_s;
+    if (job->cancel || !job->error.empty()) return idle_cancelled_++, false;
+    return true;
+}
+
+// One step of the rolling overview: false if there is none, or a request interrupted the job
+bool ContextHook::digest_one() {
+    const auto work = store_.next_digest_work();
+    if (!work || set_.params.digest_frac <= 0) return false;
+    const size_t words = (size_t)(0.6 * set_.params.digest_frac * set_.params.summary_frac * (double)set_.params.n_ctx);
+    std::string out;
+    if (!idle_answer(context::digest_request(work->digest, work->section_summary, words), 700, out)) return false;
+    digest_steps_++;
+    return store_.store_digest(work->session, out.size() < 40 ? work->digest : out, work->sections);
 }
 
 // One section: false if there is none, or a request interrupted the job (the section is tried again later)
@@ -142,25 +178,11 @@ bool ContextHook::summarize_one() {
         digests_++;
         return store_.store_summary(work->session, work->key, std::move(sm), edits, set_.params.evergreen_chars);
     }
-    Request q;
-    q.msgs = context::summary_request(work->msgs, work->evergreen_listing, set_.transcript_chars, work->previous);
-    q.thinking = false, q.max_tokens = 600, q.temperature = 0;
-    auto job = std::make_shared<Job>();
-    job->prompt = prompt_of(ctx_, q);
-    configure_job(*job, q);
-    job->idle = true, job->role = "idle";
-    idle_jobs_++;
-    ctx_.engine->submit(job);
-    const auto parser = ctx_.chat->make_parser(false, json::array());
     std::string out;
-    const auto take = [&](const std::vector<OutputParser::Event>& ev) {
-        for (const auto& e : ev)
-            if (e.kind == OutputParser::Event::text) out += e.delta;
-    };
-    drain(*job, [&](const std::string& s) { return take(parser->feed(s)), !quit_; }, [] { return true; });
-    take(parser->finish());
-    idle_gpu_s_ = idle_gpu_s_.load() + job->info.seconds + job->gen_s;
-    if (job->cancel || !job->error.empty()) return idle_cancelled_++, false;
+    if (!idle_answer(
+            context::summary_request(work->msgs, work->evergreen_listing, set_.transcript_chars, work->previous), 600,
+            out))
+        return false;
     context::SummaryResult r = context::finish_summary(out, work->msgs);
     if (!r.model) digests_++;
     sections_summarized_++;

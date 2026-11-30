@@ -46,6 +46,8 @@ public:
 private:
     void loop();
     bool summarize_one();
+    bool digest_one();
+    bool idle_answer(std::vector<Message> msgs, int max_tokens, std::string& out);
     bool warm(const Request& w, uint64_t session, uint64_t head);
     bool precompact_one();  // false: nothing to do or a request came
     context::TokenCounter counter() const;
@@ -53,8 +55,8 @@ private:
     ServerContext& ctx_;
     ContextSettings set_;
     context::SessionStore store_;
-    std::atomic<int64_t> compactions_{0}, rewritten_{0}, sections_summarized_{0}, digests_{0}, idle_jobs_{0},
-        idle_cancelled_{0}, tokens_saved_{0}, precompactions_{0}, prewarms_{0}, recalls_{0};
+    std::atomic<int64_t> compactions_{0}, rewritten_{0}, sections_summarized_{0}, digests_{0}, digest_steps_{0},
+        idle_jobs_{0}, idle_cancelled_{0}, tokens_saved_{0}, precompactions_{0}, prewarms_{0}, recalls_{0};
     std::atomic<double> idle_gpu_s_{0};
     std::mutex last_mu_;
     std::optional<Request> last_;  // the newest request as the harness sent it, for the pre-compaction

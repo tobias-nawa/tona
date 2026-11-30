@@ -119,7 +119,7 @@ context::CompactParams params_of(const Run& r) {
     }
     x.mmr = r.a.num("mmr", x.mmr), x.knapsack = r.a.num("knapsack", 1) != 0;
     p.dump_features = r.a.str("dump-features");
-    p.digest_frac = r.a.num("digest", 0);
+    p.digest_frac = r.a.num("digest", p.digest_frac);
     return p;
 }
 
