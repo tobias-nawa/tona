@@ -37,6 +37,37 @@ void Q4OffloadEngine::calibrate_share() {
     log_share("qwen4exp", share_);
 }
 
+void Q4OffloadEngine::prefetch_next(uint32_t l, int nb) {
+    if (!prefetch_active() || l + 1 >= h_.n_layer) return;
+    const int* cand = la_.candidates(l + 1, nb);
+    if (cand == nullptr) return;
+    LruCache& nc = caches_[l + 1];
+    constexpr int kK = Lookahead::kK;
+    // The wider top of the prediction is protected from eviction, the narrow top is what is copied
+    std::fill(pf_mask_.begin(), pf_mask_.end(), 0);
+    std::fill(pf_seen_.begin(), pf_seen_.end(), 0);
+    for (int i = 0; i < nb * kK; ++i) pf_mask_[cand[i]] = 1;
+    const DevMoe& dm = w_.layers()[l + 1].moe;
+    const HostLayerExps& he = w_.layers()[l + 1].host_exps;
+    int issued = 0;
+    for (int r = 0; r < pf_rank_ && issued < pf_max_; ++r) {
+        for (int b = 0; b < nb && issued < pf_max_; ++b) {
+            const int e = cand[b * kK + r];
+            if (pf_seen_[e] || nc.lookup(e) >= 0) continue;
+            pf_seen_[e] = 1;
+            const int slot = nc.pick_victim(pf_mask_);
+            if (slot < 0) return;
+            copy_expert_gud(dm, he, e, slot, copy_stream_.get());
+            nc.install(slot, e);
+            ++issued;
+        }
+    }
+    if (issued == 0) return;
+    stats_.prefetched += issued;
+    stats_.upload_bytes += static_cast<double>(issued) * static_cast<double>(he.gate_eb + he.up_eb + he.down_eb);
+    cuda_check(cudaEventRecord(ev_fill_done_[l + 1], copy_stream_.get()), "q4 prefetch event");
+}
+
 void Q4OffloadEngine::promote_misses(uint32_t l, int nb, int nu, int keep, LayerWorkPlan& plan) {
     const DevMoe& dm = w_.layers()[l].moe;
     const HostLayerExps& he = w_.layers()[l].host_exps;

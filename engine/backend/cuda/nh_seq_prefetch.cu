@@ -5,7 +5,7 @@ namespace tona::cuda {
 
 void NhOffloadEngine::prefetch_next(int moe_idx, int nb) {
     const int next = moe_idx + 1;
-    if (pf_max_ <= 0 || next >= static_cast<int>(w_.moe_blocks().size())) return;
+    if (!prefetch_active() || next >= static_cast<int>(w_.moe_blocks().size())) return;
     const int* cand = la_.candidates(static_cast<uint32_t>(next), nb);
     if (cand == nullptr) return;
     LruCache& nc = caches_[next];

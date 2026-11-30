@@ -17,6 +17,13 @@
 
 namespace tona::cuda {
 
+// Experts copied ahead per layer by default: the best of the sweeps on the RTX 4090 VM, passive wait policy, server
+// decode, one SHA (research/measurements/2026-11-30-cuda-expert-cache-4090.md): Ornith MTP 2 of the top 8 candidates
+// (+9 %), Bolt dflash 4 (+11.5 %); more copies cost more than they save (Ornith 8 of 16: -23 %, Bolt 10 of 16: -7 %).
+constexpr int kPrefetchOrnith = 2;
+constexpr int kPrefetchBolt = 4;
+constexpr int kPrefetchCoder = 0;  // set after the sweep on the Coder
+
 class Lookahead {
 public:
     static constexpr int kK = 24;

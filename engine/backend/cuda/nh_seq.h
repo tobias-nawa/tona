@@ -81,6 +81,8 @@ public:
 
     void copy_route_d2h(int moe_idx, const NhRouteCopy& rc, int nb, cudaStream_t compute_st, bool lookahead = false);
     Lookahead& lookahead() { return la_; }
+    // Prefetch is for the promotion path: with every miss on the CPU (a cheap CPU call) the copies would only compete
+    bool prefetch_active() const { return pf_max_ > 0 && !(cpu_keep_ == kKeepAuto && share_.cheap_cpu_call()); }
     void plan_layer(int moe_idx, int nb, LayerWorkPlan& plan, cudaStream_t compute_st);
     // The compute stream waits for the copies of the experts promoted by plan_layer (their kernels come after this)
     void wait_promoted(int moe_idx, cudaStream_t compute_st);

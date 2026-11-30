@@ -49,6 +49,8 @@ public:
     void copy_route_d2h(const int* d_exp_ids, const float* d_exp_w, const int8_t* d_xq, const void* d_xmeta, int nb,
                         cudaStream_t compute_st);
     Lookahead& lookahead() { return la_; }
+    // Prefetch is for the promotion path: with every miss on the CPU (a cheap CPU call) the copies would only compete
+    bool prefetch_active() const { return pf_max_ > 0 && !(cpu_keep_ == kKeepAuto && share_.cheap_cpu_call()); }
     // Before copy_route_d2h: the candidates of the next layer were computed for this one
     void lookahead_next(bool has_next) { la_has_next_ = has_next; }
 

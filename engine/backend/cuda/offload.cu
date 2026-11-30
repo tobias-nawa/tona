@@ -66,7 +66,7 @@ OffloadEngine::OffloadEngine(const Weights& w, const Qwen35Hparams& h) : w_(w), 
     h_work_.alloc(3 * work_cap_ * sizeof(int));
     h_cpu_fix_.alloc(B * d * sizeof(int64_t));
     la_.init(B);
-    pf_max_ = static_cast<int>(env::integer("TONA_CUDA_PREFETCH", 0));
+    pf_max_ = static_cast<int>(env::integer("TONA_CUDA_PREFETCH", kPrefetchOrnith));
     pf_rank_ = static_cast<int>(env::integer("TONA_CUDA_PREFETCH_RANK", 8));
     pf_mask_.assign(h_.n_expert, 0);
     pf_seen_.assign(h_.n_expert, 0);
@@ -172,7 +172,7 @@ void OffloadEngine::plan_layer(uint32_t l, int nb, LayerWorkPlan& plan, cudaStre
 }
 
 void OffloadEngine::prefetch_next(uint32_t l, int nb) {
-    if (pf_max_ <= 0 || l + 1 >= h_.n_layer) return;
+    if (!prefetch_active() || l + 1 >= h_.n_layer) return;
     const int* cand = la_.candidates(l + 1, nb);
     if (cand == nullptr) return;
     LruCache& nc = caches_[l + 1];

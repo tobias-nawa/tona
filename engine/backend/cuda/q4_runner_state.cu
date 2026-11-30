@@ -84,6 +84,7 @@ Q4Runner::Q4Runner(const DeviceInfo& dev, const Q4Weights& w, const Qwen4ExpMode
     ensure_quant_tables();
     use_graphs_ = (env::integer("TONA_CUDA_GRAPH", 1) != 0);
     split_hits_ = (env::integer("TONA_CUDA_SPLIT_HITS", 1) != 0);
+    lookahead_ = (env::integer("TONA_CUDA_LOOKAHEAD", 0) != 0);
 
     dn_idx_map_.assign(h_.n_layer, 0);
     qsa_idx_map_.assign(h_.n_layer, 0);

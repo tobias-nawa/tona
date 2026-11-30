@@ -68,8 +68,12 @@ private:
     void encode_layer_pre(int slot_idx, uint32_t l, int nb);
     void encode_layer_sh(uint32_t l, int nb);
     void encode_moe_resident(uint32_t l, int nb);
+    // The lookahead runs for the statistics (TONA_CUDA_LOOKAHEAD) or for the prefetch of the offload engine
+    bool lookahead_on() const { return offload_ && (lookahead_ || offload_->prefetch_active()); }
+    bool lookahead_ = false;  // TONA_CUDA_LOOKAHEAD=1 or TONA_CUDA_PREFETCH > 0: router lookahead (lookahead.h)
     bool split_hits_ = true;  // TONA_CUDA_SPLIT_HITS=0: all GPU experts after the promoted copies (the old order)
     void encode_moe_offload_gpu(uint32_t l, int nb, int count, int first = 0);
+    void encode_lookahead(uint32_t l, int nb);
     void launch_moe_combine(uint32_t l, int nb, bool has_cpu);
     void encode_pass_resident(int slot_idx, int nb);
     void run_pass_offload(int slot_idx, int nb);

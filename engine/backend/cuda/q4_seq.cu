@@ -322,6 +322,11 @@ Q4OffloadEngine::Q4OffloadEngine(const Q4Weights& w, const Hparams& h) : w_(w), 
     h_xmeta_.alloc(B * (h_.d / 32) * sizeof(cpu::Q8Meta));
     h_work_.alloc(3 * work_cap_ * sizeof(int));
     h_cpu_fix_.alloc(B * h_.d * sizeof(int64_t));
+    la_.init(B);
+    pf_max_ = static_cast<int>(env::integer("TONA_CUDA_PREFETCH", kPrefetchCoder));
+    pf_rank_ = static_cast<int>(env::integer("TONA_CUDA_PREFETCH_RANK", 8));
+    pf_mask_.assign(h_.n_expert, 0);
+    pf_seen_.assign(h_.n_expert, 0);
     d_work_.alloc(3 * work_cap_ * sizeof(int));
     d_cpu_fix_.alloc(B * h_.d * sizeof(int64_t));
     dev_bytes_ = d_work_.bytes() + d_cpu_fix_.bytes();
@@ -354,6 +359,7 @@ void Q4OffloadEngine::copy_route_d2h(const int* d_exp_ids, const float* d_exp_w,
                                static_cast<size_t>(nb) * (h_.d / 32) * sizeof(cpu::Q8Meta), cudaMemcpyDeviceToHost,
                                compute_st),
                "q4 d2h xmeta");
+    la_.d2h(nb, la_has_next_, compute_st);
     cuda_check(cudaEventRecord(ev_route_, compute_st), "q4 ev_route");
 }
 
@@ -367,6 +373,7 @@ void Q4OffloadEngine::plan_layer(uint32_t l, int nb, LayerWorkPlan& plan, cudaSt
     int* g_xidx = tmap + 2 * work_cap_;
     LruCache& cache = caches_[l];
     trace_route(l, nb, nu, ids, cache);
+    la_.observe(l, nb, nu, ids, cache);
 
     std::fill(pinned_mask_.begin(), pinned_mask_.end(), 0);
     std::fill(miss_pos_.begin(), miss_pos_.end(), -1);
@@ -404,6 +411,7 @@ void Q4OffloadEngine::plan_layer(uint32_t l, int nb, LayerWorkPlan& plan, cudaSt
     stats_.cpu_experts += plan.n_cpu_exps;
     const int eff_fill_k = cache.has_empty() ? std::max(fill_k_, 8) : fill_k_;
     q4_choose_fills(cache, eff_fill_k, plan.cpu_exps, pinned_mask_, plan);
+    prefetch_next(l, nb);
     cuda_check(cudaMemcpyAsync(d_work_.raw(), h_work_.as<int>(), 3 * work_cap_ * sizeof(int), cudaMemcpyHostToDevice,
                                compute_st),
                "q4 h2d work");
