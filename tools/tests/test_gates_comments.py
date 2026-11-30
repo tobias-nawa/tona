@@ -135,3 +135,16 @@ def test_command_line_runs_on_the_given_files(repo, monkeypatch, capsys):
     assert run(monkeypatch, "ok.cpp") == 0
     assert run(monkeypatch, "bad.cpp") == 1
     assert "bad.cpp:1: TODO/FIXME" in capsys.readouterr().err
+
+
+def test_go_and_javascript_comment_like_c():
+    assert any("TODO" in p for p in problems("app/a.go", "// TODO later\nfunc f() {}\n"))
+    assert any("commented-out code" in p for p in problems("app/web/a.js", "// x = f(1);\n"))
+    assert problems("app/a.go", "// TODO(#66) the canvas\n") == []
+
+
+def test_raw_strings_and_templates_are_no_comments():
+    go = "var re = `^https?://x // TODO`\n\n// the line count goes on after the string\nfunc f() {}\n"
+    assert problems("app/a.go", go) == []
+    multi = "const s = `a\nb // TODO\n`;\n// TODO late\n"
+    assert problems("app/web/a.js", multi) == ["app/web/a.js:4: TODO/FIXME without an issue number (write TODO(#n))"]

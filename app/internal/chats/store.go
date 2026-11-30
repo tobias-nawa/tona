@@ -1,0 +1,316 @@
+// Package chats keeps the conversations on this PC: one JSON file per chat in the data directory.
+package chats
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+	"unicode/utf8"
+)
+
+// Limits that keep one chat file readable in one go and stop a runaway request from filling the disk.
+const (
+	MaxTitle     = 120       // runes
+	MaxContent   = 256 << 10 // bytes per message
+	MaxChatBytes = 32 << 20  // bytes per chat file
+	DefaultTitle = "New chat"
+)
+
+var (
+	// ErrNotFound is returned for an unknown or malformed chat id.
+	ErrNotFound = errors.New("chat not found")
+	// ErrTooLarge is returned when a message or the whole chat exceeds its limit.
+	ErrTooLarge = errors.New("chat or message too large")
+	// ErrInvalid is returned for an empty or malformed title or message.
+	ErrInvalid = errors.New("invalid title or message")
+
+	// ids are made here and never come from a user: 128 random bits, hex. Only names of this form become paths.
+	idPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
+)
+
+// Message is one turn. Stopped marks an answer cut short (stop button, engine error).
+type Message struct {
+	Role      string    `json:"role"`
+	Content   string    `json:"content"`
+	Reasoning string    `json:"reasoning,omitempty"`
+	Time      time.Time `json:"time"`
+	Stopped   bool      `json:"stopped,omitempty"`
+}
+
+// Meta is what the chat list shows.
+type Meta struct {
+	ID      string    `json:"id"`
+	Title   string    `json:"title"`
+	Created time.Time `json:"created"`
+	Updated time.Time `json:"updated"`
+}
+
+// Chat is a whole conversation.
+type Chat struct {
+	Meta
+	Messages []Message `json:"messages"`
+}
+
+// Store is safe for concurrent use by one process.
+type Store struct {
+	dir   string
+	mu    sync.Mutex
+	metas map[string]Meta
+	now   func() time.Time
+	// Skipped names the chat files Open could not read.
+	Skipped []string
+}
+
+// Open creates the directory (mode 0700) if needed and reads the list of chats.
+func Open(dir string) (*Store, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, fmt.Errorf("chat directory: %w", err)
+	}
+	s := &Store{dir: dir, metas: map[string]Meta{}, now: func() time.Time { return time.Now().UTC() }}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, fmt.Errorf("chat directory: %w", err)
+	}
+	for _, e := range entries {
+		id, ok := strings.CutSuffix(e.Name(), ".json")
+		if !ok || !idPattern.MatchString(id) || !e.Type().IsRegular() {
+			continue
+		}
+		c, err := s.read(id)
+		if err != nil {
+			// A damaged file stays on disk for the user to inspect; the other chats still open
+			s.Skipped = append(s.Skipped, err.Error())
+			continue
+		}
+		s.metas[id] = c.Meta
+	}
+	return s, nil
+}
+
+// List returns every chat, the most recently updated first.
+func (s *Store) List() []Meta {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]Meta, 0, len(s.metas))
+	for _, m := range s.metas {
+		out = append(out, m)
+	}
+	slices.SortFunc(out, func(a, b Meta) int {
+		if c := b.Updated.Compare(a.Updated); c != 0 {
+			return c
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	return out
+}
+
+// Create starts an empty chat.
+func (s *Store) Create(title string) (Chat, error) {
+	if title == "" {
+		title = DefaultTitle
+	}
+	title, err := CleanTitle(title)
+	if err != nil {
+		return Chat{}, err
+	}
+	id, err := newID()
+	if err != nil {
+		return Chat{}, err
+	}
+	now := s.now()
+	c := Chat{Meta: Meta{ID: id, Title: title, Created: now, Updated: now}, Messages: []Message{}}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.write(c); err != nil {
+		return Chat{}, err
+	}
+	s.metas[id] = c.Meta
+	return c, nil
+}
+
+// Get reads one chat.
+func (s *Store) Get(id string) (Chat, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.metas[id]; !ok {
+		return Chat{}, ErrNotFound
+	}
+	return s.read(id)
+}
+
+// Rename sets a new title.
+func (s *Store) Rename(id, title string) (Meta, error) {
+	title, err := CleanTitle(title)
+	if err != nil {
+		return Meta{}, err
+	}
+	c, err := s.update(id, func(c *Chat) error {
+		c.Title = title
+		return nil
+	})
+	return c.Meta, err
+}
+
+// Append adds messages. The first user message also names a chat that still has the default title.
+func (s *Store) Append(id string, msgs ...Message) (Chat, error) {
+	for _, m := range msgs {
+		if len(m.Content)+len(m.Reasoning) > MaxContent {
+			return Chat{}, ErrTooLarge
+		}
+		if m.Role != "user" && m.Role != "assistant" {
+			return Chat{}, ErrInvalid
+		}
+	}
+	return s.update(id, func(c *Chat) error {
+		if c.Title == DefaultTitle && len(c.Messages) == 0 && len(msgs) > 0 && msgs[0].Role == "user" {
+			if t, err := CleanTitle(TitleFrom(msgs[0].Content)); err == nil {
+				c.Title = t
+			}
+		}
+		c.Messages = append(c.Messages, msgs...)
+		return nil
+	})
+}
+
+// Delete removes the chat file.
+func (s *Store) Delete(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.metas[id]; !ok {
+		return ErrNotFound
+	}
+	if err := os.Remove(s.path(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("delete chat: %w", err)
+	}
+	delete(s.metas, id)
+	return nil
+}
+
+func (s *Store) update(id string, change func(*Chat) error) (Chat, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.metas[id]; !ok {
+		return Chat{}, ErrNotFound
+	}
+	c, err := s.read(id)
+	if err != nil {
+		return Chat{}, err
+	}
+	if err := change(&c); err != nil {
+		return Chat{}, err
+	}
+	c.Updated = s.now()
+	if err := s.write(c); err != nil {
+		return Chat{}, err
+	}
+	s.metas[id] = c.Meta
+	return c, nil
+}
+
+func (s *Store) path(id string) string { return filepath.Join(s.dir, id+".json") }
+
+func (s *Store) read(id string) (Chat, error) {
+	if !idPattern.MatchString(id) {
+		return Chat{}, ErrNotFound
+	}
+	data, err := os.ReadFile(s.path(id))
+	if errors.Is(err, os.ErrNotExist) {
+		return Chat{}, ErrNotFound
+	}
+	if err != nil {
+		return Chat{}, fmt.Errorf("read chat: %w", err)
+	}
+	var c Chat
+	if err := json.Unmarshal(data, &c); err != nil {
+		return Chat{}, fmt.Errorf("chat %s is damaged: %w", id, err)
+	}
+	if c.ID != id {
+		return Chat{}, fmt.Errorf("chat %s is damaged: it names itself %q", id, c.ID)
+	}
+	return c, nil
+}
+
+// write replaces the file atomically: a crash leaves the old or the new chat, never half of one.
+func (s *Store) write(c Chat) error {
+	data, err := json.MarshalIndent(c, "", " ")
+	if err != nil {
+		return err
+	}
+	if len(data) > MaxChatBytes {
+		return ErrTooLarge
+	}
+	tmp, err := os.CreateTemp(s.dir, ".tmp-*") // mode 0600
+	if err != nil {
+		return fmt.Errorf("save chat: %w", err)
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return fmt.Errorf("save chat: %w", err)
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return fmt.Errorf("save chat: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("save chat: %w", err)
+	}
+	if err := os.Rename(tmp.Name(), s.path(c.ID)); err != nil {
+		return fmt.Errorf("save chat: %w", err)
+	}
+	return nil
+}
+
+func newID() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b[:]), nil
+}
+
+// CleanTitle trims a title and refuses control characters and titles that are empty or too long.
+func CleanTitle(t string) (string, error) {
+	t = strings.TrimSpace(t)
+	if t == "" || !utf8.ValidString(t) || utf8.RuneCountInString(t) > MaxTitle {
+		return "", ErrInvalid
+	}
+	for _, r := range t {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			return "", ErrInvalid
+		}
+	}
+	return t, nil
+}
+
+// TitleFrom makes a title from the start of a message: whitespace collapsed, cut at a word before 60 runes.
+func TitleFrom(text string) string {
+	words := strings.FieldsFunc(text, func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.IsControl(r) || unicode.Is(unicode.Cf, r)
+	})
+	var b strings.Builder
+	for _, w := range words {
+		if b.Len() > 0 && utf8.RuneCountInString(b.String())+1+utf8.RuneCountInString(w) > 60 {
+			break
+		}
+		if b.Len() > 0 {
+			b.WriteByte(' ')
+		}
+		b.WriteString(w)
+	}
+	r := []rune(b.String())
+	if len(r) > 60 {
+		r = r[:60]
+	}
+	return string(r)
+}
