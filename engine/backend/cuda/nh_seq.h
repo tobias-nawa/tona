@@ -7,10 +7,12 @@
 
 #include "backend/backend.h"
 #include "backend/cuda/device.h"
+#include "backend/cuda/lookahead.h"
 #include "backend/cuda/miss_promote.h"
 #include "backend/cuda/nh_plan.h"
 #include "backend/cuda/nh_weights.h"
 #include "backend/cuda/offload.h"
+#include "backend/cuda/prefetch_gate.h"
 #include "cpu/experts.h"
 
 namespace tona::cuda {
@@ -78,7 +80,10 @@ public:
     NhOffloadEngine(const NhWeights& w, const NemotronHparams& h);
     ~NhOffloadEngine();
 
-    void copy_route_d2h(int moe_idx, const NhRouteCopy& rc, int nb, cudaStream_t compute_st);
+    void copy_route_d2h(int moe_idx, const NhRouteCopy& rc, int nb, cudaStream_t compute_st, bool lookahead = false);
+    Lookahead& lookahead() { return la_; }
+    // Prefetch is for the promotion path: with every miss on the CPU (a cheap CPU call) the copies would only compete
+    bool prefetch_active() const { return pf_max_ > 0 && !(cpu_keep_ == kKeepAuto && share_.cheap_cpu_call()); }
     void plan_layer(int moe_idx, int nb, LayerWorkPlan& plan, cudaStream_t compute_st);
     // The compute stream waits for the copies of the experts promoted by plan_layer (their kernels come after this)
     void wait_promoted(int moe_idx, cudaStream_t compute_st);
@@ -100,6 +105,8 @@ private:
     // their work moves from the CPU list to the GPU list
     void promote_misses(int moe_idx, int nb, int nu, int keep, LayerWorkPlan& plan);
     void calibrate_share();
+    // Copies the experts that the lookahead predicts for the next MoE block into victim slots of its cache
+    void prefetch_next(int moe_idx, int nb);
 
     const NhWeights& w_;
     NemotronHparams h_;
@@ -107,6 +114,11 @@ private:
     int fill_k_ = 2;
     int cpu_keep_ = -1;  // TONA_CUDA_CPU_KEEP: -1 no promotion, k misses left to the CPU, kKeepAuto the share_ model
     ShareModel share_;
+    Lookahead la_;
+    PrefetchGate pf_gate_;  // the prefetch pauses while a copy costs more than a third of a layer (prefetch_gate.h)
+    int pf_max_ = 0;        // TONA_CUDA_PREFETCH: experts copied ahead per block (0: off)
+    int pf_rank_ = 8;       // TONA_CUDA_PREFETCH_RANK: candidates per token that are looked at
+    std::vector<uint8_t> pf_mask_, pf_seen_;
     size_t work_cap_ = 0;
     CudaStream copy_stream_;
     cudaEvent_t ev_route_ = nullptr;

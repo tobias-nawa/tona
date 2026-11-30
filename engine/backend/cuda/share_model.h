@@ -14,22 +14,30 @@ constexpr int kKeepAuto =
 // (the GPU waits for the copies, the CPU shares the memory controller with them): a pass is charged the longer side
 // plus kOverlapLoss of the shorter one.
 struct ShareModel {
-    double cpu0 = 0, cpu_per = 0, pcie_per = 0;
+    // cpu_tok: ms per expert for every token of the pass beyond the first (the experts of a pass share its misses, one
+    // call computes all of its tokens: 0.014 ms per expert and token measured, so 6 tokens cost 4 times one)
+    double cpu0 = 0, cpu_per = 0, pcie_per = 0, cpu_tok = 0;
     bool valid = false;
     static constexpr double kOverlapLoss = 0.5;
 
-    double cost(int n, int keep) const {
-        const double cpu = keep > 0 ? cpu0 + cpu_per * keep : 0.0;
+    double cost(int n, int keep, int nb = 1) const {
+        const double cpu = keep > 0 ? cpu0 + (cpu_per + cpu_tok * (nb - 1)) * keep : 0.0;
         const double gpu = pcie_per * (n - keep);
         return std::max(cpu, gpu) + kOverlapLoss * std::min(cpu, gpu);
     }
 
+    // The fixed price of a CPU call is below the copy of one expert (a spinning wait policy: 0.015 against 0.100 ms
+    // on the 4090 VM; the passive default measures 0.2 ms): every miss goes to the CPU, behind the hit kernels. The
+    // split model mixes CPU and promotion there and loses against all-CPU (research/measurements/
+    // 2026-11-30-cuda-coder-offload-4090.md, lever 2).
+    bool cheap_cpu_call() const { return valid && cpu0 < pcie_per; }
+
     // Misses left to the CPU out of n: the cheapest split, the smallest keep on a tie
-    int keep_for(int n) const {
+    int keep_for(int n, int nb = 1) const {
         int best = 0;
-        double best_cost = cost(n, 0);
+        double best_cost = cost(n, 0, nb);
         for (int k = 1; k <= n; ++k) {
-            const double c = cost(n, k);
+            const double c = cost(n, k, nb);
             if (c < best_cost) best = k, best_cost = c;
         }
         return best;
@@ -72,9 +80,10 @@ double robust_min(Sample&& sample, int k = 9) {
 }
 
 // Misses to leave to the CPU out of n (< 0: promote none)
-inline int choose_keep(int setting, const ShareModel& m, int n) {
+inline int choose_keep(int setting, const ShareModel& m, int n, int nb = 1) {
     if (setting >= 0 || setting == -1) return setting;
-    return m.valid ? m.keep_for(n) : 0;
+    if (m.cheap_cpu_call()) return -1;
+    return m.valid ? m.keep_for(n, nb) : 0;
 }
 
 }  // namespace tona::cuda

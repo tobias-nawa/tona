@@ -1,4 +1,5 @@
 // Host-side unit tests for CUDA backend planning, offload budgeting, LRU slot cache, and watchdog stall rules.
+#include <cmath>
 #include <cstdint>
 #include <set>
 #include <string>
@@ -6,6 +7,7 @@
 
 #include "backend/cuda/nh_plan.h"
 #include "backend/cuda/plan.h"
+#include "backend/cuda/prefetch_gate.h"
 #include "backend/cuda/q4_plan.h"
 #include "backend/cuda/share_model.h"
 #include "tests/test_support.h"
@@ -87,8 +89,19 @@ void test_share_model() {
     EXPECT(fast_cpu.keep_for(8) >= fast_cpu.keep_for(4));
     // A fixed setting wins over the model; an unusable calibration promotes everything
     EXPECT(choose_keep(2, fast_cpu, 8) == 2 && choose_keep(-1, fast_cpu, 8) == -1);
-    EXPECT(choose_keep(kKeepAuto, fast_cpu, 8) == fast_cpu.keep_for(8));
+    EXPECT(choose_keep(kKeepAuto, fast_cpu, 8) == -1);  // 0.02 ms call against a 0.2 ms copy: all on the CPU
     EXPECT(choose_keep(kKeepAuto, ShareModel{}, 8) == 0);
+    // more tokens per pass make a CPU call dearer: the share of the CPU never grows with nb
+    ShareModel tok = fast_cpu;
+    tok.cpu_tok = 0.04;
+    for (int n = 1; n <= 8; ++n) EXPECT(tok.keep_for(n, 6) <= tok.keep_for(n, 1));
+    EXPECT(tok.keep_for(1, 1) == 1 && tok.keep_for(1, 6) == 0);
+    // a CPU call cheaper than one copy: all misses on the CPU, for every engine
+    EXPECT(tok.cheap_cpu_call() && choose_keep(kKeepAuto, tok, 4, 6) == -1);
+    EXPECT(!slow_cpu.cheap_cpu_call() && choose_keep(kKeepAuto, slow_cpu, 4, 6) == slow_cpu.keep_for(4, 6));
+}
+
+void test_calibration_timing() {
     // Calibration timing: the first sample is dropped, a stall sample is taken again, the median is the result
     int calls = 0;
     const double cold = tona::cuda::robust_median([&] { return ++calls == 1 ? 9.0 : 0.04; });
@@ -357,6 +370,29 @@ void test_nh_plan() {
     EXPECT(cuda_pass_costs_nemotron_h(427.0, false, false).dflash_gate);
 }
 
+// The prefetch pauses where a copy costs more than 0.3 layers (copy / layer 0.49 on the 5060 Ti loses 6 to 8 %, 0.07 to
+// 0.24 on the 4090 wins 5 to 12 %)
+void test_prefetch_gate() {
+    PrefetchGate g;
+    EXPECT(g.allow(0.146, 4));  // nothing measured yet
+    double t = 100.0;
+    for (int pass = 0; pass < 200; ++pass)
+        for (uint32_t l = 0; l < 40; ++l) g.tick(l, 4, t += 0.36);  // 5060 Ti, Ornith, width 4
+    EXPECT(std::fabs(g.layer_ms(4) - 0.36) < 0.01);
+    EXPECT(!g.allow(0.146, 4));  // 0.41 of a layer
+    EXPECT(g.allow(0.095, 4));   // the 4090 copy: 0.26
+    EXPECT(g.allow(0.146, 3));   // another width: unmeasured
+    EXPECT(g.allow(0.0, 4));     // no calibrated copy price
+    // a stall is no sample; a pass of another width restarts the sequence
+    const double before = g.layer_ms(4);
+    g.tick(0, 4, t += 1.0);
+    g.tick(1, 4, t += 500.0);
+    EXPECT(g.layer_ms(4) == before);
+    g.tick(0, 4, t += 0.1);
+    g.tick(1, 2, t += 5.0);
+    EXPECT(g.layer_ms(2) == 0.0 && g.layer_ms(4) == before);
+}
+
 }  // namespace
 
 int main() {
@@ -365,6 +401,8 @@ int main() {
         test_wait_and_watchdog();
         test_default_reserve();
         test_share_model();
+        test_prefetch_gate();
+        test_calibration_timing();
         test_resident_and_offload_plan();
         test_lru_cache();
         test_mtp_and_prefill_plan();

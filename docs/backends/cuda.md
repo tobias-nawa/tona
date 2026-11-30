@@ -50,6 +50,18 @@ compute peaks.
 - Design: a wait cap and pause like the reference (kernel ends voluntarily, host restarts from the step), or short launches
   in a CUDA graph; decide from the measured limit.
 
+## Offload switches (CUDA)
+
+| Variable | Default | Effect |
+|---|---|---|
+| `TONA_CUDA_PREFETCH` | per engine (Ornith 2, Bolt 4, Coder 3) | Experts of layer l + 1 that are copied while layer l runs, chosen by the router of l + 1 applied to the input of l; `0` switches it off. Placement only, tokens are bit-identical. Off by itself when a CPU expert call is cheap (all misses run on the CPU) and while the copy of one expert costs more than 0.3 times the time of a layer (measured per pass width: a slow link or a fast GPU) |
+| `TONA_CUDA_PREFETCH_RANK` | 8 | Only candidates of rank below this value (per token) are copied |
+| `TONA_LA_STATS` | off | `1` prints how many misses the candidates cover (diagnostic) |
+| `TONA_ROUTE_TRACE` | off | File that gets one line per layer pass: routed experts with hit or miss, then the candidates (diagnostic, set `TONA_CUDA_PREFETCH=0` and `TONA_CUDA_LOOKAHEAD=1` to see the unhidden misses) |
+| `TONA_CUDA_LOOKAHEAD` | off | `1` computes the candidates without copying (for the two diagnostics above) |
+
+Measurements: `research/measurements/2026-11-30-cuda-expert-cache-4090.md`.
+
 ## Open questions
 
 1. Grid barrier cost and launch overhead per SM count: measured on RTX 5060 Ti (36 SMs, `sm_120`): `grid.sync()` **0.534-0.780 us/barrier**, CUDA Graph dependent **0.603 us/node** [M]. Still open on Ada 46-84 SMs (RTX 4070 / 4090).

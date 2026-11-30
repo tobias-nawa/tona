@@ -311,6 +311,19 @@ void Q4Runner::encode_layer_pre(int slot_idx, uint32_t l, int nb) {
     kern::RouterArgs ra{sc_.router.as<float>(), sc_.exp_ids.as<int>(),         sc_.exp_w.as<float>(),
                         sc_.nan_rows.as<int>(), static_cast<int>(h_.n_expert), static_cast<int>(h_.n_expert_used)};
     kern::k_router_topk<<<nb, 32, 0, st>>>(ra);
+    if (lookahead_on() && l + 1 < h_.n_layer) encode_lookahead(l, nb);
+}
+
+// The router of layer l + 1 on the input of layer l, the top Lookahead::kK experts per token (the logits go into
+// sc_.router, which the top-k above has consumed)
+void Q4Runner::encode_lookahead(uint32_t l, int nb) {
+    cudaStream_t st = stream_.get();
+    const DevMat& next = w_.layers()[l + 1].moe.router;
+    kern::launch_matvec(next.type, q4_dense_mv(next, sc_, sc_.mixed.as<float>(), sc_.router.as<float>(), nb), st);
+    kern::RouterArgs la{sc_.router.as<float>(),        offload_->lookahead().d_ids(),
+                        offload_->lookahead().d_w(),   nullptr,
+                        static_cast<int>(h_.n_expert), Lookahead::kK};
+    kern::k_router_topk<<<nb, 32, 0, st>>>(la);
 }
 
 void Q4Runner::encode_moe_resident(uint32_t l, int nb) {
@@ -405,6 +418,7 @@ void Q4Runner::run_pass_offload(int slot_idx, int nb) {
                                                                 static_cast<int>(h_.n_hc), nb);
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
         exec_layer_pre(slot_idx, l, nb);
+        offload_->lookahead_next(lookahead_on() && l + 1 < h_.n_layer);
         offload_->copy_route_d2h(sc_.exp_ids.as<int>(), sc_.exp_w.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.raw(), nb,
                                  st);
         exec_layer_sh(l, nb);

@@ -229,6 +229,26 @@ void NhRunner::encode_moe_pre(uint32_t l, int nb, bool resident) {
         kern::k_router_sigmoid_topk<<<nb, 256, 0, st>>>(ra);
     }
     if (!lat_forked_) encode_moe_latent(l, nb, st, lat_in_kernel);
+    const int mi = w_.layers()[l].moe_idx;
+    if (lookahead_on() && !resident && mi + 1 < static_cast<int>(w_.moe_blocks().size())) encode_lookahead(mi, nb);
+}
+
+// The router of the next MoE block on the input of this one: its top Lookahead::kK experts per token. The logits go
+// into sc_.router, which the top-k above has consumed.
+void NhRunner::encode_lookahead(int moe_idx, int nb) {
+    cudaStream_t st = stream_.get();
+    const NhDevMoe& next = w_.layers()[w_.moe_blocks()[moe_idx + 1]].moe;
+    kern::launch_matvec(next.router.type, nh_dense_mv(next.router, sc_, sc_.xn.as<float>(), sc_.router.as<float>(), nb),
+                        st);
+    kern::SigmoidRouterArgs la{sc_.router.as<float>(),
+                               next.router_bias.as<float>(),
+                               offload_->lookahead().d_ids(),
+                               offload_->lookahead().d_w(),
+                               nullptr,
+                               static_cast<int>(next.n_expert),
+                               Lookahead::kK,
+                               h_.expert_scale};
+    kern::k_router_sigmoid_topk<<<nb, 256, 0, st>>>(la);
 }
 
 // after_up: recorded behind the up projection, the point from which sc_.xq may be overwritten
@@ -410,7 +430,8 @@ void NhRunner::run_pass_offload(int slot_idx, int nb) {
         if (dl.kind != BoltBlockKind::Moe) continue;
         const int mi = dl.moe_idx;
         offload_->copy_route_d2h(
-            mi, {sc_.exp_ids.as<int>(), sc_.exp_w.as<float>(), sc_.xl_xq.as<int8_t>(), sc_.xl_xmeta.raw()}, nb, st);
+            mi, {sc_.exp_ids.as<int>(), sc_.exp_w.as<float>(), sc_.xl_xq.as<int8_t>(), sc_.xl_xmeta.raw()}, nb, st,
+            lookahead_on() && mi + 1 < static_cast<int>(w_.moe_blocks().size()));
         exec_moe_sh(mi, l, nb);
         offload_->plan_layer(mi, nb, work_plan_, st);
         // hits first: they run while the promoted experts are copied (TONA_CUDA_SPLIT_HITS=0: the old order)
