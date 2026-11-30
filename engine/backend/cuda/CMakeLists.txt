@@ -115,3 +115,11 @@ target_link_libraries(test_cuda_ik_moe PRIVATE tona_backend_cuda)
 set_target_properties(test_cuda_ik_moe PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
 add_test(NAME cuda_ik_moe COMMAND test_cuda_ik_moe)
 set_tests_properties(cuda_ik_moe PROPERTIES LABELS gpu)
+
+# Inkling RMS norm and LM head with soft cap against the CPU reference; needs the GPU, no model file
+add_executable(test_cuda_ik_head tests/test_cuda_ik_head.cu)
+target_include_directories(test_cuda_ik_head PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_cuda_ik_head PRIVATE tona_backend_cuda)
+set_target_properties(test_cuda_ik_head PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+add_test(NAME cuda_ik_head COMMAND test_cuda_ik_head)
+set_tests_properties(cuda_ik_head PROPERTIES LABELS gpu)
