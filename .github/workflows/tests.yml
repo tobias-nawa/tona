@@ -430,6 +430,7 @@ jobs:
           if ($null -ne $plan.hardware.backend) { throw "a backend was chosen without a GPU: $($plan.hardware.backend)" }
           if ($plan.hardware.ram_bytes -le 0 -or $plan.hardware.disk_free_bytes -le 0) { throw "hardware probe empty: $out" }
           Write-Host "plan ok: class $($plan.hardware.class), ram $($plan.hardware.ram_bytes) bytes, no backend"
+          exit 0  # the expected exit code 3 of tona setup would otherwise end the step
       - name: Server without a backend
         # tona-server has no backend on Windows yet: it must open the model, say so and exit 1, not hang or crash.
         shell: pwsh
