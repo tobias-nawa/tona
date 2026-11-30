@@ -32,6 +32,7 @@ struct UnitSpec {
     bool clock_hold = false;  // TONA_CLOCK_HOLD=1; not set when off
     std::string role_effort;  // empty: off
     std::string priority;     // "work", "balanced", "tona" (TONA_PRIORITY); empty: server default
+    std::string backend;      // --backend of the server; empty: its own choice
 };
 
 constexpr const char* kUnitName = "tona-server";

@@ -71,6 +71,9 @@ std::string write_model(const tona::test::TempDir& dir, const std::string& tenso
 void test_auto_follows_the_order() {
     EXPECT(error_of("auto").contains("without a backend"));
     reg::set_auto_order({"slow", "third", "second", "first", "bolt-only"});
+    // A backend that is only taken by name leaves "auto" with nothing to take
+    reg::add({"named", yes, coder_only(), none, false});
+    EXPECT(error_of("auto").contains("no backend is taken automatically"));
     reg::add({"first", no, coder_only(), none});
     EXPECT(error_of("auto").contains("first: no such device"));
     reg::add({"second", yes, coder_only(), none});
@@ -95,7 +98,7 @@ void test_a_name_registers_once() {
         twice = true;
     }
     EXPECT(twice);
-    EXPECT(reg::entries().size() == 3);
+    EXPECT(reg::entries().size() == 4);
 }
 
 // A backend refuses an architecture it does not list, and auto moves on to the one that lists it
@@ -152,6 +155,12 @@ void test_tier_before_order() {
     EXPECT(refused);
 }
 
+// A backend with auto_pick false is never taken by "auto", only by its name
+void test_named_only_backend() {
+    EXPECT(reg::pick("auto", ArchId::Qwen4Exp).name == "second");
+    EXPECT(reg::pick("named", ArchId::Qwen4Exp).name == "named");
+}
+
 }  // namespace
 
 int main() {
@@ -165,5 +174,6 @@ int main() {
         test_quant_set_from_a_table();
         test_support_matrix();
         test_tier_before_order();
+        test_named_only_backend();
     });
 }

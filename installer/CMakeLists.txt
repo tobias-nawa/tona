@@ -18,10 +18,19 @@ else()
     set(TONA_WARN_FLAGS -Wall -Wextra -Werror)
 endif()
 
+# The throw-away key and the test catalog of tools/e2e_cpu.py belong to the engine project's test build, never here: this
+# project builds the tests of the code that the release program `tona` is made of
+foreach(opt TONA_E2E_PUBLIC_KEY TONA_E2E_MODELS)
+    if(${opt})
+        message(FATAL_ERROR "${opt} is for the end-to-end test build of the engine project (tools/e2e_cpu.py), not for this project")
+    endif()
+endforeach()
+
 # Hardening of the release program (shared with the engine; the release build sets the option)
 option(TONA_HARDEN "Harden the host code: FORTIFY_SOURCE=3, stack protector, CET, PIE, full RELRO" OFF)
 if(TONA_HARDEN)
     include(${CMAKE_CURRENT_SOURCE_DIR}/../engine/cmake/hardening.cmake)
+    add_compile_definitions(TONA_RELEASE_BUILD=1)  # as in the engine project
 endif()
 
 # The updater of tona (engine/update/), for the first installation of a release: the same signature check, download

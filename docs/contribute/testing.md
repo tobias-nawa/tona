@@ -156,6 +156,18 @@ logits of every step of two prompts (128 tokens each) with `data/mini-models/exp
 4 threads plus 28 s for a cold build. CI runs it as `mini-tokens`. The result does not depend on the thread count or on
 `-march` (tested: 1, 2, 4, 16 threads; `x86-64-v3` and `znver5`).
 
+**The `cpu` backend.** `tools/cpu_backend_check.py` runs `tona-check --backend cpu` on the same three mini models: every
+step's top-1 equals the reference's, and the same tokens in passes of random width, with partial commits, a save point
+and a stash round trip on two slots, give bit-identical rows. `just test` and CI (`mini-tokens`) run it.
+
+**End to end without a GPU.** `tools/e2e_cpu.py` builds `tona` and `tona-server` with a throw-away signing key
+(`-DTONA_E2E_PUBLIC_KEY`) and a catalog that holds the mini Ornith model (`-DTONA_E2E_MODELS`), signs a release with that
+key, serves it and the model on 127.0.0.1 and runs `tona setup --backend cpu --yes --release`, `tona start
+--foreground`, one chat request, the stop and `tona uninstall --yes --models`. CMake refuses both options together with
+`TONA_RELEASE`, so no release trusts the key (`tools/tests/test_e2e_guard.py`); the unit tests check that an ordinary
+build trusts only the two keys of `engine/update/keys.h`. CI runs it as `e2e-cpu` (Linux), in `engine-macos` and in
+`engine-windows`.
+
 **Changing a header or the expected tokens.** Both change in a reviewed pull request only.
 
 ```sh

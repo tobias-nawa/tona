@@ -57,6 +57,7 @@ def test_job_name_parser():
         "clang-tidy",
         "hardening",
         "mini-tokens",
+        "e2e-cpu",
         "ubuntu-no-gpu",
         "coverage",
         "engine-macos",
