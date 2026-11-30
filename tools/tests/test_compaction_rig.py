@@ -136,3 +136,12 @@ def test_score_capture_counts_needles_of_the_first_request_after_the_compaction(
     (tmp_path / "labels.json").write_text(json.dumps(labels), encoding="utf-8")
     result = score_capture.score_session(tmp_path)
     assert result["keep"] == (1, 2) and result["returns"] == (1, 1)
+
+
+def test_capture_clips_long_tool_results_only():
+    import capture_to_messages as cap
+
+    long = "x" * 5000
+    assert len(cap.convert({"role": "tool", "content": long}, 2000)["content"]) < 2200
+    assert cap.convert({"role": "tool", "content": long}, 0)["content"] == long
+    assert cap.convert({"role": "user", "content": long}, 2000)["content"] == long
