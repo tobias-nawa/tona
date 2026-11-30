@@ -73,6 +73,7 @@ private:
     enum class Logits { None, Last, All };
     void run(const int32_t* tokens, int n, Logits logits);
     void embed(const int32_t* tokens, int n);
+    uint32_t begin_pass(uint32_t prelude_nb, int64_t bs);
     void loop_passes();
     void layer(uint32_t slot, uint32_t ip, bool messages);
     void attention_inputs(uint32_t ip, bool messages);

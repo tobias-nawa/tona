@@ -94,7 +94,7 @@ void Backend::prefill(const int32_t* tokens, int n, std::vector<float>* nll) {
 }
 
 void Backend::reset() {
-    fwd_->reset();
+    (*fwd_).reset();
     tokens_.clear();
     last_tokens_.clear();
     pending_ = 0;

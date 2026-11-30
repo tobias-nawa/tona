@@ -203,6 +203,18 @@ void Forward::embed(const int32_t* tokens, int n) {
     rms_rows({cur_, w_.tok_norm, cur_, n, (int)d, h_.rms_eps}, nullptr);
 }
 
+// Passes after the first: the block states of the previous pass become the bank, the pass starts again from the
+// prelude's output. Returns the number of blocks in the bank.
+uint32_t Forward::begin_pass(uint32_t prelude_nb, int64_t bs) {
+    const size_t d = h_.d;
+    const uint32_t bank_nb = nb_ - (prelude_nb + 1);
+    copy_rows(bank_, bs, blocks_ + (size_t)(prelude_nb + 1) * d, bs, (int64_t)bank_nb * d, T_);
+    HIPCHECK(hipMemcpy(bank_out_, cur_, (size_t)T_ * d * 4, hipMemcpyDeviceToDevice));
+    HIPCHECK(hipMemcpy(cur_, prelude_, (size_t)T_ * d * 4, hipMemcpyDeviceToDevice));
+    nb_ = prelude_nb;
+    return bank_nb;
+}
+
 // The core layers, loop_count times; every pass after the first starts from the prelude's output with the previous
 // pass's block states as the bank of its messages
 void Forward::loop_passes() {
@@ -212,14 +224,7 @@ void Forward::loop_passes() {
     HIPCHECK(hipMemcpy(prelude_, cur_, (size_t)T_ * d * 4, hipMemcpyDeviceToDevice));
     const uint32_t prelude_nb = nb_;
     for (uint32_t pass = 0; pass < h_.loop_count; pass++) {
-        uint32_t bank_nb = 0;
-        if (pass > 0) {
-            bank_nb = nb_ - (prelude_nb + 1);
-            copy_rows(bank_, bs, blocks_ + (size_t)(prelude_nb + 1) * d, bs, (int64_t)bank_nb * d, T_);
-            HIPCHECK(hipMemcpy(bank_out_, cur_, (size_t)T_ * d * 4, hipMemcpyDeviceToDevice));
-            HIPCHECK(hipMemcpy(cur_, prelude_, (size_t)T_ * d * 4, hipMemcpyDeviceToDevice));
-            nb_ = prelude_nb;
-        }
+        const uint32_t bank_nb = pass > 0 ? begin_pass(prelude_nb, bs) : 0;
         for (uint32_t ip = start; ip < end; ip++) {
             const uint32_t slot = pass == 0 ? ip : h_.n_layer + (pass - 1) * n_core + (ip - start);
             if (pass > 0)

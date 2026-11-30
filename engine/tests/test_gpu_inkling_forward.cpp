@@ -176,6 +176,7 @@ struct Rig {
 void run_verify(tona::ref::Inkling2Oracle& oracle, tona::gpu::inkling::Forward& gpu, const std::vector<int32_t>& ids,
                 int width, Totals& tot) {
     std::vector<Vec> want;
+    want.reserve(ids.size());
     for (int32_t id : ids) want.push_back(oracle.step(id));
     const size_t V = want[0].size();
     size_t pos = 0;
@@ -257,13 +258,15 @@ int run_test(const Args& a) {
 
 }  // namespace
 
+int int_arg(const char* text) { return static_cast<int>(std::strtol(text, nullptr, 10)); }
+
 int main(int argc, char** argv) {
     if (argc < 2)
         return std::fprintf(stderr, "Usage: test_gpu_inkling_forward MODEL.gguf [TOKENS] [CHUNK] [VERIFY]\n"), 2;
     Args a{argv[1]};
-    if (argc > 2) a.tokens = std::atoi(argv[2]);
-    if (argc > 3) a.chunk = std::atoi(argv[3]);
-    if (argc > 4) a.verify = std::atoi(argv[4]);
+    if (argc > 2) a.tokens = int_arg(argv[2]);
+    if (argc > 3) a.chunk = int_arg(argv[3]);
+    if (argc > 4) a.verify = int_arg(argv[4]);
     try {
         return run_test(a);
     } catch (const std::exception& e) {

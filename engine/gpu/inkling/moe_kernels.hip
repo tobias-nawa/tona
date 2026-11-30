@@ -13,6 +13,15 @@ constexpr int kThreads = 256;
 // Larger of two (key, index) candidates; ties go to the lower index
 __device__ inline bool better(float v, int i, float ov, int oi) { return v > ov || (v == ov && i < oi); }
 
+// Best candidate over the per-wave winners
+__device__ inline int best_of_waves(const float* red_v, const int* red_i, int nw) {
+    float bv = red_v[0];
+    int bi = red_i[0];
+    for (int w = 1; w < nw; w++)
+        if (better(red_v[w], red_i[w], bv, bi)) bv = red_v[w], bi = red_i[w];
+    return bi;
+}
+
 __global__ void k_route(Route a) {
     __shared__ float key[256], score[256], red_v[8];
     __shared__ int red_i[8], sel[32];
@@ -33,13 +42,7 @@ __global__ void k_route(Route a) {
         }
         if (t % kWave == 0) red_v[t / kWave] = v, red_i[t / kWave] = vi;
         __syncthreads();
-        if (t == 0) {
-            float bv = red_v[0];
-            int bi = red_i[0];
-            for (int w = 1; w < nw; w++)
-                if (better(red_v[w], red_i[w], bv, bi)) bv = red_v[w], bi = red_i[w];
-            sel[r] = bi;
-        }
+        if (t == 0) sel[r] = best_of_waves(red_v, red_i, nw);
         __syncthreads();
         if (t == sel[r]) key[t] = -INFINITY;
         __syncthreads();

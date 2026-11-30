@@ -26,9 +26,9 @@ using Vec = std::vector<float>;
 namespace {
 
 int fails = 0;
-std::mt19937 rng(7);
 
 Vec random_vec(size_t n, float scale = 1.0f) {
+    static std::mt19937 rng(7);  // a function-local static: the constructor runs after main starts
     std::normal_distribution<float> nd(0.0f, scale);
     Vec v(n);
     for (auto& x : v) x = nd(rng);
