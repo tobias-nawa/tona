@@ -14,7 +14,9 @@
 //   every position against passes of one token (bit-identical widths: 0 mismatches)
 //   --widths 1,2,4,8: instead of the greedy decode, for every width W passes of W tokens taken from the ids file after
 //   the prompt (teacher forced, all accepted: the cost of verifying W drafted tokens of the real text), --gen tokens
-//   each, one after the other; every width prints its own "decode:" line and "pass time".
+//   each, one after the other; every width prints its own "decode:" line and "pass time". Every width runs the same
+//   text segment, timed after one untimed run of it from a reset state (before, each width got the next segment of the
+//   text on a cache warmed by the widths before it, which made the order of the widths change the numbers).
 // Prints "decode: ... tok/s" and "prefill: ... tok/s" lines (the rates are named in them).
 #include <algorithm>
 #include <chrono>
@@ -134,19 +136,35 @@ void report_decode(const Counters& a, const Counters& b, int tokens, double sec,
         (double)(b.cpu - a.cpu) / tokens, (double)(b.gd - a.gd) / tokens);
 }
 
-// Passes of each width over the text that follows the prompt, all tokens accepted
+// Passes of each width over the text that follows the prompt, all tokens accepted. Every width runs the same segment
+// of text: reset, prefill, one untimed run of the segment (warms the expert cache for exactly this text), reset,
+// prefill, timed run. The cache carries over a reset, so every width starts from the same warm state of the same text.
+void forced_passes(tona::backend::Backend& be, const std::vector<int32_t>& ids, int pos, int w, int passes) {
+    for (int i = 0; i < passes; i++, pos += w) {
+        (void)be.forward(ids.data() + pos, w);
+        be.commit(w);
+    }
+}
+
 void decode_forced(tona::backend::Backend& be, const std::vector<int32_t>& ids, int pos, const Options& o) {
     for (const int w : o.widths) {
-        const Counters c0 = counters(be);
         const int passes = o.gen / w;
-        const auto t0 = Clock::now();
-        for (int i = 0; i < passes; i++, pos += w) {
-            (void)be.forward(ids.data() + pos, w);
-            be.commit(w);
+        // The first width of the process runs its segment twice untimed: the first pass of a process is slower
+        const int runs = (w == o.widths.front()) ? 3 : 2;
+        for (int run = 0; run < runs; run++) {
+            be.reset();
+            be.prefill(ids.data(), pos, nullptr);
+            if (run < runs - 1) {
+                forced_passes(be, ids, pos, w, passes);
+                continue;
+            }
+            const Counters c0 = counters(be);
+            const auto t0 = Clock::now();
+            forced_passes(be, ids, pos, w, passes);
+            const double sec = since(t0);
+            report_decode(c0, counters(be), passes * w, sec, w);
+            std::printf("pass time: %.2f ms per pass of %d tokens\n", 1e3 * sec / passes, w);
         }
-        const double sec = since(t0);
-        report_decode(c0, counters(be), passes * w, sec, w);
-        std::printf("pass time: %.2f ms per pass of %d tokens\n", 1e3 * sec / passes, w);
     }
 }
 
