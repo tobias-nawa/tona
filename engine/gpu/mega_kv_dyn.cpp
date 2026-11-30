@@ -246,6 +246,7 @@ void Mega::ensure_kv_capacity(int s, int64_t needed_pos) {
     if ((vmm_added > 0 || host_added > 0) && env::text("TONA_VRAM_LOG"))
         std::fprintf(stderr, "KV dynamic: slot %d grew for pos %lld (+%.1f MB VRAM VMM, +%.1f MB pinned GTT)\n", s,
                      (long long)needed_pos, vmm_added / 1e6, host_added / 1e6);
+    sync_kv_pool();
 }
 
 void Mega::shrink_slot_kv(int s) {
@@ -260,6 +261,7 @@ void Mega::shrink_slot_kv(int s) {
     if (freed_pin == 0 && freed_vram == 0) return;
     (s == cur_slot_ ? snap_valid_ : seq_host_[s].snap_valid) = false;
     repatch_slot(s);
+    sync_kv_pool();
     if (env::text("TONA_VRAM_LOG"))
         std::fprintf(stderr, "KV dynamic: slot %d shrank on reset (-%.1f MB VRAM VMM, -%.1f MB pinned GTT)\n", s,
                      freed_vram / 1e6, freed_pin / 1e6);
@@ -275,4 +277,28 @@ void Mega::free_slot0_dynamic_host() noexcept {
     }
 }
 
+void Mega::sync_kv_pool() {
+    size_t vmm_res = 0;
+    for (int s = 0; s < n_seqs_; s++) {
+        const bool active = slot_table_.is_active(s);
+        size_t vram_kv = 0, gtt_kv = 0;
+        if (active) {
+            for (const SeqBuf& b : seq_bufs_) {
+                if (b.kind == backend::SlotBufKind::VmmDevice) {
+                    vram_kv += b.cur_bytes[s];
+                    if (b.vmm_id[s] >= 0) vmm_res += kv_vmm_.reserved(b.vmm_id[s]);
+                } else if (b.kind == backend::SlotBufKind::SteppedHost) {
+                    gtt_kv += b.cur_bytes[s];
+                } else if (b.geo.active()) {
+                    (b.host[0] ? gtt_kv : vram_kv) += b.cur_bytes[s];
+                }
+            }
+        }
+        kv_pool_.set_slot_state(s, active, vram_kv, gtt_kv);
+    }
+    kv_pool_.set_vram_reserved(vmm_res);
+    kv_pool_.set_elastic(elastic_.live_generations(), elastic_steps_);
+}
+
+backend::KvPoolStats Mega::kv_pool_stats() const { return kv_pool_.snapshot(); }
 }  // namespace tona::gpu

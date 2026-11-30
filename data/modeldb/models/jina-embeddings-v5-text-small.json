@@ -29,7 +29,7 @@
     "verified": true,
     "commercial_use": "no",
     "redistribution": "limited",
-    "notes": "Card section 'License' read: 'jina-embeddings-v5-text-small is licensed under CC BY-NC 4.0. For commercial use, please contact us' (the vendor's sales). Tag and text agree. Standard CC BY-NC 4.0 text itself not fetched. Verdict policy (README, 2026-11-19): this licence term does not lower tona_fit; kept here for an installer label."
+    "notes": "Card section 'License' read: 'jina-embeddings-v5-text-small is licensed under CC BY-NC 4.0. For commercial use, please contact us' (the vendor's sales). Tag and text agree. Standard CC BY-NC 4.0 text itself not fetched. Non-commercial use only."
   },
   "architecture": {
     "kind": "dense decoder transformer, last-token pooling",

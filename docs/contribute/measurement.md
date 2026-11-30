@@ -8,8 +8,8 @@ quality checks: [backends/README.md](../backends/README.md#checks). Every measur
 ## Principles
 
 1. **Plan first:** recipes, expectation with tolerance and source, active tooling; say why a run deviates.
-2. **Smallest run that answers the question:** a `--ctx` cost shows with a short prompt, an attention cost needs a long
-   one.
+2. **Size every run from its decision, before it is queued** (section [Size of a run](#size-of-a-run)): a `--ctx` cost
+   shows with a short prompt, an attention cost needs a long one.
 3. **Deterministic counters before rates** (expert hit rate, MB reloaded, pinned GB, kernel time per pass); a tok/s rate
    confirms.
 4. **Cheapest recipe first, stop at the first failure.**
@@ -17,9 +17,8 @@ quality checks: [backends/README.md](../backends/README.md#checks). Every measur
 6. **One GPU block per change** (`TONA_GPU_LOCK`, default `work/gpu.lock`).
 7. **Sums, no program names** (available RAM and VRAM, desktop VRAM, swap, load, CPU and GPU share);
    `tools/gates/measurement_privacy.py` rejects a `"top"` field in `research/measurements/*.jsonl`.
-8. **A measured gain is dropped only after a fresh search** for a cheaper route (papers, PRs, issues:
-   `tools/papers/scan.py`, [research/papers.md](../../research/papers.md)) and an attempt to remove its cost. The file
-   records: "not taken because X; searched on DATE (topics, window): found Y / nothing new; tried Z".
+8. **A measured gain is never dropped at the first try** (section [Before a gain is dropped](#before-a-gain-is-dropped)),
+   however small and also when it misses the keep threshold of the plan.
 
 ## Models
 
@@ -92,6 +91,41 @@ if it lies inside the plan's expectation; otherwise 2 to 6 rounds; "undecided" a
 **Counts (slow requests, faults, aborts):** zero events in *n* trials bound the rate below 3/*n* at 95 % (0 in 20: below
 15 %; 0 in 40: 7.5 %; 0 in 100: 3 %). To show a fix lowers a rate from *p*₀ to *p*₁, state *n* in the plan so the
 expected counts differ clearly. A rate near 1 % is not hunted with repetitions; `TONA_DIAG=1` and scale runs catch it.
+
+## Size of a run
+
+Every plan carries a size block before the run is queued, also for generation runs, evaluations, sweeps and chains:
+
+1. **Question and decision:** what the run decides, and what happens for each possible result.
+2. **Smallest size that decides it, with the arithmetic:** samples, tokens, rounds or prompts, from the effect that
+   matters and the spread (for example: a mean with sd *s* over *n* samples has an interval of about ±2*s*/√*n*; zero
+   failures in *n* trials bound the rate below 3/*n*).
+3. **Cost:** GPU or machine time of that size.
+
+Rules:
+
+- A size that cannot reach the decision is not run at that size: change the method (a proof, a unit test, a counter)
+  or the question.
+- A size larger than the arithmetic needs is cut, or the plan names the reason.
+- Who queues or reviews a run checks the size block, including runs planned by someone else or by an agent; a number
+  is not passed on unchecked.
+
+## Before a gain is dropped
+
+A change that measured any gain (or a gain on some widths, workloads or rates and none on others) is dropped only after
+all four steps, done in this order and recorded in the measurement file:
+
+1. **Cause measured:** why the gain is small or missing where it is missing (profiler, counters, a targeted run), not
+   guessed.
+2. **Cost attacked:** at least one variant that removes the measured cause (for example a different synchronisation,
+   a larger cut, a different block shape), measured like the first.
+3. **Fresh search:** papers, PRs and issues for this exact pattern (`tools/papers/scan.py`,
+   [research/papers.md](../../research/papers.md)), with date, topics and window.
+4. **Drop record:** "not taken because X (measured); cause Y; tried Z with result W; searched on DATE (topics, window):
+   found V / nothing new".
+
+The plan's keep threshold decides only after these steps. Who reviews a change checks that a dropped gain has its drop
+record; a drop without one is sent back.
 
 ## Scale run
 

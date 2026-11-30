@@ -21,7 +21,7 @@
     "verified": true,
     "commercial_use": "limited",
     "redistribution": "limited",
-    "notes": "Text read in LICENSE.md of the unsloth GGUF repo (copy of the BFL file; the BFL repo is gated). 'Non-Commercial Purpose' covers personal, research and hobby use; commercial use only as 'Qualifying User' (\"gross annualized revenue is less than US$5,000,000\" together with affiliates), then with content filters or output review and AI disclosure; redistribution of weights and derivatives allowed with the license, an attribution notice and a modified-notice. Excluded: military, surveillance, biometric processing. Verdict policy (README, 2026-11-19): this licence term does not lower tona_fit; kept here for an installer label."
+    "notes": "Text read in LICENSE.md of the unsloth GGUF repo (copy of the BFL file; the BFL repo is gated). 'Non-Commercial Purpose' covers personal, research and hobby use; commercial use only as 'Qualifying User' (\"gross annualized revenue is less than US$5,000,000\" together with affiliates), then with content filters or output review and AI disclosure; redistribution of weights and derivatives allowed with the license, an attribution notice and a modified-notice. Excluded: military, surveillance, biometric processing. Commercial use is limited or conditional; the installer shows the licence name and link."
   },
   "architecture": {
     "kind": "diffusion transformer, dense, separate text encoder Qwen3-VL-4B-Instruct (Apache-2.0)",

@@ -127,7 +127,7 @@ std::string room_help(Row row) {
         case Row::Tight:
             break;
     }
-    return "Not active yet; your choice is stored.";
+    return "Controls VRAM reserve, elastic shrink and preemption when memory gets tight.";
 }
 
 // Cached port probe so key presses do not stall for a second on an unresponsive port
@@ -212,9 +212,7 @@ Element Wizard::room_body() {
     l.push_back(ui::blank());
     l.push_back(ui::title("How much"));
     const std::string tight_radios = radios({"work first", "balanced", "Tona first"}, static_cast<int>(priority_));
-    l.push_back(row_el(Row::Tight, "When it gets tight",
-                       is_at(Row::Tight) ? ui::plain(tight_radios + "  (coming)")
-                                         : hbox({ui::plain(tight_radios), ui::dim("  (coming)")})));
+    l.push_back(row(Row::Tight, "When it gets tight", tight_radios));
     if (models_of(s()).size() <= 2 || message_.empty()) l.push_back(ui::blank());
     for (Element& b : room_bars(r)) l.push_back(std::move(b));
     const std::string speed = speed_line();

@@ -165,7 +165,7 @@ void test_stash_fits() {
     EXPECT(!tona::backend::stash_fits(14.5 * GB, 12, 40 * GB, 0));   // larger than the budget, plenty of RAM
     EXPECT(!tona::backend::stash_fits(7 * GB, 12, 10 * GB, 0));      // within the budget, but the reserve is missing
     EXPECT(tona::backend::stash_fits(7 * GB, 12, 10 * GB, 6 * GB));  // eviction of older ones makes room
-    const double edge = 20 * GB - tona::backend::STASH_RESERVE_GB * GB;
+    const double edge = 20 * GB - tona::backend::stash_reserve_gb() * GB;
     EXPECT(tona::backend::stash_fits(edge, 12, 20 * GB, 0) && !tona::backend::stash_fits(edge + 1, 12, 20 * GB, 0));
 }
 

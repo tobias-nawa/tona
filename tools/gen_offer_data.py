@@ -82,7 +82,9 @@ def card(model_id: str, c: dict, size: int, languages: list[str]) -> str:
         f"         {lst([remark(r) for r in c['strengths']])},\n"
         f"         {lst([remark(r) for r in c['weaknesses']])},\n"
         f"         {lst([rate(r) for r in c['rates']])},\n"
-        f"         {{{text(lic['text'])}, {flag(lic['verified'])}, {lit(lic['source'])}}}}}"
+        f"         {{{text(lic['text'])}, {flag(lic['verified'])}, {lit(lic['source'])},\n"
+        f"          {text(lic['name'])}, {lit(lic['url'])}, {text(lic.get('licence_note'))},\n"
+        f"          {lit(lic['text_url'])}}}}}"
     )
 
 
