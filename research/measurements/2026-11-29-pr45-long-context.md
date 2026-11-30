@@ -342,6 +342,39 @@ source: the R5 `ctx` result above (7 of 8 metrics inside) and `bench/noise.toml`
 **prefill** at 30K and 130K (`--primary`). The **prefill** at 2K has no A/A noise record and was bimodal (+-25 % per round) in the
 `ctx` run, so it is reported and not judged.
 
+### R4 and R5 on the merged tree: results
+
+A = `eca4a0ea`, B = engine of `17ce76bf` (build `v0.1.0-33-g507f0699`, no change under `engine/` against `17ce76bf`). Same machine
+state in all three blocks (quiet check before and after inside the job: warnings only, 1.9 GiB of 15.9 GiB VRAM held by others,
+swapping 0 to 117 pages/s, 0.6 to 1.1 % other CPU, 5.6 to 5.8 GiB swap in use, 53.8 GiB RAM available).
+
+**R4 (`TONA_DETERMINISTIC=1`, `mid` and `long`, 2 rounds, 8.5 min): pass.** Output SHA equal between A and B, stable in both rounds,
+and equal to `bench/sha.toml`: 30000 `ee58880d3f5b558f`, 130000 `7d2996546076d1b0`. Expert hits and misses and tokens per pass equal in
+both arms. Speed (not judged in this block, band -10 to +10 %): **prefill** 30K +4.11 % [+4.00, +4.22] (both rounds, AB and BA: +4.20 and
++4.01 %), **decode** 30K +0.43 %, **prefill** 130K -0.09 %, **decode** 130K +0.55 %. The 30K **prefill** gain appears only in this
+deterministic block: the default-mode R5 below has +0.06 % at 30K. Two rounds cannot say whether it is real; not examined further.
+
+**R5 `short`, `mid`, `long` (6 rounds, 21 min; undecided at the 0.5 % margin for every metric, `ab.py` ran all 6): pass.** Answer SHA and
+expert counters equal between A and B in every round.
+
+| Metric (B against A) | A median | B median | B vs A, mean [95 % CI] | Verdict (-2 to +2 %) |
+|---|---|---|---|---|
+| **decode** 2K text | 76.1 | 76.0 | -0.26 % [-1.06, +0.55] | inside |
+| **decode** 2K write | 128.7 | 128.6 | -0.07 % [-0.77, +0.62] | inside |
+| **decode** 30K | 69.0 | 68.9 | -0.49 % [-1.29, +0.30] | inside |
+| **decode** 130K | 66.7 | 66.7 | +0.13 % [-0.61, +0.86] | inside |
+| **prefill** 30K | 1947.7 | 1955.7 | +0.06 % [-1.33, +1.44] | inside |
+| **prefill** 130K | 1876.9 | 1876.8 | -0.03 % [-0.32, +0.27] | inside |
+| **prefill** 2K text (reported, not judged) | 1454.1 | 1452.6 | -0.18 % [-0.59, +0.23] | inside |
+| **prefill** 2K write (reported, not judged) | 1709.1 | 1702.4 | +4.22 % [-8.37, +16.80] | outside by one round |
+
+The 2K write **prefill** has one low round of A (1332.9 tok/s, round 1, +27 % for B); the other five rounds of B against A are -2.4 to
++0.5 %. This is the bimodal 2K prefill of the `ctx` block above, in the arm that happened to be A.
+
+**R5 `set` (bench set at `--ctx 32768`, 6 rounds, 13.7 min): pass.** **decode** code 93.2 (A) and 93.6 (B) tok/s, +0.35 % [-1.13, +1.83];
+**decode** text 67.7 and 67.8 tok/s, +0.33 % [-1.31, +1.97]; both inside -2 to +2 %, undecided at the 0.5 % margin (per-round
+differences -1.9 to +1.9 %, no order effect).
+
 ## Against the plan
 
 | Check | Result |
