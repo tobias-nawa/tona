@@ -185,6 +185,21 @@ void run_none(Run& r, const std::vector<size_t>& ends, size_t max_events) {
             write_event(r, end, history(r, end), {{"checkpoint", true}});
 }
 
+// The model client: a server (--server HOST:PORT), the summary cache (--summary-cache DIR), or both. With only the
+// cache every answer must be in it: a miss fails, so a run without a GPU cannot silently fall back to digests.
+void open_model(Run& r) {
+    const std::string s = r.a.str("server"), dir = r.a.str("summary-cache");
+    if (s.empty() && dir.empty()) return;
+    const size_t c = s.find(':');
+    r.model = s.empty() ? std::make_unique<replay::ModelClient>("", 0)
+                        : std::make_unique<replay::ModelClient>(s.substr(0, c),
+                                                                (int)std::strtol(s.substr(c + 1).c_str(), nullptr, 10));
+    if (!dir.empty()) {
+        std::filesystem::create_directories(dir);
+        r.model->set_cache(dir);
+    }
+}
+
 int run(int argc, char** argv) {
     Run r;
     r.a = parse_args(argc, argv);
@@ -202,15 +217,7 @@ int run(int argc, char** argv) {
             r.checkpoints.insert(c.value("end", (size_t)0));
     }
     r.n_ctx = (size_t)r.a.num("n-ctx", 131072), r.overhead = (size_t)r.a.num("overhead", 15000);
-    if (const std::string s = r.a.str("server"); !s.empty()) {
-        const size_t c = s.find(':');
-        r.model = std::make_unique<replay::ModelClient>(s.substr(0, c),
-                                                        (int)std::strtol(s.substr(c + 1).c_str(), nullptr, 10));
-        if (const std::string dir = r.a.str("summary-cache"); !dir.empty()) {
-            std::filesystem::create_directories(dir);
-            r.model->set_cache(dir);
-        }
-    }
+    open_model(r);
     const size_t from = (size_t)r.a.num("from", 2), to = std::min(r.msgs.size(), (size_t)r.a.num("to", 1e12));
     const size_t stride = (size_t)r.a.num("stride", 20), max_events = (size_t)r.a.num("max-events", 1000);
     const auto ends = request_ends(r, from, to, stride);

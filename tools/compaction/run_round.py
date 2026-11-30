@@ -19,13 +19,14 @@ HERE = Path(__file__).resolve().parent
 
 
 def run_variant(a, name, messages, labels, variant):
-    out = Path(a.out) / name / variant
+    out = Path(a.out) / name / (variant + a.tag)
     out.mkdir(parents=True, exist_ok=True)
     cmd = [a.replay, "--messages", messages, "--out", str(out), "--variant", variant]
     cmd += ["--n-ctx", str(a.n_ctx), "--stride", str(a.stride), "--overhead", str(a.overhead)]
     cmd += ["--chars-per-token", str(a.chars_per_token)]
     if labels:
         cmd += ["--labels", labels]
+    cmd += a.extra.split()
     subprocess.run(cmd, check=True, capture_output=True)
     probe = [sys.executable, str(HERE / "probes.py"), messages, str(out), "--json"]
     if labels:
@@ -44,6 +45,8 @@ def main():
     ap.add_argument("--stride", type=int, default=20)
     ap.add_argument("--overhead", type=int, default=15000)
     ap.add_argument("--chars-per-token", type=float, default=3.6)
+    ap.add_argument("--extra", default="", help="more flags of the replay rig, e.g. --summary-cache DIR --weights ...")
+    ap.add_argument("--tag", default="", help="suffix of the event directory, to keep runs with other flags apart")
     ap.add_argument("--result", help="JSON file for the aggregate numbers (default OUT/result.json)")
     a = ap.parse_args()
     result = {}
