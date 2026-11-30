@@ -33,12 +33,12 @@ double per_call_us(Call&& call, int calls, double gap_us) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    const double gap_us = argc > 1 ? std::atof(argv[1]) : 300.0;
-    const int calls = argc > 2 ? std::atoi(argv[2]) : 4000;
+    const double gap_us = argc > 1 ? std::strtod(argv[1], nullptr) : 300.0;
+    const int calls = argc > 2 ? static_cast<int>(std::strtol(argv[2], nullptr, 10)) : 4000;
     for (int n : {8, 16, 26}) {
         auto pool = [&] {
             tona::cpu::TeamPool::instance().run(n, [&](tona::cpu::Team& t) {
-                t.dynamic(n * 2, 2, [](int64_t) {});
+                t.dynamic(static_cast<int64_t>(n) * 2, 2, [](int64_t) {});
                 t.blocks(n, [](int64_t) {});
             });
         };
