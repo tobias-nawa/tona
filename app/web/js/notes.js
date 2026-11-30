@@ -4,11 +4,9 @@
 import { notesApi as api } from "./api.js";
 import { renderMarkdown } from "./markdown.js";
 import { askDirty, askName, confirmDelete } from "./notes-dialogs.js";
-import { backlinkNodes, flatten, journalNodes, treeNodes, versionNodes } from "./notes-view.js";
+import { flatten, journalNodes, linkRow, pathLine, searchNodes, treeNodes, versionNodes } from "./notes-view.js";
 
 const $ = (id) => document.getElementById(id);
-const PREVIEW_MS = 150;
-const LINKS_MS = 400;
 
 export class Notes {
   constructor(screen) {
@@ -16,27 +14,29 @@ export class Notes {
     this.tree = [];
     this.page = null;
     this.dirty = false;
+    this.editing = false;
     this.loaded = false;
+    this.collapsed = new Set();
     this.links = new Map();
-    this.timers = { preview: 0, links: 0 };
-    this.seq = 0;
     this.wire();
   }
 
   wire() {
     $("note-new").addEventListener("click", () => this.create());
+    $("note-search").addEventListener("input", () => this.drawTree());
+    $("note-edit").addEventListener("click", () => this.edit());
     $("note-save").addEventListener("click", () => this.save());
+    $("note-done").addEventListener("click", () => this.done());
     $("note-rename").addEventListener("click", () => this.rename());
     $("note-move").addEventListener("click", () => this.move());
     $("note-delete").addEventListener("click", () => this.remove());
     $("note-undo").addEventListener("click", () => this.undo());
     $("note-history").addEventListener("click", () => this.history());
     $("note-history-close").addEventListener("click", () => $("note-history-dialog").close());
+    $("note-versions-open").addEventListener("click", () => this.openVersions());
+    $("note-versions-close").addEventListener("click", () => $("note-versions-dialog").close());
     $("note-back").addEventListener("click", async () => (await this.settle()) && this.screen("notes"));
     $("note-vback").addEventListener("click", () => this.render());
-    for (const mode of ["edit", "view"]) {
-      $(`note-mode-${mode}`).addEventListener("click", () => this.mode(mode));
-    }
     const editor = $("note-editor");
     editor.addEventListener("input", () => this.edited());
     editor.addEventListener("keydown", (ev) => {
@@ -79,9 +79,18 @@ export class Notes {
   }
 
   drawTree() {
-    const empty = this.tree.length === 0;
-    $("note-tree-empty").hidden = !empty;
-    $("note-tree").replaceChildren(treeNodes(this.tree, this.page && this.page.path, (p) => this.open(p)));
+    $("note-tree-empty").hidden = this.tree.length > 0;
+    const ui = {
+      current: this.page && this.page.path,
+      collapsed: this.collapsed,
+      open: (p) => this.open(p),
+      toggle: (p) => {
+        this.collapsed.has(p) ? this.collapsed.delete(p) : this.collapsed.add(p);
+        this.drawTree();
+      },
+    };
+    const query = $("note-search").value.trim();
+    $("note-tree").replaceChildren(query ? searchNodes(this.tree, query, ui) : treeNodes(this.tree, ui));
   }
 
   // settle asks what to do with unsaved changes; false means the caller stops.
@@ -95,6 +104,7 @@ export class Notes {
     }
     if (answer === "discard") {
       this.dirty = false;
+      this.editing = false;
       return true;
     }
     return false;
@@ -107,15 +117,19 @@ export class Notes {
     await this.load(path);
   }
 
-  async load(path) {
+  async load(path, editing = false) {
     try {
       this.page = await api.page(path);
       this.dirty = false;
+      this.editing = editing;
       this.notice("");
       this.render();
       this.screen("note");
       this.drawTree();
       this.versions();
+      if (editing) {
+        $("note-editor").focus();
+      }
     } catch (err) {
       this.fail(err);
       if (err.status === 404) {
@@ -128,74 +142,71 @@ export class Notes {
   clear() {
     this.page = null;
     this.dirty = false;
-    $("note-title").textContent = "Notes";
-    $("note-title").title = "";
+    this.editing = false;
     $("note-body").hidden = true;
     $("note-empty").hidden = false;
-    for (const id of ["note-save", "note-rename", "note-move", "note-delete"]) {
-      $(id).disabled = true;
-    }
-    $("note-status").textContent = "";
     this.drawTree();
   }
 
+  // render shows the page, rendered, or the editor when editing.
   render() {
     const p = this.page;
-    $("note-title").textContent = p.name;
-    $("note-title").title = p.path;
     $("note-empty").hidden = true;
     $("note-body").hidden = false;
+    $("note-title").textContent = p.name;
+    $("note-path-text").textContent = pathLine(p.path);
     $("note-vbanner").hidden = true;
-    for (const id of ["note-rename", "note-move", "note-delete"]) {
-      $(id).disabled = false;
-    }
-    $("note-editor").value = p.text;
-    $("note-editor").disabled = false;
     this.links = new Map(p.links.map((l) => [l.raw, l]));
-    $("note-backlinks").replaceChildren(...backlinkNodes(p.backlinks, (path) => this.open(path)));
-    this.paint();
-    this.status();
+    $("note-editor").value = p.text;
+    $("note-view").replaceChildren(renderMarkdown(p.text, this.links, (path) => this.open(path)));
+    this.rows();
+    this.mode();
   }
 
-  paint() {
-    const view = $("note-view");
-    view.replaceChildren(renderMarkdown($("note-editor").value, this.links, (path) => this.open(path)));
+  // rows fills the two link rows at the bottom: pages under this page, and pages that link here.
+  rows() {
+    const open = (path) => this.open(path);
+    const node = flatten(this.tree).find((n) => n.path === this.page.path);
+    const kids = flatten(this.tree).filter((n) => n.depth === (node ? node.depth : 0) + 1 && n.path.startsWith(`${this.page.path}/`));
+    $("note-kids").hidden = kids.length === 0;
+    $("note-kids-name").textContent = this.page.name;
+    linkRow($("note-kids-list"), kids.map((k) => k.path), open, "");
+    linkRow($("note-backlinks"), this.page.backlinks.map((r) => r.path), open, "No page links here yet.");
   }
 
-  status() {
+  // mode switches the one column between the rendered page and the editor.
+  mode() {
+    const e = this.editing;
+    $("note-view").hidden = e;
+    $("note-editor").hidden = !e;
+    for (const id of ["note-save", "note-done"]) {
+      $(id).hidden = !e;
+    }
+    for (const id of ["note-edit", "note-rename", "note-move", "note-delete"]) {
+      $(id).hidden = e;
+    }
+    $("note-status").textContent = e && this.dirty ? "Unsaved changes" : "";
     $("note-save").disabled = !this.dirty;
-    $("note-status").textContent = this.dirty ? "Unsaved changes" : "Saved";
+  }
+
+  edit() {
+    this.editing = true;
+    this.mode();
+    $("note-editor").focus();
+  }
+
+  // done leaves the editor, asking what to do with unsaved changes.
+  async done() {
+    if (!(await this.settle())) {
+      return;
+    }
+    this.editing = false;
+    this.render();
   }
 
   edited() {
     this.dirty = $("note-editor").value !== this.page.text;
-    this.status();
-    clearTimeout(this.timers.preview);
-    this.timers.preview = setTimeout(() => this.paint(), PREVIEW_MS);
-    clearTimeout(this.timers.links);
-    this.timers.links = setTimeout(() => this.refreshLinks(), LINKS_MS);
-  }
-
-  // refreshLinks asks the server where the links of the unsaved text point, so that new links work in the preview.
-  async refreshLinks() {
-    const seq = ++this.seq;
-    const path = this.page && this.page.path;
-    try {
-      const { links } = await api.links(path, $("note-editor").value);
-      if (seq === this.seq && this.page && this.page.path === path) {
-        this.links = new Map(links.map((l) => [l.raw, l]));
-        this.paint();
-      }
-    } catch {
-      // the preview keeps the links it has
-    }
-  }
-
-  mode(name) {
-    $("note-panes").dataset.mode = name;
-    for (const m of ["edit", "view"]) {
-      $(`note-mode-${m}`).setAttribute("aria-pressed", String(m === name));
-    }
+    this.mode();
   }
 
   async save() {
@@ -206,8 +217,7 @@ export class Notes {
       this.page = await api.save(this.page.path, $("note-editor").value, this.page.rev);
       this.dirty = false;
       this.notice("");
-      $("note-backlinks").replaceChildren(...backlinkNodes(this.page.backlinks, (path) => this.open(path)));
-      this.status();
+      this.render();
       this.versions();
       return true;
     } catch (err) {
@@ -221,7 +231,7 @@ export class Notes {
     try {
       const { versions } = await api.versions(path);
       if (this.page && this.page.path === path) {
-        $("note-versions-count").textContent = String(versions.length);
+        $("note-versions-count").textContent = `${versions.length} version${versions.length === 1 ? "" : "s"}`;
         $("note-versions").replaceChildren(
           ...versionNodes(versions, { view: (v) => this.viewVersion(v), restore: (v) => this.restoreVersion(v) }),
         );
@@ -231,13 +241,22 @@ export class Notes {
     }
   }
 
+  openVersions() {
+    $("note-versions-dialog").showModal();
+  }
+
   async viewVersion(v) {
+    if (!(await this.settle())) {
+      return;
+    }
     try {
       const { text } = await api.version(this.page.path, v.id);
+      this.editing = false;
+      this.mode();
       $("note-view").replaceChildren(renderMarkdown(text, this.links, (path) => this.open(path)));
       $("note-vbanner-text").textContent = `Version from ${new Date(v.time).toLocaleString()}. Not saved as the page.`;
       $("note-vbanner").hidden = false;
-      this.mode("view");
+      $("note-versions-dialog").close();
     } catch (err) {
       this.fail(err);
     }
@@ -249,6 +268,7 @@ export class Notes {
     }
     try {
       this.page = await api.restore(this.page.path, v.id);
+      $("note-versions-dialog").close();
       this.render();
       this.versions();
     } catch (err) {
@@ -272,9 +292,7 @@ export class Notes {
     try {
       const page = await api.create(a.parent, a.name, "");
       await this.loadTree();
-      await this.load(page.path);
-      this.mode("edit");
-      $("note-editor").focus();
+      await this.load(page.path, true);
     } catch (err) {
       this.fail(err);
     }
