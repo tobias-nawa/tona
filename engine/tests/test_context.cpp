@@ -46,11 +46,11 @@ void test_text() {
     EXPECT(a.size() >= 3);
     EXPECT(a[0] == "src/a/b.cpp");
     bool err = false;
-    for (const auto& s : a) err = err || s.find("Build error") == 0;
+    for (const auto& s : a) err = err || s.starts_with("Build error");
     EXPECT(err);
     EXPECT(terms("Hello, World_1 42 a").size() == 2);
     EXPECT(clip("abcdef", 3) == "abc...");
-    EXPECT(clip_middle(std::string(1000, 'a'), 100, 100).find("left out") != std::string::npos);
+    EXPECT(clip_middle(std::string(1000, 'a'), 100, 100).contains("left out"));
 }
 
 void test_sections() {
@@ -84,24 +84,24 @@ void test_evergreen() {
     e.apply("+ open: " + std::string(300, 'o'));
     e.enforce_cap(100);
     EXPECT(e.items().size() == 1 && e.items()[0].kind == "goal");  // the open item goes first
-    EXPECT(e.render().find("[goal]") != std::string::npos);
+    EXPECT(e.render().contains("[goal]"));
 }
 
 void test_summary_parse() {
     const auto r =
         parse_summary("SUMMARY\nChanged src/a.cpp to fix the parser bug.\nEVERGREEN\n+ decision: use a table\n");
-    EXPECT(r.ok && r.text.find("src/a.cpp") != std::string::npos);
-    EXPECT(r.edits.find("decision") != std::string::npos);
+    EXPECT(r.ok && r.text.contains("src/a.cpp"));
+    EXPECT(r.edits.contains("decision"));
     EXPECT(!parse_summary("nothing useful").ok);
     EXPECT(parse_summary("SUMMARY\nA long enough summary text here.\nEVERGREEN\nNONE").edits.empty());
     std::vector<Message> sec{msg("user", "fix it"), call("Edit", "file_path", "src/a.cpp"), msg("tool", "ok"),
                              call("Read", "file_path", "src/b.cpp"), msg("tool", "Error: boom happened")};
     const std::string t = artifact_trail(sec);
-    EXPECT(t.find("Files edited: src/a.cpp") != std::string::npos);
-    EXPECT(t.find("Files read: src/b.cpp") != std::string::npos);
-    EXPECT(t.find("boom") != std::string::npos);
+    EXPECT(t.contains("Files edited: src/a.cpp"));
+    EXPECT(t.contains("Files read: src/b.cpp"));
+    EXPECT(t.contains("boom"));
     const auto req = summary_request(sec, "", 4000);
-    EXPECT(req.size() == 2 && req[1].content.find("[call] Edit") != std::string::npos);
+    EXPECT(req.size() == 2 && req[1].content.contains("[call] Edit"));
 }
 
 void test_rank() {
@@ -134,7 +134,7 @@ CompactParams params(size_t n_ctx) {
 
 bool has(const std::vector<Message>& msgs, const std::string& needle) {
     for (const auto& m : msgs)
-        if (m.content.find(needle) != std::string::npos) return true;
+        if (m.content.contains(needle)) return true;
     return false;
 }
 
@@ -153,8 +153,7 @@ void test_compact_stable_head() {
     EXPECT(!step(st, h, 100000).rewritten);  // small: untouched
     const Compacted a = step(st, h, 2000);
     EXPECT(a.fresh && a.rewritten && a.sections_old > 0);
-    EXPECT(a.msgs[0].role == "system" && a.msgs[1].role == "user" &&
-           a.msgs[1].content.find("Context compacted") != std::string::npos);
+    EXPECT(a.msgs[0].role == "system" && a.msgs[1].role == "user" && a.msgs[1].content.contains("Context compacted"));
     EXPECT(a.msgs[2].role == "assistant");  // acknowledgement before a user turn
     EXPECT(a.msgs.back().content == h.back().content);
     EXPECT(a.msgs.size() < h.size());
@@ -165,7 +164,9 @@ void test_compact_stable_head() {
     EXPECT(b.msgs[1].content == a.msgs[1].content || b.fresh);
     // The sections the model summarized come before digests and appear in the head
     const auto work = st.next_work();
-    EXPECT(work && !work->msgs.empty());
+    EXPECT(work.has_value());
+    if (!work) return;
+    EXPECT(!work->msgs.empty());
     EXPECT(st.store_summary(work->session, work->key, {"MODEL SUMMARY of the first section.", 9, 4, true}, "+ goal: g",
                             4000));
     EXPECT(st.pending_sections() > 0 && st.sessions() == 1);
@@ -195,10 +196,10 @@ void test_ranking_prefers_relevant() {
     p.summary_frac = 0.12;  // room for only a few sections
     const Compacted c = compact(snap, h, 100, p, chars4);
     EXPECT(c.fresh && c.sections_kept < c.sections_old);
-    EXPECT(c.msgs[1].content.find("zebra") != std::string::npos);
+    EXPECT(c.msgs[1].content.contains("zebra"));
     p.ranking = false;
     const Compacted n = compact(snap, h, 100, p, chars4);
-    EXPECT(n.msgs[1].content.find("zebra") == std::string::npos);  // newest first drops the old task
+    EXPECT(!n.msgs[1].content.contains("zebra"));  // newest first drops the old task
 }
 
 void test_tool_pairs_whole() {
@@ -238,9 +239,9 @@ void test_recall_returns() {
     c = compact(snap, h, 100, p, chars4);
     EXPECT(c.recall_changed && c.recalled.keys.size() == 1 && has(c.msgs, "salt_x93k"));
     size_t at = 0;
-    while (at < c.msgs.size() && c.msgs[at].content.find("Recalled context") == std::string::npos) at++;
+    while (at < c.msgs.size() && !c.msgs[at].content.contains("Recalled context")) at++;
     EXPECT(at > 1 && at + 1 < c.msgs.size() && c.msgs[at].role == "user");
-    EXPECT(c.msgs[1].content.find("Context compacted") != std::string::npos);  // the head is untouched
+    EXPECT(c.msgs[1].content.contains("Context compacted"));  // the head is untouched
     st.set_recalled(snap.id, c.recalled);
     // The block stays for the next request of the turn and does not change
     h.push_back(msg("assistant", "checking"));

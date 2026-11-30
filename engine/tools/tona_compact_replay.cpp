@@ -9,6 +9,7 @@
 // extractive summaries only, mask and none need nothing.
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -32,7 +33,7 @@ struct Args {
     }
     double num(const char* k, double d) const {
         const auto it = kv.find(k);
-        return it == kv.end() ? d : std::atof(it->second.c_str());
+        return it == kv.end() ? d : std::strtod(it->second.c_str(), nullptr);
     }
 };
 
@@ -88,9 +89,17 @@ context::CompactParams params_of(const Run& r) {
     p.tail_frac = r.a.num("tail", p.tail_frac), p.ranking = r.variant != "recency";
     const std::string w = r.a.str("weights");
     auto& x = p.weights;
-    if (!w.empty())
-        std::sscanf(w.c_str(), "%lf,%lf,%lf,%lf,%lf,%lf,%lf,%lf", &x.relevance, &x.age, &x.trending, &x.importance,
-                    &x.stale, &x.refetch, &x.open, &x.rating);
+    if (!w.empty()) {
+        double* const fields[] = {&x.relevance, &x.age,     &x.trending, &x.importance,
+                                  &x.stale,     &x.refetch, &x.open,     &x.rating};
+        const char* at = w.c_str();
+        for (double* f : fields) {
+            char* end = nullptr;
+            *f = std::strtod(at, &end);
+            if (end == at) break;
+            at = *end == ',' ? end + 1 : end;
+        }
+    }
     x.mmr = r.a.num("mmr", x.mmr), x.knapsack = r.a.num("knapsack", 1) != 0;
     p.dump_features = r.a.str("dump-features");
     return p;
@@ -120,7 +129,7 @@ void run_engine(Run& r, const std::vector<size_t>& ends, size_t max_events) {
         snap = store.observe(hist, r.count);
         const context::Compacted c = context::compact(snap, hist, r.overhead, p, r.count);
         if (c.recall_changed && !c.fresh) store.set_recalled(snap.id, c.recalled);
-        const bool check = r.checkpoints.count(end) > 0;
+        const bool check = r.checkpoints.contains(end);
         if (!c.fresh && !check) continue;
         if (c.fresh) store.set_frozen(snap.id, c.frozen);
         write_event(r, end, c.msgs,
@@ -143,7 +152,7 @@ void run_harness(Run& r, const std::vector<size_t>& ends, size_t max_events) {
     for (const size_t end : ends) {
         if ((int)max_events <= r.events) break;
         const std::vector<Message> hist = history(r, end);
-        const bool fresh = sim.step(hist), check = r.checkpoints.count(end) > 0;
+        const bool fresh = sim.step(hist), check = r.checkpoints.contains(end);
         if (fresh)
             write_event(r, end, sim.event().msgs, {{"tokens", sim.event().tokens}, {"stall_s", sim.event().stall_s}});
         else if (check)
@@ -159,7 +168,7 @@ void run_mask(Run& r, const std::vector<size_t>& ends, size_t max_events) {
         const std::vector<Message> hist = history(r, end);
         size_t all = r.overhead;
         for (const auto& m : hist) all += 6 + r.count(m.content);
-        const bool over = all - std::min(all, removed) > trigger, check = r.checkpoints.count(end) > 0;
+        const bool over = all - std::min(all, removed) > trigger, check = r.checkpoints.contains(end);
         if (!over && !check) continue;
         const size_t budget = over ? (target > r.overhead ? target - r.overhead : 0) : all;
         const auto out = replay::mask_observations(hist, 10, budget, r.count);
@@ -171,13 +180,11 @@ void run_mask(Run& r, const std::vector<size_t>& ends, size_t max_events) {
 // The uncompacted history at the checkpoints (the reference of the probes)
 void run_none(Run& r, const std::vector<size_t>& ends, size_t max_events) {
     for (const size_t end : ends)
-        if (r.checkpoints.count(end) && (int)max_events > r.events)
+        if (r.checkpoints.contains(end) && (int)max_events > r.events)
             write_event(r, end, history(r, end), {{"checkpoint", true}});
 }
 
-}  // namespace
-
-int main(int argc, char** argv) {
+int run(int argc, char** argv) {
     Run r;
     r.a = parse_args(argc, argv);
     r.variant = r.a.str("variant", "engine"), r.out_dir = r.a.str("out");
@@ -196,7 +203,8 @@ int main(int argc, char** argv) {
     r.n_ctx = (size_t)r.a.num("n-ctx", 131072), r.overhead = (size_t)r.a.num("overhead", 15000);
     if (const std::string s = r.a.str("server"); !s.empty()) {
         const size_t c = s.find(':');
-        r.model = std::make_unique<replay::ModelClient>(s.substr(0, c), std::atoi(s.substr(c + 1).c_str()));
+        r.model = std::make_unique<replay::ModelClient>(s.substr(0, c),
+                                                        (int)std::strtol(s.substr(c + 1).c_str(), nullptr, 10));
     }
     const size_t from = (size_t)r.a.num("from", 2), to = std::min(r.msgs.size(), (size_t)r.a.num("to", 1e12));
     const size_t stride = (size_t)r.a.num("stride", 20), max_events = (size_t)r.a.num("max-events", 1000);
@@ -211,4 +219,14 @@ int main(int argc, char** argv) {
         run_engine(r, ends, max_events);
     std::fprintf(stderr, "%d events, %d model calls, %.1f s of model time\n", r.events, r.model_calls, r.model_s);
     return 0;
+}
+}  // namespace
+
+int main(int argc, char** argv) {
+    try {
+        return run(argc, argv);
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "tona-compact-replay: %s\n", e.what());
+        return 1;
+    }
 }

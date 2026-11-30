@@ -61,7 +61,7 @@ bool stop_word(const std::string& w) {
     static const std::unordered_set<std::string> stop = {
         "the", "and", "to", "which", "it",     "is",   "of",  "in",  "for", "that", "this", "back", "what",
         "how", "did", "we", "you",   "please", "with", "was", "are", "can", "our",  "from", "use"};
-    return stop.count(w) > 0;
+    return stop.contains(w);
 }
 
 }  // namespace
@@ -124,6 +124,7 @@ std::vector<RankedSection> rank_sections(const std::vector<Message>& msgs, const
                                          const std::vector<Candidate>& cands, const std::string& query,
                                          const RankWeights& w) {
     std::vector<std::string> docs;
+    docs.reserve(cands.size());
     for (const auto& c : cands) docs.push_back(c.summary);
     const std::vector<double> rel = bm25(docs, query);
     std::vector<double> trend = demand_events(msgs, sections, cands, w.event_half_life);

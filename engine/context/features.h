@@ -35,6 +35,7 @@ private:
         double refetchable = 0, total = 0;
         std::vector<std::string> anchors;
     };
+    static void scan_section(const std::vector<Message>& msgs, const Section& sec, PerSection& p);
     std::vector<PerSection> per_;
     std::unordered_map<std::string, size_t> last_edit_;  // path -> newest section that edited it
 };

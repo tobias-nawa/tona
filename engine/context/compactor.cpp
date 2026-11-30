@@ -31,7 +31,7 @@ size_t tail_start(const Snapshot& snap, size_t budget, size_t floor) {
 std::string relevance_query(const std::vector<Message>& msgs, size_t from) {
     std::string q;
     size_t n = 0;
-    for (size_t i = msgs.size(); i-- > from && n < 6; n++) q = transcript(msgs[i], 600) + q;
+    for (size_t i = msgs.size(); i-- > from && n < 6; n++) q.insert(0, transcript(msgs[i], 600));
     return clip(q, 4000);
 }
 
@@ -217,6 +217,7 @@ Recalled update_recall(const Snapshot& snap, const std::vector<Message>& msgs, s
     const size_t budget = (size_t)(p.recall_frac * (double)p.n_ctx);
     const auto cands = recall_candidates(snap, msgs, cut);
     std::vector<const std::vector<std::string>*> docs;
+    docs.reserve(cands.size());
     for (const auto& c : cands) docs.push_back(c.terms);
     const auto hits = recall_hits(docs, current_request(msgs), p.recall_cover, 2);
     size_t added = 0;
@@ -243,6 +244,7 @@ bool compact_fresh(Compacted& r, const Snapshot& snap, const std::vector<Message
     const size_t ev_tokens = count(snap.evergreen.render());
     const auto chosen = select_entries(snap, msgs, entries, p, budget > ev_tokens ? budget - ev_tokens : 0);
     std::vector<uint64_t> keys;
+    keys.reserve(chosen.size());
     for (const size_t i : chosen) keys.push_back(snap.sections[entries[i].section].key);
     const std::string text = context_text(snap.evergreen, entries, chosen, entries.size() - chosen.size());
     r.frozen = build_frozen(snap, msgs, cut, text, keys);

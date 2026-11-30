@@ -84,7 +84,7 @@ void SessionStore::archive_dropped(Session& s, size_t keep) const {
 void SessionStore::index_terms(Session& s) const {
     std::shared_ptr<TermIndex> idx;
     for (const auto& sec : s.sections) {
-        if (!sec.closed || s.terms->count(sec.key)) continue;
+        if (!sec.closed || s.terms->contains(sec.key)) continue;
         if (!idx) idx = std::make_shared<TermIndex>(*s.terms);
         std::string text;
         for (size_t i = sec.first; i < sec.last; i++) text += transcript(s.msgs[i], 20000);
@@ -130,24 +130,22 @@ Snapshot SessionStore::observe(const std::vector<Message>& msgs, const TokenCoun
 
 void SessionStore::set_frozen(uint64_t id, Frozen f) {
     std::lock_guard lk(mu_);
-    for (auto& s : sessions_)
-        if (s.id == id) {
-            f.prefix = prefix_hash(s.hashes, f.cut);
-            s.frozen = std::move(f);
-            s.recalled = Recalled{};
-        }
+    const auto it = std::find_if(sessions_.begin(), sessions_.end(), [&](const auto& s) { return s.id == id; });
+    if (it == sessions_.end()) return;
+    f.prefix = prefix_hash(it->hashes, f.cut);
+    it->frozen = std::move(f);
+    it->recalled = Recalled{};
 }
 
 void SessionStore::set_recalled(uint64_t id, Recalled r) {
     std::lock_guard lk(mu_);
-    for (auto& s : sessions_)
-        if (s.id == id) {
-            auto arc = std::make_shared<std::vector<ArchiveEntry>>(*s.archive);
-            for (auto& e : *arc)
-                if (std::find(r.keys.begin(), r.keys.end(), e.key) != r.keys.end()) e.score = 1;
-            s.archive = std::move(arc);
-            s.recalled = std::move(r);
-        }
+    const auto it = std::find_if(sessions_.begin(), sessions_.end(), [&](const auto& s) { return s.id == id; });
+    if (it == sessions_.end()) return;
+    auto arc = std::make_shared<std::vector<ArchiveEntry>>(*it->archive);
+    for (auto& e : *arc)
+        if (std::find(r.keys.begin(), r.keys.end(), e.key) != r.keys.end()) e.score = 1;
+    it->archive = std::move(arc);
+    it->recalled = std::move(r);
 }
 
 std::optional<SummaryWork> SessionStore::next_work() const {
@@ -157,7 +155,7 @@ std::optional<SummaryWork> SessionStore::next_work() const {
         if (!last || s.seen > last->seen) last = &s;
     if (!last) return std::nullopt;
     for (const auto& sec : last->sections) {
-        if (!sec.closed || last->summaries.count(sec.key)) continue;
+        if (!sec.closed || last->summaries.contains(sec.key)) continue;
         SummaryWork w;
         w.session = last->id, w.key = sec.key, w.tokens = sec.tokens;
         w.msgs.assign(last->msgs.begin() + (ptrdiff_t)sec.first, last->msgs.begin() + (ptrdiff_t)sec.last);
@@ -197,7 +195,7 @@ size_t SessionStore::pending_sections() const {
     size_t n = 0;
     for (const auto& s : sessions_)
         for (const auto& sec : s.sections)
-            if (sec.closed && !s.summaries.count(sec.key)) n++;
+            if (sec.closed && !s.summaries.contains(sec.key)) n++;
     return n;
 }
 

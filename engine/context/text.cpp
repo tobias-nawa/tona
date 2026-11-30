@@ -47,7 +47,7 @@ bool looks_like_path(std::string_view w) {
 
 bool looks_like_symbol(std::string_view w) {
     if (w.size() < 5 || w.size() > 80 || all_digits(w)) return false;
-    return w.find('_') != std::string_view::npos || has_inner_capital(w) || w.find("::") != std::string_view::npos;
+    return w.contains('_') || has_inner_capital(w) || w.contains("::");
 }
 
 // "src/a.cpp:12:5" names the file; "std::vector" keeps its "::"
@@ -64,8 +64,7 @@ std::string trim_path(std::string_view w) {
 bool error_line(std::string_view line) {
     static const char* const keys[] = {"error",  "Error", "ERROR",     "failed",
                                        "FAILED", "panic", "Traceback", "exception"};
-    return std::any_of(std::begin(keys), std::end(keys),
-                       [&](const char* k) { return line.find(k) != std::string_view::npos; });
+    return std::any_of(std::begin(keys), std::end(keys), [&](const char* k) { return line.contains(k); });
 }
 
 // Splits at white space and quotes; the pieces are candidates for paths and symbols
@@ -106,10 +105,7 @@ std::vector<std::string> anchors(std::string_view text, size_t max) {
     };
     scan_tokens(text, [&](std::string_view w) {
         const std::string p = trim_path(w);
-        if (looks_like_path(p))
-            add(p);
-        else if (looks_like_symbol(p))
-            add(p);
+        if (looks_like_path(p) || looks_like_symbol(p)) add(p);
     });
     size_t pos = 0;
     while (pos < text.size() && out.size() < max) {

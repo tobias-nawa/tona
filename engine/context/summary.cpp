@@ -28,7 +28,7 @@ std::string lower(std::string s) {
 bool edits_file(const std::string& tool) {
     const std::string t = lower(tool);
     for (const char* k : {"edit", "write", "patch", "replace", "create", "apply"})
-        if (t.find(k) != std::string::npos) return true;
+        if (t.contains(k)) return true;
     return false;
 }
 
@@ -56,7 +56,7 @@ Trail collect_trail(const std::vector<Message>& section) {
         }
         if (m.role == "tool")
             for (auto& a : anchors(m.content, 40))
-                if (a.find(' ') != std::string::npos) add_distinct(t.errors, std::move(a), 3);
+                if (a.contains(' ')) add_distinct(t.errors, std::move(a), 3);
     }
     return t;
 }
@@ -100,7 +100,7 @@ ParsedSummary parse_summary(const std::string& output) {
     if (imp != std::string::npos) r.rating = rating_after(output, imp);
     if (e != std::string::npos) {
         r.edits = output.substr(e + 10);
-        if (r.edits.find("NONE") != std::string::npos && r.edits.find('+') == std::string::npos) r.edits.clear();
+        if (r.edits.contains("NONE") && !r.edits.contains('+')) r.edits.clear();
     }
     r.ok = r.text.size() >= 20;
     return r;

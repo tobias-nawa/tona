@@ -12,8 +12,8 @@
 
 namespace tona::context {
 
-using Message = server::Message;
-using ToolCall = server::ToolCall;
+using server::Message;
+using server::ToolCall;
 // Number of model tokens of a text; the server passes the tokenizer, tests a character estimate
 using TokenCounter = std::function<size_t(const std::string&)>;
 
