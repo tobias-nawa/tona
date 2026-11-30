@@ -127,3 +127,24 @@ automatically only on an exact slot match; a match found by search or by the mod
 stay, marked, and the agent asks. The prompt holds only current entries and never a superseded text next to the current
 value. Embedding similarity cannot separate contradiction from duplication (AUROC 0.59), so the model classifies the
 hits of the search. The links of two repositories could not be opened (404, 503); they are not cited.
+
+## Prior art for the scope graph (#111)
+
+Search of 2026-11-30; abstract or project pages opened, paper bodies mostly not read. No published system combines a
+scope node per entry, the same subject with different values per scope, supersession inside one scope, a user-driven
+move to another scope and a tree seeded from repository folders; no source describes the move after a correction.
+
+| Work | Scope | Same subject in two scopes | Note |
+|---|---|---|---|
+| Memorix, arXiv 2611.00060 | versioned path tree (rules, docs, chat, user sub-levels) | no conflict, the deeper path wins | code announced, no repository seen |
+| MemberJunction agent memory guide | lattice of user, agent, company and global levels | narrower scope wins at read time, contradictions resolved in a maintenance cycle | widening reserved to a manager role |
+| MOOSEDev, arXiv 2608.13662 (Apache-2.0, engine closed) | typed graph, records on files, types and components | not per scope | supersession queries 0.98 to 1.00 against 0.06 to 0.27 for vector top-k; a classifier proposes, a human ratifies |
+| Graphiti (Apache-2.0) | `group_id`, no hierarchy | separate groups never conflict | a correction means re-ingesting into another group |
+| Filesystem-Based Memory, arXiv 2607.26637 | directory tree organised by an agent | not stated | organisation erodes as memories accumulate: against placing nodes by the model alone |
+| Stratum 2610.36153, codebase-memory-mcp (MIT), Oracle Agent Memory 2607.13157 | repository memory, code graph, identifiers | not stated | code graphs and retrieval dimensions, no scope correction |
+
+Consequences for the design: seed the tree from the folders without a model; attach by rule first (the path of the
+files touched, a scope the user names) and let the model propose a scope only when the rules are silent; supersede only
+inside one (node, subject); the correction is an operation of its own that re-parents the entry and logs the move. No
+public benchmark tests scope conflicts, so the synthetic cases (two products with one subject, a scope correction) are
+the baseline.
