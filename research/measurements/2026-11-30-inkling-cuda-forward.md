@@ -168,3 +168,23 @@ The 512-token run was made afterwards on the same machine (quiet check ok at 16:
 Verdict: pass on both texts (upper end 0.0007 and 0.0022, limit 0.01). The wide pass is not worse than the narrow one
 on average (the mean is slightly negative on both); single tokens change by 0.04 nats on average, the spread of a
 rounding change in this model.
+
+## Run 4: prefill levers (plan, written before any build or run)
+
+Aim: close part of the gap to llama.cpp's prefill (976 against 1912 tok/s at 512 tokens, profile in run 3). Each lever
+is built on its own, measured AB/BA against the commit before it (3 rounds each, `tona-ik-dump --prefill 512`, GPU 0,
+quiet check before and after), and kept only with a measured gain; a lever that gains less than expected is analysed
+(where the time went, what the next step on it is) before it is dropped.
+
+| # | Lever | Why (measured) | Expectation | Check after |
+|---|---|---|---|---|
+| 1 | int8 tensor-core GEMM with the scales applied per 256 values instead of per 16 | the first int8 kernel scaled every 16-value half in the epilogue and was not faster than F16; int8 peak is 4x F16 (215 against 54 TOPS) | experts 256 ms to 150 ms or less, prefill 1100 to 1300 tok/s | rule 3 (wide against narrow, code and shell, 10,000 tokens each, 512 chunks) because the activations would carry one scale per token and block of 256 |
+| 2 | tensor-core attention for wide passes | 76 ms of 524 at 512 tokens, 1.3 s of 2.9 s at 2,048 | 76 ms to 25 ms at 512 tokens; the large win is at 4K and more | rule 3 |
+| 3 | larger expert tiles (BN 128, eight warps) | activation loads re-read per 64-row column tile: 0.4 of 2.7 ms per layer | 5 to 10 % of the expert time | bit-identical to the F16 kernel of run 3 on the unit test |
+| 4 | prefill chunk chosen per pass from a cost model (weights / chunk + attention(chunk, context), bounded by free VRAM, terms calibrated once at start by short timed passes) | experts per token fall with the chunk, attention grows with chunk and context (run 3: 2,048 chunk) | gain grows with the prompt: measured against fixed 512 at a short prompt, 4K, 16K and 32K | rule 3 again if a chosen size leaves 128 to 512; graphs per size or a short list of sizes (the graph exists for 512 only) |
+
+Lever 1 design: the weights stay in the format of the matvec decoders but the decoder returns the integer group scales
+and the scale of the 256 block separately, so that the int32 accumulator sums `group_scale * dot` over the groups of a
+256 block and the float scaling happens once per block and tile element. Types with offsets (Q4_K to Q6_K, IQ1_S) need
+the sum of the activations per group as a second integer term. Non-integer group scales (NVFP4, Q8_0 blocks of 32) keep
+the F16 kernel. Not started.
