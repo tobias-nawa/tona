@@ -9,6 +9,7 @@
 #include "client/screen.h"
 #include "client/term.h"
 #include "tests/client_testkit.h"
+#include "tests/client_viewkit.h"
 #include "tests/list_testkit.h"
 
 using namespace tona::client;
@@ -19,23 +20,7 @@ namespace {
 
 std::string g_data;
 
-// The text as a person sees it: every escape sequence removed
-std::string plain(const Lines& lines) {
-    static const std::regex escape("\x1b\\[[0-9;]*m");
-    std::string s;
-    for (const std::string& l : lines) s += std::regex_replace(l, escape, "") + "\n";
-    return s;
-}
-
-void dump(const char* title, const Lines& lines) {
-    if (std::getenv("TONA_DUMP_SCREENS")) std::cout << "=== " << title << " ===\n" << plain(lines) << "\n";
-}
-
-// Every line is exactly as wide as the terminal and there are as many lines as it has rows
-void expect_fits(const Lines& lines, int w, int h) {
-    EXPECT((int)lines.size() == h);
-    for (const std::string& l : lines) EXPECT(top::width(l) == w);
-}
+UiState state(const char* status) { return test_state(status, g_data); }
 
 // A text key that shows up raw means a missing translation (tr returns the key for an unknown key)
 void expect_no_raw_keys(const std::string& text) {
@@ -51,8 +36,6 @@ void expect_no_raw_keys(const std::string& text) {
         EXPECT(!prefixes.contains(w.substr(0, w.find('_') + 1)) || w == "ram_gb" || w == "vram_gb");
     }
 }
-
-UiState state(const char* status) { return test_state(status, g_data); }
 
 // Apple silicon: no graphics memory row, one shared row with the model's GPU share as Tona's; an unreadable graphics
 // memory elsewhere: no row rather than "-0.0 of -0 GB"
@@ -142,75 +125,6 @@ void test_models_page() {
     s.server = parse_status(nlohmann::json::parse(read_text(g_data + "/status-loading.json")), true, "");
     EXPECT(has(plain(render(s)), "Ornith is loading, 80 %") && has(plain(render(s)), "Esc cancels, Coder stays"));
     dump("models", lines);
-}
-
-// 50 models: a card per synthetic model, every third one installed
-UiState many_models() {
-    UiState s = state("status-decode.json");
-    s.tab = Tab::Models, s.filter.fits_only = false;
-    const tona::install::list::ListInput in = synthetic_models(50);
-    s.offer.tasks.clear(), s.offer.cards.clear(), s.catalog.clear(), s.loaded_id.clear();
-    for (const auto& p : in.purposes) s.offer.tasks.push_back({p.id, p.label, false});
-    for (size_t i = 0; i < in.items.size(); i++) {
-        const auto& m = in.items[i];
-        ModelCard c = card(m.id, m.name, m.size_gb, {"Rust"});
-        c.tasks = m.purposes, c.recommended_for = m.recommended_for, c.alternative_for = m.alternative_for;
-        c.decode_tok_s = m.speed, c.speed_context = 16000, c.speed_basis = Basis::Measured,
-        c.coming = m.status != tona::install::list::Status::Offered;
-        if (c.coming) c.id.clear(), c.note = "being built in";
-        s.offer.cards.push_back(c);
-        if (!c.coming) s.catalog.push_back(info(m.id, m.id + ".gguf", i % 3 == 0));
-    }
-    s.ram_total_gb = 64, s.vram_total_gb = 16;
-    return s;
-}
-
-// 50 models at 80 x 24: the window, the scrollbar, the position, search and sort, nothing runs off the screen
-void test_models_page_many() {
-    UiState s = many_models();
-    Lines lines = render(s);
-    expect_fits(lines, 80, 24);
-    std::string t = plain(lines);
-    EXPECT(has(t, "── Recommended for you · 3") && has(t, "1 of 50") && has(t, "┃") && has(t, "sort recommended ▼"));
-    for (int i = 0; i < 30; i++) handle_key(s, {KeyCode::Down, 0});
-    lines = render(s);
-    expect_fits(lines, 80, 24);
-    EXPECT(has(plain(lines), "31 of 50"));
-    handle_key(s, {KeyCode::End, 0});
-    EXPECT(has(plain(render(s)), "50 of 50"));
-    handle_key(s, {KeyCode::Home, 0}), handle_key(s, {KeyCode::Char, '/'});
-    for (const char c : std::string("model-04")) handle_key(s, {KeyCode::Char, c});
-    t = plain(render(s));
-    EXPECT(has(t, "/ model-04▏") && !has(t, "of 50") && has(t, "type to search") && has(t, "Esc clear"));
-    handle_key(s, {KeyCode::Esc, 0});
-    EXPECT(has(plain(render(s)), " of 50") && !s.list.typing);
-    handle_key(s, {KeyCode::Char, 's'});
-    EXPECT(has(plain(render(s)), "sort size ▼"));
-    dump("models-50", render(s));
-}
-
-// 132 x 32: the detail pane beside the list; every line is exactly as wide as the terminal
-void test_models_page_wide() {
-    UiState s = many_models();
-    s.width = 132, s.height = 32;
-    const Lines lines = render(s);
-    expect_fits(lines, 132, 32);
-    const std::string t = plain(lines);
-    EXPECT(has(t, "│") && has(t, "Our pick for") && has(t, "Weaker at") && has(t, "Licence") && has(t, "1 of 50"));
-    EXPECT(!has(t, "Weaker at Rust"));  // the narrow detail lines are not drawn under the list
-    dump("models-50-wide", lines);
-}
-
-// NO_COLOR: no color sequence is left on the page, the cursor row keeps its mark
-void test_models_no_color() {
-    for (const auto& [w, h] : {std::pair{80, 24}, std::pair{132, 32}}) {
-        UiState s = many_models();
-        s.width = w, s.height = h;
-        const Lines lines = render(s);
-        const std::string coloured = frame_text(lines, true), bare = frame_text(lines, false);
-        EXPECT(has(coloured, "\x1b[3") && !has(bare, "\x1b[3") && !has(bare, "\x1b[9") && !has(bare, "\x1b[4"));
-        EXPECT(has(bare, "▌") && has(bare, "1 of 50"));
-    }
 }
 
 void test_agents_and_settings_pages() {
@@ -313,6 +227,35 @@ void test_dialogs() {
     t = plain(render(s));
     EXPECT(has(t, "Install update 0.4.0?") && has(t, "41.5 MB, signed.") && has(t, "first") && has(t, "second"));
     EXPECT(!has(t, "\x1b[2J"));  // release notes never reach the terminal with an escape character
+}
+
+// The download dialog names the licence, the link to its text and the condition before anything is fetched
+void test_download_dialog_shows_the_licence() {
+    UiState s = state("status-decode.json");
+    s.offer.cards[1].license_name = "Qwen Community License 1.0";
+    s.offer.cards[1].license_url = "https://example.org/LICENSE";
+    s.offer.cards[1].license_note =
+        "Free for your own use; a coding assistant sold as a product needs its own licence.";
+    s.tab = Tab::Models, s.modal = Modal::Confirm, s.ask = Ask::Download, s.ask_arg = s.offer.cards[1].id;
+    const Lines lines = render(s);
+    expect_fits(lines, 80, 24);
+    const std::string t = plain(lines);
+    EXPECT(has(t, "Download Ornith?") && has(t, "Licence") && has(t, "Qwen Community License 1.0"));
+    EXPECT(has(t, "https://example.org/LICENSE") && has(t, "Condition") && has(t, "needs its own licence."));
+    // a download cuts nothing: none of the lines of the other dialogs
+    EXPECT(!has(t, "are running and are cut") && !has(t, "No conversation is running."));
+}
+
+// A card without a licence line (not in the offer data) and one without a condition: the dialog shows what there is
+void test_download_dialog_without_licence_or_condition() {
+    UiState s = state("status-decode.json");
+    s.tab = Tab::Models, s.modal = Modal::Confirm, s.ask = Ask::Download, s.ask_arg = s.offer.cards[1].id;
+    std::string t = plain(render(s));
+    EXPECT(has(t, "Download Ornith?") && !has(t, "Condition") &&
+           !has(t, "https://"));  // the page behind has a "Licence" row too
+    s.offer.cards[1].license_name = "MIT", s.offer.cards[1].license_url = "https://example.org/LICENSE";
+    t = plain(render(s));
+    EXPECT(has(t, "MIT") && has(t, "https://example.org/LICENSE") && !has(t, "Condition"));
 }
 
 // The update dialog with release notes in the form CHANGELOG.md gives them (Markdown, long lines, blank lines)
@@ -426,6 +369,30 @@ void test_old_server_view() {
     EXPECT(parse_status(old, true, "").conversation_count() == 1);
 }
 
+void test_start_page_kv_pool_and_parked() {
+    nlohmann::json doc = nlohmann::json::parse(read_text(g_data + "/status-decode.json"));
+    doc["kv_pool"] = {{"vram_kv_mb", 46.1}, {"gtt_kv_mb", 274.0}, {"slots_active", 2},
+                      {"slots_cold", 2},    {"slots_parked", 1},  {"priority", "work"}};
+    doc["engine"]["active"].push_back({{"id", 99},
+                                       {"state", "parked"},
+                                       {"elapsed", 4.0},
+                                       {"prompt", 1000},
+                                       {"out_tokens", 20},
+                                       {"tok_s", 0.0},
+                                       {"origin", {{"agent", "codex"}, {"project", "tona"}, {"role", "subagent"}}}});
+    UiState s = state("status-decode.json");
+    s.server = parse_status(doc, true, "");
+    EXPECT(s.server.kv_pool.present && s.server.kv_pool.slots_active == 2 && s.server.kv_pool.slots_cold == 2 &&
+           s.server.kv_pool.slots_parked == 1 && s.server.kv_pool.priority == "work");
+    const Lines lines = render(s);
+    expect_fits(lines, 80, 24);
+    const std::string t = plain(lines);
+    expect_no_raw_keys(t);
+    EXPECT(has(t, "priority work"));
+    EXPECT(has(t, "codex") && has(t, "parked"));
+    EXPECT(has(t, "KV pool") && has(t, "46 MB VRAM · 274 MB RAM · 2 active, 2 cold, 1 parked"));
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -435,17 +402,17 @@ int main(int argc, char** argv) {
         test_server_view();
         test_server_view_states();
         test_old_server_view();
+        test_start_page_kv_pool_and_parked();
         test_feed();
         test_start_page();
         test_start_page_memory_without_vram();
         test_start_variants();
         test_models_page();
-        test_models_page_many();
-        test_models_page_wide();
-        test_models_no_color();
         test_agents_and_settings_pages();
         test_states();
         test_dialogs();
+        test_download_dialog_shows_the_licence();
+        test_download_dialog_without_licence_or_condition();
         test_update_dialog_release_notes();
         test_too_small_and_sizes();
         test_no_color();

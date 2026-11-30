@@ -236,6 +236,7 @@ UnitSpec unit_spec(const Settings& s, const Target& t) {
     u.port = s.port, u.ctx = s.ctx, u.seqs = s.seqs;
     u.ram_gb = s.ram_gb, u.vram_gb = s.vram_gb, u.prompt_cache_gb = s.prompt_cache_gb;
     u.oea = s.oea, u.role_effort = s.role_effort, u.clock_hold = s.clock_hold;
+    u.priority = s.priority;
     return u;
 }
 

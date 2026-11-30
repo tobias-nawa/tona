@@ -396,6 +396,8 @@ for f in "$results"/*.json; do
         else
             cp "$f" "$ref/$name" && echo "${name%.json}: recorded"
         fi
+    elif [[ ! -f $ref/$name ]]; then
+        echo "${name%.json}: reference missing: $ref/$name (record it, or link work/golden of the main checkout)"; status=1
     elif cmp -s "$ref/$name" "$f"; then
         echo "${name%.json}: identical"
     else

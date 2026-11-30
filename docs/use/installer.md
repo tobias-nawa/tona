@@ -183,3 +183,17 @@ settings to `work/tona.conf` (checkout) or `~/.config/tona/tona.conf` (release).
 ```sh
 cmake -S installer -B work/build/installer -G Ninja && cmake --build work/build/installer && ctest --test-dir work/build/installer
 ```
+
+## Licence and gated models
+
+The page "Ready to set up" names the licence of every model it downloads, with the link to its text, in the same
+page as the size and Enter. A licence with a condition (Qwen Community, Gemma, Llama, NVIDIA Open Model, CC-BY-NC) adds
+one plain line with the main condition. Enter is the confirmation; Tona asks no second question. `tona setup --dry-run`
+and `--json` print the same (`licences`). The control centre asks before a download (key `d`) with the same lines.
+
+After the download, the hub's LICENSE file (or the link) is stored as `TONA-LICENCE.txt` next to the model files;
+`tona licence <model>` prints it.
+
+A gated repository answers 401 or 403. Tona never accepts terms for you: open the model page, accept the terms there,
+create an access token and set `HF_TOKEN`, then start again. The token goes to the hub only, never to the servers it
+redirects to.

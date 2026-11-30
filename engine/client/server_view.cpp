@@ -32,7 +32,8 @@ void parse_requests(const json& engine, ServerView& v) {
         active.push_back(engine);
     for (const json& a : active) {
         const std::string state = jstr(a, "state");
-        if (state == "decode" || state == "prefill") v.running.push_back(parse_conversation(a, state));
+        if (state == "decode" || state == "prefill" || state == "parked")
+            v.running.push_back(parse_conversation(a, state));
     }
     v.queue = (int)jnum(engine, "queue");
     v.slots = (int)jnum(engine, "slots");
@@ -69,6 +70,18 @@ void parse_phases(const json& status, ServerView& v) {
         ph.fraction = ph.done ? 1.0 : total > 0 ? std::min(1.0, jnum(p, "done") / total) : 0;
         v.phases.push_back(ph);
     }
+}
+
+void parse_kv_pool(const json& status, ServerView& v) {
+    if (!status.contains("kv_pool") || !status["kv_pool"].is_object()) return;
+    const json& kp = status["kv_pool"];
+    v.kv_pool.present = true;
+    v.kv_pool.vram_kv_mb = jnum(kp, "vram_kv_mb");
+    v.kv_pool.gtt_kv_mb = jnum(kp, "gtt_kv_mb");
+    v.kv_pool.slots_active = (int)jnum(kp, "slots_active");
+    v.kv_pool.slots_cold = (int)jnum(kp, "slots_cold");
+    v.kv_pool.slots_parked = (int)jnum(kp, "slots_parked");
+    v.kv_pool.priority = jstr(kp, "priority");
 }
 
 }  // namespace
@@ -111,6 +124,7 @@ ServerView parse_status(const json& status, bool up, const std::string& error) {
     v.model_file = jstr(cfg, "model"), v.drafter = jstr(cfg, "drafter"), v.n_ctx = jnum(cfg, "n_ctx");
     parse_phases(status, v);
     parse_memory(status, v);
+    parse_kv_pool(status, v);
     if (status.contains("engine") && status["engine"].is_object()) parse_requests(status["engine"], v);
     if (status.contains("recent") && status["recent"].is_array())
         for (const json& r : status["recent"]) {

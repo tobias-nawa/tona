@@ -99,6 +99,8 @@ Action confirmed(UiState& s) {
             return act(ActionKind::Remove, arg);
         case Ask::StopServer:
             return act(ActionKind::StopServer);
+        case Ask::Download:
+            return act(ActionKind::Download, arg);
         case Ask::None:
             break;
     }

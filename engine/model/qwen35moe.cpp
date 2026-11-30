@@ -148,12 +148,7 @@ MoeShape Qwen35MoeModel::moe_shape() const {
 
 // YaRN rotates the keys of the attention layers by other angles: a checkpoint of one mode is wrong in the other. Off
 // adds nothing.
-void Qwen35MoeModel::fingerprint(Hasher& h) const {
-    if (const rope::YarnTable& y = rope::yarn_active(hp_.rope_base); y.factor > 1.0) {
-        h.value(y.mul);
-        h.value(y.mscale);
-    }
-}
+void Qwen35MoeModel::fingerprint(Hasher& h) const { rope::hash_yarn(h, hp_.rope_base); }
 
 std::string Qwen35MoeModel::describe() const {
     return std::format("qwen35moe: {} layers ({} gated attention) + {} MTP, d {}, {} experts (top {}), vocab {}",

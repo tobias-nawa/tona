@@ -48,7 +48,7 @@
     "verified": false,
     "commercial_use": "limited",
     "redistribution": "yes",
-    "notes": "LICENSE read: Apache-2.0-style grant with a Commercial Use limitation (Threshold = annual revenue of 10M USD or more; non-profits qualified separately); only the definitions and the grant sections were read, not the full Commercial Use section 5, so verified stays false. Verdict policy (README, 2026-11-19): this licence term does not lower tona_fit; kept here for an installer label."
+    "notes": "LICENSE read: Apache-2.0-style grant with a Commercial Use limitation (Threshold = annual revenue of 10M USD or more; non-profits qualified separately); only the definitions and the grant sections were read, not the full Commercial Use section 5, so verified stays false. Commercial use is limited or conditional; the installer shows the licence name and link."
   },
   "architecture": {
     "kind": "hybrid short-convolution plus attention LFM3 backbone as decision readout",

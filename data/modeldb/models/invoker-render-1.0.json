@@ -22,7 +22,7 @@
     "verified": false,
     "commercial_use": "no",
     "redistribution": "unknown",
-    "notes": "Card states the repository is subject to Apache-2.0 and CC BY-NC 4.0 (non-commercial) terms; the license_link points to an acknowledgements section of the GitHub repository, which could not be read (raw README of the GitHub repo returned 404 / empty). Which files fall under which license is not stated on the card, so commercial use is treated as no. Verdict policy (README, 2026-11-19): this licence term does not lower tona_fit; kept here for an installer label."
+    "notes": "Card states the repository is subject to Apache-2.0 and CC BY-NC 4.0 (non-commercial) terms; the license_link points to an acknowledgements section of the GitHub repository, which could not be read (raw README of the GitHub repo returned 404 / empty). Which files fall under which license is not stated on the card, so commercial use is treated as no. Non-commercial use only."
   },
   "architecture": {
     "kind": "causal streaming diffusion transformer (config identifier MiniMaxH3Transformer3DModel), four-step streaming generation, built on MiniMax-H3",
