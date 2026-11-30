@@ -1,11 +1,13 @@
 package index
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/tobias-nawa/tona/app/internal/chats"
 )
@@ -89,11 +91,13 @@ func TestUpdateReplacesText(t *testing.T) {
 	if n, _ := r.ix.Count(); n != 1 {
 		t.Errorf("the edit left %d chunks", n)
 	}
-	if err := r.sync.Sync(); err != nil { // the timer pass purges
-		t.Fatal(err)
-	}
-	if left := r.leftovers("xqzvjk"); len(left) > 0 {
-		t.Errorf("replaced text stays in the files after the timer pass: %v", left)
+	// the background purge that every save starts: the old text is out of all files within the purge time
+	deadline := time.Now().Add(5 * time.Second)
+	for len(r.leftovers("xqzvjk")) > 0 {
+		if time.Now().After(deadline) {
+			t.Fatalf("replaced text stays in the files: %v", r.leftovers("xqzvjk"))
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
 
@@ -256,5 +260,42 @@ func TestLongestKeepsOrder(t *testing.T) {
 	got := longest(terms, 3)
 	if len(got) != 3 || got[0].text != "bbbbbb" || got[1].text != "dddd" || got[2].text != "eeeeeee" {
 		t.Errorf("%v", got)
+	}
+}
+
+func TestPurgesAreCoalesced(t *testing.T) {
+	r := newRig(t)
+	r.note("Plan", "version zero\n")
+	for i := 1; i <= 20; i++ {
+		pg, _ := r.notes.Page("Plan")
+		if _, err := r.notes.Save("Plan", fmt.Sprintf("version qwvbn%d\n", i), pg.Rev); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.sync.Search("version", Options{}); err != nil { // each search syncs the save
+			t.Fatal(err)
+		}
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for r.ix.Dirty() || r.ix.purgeRunning() {
+		if time.Now().After(deadline) {
+			t.Fatal("the purge never finished")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if left := r.leftovers("qwvbn1", "qwvbn19"); len(left) > 0 {
+		t.Errorf("old versions stay in the files: %v", left)
+	}
+}
+
+func TestSnippetDoesNotRepeatTheHeading(t *testing.T) {
+	r := newRig(t)
+	r.note("Keller", "# Keller\n\nKeller pays through the bank.\n")
+	h := r.search("keller")
+	if len(h) != 1 || strings.HasPrefix(h[0].Snippet, "Keller Keller") || !strings.HasPrefix(h[0].Snippet, "Keller pays") {
+		t.Errorf("snippet %q", h[0].Snippet)
+	}
+	r.note("Only", "# Only heading\n")
+	if h := r.search("heading"); len(h) != 1 || h[0].Snippet != "Only heading" {
+		t.Errorf("a body that is only the heading stays: %+v", h)
 	}
 }

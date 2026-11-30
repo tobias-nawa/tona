@@ -3,6 +3,7 @@ package index
 import (
 	"context"
 	"fmt"
+	"log"
 	"strings"
 )
 
@@ -40,9 +41,36 @@ func (ix *Index) Replace(d Doc) error {
 		return err
 	}
 	// The old text of an edit is gone from the tables and zeroed in the pages (secure_delete); the segments of the
-	// FTS tables are merged in the next purge, which the sync runs after its pass.
+	// FTS tables are merged by a purge that runs at once in the background, so a search never waits for it.
 	ix.dirty = true
+	ix.kickPurgeLocked()
 	return nil
+}
+
+// kickPurgeLocked starts the background purge unless one is queued already (one at a time; an edit that arrives during a
+// purge makes it run once more). The caller holds ix.mu.
+func (ix *Index) kickPurgeLocked() {
+	if ix.purging {
+		return
+	}
+	ix.purging = true
+	ix.wg.Add(1)
+	go func() {
+		defer ix.wg.Done()
+		for {
+			ix.mu.Lock()
+			if !ix.dirty {
+				ix.purging = false
+				ix.mu.Unlock()
+				return
+			}
+			if err := ix.purgeLocked(); err != nil {
+				log.Printf("search index: %v", err)
+				ix.dirty = false // the next edit tries again
+			}
+			ix.mu.Unlock()
+		}
+	}()
 }
 
 // Remove deletes sources and purges at once: the text must not stay in the file.
@@ -130,3 +158,10 @@ func (ix *Index) Count() (int, error) {
 }
 
 func placeholders(n int) string { return strings.TrimSuffix(strings.Repeat("?,", n), ",") }
+
+// purgeRunning tells whether a background purge is queued or running, for tests.
+func (ix *Index) purgeRunning() bool {
+	ix.mu.Lock()
+	defer ix.mu.Unlock()
+	return ix.purging
+}

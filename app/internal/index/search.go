@@ -12,13 +12,13 @@ import (
 const (
 	rrfK       = 60  // as in bench/retrieval
 	candidates = 100 // per arm before the fusion
-	// enough: when the AND list of an arm has this many chunks, the OR list is skipped. It would only append chunks
-	// that miss a word, and ranking the whole OR match set costs most of the query (research/measurements/
-	// 2026-11-30-search-lexical-latency.md).
-	enough = 20
+)
+
+// The shortcut below is a variable so that the yardstick test can switch them off and measure its cost in ranking.
+var (
 	// maxTriTerms: a pasted sentence has words in every chunk; ranking the match set of fifteen of them took 80 to 120 ms. The
 	// longest words are the rarest, so the trigram arm keeps those.
-	maxTriTerms = 6
+	maxTriTerms = 10
 )
 
 // Arm is a list of chunk ids, best first, for a query. The two lexical arms are built in; the semantic arm of the
@@ -131,7 +131,7 @@ func (ix *Index) fuse(lists [][]int64, terms []term, opt Options) ([]Hit, error)
 			return nil, err
 		}
 		h.Score = score[id]
-		h.Snippet = snippet(body, terms)
+		h.Snippet = snippet(body, h.Loc, terms)
 		byID[id] = h
 	}
 	if err := rows.Err(); err != nil {
@@ -162,7 +162,7 @@ func (ix *Index) triArm(terms []term, kinds []string) ([]int64, error) {
 	}
 	long = longest(long, maxTriTerms)
 	and, err := ix.fts("tri", join(long, "AND", func(t term) string { return quote(t.text) }), short, kinds)
-	if err != nil || len(long) == 1 || len(and) >= enough {
+	if err != nil || len(long) == 1 {
 		return and, err
 	}
 	or, err := ix.fts("tri", join(long, "OR", func(t term) string { return quote(t.text) }), short, kinds)
@@ -179,7 +179,7 @@ func (ix *Index) porArm(terms []term, kinds []string) ([]int64, error) {
 		}
 	}
 	and, err := ix.fts("por", strings.Join(parts, " AND "), nil, kinds)
-	if err != nil || len(terms) == 1 || len(and) >= enough {
+	if err != nil || len(terms) == 1 {
 		return and, err
 	}
 	or, err := ix.fts("por", strings.Join(parts, " OR "), nil, kinds)
@@ -254,8 +254,8 @@ func (ix *Index) ids(q string, args []any) ([]int64, error) {
 }
 
 // snippet shows about snippetRunes runes of body around the first term it contains, on one line.
-func snippet(body string, terms []term) string {
-	r := []rune(headingMark.ReplaceAllString(body, ""))
+func snippet(body, loc string, terms []term) string {
+	r := []rune(headingMark.ReplaceAllString(dropHeading(body, loc), ""))
 	low := make([]rune, len(r))
 	for i, c := range r {
 		low[i] = unicode.ToLower(c)
@@ -318,4 +318,14 @@ func longest(terms []term, n int) []term {
 		}
 	}
 	return out
+}
+
+// dropHeading removes a first line that is the heading the hit already names, so the hit does not say it twice
+// ("Keller" as the title and "Keller" again at the start of the text). A body that is only the heading stays.
+func dropHeading(body, loc string) string {
+	first, rest, ok := strings.Cut(body, "\n")
+	if h, isHeading := heading(first); ok && isHeading && h == loc && strings.TrimSpace(rest) != "" {
+		return rest
+	}
+	return body
 }

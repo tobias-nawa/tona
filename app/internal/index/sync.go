@@ -76,7 +76,7 @@ func (s *Syncer) Search(query string, opt Options) ([]Hit, error) {
 		}
 	}
 	if s.stale() {
-		if err := s.sync(false); err != nil {
+		if err := s.Sync(); err != nil {
 			return nil, err
 		}
 	}
@@ -89,10 +89,8 @@ func (s *Syncer) stale() bool {
 	return s.Notes.Gen() != s.noteGen || (s.Chats != nil && s.Chats.Gen() != s.chatGen)
 }
 
-// Sync makes the index equal to the stores and purges (the timer pass). A search starts the same pass without the purge.
-func (s *Syncer) Sync() error { return s.sync(true) }
-
-func (s *Syncer) sync(idle bool) error {
+// Sync makes the index equal to the stores. Purging of replaced text runs in the background (Index.Replace).
+func (s *Syncer) Sync() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// the generation is read before the stores are, so a change during the pass makes the next search run another
@@ -105,11 +103,6 @@ func (s *Syncer) sync(idle bool) error {
 	err := s.syncNotes()
 	if s.Chats != nil {
 		err = errors.Join(err, s.syncChats())
-	}
-	// The merge of the FTS segments (a few hundred milliseconds) waits for the timer pass: a search after a save does
-	// not pay it. A delete purges at once (Index.Remove); the old text of an edit is not findable meanwhile.
-	if idle && s.Index.Dirty() {
-		err = errors.Join(err, s.Index.Purge())
 	}
 	if err == nil {
 		s.noteGen, s.chatGen = ng, cg

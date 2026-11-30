@@ -77,3 +77,63 @@ Reading, against the plan:
   (every 30 s) and the close purge the edits. A delete still purges at once (346 ms), as the study asks.
 - Not measured here: HTTP and JSON (they add under 1 ms locally), the first sync of a large notes folder (indexing 10,000 chunks took
   3.6 s), and the semantic arm (next stage).
+
+## Plan 2 (written before the run): what the two latency shortcuts cost in ranking
+
+**Question and decision.** The first run kept the p95 of the `heading` class under 100 ms with two shortcuts in `search.go`: an arm skips its OR
+list when its AND list already has 20 chunks, and the trigram arm keeps only the six longest words of a query. Both change the ranking.
+Decision rule (set before the run): a shortcut stays if the 95 % bootstrap interval of the paired MRR@10 difference to the run without it
+contains zero in every class (the interval is the spread of the class), or its mean difference is above -0.005; otherwise it is dropped or
+its limit raised.
+
+**Scope.** `app/internal/index` `TestYardstick`: the yardstick of `bench/retrieval` at commit `3bbd2a90` (`rcorpus.load_corpus`: 2,709 text files; queries
+from `make_queries.py --rev 3bbd2a90`, plus `data/paraphrase-queries.jsonl`; dev split only: 652 symbol-doc, 647 heading, 617 symbol-name, 14 commit,
+and the three paraphrase classes). Each file is one source, chunked by `NoteChunks` (heading blocks or windows of 1,500 characters; the chunking of
+the Python arms was 256 pieces, so absolute numbers differ from the table of research/73; only the differences between variants count). Variants:
+`none` (both shortcuts off), `skip-or-at-20`, `six-longest`, `both` (the product setting). File-level MRR@10 and hit@10 from `Index.Search` with
+`Limit: 10`; paired bootstrap (1,000 resamples, fixed seed) of the difference to `none` per class; latency p50 and p95 over 3 rounds per variant.
+Rankings are deterministic, so the quality numbers come from round 1. One CPU thread; about 10 minutes. No GPU.
+
+**Expectation.** The shortcuts only drop low-ranked chunks, so MRR@10 differences within 0.01 (within the interval of zero) in the quoting classes; the
+paraphrase classes (more words per query, fewer exact matches) are where a lost OR list could show: up to -0.02. Latency: `none` has the heading-like
+classes at p95 above 80 ms on this larger corpus (30,000 chunks), `both` below 60 ms.
+
+**Active tooling.** None. Conditions: as above; the machine is shared with other work (load 10 to 14).
+
+### Plan 3 (written after the first yardstick run, before the second)
+
+The first run (results below) showed: `skip-or-at-20` changes no ranking and no measurable time, so it is removed from the code; `six-longest` costs
+`behaviour` -0.0136 MRR@10 with an interval that excludes zero, which fails the rule of Plan 2. Second run: `none`, 8, 10 and 6 longest words, 1 timing round each
+(the first run's three rounds agreed), same corpus, queries, split and bootstrap. Expectation: the cost of the cap shrinks with its size (8: about
+-0.006, 10: about -0.003); time grows with it. Rule: the largest cap whose `behaviour` interval contains zero or whose mean is above -0.005, if its
+p95 for the yardstick's long queries is better than `none`; else no cap.
+
+## Results 2: ranking cost of the shortcuts (yardstick, 2026-11-30, same disturbed machine)
+
+Corpus 2,709 files, 17,995 chunks (chunks of 1,500 characters, heading blocks for Markdown: fewer and larger than the 256-piece chunks of the Python
+arms, so the absolute MRR differs from research/73; here symbol-name 0.712, heading 0.922, symbol-doc 0.835, behaviour 0.092). Dev split, file-level
+MRR@10, difference to the run without any cap with the 95 % bootstrap interval of the paired difference. Two runs of the test (run 1: variants `none`,
+`skip-or-at-20`, `six-longest`, `both` with 3 timing rounds; run 2: `none`, 6, 8, 10 longest words with 1 round); the rankings of the two runs agree.
+
+| shortcut | behaviour | heading-para | symbol-doc-para | heading | symbol-doc | symbol-name, commit |
+|---|---|---|---|---|---|---|
+| skip the OR list at 20 AND chunks | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 |
+| 6 longest words | -0.0136 [-0.0246, -0.0033] | -0.0100 [-0.0343, +0.0155] | -0.0056 [-0.0190, +0.0066] | -0.0023 [-0.0062, +0.0008] | -0.0009 | 0 |
+| 8 longest words | -0.0029 [-0.0100, +0.0043] | +0.0037 [-0.0143, +0.0248] | -0.0006 [-0.0108, +0.0094] | -0.0008 [-0.0023, 0.0000] | 0 | 0 |
+| 10 longest words | -0.0010 [-0.0022, 0.0000] | -0.0044 [-0.0133, +0.0007] | -0.0002 [-0.0037, +0.0039] | 0 | 0 | 0 |
+
+Time on these queries, which are long (sentences of 10 to 30 words, not what is typed): p95 in ms without a cap / 10 / 8 / 6 longest words: behaviour
+163 / 149 / 134 / 117, heading 169 / 150 / 145 / 124, symbol-doc 223 / 201 / 193 / 170, heading-para 173 / 151 / 139 / 138. symbol-name (one word): p95 4 to 7 ms.
+Short queries are not touched by the cap (it only acts above its number of words).
+
+Reading, against the rule of Plan 2 and Plan 3:
+
+- `skip-or-at-20` changes no ranking and gave no measurable time: removed from the code.
+- 6 longest words fails the rule (behaviour -0.0136, interval excludes zero). 8 passes in every class; 10 passes by the mean rule (-0.001) and costs
+  nothing measurable in the quoting classes. **The product keeps 10** (the largest that passes, as Plan 3 says); its time gain on long queries is about 10 %.
+- **Finding:** the sentence-length queries of the yardstick exceed the 100 ms budget (p95 150 to 200 ms at 18,000 chunks on this machine, which was loaded),
+  with or without a cap; the cap shrinks, but does not remove, the cost. Cause: every quoted word is a phrase of trigrams on a `detail=full` table, and the
+  OR list of that many words ranks nearly every chunk. The budget holds for the queries as typed (first section: p95 up to 62 ms at 10,000 chunks, measured with a 6-word cap).
+  Options, not built: a pasted query over about 8 words runs the porter arm only; or the trigram arm runs on the rarest words found by `fts5vocab`.
+- The first section's numbers were taken with the 6-word cap and with the skip rule; the typed classes (at most 3 words) are not touched by either, so they stand.
+  They are still the numbers of the disturbed machine; a re-run when `quiet_check.py` says ok is due and will replace them.

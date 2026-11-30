@@ -73,6 +73,8 @@ type Index struct {
 	path     string
 	mu       sync.Mutex // one writer at a time; readers run beside it (WAL)
 	dirty    bool       // text was replaced since the last purge
+	purging  bool       // a background purge is running or queued
+	wg       sync.WaitGroup
 	semantic []Arm
 }
 
@@ -117,11 +119,15 @@ func openFile(path string) (*Index, error) {
 		return nil, fmt.Errorf("index: %w", err)
 	}
 	db.SetMaxOpenConns(4)
-	ix := &Index{db: db, path: path}
+	// dirty from the start: a purge may have been pending when the app died, and one purge at start costs little
+	ix := &Index{db: db, path: path, dirty: true}
 	if err := ix.prepare(); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
+	ix.mu.Lock()
+	ix.kickPurgeLocked()
+	ix.mu.Unlock()
 	return ix, nil
 }
 
@@ -149,6 +155,7 @@ func (ix *Index) prepare() error {
 
 // Close purges what is pending and closes the file; the write-ahead log is gone after it.
 func (ix *Index) Close() error {
+	ix.wg.Wait()
 	ix.mu.Lock()
 	defer ix.mu.Unlock()
 	var perr error

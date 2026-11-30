@@ -32,10 +32,10 @@ One index for notes and chats: `<data-dir>/index.db` (SQLite, mode 0600, `secure
 | Matching | two FTS5 tables over the same chunks: trigram (any part of a word, identifiers, `"quoted phrases"`) and porter (word forms, the last word also as a prefix); words under 3 letters are matched in the text; the two lists are fused by reciprocal rank (k = 60); a page or chat shows once, with its best chunk |
 | Chunks | notes by heading, chats by message, at most 1500 characters; a page without text is found by its name |
 | Kept current | after every change through the app, at start, and every 30 seconds for changes made outside it; a page or chat deleted while the app was stopped is removed at start |
-| Delete | removes the text at once and purges the index (merge, truncate the log): the text is in no file of the index afterwards; an edit leaves its old text in the files until the next 30-second pass, not findable meanwhile |
+| Delete | removes the text at once and purges the index (merge, truncate the log): the text is in no file of the index afterwards; an edit starts the same purge in the background (one at a time, a search never waits for it), so its old text is out of the files within the purge time, about 0.3 s at 10,000 chunks; one purge also runs at start, in case the app died with one pending |
 | Rebuilt | the file is derived: it is built again when missing, damaged or of another schema version |
 | Chat about the notes | `search_notes` is served from the same index |
-| Speed | p95 under 65 ms on 10,000 chunks ([measurement](../research/measurements/2026-11-30-search-lexical-latency.md)) |
+| Speed | queries as typed: p95 under 65 ms on 10,000 chunks, measured on a busy machine; sentence-length queries are slower and exceed 100 ms at 18,000 chunks ([measurement](../research/measurements/2026-11-30-search-lexical-latency.md)) |
 
 ## Notes
 

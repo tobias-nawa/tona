@@ -325,6 +325,7 @@ dialog.wide .plainlist { max-height: 55vh; overflow-y: auto; margin-bottom: 16px
     padding: 18px 16px max(18px, env(safe-area-inset-bottom));
   }
   dialog::backdrop { background: rgb(15 59 62 / 0.35); }
+  dialog.search { width: calc(100vw - 32px); max-width: calc(100vw - 32px); margin: 16px auto auto; border-radius: 16px; padding: 14px; }
   dialog .btns { flex-direction: column-reverse; }
   dialog .btns button { width: 100%; padding: 12px; }
 }
