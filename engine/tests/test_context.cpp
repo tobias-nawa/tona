@@ -319,6 +319,24 @@ void test_selection() {
     EXPECT(select_by_value(ranked, c, 50, w).empty());
 }
 
+// Edge cases: nothing to compact, session eviction, a rating out of range, identical input gives an identical head
+void test_edges() {
+    SessionStore st(2, 1000000);
+    const std::vector<Message> only_system{msg("system", "You are an agent.")};
+    EXPECT(!step(st, only_system, 100).rewritten);
+    for (int i = 0; i < 3; i++) {
+        std::vector<Message> h{msg("system", "agent " + std::to_string(i))};
+        turn(h, i, 1, 100);
+        step(st, h, 100000);
+    }
+    EXPECT(st.sessions() == 2);  // the least recently seen session went
+    EXPECT(parse_summary("SUMMARY\nA long enough summary text here.\nIMPORTANCE: 9\n").rating == 0);
+    EXPECT(parse_summary("SUMMARY\nA long enough summary text here.\nIMPORTANCE: 4\n").rating == 4);
+    SessionStore a(4, 1000000), b(4, 1000000);
+    const std::vector<Message> h = history(10);
+    EXPECT(step(a, h, 2000).msgs[1].content == step(b, h, 2000).msgs[1].content);
+}
+
 }  // namespace
 
 int main() {
@@ -336,5 +354,6 @@ int main() {
         test_archive_recall();
         test_features();
         test_selection();
+        test_edges();
     });
 }
