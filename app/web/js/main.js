@@ -2,14 +2,19 @@
 import { api } from "./api.js";
 import { ChatView } from "./chat.js";
 import { ChatList } from "./list.js";
+import { EngineControl } from "./engine.js";
 import { Notes } from "./notes.js";
 
 const $ = (id) => document.getElementById(id);
-const ENGINE_POLL_MS = 15000;
 
 let current = null; // id of the open chat, or null for a new one
 const list = new ChatList(open);
 const notes = new Notes(screen);
+const engine = new EngineControl(() => {
+  if (view.noticeKind === "engine") {
+    view.notice("");
+  }
+});
 const view = new ChatView({
   ensureChat,
   updated: (meta) => {
@@ -78,31 +83,8 @@ function newChat() {
   $("input").focus();
 }
 
-async function checkEngine() {
-  try {
-    const { url, status } = await api.engine();
-    $("engine-url").textContent = url;
-    $("engine-state").textContent = engineState(status);
-    if (!status.running) {
-      view.notice("The Tona engine is not running. Start it with: tona start", "engine");
-    } else if (status.loading) {
-      view.notice("The engine is loading its model.", "engine");
-    } else if (view.noticeKind === "engine") {
-      view.notice("");
-    }
-  } catch (err) {
-    $("engine-state").textContent = err.message;
-  }
-}
-
-function engineState(s) {
-  if (!s.running) {
-    return "not running";
-  }
-  if (s.loading) {
-    return "loading the model";
-  }
-  return s.error || (s.n_ctx ? `ready, context ${s.n_ctx} tokens` : "ready");
+function checkEngine() {
+  return engine.refresh();
 }
 
 function tabs() {
@@ -208,11 +190,6 @@ async function start() {
   list.set(chats);
   newChat();
   checkEngine();
-  setInterval(() => {
-    if (document.visibilityState === "visible") {
-      checkEngine();
-    }
-  }, ENGINE_POLL_MS);
 }
 
 start();
