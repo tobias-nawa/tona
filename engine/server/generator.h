@@ -84,7 +84,8 @@ struct Stream {
     // Measured price of a verify pass of this request against the table (EMA of measured / table per width run; the
     // widths not run yet use the mean ratio): draft.cpp mpass_price()
     double pr_ratio[9] = {1, 1, 1, 1, 1, 1, 1, 1, 1}, pr_mean = 1;
-    bool pr_seen[9] = {};
+    int pr_n[9] = {};
+    bool pr_first[9] = {};
     int64_t passes = 0, gen_tokens = 0, sfx_passes = 0, sfx_tokens = 0;
     int prev_n = 3;  // block size and accepted + 1 in the last pass: expectation for the other conversations
     double prev_e = 2.5;
