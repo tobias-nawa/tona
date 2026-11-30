@@ -69,16 +69,14 @@ ShareModel measure_share(CopyOne&& copy_one, CpuRun&& cpu_run, cudaStream_t st) 
     struct CpuPrices {
         double cpu1 = 0, cpu4 = 0, cpu4t = 0;
     };
-    const auto cpu_prices = [&](cpu::TeamPool::WaitMode mode) {
+    const auto cpu_prices = [&](cpu::TeamPool::WaitMode mode, double gap_us) {
         CpuPrices p;
         cpu::TeamPool::instance().force_mode(mode);
         // TONA_CUDA_CAL=median: the previous rule (median of five), for A/B runs
         const char* rule = std::getenv("TONA_CUDA_CAL");
         const bool median = rule != nullptr && std::string(rule) == "median";
-        const double gap_us = static_cast<double>(env::integer("TONA_CUDA_CAL_GAP_US", 300));
         const auto cpu_ms = [&](int n, int nb) {
-            // A gap like the one between two layers of a pass (several hundred us of GPU work), so a passive team has
-            // parked when the call starts (TONA_CUDA_CAL_GAP_US, 0: back to back, a team that has not parked)
+            // A gap like the one between two calls of a pass, so a passive team parks as it does there (gap_us)
             const auto one = [&] {
                 const auto t0 = Clock::now();
                 while (std::chrono::duration<double, std::micro>(Clock::now() - t0).count() < gap_us) {
@@ -93,10 +91,27 @@ ShareModel measure_share(CopyOne&& copy_one, CpuRun&& cpu_run, cudaStream_t st) 
         p.cpu4t = cpu_ms(4, kTokens);
         return p;
     };
-    CpuPrices parked, spun;
+    // The gap of the parked prices: TONA_CUDA_CAL_GAP_US pins it (0: back to back); otherwise the engine takes the hot
+    // or the parked prices by the layer time it measures (ShareModel::at): a team that is called again within the
+    // time it spins before it parks has not parked, which is the case of a model with layers of 0.2 ms (Bolt on the
+    // RTX 4090 VM: 3 times too high a price at a fixed gap of 300 us, #136)
+    constexpr double kPark = 300.0;
+    const double pinned = static_cast<double>(env::integer("TONA_CUDA_CAL_GAP_US", -1));
+    CpuPrices parked, spun, hot;
     std::thread([&] {
-        spun = cpu_prices(cpu::TeamPool::WaitMode::Spin);
-        parked = cpu_prices(cpu::TeamPool::WaitMode::Passive);
+        spun = cpu_prices(cpu::TeamPool::WaitMode::Spin, 0.0);
+        parked = cpu_prices(cpu::TeamPool::WaitMode::Passive, pinned >= 0.0 ? pinned : kPark);
+        if (pinned < 0.0) {
+            hot = cpu_prices(cpu::TeamPool::WaitMode::Passive, 0.0);
+            // The shortest gap after which one call takes 1.5 times the hot one: the team has parked by then
+            for (const double gap : {20.0, 40.0, 80.0, 160.0}) {
+                if (cpu_prices(cpu::TeamPool::WaitMode::Passive, gap).cpu1 > 1.5 * hot.cpu1) {
+                    m.park_us = gap;
+                    break;
+                }
+            }
+            if (m.park_us == 0.0) m.park_us = kPark;
+        }
         cpu::TeamPool::instance().force_mode(cpu::TeamPool::WaitMode::Adaptive);
     }).join();
     constexpr double kTok = 6 - 1;
@@ -107,6 +122,7 @@ ShareModel measure_share(CopyOne&& copy_one, CpuRun&& cpu_run, cudaStream_t st) 
     };
     fill(parked, m.cpu0, m.cpu_per, m.cpu_tok);
     fill(spun, m.spin_cpu0, m.spin_cpu_per, m.spin_cpu_tok);
+    if (m.park_us > 0.0) fill(hot, m.hot_cpu0, m.hot_cpu_per, m.hot_cpu_tok);
     m.has_spin = spun.cpu1 > 0;
     m.pcie_per = copy_ms / kCopies;
     const double cpu1 = parked.cpu1;
@@ -121,6 +137,10 @@ inline void log_share(const char* engine, const ShareModel& m) {
                  "expert (1 token, n = 1: keep %d of 1, 4: %d, 8: %d; 6 tokens: %d, %d, %d)\n",
                  engine, m.cpu0, m.cpu_per, m.cpu_tok, m.pcie_per, m.keep_for(1), m.keep_for(4), m.keep_for(8),
                  m.keep_for(1, 6), m.keep_for(4, 6), m.keep_for(8, 6));
+    if (m.park_us > 0.0)
+        std::fprintf(stderr,
+                     "cuda %s: a passive team parks after %.0f us; calls closer than that cost %.3f + %.3f ms\n",
+                     engine, m.park_us, m.hot_cpu0, m.hot_cpu_per);
     if (!m.has_spin) return;
     const ShareModel s = m.at(true);
     std::fprintf(

@@ -54,7 +54,9 @@ public:
     Lookahead& lookahead() { return la_; }
     cudaEvent_t route_event() const { return ev_route_; }
     // The calibrated prices at the load of the CPU measured while running
-    ShareModel live_share() const { return share_.at(pool_spinning()).scaled(price_.scale()); }
+    // The calibrated prices of the wait mode of the pool, hot ones where the layers are shorter than the team parks
+    ShareModel base_share() const { return share_.at(pool_spinning(), 1000.0 * pf_gate_.recent_layer_ms()); }
+    ShareModel live_share() const { return base_share().scaled(price_.scale()); }
     // Whether the lookahead runs for the next layer of a pass of nb tokens: for the statistics, or while the prefetch
     // is on and the rule (prefetch_gate.h) does not pause it
     bool lookahead_wanted(int nb) const {

@@ -48,6 +48,8 @@ public:
 
     // TONA_CUDA_PREFETCH_GATE=0: the prefetch always runs (for the A/B runs of the rule)
     void disable() { disabled_ = true; }
+    // The layer time of the last pass width (0: none measured yet)
+    double recent_layer_ms() const { return layer_ms(last_nb_); }
     double layer_ms(int nb) const { return nb >= 1 && nb < kWidths ? layer_ms_[nb] : 0.0; }
 
 private:

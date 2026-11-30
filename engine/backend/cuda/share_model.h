@@ -25,6 +25,9 @@ struct ShareModel {
     // The same prices while the CPU team spins between the calls (cpu::TeamPool::spinning()); the team changes its wait
     // mode at run time, so a decision uses the prices of the mode it runs in
     double spin_cpu0 = 0, spin_cpu_per = 0, spin_cpu_tok = 0;
+    // The prices of a passive team that has not parked (called again within park_us): the calls of a model with short
+    // layers; park_us is 0 where the parked prices are the only ones
+    double hot_cpu0 = 0, hot_cpu_per = 0, hot_cpu_tok = 0, park_us = 0;
     bool has_spin = false;
     bool valid = false;
     static constexpr double kOverlapLoss = 0.5;
@@ -41,9 +44,14 @@ struct ShareModel {
     // The CPU price of one expert in a pass of nb tokens (0 when not calibrated)
     double cpu_one(int nb) const { return valid ? cpu0 + cpu_per + cpu_tok * (nb - 1) : 0.0; }
 
-    ShareModel at(bool spinning) const {
+    // layer_us: the time between two CPU calls as the engine measures it (0: not known yet)
+    ShareModel at(bool spinning, double layer_us = 0.0) const {
         ShareModel m = *this;
-        if (spinning && has_spin) {
+        if (!spinning && park_us > 0.0 && layer_us > 0.0 && layer_us < park_us) {
+            m.cpu0 = hot_cpu0;
+            m.cpu_per = hot_cpu_per;
+            m.cpu_tok = hot_cpu_tok;
+        } else if (spinning && has_spin) {
             m.cpu0 = spin_cpu0;
             m.cpu_per = spin_cpu_per;
             m.cpu_tok = spin_cpu_tok;

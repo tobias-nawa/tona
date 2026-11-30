@@ -400,6 +400,21 @@ void test_prefetch_gate() {
 
 // The CPU price at run time: a load that arrives after the calibration moves the scale (and the split with it), a
 // single stall does not, the CPU is probed while the scale is high, and the idle price comes back
+// The prices follow the layer time: a team called again within the time it takes to park has not parked
+void test_hot_prices() {
+    ShareModel m;
+    m.cpu0 = 0.2, m.cpu_per = 0.05, m.pcie_per = 0.1, m.valid = true;
+    m.hot_cpu0 = 0.03, m.hot_cpu_per = 0.01, m.park_us = 160;
+    EXPECT(m.at(false, 0.0).cpu0 == 0.2);    // layer time not measured yet: the parked prices
+    EXPECT(m.at(false, 400.0).cpu0 == 0.2);  // longer than the team spins: parked
+    EXPECT(m.at(false, 120.0).cpu0 == 0.03);
+    EXPECT(m.at(false, 120.0).cheap_cpu_call());
+    EXPECT(!m.at(false, 400.0).cheap_cpu_call());
+    ShareModel none = m;
+    none.park_us = 0;  // calibration pinned or no hot set
+    EXPECT(none.at(false, 120.0).cpu0 == 0.2);
+}
+
 void test_price_tracker() {
     ShareModel m;
     m.cpu0 = 0.096, m.cpu_per = 0.022, m.pcie_per = 0.1, m.valid = true;
@@ -444,6 +459,7 @@ int main() {
         test_default_reserve();
         test_share_model();
         test_prefetch_gate();
+        test_hot_prices();
         test_price_tracker();
         test_calibration_timing();
         test_resident_and_offload_plan();
