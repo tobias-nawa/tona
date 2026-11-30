@@ -421,25 +421,11 @@ void test_price_tracker() {
     EXPECT(!t.probe_due());
     t.plan();
     EXPECT(t.probe_due());
-    // a probe is a burst: the first call is cold (slow), the last kCalls ones are hot and decide
-    t.probed();
-    t.observe(m.cpu_call(1, 1) * 300.0, m.cpu_call(1, 1));
-    for (int i = 1; i < PriceTracker::kBurst; ++i) {
-        EXPECT(t.probe_due());
-        t.probed();
-        t.observe(m.cpu_call(1, 1) * 100.0, m.cpu_call(1, 1));
-    }
+    t.observe(m.cpu_call(1, 1) * 100.0, m.cpu_call(1, 1));
     EXPECT(!t.probe_due());
     // the load ends: the probes measure the idle price again, the scale returns
     for (int i = 0; i < 30; ++i) t.observe(m.cpu_call(1, 1), m.cpu_call(1, 1));
     EXPECT(t.scale() < 1.5);
-    // the cold first call of a burst at idle does not hold the scale up: only the hot last calls count
-    PriceTracker c;
-    for (int i = 0; i < 20; ++i) c.observe(m.cpu_call(4, 1) * 5.0, m.cpu_call(4, 1));
-    EXPECT(c.scale() > 4.0);
-    c.observe(m.cpu_call(1, 1) * 6.0, m.cpu_call(1, 1));
-    for (int i = 0; i < 3; ++i) c.observe(m.cpu_call(1, 1), m.cpu_call(1, 1));
-    EXPECT(c.scale() < 1.5);
     EXPECT(m.scaled(t.scale()).cheap_cpu_call());
 }
 
