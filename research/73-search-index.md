@@ -280,6 +280,28 @@ Only 41 commits exist on main (the history starts at one root commit), so class 
 the most realistic class. Classes (b) to (d) give thousands of queries. Symbol and heading queries are synthetic; their value is
 the paired difference between arms, not the absolute level.
 
+## Measured so far (CPU-only arms, 2026-11-30)
+
+First recorded run of the yardstick ([plan and results](measurements/2026-11-30-retrieval-yardstick.md)): 1,930 dev queries
+over this repository, 26,341 chunks, 5 rounds, rankings identical in every round; the machine was found disturbed afterwards (timings
+agree within 4 %). hit@10 per class (n): heading (647) / symbol-doc (652) / symbol-name (617) / commit (14, descriptive).
+
+| Arm | heading | symbol-doc | symbol-name | commit | p95 ms | index |
+|---|---|---|---|---|---|---|
+| grep (all words) | 0.825 | 0.963 | 0.925 | 0.643 | up to 18 | none |
+| grep-rare (3 rarest words) | 0.816 | 0.954 | 0.925 | 0.786 | under 1 | none |
+| own BM25 | **0.971** | **1.000** | **0.935** | 0.929 | up to 38 | memory |
+| FTS5 trigram, OR | 0.946 | 0.997 | 0.925 | 0.929 | up to 30 | 62 MB (3.2 x text) |
+| FTS5 trigram, AND | 0.952 | 0.989 | 0.925 | 0.071 | up to 6 | same |
+| FTS5 unicode61 + porter | 0.932 | 0.997 | 0.898 | 0.929 | up to 19 | 12.6 MB (0.65 x text) |
+
+Readings: FTS5 trigram is within 0.03 of own BM25 on every class (heading -0.025 [-0.039, -0.012], symbol-name -0.010) and under the
+100 ms budget, so **FTS5 trigram is the lexical store** and own BM25 stays a reference. unicode61 is 0.04 behind on heading and
+symbol-name. grep trails by 0.15 on heading queries (phrases of several words) and is on par on identifiers (symbol-name -0.010):
+the case for vectors rests on questions in words, not on names. Heading, symbol-doc and symbol-name quote their answer; their level
+is high by construction, only the differences count. The purge probe was repeated inside the job with the same result as in section 3.
+Not yet measured: every dense arm, hybrid, rerank, late interaction, the held-out split, and latency on a quiet machine.
+
 ## Open checks (nothing was run)
 
 1. CORE-Bench model tables ([arXiv 2606.11864](https://arxiv.org/abs/2606.11864) v3): which embedders and rerankers lead on
