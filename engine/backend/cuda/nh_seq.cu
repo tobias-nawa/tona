@@ -7,6 +7,7 @@
 #include "backend/cuda/miss_promote.h"
 #include "backend/cuda/nh_seq.h"
 #include "backend/cuda/offload_split.h"
+#include "backend/cuda/route_trace.h"
 #include "backend/env.h"
 
 namespace tona::cuda {
@@ -279,6 +280,7 @@ void NhOffloadEngine::plan_layer(int moe_idx, int nb, LayerWorkPlan& plan, cudaS
     int* g_slots = tmap + work_cap_;
     int* g_xidx = tmap + 2 * work_cap_;
     LruCache& cache = caches_[moe_idx];
+    trace_route(static_cast<uint32_t>(moe_idx), nb, nu, ids, cache);
 
     std::fill(pinned_mask_.begin(), pinned_mask_.begin() + ne, 0);
     std::fill(miss_pos_.begin(), miss_pos_.begin() + ne, -1);

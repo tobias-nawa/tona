@@ -5,6 +5,7 @@
 #include "backend/cuda/miss_promote.h"
 #include "backend/cuda/offload.h"
 #include "backend/cuda/offload_split.h"
+#include "backend/cuda/route_trace.h"
 #include "backend/env.h"
 
 namespace tona::cuda {
@@ -112,6 +113,7 @@ void OffloadEngine::plan_layer(uint32_t l, int nb, LayerWorkPlan& plan, cudaStre
     int* g_slots = tmap + work_cap_;
     int* g_xidx = tmap + 2 * work_cap_;
     LruCache& cache = caches_[l];
+    trace_route(l, nb, nu, ids, cache);
 
     std::fill(pinned_mask_.begin(), pinned_mask_.end(), 0);
     plan.n_gpu_work = 0;

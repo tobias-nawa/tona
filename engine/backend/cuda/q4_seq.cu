@@ -9,6 +9,7 @@
 #include "backend/cuda/miss_promote.h"
 #include "backend/cuda/offload_split.h"
 #include "backend/cuda/q4_seq.h"
+#include "backend/cuda/route_trace.h"
 #include "backend/env.h"
 #include "backend/snap_layout.h"
 #include "model/ple.h"
@@ -365,6 +366,7 @@ void Q4OffloadEngine::plan_layer(uint32_t l, int nb, LayerWorkPlan& plan, cudaSt
     int* g_slots = tmap + work_cap_;
     int* g_xidx = tmap + 2 * work_cap_;
     LruCache& cache = caches_[l];
+    trace_route(l, nb, nu, ids, cache);
 
     std::fill(pinned_mask_.begin(), pinned_mask_.end(), 0);
     std::fill(miss_pos_.begin(), miss_pos_.end(), -1);
