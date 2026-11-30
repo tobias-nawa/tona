@@ -99,6 +99,10 @@ void test_share_model() {
     calls = 0;
     const double slow = tona::cuda::robust_median([&] { return ++calls <= 40 ? 7.0 : 0.05; });
     EXPECT(slow == 7.0 && calls == 6);  // all samples slow: nothing to repeat, the median is what it is
+    // CPU calls: steal on most samples, a clean one among them is the price
+    calls = 0;
+    const double clean = tona::cuda::robust_min([&] { return (calls++ == 6) ? 0.03 : 0.3; });
+    EXPECT(clean == 0.03 && calls == 10);  // 1 thrown away + 9 kept
 }
 
 void test_resident_and_offload_plan() {

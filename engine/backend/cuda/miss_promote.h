@@ -7,6 +7,8 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
+#include <string>
 #include <vector>
 
 #include "backend/cuda/device.h"
@@ -42,8 +44,8 @@ void copy_expert_gud(const DevMoeT& dm, const HostExpsT& he, int e, int slot, cu
 }
 
 // Times the copy of `n_copy` experts (copy_one(i) enqueues one, the stream is synchronized here) and the CPU call for 1
-// and 4 experts (cpu_run(n) computes n misses of a synthetic token and returns when done). Each is robust_median of
-// five samples after one thrown away (share_model.h).
+// and 4 experts (cpu_run(n) computes n misses of a synthetic token and returns when done). The copy is robust_median of
+// five samples after one thrown away, the CPU calls are robust_min of nine (share_model.h).
 template <class CopyOne, class CpuRun>
 ShareModel measure_share(CopyOne&& copy_one, CpuRun&& cpu_run, cudaStream_t st) {
     using Clock = std::chrono::steady_clock;
@@ -60,8 +62,15 @@ ShareModel measure_share(CopyOne&& copy_one, CpuRun&& cpu_run, cudaStream_t st) 
             cuda_check(cudaStreamSynchronize(st), "share calibration copy");
         });
     });
-    const double cpu1 = robust_median([&] { return timed([&] { cpu_run(1); }); });
-    const double cpu4 = robust_median([&] { return timed([&] { cpu_run(4); }); });
+    // TONA_CUDA_CAL=median: the previous rule (median of five), for A/B runs
+    const char* rule = std::getenv("TONA_CUDA_CAL");
+    const bool median = rule != nullptr && std::string(rule) == "median";
+    const auto cpu_ms = [&](int n) {
+        const auto one = [&] { return timed([&] { cpu_run(n); }); };
+        return median ? robust_median(one) : robust_min(one);
+    };
+    const double cpu1 = cpu_ms(1);
+    const double cpu4 = cpu_ms(4);
     m.pcie_per = copy_ms / kCopies;
     m.cpu_per = std::max(0.0, (cpu4 - cpu1) / 3.0);
     m.cpu0 = std::max(0.0, cpu1 - m.cpu_per);

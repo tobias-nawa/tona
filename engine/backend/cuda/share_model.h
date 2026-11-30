@@ -59,6 +59,18 @@ double robust_median(Sample&& sample, int k = 5, int retries = 4, double factor 
     return median(v);
 }
 
+// The CPU call of the calibration: the first sample is thrown away, the result is the fastest of the next `k`. Steal of
+// a shared host and a descheduled thread only ever add time, so the minimum is the price of a clean call; the median
+// kept 0.25 to 0.44 ms against 0.02 + 0.024 ms per expert measured clean, which made the auto split promote every
+// miss (research/measurements/2026-11-30-cuda-coder-calibration-4090.md).
+template <class Sample>
+double robust_min(Sample&& sample, int k = 9) {
+    sample();
+    double best = sample();
+    for (int i = 1; i < k; ++i) best = std::min(best, sample());
+    return best;
+}
+
 // Misses to leave to the CPU out of n (< 0: promote none)
 inline int choose_keep(int setting, const ShareModel& m, int n) {
     if (setting >= 0 || setting == -1) return setting;
