@@ -33,13 +33,17 @@ repos:
 
   # Static analysis of the workflows: injection, dangerous triggers, excessive permissions, unpinned actions.
   # Offline audits only; actionlint above checks the syntax.
-  - repo: https://github.com/zizmorcore/zizmor-pre-commit
-    rev: v1.32.0
-    hooks:
-      - id: zizmor
-
   - repo: local
     hooks:
+      # PyPI package (MIT) instead of the hook repository, which declares no licence (docs/contribute/licenses.md).
+      - id: zizmor
+        name: zizmor
+        language: python
+        additional_dependencies: ["zizmor==1.32.0"]
+        entry: zizmor --no-progress
+        files: (^|/)(\.github/(workflows/[^/]+|dependabot)\.ya?ml|action\.ya?ml|\.pre-commit-(config|hooks)\.ya?ml)$
+        require_serial: true
+
       # The gap zizmor leaves: statuses: write, self-hosted runners, github.event.* in run (tools/gates/workflows.py).
       - id: workflows
         name: workflow rules zizmor does not check (statuses, self-hosted, event data in run)
