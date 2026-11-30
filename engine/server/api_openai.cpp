@@ -20,11 +20,12 @@ ToolCall read_call(const json& t) {
     return {t.value("id", ""), f.value("name", ""), args};
 }
 
-Message read_message(const json& m) {
+Message read_message(const json& m, std::vector<ImagePart>& images) {
     Message x;
     x.role = m.at("role");
     if (x.role == "developer") x.role = "system";
-    if (m.contains("content") && !m["content"].is_null()) x.content = text_of(m["content"]);
+    ImageSink sink{&images};
+    if (m.contains("content") && !m["content"].is_null()) x.content = text_of(m["content"], &sink);
     if (m.contains("reasoning_content") && m["reasoning_content"].is_string())
         x.reasoning = m["reasoning_content"];
     else if (m.contains("reasoning") && m["reasoning"].is_string())
@@ -59,7 +60,7 @@ void read_stops(Request& q, const json& r) {
 Request from_openai(const json& r, bool think_default) {
     Request q;
     for (const auto& m : r.at("messages")) {
-        Message x = read_message(m);
+        Message x = read_message(m, q.images);
         if (x.role == "system")
             add_system_message(q.msgs, std::move(x.content));
         else

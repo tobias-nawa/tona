@@ -1,0 +1,482 @@
+{
+ "run": {
+  "commit": "3bbd2a909863737977ce1c54ba15572c45f6be3c",
+  "files": 2709,
+  "queries": 2875,
+  "split": "dev",
+  "chunk_tokens": 256,
+  "overlap": 32
+ },
+ "arms": {
+  "fts5-trigram": {
+   "build_s": 2.21,
+   "classes": {
+    "behaviour": {
+     "hit5": 0.2971,
+     "hit10": 0.3735,
+     "mrr10": 0.1836,
+     "ndcg10": 0.2227,
+     "n": 340,
+     "p50_ms": 11.03,
+     "p95_ms": 17.84
+    },
+    "commit": {
+     "hit5": 0.9286,
+     "hit10": 0.9286,
+     "mrr10": 0.7143,
+     "ndcg10": 0.6899,
+     "n": 14,
+     "p50_ms": 6.04,
+     "p95_ms": 10.83
+    },
+    "heading": {
+     "hit5": 0.9196,
+     "hit10": 0.9459,
+     "mrr10": 0.8627,
+     "ndcg10": 0.8824,
+     "n": 647,
+     "p50_ms": 5.71,
+     "p95_ms": 14.86
+    },
+    "heading-para": {
+     "hit5": 0.6745,
+     "hit10": 0.7804,
+     "mrr10": 0.542,
+     "ndcg10": 0.5972,
+     "n": 255,
+     "p50_ms": 11.02,
+     "p95_ms": 17.64
+    },
+    "symbol-doc": {
+     "hit5": 0.9939,
+     "hit10": 0.9969,
+     "mrr10": 0.9766,
+     "ndcg10": 0.9508,
+     "n": 652,
+     "p50_ms": 10.73,
+     "p95_ms": 28.61
+    },
+    "symbol-doc-para": {
+     "hit5": 0.5486,
+     "hit10": 0.6343,
+     "mrr10": 0.3904,
+     "ndcg10": 0.4273,
+     "n": 350,
+     "p50_ms": 11.93,
+     "p95_ms": 19.6
+    },
+    "symbol-name": {
+     "hit5": 0.8768,
+     "hit10": 0.9254,
+     "mrr10": 0.7055,
+     "ndcg10": 0.756,
+     "n": 617,
+     "p50_ms": 0.24,
+     "p95_ms": 0.61
+    }
+   },
+   "chunks": 26810,
+   "bytes": 62115840
+  },
+  "dense:qwen3-0.6b": {
+   "build_s": 302.72,
+   "classes": {
+    "behaviour": {
+     "hit5": 0.5765,
+     "hit10": 0.7,
+     "mrr10": 0.3991,
+     "ndcg10": 0.4606,
+     "n": 340,
+     "p50_ms": 18.17,
+     "p95_ms": 18.37,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.3265,
+      "ci95": [
+       0.2647,
+       0.3882
+      ],
+      "only_base": 21,
+      "only_arm": 132
+     }
+    },
+    "commit": {
+     "hit5": 0.8571,
+     "hit10": 0.9286,
+     "mrr10": 0.6865,
+     "ndcg10": 0.5874,
+     "n": 14,
+     "p50_ms": 18.08,
+     "p95_ms": 33.52,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.0,
+      "ci95": [
+       -0.2143,
+       0.2143
+      ],
+      "only_base": 1,
+      "only_arm": 1
+     }
+    },
+    "heading": {
+     "hit5": 0.5981,
+     "hit10": 0.66,
+     "mrr10": 0.4943,
+     "ndcg10": 0.5343,
+     "n": 647,
+     "p50_ms": 18.24,
+     "p95_ms": 20.6,
+     "hit10_vs_fts5-trigram": {
+      "diff": -0.2859,
+      "ci95": [
+       -0.3215,
+       -0.2504
+      ],
+      "only_base": 187,
+      "only_arm": 2
+     }
+    },
+    "heading-para": {
+     "hit5": 0.5765,
+     "hit10": 0.6745,
+     "mrr10": 0.4341,
+     "ndcg10": 0.4895,
+     "n": 255,
+     "p50_ms": 18.2,
+     "p95_ms": 18.41,
+     "hit10_vs_fts5-trigram": {
+      "diff": -0.1059,
+      "ci95": [
+       -0.1765,
+       -0.0431
+      ],
+      "only_base": 53,
+      "only_arm": 26
+     }
+    },
+    "symbol-doc": {
+     "hit5": 0.8313,
+     "hit10": 0.8911,
+     "mrr10": 0.698,
+     "ndcg10": 0.7208,
+     "n": 652,
+     "p50_ms": 18.19,
+     "p95_ms": 20.33,
+     "hit10_vs_fts5-trigram": {
+      "diff": -0.1058,
+      "ci95": [
+       -0.1288,
+       -0.0828
+      ],
+      "only_base": 69,
+      "only_arm": 0
+     }
+    },
+    "symbol-doc-para": {
+     "hit5": 0.5886,
+     "hit10": 0.7371,
+     "mrr10": 0.4344,
+     "ndcg10": 0.4894,
+     "n": 350,
+     "p50_ms": 18.35,
+     "p95_ms": 21.02,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.1029,
+      "ci95": [
+       0.04,
+       0.1629
+      ],
+      "only_base": 42,
+      "only_arm": 78
+     }
+    },
+    "symbol-name": {
+     "hit5": 0.6353,
+     "hit10": 0.7391,
+     "mrr10": 0.4834,
+     "ndcg10": 0.5387,
+     "n": 617,
+     "p50_ms": 18.14,
+     "p95_ms": 20.28,
+     "hit10_vs_fts5-trigram": {
+      "diff": -0.1864,
+      "ci95": [
+       -0.222,
+       -0.1524
+      ],
+      "only_base": 130,
+      "only_arm": 15
+     }
+    }
+   },
+   "chunks": 33619
+  },
+  "dense:jina-code-1.5b": {
+   "build_s": 654.25,
+   "classes": {
+    "behaviour": {
+     "hit5": 0.6382,
+     "hit10": 0.7294,
+     "mrr10": 0.4616,
+     "ndcg10": 0.5142,
+     "n": 340,
+     "p50_ms": 18.3,
+     "p95_ms": 18.77,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.3559,
+      "ci95": [
+       0.2941,
+       0.4147
+      ],
+      "only_base": 17,
+      "only_arm": 138
+     }
+    },
+    "commit": {
+     "hit5": 0.6429,
+     "hit10": 0.7143,
+     "mrr10": 0.5131,
+     "ndcg10": 0.4273,
+     "n": 14,
+     "p50_ms": 18.43,
+     "p95_ms": 18.69,
+     "hit10_vs_fts5-trigram": {
+      "diff": -0.2143,
+      "ci95": [
+       -0.4286,
+       -0.0714
+      ],
+      "only_base": 3,
+      "only_arm": 0
+     }
+    },
+    "heading": {
+     "hit5": 0.5317,
+     "hit10": 0.6105,
+     "mrr10": 0.4065,
+     "ndcg10": 0.455,
+     "n": 647,
+     "p50_ms": 18.2,
+     "p95_ms": 18.65,
+     "hit10_vs_fts5-trigram": {
+      "diff": -0.3354,
+      "ci95": [
+       -0.374,
+       -0.2983
+      ],
+      "only_base": 224,
+      "only_arm": 7
+     }
+    },
+    "heading-para": {
+     "hit5": 0.5451,
+     "hit10": 0.6745,
+     "mrr10": 0.3934,
+     "ndcg10": 0.458,
+     "n": 255,
+     "p50_ms": 18.29,
+     "p95_ms": 18.5,
+     "hit10_vs_fts5-trigram": {
+      "diff": -0.1059,
+      "ci95": [
+       -0.1765,
+       -0.0353
+      ],
+      "only_base": 56,
+      "only_arm": 29
+     }
+    },
+    "symbol-doc": {
+     "hit5": 0.7761,
+     "hit10": 0.8497,
+     "mrr10": 0.6371,
+     "ndcg10": 0.6674,
+     "n": 652,
+     "p50_ms": 18.32,
+     "p95_ms": 21.94,
+     "hit10_vs_fts5-trigram": {
+      "diff": -0.1472,
+      "ci95": [
+       -0.1748,
+       -0.1196
+      ],
+      "only_base": 97,
+      "only_arm": 1
+     }
+    },
+    "symbol-doc-para": {
+     "hit5": 0.5486,
+     "hit10": 0.6714,
+     "mrr10": 0.3983,
+     "ndcg10": 0.4459,
+     "n": 350,
+     "p50_ms": 18.3,
+     "p95_ms": 18.51,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.0371,
+      "ci95": [
+       -0.0257,
+       0.0971
+      ],
+      "only_base": 59,
+      "only_arm": 72
+     }
+    },
+    "symbol-name": {
+     "hit5": 0.6013,
+     "hit10": 0.6807,
+     "mrr10": 0.4562,
+     "ndcg10": 0.5025,
+     "n": 617,
+     "p50_ms": 17.4,
+     "p95_ms": 17.7,
+     "hit10_vs_fts5-trigram": {
+      "diff": -0.2447,
+      "ci95": [
+       -0.2836,
+       -0.2075
+      ],
+      "only_base": 166,
+      "only_arm": 15
+     }
+    }
+   },
+   "chunks": 33628
+  },
+  "hybrid:jina-code-1.5b": {
+   "build_s": 654.25,
+   "classes": {
+    "behaviour": {
+     "hit5": 0.5294,
+     "hit10": 0.6794,
+     "mrr10": 0.3706,
+     "ndcg10": 0.4319,
+     "n": 340,
+     "p50_ms": 36.88,
+     "p95_ms": 47.82,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.3059,
+      "ci95": [
+       0.25,
+       0.3588
+      ],
+      "only_base": 11,
+      "only_arm": 115
+     }
+    },
+    "commit": {
+     "hit5": 0.8571,
+     "hit10": 0.9286,
+     "mrr10": 0.7714,
+     "ndcg10": 0.673,
+     "n": 14,
+     "p50_ms": 28.2,
+     "p95_ms": 35.8,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.0,
+      "ci95": [
+       0.0,
+       0.0
+      ],
+      "only_base": 0,
+      "only_arm": 0
+     }
+    },
+    "heading": {
+     "hit5": 0.8423,
+     "hit10": 0.9165,
+     "mrr10": 0.6766,
+     "ndcg10": 0.7346,
+     "n": 647,
+     "p50_ms": 28.04,
+     "p95_ms": 43.62,
+     "hit10_vs_fts5-trigram": {
+      "diff": -0.0294,
+      "ci95": [
+       -0.0479,
+       -0.0124
+      ],
+      "only_base": 28,
+      "only_arm": 9
+     }
+    },
+    "heading-para": {
+     "hit5": 0.7216,
+     "hit10": 0.8353,
+     "mrr10": 0.5778,
+     "ndcg10": 0.6383,
+     "n": 255,
+     "p50_ms": 36.85,
+     "p95_ms": 47.98,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.0549,
+      "ci95": [
+       0.0039,
+       0.1059
+      ],
+      "only_base": 16,
+      "only_arm": 30
+     }
+    },
+    "symbol-doc": {
+     "hit5": 0.9371,
+     "hit10": 0.9724,
+     "mrr10": 0.8271,
+     "ndcg10": 0.8336,
+     "n": 652,
+     "p50_ms": 37.03,
+     "p95_ms": 68.11,
+     "hit10_vs_fts5-trigram": {
+      "diff": -0.0245,
+      "ci95": [
+       -0.0383,
+       -0.0123
+      ],
+      "only_base": 18,
+      "only_arm": 2
+     }
+    },
+    "symbol-doc-para": {
+     "hit5": 0.6686,
+     "hit10": 0.7829,
+     "mrr10": 0.5025,
+     "ndcg10": 0.5462,
+     "n": 350,
+     "p50_ms": 38.48,
+     "p95_ms": 51.79,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.1486,
+      "ci95": [
+       0.1057,
+       0.1914
+      ],
+      "only_base": 9,
+      "only_arm": 61
+     }
+    },
+    "symbol-name": {
+     "hit5": 0.8979,
+     "hit10": 0.9319,
+     "mrr10": 0.7497,
+     "ndcg10": 0.7915,
+     "n": 617,
+     "p50_ms": 18.33,
+     "p95_ms": 19.88,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.0065,
+      "ci95": [
+       -0.0081,
+       0.0227
+      ],
+      "only_base": 10,
+      "only_arm": 14
+     }
+    }
+   },
+   "chunks": 33628
+  },
+  "_errors": {
+   "dense:embeddinggemma2": "ValueError: Could not load any image processor class for google/embeddinggemma-2. The model configuration resolves to the following image processor classes: pil: Gemma4ImageProcessorPil, torchvision: Gemma4ImageProcessor. None of these classes could be imported. Missing optional dependencies: torchv",
+   "hybrid:embeddinggemma2": "ValueError: Could not load any image processor class for google/embeddinggemma-2. The model configuration resolves to the following image processor classes: pil: Gemma4ImageProcessorPil, torchvision: Gemma4ImageProcessor. None of these classes could be imported. Missing optional dependencies: torchv"
+  }
+ }
+}

@@ -46,7 +46,7 @@ static std::vector<float> q8_ggml_rounded(const float* x, int64_t n, int64_t blo
         float amax = 0, signed_max = 0;
         for (int64_t i = 0; i < block; i++)
             if (std::fabs(x[b + i]) > amax) amax = std::fabs(x[b + i]), signed_max = x[b + i];
-        const float d = block == 256 ? signed_max / -127.0f : (float)(_Float16)(amax / 127.0f);
+        const float d = block == 256 ? signed_max / -127.0f : round_f16(amax / 127.0f);
         const float id = d != 0.0f ? (block == 256 ? -127.0f / signed_max : 1.0f / d) : 0.0f;
         for (int64_t i = 0; i < block; i++) {
             const float q = block == 256 ? std::min(127.0f, std::nearbyint(id * x[b + i])) : std::round(x[b + i] * id);

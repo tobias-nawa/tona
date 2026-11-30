@@ -2,6 +2,7 @@
 // Also the CPU side embedding (embed_tokens) and the injection of the drafter's features.
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <exception>
 #include <stdexcept>
 #include <thread>
@@ -85,8 +86,9 @@ bool PrefillRun::begin(Mega& m, const int32_t* tokens, int n) {
     m.prefetch_drain();  // the prefill reads the expert slots
     if (m.pos_ + n > m.max_ctx_) throw std::runtime_error("gpu::Mega: context full");
     for (int i = 0; i < n; i++)
-        if (tokens[i] < 0 || tokens[i] >= (int32_t)m.h_.vocab)
-            throw std::runtime_error("gpu::Mega: token outside the vocabulary");
+        if (tokens[i] < 0 ||
+            (tokens[i] >= (int32_t)m.h_.vocab && !(m.image_rows_ && backend::is_virtual_token(tokens[i]))))
+            throw std::runtime_error("gpu::Mega: token outside the vocabulary");  // a virtual id needs rows to read
     return true;
 }
 
@@ -279,17 +281,25 @@ std::vector<int64_t> ple_rows(const NgramInput& in, uint32_t heads, const int32_
 // (tona-ple-io), and 600-1,700 ms cold next to the GPU in the prefill: every page fault blocks its thread.
 // The tokens are independent, so even the 4 to 8 of a decode pass go to the threads (from 2 on): 0.30 ms of the serial
 // loop per cycle, research/measurements/2026-11-17-b1-cycle-breakdown.md.
+void Mega::embed_row(int32_t id, float* out) const {
+    if (backend::is_virtual_token(id)) {
+        std::memcpy(out, backend::image_row(image_rows_, id), (size_t)h_.d * sizeof(float));
+        return;
+    }
+    if (id < 0 || id >= (int32_t)h_.vocab) throw std::runtime_error("gpu::Mega: token id outside the vocabulary");
+    const TensorInfo& et = *m_.embedding_table();
+    dequantize_row(et.type, et.data + (int64_t)id * row_bytes_of(et.type, h_.d), out, h_.d);
+}
+
 void Mega::embed_tokens(const int32_t* seq, size_t off, int n, float* out) const {
     const int64_t d = h_.d, ng = h_.ple_ngram, pd = h_.ple_dim;
     const uint32_t heads = h_.ple_heads;
     const TensorInfo& et = *m_.embedding_table();
     const int64_t erb = row_bytes_of(et.type, d);
     if (!ple_table_) {                 // one plain embedding row per token
-        backend::OmpErrors plain_err;  // dequantize_row throws for a type it does not know
+        backend::OmpErrors plain_err;  // embed_row throws for a type it does not know or an id it cannot serve
 #pragma omp parallel for schedule(static) if (n >= 2)
-        for (int b = 0; b < n; b++)
-            plain_err.run(
-                [&] { dequantize_row(et.type, et.data + (int64_t)seq[off + b] * erb, out + (int64_t)b * d, d); });
+        for (int b = 0; b < n; b++) plain_err.run([&] { embed_row(seq[off + b], out + (int64_t)b * d); });
         plain_err.rethrow();
         return;
     }

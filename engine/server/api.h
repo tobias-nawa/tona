@@ -1,15 +1,25 @@
 // Requests of the Anthropic and OpenAI APIs -> messages in the chat template's format (server/chat)
 #pragma once
 
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "server/chat_format.h"
+#include "vision/image_decode.h"
 
 namespace tona::server {
 
+// Image of a request: decoded pixels (shared, a Request is copied) and the token budget the client asked for
+struct ImagePart {
+    std::shared_ptr<const vision::Image> img;
+    int max_tokens = 0;  // 0: the server default; OpenAI detail "low" and "high" set the budget (see api_image.cpp)
+};
+
 struct Request {
     std::vector<Message> msgs;
+    // Images in the order they appear; a message's content refers to image i by the mark image_mark(i)
+    std::vector<ImagePart> images;
     json tools = json::array();
     bool thinking = false;
     // Effort as in Anthropic: low, medium, high, xhigh, max (OpenAI: reasoning_effort). It acts through the line in
@@ -40,8 +50,21 @@ std::vector<ChatPiece> request_pieces(const ChatFormat& fmt, const Request& q);
 std::string forced_text(const ChatFormat* fmt, const Request& q);
 void prime(OutputParser& p, const Request& q, const ChatFormat* fmt = nullptr);
 
-// Text of a content field: string or list of blocks ({type: text, text}); images are omitted
-std::string text_of(const json& c);
+// Where the images of a content field go. Without a sink an image block becomes the text "[image omitted]".
+struct ImageSink {
+    explicit ImageSink(std::vector<ImagePart>* images) : out(images) {}
+    std::vector<ImagePart>* out;
+    vision::DecodeLimits limits;
+    size_t max_images = 10;
+    int64_t max_total_pixels = 80'000'000;  // all images of the request, before the resize
+};
+// A mark in message content for image i: U+001F, the index, U+001F. Only request_pieces gives it a meaning, and only
+// for a request that has images.
+std::string image_mark(size_t i);
+
+// Text of a content field: string or list of blocks ({type: text, text}). Image blocks become marks (see ImageSink) or,
+// without a sink, are omitted. A block that is not a valid image throws std::invalid_argument (HTTP 400).
+std::string text_of(const json& c, ImageSink* sink = nullptr);
 // Merge consecutive user messages into one
 void merge_users(std::vector<Message>& msgs);
 // Effort level of a request value; unknown values give "high"

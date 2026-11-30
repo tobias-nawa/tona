@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "model/gguf.h"
+#include "model/quant.h"
 
 namespace tona::ref {
 
@@ -20,7 +21,7 @@ inline float softplus(float x) { return x > 20.0f ? x : std::log1p(std::exp(x));
 // TONA_REF_Q8ACT=ggml: the oracle also rounds the way llama.cpp's CPU graph stores values (activations of BF16 weights
 // to BF16, K, V and the attention mask to F16), for the block-wise comparison against it
 bool ggml_emulation();
-inline float round_f16(float x) { return (float)(_Float16)x; }
+inline float round_f16(float x) { return fp16_to_fp32(fp32_to_fp16(x)); }  // portable: MSVC has no _Float16
 inline float round_bf16(float x) {
     uint32_t u;
     std::memcpy(&u, &x, 4);

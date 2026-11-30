@@ -304,7 +304,7 @@ void experts_ffn_fix(const FfnArgs& a, int64_t* y, ExpertScratch& s) {
     check_ffn_args(a);
     s.g.resize(a.E[0].gate ? (size_t)ne * a.nb * a.ff : 0), s.u.resize((size_t)ne * a.nb * a.ff);
     s.aq.resize((size_t)ne * a.nb * a.ff), s.am.resize((size_t)ne * a.nb * a.ff / 32);
-    s.xa.resize(sizeof(XMeta) * ne * a.nb);
+    s.xa.resize(sizeof(XMeta) * ne * a.nb + 64);
     FfnCtx c(a, s, y);
     for (int b = 0; b < a.nb; b++) build_xmeta(a.xm + b * a.d / 32, a.d / 32, c.xx[b]);
     for (int e = 0; e < ne; e++)

@@ -1,0 +1,127 @@
+// Embedded MTP speculative drafter for qwen35moe (blk.<n_layer>) on CUDA with truncated LM head and CUDA Graph steps.
+#pragma once
+#include <cuda_runtime.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+#include "backend/backend.h"
+#include "backend/cuda/device.h"
+#include "backend/cuda/seq.h"
+#include "backend/cuda/weights.h"
+#include "backend/mtp_track.h"
+#include "backend/mtp_vocab.h"
+#include "model/qwen35moe.h"
+
+namespace tona::cuda {
+
+struct MtpStats {
+    int64_t passes = 0;
+    int64_t stale = 0;
+    int64_t dyn_rows = 0;
+};
+
+struct MtpSlot {
+    DevBuf kv_k;  // [max_ctx, n_kv, head_dim] F16
+    DevBuf kv_v;
+    DevBuf hlast;        // [d] f32
+    DevBuf hlast_saved;  // [d] f32
+    DevBuf hout;         // [d] f32
+    backend::MtpTrack trk;
+};
+
+struct MtpConfig {
+    int64_t max_ctx = 0;
+    int seqs = 1;
+    bool use_graphs = true;
+};
+
+struct MtpFillReq {
+    int slot = 0;
+    const std::vector<int32_t>* tokens = nullptr;
+    int64_t pos = 0;
+    int32_t next = -1;
+    const float* d_trunk_h = nullptr;
+    backend::PassWindow fw{};
+};
+
+struct MtpPassReq {
+    int slot = 0;
+    const int32_t* toks = nullptr;
+    int nb = 0;
+    int64_t pos0 = 0;
+    const float* const* hs = nullptr;
+    bool kv_only = false;
+};
+
+class MtpEngine {
+public:
+    MtpEngine(const Qwen35MoeModel& m, const Weights& w, Scratch& sc, const MtpConfig& cfg, cudaStream_t st);
+
+    backend::MtpPick fill(const MtpFillReq& req, cudaStream_t st);
+    backend::MtpPick step(int slot, int32_t tok, cudaStream_t st);
+    void step_multi(const int* slots, const int32_t* toks, int k, backend::MtpPick* out, cudaStream_t st);
+
+    // Batch-fill MTP KV entries for [pos0, pos0 + n) after a prefill chunk using trunk hidden states d_H [n, d].
+    void prefill_kv(int slot, const int32_t* toks, int n, int64_t pos0, const float* d_H, cudaStream_t st);
+    // Accessors for PrefillEngine's batched Tensor-Core MTP KV fill (avoids per-8-token sync overhead).
+    __half* slot_kv_k(int slot) { return slots_[slot].kv_k.as<__half>(); }
+    __half* slot_kv_v(int slot) { return slots_[slot].kv_v.as<__half>(); }
+    const float* prefill_h0(int slot, int64_t pos0) const {
+        const MtpSlot& sl = slots_[slot];
+        return (pos0 > 0 && sl.trk.hlast_pos == pos0 - 1) ? sl.hlast.as<float>() : nullptr;
+    }
+    void finish_prefill_kv(int slot, int64_t end_pos, const float* d_last_h, cudaStream_t st);
+
+    void on_target_commit(int slot, int64_t old_pos, int32_t tok0);
+    void on_save(int slot, cudaStream_t st);
+    void on_load(int slot, int64_t snap_pos, cudaStream_t st);
+    void on_unstash(int slot, int64_t snap_pos);
+    void on_reset(int slot, cudaStream_t st);
+    void on_recover();
+
+    void keep_logits(bool on);
+    const float* logits(int slot) const;
+    size_t rows() const { return full_head_ ? static_cast<size_t>(h_.vocab) : vocab_.size(); }
+    int32_t token(size_t r) const { return full_head_ ? static_cast<int32_t>(r) : vocab_.token(r); }
+    size_t allocated_bytes() const { return alloc_bytes_; }
+    const MtpStats& stats() const { return stats_; }
+
+private:
+    void init_head(const Qwen35MoeModel& m, cudaStream_t st);
+    void sync_vocab(MtpSlot& s, const std::vector<int32_t>& tokens, int32_t next, cudaStream_t st);
+    void encode_mtp_attn(int slot, int nb, bool kv_only, cudaStream_t st);
+    void encode_mtp_moe_head(int slot, int nb, bool copy_hout, cudaStream_t st);
+    void encode_mtp_pick(int slot, int nb, bool copy_hout, cudaStream_t st);
+    void encode_mtp_pass(int slot, int nb, bool kv_only, bool copy_hout, cudaStream_t st);
+    void run_pass(const MtpPassReq& req, cudaStream_t st);
+    backend::MtpPick read_pick() const;
+
+    const Weights& w_;
+    Scratch& sc_;
+    Qwen35Hparams h_;
+    SeqLayout layout_;
+    int64_t max_ctx_ = 0;
+    bool use_graphs_ = true;
+
+    bool full_head_ = false;
+    backend::MtpVocabMap vocab_;
+    DevBuf trunc_head_;
+    DevBuf map_dev_;
+    int64_t head_rb_ = 0;
+
+    DevBuf m_step_, m_toks_, m_hvalid_, m_hin_, m_mx_, m_mq_, m_mmeta_, m_mr_, m_mlog_;
+    DevBuf pick_part_, pick_out_;
+    PinnedBuf h_pick_;
+    PinnedBuf h_mlog_;
+    bool keep_mlog_ = false;
+
+    std::vector<MtpSlot> slots_;
+    std::vector<CudaGraphExec> step_graphs_;  // [seqs] for nb = 1 chained step
+    std::vector<CudaGraphExec> fill_graphs_;  // [seqs * BMAX] for !kv_only fill passes
+    size_t alloc_bytes_ = 0;
+    MtpStats stats_;
+};
+
+}  // namespace tona::cuda

@@ -76,7 +76,7 @@ void test_warm_up_request() {
 
 void test_content_blocks() {
     const Request q = from_anthropic(J(R"({"system": [{"type": "text", "text": "A"}, {"type": "text", "text": "B"}],
-        "messages": [{"role": "user", "content": [{"type": "text", "text": "one"}, {"type": "image", "source": {}},
+        "messages": [{"role": "user", "content": [{"type": "text", "text": "one"}, {"type": "document", "source": {}},
                                                  {"type": "text", "text": "two"}]}]})"),
                                      false);
     EXPECT(q.msgs.size() == 2);
