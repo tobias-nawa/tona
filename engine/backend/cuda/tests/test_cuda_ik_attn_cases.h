@@ -108,4 +108,48 @@ int check_attention(const AttnCase& c) {
     return fails;
 }
 
+// The tensor-core kernel of the wide passes against the CPU reference (F16 products: looser bound than the SIMT kernel)
+int check_attention_tc(const AttnCase& c, bool with_gate) {
+    const int ring_len = c.ring ? c.window + c.n_tok : 0;
+    const AttnData d = make_data(c, ring_len);
+    const auto gate = random_vec((size_t)c.n_tok * kNh * kHd, -3, 3);
+    DevBuf dq = upload(d.q), dr = upload(d.r), dsink = upload(d.sink), dk = upload(d.kc), dv = upload(d.vc),
+           db = upload(d.rel_bias), dg = upload(gate), out((size_t)c.n_tok * kNh * kHd * 4);
+    IkAttnArgs a{dq.as<float>(),
+                 dr.as<float>(),
+                 dsink.as<float>(),
+                 dk.as<uint16_t>(),
+                 dv.as<uint16_t>(),
+                 db.as<float>(),
+                 nullptr,
+                 nullptr,
+                 nullptr,
+                 out.as<float>(),
+                 kNh,
+                 kNkv,
+                 kHd,
+                 kRel,
+                 kExtent,
+                 c.n_tok,
+                 c.window,
+                 ring_len,
+                 (int64_t)(c.positions - c.n_tok)};
+    if (with_gate) a.gate = dg.as<float>();
+    launch_ik_attention_tc(a, nullptr);
+    cuda_check(cudaDeviceSynchronize(), "sync");
+    const auto got = download<float>(out, (size_t)c.n_tok * kNh * kHd);
+    double worst = 0;
+    const size_t per = (size_t)kNh * kHd;
+    for (int t = 0; t < c.n_tok; ++t) {
+        auto ref = run_cpu(c, d, t);
+        if (with_gate)
+            for (size_t i = 0; i < per; ++i) ref[i] *= tona::ref::sigmoid(gate[(size_t)t * per + i]);
+        const std::vector<float> row(got.begin() + t * per, got.begin() + (t + 1) * per);
+        worst = std::max(worst, worst_abs(row, ref));
+    }
+    std::printf("attention tensor cores, %s%s, %d positions, %d tokens: worst abs error %.2e, %s\n", c.name,
+                with_gate ? ", gate" : "", c.positions, c.n_tok, worst, worst > 1e-3 ? "FAILED" : "ok");
+    return worst > 1e-3 ? 1 : 0;
+}
+
 }  // namespace

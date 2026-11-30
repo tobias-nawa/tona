@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "backend/cuda/ik_impl.h"
+#include "backend/cuda/kernels/ik_attn_tc.h"
 
 namespace tona::cuda {
 
@@ -155,7 +156,12 @@ void IkForward::Impl::attention(const Inkling2Visit& v, float* in[3], float* out
                  wide_pass ? nullptr : qx_o.xq.as<int8_t>(),
                  wide_pass ? nullptr : qx_o.meta.as<kern::Q8Meta>(),
                  splits};
-    launch_ik_attention(a, st);
+    // TONA_IK_ATTN_SIMT=1: the SIMT kernel also for wide passes (test switch for A/B runs)
+    static const bool simt = env::flag("TONA_IK_ATTN_SIMT");
+    if (wide_pass && !simt)
+        launch_ik_attention_tc(a, st);
+    else
+        launch_ik_attention(a, st);
     prof.mark(kKindAttn);
     prof.mark(kPartAttn);
     if (wide_pass) to_half(qx_o, o, T * nh * hd);

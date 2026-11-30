@@ -15,6 +15,7 @@
 
 #include "backend/cuda/device.h"
 #include "backend/cuda/kernels/ik_attn.h"
+#include "backend/cuda/kernels/ik_attn_tc.h"
 #include "cpu/ref_inkling_ops.h"
 
 namespace {
@@ -130,6 +131,11 @@ int main() {
     fails += check_attention({"global", 3000, 0, false, 1});
     fails += check_attention({"global, call of 8", 3000, 0, false, 8});
     fails += check_attention({"global, long context", 200000, 0, false, 2});
+    fails += check_attention_tc({"local, ring", 1500, 1024, true, 200}, false);
+    fails += check_attention_tc({"local, ring", 1500, 1024, true, 77}, true);
+    fails += check_attention_tc({"local, short context", 300, 1024, true, 100}, false);
+    fails += check_attention_tc({"global", 3000, 0, false, 130}, true);
+    fails += check_attention_tc({"global, one token", 3000, 0, false, 1}, false);
     std::printf(fails ? "test_cuda_ik_attn: %d FAILED\n" : "test_cuda_ik_attn: ok\n", fails);
     return fails ? 1 : 0;
 }

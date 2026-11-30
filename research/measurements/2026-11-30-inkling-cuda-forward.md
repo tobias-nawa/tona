@@ -202,3 +202,55 @@ new decoder contracts for every weight type. The decode of the weights (1.0 ms, 
 (0.6 ms) are what costs; decode is amortized by more tokens per expert, which is lever 4 (and needs lever 2, because the
 attention grows with the chunk). Recommended order from this evidence: 2 (attention), 4 (chunk size), then decode
 work for the experts, lever 1 last or not at all.
+
+## Run 4, lever 2: tensor-core attention for wide passes (plan, written before the run)
+
+Change: `k_ik_attn_tc` (`kernels/ik_attn_tc.h`) replaces the SIMT split kernel and the merge for passes of more than 8
+tokens. One block per (query head, 64 queries), 32-key tiles, F16 `mma.m16n8k16` for Q.K and P.V, the rank-16 bias as
+a second small GEMM per tile (R times the 96 distances the tile spans, read back per score by distance), the sink as the
+start of the online softmax, the gate in the epilogue. Narrow passes keep the old kernel (bit-identity of widths 1 to 8).
+`TONA_IK_ATTN_SIMT=1` selects the old kernel for wide passes (test switch for A/B runs).
+
+Unit test (`test_cuda_ik_attn`, tensor-core cases against the CPU reference, ring and linear caches, with and without
+gate): worst absolute error below 1e-3 required.
+
+| Item | Plan |
+|---|---|
+| Question | does the tensor-core kernel cut the attention share of a wide pass, and by how much at a longer context |
+| Scope | `tona-ik-dump --prefill 512` on a 512-token prompt (one chunk, empty context) and on a 2,048-token prompt (four chunks, context up to 2,048); three internal rounds per run; 3 AB/BA rounds (A = `TONA_IK_ATTN_SIMT=1`, B = default), GPU 0; one profile run per arm (`TONA_IK_PROF=1`, graph off) for the attention part |
+| Expectation | attention part 76 ms to about 25 ms per 512-token chunk (from the SIMT kernel's 1 key per warp per step against mma tiles: about 3x, run 3 profile); prefill 976 to about 1,040 tok/s (+6 %, 51 ms of 524); at the 2,048 prompt the gain is larger because the attention grows with the context. Tolerance: gain between 2 and 12 % at 512 |
+| Active tooling | `TONA_IK_PROF=1` only in the two profile runs; none in the timed runs |
+| Size | 12 timed runs of about 3 to 15 s plus 2 profile runs: about 5 minutes; the smallest size that separates a 5 % effect from the spread of earlier runs (below 1 %) |
+| Check after | rule 3: `--nll-ab --width 512` on the code and the shell text, kept only if the upper end of the 95 % interval stays below 0.01 |
+
+### Run 4, lever 2: results
+
+Conditions: same VM, GPU 0 for the runs, GPU 1 for the unit test; 2x RTX 5060 Ti, CUDA 13.2 (details in run 3);
+`quiet_check` ok before (17:23) and after (17:25) the timing runs, and before (17:24) and after (17:28) the rule-3 runs.
+
+Unit test: tensor-core kernel against the CPU reference, worst absolute error 1.5e-4 (local ring, 200 tokens), 9.5e-5,
+2.3e-4, 9.6e-5, 4.4e-5 on the other four cases; SIMT cases unchanged (below 2.1e-7).
+
+Prefill rate (prefill, tok/s, `--prefill 512`, round 2 and 3 of each run, round 1 is cold; A = SIMT attention, B = tensor
+cores; three AB/BA runs, spread in brackets):
+
+| Prompt | A (SIMT) | B (tensor cores) | Gain |
+|---|---|---|---|
+| 512 tokens, empty context | 974.4 (969.9 to 980.7) | 1111.8 (1103.6 to 1115.4) | +14.1 % |
+| 2,048 tokens, context to 2,048 | 763.0 (762.8 to 767.8) | 1096.0 (1092.9 to 1097.7) | +43.6 % |
+
+Profile of one 512-token chunk (`TONA_IK_PROF=1`, graph off): attention 74.0 ms (A) against 8.8 ms (B); the chunk 526.7
+against 459.8 ms. Outside the expectation (25 ms, +6 %): the kernel is 8.4 times faster, not 3 times; the SIMT kernel
+was bound by its one-key-per-warp step (a 5-step shuffle per key and four dims per lane), which the mma tiles remove
+altogether. With it the rate at 2,048 tokens is nearly the rate at 512 (1,096 against 1,112), so the larger chunk of
+lever 4 no longer pays for attention growth in this range.
+
+Rule 3 (wide against narrow, 512-token chunks, 10,000 tokens each, teacher-forced):
+
+| Text | Tokens | Mean -log p narrow | Mean -log p wide | Mean d (wide - narrow) | 95 % interval | Mean abs d | Top-1 equal |
+|---|---|---|---|---|---|---|---|
+| Code | 9,999 | 0.6201 | 0.6176 | -0.00257 | [-0.00507, -0.00007] | 0.0400 | 98.20 % |
+| Shell | 9,999 | 0.9045 | 0.9034 | -0.00114 | [-0.00373, +0.00144] | 0.0464 | 97.70 % |
+
+Verdict: pass (upper ends -0.0001 and +0.0014, limit 0.01). Kept.
+
