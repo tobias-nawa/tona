@@ -20,6 +20,9 @@ struct ShareModel {
     bool valid = false;
     static constexpr double kOverlapLoss = 0.5;
 
+    // The CPU price of one expert in a pass of nb tokens (0 when not calibrated)
+    double cpu_one(int nb) const { return valid ? cpu0 + cpu_per + cpu_tok * (nb - 1) : 0.0; }
+
     double cost(int n, int keep, int nb = 1) const {
         const double cpu = keep > 0 ? cpu0 + (cpu_per + cpu_tok * (nb - 1)) * keep : 0.0;
         const double gpu = pcie_per * (n - keep);

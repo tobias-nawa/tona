@@ -38,7 +38,7 @@ void Q4OffloadEngine::calibrate_share() {
 }
 
 void Q4OffloadEngine::prefetch_next(uint32_t l, int nb) {
-    if (!prefetch_active() || l + 1 >= h_.n_layer || !pf_gate_.allow(share_.valid ? share_.pcie_per : 0.0, nb)) return;
+    if (!prefetch_active() || l + 1 >= h_.n_layer || !pf_gate_.allow(share_.pcie_per, share_.cpu_one(nb), nb)) return;
     const int* cand = la_.candidates(l + 1, nb);
     if (cand == nullptr) return;
     LruCache& nc = caches_[l + 1];

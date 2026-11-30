@@ -374,15 +374,19 @@ void test_nh_plan() {
 // 0.24 on the 4090 wins 5 to 12 %)
 void test_prefetch_gate() {
     PrefetchGate g;
-    EXPECT(g.allow(0.146, 4));  // nothing measured yet
+    EXPECT(g.allow(0.146, 0.0, 4));  // nothing measured yet
     double t = 100.0;
     for (int pass = 0; pass < 200; ++pass)
         for (uint32_t l = 0; l < 40; ++l) g.tick(l, 4, t += 0.36);  // 5060 Ti, Ornith, width 4
     EXPECT(std::fabs(g.layer_ms(4) - 0.36) < 0.01);
-    EXPECT(!g.allow(0.146, 4));  // 0.41 of a layer
-    EXPECT(g.allow(0.095, 4));   // the 4090 copy: 0.26
-    EXPECT(g.allow(0.146, 3));   // another width: unmeasured
-    EXPECT(g.allow(0.0, 4));     // no calibrated copy price
+    EXPECT(!g.allow(0.146, 0.0, 4));  // 0.41 of a layer
+    EXPECT(g.allow(0.095, 0.28, 4));  // the 4090 copy: 0.26
+    EXPECT(g.allow(0.146, 0.0, 3));   // another width: unmeasured
+    EXPECT(g.allow(0.0, 0.2, 4));     // no calibrated copy price
+    // the CPU test: Coder 5060 Ti on (0.156 against 0.149 + 0.498), Ornith 5060 Ti off (0.146 against 0.17 + 0.034)
+    PrefetchGate fresh;
+    EXPECT(fresh.allow(0.156, 0.647, 4));
+    EXPECT(!fresh.allow(0.146, 0.204, 4));
     // a stall is no sample; a pass of another width restarts the sequence
     const double before = g.layer_ms(4);
     g.tick(0, 4, t += 1.0);
