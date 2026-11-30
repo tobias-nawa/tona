@@ -5,7 +5,7 @@ such an arm is asked for. This is a research tool: the vectors it produces are t
 has to match (AGENTS.md rule 3), so everything goes through the model authors' own code paths.
 
 Arm names:  dense:<model>[+dim=N][+int8]   cosine over chunk vectors, files ranked by their best chunk
-            hybrid:<model>[+dim=N][+int8][+lex=bm25|both][+rrf=K][+w=W][+route=W][+level=file]
+            hybrid:<model>[+dim=N][+int8][+lex=bm25|both][+rrf=K][+w=W][+route=W][+qw=Q][+level=file]
                                            Reciprocal Rank Fusion (k = 60) of that and a lexical ranking over the same
                                            chunks: SQLite FTS5 trigram (the proposed store), or own BM25 with lex=bm25
             rerank:<model>:<reranker>      top RERANK_TOP chunks of the hybrid arm re-scored by a cross-encoder
@@ -259,12 +259,15 @@ def hybrid_arm(
     k = int(options.get("rrf", RRF_K))
     base = float(options.get("w", 1.0))
     routed = float(options["route"]) if "route" in options else None
+    asked = float(options["qw"]) if "qw" in options else base  # lexical weight on the question branch
     file_level = options.get("level") == "file"
 
     def weight_of(query: str) -> float:
-        # route=W: a question goes to the plain hybrid, anything else (a quote, an identifier, a heading) gets lexical
-        # weight W; the router sees the query text only
-        return base if routed is None or is_question(query) else routed
+        # route=W: anything but a question (a quote, an identifier, a heading) gets lexical weight W, a question
+        # gets `qw` (default `w`); the router sees the query text only
+        if routed is None:
+            return base
+        return asked if is_question(query) else routed
 
     def chunk_ids(query: str) -> list[int]:
         rankings = [side(query) for side in lexical] + [dense["chunk_ids"](query)]
