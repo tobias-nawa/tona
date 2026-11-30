@@ -24,6 +24,7 @@ import contextlib
 import glob
 import json
 import os
+import re
 import shlex
 import signal
 import subprocess
@@ -58,6 +59,12 @@ def evicted_ms() -> int:
     return sum(read_int(p) for p in glob.glob(KFD_EVICTED))
 
 
+def own_counter(log: Path) -> str:
+    """The evicted_ms file of the server itself, named in its log at start (the last start of a restarted series)."""
+    found = re.findall(r"^evicted_ms counter: (/\S+) \(", log.read_text(errors="replace"), re.MULTILINE)
+    return found[-1] if found else ""
+
+
 def psi_memory() -> dict:
     """Stall time in us of the memory pressure (some and full)."""
     out = {}
@@ -72,8 +79,14 @@ def vmstat() -> dict:
     return {k: int(table.get(k, 0)) for k in VMSTAT_KEYS}
 
 
-def snapshot() -> dict:
-    return {"evicted_ms": evicted_ms(), **psi_memory(), **vmstat()}
+def snapshot(own_path: str = "") -> dict:
+    """own_evicted_ms is the server's share of evicted_ms; the rest belongs to the other processes of the GPU driver."""
+    return {
+        "evicted_ms": evicted_ms(),
+        "own_evicted_ms": read_int(own_path) if own_path else 0,
+        **psi_memory(),
+        **vmstat(),
+    }
 
 
 class EvictionSampler(threading.Thread):
@@ -135,11 +148,11 @@ def request(url: str, prompt: str) -> dict:
     return S.parse_completion(S.post(url, "/v1/chat/completions", S.chat_body(prompt, 200)))
 
 
-def measured(url: str, prompt: str, files: list, pressured: bool, max_seconds: int) -> dict:
+def measured(url: str, prompt: str, files: list, pressured: bool, max_seconds: int, own_path: str = "") -> dict:
     """One request with the samplers around it (and the reader, when pressured); the record of the request."""
     reader = PressureReader(files, max_seconds) if pressured else None
     sampler = EvictionSampler()
-    before = snapshot()
+    before = snapshot(own_path)
     sampler.start()
     if reader:
         reader.start()
@@ -151,16 +164,17 @@ def measured(url: str, prompt: str, files: list, pressured: bool, max_seconds: i
         sampler.join()
         if reader:
             reader.stop()
-    after = snapshot()
+    after = snapshot(own_path)
     longest = max((ms for _, ms in sampler.episodes), default=0)
     return {
         **result,
         "pressured": pressured,
         "wall_s": round(time.time() - t0, 1),
         "evicted_ms": after["evicted_ms"] - before["evicted_ms"],
+        "own_evicted_ms": after["own_evicted_ms"] - before["own_evicted_ms"],
         "longest_episode_ms": longest,
         "episodes": len(sampler.episodes),
-        "delta": {k: after[k] - before[k] for k in after if k != "evicted_ms"},
+        "delta": {k: after[k] - before[k] for k in after if k not in ("evicted_ms", "own_evicted_ms")},
     }
 
 
@@ -209,7 +223,7 @@ class Series:
             prompt = S.prompt_for(self.url, self.corpus, target)
             prompt = f"Session {salt}.\n" + prompt  # a new prefix per pair: no prompt cache hit between the pairs
             try:
-                row = measured(self.url, prompt, self.files, pressured, self.args.press_max_s)
+                row = measured(self.url, prompt, self.files, pressured, self.args.press_max_s, own_counter(self.log))
             except Exception as e:  # a failed pass (barrier abort) ends the request with an error: record it, restart
                 self.record({"pair": i, "target": target, "pressured": pressured, "error": str(e)})
                 self.stop()
@@ -226,6 +240,14 @@ class Series:
             self.stop()
 
 
+def print_split(ok: list, evicted: int) -> None:
+    own = sum(r.get("own_evicted_ms", 0) for r in ok)
+    other = evicted - own
+    print(
+        f"info  evicted time of the server itself {own / 1000:.1f} s, of the other GPU processes {other / 1000:.1f} s"
+    )
+
+
 def summarize(path: Path) -> int:
     """The summary against the usual expectation; 0 when every point holds."""
     rows = [json.loads(line) for line in path.read_text().splitlines()]
@@ -235,6 +257,7 @@ def summarize(path: Path) -> int:
     slow = [r for r in ok if r["decode"] < SLOW_TOK_S]
     evicted = sum(r["evicted_ms"] for r in ok)
     longest = max((r["longest_episode_ms"] for r in ok), default=0)
+    print_split(ok, evicted)
     checks = {
         "no failed request": not errors,
         f"slow decodes (below {SLOW_TOK_S:.0f} tok/s) at most 3 of {len(pressured)} pressured": len(slow) <= 3,

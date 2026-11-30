@@ -53,6 +53,36 @@ def test_unpressured_requests_do_not_count(tmp_path):
     )
 
 
+def test_the_own_counter_is_the_last_one_in_the_log(tmp_path):
+    log = tmp_path / "server.log"
+    assert r8_pressure.own_counter(log_with(log, "")) == ""
+    line = "evicted_ms counter: /sys/{}/evicted_ms (0 ms so far), x\n"
+    text = line.format("a") + "noise\n" + line.format("b")
+    assert r8_pressure.own_counter(log_with(log, text)) == "/sys/b/evicted_ms"
+    assert r8_pressure.own_counter(log_with(log, "evicted_ms counter: off (TONA_EVICT_CREDIT=0), x\n")) == ""
+
+
+def test_the_snapshot_splits_the_server_from_the_other_processes(tmp_path, monkeypatch):
+    own = tmp_path / "evicted_ms"
+    own.write_text("123")
+    monkeypatch.setattr(r8_pressure, "evicted_ms", lambda: 500)
+    monkeypatch.setattr(r8_pressure, "psi_memory", dict)
+    monkeypatch.setattr(r8_pressure, "vmstat", dict)
+    snap = r8_pressure.snapshot(str(own))
+    assert (snap["evicted_ms"], snap["own_evicted_ms"]) == (500, 123)
+    assert r8_pressure.snapshot()["own_evicted_ms"] == 0
+
+
+def test_the_summary_prints_the_split(tmp_path, capsys):
+    r8_pressure.summarize(write(tmp_path, [row(evicted=900, own_evicted_ms=300)]))
+    assert "server itself 0.3 s, of the other GPU processes 0.6 s" in capsys.readouterr().out
+
+
+def log_with(path, text):
+    path.write_text(text)
+    return path
+
+
 @pytest.mark.parametrize("port", [8662, 8097])
 def test_the_port_of_the_service_is_refused(monkeypatch, port):
     monkeypatch.setattr(sys, "argv", ["r8_pressure.py", "--build", "x", "--pressure-files", "y", "--port", str(port)])
