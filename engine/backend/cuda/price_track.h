@@ -20,6 +20,11 @@ public:
     static constexpr int kCalls = 3;            // ... for this many calls in a row moves the applied scale
     static constexpr double kProbeScale = 1.5;  // above this scale the CPU is probed
     static constexpr int kProbeEvery = 200;     // layer plans between two probes
+    // A probe is a burst of calls: while the copies carry the misses the CPU team sleeps between probes, so the first
+    // call of a probe pays the wake-up and measures slower than the calibrated (hot) price: it would hold the scale up
+    // with no load at all (S5 on the RTX 4090 VM: scale 2.2 for 35 s at idle). The ratios kept are those of the last
+    // kCalls calls, which are the hot ones of the burst.
+    static constexpr int kBurst = kCalls + 1;
     static constexpr double kMaxScale = 1000.0;
 
     // One CPU miss call: measured and calibrated (scale 1) time of the same call. The applied scale moves when the last
@@ -50,10 +55,12 @@ public:
     double scale() const { return applied_; }
     // A loaded CPU is measured again once in a while, even when the copies carry all misses
     // The probe was taken: logged under TONA_ROUTE_WAIT
-    void probed() const {
+    void probed() {
+        if (burst_ == 0) burst_ = kBurst;
+        --burst_;
         if (log_) std::fprintf(stderr, "PRICETRACK t=%.2fs probe at scale %.2f\n", seconds(), applied_);
     }
-    bool probe_due() const { return applied_ > kProbeScale && since_cpu_ >= kProbeEvery; }
+    bool probe_due() const { return applied_ > kProbeScale && (burst_ > 0 || since_cpu_ >= kProbeEvery); }
 
 private:
     static double seconds() {
@@ -65,6 +72,7 @@ private:
     double last_[kCalls] = {};
     int n_ = 0;
     int since_cpu_ = 0;
+    int burst_ = 0;
     int since_log_ = 0;
 };
 
