@@ -36,3 +36,25 @@ def test_the_options_are_set_nowhere_else() -> None:
     ]
     allowed = {"tools/e2e_cpu.py", "tools/tests/test_e2e_guard.py", "engine/CMakeLists.txt"}
     assert set(users) <= allowed, users
+
+
+@needs_cmake
+@pytest.mark.parametrize("option", ["-DTONA_E2E_PUBLIC_KEY=RWQtest", "-DTONA_E2E_MODELS=/some/models.toml"])
+def test_installer_project_refuses_the_test_options(tmp_path: Path, option: str) -> None:
+    r = subprocess.run(
+        ["cmake", "-S", str(ROOT / "installer"), "-B", str(tmp_path / "i"), option],
+        capture_output=True, text=True, check=False,
+    )  # fmt: skip
+    assert r.returncode != 0
+    assert "not for this project" in r.stderr
+
+
+@pytest.mark.skipif(shutil.which("c++") is None, reason="no c++ compiler")
+def test_keys_refuse_the_test_key_in_a_release_compilation(tmp_path: Path) -> None:
+    cmd = ["c++", "-std=c++20", "-fsyntax-only", "-I", str(ROOT / "engine"), str(ROOT / "engine/update/keys.cpp")]
+    key = '-DTONA_E2E_PUBLIC_KEY="RWQtest"'
+    assert subprocess.run([*cmd, key], capture_output=True, check=False).returncode == 0
+    both = subprocess.run([*cmd, key, "-DTONA_RELEASE_BUILD=1"], capture_output=True, text=True, check=False)
+    assert both.returncode != 0
+    assert "must not be built into a release program" in both.stderr
+    assert subprocess.run([*cmd, "-DTONA_RELEASE_BUILD=1"], capture_output=True, check=False).returncode == 0

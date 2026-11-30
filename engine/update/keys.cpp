@@ -1,5 +1,9 @@
 #include "update/keys.h"
 
+#if defined(TONA_E2E_PUBLIC_KEY) && defined(TONA_RELEASE_BUILD)
+#error "the throw-away key of the end-to-end test must not be built into a release program"
+#endif
+
 namespace tona::update {
 
 std::vector<TrustedKey> release_keys() {

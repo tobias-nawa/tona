@@ -61,6 +61,9 @@ if(TONA_E2E_PUBLIC_KEY)
     add_compile_definitions(TONA_E2E_PUBLIC_KEY="${TONA_E2E_PUBLIC_KEY}")
 endif()
 if(TONA_RELEASE)
+    add_compile_definitions(TONA_RELEASE_BUILD=1)  # engine/update/keys.cpp stops the compilation if the test key is in it
+endif()
+if(TONA_RELEASE)
     get_filename_component(TONA_SOURCE_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/.. ABSOLUTE)
     if(MSVC)
         # Reproducible PE/PDB builds: strip absolute source roots and build timestamps
