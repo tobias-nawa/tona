@@ -127,8 +127,10 @@ struct PassCosts {
     double step = 0, fill = 0;
     double dflash_pass[BMAX + 1] = {};
     double dflash_drf = 0;
-    // Default of the cycle gate (spec/cycle_gate.h); TONA_DRAFT_GATE overrides it
-    bool dflash_gate = true;
+    // Default of the cycle gate (spec/cycle_gate.h); TONA_DRAFT_GATE overrides it. Off here: on hip-gfx1200 the gate
+    // costs 7 % decode at 2K and gains 2 % at 16K (research/measurements/2026-11-30-cuda-effect-on-hip-gfx1200.md);
+    // a plan turns it on where it was measured to pay
+    bool dflash_gate = false;
 };
 
 class Backend {
