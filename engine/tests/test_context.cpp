@@ -1,4 +1,5 @@
 // Context module: sections, session store, evergreen list, ranking and the compaction rewrite
+#include <algorithm>
 #include <cmath>
 
 #include "context/compactor.h"
@@ -319,6 +320,11 @@ void test_selection() {
     EXPECT(chosen.size() == 2 && chosen[0] == 1 && chosen[1] == 2);  // the copy (0) is penalized below zero value
     w.mmr = 0;
     EXPECT(select_by_value(ranked, c, 1000, w).size() == 3);
+    // The newer section replaces the older one that says the same, even when the older was chosen first
+    w.supersede = 0.9;
+    chosen = select_by_value(ranked, c, 1000, w);
+    EXPECT(chosen.size() == 2 && std::find(chosen.begin(), chosen.end(), size_t{0}) == chosen.end());
+    w.supersede = 0;
     w.knapsack = false;
     chosen = select_by_value(ranked, c, 500, w);
     EXPECT(chosen[0] == 0);

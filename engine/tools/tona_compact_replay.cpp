@@ -3,7 +3,7 @@
 //   tona-compact-replay --messages M.json --out DIR --variant engine|digest|recency|harness|mask|none
 //       [--from I] [--to J] [--stride K] [--n-ctx N] [--overhead T] [--chars-per-token R] [--server HOST:PORT]
 //       [--labels FILE] [--trigger F] [--head F] [--tail F] [--weights REL,AGE,TREND,IMP,STALE,REFETCH,OPEN,RATING]
-//       [--mmr F] [--knapsack 0|1]
+//       [--mmr F] [--supersede F] [--knapsack 0|1]
 //       [--dump-features FILE] [--step-tokens N] [--max-events N] [--summary-cache DIR] [--keep-tail TOKENS (harness)]
 // Variants that need the model (engine, harness) call the chat endpoint of --server; digest uses the
 // extractive summaries only, mask and none need nothing.
@@ -100,7 +100,8 @@ context::CompactParams params_of(const Run& r) {
             at = *end == ',' ? end + 1 : end;
         }
     }
-    x.mmr = r.a.num("mmr", x.mmr), x.knapsack = r.a.num("knapsack", 1) != 0;
+    x.mmr = r.a.num("mmr", x.mmr), x.supersede = r.a.num("supersede", x.supersede),
+    x.knapsack = r.a.num("knapsack", 1) != 0;
     p.dump_features = r.a.str("dump-features");
     return p;
 }

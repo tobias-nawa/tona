@@ -43,6 +43,7 @@ ContextSettings ContextSettings::from_env(int64_t n_ctx) {
     if (const char* w = tona::env::text("TONA_LOOKBACK_WEIGHTS"); w && !parse_weights(w, p.weights))
         fprintf(stderr, "TONA_LOOKBACK_WEIGHTS: expected %s, using the defaults\n", kWeightNames);
     p.weights.mmr = tona::env::number("TONA_LOOKBACK_MMR", p.weights.mmr);
+    p.weights.supersede = tona::env::number("TONA_LOOKBACK_SUPERSEDE", p.weights.supersede);
     p.weights.knapsack = tona::env::integer("TONA_LOOKBACK_KNAPSACK", 1) != 0;
     s.step_tokens = (size_t)tona::env::integer("TONA_LOOKBACK_STEP_TOKENS", (int64_t)s.step_tokens);
     s.idle_s = tona::env::number("TONA_LOOKBACK_IDLE_S", s.idle_s);

@@ -170,6 +170,22 @@ std::vector<std::string> term_set(const std::string& text) {
     return t;
 }
 
+// A chosen section replaces the older ones that say nearly the same: the newer value of a fact wins over the old one.
+// Removes them from the candidates left and from the chosen set; returns the tokens given back.
+size_t retire_older(size_t newer, double threshold, const std::vector<Candidate>& cands,
+                    const std::vector<std::vector<std::string>>& sets, std::vector<size_t>& left,
+                    std::vector<size_t>& chosen) {
+    size_t given_back = 0;
+    const auto older = [&](size_t c) {
+        return cands[c].section < cands[newer].section && overlap(sets[c], sets[newer]) >= threshold;
+    };
+    std::erase_if(left, older);
+    for (const size_t c : chosen)
+        if (older(c)) given_back += cands[c].tokens;
+    std::erase_if(chosen, older);
+    return given_back;
+}
+
 }  // namespace
 
 std::vector<size_t> select_by_value(const std::vector<RankedSection>& ranked, const std::vector<Candidate>& cands,
@@ -197,9 +213,11 @@ std::vector<size_t> select_by_value(const std::vector<RankedSection>& ranked, co
             if (value > best_value) best = k, best_value = value;
         }
         if (best == left.size()) break;
-        used += cands[left[best]].tokens;
-        chosen.push_back(left[best]);
+        const size_t picked = left[best];
+        used += cands[picked].tokens;
+        chosen.push_back(picked);
         left.erase(left.begin() + (ptrdiff_t)best);
+        if (w.supersede > 0) used -= std::min(used, retire_older(picked, w.supersede, cands, sets, left, chosen));
     }
     return chosen;
 }
