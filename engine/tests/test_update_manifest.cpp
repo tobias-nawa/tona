@@ -88,7 +88,11 @@ void test_platforms() {
     rejects("platform number", [](json& m) { m["files"][0]["platform"] = 1; }, "not a string");
     rejects("missing platform", [](json& m) { m["files"][0].erase("platform"); }, "missing key");
     rejects(
-        "any and single platform share a path", [](json& m) { m["files"][3]["platform"] = "any"; },
+        "any and single platform share a path",
+        [](json& m) {
+            m["files"][3]["path"] = m["files"][0]["path"];  // the server of this platform
+            m["files"][3]["platform"] = "any";
+        },
         "both for any platform");
     rejects(
         "duplicate path on one platform",

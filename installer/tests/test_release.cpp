@@ -443,11 +443,11 @@ void test_cpu_backend(const fs::path& dir) {
     s.unit = false;
     in::Target t = in::release_target((dir / "cpu-root").string());
     for (const in::Step& step : in::plan_release_steps(h, s, t, in::ReleaseSources{}))
-        EXPECT(!step.title.contains("service") && !step.title.contains("autostart"));
+        EXPECT(!step.title.contains("service") && !step.title.contains("autostart") && !step.title.contains("login"));
     s.unit = true;
     bool unit = false;
     for (const in::Step& step : in::plan_release_steps(h, s, t, in::ReleaseSources{}))
-        unit = unit || step.title.contains("service");
+        unit = unit || step.title.contains("service") || step.title.contains("autostart");  // the Mac: a login agent
     EXPECT(unit);
 }
 
