@@ -436,8 +436,8 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $model = (Get-ChildItem build/models -Recurse -Filter mini.gguf | Select-Object -First 1).FullName
-          if (-not $model) { throw 'mini model missing (built by the token check)' }
+          $model = (Get-ChildItem build/models -Recurse -Filter mini-ornith.gguf | Select-Object -First 1).FullName
+          if (-not $model) { throw 'mini Ornith model missing (built by the token check); the Coder mini needs --mtp or --dflash' }
           $l = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
           $l.Start(); $port = $l.LocalEndpoint.Port; $l.Stop()
           $env:TONA_ERROR_LINGER_S = '0'
