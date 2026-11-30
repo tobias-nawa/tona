@@ -276,8 +276,7 @@ void OffloadEngine::run_cpu_misses(uint32_t l, int nb, const LayerWorkPlan& plan
     cpu::experts_ffn_fix(args, h_cpu_fix_.as<int64_t>(), cpu_scratch_);
     stats_.cpu_s += std::chrono::duration<double>(Clock::now() - t0).count();
     price_.observe(1000.0 * std::chrono::duration<double>(Clock::now() - t0).count(),
-                   share_.at(pool_spinning()).cpu_call(plan.n_cpu_exps, nb),
-                   share_.at(pool_spinning()).cold_call(plan.n_cpu_exps, nb));
+                   share_.at(pool_spinning()).cpu_call(plan.n_cpu_exps, nb));
 }
 
 void OffloadEngine::finish_layer(uint32_t l, int nb, const LayerWorkPlan& plan, cudaStream_t compute_st) {

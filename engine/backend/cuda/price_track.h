@@ -25,12 +25,7 @@ public:
     // One CPU miss call: measured and calibrated (scale 1) time of the same call. The applied scale moves when the last
     // kCalls ratios all lie beyond kFactor of it on the same side, to the one nearest to it (a single stall moves
     // nothing).
-    //
-    // A probe call is compared with the cold price (the CPU team slept before it), the other calls with the hot one:
-    // against one reference the two kinds differ by up to 6x with no load at all (S5, S7 on the RTX 4090 VM).
-    void observe(double measured_ms, double hot_ms, double cold_ms) {
-        const double calibrated_ms = probing_ ? cold_ms : hot_ms;
-        probing_ = false;
+    void observe(double measured_ms, double calibrated_ms) {
         since_cpu_ = 0;
         if (measured_ms <= 0.0 || calibrated_ms <= 0.0) return;
         last_[n_++ % kCalls] = measured_ms / calibrated_ms;
@@ -55,8 +50,7 @@ public:
     double scale() const { return applied_; }
     // A loaded CPU is measured again once in a while, even when the copies carry all misses
     // The probe was taken: logged under TONA_ROUTE_WAIT
-    void probed() {
-        probing_ = true;
+    void probed() const {
         if (log_) std::fprintf(stderr, "PRICETRACK t=%.2fs probe at scale %.2f\n", seconds(), applied_);
     }
     bool probe_due() const { return applied_ > kProbeScale && since_cpu_ >= kProbeEvery; }
@@ -71,7 +65,6 @@ private:
     double last_[kCalls] = {};
     int n_ = 0;
     int since_cpu_ = 0;
-    bool probing_ = false;
     int since_log_ = 0;
 };
 

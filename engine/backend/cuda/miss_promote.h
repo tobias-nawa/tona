@@ -97,15 +97,6 @@ ShareModel measure_share(CopyOne&& copy_one, CpuRun&& cpu_run, cudaStream_t st) 
         parked = cpu_prices(cpu::TeamPool::WaitMode::Passive);
         cpu::TeamPool::instance().force_mode(cpu::TeamPool::WaitMode::Adaptive);
     }).join();
-    // A cold call: the team slept for a while (the probes of PriceTracker while the copies carry the misses)
-    std::thread([&] {
-        cpu::TeamPool::instance().force_mode(cpu::TeamPool::WaitMode::Passive);
-        m.cold1 = robust_median([&] {
-            std::this_thread::sleep_for(std::chrono::milliseconds(100));
-            return timed([&] { cpu_run(1, 1); });
-        });
-        cpu::TeamPool::instance().force_mode(cpu::TeamPool::WaitMode::Adaptive);
-    }).join();
     constexpr double kTok = 6 - 1;
     const auto fill = [&](const CpuPrices& p, double& c0, double& per, double& tok) {
         tok = std::max(0.0, (p.cpu4t - p.cpu4) / (4.0 * kTok));
