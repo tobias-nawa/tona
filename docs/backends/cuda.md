@@ -48,6 +48,28 @@ compute peaks.
 - Design: a wait cap and pause like the reference (kernel ends voluntarily, host restarts from the step), or short launches
   in a CUDA graph; decide from the measured limit.
 
+## Offload switches (CUDA)
+
+| Variable | Default | Effect |
+|---|---|---|
+| `TONA_CUDA_PREFETCH` | per engine (Ornith 2, Bolt 4, Coder 3, Coder with the learned gate 4) | Experts of layer l + 1 that are copied while layer l runs, chosen by the router of l + 1 applied to the input of l; `0` switches it off. Placement only, tokens are bit-identical. Off by itself when a CPU expert call is cheap (all misses run on the CPU) |
+| `TONA_CUDA_PREFETCH_RANK` | 8 | Only candidates of rank below this value (per token) are copied |
+| `TONA_LA_STATS` | off | `1` prints how many misses the candidates cover (diagnostic) |
+| `TONA_ROUTE_TRACE` | off | File that gets one line per layer pass: routed experts with hit or miss, then the candidates (diagnostic, set `TONA_CUDA_PREFETCH=0` and `TONA_CUDA_LOOKAHEAD=1` to see the unhidden misses) |
+| `TONA_CUDA_LOOKAHEAD` | off | `1` computes the candidates without copying (for the two diagnostics above) |
+| `TONA_GATE` | on | `0` ignores the sidecar `<model>.gguf.gate` (the learned gate, below) |
+| `TONA_FEAT_DUMP` | off | File that gets the router inputs and logits per layer pass for `tools/fit_gate.py` (slow, only for collecting data) |
+
+Learned gate (Coder, `qwen4exp`): a sidecar file `<first model file>.gate` holds a rank-64 correction per layer of the
+stale gate that picks the prefetch candidates (+8 to +10 points of avoided misses at equal copies, replay in the
+measurement file). The engine loads it when the hash of the model (tensor table and router matrices) equals the hash
+in the file; otherwise it logs why and keeps the stale gate. With the file the default is 4 copies per layer instead
+of 3. Make the file for your model: run `tona-server` with `TONA_FEAT_DUMP=dump.bin`, then
+`python3 tools/fit_gate.py collect --prose text.txt --code <source dir>` (about 130 requests, 30 000 tokens), stop the
+server, `python3 tools/fit_gate.py fit dump.bin --out <model>.gguf.gate` (20 s of CPU, needs numpy).
+
+Measurements: `research/measurements/2026-11-30-cuda-expert-cache-4090.md`.
+
 ## Open questions
 
 1. Grid barrier cost and launch overhead per SM count: measured on RTX 5060 Ti (36 SMs, `sm_120`): `grid.sync()` **0.534-0.780 us/barrier**, CUDA Graph dependent **0.603 us/node** [M]. Still open on Ada 46-84 SMs (RTX 4070 / 4090).

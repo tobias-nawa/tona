@@ -75,6 +75,15 @@ void Q4Runner::exec_layer_hit(uint32_t l, int nb) {
     });
 }
 
+// The learned gate and the data dump for its fit: both belong to the lookahead of the offload engine
+void Q4Runner::setup_gate(const Qwen4ExpModel& m) {
+    gate_.load(m.gguf(), h_.d, h_.n_expert, h_.n_layer, backend::BMAX, "qwen4exp");
+    if (gate_.on()) offload_->default_prefetch(kPrefetchCoderLearned);
+    if (const char* dump = std::getenv("TONA_FEAT_DUMP"))
+        offload_->lookahead().dump().init(dump, backend::BMAX, h_.d, h_.n_expert, h_.n_layer,
+                                          gate_model_hash(m.gguf()));
+}
+
 Q4Runner::Q4Runner(const DeviceInfo& dev, const Q4Weights& w, const Qwen4ExpModel& m, int64_t max_ctx, int seqs,
                    bool enable_mtp)
     : dev_(dev), w_(w), model_(m), h_(m.hp()), layout_(compute_q4_seq_layout(h_)), max_ctx_(max_ctx) {
@@ -107,6 +116,7 @@ Q4Runner::Q4Runner(const DeviceInfo& dev, const Q4Weights& w, const Qwen4ExpMode
         graphs_.resize(static_cast<size_t>(seqs) * backend::BMAX);
     } else {
         offload_ = std::make_unique<Q4OffloadEngine>(w_, h_);
+        setup_gate(m);
         graphs_pre_.resize(static_cast<size_t>(seqs) * backend::BMAX * h_.n_layer);
         graphs_sh_.resize(static_cast<size_t>(backend::BMAX) * h_.n_layer);
         graphs_hit_.resize(static_cast<size_t>(backend::BMAX) * h_.n_layer);

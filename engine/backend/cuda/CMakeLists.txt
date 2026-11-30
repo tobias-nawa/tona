@@ -71,6 +71,14 @@ target_link_libraries(test_cuda_matvec PRIVATE tona_backend_cuda)
 set_target_properties(test_cuda_matvec PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
 add_test(NAME cuda_matvec COMMAND test_cuda_matvec)
 
+# The learned-gate kernels against a host reference; needs the GPU, no model file
+add_executable(test_cuda_gate tests/test_cuda_gate.cu)
+target_include_directories(test_cuda_gate PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_cuda_gate PRIVATE tona_backend_cuda)
+set_target_properties(test_cuda_gate PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+add_test(NAME cuda_gate COMMAND test_cuda_gate)
+set_tests_properties(cuda_gate PROPERTIES LABELS gpu)
+
 # Types of the grouped expert call follow the layer they belong to (no device needed)
 add_executable(test_cuda_moe_tc_types tests/test_cuda_moe_tc_types.cu)
 target_include_directories(test_cuda_moe_tc_types PRIVATE ${PROJECT_SOURCE_DIR})

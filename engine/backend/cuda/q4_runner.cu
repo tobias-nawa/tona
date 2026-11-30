@@ -319,7 +319,11 @@ void Q4Runner::encode_layer_pre(int slot_idx, uint32_t l, int nb) {
 void Q4Runner::encode_lookahead(uint32_t l, int nb) {
     cudaStream_t st = stream_.get();
     const DevMat& next = w_.layers()[l + 1].moe.router;
+    FeatDump& dump = offload_->lookahead().dump();
+    if (dump.on()) dump.capture_true(sc_.mixed.as<float>(), sc_.router.as<float>(), nb, st);
     kern::launch_matvec(next.type, q4_dense_mv(next, sc_, sc_.mixed.as<float>(), sc_.router.as<float>(), nb), st);
+    if (dump.on()) dump.capture_stale(sc_.router.as<float>(), nb, st);
+    if (gate_.on()) gate_.apply(l, sc_.mixed.as<float>(), sc_.router.as<float>(), nb, st);
     kern::RouterArgs la{sc_.router.as<float>(),        offload_->lookahead().d_ids(),
                         offload_->lookahead().d_w(),   nullptr,
                         static_cast<int>(h_.n_expert), Lookahead::kK};

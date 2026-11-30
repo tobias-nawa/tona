@@ -11,6 +11,7 @@
 #include "backend/cuda/offload.h"
 #include "backend/cuda/q4_plan.h"
 #include "backend/cuda/q4_weights.h"
+#include "backend/env.h"
 #include "cpu/experts.h"
 #include "model/qwen4exp.h"
 
@@ -104,6 +105,10 @@ public:
     const OffloadStats& stats() const { return stats_; }
     Lookahead& lookahead() { return la_; }
     // Prefetch is for the promotion path: with every miss on the CPU (a cheap CPU call) the copies would only compete
+    // The copies per layer when TONA_CUDA_PREFETCH is not set (the learned gate predicts better, it earns one more)
+    void default_prefetch(int n) {
+        if (env::text("TONA_CUDA_PREFETCH") == nullptr) pf_max_ = n;
+    }
     bool prefetch_active() const { return pf_max_ > 0 && !(cpu_keep_ == kKeepAuto && share_.cheap_cpu_call()); }
     // Before copy_route_d2h: the candidates of the next layer were computed for this one
     void lookahead_next(bool has_next) { la_has_next_ = has_next; }

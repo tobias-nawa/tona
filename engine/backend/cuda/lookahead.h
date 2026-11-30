@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "backend/cuda/device.h"
+#include "backend/cuda/feat_dump.h"
 #include "backend/cuda/plan.h"
 
 namespace tona::cuda {
@@ -23,6 +24,7 @@ namespace tona::cuda {
 // Bolt 10 of 16: -7 %).
 constexpr int kPrefetchOrnith = 2;
 constexpr int kPrefetchBolt = 4;
+constexpr int kPrefetchCoderLearned = 4;  // with the learned gate (gate_sidecar.h), set by Q4Runner
 constexpr int kPrefetchCoder =
     3;  // Coder MTP: 3 copies +3.9 %, 2: +3.0 %, 4: +2.9 %, 1: +0.8 % (lower precision of the top 8)
 
@@ -36,6 +38,7 @@ public:
         h_ids_.alloc(max_tokens * kK * sizeof(int));
         stats_ = std::getenv("TONA_LA_STATS") != nullptr;
     }
+    FeatDump& dump() { return dump_; }
     int* d_ids() { return d_ids_.as<int>(); }
     float* d_w() { return d_w_.as<float>(); }
 
@@ -46,6 +49,7 @@ public:
         cuda_check(cudaMemcpyAsync(h_ids_.as<int>(), d_ids_.as<int>(), static_cast<size_t>(nb) * kK * sizeof(int),
                                    cudaMemcpyDeviceToHost, st),
                    "d2h lookahead");
+        if (dump_.on()) dump_.d2h(nb, st);
     }
 
     // The candidates for `layer` (kK per token, best first) when the last observe() produced them for this token count
@@ -56,6 +60,7 @@ public:
     // After the route sync of layer l: score the prediction made for it, keep the candidates for l + 1
     void observe(uint32_t l, int nb, int nu, const int* ids, const LruCache& cache) {
         if (stats_ && pred_layer_ == l && pred_nb_ == nb) score(nb, nu, ids, cache);
+        if (pending_ && dump_.on()) dump_.write(l, nb);
         if (pending_) {
             pred_.assign(h_ids_.as<int>(), h_ids_.as<int>() + static_cast<size_t>(nb) * kK);
             pred_layer_ = l + 1;
@@ -112,6 +117,7 @@ private:
         std::fputc('\n', stderr);
     }
 
+    FeatDump dump_;
     DevBuf d_ids_, d_w_;
     PinnedBuf h_ids_;
     std::vector<int> pred_;
