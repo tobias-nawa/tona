@@ -65,7 +65,7 @@ package or repository declares (PyPI metadata, GitHub licence field), read on 20
 | astral-sh/ruff-pre-commit | `.pre-commit-config.yaml` | Apache-2.0 (the hook repository; ruff itself is MIT) |
 | shellcheck-py/shellcheck-py | `.pre-commit-config.yaml` | MIT (the wrapper; ShellCheck itself is GPL-3.0, run as a separate program) |
 | rhysd/actionlint | `.pre-commit-config.yaml` | MIT |
-| zizmorcore/zizmor-pre-commit | `.pre-commit-config.yaml` | the hook repository declares none; zizmor itself is MIT |
+| zizmor | hook `zizmor` (PyPI package, pinned) | MIT |
 | github.com/zricethezav/gitleaks/v8 | `.pre-commit-config.yaml` (gitleaks, built from this module path) | MIT |
 | Homebrew `libomp` (LLVM OpenMP runtime) | `scripts/release-build-macos.sh`, shipped as `libomp.dylib` in the macOS release | Apache-2.0 with LLVM exception (`licenses/llvm-LICENSE.TXT`) |
 | Homebrew `openssl@3` | same, linked statically into the macOS `tona` | Apache-2.0 (`licenses/openssl-LICENSE.txt`) |

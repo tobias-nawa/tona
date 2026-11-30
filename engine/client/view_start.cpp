@@ -27,6 +27,8 @@ std::string conversation_row(const Conversation& c) {
     } else if (c.state == "prefill") {
         state = tr("conv_reads"),
         rate = std::format("{:.0f} % · {} {}", 100 * c.prefill_fraction, fnum(c.prefill_tok_s), tr("unit_tok_s"));
+    } else if (c.state == "parked") {
+        state = tr("conv_parked"), rate = "";
     } else {
         state = tr("conv_waits"), rate = "";
     }
@@ -105,6 +107,13 @@ void memory_rows(const UiState& s, Lines& out) {
     out.push_back("   " + cell(tr("mem_chats"), 16) + " " +
                   meter((double)s.server.conversation_count() / slots, kBarWidth) + "  " +
                   fill(tr("mem_chats_of"), fnum(s.server.conversation_count()), fnum(slots)));
+    if (s.server.kv_pool.present) {
+        const KvPoolView& kp = s.server.kv_pool;
+        const std::string slots_txt =
+            fill(tr("mem_kv_slots"), fnum(kp.slots_active), fnum(kp.slots_cold), fnum(kp.slots_parked));
+        out.push_back("   " + cell(tr("mem_kv"), 16) + " " +
+                      fill(tr("mem_kv_summary"), fnum(kp.vram_kv_mb), fnum(kp.gtt_kv_mb), slots_txt));
+    }
 }
 
 std::string recent_row(const RecentRequest& r) {

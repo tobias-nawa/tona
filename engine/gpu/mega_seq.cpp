@@ -139,7 +139,11 @@ void Mega::alloc_seqs() {
     seq_host_.assign(n_seqs_, {});
     lazy_slots_ = env::integer("TONA_LAZY_SLOTS", kv_stepped_ ? 1 : 0) != 0;
     slot_table_.init(n_seqs_, true);  // slot 0 active; further slots mark active as allocated
-    if (n_seqs_ <= 1) return;
+    kv_pool_.init(n_seqs_, backend::priority());
+    if (n_seqs_ <= 1) {
+        sync_kv_pool();
+        return;
+    }
     if (mtp_on_) alloc_mtp_seq_bufs();
     const size_t per_vram = backend::slot_init_vram_bytes(seq_bufs_);
     const size_t per_pin = backend::slot_init_pin_bytes(seq_bufs_, state_bytes());
@@ -148,12 +152,14 @@ void Mega::alloc_seqs() {
             alloc_slot_buffers(s);
             slot_table_.mark_active(s);
         }
+        sync_kv_pool();
         // scripts/bench-decode.sh reads "pinned" from this line
         if (env::text("TONA_VRAM_LOG"))
             std::fprintf(stderr, "Sequences: %d slots, %.0f MB VRAM and %.0f MB pinned per further slot\n", n_seqs_,
                          per_vram / 1e6, per_pin / 1e6);
         return;
     }
+    sync_kv_pool();
     if (env::text("TONA_VRAM_LOG"))
         std::fprintf(
             stderr,
@@ -240,11 +246,9 @@ void Mega::rebind_slot_programs(int s) {
 // until allocating a slot keeps TONA_VRAM_RESERVE_MB free for the desktop.
 void Mega::make_room_for_slot(size_t need_vram) {
     if (!elastic_.on() || need_vram == 0) return;
-    const int64_t reserve = env::integer("TONA_VRAM_RESERVE_MB", 1024) << 20;
-    const auto need = (int64_t)need_vram;
     int shrunk = 0;
     size_t freed_total = 0;
-    while (elastic_.live_generations() > 0 && vram_free_sysfs() - need < reserve) {
+    while (elastic_.live_generations() > 0 && kv_pool_.vram_needed_for_growth(need_vram, vram_free_sysfs()) > 0) {
         prefetch_drain();
         HIPCHECK(hipDeviceSynchronize());
         const size_t freed = elastic_.shrink(cache_);
@@ -255,6 +259,7 @@ void Mega::make_room_for_slot(size_t need_vram) {
         freed_total += freed;
         shrunk++;
     }
+    kv_pool_.set_elastic(elastic_.live_generations(), elastic_steps_);
     if (shrunk > 0 && env::text("TONA_VRAM_LOG"))
         std::fprintf(stderr, "Sequences: shrank %d elastic generation(s) (%.0f MB) before slot activation\n", shrunk,
                      freed_total / 1e6);
@@ -269,9 +274,11 @@ void Mega::activate_slot(int s) {
         upload_slot_programs(s);
         rebind_slot_programs(s);
         slot_table_.mark_active(s);
+        sync_kv_pool();
     } catch (...) {
         free_slot_storage(s);
         rebind_slot_programs(s);
+        sync_kv_pool();
         throw;
     }
     if (env::text("TONA_VRAM_LOG"))
@@ -295,6 +302,7 @@ bool Mega::deactivate_slot(int s) {
     free_slot_storage(s);
     rebind_slot_programs(s);
     slot_table_.mark_cold(s);
+    sync_kv_pool();
     if (env::text("TONA_VRAM_LOG"))
         std::fprintf(stderr, "Sequences: deactivated slot %d (%d/%d active, -%.0f MB VRAM, -%.0f MB pinned)\n", s,
                      slot_table_.active_count(), n_seqs_, freed_vram / 1e6, freed_pin / 1e6);
