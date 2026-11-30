@@ -175,7 +175,7 @@ blocks for 128 SMs. The pass is 36 % idle and the idle is mostly the wait for pr
 hit kernels; the promoted experts are waited for by `wait_promoted` right before their own range. The expert part of a layer (`q4_runner_moe.cu`) runs
 over a range of the work list; the quantized activations go to their own buffers (`exp_aq`, `exp_am`), because a first version quantized into `xq`, which
 the gate and up kernels of the second range still read: it gave different text (SHA `c0c62...`, `3fa4d...`, `abd11...`) and was fixed before this measurement.
-Layers with promoted experts leave the hit graph for plain launches (7 launches more per such layer).
+Layers with promoted experts leave the hit graph for plain launches (5 kernel launches more per such layer).
 Server, MTP, code task, 4 rounds x 4 requests per setting interleaved, warm requests (decode tok/s):
 off 182.1 185.2 184.8 179.3 179.0 178.5 187.1 185.0 185.3 187.2 185.5 184.6 (mean 183.6); on 195.6 193.5 194.0 194.1 192.5 192.4 194.2 191.2 191.8 194.5 193.8 192.7
 (mean 193.4). **+5.3 %**, spread 1 to 2 %, all 32 requests with the same output SHA (`ee8b0efdbb740a89`), cold first requests 70 to 139 (off) against 70 to 82 tok/s (on).
