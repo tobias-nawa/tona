@@ -91,6 +91,10 @@ bool PrefillRun::Step<Qwen4ExpPrefillTag>::qsa_layer(const PfLayer& F, bool tail
     r_.gemmq(F.attn.v, B.mixed16, d, b.tv, nkv * hd, n);
     r_.share_x8(false);
     if (!tail) r_.gemmq_f16(F.attn.idx.idx_q, B.mixed16, d, b.iq, D.ih * D.idim, n);
+    // An image request rotates every token by its own (t, h, w), a pool block by that of its first member; text after
+    // an image by its cache index + the delta. Text only: no axes, the kernel of the text path.
+    const int32_t* axes = M.rope_ax_.upload(M.image_rows_, pos0, n, st);
+    const int32_t* pool_axes = M.rope_pax_.upload_pool(M.image_rows_, pos0, n, D.blk, st);
     launch_qsa_prep({b.qfull,
                      b.qn,
                      b.g,
@@ -116,7 +120,7 @@ bool PrefillRun::Step<Qwen4ExpPrefillTag>::qsa_layer(const PfLayer& F, bool tail
                      D.blk,
                      D.eps,
                      D.base},
-                    st);
+                    st, {M.rope_.delta, axes, pool_axes});
     launch_ring_store({b.rk, F.attn.idx.raw_ring, n, pos0, D.idim, MEGA_RAW_RING}, st);
     if (tail) return false;  // KV, pool and indexer ring stand, the rest is never read
     select_blocks(F, b);

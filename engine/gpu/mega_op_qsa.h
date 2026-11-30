@@ -48,19 +48,19 @@ __device__ __forceinline__ QsaPrep qsa_prep_args(const MegaOp& op) {
 }
 
 // Unit u of token b, positions pos: q head u (norm + RoPE) and its gate
-__device__ __forceinline__ void qsa_prep_q(const QsaPrep a, const Ctx c, int b, int64_t u, int64_t pos) {
+__device__ __forceinline__ void qsa_prep_q(const QsaPrep a, const Ctx c, int b, int64_t u, int64_t rpos) {
     const float* qf = a.qfull + (int64_t)b * 2 * a.nh * a.hd;
-    wave_norm_rope<8>(qf + u * 2 * a.hd, a.qn + (int64_t)b * a.nh * a.hd + u * a.hd, a.q_norm, pos, a.base, a.eps);
+    wave_norm_rope<8>(qf + u * 2 * a.hd, a.qn + (int64_t)b * a.nh * a.hd + u * a.hd, a.q_norm, rpos, a.base, a.eps);
     for (int i = c.lane; i < a.hd; i += WAVE)
         a.g[(int64_t)b * a.nh * a.hd + u * a.hd + i] = qf[u * 2 * a.hd + a.hd + i];
 }
 
-// K (norm + RoPE) or V of one head -> int8 into the row of the position
-__device__ __forceinline__ void qsa_prep_kv(const QsaPrep a, const Ctx c, int b, int64_t u, int64_t pos) {
+// K (norm + RoPE at rpos) or V of one head -> int8 into the row of the position
+__device__ __forceinline__ void qsa_prep_kv(const QsaPrep a, const Ctx c, int b, int64_t u, int64_t pos, int64_t rpos) {
     const bool is_v = u >= a.nh + a.nkv;
     const int h = (int)(u - a.nh - (is_v ? a.nkv : 0));
     float* src = (is_v ? (float*)a.tv : a.tk) + ((int64_t)b * a.nkv + h) * a.hd;
-    if (!is_v) wave_norm_rope<8>(src, src, a.k_norm, pos, a.base, a.eps);
+    if (!is_v) wave_norm_rope<8>(src, src, a.k_norm, rpos, a.base, a.eps);
     float v[8];
 #pragma unroll
     for (int k = 0; k < 8; k++) v[k] = src[c.lane + 32 * k];
@@ -69,8 +69,9 @@ __device__ __forceinline__ void qsa_prep_kv(const QsaPrep a, const Ctx c, int b,
                 (float*)(r + (int64_t)a.nkv * 2 * a.hd) + h * 16 + (is_v ? 8 : 0), c.lane);
 }
 
-// Stores the raw indexer key of the token in the ring; at the end of a block the pool entry of that block.
-__device__ __forceinline__ void qsa_prep_pool(const QsaPrep a, const Ctx c, int b, int64_t pos) {
+// Stores the raw indexer key of the token in the ring; at the end of a block the pool entry of that block, rotated at
+// the RoPE position of its first member (the first member lies after the last image: the prompt ends with text)
+__device__ __forceinline__ void qsa_prep_pool(const QsaPrep a, const Ctx c, int b, int64_t pos, int64_t rdelta) {
     const int idim = a.idim, blk = a.blk;
     float* dst_ring = a.ring + (pos % RAW_RING) * idim;
     for (int i = c.lane; i < idim; i += WAVE) dst_ring[i] = a.trk[(int64_t)b * idim + i];
@@ -91,7 +92,7 @@ __device__ __forceinline__ void qsa_prep_pool(const QsaPrep a, const Ctx c, int 
     const float scale = rsqrtf(wave_sum(ss) / idim + a.eps);
 #pragma unroll
     for (int k = 0; k < 4; k++) v[k] *= scale * a.idx_k_norm[c.lane + 32 * k];
-    rope_pair_yarn(v[0], v[1], c.lane, first, a.base);
+    rope_pair_yarn(v[0], v[1], c.lane, first + rdelta, a.base);
 #pragma unroll
     for (int k = 0; k < 4; k++) dst[c.lane + 32 * k] = v[k];
 }
@@ -99,19 +100,21 @@ __device__ __forceinline__ void qsa_prep_pool(const QsaPrep a, const Ctx c, int 
 __device__ __noinline__ void op_qsa_prep(const MegaOp& op, const Ctx& c) {
     const QsaPrep a = qsa_prep_args(op);
     const int64_t per = a.nh + 2 * a.nkv + 1 + a.ih;
+    // M-RoPE after an image: RoPE position = cache index + rdelta (0 without an image)
+    const int64_t rd = op.seq >= 0 ? c.P->srdelta[op.seq] : c.P->rdelta;
     for (int64_t u0 = c.gw; u0 < c.nb * per; u0 += c.GW) {
         const int b = (int)(u0 / per);
         const int64_t u = u0 % per, pos = c.pos + b;
         if (u < a.nh) {
-            qsa_prep_q(a, c, b, u, pos);
+            qsa_prep_q(a, c, b, u, pos + rd);
         } else if (u < a.nh + 2 * a.nkv) {
-            qsa_prep_kv(a, c, b, u, pos);
+            qsa_prep_kv(a, c, b, u, pos, pos + rd);
         } else if (u == a.nh + 2 * a.nkv) {
-            qsa_prep_pool(a, c, b, pos);
+            qsa_prep_pool(a, c, b, pos, rd);
         } else if (qsa_select(op, pos)) {
             const int64_t h = u - a.nh - 2 * a.nkv - 1;
             float* iq = a.idx_q + (int64_t)b * a.ih * a.idim + h * a.idim;
-            wave_norm_rope<4>(iq, iq, a.idx_q_norm, pos, a.base, a.eps);
+            wave_norm_rope<4>(iq, iq, a.idx_q_norm, pos + rd, a.base, a.eps);
         }
     }
 }

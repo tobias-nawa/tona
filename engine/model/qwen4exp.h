@@ -33,6 +33,7 @@ struct Hparams {
     // QSA
     uint32_t n_head = 0, n_head_kv = 0, head_dim = 0;  // 24, 2, 256
     uint32_t rope_dims = 0;                            // 64
+    std::array<uint32_t, 4> rope_sections{};           // [11, 11, 10, 0]; all 0 when the file has none
     float rope_base = 0;
     uint32_t idx_heads = 0, idx_dim = 0, idx_top_k = 0, idx_block = 0;  // 4, 128, 2048 tokens, 4
     uint32_t idx_top_k_gguf = 0;  // idx_top_k as the GGUF has it; idx_top_k itself follows TONA_IDX_TOPK

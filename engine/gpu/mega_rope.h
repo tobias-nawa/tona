@@ -50,6 +50,24 @@ public:
         HIPCHECK(hipMemcpyAsync(dev_, host_.data(), host_.size() * sizeof(int32_t), hipMemcpyHostToDevice, st));
         return dev_;
     }
+    // The (t, h, w) of the first member of the indexer pool block that each token of [pos0, pos0 + n) completes (blocks
+    // of blk positions; zeros for the other tokens). A block can start in an earlier chunk, so the chunk's own triples
+    // do not hold it.
+    const int32_t* upload_pool(const backend::ImageRows* rows, int64_t pos0, int n, int blk, hipStream_t st) {
+        if (!rows || rows->rope.empty() || blk <= 0) return nullptr;
+        if (pos0 < 0 || pos0 + n > (int64_t)rows->rope.size())
+            throw std::runtime_error("gpu::Mega: the M-RoPE positions do not cover the prompt");
+        if ((size_t)n > cap_) grow((size_t)n);
+        host_.assign((size_t)n * 3, 0);
+        for (int i = 0; i < n; i++) {
+            const int64_t pos = pos0 + i;
+            if ((pos + 1) % blk != 0) continue;
+            const backend::RopePos& p = rows->rope[(size_t)(pos + 1 - blk)];
+            host_[(size_t)i * 3] = p.t, host_[(size_t)i * 3 + 1] = p.h, host_[(size_t)i * 3 + 2] = p.w;
+        }
+        HIPCHECK(hipMemcpyAsync(dev_, host_.data(), host_.size() * sizeof(int32_t), hipMemcpyHostToDevice, st));
+        return dev_;
+    }
     void release() {
         if (dev_) (void)trace::dev_free(dev_);
         dev_ = nullptr, cap_ = 0;

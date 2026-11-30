@@ -351,8 +351,8 @@ private:
     uint8_t* snap_ = nullptr;
     bool snap_valid_ = false;
     int64_t snap_pos_ = 0;
-    RopeState rope_;       // M-RoPE of the slot: RoPE position minus cache index (gpu/mega_rope.h), 0 without images
-    RopeAxesBuf rope_ax_;  // positions of the chunk of an image prefill
+    RopeState rope_;  // M-RoPE of the slot: RoPE position minus cache index (gpu/mega_rope.h), 0 without images
+    RopeAxesBuf rope_ax_, rope_pax_;  // M-RoPE (t, h, w) of a prefill chunk; of its pool blocks' first members
     std::vector<int32_t> snap_tokens_;
     int snap_commit_ = 0, snap_parity_ = 0;
     unsigned long long *d_prof_ = nullptr, *d_arr_ = nullptr;

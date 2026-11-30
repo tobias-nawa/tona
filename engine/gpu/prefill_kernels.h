@@ -211,6 +211,9 @@ struct QsaPrepArgs {
 struct QsaMrope {
     int64_t rdelta = 0;
     const int32_t* axes = nullptr;
+    // [n][3]: the (t, h, w) of the first member of the pool block that each token completes (indexer layers only; null:
+    // first member index + rdelta)
+    const int32_t* pool_axes = nullptr;
     bool active() const { return rdelta != 0 || axes; }
 };
 // YaRN table of the RoPE in launch_qsa_prep (constant memory of this translation unit); native until set

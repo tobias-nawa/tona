@@ -92,6 +92,32 @@ __device__ __forceinline__ void qsa_kv_unit_m(const QsaPrepArgs& a, const QsaUni
                 (float*)(r + (int64_t)a.nkv * 2 * a.hd) + h * 16 + (is_v ? 8 : 0), w.lane);
 }
 
+// qsa_pool_unit with M-RoPE: the pooled key rotates at the (t, h, w) of its first member (pax), without axes at the
+// first member's index + rdelta. A copy, so qsa_pool_unit (the text path) keeps its code.
+__device__ __forceinline__ void qsa_pool_unit_m(const QsaPrepArgs& a, const QsaUnit& w, const RopeAxes* pax,
+                                                int64_t rdelta) {
+    if ((w.pos + 1) % a.blk != 0) return;
+    const int64_t first = w.pos + 1 - a.blk;
+    float* dst = a.pool + (w.pos / a.blk) * a.idim;
+    float v[4], ss = 0;
+#pragma unroll
+    for (int k = 0; k < 4; k++) {
+        float m = 0;
+        for (int r = 0; r < a.blk; r++) {
+            const int64_t p = first + r;
+            m += (p >= a.pos0 ? a.rk + (p - a.pos0) * a.idim : a.ring + (p % RAW_RING) * a.idim)[w.lane + 32 * k];
+        }
+        v[k] = m * (1.0f / a.blk);
+        ss += v[k] * v[k];
+    }
+    const float scale = rsqrtf(wave_sum(ss) / a.idim + a.eps);
+#pragma unroll
+    for (int k = 0; k < 4; k++) v[k] *= scale * a.idx_k_norm[w.lane + 32 * k];
+    rope_pair_yarn(v[0], v[1], w.lane, pax ? rope_axis_pos(w.lane, *pax) : first + rdelta, a.base);
+#pragma unroll
+    for (int k = 0; k < 4; k++) dst[w.lane + 32 * k] = v[k];
+}
+
 __global__ void k_qsa_prep_mrope(QsaPrepArgs a, QsaMrope m) {
     const int64_t per = a.nh + 2 * a.nkv + 1 + a.ih;
     const int64_t u0 = ((int64_t)blockIdx.x * TPB + threadIdx.x) / WAVE;
@@ -106,7 +132,13 @@ __global__ void k_qsa_prep_mrope(QsaPrepArgs a, QsaMrope m) {
         for (int i = lane; i < a.hd; i += WAVE) a.g[t * a.nh * a.hd + u * a.hd + i] = qf[u * 2 * a.hd + a.hd + i];
     } else if (u < a.nh + 2 * a.nkv) {
         qsa_kv_unit_m(a, {t, u, pos, lane}, pos + m.rdelta, ax);
-    }  // Ornith's launch has no pool and no indexer units (ih = 0, blk beyond any position)
+    } else if (u == a.nh + 2 * a.nkv) {  // Ornith: blk beyond any position, nothing to do
+        const RopeAxes* pax = m.pool_axes ? reinterpret_cast<const RopeAxes*>(m.pool_axes) + t : nullptr;
+        qsa_pool_unit_m(a, {t, u, pos, lane}, pax, m.rdelta);
+    } else {  // indexer query (Coder)
+        float* q = a.iq + t * a.ih * a.idim + (u - a.nh - 2 * a.nkv - 1) * a.idim;
+        wave_norm_rope_m<4>(q, q, a.idx_q_norm, pos + m.rdelta, ax, {a.base, a.eps});
+    }
 }
 
 __global__ void k_idx_score(IdxScoreArgs a) {
@@ -226,7 +258,6 @@ void set_prefill_yarn(const rope::YarnTable& t) { upload_yarn(t); }
 void check_prefill_yarn(const rope::YarnTable& t) { check_yarn(t, "prefill_qsa.hip"); }
 void launch_qsa_prep(const QsaPrepArgs& a, hipStream_t st, const QsaMrope& m) {
     const int64_t per = a.nh + 2 * a.nkv + 1 + a.ih;
-    if (m.active() && a.ih != 0) throw std::invalid_argument("launch_qsa_prep: M-RoPE has no indexer units");
     if (m.active())
         k_qsa_prep_mrope<<<blocks_for((int64_t)a.n * per * WAVE), TPB, 0, st>>>(a, m);
     else
