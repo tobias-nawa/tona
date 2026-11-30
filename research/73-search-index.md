@@ -204,10 +204,25 @@ CPU-side work (expert offload, sampling): **Unchecked**; the measurement must ru
 
 ## Proposal
 
-**Model pair.** Qwen3-Embedding-0.6B (Q8_0, 0.64 GB) for chunks and queries, MRL-truncated to 512 dims, stored as int8;
-Qwen3-Reranker-0.6B (Q8_0, 0.64 GB) as an optional second stage when the GPU is free. Arms to compare before this is fixed:
-EmbeddingGemma 2 (higher vendor MTEB Code, 8K context, smaller text core), LateOn-Code-edge (17M, CPU-sized, ColGrep's model), and
-jina-code-embeddings-1.5b as a ceiling only (CC-BY-NC).
+**Decision proposal (measured on the dev split, confirmed once on the held-out split; section "Measured on the GPU").**
+
+- **Lexical base:** SQLite FTS5 with the trigram tokenizer (quote classes, substring paths, the purge recipe) plus a
+  unicode61 table with porter for prose; both feed the fusion. Trigram alone has the best symbol and heading recall;
+  unicode61 ranks the paraphrase classes better (heading-para 0.575 against 0.542). Own BM25 stays a reference arm.
+- **Semantic arm: late interaction, LateOn-Code (149M, 128 dimensions, Apache-2.0 on its card) fused with the lexical
+  lists by a query-shape router**, not a dense embedder and not a reranker. Dev macro MRR@10 0.720 and held-out 0.718,
+  against 0.610 and 0.574 for trigram FTS5 alone, 0.651 and 0.631 for the best dense hybrid (Qwen3-Embedding-0.6B). The
+  CPU-sized LateOn-Code-edge (17M, 48 dimensions) reaches 0.691 alone (0.704 for the large model) and is the fallback for
+  small machines.
+- **Rerank: no** as a default. Qwen3-Reranker-0.6B costs 520 to 640 ms per query, lowers the quote classes when applied
+  to all queries, and on questions only (0.711 on dev, 0.685 held-out) is not better than late interaction (0.704, 0.711)
+  at 40 ms. Keep the route as an optional, GPU-idle feature for notes search.
+- **Dense embedder:** only where a client asks for `/v1/embeddings` (Roo, Continue); Qwen3-Embedding-0.6B (512 dimensions,
+  int8) stays the model of that route. No dense model beat it by more than the class spread (EmbeddingGemma 2 wins
+  heading-para, jina-code only behaviour and is CC-BY-NC).
+
+Candidates before the measurement, kept for the record: Qwen3-Embedding-0.6B (Q8_0, 0.64 GB) with Qwen3-Reranker-0.6B as a
+second stage; EmbeddingGemma 2; LateOn-Code-edge; jina-code-embeddings-1.5b as a ceiling only.
 
 **API.** (1) `POST /v1/embeddings` in the OpenAI shape: `input` string or array, `dimensions` (MRL, re-normalised),
 `encoding_format` float or base64, `usage`; L2-normalised output; `--embedding`-style models only. (2) `POST /v1/rerank` with
@@ -216,8 +231,9 @@ llama.cpp serves. (3) Tona-native `POST /v1/search` (`query`, `scope` notes, sou
 chunk, source id, score, locator) and the same as an **MCP server** with two or three lean tools for coding agents. Roo and
 Continue then work against (1) and (2) with their own stores; tona-app and MCP clients use (3).
 
-**Placement.** Query embedding and BM25 on the CPU, always, with the 0.64 GB embedder resident in RAM; no GPU switch for a
-query. Index build and rebuild at idle on the GPU (coder stopped, started back), with the CPU as the fallback that runs slowly
+**Placement.** Measured on a GPU only; the CPU placement of late interaction is open (MaxSim over 33,619 chunks, 247
+vectors each). Original proposal: query embedding and BM25 on the CPU, always, with the embedder resident in RAM; no GPU
+switch for a query. Index build and rebuild at idle on the GPU (coder stopped, started back), with the CPU as the fallback that runs slowly
 in the background; rerank only when the GPU is free or the result is not time-critical (notes search in tona-app).
 
 **Index design.** One store per user: SQLite for metadata and chunk text (`secure_delete = ON`); a contentless FTS5 table with
@@ -253,7 +269,15 @@ sabotage on a copy of the file (the yardstick's test table lists it).
 - The 0.6B reranker may add nothing (73.42 vs 75.41 on one pool [V]); the 4B (2.5 GB at Q4_K_M for the embedder family, reranker
   GGUF size not read) does not fit beside the coder.
 - llama.cpp's own path has open bugs on this model family (section 1); an own implementation needs its own reference run.
-- Late interaction needs a second index format and has no GGUF; ColGrep's numbers are one vendor's, one judge.
+- Late interaction needs a second index format and has no GGUF. The multi-vector index is large: about 316 MB per 10,000
+  chunks at int8 for LateOn-Code (631 MB at float16), 118 MB for the edge model; this repository (33,619 chunks) takes
+  about 1.0 GB at int8, and 1 M chunks would take about 32 GB, so a big corpus needs token pruning or a PLAID-style
+  candidate stage (both unmeasured here).
+- The query-shape router (a question word or a trailing question mark) is fitted to this repository's query classes;
+  the product has to confirm it on real queries. The fused arm costs p50 80 ms, p95 125 ms on the 4090 box with the
+  lexical side in Python; the budget (p95 under 100 ms for the lexical path as typed) holds for the lexical path only.
+- The weights are Apache-2.0 on both model cards (pinned revisions); the training data (a distilled code set derived from
+  a larger embedder's outputs) was not reviewed here.
 
 ## Yardstick to measure next
 
@@ -312,11 +336,34 @@ stemmer helps (+0.02 to +0.04). The statement "FTS5 trigram is the lexical store
 questions in words unicode61 is as good or better and its index is a fifth of the size (12.6 MB against 62 MB). Both can sit in one file, and
 the dense run decides what the lexical side must carry.
 
+## Measured on the GPU (dense, hybrid, rerank, late arms; 2026-11-30)
+
+Plan, all tables, stop rules and the held-out run: [2026-11-30-retrieval-dense-stages.md](measurements/2026-11-30-retrieval-dense-stages.md).
+Set: 2,875 dev and 725 held-out queries over this repository at `3bbd2a90`; file-level MRR@10 per class, macro over the six
+classes with enough queries.
+
+| arm | dev macro | held-out macro | dev p50 / p95 ms |
+|---|---|---|---|
+| FTS5 trigram | 0.610 | 0.574 | 12 / 29 |
+| own BM25 | 0.604 | 0.573 | 19 / 38 |
+| Qwen3-Embedding-0.6B, dense | 0.491 | 0.468 | 35 / 68 |
+| dense hybrid (RRF, router) | 0.657 | 0.631 | 58 / 103 |
+| rerank on questions | 0.711 | 0.685 | 519 / 550 |
+| LateOn-Code alone | 0.704 | 0.711 | 41 / 75 |
+| LateOn-Code fused with both lexical sides, router (chosen) | 0.720 | 0.718 | 80 / 126 |
+
+Findings: dense alone loses to lexical on quoted symbols and headings (0.48 and 0.49 against 0.71 to 0.89) and wins only the
+behaviour questions; no fixed fusion weight keeps a hybrid at the lexical level on the quote classes, a query-shape router
+does; a reranker over the top 30 chunks costs half a second and helps only questions; late interaction is the strongest
+semantic arm in every class except symbol-name. Two defects of the harness surfaced and were fixed (chunks of up to 56,745
+tokens from single JSON lines, now cut; VRAM held per arm).
+
 ## Open checks (nothing was run)
 
 1. CORE-Bench model tables ([arXiv 2606.11864](https://arxiv.org/abs/2606.11864) v3): which embedders and rerankers lead on
    issue-to-edit localisation; only the abstract was read.
-2. Training-data licences of LateOn-Code and the other code models (the cards do not say).
+2. Training-data licences of LateOn-Code and the other code models: the weights of LateOn-Code and LateOn-Code-edge are Apache-2.0
+   on their cards (pinned revisions); the training data (a distilled code set) was not reviewed.
 3. Qwen3 tokenizer against the coder's tokenizer: one shared token count for chunking, or two?
 4. (closed by the probe in section 3) FTS5 purge: `secure_delete=ON` plus `optimize` plus checkpoint; to repeat inside the
    yardstick job and on every SQLite version we ship; also try `automerge` or incremental `merge` instead of a full `optimize`
