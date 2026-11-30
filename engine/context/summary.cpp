@@ -64,24 +64,34 @@ Trail collect_trail(const std::vector<Message>& section) {
 }  // namespace
 
 std::vector<Message> summary_request(const std::vector<Message>& section, const std::string& evergreen_listing,
-                                     size_t transcript_chars) {
+                                     size_t transcript_chars, bool contextual, const std::string& previous) {
     std::string body;
     for (const auto& m : section) body += transcript(m, 1500);
     body = clip_middle(body, transcript_chars * 2 / 3, transcript_chars / 3);
     std::string user =
         "Standing list of the session now:\n" + (evergreen_listing.empty() ? "(empty)\n" : evergreen_listing);
+    std::string system = kSystem;
+    if (contextual) {
+        system +=
+            "\nBegin the summary with the line \"Scope: <product or module or files> > <topic>\" (what the section is "
+            "about), and, when it continues earlier work, the line \"Continues: <the earlier topic>\". Name the "
+            "subject "
+            "of every statement; a reader sees this summary without the others.";
+        user += "\nThe section before this one began: " + (previous.empty() ? std::string("(none)") : previous) + "\n";
+    }
     user += "\nSection:\n" + body;
-    return {{"system", kSystem, "", {}}, {"user", user, "", {}}};
+    return {{"system", system, "", {}}, {"user", user, "", {}}};
 }
 
 std::vector<Message> digest_request(const std::string& overview, const std::string& section_summary, size_t max_words) {
     const std::string system =
-        "You keep one overview of a long coding-agent session. You get the overview so far and the summary of the next "
-        "part. Write the updated overview in at most " +
-        std::to_string(max_words) +
-        " words: keep file paths, symbols, commands, identifiers, numbers, rules and decisions verbatim; when the new "
-        "part changes a value or reverses a decision, write the new one and drop the old; drop what is resolved. No "
-        "preamble.";
+        "You keep one structured overview of a long coding-agent session, in four parts: Intent (what the user wants), "
+        "Files (paths touched and what changed), Decisions (choices, rules and values in force), Next (open work). You "
+        "get the overview so far and the summary of the next part; merge only what the new part adds or changes into "
+        "the matching part and leave the rest as it is. Keep file paths, symbols, commands, identifiers and numbers "
+        "verbatim; when the new part changes a value or reverses a decision, write the new one and drop the old. At "
+        "most " +
+        std::to_string(max_words) + " words in all. No preamble.";
     return {{"system", system, "", {}},
             {"user",
              "Overview so far:\n" + (overview.empty() ? "(empty)" : overview) + "\n\nNew part:\n" + section_summary,

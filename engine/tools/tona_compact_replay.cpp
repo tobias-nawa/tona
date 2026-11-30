@@ -5,7 +5,8 @@
 //       [--labels FILE] [--trigger F] [--head F] [--tail F] [--weights REL,AGE,TREND,IMP,STALE,REFETCH,OPEN,RATING]
 //       [--mmr F] [--knapsack 0|1]
 //       [--dump-features FILE] [--step-tokens N] [--max-events N] [--summary-cache DIR] [--budget TOKENS | --dynamic
-//       FRACTION_OF_WINDOW] [--keep-tail TOKENS (harness)] [--digest FRACTION_OF_SUMMARY_BUDGET]
+//       FRACTION_OF_WINDOW] [--keep-tail TOKENS (harness)] [--digest FRACTION_OF_SUMMARY_BUDGET] [--contextual 1]
+//       [--extractive 1]
 // Variants that need the model (engine, harness) call the chat endpoint of --server; digest uses the
 // extractive summaries only, mask and none need nothing.
 #include <cstdio>
@@ -69,7 +70,9 @@ void write_event(Run& r, size_t end, const std::vector<Message>& out, const json
 std::string ask(Run& r, const context::SummaryWork& w) {
     if (!r.model || r.variant == "digest") return "";
     double s = 0;
-    const auto reply = r.model->chat(context::summary_request(w.msgs, w.evergreen_listing, 12000), 600, s);
+    const auto reply = r.model->chat(
+        context::summary_request(w.msgs, w.evergreen_listing, 12000, r.a.num("contextual", 0) != 0, w.previous), 600,
+        s);
     r.model_s += s, r.model_calls++;
     return reply;
 }
@@ -122,7 +125,7 @@ context::CompactParams params_of(const Run& r) {
     }
     x.mmr = r.a.num("mmr", x.mmr), x.knapsack = r.a.num("knapsack", 1) != 0;
     p.dump_features = r.a.str("dump-features");
-    p.digest_frac = r.a.num("digest", 0);
+    p.digest_frac = r.a.num("digest", 0), p.extractive = r.a.num("extractive", 0) != 0;
     return p;
 }
 

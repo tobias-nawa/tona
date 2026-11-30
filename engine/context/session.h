@@ -76,6 +76,7 @@ struct SummaryWork {
     uint64_t session = 0, key = 0;
     std::vector<Message> msgs;
     std::string evergreen_listing;
+    std::string previous;  // opening of the summary of the closed section before this one (contextual summaries)
     size_t tokens = 0;
 };
 

@@ -154,6 +154,28 @@ def score_step(history, pred, real_calls, user_text=""):
     return flags
 
 
+def probe_files(answer, history):
+    """Artifact probe (the file-trail question of the Factory evaluation, scored without a judge): precision and recall
+    of the paths the answer names against the files the session edited."""
+    truth = set(history.last_edit)
+    named = {t for t in re.findall(r"[\w.\-/]+\.\w+|[\w.\-]+/[\w.\-/]+", answer) if len(t) >= 4}
+    hit = {t for t in truth if any(t == n or t.endswith("/" + n) or n.endswith("/" + t) for n in named)}
+    return {
+        "named": len(named), "truth": len(truth), "hit": len(hit),
+        "recall": len(hit) / len(truth) if truth else None,
+        "precision": sum(1 for n in named if any(t == n or t.endswith("/" + n) or n.endswith("/" + t) for t in truth))
+        / len(named) if named else None,
+    }  # fmt: skip
+
+
+def probe_rules(answer, history):
+    """Recall probe on the rules of the user: the share of the paths and commands that the user's prohibitions name
+    which the answer repeats."""
+    tokens = {t for _, toks in history.rules for t in toks}
+    hit = {t for t in tokens if t in answer}
+    return {"truth": len(tokens), "hit": len(hit), "recall": len(hit) / len(tokens) if tokens else None}
+
+
 def summarize(step_flags):
     """Counts over the scored steps of one arm: {"steps", "parsed", and each flag's count}."""
     out = {"steps": len(step_flags), "parsed": sum(1 for f in step_flags if f.get("parsed"))}

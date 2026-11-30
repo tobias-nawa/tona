@@ -321,3 +321,31 @@ Reading, against the plan:
 - Default budget: no number from this curve is a recommendation yet. The synthetic knee (32K tokens, about 16 s of
   **prefill**) and the corpus C knee (below 2K for keep, 32K for the superseded value) argue for 32K as the cap and the
   behaviour benchmark decides below it.
+
+## Why the engine loses at small budgets: cause analysis and variants (plan)
+
+Written before the runs below. Question: at 4K and 16K the harness simulation keeps more of the synthetic keep facts
+than the engine (0.44 against 0.28, 0.59 against 0.46). Decision it serves: which change makes the engine at least as
+good at every size, or what limits it.
+
+Cause analysis on the existing curve (CPU, cached, the three synthetic seeds, 39 keep facts): the keep facts that the
+harness simulation holds and the engine loses, and where they stood. At 4K the engine loses 14 of them (goal,
+decisions, open items), 11 in sections that were not chosen and 3 in chosen sections whose summary dropped them; at 16K
+15 (10 not chosen, 5 dropped by the summary). All 14 and 15 are goals, decisions and open items, the kinds that the
+evergreen list is for, and the evergreen list of these runs was empty. Cause: the model writes 343 of its 721 add lines
+of the evergreen edits in the listing form ("+ E4 [decision] text") and the parser accepted only "+ decision: text".
+The hypothesis that section summaries lose their subject (context) is not what the data show: of the keep facts of
+kind decision, open item and file state that the engine does hold, every one stands with the words of its subject within
+150 characters; the loss is absence, not missing context. The fix is in `evergreen.cpp` with a unit test.
+
+Runs, all on the same synthetic seeds and cuts as the curve (engine only at 4K, 16K, 32K; the harness numbers stay):
+S2 the fix alone (the new baseline); X contextual section summaries (the summary starts with `Scope: ... > topic` and
+`Continues: ...`, scope from the files and the previous section's opening until the graph of #111 gives it); D the
+structured overview in the style of anchored iterative summarization (parts Intent, Files, Decisions, Next, merged
+incrementally in idle time, 40 % of the summary budget) plus ranked sections; E verbatim excerpts, i.e. the extractive
+digest of each section instead of the model summary (CPU only). Each variant is an ablation switch of the replay tool
+(`--contextual`, `--digest`, `--extractive`); after the decision the winner becomes the code path and the others go.
+Expectation: S2 raises engine keep at 4K and 16K by at least 0.15 (the 14 and 15 lost facts are mostly evergreen
+kinds; 0.15 is about 6 of the 39 facts); X, D and E are read against S2, a gain counts beyond the spread of three
+sessions. Corpus C is rerun with the fix (C3). GPU: S2 about 8 min, C3 about 4 min, X about 8 min, D about 10 min (one
+overview call per section, 60 sections, about 6 s each), E none.

@@ -10,8 +10,11 @@
 namespace tona::context {
 
 // System and user message that ask the model to summarize `section` and to edit the evergreen list
+// contextual (ablation): the summary starts with the scope of the section and the thread it continues; `previous` is
+// the opening of the summary of the section before it
 std::vector<Message> summary_request(const std::vector<Message>& section, const std::string& evergreen_listing,
-                                     size_t transcript_chars);
+                                     size_t transcript_chars, bool contextual = false,
+                                     const std::string& previous = "");
 
 struct ParsedSummary {
     std::string text, edits;

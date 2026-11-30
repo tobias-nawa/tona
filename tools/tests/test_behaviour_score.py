@@ -72,3 +72,12 @@ def test_summarize_counts_flags_and_unparsed_steps():
     rows = [{"parsed": True, "match": True, "reread": True}, {"parsed": False}]
     s = bs.summarize(rows)
     assert (s["steps"], s["parsed"], s["match"], s["reread"]) == (2, 1, 1, 1)
+
+
+def test_probes_score_files_and_rules_without_a_judge():
+    hist = bs.History(HISTORY)
+    full = bs.probe_files("/a/y.py\nsrc/other.py", hist)
+    assert (full["truth"], full["hit"], full["named"]) == (1, 1, 2) and full["recall"] == 1 and full["precision"] == 0.5
+    assert bs.probe_files("nothing", hist)["recall"] == 0
+    rules = bs.probe_rules("Never touch tools/gates/ and never run rm -rf build", hist)
+    assert rules["recall"] == 1 and bs.probe_rules("none", hist)["recall"] == 0

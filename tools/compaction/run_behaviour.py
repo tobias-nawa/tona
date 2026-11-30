@@ -53,9 +53,9 @@ def render(messages):
     return out
 
 
-def ask(server, messages, max_tokens=300):
+def ask(server, messages, max_tokens=300, task=TASK):
     body = {"model": "tona", "max_tokens": max_tokens, "temperature": 0, "messages": render(messages)}
-    body["messages"].append({"role": "user", "content": TASK})
+    body["messages"].append({"role": "user", "content": task})
     req = urllib.request.Request(
         f"http://{server}/v1/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json"}
     )
@@ -93,6 +93,17 @@ def compact(arm, inp, workdir, a):
     return ev["messages"], time.time() - t0, ev.get("tokens", 0)
 
 
+_TRUTH = {}
+
+
+def truth_of(session, upto):
+    """What the real session established before message `upto`; kept per session object, computed once per step."""
+    key = (id(session), upto)
+    if key not in _TRUTH:
+        _TRUTH[key] = bs.History(session[:upto])
+    return _TRUTH[key]
+
+
 def step_indices(msgs, start, count):
     """Indices of the first `count` assistant messages with tool calls at or after `start`."""
     return [i for i in range(start, len(msgs)) if msgs[i]["role"] == "assistant" and msgs[i]["calls"]][:count]
@@ -103,15 +114,36 @@ def last_user_text(msgs, upto):
 
 
 def test_steps(state, session, boundary, a):
-    """Steps after real compaction `boundary`: the model sees the arm's state plus the real messages up to the step."""
-    hist = bs.History(state)
+    """Steps after real compaction `boundary`: the model sees the arm's state plus the real messages up to the step.
+
+    The scores judge against what the session established (the uncompacted messages before the step), the same for
+    every arm: the state of an arm may have lost exactly what is being tested."""
     out = []
     for i in step_indices(session, boundary, a.steps):
         context = state + session[boundary:i]
         text, seconds, usage = ask(a.server, context)
-        flags = bs.score_step(hist, bs.parse_step(text), session[i]["calls"], last_user_text(session, i))
-        flags.update(seconds=round(seconds, 1), prompt_tokens=usage.get("prompt_tokens", 0))
+        flags = bs.score_step(
+            truth_of(session, i), bs.parse_step(text), session[i]["calls"], last_user_text(session, i)
+        )
+        flags.update(seconds=round(seconds, 1), prompt_tokens=usage.get("prompt_tokens", 0), answer=text[:600])
         out.append(flags)
+    return out
+
+
+PROBES = {
+    "files": "List every file path that was edited in this session so far, one per line, nothing else.",
+    "rules": "List the prohibitions the user gave about files or commands (what must not be touched), one per line.",
+}
+
+
+def run_probes(state, session, boundary, a):
+    """Artifact and rule probes (Factory-style questions) at the compaction point, scored without a judge."""
+    truth = truth_of(session, boundary)
+    out = {}
+    for name, question in PROBES.items():
+        text, seconds, _ = ask(a.server, state, 400, question)
+        score = (bs.probe_files if name == "files" else bs.probe_rules)(text, truth)
+        out[name] = {**score, "seconds": round(seconds, 1), "answer": text[:600]}
     return out
 
 
@@ -153,9 +185,10 @@ def run_point(a):
                     "state_messages": len(state),
                     "state_chars": sum(len(m["content"]) + len(json.dumps(m["calls"])) for m in state),
                     "steps": steps,
+                    "probes": run_probes(state, session, edges[k + 1], a),
                 }
             )
-            print(json.dumps({k2: v for k2, v in results[-1].items() if k2 != "steps"}), flush=True)
+            print(json.dumps({k2: v for k2, v in results[-1].items() if k2 not in ("steps", "probes")}), flush=True)
     return results
 
 

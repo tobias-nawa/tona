@@ -5,7 +5,8 @@
 #
 #   run_curve_part.sh SERVER_BIN REPLAY_BIN OUT_DIR CACHE_DIR CTX CHARS_PER_TOKEN OVERHEAD "BUDGETS" NAME:MESSAGES:CUT...
 #
-# Environment as for run_model_part.sh (TONA_MODEL, TONA_DRAFTER, TONA_PROFILE); SERVER_CTX (default 140000).
+# Environment as for run_model_part.sh (TONA_MODEL, TONA_DRAFTER, TONA_PROFILE); SERVER_CTX (default 140000);
+# ENGINE_EXTRA: more arguments of the engine runs (a variant under test); CURVE_ARMS=engine skips the harness runs.
 set -euo pipefail
 server=$1 replay=$2 out=$3 cache=$4 ctx=$5 cpt=$6 overhead=$7 budgets=$8
 shift 8
@@ -29,8 +30,10 @@ for spec in "$@"; do
     IFS=: read -r name messages cut <<<"$spec"
     for n in $budgets; do
         t1=$(date +%s)
+        # shellcheck disable=SC2086
         "$replay" --messages "$messages" --from "$cut" --to "$cut" "${common[@]}" --variant engine --budget "$n" \
-            --out "$out/$name/engine-$n" >/dev/null
+            ${ENGINE_EXTRA:-} --out "$out/$name/engine-$n" >/dev/null
+        [ "${CURVE_ARMS:-both}" = both ] || { echo "point $name $n wall_s $(($(date +%s) - t1))"; continue; }
         summary=$((n * 4 / 10 > 3000 ? 3000 : n * 4 / 10))
         "$replay" --messages "$messages" --from "$cut" --to "$cut" "${common[@]}" --variant harness \
             --keep-tail "$((n - summary))" --summary-tokens "$summary" --out "$out/$name/harness-$n" >/dev/null

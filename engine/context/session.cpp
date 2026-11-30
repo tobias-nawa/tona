@@ -154,9 +154,15 @@ std::optional<SummaryWork> SessionStore::next_work() const {
     for (const auto& s : sessions_)
         if (!last || s.seen > last->seen) last = &s;
     if (!last) return std::nullopt;
+    const SectionSummary* before = nullptr;
     for (const auto& sec : last->sections) {
-        if (!sec.closed || last->summaries.contains(sec.key)) continue;
+        if (!sec.closed) continue;
+        if (last->summaries.contains(sec.key)) {
+            before = &last->summaries.at(sec.key);
+            continue;
+        }
         SummaryWork w;
+        if (before) w.previous = before->text.substr(0, 240);
         w.session = last->id, w.key = sec.key, w.tokens = sec.tokens;
         w.msgs.assign(last->msgs.begin() + (ptrdiff_t)sec.first, last->msgs.begin() + (ptrdiff_t)sec.last);
         w.evergreen_listing = last->evergreen.listing();

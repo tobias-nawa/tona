@@ -42,13 +42,14 @@ struct Entry {
     bool digest = false;
 };
 
-Entry make_entry(const Snapshot& snap, const std::vector<Message>& msgs, size_t s, const TokenCounter& count) {
+Entry make_entry(const Snapshot& snap, const std::vector<Message>& msgs, size_t s, const TokenCounter& count,
+                 bool extractive) {
     const Section& sec = snap.sections[s];
     Entry e;
     e.section = s;
     const auto it = snap.summaries.find(sec.key);
     std::string body;
-    if (it != snap.summaries.end()) {
+    if (it != snap.summaries.end() && !extractive) {
         body = it->second.text;
     } else {
         const std::vector<Message> part(msgs.begin() + (ptrdiff_t)sec.first, msgs.begin() + (ptrdiff_t)sec.last);
@@ -239,7 +240,7 @@ bool compact_fresh(Compacted& r, const Snapshot& snap, const std::vector<Message
     const size_t body = body_start(msgs);
     std::vector<Entry> entries;
     for (size_t s = 0; s < snap.sections.size() && snap.sections[s].last <= cut; s++)
-        if (snap.sections[s].first >= body) entries.push_back(make_entry(snap, msgs, s, count));
+        if (snap.sections[s].first >= body) entries.push_back(make_entry(snap, msgs, s, count, p.extractive));
     if (entries.empty()) return false;
     const size_t budget = (size_t)(p.summary_frac * (double)p.n_ctx);
     const size_t ev_tokens = count(snap.evergreen.render());

@@ -206,6 +206,13 @@ void test_digest_fold_and_render() {
     EXPECT(compact(snap, h, 100, on, chars4).msgs[1].content.contains("OVERVIEW A"));
     EXPECT(!compact(snap, h, 100, off, chars4).msgs[1].content.contains("OVERVIEW A"));
     EXPECT(digest_request("", "x", 90)[0].content.contains("at most 90 words"));
+    // Contextual summaries (ablation): the request asks for the scope line and carries the opening of the one before
+    const std::vector<Message> sec{msg("user", "fix it"), msg("assistant", "done")};
+    const auto plain = summary_request(sec, "", 4000), ctx = summary_request(sec, "", 4000, true, "Fixed the parser.");
+    EXPECT(!plain[0].content.contains("Scope:") && ctx[0].content.contains("Scope:"));
+    EXPECT(ctx[1].content.contains("Fixed the parser.") && !plain[1].content.contains("began"));
+    const auto first = st.next_work();
+    EXPECT(!first || first->previous.contains("FIRST SUMMARY"));
 }
 
 void test_compact_history_diverges() {
