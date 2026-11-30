@@ -59,6 +59,7 @@ compute peaks.
 | `TONA_CUDA_PREFETCH_RANK` | 8 | Only candidates of rank below this value (per token) are copied |
 | `TONA_LA_STATS` | off | `1` prints how many misses the candidates cover (diagnostic) |
 | `TONA_ROUTE_TRACE` | off | File that gets one line per layer pass: routed experts with hit or miss, then the candidates (diagnostic, set `TONA_CUDA_PREFETCH=0` and `TONA_CUDA_LOOKAHEAD=1` to see the unhidden misses) |
+| `TONA_ROUTE_WAIT` | off | `1` prints the host wait on the route event of a layer (microseconds per layer plan, every 4000 plans; diagnostic) |
 | `TONA_CUDA_LOOKAHEAD` | off | `1` computes the candidates without copying (for the two diagnostics above) |
 
 Measurements: `research/measurements/2026-11-30-cuda-expert-cache-4090.md`.

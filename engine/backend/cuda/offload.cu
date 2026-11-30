@@ -111,7 +111,7 @@ void OffloadEngine::copy_route_d2h(const int* d_exp_ids, const float* d_exp_w, c
 void OffloadEngine::wait_promoted(uint32_t l, cudaStream_t compute_st) { wait_fill(compute_st, ev_fill_done_[l]); }
 
 void OffloadEngine::plan_layer(uint32_t l, int nb, LayerWorkPlan& plan, cudaStream_t compute_st) {
-    cuda_check(cudaEventSynchronize(ev_route_), "sync ev_route");
+    route_wait_.measure([&] { cuda_check(cudaEventSynchronize(ev_route_), "sync ev_route"); });
     pf_gate_.tick(l, nb, steady_ms());
     const int nu = static_cast<int>(h_.n_expert_used);
     const int* ids = h_exp_ids_.as<int>();

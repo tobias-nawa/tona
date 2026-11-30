@@ -364,7 +364,7 @@ void Q4OffloadEngine::copy_route_d2h(const int* d_exp_ids, const float* d_exp_w,
 }
 
 void Q4OffloadEngine::plan_layer(uint32_t l, int nb, LayerWorkPlan& plan, cudaStream_t compute_st) {
-    cuda_check(cudaEventSynchronize(ev_route_), "q4 sync ev_route");
+    route_wait_.measure([&] { cuda_check(cudaEventSynchronize(ev_route_), "q4 sync ev_route"); });
     pf_gate_.tick(l, nb, steady_ms());
     const int nu = static_cast<int>(h_.n_expert_used);
     const int* ids = h_exp_ids_.as<int>();

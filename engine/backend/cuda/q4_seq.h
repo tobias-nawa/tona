@@ -12,6 +12,7 @@
 #include "backend/cuda/prefetch_gate.h"
 #include "backend/cuda/q4_plan.h"
 #include "backend/cuda/q4_weights.h"
+#include "backend/cuda/route_wait.h"
 #include "cpu/experts.h"
 #include "model/qwen4exp.h"
 
@@ -128,6 +129,7 @@ private:
     int cpu_keep_ = -1;  // TONA_CUDA_CPU_KEEP: -1 no promotion, k misses left to the CPU, kKeepAuto the share_ model
     ShareModel share_;
     Lookahead la_;
+    RouteWait route_wait_;  // TONA_ROUTE_WAIT=1 (route_wait.h)
     PrefetchGate pf_gate_;  // the prefetch pauses while a copy costs more than a third of a layer (prefetch_gate.h)
     int pf_max_ = 0;        // TONA_CUDA_PREFETCH: experts copied ahead per layer (0: off)
     int pf_rank_ = 8;       // TONA_CUDA_PREFETCH_RANK: candidates per token that are looked at

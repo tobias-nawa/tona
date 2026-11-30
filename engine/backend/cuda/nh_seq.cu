@@ -276,7 +276,7 @@ void NhOffloadEngine::copy_route_d2h(int moe_idx, const NhRouteCopy& rc, int nb,
 }
 
 void NhOffloadEngine::plan_layer(int moe_idx, int nb, LayerWorkPlan& plan, cudaStream_t compute_st) {
-    cuda_check(cudaEventSynchronize(ev_route_), "nh sync route");
+    route_wait_.measure([&] { cuda_check(cudaEventSynchronize(ev_route_), "nh sync route"); });
     pf_gate_.tick(static_cast<uint32_t>(moe_idx), nb, steady_ms());
     const NhDevMoe& dm = w_.layers()[w_.moe_blocks()[moe_idx]].moe;
     const int nu = static_cast<int>(dm.n_used);
