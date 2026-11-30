@@ -3,6 +3,7 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
 import gpu_queue
 import pytest
@@ -292,3 +293,25 @@ def test_leftovers_of_a_job_are_stopped_when_it_ends(tmp_path, monkeypatch):
     while gpu_queue.alive(pid) and time.time() < deadline:
         time.sleep(0.05)
     assert not gpu_queue.alive(pid)
+
+
+def test_a_zombie_is_not_alive(tmp_path):
+    # a child that ended and was not reaped (what a container without a reaping PID 1 leaves behind)
+    proc = subprocess.Popen(["true"], start_new_session=True)
+    deadline = time.time() + 5
+    while time.time() < deadline and Path(f"/proc/{proc.pid}/stat").read_text().rpartition(")")[2].split()[0] != "Z":
+        time.sleep(0.02)
+    assert not gpu_queue.alive(proc.pid)
+    assert not gpu_queue.desktop_guard.group_alive(proc.pid)
+    proc.wait()
+    assert gpu_queue.alive(os.getpid()) and not gpu_queue.alive(2**22 + 12345)
+
+
+def test_stop_leftovers_stops_a_running_group(tmp_path, capsys):
+    proc = subprocess.Popen(["sleep", "60"], start_new_session=True)
+    assert gpu_queue.desktop_guard.group_alive(proc.pid)
+    gpu_queue.stop_leftovers(proc.pid)
+    proc.wait(5)
+    assert "stopping group" in capsys.readouterr().err
+    gpu_queue.stop_leftovers(proc.pid)  # nothing left: silent
+    assert capsys.readouterr().err == ""

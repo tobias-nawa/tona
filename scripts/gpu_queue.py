@@ -86,13 +86,17 @@ def queue_dir(lock: Path) -> Path:
 
 
 def alive(pid: int) -> bool:
+    """The process exists and is not a zombie (a zombie nobody reaps would hold a ticket or a test for ever)."""
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
     except PermissionError:
         return True
-    return True
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0] != "Z"
+    except (OSError, IndexError):
+        return True
 
 
 def ticket_kind(path: Path) -> str:
