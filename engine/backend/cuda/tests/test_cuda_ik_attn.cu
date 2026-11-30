@@ -1,0 +1,117 @@
+// Inkling attention kernels (kernels/ik_attn.h) against the CPU reference at the model's shapes (24 Q heads, 8 KV
+// heads, head dim 128, rank-16 bias over 1024 distances): the clips of Q, K, V, R, and the attention with sink over a
+// window (ring cache, local layers) and over all positions (global layers, with tau). K and V are F16 in the cache, the
+// reference gets the same rounded values. A token alone and the same token in a call of 8 must agree bit for bit.
+// Needs the GPU, no model file.
+#include <cuda_fp16.h>
+#include <cuda_runtime.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <random>
+#include <vector>
+
+#include "backend/cuda/device.h"
+#include "backend/cuda/kernels/ik_attn.h"
+#include "cpu/ref_inkling_ops.h"
+
+namespace {
+
+using namespace tona::cuda;
+std::mt19937 rng(5);
+constexpr int kNh = 24, kNkv = 8, kHd = 128, kRel = 16, kExtent = 1024;
+
+std::vector<float> random_vec(size_t n, float lo, float hi) {
+    std::uniform_real_distribution<float> d(lo, hi);
+    std::vector<float> v(n);
+    for (auto& x : v) x = d(rng);
+    return v;
+}
+
+float round_f16(float x) { return __half2float(__float2half(x)); }
+
+template <class T>
+DevBuf upload(const std::vector<T>& v) {
+    DevBuf b(std::max<size_t>(v.size() * sizeof(T), 4));
+    cuda_check(cudaMemcpy(b.raw(), v.data(), v.size() * sizeof(T), cudaMemcpyHostToDevice), "upload");
+    return b;
+}
+
+template <class T>
+std::vector<T> download(const DevBuf& b, size_t n) {
+    std::vector<T> v(n);
+    cuda_check(cudaMemcpy(v.data(), b.raw(), n * sizeof(T), cudaMemcpyDeviceToHost), "download");
+    return v;
+}
+
+double worst_abs(const std::vector<float>& a, const std::vector<float>& b) {
+    double w = 0;
+    for (size_t i = 0; i < a.size(); ++i) w = std::max(w, (double)std::fabs(a[i] - b[i]));
+    return w;
+}
+
+int check_clip(int n_tok, bool tau_on) {
+    auto q = random_vec((size_t)n_tok * kNh * kHd, -3, 3), k = random_vec((size_t)n_tok * kNkv * kHd, -3, 3);
+    auto v = random_vec((size_t)n_tok * kNkv * kHd, -3, 3), r = random_vec((size_t)n_tok * kNh * kRel, -2, 2);
+    const auto qs = random_vec((size_t)kNh * kHd, 0.5f, 1.5f), rs = random_vec((size_t)kNh * kRel, 0.5f, 1.5f);
+    const auto tau = random_vec(n_tok, 1.0f, 1.5f);
+    auto q0 = q, k0 = k, v0 = v, r0 = r;
+    for (int t = 0; t < n_tok; ++t) {
+        for (int h = 0; h < kNh; ++h) {
+            tona::ref::clip_row(&q0[((size_t)t * kNh + h) * kHd], kHd, &qs[(size_t)h * kHd], 22.63f);
+            tona::ref::clip_row(&r0[((size_t)t * kNh + h) * kRel], kRel, &rs[(size_t)h * kRel], 8.0f);
+        }
+        for (int h = 0; h < kNkv; ++h) {
+            tona::ref::clip_row(&k0[((size_t)t * kNkv + h) * kHd], kHd, nullptr, 22.63f);
+            tona::ref::rms_norm(&v0[((size_t)t * kNkv + h) * kHd], kHd, 1e-6f);
+        }
+        if (tau_on)
+            for (auto* vec : {&q0, &r0}) {
+                const size_t per = vec == &q0 ? (size_t)kNh * kHd : (size_t)kNh * kRel;
+                for (size_t i = 0; i < per; ++i) (*vec)[(size_t)t * per + i] *= tau[t];
+            }
+    }
+    DevBuf dq = upload(q), dk = upload(k), dv = upload(v), dr = upload(r), dqs = upload(qs), drs = upload(rs),
+           dtau = upload(tau);
+    IkClipArgs a{dq.as<float>(),
+                 dk.as<float>(),
+                 dv.as<float>(),
+                 dr.as<float>(),
+                 dqs.as<float>(),
+                 drs.as<float>(),
+                 tau_on ? dtau.as<float>() : nullptr,
+                 n_tok,
+                 kNh,
+                 kNkv,
+                 kHd,
+                 kRel,
+                 22.63f,
+                 8.0f,
+                 1e-6f};
+    launch_ik_clip_qkvr(a, nullptr);
+    cuda_check(cudaDeviceSynchronize(), "sync");
+    const double e =
+        std::max({worst_abs(download<float>(dq, q.size()), q0), worst_abs(download<float>(dk, k.size()), k0),
+                  worst_abs(download<float>(dv, v.size()), v0), worst_abs(download<float>(dr, r.size()), r0)});
+    std::printf("clip Q/K/V/R, %d tokens%s: worst abs error %.2e, %s\n", n_tok, tau_on ? ", tau" : "", e,
+                e < 1e-5 ? "ok" : "FAILED");
+    return e < 1e-5 ? 0 : 1;
+}
+
+}  // namespace
+
+// The attention cases continue in the same translation unit (file length limit)
+#include "test_cuda_ik_attn_cases.h"
+
+int main() {
+    int fails = check_clip(1, false) + check_clip(8, true);
+    fails += check_attention({"local, ring", 1500, 1024, true, 1});
+    fails += check_attention({"local, ring, call of 8", 1500, 1024, true, 8});
+    fails += check_attention({"local, short context", 300, 1024, true, 3});
+    fails += check_attention({"global", 3000, 0, false, 1});
+    fails += check_attention({"global, call of 8", 3000, 0, false, 8});
+    std::printf(fails ? "test_cuda_ik_attn: %d FAILED\n" : "test_cuda_ik_attn: ok\n", fails);
+    return fails ? 1 : 0;
+}

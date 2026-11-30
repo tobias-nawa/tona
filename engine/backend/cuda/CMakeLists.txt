@@ -84,3 +84,11 @@ target_link_libraries(test_cuda_ik_conv PRIVATE tona_backend_cuda)
 set_target_properties(test_cuda_ik_conv PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
 add_test(NAME cuda_ik_conv COMMAND test_cuda_ik_conv)
 set_tests_properties(cuda_ik_conv PROPERTIES LABELS gpu)
+
+# Inkling attention kernels (clips, windowed and global attention with sink) against the CPU reference; needs the GPU
+add_executable(test_cuda_ik_attn tests/test_cuda_ik_attn.cu)
+target_include_directories(test_cuda_ik_attn PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+target_link_libraries(test_cuda_ik_attn PRIVATE tona_backend_cuda)
+set_target_properties(test_cuda_ik_attn PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+add_test(NAME cuda_ik_attn COMMAND test_cuda_ik_attn)
+set_tests_properties(cuda_ik_attn PROPERTIES LABELS gpu)
