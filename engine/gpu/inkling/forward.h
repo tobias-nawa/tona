@@ -12,6 +12,7 @@
 #include <functional>
 #include <vector>
 
+#include "gpu/inkling/prof.h"
 #include "gpu/inkling/weights.h"
 #include "model/inkling2_loop.h"
 
@@ -89,6 +90,7 @@ private:
     Weights w_;
     int64_t pos_ = 0, max_ctx_;
     Tap tap_;
+    Prof prof_;
     std::vector<Slot> slots_;
     std::vector<void*> allocs_;
     size_t vram_ = 0;

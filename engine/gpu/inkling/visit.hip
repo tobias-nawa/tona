@@ -96,15 +96,18 @@ void Forward::attention(uint32_t slot, uint32_t ip) {
     const DevLayer& L = w_.layers[ip];
     Slot& S = slots_[slot];
     attention_qkvr(L, S, slot);
+    prof_.mark("qkvr");
     const int nh = (int)h_.n_head, nkv = (int)h_.n_head_kv, hd = (int)h_.head_dim, T = T_;
     attend_rel({q_, r_, sink_, L.rel_bias, S.K, S.V, o_, nh, nkv, hd, (int)h_.rel, (int)h_.rel_extent, T, pos_,
                 L.local ? (int64_t)h_.window : 0, L.local ? (int64_t)h_.window + kChunk : 0},
                nullptr);
+    prof_.mark("attend");
     mm(L.gate, in_ptr_[0], g_);
     mul_sigmoid(o_, g_, T * nh * hd, nullptr);
     mm(L.o, o_, oproj_);
     short_conv({S.hist_o, oproj_, L.post_conv, nullptr, attn_, (int)h_.d, (int)h_.conv, 1, T}, nullptr);
     note("attn_out", slot, attn_, h_.d);
+    prof_.mark("o_conv");
 }
 
 // One visit: depth mix and attention, the residual rule of the blocks, depth mix and MoE
@@ -112,22 +115,27 @@ void Forward::layer(uint32_t slot, uint32_t ip, bool messages) {
     const DevLayer& L = w_.layers[ip];
     const int d = (int)h_.d;
     attention_inputs(ip, messages);
+    prof_.mark("inputs");
     attention(slot, ip);
     if (ip % h_.res_block == 0)  // a new residual stream starts: the attention output stands alone
         copy_rows(blocks_ + (size_t)nb_++ * d, (int64_t)kRingLimit * d, cur_, d, d, T_);
     else
         ops::axpy(attn_, cur_, 1.0f, T_ * d);
+    prof_.mark("attn_resid");
     copy_d2d(ffn_inp_, attn_, (size_t)T_ * d);
     note("ffn_inp", slot, ffn_inp_, d);
     depth_mix({blocks_, ffn_inp_, L.ffn_res_query, y_, (int)nb_, 1, d, T_, (int64_t)kRingLimit * d}, nullptr);
     if (messages) control(L.ctrl[3], y_, msgs_ + (size_t)3 * d);
     rms_rows({y_, L.ffn_norm, y_, T_, d, h_.rms_eps}, nullptr);
+    prof_.mark("ffn_mix");
     moe(L, slot);
+    prof_.mark("moe");
     short_conv({slots_[slot].hist_f, acc_, L.ffn_post_conv, nullptr, f_, d, (int)h_.conv, 1, T_}, nullptr);
     note("ffn_out", slot, f_, d);
     ops::axpy(f_, ffn_inp_, 1.0f, T_ * d);
     copy_d2d(cur_, f_, (size_t)T_ * d);
     note("l_out", slot, cur_, d);
+    prof_.mark("ffn_conv");
 }
 
 }  // namespace tona::gpu::inkling
