@@ -173,7 +173,7 @@ int main() {
         test_weight_type_refusal(dir);
         test_quant_set_from_a_table();
         test_support_matrix();
-        test_tier_before_order();
         test_named_only_backend();
+        test_tier_before_order();  // last: it leaves a backend behind that is missing from the auto order
     });
 }
