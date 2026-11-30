@@ -16,6 +16,9 @@ url="https://github.com/openssl/openssl/releases/download/openssl-${version}/ope
 prefix=$1
 work=$2
 mkdir -p "$prefix" "$work"
+# OpenSSL's Configure is Perl; the modules ship in separate packages on Fedora (perl-core has them all)
+perl -MFindBin -MIPC::Cmd -MFile::Compare -MFile::Copy -MTime::Piece -e1 ||
+    { echo "Perl modules for OpenSSL's Configure are missing: install perl-core (Fedora) or perl-modules (Debian)" >&2; exit 1; }
 tarball="$work/openssl-${version}.tar.gz"
 
 curl -fsSL --retry 3 --connect-timeout 30 --max-time 600 -o "$tarball" "$url"

@@ -116,7 +116,7 @@ jobs:
     container: registry.fedoraproject.org/fedora:44@sha256:a329903517f5dbd709721cba0cb1b6d0cc05f01b9e5feb59c2b6bbe9eb083ade
     steps:
       - name: Packages
-        run: dnf install -y --setopt=install_weak_deps=False gcc-c++ make cmake ninja-build git perl-core curl shadow-utils util-linux procps-ng
+        run: dnf install -y --setopt=install_weak_deps=False gcc-c++ make cmake ninja-build git perl-core perl-FindBin perl-IPC-Cmd perl-File-Compare perl-File-Copy perl-Time-Piece curl shadow-utils util-linux procps-ng
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
