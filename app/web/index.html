@@ -54,7 +54,26 @@
       </div>
     </section>
     <section id="panel-sources" class="panel" role="tabpanel" aria-labelledby="tab-sources" hidden>
-      <p class="coming"><b>Coming:</b> every file and page the AI has read, with where it came from.</p>
+      <div class="panel-head phone">
+        <h2>Sources</h2>
+        <button id="settings-open-sources" class="plain" type="button">Settings</button>
+      </div>
+      <label for="src-search" class="sr">Search sources</label>
+      <input id="src-search" class="search" type="search" placeholder="Search sources" autocomplete="off" maxlength="80">
+      <div id="src-filters" class="filt" role="group" aria-label="Filter">
+        <button class="chip on" type="button" data-kind="" aria-pressed="true">All</button>
+        <button class="chip" type="button" data-kind="uploaded" aria-pressed="false">Uploaded</button>
+        <button class="chip" type="button" data-kind="fetched" aria-pressed="false">Fetched</button>
+        <button class="chip" type="button" data-kind="web" aria-pressed="false">Web</button>
+      </div>
+      <div id="src-list" class="srclist" aria-label="Sources"></div>
+      <p id="src-empty-list" class="coming" hidden></p>
+      <div class="tree-foot">
+        <button id="src-add" class="plain" type="button">Add file</button>
+        <span id="src-status" class="muted small" role="status"></span>
+        <label for="src-file" class="sr">Choose files</label>
+        <input id="src-file" type="file" multiple hidden>
+      </div>
     </section>
   </nav>
 
@@ -130,6 +149,32 @@
     </div>
   </section>
 
+  <section id="src-main" class="notes-main" aria-label="Source">
+    <p id="src-welcome" class="welcome">Add a file with Add file, or drop it here. Text files get a Markdown text version.</p>
+    <div id="src-body" class="note" hidden>
+      <button id="src-back" class="pback phone" type="button">Sources</button>
+      <p id="src-path" class="path"></p>
+      <h2 id="src-title" class="note-title">Source</h2>
+      <p id="src-meta" class="meta"></p>
+      <p id="src-soon" class="added" hidden>
+        <span id="src-soon-text"></span>
+        <button id="src-soon-keep" class="textlink" type="button">Keep forever</button>
+      </p>
+      <p id="src-notice" class="notice" role="alert" hidden></p>
+      <div class="note-actions src-actions">
+        <button id="src-open" class="textlink" type="button">Open original</button>
+        <button id="src-text" class="textlink" type="button">Text (.md)</button>
+        <button id="src-keep" class="textlink" type="button">Keep forever</button>
+        <button id="src-delete" class="textlink" type="button">Delete</button>
+      </div>
+      <article id="src-view" class="md" aria-label="Text version"></article>
+      <div class="kids">
+        <b>Used in</b>
+        <span id="src-used" class="linkrow"></span>
+      </div>
+    </div>
+  </section>
+
   <aside id="note-chat" class="side-chat" aria-label="Chat about the notes">
     <div class="chat-top">
       <button id="note-chat-back" class="pback phone" type="button">Page</button>
@@ -168,10 +213,20 @@
     <button id="engine-start-settings" class="ghost" type="button">Start engine</button>
     <button id="engine-stop" class="ghost" type="button">Stop engine</button>
   </div>
-  <p class="muted">More settings are coming.</p>
+  <label class="check"><input id="src-forget" type="checkbox"> Forget sources after 90 days without use</label>
+  <p class="muted small">Off by default. A source you keep forever stays; a week before, the others show under "Forgotten soon". Deleted for good.</p>
   <div class="btns">
     <button id="signout" class="ghost" type="button">Sign out</button>
     <button id="settings-close" class="send" type="button">Close</button>
+  </div>
+</dialog>
+
+<dialog id="src-delete-dialog" aria-labelledby="src-delete-title">
+  <h2 id="src-delete-title">Delete this source?</h2>
+  <p id="src-delete-text"></p>
+  <div class="btns">
+    <button class="ghost" type="button" id="src-delete-cancel">Cancel</button>
+    <button class="danger" type="button" id="src-delete-confirm">Delete</button>
   </div>
 </dialog>
 

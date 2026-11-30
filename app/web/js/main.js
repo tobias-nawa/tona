@@ -4,12 +4,14 @@ import { ChatView } from "./chat.js";
 import { ChatList } from "./list.js";
 import { EngineControl } from "./engine.js";
 import { Notes } from "./notes.js";
+import { Sources } from "./sources.js";
 
 const $ = (id) => document.getElementById(id);
 
 let current = null; // id of the open chat, or null for a new one
 const list = new ChatList(open);
 const notes = new Notes(screen);
+const sources = new Sources(screen);
 const engine = new EngineControl(() => {
   if (view.noticeKind === "engine") {
     view.notice("");
@@ -95,6 +97,9 @@ function tabs() {
     if (name === "notes") {
       notes.show();
     }
+    if (name === "sources") {
+      sources.show();
+    }
     for (const t of all) {
       const on = t === name;
       $(`tab-${t}`).setAttribute("aria-selected", String(on));
@@ -118,6 +123,7 @@ function tabs() {
 
 function openSettings() {
   checkEngine();
+  sources.loadForget();
   $("settings").showModal();
 }
 
@@ -126,6 +132,7 @@ function phone() {
   $("back").addEventListener("click", () => screen("list"));
   $("settings-open-phone").addEventListener("click", openSettings);
   $("settings-open-notes").addEventListener("click", openSettings);
+  $("settings-open-sources").addEventListener("click", openSettings);
   $("canvas-open").addEventListener("click", () => $("canvas-sheet").showModal());
   $("more").addEventListener("click", () => $("chat-sheet").showModal());
   $("sheet-rename").addEventListener("click", () => {

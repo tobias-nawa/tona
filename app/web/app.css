@@ -193,7 +193,7 @@ dialog input {
 .pgname.virtual { color: var(--muted); font-style: italic; }
 .pg:hover { background: var(--warm); }
 .pg.newpg { width: 100%; margin-top: 6px; border: 0; background: none; color: var(--muted); font-size: 14px; text-align: left; }
-.tree-foot { margin-top: auto; display: flex; gap: 16px; padding: 10px 4px 0; border-top: 1px solid var(--line); }
+.tree-foot { margin-top: auto; display: flex; align-items: center; gap: 16px; padding: 10px 4px 0; border-top: 1px solid var(--line); }
 .notes-main { display: none; min-width: 0; min-height: 0; overflow-y: auto; }
 .notes-main .welcome { margin: 18vh auto auto; padding: 0 24px; }
 .note { padding: 26px 30px 28px; display: flex; flex-direction: column; gap: 12px; min-height: 100%; max-width: 860px; }
@@ -243,6 +243,31 @@ dialog select {
 dialog .lbl { display: block; margin-bottom: 4px; color: var(--muted); font-size: 14px; }
 dialog.wide { max-width: min(640px, calc(100vw - 32px)); }
 dialog.wide .plainlist { max-height: 55vh; overflow-y: auto; margin-bottom: 16px; }
+/* Sources: the list in the side panel (name in bold, size and origin under it), the detail in the middle. */
+.filt { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0 0 8px; padding: 0 2px; }
+.chip { padding: 0; border: 0; background: none; font-size: 13.5px; color: var(--ink-soft); }
+.chip.on { font-weight: 700; color: var(--ink); }
+.srclist { overflow-y: auto; min-height: 0; display: grid; gap: 2px; align-content: start; }
+.src { display: grid; gap: 1px; padding: 8px 10px; border: 0; border-radius: 8px; background: none; text-align: left; min-width: 0; }
+.src b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.src span { font-size: 13px; color: var(--muted); }
+.src.on { background: var(--warm); }
+.src:hover { background: var(--warm); }
+.grp { margin: 10px 10px 4px; font-size: 12.5px; font-weight: 600; letter-spacing: 0.02em; color: var(--amber-ink); }
+.meta { margin: 0; display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 13px; color: var(--muted); }
+.md.has-text { padding-left: 14px; border-left: 2px solid var(--line); }
+.src-actions { gap: 18px; flex-wrap: wrap; font-size: 14px; }
+.check input { width: 18px; height: 18px; margin: 0; padding: 0; flex: none; accent-color: var(--petrol); box-shadow: none; }
+.check { display: flex; gap: 10px; align-items: center; margin: 0 0 6px; }
+.wl { color: var(--link); text-underline-offset: 3px; }
+#app.dropping .notes-main, #app.dropping #panel-sources { box-shadow: inset 0 0 0 2px var(--amber); }
+#src-main { display: none; }
+
+@media (min-width: 701px) {
+  #app[data-section="sources"] .chat, #app[data-section="sources"] .canvas, #app[data-section="sources"] .notes-main:not(#src-main) { display: none; }
+  #app[data-section="sources"] #src-main { display: flex; grid-column: 2 / -1; }
+  #app[data-section="notes"] #src-main { display: none; }
+}
 @media (min-width: 701px) {
   #app[data-section="notes"] .chat, #app[data-section="notes"] .canvas { display: none; }
   #app[data-section="notes"] .notes-main { display: flex; grid-column: 2; }
@@ -285,7 +310,9 @@ dialog.wide .plainlist { max-height: 55vh; overflow-y: auto; margin-bottom: 16px
   .chat { flex: 1; border-right: 0; }
   #app[data-screen="chat"] .panel, #app[data-screen="note"] .panel, #app:not([data-screen="chat"]) .chat { display: none; }
   #app[data-screen="note"] .notes-main { display: flex; flex: 1; }
-  #app[data-screen="notechat"] .panel { display: none; }
+  #app[data-screen="notechat"] .panel, #app[data-screen="source"] .panel { display: none; }
+  #app[data-screen="source"] #src-main { display: flex; flex: 1; }
+  #app[data-screen="note"] #src-main, #app[data-screen="source"] #note-main { display: none; }
   #app[data-screen="notechat"] .side-chat { display: flex; flex: 1; border-left: 0; }
   .chat-top { padding: 10px 16px; border-bottom: 1px solid var(--line); }
   .side-chat .msgs { padding: 14px 16px 10px; }

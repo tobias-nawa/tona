@@ -18,9 +18,10 @@ Not part of a release yet.
 | Chats | new, list, rename, delete; one JSON file per chat |
 | Answers | streamed from the engine's `/v1/chat/completions`, thinking shown folded, Stop keeps the part written |
 | Notes | page tree, links, backlinks, versions, undo; works without the engine ([Notes](#notes)) |
-| Sources, canvas | shown as coming |
+| Sources | upload (button or drop), list with search and filters, detail, delete as purge, forget after 90 days; works without the engine ([Sources](#sources)) |
+| Canvas | shown as coming |
 | Engine | Start in the chat banner, Start and Stop in Settings; progress while the model loads; the output and the log tail when a start fails ([Engine control](#engine-control)) |
-| Settings | engine address and state, sign out |
+| Settings | engine address and state, forgetting of sources, sign out |
 
 ## Notes
 
@@ -50,6 +51,20 @@ The right column of the notes view is a chat with the model about the notes. The
 | Stored | `<data-dir>/notes-chat.json` (0600), one conversation, 200 messages at most |
 
 Not built yet: inserting images (needs attachments), search by meaning (#48).
+
+## Sources
+
+Uploaded files are kept in `<data-dir>/sources/<id>/`: `original`, `text.md` (when there is a text version) and `meta.json`.
+
+| Part | Rule |
+|---|---|
+| Upload | file picker or drop on the Sources tab; 50 MiB per file, 2000 sources; the name is shown, never used as a path (the id is 128 random bits) |
+| Text version | `.md`, `.markdown`, `.txt` as they are (valid UTF-8 only). PDF and office files have none yet: "text version comes later"; the original is kept |
+| Search | name, origin and text version; filters All, Uploaded, Fetched, Web (the last two fill with the fetching of #106) |
+| Detail | origin, size, added, Open original, Text (.md), Keep forever, Delete, Used in |
+| Open original | always a download, never shown in a tab of the app: an uploaded HTML or SVG file never runs on this origin |
+| Delete | a purge: the folder with original, text version and metadata is removed, then the search index is told (`sources.Index`, the hook of #48) |
+| Forgetting | Settings: forget after 90 days without use, off by default; Keep forever is exempt; a week before, sources show under "Forgotten soon"; checked at start and every hour. A use is opening the original or the text, or a chat or note recording one (`RecordUse`) |
 
 ## Engine control
 
@@ -93,6 +108,7 @@ tona-app runs the `tona` program of the installation with one fixed argument, `s
 | Note text | drawn by an own renderer into DOM nodes; links only to other notes or `https:` (shown as text plus an "open" link for a new tab, no credentials in the address); images are text |
 | Model functions | arguments are checked in tona-app and every path goes through the same name and path checks as the notes routes; page text reaches the model only as function results, and the instruction calls it data; no function reaches the network or runs a command; big deletes ask the user |
 | Engine control | the browser sends no command, argument, path or environment: the routes take `{}` or `{"confirm":true}` and unknown fields are refused; the program is fixed at start; the same Host, Origin, Fetch Metadata, header and session checks as every route |
+| Uploads | the file is the raw body (`application/octet-stream`, no form), size capped; names and ids never become paths; the original is sent as an attachment with a neutral type, so no uploaded file runs as a page |
 | Engine key | read from its file, sent only to the engine, never to the browser; never through a proxy |
 
 ## Code
