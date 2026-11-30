@@ -27,6 +27,8 @@ constexpr std::string_view kPlatform = kPlatformWindows;
 #else
 constexpr std::string_view kPlatform = kPlatformLinux;
 #endif
+// The server of this platform's release, the file the switch starts
+constexpr std::string_view kServerPath = kPlatform == kPlatformWindows ? "bin/tona-server.exe" : "bin/tona-server";
 
 struct ManifestFile {
     std::string asset;     // flat name of the release asset

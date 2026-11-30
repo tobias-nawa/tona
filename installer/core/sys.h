@@ -25,8 +25,10 @@ struct RunResult {
 // Runs a command through sh -c; on_line gets each output line as soon as it is complete (\r also ends a line, so
 // progress bars come through)
 RunResult run(const std::string& cmd, const std::function<void(const std::string&)>& on_line = {});
-// word for the shell that run() uses: single-quoted for sh, double-quoted for cmd.exe (a path never holds a quote)
+// single-quoted word for sh (config files use it too)
 std::string quote(const std::string& s);
+// word for the shell that run() uses: single-quoted for sh, double-quoted for cmd.exe
+std::string shell_arg(const std::string& s);
 
 // Folder of the settings of a release installation: ~/.config/tona, on Windows %LOCALAPPDATA%\tona\config
 std::string config_dir();

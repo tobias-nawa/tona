@@ -76,7 +76,7 @@ std::string set_run_key(const std::string& root, bool on, bool now, const LineFn
     const RunResult r =
         run(std::string("reg add ") + kRunKey + " /v Tona /t REG_SZ /d \"\\\"" + launcher + "\\\" start\" /f", out);
     if (r.status != 0) return std::string("reg add ") + kRunKey + " failed (status " + std::to_string(r.status) + ")";
-    if (now) return run(quote(launcher) + " start", out).status == 0 ? "" : "tona start failed";
+    if (now) return run(shell_arg(launcher) + " start", out).status == 0 ? "" : "tona start failed";
     return "";
 }
 #endif

@@ -109,9 +109,9 @@ void test_text() {
 void test_platform_helpers() {
 #ifdef _WIN32
     EXPECT(in::exe_name("a/tona") == "a/tona.exe" && in::native_path("C:/a/b/c") == "C:\\a\\b\\c");
-    EXPECT(in::quote("C:\\a b\\c") == "\"C:\\a b\\c\"");
+    EXPECT(in::shell_arg("C:\\a b\\c") == "\"C:\\a b\\c\"" && in::quote("a b") == "'a b'");
 #else
-    EXPECT(in::exe_name("a/tona") == "a/tona" && in::native_path("/a/b") == "/a/b" && in::quote("a b") == "'a b'");
+    EXPECT(in::exe_name("a/tona") == "a/tona" && in::native_path("/a/b") == "/a/b" && in::shell_arg("a b") == "'a b'");
 #endif
 }
 

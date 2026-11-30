@@ -11,7 +11,7 @@ namespace {
 
 // first version number in the output of "prog --version"
 std::string version_of(const std::string& prog) {
-    const RunResult r = run(quote(prog) + " --version");
+    const RunResult r = run(shell_arg(prog) + " --version");
     std::smatch m;
     static const std::regex re(R"((\d+)\.(\d+)(\.\d+)?)");
     return std::regex_search(r.out, m, re) ? m.str(0) : "";

@@ -79,7 +79,7 @@ void test_paths() {
             m["files"][0]["path"] = "bin/other";
             m["files"][1]["path"] = "bin/other2";
         },
-        "bin/tona-server is missing");
+        std::string(up::kServerPath) + " is missing");
 }
 
 void test_platforms() {
@@ -109,7 +109,7 @@ void test_platforms() {
     EXPECT(other.ok);
     EXPECT(other.manifest.files.size() == 1 && other.manifest.files[0].asset == "other-platform-tona-server");
     ctx.platform = "linux-x86_64-gfx1100";
-    EXPECT(parse_with(base(), ctx).error.contains("bin/tona-server is missing"));
+    EXPECT(parse_with(base(), ctx).error.contains("bin/tona-server is missing"));  // a Linux-style platform
 }
 
 void test_file_fields() {

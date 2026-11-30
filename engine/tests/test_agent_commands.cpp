@@ -4,6 +4,7 @@
 
 #include "client/agent.h"
 #include "client/env.h"
+#include "core/sys.h"
 #include "tests/client_testkit.h"
 
 using namespace tona::client;
@@ -172,8 +173,8 @@ void test_files_that_cannot_be_written_are_errors() {
 }
 
 void test_launcher_program_by_layout() {
-    EXPECT(Env::for_checkout("/x").launcher() == "/x/work/build/engine/tona");
-    EXPECT(Env::for_release("/r").launcher() == "/r/current/bin/tona");
+    EXPECT(Env::for_checkout("/x").launcher() == tona::install::exe_name("/x/work/build/engine/tona"));
+    EXPECT(Env::for_release("/r").launcher() == tona::install::exe_name("/r/current/bin/tona"));
 }
 
 void test_agent_names() {

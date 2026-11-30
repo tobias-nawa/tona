@@ -198,12 +198,16 @@ RunResult run(const std::string& cmd, const std::function<void(const std::string
 }
 
 std::string quote(const std::string& s) {
-#ifdef _WIN32
-    return "\"" + s + "\"";
-#else
     std::string q = "'";
     for (char c : s) q += c == '\'' ? std::string("'\\''") : std::string(1, c);
     return q + "'";
+}
+
+std::string shell_arg(const std::string& s) {
+#ifdef _WIN32
+    return "\"" + s + "\"";  // a path never holds a quote
+#else
+    return quote(s);
 #endif
 }
 
