@@ -1,6 +1,7 @@
 // Runtime CPUID dispatch for CPU experts: picks AVX-512 (Zen 4/5, Ice Lake+) when supported, otherwise the
 // bit-identical AVX2 (x86-64-v3) fallback. On a native -march=znver5 build the check constant-folds to true.
 #include <omp.h>
+#include <sys/resource.h>
 
 #include <algorithm>
 #include <atomic>
@@ -90,19 +91,37 @@ int expert_threads() {
     return r > 0 ? r : full_expert_threads();
 }
 
-// Times one call of the experts; on a stall with steal, drops to vm_threads for the rest of the process (one line)
+static Sample take_sample() {
+    struct rusage ru{};
+    getrusage(RUSAGE_SELF, &ru);
+    return {read_steal_ticks(), ru.ru_majflt};
+}
+
+// Times one call of the experts; on a stall window with steal and no major fault (cpu/stall_guard.h), drops to
+// vm_threads for the rest of the process (one line). TONA_STALL_GUARD=0 turns it off, TONA_STALL_DEBUG=1 prints every
+// window and never switches.
 static void guard_stall(double ms) {
-    static StallDetector det;
-    static int64_t steal_seen = read_steal_ticks();
-    if (g_reduced.load(std::memory_order_relaxed) > 0 || !det.candidate(ms)) return;
+    static const bool off = env::integer("TONA_STALL_GUARD", 1) == 0;
+    static const bool debug = env::text("TONA_STALL_DEBUG") != nullptr;
+    static StallWindow win;
+    static const auto t0 = std::chrono::steady_clock::now();
+    if (off || g_reduced.load(std::memory_order_relaxed) > 0) return;
+    const double now = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     const int full = full_expert_threads();
     const int less = runtime_env::vm_threads(full);
-    if (less >= full || !stall_confirmed(true, read_steal_ticks(), steal_seen)) return;
+    if (!win.observe(ms, now, take_sample, omp_get_num_procs())) {
+        if (debug && win.last().ms > 0 && win.last().steal_ticks + win.last().major_faults > 0)
+            std::fprintf(stderr, "stall-debug: window %.0f ms steal %lld ticks major %lld -> no\n", win.last().ms,
+                         static_cast<long long>(win.last().steal_ticks),
+                         static_cast<long long>(win.last().major_faults));
+        return;
+    }
+    if (debug || less >= full) return;
     g_reduced.store(less, std::memory_order_relaxed);
     std::fprintf(stderr,
-                 "cpu experts: barrier stall of %.1f ms with host steal (median %.2f ms), %d instead of %d threads "
-                 "from now on\n",
-                 ms, det.median(), less, full);
+                 "cpu experts: barrier stalls with host steal (%lld ticks in %.0f ms), %d instead of %d threads from "
+                 "now on\n",
+                 static_cast<long long>(win.last().steal_ticks), win.last().ms, less, full);
 }
 
 void matvec_q8(const MatvecArgs& a) {

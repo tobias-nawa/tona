@@ -2,6 +2,7 @@
 // the host unit test covers it.
 #pragma once
 #include <algorithm>
+#include <vector>
 
 namespace tona::cuda {
 
@@ -34,6 +35,29 @@ struct ShareModel {
         return best;
     }
 };
+
+// One timing of the calibration: the first sample is thrown away (cold pages, thread start), the next `k` are taken and
+// their median is the result. A sample above `factor` times the median of the others is a stall (a page fault, a
+// descheduled thread) and is taken again, at most `retries` times in all. sample() returns ms. The pages of the
+// host experts are cold on a machine with less RAM than the model: the best of three kept one slow value there
+// (7.9 ms per expert measured against 0.03 ms warm, research/measurements/2026-11-30-cuda-coder-offload-4090.md).
+template <class Sample>
+double robust_median(Sample&& sample, int k = 5, int retries = 4, double factor = 3.0) {
+    const auto median = [](std::vector<double> v) {
+        std::sort(v.begin(), v.end());
+        return v[v.size() / 2];
+    };
+    sample();
+    std::vector<double> v;
+    for (int i = 0; i < k; ++i) v.push_back(sample());
+    for (int r = 0; r < retries; ++r) {
+        const double m = median(v);
+        const auto bad = std::find_if(v.begin(), v.end(), [&](double x) { return x > factor * m; });
+        if (bad == v.end()) break;
+        *bad = sample();
+    }
+    return median(v);
+}
 
 // Misses to leave to the CPU out of n (< 0: promote none)
 inline int choose_keep(int setting, const ShareModel& m, int n) {

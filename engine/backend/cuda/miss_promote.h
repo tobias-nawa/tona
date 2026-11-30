@@ -42,31 +42,26 @@ void copy_expert_gud(const DevMoeT& dm, const HostExpsT& he, int e, int slot, cu
 }
 
 // Times the copy of `n_copy` experts (copy_one(i) enqueues one, the stream is synchronized here) and the CPU call for 1
-// and 4 experts (cpu_run(n) computes n misses of a synthetic token and returns when done). The best of three runs is
-// kept.
+// and 4 experts (cpu_run(n) computes n misses of a synthetic token and returns when done). Each is robust_median of
+// five samples after one thrown away (share_model.h).
 template <class CopyOne, class CpuRun>
 ShareModel measure_share(CopyOne&& copy_one, CpuRun&& cpu_run, cudaStream_t st) {
     using Clock = std::chrono::steady_clock;
-    const auto ms = [](Clock::time_point t0) {
+    const auto timed = [](auto&& f) {
+        const auto t0 = Clock::now();
+        f();
         return std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
     };
     constexpr int kCopies = 16;
     ShareModel m;
-    double copy_ms = 1e30, cpu1 = 1e30, cpu4 = 1e30;
-    for (int rep = 0; rep < 4; ++rep) {  // the first repetition warms up and is dropped
-        auto t0 = Clock::now();
-        for (int i = 0; i < kCopies; ++i) copy_one(i);
-        cuda_check(cudaStreamSynchronize(st), "share calibration copy");
-        const double c = ms(t0);
-        t0 = Clock::now();
-        cpu_run(1);
-        const double a = ms(t0);
-        t0 = Clock::now();
-        cpu_run(4);
-        const double b = ms(t0);
-        if (rep == 0) continue;
-        copy_ms = std::min(copy_ms, c), cpu1 = std::min(cpu1, a), cpu4 = std::min(cpu4, b);
-    }
+    const double copy_ms = robust_median([&] {
+        return timed([&] {
+            for (int i = 0; i < kCopies; ++i) copy_one(i);
+            cuda_check(cudaStreamSynchronize(st), "share calibration copy");
+        });
+    });
+    const double cpu1 = robust_median([&] { return timed([&] { cpu_run(1); }); });
+    const double cpu4 = robust_median([&] { return timed([&] { cpu_run(4); }); });
     m.pcie_per = copy_ms / kCopies;
     m.cpu_per = std::max(0.0, (cpu4 - cpu1) / 3.0);
     m.cpu0 = std::max(0.0, cpu1 - m.cpu_per);

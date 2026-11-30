@@ -89,6 +89,16 @@ void test_share_model() {
     EXPECT(choose_keep(2, fast_cpu, 8) == 2 && choose_keep(-1, fast_cpu, 8) == -1);
     EXPECT(choose_keep(kKeepAuto, fast_cpu, 8) == fast_cpu.keep_for(8));
     EXPECT(choose_keep(kKeepAuto, ShareModel{}, 8) == 0);
+    // Calibration timing: the first sample is dropped, a stall sample is taken again, the median is the result
+    int calls = 0;
+    const double cold = tona::cuda::robust_median([&] { return ++calls == 1 ? 9.0 : 0.04; });
+    EXPECT(cold == 0.04 && calls == 6);  // 1 thrown away + 5 kept
+    calls = 0;
+    const double stall = tona::cuda::robust_median([&] { return (calls++ == 3) ? 8.0 : 0.05; });
+    EXPECT(stall == 0.05 && calls == 7);  // the 8 ms sample (4th call) is replaced by one more sample
+    calls = 0;
+    const double slow = tona::cuda::robust_median([&] { return ++calls <= 40 ? 7.0 : 0.05; });
+    EXPECT(slow == 7.0 && calls == 6);  // all samples slow: nothing to repeat, the median is what it is
 }
 
 void test_resident_and_offload_plan() {

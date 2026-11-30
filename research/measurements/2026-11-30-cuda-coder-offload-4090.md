@@ -74,3 +74,47 @@ expected tokens per ms with k drafts costing the pass of k + 1 tokens (drafter c
 widths 1, 4 and 8): acceptance per draft 0.6 and 0.7: both choose k = 2, no loss; 0.8: table k = 5, measured k = 3, 8.6 % lower throughput; 0.85:
 5 against 3, 4.7 %; 0.9: 5 against 4, 1.0 %; 0.95: 5 against 6, 0.4 %. The observed 5.69 tokens per pass on the code task matches about 0.9 or more, so
 on this workload the table's choice is within about 1 % of the best; at acceptance 0.8 to 0.85 it would lose 5 to 9 %. Not recalibrated (not part of this block).
+
+## Rework: calibration with a warm-up, stall guard on a window (same day)
+
+Plan (before the runs). (1) Calibration: `robust_median` in `share_model.h`: first sample thrown away, median of the next five, a sample above 3 times
+the median is taken again (at most 4 times); unit test in `test_cuda_plan.cpp`. Check: 6 Coder starts, the calibration line. (2) Guard: find what
+fired it in 14 of 15 CPU starts (debug output of window, steal ticks and major faults per candidate), then judge a stall on a window.
+Expectation: stalls with steal show ticks and no major faults; the cold-page stalls show major faults and no steal.
+
+**What fired it (debug run, `TONA_STALL_DEBUG`, Coder, window = time since the last snapshot).** Windows with major faults and 0 to 1 ticks
+(24 to 791 major faults, 7 to 15 ms calls): cold pages, no steal. Windows without major faults and with 1 to 7 ticks in 12 to 27 ms (2.5 to 5 %
+of all CPU time) on every call for seconds: real steal; without the switch the passes were 166, 221 and 278 ms (widths 1, 4, 8), with it 29 to 35 ms.
+So the earlier firing was mostly real steal, not page faults. A second kind showed up once the switch was in: a single call of 14.4 to 14.8 ms
+with 1 to 3 ticks, once per start (thread-team start under KVM, cause not isolated), after which the switch made the CPU-heavy Coder passes slower
+(`-1`, 9 of 9 starts switched: width 8 55 to 77 ms; the one start that did not switch: 33 ms). A rule on one slow call against a running median also
+missed real Bolt stalls that start with the first pass (the stall becomes the median): 3 outlier runs of 10 with 0 switches.
+
+**Rule now (`cpu/stall_guard.h`).** A window of at least 250 ms over the expert calls, switch to 16 threads when in it: at least 3 calls above 5 ms,
+steal above 1 % of all CPU time (26 CPUs: 7 ticks per 250 ms; the stalls cured showed 4 to 6 %), and no major page fault. A single event does not
+fire; page-fault windows do not fire; no steal (bare metal, WSL2) never fires. `TONA_STALL_GUARD=0` turns it off, `TONA_STALL_DEBUG=1` prints the
+windows and never switches. Cost: one clock read per call, `/proc/stat` and `getrusage` once per window.
+
+**Result, Bolt, keep -1, guard off against on, 10 interleaved pairs** (raw `guard_ab.txt`; pass ms, widths 1/4/8):
+
+| guard | runs with a pass above 40 ms | switched | mean | median | max |
+|---|---|---|---|---|---|
+| off | 4 of 10 | 0 | 70 / 241 / 245 | 11.5 / 21.8 / 26.2 | 468 / 573 / 576 |
+| on | 0 of 10 | 5 | 14.1 / 25.4 / 26.3 | 11.5 / 20.4 / 26.0 | 30 / 39 / 27 |
+
+A further 16 starts with the guard on (`guard_window_runs.txt`): 10 switched at windows of 7 to 79 ticks in 255 to 265 ms; the largest pass of
+those runs 63 ms (width 1, the stall window itself); no run with 500 ms passes. The switch costs nothing when it is not needed (medians equal).
+Bolt on the host was 11.5 / 20 / 26 ms (width 1 / 4 / 8) in this session against 10.9 / 16.9 / 24.7 ms earlier with identical code for the path;
+guard off and on show the same, so it is host state (the Bolt pages were evicted by the Coder files), not the guard.
+
+**Coder, same rule, 6 starts (3 auto, 3 -1):** 1 switched (10 ticks in 256 ms, no major fault in the window), 5 did not. Of the 6, five show
+major faults of 6 to 22 thousand in the whole start; none of those fired. Page-fault windows are rejected by the major-fault condition
+(unit test: 96 major faults with 2 ticks does not fire).
+
+**Calibration, Coder, 6 starts** (`miss share` line): 5 of 6 `cpu 0.015 to 0.018 + 0.024 ms per expert, copy 0.098 to 0.101 ms` (keep 1 of 1, 4 of 4, 8 of 8);
+1 of 6 `cpu 19.7 + 0.34 ms per expert` (keep 0 everywhere). Before: 1 of 5 with `7.9 + 2.5` and one server start with `0.19 + 0.044`.
+The 19.7 ms is a fixed cost per call that stays over five samples, so it is a persistent stall (the same 15 to 20 ms signature as the steal stalls),
+not a cold first call; keep 0 is the right choice for such a start.
+
+Checks on the VM at this commit: unit tests `cuda_plan`, `stall_guard`, `runtime_env` pass; `tona-check --widths 42 --ref 4` (deterministic): top-1 equal 4 of 4,
+0 of 18 rows not bit-identical. `engine/cpu/experts_dispatch.cpp` is shared with the reference CPU-expert path: the guard adds one clock read per call.
