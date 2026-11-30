@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cstring>
 
+#include "backend/backend.h"
 #include "backend/cuda/kernels/dequant_elem.h"
 #include "backend/cuda/kernels/moe_tc_gemm.h"
 #include "backend/cuda/kernels/ops.h"
@@ -64,12 +65,13 @@ bool PrefillEngine::moe_tc_eligible(const DevMoe& moe, size_t n_vram_exps) const
            moe.gate_exps.type == moe.up_exps.type && supported(moe.gate_exps.type) && supported(moe.down_exps.type);
 }
 
-// Fills h_moe_tasks_ with 32-token tiles per resident expert; returns the task count and the highest token end.
-int PrefillEngine::build_moe_tc_tasks(const std::vector<std::pair<int, int>>& vram_exps, int& max_end) {
-    auto* tasks = h_moe_tasks_.as<kern::MoeTcTask>();
+// Fills `tasks` with 32-token tiles per expert (slot = index of its weights); returns the task count and the highest
+// token end.
+int PrefillEngine::build_moe_tc_tasks(const std::vector<std::pair<int, int>>& experts, int& max_end,
+                                      kern::MoeTcTask* tasks) {
     int n_tasks = 0;
     max_end = 0;
-    for (const auto& [e, slot] : vram_exps) {
+    for (const auto& [e, slot] : experts) {
         const ExpBucket& bk = buckets_[e];
         const int nt = static_cast<int>(bk.toks.size());
         if (nt <= 0) continue;
@@ -81,44 +83,57 @@ int PrefillEngine::build_moe_tc_tasks(const std::vector<std::pair<int, int>>& vr
     return n_tasks;
 }
 
-// Grouped tensor-core path over all resident experts; false means "not taken" and the caller uses cuBLASLt.
-bool PrefillEngine::run_vram_experts_tc(const DevMoe& moe, const std::vector<std::pair<int, int>>& vram_exps,
-                                        cudaStream_t st) {
+// Grouped tensor-core path over the given experts; false means "not taken" and the caller uses cuBLASLt. The same
+// kernels run for the experts in VRAM slots and for streamed ones, so a token's result does not depend on which experts
+// the cache holds (tokens under TONA_DETERMINISTIC=1 must not depend on residency).
+bool PrefillEngine::run_experts_tc(const TcWeights& w, const std::vector<std::pair<int, int>>& experts,
+                                   cudaStream_t st) {
     const int d = static_cast<int>(h_.d);
     const int eff = static_cast<int>(h_.expert_ff);
+    // Two regions of the host task list: the copy of the last call may still be queued behind its kernels
+    const int region = tasks_region_++ & 1;
+    cuda_check(cudaEventSynchronize(ev_tasks_[region]), "pf tasks region free");
+    auto* tasks = h_moe_tasks_.as<kern::MoeTcTask>() + static_cast<size_t>(region) * tasks_cap_;
     int max_end = 0;
-    const int n_tasks = build_moe_tc_tasks(vram_exps, max_end);
+    const int n_tasks = build_moe_tc_tasks(experts, max_end, tasks);
+    if (n_tasks <= 0) return true;
     const size_t task_bytes = static_cast<size_t>(n_tasks) * sizeof(kern::MoeTcTask);
-    if (n_tasks <= 0 || static_cast<size_t>(max_end) * eff > w_f16_elems_ || task_bytes > y_elems_ * sizeof(float)) {
-        return false;
-    }
+    if (static_cast<size_t>(max_end) * eff > w_f16_elems_ || task_bytes > y_elems_ * sizeof(float)) return false;
     auto* d_tasks = reinterpret_cast<kern::MoeTcTask*>(m_.y0);
-    cuda_check(cudaMemcpyAsync(d_tasks, h_moe_tasks_.as<kern::MoeTcTask>(), task_bytes, cudaMemcpyHostToDevice, st),
-               "pf moe_tc tasks");
-    kern::MoeTcGateUpArgs ga{m_.xn_f16,
-                             moe.gate_exps.ptr(),
-                             moe.up_exps.ptr(),
-                             m_.all_idx,
-                             d_tasks,
-                             m_.w_f16,
-                             moe.gate_exps.row_bytes,
-                             moe.gate_exps.exp_bytes,
-                             moe.up_exps.row_bytes,
-                             moe.up_exps.exp_bytes,
-                             d,
-                             eff};
-    kern::MoeTcDownArgs da{m_.w_f16,
-                           moe.down_exps.ptr(),
-                           m_.all_idx,
-                           m_.all_w,
-                           d_tasks,
-                           m_.moe_acc,
-                           moe.down_exps.row_bytes,
-                           moe.down_exps.exp_bytes,
-                           d,
-                           eff};
+    cuda_check(cudaMemcpyAsync(d_tasks, tasks, task_bytes, cudaMemcpyHostToDevice, st), "pf moe_tc tasks");
+    cuda_check(cudaEventRecord(ev_tasks_[region], st), "pf ev_tasks");
+    const DevMoe& moe = w_.layers()[0].moe;
+    kern::MoeTcGateUpArgs ga{m_.xn_f16, w.gate, w.up,    m_.all_idx, d_tasks, m_.w_f16,
+                             w.row_g,   w.eb_g, w.row_u, w.eb_u,     d,       eff};
+    kern::MoeTcDownArgs da{m_.w_f16, w.down, m_.all_idx, m_.all_w, d_tasks, m_.moe_acc, w.row_d, w.eb_d, d, eff};
     return kern::launch_moe_tc_gate_up(moe.gate_exps.type, moe.up_exps.type, n_tasks, ga, st) &&
            kern::launch_moe_tc_down(moe.down_exps.type, n_tasks, da, st);
+}
+
+bool PrefillEngine::run_vram_experts_tc(const DevMoe& moe, const std::vector<std::pair<int, int>>& vram_exps,
+                                        cudaStream_t st) {
+    const TcWeights w{moe.gate_exps.ptr(),     moe.up_exps.ptr(),     moe.down_exps.ptr(),
+                      moe.gate_exps.row_bytes, moe.up_exps.row_bytes, moe.down_exps.row_bytes,
+                      moe.gate_exps.exp_bytes, moe.up_exps.exp_bytes, moe.down_exps.exp_bytes};
+    return run_experts_tc(w, vram_exps, st);
+}
+
+// A staged batch of streamed experts (host_exps[base .. base + cnt), weights at `raw`, one expert per stage stride)
+bool PrefillEngine::run_staged_experts_tc(const DevMoe& moe, const std::vector<int>& host_exps, size_t base, size_t cnt,
+                                          const uint8_t* raw, cudaStream_t st) {
+    std::vector<std::pair<int, int>> batch;
+    for (size_t i = 0; i < cnt; ++i) batch.emplace_back(host_exps[base + i], static_cast<int>(i));
+    const int64_t stride = static_cast<int64_t>(stage_exp_stride_);
+    const TcWeights w{raw,
+                      raw + stage_up_off_,
+                      raw + stage_down_off_,
+                      moe.gate_exps.row_bytes,
+                      moe.up_exps.row_bytes,
+                      moe.down_exps.row_bytes,
+                      stride,
+                      stride,
+                      stride};
+    return run_experts_tc(w, batch, st);
 }
 
 void PrefillEngine::run_vram_experts(const DevMoe& moe, const std::vector<std::pair<int, int>>& vram_exps,
@@ -270,6 +285,13 @@ void PrefillEngine::run_moe_layer(uint32_t l, int n_tok, OffloadEngine* offload,
         }
         cuda_check(cudaStreamWaitEvent(st, ev_stage_[cur], 0), "pf wait stage");
         const uint8_t* raw = m_.stage_raw[cur];
+        // Deterministic mode: the same kernel as for resident experts; costs 2 to 3 % prefill, so normal mode keeps
+        // cuBLASLt
+        if (backend::deterministic() && moe_tc_eligible(moe, cnt) &&
+            run_staged_experts_tc(moe, host_exps, base, cnt, raw, st)) {
+            cuda_check(cudaEventRecord(ev_free_[cur], st), "pf ev_free");
+            continue;
+        }
         for (size_t i = 0; i < cnt; ++i) {
             const uint8_t* ep_base = raw + i * stage_exp_stride_;
             run_one_expert(moe, {ep_base, ep_base + stage_up_off_, ep_base + stage_down_off_},

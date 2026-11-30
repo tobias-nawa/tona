@@ -52,6 +52,7 @@ PrefillEngine::PrefillEngine(const Weights& w, const Qwen35Hparams& h, int chunk
     for (int i = 0; i < 2; ++i) {
         cuda_check(cudaEventCreateWithFlags(&ev_stage_[i], cudaEventDisableTiming), "pf ev_stage");
         cuda_check(cudaEventCreateWithFlags(&ev_free_[i], cudaEventDisableTiming), "pf ev_free");
+        cuda_check(cudaEventCreateWithFlags(&ev_tasks_[i], cudaEventDisableTiming), "pf ev_tasks");
     }
     cuda_check(cudaEventCreateWithFlags(&ev_moe_go_, cudaEventDisableTiming), "pf ev_moe_go");
     for (int i = 0; i < kLtWsSlices; ++i) {
@@ -71,6 +72,7 @@ PrefillEngine::~PrefillEngine() {
     for (int i = 0; i < 2; ++i) {
         if (ev_stage_[i]) cudaEventDestroy(ev_stage_[i]);
         if (ev_free_[i]) cudaEventDestroy(ev_free_[i]);
+        if (ev_tasks_[i]) cudaEventDestroy(ev_tasks_[i]);
     }
 }
 
@@ -157,7 +159,8 @@ void PrefillEngine::alloc_buffers() {
     h_exp_w_.alloc(max_assign * sizeof(float));
     h_all_idx_.alloc(max_assign * sizeof(int32_t));
     h_all_w_.alloc(max_assign * sizeof(float));
-    h_moe_tasks_.alloc((max_assign / 32 + h_.n_expert + 64) * 16);
+    tasks_cap_ = max_assign / 32 + h_.n_expert + 64;
+    h_moe_tasks_.alloc(2 * tasks_cap_ * sizeof(kern::MoeTcTask));
 }
 
 void PrefillEngine::gemm_raw(const RawMat& mat, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st,
