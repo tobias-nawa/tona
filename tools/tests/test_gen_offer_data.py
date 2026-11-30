@@ -52,13 +52,18 @@ def test_every_model_card_and_task_is_in_the_output():
     assert out.count("Level::") == len(offer["models"]) * len(offer["languages"])
 
 
-def test_long_policy_text_is_split_into_literals_and_read_from_its_file(tmp_path, monkeypatch):
-    text = "Rule one.\n" * 700  # 7000 bytes: more than one piece
-    lit = gen.lit_long(text)
-    assert lit.count('"\\n') >= 0 and len([p for p in lit.split("\n") if p.strip()]) == 4
-    assert gen.lit_long("") == '""'
-    (tmp_path / "data" / "modeldb" / "policies").mkdir(parents=True)
-    (tmp_path / "data" / "modeldb" / "policies" / "p.txt").write_text("Be kind.\n", encoding="utf-8")
-    monkeypatch.setattr(gen, "REPO", tmp_path)
-    assert gen.policy_text({"text_file": "policies/p.txt"}) == '"Be kind."'
-    assert gen.policy_text({}) == '""'
+def test_use_policy_of_a_card_is_emitted_as_name_link_hash_and_day():
+    offer, _ = shipped()
+    model_id = next(iter(offer["models"]))
+    card = json.loads(json.dumps(offer["models"][model_id]))
+    languages = [lang["id"] for lang in offer["languages"]]
+    plain = gen.card(model_id, card, 1, languages)
+    assert '"https://example.org/p"' not in plain
+    card["license"]["use_policy"] = {
+        "name": "Policy",
+        "url": "https://example.org/p",
+        "sha256": "ab" * 32,
+        "read": "2026-11-30",
+    }
+    out = gen.card(model_id, card, 1, languages)
+    assert '"Policy", "https://example.org/p"' in out and ('"' + "ab" * 32 + '", "2026-11-30"') in out

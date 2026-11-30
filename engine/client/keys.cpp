@@ -81,7 +81,8 @@ Action confirmed(UiState& s) {
             const ModelCard* c = s.offer.find(arg);
             if (c && !c->policy_url.empty() && !c->policy_accepted) {  // the policy is read and accepted first
                 s.modal = Modal::Policy, s.ask = Ask::Download, s.ask_arg = arg, s.policy_scroll = 0;
-                return {};
+                s.policy = {};
+                return act(ActionKind::FetchPolicy, arg);
             }
             return act(ActionKind::Download, arg);
         }
@@ -134,7 +135,8 @@ void policy_scroll_key(UiState& s, Key key) {
 Action handle_policy(UiState& s, Key key) {
     policy_scroll_key(s, key);
     const bool ch = key.code == KeyCode::Char;
-    if (key.code == KeyCode::Enter || (ch && key.ch == 'a')) {
+    const bool ready = s.policy.state == PolicyView::State::Ready;  // nothing to accept before the text is here
+    if (ready && (key.code == KeyCode::Enter || (ch && key.ch == 'a'))) {
         const std::string arg = s.ask_arg;
         s.modal = Modal::None, s.ask = Ask::None;
         return act(ActionKind::AcceptPolicy, arg);

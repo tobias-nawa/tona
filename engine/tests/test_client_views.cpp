@@ -216,21 +216,30 @@ void test_states() {
     dump("help", lines);
 }
 
-// The use-policy step: the dialog fits the screen, shows the statements, the copy's date and the position
+// The use-policy step: the dialog fits the screen in every state, shows the statements, the live text and the notice
+// of a changed text
 void test_policy_dialog() {
     UiState s = state("status-decode.json");
     s.tab = Tab::Models;
     for (ModelCard& c : s.offer.cards)
         if (!c.id.empty()) {
             c.policy_name = "Model Acceptable Use Policy", c.policy_url = "https://example.org/policy";
-            c.policy_read = "2026-11-30", c.policy_text = "You agree not to misuse the model.\nSecond paragraph.";
+            c.policy_read = "2026-11-30";
         }
     s.modal = Modal::Policy, s.ask = Ask::Download, s.ask_arg = "ornith-1.5-35b-a3b";
-    const Lines lines = render(s);
+    Lines lines = render(s);
     expect_fits(lines, 80, 24);
-    const std::string t = plain(lines);
-    EXPECT(has(t, "Model Acceptable Use Policy for Ornith") && has(t, "not host them"));
-    EXPECT(has(t, "read on 2026-11-30") && has(t, "lines 1 to ") && has(t, "Enter accept") && has(t, "Esc decline"));
+    std::string t = plain(lines);
+    EXPECT(has(t, "Model Acceptable Use Policy for Ornith") && has(t, "not host them") &&
+           has(t, "Fetching the policy"));
+    s.policy = {PolicyView::State::Failed, "", "", false};
+    EXPECT(has(plain(render(s)), "cannot be fetched"));
+    s.policy = {PolicyView::State::Ready, "You agree not to misuse the model.", "ab", true};
+    lines = render(s);
+    expect_fits(lines, 80, 24);
+    t = plain(lines);
+    EXPECT(has(t, "You agree not to misuse the model.") && has(t, "changed since 2026-11-30") && has(t, "lines 1 to "));
+    EXPECT(has(t, "Enter accept") && has(t, "Esc decline"));
     expect_no_raw_keys(t);
     dump("policy", lines);
 }

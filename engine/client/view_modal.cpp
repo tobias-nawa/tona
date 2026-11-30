@@ -1,7 +1,6 @@
 // The dialogs drawn over a page: ask before switching, restarting or updating (and say which conversations are
 // affected), and the Close dialog
 #include <algorithm>
-#include <sstream>
 
 #include "client/format.h"
 #include "client/term.h"
@@ -150,10 +149,19 @@ Lines policy_lines(const UiState& s) {
     for (const std::string& w : c->weak) limits.push_back("weaker at " + w);
     std::vector<std::string> paragraphs = install::policy_notice({c->policy_name, c->policy_url, "", ""}, limits);
     paragraphs.emplace_back("");
-    paragraphs.push_back(fill(tr("policy_copy"), c->policy_read));
-    paragraphs.emplace_back("");
-    std::istringstream text(c->policy_text);
-    for (std::string line; std::getline(text, line);) paragraphs.push_back(line);
+    switch (s.policy.state) {
+        case PolicyView::State::Loading:
+            paragraphs.push_back(tr("policy_loading"));
+            break;
+        case PolicyView::State::Failed:
+            paragraphs.push_back(tr("policy_failed"));
+            break;
+        case PolicyView::State::Ready:
+            if (s.policy.changed)
+                paragraphs.push_back(fill(tr("policy_changed"), c->policy_read)), paragraphs.emplace_back("");
+            paragraphs.push_back(s.policy.text);
+            break;
+    }
     for (const std::string& para : paragraphs) {
         if (para.empty()) out.emplace_back("");
         for (std::string& w : para.empty() ? Lines{} : wrap_lines(para, kDialogInner - 4)) out.push_back(std::move(w));

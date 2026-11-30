@@ -15,10 +15,10 @@
 namespace tona::install {
 
 struct UsePolicy {
-    std::string name;  // "Model Acceptable Use Policy"
-    std::string url;   // the publisher's page; empty: the model has no policy
-    std::string text;  // Tona's pinned copy of the text (offer data); shown offline and the reference of the check
-    std::string read;  // date the copy was read from the page (YYYY-MM-DD)
+    std::string name;    // "Model Acceptable Use Policy"
+    std::string url;     // the publisher's page; empty: the model has no policy
+    std::string sha256;  // of the normalized text a reviewer read (offer data); no text of the publisher is kept here
+    std::string read;    // the day it was read (YYYY-MM-DD)
 };
 
 // Next to the model files: when, which policy text (URL and SHA-256), for which model, repository and revision
@@ -43,22 +43,20 @@ struct PolicyText {
     std::string sha256;  // of `text`
 };
 PolicyText fetch_policy(const ModelSource& src, const UsePolicy& p);
-// Tona's pinned copy, as the same kind of value (ok false: the offer data has no copy)
-PolicyText pinned_policy(const UsePolicy& p);
 
 enum class PolicyState {
     NoPolicy,     // the model has none
     Accepted,     // accepted, and the text is still the one accepted
     NotAccepted,  // never accepted, or accepted for another policy URL
     Changed,      // accepted before, the text is another one now: ask again
+    Unreachable,  // never accepted and the page does not answer: nothing to show, so nothing to accept
 };
 
-// `now` is the text the user has to accept: the live text when the page answers and differs from the pinned copy,
-// else the pinned copy (also when offline or when the page has no readable text)
+// `now` is the live text the user has to accept; an acceptance holds while the page cannot be reached
 struct PolicyCheck {
     PolicyState state = PolicyState::NoPolicy;
     PolicyText now;
-    bool live = false;  // `now` is the live text (the pinned copy is outdated)
+    bool changed_since_read = false;  // the live hash differs from the one in the offer data (read on UsePolicy::read)
 };
 PolicyCheck check_policy(const CatalogEntry& e, const UsePolicy& p, const std::string& models_dir,
                          const ModelSource& src);
@@ -77,7 +75,7 @@ std::string record_acceptance(const CatalogEntry& e, const UsePolicy& p, const P
 std::string accepted_hash(const CatalogEntry& e, const UsePolicy& p, const std::string& models_dir);
 
 // The same without the network, for the start of a server: the acceptance against the last live hash that a check
-// stored (TONA-POLICY-ACCEPTED.json, last_seen_sha256), else against the pinned copy. "" when the server may start.
+// stored (TONA-POLICY-ACCEPTED.json, last_seen_sha256). "" when the server may start.
 std::string policy_start_gate(const CatalogEntry& e, const UsePolicy& p, const std::string& models_dir);
 
 // "" when the download may start (no policy, or accepted and unchanged); else the text that says why not and what

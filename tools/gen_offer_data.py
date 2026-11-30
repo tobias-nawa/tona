@@ -40,20 +40,6 @@ def lit(s: str) -> str:
     return '"' + "".join(out) + '"'
 
 
-def lit_long(s: str) -> str:
-    """A long text as adjacent literals of at most 2000 bytes (compilers limit the size of one literal)."""
-    raw = s.encode("utf-8")
-    pieces = [raw[i : i + 2000].decode("utf-8", errors="ignore") for i in range(0, len(raw), 2000)] or [""]
-    return "\n          ".join(lit(piece) for piece in pieces)
-
-
-def policy_text(policy: dict) -> str:
-    """The pinned copy of a use policy: a text file next to offer.json (data/modeldb/policies/)."""
-    if "text_file" not in policy:
-        return '""'
-    return lit_long((REPO / "data" / "modeldb" / policy["text_file"]).read_text(encoding="utf-8").strip())
-
-
 def text(t: str | None) -> str:
     return lit(t or "")
 
@@ -100,7 +86,7 @@ def card(model_id: str, c: dict, size: int, languages: list[str]) -> str:
         f"         {{{text(lic['text'])}, {flag(lic['verified'])}, {lit(lic['source'])},\n"
         f"          {text(lic['name'])}, {lit(lic['url'])}, {text(lic.get('licence_note'))},\n"
         f"          {lit(lic['text_url'])}, {lit(policy.get('name', ''))}, {lit(policy.get('url', ''))},\n"
-        f"          {policy_text(policy)}, {lit(policy.get('read', ''))}}}}}"
+        f"          {lit(policy.get('sha256', ''))}, {lit(policy.get('read', ''))}}}}}"
     )
 
 

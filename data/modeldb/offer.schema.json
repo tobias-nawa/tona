@@ -145,12 +145,12 @@
               "text_url": {"type": "string", "pattern": "^https://", "description": "the licence text as a raw file, the source recorded in the modeldb record (license.text_source); stored next to the model when its repository has no LICENSE file"},
               "licence_note": {"$ref": "#/$defs/text", "description": "one plain line with the main condition, factual and never more than the licence says; required when the modeldb record says commercial_use is not yes"},
               "use_policy": {
-                "type": "object", "additionalProperties": false, "required": ["name", "url", "text_file", "read"],
-                "description": "a use policy of the publisher beside the licence that binds on download or use; the download is not started before the user has read and accepted its text (installer/core/use_policy.h)",
+                "type": "object", "additionalProperties": false, "required": ["name", "url", "sha256", "read"],
+                "description": "a use policy of the publisher beside the licence that binds on download or use; the download is not started before the user has read the live text and accepted it (installer/core/use_policy.h)",
                 "properties": {
                   "name": {"type": "string", "minLength": 1},
                   "url": {"type": "string", "pattern": "^https://"},
-                  "text_file": {"type": "string", "pattern": "^policies/[a-z0-9._-]+\\.txt$", "description": "Tona's pinned copy of the policy text, a file below data/modeldb/; shown in the acceptance step, also offline. The live page is compared with it after normalizing white space and page frame"},
+                  "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "SHA-256 of the normalized text a reviewer read on `read` (installer/core/use_policy.h, normalize_policy); no text of the publisher is kept in the repository. The download dialog shows the live page; a different hash adds the line \"changed since <read>\""},
                   "read": {"type": "string", "format": "date", "description": "the day the copy was read from the page"}
                 }
               },

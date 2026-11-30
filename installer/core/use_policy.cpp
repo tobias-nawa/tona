@@ -1,6 +1,7 @@
 #include "core/use_policy.h"
 
 #include <chrono>
+#include <cstring>
 #include <ctime>
 #include <fstream>
 #include <sstream>
@@ -49,6 +50,11 @@ json read_record(const fs::path& file) {
 
 namespace {
 
+// True when the tag name ends at `pos`: a space, a slash or the closing bracket (not another letter)
+bool ends_name(const std::string& s, size_t pos) {
+    return pos < s.size() && std::strchr(" >/\t\r\n", s[pos]) != nullptr;
+}
+
 // Removes "<tag ...> ... </tag>" for the blocks that are page frame, not policy text
 std::string drop_blocks(std::string s, const std::string& tag) {
     const auto lower = [](std::string v) {
@@ -57,7 +63,10 @@ std::string drop_blocks(std::string s, const std::string& tag) {
     };
     for (;;) {
         const std::string low = lower(s);
-        const size_t open = low.find("<" + tag);
+        size_t open = low.find("<" + tag);
+        // "<head" must not match "<header": the name ends at a space, a slash or the closing bracket
+        while (open != std::string::npos && !ends_name(low, open + tag.size() + 1))
+            open = low.find("<" + tag, open + 1);
         if (open == std::string::npos) return s;
         const size_t close = low.find("</" + tag, open);
         const size_t end = close == std::string::npos ? std::string::npos : low.find('>', close);
@@ -73,13 +82,56 @@ std::string drop_tags(const std::string& s) {
             if (end == std::string::npos) break;
             i = end + 2, out += ' ';
         } else if (s[i] == '<' && i + 1 < s.size() &&
-                   (std::isalpha(static_cast<unsigned char>(s[i + 1])) || s[i + 1] == '/')) {
+                   (std::isalpha(static_cast<unsigned char>(s[i + 1])) || s[i + 1] == '/' || s[i + 1] == '!')) {
             const size_t end = s.find('>', i);
             if (end == std::string::npos) break;
             i = end, out += ' ';
         } else {
             out += s[i];
         }
+    }
+    return out;
+}
+
+void append_utf8(std::string& out, unsigned long cp) {
+    if (cp == 160 || cp < 0x20 || cp > 0x10ffff) {  // the no-break space is a plain space, controls are dropped
+        out += ' ';
+    } else if (cp < 0x80) {
+        out += static_cast<char>(cp);
+    } else if (cp < 0x800) {
+        out += {static_cast<char>(0xc0 | (cp >> 6)), static_cast<char>(0x80 | (cp & 0x3f))};
+    } else if (cp < 0x10000) {
+        out += {static_cast<char>(0xe0 | (cp >> 12)), static_cast<char>(0x80 | ((cp >> 6) & 0x3f)),
+                static_cast<char>(0x80 | (cp & 0x3f))};
+    } else {
+        out += {static_cast<char>(0xf0 | (cp >> 18)), static_cast<char>(0x80 | ((cp >> 12) & 0x3f)),
+                static_cast<char>(0x80 | ((cp >> 6) & 0x3f)), static_cast<char>(0x80 | (cp & 0x3f))};
+    }
+}
+
+// The code point of the numeric entity at s[i] ("&#8217;", "&#x2019;"); 0 and `end` untouched when there is none
+bool numeric_entity(const std::string& s, size_t i, unsigned long& cp, size_t& end) {
+    end = s.find(';', i);
+    if (s[i] != '&' || i + 2 >= s.size() || s[i + 1] != '#' || end == std::string::npos || end - i > 9) return false;
+    const bool hex = s[i + 2] == 'x' || s[i + 2] == 'X';
+    const size_t from = i + (hex ? 3 : 2);
+    const std::string digits = s.substr(from, end - from);
+    if (digits.empty() || digits.find_first_not_of(hex ? "0123456789abcdefABCDEF" : "0123456789") != std::string::npos)
+        return false;
+    cp = std::stoul(digits, nullptr, hex ? 16 : 10);
+    return true;
+}
+
+// "&#8217;" and "&#x2019;" as UTF-8
+std::string decode_numeric_entities(const std::string& s) {
+    std::string out;
+    for (size_t i = 0; i < s.size(); i++) {
+        unsigned long cp = 0;
+        size_t end = 0;
+        if (numeric_entity(s, i, cp, end))
+            append_utf8(out, cp), i = end;
+        else
+            out += s[i];
     }
     return out;
 }
@@ -91,7 +143,7 @@ std::string decode_entities(std::string s) {
     for (const auto& [from, to] : table)
         for (size_t at = s.find(from); at != std::string::npos; at = s.find(from, at + to.size()))
             s.replace(at, from.size(), to);
-    return s;
+    return decode_numeric_entities(s);
 }
 
 }  // namespace
@@ -99,7 +151,7 @@ std::string decode_entities(std::string s) {
 std::string normalize_policy(const std::string& raw) {
     std::string s = raw;
     if (s.contains('<') || s.contains('&')) {
-        for (const char* tag : {"script", "style", "noscript", "svg", "nav", "header", "footer"})
+        for (const char* tag : {"head", "script", "style", "noscript", "svg", "nav", "header", "footer"})
             s = drop_blocks(s, tag);
         s = decode_entities(drop_tags(s));
     }
@@ -125,14 +177,10 @@ std::string policy_hash(const std::string& text) {
     return update::to_hex(d.data(), d.size());
 }
 
-PolicyText pinned_policy(const UsePolicy& p) {
-    const std::string n = normalize_policy(p.text);
-    return n.empty() ? PolicyText{} : PolicyText{true, n, policy_hash(n)};
-}
-
 UsePolicy use_policy_of(const CatalogEntry& e) {
     const offer::ModelCard* c = offer::model_card(e.id);
-    return c ? UsePolicy{c->license.policy_name, c->license.policy_url, c->license.policy_text, c->license.policy_read}
+    return c ? UsePolicy{c->license.policy_name, c->license.policy_url, c->license.policy_sha256,
+                         c->license.policy_read}
              : UsePolicy{};
 }
 
@@ -159,11 +207,8 @@ json record_of(const CatalogEntry& e, const UsePolicy& p, const std::string& mod
     return j.value("policy_url", "") == p.url ? j : json::object();
 }
 
-// The last live hash a check stored; else the pinned copy: what an offline check compares the acceptance with
-std::string believed_hash(const json& rec, const UsePolicy& p) {
-    const std::string seen = rec.value("last_seen_sha256", "");
-    return seen.empty() ? pinned_policy(p).sha256 : seen;
-}
+// The last live hash a check stored: what an offline check compares the acceptance with
+std::string believed_hash(const json& rec) { return rec.value("last_seen_sha256", ""); }
 
 void remember_live(const CatalogEntry& e, const UsePolicy& p, const std::string& models_dir, const std::string& hash) {
     json rec = record_of(e, p, models_dir);
@@ -180,16 +225,17 @@ PolicyCheck check_policy(const CatalogEntry& e, const UsePolicy& p, const std::s
     const json rec = record_of(e, p, models_dir);
     const std::string accepted = rec.value("policy_sha256", "");
     PolicyCheck c;
-    c.now = pinned_policy(p);
-    const PolicyText live = fetch_policy(src, p);
-    if (live.ok) remember_live(e, p, models_dir, live.sha256);
-    if (live.ok && live.sha256 != c.now.sha256) c.now = live, c.live = true;  // the page moved on from the pinned copy
-    const std::string want = live.ok ? live.sha256 : believed_hash(rec, p);
+    c.now = fetch_policy(src, p);
+    if (!c.now.ok) {  // offline: the last acceptance of this policy holds; without one there is nothing to accept
+        c.state = accepted.empty() ? PolicyState::Unreachable : PolicyState::Accepted;
+        return c;
+    }
+    remember_live(e, p, models_dir, c.now.sha256);
+    c.changed_since_read = !p.sha256.empty() && c.now.sha256 != p.sha256;
     if (accepted.empty())
         c.state = fs::exists(model_dir(models_dir, e) / kPolicyFile) ? PolicyState::Changed : PolicyState::NotAccepted;
     else
-        c.state = accepted == want ? PolicyState::Accepted : PolicyState::Changed;
-    if (!live.ok && c.state == PolicyState::Changed && accepted == c.now.sha256) c.state = PolicyState::Accepted;
+        c.state = accepted == c.now.sha256 ? PolicyState::Accepted : PolicyState::Changed;
     return c;
 }
 
@@ -197,7 +243,8 @@ std::string policy_start_gate(const CatalogEntry& e, const UsePolicy& p, const s
     if (p.url.empty()) return "";
     const json rec = record_of(e, p, models_dir);
     const std::string accepted = rec.value("policy_sha256", "");
-    if (!accepted.empty() && accepted == believed_hash(rec, p)) return "";
+    const std::string seen = believed_hash(rec);
+    if (!accepted.empty() && (seen.empty() || accepted == seen)) return "";
     return e.id + ": the use policy (" + p.url + ") is not accepted in its current form. Run: tona accept " + e.id;
 }
 
@@ -246,6 +293,9 @@ std::string policy_gate(const CatalogEntry& e, const UsePolicy& p, const std::st
             return e.id + ": the use policy (" + p.url + ") has not been accepted yet." + how;
         case PolicyState::Changed:
             return e.id + ": the use policy (" + p.url + ") changed since you accepted it; read it again." + how;
+        case PolicyState::Unreachable:
+            return e.id + ": the use policy (" + p.url + ") cannot be fetched, so it cannot be shown and accepted. " +
+                   "Check the connection and try again.";
     }
     return "";
 }
@@ -255,14 +305,13 @@ std::string accept_policy(const CatalogEntry& e, const UsePolicy& p, const std::
     if (p.url.empty()) return "";
     const PolicyCheck c = check_policy(e, p, models_dir, src);
     if (c.state == PolicyState::Accepted) return "";
-    if (!c.now.ok)  // no pinned copy in the offer data and the page does not answer
+    if (!c.now.ok)
         return e.id + ": the use policy (" + p.url + ") cannot be fetched, so it cannot be shown and accepted.";
     if (c.state == PolicyState::Changed) io.show("The policy changed since you accepted it.\n");
-    if (c.live) io.show("The publisher's page differs from the copy Tona ships; this is the live text.\n");
+    if (c.changed_since_read) io.show("The policy changed since " + p.read + ", when it was last reviewed for Tona.\n");
     std::string screen;
     for (const std::string& l : licence_lines(licence_of(e))) screen += l + "\n";
     for (const std::string& l : policy_notice(p, limitations)) screen += l + "\n";
-    if (!c.live && !p.read.empty()) screen += "Tona's copy of the text, read on " + p.read + ".\n";
     io.show(screen + "\n" + c.now.text + (c.now.text.ends_with('\n') ? "" : "\n") + "\n");
     if (!io.ask || !io.ask("Accept the " + p.name + " for " + e.id + "?")) return "declined: nothing is recorded";
     return record_acceptance(e, p, c.now, models_dir, now_utc());

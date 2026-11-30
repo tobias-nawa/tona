@@ -233,6 +233,9 @@ void Center::apply(const Action& a) {
         case ActionKind::Download:
             do_download(a.arg);
             break;
+        case ActionKind::FetchPolicy:
+            do_fetch_policy(a.arg);
+            break;
         case ActionKind::AcceptPolicy:
             do_accept_policy(a.arg);
             break;
