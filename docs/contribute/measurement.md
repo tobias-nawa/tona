@@ -8,8 +8,8 @@ quality checks: [backends/README.md](../backends/README.md#checks). Every measur
 ## Principles
 
 1. **Plan first:** recipes, expectation with tolerance and source, active tooling; say why a run deviates.
-2. **Smallest run that answers the question:** a `--ctx` cost shows with a short prompt, an attention cost needs a long
-   one.
+2. **Size every run from its decision, before it is queued** (section [Size of a run](#size-of-a-run)): a `--ctx` cost
+   shows with a short prompt, an attention cost needs a long one.
 3. **Deterministic counters before rates** (expert hit rate, MB reloaded, pinned GB, kernel time per pass); a tok/s rate
    confirms.
 4. **Cheapest recipe first, stop at the first failure.**
@@ -17,9 +17,16 @@ quality checks: [backends/README.md](../backends/README.md#checks). Every measur
 6. **One GPU block per change** (`TONA_GPU_LOCK`, default `work/gpu.lock`).
 7. **Sums, no program names** (available RAM and VRAM, desktop VRAM, swap, load, CPU and GPU share);
    `tools/gates/measurement_privacy.py` rejects a `"top"` field in `research/measurements/*.jsonl`.
-8. **A measured gain is dropped only after a fresh search** for a cheaper route (papers, PRs, issues:
-   `tools/papers/scan.py`, [research/papers.md](../../research/papers.md)) and an attempt to remove its cost. The file
-   records: "not taken because X; searched on DATE (topics, window): found Y / nothing new; tried Z".
+8. **A measured gain is never dropped at the first try** (section [Before a gain is dropped](#before-a-gain-is-dropped)),
+   however small and also when it misses the keep threshold of the plan.
+9. **Stages, read after each:** a run longer than about 30 minutes is split into stages of 10 to 30 minutes; the plan
+   names each stage's question and its stop or adjust rule. After a stage, read the results and fix what they show (a
+   scoring error, a knob, a bug) before the next stage is queued, so a long run is never redone for a small change.
+10. **Build first:** do not measure code that is about to be rebuilt heavily, unless its numbers are a baseline that
+    cannot be recreated later; build, then measure the new version.
+11. **Check a score before reading it:** an automatic quality score (string or needle match, a single judge) is
+    compared with blind judgement on a sample first (two judges, arms hidden, agreement as kappa per class). A score
+    that disagrees is fixed or replaced before any result from it is reported.
 
 ## Models
 
@@ -59,6 +66,8 @@ Named workloads of `scripts/ab.py`; prompts from `scripts/make_corpus.py` (one c
 | R7 long context | big | `scripts/ab.py` workload `huge`; `bench/needle --hard` at the targeted lengths, one text each | 1 per arm |
 | R8 pressure | big | 20 requests, 10 under page-cache pressure, `TONA_DIAG=1`: `scripts/r8_pressure.py --build <build> --pressure-files '<glob of big unused files>'` (RAM only, capped, port 8091) | 1; a second only if the first misses the expectation |
 
+Compare memory policies (`TONA_PRIORITY`) interleaved per pair, never one series after the other: `r8_pressure.py --policies work,balanced --pairs 20` (`--sequential` warns). Two sequential series showed 2 to 4 times the evicted time for one policy that the interleaved series did not reproduce ([2026-11-29-pr45-long-context.md](../../research/measurements/2026-11-29-pr45-long-context.md)).
+
 | The change affects | R5 workloads |
 |---|---|
 | decode, no attention change | `short`, `set` |
@@ -92,6 +101,41 @@ if it lies inside the plan's expectation; otherwise 2 to 6 rounds; "undecided" a
 **Counts (slow requests, faults, aborts):** zero events in *n* trials bound the rate below 3/*n* at 95 % (0 in 20: below
 15 %; 0 in 40: 7.5 %; 0 in 100: 3 %). To show a fix lowers a rate from *p*₀ to *p*₁, state *n* in the plan so the
 expected counts differ clearly. A rate near 1 % is not hunted with repetitions; `TONA_DIAG=1` and scale runs catch it.
+
+## Size of a run
+
+Every plan carries a size block before the run is queued, also for generation runs, evaluations, sweeps and chains:
+
+1. **Question and decision:** what the run decides, and what happens for each possible result.
+2. **Smallest size that decides it, with the arithmetic:** samples, tokens, rounds or prompts, from the effect that
+   matters and the spread (for example: a mean with sd *s* over *n* samples has an interval of about ±2*s*/√*n*; zero
+   failures in *n* trials bound the rate below 3/*n*).
+3. **Cost:** GPU or machine time of that size.
+
+Rules:
+
+- A size that cannot reach the decision is not run at that size: change the method (a proof, a unit test, a counter)
+  or the question.
+- A size larger than the arithmetic needs is cut, or the plan names the reason.
+- Who queues or reviews a run checks the size block, including runs planned by someone else or by an agent; a number
+  is not passed on unchecked.
+
+## Before a gain is dropped
+
+A change that measured any gain (or a gain on some widths, workloads or rates and none on others) is dropped only after
+all four steps, done in this order and recorded in the measurement file:
+
+1. **Cause measured:** why the gain is small or missing where it is missing (profiler, counters, a targeted run), not
+   guessed.
+2. **Cost attacked:** at least one variant that removes the measured cause (for example a different synchronisation,
+   a larger cut, a different block shape), measured like the first.
+3. **Fresh search:** papers, PRs and issues for this exact pattern (`tools/papers/scan.py`,
+   [research/papers.md](../../research/papers.md)), with date, topics and window.
+4. **Drop record:** "not taken because X (measured); cause Y; tried Z with result W; searched on DATE (topics, window):
+   found V / nothing new".
+
+The plan's keep threshold decides only after these steps. Who reviews a change checks that a dropped gain has its drop
+record; a drop without one is sent back.
 
 ## Scale run
 

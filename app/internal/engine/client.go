@@ -1,0 +1,235 @@
+// Package engine talks to the Tona engine over its OpenAI-compatible HTTP API.
+package engine
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+	"time"
+)
+
+// DefaultURL is the address tona-server listens on by default.
+const DefaultURL = "http://127.0.0.1:8662"
+
+// ErrNotRunning means nothing answers at the engine address.
+var ErrNotRunning = errors.New("the Tona engine is not running")
+
+// HTTPError is an answer of the engine with a status other than 200.
+type HTTPError struct {
+	Status  int
+	Message string
+}
+
+func (e *HTTPError) Error() string {
+	return fmt.Sprintf("engine answered %d: %s", e.Status, e.Message)
+}
+
+// Loading reports whether the engine is up but still loading its model.
+func (e *HTTPError) Loading() bool { return e.Status == http.StatusServiceUnavailable }
+
+// Message is one turn of a conversation in the OpenAI format.
+type Message struct {
+	Role       string     `json:"role"`
+	Content    string     `json:"content"`
+	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
+	ToolCallID string     `json:"tool_call_id,omitempty"`
+}
+
+// ToolCall is a function the model wants to call; Arguments is a JSON text that the caller must check.
+type ToolCall struct {
+	ID       string       `json:"id"`
+	Type     string       `json:"type"`
+	Function FunctionCall `json:"function"`
+}
+
+// FunctionCall is the name and arguments of a call.
+type FunctionCall struct {
+	Name      string `json:"name"`
+	Arguments string `json:"arguments"`
+}
+
+// Tool describes one function the model may call (OpenAI format); Parameters is a JSON schema.
+type Tool struct {
+	Type     string  `json:"type"`
+	Function ToolDef `json:"function"`
+}
+
+// ToolDef is the function part of a Tool.
+type ToolDef struct {
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	Parameters  json.RawMessage `json:"parameters"`
+}
+
+// Client is safe for concurrent use.
+type Client struct {
+	base *url.URL
+	key  string
+	http *http.Client
+}
+
+// New checks the address and returns a client. Plain HTTP is allowed only to a loopback address, so the engine key
+// never crosses a network unencrypted.
+func New(raw, key string) (*Client, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return nil, fmt.Errorf("engine address %q: %w", raw, err)
+	}
+	if u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+		return nil, fmt.Errorf("engine address %q: give scheme, host and port only", raw)
+	}
+	switch {
+	case u.Scheme == "https" && u.Host != "":
+	case u.Scheme == "http" && isLoopback(u.Hostname()):
+	default:
+		return nil, fmt.Errorf("engine address %q: use http://127.0.0.1:PORT or an https:// address", raw)
+	}
+	u.Path = ""
+	transport := &http.Transport{
+		// Never through a proxy from the environment: the request carries the engine key and the conversation
+		Proxy:                 nil,
+		DialContext:           (&net.Dialer{Timeout: 3 * time.Second}).DialContext,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: 10 * time.Minute, // the limit of every wait in the project (justfile, _api-test)
+		MaxIdleConns:          4,
+		IdleConnTimeout:       90 * time.Second,
+	}
+	return &Client{base: u, key: key, http: &http.Client{Transport: transport}}, nil
+}
+
+func isLoopback(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// URL is the engine address the client uses.
+func (c *Client) URL() string { return c.base.String() }
+
+// ReadKeyFile returns the engine key from a key file, or "" when there is none (the engine then asks for none).
+func ReadKeyFile(path string) (string, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("engine key: %w", err)
+	}
+	return strings.TrimRight(string(data), "\r\n"), nil
+}
+
+// Status is what the app shows about the engine.
+type Status struct {
+	Running bool   `json:"running"`
+	Loading bool   `json:"loading"`
+	Context int    `json:"n_ctx,omitempty"`
+	Error   string `json:"error,omitempty"`
+}
+
+// Health asks /health with a short timeout.
+func (c *Client) Health(ctx context.Context) Status {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	resp, err := c.do(ctx, http.MethodGet, "/health", nil)
+	if err != nil {
+		return statusOf(err)
+	}
+	defer resp.Body.Close()
+	var body struct {
+		NCtx int `json:"n_ctx"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&body); err != nil {
+		return Status{Running: true, Error: "unexpected answer from the engine"}
+	}
+	return Status{Running: true, Context: body.NCtx}
+}
+
+func statusOf(err error) Status {
+	var he *HTTPError
+	switch {
+	case errors.As(err, &he) && he.Loading():
+		return Status{Running: true, Loading: true}
+	case errors.As(err, &he):
+		return Status{Running: true, Error: he.Error()}
+	case errors.Is(err, ErrNotRunning):
+		return Status{}
+	default:
+		return Status{Error: err.Error()}
+	}
+}
+
+// Chat starts a streamed completion. It returns once the engine sent its headers, so a stopped or loading engine is
+// an error here and never a half-written answer.
+func (c *Client) Chat(ctx context.Context, msgs []Message) (*Stream, error) {
+	return c.ChatTools(ctx, msgs, nil)
+}
+
+// ChatTools is Chat with functions the model may call. The calls come out of the stream with Stream.Calls.
+func (c *Client) ChatTools(ctx context.Context, msgs []Message, tools []Tool) (*Stream, error) {
+	req := map[string]any{"messages": msgs, "stream": true}
+	if len(tools) > 0 {
+		req["tools"] = tools
+	}
+	body, err := json.Marshal(req)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.do(ctx, http.MethodPost, "/v1/chat/completions", body)
+	if err != nil {
+		return nil, err
+	}
+	return newStream(resp.Body), nil
+}
+
+// do sends one request and turns a refused connection and a status other than 200 into errors.
+func (c *Client) do(ctx context.Context, method, path string, body []byte) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, method, c.base.JoinPath(path).String(), bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	if c.key != "" {
+		req.Header.Set("Authorization", "Bearer "+c.key)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		var op *net.OpError
+		if errors.As(err, &op) && op.Op == "dial" {
+			return nil, ErrNotRunning
+		}
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		defer resp.Body.Close()
+		return nil, &HTTPError{Status: resp.StatusCode, Message: errorMessage(resp.Body)}
+	}
+	return resp, nil
+}
+
+// errorMessage reads the message of an OpenAI or Anthropic error body, capped so a broken engine cannot flood the
+// app.
+func errorMessage(r io.Reader) string {
+	raw, _ := io.ReadAll(io.LimitReader(r, 16<<10))
+	var body struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(raw, &body) == nil && body.Error.Message != "" {
+		return body.Error.Message
+	}
+	return strings.TrimSpace(string(raw))
+}

@@ -1,0 +1,194 @@
+// tona-app serves the Tona chat UI on 127.0.0.1 and talks to the engine over its API.
+//
+//	tona-app [flags]        start; prints the sign-in link when started from a terminal
+//	tona-app url [flags]    print the sign-in link of the running app
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io/fs"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"syscall"
+	"time"
+
+	"github.com/tobias-nawa/tona/app/internal/agent"
+	"github.com/tobias-nawa/tona/app/internal/chats"
+	"github.com/tobias-nawa/tona/app/internal/engine"
+	"github.com/tobias-nawa/tona/app/internal/notes"
+	"github.com/tobias-nawa/tona/app/internal/server"
+	"github.com/tobias-nawa/tona/app/web"
+)
+
+type options struct {
+	port, engineURL, keyFile, dataDir, tokenFile string
+	engineControl, engineLog                     string
+	newToken, open                               bool
+}
+
+func main() {
+	log.SetFlags(0)
+	log.SetPrefix("tona-app: ")
+	args := os.Args[1:]
+	printURL := len(args) > 0 && args[0] == "url"
+	if printURL {
+		args = args[1:]
+	}
+	opt, err := parseFlags(args)
+	if err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return
+		}
+		log.Fatal(err)
+	}
+	if printURL {
+		err = showURL(opt)
+	} else {
+		err = run(opt)
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+}
+
+func parseFlags(args []string) (options, error) {
+	var o options
+	fl := flag.NewFlagSet("tona-app", flag.ContinueOnError)
+	fl.StringVar(&o.port, "port", server.DefaultPort, "port on 127.0.0.1")
+	fl.StringVar(&o.engineURL, "engine", engine.DefaultURL, "address of the Tona engine")
+	fl.StringVar(&o.keyFile, "engine-key-file", defaultKeyFile(), "file with the engine key (none: no key is sent)")
+	fl.StringVar(&o.dataDir, "data-dir", defaultDataDir(), "folder for the chats and notes")
+	fl.StringVar(&o.tokenFile, "token-file", configPath("app-token"), "file with the sign-in token (mode 0600)")
+	fl.StringVar(&o.engineControl, "engine-control", "auto",
+		"start and stop the engine through this tona program: auto (next to tona-app, else on PATH), off, or an absolute path")
+	fl.StringVar(&o.engineLog, "engine-log", "", "engine log file whose tail explains a failed start (Linux: the journal of the user service)")
+	fl.BoolVar(&o.newToken, "new-token", false, "replace the sign-in token; every browser signs in again")
+	fl.BoolVar(&o.open, "open", false, "open the sign-in link in the browser")
+	if err := fl.Parse(args); err != nil {
+		return o, err
+	}
+	if fl.NArg() > 0 {
+		return o, fmt.Errorf("unknown argument %q", fl.Arg(0))
+	}
+	n, err := strconv.Atoi(o.port)
+	if err != nil || n < 1024 || n > 65535 || o.port == "8662" {
+		return o, fmt.Errorf("--port %q: give a free port from 1024 to 65535, not the engine's 8662", o.port)
+	}
+	return o, nil
+}
+
+func signInURL(port, token string) string {
+	// The fragment never reaches a server or its logs; the page sends it once and removes it from the address bar
+	return "http://127.0.0.1:" + port + "/#token=" + token
+}
+
+func showURL(o options) error {
+	token, err := server.LoadToken(o.tokenFile, o.newToken)
+	if err != nil {
+		return err
+	}
+	fmt.Println(signInURL(o.port, token))
+	return nil
+}
+
+func run(o options) error {
+	token, err := server.LoadToken(o.tokenFile, o.newToken)
+	if err != nil {
+		return err
+	}
+	key, err := engine.ReadKeyFile(o.keyFile)
+	if err != nil {
+		return err
+	}
+	eng, err := engine.New(o.engineURL, key)
+	if err != nil {
+		return err
+	}
+	store, err := chats.Open(filepath.Join(o.dataDir, "chats"))
+	if err != nil {
+		return err
+	}
+	for _, s := range store.Skipped {
+		log.Printf("skipped a chat file: %s", s)
+	}
+	pages, err := notes.Open(filepath.Join(o.dataDir, "notes"))
+	if err != nil {
+		return err
+	}
+	defer pages.Close()
+	ui, err := fs.Sub(web.Files, ".")
+	if err != nil {
+		return err
+	}
+	// tcp4 on 127.0.0.1 only: no other machine reaches the app, whatever the firewall says
+	ln, err := net.Listen("tcp4", "127.0.0.1:"+o.port)
+	if err != nil {
+		return fmt.Errorf("port %s is busy: another tona-app runs there, or start with --port (%w)", o.port, err)
+	}
+	hist, err := agent.OpenHistory(filepath.Join(o.dataDir, "notes-chat.json"))
+	if err != nil {
+		return err
+	}
+	runner := &agent.Runner{Engine: eng, Notes: pages, History: hist, Confirms: &agent.Confirms{}}
+	ctl, err := openControl(o, eng.URL())
+	if err != nil {
+		return err
+	}
+	if ctl != nil {
+		defer ctl.Close()
+	}
+	srv := server.NewHTTPServer(server.New(server.Config{Port: o.port, Token: token, Engine: eng, Chats: store, Notes: pages,
+		Control: ctl, Agent: runner, Web: ui}))
+	announce(o, token)
+	return serve(srv, ln)
+}
+
+// announce prints the sign-in link only to a terminal: a service log would keep the token.
+func announce(o options, token string) {
+	fmt.Printf("tona-app on http://127.0.0.1:%s, engine %s\n", o.port, o.engineURL)
+	link := signInURL(o.port, token)
+	if isTerminal(os.Stdout) {
+		fmt.Printf("Sign in: %s\n", link)
+	} else {
+		fmt.Println("Sign-in link: run `tona-app url`")
+	}
+	if o.open {
+		if err := openBrowser(link); err != nil {
+			log.Printf("could not open the browser: %v", err)
+		}
+	}
+}
+
+func serve(srv *http.Server, ln net.Listener) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	done := make(chan error, 1)
+	go func() { done <- srv.Serve(ln) }()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+	}
+	shut, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shut); err != nil {
+		return srv.Close()
+	}
+	if err := <-done; err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+func isTerminal(f *os.File) bool {
+	info, err := f.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
+}
