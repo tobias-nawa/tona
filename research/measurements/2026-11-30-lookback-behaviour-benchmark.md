@@ -148,3 +148,26 @@ files touched, a scope the user names) and let the model propose a scope only wh
 inside one (node, subject); the correction is an operation of its own that re-parents the entry and logs the move. No
 public benchmark tests scope conflicts, so the synthetic cases (two products with one subject, a scope correction) are
 the baseline.
+
+## Staged run and stop rule (written before stage 1)
+
+Arms: `engine-fixed` (the engine variant that the curve and the two judges pick; budget from the curve), `harness`,
+`full` (ceiling, first cycle of a chain only) and `real` (the session's own compaction as the reference).
+`engine-dynamic` and `recency` are dropped: the curve gives no reason to keep them (the dynamic arm did not beat the
+fixed curve; `recency` is the ranking ablation of an earlier round). The data stay on this machine under `work/`;
+nothing runs on a VM.
+
+Scores that carry signal, in this order: (1) errors per step, the sum of re-read, superseded value, repeated failed call
+and rule violation, each counted once per step; (2) the file probe (recall and precision of the edited files) and the
+rule probe (recall of the user's prohibitions), both asked at the compaction point; (3) `match` with the real step,
+descriptive only. The primary score is (1) per step, paired by point (engine minus harness), because a point is the unit
+and the steps in it are not independent.
+
+Stage 1: 10 points spread over the sessions, 6 single compactions and 4 chains of 2 (14 cycles, estimated 6 min per
+cycle with four arms, about 1.4 h in parts of 20 min), segments of 330K characters or less. Stop rule, fixed now: after
+stage 1 compute the mean paired difference of the primary score, engine minus harness, over the 10 points and its
+standard error (standard deviation of the 10 differences over the square root of 10). If the absolute mean is more than
+twice the standard error, stage 1 is the result and stage 2 does not run. Otherwise stage 2 runs the remaining points
+(up to 31 cycles in all, chains up to 3) and the same rule is applied to all points; if it still does not hold, the
+result is "no difference measured" with the interval, not a ranking. The same rule applies to each probe separately as a
+secondary reading; no other test is run on these data.
