@@ -1,0 +1,232 @@
+"""Dense, hybrid, rerank and late-interaction arms through the reference implementations of the models.
+
+Needs the venv of README.md (sentence-transformers, transformers, torch, numpy); evaluate.py imports this file only when
+such an arm is asked for. This is a research tool: the vectors it produces are the reference the product implementation
+has to match (AGENTS.md rule 3), so everything goes through the model authors' own code paths.
+
+Arm names:  dense:<model>[,dim=N][,int8]   cosine over chunk vectors, files ranked by their best chunk
+            hybrid:<model>[,dim=N][,int8]  Reciprocal Rank Fusion (k = 60) of that and BM25 over the same chunks
+            rerank:<model>:<reranker>      top RERANK_TOP chunks of the hybrid arm re-scored by a cross-encoder
+            late:<model>                   multi-vector model, MaxSim over all chunks
+Models: see MODELS. Vectors are cached under work/retrieval/cache so a second run costs no encoding.
+"""
+
+import hashlib
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+import numpy as np
+import rcorpus
+import rlexical
+
+CACHE = rcorpus.ROOT / "work/retrieval/cache"
+RRF_K = 60
+POOL = 100  # chunks per ranking that enter the fusion
+RERANK_TOP = 30
+QUERY_TASK = "Given a question about a software repository, retrieve the code or documentation that answers it"
+RERANK_PREFIX = (
+    "<|im_start|>system\nJudge whether the Document meets the requirements based on the Query and the Instruct "
+    "provided. "
+    'Note that the answer can only be "yes" or "no".<|im_end|>\n<|im_start|>user\n'
+)
+RERANK_SUFFIX = "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
+
+
+@dataclass(frozen=True)
+class Model:
+    repo: str
+    revision: str  # commit of the Hugging Face repository: the run names exactly these weights
+    query_prompt: str | None = None  # text put before a query; None: the model's own prompt name below
+    query_name: str | None = None
+    doc_name: str | None = None
+    kwargs: dict = field(default_factory=dict)
+
+
+MODELS = {
+    "qwen3-0.6b": Model(
+        "Qwen/Qwen3-Embedding-0.6B",
+        "97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3",
+        query_prompt=f"Instruct: {QUERY_TASK}\nQuery:",
+    ),
+    "embeddinggemma2": Model(
+        "google/embeddinggemma-2",
+        "f9972ac22e696a105c482202646979e33e4b5a1e",
+        query_name="CodeRetrieval",
+        doc_name="Document",
+    ),
+    "jina-code-1.5b": Model(
+        "jinaai/jina-code-embeddings-1.5b",
+        "39aeb4fb9b60f930934c78ae5d749a46287c248a",
+        query_name="nl2code_query",
+        doc_name="nl2code_document",
+    ),
+    "lateon-edge": Model("lightonai/LateOn-Code-edge", "4bcdf5ed93f791259eb130b577a240f753d68dd8"),
+    "lateon": Model("lightonai/LateOn-Code", "ace431824f35db231178fc602e33296784762a2e"),
+}
+RERANKERS = {"qwen3-0.6b": ("Qwen/Qwen3-Reranker-0.6B", "e61197ed45024b0ed8a2d74b80b4d909f1255473")}
+
+
+def parse(arm: str) -> tuple[str, list[str], dict[str, str]]:
+    head, *options = arm.split(",")
+    kind, *names = head.split(":")
+    return kind, names, dict(o.split("=") if "=" in o else (o, "1") for o in options)
+
+
+def load_encoder(model: Model, dim: int | None, late: bool):
+    import sentence_transformers as st
+
+    cls = st.MultiVectorEncoder if late else st.SentenceTransformer
+    return cls(model.repo, revision=model.revision, truncate_dim=dim, **model.kwargs)
+
+
+def encode(encoder, model: Model, texts: list[str], is_query: bool) -> np.ndarray:
+    """Normalised float32 vectors; long texts first so batches pad little."""
+    name = model.query_name if is_query else model.doc_name
+    prompt = model.query_prompt if is_query else None
+    order = sorted(range(len(texts)), key=lambda i: -len(texts[i]))
+    vecs = encoder.encode(
+        [texts[i] for i in order],
+        prompt_name=name,
+        prompt=prompt,
+        batch_size=32,
+        normalize_embeddings=True,
+        convert_to_numpy=True,
+    )
+    out = np.empty_like(vecs, dtype=np.float32)
+    out[order] = vecs
+    return out
+
+
+def to_int8(vecs: np.ndarray) -> np.ndarray:
+    """Symmetric int8 per vector, returned dequantised: what an int8 store would score."""
+    scale = np.abs(vecs).max(axis=1, keepdims=True) / 127.0
+    scale[scale == 0] = 1.0
+    return (np.round(vecs / scale) * scale).astype(np.float32)
+
+
+def chunk_vectors(texts_key: str, chunks: list[str], enc, model: Model, dim: int | None) -> tuple[np.ndarray, float]:
+    """(vectors, seconds of encoding); a cache hit reports the seconds of the run that wrote the cache."""
+    tag = hashlib.sha256(f"{model.repo}{model.revision}{dim}{texts_key}".encode()).hexdigest()[:16]
+    path = CACHE / f"{tag}.npy"
+    seconds_file = CACHE / f"{tag}.seconds"
+    if path.exists() and seconds_file.exists():
+        return np.load(path), float(seconds_file.read_text())  # the encoding time of the run that made the cache
+    start = time.perf_counter()
+    vecs = encode(enc, model, chunks, is_query=False)
+    seconds = time.perf_counter() - start
+    CACHE.mkdir(parents=True, exist_ok=True)
+    np.save(path, vecs)
+    seconds_file.write_text(f"{seconds}\n")
+    return vecs, seconds
+
+
+def fuse(rankings: list[list[int]]) -> list[int]:
+    score: dict[int, float] = {}
+    for ranking in rankings:
+        for rank, i in enumerate(ranking, start=1):
+            score[i] = score.get(i, 0.0) + 1.0 / (RRF_K + rank)
+    return sorted(score, key=lambda i: (-score[i], i))
+
+
+def files_of(chunk_ids: list[int], owners: list[str]) -> list[str]:
+    seen: dict[str, None] = {}
+    for i in chunk_ids:
+        seen.setdefault(owners[i], None)
+    return list(seen)
+
+
+class Reranker:
+    def __init__(self, repo: str, revision: str) -> None:
+        import torch
+        from transformers import AutoModelForCausalLM, AutoTokenizer
+
+        self.torch = torch
+        self.tok = AutoTokenizer.from_pretrained(repo, revision=revision, padding_side="left")
+        self.model = AutoModelForCausalLM.from_pretrained(repo, revision=revision).eval()
+        self.yes = self.tok.convert_tokens_to_ids("yes")
+        self.no = self.tok.convert_tokens_to_ids("no")
+
+    def scores(self, query: str, docs: list[str]) -> list[float]:
+        texts = [
+            f"{RERANK_PREFIX}<Instruct>: {QUERY_TASK}\n<Query>: {query}\n<Document>: {d}{RERANK_SUFFIX}" for d in docs
+        ]
+        out: list[float] = []
+        for start in range(0, len(texts), 8):
+            batch = self.tok(
+                texts[start : start + 8], padding=True, truncation=True, max_length=8192, return_tensors="pt"
+            )
+            with self.torch.no_grad():
+                logits = self.model(**batch).logits[:, -1, :]
+            pair = self.torch.stack([logits[:, self.no], logits[:, self.yes]], dim=1).log_softmax(dim=1)
+            out.extend(pair[:, 1].exp().tolist())
+        return out
+
+
+def token_counter(tokenizer) -> Callable[[str], int]:
+    return lambda text: len(tokenizer(text, add_special_tokens=False)["input_ids"])
+
+
+def build_arms(texts: dict[str, str], names: list[str], target: int, overlap: int) -> dict[str, dict]:
+    arms: dict[str, dict] = {}
+    key = hashlib.sha256("\0".join(f"{p}\0{t}" for p, t in sorted(texts.items())).encode()).hexdigest()
+    for arm in names:
+        kind, parts, options = parse(arm)
+        model = MODELS[parts[0]]
+        dim = int(options["dim"]) if "dim" in options else None
+        enc = load_encoder(model, dim, kind == "late")
+        chunks, owners = rcorpus.chunk_corpus(texts, target, overlap, token_counter(enc.tokenizer))
+        ckey = f"{key}{target}{overlap}"
+        if kind == "late":
+            arms[arm] = late_arm(enc, chunks, owners)
+            continue
+        vecs, build = chunk_vectors(ckey, chunks, enc, model, dim)
+        vecs = to_int8(vecs) if "int8" in options else vecs
+        arm_info = dense_arm(enc, model, vecs, owners)
+        if kind in ("hybrid", "rerank"):
+            arm_info = hybrid_arm(arm_info, rlexical.Bm25(chunks, owners), owners)
+        if kind == "rerank":
+            arm_info = rerank_arm(arm_info, chunks, owners, Reranker(*RERANKERS[parts[1]]))
+        arm_info["build"] = build
+        arm_info["chunks"] = len(chunks)
+        arms[arm] = arm_info
+    return arms
+
+
+def dense_arm(enc, model: Model, vecs: np.ndarray, owners: list[str]) -> dict:
+    def chunk_ids(query: str) -> list[int]:
+        q = encode(enc, model, [query], is_query=True)[0]
+        return np.argsort(-(vecs @ q), kind="stable")[:POOL].tolist()
+
+    return {"chunk_ids": chunk_ids, "search": lambda q: files_of(chunk_ids(q), owners)}
+
+
+def hybrid_arm(dense: dict, bm25: rlexical.Bm25, owners: list[str]) -> dict:
+    def chunk_ids(query: str) -> list[int]:
+        lexical = [i for i, _ in bm25.chunk_scores(query, POOL)]
+        return fuse([lexical, dense["chunk_ids"](query)])
+
+    return {"chunk_ids": chunk_ids, "search": lambda q: files_of(chunk_ids(q), owners)}
+
+
+def rerank_arm(hybrid: dict, chunks: list[str], owners: list[str], reranker: Reranker) -> dict:
+    def search(query: str) -> list[str]:
+        pool = hybrid["chunk_ids"](query)[:RERANK_TOP]
+        scores = reranker.scores(query, [chunks[i] for i in pool])
+        order = sorted(range(len(pool)), key=lambda j: -scores[j])
+        return files_of([pool[j] for j in order], owners)
+
+    return {"search": search}
+
+
+def late_arm(enc, chunks: list[str], owners: list[str]) -> dict:
+    """MaxSim of the query against every chunk with the model's own `similarity` (sentence-transformers 6)."""
+    start = time.perf_counter()
+    docs = enc.encode_document(chunks, batch_size=32)
+    build = time.perf_counter() - start
+
+    def search(query: str) -> list[str]:
+        scores = enc.similarity(enc.encode_query([query]), docs)[0]
+        return files_of(np.argsort(-np.asarray(scores), kind="stable")[:POOL].tolist(), owners)
+
+    return {"search": search, "build": build, "chunks": len(chunks)}

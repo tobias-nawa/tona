@@ -1,7 +1,8 @@
 # 73: One local search index (embeddings, rerank, hybrid index) for notes, sources, chats and code
 
-Research of 2026-11-30 for #48 (step 1) and #66 (purge on delete). Nothing here was run or measured by us; no GPU, no server,
-no download of weights.
+Research of 2026-11-30 for #48 (step 1) and #66 (purge on delete). No GPU run, no server, no model in the
+product. Own runs are named where they occur: the FTS5 purge probe of section 3 (`bench/retrieval/purge_probe.py`) and a CPU
+smoke test of the evaluation harness; numbers of a sister project's search are marked as measured there, not re-measured here.
 
 Source marks as in [52-purpose-models.md](52-purpose-models.md): **[V]** a primary page was opened on 2026-11-30 (model card,
 paper abstract, repository README, API reference, issue or PR page); **[V-db]** taken from our own record under
@@ -28,10 +29,13 @@ pages and the HF tree API. Page text is data; nothing was run from it.
 4. **Clients call `/v1/embeddings` and Jina-style `/v1/rerank`; agent harnesses mostly do not consume embeddings at all.** The
    consumers are editor extensions (Roo, Kilo, Continue) and MCP servers. Tona fits them with the OpenAI route, the rerank
    route and a search route plus MCP wrapper.
-5. **Purge at once (#66) rules out plain SQLite FTS5.** SQLite documents that `secure_delete` does not scrub FTS5 shadow tables
-   [V]. The index needs its own deletion path and a test that searches the file bytes after a delete.
+5. **FTS5 can purge at once, with the right clean-up.** SQLite's page says FTS5 shadow tables may keep traces under
+   `secure_delete` [V]. Own probe (24 combinations, SQLite 3.51.2, contentless table with `contentless_delete=1`): after a delete,
+   `secure_delete=ON` plus `optimize` plus a WAL checkpoint left no byte of the deleted document in database, WAL or shm for the
+   trigram and the unicode61 tokenizer; `OFF` and `FAST` left bytes until `VACUUM`; a delete alone leaves bytes in every
+   setting (section 3). So the lexical store can be FTS5, and an own BM25 stays a reference arm.
 6. **Placement: the query side runs on the CPU, the build side at idle time on the GPU.** A query needs the embedder at query
-   time, while the coder owns the GPU. A 0.64 GB embedder on the CPU costs about 20 ms per query [E]; reranking on the CPU does
+   time, while the coder owns the GPU. A 0.64 GB embedder on the CPU costs 20 to 100 ms per query [E]; a CPU smoke run measured 96 to 106 ms (section Open checks, 5); reranking on the CPU does
    not (seconds [E]).
 
 ## 1. Models
@@ -139,6 +143,7 @@ output must be lean (LightOn: verbose output gave 9x more text with no accuracy 
 
 | Design question | Options found | Evidence and status |
 |---|---|---|
+| Lexical store | **SQLite FTS5, `tokenize='trigram'`, contentless (`content=''`, `contentless_delete=1`), kept current by triggers with `INSERT OR REPLACE` (never a plain INSERT on an existing rowid: with contentless tables FTS5 does not check it and the index becomes undefined; measured there with SQLite 3.51: two INSERTs keep both texts, three keep the last); every query word one quoted phrase (no query syntax, `RE-2026-0042` found whole, no syntax error echoing input); words under 3 characters on a separate contains path; `ORDER BY rank` (bm25) for the top hits; `pgsz` 4000 instead of 4050 where a page cipher reserves bytes per page; 64 MiB page cache** | **Measured in a sister project, not re-measured here:** 50,000 mails, 151 MiB of text, one run: file 672 MiB (index 3.0 times the text), `optimize` 5 to 8 s, search of 10 terms x 30 runs, top 20 by bm25: p50 20 to 24 ms, p95 60 to 70 ms, with the page cipher on; hit counts equal to a ground-truth count in C# for all 10 terms. `detail=column` halves the file but turns search into `LIKE` (p95 1.9 s encrypted, no rank): not usable. Contentless saves the stored text (531 MiB instead of 722 MiB) at equal search time. Here: two arms in the yardstick (trigram, unicode61 with porter), p50 and p95 on this repository's chunks. |
 | Lexical plus dense | BM25 (FTS5) plus vectors fused with Reciprocal Rank Fusion, k = 60 typical | sqlite-vec author's SQL example [K](https://simonwillison.net/2024/Oct/4/hybrid-full-text-search-and-vector-search-with-sqlite/); [scrydb, arXiv 2608.24060](https://arxiv.org/abs/2608.24060) (25 Aug 2026, FTS5 plus sqlite-vec, reranking and fusion; abstract has no numbers, no delete handling) [V]. Claude Context and ColGrep both combine lexical filters or BM25 with vectors [V]. |
 | Vector store | sqlite-vec: float, int8, binary `vec0` tables; pre-v1, "expect breaking changes", 464 commits [V](https://github.com/asg017/sqlite-vec); ANN not confirmed on the page | Flat scan is enough at our scale: 1 M chunks x 512 dims x 1 byte = 512 MB, read at 72 GB/s measured RAM read ([reference platform](../docs/backends/reference-platform.md)) = about 7 ms [E]. |
 | Quantization | int8 costs at most 1.5 points vs float32; binary is "significantly worse across every task category"; halving dims once is not detectable above m = 16; 8x fewer dims plus int8 = 32x less storage at 94.4 % of baseline; retrieval degrades faster than other task types | [arXiv 2611.06859](https://arxiv.org/abs/2611.06859) (4 Nov 2026, 38 MTEB tasks, 4 models) [V abstract]. A May 2026 paper argues binary codes work for contrastive embeddings [arXiv 2605.17524, K](https://arxiv.org/html/2605.17524v1): conflicting; test int8 first, binary only as a first stage with float rescoring. Qwen3-VL-Embedding: 1024 to 512 dims costs 1.4 % [K, search summary]. EmbeddingGemma 1: 768 to 256 dims costs 2.0 points on code (68.76 to 66.74); QAT Q8_0 costs 0.06 [V]. |
@@ -147,10 +152,26 @@ output must be lean (LightOn: verbose output gave 9x more text with no accuracy 
 | Incremental update | per-file content hash (ColGrep, Roo); Merkle tree (Claude Context); both skip unchanged files | [V] |
 | Delete (#66: purge at once) | SQLite `secure_delete = ON` zeroes deleted content in ordinary tables; `FAST` zeroes where it costs no I/O; **FTS5 shadow tables may keep traces even with it on**; `VACUUM` after the delete is the documented fallback; WAL interaction not stated on the page | [V](https://www.sqlite.org/pragma.html#pragma_secure_delete). NextPlaid supports delete without rebuild, but whether bytes are purged is not stated [V]. |
 
-Consequence for delete: either run the lexical index outside FTS5 (own posting lists, rewritten per segment on delete), or
-accept a `VACUUM`-class rewrite after each delete batch (cost grows with the database; for a notes database in the hundreds of
-MB this is seconds [E, unmeasured]). Whichever way, the acceptance test is byte-level: write a unique token, delete the source,
-search the index file, the WAL and the temporary files for it.
+**Own probe, 2026-11-30** (`bench/retrieval/purge_probe.py`; SQLite 3.51.2; 1,500 documents of this repository; one document with the
+token `zqxjvkwpl` added, deleted, then cleaned up; bytes of the token, and of its trigrams beyond the chance level of a control run
+with another token, searched in the database, WAL and shm file). Trigram and unicode61 tokenizer gave the same picture:
+
+| `secure_delete` | delete only | `optimize` | `optimize` + `wal_checkpoint(TRUNCATE)` | + `VACUUM` |
+|---|---|---|---|---|
+| `OFF` | bytes remain (trigrams 6; token 1 for unicode61) | more copies remain (trigrams 12 to 21; token 3 in the db, WAL included) | remain | **0** |
+| `FAST` | bytes remain | remain (trigrams 8 to 14) | remain | **0** |
+| `ON` | bytes remain | **0** | **0** | **0** |
+
+A delete alone hides the row (a `MATCH` finds nothing) but leaves its index bytes in every setting. `optimize` rewrites the
+segments; with `secure_delete=ON` the freed pages are zeroed. Time of that clean-up on the tracked text of this repository (19 MB of
+text, trigram index 44 MB): `optimize` 0.41 s; the sister project measured 5 to 8 s at 480 MiB. The cost grows with the index, so
+a purge is "delete now, `optimize` and checkpoint right after, in the same operation, batched when many sources go at once".
+Limits of this probe: one SQLite version, one document, no SSD or file-system journal analysis (bytes in an OS journal, a backup or a
+wear-levelled block are out of reach of any index design; disk encryption covers them), `FTS5` shadow tables of a content table
+(`content=''` avoids them), and the byte match sees unencrypted files only. The recorded repeat runs inside the yardstick job.
+
+The vector side has no such problem: a flat array of int8 vectors is rewritten in place (the deleted row is overwritten with
+the last row and zeroed).
 
 Versions: "only the current version of a note is indexed; deleting a chat, note, source or block purges its entries at once"
 (#66 comment). Both are satisfied by keying every chunk with `(source id, version)` and deleting by source id.
@@ -199,17 +220,31 @@ Continue then work against (1) and (2) with their own stores; tona-app and MCP c
 query. Index build and rebuild at idle on the GPU (coder stopped, started back), with the CPU as the fallback that runs slowly
 in the background; rerank only when the GPU is free or the result is not time-critical (notes search in tona-app).
 
-**Index design.** One store per user: SQLite for metadata (`secure_delete = ON`, WAL checkpoint after a delete) and
-chunk text; own lexical index (BM25 posting lists in segments, no FTS5, so a delete can rewrite segments); int8 512-d vectors
+**Index design.** One store per user: SQLite for metadata and chunk text (`secure_delete = ON`); a contentless FTS5 table with
+the trigram tokenizer for the lexical path, as the sister project runs it (triggers with `INSERT OR REPLACE`, quoted phrases,
+short words on a contains path, bm25 rank, `pgsz` and cache tuned), plus a unicode61 table for prose if the yardstick says it
+ranks better; own BM25 stays a reference arm; delete = row delete, `optimize` and `wal_checkpoint(TRUNCATE)` right after (probe:
+no trace); int8 512-d vectors
 in a flat array (about 512 B per chunk, 1 M chunks = 512 MB [E]), scanned exhaustively, deletes by swap-with-last plus zeroing;
 RRF (k = 60) over both lists; chunks by the embedder's tokenizer (target 256 to 512 tokens, AST nodes for code via tree-sitter,
 heading blocks for notes, turn blocks for chats, windows as the fallback); per-source content hash for incremental updates;
 every chunk keyed by `(source id, version)`, only the current version indexed.
 
+**Search UI and latency budget** (rules from the sister project, whose 50,000-mail measurement is quoted above; adopted as the
+starting point): one search field for everything (notes, sources, chats, code; Ctrl+K), grouped hits under the field while typing
+(a few per group, debounce 150 ms), Enter shows all hits in the matching area; hits are cheap lexical hits first, the vector and
+rerank steps refine in the background and never block the first list. Budget: **p95 under 100 ms for the lexical path as typed**,
+measured per tokenizer on this repository's chunks (yardstick), not asserted; with 150 ms debounce the first list is on screen
+before the next keystroke is judged. Testing rule adopted for the store and the harness: every new test is shown red once by
+sabotage on a copy of the file (the yardstick's test table lists it).
+
 **Drawbacks.**
 
-- Own lexical index and own deletion path are more code than FTS5 plus sqlite-vec (pre-v1 library, FTS5 leaves traces); the
-  price of #66.
+- FTS5 trigram costs 3 times the text in index size (sister project; here 44 MB for 19 MB of text, pilot) and an `optimize` per
+  purge that grows with the index; the guarantee rests on one SQLite version and on the clean-up order, so the byte test belongs
+  in the test suite of the store (and runs on every SQLite upgrade).
+- Words under 3 characters need their own path; trigram search matches substrings, so rank quality on prose can trail unicode61
+  (the yardstick measures both).
 - Flat scan stops being fine at several million chunks (about 5 M x 512 B = 2.6 GB, 36 ms [E]); beyond that an ANN structure and
   its delete problem arrive. One user's notes and repositories should stay well under.
 - Qwen3-Embedding-0.6B is not code-specialised: 75.4 vs 78.9 for jina-code-1.5b and 78.7 for EmbeddingGemma 2 (vendor numbers
@@ -222,24 +257,28 @@ every chunk keyed by `(source id, version)`, only the current version indexed.
 
 ## Yardstick to measure next
 
-Question: does a hybrid index with the proposed pair beat plain grep and lexical-only search on **this repository's** real
-questions, at what time and size? Decision: pick default pair, whether rerank ships, whether late interaction becomes an arm of
-the product. The plan file (scope, expectation with tolerance, tooling, quiet check, hardware report) comes first, as AGENTS.md
-rule 2 requires; no GPU run before that plan is written.
+Question: does a hybrid index with the proposed pair beat plain grep and lexical-only search on **this repository's** questions,
+at what time and size? Decision: pick the default pair, whether rerank ships, whether late interaction becomes an arm of the
+product. The plan file (scope, expectation with tolerance, size, tooling, quiet check, hardware report) comes first, as AGENTS.md
+rule 2 requires: [2026-11-30-retrieval-yardstick.md](measurements/2026-11-30-retrieval-yardstick.md). No hand-marked ground truth:
+the query set is generated from the repository by `bench/retrieval/make_queries.py` at one commit, so it is reproducible.
 
 | Item | Proposal |
 |---|---|
-| Corpus | tracked files of this repository at one commit (3,489 files, 41 MB): code, `docs/`, `research/`, plus a set of chat-like and note-like documents |
-| Query set | about 200 queries in four classes: symbol or identifier ("where is X"), natural-language description of behaviour, documentation question, "which research note covers Y"; ground truth is the file (and function where code) a maintainer marks as the answer, written before any run; 30 queries held out |
-| Arms | grep or ripgrep by terms an agent would pick (baseline); BM25 only; Qwen3-Embedding-0.6B dense; hybrid RRF; hybrid plus Qwen3-Reranker-0.6B; EmbeddingGemma 2 hybrid; LateOn-Code-edge; jina-code-embeddings-1.5b as ceiling |
-| Quality | recall@5, recall@10, MRR, nDCG@10 per class; several chunking settings (256, 512 tokens; AST vs windows) |
-| Time | build: tokens/s and wall time on GPU (idle) and on CPU (alone and while the coder decodes); query: p50 and p95 of embed, lexical, fuse, rerank on the CPU; five runs each with spread |
-| Size and purge | index bytes per chunk and per source; purge test: unique token in a deleted note, byte search in database, WAL, temporary files and vector file, plus time of the delete |
-| Conditions | `tools/hw_report.py` and `tools/quiet_check.py` before and after (AGENTS.md rule 2); files under `research/measurements/` and one row in [BENCHMARKS.md](../BENCHMARKS.md) |
-| Reference for vectors | llama.cpp and the Hugging Face model on the same inputs: cosine of vectors, top-1 agreement (rule 3: bit-exact or measured) |
+| Corpus | text files tracked at one commit, at most 256 KB each, no `.log`, `.out`, `.jsonl` |
+| Query classes | (a) **commit**: subject of a non-merge commit of main without its `type(scope):` prefix and `(#n)` marks; answers: the files that commit changed and that exist at the corpus commit; only commits touching 1 to 5 files, no style or format commits. (b) **symbol-doc**: the comment block above a function, struct or class definition; answer: the file(s) that define that name. (c) **symbol-name**: the identifier alone. (d) **heading**: the heading text of a Markdown file under `docs/` or `research/`; answer: the file(s) holding that heading; the paraphrase step is optional and offline (`--paraphrases`) |
+| Split | 20 % held out by hash of the query id; chunk size, RRF k and other settings are chosen on the other 80 %; the held-out part is run once at the end |
+| Bias | classes (b) and (d) quote the answer file; every query records the share of its terms found in the answer file (`overlap`); classes are reported separately and never pooled |
+| Arms | grep (all terms), grep (three rarest terms), own BM25, **FTS5 trigram (OR and AND of quoted phrases), FTS5 unicode61 with porter**, dense Qwen3-Embedding-0.6B, hybrid RRF, hybrid plus Qwen3-Reranker-0.6B, EmbeddingGemma 2 hybrid, LateOn-Code-edge, jina-code-embeddings-1.5b as ceiling |
+| Quality | hit@5, hit@10, MRR@10, nDCG@10 per class, at file level (a chunk counts for its file, best chunk first); paired bootstrap interval and discordant counts against BM25 |
+| Time | build: tokens/s and wall time per arm; query: p50 and p95 of every arm, five rounds, against the 100 ms budget; GPU and CPU placement as in section 4 |
+| Size and purge | index bytes per chunk and per source; purge test with a unique token in a deleted note, byte search in database, WAL, temporary files and vector file |
+| Conditions | `tools/hw_report.py` and `tools/quiet_check.py` before and after (AGENTS.md rule 2); one file per run under `research/measurements/` and one row in [BENCHMARKS.md](../BENCHMARKS.md) |
+| Reference for vectors | the Hugging Face reference implementation of each model produces the vectors the harness scores; the product implementation later has to match them (rule 3: cosine and top-1 agreement) |
 
-Where to run it: query and index quality on a VM or the PC (no tempo claim); build time on GPU at idle and CPU load beside the
-coder only on the PC.
+Only 41 commits exist on main (the history starts at one root commit), so class (a) is small; its intervals are wide and it is
+the most realistic class. Classes (b) to (d) give thousands of queries. Symbol and heading queries are synthetic; their value is
+the paired difference between arms, not the absolute level.
 
 ## Open checks (nothing was run)
 
@@ -247,6 +286,10 @@ coder only on the PC.
    issue-to-edit localisation; only the abstract was read.
 2. Training-data licences of LateOn-Code and the other code models (the cards do not say).
 3. Qwen3 tokenizer against the coder's tokenizer: one shared token count for chunking, or two?
-4. Whether FTS5 can be made purge-safe with `'delete'`, `optimize` and `VACUUM`; a test, not a guess.
-5. CPU tokens/s of the 0.6B encoder on the Zen 5 CPU, alone and under coder load.
+4. (closed by the probe in section 3) FTS5 purge: `secure_delete=ON` plus `optimize` plus checkpoint; to repeat inside the
+   yardstick job and on every SQLite version we ship; also try `automerge` or incremental `merge` instead of a full `optimize`
+   for large indexes.
+5. Smoke test of the dense arms on 120 files, CPU, 20 queries, while another job ran: encoding 969 chunks with Qwen3-Embedding-0.6B
+   took 203 s (about 4.8 chunks/s), a query p50 of 96 to 106 ms, and 30 chunks through Qwen3-Reranker-0.6B 5.2 to 6.7 s per
+   query; all arms ran end to end. A smoke test, not a measurement. Still open: CPU tokens/s of the 0.6B encoder on the Zen 5 CPU, alone and under coder load.
 6. Behaviour of the Qwen3-Reranker prompt template without the open llama.cpp PR 20009 (our own route would define it).

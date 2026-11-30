@@ -1,0 +1,162 @@
+"""Tests of the retrieval yardstick: chunking, lexical arms, metrics, query generation on a throwaway repository."""
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import make_queries
+import purge_probe
+import rcorpus
+import rlexical
+import rmetrics
+
+
+def test_chunks_respect_the_budget_and_cover_every_line():
+    text = "\n".join(f"line {i} has five tokens" for i in range(40))
+    chunks = rcorpus.chunk_text(text, target=30, overlap=6)
+    assert len(chunks) > 1
+    assert all(rcorpus.count_pieces(c) <= 30 for c in chunks)
+    joined = "\n".join(chunks)
+    assert all(f"line {i} " in joined for i in range(40))
+
+
+def test_chunks_overlap_by_whole_lines():
+    text = "\n".join(f"w{i} a b c" for i in range(20))
+    first, second = rcorpus.chunk_text(text, target=40, overlap=8)[:2]
+    assert first.splitlines()[-1] in second.splitlines()
+
+
+def test_one_long_line_is_its_own_chunk():
+    chunks = rcorpus.chunk_text("short\n" + "x " * 300 + "\nshort again", target=20, overlap=0)
+    assert any(len(c.split()) >= 300 for c in chunks)
+
+
+def test_terms_split_identifiers_and_keep_the_whole():
+    got = rlexical.terms("kAttnWmma_v2 RE-2026-0042")
+    assert {"attn", "wmma", "v", "2", "kattnwmma_v2", "re", "2026", "0042"} <= set(got)
+
+
+def test_bm25_puts_the_rare_term_first():
+    chunks = ["common words everywhere", "common words and the rare zebra", "other common text"]
+    bm = rlexical.Bm25(chunks, ["a.txt", "b.txt", "c.txt"])
+    assert bm.rank_files("zebra common")[0] == "b.txt"
+    rare = rlexical.Bm25(["alpha beta", "alpha gamma", "alpha delta", "beta zeta"], ["a", "b", "c", "d"])
+    assert rare.rank_files("alpha zeta")[0] == "d"
+
+
+def test_grep_matches_substrings_and_ranks_by_distinct_terms():
+    grep = rlexical.Grep({"a.py": "def attn_wmma(): pass", "b.py": "attn only", "c.py": "nothing here"})
+    assert grep.rank_files("wmma attn kernel")[:2] == ["a.py", "b.py"]
+    assert grep.rank_files("wmma attn", rare=1)[0] == "a.py"
+
+
+def test_fts5_keeps_identifiers_whole_and_survives_query_syntax(tmp_path):
+    owners = ["inv.txt", "other.txt"]
+    for tokenizer in ("trigram", "porter unicode61 remove_diacritics 2"):
+        index = rlexical.Fts5(
+            str(tmp_path / "t.db"), ["invoice RE-2026-0042 paid", "invoice RE-2026-0043 open"], owners, tokenizer
+        )
+        if tokenizer == "trigram":
+            assert index.rank_files('"RE-2026-0042"', "and") == ["inv.txt"]
+        assert index.rank_files('say "NEAR(" and * -x:y', "or") is not None
+        assert index.rank_files("RE-2026-0042.", "or")[0] == "inv.txt"
+
+
+def test_metrics_values():
+    one = rmetrics.per_query(["x", "a", "y"], {"a"})
+    assert one == {"hit5": 1.0, "hit10": 1.0, "mrr10": 0.5, "ndcg10": pytest.approx(1 / 1.5849625, rel=1e-4)}
+    assert rmetrics.per_query(["x"] * 12 + ["a"], {"a"})["hit10"] == 0.0
+    diff, lo, hi = rmetrics.paired_bootstrap([0.0] * 50, [1.0] * 50)
+    assert diff == 1.0 and lo == hi == 1.0
+    assert rmetrics.discordant([1.0, 0.0, 1.0], [0.0, 0.0, 1.0]) == (1, 0)
+
+
+@pytest.fixture
+def repo(tmp_path, monkeypatch):
+    def run(*cmd):
+        subprocess.run(["git", "-C", str(tmp_path), *cmd], check=True, capture_output=True)
+
+    run("init", "-q", "-b", "main")
+    run("config", "user.email", "t@example.com")
+    run("config", "user.name", "t")
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "base.txt").write_text("base\n")
+    run("add", ".")
+    run("commit", "-qm", "feat(core): start the project (#1)")
+    (tmp_path / "engine.cpp").write_text(
+        "// Rotate the ring buffer by one slot and wrap at the end of the array.\nint rotate_ring(int n) {\n}\n"
+    )
+    (tmp_path / "tool.py").write_text(
+        'def parse_spec(x):\n    """Parse the specification string into fields for the loader."""\n    return x\n'
+    )
+    (tmp_path / "svc.go").write_text(
+        "// Serve answers requests from the local cache before asking upstream servers.\nfunc ServeCache() {\n}\n"
+    )
+    (tmp_path / "docs/guide.md").write_text(
+        "# Guide\n\n## How the ring buffer wraps\n\ntext\n\n```\n# not a heading\n```\n"
+    )
+    run("add", ".")
+    run("commit", "-qm", "feat(engine): add the ring buffer rotation (#2)")
+    (tmp_path / "engine.cpp").write_text((tmp_path / "engine.cpp").read_text() + "\n")
+    run("add", ".")
+    run("commit", "-qm", "style: format engine.cpp (#3)")
+    for i in range(6):
+        (tmp_path / f"many{i}.txt").write_text(f"{i}\n")
+    run("add", ".")
+    run("commit", "-qm", "fix(all): touch six files at once (#4)")
+    (tmp_path / "base.txt").write_text("base\nmore\n")
+    run("add", ".")
+    run("commit", "-qm", "refactor(core): format the output of the loader (#5)")
+    monkeypatch.setattr(rcorpus, "ROOT", tmp_path)
+    return tmp_path
+
+
+def test_commit_queries_filter_prefix_formatting_and_size(repo):
+    texts = rcorpus.load_corpus(rcorpus.resolve("main"))
+    queries = make_queries.commit_queries(rcorpus.resolve("main"), texts)
+    assert [q["query"] for q in queries] == ["add the ring buffer rotation", "start the project"]
+    ring = next(q for q in queries if q["query"].startswith("add"))
+    assert ring["answers"] == ["docs/guide.md", "engine.cpp", "svc.go", "tool.py"]
+
+
+def test_symbol_and_heading_queries(repo):
+    queries, _ = make_queries.build("main", {})
+    by = {(q["kind"], q["source"]): q for q in queries}
+    assert by["symbol-name", "rotate_ring"]["answers"] == ["engine.cpp"]
+    assert by["symbol-doc", "rotate_ring"]["query"].startswith("Rotate the ring buffer")
+    assert by["symbol-doc", "parse_spec"]["answers"] == ["tool.py"]
+    assert by["symbol-doc", "ServeCache"]["answers"] == ["svc.go"]
+    assert ("heading", "How the ring buffer wraps") in by
+    assert not any(q["source"] == "not a heading" for q in queries)
+
+
+def test_split_rule_is_one_in_five_by_hash():
+    assert make_queries.split_of("000000000000") == "holdout"
+    assert make_queries.split_of("000000010000") == "dev"
+
+
+def test_generation_is_reproducible_and_splits_by_id(repo):
+    first, _ = make_queries.build("main", {})
+    second, _ = make_queries.build("main", {})
+    assert json.dumps(first) == json.dumps(second)
+    assert {q["split"] for q in first} <= {"dev", "holdout"}
+    assert all(make_queries.split_of(q["id"]) == q["split"] for q in first)
+
+
+def test_paraphrase_replaces_the_text_and_updates_overlap(repo):
+    plain, _ = make_queries.build("main", {})
+    target = next(q for q in plain if q["kind"] == "symbol-doc" and q["source"] == "parse_spec")
+    changed, _ = make_queries.build("main", {target["id"]: "completely unrelated words here"})
+    after = next(q for q in changed if q["id"] == target["id"])
+    assert after["query"] == "completely unrelated words here" and after["overlap"] < target["overlap"]
+
+
+def test_purge_probe_counts_bytes(tmp_path):
+    (tmp_path / "x.db").write_bytes(b"abc zqxjvkwpl abc")
+    assert purge_probe.count(tmp_path / "x.db", b"zqxjvkwpl")["db"] == 1
+    assert purge_probe.count(tmp_path / "x.db", b"zqxjvkwpl")["wal"] == 0
