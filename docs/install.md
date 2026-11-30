@@ -269,6 +269,23 @@ cmake --build work/build/installer && ctest --test-dir work/build/installer --ou
 environment `work/venv-tidy` (`tools/gates/requirements-tidy-macos.txt`). Run the Metal build against the CPU reference
 with a model: `work/build/mtl/tona-check MODEL.gguf "PROMPT" -n 200`. More: [macos.md](use/macos.md#build-from-source).
 
+### tona-app (browser chat)
+
+Not part of a release. [app/README.md](../app/README.md) has what it does. Build, test and run use the pinned Go
+(`toolchain/go.toml`, fetched and SHA-256 checked into `work/go/` by `scripts/go.sh`).
+
+| Platform | Needs | Commands |
+|---|---|---|
+| Linux, macOS | the Linux or macOS prerequisites above | `just app-run`, tests: `just test` |
+| Windows | Git for Windows (Git Bash) | in Git Bash: `scripts/go.sh -C app build -trimpath -o ../work/build/app/tona-app.exe ./cmd/tona-app`, tests `scripts/go.sh -C app test -count=1 ./...` |
+
+The engine must run on `http://127.0.0.1:8662`; the app listens on `http://127.0.0.1:8667`. Windows state: the app
+packages pass `go test`, and the app against `tona-server --backend cuda` showed sign-in, chat, search and engine
+status, in Edge at 1280 and 400 px. This needs PR #147 (`scripts/go.sh` on Windows); until it is merged `go.sh` stops
+with "unsupported system" on Windows.
+
+Windows installer and `tona` CLI results: pending.
+
 ### Common errors
 
 | Error | Fix |
