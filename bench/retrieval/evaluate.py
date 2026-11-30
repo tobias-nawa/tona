@@ -22,6 +22,7 @@ import rlexical
 import rmetrics
 
 TOP = 20
+ERRORS: dict[str, str] = {}
 
 
 def lexical_arms(texts: dict[str, str], target: int, overlap: int, wanted: list[str]) -> dict[str, dict]:
@@ -77,8 +78,13 @@ def load_arms(texts: dict[str, str], args: argparse.Namespace) -> dict[str, dict
     if dense:
         import dense_arms  # needs the venv of README.md; imported only when a dense arm is asked for
 
-        arms.update(dense_arms.build_arms(texts, dense, args.chunk_tokens, args.overlap))
-    return {a: arms[a] for a in wanted}
+        for name in dense:  # one arm failing (a model that needs another library version) does not end the run
+            try:
+                arms.update(dense_arms.build_arms(texts, [name], args.chunk_tokens, args.overlap))
+            except Exception as error:
+                print(f"{name}: FAILED to build: {type(error).__name__}: {error}", file=sys.stderr)
+                ERRORS[name] = f"{type(error).__name__}: {error}"[:300]
+    return {a: arms[a] for a in wanted if a in arms}
 
 
 def run_arm(search: Callable[[str], list[str]], queries: list[dict]) -> tuple[list[list[str]], list[float]]:
@@ -192,6 +198,8 @@ def main() -> int:
         "overlap": args.overlap,
     }
     summary = summarize(queries, results, args.baseline)
+    if ERRORS:
+        summary["_errors"] = ERRORS
     write_outputs(args.out, header, summary, queries, results)
     print(json.dumps({"run": header, "arms": summary}, indent=1))
     return 0

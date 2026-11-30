@@ -4,8 +4,10 @@ Needs the venv of README.md (sentence-transformers, transformers, torch, numpy);
 such an arm is asked for. This is a research tool: the vectors it produces are the reference the product implementation
 has to match (AGENTS.md rule 3), so everything goes through the model authors' own code paths.
 
-Arm names:  dense:<model>[,dim=N][,int8]   cosine over chunk vectors, files ranked by their best chunk
-            hybrid:<model>[,dim=N][,int8]  Reciprocal Rank Fusion (k = 60) of that and BM25 over the same chunks
+Arm names:  dense:<model>[+dim=N][+int8]   cosine over chunk vectors, files ranked by their best chunk
+            hybrid:<model>[+dim=N][+int8][+lex=bm25]
+                                           Reciprocal Rank Fusion (k = 60) of that and a lexical ranking over the same
+                                           chunks: SQLite FTS5 trigram (the proposed store), or own BM25 with lex=bm25
             rerank:<model>:<reranker>      top RERANK_TOP chunks of the hybrid arm re-scored by a cross-encoder
             late:<model>                   multi-vector model, MaxSim over all chunks
 Models: see MODELS. Vectors are cached under work/retrieval/cache so a second run costs no encoding.
@@ -68,16 +70,20 @@ RERANKERS = {"qwen3-0.6b": ("Qwen/Qwen3-Reranker-0.6B", "e61197ed45024b0ed8a2d74
 
 
 def parse(arm: str) -> tuple[str, list[str], dict[str, str]]:
-    head, *options = arm.split(",")
+    head, *options = arm.split("+")
     kind, *names = head.split(":")
     return kind, names, dict(o.split("=") if "=" in o else (o, "1") for o in options)
 
 
 def load_encoder(model: Model, dim: int | None, late: bool):
     import sentence_transformers as st
+    import torch
 
     cls = st.MultiVectorEncoder if late else st.SentenceTransformer
-    return cls(model.repo, revision=model.revision, truncate_dim=dim, **model.kwargs)
+    # float32: the reference numbers of the product implementation; the libraries would pick the stored bfloat16
+    return cls(
+        model.repo, revision=model.revision, truncate_dim=dim, model_kwargs={"dtype": torch.float32}, **model.kwargs
+    )
 
 
 def encode(encoder, model: Model, texts: list[str], is_query: bool) -> np.ndarray:
@@ -107,7 +113,7 @@ def to_int8(vecs: np.ndarray) -> np.ndarray:
 
 def chunk_vectors(texts_key: str, chunks: list[str], enc, model: Model, dim: int | None) -> tuple[np.ndarray, float]:
     """(vectors, seconds of encoding); a cache hit reports the seconds of the run that wrote the cache."""
-    tag = hashlib.sha256(f"{model.repo}{model.revision}{dim}{texts_key}".encode()).hexdigest()[:16]
+    tag = hashlib.sha256(f"fp32{model.repo}{model.revision}{dim}{texts_key}".encode()).hexdigest()[:16]
     path = CACHE / f"{tag}.npy"
     seconds_file = CACHE / f"{tag}.seconds"
     if path.exists() and seconds_file.exists():
@@ -142,8 +148,10 @@ class Reranker:
         from transformers import AutoModelForCausalLM, AutoTokenizer
 
         self.torch = torch
+        self.device = "cuda" if torch.cuda.is_available() else "cpu"
         self.tok = AutoTokenizer.from_pretrained(repo, revision=revision, padding_side="left")
-        self.model = AutoModelForCausalLM.from_pretrained(repo, revision=revision).eval()
+        self.model = AutoModelForCausalLM.from_pretrained(repo, revision=revision, dtype=torch.float32)
+        self.model = self.model.to(self.device).eval()
         self.yes = self.tok.convert_tokens_to_ids("yes")
         self.no = self.tok.convert_tokens_to_ids("no")
 
@@ -155,7 +163,7 @@ class Reranker:
         for start in range(0, len(texts), 8):
             batch = self.tok(
                 texts[start : start + 8], padding=True, truncation=True, max_length=8192, return_tensors="pt"
-            )
+            ).to(self.device)
             with self.torch.no_grad():
                 logits = self.model(**batch).logits[:, -1, :]
             pair = self.torch.stack([logits[:, self.no], logits[:, self.yes]], dim=1).log_softmax(dim=1)
@@ -184,7 +192,7 @@ def build_arms(texts: dict[str, str], names: list[str], target: int, overlap: in
         vecs = to_int8(vecs) if "int8" in options else vecs
         arm_info = dense_arm(enc, model, vecs, owners)
         if kind in ("hybrid", "rerank"):
-            arm_info = hybrid_arm(arm_info, rlexical.Bm25(chunks, owners), owners)
+            arm_info = hybrid_arm(arm_info, lexical_side(options, chunks, owners, arm), owners)
         if kind == "rerank":
             arm_info = rerank_arm(arm_info, chunks, owners, Reranker(*RERANKERS[parts[1]]))
         arm_info["build"] = build
@@ -201,10 +209,19 @@ def dense_arm(enc, model: Model, vecs: np.ndarray, owners: list[str]) -> dict:
     return {"chunk_ids": chunk_ids, "search": lambda q: files_of(chunk_ids(q), owners)}
 
 
-def hybrid_arm(dense: dict, bm25: rlexical.Bm25, owners: list[str]) -> dict:
+def lexical_side(options: dict[str, str], chunks: list[str], owners: list[str], arm: str) -> Callable[[str], list[int]]:
+    """Ranked chunk ids of the lexical half of a hybrid arm: FTS5 trigram (default) or own BM25 (`lex=bm25`)."""
+    if options.get("lex") == "bm25":
+        bm25 = rlexical.Bm25(chunks, owners)
+        return lambda q: [i for i, _ in bm25.chunk_scores(q, POOL)]
+    name = hashlib.sha256(arm.encode()).hexdigest()[:8]
+    fts = rlexical.Fts5(str(rcorpus.ROOT / f"work/retrieval/fts5-hybrid-{name}.db"), chunks, owners, "trigram")
+    return lambda q: fts.chunk_ids(q, "or", POOL)
+
+
+def hybrid_arm(dense: dict, lexical_ids: Callable[[str], list[int]], owners: list[str]) -> dict:
     def chunk_ids(query: str) -> list[int]:
-        lexical = [i for i, _ in bm25.chunk_scores(query, POOL)]
-        return fuse([lexical, dense["chunk_ids"](query)])
+        return fuse([lexical_ids(query), dense["chunk_ids"](query)])
 
     return {"chunk_ids": chunk_ids, "search": lambda q: files_of(chunk_ids(q), owners)}
 

@@ -267,6 +267,7 @@ the query set is generated from the repository by `bench/retrieval/make_queries.
 |---|---|
 | Corpus | text files tracked at one commit, at most 256 KB each, no `.log`, `.out`, `.jsonl` |
 | Query classes | (a) **commit**: subject of a non-merge commit of main without its `type(scope):` prefix and `(#n)` marks; answers: the files that commit changed and that exist at the corpus commit; only commits touching 1 to 5 files, no style or format commits. (b) **symbol-doc**: the comment block above a function, struct or class definition; answer: the file(s) that define that name. (c) **symbol-name**: the identifier alone. (d) **heading**: the heading text of a Markdown file under `docs/` or `research/`; answer: the file(s) holding that heading; the paraphrase step is optional and offline (`--paraphrases`) |
+| Paraphrase classes | (e) `heading-para`, `symbol-doc-para`, `behaviour`: the answer described in other words, written offline by model calls, filtered by tf-idf overlap with the answer file, stored in `bench/retrieval/data/` ([plan and difficulty](measurements/2026-11-30-retrieval-paraphrase-set.md)); these decide the dense question, the quoting classes do not |
 | Split | 20 % held out by hash of the query id; chunk size, RRF k and other settings are chosen on the other 80 %; the held-out part is run once at the end |
 | Bias | classes (b) and (d) quote the answer file; every query records the share of its terms found in the answer file (`overlap`); classes are reported separately and never pooled |
 | Arms | grep (all terms), grep (three rarest terms), own BM25, **FTS5 trigram (OR and AND of quoted phrases), FTS5 unicode61 with porter**, dense Qwen3-Embedding-0.6B, hybrid RRF, hybrid plus Qwen3-Reranker-0.6B, EmbeddingGemma 2 hybrid, LateOn-Code-edge, jina-code-embeddings-1.5b as ceiling |
@@ -301,6 +302,15 @@ symbol-name. grep trails by 0.15 on heading queries (phrases of several words) a
 the case for vectors rests on questions in words, not on names. Heading, symbol-doc and symbol-name quote their answer; their level
 is high by construction, only the differences count. The purge probe was repeated inside the job with the same result as in section 3.
 Not yet measured: every dense arm, hybrid, rerank, late interaction, the held-out split, and latency on a quiet machine.
+
+**The paraphrase set** ([build and difficulty](measurements/2026-11-30-retrieval-paraphrase-set.md)): the quoting classes reward lexical search by
+construction, so a second set describes the answer in other words (classes `heading-para`, `symbol-doc-para`, `behaviour`; written offline by model
+calls, filtered by tf-idf overlap with the answer file, 255 to 350 dev queries per class, in the repository as data). Lexical hit@10 on it:
+FTS5 trigram 0.78 / 0.63 / 0.37, unicode61 with porter 0.80 / 0.67 / 0.42, own BM25 0.75 / 0.55 / 0.33, grep 0.69 / 0.22 / 0.11
+(heading-para / symbol-doc-para / behaviour). **The order of the two FTS5 tokenizers reverses** against the quoting set: with other word forms the
+stemmer helps (+0.02 to +0.04). The statement "FTS5 trigram is the lexical store" therefore holds for identifiers and quoted phrases; for
+questions in words unicode61 is as good or better and its index is a fifth of the size (12.6 MB against 62 MB). Both can sit in one file, and
+the dense run decides what the lexical side must carry.
 
 ## Open checks (nothing was run)
 

@@ -10,6 +10,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import make_queries
+import paraphrase
 import purge_probe
 import rcorpus
 import rlexical
@@ -89,10 +90,12 @@ def repo(tmp_path, monkeypatch):
     run("add", ".")
     run("commit", "-qm", "feat(core): start the project (#1)")
     (tmp_path / "engine.cpp").write_text(
-        "// Rotate the ring buffer by one slot and wrap at the end of the array.\nint rotate_ring(int n) {\n}\n"
+        "// Rotate the ring buffer by one slot and wrap at the end of the array.\n"
+        "int rotate_ring(int n) {\n  n += 1;\n  return n;\n}\n"
     )
     (tmp_path / "tool.py").write_text(
-        'def parse_spec(x):\n    """Parse the specification string into fields for the loader."""\n    return x\n'
+        'def parse_spec(x):\n    """Parse the specification string into fields for the loader."""\n'
+        "    y = x\n    return y\n"
     )
     (tmp_path / "svc.go").write_text(
         "// Serve answers requests from the local cache before asking upstream servers.\nfunc ServeCache() {\n}\n"
@@ -160,3 +163,83 @@ def test_purge_probe_counts_bytes(tmp_path):
     (tmp_path / "x.db").write_bytes(b"abc zqxjvkwpl abc")
     assert purge_probe.count(tmp_path / "x.db", b"zqxjvkwpl")["db"] == 1
     assert purge_probe.count(tmp_path / "x.db", b"zqxjvkwpl")["wal"] == 0
+
+
+def test_distinctive_terms_put_rare_terms_first():
+    texts = {"a": "common common common zebra", "b": "common apple", "c": "common pear", "d": "common plum"}
+    assert paraphrase.distinctive(texts)["a"][0] == "zebra"
+
+
+def test_overlap_counts_the_share_and_the_strict_hit():
+    dist = {"a.md": ["zebra", "stripe", "pattern"] + [f"w{i}" for i in range(27)]}
+    assert paraphrase.overlap_of("zebra stripe pattern lines", ["a.md"], dist) == (0.75, True)
+    assert paraphrase.overlap_of("something unrelated here", ["a.md"], dist) == (0.0, False)
+    assert paraphrase.overlap_of("the and of", ["a.md"], dist) == (1.0, True)  # nothing to judge: dropped
+
+
+def test_quantiles_of_a_list():
+    q = paraphrase.quantiles([0.0, 0.1, 0.2, 0.3, 0.4])
+    assert q["n"] == 5 and q["p50"] == 0.2 and q["max"] == 0.4
+
+
+def test_python_defs_split_docstring_from_body():
+    text = 'def f(x):\n    """Say what f does in a sentence."""\n    if x:\n        return 1\n    return 2\n'
+    (d,) = paraphrase.python_defs("m.py", text)
+    assert d["doc"] == "Say what f does in a sentence." and "Say what" not in "\n".join(d["body"][1:])
+    assert d["body"][0].startswith("def f") and any("return 2" in line for line in d["body"])
+
+
+def test_native_defs_end_at_the_closing_brace():
+    text = "// Count the live slots.\nint count_slots(int n) {\n  if (n) return 1;\n  return 0;\n}\nint other;\n"
+    (d,) = paraphrase.native_defs("a.cpp", text)
+    assert d["name"] == "count_slots" and d["doc"] == "Count the live slots." and d["body"][-1] == "}"
+
+
+def test_headings_end_at_the_next_heading_of_the_same_level():
+    text = (
+        "# Top title here\n\n## First section title\nbody one\n### Deeper title text\nmore\n"
+        "## Second section title\nbody two\n"
+    )
+    found = paraphrase.headings({"docs/x.md": text})
+    assert "body one" in found["First section title"]["body"] and "more" in found["First section title"]["body"]
+    assert "body two" not in found["First section title"]["body"]
+
+
+def test_sampling_is_reproducible_and_a_later_round_skips_earlier_ids(repo, monkeypatch):
+    monkeypatch.setattr(paraphrase, "PER_CLASS", 2)
+    texts = rcorpus.load_corpus(rcorpus.resolve("main"))
+    first = paraphrase.sample_items(texts, set(), "")
+    assert first == paraphrase.sample_items(texts, set(), "")
+    again = paraphrase.sample_items(texts, {i["id"] for i in first}, "-r2")
+    assert not {i["id"] for i in first} & {i["id"] for i in again}
+
+
+def test_assemble_drops_symbol_names_and_overlap(repo, tmp_path, monkeypatch):
+    monkeypatch.setattr(paraphrase, "PER_CLASS", 5)
+    raw, out = tmp_path / "raw", tmp_path / "out"
+    cmd = type("A", (), {"rev": "main", "out": raw, "round": 2})
+    paraphrase.cmd_items(cmd)
+    items = json.loads((raw / "items.json").read_text())["items"]
+    names = {i["source"]: i["id"] for i in items}
+    assert {"rotate_ring", "parse_spec"} <= set(names)
+    (raw / "out-00.json").write_text(
+        json.dumps(
+            {
+                names["rotate_ring"]: "how do we call rotate_ring on a buffer",
+                names["parse_spec"]: "convert raw input to structured values",
+            }
+        )
+    )
+    args = type("A", (), {"rev": "main", "raw": raw, "out": out, "originals": None})
+    paraphrase.cmd_assemble(args)
+    kept = [json.loads(line) for line in (out / "paraphrase-queries.jsonl").read_text().splitlines()]
+    assert [q["source"] for q in kept] == ["parse_spec"]
+
+
+def test_drop_reason_order_and_limits():
+    item = {"kind": "behaviour", "source": "Rotate_Ring"}
+    assert paraphrase.drop_reason(item, "where is rotate_ring called", 0.0, False) == "contains the symbol name"
+    assert paraphrase.drop_reason(item, "where is it called", 0.0, True) == "strict term"
+    assert paraphrase.drop_reason(item, "where is it called", paraphrase.MAX_OVERLAP + 0.01, False) == "overlap"
+    assert paraphrase.drop_reason(item, "where is it called", paraphrase.MAX_OVERLAP, False) == ""
+    assert paraphrase.drop_reason({"kind": "heading-para", "source": "where"}, "where is it", 0.0, False) == ""

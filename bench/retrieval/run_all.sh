@@ -1,0 +1,31 @@
+#!/bin/sh
+# One call from a fresh checkout: every arm of the retrieval yardstick on the dev split, both query sets.
+#
+#   bench/retrieval/run_all.sh                 # all arms, quoting and paraphrase queries
+#   ARMS=bm25,dense:qwen3-0.6b bench/retrieval/run_all.sh   # a subset
+#
+# Needs: git with the commit named in bench/retrieval/data/commit.txt, python3.11+ with venv, network for pip and
+# Hugging Face (about 12 GB of model files), an NVIDIA GPU for speed (CPU works, hours). Everything it writes is
+# under work/: the venv, the model files (HF_HOME=work/hf-cache), the vector cache and the results.
+# Plan and size: research/measurements/2026-11-30-retrieval-yardstick.md. It runs no engine and takes no GPU lock: on a
+# shared machine queue it with scripts/gpu_queue.py --kind gpu.
+set -eu
+cd "$(dirname "$0")/../.."
+root=$(pwd)
+rev=${REV:-$(cat bench/retrieval/data/commit.txt)}
+git cat-file -e "$rev^{commit}" 2>/dev/null || { echo "commit $rev is not in this clone: git fetch origin" >&2; exit 1; }
+export HF_HOME="$root/work/hf-cache"
+bench/retrieval/venv.sh
+py="$root/work/venv-retrieval/bin/python"
+arms=${ARMS:-grep-rare,bm25,fts5-trigram,fts5-unicode61,dense:qwen3-0.6b,dense:qwen3-0.6b+dim=512+int8,hybrid:qwen3-0.6b,hybrid:qwen3-0.6b+dim=512+int8,rerank:qwen3-0.6b:qwen3-0.6b,dense:embeddinggemma2,hybrid:embeddinggemma2,dense:jina-code-1.5b,hybrid:jina-code-1.5b,late:lateon-edge,late:lateon}
+out="$root/work/retrieval/$(date +%Y-%m-%d)-all"
+mkdir -p "$out"
+python3 tools/quiet_check.py --json > "$out/quiet-before.json" || true
+python3 tools/hw_report.py > "$out/hw.md"
+"$py" -m pip freeze > "$out/freeze.txt"
+python3 bench/retrieval/make_queries.py --rev "$rev" --out "$out/queries-quoting.jsonl" 2> "$out/queries.log"
+cat "$out/queries-quoting.jsonl" bench/retrieval/data/paraphrase-queries.jsonl > "$out/queries-all.jsonl"
+"$py" bench/retrieval/evaluate.py --rev "$rev" --queries "$out/queries-all.jsonl" --arms "$arms" --split dev \
+    --baseline fts5-trigram --chunk-tokens 256 --overlap 32 --out "$out/dev-all" > "$out/dev-all.stdout" 2> "$out/dev-all.log"
+python3 tools/quiet_check.py --compare "$out/quiet-before.json" > "$out/quiet-after.md" || true
+echo "done: $out/dev-all.summary.json (log: $out/dev-all.log)"
