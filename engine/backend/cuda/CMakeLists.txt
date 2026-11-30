@@ -92,3 +92,10 @@ target_link_libraries(test_cuda_ik_attn PRIVATE tona_backend_cuda)
 set_target_properties(test_cuda_ik_attn PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
 add_test(NAME cuda_ik_attn COMMAND test_cuda_ik_attn)
 set_tests_properties(cuda_ik_attn PROPERTIES LABELS gpu)
+
+# Inkling depth attention and loop controller against the CPU reference; needs the GPU, no model file
+add_executable(test_cuda_ik_mix tests/test_cuda_ik_mix.cu)
+target_link_libraries(test_cuda_ik_mix PRIVATE tona_backend_cuda)
+set_target_properties(test_cuda_ik_mix PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+add_test(NAME cuda_ik_mix COMMAND test_cuda_ik_mix)
+set_tests_properties(cuda_ik_mix PROPERTIES LABELS gpu)
