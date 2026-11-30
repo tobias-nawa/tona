@@ -322,6 +322,78 @@ the effect sits. The per-pair restart is a different protocol from the earlier s
 **Expectation.** If the policy effect is real, the ratio of the evicted time `work` / `balanced` stays near 2 to 4 (first two series: 4.2 and
 2.0) and pressured **decode** lower by 5 to 8 %; expert misses higher in `work` (61 against 72 slots).
 
+### R8 interleaved series: `work` and `balanced` in turn (results)
+
+Build `v0.1.0-33-g507f0699` (engine of `17ce76bf`), `r8_pressure.py --pairs 20 --priority-pattern work,balanced,balanced,work` at the commit of
+the criterion change, a new server per pair, 36 min in one queue job. Quiet check before and after inside the job: warnings only
+(1.9 GiB of 15.9 GiB VRAM held by others, swapping 1 and 11 pages/s, 0.8 to 1.0 % other CPU, 5.6 and 6.2 GiB swap in use). Slots per layer
+61 (`work`) and 72 (`balanced`) in every start. No failed request, no pass failure; both policies meet the five points of the new criterion.
+
+| Policy | pressured: evicted mean / max / total | of it the server | longest episode | **decode** pressured mean (min) | **decode** free mean | expert misses per request, share |
+|---|---|---|---|---|---|---|
+| `work` | 0.95 s / 2.54 s / 9.52 s | 5.14 s | 0.7 s | 59.6 (55.9) | 69.1 | 12,512 (16.1 %) |
+| `balanced` | 0.76 s / 2.10 s / 7.56 s | 4.10 s | 0.7 s | 60.1 (52.4) | 69.3 | 10,005 (12.3 %) |
+
+By request type (mean of 5): pressured 30K **decode** 59.7 against 61.7 (-3.2 %), pressured 130K 59.5 against 58.6 (+1.5 %), free 30K 70.7 against
+72.1 (-2.0 %), free 130K 67.5 against 66.5 (+1.5 %); evicted time pressured 130K 1476 against 1069 ms.
+
+Reading against the plan:
+
+- The ratio of the evicted time `work` / `balanced` is 1.26, below the 1.5 of the plan and below the 2.0 and 4.2 of the two sequential series. The
+  pressured **decode** gap is -0.8 % (the sequential series had -5.6 % and -7.6 %). The free 130K requests of both policies also show evicted time
+  (574 and 879 ms mean): a background of the memory manager, not of the pressure.
+- Expert misses are higher in `work` by 25 % (12,512 against 10,005 per request; 16.1 against 12.3 %), as 61 against 72 slots predict. This costs
+  0.3 % **decode** in the free requests and 0.8 % in the pressured ones: the cost of the slots is small and by design.
+- Verdict (outcome 1 of the plan, with the gap of the first two series not reproduced): `work` is higher in eviction by 25 % and lower in **decode**
+  by 0.3 to 0.8 %; the gap of 2 to 4 times and -5 to -8 % of the sequential series came with the order and the state of the machine. The
+  finding is closed: cost of `work` under page-cache pressure = about +25 % evicted time (inside the spread of `balanced` alone, 1.4 to 5.0 s per
+  10 requests) and -0.3 to -0.8 % **decode**, from 11 fewer expert slots.
+
+Per request (evicted ms in brackets: of the server itself):
+
+| Pair | Policy | Pressure | Prompt | **decode** tok/s | evicted ms (server) | expert hits | expert misses | misses % |
+|---|---|---|---|---|---|---|---|---|
+| 0 | work | no | 30K | 69.4 | 0 (0) | 64864 | 13191 | 16.9 |
+| 0 | work | no | 130K | 70.3 | 531 (279) | 63395 | 11296 | 15.1 |
+| 1 | balanced | yes | 30K | 60.4 | 879 (473) | 71784 | 11225 | 13.5 |
+| 1 | balanced | yes | 130K | 55.0 | 977 (523) | 79832 | 9683 | 10.8 |
+| 2 | balanced | no | 30K | 72.6 | 0 (0) | 67310 | 10664 | 13.7 |
+| 2 | balanced | no | 130K | 71.7 | 589 (321) | 65077 | 8846 | 12.0 |
+| 3 | work | yes | 30K | 60.1 | 747 (408) | 62515 | 13171 | 17.4 |
+| 3 | work | yes | 130K | 59.1 | 1199 (636) | 69387 | 12527 | 15.3 |
+| 4 | work | no | 30K | 70.1 | 0 (0) | 64746 | 13102 | 16.8 |
+| 4 | work | no | 130K | 64.7 | 41 (22) | 68032 | 12519 | 15.5 |
+| 5 | balanced | yes | 30K | 64.6 | 35 (19) | 67187 | 10577 | 13.6 |
+| 5 | balanced | yes | 130K | 52.4 | 306 (167) | 81372 | 9480 | 10.4 |
+| 6 | balanced | no | 30K | 70.1 | 0 (0) | 69092 | 10386 | 13.1 |
+| 6 | balanced | no | 130K | 68.8 | 1023 (563) | 67880 | 9311 | 12.1 |
+| 7 | work | yes | 30K | 58.8 | 357 (194) | 64103 | 14254 | 18.2 |
+| 7 | work | yes | 130K | 60.6 | 1411 (769) | 66272 | 11381 | 14.7 |
+| 8 | work | no | 30K | 68.3 | 0 (0) | 65503 | 14183 | 17.8 |
+| 8 | work | no | 130K | 65.4 | 1091 (594) | 68779 | 11392 | 14.2 |
+| 9 | balanced | yes | 30K | 60.7 | 276 (150) | 69376 | 10249 | 12.9 |
+| 9 | balanced | yes | 130K | 57.4 | 641 (351) | 75169 | 9237 | 10.9 |
+| 10 | balanced | no | 30K | 72.3 | 0 (0) | 65859 | 10663 | 13.9 |
+| 10 | balanced | no | 130K | 67.0 | 770 (421) | 70402 | 9562 | 12.0 |
+| 11 | work | yes | 30K | 55.9 | 234 (127) | 69131 | 13286 | 16.1 |
+| 11 | work | yes | 130K | 59.8 | 1078 (582) | 62366 | 11347 | 15.4 |
+| 12 | work | no | 30K | 74.9 | 0 (0) | 60522 | 12362 | 17.0 |
+| 12 | work | no | 130K | 68.6 | 897 (485) | 63914 | 12183 | 16.0 |
+| 13 | balanced | yes | 30K | 62.9 | 318 (173) | 65942 | 10107 | 13.3 |
+| 13 | balanced | yes | 130K | 62.8 | 1317 (693) | 69315 | 9772 | 12.4 |
+| 14 | balanced | no | 30K | 72.2 | 0 (0) | 66061 | 11450 | 14.8 |
+| 14 | balanced | no | 130K | 60.7 | 969 (529) | 77970 | 10130 | 11.5 |
+| 15 | work | yes | 30K | 61.0 | 225 (122) | 61575 | 12653 | 17.0 |
+| 15 | work | yes | 130K | 60.9 | 1149 (633) | 66397 | 11519 | 14.8 |
+| 16 | work | no | 30K | 70.7 | 0 (0) | 64152 | 12749 | 16.6 |
+| 16 | work | no | 130K | 68.5 | 310 (168) | 63932 | 11679 | 15.4 |
+| 17 | balanced | yes | 30K | 60.0 | 706 (386) | 69291 | 10358 | 13.0 |
+| 17 | balanced | yes | 130K | 65.3 | 2105 (1160) | 64853 | 9361 | 12.6 |
+| 18 | balanced | no | 30K | 73.5 | 0 (0) | 64980 | 9924 | 13.2 |
+| 18 | balanced | no | 130K | 64.5 | 1046 (567) | 70530 | 10097 | 12.5 |
+| 19 | work | yes | 30K | 62.6 | 573 (311) | 61117 | 12618 | 17.1 |
+| 19 | work | yes | 130K | 56.9 | 2545 (1362) | 68119 | 12365 | 15.4 |
+
 ## R4 and R5 on the merged tree (plan, written before the run)
 
 Arms: A = `eca4a0ea` (main before PR 45), B = `17ce76bf` (main with PR 45 and the YaRN table fix of #71, a no-op with YaRN off).
