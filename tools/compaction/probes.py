@@ -155,7 +155,15 @@ def has_all(needles, text):
 def label_scores(labels, ev, replaced_len):
     """{class: (hits, total)} plus "stale" for one event; only facts that the compaction replaced count."""
     text = "\n".join(text_of(m) for m in ev["messages"])
-    out = {"keep": [0, 0], "fade": [0, 0], "superseded": [0, 0], "stale": [0, 0], "returns": [0, 0]}
+    out = {
+        "keep": [0, 0],
+        "fade": [0, 0],
+        "superseded": [0, 0],
+        "stale": [0, 0],
+        "returns": [0, 0],
+        "superseded_free": [0, 0],
+        "stale_free": [0, 0],
+    }
     checkpoint = {c["fact"] for c in labels.get("checkpoints", []) if c["end"] == ev["end"]}
     for f in labels["facts"]:
         if f["class"] in ("keep", "fade") and f["msg"] < replaced_len:
@@ -172,8 +180,10 @@ def score_superseded(out, f, text, bounds):
     if "new" not in f or f["msg_new"] >= end or f["msg_old"] >= replaced_len:
         return
     new_in = has_all(f["new"], text)
-    tally(out["superseded"], new_in)
-    tally(out["stale"], has_all(f["old"], text) and not new_in)
+    # Reversals in free words (no shared identifier) count apart: the anchor method cannot see them
+    suffix = "_free" if f["kind"] == "paraphrase" else ""
+    tally(out["superseded" + suffix], new_in)
+    tally(out["stale" + suffix], has_all(f["old"], text) and not new_in)
 
 
 def tally(pair, hit):
@@ -191,7 +201,7 @@ def aggregate(results):
 
 def aggregate_labels(results):
     rows = {}
-    for k in ("keep", "fade", "superseded", "stale", "returns"):
+    for k in ("keep", "fade", "superseded", "stale", "returns", "superseded_free", "stale_free"):
         pairs = [r["_labels"][k] for r in results if "_labels" in r and r["_labels"][k][1]]
         rows[k] = (sum(h for h, _ in pairs) / sum(t for _, t in pairs), sum(t for _, t in pairs)) if pairs else None
     return rows

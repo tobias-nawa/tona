@@ -59,6 +59,19 @@ def test_probes_find_what_a_compaction_kept_and_lost():
     assert probes.replaced_part(msgs[:end], [note, *tail])[1] == len(tail)
 
 
+def test_paraphrased_reversals_share_no_identifier_and_count_apart():
+    msgs, labels = synth_session.generate(40, 1, 1500, True)
+    free = [f for f in labels["facts"] if f["kind"] == "paraphrase"]
+    assert len(free) == 3 and all("new" in f for f in free)
+    for f in free:
+        old = synth_session.json.dumps(msgs[f["msg_old"]])
+        new = synth_session.json.dumps(msgs[f["msg_new"]])
+        assert f["old"][0] in old and f["new"][0] in new
+        assert f["old"][0] not in new and "sky_" not in new
+    plain = synth_session.generate(40, 1, 1500)
+    assert all(f["kind"] != "paraphrase" for f in plain[1]["facts"])
+
+
 def test_labels_point_at_their_facts_and_cover_every_class():
     msgs, labels = synth_session.generate(30, 1, 1500)
     classes = {}

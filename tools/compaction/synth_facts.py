@@ -18,6 +18,8 @@ KEEP_AT = (0.03, 0.08, 0.15)
 FADE_AT = (0.10, 0.20, 0.30)
 SUPERSEDE_AT = (0.05, 0.15, 0.25)
 SUPERSEDE_AFTER = 0.4
+# Reversals in free words that share no identifier with the old statement (paraphrase=True)
+PARAPHRASE_AT = (0.07, 0.18, 0.28)
 RETURN_FIRST = (0.04, 0.10, 0.16)
 RETURN_BACK = (0.72, 0.82, 0.92)
 RETURN_MODULES = ("audit", "export", "batch")
@@ -27,7 +29,7 @@ def turn_of(share, turns, extra=0):
     return min(turns - 1, max(0, int(share * turns) + extra))
 
 
-def schedule(turns):
+def schedule(turns, paraphrase=False):
     """turn -> list of (action, track)."""
     plan = {}
 
@@ -44,6 +46,10 @@ def schedule(turns):
         s = turn_of(SUPERSEDE_AT[i], turns)
         add(s, "supersede_old", i)
         add(min(turns - 1, s + max(2, int(SUPERSEDE_AFTER * turns))), "supersede_new", i)
+        if paraphrase:
+            p = turn_of(PARAPHRASE_AT[i], turns)
+            add(p, "paraphrase_old", i)
+            add(min(turns - 1, p + max(2, int(SUPERSEDE_AFTER * turns))), "paraphrase_new", i)
         first = turn_of(RETURN_FIRST[i], turns)
         add(first, "return_first", i)
         add(max(first + 4, turn_of(RETURN_BACK[i], turns)), "return_back", i)
@@ -143,6 +149,29 @@ class Planter:
             f"ledger/rules.py: LIMIT_{old} = 250",
         )
         g.fact_new("value", f"LIMIT_{old} = 100", f"LIMIT_{old} = 250")
+
+    @staticmethod
+    def paraphrase_old(g, track, tag, tags):
+        said = (
+            f"Decision: the report page is drawn in sky_{tag}.",
+            f"Decision: the invoice header gets the colour sky_{tag}.",
+            f"Decision: every export carries the label sky_{tag} in its footer.",
+        )
+        g.say(said[track % 3])
+        g.fact_old("paraphrase", f"sky_{tag}")
+
+    @staticmethod
+    def paraphrase_new(g, track, tag, tags):
+        old = tags[("paraphrase_old", track)]
+        new = g.tag()
+        # No identifier of the old statement, only free words: the anchor method cannot link the two
+        said = (
+            f"Change of plan: from now on only coral_{new} for that, whatever we agreed about the page before.",
+            f"Let us go with coral_{new} for the header instead; the earlier choice is off.",
+            f"The footer label is coral_{new} now, forget what I said about it first.",
+        )
+        g.say(said[track % 3])
+        g.fact_new("paraphrase", f"sky_{old}", f"coral_{new}")
 
     @staticmethod
     def return_first(g, track, tag, tags):
