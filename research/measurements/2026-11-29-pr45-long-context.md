@@ -219,6 +219,44 @@ mean with the 2026-11-15 reference band (mean below 2.5 s, maximum below 5 s); `
 balanced below in the last place: policy effect, then measure the expert-miss count of 69 slots against 80 under the same
 pressure before changing code.
 
+### Status of the arms
+
+The PR was squash-merged as `14c49d81` after these runs were queued; the merged tree is the branch head `fdcc7d80`. Arm B of R7,
+R5 and the first R8 series was built before `2f378cc7`, which adds one line in host code (`reserve` of the busy-slot list in
+`engine.cpp`, no kernel, no change to the token path). Its results stay valid for that line; the `gpu-golden` status on the final
+head covers the tokens. The R8 rerun below uses a build of `origin/main` (`17ce76bf`).
+
+## R8 rerun: `work` against `balanced` in reverse order
+
+### Plan (written before the run)
+
+**Decision.** Is the evicted time of `work` (5.9 s against the 5 s limit) an effect of the policy, or of the order of the series
+and of the other processes of the GPU driver?
+
+| Outcome | Decision |
+|---|---|
+| `work` below 5 s in the first place, or `balanced` above 5 s in the last place | order and background; the limit becomes a mean per pressured request (below 2.5 s, maximum below 5 s: the band of `2026-11-15-pc-146-r7-r8.md`) |
+| `work` above 5 s in the first place and `balanced` below 5 s in the last place | policy effect; next measure the expert misses of 69 against 80 slots under the same pressure before any code change |
+| the server's own evicted time (new column) is small in all four series | the sum is mostly other processes; the criterion counts the server only |
+
+**Size.** Smallest size that answers it: the size of the first series (10 pairs, 5 pressured 130K requests, which hold 5.7 of the 5.9 s),
+so that the criteria and the first numbers stay comparable; two series (`work`, then `balanced`), about 16 min each with the server
+start (10 s) = about 32 min. No `speed` series (all criteria met in the first run). Fewer pairs would leave fewer than 5 pressured
+130K requests, where the effect sits; one series alone cannot separate the policy from the order.
+
+**Scope.** One exclusive queue job: `r8_pressure.py` once with `TONA_PRIORITY=work`, then once with `TONA_PRIORITY=balanced`, same
+build, `--ctx 140000`, same pressure files and corpus; `tools/quiet_check.py` and `tools/hw_report.py` run inside the job right
+before and after each series. One job, not two, so no foreign job runs between the two series.
+
+**Expectation.** `balanced` 1.4 s (first run) and `work` 5.9 s are the numbers to compare; if the first result was noise, `work`
+lands between 1 and 4 s, as `speed` did (3.2 s). The 11-15 reference had 0.76 s per pressured request (about 7.6 s per 10). Decode as
+in the first run (pressured `balanced` 62.8, `work` 59.3 tok/s mean). Expert slots per layer 80 (`balanced`) and 69 (`work`).
+
+**Active tooling.** `TONA_DIAG=1`, `TONA_VRAM_LOG=1`, `TONA_PRIORITY` per series; the series records `own_evicted_ms` (the server's
+own counter, from the path in its log) next to the sum of all processes.
+
+**Queue.** (position filled in at queueing)
+
 ## Against the plan
 
 | Check | Result |
