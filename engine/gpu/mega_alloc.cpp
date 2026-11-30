@@ -30,7 +30,7 @@ int64_t vram_free_sysfs() {
 }
 
 KvSplit plan_kv_split(size_t n_main, size_t n_mtp, int64_t max_ctx, int64_t row) {
-    const int64_t reserve = backend::effective_vram_reserve_mb(backend::priority()) << 20;
+    const int64_t reserve = backend::vram_reserve_bytes(backend::priority());
     int64_t free_b = vram_free_sysfs();
     if (backend::vram_limit_gb() >= 0) free_b = std::min(free_b, (int64_t)(backend::vram_limit_gb() * 1e9));
     const double gb = env::number("TONA_KV_VRAM_GB", -1.0);
