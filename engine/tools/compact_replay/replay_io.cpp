@@ -1,6 +1,8 @@
 #include "tools/compact_replay/replay_io.h"
 
+#include <cstdio>
 #include <fstream>
+#include <iterator>
 #include <stdexcept>
 
 #include "third_party/httplib.h"
@@ -34,7 +36,23 @@ json to_json(const std::vector<Message>& msgs) {
     return a;
 }
 
+std::string ModelClient::cache_path(const std::vector<Message>& msgs, int max_tokens) const {
+    if (cache_dir_.empty()) return "";
+    uint64_t h = context::hash64(std::to_string(max_tokens));
+    for (const auto& m : msgs) h = context::hash64(m.role + "\n" + m.content, h);
+    char name[32];
+    std::snprintf(name, sizeof name, "/%016llx.txt", (unsigned long long)h);
+    return cache_dir_ + name;
+}
+
 std::string ModelClient::chat(const std::vector<Message>& msgs, int max_tokens, double& seconds) const {
+    const std::string cache = cache_path(msgs, max_tokens);
+    if (!cache.empty()) {
+        if (std::ifstream in(cache); in) {
+            hits_++, seconds = 0;
+            return {std::istreambuf_iterator<char>(in), {}};
+        }
+    }
     json body = {{"model", "tona"},
                  {"max_tokens", max_tokens},
                  {"temperature", 0},
@@ -48,7 +66,9 @@ std::string ModelClient::chat(const std::vector<Message>& msgs, int max_tokens, 
     seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     if (!res || res->status != 200)
         throw std::runtime_error("model call failed: " + (res ? std::to_string(res->status) : "no answer"));
-    return json::parse(res->body).at("choices").at(0).at("message").value("content", "");
+    std::string answer = json::parse(res->body).at("choices").at(0).at("message").value("content", "");
+    if (!cache.empty()) std::ofstream(cache) << answer;
+    return answer;
 }
 
 context::TokenCounter estimator(double chars_per_token) {

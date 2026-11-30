@@ -21,12 +21,19 @@ json to_json(const std::vector<Message>& msgs);
 class ModelClient {
 public:
     ModelClient(std::string host, int port) : host_(std::move(host)), port_(port) {}
-    // Greedy; throws on a transport or HTTP error. seconds: wall time of the call
+    // Greedy; throws on a transport or HTTP error. seconds: wall time of the call (0 for a cache hit)
     std::string chat(const std::vector<Message>& msgs, int max_tokens, double& seconds) const;
+    // Answers are greedy, so an identical request has an identical answer: with a directory they are kept as files
+    // (one per request hash) and every variant and weight setting of a replay reuses them
+    void set_cache(std::string dir) { cache_dir_ = std::move(dir); }
+    std::string cache_path(const std::vector<Message>& msgs, int max_tokens) const;
+    int cache_hits() const { return hits_; }
 
 private:
     std::string host_;
     int port_;
+    std::string cache_dir_;
+    mutable int hits_ = 0;
 };
 
 // Estimated tokens of a text: characters / chars_per_token

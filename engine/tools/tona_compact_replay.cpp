@@ -4,8 +4,8 @@
 //       [--from I] [--to J] [--stride K] [--n-ctx N] [--overhead T] [--chars-per-token R] [--server HOST:PORT]
 //       [--labels FILE] [--trigger F] [--head F] [--tail F] [--weights REL,AGE,TREND,IMP,STALE,REFETCH,OPEN,RATING]
 //       [--mmr F] [--knapsack 0|1]
-//       [--dump-features FILE] [--step-tokens N] [--max-events N]
-// Variants that need the model (engine, harness) call the chat endpoint of --server; digest and recency use the
+//       [--dump-features FILE] [--step-tokens N] [--max-events N] [--summary-cache DIR]
+// Variants that need the model (engine, harness) call the chat endpoint of --server; digest uses the
 // extractive summaries only, mask and none need nothing.
 #include <cstdio>
 #include <cstdlib>
@@ -66,7 +66,7 @@ void write_event(Run& r, size_t end, const std::vector<Message>& out, const json
 
 // The model answers one summary request; digests when there is no model
 std::string ask(Run& r, const context::SummaryWork& w) {
-    if (!r.model || r.variant == "digest" || r.variant == "recency") return "";
+    if (!r.model || r.variant == "digest") return "";
     double s = 0;
     const auto reply = r.model->chat(context::summary_request(w.msgs, w.evergreen_listing, 12000), 600, s);
     r.model_s += s, r.model_calls++;
@@ -205,6 +205,10 @@ int run(int argc, char** argv) {
         const size_t c = s.find(':');
         r.model = std::make_unique<replay::ModelClient>(s.substr(0, c),
                                                         (int)std::strtol(s.substr(c + 1).c_str(), nullptr, 10));
+        if (const std::string dir = r.a.str("summary-cache"); !dir.empty()) {
+            std::filesystem::create_directories(dir);
+            r.model->set_cache(dir);
+        }
     }
     const size_t from = (size_t)r.a.num("from", 2), to = std::min(r.msgs.size(), (size_t)r.a.num("to", 1e12));
     const size_t stride = (size_t)r.a.num("stride", 20), max_events = (size_t)r.a.num("max-events", 1000);
@@ -217,7 +221,8 @@ int run(int argc, char** argv) {
         run_none(r, ends, max_events);
     else
         run_engine(r, ends, max_events);
-    std::fprintf(stderr, "%d events, %d model calls, %.1f s of model time\n", r.events, r.model_calls, r.model_s);
+    std::fprintf(stderr, "%d events, %d model calls, %.1f s of model time, %d cache hits\n", r.events, r.model_calls,
+                 r.model_s, r.model ? r.model->cache_hits() : 0);
     return 0;
 }
 }  // namespace
