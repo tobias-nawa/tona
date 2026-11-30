@@ -117,3 +117,22 @@ def test_capture_history_joins_before_and_after_the_harness_compaction():
     call = {"id": "1", "function": {"name": "Read", "arguments": '{"file_path": "a.py"}'}}
     converted = cap.convert({"role": "assistant", "content": None, "tool_calls": [call]})
     assert converted["calls"][0]["args"] == {"file_path": "a.py"}
+
+
+def test_score_capture_counts_needles_of_the_first_request_after_the_compaction(tmp_path):
+    import score_capture
+
+    def req(*texts):
+        return {"request": {"messages": [{"role": "user", "content": t} for t in texts]}}
+
+    lines = [req("a"), req("a", "b"), req("compact"), req("s", "n", "summary with alpha"), req("s", "n", "x", "y")]
+    (tmp_path / "requests.jsonl").write_text("\n".join(json.dumps(x) for x in lines), encoding="utf-8")
+    facts = [
+        {"id": "F1", "class": "keep", "kind": "k", "msg": 0, "needles": ["alpha"]},
+        {"id": "F2", "class": "keep", "kind": "k", "msg": 1, "needles": ["beta"]},
+        {"id": "F3", "class": "returns", "kind": "k", "msg": 0, "needles": ["alpha"], "return_msg": 1},
+    ]
+    labels = {"facts": facts, "compaction_request_index": [2]}
+    (tmp_path / "labels.json").write_text(json.dumps(labels), encoding="utf-8")
+    result = score_capture.score_session(tmp_path)
+    assert result["keep"] == (1, 2) and result["returns"] == (1, 1)

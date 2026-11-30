@@ -3,13 +3,14 @@
 
 The capture holds one harness compaction: the requests before it carry the full history, the requests after it start
 from the harness summary. The uncompacted history is the last request before the compaction plus everything the final
-request added after the scaffold (system message and summary) that the post-compaction requests start with.
+request added after the scaffold (system message, user note and summary) that the post-compaction requests start
+with.
 
 Output: JSON list of {"role", "content", "calls": [{"id", "name", "args"}]} and, with --summary-out, the harness
-summary text (the second message of the first request after the compaction). The output holds session content:
+summary text (the third message of the first request after the compaction). The output holds session content:
 keep it under work/, never commit it.
 
-    capture_to_messages.py SESSION_DIR OUT.json [--compaction-index N] [--scaffold 2]
+    capture_to_messages.py SESSION_DIR OUT.json [--compaction-index N] [--scaffold 3]
 """
 
 import argparse
@@ -51,7 +52,7 @@ def main():
     ap.add_argument("session_dir")
     ap.add_argument("out")
     ap.add_argument("--compaction-index", type=int)
-    ap.add_argument("--scaffold", type=int, default=2)
+    ap.add_argument("--scaffold", type=int, default=3)
     ap.add_argument("--summary-out")
     a = ap.parse_args()
     d = Path(a.session_dir)
@@ -62,7 +63,7 @@ def main():
     msgs = [convert(m) for m in history(requests, compaction, a.scaffold)]
     Path(a.out).write_text(json.dumps(msgs, separators=(",", ":")), encoding="utf-8")
     if a.summary_out:
-        Path(a.summary_out).write_text(requests[compaction + 1][1].get("content", ""), encoding="utf-8")
+        Path(a.summary_out).write_text(requests[compaction + 1][2].get("content", ""), encoding="utf-8")
     print(f"{len(msgs)} messages", file=sys.stderr)
 
 
