@@ -183,7 +183,13 @@ std::vector<float> Inkling2Oracle::step(int32_t token, Trace* trace) {
 
     std::vector<Vec> blocks;
     const uint32_t start = h_.loop_start, end = h_.loop_end, n_core = end - start;
-    for (uint32_t il = 0; il < start; il++) cur = layer(il, il, cur, blocks, nullptr);
+    // Runs one visit and records what it did (the pushed block is seen in the block list, not assumed)
+    auto visit = [&](uint32_t ip, uint32_t slot, uint32_t pass, const std::vector<Vec>* msgs, bool starts) {
+        const size_t before = blocks.size();
+        cur = layer(slot, ip, cur, blocks, msgs);
+        if (trace) trace->visits.push_back({ip, slot, pass, msgs != nullptr, starts, blocks.size() > before});
+    };
+    for (uint32_t il = 0; il < start; il++) visit(il, il, 0, nullptr, false);
     const Vec prelude = cur;
     const std::vector<Vec> prelude_blocks = blocks;
     for (uint32_t pass = 0; pass < h_.loop_count; pass++) {
@@ -198,14 +204,14 @@ std::vector<float> Inkling2Oracle::step(int32_t token, Trace* trace) {
         for (uint32_t ip = start; ip < end; ip++) {
             const uint32_t slot = pass == 0 ? ip : h_.n_layer + (pass - 1) * n_core + (ip - start);
             if (pass == 0) {
-                cur = layer(slot, ip, cur, blocks, nullptr);
+                visit(ip, slot, 0, nullptr, false);
                 continue;
             }
             messages = depth_mix(bank, bank_out, weights(*m_.layers()[ip].loop.msg_query), 4);
-            cur = layer(slot, ip, cur, blocks, &messages);
+            visit(ip, slot, pass, &messages, ip == start);
         }
     }
-    for (uint32_t il = end; il < h_.n_layer; il++) cur = layer(il, il, cur, blocks, nullptr);
+    for (uint32_t il = end; il < h_.n_layer; il++) visit(il, il, 0, nullptr, false);
 
     Vec x = depth_mix(blocks, cur, weights(*m_.output_res_query()), 1)[0];
     rms_norm(x.data(), h_.d, h_.rms_eps, weights(*m_.output_norm()).data());

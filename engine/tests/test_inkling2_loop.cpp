@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 
+#include "cpu/ref_inkling2_loop.h"
 #include "model/inkling2_loop.h"
 #include "model/model_registry.h"
 #include "tests/test_support.h"
@@ -188,6 +189,24 @@ void test_visits(const tona::test::TempDir& dir) {
     }
 }
 
+// The schedule against the visits the CPU oracle ran in one step (the oracle keeps its own plan inline, so a mistake in
+// either shows here): layer, slot, pass, messages, pass restart and the block that was really pushed
+void test_schedule_matches_oracle(const tona::test::TempDir& dir) {
+    const auto base = tona::load_model(write_model(dir, "ok.gguf", tiny_tensors()));
+    const auto& model = tona::model_as<tona::Inkling2LoopModel>(*base);
+    tona::ref::Inkling2Oracle oracle(model);
+    tona::ref::Trace trace;
+    oracle.step(1, &trace);
+    const auto list = model.hp().schedule();
+    EXPECT(trace.visits.size() == list.size());
+    for (size_t v = 0; v < list.size() && v < trace.visits.size(); v++) {
+        const auto& o = trace.visits[v];
+        const auto& s = list[v];
+        EXPECT(o.layer == s.layer && o.slot == s.slot && o.pass == s.pass && o.messages == s.messages);
+        EXPECT(o.starts_pass == s.starts_pass && o.pushed_block == s.pushes_block);
+    }
+}
+
 void test_plan(const tona::test::TempDir& dir) {
     const auto base = tona::load_model(write_model(dir, "ok.gguf", tiny_tensors()));
     const tona::WeightPlan w = base->plan();
@@ -226,6 +245,7 @@ int main() {
         const tona::test::TempDir dir("inkling2_loop");
         test_binding(dir);
         test_visits(dir);
+        test_schedule_matches_oracle(dir);
         test_plan(dir);
         test_refusals(dir);
     });

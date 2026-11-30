@@ -25,6 +25,12 @@ struct Trace {
     std::vector<std::vector<float>> moe_x, moe_routed, moe_shared;
     // Named intermediate tensors ("l_out-<slot>", llama.cpp's cb names), filled only if want_named is set: the data of
     // the block-wise comparison against another engine (Inkling oracle)
+    // The visits of a step in execution order as the oracle ran them (Inkling): the check of the shared schedule
+    struct Visit {
+        uint32_t layer, slot, pass;
+        bool messages, starts_pass, pushed_block;
+    };
+    std::vector<Visit> visits;
     bool want_named = false;
     std::vector<std::pair<std::string, std::vector<float>>> named;
     void note(const char* name, uint32_t slot, const std::vector<float>& v) {
