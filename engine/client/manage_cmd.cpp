@@ -60,10 +60,10 @@ void remove_unit(bool macos, std::ostream& out) {
 // removes them a few seconds after this process has ended (the ping is the portable sleep of cmd)
 void remove_later(const std::vector<fs::path>& paths, const fs::path& root, bool models, std::ostream& out) {
     std::string script = "ping -n 4 127.0.0.1 >NUL";
-    for (const fs::path& p : paths) script += " & rmdir /s /q \"" + p.string() + "\"";
-    if (models) script += " & rmdir \"" + root.string() + "\"";
+    for (const fs::path& p : paths) script += " & rmdir /s /q \"" + install::native_path(p.string()) + "\"";
+    if (models) script += " & rmdir \"" + install::native_path(root.string()) + "\"";
     if (!install::spawn_detached({"cmd.exe", "/S", "/C", script}, {}, "NUL")) {
-        out << "could not schedule the removal of " << root.string() << "; delete it by hand\n";
+        out << "could not schedule the removal of " << install::native_path(root.string()) << "; delete it by hand\n";
         return;
     }
     out << "the program files of this run are removed a few seconds after it ends\n";
@@ -95,7 +95,7 @@ void remove_settings(const Env& env, std::ostream& out) {
     std::error_code ec;
     const fs::path dir = fs::path(env.conf).parent_path();  // the settings folder: tona.conf and the API key
     for (const fs::path& p : {dir, fs::path(env.state_dir)})
-        if (fs::exists(p, ec)) fs::remove_all(p, ec), out << "removed " << p.string() << "\n";
+        if (fs::exists(p, ec)) fs::remove_all(p, ec), out << "removed " << install::native_path(p.string()) << "\n";
 }
 
 bool take_flag(std::vector<std::string>& args, const std::string& flag) {
@@ -135,8 +135,8 @@ int run_uninstall(const Env& env, Control& control, const std::vector<std::strin
     remove_settings(env, *io.out);
     if (const std::string err = remove_installation(root, models, *io.out); !err.empty())
         return *io.err << "tona: " << err << "\n", kExitFailed;
-    *io.out << "removed " << env.root << (models ? " with the models" : ", the models stay in " + env.models_dir)
-            << "\n";
+    *io.out << "removed " << install::native_path(env.root)
+            << (models ? " with the models" : ", the models stay in " + install::native_path(env.models_dir)) << "\n";
     return kExitOk;
 }
 
