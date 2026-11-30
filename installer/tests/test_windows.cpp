@@ -3,6 +3,7 @@
 // without a backend, the GPU line and the paths of the platform. Pure text and structs: no GPU, no network.
 #include <string>
 
+#include "core/cli_plan.h"
 #include "core/describe.h"
 #include "core/flow.h"
 #include "core/hw.h"
