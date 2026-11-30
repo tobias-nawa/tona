@@ -195,7 +195,7 @@ tona_unit_test(lilicorr
 # When ROCm is active, TONA_SERVER_SOURCES (including server/verify.cpp with #pragma omp) are compiled as HIP
 target_link_options(test_lilicorr PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
 tona_unit_test(preempt
-               SOURCES tests/test_preempt.cpp server/engine.cpp server/engine_report.cpp server/hold_controller.cpp
+               SOURCES tests/test_preempt.cpp server/engine.cpp server/image_rows.cpp server/engine_report.cpp server/hold_controller.cpp
                        server/http_util.cpp server/job.cpp server/generator.cpp server/prefill.cpp
                        server/prefill_warm.cpp server/prompt_cache.cpp server/checkpoint_file.cpp server/draft.cpp
                        server/verify.cpp server/sampling.cpp server/suffix.cpp
@@ -217,14 +217,29 @@ add_test(NAME cycle_gate COMMAND test_cycle_gate)
 # Tests with the pinned model (tools/get_model.py coder-iq1_m), if present
 set(TONA_MODEL ${CMAKE_CURRENT_SOURCE_DIR}/../work/models/coder-iq1_m/Qwen3.8-Flash-Next-GSQ-RCO-IQ1_M-00001-of-00002.gguf
     CACHE FILEPATH "Part 1 of the model for tests")
+# Vision input (images in the API, the tower of the mmproj file): host code, no GPU, no architecture identifiers
+add_library(tona_vision vision/sha256.cpp vision/image_decode.cpp vision/mmproj.cpp vision/preprocess.cpp vision/image_tokens.cpp vision/encoder_ref.cpp)
+target_include_directories(tona_vision PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(tona_vision PUBLIC tona_model OpenMP::OpenMP_CXX)
+add_executable(tona-vision-ref tools/tona_vision_ref.cpp)
+target_link_libraries(tona-vision-ref PRIVATE tona_vision)
+tona_unit_test(vision_decode SOURCES tests/test_vision_decode.cpp LIBS tona_vision)
+tona_unit_test(vision_mmproj SOURCES tests/test_vision_mmproj.cpp LIBS tona_vision)
+tona_unit_test(vision_preprocess SOURCES tests/test_vision_preprocess.cpp LIBS tona_vision)
+tona_unit_test(vision_tokens SOURCES tests/test_vision_tokens.cpp LIBS tona_vision)
+tona_unit_test(vision_encoder SOURCES tests/test_vision_encoder.cpp LIBS tona_vision)
+tona_unit_test(image_rows SOURCES tests/test_image_rows.cpp LIBS tona_vision)
 add_library(tona_chat_lib server/chat.cpp server/chat_format.cpp server/chat_qwen3_render.cpp server/chat_qwen3_parser.cpp server/chat_nemotron_render.cpp server/api.cpp
-    server/api_anthropic.cpp server/api_openai.cpp)
+    server/api_anthropic.cpp server/api_openai.cpp server/api_image.cpp server/prompt_images.cpp)
+target_link_libraries(tona_chat_lib PUBLIC tona_vision)
 target_include_directories(tona_chat_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 # Fuzz entry (scripts/fuzz.sh builds the fuzzer with clang): an object target only, so the gates see the file
 add_library(tona_fuzz_api OBJECT EXCLUDE_FROM_ALL tests/fuzz/fuzz_api.cpp)
 target_link_libraries(tona_fuzz_api PRIVATE tona_chat_lib)
 add_library(tona_fuzz_gguf OBJECT EXCLUDE_FROM_ALL tests/fuzz/fuzz_gguf.cpp)
 target_link_libraries(tona_fuzz_gguf PRIVATE tona_model)
+add_library(tona_fuzz_image OBJECT EXCLUDE_FROM_ALL tests/fuzz/fuzz_image.cpp)
+target_link_libraries(tona_fuzz_image PRIVATE tona_vision)
 add_executable(tona-chat tools/tona_chat.cpp)
 target_link_libraries(tona-chat PRIVATE tona_chat_lib tona_model)
 add_executable(test_chat tests/test_chat.cpp)
@@ -235,6 +250,8 @@ tona_unit_test(mtp_scorer SOURCES tests/test_mtp_scorer.cpp backend/mtp_scorer.c
 tona_unit_test(api_anthropic SOURCES tests/test_api_anthropic.cpp LIBS tona_chat_lib)
 tona_unit_test(api_openai SOURCES tests/test_api_openai.cpp LIBS tona_chat_lib)
 tona_unit_test(api_common SOURCES tests/test_api_common.cpp LIBS tona_chat_lib)
+tona_unit_test(api_images SOURCES tests/test_api_images.cpp LIBS tona_chat_lib)
+tona_unit_test(image_prompt SOURCES tests/test_image_prompt.cpp server/image_rows.cpp LIBS tona_chat_lib tona_model)
 if(NOT MSVC)  # HIP megakernel wait_clock.h uses GCC/Clang __ATOMIC_* builtins
     tona_unit_test(wait_clock SOURCES tests/test_wait_clock.cpp)
     tona_unit_test(evict_counter SOURCES tests/test_evict_counter.cpp)
@@ -248,7 +265,7 @@ tona_unit_test(gtt_budget SOURCES tests/test_gtt_budget.cpp)
 tona_unit_test(kv_place SOURCES tests/test_kv_place.cpp)
 tona_unit_test(kv_dynamic SOURCES tests/test_kv_dynamic.cpp)
 tona_unit_test(kv_pool
-               SOURCES tests/test_kv_pool.cpp server/engine.cpp server/engine_report.cpp server/hold_controller.cpp
+               SOURCES tests/test_kv_pool.cpp server/engine.cpp server/image_rows.cpp server/engine_report.cpp server/hold_controller.cpp
                        server/http_util.cpp server/job.cpp server/generator.cpp server/prefill.cpp
                        server/prefill_warm.cpp server/prompt_cache.cpp server/checkpoint_file.cpp server/draft.cpp
                        server/verify.cpp server/sampling.cpp server/suffix.cpp
@@ -396,7 +413,7 @@ endif()
 set(TONA_SERVER_SOURCES
     server/server_main.cpp server/drafter_factory.cpp server/routes_common.cpp server/routes_status.cpp
     server/routes_anthropic.cpp server/routes_openai.cpp server/http_util.cpp server/request_guard.cpp server/job.cpp
-    server/request_options.cpp server/system_status.cpp server/engine.cpp server/hold_controller.cpp server/engine_report.cpp
+    server/request_options.cpp server/system_status.cpp server/engine.cpp server/image_rows.cpp server/hold_controller.cpp server/engine_report.cpp
     server/generator.cpp server/prefill.cpp server/prefill_warm.cpp server/prompt_cache.cpp server/checkpoint_file.cpp server/draft.cpp server/verify.cpp
     server/sampling.cpp)
 
@@ -495,6 +512,20 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
     target_link_libraries(test_gpu_topk PRIVATE tona_gpu)
     add_test(NAME gpu_topk COMMAND test_gpu_topk)
     set_tests_properties(gpu_topk PROPERTIES LABELS gpu)
+    # HIP encoder of the vision tower against the CPU reference: the tiny hand-written tower (needs the GPU, no model)
+    add_library(tona_vision_hip STATIC vision/encoder_hip.hip)
+    target_include_directories(tona_vision_hip PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_options(tona_vision_hip PUBLIC $<$<COMPILE_LANGUAGE:HIP>:${TONA_HIP_ISYSTEM}>)
+    target_link_libraries(tona_vision_hip PUBLIC tona_vision)
+    target_link_libraries(tona-server PRIVATE tona_vision_hip)
+    target_compile_definitions(tona-server PRIVATE TONA_HAVE_VISION_HIP=1)
+    add_executable(test_gpu_vision tests/test_gpu_vision.hip)
+    target_include_directories(test_gpu_vision PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(test_gpu_vision PRIVATE tona_vision_hip)
+    add_test(NAME gpu_vision COMMAND test_gpu_vision)
+    set_tests_properties(gpu_vision PROPERTIES LABELS gpu)
+    add_executable(tona-vision-gpu tools/tona_vision_gpu.hip)
+    target_link_libraries(tona-vision-gpu PRIVATE tona_vision_hip)
     # k_route with NaN, +inf and mixed rows: experts in range, counts add up, NaN rows counted; needs the GPU
     add_executable(test_gpu_route tests/test_gpu_route.hip)
     target_include_directories(test_gpu_route PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -530,6 +561,12 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
     target_link_libraries(test_gpu_idx_score PRIVATE tona_gpu)
     add_test(NAME gpu_idx_score COMMAND test_gpu_idx_score)
     set_tests_properties(gpu_idx_score PROPERTIES LABELS gpu)
+    # k_qsa_prep with M-RoPE: (p, p, p) and delta 0 bit-identical to the plain RoPE, delta and axes as specified; GPU only
+    add_executable(test_gpu_qsa_mrope tests/test_gpu_qsa_mrope.hip)
+    target_include_directories(test_gpu_qsa_mrope PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(test_gpu_qsa_mrope PRIVATE tona_gpu)
+    add_test(NAME gpu_qsa_mrope COMMAND test_gpu_qsa_mrope)
+    set_tests_properties(gpu_qsa_mrope PROPERTIES LABELS gpu)
     # k_attn_wmma against its frozen predecessor, byte for byte (tests/attn_wmma_ref.h); needs the GPU, no model
     add_executable(test_gpu_attn_wmma tests/test_gpu_attn_wmma.hip)
     target_include_directories(test_gpu_attn_wmma PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests)

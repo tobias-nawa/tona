@@ -252,6 +252,7 @@ int run_agent(const Env& env, Control& control, const std::vector<std::string>& 
     c.key = read_key(env);
     c.n_ctx = server_context_size(env.port);
     server_model_names(env.port, c.key, c.model_id, c.model_name);
+    c.vision = server_reads_images(env.port, c.key);
     c.project = project_of(cwd);
     c.state_dir = env.state_dir;
     c.hint_file = env.state_dir + "/agent-hint.md";

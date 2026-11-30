@@ -32,9 +32,13 @@ type Result struct {
 // Asker puts a question to the user and returns the answer; false also when nobody answers.
 type Asker func(question string) bool
 
+// Finder answers search_notes from the search index: at most limit pages with a snippet, best first.
+type Finder func(query string, limit int) ([]notes.Hit, error)
+
 // Env is one task: the notes, who acts, the question channel and what the task has deleted so far.
 type Env struct {
 	Notes   *notes.Store
+	Find    Finder // the search index; nil: the plain scan of the notes
 	Actor   notes.Actor
 	Ask     Asker
 	deleted int
@@ -111,7 +115,12 @@ func (e *Env) list() Result {
 }
 
 func (e *Env) search(a args) Result {
-	hits, err := e.Notes.Search(a.Query, clamp(a.Limit, 1, maxSearchHits, 10))
+	limit := clamp(a.Limit, 1, maxSearchHits, 10)
+	find := e.Notes.Search
+	if e.Find != nil {
+		find = e.Find
+	}
+	hits, err := find(a.Query, limit)
 	if err != nil {
 		return problem("Search", err)
 	}

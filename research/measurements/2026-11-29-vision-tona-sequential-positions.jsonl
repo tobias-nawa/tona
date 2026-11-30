@@ -1,0 +1,20 @@
+{"id": "ui-login-error", "kind": "ui", "answer": "2", "ok": true, "prompt_tokens": 480, "image_tokens": 450, "wall_s": 2.557, "round": 0}
+{"id": "ui-settings-toggles", "kind": "ui", "answer": "Notifications", "ok": true, "prompt_tokens": 324, "image_tokens": 290, "wall_s": 1.242, "round": 0}
+{"id": "ui-table-orders", "kind": "ui", "answer": "Marta Klein", "ok": true, "prompt_tokens": 355, "image_tokens": 327, "wall_s": 1.329, "round": 0}
+{"id": "ui-delete-dialog", "kind": "ui", "answer": "atlas-api", "ok": true, "prompt_tokens": 433, "image_tokens": 402, "wall_s": 1.666, "round": 0}
+{"id": "ui-dashboard-cards", "kind": "ui", "answer": "317", "ok": true, "prompt_tokens": 339, "image_tokens": 308, "wall_s": 1.155, "round": 0}
+{"id": "ui-mobile-cart", "kind": "ui", "answer": "$84.50", "ok": true, "prompt_tokens": 294, "image_tokens": 266, "wall_s": 1.07, "round": 0}
+{"id": "code-python-retries", "kind": "code", "answer": "7", "ok": true, "prompt_tokens": 452, "image_tokens": 422, "wall_s": 1.638, "round": 0}
+{"id": "code-js-off-by-one", "kind": "code", "answer": "<=", "ok": true, "prompt_tokens": 285, "image_tokens": 252, "wall_s": 1.05, "round": 0}
+{"id": "code-css-colors", "kind": "code", "answer": "#1e88e5", "ok": true, "prompt_tokens": 386, "image_tokens": 354, "wall_s": 1.405, "round": 0}
+{"id": "code-rust-function", "kind": "code", "answer": "parse_header", "ok": true, "prompt_tokens": 372, "image_tokens": 342, "wall_s": 1.409, "round": 0}
+{"id": "term-pytest-summary", "kind": "terminal", "answer": "41", "ok": true, "prompt_tokens": 302, "image_tokens": 274, "wall_s": 1.104, "round": 0}
+{"id": "term-rustc-error", "kind": "terminal", "answer": "27", "ok": true, "prompt_tokens": 344, "image_tokens": 312, "wall_s": 1.203, "round": 0}
+{"id": "term-git-log", "kind": "terminal", "answer": "a3f9c21", "ok": true, "prompt_tokens": 260, "image_tokens": 227, "wall_s": 1.076, "round": 0}
+{"id": "term-docker-ps", "kind": "terminal", "answer": "pg-main", "ok": true, "prompt_tokens": 269, "image_tokens": 240, "wall_s": 0.933, "round": 0}
+{"id": "chart-bar-months", "kind": "chart", "answer": "September", "ok": true, "prompt_tokens": 504, "image_tokens": 478, "wall_s": 1.932, "round": 0}
+{"id": "chart-line-series", "kind": "chart", "answer": "Tona", "ok": true, "prompt_tokens": 514, "image_tokens": 478, "wall_s": 1.927, "round": 0}
+{"id": "chart-pie-languages", "kind": "chart", "answer": "35", "ok": true, "prompt_tokens": 504, "image_tokens": 478, "wall_s": 1.89, "round": 0}
+{"id": "chart-barh-engines", "kind": "chart", "answer": "71", "ok": true, "prompt_tokens": 505, "image_tokens": 478, "wall_s": 1.884, "round": 0}
+{"id": "web-pricing", "kind": "web", "answer": "Pro", "ok": true, "prompt_tokens": 432, "image_tokens": 405, "wall_s": 1.636, "round": 0}
+{"id": "web-landing-nav", "kind": "web", "answer": "5", "ok": true, "prompt_tokens": 1260, "image_tokens": 1224, "wall_s": 7.49, "round": 0}

@@ -80,6 +80,14 @@ void server_model_names(int port, const std::string& key, std::string& id, std::
     name = display.is_string() && !display.get<std::string>().empty() ? display.get<std::string>() : id;
 }
 
+bool server_reads_images(int port, const std::string& key) {
+    const json models = get_json(port, "/v1/models", {{"Authorization", "Bearer " + key}}, 2);
+    if (!models.is_object() || !models.value("data", json()).is_array() || models["data"].empty()) return false;
+    const json& first = models["data"][0];
+    const json vision = first.is_object() ? first.value("vision", json()) : json();
+    return vision.is_object() && vision.value("encoder", false);
+}
+
 bool wait_until_ready(int port, int wait_s, std::ostream& out, std::ostream& err) {
     const auto t0 = std::chrono::steady_clock::now();
     for (;;) {

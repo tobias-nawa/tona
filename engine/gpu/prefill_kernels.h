@@ -205,10 +205,18 @@ struct QsaPrepArgs {
     int nh, nkv, hd, idim, ih, blk;
     float eps, base;
 };
+// M-RoPE (images in the prompt): q and K rotate by pos + rdelta, or by the (t, h, w) triple of the token when axes is
+// set ([n][3] int32, positions of this chunk); the cache index and the indexer stay at pos. A separate kernel
+// instantiation takes it, so the kernel of a text-only model (launch without it) keeps its code and arguments.
+struct QsaMrope {
+    int64_t rdelta = 0;
+    const int32_t* axes = nullptr;
+    bool active() const { return rdelta != 0 || axes; }
+};
 // YaRN table of the RoPE in launch_qsa_prep (constant memory of this translation unit); native until set
 void set_prefill_yarn(const rope::YarnTable& t);
 void check_prefill_yarn(const rope::YarnTable& t);  // read-back; throws if the upload did not happen
-void launch_qsa_prep(const QsaPrepArgs& a, hipStream_t st);
+void launch_qsa_prep(const QsaPrepArgs& a, hipStream_t st, const QsaMrope& m = {});
 
 // Score of (token t0 + tt, pool block pb): sum over heads of ReLU(q_h . k_b) / sqrt(dim), only for tokens with a
 // selection
