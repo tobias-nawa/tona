@@ -46,7 +46,7 @@
     "verified": true,
     "commercial_use": "limited",
     "redistribution": "yes",
-    "notes": "Read LICENSE (HF raw, 2026-11-19). Apache-2.0-style grant (copyright, patent, redistribution, derivative works) but section 5 conditions Commercial Use on the user or its legal entity staying below an annual revenue Threshold of 10 million USD; above it commercial use is not licensed. The threshold does not apply to qualified non-profits for non-commercial or research use. Private individuals and small companies are covered. Verdict policy (README, 2026-11-19): this licence term does not lower tona_fit; kept here for an installer label."
+    "notes": "Read LICENSE (HF raw, 2026-11-19). Apache-2.0-style grant (copyright, patent, redistribution, derivative works) but section 5 conditions Commercial Use on the user or its legal entity staying below an annual revenue Threshold of 10 million USD; above it commercial use is not licensed. The threshold does not apply to qualified non-profits for non-commercial or research use. Private individuals and small companies are covered. Commercial use is limited or conditional; the installer shows the licence name and link."
   },
   "architecture": {
     "kind": "hybrid gated short-convolution + GQA attention MoE",

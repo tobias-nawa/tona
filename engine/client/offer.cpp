@@ -59,6 +59,7 @@ ModelCard card_from(const offer::ModelCard& m) {
         c.speed_context = r.context_tokens;
     }
     c.license = m.license.text, c.license_checked = m.license.verified;
+    c.license_name = m.license.name, c.license_url = m.license.url, c.license_note = m.license.licence_note;
     return c;
 }
 

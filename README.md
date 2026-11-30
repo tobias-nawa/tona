@@ -2,7 +2,7 @@
 
 Your local AI for any task.
 
-No home PC runs one model that does everything. Pick a task — coding, research and knowledge, images (coming) — and Tona suggests models built for it and for your hardware. It spreads each model across VRAM, RAM and SSD, so large models run fast on a normal PC.
+No home PC runs one model that does everything. Pick a task — coding, research and knowledge — and Tona suggests models built for it and for your hardware. It spreads each model across VRAM, RAM and SSD, so large models run fast on a normal PC.
 
 ![tona, the control centre](docs/images/tona-start.png)
 
@@ -49,8 +49,8 @@ Tona speaks the OpenAI and the Anthropic API on `http://127.0.0.1:8662`, so othe
 | Ornith 1.5 35B-A3B (Q4_K_M) | coding, Rust | 117 / 66 tok/s |
 | Nemotron 3.5 Bolt 74B-A9B (2-bit) | knowledge and research | 41 / 37 tok/s |
 
-Measured on the RX 9060 XT PC ([BENCHMARKS.md](BENCHMARKS.md)). Models come from Hugging Face and keep their own
-licences. **Coming:** documents and images, speech to text, text to speech, image generation.
+Measured on the reference PC ([BENCHMARKS.md](BENCHMARKS.md)). Models come from Hugging Face and keep their own
+licences. **Coming:** documents and images, speech to text, text to speech.
 
 ## Hardware
 
@@ -83,4 +83,7 @@ latest release gets fixes.
 
 ## Licence
 
-[MIT](LICENSE). Third-party code: [docs/contribute/licenses.md](docs/contribute/licenses.md).
+Tona is free and open source ([MIT](LICENSE)). No paid features, no accounts, no telemetry, no hosted service.
+
+Third-party code: [docs/contribute/licenses.md](docs/contribute/licenses.md). Rules for code, dependencies, models and data:
+[docs/contribute/licence-policy.md](docs/contribute/licence-policy.md).

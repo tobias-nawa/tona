@@ -18,7 +18,7 @@ namespace tona::metal {
 // [cos 0..n_rot/2 | sin 0..n_rot/2] of position pos, with YaRN and its mscale, computed in double as ref.cpp rope()
 inline std::vector<float> rope_table(int64_t n_rot, int64_t pos, float base) {
     const int64_t half = n_rot / 2;
-    const tona::rope::YarnTable& yarn = tona::rope::yarn_active(base);
+    const tona::rope::YarnTable& yarn = tona::rope::yarn_active(base, (int)n_rot);
     std::vector<float> cs(n_rot);
     for (int64_t i = 0; i < half; i++) {
         const auto [c, s] = tona::rope::pair_cos_sin(yarn, n_rot, pos, base, i);

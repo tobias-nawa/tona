@@ -73,6 +73,12 @@ if [[ $variant == prefill ]]; then
 else
     flags=(-n 200 --mega ${drafter:+--dflash "$drafter"})
 fi
+if [[ $mode != record ]]; then
+    for name in "${names[@]}"; do
+        # A missing reference used to show as DIFFERS after a full GPU run (worktrees without work/golden).
+        [[ -f $ref/$name.txt ]] || { echo "reference missing: $ref/$name.txt (record it, or link work/golden of the main checkout)"; exit 1; }
+    done
+fi
 status=0
 systemd-run --user --scope -q -p MemoryMax="$limit" -p MemorySwapMax=0 \
     env TONA_DETERMINISTIC=1 TONA_PLAN="$plan" ${profile:+TONA_EXPERT_PROFILE="$profile"} \

@@ -32,6 +32,8 @@ std::string title_for(const UiState& s) {
             return fill(tr("ask_remove_title"), c ? c->name : s.ask_arg);
         case Ask::StopServer:
             return tr("ask_stop_title");
+        case Ask::Download:
+            return fill(tr("ask_download_title"), c ? c->name : s.ask_arg);
         case Ask::None:
             break;
     }
@@ -51,6 +53,10 @@ std::string effect_for(const UiState& s) {
         case Ask::Remove: {
             const ModelCard* c = s.offer.find(s.ask_arg);
             return fill(tr("ask_remove_effect"), fnum(c ? c->size_gb : 0));
+        }
+        case Ask::Download: {
+            const ModelCard* c = s.offer.find(s.ask_arg);
+            return fill(tr("ask_download_effect"), fnum(c ? c->size_gb : 0));
         }
         case Ask::None:
             break;
@@ -86,7 +92,24 @@ Lines changelog_lines(const std::string& text, size_t max_rows) {
     return rows;
 }
 
-bool affects_conversations(Ask ask) { return ask != Ask::Remove && ask != Ask::None; }
+bool affects_conversations(Ask ask) { return ask != Ask::Remove && ask != Ask::Download && ask != Ask::None; }
+
+// Licence name, link and the one line of a condition, before the download starts. Enter on this dialog is the user's
+// confirmation: the licences Tona offers need no separate acceptance click (installer/core/licence.cpp).
+Lines licence_dialog_lines(const UiState& s) {
+    const ModelCard* c = s.offer.find(s.ask_arg);
+    Lines out;
+    if (!c || c->license_name.empty()) return out;
+    const auto add = [&](const char* label, const std::string& text) {
+        if (text.empty()) return;
+        const Lines w = wrap_lines(text, kDialogInner - 14);
+        for (size_t i = 0; i < w.size(); i++) out.push_back("  " + cell(i ? "" : tr(label), 11) + w[i]);
+    };
+    add("ask_licence", c->license_name);
+    add("ask_licence_text", c->license_url);
+    add("ask_licence_condition", c->license_note);
+    return out;
+}
 
 }  // namespace
 
@@ -105,6 +128,10 @@ Lines dialog_confirm(const UiState& s) {
         for (std::string& l : changelog_lines(s.update.changelog, 8)) body.push_back(std::move(l));
     }
     for (std::string& l : wrap_lines(effect_for(s), kDialogInner - 2)) body.push_back(std::move(l));
+    if (s.ask == Ask::Download) {
+        body.emplace_back("");
+        for (std::string& l : licence_dialog_lines(s)) body.push_back(std::move(l));
+    }
     body.emplace_back("");
     body.push_back(bold("Enter") + " " + tr("k_do") + "   " + bold("Esc") + " " + tr("k_cancel"));
     return box_lines(title_for(s), body, kDialogInner);

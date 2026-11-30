@@ -54,11 +54,15 @@
     }
   },
   "license": {
-    "name": "MIT (declared by the publisher on the model card, in the GGUF metadata and in its GitHub repository; the LICENSE file is missing in the Hugging Face repositories)",
-    "verified": false,
+    "name": "MIT (granted by the rights holder in its official GitHub repository, repeated on the model card and in the GGUF metadata)",
+    "verified": true,
     "commercial_use": "yes",
     "redistribution": "yes",
-    "notes": "Publisher declares MIT in four places (research/2026-11-25-ornith-license.md): card YAML license: mit with a dead license_link, GGUF general.license = mit, and https://github.com/ornith-ai/Ornith-1 with a full MIT LICENSE whose README says both generations (1.0 and 1.5) are MIT licensed. No HF repo of ornith-ai ships a LICENSE file (rechecked 2026-11-25). The publisher names Qwen3.5 and Gemma 4 as base for 1.0 only; config.json shows the Qwen3.5-MoE architecture; those bases are Apache-2.0 and their attribution is not carried by Ornith. verified stays false: the text was read in the code repository, not next to the model files. Recheck before every release whether the file appeared on Hugging Face."
+    "notes": "Publisher declares MIT in four places (research/2026-11-25-ornith-license.md): card YAML license: mit with a dead license_link, GGUF general.license = mit, and https://github.com/ornith-ai/Ornith-1 with a full MIT LICENSE; its README (read 2026-11-29) says: \"Both generations are MIT licensed, globally accessible, and free from regional limitations\" (1.0 and 1.5). No HF repo of ornith-ai ships a LICENSE file (rechecked 2026-11-25). The publisher names Qwen3.5 and Gemma 4 as base for 1.0 only; config.json shows the Qwen3.5-MoE architecture; those bases are Apache-2.0 and their attribution is not carried by Ornith. verified: the text was read from the rights holder's official code repository, which covers these weights (maintainer decision 2026-11-29: where the file lies does not change the grant); the installer stores that text next to the weights.",
+    "text_source": {
+      "url": "https://raw.githubusercontent.com/ornith-ai/Ornith-1/main/LICENSE",
+      "read": "2026-11-29"
+    }
   },
   "architecture": {
     "kind": "hybrid Gated DeltaNet + gated attention MoE",

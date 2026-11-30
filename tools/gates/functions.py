@@ -1,5 +1,7 @@
 """Function gate (lizard): per function at most 80 lines, cyclomatic complexity 15, 6 parameters.
 
+Languages: C++ (also .hip, .cu, .mm, .metal), Python, and Go and JavaScript of tona-app (app/).
+
 Usage: functions.py [FILE...]  (no arguments: all tracked files)
 
 Nesting depth (at most 5) is checked by clang-tidy (readability-function-size, .clang-tidy): lizard's nesting count
@@ -42,9 +44,11 @@ def main() -> int:
     argv = sys.argv[1:]
     cpp, explicit = gate_files(argv, SIZE_SUFFIXES)
     py, _ = gate_files(argv, (".py",))
+    go, _ = gate_files(argv, (".go",))
+    js, _ = gate_files(argv, (".js",))
     if not explicit:
         fail_if_empty(cpp + py, "functions")
-    rows = measure(cpp, "cpp") + measure(py, "python")
+    rows = measure(cpp, "cpp") + measure(py, "python") + measure(go, "go") + measure(js, "javascript")
     problems = []
     for row in rows:
         if bad := violations(row):

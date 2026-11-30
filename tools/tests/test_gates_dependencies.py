@@ -125,3 +125,47 @@ def test_main_reports_an_unlisted_dependency(repo, capsys):
     assert "pytest`" not in err
     write(repo, "docs/contribute/licenses.md", "pytest slopsquat\n")
     assert dependencies.main() == 0
+
+
+GO_TOML = f"""[go]
+version = "1.27.4"
+license = "BSD-3-Clause"
+
+[go.sha256]
+"go1.27.4.linux-amd64.tar.gz" = "{HASH}"
+
+[tools]
+govulncheck = "golang.org/x/vuln/cmd/govulncheck@v1.9.0"
+"""
+
+
+def test_go_toolchain_pins_pass_and_name_go_and_the_tools():
+    names, problems = dependencies.go_toolchain_file("toolchain/go.toml", GO_TOML)
+    assert names == ["go", "golang.org/x/vuln/cmd/govulncheck"]
+    assert problems == []
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "fragment"),
+    [
+        ('version = "1.27.4"', 'version = "latest"', "not a release number"),
+        ('license = "BSD-3-Clause"', 'license = ""', "no `license`"),
+        (f'= "{HASH}"', '= "abc"', "64-digit sha256"),
+        ('"go1.27.4.linux', '"go1.26.0.linux', "not an archive of go1.27.4"),
+        ("@v1.9.0", "@latest", "not pinned to a release"),
+    ],
+)
+def test_go_toolchain_pins_fail(old, new, fragment):
+    _, problems = dependencies.go_toolchain_file("toolchain/go.toml", GO_TOML.replace(old, new))
+    assert any(fragment in p for p in problems)
+
+
+def test_go_modules_need_their_go_sum_hash(tmp_path):
+    mod = "module example.org/app\n\ngo 1.27.0\n\nrequire (\n\tgolang.org/x/net v0.40.0\n"
+    mod += "\texample.com/b v1.2.3 // indirect\n)\n"
+    write(tmp_path, "app/go.sum", "golang.org/x/net v0.40.0 h1:abc=\ngolang.org/x/net v0.40.0/go.mod h1:def=\n")
+    names, problems = dependencies.go_mod_file("app/go.mod", mod, tmp_path)
+    assert names == ["golang.org/x/net", "example.com/b"]
+    assert problems == ["app/go.mod: `example.com/b v1.2.3` has no hash in go.sum"]
+    names, problems = dependencies.go_mod_file("app/go.mod", "module x/app\n\ngo 1.27.0\n", tmp_path)
+    assert names == [] and problems == []

@@ -26,7 +26,8 @@ __constant__ float d_yarn_mscale = 1.0f;
 // Only at start-up, before the first kernel of the process runs: hipMemcpyToSymbol blocks, and a blocking HIP call
 // while k_mega waits on the CPU would hang the GPU (AGENTS.md, GPU safety).
 [[maybe_unused]] void upload_yarn(const rope::YarnTable& t) {
-    if (hipMemcpyToSymbol(HIP_SYMBOL(d_yarn_mul), t.mul, sizeof t.mul) != hipSuccess ||
+    if (t.pairs != rope::YARN_PAIRS) throw std::runtime_error("the YaRN table of the GPU is for 64 rotated dimensions");
+    if (hipMemcpyToSymbol(HIP_SYMBOL(d_yarn_mul), t.mul, rope::YARN_PAIRS * sizeof(double)) != hipSuccess ||
         hipMemcpyToSymbol(HIP_SYMBOL(d_yarn_mscale), &t.mscale, sizeof t.mscale) != hipSuccess)
         throw std::runtime_error("upload of the YaRN table failed");
 }

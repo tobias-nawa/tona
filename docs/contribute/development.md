@@ -59,14 +59,15 @@ server uses port 8662 (8080 clashes with other dev servers); `just run` and `jus
 | start | `just setup [--no-gpu]` | fetch the ROCm toolchain and the gate tools, install the git hooks |
 | start | `just setup-tona` | build, then the guided setup of the checkout |
 | every day | `just build` | build the engine |
-| every day | `just fmt` | clang-format and ruff format on changed files |
+| every day | `just fmt` | clang-format, ruff format and gofmt on changed files |
 | every day | `just lint` | all gates on your changes since `origin/main` |
-| every day | `just test` | everything without GPU and model, what CI runs: unit tests, mini-model token check, pytest, installer tests |
+| every day | `just test` | everything without GPU and model, what CI runs: unit tests, mini-model token check, pytest, installer tests, tona-app tests and cross-compile check |
 | every day | `just test-gpu` | all tests with GPU and model, then the API test (agent round through both APIs) against its own server on a free port |
 | every day | `just ready` | before review: `lint`, `test`, `test-gpu` when GPU and model are here, and the checks `tools/select_checks.py` names |
 | run | `just run [options]` | server from the build in the foreground, 256K context (KV cache then in RAM), free port; options go to `tona-server`; smaller: `just ctx=65536 run` |
 | run | `just tona` | the control centre ([client.md](../use/client.md)); starts the server if none runs |
 | run | `just ask "question" [n]` | one answer without a server |
+| app | `just app`, `just app-run [options]` | build [tona-app](../../app/README.md) with the pinned Go (`scripts/go.sh`); build and start it |
 | measure | `just bench [runs]`, `just bench-pass` | decode measurement, median and range; verify pass without reloading |
 | measure | `just ab ...` | A/B speed comparison ([testing.md](testing.md#speed-comparison-scriptsabpy)) |
 | measure | `just baseline [target]` | measure the yardsticks (llama.cpp HIP, Vulkan) |

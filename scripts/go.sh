@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Runs the pinned Go toolchain of tona-app: `scripts/go.sh ARGS` is `go ARGS`, `scripts/go.sh gofmt ARGS` is gofmt.
+# The archive comes from go.dev/dl, is checked against its SHA-256 in toolchain/go.toml and unpacked into
+# work/go/<version>/ once. A distribution's Go is never used: its version and its settings (Fedora sets
+# GOTOOLCHAIN=local) differ per machine.
+set -euo pipefail
+
+repo=$(cd "$(dirname "$0")/.." && pwd)
+pin="$repo/toolchain/go.toml"
+die() { printf 'go.sh: %s\n' "$*" >&2; exit 1; }
+
+version=$(awk -F'"' '/^version = /{print $2; exit}' "$pin")
+[ -n "$version" ] || die "no version in $pin"
+case "$(uname -s)" in
+Linux) os=linux ;;
+Darwin) os=darwin ;;
+*) die "unsupported system $(uname -s): use Linux or macOS, or install Go $version yourself" ;;
+esac
+case "$(uname -m)" in
+x86_64 | amd64) arch=amd64 ;;
+aarch64 | arm64) arch=arm64 ;;
+*) die "unsupported CPU $(uname -m)" ;;
+esac
+archive="go$version.$os-$arch.tar.gz"
+want=$(awk -F'"' -v f="$archive" '$2 == f {print $4; exit}' "$pin")
+[ -n "$want" ] || die "no sha256 for $archive in $pin"
+
+root="$repo/work/go/$version"
+if [ ! -x "$root/go/bin/go" ]; then
+    mkdir -p "$repo/work/go"
+    # A private directory per call: two hooks that start at once must not unpack into each other
+    tmp=$(mktemp -d "$repo/work/go/.fetch.XXXXXX")
+    trap 'rm -rf "$tmp"' EXIT
+    printf 'go.sh: downloading Go %s (%s)\n' "$version" "$archive" >&2
+    curl -fsSL --proto '=https' --tlsv1.2 -o "$tmp/$archive" "https://go.dev/dl/$archive"
+    if command -v sha256sum >/dev/null; then
+        got=$(sha256sum "$tmp/$archive" | cut -d' ' -f1)
+    else
+        got=$(shasum -a 256 "$tmp/$archive" | cut -d' ' -f1)
+    fi
+    [ "$got" = "$want" ] || die "SHA-256 of $archive is $got, expected $want"
+    mkdir "$tmp/root"
+    tar -xzf "$tmp/$archive" -C "$tmp/root"
+    # Another call may have finished first; its copy is as good as this one
+    [ -e "$root" ] || mv "$tmp/root" "$root"
+    [ -x "$root/go/bin/go" ] || die "$root is incomplete: remove it and run again"
+fi
+
+# GOROOT from a pre-commit Go environment or a distribution would point the pinned binary at foreign sources
+unset GOROOT
+export GOTOOLCHAIN=local
+export PATH="$root/go/bin:$PATH"
+if [ "${1:-}" = gofmt ]; then
+    shift
+    exec "$root/go/bin/gofmt" "$@"
+fi
+exec "$root/go/bin/go" "$@"

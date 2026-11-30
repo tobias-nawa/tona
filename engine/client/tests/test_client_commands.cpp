@@ -264,6 +264,16 @@ void test_config_restart(Rig& r) {
            r.control.calls.size() == 1);  // other keys: no restart
 }
 
+// tona licence: name, link and condition of a known model, from the name or the id; an unknown one is a usage error
+void test_licence_command() {
+    Rig r("cmd-licence");
+    EXPECT(r.run({"licence", "coder-iq1_m"}) == kExitOk && has(r.out.str(), "Licence: Qwen Community License 1.0"));
+    EXPECT(has(r.out.str(), "Text: https://") && has(r.out.str(), "Condition: ") && has(r.out.str(), "not downloaded"));
+    EXPECT(r.run({"license", "Coder"}) == kExitOk && has(r.out.str(), "Qwen Community License 1.0"));
+    EXPECT(r.run({"licence", "nope"}) == kExitUsage && has(r.err.str(), "unknown model 'nope'"));
+    EXPECT(r.run({"licence"}) == kExitUsage);
+}
+
 void test_doctor_and_dispatch() {
     Rig r("cmd-doctor");
     EXPECT(r.run({"doctor"}) == kExitWarnings);
@@ -309,6 +319,7 @@ int main(int argc, char** argv) {
         test_config_keeps_other_lines();
         test_config_agents_and_context();
         test_config_mac_limits();
+        test_licence_command();
         test_doctor_and_dispatch();
         test_doctor_checks_pure();
     });

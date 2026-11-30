@@ -46,3 +46,13 @@ def test_clean_files_pass_and_hip_counts_as_cpp(repo, monkeypatch):
     write(repo, "a.py", "def f(a):\n    return a\n")
     write(repo, "k.hip", "int g(int x) { return x; }\n")
     assert run(monkeypatch, "a.py", "k.hip") == 0
+
+
+@needs_lizard
+def test_go_and_javascript_functions_are_measured(repo, monkeypatch, capsys):
+    write(repo, "a.go", "package a\n\nfunc f(a, b, c, d, e, f, g int) int { return a }\n")
+    write(repo, "b.js", "function g(a, b, c, d, e, f, g) { return a; }\n")
+    assert run(monkeypatch, "a.go", "b.js") == 1
+    err = capsys.readouterr().err
+    assert "a.go:3: f: params 7 > 6" in err
+    assert "b.js:1: g: params 7 > 6" in err

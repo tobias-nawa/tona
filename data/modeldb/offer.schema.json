@@ -137,9 +137,13 @@
           "license": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["text", "verified", "source"],
+            "required": ["text", "verified", "source", "name", "url", "text_url"],
             "properties": {
               "text": {"$ref": "#/$defs/text"},
+              "name": {"type": "string", "minLength": 1, "description": "SPDX id or official name of the licence, shown before the download"},
+              "url": {"type": "string", "pattern": "^https://", "description": "link to the licence text, shown before the download"},
+              "text_url": {"type": "string", "pattern": "^https://", "description": "the licence text as a raw file, the source recorded in the modeldb record (license.text_source); stored next to the model when its repository has no LICENSE file"},
+              "licence_note": {"$ref": "#/$defs/text", "description": "one plain line with the main condition, factual and never more than the licence says; required when the modeldb record says commercial_use is not yes"},
               "verified": {"type": "boolean", "description": "true only when the license text itself was read"},
               "source": {"$ref": "#/$defs/source"}
             }

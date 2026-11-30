@@ -139,7 +139,7 @@ void test_iq4() {
 }
 
 void test_rope_pair() {
-    const rope::YarnTable t = rope::yarn_table(1.0, 1.0, 10000.0);
+    const rope::YarnTable t = rope::yarn_table(1.0, 1.0, 10000.0, 8);
     auto cs = rope::pair_cos_sin(t, 8, 0, 10000.0f, 2);
     EXPECT(cs.c == 1.0 && cs.s == 0.0);
     cs = rope::pair_cos_sin(t, 8, 3, 10000.0f, 0);
