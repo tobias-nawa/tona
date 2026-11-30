@@ -78,8 +78,7 @@ fewer than the experts. Per pass (mean of the two rounds; the two A rounds and t
 | 30K text, 200 tokens | 113 | 7.5 ms | 5.1 ms | 29.0 ms | 31.2 ms | 45.2 ms | 44.5 ms |
 
 The spin does shorten the CPU work of a pass by 2.4 to 5.2 ms (a third), as the VM floor says. The pass time falls by 0 to 0.9 ms only, because the host wait grows by
-2.2 to 5.6 ms, as much as the CPU time falls: the CPU experts run beside the GPU work, which is the limit (the planner puts the misses on the CPU only
-where they hide behind the GPU). A faster CPU call moves time from "cpu" to "wait", not out of the pass. This is why the bounded spin gives +0.2 to +0.4 % and not the
+2.2 to 5.6 ms, as much as the CPU time falls: this fits a CPU phase that runs beside the GPU work, which is then the limit (read from the counters; the overlap itself was not traced). A faster CPU call moves time from "cpu" to "wait", not out of the pass. This is why the bounded spin gives +0.2 to +0.4 % and not the
 2 to 13 % that the floor times the calls suggested.
 
 ## Open questions
