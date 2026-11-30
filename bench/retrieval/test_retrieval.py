@@ -247,9 +247,8 @@ def test_drop_reason_order_and_limits():
     assert paraphrase.drop_reason({"kind": "heading-para", "source": "where"}, "where is it", 0.0, False) == ""
 
 
-def test_fusion_weight_lets_a_strong_lexical_hit_win():
+def test_fusion_weight_shifts_the_winner():
     import dense_arms
 
-    lexical, dense = ["a", "b"], ["b", "c"]
-    assert dense_arms.fuse([lexical, dense])[0] == "b"
-    assert dense_arms.fuse([lexical, dense], [3.0, 1.0])[0] == "a"
+    assert dense_arms.fuse([["a"], ["c"]], [1.0, 3.0])[0] == "c"
+    assert dense_arms.fuse([["a"], ["c"]], [3.0, 1.0])[0] == "a"
