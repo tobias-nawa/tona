@@ -9,9 +9,9 @@ void register_backend() {
     namespace reg = registry;
     reg::add({"cpu",
               probe,
-              {{ArchId::Qwen4Exp, reg::QuantSet(weight_types()), reg::Tier::Experimental},
-               {ArchId::Qwen35Moe, reg::QuantSet(weight_types()), reg::Tier::Experimental},
-               {ArchId::NemotronHMoe, reg::QuantSet(weight_types()), reg::Tier::Experimental}},
+              {{ArchId::Qwen4Exp, reg::QuantSet(weight_types()), reg::Tier::Three},
+               {ArchId::Qwen35Moe, reg::QuantSet(weight_types()), reg::Tier::Three},
+               {ArchId::NemotronHMoe, reg::QuantSet(weight_types()), reg::Tier::Three}},
               create,
               false});
 }
