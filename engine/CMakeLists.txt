@@ -594,7 +594,9 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
         # The prompt in chunks of 16 (and 128), and passes of 5 tokens with rollback
         add_test(NAME gpu_inkling_forward_chunk COMMAND test_gpu_inkling_forward ${TONA_INKLING_MODEL} 33 16)
         add_test(NAME gpu_inkling_forward_verify COMMAND test_gpu_inkling_forward ${TONA_INKLING_MODEL} 60 0 5)
-        set_tests_properties(gpu_inkling_forward gpu_inkling_forward_chunk gpu_inkling_forward_verify
+        # The decode pass without host synchronization (graph), logits only; 130 tokens: past the first replay
+        add_test(NAME gpu_inkling_forward_graph COMMAND test_gpu_inkling_forward ${TONA_INKLING_MODEL} 130 0 0 1)
+        set_tests_properties(gpu_inkling_forward gpu_inkling_forward_chunk gpu_inkling_forward_verify gpu_inkling_forward_graph
                              PROPERTIES LABELS "gpu;model")
         # Chat through tona-server on a free port
         if(TONA_SYS_PYTHON)

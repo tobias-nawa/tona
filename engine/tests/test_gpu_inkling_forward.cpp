@@ -1,15 +1,15 @@
 // gpu::inkling::Forward against the CPU oracle (ref::Inkling2Oracle) on the real Inkling-2-Mini file: the same tokens
 // through both, every named intermediate of every visit (Qcur, Kcur, Vcur, Rcur, attn_out, ffn_inp, ffn_out, l_out,
 // result_norm, the picked experts) and the logits. Needs the GPU and the model.
-// Usage: test_gpu_inkling_forward MODEL.gguf [TOKENS=24] [CHUNK=0] [VERIFY=0] (the prompt repeats beyond its length;
-// CHUNK > 0: the tokens go through prefill in chunks of CHUNK, compared at the end of each chunk, the last token
-// through step; VERIFY > 0: passes of VERIFY tokens with all logits compared, every second pass takes half of its
-// tokens back).
-// Bounds: per named tensor the max abs difference at most 1e-2 times the largest magnitude of the oracle's tensor, over
-// all visits and tokens up to the first token with a different expert (F32 on both sides, the GPU sums in another order
-// and reads the IQ1_S, IQ2_XXS, IQ2_XS experts through F16 activations). Logits over all tokens: top-1 equal at 95 % of
-// the positions or more and mean KL(oracle || GPU) at most 5e-3.
-// Why the tensor bound stops at the first different expert: the first version compared the tensors at every token. The
+// Usage: test_gpu_inkling_forward MODEL.gguf [TOKENS=24] [CHUNK=0] [VERIFY=0] [LOGITS_ONLY=0] (the prompt repeats
+// beyond its length; LOGITS_ONLY=1: no taps, so step() takes the decode path without host synchronization (graph) and
+// only the logits are compared; CHUNK > 0: the tokens go through prefill in chunks of CHUNK, compared at the end of
+// each chunk, the last token through step; VERIFY > 0: passes of VERIFY tokens with all logits compared, every second
+// pass takes half of its tokens back). Bounds: per named tensor the max abs difference at most 1e-2 times the largest
+// magnitude of the oracle's tensor, over all visits and tokens up to the first token with a different expert (F32 on
+// both sides, the GPU sums in another order and reads the IQ1_S, IQ2_XXS, IQ2_XS experts through F16 activations).
+// Logits over all tokens: top-1 equal at 95 % of the positions or more and mean KL(oracle || GPU) at most 5e-3. Why the
+// tensor bound stops at the first different expert: the first version compared the tensors at every token. The
 // 1100-token decode run (the prompt repeated, window and global cache past 1024) showed that this cannot hold. Up to
 // token 99 the logits agree (KL 0.00000; 24 tokens: no different expert at 1152 visits), from token 100 on the KL is
 // nonzero and experts differ. Unchecked: the cause is probably router near-ties that flip (scores within float noise),
@@ -202,7 +202,7 @@ void run_verify(tona::ref::Inkling2Oracle& oracle, tona::gpu::inkling::Forward& 
 
 struct Args {
     const char* model;
-    int tokens = 24, chunk = 0, verify = 0;
+    int tokens = 24, chunk = 0, verify = 0, logits_only = 0;
 };
 
 int report_verify(const Args& a, const Totals& t) {
@@ -245,12 +245,13 @@ int run_test(const Args& a) {
         return report_verify(a, t);
     }
     Rig rig{oracle, gpu, {}, {}, {}};
-    gpu.set_tap([&](const char* name, uint32_t slot, const Vec& v) {
-        if (std::string(name) == "experts")
-            rig.picked.push_back(v);
-        else
-            rig.taps[std::string(name) + "-" + std::to_string(slot)] = v;
-    });
+    if (!a.logits_only)
+        gpu.set_tap([&](const char* name, uint32_t slot, const Vec& v) {
+            if (std::string(name) == "experts")
+                rig.picked.push_back(v);
+            else
+                rig.taps[std::string(name) + "-" + std::to_string(slot)] = v;
+        });
     size_t pending = 0;
     for (size_t s = 0; s < ids.size(); s++) rig.token(ids, s, a.chunk, pending);
     return report_compare(rig.tot);
@@ -262,11 +263,14 @@ int int_arg(const char* text) { return static_cast<int>(std::strtol(text, nullpt
 
 int main(int argc, char** argv) {
     if (argc < 2)
-        return std::fprintf(stderr, "Usage: test_gpu_inkling_forward MODEL.gguf [TOKENS] [CHUNK] [VERIFY]\n"), 2;
+        return std::fprintf(stderr,
+                            "Usage: test_gpu_inkling_forward MODEL.gguf [TOKENS] [CHUNK] [VERIFY] [LOGITS_ONLY]\n"),
+               2;
     Args a{argv[1]};
     if (argc > 2) a.tokens = int_arg(argv[2]);
     if (argc > 3) a.chunk = int_arg(argv[3]);
     if (argc > 4) a.verify = int_arg(argv[4]);
+    if (argc > 5) a.logits_only = int_arg(argv[5]);
     try {
         return run_test(a);
     } catch (const std::exception& e) {
