@@ -17,6 +17,8 @@
 
 #include "client/tests/client_testkit.h"
 #include "core/catalog.h"
+#include "core/hw.h"
+#include "core/module.h"
 #include "core/release_steps.h"
 #include "third_party/httplib.h"
 #include "update/fsutil.h"
@@ -256,11 +258,9 @@ void test_version_and_nothing_installed() {
     const Result v = rig.run("--version");
     EXPECT(v.code == 0);
     EXPECT(v.out.starts_with("tona 0.0.1 ") && has(v.out, std::string(tona::update::kPlatform)));
-#ifdef __APPLE__
-    const std::string backend = "metal";  // the name of the backend module
-#else
-    const std::string backend = "hip-gfx1200";
-#endif
+    // the backend module the setup picks for this machine's GPU: a machine without a supported one says so
+    const tona::install::Module* module = tona::install::find_module(tona::install::detect("."));
+    const std::string backend = module ? module->name() : "no supported GPU";
     EXPECT(v.out == "tona 0.0.1 " + std::string(tona::update::kPlatform) + " " + backend + "\n");
     // A tona that is not in an installation and finds none: no centre without a terminal, a pointer to setup
     Rig empty("main-empty");
