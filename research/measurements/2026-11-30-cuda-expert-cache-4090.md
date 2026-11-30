@@ -101,3 +101,33 @@ Plan: how much can a perfect predictor add? Method: one recording run (Coder MTP
 | oracle, 6 copies | 191.4 (189.5 to 193.5) | +9.8 % | +8.5 % |
 
 Verdict: the ceiling is above the 3 % threshold: a perfect predictor adds 9 % on top of today's prefetch in this block, and more than 3 copies do not help (the real misses are 2.8 per layer pass). The gain of today's prefetch is smaller in this mode (+1.2 % against +5.2 % without `TONA_DETERMINISTIC`), so the absolute ceiling in the normal mode is not measured (the routes do not repeat there). Next step: research of learned per-layer predictors and sizing. The oracle code is a diagnostic patch and is not committed.
+
+## Coder: low-rank correction of the stale gate (offline fit, no engine code built)
+
+Plan: the lookahead applies the router of layer l + 1 to the input x_l of layer l (stale gate). Question: does a per-layer low-rank residual on top of it, fitted offline, lift the prefetch by 10 points of avoided misses at equal copies (build threshold)? Data: Coder MTP server, `TONA_CUDA_PREFETCH=0` with a diagnostic dump (not committed): per layer pass x_l (hidden size 2560), the true router logits of layer l and the stale-gate logits of layer l + 1, fp16. 130 requests, 50 % prose continuation and 50 % code explanation from the repository, 200 tokens each at temperature 0.7: 9189 passes, 30682 tokens, 8.9 GB. The first 80 % of the passes are the training data (24 493 tokens), the last 20 % (1838 passes) are held out. Fit per layer: ridge regression of (true logits of l + 1 minus stale logits) on x_l, then the rank-r projection of the fitted values (reduced-rank regression); rank 64 has 0.33 M parameters per layer (0.7 MB in fp16).
+
+Recall of the true top-10 experts of the next layer (union over the tokens of a pass) by the top 8 / top 16 candidates per token, held out, 8 layers (0, 6 ... 42):
+
+| Candidates | top 8 | top 16 |
+|---|---|---|
+| stale gate (built) | 62.6 % | 83.2 % |
+| plus rank 16 | 72.8 % | 93.7 % |
+| plus rank 64 | 74.9 % | 95.4 % |
+| plus full ridge (rank 256) | 75.5 % | 95.9 % |
+
+The stale gate value agrees with the live statistic (63.1 %). Misses, by replay of the held-out passes through a per-layer LRU of 162 slots (as the engine) with the prefetch of the engine (candidates rank by rank over the tokens, the first N not resident, victims outside the top 24 of the prediction), 46 layers, all fitted at rank 64, the first 300 passes are warm-up:
+
+| Prefetch | misses (against none) | copies | copies used |
+|---|---|---|---|
+| none | 110 403 | 0 | |
+| stale gate, 3 copies (built) | 69 705 (-36.9 %) | 64 304 | 64 % |
+| learned, 3 copies | 60 403 (-45.3 %) | 56 949 | 85 % |
+| oracle, 3 copies | 35 067 (-68.2 %) | 75 137 | 100 % |
+| stale, 4 | 66 184 (-40.1 %) | 69 952 | 64 % |
+| learned, 4 | 55 834 (-49.4 %) | 62 330 | 85 % |
+| stale, 6 | 62 793 (-43.1 %) | 75 579 | 64 % |
+| learned, 6 | 51 303 (-53.5 %) | 67 714 | 85 % |
+
+The replay of the built prefetch avoids 36.9 % of the misses; the live share was 37.6 % (the same quantity, measured in the engine), so the replay is a fair model. At equal copies the correction avoids 8.4 more points of misses (3 copies), 9.3 (4) and 10.4 (6), and makes 11 % fewer copies (85 % are used). The learned predictor at 3 copies closes 27 % of the distance between the built prefetch and the oracle (31.3 points). With the +9.1 % ceiling of the oracle (same section above, deterministic block) that is about +2.5 % at 3 copies and about +3.5 % at 4 (estimate by proportion, not measured). Cost of the correction at inference: one matrix product of 2560 x 64 and 64 x 256 per token and layer, about 0.7 MB read per layer (about 1 us); no training in the engine, the matrices are fitted from the traces of the model.
+
+Verdict: below the +10 points at 3 copies (8.4), at the threshold at 4 to 6 copies, and every copy is used more often. Build decision: open (coordinator). Limits: one model, one corpus mix (the held-out passes are from the same mix, the generated text at temperature 0.7), the model is MTP-served, so passes carry 1 to 6 tokens; the fit is per model, so a shipped correction needs a fitted file per model.
