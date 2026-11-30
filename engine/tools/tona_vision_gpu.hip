@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <iterator>
@@ -51,7 +52,7 @@ int main(int argc, char** argv) {
             if (std::strcmp(argv[i], "--stream") == 0)
                 stream = true;
             else
-                b.max_tokens = std::atoi(argv[i]);
+                b.max_tokens = int(std::strtol(argv[i], nullptr, 10));
         }
         const Plan plan = plan_image(img.w, img.h, tower.dims(), b);
         const Image small = resize_bicubic(img, plan.px_w, plan.px_h);

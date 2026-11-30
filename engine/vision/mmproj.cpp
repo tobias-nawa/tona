@@ -59,7 +59,7 @@ void Mmproj::read_dims() {
         if (!(s > 0)) throw std::runtime_error("mmproj: image_std must be positive");
 }
 
-const TensorInfo* Mmproj::need(const std::string& name, std::vector<uint64_t> dims) const {
+const TensorInfo* Mmproj::need(const std::string& name, const std::vector<uint64_t>& dims) const {
     const TensorInfo* t = gguf_->find(name);
     if (!t) throw std::runtime_error("mmproj: tensor " + name + " is missing");
     if (t->dims != dims) throw std::runtime_error("mmproj: tensor " + name + " has an unexpected shape");

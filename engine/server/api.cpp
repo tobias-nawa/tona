@@ -20,7 +20,7 @@ std::string text_of(const json& c, ImageSink* sink) {
             // As the Qwen chat template: an image directly joins its neighbours, text parts are separated by a line
             // break
             const bool glue = sink && (is_image || after_image);
-            if (!s.empty() && !glue) s += "\n";
+            if (!s.empty() && !glue) s += '\n';
             s += is_image ? (sink ? add_image(*sink, b) : std::string("[image omitted]")) : b.value("text", "");
             after_image = is_image && sink;
         }
@@ -78,7 +78,7 @@ bool read_mark(const std::string& text, size_t i, size_t n_images, size_t& idx, 
 std::vector<ChatPiece> split_image_marks(std::vector<ChatPiece> in, size_t n_images) {
     std::vector<ChatPiece> out;
     for (ChatPiece& p : in) {
-        if (!p.content || p.text.find('\x1f') == std::string::npos) {
+        if (!p.content || !p.text.contains('\x1f')) {
             out.push_back(std::move(p));
             continue;
         }

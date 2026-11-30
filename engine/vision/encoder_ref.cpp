@@ -237,7 +237,7 @@ std::vector<float> embed_patches(const Mmproj& tower, const Image& resized, cons
                     for (int kx = 0; kx < P; kx++)
                         acc += w[((size_t(e) * 3 + c) * P + ky) * P + kx] *
                                img[c * plane + size_t(order[size_t(p)].y * P + ky) * resized.w +
-                                   order[size_t(p)].x * P + kx];
+                                   size_t(order[size_t(p)].x * P + kx)];
             out[size_t(p) * E + e] = acc + bias[size_t(e)] + pos[size_t(p) * E + e];
         }
     return out;

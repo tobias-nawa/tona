@@ -46,7 +46,7 @@ public:
 private:
     void read_dims();
     void bind();
-    const TensorInfo* need(const std::string& name, std::vector<uint64_t> dims) const;
+    const TensorInfo* need(const std::string& name, const std::vector<uint64_t>& dims) const;
 
     std::unique_ptr<Gguf> gguf_;
     std::string projector_;

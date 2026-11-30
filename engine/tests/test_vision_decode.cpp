@@ -55,7 +55,7 @@ void test_data_uri() {
         data_uri_bytes("HTTPS://example.invalid/a.png", 100);
         EXPECT(false);
     } catch (const std::invalid_argument& e) {
-        EXPECT(std::string(e.what()).find("not fetched") != std::string::npos);
+        EXPECT(std::string(e.what()).contains("not fetched"));
     }
 }
 
@@ -92,7 +92,7 @@ void test_refusals() {
         decode_image(webp, sizeof webp);
         EXPECT(false);
     } catch (const std::invalid_argument& e) {
-        EXPECT(std::string(e.what()).find("WebP") != std::string::npos);
+        EXPECT(std::string(e.what()).contains("WebP"));
     }
     DecodeLimits tight;
     tight.max_pixels = 5;

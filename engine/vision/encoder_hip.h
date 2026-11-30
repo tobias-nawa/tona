@@ -19,7 +19,7 @@ enum class TowerPlacement {
 class HipEncoder final : public ImageEncoder {
 public:
     explicit HipEncoder(const Mmproj& tower, TowerPlacement where = TowerPlacement::Resident);
-    ~HipEncoder();
+    ~HipEncoder() override;
     HipEncoder(const HipEncoder&) = delete;
     HipEncoder& operator=(const HipEncoder&) = delete;
 

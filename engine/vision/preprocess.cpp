@@ -39,8 +39,8 @@ Taps make_taps(int in, int out) {
     std::vector<double> w(size_t(t.ksize));
     for (int xx = 0; xx < out; xx++) {
         const double center = (xx + 0.5) * scale;
-        const int xmin = std::max(0, int(center - support + 0.5));
-        const int cnt = std::min(int(center + support + 0.5), in) - xmin;
+        const int xmin = std::max(0, int(std::lround(center - support)));
+        const int cnt = std::min(int(std::lround(center + support)), in) - xmin;
         double sum = 0;
         for (int x = 0; x < cnt; x++) sum += (w[size_t(x)] = bicubic((x + xmin - center + 0.5) / filterscale));
         t.bounds[size_t(xx) * 2] = xmin, t.bounds[size_t(xx) * 2 + 1] = cnt;

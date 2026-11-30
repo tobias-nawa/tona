@@ -3,6 +3,7 @@
 // then RGB8) so another encoder gets exactly the same pixels, and prints the plan and the time.
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <iterator>
 
@@ -20,7 +21,7 @@ int main(int argc, char** argv) {
         const std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
         const Image img = decode_image(bytes.data(), bytes.size());
         Budget b;
-        if (argc > 4) b.max_tokens = std::atoi(argv[4]);
+        if (argc > 4) b.max_tokens = int(std::strtol(argv[4], nullptr, 10));
         const Plan plan = plan_image(img.w, img.h, tower.dims(), b);
         const Image small = resize_bicubic(img, plan.px_w, plan.px_h);
         const auto t0 = std::chrono::steady_clock::now();

@@ -34,12 +34,11 @@ void test_refusals(const fs::path& dir) {
     TinyTower t;
     t.projector = "pixtral";
     tona::test::write_tiny_mmproj(dir / "proj.gguf", t);
-    EXPECT(error_of([&] { tona::vision::Mmproj((dir / "proj.gguf").string()); }).find("pixtral") != std::string::npos);
+    EXPECT(error_of([&] { tona::vision::Mmproj((dir / "proj.gguf").string()); }).contains("pixtral"));
     t = {};
     t.drop_tensor = true;
     tona::test::write_tiny_mmproj(dir / "missing.gguf", t);
-    EXPECT(error_of([&] { tona::vision::Mmproj((dir / "missing.gguf").string()); }).find("v.post_ln.bias") !=
-           std::string::npos);
+    EXPECT(error_of([&] { tona::vision::Mmproj((dir / "missing.gguf").string()); }).contains("v.post_ln.bias"));
     t = {};
     t.heads = 3;  // head size 8/3: not a whole number
     tona::test::write_tiny_mmproj(dir / "heads.gguf", t);

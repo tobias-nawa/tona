@@ -19,7 +19,9 @@
 #pragma GCC diagnostic ignored "-Wunused-function"
 #pragma GCC diagnostic ignored "-Wcast-qual"
 #pragma GCC diagnostic ignored "-Wimplicit-fallthrough"
+#ifndef __clang__
 #pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
 #pragma GCC diagnostic ignored "-Wsign-compare"
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"
@@ -85,7 +87,7 @@ std::vector<uint8_t> data_uri_bytes(std::string_view url, size_t max_bytes) {
     if (!starts_with_ci(url, "data:"))
         throw std::invalid_argument("image_url must be a base64 data URI (data:image/png;base64,...)");
     const size_t comma = url.find(',');
-    if (comma == std::string_view::npos || url.substr(0, comma).find(";base64") == std::string_view::npos)
+    if (comma == std::string_view::npos || !url.substr(0, comma).contains(";base64"))
         throw std::invalid_argument("image data URI must be base64 encoded (data:image/png;base64,...)");
     const std::string_view body = url.substr(comma + 1);
     if (body.size() / 4 * 3 > max_bytes + 3) throw std::invalid_argument("image is larger than the limit");

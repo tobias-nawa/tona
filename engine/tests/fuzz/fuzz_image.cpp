@@ -3,6 +3,7 @@
 // exceptions are findings. Build and run: scripts/fuzz.sh
 #include <cstdint>
 #include <exception>
+#include <stdexcept>
 #include <string>
 
 #include "vision/image_decode.h"
