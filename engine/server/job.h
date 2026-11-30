@@ -38,7 +38,10 @@ struct Job {
     // before subagent before warm
     std::string project, session, agent, role = "main";
     bool warm = false;  // warm-up: computes the prompt and stores checkpoints, generates nothing
-    int prio() const { return warm ? 3 : role == "auxiliary" ? 0 : role == "subagent" ? 2 : 1; }
+    // Work the engine gives itself in idle time (section summaries, context/): below every request, runs only while
+    // nothing else runs and gives way at once
+    bool idle = false;
+    int prio() const { return idle ? 4 : warm ? 3 : role == "auxiliary" ? 0 : role == "subagent" ? 2 : 1; }
     // Warm-up result: prompt tokens the stored state covers now (all of them unless a real request interrupted it)
     size_t warm_done = 0;
     // For /status while the job runs: 0 waiting, 1 prefill, 2 decode, 3 parked; output count and start of the phase

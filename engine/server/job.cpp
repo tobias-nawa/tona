@@ -37,7 +37,7 @@ std::string project_from_system(const std::string& sys) {
 
 std::deque<std::shared_ptr<Job>>::iterator next_job(std::deque<std::shared_ptr<Job>>& q, bool busy) {
     auto it = std::min_element(q.begin(), q.end(), [](const auto& a, const auto& b) { return a->prio() < b->prio(); });
-    return it != q.end() && (*it)->warm && busy ? q.end() : it;
+    return it != q.end() && ((*it)->warm || (*it)->idle) && busy ? q.end() : it;
 }
 
 void tag_origin(Job& j, const httplib::Request& req, const json& body) {

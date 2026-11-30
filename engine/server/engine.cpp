@@ -47,9 +47,15 @@ Engine::~Engine() {
 }
 
 void Engine::submit(std::shared_ptr<Job> j) {
-    if (hold_) hold_->arrival(j->warm);  // before the job is queued: the hold has stopped when the engine takes it
+    if (hold_)
+        hold_->arrival(j->warm || j->idle);  // before the job is queued: the hold has stopped when the engine takes it
     {
         std::lock_guard lk(mu_);
+        // Idle work gives way at once: its decode ends at the next token (a prefill in progress ends first; it is
+        // short, see context/ summary budget)
+        if (!j->idle)
+            for (const auto& c : cur_)
+                if (c->idle) c->cancel = true;
         q_.push_back(std::move(j));
     }
     cv_.notify_all();
@@ -79,7 +85,7 @@ void Engine::prune_cancelled_parked() {
 }
 
 int Engine::pick_preempt_victim(const Job& incoming) const {
-    if (!auto_preempt_ || incoming.warm || act_.empty()) return -1;
+    if (!auto_preempt_ || incoming.warm || incoming.idle || act_.empty()) return -1;
     int best = -1;
     for (size_t i = 0; i < act_.size(); i++) {
         const bool worse =
@@ -294,11 +300,19 @@ void Engine::step(const std::vector<Stream*>& live) {
     std::erase_if(act_, [](const auto& a) { return !a->job; });
 }
 
+int64_t Engine::idle_ms() const {
+    std::lock_guard lk(mu_);
+    const auto fg = [](const auto& j) { return !j->idle; };
+    if (std::any_of(q_.begin(), q_.end(), fg) || std::any_of(cur_.begin(), cur_.end(), fg)) return -1;
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - fg_end_).count();
+}
+
 void Engine::close(Job& j) {
     j.live_state = 0;
     {
         std::lock_guard lk(mu_);
         std::erase_if(cur_, [&](const auto& p) { return p.get() == &j; });
+        if (!j.idle && !j.warm) fg_end_ = std::chrono::steady_clock::now();
         if (hold_ && cur_.empty() && q_.empty()) hold_->idle();
     }
     {
@@ -325,7 +339,7 @@ void Engine::install_yield(const Job& j, int best_prio) {
 bool Engine::interrupted(const Job& j) {
     if (j.cancel) return true;
     std::lock_guard lk(mu_);
-    return std::any_of(q_.begin(), q_.end(), [](const auto& q) { return !q->warm; });
+    return std::any_of(q_.begin(), q_.end(), [](const auto& q) { return !q->warm && !q->idle; });
 }
 
 // Pick a slot and compute the prompt; on an error once more from scratch, then report it. false: the job is closed.
