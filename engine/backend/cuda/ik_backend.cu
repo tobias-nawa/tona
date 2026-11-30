@@ -17,7 +17,7 @@ namespace tona::cuda {
 
 namespace {
 
-constexpr size_t kWorkspace = 384ull << 20;  // scratch vectors, quantized inputs, the graph, the CUDA context
+constexpr size_t kWorkspace = 640ull << 20;  // scratch vectors, quantized inputs, the graph, the CUDA context
 
 // Bytes of the state outside the global caches (see ik_state.cu) and of one position of them
 size_t ik_state_bytes(const Inkling2Hparams& h) {
@@ -25,7 +25,7 @@ size_t ik_state_bytes(const Inkling2Hparams& h) {
     size_t n = 0;
     for (const Inkling2Visit& v : h.schedule()) {
         n += hist * (2 * kv + 2 * h.d) * 4;
-        if (h.is_local(v.layer)) n += (size_t)(h.window + 8) * kv * 2 * 2;
+        if (h.is_local(v.layer)) n += (size_t)(h.window + kIkMaxPass) * kv * 2 * 2;
     }
     return n;
 }
@@ -114,8 +114,9 @@ public:
         if (n <= 0) return;
         if (pos() + n > max_ctx_) throw std::runtime_error("CUDA inkling2_loop: context length exceeded");
         if (nll) nll->assign((size_t)n - 1, 0.0f);
-        for (int i = 0; i < n; i += kChunk) {
-            const int c = std::min(kChunk, n - i);
+        const int chunk = nll ? 128 : kChunk;  // the logits of every token of a chunk are 800 KB each
+        for (int i = 0; i < n; i += chunk) {
+            const int c = std::min(chunk, n - i);
             padded_.resize((size_t)c * h_.vocab);
             fw_->forward(tokens + i, c, nll ? c : 0, padded_.data());
             for (int t = 0; nll && t < c && i + t + 1 < n; ++t)
@@ -216,7 +217,7 @@ private:
     std::unique_ptr<IkForward> fw_;
     std::vector<float> logits_;
     std::vector<float> padded_;
-    static constexpr int kChunk = 8;  // tokens per prefill pass: the widest pass of IkForward
+    static constexpr int kChunk = kIkMaxPass;  // tokens per prefill pass
     std::vector<int32_t> tokens_, pending_, snap_tokens_;
     bool has_saved_ = false;
     backend::Info info_;

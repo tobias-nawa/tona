@@ -53,7 +53,14 @@ compute peaks.
 ## Inkling-2-Mini
 
 `inkling2_loop` runs resident (all weights in VRAM, 11.4 GB for the IQ3_S file; the context is what the card leaves,
-about 40K tokens on 16 GB). One sequence, no drafter; a token is one replayed CUDA graph. Test switches (not for
+about 40K tokens on 16 GB). One sequence, no drafter; a token is one replayed CUDA graph. Passes of 2 to 8 tokens
+(verification) run the same kernels with a token axis and are bit-identical to single steps. Wider passes (prefill,
+chunks of 512 tokens, one replayed graph per chunk) take another path: the dense matrices and the experts run as
+F16 tensor-core GEMMs (`kernels/ik_gemm.h`; weights decoded with the matvec decoders, activations F16, sums F32, experts
+grouped so that each is read once per chunk), the controllers, the convolutions and the attention have tiled variants.
+The activations of a wide pass are F16 instead of int8 per 32 values, so its numbers differ from the narrow passes in
+the rounding of the activations; the check is the prefill-against-decode and against-oracle NLL of `tona-check
+--prefill`. Test switches (not for
 production): `TONA_IK_PROF=1` prints GPU time per part of a visit, `=2` per kind of kernel (events; the table is
 written when the program ends); `TONA_IK_GRAPH_OFF=1` runs the kernels one by one instead of the graph.
 `tona-ik-dump` (`engine/backend/cuda/tools/`) writes logits and per-visit traces for `tools/logits_compare.py` and

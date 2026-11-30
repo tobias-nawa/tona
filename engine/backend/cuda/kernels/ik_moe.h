@@ -102,6 +102,7 @@ struct IkSituArgs {
     int ff;              // a multiple of 32
     int64_t n_work;
     float beta, lb;
+    __half* xh = nullptr;  // when set: the result as F16 [n_work][ff] instead of int8 and scales
 };
 
 // SITU of the fused gate+up output and the int8 quantization of the result per 32 values, one warp per group
@@ -113,7 +114,11 @@ static __global__ void k_ik_situ_quant(IkSituArgs a) {
     const int j = (int)(i % a.ff);
     const float g = a.gu[w * 2 * a.ff + j], u = a.gu[w * 2 * a.ff + a.ff + j];
     const float s = a.beta * tanhf(g / a.beta) * (1.0f / (1.0f + expf(-g)));
-    ik_quant_warp(s * (a.lb > 0.0f ? a.lb * tanhf(u / a.lb) : u), a.xq + group * 32, a.meta + group);
+    const float r = s * (a.lb > 0.0f ? a.lb * tanhf(u / a.lb) : u);
+    if (a.xh)
+        a.xh[i] = __float2half(r);
+    else
+        ik_quant_warp(r, a.xq + group * 32, a.meta + group);
 }
 
 // out[t][j] = sum over the n_used experts, in routing order, of weight * y[t * n_used + i][j]

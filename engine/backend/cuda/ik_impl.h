@@ -20,11 +20,14 @@ namespace tona::cuda {
 
 // An int8 copy of a vector the matvecs read (per 32 values with a scale)
 struct IkQuantX {
-    DevBuf xq, meta;
+    DevBuf xq, meta, xh;     // xh: the F16 copy the GEMMs of the wide passes read
     void ensure(size_t n) {  // room for n values
         if (xq.bytes() >= n) return;
         xq.alloc(n);
         meta.alloc(n / 32 * sizeof(kern::Q8Meta));
+    }
+    void ensure_half(size_t n) {
+        if (xh.bytes() < n * 2) xh.alloc(n * 2);
     }
 };
 
@@ -35,7 +38,7 @@ struct IkSlot {
 };
 
 constexpr int kSideK = 0, kSideV = 1, kSideG = 2;
-constexpr int kMaxPass = 8;  // tokens of one pass; the buffers are sized for it by warm_up()
+constexpr int kMaxPass = kIkMaxPass;  // the buffers are sized for it by warm_up()
 
 struct IkForward::Impl {
     Impl(const Inkling2LoopModel& model, int64_t max_ctx);
@@ -49,7 +52,9 @@ struct IkForward::Impl {
     float* sc(const char* name, size_t n);
 
     // Building blocks on the device
-    void quantize(IkQuantX& q, const float* x, int k, int n_vecs);
+    void quantize(IkQuantX& q, const float* x, int k, int n_vecs);  // int8 (narrow passes) or F16 (wide)
+    void quantize_q8(IkQuantX& q, const float* x, int k, int n_vecs);
+    void to_half(IkQuantX& q, const float* x, size_t n);
     // y = w x for vector `vec` of the inputs quantized in q (x is the same vector in floats)
     void mv(const TensorInfo& w, IkQuantX& q, int vec, const float* x, float* y);
     // norms: when set, one weight tensor (or null) per query for an RMS norm fused into the mix
@@ -67,7 +72,14 @@ struct IkForward::Impl {
     std::vector<float> step(int32_t token, ref::Trace* tr);
     void run(const int32_t* tokens, int n, int n_log, float* out, ref::Trace* tr);
     void warm_up();
-    void launch_pass(bool graphable);
+    struct TokSpan {
+        int first, n;  // tokens of the pass
+    };
+    void mv_chunk(const TensorInfo& w, IkQuantX& q, int vec, const float* x, float* y, TokSpan span);
+    void gemm_dense(const TensorInfo& w, IkQuantX& q, int vec, float* y);
+    void group_experts(const int* ids, int n_pairs);
+    void launch_experts(uint32_t type, const kern::MatvecArgs& a, const __half* xh);
+    void launch_pass(cudaGraphExec_t* exec);
     void fetch_logits(int n_log, float* out);
     void upload_inputs(const int32_t* tokens, int n);
     // State (ik_state.cu)
@@ -75,7 +87,7 @@ struct IkForward::Impl {
     std::vector<DevBuf*> hist_bufs();
     std::vector<IkSlot*> global_slots();
     void forward_body();  // the visits and the head up to the logits on the device
-    void capture_graph();
+    void capture_graph(cudaGraphExec_t& exec);
 
     // One visit
     void run_visit(const Inkling2Visit& v);
@@ -107,9 +119,11 @@ struct IkForward::Impl {
     cudaEvent_t ev_fork = nullptr, ev_join[3] = {};
     void fork();       // the side streams start after the work queued on st so far
     void join(int k);  // st waits for the work queued on side stream k
-    cudaGraphExec_t graph = nullptr;
+    cudaGraphExec_t graph = nullptr, graph_wide = nullptr;
     bool use_graph = true, warmed = false;
+    bool wide_pass = false;  // the pass in flight has more than 8 tokens: GEMMs on F16 activations
     DevBuf pos_dev, saved, hist_mark;
+    DevBuf dense_task, gpairs, gtasks, gcount;  // the GEMM work lists (ik_prefill.cu)
     IkProf prof;
     IkQuantX qx_in, qx_o, qx_y, qx_act, qx_head;
 };

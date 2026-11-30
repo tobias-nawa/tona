@@ -15,6 +15,7 @@
 namespace tona::cuda {
 
 constexpr int kIkSplits = 64;
+constexpr int kIkBiasMax = 1024;  // distances with a shared-memory bias table (the model's extent)
 
 struct IkClipArgs {
     float *q, *k, *v, *r;            // [n_tok][n_head x hd], [n_tok][n_head_kv x hd] (k, v), [n_tok][n_head x rel]
@@ -105,6 +106,7 @@ struct IkAttnArgs {
     const float* gate = nullptr;
     int8_t* xq = nullptr;
     kern::Q8Meta* meta = nullptr;
+    int n_split = kIkSplits;  // key splits per head; the passes of up to 8 tokens keep kIkSplits (bit-identity)
 };
 
 __device__ inline float ik_bias(const IkAttnArgs& a, const float* r, int64_t dist) {
@@ -128,6 +130,7 @@ struct IkQuery {
     float4 q;  // this lane's 4 dims
     int64_t last;
     int kvh;
+    const float* bias;  // bias of the distances this block needs (shared memory, indexed by distance), or null
 };
 
 __device__ inline void ik_warp_key(const IkAttnArgs& a, const IkQuery& qy, int64_t pos, IkWarpAcc& w) {
@@ -138,7 +141,10 @@ __device__ inline void ik_warp_key(const IkAttnArgs& a, const IkQuery& qy, int64
     const float2 k23 = __half22float2(*reinterpret_cast<const __half2*>(&kr.y));
     float dot = qy.q.x * k01.x + qy.q.y * k01.y + qy.q.z * k23.x + qy.q.w * k23.y;
     for (int o = 16; o > 0; o >>= 1) dot += __shfl_xor_sync(0xffffffffu, dot, o);
-    const float lg = dot * (1.0f / sqrtf((float)a.head_dim)) + (ik_bias(a, qy.r, qy.last - pos) - qy.sink);
+    const float lg =
+        dot * (1.0f / sqrtf((float)a.head_dim)) +
+        ((qy.bias ? (qy.last - pos >= a.extent ? 0.0f : qy.bias[qy.last - pos]) : ik_bias(a, qy.r, qy.last - pos)) -
+         qy.sink);
     const float mn = fmaxf(w.m, lg);
     const float al = expf(w.m - mn), p = expf(lg - mn);
     const uint2 vr = *reinterpret_cast<const uint2*>(a.vc + base);
@@ -152,6 +158,27 @@ __device__ inline void ik_warp_key(const IkAttnArgs& a, const IkQuery& qy, int64
     w.m = mn;
 }
 
+// The bias of the distances of the keys [lo, hi) of the query at position last, once per block instead of once per key
+// and lane (the same products in the same order as ik_bias)
+__device__ inline void ik_fill_bias(const IkAttnArgs& a, const float* rsh, float* bsm, int64_t last, int64_t lo,
+                                    int64_t hi) {
+    if (hi <= lo) return;
+    for (int64_t d = last - hi + 1 + threadIdx.x; d <= last - lo && d < a.extent; d += blockDim.x)
+        bsm[d] = ik_bias(a, rsh, d);
+}
+
+// The four warps' online softmax states into one, in warp order: m and s per warp, o [warp][dim]
+__device__ inline void ik_merge_warps(const float* sm, const float* ss, float (*so)[128], int d, float& S, float& O,
+                                      float& M) {
+    M = fmaxf(fmaxf(sm[0], sm[1]), fmaxf(sm[2], sm[3]));
+    S = 0.0f, O = 0.0f;
+    for (int wi = 0; wi < 4; ++wi) {
+        const float e = sm[wi] == -INFINITY ? 0.0f : expf(sm[wi] - M);
+        S += ss[wi] * e;
+        O += so[wi][d] * e;
+    }
+}
+
 // grid (kIkSplits, n_head, n_tok), 128 threads: 4 warps take the keys of the split in turn, then merge in warp order
 static __global__ void k_ik_attn_part(IkAttnArgs a) {
     __shared__ float sm[4], ss[4], so[4][128];
@@ -159,27 +186,29 @@ static __global__ void k_ik_attn_part(IkAttnArgs a) {
     const int sp = blockIdx.x, h = blockIdx.y, t = blockIdx.z, warp = threadIdx.x >> 5, lane = threadIdx.x & 31;
     const int64_t last = (a.pos_dev ? *a.pos_dev : a.pos0) + t;
     const int64_t first = a.window ? (last - a.window + 1 > 0 ? last - a.window + 1 : 0) : 0;
-    const int64_t n = last - first + 1, chunk = (n + kIkSplits - 1) / kIkSplits;
+    const int64_t n = last - first + 1, chunk = (n + a.n_split - 1) / a.n_split;
     const int64_t lo = first + sp * chunk, hi = lo + chunk < last + 1 ? lo + chunk : last + 1;
     if (threadIdx.x < a.rel) rsh[threadIdx.x] = a.r[((int64_t)t * a.n_head + h) * a.rel + threadIdx.x];
     __syncthreads();
-    const IkQuery qy{rsh, a.sink[(int64_t)t * a.n_head + h],
-                     *reinterpret_cast<const float4*>(a.q + ((int64_t)t * a.n_head + h) * a.head_dim + lane * 4), last,
-                     h / (a.n_head / a.n_head_kv)};
+    __shared__ float bsm[kIkBiasMax];
+    const bool tabled = a.extent <= kIkBiasMax;
+    if (tabled) ik_fill_bias(a, rsh, bsm, last, lo, hi);
+    __syncthreads();
+    const IkQuery qy{rsh,
+                     a.sink[(int64_t)t * a.n_head + h],
+                     *reinterpret_cast<const float4*>(a.q + ((int64_t)t * a.n_head + h) * a.head_dim + lane * 4),
+                     last,
+                     h / (a.n_head / a.n_head_kv),
+                     tabled ? bsm : nullptr};
     IkWarpAcc w;
     for (int64_t pos = lo + warp; pos < hi; pos += 4) ik_warp_key(a, qy, pos, w);
     if (lane == 0) sm[warp] = w.m, ss[warp] = w.s;
     for (int j = 0; j < 4; ++j) so[warp][lane * 4 + j] = w.o[j];
     __syncthreads();
     const int d = threadIdx.x;
-    float M = fmaxf(fmaxf(sm[0], sm[1]), fmaxf(sm[2], sm[3]));
-    float S = 0.0f, O = 0.0f;
-    for (int wi = 0; wi < 4; ++wi) {
-        const float e = sm[wi] == -INFINITY ? 0.0f : expf(sm[wi] - M);
-        S += ss[wi] * e;
-        O += so[wi][d] * e;
-    }
-    const int64_t pi = ((int64_t)t * a.n_head + h) * kIkSplits + sp;
+    float M, S, O;
+    ik_merge_warps(sm, ss, so, d, S, O, M);
+    const int64_t pi = ((int64_t)t * a.n_head + h) * a.n_split + sp;
     a.part_o[pi * a.head_dim + d] = O;
     if (d == 0) a.part_m[pi] = M, a.part_s[pi] = S;
 }
@@ -187,11 +216,11 @@ static __global__ void k_ik_attn_part(IkAttnArgs a) {
 // grid (n_head, n_tok), 128 threads: the splits in index order plus the sink (logit 0, no value)
 static __global__ void k_ik_attn_merge(IkAttnArgs a) {
     const int h = blockIdx.x, t = blockIdx.y, d = threadIdx.x;
-    const int64_t base = ((int64_t)t * a.n_head + h) * kIkSplits;
+    const int64_t base = ((int64_t)t * a.n_head + h) * a.n_split;
     float M = 0.0f;
-    for (int s = 0; s < kIkSplits; ++s) M = fmaxf(M, a.part_m[base + s]);
+    for (int s = 0; s < a.n_split; ++s) M = fmaxf(M, a.part_m[base + s]);
     float S = expf(0.0f - M), O = 0.0f;
-    for (int s = 0; s < kIkSplits; ++s) {
+    for (int s = 0; s < a.n_split; ++s) {
         const float m = a.part_m[base + s];
         const float e = m == -INFINITY ? 0.0f : expf(m - M);
         S += a.part_s[base + s] * e;
@@ -205,7 +234,7 @@ static __global__ void k_ik_attn_merge(IkAttnArgs a) {
 }
 
 inline void launch_ik_attention(const IkAttnArgs& a, cudaStream_t s) {
-    k_ik_attn_part<<<dim3(kIkSplits, a.n_head, a.n_tok), 128, 0, s>>>(a);
+    k_ik_attn_part<<<dim3(a.n_split, a.n_head, a.n_tok), 128, 0, s>>>(a);
     k_ik_attn_merge<<<dim3(a.n_head, a.n_tok), 128, 0, s>>>(a);
 }
 

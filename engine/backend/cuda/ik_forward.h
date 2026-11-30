@@ -12,6 +12,8 @@
 
 namespace tona::cuda {
 
+constexpr int kIkMaxPass = 512;  // tokens of one forward pass (the prefill chunk)
+
 class IkForward {
 public:
     // max_ctx: positions of the global layers' KV cache

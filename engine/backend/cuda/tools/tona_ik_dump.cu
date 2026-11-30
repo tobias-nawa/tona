@@ -29,7 +29,7 @@ struct Options {
     int last = 64;
     int64_t ctx = 0;
     std::set<size_t> trace_pos;
-    int time_n = 0, width = 0;
+    int time_n = 0, width = 0, prefill = 0;
     bool check_schedule = false, oracle = false;
 };
 
@@ -39,6 +39,8 @@ bool parse_option(Options& o, const std::string& a, char* value) {
     if (!value) return false;
     if (a == "--time")
         o.time_n = std::atoi(value);
+    else if (a == "--prefill")
+        o.prefill = std::atoi(value);
     else if (a == "--width")
         o.width = std::atoi(value);
     else if (a == "--last")
@@ -125,6 +127,21 @@ int time_run(tona::cuda::IkForward& fw, const std::vector<int32_t>& ids, int n_d
     return 0;
 }
 
+// The prompt in chunks of w tokens without logits (what the server's prefill asks for), three rounds
+int prefill_run(tona::cuda::IkForward& fw, const std::vector<int32_t>& ids, int w) {
+    fw.warm();
+    for (int round = 0; round < 3; round++) {
+        fw.reset();
+        const auto t0 = std::chrono::steady_clock::now();
+        for (size_t i = 0; i < ids.size(); i += (size_t)w)
+            fw.forward(ids.data() + i, (int)std::min<size_t>((size_t)w, ids.size() - i), 0, nullptr);
+        const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        std::printf("prefill chunk %d, round %d: %zu tokens, %.1f tok/s\n", w, round, ids.size(),
+                    (double)ids.size() / sec);
+    }
+    return 0;
+}
+
 // The prompt in passes of w tokens against one token per step: the largest and the mean deviation of the logits
 int width_run(tona::cuda::IkForward& fw, const std::vector<int32_t>& ids, int w) {
     fw.warm();
@@ -135,11 +152,11 @@ int width_run(tona::cuda::IkForward& fw, const std::vector<int32_t>& ids, int w)
     size_t n = 0, bad = 0;
     const auto t0 = std::chrono::steady_clock::now();
     for (size_t i = 0; i < ids.size(); i += (size_t)w) {
-        const int c = (int)std::min<size_t>((size_t)w, ids.size() - i);
-        std::vector<float> lg((size_t)c * ref[0].size());
-        fw.forward(ids.data() + i, c, c, lg.data());
-        for (int t = 0; t < c; t++, n++) {
-            const std::vector<float>& a = ref[i + (size_t)t];
+        const int c = (int)std::min<size_t>((size_t)w, ids.size() - i), nl = c;
+        std::vector<float> lg((size_t)nl * ref[0].size());
+        fw.forward(ids.data() + i, c, nl, lg.data());
+        for (int t = 0; t < nl; t++, n++) {  // the logits of the last nl tokens of the pass
+            const std::vector<float>& a = ref[i + (size_t)(c - nl + t)];
             const float* b = lg.data() + (size_t)t * a.size();
             double d = 0;
             for (size_t k = 0; k < a.size(); k++)
@@ -190,6 +207,7 @@ int run(const Options& o) {
     else
         fw = std::make_unique<tona::cuda::IkForward>(model, o.ctx > 0 ? o.ctx : (int64_t)ids.size() + o.time_n + 16);
     if (fw) fw->warm();
+    if (fw && o.prefill > 0) return prefill_run(*fw, ids, o.prefill);
     if (fw && o.width > 0) return width_run(*fw, ids, o.width);
     if (fw && o.time_n > 0) return time_run(*fw, ids, o.time_n);
     dump(o, ids, model.hp().vocab, fw.get(), oracle.get());

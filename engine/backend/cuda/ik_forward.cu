@@ -4,6 +4,7 @@
 #include <stdexcept>
 
 #include "backend/cuda/ik_impl.h"
+#include "backend/cuda/kernels/ik_gemm.h"
 
 namespace tona::cuda {
 
@@ -57,6 +58,7 @@ IkForward::Impl::~Impl() {
     }
     if (ev_fork) cudaEventDestroy(ev_fork);
     if (graph) cudaGraphExecDestroy(graph);
+    if (graph_wide) cudaGraphExecDestroy(graph_wide);
     if (st) cudaStreamDestroy(st);
 }
 
@@ -92,7 +94,20 @@ float* IkForward::Impl::sc(const char* name, size_t n) {
     return b.as<float>();
 }
 
+void IkForward::Impl::to_half(IkQuantX& q, const float* x, size_t n) {
+    q.ensure_half(n);
+    k_ik_to_half<<<(unsigned)((n + 255) / 256), 256, 0, st>>>(x, q.xh.as<__half>(), (int64_t)n);
+    prof.mark(kKindQuant);
+}
+
 void IkForward::Impl::quantize(IkQuantX& q, const float* x, int k, int n_vecs) {
+    if (wide_pass)
+        to_half(q, x, (size_t)k * n_vecs);
+    else
+        quantize_q8(q, x, k, n_vecs);
+}
+
+void IkForward::Impl::quantize_q8(IkQuantX& q, const float* x, int k, int n_vecs) {
     q.ensure((size_t)k * n_vecs);
     kern::launch_quantize_q8(x, q.xq.as<int8_t>(), q.meta.as<kern::Q8Meta>(), k, n_vecs, st);
     prof.mark(kKindQuant);
@@ -100,12 +115,24 @@ void IkForward::Impl::quantize(IkQuantX& q, const float* x, int k, int n_vecs) {
 
 void IkForward::Impl::mv(const TensorInfo& w, IkQuantX& q, int vec, const float* x, float* y) {
     const int in = (int)w.dims[0], out = (int)w.dims[1];
+    if (wide_pass && ik_gemm_supported(w.type)) {
+        gemm_dense(w, q, vec, y);
+        return;
+    }
+    for (int c = 0; c < nt; c += 8) mv_chunk(w, q, vec, x, y, {c, std::min(8, nt - c)});
+    (void)in, (void)out;
+}
+
+// nb tokens from token c on through the matvec
+void IkForward::Impl::mv_chunk(const TensorInfo& w, IkQuantX& q, int vec, const float* x, float* y, TokSpan span) {
+    const int c = span.first, nb = span.n;
+    const int in = (int)w.dims[0], out = (int)w.dims[1];
     kern::MatvecArgs a{};
-    a.w = raw(w).as<uint8_t>(), a.xq = q.xq.as<int8_t>() + (size_t)vec * nt * in,
-    a.meta = q.meta.as<kern::Q8Meta>() + (size_t)vec * nt * (in / 32), a.xf = x;
-    a.y = y;
+    a.w = raw(w).as<uint8_t>(), a.xq = q.xq.as<int8_t>() + ((size_t)vec * nt + c) * in,
+    a.meta = q.meta.as<kern::Q8Meta>() + ((size_t)vec * nt + c) * (in / 32), a.xf = x + (size_t)c * in;
+    a.y = y + (size_t)c * out;
     a.row_bytes = type_row_bytes(w.type, in), a.exp_bytes = a.row_bytes * out;
-    a.k = in, a.out_rows = out, a.n_used = 1, a.nb = nt, a.x_div = 1;
+    a.k = in, a.out_rows = out, a.n_used = 1, a.nb = nb, a.x_div = 1;
     kern::launch_matvec(w.type, a, st);
     prof.mark(kKindMv);
 }
@@ -140,9 +167,11 @@ void IkForward::Impl::mix(const std::vector<const float*>& oldest_first, const f
 IkCtlArgs IkForward::Impl::ctl_args(const Inkling2Loop& L, int c, float* x, const float* message, int slot) {
     const int rank = (int)h.gate_rank, d = (int)h.d;
     const std::string gate = "ctl_gate" + std::to_string(slot);
-    return {
+    IkCtlArgs a{
         x,    message, w32(*L.down[c]), w32(*L.gain[c]), w32(*L.forget[c]), sc(gate.c_str(), (size_t)rank * nt), x, d,
         rank, nt};
+    a.scales = sc(("ctl_scale" + std::to_string(slot)).c_str(), 2 * (size_t)nt);
+    return a;
 }
 
 void IkForward::Impl::control(const Inkling2Loop& L, int c, float* x, const float* message) {
@@ -191,15 +220,21 @@ void IkForward::Impl::head(int nl) {
     nt = n_all, tok_off = 0;
     rms(x, m.output_norm(), nl);
     note("result_norm", 0, x, d);
-    quantize(qx_head, x, (int)d, nl);
-    float* lg = sc("logits", (size_t)nl * h.vocab);
-    float* rows = sc("logits_raw", (size_t)nl * h.vocab_real);
+    quantize_q8(qx_head, x, (int)d, nl);
+    // the graph owns the buffers of up to 8 rows; a wider pass (the NLL of a prefill) uses its own, they may grow
+    float* lg = sc(nl > 8 ? "logits_wide" : "logits", (size_t)nl * h.vocab);
+    float* rows = sc(nl > 8 ? "logits_wide_raw" : "logits_raw", (size_t)nl * h.vocab_real);
     kern::MatvecArgs a{};
     const TensorInfo& w = *m.output();
     a.w = raw(w).as<uint8_t>(), a.xq = qx_head.xq.as<int8_t>(), a.meta = qx_head.meta.as<kern::Q8Meta>(), a.xf = x;
     a.y = rows, a.row_bytes = type_row_bytes(w.type, (int)d), a.k = (int)d, a.out_rows = (int)h.vocab_real;
-    a.n_used = 1, a.nb = nl, a.x_div = 1;
-    kern::launch_matvec(w.type, a, st);
+    a.n_used = 1, a.x_div = 1;
+    for (int c = 0; c < nl; c += 8) {  // the matvec takes 8 tokens at a time
+        kern::MatvecArgs b = a;
+        b.nb = std::min(8, nl - c), b.xq += (size_t)c * d, b.meta += (size_t)c * (d / 32), b.xf += (size_t)c * d;
+        b.y += (size_t)c * h.vocab_real;
+        kern::launch_matvec(w.type, b, st);
+    }
     prof.mark(kKindMv);
     k_ik_softcap<<<(unsigned)(((size_t)nl * h.vocab + 255) / 256), 256, 0, st>>>(
         lg, rows, (int)h.vocab, (int)h.vocab_real, h.final_softcap, nl);
@@ -214,7 +249,7 @@ void IkForward::Impl::forward_body() {
 }
 
 // The whole token as one graph: the launches are the same every token, only the data differs
-void IkForward::Impl::capture_graph() {
+void IkForward::Impl::capture_graph(cudaGraphExec_t& exec) {
     cudaGraph_t g = nullptr;
     cuda_check(cudaStreamBeginCapture(st, cudaStreamCaptureModeThreadLocal), "capture");
     prof.suspend(true);
@@ -226,7 +261,7 @@ void IkForward::Impl::capture_graph() {
         cudaGraphGetNodes(g, nullptr, &nodes);
         std::fprintf(stderr, "ik graph: %zu nodes per token\n", nodes);
     }
-    cuda_check(cudaGraphInstantiate(&graph, g, 0), "graph instantiate");
+    cuda_check(cudaGraphInstantiate(&exec, g, 0), "graph instantiate");
     cudaGraphDestroy(g);
 }
 
@@ -246,34 +281,44 @@ void IkForward::Impl::upload_inputs(const int32_t* tokens, int n) {
                "embedding");
     cuda_check(cudaMemcpyAsync(sc("tau", (size_t)n), taus.data(), taus.size() * 4, cudaMemcpyHostToDevice, st), "tau");
     cuda_check(cudaMemcpyAsync(pos_dev.raw(), &pos, 8, cudaMemcpyHostToDevice, st), "pos");
+    std::vector<IkGemmTask> tasks;  // the dense GEMM takes 128 tokens per tile
+    for (int m0 = 0; m0 < n; m0 += 128) tasks.push_back({0, 0, m0, std::min(128, n - m0)});
+    if (!dense_task.bytes()) dense_task.alloc(sizeof(IkGemmTask) * (size_t)(kMaxPass / 128));
+    cuda_check(
+        cudaMemcpyAsync(dense_task.raw(), tasks.data(), tasks.size() * sizeof(IkGemmTask), cudaMemcpyHostToDevice, st),
+        "gemm task");
     cuda_check(cudaStreamSynchronize(st), "inputs");  // the host copies above are only valid until here
 }
 
 // The graph of the one-token pass when it can run, else the launches one by one
-void IkForward::Impl::launch_pass(bool graphable) {
+void IkForward::Impl::launch_pass(cudaGraphExec_t* exec) {
     prof.begin_step();
-    if (use_graph && warmed && graphable && !graph) capture_graph();
-    if (graph && graphable)
-        cuda_check(cudaGraphLaunch(graph, st), "graph launch");
+    if (use_graph && warmed && exec && !*exec) capture_graph(*exec);
+    if (exec && *exec)
+        cuda_check(cudaGraphLaunch(*exec, st), "graph launch");
     else
         forward_body();
     prof.queued();
 }
 
 void IkForward::Impl::fetch_logits(int n_log, float* out) {
-    cuda_check(cudaMemcpyAsync(out, sc("logits", (size_t)n_log * h.vocab), (size_t)n_log * h.vocab * 4,
-                               cudaMemcpyDeviceToHost, st),
+    cuda_check(cudaMemcpyAsync(out, sc(n_log > 8 ? "logits_wide" : "logits", (size_t)n_log * h.vocab),
+                               (size_t)n_log * h.vocab * 4, cudaMemcpyDeviceToHost, st),
                "logits");
 }
 
 // A pass of n tokens; the logits of the last n_log tokens end up in out [n_log][vocab] (host)
 void IkForward::Impl::run(const int32_t* tokens, int n, int n_log, float* out, ref::Trace* tr) {
-    if (n < 1 || n > kMaxPass || n_log < 0 || n_log > std::min(n, 8))
-        throw std::logic_error("IkForward: pass width out of range");
+    if (n < 1 || n > kMaxPass || n_log < 0 || n_log > n) throw std::logic_error("IkForward: pass width out of range");
+    if (pos + n > max_ctx) throw std::runtime_error("IkForward: context length exceeded");
     trace = tr && tr->want_named && n == 1 ? tr : nullptr;  // a trace copies to the host: no graph for it
-    nt = n, n_logits = n_log, tok_off = 0;
+    nt = n, n_logits = n_log, tok_off = 0, wide_pass = n > 8;
     upload_inputs(tokens, n);
-    launch_pass(n == 1 && n_log == 1 && !trace);
+    // The graphs: one token with its logits (decode), and a full chunk without logits (prefill)
+    cudaGraphExec_t* exec = nullptr;
+    if (n == 1 && n_log == 1 && !trace) exec = &graph;
+    if (n == kMaxPass && n_log == 0) exec = &graph_wide;
+    launch_pass(exec);
     if (n_log > 0) fetch_logits(n_log, out);
     cuda_check(cudaStreamSynchronize(st), "logits");
     prof.mark(kPartCopy);
@@ -284,9 +329,12 @@ void IkForward::Impl::run(const int32_t* tokens, int n, int n_log, float* out, r
 
 // Sizes every buffer for the widest pass, then runs one token eagerly: only after that a graph may be captured
 void IkForward::Impl::warm_up() {
+    const int wide = (int)std::min<int64_t>(kMaxPass, max_ctx);  // the KV cache holds max_ctx positions
     const std::vector<int32_t> toks((size_t)kMaxPass, 0);
     std::vector<float> lg((size_t)8 * h.vocab);
-    run(toks.data(), kMaxPass, 8, lg.data(), nullptr);
+    run(toks.data(), wide, std::min(8, wide), lg.data(), nullptr);
+    reset();
+    run(toks.data(), 8, 8, lg.data(), nullptr);  // the narrow passes allocate their buffers after the wide one
     reset();
     run(toks.data(), 1, 1, lg.data(), nullptr);
     reset();

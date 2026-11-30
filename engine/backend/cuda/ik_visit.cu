@@ -1,5 +1,6 @@
 // One visit of the Inkling forward (IkForward::Impl): the inputs of the attention (depth mix, controllers, norms), the
 // attention with its convolutions, clips, bias and sink, the residual rule of the blocks, the MoE and its convolution.
+#include <algorithm>
 #include <cmath>
 
 #include "backend/cuda/ik_impl.h"
@@ -124,6 +125,9 @@ void IkForward::Impl::attention(const Inkling2Visit& v, float* in[3], float* out
     const int nh = (int)h.n_head, hd = (int)h.head_dim;
     attention_core(v, in);
     const size_t T = (size_t)nt;
+    // A wide pass has few keys per query and many queries: fewer splits (nt * splits stays within the buffers the
+    // graph of the narrow passes was captured with)
+    const int splits = nt <= 8 ? kIkSplits : std::max(1, std::min(kIkSplits, 8 * kIkSplits / nt));
     float* o = sc("attn", T * nh * hd);
     qx_o.ensure(T * nh * hd);
     join(kSideG);  // the merge multiplies by the gate and quantizes
@@ -133,9 +137,9 @@ void IkForward::Impl::attention(const Inkling2Visit& v, float* in[3], float* out
                  S.kc.as<uint16_t>(),
                  S.vc.as<uint16_t>(),
                  w32(*L.rel_bias),
-                 sc("part_o", T * nh * kIkSplits * hd),
-                 sc("part_m", T * nh * kIkSplits),
-                 sc("part_s", T * nh * kIkSplits),
+                 sc("part_o", T * nh * splits * hd),
+                 sc("part_m", T * nh * splits),
+                 sc("part_s", T * nh * splits),
                  o,
                  nh,
                  (int)h.n_head_kv,
@@ -148,11 +152,13 @@ void IkForward::Impl::attention(const Inkling2Visit& v, float* in[3], float* out
                  pos,
                  pos_dev.as<int64_t>(),
                  sc("g", 0),
-                 qx_o.xq.as<int8_t>(),
-                 qx_o.meta.as<kern::Q8Meta>()};
+                 wide_pass ? nullptr : qx_o.xq.as<int8_t>(),
+                 wide_pass ? nullptr : qx_o.meta.as<kern::Q8Meta>(),
+                 splits};
     launch_ik_attention(a, st);
     prof.mark(kKindAttn);
     prof.mark(kPartAttn);
+    if (wide_pass) to_half(qx_o, o, T * nh * hd);
     float* proj = sc("oproj", T * h.d);
     mv(*L.o, qx_o, 0, o, proj);
     IkConvArgs ca = conv_args(S.hist_o, proj, w32(*L.post_conv), out, nullptr, (int)h.d);
@@ -177,17 +183,20 @@ void IkForward::Impl::moe(const Inkling2Layer& L, float* y, float* out) {
     a.nb = 1, a.x_div = nu, a.k = d, a.out_rows = 2 * ff, a.w = raw(*w.gate_exps).as<uint8_t>(),
     a.y = sc("gu", (size_t)nw * 2 * ff);
     a.row_bytes = type_row_bytes(w.gate_exps->type, d), a.exp_bytes = a.row_bytes * 2 * ff;
-    kern::launch_matvec(w.gate_exps->type, a, st);
+    if (nt > 8) group_experts(ids, nw);
+    launch_experts(w.gate_exps->type, a, qx_y.xh.bytes() ? qx_y.xh.as<__half>() : nullptr);
     prof.mark(kKindMv);
     qx_act.ensure((size_t)nw * ff);
+    qx_act.ensure_half(wide_pass ? (size_t)nw * ff : 0);
     k_ik_situ_quant<<<(unsigned)(((size_t)nw * ff + 255) / 256), 256, 0, st>>>(
-        {a.y, qx_act.xq.as<int8_t>(), qx_act.meta.as<kern::Q8Meta>(), ff, nw, h.situ_gate, h.situ_up});
+        {a.y, qx_act.xq.as<int8_t>(), qx_act.meta.as<kern::Q8Meta>(), ff, nw, h.situ_gate, h.situ_up,
+         wide_pass ? qx_act.xh.as<__half>() : nullptr});
     prof.mark(kKindMisc);
     kern::MatvecArgs b = a;
     b.xq = qx_act.xq.as<int8_t>(), b.meta = qx_act.meta.as<kern::Q8Meta>(), b.x_div = 1, b.k = ff, b.out_rows = d;
     b.w = raw(*w.down_exps).as<uint8_t>(), b.y = sc("ey", (size_t)nw * d);
     b.row_bytes = type_row_bytes(w.down_exps->type, ff), b.exp_bytes = b.row_bytes * d;
-    kern::launch_matvec(w.down_exps->type, b, st);
+    launch_experts(w.down_exps->type, b, qx_act.xh.bytes() ? qx_act.xh.as<__half>() : nullptr);
     prof.mark(kKindMv);
     if (out) {  // otherwise the combine is part of the FFN convolution
         k_ik_moe_combine<<<(unsigned)(((size_t)nt * d + 255) / 256), 256, 0, st>>>(b.y, wts, out, d, nu, nt);

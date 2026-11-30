@@ -1,0 +1,219 @@
+// The int8 tensor-core GEMM of the Inkling prefill against a double dot product of the dequantized rows with the
+// activations as the GPU quantizes them, for every weight type of the IQ3_S file: dense (all tokens in one tile) and
+// grouped by expert (tokens picked by a pair list, an expert slot per task). Random blocks with finite scales. Needs
+// the GPU, no model file.
+#include <cuda_fp16.h>
+#include <cuda_runtime.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <random>
+#include <vector>
+
+#include "backend/cuda/device.h"
+#include "backend/cuda/kernels/ik_gemm.h"
+#include "backend/cuda/kernels/matvec.h"
+#include "model/gguf.h"
+#include "model/quant.h"
+
+namespace {
+
+using namespace tona::cuda;
+std::mt19937 rng(7);
+
+struct TypeInfo {
+    uint32_t type;
+    const char* name;
+    int block_bytes;
+    std::vector<int> half_offsets;  // fp16 scale fields of a block
+};
+
+const TypeInfo kTypes[] = {
+    {8, "Q8_0", 34, {0}},     {12, "Q4_K", 144, {0, 2}}, {13, "Q5_K", 176, {0, 2}}, {14, "Q6_K", 210, {208}},
+    {16, "IQ2_XXS", 66, {0}}, {17, "IQ2_XS", 74, {0}},   {18, "IQ3_XXS", 98, {0}},  {19, "IQ1_S", 50, {0}},
+    {20, "IQ4_NL", 18, {0}},  {21, "IQ3_S", 110, {0}},   {22, "IQ2_S", 82, {0}},    {23, "IQ4_XS", 136, {0}},
+    {42, "Q2_0", 18, {0}},
+};
+
+std::vector<uint8_t> random_rows(const TypeInfo& ti, int64_t rows, int k) {
+    const int64_t rb = tona::type_row_bytes(ti.type, k);
+    std::vector<uint8_t> w((size_t)(rb * rows));
+    std::uniform_int_distribution<int> byte(0, 255);
+    std::uniform_real_distribution<float> d(0.001f, 0.02f);
+    for (auto& v : w) v = (uint8_t)byte(rng);
+    for (size_t b = 0; b * ti.block_bytes < w.size(); ++b)
+        for (int off : ti.half_offsets) {
+            const __half h = __float2half(d(rng));
+            std::memcpy(&w[b * ti.block_bytes + off], &h, 2);
+        }
+    return w;
+}
+
+template <class T>
+DevBuf upload(const std::vector<T>& v) {
+    DevBuf b(std::max<size_t>(v.size() * sizeof(T), 4));
+    cuda_check(cudaMemcpy(b.raw(), v.data(), v.size() * sizeof(T), cudaMemcpyHostToDevice), "upload");
+    return b;
+}
+
+template <class T>
+std::vector<T> download(const DevBuf& b, size_t n) {
+    std::vector<T> v(n);
+    cuda_check(cudaMemcpy(v.data(), b.raw(), n * sizeof(T), cudaMemcpyDeviceToHost), "download");
+    return v;
+}
+
+double rel_error(float got, const float* row, const float* x, int k) {
+    double acc = 0, mag = 0;
+    for (int i = 0; i < k; ++i) {
+        const double t = (double)row[i] * x[i];
+        acc += t, mag += std::fabs(t);
+    }
+    return std::fabs(got - acc) / (mag + 1e-30);
+}
+
+struct Shape {
+    int np, per, k, nu;  // pairs, rows per expert, K, pairs per token
+    bool grouped;
+};
+
+double worst_error(const std::vector<float>& y, const std::vector<float>& wf, const std::vector<float>& xr,
+                   const std::vector<int>& ids, const Shape& sh) {
+    double worst = 0;
+    for (int p = 0; p < sh.np; ++p)
+        for (int r = 0; r < sh.per; ++r) {
+            const int e = sh.grouped ? ids[(size_t)p] : 0;
+            worst = std::max(worst, rel_error(y[(size_t)p * sh.per + r], &wf[((size_t)e * sh.per + r) * sh.k],
+                                              &xr[(size_t)(sh.grouped ? p / sh.nu : p) * sh.k], sh.k));
+        }
+    return worst;
+}
+
+// The F16 GEMM: activations rounded to F16, weights scaled to F16 in shared memory (about 1e-3 of the sum of |terms|)
+template <int BM>
+int check_half(const TypeInfo& ti, const std::vector<uint8_t>& w, const std::vector<float>& wf, int rows, int k,
+               bool grouped) {
+    const int n_exp = 4, per = grouped ? rows / n_exp : rows, tokens = grouped ? 40 : 100, nu = 3;
+    const int np = grouped ? tokens * nu : tokens;
+    std::vector<float> xf((size_t)tokens * k);
+    std::normal_distribution<float> nd(0.0f, 1.0f);
+    for (auto& v : xf) v = nd(rng);
+    std::vector<__half> xh(xf.size());
+    std::vector<float> xr(xf.size());
+    for (size_t i = 0; i < xf.size(); ++i) xh[i] = __float2half(xf[i]), xr[i] = __half2float(xh[i]);
+    std::vector<int> ids((size_t)np);
+    for (int p = 0; p < np; ++p) ids[(size_t)p] = grouped ? (p / nu + 2 * (p % nu)) % n_exp : 0;
+    DevBuf dw = upload(w), dxh = upload(xh), dids = upload(ids), dy((size_t)np * per * 4);
+    DevBuf dpairs((size_t)np * 4), dtasks((size_t)(np / BM + n_exp + 2) * sizeof(IkGemmTask)), dn(4);
+    IkGemmArgs a{};
+    a.w = dw.as<uint8_t>(), a.xh = dxh.as<__half>(), a.y = dy.as<float>(), a.k = k, a.out_rows = per;
+    a.row_bytes = tona::type_row_bytes(ti.type, k), a.exp_bytes = a.row_bytes * per;
+    int grid = 1;
+    DevBuf dtask1(sizeof(IkGemmTask));
+    if (grouped) {
+        k_ik_group<BM>
+            <<<1, 256>>>(dids.as<int>(), np, n_exp, dpairs.as<int32_t>(), dtasks.as<IkGemmTask>(), dn.as<int>());
+        a.pairs = dpairs.as<int32_t>(), a.tasks = dtasks.as<IkGemmTask>(), a.n_tasks_dev = dn.as<int>();
+        a.x_div = nu, grid = a.n_tasks = np / BM + n_exp;
+    } else {
+        const IkGemmTask t{0, 0, 0, tokens};
+        cuda_check(cudaMemcpy(dtask1.raw(), &t, sizeof t, cudaMemcpyHostToDevice), "task");
+        a.tasks = dtask1.as<IkGemmTask>(), a.x_div = 1, a.n_tasks = 1;
+    }
+    if (!ik_gemm_launch<BM>(ti.type, a, grid, nullptr)) return 1;
+    cuda_check(cudaDeviceSynchronize(), "half gemm");
+    const auto y = download<float>(dy, (size_t)np * per);
+    const double worst = worst_error(y, wf, xr, ids, {np, per, k, grouped ? nu : 1, grouped});
+    std::printf("%s: F16 GEMM %s BM %d, worst error relative to the sum of |terms| %.2e, %s\n", ti.name,
+                grouped ? "grouped" : "dense", BM, worst, worst < 3e-3 ? "ok" : "FAILED");
+    return worst < 3e-3 ? 0 : 1;
+}
+
+}  // namespace
+
+// --bench: the F16 GEMM on the size of the model (512 tokens against 2304 rows of 2304), per weight type
+void bench() {
+    const int rows = 2304, k = 2304, tokens = 512;
+    for (const TypeInfo& ti : kTypes) {
+        const auto w = random_rows(ti, rows, k);
+        DevBuf dw = upload(w), dx((size_t)tokens * k * 2), dy((size_t)tokens * rows * 4), dt(4 * sizeof(IkGemmTask));
+        std::vector<IkGemmTask> tasks;
+        for (int m0 = 0; m0 < tokens; m0 += 128) tasks.push_back({0, 0, m0, 128});
+        cuda_check(cudaMemcpy(dt.raw(), tasks.data(), tasks.size() * sizeof(IkGemmTask), cudaMemcpyHostToDevice), "t");
+        cuda_check(cudaMemset(dx.raw(), 0, dx.bytes()), "x");
+        IkGemmArgs a{};
+        a.w = dw.as<uint8_t>(), a.xh = dx.as<__half>(), a.tasks = dt.as<IkGemmTask>(), a.y = dy.as<float>();
+        a.row_bytes = tona::type_row_bytes(ti.type, k), a.k = k, a.out_rows = rows, a.x_div = 1, a.n_tasks = 4;
+        if (!ik_gemm_launch<128>(ti.type, a, 4, nullptr)) continue;
+        cudaEvent_t e0, e1;
+        cudaEventCreate(&e0), cudaEventCreate(&e1);
+        cudaEventRecord(e0);
+        for (int r = 0; r < 20; ++r) ik_gemm_launch<128>(ti.type, a, 4, nullptr);
+        cudaEventRecord(e1);
+        cudaEventSynchronize(e1);
+        float ms = 0;
+        cudaEventElapsedTime(&ms, e0, e1);
+        std::printf("%s: %.3f ms per GEMM (%.1f TFLOPS)\n", ti.name, ms / 20,
+                    2.0 * tokens * rows * k / (ms / 20 * 1e9));
+    }
+}
+
+// The grouped GEMM on the gate/up experts of the model: 128 experts of 2304 rows, 4096 pairs, per weight type
+template <int BM>
+void bench_grouped(const TypeInfo& ti, const DevBuf& dw, const DevBuf& dx, const DevBuf& dids, DevBuf& dy) {
+    const int n_exp = 128, rows = 2304, k = 2304, np = 4096, nu = 8;
+    DevBuf dpairs((size_t)np * 4), dtasks((size_t)(np / 32 + n_exp) * sizeof(IkGemmTask)), dn(4);
+    IkGemmArgs a{};
+    a.w = dw.as<uint8_t>(), a.xh = dx.as<__half>(), a.pairs = dpairs.as<int32_t>(), a.tasks = dtasks.as<IkGemmTask>();
+    a.n_tasks_dev = dn.as<int>(), a.y = dy.as<float>(), a.row_bytes = tona::type_row_bytes(ti.type, k);
+    a.exp_bytes = a.row_bytes * rows, a.k = k, a.out_rows = rows, a.x_div = nu, a.n_tasks = np / BM + n_exp;
+    cudaEvent_t e0, e1;
+    cudaEventCreate(&e0), cudaEventCreate(&e1);
+    cudaEventRecord(e0);
+    for (int r = 0; r < 10; ++r) {
+        k_ik_group<BM>
+            <<<1, 256>>>(dids.as<int>(), np, n_exp, dpairs.as<int32_t>(), dtasks.as<IkGemmTask>(), dn.as<int>());
+        ik_gemm_launch<BM>(ti.type, a, a.n_tasks, nullptr);
+    }
+    cudaEventRecord(e1);
+    cudaEventSynchronize(e1);
+    float ms = 0;
+    cudaEventElapsedTime(&ms, e0, e1);
+    std::printf("%s: grouped BM %d %.3f ms (%.1f TFLOPS useful)\n", ti.name, BM, ms / 10,
+                2.0 * np * rows * k / (ms / 10 * 1e9));
+}
+
+void bench_experts() {
+    const int n_exp = 128, rows = 2304, k = 2304, np = 4096;
+    std::vector<int> ids((size_t)np);
+    std::uniform_int_distribution<int> pick(0, n_exp - 1);
+    for (auto& v : ids) v = pick(rng);
+    for (const uint32_t t : {8u, 16u}) {
+        for (const TypeInfo& ti : kTypes)
+            if (ti.type == t) {
+                const auto w = random_rows(ti, (int64_t)rows * n_exp, k);
+                DevBuf dw = upload(w), dids = upload(ids), dx((size_t)512 * k * 2), dy((size_t)np * rows * 4);
+                cuda_check(cudaMemset(dx.raw(), 0, dx.bytes()), "x");
+                bench_grouped<32>(ti, dw, dx, dids, dy);
+                bench_grouped<64>(ti, dw, dx, dids, dy);
+            }
+    }
+}
+
+int main(int argc, char** argv) {
+    if (argc > 1) return bench(), bench_experts(), 0;
+
+    int fails = 0;
+    const int rows = 96, k = 1024;
+    for (const TypeInfo& ti : kTypes) {
+        const auto w = random_rows(ti, rows, k);
+        std::vector<float> wf((size_t)rows * k);
+        tona::dequantize_rows(ti.type, w.data(), 0, rows, k, wf.data());
+        fails += check_half<128>(ti, w, wf, rows, k, false) + check_half<32>(ti, w, wf, rows, k, true) +
+                 check_half<64>(ti, w, wf, rows, k, true);
+    }
+    std::printf(fails ? "test_cuda_ik_gemm: %d FAILED\n" : "test_cuda_ik_gemm: ok\n", fails);
+    return fails ? 1 : 0;
+}

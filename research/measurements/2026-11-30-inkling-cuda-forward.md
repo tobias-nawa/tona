@@ -93,3 +93,14 @@ combine, fusing neighbours (clip + KV store, merge + gate + quantize, SITU + qua
 mix + norm). Fusing the quantize of the mix output was neutral and was dropped. Not done: prefetching the next visit's
 controller weights into L2 during the small-kernel phases (the controllers stream 226 MB per token), and the 5.3 ms
 that remain between the matvecs.
+
+## Run 3: batched prefill (plan written before the run)
+
+| Item | Value |
+|---|---|
+| Question | How far is the batched prefill of the CUDA forward from llama.cpp's on the 16 GB class? |
+| Scope | 3 rounds interleaved: `llama-bench -p 512 -n 0 -r 1`, then `tona-ik-dump --prefill 512` on a 512-token prompt (three timed passes of one 512-token chunk each, the graph captured in the first), GPU 0, nothing else of the project running; decode once with `--time 64` |
+| Expectation | Tona prefill 900 to 1050 tok/s: 978 tok/s measured in the same harness at commit time on this card (ids of 512 tokens), 2.0x below llama.cpp's 1910 to 1930 (run 1, `2026-11-30-inkling-llamacpp-5060ti.md`); decode 73 to 78 tok/s |
+| Tolerance | Tona prefill outside 850 to 1100 is a finding; llama.cpp within 1 % of the earlier runs |
+| Active tooling | none (no `TONA_IK_PROF`, no `TONA_IK_GRAPH_OFF`) |
+| Quality checks | `tona-check --widths 42 --prefill 7 --ref 200` on a 134-token prompt, `tona-ik-dump --width 8` (bit identity), unit tests `test_cuda_ik_*` |

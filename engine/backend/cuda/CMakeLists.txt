@@ -42,6 +42,7 @@ add_library(tona_backend_cuda STATIC
     ik_forward.cu
     ik_visit.cu
     ik_state.cu
+    ik_prefill.cu
     ik_backend.cu)
 target_include_directories(tona_backend_cuda PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(tona_backend_cuda PUBLIC tona_model tona_cpu CUDA::cudart ${CMAKE_DL_LIBS})
@@ -111,6 +112,14 @@ target_link_libraries(test_cuda_ik_quant PRIVATE tona_backend_cuda)
 set_target_properties(test_cuda_ik_quant PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
 add_test(NAME cuda_ik_quant COMMAND test_cuda_ik_quant)
 set_tests_properties(cuda_ik_quant PROPERTIES LABELS gpu)
+
+# The int8 tensor-core GEMM of the Inkling prefill against a double dot product; needs the GPU, no model file
+add_executable(test_cuda_ik_gemm tests/test_cuda_ik_gemm.cu)
+target_include_directories(test_cuda_ik_gemm PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_cuda_ik_gemm PRIVATE tona_backend_cuda)
+set_target_properties(test_cuda_ik_gemm PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+add_test(NAME cuda_ik_gemm COMMAND test_cuda_ik_gemm)
+set_tests_properties(cuda_ik_gemm PROPERTIES LABELS gpu)
 
 # Inkling MoE: router, SITU and the expert block with the weight types of the file; needs the GPU, no model file
 add_executable(test_cuda_ik_moe tests/test_cuda_ik_moe.cu)
