@@ -4,7 +4,8 @@
 //       [--from I] [--to J] [--stride K] [--n-ctx N] [--overhead T] [--chars-per-token R] [--server HOST:PORT]
 //       [--labels FILE] [--trigger F] [--head F] [--tail F] [--weights REL,AGE,TREND,IMP,STALE,REFETCH,OPEN,RATING]
 //       [--mmr F] [--knapsack 0|1]
-//       [--dump-features FILE] [--step-tokens N] [--max-events N] [--summary-cache DIR] [--keep-tail TOKENS (harness)]
+//       [--dump-features FILE] [--step-tokens N] [--max-events N] [--summary-cache DIR] [--budget TOKENS] [--keep-tail
+//       TOKENS (harness)]
 // Variants that need the model (engine, harness) call the chat endpoint of --server; digest uses the
 // extractive summaries only, mask and none need nothing.
 #include <cstdio>
@@ -87,6 +88,11 @@ context::CompactParams params_of(const Run& r) {
     p.n_ctx = r.n_ctx;
     p.trigger = r.a.num("trigger", p.trigger), p.summary_frac = r.a.num("head", p.summary_frac);
     p.tail_frac = r.a.num("tail", p.tail_frac), p.ranking = r.variant != "recency";
+    // --budget N: the rewritten history (without the overhead) holds N tokens, split like the defaults, 44 % summaries
+    // and 56 % verbatim tail; the equal-budget comparison against a harness compaction of the same size
+    if (const double budget = r.a.num("budget", 0); budget > 0) {
+        p.summary_frac = 0.44 * budget / (double)r.n_ctx, p.tail_frac = 0.56 * budget / (double)r.n_ctx;
+    }
     const std::string w = r.a.str("weights");
     auto& x = p.weights;
     if (!w.empty()) {

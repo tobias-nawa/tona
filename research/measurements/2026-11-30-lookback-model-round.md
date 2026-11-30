@@ -214,3 +214,23 @@ hand-set weight lowers the stale rate by 0.07 (about two standard errors) and ra
 errors) for 0.018 of keep (1.8 standard errors). It is kept. Raising the stale weight does not help (no monotone effect on
 stale, keep falls at 0.9); the weight stays 0.30. The stale rate is still above recency (0.13 against 0.03): what remains
 is not covered by this signal and is the next thing to find.
+
+## Equal-budget comparison: plan (written before the runs)
+
+Question: is `engine` better than the original compaction when both keep the same number of tokens? The comparison above
+was unfair: on corpus C `engine` kept 51K to 66K tokens, the harness compaction 16K to 32K (simulation) and about 3K
+(recorded). Decision: the answer to "better than the original compaction or not", per class with spread.
+
+| Arm | Config | Corpus |
+|---|---|---|
+| A: engine at the harness budget | `--budget N` (rewritten history without overhead, 44 % summaries, 56 % tail), N = the size of the harness compaction | C: N = size of the recorded compaction (2,707, 3,356, 2,521 tokens at 2.2 characters per token), one event at the recorded cut (trigger 0.5, events from the cut only); synthetic: N = mean harness-simulation size per seed (8,600, 6,400, 7,800), trigger 0.9 like the harness, stride 6 |
+| harness reference | recorded compaction scored by `score_capture.py` (C); harness simulation with keep-tail 8K (synthetic, model summaries already measured) | |
+| B: harness at the engine budget | harness simulation with keep-tail raised to the engine's token count (C: 35,000; synthetic: 10,000 tokens), summary at most 3,000 tokens, one model call per compaction | C 3 sessions, synthetic 3 seeds |
+
+Scope: arm A runs on the CPU from the summary cache (no model call; a cache miss stops the run). Arm B needs the
+model: 3 compactions of about 1 min on C, about 12 on the synthetic seeds of about 20 s, about 5 min plus load, one
+GPU part, quality only. Rounds: 1 (greedy). Spread: per-session and per-seed differences, standard error of the paired
+differences, as before; with 3 sessions and 3 seeds it is rough. Expectation: the engine at a few thousand tokens keeps
+fewer facts than at 16K, and about what the recorded compaction keeps (keep 0.07 on C) or more, because it chooses by
+value per token and writes the artifact trail itself; the harness at the engine's budget keeps more of the tail
+verbatim and so more `keep` facts that lie there. A result outside is a finding. Tooling: none.
