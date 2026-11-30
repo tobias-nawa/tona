@@ -27,6 +27,7 @@ into `work/diag` (no measurable cost; up to ~45 GB per fault; newest dump kept, 
 - Add the file to `engine/tests/`, register `tona_unit_test(<name> SOURCES ... LIBS ...)` in `engine/CMakeLists.txt`.
   `tests/test_support.h` has `EXPECT`, `TempDir` and a GGUF writer.
 - Test behavior, not implementation.
+- Show every new test red once: undo the change in a copy of the file, run the test, see it fail, restore the file.
 - A value read once per process (`static`) needs one process per setting (see `request_options`, `env_budget`).
 - Skipped on some machines: exit 77 and `SKIP_RETURN_CODE 77` (see `uring`).
 - A bug you find: write the test, mark it `DISABLED` (ctest) or `xfail` (pytest), report it.
