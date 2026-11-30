@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <exception>
 #include <random>
 #include <vector>
 
@@ -307,7 +308,7 @@ void bench(const Layer& L) {
 
 }  // namespace
 
-int main() {
+int main() try {
     const Layer L;
     for (int nb : {1, 4, 8}) check_decode(L, nb);
     for (uint32_t seed : {1u, 2u, 3u}) check_replay(L, seed);
@@ -321,4 +322,7 @@ int main() {
     bench(L);
     std::printf(fails ? "FAILED: %d\n" : "OK\n", fails);
     return fails ? 1 : 0;
+} catch (const std::exception& e) {
+    std::fprintf(stderr, "test_gpu_mamba: %s\n", e.what());
+    return 2;
 }

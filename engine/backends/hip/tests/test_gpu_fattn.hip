@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <random>
 #include <string>
 #include <vector>
@@ -446,7 +447,7 @@ int run_mode(int argc, char** argv) {
     return stress_all(static_cast<int>(n)) ? 0 : 1;
 }
 
-int main(int argc, char** argv) {
+int main(int argc, char** argv) try {
     if (const int rc = run_mode(argc, argv); rc >= 0) return rc;
     bool ok = true;
     ok = run_shape({kOrnith, 16, 2}, {{0, 1}, {1, 2}, {15, 1}, {16, 3}, {100, 4}, {4000, 3}, {32767, 4}, {262140, 3}},
@@ -460,4 +461,7 @@ int main(int argc, char** argv) {
     ok = split_all() && ok;
     printf(ok ? "all ok\n" : "FAILED\n");
     return ok ? 0 : 1;
+} catch (const std::exception& e) {
+    std::fprintf(stderr, "test_gpu_fattn: %s\n", e.what());
+    return 2;
 }

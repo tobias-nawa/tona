@@ -68,7 +68,7 @@ void add_row_stats(Fp8Stat& s, const std::vector<_Float16>& xr, const std::vecto
     double e2 = 0, n2 = 0, mx = 0;
     int64_t flushed = 0;
     for (int64_t i = 0; i < n; i++) {
-        const double a = (float)xr[i], d = a - scale * e4m3_value(qr[i]);
+        const double a = (float)xr[i], d = a - (double)scale * e4m3_value(qr[i]);
         e2 += d * d, n2 += a * a, mx = std::max(mx, std::fabs(a));
         flushed += a != 0 && qr[i] % 128 == 0;
     }

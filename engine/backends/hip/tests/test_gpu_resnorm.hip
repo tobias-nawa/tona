@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <exception>
 #include <random>
 #include <vector>
 
@@ -182,7 +183,7 @@ void check_prefill(int d, int tokens, const Variant& v) {
 
 }  // namespace
 
-int main() {
+int main() try {
     Rig rig(gpu::probe::resnorm_kernels());
     for (int d : {2048, 4096, 2080})
         for (int nb : {1, 3, 4, 8})
@@ -194,4 +195,7 @@ int main() {
             check_prefill(d, 37, v);
     std::printf(fails ? "FAILED\n" : "all ok\n");
     return fails ? 1 : 0;
+} catch (const std::exception& e) {
+    std::fprintf(stderr, "test_gpu_resnorm: %s\n", e.what());
+    return 2;
 }

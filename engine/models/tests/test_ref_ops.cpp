@@ -95,7 +95,7 @@ void test_deltanet_silu_gate() {
     in.out_gate = ref::OutGate::Silu;
     std::fill(state.begin(), state.end(), 0.0f);
     ref::deltanet_recurrence(in, state.data(), silu_out.data());
-    for (int i = 0; i < 2; i++) EXPECT(near(silu_out[i], plain[i] / ref::sigmoid(z[i]) * ref::silu(z[i])));
+    for (int i = 0; i < 2; i++) EXPECT(near(silu_out[i], plain[i] / (double)ref::sigmoid(z[i]) * ref::silu(z[i])));
 }
 
 void test_swiglu() {

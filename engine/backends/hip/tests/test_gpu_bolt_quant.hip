@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <exception>
 #include <memory>
 #include <random>
 #include <string>
@@ -322,7 +323,7 @@ void check_all(Rig& rig, const Weights& w) {
 
 }  // namespace
 
-int main() {
+int main() try {
     Rig rig(tona::gpu::probe::quant_matvec_kernels());
     std::vector<Weights> all;
     all.push_back(random_weights(40, 4096, 517, 1));
@@ -338,4 +339,7 @@ int main() {
     if (tona::env::flag("TONA_BOLT_SPEED")) bench_all(rig);
     std::printf(fails ? "FAILED: %d\n" : "all passed\n", fails);
     return fails != 0;
+} catch (const std::exception& e) {
+    std::fprintf(stderr, "test_gpu_bolt_quant: %s\n", e.what());
+    return 2;
 }

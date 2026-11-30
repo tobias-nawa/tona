@@ -36,11 +36,11 @@ void Qwen35MoeProgram::alloc_mixer_buffers() {
     b_.t_o = g_.alloc_b(s.ost);
     b_.t_raw = g_.alloc_b(s.vd);
     b_.q_o = g_.alloc_q8_b(s.ost);
-    b_.t_qfull = g_.alloc_b(2 * s.nh * s.hd);
-    b_.t_qn = g_.alloc_b(s.nh * s.hd);
-    b_.t_g = g_.alloc_b(s.nh * s.hd);
-    b_.t_k = g_.alloc_b(s.nkv * s.hd);
-    b_.t_v = g_.alloc_b(s.nkv * s.hd);
+    b_.t_qfull = g_.alloc_b((size_t)2 * s.nh * s.hd);
+    b_.t_qn = g_.alloc_b((size_t)s.nh * s.hd);
+    b_.t_g = g_.alloc_b((size_t)s.nh * s.hd);
+    b_.t_k = g_.alloc_b((size_t)s.nkv * s.hd);
+    b_.t_v = g_.alloc_b((size_t)s.nkv * s.hd);
     // Partial results of the split attention: sized for the largest pass whatever the context (mega_op_fattn.h)
     const size_t floats = (size_t)MEGA_BMAX * s.nh * kFattnSplits * (s.hd + 2);
     b_.part = g_.alloc(floats);

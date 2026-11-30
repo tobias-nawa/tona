@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <exception>
 #include <numeric>
 #include <random>
 #include <vector>
@@ -235,7 +236,7 @@ void check_prefill(int n, int ne, int ff) {
 
 }  // namespace
 
-int main() {
+int main() try {
     Rig rig(gpu::probe::latent_moe_kernels());
     for (int nb : {1, 4, 8})
         for (int ff : {1536, 2560}) check_relu2(rig, nb, nb == 1 ? 9 : 31, ff);
@@ -247,4 +248,7 @@ int main() {
     check_prefill(300, 9, 2560);
     std::printf(fails ? "FAILED\n" : "all ok\n");
     return fails ? 1 : 0;
+} catch (const std::exception& e) {
+    std::fprintf(stderr, "test_gpu_moe_latent: %s\n", e.what());
+    return 2;
 }
