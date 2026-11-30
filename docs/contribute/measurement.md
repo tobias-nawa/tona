@@ -19,6 +19,9 @@ quality checks: [backends/README.md](../backends/README.md#checks). Every measur
    `tools/gates/measurement_privacy.py` rejects a `"top"` field in `research/measurements/*.jsonl`.
 8. **A measured gain is never dropped at the first try** (section [Before a gain is dropped](#before-a-gain-is-dropped)),
    however small and also when it misses the keep threshold of the plan.
+9. **Stages, read after each:** a run longer than about 30 minutes is split into stages of 10 to 30 minutes; the plan
+   names each stage's question and its stop or adjust rule. After a stage, read the results and fix what they show (a
+   scoring error, a knob, a bug) before the next stage is queued, so a long run is never redone for a small change.
 
 ## Models
 
