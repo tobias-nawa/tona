@@ -245,7 +245,7 @@ loads (next best fixed arms 4.5 % and 3.8 % lower).
 Next, only if it is wanted: a per-request correction of the pass price (observed time per pass against the table) in the
 width choice, A/B against today; the measured table values above are the reference for it.
 
-### Per-request pass price in the width choice: dropped (switch `TONA_PASS_PRICE`, default 0)
+### Per-request pass price in the width choice: dropped, code removed
 
 Idea: price a verify pass of width w as table[w] times the ratio of measured to table pass time of this request, so the width
 choice follows the real cost instead of one table (target: Ornith code +2.5 % without the prose loss). Built from `ae0c4e51`
@@ -268,6 +268,7 @@ and never corrected it. v2 and v3 remove that and also remove the effect: a requ
 to learn a price, and one scale changes nothing where the shape of the table decides. The only change that moved Ornith code in
 the earlier series was the shape of the table (+2.3 % code, -2.0 % prose), a trade-off between workloads.
 
-Decision: the pass price stays the table (default 0); the variants stay behind the switch. Fresh search for the width choice:
+Decision: the pass price stays the table; the code of the three variants is removed from `engine/server` (the shared code of the
+reference stays unchanged); it is rebuilt from `ae0c4e51` (v1) and `15f1696b` (v2, v3, switch `TONA_PASS_PRICE`). Fresh search for the width choice:
 nothing in the repository or the notes of this branch estimates the pass price online; the open lever is the shape of the table
 per workload class, which needs a workload signal (acceptance level) as input, not a per-request time.

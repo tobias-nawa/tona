@@ -60,43 +60,12 @@ void Generator::chain_draw(Stream& s) {
     s.ch_pk.token = sample(s.qd.back(), s.rng), s.ch_pk.q = s.qd.back().prob(s.ch_pk.token);
 }
 
-// Price of a verify pass of width w in this request: the table, scaled by what the passes of this request cost against
-// it. A width uses its own ratio after kMinPasses passes of it, before that the mean ratio. TONA_PASS_PRICE=0: the
-// table alone
-double Generator::mpass_price(const Stream& s, int w) const {
-    static const int mode =
-        (int)tona::env::integer("TONA_PASS_PRICE", 0);  // 0 table (default), 1 per width, 2 one scale
-    const int i = std::clamp(w, 1, backend::BMAX);
-    if (mode == 0) return t_mpass_[i];
-    constexpr int kMinPasses = 3;
-    return t_mpass_[i] * (mode == 1 && s.pr_n[i] >= kMinPasses ? s.pr_ratio[i] : s.pr_mean);
-}
-
-// A pass of width w took ms_fw: update the ratio of that width (running mean over the first passes, then EMA) and the
-// mean over all widths. The ratio is clamped to 0.6 .. 1.6: the first pass of a width after a cold cache can take twice
-// the table, and a width that looks that expensive is not tried again to correct it. Single conversation passes only:
-// the table t_mpass_ is the price of one conversation
-void Generator::observe_pass_price(Stream& s, double ms_fw) {
-    const int w = (int)s.blk.size();
-    if (w < 1 || w > backend::BMAX || t_mpass_[w] <= 0 || ms_fw <= 0) return;
-    constexpr double kEma = 0.2, kMean = 0.1, kLo = 0.6, kHi = 1.6;
-    const double r = std::clamp(ms_fw / t_mpass_[w], kLo, kHi);
-    // The first pass of each width of a request is not used: it runs on a cold cache
-    if (!s.pr_first[w]) {
-        s.pr_first[w] = true;
-        return;
-    }
-    const int n = ++s.pr_n[w];
-    s.pr_ratio[w] = n <= 5 ? s.pr_ratio[w] + (r - s.pr_ratio[w]) / n : s.pr_ratio[w] + kEma * (r - s.pr_ratio[w]);
-    s.pr_mean += kMean * (r - s.pr_mean);
-}
-
 void Generator::chain_begin(Stream& s, bool multi, int n_o, double e_o) {
     s.ch_probe = ++s.probe % 32 == 0;
     s.raw_q.clear();
     s.ch_best = 0, s.ch_i = 0, s.ch_e = 1, s.ch_run = 1;
     s.ch_multi = multi, s.ch_no = n_o, s.ch_eo = e_o, s.ch_w = multi ? s.weight : 1;
-    const double c0 = multi ? t_xpass_[std::min(n_o + 1, backend::BMAX)] : mpass_price(s, 1) + t_fill_;
+    const double c0 = multi ? t_xpass_[std::min(n_o + 1, backend::BMAX)] : t_mpass_[1] + t_fill_;
     s.ch_best_rate = (e_o + s.ch_w) / c0;
 }
 
@@ -104,7 +73,7 @@ bool Generator::chain_push(Stream& s) {
     static const bool fixed = tona::env::flag("TONA_MTP_FIXED");
     const auto cost = [&](int k) {
         return s.ch_multi ? t_xpass_[std::clamp(s.ch_no + k + 1, 0, backend::BMAX)] + k * t_step_
-                          : mpass_price(s, k + 1) + t_fill_ + k * t_step_;
+                          : t_mpass_[k + 1] + t_fill_ + k * t_step_;
     };
     const int kf = forced_draft_width();
     const int nmax = kf > 0 ? std::min(kf, s.ch_nmax) : s.ch_nmax;

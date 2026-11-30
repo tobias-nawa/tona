@@ -170,7 +170,6 @@ void Generator::post(Stream& s, const float* lg, double ms_fw) {
     const int a = accept_drafts(s, lg, next);
     const int drafted = (int)s.blk.size() - 1;
     log_pass(s, a, ms_fw);
-    if (!s.forcing && !s.ch_multi) observe_pass_price(s, ms_fw);
     if (!s.from_sfx && !s.forcing) (dfl_ ? s.calib : s.mcal)[s.greedy ? 0 : 1].observe(s.raw_q.data(), drafted, a);
     mg_.commit(a + 1);
     if (s.gate_on)

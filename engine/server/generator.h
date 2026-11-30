@@ -81,11 +81,6 @@ struct Stream {
     bool gate_on = false;
     int64_t probe = 0;
     bool full = true;
-    // Measured price of a verify pass of this request against the table (EMA of measured / table per width run; the
-    // widths not run yet use the mean ratio): draft.cpp mpass_price()
-    double pr_ratio[9] = {1, 1, 1, 1, 1, 1, 1, 1, 1}, pr_mean = 1;
-    int pr_n[9] = {};
-    bool pr_first[9] = {};
     int64_t passes = 0, gen_tokens = 0, sfx_passes = 0, sfx_tokens = 0;
     int prev_n = 3;  // block size and accepted + 1 in the last pass: expectation for the other conversations
     double prev_e = 2.5;
@@ -265,8 +260,6 @@ private:
     bool has_drafter() const { return dfl_ || mg_.has_mtp(); }
     // MTP head chain: begin after the catch-up, push evaluates the proposal (true: continue with s.blk.back()), end
     // shortens. Several conversations take their steps together (mtp_step_multi)
-    double mpass_price(const Stream& s, int w) const;
-    void observe_pass_price(Stream& s, double ms_fw);
     void chain_begin(Stream& s, bool multi, int n_o, double e_o);
     bool chain_push(Stream& s);
     void chain_draw(Stream& s);
