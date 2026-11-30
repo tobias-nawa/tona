@@ -15,6 +15,7 @@
 #pragma once
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -27,6 +28,7 @@
 
 #include "backend/backend.h"
 #include "backend/env.h"
+#include "backend/priority.h"
 #include "cpu/dflash.h"
 #include "model/model_base.h"
 #include "model/tokenizer.h"
@@ -152,6 +154,10 @@ public:
     int seqs() const { return mg_.seqs(); }
     void use_slot(int s) { mg_.use_slot(s); }
     bool idle_tick() { return mg_.vram_tick(); }  // engine thread, no request running
+    // Work priority under short VRAM: if the backend asked, stash the least recently used idle conversation (not in
+    // busy, never a running stream) to RAM and release its slot. True if one was parked.
+    bool park_idle_if_requested(const std::vector<int>& busy);
+    int idle_parks() const { return idle_parks_.load(); }  // conversations parked this way since the start
     // Sliced prefill: if yield is set, prefill computes long prompts in slices of TONA_PREFILL_SLICE tokens (default
     // 4096) and calls yield in between so other conversations keep running; afterwards the same slot is active
     void set_yield(std::function<void()> f) { yield_ = std::move(f); }
@@ -333,6 +339,7 @@ private:
     bool full_ = true;  // the last pass accepted all drafts: next drafter block is large
     // Measured without gain, off by default (TONA_MTP_MULTI=1 turns it on)
     bool mtp_multi_ = tona::env::flag("TONA_MTP_MULTI");
+    std::atomic<int> idle_parks_{0};
     bool stash_skip_logged_ = false;  // the "not stashed" reason is logged once
     bool aborted_ = false;
 };

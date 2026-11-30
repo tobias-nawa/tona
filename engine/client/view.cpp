@@ -40,7 +40,9 @@ std::string status_line(const UiState& s) {
     const std::string name = loaded_name(s);
     if (!name.empty()) line += " · " + tr("status_model") + " " + bold(name);
     line += " · " + conversations_text(v.conversation_count());
-    return line + " · " + tr("status_priority") + " " + tr("priority_" + get_value(s.config, "priority"));
+    const std::string prio =
+        v.kv_pool.present && !v.kv_pool.priority.empty() ? v.kv_pool.priority : get_value(s.config, "priority");
+    return line + " · " + tr("status_priority") + " " + tr("priority_" + prio);
 }
 
 KeyHints page_hints(const UiState& s) {

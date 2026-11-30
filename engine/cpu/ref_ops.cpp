@@ -99,7 +99,7 @@ void rms_norm(float* x, int64_t n, float eps, const float* w) {
 // scales the frequency per pair and cos/sin by mscale.
 void rope(float* x, int64_t n_rot, int64_t pos, float base) {
     const int64_t half = n_rot / 2;
-    const tona::rope::YarnTable& yarn = tona::rope::yarn_active(base);
+    const tona::rope::YarnTable& yarn = tona::rope::yarn_active(base, (int)n_rot);
     for (int64_t i = 0; i < half; i++) {
         const auto [c, s] = tona::rope::pair_cos_sin(yarn, n_rot, pos, base, i);
         const double x0 = x[i], x1 = x[i + half];

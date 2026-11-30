@@ -15,8 +15,8 @@ and not `0`. Measurement switches and test hooks are listed at the end ([Diagnos
 | `TONA_VRAM_GB` | number | unset | VRAM the engine may use instead of "all except the reserve". |
 | `TONA_PROMPT_RAM_GB` | number | 12, or derived from `TONA_RAM_GB` | Upper bound of RAM for stored conversations; `0` stores none. |
 
-**Stored conversations (`backend/budget.h`, `server/prompt_cache.cpp`).** A conversation is stored only if its copy
-(`stash_bytes`) is at most `TONA_PROMPT_RAM_GB` and, plus an 8 GB reserve (`STASH_RESERVE_GB`), fits the free RAM: the
+**Stored conversations (`backend/priority.h`, `server/prompt_cache.cpp`).** A conversation is stored only if its copy
+(`stash_bytes`) is at most `TONA_PROMPT_RAM_GB` and, plus a reserve of 8 GB (`TONA_PRIORITY` balanced; work 10, tona 6), fits the free RAM: the
 smaller of MemAvailable and, per cgroup up to the root, `memory.max` minus anonymous, shared and kernel memory (page cache
 does not count; a `systemd-run -p MemoryMax=...` scope is honoured). Older conversations are dropped first. Otherwise the
 log says "not stashed: needs ... GB, budget ... GB, free RAM ... GB" and the next request computes from scratch; nothing goes
@@ -237,7 +237,7 @@ Read by the programs in `engine/tools/`.
 | Variable | Type | Default | Meaning |
 |---|---|---|---|
 | `TONA_PORT` | text | 8662 | `tona`: server port (also a settings key; this variable wins), unless `--url` is given. |
-| `TONA_USE`, `TONA_PRIORITY`, `TONA_CLOSE` | text | desktop, balanced, ask | Control-centre keys of `tona.conf` ([client.md](client.md)): `tona config set use\|priority\|close`. The engine does not read `TONA_USE`. `TONA_PRIORITY` is read only by the Metal backend in a start without `TONA_RAM_GB`: `tona` (server first) leaves the 1.5 GB `TIERED_CACHE_MIN_GB` out of the arena's reserve (`backend/priority.h`); `work`, `balanced`, unknown text and any start with `TONA_RAM_GB` keep it. `TONA_CLOSE` (ask, keep, stop) is what `q` does with the server. |
+| `TONA_USE`, `TONA_PRIORITY`, `TONA_CLOSE` | text | desktop, balanced, ask | Control-centre keys of `tona.conf` ([client.md](client.md)): `tona config set use\|priority\|close`. The engine does not read `TONA_USE`. `TONA_PRIORITY` is read only by the Metal backend in a start without `TONA_RAM_GB`: `tona` (server first) leaves the 1.5 GB `TIERED_CACHE_MIN_GB` out of the arena's reserve (`backend/priority.h`); `work`, `balanced`, unknown text and any start with `TONA_RAM_GB` keep it. On the reference backend the priority also sets the RAM reserve of stashes (work 10, balanced 8, tona 6 GB) and, under `work`, short VRAM (below half the VRAM reserve) parks the least recently used idle conversation to RAM, never a running stream (`/status` `kv_pool.idle_parked`; `TONA_DIAG` logs it). `TONA_CLOSE` (ask, keep, stop) is what `q` does with the server. |
 | `TONA_START_CMD` | text | `just start` in a checkout, else `systemctl --user start tona-server` | Command `tona` uses to start the server (`s` key, `--start`, agent commands). |
 
 ## release scripts
@@ -266,7 +266,7 @@ Read by `tona` when it starts a coding agent ([client.md](client.md#coding-agent
 | Variable | Type | Default | Meaning |
 |---|---|---|---|
 | `TONA_TOOLS` | text | unset (all tools) | `lean`: Claude Code with six tools (Bash, Read, Edit, Write, Glob, Grep), no MCP (about 4.8K instead of 20K tokens up front), OpenCode without the skill scan; a list such as `Bash,Read` picks Claude Code tools. |
-| `TONA_COMPACT` | text | `128k` | Claude Code compacts from this size; applies only when the server's context is 128K or more. |
+| `TONA_COMPACT` | text | `128k` | Claude Code's compaction window: it compacts at about this size minus its output reserve and margin (about 107K for `128k`); applies only when the server's context is 128K or more. |
 | `TONA_MODE` | text | `acceptEdits` | Claude Code `--permission-mode`, e.g. `auto`. |
 | `TONA_EFFORT` | text | `medium` (else the settings file's) | Claude Code `--effort`; the Agents page sets it; an explicit `--effort` wins. |
 | `TONA_API_KEY_FILE` | text | `~/.config/tona/api-key` (else the settings file's) | API key file the agents send; without it the key is `local`. |
@@ -293,7 +293,7 @@ Megakernel and GPU:
 Test hooks:
 
 - `TONA_TEST_FREEZE_MS` (build `-DTONA_WAIT_DIAG=ON`): waits at barrier `TONA_TEST_FREEZE_GEN` (300) in launch `TONA_TEST_FREEZE_LAUNCH` (20) stand still this long, at most 1000 (the driver resets the GPU after 2 s); `TONA_TEST_FREEZE_ALL=1` freezes all blocks. `TONA_TEST_EVICT_MS` (same build): the host answers every eviction-credit request with this many ms; the start is refused unless `TONA_MEGA_BUDGET_MS` plus it is below 1000. `TONA_TEST_STALL_MS`: stall the CPU once at layer 10.
-- `TONA_TEST_STASH_RESERVE_GB` (8): RAM that must stay free after a stash; 0 reproduces the stash-copy hang. `TONA_TEST_STASH_STALL_MS` with `TONA_TEST_STASH_STALL_DIR` (`stash` or `unstash`): the first copy waits for a host word set after this many ms (`-1`: never). `TONA_TEST_COPY_GRACE_S` (60): shorter grace after a stalled copy. `TONA_TEST_STASH_STALL_SAFE`: with `-1`, set the word right before exit code 75.
+- `TONA_TEST_STASH_RESERVE_GB` (the priority's reserve, 8 GB balanced): RAM that must stay free after a stash; 0 reproduces the stash-copy hang. `TONA_TEST_STASH_STALL_MS` with `TONA_TEST_STASH_STALL_DIR` (`stash` or `unstash`): the first copy waits for a host word set after this many ms (`-1`: never). `TONA_TEST_COPY_GRACE_S` (60): shorter grace after a stalled copy. `TONA_TEST_STASH_STALL_SAFE`: with `-1`, set the word right before exit code 75.
 
 Metal probes:
 

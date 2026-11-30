@@ -34,7 +34,7 @@
     "verified": true,
     "commercial_use": "limited",
     "redistribution": "limited",
-    "notes": "MODEL_LICENSE read (first 5 of 11k characters in detail): royalty-free limited license; users or affiliates with over 100 million monthly active users or over RMB 1 billion annual revenue must request a separate license that NetEase may grant at its sole discretion; downstream recipients must be bound to the same terms; derivative works (fine-tunes, quantizations, outputs-based models) are covered. Code repository is Apache-2.0. Verdict policy (README, 2026-11-19): this licence term does not lower tona_fit; kept here for an installer label."
+    "notes": "MODEL_LICENSE read (first 5 of 11k characters in detail): royalty-free limited license; users or affiliates with over 100 million monthly active users or over RMB 1 billion annual revenue must request a separate license that NetEase may grant at its sole discretion; downstream recipients must be bound to the same terms; derivative works (fine-tunes, quantizations, outputs-based models) are covered. Code repository is Apache-2.0. Commercial use is limited or conditional; the installer shows the licence name and link."
   },
   "architecture": {
     "kind": "Qwen3-ASR-1.7B (audio encoder plus Qwen3 decoder) with stable-prefix streaming decoding",

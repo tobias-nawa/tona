@@ -4,6 +4,7 @@
 #include <stdexcept>
 
 #include "backend/budget.h"
+#include "backend/priority.h"
 #include "server/generator.h"
 
 namespace tona::server {

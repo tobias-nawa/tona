@@ -40,6 +40,17 @@ struct Memory {
     double tona_gpu = 0;   // what the model holds for the GPU: weights and buffers (config.vram_gb)
 };
 
+// Live dynamic KV pool telemetry from /status kv_pool (Stage 3, #32)
+struct KvPoolView {
+    double vram_kv_mb = 0;
+    double gtt_kv_mb = 0;
+    int slots_active = 0;
+    int slots_cold = 0;
+    int slots_parked = 0;
+    std::string priority;
+    bool present = false;
+};
+
 struct ServerView {
     bool up = false;         // /status answered
     bool ready = false;      // model loaded
@@ -53,6 +64,7 @@ struct ServerView {
     int queue = 0;
     std::vector<RecentRequest> recent;  // newest last
     Memory mem;
+    KvPoolView kv_pool;
 
     // Loading: server up, model not ready, no error. Progress is the mean over the phases.
     bool loading() const { return up && !ready && error.empty(); }
