@@ -16,7 +16,7 @@ Two paths: **Use Tona** installs a signed release, **Build from source** builds 
 
 Support tiers: [backends/README.md](backends/README.md#tiers). Platform status: [README](../README.md#hardware).
 
-# Use Tona
+## Use Tona
 
 | Platform | Release | Tier |
 |---|---|---|
@@ -29,7 +29,7 @@ Support tiers: [backends/README.md](backends/README.md#tiers). Platform status: 
 Every release program checks the maintainer's signature and the SHA-256 of every file before it installs
 ([update.md](use/update.md#checking-a-release-by-hand)). Nothing is installed as root.
 
-## Linux, AMD (reference)
+### Linux, AMD (reference)
 
 | Need | Value |
 |---|---|
@@ -58,7 +58,7 @@ Details: [installer.md](use/installer.md).
 Setup again: `tona setup`. Without a screen: `tona setup --models coder --yes`. The server listens on
 `http://127.0.0.1:8662`.
 
-## macOS, Apple silicon
+### macOS, Apple silicon
 
 Experimental: the Metal backend is tier 3 ([macos.md](use/macos.md)).
 
@@ -85,13 +85,13 @@ The setup is the same as on Linux ([installer.md](use/installer.md)). The server
 | Update | `tona update` |
 | Uninstall | `tona uninstall` |
 
-## Windows, NVIDIA and CPU only
+### Windows, NVIDIA and CPU only
 
 No release. `tona.exe` and the engine build natively; there is no GPU backend in a release. The CUDA backend is in
 development ([cuda.md](backends/cuda.md)). Build it yourself: [Windows](#windows). Other hardware: tell your coding
 agent "optimize Tona for my hardware" ([guide](contribute/optimize-for-your-hardware.md)).
 
-# Build from source
+## Build from source
 
 Rules for changes: [AGENTS.md](../AGENTS.md). Recipes and layout: [development.md](contribute/development.md). Every
 build runs the gates with `just lint` and the tests with `just test`; neither needs a GPU or a model.
@@ -104,7 +104,7 @@ build runs the gates with `just lint` and the tests with `just test`; neither ne
 | Windows | Visual Studio, CMake, Ninja, OpenSSL | none, or CUDA | `engine-windows`, `engine-windows-cuda` |
 | macOS | Xcode tools, Homebrew packages | Metal, tier 3 | `engine-macos` |
 
-## Linux, AMD (ROCm)
+### Linux, AMD (ROCm)
 
 Prerequisites:
 
@@ -140,7 +140,7 @@ Tests:
 | `just test-gpu` | GPU and model | tests with the model, API test |
 | `just ready` | all of the above that fit this machine | the set before review |
 
-## Linux, without a GPU
+### Linux, without a GPU
 
 For any other GPU, a laptop or a container. Same prerequisites as above, except GPU access.
 
@@ -155,7 +155,7 @@ CI runs exactly these steps on Ubuntu 24.04 with `g++-14`, `cmake`, `ninja-build
 `python3-venv`, `python3-pip`, `jq`, `curl` and the `just` release binary (job `ubuntu-no-gpu`). The engine builds and
 its tests run; the server cannot load a model without a backend.
 
-## Linux, NVIDIA (CUDA)
+### Linux, NVIDIA (CUDA)
 
 Tier 3, experimental ([engine/backend/cuda/AGENTS.md](../engine/backend/cuda/AGENTS.md)). Built and tested with CUDA
 13.0.88, 13.2, 13.4 and 13.5; 13.0 is the minimum.
@@ -174,7 +174,7 @@ ctest --test-dir work/build/cuda -L unit --output-on-failure
 `TONA_CUDA_ARCHS` is `sm_120` here (Blackwell); the default `"80;89;120"` builds one fatbinary for Ampere, Ada and
 Blackwell. `just lint` and `just test` need `scripts/setup.sh --no-gpu` as above.
 
-## Windows
+### Windows
 
 Native Windows 11, no WSL. CI builds and tests the engine, `tona.exe` and the installer without a GPU (job
 `engine-windows`); the CUDA backend compiles and links in CI without a device (job `engine-windows-cuda`). Whether it
@@ -190,9 +190,16 @@ Prerequisites:
 | OpenSSL 3.x development files (headers and MSVC import libraries) | `vcpkg install openssl:x64-windows`, or Chocolatey `openssl` |
 | CUDA Toolkit (CUDA build only) | 13.0 or newer, matched to Visual Studio |
 
-OpenSSL: pass the install root as `OPENSSL_ROOT_DIR`; with vcpkg that is `<vcpkg>\installed\x64-windows`. Put its `bin`
-folder on `PATH` for the tests. CI finds it in `C:\Program Files\OpenSSL`, `C:\Program Files\OpenSSL-Win64` or
-`C:\vcpkg\installed\x64-windows` and installs it with `choco install openssl` otherwise.
+OpenSSL, two routes; both give a root folder to pass as `OPENSSL_ROOT_DIR`:
+
+| Route | Command | Root |
+|---|---|---|
+| vcpkg | `vcpkg install openssl:x64-windows` | `<vcpkg>\installed\x64-windows` |
+| Chocolatey (the route CI uses when no OpenSSL is found) | `choco install openssl -y` | `C:\Program Files\OpenSSL` or `C:\Program Files\OpenSSL-Win64` |
+
+CI first looks in `OPENSSL_ROOT_DIR`, `C:\Program Files\OpenSSL`, `C:\Program Files\OpenSSL-Win64` and
+`C:\vcpkg\installed\x64-windows`, and runs `choco install openssl` only when none has the headers and import libraries.
+Put the root's `bin` folder on `PATH` for the tests.
 
 Open an **x64 Native Tools Command Prompt** (or run `vcvars64.bat`), then:
 
@@ -238,7 +245,7 @@ work\venv-tools\Scripts\pre-commit run --all-files
 clang-tidy needs the Linux toolchain, so `just lint` is not available; CI runs the Windows jobs. Test conditions for a
 measurement: `python tools\hw_report.py` and `python tools\quiet_check.py`.
 
-## macOS (Metal)
+### macOS (Metal)
 
 Tier 3, experimental. CI job `engine-macos` runs these steps on `macos-15` without a model.
 
@@ -262,7 +269,7 @@ cmake --build work/build/installer && ctest --test-dir work/build/installer --ou
 environment `work/venv-tidy` (`tools/gates/requirements-tidy-macos.txt`). Run the Metal build against the CPU reference
 with a model: `work/build/mtl/tona-check MODEL.gguf "PROMPT" -n 200`. More: [macos.md](use/macos.md#build-from-source).
 
-## Common errors
+### Common errors
 
 | Error | Fix |
 |---|---|
