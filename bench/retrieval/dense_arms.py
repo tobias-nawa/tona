@@ -28,6 +28,7 @@ POOL = 100  # chunks per ranking that enter the fusion
 RERANK_TOP = 30
 QUERY_TASK = "Given a question about a software repository, retrieve the code or documentation that answers it"
 MAX_CHUNK_TOKENS = 1024
+ENCODERS: dict[tuple, object] = {}  # evaluate.py builds one arm per call; the encoders outlive the calls
 QUERY_VECTORS: dict[tuple[int, str], np.ndarray] = {}
 RERANK_PREFIX = (
     "<|im_start|>system\nJudge whether the Document meets the requirements based on the Query and the Instruct "
@@ -185,16 +186,15 @@ def token_counter(tokenizer) -> Callable[[str], int]:
 
 def build_arms(texts: dict[str, str], names: list[str], target: int, overlap: int) -> dict[str, dict]:
     arms: dict[str, dict] = {}
-    encoders: dict[tuple, object] = {}
     key = hashlib.sha256("\0".join(f"{p}\0{t}" for p, t in sorted(texts.items())).encode()).hexdigest()
     for arm in names:
         kind, parts, options = parse(arm)
         model = MODELS[parts[0]]
         dim = int(options["dim"]) if "dim" in options else None
         enc_key = (parts[0], dim, kind == "late")
-        if enc_key not in encoders:  # one encoder per model and width: every arm of a run held its own copy in VRAM
-            encoders[enc_key] = load_encoder(model, dim, kind == "late")
-        enc = encoders[enc_key]
+        if enc_key not in ENCODERS:  # one encoder per model and width: every arm of a run held its own copy in VRAM
+            ENCODERS[enc_key] = load_encoder(model, dim, kind == "late")
+        enc = ENCODERS[enc_key]
         chunks, owners = rcorpus.chunk_corpus(texts, target, overlap, token_counter(enc.tokenizer))
         ckey = f"{key}{target}{overlap}"
         if kind == "late":
