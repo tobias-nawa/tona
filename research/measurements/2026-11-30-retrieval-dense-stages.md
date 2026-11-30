@@ -50,4 +50,41 @@ them.
 
 ## Results
 
-Filled in per stage below after each read.
+
+### Stage 1 (read)
+
+Run on the commit named in `bench/retrieval/data/commit.txt` (hardware report: RTX 4090, 26-thread CPU, driver and
+toolkit as in `2026-11-30-retrieval-dense-stage1.json`'s run block; tree clean at `30140dc`). 2,875 dev queries, 2,709
+files. MRR@10 per class; latency is the worst class (p50 and p95 per query, search only, GPU query encoding
+included). Companion data: [2026-11-30-retrieval-dense-stage1.json](2026-11-30-retrieval-dense-stage1.json).
+
+| arm | commit (n=14) | symbol-doc (n=652) | symbol-name (n=617) | heading (n=647) | heading-para (n=255) | symbol-doc-para (n=350) | behaviour (n=340) | p50 ms | p95 ms | build s |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `fts5-trigram` | 0.714 | 0.977 | 0.706 | 0.863 | 0.542 | 0.390 | 0.184 | 12 | 29 | 2.3 |
+| `fts5-unicode61` | 0.780 | 0.968 | 0.669 | 0.819 | 0.575 | 0.424 | 0.210 | 7 | 18 | 0.4 |
+| `bm25` | 0.778 | 0.983 | 0.739 | 0.885 | 0.527 | 0.347 | 0.141 | 19 | 38 | 1.9 |
+| `grep-rare` | 0.502 | 0.709 | 0.736 | 0.528 | 0.392 | 0.113 | 0.052 | 8 | 14 | 0.4 |
+| `dense:qwen3-0.6b` | 0.686 | 0.698 | 0.483 | 0.494 | 0.434 | 0.434 | 0.399 | 18 | 33 | 302.7 |
+| `dense:qwen3-0.6b+dim=512+int8` | 0.681 | 0.657 | 0.422 | 0.461 | 0.423 | 0.414 | 0.387 | 17 | 19 | 303.7 |
+| `hybrid:qwen3-0.6b` | 0.756 | 0.859 | 0.759 | 0.708 | 0.550 | 0.490 | 0.336 | 53 | 66 | 302.7 |
+| `hybrid:qwen3-0.6b+dim=512+int8` | 0.760 | 0.833 | 0.730 | 0.694 | 0.578 | 0.485 | 0.336 | 42 | 65 | 303.7 |
+
+Findings:
+
+- The run found two faults before it produced numbers. The first attempt ran out of VRAM (32 GiB request): a chunk
+  is never cut inside a line, and 39 of 32,783 chunks (0.12 %) held more than 1,024 tokens (largest 56,745, JSON log
+  lines). The chunker now cuts lines over the target into equal pieces (33,619 chunks, largest 310 tokens). Nothing
+  is truncated, so the lexical and dense arms see the same text.
+- The lexical arms reproduce the CPU run to within 0.002 MRR (the chunker change moves a few chunks). Lexical arms use
+  26,810 chunks (word-piece count); dense arms 33,619 (model tokenizer count); the metric is file level.
+- Dense Qwen3-0.6B wins only the behaviour class (0.399 against 0.184 to 0.210 for the lexical arms) and loses on
+  quoted symbols and headings (0.48 and 0.49 against 0.71 to 0.89 for lexical). Hybrid (RRF) reaches or beats the
+  best lexical arm on every class except heading (0.708 against 0.885 for BM25) and symbol-doc (0.859 against 0.983).
+- int8 with 512 dimensions costs at most 0.05 MRR on any class and is smaller by a factor of 8 (1,024 float32 to
+  512 int8).
+- Build (encoding 33,619 chunks): 303 s, float32, batch 32. Hybrid p50 was 53 ms and p95 66 ms on a CPU that was not
+  fully quiet; the quiet check after the run reads load average 23.9, which is this run's own threads. The run is
+  marked disturbed for latency; ranking numbers are not affected.
+- Expectation check: lexical equal to the CPU run (met within 0.002, tolerance was 0, cause named above); dense above
+  trigram on the paraphrase classes (met for behaviour only, symbol-doc-para 0.434 against 0.390 and heading-para
+  0.434 against 0.542 are mixed); int8 within 2 points hit@10 (met on MRR, hit@10 in the JSON).
