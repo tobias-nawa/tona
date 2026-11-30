@@ -156,7 +156,7 @@ def label_scores(labels, ev, replaced_len):
     """{class: (hits, total)} plus "stale" for one event; only facts that the compaction replaced count."""
     text = "\n".join(text_of(m) for m in ev["messages"])
     out = {"keep": [0, 0], "fade": [0, 0], "superseded": [0, 0], "stale": [0, 0], "returns": [0, 0]}
-    checkpoint = {c["fact"] for c in labels["checkpoints"] if c["end"] == ev["end"]}
+    checkpoint = {c["fact"] for c in labels.get("checkpoints", []) if c["end"] == ev["end"]}
     for f in labels["facts"]:
         if f["class"] in ("keep", "fade") and f["msg"] < replaced_len:
             tally(out[f["class"]], has_all(f["needles"], text))
