@@ -255,7 +255,10 @@ in the first run (pressured `balanced` 62.8, `work` 59.3 tok/s mean). Expert slo
 **Active tooling.** `TONA_DIAG=1`, `TONA_VRAM_LOG=1`, `TONA_PRIORITY` per series; the series records `own_evicted_ms` (the server's
 own counter, from the path in its log) next to the sum of all processes.
 
-**Queue.** (position filled in at queueing)
+**Queue.** Checked with `gpu_queue.py --status` before queueing: no other measurement is planned in this slot by this worker; the
+queue held two exclusive jobs of other workers (a speed and a determinism run) and some CPU jobs ahead. Build of `origin/main`
+`17ce76bf` as CPU job (ticket position 7), the series job exclusive behind it (position 8). The jobs run after the two exclusive
+jobs ahead; no job of this plan is started on a busy GPU.
 
 ## Against the plan
 
