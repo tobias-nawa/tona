@@ -9,7 +9,7 @@ Requirements (native Windows, no WSL):
 - Windows 10/11 x64 with Visual Studio 2022 Build Tools (`Desktop development with C++`, MSVC 19.44+)
 - CMake 3.28+, Ninja, Git, Python 3.11+
 - OpenSSL 3.x development files (headers and MSVC import libraries; pass `-DOPENSSL_ROOT_DIR=...` if CMake does not find them, and put its `bin` folder on `PATH` for tests)
-- For the CUDA backend: NVIDIA CUDA Toolkit 13.0 or newer (`nvcc`; the CI job uses the pinned redistributable archives of 13.0.2) and a current display driver; the backend itself builds with MSVC as the nvcc host compiler
+- For the CUDA backend: NVIDIA CUDA Toolkit 13.0 or newer (`nvcc`; Visual Studio 2026 (MSVC 19.5x) needs 13.2 or newer, Visual Studio 2019 to 2022 works with 13.0; the CI job uses the pinned redistributable archives of 13.2.2) and a current display driver; the backend itself builds with MSVC as the nvcc host compiler
 
 Open an **x64 Native Tools Command Prompt** (or run `vcvars64.bat`) and build the engine and `tona.exe`:
 
