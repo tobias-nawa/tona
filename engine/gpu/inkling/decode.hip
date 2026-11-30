@@ -8,18 +8,19 @@
 #include "gpu/forward_util.h"
 #include "gpu/inkling/forward.h"
 #include "gpu/inkling/kernels.h"
+#include "gpu/inkling/prof.h"
 
 namespace tona::gpu::inkling {
 
 // Everything one token does on the device: norm of the embedding row, the 48 visits, the head
 void Forward::decode_body() {
     rms_rows({cur_, w_.tok_norm, cur_, 1, (int)h_.d, h_.rms_eps}, st_);
-    prof_.mark("embed");
+    prof_->mark("embed");
     nb_ = 0;
     for (uint32_t il = 0; il < h_.loop_start; il++) layer(il, il, false);
     loop_passes();
     for (uint32_t il = h_.loop_end; il < h_.n_layer; il++) layer(il, il, false);
-    prof_.mark("layers");
+    prof_->mark("layers");
     head(Logits::Last);
 }
 
@@ -51,10 +52,10 @@ const std::vector<float>& Forward::decode(int32_t token) {
             if (!exec_) capture_decode();
             HIPCHECK(hipGraphLaunch(exec_, nullptr));
         } else {
-            if (!graph_on_) prof_.begin();
+            if (!graph_on_) prof_->begin();
             decode_body();
-            prof_.mark("head");
-            prof_.end();
+            prof_->mark("head");
+            prof_->end();
         }
     } catch (...) {
         decoding_ = false;

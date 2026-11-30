@@ -7,6 +7,7 @@
 #include "gpu/gemm.h"
 #include "gpu/inkling/forward.h"
 #include "gpu/inkling/kernels.h"
+#include "gpu/inkling/prof.h"
 #include "gpu/ops.h"
 
 namespace tona::gpu::inkling {

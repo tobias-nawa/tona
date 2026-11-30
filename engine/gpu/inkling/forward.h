@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <vector>
 
 #include "gpu/inkling/prof.h"
@@ -17,7 +18,16 @@
 #include "gpu/matvec.h"
 #include "model/inkling2_loop.h"
 
+// The HIP types by name only: the test and the server include this header in plain C++ units
+struct ihipStream_t;
+struct hipGraphExec;
+namespace tona::gpu {
+struct Q8Meta;
+}
+
 namespace tona::gpu::inkling {
+
+class Prof;
 
 class Forward {
 public:
@@ -101,7 +111,7 @@ private:
     Weights w_;
     int64_t pos_ = 0, max_ctx_;
     Tap tap_;
-    Prof prof_;
+    std::unique_ptr<Prof> prof_;
     std::vector<Slot> slots_;
     std::vector<void*> allocs_;
     size_t vram_ = 0;
@@ -117,15 +127,15 @@ private:
     int32_t *idx_dev_, *tok_dev_, *pair_dev_;
     _Float16 *xh_, *xg_;
     const float* in_ptr_[3] = {};
-    hipStream_t st_ = nullptr;  // the stream of every launch: the default one, the capture stream during a capture
+    ihipStream_t* st_ = nullptr;  // the stream of every launch: the default one, the capture stream during a capture
     bool fast_, graph_on_, decoding_ = false, warm_ = false;
     int64_t* pos_dev_ = nullptr;
     int8_t *xq_ = nullptr, *xq2_ = nullptr;
     tona::gpu::Q8Meta *xm_ = nullptr, *xm2_ = nullptr;
     int32_t* ident_dev_ = nullptr;
     float* logits_pin_ = nullptr;
-    hipStream_t cap_ = nullptr;
-    hipGraphExec_t exec_ = nullptr;
+    ihipStream_t* cap_ = nullptr;
+    hipGraphExec* exec_ = nullptr;
     int T_ = 1;        // tokens of the current call
     uint32_t nb_ = 0;  // block states per token in blocks_
     std::vector<float> logits_, embed_;

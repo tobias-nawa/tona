@@ -6,6 +6,7 @@
 #include "gpu/gemm.h"
 #include "gpu/inkling/forward.h"
 #include "gpu/inkling/kernels.h"
+#include "gpu/inkling/prof.h"
 #include "model/quant.h"
 
 namespace tona::gpu::inkling {
@@ -83,6 +84,7 @@ Forward::Forward(const Inkling2LoopModel& m, int64_t max_ctx)
       h_(m.hp()),
       w_(m),
       max_ctx_(max_ctx),
+      prof_(std::make_unique<Prof>()),
       fast_(env::integer("TONA_INKLING_FAST", 1) != 0),
       graph_on_(fast_ && env::integer("TONA_INKLING_GRAPH", 1) != 0) {
     alloc_buffers();
@@ -258,7 +260,7 @@ void Forward::loop_passes() {
             const uint32_t slot = pass == 0 ? ip : h_.n_layer + (pass - 1) * n_core + (ip - start);
             if (pass > 0)
                 depth_mix({bank_, bank_out_, w_.layers[ip].msg_query, msgs_, (int)bank_nb, 4, d, T_, bs}, st_);
-            prof_.mark("msg_mix");
+            prof_->mark("msg_mix");
             layer(slot, ip, pass > 0);
         }
     }
@@ -268,16 +270,16 @@ void Forward::run(const int32_t* tokens, int n, Logits logits) {
     if (n < 1 || n > kChunk) throw std::runtime_error("inkling::Forward: chunk width out of range");
     if (pos_ + n > max_ctx_) throw std::runtime_error("inkling::Forward: context full");
     T_ = n;
-    if (n == 1) prof_.begin();
+    if (n == 1) prof_->begin();
     embed(tokens, n);
-    prof_.mark("embed");
+    prof_->mark("embed");
     nb_ = 0;
     for (uint32_t il = 0; il < h_.loop_start; il++) layer(il, il, false);
     loop_passes();
     for (uint32_t il = h_.loop_end; il < h_.n_layer; il++) layer(il, il, false);
-    prof_.mark("layers");
+    prof_->mark("layers");
     if (logits != Logits::None) head(logits);
-    if (n == 1) prof_.mark("head"), prof_.end();
+    if (n == 1) prof_->mark("head"), prof_->end();
     pos_ += n;
 }
 
