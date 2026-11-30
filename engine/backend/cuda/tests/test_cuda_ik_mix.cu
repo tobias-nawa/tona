@@ -1,7 +1,7 @@
 // Inkling depth attention and loop controller (kernels/ik_mix.h) against the CPU reference at the model's shapes
-// (d = 2304, up to 7 block states, 1 and 3 queries, rank 64). The CPU controller needs model tensors, so the test
-// repeats its formula (ref::controller) on plain vectors with the same rms_norm and double dot products; the real
-// tensors are checked against the oracle traces later. A token alone and in a call of 4 must agree bit for bit.
+// (d = 2304, up to 9 block states, 1 and 3 queries, rank 64). The controller runs against the real ref::controller on
+// synthetic F32 tensors; the tensors of the model follow with the oracle traces. A token alone and in a call of 4 must
+// agree bit for bit.
 #include <cuda_runtime.h>
 
 #include <algorithm>
@@ -96,28 +96,25 @@ struct CtlWeights {
     std::vector<float> down, gain, forget;
 };
 
+// The real ref::controller on F32 tensors built from the same weights
 std::vector<float> ctl_cpu(const CtlWeights& w, const std::vector<float>& cur, const std::vector<float>& msg,
                            int n_tok) {
+    auto tensor = [](const std::vector<float>& v, uint64_t in, uint64_t out) {
+        tona::TensorInfo t;
+        t.dims = {in, out};
+        t.type = 0;  // F32
+        t.bytes = v.size() * 4;
+        t.data = reinterpret_cast<const uint8_t*>(v.data());
+        return t;
+    };
+    const tona::TensorInfo down = tensor(w.down, 2 * kD, kRank), gain = tensor(w.gain, kRank, kD),
+                           forget = tensor(w.forget, kRank, kD);
     std::vector<float> out;
     for (int t = 0; t < n_tok; ++t) {
-        std::vector<float> in(2 * kD), c(cur.begin() + (size_t)t * kD, cur.begin() + (size_t)(t + 1) * kD);
-        std::copy(c.begin(), c.end(), in.begin());
-        std::copy(msg.begin() + (size_t)t * kD, msg.begin() + (size_t)(t + 1) * kD, in.begin() + kD);
-        tona::ref::rms_norm(in.data(), kD, 1e-6f);
-        tona::ref::rms_norm(in.data() + kD, kD, 1e-6f);
-        auto dot = [](const float* a, const float* b, int n) {
-            double s = 0;
-            for (int i = 0; i < n; ++i) s += (double)a[i] * b[i];
-            return (float)s;
-        };
-        std::vector<float> gate(kRank);
-        for (int j = 0; j < kRank; ++j) gate[j] = dot(&w.down[(size_t)j * 2 * kD], in.data(), 2 * kD);
-        for (int i = 0; i < kD; ++i) {
-            const float gn = dot(&w.gain[(size_t)i * kRank], gate.data(), kRank);
-            const float fg = dot(&w.forget[(size_t)i * kRank], gate.data(), kRank);
-            const float m = msg[(size_t)t * kD + i];
-            out.push_back((c[i] - std::tanh(fg) * c[i]) + std::tanh(gn) * m);
-        }
+        const std::vector<float> c(cur.begin() + (size_t)t * kD, cur.begin() + (size_t)(t + 1) * kD),
+            m(msg.begin() + (size_t)t * kD, msg.begin() + (size_t)(t + 1) * kD);
+        const auto o = tona::ref::controller({&down, &gain, &forget}, c, m);
+        out.insert(out.end(), o.begin(), o.end());
     }
     return out;
 }
