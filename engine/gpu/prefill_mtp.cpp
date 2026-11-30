@@ -100,6 +100,7 @@ void PrefillRun::inject_features() {
 void PrefillRun::finish() {
     M.tokens_.insert(M.tokens_.end(), job_.tokens, job_.tokens + job_.n);
     M.pos_ += job_.n;
+    M.rope_.after_prefill(M.image_rows_, M.pos_);
     M.pending_commit_ = 0;  // k_dn_recur committed the open tokens of the last decode pass
     M.batch_.clear();
     if (M.mtp_on_) mtp_publish();
