@@ -272,3 +272,20 @@ Decision: the pass price stays the table; the code of the three variants is remo
 reference stays unchanged); it is rebuilt from `ae0c4e51` (v1) and `15f1696b` (v2, v3, switch `TONA_PASS_PRICE`). Fresh search for the width choice:
 nothing in the repository or the notes of this branch estimates the pass price online; the open lever is the shape of the table
 per workload class, which needs a workload signal (acceptance level) as input, not a per-request time.
+
+### TONA_CUDA_SPLIT_HITS (hit experts before the promoted copies, from the 4090 series) on the 16 GB card
+
+Build: merge of `origin/feat/cuda` at `967dfea5` (the switch is read by Ornith, Coder and Bolt engines). Server decode code
+workload, det=0, 1 cold + 5 warm requests, 3 interleaved rounds (arms in order on, off / off, on / on, off), 15 samples per
+cell, tok/s median (min-max), on against off:
+
+| Model | Mode | off | on | Change |
+|---|---|---|---|---|
+| Coder | MTP | 69.5 (69.4-69.6) | 78.7 (78.6-78.8) | +13.2 % |
+| Coder | plain | 41.0 (41.0-41.0) | 42.8 (42.7-42.8) | +4.4 % |
+| Ornith | MTP | 167.3 (166.1-169.8) | 170.8 (169.1-173.1) | +2.1 % |
+| Ornith | plain | 123.2 (122.8-123.8) | 123.8 (123.4-124.5) | +0.5 % |
+
+Token SHA with `TONA_DETERMINISTIC=1` (MTP, code): Coder `0b6b8c2f4130b742` and Ornith `223a8a6908175409`, equal with the
+switch on and off. The gain is larger here than the +5.3 % Coder MTP of the 4090: the promoted copies are longer on this card,
+so more work hides behind them. Default stays on.
