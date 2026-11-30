@@ -18,6 +18,12 @@ struct XMeta {
     alignas(32) float d[kMaxSubs], s0[kMaxSubs], s1[kMaxSubs];
 };
 
+// std::vector<uint8_t> only guarantees 16-byte alignment; XMeta needs 32/64-byte alignment for aligned vector stores
+inline XMeta* align_xmeta(uint8_t* p) {
+    const uintptr_t addr = reinterpret_cast<uintptr_t>(p);
+    return reinterpret_cast<XMeta*>((addr + 63u) & ~uintptr_t{63});
+}
+
 // A matvec over the rows [r0, r1) of nb vectors, with x metadata already expanded to XMeta
 struct MatvecJob {
     uint32_t type;
@@ -37,7 +43,7 @@ struct FfnCtx {
     FfnCtx(const FfnArgs& args, ExpertScratch& scratch, int64_t* out)
         : a(args),
           s(scratch),
-          xa(reinterpret_cast<XMeta*>(scratch.xa.data())),
+          xa(align_xmeta(scratch.xa.data())),
           y(out),
           mask(args.E.size(), 0),
           ne(static_cast<int>(args.E.size())) {}

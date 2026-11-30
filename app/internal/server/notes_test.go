@@ -48,7 +48,6 @@ func TestNotesFlowOverHTTP(t *testing.T) {
 		t.Errorf("version: %v", v)
 	}
 	noteCall(t, f, "POST", "/api/notes/restore", `{"path":"Home/Plan","version":"`+old+`"}`, http.StatusOK)
-	noteCall(t, f, "POST", "/api/notes/links", `{"path":"Home","text":"[a](Home/Plan.md)"}`, http.StatusOK)
 	noteCall(t, f, "POST", "/api/notes/rename", `{"path":"Home/Plan","name":"Big"}`, http.StatusOK)
 	noteCall(t, f, "POST", "/api/notes/move", `{"path":"Home/Big","parent":""}`, http.StatusOK)
 	if p := noteCall(t, f, "GET", "/api/notes/page?path=Home", "", http.StatusOK); !strings.Contains(p["text"].(string), "(Big.md)") {

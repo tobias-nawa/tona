@@ -13,6 +13,7 @@
 <header class="bar">
   <span class="word">tona</span>
   <span class="local">Runs on this PC</span>
+  <button id="search-open" class="plain" type="button" aria-keyshortcuts="Control+K">Search <kbd>Ctrl K</kbd></button>
   <button id="settings-open" class="plain" type="button">Settings</button>
 </header>
 
@@ -32,6 +33,7 @@
     <section id="panel-chats" class="panel" role="tabpanel" aria-labelledby="tab-chats">
       <div class="panel-head phone">
         <h2>Chats</h2>
+        <button id="search-open-phone" class="plain" type="button">Search</button>
         <button id="settings-open-phone" class="plain" type="button">Settings</button>
       </div>
       <button id="new-chat" class="newbtn" type="button">New chat</button>
@@ -40,6 +42,7 @@
     <section id="panel-notes" class="panel" role="tabpanel" aria-labelledby="tab-notes" hidden>
       <div class="panel-head phone">
         <h2>Notes</h2>
+        <button id="search-open-notes" class="plain" type="button">Search</button>
         <button id="settings-open-notes" class="plain" type="button">Settings</button>
       </div>
       <label for="note-search" class="sr">Search notes</label>
@@ -106,6 +109,11 @@
         </div>
       </div>
       <h2 id="note-title" class="note-title">Page</h2>
+      <p id="note-mark" class="added" hidden>
+        <span id="note-mark-text"></span>
+        <button id="note-mark-undo" class="textlink" type="button">Undo</button>
+      </p>
+      <button id="note-ask" class="textlink phone askbtn" type="button">Ask tona about this page</button>
       <p id="note-notice" class="notice" role="alert" hidden></p>
       <p id="note-vbanner" class="notice" hidden>
         <span id="note-vbanner-text"></span>
@@ -124,6 +132,28 @@
       </div>
     </div>
   </section>
+
+  <aside id="note-chat" class="side-chat" aria-label="Chat about the notes">
+    <div class="chat-top">
+      <button id="note-chat-back" class="pback phone" type="button">Page</button>
+      <span class="muted small">Ask tona about your notes</span>
+      <button id="note-chat-reset" class="plain" type="button">New conversation</button>
+    </div>
+    <ol id="note-chat-msgs" class="msgs" aria-label="Messages" aria-live="polite"></ol>
+    <p id="note-chat-notice" class="notice" role="alert" hidden></p>
+    <p class="try">Also:
+      <button class="textlink" type="button" data-prompt="Summarize this page.">summarize this page</button>,
+      <button class="textlink" type="button" data-prompt="Find pages related to this page and link them.">find related pages</button>,
+      <button class="textlink" type="button" data-prompt="Turn this page into a checklist.">turn notes into a checklist</button>,
+      <button class="textlink" type="button" data-prompt="Suggest a better name for this page and rename it.">rename a page</button>
+    </p>
+    <form id="note-chat-form" class="compose">
+      <label for="note-chat-input" class="sr">Message</label>
+      <textarea id="note-chat-input" rows="1" placeholder="Ask or tell tona what to do" autocomplete="off"></textarea>
+      <button id="note-chat-stop" class="ghost" type="button" hidden>Stop</button>
+      <button id="note-chat-send" class="send" type="submit">Send</button>
+    </form>
+  </aside>
 
   <aside class="canvas" aria-label="Canvas">
     <div class="chead"><h3>Canvas</h3><span>Empty</span></div>
@@ -146,6 +176,13 @@
     <button id="signout" class="ghost" type="button">Sign out</button>
     <button id="settings-close" class="send" type="button">Close</button>
   </div>
+</dialog>
+
+<dialog id="search-dialog" class="wide search" aria-label="Search">
+  <label for="search-input" class="sr">Search notes and chats</label>
+  <input id="search-input" type="search" placeholder="Search notes and chats" autocomplete="off" maxlength="200">
+  <div id="search-results" class="results" aria-live="polite"><p class="muted">Type to search your notes and chats.</p></div>
+  <div class="btns"><button id="search-close" class="ghost" type="button">Close</button></div>
 </dialog>
 
 <dialog id="engine-stop-dialog" aria-labelledby="engine-stop-title">

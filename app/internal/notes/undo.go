@@ -7,6 +7,11 @@ import (
 // Delete moves a page and the pages below it into the hidden trash folder; the journal can bring them back. When
 // child pages would go too, the caller must say so with withChildren.
 func (s *Store) Delete(p string, withChildren bool) (Entry, error) {
+	return s.DeleteAs(Actor{}, p, withChildren)
+}
+
+// DeleteAs is Delete made by an actor.
+func (s *Store) DeleteAs(a Actor, p string, withChildren bool) (Entry, error) {
 	segs, err := ParsePage(p)
 	if err != nil {
 		return Entry{}, err
@@ -17,7 +22,7 @@ func (s *Store) Delete(p string, withChildren bool) (Entry, error) {
 	if err != nil {
 		return Entry{}, err
 	}
-	return s.record(Entry{ID: id, Op: "delete", Path: dirOf(segs), Pages: n, Trash: id})
+	return s.record(a, Entry{ID: id, Op: "delete", Path: dirOf(segs), Pages: n, Trash: id})
 }
 
 // trash moves the page into trash/<id>/ and returns that id and the number of pages.
@@ -106,6 +111,10 @@ func (s *Store) restore(i int) error {
 func (s *Store) Undo() (Entry, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.undoLocked()
+}
+
+func (s *Store) undoLocked() (Entry, error) {
 	i := len(s.journal) - 1
 	for i >= 0 && s.journal[i].Undone {
 		i--
@@ -152,7 +161,7 @@ func (s *Store) undoSave(e Entry) error {
 			return ErrConflict
 		}
 	}
-	return s.saveLocked(segs, cur, text, false)
+	return s.saveLocked(Actor{}, segs, cur, text, false)
 }
 
 // undoCreate moves the new page to the trash; the entry keeps the trash folder, so a created page is not lost.

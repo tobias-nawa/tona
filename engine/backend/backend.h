@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <string>
 #include <type_traits>
@@ -19,6 +20,7 @@
 #include <vector>
 
 #include "backend/env.h"
+#include "backend/image_rows.h"
 #include "backend/kv_pool.h"
 
 namespace tona::backend {
@@ -88,7 +90,14 @@ struct DefaultInitAllocator : std::allocator<T> {
     }
     template <class U, class... A>
     void construct(U* p, A&&... a) {
-        ::new (static_cast<void*>(p)) U(std::forward<A>(a)...);
+        // A byte copy for trivial types: the placement new made g++-14 -O3 report a 32-byte write into the
+        // 1..15-byte buffer of a vector::resize (-Wstringop-overflow, false positive in the dead move loop).
+        if constexpr (std::is_trivially_copyable_v<U> && sizeof...(A) == 1 &&
+                      (std::is_same_v<std::remove_cvref_t<A>, U> && ...)) {
+            (std::memcpy(static_cast<void*>(p), std::addressof(a), sizeof(U)), ...);
+        } else {
+            ::new (static_cast<void*>(p)) U(std::forward<A>(a)...);
+        }
     }
 };
 using Bytes = std::vector<uint8_t, DefaultInitAllocator<uint8_t>>;
@@ -98,6 +107,7 @@ struct HostSnap {
     std::vector<int32_t> tokens;
     int64_t pos = 0;
     int commit = 0, parity = 0;
+    int64_t rope_delta = 0;  // M-RoPE: RoPE position minus cache index after the last image (0: text only)
     Bytes state, kv, pool, dring;
     size_t bytes() const { return state.size() + kv.size() + pool.size() + dring.size(); }
 };
@@ -119,6 +129,10 @@ struct PassCosts {
     double step = 0, fill = 0;
     double dflash_pass[BMAX + 1] = {};
     double dflash_drf = 0;
+    // Default of the cycle gate (spec/cycle_gate.h); TONA_DRAFT_GATE overrides it. Off here: on hip-gfx1200 the gate
+    // costs 7 % decode at 2K and gains 2 % at 16K (research/measurements/2026-11-30-cuda-effect-on-hip-gfx1200.md);
+    // a plan turns it on where it was measured to pay
+    bool dflash_gate = false;
 };
 
 class Backend {
@@ -135,6 +149,12 @@ public:
     // Prompt: n tokens from pos() in chunks (prefill_chunk() > 0: own path; 0: forward only); nll: -log p per token
     virtual void prefill(const int32_t* tokens, int n, std::vector<float>* nll = nullptr) = 0;
     virtual int prefill_chunk() const = 0;
+    // Rows of the images in the next prefill (for the virtual ids in its tokens, backend/image_rows.h); nullptr clears.
+    // A backend that cannot take images returns false and the server refuses image requests for it
+    virtual bool set_image_rows(const ImageRows* rows) {
+        (void)rows;
+        return false;
+    }
     // Between passes, from the engine thread: housekeeping of the backend (the VRAM governor). True: call again every
     // 250 ms while idle; false: nothing to do ever (the default)
     virtual bool vram_tick() { return false; }

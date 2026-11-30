@@ -45,6 +45,16 @@ __device__ __forceinline__ void rope_pair_yarn(float& x0, float& x1, int i, int6
     x1 = a * s + b * c;
 }
 
+// M-RoPE (interleaved, sections 11, 11, 10): pair i rotates by the time position for i % 3 == 0, the height for 1 and
+// the width for 2. Text carries one position on all three axes, which is the plain RoPE.
+struct RopeAxes {
+    int32_t t, h, w;
+};
+__device__ __forceinline__ int64_t rope_axis_pos(int i, const RopeAxes& a) {
+    const int r = i % 3;
+    return r == 0 ? a.t : r == 1 ? a.h : a.w;
+}
+
 // One wave: RMSNorm ⊙ w over NV*32 values, then RoPE on the first 64 (pairs lane, lane + 32), src -> dst
 template <int NV>
 __device__ __forceinline__ void wave_norm_rope(const float* src, float* dst, const float* w, int64_t pos, float base,
@@ -57,6 +67,27 @@ __device__ __forceinline__ void wave_norm_rope(const float* src, float* dst, con
 #pragma unroll
     for (int k = 0; k < NV; k++) v[k] *= scale * w[lane + 32 * k];
     rope_pair_yarn(v[0], v[1], lane, pos, base);
+#pragma unroll
+    for (int k = 0; k < NV; k++) dst[lane + 32 * k] = v[k];
+}
+
+struct NormRopeCfg {
+    float base, eps;
+};
+
+// The same with M-RoPE: axes (the three positions of the token, prefill after an image) or null (pos on every pair).
+// A copy, not a parameter of wave_norm_rope: the text-only kernels keep their code.
+template <int NV>
+__device__ __forceinline__ void wave_norm_rope_m(const float* src, float* dst, const float* w, int64_t pos,
+                                                 const RopeAxes* axes, NormRopeCfg cfg) {
+    const int lane = threadIdx.x % WAVE;
+    float v[NV], ss = 0;
+#pragma unroll
+    for (int k = 0; k < NV; k++) v[k] = src[lane + 32 * k], ss += v[k] * v[k];
+    const float scale = rsqrtf(wave_sum(ss) / (NV * 32) + cfg.eps);
+#pragma unroll
+    for (int k = 0; k < NV; k++) v[k] *= scale * w[lane + 32 * k];
+    rope_pair_yarn(v[0], v[1], lane, axes ? rope_axis_pos(lane, *axes) : pos, cfg.base);
 #pragma unroll
     for (int k = 0; k < NV; k++) dst[lane + 32 * k] = v[k];
 }

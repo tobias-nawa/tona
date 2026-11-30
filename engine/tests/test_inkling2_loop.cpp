@@ -1,11 +1,13 @@
 // The inkling2_loop model module on a tiny hand-written file (F32 weights): binding of local and global layers and of
 // the loop controllers, the visit list, the weight plan, and refusals of a wrong shape, an unknown tensor, a loop that
 // does not fit the blocks and a model with RoPE. The real file is checked by tona-model, see the measurement notes.
+#include <cmath>
 #include <cstring>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "cpu/ref.h"
 #include "model/inkling2_loop.h"
 #include "model/model_registry.h"
 #include "tests/test_support.h"
@@ -79,6 +81,7 @@ Spec tiny_tensors() {
 struct Keys {
     uint32_t rope_dims = 0;
     uint32_t loop_start = 2, loop_end = 4, loop_count = 3;
+    bool random = false;  // small pseudo-random F32 weights instead of zeros, for the oracle
 };
 
 std::string write_model(const tona::test::TempDir& dir, const std::string& file, const Spec& tensors,
@@ -133,10 +136,17 @@ std::string write_model(const tona::test::TempDir& dir, const std::string& file,
         off += (el * 4 + 31) / 32 * 32;
     }
     w.align();
+    uint32_t lcg = 12345;
     for (const auto& [n, d] : tensors) {
         uint64_t el = 1;
         for (uint64_t x : d) el *= x;
-        w.b.resize(w.b.size() + (el * 4 + 31) / 32 * 32, 0);
+        const size_t at = w.b.size();
+        w.b.resize(at + (el * 4 + 31) / 32 * 32, 0);
+        for (uint64_t i = 0; k.random && i < el; i++) {
+            lcg = lcg * 1664525u + 1013904223u;
+            const float v = ((lcg >> 8) % 2001) / 2000.0f - 0.5f;  // [-0.5, 0.5]
+            std::memcpy(&w.b[at + i * 4], &v, 4);
+        }
     }
     const std::string path = (dir.path() / file).string();
     w.save(path);
@@ -208,6 +218,32 @@ void test_refusals(const tona::test::TempDir& dir) {
     EXPECT(throws([&] { tona::load_model(write_model(dir, "once.gguf", tiny_tensors(), once)); }));
 }
 
+// The CPU oracle on random weights: finite logits of the real vocabulary, -inf on the padding, the same logits after a
+// reset, a trace with the named tensors, more tokens than the window (4) holds
+void test_oracle(const tona::test::TempDir& dir) {
+    Keys k;
+    k.random = true;
+    const auto base = tona::load_model(write_model(dir, "random.gguf", tiny_tensors(), k));
+    const auto oracle = tona::ref::make_oracle(*base);
+    EXPECT(oracle->pos() == 0 && oracle->max_ctx() == 4096);
+    std::vector<std::vector<float>> first;
+    first.reserve(12);
+    tona::ref::Trace trace;
+    trace.want_named = true;
+    for (int32_t t = 0; t < 12; t++) first.push_back(oracle->step(t % 7, t == 11 ? &trace : nullptr));
+    EXPECT(oracle->pos() == 12 && first[11].size() == VOCAB && !trace.named.empty() && !trace.experts.empty());
+    bool finite = true, padded = true, varies = false;
+    for (const auto& row : first) {
+        for (uint32_t i = 0; i < REAL; i++) finite &= std::isfinite(row[i]);
+        for (uint32_t i = REAL; i < VOCAB; i++) padded &= std::isinf(row[i]) && row[i] < 0;
+        varies |= row[0] != row[1];
+    }
+    EXPECT(finite && padded && varies);
+    (*oracle).reset();
+    EXPECT(oracle->pos() == 0);
+    for (int32_t t = 0; t < 12; t++) EXPECT(oracle->step(t % 7) == first[t]);
+}
+
 }  // namespace
 
 int main() {
@@ -217,5 +253,6 @@ int main() {
         test_visits(dir);
         test_plan(dir);
         test_refusals(dir);
+        test_oracle(dir);
     });
 }

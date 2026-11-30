@@ -122,6 +122,34 @@ def other_platform(system: str) -> tuple[str, ...]:
 
 OTHER_PLATFORM = other_platform(SYSTEM)
 
+# Backends that build only with their option on (and their toolkit installed): a database configured without one
+# does not compile its sources, so they are linted by the `just lint` of a machine that has it on.
+OPTIONAL_BACKENDS = {"engine/backend/cuda/": "TONA_BACKEND_CUDA"}
+
+
+def options_off(db: str) -> dict[str, str]:
+    """Prefix -> option of the optional backends this database was configured without."""
+    cache = repo_root() / db / "CMakeCache.txt"
+    text = cache.read_text(errors="replace") if cache.is_file() else ""
+    return {
+        prefix: option
+        for prefix, option in OPTIONAL_BACKENDS.items()
+        if not re.search(rf"^{option}:BOOL=(?:ON|TRUE|YES|1)$", text, re.MULTILINE | re.IGNORECASE)
+    }
+
+
+def without_unconfigured(db: str, files: list[str]) -> list[str]:
+    off = options_off(db)
+    skipped = [f for f in files if f.startswith(tuple(off))]
+    if skipped:
+        flags = " ".join(sorted({f"-D{off[p]}=ON" for p in off if any(f.startswith(p) for f in skipped)}))
+        print(
+            f"tidy: {len(skipped)} file(s) of a backend {db} is configured without not linted here "
+            f"(configure with {flags} where its toolkit is installed): {', '.join(skipped)}",
+            file=sys.stderr,
+        )
+    return [f for f in files if f not in skipped]
+
 
 class Toolchain(NamedTuple):
     clang_tidy: Path
@@ -358,20 +386,26 @@ def own_findings(output: str, changed: set[str]) -> set[str]:
     return {line for m, line in matches if m and m.group(1) in changed}
 
 
+def group_by_database(files: list[str], overrides: dict[str, str | None]) -> dict[str, list[str]]:
+    """Database -> its files, without the sources of backends that database was configured without."""
+    groups: dict[str, list[str]] = {}
+    for f in files:
+        groups.setdefault(database_for(f, overrides), []).append(f)
+    return {db: kept for db, group in groups.items() if (kept := without_unconfigured(db, group))}
+
+
 def main() -> int:
     args = parse_args()
     root = repo_root()
     tc = system_toolchain() if args.system else toolchain(SYSTEM, root)
     names = args.files or (git("ls-files") if args.all else changed_files(pick_base(args.base)))
     files = lintable([Path(n).resolve().relative_to(root).as_posix() if Path(n).is_absolute() else n for n in names])
+    groups = group_by_database(files, {"engine/": args.engine_db, "installer/": args.installer_db})
+    files = [f for group in groups.values() for f in group]
     if not files:
         print("tidy: ok (no changed C++/HIP files in engine/ or installer/)")
         return 0
     jobs = max(1, min(args.j, MAX_JOBS))
-    overrides = {"engine/": args.engine_db, "installer/": args.installer_db}
-    groups: dict[str, list[str]] = {}
-    for f in files:
-        groups.setdefault(database_for(f, overrides), []).append(f)
     changed = {str(root / f) for f in files}
     findings: set[str] = set()
     for db, group in groups.items():
