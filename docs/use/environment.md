@@ -266,7 +266,7 @@ Read by `tona` when it starts a coding agent ([client.md](client.md#coding-agent
 | Variable | Type | Default | Meaning |
 |---|---|---|---|
 | `TONA_TOOLS` | text | unset (all tools) | `lean`: Claude Code with six tools (Bash, Read, Edit, Write, Glob, Grep), no MCP (about 4.8K instead of 20K tokens up front), OpenCode without the skill scan; a list such as `Bash,Read` picks Claude Code tools. |
-| `TONA_COMPACT` | text | `128k` | Claude Code compacts from this size; applies only when the server's context is 128K or more. |
+| `TONA_COMPACT` | text | `128k` | Claude Code's compaction window: it compacts at about this size minus its output reserve and margin (about 107K for `128k`); applies only when the server's context is 128K or more. |
 | `TONA_MODE` | text | `acceptEdits` | Claude Code `--permission-mode`, e.g. `auto`. |
 | `TONA_EFFORT` | text | `medium` (else the settings file's) | Claude Code `--effort`; the Agents page sets it; an explicit `--effort` wins. |
 | `TONA_API_KEY_FILE` | text | `~/.config/tona/api-key` (else the settings file's) | API key file the agents send; without it the key is `local`. |
