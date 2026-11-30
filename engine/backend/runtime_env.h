@@ -39,11 +39,26 @@ inline int physical_cores(unsigned logical, int smt_active) {
     return smt_active == 1 ? static_cast<int>(logical > 1 ? logical / 2 : 1) : static_cast<int>(logical);
 }
 
+// In a virtual machine the vCPUs can be taken away by the host at any time (steal), and the expert threads wait for
+// each other at the end of every layer: one descheduled thread stalls the team for a whole host time slice. With 26
+// threads on 26 vCPUs 4 of 13 runs took 20 to 50 times longer per pass (steal 4 to 5 %, 5 times the CPU time spent
+// spinning), with 16, 12 or 8 threads none of 25 runs did; 16 costs 1 to 4 % of the expert speed
+// (research/measurements/2026-11-30-cuda-bolt-offload-keep-4090.md). Five eighths of the cores, from 8 cores up.
+inline int vm_threads(int cores, bool hypervisor) { return (hypervisor && cores >= 8) ? cores * 5 / 8 : cores; }
+
+inline bool under_hypervisor() {
+    std::ifstream f("/proc/cpuinfo");
+    std::string line;
+    while (std::getline(f, line))
+        if (line.rfind("flags", 0) == 0) return line.find(" hypervisor") != std::string::npos;
+    return false;
+}
+
 inline int detect_physical_cores() {
     int smt = 0;
     std::ifstream f("/sys/devices/system/cpu/smt/active");
     if (!(f >> smt)) smt = 0;
-    return physical_cores(std::thread::hardware_concurrency(), smt);
+    return vm_threads(physical_cores(std::thread::hardware_concurrency(), smt), under_hypervisor());
 }
 
 struct Plan {
