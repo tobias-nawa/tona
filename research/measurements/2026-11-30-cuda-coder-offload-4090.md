@@ -87,7 +87,7 @@ Expectation: stalls with steal show ticks and no major faults; the cold-page sta
 of all CPU time) on every call for seconds: real steal; without the switch the passes were 166, 221 and 278 ms (widths 1, 4, 8), with it 29 to 35 ms.
 So the earlier firing was mostly real steal, not page faults. A second kind showed up once the switch was in: a single call of 14.4 to 14.8 ms
 with 1 to 3 ticks, once per start (thread-team start under KVM, cause not isolated), after which the switch made the CPU-heavy Coder passes slower
-(`-1`, 9 of 9 starts switched: width 8 55 to 77 ms; the one start that did not switch: 33 ms). A rule on one slow call against a running median also
+(`-1`: every start switched, width 8 55 to 77 ms; an `auto` start that did not switch: 33 ms; not a controlled comparison). A rule on one slow call against a running median also
 missed real Bolt stalls that start with the first pass (the stall becomes the median): 3 outlier runs of 10 with 0 switches.
 
 **Rule now (`cpu/stall_guard.h`).** A window of at least 250 ms over the expert calls, switch to 16 threads when in it: at least 3 calls above 5 ms,
@@ -105,7 +105,7 @@ windows and never switches. Cost: one clock read per call, `/proc/stat` and `get
 A further 16 starts with the guard on (`guard_window_runs.txt`): 10 switched at windows of 7 to 79 ticks in 255 to 265 ms; the largest pass of
 those runs 63 ms (width 1, the stall window itself); no run with 500 ms passes. The switch costs nothing when it is not needed (medians equal).
 Bolt on the host was 11.5 / 20 / 26 ms (width 1 / 4 / 8) in this session against 10.9 / 16.9 / 24.7 ms earlier with identical code for the path;
-guard off and on show the same, so it is host state (the Bolt pages were evicted by the Coder files), not the guard.
+guard off and on show the same, so it is not the guard; probably host state (the Bolt host pages may have been evicted by the Coder files), not checked.
 
 **Coder, same rule, 6 starts (3 auto, 3 -1):** 1 switched (10 ticks in 256 ms, no major fault in the window), 5 did not. Of the 6, five show
 major faults of 6 to 22 thousand in the whole start; none of those fired. Page-fault windows are rejected by the major-fault condition
