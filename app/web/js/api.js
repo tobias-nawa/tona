@@ -48,6 +48,26 @@ export const api = {
   remove: (id) => json("DELETE", `/api/chats/${encodeURIComponent(id)}`),
 };
 
+const q = (params) => new URLSearchParams(params).toString();
+
+// The notes. Page paths travel in the query or the body, never in the URL path.
+export const notesApi = {
+  tree: () => json("GET", "/api/notes"),
+  page: (path) => json("GET", `/api/notes/page?${q({ path })}`),
+  create: (parent, name, text) => json("POST", "/api/notes/pages", { parent, name, text }),
+  save: (path, text, rev) => json("PUT", "/api/notes/page", { path, text, rev }),
+  rename: (path, name) => json("POST", "/api/notes/rename", { path, name }),
+  move: (path, parent) => json("POST", "/api/notes/move", { path, parent }),
+  remove: (path, children) => json("POST", "/api/notes/delete", { path, children }),
+  links: (path, text) => json("POST", "/api/notes/links", { path, text }),
+  versions: (path) => json("GET", `/api/notes/versions?${q({ path })}`),
+  version: (path, id) => json("GET", `/api/notes/version?${q({ path, id })}`),
+  restore: (path, version) => json("POST", "/api/notes/restore", { path, version }),
+  journal: () => json("GET", "/api/notes/journal"),
+  undo: () => json("POST", "/api/notes/undo", {}),
+  untrash: (entry) => json("POST", "/api/notes/trash/restore", { entry }),
+};
+
 // send posts a message and calls onEvent(name, data) for each server-sent event of the answer.
 export async function send(id, content, signal, onEvent) {
   const res = await call("POST", `/api/chats/${encodeURIComponent(id)}/messages`, { content }, signal);

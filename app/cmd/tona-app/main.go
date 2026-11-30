@@ -22,6 +22,7 @@ import (
 
 	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/engine"
+	"github.com/tobias-nawa/tona/app/internal/notes"
 	"github.com/tobias-nawa/tona/app/internal/server"
 	"github.com/tobias-nawa/tona/app/web"
 )
@@ -62,7 +63,7 @@ func parseFlags(args []string) (options, error) {
 	fl.StringVar(&o.port, "port", server.DefaultPort, "port on 127.0.0.1")
 	fl.StringVar(&o.engineURL, "engine", engine.DefaultURL, "address of the Tona engine")
 	fl.StringVar(&o.keyFile, "engine-key-file", defaultKeyFile(), "file with the engine key (none: no key is sent)")
-	fl.StringVar(&o.dataDir, "data-dir", defaultDataDir(), "folder for the chats")
+	fl.StringVar(&o.dataDir, "data-dir", defaultDataDir(), "folder for the chats and notes")
 	fl.StringVar(&o.tokenFile, "token-file", configPath("app-token"), "file with the sign-in token (mode 0600)")
 	fl.BoolVar(&o.newToken, "new-token", false, "replace the sign-in token; every browser signs in again")
 	fl.BoolVar(&o.open, "open", false, "open the sign-in link in the browser")
@@ -113,6 +114,11 @@ func run(o options) error {
 	for _, s := range store.Skipped {
 		log.Printf("skipped a chat file: %s", s)
 	}
+	pages, err := notes.Open(filepath.Join(o.dataDir, "notes"))
+	if err != nil {
+		return err
+	}
+	defer pages.Close()
 	ui, err := fs.Sub(web.Files, ".")
 	if err != nil {
 		return err
@@ -122,7 +128,7 @@ func run(o options) error {
 	if err != nil {
 		return fmt.Errorf("port %s is busy: another tona-app runs there, or start with --port (%w)", o.port, err)
 	}
-	srv := server.NewHTTPServer(server.New(server.Config{Port: o.port, Token: token, Engine: eng, Chats: store, Web: ui}))
+	srv := server.NewHTTPServer(server.New(server.Config{Port: o.port, Token: token, Engine: eng, Chats: store, Notes: pages, Web: ui}))
 	announce(o, token)
 	return serve(srv, ln)
 }
