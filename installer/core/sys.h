@@ -1,9 +1,12 @@
 // Small helpers for the installer: read files, find programs, run commands.
 #pragma once
 
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace tona::install {
 
@@ -22,7 +25,24 @@ struct RunResult {
 // Runs a command through sh -c; on_line gets each output line as soon as it is complete (\r also ends a line, so
 // progress bars come through)
 RunResult run(const std::string& cmd, const std::function<void(const std::string&)>& on_line = {});
-// single-quoted word for the shell
+// word for the shell that run() uses: single-quoted for sh, double-quoted for cmd.exe (a path never holds a quote)
 std::string quote(const std::string& s);
+
+// Folder of the settings of a release installation: ~/.config/tona, on Windows %LOCALAPPDATA%\tona\config
+std::string config_dir();
+// `base` as a program of this platform: "<base>.exe" on Windows, else unchanged
+std::string exe_name(const std::string& base);
+// The path in the separators of this platform (Windows: backslashes), for what the user reads
+std::string native_path(const std::string& p);
+
+// A background process that outlives the caller: its own session or, on Windows, a detached process outside the
+// caller's job, with stdout and stderr appended to `log_file` and `env` added. Returns the pid, 0 on failure.
+uint32_t spawn_detached(const std::vector<std::string>& argv,
+                        const std::vector<std::pair<std::string, std::string>>& env, const std::string& log_file);
+bool process_alive(uint32_t pid);
+// File name of the program of process `pid` ("tona.exe", "sleep"), empty when it is gone or cannot be read
+std::string process_name(uint32_t pid);
+// Ends the process and waits up to `wait_ms` for it to be gone; true when it is gone
+bool terminate_process(uint32_t pid, int wait_ms);
 
 }  // namespace tona::install

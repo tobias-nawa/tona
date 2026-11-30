@@ -25,7 +25,7 @@ bool at_least(const std::string& v, int major, int minor) {
     return a > major || (a == major && b >= minor);
 }
 
-std::vector<Package> common() {
+std::vector<Package> common(const Hardware& h) {
     // C++23 with <format>: GCC 13 or newer; CMake 3.28 or newer (engine/CMakeLists.txt)
     auto same = [](const char* id, const char* purpose) {
         return Package{.id = id, .purpose = purpose, .dnf = id, .apt = id, .pacman = id, .brew = id};
@@ -56,7 +56,8 @@ std::vector<Package> common() {
         {.id = "claude",
          .purpose = "Claude Code, with the engine through the command tona claude",
          .required = false,
-         .hint = "curl -fsSL https://claude.ai/install.sh | bash"},
+         .hint = h.os == "windows" ? "irm https://claude.ai/install.ps1 | iex   (PowerShell)"
+                                   : "curl -fsSL https://claude.ai/install.sh | bash"},
     };
 }
 
@@ -69,8 +70,8 @@ std::string version_problem(const Package& p) {
 
 }  // namespace
 
-std::vector<Package> check_packages(const Hardware&, std::vector<Package> extra, bool release) {
-    std::vector<Package> all = common();
+std::vector<Package> check_packages(const Hardware& h, std::vector<Package> extra, bool release) {
+    std::vector<Package> all = common(h);
     if (release) std::erase_if(all, [](const Package& p) { return p.required; });
     for (Package& p : extra) all.push_back(std::move(p));
     for (Package& p : all) {

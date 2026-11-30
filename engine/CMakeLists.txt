@@ -701,7 +701,7 @@ set(TONA_CLIENT_SOURCES)
 foreach(f text format server_view languages offer env control doctor settings ui keys keys_pages view view_util view_start
           view_states view_models view_agents view_settings view_modal screen history commands commands_more feed app
           app_actions term poller agent agent_claude agent_opencode agent_junie agent_pi agent_server agent_launch
-          service_cmd foreground update_cmd manage_cmd)
+          service_cmd foreground background update_cmd manage_cmd)
     list(APPEND TONA_CLIENT_SOURCES client/${f}.cpp)
 endforeach()
 add_library(tona_client STATIC ${TONA_CLIENT_SOURCES})
@@ -713,6 +713,7 @@ tona_unit_test(client_update SOURCES tests/test_client_update.cpp LIBS tona_clie
 tona_unit_test(agent_commands SOURCES tests/test_agent_commands.cpp LIBS tona_client)
 tona_unit_test(agent_launch SOURCES tests/test_agent_launch.cpp LIBS tona_client)
 tona_unit_test(service_cmd SOURCES tests/test_service_cmd.cpp LIBS tona_client)
+tona_unit_test(background SOURCES tests/test_background.cpp LIBS tona_client)
 tona_unit_test(update_cmd SOURCES tests/test_update_cmd.cpp LIBS tona_client)
 tona_unit_test(tona_main SOURCES tests/test_tona_main.cpp LIBS tona_client ARGS $<TARGET_FILE:tona>)
 add_dependencies(test_tona_main tona)

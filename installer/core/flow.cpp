@@ -105,10 +105,19 @@ offer::Level level_of(const std::string& model, const std::string& language) {
     return v ? v->level : offer::Level::Open;
 }
 
-HwMatch match_pc_class(const Hardware& h) {
+// How far above a class a machine may be and still match it: 24 GB of VRAM is no 16 GB card, 128 GB of RAM is a 64 GB
+// PC
+constexpr double kClassSlackVram = 1.3, kClassSlackRam = 2.25;
+
+double largest_vram_gib(const Hardware& h) {
     double vram = 0;
     for (const Gpu& g : h.gpus)
         if (!g.integrated && g.vendor != "Apple") vram = std::max(vram, g.vram_total / GIB);
+    return vram;
+}
+
+HwMatch match_pc_class(const Hardware& h) {
+    const double vram = largest_vram_gib(h);
     const double ram = h.ram_total / GIB;
     HwMatch best;
     int best_vram = 0, best_ram = 0;
@@ -119,7 +128,9 @@ HwMatch match_pc_class(const Hardware& h) {
         if (v > vram * 1.1 || r > ram * 1.1 || v < best_vram || (v == best_vram && r < best_ram)) continue;
         best = {c.id, true}, best_vram = v, best_ram = r;
     }
-    if (best.exact) return best;
+    // A machine far above its class is no member of it: a 96 GB card with 147 GB RAM runs the 16 GB class's models, but
+    // the plan must say that it is bigger (class_text), not claim the class
+    if (best.exact) return {best.cls, vram <= best_vram * kClassSlackVram && ram <= best_ram * kClassSlackRam};
     for (const offer::HwClass& c : offer::hw_classes())
         if (c.measured) return {c.id, false};
     return {offer::hw_classes().empty() ? "" : offer::hw_classes().front().id, false};

@@ -28,6 +28,7 @@ std::string xml(const std::string& s) {
     return o;
 }
 
+#ifndef _WIN32
 std::string launchd_domain() { return "gui/$(id -u)"; }
 
 // bootout of a job that is not loaded fails; that is the state we want, so its status does not count
@@ -57,6 +58,28 @@ std::string set_launch_agent(const std::string& root, bool on, bool now, const L
     const RunResult r = run("launchctl bootstrap " + launchd_domain() + " " + quote(path), out);
     return r.status == 0 ? "" : "launchctl bootstrap failed (status " + std::to_string(r.status) + ")";
 }
+
+#endif
+
+#ifdef _WIN32
+// Windows: a value in the Run key of the user starts `tona start` at every login (no administrator, no service). The
+// value names the program in `current`, so an update needs no new entry.
+const char* const kRunKey = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+
+std::string set_run_key(const std::string& root, bool on, bool now, const LineFn& out) {
+    const std::string launcher = native_path(exe_name(root + "/current/bin/tona"));
+    if (!on) {
+        // an absent value is the state we want, so the status of `reg delete` does not count
+        run(std::string("reg delete ") + kRunKey + " /v Tona /f", out);
+        return "";
+    }
+    const RunResult r =
+        run(std::string("reg add ") + kRunKey + " /v Tona /t REG_SZ /d \"\\\"" + launcher + "\\\" start\" /f", out);
+    if (r.status != 0) return std::string("reg add ") + kRunKey + " failed (status " + std::to_string(r.status) + ")";
+    if (now) return run(quote(launcher) + " start", out).status == 0 ? "" : "tona start failed";
+    return "";
+}
+#endif
 
 }  // namespace
 
@@ -91,15 +114,25 @@ std::string render_launch_agent(const std::string& root) {
 }
 
 std::string set_autostart(bool macos, const std::string& root, bool on, bool now, const LineFn& out) {
+#ifdef _WIN32
+    (void)macos;
+    return set_run_key(root, on, now, out);
+#else
     if (macos) return set_launch_agent(root, on, now, out);
     const std::string verb = on ? (now ? "enable --now " : "enable ") : "disable ";
     const RunResult r = run("systemctl --user " + verb + kUnitName, out);
     return r.status == 0 ? "" : "systemctl --user " + verb + kUnitName + " failed";
+#endif
 }
 
 bool autostart_on(bool macos) {
+#ifdef _WIN32
+    (void)macos;
+    return run(std::string("reg query ") + kRunKey + " /v Tona").status == 0;
+#else
     if (macos) return fs::exists(launch_agent_path());
     return run(std::string("systemctl --user -q is-enabled ") + kUnitName + " 2>/dev/null").status == 0;
+#endif
 }
 
 }  // namespace tona::install

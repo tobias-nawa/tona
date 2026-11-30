@@ -3,6 +3,7 @@
 #ifdef _WIN32
 #include <windows.h>
 #else
+#include <fcntl.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #ifdef __APPLE__
@@ -11,11 +12,14 @@
 #endif
 
 #include <cerrno>
+#include <chrono>
+#include <csignal>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <thread>
 #include <utility>
 
 namespace tona::install {
@@ -194,9 +198,195 @@ RunResult run(const std::string& cmd, const std::function<void(const std::string
 }
 
 std::string quote(const std::string& s) {
+#ifdef _WIN32
+    return "\"" + s + "\"";
+#else
     std::string q = "'";
     for (char c : s) q += c == '\'' ? std::string("'\\''") : std::string(1, c);
     return q + "'";
+#endif
 }
+
+std::string config_dir() {
+#ifdef _WIN32
+    if (const char* app = std::getenv("LOCALAPPDATA"); app && *app) return std::string(app) + "\\tona\\config";
+#endif
+    return home() + "/.config/tona";
+}
+
+std::string exe_name(const std::string& base) {
+#ifdef _WIN32
+    return base + ".exe";
+#else
+    return base;
+#endif
+}
+
+std::string native_path(const std::string& p) {
+#ifdef _WIN32
+    return std::filesystem::path(p).make_preferred().string();
+#else
+    return p;
+#endif
+}
+
+#ifdef _WIN32
+
+namespace {
+
+std::wstring wide(const std::string& s) {
+    if (s.empty()) return {};
+    const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
+    std::wstring w(static_cast<size_t>(n), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), w.data(), n);
+    return w;
+}
+
+std::string narrow(const std::wstring& w) {
+    if (w.empty()) return {};
+    const int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
+    std::string s(static_cast<size_t>(n), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), s.data(), n, nullptr, nullptr);
+    return s;
+}
+
+// The command line of CreateProcess: every argument quoted (a path may hold spaces, never a quote)
+std::wstring command_line(const std::vector<std::string>& argv) {
+    std::wstring line;
+    for (const std::string& a : argv) line += (line.empty() ? L"\"" : L" \"") + wide(a) + L"\"";
+    return line;
+}
+
+HANDLE open_inheritable(const std::wstring& path, DWORD access, DWORD disposition) {
+    SECURITY_ATTRIBUTES sa{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
+    return CreateFileW(path.c_str(), access, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, disposition,
+                       FILE_ATTRIBUTE_NORMAL, nullptr);
+}
+
+// Creates the process with only `handles` inherited (the caller reads a pipe until it closes: a server that held the
+// pipe would keep the caller waiting for as long as it runs). Outside the caller's job when the job allows it.
+bool create_detached(std::wstring& line, HANDLE in, HANDLE log, PROCESS_INFORMATION& pi) {
+    HANDLE handles[2] = {in, log};
+    SIZE_T size = 0;
+    InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
+    std::vector<char> storage(size);
+    auto* list = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(storage.data());
+    if (!InitializeProcThreadAttributeList(list, 1, 0, &size)) return false;
+    UpdateProcThreadAttribute(list, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, handles, sizeof handles, nullptr, nullptr);
+    STARTUPINFOEXW si{};
+    si.StartupInfo.cb = sizeof si;
+    si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    si.StartupInfo.hStdInput = in, si.StartupInfo.hStdOutput = log, si.StartupInfo.hStdError = log;
+    si.lpAttributeList = list;
+    const DWORD base = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | EXTENDED_STARTUPINFO_PRESENT;
+    bool ok = CreateProcessW(nullptr, line.data(), nullptr, nullptr, TRUE, base | CREATE_BREAKAWAY_FROM_JOB, nullptr,
+                             nullptr, &si.StartupInfo, &pi) != 0;
+    if (!ok)  // a job that forbids breakaway: the process stays in it, which is what the job asked for
+        ok = CreateProcessW(nullptr, line.data(), nullptr, nullptr, TRUE, base, nullptr, nullptr, &si.StartupInfo,
+                            &pi) != 0;
+    DeleteProcThreadAttributeList(list);
+    return ok;
+}
+
+}  // namespace
+
+uint32_t spawn_detached(const std::vector<std::string>& argv,
+                        const std::vector<std::pair<std::string, std::string>>& env, const std::string& log_file) {
+    if (argv.empty()) return 0;
+    std::error_code ec;
+    std::filesystem::create_directories(std::filesystem::path(log_file).parent_path(), ec);
+    HANDLE log = open_inheritable(wide(log_file), FILE_APPEND_DATA, OPEN_ALWAYS);
+    HANDLE in = open_inheritable(L"NUL", GENERIC_READ, OPEN_EXISTING);
+    if (log == INVALID_HANDLE_VALUE || in == INVALID_HANDLE_VALUE) {
+        if (log != INVALID_HANDLE_VALUE) CloseHandle(log);
+        if (in != INVALID_HANDLE_VALUE) CloseHandle(in);
+        return 0;
+    }
+    for (const auto& [name, value] : env) SetEnvironmentVariableW(wide(name).c_str(), wide(value).c_str());
+    std::wstring line = command_line(argv);
+    PROCESS_INFORMATION pi{};
+    const bool ok = create_detached(line, in, log, pi);
+    CloseHandle(log), CloseHandle(in);
+    if (!ok) return 0;
+    CloseHandle(pi.hThread), CloseHandle(pi.hProcess);
+    return pi.dwProcessId;
+}
+
+bool process_alive(uint32_t pid) {
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!h) return false;
+    DWORD code = 0;
+    const bool alive = GetExitCodeProcess(h, &code) && code == STILL_ACTIVE;
+    CloseHandle(h);
+    return alive;
+}
+
+std::string process_name(uint32_t pid) {
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!h) return {};
+    wchar_t buf[32768];
+    DWORD n = static_cast<DWORD>(std::size(buf));
+    std::string name;
+    if (QueryFullProcessImageNameW(h, 0, buf, &n))
+        name = narrow(std::filesystem::path(std::wstring(buf, n)).filename().wstring());
+    CloseHandle(h);
+    return name;
+}
+
+bool terminate_process(uint32_t pid, int wait_ms) {
+    HANDLE h = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, FALSE, pid);
+    if (!h) return !process_alive(pid);
+    TerminateProcess(h, 1);
+    const bool gone = WaitForSingleObject(h, static_cast<DWORD>(wait_ms)) == WAIT_OBJECT_0;
+    CloseHandle(h);
+    return gone;
+}
+
+#else
+
+uint32_t spawn_detached(const std::vector<std::string>& argv,
+                        const std::vector<std::pair<std::string, std::string>>& env, const std::string& log_file) {
+    if (argv.empty()) return 0;
+    const pid_t pid = fork();
+    if (pid != 0) return pid < 0 ? 0 : static_cast<uint32_t>(pid);
+    setsid();
+    const int log = open(log_file.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+    const int in = open("/dev/null", O_RDONLY | O_CLOEXEC);
+    if (log < 0 || in < 0) _exit(126);
+    dup2(in, STDIN_FILENO), dup2(log, STDOUT_FILENO), dup2(log, STDERR_FILENO);
+    for (const auto& [name, value] : env) setenv(name.c_str(), value.c_str(), 1);
+    std::vector<char*> args;
+    for (const std::string& a : argv) args.push_back(const_cast<char*>(a.c_str()));
+    args.push_back(nullptr);
+    execv(args[0], args.data());
+    _exit(127);
+}
+
+bool process_alive(uint32_t pid) {
+    if (pid == 0) return false;
+    int st = 0;
+    if (waitpid(static_cast<pid_t>(pid), &st, WNOHANG) > 0) return false;  // a child of ours that has ended
+    return kill(static_cast<pid_t>(pid), 0) == 0 || errno == EPERM;
+}
+
+std::string process_name(uint32_t pid) {
+#ifdef __APPLE__
+    (void)pid;  // no /proc; the macOS server is stopped by its pid file through sh (client/env.cpp)
+    return {};
+#else
+    return trim(read_file("/proc/" + std::to_string(pid) + "/comm"));
+#endif
+}
+
+bool terminate_process(uint32_t pid, int wait_ms) {
+    if (kill(static_cast<pid_t>(pid), SIGTERM) != 0) return !process_alive(pid);
+    for (int waited = 0; waited <= wait_ms; waited += 10) {
+        if (!process_alive(pid)) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    return false;
+}
+
+#endif
 
 }  // namespace tona::install

@@ -26,9 +26,12 @@ struct Facts {
     int port = 8662;
     PortState port_state = PortState::Free;
     std::string unit_state;  // "active", "inactive", "failed", "" (no systemd)
+    bool background =
+        false;  // no service manager on this platform: the server is a process of the user (macOS, Windows)
     double ram_total_gb = 0, vram_total_gb = 0;
     double ram_limit_gb = 0, vram_limit_gb = 0;  // from the settings, 0 = unset
     bool key_needed = false, key_exists = false;
+    std::string key_path;  // where the key file is, as the user reads it
 };
 
 struct Check {

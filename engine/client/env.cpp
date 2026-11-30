@@ -63,8 +63,11 @@ Env Env::for_release(const std::string& root) {
 #ifdef __APPLE__
     e.macos = true;
 #endif
+#ifdef _WIN32
+    e.windows = true;
+#endif
     e.root = root;
-    e.conf = install::home() + "/.config/tona/tona.conf";
+    e.conf = install::config_dir() + "/tona.conf";
     e.models_dir = root + "/models";
     e.state_dir = update::state_dir();
     e.port = port_from(e.conf);
@@ -87,7 +90,9 @@ install::Target Env::target() const {
     return t;
 }
 
-std::string Env::launcher() const { return release ? root + "/current/bin/tona" : repo + "/work/build/engine/tona"; }
+std::string Env::launcher() const {
+    return install::exe_name(release ? root + "/current/bin/tona" : repo + "/work/build/engine/tona");
+}
 
 std::string Env::server_log() const { return state_dir + "/server.log"; }
 std::string Env::server_pid() const { return state_dir + "/server.pid"; }
@@ -109,6 +114,7 @@ std::string macos_start(const Env& e) {
 
 std::string Env::start_command() const {
     if (const char* c = tona::env::text("TONA_START_CMD")) return c;
+    if (release && windows) return install::quote(launcher()) + " start --detach";
     if (release && macos) return macos_start(*this);
     if (release) return "systemctl --user reset-failed tona-server 2>/dev/null; systemctl --user start tona-server";
     return std::format("just -f {} port={} start", install::quote(repo + "/justfile"), port);
@@ -119,6 +125,7 @@ std::string Env::restart_command() const {
 }
 
 std::string Env::stop_command() const {
+    if (release && windows) return install::quote(launcher()) + " stop --detach";
     // Only a process that is still a tona-server (or the tona that is about to become one) is ended, and the command
     // returns when it is gone (at most 30 s, then SIGKILL): a pid file left over from before a reboot may name another
     // program by now. Nothing of ours running is not an error: it says "not running" and exits 0.
@@ -134,7 +141,7 @@ std::string Env::stop_command() const {
 }
 
 std::string Env::refresh_unit() const {
-    if (!release || macos) return {};
+    if (!release || background()) return {};
     const std::string dir = install::home() + "/.config/systemd/user";
     const fs::path unit = fs::path(dir) / (std::string(install::kUnitName) + ".service");
     std::error_code ec;

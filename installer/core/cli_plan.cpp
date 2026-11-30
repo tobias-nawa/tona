@@ -89,6 +89,11 @@ std::string plan_text(const PlanDoc& p) {
     std::string t = hardware_text(p.hw, p.module);
     if (const offer::HwClass* c = offer::find_hw_class(p.match.cls))
         t += "Class:   " + class_text(*c, p.match.exact, p.hw) + "\n";
+    if (!p.module) {  // nothing to offer, no download to size: the error is the plan
+        t += "ERROR: no backend runs on this hardware (AMD RX 9060 XT, Apple silicon, NVIDIA with compute capability "
+             "8.0 or newer on Windows)\n";
+        return t;
+    }
     t += "Tasks:   " + join_list(p.selection.tasks) + "\n";
     if (!p.selection.languages.empty()) t += "Langs:   " + join_list(p.selection.languages) + "\n";
     t += "Models:\n";

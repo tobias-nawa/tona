@@ -60,7 +60,7 @@ std::string env_or(const char* name, const std::string& fallback) {
 std::string read_key(const Env& env) {
     const install::Values conf = install::read_values(env.conf);
     const std::string file =
-        env_or("TONA_API_KEY_FILE", conf_value(conf, "TONA_API_KEY_FILE", install::home() + "/.config/tona/api-key"));
+        env_or("TONA_API_KEY_FILE", conf_value(conf, "TONA_API_KEY_FILE", install::config_dir() + "/api-key"));
     std::string key = install::read_file(file);
     if (key.empty()) return "local";
     while (!key.empty() && key.back() == '\n') key.pop_back();  // as a shell strips them from $(<file)

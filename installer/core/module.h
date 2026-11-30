@@ -45,6 +45,7 @@ public:
 
 const Module& hip_gfx1200_module();  // modules/hip_gfx1200.cpp
 const Module& metal_apple_module();  // modules/metal_apple.cpp
+const Module& cuda_nvidia_module();  // modules/cuda_nvidia.cpp
 // The model the Mac recommends: the pre-tiled coder-dmt-164 while it and its MTP head can be installed (`installable`
 // says whether an entry id has a pinned repository and revision), else the model that is published (coder-iq1_m)
 std::string metal_apple_model(const std::function<bool(const std::string&)>& installable);

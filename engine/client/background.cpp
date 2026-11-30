@@ -1,0 +1,72 @@
+#include "client/background.h"
+
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <ostream>
+#include <thread>
+
+#include "core/sys.h"
+
+namespace fs = std::filesystem;
+
+namespace tona::client {
+
+namespace {
+
+constexpr int kStartWaitMs = 1000, kStopWaitMs = 30000;
+
+uint32_t read_pid(const Env& env) {
+    const std::string text = install::trim(install::read_file(env.server_pid()));
+    if (text.empty() || text.find_first_not_of("0123456789") != std::string::npos || text.size() > 9) return 0;
+    return static_cast<uint32_t>(std::stoul(text));
+}
+
+// The pid of a live tona or tona-server named by the pid file, else 0
+uint32_t live_pid(const Env& env) {
+    const uint32_t pid = read_pid(env);
+    return pid && install::process_alive(pid) && is_our_process_name(install::process_name(pid)) ? pid : 0;
+}
+
+// A server that cannot start (no model file, a port in use) ends within moments: say so now, not at the first request
+bool survives_start(uint32_t pid) {
+    for (int waited = 0; waited < kStartWaitMs; waited += 50) {
+        if (!install::process_alive(pid)) return false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    return true;
+}
+
+}  // namespace
+
+bool is_our_process_name(const std::string& name) {
+    return name == "tona" || name == "tona.exe" || name == "tona-server" || name == "tona-server.exe";
+}
+
+int start_background(const Env& env, std::ostream& out) {
+    if (live_pid(env)) return out << "already running\n", 0;
+    std::error_code ec;
+    fs::create_directories(env.state_dir, ec);
+    fs::remove(env.server_pid(), ec);  // a pid left over from before a reboot
+    const uint32_t pid = install::spawn_detached({env.launcher(), "start", "--foreground"},
+                                                 {{"TONA_INSTALL_DIR", env.root}}, env.server_log());
+    if (!pid) return out << "the server did not start (cannot run " << env.launcher() << ")\n", 1;
+    std::ofstream(env.server_pid()) << pid << "\n";  // the foreground process writes the same number
+    if (!survives_start(pid)) {
+        fs::remove(env.server_pid(), ec);
+        out << "the server did not start; see " << install::native_path(env.server_log()) << "\n";
+        return 1;
+    }
+    return 0;
+}
+
+int stop_background(const Env& env, std::ostream& out) {
+    const uint32_t pid = live_pid(env);
+    std::error_code ec;
+    if (!pid) return fs::remove(env.server_pid(), ec), out << "not running\n", 0;
+    if (!install::terminate_process(pid, kStopWaitMs)) return out << "could not end process " << pid << "\n", 1;
+    fs::remove(env.server_pid(), ec);
+    return 0;
+}
+
+}  // namespace tona::client

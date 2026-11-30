@@ -1,5 +1,5 @@
-// Hardware detection for the installer, without root and without ROCm: Linux and macOS (hw_macos.cpp); other
-// platforms come with their backends (docs/backends/README.md).
+// Hardware detection for the installer, without root and without ROCm: Linux, macOS (hw_macos.cpp) and Windows
+// (hw_win32.cpp); other platforms come with their backends (docs/backends/README.md).
 #pragma once
 
 #include <cstdint>
@@ -14,7 +14,7 @@ struct Gpu {
     uint32_t pci_vendor = 0, pci_device = 0;
     std::string vendor;                     // "AMD", "NVIDIA", "Intel", "Apple"
     std::string name;                       // marketing name, if known
-    std::string arch;                       // e.g. "gfx1200" (AMD, from the KFD topology), "apple-m1-max"
+    std::string arch;                       // e.g. "gfx1200" (AMD, KFD topology), "sm120" (NVIDIA), "apple-m1-max"
     int64_t vram_total = 0, vram_used = 0;  // bytes; used includes the desktop; Apple: the GPU working set
     bool integrated = false;
 };
@@ -40,6 +40,15 @@ struct Hardware {
 // CPU read bandwidth of RAM in GB/s: threads read their own slice of a 512 MiB buffer, best of 3 passes; 0 if the
 // buffer cannot be allocated. Not part of detect(): the installer measures it once per run for the speed estimate.
 double measure_ram_gbs(int threads);
+
+namespace parse {
+struct NvidiaRow;
+}
+// Fills the NVIDIA cards of `gpus` from the rows of nvidia-smi (hw_nvidia.cpp): a card of sysfs without memory gets the
+// first row, with `add_missing` (Windows has no sysfs) a row without a card becomes one
+void apply_nvidia_rows(std::vector<Gpu>& gpus, const std::vector<parse::NvidiaRow>& rows, bool add_missing);
+// nvidia-smi, when present, into h.gpus
+void detect_nvidia(Hardware& h, bool add_missing);
 
 // repo: root of the engine repository (for the free space under work/)
 Hardware detect(const std::string& repo);

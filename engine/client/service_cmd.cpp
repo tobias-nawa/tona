@@ -46,12 +46,14 @@ int start_release(const Env& env, std::ostream& out) {
     if (install::run(env.start_command(), line).status != 0) return 1;
     if (running) return 0;
     // The started program writes the pid file itself; `tona stop` right after this command needs it
-    if (env.macos && !std::getenv("TONA_START_CMD") && !wait_for_pid_file(env)) {
+    if (env.background() && !std::getenv("TONA_START_CMD") && !wait_for_pid_file(env)) {
         out << "the server did not start (no " << env.server_pid() << " after 3 s); see " << env.server_log() << "\n";
         return 1;
     }
     out << "started on port " << env.port << " (progress: tona, log: "
-        << (env.macos ? env.server_log() : std::string("journalctl --user -u tona-server -f")) << ")\n";
+        << (env.background() ? install::native_path(env.server_log())
+                             : std::string("journalctl --user -u tona-server -f"))
+        << ")\n";
     return 0;
 }
 
@@ -66,7 +68,7 @@ int stop_release(const Env& env, std::ostream& out, bool& idle) {
 
 int run_release(const Env& env, const std::string& action, std::ostream& out) {
     if (action == "start") return start_release(env, out);
-    if (action == "restart" && !env.macos) {
+    if (action == "restart" && !env.background()) {
         if (const std::string err = env.refresh_unit(); !err.empty()) return out << err << "\n", 1;
         return relay(env.restart_command(), out);
     }
@@ -117,9 +119,9 @@ std::string layout_error(const Env& env) {
     if (!fs::is_directory(fs::path(env.root) / "versions", ec))
         return "neither a checkout nor a release installation (no justfile and engine/ above the program, no versions/ "
                "in " +
-               env.root + "); run tona setup";
+               install::native_path(env.root) + "); run tona setup";
     if (!fs::exists(fs::path(env.root) / "current", ec))
-        return "no version is installed in " + env.root + "; run tona setup";
+        return "no version is installed in " + install::native_path(env.root) + "; run tona setup";
     return {};
 }
 

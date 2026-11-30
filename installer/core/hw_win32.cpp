@@ -8,7 +8,6 @@
 #include <thread>
 
 #include "core/hw.h"
-#include "core/parse.h"
 #include "core/sys.h"
 
 namespace tona::install {
@@ -74,28 +73,13 @@ void detect_memory_win32(Hardware& h) {
     h.ram_avail = static_cast<int64_t>(ms.ullAvailPhys);
 }
 
-void detect_gpus_win32(Hardware& h) {
-    if (!which("nvidia-smi")) return;
-    const RunResult r = run("nvidia-smi --query-gpu=name,memory.total,memory.used --format=csv,noheader,nounits");
-    if (r.status != 0) return;
-    for (const parse::NvidiaRow& row : parse::nvidia_rows(r.out)) {
-        Gpu g;
-        g.pci_vendor = 0x10de;
-        g.vendor = "NVIDIA";
-        g.name = row.name;
-        g.vram_total = row.total_mib << 20;
-        g.vram_used = row.used_mib << 20;
-        h.gpus.push_back(std::move(g));
-    }
-}
-
 }  // namespace
 
 void detect_win32(Hardware& h) {
     detect_os_win32(h);
     detect_cpu_win32(h);
     detect_memory_win32(h);
-    detect_gpus_win32(h);
+    detect_nvidia(h, true);
 }
 
 }  // namespace tona::install

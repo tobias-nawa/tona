@@ -21,6 +21,7 @@
 
 #include "client/agent_launch.h"
 #include "client/app.h"
+#include "client/background.h"
 #include "client/commands.h"
 #include "client/control.h"
 #include "client/foreground.h"
@@ -117,6 +118,9 @@ int run_lifecycle(const std::string& word, const std::vector<std::string>& args,
     if (word == "update") return run_update_command(env, rest, io);
     if (word == "uninstall") return run_uninstall(env, *control, rest, io);
     if (word == "start" && !rest.empty() && rest[0] == "--foreground") return run_foreground(env, std::cerr);
+    // the commands that Env::start_command and stop_command give on Windows (no service manager there)
+    if (word == "start" && !rest.empty() && rest[0] == "--detach") return start_background(env, std::cout);
+    if (word == "stop" && !rest.empty() && rest[0] == "--detach") return stop_background(env, std::cout);
     if (word == "autostart") return run_autostart_command(env, rest.empty() ? "" : rest[0], std::cout, std::cerr);
     return run_service_command(env, word, std::cout);
 }
