@@ -7,6 +7,7 @@
 #include <cstring>
 #include <string>
 
+#include "backend/core_layout.h"
 #include "backend/env.h"
 #include "cpu/wait_class.h"
 
@@ -92,6 +93,42 @@ void barrier_arrive(TeamBarrier& b, int n, TeamShared& shared) {
                 shared);
 }
 
+// Ranks of the members of this call: the workers that are not excluded, in slot order. Returns the team size.
+int TeamPool::assign_ranks(int n) {
+    excluded_.resize(slots_.size(), false);
+    rank_slot_.assign(1, -1);
+    for (int w = 1; w < n; ++w) {
+        const size_t s = static_cast<size_t>(w) - 1;
+        if (excluded_[s]) continue;
+        slots_[s]->rank = static_cast<int>(rank_slot_.size());
+        rank_slot_.push_back(static_cast<int>(s));
+    }
+    return static_cast<int>(rank_slot_.size());
+}
+
+// A member that is last at the join barrier call after call leaves the team; after a while all take part again
+void TeamPool::watch_stragglers(int n) {
+    if (detector_members_ != n) {
+        detector_ = StragglerDetector(n);
+        detector_members_ = n;
+    }
+    if (!shared_.track_arrival) return;
+    // Not detector_.reprobe(): the detector is rebuilt when the team shrinks, so the pool counts the calls itself
+    if (any_excluded_ && ++calls_excluded_ >= StragglerParams{}.reprobe_calls) {
+        std::fill(excluded_.begin(), excluded_.end(), false);
+        any_excluded_ = false;
+        calls_excluded_ = 0;
+        return;
+    }
+    active_.assign(static_cast<size_t>(n), true);
+    const int rank = detector_.on_call(shared_.arrival, active_);
+    if (rank <= 0) return;
+    excluded_[static_cast<size_t>(rank_slot_[static_cast<size_t>(rank)])] = true;
+    any_excluded_ = true;
+    calls_excluded_ = 0;
+    std::fprintf(stderr, "cpu experts: member %d is a straggler, the team runs on %d threads\n", rank, n - 1);
+}
+
 TeamPool& TeamPool::instance() {
     static TeamPool p;
     return p;
@@ -112,6 +149,7 @@ TeamPool::TeamPool() {
     if (env::integer("TONA_CPU_WAIT_CAP", 0) > 0)
         params_.cap_us = static_cast<uint32_t>(env::integer("TONA_CPU_WAIT_CAP", 0));
     ctrl_ = WaitController(params_);
+    hybrid_ = core_layout::detect_performance_cores() > 0;
     shared_.budget_us.store(mode_ == 2 ? params_.cap_us : 0, std::memory_order_relaxed);
     shared_.incall_spin_us.store(mode_ == 2 ? kInCallSpinUs : 0, std::memory_order_relaxed);
     const WaitClass* cls = find_wait_class(detect_cpu_id());
@@ -172,8 +210,9 @@ void TeamPool::worker_main(int tid) {
             while (v > cur && !shared_.wake_us.compare_exchange_weak(cur, v, std::memory_order_relaxed)) {
             }
         }
-        Team t(tid, shared_);
+        Team t(slots_[static_cast<size_t>(tid) - 1]->rank, shared_);
         fn_(ctx_, t);
+        if (shared_.track_arrival) shared_.arrival[t.tid()] = static_cast<int64_t>(now_ns());
         barrier_arrive(shared_.join, shared_.n, shared_);
     }
 }
@@ -187,7 +226,9 @@ void TeamPool::run_impl(int n, void* ctx, Fn fn) {
         return;
     }
     grow(n - 1);
+    n = assign_ranks(n);
     shared_.n = n;
+    shared_.track_arrival = hybrid_ && n <= kMaxTeam;
     ctx_ = ctx;
     fn_ = fn;
     for (auto& l : shared_.loop) l.store(0, std::memory_order_relaxed);
@@ -196,13 +237,15 @@ void TeamPool::run_impl(int n, void* ctx, Fn fn) {
     shared_.t_publish_ns = now_ns();
     check_power(shared_.t_publish_ns);
     for (int w = 1; w < n; ++w) {
-        WaitFlag& go = slots_[static_cast<size_t>(w) - 1]->go;
+        WaitFlag& go = slots_[static_cast<size_t>(rank_slot_[static_cast<size_t>(w)])]->go;
         go.v.fetch_add(1, std::memory_order_seq_cst);
         if (go.waiters.load(std::memory_order_seq_cst) > 0) wake_all(go);
     }
     Team t0(0, shared_);
     fn(ctx, t0);
+    if (shared_.track_arrival) shared_.arrival[0] = static_cast<int64_t>(now_ns());
     barrier_arrive(shared_.join, n, shared_);
+    if (hybrid_) watch_stragglers(n);
     if (frozen_ || pure_passive_ || mode_ == 2) return;
     // The controller also runs for a parked class: its calm decides whether the barriers inside a call may spin (30 us,
     // which saves three futex round trips); under load they park at once like the passive wait

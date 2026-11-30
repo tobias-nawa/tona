@@ -10,6 +10,7 @@
 #include <thread>
 #include <vector>
 
+#include "cpu/straggler.h"
 #include "cpu/wait_budget.h"
 
 namespace tona::cpu {
@@ -26,6 +27,7 @@ struct alignas(64) TeamBarrier {
     WaitFlag gen;
 };
 
+constexpr int kMaxTeam = 256;
 constexpr int kMaxLoops = 8;  // work-sharing loops in one run
 
 struct TeamShared {
@@ -35,6 +37,8 @@ struct TeamShared {
     std::atomic<int> preempted{0};
     std::atomic<uint32_t> wake_us{0};
     uint64_t t_publish_ns = 0;
+    bool track_arrival = false;  // hybrid CPU: members stamp their arrival at the join barrier
+    int64_t arrival[kMaxTeam] = {};
     TeamBarrier barrier, join;
     alignas(64) std::atomic<int64_t> loop[kMaxLoops];
     TeamShared() {
@@ -115,7 +119,10 @@ private:
 
     struct Slot {
         WaitFlag go;
+        int rank = 0;  // place in the team of the current call, written before go is raised
     };
+    int assign_ranks(int n);
+    void watch_stragglers(int n);
     std::mutex mu_;
     TeamShared shared_;
     WaitParams params_;
@@ -125,6 +132,14 @@ private:
     bool pure_passive_ = false;  // TONA_CPU_WAIT=passive: no spin anywhere (measurement override)
     bool frozen_ = false;        // force_mode(Spin or Passive): the controller leaves the budget alone
     uint64_t next_power_ns_ = 0;
+    bool hybrid_ = false;         // the CPU has performance and efficiency cores: stragglers are watched
+    std::vector<bool> excluded_;  // per worker slot: left out of the team as a straggler
+    std::vector<int> rank_slot_;  // team rank -> slot index (rank 0 is the caller)
+    std::vector<bool> active_;
+    bool any_excluded_ = false;
+    int calls_excluded_ = 0;
+    StragglerDetector detector_{1};
+    int detector_members_ = 0;
     std::vector<std::unique_ptr<Slot>> slots_;
     std::vector<std::thread> threads_;
     void* ctx_ = nullptr;

@@ -30,6 +30,8 @@
 #include <string>
 #include <thread>
 
+#include "backend/core_layout.h"
+
 namespace tona::runtime_env {
 
 // Physical cores from the logical CPUs and the SMT state (/sys/devices/system/cpu/smt/active): with SMT the logical
@@ -47,7 +49,10 @@ inline int physical_cores(unsigned logical, int smt_active) {
 // one host. Only cpu/stall_guard.h applies it, after it measured the stall; the default stays the full count.
 inline int vm_threads(int cores) { return cores >= 8 ? cores * 5 / 8 : cores; }
 
+// On a hybrid CPU the team is the performance cores: the barriers wait for the slowest member (#100)
 inline int detect_physical_cores() {
+    const int perf = core_layout::detect_performance_cores();
+    if (perf > 0) return perf;
     int smt = 0;
     std::ifstream f("/sys/devices/system/cpu/smt/active");
     if (!(f >> smt)) smt = 0;
