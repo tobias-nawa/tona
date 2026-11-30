@@ -1,0 +1,231 @@
+# PR 45 (KvPool, TONA_PRIORITY, telemetry): long context (R7), allocation by `--ctx` (R5) and memory pressure (R8) (#32)
+
+## Question and decision
+
+`tools/select_checks.py --base origin/main --head fa071258 --build work/build/engine-pr45` names class C7 (long context:
+`kv_pool.h`, `mega_kv_dyn.cpp`, `mega_seq.cpp`, `mega_seq.h`) and asks for R0, R1, R3, R4, R5, R7 and a long-context run.
+Golden is done (status `gpu-golden` success on `fa071258`). Question: does the default `balanced` of the branch leave the
+reference alone at 512K and 1M tokens and under `--ctx` changes, and how do the three policies behave under page-cache
+pressure?
+
+| Outcome | Decision |
+|---|---|
+| R7 and `ctx` of B inside the expectation and the answers equal | merge-clean for R7 |
+| A number of B outside the margin against A | finding; cause before the merge (AGENTS.md rule 1) |
+| A number outside the expectation for A and B alike | not caused by the branch; scale-run finding |
+
+## Plan
+
+### Scope
+
+Arms: A = `origin/main` `eca4a0ea` (`work/build/engine-main-eca4a0ea`, built from a detached worktree of that commit),
+B = final PR head `82e9dc10` (`feat/dynamic-kv-stage3`, build of exactly that commit; kernels identical to `fa071258`, which was the head when this plan was first written). Big model: Coder IQ1_M + MTP head, production mode, `TONA_DIAG=1`,
+shipped expert profile. Every GPU step is an `exclusive` queue job.
+
+1. **R7 speed:** `scripts/ab.py --workload huge` (512K and 1M prompts, 200 tokens, `--ctx 1048576`, `TONA_SEQS=1`),
+   `--min-rounds 2 --max-rounds 6`: ab.py's own noise rule decides how many rounds run (at least two; undecided after six is reported). Duration is no criterion.
+2. **R7 retrieval:** `bench/needle --hard`, text 0, one text per length, 512000 and 1000000 tokens, both arms (1,048,576 leaves no
+   room for the question, `2026-11-15-pc-146-r7-r8.md`), server `--ctx 1048576` with `TONA_SEQS=1`,
+   `TONA_PROMPT_RAM_GB=0`, `--require-cache`; per arm. About 40 min per arm.
+3. **R5 `ctx`:** `scripts/ab.py --workload ctx` (2K prompts at `--ctx` 140000 and 262144): allocation depending on `--ctx`.
+4. **R8** per policy (`balanced`, `work`, `speed`), plus a second run of every policy that misses its expectation; `quiet_check.py` and `hw_report.py` before and after every block (see "R8 plan" below).
+
+### Expectation
+
+| Number | Expectation | Source |
+|---|---|---|
+| B against A, **prefill** 512K and 1M | -3 to +3 % | default `balanced` keeps the reference reserves, device code identical (442/442 kernels) |
+| B against A, **decode** 512K and 1M | -5 to +5 % | same; one run per arm has no known spread (`bench/noise.toml` has no `huge` row) |
+| Absolute **prefill** 512K / 1M | 1,380 to 1,520 / 1,050 to 1,210 tok/s | `2026-11-15-pc-146-r7-r8.md` (Ryzen 5 9600X; this PC has a 9950X, so a band, not a point) |
+| Absolute **decode** 512K / 1M | 57 to 66 / 42 to 56 tok/s | same |
+| Answer SHA 512K / 1M, expert counters | equal between A and B | same code path; MTP drafting may differ, a difference is a finding |
+| Needle hard hits, A | about 39 to 50 % of 40 | `bench/needle/README.md` |
+| Needle hard, B against A | within 6 of 40 | README (spread between texts) |
+| `ctx` B against A, **prefill** and **decode** | -2 to +2 % | `balanced` reserves identical; lazy and stepped KV are on in both arms if main has them |
+| Expert slots per layer at start, B against A | equal (`TONA_VRAM_LOG`) | same reserve |
+
+### R8 plan (policy values of `82e9dc10`, expectation from the source of `priority.h`, `kv_pool.h`, `mega_build_slots.cpp`)
+
+| Policy (`TONA_PRIORITY`) | VRAM reserve | stash RAM reserve | parking |
+|---|---|---|---|
+| `balanced` | 1024 MiB | 8 GB | none |
+| `work` | 2048 MiB | 10 GB | parks the least recently used slot no stream occupies under short VRAM pressure (`/status` `kv_pool.idle_parked`, `TONA_DIAG` log) |
+| `speed` (alias `tona`) | 768 MiB | 6 GB | none |
+
+Series: `scripts/r8_pressure.py` (10 pairs of 30K and 130K prompts, 200 tokens, every second pair under page-cache
+pressure from the unused big model files, `TONA_DIAG=1`, `TONA_VRAM_LOG=1`), once per policy in the order `balanced`,
+`work`, `speed`; a second run for every policy that misses its expectation. The reserve sets the expert slots at start:
+one slot set of the Coder is 98.2 MB (`TONA_VRAM_LOG`), so against `balanced` `work` gets about -10 to -11 slots per layer
+and `speed` +2 to +3 (desktop VRAM equal in all starts). R8 has one client, so the preempt quantum does not act; the
+stash reserve acts only when a stash is taken (not expected in this series); parking needs short VRAM pressure, which
+this series (RAM pressure only, no VRAM load) does not create, so `idle_parked` is expected to stay 0 for every policy.
+Expected per policy: no aborted pass, no watchdog event, no NaN; at most 3 of 10 pressured requests slow (below 55 tok/s
+**decode**), none below 50; evicted time below 5 s in total and no episode of 3 s or more (the criteria of
+`r8_pressure.py`; zero events in 20 requests bound the rate below 15 %); **decode** `work` -1.5 to -2.5 % and `speed`
++0.5 % against `balanced` (below the series' spread, so only a gap beyond 5 % counts). `/status` shows
+`kv_pool.priority` and the headroom of the policy (2048, 1024, 768 MiB). This is the first measurement of `work` and
+`speed`; a result outside the expectation is a finding.
+
+### Active tooling
+
+`TONA_DIAG=1`, `TONA_VRAM_LOG=1` in the needle and R8 servers, no profilers, no `TONA_DETERMINISTIC`.
+`tools/hw_report.py` and `tools/quiet_check.py` before and after every block. The machine is shared with other workers'
+CPU jobs through the queue; the quiet check is recorded, and after 30 minutes of warnings the run goes on with the
+remaining load noted.
+
+## Test conditions
+
+Machine: Ryzen 9 9950X (16 cores / 32 threads), RX 9060 XT (gfx1200, 15.9 GiB, 1.2 to 1.5 GiB held by others in every
+block), 60.5 GiB RAM (42 to 54 GiB available before a block), Fedora Linux 44, kernel 7.3.4, hip 7.16, no `TONA_*` in the
+shell, no cgroup limits on the shell; the servers ran in the `ab_server.py` scope (`MemoryMax` 54G for needle). The
+`tools/hw_report.py` commit line (`669b62de`, dirty) names the checkout the scripts ran from, not an arm.
+
+| Arm | Build | Note |
+|---|---|---|
+| A | `eca4a0ea` (`v0.1.0-25-geca4a0ea1a`) | clean build of a detached worktree |
+| B | `v0.1.0-34-gfa07125804-dirty`, built from the working tree that became `82e9dc10` | binaries checked by sha256 before the night block (`tona-server`, `tona-gpu-gen`: OK). Not in this build: `2f378cc7` (one line in `engine.cpp`: `reserve` of the busy-slot list before a loop) and the merge of `main` (`bench/needle` only) |
+
+Quiet check (`tools/quiet_check.py`) before and after each block. Several "before" checks were taken before the job waited in the
+GPU queue, so they describe the moment of queueing:
+
+| Block | Before | After |
+|---|---|---|
+| huge (R7 speed) | do not measure: other programs 96 % of all threads, load 42; 1.3 GiB VRAM held | warning: 1.5 GiB VRAM held, swapping 852 pages/s |
+| needle A | do not measure: 4.3 GiB VRAM held by others | warning: 1.2 GiB VRAM held, swapping 2 pages/s |
+| needle B | do not measure: other programs 45 % of all threads | warning: 1.2 GiB VRAM held |
+| ctx (R5) | do not measure: other programs 79 % of all threads | warning: 1.2 GiB VRAM held, swapping 31 pages/s |
+| R8 balanced | do not measure: other programs 46 % of all threads | warning: swapping 5,438 pages/s |
+| R8 work | warning: 1.2 GiB VRAM held, swapping 2,558 pages/s | warning: swapping 5,151 pages/s |
+| R8 speed | do not measure: 4.1 GiB VRAM held by others | warning: swapping 85,896 pages/s |
+
+The swap in use was 5.1 to 6.3 GiB (other programs' memory) in every block. R7 and R5 alternate the arms per round, so a load
+change hits both arms; the R8 policies ran one after the other and are exposed to it (see R8).
+
+## Results
+
+Raw files: one `ab.py` report with JSON, one needle JSONL per arm and length, one R8 JSONL and server log per policy.
+
+### R7 speed (`ab.py --workload huge`, 6 rounds AB/BA, `--ctx 1048576`, `TONA_SEQS=1`)
+
+Runtime 275.7 min (42.4 min per round; the plan said 85 to 256 min for 2 to 6 rounds). `ab.py` kept all 6 rounds because no
+metric was decided at the 0.5 % margin: the confidence intervals are +-0.7 to +-2.0 %, they all contain 0.
+
+| Metric (B against A) | A median (range) | B median (range) | B vs A, mean [95 % CI] | Expectation | Verdict |
+|---|---|---|---|---|---|
+| **prefill** 512K, tok/s | 1513.0 (1461.8 to 1528.7) | 1512.4 (1465.1 to 1536.1) | +0.36 % [-0.40, +1.12] | -3 to +3 % | inside |
+| **decode** 512K, tok/s | 60.2 (58.4 to 60.3) | 60.3 (60.0 to 60.5) | +0.64 % [-0.70, +1.98] | -5 to +5 % | inside |
+| **prefill** 1M, tok/s | 1094.8 (1064.9 to 1155.8) | 1093.5 (1068.1 to 1155.7) | +0.14 % [-0.47, +0.75] | -3 to +3 % | inside |
+| **decode** 1M, tok/s | 56.4 (55.8 to 57.1) | 56.6 (55.9 to 56.8) | +0.16 % [-0.72, +1.03] | -5 to +5 % | inside |
+
+Absolute values against the plan's bands (1,380 to 1,520 / 1,050 to 1,210 **prefill**, 57 to 66 / 42 to 56 **decode**): all
+inside, **decode** 1M at the top edge (A 56.4, B 56.6). Per-round spread of the B-vs-A difference: **prefill** -0.3 to +1.4 %,
+**decode** -0.6 to +2.7 %; no order effect. Answer SHA equal between A and B and stable across rounds (512K `32e65dd9`, 1M
+`dc6c12a5`); tokens per pass and expert hits/misses per request equal between A and B in every round (the report's column
+"identical" compares across rounds, which differ by the prompt cache state, so its "NO" is not an A/B difference). The first
+check was taken under load (see conditions); the six rounds show no sign of it (rounds 1 and 2 and the last two agree within
+the spread of the arms).
+
+### R7 retrieval (`bench/needle --hard`, text 0, `--require-cache`, scored with `bench/needle/report.py`)
+
+| Length | Arm | hits (all) | single | multi | prefill tok/s of the document |
+|---|---|---|---|---|---|
+| 512000 | A | 17/40 (42.5 %) | 12/20 | 5/20 | 1536 |
+| 512000 | B | 17/40 (42.5 %) | 12/20 | 5/20 | 1538 |
+| 1000000 | A | 13/40 (32.5 %) | 9/20 | 4/20 | 1129 |
+| 1000000 | B | 13/40 (32.5 %) | 9/20 | 4/20 | 1130 |
+
+`report.py compare`: both right 17 / 13, only A 0, only B 0, McNemar p = 1.0 at both lengths. All 80 answers of A and B are
+identical, byte for byte. Expectation: B within 6 of 40 of A (met: 0), A about 39 to 50 % (512K inside; **1M 32.5 % is below the
+band**, which was taken from 120 needles over 3 texts, 1 text of 40 spreads by up to 6 of 40 per README; A and B are equal, so it
+is not caused by the branch; no action).
+
+### R5 `--ctx` (`ab.py --workload ctx`, 6 rounds, 2K prompts, `--ctx 140000` and `262144`)
+
+Prompt kinds: `2000` (text) and `2000:write` (write-heavy, drafting accepts 7.8 tokens per pass). Answer SHA, tokens per pass and
+expert hits/misses equal between A and B in every round.
+
+| Metric | B vs A, mean [95 % CI] | Expectation -2 to +2 % | Verdict |
+|---|---|---|---|
+| **prefill** text, ctx 140000 | -1.62 % [-4.28, +1.05] | | inside |
+| **decode** text, ctx 140000 | -0.17 % [-2.03, +1.69] | | inside |
+| **prefill** write, ctx 140000 | +1.97 % [-13.90, +17.84] | | inside, CI wide |
+| **decode** write, ctx 140000 | -0.71 % [-2.77, +1.35] | | inside |
+| **prefill** text, ctx 262144 | +1.98 % [-16.04, +20.00] | | inside, CI wide |
+| **decode** text, ctx 262144 | -1.17 % [-3.22, +0.88] | | inside |
+| **prefill** write, ctx 262144 | **+8.88 %** [-15.12, +32.89] | | **outside: finding** |
+| **decode** write, ctx 262144 | +0.17 % [-0.82, +1.16] | | inside |
+
+Finding: **prefill** of the 2K prompts is not stable in either arm. A alone spans 1141 to 1772 tok/s in `write` at 262144 and
+1120 to 1485 in text at 262144; per round the B-vs-A difference swings from -25 % to +38 % with both signs in both orders. The
+interval of the +8.88 % contains 0 by -15 to +33 points, and all 8 decode metrics are inside +-1.2 %. The 2K prefill is a 1.3 to
+1.8 s step; the bimodal values (about 1,150 and about 1,750) appear in A and B and in both `--ctx`. Not caused by the branch
+(rule of the decision table: outside the expectation for A and B alike: scale-run finding). Open: why a 2K **prefill** has two
+modes of +-25 % (not examined here; it needs its own measurement, not a rerun of this block). The `ab.py` margin of 0.5 % could
+not decide any of the 8 metrics at 6 rounds.
+
+### R8 pressure (`scripts/r8_pressure.py`, 10 pairs of 30K and 130K, 5 pairs pressured, `--ctx 140000`, one series per policy)
+
+Expert slots per layer at start (`TONA_VRAM_LOG`, free VRAM per sysfs 10.36 GB in all three): balanced 80, work 69 (-11), speed
+82 (+2): as planned (-10 to -11 and +2 to +3). VRAM in use: 13.40, 12.32, 13.60 GB. No failed request, no pass failure, no
+watchdog event, no parking event in any log (`TONA_DIAG`; `/status` was not read in these series, so `idle_parked` is
+inferred from the absent log lines).
+
+| Policy | **decode** pressured, mean (min) | **decode** free, mean | slow (below 55) of 10 | evicted, pressured, total | longest episode | verdict |
+|---|---|---|---|---|---|---|
+| balanced | 62.8 (58.4) | 69.8 | 0 | 1.39 s | 0.12 s | all four points met |
+| work | 59.3 (52.0) | 68.2 | 1 | **5.89 s** | 0.83 s | **evicted time over 5 s: finding** |
+| speed | 62.3 (50.7) | 69.6 | 1 | 3.16 s | 0.65 s | all four points met |
+
+Against the plan: **decode** free `work` -2.3 % against balanced (planned -1.5 to -2.5 %: inside), `speed` -0.3 % (planned
++0.5 %, below the spread); pressured `work` -5.6 % and `speed` -0.8 %. The `work` pressured gap is at the 5 % line the plan sets
+for a count; it comes from the 130K requests (see below). The lowest decodes (52.0 `work`, 50.7 `speed`) are above the 50 that
+the plan allows. Evicted time of the 10 free requests: 2.24 s, 2.51 s, 2.12 s: the same background in all three.
+
+#### R8 `work`: evicted time 5.9 s against the 5 s limit
+
+Per request (pressured 130K, pair 1, 3, 5, 7, 9), evicted ms: balanced 64, 0, 197, 427, 362; work 0, 421, 1492, 1679, 2107;
+speed 499, 1741, 189, 95, 179. In `work` 5,699 of the 5,885 ms are in the five pressured 130K requests; the five pressured 30K
+requests have 0 to 86 ms. In `work` the 130K values rise with the pair index in a row (0, 421, 1492, 1679, 2107 ms; 22 to 69
+episodes per request against 3 to 18 in balanced), the longest single episode is 0.83 s (limit 3 s). Pressured 130K **decode**:
+work 62.7, 52.0, 59.0, 59.8, 58.8; balanced 64.5, 63.9, 59.3, 63.9, 64.4.
+
+What the logs show and do not show:
+
+- Not the policy's VRAM or parking path: `work` had 1.1 GB more VRAM free than balanced, no parking line, no stash refused or
+  dropped (every request stashed 2.3 GB in 0.4 to 1.3 s in all three policies, as in balanced).
+- Not the free requests: 2.5 s in `work` against 2.2 s in balanced.
+- The page migration of the kernel in the pressured 130K requests was 7.0 to 9.8 million pages in `work` and 5.6 to 10.6 million
+  in `speed`, against 2.5 to 4.3 million in balanced, which ran first. Eviction does not follow it one to one (the first
+  pressured 130K request of `work` migrated 8.3 million pages and lost 0 ms), so the migration volume is a context, not the
+  cause.
+- The sampler sums the eviction time of all processes of the GPU driver (`r8_pressure.py`, `KFD_EVICTED` glob), not of the
+  server alone. The server's own counter is named in its log, but the series does not separate it from the other
+  processes that hold the GPU (1.2 GiB VRAM held by others; swapping in every block, 5.1 to 6.3 GiB swap in use).
+- The series are not independent of their order (balanced, work, speed, each 15 to 16 min, one after the other, with swapping
+  growing from 2.6 k to 86 k pages/s in the after-checks).
+- The limit of 5 s total is stricter than the reference itself: the base arm of `2026-11-15-pc-146-r7-r8.md` (5 pressured
+  requests, `--ctx 262144`) had a mean of 0.76 s and a maximum of 1.31 s per request, i.e. about 7.6 s per 10 pressured requests;
+  `work` has 0.59 s per request.
+
+Verdict: one series per policy cannot tell the policy from the order and from the other GPU processes. The code path that
+differs between `work` and balanced (11 fewer expert slots, 10 against 8 GB stash reserve, 2 s quantum, 60 s elastic wait,
+parking) has no connection to the evicted time in the logs; the limit is tighter than what the unchanged reference produced
+on 2026-11-15. This is a finding, not a pass: the plan asked for a second run of every policy that misses.
+
+Follow-up (decision before the merge): rerun `work` and balanced in the reverse order (work first, balanced last), 10 pairs
+each, with the server's own evicted time logged separately from the other processes (a change of `scripts/r8_pressure.py`).
+Outcomes: both below 5 s, or balanced above 5 s in the second place: order and background, the limit moves to a per-request
+mean with the 2026-11-15 reference band (mean below 2.5 s, maximum below 5 s); `work` above 5 s in the first place and
+balanced below in the last place: policy effect, then measure the expert-miss count of 69 slots against 80 under the same
+pressure before changing code.
+
+## Against the plan
+
+| Check | Result |
+|---|---|
+| R7 speed, 4 metrics | inside (+0.14 to +0.64 %) |
+| R7 answers and expert counters | equal between A and B |
+| R7 needle | 80 of 80 answers identical, McNemar p = 1.0; A 1M below its band (not the branch) |
+| R5 `ctx`, 8 metrics | 7 inside; `write` **prefill** at 262144 outside (+8.88 %, CI -15 to +33), noise of both arms |
+| R8 balanced, speed | met |
+| R8 work | evicted time 5.9 s over 5 s: finding, rerun planned |
