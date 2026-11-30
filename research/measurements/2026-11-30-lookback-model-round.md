@@ -349,3 +349,17 @@ Expectation: S2 raises engine keep at 4K and 16K by at least 0.15 (the 14 and 15
 kinds; 0.15 is about 6 of the 39 facts); X, D and E are read against S2, a gain counts beyond the spread of three
 sessions. Corpus C is rerun with the fix (C3). GPU: S2 about 8 min, C3 about 4 min, X about 8 min, D about 10 min (one
 overview call per section, 60 sections, about 6 s each), E none.
+
+### Stages of the variant runs (standing rule: stages of 10 to 30 minutes, read after each)
+
+Each stage has its question; what it shows is fixed before the next stage starts. Judges: the blind judge review
+(`review_build.py`, two judges on the synthetic set, the local Coder and a second reader on corpus C), not the needles.
+
+| Stage | Runs | Question | Adjust or stop rule |
+|---|---|---|---|
+| S2 | engine with the evergreen fix, synthetic seeds, 4K, 16K, 32K (about 8 min GPU) | does the fix close the keep gap at 4K and 16K (engine at least 0.15 above the old engine, judge-read)? | below +0.05: the evergreen list is not the cause, stop the variants and look at the 14 lost facts again before X, D or E; +0.05 to +0.15: go on and name the rest of the cause |
+| C3 | the same on corpus C (about 4 min) | does the parser fix change corpus C (judge-read, two judges)? | no change: corpus C stays out of the variant decisions |
+| X | contextual section summaries, engine only (about 8 min) | does a scope line at the start of each summary raise the judged keep above S2 by more than the spread of three sessions? | no: drop it with its drop record (numbers, cause, what was tried) |
+| D | structured overview plus ranked sections (about 10 min) | same question against S2 | same |
+| E | verbatim excerpts, CPU only (about 2 min) | same question against S2, at 4K and 16K only | same |
+| pick | read S2, X, D, E together with the two judges | which single variant is `engine-fixed` for the behaviour run | the variant with the highest judged keep and no judged stale at equal size; a tie goes to the smaller code |

@@ -171,3 +171,12 @@ twice the standard error, stage 1 is the result and stage 2 does not run. Otherw
 (up to 31 cycles in all, chains up to 3) and the same rule is applied to all points; if it still does not hold, the
 result is "no difference measured" with the interval, not a ranking. The same rule applies to each probe separately as a
 secondary reading; no other test is run on these data.
+
+### Sub-stages of stage 1 (standing rule: 10 to 30 minutes each, read after each)
+
+| Stage | Runs (about) | Question | Adjust or stop rule |
+|---|---|---|---|
+| 1a | 2 single points of small segments, 4 arms (about 15 min) | do the scores run end to end on the new arms, and are flagged steps real when read by hand? | a flag that a hand reading rejects: fix the score first (this stage found that rules had to come from the real history, not the arm's state) |
+| 1b | 4 single points of mixed size (about 30 min) | is the primary score (errors per step) above zero at all, and do the probes separate `real`, `full`, `harness` and `engine-fixed`? | all scores zero in every arm: the test is too easy, choose segments with more rules and edits before going on |
+| 1c | 4 chains of 2 compactions (about 40 min) | does the second compaction of a chain differ from the first? | no difference between first and second cycles in any arm: drop chains of 3 from stage 2 |
+| decision | paired difference engine minus harness on all 10 points | the stop rule above | as written above |
