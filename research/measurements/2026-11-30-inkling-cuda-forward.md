@@ -104,3 +104,42 @@ that remain between the matvecs.
 | Tolerance | Tona prefill outside 850 to 1100 is a finding; llama.cpp within 1 % of the earlier runs |
 | Active tooling | none (no `TONA_IK_PROF`, no `TONA_IK_GRAPH_OFF`) |
 | Quality checks | `tona-check --widths 42 --prefill 7 --ref 200` on a 134-token prompt, `tona-ik-dump --width 8` (bit identity), unit tests `test_cuda_ik_*` |
+
+### Result of run 3 (commit cbf7ad72)
+
+Conditions as in run 1 (same machine and card); load average 4.0 at the start and 3.5 at the end (`uptime`), nothing of
+the project running besides the run.
+
+| Round | llama.cpp prefill (512) | Tona prefill (512-token chunk, graph) |
+|---|---|---|
+| 1 | 1914.4 | 977.6 |
+| 2 | 1913.2 | 975.9 |
+| 3 | 1907.8 | 975.3 |
+
+Tona is at 0.51 of llama.cpp (inside the expected 900 to 1050). Decode `--time 64`: 77.1 tok/s (llama.cpp 77.5), unchanged
+by the wide path. `tona-server` end to end, chat prompts of 839 and 3,067 tokens, speculation off: 1.18 to 1.28 s and
+3.94 s (about 680 and 780 tok/s; the 3,067-token prompt has chunks that run eagerly and a longer attention).
+
+Where the time goes (one 512-token chunk, 524 ms, `TONA_IK_PROF=1` eager, diagnosis only): experts 256 ms (49 %),
+attention 76, dense QKV 63, controllers 34, router 28, convolutions and clips 23, o-projection 13. The expert GEMM
+(grouped, tiles of 32 tokens) runs at 15 to 16 TFLOPS against 32 to 36 TFLOPS for the dense one (peak of F16 with F32 sums
+on this card: 53.9 TFLOPS, `docs/backends/cuda.md`); an ablation of the expert kernel (decode, MMA, activation load
+left out one at a time) shows no single dominant part: decode about 1.0 ms of 2.7 ms per layer, MMA and activation
+load about 0.4 ms each, loop and epilogue 0.6 ms. Attention is O(n^2) in the chunk and context (at 2,048 tokens 1.3 s).
+A chunk of 2,048 tokens cut the expert cost per token by a quarter but the attention outweighed it. Next levers, not
+built: int8 tensor-core path with fused scale handling (4x the F16 peak), a tensor-core attention, larger expert tiles.
+
+### Quality of the wide pass (134-token prompt, `tona-check --widths 42 --prefill 7 --ref 200`, `TONA_DETERMINISTIC=1`)
+
+| Check | Result |
+|---|---|
+| Widths 1 to 8 against single steps | 0 of 322 rows not bit-identical, 66 passes, save point at 47 |
+| Prefill against the oracle, mean abs dNLL over 93 tokens | 5.8e-3 (decode against the oracle: 5.4e-2 on this prompt) |
+| Prefill against decode, mean abs dNLL | 5.5e-2 (max 0.42); the decode path is itself that far from the oracle |
+| Top-1 after the prefill | 47 of 48 steps equal to the CPU oracle; during the 142-step check 139 of 142 |
+| Chat on the server, speculation off against on, two requests with prompt reuse | identical texts |
+
+The wide pass rounds the activations to F16 where the narrow passes round to int8 per 32 values; it is closer to the
+oracle's own values than the decode path on this prompt, and the difference to decode is the same chaotic spread seen
+in run 1 (one changed rounding grows over 48 visits). The F16 GEMM against a double dot product of the dequantized
+rows: relative error 5e-5 for every weight type of the file (`test_cuda_ik_gemm`).
