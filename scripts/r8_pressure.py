@@ -20,7 +20,9 @@ time with a mean below 2.5 s and a maximum below 5 s per pressured request, no e
 2026-11-29-pr45-long-context.md), so it did not decide anything; the mean and maximum are the band of
 2026-11-15-pc-146-r7-r8.md.
 
---priority-pattern work,balanced,balanced,work runs the pairs with TONA_PRIORITY cycling through the list, a new
+--policies work,balanced compares two policies interleaved per pair (a b b a) and is the way to compare policies;
+--sequential runs one after the other and warns. --priority-pattern work,balanced,balanced,work is the explicit
+form: the pairs run with TONA_PRIORITY cycling through the list, a new
 server per pair (a policy needs its own start), so the policies see the same pressure in turn and no order effect is
 left; with --pairs 20 and a pattern of four, every policy gets five pressured pairs. Every request records the expert
 cache hits and misses of /status. The port is an argument, never the port of the running service (8662).
@@ -194,6 +196,28 @@ def policy_of_pair(policies: list, i: int) -> str:
     return policies[i % len(policies)] if policies else ""
 
 
+SEQUENTIAL_WARNING = (
+    "WARNING: the policies ran one after the other (--sequential). The order and the state of the machine at that hour "
+    "act on the result as much as the policy did: the first two series of research/measurements/"
+    "2026-11-29-pr45-long-context.md showed 2 to 4 times the evicted time for one policy that the interleaved series "
+    "did not reproduce."
+)
+
+
+def pattern_of(policies: list, pairs: int, sequential: bool) -> list:
+    """The policy per pair. Interleaved (the default): a b b a, repeated, so both policies get the same pressured pairs
+    in turn. Sequential only on request: all pairs of the first policy, then all of the second."""
+    if len(policies) != 2:
+        raise SystemExit("--policies takes two policies, e.g. work,balanced")
+    if sequential:
+        half = pairs // 2
+        return [policies[0]] * half + [policies[1]] * (pairs - half)
+    if pairs % 4:
+        raise SystemExit("--pairs must be a multiple of 4 for interleaved policies (a b b a)")
+    first, second = policies
+    return [first, second, second, first] * (pairs // 4)
+
+
 class Series:
     def __init__(self, args: argparse.Namespace) -> None:
         self.args, self.files = args, sorted(glob.glob(args.pressure_files))
@@ -215,6 +239,9 @@ class Series:
         self.arm = S.Arm("r8", args.build)
         self.proc = None
         self.policies = [x for x in args.priority_pattern.split(",") if x]
+        self.plan = []
+        if args.policies:
+            self.plan = pattern_of(args.policies.split(","), args.pairs, args.sequential)
 
     def start(self) -> None:
         S.check_port(self.args.port)
@@ -235,7 +262,7 @@ class Series:
 
     def use_policy(self, i: int) -> str:
         """A new server per pair with the policy of the pattern for this pair; "" when no pattern is given."""
-        policy = policy_of_pair(self.policies, i)
+        policy = self.plan[i] if self.plan else policy_of_pair(self.policies, i)
         if not policy:
             return ""
         env = {**self.cfg.base_env, "TONA_PRIORITY": policy, "TONA_VRAM_LOG": "1"}
@@ -262,7 +289,7 @@ class Series:
             self.record({"pair": i, "target": target, "policy": policy, **row})
 
     def run(self) -> None:
-        if not self.policies:
+        if not self.policies and not self.plan:
             self.start()
         try:
             for i in range(self.args.pairs):
@@ -329,6 +356,10 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument(
         "--priority-pattern", default="", help="TONA_PRIORITY per pair, cycling, e.g. work,balanced,balanced,work"
     )
+    ap.add_argument("--policies", default="", help="compare two policies, e.g. work,balanced: interleaved per pair")
+    ap.add_argument(
+        "--sequential", action="store_true", help="with --policies: one policy after the other (warns: order effect)"
+    )
     ap.add_argument("--tag", default="r8")
     ap.add_argument("--out", default="", help="directory of the result files (default work/r8/<tag>)")
     ap.add_argument("--model", default=MODEL)
@@ -336,6 +367,10 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--corpus", default="work/corpus/code.txt", help="made by scripts/make_corpus.py if missing")
     ap.add_argument("--press-max-s", type=int, default=3850, help="RuntimeMaxSec of every reader scope")
     args = ap.parse_args()
+    if args.sequential and not args.policies:
+        ap.error("--sequential needs --policies")
+    if args.policies and args.priority_pattern:
+        ap.error("--policies and --priority-pattern exclude each other")
     if args.port in FORBIDDEN_PORTS:
         ap.error(f"port {args.port} belongs to the running service")
     return args
@@ -344,8 +379,13 @@ def parse_args() -> argparse.Namespace:
 def main() -> int:
     args = parse_args()
     series = Series(args)
+    if args.sequential:
+        print(SEQUENTIAL_WARNING, flush=True)
     series.run()
-    return summarize(series.jsonl)
+    code = summarize(series.jsonl)
+    if args.sequential:
+        print(SEQUENTIAL_WARNING)
+    return code
 
 
 if __name__ == "__main__":

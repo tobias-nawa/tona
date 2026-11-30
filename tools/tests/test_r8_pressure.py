@@ -100,6 +100,24 @@ def test_the_pattern_gives_every_policy_the_same_pressured_pairs():
     assert r8_pressure.policy_of_pair([], 3) == ""
 
 
+def test_policies_are_interleaved_by_default_and_sequential_only_on_request():
+    assert r8_pressure.pattern_of(["work", "balanced"], 8, False) == ["work", "balanced", "balanced", "work"] * 2
+    assert r8_pressure.pattern_of(["work", "balanced"], 4, True) == ["work", "work", "balanced", "balanced"]
+    with pytest.raises(SystemExit):
+        r8_pressure.pattern_of(["work", "balanced"], 10, False)
+    with pytest.raises(SystemExit):
+        r8_pressure.pattern_of(["work"], 8, False)
+
+
+def test_sequential_needs_policies(monkeypatch):
+    argv = ["r8_pressure.py", "--build", "x", "--pressure-files", "y"]
+    monkeypatch.setattr(sys, "argv", [*argv, "--sequential"])
+    with pytest.raises(SystemExit):
+        r8_pressure.parse_args()
+    monkeypatch.setattr(sys, "argv", [*argv, "--policies", "work,balanced", "--sequential"])
+    assert r8_pressure.parse_args().sequential
+
+
 def log_with(path, text):
     path.write_text(text)
     return path
