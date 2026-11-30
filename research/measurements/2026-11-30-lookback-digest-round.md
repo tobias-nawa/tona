@@ -9,6 +9,23 @@ recall on their own? Decision: the `digest` result is the floor every model vari
 question 3); `none` gives the recall ceiling of an uncompacted history; a rig result outside the expectation below is
 fixed before any GPU run.
 
+## What the 30 replays serve
+
+They decide which model-free fallback ships as the default compaction when no summary exists yet, and set the floor for
+the model rounds:
+
+1. `digest` becomes the fallback default (the form a section takes before the model has summarized it) only if it keeps at
+   least 0.15 more labelled recall (keep class) than `mask` and loses at most 0.05 against `none` on the paths probe;
+   otherwise `mask` is the fallback and the digest code leaves.
+2. The model variants of the next round must beat `digest` by at least 0.10 on labelled recall (all classes) to justify
+   idle GPU work; below that, Lookback ships with the digest only (research/79 section 4, question 3).
+3. A frozen-head miss, a probe that does not give 1.0 on `none`, or a compaction count outside 3 to 4 per window stops
+   the model rounds until fixed.
+
+Corpus B contributes aggregate numbers only (token counts, recall hits, scores). Nothing of the recorded session (text,
+file names, paths, prompts, tool output) enters a tracked file, a commit or a report; checked with `git diff --cached`
+before each commit.
+
 ## Scope (size block)
 
 | Item | Value |
