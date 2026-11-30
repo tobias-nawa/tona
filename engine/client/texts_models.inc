@@ -94,7 +94,7 @@
     {"val_dflash", "DFlash"},
     {"val_none", "none"},
     {"sethelp_use", "On a server Tona may use almost everything. Stored; the engine does not read it yet."},
-    {"sethelp_priority", "Who gets memory when both need it. Stored; the engine does not read it yet."},
+    {"sethelp_priority", "Who gets memory when both need it. Controls VRAM reserve, elastic shrink and preemption."},
     {"sethelp_ram", "Upper limit for Tona, page cache included."},
     {"sethelp_vram", "The most Tona takes in graphics memory."},
     {"sethelp_agents", "How many agents work at the same time, 1 to 4. Each one takes KV cache RAM."},

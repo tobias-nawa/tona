@@ -245,6 +245,35 @@ void test_dialogs() {
     EXPECT(!has(t, "\x1b[2J"));  // release notes never reach the terminal with an escape character
 }
 
+// The download dialog names the licence, the link to its text and the condition before anything is fetched
+void test_download_dialog_shows_the_licence() {
+    UiState s = state("status-decode.json");
+    s.offer.cards[1].license_name = "Qwen Community License 1.0";
+    s.offer.cards[1].license_url = "https://example.org/LICENSE";
+    s.offer.cards[1].license_note =
+        "Free for your own use; a coding assistant sold as a product needs its own licence.";
+    s.tab = Tab::Models, s.modal = Modal::Confirm, s.ask = Ask::Download, s.ask_arg = s.offer.cards[1].id;
+    const Lines lines = render(s);
+    expect_fits(lines, 80, 24);
+    const std::string t = plain(lines);
+    EXPECT(has(t, "Download Ornith?") && has(t, "Licence") && has(t, "Qwen Community License 1.0"));
+    EXPECT(has(t, "https://example.org/LICENSE") && has(t, "Condition") && has(t, "needs its own licence."));
+    // a download cuts nothing: none of the lines of the other dialogs
+    EXPECT(!has(t, "are running and are cut") && !has(t, "No conversation is running."));
+}
+
+// A card without a licence line (not in the offer data) and one without a condition: the dialog shows what there is
+void test_download_dialog_without_licence_or_condition() {
+    UiState s = state("status-decode.json");
+    s.tab = Tab::Models, s.modal = Modal::Confirm, s.ask = Ask::Download, s.ask_arg = s.offer.cards[1].id;
+    std::string t = plain(render(s));
+    EXPECT(has(t, "Download Ornith?") && !has(t, "Condition") &&
+           !has(t, "https://"));  // the page behind has a "Licence" row too
+    s.offer.cards[1].license_name = "MIT", s.offer.cards[1].license_url = "https://example.org/LICENSE";
+    t = plain(render(s));
+    EXPECT(has(t, "MIT") && has(t, "https://example.org/LICENSE") && !has(t, "Condition"));
+}
+
 // The update dialog with release notes in the form CHANGELOG.md gives them (Markdown, long lines, blank lines)
 void test_update_dialog_release_notes() {
     UiState s = state("status-decode.json");
@@ -356,6 +385,30 @@ void test_old_server_view() {
     EXPECT(parse_status(old, true, "").conversation_count() == 1);
 }
 
+void test_start_page_kv_pool_and_parked() {
+    nlohmann::json doc = nlohmann::json::parse(read_text(g_data + "/status-decode.json"));
+    doc["kv_pool"] = {{"vram_kv_mb", 46.1}, {"gtt_kv_mb", 274.0}, {"slots_active", 2},
+                      {"slots_cold", 2},    {"slots_parked", 1},  {"priority", "work"}};
+    doc["engine"]["active"].push_back({{"id", 99},
+                                       {"state", "parked"},
+                                       {"elapsed", 4.0},
+                                       {"prompt", 1000},
+                                       {"out_tokens", 20},
+                                       {"tok_s", 0.0},
+                                       {"origin", {{"agent", "codex"}, {"project", "tona"}, {"role", "subagent"}}}});
+    UiState s = state("status-decode.json");
+    s.server = parse_status(doc, true, "");
+    EXPECT(s.server.kv_pool.present && s.server.kv_pool.slots_active == 2 && s.server.kv_pool.slots_cold == 2 &&
+           s.server.kv_pool.slots_parked == 1 && s.server.kv_pool.priority == "work");
+    const Lines lines = render(s);
+    expect_fits(lines, 80, 24);
+    const std::string t = plain(lines);
+    expect_no_raw_keys(t);
+    EXPECT(has(t, "priority work"));
+    EXPECT(has(t, "codex") && has(t, "parked"));
+    EXPECT(has(t, "KV pool") && has(t, "46 MB VRAM · 274 MB RAM · 2 active, 2 cold, 1 parked"));
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -365,6 +418,7 @@ int main(int argc, char** argv) {
         test_server_view();
         test_server_view_states();
         test_old_server_view();
+        test_start_page_kv_pool_and_parked();
         test_feed();
         test_start_page();
         test_start_page_memory_without_vram();
@@ -373,6 +427,8 @@ int main(int argc, char** argv) {
         test_agents_and_settings_pages();
         test_states();
         test_dialogs();
+        test_download_dialog_shows_the_licence();
+        test_download_dialog_without_licence_or_condition();
         test_update_dialog_release_notes();
         test_too_small_and_sizes();
         test_no_color();

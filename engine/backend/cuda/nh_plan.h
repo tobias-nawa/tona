@@ -225,6 +225,7 @@ inline NhOffloadPlan plan_nh_offload_vram(const WeightPlan& wp, const NemotronHp
 inline backend::PassCosts cuda_pass_costs_nemotron_h(double bw_gbps = 427.0, bool resident = false,
                                                      bool promotes = false) {
     backend::PassCosts c{};
+    c.dflash_gate = true;
     // Calibrated on RTX 5060 Ti 16 GB (sm_120) with Bolt 74B-A9B (22.02 GB, ctx 18000, warm LRU).
     const double p[backend::BMAX + 1] = {0.0, 24.4, 28.7, 30.3, 35.3, 36.8, 42.2, 43.5, 49.0};
     for (int i = 0; i <= backend::BMAX; ++i) {

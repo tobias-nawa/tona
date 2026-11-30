@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "backend/env.h"
+#include "backend/kv_pool.h"
 
 namespace tona::backend {
 
@@ -126,8 +127,10 @@ struct PassCosts {
     double step = 0, fill = 0;
     double dflash_pass[BMAX + 1] = {};
     double dflash_drf = 0;
-    // Default of the cycle gate (spec/cycle_gate.h); TONA_DRAFT_GATE overrides it
-    bool dflash_gate = true;
+    // Default of the cycle gate (spec/cycle_gate.h); TONA_DRAFT_GATE overrides it. Off here: on hip-gfx1200 the gate
+    // costs 7 % decode at 2K and gains 2 % at 16K (research/measurements/2026-11-30-cuda-effect-on-hip-gfx1200.md);
+    // a plan turns it on where it was measured to pay
+    bool dflash_gate = false;
 };
 
 class Backend {
@@ -147,6 +150,9 @@ public:
     // Between passes, from the engine thread: housekeeping of the backend (the VRAM governor). True: call again every
     // 250 ms while idle; false: nothing to do ever (the default)
     virtual bool vram_tick() { return false; }
+    // True once after the backend asked to park an idle conversation (KvPool request_park under Work priority); the
+    // caller parks one and the request is cleared
+    virtual bool take_park_request() { return false; }
     virtual void reset() = 0;    // back to position 0
     virtual void recover() = 0;  // after an error in a pass: make the state usable again
     virtual int64_t pos() const = 0;
@@ -174,6 +180,15 @@ public:
     virtual bool slot_active(int) const { return true; }
     virtual void use_slot(int s) = 0;
     virtual bool deactivate_slot(int) { return false; }
+    // Unified dynamic KV memory pool telemetry (VRAM VMM, stepped GTT, slot counts, priority mode)
+    virtual KvPoolStats kv_pool_stats() const {
+        KvPoolStats st;
+        st.slots_total = seqs();
+        for (int i = 0; i < seqs(); i++) (slot_active(i) ? st.slots_active : st.slots_cold)++;
+        st.priority = priority();
+        st.headroom_bytes = static_cast<size_t>(effective_vram_reserve_mb(st.priority)) << 20;
+        return st;
+    }
 
     // DFlash drafter: catch up m committed features, draft a block of nb with emb
     virtual void draft(int m, const float* emb, int nb) = 0;

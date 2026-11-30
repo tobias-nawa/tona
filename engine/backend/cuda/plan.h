@@ -198,6 +198,7 @@ inline size_t estimate_prefill_scratch(int chunk) {
 // Calibrated NVIDIA speculative cost table (ms) for Generator width selection, scaled by memory bandwidth vs 448 GB/s.
 inline backend::PassCosts cuda_pass_costs_qwen35(bool offload, double bw_gbps = 448.0) {
     backend::PassCosts c{};
+    c.dflash_gate = true;
     const double scale = std::clamp(448.0 / std::max(100.0, bw_gbps), 0.45, 2.0);
     if (offload) {
         // Measured Ornith-1.5-35B-Q4_K_M widths 1, 2, 4, 8 (9.04, 12.13, 16.57, 23.11 ms) + linear interp.

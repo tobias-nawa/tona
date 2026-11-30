@@ -8,6 +8,7 @@
 #include <fstream>
 
 #include "backend/budget.h"
+#include "backend/priority.h"
 #include "backend/stall.h"
 #include "server/checkpoint_file.h"
 #include "server/generator.h"
@@ -279,6 +280,32 @@ bool Generator::park_stream(Stream& s, ParkedSnap& out) {
     snap_logits_[slot].clear();
     if (!mg_.deactivate_slot(slot)) mg_.reset();
     s.slot = -1;
+    return true;
+}
+
+// The least recently used active slot that no stream runs on: its conversation is a cache, so it can go to RAM and
+// come back through the normal stash path. A conversation that cannot be stashed (RAM short) stays where it is.
+bool Generator::park_idle_if_requested(const std::vector<int>& busy) {
+    if (!mg_.take_park_request()) return false;
+    int victim = -1;
+    for (int s = 1; s < mg_.seqs(); s++) {
+        if (std::find(busy.begin(), busy.end(), s) != busy.end() || !mg_.slot_active(s)) continue;
+        if (victim < 0 || slot_used_[s] < slot_used_[victim]) victim = s;
+    }
+    if (victim < 0) return false;
+    mg_.use_slot(victim);
+    const size_t n = mg_.snap_tokens().size();
+    if (mg_.has_state() && mg_.pos() > 0) {
+        stash_current(), trim_stash();
+        const bool kept = std::any_of(stash_.begin(), stash_.end(),
+                                      [&](const Stashed& s) { return s.snap.tokens == mg_.snap_tokens(); });
+        if (!kept && n >= 1024) return false;  // would be lost, not parked
+    }
+    if (!mg_.deactivate_slot(victim)) return false;
+    snap_logits_[victim].clear();
+    idle_parks_++;
+    if (env::flag("TONA_DIAG"))
+        fprintf(stderr, "Priority work: short VRAM, idle conversation on slot %d parked (%zu tokens)\n", victim, n);
     return true;
 }
 

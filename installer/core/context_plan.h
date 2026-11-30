@@ -20,12 +20,20 @@ constexpr int kMaxAgents = 4;
 // gives the floor where not even the first step fits.
 const std::vector<int>& context_steps();
 
+// Initial stepped RAM KV size for lazy cold slots (Stage 2b, #32: 16K -> 32K -> ... -> max_ctx)
+constexpr int kDynamicKvInit = 16384;
+
 struct ContextBudget {
     double ram_gb = 0;            // RAM limit of the engine
     double pin_gb = 0;            // RAM at which all experts stay pinned (the KV cache comes on top)
     double kv_bytes_per_pos = 0;  // KV cache of one agent per context position
     int agents = 1;
+    bool dynamic_kv = false;  // true: lazy/stepped cold slots start at min(ctx, kDynamicKvInit)
 };
+
+// RAM bytes required for KV under static (all agents at full ctx) or dynamic stepped allocation (slot 0 full,
+// additional agents start at kDynamicKvInit and grow on demand)
+double kv_budget_bytes(const ContextBudget& b, int ctx);
 
 // The largest step whose KV cache for all agents fits in the RAM above `pin_gb`, never below kContextFloor
 int plan_context(const ContextBudget& b);

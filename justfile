@@ -11,6 +11,7 @@ model := env("TONA_MODEL", "work/models/coder-iq1_m/Qwen3.8-Flash-Next-GSQ-RCO-I
 drafter := env("TONA_DRAFTER", "--mtp work/models/draft/mtp-Qwen3.8-Flash-Next-Q8_0.gguf")
 profile := env("TONA_PROFILE", justfile_directory() / "work/profile/experts-coder.bin")
 build_dir := "work/build/engine"
+app_bin := "work/build/app/tona-app"
 installer_dir := "work/build/installer"
 # Branch the gates measure your changes against (origin/main, else main)
 base := env("TONA_BASE", `git rev-parse --verify -q origin/main >/dev/null && echo origin/main || echo main`)
@@ -63,6 +64,8 @@ fmt:
     for hook in clang-format-fix ruff-format-fix; do
         echo "$files" | xargs {{pre_commit}} run "$hook" --hook-stage manual --files || true
     done
+    go_files=$(echo "$files" | grep -E '^app/.*\.go$' | while read -r f; do [ -e "$f" ] && echo "$PWD/$f"; done || true)
+    [ -z "$go_files" ] || echo "$go_files" | xargs scripts/go.sh gofmt -w
 
 # All code gates on your commits since the base branch: pre-commit hooks and clang-tidy (AGENTS.md, "Code gates")
 [group('every day')]
@@ -71,9 +74,9 @@ lint: _configure _tidy_venv
     python3 tools/gates/openmp.py {{build_dir}}
     python3 tools/gates/tidy.py --base {{base}} --engine-db {{build_dir}} --installer-db {{installer_dir}}
 
-# Everything without GPU and model, on any x86-64 CPU: what CI runs (unit tests, mini-model token check, pytest, installer tests)
+# Everything without GPU and model, on any x86-64 CPU: what CI runs (unit tests, mini-model token check, pytest, installer tests, tona-app tests)
 [group('every day')]
-test: _test-cpu _mini-check _test-py _test-installer
+test: _test-cpu _mini-check _test-py _test-installer _test-app
 
 # Tests with GPU and model (ctest incl. the model tests), then the API test against a server of its own on a free port
 [group('every day')]
@@ -117,6 +120,16 @@ ask prompt n="200": build
     {{env}} {{limited}} TONA_EXPERT_PROFILE={{profile}} {{build_dir}}/tona-gpu-gen {{model}} \
         "$(printf '<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n' {{quote(prompt)}})" \
         -n {{n}} --mega --dflash {{drafter}}
+
+# Build tona-app (app/, Go) into work/build/app with the pinned Go of toolchain/go.toml
+[group('app')]
+app:
+    scripts/go.sh -C app build -trimpath -buildmode=pie -o {{quote(justfile_directory() / app_bin)}} ./cmd/tona-app
+
+# Build and start tona-app on 127.0.0.1:8667 against the engine on 8662 (options: just app-run --help), e.g. just app-run --open
+[group('app')]
+app-run *args: app
+    {{app_bin}} {{args}}
 
 # Decode measurement: three prompts, runs runs each, median and range
 [group('measure')]
@@ -247,6 +260,17 @@ _test-installer:
     cmake --build work/build/installer-test
     ctest --test-dir work/build/installer-test --output-on-failure
 
+# Go tests of tona-app with the race detector, then the cross-compile check for every target system (CI job ubuntu-no-gpu runs it through just test)
+[private]
+_test-app:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    scripts/go.sh -C app test -race -count=1 ./...
+    for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+        GOOS=${t%/*} GOARCH=${t#*/} CGO_ENABLED=0 scripts/go.sh -C app build -trimpath -o /dev/null ./cmd/tona-app
+    done
+    echo "tona-app: tests and cross-compile check ok"
+
 # Agent round through both APIs against a server of its own on a free port (never 8662, never the tona-server unit); stops it at the end
 [private]
 _api-test:
@@ -256,7 +280,9 @@ _api-test:
     log=work/api-test-$p.log
     # the trap also covers a failed or interrupted run: no server is left on the GPU
     trap 'kill "${pid:-}" 2>/dev/null || true; wait "${pid:-}" 2>/dev/null || true; rm -f "$log"' EXIT
-    {{env}} {{limited}} TONA_EXPERT_PROFILE={{profile}} {{build_dir}}/tona-server {{model}} {{drafter}} --port "$p" --ctx 32768 >"$log" 2>&1 &
+    # exec in a subshell: "source env.sh && server &" forks a subshell whose pid is $!, and the trap then kills only
+    # that shell; the server lived on and held the GPU queue lock (#93)
+    ( {{env}} exec {{limited}} TONA_EXPERT_PROFILE={{profile}} {{build_dir}}/tona-server {{model}} {{drafter}} --port "$p" --ctx 32768 >"$log" 2>&1 ) &
     pid=$!
     # 10 minutes: the limit of every wait in the project
     end=$(( $(date +%s) + 600 ))

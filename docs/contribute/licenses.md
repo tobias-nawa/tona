@@ -8,6 +8,9 @@
   ([bench/corpus/LICENSE-python.txt](../../bench/corpus/LICENSE-python.txt)).
 - The vendored and ported code in [engine/third_party/](../../engine/third_party/README.md) (cpp-httplib, nlohmann/json,
   parts of llama.cpp/ggml) is MIT under its own copyright.
+- The fonts in `app/web/fonts/` (Schibsted Grotesk, JetBrains Mono), embedded in `tona-app`, are unmodified files of
+  [google/fonts](https://github.com/google/fonts) at commit `5026800714d07231937d92eb4cceabf06e05d74e` under the SIL
+  Open Font License 1.1, with its texts next to them; `app/web/web_test.go` checks their SHA-256.
 
 Releases ship these texts as `tona-LICENSES.txt`. The shipped ROCm libraries are unmodified AMD binaries; their licence
 texts are in `LICENSES.txt` next to them. AMD, Radeon and ROCm are trademarks of Advanced Micro Devices, Inc.
@@ -46,6 +49,7 @@ package or repository declares (PyPI metadata, GitHub licence field), read on 20
 | FTXUI (`ftxui`, `LICENSE-ftxui`) | FetchContent in `installer/setup.cmake` | MIT |
 | cpp-httplib (`LICENSE-httplib`), nlohmann/json (`LICENSE-nlohmann-json`), llama.cpp / ggml (`LICENSE-ggml`) | vendored in `engine/third_party/` | MIT |
 | rocm, rocm-profiler, rocm-sdk-core, rocm-sdk-devel, rocm-sdk-device-gfx1200, rocm-sdk-libraries | `toolchain/rocm-10.1.lock` (AMD wheels) | many open-source licences per component; texts in `LICENSES.txt` next to the libraries (not read per package) |
+| CUDA Toolkit (nvcc, cudart; cuBLASLt is loaded at run time from the system) | system install, minimum 13.2 (`find_package(CUDAToolkit 13.2 REQUIRED)` in `engine/backend/cuda/CMakeLists.txt`; measured with 13.2 and 13.4, [docs/backends/cuda.md](../backends/cuda.md)) | NVIDIA CUDA Toolkit EULA, system install, not shipped |
 | pre-commit, cfgv, identify, nodeenv, platformdirs, python-discovery, virtualenv, filelock, pyyaml | `tools/gates/requirements.txt` | MIT (nodeenv: BSD) |
 | distlib | same | PSF-2.0 |
 | packaging | same, `tools/tests/requirements.txt` | Apache-2.0 or BSD-2-Clause |
@@ -64,8 +68,10 @@ package or repository declares (PyPI metadata, GitHub licence field), read on 20
 | astral-sh/ruff-pre-commit | `.pre-commit-config.yaml` | Apache-2.0 (the hook repository; ruff itself is MIT) |
 | shellcheck-py/shellcheck-py | `.pre-commit-config.yaml` | MIT (the wrapper; ShellCheck itself is GPL-3.0, run as a separate program) |
 | rhysd/actionlint | `.pre-commit-config.yaml` | MIT |
-| zizmorcore/zizmor-pre-commit | `.pre-commit-config.yaml` | the hook repository declares none; zizmor itself is MIT |
+| zizmor | hook `zizmor` (PyPI package, pinned) | MIT |
 | github.com/zricethezav/gitleaks/v8 | `.pre-commit-config.yaml` (gitleaks, built from this module path) | MIT |
+| go (the Go toolchain) | `toolchain/go.toml`, `scripts/go.sh`: builds and tests `tona-app`; its standard library is linked into it | BSD-3-Clause |
+| golang.org/x/vuln/cmd/govulncheck | `toolchain/go.toml`, hook `govulncheck` (`go run` of this module path) | BSD-3-Clause |
 | Homebrew `libomp` (LLVM OpenMP runtime) | `scripts/release-build-macos.sh`, shipped as `libomp.dylib` in the macOS release | Apache-2.0 with LLVM exception (`licenses/llvm-LICENSE.TXT`) |
 | Homebrew `openssl@3` | same, linked statically into the macOS `tona` | Apache-2.0 (`licenses/openssl-LICENSE.txt`) |
 | actions/checkout, actions/setup-python, actions/cache, actions/attest, actions/upload-artifact, actions/download-artifact | `.github/workflows/` | MIT |

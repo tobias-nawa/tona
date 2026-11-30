@@ -52,7 +52,11 @@
     "verified": true,
     "commercial_use": "yes",
     "redistribution": "yes",
-    "notes": "LICENSE read (\"Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES\", OpenMDW-1.1 text, identical to the Poolside copy): permission \"to deal in the Model Materials without restriction, including under all copyright, patent, database, and trade secret rights\"; distribution requires keeping a copy of the agreement and the notices of origin; patent-suit termination clause; \"no restrictions or obligations with respect to any use, modification, or sharing of any outputs\". The GGUF repo has no LICENSE file but its card names OpenMDW-1.1; the same text sits in the LiLiCorr drafter repo (nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-LiLiCorr-GGUF, LICENSE 2,618 bytes) and in the Lightning repo."
+    "notes": "LICENSE read (\"Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES\", OpenMDW-1.1 text, identical to the Poolside copy): permission \"to deal in the Model Materials without restriction, including under all copyright, patent, database, and trade secret rights\"; distribution requires keeping a copy of the agreement and the notices of origin; patent-suit termination clause; \"no restrictions or obligations with respect to any use, modification, or sharing of any outputs\". The GGUF repo has no LICENSE file but its card names OpenMDW-1.1; the same text sits in the LiLiCorr drafter repo (nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-LiLiCorr-GGUF, LICENSE 2,618 bytes) and in the Lightning repo.",
+    "text_source": {
+      "url": "https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-LiLiCorr-GGUF/raw/main/LICENSE",
+      "read": "2026-11-19"
+    }
   },
   "architecture": {
     "kind": "hybrid Mamba-2 + attention LatentMoE with vision encoder (C-RADIO v4-H)",
