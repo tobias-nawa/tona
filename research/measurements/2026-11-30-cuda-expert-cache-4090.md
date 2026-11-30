@@ -87,3 +87,17 @@ Plan: the prefetch of the Coder covers 32 to 38 % of the misses with 3 copies. Q
 | 3 copies, by the sum of 1 / rank | 35.3 % | 32.4 % |
 
 Verdict: no clear lift, nothing built. The history of the layer adds 1.3 points; the other rankings are 1 to 2 points below the rank-by-rank order. The coverage is limited by the quality of the candidates, not by the order: the top 16 hold 71 % of the misses, but copying 16 experts costs more than it saves (Ornith 8 of 16: -23 %). A two-layer lookahead runs the router of layer l + 2 on the input of layer l; the prediction of l + 1 from l is already the 44 % case, a larger distance only lowers it (prior art: research/measurements/2026-10-24-expert-prediction.md), so it is not built. The drafter idea (SP-MoE) does not carry over: the MTP head of the Coder is one MoE layer with its own experts, its routing says nothing about the 48 target layers. Reopen when a predictor with learned per-layer weights is available (trained on the traces of this file's method).
+
+## Coder: ceiling of any predictor (oracle prefetch)
+
+Plan: how much can a perfect predictor add? Method: one recording run (Coder MTP, `TONA_DETERMINISTIC=1`, prefetch off, `TONA_ROUTE_TRACE`, 3 requests of 256 tokens), then replay runs in which the prefetch copies the experts that layer l + 1 really routes in that pass and layer (looked up in the trace by pass and layer; the share of layer plans whose replayed routes differ from the real ones was counted: 0 of 6000). Copy budget 3, 4 and 6, always the non-resident ones, victims outside the truth set. Placement only, one SHA `ee8b0efdbb740a89` in every arm. Every arm runs with `TONA_DETERMINISTIC=1` (the mode costs speed: off is 174 here against 197 without it), compared inside this block only. 3 interleaved rounds, 2 warm requests per round (n = 6 per arm), server decode tok/s, passive wait policy, machine quiet.
+
+| Arm | tok/s (min to max) | against off | against today's prefetch |
+|---|---|---|---|
+| prefetch off | 174.3 (171.5 to 177.5) | | |
+| today (3 copies, router candidates) | 176.4 (174.6 to 178.1) | +1.2 % | |
+| oracle, 3 copies | 192.4 (189.9 to 194.0) | +10.4 % | **+9.1 %** |
+| oracle, 4 copies | 191.9 (189.5 to 194.0) | +10.1 % | +8.8 % |
+| oracle, 6 copies | 191.4 (189.5 to 193.5) | +9.8 % | +8.5 % |
+
+Verdict: the ceiling is above the 3 % threshold: a perfect predictor adds 9 % on top of today's prefetch in this block, and more than 3 copies do not help (the real misses are 2.8 per layer pass). The gain of today's prefetch is smaller in this mode (+1.2 % against +5.2 % without `TONA_DETERMINISTIC`), so the absolute ceiling in the normal mode is not measured (the routes do not repeat there). Next step: research of learned per-layer predictors and sizing. The oracle code is a diagnostic patch and is not committed.
