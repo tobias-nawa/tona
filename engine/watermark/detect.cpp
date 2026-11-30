@@ -68,8 +68,7 @@ GateTables gate_tables(const Tokenizer& tok) {
     t.think_open = tok.find("<think>"), t.think_end = tok.find("</think>");
     t.call_open = tok.find("<tool_call>"), t.call_end = tok.find("</tool_call>");
     for (int32_t id = 0; id < tok.n_vocab(); id++)
-        if (std::string piece = tok.decode(id, false); piece.find('`') != std::string::npos)
-            t.tick_pieces.emplace(id, std::move(piece));
+        if (std::string piece = tok.decode(id, false); piece.contains('`')) t.tick_pieces.emplace(id, std::move(piece));
     return t;
 }
 

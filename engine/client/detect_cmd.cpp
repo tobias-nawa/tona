@@ -40,7 +40,7 @@ bool parse(const std::vector<std::string>& args, Options& o, std::string& err) {
             o.first = (size_t)std::strtoull(args[++i].c_str(), nullptr, 10);
         } else if (args[i] == "--model" && i + 1 < args.size()) {
             o.models.push_back(args[++i]);
-        } else if (args[i] != "-" && args[i].rfind("--", 0) == 0) {
+        } else if (args[i] != "-" && args[i].starts_with("--")) {
             err = "unknown option " + args[i];
             return false;
         } else {
@@ -59,8 +59,8 @@ std::vector<std::string> installed_models(const std::string& dir) {
     for (fs::recursive_directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end;
          !ec && it != end; it.increment(ec)) {
         const std::string name = it->path().filename().string();
-        if (it->path().extension() != ".gguf" || name.rfind("mtp-", 0) == 0 || name.rfind("dflash-", 0) == 0) continue;
-        if (name.find("-of-") != std::string::npos && name.find("-00001-of-") == std::string::npos) continue;
+        if (it->path().extension() != ".gguf" || name.starts_with("mtp-") || name.starts_with("dflash-")) continue;
+        if (name.contains("-of-") && !name.contains("-00001-of-")) continue;
         out.push_back(it->path().string());
     }
     std::sort(out.begin(), out.end());

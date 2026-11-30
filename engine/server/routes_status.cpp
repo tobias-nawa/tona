@@ -101,7 +101,7 @@ void detect_route(ServerContext& ctx, const httplib::Request& req, httplib::Resp
     if (!ctx.ready || !ctx.tok || !body.is_object() || !body.contains("text") || !body["text"].is_string()) {
         res.status = ctx.ready ? 400 : 503;
         res.set_content(
-            anthropic_error("invalid_request_error", "POST {\"text\": \"...\"} when the model is loaded").dump(),
+            anthropic_error("invalid_request_error", R"(POST {"text": "..."} when the model is loaded)").dump(),
             "application/json");
         return;
     }

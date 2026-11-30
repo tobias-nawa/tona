@@ -1,5 +1,4 @@
 // `tona detect`: arguments, exit codes, output for a text the mark never touched (tiny model with a real tokenizer)
-#include <filesystem>
 #include <fstream>
 #include <sstream>
 
@@ -9,7 +8,6 @@
 
 using namespace tona::client;
 using tona::test::TempDir;
-namespace fs = std::filesystem;
 
 namespace {
 
@@ -26,7 +24,7 @@ Run detect(const Env& env, const std::vector<std::string>& args) {
     return {code, out.str(), err.str()};
 }
 
-bool has(const std::string& s, const std::string& what) { return s.find(what) != std::string::npos; }
+bool has(const std::string& s, const std::string& what) { return s.contains(what); }
 
 void test_detect() {
     TempDir dir("client-detect");

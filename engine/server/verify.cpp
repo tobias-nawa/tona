@@ -27,7 +27,7 @@ void Generator::mark_dist(Stream& s, const watermark::Cursor& c, Dist& d, bool c
     if (!s.wm || !c.active()) return;
     const uint64_t ctx = c.ctx();
     // A context seen before in this response is left unmarked: repeated contexts would make the draws dependent
-    if (commit ? !s.wm_seen.insert(ctx).second : s.wm_seen.count(ctx) != 0) return;
+    if (commit ? !s.wm_seen.insert(ctx).second : s.wm_seen.contains(ctx)) return;
     watermark::reweight(d.tok.data(), d.p.data(), d.tok.size(), ctx);
     if (commit) s.wm_marked++;
 }
@@ -35,10 +35,13 @@ void Generator::mark_dist(Stream& s, const watermark::Cursor& c, Dist& d, bool c
 // TONA_WM_STATS=1 (measurement, not a feature): per response the mean -log p and the mean entropy of the model's own
 // distribution (before the mark) at the tokens drawn. Distortion-free means the first equals the entropy in
 // expectation with and without the mark, which the quality check compares.
-static const bool kWmStats = tona::env::flag("TONA_WM_STATS");
+static bool wm_stats_on() {
+    static const bool on = tona::env::flag("TONA_WM_STATS");
+    return on;
+}
 
 void Generator::mark_stats(Stream& s, const Dist& before, int32_t token) {
-    if (!kWmStats) return;
+    if (!wm_stats_on()) return;
     s.wm_n++, s.wm_nll -= std::log(std::max(before.prob(token), 1e-300));
     for (const double q : before.p) s.wm_ent -= q > 0 ? q * std::log(q) : 0.0;
 }
@@ -53,7 +56,7 @@ int Generator::accept_sampled(Stream& s, const float* lg, int32_t& next) {
     while (true) {
         if (s.wm) cur.advance(wm_tables_, blk[a]);
         Dist D = make_dist(lg + a * V, V, s.smp);
-        const Dist D0 = kWmStats ? D : Dist{};
+        const Dist D0 = wm_stats_on() ? D : Dist{};
         mark_dist(s, cur, D, true);
         if (a + 1 >= (int)blk.size()) {
             next = sample(D, s.rng);
