@@ -16,9 +16,9 @@ namespace tona::cuda {
 static __global__ void k_ik_rmsnorm(const float* x, const float* weight, float* out, int d, float eps) {
     __shared__ double red[8];
     const float* xr = x + (int64_t)blockIdx.x * d;
-    double ss = 0;
-    for (int i = threadIdx.x; i < d; i += blockDim.x) ss += (double)xr[i] * xr[i];
-    ss = ik_block_sum(ss, red);
+    float part = 0.0f;  // float over a thread's few values, double across the block: the double units are scarce
+    for (int i = threadIdx.x; i < d; i += blockDim.x) part += xr[i] * xr[i];
+    const double ss = ik_block_sum((double)part, red);
     const float scale = 1.0f / sqrtf((float)(ss / d) + eps);
     for (int i = threadIdx.x; i < d; i += blockDim.x)
         out[(int64_t)blockIdx.x * d + i] = xr[i] * scale * (weight ? weight[i] : 1.0f);
@@ -50,12 +50,10 @@ static __global__ void k_ik_add(float* x, const float* y, int64_t n) {
     if (i < n) x[i] = x[i] + y[i];
 }
 
-// The K and V rows of one token into the F16 cache at slot `slot` of rows of n values
-static __global__ void k_ik_kv_store(const float* k, const float* v, uint16_t* kc, uint16_t* vc, int64_t slot, int n) {
-    const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= n) return;
-    reinterpret_cast<__half*>(kc)[slot * n + i] = __float2half(k[i]);
-    reinterpret_cast<__half*>(vc)[slot * n + i] = __float2half(v[i]);
+// out[i] = a[i] + b[i]
+static __global__ void k_ik_add3(const float* a, const float* b, float* out, int64_t n) {
+    const int64_t i = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) out[i] = a[i] + b[i];
 }
 
 }  // namespace tona::cuda

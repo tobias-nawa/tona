@@ -7,6 +7,7 @@
 
 #include "backend/cuda/device.h"
 #include "backend/cuda/ik_forward.h"
+#include "backend/cuda/ik_prof.h"
 #include "backend/cuda/kernels/ik_attn.h"
 #include "backend/cuda/kernels/ik_conv.h"
 #include "backend/cuda/kernels/ik_head.h"
@@ -20,6 +21,11 @@ namespace tona::cuda {
 // An int8 copy of a vector the matvecs read (per 32 values with a scale)
 struct IkQuantX {
     DevBuf xq, meta;
+    void ensure(size_t n) {  // room for n values
+        if (xq.bytes() >= n) return;
+        xq.alloc(n);
+        meta.alloc(n / 32 * sizeof(kern::Q8Meta));
+    }
 };
 
 // The state of one visit: convolution histories of K, V, the attention output and the MoE output, and the KV cache
@@ -27,8 +33,11 @@ struct IkSlot {
     DevBuf hist_k, hist_v, hist_o, hist_f, kc, vc;
 };
 
+constexpr int kSideK = 0, kSideV = 1, kSideG = 2;
+
 struct IkForward::Impl {
     Impl(const Inkling2LoopModel& model, int64_t max_ctx);
+    ~Impl();
     void reset();
 
     // Weights
@@ -39,25 +48,33 @@ struct IkForward::Impl {
 
     // Building blocks on the device
     void quantize(IkQuantX& q, const float* x, int k, int n_vecs);
-    void mv(const TensorInfo& w, IkQuantX& q, const float* x, float* y);  // y = w x for the input quantized in q
-    void mix(const std::vector<const float*>& oldest_first, const float* last, const float* queries, int nq,
-             float* out);
+    // y = w x for vector `vec` of the inputs quantized in q (x is the same vector in floats)
+    void mv(const TensorInfo& w, IkQuantX& q, int vec, const float* x, float* y);
+    // norms: when set, one weight tensor (or null) per query for an RMS norm fused into the mix
+    void mix(const std::vector<const float*>& oldest_first, const float* last, const float* queries, int nq, float* out,
+             const TensorInfo* const* norms = nullptr);
+    IkCtlArgs ctl_args(const Inkling2Loop& L, int c, float* x, const float* message, int slot);
     void control(const Inkling2Loop& L, int c, float* x, const float* message);
     void rms(float* x, const TensorInfo* weight);  // in place
+    IkConvArgs conv_args(DevBuf& hist, const float* x, const float* w, float* out, const float* dyn, int channels);
+    void run_conv(const IkConvArgs& a);
     void conv(DevBuf& hist, const float* x, const float* w, float* out, const float* dyn, int channels);
     void note(const char* name, uint32_t slot, const float* dev, size_t n);
     void copy(float* dst, const float* src, size_t n);
 
     std::vector<float> step(int32_t token, ref::Trace* tr);
+    void forward_body();  // the visits and the head up to the logits on the device
+    void capture_graph();
 
     // One visit
     void run_visit(const Inkling2Visit& v);
     void begin_visit(const Inkling2Visit& v);
+    void attention_mix(const Inkling2Visit& v, float* in[3]);
     void attention_inputs(const Inkling2Visit& v, float* in[3]);
     void attention(const Inkling2Visit& v, float* in[3], float* out);
     void attention_core(const Inkling2Visit& v, float* in[3]);
     void moe(const Inkling2Layer& L, float* y, float* out);
-    void head(std::vector<float>& logits);
+    void head();
     std::vector<const float*> block_ptrs() const;
 
     const Inkling2LoopModel& m;
@@ -72,7 +89,18 @@ struct IkForward::Impl {
     std::vector<IkSlot> slots;
     std::vector<DevBuf> blocks, bank;  // the residual block states and the bank of the loop messages
     int n_blocks = 0, n_bank = 0, prelude_blocks = 0;
-    IkQuantX qx_in[3], qx_o, qx_y, qx_act, qx_head;
+    // One stream for everything; once the first token has allocated every buffer, a token is one replayed graph (the
+    // position is read from the device, TONA_IK_GRAPH=0 turns it off)
+    cudaStream_t st = nullptr, side[3] = {};
+    cudaEvent_t ev_fork = nullptr, ev_join[3] = {};
+    void fork();       // the side streams start after the work queued on st so far
+    void join(int k);  // st waits for the work queued on side stream k
+    cudaGraphExec_t graph = nullptr;
+    bool use_graph = true, warmed = false;
+    int skip = 0;  // TONA_IK_SKIP: bit mask of work to leave out, for timing only (the output is garbage)
+    DevBuf pos_dev;
+    IkProf prof;
+    IkQuantX qx_in, qx_o, qx_y, qx_act, qx_head;
 };
 
 }  // namespace tona::cuda

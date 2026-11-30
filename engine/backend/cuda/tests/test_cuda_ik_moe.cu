@@ -57,7 +57,8 @@ int check_router(int n_tok) {
            dw((size_t)n_tok * kUsed * 4);
     IkRouteArgs a{dx.as<float>(), dr.as<float>(), db.as<float>(), de.as<int>(), dw.as<float>(), kD, kExperts,
                   kUsed,          n_tok,          1e-20f,         8.0f};
-    launch_ik_route(a, nullptr);
+    DevBuf dsc((size_t)n_tok * kExperts * 4), dky((size_t)n_tok * kExperts * 4);
+    launch_ik_route(a, dsc.as<float>(), dky.as<float>(), nullptr);
     cuda_check(cudaDeviceSynchronize(), "route");
     const auto ge = download<int>(de, (size_t)n_tok * kUsed);
     const auto gw = download<float>(dw, (size_t)n_tok * kUsed);

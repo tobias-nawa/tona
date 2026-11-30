@@ -53,14 +53,10 @@ std::vector<float> mix_gpu(const std::vector<float>& st, const std::vector<float
     DevBuf dst = upload(st), dq = upload(qs), out((size_t)n_tok * nq * kD * 4);
     for (int t = 0; t < n_tok; t += width) {
         const int n = std::min(width, n_tok - t);
-        IkMixArgs a{dst.as<float>() + (size_t)t * n_states * kD,
-                    dq.as<float>(),
-                    out.as<float>() + (size_t)t * nq * kD,
-                    kD,
-                    n_states,
-                    nq,
-                    n,
-                    1e-6f};
+        IkMixArgs a{};
+        a.states = dst.as<float>() + (size_t)t * n_states * kD, a.queries = dq.as<float>();
+        a.out = out.as<float>() + (size_t)t * nq * kD, a.d = kD, a.n_states = n_states, a.n_queries = nq;
+        a.n_tok = n, a.eps = 1e-6f;
         launch_ik_depth_mix(a, nullptr);
     }
     cuda_check(cudaDeviceSynchronize(), "sync");
@@ -122,7 +118,7 @@ std::vector<float> ctl_cpu(const CtlWeights& w, const std::vector<float>& cur, c
 std::vector<float> ctl_gpu(const CtlWeights& w, const std::vector<float>& cur, const std::vector<float>& msg, int n_tok,
                            int width) {
     DevBuf dc = upload(cur), dm = upload(msg), dd = upload(w.down), dg = upload(w.gain), df = upload(w.forget);
-    DevBuf sin_((size_t)n_tok * 2 * kD * 4), sgate((size_t)n_tok * kRank * 4), out((size_t)n_tok * kD * 4);
+    DevBuf sgate((size_t)n_tok * kRank * 4), out((size_t)n_tok * kD * 4);
     for (int t = 0; t < n_tok; t += width) {
         const int n = std::min(width, n_tok - t);
         IkCtlArgs a{dc.as<float>() + (size_t)t * kD,
@@ -130,7 +126,6 @@ std::vector<float> ctl_gpu(const CtlWeights& w, const std::vector<float>& cur, c
                     dd.as<float>(),
                     dg.as<float>(),
                     df.as<float>(),
-                    sin_.as<float>(),
                     sgate.as<float>(),
                     out.as<float>() + (size_t)t * kD,
                     kD,

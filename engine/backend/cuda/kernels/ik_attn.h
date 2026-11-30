@@ -22,6 +22,10 @@ struct IkClipArgs {
     const float* tau;                // per token, null on local layers
     int n_tok, n_head, n_head_kv, head_dim, rel;
     float qk_clip, rel_clip, rms_eps;
+    // The F16 cache of K and V written by the same block (null: not)
+    uint16_t *kc = nullptr, *vc = nullptr;
+    const int64_t* pos = nullptr;
+    int ring = 0;  // slots of the ring (0: linear)
 };
 
 struct IkRow {
@@ -65,12 +69,21 @@ static __global__ void k_ik_clip_qkvr(IkClipArgs a) {
     if (row.scale && i < row.n) val *= row.scale[i];
     const double ss = ik_block_sum((double)val * val, red);
     const float f = row.clip / fmaxf((float)sqrt(ss), row.clip);
-    if (i < row.n) row.x[i] = row.use_tau ? val * f * a.tau[t] : val * f;
+    const float res = row.use_tau ? val * f * a.tau[t] : val * f;
+    if (i < row.n) row.x[i] = res;
     if (!row.is_kv) return;
+    int64_t at = 0;
+    if (a.kc) {
+        const int64_t slot = a.ring ? *a.pos % a.ring : *a.pos;
+        at = slot * a.n_head_kv * a.head_dim + (int64_t)(blockIdx.x - a.n_head) * a.head_dim + i;
+        reinterpret_cast<__half*>(a.kc)[at] = __float2half(res);
+    }
     float* v = a.v + ((int64_t)t * a.n_head_kv + (blockIdx.x - a.n_head)) * a.head_dim;
     const float vv = v[i];
     const double vs = ik_block_sum((double)vv * vv, red);
-    v[i] = vv * (1.0f / sqrtf((float)(vs / row.n) + a.rms_eps));
+    const float vres = vv * (1.0f / sqrtf((float)(vs / row.n) + a.rms_eps));
+    v[i] = vres;
+    if (a.vc) reinterpret_cast<__half*>(a.vc)[at] = __float2half(vres);
 }
 
 inline void launch_ik_clip_qkvr(const IkClipArgs& a, cudaStream_t s) {
@@ -84,9 +97,14 @@ struct IkAttnArgs {
     float *part_o, *part_m, *part_s;  // [n_tok][n_head][kIkSplits][hd] and [n_tok][n_head][kIkSplits]
     float* out;                       // [n_tok][n_head x hd]
     int n_head, n_head_kv, head_dim, rel, extent, n_tok;
-    int window;    // keys a query sees (0: all)
-    int ring_len;  // slots of the cache ring (0: linear)
-    int64_t pos0;  // position of token 0 of the call
+    int window;                        // keys a query sees (0: all)
+    int ring_len;                      // slots of the cache ring (0: linear)
+    int64_t pos0;                      // position of token 0 of the call
+    const int64_t* pos_dev = nullptr;  // when set, read from the device instead of pos0 (graph replay)
+    // Fused into the merge (null: not): out *= sigmoid(gate), then out quantized to int8 per 32 values
+    const float* gate = nullptr;
+    int8_t* xq = nullptr;
+    kern::Q8Meta* meta = nullptr;
 };
 
 __device__ inline float ik_bias(const IkAttnArgs& a, const float* r, int64_t dist) {
@@ -139,7 +157,7 @@ static __global__ void k_ik_attn_part(IkAttnArgs a) {
     __shared__ float sm[4], ss[4], so[4][128];
     __shared__ float rsh[32];
     const int sp = blockIdx.x, h = blockIdx.y, t = blockIdx.z, warp = threadIdx.x >> 5, lane = threadIdx.x & 31;
-    const int64_t last = a.pos0 + t;
+    const int64_t last = (a.pos_dev ? *a.pos_dev : a.pos0) + t;
     const int64_t first = a.window ? (last - a.window + 1 > 0 ? last - a.window + 1 : 0) : 0;
     const int64_t n = last - first + 1, chunk = (n + kIkSplits - 1) / kIkSplits;
     const int64_t lo = first + sp * chunk, hi = lo + chunk < last + 1 ? lo + chunk : last + 1;
@@ -179,7 +197,11 @@ static __global__ void k_ik_attn_merge(IkAttnArgs a) {
         S += a.part_s[base + s] * e;
         O += a.part_o[(base + s) * a.head_dim + d] * e;
     }
-    a.out[((int64_t)t * a.n_head + h) * a.head_dim + d] = O / S;
+    float res = O / S;
+    if (a.gate) res = res * (1.0f / (1.0f + expf(-a.gate[((int64_t)t * a.n_head + h) * a.head_dim + d])));
+    const int64_t at = ((int64_t)t * a.n_head + h) * a.head_dim + d;
+    a.out[at] = res;
+    if (a.xq) ik_quant_warp(res, a.xq + (at & ~31LL), a.meta + (at >> 5));
 }
 
 inline void launch_ik_attention(const IkAttnArgs& a, cudaStream_t s) {

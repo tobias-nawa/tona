@@ -7,6 +7,8 @@
 
 #include <cstdint>
 
+#include "backend/cuda/kernels/ik_common.h"
+
 namespace tona::cuda {
 
 constexpr int kIkMaxExperts = 128;
@@ -22,38 +24,65 @@ struct IkRouteArgs {
     float eps, scale;
 };
 
-// grid n_tok, n_expert threads (one logit each); thread 0 selects the n_used best of score + bias (ties to the lower
-// index, as the reference) and normalizes the scores of the chosen
-static __global__ void k_ik_route(IkRouteArgs a) {
-    __shared__ float score[kIkMaxExperts], key[kIkMaxExperts];
-    const int t = blockIdx.x, e = threadIdx.x;
-    if (e < a.n_expert) {
-        double acc = 0;
-        for (int i = 0; i < a.d; ++i) acc += (double)a.router[(int64_t)e * a.d + i] * a.x[(int64_t)t * a.d + i];
-        const float s = 1.0f / (1.0f + expf(-(float)acc));
-        score[e] = s;
-        key[e] = s + a.bias[e];
-    }
+// grid (n_expert, n_tok), 128 threads: the logit of one expert as a double sum (the double units of one SM are few, so
+// the experts spread over all SMs), then sigmoid and the choice key
+static __global__ void k_ik_route_logit(IkRouteArgs a, float* score, float* key) {
+    __shared__ double red[4];
+    const int e = blockIdx.x, t = blockIdx.y;
+    const float* x = a.x + (int64_t)t * a.d;
+    float part = 0.0f;  // float over a thread's few values, double across the block
+    for (int i = threadIdx.x; i < a.d; i += blockDim.x) part += a.router[(int64_t)e * a.d + i] * x[i];
+    double acc = part;
+    for (int o = 16; o > 0; o >>= 1) acc += __shfl_down_sync(0xffffffffu, acc, o);
+    if ((threadIdx.x & 31) == 0) red[threadIdx.x >> 5] = acc;
     __syncthreads();
-    if (e != 0) return;
-    bool taken[kIkMaxExperts] = {};
-    int chosen[kIkMaxUsed];
+    if (threadIdx.x != 0) return;
+    const float s = 1.0f / (1.0f + expf(-(float)(red[0] + red[1] + red[2] + red[3])));
+    score[(int64_t)t * a.n_expert + e] = s;
+    key[(int64_t)t * a.n_expert + e] = s + a.bias[e];
+}
+
+// grid n_tok, one warp: picks the n_used best keys (ties to the lower index, as the reference) and normalizes the
+// scores of the chosen
+static __global__ void k_ik_route_pick(IkRouteArgs a, const float* score_all, const float* key_all) {
+    __shared__ bool taken[kIkMaxExperts];
+    const int t = blockIdx.x, lane = threadIdx.x;
+    const float* score = score_all + (int64_t)t * a.n_expert;
+    const float* key = key_all + (int64_t)t * a.n_expert;
+    for (int e = lane; e < a.n_expert; e += 32) taken[e] = false;
+    __syncwarp();
     float sum = 0.0f;
+    int chosen[kIkMaxUsed] = {};
     for (int u = 0; u < a.n_used; ++u) {
-        int best = -1;
-        for (int j = 0; j < a.n_expert; ++j)
-            if (!taken[j] && (best < 0 || key[j] > key[best])) best = j;
-        taken[best] = true;
-        chosen[u] = best;
-        sum += score[best];
+        float bk = -INFINITY;
+        int bi = 0x7fffffff;
+        for (int e = lane; e < a.n_expert; e += 32)
+            if (!taken[e] && key[e] > bk) bk = key[e], bi = e;  // ascending e: the first of equal keys stays
+        for (int o = 16; o > 0; o >>= 1) {
+            const float ok = __shfl_xor_sync(0xffffffffu, bk, o);
+            const int oi = __shfl_xor_sync(0xffffffffu, bi, o);
+            if (ok > bk || (ok == bk && oi < bi)) bk = ok, bi = oi;
+        }
+        if (bi == 0x7fffffff) bi = 0;  // no key above -inf (a NaN input): stay inside the tensor
+        chosen[u] = bi;
+        sum += score[bi];
+        if (lane == 0) taken[bi] = true;
+        __syncwarp();
     }
-    for (int u = 0; u < a.n_used; ++u) {
-        a.experts[(int64_t)t * a.n_used + u] = chosen[u];
-        a.weights[(int64_t)t * a.n_used + u] = score[chosen[u]] / (sum + a.eps) * a.scale;
+    if (lane < a.n_used) {
+        int e = chosen[0];
+        for (int u = 1; u < kIkMaxUsed; ++u)
+            if (u == lane) e = chosen[u];
+        a.experts[(int64_t)t * a.n_used + lane] = e;
+        a.weights[(int64_t)t * a.n_used + lane] = score[e] / (sum + a.eps) * a.scale;
     }
 }
 
-inline void launch_ik_route(const IkRouteArgs& a, cudaStream_t s) { k_ik_route<<<a.n_tok, kIkMaxExperts, 0, s>>>(a); }
+// score and key: [n_tok][n_expert] scratch
+inline void launch_ik_route(const IkRouteArgs& a, float* score, float* key, cudaStream_t s) {
+    k_ik_route_logit<<<dim3(a.n_expert, a.n_tok), 128, 0, s>>>(a, score, key);
+    k_ik_route_pick<<<a.n_tok, 32, 0, s>>>(a, score, key);
+}
 
 // beta tanh(g / beta) sigmoid(g) * lb tanh(u / lb); gu: [n_work][2 ff] (gate rows first), act: [n_work][ff]
 static __global__ void k_ik_situ(const float* gu, float* act, int ff, int64_t n_work, float beta, float lb) {
@@ -64,6 +93,27 @@ static __global__ void k_ik_situ(const float* gu, float* act, int ff, int64_t n_
     const float g = gu[w * 2 * ff + j], u = gu[w * 2 * ff + ff + j];
     const float a = beta * tanhf(g / beta) * (1.0f / (1.0f + expf(-g)));
     act[i] = a * (lb > 0.0f ? lb * tanhf(u / lb) : u);
+}
+
+struct IkSituArgs {
+    const float* gu;     // [n_work][2 ff] gate rows first
+    int8_t* xq;          // [n_work][ff]
+    kern::Q8Meta* meta;  // [n_work][ff / 32]
+    int ff;              // a multiple of 32
+    int64_t n_work;
+    float beta, lb;
+};
+
+// SITU of the fused gate+up output and the int8 quantization of the result per 32 values, one warp per group
+static __global__ void k_ik_situ_quant(IkSituArgs a) {
+    const int64_t group = ((int64_t)blockIdx.x * blockDim.x + threadIdx.x) >> 5;
+    if (group >= a.n_work * (a.ff / 32)) return;
+    const int lane = threadIdx.x & 31;
+    const int64_t i = group * 32 + lane, w = i / a.ff;
+    const int j = (int)(i % a.ff);
+    const float g = a.gu[w * 2 * a.ff + j], u = a.gu[w * 2 * a.ff + a.ff + j];
+    const float s = a.beta * tanhf(g / a.beta) * (1.0f / (1.0f + expf(-g)));
+    ik_quant_warp(s * (a.lb > 0.0f ? a.lb * tanhf(u / a.lb) : u), a.xq + group * 32, a.meta + group);
 }
 
 // out[t][j] = sum over the n_used experts, in routing order, of weight * y[t * n_used + i][j]

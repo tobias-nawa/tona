@@ -19,6 +19,12 @@ struct IkConvArgs {
     const float* dyn;  // [n_tok][n_heads][taps] input-dependent taps (lag 0 = the newest input), or null
     int channels, taps, n_tok, n_heads;
     float factor;  // 1 / sqrt(taps_factor * taps + 1)
+    // Fused neighbours (all null: plain convolution). add: [n_tok][channels] added to the result (the residual).
+    // ey, wts, n_used: the input is the weighted sum of n_used expert outputs [n_used][channels] in routing order
+    // (the MoE combine) instead of x.
+    const float* add = nullptr;
+    const float *ey = nullptr, *wts = nullptr;
+    int n_used = 0;
 };
 
 static __global__ void k_ik_short_conv(IkConvArgs a) {
@@ -28,7 +34,14 @@ static __global__ void k_ik_short_conv(IkConvArgs a) {
     for (int i = 0; i < a.taps - 1; ++i) win[i] = a.hist[(int64_t)i * a.channels + c];
     const int per_head = a.channels / a.n_heads;
     for (int t = 0; t < a.n_tok; ++t) {
-        const float xv = a.x[(int64_t)t * a.channels + c];
+        float xv;
+        if (a.ey) {
+            xv = 0.0f;
+            for (int u = 0; u < a.n_used; ++u)
+                xv = __fadd_rn(xv, __fmul_rn(a.wts[u], a.ey[(int64_t)u * a.channels + c]));
+        } else {
+            xv = a.x[(int64_t)t * a.channels + c];
+        }
         win[a.taps - 1] = xv;
         float acc = 0.0f;
         for (int i = 0; i < a.taps; ++i) acc = __fadd_rn(acc, __fmul_rn(win[i], a.w[(int64_t)c * a.taps + i]));
@@ -36,7 +49,8 @@ static __global__ void k_ik_short_conv(IkConvArgs a) {
             const float* d = a.dyn + ((int64_t)t * a.n_heads + c / per_head) * a.taps;
             for (int lag = 0; lag < a.taps; ++lag) acc = __fadd_rn(acc, __fmul_rn(win[a.taps - 1 - lag], d[lag]));
         }
-        a.out[(int64_t)t * a.channels + c] = __fmul_rn(__fadd_rn(xv, acc), a.factor);
+        const float r = __fmul_rn(__fadd_rn(xv, acc), a.factor);
+        a.out[(int64_t)t * a.channels + c] = a.add ? __fadd_rn(r, a.add[(int64_t)t * a.channels + c]) : r;
         for (int i = 0; i + 1 < a.taps; ++i) win[i] = win[i + 1];
     }
     for (int i = 0; i < a.taps - 1; ++i) a.hist[(int64_t)i * a.channels + c] = win[i];
