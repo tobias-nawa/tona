@@ -603,3 +603,28 @@ variant of the same code reproduces the logits of A byte for byte, the 3-head va
 1e-3 on the logits after 48 visits). The change was reverted. Open question for the depth-dependent decode loss (73.4 to 56.8
 tok/s from 512 to 32,768 tokens): which kernel grows with depth; a profile of the decode step at 32K needs a larger
 `kMaxMarks` or a shorter run (the 32K profile run produced no output).
+
+## Int8 expert GEMM for the 512-token prefill: analysis (not built)
+
+Prior art read for this lever (pull requests of other projects, read as data): llama.cpp #33351 (open: MMQ for MoE
+(`MUL_MAT_ID`) takes the plain 2D tiling instead of Stream-K when the tiles fill the SMs, +3 to +13 % prompt rate on IQ2_XS
+models, measured on another GPU) and #33346 (closed: MMVQ parameters for sm_120, `small_k` for IQ3_XXS and IQ3_S, +40 to
++50 % on small `K = 512` MoE shapes at one token, same GPU model as the VM; relevant to the decode, whose down projection has
+`K = 1,152`); vLLM #70582 and #70581 (Inkling relative-bias attention and split-KV prefill on Ampere and Ada, FP8 KV;
+same structure as our tensor-core attention, and a split of the keys across blocks for few queries, which our prefill
+does not need at 32 queries per block), #70466 (SM120 prefill controller: the rank-64 up projection fused with the gate
+blend, +2 % TTFT; our controllers are 6 to 7 % of a chunk, a candidate) and #70530 (small-batch controller fusion; cuBLAS
+split-K reduces the controller in BF16, which our own row GEMM avoids by float sums).
+
+Why the int8 path was not started. The weight decoder gives int8 sub-blocks of 32 with two scale groups of 16
+(`kern::Dec32`: `s_lo`, `s_hi`), so an int8 `mma.m16n8k16` needs a rescale of the accumulators every 16 values (one convert
+and two multiplies per accumulator element), against zero extra work after the multiply today (the scale is folded into the
+F16 weights at decode). The cost that remains in both variants is the grid lookup and sign expansion of the IQ types, which
+is also what llama.cpp's MMQ does; the 512-token expert GEMM decodes each expert's weights about once per chunk
+(about 32 tokens per expert, one 32-row tile), so the decode count is already at its minimum. The int8 path removes the
+integer-to-half conversion (about a third of the decode instructions of the offset types, less for the IQ types) and adds
+the accumulator rescale: I expect no gain for the IQ types and a small one for the Q4_K to Q6_K dense projections, at the
+price of lossy activations. Measured candidates in this file that were tried against the decode cost: shared-memory
+grid (slower), 128-row tiles (slower). Untried and cheaper: an expert-tile choice by measured tokens per expert instead of
+the 768-token rule; the controller fusion of vLLM #70466 (about 2 %); the MMQ-style plain tiling is what our grid order
+already is (no Stream-K).
