@@ -274,6 +274,14 @@ void test_licence_command() {
     EXPECT(r.run({"licence"}) == kExitUsage);
 }
 
+// tona accept: nothing to accept without a use policy; an unknown model or no argument is a usage error
+void test_accept_command() {
+    Rig r("cmd-accept");
+    EXPECT(r.run({"accept", "coder-iq1_m"}) == kExitOk && has(r.out.str(), "has no use policy"));
+    EXPECT(r.run({"accept", "nope"}) == kExitUsage && has(r.err.str(), "unknown model 'nope'"));
+    EXPECT(r.run({"accept"}) == kExitUsage && is_command("accept"));
+}
+
 void test_doctor_and_dispatch() {
     Rig r("cmd-doctor");
     EXPECT(r.run({"doctor"}) == kExitWarnings);
@@ -320,6 +328,7 @@ int main(int argc, char** argv) {
         test_config_agents_and_context();
         test_config_mac_limits();
         test_licence_command();
+        test_accept_command();
         test_doctor_and_dispatch();
         test_doctor_checks_pure();
     });

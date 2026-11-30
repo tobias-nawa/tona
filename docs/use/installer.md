@@ -194,6 +194,24 @@ and `--json` print the same (`licences`). The control centre asks before a downl
 After the download, the hub's LICENSE file (or the link) is stored as `TONA-LICENCE.txt` next to the model files;
 `tona licence <model>` prints it.
 
+## Use policies
+
+Some publishers set a use policy beside the licence (Inkling: the Model Acceptable Use Policy). It binds you directly;
+Tona does not host the weights and is not a party. A model with a policy is not downloaded before you have read its
+current text and accepted it. In the control centre, Enter on the download dialog opens the policy step: Tona fetches the
+publisher's page and shows the statements (the weights come from the publisher via Hugging Face, you pass the policy on
+when you open the API to others), the known limitations and the live text. Arrow keys and Space scroll, Enter accepts,
+Esc declines and records nothing. If the page cannot be fetched there is nothing to accept and no download.
+`tona accept <model>` does the same on the command line (it needs a terminal to answer).
+
+Tona keeps no copy of the text. The offer data holds the link, the SHA-256 of the normalized text a reviewer read and the
+day; a live text with another hash is shown anyway, with the line "changed since <day>". The acceptance is stored as
+`TONA-POLICY-ACCEPTED.json` next to the model files (time, policy URL, SHA-256 of the accepted text, model, repository,
+revision). The text is compared normalized (scripts, styles, head, navigation, footer, tags, entities and white space
+removed), so a changed page layout asks nothing and a changed text does. A server start never waits for the network: it
+compares the acceptance with the hash the last check saw and refuses with `tona accept <model>` when the policy changed
+since. `tona licence <model>` and the download dialog show the policy link.
+
 A gated repository answers 401 or 403. Tona never accepts terms for you: open the model page, accept the terms there,
 create an access token and set `HF_TOKEN`, then start again. The token goes to the hub only, never to the servers it
 redirects to.

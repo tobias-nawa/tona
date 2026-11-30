@@ -60,6 +60,8 @@ ModelCard card_from(const offer::ModelCard& m) {
     }
     c.license = m.license.text, c.license_checked = m.license.verified;
     c.license_name = m.license.name, c.license_url = m.license.url, c.license_note = m.license.licence_note;
+    c.policy_name = m.license.policy_name, c.policy_url = m.license.policy_url;
+    c.policy_sha256 = m.license.policy_sha256, c.policy_read = m.license.policy_read;
     return c;
 }
 

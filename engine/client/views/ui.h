@@ -26,18 +26,20 @@ struct Key {
 // Bytes read from the terminal to keys (escape sequences for arrows, \r and \n as Enter, DEL and ^H as Backspace)
 std::vector<Key> parse_keys(const std::string& bytes);
 
-enum class Modal { None, Help, Close, Confirm };
+enum class Modal { None, Help, Close, Confirm, Policy };
 
 // What a Confirm dialog asks for
 enum class Ask { None, SwitchModel, Restart, Update, Remove, StopServer, Download };
 
 enum class ActionKind {
     None,
-    Quit,         // leave the centre, the server keeps running
-    QuitAndStop,  // leave and stop the server
-    SwitchModel,  // arg: model id (also "back to the previous one" while loading)
-    Download,     // arg: model id
-    Remove,       // arg: model id
+    Quit,          // leave the centre, the server keeps running
+    QuitAndStop,   // leave and stop the server
+    SwitchModel,   // arg: model id (also "back to the previous one" while loading)
+    Download,      // arg: model id
+    FetchPolicy,   // arg: model id; fetch the live use-policy text for the dialog
+    AcceptPolicy,  // arg: model id; the user read the use policy and accepted it: record, then download
+    Remove,        // arg: model id
     StartServer,
     StartOnFreePort,
     RestartServer,
@@ -102,12 +104,21 @@ struct LaunchEntry {
     long long time = 0;
 };
 
+// The live text of a use policy for its dialog, fetched in the background when the dialog opens
+struct PolicyView {
+    enum class State { Loading, Ready, Failed } state = State::Loading;
+    std::string text, sha256;  // normalized live text and its hash
+    bool changed = false;      // the hash differs from the one in the offer data (read on ModelCard::policy_read)
+};
+
 struct UiState {
     Tab tab = Tab::Start;
     Modal modal = Modal::None;
     Ask ask = Ask::None;
     std::string ask_arg;  // model id of a switch or removal
     int modal_cursor = 0;
+    int policy_scroll = 0;         // first line shown in the use-policy dialog
+    PolicyView policy;             // what the dialog shows: the live text of the publisher's page
     bool remember_choice = false;  // Close dialog: do not ask again
 
     // Data, replaced by the program on every frame

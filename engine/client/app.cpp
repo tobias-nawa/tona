@@ -1,5 +1,8 @@
 #include "client/app.h"
 
+#include "core/policy/use_policy.h"
+#include "offer/offer.h"
+
 #ifdef _WIN32
 #include <direct.h>
 #include <windows.h>
@@ -97,6 +100,18 @@ void Center::background(const std::string& what, std::function<std::string()> wo
     });
 }
 
+// Models whose use policy is accepted in its current form (the stored record only: no network)
+std::vector<std::string> Center::accepted_policies() const {
+    std::vector<std::string> accepted;
+    for (const offer::ModelCard& m : offer::model_cards()) {
+        const install::CatalogEntry* e = install::find_entry(m.id);
+        if (e && !m.license.policy_url.empty() &&
+            install::policy_start_gate(*e, install::use_policy_of(*e), env_.models_dir).empty())
+            accepted.push_back(m.id);
+    }
+    return accepted;
+}
+
 void Center::refresh_slow() {
     const install::Hardware hw = install::detect(env_.target().dir());
     double vram = 0;
@@ -113,8 +128,10 @@ void Center::refresh_slow() {
             for (int p = env_.port + 1; p < env_.port + 20 && !free_port; p++)
                 if (probe_port(p) == PortState::Free) free_port = p;
         }
-        post([catalog, checks, free_port](UiState& ui) {
+        const std::vector<std::string> accepted = accepted_policies();
+        post([catalog, checks, free_port, accepted](UiState& ui) {
             ui.catalog = catalog, ui.offer = build_offer();
+            for (ModelCard& c : ui.offer.cards) c.policy_accepted = std::ranges::find(accepted, c.id) != accepted.end();
             if (!checks.empty()) ui.checks = checks, ui.free_port = free_port;
         });
         for (auto t = std::chrono::steady_clock::now(); !quit_ && std::chrono::steady_clock::now() - t < kSlowEvery;)
@@ -215,6 +232,12 @@ void Center::apply(const Action& a) {
             break;
         case ActionKind::Download:
             do_download(a.arg);
+            break;
+        case ActionKind::FetchPolicy:
+            do_fetch_policy(a.arg);
+            break;
+        case ActionKind::AcceptPolicy:
+            do_accept_policy(a.arg);
             break;
         case ActionKind::DownloadRecommended:
             if (!ui_.offer.cards.empty()) do_download(ui_.offer.cards.front().id);
