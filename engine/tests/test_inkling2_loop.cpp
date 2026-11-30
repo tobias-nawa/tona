@@ -49,7 +49,7 @@ void add_layer(Spec& s, uint32_t l, bool core) {
         s.push_back({p + "attn_k_conv_proj.weight", {D, CONV * 1}});
         s.push_back({p + "attn_v_conv_proj.weight", {D, CONV * 1}});
     }
-    if (l > 0) s.push_back({p + "attn_res_query.weight", local ? Dims{D} : Dims{D, 3}});
+    if (l > 0) s.emplace_back(p + "attn_res_query.weight", local ? Dims{D} : Dims{D, 3});
     s.push_back({p + "ffn_res_query.weight", {D}});
     s.push_back({p + "ffn_norm.weight", {D}});
     s.push_back({p + "ffn_gate_inp.weight", {D, E}});

@@ -23,7 +23,7 @@ void check_golden(const tona::Tokenizer& tok, const nlohmann::json& golden) {
             bad++;
         }
         // Everything but the control tokens in the text decodes back to the text
-        if (text.find("<|") == std::string::npos && tok.decode(want) != text) {
+        if (!text.contains("<|") && tok.decode(want) != text) {
             std::fprintf(stderr, "round trip differs for %.60s\n", text.c_str());
             bad++;
         }

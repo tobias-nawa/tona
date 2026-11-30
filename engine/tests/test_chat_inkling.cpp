@@ -86,7 +86,7 @@ void test_truncated() {
             "{\"name\":\"f\",\"args\":{\"a\":",
             3);
     EXPECT(cut.text == "hi" && cut.calls.empty() && cut.truncated);
-    const Result whole = run("<|message_model|>f<|content_invoke_tool_json|>{\"name\":\"f\",\"args\":{\"a\":1}}", 3);
+    const Result whole = run(R"(<|message_model|>f<|content_invoke_tool_json|>{"name":"f","args":{"a":1}})", 3);
     EXPECT(whole.calls.size() == 1 && !whole.truncated);
     const Result half = run("<|message_model|><|content_text|>unfinis", 2);
     EXPECT(half.text == "unfinis" && !half.truncated);
@@ -105,7 +105,7 @@ void test_constants() {
            "<|message_system|><|content_text|>Thinking effort level: 0<|end_message|>"
            "<|message_user|><|content_text|>hi<|end_message|>");
     EXPECT(tona::server::render_chat(fmt(), {{"user", "hi", "", {}}}, json::array(), true, "")
-               .find("level: 0.9<|end_message|>") != std::string::npos);
+               .contains("level: 0.9<|end_message|>"));
     EXPECT(tona::test::throws([] { (void)tona::server::render_chat(fmt(), {}, json::array(), true); }));
     EXPECT(tona::test::throws(
         [] { (void)tona::server::render_chat(fmt(), {{"user", "x", "", {}}}, json::array(), true, "ultra"); }));

@@ -91,7 +91,7 @@ void render_call(Segments& b, const ToolCall& c) {
     std::sort(keys.begin(), keys.end());
     for (size_t i = 0; i < keys.size(); i++)
         args += (i ? "," : "") + to_compact_json(json(keys[i]), false) + ":" + to_compact_json(c.args[keys[i]], false);
-    args += "}";
+    args += '}';
     b.scaffold("<|message_model|>"), b.value(c.name), b.scaffold("<|content_invoke_tool_json|>");
     b.value("{\"name\":" + to_compact_json(json(c.name), true) + ",\"args\":" + args + "}"), b.scaffold(kEnd);
 }

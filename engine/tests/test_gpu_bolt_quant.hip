@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <exception>
 #include <memory>
 #include <random>
 #include <string>
@@ -335,7 +336,7 @@ void check_all(Rig& rig, const Weights& w) {
 
 }  // namespace
 
-int main() {
+int run() {
 #ifdef TONA_INKLING_QUANT
     Rig rig(tona::gpu::probe::inkling_quant_kernels());
     std::vector<Weights> all;
@@ -360,4 +361,13 @@ int main() {
     if (tona::env::flag("TONA_BOLT_SPEED")) bench_all(rig);
     std::printf(fails ? "FAILED: %d\n" : "all passed\n", fails);
     return fails != 0;
+}
+
+int main() {
+    try {
+        return run();
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "error: %s\n", e.what());
+        return 2;
+    }
 }

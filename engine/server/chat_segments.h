@@ -16,7 +16,7 @@ namespace tona::server {
 
 class Segments {
 public:
-    explicit Segments(std::initializer_list<std::string_view> specials) : specials_(specials) {}
+    Segments(std::initializer_list<std::string_view> specials) : specials_(specials) {}
 
     void scaffold(const std::string& x) { add(x, false); }
     void value(const std::string& x) { add(x, true); }

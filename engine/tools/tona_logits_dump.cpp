@@ -120,7 +120,7 @@ void run_oracle(const tona::ModelBase& model, const Options& o, const std::vecto
     if (!o.trace.empty()) trace_out.open(o.trace, std::ios::binary);
     for (size_t i = 0; i < ids.size(); i++) {
         tona::ref::Trace tr;
-        tr.want_named = o.trace_pos.count(i) > 0;
+        tr.want_named = o.trace_pos.contains(i);
         const std::vector<float> lg = fw->step(ids[i], tr.want_named ? &tr : nullptr);
         if (tr.want_named) write_trace(trace_out, i, tr);
         dump.row(i, lg.data());

@@ -29,6 +29,11 @@ model's own licence. The installer shows it in the model details (key `i`); reco
 - **Ornith.** MIT as declared by the publisher; the licence file is missing on Hugging Face
   ([evidence](../../research/2026-11-25-ornith-license.md)).
 - **Bolt.** OpenMDW-1.1.
+- **Inkling-2-Mini.** Weights under Apache-2.0 (card and GGUF header), plus the binding
+  [Model Acceptable Use Policy](https://thinkingmachines.ai/model-acceptable-use-policy/) of the publisher. Source of the
+  GGUF files: [ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF](https://huggingface.co/ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF);
+  neither repository carries a licence file. The installer shows the policy and the user accepts it before the weights
+  are fetched. The policy text is not yet read in full ([research/76-inkling-port.md](../../research/76-inkling-port.md)).
 - **Mini-model headers.** [data/mini-models/](../../data/mini-models/README.md) holds the tokenizer, chat template and tensor
   directory of the four models above (no weights) under their own licences, with the licence texts next to them.
 
