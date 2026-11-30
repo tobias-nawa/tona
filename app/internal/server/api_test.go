@@ -54,7 +54,7 @@ func TestChatStreamsAndStoresTheAnswer(t *testing.T) {
 	if fe.auth != "Bearer engine-key-123" {
 		t.Errorf("engine key not forwarded: %q", fe.auth)
 	}
-	if !strings.Contains(fe.body, `"messages":[{"role":"user","content":"Say hello"}]`) {
+	if !strings.Contains(fe.body, `{"role":"user","content":"Say hello"}`) || !strings.Contains(fe.body, `"name":"add_table_block"`) {
 		t.Errorf("engine request: %s", fe.body)
 	}
 	got, _ := f.store.Get(c.ID)

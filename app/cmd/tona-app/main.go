@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/tobias-nawa/tona/app/internal/agent"
+	"github.com/tobias-nawa/tona/app/internal/canvas"
 	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/notes"
@@ -130,6 +131,11 @@ func run(o options) error {
 		return err
 	}
 	go forgetLoop(files)
+	sheets, err := canvas.Open(filepath.Join(o.dataDir, "canvas"), mediaCheck(files))
+	if err != nil {
+		return err
+	}
+	sheets.Used = func(chat, source string) { recordCanvasUse(files, store, chat, source) }
 	ui, err := fs.Sub(web.Files, ".")
 	if err != nil {
 		return err
@@ -151,8 +157,9 @@ func run(o options) error {
 	if ctl != nil {
 		defer ctl.Close()
 	}
-	srv := server.NewHTTPServer(server.New(server.Config{Port: o.port, Token: token, Engine: eng, Chats: store, Notes: pages, Sources: files,
-		Control: ctl, Agent: runner, Web: ui}))
+	srv := server.NewHTTPServer(server.New(server.Config{Port: o.port, Token: token, Engine: eng, Chats: store, Notes: pages, Sources: files, Canvas: sheets,
+		ChatAgent: &agent.ChatRunner{Engine: eng, Canvas: sheets, Sources: files},
+		Control:   ctl, Agent: runner, Web: ui}))
 	announce(o, token)
 	return serve(srv, ln)
 }
@@ -209,5 +216,28 @@ func forgetLoop(files *sources.Store) {
 			log.Printf("sources: forgot %d sources not used for 90 days", n)
 		}
 		time.Sleep(time.Hour)
+	}
+}
+
+// mediaCheck says whether a source id names an image or audio file of the kind a block asks for.
+func mediaCheck(files *sources.Store) canvas.SourceCheck {
+	return func(id, kind string) bool {
+		src, err := files.Get(id)
+		if err != nil {
+			return false
+		}
+		have, _ := sources.MediaType(src.Name)
+		return have == kind
+	}
+}
+
+// recordCanvasUse tells Sources that a chat's canvas shows a source.
+func recordCanvasUse(files *sources.Store, store *chats.Store, chat, source string) {
+	title := "Chat"
+	if c, err := store.Get(chat); err == nil {
+		title = c.Title
+	}
+	if err := files.RecordUse(source, sources.Use{Kind: "chat", Ref: chat, Title: title}); err != nil {
+		log.Printf("sources: %v", err)
 	}
 }

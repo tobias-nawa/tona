@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,58 +32,37 @@ func (s *api) sendMessage(w http.ResponseWriter, r *http.Request) {
 		storeError(w, err)
 		return
 	}
-	stream, err := s.cfg.Engine.Chat(r.Context(), history(c))
+	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	out := &sse{w: w, rc: http.NewResponseController(w), ok: true}
+	started := false
+	emit := func(event string, v any) {
+		if !started {
+			started = true
+			w.WriteHeader(http.StatusOK)
+			out.send("start", c.Meta)
+		}
+		out.send(event, v)
+	}
+	answer, err := s.cfg.ChatAgent.Run(r.Context(), c.ID, history(c), emit)
 	if err != nil {
+		w.Header().Del("Content-Type")
 		engineError(w, err)
 		return
 	}
-	defer stream.Close()
-	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
-	w.WriteHeader(http.StatusOK)
-	out := &sse{w: w, rc: http.NewResponseController(w), ok: true}
-	out.send("start", c.Meta)
-	answer := relay(r.Context(), stream, out)
-	if answer.Content == "" && answer.Reasoning == "" {
+	answer.Time = now()
+	if answer.Content == "" && answer.Reasoning == "" && len(answer.Ran) == 0 {
+		if !started {
+			w.WriteHeader(http.StatusOK)
+		}
 		return
 	}
 	// Stored even when the browser went away: the user sees the part that was written when they come back
 	if _, err := s.cfg.Chats.Append(c.ID, answer); err != nil {
 		log.Printf("chat store: %v", err)
-		out.send("error", map[string]string{"error": "store", "message": "tona-app could not save the answer."})
+		emit("error", map[string]string{"error": "store", "message": "tona-app could not save the answer."})
 		return
 	}
-	out.send("done", answer)
-}
-
-// relay copies the deltas to the browser until the engine ends, fails, or the answer reaches the size limit.
-func relay(ctx context.Context, stream *engine.Stream, out *sse) chats.Message {
-	var text, reasoning strings.Builder
-	msg := chats.Message{Role: "assistant"}
-	for {
-		d, err := stream.Next()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			msg.Stopped = true
-			// A closed browser tab or the stop button cancels the context; that is no engine failure
-			if ctx.Err() == nil {
-				log.Printf("engine stream: %v", err)
-				out.send("error", map[string]string{"error": "engine_error", "message": "The engine stopped: " + err.Error()})
-			}
-			break
-		}
-		if text.Len()+reasoning.Len()+len(d.Text)+len(d.Reasoning) > chats.MaxContent {
-			msg.Stopped = true
-			out.send("error", map[string]string{"error": "too_large", "message": "The answer reached the size limit."})
-			break
-		}
-		text.WriteString(d.Text)
-		reasoning.WriteString(d.Reasoning)
-		out.send("delta", map[string]string{"text": d.Text, "reasoning": d.Reasoning})
-	}
-	msg.Content, msg.Reasoning, msg.Time = text.String(), reasoning.String(), now()
-	return msg
+	emit("done", answer)
 }
 
 // history is the conversation in the engine's format. Reasoning stays out: the chat templates drop it from earlier

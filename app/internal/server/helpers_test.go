@@ -11,6 +11,7 @@ import (
 	"testing/fstest"
 
 	"github.com/tobias-nawa/tona/app/internal/agent"
+	"github.com/tobias-nawa/tona/app/internal/canvas"
 	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/enginectl"
@@ -74,8 +75,17 @@ func newFixtureControl(t *testing.T, engineURL, key string, ctl *enginectl.Contr
 	if err != nil {
 		t.Fatal(err)
 	}
+	sheets, err := canvas.Open(filepath.Join(t.TempDir(), "canvas"), func(id, kind string) bool {
+		src, err := files.Get(id)
+		have, _ := sources.MediaType(src.Name)
+		return err == nil && have == kind
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	chatAgent := &agent.ChatRunner{Engine: eng, Canvas: sheets, Sources: files}
 	f := &fixture{store: store, notes: pages, files: files, filesDir: filesDir}
-	f.h = New(Config{Port: testPort, Token: testToken, Engine: eng, Chats: store, Notes: pages, Sources: files, Control: ctl, Agent: runner, Web: web})
+	f.h = New(Config{Port: testPort, Token: testToken, Engine: eng, Chats: store, Notes: pages, Sources: files, Canvas: sheets, ChatAgent: chatAgent, Control: ctl, Agent: runner, Web: web})
 	res := f.do(t, f.api(http.MethodPost, "/api/session", `{"token":"`+testToken+`"}`))
 	if res.Code != http.StatusNoContent {
 		t.Fatalf("sign in: %d %s", res.Code, res.Body)

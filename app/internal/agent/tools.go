@@ -20,7 +20,7 @@ const pathDoc = `Page path such as "Customers/Keller GmbH": page names joined by
 // Tools returns the function list sent to the engine.
 func Tools() []engine.Tool {
 	obj := func(props string, required ...string) string {
-		req, _ := json.Marshal(required)
+		req, _ := json.Marshal(append([]string{}, required...)) // [] and not null when none
 		return `{"type":"object","properties":{` + props + `},"required":` + string(req) + `}`
 	}
 	str := func(name, doc string) string {
