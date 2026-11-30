@@ -14,6 +14,7 @@ def _outside_a_queue_job(monkeypatch):
     # `just test` itself runs as a queue job; its held markers would make these tests refuse or skip the queue.
     monkeypatch.delenv("TONA_GPU_LOCK_HELD", raising=False)
     monkeypatch.delenv("TONA_CPU_LOCK_HELD", raising=False)
+    monkeypatch.setenv("TONA_GPU_FREE_CHECK", "0")  # what the real card holds must not decide these tests
 
 
 def test_tickets_are_numbered_in_order_and_dead_ones_dropped(tmp_path):
@@ -165,3 +166,131 @@ def test_a_worktree_queues_at_the_lock_of_the_main_checkout(tmp_path):
     subprocess.run(["git", "-C", str(main), "worktree", "add", "-q", str(wt)], check=True)
     assert gpu_queue.shared_root(wt).resolve() == main.resolve()
     assert gpu_queue.shared_root(main).resolve() == main.resolve()
+
+
+# --- one lock for every worktree (2026-11-30: a worktree's own work/gpu.lock let two GPU jobs run side by side)
+
+
+def _git(cwd, *args):
+    subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True,
+                   env={**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+                        "GIT_COMMITTER_EMAIL": "t@t"})  # fmt: skip
+
+
+def _repo_with_worktree(tmp_path):
+    main = tmp_path / "main"
+    main.mkdir()
+    _git(main, "init", "-q", "-b", "main")
+    (main / "f").write_text("x")
+    _git(main, "add", "f")
+    _git(main, "commit", "-q", "-m", "x")
+    wt = tmp_path / "main" / "work" / "wt-a"
+    _git(main, "worktree", "add", "-q", str(wt))
+    (wt / "work").mkdir()
+    return main, wt
+
+
+def test_the_lock_of_a_worktree_is_the_lock_of_the_main_checkout(tmp_path, monkeypatch):
+    main, wt = _repo_with_worktree(tmp_path)
+    monkeypatch.delenv("TONA_GPU_LOCK", raising=False)
+    assert gpu_queue.shared_root(wt) == main
+    assert gpu_queue.shared_root(main) == main
+    assert main / "work" / "gpu.lock" == gpu_queue.shared_root(wt) / "work" / "gpu.lock"
+
+
+def test_a_second_lock_inside_the_repository_is_refused(tmp_path, capsys):
+    main, wt = _repo_with_worktree(tmp_path)
+    (main / "work").mkdir(exist_ok=True)
+    (main / "work" / "gpu.lock").touch()
+    gpu_queue.check_lock_location(main / "work" / "gpu.lock", main)  # the shared one passes
+    (wt / "work" / "gpu.lock").symlink_to(main / "work" / "gpu.lock")
+    gpu_queue.check_lock_location(wt / "work" / "gpu.lock", main)  # a link to it too
+    gpu_queue.check_lock_location(tmp_path / "elsewhere" / "gpu.lock", main)  # outside the repository: a test's own
+    with pytest.raises(SystemExit) as e:
+        gpu_queue.check_lock_location(wt / "work" / "gpu.lock.other", main)
+    assert "second GPU lock" in str(e.value)
+
+
+def test_gpu_lock_sh_without_a_variable_asks_the_queue_for_the_lock(tmp_path):
+    # the script copies of gpu-lock.sh and gpu_queue.py live in a worktree-like directory that is not the repository
+    # root; the lock must come from gpu_queue.py --lock-path, never from the directory of the script
+    scripts = tmp_path / "wt" / "scripts"
+    scripts.mkdir(parents=True)
+    for name in ("gpu-lock.sh", "gpu_queue.py", "desktop_guard.py"):
+        (scripts / name).write_text((ROOT / "scripts" / name).read_text())
+    out = subprocess.run(["bash", "-c", 'source "$1"; echo "$_tona_lock"', "x", str(scripts / "gpu-lock.sh")],
+                         env={"PATH": os.environ["PATH"], "TONA_GPU_LOCK_HELD": "1"}, capture_output=True,
+                         text=True, check=False)  # fmt: skip
+    help_run = subprocess.run([sys.executable, str(scripts / "gpu_queue.py"), "--lock-path"], capture_output=True,
+                              text=True, check=True)  # fmt: skip
+    assert help_run.stdout.strip().endswith("work/gpu.lock")
+    assert out.returncode == 0
+    assert str(scripts.parent / "work" / "gpu.lock") not in out.stdout  # not <checkout of the script>/work/gpu.lock
+
+
+# --- the GPU must be free of other users when a job starts
+
+
+def _card(drm, vram_used_gib, gtt_used_gib, total_gib=16):
+    dev = drm / "card1" / "device"
+    dev.mkdir(parents=True)
+    for name, gib in (("vram_total", total_gib), ("vram_used", vram_used_gib), ("gtt_used", gtt_used_gib)):
+        (dev / f"mem_info_{name}").write_text(str(int(gib * (1 << 30))))
+
+
+def test_a_free_card_passes_and_a_busy_one_is_named(tmp_path, capsys, monkeypatch):
+    monkeypatch.delenv("TONA_GPU_FREE_CHECK")
+    drm, kfd = tmp_path / "drm", tmp_path / "kfd"
+    _card(drm, 2.4, 0.0)
+    assert gpu_queue.gpu_is_free(drm)
+    assert gpu_queue.wait_for_free_gpu("job", 0.0, drm, kfd, 0.01)
+    (drm / "card1" / "device" / "mem_info_gtt_used").write_text(str(25 << 30))  # a server's pinned memory
+    (kfd / str(os.getpid())).mkdir(parents=True)  # this process stands for the holder
+    assert not gpu_queue.wait_for_free_gpu("job", 0.05, drm, kfd, 0.01)
+    err = capsys.readouterr().err
+    assert "25.0 GB GTT" in err and f"  {os.getpid()} " in err
+
+
+def test_the_wait_ends_when_the_memory_comes_back(tmp_path, monkeypatch):
+    monkeypatch.delenv("TONA_GPU_FREE_CHECK")
+    drm, kfd = tmp_path / "drm", tmp_path / "kfd"
+    _card(drm, 14.0, 3.0)
+    threading.Timer(0.3, lambda: _card_free(drm)).start()
+    assert gpu_queue.wait_for_free_gpu("job", 5.0, drm, kfd, 0.05)
+
+
+def _card_free(drm):
+    for name in ("vram_used", "gtt_used"):
+        (drm / "card1" / "device" / f"mem_info_{name}").write_text("0")
+
+
+def test_a_machine_without_a_readable_card_is_not_blocked(tmp_path):
+    assert gpu_queue.gpu_memory(tmp_path / "none") is None
+    assert gpu_queue.wait_for_free_gpu("job", 0.0, tmp_path / "none", tmp_path / "none")
+
+
+def test_the_check_can_be_switched_off(tmp_path, monkeypatch):
+    drm = tmp_path / "drm"
+    _card(drm, 14.0, 3.0)
+    monkeypatch.setenv("TONA_GPU_FREE_CHECK", "0")
+    assert gpu_queue.wait_for_free_gpu("job", 0.0, drm, tmp_path / "kfd")
+
+
+# --- what the job leaves behind is stopped when it ends
+
+
+def test_leftovers_of_a_job_are_stopped_when_it_ends(tmp_path, monkeypatch):
+    monkeypatch.setenv("TONA_GPU_LOCK", str(tmp_path / "gpu.lock"))
+    monkeypatch.setenv("TONA_DESKTOP_GUARD", "off")
+    monkeypatch.setenv("TONA_GPU_FREE_CHECK", "0")
+    pidfile = tmp_path / "pid"
+    # the main process starts a child that keeps running (a server nobody stopped) and ends at once
+    child = f"import os, time; open({str(pidfile)!r}, 'w').write(str(os.getpid())); time.sleep(60)"
+    wait = f"import os, time\nwhile not os.path.exists({str(pidfile)!r}): time.sleep(0.02)"
+    main = f"import subprocess, sys; subprocess.Popen([sys.executable, '-c', {child!r}])\n{wait}"
+    assert gpu_queue.main(["--kind", "cpu", "--", sys.executable, "-c", main]) == 0
+    pid = int(pidfile.read_text())
+    deadline = time.time() + 5
+    while gpu_queue.alive(pid) and time.time() < deadline:
+        time.sleep(0.05)
+    assert not gpu_queue.alive(pid)
