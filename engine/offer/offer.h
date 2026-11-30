@@ -102,6 +102,8 @@ struct ModelCard {
     std::vector<Remark> strengths, weaknesses;
     std::vector<Rate> rates;  // by context, ascending
     License license;
+    bool listed =
+        true;  // false: not shown in the lists and not picked by name; the card still names licence and policy
 
     const LanguageVerdict* verdict(const std::string& language) const;
     // The rate measured at the largest context not above `context_tokens`; the smallest one if all are above.
