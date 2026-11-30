@@ -66,7 +66,11 @@ EvItem* Evergreen::find(const std::string& id) {
     return it == items_.end() ? nullptr : &*it;
 }
 
-bool Evergreen::add(const std::string& kind, const std::string& text, const std::string& scope, int turn) {
+bool Evergreen::add(const std::string& kind, const std::string& raw, const std::string& scope, int turn) {
+    // The model copies the "(scope) " prefix of the listing into the text: it is shown once, from the field
+    std::string text = raw;
+    if (!scope.empty() && text.starts_with("(" + scope + ")")) text = trim(text.substr(scope.size() + 2));
+    if (text.empty()) return false;
     std::string similar;
     double best = 0;
     for (const auto& e : items_) {

@@ -17,8 +17,10 @@ constexpr const char* kSystem =
     "work, the line \"Continues: <the earlier topic>\". Name the subject of every statement; a reader sees this "
     "summary without the others.\n"
     "Then edit the standing list of the session. goal: what the user wants to reach overall (at most two). rule: an "
-    "instruction of the user about how to work (never..., always..., use...). decision: a choice taken, with its "
-    "reason. open: unfinished work; remove it when done. Edit lines: \"+ kind: text\" adds, \"~ E3: text\" "
+    "instruction of the user about how to work (never..., always..., use...). decision: a choice or value that stays "
+    "in force (a design choice, a value, a rule id), with its reason; "
+    "never what you did in this section, that belongs in the summary. open: unfinished work; remove it when done. Edit "
+    "lines: \"+ kind: text\" adds, \"~ E3: text\" "
     "changes, \"- E3\" removes. Write NONE if nothing changes.\n"
     "Rate how much a later step may need this section, from 1 (nothing) to 5 (essential), on the IMPORTANCE line.\n"
     "Answer in exactly this form:\nSUMMARY\n<text>\nIMPORTANCE\n<1-5>\nEVERGREEN\n<edit lines or NONE>";
@@ -80,8 +82,10 @@ std::vector<Message> summary_request(const std::vector<Message>& section, const 
 
 std::vector<Message> digest_request(const std::string& overview, const std::string& section_summary, size_t max_words) {
     const std::string system =
-        "You keep one structured overview of a long coding-agent session, in four parts: Intent (what the user wants), "
-        "Files (paths touched and what changed), Decisions (choices, rules and values in force), Next (open work). You "
+        "You keep one structured overview of a long coding-agent session, in four parts: Intent (the current goal in "
+        "at most 40 "
+        "words, not a list of every request), Files (paths touched and what changed), Decisions (choices, rules and "
+        "values in force, with their ids and numbers: this part gets the most room), Next (open work). You "
         "get the overview so far and the summary of the next part; merge only what the new part adds or changes into "
         "the matching part and leave the rest as it is. Keep file paths, symbols, commands, identifiers and numbers "
         "verbatim; when the new part changes a value or reverses a decision, write the new one and drop the old. At "

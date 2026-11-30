@@ -32,3 +32,24 @@ Expectation (from the digest round): the digest recovers most of the small-budge
 Cost stated with every result: idle GPU seconds per section for the digest call, tokens of the digest, lines of code.
 
 Nothing of recorded sessions enters a tracked file; only aggregates.
+
+## Stage B3, first point: s1 at 4000 tokens (13 keep facts, 6 superseded values)
+
+Run: `curveB3`, engine (ledger + contextual summaries + digest 0.25) against the harness arm, blind review file with 19 cases, one judge (sonnet, arms behind letters). The curve was stopped after s1/4000 and s1/8000 by the stop rule below; 8000 is not read.
+
+| Arm | keep present (needle, judge) | superseded present (needle, judge) |
+|---|---|---|
+| engine | 0.31, 0.31 (4 of 13) | 0.00, 0.00 (0 of 6) |
+| harness | 0.54, 0.54 (7 of 13) | 0.50, 1.00 (needle, judge) |
+
+Agreement needle versus judge: keep kappa 1.0 (n 26), superseded kappa 0.5 (n 12). One session, one budget: a finding, not a verdict. The engine arm loses on both classes beyond what 13 and 6 cases can hide (0 of 6 against 6 of 6 by the judge), so the curve was stopped and the cause read.
+
+Cause, read from the compacted context of that point (counts only, no session text):
+
+1. The standing list holds section work notes as "decisions" (rename done, tests failed, ...), not decisions in force; it fills its 4000 characters (about a quarter of a 4000-token budget) and the cap drops the oldest decisions first, which are the facts asked for.
+2. The overview starts with a long Intent that lists the user's requests; the share cut (`clip`) keeps the head, so Decisions and Files are cut off.
+3. The scope is printed twice per entry (the model copies the listing prefix).
+
+Changes, one per cause: the summary prompt defines a decision as a value or choice in force and not the work done; the digest prompt limits Intent to 40 words and gives Decisions the most room; the scope prefix in the entry text is stripped. Then s1/4000 again (same stage, about 13 min, cache misses for the new prompts), same judge.
+
+Stop rule for the next read: the engine arm at or above the harness on keep and superseded at s1/4000 beyond the spread of one judge's disagreement (about 0.1): continue the curve to 8K and 16K; below: read the next cause before any change.

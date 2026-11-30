@@ -103,6 +103,9 @@ void test_ledger_scope_duplicate_and_conflict() {
     EXPECT(e.current() == 2 && e.items()[0].status == "current" && e.items()[1].status == "current");
     EXPECT(e.render().contains("(website) the header colour is blue") &&
            e.render().contains("(app) the header colour is red"));
+    // The model copies the "(scope) " prefix of the listing into the text: shown once
+    EXPECT(e.apply("+ rule: (docs) never use tabs", "docs", 5) == 1 && e.render().contains("(docs) never use tabs"));
+    EXPECT(!e.render().contains("(docs) (docs)"));
     // Same scope, similar wording, other value: both stay, marked, the agent is told to ask
     EXPECT(e.apply("+ decision: the header colour is green", "website", 7) == 1);
     EXPECT(e.items()[0].status == "conflict" && e.items()[2].status == "conflict" && e.items()[0].link == "E3");
