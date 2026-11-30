@@ -12,6 +12,7 @@
 | API key | `~/.config/tona/api-key` | 256-bit hex, mode 0600, by `tona setup` |
 | Source code and prompts | request bodies, RAM prompt cache, SSD checkpoints (`TONA_PROMPT_CACHE`: dir 0700, files 0600), `TONA_DUMP_DIR` (every `/v1/messages` body, umask mode, off by default) | a checkpoint is a function of the prompt |
 | The machine | GPU, VRAM, RAM | a hung kernel resets the GPU and takes the desktop with it |
+| tona-app token and chats (not in a release yet) | `~/.config/tona/app-token`, `~/.local/share/tona/app/chats/` | token 256-bit hex, mode 0600, refused when wider; chat files 0600 in a 0700 folder |
 
 ### Trust boundaries
 
@@ -23,6 +24,7 @@
 | Model downloads | `huggingface.co` over HTTPS at a pinned commit, SHA-256 from `toolchain/models.toml` | `tona-server` loads any GGUF path; only installer and `tools/get_model.py` downloads are verified |
 | GGUF and request parsing | GGUF loader, API parsers, chat renderer, output parser and update parsers run under libFuzzer with ASan and UBSan (`just fuzz`, [docs/contribute/development.md](docs/contribute/development.md)) | fuzzing proves nothing; a malicious GGUF can attack the server, hence pinned models |
 | Chat templates | rendered in C++ per model family; the GGUF's Jinja template is not executed ([docs/how-it-works.md](docs/how-it-works.md)) | other template formats are unsupported, not sandboxed |
+| tona-app listener (not in a release yet) | `127.0.0.1:8667` only; every request needs its `Host`, a foreign `Origin` or cross-site Fetch Metadata gets 403; `/api/` needs a session cookie (HttpOnly, SameSite=Strict, random id in memory) from the token ([app/README.md](app/README.md#security)) | the sign-in link holds the token in its fragment; the browser history may keep it (`tona-app --new-token` replaces the token) |
 | Coding agents | `tona claude`, `opencode`, `junie`, `pi` run with your rights; Claude Code starts in `acceptEdits` (`TONA_MODE`) | no sandbox; the agent and you decide what it may touch |
 
 ### Out of scope

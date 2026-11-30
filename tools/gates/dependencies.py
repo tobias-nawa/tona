@@ -10,6 +10,9 @@ Every dependency of the build, the tests, the gates and the CI is checked at its
 - CMake `FetchContent_Declare` / `ExternalProject_Add`: `GIT_TAG` a full commit SHA, or `URL_HASH`;
 - `toolchain/models.toml`: `revision` a full commit SHA, `sha256` of 64 hex digits per file, and a `license` text
   (entries that say UNPUBLISHED are refused by the downloader and skipped here);
+- `toolchain/go.toml`: a Go version, a SHA-256 of 64 hex digits per archive of that version, a `license`, and every
+  tool as `module@vX.Y.Z`;
+- `go.mod` files: every required module has its `h1:` hash in the `go.sum` next to it;
 - `engine/third_party/`: every top-level entry is named in its README, with its licence file.
 Each name (package, hook repository, action, fetched project, vendored licence file) must also appear in
 docs/contribute/licenses.md, which is where a reader looks up what ships and under which licence.
@@ -143,6 +146,45 @@ def models_file(name: str, text: str) -> tuple[list[str], list[str]]:
     return [], problems
 
 
+def go_toolchain_file(name: str, text: str) -> tuple[list[str], list[str]]:
+    data = tomllib.loads(text)
+    go = data.get("go", {})
+    version = str(go.get("version", ""))
+    problems = []
+    if not TAG.match(version):
+        problems.append(f"{name}: [go] `version` is not a release number")
+    if not str(go.get("license", "")).strip():
+        problems.append(f"{name}: [go] has no `license`")
+    sums = go.get("sha256", {})
+    if not sums:
+        problems.append(f"{name}: [go.sha256] lists no archive")
+    for archive, digest in sums.items():
+        if not archive.startswith(f"go{version}.") or not SHA256.match(str(digest)):
+            problems.append(f"{name}: `{archive}` is not an archive of go{version} with a 64-digit sha256")
+    names = ["go"]
+    for tool, ref in data.get("tools", {}).items():
+        module, _, pinned = str(ref).partition("@")
+        names.append(module)
+        if not TAG.match(pinned):
+            problems.append(f"{name}: tool `{tool}` is not pinned to a release (`module@vX.Y.Z`)")
+    return names, problems
+
+
+GO_REQUIRE = re.compile(r"^\s*(?:require\s+)?([a-z0-9][\w.\-]*\.[a-z]{2,}/\S+)\s+(v\S+)", re.MULTILINE)
+
+
+def go_mod_file(name: str, text: str, root: Path) -> tuple[list[str], list[str]]:
+    """Required modules of a go.mod and whether go.sum next to it pins each by hash."""
+    sum_path = root / Path(name).parent / "go.sum"
+    sums = sum_path.read_text(encoding="utf-8") if sum_path.is_file() else ""
+    names, problems = [], []
+    for module, version in GO_REQUIRE.findall(text):
+        names.append(module)
+        if f"{module} {version} h1:" not in sums:
+            problems.append(f"{name}: `{module} {version}` has no hash in go.sum")
+    return names, problems
+
+
 def vendored(root: Path) -> tuple[list[str], list[str]]:
     base = root / "engine/third_party"
     if not base.is_dir():
@@ -180,18 +222,24 @@ def handler(path: str):
         return cmake_file
     if path == "toolchain/models.toml":
         return models_file
+    if path == "toolchain/go.toml":
+        return go_toolchain_file
     return None
 
 
 def collect(root: Path) -> tuple[list[str], list[str]]:
     names: list[str] = []
     problems: list[str] = []
-    for path in tracked_files((".txt", ".lock", ".yml", ".yaml", ".cmake", ".toml")):
-        parse = handler(path)
-        if parse:
-            found, bad = parse(path, (root / path).read_text(encoding="utf-8", errors="replace"))
-            names += found
-            problems += bad
+    for path in tracked_files((".txt", ".lock", ".yml", ".yaml", ".cmake", ".toml", "go.mod")):
+        text = (root / path).read_text(encoding="utf-8", errors="replace")
+        if path.endswith("go.mod"):
+            found, bad = go_mod_file(path, text, root)
+        elif parse := handler(path):
+            found, bad = parse(path, text)
+        else:
+            continue
+        names += found
+        problems += bad
     found, bad = vendored(root)
     return names + found, problems + bad
 
