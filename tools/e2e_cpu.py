@@ -1,0 +1,301 @@
+#!/usr/bin/env python3
+"""End to end without a GPU, on Linux, macOS and Windows: install, start, chat, stop, uninstall, with the cpu backend
+and the mini Ornith model (built from a committed header; nothing is downloaded from the internet).
+
+What runs, in this order:
+  1. a throw-away signing key, the mini model, a model catalog with the mini model (the real catalog plus one entry)
+  2. a build of tona and tona-server that trusts the throw-away key and reads this catalog (-DTONA_E2E_PUBLIC_KEY,
+     -DTONA_E2E_MODELS; CMake refuses both together with TONA_RELEASE, so no release can trust this key)
+  3. a signed release (manifest, signature, files) and a model repository on a local web server on 127.0.0.1
+  4. `tona setup --backend cpu --yes --release`: verifies the signature and the hashes, installs, fetches the model
+  5. `tona start --foreground` from the installation, one chat request through the API: a non-empty answer
+  6. stop: the server ends and frees its port
+  7. `tona uninstall --yes --models`: the installation is gone
+
+Usage: tools/e2e_cpu.py [--work DIR] [--build DIR] [--cmake-arg ARG ...]
+Standard library only. The time of every step is printed; it ends with the total.
+"""
+
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import mini_token_check
+import minisign_py
+
+ROOT = Path(__file__).resolve().parent.parent
+WINDOWS = sys.platform == "win32"
+EXE = ".exe" if WINDOWS else ""
+PLATFORM = {"win32": "windows-x86_64", "darwin": "macos-arm64"}.get(sys.platform, "linux-x86_64-gfx1200")
+VERSION = "0.0.1"
+MODEL_ID = "mini-ornith"
+MODEL_FILE = "mini-ornith.gguf"
+REVISION = "0123456789abcdef0123456789abcdef01234567"
+READY_SECONDS = 120
+STOP_SECONDS = 20
+
+
+class Stage:
+    """Prints the time of a step."""
+
+    def __init__(self) -> None:
+        self.start = time.monotonic()
+        self.times: list[tuple[str, float]] = []
+
+    def run(self, name: str, fn):
+        began = time.monotonic()
+        print(f"== {name}", flush=True)
+        result = fn()
+        self.times.append((name, time.monotonic() - began))
+        print(f"   {name}: {self.times[-1][1]:.1f} s", flush=True)
+        return result
+
+    def summary(self) -> None:
+        print("\n".join(f"{t:7.1f} s  {n}" for n, t in self.times))
+        print(f"{time.monotonic() - self.start:7.1f} s  total")
+
+
+def sha256_of(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        while chunk := f.read(1 << 24):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def port_open(port: int) -> bool:
+    with socket.socket() as s:
+        s.settimeout(0.5)
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def write_catalog(work: Path, model: Path) -> Path:
+    """The real catalog plus the mini model (an entry in the format of toolchain/models.toml)."""
+    entry = f"""
+[{MODEL_ID}]
+title = "Mini Ornith (end-to-end test)"
+kind = "model"
+tested = false
+license = "test model, random weights"
+quality = "none"
+repo = "e2e/{MODEL_ID}"
+revision = "{REVISION}"
+files = [
+  {{ path = "{MODEL_FILE}", size = {model.stat().st_size}, sha256 = "{sha256_of(model)}" }},
+]
+"""
+    path = work / "models.toml"
+    path.write_text((ROOT / "toolchain" / "models.toml").read_text() + entry)
+    return path
+
+
+def build(work: Path, build_dir: Path, key: minisign_py.Key, catalog: Path, extra: list[str]) -> None:
+    cmake = [
+        "cmake", "-S", str(ROOT / "engine"), "-B", str(build_dir), "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
+        f"-DTONA_E2E_PUBLIC_KEY={key.public_line}", f"-DTONA_E2E_MODELS={catalog}",
+        "-DTONA_MODEL=NUL" if WINDOWS else "-DTONA_MODEL=/nonexistent/model.gguf",
+        "-DTONA_LLAMACPP_BUILD=NUL" if WINDOWS else "-DTONA_LLAMACPP_BUILD=/nonexistent",
+        *(["-DTONA_MARCH=x86-64-v3"] if sys.platform.startswith("linux") else []),  # CI machines are not Zen 5
+        *extra,
+    ]  # fmt: skip
+    subprocess.run(cmake, check=True)
+    subprocess.run(["cmake", "--build", str(build_dir), "--target", "tona", "tona-server"], check=True)
+
+
+def make_release(web: Path, build_dir: Path, key: minisign_py.Key) -> None:
+    """Manifest, signature and files below web/rel, the layout of a GitHub release (update/config.h)."""
+    assets = web / "assets"
+    assets.mkdir(parents=True)
+    names = [f"tona{EXE}", f"tona-server{EXE}"]
+    for name in names:
+        shutil.copy2(build_dir / name, assets / name)
+    manifest = web / "manifest.json"
+    files = [f"{n}:bin/{n}:0755:{PLATFORM}" for n in names]
+    subprocess.run(
+        [sys.executable, "-I", str(ROOT / "scripts" / "release_manifest.py"), "create", "--dir", str(assets),
+         "--output", str(manifest), "--version", VERSION, "--seq", "1", "--expires-days", "1",
+         "--source-date-epoch", str(int(time.time()) - 60), "--commit", REVISION, "--lock-sha256", "ab" * 32,
+         "--changelog", "end-to-end test", *[a for f in files for a in ("--file", f)]],
+        check=True,
+    )  # fmt: skip
+    latest = web / "rel" / "latest" / "download"
+    latest.mkdir(parents=True)
+    shutil.copy2(manifest, latest / "manifest.json")
+    data = manifest.read_bytes()
+    seq = json.loads(data)["seq"]
+    signature = key.sign(data, f"tona schema=1 seq={seq} version={VERSION}")
+    (latest / "manifest.json.minisig").write_text(signature, newline="")
+    versioned = web / "rel" / "download" / f"v{VERSION}"
+    versioned.mkdir(parents=True)
+    for name in names:
+        shutil.copy2(assets / name, versioned / name)
+
+
+def serve(web: Path) -> tuple[ThreadingHTTPServer, int]:
+    class Quiet(SimpleHTTPRequestHandler):
+        def log_message(self, *args: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Quiet, directory=str(web)))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, server.server_address[1]
+
+
+def run(cmd: list[str], env: dict[str, str], what: str, timeout: int = 300) -> str:
+    r = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=timeout, check=False)
+    print(r.stdout[-3000:], end="")
+    if r.returncode:
+        print(r.stderr[-3000:], file=sys.stderr)
+        raise SystemExit(f"{what} failed with exit code {r.returncode}")
+    return r.stdout
+
+
+def wait_ready(port: int, proc: subprocess.Popen, log: Path) -> None:
+    end = time.monotonic() + READY_SECONDS
+    while time.monotonic() < end:
+        if proc.poll() is not None:
+            tail = log.read_text()[-3000:]
+            raise SystemExit(f"the server ended with exit code {proc.returncode} before it was ready:\n{tail}")
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/status", timeout=2) as r:
+                if json.load(r).get("ready"):
+                    return
+        except (urllib.error.URLError, OSError, ValueError):
+            pass
+        time.sleep(0.5)
+    raise SystemExit(f"the server was not ready after {READY_SECONDS} s:\n{log.read_text()[-3000:]}")
+
+
+def chat(port: int) -> str:
+    body = json.dumps(
+        {"model": MODEL_ID, "messages": [{"role": "user", "content": "Say hi."}], "max_tokens": 16, "temperature": 0}
+    ).encode()
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{port}/v1/chat/completions", body, {"content-type": "application/json"}
+    )
+    with urllib.request.urlopen(req, timeout=120) as r:
+        answer = json.load(r)
+    text = answer["choices"][0]["message"]["content"]
+    if not isinstance(text, str) or not text.strip():
+        raise SystemExit(f"the answer is empty: {answer}")
+    if answer["usage"]["completion_tokens"] < 1:
+        raise SystemExit(f"no token was generated: {answer}")
+    print(f"   answer: {len(text)} characters, {answer['usage']['completion_tokens']} tokens")
+    return text
+
+
+def stop(proc: subprocess.Popen, port: int) -> None:
+    """The server ends within STOP_SECONDS and its port is free again."""
+    if WINDOWS:
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], check=False, capture_output=True)
+    else:
+        proc.send_signal(signal.SIGTERM)
+    try:
+        proc.wait(STOP_SECONDS)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        raise SystemExit(f"the server did not end within {STOP_SECONDS} s after the stop") from None
+    end = time.monotonic() + 5
+    while port_open(port) and time.monotonic() < end:
+        time.sleep(0.2)
+    if port_open(port):
+        raise SystemExit(f"port {port} is still open after the stop")
+
+
+def environment(work: Path, base: int, hub: int) -> dict[str, str]:
+    home = work / "home"
+    home.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ)
+    env.update(
+        HOME=str(home), USERPROFILE=str(home), TONA_INSTALL_DIR=str(work / "install"),
+        XDG_CONFIG_HOME=str(home / ".config"), XDG_STATE_HOME=str(home / ".local" / "state"),
+        XDG_DATA_HOME=str(home / ".local" / "share"),
+        TONA_UPDATE_BASE=f"http://127.0.0.1:{base}/rel", TONA_E2E_MODEL_BASE=f"http://127.0.0.1:{hub}/hub",
+        OMP_NUM_THREADS="4", NO_COLOR="1",
+    )  # fmt: skip
+    return env
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--work", default=str(ROOT / "work" / "e2e"))
+    ap.add_argument("--build", default=None, help="build directory (default: <work>/build)")
+    ap.add_argument("--cmake-arg", action="append", default=[])
+    a = ap.parse_args()
+    work = Path(a.work).resolve()
+    build_dir = Path(a.build).resolve() if a.build else work / "build"
+    stage = Stage()
+    shutil.rmtree(work / "web", ignore_errors=True)
+    shutil.rmtree(work / "install", ignore_errors=True)
+    shutil.rmtree(work / "home", ignore_errors=True)
+    work.mkdir(parents=True, exist_ok=True)
+
+    key = minisign_py.Key()
+    model = Path(mini_token_check.build_model("ornith", str(work / "models")))
+    catalog = write_catalog(work, model)
+    # The key is new in every run and goes into the build: a build of an earlier run could not verify this release
+    stage.run("build tona and tona-server for the test", lambda: build(work, build_dir, key, catalog, a.cmake_arg))
+    web = work / "web"
+    stage.run("signed release and model repository", lambda: make_release(web, build_dir, key))
+    hub = web / "hub" / "e2e" / MODEL_ID / "resolve" / REVISION
+    hub.mkdir(parents=True)
+    shutil.copy2(model, hub / MODEL_FILE)
+    server, web_port = serve(web)
+    env = environment(work, web_port, web_port)
+    exe = build_dir / f"tona{EXE}"
+    port = free_port()
+    install = work / "install"
+    out = stage.run(
+        "tona setup --backend cpu --yes",
+        lambda: run([str(exe), "setup", "--backend", "cpu", "--yes", "--release", "--no-service", "--no-modify-path",
+                     "--port", str(port)], env, "tona setup"),
+    )  # fmt: skip
+    if "installed version " + VERSION not in out:
+        raise SystemExit("setup did not report the installed release")
+    installed = install / "current" / "bin" / f"tona{EXE}"
+    if not installed.is_file() or not (install / "current" / "bin" / f"tona-server{EXE}").is_file():
+        raise SystemExit("the installation lacks tona or tona-server")
+    log = work / "server.log"
+    with log.open("w") as log_file:
+        command = [str(installed), "start", "--foreground"]
+        proc = subprocess.Popen(command, env=env, stdout=log_file, stderr=subprocess.STDOUT)
+        try:
+            stage.run("start and wait until ready", lambda: wait_ready(port, proc, log))
+            stage.run("one chat request", lambda: chat(port))
+        finally:
+            stage.run("stop", lambda: stop(proc, port))
+    stage.run(
+        "tona uninstall --yes --models",
+        lambda: run([str(installed), "uninstall", "--yes", "--models"], env, "tona uninstall"),
+    )
+    if (install / "current").exists() or (install / "models").exists():
+        raise SystemExit("the installation is still there after tona uninstall")
+    server.shutdown()
+    stage.summary()
+    print("end-to-end test: ok")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

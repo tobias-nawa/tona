@@ -29,6 +29,8 @@ struct Settings {
     bool api_key = true;            // key for the API (~/.config/tona/api-key)
     double prompt_cache_gb = 16;    // checkpoints on the SSD (TONA_PROMPT_CACHE_GB)
     bool service = false;           // service that starts with the login
+    bool unit = true;               // release: write the service unit or login agent (false: --no-service)
+    std::string backend;            // backend the server starts with (--backend); empty: the one it picks itself
     bool shell = true;              // the command tona in ~/.local/bin
     bool modify_path = true;        // with it: put ~/.local/bin on PATH in the shell profiles (shell_path.h)
     std::string model_from;         // existing download to verify and link instead of downloading (not saved)

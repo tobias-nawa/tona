@@ -10,6 +10,11 @@ std::vector<TrustedKey> release_keys() {
         // parse
         if (auto key = parse_public_key(line)) keys.push_back(*key);
     }
+#ifdef TONA_E2E_PUBLIC_KEY
+    // Only a build made for the end-to-end test (tools/e2e_cpu.py) trusts its throw-away key; CMake refuses this
+    // option together with TONA_RELEASE, and test_update_keys fails if an ordinary build trusts it
+    if (auto key = parse_public_key(TONA_E2E_PUBLIC_KEY)) keys.push_back(*key);
+#endif
     return keys;
 }
 

@@ -13,6 +13,7 @@
 
 #include "core/catalog.h"
 #include "core/config.h"
+#include "core/module.h"
 #include "core/release_steps.h"
 #include "tests/test_support.h"
 #include "tests/update_testkit.h"
@@ -419,6 +420,37 @@ void test_macos_plan(const fs::path& dir) {
     EXPECT(!fs::exists(fs::path(t.root) / "start-server.sh"));
 }
 
+// The cpu module: only by name, the hardware never picks it; its settings reach the unit and the conf; a build
+// without the test model has an error before anything is downloaded; --no-service leaves out the unit
+void test_cpu_backend(const fs::path& dir) {
+    const in::Module* m = in::find_module_named("cpu");
+    EXPECT(m && m->name() == "cpu");
+    EXPECT(in::find_module_named("nope") == nullptr);
+    const in::Hardware h;
+    EXPECT(in::find_module(h) == nullptr);
+    in::Settings s = m->recommend(h);
+    EXPECT(s.backend == "cpu" && s.drafter == "none" && s.seqs == 1);
+    bool warned = false;
+    for (const in::Note& n : m->check(h, s)) warned = warned || n.warn;
+    EXPECT(warned);  // the real catalog has no model for this backend
+    const in::ServerLaunch l =
+        in::server_launch(in::unit_spec(s, in::release_target("/home/u/.local/share/tona")), false);
+    bool arg = false;
+    for (size_t i = 0; i + 1 < l.argv.size(); i++) arg = arg || (l.argv[i] == "--backend" && l.argv[i + 1] == "cpu");
+    EXPECT(arg);
+    EXPECT(in::render_release_conf(s).contains("TONA_BACKEND=cpu\n"));
+    EXPECT(!in::render_release_conf(in::Settings{}).contains("TONA_BACKEND"));
+    s.unit = false;
+    in::Target t = in::release_target((dir / "cpu-root").string());
+    for (const in::Step& step : in::plan_release_steps(h, s, t, in::ReleaseSources{}))
+        EXPECT(!step.title.contains("service") && !step.title.contains("autostart"));
+    s.unit = true;
+    bool unit = false;
+    for (const in::Step& step : in::plan_release_steps(h, s, t, in::ReleaseSources{}))
+        unit = unit || step.title.contains("service");
+    EXPECT(unit);
+}
+
 }  // namespace
 
 int main() {
@@ -441,5 +473,6 @@ int main() {
         test_plan_order_and_paths(dir.path());
         test_macos_plan(dir.path());
         test_update_checks_step(dir.path());
+        test_cpu_backend(dir.path());
     });
 }

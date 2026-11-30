@@ -192,7 +192,9 @@ FakeRelease release_with_server(const std::string& version, uint64_t seq, const 
     const std::string tona = tona_stand_in(port);
     for (json& f : r.manifest["files"]) {
         const std::string path = f["path"];
-        if ((path != "bin/tona-server" && path != "bin/tona") || f["platform"] != std::string(up::kPlatform)) continue;
+        if ((path != up::server_path_for(up::kPlatform) && path != "bin/tona") ||
+            f["platform"] != std::string(up::kPlatform))
+            continue;
         const std::string& bytes = path == "bin/tona" ? tona : server;
         up::Sha256 h;
         h.update(bytes.data(), bytes.size());

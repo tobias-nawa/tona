@@ -40,6 +40,14 @@ One binary, backend chosen at start.
 
 Virtual calls cost about 30 per pass of 20-60 ms: not measurable.
 
+## The `cpu` backend
+
+`engine/backend/cpu/`: the interface on top of the CPU reference (`cpu/ref.h`), registered on every platform, never taken
+by `auto` (`--backend cpu`). It computes every architecture the reference does, one token after the other, without a
+drafter. Its purpose is the whole path without a GPU: `tools/cpu_backend_check.py` (tokens and logits against the
+reference, bit-identical passes of any width) and `tools/e2e_cpu.py` (install, start, chat, stop, uninstall on Linux,
+macOS and Windows; CI jobs `e2e-cpu`, `engine-macos`, `engine-windows`). Speed is not a goal.
+
 ## Interface contract
 
 Except `info()` right after loading, all calls come from one worker thread; no locks.

@@ -20,7 +20,7 @@ from pathlib import Path
 PRODUCT = "tona"
 # One manifest lists the files of every platform; each file names its platform, "any" for the files that are the same
 # on all of them (the `tona` script). A client installs the files of its own platform and of "any" and ignores the rest.
-PLATFORMS = ("linux-x86_64-gfx1200", "macos-arm64", "any")
+PLATFORMS = ("linux-x86_64-gfx1200", "macos-arm64", "windows-x86_64", "any")
 # Fields that one release has once: the per-platform builds of one tag must agree on them before they are merged
 HEADER_FIELDS = (
     "schema",
@@ -99,8 +99,9 @@ def check_paths(files: list[dict]) -> None:
         paths = [entry["path"] for entry in files if entry["platform"] in (platform, "any")]
         if len(set(paths)) != len(paths):
             raise ManifestError(f"duplicate path for {platform}")
-        if "bin/tona-server" not in paths and any(entry["platform"] == platform for entry in files):
-            raise ManifestError(f"{platform} has no bin/tona-server")
+        server = "bin/tona-server.exe" if platform.startswith("windows") else "bin/tona-server"
+        if server not in paths and any(entry["platform"] == platform for entry in files):
+            raise ManifestError(f"{platform} has no {server}")
 
 
 def validate(manifest: dict) -> None:

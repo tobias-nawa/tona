@@ -189,6 +189,29 @@ jobs:
         # The cpu backend against the reference on the same mini models: same top-1, passes of any width bit-identical
         run: python3 -I tools/cpu_backend_check.py --build build/engine --models build/models
 
+  e2e-cpu:
+    needs: changes
+    if: needs.changes.outputs.cpp == 'true' || needs.changes.outputs.py == 'true' || needs.changes.outputs.ci == 'true'
+    # Install to answer on Linux without a GPU: tona setup --backend cpu against a signed test release on 127.0.0.1, the
+    # server on the cpu backend with the mini Ornith model, one chat request, stop, uninstall (tools/e2e_cpu.py). Not in
+    # the Fedora container: the updater refuses to install as root.
+    name: e2e-cpu
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CC: gcc-14
+      CXX: g++-14
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Packages
+        run: sudo apt-get install -y --no-install-recommends g++-14 gcc-14 cmake ninja-build libssl-dev pkg-config
+      - name: End to end
+        run: python3 -I tools/e2e_cpu.py --work build/e2e
+
   ubuntu-no-gpu:
     needs: changes
     if: needs.changes.outputs.cpp == 'true' || needs.changes.outputs.py == 'true' || needs.changes.outputs.ci == 'true'
@@ -313,6 +336,9 @@ jobs:
           cmake -S installer -B build/installer -G Ninja -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)"
           cmake --build build/installer
           ctest --test-dir build/installer --output-on-failure --no-tests=error
+      - name: End to end without a GPU (cpu backend)
+        # Own build that trusts a throw-away key: signed release on 127.0.0.1, tona setup, start, chat, stop, uninstall
+        run: python3 -I tools/e2e_cpu.py --work build/e2e "--cmake-arg=-DOPENSSL_ROOT_DIR=$(brew --prefix openssl@3)"
 
   engine-windows:
     needs: changes
@@ -421,12 +447,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ctest --test-dir build/win-inst --output-on-failure --no-tests=error
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: End to end without a GPU (cpu backend)
+        # Own build that trusts a throw-away key: signed release on 127.0.0.1, tona setup, start, chat, stop, uninstall
+        shell: pwsh
+        run: |
+          python -I tools/e2e_cpu.py --work build/e2e "--cmake-arg=-DOPENSSL_ROOT_DIR=$env:OPENSSL_ROOT_DIR"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   tests-ok:
     # The one check the ruleset requires for this workflow: skipped jobs count as fine, failed or cancelled ones do not.
     name: tests-ok
     if: always()
-    needs: [changes, engine-cpu-tests, engine-sanitizers, clang-tidy, hardening, mini-tokens, ubuntu-no-gpu, coverage, engine-macos, engine-windows]
+    needs: [changes, engine-cpu-tests, engine-sanitizers, clang-tidy, hardening, mini-tokens, e2e-cpu, ubuntu-no-gpu, coverage, engine-macos, engine-windows]
     runs-on: ubuntu-24.04
     permissions: {}
     steps:

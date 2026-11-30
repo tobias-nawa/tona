@@ -217,3 +217,18 @@ def test_merge_refuses_builds_that_disagree(tmp_path):
     with pytest.raises(rm.ManifestError, match="version"):
         run(["merge", "--output", str(tmp_path / "m.json"), "--manifest", str(linux), "--manifest", str(mac)])
     assert not (tmp_path / "m.json").exists()
+
+
+def test_windows_release_names_its_server_with_the_extension(tmp_path):
+    assets = tmp_path / "assets"
+    assets.mkdir()
+    (assets / "tona-server.exe").write_bytes(b"windows server\n")
+    (assets / "tona.exe").write_bytes(b"windows client\n")
+    ok = ["--file", "tona-server.exe:bin/tona-server.exe:0755:windows-x86_64"]
+    ok += ["--file", "tona.exe:bin/tona.exe:0755:windows-x86_64"]
+    out = tmp_path / "manifest.json"
+    run(create_args(assets, out, ok))
+    assert {f["platform"] for f in json.loads(out.read_text())["files"]} == {"windows-x86_64"}
+    wrong = ["--file", "tona-server.exe:bin/tona-server:0755:windows-x86_64"]
+    with pytest.raises(rm.ManifestError, match=r"bin/tona-server\.exe"):
+        run(create_args(assets, out, wrong))
