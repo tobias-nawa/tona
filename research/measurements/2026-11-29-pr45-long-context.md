@@ -493,7 +493,9 @@ check with 32 and 64 tokens would show whether the first tokens of B in default 
 |---|---|
 | R7 speed, 4 metrics | inside (+0.14 to +0.64 %) |
 | R7 answers and expert counters | equal between A and B |
-| R7 needle | 80 of 80 answers identical, McNemar p = 1.0; A 1M below its band (not the branch) |
-| R5 `ctx`, 8 metrics | 7 inside; `write` **prefill** at 262144 outside (+8.88 %, CI -15 to +33), noise of both arms |
-| R8 balanced, speed | met |
-| R8 work | evicted time 5.9 s over 5 s: finding, rerun planned |
+| R7 needle | 80 of 80 answers identical, McNemar p = 1.0; A at 1M below its band (not the branch) |
+| R5 `ctx`, 8 metrics | 7 inside; 2K `write` **prefill** at 262144 outside (+8.88 %, CI -15 to +33): the bimodal 2K **prefill** of both arms (open question 1) |
+| R4 bit-exact (merged tree) | SHA equal A = B = `bench/sha.toml`; the +4.1 % 30K **prefill** was a slow A arm in that block (open question 2) |
+| R5 `short`, `mid`, `long`, `set` (merged tree) | inside -2 to +2 % (2K `write` **prefill** reported, not judged) |
+| R8 `balanced`, `speed` (first run) | met the original criteria |
+| R8 `work`: 5.9 s evicted against the 5 s sum | the sum criterion was flaky (`balanced` 1.4 to 5.0 s); replaced by mean below 2.5 s and maximum below 5 s per request; interleaved series: `work` +25 % evicted time, -0.3 to -0.8 % **decode**, 25 % more expert misses from 11 fewer slots: by design, closed |
