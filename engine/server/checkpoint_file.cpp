@@ -95,8 +95,9 @@ std::string checkpoint_path(const std::string& dir, uint64_t fingerprint, const 
 
 bool write_checkpoint(const std::string& path, uint64_t fingerprint, const std::vector<float>& logits,
                       const backend::HostSnap& h) {
-    const DiskHead hd{DISK_MAGIC, DISK_VERSION,  fingerprint,    h.tokens.size(), h.pos,         h.commit,
-                      h.parity,   logits.size(), h.state.size(), h.kv.size(),     h.pool.size(), h.dring.size()};
+    const DiskHead hd{DISK_MAGIC,  DISK_VERSION,  fingerprint,   h.tokens.size(), h.pos,
+                      h.commit,    h.parity,      h.rope_delta,  logits.size(),   h.state.size(),
+                      h.kv.size(), h.pool.size(), h.dring.size()};
     // 0600: the content is a function of the prompt text
     NewFile out(path);
     out.put(&hd, sizeof hd);
@@ -158,7 +159,7 @@ bool read_checkpoint(const std::string& path, const CheckpointExpect& want, std:
     if (std::filesystem::file_size(path, ec) != size || ec) return false;
     h.tokens.resize(hd.ntok), logits.resize(hd.n_logits);
     h.state.resize(hd.n_state), h.kv.resize(hd.n_kv), h.pool.resize(hd.n_pool), h.dring.resize(hd.n_dring);
-    h.pos = hd.pos, h.commit = hd.commit, h.parity = hd.parity;
+    h.pos = hd.pos, h.commit = hd.commit, h.parity = hd.parity, h.rope_delta = hd.rope_delta;
     in.read(reinterpret_cast<char*>(h.tokens.data()), hd.ntok * sizeof(int32_t));
     in.read(reinterpret_cast<char*>(logits.data()), hd.n_logits * sizeof(float));
     for (auto* v : {&h.state, &h.kv, &h.pool, &h.dring}) in.read(reinterpret_cast<char*>(v->data()), v->size());

@@ -8,6 +8,7 @@
 #ifdef _WIN32
 #include <process.h>
 #endif
+#include <algorithm>
 #include <cctype>
 #include <charconv>
 #include <chrono>
@@ -27,6 +28,9 @@
 #include "server/drafter_options.h"
 #include "server/http_util.h"
 #include "server/server_context.h"
+#ifdef TONA_HAVE_VISION_HIP
+#include "vision/encoder_hip.h"
+#endif
 
 using tona::server::ServerContext;
 using tona::server::ServerOptions;
@@ -62,38 +66,106 @@ bool text_option(const std::string& a, const std::string& v, ServerOptions& opt)
                       : a == "--dflash"  ? &opt.dflash_path
                       : a == "--mtp"     ? &opt.mtp_path
                       : a == "--backend" ? &opt.backend
+                      : a == "--mmproj"  ? &opt.mmproj_path
                                          : nullptr;
     if (to) *to = v;
     return to != nullptr;
+}
+
+// One option with its value into opt; returns the exit code (0: continue)
+int apply_option(const std::string& a, const std::string& v, ServerOptions& opt) {
+    if (text_option(a, v, opt)) return 0;
+    if (a == "--port") {
+        if (!parse_number(v, opt.port)) return bad_value(a, v);
+    } else if (a == "--ctx") {
+        if (!parse_number(v, opt.ctx)) return bad_value(a, v);
+    } else if (a == "--thinking")
+        opt.think_default = v == "on";
+    else if (a == "--profile")
+#ifdef _WIN32
+        _putenv_s("TONA_EXPERT_PROFILE", v.c_str());
+#else
+        setenv("TONA_EXPERT_PROFILE", v.c_str(), 1);
+#endif
+    else if (a == "--api-key-file") {
+        if (const int rc = read_api_key(v, opt.api_key)) return rc;
+    } else {
+        fprintf(stderr, "unknown option %s\n", a.c_str());
+        return 2;
+    }
+    return 0;
 }
 
 // Parses the options after the model path into opt; returns the exit code (0: continue)
 int parse_options(int argc, char** argv, ServerOptions& opt) {
     const char* env_backend = tona::env::text("TONA_BACKEND");
     opt.backend = env_backend ? env_backend : "auto";
-    for (int i = 2; i + 1 < argc; i += 2) {
-        const std::string a = argv[i], v = argv[i + 1];
-        if (text_option(a, v, opt)) continue;
-        if (a == "--port") {
-            if (!parse_number(v, opt.port)) return bad_value(a, v);
-        } else if (a == "--ctx") {
-            if (!parse_number(v, opt.ctx)) return bad_value(a, v);
-        } else if (a == "--thinking")
-            opt.think_default = v == "on";
-        else if (a == "--profile")
-#ifdef _WIN32
-            _putenv_s("TONA_EXPERT_PROFILE", v.c_str());
-#else
-            setenv("TONA_EXPERT_PROFILE", v.c_str(), 1);
-#endif
-        else if (a == "--api-key-file") {
-            if (const int rc = read_api_key(v, opt.api_key)) return rc;
-        } else {
-            fprintf(stderr, "unknown option %s\n", a.c_str());
-            return 2;
+    for (int i = 2; i < argc;) {
+        const std::string a = argv[i];
+        if (a == "--no-vision") {  // the one switch without a value
+            opt.vision = false, i++;
+            continue;
         }
+        if (i + 1 >= argc) break;  // a last argument without a value is ignored, as before
+        if (const int rc = apply_option(a, argv[i + 1], opt)) return rc;
+        i += 2;
     }
     return 0;
+}
+
+// The tower of the model: --mmproj, else the one mmproj*.gguf next to the model file. A tower that fails to load turns
+// vision off with a warning, except when the user named it (then the error stops the start).
+void load_tower(ServerContext& c, const char* model_path) {
+    const ServerOptions& opt = c.opt;
+    if (!opt.vision) return;
+    std::string path = opt.mmproj_path;
+    if (path.empty()) {
+        std::vector<std::string> found;
+        std::error_code ec;
+        for (const auto& f : std::filesystem::directory_iterator(std::filesystem::path(model_path).parent_path(), ec)) {
+            const std::string name = f.path().filename().string();
+            if (name.starts_with("mmproj") && name.ends_with(".gguf")) found.push_back(f.path().string());
+        }
+        std::sort(found.begin(), found.end());
+        if (found.empty()) return;
+        path = found.front();
+    }
+    try {
+        auto tower = std::make_unique<tona::vision::Mmproj>(path);
+        const auto& d = tower->dims();
+        if (d.proj_dim != int(c.model->dims().d_model))
+            throw std::runtime_error("the tower is made for a model of width " + std::to_string(d.proj_dim));
+        const int32_t start = c.tok->find("<|vision_start|>"), end = c.tok->find("<|vision_end|>");
+        if (start < 0 || end < 0)
+            throw std::runtime_error("the model has no <|vision_start|> and <|vision_end|> tokens");
+        c.vision_setup.dims = &tower->dims();
+        c.vision_setup.start_id = start, c.vision_setup.end_id = end;
+        c.tower = std::move(tower);
+        fprintf(stderr, "Vision tower: %s (%.0f MB, patch %d)\n", path.c_str(), c.tower->weight_bytes() / 1e6, d.patch);
+    } catch (const std::exception& e) {
+        if (!opt.mmproj_path.empty()) throw;
+        fprintf(stderr, "Warning: vision off: %s: %s\n", path.c_str(), e.what());
+    }
+}
+
+// The HIP encoder for the tower. The weights are streamed layer by layer from host memory by default, so the VRAM the
+// text path planned for stays free between images; TONA_VISION_TOWER=resident keeps the tower in VRAM instead.
+void attach_encoder(ServerContext& c) {
+#ifdef TONA_HAVE_VISION_HIP
+    if (!c.tower) return;
+    try {
+        const char* where = std::getenv("TONA_VISION_TOWER");
+        const bool resident = where && std::string(where) == "resident";
+        auto enc = std::make_shared<tona::vision::HipEncoder>(
+            *c.tower, resident ? tona::vision::TowerPlacement::Resident : tona::vision::TowerPlacement::Streamed);
+        c.engine->set_image_encoder(std::move(enc), c.tower->dims().proj_dim);
+        c.vision_encoder = true;
+    } catch (const std::exception& e) {
+        fprintf(stderr, "Warning: image encoder off: %s\n", e.what());
+    }
+#else
+    (void)c;
+#endif
 }
 
 // Loads the model, drafter, backend, generator and engine, then publishes the numbers for /status
@@ -111,6 +183,7 @@ void load_all(ServerContext& c, const char* model_path) {
         c.model->gguf().has("general.name") ? c.model->gguf().get_string("general.name") : std::string()));
     c.chat = &tona::server::chat_format(c.model->chat_family());
     c.tok = std::make_unique<tona::Tokenizer>(c.model->gguf());
+    load_tower(c, model_path);
     tona::server::Drafters dr = tona::server::make_drafters(*c.model, opt.dflash_path, opt.mtp_path);
     c.dg = std::move(dr.dflash_file), c.dfl = std::move(dr.dflash), c.mtp = std::move(dr.mtp);
     tona::backend::CreateOptions bo;
@@ -121,6 +194,7 @@ void load_all(ServerContext& c, const char* model_path) {
     c.mg = tona::backend::registry::create(opt.backend, *c.model, bo);
     c.gen = std::make_unique<tona::server::Generator>(*c.model, *c.mg, c.dfl.get(), *c.tok, *c.chat);
     c.engine = std::make_unique<tona::server::Engine>(*c.gen, *c.tok);
+    attach_encoder(c);
     tona::progress::finish();
     const auto& info = c.mg->info();
     const double load_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
@@ -151,7 +225,8 @@ static int run(int argc, char** argv) {
     if (argc < 2) {
         fprintf(stderr,
                 "Tona. Usage: tona-server MODEL.gguf [--dflash DRAFTER.gguf | --mtp MTP.gguf] [--host H] [--port P] "
-                "[--ctx N] [--thinking on|off] [--profile FILE] [--api-key-file FILE] [--backend NAME|auto]\n"
+                "[--ctx N] [--thinking on|off] [--profile FILE] [--api-key-file FILE] [--backend NAME|auto] [--mmproj "
+                "FILE] [--no-vision]\n"
                 "       tona-server --list-backends\n");
         return 2;
     }
