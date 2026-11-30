@@ -23,7 +23,8 @@ TRIGGER_FILES = {
 TRIGGER_PREFIXES = ("toolchain/",)
 # tona-app is a separate program that talks to the engine over HTTP; nothing of it goes into an engine build
 APP_PREFIXES = ("app/",)
-APP_FILES = {"toolchain/go.toml", "scripts/go.sh"}  # CMake files are compared by tools/select_cmake.py
+# CMake files are compared by tools/select_cmake.py
+APP_FILES = {"toolchain/go.toml", "scripts/go.sh", "toolchain/pdfium.toml", "scripts/pdfium.sh"}
 DOC_PREFIXES = ("docs/", "research/", "licenses/", ".github/")
 DOC_FILES = {"LICENSE", ".gitignore"}
 CONFIG_FILES = {

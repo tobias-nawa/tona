@@ -12,6 +12,8 @@ import (
 
 	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/engine"
+	"github.com/tobias-nawa/tona/app/internal/enginectl"
+	"github.com/tobias-nawa/tona/app/internal/notes"
 )
 
 // DefaultPort of tona-app: next to the engine's 8662, clear of 8663 (the engine's fallback port) and of the test
@@ -23,11 +25,13 @@ const maxBody = chats.MaxContent + 4<<10
 
 // Config is everything the server needs; the caller opens the stores and reads the secrets.
 type Config struct {
-	Port   string // the port it listens on; the Host and Origin checks are built from it
-	Token  string // the app token from LoadToken
-	Engine *engine.Client
-	Chats  *chats.Store
-	Web    fs.FS // the UI files, index.html at the root
+	Port    string // the port it listens on; the Host and Origin checks are built from it
+	Token   string // the app token from LoadToken
+	Engine  *engine.Client
+	Chats   *chats.Store
+	Notes   *notes.Store
+	Control *enginectl.Controller // nil: the app cannot start or stop the engine
+	Web     fs.FS                 // the UI files, index.html at the root
 }
 
 // New returns the handler with every check in front of every route.
@@ -43,12 +47,15 @@ func New(cfg Config) http.Handler {
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("GET /api/engine", s.sessions.require(s.engineStatus))
+	mux.HandleFunc("POST /api/engine/start", s.sessions.require(s.engineStart))
+	mux.HandleFunc("POST /api/engine/stop", s.sessions.require(s.engineStop))
 	mux.HandleFunc("GET /api/chats", s.sessions.require(s.listChats))
 	mux.HandleFunc("POST /api/chats", s.sessions.require(s.createChat))
 	mux.HandleFunc("GET /api/chats/{id}", s.sessions.require(s.getChat))
 	mux.HandleFunc("PATCH /api/chats/{id}", s.sessions.require(s.renameChat))
 	mux.HandleFunc("DELETE /api/chats/{id}", s.sessions.require(s.deleteChat))
 	mux.HandleFunc("POST /api/chats/{id}/messages", s.sessions.require(s.sendMessage))
+	s.notesRoutes(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "No such API route.")
 	})
@@ -103,14 +110,14 @@ func (s *api) login(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *api) engineStatus(w http.ResponseWriter, r *http.Request) {
-	st := s.cfg.Engine.Health(r.Context())
-	writeJSON(w, http.StatusOK, map[string]any{"url": s.cfg.Engine.URL(), "status": st})
-}
-
 // readJSON decodes a JSON body of at most maxBody bytes, sent as application/json (which a cross-origin form cannot
 // send without a preflight). It answers the error itself and returns false.
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	return readJSONMax(w, r, v, maxBody)
+}
+
+// readJSONMax is readJSON with the body limit of the route.
+func readJSONMax(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {
 	ct := r.Header.Get("Content-Type")
 	if ct != "application/json" && !strings.HasPrefix(ct, "application/json;") {
 		writeError(w, http.StatusUnsupportedMediaType, "bad_request", "Send JSON.")
@@ -120,7 +127,7 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	rc := http.NewResponseController(w)
 	_ = rc.SetReadDeadline(time.Now().Add(30 * time.Second))
 	defer func() { _ = rc.SetReadDeadline(time.Time{}) }()
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
 		var tooBig *http.MaxBytesError
