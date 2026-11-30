@@ -298,34 +298,41 @@ void NhRunner::encode_moe_resident(uint32_t l, int nb) {
     launch_moe_finish(l, nb, false, false);
 }
 
-void NhRunner::encode_moe_offload_gpu(uint32_t l, int nb, int n_gpu_work) {
-    if (n_gpu_work <= 0) return;
+// Work items [first, first + count) of the layer's list (every kernel works per item, so two ranges give the same bits
+// as one launch): the up kernels read xl_xq, the squared activations are quantized into xq at the item offset.
+void NhRunner::encode_moe_offload_gpu(uint32_t l, int nb, int count, int first) {
+    if (count <= 0) return;
     cudaStream_t st = stream_.get();
     const NhDevMoe& dm = w_.layers()[l].moe;
     const int eff = static_cast<int>(dm.expert_ff);
-    kern::MatvecArgs ua = nh_dense_mv(dm.up_exps, sc_, sc_.xl.as<float>(), sc_.exp_u.as<float>(), nb);
+    const int64_t fe = static_cast<int64_t>(first) * eff;
+    kern::MatvecArgs ua = nh_dense_mv(dm.up_exps, sc_, sc_.xl.as<float>(), sc_.exp_u.as<float>() + fe, nb);
     ua.xq = sc_.xl_xq.as<int8_t>();
     ua.meta = sc_.xl_xmeta.as<kern::Q8Meta>();
-    ua.exp_ids = offload_->d_gpu_slots();
-    ua.work_x_idx = offload_->d_gpu_xidx();
+    ua.exp_ids = offload_->d_gpu_slots() + first;
+    ua.work_x_idx = offload_->d_gpu_xidx() + first;
     ua.exp_bytes = dm.up_exps.exp_bytes;
-    ua.n_work = n_gpu_work;
+    ua.n_work = count;
     kern::launch_matvec(dm.up_exps.type, ua, st);
+    int8_t* xq = sc_.xq.as<int8_t>() + fe;
+    kern::Q8Meta* xm = sc_.xmeta.as<kern::Q8Meta>() + fe / 32;
     if ((eff & 31) == 0) {
         const int subs = eff >> 5;
-        kern::k_relu_sq_q8<<<dim3((subs + 3) / 4, n_gpu_work), 128, 0, st>>>(
-            sc_.exp_u.as<float>(), sc_.exp_act.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.as<kern::Q8Meta>(), eff,
-            n_gpu_work);
+        kern::k_relu_sq_q8<<<dim3((subs + 3) / 4, count), 128, 0, st>>>(
+            sc_.exp_u.as<float>() + fe, sc_.exp_act.as<float>() + fe, xq, xm, eff, count);
     } else {
-        kern::k_relu_sq<<<(n_gpu_work * eff + 255) / 256, 256, 0, st>>>(sc_.exp_u.as<float>(), sc_.exp_act.as<float>(),
-                                                                        n_gpu_work * eff);
-        kern::launch_quantize_q8(sc_.exp_act.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.as<kern::Q8Meta>(), eff,
-                                 n_gpu_work, st);
+        kern::k_relu_sq<<<(count * eff + 255) / 256, 256, 0, st>>>(sc_.exp_u.as<float>() + fe,
+                                                                   sc_.exp_act.as<float>() + fe, count * eff);
+        kern::launch_quantize_q8(sc_.exp_act.as<float>() + fe, xq, xm, eff, count, st);
     }
-    kern::MatvecArgs da = nh_dense_mv(dm.down_exps, sc_, sc_.exp_act.as<float>(), sc_.exp_down.as<float>(), nb);
-    da.exp_ids = offload_->d_gpu_slots();
+    kern::MatvecArgs da =
+        nh_dense_mv(dm.down_exps, sc_, sc_.exp_act.as<float>() + fe,
+                    sc_.exp_down.as<float>() + static_cast<int64_t>(first) * dm.down_exps.out_rows, nb);
+    da.xq = xq;
+    da.meta = xm;
+    da.exp_ids = offload_->d_gpu_slots() + first;
     da.exp_bytes = dm.down_exps.exp_bytes;
-    da.n_work = n_gpu_work;
+    da.n_work = count;
     da.x_div = 1;
     kern::launch_matvec(dm.down_exps.type, da, st);
 }
@@ -405,10 +412,21 @@ void NhRunner::run_pass_offload(int slot_idx, int nb) {
             mi, {sc_.exp_ids.as<int>(), sc_.exp_w.as<float>(), sc_.xl_xq.as<int8_t>(), sc_.xl_xmeta.raw()}, nb, st);
         exec_moe_sh(mi, l, nb);
         offload_->plan_layer(mi, nb, work_plan_, st);
-        if (work_plan_.n_cpu_exps == 0 && use_graphs_) {
+        const int n_new = work_plan_.n_gpu_work - work_plan_.n_hit_work;
+        // hits first: they run while the promoted experts are copied (TONA_CUDA_SPLIT_HITS=0: the old order, every
+        // kernel after the copies)
+        const bool split = split_hits_ && n_new > 0;
+        if (n_new > 0 && !split) offload_->wait_promoted(mi, st);
+        if (work_plan_.n_cpu_exps == 0 && use_graphs_ && !split) {
             exec_moe_hit(mi, l, nb);
         } else {
-            encode_moe_offload_gpu(l, nb, work_plan_.n_gpu_work);
+            if (split) {
+                encode_moe_offload_gpu(l, nb, work_plan_.n_hit_work);
+                offload_->wait_promoted(mi, st);
+                encode_moe_offload_gpu(l, nb, n_new, work_plan_.n_hit_work);
+            } else {
+                encode_moe_offload_gpu(l, nb, work_plan_.n_gpu_work);
+            }
             offload_->run_cpu_misses(mi, nb, work_plan_);
             offload_->finish_layer(mi, nb, work_plan_, st);
             launch_moe_finish(l, nb, true, work_plan_.n_cpu_exps > 0);

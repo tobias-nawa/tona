@@ -67,7 +67,8 @@ private:
     void encode_moe_sh(uint32_t l, int nb, cudaStream_t st, cudaEvent_t after_up = nullptr);
     void fork_moe_sh(uint32_t l, int nb);
     void encode_moe_resident(uint32_t l, int nb);
-    void encode_moe_offload_gpu(uint32_t l, int nb, int n_gpu_work);
+    void encode_moe_offload_gpu(uint32_t l, int nb, int count, int first = 0);
+    bool split_hits_ = true;  // TONA_CUDA_SPLIT_HITS=0: all GPU experts after the promoted copies (the old order)
     void launch_moe_finish(uint32_t l, int nb, bool offloaded, bool has_cpu);
     void encode_pass_resident(int slot_idx, int nb, uint32_t l0, uint32_t l1);
     uint32_t part_end(int p) const;
