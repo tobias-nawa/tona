@@ -104,21 +104,6 @@ the CPU path by the startup measurement. Drop record for promote-all as Ornith d
 against 0.022 ms CPU per expert), attacked with keep 1, keep 2, auto and FILL_K 8, none beats the CPU path where the model
 wins on the warm cache and with MTP; on a machine where the startup measurement favours the copy, auto promotes.
 
-### #87: tokens under TONA_DETERMINISTIC=1 depend on expert residency (Ornith)
-
-Cause: prefill ran resident experts through the grouped tensor-core kernel and streamed ones through cuBLASLt. Fix
-(`067c44df`): in deterministic mode streamed experts use the same kernel (staged batches). Server SHA at 16K, det=1:
-`3100953ec28574ca` in all four arms (plain, MTP, keep -1, keep 0); before, four different hashes.
-
-Prefill cost of the change (`tona-bolt-bench`, 3 rounds x 2 interleaved, tok/s median): 2K 2321 -> 2266 (-2.3 %), 16K 2176 ->
-2110 (-3.0 %). Normal mode is exempt: it already rounds depending on batch composition (width, chunk), so rounding that
-depends on residency is of the same kind, and the 2 to 3 % would be paid by every user. Deterministic mode is the mode that
-promises bit-equal tokens.
-
-Open: the first-logits hash of `tona-bolt-bench --repeat 3` still changes after a residency change (keep 0, fills off:
-repeat 1 equals keep -1; repeats 2 and 3 differ), and is stable with `TONA_CUDA_MOE_TC=0` and with keep -1. The resident
-call always runs the tensor-core kernel (checked per layer). Next probe: force all experts through the staged route.
-
 ### W60 switches on this card (Bolt, merged `origin/feat/cuda` at `c45ec2f6`)
 
 `TONA_CUDA_ROUTER_FUSED` (2), `TONA_CUDA_LAT_FORK` (1), `TONA_CUDA_SH_LATE` (1): bench pass ms at widths 1/2/4/8, mean of 3
@@ -128,14 +113,42 @@ are 0.15 ms or less except one noisy width-8 round (spread 0.8 ms). `tona-check 
 all five arms. Server decode with `--dflash` (code, 3 rounds, 15 warm requests): on 128.8 (128.7-129.4), all off 128.9
 (128.5-129.2) tok/s. Result: neutral here, defaults stay. A first server pass without `--dflash` gave 59.4 against 59.3 plain.
 
-### #87, narrowing (not fixed)
 
-With `TONA_CUDA_FILL_K=0`, `TONA_CUDA_CPU_KEEP=0`, `TONA_DETERMINISTIC=1`, first-logits hash over 3 repeats: mixed route
-changes every repeat, all experts staged (debug switch) is stable, `TONA_CUDA_MOE_TC=0` is stable. Slot bytes equal host
-bytes (0 mismatching arrays in 78 layer checks). Running a layer twice, mixed then all staged (debug code, not committed):
-the int64 accumulators differ only in row 0 (token 0), in about half of the layers, also where all eight of its experts are
-resident; two all-staged runs are equal. The differing values sit near 2^62 to 2^63, so token 0 carries expert outputs above
-the fixed-point range of 2^26 (`det_to_fix`, scale 2^36, clamp 2^62): the clamped terms and the f16 activations of this
-token are in a regime where the two routes round differently. Open: why the same kernel gives different values for token 0
-only (suspects: f16 overflow to inf/NaN in the grouped activation buffer reused across calls, `min/max` clamp of NaN). Next
-probe: print the largest |act| and the NaN count of the f16 buffer per call for token 0.
+### #87: tokens depended on expert residency (Ornith), fixed
+
+Symptom: with `TONA_DETERMINISTIC=1` the 16K server SHA and the `tona-bolt-bench --repeat` first-logits hash changed with
+which experts the cache held. Resident experts ran the grouped tensor-core kernel, streamed ones cuBLASLt. Making the
+streamed ones use the tensor-core kernel too (`067c44df`) made the 16K server SHA equal in four arms and cost 2.3 % prefill
+at 2K and 3.0 % at 16K (2321 -> 2266, 2176 -> 2110 tok/s). Those two numbers were measured with a bug in that change and do
+not describe the route.
+
+Cause of the rest: the new route took the quant types of the experts from layer 0 for every layer, so layers whose types
+differ from layer 0 decoded their experts with the wrong kernel. It showed as a difference in the last output column of
+every token (layer-twice test, mixed against all-staged: 2047 of 4,192,256 entries differ, first index 2047), in about half
+of the layers. Probes that misled: a debug poison of the staging buffer changed the hashes only through timing and
+residency (the tail after the down array is 0 bytes); `compute-sanitizer` is not installed on the VM; slot bytes equal host
+bytes (78 layer checks) and staged batches equal host bytes at kernel start (about 900 batches).
+
+Fix `674cec83`: the types come from the layer's own `DevMoe` through `tc_weights_resident` and `tc_weights_staged`
+(`moe_tc_weights.h`), test `test_cuda_moe_tc_types` (two layers with Q4_K/Q6_K and Q8_0). The test pins the construction;
+it cannot fail on the old code because the old code had no builder.
+
+Evidence with the fix (Ornith):
+
+| Check | Result |
+|---|---|
+| 16K server SHA, det=1, plain and MTP, keep -1 and 0 | `1c94233c4ade8025` in all four |
+| `--repeat 3` at 2K, keep -1 and 0, fills on and off | ids `83e584249555e930` (gen 32) or `421325c6d5df08e3` (gen 256), first logits `5ab8ef49f0470b76`, equal |
+| `--repeat 3` at 16K, keep -1 and 0 | ids `c0b322c7f2f93ac1`, first logits `b3daf5c4154e1d29`, equal |
+| `--check-widths 2,3,4,8`, keep -1 and 0 | 0 positions differ |
+| 2K, gen 32 with `TONA_DETERMINISTIC=0` | same hashes as with `=1` |
+
+The auto split picks its keep from timings at start, so two starts on one machine can run with different residency; the
+equal hashes for keep -1 against 0 cover that case.
+
+Prefill (normal mode, tok/s, median of 9 rounds, min to max, 3 interleaved rounds): streamed experts through cuBLASLt (route
+only in det mode) 2K 2322 (2320-2323), 16K 2174 (2173-2176); tensor-core route in both modes 2K 2331 (2330-2332), 16K 2187
+(2185-2189): +0.4 % and +0.6 %. The deterministic gate is removed: one route for both modes.
+
+Not checked: Coder and Bolt use their own prefill engines (cuBLASLt for resident and streamed experts); their 16K server
+SHAs were equal in the earlier deterministic series.
