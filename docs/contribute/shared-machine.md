@@ -47,8 +47,12 @@ megakernel waits, stop processes by PID, own port (8662 is this repository's def
 
 ## Processes and files
 
-- **Stop processes by PID only.** `pkill -f <pattern>` matches the shell that runs it when the pattern is part of its
-  own command line, and kills your own session. `pgrep -f` has the same trap when you act on its output.
+- **Stop processes by PID only, and only the ones you started.** `pkill -f <pattern>` also matches other people's
+  servers and the shell that runs it. Record the PIDs you start; stop only those.
+- **Delete nothing you have not checked.** Before you remove files that are not yours alone (a shared machine's
+  directories, other worktrees, logs, model copies, caches): list the contents, find each result, log and script in the
+  repository (a measurement file, a commit) or in a pinned source it can be rebuilt from, commit what is missing first
+  (aggregates, no private data), then delete and say what you checked. When in doubt, keep it.
 - Test servers on their own port, never on the port of the machine owner's server, and under
   `systemd-run --user --scope -p MemoryMax=<class> -p MemorySwapMax=0`, so a runaway server cannot swap the desktop.
 - Large files (models, builds, traces, benchmark data) under `work/` (ignored) or `/var/tmp`, never `/tmp` where it
