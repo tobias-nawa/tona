@@ -182,3 +182,26 @@ off 182.1 185.2 184.8 179.3 179.0 178.5 187.1 185.0 185.3 187.2 185.5 184.6 (mea
 `tona-check --widths 42 --ref 4` (deterministic, keep 0): top-1 4 of 4, 0 of 20 rows not bit-identical, both settings, same deviation to the CPU
 reference. The bench pass times at width 6 are bimodal on this 49 GB host (fast 24 ms, slow 55 ms from start to start, with or without the split, page cache of the
 host experts) and cannot resolve the gain; the server numbers can.
+
+## Lever 2 (CPU for cheap misses) and plan of lever 3 (same day, later)
+
+**Lever 2, measured, dropped.** With the minimum calibration the auto split already picks the CPU at 4 and 8 misses (keep 4 of 4, 8 of 8) and promotes at 1.
+The remaining step is n = 1, where the CPU call floor (0.2 ms, passive barrier wake, `2026-11-30-cpu-expert-call-floor-4090.md`) decides. With
+`GOMP_SPINCOUNT=100000` (policy unset) the calibration measures `cpu 0.015 + 0.024`, copy 0.10, and the split keeps 1 of 1 on the CPU. Coder MTP
+server, code task, 3 interleaved rounds, SHA `ee8b0efdbb740a89` in all requests: passive 190.1 to 194.5 tok/s (warm), spin 174.0 to 183.0 tok/s: -6 %.
+The model prices the CPU call at 0.04 ms for one expert, the pass pays more (cold host pages of a 58 GB model on 49 GB RAM, the barrier of the call
+waits for the slowest thread beside the launch thread). Not a lever on this host; kept passive. Second arm below separates the cost of spinning from the cost of the choice.
+
+**Lever 3, size and design (plan, before building).** The idea as written (no route sync in layers that cannot miss) does not carry: 22.5 of the 48 layers of a pass
+promote experts, so no layer is known to be miss-free in advance, and a rollback design would redo about every second layer. What the sync costs the GPU is
+the host latency between the route copy and the first expert kernel: the idle gaps of 50 to 200 us (12.9 per pass, 1.5 ms) and part of the gaps below 50 us (1.4 ms).
+The 16 ms of `cudaEventSynchronize` is the host waiting for the GPU, not GPU idle. Real size: 1.5 to 2.5 ms of 31.9 ms (5 to 8 %), not 4 ms.
+
+Design that keeps bit-identity: speculative device hit launch. A device copy of the LRU map (`slot_of[layer][expert]`, 256 ints per layer) is updated by the host with
+every plan. After the route of a layer the GPU itself builds the hit part of the work list (one block, stable compaction in (token, k) order, the same
+order as `plan_layer`) and launches the hit expert kernels with a grid for `nb * n_expert_used` items whose blocks read the count from the device and
+leave early. The host syncs the route as before, plans the misses (promote / CPU / fills), appends the promoted items after the device-built hits, and the
+promoted range and the combine run as in lever 1. Slots read by the early hit kernels are pinned hits, never victims of the promotion of that layer, and the map is stream-ordered before.
+Expected: the hit kernels start without the plan latency; the cost is one tiny kernel per layer and idle blocks. Bit-identical because the work items and their order do not change.
+Build only in the Coder (q4) engine first. Expert kernels change (device count); the dense matvec and DeltaNet kernels (lever 4, W51) are not touched.
+Keep or drop: kept if decode +1 % or more with one SHA over 3 rounds, else drop-record here.
