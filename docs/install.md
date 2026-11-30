@@ -22,8 +22,9 @@ Support tiers: [backends/README.md](backends/README.md#tiers). Platform status: 
 |---|---|---|
 | Linux x86-64, AMD RX 9060 XT (gfx1200) | yes | 1, reference |
 | macOS 15+, Apple silicon | yes | 3, experimental |
-| Linux or Windows, NVIDIA | no | CUDA backend in development |
-| Windows, any GPU | no | no GPU backend |
+| Linux, NVIDIA | no | CUDA backend in development |
+| Windows, NVIDIA | not yet | from a release once Windows builds are published; until then build from source |
+| Windows, other GPUs | no | no GPU backend |
 | CPU only, other GPUs | no | `tona setup` finds no backend (exit code 3) |
 
 Every release program checks the maintainer's signature and the SHA-256 of every file before it installs
@@ -87,8 +88,10 @@ The setup is the same as on Linux ([installer.md](use/installer.md)). The server
 
 ### Windows, NVIDIA and CPU only
 
-No release. `tona.exe` and the engine build natively; there is no GPU backend in a release. The CUDA backend is in
-development ([cuda.md](backends/cuda.md)). Build it yourself: [Windows](#windows). Other hardware: tell your coding
+No release yet: no signed Windows build is published, so there is no one-line install. From a release once Windows
+builds are published; until then build from source ([Windows](#windows)). The CUDA backend is in development
+([cuda.md](backends/cuda.md)); first results of the installer and CLI are listed under [tona-app](#tona-app-browser-chat)
+(`docs/use/windows.md` on the branch `fix/windows-user-path` describes the user path). Other hardware: tell your coding
 agent "optimize Tona for my hardware" ([guide](contribute/optimize-for-your-hardware.md)).
 
 ## Build from source
@@ -284,7 +287,16 @@ packages pass `go test`, and the app against `tona-server --backend cuda` showed
 status, in Edge at 1280 and 400 px. This needs PR #147 (`scripts/go.sh` on Windows); until it is merged `go.sh` stops
 with "unsupported system" on Windows.
 
-Windows installer and `tona` CLI results: pending.
+Windows installer and CLI, run on an NVIDIA RTX PRO 6000 machine from a staged release layout (not a signed release):
+
+| Command | Result |
+|---|---|
+| `tona --version`, `tona setup --print` | works; CUDA backend, GPU line and nearest class shown |
+| `tona setup --yes --model-from <dir>` | installs the Coder |
+| `tona start` | model loaded in 15.4 s |
+| OpenAI and Anthropic chat | HTTP 200 with the key, 401 without |
+| `tona stop`, `restart`, `autostart on` / `off`, `doctor`, `status` | work |
+| `tona uninstall`, the PATH step of the setup | not proven: the uninstall fix was not re-run |
 
 ### Common errors
 
