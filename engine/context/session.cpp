@@ -178,8 +178,12 @@ bool SessionStore::store_summary(uint64_t id, uint64_t key, SectionSummary sm, c
         const bool known = std::any_of(s.sections.begin(), s.sections.end(),
                                        [&](const Section& sec) { return sec.key == key && sec.closed; });
         if (!known) return false;
+        const std::string scope = sm.scope;
         s.summaries[key] = std::move(sm);
-        s.evergreen.apply(edits);
+        // The number of the section: its place among the sections of the session
+        const auto at =
+            std::find_if(s.sections.begin(), s.sections.end(), [&](const Section& x) { return x.key == key; });
+        s.evergreen.apply(edits, scope, (int)(at - s.sections.begin()) + 1);
         s.evergreen.enforce_cap(cap);
         return true;
     }

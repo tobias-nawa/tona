@@ -55,7 +55,9 @@ Entry make_entry(const Snapshot& snap, const std::vector<Message>& msgs, size_t 
         const std::vector<Message> part(msgs.begin() + (ptrdiff_t)sec.first, msgs.begin() + (ptrdiff_t)sec.last);
         body = digest(part), e.digest = true;
     }
-    e.text = "### Section " + std::to_string(s + 1) + "\n" + body + "\n";
+    e.text = "### Section " + std::to_string(s + 1) +
+             (it != snap.summaries.end() && !it->second.scope.empty() ? " (" + it->second.scope + ")" : "") + "\n" +
+             body + "\n";
     e.tokens = count(e.text);
     return e;
 }
