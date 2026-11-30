@@ -5,7 +5,8 @@
 #
 #   run_model_part.sh SERVER_BIN REPLAY_BIN OUT_DIR CACHE_DIR VARIANT CTX CHARS_PER_TOKEN OVERHEAD STRIDE MESSAGES [MESSAGES...]
 #
-# Environment: TONA_MODEL, TONA_DRAFTER (flags), TONA_PROFILE as for `just`; SERVER_CTX (default 32768).
+# Environment: TONA_MODEL, TONA_DRAFTER (flags), TONA_PROFILE as for `just`; SERVER_CTX (default 32768);
+# REPLAY_EXTRA (more flags of the replay rig, e.g. --keep-tail 8000).
 set -euo pipefail
 server=$1 replay=$2 out=$3 cache=$4 variant=$5 ctx=$6 cpt=$7 overhead=$8 stride=$9
 shift 9
@@ -24,10 +25,11 @@ until curl -sf -m 1 "http://127.0.0.1:$port/status" | grep -q '"ready":true'; do
     sleep 1
 done
 echo "load_s $(($(date +%s) - t0))"
+read -r -a extra <<<"${REPLAY_EXTRA:-}"
 for m in "$@"; do
     name=$(basename "$m" .json)
     t1=$(date +%s)
     "$replay" --messages "$m" --out "$out/$name" --variant "$variant" --n-ctx "$ctx" --chars-per-token "$cpt" \
-        --overhead "$overhead" --stride "$stride" --server "127.0.0.1:$port" --summary-cache "$cache"
+        --overhead "$overhead" --stride "$stride" --server "127.0.0.1:$port" --summary-cache "$cache" "${extra[@]}"
     echo "part $name wall_s $(($(date +%s) - t1))"
 done
