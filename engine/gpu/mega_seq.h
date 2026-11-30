@@ -11,6 +11,7 @@
 #include "backend/mtp_track.h"
 #include "backend/slot_patch.h"
 #include "gpu/kv_vmm.h"
+#include "gpu/mega_rope.h"
 #include "gpu/mega_types.h"
 
 namespace tona::gpu {
@@ -25,6 +26,7 @@ struct SeqHost {
     std::vector<int32_t> tokens, batch, snap_tokens;
     int64_t pos = 0, snap_pos = 0, fw_pos = 0, fw_row0 = 0;
     backend::MtpTrack mtp{.nb = 1};
+    RopeState rope;
     uint8_t* snap = nullptr;
     void *ops = nullptr, *mops = nullptr, *mkops = nullptr;  // programs with the addresses of the slot
     size_t vram_bytes = 0, pin_bytes = 0;                    // storage owned by this slot (s > 0)
