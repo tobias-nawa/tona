@@ -1,6 +1,7 @@
 // The chat in the middle: messages, the streaming answer, the compose box. Text is set with textContent only, so model
 // output can never become markup.
 import { send } from "./api.js";
+import { answerNodes } from "./chat-marks.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -22,12 +23,16 @@ function thinkingBlock(text) {
 }
 
 // messageNode builds one message; the answer node keeps references to update it while it streams.
-function messageNode(m) {
+function messageNode(m, marks) {
   const li = el("li", `msg ${m.role}`);
-  const parts = { li, thinking: null, text: el("span", "", m.content || "") };
+  const parts = { li, thinking: null, text: el("span") };
+  setText(parts.text, m, marks);
   if (m.reasoning) {
     parts.thinking = thinkingBlock(m.reasoning);
     li.append(parts.thinking);
+  }
+  for (const r of m.ran || []) {
+    li.append(ranLine(r.text, r.failed));
   }
   li.append(parts.text);
   if (m.stopped) {
@@ -36,9 +41,26 @@ function messageNode(m) {
   return parts;
 }
 
+// setText puts the text of a message in its span; in an answer, time marks become buttons that jump on the canvas.
+function setText(span, m, marks) {
+  if (m.role === "assistant" && marks && marks.can()) {
+    span.replaceChildren(...answerNodes(m.content || "", marks.jump));
+  } else {
+    span.textContent = m.content || "";
+  }
+}
+
+// ranLine is the quiet line for something the chat did: the first word in colour, as in the design draft.
+export function ranLine(summary, failed) {
+  const line = el("div", failed ? "ran-line failed" : "ran-line");
+  const [verb, ...rest] = summary.split(" ");
+  line.append(el("b", "", verb), ` ${rest.join(" ")}`);
+  return line;
+}
+
 export class ChatView {
   constructor(callbacks) {
-    this.cb = callbacks; // ensureChat(): Promise<id>, updated(meta), reload(id), engineDown()
+    this.cb = callbacks; // ensureChat(): Promise<id>, updated(meta), reload(id), engineDown(), canvas {can(), jump(), changed()}
     this.list = $("messages");
     this.input = $("input");
     this.controller = null;
@@ -68,7 +90,7 @@ export class ChatView {
     $("rename").disabled = !chat;
     $("delete").disabled = !chat;
     $("more").disabled = !chat;
-    const nodes = (chat?.messages || []).map((m) => messageNode(m).li);
+    const nodes = (chat?.messages || []).map((m) => messageNode(m, this.cb.canvas).li);
     if (nodes.length === 0) {
       nodes.push(el("li", "welcome", "Ask anything. Chats stay on this PC."));
     }
@@ -121,7 +143,7 @@ export class ChatView {
   }
 
   async stream(id, content) {
-    const answer = messageNode({ role: "assistant", content: "" });
+    const answer = messageNode({ role: "assistant", content: "" }, this.cb.canvas);
     answer.li.setAttribute("aria-busy", "true");
     this.list.append(answer.li);
     this.scroll();
@@ -149,6 +171,11 @@ export class ChatView {
       this.cb.updated(data);
     } else if (name === "delta") {
       this.delta(state, data);
+    } else if (name === "tool") {
+      state.answer.li.insertBefore(ranLine(data.summary, data.failed), state.answer.text);
+      if (data.changed) {
+        this.cb.canvas.changed();
+      }
     } else if (name === "error") {
       this.notice(data.message);
     }
@@ -165,7 +192,7 @@ export class ChatView {
     }
     if (data.text) {
       state.text += data.text;
-      state.answer.text.textContent = state.text;
+      setText(state.answer.text, { role: "assistant", content: state.text }, this.cb.canvas);
     }
     this.scroll();
   }

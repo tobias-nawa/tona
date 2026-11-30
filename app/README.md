@@ -19,7 +19,7 @@ Not part of a release yet.
 | Answers | streamed from the engine's `/v1/chat/completions`, thinking shown folded, Stop keeps the part written |
 | Notes | page tree, links, backlinks, versions, undo; works without the engine ([Notes](#notes)) |
 | Sources | upload (button or drop), list with search and filters, detail, delete as purge, forget after 90 days; works without the engine ([Sources](#sources)) |
-| Canvas | shown as coming |
+| Canvas | blocks per chat (text, table, image, audio, transcript, key points), versions, chat functions ([Canvas](#canvas)) |
 | Engine | Start in the chat banner, Start and Stop in Settings; progress while the model loads; the output and the log tail when a start fails ([Engine control](#engine-control)) |
 | Settings | engine address and state, forgetting of sources, sign out |
 
@@ -66,6 +66,21 @@ Uploaded files are kept in `<data-dir>/sources/<id>/`: `original`, `text.md` (wh
 | Delete | a purge: the folder with original, text version and metadata is removed, then the search index is told (`sources.Index`, the hook of #48) |
 | Forgetting | Settings: forget after 90 days without use, off by default; Keep forever is exempt; a week before, sources show under "Forgotten soon"; checked at start and every hour. A use is opening the original or the text, or a chat or note recording one (`RecordUse`) |
 
+## Canvas
+
+Each chat has a canvas in the right column (a sheet on a phone): blocks the user or the model added. One JSON file per chat in `<data-dir>/canvas/`.
+
+| Part | Rule |
+|---|---|
+| Blocks | text (Markdown), table (up to 12 columns, 200 rows), image and audio (a file from Sources, with a player), transcript (lines with time marks, optionally tied to audio), key points (optionally with a time); 100 blocks per chat |
+| Who | every block shows "added by you" or "added by tona"; versions record who changed it |
+| Change | edit (a dialog with one line per row, point or utterance), move up or down, delete; every change is a version (50 per block, History restores one as a new version); a deleted block comes back from "Deleted blocks" |
+| Chat functions | list the canvas, add each block type, edit, delete, list sources, read a source's text; the loop and limits are those of the notes chat (10 steps, 30 calls, 16 KiB per result); the chat id is fixed by the app, no function takes a path; the answer is stored with one line per call |
+| Time marks | in an answer, `12:31` becomes a button that moves the audio to that second and shows the transcript line (only when the canvas has audio or a transcript) |
+| Media | `/media/<source id>` serves only png, jpeg, gif, webp and common audio types, with the type from the file name, `nosniff`, a sandbox CSP and ranges for seeking; SVG and everything else is refused; needs the session cookie and the same-origin Fetch Metadata check, because `<img>` and `<audio>` cannot send the API header |
+
+Not built: page references of documents (no paged sources yet), audio the chat makes itself, moving a block by drag.
+
 ## Engine control
 
 tona-app runs the `tona` program of the installation with one fixed argument, `start` or `stop`. `tona start` knows how the engine is installed (user service of a release, recipe of a checkout), so the app does not.
@@ -109,6 +124,7 @@ tona-app runs the `tona` program of the installation with one fixed argument, `s
 | Model functions | arguments are checked in tona-app and every path goes through the same name and path checks as the notes routes; page text reaches the model only as function results, and the instruction calls it data; no function reaches the network or runs a command; big deletes ask the user |
 | Engine control | the browser sends no command, argument, path or environment: the routes take `{}` or `{"confirm":true}` and unknown fields are refused; the program is fixed at start; the same Host, Origin, Fetch Metadata, header and session checks as every route |
 | Uploads | the file is the raw body (`application/octet-stream`, no form), size capped; names and ids never become paths; the original is sent as an attachment with a neutral type, so no uploaded file runs as a page |
+| Canvas functions | arguments are checked in tona-app and again by the canvas store; image and audio blocks accept only an id of a source that is such a file; text read from sources and blocks reaches the model only as function results, and the instruction calls it data; the browser cannot set who made a block (the server does) |
 | Engine key | read from its file, sent only to the engine, never to the browser; never through a proxy |
 
 ## Code

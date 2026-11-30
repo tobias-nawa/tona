@@ -154,3 +154,20 @@ export function saveBlob(blob, name) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
+
+// The canvas of a chat. Ids are made by the app (hex) and travel in the URL path.
+const cv = (chat, block = "") => `/api/chats/${sid(chat)}/canvas${block ? `/${sid(block)}` : ""}`;
+
+export const canvasApi = {
+  list: (chat) => json("GET", cv(chat)),
+  add: (chat, body) => json("POST", cv(chat), body),
+  edit: (chat, block, body) => json("PUT", cv(chat, block), body),
+  remove: (chat, block) => json("DELETE", cv(chat, block)),
+  move: (chat, block, to) => json("POST", `${cv(chat, block)}/move`, { to }),
+  undelete: (chat, block) => json("POST", `${cv(chat, block)}/undelete`, {}),
+  versions: (chat, block) => json("GET", `${cv(chat, block)}/versions`),
+  restore: (chat, block, version) => json("POST", `${cv(chat, block)}/restore`, { version }),
+};
+
+// mediaUrl is where the page's image and audio tags read a source: a path with the id, no file name.
+export const mediaUrl = (source) => `/media/${sid(source)}`;

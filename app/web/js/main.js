@@ -1,6 +1,7 @@
 // Start: sign in with the token from the link, then wire the panels, the chat and the dialogs.
 import { api } from "./api.js";
 import { ChatView } from "./chat.js";
+import { Canvas } from "./canvas.js";
 import { ChatList } from "./list.js";
 import { EngineControl } from "./engine.js";
 import { Notes } from "./notes.js";
@@ -11,6 +12,7 @@ const $ = (id) => document.getElementById(id);
 let current = null; // id of the open chat, or null for a new one
 const list = new ChatList(open);
 const notes = new Notes(screen);
+const canvas = new Canvas();
 const sources = new Sources(screen);
 const engine = new EngineControl(() => {
   if (view.noticeKind === "engine") {
@@ -19,9 +21,11 @@ const engine = new EngineControl(() => {
 });
 const view = new ChatView({
   ensureChat,
+  canvas: { can: () => canvas.canJump(), jump: (t) => canvas.jump(t), changed: () => canvas.reload() },
   updated: (meta) => {
     list.upsert(meta);
     $("chat-title").textContent = meta.title;
+    canvas.setTitle(meta.title);
   },
   reload: (id) => (id === current ? open(id) : null),
   engineDown: () => checkEngine(),
@@ -56,6 +60,7 @@ async function ensureChat() {
   list.upsert(chat);
   list.select(chat.id);
   view.show(chat);
+  await canvas.open(chat.id, chat.title);
   return chat.id;
 }
 
@@ -69,6 +74,7 @@ async function open(id) {
     const chat = await api.chat(id);
     current = id;
     list.select(id);
+    await canvas.open(id, chat.title);
     view.show(chat);
     screen("chat");
   } catch (err) {
@@ -79,6 +85,7 @@ async function open(id) {
 function newChat() {
   current = null;
   list.select(null);
+  canvas.open(null, "");
   view.show(null);
   view.notice("");
   screen("chat");
