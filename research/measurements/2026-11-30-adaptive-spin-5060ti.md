@@ -54,3 +54,29 @@ parked team of 26 threads on the 4090 host wakes in about 250 us, so there the p
 213.6, adaptive 204.8). The next commit makes the calm and loaded limits follow the lowest wake-up latency seen (calm up to twice that plus 50 us, load above
 six times it) and adds `TeamPool::force_mode(Spin|Passive|Adaptive)` and `spinning()` for the calibration of the share model. This host did open the pool
 (Ornith adaptive 178.1 against spin 180.7), the 64 threads of the EPYC wake faster than the limit; the runs of the new controller follow.
+
+## Results of the server stages (staged runs, one question each)
+
+Host: EPYC 7742 (64 cores, 128 threads), RTX 5060 Ti. Code workload, det=0, MTP, tok/s median (min-max), one token SHA per model in every stage.
+Builds: `cd72d445` (first controller), `1b07f895` (calm limits follow the lowest wake latency, barrier spin gated by calm, faster climb),
+W60's `b8cf5d5e` (prefetch rule) and `9f4355f1` (run-time CPU price). Raw logs under `work/results/` of the VM runs, not in the repository.
+
+| Stage | Question | Result |
+|---|---|---|
+| Block 1 (`cd72d445`, 3 rounds) | adaptive against passive and spin without load | Ornith P 160.7, S 180.7, A 178.1; Coder P 86.1, S 86.2, A 86.0 (one outlier 63.3). The Ornith gain contained the prefetch: with a spinning CPU the prefetch rule pauses it |
+| Block 2 (`cd72d445`, 2 rounds) | adaptive under load | Ornith 68 busy: P 70.1, S 62.1, A 70.7; 128 busy: P 21.2, S 13.2, A 20.6; Coder 128 busy: P 13.2, S 11.0, A 12.6 |
+| S1, S1b, S1c, S1d | does the prefetch pay on this card | Ornith: PREFETCH=0 172.2, 1 162.1, 2 161.0, 4 158.9; lookahead alone without copies 164.3 (the lookahead sat before the route event). Coder: 0 79.1, 1 81.8, 3 86.0 |
+| S2 (`1b07f895`, PREFETCH=0 in all arms) | pool against passive and spin without load | Ornith P 173.0, S 180.8, A 178.6; first request after start P 145.1, S 149.7, A 143.6 |
+| S3 (`b8cf5d5e`) | W60's device rule | Ornith 0: 170.1, rule on 169.8, rule off 157.2; Coder 0: 78.7, rule on 86.0 |
+| S4 (`1b07f895`, 128 busy from the start) | parks under full load | Ornith P 19.2, A 22.2 |
+| S5, S5a | load starting mid-run | A 7 tok/s under load against P 20; cause below |
+| S5c | confirm the cause | A with `TONA_CUDA_CPU_KEEP=0`: 23 to 25 tok/s under load |
+| S6 (`9f4355f1`) | W60's run-time price | 20 tok/s from the first request after the load starts, 171 to 173 from the first full request after it ends |
+
+Cause of S5: the share model prices the CPU once at start. Calibrated on an idle host with a spinning pool it saw 0.096 + 0.022 ms per expert and sent every
+miss to the CPU; under 128 busy loops one CPU expert costs about 10 ms, so the decode fell to 7 tok/s. Calibrated under load (S4) it measured 10.98 + 1.254 ms
+per expert and promoted everything over PCIe (23 tok/s). A fix in the pool cannot help: the pool parks correctly (S4). The spin loop also did not count a
+thread that was pre-empted while spinning and woke to a changed flag; the clock is now read on that exit too.
+
+Conclusion: the adaptive pool equals passive under load and the spin without load within about 1 %; the price of the CPU has to follow the load at run time
+(W60's tracking does).

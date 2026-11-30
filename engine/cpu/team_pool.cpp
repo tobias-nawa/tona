@@ -52,13 +52,17 @@ bool wait_change(WaitFlag& f, uint32_t old, uint32_t spin_us, TeamShared& shared
         uint64_t last = now_ns();
         const uint64_t end = last + static_cast<uint64_t>(budget) * 1000;
         for (;;) {
-            for (int i = 0; i < kPauses; ++i) {
-                if (f.v.load(std::memory_order_acquire) != old) return false;
-                cpu_relax();
+            bool changed = false;
+            for (int i = 0; i < kPauses && !changed; ++i) {
+                changed = f.v.load(std::memory_order_acquire) != old;
+                if (!changed) cpu_relax();
             }
+            // The clock is read before returning too: a thread that lost its core while it spun and wakes up to a
+            // changed flag would otherwise never show the gap
             const uint64_t t = now_ns();
             if (t - last > kGapNs) shared.preempted.fetch_add(1, std::memory_order_relaxed);
             last = t;
+            if (changed) return false;
             if (t >= end) break;
         }
     }
