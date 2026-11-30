@@ -53,3 +53,18 @@ Cause, read from the compacted context of that point (counts only, no session te
 Changes, one per cause: the summary prompt defines a decision as a value or choice in force and not the work done; the digest prompt limits Intent to 40 words and gives Decisions the most room; the scope prefix in the entry text is stripped. Then s1/4000 again (same stage, about 13 min, cache misses for the new prompts), same judge.
 
 Stop rule for the next read: the engine arm at or above the harness on keep and superseded at s1/4000 beyond the spread of one judge's disagreement (about 0.1): continue the curve to 8K and 16K; below: read the next cause before any change.
+
+## Next arms (plan, written before the build): graph ledger and compact-time overview
+
+Question: can the structure carry what is outdated (superseded 0/6 at s1/4000 in the first read), and does an overview written at compact time with the full context in view close the keep gap to the harness (7/13)?
+
+Arms on s1/4000, each its own arm, same blind review file, two blind judges (sonnet, shuffled letters):
+
+| Arm | What |
+|---|---|
+| engine | the rebuilt design as it stands (flat ledger with status and link, incremental digest) |
+| engine+graph | the engine ledger moved onto the `lookback-ledger-graph/1` format: scope tree, `superseded_by`, `moved_to` and conflict edges, history; the context prints only the current entries per scope, with "replaces E3" where it matters |
+| engine+graph+overview | plus an overview of about 600 tokens (task, state, next step, open problems) written when the compact request comes, with the full context in view, placed before the ledger |
+| harness | the simulated harness compaction |
+
+Stage rules: B5a engine+graph on s1/4000 (build, unit tests against the committed demo documents, one run of about 13 min); read with two judges; B5b the overview arm; B5c 8K and 16K only for the arm that is at least level with the harness on keep and superseded (within one judge disagreement, about 0.1). A graph that does not move superseded by more than the spread is dropped with a drop record (cause measured, one improved variant, a fresh search for a cheaper route). Cost with every arm: idle model seconds, tokens of the context, lines of code.
