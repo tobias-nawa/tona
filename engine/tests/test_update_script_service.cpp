@@ -135,7 +135,7 @@ struct Service {
     // A version whose server is the fake (installed by hand, as the updater would)
     void add_fake_version(const std::string& v) const {
         fs::create_directories(layout.version(v) / "bin");
-        fs::copy_file(g_fake_server, layout.version(v) / "bin/tona-server");
+        fs::copy_file(g_fake_server, layout.version(v) / up::server_path_for(up::kPlatform));
         const fs::path program = layout.version(v) / "bin/tona";
 #ifdef _WIN32
         fs::copy_file(g_fake_server, program);

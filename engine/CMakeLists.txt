@@ -645,6 +645,15 @@ if(NOT APPLE AND NOT WIN32 AND NOT TARGET tona-server)
     target_link_libraries(tona-check PRIVATE tona_cpu tona_backend tona_backend_cpu)
 endif()
 
+# The cpu backend against the CPU reference on the three mini models (tools/cpu_backend_check.py): the test of the
+# backend, which `tona-check --backend cpu` runs through every pass shape. Built from the committed headers, no model needed.
+if(TARGET tona-check)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME cpu_backend COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/../tools/cpu_backend_check.py
+        --build $<TARGET_FILE_DIR:tona-check> --models ${CMAKE_BINARY_DIR}/mini-models)
+    set_tests_properties(cpu_backend PROPERTIES LABELS unit TIMEOUT 900)
+endif()
+
 # The commit a build was made from, next to the binary (scripts/ab_plan.py reads tona-server.commit)
 if(TARGET tona-server)
     add_custom_command(TARGET tona-server POST_BUILD
