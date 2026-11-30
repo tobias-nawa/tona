@@ -106,7 +106,7 @@ jobs:
     # The updater and the HTTPS client use only the EVP, PEM, BIO and X509 interfaces of OpenSSL; distributions and
     # Homebrew move to the 4.x series, so the host engine is built and tested against it too (OpenSSL 4.1.0 from the
     # pinned release tarball, scripts/ci-openssl4.sh; no openssl-devel in this job, so the system library cannot be
-    # picked up by mistake). Not required yet.
+    # picked up by mistake).
     needs: changes
     if: needs.changes.outputs.cpp == 'true' || needs.changes.outputs.ci == 'true'
     name: engine-openssl4
@@ -493,7 +493,7 @@ jobs:
     # The one check the ruleset requires for this workflow: skipped jobs count as fine, failed or cancelled ones do not.
     name: tests-ok
     if: always()
-    needs: [changes, engine-cpu-tests, engine-sanitizers, clang-tidy, hardening, mini-tokens, ubuntu-no-gpu, coverage, engine-macos, engine-windows]
+    needs: [changes, engine-cpu-tests, engine-sanitizers, engine-openssl4, clang-tidy, hardening, mini-tokens, ubuntu-no-gpu, coverage, engine-macos, engine-windows]
     runs-on: ubuntu-24.04
     permissions: {}
     steps:

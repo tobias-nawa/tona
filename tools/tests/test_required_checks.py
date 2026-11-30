@@ -54,6 +54,7 @@ def test_job_name_parser():
         "changes",
         "engine-cpu-tests",
         "engine-sanitizers",
+        "engine-openssl4",
         "clang-tidy",
         "hardening",
         "mini-tokens",

@@ -31,7 +31,7 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 include(${CMAKE_CURRENT_SOURCE_DIR}/../engine/update/sources.cmake)
 add_library(tona_update STATIC ${TONA_UPDATE_SOURCES})
 target_include_directories(tona_update PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../engine)
-target_compile_definitions(tona_update PUBLIC CPPHTTPLIB_OPENSSL_SUPPORT)
+target_compile_definitions(tona_update PUBLIC CPPHTTPLIB_OPENSSL_SUPPORT OPENSSL_SUPPRESS_DEPRECATED)  # see engine/CMakeLists.txt
 if(WIN32)
     target_link_libraries(tona_update PUBLIC OpenSSL::SSL OpenSSL::Crypto ws2_32)
 else()

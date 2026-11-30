@@ -709,6 +709,9 @@ include(update/sources.cmake)  # the source list is shared with the installer pr
 add_library(tona_update ${TONA_UPDATE_SOURCES})
 target_include_directories(tona_update PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(tona_update PUBLIC CPPHTTPLIB_OPENSSL_SUPPORT)
+# The vendored httplib.h calls X509_check_host, X509_check_ip_asc and ASN1_STRING_length, which OpenSSL 4.1 marks
+# deprecated (still present, and -Werror stops the build); a warning in a header we do not edit is not ours to fix.
+target_compile_definitions(tona_update PUBLIC OPENSSL_SUPPRESS_DEPRECATED)
 target_link_libraries(tona_update PUBLIC OpenSSL::SSL OpenSSL::Crypto ${TONA_THREAD_LIB} ${TONA_NET_LIB})
 if(APPLE)
     # httplib takes the trusted roots from the macOS keychain (as from the system CA store on Linux)
