@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/tobias-nawa/tona/app/internal/agent"
 	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/notes"
@@ -132,6 +133,11 @@ func run(o options) error {
 	if err != nil {
 		return fmt.Errorf("port %s is busy: another tona-app runs there, or start with --port (%w)", o.port, err)
 	}
+	hist, err := agent.OpenHistory(filepath.Join(o.dataDir, "notes-chat.json"))
+	if err != nil {
+		return err
+	}
+	runner := &agent.Runner{Engine: eng, Notes: pages, History: hist, Confirms: &agent.Confirms{}}
 	ctl, err := openControl(o, eng.URL())
 	if err != nil {
 		return err
@@ -140,7 +146,7 @@ func run(o options) error {
 		defer ctl.Close()
 	}
 	srv := server.NewHTTPServer(server.New(server.Config{Port: o.port, Token: token, Engine: eng, Chats: store, Notes: pages,
-		Control: ctl, Web: ui}))
+		Control: ctl, Agent: runner, Web: ui}))
 	announce(o, token)
 	return serve(srv, ln)
 }
