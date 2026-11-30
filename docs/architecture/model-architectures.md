@@ -9,10 +9,11 @@ The plan and its tickets are in the git history of this page.
 | Registry with `ArchSupport{arch, types, tier}`, refusal at load naming the first tensor without a kernel, `tona-server --list-backends` | built (`engine/backend/registry.h`, `builtin.h`) |
 | Server: `ChatFamily`, `ChatFormat`, pixtral pre-tokenizer, `fingerprint` | built (`engine/server/chat_qwen3_*.cpp`, `chat_nemotron_*.cpp`, `engine/model/pretok_pixtral.cpp`) |
 | HIP builder split, one kernel translation unit per architecture | built: `engine/gpu/arch/{qwen4exp,qwen35moe,nemotron_h}/` |
-| CPU reference per architecture | built: `engine/cpu/ref_{qwen4exp,qwen35moe,nemotron_h}.cpp` |
+| CPU reference per architecture | built: `engine/cpu/ref_{qwen4exp,qwen35moe,nemotron_h,inkling2_loop}.cpp` |
 | Isolation gate | built: `tools/gates/arch_isolation.py` |
 | Ornith, Bolt (NVFP4, IQ2_XXS, Mamba-2 with replay commit, latent MoE, tokenizer, chat) | built, tier Maintained, catalogued as tested (`toolchain/models.toml`) |
 | Bolt DFlash drafter with LiLiCorr | **not built**; Bolt drafts from the history only |
+| Inkling-2-Mini (`inkling2_loop`, IQ3_S file) | built as `gpu::inkling::Forward` (`engine/gpu/inkling/`): one kernel per step on the reference GPU, no megakernel, tier Experimental; checked against `ref::Inkling2Oracle`; chat, history drafts and prefill in chunks work, no drafter, no stash (a prompt that does not continue the conversation is computed again) |
 | Metal | tier Experimental, Coder only |
 | Rates and quality | [BENCHMARKS.md](../../BENCHMARKS.md) (rows of 2026-11-19 and 2026-11-20); promotion not decided here |
 

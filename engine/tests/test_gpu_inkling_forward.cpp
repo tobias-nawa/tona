@@ -4,13 +4,19 @@
 // Usage: test_gpu_inkling_forward MODEL.gguf [TOKENS=24] [CHUNK=0] [VERIFY=0] (the prompt repeats beyond its length;
 // CHUNK > 0: the tokens go through prefill in chunks of CHUNK, compared at the end of each chunk, the last token
 // through step; VERIFY > 0: passes of VERIFY tokens with all logits compared, every second pass takes half of its
-// tokens back) Bounds: per named tensor the max abs difference at most 1e-2 times the largest magnitude of the oracle's
-// tensor, over all visits and tokens up to the first token with a different expert (F32 on both sides, the GPU sums in
-// another order and reads the IQ1_S, IQ2_XXS, IQ2_XS experts through F16 activations). Logits over all tokens: top-1
-// equal at 95 % of the positions or more and mean KL(oracle || GPU) at most 5e-3. The first version of the bound
-// compared the tensors at every token; the 1100-token run showed that after a router near-tie flips the two paths hold
-// different states (0 of 1152 visits differ up to 24 tokens, the first flip comes after about 100), so the tensor bound
-// stops there.
+// tokens back).
+// Bounds: per named tensor the max abs difference at most 1e-2 times the largest magnitude of the oracle's tensor, over
+// all visits and tokens up to the first token with a different expert (F32 on both sides, the GPU sums in another order
+// and reads the IQ1_S, IQ2_XXS, IQ2_XS experts through F16 activations). Logits over all tokens: top-1 equal at 95 % of
+// the positions or more and mean KL(oracle || GPU) at most 5e-3.
+// Why the tensor bound stops at the first different expert: the first version compared the tensors at every token. The
+// 1100-token decode run (the prompt repeated, window and global cache past 1024) showed that this cannot hold. Up to
+// token 99 the logits agree (KL 0.00000; 24 tokens: no different expert at 1152 visits), from token 100 on the KL is
+// nonzero and experts differ. Unchecked: the cause is probably router near-ties that flip (scores within float noise),
+// after which the two paths hold different states (check: the score gap of the flipped expert at the first flip,
+// not printed yet): the tensors of 18158 of 52800 visits differ by
+// up to 2.4 times their magnitude, while top-1 stays equal at 1100 of 1100 positions with a mean KL of 7e-5 (largest
+// 0.004). The logits decide from the first flip on.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>

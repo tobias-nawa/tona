@@ -591,7 +591,17 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
         target_include_directories(test_gpu_inkling_forward PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_link_libraries(test_gpu_inkling_forward PRIVATE tona_gpu tona_cpu tona_model)
         add_test(NAME gpu_inkling_forward COMMAND test_gpu_inkling_forward ${TONA_INKLING_MODEL})
-        set_tests_properties(gpu_inkling_forward PROPERTIES LABELS "gpu;model")
+        # The prompt in chunks of 16 (and 128), and passes of 5 tokens with rollback
+        add_test(NAME gpu_inkling_forward_chunk COMMAND test_gpu_inkling_forward ${TONA_INKLING_MODEL} 33 16)
+        add_test(NAME gpu_inkling_forward_verify COMMAND test_gpu_inkling_forward ${TONA_INKLING_MODEL} 60 0 5)
+        set_tests_properties(gpu_inkling_forward gpu_inkling_forward_chunk gpu_inkling_forward_verify
+                             PROPERTIES LABELS "gpu;model")
+        # Chat through tona-server on a free port
+        if(TONA_SYS_PYTHON)
+            add_test(NAME gpu_inkling_api COMMAND ${TONA_SYS_PYTHON} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/api_inkling.py
+                     $<TARGET_FILE:tona-server> ${TONA_INKLING_MODEL})
+            set_tests_properties(gpu_inkling_api PROPERTIES LABELS "gpu;model" TIMEOUT 900)
+        endif()
     endif()
     # The Mamba-2 steps (mega_op_mamba.h, prefill_mamba.hip) against the oracle's state-space step, the replay commit
     add_executable(test_gpu_mamba tests/test_gpu_mamba.hip)
