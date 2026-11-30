@@ -128,3 +128,102 @@ def test_the_port_of_the_service_is_refused(monkeypatch, port):
     monkeypatch.setattr(sys, "argv", ["r8_pressure.py", "--build", "x", "--pressure-files", "y", "--port", str(port)])
     with pytest.raises(SystemExit):
         r8_pressure.parse_args()
+
+
+class FakeServer:
+    """Replaces the server layer of ab_server: records starts and stops, answers requests without a GPU."""
+
+    def __init__(self, monkeypatch, tmp_path, fail_on=()):
+        self.events, self.fail_on, self.calls = [], set(fail_on), 0
+        self.env_seen = []
+        monkeypatch.setattr(r8_pressure.S, "check_port", lambda port: None)
+        monkeypatch.setattr(r8_pressure.S, "start_server", self.start_server)
+        monkeypatch.setattr(r8_pressure.S, "wait_ready", lambda proc, port, timeout: None)
+        monkeypatch.setattr(r8_pressure.S, "stop_server", lambda proc: self.events.append("stop"))
+        monkeypatch.setattr(r8_pressure.S, "prompt_for", lambda url, corpus, target: "prompt")
+        monkeypatch.setattr(r8_pressure, "measured", self.measured)
+        monkeypatch.setattr(r8_pressure, "drop_cache", lambda files: None)
+
+    def start_server(self, cfg, arm, log_path):
+        self.events.append("start")
+        log_path.write_text("evicted_ms counter: off (TONA_EVICT_CREDIT=0), x\n")
+        self.env_seen.append(cfg.base_env.get("TONA_PRIORITY", ""))
+        return object()
+
+    def measured(self, *args):
+        self.calls += 1
+        if self.calls in self.fail_on:
+            raise RuntimeError("pass failed")
+        return row(expert_hits=90, expert_misses=10)
+
+
+def argv_for(tmp_path, *extra):
+    big = tmp_path / "big.gguf"
+    big.write_text("x")
+    corpus = tmp_path / "corpus.txt"
+    corpus.write_text("code")
+    return [
+        "r8_pressure.py",
+        "--build", "x",
+        "--pressure-files", str(big),
+        "--corpus", str(corpus),
+        "--out", str(tmp_path / "out"),
+        *extra,
+    ]  # fmt: skip
+
+
+def run_main(monkeypatch, tmp_path, *extra):
+    monkeypatch.setattr(sys, "argv", argv_for(tmp_path, *extra))
+    return r8_pressure.main()
+
+
+def test_a_series_with_policies_starts_one_server_per_pair(monkeypatch, tmp_path, capsys):
+    fake = FakeServer(monkeypatch, tmp_path)
+    assert run_main(monkeypatch, tmp_path, "--pairs", "4", "--policies", "work,balanced") == 0
+    assert fake.env_seen == ["work", "balanced", "balanced", "work"]
+    assert fake.events.count("stop") == 4
+    out = capsys.readouterr().out
+    assert "policy work" in out and "policy balanced" in out
+    assert "expert cache in the pressured requests: 40 misses, 360 hits (10.0 % misses)" in out
+
+
+def test_a_series_without_policies_keeps_one_server(monkeypatch, tmp_path):
+    fake = FakeServer(monkeypatch, tmp_path)
+    assert run_main(monkeypatch, tmp_path, "--pairs", "2") == 0
+    assert fake.events == ["start", "stop"]
+
+
+def test_a_failed_pass_is_recorded_and_the_server_restarted(monkeypatch, tmp_path):
+    fake = FakeServer(monkeypatch, tmp_path, fail_on=(1,))
+    assert run_main(monkeypatch, tmp_path, "--pairs", "2") == 1
+    rows = [json.loads(line) for line in (tmp_path / "out" / "r8.jsonl").read_text().splitlines()]
+    assert [r.get("error") for r in rows[:2]] == ["pass failed", None]
+    assert fake.events == ["start", "stop", "start", "stop"]
+
+
+def test_a_sequential_series_warns_before_and_after(monkeypatch, tmp_path, capsys):
+    FakeServer(monkeypatch, tmp_path)
+    run_main(monkeypatch, tmp_path, "--pairs", "2", "--policies", "work,balanced", "--sequential")
+    assert capsys.readouterr().out.count("WARNING: the policies ran one after the other") == 2
+
+
+def test_the_arguments_are_checked(monkeypatch, tmp_path):
+    for extra in (["--policies", "work,balanced", "--priority-pattern", "work"], ["--port", "8662"]):
+        monkeypatch.setattr(sys, "argv", argv_for(tmp_path, *extra))
+        with pytest.raises(SystemExit):
+            r8_pressure.parse_args()
+
+
+def test_measured_records_the_expert_counts_and_both_evicted_times(monkeypatch, tmp_path):
+    own = tmp_path / "own"
+    own.write_text("5")
+    totals = iter([{"expert_hits": 10, "expert_misses": 1}, {"expert_hits": 40, "expert_misses": 6}])
+    monkeypatch.setattr(r8_pressure.S, "status_totals", lambda url: next(totals))
+    monkeypatch.setattr(r8_pressure, "request", lambda url, prompt: {"decode": 60.0})
+    monkeypatch.setattr(r8_pressure, "evicted_ms", lambda: 7)
+    monkeypatch.setattr(r8_pressure, "psi_memory", dict)
+    monkeypatch.setattr(r8_pressure, "vmstat", dict)
+    monkeypatch.setattr(r8_pressure.time, "sleep", lambda s: None)
+    rec = r8_pressure.measured("http://x", "p", [], False, 10, str(own))
+    assert (rec["expert_hits"], rec["expert_misses"], rec["decode"], rec["pressured"]) == (30, 5, 60.0, False)
+    assert rec["evicted_ms"] == 0 and rec["own_evicted_ms"] == 0
