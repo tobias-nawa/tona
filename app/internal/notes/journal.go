@@ -78,6 +78,7 @@ func (s *Store) add(e Entry) error {
 }
 
 func (s *Store) saveJournal() error {
+	s.gen.Add(1)
 	data, err := json.Marshal(s.journal)
 	if err != nil {
 		return err

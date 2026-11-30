@@ -443,3 +443,16 @@ func TestPromptNamesThePage(t *testing.T) {
 		t.Error("prompt")
 	}
 }
+
+func TestSearchNotesUsesTheFinder(t *testing.T) {
+	g := newRig(t, callStream([2]string{"search_notes", `{"query":"lantern"}`}), textStream("ok"))
+	var asked string
+	g.r.Find = func(q string, limit int) ([]notes.Hit, error) {
+		asked = q
+		return []notes.Hit{{Path: "From/Index", Snippet: "a lantern festival"}}, nil
+	}
+	g.run(t, "", "find")
+	if asked != "lantern" || !strings.Contains(g.fake.bodies[1], "From/Index: a lantern festival") {
+		t.Errorf("finder not used: asked %q", asked)
+	}
+}
