@@ -15,6 +15,7 @@
 #include "backend/cuda/device.h"
 #include "backend/cuda/plan.h"
 #include "backend/cuda/share_model.h"
+#include "backend/env.h"
 
 namespace tona::cuda {
 
@@ -74,12 +75,13 @@ ShareModel measure_share(CopyOne&& copy_one, CpuRun&& cpu_run, cudaStream_t st) 
         // TONA_CUDA_CAL=median: the previous rule (median of five), for A/B runs
         const char* rule = std::getenv("TONA_CUDA_CAL");
         const bool median = rule != nullptr && std::string(rule) == "median";
+        const double gap_us = static_cast<double>(env::integer("TONA_CUDA_CAL_GAP_US", 300));
         const auto cpu_ms = [&](int n, int nb) {
             // A gap like the one between two layers of a pass (several hundred us of GPU work), so a passive team has
-            // parked when the call starts
+            // parked when the call starts (TONA_CUDA_CAL_GAP_US, 0: back to back, a team that has not parked)
             const auto one = [&] {
                 const auto t0 = Clock::now();
-                while (std::chrono::duration<double, std::micro>(Clock::now() - t0).count() < 300.0) {
+                while (std::chrono::duration<double, std::micro>(Clock::now() - t0).count() < gap_us) {
                 }
                 return timed([&] { cpu_run(n, nb); });
             };
