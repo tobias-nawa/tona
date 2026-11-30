@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the pinned Go toolchain of tona-app: `scripts/go.sh ARGS` is `go ARGS`, `scripts/go.sh gofmt ARGS` is gofmt.
 # The archive comes from go.dev/dl, is checked against its SHA-256 in toolchain/go.toml and unpacked into
-# work/go/<version>/ once. A distribution's Go is never used: its version and its settings (Fedora sets
+# work/go/<version>/ once. On Windows it runs in Git Bash (Git for Windows). A distribution's Go is never used: its version and its settings (Fedora sets
 # GOTOOLCHAIN=local) differ per machine.
 set -euo pipefail
 
@@ -9,24 +9,36 @@ repo=$(cd "$(dirname "$0")/.." && pwd)
 pin="$repo/toolchain/go.toml"
 die() { printf 'go.sh: %s\n' "$*" >&2; exit 1; }
 
+# Git for Windows ships no unzip: PowerShell, part of every Windows, unpacks the archive
+unpack_zip() {
+    if command -v unzip >/dev/null; then
+        unzip -q "$1" -d "$2"
+    else
+        powershell.exe -NoProfile -Command "Expand-Archive -LiteralPath '$(cygpath -w "$1")' -DestinationPath '$(cygpath -w "$2")'"
+    fi
+}
+
 version=$(awk -F'"' '/^version = /{print $2; exit}' "$pin")
 [ -n "$version" ] || die "no version in $pin"
 case "$(uname -s)" in
 Linux) os=linux ;;
 Darwin) os=darwin ;;
-*) die "unsupported system $(uname -s): use Linux or macOS, or install Go $version yourself" ;;
+MINGW* | MSYS* | CYGWIN*) os=windows ;;
+*) die "unsupported system $(uname -s): use Linux, macOS or Windows (Git Bash), or install Go $version yourself" ;;
 esac
 case "$(uname -m)" in
 x86_64 | amd64) arch=amd64 ;;
 aarch64 | arm64) arch=arm64 ;;
 *) die "unsupported CPU $(uname -m)" ;;
 esac
-archive="go$version.$os-$arch.tar.gz"
+ext=tar.gz exe=
+if [ "$os" = windows ]; then ext=zip exe=.exe; fi
+archive="go$version.$os-$arch.$ext"
 want=$(awk -F'"' -v f="$archive" '$2 == f {print $4; exit}' "$pin")
 [ -n "$want" ] || die "no sha256 for $archive in $pin"
 
 root="$repo/work/go/$version"
-if [ ! -x "$root/go/bin/go" ]; then
+if [ ! -x "$root/go/bin/go$exe" ]; then
     mkdir -p "$repo/work/go"
     # A private directory per call: two hooks that start at once must not unpack into each other
     tmp=$(mktemp -d "$repo/work/go/.fetch.XXXXXX")
@@ -40,10 +52,14 @@ if [ ! -x "$root/go/bin/go" ]; then
     fi
     [ "$got" = "$want" ] || die "SHA-256 of $archive is $got, expected $want"
     mkdir "$tmp/root"
-    tar -xzf "$tmp/$archive" -C "$tmp/root"
+    if [ "$os" = windows ]; then
+        unpack_zip "$tmp/$archive" "$tmp/root"
+    else
+        tar -xzf "$tmp/$archive" -C "$tmp/root"
+    fi
     # Another call may have finished first; its copy is as good as this one
     [ -e "$root" ] || mv "$tmp/root" "$root"
-    [ -x "$root/go/bin/go" ] || die "$root is incomplete: remove it and run again"
+    [ -x "$root/go/bin/go$exe" ] || die "$root is incomplete: remove it and run again"
 fi
 
 # GOROOT from a pre-commit Go environment or a distribution would point the pinned binary at foreign sources
@@ -52,6 +68,6 @@ export GOTOOLCHAIN=local
 export PATH="$root/go/bin:$PATH"
 if [ "${1:-}" = gofmt ]; then
     shift
-    exec "$root/go/bin/gofmt" "$@"
+    exec "$root/go/bin/gofmt$exe" "$@"
 fi
-exec "$root/go/bin/go" "$@"
+exec "$root/go/bin/go$exe" "$@"
