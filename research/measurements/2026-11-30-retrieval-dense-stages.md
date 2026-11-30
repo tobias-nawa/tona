@@ -88,3 +88,17 @@ Findings:
 - Expectation check: lexical equal to the CPU run (met within 0.002, tolerance was 0, cause named above); dense above
   trigram on the paraphrase classes (met for behaviour only, symbol-doc-para 0.434 against 0.390 and heading-para
   0.434 against 0.542 are mixed); int8 within 2 points hit@10 (met on MRR, hit@10 in the JSON).
+
+## Held-out run (plan, written before the run)
+
+- Question: do the settings chosen on dev hold on queries nobody tuned against?
+- Settings fixed on dev (stage `final2`, Late interaction fused with trigram FTS5 and BM25, query-shape router,
+  lexical weight 6 off the question branch, 0.1 on it): `lhybrid:lateon+lex=both+route=6+qw=0.1`. Dev macro MRR@10
+  0.720 against 0.610 for trigram FTS5; quote classes within 0.005 of the best lexical arm.
+- Arms: `fts5-trigram`, `bm25`, `dense:qwen3-0.6b`, `hybrid:qwen3-0.6b+lex=both+route=6+qw=0.5`, `late:lateon`, the
+  chosen arm, and `rerank:qwen3-0.6b:qwen3-0.6b+lex=both+route=6+rq`. One run, no second look: no setting changes
+  after it.
+- Expectation: every arm within 0.05 MRR of its dev value per class (holdout classes are about a quarter of dev
+  size, so the per-class spread is about 2 times larger than on dev); the order of the arms equals dev.
+- Stop rule: an arm that fails to build is repaired and the whole run repeated, since the holdout has been looked at
+  only once the numbers are read. Tooling and conditions as in the stages above.
