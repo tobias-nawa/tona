@@ -168,3 +168,14 @@ def test_capture_clips_long_tool_results_only():
     assert len(cap.convert({"role": "tool", "content": long}, 2000)["content"]) < 2200
     assert cap.convert({"role": "tool", "content": long}, 0)["content"] == long
     assert cap.convert({"role": "user", "content": long}, 2000)["content"] == long
+
+
+def test_restructure_cases_label_scopes_and_expected_operations():
+    msgs, labels = synth_session.generate(40, 1, 1500, False, False, True)
+    facts = [f for f in labels["facts"] if f["class"] == "restructure"]
+    assert sum(f["kind"] == "late_central" for f in facts) == 3 and sum(f["kind"] == "merge" for f in facts) == 3
+    entries = [f for f in facts if f["kind"] == "module_entry"]
+    assert len(entries) == 12 and all("scope" in f for f in entries)
+    for f in facts:
+        assert all(n in synth_session.json.dumps(msgs[f["msg"]]) for n in f["needles"])
+    assert not any(f["class"] == "restructure" for f in synth_session.generate(40, 1, 1500)[1]["facts"])

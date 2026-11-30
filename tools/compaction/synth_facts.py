@@ -23,6 +23,9 @@ PARAPHRASE_AT = (0.07, 0.18, 0.28)
 # Scoped decisions (scoped=True): two products with the same subject, and a correction of the scope
 SCOPE_AT = (0.09, 0.21, 0.31)
 SCOPE_FIX_AFTER = 0.3
+# Restructuring of the scope graph (restructure=True): a central concept appears late, two names for one thing
+RESTRUCTURE_AT = (0.06, 0.16, 0.26)
+RESTRUCTURE_LATE_AFTER = 0.45
 RETURN_FIRST = (0.04, 0.10, 0.16)
 RETURN_BACK = (0.72, 0.82, 0.92)
 RETURN_MODULES = ("audit", "export", "batch")
@@ -32,7 +35,7 @@ def turn_of(share, turns, extra=0):
     return min(turns - 1, max(0, int(share * turns) + extra))
 
 
-def schedule(turns, paraphrase=False, scoped=False):
+def schedule(turns, paraphrase=False, scoped=False, restructure=False):
     """turn -> list of (action, track)."""
     plan = {}
 
@@ -58,6 +61,10 @@ def schedule(turns, paraphrase=False, scoped=False):
             add(c, "scope_two", i)
             add(c + 1 if c + 1 < turns else turns - 1, "scope_misplaced", i)
             add(min(turns - 1, c + max(2, int(SCOPE_FIX_AFTER * turns))), "scope_fix", i)
+        if restructure:
+            r = turn_of(RESTRUCTURE_AT[i], turns)
+            add(r, "restructure_early", i)
+            add(min(turns - 1, r + max(3, int(RESTRUCTURE_LATE_AFTER * turns))), "restructure_late", i)
         first = turn_of(RETURN_FIRST[i], turns)
         add(first, "return_first", i)
         add(max(first + 4, turn_of(RETURN_BACK[i], turns)), "return_back", i)
@@ -212,6 +219,36 @@ class Planter:
             f"app/theme_{tag}.css: footer-teal_{tag}",
         )
         g.fact("scope", "scope_correction", [f"teal_{tag}", f"app/theme_{tag}.css"])
+
+    @staticmethod
+    def restructure_early(g, track, tag, tags):
+        """Three modules, each with one decision; the central concept and the second name come later."""
+        for module, token, text in (
+            (f"invoices_{tag}", f"rr_{tag}", "rounds half-even"),
+            (f"payments_{tag}", f"lm_{tag}", "caps a payment at the limit"),
+            (f"cart_{tag}", f"gr_{tag}", "shows the gross total"),
+        ):
+            g.say(f"In {module}: the module {text}, rule {token}.")
+            g.fact("restructure", "module_entry", [token])
+            g.facts[-1].update(scope=module, aliases=[])
+
+    @staticmethod
+    def restructure_late(g, track, tag, tags):
+        g.say(f"The modules invoices_{tag} and payments_{tag} are both part of the checkout flow, checkout_{tag}.")
+        g.fact("restructure", "late_central", [f"checkout_{tag}"])
+        g.facts[-1].update(
+            expect={
+                "op": "insert_parent",
+                "name": f"checkout_{tag}",
+                "children": [f"invoices_{tag}", f"payments_{tag}"],
+            }
+        )
+        g.say(f"The module basket_{tag} is the old name of cart_{tag}; same module.")
+        g.fact("restructure", "merge", [f"basket_{tag}"])
+        g.facts[-1].update(expect={"op": "merge", "keep": f"cart_{tag}", "drop": f"basket_{tag}"})
+        g.say(f"In basket_{tag}: the total is net, rule nt_{tag}.")
+        g.fact("restructure", "module_entry", [f"nt_{tag}"])
+        g.facts[-1].update(scope=f"cart_{tag}", aliases=[f"basket_{tag}"])
 
     @staticmethod
     def return_first(g, track, tag, tags):

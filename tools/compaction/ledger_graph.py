@@ -12,8 +12,20 @@ The replay tool, the behaviour benchmark and the later app view (#113) exchange 
                    "superseded_by": "e2" | null, "conflicts_with": ["e3"], "source_text": str,
                    "history": [{"turn": int, "event": "created|duplicate_of|superseded_by|moved|conflict_with",
                                 "entry": "e2" | null, "node": "n3" | null, "note": str}]}],
-      "edges":   [{"from": id, "to": id, "kind": "contains|superseded_by|moved_to|conflict"}]
+      "edges":   [{"from": id, "to": id, "kind": "contains|superseded_by|moved_to|conflict"}],
+      "events":  [{"id": "v1", "turn": int, "op": "add_node|attach|insert_parent|merge|split", "args": {...},
+                   "undo": {...}}]
     }
+
+A node may carry "merged_into": "n3" (it stays in the document, its entries and children moved to n3). The restructuring
+operations are events of the log; entries point at node ids, so no operation loses or moves an entry on its own:
+  add_node       {"id", "kind", "name", "parent"}
+  attach         {"node", "parent"}: the subtree of node hangs under another parent
+  insert_parent  {"id", "kind", "name", "children": [ids]}: a new node above nodes that share one parent
+  merge          {"keep", "drop"}: drop is marked merged_into keep; its entries and children move to keep
+  split          {"node", "into": [{"id", "name", "entries": [ids]}]}: new children of node take the listed entries
+`apply_event` fills "undo" and changes the document, `undo_event` reverses it; every entry that changes its node gets a
+"moved" history item that names the event.
 
 Products have no parent; a module has a product (or module) as parent; a part has a module as parent. An entry sits on
 the most specific node. `source_text` is the text of the source turn, clipped to 600 characters. A document holds
@@ -26,6 +38,7 @@ FORMAT = "lookback-ledger-graph/1"
 NODE_KINDS = {"product", "module", "part"}
 STATUSES = {"new", "duplicate", "superseded", "moved", "conflict"}
 EVENTS = {"created", "duplicate_of", "superseded_by", "moved", "conflict_with"}
+OPS = {"add_node", "attach", "insert_parent", "merge", "split"}
 EDGE_KINDS = {"contains", "superseded_by", "moved_to", "conflict"}
 
 
@@ -39,10 +52,13 @@ def validate(doc):
     for n in nodes.values():
         if n["kind"] not in NODE_KINDS:
             errors.append(f"node {n['id']}: kind {n['kind']}")
+        if n.get("merged_into") is not None and n["merged_into"] not in nodes:
+            errors.append(f"node {n['id']}: unknown merged_into {n['merged_into']}")
         if n.get("parent") is not None and n["parent"] not in nodes:
             errors.append(f"node {n['id']}: unknown parent {n['parent']}")
     for e in entries.values():
         errors += _entry_errors(e, nodes, entries)
+    errors += [f"event {v['id']}: op {v['op']}" for v in doc.get("events", []) if v["op"] not in OPS]
     ids = {*nodes, *entries}
     errors += [f"edge {x['from']}->{x['to']}: {x['kind']}" for x in doc.get("edges", []) if not _edge_ok(x, ids)]
     return errors
@@ -113,7 +129,122 @@ class Builder:
         self.edges.append({"from": a, "to": b, "kind": "conflict"})
 
     def document(self):
-        return {"format": FORMAT, "nodes": self.nodes, "entries": self.entries, "edges": self.edges}
+        return {"format": FORMAT, "nodes": self.nodes, "entries": self.entries, "edges": self.edges, "events": []}
+
+
+def _node(doc, nid):
+    return next(n for n in doc["nodes"] if n["id"] == nid)
+
+
+def _entry(doc, eid):
+    return next(e for e in doc["entries"] if e["id"] == eid)
+
+
+def _move_entry(doc, eid, node, ev):
+    e = _entry(doc, eid)
+    e["history"].append(
+        {"turn": ev["turn"], "event": "moved", "entry": None, "node": node, "note": "restructure " + ev["id"]}
+    )
+    e["node"] = node
+
+
+def apply_event(doc, ev):
+    """Apply one restructuring event to the document and record in ev["undo"] what reverses it."""
+    a, undo = ev["args"], {"parents": {}, "entries": {}, "created": []}
+    if ev["op"] in ("add_node", "insert_parent", "split"):
+        _create(doc, ev, undo)
+    if ev["op"] == "attach":
+        undo["parents"][a["node"]] = _node(doc, a["node"])["parent"]
+        _node(doc, a["node"])["parent"] = a["parent"]
+    elif ev["op"] == "merge":
+        _merge(doc, ev, undo)
+    ev["undo"] = undo
+    doc.setdefault("events", []).append(ev)
+
+
+def _create(doc, ev, undo):
+    a = ev["args"]
+    if ev["op"] == "add_node":
+        parent = a["parent"]
+    elif ev["op"] == "insert_parent":
+        parents = {_node(doc, c)["parent"] for c in a["children"]}
+        if len(parents) != 1:
+            raise ValueError("insert_parent: the children have different parents")
+        parent = parents.pop()
+        for c in a["children"]:
+            undo["parents"][c] = parent
+            _node(doc, c)["parent"] = a["id"]
+    else:
+        parent = a["node"]
+    items = a["into"] if ev["op"] == "split" else [{"id": a["id"], "name": a["name"], "kind": a.get("kind", "module")}]
+    for it in items:
+        doc["nodes"].append(
+            {"id": it["id"], "kind": it.get("kind", "part"), "name": it["name"], "parent": parent,
+             "origin": "summary", "turn": ev["turn"]}
+        )  # fmt: skip
+        undo["created"].append(it["id"])
+        for eid in it.get("entries", []):
+            undo["entries"][eid] = _entry(doc, eid)["node"]
+            _move_entry(doc, eid, it["id"], ev)
+
+
+def _merge(doc, ev, undo):
+    keep, drop = ev["args"]["keep"], ev["args"]["drop"]
+    for e in doc["entries"]:
+        if e["node"] == drop:
+            undo["entries"][e["id"]] = drop
+            _move_entry(doc, e["id"], keep, ev)
+    for n in doc["nodes"]:
+        if n["parent"] == drop:
+            undo["parents"][n["id"]] = drop
+            n["parent"] = keep
+    _node(doc, drop)["merged_into"] = keep
+
+
+def undo_event(doc, ev):
+    """Reverse an applied event (the last of the log): parents, entries and created nodes go back."""
+    undo = ev["undo"]
+    for nid, parent in undo["parents"].items():
+        _node(doc, nid)["parent"] = parent
+    for eid, node in undo["entries"].items():
+        e = _entry(doc, eid)
+        e["node"] = node
+        e["history"].append(
+            {"turn": ev["turn"], "event": "moved", "entry": None, "node": node, "note": "undo " + ev["id"]}
+        )
+    doc["nodes"] = [n for n in doc["nodes"] if n["id"] not in undo["created"]]
+    if ev["op"] == "merge":
+        _node(doc, ev["args"]["drop"]).pop("merged_into", None)
+    doc["events"].remove(ev)
+
+
+def survivor(doc, nid):
+    """The node a merged node stands for."""
+    seen = set()
+    while "merged_into" in _node(doc, nid) and nid not in seen:
+        seen.add(nid)
+        nid = _node(doc, nid)["merged_into"]
+    return nid
+
+
+def score_restructure(doc, expected):
+    """Entries lost and misattached after restructuring. expected: [{"value", "scope", "aliases": [names]}].
+
+    An entry is attached right when its node (after merges) or one of the nodes above it carries the expected name or
+    an alias; a missing value counts as lost."""
+    lost = wrong = 0
+    for x in expected:
+        found = [e for e in doc["entries"] if e["value"] == x["value"]]
+        if not found:
+            lost += 1
+            continue
+        names, nid = {x["scope"], *x.get("aliases", [])}, survivor(doc, found[0]["node"])
+        chain = []
+        while nid:
+            chain.append(_node(doc, nid)["name"])
+            nid = _node(doc, nid)["parent"]
+        wrong += not names & set(chain)
+    return {"lost": lost, "misattached": wrong, "entries": len(expected)}
 
 
 def demo_document():
@@ -135,7 +266,10 @@ def demo_document():
     e7 = b.entry(store, "rates file", "rates.csv", 30, "Use rates.csv for the exchange rates.")
     b.conflict(e6, e7, 30)
     b.get(e3)["status"] = "duplicate"
-    return b.document()
+    doc = b.document()
+    apply_event(doc, {"id": "v1", "turn": 35, "op": "insert_parent",
+                      "args": {"id": "n20", "kind": "module", "name": "checkout", "children": [store]}})  # fmt: skip
+    return doc
 
 
 if __name__ == "__main__":

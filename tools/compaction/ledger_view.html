@@ -18,6 +18,7 @@ h1 { font-size:15px; margin:0 0 8px; }
 h2 { font-size:13px; margin:16px 0 4px; color:var(--muted); font-weight:600; }
 .muted { color:var(--muted); }
 pre { white-space:pre-wrap; word-break:break-word; background:var(--bg); border:1px solid var(--line); padding:8px; border-radius:6px; font-size:12px; }
+#events { padding-left: 20px; font-size: 12px; }
 .legend span { display:inline-block; margin:0 10px 4px 0; }
 .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:4px; vertical-align:middle; }
 label { display:block; margin:6px 0; }
@@ -34,6 +35,8 @@ label { display:block; margin:6px 0; }
   <input type="file" id="file" accept=".json,application/json">
   <label><input type="checkbox" id="showOld" checked> show superseded entries</label>
   <div class="legend" id="legend"></div>
+  <h2>Restructuring log</h2>
+  <ol id="events" class="muted"></ol>
   <div id="detail"></div>
 </aside>
 <script id="data" type="application/json">__LEDGER_JSON__</script>
@@ -153,10 +156,27 @@ function show1(e) {
   addLine(detail, "pre", e.source_text || "(none)");
 }
 
+function eventsLog() {
+  const ol = document.getElementById("events"), byId = {};
+  doc.nodes.forEach(n => byId[n.id] = n);
+  const nm = id => (byId[id] ? byId[id].name : id);
+  ol.textContent = "";
+  for (const v of doc.events || []) {
+    const a = v.args;
+    const what = v.op === "insert_parent" ? "new parent " + a.name + " above " + a.children.map(nm).join(", ")
+      : v.op === "merge" ? nm(a.drop) + " merged into " + nm(a.keep)
+      : v.op === "split" ? nm(a.node) + " split into " + a.into.map(x => x.name).join(", ")
+      : v.op === "attach" ? nm(a.node) + " attached under " + nm(a.parent)
+      : "node " + a.name + " added";
+    addLine(ol, "li", "turn " + v.turn + ", " + v.id + ": " + what);
+  }
+  if (!ol.children.length) addLine(ol, "li", "(none)");
+}
+
 function load(d) {
   if (!d || d.format !== "lookback-ledger-graph/1") { document.getElementById("hint").textContent = "Not a lookback-ledger-graph/1 file."; return; }
   doc = d; document.getElementById("hint").textContent = d.nodes.length + " nodes, " + d.entries.length + " entries. Click an entry.";
-  legend(); detail.textContent = ""; draw();
+  legend(); eventsLog(); detail.textContent = ""; draw();
 }
 
 document.getElementById("showOld").addEventListener("change", draw);
