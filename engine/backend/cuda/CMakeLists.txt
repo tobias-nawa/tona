@@ -6,7 +6,8 @@ set(CMAKE_CUDA_ARCHITECTURES ${TONA_CUDA_ARCHS})
 set(CMAKE_CUDA_STANDARD 20)
 set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 enable_language(CUDA)
-find_package(CUDAToolkit REQUIRED)
+# 13.2: the oldest toolkit the backend was measured with (docs/backends/cuda.md)
+find_package(CUDAToolkit 13.2 REQUIRED)
 
 add_library(tona_backend_cuda STATIC
     weights.cu
