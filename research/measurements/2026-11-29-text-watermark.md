@@ -91,7 +91,9 @@ result. TONA_WM_STATS=1 on arm B only; no other diagnostics.
 One round was lost and repeated from the start: the first marked run produced 3 of 50 answers, then the client received
 HTTP 404 on the 4th request (traceback of `wm_eval.py gen`); the server log of that start ends with the 3rd request and shows
 no error and no shutdown line. Cause not established: the desktop guard is off on this machine, so a stop with exit 75 is
-ruled out, and the queue job's exit status was not recorded. The repeat (fresh server, all 50 prompts) ran through.
+ruled out, and the queue job's exit status was not recorded. Lead, unverified: another worker reported a foreign server on port 8673 at about that time, and the run script of this
+measurement used the fixed port 8673 (`wm_eval.py` itself takes the URL as argument), so the 4th request may have reached
+that server. Later runs choose a free port at the start. The repeat (fresh server, all 50 prompts) ran through.
 
 ### Greedy and TONA_DETERMINISTIC=1 (stage 1)
 
