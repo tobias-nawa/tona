@@ -1,0 +1,124 @@
+{
+ "commit": "3bbd2a909863737977ce1c54ba15572c45f6be3c",
+ "rules": {
+  "top_terms": 30,
+  "top_strict": 10,
+  "max_overlap": 0.15
+ },
+ "written": {
+  "symbol-doc-para": 990,
+  "heading-para": 904,
+  "behaviour": 977
+ },
+ "dropped": {
+  "behaviour: contains the symbol name": 46,
+  "behaviour: duplicate id": 23,
+  "behaviour: overlap": 82,
+  "behaviour: strict term": 413,
+  "heading-para: overlap": 94,
+  "heading-para: strict term": 497,
+  "symbol-doc-para: contains the symbol name": 42,
+  "symbol-doc-para: duplicate id": 10,
+  "symbol-doc-para: overlap": 84,
+  "symbol-doc-para: strict term": 430
+ },
+ "kept": {
+  "behaviour": 436,
+  "heading-para": 313,
+  "symbol-doc-para": 434
+ },
+ "kept_by_split": {
+  "behaviour/dev": 340,
+  "behaviour/holdout": 96,
+  "heading-para/dev": 255,
+  "heading-para/holdout": 58,
+  "symbol-doc-para/dev": 350,
+  "symbol-doc-para/holdout": 84
+ },
+ "overlap_before_filter": {
+  "symbol-doc-para": {
+   "n": 990,
+   "p25": 0.067,
+   "p50": 0.1,
+   "p75": 0.2,
+   "p90": 0.273,
+   "max": 0.556
+  },
+  "heading-para": {
+   "n": 904,
+   "p25": 0.077,
+   "p50": 0.143,
+   "p75": 0.214,
+   "p90": 0.286,
+   "max": 0.5
+  },
+  "behaviour": {
+   "n": 977,
+   "p25": 0.056,
+   "p50": 0.1,
+   "p75": 0.182,
+   "p90": 0.273,
+   "max": 0.625
+  }
+ },
+ "overlap_after_filter": {
+  "symbol-doc-para": {
+   "n": 434,
+   "p25": 0.0,
+   "p50": 0.059,
+   "p75": 0.091,
+   "p90": 0.111,
+   "max": 0.143
+  },
+  "heading-para": {
+   "n": 313,
+   "p25": 0.0,
+   "p50": 0.062,
+   "p75": 0.091,
+   "p90": 0.111,
+   "max": 0.143
+  },
+  "behaviour": {
+   "n": 436,
+   "p25": 0.0,
+   "p50": 0.0,
+   "p75": 0.091,
+   "p90": 0.111,
+   "max": 0.143
+  }
+ },
+ "overlap_of_quoting_queries": {
+  "commit": {
+   "n": 17,
+   "p25": 0.2,
+   "p50": 0.333,
+   "p75": 0.5,
+   "p90": 0.5,
+   "max": 0.571
+  },
+  "heading": {
+   "n": 800,
+   "p25": 0.0,
+   "p50": 0.25,
+   "p75": 0.429,
+   "p90": 0.6,
+   "max": 1.0
+  },
+  "symbol-doc": {
+   "n": 800,
+   "p25": 0.1,
+   "p50": 0.2,
+   "p75": 0.294,
+   "p90": 0.429,
+   "max": 1.0
+  },
+  "symbol-name": {
+   "n": 800,
+   "p25": 0.25,
+   "p50": 0.5,
+   "p75": 0.75,
+   "p90": 1.0,
+   "max": 1.0
+  }
+ }
+}

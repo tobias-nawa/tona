@@ -61,6 +61,8 @@ package or repository declares (PyPI metadata, GitHub licence field), read on 20
 | chardet | same | 0BSD |
 | pathspec | same | MPL-2.0 |
 | pyte | `scripts/screenshot-requirements.txt` | LGPL-3.0 (used by a script, not shipped) |
+| sentence-transformers, transformers, pillow and torchvision (the image and video processors of the EmbeddingGemma 2 configuration) | `bench/retrieval/venv.sh`: a venv under `work/` for the retrieval yardstick (a research tool, pinned by version there, not shipped, not in CI) | Apache-2.0 (pillow: MIT-CMU, torchvision: BSD-3-Clause) |
+| torch | same | Apache-2.0, BSD-2-Clause, BSD-3-Clause, BSL-1.0, ISC, MIT, Zlib, LLVM exception (PyPI metadata) |
 | clang-tidy | `tools/gates/requirements-tidy-macos.txt` | Apache-2.0 with LLVM exception (PyPI says "Apache 2.0") |
 | clang-format | hook `clang-format` | Apache-2.0 with LLVM exception (PyPI says "Apache 2.0") |
 | jsonschema | hook `offer` | MIT |
