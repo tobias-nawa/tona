@@ -107,3 +107,11 @@ target_link_libraries(test_cuda_ik_quant PRIVATE tona_backend_cuda)
 set_target_properties(test_cuda_ik_quant PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
 add_test(NAME cuda_ik_quant COMMAND test_cuda_ik_quant)
 set_tests_properties(cuda_ik_quant PROPERTIES LABELS gpu)
+
+# Inkling MoE: router, SITU and the expert block with the weight types of the file; needs the GPU, no model file
+add_executable(test_cuda_ik_moe tests/test_cuda_ik_moe.cu)
+target_include_directories(test_cuda_ik_moe PRIVATE ${PROJECT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+target_link_libraries(test_cuda_ik_moe PRIVATE tona_backend_cuda)
+set_target_properties(test_cuda_ik_moe PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+add_test(NAME cuda_ik_moe COMMAND test_cuda_ik_moe)
+set_tests_properties(cuda_ik_moe PROPERTIES LABELS gpu)
