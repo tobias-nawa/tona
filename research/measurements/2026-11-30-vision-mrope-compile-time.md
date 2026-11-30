@@ -50,6 +50,30 @@ PC-relative literals). Ornith is a text model too, so its decode must not get sl
 
 `tools/quiet_check.py` is run by each job before and after (results below).
 
+### Check 3: image prompt across the hot/cold KV border, checkpoint version 4 (added for the pull request)
+
+Source of the checks: `tools/select_checks.py` asks for a long-context run and a pressure series because of `mega_rope.h`, `mega_seq.*`,
+`prefill_kv_split.h` and `checkpoint_file.*`. The long-context run is not needed (Coder kernels identical by `isa-diff`, text requests carry
+rope delta 0, the 64K Ornith runs above cover text). Two gaps remain that the change really touches, and the pressure series is replaced by checks of
+what it changed (checkpoint version 4).
+
+- **3a, image across the border** (`/var/tmp/claude/w59/chk.py bigimg split hot`, gpu queue job). Ornith Q4_K_M, `TONA_DETERMINISTIC=1`, greedy,
+  `max_tokens` 48. One prompt: code corpus filler of (border - 240) tokens, then `chart-bar-months` (478 image tokens), then the question; the image
+  rows straddle the border between the VRAM part and the pinned-RAM part of the KV cache (`launch_qsa_prep_cut` splits the prefill chunk there and
+  moves the M-RoPE axes with it). Arm `split`: default setup, ctx 262144, hot head as logged by the server (expected 128,000 cells). Arm `hot`: the
+  same prompt, ctx 140000 and `TONA_KV_VRAM_GB=3`, every cell in VRAM. Decision: answer text and usage equal and the answer correct (Sep): the split
+  path with axes is sound; any difference is a finding in `prefill_kv_split.h`. Expected duration: 2 starts of about 40 s plus a 130K prefill of
+  about 50 s each: 5 min. Expectation source: the cut moves `qfull`, `qn`, `g`, `tk`, `tv` and (new) the axes by the same token count; the unit test `gpu_qsa_mrope` checks the axes against a single launch, the cut itself has no image test yet.
+- **3b, version 3 file** (`test_checkpoint_file`, unit test, no GPU): a file in the version 3 layout (head without `rope_delta`) is refused by
+  `read_checkpoint` and `read_checkpoint_tokens` (the prompt is computed again); the delta of a version 4 file survives the round trip.
+- **3c, stash and restore** (`chk.py stash coder|ornith`, gpu queue job): `TONA_SEQS=1`, `TONA_PREEMPT_QUANTUM_MS=300`, `TONA_DETERMINISTIC=1`,
+  ctx 32768. Request A (Coder: code explanation, 240 tokens; Ornith: image of `chart-bar-months` with a description request, 240 tokens, so
+  the rope delta is not 0) runs alone on one start, and on a second start together with a short request B that arrives 0.8 s later and forces the
+  engine to park A (stash to RAM) and resume it. Decision: A's text and usage identical in both starts; `/status` `parked` above 0 proves that the
+  preemption happened (otherwise the quantum is lowered and the run repeated). Expected duration: 2 starts per model, Coder load about 1 to 2 min:
+  10 min in total.
+- **3d, `just test-gpu`** on `7093f551`: ctest of the whole build with the models and the API test.
+
 ## Results
 
 Builds: A = `4e4d597e` (build string `v0.1.0-34-g4e4d597ede`), B = `ffa37048` (the build string reads `8274b5ecd1-dirty`: it is the `git describe`
@@ -94,3 +118,18 @@ whose attention prep op is the same code.
 
 Answer texts (48 tokens, compared in full), prompt token counts and image token counts are equal for all five; all five answers are correct.
 The old build is a worktree of `8274b5ec` built for this check. Decision: the refactor leaves the vision output unchanged.
+
+### Check 3 results (head `7093f551` plus the unit test `fb18e2bb`)
+
+The quiet check before and after the GPU jobs warned about VRAM held by others and light swapping (rates are not the question here).
+
+| Check | Result |
+|---|---|
+| 3a, image across the border, arm `split` (ctx 262144, hot head 128,000 of 262,144 cells), arm `hot` (ctx 140000, 140,000 of 140,000 cells) | Prompt 128,247 tokens: 127,751 filler tokens, then the image (478 rows, cache cells about 127,760 to 128,240, so the border at 128,000 lies inside the image), then the question. Question 1 ("highest bar", 1 token): `Sep` in both arms, usage equal. Question 2 ("describe in two sentences", 48 tokens): text byte-identical in both arms (it names the title and the months and puts the peak of about 82k EUR in September, correct), usage equal (128,245 prompt, 48 completion tokens). Prefill and 48 tokens took 56.9 s and 56.8 s |
+| 3b, version 3 file | `test_checkpoint_file` passes with the new test: a hand-written version 3 file (head without `rope_delta`) is refused by `read_checkpoint` and `read_checkpoint_tokens`; a version 4 file keeps `rope_delta` -37 through the round trip |
+| 3c, stash and restore, Ornith with an image (rope delta not 0) | A (image + description, 240 tokens) alone and A with B (a short text request that arrived 0.8 s later, `TONA_SEQS=1`, quantum 300 ms): text and usage of A identical; `/status` showed `parked` 1, so A was parked and resumed; B answered |
+| 3c, stash and restore, Coder text | The same with a 240-token code explanation: A identical, `parked` 1 |
+| 3d, `just test-gpu` on `7093f551` | ctest 122 of 122 passed, the API test of `_api-test` `all ok` |
+
+Finding on the way: `just test-gpu` left its `tona-server` of the API test running (the trap of the recipe kills the `systemd-run` wrapper, not the
+server in its scope); it held the GPU lock of the queue after the job had ended and was stopped by its PID.
