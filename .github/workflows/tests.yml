@@ -429,7 +429,9 @@ jobs:
     name: engine-windows-cuda
     permissions:
       contents: read
-    runs-on: windows-latest
+    # windows-2022 (Visual Studio 2022): toolkit 13.2 accepts MSVC up to 19.5x but its cudafe++ crashes (0xC0000005) on the
+    # 14.52 headers of the Visual Studio 2026 image of windows-latest
+    runs-on: windows-2022
     timeout-minutes: 120
     env:
       CUDA_REDIST: https://developer.download.nvidia.com/compute/cuda/redist
