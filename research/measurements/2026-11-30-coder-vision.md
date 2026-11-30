@@ -54,4 +54,56 @@ Rule: a text-path decode or prefill drop outside the spread is a blocker, report
 20 of 20 correct (`2026-11-30-coder-vision-tona.jsonl`), 227 to 478 image tokens per image, greedy, 48 tokens, one round. Expectation was
 17 to 20 of 20: inside. llama.cpp with the same tower and quant: 20 of 20 (`2026-11-29-vision-yardstick-llamacpp.md`). Not a speed claim.
 
-R3 to R7: pending.
+### Stage 3 (R3): text goldens
+
+First head `d1c9096e`: gpu, cpu plan, prefill, prefill dflash identical; golden server: case `ssd` failed at a server restart (GTT out of memory while another
+worker's server still held the memory: the worktree had its own lock file, so the run was not queued behind it). Repeated through the shared queue:
+`ssd-1`, `ssd-2` identical. Final head `126a3e53`: `scripts/gpu-status.sh --own` (not posted): golden identical (prefill dflash; gpu; cpu plan; server; prefill).
+
+### Stage 4 (R4): bit-equality against `origin/main` (head `d1c9096e`)
+
+`TONA_DETERMINISTIC=1`, workloads mid and long, 2 rounds AB/BA: output SHAs equal in both arms and equal to the reference of main
+(30K `ee58880d3f5b558f`, 130K `7d2996546076d1b0`); expert hits and misses and tokens per pass equal. The speed columns of this run are no claim
+(`quiet_check` said "do not measure" before it: 14.8 GiB VRAM held by others).
+
+### Stage 5 (R5): speed against `origin/main`
+
+First head `d1c9096e` (the prep op read the M-RoPE delta from `MegaParams` in the shared kernel), `ab.py` workload `server`, targets `2000:400,64000:200`,
+ctx 262144, 6 rounds AB/BA: **decode after 64K: A 71.3 (70.6-71.5), B 68.0 (67.2-68.8) tok/s = -4.47 % [-5.32, -3.63], B slower.** Tokens per pass, expert hits
+and SHAs were equal, so the loss was kernel time. Cause tested with a build with the read replaced by 0 (`rd = 0`, same head otherwise), 6 rounds at 64000:200:
+decode A 74.4 (73.1-74.6), B 74.2 (72.5-74.6) = -0.17 % [-1.95, +1.61]: the read of two `MegaParams` fields per prep op, in a kernel that
+spills (`engine/gpu/mega_kernel.h`, `2026-10-28-mega-spills.md`), caused it.
+
+Fix (head `126a3e53`): the prep op with M-RoPE is a second instantiation of `k_mega` (`Qwen4ExpProfile<L, true>`, 256-expert unit only), chosen by
+`Mega::launch_program` only when a sequence of the pass has a delta; the text instantiation calls the original code. `scripts/isa-diff.py` against
+`origin/main`: all 12 `k_mega` of the Coder (3 widths x 2 Q6 layouts, 256 and 512 experts), `op_qsa_prep` and `k_qsa_prep` are instruction-identical once the
+PC-relative literals (`s_add_co_u32 sN, sN, 0x...`) are masked; Ornith and Bolt kernels were never different. Added: 6 `k_mega<.., true>` and `op_qsa_prep<true>`.
+
+Confirmation on `126a3e53`, 4 rounds AB/BA, `quiet_check` warning before (swapping, 59 pages in 1 s), ok after:
+
+| Metric | A (`origin/main`) median (range) | B median (range) | B against A, mean [CI] |
+|---|---|---|---|
+| decode after 64K | 71.2 (70.6-71.5) | 70.9 (69.9-71.4) | -0.47 % [-1.02, +0.08], within -0.5 .. +0.5 % |
+| prefill after 64K | 1,984 (1,978-1,995) | 1,988 (1,984-1,994) | +0.16 % [-0.44, +0.76] |
+| decode after 2K | 76.5 (68.9-76.8) | 76.4 (75.3-76.6) | +2.26 % [-4.6, +9.1], open |
+| prefill after 2K | 1,167 (1,119-1,464) | 1,127 (1,083-1,212) | -6.26 % [-22.1, +9.6], open |
+
+The 2K rows are open because A alone jumps between about 1,150 and 1,480 tok/s (state of the GPU or the expert cache; the same jump appeared in A in the first
+R5). Repeated with 8 rounds at 2000:400 (`quiet_check` warning before and after, swapping 13 and 1 pages in 1 s): decode after 2K A 76.4 (75.1-77.4), B 76.7
+(75.4-77.4) = +0.22 % [-1.43, +1.87]; prefill after 2K median A 1,159, B 1,180 tok/s (+1.8 %), mean +2.29 % [-12.1, +16.7]; the outliers
+(A round 2: 1,475; B round 1: 1,435) fall on both arms and B is nowhere systematically below A.
+
+### Stage 5b: decode on the M-RoPE instantiation
+
+Same server (Coder, tower streamed, ctx 32768, `TONA_DETERMINISTIC=1`), greedy, 200 tokens, three requests each: after the chart image (504 prompt tokens, M
+kernel) 77.2 / 75.9 / 80.4 tok/s at 2.9 tokens per pass; after a text prompt (343 tokens, text kernel) 66.5 / 72.1 / 70.4 tok/s at 2.5 tokens per pass. The M
+kernel is not slower; the difference is the content (draft acceptance). `quiet_check` warned before (2 pages in 1 s) and after (180 pages in 1 s): a hint, no claim.
+Image quality on the final head: 20 of 20 (`2026-11-30-coder-vision-tona-final.jsonl`).
+
+### Stage 7 (R7): long context
+
+`bench/needle --hard` at 128K (131,072 tokens), `TONA_SEQS=1 TONA_PROMPT_RAM_GB=0`, ctx 140,000, one server start per arm, `origin/main` against `126a3e53`:
+120 paired needles (single 60, multi 60): 59 both right, 61 both wrong, 0 only A, 0 only B (+0.0 pp, McNemar p = 1.0); hit rate 49 % (`off` of the needle README: 50 %).
+`ab.py --workload huge` (512K and 1M): see below.
+
+R7 huge: pending.
