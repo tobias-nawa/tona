@@ -33,7 +33,7 @@ Notes are Markdown files in `<data-dir>/notes/`: `Page.md` and a folder `Page/` 
 | Links | relative Markdown links, `[text](../Other/Page.md#part)`; a rename or move rewrites every link that points into or out of the moved pages |
 | Backlinks | computed from the files, also after edits outside tona-app |
 | Versions | every save is a version; `<notes>/.tona-history/` holds versions, deleted pages and the journal |
-| Undo | steps back through one journal across all pages; History restores deleted pages |
+| Undo | steps back through one journal across all pages; Changes lists the operations and restores deleted pages; History in the page header lists its versions |
 | Shown | headings, paragraphs, lists, quotes, code, bold, italic, links; other Markdown shows as text; no HTML |
 
 ## Engine control
