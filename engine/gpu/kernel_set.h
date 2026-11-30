@@ -27,6 +27,7 @@ struct MegaScalars {
 struct KernelTraits {
     bool q6_tile = false;  // the program has Q6_K tile tasks (matvec_phase.h, Q6Layout)
     bool draft = false;    // drafter program (d_dops_): keeps target kernel free of drafter ops
+    bool mrope = false;    // a sequence of the pass has an image in its context (RoPE position != cache index)
 };
 
 // Everything a launch hands to the kernel, with the grid size

@@ -243,7 +243,9 @@ bool Mega::set_image_rows(const backend::ImageRows* rows) {
         if (m_.arch() == ArchId::Qwen35Moe) {
             if (ple_table_ || !ok(model_as<Qwen35MoeModel>(m_).hp().rope_sections)) return false;
         } else if (m_.arch() == ArchId::Qwen4Exp) {
-            if (!ple_table_ || !ok(model_as<Qwen4ExpModel>(m_).hp().rope_sections)) return false;
+            // The 512-expert kernels have no M-RoPE instantiation (arch/qwen4exp/kernel_512.hip)
+            if (!ple_table_ || h_.n_expert > MEGA_MAX_EXPERTS || !ok(model_as<Qwen4ExpModel>(m_).hp().rope_sections))
+                return false;
         } else if (m_.arch() != ArchId::NemotronHMoe) {
             return false;
         }
