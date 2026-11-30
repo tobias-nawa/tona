@@ -42,8 +42,23 @@ def test_four_slow_decodes_miss_and_three_pass(tmp_path):
 
 
 def test_eviction_time_and_episode_limits(tmp_path):
-    assert r8_pressure.summarize(write(tmp_path, [row(evicted=5000)])) == 1
+    assert r8_pressure.summarize(write(tmp_path, [row(evicted=5000)])) == 1  # the maximum reaches 5 s
     assert r8_pressure.summarize(write(tmp_path, [row(episode=3000)])) == 1
+    assert r8_pressure.summarize(write(tmp_path, [row(evicted=2400)] * 4)) == 0
+    assert r8_pressure.summarize(write(tmp_path, [row(evicted=2600)] * 4)) == 1  # the mean reaches 2.5 s
+
+
+def test_the_old_sum_of_five_seconds_no_longer_decides(tmp_path):
+    # 10 requests of 0.6 s: 6 s in total (a miss under the old sum), mean 0.6 s and maximum 0.6 s (inside the band)
+    assert r8_pressure.summarize(write(tmp_path, [row(evicted=600)] * 10)) == 0
+
+
+def test_a_series_with_policies_is_judged_per_policy(tmp_path, capsys):
+    rows = [row(policy="balanced", evicted=300)] * 3 + [row(policy="work", evicted=3000)] * 3
+    assert r8_pressure.summarize(write(tmp_path, rows)) == 1
+    out = capsys.readouterr().out
+    assert "policy balanced" in out and "policy work" in out
+    assert out.index("policy work") > out.index("MISS") or "MISS" in out.split("policy work")[1]
 
 
 def test_unpressured_requests_do_not_count(tmp_path):
@@ -76,6 +91,13 @@ def test_the_snapshot_splits_the_server_from_the_other_processes(tmp_path, monke
 def test_the_summary_prints_the_split(tmp_path, capsys):
     r8_pressure.summarize(write(tmp_path, [row(evicted=900, own_evicted_ms=300)]))
     assert "server itself 0.3 s, of the other GPU processes 0.6 s" in capsys.readouterr().out
+
+
+def test_the_pattern_gives_every_policy_the_same_pressured_pairs():
+    pattern = ["work", "balanced", "balanced", "work"]
+    pressured = [policy_of for i in range(20) if i % 2 == 1 for policy_of in [r8_pressure.policy_of_pair(pattern, i)]]
+    assert pressured.count("work") == pressured.count("balanced") == 5
+    assert r8_pressure.policy_of_pair([], 3) == ""
 
 
 def log_with(path, text):

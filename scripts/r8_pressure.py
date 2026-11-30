@@ -15,12 +15,20 @@ The script adds no VRAM load; before every start it waits until the VRAM of a pr
 Per request, one line in OUT/<tag>.jsonl: decode and prefill rate, the eviction time of the KFD processes during the
 request and its longest episode (10 ms sampler of evicted_ms), the memory pressure (PSI) and compaction stalls of the
 kernel. At the end a summary against the usual expectation (no abort, at most 3 slow of 10 pressured requests, evicted
-time below 5 s in total and no episode of 3 s or more in the pressured requests). The port is an argument, never the
-port of the running service (8662).
+time with a mean below 2.5 s and a maximum below 5 s per pressured request, no episode of 3 s or more). The sum of
+5 s over 10 requests that stood here before spread from 1.4 to 5.0 s for the unchanged default (research/measurements/
+2026-11-29-pr45-long-context.md), so it did not decide anything; the mean and maximum are the band of
+2026-11-15-pc-146-r7-r8.md.
+
+--priority-pattern work,balanced,balanced,work runs the pairs with TONA_PRIORITY cycling through the list, a new
+server per pair (a policy needs its own start), so the policies see the same pressure in turn and no order effect is
+left; with --pairs 20 and a pattern of four, every policy gets five pressured pairs. Every request records the expert
+cache hits and misses of /status. The port is an argument, never the port of the running service (8662).
 """
 
 import argparse
 import contextlib
+import dataclasses
 import glob
 import json
 import os
@@ -152,7 +160,7 @@ def measured(url: str, prompt: str, files: list, pressured: bool, max_seconds: i
     """One request with the samplers around it (and the reader, when pressured); the record of the request."""
     reader = PressureReader(files, max_seconds) if pressured else None
     sampler = EvictionSampler()
-    before = snapshot(own_path)
+    before, totals = snapshot(own_path), S.status_totals(url)
     sampler.start()
     if reader:
         reader.start()
@@ -165,6 +173,7 @@ def measured(url: str, prompt: str, files: list, pressured: bool, max_seconds: i
         if reader:
             reader.stop()
     after = snapshot(own_path)
+    experts = S.expert_counts(totals, S.status_totals(url))
     longest = max((ms for _, ms in sampler.episodes), default=0)
     return {
         **result,
@@ -172,10 +181,17 @@ def measured(url: str, prompt: str, files: list, pressured: bool, max_seconds: i
         "wall_s": round(time.time() - t0, 1),
         "evicted_ms": after["evicted_ms"] - before["evicted_ms"],
         "own_evicted_ms": after["own_evicted_ms"] - before["own_evicted_ms"],
+        **experts,
         "longest_episode_ms": longest,
         "episodes": len(sampler.episodes),
         "delta": {k: after[k] - before[k] for k in after if k not in ("evicted_ms", "own_evicted_ms")},
     }
+
+
+def policy_of_pair(policies: list, i: int) -> str:
+    """The policy of pair i: the pattern cycles, and an even-length pattern like work,balanced,balanced,work gives every
+    policy the same number of pressured (odd) pairs."""
+    return policies[i % len(policies)] if policies else ""
 
 
 class Series:
@@ -198,6 +214,7 @@ class Series:
         )
         self.arm = S.Arm("r8", args.build)
         self.proc = None
+        self.policies = [x for x in args.priority_pattern.split(",") if x]
 
     def start(self) -> None:
         S.check_port(self.args.port)
@@ -216,8 +233,21 @@ class Series:
             flush=True,
         )
 
+    def use_policy(self, i: int) -> str:
+        """A new server per pair with the policy of the pattern for this pair; "" when no pattern is given."""
+        policy = policy_of_pair(self.policies, i)
+        if not policy:
+            return ""
+        env = {**self.cfg.base_env, "TONA_PRIORITY": policy, "TONA_VRAM_LOG": "1"}
+        self.cfg = dataclasses.replace(self.cfg, base_env=env)
+        if self.proc is not None:
+            self.stop()
+        self.start()
+        return policy
+
     def pair(self, i: int) -> None:
         pressured = i % 2 == 1
+        policy = self.use_policy(i)
         for target in TARGETS:
             salt = f"{self.args.tag}-{i}"
             prompt = S.prompt_for(self.url, self.corpus, target)
@@ -225,14 +255,15 @@ class Series:
             try:
                 row = measured(self.url, prompt, self.files, pressured, self.args.press_max_s, own_counter(self.log))
             except Exception as e:  # a failed pass (barrier abort) ends the request with an error: record it, restart
-                self.record({"pair": i, "target": target, "pressured": pressured, "error": str(e)})
+                self.record({"pair": i, "target": target, "policy": policy, "pressured": pressured, "error": str(e)})
                 self.stop()
                 self.start()
                 continue
-            self.record({"pair": i, "target": target, **row})
+            self.record({"pair": i, "target": target, "policy": policy, **row})
 
     def run(self) -> None:
-        self.start()
+        if not self.policies:
+            self.start()
         try:
             for i in range(self.args.pairs):
                 self.pair(i)
@@ -246,27 +277,44 @@ def print_split(ok: list, evicted: int) -> None:
     print(
         f"info  evicted time of the server itself {own / 1000:.1f} s, of the other GPU processes {other / 1000:.1f} s"
     )
+    misses = sum(r.get("expert_misses", 0) for r in ok)
+    hits = sum(r.get("expert_hits", 0) for r in ok)
+    if hits + misses:
+        share = 100 * misses / (hits + misses)
+        print(f"info  expert cache in the pressured requests: {misses} misses, {hits} hits ({share:.1f} % misses)")
 
 
-def summarize(path: Path) -> int:
-    """The summary against the usual expectation; 0 when every point holds."""
-    rows = [json.loads(line) for line in path.read_text().splitlines()]
+def check_group(rows: list) -> dict:
+    """The checks of one set of requests (all of a series, or one policy of an interleaved series)."""
     pressured = [r for r in rows if r["pressured"]]
     errors = [r for r in rows if "error" in r]
     ok = [r for r in pressured if "error" not in r]
     slow = [r for r in ok if r["decode"] < SLOW_TOK_S]
-    evicted = sum(r["evicted_ms"] for r in ok)
+    times = [r["evicted_ms"] for r in ok]
+    mean, worst = sum(times) / max(len(times), 1), max(times, default=0)
     longest = max((r["longest_episode_ms"] for r in ok), default=0)
-    print_split(ok, evicted)
-    checks = {
+    print_split(ok, sum(times))
+    return {
         "no failed request": not errors,
         f"slow decodes (below {SLOW_TOK_S:.0f} tok/s) at most 3 of {len(pressured)} pressured": len(slow) <= 3,
-        f"evicted time {evicted / 1000:.1f} s below 5 s in the pressured requests": evicted < 5000,
+        f"evicted time per pressured request: mean {mean / 1000:.2f} s below 2.5 s": mean < 2500,
+        f"evicted time per pressured request: maximum {worst / 1000:.2f} s below 5 s": worst < 5000,
         f"longest eviction episode {longest / 1000:.1f} s below 3 s": longest < 3000,
     }
-    for name, passed in checks.items():
-        print(("ok    " if passed else "MISS  ") + name)
-    return 0 if all(checks.values()) else 1
+
+
+def summarize(path: Path) -> int:
+    """The summary against the usual expectation; 0 when every point holds. One block per policy if rows have one."""
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    verdicts = []
+    for policy in dict.fromkeys(r.get("policy", "") for r in rows):
+        if policy:
+            print(f"policy {policy}")
+        checks = check_group([r for r in rows if r.get("policy", "") == policy])
+        for name, passed in checks.items():
+            print(("ok    " if passed else "MISS  ") + name)
+        verdicts.append(all(checks.values()))
+    return 0 if all(verdicts) else 1
 
 
 def parse_args() -> argparse.Namespace:
@@ -278,6 +326,9 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--pairs", type=int, default=10, help="pairs of 30K and 130K requests (10 pairs: 20 requests)")
     ap.add_argument("--port", type=int, default=8091)
     ap.add_argument("--ctx", type=int, default=140000)
+    ap.add_argument(
+        "--priority-pattern", default="", help="TONA_PRIORITY per pair, cycling, e.g. work,balanced,balanced,work"
+    )
     ap.add_argument("--tag", default="r8")
     ap.add_argument("--out", default="", help="directory of the result files (default work/r8/<tag>)")
     ap.add_argument("--model", default=MODEL)
