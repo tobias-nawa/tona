@@ -99,3 +99,11 @@ target_link_libraries(test_cuda_ik_mix PRIVATE tona_backend_cuda)
 set_target_properties(test_cuda_ik_mix PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
 add_test(NAME cuda_ik_mix COMMAND test_cuda_ik_mix)
 set_tests_properties(cuda_ik_mix PROPERTIES LABELS gpu)
+
+# Weight types of the Inkling file on the GPU against the CPU dequantization; needs the GPU, no model file
+add_executable(test_cuda_ik_quant tests/test_cuda_ik_quant.cu)
+target_include_directories(test_cuda_ik_quant PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_cuda_ik_quant PRIVATE tona_backend_cuda)
+set_target_properties(test_cuda_ik_quant PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+add_test(NAME cuda_ik_quant COMMAND test_cuda_ik_quant)
+set_tests_properties(cuda_ik_quant PROPERTIES LABELS gpu)

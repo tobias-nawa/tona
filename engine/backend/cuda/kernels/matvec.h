@@ -11,6 +11,7 @@
 #include <string>
 
 #include "backend/cuda/kernels/dequant_q8.h"
+#include "backend/cuda/kernels/dequant_q8_iq1.h"
 #include "backend/cuda/kernels/dequant_q8_staged.h"
 #include "backend/cuda/kernels/matvec_exp_fast.h"
 #include "backend/cuda/kernels/matvec_warp.h"
@@ -159,7 +160,7 @@ inline void dispatch_q8_lanes(const MatvecArgs& a, cudaStream_t st) {
 
 template <uint32_t T>
 constexpr bool is_sb256_exp_w32() {
-    return T == 13 || T == 16 || T == 18 || T == 21 || T == 22 || T == 23;
+    return T == 13 || T == 16 || T == 17 || T == 18 || T == 19 || T == 21 || T == 22 || T == 23;
 }
 
 constexpr int kExpRows = 4;  // rows per warp of the IQ2_XXS experts (test_cuda_matvec --bench)
@@ -379,8 +380,14 @@ inline bool launch_matvec_iq(uint32_t type, const MatvecArgs& a, cudaStream_t st
         case 16:
             dispatch_q8<16>(a, st);
             return true;
+        case 17:
+            dispatch_q8<17>(a, st);
+            return true;
         case 18:
             dispatch_q8<18>(a, st);
+            return true;
+        case 19:
+            dispatch_q8<19>(a, st);
             return true;
         case 20:
             dispatch_q8<20>(a, st);

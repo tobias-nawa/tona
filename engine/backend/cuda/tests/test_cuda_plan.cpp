@@ -49,7 +49,8 @@ void test_arch_and_types() {
     EXPECT(effective_free_vram(85 * g, 121 * g, 200 * g, true) == 121 * g);   // UMA clamps to cuda_total
     EXPECT(effective_free_vram(85 * g, 121 * g, 0, true) == 85 * g);          // fallback when free_ram unavailable
     const std::set<uint32_t> t = supported_weight_types();
-    for (uint32_t id : {0u, 1u, 8u, 12u, 13u, 14u, 16u, 18u, 20u, 21u, 22u, 23u, 30u, 42u}) EXPECT(t.contains(id));
+    for (uint32_t id : {0u, 1u, 8u, 12u, 13u, 14u, 16u, 17u, 18u, 19u, 20u, 21u, 22u, 23u, 30u, 42u})
+        EXPECT(t.contains(id));
     EXPECT(!t.contains(1019u));
 }
 

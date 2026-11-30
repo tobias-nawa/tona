@@ -66,7 +66,7 @@ __device__ __forceinline__ void moe_tc_dequant_tile(const uint8_t* w_exp, int64_
 #pragma unroll
         for (int g = 0; g < 4; ++g) {
             const float sc = (g < 2) ? dec.s_lo : dec.s_hi;
-            const float bi = is_u8_weight<T>() ? ((g < 2) ? dec.b_lo : dec.b_hi) : 0.0f;
+            const float bi = has_offset<T>() ? ((g < 2) ? dec.b_lo : dec.b_hi) : 0.0f;
             const uint32_t u0 = static_cast<uint32_t>(dec.w[2 * g]);
             const uint32_t u1 = static_cast<uint32_t>(dec.w[2 * g + 1]);
             auto deq = [&](uint32_t u, int sh) -> float {
