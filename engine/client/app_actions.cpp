@@ -9,6 +9,7 @@
 #include "core/hw.h"
 #include "core/module.h"
 #include "core/sys.h"
+#include "core/use_policy.h"
 
 namespace fs = std::filesystem;
 
@@ -54,6 +55,20 @@ void Center::do_download(const std::string& id) {
         return control_->download(
             id, drafter, [this](const std::string& line) { post([line = line](UiState& ui) { ui.job = line; }); });
     });
+}
+
+// The user read the policy in the dialog (Tona's copy of the text) and accepted it: record, then download
+void Center::do_accept_policy(const std::string& id) {
+    const install::CatalogEntry* e = install::find_entry(id);
+    if (!e) return;
+    const install::UsePolicy p = install::use_policy_of(*e);
+    if (const std::string err =
+            install::record_acceptance(*e, p, install::pinned_policy(p), env_.models_dir, install::now_utc());
+        !err.empty()) {
+        ui_.message = err;
+        return;
+    }
+    do_download(id);
 }
 
 void Center::do_start(bool free_port) {

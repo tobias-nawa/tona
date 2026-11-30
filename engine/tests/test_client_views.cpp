@@ -216,6 +216,25 @@ void test_states() {
     dump("help", lines);
 }
 
+// The use-policy step: the dialog fits the screen, shows the statements, the copy's date and the position
+void test_policy_dialog() {
+    UiState s = state("status-decode.json");
+    s.tab = Tab::Models;
+    for (ModelCard& c : s.offer.cards)
+        if (!c.id.empty()) {
+            c.policy_name = "Model Acceptable Use Policy", c.policy_url = "https://example.org/policy";
+            c.policy_read = "2026-11-30", c.policy_text = "You agree not to misuse the model.\nSecond paragraph.";
+        }
+    s.modal = Modal::Policy, s.ask = Ask::Download, s.ask_arg = "ornith-1.5-35b-a3b";
+    const Lines lines = render(s);
+    expect_fits(lines, 80, 24);
+    const std::string t = plain(lines);
+    EXPECT(has(t, "Model Acceptable Use Policy for Ornith") && has(t, "not host them"));
+    EXPECT(has(t, "read on 2026-11-30") && has(t, "lines 1 to ") && has(t, "Enter accept") && has(t, "Esc decline"));
+    expect_no_raw_keys(t);
+    dump("policy", lines);
+}
+
 void test_dialogs() {
     UiState s = state("status-decode.json");
     s.tab = Tab::Models, s.modal = Modal::Confirm, s.ask = Ask::SwitchModel, s.ask_arg = "ornith-1.5-35b-a3b";
@@ -427,6 +446,7 @@ int main(int argc, char** argv) {
         test_agents_and_settings_pages();
         test_states();
         test_dialogs();
+        test_policy_dialog();
         test_download_dialog_shows_the_licence();
         test_download_dialog_without_licence_or_condition();
         test_update_dialog_release_notes();

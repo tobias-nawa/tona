@@ -43,6 +43,8 @@ struct ModelCard {
     bool license_checked = false;                         // false: "licence text not checked yet"
     std::string license_name, license_url, license_note;  // shown before a download (install::LicenceInfo)
     std::string policy_name, policy_url;                  // the use policy beside the licence; empty: none
+    std::string policy_text, policy_read;                 // Tona's copy of its text, the day it was read
+    bool policy_accepted = false;                         // recorded and still the accepted text (set by the program)
 };
 
 struct Offer {

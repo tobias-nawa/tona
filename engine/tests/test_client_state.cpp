@@ -101,6 +101,37 @@ void test_first_start_download_asks_first() {
     EXPECT(handle_key(s, code(KeyCode::Enter)).kind == ActionKind::RunInstaller);
 }
 
+// A model with a use policy: the confirmation of the download opens the policy first; Enter there accepts and only
+// then the program records and downloads, Esc declines and nothing happens; an accepted policy asks nothing more
+void test_download_policy_step() {
+    UiState s = running_state();
+    s.tab = Tab::Models;
+    for (ModelCard& c : s.offer.cards)
+        if (c.id == "nemotron-bolt-74b-a9b-24gb") {
+            c.policy_name = "Model Acceptable Use Policy", c.policy_url = "https://example.org/policy";
+            c.policy_read = "2026-11-30";
+            for (int i = 0; i < 60; i++) c.policy_text += "Rule " + std::to_string(i) + ": do not misuse the model.\n";
+        }
+    handle_key(s, code(KeyCode::Down)), handle_key(s, code(KeyCode::Down));  // Coder, Ornith, then Bolt
+    EXPECT(handle_key(s, ch('d')).kind == ActionKind::None && s.modal == Modal::Confirm);
+    EXPECT(handle_key(s, code(KeyCode::Enter)).kind == ActionKind::None && s.modal == Modal::Policy);
+    EXPECT(s.ask_arg == "nemotron-bolt-74b-a9b-24gb" && s.policy_scroll == 0);
+    EXPECT(handle_key(s, code(KeyCode::Down)).kind == ActionKind::None && s.policy_scroll == 1);
+    handle_key(s, ch('G'));
+    EXPECT(s.policy_scroll == (int)policy_lines(s).size() - kPolicyRows && s.policy_scroll > 20);
+    handle_key(s, code(KeyCode::Down));
+    EXPECT(s.policy_scroll == (int)policy_lines(s).size() - kPolicyRows);                          // never past the end
+    EXPECT(handle_key(s, code(KeyCode::Esc)).kind == ActionKind::None && s.modal == Modal::None);  // declined
+    handle_key(s, ch('d')), handle_key(s, code(KeyCode::Enter));
+    EXPECT(s.modal == Modal::Policy && s.policy_scroll == 0);
+    const Action accept = handle_key(s, code(KeyCode::Enter));
+    EXPECT(accept.kind == ActionKind::AcceptPolicy && accept.arg == "nemotron-bolt-74b-a9b-24gb" &&
+           s.modal == Modal::None);
+    for (ModelCard& c : s.offer.cards) c.policy_accepted = true;  // recorded: the plain confirmation downloads
+    handle_key(s, ch('d'));
+    EXPECT(handle_key(s, code(KeyCode::Enter)).kind == ActionKind::Download && s.modal == Modal::None);
+}
+
 void test_models_page_keys() {
     UiState s = running_state();
     s.tab = Tab::Models;
@@ -335,6 +366,7 @@ int main(int argc, char** argv) {
         test_tabs_and_help();
         test_close_dialog();
         test_models_page_keys();
+        test_download_policy_step();
         test_first_start_download_asks_first();
         test_models_filters();
         test_agents_page();

@@ -197,13 +197,20 @@ After the download, the hub's LICENSE file (or the link) is stored as `TONA-LICE
 ## Use policies
 
 Some publishers set a use policy beside the licence (Inkling: the Model Acceptable Use Policy). It binds you directly;
-Tona does not host the weights and is not a party. A model with a policy is not downloaded before you have read its full
-text and accepted it: `tona accept <model>` shows the licence, the policy text, the duty to pass the policy on when you
-open the API to others and the known limitations of the model, then asks. A "no" records nothing. The acceptance is
-stored as `TONA-POLICY-ACCEPTED.json` next to the model files (time, policy URL, SHA-256 of the text, model, repository,
-revision). Before every download Tona fetches the policy again: another hash asks again; without a connection the last
-acceptance holds, and without one there is nothing to accept. `tona licence <model>` and the download dialog show the
-policy link.
+Tona does not host the weights and is not a party. A model with a policy is not downloaded before you have read its
+full text and accepted it. In the control centre, Enter on the download dialog opens the policy step: the statements
+(the weights come from the publisher via Hugging Face, you pass the policy on when you open the API to others), the
+known limitations and the full text. Arrow keys and Space scroll, Enter accepts, Esc declines and records nothing.
+`tona accept <model>` does the same on the command line (for scripts: it needs a terminal to answer).
+
+The text shown is Tona's copy, pinned in the offer data (`data/modeldb/policies/`, with the day it was read). The
+acceptance is stored as `TONA-POLICY-ACCEPTED.json` next to the model files (time, policy URL, SHA-256 of the text,
+model, repository, revision). Before every download Tona fetches the publisher's page and compares its text, with
+scripts, styles, navigation, footer, tags and white space removed, against the copy: the same text asks nothing, however
+the page bytes change; a different text is shown (live) and asked again. Offline, the copy is shown and the last
+acceptance holds. A server start never waits for the network: it compares the acceptance with what the last check
+saw, and refuses with `tona accept <model>` when the policy changed since. `tona licence <model>` and the download
+dialog show the policy link.
 
 A gated repository answers 401 or 403. Tona never accepts terms for you: open the model page, accept the terms there,
 create an access token and set `HF_TOKEN`, then start again. The token goes to the hub only, never to the servers it

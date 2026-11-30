@@ -60,6 +60,8 @@ private:
     // actions (app_actions.cpp)
     void do_switch(const std::string& id);
     void do_download(const std::string& id);
+    void do_accept_policy(const std::string& id);
+    std::vector<std::string> accepted_policies() const;
     void do_start(bool free_port);
     void do_update_key(const std::string& key);
     void do_launch_agent();

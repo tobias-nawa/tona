@@ -50,3 +50,15 @@ def test_every_model_card_and_task_is_in_the_output():
     for task in offer["tasks"]:
         assert gen.lit(task["id"]) in out
     assert out.count("Level::") == len(offer["models"]) * len(offer["languages"])
+
+
+def test_long_policy_text_is_split_into_literals_and_read_from_its_file(tmp_path, monkeypatch):
+    text = "Rule one.\n" * 700  # 7000 bytes: more than one piece
+    lit = gen.lit_long(text)
+    assert lit.count('"\\n') >= 0 and len([p for p in lit.split("\n") if p.strip()]) == 4
+    assert gen.lit_long("") == '""'
+    (tmp_path / "data" / "modeldb" / "policies").mkdir(parents=True)
+    (tmp_path / "data" / "modeldb" / "policies" / "p.txt").write_text("Be kind.\n", encoding="utf-8")
+    monkeypatch.setattr(gen, "REPO", tmp_path)
+    assert gen.policy_text({"text_file": "policies/p.txt"}) == '"Be kind."'
+    assert gen.policy_text({}) == '""'

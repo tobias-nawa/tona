@@ -35,8 +35,19 @@ in::ModelSource source_of(const TestServer& s) {
     return src;
 }
 
-in::UsePolicy policy_of(const TestServer& s) {
-    return {"Model Acceptable Use Policy", "http://127.0.0.1:" + std::to_string(s.port()) + "/policy"};
+const char* kPinned = "Do not misuse the model.\n\nDo not break the law.\n";
+
+in::UsePolicy policy_of(const TestServer& s, const std::string& pinned = kPinned) {
+    return {"Model Acceptable Use Policy", "http://127.0.0.1:" + std::to_string(s.port()) + "/policy", pinned,
+            "2026-11-30"};
+}
+
+// The page as a browser gets it: frame, script with a changing nonce, the policy text with other line breaks
+std::string page(const std::string& nonce, const std::string& body = "Do not misuse the model. Do not break the law.") {
+    return "<html><head><style>p{margin:0}</style><script>var n='" + nonce +
+           "';</script></head><body><nav>Home Docs "
+           "Blog</nav><main><p>" +
+           body + "</p></main><footer>Cookie settings " + nonce + "</footer></body></html>";
 }
 
 in::AcceptIo answering(bool yes, std::string& shown, int& asked) {
@@ -54,12 +65,21 @@ void test_no_policy_never_blocks(const fs::path& dir) {
     TestServer srv;
     EXPECT(in::policy_gate(e, {}, dir.string(), source_of(srv)).empty());
     EXPECT(in::check_policy(e, {}, dir.string(), source_of(srv)).state == in::PolicyState::NoPolicy);
+    EXPECT(in::policy_start_gate(e, {}, dir.string()).empty());
+}
+
+void test_normalized_text() {
+    EXPECT(in::normalize_policy(page("a")) == "Do not misuse the model. Do not break the law.");
+    EXPECT(in::normalize_policy(page("b")) == in::normalize_policy(page("zzz")));  // nonce and cookie text are frame
+    EXPECT(in::normalize_policy("A &amp; B&nbsp;&lt;c&gt;\n\n  d\x01") == "A & B <c> d");
+    EXPECT(in::policy_hash(kPinned) == in::policy_hash("Do not misuse the model. Do not break the law."));
+    EXPECT(in::policy_hash("one") != in::policy_hash("two"));
 }
 
 void test_accept_records_and_opens_the_gate(const fs::path& dir) {
     const in::CatalogEntry e = entry();
     TestServer srv;
-    srv.set("/policy", Route(std::string("Do not misuse the model.\x1b[31m\n")));
+    srv.set("/policy", Route(page("n1")));
     const std::string models = (dir / "accept").string();
     const in::UsePolicy p = policy_of(srv);
     const std::string before = in::policy_gate(e, p, models, source_of(srv));
@@ -67,21 +87,24 @@ void test_accept_records_and_opens_the_gate(const fs::path& dir) {
     std::string shown;
     int asked = 0;
     EXPECT(in::accept_policy(e, p, models, source_of(srv), {"weaker at Rust"}, answering(true, shown, asked)).empty());
-    EXPECT(asked == 1 && has(shown, "Do not misuse the model.") && !has(shown, "\x1b"));
+    EXPECT(asked == 1 && has(shown, "Do not misuse the model.") && !has(shown, "<script>") && !has(shown, "differs"));
     EXPECT(has(shown, "Tona does not host them") && has(shown, "responsible for passing the policy on"));
     EXPECT(has(shown, "weaker at Rust") && has(shown, "Licence: Apache-2.0"));
     const nlohmann::json j = recorded(models);
     EXPECT(j.value("policy_url", "") == p.url && j.value("model", "") == "mini" && j.value("repo", "") == "org/mini");
-    EXPECT(j.value("revision", "") == e.revision && j.value("policy_sha256", "").size() == 64);
+    EXPECT(j.value("revision", "") == e.revision && j.value("policy_sha256", "") == in::policy_hash(kPinned));
     EXPECT(j.value("accepted_at", "").size() == 20 && j.value("accepted_at", "").ends_with("Z"));
     EXPECT(in::policy_gate(e, p, models, source_of(srv)).empty());
+    // the page bytes change (nonce, cookie text) and the text does not: no new question
+    srv.set("/policy", Route(page("n2-other-bytes")));
+    EXPECT(in::check_policy(e, p, models, source_of(srv)).state == in::PolicyState::Accepted);
     EXPECT(in::accept_policy(e, p, models, source_of(srv), {}, answering(true, shown, asked)).empty() && asked == 1);
 }
 
 void test_decline_records_nothing(const fs::path& dir) {
     const in::CatalogEntry e = entry();
     TestServer srv;
-    srv.set("/policy", Route(std::string("Terms.\n")));
+    srv.set("/policy", Route(page("n")));
     const std::string models = (dir / "decline").string();
     std::string shown;
     int asked = 0;
@@ -97,27 +120,40 @@ void test_decline_records_nothing(const fs::path& dir) {
 void test_changed_text_asks_again(const fs::path& dir) {
     const in::CatalogEntry e = entry();
     TestServer srv;
-    srv.set("/policy", Route(std::string("Version one.\n")));
+    srv.set("/policy", Route(page("n")));
     const std::string models = (dir / "changed").string();
     const in::UsePolicy p = policy_of(srv);
     std::string shown;
     int asked = 0;
     EXPECT(in::accept_policy(e, p, models, source_of(srv), {}, answering(true, shown, asked)).empty());
     const std::string first = in::accepted_hash(e, p, models);
-    srv.set("/policy", Route(std::string("Version two, stricter.\n")));
-    EXPECT(in::check_policy(e, p, models, source_of(srv)).state == in::PolicyState::Changed);
+    // the publisher changes the text: the live text differs from the pinned copy and from the acceptance
+    srv.set("/policy", Route(page("n", "Version two, stricter.")));
+    const in::PolicyCheck c = in::check_policy(e, p, models, source_of(srv));
+    EXPECT(c.state == in::PolicyState::Changed && c.live && has(c.now.text, "Version two, stricter."));
     EXPECT(has(in::policy_gate(e, p, models, source_of(srv)), "changed since you accepted it"));
     shown.clear();
     EXPECT(in::accept_policy(e, p, models, source_of(srv), {}, answering(true, shown, asked)).empty() && asked == 2);
-    EXPECT(has(shown, "The policy changed") && has(shown, "Version two, stricter."));
+    EXPECT(has(shown, "The policy changed") && has(shown, "live text") && has(shown, "Version two, stricter."));
     EXPECT(in::accepted_hash(e, p, models) != first && in::policy_gate(e, p, models, source_of(srv)).empty());
+    EXPECT(in::policy_start_gate(e, p, models).empty());  // the live text is the one accepted
     // another policy address: an acceptance of the old one does not carry over
     in::UsePolicy other = p;
     other.url += "?v=2";
-    srv.set("/policy?v=2", Route(std::string("Version two, stricter.\n")));
+    srv.set("/policy?v=2", Route(page("n")));
     EXPECT(in::check_policy(e, other, models, source_of(srv)).state != in::PolicyState::Accepted);
 }
 
+in::ModelSource dead_source() {
+    in::ModelSource src;
+    src.fetch.allow_http_loopback = true;
+    src.fetch.connect_seconds = 2;
+    src.fetch.read_seconds = 2;
+    src.attempts = 1;
+    return src;
+}
+
+// Without the publisher: Tona's pinned copy is shown and accepted; an acceptance holds
 void test_offline(const fs::path& dir) {
     const in::CatalogEntry e = entry();
     const std::string models = (dir / "offline").string();
@@ -126,23 +162,39 @@ void test_offline(const fs::path& dir) {
     in::UsePolicy p;
     {
         TestServer srv;
-        srv.set("/policy", Route(std::string("Terms.\n")));
         p = policy_of(srv);
-        // a publisher that does not answer and no acceptance: nothing to show, nothing to accept
-        EXPECT(in::accept_policy(e, p, models, source_of(srv), {}, answering(true, shown, asked)).empty());
     }  // the server is gone: connection refused
-    in::ModelSource src;
-    src.fetch.allow_http_loopback = true;
-    src.fetch.connect_seconds = 2;
-    src.fetch.read_seconds = 2;
-    src.attempts = 1;
-    EXPECT(in::check_policy(e, p, models, src).state == in::PolicyState::Accepted);  // the last acceptance holds
-    EXPECT(in::policy_gate(e, p, models, src).empty());
-    const std::string fresh = (dir / "fresh").string();
-    EXPECT(in::check_policy(e, p, fresh, src).state == in::PolicyState::Unreachable);
-    EXPECT(has(in::policy_gate(e, p, fresh, src), "cannot be fetched"));
-    EXPECT(has(in::accept_policy(e, p, fresh, src, {}, answering(true, shown, asked)), "cannot be shown and accepted"));
-    EXPECT(!fs::exists(fs::path(fresh) / "mini" / in::kPolicyFile));
+    const in::PolicyCheck first = in::check_policy(e, p, models, dead_source());
+    EXPECT(first.state == in::PolicyState::NotAccepted && !first.live && has(first.now.text, "Do not break the law."));
+    EXPECT(has(in::policy_gate(e, p, models, dead_source()), "has not been accepted yet"));
+    EXPECT(in::accept_policy(e, p, models, dead_source(), {}, answering(true, shown, asked)).empty() && asked == 1);
+    EXPECT(has(shown, "Do not break the law.") && has(shown, "2026-11-30"));
+    EXPECT(in::check_policy(e, p, models, dead_source()).state == in::PolicyState::Accepted);  // the acceptance holds
+    EXPECT(in::policy_gate(e, p, models, dead_source()).empty());
+    // no pinned copy and no page: nothing to show, nothing to accept
+    in::UsePolicy bare = p;
+    bare.text.clear();
+    EXPECT(has(in::accept_policy(e, bare, (dir / "bare").string(), dead_source(), {}, answering(true, shown, asked)),
+               "cannot be shown and accepted"));
+    EXPECT(!fs::exists(fs::path(dir / "bare") / "mini" / in::kPolicyFile));
+}
+
+// The start of a server reads the stored record only: it refuses an acceptance that a later check found outdated
+void test_start_gate_without_network(const fs::path& dir) {
+    const in::CatalogEntry e = entry();
+    const std::string models = (dir / "start").string();
+    EXPECT(has(in::policy_start_gate(e, in::UsePolicy{"P", "http://x/p", kPinned, "d"}, models), "not accepted"));
+    TestServer srv;
+    srv.set("/policy", Route(page("n")));
+    const in::UsePolicy p = policy_of(srv);
+    std::string shown;
+    int asked = 0;
+    EXPECT(in::accept_policy(e, p, models, source_of(srv), {}, answering(true, shown, asked)).empty());
+    EXPECT(in::policy_start_gate(e, p, models).empty());
+    srv.set("/policy", Route(page("n", "A new rule appeared.")));
+    EXPECT(in::check_policy(e, p, models, source_of(srv)).state == in::PolicyState::Changed);  // stores what it saw
+    EXPECT(has(in::policy_start_gate(e, p, models), "not accepted in its current form"));      // no network used here
+    EXPECT(!has(in::policy_start_gate(e, p, models), "cannot be fetched"));
 }
 
 }  // namespace
@@ -151,9 +203,11 @@ int main() {
     return run("use_policy", [] {
         TempDir dir("use-policy");
         test_no_policy_never_blocks(dir.path());
+        test_normalized_text();
         test_accept_records_and_opens_the_gate(dir.path());
         test_decline_records_nothing(dir.path());
         test_changed_text_asks_again(dir.path());
         test_offline(dir.path());
+        test_start_gate_without_network(dir.path());
     });
 }
