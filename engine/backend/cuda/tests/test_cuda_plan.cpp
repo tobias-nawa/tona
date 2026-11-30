@@ -8,6 +8,7 @@
 #include "backend/cuda/nh_plan.h"
 #include "backend/cuda/plan.h"
 #include "backend/cuda/prefetch_gate.h"
+#include "backend/cuda/price_track.h"
 #include "backend/cuda/q4_plan.h"
 #include "backend/cuda/share_model.h"
 #include "tests/test_support.h"
@@ -397,6 +398,37 @@ void test_prefetch_gate() {
     EXPECT(g.layer_ms(2) == 0.0 && g.layer_ms(4) == before);
 }
 
+// The CPU price at run time: a load that arrives after the calibration moves the scale (and the split with it), a
+// single stall does not, the CPU is probed while the scale is high, and the idle price comes back
+void test_price_tracker() {
+    ShareModel m;
+    m.cpu0 = 0.096, m.cpu_per = 0.022, m.pcie_per = 0.1, m.valid = true;
+    EXPECT(m.cheap_cpu_call());
+    PriceTracker t;
+    EXPECT(t.scale() == 1.0 && !t.probe_due());
+    t.observe(m.cpu_call(4, 1) * 40.0, m.cpu_call(4, 1));  // one stall: no change
+    t.observe(m.cpu_call(4, 1), m.cpu_call(4, 1));
+    t.observe(m.cpu_call(4, 1), m.cpu_call(4, 1));
+    EXPECT(t.scale() == 1.0);
+    for (int i = 0; i < 20; ++i) t.observe(m.cpu_call(4, 1) * 100.0, m.cpu_call(4, 1));  // load: 100 times slower
+    EXPECT(t.scale() > 50.0);
+    const ShareModel loaded = m.scaled(t.scale());
+    EXPECT(!loaded.cheap_cpu_call());
+    EXPECT(loaded.keep_for(4) == 0);  // the copies carry the misses
+    EXPECT(m.keep_for(4) == 0 || m.cheap_cpu_call());
+    // while the copies carry the misses the CPU is not measured: a probe after kProbeEvery plans
+    for (int i = 0; i < PriceTracker::kProbeEvery - 1; ++i) t.plan();
+    EXPECT(!t.probe_due());
+    t.plan();
+    EXPECT(t.probe_due());
+    t.observe(m.cpu_call(1, 1) * 100.0, m.cpu_call(1, 1));
+    EXPECT(!t.probe_due());
+    // the load ends: the probes measure the idle price again, the scale returns
+    for (int i = 0; i < 30; ++i) t.observe(m.cpu_call(1, 1), m.cpu_call(1, 1));
+    EXPECT(t.scale() < 1.5);
+    EXPECT(m.scaled(t.scale()).cheap_cpu_call());
+}
+
 }  // namespace
 
 int main() {
@@ -406,6 +438,7 @@ int main() {
         test_default_reserve();
         test_share_model();
         test_prefetch_gate();
+        test_price_tracker();
         test_calibration_timing();
         test_resident_and_offload_plan();
         test_lru_cache();

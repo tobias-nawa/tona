@@ -20,6 +20,15 @@ struct ShareModel {
     bool valid = false;
     static constexpr double kOverlapLoss = 0.5;
 
+    // The prices with every CPU time multiplied by `s` (the measured load of the CPU, price_track.h)
+    ShareModel scaled(double s) const {
+        ShareModel m = *this;
+        m.cpu0 *= s, m.cpu_per *= s, m.cpu_tok *= s;
+        return m;
+    }
+    // The calibrated time of one CPU call with n experts in a pass of nb tokens
+    double cpu_call(int n, int nb) const { return cpu0 + (cpu_per + cpu_tok * (nb - 1)) * n; }
+
     // The CPU price of one expert in a pass of nb tokens (0 when not calibrated)
     double cpu_one(int nb) const { return valid ? cpu0 + cpu_per + cpu_tok * (nb - 1) : 0.0; }
 

@@ -406,7 +406,9 @@ void Q4OffloadEngine::plan_layer(uint32_t l, int nb, LayerWorkPlan& plan, cudaSt
     }
     mark_hit_work(plan, compute_st, ev_fill_done_[l]);
     const int n_miss = static_cast<int>(plan.cpu_exps.size());
-    const int keep = choose_keep(cpu_keep_, share_, n_miss, nb);
+    price_.plan();
+    int keep = choose_keep(cpu_keep_, live_share(), n_miss, nb);
+    if (cpu_keep_ == kKeepAuto && keep == 0 && n_miss > 0 && price_.probe_due()) keep = 1;  // measure the CPU again
     if (keep >= 0 && n_miss > keep) promote_misses(l, nb, nu, keep, plan);
     q4_fill_cpu_w(ids, ew, miss_pos_, nb, nu, plan);
     stats_.cpu_experts += plan.n_cpu_exps;
@@ -443,6 +445,8 @@ void Q4OffloadEngine::run_cpu_misses(uint32_t l, int nb, const LayerWorkPlan& pl
                             plan.cpu_w.data()};
     cpu::experts_ffn_fix(args, h_cpu_fix_.as<int64_t>(), cpu_scratch_);
     stats_.cpu_s += std::chrono::duration<double>(Clock::now() - t0).count();
+    price_.observe(1000.0 * std::chrono::duration<double>(Clock::now() - t0).count(),
+                   share_.cpu_call(plan.n_cpu_exps, nb));
 }
 
 void Q4OffloadEngine::finish_layer(uint32_t l, int nb, const LayerWorkPlan& plan, cudaStream_t compute_st) {
