@@ -402,29 +402,37 @@ void test_prefetch_gate() {
 // single stall does not, the CPU is probed while the scale is high, and the idle price comes back
 void test_price_tracker() {
     ShareModel m;
-    m.cpu0 = 0.096, m.cpu_per = 0.022, m.pcie_per = 0.1, m.valid = true;
+    m.cpu0 = 0.096, m.cpu_per = 0.022, m.pcie_per = 0.1, m.cold1 = 0.4, m.valid = true;
     EXPECT(m.cheap_cpu_call());
+    const auto hot = [&](PriceTracker& t, double x, int n = 4) {
+        t.observe(m.cpu_call(n, 1) * x, m.cpu_call(n, 1), m.cold_call(n, 1));
+    };
+    const auto cold = [&](PriceTracker& t, double x) {
+        t.probed();
+        t.observe(m.cold_call(1, 1) * x, m.cpu_call(1, 1), m.cold_call(1, 1));
+    };
     PriceTracker t;
     EXPECT(t.scale() == 1.0 && !t.probe_due());
-    t.observe(m.cpu_call(4, 1) * 40.0, m.cpu_call(4, 1));  // one stall: no change
-    t.observe(m.cpu_call(4, 1), m.cpu_call(4, 1));
-    t.observe(m.cpu_call(4, 1), m.cpu_call(4, 1));
+    hot(t, 40.0);  // one stall: no change
+    hot(t, 1.0);
+    hot(t, 1.0);
     EXPECT(t.scale() == 1.0);
-    for (int i = 0; i < 20; ++i) t.observe(m.cpu_call(4, 1) * 100.0, m.cpu_call(4, 1));  // load: 100 times slower
+    for (int i = 0; i < 20; ++i) hot(t, 100.0);  // load: 100 times slower
     EXPECT(t.scale() > 50.0);
     const ShareModel loaded = m.scaled(t.scale());
     EXPECT(!loaded.cheap_cpu_call());
     EXPECT(loaded.keep_for(4) == 0);  // the copies carry the misses
-    EXPECT(m.keep_for(4) == 0 || m.cheap_cpu_call());
     // while the copies carry the misses the CPU is not measured: a probe after kProbeEvery plans
     for (int i = 0; i < PriceTracker::kProbeEvery - 1; ++i) t.plan();
     EXPECT(!t.probe_due());
     t.plan();
     EXPECT(t.probe_due());
-    t.observe(m.cpu_call(1, 1) * 100.0, m.cpu_call(1, 1));
+    cold(t, 100.0);
     EXPECT(!t.probe_due());
-    // the load ends: the probes measure the idle price again, the scale returns
-    for (int i = 0; i < 30; ++i) t.observe(m.cpu_call(1, 1), m.cpu_call(1, 1));
+    // the load ends: cold probes at their own reference return the scale to the idle price, although a cold call
+    // takes 4x a hot one (the same ratio against the hot reference would hold the scale at 4)
+    EXPECT(m.cold_call(1, 1) > 3.0 * m.cpu_call(1, 1));
+    for (int i = 0; i < 30; ++i) cold(t, 1.0);
     EXPECT(t.scale() < 1.5);
     EXPECT(m.scaled(t.scale()).cheap_cpu_call());
 }

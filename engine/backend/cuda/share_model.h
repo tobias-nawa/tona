@@ -25,6 +25,8 @@ struct ShareModel {
     // The same prices while the CPU team spins between the calls (cpu::TeamPool::spinning()); the team changes its wait
     // mode at run time, so a decision uses the prices of the mode it runs in
     double spin_cpu0 = 0, spin_cpu_per = 0, spin_cpu_tok = 0;
+    // A CPU call of one expert after the team slept (a probe while the copies carry the misses), calibrated cold
+    double cold1 = 0;
     bool has_spin = false;
     bool valid = false;
     static constexpr double kOverlapLoss = 0.5;
@@ -37,6 +39,11 @@ struct ShareModel {
     }
     // The calibrated time of one CPU call with n experts in a pass of nb tokens
     double cpu_call(int n, int nb) const { return cpu0 + (cpu_per + cpu_tok * (nb - 1)) * n; }
+
+    // The calibrated time of a cold CPU call with n experts in a pass of nb tokens
+    double cold_call(int n, int nb) const {
+        return cold1 + (cpu_per + cpu_tok * (nb - 1)) * (n - 1) + cpu_tok * (nb - 1);
+    }
 
     // The CPU price of one expert in a pass of nb tokens (0 when not calibrated)
     double cpu_one(int nb) const { return valid ? cpu0 + cpu_per + cpu_tok * (nb - 1) : 0.0; }
