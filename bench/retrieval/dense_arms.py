@@ -5,7 +5,7 @@ such an arm is asked for. This is a research tool: the vectors it produces are t
 has to match (AGENTS.md rule 3), so everything goes through the model authors' own code paths.
 
 Arm names:  dense:<model>[+dim=N][+int8]   cosine over chunk vectors, files ranked by their best chunk
-            hybrid:<model>[+dim=N][+int8][+lex=bm25]
+            hybrid:<model>[+dim=N][+int8][+lex=bm25|both][+rrf=K][+w=W][+level=file]
                                            Reciprocal Rank Fusion (k = 60) of that and a lexical ranking over the same
                                            chunks: SQLite FTS5 trigram (the proposed store), or own BM25 with lex=bm25
             rerank:<model>:<reranker>      top RERANK_TOP chunks of the hybrid arm re-scored by a cross-encoder
@@ -133,12 +133,13 @@ def chunk_vectors(texts_key: str, chunks: list[str], enc, model: Model, dim: int
     return vecs, seconds
 
 
-def fuse(rankings: list[list[int]]) -> list[int]:
-    score: dict[int, float] = {}
-    for ranking in rankings:
+def fuse(rankings: list[list], weights: list[float] | None = None, k: int = RRF_K) -> list:
+    """Reciprocal rank fusion of any hashable ids; `weights` scale each ranking's share."""
+    score: dict = {}
+    for ranking, weight in zip(rankings, weights or [1.0] * len(rankings), strict=True):
         for rank, i in enumerate(ranking, start=1):
-            score[i] = score.get(i, 0.0) + 1.0 / (RRF_K + rank)
-    return sorted(score, key=lambda i: (-score[i], i))
+            score[i] = score.get(i, 0.0) + weight / (k + rank)
+    return sorted(score, key=lambda i: (-score[i], str(i)) if not isinstance(i, int) else (-score[i], i))
 
 
 def files_of(chunk_ids: list[int], owners: list[str]) -> list[str]:
@@ -198,7 +199,7 @@ def build_arms(texts: dict[str, str], names: list[str], target: int, overlap: in
         vecs = to_int8(vecs) if "int8" in options else vecs
         arm_info = dense_arm(enc, model, vecs, owners)
         if kind in ("hybrid", "rerank"):
-            arm_info = hybrid_arm(arm_info, lexical_side(options, chunks, owners, arm), owners)
+            arm_info = hybrid_arm(arm_info, lexical_side(options, chunks, owners, arm), owners, options)
         if kind == "rerank":
             arm_info = rerank_arm(arm_info, chunks, owners, Reranker(*RERANKERS[parts[1]]))
         arm_info["build"] = build
@@ -215,21 +216,42 @@ def dense_arm(enc, model: Model, vecs: np.ndarray, owners: list[str]) -> dict:
     return {"chunk_ids": chunk_ids, "search": lambda q: files_of(chunk_ids(q), owners)}
 
 
-def lexical_side(options: dict[str, str], chunks: list[str], owners: list[str], arm: str) -> Callable[[str], list[int]]:
-    """Ranked chunk ids of the lexical half of a hybrid arm: FTS5 trigram (default) or own BM25 (`lex=bm25`)."""
-    if options.get("lex") == "bm25":
+def lexical_side(
+    options: dict[str, str], chunks: list[str], owners: list[str], arm: str
+) -> list[Callable[[str], list[int]]]:
+    """Ranked chunk ids of the lexical half(s) of a hybrid arm: trigram FTS5 (default), own BM25 (`lex=bm25`), both."""
+    lex = options.get("lex", "trigram")
+    sides: list[Callable[[str], list[int]]] = []
+    if lex in ("bm25", "both"):
         bm25 = rlexical.Bm25(chunks, owners)
-        return lambda q: [i for i, _ in bm25.chunk_scores(q, POOL)]
-    name = hashlib.sha256(arm.encode()).hexdigest()[:8]
-    fts = rlexical.Fts5(str(rcorpus.ROOT / f"work/retrieval/fts5-hybrid-{name}.db"), chunks, owners, "trigram")
-    return lambda q: fts.chunk_ids(q, "or", POOL)
+        sides.append(lambda q: [i for i, _ in bm25.chunk_scores(q, POOL)])
+    if lex in ("trigram", "both"):
+        name = hashlib.sha256(arm.encode()).hexdigest()[:8]
+        fts = rlexical.Fts5(str(rcorpus.ROOT / f"work/retrieval/fts5-hybrid-{name}.db"), chunks, owners, "trigram")
+        sides.append(lambda q: fts.chunk_ids(q, "or", POOL))
+    return sides
 
 
-def hybrid_arm(dense: dict, lexical_ids: Callable[[str], list[int]], owners: list[str]) -> dict:
+def hybrid_arm(
+    dense: dict, lexical: list[Callable[[str], list[int]]], owners: list[str], options: dict[str, str]
+) -> dict:
+    """RRF of the lexical and the dense ranking. Options: `rrf=<k>`, `w=<lexical weight>`, `level=file` (fuse file
+    rankings, so a strong lexical file keeps its rank; the default fuses chunk rankings)."""
+    k = int(options.get("rrf", RRF_K))
+    weight = float(options.get("w", 1.0))
+    file_level = options.get("level") == "file"
+
     def chunk_ids(query: str) -> list[int]:
-        return fuse([lexical_ids(query), dense["chunk_ids"](query)])
+        rankings = [side(query) for side in lexical] + [dense["chunk_ids"](query)]
+        return fuse(rankings, [weight] * len(lexical) + [1.0], k)
 
-    return {"chunk_ids": chunk_ids, "search": lambda q: files_of(chunk_ids(q), owners)}
+    def search(query: str) -> list[str]:
+        if not file_level:
+            return files_of(chunk_ids(query), owners)
+        rankings = [files_of(side(query), owners) for side in lexical] + [files_of(dense["chunk_ids"](query), owners)]
+        return fuse(rankings, [weight] * len(lexical) + [1.0], k)
+
+    return {"chunk_ids": chunk_ids, "search": search}
 
 
 def rerank_arm(hybrid: dict, chunks: list[str], owners: list[str], reranker: Reranker) -> dict:
