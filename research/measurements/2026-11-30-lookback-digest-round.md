@@ -30,7 +30,7 @@ the model rounds:
 3. A frozen-head miss, a probe that does not give 1.0 on `none`, or a compaction count outside 3 to 4 per window stops
    the model rounds until fixed.
 
-Corpus B contributes aggregate numbers only (token counts, recall hits, scores). Nothing of the recorded session (text,
+Corpus B and corpus C contribute aggregate numbers only (token counts, recall hits, scores). Nothing of the recorded session (text,
 file names, paths, prompts, tool output) enters a tracked file, a commit or a report; checked with `git diff --cached`
 before each commit.
 
@@ -40,10 +40,11 @@ before each commit.
 |---|---|
 | Corpus A | synthetic set: `tools/compaction/synth_session.py`, seeds 1 to 5, 60 turns each, result size 4,000 characters (about 0.4M tokens per session), labels sidecar per session |
 | Corpus B | five windows of the recorded session on this PC, each about 500K tokens of history (the whole session is about 7.8M tokens), start offsets spread evenly, never committed |
-| Variants | `digest`, `mask`, `none` |
+| Corpus C | three captured sessions of an agent harness (reference corpus, local only): 72 to 107 requests each, 10 to 11 turns, exactly one harness compaction at a prompt of 119K to 136K tokens, with ground-truth labels in the rig's format (keep, fade, superseded, returns) and the harness's own summary of 3.7K to 5.6K characters. Replayed through the same compactor at the same `n_ctx` as the harness used, so the labels see the same history. The harness summary scored on the same labels is the baseline (`harness-capture`) every Lookback variant is compared against |
+| Variants | `digest`, `mask`, `none`; on corpus C also `harness-capture` (the recorded summary replaces the history at its compaction point) |
 | Window | `n_ctx` 131,072, overhead 15K tokens, 4 characters per token estimate |
 | Events | one per request boundary (`--stride 20` messages) plus label checkpoints: about 30 per window for B, about 20 per session for A |
-| Total | 5 + 5 windows x 3 variants = 30 replays; no model, no GPU |
+| Total | 5 + 5 windows x 3 variants = 30 replays, plus 3 sessions x 4 variants = 12 on corpus C; no model, no GPU |
 | Rounds | 1 (no model, the replay is deterministic; a second round only if a result lies outside the expectation) |
 | Duration | host only, expected under 2 minutes per replay, under 1 hour in total |
 | Cost | CPU, one thread per replay, no GPU, no server; runs through `scripts/gpu_queue.py --kind cpu` |
