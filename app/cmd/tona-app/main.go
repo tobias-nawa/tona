@@ -29,6 +29,7 @@ import (
 
 type options struct {
 	port, engineURL, keyFile, dataDir, tokenFile string
+	engineControl, engineLog                     string
 	newToken, open                               bool
 }
 
@@ -65,6 +66,9 @@ func parseFlags(args []string) (options, error) {
 	fl.StringVar(&o.keyFile, "engine-key-file", defaultKeyFile(), "file with the engine key (none: no key is sent)")
 	fl.StringVar(&o.dataDir, "data-dir", defaultDataDir(), "folder for the chats and notes")
 	fl.StringVar(&o.tokenFile, "token-file", configPath("app-token"), "file with the sign-in token (mode 0600)")
+	fl.StringVar(&o.engineControl, "engine-control", "auto",
+		"start and stop the engine through this tona program: auto (next to tona-app, else on PATH), off, or an absolute path")
+	fl.StringVar(&o.engineLog, "engine-log", "", "engine log file whose tail explains a failed start (Linux: the journal of the user service)")
 	fl.BoolVar(&o.newToken, "new-token", false, "replace the sign-in token; every browser signs in again")
 	fl.BoolVar(&o.open, "open", false, "open the sign-in link in the browser")
 	if err := fl.Parse(args); err != nil {
@@ -128,7 +132,15 @@ func run(o options) error {
 	if err != nil {
 		return fmt.Errorf("port %s is busy: another tona-app runs there, or start with --port (%w)", o.port, err)
 	}
-	srv := server.NewHTTPServer(server.New(server.Config{Port: o.port, Token: token, Engine: eng, Chats: store, Notes: pages, Web: ui}))
+	ctl, err := openControl(o, eng.URL())
+	if err != nil {
+		return err
+	}
+	if ctl != nil {
+		defer ctl.Close()
+	}
+	srv := server.NewHTTPServer(server.New(server.Config{Port: o.port, Token: token, Engine: eng, Chats: store, Notes: pages,
+		Control: ctl, Web: ui}))
 	announce(o, token)
 	return serve(srv, ln)
 }
