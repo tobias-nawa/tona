@@ -12,8 +12,24 @@ is the default of Lookback, and whether it is better than the original compactio
 
 ## Prior art (searched 2026-11-30, last 12 months)
 
-Filled in from the search of this session; see the section at the end of this file. The scoring below is local because
-no benchmark found scores continuation after compaction on held real sessions (to be confirmed by the search result).
+Found by a web search on 2026-11-30 (pages opened unless marked snippet; identifiers as the tools returned them, to be
+checked before the pull request cites numbers):
+
+| Work | What it gives | Reuse |
+|---|---|---|
+| Compact-Bench, arXiv 2610.31710 (code Apache-2.0, `cai-jianfeng/compact-bench`) | full-history against summary-only continuation, retention of recurring details, chains of compactions; automatic scoring by repository tests and literal match | design and loaders; its task track needs repository snapshots and tests, which local sessions lack; the detail-retention track is the cheapest to adapt |
+| Lost in Compaction, side-constraint loss (code MIT, `compaction-integrity`) | whether user constraints survive (judge) and whether a model still obeys them (forced-choice probes, automatic) | probe design for rule obedience; `evaluate(instances, compactor)` shape |
+| Benchmarks Are Surprisingly Compaction-Friendly, arXiv 2610.31778 | rules about conduct are dropped far more often than build specifications, loss grows per compaction | evidence for scoring rules and corrections first and for chains of three |
+| CompAct-Bench, arXiv 2611.25673 | cut a successful trajectory, compact, let the same executor continue | the replay design used here |
+| Factory evaluation of context compression (blog, 2025-12-16) | probes recall, artifact trail, continuation, decision, scored by a judge | the artifact-trail probe is the nearest to the re-read score |
+| SWE-chat (ODC-BY, gated), ContextEcho, NeurIPS "What Compression Preserves" (snippet) | corpus of real sessions; drift across compactions; planted requirements with a mechanical checker | corpus for a later public run; planted rules for the synthetic calibration |
+
+None of them scores, on held real sessions and automatically, obedience to earlier corrections, repeated dropped
+approaches, re-reads and superseded values together; "dropped approach" is covered by none. No tool is adopted as is
+(neither documents scoring own trajectories), so the scoring below is local and borrows the designs above. Decision:
+the tool-test track of Compact-Bench needs snapshots and tests that the local sessions do not have, so it stays out.
+The planted-rule calibration (synthetic sessions with known rules and dropped approaches) follows the planted
+requirement design.
 
 ## Corpus
 
