@@ -151,6 +151,9 @@ void test_binding(const tona::test::TempDir& dir) {
     EXPECT(m.arch() == tona::ArchId::Qwen35Moe);
     EXPECT(m.hp().n_layer == 4 && m.hp().n_mtp == 1 && m.hp().vocab == VOCAB);
     EXPECT(m.layers().size() == 4);
+    tona::Hasher fp;
+    m.fingerprint(fp);
+    EXPECT(fp.digest() == tona::Hasher::BASIS);  // YaRN off adds nothing to the fingerprint
     for (uint32_t l = 0; l < 4; l++) {
         const auto kind = m.layers()[l].kind;
         EXPECT(kind == (l % 2 == 1 ? tona::Qwen35LayerKind::GatedAttn : tona::Qwen35LayerKind::DeltaNet));

@@ -67,7 +67,7 @@ package or repository declares (PyPI metadata, GitHub licence field), read on 20
 | astral-sh/ruff-pre-commit | `.pre-commit-config.yaml` | Apache-2.0 (the hook repository; ruff itself is MIT) |
 | shellcheck-py/shellcheck-py | `.pre-commit-config.yaml` | MIT (the wrapper; ShellCheck itself is GPL-3.0, run as a separate program) |
 | rhysd/actionlint | `.pre-commit-config.yaml` | MIT |
-| zizmorcore/zizmor-pre-commit | `.pre-commit-config.yaml` | the hook repository declares none; zizmor itself is MIT |
+| zizmor | hook `zizmor` (PyPI package, pinned) | MIT |
 | github.com/zricethezav/gitleaks/v8 | `.pre-commit-config.yaml` (gitleaks, built from this module path) | MIT |
 | go (the Go toolchain) | `toolchain/go.toml`, `scripts/go.sh`: builds and tests `tona-app`; its standard library is linked into it | BSD-3-Clause |
 | golang.org/x/vuln/cmd/govulncheck | `toolchain/go.toml`, hook `govulncheck` (`go run` of this module path) | BSD-3-Clause |
