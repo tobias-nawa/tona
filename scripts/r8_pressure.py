@@ -15,15 +15,26 @@ The script adds no VRAM load; before every start it waits until the VRAM of a pr
 Per request, one line in OUT/<tag>.jsonl: decode and prefill rate, the eviction time of the KFD processes during the
 request and its longest episode (10 ms sampler of evicted_ms), the memory pressure (PSI) and compaction stalls of the
 kernel. At the end a summary against the usual expectation (no abort, at most 3 slow of 10 pressured requests, evicted
-time below 5 s in total and no episode of 3 s or more in the pressured requests). The port is an argument, never the
-port of the running service (8662).
+time with a mean below 2.5 s and a maximum below 5 s per pressured request, no episode of 3 s or more). The sum of
+5 s over 10 requests that stood here before spread from 1.4 to 5.0 s for the unchanged default (research/measurements/
+2026-11-29-pr45-long-context.md), so it did not decide anything; the mean and maximum are the band of
+2026-11-15-pc-146-r7-r8.md.
+
+--policies work,balanced compares two policies interleaved per pair (a b b a) and is the way to compare policies;
+--sequential runs one after the other and warns. --priority-pattern work,balanced,balanced,work is the explicit
+form: the pairs run with TONA_PRIORITY cycling through the list, a new
+server per pair (a policy needs its own start), so the policies see the same pressure in turn and no order effect is
+left; with --pairs 20 and a pattern of four, every policy gets five pressured pairs. Every request records the expert
+cache hits and misses of /status. The port is an argument, never the port of the running service (8662).
 """
 
 import argparse
 import contextlib
+import dataclasses
 import glob
 import json
 import os
+import re
 import shlex
 import signal
 import subprocess
@@ -58,6 +69,12 @@ def evicted_ms() -> int:
     return sum(read_int(p) for p in glob.glob(KFD_EVICTED))
 
 
+def own_counter(log: Path) -> str:
+    """The evicted_ms file of the server itself, named in its log at start (the last start of a restarted series)."""
+    found = re.findall(r"^evicted_ms counter: (/\S+) \(", log.read_text(errors="replace"), re.MULTILINE)
+    return found[-1] if found else ""
+
+
 def psi_memory() -> dict:
     """Stall time in us of the memory pressure (some and full)."""
     out = {}
@@ -72,8 +89,14 @@ def vmstat() -> dict:
     return {k: int(table.get(k, 0)) for k in VMSTAT_KEYS}
 
 
-def snapshot() -> dict:
-    return {"evicted_ms": evicted_ms(), **psi_memory(), **vmstat()}
+def snapshot(own_path: str = "") -> dict:
+    """own_evicted_ms is the server's share of evicted_ms; the rest belongs to the other processes of the GPU driver."""
+    return {
+        "evicted_ms": evicted_ms(),
+        "own_evicted_ms": read_int(own_path) if own_path else 0,
+        **psi_memory(),
+        **vmstat(),
+    }
 
 
 class EvictionSampler(threading.Thread):
@@ -135,11 +158,11 @@ def request(url: str, prompt: str) -> dict:
     return S.parse_completion(S.post(url, "/v1/chat/completions", S.chat_body(prompt, 200)))
 
 
-def measured(url: str, prompt: str, files: list, pressured: bool, max_seconds: int) -> dict:
+def measured(url: str, prompt: str, files: list, pressured: bool, max_seconds: int, own_path: str = "") -> dict:
     """One request with the samplers around it (and the reader, when pressured); the record of the request."""
     reader = PressureReader(files, max_seconds) if pressured else None
     sampler = EvictionSampler()
-    before = snapshot()
+    before, totals = snapshot(own_path), S.status_totals(url)
     sampler.start()
     if reader:
         reader.start()
@@ -151,17 +174,48 @@ def measured(url: str, prompt: str, files: list, pressured: bool, max_seconds: i
         sampler.join()
         if reader:
             reader.stop()
-    after = snapshot()
+    after = snapshot(own_path)
+    experts = S.expert_counts(totals, S.status_totals(url))
     longest = max((ms for _, ms in sampler.episodes), default=0)
     return {
         **result,
         "pressured": pressured,
         "wall_s": round(time.time() - t0, 1),
         "evicted_ms": after["evicted_ms"] - before["evicted_ms"],
+        "own_evicted_ms": after["own_evicted_ms"] - before["own_evicted_ms"],
+        **experts,
         "longest_episode_ms": longest,
         "episodes": len(sampler.episodes),
-        "delta": {k: after[k] - before[k] for k in after if k != "evicted_ms"},
+        "delta": {k: after[k] - before[k] for k in after if k not in ("evicted_ms", "own_evicted_ms")},
     }
+
+
+def policy_of_pair(policies: list, i: int) -> str:
+    """The policy of pair i: the pattern cycles, and an even-length pattern like work,balanced,balanced,work gives every
+    policy the same number of pressured (odd) pairs."""
+    return policies[i % len(policies)] if policies else ""
+
+
+SEQUENTIAL_WARNING = (
+    "WARNING: the policies ran one after the other (--sequential). The order and the state of the machine at that hour "
+    "act on the result as much as the policy did: the first two series of research/measurements/"
+    "2026-11-29-pr45-long-context.md showed 2 to 4 times the evicted time for one policy that the interleaved series "
+    "did not reproduce."
+)
+
+
+def pattern_of(policies: list, pairs: int, sequential: bool) -> list:
+    """The policy per pair. Interleaved (the default): a b b a, repeated, so both policies get the same pressured pairs
+    in turn. Sequential only on request: all pairs of the first policy, then all of the second."""
+    if len(policies) != 2:
+        raise SystemExit("--policies takes two policies, e.g. work,balanced")
+    if sequential:
+        half = pairs // 2
+        return [policies[0]] * half + [policies[1]] * (pairs - half)
+    if pairs % 4:
+        raise SystemExit("--pairs must be a multiple of 4 for interleaved policies (a b b a)")
+    first, second = policies
+    return [first, second, second, first] * (pairs // 4)
 
 
 class Series:
@@ -184,6 +238,10 @@ class Series:
         )
         self.arm = S.Arm("r8", args.build)
         self.proc = None
+        self.policies = [x for x in args.priority_pattern.split(",") if x]
+        self.plan = []
+        if args.policies:
+            self.plan = pattern_of(args.policies.split(","), args.pairs, args.sequential)
 
     def start(self) -> None:
         S.check_port(self.args.port)
@@ -202,23 +260,37 @@ class Series:
             flush=True,
         )
 
+    def use_policy(self, i: int) -> str:
+        """A new server per pair with the policy of the pattern for this pair; "" when no pattern is given."""
+        policy = self.plan[i] if self.plan else policy_of_pair(self.policies, i)
+        if not policy:
+            return ""
+        env = {**self.cfg.base_env, "TONA_PRIORITY": policy, "TONA_VRAM_LOG": "1"}
+        self.cfg = dataclasses.replace(self.cfg, base_env=env)
+        if self.proc is not None:
+            self.stop()
+        self.start()
+        return policy
+
     def pair(self, i: int) -> None:
         pressured = i % 2 == 1
+        policy = self.use_policy(i)
         for target in TARGETS:
             salt = f"{self.args.tag}-{i}"
             prompt = S.prompt_for(self.url, self.corpus, target)
             prompt = f"Session {salt}.\n" + prompt  # a new prefix per pair: no prompt cache hit between the pairs
             try:
-                row = measured(self.url, prompt, self.files, pressured, self.args.press_max_s)
+                row = measured(self.url, prompt, self.files, pressured, self.args.press_max_s, own_counter(self.log))
             except Exception as e:  # a failed pass (barrier abort) ends the request with an error: record it, restart
-                self.record({"pair": i, "target": target, "pressured": pressured, "error": str(e)})
+                self.record({"pair": i, "target": target, "policy": policy, "pressured": pressured, "error": str(e)})
                 self.stop()
                 self.start()
                 continue
-            self.record({"pair": i, "target": target, **row})
+            self.record({"pair": i, "target": target, "policy": policy, **row})
 
     def run(self) -> None:
-        self.start()
+        if not self.policies and not self.plan:
+            self.start()
         try:
             for i in range(self.args.pairs):
                 self.pair(i)
@@ -226,24 +298,50 @@ class Series:
             self.stop()
 
 
-def summarize(path: Path) -> int:
-    """The summary against the usual expectation; 0 when every point holds."""
-    rows = [json.loads(line) for line in path.read_text().splitlines()]
+def print_split(ok: list, evicted: int) -> None:
+    own = sum(r.get("own_evicted_ms", 0) for r in ok)
+    other = evicted - own
+    print(
+        f"info  evicted time of the server itself {own / 1000:.1f} s, of the other GPU processes {other / 1000:.1f} s"
+    )
+    misses = sum(r.get("expert_misses", 0) for r in ok)
+    hits = sum(r.get("expert_hits", 0) for r in ok)
+    if hits + misses:
+        share = 100 * misses / (hits + misses)
+        print(f"info  expert cache in the pressured requests: {misses} misses, {hits} hits ({share:.1f} % misses)")
+
+
+def check_group(rows: list) -> dict:
+    """The checks of one set of requests (all of a series, or one policy of an interleaved series)."""
     pressured = [r for r in rows if r["pressured"]]
     errors = [r for r in rows if "error" in r]
     ok = [r for r in pressured if "error" not in r]
     slow = [r for r in ok if r["decode"] < SLOW_TOK_S]
-    evicted = sum(r["evicted_ms"] for r in ok)
+    times = [r["evicted_ms"] for r in ok]
+    mean, worst = sum(times) / max(len(times), 1), max(times, default=0)
     longest = max((r["longest_episode_ms"] for r in ok), default=0)
-    checks = {
+    print_split(ok, sum(times))
+    return {
         "no failed request": not errors,
         f"slow decodes (below {SLOW_TOK_S:.0f} tok/s) at most 3 of {len(pressured)} pressured": len(slow) <= 3,
-        f"evicted time {evicted / 1000:.1f} s below 5 s in the pressured requests": evicted < 5000,
+        f"evicted time per pressured request: mean {mean / 1000:.2f} s below 2.5 s": mean < 2500,
+        f"evicted time per pressured request: maximum {worst / 1000:.2f} s below 5 s": worst < 5000,
         f"longest eviction episode {longest / 1000:.1f} s below 3 s": longest < 3000,
     }
-    for name, passed in checks.items():
-        print(("ok    " if passed else "MISS  ") + name)
-    return 0 if all(checks.values()) else 1
+
+
+def summarize(path: Path) -> int:
+    """The summary against the usual expectation; 0 when every point holds. One block per policy if rows have one."""
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    verdicts = []
+    for policy in dict.fromkeys(r.get("policy", "") for r in rows):
+        if policy:
+            print(f"policy {policy}")
+        checks = check_group([r for r in rows if r.get("policy", "") == policy])
+        for name, passed in checks.items():
+            print(("ok    " if passed else "MISS  ") + name)
+        verdicts.append(all(checks.values()))
+    return 0 if all(verdicts) else 1
 
 
 def parse_args() -> argparse.Namespace:
@@ -255,6 +353,13 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--pairs", type=int, default=10, help="pairs of 30K and 130K requests (10 pairs: 20 requests)")
     ap.add_argument("--port", type=int, default=8091)
     ap.add_argument("--ctx", type=int, default=140000)
+    ap.add_argument(
+        "--priority-pattern", default="", help="TONA_PRIORITY per pair, cycling, e.g. work,balanced,balanced,work"
+    )
+    ap.add_argument("--policies", default="", help="compare two policies, e.g. work,balanced: interleaved per pair")
+    ap.add_argument(
+        "--sequential", action="store_true", help="with --policies: one policy after the other (warns: order effect)"
+    )
     ap.add_argument("--tag", default="r8")
     ap.add_argument("--out", default="", help="directory of the result files (default work/r8/<tag>)")
     ap.add_argument("--model", default=MODEL)
@@ -262,6 +367,10 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--corpus", default="work/corpus/code.txt", help="made by scripts/make_corpus.py if missing")
     ap.add_argument("--press-max-s", type=int, default=3850, help="RuntimeMaxSec of every reader scope")
     args = ap.parse_args()
+    if args.sequential and not args.policies:
+        ap.error("--sequential needs --policies")
+    if args.policies and args.priority_pattern:
+        ap.error("--policies and --priority-pattern exclude each other")
     if args.port in FORBIDDEN_PORTS:
         ap.error(f"port {args.port} belongs to the running service")
     return args
@@ -270,8 +379,13 @@ def parse_args() -> argparse.Namespace:
 def main() -> int:
     args = parse_args()
     series = Series(args)
+    if args.sequential:
+        print(SEQUENTIAL_WARNING, flush=True)
     series.run()
-    return summarize(series.jsonl)
+    code = summarize(series.jsonl)
+    if args.sequential:
+        print(SEQUENTIAL_WARNING)
+    return code
 
 
 if __name__ == "__main__":
