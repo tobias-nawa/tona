@@ -9,7 +9,7 @@ Requirements (native Windows, no WSL):
 - Windows 10/11 x64 with Visual Studio 2022 Build Tools (`Desktop development with C++`, MSVC 19.44+)
 - CMake 3.28+, Ninja, Git, Python 3.11+
 - OpenSSL 3.x development files (headers and MSVC import libraries; pass `-DOPENSSL_ROOT_DIR=...` if CMake does not find them, and put its `bin` folder on `PATH` for tests)
-- For a CUDA backend: NVIDIA CUDA Toolkit (`nvcc`) and current display driver
+- For the CUDA backend: NVIDIA CUDA Toolkit 13.0 or newer (`nvcc`; the CI job uses the pinned redistributable archives of 13.0.2) and a current display driver; the backend itself builds with MSVC as the nvcc host compiler
 
 Open an **x64 Native Tools Command Prompt** (or run `vcvars64.bat`) and build the engine and `tona.exe`:
 
@@ -43,6 +43,18 @@ work\venv-tools\Scripts\pip install -r tools\gates\requirements.txt
 work\venv-tools\Scripts\pre-commit install
 work\venv-tools\Scripts\pre-commit run --all-files
 ```
+
+## CUDA backend
+
+```bat
+cmake -S engine -B work\build\cuda -G Ninja -DCMAKE_BUILD_TYPE=Release -DTONA_MODEL=NUL -DTONA_LLAMACPP_BUILD=NUL ^
+    -DTONA_BACKEND_CUDA=ON -DTONA_CUDA_ARCHS="89;120"
+cmake --build work\build\cuda
+```
+
+The CI job `engine-windows-cuda` does this on `windows-latest` without a GPU (compile and link of `tona_backend_cuda`,
+`tona-server`, `tona-check`, `tona-bolt-bench` and the device tests for sm_89 and sm_120; `ctest -L unit` runs the host planning
+tests). Whether the backend runs on a Windows GPU is a separate check on a machine with one (WDDM and TDR below).
 
 ## GPU safety (TDR)
 
