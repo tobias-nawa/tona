@@ -254,3 +254,79 @@ Rule 3 (wide against narrow, 512-token chunks, 10,000 tokens each, teacher-force
 
 Verdict: pass (upper ends -0.0001 and +0.0014, limit 0.01). Kept.
 
+
+## Run 4, lever 4: prefill chunk size (plan, written before the run)
+
+Exploration first (single runs, `tona-ik-dump --prefill W`, `TONA_IK_MAX_PASS` raised, prefill tok/s, round 2 of 3), with
+the tile rule of run 3 (`nt >= 1024` 128, `nt >= 256` 64, else 32 rows per expert tile):
+
+| Prompt | chunk 512 | 1,024 | 2,048 | 4,096 |
+|---|---|---|---|---|
+| 4,096 | 1,091 | 1,116 | 1,258 | 1,262 |
+| 16,384 | 1,036 | 1,058 | 1,194 | 1,198 |
+| 32,768 | 979 | 1,002 | 1,127 | 1,130 |
+
+Findings: the rate rises with the chunk at every context up to 32K and is flat from 2,048 to 4,096 (0.4 %): the
+decode of the expert weights is amortized, and the attention (now on tensor cores) does not grow enough to turn the
+curve. Peak VRAM changes by 0.12 GiB from chunk 512 to 4,096 (13.04 to 13.16 GiB on the device) apart from the longer
+ring of the local layers. A cost model with a calibration at start has nothing to choose between: the per-token cost
+falls to a floor at 2,048 at every measured context, so the choice is the widest chunk that the VRAM allows.
+
+Second finding, the expert tile (`TONA_IK_BM`, 4,096-token prompt, chunk x rows per tile, tok/s):
+
+| chunk | 32 rows | 64 rows | 128 rows |
+|---|---|---|---|
+| 512 | 1,185 | 1,091 | 865 |
+| 1,024 | 1,286 | 1,260 | 1,112 |
+| 2,048 | 1,297 | 1,311 | 1,255 |
+
+The rule of run 3 (128 rows from 1,024 tokens, 64 from 256) was wrong for every chunk but 2,048 (an expert gets
+`nt / 16` tokens on average, a taller tile is padded). New rule: 32 rows below 2,048 tokens, 64 from 2,048.
+
+Change under test: `IkForward` takes the widest pass as a parameter (graphs per size on the list 128, 256, 512, ...,
+the ring of the local layers is window + widest pass); the backend picks the chunk: with a requested context the widest of
+2,048 / 1,024 / 512 that still fits it, without one the widest that costs at most 5 % of the context (the ring is held
+twice, live and saved: +0.25 GiB at 2,048); `TONA_IK_PREFILL_CHUNK` forces it. The expert tile follows the new rule.
+
+| Item | Plan |
+|---|---|
+| Question | what do the chunk and the tile rule gain over fixed 512 with the old rule, at a short prompt, 4K, 16K and 32K |
+| Arms | A = commit fbceee35 behaviour (`TONA_IK_MAX_PASS=512 TONA_IK_BM=64 --prefill 512`); B = new (`TONA_IK_MAX_PASS=2048`, default rule, `--prefill 2048`); AB/BA, 3 rounds, `--prefill` runs 3 internal rounds (the first is cold and not used) |
+| Prompts | 512 (short: one chunk in both arms, shows the tile rule alone), 4,096, 16,384, 32,768 tokens of repository documents (not the code and shell texts of rule 3) |
+| Expectation | 512: +8 % (tile rule, 1,091 to 1,185 in the exploration); 4K: +20 % (1,091 to 1,311); 16K: +16 %; 32K: +14 %; tolerance +-4 points |
+| Active tooling | none |
+| Size | 3 rounds x 2 arms x (3 + 12 + 50 + 100 s) of the three internal rounds: about 40 minutes of GPU 0; the smallest size that shows a 4 % difference at 32K against a spread of 0.1 % in the exploration |
+| Check after | rule 3 where the chunk leaves 128 to 512: wide arm at chunk 2,048 against narrow, code and shell; the head returns the logits of the last 512 tokens of each chunk only (`--nll-tail 512`, 2,048 tokens of logits do not fit in VRAM), four offsets (0, 512, 1,024, 1,536) so that every position is covered once; kept only if the upper end of the 95 % interval stays below 0.01 |
+
+### Run 4, lever 4: results
+
+Conditions: same VM and GPU 0 as lever 2; `quiet_check` ok before (17:52) and after (18:08) the timing runs, before
+(18:09) and after (18:20) the rule-3 runs.
+
+Prefill rate, `--prefill` (tok/s, mean of rounds 2 and 3 of each of three AB/BA runs; spread of the six values in
+brackets). A = fixed chunk 512 with the old tile rule; B = chunk 2,048 (512 for the 512-token prompt) with the new rule:
+
+| Prompt | A | B | Gain | Expectation |
+|---|---|---|---|---|
+| 512 tokens | 1,106 (1,102 to 1,118) | 1,213 (1,213 to 1,218) | +9.7 % | +8 % |
+| 4,096 | 1,086 (1,084 to 1,093) | 1,310 (1,310 to 1,310) | +20.7 % | +20 % |
+| 16,384 | 1,035 (1,034 to 1,040) | 1,243 (1,243 to 1,244) | +20.1 % | +16 % |
+| 32,768 | 979 (979 to 980) | 1,169 (1,169 to 1,170) | +19.4 % | +14 % |
+
+All within or above the plan; the long prompts gain more than expected because the tensor-core attention keeps the
+cost of a wide chunk at long context low. The first (cold) round of each run is 1 to 8 % lower and not used.
+
+Rule 3 (wide at chunk 2,048 against narrow, logits of the last 512 tokens of each chunk, four chunk offsets so that every
+position is covered once; pooled from the four runs per text, 9,996 tokens each):
+
+| Text | Mean d (wide - narrow) | 95 % interval | Per run (mean d) |
+|---|---|---|---|
+| Code | -0.00093 | [-0.00365, +0.00180] | -0.0058, -0.0033, +0.0016, +0.0042 |
+| Shell | -0.00010 | [-0.00268, +0.00249] | 0.0000, -0.0020, -0.0014, +0.0034 |
+
+Verdict: pass (upper ends 0.0018 and 0.0025, limit 0.01). The mean absolute change per token is 0.04 to 0.05 nats as in
+the other checks. Kept.
+
+End-to-end: `tona-server` with `--ctx 20000` chose the larger chunk, loaded (12.16 GB VRAM) and answered both chat
+requests correctly at 83.4 and 75.4 tok/s (decode, speculative history drafts on).
+

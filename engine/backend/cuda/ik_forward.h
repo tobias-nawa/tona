@@ -12,12 +12,13 @@
 
 namespace tona::cuda {
 
-constexpr int kIkMaxPass = 512;  // tokens of one forward pass (the prefill chunk)
+constexpr int kIkMaxPass = 512;      // tokens of one forward pass (the prefill chunk), default
+constexpr int kIkWidestPass = 4096;  // upper bound of the widest pass (TONA_IK_MAX_PASS)
 
 class IkForward {
 public:
     // max_ctx: positions of the global layers' KV cache
-    IkForward(const Inkling2LoopModel& m, int64_t max_ctx);
+    IkForward(const Inkling2LoopModel& m, int64_t max_ctx, int max_pass = kIkMaxPass);
     ~IkForward();
     IkForward(const IkForward&) = delete;
     IkForward& operator=(const IkForward&) = delete;
@@ -28,6 +29,7 @@ public:
     void forward(const int32_t* tokens, int n, int n_log, float* out);
     int64_t pos() const;
     int64_t max_ctx() const;
+    int max_pass() const;  // the widest pass: the prefill chunk
     void reset();
     void set_pos(int64_t p);  // back to an earlier position (the caches of later positions are stale)
     // Uploads every weight and runs one token (then reset), so a lack of memory shows at the start

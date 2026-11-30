@@ -12,8 +12,8 @@ namespace {
 constexpr int kBlockPool = 16, kBankPool = 8;
 }
 
-IkForward::Impl::Impl(const Inkling2LoopModel& model, int64_t max_ctx_)
-    : m(model), h(model.hp()), sched(model.hp().schedule()), max_ctx(max_ctx_) {
+IkForward::Impl::Impl(const Inkling2LoopModel& model, int64_t max_ctx_, int max_pass_)
+    : m(model), h(model.hp()), sched(model.hp().schedule()), max_ctx(max_ctx_), max_pass(max_pass_) {
     cuda_check(cudaStreamCreate(&st), "stream");
     cuda_check(cudaEventCreateWithFlags(&ev_fork, cudaEventDisableTiming), "event");
     for (int k = 0; k < 3; ++k) {
@@ -22,7 +22,8 @@ IkForward::Impl::Impl(const Inkling2LoopModel& model, int64_t max_ctx_)
     }
     pos_dev.alloc(8);
     use_graph = !env::flag("TONA_IK_GRAPH_OFF");
-    ring_len = (int)h.window + kMaxPass;  // the window plus the widest pass
+    max_pass = (int)std::clamp<int64_t>(env::integer("TONA_IK_MAX_PASS", max_pass), 8, kIkWidestPass);  // test switch
+    ring_len = (int)h.window + max_pass;  // the window plus the widest pass
     blocks.resize(kBlockPool);
     bank.resize(kBankPool);
     slots.resize(h.n_visits());
@@ -58,7 +59,7 @@ IkForward::Impl::~Impl() {
     }
     if (ev_fork) cudaEventDestroy(ev_fork);
     if (graph) cudaGraphExecDestroy(graph);
-    if (graph_wide) cudaGraphExecDestroy(graph_wide);
+    for (auto& g : graph_wide) cudaGraphExecDestroy(g.second);
     if (st) cudaStreamDestroy(st);
 }
 
@@ -283,7 +284,7 @@ void IkForward::Impl::upload_inputs(const int32_t* tokens, int n) {
     cuda_check(cudaMemcpyAsync(pos_dev.raw(), &pos, 8, cudaMemcpyHostToDevice, st), "pos");
     std::vector<IkGemmTask> tasks;  // the dense GEMM takes 128 tokens per tile
     for (int m0 = 0; m0 < n; m0 += 128) tasks.push_back({0, 0, m0, std::min(128, n - m0)});
-    if (!dense_task.bytes()) dense_task.alloc(sizeof(IkGemmTask) * (size_t)(kMaxPass / 128));
+    if (!dense_task.bytes()) dense_task.alloc(sizeof(IkGemmTask) * (size_t)(max_pass / 128));
     cuda_check(
         cudaMemcpyAsync(dense_task.raw(), tasks.data(), tasks.size() * sizeof(IkGemmTask), cudaMemcpyHostToDevice, st),
         "gemm task");
@@ -307,18 +308,23 @@ void IkForward::Impl::fetch_logits(int n_log, float* out) {
                "logits");
 }
 
+// The graph of a pass shape: one token with its logits, or a chunk without logits of a power-of-two size (the sizes the
+// prefill picks); null: the launches one by one
+cudaGraphExec_t* IkForward::Impl::graph_for(int n, int n_log) {
+    if (n == 1 && n_log == 1 && !trace) return &graph;
+    if (n_log == 0 && n >= 128 && (n & (n - 1)) == 0) return &graph_wide.try_emplace(n, nullptr).first->second;
+    return nullptr;
+}
+
 // A pass of n tokens; the logits of the last n_log tokens end up in out [n_log][vocab] (host)
 void IkForward::Impl::run(const int32_t* tokens, int n, int n_log, float* out, ref::Trace* tr) {
-    if (n < 1 || n > kMaxPass || n_log < 0 || n_log > n) throw std::logic_error("IkForward: pass width out of range");
+    if (n < 1 || n > max_pass || n_log < 0 || n_log > n) throw std::logic_error("IkForward: pass width out of range");
     if (pos + n > max_ctx) throw std::runtime_error("IkForward: context length exceeded");
     trace = tr && tr->want_named && n == 1 ? tr : nullptr;  // a trace copies to the host: no graph for it
     nt = n, n_logits = n_log, tok_off = 0, wide_pass = n > 8;
     upload_inputs(tokens, n);
     // The graphs: one token with its logits (decode), and a full chunk without logits (prefill)
-    cudaGraphExec_t* exec = nullptr;
-    if (n == 1 && n_log == 1 && !trace) exec = &graph;
-    if (n == kMaxPass && n_log == 0) exec = &graph_wide;
-    launch_pass(exec);
+    launch_pass(graph_for(n, n_log));
     if (n_log > 0) fetch_logits(n_log, out);
     cuda_check(cudaStreamSynchronize(st), "logits");
     prof.mark(kPartCopy);
@@ -329,8 +335,8 @@ void IkForward::Impl::run(const int32_t* tokens, int n, int n_log, float* out, r
 
 // Sizes every buffer for the widest pass, then runs one token eagerly: only after that a graph may be captured
 void IkForward::Impl::warm_up() {
-    const int wide = (int)std::min<int64_t>(kMaxPass, max_ctx);  // the KV cache holds max_ctx positions
-    const std::vector<int32_t> toks((size_t)kMaxPass, 0);
+    const int wide = (int)std::min<int64_t>(max_pass, max_ctx);  // the KV cache holds max_ctx positions
+    const std::vector<int32_t> toks((size_t)max_pass, 0);
     std::vector<float> lg((size_t)8 * h.vocab);
     run(toks.data(), wide, std::min(8, wide), lg.data(), nullptr);
     reset();
@@ -347,7 +353,9 @@ std::vector<float> IkForward::Impl::step(int32_t token, ref::Trace* tr) {
     return logits;
 }
 
-IkForward::IkForward(const Inkling2LoopModel& m, int64_t max_ctx) : p_(std::make_unique<Impl>(m, max_ctx)) {}
+IkForward::IkForward(const Inkling2LoopModel& m, int64_t max_ctx, int max_pass)
+    : p_(std::make_unique<Impl>(m, max_ctx, max_pass)) {}
+int IkForward::max_pass() const { return p_->max_pass; }
 IkForward::~IkForward() = default;
 std::vector<float> IkForward::step(int32_t token, ref::Trace* trace) { return p_->step(token, trace); }
 void IkForward::forward(const int32_t* tokens, int n, int n_log, float* out) {

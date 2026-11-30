@@ -1,6 +1,7 @@
 // Internal state of IkForward (ik_forward.cu, ik_visit.cu): weights on the device, the state of every visit slot, the
 // block list of the depth attention and the scratch vectors of one token.
 #pragma once
+#include <map>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -41,7 +42,7 @@ constexpr int kSideK = 0, kSideV = 1, kSideG = 2;
 constexpr int kMaxPass = kIkMaxPass;  // the buffers are sized for it by warm_up()
 
 struct IkForward::Impl {
-    Impl(const Inkling2LoopModel& model, int64_t max_ctx);
+    Impl(const Inkling2LoopModel& model, int64_t max_ctx, int max_pass);
     ~Impl();
     void reset();
 
@@ -88,6 +89,7 @@ struct IkForward::Impl {
     std::vector<IkSlot*> global_slots();
     void forward_body();  // the visits and the head up to the logits on the device
     void capture_graph(cudaGraphExec_t& exec);
+    cudaGraphExec_t* graph_for(int n, int n_log);
 
     // One visit
     void run_visit(const Inkling2Visit& v);
@@ -119,7 +121,9 @@ struct IkForward::Impl {
     cudaEvent_t ev_fork = nullptr, ev_join[3] = {};
     void fork();       // the side streams start after the work queued on st so far
     void join(int k);  // st waits for the work queued on side stream k
-    cudaGraphExec_t graph = nullptr, graph_wide = nullptr;
+    cudaGraphExec_t graph = nullptr;
+    std::map<int, cudaGraphExec_t> graph_wide;  // a chunk of a size on the list (0 logits), by tokens
+    int max_pass;                               // the widest pass: sizes buffers and the ring of the local layers
     bool use_graph = true, warmed = false;
     bool wide_pass = false;  // the pass in flight has more than 8 tokens: GEMMs on F16 activations
     DevBuf pos_dev, saved, hist_mark;

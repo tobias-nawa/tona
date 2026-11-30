@@ -7,7 +7,12 @@ namespace tona::cuda {
 
 namespace {
 // Tokens per expert tile: the weights of an expert are decoded once per tile, so a wide pass wants fewer, taller tiles
-int expert_bm(int nt) { return nt >= 1024 ? 128 : (nt >= 256 ? 64 : 32); }
+int expert_bm(int nt) {
+    static const int forced = (int)env::integer("TONA_IK_BM", 0);  // test switch: 32, 64 or 128 for every width
+    // Measured on a 4,096-token prompt (research/measurements/2026-11-30-inkling-cuda-forward.md, run 4): 32 up to
+    // 1,024 tokens, 64 at 2,048; a tile taller than the tokens an expert gets (nt / 16 on average) wastes its rows
+    return forced ? forced : (nt >= 2048 ? 64 : 32);
+}
 }  // namespace
 
 // Dense: 128 tokens per tile
@@ -24,8 +29,8 @@ void IkForward::Impl::gemm_dense(const TensorInfo& w, IkQuantX& q, int vec, floa
 // The pairs (token, expert) sorted by expert, with the tiles of up to expert_bm(nt) of them
 void IkForward::Impl::group_experts(const int* ids, int n_pairs) {
     const int n_expert = (int)h.n_expert, bm = expert_bm(nt);
-    if (gpairs.bytes() < (size_t)n_pairs * 4) gpairs.alloc((size_t)kMaxPass * h.n_used * 4);
-    if (!gtasks.bytes()) gtasks.alloc(((size_t)kMaxPass * h.n_used / 32 + n_expert) * sizeof(IkGemmTask));
+    if (gpairs.bytes() < (size_t)n_pairs * 4) gpairs.alloc((size_t)max_pass * h.n_used * 4);
+    if (!gtasks.bytes()) gtasks.alloc(((size_t)max_pass * h.n_used / 32 + n_expert) * sizeof(IkGemmTask));
     if (!gcount.bytes()) gcount.alloc(4);
     int32_t* pr = gpairs.as<int32_t>();
     IkGemmTask* tk = gtasks.as<IkGemmTask>();

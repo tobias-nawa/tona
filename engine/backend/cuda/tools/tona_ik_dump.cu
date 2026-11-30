@@ -31,6 +31,7 @@ struct Options {
     int64_t ctx = 0;
     std::set<size_t> trace_pos;
     int time_n = 0, width = 0, prefill = 0;
+    int nll_tail = 0, offset = 0;
     bool nll_ab = false;
     bool check_schedule = false, oracle = false;
 };
@@ -44,6 +45,10 @@ bool parse_option(Options& o, const std::string& a, char* value) {
         o.time_n = std::atoi(value);
     else if (a == "--prefill")
         o.prefill = std::atoi(value);
+    else if (a == "--nll-tail")
+        o.nll_tail = std::atoi(value);
+    else if (a == "--offset")
+        o.offset = std::atoi(value);
     else if (a == "--width")
         o.width = std::atoi(value);
     else if (a == "--last")
@@ -143,20 +148,32 @@ void add_nll(std::vector<double>& nll, std::vector<int>& top, const float* lg, s
 
 // Teacher-forced -log p of a text through the narrow path (passes of 8) and the wide path (chunks of 128, or `--width
 // W`): the mean difference with its 95 % interval (the rule of docs/backends/README.md#checks) and the top-1 agreement
-int nll_ab(tona::cuda::IkForward& fw, const std::vector<int32_t>& ids, size_t vocab, size_t real, size_t wide) {
+// `tail` > 0: the wide arm takes the logits of the last `tail` tokens of each chunk only (a chunk of 2,048 tokens does
+// not fit its logits in VRAM) and the narrow arm is compared at those positions
+int nll_ab(tona::cuda::IkForward& fw, const std::vector<int32_t>& ids, size_t vocab, size_t real, size_t wide,
+           size_t tail) {
     fw.warm();
     std::vector<double> nll[2];
     std::vector<int> top[2];
+    std::vector<size_t> at;  // positions of the wide arm's rows
     for (int arm = 0; arm < 2; arm++) {
         fw.reset();
         const size_t w = arm ? wide : 8;
-        std::vector<float> lg(w * vocab);
+        std::vector<float> lg(std::min(w, tail ? tail : w) * vocab);
         for (size_t i = 0; i < ids.size(); i += w) {
-            const size_t c = std::min(w, ids.size() - i);
-            fw.forward(ids.data() + i, (int)c, (int)c, lg.data());
-            for (size_t t = 0; t < c && i + t + 1 < ids.size(); t++)
-                add_nll(nll[arm], top[arm], lg.data() + t * vocab, real, ids[i + t + 1]);
+            const size_t c = std::min(w, ids.size() - i), nl = arm && tail ? std::min(c, tail) : c;
+            fw.forward(ids.data() + i, (int)c, (int)nl, lg.data());
+            for (size_t t = c - nl; t < c && i + t + 1 < ids.size(); t++) {
+                add_nll(nll[arm], top[arm], lg.data() + (t - (c - nl)) * vocab, real, ids[i + t + 1]);
+                if (arm) at.push_back(i + t);
+            }
         }
+    }
+    if (tail) {  // the narrow rows at the positions of the wide ones
+        std::vector<double> n0;
+        std::vector<int> t0;
+        for (const size_t p : at) n0.push_back(nll[0][p]), t0.push_back(top[0][p]);
+        nll[0] = n0, top[0] = t0;
     }
     const size_t n = nll[0].size();
     double sum = 0, sq = 0, abs_sum = 0;
@@ -249,7 +266,7 @@ int run_forward_mode(const Options& o, tona::cuda::IkForward& fw, const tona::In
                      const std::vector<int32_t>& ids) {
     if (o.nll_ab)
         return nll_ab(fw, ids, (size_t)model.hp().vocab, (size_t)model.hp().vocab_real,
-                      o.width > 0 ? (size_t)o.width : 128);
+                      o.width > 0 ? (size_t)o.width : 128, (size_t)o.nll_tail);
     if (o.prefill > 0) return prefill_run(fw, ids, o.prefill);
     if (o.width > 0) return width_run(fw, ids, o.width);
     if (o.time_n > 0) return time_run(fw, ids, o.time_n);
@@ -259,7 +276,8 @@ int run_forward_mode(const Options& o, tona::cuda::IkForward& fw, const tona::In
 int run(const Options& o) {
     const auto base = tona::load_model(o.model);
     const auto& model = tona::model_as<tona::Inkling2LoopModel>(*base);
-    const std::vector<int32_t> ids = read_ids(o.ids);
+    std::vector<int32_t> ids = read_ids(o.ids);
+    ids.erase(ids.begin(), ids.begin() + std::min<size_t>((size_t)o.offset, ids.size()));  // --offset: shift the chunks
     if (o.check_schedule && check_schedule(model, ids.empty() ? 1 : ids[0])) return 1;
     std::unique_ptr<tona::cuda::IkForward> fw;
     std::unique_ptr<tona::ref::Inkling2Oracle> oracle;
