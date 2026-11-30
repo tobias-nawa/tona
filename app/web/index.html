@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>tona</title>
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
+<link rel="stylesheet" href="/app.css">
+<script type="module" src="/js/main.js"></script>
+</head>
+<body>
+<header class="bar">
+  <span class="word">tona</span>
+  <span class="local">Runs on this PC</span>
+  <button id="settings-open" class="plain" type="button">Settings</button>
+</header>
+
+<main id="signin" class="signin" hidden>
+  <h1>Sign in to tona</h1>
+  <p id="signin-text">Open the link that tona-app printed when it started.</p>
+  <p class="muted">To print it again: <code>tona-app url</code></p>
+</main>
+
+<main id="app" class="cols" data-screen="chat" hidden>
+  <nav class="side" aria-label="Chats, notes and sources">
+    <div class="tabs" role="tablist" aria-label="Sections">
+      <button id="tab-chats" class="tab" role="tab" type="button" aria-selected="true" aria-controls="panel-chats">Chats</button>
+      <button id="tab-notes" class="tab" role="tab" type="button" aria-selected="false" aria-controls="panel-notes" tabindex="-1">Notes</button>
+      <button id="tab-sources" class="tab" role="tab" type="button" aria-selected="false" aria-controls="panel-sources" tabindex="-1">Sources</button>
+    </div>
+    <section id="panel-chats" class="panel" role="tabpanel" aria-labelledby="tab-chats">
+      <div class="panel-head phone">
+        <h2>Chats</h2>
+        <button id="settings-open-phone" class="plain" type="button">Settings</button>
+      </div>
+      <button id="new-chat" class="newbtn" type="button">New chat</button>
+      <ul id="chat-list" class="list"></ul>
+    </section>
+    <section id="panel-notes" class="panel" role="tabpanel" aria-labelledby="tab-notes" hidden>
+      <div class="panel-head phone">
+        <h2>Notes</h2>
+        <button id="settings-open-notes" class="plain" type="button">Settings</button>
+      </div>
+      <label for="note-search" class="sr">Search notes</label>
+      <input id="note-search" class="search" type="search" placeholder="Search notes" autocomplete="off" maxlength="80">
+      <nav id="note-tree" class="treebox" aria-label="Pages"></nav>
+      <button id="note-new" class="pg newpg" type="button"><span class="tw">+</span>New page</button>
+      <p id="note-tree-empty" class="coming" hidden>No pages yet. Notes are Markdown files in a folder on this PC.</p>
+      <p id="notes-skipped" class="coming" hidden></p>
+      <div class="tree-foot">
+        <button id="note-undo" class="plain" type="button">Undo</button>
+        <button id="note-history" class="plain" type="button">Changes</button>
+      </div>
+    </section>
+    <section id="panel-sources" class="panel" role="tabpanel" aria-labelledby="tab-sources" hidden>
+      <p class="coming"><b>Coming:</b> every file and page the AI has read, with where it came from.</p>
+    </section>
+  </nav>
+
+  <section class="chat" aria-labelledby="chat-title">
+    <div class="chat-head">
+      <button id="back" class="pback phone" type="button">Chats</button>
+      <h2 id="chat-title">New chat</h2>
+      <div class="actions">
+        <button id="rename" class="plain desk" type="button" disabled>Rename</button>
+        <button id="delete" class="plain desk" type="button" disabled>Delete</button>
+        <button id="canvas-open" class="cv phone" type="button">Canvas</button>
+        <button id="more" class="cv phone" type="button" aria-label="Chat options" disabled>More</button>
+      </div>
+    </div>
+    <div id="engine-banner" class="notice" role="status" hidden>
+      <span id="engine-banner-text"></span>
+      <button id="engine-start" class="send sm" type="button" hidden>Start</button>
+      <pre id="engine-log" class="log" hidden></pre>
+    </div>
+    <p id="notice" class="notice" role="alert" hidden></p>
+    <ol id="messages" class="msgs" aria-label="Messages"></ol>
+    <p id="status" class="sr" role="status"></p>
+    <form id="compose" class="compose">
+      <label for="input" class="sr">Message</label>
+      <textarea id="input" rows="1" placeholder="Message" autocomplete="off"></textarea>
+      <button id="stop" class="ghost" type="button" hidden>Stop</button>
+      <button id="send" class="send" type="submit">Send</button>
+      <button id="mic" class="mic phone" type="button" disabled aria-label="Dictation is coming" title="Dictation is coming"></button>
+    </form>
+  </section>
+
+  <section id="note-main" class="notes-main" aria-label="Page">
+    <p id="note-empty" class="welcome">Pick a page, or create one with New page.</p>
+    <div id="note-body" class="note" hidden>
+      <button id="note-back" class="pback phone" type="button">Pages</button>
+      <div class="note-bar">
+        <p id="note-path" class="path">
+          <span id="note-path-text"></span> · <button id="note-versions-open" class="textlink" type="button">History</button>
+          · <span id="note-versions-count">0 versions</span>
+        </p>
+        <div class="note-actions">
+          <span id="note-status" class="muted small" role="status"></span>
+          <button id="note-save" class="send sm" type="button" hidden>Save</button>
+          <button id="note-done" class="plain" type="button" hidden>Done</button>
+          <button id="note-edit" class="plain" type="button">Edit</button>
+          <button id="note-rename" class="plain" type="button">Rename</button>
+          <button id="note-move" class="plain" type="button">Move</button>
+          <button id="note-delete" class="plain" type="button">Delete</button>
+        </div>
+      </div>
+      <h2 id="note-title" class="note-title">Page</h2>
+      <p id="note-notice" class="notice" role="alert" hidden></p>
+      <p id="note-vbanner" class="notice" hidden>
+        <span id="note-vbanner-text"></span>
+        <button id="note-vback" class="textlink" type="button">Back to the page</button>
+      </p>
+      <article id="note-view" class="md" aria-label="Page text"></article>
+      <label for="note-editor" class="sr">Page text</label>
+      <textarea id="note-editor" class="editor" spellcheck="true" autocomplete="off" maxlength="262144" hidden></textarea>
+      <div id="note-kids" class="kids" hidden>
+        <b>Pages under <span id="note-kids-name"></span></b>
+        <span id="note-kids-list" class="linkrow"></span>
+      </div>
+      <div class="back">
+        <b>Linked from</b>
+        <span id="note-backlinks" class="linkrow"></span>
+      </div>
+    </div>
+  </section>
+
+  <aside class="canvas" aria-label="Canvas">
+    <div class="chead"><h3>Canvas</h3><span>Empty</span></div>
+    <p class="add">Results of this chat will appear here.</p>
+  </aside>
+</main>
+
+<dialog id="settings" aria-labelledby="settings-title">
+  <h2 id="settings-title">Settings</h2>
+  <dl class="facts">
+    <dt>Engine</dt><dd id="engine-url">unknown</dd>
+    <dt>State</dt><dd id="engine-state">unknown</dd>
+  </dl>
+  <div class="btns engine-btns" id="engine-btns" hidden>
+    <button id="engine-start-settings" class="ghost" type="button">Start engine</button>
+    <button id="engine-stop" class="ghost" type="button">Stop engine</button>
+  </div>
+  <p class="muted">More settings are coming.</p>
+  <div class="btns">
+    <button id="signout" class="ghost" type="button">Sign out</button>
+    <button id="settings-close" class="send" type="button">Close</button>
+  </div>
+</dialog>
+
+<dialog id="engine-stop-dialog" aria-labelledby="engine-stop-title">
+  <h2 id="engine-stop-title">Stop the engine?</h2>
+  <p>Answers that are being written end now. The engine stays off until you start it again.</p>
+  <div class="btns">
+    <button class="ghost" type="button" id="engine-stop-cancel">Cancel</button>
+    <button class="danger" type="button" id="engine-stop-confirm">Stop</button>
+  </div>
+</dialog>
+
+<dialog id="canvas-sheet" class="sheet" aria-labelledby="canvas-title">
+  <h2 id="canvas-title">Canvas</h2>
+  <p class="muted">Results of this chat will appear here.</p>
+  <button class="bigbtn ghost" type="button" data-close>Close</button>
+</dialog>
+
+<dialog id="chat-sheet" class="sheet" aria-labelledby="chat-sheet-title">
+  <h2 id="chat-sheet-title">This chat</h2>
+  <button id="sheet-rename" class="bigbtn ghost" type="button">Rename</button>
+  <button id="sheet-delete" class="bigbtn ghost" type="button">Delete</button>
+  <button class="bigbtn ghost" type="button" data-close>Close</button>
+</dialog>
+
+<dialog id="rename-dialog" aria-labelledby="rename-title">
+  <form id="rename-form" method="dialog">
+    <h2 id="rename-title">Rename chat</h2>
+    <label for="rename-input" class="sr">Title</label>
+    <input id="rename-input" maxlength="120" required autocomplete="off">
+    <div class="btns">
+      <button class="ghost" type="button" id="rename-cancel">Cancel</button>
+      <button class="send" type="submit">Rename</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="delete-dialog" aria-labelledby="delete-title">
+  <h2 id="delete-title">Delete this chat?</h2>
+  <p>The chat file is removed from this PC.</p>
+  <div class="btns">
+    <button class="ghost" type="button" id="delete-cancel">Cancel</button>
+    <button class="danger" type="button" id="delete-confirm">Delete</button>
+  </div>
+</dialog>
+<dialog id="note-name-dialog" aria-labelledby="note-name-title">
+  <form id="note-name-form" method="dialog">
+    <h2 id="note-name-title">New page</h2>
+    <div id="note-name-row">
+      <label for="note-name-input" class="sr">Name</label>
+      <input id="note-name-input" maxlength="80" autocomplete="off" placeholder="Name">
+    </div>
+    <div id="note-parent-row">
+      <label for="note-parent" class="lbl">Below</label>
+      <select id="note-parent"></select>
+    </div>
+    <div class="btns">
+      <button class="ghost" type="button" id="note-name-cancel">Cancel</button>
+      <button class="send" type="submit" id="note-name-ok">OK</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="note-delete-dialog" aria-labelledby="note-delete-title">
+  <h2 id="note-delete-title">Delete this page?</h2>
+  <p id="note-delete-text"></p>
+  <div class="btns">
+    <button class="ghost" type="button" id="note-delete-cancel">Cancel</button>
+    <button class="danger" type="button" id="note-delete-confirm">Delete</button>
+  </div>
+</dialog>
+
+<dialog id="note-dirty-dialog" aria-labelledby="note-dirty-title">
+  <h2 id="note-dirty-title">Unsaved changes</h2>
+  <p>Save the page first?</p>
+  <div class="btns">
+    <button class="ghost" type="button" id="note-dirty-cancel">Stay</button>
+    <button class="ghost" type="button" id="note-dirty-discard">Discard</button>
+    <button class="send" type="button" id="note-dirty-save">Save</button>
+  </div>
+</dialog>
+
+<dialog id="note-versions-dialog" class="wide" aria-labelledby="note-versions-title">
+  <h2 id="note-versions-title">History</h2>
+  <ul id="note-versions" class="plainlist"></ul>
+  <div class="btns">
+    <button class="send" type="button" id="note-versions-close">Close</button>
+  </div>
+</dialog>
+
+<dialog id="note-history-dialog" class="wide" aria-labelledby="note-history-title">
+  <h2 id="note-history-title">Changes</h2>
+  <p id="note-history-error" class="notice" role="alert" hidden></p>
+  <ul id="note-journal" class="plainlist"></ul>
+  <div class="btns">
+    <button class="send" type="button" id="note-history-close">Close</button>
+  </div>
+</dialog>
+</body>
+</html>

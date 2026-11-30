@@ -8,6 +8,7 @@
 #include "client/term.h"
 #include "client/text.h"
 #include "client/ui.h"
+#include "core/licence.h"
 #include "third_party/httplib.h"
 
 namespace tona::client {
@@ -27,8 +28,9 @@ ServerView fetch_server_view(const std::string& url) {
 }
 
 bool is_command(const std::string& word) {
-    return word == "status" || word == "models" || word == "use" || word == "config" || word == "doctor" ||
-           word == "detect" || word == "help" || word == "--help" || word == "-h";
+    return word == "status" || word == "models" || word == "licence" || word == "license" || word == "use" ||
+           word == "config" || word == "doctor" || word == "detect" || word == "help" || word == "--help" ||
+           word == "-h";
 }
 
 std::string usage_text() {
@@ -42,6 +44,8 @@ std::string usage_text() {
            "  tona models [--task ID] [--json]\n"
            "                               the models: installed, to download, coming; a task without a model\n"
            "                               is listed as coming with its note (exit 0, nothing is hidden)\n"
+           "  tona licence <model>         the licence of a model: name, link, condition and, once the model is\n"
+           "                               downloaded, the licence text stored next to its files\n"
            "  tona use <model> [--yes] [--no-restart]\n"
            "                               switch the model and restart the server; --yes cuts running conversations\n"
            "  tona config get|set <key> [value] [--yes] [--no-restart] | tona config list\n"
@@ -196,6 +200,21 @@ int cmd_models(std::vector<std::string> args, Services& svc, Io& io) {
     return kExitOk;
 }
 
+// The id of a model by its id or its name ("coder-iq1_m", "Coder")
+std::string model_id_arg(const Offer& offer, const std::string& arg) {
+    if (const ModelCard* c = offer.find(arg); c && !c->id.empty()) return c->id;
+    if (const ModelCard* c = offer.find_by_name(arg); c && !c->id.empty()) return c->id;
+    return arg;
+}
+
+int cmd_licence(const std::vector<std::string>& args, const Env& env, Services& svc, Io& io) {
+    if (args.size() != 1) return *io.err << usage_text(), kExitUsage;
+    const install::CatalogEntry* e = install::find_entry(model_id_arg(svc.offer(), args[0]));
+    if (!e) return *io.err << "tona: unknown model '" << args[0] << "' (tona models lists them)\n", kExitUsage;
+    *io.out << install::licence_text(env.models_dir, *e);
+    return kExitOk;
+}
+
 }  // namespace
 
 int run_command(const std::vector<std::string>& args, const Env& env, Services& svc, Io& io) {
@@ -205,6 +224,7 @@ int run_command(const std::vector<std::string>& args, const Env& env, Services& 
     const std::vector<std::string> rest(args.begin() + 1, args.end());
     if (word == "status") return cmd_status(rest, env, svc, io);
     if (word == "models") return cmd_models(rest, svc, io);
+    if (word == "licence" || word == "license") return cmd_licence(rest, env, svc, io);
     if (word == "use") return run_use(rest, env, svc, io);
     if (word == "config") return run_config(rest, env, svc, io);
     if (word == "doctor") return run_doctor(rest, env, svc, io);
