@@ -27,6 +27,7 @@ RRF_K = 60
 POOL = 100  # chunks per ranking that enter the fusion
 RERANK_TOP = 30
 QUERY_TASK = "Given a question about a software repository, retrieve the code or documentation that answers it"
+MAX_CHUNK_TOKENS = 1024
 RERANK_PREFIX = (
     "<|im_start|>system\nJudge whether the Document meets the requirements based on the Query and the Instruct "
     "provided. "
@@ -81,9 +82,14 @@ def load_encoder(model: Model, dim: int | None, late: bool):
 
     cls = st.MultiVectorEncoder if late else st.SentenceTransformer
     # float32: the reference numbers of the product implementation; the libraries would pick the stored bfloat16
-    return cls(
+    enc = cls(
         model.repo, revision=model.revision, truncate_dim=dim, model_kwargs={"dtype": torch.float32}, **model.kwargs
     )
+    # 1024 tokens: a chunk is never cut inside a line, so one data line can hold 50k tokens; a batch of those
+    # asked for 32 GiB in the first run (research/measurements/2026-11-30-retrieval-dense-stages.md). An index
+    # truncates the same way; the lexical arms still see the whole chunk.
+    enc.max_seq_length = min(getattr(enc, "max_seq_length", None) or MAX_CHUNK_TOKENS, MAX_CHUNK_TOKENS)
+    return enc
 
 
 def encode(encoder, model: Model, texts: list[str], is_query: bool) -> np.ndarray:
