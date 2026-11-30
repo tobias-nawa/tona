@@ -143,3 +143,25 @@ The wide pass rounds the activations to F16 where the narrow passes round to int
 oracle's own values than the decode path on this prompt, and the difference to decode is the same chaotic spread seen
 in run 1 (one changed rounding grows over 48 visits). The F16 GEMM against a double dot product of the dequantized
 rows: relative error 5e-5 for every weight type of the file (`test_cuda_ik_gemm`).
+
+### Rule 3 check of the wide pass: teacher-forced d(-log p), wide against narrow (plan before the run)
+
+Plan: scope = two texts of 10,000 tokens each (source code of the CUDA files of the forward, and shell scripts of the
+repository), each run twice teacher-forced on GPU 0: narrow arm (passes of 8 tokens, the numbers of decode, baseline) and
+wide arm (chunks of 128 tokens, the F16 GEMM path; the 512-token chunk uses the same kernels); `tona-ik-dump --nll-ab`.
+Expectation: mean d(-log p) within 0.003 nats of 0 (the prefill-against-oracle check on 93 tokens gave 5.8e-3 absolute
+mean); rule of `docs/backends/README.md#checks`: upper end of the 95 % interval below 0.01 passes. Active tooling: none.
+The task benchmark is not run (no new kind of change in the model, same weights and a rounding of the activations).
+
+Conditions (`tools/hw_report.py`, `tools/quiet_check.py` before and after, same machine as above): CPU EPYC 7742,
+2x RTX 5060 Ti 15.9 GiB (none held by others), 503.5 GiB RAM (371.5 available), CUDA 13.2, driver 595.104.02, load
+average 2.9 / 4.3 / 3.9, other programs 0.0 % of the threads, swap 0; quiet check ok before (16:14) and after (16:18).
+
+| Text | Tokens | Mean -log p narrow | Mean -log p wide | Mean d (wide - narrow) | 95 % interval | Mean abs d | Top-1 equal |
+|---|---|---|---|---|---|---|---|
+| Code | 9,999 | 0.6201 | 0.6183 | -0.00181 | [-0.00436, +0.00074] | 0.0405 | 98.26 % |
+| Shell | 9,999 | 0.9045 | 0.9042 | -0.00033 | [-0.00289, +0.00223] | 0.0456 | 97.84 % |
+
+Verdict: pass on both texts (upper end 0.0007 and 0.0022, limit 0.01). The wide pass is not worse than the narrow one
+on average (the mean is slightly negative on both); single tokens change by 0.04 nats on average, the spread of a
+rounding change in this model.

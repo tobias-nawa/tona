@@ -13,6 +13,7 @@
 #include <cstring>
 #include <fstream>
 #include <memory>
+#include <numeric>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -30,12 +31,14 @@ struct Options {
     int64_t ctx = 0;
     std::set<size_t> trace_pos;
     int time_n = 0, width = 0, prefill = 0;
+    bool nll_ab = false;
     bool check_schedule = false, oracle = false;
 };
 
 bool parse_option(Options& o, const std::string& a, char* value) {
     if (a == "--check-schedule") return o.check_schedule = true;
     if (a == "--oracle") return o.oracle = true;
+    if (a == "--nll-ab") return o.nll_ab = true;
     if (!value) return false;
     if (a == "--time")
         o.time_n = std::atoi(value);
@@ -62,7 +65,7 @@ Options parse(int argc, char** argv) {
     Options o{argv[1], argv[2], argv[3], {}};
     for (int i = 4; i < argc; i++) {
         const std::string a = argv[i];
-        const bool flag = a == "--check-schedule" || a == "--oracle";
+        const bool flag = a == "--check-schedule" || a == "--oracle" || a == "--nll-ab";
         if (!parse_option(o, a, flag || i + 1 >= argc ? nullptr : argv[i + 1]))
             throw std::invalid_argument("unknown option: " + a);
         if (!flag) i++;
@@ -124,6 +127,52 @@ int time_run(tona::cuda::IkForward& fw, const std::vector<int32_t>& ids, int n_d
     const auto t2 = Clock::now();
     std::printf("prompt %zu tokens: %.2f tok/s; decode %d tokens: %.2f tok/s\n", ids.size(),
                 (double)ids.size() / sec(t0, t1), n_decode, n_decode / sec(t1, t2));
+    return 0;
+}
+
+// -log p of the next token at every position, from logits rows of `vocab` floats of which the first `real` count
+void add_nll(std::vector<double>& nll, std::vector<int>& top, const float* lg, size_t real, int32_t next) {
+    double mx = -1e300, sum = 0;
+    size_t arg = 0;
+    for (size_t k = 0; k < real; k++)
+        if (lg[k] > mx) mx = lg[k], arg = k;
+    for (size_t k = 0; k < real; k++) sum += std::exp((double)lg[k] - mx);
+    nll.push_back(std::log(sum) + mx - (double)lg[(size_t)next]);
+    top.push_back((int)arg);
+}
+
+// Teacher-forced -log p of a text through the narrow path (passes of 8) and the wide path (chunks of 128): the mean
+// difference with its 95 % interval (the rule of docs/backends/README.md#checks) and the top-1 agreement
+int nll_ab(tona::cuda::IkForward& fw, const std::vector<int32_t>& ids, size_t vocab, size_t real) {
+    fw.warm();
+    std::vector<double> nll[2];
+    std::vector<int> top[2];
+    for (int arm = 0; arm < 2; arm++) {
+        fw.reset();
+        const size_t w = arm ? 128 : 8;
+        std::vector<float> lg(w * vocab);
+        for (size_t i = 0; i < ids.size(); i += w) {
+            const size_t c = std::min(w, ids.size() - i);
+            fw.forward(ids.data() + i, (int)c, (int)c, lg.data());
+            for (size_t t = 0; t < c && i + t + 1 < ids.size(); t++)
+                add_nll(nll[arm], top[arm], lg.data() + t * vocab, real, ids[i + t + 1]);
+        }
+    }
+    const size_t n = nll[0].size();
+    double sum = 0, sq = 0, abs_sum = 0;
+    size_t same = 0;
+    for (size_t i = 0; i < n; i++) {
+        const double d = nll[1][i] - nll[0][i];
+        sum += d, sq += d * d, abs_sum += std::fabs(d), same += top[0][i] == top[1][i];
+    }
+    const double mean = sum / (double)n, sd = std::sqrt((sq - sum * mean) / (double)(n - 1));
+    const double half = 1.96 * sd / std::sqrt((double)n);
+    std::printf(
+        "tokens %zu: mean nll narrow %.4f wide %.4f; mean d(-log p) wide - narrow %+.5f, 95%% interval [%+.5f, %+.5f], "
+        "mean |d| %.4f, top-1 equal %.2f %%\n",
+        n, std::accumulate(nll[0].begin(), nll[0].end(), 0.0) / (double)n,
+        std::accumulate(nll[1].begin(), nll[1].end(), 0.0) / (double)n, mean, mean - half, mean + half,
+        abs_sum / (double)n, 100.0 * (double)same / (double)n);
     return 0;
 }
 
@@ -207,6 +256,7 @@ int run(const Options& o) {
     else
         fw = std::make_unique<tona::cuda::IkForward>(model, o.ctx > 0 ? o.ctx : (int64_t)ids.size() + o.time_n + 16);
     if (fw) fw->warm();
+    if (fw && o.nll_ab) return nll_ab(*fw, ids, (size_t)model.hp().vocab, (size_t)model.hp().vocab_real);
     if (fw && o.prefill > 0) return prefill_run(*fw, ids, o.prefill);
     if (fw && o.width > 0) return width_run(*fw, ids, o.width);
     if (fw && o.time_n > 0) return time_run(*fw, ids, o.time_n);
