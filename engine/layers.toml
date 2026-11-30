@@ -18,31 +18,33 @@ models = ["base", "gguf", "cpu", "models/*"]
 # The CPU reference: ref_factory builds each model's oracle
 "models/ref" = ["base", "gguf", "cpu", "models", "models/*"]
 core = ["base", "gguf", "models", "models/*"]
-server = ["base", "gguf", "cpu", "models", "models/*", "core"]
-media = ["base"]
+server = ["base", "gguf", "cpu", "models", "models/*", "core", "media"]
+media = ["base", "gguf", "models", "core"]
 
 # Backends: never the server, never another backend. The runtime and the shared kernels of a backend do not include
 # its model modules (each registers itself); probes, tools and tests may.
-"backends/hip" = ["base", "gguf", "cpu", "models", "models/*", "core"]
+"backends/hip" = ["base", "gguf", "cpu", "models", "models/*", "core", "media"]
 "backends/hip/models/*" = ["base", "gguf", "cpu", "models", "models/*", "core", "backends/hip"]
 "backends/hip/probe" = ["base", "gguf", "cpu", "models", "models/*", "core", "backends/hip", "backends/hip/models/*"]
 "backends/hip/tests" = [
-    "base", "gguf", "cpu", "models", "models/*", "core", "backends/hip", "backends/hip/models/*", "backends/hip/probe",
-    "backends/hip/tools",
+    "base", "gguf", "cpu", "models", "models/*", "core", "media", "backends/hip", "backends/hip/models/*",
+    "backends/hip/probe", "backends/hip/tools",
 ]
 "backends/hip/tools" = [
     "base", "gguf", "cpu", "models", "models/*", "core", "server", "backends", "backends/hip", "backends/hip/models/*",
 ]
 "backends/metal" = ["base", "gguf", "cpu", "models", "models/*", "core"]
+"backends/cuda" = ["base", "gguf", "cpu", "models", "models/*", "core"]
 # The generated registration of every backend of the build (register_all.cpp), linked by the programs only
 backends = ["base", "core", "models", "backends/*"]
 
 # Programs: the only layer that links backends
 apps = [
-    "base", "gguf", "cpu", "models", "models/*", "core", "server", "backends", "backends/*", "client", "update", "offer",
+    "base", "gguf", "cpu", "models", "models/*", "core", "server", "media", "backends", "backends/*", "client", "update",
+    "offer",
 ]
 client = ["base", "offer", "update"]
 update = ["base"]
 offer = ["base"]
 # Helpers and fixtures shared by the tests, and the fuzz targets
-testing = ["base", "gguf", "cpu", "models", "models/*", "core", "server", "update", "offer"]
+testing = ["base", "gguf", "cpu", "models", "models/*", "core", "server", "media", "update", "offer"]

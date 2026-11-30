@@ -51,13 +51,13 @@ void test_system_message_after_a_tool_result_joins_it() {
 
 void test_content_parts_and_null_content() {
     const Request q = from_openai(J(R"({"messages": [{"role": "user", "content": [{"type": "text", "text": "look"},
-        {"type": "image_url", "image_url": {"url": "data:..."}}]},
+        {"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAHUlEQVR42mP4z8DA8J+BgeE/E7eI3IlTp/7/ZwAAP5UHl1D+oB4AAAAASUVORK5CYII="}}]},
         {"role": "assistant", "content": null, "tool_calls": [{"id": "c1", "type": "function",
             "function": {"name": "ls", "arguments": "{\"path\": \"/\"}"}}]},
         {"role": "tool", "tool_call_id": "c1", "content": "a b"}]})"),
                                   false);
     EXPECT(q.msgs.size() == 3);
-    EXPECT(q.msgs[0].content == "look\n[image omitted]");
+    EXPECT(q.msgs[0].content == "look" + tona::server::image_mark(0) && q.images.size() == 1);
     EXPECT(q.msgs[1].content.empty() && q.msgs[1].calls.size() == 1);
     EXPECT(q.msgs[1].calls[0].id == "c1" && q.msgs[1].calls[0].name == "ls" && q.msgs[1].calls[0].args["path"] == "/");
     EXPECT(q.msgs[2].role == "tool" && q.msgs[2].content == "a b");

@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "gguf/tokenizer.h"
+#include "media/mmproj.h"
 #include "models/chat/chat_format.h"
 #include "models/model_base.h"
 #include "models/nemotron_h/dflash.h"
@@ -15,6 +16,7 @@
 #include "server/api.h"
 #include "server/engine.h"
 #include "server/generator.h"
+#include "server/prompt_images.h"
 #include "third_party/httplib.h"
 
 namespace tona::server {
@@ -25,6 +27,9 @@ struct ServerOptions {
     int64_t ctx = 16384;
     bool think_default = false;
     std::string backend;  // --backend, else TONA_BACKEND, else "auto"
+    // Vision input: on when the model has a tower (an mmproj file next to it or --mmproj); --no-vision opts out
+    std::string mmproj_path;
+    bool vision = true;
 };
 
 struct ServerContext {
@@ -38,6 +43,9 @@ struct ServerContext {
     std::unique_ptr<tona::ModelBase> model;  // any architecture; the Coder-only parts take model_as<Qwen4ExpModel>
     const ChatFormat* chat = nullptr;        // format of the model's family, set at load
     std::unique_ptr<tona::Tokenizer> tok;
+    std::unique_ptr<vision::Mmproj> tower;  // null: the model has no tower or it is off
+    VisionSetup vision_setup;               // dims point into tower
+    bool vision_encoder = false;            // an encoder runs on the backend (until then image requests get HTTP 501)
     std::unique_ptr<tona::Gguf> dg;
     std::unique_ptr<tona::ref::DFlash> dfl;
     std::unique_ptr<tona::MtpHead> mtp;
@@ -47,6 +55,14 @@ struct ServerContext {
 };
 
 std::vector<int32_t> prompt_of(const ServerContext& ctx, const Request& q);
+// The job's prompt ids, image spans and images. std::invalid_argument: the request cannot be served (HTTP 400);
+// ImageEncoderMissing: it names images and no encoder runs (HTTP 501).
+struct ImageEncoderMissing : std::runtime_error {
+    ImageEncoderMissing() : std::runtime_error("this server build cannot encode images yet") {}
+};
+void fill_prompt(const ServerContext& ctx, const Request& q, Job& job);
+// "vision" object of /status and /v1/models
+json vision_json(const ServerContext& ctx);
 void send_error(httplib::Response& res, int status, const json& body);
 // tona_warm field of a warm-up answer: prompt tokens the stored state covers, the prompt, the last stored position, and
 // whether a real request interrupted it

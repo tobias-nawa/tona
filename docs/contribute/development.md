@@ -127,7 +127,8 @@ applies ([prompt-cache.md](../use/prompt-cache.md)).
 | `models/` | one directory per architecture (hparams, binding, `ref/` oracle, `chat/` format); `models/chat/`: the chat layer |
 | `cpu/` | CPU expert kernels per ISA (`experts/`) |
 | `core/` | backend interface and registry, `memory/`, `experts/`, `spec/` |
-| `backends/<name>/` | one backend each (`hip/`, `metal/`): `runtime/`, `kernels/`, `platform/`, `models/<arch>/`, `tools/`, `tests/` |
+| `media/` | image input: decoding, the vision tower's host reference (the HIP encoder is `backends/hip/vision/`) |
+| `backends/<name>/` | one backend each (`hip/`, `metal/`, `cuda/`): `runtime/`, `kernels/`, `platform/`, `models/<arch>/`, `tools/`, `tests/` |
 | `server/`, `apps/` | API and generator; program mains |
 | `client/`, `update/`, `offer/` | the program `tona`, its updater and offer data |
 | `testing/` | helpers and fixtures shared by the tests (`data/`, `fuzz/`) |

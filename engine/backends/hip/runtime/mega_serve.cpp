@@ -164,6 +164,7 @@ void Mega::write_barrier_trace(int nb) {
 // Bookkeeping of the sequence before a pass of nb tokens at pos_
 void Mega::begin_pass(const int32_t* tokens, int nb) {
     params_host_->pos = pos_;
+    params_host_->rdelta = rope_.delta;
     params_host_->seq = (int64_t)seq_;
     params_host_->nb = nb;
     pass_nb_ = nb;
@@ -301,6 +302,7 @@ void Mega::stage_multi(const int* slots, const int* n, int k, const int32_t* tok
         fw_pos_ = pos_, fw_m_ = 0, fw_row0_ = b0, trunk_ok_ = true;
         const int s = cur_slot_;
         P.sb0[s] = b0, P.snb[s] = n[i], P.scommit[s] = pending_commit_, P.sparity[s] = parity_, P.spos[s] = pos_;
+        P.srdelta[s] = rope_.delta;
     }
     for (int s = 0; s < n_seqs_; s++)
         if (P.snb[s] == 0) (s == cur_slot_ ? trunk_ok_ : seq_host_[s].trunk_ok) = false;
@@ -332,8 +334,8 @@ const float* Mega::forward_multi(const int* slots, const int* n, int k, const in
     HIPCHECK(hipMemcpyAsync(e_, in_host_, (size_t)nb * h_.in_row() * sizeof(float), hipMemcpyHostToDevice, nullptr));
     for (const XPatch& x : xpatch_) xops_host_[x.op].p[x.j] = x.base + (int64_t)P.sb0[x.seq] * x.row;
     HIPCHECK(hipMemcpyAsync(d_xops_, xops_host_, xops_.size() * sizeof(MegaOp), hipMemcpyHostToDevice, nullptr));
-    P.pos = P.spos[slots[0]], P.seq = (int64_t)seq_, P.nb = nb, P.nseq = k, P.commit = 0, P.parity = 0;
-    P.arr = nullptr;  // TONA_BAR_PROF measures only the program of one sequence
+    P.pos = P.spos[slots[0]], P.rdelta = P.srdelta[slots[0]], P.seq = (int64_t)seq_, P.nb = nb, P.nseq = k,
+    P.commit = 0, P.parity = 0, P.arr = nullptr;  // arr: TONA_BAR_PROF measures one sequence only
     launch_program({nb, (int)xops_.size(), d_xops_, d_tasks_, d_params_, nullptr}, 0, params_host_);
     multi_pass_ = true;
     serve_pass(nb);

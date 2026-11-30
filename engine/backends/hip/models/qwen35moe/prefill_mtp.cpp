@@ -26,16 +26,11 @@ void PrefillRun::Step<Qwen35MoePrefillTag>::mtp_host_buffer(int rows) {
 void PrefillRun::Step<Qwen35MoePrefillTag>::mtp_part(const Qwen35MtpBufs& mb, int j, int t0, int S,
                                                      const float* hfirst) {
     const Qwen35PfMtp& Q = Qwen35PfRes::of(M.pf_arch_).mtp;
-    const TensorInfo& et = *M.m_.embedding_table();
-    const int64_t erb = row_bytes_of(et.type, D.d);
     const int32_t* ids = r_.job_.tokens + (size_t)j * C + t0;
     HIPCHECK(hipStreamSynchronize(st));  // the pinned buffer of the previous part is transferred
     backend::OmpErrors err;              // dequantize_row throws for a type it does not know
 #pragma omp parallel for schedule(static)
-    for (int i = 0; i < S; i++)
-        err.run([&] {
-            dequantize_row(et.type, et.data + (int64_t)ids[i] * erb, M.mtp_pf_e_host_ + (int64_t)i * D.d, D.d);
-        });
+    for (int i = 0; i < S; i++) err.run([&] { M.embed_row(ids[i], M.mtp_pf_e_host_ + (int64_t)i * D.d); });
     err.rethrow();
     HIPCHECK(hipMemcpyAsync(mb.e, M.mtp_pf_e_host_, (size_t)S * D.d * sizeof(float), hipMemcpyHostToDevice, st));
     launch_mtp_in16({mb.e, r_.Rp[j], hfirst, Q.enorm, Q.hnorm, mb.x16, t0, 1, D.d, D.eps}, S, st);

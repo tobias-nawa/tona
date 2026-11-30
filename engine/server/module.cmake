@@ -7,8 +7,8 @@ set(TONA_SERVER_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/http_util.cpp ${CMAKE_CURRENT_LIST_DIR}/request_guard.cpp
     ${CMAKE_CURRENT_LIST_DIR}/job.cpp
     ${CMAKE_CURRENT_LIST_DIR}/request_options.cpp ${CMAKE_CURRENT_LIST_DIR}/system_status.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/engine.cpp ${CMAKE_CURRENT_LIST_DIR}/hold_controller.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/engine_report.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/engine.cpp ${CMAKE_CURRENT_LIST_DIR}/image_rows.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/hold_controller.cpp ${CMAKE_CURRENT_LIST_DIR}/engine_report.cpp
     ${CMAKE_CURRENT_LIST_DIR}/generator.cpp ${CMAKE_CURRENT_LIST_DIR}/prefill.cpp
     ${CMAKE_CURRENT_LIST_DIR}/prefill_warm.cpp ${CMAKE_CURRENT_LIST_DIR}/prompt_cache.cpp
     ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp ${CMAKE_CURRENT_LIST_DIR}/draft.cpp
@@ -17,8 +17,10 @@ set(TONA_SERVER_SOURCES
 add_library(tona_chat_lib ${PROJECT_SOURCE_DIR}/models/chat/chat.cpp ${PROJECT_SOURCE_DIR}/models/chat/chat_format.cpp
     ${PROJECT_SOURCE_DIR}/models/chat/chat_qwen3_render.cpp ${PROJECT_SOURCE_DIR}/models/chat/chat_qwen3_parser.cpp
     ${PROJECT_SOURCE_DIR}/models/nemotron_h/chat/chat_nemotron_render.cpp ${CMAKE_CURRENT_LIST_DIR}/api.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/api_anthropic.cpp ${CMAKE_CURRENT_LIST_DIR}/api_openai.cpp)
+    ${CMAKE_CURRENT_LIST_DIR}/api_anthropic.cpp ${CMAKE_CURRENT_LIST_DIR}/api_openai.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/api_image.cpp ${CMAKE_CURRENT_LIST_DIR}/prompt_images.cpp)
 target_include_directories(tona_chat_lib PUBLIC ${PROJECT_SOURCE_DIR})
+target_link_libraries(tona_chat_lib PUBLIC tona_vision)
 add_executable(test_chat ${CMAKE_CURRENT_LIST_DIR}/tests/test_chat.cpp)
 target_link_libraries(test_chat PRIVATE tona_chat_lib)
 add_test(NAME chat COMMAND test_chat)
@@ -29,6 +31,7 @@ add_test(NAME suffix_index COMMAND test_suffix_index)
 set_tests_properties(chat suffix_index PROPERTIES LABELS unit)
 tona_unit_test(preempt
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_preempt.cpp ${CMAKE_CURRENT_LIST_DIR}/engine.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/image_rows.cpp
                ${CMAKE_CURRENT_LIST_DIR}/engine_report.cpp ${CMAKE_CURRENT_LIST_DIR}/hold_controller.cpp
                        ${CMAKE_CURRENT_LIST_DIR}/http_util.cpp ${CMAKE_CURRENT_LIST_DIR}/job.cpp
                        ${CMAKE_CURRENT_LIST_DIR}/generator.cpp ${CMAKE_CURRENT_LIST_DIR}/prefill.cpp
@@ -41,8 +44,13 @@ target_link_options(test_preempt PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
 tona_unit_test(api_anthropic SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_api_anthropic.cpp LIBS tona_chat_lib)
 tona_unit_test(api_openai SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_api_openai.cpp LIBS tona_chat_lib)
 tona_unit_test(api_common SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_api_common.cpp LIBS tona_chat_lib)
+tona_unit_test(api_images SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_api_images.cpp LIBS tona_chat_lib)
+tona_unit_test(image_prompt SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_image_prompt.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/image_rows.cpp LIBS tona_chat_lib tona_model)
+tona_unit_test(image_rows SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_image_rows.cpp LIBS tona_vision)
 tona_unit_test(kv_pool
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_kv_pool.cpp ${CMAKE_CURRENT_LIST_DIR}/engine.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/image_rows.cpp
                ${CMAKE_CURRENT_LIST_DIR}/engine_report.cpp ${CMAKE_CURRENT_LIST_DIR}/hold_controller.cpp
                        ${CMAKE_CURRENT_LIST_DIR}/http_util.cpp ${CMAKE_CURRENT_LIST_DIR}/job.cpp
                        ${CMAKE_CURRENT_LIST_DIR}/generator.cpp ${CMAKE_CURRENT_LIST_DIR}/prefill.cpp

@@ -3,6 +3,7 @@
 // of markdown.js (DOM nodes) or as the value of the textarea.
 import { notesApi as api } from "./api.js";
 import { renderMarkdown } from "./markdown.js";
+import { NotesChat } from "./notes-chat.js";
 import { askDirty, askName, confirmDelete } from "./notes-dialogs.js";
 import { flatten, journalNodes, linkRow, pathLine, searchNodes, treeNodes, versionNodes } from "./notes-view.js";
 
@@ -18,6 +19,7 @@ export class Notes {
     this.loaded = false;
     this.collapsed = new Set();
     this.links = new Map();
+    this.chat = new NotesChat({ page: () => (this.page ? this.page.path : ""), changed: () => this.afterModel(), screen });
     this.wire();
   }
 
@@ -25,6 +27,8 @@ export class Notes {
     $("note-new").addEventListener("click", () => this.create());
     $("note-search").addEventListener("input", () => this.drawTree());
     $("note-edit").addEventListener("click", () => this.edit());
+    $("note-ask").addEventListener("click", () => this.screen("notechat"));
+    $("note-mark-undo").addEventListener("click", () => this.undoMark());
     $("note-save").addEventListener("click", () => this.save());
     $("note-done").addEventListener("click", () => this.done());
     $("note-rename").addEventListener("click", () => this.rename());
@@ -51,6 +55,30 @@ export class Notes {
   async show() {
     if (!this.loaded) {
       await this.loadTree();
+      await this.chat.load();
+    }
+  }
+
+  // afterModel redraws the tree and the open page after the chat may have changed the notes; text being edited stays.
+  async afterModel() {
+    await this.loadTree();
+    const path = this.page && this.page.path;
+    if (!path || this.dirty) {
+      return;
+    }
+    if (flatten(this.tree).some((n) => n.path === path)) {
+      await this.load(path, this.editing);
+    } else {
+      this.clear();
+    }
+  }
+
+  async undoMark() {
+    try {
+      await api.undoTask(this.page.edit.task);
+      await this.afterModel();
+    } catch (err) {
+      this.fail(err);
     }
   }
 
@@ -156,6 +184,8 @@ export class Notes {
     $("note-title").textContent = p.name;
     $("note-path-text").textContent = pathLine(p.path);
     $("note-vbanner").hidden = true;
+    $("note-mark").hidden = !p.edit;
+    $("note-mark-text").textContent = p.edit ? `Changed by tona: ${p.edit.label}` : "";
     this.links = new Map(p.links.map((l) => [l.raw, l]));
     $("note-editor").value = p.text;
     $("note-view").replaceChildren(renderMarkdown(p.text, this.links, (path) => this.open(path)));

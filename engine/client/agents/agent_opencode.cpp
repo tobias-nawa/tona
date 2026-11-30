@@ -17,11 +17,15 @@ json opencode_config(const AgentContext& c) {
                           {"timeout", false},
                           {"headerTimeout", false},
                           {"chunkTimeout", false}};
-    const json model = {{"name", c.model_name},
-                        {"tool_call", true},
-                        {"reasoning", true},
-                        {"interleaved", {{"field", "reasoning_content"}}},
-                        {"limit", {{"context", c.n_ctx}, {"output", 8192}}}};
+    json model = {{"name", c.model_name},
+                  {"tool_call", true},
+                  {"reasoning", true},
+                  {"interleaved", {{"field", "reasoning_content"}}},
+                  {"limit", {{"context", c.n_ctx}, {"output", 8192}}}};
+    if (c.vision) {  // without it OpenCode does not offer image attachments for the model
+        model["attachment"] = true;
+        model["modalities"] = {{"input", json::array({"text", "image"})}, {"output", json::array({"text"})}};
+    }
     const json provider = {{"npm", "@ai-sdk/openai-compatible"},
                            {"name", "tona-server"},
                            {"options", options},

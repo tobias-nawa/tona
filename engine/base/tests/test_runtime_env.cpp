@@ -28,9 +28,11 @@ static void test_thread_count() {
     using tona::runtime_env::plan;
     // OMP_NUM_THREADS: the physical cores unless the user (or a launcher, or our own restart) set it
     using tona::runtime_env::physical_cores;
-    EXPECT(physical_cores(32, 1) == 16);  // Ryzen 9 9950X with SMT
-    EXPECT(physical_cores(12, 1) == 6);   // Ryzen 5 9600X with SMT
-    EXPECT(physical_cores(16, 0) == 16);  // SMT off: every logical CPU is a core
+    EXPECT(physical_cores(32, 1) == 16);              // Ryzen 9 9950X with SMT
+    EXPECT(physical_cores(12, 1) == 6);               // Ryzen 5 9600X with SMT
+    EXPECT(physical_cores(16, 0) == 16);              // SMT off: every logical CPU is a core
+    EXPECT(tona::runtime_env::vm_threads(26) == 16);  // 26 vCPUs of a KVM guest
+    EXPECT(tona::runtime_env::vm_threads(4) == 4 && tona::runtime_env::vm_threads(8) == 5);
     EXPECT(physical_cores(1, 1) == 1 && physical_cores(0, 1) == 1 && physical_cores(0, 0) == 1);
     auto p = plan("passive", "", "0", nullptr, 16);
     EXPECT(p.omp_threads == 16 && p.any() && !p.omp_policy && !p.userptr);

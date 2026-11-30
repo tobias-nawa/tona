@@ -1,9 +1,13 @@
 // Runtime CPUID dispatch for CPU experts: picks AVX-512 (Zen 4/5, Ice Lake+) when supported, otherwise the
 // bit-identical AVX2 (x86-64-v3) fallback. On a native -march=znver5 build the check constant-folds to true.
 #include <omp.h>
+#include <sys/resource.h>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <string_view>
 
 #include "base/env.h"
@@ -11,6 +15,7 @@
 #include "cpu/detmath.h"
 #include "cpu/experts/experts.h"
 #include "cpu/experts/experts_internal.h"
+#include "cpu/stall_guard.h"
 
 namespace tona::cpu {
 
@@ -70,12 +75,53 @@ void quantize_q8(const float* x, int64_t n, int8_t* q, Q8Meta* m) {
 // of 6 threads on the 9600X made the experts slower. The planner's 60 us per CPU expert (backend/cpu_cost.h) was
 // measured at 6 threads on the 9600X (6 physical cores); on the 9950X the engine runs 16 and the constant has not been
 // re-fitted (research/measurements/2026-11-17-omp-threads.md measured decode +1.3 to +4.3 % with 16 against 6 threads).
-int expert_threads() {
+namespace {
+int full_expert_threads() {
     static const int n = [] {
         if (env::text("OMP_NUM_THREADS")) return omp_get_max_threads();
         return runtime_env::detect_physical_cores();
     }();
     return n;
+}
+std::atomic<int> g_reduced{0};  // 0: the full count; else the count after the first measured stall
+}  // namespace
+
+int expert_threads() {
+    const int r = g_reduced.load(std::memory_order_relaxed);
+    return r > 0 ? r : full_expert_threads();
+}
+
+static Sample take_sample() {
+    struct rusage ru{};
+    getrusage(RUSAGE_SELF, &ru);
+    return {read_steal_ticks(), ru.ru_majflt};
+}
+
+// Times one call of the experts; on a stall window with steal and no major fault (cpu/stall_guard.h), drops to
+// vm_threads for the rest of the process (one line). TONA_STALL_GUARD=0 turns it off, TONA_STALL_DEBUG=1 prints every
+// window and never switches.
+static void guard_stall(double ms) {
+    static const bool off = env::integer("TONA_STALL_GUARD", 1) == 0;
+    static const bool debug = env::text("TONA_STALL_DEBUG") != nullptr;
+    static StallWindow win;
+    static const auto t0 = std::chrono::steady_clock::now();
+    if (off || g_reduced.load(std::memory_order_relaxed) > 0) return;
+    const double now = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    const int full = full_expert_threads();
+    const int less = runtime_env::vm_threads(full);
+    if (!win.observe(ms, now, take_sample, omp_get_num_procs())) {
+        if (debug && win.last().ms > 0 && win.last().steal_ticks + win.last().major_faults > 0)
+            std::fprintf(stderr, "stall-debug: window %.0f ms steal %lld ticks major %lld -> no\n", win.last().ms,
+                         static_cast<long long>(win.last().steal_ticks),
+                         static_cast<long long>(win.last().major_faults));
+        return;
+    }
+    if (debug || less >= full) return;
+    g_reduced.store(less, std::memory_order_relaxed);
+    std::fprintf(stderr,
+                 "cpu experts: barrier stalls with host steal (%lld ticks in %.0f ms), %d instead of %d threads from "
+                 "now on\n",
+                 static_cast<long long>(win.last().steal_ticks), win.last().ms, less, full);
 }
 
 void matvec_q8(const MatvecArgs& a) {
@@ -90,8 +136,12 @@ void experts_ffn(const FfnArgs& a, float* y, ExpertScratch& s) {
 }
 
 void experts_ffn_fix(const FfnArgs& a, int64_t* y, ExpertScratch& s) {
-    if (use_avx512()) return detail::avx512::experts_ffn_fix(a, y, s);
-    detail::avx2::experts_ffn_fix(a, y, s);
+    const auto t0 = std::chrono::steady_clock::now();
+    if (use_avx512())
+        detail::avx512::experts_ffn_fix(a, y, s);
+    else
+        detail::avx2::experts_ffn_fix(a, y, s);
+    guard_stall(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
 }
 
 }  // namespace tona::cpu

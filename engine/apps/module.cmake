@@ -23,7 +23,8 @@ if(TARGET tona_gpu)
     add_executable(tona-server ${TONA_SERVER_SOURCES} ${PROJECT_SOURCE_DIR}/server/suffix.cpp)
     target_link_libraries(tona-server PRIVATE tona_gpu tona_cpu tona_chat_lib tona_backend)
     tona_openmp_for_pragmas(tona-server)
-    target_link_libraries(tona-server PRIVATE tona_backends)
+    target_link_libraries(tona-server PRIVATE tona_backends tona_vision_hip)
+    target_compile_definitions(tona-server PRIVATE TONA_HAVE_VISION_HIP=1)
     # The same backend check as on macOS, here against the HIP backend: its output is the golden file other backends
     # compare with where cpu/ref has no counterpart (the MTP head)
     add_executable(tona-check ${CMAKE_CURRENT_LIST_DIR}/tona_check.cpp ${CMAKE_CURRENT_LIST_DIR}/tona_check_mtp.cpp)
@@ -70,6 +71,18 @@ if(WIN32)
     target_link_libraries(tona-bench PRIVATE tona_cpu tona_backends)
     add_executable(tona-gen ${CMAKE_CURRENT_LIST_DIR}/tona_gen.cpp)
     target_link_libraries(tona-gen PRIVATE tona_cpu tona_backends)
+endif()
+
+# CUDA on Linux without ROCm: the generic programs; with ROCm or on Windows the CUDA backend links into those above
+# through tona_backends
+if(TONA_BACKEND_CUDA AND NOT TARGET tona-server)
+    add_executable(tona-server ${TONA_SERVER_SOURCES} ${PROJECT_SOURCE_DIR}/server/suffix.cpp)
+    target_link_libraries(tona-server PRIVATE tona_cpu tona_chat_lib tona_backends ${TONA_THREAD_LIB} ${TONA_NET_LIB})
+    add_executable(tona-check ${CMAKE_CURRENT_LIST_DIR}/tona_check.cpp ${CMAKE_CURRENT_LIST_DIR}/tona_check_mtp.cpp)
+    target_link_libraries(tona-check PRIVATE tona_cpu tona_backends)
+    # Speed of prefill and decode through the Backend interface alone: the source of tona-hip-bench without its HIP part
+    add_executable(tona-cuda-bench ${PROJECT_SOURCE_DIR}/backends/hip/tools/tona_hip_bench.cpp)
+    target_link_libraries(tona-cuda-bench PRIVATE tona_cpu tona_backends)
 endif()
 
 # The commit a build was made from, next to the binary (scripts/ab_plan.py reads tona-server.commit)

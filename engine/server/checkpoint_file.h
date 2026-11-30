@@ -14,7 +14,8 @@ namespace tona::server {
 
 constexpr uint32_t DISK_MAGIC = 0x43504549;  // "IEPC": value from before the rename to Tona, kept on purpose (a new one
                                              // would invalidate every disk cache)
-constexpr uint32_t DISK_VERSION = 3;         // raise when the content of a checkpoint changes (3: no forward token)
+constexpr uint32_t DISK_VERSION =
+    4;  // raise when the content of a checkpoint changes (3: no forward token, 4: rope_delta)
 constexpr uint64_t FNV_BASIS = Hasher::BASIS;
 
 uint64_t fnv(uint64_t h, const void* p, size_t n);
@@ -24,6 +25,7 @@ struct DiskHead {
     uint64_t fingerprint, ntok;
     int64_t pos;
     int32_t commit, parity;
+    int64_t rope_delta;  // M-RoPE: RoPE position minus cache index of the next token (backend/image_rows.h)
     uint64_t n_logits, n_state, n_kv, n_pool, n_dring;
 };
 

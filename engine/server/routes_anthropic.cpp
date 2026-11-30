@@ -41,8 +41,11 @@ bool parse_request(const ServerContext& ctx, const httplib::Request& req, httpli
         q = from_anthropic(body, ctx.opt.think_default);
         tag_origin(job, req, body);
         q.effort = role_effort(job.role, q.effort);
-        job.prompt = prompt_of(ctx, q);
+        fill_prompt(ctx, q, job);
         return true;
+    } catch (const ImageEncoderMissing& e) {
+        send_error(res, 501, anthropic_error("api_error", e.what()));
+        return false;
     } catch (const std::exception& e) {
         send_error(res, 400, anthropic_error("invalid_request_error", e.what()));
         return false;

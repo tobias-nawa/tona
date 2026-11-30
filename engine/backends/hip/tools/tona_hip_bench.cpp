@@ -2,6 +2,7 @@
 // architectures is written for one model family): the prompt through the prefill, then greedy decode in passes of one
 // token, both timed, with the counters of the expert tiers and, with TONA_MEGA_PROF=1, the time per step of a pass.
 // Usage: tona-hip-bench MODEL.gguf IDS.txt [--prompt N] [--gen N] [--ctx N] [--prefill-rounds R] [--widths W,...]
+//   [--nll-out FILE]
 //   IDS.txt: token ids (tona-tokenize); the first N are the prompt (default all but --gen). The decode starts after a
 //   prompt prefilled in one call; --prefill-rounds R repeats the prefill from a reset state R more times (warm).
 //   --repeat R: R times (reset, prefill, greedy decode), one "generated ids hash" line per repeat with the expert
@@ -13,7 +14,9 @@
 //   every position against passes of one token (bit-identical widths: 0 mismatches)
 //   --widths 1,2,4,8: instead of the greedy decode, for every width W passes of W tokens taken from the ids file after
 //   the prompt (teacher forced, all accepted: the cost of verifying W drafted tokens of the real text), --gen tokens
-//   each, one after the other; every width prints its own "decode:" line and "pass time".
+//   each, one after the other; every width prints its own "decode:" line and "pass time". Every width runs the same
+//   text segment, timed after one untimed run of it from a reset state (before, each width got the next segment of the
+//   text on a cache warmed by the widths before it, which made the order of the widths change the numbers).
 // Prints "decode: ... tok/s" and "prefill: ... tok/s" lines (the rates are named in them).
 #include <algorithm>
 #include <chrono>
@@ -27,9 +30,12 @@
 #include <vector>
 
 #include "backends/builtin.h"
+#if TONA_HAVE_REFERENCE
 #include "backends/hip/runtime/mega.h"
+#endif
 #include "base/env.h"
 #include "base/tona_args.h"
+#include "core/host_logits.h"
 #include "core/registry.h"
 #include "models/model_registry.h"
 
@@ -42,6 +48,7 @@ struct Options {
     int64_t ctx = 0;
     std::vector<int> check_widths;  // --check-widths 2,3,4: logits of every position against passes of one token
     std::string logits_out;  // --logits-out FILE: the logits of the first decode pass of the first repeat (float32)
+    std::string nll_out;     // --nll-out FILE: -log p of the next id at every teacher-forced decode step (one per line)
 };
 
 std::vector<int> parse_widths(const std::string& list) {
@@ -72,6 +79,8 @@ Options parse(int argc, char** argv) {
             o.check_widths = parse_widths(argv[i + 1]);
         else if (!std::strcmp(argv[i], "--logits-out"))
             o.logits_out = argv[i + 1];
+        else if (!std::strcmp(argv[i], "--nll-out"))
+            o.nll_out = argv[i + 1];
         else if (!std::strcmp(argv[i], "--repeat"))
             o.repeat = tona::tools::parse_int(argv[i + 1]);
         else if (!std::strcmp(argv[i], "--prefill-rounds"))
@@ -95,6 +104,7 @@ double since(Clock::time_point t) { return std::chrono::duration<double>(Clock::
 
 int32_t argmax(const float* lg, size_t n) { return (int32_t)(std::max_element(lg, lg + n) - lg); }
 
+#if TONA_HAVE_REFERENCE
 void print_profile(tona::gpu::Mega& mg) {
     double total = 0;
     const auto prof = mg.profile();
@@ -104,6 +114,7 @@ void print_profile(tona::gpu::Mega& mg) {
                 total / 1e3);
     for (const auto& [name, us] : prof) std::printf("  %-24s %8.0f us  %4.1f %%\n", name.c_str(), us, 100 * us / total);
 }
+#endif
 
 struct Counters {
     int64_t hits, misses, cpu, gd;
@@ -125,19 +136,35 @@ void report_decode(const Counters& a, const Counters& b, int tokens, double sec,
         (double)(b.cpu - a.cpu) / tokens, (double)(b.gd - a.gd) / tokens);
 }
 
-// Passes of each width over the text that follows the prompt, all tokens accepted
+// Passes of each width over the text that follows the prompt, all tokens accepted. Every width runs the same segment
+// of text: reset, prefill, one untimed run of the segment (warms the expert cache for exactly this text), reset,
+// prefill, timed run. The cache carries over a reset, so every width starts from the same warm state of the same text.
+void forced_passes(tona::backend::Backend& be, const std::vector<int32_t>& ids, int pos, int w, int passes) {
+    for (int i = 0; i < passes; i++, pos += w) {
+        (void)be.forward(ids.data() + pos, w);
+        be.commit(w);
+    }
+}
+
 void decode_forced(tona::backend::Backend& be, const std::vector<int32_t>& ids, int pos, const Options& o) {
     for (const int w : o.widths) {
-        const Counters c0 = counters(be);
         const int passes = o.gen / w;
-        const auto t0 = Clock::now();
-        for (int i = 0; i < passes; i++, pos += w) {
-            (void)be.forward(ids.data() + pos, w);
-            be.commit(w);
+        // The first width of the process runs its segment twice untimed: the first pass of a process is slower
+        const int runs = (w == o.widths.front()) ? 3 : 2;
+        for (int run = 0; run < runs; run++) {
+            be.reset();
+            be.prefill(ids.data(), pos, nullptr);
+            if (run < runs - 1) {
+                forced_passes(be, ids, pos, w, passes);
+                continue;
+            }
+            const Counters c0 = counters(be);
+            const auto t0 = Clock::now();
+            forced_passes(be, ids, pos, w, passes);
+            const double sec = since(t0);
+            report_decode(c0, counters(be), passes * w, sec, w);
+            std::printf("pass time: %.2f ms per pass of %d tokens\n", 1e3 * sec / passes, w);
         }
-        const double sec = since(t0);
-        report_decode(c0, counters(be), passes * w, sec, w);
-        std::printf("pass time: %.2f ms per pass of %d tokens\n", 1e3 * sec / passes, w);
     }
 }
 
@@ -219,6 +246,39 @@ void repeat_decode(tona::backend::Backend& be, const std::vector<int32_t>& ids, 
     }
 }
 
+// --nll-out: gen teacher-forced passes of one token after the prompt; -log p of the id that follows, one value per line
+void teacher_nll(tona::backend::Backend& be, const std::vector<int32_t>& ids, int n_prompt, const Options& o,
+                 size_t vocab) {
+    std::ofstream out(o.nll_out);
+    double sum = 0;
+    for (int i = 0; i < o.gen; i++) {
+        const float* lg = be.forward(ids.data() + n_prompt - 1 + i, 1);
+        const double nll = tona::backend::neg_log_p(lg, vocab, ids[n_prompt + i]);
+        be.commit(1);
+        out << nll << "\n";
+        sum += nll;
+    }
+    std::printf("teacher-forced: %d steps, mean nll %.6f\n", o.gen, sum / o.gen);
+}
+
+void reset_mega_prof(tona::backend::Backend& be) {
+#if TONA_HAVE_REFERENCE
+    auto* mega = dynamic_cast<tona::gpu::Mega*>(&be);
+    if (mega && tona::env::flag("TONA_MEGA_PROF")) (void)mega->profile(true);  // the prefill is not in the profile
+#else
+    (void)be;
+#endif
+}
+
+void finish_mega_prof(tona::backend::Backend& be) {
+#if TONA_HAVE_REFERENCE
+    auto* mega = dynamic_cast<tona::gpu::Mega*>(&be);
+    if (mega && tona::env::flag("TONA_MEGA_PROF")) print_profile(*mega);
+#else
+    (void)be;
+#endif
+}
+
 int run(int argc, char** argv) {
     const Options o = parse(argc, argv);
     const std::unique_ptr<tona::ModelBase> model = tona::load_model(o.model);
@@ -231,12 +291,15 @@ int run(int argc, char** argv) {
     tona::backend::CreateOptions co;
     co.max_ctx = o.ctx > 0 ? o.ctx : (int64_t)n_prompt + o.gen + 64;
     const auto be = tona::backend::registry::create("auto", *model, co);
-    auto* mega = dynamic_cast<tona::gpu::Mega*>(be.get());
     const size_t vocab = model->moe_shape().vocab;
     prefill_rounds(*be, ids, n_prompt, o.rounds);
-    if (mega && tona::env::flag("TONA_MEGA_PROF")) (void)mega->profile(true);  // the prefill is not in the profile
+    reset_mega_prof(*be);
     if (!o.check_widths.empty()) {
         check_widths(*be, ids, n_prompt, o, vocab);
+        return 0;
+    }
+    if (!o.nll_out.empty()) {
+        teacher_nll(*be, ids, n_prompt, o, vocab);
         return 0;
     }
     if (!o.widths.empty()) {
@@ -244,7 +307,7 @@ int run(int argc, char** argv) {
         return 0;
     }
     repeat_decode(*be, ids, n_prompt, o, vocab);
-    if (mega && tona::env::flag("TONA_MEGA_PROF")) print_profile(*mega);
+    finish_mega_prof(*be);
     return 0;
 }
 

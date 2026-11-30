@@ -1,5 +1,7 @@
 // Prefill kernels of the quantized self-attention (QSA) layers before the attention itself: preparation of q/K/V and
 // the indexer, scoring of the pool blocks and the top-k selection.
+#include <stdexcept>
+
 #include "backends/hip/kernels/prefill_dev.h"
 #include "backends/hip/kernels/prefill_kernels.h"
 
@@ -71,6 +73,40 @@ __global__ void k_qsa_prep(QsaPrepArgs a) {
         float* q = iq + t * ih * idim + (u - nh - 2 * nkv - 1) * idim;
         wave_norm_rope<4>(q, q, idx_q_norm, pos, base, eps);
     }
+}
+
+// k_qsa_prep with M-RoPE (images in the prompt): q and K rotate at pos + rdelta, or by the (t, h, w) triple of the
+// token; the cache index and the indexer stay at pos. Its own kernel, so k_qsa_prep (the Coder, text only) keeps its
+// code.
+__device__ __forceinline__ void qsa_kv_unit_m(const QsaPrepArgs& a, const QsaUnit& w, int64_t rpos,
+                                              const RopeAxes* ax) {
+    const bool is_v = w.u >= a.nh + a.nkv;
+    const int h = (int)(w.u - a.nh - (is_v ? a.nkv : 0));
+    float* src = (is_v ? (float*)a.tv : a.tk) + (w.t * a.nkv + h) * a.hd;
+    if (!is_v) wave_norm_rope_m<8>(src, src, a.k_norm, rpos, ax, {a.base, a.eps});
+    float v[8];
+#pragma unroll
+    for (int k = 0; k < 8; k++) v[k] = src[w.lane + 32 * k];
+    uint8_t* r = a.kv + w.pos * a.row;
+    wave_q8_256(v, (int8_t*)r + h * 2 * a.hd + (is_v ? a.hd : 0),
+                (float*)(r + (int64_t)a.nkv * 2 * a.hd) + h * 16 + (is_v ? 8 : 0), w.lane);
+}
+
+__global__ void k_qsa_prep_mrope(QsaPrepArgs a, QsaMrope m) {
+    const int64_t per = a.nh + 2 * a.nkv + 1 + a.ih;
+    const int64_t u0 = ((int64_t)blockIdx.x * TPB + threadIdx.x) / WAVE;
+    const int lane = threadIdx.x % WAVE;
+    if (u0 >= a.n * per) return;
+    const int64_t t = u0 / per, u = u0 % per, pos = a.pos0 + t;
+    const RopeAxes* ax = m.axes ? reinterpret_cast<const RopeAxes*>(m.axes) + t : nullptr;
+    if (u < a.nh) {
+        const float* qf = a.qfull + t * 2 * a.nh * a.hd;
+        wave_norm_rope_m<8>(qf + u * 2 * a.hd, a.qn + t * a.nh * a.hd + u * a.hd, a.q_norm, pos + m.rdelta, ax,
+                            {a.base, a.eps});
+        for (int i = lane; i < a.hd; i += WAVE) a.g[t * a.nh * a.hd + u * a.hd + i] = qf[u * 2 * a.hd + a.hd + i];
+    } else if (u < a.nh + 2 * a.nkv) {
+        qsa_kv_unit_m(a, {t, u, pos, lane}, pos + m.rdelta, ax);
+    }  // Ornith's launch has no pool and no indexer units (ih = 0, blk beyond any position)
 }
 
 __global__ void k_idx_score(IdxScoreArgs a) {
@@ -188,9 +224,13 @@ __global__ void __launch_bounds__(TPB) k_idx_score_wmma(IdxScoreWmmaArgs a) {
 
 void set_prefill_yarn(const rope::YarnTable& t) { upload_yarn(t); }
 void check_prefill_yarn(const rope::YarnTable& t) { check_yarn(t, "prefill_qsa.hip"); }
-void launch_qsa_prep(const QsaPrepArgs& a, hipStream_t st) {
+void launch_qsa_prep(const QsaPrepArgs& a, hipStream_t st, const QsaMrope& m) {
     const int64_t per = a.nh + 2 * a.nkv + 1 + a.ih;
-    k_qsa_prep<<<blocks_for((int64_t)a.n * per * WAVE), TPB, 0, st>>>(a);
+    if (m.active() && a.ih != 0) throw std::invalid_argument("launch_qsa_prep: M-RoPE has no indexer units");
+    if (m.active())
+        k_qsa_prep_mrope<<<blocks_for((int64_t)a.n * per * WAVE), TPB, 0, st>>>(a, m);
+    else
+        k_qsa_prep<<<blocks_for((int64_t)a.n * per * WAVE), TPB, 0, st>>>(a);
 }
 void launch_idx_score(const IdxScoreArgs& a, hipStream_t st) {
     k_idx_score<<<blocks_for((int64_t)a.cnt * a.per * WAVE), TPB, 0, st>>>(a);

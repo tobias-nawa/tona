@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -67,6 +68,7 @@ type Store struct {
 	mu    sync.Mutex
 	metas map[string]Meta
 	now   func() time.Time
+	gen   atomic.Uint64 // counts the writes and deletes, for the search index
 	// Skipped names the chat files Open could not read.
 	Skipped []string
 }
@@ -193,6 +195,7 @@ func (s *Store) Delete(id string) error {
 		return fmt.Errorf("delete chat: %w", err)
 	}
 	delete(s.metas, id)
+	s.gen.Add(1)
 	return nil
 }
 
@@ -242,6 +245,7 @@ func (s *Store) read(id string) (Chat, error) {
 
 // write replaces the file atomically: a crash leaves the old or the new chat, never half of one.
 func (s *Store) write(c Chat) error {
+	s.gen.Add(1)
 	data, err := json.MarshalIndent(c, "", " ")
 	if err != nil {
 		return err
@@ -313,4 +317,25 @@ func TitleFrom(text string) string {
 		r = r[:60]
 	}
 	return string(r)
+}
+
+// Gen changes with every write or delete of a chat.
+func (s *Store) Gen() uint64 { return s.gen.Load() }
+
+// Stamp says which state of a chat the search index holds.
+type Stamp struct {
+	ID    string
+	Title string
+	Rev   string
+}
+
+// Stamps lists every chat with its last change.
+func (s *Store) Stamps() []Stamp {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]Stamp, 0, len(s.metas))
+	for _, m := range s.metas {
+		out = append(out, Stamp{ID: m.ID, Title: m.Title, Rev: m.Updated.Format(time.RFC3339Nano) + "|" + m.Title})
+	}
+	return out
 }

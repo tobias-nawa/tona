@@ -29,10 +29,11 @@ if(NOT MSVC AND NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
         # experts/experts.cpp uses AVX-512 intrinsics (F, BW, DQ, VL, VNNI, VBMI) directly; compile only this TU with those
         # extensions so the binary runs on any x86-64-v3 CPU and dispatches here at runtime.
         set_property(SOURCE ${CMAKE_CURRENT_LIST_DIR}/experts/experts.cpp APPEND PROPERTY COMPILE_OPTIONS
-            -mavx512f -mavx512bw -mavx512dq -mavx512vl -mavx512vnni -mavx512vbmi -mtune=znver5)
+            -mavx512f -mavx512bw -mavx512dq -mavx512vl -mavx512vnni -mavx512vbmi)
     endif()
 endif()
 target_link_libraries(tona_cpu PUBLIC tona_model OpenMP::OpenMP_CXX)
 tona_unit_test(cpu_experts_avx2 SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_cpu_experts_avx2.cpp LIBS tona_cpu)
 add_executable(test_cpu_experts ${CMAKE_CURRENT_LIST_DIR}/tests/test_cpu_experts.cpp)
 target_link_libraries(test_cpu_experts PRIVATE tona_cpu)
+tona_unit_test(stall_guard SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_stall_guard.cpp)

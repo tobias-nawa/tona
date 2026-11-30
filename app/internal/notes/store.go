@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -53,6 +54,15 @@ type Page struct {
 	Virtual   bool       `json:"virtual,omitempty"`
 	Links     []LinkInfo `json:"links"`
 	Backlinks []Ref      `json:"backlinks"`
+	// Edit is set when the newest change of this page was made by the chat, so that the page can say so.
+	Edit *Edit `json:"edit,omitempty"`
+}
+
+// Edit names the chat task that made the newest change of a page.
+type Edit struct {
+	Task  string    `json:"task"`
+	Label string    `json:"label"`
+	Time  time.Time `json:"time"`
 }
 
 type idxEntry struct {
@@ -69,6 +79,7 @@ type Store struct {
 	now     func() time.Time
 	idx     map[string]idxEntry
 	journal []Entry
+	gen     atomic.Uint64 // counts the changes that went through the journal, for the search index
 	// Skipped names the entries of the folder the store ignores (links, odd names), at most 50.
 	Skipped []string
 }
@@ -292,6 +303,7 @@ func (s *Store) page(segs []string) (Page, error) {
 	pg.Rev = rev(pg.Text)
 	pg.Links = s.linkInfo(segs, pg.Text)
 	pg.Backlinks = s.backlinks(pg.Path)
+	pg.Edit = s.editOf(pg.Path)
 	return pg, nil
 }
 

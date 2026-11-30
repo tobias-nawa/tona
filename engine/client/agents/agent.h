@@ -22,7 +22,8 @@ struct AgentSettings {
 
 struct AgentContext {
     int port = 8662;
-    int64_t n_ctx = 0;  // context size of the server (/health); 0 when it did not say
+    bool vision = false;  // the server reads images (/v1/models): the agent may attach them
+    int64_t n_ctx = 0;    // context size of the server (/health); 0 when it did not say
     std::string key = "local";
     // The Coder's values are the fallback when the server does not name its model (/v1/models)
     std::string model_id = "qwen3.8-flash-next-coder";

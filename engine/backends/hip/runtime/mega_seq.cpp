@@ -174,6 +174,7 @@ void Mega::swap_seq(SeqHost& h) {
     std::swap(h.fw_m, fw_m_), std::swap(h.awaiting_commit, awaiting_commit_);
     std::swap(h.snap_valid, snap_valid_), std::swap(h.trunk_ok, trunk_ok_), std::swap(h.snap_pos, snap_pos_);
     std::swap(h.fw_pos, fw_pos_), std::swap(h.fw_row0, fw_row0_), std::swap(h.mtp, mtrk_);
+    std::swap(h.rope, rope_);
     std::swap(h.snap, snap_), std::swap(h.ops, d_ops_), std::swap(h.mops, d_mops_), std::swap(h.mkops, d_mkops_);
 }
 

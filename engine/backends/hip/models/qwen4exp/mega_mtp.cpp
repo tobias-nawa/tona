@@ -178,7 +178,8 @@ void Mega::mtp_pass(const int32_t* toks, int nb, int64_t pos0, const float* cons
     ensure_kv_capacity(cur_slot_, pos0 + nb);
     backend::HostTrace::mark("mtp_begin", nb);
     const float* h = mtp_stage_inputs(toks, nb, hs);
-    mparams_host_->pos = pos0, mparams_host_->nb = nb, mparams_host_->mtp_h = h, mparams_host_->nseq = 0;
+    mparams_host_->pos = pos0, mparams_host_->rdelta = rope_.delta, mparams_host_->nb = nb, mparams_host_->mtp_h = h,
+    mparams_host_->nseq = 0;
     if (n_seqs_ > 1 && !kv_only) mtp_save_other_h();
     static const bool prof = env::text("TONA_MTP_PROF") != nullptr;
     if (prof) ensure_profile_buffer();
@@ -287,6 +288,7 @@ void Mega::mtp_stage_multi(const int* slots, const int32_t* toks, int k, int64_t
                                 nullptr));
         const int s = slots[i];
         P.sb0[s] = i, P.snb[s] = 1, P.spos[s] = pos[i], P.scommit[s] = 0, P.sparity[s] = 0;
+        P.srdelta[s] = rope_.delta;
     }
 }
 

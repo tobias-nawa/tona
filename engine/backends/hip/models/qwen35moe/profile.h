@@ -14,8 +14,8 @@
 namespace tona::gpu {
 namespace {
 
-// Ornith's attention: 16 q heads and 2 KV heads of 256, gate, QK norm and RoPE on the first 64 dimensions
-inline constexpr FattnCfg kOrnithAttention{256, true, true, true};
+// Ornith's attention: 16 q heads and 2 KV heads of 256, gate, QK norm and RoPE on the first 64 dimensions, M-RoPE
+inline constexpr FattnCfg kOrnithAttention{256, true, true, true, true};
 
 template <Q6Layout L>
 struct Qwen35MoeProfile {

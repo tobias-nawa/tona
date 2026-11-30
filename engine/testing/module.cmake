@@ -9,6 +9,10 @@ target_link_libraries(tona_fuzz_gguf PRIVATE tona_model)
 add_library(tona_fuzz_minisig OBJECT EXCLUDE_FROM_ALL ${CMAKE_CURRENT_LIST_DIR}/fuzz/fuzz_minisig.cpp)
 target_link_libraries(tona_fuzz_minisig PRIVATE tona_update)
 
+# Fuzz entry for the image decoder (scripts/fuzz.sh)
+add_library(tona_fuzz_image OBJECT EXCLUDE_FROM_ALL ${CMAKE_CURRENT_LIST_DIR}/fuzz/fuzz_image.cpp)
+target_link_libraries(tona_fuzz_image PRIVATE tona_vision)
+
 if(EXISTS ${TONA_MODEL})
     add_test(NAME model_shapes COMMAND tona-model ${TONA_MODEL})
     add_test(NAME cpu_experts COMMAND test_cpu_experts)
