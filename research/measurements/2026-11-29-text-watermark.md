@@ -88,8 +88,10 @@ HIP 7.16. `tools/quiet_check.py` said "do not measure" (14.9 of 15.9 GiB VRAM he
 6.3 GiB in use). The runs below claim quality, bit-exactness and detection, no speed: tok/s of these runs (47 to 59) are not a
 result. TONA_WM_STATS=1 on arm B only; no other diagnostics.
 
-One round was lost: the first marked run was stopped by the queue after 3 of 50 prompts (exit 75, desktop in use) and
-repeated from the start.
+One round was lost and repeated from the start: the first marked run produced 3 of 50 answers, then the client received
+HTTP 404 on the 4th request (traceback of `wm_eval.py gen`); the server log of that start ends with the 3rd request and shows
+no error and no shutdown line. Cause not established: the desktop guard is off on this machine, so a stop with exit 75 is
+ruled out, and the queue job's exit status was not recorded. The repeat (fresh server, all 50 prompts) ran through.
 
 ### Greedy and TONA_DETERMINISTIC=1 (stage 1)
 
