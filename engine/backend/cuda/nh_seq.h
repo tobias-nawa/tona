@@ -82,7 +82,7 @@ public:
     NhOffloadEngine(const NhWeights& w, const NemotronHparams& h);
     ~NhOffloadEngine();
 
-    void copy_route_d2h(int moe_idx, const NhRouteCopy& rc, int nb, cudaStream_t compute_st);
+    void copy_route_d2h(int moe_idx, const NhRouteCopy& rc, int nb, cudaStream_t compute_st, bool lookahead = false);
     Lookahead& lookahead() { return la_; }
     cudaEvent_t route_event() const { return ev_route_; }
     // The calibrated prices at the load of the CPU measured while running

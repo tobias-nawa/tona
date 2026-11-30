@@ -67,12 +67,27 @@ public:
         pending_ = true;
         in_flight_ = true;
     }
+    // The candidates ride with the route copy of the layer, behind a lookahead in the stream of the layer (Bolt)
+    void d2h(int nb, bool has_next, cudaStream_t st) {
+        inline_ = has_next;
+        if (!has_next) return;
+        cuda_check(cudaMemcpyAsync(h_ids_.as<int>(), d_ids_.as<int>(), static_cast<size_t>(nb) * kK * sizeof(int),
+                                   cudaMemcpyDeviceToHost, st),
+                   "d2h lookahead");
+    }
     void fence(cudaStream_t compute) {
         if (in_flight_) cuda_check(cudaStreamWaitEvent(compute, done_.get(), 0), "lookahead fence");
     }
     // On the host, once the plan of layer l is done: takes the candidates of layer l + 1 when the lookahead ran
     void receive(uint32_t l, int nb) {
         pred_layer_ = ~0u;
+        if (inline_) {  // the route event of the layer has been waited for: the candidates are on the host
+            pred_.assign(h_ids_.as<int>(), h_ids_.as<int>() + static_cast<size_t>(nb) * kK);
+            pred_layer_ = l + 1;
+            pred_nb_ = nb;
+            inline_ = false;
+            return;
+        }
         if (!pending_) return;
         cuda_check(cudaEventSynchronize(done_.get()), "lookahead sync");
         pred_.assign(h_ids_.as<int>(), h_ids_.as<int>() + static_cast<size_t>(nb) * kK);
@@ -141,6 +156,7 @@ private:
     CudaStream side_;
     CudaEvent done_;
     bool in_flight_ = false;
+    bool inline_ = false;
     PinnedBuf h_ids_;
     std::vector<int> pred_;
     uint32_t pred_layer_ = ~0u;

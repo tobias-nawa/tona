@@ -230,20 +230,27 @@ void NhRunner::encode_moe_pre(uint32_t l, int nb, bool resident) {
     }
     if (!lat_forked_) encode_moe_latent(l, nb, st, lat_in_kernel);
     const int mi = w_.layers()[l].moe_idx;
+    if (!resident && mi + 1 < static_cast<int>(w_.moe_blocks().size()) && lookahead_on(nb)) encode_lookahead(mi, nb);
 }
 
-// The router of the next MoE block on the input of this one: its top Lookahead::kK experts per token, on the stream of
-// the lookahead beside the block (the logits go into the buffer of the lookahead, not into sc_.router)
+// The router of the next MoE block on the input of this one: its top Lookahead::kK experts per token. The logits go
+// into sc_.router, which the top-k above has consumed. It stays in the stream of the layer on Bolt: the layers are
+// short (0.2 ms), a stream of its own cost 2.4 to 4.7 % of the decode there against 1.3 % gain on the Coder
+// (research/measurements/2026-11-30-cuda-lookahead-stream-4090.md).
 void NhRunner::encode_lookahead(int moe_idx, int nb) {
-    Lookahead& la = offload_->lookahead();
-    cudaStream_t st = la.begin(offload_->route_event());
+    cudaStream_t st = stream_.get();
     const NhDevMoe& next = w_.layers()[w_.moe_blocks()[moe_idx + 1]].moe;
-    require_float_router(next.router.type);
-    kern::launch_matvec(next.router.type, nh_dense_mv(next.router, sc_, sc_.xn.as<float>(), la.d_logits(), nb), st);
-    kern::SigmoidRouterArgs ra{la.d_logits(), next.router_bias.as<float>(),    la.d_ids(),    la.d_w(),
-                               nullptr,       static_cast<int>(next.n_expert), Lookahead::kK, h_.expert_scale};
-    kern::k_router_sigmoid_topk<<<nb, 256, 0, st>>>(ra);
-    la.finish(nb);
+    kern::launch_matvec(next.router.type, nh_dense_mv(next.router, sc_, sc_.xn.as<float>(), sc_.router.as<float>(), nb),
+                        st);
+    kern::SigmoidRouterArgs la{sc_.router.as<float>(),
+                               next.router_bias.as<float>(),
+                               offload_->lookahead().d_ids(),
+                               offload_->lookahead().d_w(),
+                               nullptr,
+                               static_cast<int>(next.n_expert),
+                               Lookahead::kK,
+                               h_.expert_scale};
+    kern::k_router_sigmoid_topk<<<nb, 256, 0, st>>>(la);
 }
 
 // after_up: recorded behind the up projection, the point from which sc_.xq may be overwritten
@@ -420,14 +427,13 @@ void NhRunner::run_pass_offload(int slot_idx, int nb) {
                                                              sc_.step.as<kern::StepParams>(), sc_.R.as<float>());
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
         tap_features(l, nb);
-        offload_->lookahead().fence(st);
         exec_block_pre(slot_idx, l, nb);
         const NhDevLayer& dl = w_.layers()[l];
         if (dl.kind != BoltBlockKind::Moe) continue;
         const int mi = dl.moe_idx;
         offload_->copy_route_d2h(
-            mi, {sc_.exp_ids.as<int>(), sc_.exp_w.as<float>(), sc_.xl_xq.as<int8_t>(), sc_.xl_xmeta.raw()}, nb, st);
-        if (mi + 1 < static_cast<int>(w_.moe_blocks().size()) && lookahead_on(nb)) encode_lookahead(mi, nb);
+            mi, {sc_.exp_ids.as<int>(), sc_.exp_w.as<float>(), sc_.xl_xq.as<int8_t>(), sc_.xl_xmeta.raw()}, nb, st,
+            mi + 1 < static_cast<int>(w_.moe_blocks().size()) && lookahead_on(nb));
         exec_moe_sh(mi, l, nb);
         offload_->plan_layer(mi, nb, work_plan_, st);
         // hits first: they run while the promoted experts are copied (TONA_CUDA_SPLIT_HITS=0: the old order)

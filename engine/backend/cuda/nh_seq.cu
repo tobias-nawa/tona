@@ -258,7 +258,8 @@ NhOffloadEngine::~NhOffloadEngine() {
         if (e) cudaEventDestroy(e);
 }
 
-void NhOffloadEngine::copy_route_d2h(int moe_idx, const NhRouteCopy& rc, int nb, cudaStream_t compute_st) {
+void NhOffloadEngine::copy_route_d2h(int moe_idx, const NhRouteCopy& rc, int nb, cudaStream_t compute_st,
+                                     bool lookahead) {
     const NhDevMoe& dm = w_.layers()[w_.moe_blocks()[moe_idx]].moe;
     const size_t nu = static_cast<size_t>(nb) * dm.n_used;
     cuda_check(cudaMemcpyAsync(h_exp_ids_.as<int>(), rc.exp_ids, nu * sizeof(int), cudaMemcpyDeviceToHost, compute_st),
@@ -272,6 +273,7 @@ void NhOffloadEngine::copy_route_d2h(int moe_idx, const NhRouteCopy& rc, int nb,
                                static_cast<size_t>(nb) * (lat_ / 32) * sizeof(cpu::Q8Meta), cudaMemcpyDeviceToHost,
                                compute_st),
                "nh d2h xm");
+    la_.d2h(nb, lookahead, compute_st);
     cuda_check(cudaEventRecord(ev_route_, compute_st), "nh rec route");
 }
 
