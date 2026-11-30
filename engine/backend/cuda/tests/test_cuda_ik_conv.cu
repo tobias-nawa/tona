@@ -1,11 +1,11 @@
 // Inkling short convolution (kernels/ik_conv.h) against ref::short_conv at the shapes of the model (K and V 1024
 // channels with 8 heads, attention and MoE output 2304 channels), token by token and in calls of several tokens, with
 // and without input-dependent taps. Needs the GPU, no model file. The kernel avoids fma, the CPU reference is compiled
-// by the host compiler: values agree to the rounding of the terms (the static taps agree bit for bit, the dynamic taps
-// differ in the last bit of the partial sums, so a near-zero output shows it at 1e-8 absolute); the widths must agree
-// bit for bit.
+// by the host compiler: the static taps must agree bit for bit, the dynamic taps to the rounding of the sum (8 ulp of
+// the sum of the absolute summands per output, the bound of a sum that cancels); the widths must agree bit for bit.
 #include <cuda_runtime.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -80,6 +80,32 @@ std::vector<float> run_cpu(const Case& c) {
     return ref;
 }
 
+// Per output, the sum of the absolute values of everything that is added up (the input, the taps, the dynamic taps),
+// times the output factor: the rounding bound of a sum that cancels is a few ulp of this, not of the result
+std::vector<double> abs_sums(const Case& c) {
+    std::vector<double> sums;
+    std::vector<float> win((size_t)(c.taps - 1) * c.ch);
+    std::copy(c.hist0.begin(), c.hist0.end(), win.begin());
+    const double f = 1.0 / std::sqrt((double)((c.dyn.empty() ? 1 : 2) * c.taps + 1));
+    for (int t = 0; t < c.n_tok; ++t) {
+        for (int ch = 0; ch < c.ch; ++ch) {
+            auto in = [&](int i) { return i < c.taps - 1 ? win[(size_t)i * c.ch + ch] : c.x[(size_t)t * c.ch + ch]; };
+            double sum = std::fabs((double)c.x[(size_t)t * c.ch + ch]);
+            for (int i = 0; i < c.taps; ++i) sum += std::fabs((double)in(i)*c.w[(size_t)ch * c.taps + i]);
+            if (!c.dyn.empty())
+                for (int lag = 0; lag < c.taps; ++lag)
+                    sum += std::fabs((double)in(c.taps - 1 - lag) *
+                                     c.dyn[((size_t)t * c.n_heads + ch / (c.ch / c.n_heads)) * c.taps + lag]);
+            sums.push_back(sum * f);
+        }
+        for (int i = 0; i + 1 < c.taps; ++i)
+            for (int ch = 0; ch < c.ch; ++ch)
+                win[(size_t)i * c.ch + ch] =
+                    i + 2 < c.taps ? win[(size_t)(i + 1) * c.ch + ch] : c.x[(size_t)t * c.ch + ch];
+    }
+    return sums;
+}
+
 int check(const char* name, int ch, int taps, int n_tok, int n_heads, bool dynamic) {
     Case c{ch,
            taps,
@@ -94,14 +120,17 @@ int check(const char* name, int ch, int taps, int n_tok, int n_heads, bool dynam
     int fails = 0;
     double worst = 0;
     size_t worst_i = 0;
+    const auto bound = abs_sums(c);
     for (size_t i = 0; i < ref.size(); ++i) {
-        const double e = std::fabs((double)g1[i] - ref[i]) / (std::fabs((double)ref[i]) + 1.0);
+        // the state after the outputs is copied, not computed: it must be identical
+        const double scale = i < bound.size() ? bound[i] : 0.0;
+        const double e = scale > 0 ? std::fabs((double)g1[i] - ref[i]) / scale : (g1[i] != ref[i] ? 1.0 : 0.0);
         if (e > worst) {
             worst = e;
             worst_i = i;
         }
     }
-    if (worst > 2e-6) {
+    if (worst > 8 * 6e-8 || (!dynamic && worst != 0)) {
         std::printf("  worst at %zu: gpu %.9g cpu %.9g\n", worst_i, g1[worst_i], ref[worst_i]);
         ++fails;
     }
@@ -112,8 +141,8 @@ int check(const char* name, int ch, int taps, int n_tok, int n_heads, bool dynam
             ++fails;
         }
     }
-    std::printf("%s: channels %d, %d tokens, worst error (relative to 1 + |value|) %.2e, %s\n", name, ch, n_tok, worst,
-                fails ? "FAILED" : "ok");
+    std::printf("%s: channels %d, %d tokens, worst error (relative to the sum of |summands|) %.2e, %s\n", name, ch,
+                n_tok, worst, fails ? "FAILED" : "ok");
     return fails;
 }
 
