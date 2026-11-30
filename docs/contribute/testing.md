@@ -123,6 +123,15 @@ runs `tona-bolt-bench` (Bolt, or Ornith with `BOLT_MODEL`, `BOLT_IDS`, `BOLT_PRO
 hashes and exits 1 on any difference; needs model and GPU (queue). To find where two plans or builds part, run both with
 `TONA_PF_HASH=1` and compare the `pfhash` lines.
 
+## Cut invariance of the prefill: `scripts/cut-invariance.sh`
+
+A prompt prefilled in one call and in random pieces must leave byte-equal states, because a prompt-cache hit continues from a state
+made with another cut ([prompt cache](../use/prompt-cache.md)). `scripts/cut-invariance.sh MODEL.gguf [build dir]` runs
+`tona-check --prefill` with `TONA_DETERMINISTIC=1` and `TONA_CUDA_PREFILL_MIN=1` on the first 8,000 characters of
+`scripts/bench-long-code.txt` and exits 1 on any "state DIFFERS". Without `TONA_CUDA_PREFILL_MIN=1` the first piece
+(under 64 tokens) takes the decode path and every cut run differs; the script sets it. Needs model and GPU (queue).
+Checked: Bolt and Ornith on the RTX 3090 Ti, byte-equal with the defaults.
+
 ## The mini model
 
 Reference architecture, random weights (12 layers, 64 experts, full vocabulary, every quant type of the real model), 183

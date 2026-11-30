@@ -1,0 +1,176 @@
+// Pure host-side VRAM/RAM planning for qwen4exp (Coder IQ1_M + external mtp-q8_0) on CUDA.
+// No CUDA runtime headers so it compiles and is unit-tested under ctest -L unit even with -DTONA_BACKEND_CUDA=OFF.
+#pragma once
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+
+#include "backend/cuda/plan.h"
+#include "model/qwen4exp.h"
+
+namespace tona::cuda {
+
+struct Q4SeqLayout {
+    uint32_t n_dn = 0;
+    uint32_t n_qsa = 0;
+    size_t dn_state_one = 0;    // [dn_v_heads, S, S] f32
+    size_t dn_conv_one = 0;     // [dn_conv - 1, ch] f32
+    size_t ple_hist_bytes = 0;  // [(ple_conv - 1) * ple_ngram, n_hc * d] f32
+    size_t idx_raw_one = 0;     // [idx_block, idx_dim] f32
+    size_t recurrent = 0;       // contiguous live/backup/saved blob
+    size_t kv_half_one = 0;     // one pos of K (or V) in one QSA layer (F16)
+    size_t idx_pool_one = 0;    // [max_blocks, idx_dim] f32 per QSA layer (computed per max_ctx)
+    size_t kv_row() const { return static_cast<size_t>(n_qsa) * 2 * kv_half_one; }
+    size_t idx_pool_bytes(int64_t max_ctx, uint32_t idx_block, uint32_t idx_dim) const {
+        const size_t n_blk = static_cast<size_t>(std::max<int64_t>(1, max_ctx) / std::max<uint32_t>(1, idx_block) + 1);
+        return static_cast<size_t>(n_qsa) * n_blk * idx_dim * sizeof(float);
+    }
+};
+
+inline Q4SeqLayout compute_q4_seq_layout(const Hparams& h) {
+    Q4SeqLayout l;
+    for (uint32_t i = 0; i < h.n_layer; ++i) {
+        if (h.is_qsa(i)) {
+            ++l.n_qsa;
+        } else {
+            ++l.n_dn;
+        }
+    }
+    const size_t ch = 2 * static_cast<size_t>(h.dn_k_dim()) + h.dn_v_dim();
+    l.dn_state_one = static_cast<size_t>(h.dn_v_heads) * h.dn_head_dim * h.dn_head_dim * sizeof(float);
+    l.dn_conv_one = static_cast<size_t>(h.dn_conv > 1 ? h.dn_conv - 1 : 0) * ch * sizeof(float);
+    const size_t ple_rows = static_cast<size_t>(h.ple_conv > 1 ? h.ple_conv - 1 : 0) * h.ple_ngram;
+    l.ple_hist_bytes = ple_rows * h.n_hc * h.d * sizeof(float);
+    l.idx_raw_one = static_cast<size_t>(h.idx_block) * h.idx_dim * sizeof(float);
+    l.recurrent = static_cast<size_t>(l.n_dn) * (l.dn_state_one + l.dn_conv_one) + l.ple_hist_bytes +
+                  static_cast<size_t>(l.n_qsa) * l.idx_raw_one;
+    l.kv_half_one = static_cast<size_t>(h.n_head_kv) * h.head_dim * sizeof(uint16_t);
+    return l;
+}
+
+inline size_t estimate_q4_mtp_vram(size_t mtp_weights_bytes, const WeightPlan& wp, const Hparams& h,
+                                   const Q4SeqLayout& sl, int seqs, int64_t max_ctx) {
+    if (mtp_weights_bytes == 0) return 0;
+    constexpr size_t kTruncRows = 41500 + 8192;
+    const size_t head_rb = (h.vocab > 0) ? (wp.dense_lm_head / h.vocab) : 0;
+    const size_t trunc_head = std::min(static_cast<size_t>(h.vocab), kTruncRows) * head_rb;
+    const size_t n_seq = static_cast<size_t>(std::max(1, seqs));
+    const size_t mtp_kv = n_seq * static_cast<size_t>(std::max<int64_t>(1, max_ctx)) * 2 * sl.kv_half_one;
+    const size_t n_blk = static_cast<size_t>(std::max<int64_t>(1, max_ctx) / std::max<uint32_t>(1, h.idx_block) + 1);
+    const size_t mtp_pool = n_seq * (n_blk + h.idx_block) * h.idx_dim * sizeof(float);
+    return mtp_weights_bytes + trunc_head + mtp_kv + mtp_pool + (32ull * 1024 * 1024);
+}
+
+inline size_t estimate_q4_prefill_pool_bytes(const Hparams& h, int chunk, int64_t max_ctx, size_t expert_bytes) {
+    if (chunk <= 0) return 0;
+    auto a256 = [](size_t v) { return (v + 255) & ~size_t{255}; };
+    const size_t T = static_cast<size_t>(chunk);
+    const size_t d = h.d;
+    const size_t hcd = static_cast<size_t>(h.n_hc) * d;
+    const size_t ch = 2 * static_cast<size_t>(h.dn_k_dim()) + h.dn_v_dim();
+    const size_t vd = h.dn_v_dim();
+    const size_t aq = static_cast<size_t>(h.n_head) * h.head_dim;
+    const size_t akv = static_cast<size_t>(h.n_head_kv) * h.head_dim;
+    const size_t moe_out = std::max({d, static_cast<size_t>(h.expert_ff), static_cast<size_t>(h.shexp_ff)});
+    const size_t max_in =
+        std::max({hcd, 2 * d, vd, aq, static_cast<size_t>(h.expert_ff), static_cast<size_t>(h.shexp_ff)});
+    const size_t max_w = std::max({ch * d, 2 * aq * d, aq * d, vd * d, hcd * h.hc_rank, size_t{4096} * d});
+    const size_t base = a256(T * sizeof(int32_t)) + a256(64) + a256(sizeof(int)) + a256(T * hcd * 4) +
+                        a256(T * hcd * 4) + a256(T * d * 4) + a256(T * d * 2) + a256(max_w * 2) + a256(T * max_in * 2) +
+                        a256(T * h.n_hc * 4);
+    const size_t ph_dn = a256(std::max(T * ch, T * hcd) * 4) + a256(std::max(T * ch, T * hcd) * 4) +
+                         a256(std::max(T * vd, T * hcd) * 4) + a256(T * 2 * h.dn_v_heads * 4);
+    const size_t stride = static_cast<size_t>(std::max<int64_t>(1, max_ctx) / std::max<uint32_t>(1, h.idx_block) + 1);
+    const size_t max_cells = static_cast<size_t>(h.idx_top_k) + h.idx_block;
+    const size_t ph_qsa = a256(T * 2 * aq * 4) + a256(T * aq * 4) + a256(T * aq * 4) + a256(T * akv * 4) +
+                          a256(T * akv * 4) + a256(T * h.idx_dim * 4) + a256(T * h.idx_heads * h.idx_dim * 4) +
+                          a256(T * stride * 4) + a256(T * max_cells * 4) + a256(T * 4);
+    const size_t stage_b = 2 * 8 * (a256(2 * expert_bytes) + 768);
+    const size_t ph_moe = a256(T * d * 4) + a256(std::max({T * d * 8, 2 * T * akv * 4, T * hcd * 4})) +
+                          a256(std::max({T * moe_out * 4, T * hcd * 4, size_t{32} * 4096 * 4})) +
+                          a256(std::max(T * moe_out * 4, T * h.idx_dim * 4)) + a256(T * h.n_expert * 4) +
+                          4 * a256(T * h.n_expert_used * 4) + a256(stage_b);
+    return base + std::max({ph_dn, ph_qsa, ph_moe}) + (8ull * 1024 * 1024);
+}
+
+inline int choose_q4_prefill_chunk(int64_t max_ctx, size_t usable, int req_ch) {
+    if (req_ch < 0) return 0;
+    const int64_t cap = std::max<int64_t>(64, std::min<int64_t>(4096, max_ctx));
+    const int64_t auto_sz = (usable >= (48ull << 30)) ? 2048 : (usable >= (12ull << 30) ? 1024 : 512);
+    const int64_t want = (req_ch > 0) ? req_ch : auto_sz;
+    return static_cast<int>(std::clamp<int64_t>(want, 64, cap));
+}
+
+inline void try_plan_q4_borrow(const Hparams& h, size_t expert_bytes, int slots, OffloadPlan& p) {
+    const size_t one_layer = static_cast<size_t>(slots) * expert_bytes;
+    const int max_borrow = std::max(1, static_cast<int>(h.n_layer / 4));
+    if (p.prefill_pool_bytes == 0 || slots < 16 || one_layer == 0) return;
+    const int bl = static_cast<int>((p.prefill_pool_bytes + one_layer - 1) / one_layer);
+    if (bl <= max_borrow) {
+        p.borrow_prefill_scratch = true;
+        p.borrow_layers = bl;
+    }
+}
+
+inline OffloadPlan plan_q4_offload_vram(const WeightPlan& wp, const Hparams& h, const Q4SeqLayout& sl,
+                                        const OffloadLimits& lim, size_t mtp_weights_bytes) {
+    OffloadPlan p;
+    p.n_expert = static_cast<int>(h.n_expert);
+    const size_t n_seq = static_cast<size_t>(std::max(1, lim.seqs));
+    const size_t state_kv =
+        n_seq * (3 * sl.recurrent + static_cast<size_t>(std::max<int64_t>(1, lim.max_ctx)) * sl.kv_row() +
+                 sl.idx_pool_bytes(lim.max_ctx, h.idx_block, h.idx_dim));
+    size_t usable = (lim.free_vram > lim.reserve_vram) ? (lim.free_vram - lim.reserve_vram) : 0;
+    if (lim.vram_cap_bytes > 0) usable = std::min(usable, lim.vram_cap_bytes);
+    p.usable_vram_bytes = usable;
+
+    p.prefill_chunk = choose_q4_prefill_chunk(lim.max_ctx, usable, lim.requested_prefill_chunk);
+    p.prefill_pool_bytes = estimate_q4_prefill_pool_bytes(h, p.prefill_chunk, lim.max_ctx, wp.expert_bytes);
+    const size_t static_pf = (p.prefill_chunk > 0) ? (kCublasLtWorkspaceBytes + p.prefill_pool_bytes) : 0;
+    const size_t mtp_b = lim.enable_mtp ? estimate_q4_mtp_vram(mtp_weights_bytes, wp, h, sl, lim.seqs, lim.max_ctx) : 0;
+    if (try_plan_resident(wp, state_kv, static_pf, mtp_b, lim, p)) return p;
+
+    plan_host_tier(wp, lim, p);
+    const size_t emb_vram = p.host_embd ? 0 : wp.embedding;
+    const size_t min_pf = (p.prefill_chunk > 0) ? kCublasLtWorkspaceBytes : 0;
+    const size_t base_fixed = emb_vram + wp.dense + state_kv + (128ull * 1024 * 1024) + min_pf;
+    if (mtp_b > 0 && base_fixed + mtp_b <= usable) {
+        p.mtp_enabled = true;
+        p.mtp_vram_bytes = mtp_b;
+    }
+    p.prefill_scratch_bytes = min_pf;
+    p.fixed_vram_bytes = base_fixed + p.mtp_vram_bytes;
+    p.dense_fits = p.fixed_vram_bytes <= usable;
+    if (!p.dense_fits) return p;
+
+    const size_t per_slot = static_cast<size_t>(h.n_layer) * wp.expert_bytes;
+    int slots = compute_vram_slots(usable, p.fixed_vram_bytes, per_slot, p.n_expert, lim.forced_slots);
+    try_plan_q4_borrow(h, wp.expert_bytes, slots, p);
+    if (p.prefill_pool_bytes > 0 && !p.borrow_prefill_scratch) {
+        p.prefill_scratch_bytes = static_pf;
+        p.fixed_vram_bytes = base_fixed + p.prefill_pool_bytes + p.mtp_vram_bytes;
+        p.dense_fits = p.fixed_vram_bytes <= usable;
+        if (!p.dense_fits) return p;
+        slots = compute_vram_slots(usable, p.fixed_vram_bytes, per_slot, p.n_expert, lim.forced_slots);
+    }
+    p.slots_per_layer = slots;
+    p.expert_vram_bytes = static_cast<size_t>(slots) * per_slot;
+    p.resident = (slots >= p.n_expert);
+    return p;
+}
+
+// Calibrated RTX 5060 Ti 16 GB cost table (ms) for 58 GB Coder IQ1_M + external mtp-q8_0.
+inline backend::PassCosts cuda_pass_costs_qwen4exp() {
+    backend::PassCosts c{};
+    c.dflash_gate = true;
+    const double p[backend::BMAX + 1] = {0.0, 34.0, 41.2, 47.2, 58.0, 65.0, 70.0, 81.0, 90.8};
+    for (int i = 0; i <= backend::BMAX; ++i) {
+        c.pass[i] = p[i];
+        c.multi[i] = p[i];
+    }
+    c.fill = 2.0;
+    c.step = 1.5;
+    return c;
+}
+
+}  // namespace tona::cuda
