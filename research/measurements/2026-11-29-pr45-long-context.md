@@ -260,6 +260,26 @@ queue held two exclusive jobs of other workers (a speed and a determinism run) a
 `17ce76bf` as CPU job (ticket position 7), the series job exclusive behind it (position 8). The jobs run after the two exclusive
 jobs ahead; no job of this plan is started on a busy GPU.
 
+## R4 and R5 on the merged tree (plan, written before the run)
+
+Arms: A = `eca4a0ea` (main before PR 45), B = `17ce76bf` (main with PR 45 and the YaRN table fix of #71, a no-op with YaRN off).
+One exclusive queue job after the R8 rerun, with `tools/quiet_check.py` and `tools/hw_report.py` inside the job before and after
+each block. Active tooling: `TONA_DESKTOP_GUARD=off`; R4 sets `TONA_DETERMINISTIC=1` on both arms; no profiler, no `TONA_DIAG`.
+
+| Block | Command | Size | Duration |
+|---|---|---|---|
+| R4 bit-exact | `ab.py --workload mid,long --env TONA_DETERMINISTIC=1 --fixed-rounds --max-rounds 2 --min-rounds 2` | 2 rounds is the least `ab.py` allows; 30K and 130K requests in one server start per arm | about 8 min (4.0 min per round by `ab_plan`) |
+| R5 | `ab.py --workload short,mid,long`, 2 to 6 rounds, `ab.py` stops when decided | `short` (2K, 400 tokens, text and write), `mid` (30K), `long` (130K): the set the rules name for a change of KV and the memory path | 9 to 27 min (4.5 min per round) |
+| R5 `set` | `ab.py --workload set` | the bench set at `--ctx 32768` | 15 to 44 min (7.3 min per round, 2 to 6 rounds): sized apart, not in this job |
+
+Decisions. R4: both arms give the same text per request and equal to `bench/sha.toml` (`"30000"` and `"130000"`), else the change is
+not bit-exact and the cause is found before anything else (the prompt cache and stash code changed in PR 45). R5: B against A
+inside the margin below, else a finding. Expectation: **prefill** and **decode** -2 to +2 % (the default `balanced` keeps the reference reserves, device code identical);
+source: the R5 `ctx` result above (7 of 8 metrics inside) and `bench/noise.toml` (decode at 2K 0.23 %, 30K 0.28 %, 130K 0.42 %,
+**prefill** at 130K 0.02 % standard deviation of the paired difference). `ab.py` decides on **decode** at 2K, 30K and 130K and on
+**prefill** at 30K and 130K (`--primary`). The **prefill** at 2K has no A/A noise record and was bimodal (+-25 % per round) in the
+`ctx` run, so it is reported and not judged.
+
 ## Against the plan
 
 | Check | Result |
