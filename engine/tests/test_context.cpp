@@ -103,9 +103,6 @@ void test_ledger_scope_duplicate_and_conflict() {
     EXPECT(e.current() == 2 && e.items()[0].status == "current" && e.items()[1].status == "current");
     EXPECT(e.render().contains("(website) the header colour is blue") &&
            e.render().contains("(app) the header colour is red"));
-    // The model copies the "(scope) " prefix of the listing into the text: shown once
-    EXPECT(e.apply("+ rule: (docs) never use tabs", "docs", 5) == 1 && e.render().contains("(docs) never use tabs"));
-    EXPECT(!e.render().contains("(docs) (docs)"));
     // Same scope, similar wording, other value: both stay, marked, the agent is told to ask
     EXPECT(e.apply("+ decision: the header colour is green", "website", 7) == 1);
     EXPECT(e.items()[0].status == "conflict" && e.items()[2].status == "conflict" && e.items()[0].link == "E3");
@@ -115,6 +112,13 @@ void test_ledger_scope_duplicate_and_conflict() {
     EXPECT(e.apply("~ E3: the header colour is green, final", "", 9) == 1);
     EXPECT(e.items()[2].status == "superseded" && e.items()[3].scope == "website" && e.items()[3].turn == 9);
     EXPECT(e.items()[0].status == "current" && e.items()[0].link.empty());
+}
+
+void test_ledger_scope_prefix_shown_once() {
+    Evergreen f;
+    // The model copies the "(scope) " prefix of the listing into the text: shown once
+    EXPECT(f.apply("+ rule: (docs) never use tabs", "docs", 5) == 1 && f.render().contains("(docs) never use tabs"));
+    EXPECT(!f.render().contains("(docs) (docs)"));
 }
 
 void test_summary_parse() {
@@ -446,6 +450,7 @@ int main() {
         test_sections();
         test_evergreen();
         test_ledger_scope_duplicate_and_conflict();
+        test_ledger_scope_prefix_shown_once();
         test_summary_parse();
         test_rank();
         test_compact_stable_head();
