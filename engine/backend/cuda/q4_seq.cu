@@ -81,6 +81,9 @@ void alloc_q4_scratch_moe(Q4Scratch& sc, const Hparams& h, const Q4ScratchCfg& c
     sc.exp_u = q4_alloc(B * static_cast<size_t>(cfg.max_used) * h.expert_ff * sizeof(float), tot);
     sc.exp_act = q4_alloc(B * static_cast<size_t>(cfg.max_used) * h.expert_ff * sizeof(float), tot);
     sc.exp_down = q4_alloc(B * static_cast<size_t>(cfg.max_used) * d * sizeof(float), tot);
+    // Quantized expert activations: apart from xq, which the gate and up kernels of a later work range still read
+    sc.exp_aq = q4_alloc(std::max<size_t>(32, B * cfg.max_used * h.expert_ff), tot);
+    sc.exp_am = q4_alloc(std::max<size_t>(1, (B * cfg.max_used * h.expert_ff) / 32) * cfg.meta_bytes, tot);
     sc.sh_g = q4_alloc(B * h.shexp_ff * sizeof(float), tot);
     sc.sh_u = q4_alloc(B * h.shexp_ff * sizeof(float), tot);
     sc.sh_act = q4_alloc(B * h.shexp_ff * sizeof(float), tot);
@@ -388,6 +391,10 @@ void Q4OffloadEngine::plan_layer(uint32_t l, int nb, LayerWorkPlan& plan, cudaSt
             }
         }
     }
+    plan.n_hit_work = plan.n_gpu_work;
+    // The hits only need the fills of earlier passes: this wait is enqueued before promote_misses records the event
+    // anew, so the promoted experts' copies are waited for by wait_promoted before their kernels
+    cuda_check(cudaStreamWaitEvent(compute_st, ev_fill_done_[l], 0), "q4 wait fill");
     const int n_miss = static_cast<int>(plan.cpu_exps.size());
     const int keep = choose_keep(cpu_keep_, share_, n_miss);
     if (keep >= 0 && n_miss > keep) promote_misses(l, nb, nu, keep, plan);
@@ -395,10 +402,13 @@ void Q4OffloadEngine::plan_layer(uint32_t l, int nb, LayerWorkPlan& plan, cudaSt
     stats_.cpu_experts += plan.n_cpu_exps;
     const int eff_fill_k = cache.has_empty() ? std::max(fill_k_, 8) : fill_k_;
     q4_choose_fills(cache, eff_fill_k, plan.cpu_exps, pinned_mask_, plan);
-    cuda_check(cudaStreamWaitEvent(compute_st, ev_fill_done_[l], 0), "q4 wait fill");
     cuda_check(cudaMemcpyAsync(d_work_.raw(), h_work_.as<int>(), 3 * work_cap_ * sizeof(int), cudaMemcpyHostToDevice,
                                compute_st),
                "q4 h2d work");
+}
+
+void Q4OffloadEngine::wait_promoted(uint32_t l, cudaStream_t compute_st) {
+    cuda_check(cudaStreamWaitEvent(compute_st, ev_fill_done_[l], 0), "q4 wait promoted");
 }
 
 void Q4OffloadEngine::run_cpu_misses(uint32_t l, int nb, const LayerWorkPlan& plan) {

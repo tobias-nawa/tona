@@ -118,3 +118,67 @@ not a cold first call; keep 0 is the right choice for such a start.
 
 Checks on the VM at this commit: unit tests `cuda_plan`, `stall_guard`, `runtime_env` pass; `tona-check --widths 42 --ref 4` (deterministic): top-1 equal 4 of 4,
 0 of 18 rows not bit-identical. `engine/cpu/experts_dispatch.cpp` is shared with the reference CPU-expert path: the guard adds one clock read per call.
+
+## Profile of the Coder MTP decode pass on this host and the first lever (same day)
+
+Plan. Server decode with MTP (the 180 tok/s case), warm, auto split, code task: `nsys` (graph level, 90 passes of the last requests) for the GPU
+timeline, host waits and copies; `nsys` with `--cuda-graph-trace=node` and GPU metrics for the kernels; `ncu` (application replay, VRAM
+backup of the 24 GB card does not fit in 49 GB RAM, so kernel replay is off) for DRAM and SM throughput of the top kernels. Raw reports in `/root/out/w60/` on the VM;
+scripts as in this file's history. Expectation from the pass numbers: about half of the pass is GPU idle.
+
+**Pass, warm server decode, 5.69 tokens per pass, 31.9 ms per pass (nsys, graph level):**
+
+| part | ms per pass | share | limit |
+|---|---|---|---|
+| GPU busy (131 graph launches of 134 us on average, plus kernels outside graphs) | 20.4 | 64 % | see kernels below |
+| GPU idle, gaps of 0.2 to 1 ms (22.5 per pass: the layers that promote experts) | 8.4 | 26 % | PCIe: 122 MB per pass at 19.9 GB/s (copy engine busy 6.1 ms) |
+| GPU idle, gaps of 50 to 200 us (12.9 per pass) | 1.5 | 5 % | host: route sync, planning, launch |
+| GPU idle, gaps below 50 us (235 per pass) | 1.4 | 4 % | launch latency |
+| GPU idle, gaps above 1 ms (0.4 per pass: after the output head) | 0.5 | 2 % | host: sampling, drafter |
+
+Host: `cudaEventSynchronize` 48 per pass (one per MoE layer, the route), median 318 us, 16 ms per pass in total (the host waits for the GPU there);
+`cudaStreamSynchronize` 6.4 per pass, 4.1 ms; graph launches 0.95 ms. CPU experts: none computed in this start (the calibration measured
+`cpu 0.256 + 0.013 ms per expert` against copy 0.104 and chose to promote every miss); so the CPU is not a limit here, the PCIe copy is: each miss is
+promoted over PCIe and the compute stream waited for all copies before its first expert kernel. D2D 13 copies and 146 MB per pass at 554 GB/s (0.26 ms,
+state snapshots for the MTP rollback), D2H 199 copies and 7.6 MB (route, 0.56 ms).
+
+**Kernels (node trace of the bench at width 6, 16.7 ms of kernel time per pass; ncu on the top ones, warm):**
+
+| kernel (per pass) | ms | launches | avg us | DRAM % of peak | SM % | limit |
+|---|---|---|---|---|---|---|
+| `k_matvec_f16_v8_rows` (small dense, 80 blocks / 2560 blocks) | 3.3 | 436 | 7.5 | 23 / 44 | 5 / 74 | latency (80 blocks on 128 SMs) / SM |
+| `k_matvec_q8_exp_w32` (routed experts, IQ types 18, 21, 22) | 3.2 | 96 | 33 | 32 to 36 | 60 to 67 | dequantize ALU, not DRAM |
+| `k_q6k_dense_smem` (projections, output head 0.57 ms) | 2.7 | 129 | 21 | 37 | 31 | occupancy (warps active 47 %) |
+| `k_matvec_q8_exp` | 1.7 | 48 | 36 | n.m. | n.m. | as above |
+| `k_matvec_q8` (shared expert and others) | 1.3 | 124 | 10 | n.m. | n.m. | latency |
+| `k_deltanet_128` | 0.9 | 36 | 26 | 11 | 14 | 48 blocks on 128 SMs (warps active 17 %) |
+| `k_qsa_sparse_split_256` | 0.8 | 12 | 67 | 1 | 7 | latency, 128x2x6 blocks |
+| rest (hc, router, combine, norms) | 2.8 | | | | | launch bound |
+
+No kernel is at the DRAM limit; the experts are limited by the dequantize arithmetic (IQ types), the small projections and the DeltaNet by too few
+blocks for 128 SMs. The pass is 36 % idle and the idle is mostly the wait for promoted experts.
+
+**Ranked levers (gain per pass of 31.9 ms; the first is built below):**
+
+1. Hit experts before the promoted copies (built): the idle in 22.5 layers per pass is the copy time of 1 to 5 experts at 0.1 ms each; run the resident hits
+   during the copies. Expected 1.5 to 3 ms (5 to 9 %).
+2. Choose the CPU for the misses when its call is cheap: with a warm calibration (`cpu 0.02 + 0.024`, `copy 0.1` ms per expert) the CPU computes a miss in
+   a quarter of the copy time and runs beside the GPU: the idle of lever 1 could drop to 0, 2 to 5 ms. Blocked by the calibration under steal (the start above
+   measured 0.256 ms per call and promoted everything); needs the guard's window rule or a calibration that waits for a quiet moment.
+3. Remove the route sync from layers that cannot miss (a layer with all 162 slots of 256 resident for the experts of the last passes is not safe; needs a
+   device-side hit check and a late fix-up): up to 4 ms of the 11 ms host gaps, large change.
+4. More blocks for the small dense matvecs (80 to 320 blocks) and DeltaNet (48 blocks to 128 or more, same per-row reduction order): about 1.5 ms of 4.2 ms.
+5. Faster dequantize in the IQ expert kernels (they are at 60 to 67 % SM and 32 to 36 % DRAM): 0.5 ms of 4.9 ms.
+6. Output head: 0.57 ms for one launch at 37 % DRAM: a better kernel for the Q6_K rows could save 0.2 ms.
+
+**Lever 1, built: hits first (`TONA_CUDA_SPLIT_HITS`, default on).** `plan_layer` (q4_seq.cu) now records `n_hit_work` and waits only for the earlier fills before the
+hit kernels; the promoted experts are waited for by `wait_promoted` right before their own range. The expert part of a layer (`q4_runner_moe.cu`) runs
+over a range of the work list; the quantized activations go to their own buffers (`exp_aq`, `exp_am`), because a first version quantized into `xq`, which
+the gate and up kernels of the second range still read: it gave different text (SHA `c0c62...`, `3fa4d...`, `abd11...`) and was fixed before this measurement.
+Layers with promoted experts leave the hit graph for plain launches (5 kernel launches more per such layer).
+Server, MTP, code task, 4 rounds x 4 requests per setting interleaved, warm requests (decode tok/s):
+off 182.1 185.2 184.8 179.3 179.0 178.5 187.1 185.0 185.3 187.2 185.5 184.6 (mean 183.6); on 195.6 193.5 194.0 194.1 192.5 192.4 194.2 191.2 191.8 194.5 193.8 192.7
+(mean 193.4). **+5.3 %**, spread 1 to 2 %, all 32 requests with the same output SHA (`ee8b0efdbb740a89`), cold first requests 70 to 139 (off) against 70 to 82 tok/s (on).
+`tona-check --widths 42 --ref 4` (deterministic, keep 0): top-1 4 of 4, 0 of 20 rows not bit-identical, both settings, same deviation to the CPU
+reference. The bench pass times at width 6 are bimodal on this 49 GB host (fast 24 ms, slow 55 ms from start to start, with or without the split, page cache of the
+host experts) and cannot resolve the gain; the server numbers can.

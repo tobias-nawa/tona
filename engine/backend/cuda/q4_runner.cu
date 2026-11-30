@@ -10,6 +10,7 @@
 #include "backend/cuda/kernels/moe_ops.h"
 #include "backend/cuda/kernels/ops.h"
 #include "backend/cuda/kernels/q4_ops.h"
+#include "backend/cuda/q4_dense_mv.h"
 #include "backend/cuda/q4_runner.h"
 #include "backend/stall.h"
 
@@ -18,22 +19,6 @@ namespace tona::cuda {
 namespace {
 
 bool q4_is_float_mat(uint32_t t) { return t == 0 || t == 1 || t == 30; }
-
-kern::MatvecArgs q4_dense_mv(const DevMat& m, const Q4Scratch& sc, const float* xf, float* y, int nb) {
-    kern::MatvecArgs a{};
-    a.w = m.ptr();
-    a.xq = sc.xq.as<int8_t>();
-    a.meta = sc.xmeta.as<kern::Q8Meta>();
-    a.xf = xf;
-    a.y = y;
-    a.row_bytes = m.row_bytes;
-    a.k = static_cast<int>(m.k);
-    a.out_rows = static_cast<int>(m.out_rows);
-    a.n_used = 1;
-    a.nb = nb;
-    a.x_div = 1;
-    return a;
-}
 
 }  // namespace
 
@@ -391,56 +376,6 @@ void Q4Runner::encode_layer_sh(uint32_t l, int nb) {
     kern::launch_matvec(moe.shexp_down.type, sda, st);
 }
 
-void Q4Runner::encode_moe_offload_gpu(uint32_t l, int nb, int n_gpu_work) {
-    if (n_gpu_work <= 0) return;
-    cudaStream_t st = stream_.get();
-    const DevMoe& moe = w_.layers()[l].moe;
-    const float* mx = sc_.mixed.as<float>();
-    const int eff = static_cast<int>(h_.expert_ff);
-    kern::MatvecArgs ga = q4_dense_mv(moe.gate_exps, sc_, mx, sc_.exp_g.as<float>(), nb);
-    ga.exp_ids = offload_->d_gpu_slots();
-    ga.work_x_idx = offload_->d_gpu_xidx();
-    ga.exp_bytes = moe.gate_exps.exp_bytes;
-    ga.n_work = n_gpu_work;
-    kern::launch_matvec(moe.gate_exps.type, ga, st);
-    kern::MatvecArgs ua = q4_dense_mv(moe.up_exps, sc_, mx, sc_.exp_u.as<float>(), nb);
-    ua.exp_ids = offload_->d_gpu_slots();
-    ua.work_x_idx = offload_->d_gpu_xidx();
-    ua.exp_bytes = moe.up_exps.exp_bytes;
-    ua.n_work = n_gpu_work;
-    kern::launch_matvec(moe.up_exps.type, ua, st);
-    kern::k_silu_mul_det<<<(n_gpu_work * eff + 255) / 256, 256, 0, st>>>(sc_.exp_g.as<float>(), sc_.exp_u.as<float>(),
-                                                                         sc_.exp_act.as<float>(), n_gpu_work * eff);
-    kern::launch_quantize_q8(sc_.exp_act.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.as<kern::Q8Meta>(), eff,
-                             n_gpu_work, st);
-    kern::MatvecArgs da = q4_dense_mv(moe.down_exps, sc_, sc_.exp_act.as<float>(), sc_.exp_down.as<float>(), nb);
-    da.exp_ids = offload_->d_gpu_slots();
-    da.exp_bytes = moe.down_exps.exp_bytes;
-    da.n_work = n_gpu_work;
-    da.x_div = 1;
-    kern::launch_matvec(moe.down_exps.type, da, st);
-}
-
-void Q4Runner::launch_moe_combine(uint32_t l, int nb, bool has_cpu) {
-    cudaStream_t st = stream_.get();
-    const DevMoe& moe = w_.layers()[l].moe;
-    const int d = static_cast<int>(h_.d);
-    kern::MoeCombineArgs mc{sc_.y.as<float>(),
-                            sc_.exp_down.as<float>(),
-                            sc_.exp_w.as<float>(),
-                            offload_->d_tok_map(),
-                            has_cpu ? offload_->d_cpu_fix() : nullptr,
-                            sc_.sh_down.as<float>(),
-                            moe.shexp_gate_inp.as<float>(),
-                            sc_.mixed.as<float>(),
-                            d,
-                            static_cast<int>(h_.n_expert_used),
-                            true};
-    kern::k_moe_combine<<<dim3(nb, (d + 255) / 256), 256, 0, st>>>(mc);
-    kern::k_hc_combine<<<dim3((d + 255) / 256, nb), 256, 0, st>>>(
-        sc_.R.as<float>(), sc_.y.as<float>(), sc_.inject.as<float>(), d, static_cast<int>(h_.n_hc), nb);
-}
-
 void Q4Runner::encode_pass_resident(int slot_idx, int nb) {
     cudaStream_t st = stream_.get();
     const int d = static_cast<int>(h_.d);
@@ -473,10 +408,21 @@ void Q4Runner::run_pass_offload(int slot_idx, int nb) {
                                  st);
         exec_layer_sh(l, nb);
         offload_->plan_layer(l, nb, work_plan_, st);
-        if (work_plan_.n_cpu_exps == 0 && use_graphs_) {
+        const int n_new = work_plan_.n_gpu_work - work_plan_.n_hit_work;
+        // hits first: they run while the promoted experts are copied (TONA_CUDA_SPLIT_HITS=0: the old order, every
+        // kernel after the copies)
+        const bool split = split_hits_ && n_new > 0;
+        if (n_new > 0 && !split) offload_->wait_promoted(l, st);
+        if (work_plan_.n_cpu_exps == 0 && use_graphs_ && !split) {
             exec_layer_hit(l, nb);
         } else {
-            encode_moe_offload_gpu(l, nb, work_plan_.n_gpu_work);
+            if (split) {
+                encode_moe_offload_gpu(l, nb, work_plan_.n_hit_work);
+                offload_->wait_promoted(l, st);
+                encode_moe_offload_gpu(l, nb, n_new, work_plan_.n_hit_work);
+            } else {
+                encode_moe_offload_gpu(l, nb, work_plan_.n_gpu_work);
+            }
             offload_->run_cpu_misses(l, nb, work_plan_);
             offload_->finish_layer(l, nb, work_plan_, st);
             launch_moe_combine(l, nb, work_plan_.n_cpu_exps > 0);
