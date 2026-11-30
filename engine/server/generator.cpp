@@ -65,7 +65,9 @@ void Generator::read_env() {
         if (c->fill > 0) t_fill_ = c->fill;
         if (c->dflash_pass[1] > 0) std::copy(c->dflash_pass, c->dflash_pass + backend::BMAX + 1, t_pass_);
         if (c->dflash_drf > 0) t_drf_ = c->dflash_drf;
+        gate_ = c->dflash_gate;
     }
+    gate_ = tona::env::integer("TONA_DRAFT_GATE", gate_ ? 1 : 0) != 0;
     t_step_ = tona::env::number("TONA_MTP_STEP_MS", t_step_);
     t_fill_ = tona::env::number("TONA_MTP_FILL_MS", t_fill_);
     t_drf_ = tona::env::number("TONA_DFLASH_DRF_MS", t_drf_);
