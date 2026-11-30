@@ -1,0 +1,128 @@
+// Sequence state (Mamba-2 SSM/conv + plain F16 KV), decode scratch, and uneven-MoE offload engine for nemotron_h_moe.
+#pragma once
+#include <cuda_runtime.h>
+
+#include <cstdint>
+#include <vector>
+
+#include "backend/backend.h"
+#include "backend/cuda/device.h"
+#include "backend/cuda/miss_promote.h"
+#include "backend/cuda/nh_plan.h"
+#include "backend/cuda/nh_weights.h"
+#include "backend/cuda/offload.h"
+#include "cpu/experts.h"
+
+namespace tona::cuda {
+
+struct NhRecurrentViews {
+    DevBuf blob;
+    std::vector<float*> ssm;
+    std::vector<float*> conv;
+};
+
+struct NhSeqState {
+    NhRecurrentViews live;
+    NhRecurrentViews backup;
+    NhRecurrentViews saved;
+    std::vector<DevBuf> kv_k;
+    std::vector<DevBuf> kv_v;
+    int64_t pos = 0;
+    int64_t snap_pos = 0;
+    bool has_saved = false;
+    int pending_nb = 0;
+    int32_t pending_tokens[backend::BMAX] = {};
+    std::vector<int32_t> tokens;
+    std::vector<int32_t> snap_tokens;
+};
+
+struct NhScratch {
+    DevBuf step, R, xn, y, xq, xmeta;
+    DevBuf zxbcdt, conv_out, ssm_y;
+    DevBuf q, k, v, attn_out, part_o, part_ml;
+    DevBuf router, xl, xl_xq, xl_xmeta, exp_u, exp_act, exp_down, y_lat, y_lat_xq, y_lat_xmeta, y_up;
+    DevBuf sh_u, sh_act, sh_xq, sh_xmeta, sh_down;
+    DevBuf exp_ids, exp_w, nan_rows, logits;
+    size_t total_bytes = 0;
+};
+
+struct NhScratchSizes {
+    int max_exp = 0;
+    int max_used = 0;
+    int max_eff = 0;
+    int max_nkv = 0;
+    size_t step_bytes = 0;
+    size_t meta_bytes = 0;
+};
+
+NhSeqState make_nh_seq(const NemotronHparams& h, const NhSeqLayout& layout, int64_t max_ctx, cudaStream_t st);
+void copy_nh_recurrent(const NhRecurrentViews& src, NhRecurrentViews& dst, cudaStream_t st);
+void clear_nh_seq(NhSeqState& s, cudaStream_t st);
+void stash_nh_seq(const NhSeqState& s, const NemotronHparams& h, const NhSeqLayout& layout, backend::HostSnap& out,
+                  cudaStream_t st);
+void unstash_nh_seq(NhSeqState& s, const NemotronHparams& h, const NhSeqLayout& layout, const backend::HostSnap& in,
+                    int64_t max_ctx, cudaStream_t st);
+bool snap_fits_nh_seq(const NemotronHparams& h, const NhSeqLayout& layout, const backend::HostSnap& in,
+                      int64_t max_ctx);
+NhScratch alloc_nh_scratch(const NemotronHparams& h, const NhScratchSizes& sz, cudaStream_t st);
+
+struct NhRouteCopy {
+    const int* exp_ids = nullptr;
+    const float* exp_w = nullptr;
+    const int8_t* xq = nullptr;
+    const void* xmeta = nullptr;
+};
+
+class NhOffloadEngine {
+public:
+    NhOffloadEngine(const NhWeights& w, const NemotronHparams& h);
+    ~NhOffloadEngine();
+
+    void copy_route_d2h(int moe_idx, const NhRouteCopy& rc, int nb, cudaStream_t compute_st);
+    void plan_layer(int moe_idx, int nb, LayerWorkPlan& plan, cudaStream_t compute_st);
+    // The compute stream waits for the copies of the experts promoted by plan_layer (their kernels come after this)
+    void wait_promoted(int moe_idx, cudaStream_t compute_st);
+    void run_cpu_misses(int moe_idx, int nb, const LayerWorkPlan& plan);
+    void finish_layer(int moe_idx, int nb, const LayerWorkPlan& plan, cudaStream_t compute_st);
+    void sync_copies();
+    void evict_tail_layers(int n_tail);
+    int lookup_slot(int moe_idx, int expert) const { return caches_[moe_idx].lookup(expert); }
+
+    const int* d_tok_map() const { return d_work_.as<int>(); }
+    const int* d_gpu_slots() const { return d_work_.as<int>() + work_cap_; }
+    const int* d_gpu_xidx() const { return d_work_.as<int>() + 2 * work_cap_; }
+    const int64_t* d_cpu_fix() const { return d_cpu_fix_.as<int64_t>(); }
+    const OffloadStats& stats() const { return stats_; }
+    size_t allocated_bytes() const { return dev_bytes_; }
+
+private:
+    // Misses beyond cpu_keep_ are copied into victim slots before this layer's expert kernel and computed by the GPU:
+    // their work moves from the CPU list to the GPU list
+    void promote_misses(int moe_idx, int nb, int nu, int keep, LayerWorkPlan& plan);
+    void calibrate_share();
+
+    const NhWeights& w_;
+    NemotronHparams h_;
+    size_t lat_ = 0;
+    int fill_k_ = 2;
+    int cpu_keep_ = -1;  // TONA_CUDA_CPU_KEEP: -1 no promotion, k misses left to the CPU, kKeepAuto the share_ model
+    ShareModel share_;
+    size_t work_cap_ = 0;
+    CudaStream copy_stream_;
+    cudaEvent_t ev_route_ = nullptr;
+    std::vector<cudaEvent_t> ev_moe_done_;
+    std::vector<cudaEvent_t> ev_fill_done_;
+    std::vector<LruCache> caches_;
+
+    PinnedBuf h_exp_ids_, h_exp_w_, h_xq_, h_xmeta_, h_work_, h_cpu_fix_;
+    DevBuf d_work_, d_cpu_fix_;
+    size_t dev_bytes_ = 0;
+    std::vector<uint8_t> pinned_mask_;
+    std::vector<int> miss_pos_;
+    MissPromoter promoter_;
+    std::vector<cpu::ExpertW> cpu_ew_;
+    cpu::ExpertScratch cpu_scratch_;
+    OffloadStats stats_;
+};
+
+}  // namespace tona::cuda

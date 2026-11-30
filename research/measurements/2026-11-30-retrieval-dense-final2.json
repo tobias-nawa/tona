@@ -1,0 +1,874 @@
+{
+ "run": {
+  "commit": "3bbd2a909863737977ce1c54ba15572c45f6be3c",
+  "files": 2709,
+  "queries": 2875,
+  "split": "dev",
+  "chunk_tokens": 256,
+  "overlap": 32
+ },
+ "arms": {
+  "fts5-trigram": {
+   "build_s": 2.31,
+   "classes": {
+    "behaviour": {
+     "hit5": 0.2971,
+     "hit10": 0.3735,
+     "mrr10": 0.1836,
+     "ndcg10": 0.2227,
+     "n": 340,
+     "p50_ms": 11.16,
+     "p95_ms": 18.01
+    },
+    "commit": {
+     "hit5": 0.9286,
+     "hit10": 0.9286,
+     "mrr10": 0.7143,
+     "ndcg10": 0.6899,
+     "n": 14,
+     "p50_ms": 6.12,
+     "p95_ms": 11.02
+    },
+    "heading": {
+     "hit5": 0.9196,
+     "hit10": 0.9459,
+     "mrr10": 0.8627,
+     "ndcg10": 0.8824,
+     "n": 647,
+     "p50_ms": 5.72,
+     "p95_ms": 14.96
+    },
+    "heading-para": {
+     "hit5": 0.6745,
+     "hit10": 0.7804,
+     "mrr10": 0.542,
+     "ndcg10": 0.5972,
+     "n": 255,
+     "p50_ms": 11.13,
+     "p95_ms": 17.91
+    },
+    "symbol-doc": {
+     "hit5": 0.9939,
+     "hit10": 0.9969,
+     "mrr10": 0.9766,
+     "ndcg10": 0.9508,
+     "n": 652,
+     "p50_ms": 10.93,
+     "p95_ms": 28.87
+    },
+    "symbol-doc-para": {
+     "hit5": 0.5486,
+     "hit10": 0.6343,
+     "mrr10": 0.3904,
+     "ndcg10": 0.4273,
+     "n": 350,
+     "p50_ms": 12.14,
+     "p95_ms": 19.84
+    },
+    "symbol-name": {
+     "hit5": 0.8768,
+     "hit10": 0.9254,
+     "mrr10": 0.7055,
+     "ndcg10": 0.756,
+     "n": 617,
+     "p50_ms": 0.25,
+     "p95_ms": 0.64
+    }
+   },
+   "chunks": 26810,
+   "bytes": 62115840
+  },
+  "bm25": {
+   "build_s": 1.96,
+   "classes": {
+    "behaviour": {
+     "hit5": 0.2088,
+     "hit10": 0.3265,
+     "mrr10": 0.1408,
+     "ndcg10": 0.1787,
+     "n": 340,
+     "p50_ms": 16.45,
+     "p95_ms": 22.29,
+     "hit10_vs_fts5-trigram": {
+      "diff": -0.0471,
+      "ci95": [
+       -0.0941,
+       -0.0029
+      ],
+      "only_base": 41,
+      "only_arm": 25
+     }
+    },
+    "commit": {
+     "hit5": 0.8571,
+     "hit10": 0.9286,
+     "mrr10": 0.7781,
+     "ndcg10": 0.7237,
+     "n": 14,
+     "p50_ms": 11.98,
+     "p95_ms": 16.74,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.0,
+      "ci95": [
+       0.0,
+       0.0
+      ],
+      "only_base": 0,
+      "only_arm": 0
+     }
+    },
+    "heading": {
+     "hit5": 0.9552,
+     "hit10": 0.9706,
+     "mrr10": 0.885,
+     "ndcg10": 0.9062,
+     "n": 647,
+     "p50_ms": 12.16,
+     "p95_ms": 26.97,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.0247,
+      "ci95": [
+       0.0124,
+       0.0386
+      ],
+      "only_base": 2,
+      "only_arm": 18
+     }
+    },
+    "heading-para": {
+     "hit5": 0.6588,
+     "hit10": 0.749,
+     "mrr10": 0.5275,
+     "ndcg10": 0.5781,
+     "n": 255,
+     "p50_ms": 15.87,
+     "p95_ms": 22.6,
+     "hit10_vs_fts5-trigram": {
+      "diff": -0.0314,
+      "ci95": [
+       -0.0745,
+       0.0118
+      ],
+      "only_base": 21,
+      "only_arm": 13
+     }
+    },
+    "symbol-doc": {
+     "hit5": 0.9969,
+     "hit10": 1.0,
+     "mrr10": 0.9826,
+     "ndcg10": 0.9569,
+     "n": 652,
+     "p50_ms": 18.61,
+     "p95_ms": 37.94,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.0031,
+      "ci95": [
+       0.0,
+       0.0077
+      ],
+      "only_base": 0,
+      "only_arm": 2
+     }
+    },
+    "symbol-doc-para": {
+     "hit5": 0.4571,
+     "hit10": 0.5486,
+     "mrr10": 0.3475,
+     "ndcg10": 0.3744,
+     "n": 350,
+     "p50_ms": 17.94,
+     "p95_ms": 23.67,
+     "hit10_vs_fts5-trigram": {
+      "diff": -0.0857,
+      "ci95": [
+       -0.1286,
+       -0.0429
+      ],
+      "only_base": 44,
+      "only_arm": 14
+     }
+    },
+    "symbol-name": {
+     "hit5": 0.8979,
+     "hit10": 0.9352,
+     "mrr10": 0.7386,
+     "ndcg10": 0.784,
+     "n": 617,
+     "p50_ms": 0.91,
+     "p95_ms": 6.05,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.0097,
+      "ci95": [
+       -0.0032,
+       0.0227
+      ],
+      "only_base": 5,
+      "only_arm": 11
+     }
+    }
+   },
+   "chunks": 26810
+  },
+  "late:lateon": {
+   "build_s": 79.03,
+   "classes": {
+    "behaviour": {
+     "hit5": 0.6559,
+     "hit10": 0.7588,
+     "mrr10": 0.4957,
+     "ndcg10": 0.5484,
+     "n": 340,
+     "p50_ms": 41.3,
+     "p95_ms": 42.16,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.3853,
+      "ci95": [
+       0.3235,
+       0.4441
+      ],
+      "only_base": 15,
+      "only_arm": 146
+     }
+    },
+    "commit": {
+     "hit5": 0.7857,
+     "hit10": 0.9286,
+     "mrr10": 0.7155,
+     "ndcg10": 0.6772,
+     "n": 14,
+     "p50_ms": 40.21,
+     "p95_ms": 110.32,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.0,
+      "ci95": [
+       -0.2143,
+       0.2143
+      ],
+      "only_base": 1,
+      "only_arm": 1
+     }
+    },
+    "heading": {
+     "hit5": 0.9366,
+     "hit10": 0.9505,
+     "mrr10": 0.886,
+     "ndcg10": 0.9009,
+     "n": 647,
+     "p50_ms": 40.4,
+     "p95_ms": 43.32,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.0046,
+      "ci95": [
+       -0.0139,
+       0.0247
+      ],
+      "only_base": 19,
+      "only_arm": 22
+     }
+    },
+    "heading-para": {
+     "hit5": 0.8745,
+     "hit10": 0.9176,
+     "mrr10": 0.7278,
+     "ndcg10": 0.7713,
+     "n": 255,
+     "p50_ms": 41.4,
+     "p95_ms": 42.85,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.1373,
+      "ci95": [
+       0.0902,
+       0.1882
+      ],
+      "only_base": 5,
+      "only_arm": 40
+     }
+    },
+    "symbol-doc": {
+     "hit5": 0.9663,
+     "hit10": 0.9847,
+     "mrr10": 0.9113,
+     "ndcg10": 0.9032,
+     "n": 652,
+     "p50_ms": 41.56,
+     "p95_ms": 49.54,
+     "hit10_vs_fts5-trigram": {
+      "diff": -0.0123,
+      "ci95": [
+       -0.0215,
+       -0.0031
+      ],
+      "only_base": 9,
+      "only_arm": 1
+     }
+    },
+    "symbol-doc-para": {
+     "hit5": 0.6857,
+     "hit10": 0.8029,
+     "mrr10": 0.5237,
+     "ndcg10": 0.5663,
+     "n": 350,
+     "p50_ms": 41.33,
+     "p95_ms": 42.26,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.1686,
+      "ci95": [
+       0.1143,
+       0.2257
+      ],
+      "only_base": 25,
+      "only_arm": 84
+     }
+    },
+    "symbol-name": {
+     "hit5": 0.8298,
+     "hit10": 0.8784,
+     "mrr10": 0.6789,
+     "ndcg10": 0.7212,
+     "n": 617,
+     "p50_ms": 39.45,
+     "p95_ms": 40.02,
+     "hit10_vs_fts5-trigram": {
+      "diff": -0.047,
+      "ci95": [
+       -0.0729,
+       -0.0211
+      ],
+      "only_base": 51,
+      "only_arm": 22
+     }
+    }
+   },
+   "chunks": 30780
+  },
+  "lhybrid:lateon+lex=both+route=6+qw=0.5": {
+   "build_s": 79.22,
+   "classes": {
+    "behaviour": {
+     "hit5": 0.4765,
+     "hit10": 0.6588,
+     "mrr10": 0.3086,
+     "ndcg10": 0.3815,
+     "n": 340,
+     "p50_ms": 77.25,
+     "p95_ms": 89.31,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.2853,
+      "ci95": [
+       0.2353,
+       0.3412
+      ],
+      "only_base": 10,
+      "only_arm": 107
+     }
+    },
+    "commit": {
+     "hit5": 0.9286,
+     "hit10": 0.9286,
+     "mrr10": 0.8238,
+     "ndcg10": 0.7766,
+     "n": 14,
+     "p50_ms": 61.92,
+     "p95_ms": 75.97,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.0,
+      "ci95": [
+       0.0,
+       0.0
+      ],
+      "only_base": 0,
+      "only_arm": 0
+     }
+    },
+    "heading": {
+     "hit5": 0.9722,
+     "hit10": 0.9768,
+     "mrr10": 0.9154,
+     "ndcg10": 0.9298,
+     "n": 647,
+     "p50_ms": 64.74,
+     "p95_ms": 92.28,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.0309,
+      "ci95": [
+       0.017,
+       0.0448
+      ],
+      "only_base": 1,
+      "only_arm": 21
+     }
+    },
+    "heading-para": {
+     "hit5": 0.8863,
+     "hit10": 0.9294,
+     "mrr10": 0.7277,
+     "ndcg10": 0.7758,
+     "n": 255,
+     "p50_ms": 76.36,
+     "p95_ms": 89.39,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.149,
+      "ci95": [
+       0.1059,
+       0.1961
+      ],
+      "only_base": 2,
+      "only_arm": 40
+     }
+    },
+    "symbol-doc": {
+     "hit5": 0.9969,
+     "hit10": 1.0,
+     "mrr10": 0.9801,
+     "ndcg10": 0.9554,
+     "n": 652,
+     "p50_ms": 78.56,
+     "p95_ms": 124.48,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.0031,
+      "ci95": [
+       0.0,
+       0.0077
+      ],
+      "only_base": 0,
+      "only_arm": 2
+     }
+    },
+    "symbol-doc-para": {
+     "hit5": 0.7429,
+     "hit10": 0.8343,
+     "mrr10": 0.5693,
+     "ndcg10": 0.6079,
+     "n": 350,
+     "p50_ms": 79.27,
+     "p95_ms": 92.97,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.2,
+      "ci95": [
+       0.1543,
+       0.2457
+      ],
+      "only_base": 5,
+      "only_arm": 75
+     }
+    },
+    "symbol-name": {
+     "hit5": 0.9011,
+     "hit10": 0.9352,
+     "mrr10": 0.7421,
+     "ndcg10": 0.7875,
+     "n": 617,
+     "p50_ms": 41.62,
+     "p95_ms": 49.52,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.0097,
+      "ci95": [
+       -0.0016,
+       0.0227
+      ],
+      "only_base": 4,
+      "only_arm": 10
+     }
+    }
+   },
+   "chunks": 30780
+  },
+  "lhybrid:lateon+lex=both+route=6+qw=0.25": {
+   "build_s": 79.37,
+   "classes": {
+    "behaviour": {
+     "hit5": 0.5353,
+     "hit10": 0.7,
+     "mrr10": 0.3457,
+     "ndcg10": 0.4203,
+     "n": 340,
+     "p50_ms": 77.7,
+     "p95_ms": 89.99,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.3265,
+      "ci95": [
+       0.2735,
+       0.3824
+      ],
+      "only_base": 11,
+      "only_arm": 122
+     }
+    },
+    "commit": {
+     "hit5": 0.9286,
+     "hit10": 0.9286,
+     "mrr10": 0.8238,
+     "ndcg10": 0.7766,
+     "n": 14,
+     "p50_ms": 62.16,
+     "p95_ms": 75.81,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.0,
+      "ci95": [
+       0.0,
+       0.0
+      ],
+      "only_base": 0,
+      "only_arm": 0
+     }
+    },
+    "heading": {
+     "hit5": 0.9722,
+     "hit10": 0.9768,
+     "mrr10": 0.9157,
+     "ndcg10": 0.93,
+     "n": 647,
+     "p50_ms": 64.73,
+     "p95_ms": 93.7,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.0309,
+      "ci95": [
+       0.017,
+       0.0448
+      ],
+      "only_base": 1,
+      "only_arm": 21
+     }
+    },
+    "heading-para": {
+     "hit5": 0.8824,
+     "hit10": 0.9333,
+     "mrr10": 0.7244,
+     "ndcg10": 0.7741,
+     "n": 255,
+     "p50_ms": 76.77,
+     "p95_ms": 90.06,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.1529,
+      "ci95": [
+       0.1059,
+       0.2039
+      ],
+      "only_base": 3,
+      "only_arm": 42
+     }
+    },
+    "symbol-doc": {
+     "hit5": 0.9969,
+     "hit10": 1.0,
+     "mrr10": 0.9801,
+     "ndcg10": 0.9553,
+     "n": 652,
+     "p50_ms": 79.23,
+     "p95_ms": 125.89,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.0031,
+      "ci95": [
+       0.0,
+       0.0077
+      ],
+      "only_base": 0,
+      "only_arm": 2
+     }
+    },
+    "symbol-doc-para": {
+     "hit5": 0.7543,
+     "hit10": 0.8457,
+     "mrr10": 0.5718,
+     "ndcg10": 0.6123,
+     "n": 350,
+     "p50_ms": 79.81,
+     "p95_ms": 93.31,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.2114,
+      "ci95": [
+       0.1629,
+       0.2629
+      ],
+      "only_base": 8,
+      "only_arm": 82
+     }
+    },
+    "symbol-name": {
+     "hit5": 0.9011,
+     "hit10": 0.9352,
+     "mrr10": 0.7421,
+     "ndcg10": 0.7875,
+     "n": 617,
+     "p50_ms": 41.85,
+     "p95_ms": 49.53,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.0097,
+      "ci95": [
+       -0.0016,
+       0.0227
+      ],
+      "only_base": 4,
+      "only_arm": 10
+     }
+    }
+   },
+   "chunks": 30780
+  },
+  "lhybrid:lateon+lex=both+route=6+qw=0.1": {
+   "build_s": 79.09,
+   "classes": {
+    "behaviour": {
+     "hit5": 0.5853,
+     "hit10": 0.6941,
+     "mrr10": 0.3751,
+     "ndcg10": 0.4431,
+     "n": 340,
+     "p50_ms": 77.52,
+     "p95_ms": 89.48,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.3206,
+      "ci95": [
+       0.2618,
+       0.3765
+      ],
+      "only_base": 16,
+      "only_arm": 125
+     }
+    },
+    "commit": {
+     "hit5": 0.9286,
+     "hit10": 0.9286,
+     "mrr10": 0.8238,
+     "ndcg10": 0.7766,
+     "n": 14,
+     "p50_ms": 62.95,
+     "p95_ms": 75.62,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.0,
+      "ci95": [
+       0.0,
+       0.0
+      ],
+      "only_base": 0,
+      "only_arm": 0
+     }
+    },
+    "heading": {
+     "hit5": 0.9675,
+     "hit10": 0.9753,
+     "mrr10": 0.9133,
+     "ndcg10": 0.9279,
+     "n": 647,
+     "p50_ms": 64.98,
+     "p95_ms": 92.58,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.0294,
+      "ci95": [
+       0.0155,
+       0.0433
+      ],
+      "only_base": 2,
+      "only_arm": 21
+     }
+    },
+    "heading-para": {
+     "hit5": 0.8863,
+     "hit10": 0.9216,
+     "mrr10": 0.74,
+     "ndcg10": 0.7826,
+     "n": 255,
+     "p50_ms": 76.93,
+     "p95_ms": 89.57,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.1412,
+      "ci95": [
+       0.0941,
+       0.1882
+      ],
+      "only_base": 4,
+      "only_arm": 40
+     }
+    },
+    "symbol-doc": {
+     "hit5": 0.9969,
+     "hit10": 1.0,
+     "mrr10": 0.9783,
+     "ndcg10": 0.9537,
+     "n": 652,
+     "p50_ms": 78.91,
+     "p95_ms": 125.6,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.0031,
+      "ci95": [
+       0.0,
+       0.0077
+      ],
+      "only_base": 0,
+      "only_arm": 2
+     }
+    },
+    "symbol-doc-para": {
+     "hit5": 0.7371,
+     "hit10": 0.8314,
+     "mrr10": 0.569,
+     "ndcg10": 0.6054,
+     "n": 350,
+     "p50_ms": 79.8,
+     "p95_ms": 94.11,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.1971,
+      "ci95": [
+       0.1486,
+       0.2486
+      ],
+      "only_base": 14,
+      "only_arm": 83
+     }
+    },
+    "symbol-name": {
+     "hit5": 0.9011,
+     "hit10": 0.9352,
+     "mrr10": 0.7421,
+     "ndcg10": 0.7875,
+     "n": 617,
+     "p50_ms": 41.74,
+     "p95_ms": 49.7,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.0097,
+      "ci95": [
+       -0.0016,
+       0.0227
+      ],
+      "only_base": 4,
+      "only_arm": 10
+     }
+    }
+   },
+   "chunks": 30780
+  },
+  "lhybrid:lateon+lex=both+route=6+qw=0": {
+   "build_s": 79.15,
+   "classes": {
+    "behaviour": {
+     "hit5": 0.5853,
+     "hit10": 0.6941,
+     "mrr10": 0.4355,
+     "ndcg10": 0.4867,
+     "n": 340,
+     "p50_ms": 77.68,
+     "p95_ms": 89.88,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.3206,
+      "ci95": [
+       0.2618,
+       0.3794
+      ],
+      "only_base": 17,
+      "only_arm": 126
+     }
+    },
+    "commit": {
+     "hit5": 0.9286,
+     "hit10": 0.9286,
+     "mrr10": 0.8238,
+     "ndcg10": 0.7766,
+     "n": 14,
+     "p50_ms": 62.52,
+     "p95_ms": 75.78,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.0,
+      "ci95": [
+       0.0,
+       0.0
+      ],
+      "only_base": 0,
+      "only_arm": 0
+     }
+    },
+    "heading": {
+     "hit5": 0.9675,
+     "hit10": 0.9722,
+     "mrr10": 0.9081,
+     "ndcg10": 0.9234,
+     "n": 647,
+     "p50_ms": 64.84,
+     "p95_ms": 92.45,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.0263,
+      "ci95": [
+       0.0124,
+       0.0402
+      ],
+      "only_base": 3,
+      "only_arm": 20
+     }
+    },
+    "heading-para": {
+     "hit5": 0.8667,
+     "hit10": 0.9137,
+     "mrr10": 0.7182,
+     "ndcg10": 0.7629,
+     "n": 255,
+     "p50_ms": 76.94,
+     "p95_ms": 90.13,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.1333,
+      "ci95": [
+       0.0863,
+       0.1804
+      ],
+      "only_base": 5,
+      "only_arm": 39
+     }
+    },
+    "symbol-doc": {
+     "hit5": 0.9954,
+     "hit10": 0.9985,
+     "mrr10": 0.977,
+     "ndcg10": 0.9525,
+     "n": 652,
+     "p50_ms": 79.24,
+     "p95_ms": 126.11,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.0015,
+      "ci95": [
+       -0.0031,
+       0.0061
+      ],
+      "only_base": 1,
+      "only_arm": 2
+     }
+    },
+    "symbol-doc-para": {
+     "hit5": 0.7057,
+     "hit10": 0.8086,
+     "mrr10": 0.5367,
+     "ndcg10": 0.5742,
+     "n": 350,
+     "p50_ms": 80.02,
+     "p95_ms": 93.57,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.1743,
+      "ci95": [
+       0.1229,
+       0.2286
+      ],
+      "only_base": 21,
+      "only_arm": 82
+     }
+    },
+    "symbol-name": {
+     "hit5": 0.9011,
+     "hit10": 0.9352,
+     "mrr10": 0.7421,
+     "ndcg10": 0.7875,
+     "n": 617,
+     "p50_ms": 41.86,
+     "p95_ms": 49.92,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.0097,
+      "ci95": [
+       -0.0016,
+       0.0227
+      ],
+      "only_base": 4,
+      "only_arm": 10
+     }
+    }
+   },
+   "chunks": 30780
+  }
+ }
+}
