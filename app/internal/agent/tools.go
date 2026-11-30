@@ -29,7 +29,7 @@ func Tools() []engine.Tool {
 	path := str("path", pathDoc)
 	return []engine.Tool{
 		tool("list_pages", "List the paths of all pages in the notes.", obj("")),
-		tool("search_notes", "Find pages whose name or text contains the words. Returns paths with a snippet.",
+		tool("search_notes", "Find pages by name or text, also by a part of a word. Pages with all words come first; a quoted phrase must match as written. Returns paths with a snippet.",
 			obj(str("query", "Text to look for, without regard to case.")+`,"limit":{"type":"integer","description":"At most this many hits, 1 to 20."}`, "query")),
 		tool("read_page", "Read the Markdown text of a page, with the pages it links to.", obj(path, "path")),
 		tool("create_page", "Create a page. The parent page must exist; leave parent empty for the top level.",

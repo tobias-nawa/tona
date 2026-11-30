@@ -1,0 +1,132 @@
+package index
+
+import (
+	"context"
+	"fmt"
+	"strings"
+)
+
+// Chunk is one searchable piece of a source: Loc says where in it (a heading, a speaker), Body is the text.
+type Chunk struct{ Loc, Body string }
+
+// Doc is one source with its chunks. Ver changes whenever the source changes; the sync compares it.
+type Doc struct {
+	Kind, Src, Ver, Title string
+	Chunks                []Chunk
+}
+
+// Replace swaps every chunk of a source for the new ones, in one transaction.
+func (ix *Index) Replace(d Doc) error {
+	ix.mu.Lock()
+	defer ix.mu.Unlock()
+	tx, err := ix.db.BeginTx(context.Background(), nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec("DELETE FROM chunks WHERE kind = ? AND src = ?", d.Kind, d.Src); err != nil {
+		return err
+	}
+	for i, c := range d.Chunks {
+		if _, err := tx.Exec("INSERT INTO chunks(kind, src, ord, loc, title, body) VALUES(?, ?, ?, ?, ?, ?)",
+			d.Kind, d.Src, i, c.Loc, d.Title, c.Body); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec("INSERT OR REPLACE INTO docs(kind, src, ver) VALUES(?, ?, ?)", d.Kind, d.Src, d.Ver); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	// The old text of an edit is gone from the tables and zeroed in the pages (secure_delete); the segments of the
+	// FTS tables are merged in the next purge, which the sync runs after its pass.
+	ix.dirty = true
+	return nil
+}
+
+// Remove deletes sources and purges at once: the text must not stay in the file.
+func (ix *Index) Remove(kind string, srcs ...string) error {
+	if len(srcs) == 0 {
+		return nil
+	}
+	ix.mu.Lock()
+	defer ix.mu.Unlock()
+	tx, err := ix.db.BeginTx(context.Background(), nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, s := range srcs {
+		if _, err := tx.Exec("DELETE FROM chunks WHERE kind = ? AND src = ?", kind, s); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("DELETE FROM docs WHERE kind = ? AND src = ?", kind, s); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	return ix.purgeLocked()
+}
+
+// Purge merges the FTS segments and truncates the write-ahead log, so that no deleted or replaced text stays in a file.
+func (ix *Index) Purge() error {
+	ix.mu.Lock()
+	defer ix.mu.Unlock()
+	return ix.purgeLocked()
+}
+
+func (ix *Index) purgeLocked() error {
+	for _, t := range []string{"tri", "por"} {
+		if _, err := ix.db.Exec(fmt.Sprintf("INSERT INTO %s(%s) VALUES('optimize')", t, t)); err != nil {
+			return fmt.Errorf("index optimize: %w", err)
+		}
+	}
+	rows, err := ix.db.Query("PRAGMA wal_checkpoint(TRUNCATE)")
+	if err != nil {
+		return fmt.Errorf("index checkpoint: %w", err)
+	}
+	for rows.Next() {
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	ix.dirty = false
+	return nil
+}
+
+// Dirty tells whether a purge is pending.
+func (ix *Index) Dirty() bool {
+	ix.mu.Lock()
+	defer ix.mu.Unlock()
+	return ix.dirty
+}
+
+// Versions returns the version of every source of a kind, for the sync.
+func (ix *Index) Versions(kind string) (map[string]string, error) {
+	rows, err := ix.db.Query("SELECT src, ver FROM docs WHERE kind = ?", kind)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var s, v string
+		if err := rows.Scan(&s, &v); err != nil {
+			return nil, err
+		}
+		out[s] = v
+	}
+	return out, rows.Err()
+}
+
+// Count returns the number of chunks, for tests and the measurement.
+func (ix *Index) Count() (int, error) {
+	var n int
+	err := ix.db.QueryRow("SELECT count(*) FROM chunks").Scan(&n)
+	return n, err
+}
+
+func placeholders(n int) string { return strings.TrimSuffix(strings.Repeat("?,", n), ",") }

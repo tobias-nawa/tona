@@ -18,9 +18,24 @@ Not part of a release yet.
 | Chats | new, list, rename, delete; one JSON file per chat |
 | Answers | streamed from the engine's `/v1/chat/completions`, thinking shown folded, Stop keeps the part written |
 | Notes | page tree, links, backlinks, versions, undo; works without the engine ([Notes](#notes)) |
+| Search | one field for notes and chats ([Search](#search)) |
 | Sources, canvas | shown as coming |
 | Engine | Start in the chat banner, Start and Stop in Settings; progress while the model loads; the output and the log tail when a start fails ([Engine control](#engine-control)) |
 | Settings | engine address and state, sign out |
+
+## Search
+
+One index for notes and chats: `<data-dir>/index.db` (SQLite, mode 0600, `secure_delete` on). Press Ctrl+K (Cmd+K on a Mac) or use Search; hits show while you type, a few per group.
+
+| Part | Rule |
+|---|---|
+| Matching | two FTS5 tables over the same chunks: trigram (any part of a word, identifiers, `"quoted phrases"`) and porter (word forms, the last word also as a prefix); words under 3 letters are matched in the text; the two lists are fused by reciprocal rank (k = 60); a page or chat shows once, with its best chunk |
+| Chunks | notes by heading, chats by message, at most 1500 characters; a page without text is found by its name |
+| Kept current | after every change through the app, at start, and every 30 seconds for changes made outside it; a page or chat deleted while the app was stopped is removed at start |
+| Delete | removes the text at once and purges the index (merge, truncate the log): the text is in no file of the index afterwards; an edit leaves its old text in the files until the next 30-second pass, not findable meanwhile |
+| Rebuilt | the file is derived: it is built again when missing, damaged or of another schema version |
+| Chat about the notes | `search_notes` is served from the same index |
+| Speed | p95 under 65 ms on 10,000 chunks ([measurement](../research/measurements/2026-11-30-search-lexical-latency.md)) |
 
 ## Notes
 
