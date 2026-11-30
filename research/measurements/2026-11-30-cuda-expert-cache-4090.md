@@ -35,3 +35,32 @@ Method: `TONA_ROUTE_TRACE=file` (new, `route_trace.h`): per layer of every pass,
 | layer-passes without a miss | 23 % | 11 % |
 
 Reading: the copy volume is bound by capacity: more than half of the Ornith misses come back after more than 32 passes (a cache of 148 slots cannot hold them), a third of the copied experts are not used again within 20 passes. A better eviction or admission policy has little to win (same finding as the HIP simulation); the previous pass predicts less than 42 % of the next, so a temporal predictor is weak. What can still be removed is the idle time behind the copies (36 % and 32 to 39 % of the timeline), not the bytes: prefetch hides the copy, it does not reduce it. Prediction quality of the router lookahead for Ornith and Bolt is not measured yet (needs the lookahead kernel); the Coder number above is from the HIP engine.
+
+## Router lookahead: how well it predicts (Ornith, Bolt)
+
+Method: `TONA_CUDA_LOOKAHEAD=1 TONA_LA_STATS=1` (`lookahead.h`): the router of the next MoE layer on the input of this one, the top 24 experts per token, scored against the experts that the next layer routes (unions over the tokens of a pass, one request series, 8000 layer plans for Ornith, 4000 for Bolt).
+
+| Candidates per token | Ornith recall of all experts | Ornith recall of the misses | Ornith not resident / used | Bolt recall | Bolt of the misses | Bolt not resident / used |
+|---|---|---|---|---|---|---|
+| top 8 | 74.8 % | 65.6 % | 3.1 / 1.8 | 69.5 % | 61.7 % | 6.6 / 4.1 |
+| top 16 | 90.9 % | 86.6 % | 8.2 / 2.3 | 88.2 % | 83.6 % | 15.8 / 5.5 |
+| top 24 | 95.2 % | 92.8 % | 14.1 / 2.5 | 93.7 % | 91.0 % | 25.3 / 6.0 |
+
+The Mamba blocks between the MoE blocks of Bolt do not spoil it. Precision of the narrow top is 58 to 62 %: a copy that is wasted costs PCIe time and a victim slot, which is why the best count is small.
+
+## Prefetch (built): copy the predicted experts into the next layer before it starts
+
+`prefetch_next`: after the plan of layer l, the experts of the top candidates of layer l + 1 (rank by rank over the tokens, at most N, only those not resident) go into victim slots of its cache on the copy stream (victims outside the top 24 of the prediction), the layer's fill event is recorded after them, so its hit kernels wait for them. Only placement changes; every server run has one SHA per model; `tona-check --widths 42 --ref 4` on Ornith: 20 rows, 0 not bit-identical.
+
+Ornith MTP, passive wait policy, 3 interleaved rounds, tok/s (mean of n = 6): off 211.9 | 1 copy 224.8 | 2 copies from the top 8: **230.4 to 230.8 (+8.9 %)** | 3: 226.2 | 4: 222.3 | 6: 217.9 | 2 from the top 4: 222.8, top 3: 216.1, top 2: 214.2 | 8 from the top 16: 149.5 (-23 %).
+Bolt dflash: off 172.1 | 2: 180.7 | **4: 191.9 (+11.5 %)** | 6: 190.3 | 8: 186.1 | 6 from the top 16: 185.0 | 10 from the top 16: 160.8.
+Defaults: 2 for the Ornith engine, 4 for Bolt (`kPrefetchOrnith`, `kPrefetchBolt`).
+
+Final measurement with the defaults, n = 9 warm requests per cell, 3 interleaved rounds, one SHA per model (`TONA_CUDA_PREFETCH=0` is off, `GOMP_SPINCOUNT=100000` the spin arm):
+
+| | passive, prefetch off | passive, prefetch on | spin, prefetch off | spin, prefetch on |
+|---|---|---|---|---|
+| Ornith MTP | 209.2 (205.9 to 213.0) | **228.2 (+9.1 %)** | **243.8 (+16.5 %)** | 217.3 |
+| Bolt dflash | 171.7 (170.5 to 172.8) | **192.0 (+11.8 %)** | 186.7 (160.7 to 194.8) | 185.9 |
+
+With a cheap CPU call (the spin arm) every miss goes to the CPU and the copies of the prefetch only compete for the PCIe link and the victim slots: prefetch plus spin is slower than spin alone on both models. Prefetch is therefore off when the share model sends all misses to the CPU (`prefetch_active()`); the spin arm after that change: Ornith 248 to 252 tok/s, Bolt 189 to 193 (one round). On Bolt the passive prefetch (192) is as fast as spin (187 to 193), on Ornith spin is faster (244 against 228): input for the adaptive spin of #100.
