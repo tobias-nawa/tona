@@ -49,6 +49,8 @@ public:
 
     // Wait for route D2H, classify hits vs misses via LRU cache, upload GPU hit plan, and ensure prior refill done.
     void plan_layer(uint32_t l, int nb, LayerWorkPlan& plan, cudaStream_t compute_st);
+    // The compute stream waits for the copies of the experts promoted by plan_layer (their kernels come after this)
+    void wait_promoted(uint32_t l, cudaStream_t compute_st);
 
     // Execute missed experts on CPU (bit-exact AVX2/AVX-512) in parallel with GPU resident+shared experts.
     void run_cpu_misses(uint32_t l, int nb, const LayerWorkPlan& plan);
