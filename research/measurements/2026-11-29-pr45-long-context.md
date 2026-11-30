@@ -375,6 +375,31 @@ The 2K write **prefill** has one low round of A (1332.9 tok/s, round 1, +27 % fo
 **decode** text 67.7 and 67.8 tok/s, +0.33 % [-1.31, +1.97]; both inside -2 to +2 %, undecided at the 0.5 % margin (per-round
 differences -1.9 to +1.9 %, no order effect).
 
+## Open questions
+
+**1. The 2K prefill has two speeds.** Both arms, both `--ctx`, both prompt kinds: the 2K-token prompt prefills at about 1,700 to 1,770
+tok/s (write) or 1,480 to 1,490 tok/s (text) in most rounds and at 1,120 to 1,460 tok/s in some. Numbers per arm and round:
+
+| Block | Prompt | A rounds (tok/s) | B rounds (tok/s) |
+|---|---|---|---|
+| `ctx` 140000 | write | 1726, 1379, 1458, 1765, 1689, 1772 | 1487, 1687, 1685, 1683, 1730, 1595 |
+| `ctx` 262144 | write | 1430, 1756, 1766, 1219, 1141, 1240 | 1750, 1308, 1698, 1678, 1257, 1394 |
+| `ctx` 262144 | text | 1402, 1431, 1120, 1481, 1482, 1485 | 1413, 1448, 1465, 1181, 1478, 1481 |
+| R5 (`short`) | write | 1333, 1701, 1737, 1722, 1709, 1709 | 1699, 1696, 1742, 1730, 1667, 1706 |
+| R5 (`short`) | text | 1447, 1442, 1464, 1452, 1456, 1456 | 1439, 1435, 1465, 1456, 1449, 1458 |
+
+The B-against-A difference per round swings from -25 % to +38 % in `ctx` and is within -2.4 to +0.5 % in R5 except one low A round (+27 %).
+The `ctx` block ran after a long queue of other jobs, R5 on a machine with 0.6 to 1.1 % other CPU; the spread is larger in the first. The
+cause is not known (candidates not examined: the CPU frequency or the other jobs on the host between the starts, the first request after a
+start, page-cache state of the model). It matters because it hides a 2 % effect on the 2K **prefill** in every A/B run; `ab.py` has no A/A noise
+record for it (`bench/noise.toml` has none), so the 2K **prefill** is reported and not judged. A series of A/A rounds (one build, both arms) of
+the `short` workload would give the record.
+
+**2. The 30K **prefill** in deterministic mode.** In the R4 block (`TONA_DETERMINISTIC=1`) B is +4.11 % [+4.00, +4.22] faster than A at 30K
+(rounds +4.20 and +4.01 %, one in each order); at 130K -0.09 %. In default mode (R5) the same arms differ by +0.06 % at 30K. By absolute value:
+A 1937 (det) against 1948 (default) tok/s, B 2017 (det) against 1956 (default): the change is in B, which prefills faster in deterministic
+mode than in default mode. Check planned: see the sizing sent with this file.
+
 ## Against the plan
 
 | Check | Result |
