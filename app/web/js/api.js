@@ -68,11 +68,20 @@ export const notesApi = {
   journal: () => json("GET", "/api/notes/journal"),
   undo: () => json("POST", "/api/notes/undo", {}),
   untrash: (entry) => json("POST", "/api/notes/trash/restore", { entry }),
+  chat: () => json("GET", "/api/notes/chat"),
+  chatReset: () => json("POST", "/api/notes/chat/reset", {}),
+  chatAnswer: (id, allow) => json("POST", "/api/notes/chat/answer", { id, allow }),
+  undoTask: (task) => json("POST", "/api/notes/undo-task", { task }),
 };
 
 // send posts a message and calls onEvent(name, data) for each server-sent event of the answer.
 export async function send(id, content, signal, onEvent) {
-  const res = await call("POST", `/api/chats/${encodeURIComponent(id)}/messages`, { content }, signal);
+  return stream(`/api/chats/${encodeURIComponent(id)}/messages`, { content }, signal, onEvent);
+}
+
+// stream posts a JSON body and calls onEvent(name, data) for each server-sent event of the answer.
+export async function stream(path, body, signal, onEvent) {
+  const res = await call("POST", path, body, signal);
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
