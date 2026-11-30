@@ -43,3 +43,47 @@ one candidate, a cold start of the CPU path another; nothing measured), the copy
 **Open for the maintainers.** Implement the measured startup choice (CPU time per expert and copy time per expert, both
 timed in the first passes) with a fallback to the copy path when a pass exceeds, say, 3 times the median; Coder (55 GB)
 and Ornith offloaded were not run (Ornith fits resident; its offload path has no keep setting).
+
+## Outliers on the CPU path: cause, thread count, auto split (second part)
+
+Plan: 10 runs with `/usr/bin/time -v` and `/proc/stat` (steal, user) at 26 threads, then 6 rounds of 26/16/12/8 threads and
+7 rounds of 26 / `OMP_WAIT_POLICY=passive` / `GOMP_SPINCOUNT=1000` / 16 threads (`TONA_VRAM_GB=14`, keep -1, widths 1/4/8).
+Expectation: outliers come with steal; fewer threads than vCPUs removes them. Raw: `work/results/rtx4090vm/2026-11-30-persistent/{threads,auto,keep_sweep}.txt`.
+
+Cause, host side: the guest has 26 vCPUs (flat topology, SMT off), the engine starts 26 OpenMP threads, and every layer ends in a barrier.
+Normal runs: user 12 %, steal 0.0 %, about 240 voluntary and 250 to 440 involuntary context switches. Outlier runs (pass 122/536/588 ms,
+11/513/285 ms, 11/535/590 ms, 11/358/25 ms): user 40 to 65 %, steal 2.7 to 5.0 %, 550 to 1800 voluntary context switches. One thread
+descheduled by the host stalls the team while the others spin. Minor page faults (4.7 million) are the same in every run, major faults 0:
+not the cause. All 26 vCPUs run a single-thread loop equally fast (0.284 to 0.337 s): no E-core effect.
+
+| threads | runs | outliers | median pass ms, widths 1 / 4 / 8 |
+|---|---|---|---|
+| 26 (default) | 13 | 4 (31 %) | 10.86 / 16.86 / 24.73 |
+| 16 | 13 | 0 | 10.92 / 16.72 / 25.01 |
+| 12 | 6 | 0 | 10.91 / 16.92 / 25.57 |
+| 8 | 6 | 0 | 11.33 / 17.50 / 26.81 |
+| 26, passive wait | 7 | 7 slow | 15.5 / 23.3 / 34 (300k context switches) |
+| 26, spin count 1000 | 7 | 1 | 12.3 / 19.8 / 30.2 (without outlier) |
+
+Cost of the fix without an outlier: 16 threads are within 0 to 1.1 % of 26 (median); 12 is 0.5 to 3 % slower at width 8; 16 is the faster
+of the two that remove the outliers. Passive waiting and short spinning do not fix it, they cost 40 to 60 %.
+
+Fix (`backend/runtime_env.h`, `vm_threads`): the hypervisor flag of `/proc/cpuinfo` (the CPUID hypervisor bit); in a VM with at least 8 cores
+the expert threads are 5/8 of the cores (26 gives 16). Bare metal keeps the count of today. 5/8 comes from the 16-of-26 measurement
+above; it is a rule of thumb from one host, not a measured value per machine. A count measured at start (like the auto split) would be
+more general but needs a run under steal to see anything; steal is rare (30 % of runs here), so a start-up measurement would mostly miss it.
+
+Auto split (c51684bb merged), `TONA_VRAM_GB=14`, 3 rounds, pass ms per width 1 / 4 / 8 (round 1, 2, 3):
+
+| setting | w1 | w4 | w8 |
+|---|---|---|---|
+| auto | 10.43 10.52 11.13 | 15.21 16.18 16.95 | 20.85 22.54 25.49 |
+| -1 (CPU all) | 11.41 10.97 10.97 | 17.93 16.95 16.93 | 27.15 25.49 25.46 |
+| 0 (promote all) | 11.53 11.54 11.52 | 19.02 19.00 19.02 | 29.36 29.43 29.34 |
+| 8 | 10.91 11.33 11.40 | 16.62 17.35 17.43 | 24.51 25.62 25.73 |
+| auto, 26 threads | 10.54 10.82 10.93 | 15.29 16.58 16.82 | 20.71 24.79 25.31 |
+
+Auto picked keep 1 of 1, 3 to 4 of 4, 6 to 8 of 8 (calibration varies per start: copy 0.051 to 0.059 ms, CPU 0.026 to 0.029 ms per expert).
+It is at or below the best fixed setting at every width and 8 to 15 % faster than the old default 0. All CPU-side numbers drift up from
+round 1 to 3 (also for -1 and 8), so the first-round advantage of auto at width 8 (20.9 vs 24.5 to 27.2) is partly position; rounds 2 and 3
+give auto a 0 to 11 % lead over the best fixed. No outlier in the 15 auto runs.
