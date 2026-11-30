@@ -263,7 +263,7 @@ void test_first_install(const fs::path& dir) {
     std::vector<std::string> lines;
     EXPECT(steps[0].action([&](const std::string& l) { lines.push_back(l); }) == 0);
     EXPECT(tona::update::linked_version(src.update->layout, "current") == "0.3.0");
-    EXPECT(fs::exists(t.root + "/current/bin/tona-server"));
+    EXPECT(fs::exists(t.root + "/current/" + up::server_path_for(up::kPlatform)));
     EXPECT(in::plan_release_steps(hw, s, t, src)[0].done);  // a second run skips it
 
     // The command links step

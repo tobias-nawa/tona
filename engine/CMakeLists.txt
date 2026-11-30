@@ -646,11 +646,13 @@ if(NOT APPLE AND NOT WIN32 AND NOT TARGET tona-server)
 endif()
 
 # The cpu backend against the CPU reference on the three mini models (tools/cpu_backend_check.py): the test of the
-# backend, which `tona-check --backend cpu` runs through every pass shape. Built from the committed headers, no model needed.
+# backend, which `tona-check --backend cpu` runs through every pass shape: the Coder (the oracle has a snapshot) and
+# Ornith (it has none, the tokens are run again), six steps because the coverage build is unoptimized. Built from the
+# committed headers, no model needed; just test runs all three models with 16 steps (tools/cpu_backend_check.py).
 if(TARGET tona-check)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_test(NAME cpu_backend COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/../tools/cpu_backend_check.py
-        --build $<TARGET_FILE_DIR:tona-check> --models ${CMAKE_BINARY_DIR}/mini-models)
+        --build $<TARGET_FILE_DIR:tona-check> --models ${CMAKE_BINARY_DIR}/mini-models --only coder,ornith --steps 6)
     set_tests_properties(cpu_backend PROPERTIES LABELS unit TIMEOUT 900)
 endif()
 

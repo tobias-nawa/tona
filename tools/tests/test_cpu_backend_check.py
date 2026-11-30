@@ -32,7 +32,7 @@ def test_check_is_true_for_exit_zero_and_false_otherwise(tmp_path, capsys):
 def test_main_runs_every_mini_model_and_reports(monkeypatch, tmp_path, capsys):
     seen = []
     monkeypatch.setattr(cb.mini_token_check, "build_model", lambda model_id, models: f"{models}/{model_id}.gguf")
-    monkeypatch.setattr(cb, "check", lambda exe, model, model_id: seen.append(model_id) or model_id != "bolt")
+    monkeypatch.setattr(cb, "check", lambda exe, model, model_id, steps: seen.append(model_id) or model_id != "bolt")
     monkeypatch.setattr(sys, "argv", ["cpu_backend_check.py", "--build", str(tmp_path), "--models", "M"])
     assert cb.main() == 1
     assert seen == ["coder", "ornith", "bolt"]
@@ -40,3 +40,10 @@ def test_main_runs_every_mini_model_and_reports(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(cb, "check", lambda *_: True)
     assert cb.main() == 0
     assert "identical" in capsys.readouterr().out
+    seen.clear()
+    monkeypatch.setattr(cb, "check", lambda exe, model, model_id, steps: seen.append((model_id, steps)) or True)
+    monkeypatch.setattr(sys, "argv", ["x", "--build", str(tmp_path), "--only", "ornith", "--steps", "4"])
+    assert cb.main() == 0 and seen == [("ornith", 4)]
+    monkeypatch.setattr(sys, "argv", ["x", "--build", str(tmp_path), "--only", "nope"])
+    with pytest.raises(SystemExit, match="names no mini model"):
+        cb.main()
