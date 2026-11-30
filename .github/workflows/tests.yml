@@ -429,9 +429,10 @@ jobs:
     name: engine-windows-cuda
     permissions:
       contents: read
-    # windows-2022 (Visual Studio 2022): toolkit 13.2 accepts MSVC up to 19.5x but its cudafe++ crashes (0xC0000005) on the
-    # 14.52 headers of the Visual Studio 2026 image of windows-latest
-    runs-on: windows-2022
+    # windows-latest carries Visual Studio 2026 (MSVC 14.52). The cudafe++ of CUDA 13.2 and 13.3 crashes on it
+    # (0xC0000005 at the compiler test); 13.4 and 13.5 build. The same code also built with Visual Studio 2022
+    # (MSVC 14.44) and CUDA 13.2.2 on windows-2022 (docs/use/windows.md).
+    runs-on: windows-latest
     timeout-minutes: 120
     env:
       CUDA_REDIST: https://developer.download.nvidia.com/compute/cuda/redist
@@ -506,20 +507,20 @@ jobs:
           }
           Write-Host "VS: $vsPath"
           Write-Host "OpenSSL: $openssl"
-      - name: CUDA toolkit 13.2.2 (nvcc, nvvm, cudart, cccl, crt, profiler api)
+      - name: CUDA toolkit 13.5.0 (nvcc, nvvm, cudart, cccl, crt, profiler api)
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          # redistrib_13.2.2.json of NVIDIA, windows-x86_64 entries; the toolkit EULA applies (docs/contribute/licenses.md)
+          # redistrib_13.5.0.json of NVIDIA, windows-x86_64 entries; the toolkit EULA applies (docs/contribute/licenses.md)
           $parts = @(
-            @{ path = 'cuda_nvcc/windows-x86_64/cuda_nvcc-windows-x86_64-13.2.86-archive.zip'; sha = '3e9b024c9a3199689721b4a02bf7337aaea7bedc5ddd42a08ed34d9c81fe1e3e' },
-            @{ path = 'cuda_cudart/windows-x86_64/cuda_cudart-windows-x86_64-13.2.86-archive.zip'; sha = '024e0c1055343d9d2a7d35c90fb7695db14cc2f05bb962198eb18b92c73b32be' },
-            @{ path = 'libnvvm/windows-x86_64/libnvvm-windows-x86_64-13.2.86-archive.zip'; sha = '293de78978866080e7d8b43d316a27c45a51eda1ffccd1bd01b6b624d5f88779' },
-            @{ path = 'cuda_cccl/windows-x86_64/cuda_cccl-windows-x86_64-13.2.86-archive.zip'; sha = 'f8d75fba1f3b597ae625283fe3a03928f09223be75941a69c497e2b412b752be' },
-            @{ path = 'cuda_crt/windows-x86_64/cuda_crt-windows-x86_64-13.2.86-archive.zip'; sha = 'a8d61bacb23bbc7131b9ccff0876abec3edb68f3b767bfb0377e5571892e9c19' },
-            @{ path = 'cuda_profiler_api/windows-x86_64/cuda_profiler_api-windows-x86_64-13.2.86-archive.zip'; sha = 'c611ef0c8e8b81d8fd6cc5b728a5c6fc7e9491091273adc0aa9ff4356c2dcb7b' }
+            @{ path = 'cuda_nvcc/windows-x86_64/cuda_nvcc-windows-x86_64-13.5.37-archive.zip'; sha = 'daf9ea2304917ea6426be5fbe0e86c34cccc07c4f593cbc9070da54a8f7f4b27' },
+            @{ path = 'libnvvm/windows-x86_64/libnvvm-windows-x86_64-13.5.37-archive.zip'; sha = '0cb16fa041acd156b3654b66f182f65373a4ebfd4c2353ce7303f4d1b1eb88b2' },
+            @{ path = 'cuda_cudart/windows-x86_64/cuda_cudart-windows-x86_64-13.5.37-archive.zip'; sha = 'ef9747b13bd2c2c199a5f2756b56c94d0b5acf04556ce95ef4649122ee9b752a' },
+            @{ path = 'cccl/windows-x86_64/cccl-windows-x86_64-13.3.5.0.6-archive.zip'; sha = '33b31a28db58aff9bd0a60a53e8424086b65da0684dade8f3c81ff2ff6f6a563' },
+            @{ path = 'cuda_crt/windows-x86_64/cuda_crt-windows-x86_64-13.5.37-archive.zip'; sha = 'acf9730a9731f08fab5719684ed3e64f16cb592571c700bfa342fe32d3ca2047' },
+            @{ path = 'cuda_profiler_api/windows-x86_64/cuda_profiler_api-windows-x86_64-13.5.25-archive.zip'; sha = 'af57c44ed06758ae8767dd6a0ff4ceaa85da2a037894981a59c1a9a18e81dfe6' }
           )
-          $root = Join-Path $env:RUNNER_TEMP 'cuda-13.2.2'
+          $root = Join-Path $env:RUNNER_TEMP 'cuda-13.5.0'
           $dl = Join-Path $env:RUNNER_TEMP 'cuda-dl'
           New-Item -ItemType Directory -Force -Path $root, $dl | Out-Null
           foreach ($p in $parts) {
@@ -555,133 +556,6 @@ jobs:
       - name: Unit tests (no device)
         shell: pwsh
         run: ctest --test-dir build/win-cuda -L unit --output-on-failure --no-tests=error
-
-  cuda-msvc-probe:
-    # TEMPORARY (issue #128): which CUDA release builds a trivial kernel with the MSVC of windows-latest
-    needs: changes
-    if: needs.changes.outputs.cpp == 'true' || needs.changes.outputs.ci == 'true'
-    name: cuda-msvc-probe ${{ matrix.cuda }}
-    permissions:
-      contents: read
-    runs-on: windows-latest
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        cuda: ['13.4.3', '13.5.0']
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: MSVC environment and OpenSSL
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
-          $vsPath = (& $vswhere -latest -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath).Trim()
-          if (-not $vsPath) { throw 'Visual Studio C++ build tools not found' }
-          $vcvars = Join-Path $vsPath 'VC\Auxiliary\Build\vcvars64.bat'
-          if (-not (Test-Path $vcvars)) { throw "vcvars64.bat not found at $vcvars" }
-
-          $env:_TONA_VCVARS = $vcvars
-          $oldPath = @($env:PATH -split ';' | Where-Object { $_ })
-          $lines = & cmd.exe /d /c 'call "%_TONA_VCVARS%" >nul && set'
-          if ($LASTEXITCODE -ne 0) { throw "vcvars64.bat failed ($LASTEXITCODE)" }
-          foreach ($line in $lines) {
-            $eq = $line.IndexOf('=')
-            if ($eq -le 0) { continue }
-            $k = $line.Substring(0, $eq)
-            $v = $line.Substring($eq + 1)
-            if ($k -eq '_TONA_VCVARS' -or $k -ieq 'PROMPT') { continue }
-            if ($k -ieq 'PATH') {
-              $newDirs = @($v -split ';' | Where-Object { $_ -and ($oldPath -notcontains $_) })
-              [array]::Reverse($newDirs)
-              foreach ($d in $newDirs) { $d | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append }
-            } elseif ([Environment]::GetEnvironmentVariable($k) -ne $v -and $v -notmatch '[\r\n]') {
-              "$k=$v" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-            }
-          }
-
-          $vsNinja = Join-Path $vsPath 'Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja'
-          if (-not (Get-Command ninja -ErrorAction SilentlyContinue) -and (Test-Path (Join-Path $vsNinja 'ninja.exe'))) {
-            $vsNinja | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-          }
-
-          function Find-OpenSSL {
-            $candidates = @()
-            if ($env:OPENSSL_ROOT_DIR) { $candidates += $env:OPENSSL_ROOT_DIR }
-            $candidates += @(
-              'C:\Program Files\OpenSSL',
-              'C:\Program Files\OpenSSL-Win64',
-              'C:\vcpkg\installed\x64-windows'
-            )
-            $candidates += @(Get-ChildItem -Path 'C:\Program Files' -Directory -Filter 'OpenSSL*' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
-            foreach ($dir in ($candidates | Select-Object -Unique)) {
-              if (-not $dir -or -not (Test-Path (Join-Path $dir 'include\openssl\ssl.h'))) { continue }
-              $libDir = Join-Path $dir 'lib'
-              if ((Test-Path $libDir) -and (Get-ChildItem -Path $libDir -Recurse -Filter '*ssl*.lib' -ErrorAction SilentlyContinue | Select-Object -First 1)) {
-                return $dir
-              }
-            }
-            return $null
-          }
-
-          $openssl = Find-OpenSSL
-          if (-not $openssl) {
-            choco install openssl -y --no-progress
-            if ($LASTEXITCODE -ne 0) { throw "choco install openssl failed ($LASTEXITCODE)" }
-            $openssl = Find-OpenSSL
-          }
-          if (-not $openssl) { throw 'OpenSSL headers and MSVC import libraries not found' }
-          "OPENSSL_ROOT_DIR=$openssl" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          $opensslBin = Join-Path $openssl 'bin'
-          if (Test-Path $opensslBin) {
-            $opensslBin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-          }
-          Write-Host "VS: $vsPath"
-          Write-Host "OpenSSL: $openssl"
-      - name: Toolkit ${{ matrix.cuda }}
-        shell: pwsh
-        env:
-          CUDA_VER: ${{ matrix.cuda }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $m = Invoke-RestMethod -Uri "https://developer.download.nvidia.com/compute/cuda/redist/redistrib_$env:CUDA_VER.json"
-          $root = Join-Path $env:RUNNER_TEMP "cuda-$env:CUDA_VER"
-          $dl = Join-Path $env:RUNNER_TEMP 'cuda-dl'
-          New-Item -ItemType Directory -Force -Path $root, $dl | Out-Null
-          foreach ($k in 'cuda_nvcc','libnvvm','cuda_cudart','cuda_cccl','cccl','cuda_crt','cuda_profiler_api') {
-            $e = $m.$k.'windows-x86_64'
-            if (-not $e) { Write-Host "no $k"; continue }
-            $zip = Join-Path $dl (Split-Path $e.relative_path -Leaf)
-            Invoke-WebRequest -Uri "https://developer.download.nvidia.com/compute/cuda/redist/$($e.relative_path)" -OutFile $zip -UseBasicParsing
-            if ((Get-FileHash -Algorithm SHA256 -Path $zip).Hash -ine $e.sha256) { throw "sha256 mismatch $k" }
-            $dir = Join-Path $dl ([IO.Path]::GetFileNameWithoutExtension($zip))
-            Expand-Archive -Path $zip -DestinationPath $dir -Force
-            $top = Get-ChildItem -Path $dir -Directory | Select-Object -First 1
-            Copy-Item -Path (Join-Path $top.FullName '*') -Destination $root -Recurse -Force
-          }
-          "CUDA_PATH=$root" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          (Join-Path $root 'bin') | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-      - name: Trivial kernel
-        shell: pwsh
-        run: |
-          nvcc --version
-          cl 2>&1 | Select-Object -First 2
-          New-Item -ItemType Directory -Force -Path probe | Out-Null
-          Set-Content probe/k.cu '#include <cuda_fp16.h>
-          #include <cuda_runtime.h>
-          __global__ void k(__half* p) { p[0] = __float2half(1.0f); }
-          int main() { return 0; }'
-          Set-Content probe/CMakeLists.txt 'cmake_minimum_required(VERSION 3.28)
-          project(p LANGUAGES CXX CUDA)
-          set(CMAKE_CUDA_ARCHITECTURES 89)
-          set(CMAKE_CUDA_STANDARD 20)
-          add_executable(p k.cu)'
-          cmake -S probe -B probe/b -G Ninja "-DCMAKE_CUDA_COMPILER=$env:CUDA_PATH/bin/nvcc.exe"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake --build probe/b
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   tests-ok:
     # The one check the ruleset requires for this workflow: skipped jobs count as fine, failed or cancelled ones do not.
