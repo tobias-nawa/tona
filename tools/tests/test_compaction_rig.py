@@ -107,3 +107,13 @@ def test_fit_recovers_the_direction_of_the_features():
     assert w[3] > 0 > w[4]
     assert abs(w[3]) > abs(w[1]) and abs(w[4]) > abs(w[1])
     assert fit_weights.auc(rows, lambda x: w[3] * x[3] + w[4] * x[4]) > 0.9
+
+
+def test_capture_history_joins_before_and_after_the_harness_compaction():
+    import capture_to_messages as cap
+
+    requests = [["s", "a"], ["s", "a", "b"], ["s", "x"], ["s", "x", "c"], ["s", "x", "c", "d"]]
+    assert cap.history(requests, 2, 2) == ["s", "a", "b", "c", "d"]
+    call = {"id": "1", "function": {"name": "Read", "arguments": '{"file_path": "a.py"}'}}
+    converted = cap.convert({"role": "assistant", "content": None, "tool_calls": [call]})
+    assert converted["calls"][0]["args"] == {"file_path": "a.py"}
