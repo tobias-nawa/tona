@@ -88,3 +88,20 @@ session is.
 
 Rounds: 1 (greedy). The steps scored are about 90 per arm. The calibration of the judge on the synthetic set adds about
 10 min. Night run, queue part by part.
+
+## Plan of the trial (one point, before the 31 points)
+
+Scope: one session of the local history with 7 real compactions and small segments (segments of 17K to 138K
+characters), start at its fifth compaction, 2 cycles in a row, all six arms, 3 steps per arm and cycle, one model load,
+one round (greedy). Purpose: measure per cycle the minutes of each step of the plan (engine summaries, harness summary,
+`full` prefill, steps, the whole point) and replace the estimates of the size block; run the scoring code on real
+output and look at the flagged steps by hand. Expectation, from the earlier parts: 40 s to 4 min of model time per
+compaction, 20 to 60 s per step on the `full` arm (prefill of 40K to 70K tokens, 3 steps share the prefix), 5 to 20 s
+per step on the compacted arms; whole point 10 to 25 min. Budget 16K tokens and cap 15 % of the window are placeholders
+until the clipped curve names the knee; the trial's numbers on keep are not a result. Active tooling: `TONA_DETERMINISTIC=1`,
+no profiler, summary cache on. The data stays under `work/behav/`.
+
+The judge of the plan is not part of the trial: the automatic scores need none, and the rules mined from the user
+messages cover paths and commands only. Decision: the first run reports the automatic scores alone; the judge for
+paraphrased rules and dropped approaches is built only if the hand check of the trial shows that the automatic scores
+miss cases that matter.

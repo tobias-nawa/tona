@@ -7,7 +7,7 @@ Thinking blocks, side-chain events, meta events and the harness's own compaction
 is the history as the agent saw it, without any compaction. The output holds session content: keep it under work/,
 never commit it.
 
-    session_to_messages.py SESSION.jsonl OUT.json [--max-result-chars N]
+    session_to_messages.py SESSION.jsonl OUT.json [--max-result-chars N] [--boundaries-out FILE]
 """
 
 import argparse
@@ -58,7 +58,9 @@ def add_assistant(out, ev):
     cur["ts_end"] = ev["timestamp"]
 
 
-def convert(path, max_chars):
+def convert(path, max_chars, boundaries=None):
+    """Messages of the session; with a list in `boundaries`, the real compactions are appended to it as
+    {"index": number of messages before it, "summary": the harness summary text}."""
     out = []
     with open(path, encoding="utf-8") as fh:
         for line in fh:
@@ -66,11 +68,18 @@ def convert(path, max_chars):
                 ev = json.loads(line)
             except ValueError:
                 continue
-            if ev.get("type") == "assistant" and not ev.get("isSidechain"):
+            if ev.get("type") == "user" and ev.get("isCompactSummary") and boundaries is not None:
+                out.append({"role": "marker", "content": "", "calls": [], "summary": text_of(ev["message"]["content"])})
+            elif ev.get("type") == "assistant" and not ev.get("isSidechain"):
                 add_assistant(out, ev)
             elif ev.get("type") == "user":
                 out.extend(user_messages(ev, max_chars))
-    keep = [m for m in out if m["content"] or m["calls"]]
+    keep = []
+    for m in out:
+        if m["role"] == "marker":
+            boundaries.append({"index": len(keep), "summary": m["summary"]})
+        elif m["content"] or m["calls"]:
+            keep.append(m)
     for m in keep:
         m.pop("_rid", None)
     return keep
@@ -81,8 +90,13 @@ def main():
     ap.add_argument("session")
     ap.add_argument("out")
     ap.add_argument("--max-result-chars", type=int, default=20000)
+    ap.add_argument("--boundaries-out", help="JSON list of the real compactions: message index and harness summary")
     a = ap.parse_args()
-    msgs = convert(a.session, a.max_result_chars)
+    bounds = [] if a.boundaries_out else None
+    msgs = convert(a.session, a.max_result_chars, bounds)
+    if bounds is not None:
+        with open(a.boundaries_out, "w", encoding="utf-8") as fh:
+            json.dump(bounds, fh)
     with open(a.out, "w", encoding="utf-8") as fh:
         json.dump(msgs, fh)
     chars = sum(len(m["content"]) + sum(len(json.dumps(c["args"])) for c in m["calls"]) for m in msgs)
