@@ -102,6 +102,32 @@ Arithmetic for lever 3 [E]. Bytes per verify step of width w: 1.64 GB of non-exp
 
 Measured overlap (research/measurements/2026-11-30-inkling-expert-overlap.md, 1,152 code and 1,024 prose tokens): w = 8 uses 29.6 distinct experts per visit against 51.6 for independent routing (0.57); adjacent tokens share 3.2 of 8. The verify step then costs 5.08 GB at w = 4 and 6.59 GB at w = 8, and the estimate is 170 and 172 tok/s at acceptance 0.75 (1.55 and 1.58 times 109); the last row of the table above is the case that was measured. Before the measurement: the bandwidth roofline favours short blocks (3 to 4). The large reported gains (+68 %, 3.1x) come from latency-bound engines at 25 to 50 % of their roofline; Tona's megakernel is closer to the roofline, so the gain on the 9060 XT is the first table row or less unless adjacent tokens share experts. The overlap measurement of section 1 decides this before any drafter code is written. Costs to plan in: the draft head needs the hidden state of visits 5, 23, 41, 48 (4 x 2,304 values per token, cheap); rollback of conv state and block states per slot (76-inkling-port (branch feat/inkling-a) section 3); a fixed draft length, because a changed verify batch size forced a graph rebuild of 25 ms in llama.cpp (#32773; Tona's program builder has to avoid the same). Rule 3: speculative decoding with exact verify is lossless at greedy; with sampling it needs the probabilistic acceptance rule (#32218 has it).
 
+### Drafter weights and licence (rule A, checked 2026-12-01)
+
+Rule A: the weights licence and the base chain decide; non-commercial, research-only, missing or unverifiable blocks; data cards are only noted.
+Read through the Hugging Face API and the cards; the licence texts themselves (Apache-2.0, the Model Acceptable Use Policy) were not read in full.
+
+| Drafter | Where, file, size, format | Licence chain | Verdict |
+|---|---|---|---|
+| Official DSpark head (3 layers, block 8) | `thinkingmachines/Inkling-2-Mini`, `mtp.safetensors`, 635.8 MB, safetensors (BF16 per the unsloth card); token embedding and LM head are the target's | Same repository as the target: metadata and card say Apache-2.0, link to the Apache text, and name the Model Acceptable Use Policy. No LICENSE file in the repository tree (the same state as the base model, 76-inkling-port (branch feat/inkling-a), section 1) | **pass**, same status as the target model; the missing licence file is noted, not a block |
+| GGUF of it | `unsloth/Inkling-2-Mini-GGUF`: `dspark-Inkling-2-Mini-Q8_0.gguf` 503.9 MB (root; the card says 0.40 GB for the older file `..._Old.gguf` 402.3 MB), `dspark/dspark-Inkling-2-Mini-BF16.gguf` 647.8 MB; the files for mainline llama.cpp are the `Mainline_Support/*.gguf_file` (Q8_0 503.9 MB) and `dspark/..-BF16-mainline.gguf_file` (749.4 MB). `general.architecture = dflash`, 54 tensors; Q8_0 on the 27 projections (worst relative RMSE 0.62 %), Markov head BF16, norms F32 | Metadata: Apache-2.0, `base_model: thinkingmachines/Inkling-2-Mini` (conversion of the official head) | **pass**; format must match the loader of the engine (two file formats exist, Unsloth and mainline), so Tona converts the safetensors itself or pins one file by SHA |
+| DFlash2 head | `incoai/Inkling-2-Mini-DFlash2`, `model.safetensors` 990.0 MB, plus `config.json` and an SGLang patch; block 8; no GGUF in that repository (llama.cpp #33073 reads the safetensors) | Third-party repository; metadata and card: Apache-2.0, `base_model: thinkingmachines/Inkling-2-Mini` (finetune); no LICENSE file; the card names no training data (a data card is only noted) | **pass with a note**: declared Apache-2.0 over an Apache-2.0 base, the author is not the vendor, no file lists the training data; the coordinator confirms before it is offered |
+
+Acceptance reported for the two heads (SGLang, one H200, 7 draft tokens, official sampling defaults; incoai card, author's numbers): acceptance length DSpark 3.52 (GSM8K), 3.47 (MATH-500), 3.66 (HumanEval), 3.49 (MBPP), 2.95 (MT-Bench); DFlash2 4.96, 4.97, 4.80, 4.88, 3.90. Throughput at concurrency 1: DSpark 1.56 to 2.17 times, DFlash2 2.03 to 2.77 times the autoregressive speed [V].
+
+Estimate for Tona with these lengths and the measured expert overlap ([measurement](measurements/2026-11-30-inkling-expert-overlap.md)); the per-token acceptance a follows from the length at w = 8 (3.5 gives 0.74, 4.9 gives 0.85); drafter bytes 0.4 GB (DSpark Q8_0) and 0.99 GB (DFlash2 BF16) per step; 315 GB/s [E]:
+
+| Drafter | w | Bytes per step | Accepted length | tok/s | Against 109 |
+|---|---|---|---|---|---|
+| DSpark, code or maths prompts (L8 3.5) | 4 | 5.08 GB | 2.69 | 167 | 1.53 |
+| DSpark, code or maths prompts | 8 | 6.59 GB | 3.50 | 167 | 1.53 |
+| DSpark, chat (L8 2.95) | 4 | 5.08 GB | 2.44 | 151 | 1.38 |
+| DFlash2, code or maths (L8 4.9) | 4 | 5.67 GB | 3.20 | 178 | 1.63 |
+| DFlash2, code or maths | 8 | 7.18 GB | 4.90 | 215 | 1.97 |
+| DFlash2, chat (L8 3.9) | 8 | 7.18 GB | 3.90 | 171 | 1.57 |
+
+The geometric acceptance model fits a block drafter only roughly (DFlash2 selects a path through the block, so its acceptance falls less along the block); the DFlash2 rows may be low at w = 4. DFlash2 gains most at w = 8, where its extra 0.6 GB of drafter bytes costs 9 % and its longer accepted length pays 40 %. The numbers hold for decode at a full bandwidth ceiling; the drafter step itself needs its own measurement.
+
 ## 6. Prefill expert GEMM
 
 Facts [V]: expert GEMM is 50 % of a 2,048-token chunk (coordinator); the 3.06 B of 5.4 B active weights per token that sit in experts (8 x 7.96 M x 48) are 57 % of the FLOPs [E]. At 1,400 tok/s and 10.8 GFLOP per token the model runs at 15 TFLOPS; the expert part (0.5 / 1,400 s per token for 6.1 GFLOP) at 17 TFLOPS, 18 % of the 93 TFLOPS f16 WMMA and 9 % of the 183 TOPS int8 of the RX 9060 XT ([2026-11-20-lever-audit](2026-11-20-lever-audit.md)). The kernels are therefore the limit, not the weight reads (section 1).

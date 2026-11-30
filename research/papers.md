@@ -2,7 +2,7 @@
 
 Running list of new papers that matter for the engine. Newest first per topic.
 
-**Last research: 2026-11-28 (week 48)** (tool scan `tools/papers/scan.py`, topics v1: complete coverage 2026-10-24 to 2026-11-25 for arXiv and 2026-10-24 to 2026-11-27 for GitHub PRs and issues, see [papers-coverage.md](papers-coverage.md); arXiv 2026-11-26 and 2026-11-27 stay open because the API lists a date only after 3 days; before 2026-10-24 the backfill is ticket #120 part 3)
+**Last research: 2026-12-01 (week 49)** (tool scan `tools/papers/scan.py`, topics v1: complete coverage 2026-10-24 to 2026-11-28 for arXiv and 2026-10-24 to 2026-11-30 for GitHub PRs and issues, see [papers-coverage.md](papers-coverage.md); arXiv 2026-11-29 and 2026-11-30 stay open because the API lists a date only after 3 days; the hits of 2026-11-26 to 2026-11-30 (37 new arXiv, 1,362 PRs, 168 issues) are booked, not yet screened; before 2026-10-24 the backfill is ticket #120 part 3)
 
 **Rule:** the weekly search runs only through `tools/papers/scan.py` ([README](../tools/papers/README.md)). First run
 `python3 tools/papers/scan.py coverage`; close every gap up to yesterday before anything else. Coverage per run:
