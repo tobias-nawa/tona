@@ -62,6 +62,8 @@ compute peaks.
 | `TONA_ROUTE_WAIT` | off | `1` prints the host wait on the route event of a layer (microseconds per layer plan, every 4000 plans; diagnostic) |
 | `TONA_CUDA_LOOKAHEAD` | off | `1` computes the candidates without copying (for the two diagnostics above) |
 
+The split of the misses between CPU and copies follows the load of the CPU while the engine runs: the measured time of the CPU expert calls against the calibrated one scales the CPU prices (a factor of 2 for 3 calls in a row moves it; while it is high one miss per 200 layer plans goes to the CPU as a probe), so a load that starts after the start-up calibration moves the misses to the copies, and the CPU takes them back when the load ends.
+
 Measurements: `research/measurements/2026-11-30-cuda-expert-cache-4090.md`.
 
 ## Open questions
