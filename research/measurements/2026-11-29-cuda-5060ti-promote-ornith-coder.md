@@ -118,3 +118,24 @@ promises bit-equal tokens.
 Open: the first-logits hash of `tona-bolt-bench --repeat 3` still changes after a residency change (keep 0, fills off:
 repeat 1 equals keep -1; repeats 2 and 3 differ), and is stable with `TONA_CUDA_MOE_TC=0` and with keep -1. The resident
 call always runs the tensor-core kernel (checked per layer). Next probe: force all experts through the staged route.
+
+### W60 switches on this card (Bolt, merged `origin/feat/cuda` at `c45ec2f6`)
+
+`TONA_CUDA_ROUTER_FUSED` (2), `TONA_CUDA_LAT_FORK` (1), `TONA_CUDA_SH_LATE` (1): bench pass ms at widths 1/2/4/8, mean of 3
+rounds (alternating order): all on 19.31 / 22.57 / 30.60 / 40.75; ROUTER_FUSED=0 19.38 / 22.54 / 30.65 / 41.14; LAT_FORK=0
+19.31 / 22.56 / 30.70 / 40.78; SH_LATE=0 19.31 / 22.58 / 30.61 / 40.90; all off 19.38 / 22.64 / 30.76 / 40.90. Differences
+are 0.15 ms or less except one noisy width-8 round (spread 0.8 ms). `tona-check --widths 42`: 0 rows not bit-identical in
+all five arms. Server decode with `--dflash` (code, 3 rounds, 15 warm requests): on 128.8 (128.7-129.4), all off 128.9
+(128.5-129.2) tok/s. Result: neutral here, defaults stay. A first server pass without `--dflash` gave 59.4 against 59.3 plain.
+
+### #87, narrowing (not fixed)
+
+With `TONA_CUDA_FILL_K=0`, `TONA_CUDA_CPU_KEEP=0`, `TONA_DETERMINISTIC=1`, first-logits hash over 3 repeats: mixed route
+changes every repeat, all experts staged (debug switch) is stable, `TONA_CUDA_MOE_TC=0` is stable. Slot bytes equal host
+bytes (0 mismatching arrays in 78 layer checks). Running a layer twice, mixed then all staged (debug code, not committed):
+the int64 accumulators differ only in row 0 (token 0), in about half of the layers, also where all eight of its experts are
+resident; two all-staged runs are equal. The differing values sit near 2^62 to 2^63, so token 0 carries expert outputs above
+the fixed-point range of 2^26 (`det_to_fix`, scale 2^36, clamp 2^62): the clamped terms and the f16 activations of this
+token are in a regime where the two routes round differently. Open: why the same kernel gives different values for token 0
+only (suspects: f16 overflow to inf/NaN in the grouped activation buffer reused across calls, `min/max` clamp of NaN). Next
+probe: print the largest |act| and the NaN count of the f16 buffer per call for token 0.
