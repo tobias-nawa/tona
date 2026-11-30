@@ -256,7 +256,7 @@ tona_unit_test(gtt_budget SOURCES tests/test_gtt_budget.cpp)
 tona_unit_test(kv_place SOURCES tests/test_kv_place.cpp)
 tona_unit_test(kv_dynamic SOURCES tests/test_kv_dynamic.cpp)
 tona_unit_test(kv_pool
-               SOURCES tests/test_kv_pool.cpp server/engine.cpp server/engine_report.cpp server/hold_controller.cpp
+               SOURCES tests/test_kv_pool.cpp server/engine.cpp server/image_rows.cpp server/engine_report.cpp server/hold_controller.cpp
                        server/http_util.cpp server/job.cpp server/generator.cpp server/prefill.cpp
                        server/prefill_warm.cpp server/prompt_cache.cpp server/checkpoint_file.cpp server/draft.cpp
                        server/verify.cpp server/sampling.cpp server/suffix.cpp
