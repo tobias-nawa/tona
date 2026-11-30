@@ -1,0 +1,59 @@
+package server
+
+import (
+	"errors"
+	"log"
+	"net/http"
+
+	"github.com/tobias-nawa/tona/app/internal/enginectl"
+)
+
+// engineStatus answers the engine's health and, when the app may start and stop the engine, the last job.
+func (s *api) engineStatus(w http.ResponseWriter, r *http.Request) {
+	st := s.cfg.Engine.Health(r.Context())
+	out := map[string]any{"url": s.cfg.Engine.URL(), "status": st, "control": false}
+	if c := s.cfg.Control; c != nil {
+		out["control"] = true
+		out["job"] = c.Job()
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *api) engineStart(w http.ResponseWriter, r *http.Request) {
+	var body struct{}
+	if readJSONMax(w, r, &body, 1<<10) {
+		s.begin(w, "start")
+	}
+}
+
+// engineStop needs "confirm": true, so that a request that was built by accident does not end running answers.
+func (s *api) engineStop(w http.ResponseWriter, r *http.Request) {
+	var body struct{ Confirm bool }
+	if !readJSONMax(w, r, &body, 1<<10) {
+		return
+	}
+	if !body.Confirm {
+		writeError(w, http.StatusBadRequest, "confirm", "Stopping the engine ends running answers. Confirm it.")
+		return
+	}
+	s.begin(w, "stop")
+}
+
+func (s *api) begin(w http.ResponseWriter, action string) {
+	c := s.cfg.Control
+	if c == nil {
+		writeError(w, http.StatusNotFound, "control_off",
+			"This tona-app was started without control of the engine. Use: tona "+action)
+		return
+	}
+	job, err := c.Begin(action)
+	switch {
+	case errors.Is(err, enginectl.ErrBusy):
+		writeError(w, http.StatusConflict, "busy", "A start or stop is still running.")
+	case err != nil:
+		log.Printf("engine %s: %v", action, err)
+		writeError(w, http.StatusInternalServerError, "control", "tona-app could not run tona "+action+".")
+	default:
+		writeJSON(w, http.StatusAccepted, job)
+	}
+}

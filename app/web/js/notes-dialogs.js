@@ -4,7 +4,7 @@ import { parentOptions } from "./notes-view.js";
 const $ = (id) => document.getElementById(id);
 
 // choose shows a dialog and resolves with the value of the button that was pressed, or null when it was closed.
-function choose(dialog, choices) {
+export function choose(dialog, choices) {
   return new Promise((resolve) => {
     const ctl = new AbortController();
     let answer = null;
