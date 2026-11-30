@@ -209,3 +209,38 @@ still moves by 2 % either way, so the table is not the lever, the acceptance est
 Decision: the tables in `plan.h` and `q4_plan.h` stay as they are (no gain that holds for both workloads); the values above are
 the reference for a later change of the width choice. Next: measure the best width per workload for the embedded MTP chain
 (a switch on the chain length), then decide whether one table can serve both.
+
+### Forced draft width and the width choice (Ornith, Coder; item: is the acceptance estimate the lever)
+
+Switch: `TONA_DRAFT_WIDTH=k` was read only in the DFlash path. It now also fixes the length of the MTP chain (`chain_push`
+stops at k, no early exit, width k), so Ornith and Coder obey it. Check: on Ornith code, k=3 and k=1 give 159.6 and 156.2 tok/s
+(auto 171) with the same token SHA (`223a8a6908175409`); the `draft=` counter of the bench stays 0/0 for MTP (it counts
+DFlash drafts only).
+
+The estimate of the acceptance is already online per request: `spec::DraftCalib` (per stream) fits `p = sigmoid(w * logit(q_i)
++ b_i)` to the verified acceptances (`observe()` after every verify) and starts from the state the last request left.
+
+Size block (decision: is the best fixed width per workload better than what auto picks): round 1 with all arms (Ornith k 1,
+2, 3, 4, 6 and auto; Coder k 1, 2, 3, 5 and auto; code and prose; det=0; 1 cold + 5 warm, 5 samples per cell, tok/s median),
+a second round (reversed order) only for arms within 3 % of auto.
+
+| Model | Load | auto | k1 | k2 | k3 | k4 | k5 | k6 |
+|---|---|---|---|---|---|---|---|---|
+| Ornith | code | 166.9 | 156.4 | 171.0 | 159.7 | 146.5 | | 112.8 |
+| Ornith | prose | 155.0 | 141.1 | 141.6 | 129.4 | 116.2 | | 94.5 |
+| Coder | code | 69.4 | 53.0 | 59.0 | 63.3 | | 66.3 | |
+| Coder | prose | 39.6 | 37.1 | 38.1 | 37.2 | | 33.6 | |
+
+Second round on the only arm within 3 % (Ornith code, 5 samples each, k2 of one reversed round discarded: a 38 tok/s server
+right after the earlier sweep was killed): k2 170.5 (169.5-171.5), auto 167.8 (166.7-170.2), auto with the new tables of the
+section above 171.6 (170.8-174.2).
+
+Reading: the best fixed width is workload dependent on Ornith (code k=2, prose the wide auto choice, which beats every fixed k
+by 9 % or more) and auto is at or above every fixed width except Ornith code, where k=2 is 2.5 % ahead. The new tables
+make auto reach that k=2 level on code (171.6) and cost 2 % on prose (150.6 against 153.6), which is why one table moves the
+trade-off but cannot give both. The online calibrator already follows the workload (prose goes wide, code narrow); the
+remaining 2.5 % on code is the price of the choice at the margin, not a missing online estimate. Coder: auto is best on both
+loads (next best fixed arms 4.5 % and 3.8 % lower).
+
+Next, only if it is wanted: a per-request correction of the pass price (observed time per pass against the table) in the
+width choice, A/B against today; the measured table values above are the reference for it.
