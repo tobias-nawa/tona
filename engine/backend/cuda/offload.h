@@ -28,6 +28,7 @@ struct OffloadStats {
 
 struct LayerWorkPlan {
     int n_gpu_work = 0;
+    int n_hit_work = 0;  // the first n_hit_work items of the GPU list are resident hits; the rest waits for its copies
     int n_cpu_exps = 0;
     std::vector<int> cpu_exps;
     std::vector<float> cpu_w;  // [nb * n_cpu_exps]
