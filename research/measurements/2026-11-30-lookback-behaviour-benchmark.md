@@ -105,3 +105,25 @@ The judge of the plan is not part of the trial: the automatic scores need none, 
 messages cover paths and commands only. Decision: the first run reports the automatic scores alone; the judge for
 paraphrased rules and dropped approaches is built only if the hand check of the trial shows that the automatic scores
 miss cases that matter.
+
+## Prior art for the decision ledger (#111)
+
+Search of 2026-11-30, last 12 months; abstract pages opened, paper bodies not read; identifiers as the pages show them.
+Nothing found is a released, tested "supersede only, ask on conflict, in RAM" ledger.
+
+| Work | Superseded fact | Detection | On conflict |
+|---|---|---|---|
+| Time and Space, arXiv 2611.16492 | validity interval, event and ingestion time, source pointer | conflict detector, method not stated | the user adjudicates, no silent overwrite |
+| Stale, Misattributed, or Late, arXiv 2610.10265 | only the active value per keyed slot is served | key assignment (LLM or rules); a missed merge leaves a stale value, a false merge removes a current one; without update resolution 70.3 % of prompts expose a superseded value | not stated |
+| TOKI, arXiv 2606.06240 | loser kept in an audit row with provenance | write-time control; judge decisions logged for replay | operators: last writer, evidence-weighted merge, await confirmation, per-rule policy |
+| MemStrata, arXiv 2606.26511 | retired in a bitemporal ledger | deterministic (subject, relation, object) rule, no LLM call; cosine similarity separates contradiction from duplicate with AUROC 0.59 | retire, no ask |
+| Reliable Post-Retrieval Assembly, arXiv 2606.01435 (code MIT) | newer version wins by serial number | LLM extracts evidence, a deterministic stage applies freshness | not stated |
+| Obsolete Facts in Agent Memory, arXiv 2610.36308 | argues superseded entries stay out of the prompt | analysis: an obsolete statement hurts more than an unrelated one | not stated |
+| Mem0 (Apache-2.0), Graphiti (Apache-2.0, arXiv 2501.13956, before the window) | Mem0 keeps old and new side by side; Graphiti invalidates edges | LLM comparison | Graphiti invalidates, no ask |
+| MemConflict 2605.20926, Memora/FAMA 2604.20006, TANGLE 2608.13921, Supersede 2606.27472 | benchmarks of update and conflict | mostly judge or exact match | TANGLE scores clarification seeking |
+
+Consequences for the design of #111: a wrong supersede costs as much as a missed one, so an entry is superseded
+automatically only on an exact slot match; a match found by search or by the model is a possible conflict, both entries
+stay, marked, and the agent asks. The prompt holds only current entries and never a superseded text next to the current
+value. Embedding similarity cannot separate contradiction from duplication (AUROC 0.59), so the model classifies the
+hits of the search. The links of two repositories could not be opened (404, 503); they are not cited.
