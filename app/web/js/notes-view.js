@@ -16,44 +16,92 @@ function when(iso) {
   return new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 }
 
-// treeNodes builds the nested list of pages; open(path) is called on a click.
-export function treeNodes(nodes, current, open) {
+// treeNodes builds the nested list of pages: a triangle for pages with child pages, then the name. ui is
+// {current, collapsed (a Set of paths), open(path), toggle(path)}.
+export function treeNodes(nodes, ui) {
   const ul = el("ul", "tree");
   for (const n of nodes) {
     const li = el("li");
-    const button = el("button", n.virtual ? "item virtual" : "item", n.name);
+    const row = el("div", n.path === ui.current ? "pg on" : "pg");
+    const open = n.children.length > 0 && !ui.collapsed.has(n.path);
+    row.append(triangle(n, open, ui));
+    const button = el("button", n.virtual ? "pgname virtual" : "pgname", n.name);
     button.type = "button";
     button.title = n.path;
-    if (n.path === current) {
+    if (n.path === ui.current) {
       button.setAttribute("aria-current", "true");
     }
-    button.addEventListener("click", () => open(n.path));
-    li.append(button);
-    if (n.children.length > 0) {
-      li.append(treeNodes(n.children, current, open));
+    button.addEventListener("click", () => ui.open(n.path));
+    row.append(button);
+    li.append(row);
+    if (open) {
+      li.append(treeNodes(n.children, ui));
     }
     ul.append(li);
   }
   return ul;
 }
 
-// flatten lists every page of the tree as {path, depth}.
+function triangle(n, open, ui) {
+  if (n.children.length === 0) {
+    return el("span", "tw");
+  }
+  const t = el("button", "tw", open ? "\u25be" : "\u25b8");
+  t.type = "button";
+  t.setAttribute("aria-expanded", String(open));
+  t.setAttribute("aria-label", `${open ? "Collapse" : "Expand"} ${n.name}`);
+  t.addEventListener("click", () => ui.toggle(n.path));
+  return t;
+}
+
+// searchNodes lists the pages whose name or path contains the query, without regard to case.
+export function searchNodes(tree, query, ui) {
+  const q = query.toLowerCase();
+  const ul = el("ul", "tree");
+  for (const n of flatten(tree).filter((p) => p.path.toLowerCase().includes(q))) {
+    const li = el("li");
+    const row = el("div", n.path === ui.current ? "pg on" : "pg");
+    row.append(el("span", "tw"));
+    const button = el("button", "pgname", n.name);
+    button.type = "button";
+    button.title = n.path;
+    button.addEventListener("click", () => ui.open(n.path));
+    row.append(button);
+    if (n.depth > 0) {
+      row.append(el("span", "muted small", ` ${n.path.slice(0, n.path.length - n.name.length - 1).replaceAll("/", " / ")}`));
+    }
+    li.append(row);
+    ul.append(li);
+  }
+  return ul.children.length > 0 ? ul : el("p", "coming", "No page matches.");
+}
+
+// flatten lists every page of the tree as {path, name, depth}.
 export function flatten(nodes, depth = 0) {
   return nodes.flatMap((n) => [{ path: n.path, name: n.name, depth }, ...flatten(n.children, depth + 1)]);
 }
 
-export function backlinkNodes(refs, open) {
-  if (refs.length === 0) {
-    return [el("li", "muted", "No page links here.")];
+// pathLine writes a page path the way the page header shows it: Parent / Page.
+export function pathLine(path) {
+  return path.replaceAll("/", " / ");
+}
+
+// linkRow fills a row of page links; empty gives the text.
+export function linkRow(box, paths, open, empty) {
+  if (paths.length === 0) {
+    box.replaceChildren(el("span", "muted", empty));
+    return;
   }
-  return refs.map((r) => {
-    const li = el("li");
-    const button = el("button", "notelink", r.path);
+  const name = (p) => p.slice(p.lastIndexOf("/") + 1);
+  const names = paths.map(name);
+  box.replaceChildren(...paths.map((p, i) => {
+    // the name alone, the whole path when two links would read the same
+    const button = el("button", "notelink", names.indexOf(names[i]) === names.lastIndexOf(names[i]) ? names[i] : pathLine(p));
     button.type = "button";
-    button.addEventListener("click", () => open(r.path));
-    li.append(button);
-    return li;
-  });
+    button.title = p;
+    button.addEventListener("click", () => open(p));
+    return button;
+  }));
 }
 
 export function versionNodes(versions, actions) {
