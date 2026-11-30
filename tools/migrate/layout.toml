@@ -96,7 +96,7 @@ to = 'engine/testing/'
 [[dir]]
 ambiguous = true
 from = 'engine/vision/'
-to = 'engine/media/image/image/'
+to = 'engine/media/image/'
 
 [[dir]]
 from = 'engine/tools/'
@@ -306,7 +306,7 @@ to = 'engine/models/ref/\1.\2'
 # vision (branch): decode and preprocessing are model-neutral, the tower belongs to the model that ships it (D12)
 [[rule]]
 from = 'engine/vision/(image_decode|preprocess|sha256)\.(h|cpp)'
-to = 'engine/media/image/image/\1.\2'
+to = 'engine/media/image/\1.\2'
 
 [[rule]]
 from = 'engine/vision/encoder_hip(\w*)\.(h|hip)'
@@ -573,7 +573,7 @@ to = 'engine/core/spec/tests/\1'
 # branches: vision (D12), Kolibri
 [[rule]]
 from = 'engine/tests/(test_vision_(?:decode|preprocess)\.cpp)'
-to = 'engine/media/image/image/tests/\1'
+to = 'engine/media/image/tests/\1'
 
 [[rule]]
 from = 'engine/tests/(test_vision_(?:encoder|mmproj|tokens)\.cpp)'
