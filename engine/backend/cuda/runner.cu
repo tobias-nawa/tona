@@ -12,6 +12,7 @@
 #include "backend/cuda/kernels/matvec.h"
 #include "backend/cuda/kernels/moe_ops.h"
 #include "backend/cuda/kernels/ops.h"
+#include "backend/cuda/offload_split.h"
 #include "backend/cuda/runner.h"
 #include "backend/cuda/runner_ops.h"
 #include "backend/env.h"
@@ -386,21 +387,12 @@ void Runner::run_pass_offload(int slot_idx, int nb) {
         // Overlap shared-expert graph on GPU with host ev_route sync + LRU lookup + worklist H2D.
         exec_layer_sh(l, nb);
         offload_->plan_layer(l, nb, work_plan_, st);
-        const int n_new = work_plan_.n_gpu_work - work_plan_.n_hit_work;
-        // hits first: they run while the promoted experts are copied (TONA_CUDA_SPLIT_HITS=0: the old order, every
-        // kernel after the copies)
-        const bool split = split_hits_ && n_new > 0;
-        if (n_new > 0 && !split) offload_->wait_promoted(l, st);
-        if (work_plan_.n_cpu_exps == 0 && use_graphs_ && !split) {
-            exec_layer_hit(l, nb);
-        } else {
-            if (split) {
-                encode_moe_offload_gpu(l, nb, work_plan_.n_hit_work);
-                offload_->wait_promoted(l, st);
-                encode_moe_offload_gpu(l, nb, n_new, work_plan_.n_hit_work);
-            } else {
-                encode_moe_offload_gpu(l, nb, work_plan_.n_gpu_work);
-            }
+        // hits first: they run while the promoted experts are copied (TONA_CUDA_SPLIT_HITS=0: the old order)
+        const bool done = run_gpu_experts(
+            work_plan_, split_hits_, use_graphs_,
+            [&](int count, int first) { encode_moe_offload_gpu(l, nb, count, first); },
+            [&] { offload_->wait_promoted(l, st); }, [&] { exec_layer_hit(l, nb); });
+        if (!done) {
             offload_->run_cpu_misses(l, nb, work_plan_);
             offload_->finish_layer(l, nb, work_plan_, st);
             launch_moe_combine(l, nb, work_plan_.n_cpu_exps > 0);

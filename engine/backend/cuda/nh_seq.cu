@@ -6,6 +6,7 @@
 #include "backend/cuda/kernels/attn.h"
 #include "backend/cuda/miss_promote.h"
 #include "backend/cuda/nh_seq.h"
+#include "backend/cuda/offload_split.h"
 #include "backend/env.h"
 
 namespace tona::cuda {
@@ -307,10 +308,7 @@ void NhOffloadEngine::plan_layer(int moe_idx, int nb, LayerWorkPlan& plan, cudaS
             }
         }
     }
-    plan.n_hit_work = plan.n_gpu_work;
-    // The hits only need the fills of earlier passes: enqueued before promote_misses records the event anew; the
-    // copies of the promoted experts are waited for by wait_promoted before their kernels
-    cuda_check(cudaStreamWaitEvent(compute_st, ev_fill_done_[moe_idx], 0), "nh wait fill");
+    mark_hit_work(plan, compute_st, ev_fill_done_[moe_idx]);
     const int n_miss = static_cast<int>(plan.cpu_exps.size());
     const int keep = choose_keep(cpu_keep_, share_, n_miss);
     if (keep >= 0 && n_miss > keep) promote_misses(moe_idx, nb, nu, keep, plan);
@@ -324,7 +322,7 @@ void NhOffloadEngine::plan_layer(int moe_idx, int nb, LayerWorkPlan& plan, cudaS
 }
 
 void NhOffloadEngine::wait_promoted(int moe_idx, cudaStream_t compute_st) {
-    cuda_check(cudaStreamWaitEvent(compute_st, ev_fill_done_[moe_idx], 0), "nh wait promoted");
+    wait_fill(compute_st, ev_fill_done_[moe_idx]);
 }
 
 void NhOffloadEngine::calibrate_share() {

@@ -5,6 +5,7 @@
 
 #include "backend/cuda/kernels/attn.h"
 #include "backend/cuda/miss_promote.h"
+#include "backend/cuda/offload_split.h"
 #include "backend/cuda/q4_seq.h"
 #include "backend/env.h"
 #include "backend/snap_layout.h"
@@ -391,10 +392,7 @@ void Q4OffloadEngine::plan_layer(uint32_t l, int nb, LayerWorkPlan& plan, cudaSt
             }
         }
     }
-    plan.n_hit_work = plan.n_gpu_work;
-    // The hits only need the fills of earlier passes: this wait is enqueued before promote_misses records the event
-    // anew, so the promoted experts' copies are waited for by wait_promoted before their kernels
-    cuda_check(cudaStreamWaitEvent(compute_st, ev_fill_done_[l], 0), "q4 wait fill");
+    mark_hit_work(plan, compute_st, ev_fill_done_[l]);
     const int n_miss = static_cast<int>(plan.cpu_exps.size());
     const int keep = choose_keep(cpu_keep_, share_, n_miss);
     if (keep >= 0 && n_miss > keep) promote_misses(l, nb, nu, keep, plan);
@@ -407,9 +405,7 @@ void Q4OffloadEngine::plan_layer(uint32_t l, int nb, LayerWorkPlan& plan, cudaSt
                "q4 h2d work");
 }
 
-void Q4OffloadEngine::wait_promoted(uint32_t l, cudaStream_t compute_st) {
-    cuda_check(cudaStreamWaitEvent(compute_st, ev_fill_done_[l], 0), "q4 wait promoted");
-}
+void Q4OffloadEngine::wait_promoted(uint32_t l, cudaStream_t compute_st) { wait_fill(compute_st, ev_fill_done_[l]); }
 
 void Q4OffloadEngine::run_cpu_misses(uint32_t l, int nb, const LayerWorkPlan& plan) {
     if (plan.n_cpu_exps == 0) return;

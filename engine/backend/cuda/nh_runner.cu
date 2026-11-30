@@ -9,6 +9,7 @@
 #include "backend/cuda/kernels/nh_router_fused.h"
 #include "backend/cuda/kernels/ops.h"
 #include "backend/cuda/nh_runner.h"
+#include "backend/cuda/offload_split.h"
 
 namespace tona::cuda {
 
@@ -412,21 +413,12 @@ void NhRunner::run_pass_offload(int slot_idx, int nb) {
             mi, {sc_.exp_ids.as<int>(), sc_.exp_w.as<float>(), sc_.xl_xq.as<int8_t>(), sc_.xl_xmeta.raw()}, nb, st);
         exec_moe_sh(mi, l, nb);
         offload_->plan_layer(mi, nb, work_plan_, st);
-        const int n_new = work_plan_.n_gpu_work - work_plan_.n_hit_work;
-        // hits first: they run while the promoted experts are copied (TONA_CUDA_SPLIT_HITS=0: the old order, every
-        // kernel after the copies)
-        const bool split = split_hits_ && n_new > 0;
-        if (n_new > 0 && !split) offload_->wait_promoted(mi, st);
-        if (work_plan_.n_cpu_exps == 0 && use_graphs_ && !split) {
-            exec_moe_hit(mi, l, nb);
-        } else {
-            if (split) {
-                encode_moe_offload_gpu(l, nb, work_plan_.n_hit_work);
-                offload_->wait_promoted(mi, st);
-                encode_moe_offload_gpu(l, nb, n_new, work_plan_.n_hit_work);
-            } else {
-                encode_moe_offload_gpu(l, nb, work_plan_.n_gpu_work);
-            }
+        // hits first: they run while the promoted experts are copied (TONA_CUDA_SPLIT_HITS=0: the old order)
+        const bool done = run_gpu_experts(
+            work_plan_, split_hits_, use_graphs_,
+            [&](int count, int first) { encode_moe_offload_gpu(l, nb, count, first); },
+            [&] { offload_->wait_promoted(mi, st); }, [&] { exec_moe_hit(mi, l, nb); });
+        if (!done) {
             offload_->run_cpu_misses(mi, nb, work_plan_);
             offload_->finish_layer(mi, nb, work_plan_, st);
             launch_moe_finish(l, nb, true, work_plan_.n_cpu_exps > 0);
