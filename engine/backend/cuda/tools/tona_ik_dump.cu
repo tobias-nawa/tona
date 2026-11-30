@@ -3,7 +3,8 @@
 // tools/trace_compare.py compare it with the CPU oracle or llama.cpp. Usage:
 // tona-ik-dump MODEL.gguf IDS.txt OUT.bin [--last K] [--ctx N] [--trace OUT.bin --trace-pos P[,P...]]
 // [--check-schedule] [--time N]
-//   --time N: no dump; times the prompt (one token per step, there is no batched prefill) and N greedy decode steps.
+//   --time N: no dump; times the prompt (one token per step, or wide chunks of W tokens with --prefill W) and N greedy
+//   decode steps.
 //   --check-schedule: also runs one oracle step and compares the visits it ran with Inkling2Hparams::schedule().
 #include <algorithm>
 #include <chrono>
@@ -32,14 +33,20 @@ struct Options {
     std::set<size_t> trace_pos;
     int time_n = 0, width = 0, prefill = 0;
     int nll_tail = 0, offset = 0;
-    bool nll_ab = false;
+    bool nll_ab = false, wide_hash = false;
     bool check_schedule = false, oracle = false;
 };
 
-bool parse_option(Options& o, const std::string& a, char* value) {
+bool parse_flag(Options& o, const std::string& a) {
     if (a == "--check-schedule") return o.check_schedule = true;
     if (a == "--oracle") return o.oracle = true;
     if (a == "--nll-ab") return o.nll_ab = true;
+    if (a == "--wide-hash") return o.wide_hash = true;
+    return false;
+}
+
+bool parse_option(Options& o, const std::string& a, char* value) {
+    if (parse_flag(o, a)) return true;
     if (!value) return false;
     if (a == "--time")
         o.time_n = std::atoi(value);
@@ -70,7 +77,7 @@ Options parse(int argc, char** argv) {
     Options o{argv[1], argv[2], argv[3], {}};
     for (int i = 4; i < argc; i++) {
         const std::string a = argv[i];
-        const bool flag = a == "--check-schedule" || a == "--oracle" || a == "--nll-ab";
+        const bool flag = a == "--check-schedule" || a == "--oracle" || a == "--nll-ab" || a == "--wide-hash";
         if (!parse_option(o, a, flag || i + 1 >= argc ? nullptr : argv[i + 1]))
             throw std::invalid_argument("unknown option: " + a);
         if (!flag) i++;
@@ -115,7 +122,7 @@ int check_schedule(const tona::Inkling2LoopModel& model, int32_t token) {
 }
 
 // Rates of the sequential prompt pass and of N greedy decode steps; every step ends with the logits on the host
-int time_run(tona::cuda::IkForward& fw, const std::vector<int32_t>& ids, int n_decode) {
+int time_run(tona::cuda::IkForward& fw, const std::vector<int32_t>& ids, int n_decode, int chunk) {
     using Clock = std::chrono::steady_clock;
     const auto sec = [](Clock::time_point a, Clock::time_point b) {
         return std::chrono::duration<double>(b - a).count();
@@ -123,7 +130,10 @@ int time_run(tona::cuda::IkForward& fw, const std::vector<int32_t>& ids, int n_d
     std::vector<float> lg;
     fw.warm();  // uploads the weights and sizes the buffers
     const auto t0 = Clock::now();
-    for (const int32_t id : ids) lg = fw.step(id);
+    size_t done = 0;
+    for (; chunk > 0 && done + (size_t)chunk < ids.size(); done += (size_t)chunk)  // --prefill W: wide chunks
+        fw.forward(ids.data() + done, chunk, 0, nullptr);
+    for (; done < ids.size(); done++) lg = fw.step(ids[done]);
     const auto t1 = Clock::now();
     for (int i = 0; i < n_decode; i++) {
         const auto top = std::max_element(lg.begin(), lg.end());
@@ -190,6 +200,23 @@ int nll_ab(tona::cuda::IkForward& fw, const std::vector<int32_t>& ids, size_t vo
         n, std::accumulate(nll[0].begin(), nll[0].end(), 0.0) / (double)n,
         std::accumulate(nll[1].begin(), nll[1].end(), 0.0) / (double)n, mean, mean - half, mean + half,
         abs_sum / (double)n, 100.0 * (double)same / (double)n);
+    return 0;
+}
+
+// FNV-1a over the bytes of the logits the wide path returns for the last `tail` tokens of every chunk of `wide` tokens:
+// two builds that print the same hash computed the same bits
+int wide_hash(tona::cuda::IkForward& fw, const std::vector<int32_t>& ids, size_t vocab, size_t wide, size_t tail) {
+    fw.warm();
+    fw.reset();
+    std::vector<float> lg(std::min(wide, tail ? tail : wide) * vocab);
+    uint64_t h = 1469598103934665603ULL;
+    for (size_t i = 0; i < ids.size(); i += wide) {
+        const size_t c = std::min(wide, ids.size() - i), nl = tail ? std::min(c, tail) : c;
+        fw.forward(ids.data() + i, (int)c, (int)nl, lg.data());
+        const auto* b = reinterpret_cast<const unsigned char*>(lg.data());
+        for (size_t k = 0; k < nl * vocab * sizeof(float); k++) h = (h ^ b[k]) * 1099511628211ULL;
+    }
+    std::printf("wide logits: %zu tokens, fnv64 %016llx\n", ids.size(), (unsigned long long)h);
     return 0;
 }
 
@@ -267,9 +294,12 @@ int run_forward_mode(const Options& o, tona::cuda::IkForward& fw, const tona::In
     if (o.nll_ab)
         return nll_ab(fw, ids, (size_t)model.hp().vocab, (size_t)model.hp().vocab_real,
                       o.width > 0 ? (size_t)o.width : 128, (size_t)o.nll_tail);
+    if (o.wide_hash)
+        return wide_hash(fw, ids, (size_t)model.hp().vocab, o.width > 0 ? (size_t)o.width : 128, (size_t)o.nll_tail);
+    if (o.prefill > 0 && o.time_n > 0) return time_run(fw, ids, o.time_n, o.prefill);
     if (o.prefill > 0) return prefill_run(fw, ids, o.prefill);
     if (o.width > 0) return width_run(fw, ids, o.width);
-    if (o.time_n > 0) return time_run(fw, ids, o.time_n);
+    if (o.time_n > 0) return time_run(fw, ids, o.time_n, 0);
     return -1;
 }
 

@@ -532,3 +532,47 @@ holds 100 KiB). Rule 3: the pooled numbers of the rule-3 run are those of the ru
 -0.0056, -0.0049, -0.0001, +0.0041; shell -0.0001, -0.0017, -0.0060, +0.0010 mean d per offset), so the kernel gives
 the same results as before (same operations per score, only other scheduling) and the earlier verdict (upper ends
 +0.0010 and +0.0008 nats, limit 0.01) stands. Kept.
+
+Bit-exactness check of the attention change (`tona-ik-dump --wide-hash --width 2048 --nll-tail 512`, FNV-1a over the
+bytes of the logits of the last 512 tokens of every 2,048-token chunk, `TONA_DETERMINISTIC=1`; A = 5177fdb7 and B =
+cb805e19, both with the hash option of the tool added; binary SHA-256 A be0498a0..., B 6ce1c732...; A ran on GPU 0, B on GPU 1):
+
+| Prompt | A | B |
+|---|---|---|
+| 4,096 tokens | 4de89b6fac29acf1 | 4de89b6fac29acf1 |
+| 32,768 tokens | 398316899b841726 | 398316899b841726 |
+
+Identical bytes: the new attention kernel is bit-exact against the previous one (it performs the same operations per
+score and key tile; only the scheduling and the loads changed), so the rule-3 numbers of the earlier run apply
+unchanged. A second run of A at 4,096 tokens gives the same hash (deterministic).
+
+## Decode against llama.cpp at depth
+
+Plan (written before the run). Scope: decode rate after a prompt of 512, 4,096 and 32,768 tokens on one GPU of the RTX 5060 Ti
+VM: `tona-ik-dump --time 128 --prefill 2048` (wide-chunk prompt, then 128 greedy steps; 3 runs per depth) and
+`llama-bench -p 0 -n 128 -d 512,4096,32768 -r 3 -ngl 99` (b12828), run one after the other on the same GPU; about 15 min.
+Expectation: ours 77 tok/s at short depth (earlier measurement), falling to about 60 at 32K; llama.cpp about 80 to 90
+at short depth (decode is bandwidth-bound for both), so a ratio of 0.85 to 1.0. Active tooling: none.
+
+Result (quiet check ok before 23:06 and after 23:12; ours 3 runs per depth, spread under 0.1 tok/s; llama.cpp mean of 3
+rounds with its deviation). Decode rate in tok/s:
+
+| Depth | Ours | llama.cpp | Ours / llama.cpp | Expectation (ratio) |
+|---|---|---|---|---|
+| 512 | 73.4 | 75.6 (+-1.0) | 0.97 | 0.85 to 1.0 |
+| 4,096 | 70.1 | 72.3 (+-0.6) | 0.97 | 0.85 to 1.0 |
+| 32,768 | 56.8 | 61.9 (+-0.5) | 0.92 | 0.85 to 1.0 |
+
+Inside the expectation. The gap widens with depth (0.97 to 0.92), which points at the decode attention (the SIMT
+split-K kernel of the narrow path), not at the weights; 3 query heads per KV head in that kernel is the first candidate.
+
+## Prefill of a 512-token prompt: profile
+
+One 512-token chunk (graph off, `TONA_IK_PROF=1`, 353 ms): experts 211 ms (60.0 %), qkv matvec 50 (14.1 %), controllers
+26 (7.4 %), o-proj 14 (3.8 %), residual and mix 12 (3.5 %), clips 11 (3.2 %), router 8 (2.2 %), FFN conv 5, attention 6
+(1.7 %). Per kernel kind (`TONA_IK_PROF=2`): GEMMs 283 ms (77.7 %), controller 35, depth mix 9.5, short conv 9.
+The expert GEMM is the gap: its ablation (above) puts about 80 % of its time into the weight decode, which a 512-token
+chunk cannot amortize (about 32 tokens per expert, one or two row tiles, each decoding the whole weight). llama.cpp
+avoids the decode with integer tensor-core products on the quantized weights (mmq). The remaining lever with room is
+the same: an int8 `mma.m16n8k32` expert and dense path on activations quantized per 32 values (as the narrow path
+already does), which is a lossy change (rule 3) and a rewrite of the GEMM per quantization type.
