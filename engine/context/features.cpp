@@ -47,29 +47,35 @@ void scan_message(const Message& m, std::deque<const ToolCall*>& pending, double
     for (const auto& c : m.calls) pending.push_back(&c);
 }
 
-void scan_text(const Message& m, bool& instruction, bool& decision, bool& reversal_seen, bool& done_seen) {
+void scan_text(const Message& m, bool& instruction, bool& decision, bool& done_seen) {
     const std::string t = lower(m.content);
     if (m.role == "user")
         instruction = instruction || contains_any(t, {"never ", "always ", "must ", "do not", "don't", "make sure",
                                                       "remember", "keep every"});
     if (m.role == "assistant") {
         decision = decision || contains_any(t, {"decision", "decided", "instead of", "chose", "will use", "reversal"});
-        reversal_seen =
-            reversal_seen || contains_any(t, {"reversal", "not from", "any more", "instead of", "corrected"});
         done_seen = done_seen || contains_any(t, {"done", "fixed", "resolved", "completed"});
     }
+}
+
+// A statement that replaces an earlier value: only the anchors it names count (the rest of its section is not stale)
+bool reversal_statement(const Message& m) {
+    return m.role == "assistant" &&
+           contains_any(lower(m.content), {"reversal", "not from", "any more", "instead of", "corrected"});
 }
 
 }  // namespace
 
 void HistoryIndex::scan_section(const std::vector<Message>& msgs, const Section& sec, PerSection& p) {
     std::deque<const ToolCall*> pending;
-    bool reversal = false, done = false, open_phrase = false;
+    bool done = false, open_phrase = false;
     std::string text;
     for (size_t i = sec.first; i < sec.last && i < msgs.size(); i++) {
         const Message& m = msgs[i];
         scan_message(m, pending, p.refetchable, p.total, p.error, p.passes);
-        scan_text(m, p.instruction, p.decision, reversal, done);
+        scan_text(m, p.instruction, p.decision, done);
+        if (reversal_statement(m))
+            for (auto& a : anchors(m.content, 40)) p.reversal_anchors.insert(std::move(a));
         open_phrase = open_phrase || (m.role == "assistant" &&
                                       contains_any(lower(m.content), {"open item", "todo", "come back", "still need"}));
         text += m.content + "\n";
@@ -80,7 +86,6 @@ void HistoryIndex::scan_section(const std::vector<Message>& msgs, const Section&
         }
     }
     p.anchors = anchors(clip_middle(text, 30000, 10000), 40);
-    if (reversal) p.reversal_anchors.insert(p.anchors.begin(), p.anchors.end());
     if (done) p.done_anchors.insert(p.anchors.begin(), p.anchors.end());
     if (open_phrase) p.open_anchors = p.anchors;
     p.fixed = p.error && p.passes;
@@ -97,6 +102,11 @@ HistoryIndex::HistoryIndex(const std::vector<Message>& msgs, const std::vector<S
 // A file this section read or edited is edited again later, or a later section reverses something it names
 double HistoryIndex::stale_of(size_t s) const {
     const PerSection& p = per_[s];
+    // A later statement that names an anchor of this section replaces what it says: the precise signal first
+    for (size_t t = s + 1; t < per_.size(); t++)
+        for (const auto& a : p.anchors)
+            if (per_[t].reversal_anchors.contains(a)) return 1;
+    // Files this section read or edited that a later section edits again: a weaker one
     const size_t files = p.read_paths.size() + p.edited_paths.size();
     size_t overwritten = 0;
     for (const auto* v : {&p.read_paths, &p.edited_paths})
@@ -104,11 +114,7 @@ double HistoryIndex::stale_of(size_t s) const {
             const auto it = last_edit_.find(path);
             overwritten += it != last_edit_.end() && it->second > s;
         }
-    if (files && overwritten) return (double)overwritten / (double)files;
-    for (size_t t = s + 1; t < per_.size(); t++)
-        for (const auto& a : p.anchors)
-            if (per_[t].reversal_anchors.contains(a)) return 1;
-    return 0;
+    return files ? (double)overwritten / (double)files : 0;
 }
 
 // An error no later section clears with a pass, or an open item that no later section reports done

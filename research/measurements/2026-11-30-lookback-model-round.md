@@ -163,3 +163,31 @@ is nearly the trending feature itself, so the number says the proxy is consisten
 4. Open: one improved variant for the stale rate (an older section that overlaps a newer chosen one is dropped, not only
    penalised), measured with the same ablation. Only if it fails, the ranker is dropped with a drop record, not before.
 5. Stall with and without prewarm and the A/A foreground check are still to run on the quiet machine.
+
+## Drop record: supersede selection (term overlap)
+
+What it did: a newly chosen section replaces every older chosen or candidate section whose summary term overlap
+(Jaccard) with it reaches a threshold, so the newer value of a fact would win over the old one. Switch
+`TONA_LOOKBACK_SUPERSEDE`, replay flag `--supersede`; both removed with this record.
+
+Measured on the synthetic seeds 1 to 3 (paired per-seed differences against the same engine at hand weights, standard
+error in brackets, model summaries from the cache):
+
+| Threshold | keep | stale | superseded | tokens after |
+|---|---|---|---|---|
+| 0.3 | -0.095 (0.054) | +0.088 (0.071) | -0.077 (0.069) | 13.6K |
+| 0.5 | +0.015 (0.016) | +0.013 (0.013) | -0.007 (0.007) | 16.1K |
+| 0.7 | 0 | 0 | 0 | 16.3K (never triggers) |
+| 0.9 | 0 | 0 | 0 | 16.3K (never triggers) |
+| 0.5, age weight 0 | +0.071 (0.032) | +0.101 (0.070) | -0.032 (0.050) | 16.3K |
+
+Cause (measured on the feature dump of seed 1, all six superseded facts): the term overlap of the section that holds the
+old value with the section that holds the new one is below 0.7, and at 0.3 to 0.5 the rule removes unrelated sections
+that share common words. The real defect sits one step earlier: the staleness feature gives the old section 0.6 to 0.83
+and the new section (the reversal statement itself) 0.83, so the ranking cannot tell old from new, and in three of the
+six facts the old section is chosen while the new one is not.
+
+Improved variant tried (one): the staleness feature itself, with the reversal signal first and its anchors taken from the
+statement that names them. Results follow below. Searched for a cheaper route on 2026-11-30 (topics: supersession and
+staleness in agent memory, temporal validity of retrieved context; window: this session, local notes in
+research/papers.md): nothing that works at section level without a model call per pair.

@@ -170,20 +170,29 @@ std::vector<std::string> term_set(const std::string& text) {
     return t;
 }
 
-// A chosen section replaces the older ones that say nearly the same: the newer value of a fact wins over the old one.
-// Removes them from the candidates left and from the chosen set; returns the tokens given back.
-size_t retire_older(size_t newer, double threshold, const std::vector<Candidate>& cands,
-                    const std::vector<std::vector<std::string>>& sets, std::vector<size_t>& left,
-                    std::vector<size_t>& chosen) {
-    size_t given_back = 0;
-    const auto older = [&](size_t c) {
-        return cands[c].section < cands[newer].section && overlap(sets[c], sets[newer]) >= threshold;
-    };
-    std::erase_if(left, older);
-    for (const size_t c : chosen)
-        if (older(c)) given_back += cands[c].tokens;
-    std::erase_if(chosen, older);
-    return given_back;
+struct Pool {
+    const std::vector<Candidate>& cands;
+    const std::vector<std::vector<std::string>>& sets;
+    const std::unordered_map<size_t, double>& score;
+    const RankWeights& w;
+};
+
+size_t pick_best(const std::vector<size_t>& left, const std::vector<size_t>& chosen, size_t room, const Pool& pool) {
+    const auto& [cands, sets, score, w] = pool;
+    size_t best = left.size();
+    double best_value = -1e300;
+    for (size_t k = 0; k < left.size(); k++) {
+        const size_t c = left[k];
+        const double base = score.at(c);
+        if (cands[c].tokens > room || base <= 0) continue;
+        double sim = 0;
+        for (const size_t j : chosen) sim = std::max(sim, overlap(sets[c], sets[j]));
+        const double s = base - w.mmr * sim * base;
+        if (s <= 0) continue;
+        const double value = w.knapsack ? s / (double)std::max<size_t>(cands[c].tokens, 1) : s;
+        if (value > best_value) best = k, best_value = value;
+    }
+    return best;
 }
 
 }  // namespace
@@ -195,29 +204,16 @@ std::vector<size_t> select_by_value(const std::vector<RankedSection>& ranked, co
     std::vector<std::vector<std::string>> sets(cands.size());
     for (size_t i = 0; i < cands.size(); i++) sets[i] = term_set(cands[i].summary);
     std::vector<size_t> left, chosen;
-    for (const auto& r : ranked) left.push_back(by_section[r.section]);
     std::unordered_map<size_t, double> score;
-    for (const auto& r : ranked) score[by_section[r.section]] = r.score;
+    for (const auto& r : ranked) left.push_back(by_section[r.section]), score[by_section[r.section]] = r.score;
     size_t used = 0;
     while (!left.empty()) {
-        size_t best = left.size();
-        double best_value = -1e300;
-        for (size_t k = 0; k < left.size(); k++) {
-            const size_t c = left[k];
-            if (used + cands[c].tokens > budget || score[c] <= 0) continue;
-            double sim = 0;
-            for (const size_t j : chosen) sim = std::max(sim, overlap(sets[c], sets[j]));
-            const double s = score[c] - w.mmr * sim * score[c];
-            if (s <= 0) continue;
-            const double value = w.knapsack ? s / (double)std::max<size_t>(cands[c].tokens, 1) : s;
-            if (value > best_value) best = k, best_value = value;
-        }
+        const size_t best = pick_best(left, chosen, budget - std::min(used, budget), Pool{cands, sets, score, w});
         if (best == left.size()) break;
         const size_t picked = left[best];
         used += cands[picked].tokens;
         chosen.push_back(picked);
         left.erase(left.begin() + (ptrdiff_t)best);
-        if (w.supersede > 0) used -= std::min(used, retire_older(picked, w.supersede, cands, sets, left, chosen));
     }
     return chosen;
 }

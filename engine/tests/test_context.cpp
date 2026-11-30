@@ -306,6 +306,25 @@ void test_features() {
     EXPECT(f2.open == 1 && f1.open == 0 && f0.open == 0);  // the failing test stays open
 }
 
+// A later statement that replaces a value marks the section that held the old one as stale, not its own section
+void test_stale_reversal() {
+    std::vector<Message> h{msg("system", "s")};
+    h.push_back(msg("user", "Use rates_ab12cd.csv for the exchange rates."));
+    h.push_back(msg("assistant", "ok, rates_ab12cd.csv it is"));
+    h.push_back(msg("user", "now something else"));
+    h.push_back(
+        msg("assistant", "Reversal: rates now come from rates_ff00ee.json, not from rates_ab12cd.csv any more."));
+    h.push_back(msg("user", "next task"));
+    std::vector<uint64_t> hs;
+    std::vector<size_t> ts;
+    hashes_of(h, hs, ts);
+    const auto sec = split_sections(h, hs, ts, 1, 1000000);
+    EXPECT(sec.size() == 3);
+    const HistoryIndex idx(h, sec);
+    EXPECT(idx.features(0).stale == 1);  // names the replaced file
+    EXPECT(idx.features(1).stale == 0);  // holds the reversal itself, no file was edited again
+}
+
 // Value per token and redundancy: a small section beats a big one, a copy of a chosen section stays out
 void test_selection() {
     std::vector<Candidate> c(3);
@@ -320,11 +339,6 @@ void test_selection() {
     EXPECT(chosen.size() == 2 && chosen[0] == 1 && chosen[1] == 2);  // the copy (0) is penalized below zero value
     w.mmr = 0;
     EXPECT(select_by_value(ranked, c, 1000, w).size() == 3);
-    // The newer section replaces the older one that says the same, even when the older was chosen first
-    w.supersede = 0.9;
-    chosen = select_by_value(ranked, c, 1000, w);
-    EXPECT(chosen.size() == 2 && std::find(chosen.begin(), chosen.end(), size_t{0}) == chosen.end());
-    w.supersede = 0;
     w.knapsack = false;
     chosen = select_by_value(ranked, c, 500, w);
     EXPECT(chosen[0] == 0);
@@ -365,6 +379,7 @@ int main() {
         test_recall_returns();
         test_archive_recall();
         test_features();
+        test_stale_reversal();
         test_selection();
         test_edges();
     });
