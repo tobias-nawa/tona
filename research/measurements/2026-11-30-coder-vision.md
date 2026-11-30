@@ -23,6 +23,35 @@ Written before the first run. Stages of 10 to 30 minutes; each is read before th
   5. Speed (text decode and prefill at 2K and 64K, `scripts/ab.py`): only after the coordinator's go.
 - Active tooling: none (no `TONA_DIAG`, no profiler); the tower is streamed from host memory (default).
 
+### Stages 3 to 7: what `tools/select_checks.py` asks for (C7: R3, R4, R5, R7), planned before they run
+
+A = `origin/main` (`31226c28`, build in its own worktree), B = `feat/coder-vision`. The Coder kernels are not ISA-identical
+(the QSA prep op reads the M-RoPE delta of the pass), so speed is measured, not argued.
+
+| Stage | What | Queue kind | Size arithmetic | Expectation (source) |
+|---|---|---|---|---|
+| R3 | `scripts/gpu-status.sh --own --keep-going` (gpu, cpu plan, prefill, prefill dflash, server; 346 s) | gpu | one run | all identical to `work/golden/` (text path: no axes, delta 0, the old kernels) |
+| R4 | `ab.py --workload mid,long`, `TONA_DETERMINISTIC=1` both arms, 2 rounds AB/BA | gpu | per start: load 20 s, 30K prefill about 10 s, 130K prefill about 50 s, 400 decode tokens; 2 arms x 3 min + warm-up: about 20 min | output SHAs equal in all rounds and equal to `bench/sha.toml` (same text path, same arithmetic) |
+| R5 | `ab.py --workload server --targets 2000:400,64000:200`, ctx 262144, default MTP drafter; then `--workload set` | exclusive | server: per start load 20 to 60 s, 2K prefill under 1 s, 400 decode at about 60 tok/s 7 s, 64K prefill about 25 s, 200 decode 4 s: about 1.5 min per start, 2 arms, 2 to 6 rounds: 10 to 25 min; set: 14 requests about 6 min per start, 2 to 4 rounds: 25 min | decode and prefill of B against A within -0.5 .. +0.5 % (source: one 8-byte read per prep op, `2026-11-30-vision-mrope-compile-time.md`: -0.17 % median on Ornith) |
+| R7 | `bench/needle --hard` at 128K, 1 text per arm (about 5 min per arm); `ab.py --workload huge` at 512K only, 1 per arm (prefill of 512K at the falling long-context rate, 30 to 60 min per arm; 1M is not run: hours per round, and the text path of B at 1M is the same code as at 512K) | exclusive | as given | hit rate equal within the pairwise spread of the needle set; decode and prefill within the R5 band |
+
+Active tooling: none (`TONA_DIAG` off, no profiler); `TONA_DETERMINISTIC=1` in R3 and R4 only. `tools/quiet_check.py` before and after every
+exclusive run; a warning is reported with the available resources, not fixed by closing programs unasked.
+Rule: a text-path decode or prefill drop outside the spread is a blocker, reported with its cause.
+
 ## Results
 
-Not run yet.
+### Stage 1 and 2 (no speed claim)
+
+- `gpu_qsa_mrope` (new indexer case: identity triples, delta against cache index, one axis against the mixed run): ok.
+- Server (Coder IQ1_M, tower streamed from host memory, ctx 32768, `TONA_DETERMINISTIC=1`): `chart-bar-months` answered "Sep" and the title
+  "Monthly revenue (k EUR)"; 504 prompt tokens, 0.7 s prefill (one request, no speed claim).
+- First server run crashed at the first image (segmentation fault in `deq_iq4_xs`): the MTP prefill looked up the embedding table with a virtual id.
+  Fixed (`Mega::embed_row` for virtual ids in the MTP input), which also gives the MTP KV the same RoPE positions as the trunk.
+
+### Stage 4: image quality, 20 images of `bench/vision/`
+
+20 of 20 correct (`2026-11-30-coder-vision-tona.jsonl`), 227 to 478 image tokens per image, greedy, 48 tokens, one round. Expectation was
+17 to 20 of 20: inside. llama.cpp with the same tower and quant: 20 of 20 (`2026-11-29-vision-yardstick-llamacpp.md`). Not a speed claim.
+
+R3 to R7: pending.
