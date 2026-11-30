@@ -95,9 +95,19 @@ def needle_verdict(fact, text):
     return "stale" if all(n in text for n in fact["old"]) else "missing"
 
 
-def statement_of(msgs, idx):
+def statement_of(msgs, idx, needles=()):
+    """The source message of a fact; when it holds more than the fact (a first message with all the rules), only the
+    stretch around the needle, so that the judge is asked about one thing."""
     m = msgs[idx]
-    return (m["content"] + (" " + json.dumps(m["calls"]) if m["calls"] else "")).strip()[:700]
+    text = (m["content"] + (" " + json.dumps(m["calls"]) if m["calls"] else "")).strip()
+    hit = next((text.find(n) for n in needles if n in text), -1)
+    if len(text) > 500 and hit >= 0:
+        start = max(
+            0, text.rfind(". ", 0, hit) + 2, text.rfind(")", 0, hit) - 80 if text.rfind(". ", 0, hit) < 0 else 0
+        )
+        end = text.find(". ", hit)
+        return text[start : (end + 1 if end > 0 else hit + 300)][:500].strip()
+    return text[:700]
 
 
 def cases_of(session, msgs, labels, texts, rng):
@@ -107,9 +117,10 @@ def cases_of(session, msgs, labels, texts, rng):
             continue
         if f["class"] == "superseded" and "new" not in f:
             continue
-        truth = {"fact": statement_of(msgs, f["msg"] if f["class"] == "keep" else f["msg_old"])}
+        needles = f["needles"] if f["class"] == "keep" else f["old"]
+        truth = {"fact": statement_of(msgs, f["msg"] if f["class"] == "keep" else f["msg_old"], needles)}
         if f["class"] == "superseded":
-            truth["replacement"] = statement_of(msgs, f["msg_new"])
+            truth["replacement"] = statement_of(msgs, f["msg_new"], f["new"])
         statement = truth["fact"] + " " + truth.get("replacement", "")
         arms = list(texts)
         rng.shuffle(arms)
