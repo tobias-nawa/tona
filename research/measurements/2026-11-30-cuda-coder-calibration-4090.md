@@ -37,7 +37,7 @@ is part of the question).
 
 ## Decision
 
-The decode speed does not move (min 188.2 mean of six warm runs against median 191.7; spread larger than the
+The decode speed does not move (min 188.7 mean of six warm runs against median 191.7; spread larger than the
 difference, round 2 min the outlier). The minimum is kept because it is cheap, never worse in the choice
 (it picked CPU at 4 misses in all three starts) and removes the one start where the median promoted. It is not a
 speed lever on this host. Open: why a CPU call has a floor of about 0.2 ms here (26 threads waking, versus 0.02 ms
