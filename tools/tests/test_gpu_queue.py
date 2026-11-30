@@ -211,21 +211,19 @@ def test_a_second_lock_inside_the_repository_is_refused(tmp_path, capsys):
     assert "second GPU lock" in str(e.value)
 
 
-def test_gpu_lock_sh_without_a_variable_asks_the_queue_for_the_lock(tmp_path):
-    # the script copies of gpu-lock.sh and gpu_queue.py live in a worktree-like directory that is not the repository
-    # root; the lock must come from gpu_queue.py --lock-path, never from the directory of the script
-    scripts = tmp_path / "wt" / "scripts"
-    scripts.mkdir(parents=True)
+def test_gpu_lock_sh_in_a_worktree_takes_the_lock_of_the_main_checkout(tmp_path):
+    main, wt = _repo_with_worktree(tmp_path)
+    scripts = wt / "scripts"
+    scripts.mkdir()
     for name in ("gpu-lock.sh", "gpu_queue.py", "desktop_guard.py"):
         (scripts / name).write_text((ROOT / "scripts" / name).read_text())
-    out = subprocess.run(["bash", "-c", 'source "$1"; echo "$_tona_lock"', "x", str(scripts / "gpu-lock.sh")],
-                         env={"PATH": os.environ["PATH"], "TONA_GPU_LOCK_HELD": "1"}, capture_output=True,
-                         text=True, check=False)  # fmt: skip
-    help_run = subprocess.run([sys.executable, str(scripts / "gpu_queue.py"), "--lock-path"], capture_output=True,
-                              text=True, check=True)  # fmt: skip
-    assert help_run.stdout.strip().endswith("work/gpu.lock")
-    assert out.returncode == 0
-    assert str(scripts.parent / "work" / "gpu.lock") not in out.stdout  # not <checkout of the script>/work/gpu.lock
+    job = scripts / "job.sh"
+    job.write_text('#!/usr/bin/env bash\nsource "$(dirname "$0")/gpu-lock.sh"\necho "lock=$TONA_GPU_LOCK"\n')
+    job.chmod(0o755)
+    env = {"PATH": os.environ["PATH"], "TONA_GPU_FREE_CHECK": "0", "TONA_DESKTOP_GUARD": "off"}
+    done = subprocess.run([str(job)], env=env, capture_output=True, text=True, timeout=30, check=False)
+    # the old script chose <worktree>/work/gpu.lock here
+    assert done.stdout.strip() == f"lock={main / 'work' / 'gpu.lock'}", done.stderr
 
 
 # --- the GPU must be free of other users when a job starts
