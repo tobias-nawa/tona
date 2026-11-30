@@ -4,7 +4,32 @@
 #include <cmath>
 #include <stdexcept>
 
+#include "backend/env.h"
+
 namespace tona::ref {
+
+namespace {
+
+// TONA_REF_F16KV: the CUDA forward keeps K and V in F16
+void round_kv_f16(std::vector<float>& k, std::vector<float>& v) {
+    static const bool on = env::flag("TONA_REF_F16KV");
+    if (!on) return;
+    for (auto* vec : {&k, &v})
+        for (auto& x : *vec) x = round_f16(x);
+}
+
+// TONA_REF_JITTER=eps: sensitivity probe, relative noise of the size of one float rounding on the embedding row
+void jitter(std::vector<float>& row, int32_t token) {
+    static const double eps = env::number("TONA_REF_JITTER", 0.0);
+    if (eps <= 0.0) return;
+    uint32_t s = 2463534242u ^ (uint32_t)token;
+    for (auto& x : row) {
+        s ^= s << 13, s ^= s >> 17, s ^= s << 5;
+        x *= (float)(1.0 + eps * ((double)s / 4294967296.0 - 0.5));
+    }
+}
+
+}  // namespace
 
 Inkling2Oracle::Inkling2Oracle(const Inkling2LoopModel& m) : m_(m), h_(m.hp()) { reset(); }
 
@@ -118,6 +143,7 @@ std::vector<float> Inkling2Oracle::attention(uint32_t slot, uint32_t ip, const s
     if (emu)
         for (auto* vec : {&q, &k, &v})
             for (auto& x : *vec) x = round_f16(x);  // llama.cpp's flash attention takes Q, and keeps K and V, in F16
+    if (!emu) round_kv_f16(k, v);
     S.k.insert(S.k.end(), k.begin(), k.end());
     S.v.insert(S.v.end(), v.begin(), v.end());
 
@@ -178,6 +204,7 @@ std::vector<float> Inkling2Oracle::step(int32_t token, Trace* trace) {
         throw std::runtime_error("ref::step: token outside the vocabulary");
     trace_ = trace;
     Vec cur = dequant(*m_.tok_embd(), token, h_.d);
+    jitter(cur, token);
     rms_norm(cur.data(), h_.d, h_.rms_eps, weights(*m_.tok_embd_norm()).data());
     tau_ = 1.0f + h_.log_alpha * std::log(std::max(1.0f, (float)(pos_ + 1) / (float)h_.log_floor));
 

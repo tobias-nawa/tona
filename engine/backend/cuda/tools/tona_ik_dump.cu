@@ -2,8 +2,11 @@
 // logits and the named intermediate tensors in the formats of tona-logits-dump, so that tools/logits_compare.py and
 // tools/trace_compare.py compare it with the CPU oracle or llama.cpp. Usage:
 // tona-ik-dump MODEL.gguf IDS.txt OUT.bin [--last K] [--ctx N] [--trace OUT.bin --trace-pos P[,P...]]
-// [--check-schedule]
+// [--check-schedule] [--time N]
+//   --time N: no dump; times the prompt (one token per step, there is no batched prefill) and N greedy decode steps.
 //   --check-schedule: also runs one oracle step and compares the visits it ran with Inkling2Hparams::schedule().
+#include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -25,30 +28,39 @@ struct Options {
     int last = 64;
     int64_t ctx = 0;
     std::set<size_t> trace_pos;
+    int time_n = 0;
     bool check_schedule = false, oracle = false;
 };
+
+bool parse_option(Options& o, const std::string& a, char* value) {
+    if (a == "--check-schedule") return o.check_schedule = true;
+    if (a == "--oracle") return o.oracle = true;
+    if (!value) return false;
+    if (a == "--time")
+        o.time_n = std::atoi(value);
+    else if (a == "--last")
+        o.last = std::atoi(value);
+    else if (a == "--ctx")
+        o.ctx = std::atoll(value);
+    else if (a == "--trace")
+        o.trace = value;
+    else if (a == "--trace-pos")
+        for (char* t = std::strtok(value, ","); t; t = std::strtok(nullptr, ","))
+            o.trace_pos.insert((size_t)std::atoll(t));
+    else
+        return false;
+    return true;
+}
 
 Options parse(int argc, char** argv) {
     if (argc < 4) throw std::invalid_argument("usage: tona-ik-dump MODEL.gguf IDS.txt OUT.bin [options]");
     Options o{argv[1], argv[2], argv[3], {}};
     for (int i = 4; i < argc; i++) {
         const std::string a = argv[i];
-        if (a == "--check-schedule") {
-            o.check_schedule = true;
-        } else if (a == "--oracle") {
-            o.oracle = true;
-        } else if (i + 1 < argc && a == "--last") {
-            o.last = std::atoi(argv[++i]);
-        } else if (i + 1 < argc && a == "--ctx") {
-            o.ctx = std::atoll(argv[++i]);
-        } else if (i + 1 < argc && a == "--trace") {
-            o.trace = argv[++i];
-        } else if (i + 1 < argc && a == "--trace-pos") {
-            for (char* t = std::strtok(argv[++i], ","); t; t = std::strtok(nullptr, ","))
-                o.trace_pos.insert((size_t)std::atoll(t));
-        } else {
+        const bool flag = a == "--check-schedule" || a == "--oracle";
+        if (!parse_option(o, a, flag || i + 1 >= argc ? nullptr : argv[i + 1]))
             throw std::invalid_argument("unknown option: " + a);
-        }
+        if (!flag) i++;
     }
     return o;
 }
@@ -89,18 +101,32 @@ int check_schedule(const tona::Inkling2LoopModel& model, int32_t token) {
     return bad;
 }
 
-int run(const Options& o) {
-    const auto base = tona::load_model(o.model);
-    const auto& model = tona::model_as<tona::Inkling2LoopModel>(*base);
-    const std::vector<int32_t> ids = read_ids(o.ids);
-    if (o.check_schedule && check_schedule(model, ids.empty() ? 1 : ids[0])) return 1;
-    std::unique_ptr<tona::cuda::IkForward> fw;
-    std::unique_ptr<tona::ref::Inkling2Oracle> oracle;
-    if (o.oracle)
-        oracle = std::make_unique<tona::ref::Inkling2Oracle>(model);
-    else
-        fw = std::make_unique<tona::cuda::IkForward>(model, o.ctx > 0 ? o.ctx : (int64_t)ids.size() + 16);
-    const size_t vocab = model.hp().vocab, first = ids.size() > (size_t)o.last ? ids.size() - (size_t)o.last : 0;
+// Rates of the sequential prompt pass and of N greedy decode steps; every step ends with the logits on the host
+int time_run(tona::cuda::IkForward& fw, const std::vector<int32_t>& ids, int n_decode) {
+    using Clock = std::chrono::steady_clock;
+    const auto sec = [](Clock::time_point a, Clock::time_point b) {
+        return std::chrono::duration<double>(b - a).count();
+    };
+    std::vector<float> lg;
+    fw.step(ids[0]);  // the first step uploads the weights
+    fw.reset();
+    const auto t0 = Clock::now();
+    for (const int32_t id : ids) lg = fw.step(id);
+    const auto t1 = Clock::now();
+    for (int i = 0; i < n_decode; i++) {
+        const auto top = std::max_element(lg.begin(), lg.end());
+        lg = fw.step((int32_t)(top - lg.begin()));
+    }
+    const auto t2 = Clock::now();
+    std::printf("prompt %zu tokens: %.2f tok/s; decode %d tokens: %.2f tok/s\n", ids.size(),
+                (double)ids.size() / sec(t0, t1), n_decode, n_decode / sec(t1, t2));
+    return 0;
+}
+
+// Teacher-forced pass over ids; the logits of the last o.last positions and the traces at o.trace_pos go to the files
+void dump(const Options& o, const std::vector<int32_t>& ids, size_t vocab, tona::cuda::IkForward* fw,
+          tona::ref::Inkling2Oracle* oracle) {
+    const size_t first = ids.size() > (size_t)o.last ? ids.size() - (size_t)o.last : 0;
     std::ofstream out(o.out, std::ios::binary), trace_out;
     if (!out) throw std::runtime_error(o.out + ": cannot write");
     if (!o.trace.empty()) trace_out.open(o.trace, std::ios::binary);
@@ -118,6 +144,21 @@ int run(const Options& o) {
         }
         if ((i + 1) % 16 == 0) std::fprintf(stderr, "%zu/%zu\n", i + 1, ids.size());
     }
+}
+
+int run(const Options& o) {
+    const auto base = tona::load_model(o.model);
+    const auto& model = tona::model_as<tona::Inkling2LoopModel>(*base);
+    const std::vector<int32_t> ids = read_ids(o.ids);
+    if (o.check_schedule && check_schedule(model, ids.empty() ? 1 : ids[0])) return 1;
+    std::unique_ptr<tona::cuda::IkForward> fw;
+    std::unique_ptr<tona::ref::Inkling2Oracle> oracle;
+    if (o.oracle)
+        oracle = std::make_unique<tona::ref::Inkling2Oracle>(model);
+    else
+        fw = std::make_unique<tona::cuda::IkForward>(model, o.ctx > 0 ? o.ctx : (int64_t)ids.size() + o.time_n + 16);
+    if (fw && o.time_n > 0) return time_run(*fw, ids, o.time_n);
+    dump(o, ids, model.hp().vocab, fw.get(), oracle.get());
     return 0;
 }
 
