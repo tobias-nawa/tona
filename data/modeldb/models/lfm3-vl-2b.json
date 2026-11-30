@@ -49,7 +49,7 @@
     "verified": true,
     "commercial_use": "limited",
     "redistribution": "yes",
-    "notes": "LFM3-VL-2B card tag license:other (lfm1.0); the license text is the one read in lfm2.5-24b-a2b (identical file in the LFM3-1.7B repo). Commercial use only below 10 million USD annual revenue. The d1 repos carry the same tag; their LICENSE files were not compared. Verdict policy (README, 2026-11-19): this licence term does not lower tona_fit; kept here for an installer label."
+    "notes": "LFM3-VL-2B card tag license:other (lfm1.0); the license text is the one read in lfm2.5-24b-a2b (identical file in the LFM3-1.7B repo). Commercial use only below 10 million USD annual revenue. The d1 repos carry the same tag; their LICENSE files were not compared. Commercial use is limited or conditional; the installer shows the licence name and link."
   },
   "architecture": {
     "kind": "dense tri-hybrid LFM3 language model + 164M vision encoder",

@@ -31,7 +31,7 @@
     "verified": true,
     "commercial_use": "limited",
     "redistribution": "yes",
-    "notes": "LICENSE read: Apache-2.0-style grant (copyright and patent, redistribution with license copy, change notices and attribution) but commercial use is licensed only while the user or legal entity stays below an annual revenue threshold of US$10,000,000; above it commercial use is not licensed; non-profits may use it for non-commercial or research purposes regardless of the threshold; trademarks excluded. Verdict policy (README, 2026-11-19): this licence term does not lower tona_fit; kept here for an installer label."
+    "notes": "LICENSE read: Apache-2.0-style grant (copyright and patent, redistribution with license copy, change notices and attribution) but commercial use is licensed only while the user or legal entity stays below an annual revenue threshold of US$10,000,000; above it commercial use is not licensed; non-profits may use it for non-commercial or research purposes regardless of the threshold; trademarks excluded. Commercial use is limited or conditional; the installer shows the licence name and link."
   },
   "architecture": {
     "kind": "symmetric, fully causal LFM3 encoder and decoder with grouped finite scalar quantization (GFSQ), 12 codebooks (FSQ levels 8,7,6,6), not an LLM",

@@ -56,6 +56,7 @@ def test_the_shipped_offer_passes_every_check_but_the_schema():
         + offer.check_models(root, data, catalog)
         + offer.check_offers(data)
         + offer.check_verdicts(data)
+        + offer.check_licences(root, data)
     )
     assert problems == []
 
@@ -157,3 +158,99 @@ def test_check_stops_at_schema_errors(small):
     (small / "toolchain/models.toml").write_text("")
     problems = offer.check(small)
     assert problems and all(p.startswith("schema ") for p in problems)
+
+
+TEXT_URL = "https://example.org/raw/LICENSE"
+
+
+def licence_card(note=None):
+    lic = {
+        "text": "t",
+        "verified": True,
+        "source": "research/m.md",
+        "name": "MIT",
+        "url": "https://example.org/LICENSE",
+        "text_url": TEXT_URL,
+    }
+    if note:
+        lic["licence_note"] = note
+    return {**card(["rust", "go"]), "license": lic}
+
+
+def with_record(small, **licence):
+    source = {"url": TEXT_URL, "read": "2026-11-29"}
+    record = {"license": {"name": "MIT", "verified": True, "commercial_use": "yes", "text_source": source, **licence}}
+    (small / "data/modeldb/models/rec.json").write_text(json.dumps(record))
+    data = small_offer(models={"coder": licence_card()})
+    return data
+
+
+def test_an_offered_model_with_a_verified_licence_passes(small):
+    assert offer.check_licences(small, with_record(small)) == []
+
+
+@pytest.mark.parametrize("name", ["not stated", "none declared on the HF card", "No license", "unknown"])
+def test_a_model_without_a_stated_licence_is_never_offered(small, name):
+    problems = offer.check_licences(small, with_record(small, name=name))
+    assert any("without a stated licence" in p for p in problems)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Qwen Research License Agreement (release date 2026-09-20)",
+        "Apple Machine Learning Research Model License (apple-amlr)",
+    ],
+)
+def test_a_research_only_licence_is_never_offered(small, name):
+    problems = offer.check_licences(small, with_record(small, name=name))
+    assert any("research or evaluation only" in p for p in problems)
+
+
+def test_cc_by_nc_is_offered_with_its_note(small):
+    data = with_record(small, name="CC-BY-NC-4.0", commercial_use="no")
+    data["models"]["coder"] = licence_card("Non-commercial use only.")
+    assert offer.check_licences(small, data) == []
+
+
+def test_an_unverified_licence_is_never_offered(small):
+    problems = offer.check_licences(small, with_record(small, verified=False))
+    assert any("not verified" in p for p in problems)
+
+
+def test_verified_needs_a_recorded_source_that_the_card_repeats(small):
+    problems = offer.check_licences(small, with_record(small, text_source=None))
+    assert any("names no text_source" in p for p in problems)
+    other = with_record(small, text_source={"url": "https://example.org/other", "read": "2026-11-29"})
+    assert any("text_url must be" in p for p in offer.check_licences(small, other))
+
+
+def test_a_territorial_exclusion_is_never_offered(small):
+    problems = offer.check_licences(small, with_record(small, territorial_exclusion=True))
+    assert any("excludes a territory" in p for p in problems)
+
+
+def test_a_licence_with_conditions_needs_its_note(small):
+    data = with_record(small, commercial_use="limited")
+    assert any("no licence_note" in p for p in offer.check_licences(small, data))
+    data["models"]["coder"] = licence_card("Non-commercial use only.")
+    assert offer.check_licences(small, data) == []
+
+
+def test_a_model_that_is_not_offered_is_not_checked(small):
+    data = with_record(small, name="not stated")
+    data["offers"] = []
+    assert offer.check_licences(small, data) == []
+
+
+def test_an_offered_id_without_a_card_is_left_to_check_models(small):
+    data = with_record(small)
+    data["offers"][0]["recommended"] = "ghost"
+    assert offer.check_licences(small, data) == []
+
+
+def test_check_stops_at_schema_problems(small, monkeypatch):
+    (small / "data/modeldb").mkdir(parents=True, exist_ok=True)
+    (small / "data/modeldb/offer.json").write_text(json.dumps(small_offer()))
+    monkeypatch.setattr(offer, "check_schema", lambda root, data: ["schema: broken"])
+    assert offer.check(small) == ["schema: broken"]
