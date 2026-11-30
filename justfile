@@ -76,7 +76,7 @@ lint: _configure _tidy_venv
 
 # Everything without GPU and model, on any x86-64 CPU: what CI runs (unit tests, mini-model token check, pytest, installer tests, tona-app tests)
 [group('every day')]
-test: _test-cpu _mini-check _test-py _test-installer _test-app
+test: _test-cpu _mini-check _test-py _test-installer _test-app _test-parse
 
 # Tests with GPU and model (ctest incl. the model tests), then the API test against a server of its own on a free port
 [group('every day')]
@@ -125,6 +125,16 @@ ask prompt n="200": build
 [group('app')]
 app:
     scripts/go.sh -C app build -trimpath -buildmode=pie -o {{quote(justfile_directory() / app_bin)}} ./cmd/tona-app
+
+# Build tona-parse (app/parse/, Go with cgo) into work/build/parse with the pinned native PDFium (toolchain/pdfium.toml) next to it
+[group('app')]
+parse:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    eval "$(scripts/pdfium.sh env)"
+    mkdir -p work/build/parse
+    scripts/go.sh -C app/parse build -trimpath -buildmode=pie -o {{quote(justfile_directory() / "work/build/parse/tona-parse")}} ./cmd/tona-parse
+    cp "$(scripts/pdfium.sh)/lib/libpdfium.so" work/build/parse/
 
 # Build and start tona-app on 127.0.0.1:8667 against the engine on 8662 (options: just app-run --help), e.g. just app-run --open
 [group('app')]
@@ -270,6 +280,21 @@ _test-app:
         GOOS=${t%/*} GOARCH=${t#*/} CGO_ENABLED=0 scripts/go.sh -C app build -trimpath -o /dev/null ./cmd/tona-app
     done
     echo "tona-app: tests and cross-compile check ok"
+
+# Go tests of tona-parse (its own module, cgo, native PDFium): vet, tests with the race detector, the sandbox tests against the built program, and the build of the systems without a sandbox
+[private]
+_test-parse:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    eval "$(scripts/pdfium.sh env)"
+    lib=$(scripts/pdfium.sh)/lib
+    export LD_LIBRARY_PATH="$lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    scripts/go.sh -C app/parse vet ./...
+    scripts/go.sh -C app/parse test -race -count=1 ./...
+    for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+        GOOS=${t%/*} GOARCH=${t#*/} CGO_ENABLED=0 scripts/go.sh -C app/parse build -trimpath -o /dev/null ./cmd/tona-parse
+    done
+    echo "tona-parse: tests and cross-compile check ok"
 
 # Agent round through both APIs against a server of its own on a free port (never 8662, never the tona-server unit); stops it at the end
 [private]
