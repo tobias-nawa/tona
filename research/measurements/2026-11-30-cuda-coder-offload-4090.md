@@ -215,3 +215,19 @@ more items than hits and costs about as much as it gains (expert kernels 4.9 ms 
 that lever 4 (W51, 5060 Ti) rewrites, so a merge conflict is likely for a gain of 3 to 5 %. Decision: drop for now; revisit after lever 4 lands, when the kernels take a device count in one place.
 Lever 2, second arm (same run, `TONA_CUDA_CPU_KEEP=0`, so the CPU never runs, SHA `ee8b0efdbb740a89`): spin 191.7 and 191.8 tok/s against passive 190.8 and 190.9 in round 1,
 so spinning itself costs nothing; the -6 % is the choice of the CPU at n = 1. Round 2 (183 for spin) overlapped a build and is not used.
+
+**Lever 2, cause found and reversed (same day).** Temporary timestamps around `run_cpu_misses` (not committed), Coder MTP server, `TONA_CUDA_CPU_KEEP=-1` so every
+miss count occurs, mean call time and tokens per call (nb), one start per policy:
+
+| misses n | passive (ms) | spin `GOMP_SPINCOUNT=100000` (ms) | nb | calibrated (spin, nb = 1) |
+|---|---|---|---|---|
+| 1 | 0.362 | 0.143 | 5.9 | 0.04 |
+| 2 | 0.426 | 0.222 | 5.9 | 0.06 |
+| 4 | 0.592 | 0.425 | 6.5 | 0.11 |
+| 8 | 1.101 | 0.878 | 6.9 | 0.21 |
+
+The calibration times a synthetic token (nb = 1); a pass has about 6 tokens that share the misses, so a CPU call costs 3.6 times the calibrated price at n = 1 and
+0.105 ms per expert instead of 0.024. The reason in the earlier note (cold host pages) was wrong; the cause is the token count. The CPU is nevertheless the better choice:
+Coder MTP server, code task, 3 interleaved rounds, SHA `ee8b0efdbb740a89` in all 18 requests: auto with passive (today) 190.7 to 194.1 tok/s, **spin plus
+`TONA_CUDA_CPU_KEEP=-1` (all misses on the CPU) 210.1 to 218.0 tok/s, +11 %**. Auto with spin (181) was worse than both because its split model prices the CPU at a
+sixth and mixes CPU and promotion. Open: a calibration with the real token count, spin as the offload default (a process-wide runtime_env decision, the reference CPU path shares it).
