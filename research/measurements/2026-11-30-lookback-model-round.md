@@ -31,3 +31,45 @@ summaries are greedy, so an identical request has an identical answer: they are 
 | Active tooling | none beyond `TONA_DETERMINISTIC=1`; the rig prints model calls, model seconds and cache hits |
 
 Test conditions (`tools/hw_report.py`, `tools/quiet_check.py` before and after) are recorded per part.
+
+## Part 1: results (2026-11-30, 05:11 to 05:17)
+
+Test conditions: `tools/hw_report.py` output in `work/round/model1/hw.md` (16 GB RDNA4 GPU, Zen 5 CPU, 60 GB RAM). Quiet
+check before: warning, 1.92 GiB of 15.9 GiB VRAM held by others, CPU 0.3 % busy, load 1.8, no swap. After: 9.4 % CPU
+threads used by others, 14.35 GiB of VRAM held by others (the part's own server had just stopped), swapping 3 pages in
+1 s. A quality run, not a speed run, so the numbers below are read as such.
+
+| Quantity | Estimate | Measured |
+|---|---|---|
+| server load to ready | 60 to 180 s | 11 s |
+| model calls (section summaries) | about 105 | 54 (18, 20, 16): sections close every about 6.5K tokens |
+| seconds per summary | 8 to 14 s | 5.7 s (307 s of model time over 54 calls; 0 cache hits) |
+| summary length | 150 to 300 words | 296 to 1,938 characters, median 1,041 |
+| wall time of the part | about 20 min | 5 min 7 s (105 s, 105 s, 97 s per session) |
+
+Labelled recall of `engine` on corpus C with model summaries (hits over the events of each session, same literal
+needles as the digest round), first look, one run:
+
+| Session | keep | fade | superseded | stale |
+|---|---|---|---|---|
+| s1 | 0.50 (n=8) | 1.0 | 0.0 (n=1) | 0 |
+| s2 | 0.20 (n=15) | 1.0 | 1.0 | 0 |
+| s3 | 0.60 (n=10) | 1.0 | 1.0 | 0 |
+
+Pooled keep 13 of 33 = 0.39 against 0.36 for `digest` (12 of 33) and 0.07 for `harness-capture`: the difference between
+`engine` and `digest` is far inside the spread of three sessions; no claim yet. The ranking, head budget and the summary
+prompt are untuned in this run.
+
+Size block of the rest of the round, recomputed with the measured 5.7 s per summary (estimate was 10 s) and the same
+section density (one per 6.5K tokens; synthetic sessions close one per turn):
+
+| Part | Calls | Time |
+|---|---|---|
+| summaries synthetic seeds 1 to 3 (60 turns each) | 180 | 17 min |
+| summaries corpus B windows 0 and 3 (about 77 each) | 154 | 15 min |
+| harness variant: synthetic 9 compactions, C 7, B 8 (prefill at the measured rates, decode of about 3,000 tokens at about 100 tokens per second) | 24 | 22 min |
+| stall with and without prewarm (2 C sessions x 2 settings, quiet machine) | | 32 min |
+| A/A foreground slowdown (quiet machine) | | 12 min |
+| total | | about 98 min in 7 parts (estimate was 155 min in 10) |
+
+The measured numbers did not more than double the estimate, they halved it: corpus B stays at 2 windows.
