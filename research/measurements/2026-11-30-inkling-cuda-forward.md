@@ -45,3 +45,51 @@ Tona has no batched prefill: the prompt runs one token per step, so its prefill 
 comparable to llama.cpp's batched prefill. Each Tona step ends with the 200,058 logits copied to the host; the rate
 includes it. Decode is 0.38 of llama.cpp. Not yet analysed where the time goes (no profile on the rented containers);
 the forward launches many small kernels per visit without graphs, which is the first suspect, unverified.
+
+## Run 2: rates after the graph and the fused kernels (plan written before the run)
+
+| Item | Value |
+|---|---|
+| Question | Does the CUDA forward reach llama.cpp's decode rate on the 16 GB class? |
+| Scope | 3 rounds interleaved: `llama-bench -p 512 -n 128 -r 1`, then `tona-ik-dump --time 128` on a 512-token prompt (sequential prompt pass, then 128 greedy decode steps), GPU 0, nothing else of the project running |
+| Expectation | Tona decode 70 to 76 tok/s: 77.4 tok/s measured at a 16-token prompt and 64 decode steps (commit cdd42e47), minus 1 to 9 % for the longer attention (4 global layers read all keys, 20 local layers up to 512); sequential prompt pass: the same rate as decode, no batching. llama.cpp: decode 77.3, prefill 1910 (run 1) |
+| Tolerance | Tona decode below 65 or above 80 is a finding; llama.cpp within 1 % of run 1 |
+| Active tooling | none (no `TONA_IK_PROF`, `TONA_IK_SKIP`, `TONA_IK_GRAPH_OFF`; the graph is on) |
+| Method for where the time goes | per-part GPU time with CUDA events (`TONA_IK_PROF=1` or `2`), then ablation in the graph (`TONA_IK_SKIP`: the work of a part is left out, the output is garbage, only the time counts); these runs are for diagnosis, their numbers are in the table below, not in the rates |
+
+### Result of run 2 (commit cdd42e47)
+
+Conditions: `quiet_check.py` ok before and after; load average 1.8 (1 min) at the start, 1.5 at the end; same host and
+GPU 0 as run 1; `llama-bench` b12828.
+
+| Round | llama.cpp prefill (512) | llama.cpp decode | Tona prompt pass (sequential, 512) | Tona decode (128) |
+|---|---|---|---|---|
+| 1 | 1910.7 | 77.29 | 76.72 | 73.65 |
+| 2 | 1905.7 | 77.30 | 76.76 | 73.75 |
+| 3 | 1905.6 | 77.32 | 76.70 | 73.73 |
+
+Tona decode is 0.954 of llama.cpp, inside the expected 70 to 76 tok/s. The prompt pass is one decode step per token (no
+batched prefill yet), so it is 25 times slower than llama.cpp's prefill. Logits against the oracle with F32
+activations: top-1 100 %, mean KL 6.5e-4 on 40 tokens (unchanged by the speed work).
+
+### Where the time went (diagnosis runs, 16-token prompt, 32 to 64 decode steps, not rates)
+
+Start of the work: 29.3 tok/s (34 ms per token). Per-part GPU time with events, then the marginal cost of each part
+with the work left out inside the graph:
+
+| Part | Before | After |
+|---|---|---|
+| Router (one block of double sums, 128 logits in series) | 15.3 ms (45 % of a token) | 0.8 ms (logits over all SMs, float lane sums, warp pick) |
+| Controllers (q, k, v, ffn) | 3.6 ms (single block norm, thread per channel with a stride of 64) | 1.7 ms |
+| Depth mix | 5.9 ms with the copies | 1.3 ms (one block per query, pointer list instead of copies) |
+| RMS norm | 1.5 ms | 0.8 ms (fused into the mix where no controller follows) |
+| Weights streamed by the matvecs (attention side 2.6, experts 3.7, head 0.8) | 7.1 ms | 7.1 ms: close to the 3.34 GB per token at peak bandwidth |
+| Rest (attention kernels, quantize, clips, copies) | | 1.8 ms |
+
+Findings: double-precision units are scarce on this card (the logits of the router and the depth mix ran as one block
+on one SM); the graph alone gave only 3 % because the cost is the dependent chain of small kernels, about 0.6 us per
+removed node. What helped: spreading work over SMs, side streams for K, V and the gate, float lane sums with a double
+combine, fusing neighbours (clip + KV store, merge + gate + quantize, SITU + quantize, conv + residual + MoE combine,
+mix + norm). Fusing the quantize of the mix output was neutral and was dropped. Not done: prefetching the next visit's
+controller weights into L2 during the small-kernel phases (the controllers stream 226 MB per token), and the 5.3 ms
+that remain between the matvecs.
