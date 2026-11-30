@@ -128,7 +128,7 @@ Reading, against the rule of Plan 2 and Plan 3:
 
 - `skip-or-at-20` changes no ranking and gave no measurable time: removed from the code.
 - 6 longest words fails the rule (behaviour -0.0136, interval excludes zero). 8 passes in every class; 10 passes by the mean rule (-0.001) and costs
-  nothing measurable in the quoting classes. **The product keeps 10** (the largest that passes, as Plan 3 says); its time gain on long queries is about 10 %.
+  nothing measurable in the quoting classes. **Superseded by Results 4**: 10 longest words passed the rule but gave only about 10 % on long queries; the product now uses the porter arm alone above 6 words.
 - **Finding:** the sentence-length queries of the yardstick exceed the 100 ms budget (p95 150 to 200 ms at 18,000 chunks on this machine, which was loaded),
   with or without a cap; the cap shrinks, but does not remove, the cost. Cause: every quoted word is a phrase of trigrams on a `detail=full` table, and the
   OR list of that many words ranks nearly every chunk. The budget holds for the queries as typed (first section: p95 up to 62 ms at 10,000 chunks, measured with a 6-word cap).
