@@ -2,12 +2,14 @@
 import { api } from "./api.js";
 import { ChatView } from "./chat.js";
 import { ChatList } from "./list.js";
+import { Notes } from "./notes.js";
 
 const $ = (id) => document.getElementById(id);
 const ENGINE_POLL_MS = 15000;
 
 let current = null; // id of the open chat, or null for a new one
 const list = new ChatList(open);
+const notes = new Notes(screen);
 const view = new ChatView({
   ensureChat,
   updated: (meta) => {
@@ -107,6 +109,10 @@ function tabs() {
   const all = ["chats", "notes", "sources"];
   const pick = (name) => {
     screen(name === "chats" ? "list" : name);
+    $("app").dataset.section = name;
+    if (name === "notes") {
+      notes.show();
+    }
     for (const t of all) {
       const on = t === name;
       $(`tab-${t}`).setAttribute("aria-selected", String(on));
@@ -137,6 +143,7 @@ function openSettings() {
 function phone() {
   $("back").addEventListener("click", () => screen("list"));
   $("settings-open-phone").addEventListener("click", openSettings);
+  $("settings-open-notes").addEventListener("click", openSettings);
   $("canvas-open").addEventListener("click", () => $("canvas-sheet").showModal());
   $("more").addEventListener("click", () => $("chat-sheet").showModal());
   $("sheet-rename").addEventListener("click", () => {
