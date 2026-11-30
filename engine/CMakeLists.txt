@@ -244,6 +244,7 @@ tona_unit_test(api_anthropic SOURCES tests/test_api_anthropic.cpp LIBS tona_chat
 tona_unit_test(api_openai SOURCES tests/test_api_openai.cpp LIBS tona_chat_lib)
 tona_unit_test(api_common SOURCES tests/test_api_common.cpp LIBS tona_chat_lib)
 tona_unit_test(api_images SOURCES tests/test_api_images.cpp LIBS tona_chat_lib)
+tona_unit_test(image_prompt SOURCES tests/test_image_prompt.cpp server/image_rows.cpp LIBS tona_chat_lib tona_model)
 if(NOT MSVC)  # HIP megakernel wait_clock.h uses GCC/Clang __ATOMIC_* builtins
     tona_unit_test(wait_clock SOURCES tests/test_wait_clock.cpp)
     tona_unit_test(evict_counter SOURCES tests/test_evict_counter.cpp)

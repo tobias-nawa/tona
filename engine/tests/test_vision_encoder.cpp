@@ -1,6 +1,7 @@
 // CPU reference encoder on the tiny hand-written tower: shapes, the parts that can be computed by hand, determinism.
 #include <cmath>
 
+#include "model/gguf.h"
 #include "tests/test_support.h"
 #include "tests/vision_fixture.h"
 #include "vision/encoder_ref.h"
@@ -70,6 +71,23 @@ void test_encode(const Mmproj& m) {
     EXPECT(tona::test::throws([&] { encode_ref(m, gradient(12, 8), p); }));
 }
 
+// F16 and BF16 weights: normal, zero, subnormal, infinity and NaN; other types are refused
+void test_tensor_types() {
+    auto convert = [](uint32_t type, const std::vector<uint16_t>& raw) {
+        tona::TensorInfo t;
+        t.name = "w", t.type = type, t.dims = {raw.size()};
+        t.data = reinterpret_cast<const uint8_t*>(raw.data());
+        return tensor_f32(t);
+    };
+    const auto h = convert(1, {0x3c00, 0xc000, 0x0000, 0x0001, 0x7c00, 0x7e00});
+    EXPECT(h[0] == 1.0f && h[1] == -2.0f && h[2] == 0.0f);
+    EXPECT(std::abs(h[3] - 5.9604645e-8f) < 1e-12f);  // smallest subnormal half
+    EXPECT(std::isinf(h[4]) && std::isnan(h[5]));
+    const auto b = convert(30, {0x3f80, 0xc000});
+    EXPECT(b[0] == 1.0f && b[1] == -2.0f);
+    EXPECT(tona::test::throws([&] { convert(2, {0, 0}); }));
+}
+
 }  // namespace
 
 int main() {
@@ -80,5 +98,6 @@ int main() {
         test_positions(m);
         test_embed(m);
         test_encode(m);
+        test_tensor_types();
     });
 }
