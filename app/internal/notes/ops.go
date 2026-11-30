@@ -36,6 +36,11 @@ func (s *Store) checkRoom(depth int) error {
 
 // Create makes a page below parent ("" for the top level) and returns it.
 func (s *Store) Create(parent, name, text string) (Page, error) {
+	return s.CreateAs(Actor{}, parent, name, text)
+}
+
+// CreateAs is Create made by an actor.
+func (s *Store) CreateAs(a Actor, parent, name, text string) (Page, error) {
 	if _, err := CleanName(name); err != nil {
 		return Page{}, err
 	}
@@ -72,7 +77,7 @@ func (s *Store) Create(parent, name, text string) (Page, error) {
 	if err != nil {
 		return Page{}, err
 	}
-	if _, err := s.record(Entry{Op: "create", Path: dirOf(segs), After: id}); err != nil {
+	if _, err := s.record(a, Entry{Op: "create", Path: dirOf(segs), After: id}); err != nil {
 		return Page{}, err
 	}
 	return s.page(segs)
@@ -80,6 +85,11 @@ func (s *Store) Create(parent, name, text string) (Page, error) {
 
 // Save replaces the text of a page. rev is the Rev the caller read; another value means the page changed meanwhile.
 func (s *Store) Save(p, text, expect string) (Page, error) {
+	return s.SaveAs(Actor{}, p, text, expect)
+}
+
+// SaveAs is Save made by an actor.
+func (s *Store) SaveAs(a Actor, p, text, expect string) (Page, error) {
 	segs, err := ParsePage(p)
 	if err != nil {
 		return Page{}, err
@@ -96,7 +106,7 @@ func (s *Store) Save(p, text, expect string) (Page, error) {
 	if cur.Rev != expect {
 		return Page{}, ErrChanged
 	}
-	if err := s.saveLocked(segs, cur, text, true); err != nil {
+	if err := s.saveLocked(a, segs, cur, text, true); err != nil {
 		return Page{}, err
 	}
 	return s.page(segs)
@@ -104,7 +114,7 @@ func (s *Store) Save(p, text, expect string) (Page, error) {
 
 // saveLocked writes text over cur and journals it. A page that has no version yet gets its present text as the first
 // one, so that undo has something to go back to.
-func (s *Store) saveLocked(segs []string, cur Page, text string, journal bool) error {
+func (s *Store) saveLocked(a Actor, segs []string, cur Page, text string, journal bool) error {
 	if cur.Text == text && !cur.Virtual {
 		return nil
 	}
@@ -125,7 +135,7 @@ func (s *Store) saveLocked(segs []string, cur Page, text string, journal bool) e
 	if !journal {
 		return nil
 	}
-	_, err = s.record(Entry{Op: "save", Path: dirOf(segs), Before: before, After: after})
+	_, err = s.record(a, Entry{Op: "save", Path: dirOf(segs), Before: before, After: after})
 	return err
 }
 
@@ -145,7 +155,7 @@ func (s *Store) RestoreVersion(p, id string) (Page, error) {
 	if err != nil {
 		return Page{}, err
 	}
-	if err := s.saveLocked(segs, cur, text, true); err != nil {
+	if err := s.saveLocked(Actor{}, segs, cur, text, true); err != nil {
 		return Page{}, err
 	}
 	return s.page(segs)
@@ -153,6 +163,11 @@ func (s *Store) RestoreVersion(p, id string) (Page, error) {
 
 // Rename gives a page a new name; links to it and below it are rewritten.
 func (s *Store) Rename(p, name string) (string, error) {
+	return s.RenameAs(Actor{}, p, name)
+}
+
+// RenameAs is Rename made by an actor.
+func (s *Store) RenameAs(a Actor, p, name string) (string, error) {
 	segs, err := ParsePage(p)
 	if err != nil {
 		return "", err
@@ -161,11 +176,16 @@ func (s *Store) Rename(p, name string) (string, error) {
 		return "", err
 	}
 	to := append(slices.Clone(segs[:len(segs)-1]), name)
-	return s.moveTo("rename", segs, to)
+	return s.moveTo(a, "rename", segs, to)
 }
 
 // Move puts a page below another one ("" for the top level), keeping its name.
 func (s *Store) Move(p, parent string) (string, error) {
+	return s.MoveAs(Actor{}, p, parent)
+}
+
+// MoveAs is Move made by an actor.
+func (s *Store) MoveAs(a Actor, p, parent string) (string, error) {
 	segs, err := ParsePage(p)
 	if err != nil {
 		return "", err
@@ -174,10 +194,10 @@ func (s *Store) Move(p, parent string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return s.moveTo("move", segs, append(slices.Clone(ps), segs[len(segs)-1]))
+	return s.moveTo(a, "move", segs, append(slices.Clone(ps), segs[len(segs)-1]))
 }
 
-func (s *Store) moveTo(op string, from, to []string) (string, error) {
+func (s *Store) moveTo(a Actor, op string, from, to []string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	n, err := s.check(from, to)
@@ -187,7 +207,7 @@ func (s *Store) moveTo(op string, from, to []string) (string, error) {
 	if err := s.relocate(from, to); err != nil {
 		return "", err
 	}
-	_, err = s.record(Entry{Op: op, Path: dirOf(from), To: dirOf(to), Pages: n})
+	_, err = s.record(a, Entry{Op: op, Path: dirOf(from), To: dirOf(to), Pages: n})
 	return dirOf(to), err
 }
 

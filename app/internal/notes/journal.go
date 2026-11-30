@@ -21,7 +21,17 @@ type Entry struct {
 	Before string    `json:"before,omitempty"`
 	After  string    `json:"after,omitempty"` // save: version ids
 	Undone bool      `json:"undone,omitempty"`
+	By     string    `json:"by,omitempty"`    // "model" for a change made by the chat; empty for the user
+	Task   string    `json:"task,omitempty"`  // the chat task the change belongs to; one undo takes the whole task back
+	Label  string    `json:"label,omitempty"` // what the task was, for the page to say
 }
+
+// Actor says who makes a change. The zero value is the user.
+type Actor struct {
+	By, Task, Label string
+}
+
+func (a Actor) stamp(e *Entry) { e.By, e.Task, e.Label = a.By, a.Task, a.Label }
 
 func newID() (string, error) {
 	var b [8]byte
@@ -43,7 +53,8 @@ func (s *Store) loadJournal() error {
 }
 
 // record appends an entry, saves the journal and drops what fell out of its size limit.
-func (s *Store) record(e Entry) (Entry, error) {
+func (s *Store) record(a Actor, e Entry) (Entry, error) {
+	a.stamp(&e)
 	if e.ID == "" {
 		id, err := newID()
 		if err != nil {

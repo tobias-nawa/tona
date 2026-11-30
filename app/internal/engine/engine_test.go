@@ -172,3 +172,67 @@ func freePort(t *testing.T) string {
 	ln.Close()
 	return port
 }
+
+func TestStreamCollectsFunctionCalls(t *testing.T) {
+	body := "data: {\"choices\":[{\"delta\":{\"content\":\"Looking.\"}}]}\n\n" +
+		"data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"type\":\"function\",\"function\":{\"name\":\"read_page\",\"arguments\":\"{\\\"path\\\":\"}}]}}]}\n\n" +
+		"data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"A\\\"}\"}}]}}]}\n\n" +
+		"data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":1,\"id\":\"c2\",\"function\":{\"name\":\"list_pages\",\"arguments\":\"{}\"}}]}}]}\n\ndata: [DONE]\n\n"
+	s := newStream(io.NopCloser(strings.NewReader(body)))
+	d, err := s.Next()
+	if err != nil || d.Text != "Looking." {
+		t.Fatalf("first delta: %+v %v", d, err)
+	}
+	if _, err := s.Next(); err != io.EOF {
+		t.Fatalf("end: %v", err)
+	}
+	calls := s.Calls()
+	if len(calls) != 2 || calls[0].ID != "c1" || calls[0].Function.Name != "read_page" || calls[0].Function.Arguments != `{"path":"A"}` ||
+		calls[1].Function.Name != "list_pages" || calls[0].Type != "function" {
+		t.Errorf("calls: %+v", calls)
+	}
+}
+
+func TestStreamRefusesTooManyOrTooLargeCalls(t *testing.T) {
+	many := "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":99,\"id\":\"x\",\"function\":{\"name\":\"a\",\"arguments\":\"{}\"}}]}}]}\n\n"
+	if _, err := newStream(io.NopCloser(strings.NewReader(many))).Next(); err == nil {
+		t.Error("an index of 99 was accepted")
+	}
+	chunk := "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"x\",\"function\":{\"name\":\"a\",\"arguments\":\"" + strings.Repeat("a", 300<<10) + "\"}}]}}]}\n\n"
+	s := newStream(io.NopCloser(strings.NewReader(chunk + chunk)))
+	var err error
+	for i := 0; i < 3 && err == nil; i++ {
+		_, err = s.Next()
+	}
+	if err == nil {
+		t.Error("an argument text over the limit was accepted")
+	}
+}
+
+func TestChatToolsSendsTheFunctionList(t *testing.T) {
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		got = string(b)
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
+	}))
+	defer srv.Close()
+	c, _ := New(srv.URL, "")
+	tools := []Tool{{Type: "function", Function: ToolDef{Name: "f", Description: "d", Parameters: []byte(`{"type":"object"}`)}}}
+	s, err := c.ChatTools(context.Background(), []Message{{Role: "tool", Content: "r", ToolCallID: "c1"}}, tools)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	for _, want := range []string{`"tools":[{"type":"function","function":{"name":"f"`, `"tool_call_id":"c1"`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("request lacks %s: %s", want, got)
+		}
+	}
+	if s2, _ := c.Chat(context.Background(), nil); s2 != nil {
+		s2.Close()
+	}
+	if strings.Contains(got, `"tools":null`) {
+		t.Error("tools null")
+	}
+}
