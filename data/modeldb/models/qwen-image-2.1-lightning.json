@@ -32,7 +32,7 @@
     "verified": false,
     "commercial_use": "unknown",
     "redistribution": "unknown",
-    "notes": "HF cardData has no licence; the base Qwen-Image-2.1 is under the Qwen Research License (non-commercial, see qwen-image-2.1), which a LoRA adapter inherits. Verdict policy (README, 2026-11-19): this licence term does not lower tona_fit; kept here for an installer label."
+    "notes": "HF cardData has no licence; the base Qwen-Image-2.1 is under the Qwen Research License (non-commercial, see qwen-image-2.1), which a LoRA adapter inherits. Licence covers research/evaluation only; never offered (docs/contribute/licence-policy.md, section 4)."
   },
   "architecture": {
     "kind": "LoRA adapter on the Qwen-Image-2.1 single-stream DiT; 4 steps, true_cfg_scale 1.0, dynamic exponential shift"
@@ -111,7 +111,10 @@
   },
   "tona_fit": {
     "verdict": "reject",
-    "reason": "A LoRA step distillation of Qwen-Image-2.1 that Qwen's own Turbo checkpoint supersedes (see qwen-image-2.1-turbo)."
+    "reason": "A LoRA step distillation of Qwen-Image-2.1 that Qwen's own Turbo checkpoint supersedes (see qwen-image-2.1-turbo).",
+    "blockers": [
+      "licence: research/evaluation only"
+    ]
   },
   "sources": [
     {

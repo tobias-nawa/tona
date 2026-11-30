@@ -13,17 +13,31 @@ a model the installer cannot fetch or a language without a verdict is a defect o
 - an offer names a known task and hardware class, an available task has an offer for every measured class and a
   coming task has none, `alternative` differs from `recommended`, and one task and class have one offer;
 - every model has a verdict for every language of the list; `open` carries basis `none` or `provisional`, `strong` and
-  `weak` carry a basis that names where the verdict comes from.
+  `weak` carry a basis that names where the verdict comes from;
+- a model the installer offers (a recommendation or an alternative) has a licence it can show before the download: its
+  modeldb record has `license.verified` true (the text was read from an official source of the rights holder that
+  covers these weights: model repo, code repo or model card text) with that source recorded in `license.text_source`
+  (URL and date) and repeated as `text_url` on the card, a name that is no "not stated", "none declared" or
+  "no licence", and no `territorial_exclusion`, and is no research-only or evaluation-only licence; the card names the
+  licence, links its text, and carries a `licence_note` when the record says commercial use is not simply "yes"
+  (docs/contribute/licence-policy.md, section 4).
 """
 
 import argparse
 import json
+import re
 import sys
 import tomllib
 from collections.abc import Iterator
 from pathlib import Path
 
 URL_PREFIXES = ("https://", "http://")
+NO_LICENCE = re.compile(r"not stated|none declared|no licen[cs]e|unknown|unlicensed", re.IGNORECASE)
+# Research-only and evaluation-only licences (Qwen Research License, Apple AMLR and similar): everyday use through Tona
+# is not covered, so the user is not licensed (maintainer decision 2026-11-29). CC-BY-NC is not in this class.
+RESEARCH_ONLY = re.compile(
+    r"research[ -]?(only|licen[cs]e|use)|evaluation|amlr|machine learning research", re.IGNORECASE
+)
 
 
 def sources(node, where: str = "") -> Iterator[tuple[str, str]]:
@@ -66,6 +80,52 @@ def check_models(root: Path, offer: dict, catalog: dict) -> list[str]:
     for model_id, card in offer["models"].items():
         if not (root / "data/modeldb/models" / f"{card['modeldb']}.json").is_file():
             problems.append(f"models/{model_id}: modeldb record {card['modeldb']!r} does not exist")
+    return problems
+
+
+def offered_ids(offer: dict) -> list[str]:
+    ids = []
+    for task_offer in offer["offers"]:
+        for key in ("recommended", "alternative"):
+            if task_offer.get(key) and task_offer[key] not in ids:
+                ids.append(task_offer[key])
+    return ids
+
+
+def check_licence(model_id: str, card: dict, record: dict) -> list[str]:
+    """The licence of one offered model: the installer shows it before the download, so it must be known and usable."""
+    lic = record.get("license", {})
+    where = f"models/{model_id}: licence"
+    problems = []
+    if NO_LICENCE.search(lic.get("name", "")) or not lic.get("name"):
+        problems.append(f"{where} {lic.get('name')!r}: a model without a stated licence is never offered")
+    if RESEARCH_ONLY.search(lic.get("name", "")):
+        problems.append(f"{where} {lic.get('name')!r} is research or evaluation only: never offered")
+    if not lic.get("verified"):
+        problems.append(f"{where} is not verified in the record (the licence text must be read): never offered")
+    source = lic.get("text_source") or {}
+    if lic.get("verified") and not (source.get("url") and source.get("read")):
+        problems.append(f"{where} is verified but names no text_source (URL and date of reading) in the record")
+    elif source.get("url") and card["license"].get("text_url") != source["url"]:
+        problems.append(f"{where}: the card's text_url must be the record's text_source url {source['url']!r}")
+    if lic.get("territorial_exclusion"):
+        problems.append(f"{where} excludes a territory: Tona cannot know where the user lives, never offered")
+    if lic.get("commercial_use") != "yes" and not card["license"].get("licence_note"):
+        problems.append(
+            f"{where} has conditions (commercial_use {lic.get('commercial_use')!r}), no licence_note on the card"
+        )
+    return problems
+
+
+def check_licences(root: Path, offer: dict) -> list[str]:
+    problems = []
+    for model_id in offered_ids(offer):
+        card = offer["models"].get(model_id)
+        if card is None:
+            continue  # check_models reports it
+        path = root / "data/modeldb/models" / f"{card['modeldb']}.json"
+        if path.is_file():
+            problems += check_licence(model_id, card, json.loads(path.read_text()))
     return problems
 
 
@@ -132,7 +192,13 @@ def check(root: Path) -> list[str]:
     if problems:  # the other checks index into the structure the schema guards
         return problems
     catalog = tomllib.loads((root / "toolchain/models.toml").read_text())
-    return check_sources(root, offer) + check_models(root, offer, catalog) + check_offers(offer) + check_verdicts(offer)
+    return (
+        check_sources(root, offer)
+        + check_models(root, offer, catalog)
+        + check_offers(offer)
+        + check_verdicts(offer)
+        + check_licences(root, offer)
+    )
 
 
 def main() -> int:

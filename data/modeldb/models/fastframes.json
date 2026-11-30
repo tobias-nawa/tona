@@ -25,7 +25,7 @@
     "verified": true,
     "commercial_use": "no",
     "redistribution": "limited",
-    "notes": "LICENSE of apple/FastFrames-S read: use, copy, modify, distribute and create derivatives exclusively for Research Purposes (non-commercial scientific research; excludes commercial exploitation, product development and use in any commercial product or service); redistribution needs a copy of the agreement and an attribution notice, derivatives must be identified; revocable, terminable on breach. Same license named on the FastFrames-L card (its LICENSE file not separately read). The LingBot parts are CC BY-NC-SA 4.0 and the code uses the Apple Sample Code License (card). Verdict policy (README, 2026-11-19): this licence term does not lower tona_fit; kept here for an installer label."
+    "notes": "LICENSE of apple/FastFrames-S read: use, copy, modify, distribute and create derivatives exclusively for Research Purposes (non-commercial scientific research; excludes commercial exploitation, product development and use in any commercial product or service); redistribution needs a copy of the agreement and an attribution notice, derivatives must be identified; revocable, terminable on breach. Same license named on the FastFrames-L card (its LICENSE file not separately read). The LingBot parts are CC BY-NC-SA 4.0 and the code uses the Apple Sample Code License (card). Licence covers research/evaluation only; never offered (docs/contribute/licence-policy.md, section 4)."
   },
   "architecture": {
     "kind": "autoregressive causal video diffusion transformer, two denoising steps per frame, plus separate KV-refinement network and lightweight pixel decoder instead of the VAE decoder",
@@ -128,9 +128,10 @@
     "maturity": "Apple Machine Learning Research; paper arXiv 2611.23226 (2026)."
   },
   "tona_fit": {
-    "verdict": "watch",
+    "verdict": "reject",
     "reason": "Two-step causal video diffusion with lightweight decoder and KV refiner; S is small enough for any class, but video generation is outside Tona's coding-agent purpose, so it is prior art for a possible own video path.",
     "blockers": [
+      "licence: research/evaluation only",
       "no Tona video engine"
     ]
   },

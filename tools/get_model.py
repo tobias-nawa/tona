@@ -14,6 +14,7 @@ import json
 import os
 import sys
 import tomllib
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -62,6 +63,83 @@ def verified(path: Path, want: dict, mark: Path) -> bool:
     return True
 
 
+LICENCE_NAMES = ("LICENSE", "LICENSE.md", "LICENSE.txt")
+LICENCE_FILE = "TONA-LICENCE.txt"  # same name and layout as installer/core/licence.h
+
+
+def gated_message(page: str, status: int, token_given: bool) -> str:
+    """What the user does when the hub refuses a download (same words as installer/core/licence.cpp)."""
+    text = (
+        f"Hugging Face refused the download (HTTP {status}): the repository is gated or private. "
+        f"Tona never accepts a licence for you. Open {page}, read the terms and accept them there, signed in to your "
+        "account. Then create an access token at https://huggingface.co/settings/tokens, set it as HF_TOKEN and "
+        "start the download again."
+    )
+    if token_given:
+        text += (
+            " The token you set was refused or has no access: check that it is valid and belongs to the account "
+            "that accepted the terms."
+        )
+    return text
+
+
+def licence_of(name: str, m: dict) -> tuple[str, str, str, str]:
+    """Name, link, condition and text source: the offer card, else the catalog line and the hub page."""
+    card = json.loads((REPO / "data/modeldb/offer.json").read_text())["models"].get(name, {}).get("license", {})
+    if card.get("name"):
+        return card["name"], card["url"], card.get("licence_note", ""), card.get("text_url", "")
+    return (m.get("license", "").split(" (")[0] or "not stated", f"https://huggingface.co/{m['repo']}", "", "")
+
+
+def licence_lines(info: tuple[str, ...]) -> list[str]:
+    name, url, note = info[:3]
+    return [f"Licence: {name}", f"Text: {url}"] + ([f"Condition: {note}"] if note else [])
+
+
+def licence_text(url: str, token: str = "") -> str | None:
+    """The text at url, control characters removed; "" when there is none, None when nobody answered."""
+    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"} if token else {})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            body = r.read(256 * 1024 + 1)
+    except urllib.error.HTTPError:
+        return ""
+    except OSError:
+        return None
+    if not 0 < len(body) <= 256 * 1024:
+        return ""
+    return "".join(c for c in body.decode("utf-8", "replace") if c >= " " or c in "\n\t")
+
+
+def store_licence(m: dict, out: Path, info: tuple[str, ...], base: str = "https://huggingface.co") -> None:
+    """TONA-LICENCE.txt next to the files: name, link and the licence text: the hub's LICENSE file when the revision
+    has one, else the text of the source recorded for the rights holder (another origin: no token goes there)."""
+    target = out / LICENCE_FILE
+    if target.exists():
+        return
+    sources = [
+        (f"{base}/{m['repo']}/resolve/{m['revision']}/{n}", os.environ.get("HF_TOKEN", "")) for n in LICENCE_NAMES
+    ]
+    if len(info) > 3 and info[3]:
+        sources.append((info[3], ""))
+    text = ""
+    for url, token in sources:
+        got = licence_text(url, token)
+        if got is None:
+            return  # no answer: try again next time
+        if got:
+            text = got
+            break
+    note = text or "\nThe repository has no licence file at this revision. Read the licence at the link above.\n"
+    target.write_text("\n".join(licence_lines(info)) + "\n\n" + note.strip("\n") + "\n")
+
+
+def announce_licence(info: tuple[str, ...], out: Path, m: dict) -> None:
+    """The licence goes to the screen before the first byte of a download."""
+    if not present(out, m):
+        print("\n".join(licence_lines(info)), file=sys.stderr)
+
+
 def download(url: str, dest: Path, want: dict) -> None:
     part = dest.with_name(dest.name + ".part")
     have = part.stat().st_size if part.exists() else 0
@@ -69,7 +147,14 @@ def download(url: str, dest: Path, want: dict) -> None:
     token = os.environ.get("HF_TOKEN")
     if token:
         req.add_header("Authorization", f"Bearer {token}")
-    with urllib.request.urlopen(req, timeout=60) as r, open(part, "ab") as f:
+    try:
+        r = urllib.request.urlopen(req, timeout=60)
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            repo = url.removeprefix("https://huggingface.co/").split("/resolve/")[0]
+            sys.exit(gated_message(f"https://huggingface.co/{repo}", e.code, bool(token)))
+        raise
+    with r, open(part, "ab") as f:
         if have and r.status != 206:
             f.truncate(0)
             have = 0
@@ -147,6 +232,8 @@ def main() -> int:
         sys.exit(f"{a.name}: not published yet (no pinned repository and revision in toolchain/models.toml)")
     out = Path(a.dest) / a.name
     out.mkdir(parents=True, exist_ok=True)
+    info = licence_of(a.name, m)
+    announce_licence(info, out, m)
     for want in m["files"]:
         fname = disk_name(want)
         dest = out / fname
@@ -169,6 +256,7 @@ def main() -> int:
         url = f"https://huggingface.co/{repo}/resolve/{rev}/{want['path']}"
         print(f"fetching {fname} ({want['size'] / 1e9:.1f} GB)", file=sys.stderr)
         download(url, dest, want)
+    store_licence(m, out, info)
     print(out / disk_name(m["files"][0]))
     return 0
 

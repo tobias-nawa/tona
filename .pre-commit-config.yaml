@@ -78,7 +78,7 @@ repos:
         name: file length (500 lines)
         language: python
         entry: python tools/gates/file_length.py
-        files: \.(cpp|h|hpp|hip|cu|mm|metal|py|sh)$
+        files: \.(cpp|h|hpp|hip|cu|mm|metal|py|sh|go|js)$
 
       # The mechanical part of the comment rules in AGENTS.md: TODO(#n) only, no banners, no commented-out code
       # (tools/gates/comments.py). "Why, not what" is a review item (docs/contribute/verification.md).
@@ -86,7 +86,7 @@ repos:
         name: comments (TODO(#n), no banners, no commented-out code)
         language: python
         entry: python tools/gates/comments.py
-        files: \.(cpp|h|hpp|hip|cu|mm|metal|py|sh)$
+        files: \.(cpp|h|hpp|hip|cu|mm|metal|py|sh|go|js)$
 
       # Everything in the repository is English (AGENTS.md rule 5): the German check, with
       # its allow list, on the changed files (tools/gates/english.py).
@@ -118,7 +118,7 @@ repos:
         language: python
         entry: python tools/gates/dependencies.py
         pass_filenames: false
-        files: ^(.*requirements.*\.txt|.*\.lock|\.pre-commit-config\.yaml|\.github/workflows/.*|.*CMakeLists\.txt|.*\.cmake|toolchain/models\.toml|engine/third_party/.*|docs/contribute/licenses\.md)$
+        files: ^(.*requirements.*\.txt|.*\.lock|\.pre-commit-config\.yaml|\.github/workflows/.*|.*CMakeLists\.txt|.*\.cmake|toolchain/(models|go)\.toml|app/go\.(mod|sum)|engine/third_party/.*|docs/contribute/licenses\.md)$
 
       # The paths that steer agents and run code stay with the maintainer in .github/CODEOWNERS (tools/gates/codeowners.py).
       - id: codeowners
@@ -171,7 +171,30 @@ repos:
         language: python
         additional_dependencies: ["lizard==1.24.3"]
         entry: python tools/gates/functions.py
-        files: \.(cpp|h|hpp|hip|cu|mm|metal|py)$
+        files: \.(cpp|h|hpp|hip|cu|mm|metal|py|go|js)$
+
+      # tona-app (app/): gofmt and go vet of the pinned Go in toolchain/go.toml, which scripts/go.sh fetches into
+      # work/go on first use (tools/gates/go.py). govulncheck asks vuln.go.dev, so it runs only when the Go pins
+      # change, and in CI on all files.
+      - id: gofmt
+        name: gofmt (tona-app)
+        language: python
+        entry: python tools/gates/go.py fmt
+        files: ^app/.*\.go$
+
+      - id: go-vet
+        name: go vet (tona-app, every target system)
+        language: python
+        entry: python tools/gates/go.py vet
+        pass_filenames: false
+        files: ^(app/.*\.go|app/go\.(mod|sum)|toolchain/go\.toml)$
+
+      - id: govulncheck
+        name: govulncheck (tona-app, needs the network)
+        language: python
+        entry: python tools/gates/go.py vuln
+        pass_filenames: false
+        files: ^(app/go\.(mod|sum)|toolchain/go\.toml)$
 
       # Secrets. Built by pre-commit with its own Go toolchain from the pinned module version (the module path still carries the old owner name).
       - id: gitleaks

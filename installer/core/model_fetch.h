@@ -14,10 +14,15 @@
 
 namespace tona::install {
 
+// The access token the user set for the hub (HF_TOKEN), empty when none is set. Tona never creates or asks for one: a
+// gated repository needs the user's own acceptance on the hub (licence.h, gated_message).
+std::string hf_token_from_env();
+
 struct ModelSource {
     std::string base = "https://huggingface.co";
-    update::FetchConfig fetch;  // tests allow loopback http here
-    int attempts = 5;           // each continues where the last one stopped
+    std::string token = hf_token_from_env();  // sent to the first address only (update/fetch.h)
+    update::FetchConfig fetch;                // tests allow loopback http here
+    int attempts = 5;                         // each continues where the last one stopped
 };
 
 std::string model_url(const ModelSource& src, const CatalogEntry& e, const ModelFile& f);
@@ -30,8 +35,10 @@ std::string sha256_of_file(const std::filesystem::path& file, const std::functio
 bool file_marked_verified(const std::filesystem::path& file, const ModelFile& want);
 
 // Fetches all files of `e` into <models_dir>/<id>/ and verifies them. Files found in `from_dir` (may be empty) are
-// verified and linked instead. Returns an error text, empty on success. Nothing but a complete, verified file ever
-// has its final name.
+// verified and linked instead. Returns an error text, empty on success. A refusal of a gated repository (401, 403)
+// returns the steps the user takes on the hub (licence.h) and is not retried. Before the first file the licence of the
+// model is stored next to the files (licence.h, store_licence). Nothing but a complete, verified file ever has its
+// final name.
 std::string fetch_model(const CatalogEntry& e, const std::string& models_dir, const ModelSource& src,
                         const std::string& from_dir, const LineFn& out);
 
