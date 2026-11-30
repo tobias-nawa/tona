@@ -8,6 +8,9 @@
 #if TONA_HAVE_METAL
 #include "backend/metal/metal.h"
 #endif
+#if TONA_HAVE_CPU
+#include "backend/cpu/cpu.h"
+#endif
 
 namespace tona::backend {
 
@@ -52,6 +55,16 @@ inline void register_builtin() {
          metal::probe,
          {{ArchId::Qwen4Exp, registry::QuantSet(metal::weight_types()), registry::Tier::Experimental}},
          [](const ModelBase& m, const CreateOptions& o) { return metal::create(model_as<Qwen4ExpModel>(m), o); }});
+#endif
+#if TONA_HAVE_CPU
+    // Last, and never by "auto": only --backend cpu (backend/cpu/cpu.h)
+    registry::add({"cpu",
+                   cpu::probe,
+                   {{ArchId::Qwen4Exp, registry::QuantSet(cpu::weight_types()), registry::Tier::Experimental},
+                    {ArchId::Qwen35Moe, registry::QuantSet(cpu::weight_types()), registry::Tier::Experimental},
+                    {ArchId::NemotronHMoe, registry::QuantSet(cpu::weight_types()), registry::Tier::Experimental}},
+                   cpu::create,
+                   false});
 #endif
 }
 

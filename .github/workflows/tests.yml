@@ -180,11 +180,14 @@ jobs:
       - name: Configure
         run: cmake -S engine -B build/engine -G Ninja -DTONA_MARCH=x86-64-v3 -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent
       - name: Build the CPU reference
-        run: cmake --build build/engine --target tona-ref -j4
+        run: cmake --build build/engine --target tona-ref tona-check -j4
       - name: Token check
         env:
           OMP_NUM_THREADS: "4"
         run: python3 -I tools/mini_token_check.py compare --build build/engine --models build/models
+      - name: cpu backend check
+        # The cpu backend against the reference on the same mini models: same top-1, passes of any width bit-identical
+        run: python3 -I tools/cpu_backend_check.py --build build/engine --models build/models
 
   ubuntu-no-gpu:
     needs: changes

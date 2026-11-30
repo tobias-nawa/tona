@@ -50,6 +50,8 @@ struct Entry {
     // Builds the backend; the downcast to the architecture's own model type lives here (model_as<M>), never in pass
     // code
     std::function<std::unique_ptr<Backend>(const ModelBase&, const CreateOptions&)> create;
+    // false: "auto" never takes it, only its name (the cpu backend: a test and development path, not a user's default)
+    bool auto_pick = true;
 
     const ArchSupport* support(ArchId a) const;
 };

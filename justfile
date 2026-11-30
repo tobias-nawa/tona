@@ -260,8 +260,9 @@ _test-cpu:
 [private]
 _mini-check:
     cmake -S engine -B work/build/cpu -G Ninja -DTONA_MARCH=x86-64-v3 -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent >/dev/null
-    cmake --build work/build/cpu --target tona-ref
+    cmake --build work/build/cpu --target tona-ref tona-check
     OMP_NUM_THREADS=${OMP_NUM_THREADS:-4} python3 tools/mini_token_check.py compare --tokens-only --build work/build/cpu
+    python3 tools/cpu_backend_check.py --build work/build/cpu
 
 # Installer build and tests (CI job `installer`; no toolchain)
 [private]

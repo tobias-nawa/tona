@@ -137,6 +137,13 @@ void test_support_matrix() {
     EXPECT(m.contains("bolt-only") && m.contains("nemotron_h_moe") && m.contains("tier 2") && m.contains("IQ2_XXS"));
 }
 
+// A backend with auto_pick false is never taken by "auto", only by its name
+void test_named_only_backend() {
+    reg::add({"named", yes, coder_only(), none, false});
+    EXPECT(reg::pick("auto", ArchId::Qwen4Exp).name == "second");
+    EXPECT(reg::pick("named", ArchId::Qwen4Exp).name == "named");
+}
+
 }  // namespace
 
 int main() {
@@ -149,5 +156,6 @@ int main() {
         test_weight_type_refusal(dir);
         test_quant_set_from_a_table();
         test_support_matrix();
+        test_named_only_backend();
     });
 }

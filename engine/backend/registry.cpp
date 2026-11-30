@@ -47,6 +47,7 @@ const Entry& pick(std::string_view name, ArchId arch) {
     std::string tried;
     for (const Entry& e : list()) {
         if (!any && e.name != name) continue;
+        if (any && !e.auto_pick) continue;
         std::string why;
         if (!e.support(arch))
             tried += std::format("\n  {}: no support for {}", e.name, arch_name(arch));
@@ -56,6 +57,8 @@ const Entry& pick(std::string_view name, ArchId arch) {
             return e;
     }
     if (list().empty()) throw std::runtime_error("this program was built without a backend");
+    if (tried.empty() && any)
+        throw std::runtime_error("no backend is taken automatically here; name one with --backend");
     if (tried.empty()) {
         std::string names;
         for (const Entry& e : list()) names += (names.empty() ? "" : ", ") + e.name;

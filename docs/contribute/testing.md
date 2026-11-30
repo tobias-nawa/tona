@@ -147,6 +147,10 @@ logits of every step of two prompts (128 tokens each) with `data/mini-models/exp
 4 threads plus 28 s for a cold build. CI runs it as `mini-tokens`. The result does not depend on the thread count or on
 `-march` (tested: 1, 2, 4, 16 threads; `x86-64-v3` and `znver5`).
 
+**The `cpu` backend.** `tools/cpu_backend_check.py` runs `tona-check --backend cpu` on the same three mini models: every
+step's top-1 equals the reference's, and the same tokens in passes of random width, with partial commits, a save point
+and a stash round trip on two slots, give bit-identical rows. `just test` and CI (`mini-tokens`) run it.
+
 **Changing a header or the expected tokens.** Both change in a reviewed pull request only.
 
 ```sh
