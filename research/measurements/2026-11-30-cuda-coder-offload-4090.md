@@ -205,3 +205,13 @@ promoted range and the combine run as in lever 1. Slots read by the early hit ke
 Expected: the hit kernels start without the plan latency; the cost is one tiny kernel per layer and idle blocks. Bit-identical because the work items and their order do not change.
 Build only in the Coder (q4) engine first. Expert kernels change (device count); the dense matvec and DeltaNet kernels (lever 4, W51) are not touched.
 Keep or drop: kept if decode +1 % or more with one SHA over 3 rounds, else drop-record here.
+
+**Lever 3, measured, not built (drop record).** Timestamps in `Q4OffloadEngine::plan_layer` (temporary, not committed), Coder MTP server, 4000 layers: the host
+plan after the route sync takes **6.3 us per layer** (0.3 ms per pass for 48 layers), the wait for the route 272 us per layer (the GPU compute of the pre part; not idle).
+So the host work in the critical gap is small; what remains of the 50 to 200 us gaps is the event wake, the work-list H2D and the first launches (about 50 us per layer,
+2.4 ms per pass at most, 1 to 1.5 ms realistic after a device-side build). Removing it needs the speculative device hit launch: a device copy of the LRU map, a build kernel and
+expert kernels (matvec, silu, quantize) that read the item count from the device. Without that early exit a fixed grid of `nb * n_expert_used` items runs about 60 %
+more items than hits and costs about as much as it gains (expert kernels 4.9 ms per pass, hit part about 3 ms). The early exit is a change in the matvec kernels
+that lever 4 (W51, 5060 Ti) rewrites, so a merge conflict is likely for a gain of 3 to 5 %. Decision: drop for now; revisit after lever 4 lands, when the kernels take a device count in one place.
+Lever 2, second arm (same run, `TONA_CUDA_CPU_KEEP=0`, so the CPU never runs, SHA `ee8b0efdbb740a89`): spin 191.7 and 191.8 tok/s against passive 190.8 and 190.9 in round 1,
+so spinning itself costs nothing; the -6 % is the choice of the CPU at n = 1. Round 2 (183 for spin) overlapped a build and is not used.
