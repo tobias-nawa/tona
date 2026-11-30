@@ -94,18 +94,63 @@ constexpr int kIkGemmBn = 64, kIkGemmBk = 64;
 __device__ __forceinline__ int ik_h_swz(int row, int col) { return (row << 6) | (col ^ ((row & 7) << 3)); }
 
 // Warps along m and n, and the m16 and n8 tiles each warp owns
-template <int BM>
+// BN rows of weights per block: 64 with 4 warps, 128 with 8 (the activation tile is read once for twice the rows)
+template <int BM, int BN>
 struct IkGemmShape {
-    static constexpr int WM = BM >= 128 ? 4 : 2, WN = 4 / WM, MT = BM / (16 * WM), NT = 8 / WN;
+    static constexpr int WARPS = BN / 16, WM = BM >= 128 ? 4 : 2, WN = WARPS / WM, MT = BM / (16 * WM),
+                         NT = (BN / 8) / WN;
 };
 
-template <int BM>
+template <int BM, int BN>
 struct IkGemmSmem {
     __half a[2][BM * kIkGemmBk];
-    __half w[2][kIkGemmBn * kIkGemmBk];
+    __half w[2][BN * kIkGemmBk];
 };
 
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+
+// 32 decoded weights of a row to F16 in shared memory: scale * q + offset in F32, rounded once
+template <uint32_t T>
+__device__ __forceinline__ void ik_h_store_offset(const kern::Dec32& dec, __half* s_w, int r, int sb) {
+    for (int g = 0; g < 4; ++g) {
+        const float sc = (g < 2) ? dec.s_lo : dec.s_hi, bi = (g < 2) ? dec.b_lo : dec.b_hi;
+        const uint32_t u0 = (uint32_t)dec.w[2 * g], u1 = (uint32_t)dec.w[2 * g + 1];
+        auto deq = [&](uint32_t u, int sh) -> float {
+            const float q = kern::is_u8_weight<T>() ? (float)((u >> sh) & 0xFFu) : (float)(int8_t)((u >> sh) & 0xFFu);
+            return fmaf(sc, q, bi);
+        };
+        uint4 v;
+        v.x = kern::tc_pack_h2(deq(u0, 0), deq(u0, 8));
+        v.y = kern::tc_pack_h2(deq(u0, 16), deq(u0, 24));
+        v.z = kern::tc_pack_h2(deq(u1, 0), deq(u1, 8));
+        v.w = kern::tc_pack_h2(deq(u1, 16), deq(u1, 24));
+        *reinterpret_cast<uint4*>(&s_w[ik_h_swz(r, sb * 32 + g * 8)]) = v;
+    }
+}
+
+// Types without an offset: no integer to float conversion. A byte u = q + 128 goes under the exponent of 1024 (the
+// half 0x6400 | u is 1152 + q), minus 1152 is q exactly, times the scale rounded to F16: two half2 operations and one
+// byte permute per two weights, one rounding of scale * q
+template <uint32_t T>
+__device__ __forceinline__ void ik_h_store_scaled(const kern::Dec32& dec, __half* s_w, int r, int sb) {
+    static_assert(!kern::has_offset<T>(), "signed bytes without an offset only");
+    const uint32_t flip = 0x80808080u;                            // q + 128 as an unsigned byte
+    const __half2 base = __half2half2(__ushort_as_half(0x6480));  // 1152
+    const __half2 s_lo = __half2half2(__float2half(dec.s_lo)), s_hi = __half2half2(__float2half(dec.s_hi));
+    auto two = [&](uint32_t x, uint32_t sel, __half2 sc) -> uint32_t {
+        const uint32_t bits = __byte_perm(x, 0x64646464u, sel);
+        const __half2 q = __hsub2(*reinterpret_cast<const __half2*>(&bits), base);
+        const __half2 v = __hmul2(q, sc);
+        return *reinterpret_cast<const uint32_t*>(&v);
+    };
+    for (int g = 0; g < 4; ++g) {
+        const __half2 sc = g < 2 ? s_lo : s_hi;
+        const uint32_t x0 = (uint32_t)dec.w[2 * g] ^ flip, x1 = (uint32_t)dec.w[2 * g + 1] ^ flip;
+        uint4 v;
+        v.x = two(x0, 0x4140, sc), v.y = two(x0, 0x4342, sc), v.z = two(x1, 0x4140, sc), v.w = two(x1, 0x4342, sc);
+        *reinterpret_cast<uint4*>(&s_w[ik_h_swz(r, sb * 32 + g * 8)]) = v;
+    }
+}
 
 template <uint32_t T>
 __device__ __forceinline__ void ik_h_dequant(const IkGemmArgs& a, const IkGemmTask& tk, int n0, int k0, __half* s_w) {
@@ -122,21 +167,10 @@ __device__ __forceinline__ void ik_h_dequant(const IkGemmArgs& a, const IkGemmTa
         }
         kern::decode_sub_q8<T>(row, (k0 >> 5) + sb, dec);
     }
-    for (int g = 0; g < 4; ++g) {
-        const float sc = (g < 2) ? dec.s_lo : dec.s_hi;
-        const float bi = kern::has_offset<T>() ? ((g < 2) ? dec.b_lo : dec.b_hi) : 0.0f;
-        const uint32_t u0 = (uint32_t)dec.w[2 * g], u1 = (uint32_t)dec.w[2 * g + 1];
-        auto deq = [&](uint32_t u, int sh) -> float {
-            const float q = kern::is_u8_weight<T>() ? (float)((u >> sh) & 0xFFu) : (float)(int8_t)((u >> sh) & 0xFFu);
-            return fmaf(sc, q, bi);
-        };
-        uint4 v;
-        v.x = kern::tc_pack_h2(deq(u0, 0), deq(u0, 8));
-        v.y = kern::tc_pack_h2(deq(u0, 16), deq(u0, 24));
-        v.z = kern::tc_pack_h2(deq(u1, 0), deq(u1, 8));
-        v.w = kern::tc_pack_h2(deq(u1, 16), deq(u1, 24));
-        *reinterpret_cast<uint4*>(&s_w[ik_h_swz(r, sb * 32 + g * 8)]) = v;
-    }
+    if constexpr (kern::has_offset<T>())
+        ik_h_store_offset<T>(dec, s_w, r, sb);
+    else
+        ik_h_store_scaled<T>(dec, s_w, r, sb);
 }
 
 __device__ __forceinline__ void ik_h_cp16(void* dst, const void* src, bool valid) {
@@ -148,7 +182,7 @@ __device__ __forceinline__ void ik_h_cp16(void* dst, const void* src, bool valid
 // The activation rows of the tile for K columns k0..k0+63, asynchronously
 template <int BM>
 __device__ __forceinline__ void ik_h_load_a(const IkGemmArgs& a, const IkGemmTask& tk, int k0, __half* s_a) {
-    for (int i = threadIdx.x; i < BM * 8; i += 128) {
+    for (int i = threadIdx.x; i < BM * 8; i += blockDim.x) {
         const int m = i >> 3, c = (i & 7) * 8;
         const int e = tk.offset + tk.m0 + m;
         const bool valid = m < tk.cnt;
@@ -157,10 +191,10 @@ __device__ __forceinline__ void ik_h_load_a(const IkGemmArgs& a, const IkGemmTas
     }
 }
 
-template <int BM>
+template <int BM, int BN>
 __device__ __forceinline__ void ik_h_mma(const __half* s_a, const __half* s_w,
-                                         float (&acc)[IkGemmShape<BM>::MT][IkGemmShape<BM>::NT][4]) {
-    constexpr int WM = IkGemmShape<BM>::WM, MT = IkGemmShape<BM>::MT, NT = IkGemmShape<BM>::NT;
+                                         float (&acc)[IkGemmShape<BM, BN>::MT][IkGemmShape<BM, BN>::NT][4]) {
+    constexpr int WM = IkGemmShape<BM, BN>::WM, MT = IkGemmShape<BM, BN>::MT, NT = IkGemmShape<BM, BN>::NT;
     const int warp = threadIdx.x >> 5, lane = threadIdx.x & 31;
     const int wm = warp % WM, wn = warp / WM;
 #pragma unroll
@@ -188,15 +222,15 @@ static __global__ void k_ik_to_half(const float* x, __half* y, int64_t n) {
     if (i < n) y[i] = __float2half(x[i]);
 }
 
-// grid (tasks, ceil(out_rows / 64)), 128 threads
-template <uint32_t T, int BM>
-static __global__ void __launch_bounds__(128) k_ik_gemm(IkGemmArgs a) {
+// grid (ceil(out_rows / BN), tasks), BN * 2 threads
+template <uint32_t T, int BM, int BN>
+static __global__ void __launch_bounds__(BN * 2) k_ik_gemm(IkGemmArgs a) {
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
-    if ((int)blockIdx.x >= (a.n_tasks_dev ? *a.n_tasks_dev : a.n_tasks)) return;
-    constexpr int WM = IkGemmShape<BM>::WM, MT = IkGemmShape<BM>::MT, NT = IkGemmShape<BM>::NT;
-    __shared__ IkGemmSmem<BM> s;
-    const IkGemmTask tk = a.tasks[blockIdx.x];
-    const int n0 = blockIdx.y * kIkGemmBn;
+    if ((int)blockIdx.y >= (a.n_tasks_dev ? *a.n_tasks_dev : a.n_tasks)) return;
+    constexpr int WM = IkGemmShape<BM, BN>::WM, MT = IkGemmShape<BM, BN>::MT, NT = IkGemmShape<BM, BN>::NT;
+    __shared__ IkGemmSmem<BM, BN> s;
+    const IkGemmTask tk = a.tasks[blockIdx.y];
+    const int n0 = blockIdx.x * BN;
     float acc[MT][NT][4] = {};
     // Double buffered: while the tile of K chunk i is multiplied, the activations of chunk i + 1 are on their way
     // (cp.async) and its weights are decoded, by whichever warps get there first
@@ -213,7 +247,7 @@ static __global__ void __launch_bounds__(128) k_ik_gemm(IkGemmArgs a) {
             asm volatile("cp.async.commit_group;\n");
             ik_h_dequant<T>(a, tk, n0, (i + 1) * kIkGemmBk, s.w[nxt]);
         }
-        ik_h_mma<BM>(s.a[cur], s.w[cur], acc);
+        ik_h_mma<BM, BN>(s.a[cur], s.w[cur], acc);
         asm volatile("cp.async.wait_all;\n");
         __syncthreads();
     }
@@ -262,10 +296,10 @@ __device__ __forceinline__ void ik_hs_mma(const __half* s_a, const __half* s_w, 
 template <uint32_t T>
 static __global__ void __launch_bounds__(128) k_ik_gemm_split(IkGemmArgs a) {
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
-    if ((int)blockIdx.x >= (a.n_tasks_dev ? *a.n_tasks_dev : a.n_tasks)) return;
-    __shared__ IkGemmSmem<32> s;
-    const IkGemmTask tk = a.tasks[blockIdx.x];
-    const int n0 = blockIdx.y * kIkGemmBn;
+    if ((int)blockIdx.y >= (a.n_tasks_dev ? *a.n_tasks_dev : a.n_tasks)) return;
+    __shared__ IkGemmSmem<32, kIkGemmBn> s;
+    const IkGemmTask tk = a.tasks[blockIdx.y];
+    const int n0 = blockIdx.x * kIkGemmBn;
     float acc[2][8][4] = {};
     const int n_chunks = a.k / kIkGemmBk;
     ik_h_load_a<32>(a, tk, 0, s.a[0]);
@@ -309,26 +343,27 @@ static __global__ void __launch_bounds__(128) k_ik_gemm_split(IkGemmArgs a) {
 #endif
 }
 
-template <uint32_t T, int BM>
+template <uint32_t T, int BM, int BN>
 inline void ik_gemm_launch_t(const IkGemmArgs& a, int grid_tasks, cudaStream_t s) {
-    const dim3 grid(grid_tasks, (a.out_rows + kIkGemmBn - 1) / kIkGemmBn);
+    // The weight tiles of one task run side by side (x), so that its activation tile is read from memory once
+    const dim3 grid((a.out_rows + BN - 1) / BN, grid_tasks);
     if constexpr (BM == 32)
         k_ik_gemm_split<T><<<grid, 128, 0, s>>>(a);
     else
-        k_ik_gemm<T, BM><<<grid, 128, 0, s>>>(a);
+        k_ik_gemm<T, BM, BN><<<grid, BN * 2, 0, s>>>(a);
 }
 
 // Launches the instance of the type, if it is one of Ts
-template <int BM, uint32_t... Ts>
+template <int BM, int BN, uint32_t... Ts>
 inline bool ik_gemm_launch_any(uint32_t type, const IkGemmArgs& a, int grid_tasks, cudaStream_t s) {
     bool found = false;
-    ((type == Ts ? (ik_gemm_launch_t<Ts, BM>(a, grid_tasks, s), found = true) : false), ...);
+    ((type == Ts ? (ik_gemm_launch_t<Ts, BM, BN>(a, grid_tasks, s), found = true) : false), ...);
     return found;
 }
 
-template <int BM>
+template <int BM, int BN = kIkGemmBn>
 inline bool ik_gemm_launch(uint32_t type, const IkGemmArgs& a, int grid_tasks, cudaStream_t s) {
-    return ik_gemm_launch_any<BM, 8, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 40, 42>(type, a, grid_tasks, s);
+    return ik_gemm_launch_any<BM, BN, 8, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 40, 42>(type, a, grid_tasks, s);
 }
 
 }  // namespace tona::cuda

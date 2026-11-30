@@ -92,7 +92,7 @@ double worst_error(const std::vector<float>& y, const std::vector<float>& wf, co
 }
 
 // The F16 GEMM: activations rounded to F16, weights scaled to F16 in shared memory (about 1e-3 of the sum of |terms|)
-template <int BM>
+template <int BM, int BN = 64>
 int check_half(const TypeInfo& ti, const std::vector<uint8_t>& w, const std::vector<float>& wf, int rows, int k,
                bool grouped) {
     const int n_exp = 4, per = grouped ? rows / n_exp : rows, tokens = grouped ? 40 : 100, nu = 3;
@@ -122,12 +122,12 @@ int check_half(const TypeInfo& ti, const std::vector<uint8_t>& w, const std::vec
         cuda_check(cudaMemcpy(dtask1.raw(), &t, sizeof t, cudaMemcpyHostToDevice), "task");
         a.tasks = dtask1.as<IkGemmTask>(), a.x_div = 1, a.n_tasks = 1;
     }
-    if (!ik_gemm_launch<BM>(ti.type, a, grid, nullptr)) return 1;
+    if (!ik_gemm_launch<BM, BN>(ti.type, a, grid, nullptr)) return 1;
     cuda_check(cudaDeviceSynchronize(), "half gemm");
     const auto y = download<float>(dy, (size_t)np * per);
     const double worst = worst_error(y, wf, xr, ids, {np, per, k, grouped ? nu : 1, grouped});
-    std::printf("%s: F16 GEMM %s BM %d, worst error relative to the sum of |terms| %.2e, %s\n", ti.name,
-                grouped ? "grouped" : "dense", BM, worst, worst < 3e-3 ? "ok" : "FAILED");
+    std::printf("%s: F16 GEMM %s BM %d BN %d, worst error relative to the sum of |terms| %.2e, %s\n", ti.name,
+                grouped ? "grouped" : "dense", BM, BN, worst, worst < 3e-3 ? "ok" : "FAILED");
     return worst < 3e-3 ? 0 : 1;
 }
 
@@ -160,10 +160,11 @@ void bench() {
     }
 }
 
-// The grouped GEMM on the gate/up experts of the model: 128 experts of 2304 rows, 4096 pairs, per weight type
-template <int BM>
+// The grouped GEMM on the gate/up experts of the model: 128 experts of 2304 rows, `np` pairs (4096: a pass of 512
+// tokens, 16384: one of 2048), per weight type
+template <int BM, int BN = 64>
 void bench_grouped(const TypeInfo& ti, const DevBuf& dw, const DevBuf& dx, const DevBuf& dids, DevBuf& dy) {
-    const int n_exp = 128, rows = 2304, k = 2304, np = 4096, nu = 8;
+    const int n_exp = 128, rows = 2304, k = 2304, nu = 8, np = (int)(dids.bytes() / 4);
     DevBuf dpairs((size_t)np * 4), dtasks((size_t)(np / 32 + n_exp) * sizeof(IkGemmTask)), dn(4);
     IkGemmArgs a{};
     a.w = dw.as<uint8_t>(), a.xh = dx.as<__half>(), a.pairs = dpairs.as<int32_t>(), a.tasks = dtasks.as<IkGemmTask>();
@@ -175,18 +176,18 @@ void bench_grouped(const TypeInfo& ti, const DevBuf& dw, const DevBuf& dx, const
     for (int r = 0; r < 10; ++r) {
         k_ik_group<BM>
             <<<1, 256>>>(dids.as<int>(), np, n_exp, dpairs.as<int32_t>(), dtasks.as<IkGemmTask>(), dn.as<int>());
-        ik_gemm_launch<BM>(ti.type, a, a.n_tasks, nullptr);
+        ik_gemm_launch<BM, BN>(ti.type, a, a.n_tasks, nullptr);
     }
     cudaEventRecord(e1);
     cudaEventSynchronize(e1);
     float ms = 0;
     cudaEventElapsedTime(&ms, e0, e1);
-    std::printf("%s: grouped BM %d %.3f ms (%.1f TFLOPS useful)\n", ti.name, BM, ms / 10,
+    std::printf("%s: grouped BM %d BN %d %.3f ms (%.1f TFLOPS useful)\n", ti.name, BM, BN, ms / 10,
                 2.0 * np * rows * k / (ms / 10 * 1e9));
 }
 
-void bench_experts() {
-    const int n_exp = 128, rows = 2304, k = 2304, np = 4096;
+void bench_experts(int np) {
+    const int n_exp = 128, rows = 2304, k = 2304;
     std::vector<int> ids((size_t)np);
     std::uniform_int_distribution<int> pick(0, n_exp - 1);
     for (auto& v : ids) v = pick(rng);
@@ -194,16 +195,17 @@ void bench_experts() {
         for (const TypeInfo& ti : kTypes)
             if (ti.type == t) {
                 const auto w = random_rows(ti, (int64_t)rows * n_exp, k);
-                DevBuf dw = upload(w), dids = upload(ids), dx((size_t)512 * k * 2), dy((size_t)np * rows * 4);
+                DevBuf dw = upload(w), dids = upload(ids), dx((size_t)np / 8 * k * 2), dy((size_t)np * rows * 4);
                 cuda_check(cudaMemset(dx.raw(), 0, dx.bytes()), "x");
                 bench_grouped<32>(ti, dw, dx, dids, dy);
                 bench_grouped<64>(ti, dw, dx, dids, dy);
+                bench_grouped<64, 128>(ti, dw, dx, dids, dy);
             }
     }
 }
 
 int main(int argc, char** argv) {
-    if (argc > 1) return bench(), bench_experts(), 0;
+    if (argc > 1) return bench(), bench_experts(argc > 2 ? std::atoi(argv[2]) : 4096), 0;
 
     int fails = 0;
     const int rows = 96, k = 1024;
@@ -212,7 +214,7 @@ int main(int argc, char** argv) {
         std::vector<float> wf((size_t)rows * k);
         tona::dequantize_rows(ti.type, w.data(), 0, rows, k, wf.data());
         fails += check_half<128>(ti, w, wf, rows, k, false) + check_half<32>(ti, w, wf, rows, k, true) +
-                 check_half<64>(ti, w, wf, rows, k, true);
+                 check_half<64>(ti, w, wf, rows, k, true) + check_half<64, 128>(ti, w, wf, rows, k, true);
     }
     std::printf(fails ? "test_cuda_ik_gemm: %d FAILED\n" : "test_cuda_ik_gemm: ok\n", fails);
     return fails ? 1 : 0;

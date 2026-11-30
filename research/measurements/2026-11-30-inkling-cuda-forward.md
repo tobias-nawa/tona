@@ -330,3 +330,74 @@ the other checks. Kept.
 End-to-end: `tona-server` with `--ctx 20000` chose the larger chunk, loaded (12.16 GB VRAM) and answered both chat
 requests correctly at 83.4 and 75.4 tok/s (decode, speculative history drafts on).
 
+
+## Run 4, expert weight decode and tile (plan, written before the run)
+
+Analysis (grouped expert GEMM, gate/up of 128 experts, IQ2_XXS, one layer, `test_cuda_ik_gemm --bench PAIRS`, pairs 16,384
+= a 2,048-token chunk; parts of the loop left out one at a time by a macro in a scratch copy, 8.1 ms with everything):
+
+| Left out | ms | Share of the 8.1 ms |
+|---|---|---|
+| weight decode | 5.5 (32 rows), 6.0 (64 rows) | 2.1 to 2.6 ms (26 to 32 %) |
+| multiplication (mma) | 7.0 (32), 5.9 (64) | 1.1 to 2.2 ms |
+| decode and multiplication | 3.4 | floor: 3.4 ms (42 %) |
+
+The floor is what stays when the decode and the multiplication are gone: the activation tile of a task is read again
+for every block of 64 weight rows (2304 / 64 = 36 times: 2.7 GB through L2 per GEMM at 16,384 pairs), the
+`__syncthreads` of every K chunk, the epilogue, and the weights from memory (175 MB, 0.4 ms). The decode itself is the
+lookup of the IQ grids, not the integer to F16 conversion: replacing the conversion by half2 arithmetic (byte permute
+into the exponent of 1024, subtract, multiply by the F16 scale) saved 0.12 ms of 2.64 (4.5 %) in the bench.
+
+Changes under test, in order of the analysis:
+1. F16 byte trick for the decode of the signed types without an offset (the experts' gate/up; the F16 scale is rounded
+   once more than before: relative error of the test 4.5e-05 to 1.1e-04 of the sum of |terms|, bound 3e-3);
+2. 128 weight rows per block (8 warps) for the 64-row expert tile: the activation tile is read half as often;
+3. the weight tiles of one task side by side in the grid, so that its activation tile is read from memory once;
+4. tile rule: 64 rows with 128 weight rows from 768 tokens (measured at 1,024: 1,351 against 1,298 with 32 rows and
+   64 weight rows, at 512 the other way round: 1,177 against 1,199).
+Tried and dropped: 32 rows with 128 weight rows (split-K over 8 warps): 8.82 ms against 8.26 ms in the bench.
+
+| Item | Plan |
+|---|---|
+| Question | what do changes 1 to 4 gain over commit 9097fcc9, at 512, 4K, 16K and 32K |
+| Arms | A = the binary of 9097fcc9; B = the working tree; AB/BA, 3 rounds, `--prefill` with chunk 2,048 (512 for the 512-token prompt), `TONA_IK_MAX_PASS=2048`, three internal rounds, the first is cold |
+| Expectation | experts 692 to about 600 ms of a 1,560 ms chunk at 2,048 (bench: 8.1 to 7.2 ms of the gate/up GEMM, -11 %), so +6 to +10 % at 4K, 16K and 32K (1,310 to 1,400 to 1,440); 512 prompt: +1 to +2 % (decode only) |
+| Active tooling | none |
+| Size | as run 4 lever 4: 3 rounds x 2 arms x about 6 minutes: about 40 minutes of GPU 0 |
+| Check after | rule 3 at chunk 2,048 as in lever 4 (code and shell, `--nll-tail 512`, four offsets); the activation and the multiplication are unchanged, the weights get one more F16 rounding of the scale |
+
+### Run 4, expert weight decode and tile: results
+
+Conditions: same VM and GPU 0; `quiet_check` ok before (18:51) and after (19:06) the timing runs, before (19:07) and
+after (19:19) the rule-3 runs.
+
+Prefill rate (tok/s, mean of rounds 2 and 3 of three AB/BA runs; spread of the six values in brackets). A = commit
+9097fcc9, B = changes 1 to 4:
+
+| Prompt | A | B | Gain | Expectation |
+|---|---|---|---|---|
+| 512 tokens (chunk 512) | 1,214 (1,208 to 1,227) | 1,224 (1,217 to 1,231) | +0.8 % | +1 to +2 % |
+| 4,096 (chunk 2,048) | 1,310 (1,309 to 1,316) | 1,447 (1,446 to 1,448) | +10.5 % | +6 to +10 % |
+| 16,384 | 1,244 (1,243 to 1,247) | 1,366 (1,365 to 1,367) | +9.8 % | +6 to +10 % |
+| 32,768 | 1,170 (1,169 to 1,171) | 1,278 (1,277 to 1,279) | +9.2 % | +6 to +10 % |
+
+The short prompt moves by less than the spread of its own runs (1,208 to 1,227): it uses the 32-row tile, which only
+got the faster decode. Per change (4,096 prompt, single runs, chunk 2,048): decode trick +1.8 % (1,310 to 1,334; 1,360
+in the run after the load stride was generalized), 128 weight rows +5.7 % (1,360 to 1,438), grid order +0.8 % (1,438 to
+1,450). Expert tile at chunk 1,024 with the new kernel: 1,351 (64 rows) against 1,298 (32 rows).
+
+Why the rest stays: after the changes the gate/up GEMM at 16,384 pairs takes 7.1 ms (IQ2_XXS) of which the ablation floor
+(activation reads, synchronization, epilogue, weights from memory) was 3.4 ms and the grid-order change moved nothing in
+the bench; the multiplication is 1.1 to 2.2 ms. The remaining expert time is therefore not multiplication bound, and an
+int8 multiplication (lever 1) can take at most the 1.1 to 2.2 ms of 7.1: the bound stays at about 15 % of the expert
+time, 7 % of a chunk. Lever 1 is not built.
+
+Rule 3 at chunk 2,048 (same method as lever 4; pooled, 9,996 tokens per text):
+
+| Text | Mean d (wide - narrow) | 95 % interval | Per run (mean d) |
+|---|---|---|---|
+| Code | -0.00123 | [-0.00390, +0.00145] | -0.0062, -0.0038, -0.0001, +0.0058 |
+| Shell | +0.00041 | [-0.00214, +0.00296] | +0.0009, -0.0003, -0.0033, +0.0048 |
+
+Verdict: pass (upper ends 0.0015 and 0.0030, limit 0.01). Kept.
+

@@ -9,9 +9,16 @@ namespace {
 // Tokens per expert tile: the weights of an expert are decoded once per tile, so a wide pass wants fewer, taller tiles
 int expert_bm(int nt) {
     static const int forced = (int)env::integer("TONA_IK_BM", 0);  // test switch: 32, 64 or 128 for every width
-    // Measured on a 4,096-token prompt (research/measurements/2026-11-30-inkling-cuda-forward.md, run 4): 32 up to
-    // 1,024 tokens, 64 at 2,048; a tile taller than the tokens an expert gets (nt / 16 on average) wastes its rows
-    return forced ? forced : (nt >= 2048 ? 64 : 32);
+    // Measured on a 4,096-token prompt (research/measurements/2026-11-30-inkling-cuda-forward.md, run 4): 32 rows at
+    // 512 tokens, 64 rows (with 128 weight rows per block) from 1,024; a tile taller than the tokens an expert gets
+    // (nt / 16 on average) wastes its rows
+    return forced ? forced : (nt >= 768 ? 64 : 32);
+}
+// Weight rows per block of the 64-row expert tile: the activation tile is read once for twice the rows (test switch
+// TONA_IK_BN)
+int expert_bn() {
+    static const int bn = (int)env::integer("TONA_IK_BN", 128);
+    return bn;
 }
 }  // namespace
 
@@ -53,8 +60,10 @@ void IkForward::Impl::launch_experts(uint32_t type, const kern::MatvecArgs& m, c
     a.w = m.w, a.xh = xh, a.pairs = gpairs.as<int32_t>(), a.tasks = gtasks.as<IkGemmTask>();
     a.y = m.y, a.row_bytes = m.row_bytes, a.exp_bytes = m.exp_bytes, a.k = m.k, a.out_rows = m.out_rows;
     a.n_tasks_dev = gcount.as<int>(), a.x_div = m.x_div, a.n_tasks = (int)(nt * h.n_used / bm + h.n_expert);
+    const bool wide_n = expert_bn() == 128;
     const bool ok = bm == 128  ? ik_gemm_launch<128>(type, a, a.n_tasks, st)
-                    : bm == 64 ? ik_gemm_launch<64>(type, a, a.n_tasks, st)
+                    : bm == 64 ? (wide_n ? ik_gemm_launch<64, 128>(type, a, a.n_tasks, st)
+                                         : ik_gemm_launch<64>(type, a, a.n_tasks, st))
                                : ik_gemm_launch<32>(type, a, a.n_tasks, st);
     if (!ok) throw std::runtime_error("IkForward: expert GEMM type");
 }
