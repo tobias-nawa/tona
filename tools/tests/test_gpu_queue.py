@@ -5,7 +5,15 @@ import threading
 import time
 
 import gpu_queue
+import pytest
 from conftest import ROOT
+
+
+@pytest.fixture(autouse=True)
+def _outside_a_queue_job(monkeypatch):
+    # `just test` itself runs as a queue job; its held markers would make these tests refuse or skip the queue.
+    monkeypatch.delenv("TONA_GPU_LOCK_HELD", raising=False)
+    monkeypatch.delenv("TONA_CPU_LOCK_HELD", raising=False)
 
 
 def test_tickets_are_numbered_in_order_and_dead_ones_dropped(tmp_path):

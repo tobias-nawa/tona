@@ -1,0 +1,76 @@
+package server
+
+import (
+	"errors"
+	"log"
+	"net/http"
+
+	"github.com/tobias-nawa/tona/app/internal/chats"
+)
+
+func (s *api) listChats(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"chats": s.cfg.Chats.List()})
+}
+
+func (s *api) createChat(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Title string `json:"title"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	c, err := s.cfg.Chats.Create(body.Title)
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, c)
+}
+
+func (s *api) getChat(w http.ResponseWriter, r *http.Request) {
+	c, err := s.cfg.Chats.Get(r.PathValue("id"))
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, c)
+}
+
+func (s *api) renameChat(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Title string `json:"title"`
+	}
+	if !readJSON(w, r, &body) {
+		return
+	}
+	m, err := s.cfg.Chats.Rename(r.PathValue("id"), body.Title)
+	if err != nil {
+		storeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, m)
+}
+
+func (s *api) deleteChat(w http.ResponseWriter, r *http.Request) {
+	if err := s.cfg.Chats.Delete(r.PathValue("id")); err != nil {
+		storeError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// storeError maps the store's errors to answers; anything else is logged and answered without its details, which
+// may hold a path.
+func storeError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, chats.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "This chat does not exist.")
+	case errors.Is(err, chats.ErrTooLarge):
+		writeError(w, http.StatusRequestEntityTooLarge, "too_large", "The message or the chat is too long.")
+	case errors.Is(err, chats.ErrInvalid):
+		writeError(w, http.StatusBadRequest, "invalid", "Give a title of 1 to 120 characters.")
+	default:
+		log.Printf("chat store: %v", err)
+		writeError(w, http.StatusInternalServerError, "store", "tona-app could not save the chat.")
+	}
+}

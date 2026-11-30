@@ -11,3 +11,5 @@ The [project README](../README.md) comes first.
 | [backends/](backends/README.md) | backend authors | [interface and tiers](backends/README.md), [blueprint](backends/blueprint.md), [reference-platform](backends/reference-platform.md), [cuda](backends/cuda.md), [hip-other-amd](backends/hip-other-amd.md), [intel-xe2](backends/intel-xe2.md), [metal](backends/metal.md), [vulkan](backends/vulkan.md) |
 | [hardware/](hardware/README.md) | hardware classes | [index](hardware/README.md), PC 12/16/24 GB VRAM, Mac 16 GB to 64 GB and larger, [mac-chips](hardware/mac-chips.md) |
 | [architecture/](architecture/) | engine design | [model-architectures](architecture/model-architectures.md), [expert-tiers](architecture/expert-tiers.md), [vram-giveback](architecture/vram-giveback.md) |
+
+tona-app, the chat in the browser (not in a release yet): [app/README.md](../app/README.md).

@@ -40,7 +40,8 @@ struct ModelCard {
     std::string source;  // file of the measurement or the model card
     double size_gb = 0;
     std::string license;
-    bool license_checked = false;  // false: "licence text not checked yet"
+    bool license_checked = false;                         // false: "licence text not checked yet"
+    std::string license_name, license_url, license_note;  // shown before a download (install::LicenceInfo)
 };
 
 struct Offer {
