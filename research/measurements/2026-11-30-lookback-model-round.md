@@ -191,3 +191,26 @@ Improved variant tried (one): the staleness feature itself, with the reversal si
 statement that names them. Results follow below. Searched for a cheaper route on 2026-11-30 (topics: supersession and
 staleness in agent memory, temporal validity of retrieved context; window: this session, local notes in
 research/papers.md): nothing that works at section level without a model call per pair.
+
+## Stale signal fixed: ablation of the improved variant (synthetic seeds 1 to 3, same summaries)
+
+The sabotage check of the new test: `test_stale_reversal` run against the old `features.cpp` (a copy compiled outside the
+tree) fails at `idx.features(1).stale == 0.5`; with the fix it passes.
+
+Change: reversal anchors come only from the statement that names them; that precise signal is evaluated first; the file
+signal counts a later-edited read in full and a later-edited edit at half. Weights as before (stale 0.30).
+
+| Config | keep | fade | superseded | stale | returns | tokens | keep vs old | stale vs old | superseded vs old |
+|---|---|---|---|---|---|---|---|---|---|
+| engine, old stale signal | 0.705 | 0.637 | 0.462 | 0.209 | 0.556 | 16.3K | | | |
+| engine, fixed signal | 0.687 | 0.571 | 0.572 | 0.132 | 0.778 | 16.1K | -0.018 (0.010) | -0.070 (0.036) | +0.109 (0.036) |
+| fixed signal, stale weight 0 | 0.684 | 0.580 | 0.519 | 0.184 | 0.778 | 16.3K | -0.020 (0.037) | -0.026 (0.052) | +0.059 (0.015) |
+| fixed signal, stale weight 0.6 | 0.725 | 0.610 | 0.576 | 0.222 | 0.889 | 16.2K | +0.025 (0.012) | +0.018 (0.094) | +0.109 (0.080) |
+| fixed signal, stale weight 0.9 | 0.538 | 0.336 | 0.283 | 0.242 | 0.889 | 13.9K | -0.159 (0.090) | +0.028 (0.078) | -0.183 (0.115) |
+| recency | 0.360 | 0.456 | 0.759 | 0.025 | 0.333 | 16.3K | -0.338 (0.081) | -0.183 (0.057) | +0.293 (0.038) |
+
+(Standard errors of the paired per-seed differences, three seeds; `returns` has 9 checkpoints.) The fixed signal at the
+hand-set weight lowers the stale rate by 0.07 (about two standard errors) and raises superseded by 0.11 (three standard
+errors) for 0.018 of keep (1.8 standard errors). It is kept. Raising the stale weight does not help (no monotone effect on
+stale, keep falls at 0.9); the weight stays 0.30. The stale rate is still above recency (0.13 against 0.03): what remains
+is not covered by this signal and is the next thing to find.
