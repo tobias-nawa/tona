@@ -234,3 +234,27 @@ differences, as before; with 3 sessions and 3 seeds it is rough. Expectation: th
 fewer facts than at 16K, and about what the recorded compaction keeps (keep 0.07 on C) or more, because it chooses by
 value per token and writes the artifact trail itself; the harness at the engine's budget keeps more of the tail
 verbatim and so more `keep` facts that lie there. A result outside is a finding. Tooling: none.
+
+## Budget curve: plan (written before the runs)
+
+Question and decision: at which budget (tokens of the rewritten history, without the overhead) is Lookback better than the
+harness compaction, is it better at every size, where is the knee (doubling the budget adds less than 5 points of keep),
+and which default budget follows. Both arms at 2K, 4K, 8K, 16K, 32K and 64K tokens, on corpus C (3 sessions, cut at the
+recorded cut) and the synthetic seeds 1 to 3 (cut at the end of the session), plus the recorded real compaction as its
+own point at its size (about 2.5K to 3.4K tokens, scored by `score_capture.py`, no model call).
+
+| Item | Value |
+|---|---|
+| Engine arm | `--budget N` (44 % summaries, 56 % tail), one compaction at the cut, summaries from the cache (the engine's misses near the cut are filled in the first run of each session: about 1 to 5 calls of 4 to 10 s) |
+| Harness arm | harness simulation, summary at most min(3,000, 0.4 N) tokens, verbatim tail N minus that (the model decides how long the summary really is; the measured size is reported next to N), one model call per point |
+| Points | 6 budgets x 6 sessions x 2 arms = 72 compactions; 36 model calls for the harness, plus about 10 summary fills |
+| Model call | harness: prefill of about 120K tokens at about 4K tokens per second (30 s, research/79 section 2 estimate) plus decode of 0.5K to 3K tokens at about 100 tokens per second (5 to 30 s, part 1 measured about 100 tokens per second): about 45 s; engine fills 4 to 10 s |
+| GPU parts | 2 model loads (11 s each, part 1): part A corpus C (18 harness points, about 14 min), part B synthetic seeds (18 points, about 14 min); total about 30 min of GPU |
+| Rounds | 1 (greedy); spread: per-session values and the standard error of the paired differences between arms; with 3 and 3 sessions it is rough |
+| Active tooling | none; `TONA_DETERMINISTIC=1` |
+
+Expectation: keep rises with the budget for both arms; the engine is above the harness at small budgets (value per token,
+artifact trail by the engine) and the arms meet when the budget holds most of the history (at 64K the tail alone holds
+half of the 120K tokens); the knee of the engine lies at 8K to 16K (an estimate from the 16K synthetic result, keep
+0.69, and the 3K corpus C result); stale rises with the engine's budget (more old sections kept). A result outside is a
+finding.

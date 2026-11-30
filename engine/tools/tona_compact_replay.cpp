@@ -154,7 +154,7 @@ void run_engine(Run& r, const std::vector<size_t>& ends, size_t max_events) {
 void run_harness(Run& r, const std::vector<size_t>& ends, size_t max_events) {
     replay::VariantConfig cfg;
     cfg.n_ctx = r.n_ctx, cfg.overhead = r.overhead, cfg.trigger = r.a.num("trigger", 0.9),
-    cfg.keep_tail = (size_t)r.a.num("keep-tail", 20000);
+    cfg.keep_tail = (size_t)r.a.num("keep-tail", 20000), cfg.summary_tokens = (int)r.a.num("summary-tokens", 3000);
     replay::HarnessSim sim(cfg, r.model.get(), r.count);
     for (const size_t end : ends) {
         if ((int)max_events <= r.events) break;
