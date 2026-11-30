@@ -1,7 +1,7 @@
 # 88 - Text mark for chat prose (AI Act Art. 50(2))
 
-Research note, 2026-11-29. Status: design and code written; **unit tests, builds and all measurements are still pending**
-(the machine queue was blocked by a long exclusive run when this was written). Sections marked *pending* have no numbers yet.
+Research note, 2026-11-29. Status: built, unit-tested and measured for quality and detection; the speed run is in
+[research/measurements/2026-11-29-text-watermark.md](measurements/2026-11-29-text-watermark.md).
 Not legal advice; legal basis: `research/86-legal-position.md` section 14 and `research/87-legal-verification.md`
 (branches `research/legal-position`, `research/legal-verification`).
 
@@ -78,13 +78,11 @@ Detection needs the tokenizer of the generating model (`tona detect` tries all i
 ## 4. Cost
 
 Per marked step: 30 passes over the candidates (20 with top-k 20), a few microseconds; the unrestricted case (no top-k) costs
-about 30 x vocabulary fused multiply-adds. *Pending*: decode tok/s before and after with `scripts/ab.py` (A: build of
-origin/main, B: this branch; workload with sampling; plan to be written first), greedy and sampled.
+about 30 x vocabulary fused multiply-adds. Decode tok/s before and after: see the measurement file (`scripts/ab.py`).
 
-## 5. Measurements (pending)
+## 5. Measurements
 
-Planned with `scripts/wm_eval.py` (200 prose prompts, 500 tokens, server defaults for sampling):
-detection rate at the first 100/200/500 tokens and for the whole text, after edits of 10 % and 30 % of the words, on the
-unmarked arm (base build) and on public-domain windows; quality: mean -log p of the drawn token and mean entropy under the
-model's own distribution, `TONA_WM_STATS=1`, marked against unmarked build, bootstrap over responses.
-Unit-level results (synthetic model stand-in) come from `test_watermark` once it ran.
+All numbers, the plan and the runs: [research/measurements/2026-11-29-text-watermark.md](measurements/2026-11-29-text-watermark.md).
+Summary: greedy tokens identical to main; quality +0.0023 nats (interval -0.0015 .. +0.0061); zero false alarms in 350
+unmarked texts; detection depends on the entropy of the text (reference model about 0.3 nats: 24 % of 500-token answers,
+4 of 5 answers over 890 tokens). Decision: ship the distortion-free mark as it is.
