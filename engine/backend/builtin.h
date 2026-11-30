@@ -61,7 +61,8 @@ inline void register_builtin() {
                    cuda::probe,
                    {{ArchId::Qwen35Moe, registry::QuantSet(cuda::weight_types()), registry::Tier::Experimental},
                     {ArchId::Qwen4Exp, registry::QuantSet(cuda::weight_types()), registry::Tier::Experimental},
-                    {ArchId::NemotronHMoe, registry::QuantSet(cuda::weight_types()), registry::Tier::Experimental}},
+                    {ArchId::NemotronHMoe, registry::QuantSet(cuda::weight_types()), registry::Tier::Experimental},
+                    {ArchId::Inkling2Loop, registry::QuantSet(cuda::weight_types()), registry::Tier::Experimental}},
                    cuda::create_any});
 #endif
 }

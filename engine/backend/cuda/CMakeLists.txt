@@ -40,7 +40,9 @@ add_library(tona_backend_cuda STATIC
     nh_draft_pass.cu
     lilicorr.cu
     ik_forward.cu
-    ik_visit.cu)
+    ik_visit.cu
+    ik_state.cu
+    ik_backend.cu)
 target_include_directories(tona_backend_cuda PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(tona_backend_cuda PUBLIC tona_model tona_cpu CUDA::cudart ${CMAKE_DL_LIBS})
 target_compile_definitions(tona_backend_cuda INTERFACE TONA_HAVE_CUDA=1)

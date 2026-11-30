@@ -219,6 +219,7 @@ std::unique_ptr<backend::Backend> create_any(const ModelBase& m, const backend::
     if (const auto* q35 = dynamic_cast<const Qwen35MoeModel*>(&m)) return create(*q35, o);
     if (const auto* q4 = dynamic_cast<const Qwen4ExpModel*>(&m)) return create(*q4, o);
     if (const auto* nh = dynamic_cast<const NemotronHMoeModel*>(&m)) return create(*nh, o);
+    if (const auto* ik = dynamic_cast<const Inkling2LoopModel*>(&m)) return create(*ik, o);
     throw std::runtime_error("CUDA backend: unsupported model architecture");
 }
 

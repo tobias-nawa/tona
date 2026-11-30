@@ -31,6 +31,7 @@ struct IkQuantX {
 // The state of one visit: convolution histories of K, V, the attention output and the MoE output, and the KV cache
 struct IkSlot {
     DevBuf hist_k, hist_v, hist_o, hist_f, kc, vc;
+    bool local = false;
 };
 
 constexpr int kSideK = 0, kSideV = 1, kSideG = 2;
@@ -63,6 +64,10 @@ struct IkForward::Impl {
     void copy(float* dst, const float* src, size_t n);
 
     std::vector<float> step(int32_t token, ref::Trace* tr);
+    // State (ik_state.cu)
+    std::vector<DevBuf*> state_bufs();  // histories of every slot, then the rings of the local ones, in slot order
+    std::vector<DevBuf*> hist_bufs();
+    std::vector<IkSlot*> global_slots();
     void forward_body();  // the visits and the head up to the logits on the device
     void capture_graph();
 
@@ -90,15 +95,14 @@ struct IkForward::Impl {
     std::vector<DevBuf> blocks, bank;  // the residual block states and the bank of the loop messages
     int n_blocks = 0, n_bank = 0, prelude_blocks = 0;
     // One stream for everything; once the first token has allocated every buffer, a token is one replayed graph (the
-    // position is read from the device, TONA_IK_GRAPH=0 turns it off)
+    // position is read from the device, TONA_IK_GRAPH_OFF=1 turns it off)
     cudaStream_t st = nullptr, side[3] = {};
     cudaEvent_t ev_fork = nullptr, ev_join[3] = {};
     void fork();       // the side streams start after the work queued on st so far
     void join(int k);  // st waits for the work queued on side stream k
     cudaGraphExec_t graph = nullptr;
     bool use_graph = true, warmed = false;
-    int skip = 0;  // TONA_IK_SKIP: bit mask of work to leave out, for timing only (the output is garbage)
-    DevBuf pos_dev;
+    DevBuf pos_dev, saved, hist_mark;
     IkProf prof;
     IkQuantX qx_in, qx_o, qx_y, qx_act, qx_head;
 };

@@ -21,7 +21,6 @@ IkForward::Impl::Impl(const Inkling2LoopModel& model, int64_t max_ctx_)
     }
     pos_dev.alloc(8);
     use_graph = !env::flag("TONA_IK_GRAPH_OFF");
-    skip = (int)env::integer("TONA_IK_SKIP", 0);
     ring_len = (int)h.window + 8;  // the window plus the widest call
     blocks.resize(kBlockPool);
     bank.resize(kBankPool);
@@ -33,7 +32,8 @@ IkForward::Impl::Impl(const Inkling2LoopModel& model, int64_t max_ctx_)
         s.hist_v.alloc(hist * kv * 4);
         s.hist_o.alloc(hist * h.d * 4);
         s.hist_f.alloc(hist * h.d * 4);
-        const size_t rows = h.is_local(v.layer) ? (size_t)ring_len : (size_t)max_ctx;
+        s.local = h.is_local(v.layer);
+        const size_t rows = s.local ? (size_t)ring_len : (size_t)max_ctx;
         s.kc.alloc(rows * kv * 2);
         s.vc.alloc(rows * kv * 2);
     }
@@ -106,7 +106,7 @@ void IkForward::Impl::mv(const TensorInfo& w, IkQuantX& q, int vec, const float*
     a.y = y;
     a.row_bytes = type_row_bytes(w.type, in), a.exp_bytes = a.row_bytes * out;
     a.k = in, a.out_rows = out, a.n_used = 1, a.nb = 1, a.x_div = 1;
-    if (!(skip & 2)) kern::launch_matvec(w.type, a, st);
+    kern::launch_matvec(w.type, a, st);
     prof.mark(kKindMv);
 }
 
@@ -132,7 +132,7 @@ void IkForward::Impl::mix(const std::vector<const float*>& oldest_first, const f
         a.norm_eps = h.rms_eps;
         for (int j = 0; j < nq; ++j) a.norm_w[j] = norms[j] ? w32(*norms[j]) : nullptr;
     }
-    if (!(skip & 16)) launch_ik_depth_mix(a, st);
+    launch_ik_depth_mix(a, st);
     prof.mark(kKindMix);
 }
 
@@ -143,12 +143,12 @@ IkCtlArgs IkForward::Impl::ctl_args(const Inkling2Loop& L, int c, float* x, cons
 }
 
 void IkForward::Impl::control(const Inkling2Loop& L, int c, float* x, const float* message) {
-    if (!(skip & 8)) launch_ik_controller(ctl_args(L, c, x, message, 0), st);
+    launch_ik_controller(ctl_args(L, c, x, message, 0), st);
     prof.mark(kKindCtl);
 }
 
 void IkForward::Impl::rms(float* x, const TensorInfo* weight) {
-    if (!(skip & 32)) launch_ik_rmsnorm({x, weight ? w32(*weight) : nullptr, x, (int)h.d, 1, h.rms_eps}, st);
+    launch_ik_rmsnorm({x, weight ? w32(*weight) : nullptr, x, (int)h.d, 1, h.rms_eps}, st);
     prof.mark(kKindRms);
 }
 
@@ -160,7 +160,7 @@ IkConvArgs IkForward::Impl::conv_args(DevBuf& hist, const float* x, const float*
 }
 
 void IkForward::Impl::run_conv(const IkConvArgs& a) {
-    if (!(skip & 64)) launch_ik_short_conv(a, st);
+    launch_ik_short_conv(a, st);
     prof.mark(kKindConv);
 }
 
@@ -187,7 +187,7 @@ void IkForward::Impl::head() {
     a.w = raw(w).as<uint8_t>(), a.xq = qx_head.xq.as<int8_t>(), a.meta = qx_head.meta.as<kern::Q8Meta>(), a.xf = x;
     a.y = lg, a.row_bytes = type_row_bytes(w.type, (int)h.d), a.k = (int)h.d, a.out_rows = (int)h.vocab_real;
     a.n_used = 1, a.nb = 1, a.x_div = 1;
-    if (!(skip & 4)) kern::launch_matvec(w.type, a, st);
+    kern::launch_matvec(w.type, a, st);
     prof.mark(kKindMv);
     k_ik_softcap<<<(unsigned)((h.vocab + 255) / 256), 256, 0, st>>>(lg, (int)h.vocab, (int)h.vocab_real,
                                                                     h.final_softcap, 1);

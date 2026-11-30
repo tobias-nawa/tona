@@ -23,7 +23,25 @@ public:
     // The logits [vocab] (rows beyond the tokenizer's vocabulary are -inf); the trace as ref::Inkling2Oracle::step
     std::vector<float> step(int32_t token, ref::Trace* trace = nullptr);
     int64_t pos() const;
+    int64_t max_ctx() const;
     void reset();
+    void set_pos(int64_t p);  // back to an earlier position (the caches of later positions are stale)
+    // Uploads every weight and runs one token (then reset), so a lack of memory shows at the start
+    void warm();
+
+    // The state of a sequence besides the global KV caches (convolution histories, rings of the local layers) and the
+    // global caches by position. A save point lives on the device; export and import move it through the host.
+    size_t state_bytes() const;
+    size_t kv_row_bytes() const;  // per position, all global visits, K and V
+    void save();
+    void restore();
+    void export_saved(uint8_t* host) const;
+    void import_saved(const uint8_t* host);
+    void export_kv(uint8_t* host, int64_t n_pos) const;
+    void import_kv(const uint8_t* host, int64_t n_pos);
+    // The convolution histories only, to roll a pass back: mark before it, rewind after it
+    void mark_hist();
+    void rewind_hist();
 
     struct Impl;
 

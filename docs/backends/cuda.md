@@ -50,6 +50,15 @@ compute peaks.
 - Design: a wait cap and pause like the reference (kernel ends voluntarily, host restarts from the step), or short launches
   in a CUDA graph; decide from the measured limit.
 
+## Inkling-2-Mini
+
+`inkling2_loop` runs resident (all weights in VRAM, 11.4 GB for the IQ3_S file; the context is what the card leaves,
+about 40K tokens on 16 GB). One sequence, no drafter; a token is one replayed CUDA graph. Test switches (not for
+production): `TONA_IK_PROF=1` prints GPU time per part of a visit, `=2` per kind of kernel (events; the table is
+written when the program ends); `TONA_IK_GRAPH_OFF=1` runs the kernels one by one instead of the graph.
+`tona-ik-dump` (`engine/backend/cuda/tools/`) writes logits and per-visit traces for `tools/logits_compare.py` and
+`tools/trace_compare.py`, and times decode (`--time N`).
+
 ## Open questions
 
 1. Grid barrier cost and launch overhead per SM count: measured on RTX 5060 Ti (36 SMs, `sm_120`): `grid.sync()` **0.534-0.780 us/barrier**, CUDA Graph dependent **0.603 us/node** [M]. Still open on Ada 46-84 SMs (RTX 4070 / 4090).

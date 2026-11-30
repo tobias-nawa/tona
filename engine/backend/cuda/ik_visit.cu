@@ -64,7 +64,7 @@ void IkForward::Impl::attention_inputs(const Inkling2Visit& v, float* in[3]) {
         IkCtlBatch b{};
         for (int j = 0; j < 3; ++j) b.item[j] = ctl_args(L.loop, j, in[j], sc("msg", 4 * d) + (size_t)j * d, j);
         b.n = 3;
-        if (!(skip & 8)) launch_ik_controllers(b, st);
+        launch_ik_controllers(b, st);
         prof.mark(kKindCtl);
     }
     prof.mark(kPartCtl);
@@ -175,7 +175,7 @@ void IkForward::Impl::moe(const Inkling2Layer& L, float* y, float* out) {
     a.nb = 1, a.x_div = nu, a.k = d, a.out_rows = 2 * ff, a.w = raw(*w.gate_exps).as<uint8_t>(),
     a.y = sc("gu", (size_t)nu * 2 * ff);
     a.row_bytes = type_row_bytes(w.gate_exps->type, d), a.exp_bytes = a.row_bytes * 2 * ff;
-    if (!(skip & 1)) kern::launch_matvec(w.gate_exps->type, a, st);
+    kern::launch_matvec(w.gate_exps->type, a, st);
     prof.mark(kKindMv);
     qx_act.ensure((size_t)nu * ff);
     k_ik_situ_quant<<<(unsigned)((nu * ff + 255) / 256), 256, 0, st>>>(
@@ -185,7 +185,7 @@ void IkForward::Impl::moe(const Inkling2Layer& L, float* y, float* out) {
     b.xq = qx_act.xq.as<int8_t>(), b.meta = qx_act.meta.as<kern::Q8Meta>(), b.x_div = 1, b.k = ff, b.out_rows = d;
     b.w = raw(*w.down_exps).as<uint8_t>(), b.y = sc("ey", (size_t)nu * d);
     b.row_bytes = type_row_bytes(w.down_exps->type, ff), b.exp_bytes = b.row_bytes * d;
-    if (!(skip & 1)) kern::launch_matvec(w.down_exps->type, b, st);
+    kern::launch_matvec(w.down_exps->type, b, st);
     prof.mark(kKindMv);
     if (out) {  // otherwise the combine is part of the FFN convolution
         k_ik_moe_combine<<<(unsigned)((d + 255) / 256), 256, 0, st>>>(b.y, wts, out, d, nu, 1);

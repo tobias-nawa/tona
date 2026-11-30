@@ -55,7 +55,7 @@ the forward launches many small kernels per visit without graphs, which is the f
 | Expectation | Tona decode 70 to 76 tok/s: 77.4 tok/s measured at a 16-token prompt and 64 decode steps (commit cdd42e47), minus 1 to 9 % for the longer attention (4 global layers read all keys, 20 local layers up to 512); sequential prompt pass: the same rate as decode, no batching. llama.cpp: decode 77.3, prefill 1910 (run 1) |
 | Tolerance | Tona decode below 65 or above 80 is a finding; llama.cpp within 1 % of run 1 |
 | Active tooling | none (no `TONA_IK_PROF`, `TONA_IK_SKIP`, `TONA_IK_GRAPH_OFF`; the graph is on) |
-| Method for where the time goes | per-part GPU time with CUDA events (`TONA_IK_PROF=1` or `2`), then ablation in the graph (`TONA_IK_SKIP`: the work of a part is left out, the output is garbage, only the time counts); these runs are for diagnosis, their numbers are in the table below, not in the rates |
+| Method for where the time goes | per-part GPU time with CUDA events (`TONA_IK_PROF=1` or `2`), then ablation in the graph (`TONA_IK_SKIP`, a bit mask that left the work of a part out; the output was garbage, only the time counted; the switch was in commit cdd42e47 and is removed from the code); these runs are for diagnosis, their numbers are in the table below, not in the rates |
 
 ### Result of run 2 (commit cdd42e47)
 
