@@ -29,8 +29,11 @@ case "${STAGE:-all}" in
         default="fts5-trigram,bm25,dense:qwen3-0.6b,$h,$h+rrf=10,$h+w=2,$h+w=3,$h+level=file,$h+lex=bm25,$h+lex=both,$h+lex=both+level=file,$h+lex=both+w=2,$h+lex=bm25+level=file,$h+lex=bm25+level=file+w=2" ;;
     route) h=hybrid:qwen3-0.6b+lex=both
         default="fts5-trigram,bm25,dense:qwen3-0.6b,$h+route=6,$h+route=6+qw=0.5,$h+route=6+qw=0.25,$h+route=6+qw=0.1" ;;
+    final) h=hybrid:qwen3-0.6b+lex=both+route=6
+        l=lhybrid:lateon+lex=both+route=6
+        default="fts5-trigram,bm25,dense:qwen3-0.6b,$h,$h+qw=0.5,$h+qw=0.25,rerank:qwen3-0.6b:qwen3-0.6b+lex=both+route=6+rq,late:lateon,$l,$l+qw=0.5,lhybrid:lateon-edge+lex=both+route=6" ;;
     all) default="$lex,$q3,rerank:qwen3-0.6b:qwen3-0.6b,dense:embeddinggemma2,hybrid:embeddinggemma2,dense:jina-code-1.5b,hybrid:jina-code-1.5b,late:lateon-edge,late:lateon" ;;
-    *) echo "STAGE must be 1, 2, 3, tune, route or all" >&2; exit 1 ;;
+    *) echo "STAGE must be 1, 2, 3, tune, route, final or all" >&2; exit 1 ;;
 esac
 arms=${ARMS:-$default}
 out="$root/work/retrieval/$(date +%Y-%m-%d)-stage${STAGE:-all}"

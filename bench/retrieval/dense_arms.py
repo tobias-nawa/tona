@@ -5,10 +5,12 @@ such an arm is asked for. This is a research tool: the vectors it produces are t
 has to match (AGENTS.md rule 3), so everything goes through the model authors' own code paths.
 
 Arm names:  dense:<model>[+dim=N][+int8]   cosine over chunk vectors, files ranked by their best chunk
-            hybrid:<model>[+dim=N][+int8][+lex=bm25|both][+rrf=K][+w=W][+route=W][+qw=Q][+level=file]
+            hybrid:<model>[+dim=N][+int8][+lex=bm25|both][+rrf=K][+w=W][+level=file]
+                                           [+route=W][+qw=Q] (query-shape router: question -> qw, else W)
                                            Reciprocal Rank Fusion (k = 60) of that and a lexical ranking over the same
                                            chunks: SQLite FTS5 trigram (the proposed store), or own BM25 with lex=bm25
-            rerank:<model>:<reranker>      top RERANK_TOP chunks of the hybrid arm re-scored by a cross-encoder
+            lhybrid:<late model>[+same knobs]   late interaction fused with the lexical sides
+            rerank:<model>:<reranker>[+rq]  top RERANK_TOP chunks of the hybrid arm re-scored by a cross-encoder
             late:<model>                   multi-vector model, MaxSim over all chunks
 Models: see MODELS. Vectors are cached under work/retrieval/cache so a second run costs no encoding.
 """
@@ -201,14 +203,21 @@ def build_arms(texts: dict[str, str], names: list[str], target: int, overlap: in
         kind, parts, options = parse(arm)
         model = MODELS[parts[0]]
         dim = int(options["dim"]) if "dim" in options else None
-        enc_key = (parts[0], dim, kind == "late")
+        late = kind in ("late", "lhybrid")
+        enc_key = (parts[0], dim, late)
         if enc_key not in ENCODERS:  # one encoder per model and width: every arm of a run held its own copy in VRAM
-            ENCODERS[enc_key] = load_encoder(model, dim, kind == "late")
+            ENCODERS[enc_key] = load_encoder(model, dim, late)
         enc = ENCODERS[enc_key]
         chunks, owners = rcorpus.chunk_corpus(texts, target, overlap, token_counter(enc.tokenizer))
         ckey = f"{key}{target}{overlap}"
-        if kind == "late":
-            arms[arm] = late_arm(enc, chunks, owners)
+        if late:
+            info = late_arm(enc, chunks, owners)
+            if kind == "lhybrid":  # late interaction fused with the lexical sides, same knobs as the dense hybrid
+                info = hybrid_arm(info, lexical_side(options, chunks, owners, arm), owners, options) | {
+                    "build": info["build"],
+                    "chunks": len(chunks),
+                }
+            arms[arm] = info
             continue
         vecs, build = chunk_vectors(ckey, chunks, enc, model, dim)
         vecs = to_int8(vecs) if "int8" in options else vecs
@@ -216,7 +225,7 @@ def build_arms(texts: dict[str, str], names: list[str], target: int, overlap: in
         if kind in ("hybrid", "rerank"):
             arm_info = hybrid_arm(arm_info, lexical_side(options, chunks, owners, arm), owners, options)
         if kind == "rerank":
-            arm_info = rerank_arm(arm_info, chunks, owners, Reranker(*RERANKERS[parts[1]]))
+            arm_info = rerank_arm(arm_info, chunks, owners, Reranker(*RERANKERS[parts[1]]), "rq" in options)
         arm_info["build"] = build
         arm_info["chunks"] = len(chunks)
         arms[arm] = arm_info
@@ -282,8 +291,12 @@ def hybrid_arm(
     return {"chunk_ids": chunk_ids, "search": search}
 
 
-def rerank_arm(hybrid: dict, chunks: list[str], owners: list[str], reranker: Reranker) -> dict:
+def rerank_arm(hybrid: dict, chunks: list[str], owners: list[str], reranker: Reranker, questions_only: bool) -> dict:
+    """Rerank the top of the hybrid pool; `rq` leaves quotes, identifiers and headings on the hybrid order."""
+
     def search(query: str) -> list[str]:
+        if questions_only and not is_question(query):
+            return hybrid["search"](query)
         pool = hybrid["chunk_ids"](query)[:RERANK_TOP]
         scores = reranker.scores(query, [chunks[i] for i in pool])
         order = sorted(range(len(pool)), key=lambda j: -scores[j])
@@ -298,9 +311,14 @@ def late_arm(enc, chunks: list[str], owners: list[str]) -> dict:
     docs = enc.encode_document(chunks, batch_size=32)
     build = time.perf_counter() - start
 
-    def search(query: str) -> list[str]:
+    def chunk_ids(query: str) -> list[int]:
         scores = enc.similarity(enc.encode_query([query]), docs)[0]
         scores = scores.cpu().numpy() if hasattr(scores, "cpu") else np.asarray(scores)
-        return files_of(np.argsort(-scores, kind="stable")[:POOL].tolist(), owners)
+        return np.argsort(-scores, kind="stable")[:POOL].tolist()
 
-    return {"search": search, "build": build, "chunks": len(chunks)}
+    return {
+        "chunk_ids": chunk_ids,
+        "search": lambda q: files_of(chunk_ids(q), owners),
+        "build": build,
+        "chunks": len(chunks),
+    }
