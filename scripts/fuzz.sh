@@ -34,7 +34,7 @@ fuzz() {
         -artifact_prefix="$dir/findings/" -print_final_stats=1 "$dir/corpus" || status=1
 }
 
-[ -z "${CXX:-}" ] || fuzz api engine/server/{api,api_anthropic,api_openai,chat,chat_format,chat_qwen3_render,chat_qwen3_parser,chat_nemotron_render}.cpp
+[ -z "${CXX:-}" ] || fuzz api engine/server/{api,api_anthropic,api_openai,chat,chat_format,chat_qwen3_render,chat_qwen3_parser,chat_nemotron_render,chat_inkling_render,chat_inkling_parser}.cpp
 [ -z "${CXX:-}" ] || fuzz gguf engine/model/{gguf,quant,quant_tile}.cpp
 [ -z "${CXX:-}" ] || fuzz minisig engine/update/{crypto,minisig,manifest,url}.cpp -lcrypto
 # fuzz_parse: Go fuzz functions of app/parse (own module, needs the pinned Go and, for PDF, the pinned native PDFium)
