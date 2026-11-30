@@ -30,6 +30,8 @@ struct Compacted {
     bool rewritten = false;     // the frozen head of the session or a new one was applied
     bool fresh = false;         // a new compaction ran for this request
     size_t sections_old = 0, sections_kept = 0, digests = 0;
+    Recalled recalled;  // the block now between head and tail; the caller stores it when recall_changed
+    bool recall_changed = false;
     size_t prompt_tokens = 0;  // estimate after the rewrite
 };
 

@@ -159,7 +159,7 @@ void test_compact_stable_head() {
     // The next request of the session carries the identical head
     turn(h, 10, 2, 800);
     const Compacted b = step(st, h, 2000);
-    EXPECT(b.rewritten && !b.fresh || b.fresh);
+    EXPECT((b.rewritten && !b.fresh) || b.fresh);
     EXPECT(b.msgs[1].content == a.msgs[1].content || b.fresh);
     // The sections the model summarized come before digests and appear in the head
     const auto work = st.next_work();
