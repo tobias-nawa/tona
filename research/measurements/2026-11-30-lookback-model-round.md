@@ -91,3 +91,75 @@ Expectation of the results (source: digest round and part 1): `engine` keep on t
 and 1.0, probably 0.5 to 0.8 because a 250-word summary holds a planted fact only when the model names it; stale rate
 0 to 0.05; `harness` keep below `engine` (one summary of everything) and no returns (no recall). A result outside this
 is a finding. Decisions: as in the plan above (higher beyond the spread is kept, with its cost). Active tooling: none.
+
+## Parts 2 to 5 and the ablation: results (2026-11-30, quality runs, 1 round, greedy)
+
+Test conditions per part: `work/round/model*/hw.md` and the quiet-check files next to it (the machine was shared with
+other measurements; no speed claim). Model calls: part 2 (synthetic) 182 summaries in 686 s, 3.8 s each; part 3 (corpus
+B) 73 + 90 new summaries, 10.1 s and 9.1 s each (window 0 hit the 25 min cut after one window, window 3 resumed from the
+cache); parts 4 and 5 (harness) about 1 min per compaction on synthetic and corpus C, 6 to 7 min per window on B. With the
+measured numbers the whole round came to about 80 min of model time, not 155.
+
+### Synthetic seeds 1 to 3 (pooled hits, literal needles; `returns` from checkpoints of the labels, n = 9)
+
+| Variant | keep | fade | superseded | stale | returns | tokens after |
+|---|---|---|---|---|---|---|
+| digest | 0.33 | 0.01 | 0.12 | 0.04 | 0.22 | 14.3K to 15.5K |
+| harness (keep-tail 8K) | 0.60 | 0.47 | 0.64 | 0.19 | 0.78 | 9.4K to 11.6K |
+| engine, hand weights | 0.71 | 0.64 | 0.46 | 0.21 | 0.56 | 14.7K to 16.3K |
+| recency (model summaries, newest first) | 0.36 | 0.46 | 0.76 | 0.03 | 0.33 | 16.3K |
+
+Standard errors below are of the paired per-seed differences against `engine` (3 seeds: rough).
+
+| Change against `engine` | keep | stale | superseded | note |
+|---|---|---|---|---|
+| recency | -0.34 (0.08) | -0.18 (0.06) | +0.30 | ranking wins keep, fade and returns far beyond the spread; recency wins stale and superseded beyond it |
+| no knapsack | +0.02 (0.004) | +0.08 (0.10) | 0 | keep beyond the spread, tiny |
+| no MMR | -0.03 (0.02) | -0.05 (0.05) | -0.01 | inside the spread |
+| no age | +0.05 (0.02) | +0.09 (0.06) | -0.06 | age is the signal that holds stale down |
+| no importance | -0.06 (0.03) | +0.08 (0.15) | 0 | helps keep |
+| no refetch | -0.03 (0.01) | -0.01 (0.01) | -0.06 | helps keep |
+| no relevance | +0.03 (0.09) | +0.10 (0.07) | +0.03 | inside the spread |
+| no trending | 0.00 (0.03) | +0.14 (0.15) | +0.02 | fade -0.10 |
+| no stale | -0.02 (0.04) | -0.03 (0.05) | +0.06 | the stale feature does not lower the stale rate |
+| no open | -0.01 (0.01) | 0 | 0 | a feature that changes nothing leaves the code (rule of this file) |
+| stale weight 0.9 | -0.33 (0.10) | -0.09 (0.07) | -0.18 | drops sections that hold keep facts: tokens 12.4K |
+| rating weight 0.2 | +0.03 (0.03) | +0.08 (0.10) | +0.01 | inside the spread |
+
+### Corpus C (3 captured sessions, pooled over events)
+
+| Variant | keep | fade | superseded | stale | tokens after |
+|---|---|---|---|---|---|
+| engine | 13/33 = 0.39 | 12/12 | 4/5 | 0/5 | 51K to 66K |
+| harness simulation (rolling summary, keep-tail 20K) | 1/14 = 0.07 | 2/6 | 0/2 | 0/2 | 16K to 32K |
+| digest | 12/33 = 0.36 | 12/12 | 5/5 | 0/5 | 48K to 66K |
+| harness-capture (recorded) | 1/14 = 0.07 | 4/6 | 1/3 | 0/3 | summary of about 6K characters |
+
+### Corpus B (2 windows, recall probes without labels)
+
+| Variant | paths edited | paths read | symbols | last error | tokens after |
+|---|---|---|---|---|---|
+| engine | 0.97 to 0.98 | 0.93 to 1.0 | 0.44 to 0.50 | 0.14 to 0.30 | 65K to 67K |
+| harness simulation | 0.13 to 0.45 | 0.10 to 0.12 | 0.04 to 0.06 | 0.0 | 47K to 69K |
+
+### Weight fit (`fit_weights.py`, every third set held out)
+
+Labelled sets (3 synthetic, 3 corpus C): fitted weights 0.169, 0.182, 0.177, 0.180, 0.053, 0.234, 0.003, 0.002 (order of
+`--weights`); held-out AUC 0.725, precision of the top third 0.389; leaving out relevance raises it to 0.782, leaving
+out refetch lowers it to 0.626, importance to 0.651, age to 0.691. The sign of age comes out negative: the planted
+`keep` facts sit early in the synthetic sessions, so the fit prefers old sections. That is a property of the labels, not
+a finding about sessions; the fitted weights are not adopted. Proxy fit on corpus B (a section is needed when a later
+assistant message names one of its anchors): held-out AUC 0.915, precision 0.98, trending weight 0.37; the proxy label
+is nearly the trending feature itself, so the number says the proxy is consistent, not that the weights are right.
+
+### Reading
+
+1. The ranker keeps far more labelled facts than recency or the digest at the same tokens (keep 0.71 against 0.36 and
+   0.33), and far more paths on corpus B than the harness simulation (0.97 against 0.13 to 0.45).
+2. Its stale rate (0.21 on the synthetic set, the old value present with the new one missing) is above recency (0.03)
+   and the digest (0.04). Stale is an error, worse than missing: this is the open defect of the ranker. The stale feature
+   as built does not cure it (removing it changes nothing beyond the spread), and a high weight costs keep.
+3. Weights from the fit are not adopted: the labelled fit encodes the planting schedule, the proxy fit is circular.
+4. Open: one improved variant for the stale rate (an older section that overlaps a newer chosen one is dropped, not only
+   penalised), measured with the same ablation. Only if it fails, the ranker is dropped with a drop record, not before.
+5. Stall with and without prewarm and the A/A foreground check are still to run on the quiet machine.
