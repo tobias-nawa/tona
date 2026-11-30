@@ -21,7 +21,7 @@ struct IkConvArgs {
     float factor;  // 1 / sqrt(taps_factor * taps + 1)
 };
 
-__global__ void k_ik_short_conv(IkConvArgs a) {
+static __global__ void k_ik_short_conv(IkConvArgs a) {
     const int c = blockIdx.x * blockDim.x + threadIdx.x;
     if (c >= a.channels) return;
     float win[kIkMaxTaps];  // win[0] oldest ... win[taps-1] the current input

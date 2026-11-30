@@ -24,7 +24,7 @@ struct IkRouteArgs {
 
 // grid n_tok, n_expert threads (one logit each); thread 0 selects the n_used best of score + bias (ties to the lower
 // index, as the reference) and normalizes the scores of the chosen
-__global__ void k_ik_route(IkRouteArgs a) {
+static __global__ void k_ik_route(IkRouteArgs a) {
     __shared__ float score[kIkMaxExperts], key[kIkMaxExperts];
     const int t = blockIdx.x, e = threadIdx.x;
     if (e < a.n_expert) {
@@ -56,7 +56,7 @@ __global__ void k_ik_route(IkRouteArgs a) {
 inline void launch_ik_route(const IkRouteArgs& a, cudaStream_t s) { k_ik_route<<<a.n_tok, kIkMaxExperts, 0, s>>>(a); }
 
 // beta tanh(g / beta) sigmoid(g) * lb tanh(u / lb); gu: [n_work][2 ff] (gate rows first), act: [n_work][ff]
-__global__ void k_ik_situ(const float* gu, float* act, int ff, int64_t n_work, float beta, float lb) {
+static __global__ void k_ik_situ(const float* gu, float* act, int ff, int64_t n_work, float beta, float lb) {
     const int64_t i = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n_work * ff) return;
     const int64_t w = i / ff;
@@ -67,7 +67,8 @@ __global__ void k_ik_situ(const float* gu, float* act, int ff, int64_t n_work, f
 }
 
 // out[t][j] = sum over the n_used experts, in routing order, of weight * y[t * n_used + i][j]
-__global__ void k_ik_moe_combine(const float* y, const float* weights, float* out, int d, int n_used, int n_tok) {
+static __global__ void k_ik_moe_combine(const float* y, const float* weights, float* out, int d, int n_used,
+                                        int n_tok) {
     const int64_t i = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= (int64_t)n_tok * d) return;
     const int64_t t = i / d;

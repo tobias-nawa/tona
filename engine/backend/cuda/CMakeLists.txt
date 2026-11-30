@@ -38,7 +38,9 @@ add_library(tona_backend_cuda STATIC
     nh_backend.cu
     nh_draft.cu
     nh_draft_pass.cu
-    lilicorr.cu)
+    lilicorr.cu
+    ik_forward.cu
+    ik_visit.cu)
 target_include_directories(tona_backend_cuda PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(tona_backend_cuda PUBLIC tona_model tona_cpu CUDA::cudart ${CMAKE_DL_LIBS})
 target_compile_definitions(tona_backend_cuda INTERFACE TONA_HAVE_CUDA=1)
@@ -123,3 +125,9 @@ target_link_libraries(test_cuda_ik_head PRIVATE tona_backend_cuda)
 set_target_properties(test_cuda_ik_head PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
 add_test(NAME cuda_ik_head COMMAND test_cuda_ik_head)
 set_tests_properties(cuda_ik_head PROPERTIES LABELS gpu)
+
+# Inkling forward on CUDA: logits and traces in the formats of tona-logits-dump, for the comparison with the oracle
+add_executable(tona-ik-dump tools/tona_ik_dump.cu)
+target_include_directories(tona-ik-dump PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(tona-ik-dump PRIVATE tona_backend_cuda)
+set_target_properties(tona-ik-dump PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")

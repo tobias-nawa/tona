@@ -23,7 +23,7 @@ struct IkMixArgs {
 };
 
 // grid (n_queries, n_tok), 256 threads
-__global__ void k_ik_depth_mix(IkMixArgs a) {
+static __global__ void k_ik_depth_mix(IkMixArgs a) {
     __shared__ double red[8];
     __shared__ float scale[kIkMaxStates], w[kIkMaxStates];
     const int q = blockIdx.x, t = blockIdx.y;
@@ -68,7 +68,7 @@ struct IkCtlArgs {
 };
 
 // grid n_tok, 256 threads: [rmsnorm(cur); rmsnorm(message)]
-__global__ void k_ik_ctl_norm(IkCtlArgs a) {
+static __global__ void k_ik_ctl_norm(IkCtlArgs a) {
     __shared__ double red[8];
     const int t = blockIdx.x;
     for (int half = 0; half < 2; ++half) {
@@ -83,7 +83,7 @@ __global__ void k_ik_ctl_norm(IkCtlArgs a) {
 }
 
 // grid (rank / 8, n_tok), 256 threads: one warp per output row of down
-__global__ void k_ik_ctl_gate(IkCtlArgs a) {
+static __global__ void k_ik_ctl_gate(IkCtlArgs a) {
     const int t = blockIdx.y, row = blockIdx.x * 8 + (threadIdx.x >> 5), lane = threadIdx.x & 31;
     const float* x = a.scratch_in + (int64_t)t * 2 * a.d;
     const float* wr = a.down + (int64_t)row * 2 * a.d;
@@ -94,7 +94,7 @@ __global__ void k_ik_ctl_gate(IkCtlArgs a) {
 }
 
 // grid (ceil(d / 256), n_tok), 256 threads: gain and forget from the gate, then the blend
-__global__ void k_ik_ctl_apply(IkCtlArgs a) {
+static __global__ void k_ik_ctl_apply(IkCtlArgs a) {
     const int t = blockIdx.y, i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= a.d) return;
     const float* g = a.scratch_gate + (int64_t)t * a.rank;

@@ -57,7 +57,7 @@ __device__ inline IkRow ik_row(const IkClipArgs& a, int row, int t) {
 }
 
 // One block per row (a Q head, a KV head or an R head of one token); 128 threads, element i on thread i
-__global__ void k_ik_clip_qkvr(IkClipArgs a) {
+static __global__ void k_ik_clip_qkvr(IkClipArgs a) {
     __shared__ double red[4];
     const int t = blockIdx.y, i = threadIdx.x;
     const IkRow row = ik_row(a, blockIdx.x, t);
@@ -135,7 +135,7 @@ __device__ inline void ik_warp_key(const IkAttnArgs& a, const IkQuery& qy, int64
 }
 
 // grid (kIkSplits, n_head, n_tok), 128 threads: 4 warps take the keys of the split in turn, then merge in warp order
-__global__ void k_ik_attn_part(IkAttnArgs a) {
+static __global__ void k_ik_attn_part(IkAttnArgs a) {
     __shared__ float sm[4], ss[4], so[4][128];
     __shared__ float rsh[32];
     const int sp = blockIdx.x, h = blockIdx.y, t = blockIdx.z, warp = threadIdx.x >> 5, lane = threadIdx.x & 31;
@@ -167,7 +167,7 @@ __global__ void k_ik_attn_part(IkAttnArgs a) {
 }
 
 // grid (n_head, n_tok), 128 threads: the splits in index order plus the sink (logit 0, no value)
-__global__ void k_ik_attn_merge(IkAttnArgs a) {
+static __global__ void k_ik_attn_merge(IkAttnArgs a) {
     const int h = blockIdx.x, t = blockIdx.y, d = threadIdx.x;
     const int64_t base = ((int64_t)t * a.n_head + h) * kIkSplits;
     float M = 0.0f;
@@ -188,7 +188,7 @@ inline void launch_ik_attention(const IkAttnArgs& a, cudaStream_t s) {
 }
 
 // o[i] *= sigmoid(g[i])
-__global__ void k_ik_gate_mul(float* o, const float* g, int64_t n) {
+static __global__ void k_ik_gate_mul(float* o, const float* g, int64_t n) {
     const int64_t i = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
     if (i < n) o[i] = o[i] * (1.0f / (1.0f + expf(-g[i])));
 }
