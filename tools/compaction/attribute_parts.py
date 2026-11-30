@@ -13,22 +13,26 @@ import glob
 import json
 from pathlib import Path
 
-MARKS = (("overview", "## Overview of all earlier work"), ("sections", "## Earlier work, oldest first"))
+MARKS = (
+    ("review", "## Session overview, written at this compaction"),
+    ("standing", "## Standing context"),
+    ("overview", "## Overview of all earlier work"),
+    ("sections", "## Earlier work, oldest first"),
+)
 
 
 def parts_of(directory):
-    """Text of the standing list, the overview, the sections and the verbatim tail of the last event."""
+    """Text of the review overview, the standing list, the digest overview, the sections and the verbatim tail."""
     events = sorted(glob.glob(directory + "/event-*.json"))
     if not events:
         return None
     msgs = [m for m in json.loads(Path(events[-1]).read_text(encoding="utf-8"))["messages"] if m["role"] != "system"]
     head = msgs[0]["content"]
     cut = {name: head.find(mark) for name, mark in MARKS}
-    ends = [*sorted(i for i in cut.values() if i >= 0), len(head)]
-    parts = {"standing": head[: ends[0]] if ends[0] > 0 else "", "overview": "", "sections": ""}
-    for name, at in cut.items():
-        if at >= 0:
-            parts[name] = head[at : ends[ends.index(at) + 1]]
+    present = sorted((at, name) for name, at in cut.items() if at >= 0)
+    parts = {name: "" for name, _ in MARKS}
+    for i, (at, name) in enumerate(present):
+        parts[name] = head[at : present[i + 1][0] if i + 1 < len(present) else len(head)]
     parts["tail"] = "\n".join(m["content"] for m in msgs[1:])
     return parts
 

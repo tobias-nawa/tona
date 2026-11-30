@@ -115,7 +115,8 @@ int Evergreen::apply(const std::string& edits, const std::string& scope, int tur
         const std::string rest = trim(line.substr(1));
         std::string kind, text;
         if (line[0] == '-') {
-            EvItem* e = find(rest);
+            // "- E5" or "- E5: outdated, replaced by ...": the id ends at the first colon or blank
+            EvItem* e = find(rest.substr(0, rest.find_first_of(": \t")));
             if (!e || !is_current(*e)) continue;
             e->status = "closed", e->history.push_back(note(turn, "closed"));
             n++;

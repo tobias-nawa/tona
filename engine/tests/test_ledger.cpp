@@ -1,7 +1,10 @@
 #include <fstream>
 
+#include "context/compactor.h"
 #include "context/evergreen.h"
 #include "context/ledger_graph.h"
+#include "context/session.h"
+#include "context/summary.h"
 #include "tests/test_support.h"
 
 using namespace tona::context;
@@ -78,6 +81,29 @@ void test_ledger_graph_back(const Evergreen& ev) {
     EXPECT(ledger_from_graph(json::object()).items().empty());
 }
 
+// The review at compaction: the overview comes first in the context, the edit lines correct the ledger, "- E2: why"
+// closes an entry by its id
+void test_review_overview_and_edits() {
+    const auto req = review_request("old history", "draft text", 300);
+    EXPECT(req[0].content.contains("MISSING") && req[0].content.contains("OUTDATED") && req[0].content.contains("300"));
+    EXPECT(req[1].content.contains("draft text") && req[1].content.contains("old history"));
+    const ParsedReview ok = parse_review(
+        "OVERVIEW\nBuild ledgerd; reports are done, tests are green.\nEDITS\n+ rule: use Decimal\n- E1: outdated\n");
+    EXPECT(ok.ok && ok.overview.starts_with("Build ledgerd") && ok.edits.contains("+ rule: use Decimal"));
+    EXPECT(parse_review("OVERVIEW\nA long enough overview of the session.\nEDITS\nNONE").edits.empty());
+    EXPECT(!parse_review("no sections here").ok);
+    Evergreen ev;
+    ev.apply("+ decision: limit is 100\n+ open: write tests", "", 1);
+    EXPECT(ev.apply(ok.edits, "", 2) == 2 && ev.items()[0].status == "closed" &&
+           ev.render().contains("[rule] use Decimal"));
+    SessionStore st(2, 6000);
+    std::vector<Message> h{{"user", "task one", "", {}}, {"assistant", "done", "", {}}};
+    const Snapshot snap = st.observe(h, [](const std::string& t) { return t.size() / 4; });
+    EXPECT(st.store_review(snap.id, "Overview of the session now.", "+ goal: ship it") == 1);
+    EXPECT(st.observe(h, [](const std::string& t) { return t.size() / 4; }).review.starts_with("Overview of"));
+    EXPECT(st.store_review(999, "x", "") == -1);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -86,5 +112,6 @@ int main(int argc, char** argv) {
         test_ledger_scope_duplicate_and_conflict();
         test_ledger_scope_prefix_shown_once();
         test_ledger_graph_demo_document(data_dir);
+        test_review_overview_and_edits();
     });
 }

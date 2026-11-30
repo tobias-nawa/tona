@@ -209,6 +209,13 @@ void test_digest_fold_and_render() {
     const Snapshot snap = st.observe(h, chars4);
     EXPECT(compact(snap, h, 100, on, chars4).msgs[1].content.contains("OVERVIEW A"));
     EXPECT(!compact(snap, h, 100, off, chars4).msgs[1].content.contains("OVERVIEW A"));
+    // The review overview comes first, before the standing list, within its token cap
+    st.store_review(snap.id, "REVIEW OVERVIEW of the session.", "+ goal: g");
+    const Snapshot snap2 = st.observe(h, chars4);
+    const std::string head = compact(snap2, h, 100, on, chars4).msgs[1].content;
+    EXPECT(head.find("REVIEW OVERVIEW") < head.find("## Standing context") && head.contains("## Session overview"));
+    on.review_tokens = 0;
+    EXPECT(!compact(snap2, h, 100, on, chars4).msgs[1].content.contains("REVIEW OVERVIEW"));
     EXPECT(digest_request("", "x", 90)[0].content.contains("At most 90 words"));
     // Summaries are contextual: the request asks for the scope line and carries the opening of the section before
     const std::vector<Message> sec{msg("user", "fix it"), msg("assistant", "done")};

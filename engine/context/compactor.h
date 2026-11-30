@@ -14,6 +14,7 @@ struct CompactParams {
     double summary_frac = 0.20;  // budget of the context message (evergreen and summaries)
     double tail_frac = 0.25;     // budget of the last turns kept verbatim
     size_t evergreen_chars = 4000;
+    size_t review_tokens = 600;  // cap of the overview that the review wrote at compaction (0: none)
     double digest_frac =
         0.25;             // share of the summary budget for the structured overview of the whole session (0: none)
     bool ranking = true;  // false: the newest sections first (ablation)

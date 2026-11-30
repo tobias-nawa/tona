@@ -123,7 +123,7 @@ Snapshot SessionStore::observe(const std::vector<Message>& msgs, const TokenCoun
     Snapshot snap;
     snap.id = s.id;
     snap.hashes = s.hashes, snap.tokens = s.tokens, snap.sections = s.sections, snap.summaries = s.summaries;
-    snap.evergreen = s.evergreen, snap.digest = s.digest, snap.frozen = s.frozen;
+    snap.evergreen = s.evergreen, snap.digest = s.digest, snap.review = s.review, snap.frozen = s.frozen;
     snap.recalled = s.recalled, snap.terms = s.terms, snap.archive = s.archive;
     return snap;
 }
@@ -215,6 +215,16 @@ bool SessionStore::store_digest(uint64_t id, std::string digest, size_t sections
         return true;
     }
     return false;
+}
+
+int SessionStore::store_review(uint64_t id, std::string overview, const std::string& edits) {
+    std::lock_guard lk(mu_);
+    for (auto& s : sessions_) {
+        if (s.id != id) continue;
+        s.review = std::move(overview);
+        return s.evergreen.apply(edits, "", (int)s.sections.size());
+    }
+    return -1;
 }
 
 void SessionStore::clear() {

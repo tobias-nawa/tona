@@ -130,6 +130,33 @@ ParsedSummary parse_summary(const std::string& output) {
     return r;
 }
 
+std::vector<Message> review_request(const std::string& history, const std::string& draft, size_t max_words) {
+    const std::string system =
+        "You check the engine's record of a long coding-agent session before the old history is replaced by it. You "
+        "get the old history and the draft: the notes the engine keeps instead of it. The draft was written without "
+        "seeing the whole session, so do not trust it: ask what is MISSING from it (rules, values, ids, decisions, "
+        "files that the next step needs) and what is OUTDATED or wrong in it (values replaced later, decisions "
+        "reversed, work notes that are not decisions). Answer in exactly this form:\nOVERVIEW\nAt most " +
+        std::to_string(max_words) +
+        " words: the task, the state, the next step, open problems.\nEDITS\nCorrections to the draft's standing "
+        "list, one per line: \"+ kind: text\" adds a goal, rule, decision or open item that is missing, \"~ E3: "
+        "text\" replaces an entry with the right value, \"- E5: reason\" removes an outdated entry. Write NONE if "
+        "the list is right. Do not rewrite the draft.";
+    return {{"system", system, "", {}},
+            {"user", "Draft of the compacted context:\n" + draft + "\n\nOld history:\n" + history, "", {}}};
+}
+
+ParsedReview parse_review(const std::string& output) {
+    ParsedReview r;
+    const size_t o = output.find("OVERVIEW"), e = output.find("\nEDITS", o == std::string::npos ? 0 : o);
+    if (o == std::string::npos) return r;
+    r.overview = strip(output.substr(o + 8, e == std::string::npos ? std::string::npos : e - o - 8));
+    if (e != std::string::npos) r.edits = output.substr(e + 6);
+    if (r.edits.contains("NONE") && !r.edits.contains('+') && !r.edits.contains('~')) r.edits.clear();
+    r.ok = r.overview.size() >= 20;
+    return r;
+}
+
 std::string scope_of(const std::string& summary, const std::vector<Message>& section) {
     if (const size_t p = summary.find("Scope:"); p != std::string::npos && p < 40) {
         const size_t e = summary.find('\n', p);
