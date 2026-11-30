@@ -184,12 +184,16 @@ def token_counter(tokenizer) -> Callable[[str], int]:
 
 def build_arms(texts: dict[str, str], names: list[str], target: int, overlap: int) -> dict[str, dict]:
     arms: dict[str, dict] = {}
+    encoders: dict[tuple, object] = {}
     key = hashlib.sha256("\0".join(f"{p}\0{t}" for p, t in sorted(texts.items())).encode()).hexdigest()
     for arm in names:
         kind, parts, options = parse(arm)
         model = MODELS[parts[0]]
         dim = int(options["dim"]) if "dim" in options else None
-        enc = load_encoder(model, dim, kind == "late")
+        enc_key = (parts[0], dim, kind == "late")
+        if enc_key not in encoders:  # one encoder per model and width: every arm of a run held its own copy in VRAM
+            encoders[enc_key] = load_encoder(model, dim, kind == "late")
+        enc = encoders[enc_key]
         chunks, owners = rcorpus.chunk_corpus(texts, target, overlap, token_counter(enc.tokenizer))
         ckey = f"{key}{target}{overlap}"
         if kind == "late":
