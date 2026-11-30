@@ -280,7 +280,9 @@ _api-test:
     log=work/api-test-$p.log
     # the trap also covers a failed or interrupted run: no server is left on the GPU
     trap 'kill "${pid:-}" 2>/dev/null || true; wait "${pid:-}" 2>/dev/null || true; rm -f "$log"' EXIT
-    {{env}} {{limited}} TONA_EXPERT_PROFILE={{profile}} {{build_dir}}/tona-server {{model}} {{drafter}} --port "$p" --ctx 32768 >"$log" 2>&1 &
+    # exec in a subshell: "source env.sh && server &" forks a subshell whose pid is $!, and the trap then kills only
+    # that shell; the server lived on and held the GPU queue lock (#93)
+    ( {{env}} exec {{limited}} TONA_EXPERT_PROFILE={{profile}} {{build_dir}}/tona-server {{model}} {{drafter}} --port "$p" --ctx 32768 >"$log" 2>&1 ) &
     pid=$!
     # 10 minutes: the limit of every wait in the project
     end=$(( $(date +%s) + 600 ))
