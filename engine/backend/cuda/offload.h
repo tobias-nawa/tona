@@ -8,6 +8,7 @@
 
 #include "backend/backend.h"
 #include "backend/cuda/device.h"
+#include "backend/cuda/lookahead.h"
 #include "backend/cuda/miss_promote.h"
 #include "backend/cuda/plan.h"
 #include "backend/cuda/weights.h"
@@ -21,7 +22,8 @@ struct OffloadStats {
     int64_t misses = 0;
     int64_t cpu_experts = 0;
     int64_t fills = 0;
-    int64_t promoted = 0;  // misses copied over PCIe into a slot before their layer's kernel (nemotron_h_moe)
+    int64_t promoted = 0;    // misses copied over PCIe into a slot before their layer's kernel (nemotron_h_moe)
+    int64_t prefetched = 0;  // experts copied ahead of their layer by the lookahead
     double upload_bytes = 0.0;
     double cpu_s = 0.0;
 };
@@ -46,6 +48,9 @@ public:
     // Copy routing output + quantized x from GPU to pinned host memory and record ev_route_.
     void copy_route_d2h(const int* d_exp_ids, const float* d_exp_w, const int8_t* d_xq, const void* d_xmeta, int nb,
                         cudaStream_t compute_st);
+    Lookahead& lookahead() { return la_; }
+    // Before copy_route_d2h: the candidates of the next layer were computed for this one
+    void lookahead_next(bool has_next) { la_has_next_ = has_next; }
 
     // Wait for route D2H, classify hits vs misses via LRU cache, upload GPU hit plan, and ensure prior refill done.
     void plan_layer(uint32_t l, int nb, LayerWorkPlan& plan, cudaStream_t compute_st);
@@ -73,12 +78,19 @@ private:
     // Misses beyond cpu_keep_ are copied into victim slots before the layer's kernel and computed by the GPU
     void promote_misses(uint32_t l, int nb, int nu, int keep, LayerWorkPlan& plan);
     void calibrate_share();
+    // Copies the experts that the lookahead predicts for layer l + 1 into victim slots of its cache (copy stream)
+    void prefetch_next(uint32_t l, int nb);
 
     const Weights& w_;
     Qwen35Hparams h_;
     int fill_k_ = 2;
     int cpu_keep_ = -1;  // TONA_CUDA_CPU_KEEP: -1 no promotion, k misses left to the CPU, kKeepAuto the share_ model
     ShareModel share_;
+    Lookahead la_;
+    bool la_has_next_ = false;
+    int pf_max_ = 0;   // TONA_CUDA_PREFETCH: experts copied ahead per layer (0: off)
+    int pf_rank_ = 8;  // TONA_CUDA_PREFETCH_RANK: candidates per token that are looked at
+    std::vector<uint8_t> pf_mask_, pf_seen_;
     size_t work_cap_ = 0;
     CudaStream copy_stream_;
     cudaEvent_t ev_route_ = nullptr;

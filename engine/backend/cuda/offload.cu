@@ -65,6 +65,11 @@ OffloadEngine::OffloadEngine(const Weights& w, const Qwen35Hparams& h) : w_(w), 
     h_xmeta_.alloc(B * (d / 32) * sizeof(cpu::Q8Meta));
     h_work_.alloc(3 * work_cap_ * sizeof(int));
     h_cpu_fix_.alloc(B * d * sizeof(int64_t));
+    la_.init(B);
+    pf_max_ = static_cast<int>(env::integer("TONA_CUDA_PREFETCH", 0));
+    pf_rank_ = static_cast<int>(env::integer("TONA_CUDA_PREFETCH_RANK", 8));
+    pf_mask_.assign(h_.n_expert, 0);
+    pf_seen_.assign(h_.n_expert, 0);
 
     d_work_.alloc(3 * work_cap_ * sizeof(int));
     d_cpu_fix_.alloc(B * d * sizeof(int64_t));
@@ -99,6 +104,7 @@ void OffloadEngine::copy_route_d2h(const int* d_exp_ids, const float* d_exp_w, c
         cudaMemcpyAsync(h_xmeta_.as<cpu::Q8Meta>(), d_xmeta, static_cast<size_t>(nb) * (d / 32) * sizeof(cpu::Q8Meta),
                         cudaMemcpyDeviceToHost, compute_st),
         "d2h xmeta");
+    la_.d2h(nb, la_has_next_, compute_st);
     cuda_check(cudaEventRecord(ev_route_, compute_st), "record ev_route");
 }
 
@@ -114,6 +120,7 @@ void OffloadEngine::plan_layer(uint32_t l, int nb, LayerWorkPlan& plan, cudaStre
     int* g_xidx = tmap + 2 * work_cap_;
     LruCache& cache = caches_[l];
     trace_route(l, nb, nu, ids, cache);
+    la_.observe(l, nb, nu, ids, cache);
 
     std::fill(pinned_mask_.begin(), pinned_mask_.end(), 0);
     plan.n_gpu_work = 0;
@@ -156,10 +163,43 @@ void OffloadEngine::plan_layer(uint32_t l, int nb, LayerWorkPlan& plan, cudaStre
     const int eff_fill_k = cache.has_empty() ? std::max(fill_k_, 8) : fill_k_;
     choose_lru_fills(cache, eff_fill_k, plan.cpu_exps, pinned_mask_, plan);
 
+    prefetch_next(l, nb);
+
     // Single packed H2D copy for (tok_map, gpu_slots, gpu_xidx) cuts 2 driver calls per layer.
     cuda_check(cudaMemcpyAsync(d_work_.raw(), h_work_.as<int>(), 3 * work_cap_ * sizeof(int), cudaMemcpyHostToDevice,
                                compute_st),
                "h2d work");
+}
+
+void OffloadEngine::prefetch_next(uint32_t l, int nb) {
+    if (pf_max_ <= 0 || l + 1 >= h_.n_layer) return;
+    const int* cand = la_.candidates(l + 1, nb);
+    if (cand == nullptr) return;
+    LruCache& nc = caches_[l + 1];
+    constexpr int kK = Lookahead::kK;
+    // The wider top of the prediction is protected from eviction, the narrow top is what is copied
+    std::fill(pf_mask_.begin(), pf_mask_.end(), 0);
+    std::fill(pf_seen_.begin(), pf_seen_.end(), 0);
+    for (int i = 0; i < nb * kK; ++i) pf_mask_[cand[i]] = 1;
+    const DevMoe& dm = w_.layers()[l + 1].moe;
+    const HostLayerExps& he = w_.layers()[l + 1].host_exps;
+    int issued = 0;
+    for (int r = 0; r < pf_rank_ && issued < pf_max_; ++r) {
+        for (int b = 0; b < nb && issued < pf_max_; ++b) {
+            const int e = cand[b * kK + r];
+            if (pf_seen_[e] || nc.lookup(e) >= 0) continue;
+            pf_seen_[e] = 1;
+            const int slot = nc.pick_victim(pf_mask_);
+            if (slot < 0) return;
+            copy_expert_gud(dm, he, e, slot, copy_stream_.get());
+            nc.install(slot, e);
+            ++issued;
+        }
+    }
+    if (issued == 0) return;
+    stats_.prefetched += issued;
+    stats_.upload_bytes += static_cast<double>(issued) * static_cast<double>(he.gate_eb + he.up_eb + he.down_eb);
+    cuda_check(cudaEventRecord(ev_fill_done_[l + 1], copy_stream_.get()), "prefetch event");
 }
 
 void OffloadEngine::calibrate_share() {
