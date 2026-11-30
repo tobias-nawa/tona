@@ -3,7 +3,7 @@
 let the model write the next steps of the real session (teacher forcing, nothing is executed), score them.
 
     run_behaviour.py SESSION_PREFIX --start K --cycles C --arms full,real,engine-fixed,... --server HOST:PORT
-        --replay tona-compact-replay --cache DIR --out DIR [--budget N] [--dynamic F] [--steps 3]
+        --replay tona-compact-replay --cache DIR --out DIR [--budget N] [--steps 3]
 
 SESSION_PREFIX names SESSION_PREFIX.json (messages) and SESSION_PREFIX.bounds.json (real compactions), both made by
 session_to_messages.py. Cycle c compacts the history up to real compaction K+c and tests the steps after it; the
@@ -68,8 +68,6 @@ def ask(server, messages, max_tokens=300, task=TASK):
 def compaction_args(arm, a):
     if arm == "engine-fixed":
         return ["--variant", "engine", "--budget", str(a.budget)]
-    if arm == "engine-dynamic":
-        return ["--variant", "engine", "--dynamic", str(a.dynamic)]
     if arm == "recency":
         return ["--variant", "recency", "--budget", str(a.budget)]
     return ["--variant", "harness"]
@@ -197,13 +195,12 @@ def main():
     ap.add_argument("prefix")
     ap.add_argument("--start", type=int, default=0)
     ap.add_argument("--cycles", type=int, default=1)
-    ap.add_argument("--arms", default="full,real,engine-fixed,engine-dynamic,harness,recency")
+    ap.add_argument("--arms", default="full,real,engine-fixed,harness,recency")
     ap.add_argument("--server", required=True)
     ap.add_argument("--replay", required=True)
     ap.add_argument("--cache", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--budget", type=int, default=16000)
-    ap.add_argument("--dynamic", type=float, default=0.15)
     ap.add_argument("--steps", type=int, default=3)
     a = ap.parse_args()
     results = run_point(a)
