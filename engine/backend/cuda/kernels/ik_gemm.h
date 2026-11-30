@@ -228,8 +228,7 @@ static __global__ void __launch_bounds__(BN * 2) k_ik_gemm(IkGemmArgs a) {
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
     if ((int)blockIdx.y >= (a.n_tasks_dev ? *a.n_tasks_dev : a.n_tasks)) return;
     constexpr int WM = IkGemmShape<BM, BN>::WM, MT = IkGemmShape<BM, BN>::MT, NT = IkGemmShape<BM, BN>::NT;
-    extern __shared__ __align__(16) unsigned char smem_raw[];  // 48 KiB static would not hold BM = BN = 128
-    IkGemmSmem<BM, BN>& s = *reinterpret_cast<IkGemmSmem<BM, BN>*>(smem_raw);
+    __shared__ IkGemmSmem<BM, BN> s;
     const IkGemmTask tk = a.tasks[blockIdx.y];
     const int n0 = blockIdx.x * BN;
     float acc[MT][NT][4] = {};
@@ -350,14 +349,8 @@ inline void ik_gemm_launch_t(const IkGemmArgs& a, int grid_tasks, cudaStream_t s
     const dim3 grid((a.out_rows + BN - 1) / BN, grid_tasks);
     if constexpr (BM == 32)
         k_ik_gemm_split<T><<<grid, 128, 0, s>>>(a);
-    else {
-        constexpr size_t kBytes = sizeof(IkGemmSmem<BM, BN>);
-        static const bool opted =
-            (cudaFuncSetAttribute(k_ik_gemm<T, BM, BN>, cudaFuncAttributeMaxDynamicSharedMemorySize, (int)kBytes) ==
-             cudaSuccess);
-        (void)opted;
-        k_ik_gemm<T, BM, BN><<<grid, BN * 2, kBytes, s>>>(a);
-    }
+    else
+        k_ik_gemm<T, BM, BN><<<grid, BN * 2, 0, s>>>(a);
 }
 
 // Launches the instance of the type, if it is one of Ts

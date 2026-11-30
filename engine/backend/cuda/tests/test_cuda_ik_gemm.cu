@@ -200,7 +200,6 @@ void bench_experts(int np) {
                 bench_grouped<32>(ti, dw, dx, dids, dy);
                 bench_grouped<64>(ti, dw, dx, dids, dy);
                 bench_grouped<64, 128>(ti, dw, dx, dids, dy);
-                bench_grouped<128, 128>(ti, dw, dx, dids, dy);
             }
     }
 }
@@ -215,8 +214,7 @@ int main(int argc, char** argv) {
         std::vector<float> wf((size_t)rows * k);
         tona::dequantize_rows(ti.type, w.data(), 0, rows, k, wf.data());
         fails += check_half<128>(ti, w, wf, rows, k, false) + check_half<32>(ti, w, wf, rows, k, true) +
-                 check_half<64>(ti, w, wf, rows, k, true) + check_half<64, 128>(ti, w, wf, rows, k, true) +
-                 check_half<128, 128>(ti, w, wf, rows, k, false) + check_half<128, 128>(ti, w, wf, rows, k, true);
+                 check_half<64>(ti, w, wf, rows, k, true) + check_half<64, 128>(ti, w, wf, rows, k, true);
     }
     std::printf(fails ? "test_cuda_ik_gemm: %d FAILED\n" : "test_cuda_ik_gemm: ok\n", fails);
     return fails ? 1 : 0;

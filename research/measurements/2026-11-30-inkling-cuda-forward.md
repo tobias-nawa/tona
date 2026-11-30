@@ -472,3 +472,35 @@ Rule 3 at chunk 2,048 (pooled from four offsets, 9,996 tokens per text):
 
 Verdict: pass (upper ends 0.0010 and 0.0008, limit 0.01). Kept.
 
+
+## Dropped experiments and the 32K chunk profile
+
+Dropped, each measured on the 4,096-token prompt at chunk 2,048 against 1,844 tok/s for the committed tiles:
+
+| Experiment | Result | Why it lost |
+|---|---|---|
+| 128-row expert tile with 128 columns (dynamic shared memory) | 1,522 tok/s | one block per SM, no overlap of decode and MMA |
+| 128-row expert tile with 64 columns | 1,758 tok/s | weights decoded once per 128 rows, but fewer blocks per SM |
+| Dense GEMM with 128 columns | 1,460 tok/s | same occupancy loss |
+| IQ2_XXS grid staged in shared memory for the GEMM decode | IQ2_XXS grouped GEMM 7.2 to 9.8 ms; 4K prompt 1,844 to 1,810 tok/s | 2 KiB more shared memory per block lowers occupancy; the global grid reads hit the L1 already |
+
+Ablation of the grouped IQ2_XXS GEMM (16,384 pairs, 64 x 128 tile, scratch copy with parts of the work removed):
+the full kernel takes 7.18 ms (24 TFLOPS useful); removing parts of the decode and loads step by step gives 5.55,
+6.49, 4.57 and 3.72 ms; with the decode skipped it takes 1.41 ms (123 TFLOPS). The decode, not the MMA, is the cost.
+
+Profile of one 2,048-token chunk at 32K depth (graph off, 1,297 ms): experts 544 ms (41.9 %), attention 274 (21.1 %),
+qkv matvec 184 (14.2 %), controllers 75 (5.8 %), o-proj 55 (4.2 %), clips 45 (3.5 %), residual and mix 37 (2.9 %),
+FFN conv 24, router 22. Attention is the second share at depth; the next lever is 3 query heads per KV head in one
+block.
+
+## Gap to llama.cpp at the same prompt lengths
+
+llama.cpp b12828 measured on the same VM and GPU (`llama-bench`, 3 rounds): 1,899.7 (512), 1,698.9 (4,096), 1,488.0
+(16,384), 1,285.8 tok/s (32,768). Ours is the final head, prefill rate, 3 runs each:
+
+| Prompt | Ours (tok/s) | llama.cpp (tok/s) | Ours / llama.cpp |
+|---|---|---|---|
+| 512 (chunk 512) | 1,410 | 1,899.7 | 0.74 |
+| 4,096 (chunk 2,048) | 1,804 | 1,698.9 | 1.06 |
+| 16,384 | 1,674 | 1,488.0 | 1.13 |
+| 32,768 | 1,542 | 1,285.8 | 1.20 |
