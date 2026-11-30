@@ -175,6 +175,17 @@ void test_visits(const tona::test::TempDir& dir) {
     for (uint32_t v = 0; v < 10; v++) EXPECT(h.layer_of_visit(v) == layer[v] && h.pass_of_visit(v) == pass[v]);
     // Global layers are 2 (three visits) and 5 (one)
     EXPECT(h.n_global_visits() == 4);
+    // The schedule: slots 0 1 for the prelude, 2 3 for the first core pass, 6 7 and 8 9 for the later passes, 4 5 for
+    // the tail; the messages and the restart of a pass belong to the later passes only; blocks of 2 start at layers 0 2
+    // 4
+    const auto list = h.schedule();
+    const uint32_t slot[] = {0, 1, 2, 3, 6, 7, 8, 9, 4, 5};
+    EXPECT(list.size() == 10);
+    for (uint32_t v = 0; v < 10; v++) {
+        EXPECT(list[v].index == v && list[v].layer == layer[v] && list[v].slot == slot[v] && list[v].pass == pass[v]);
+        EXPECT(list[v].in_core == (v >= 2 && v < 8) && list[v].messages == (v >= 4 && v < 8));
+        EXPECT(list[v].starts_pass == (v == 4 || v == 6) && list[v].pushes_block == (layer[v] % 2 == 0));
+    }
 }
 
 void test_plan(const tona::test::TempDir& dir) {
