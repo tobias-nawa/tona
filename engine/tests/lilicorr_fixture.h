@@ -37,7 +37,10 @@ inline void write_tensors(GgufWriter& w, const Spec& tensors, const ValMap& over
             for (auto& x : v) {
                 seed = seed * 6364136223846793005ull + 1442695040888963407ull;
                 const float u = (float)((seed >> 40) & 0xFFFF) / 65535.0f - 0.5f;
-                x = n.contains("norm.weight") ? 1.0f + 0.1f * u : n.contains(".scale") ? 1.0f + 0.5f * u : 0.4f * u;
+                // find, not contains: the CUDA test is a C++20 translation unit
+                const bool is_norm = n.find("norm.weight") != std::string::npos;
+                const bool is_scale = n.find(".scale") != std::string::npos;
+                x = is_norm ? 1.0f + 0.1f * u : is_scale ? 1.0f + 0.5f * u : 0.4f * u;
             }
         }
         const size_t at = w.b.size();

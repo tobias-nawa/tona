@@ -568,7 +568,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cuda: ['13.2.2', '13.3.1', '13.4.3', '13.5.0']
+        cuda: ['13.4.3', '13.5.0']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -650,7 +650,7 @@ jobs:
           $root = Join-Path $env:RUNNER_TEMP "cuda-$env:CUDA_VER"
           $dl = Join-Path $env:RUNNER_TEMP 'cuda-dl'
           New-Item -ItemType Directory -Force -Path $root, $dl | Out-Null
-          foreach ($k in 'cuda_nvcc','libnvvm','cuda_cudart','cuda_cccl','cuda_crt','cuda_profiler_api') {
+          foreach ($k in 'cuda_nvcc','libnvvm','cuda_cudart','cuda_cccl','cccl','cuda_crt','cuda_profiler_api') {
             $e = $m.$k.'windows-x86_64'
             if (-not $e) { Write-Host "no $k"; continue }
             $zip = Join-Path $dl (Split-Path $e.relative_path -Leaf)
