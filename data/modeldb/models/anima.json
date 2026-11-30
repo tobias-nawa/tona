@@ -30,7 +30,7 @@
     "verified": false,
     "commercial_use": "no",
     "redistribution": "unknown",
-    "notes": "HF cardData: license other, circlestone-labs-non-commercial-license (LICENSE.md in the repo). Text not read; name says non-commercial. Verdict policy (README, 2026-11-19): this licence term does not lower tona_fit; kept here for an installer label."
+    "notes": "HF cardData: license other, circlestone-labs-non-commercial-license (LICENSE.md in the repo). Text not read; name says non-commercial. Non-commercial use only."
   },
   "architecture": {
     "kind": "2B diffusion transformer (Cosmos-Predict2 lineage) with Qwen3-0.6B-base text encoder and the Qwen-Image VAE; 512-1536 px",

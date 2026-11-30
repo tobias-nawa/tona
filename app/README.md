@@ -1,0 +1,59 @@
+# tona-app
+
+The Tona chat in the browser, served from this PC.
+
+```sh
+just app-run              # build with the pinned Go, start on http://127.0.0.1:8667
+just app-run --open       # the same, and open the sign-in link in the browser
+work/build/app/tona-app url   # print the sign-in link again
+```
+
+The engine must run on `http://127.0.0.1:8662` (`tona start`); without it the chat says so and keeps your message.
+Not part of a release yet.
+
+## What works
+
+| Part | State |
+|---|---|
+| Chats | new, list, rename, delete; one JSON file per chat |
+| Answers | streamed from the engine's `/v1/chat/completions`, thinking shown folded, Stop keeps the part written |
+| Notes, Sources, canvas | shown as coming |
+| Settings | engine address and state, sign out |
+
+## Options
+
+| Flag | Default |
+|---|---|
+| `--port` | `8667` (the engine has 8662, its fallback 8663) |
+| `--engine` | `http://127.0.0.1:8662`; plain HTTP only to a loopback address, else `https://` |
+| `--engine-key-file` | `TONA_API_KEY_FILE`, else `~/.config/tona/api-key`; no file: no key is sent |
+| `--data-dir` | `~/.local/share/tona/app` (macOS `~/Library/Application Support/tona/app`, Windows `%LocalAppData%\tona\app`) |
+| `--token-file` | `~/.config/tona/app-token` |
+| `--new-token` | replace the token: every browser signs in again |
+| `--open` | open the sign-in link in the browser |
+
+## Security
+
+| Threat | Control |
+|---|---|
+| Other machines | listens on `127.0.0.1` only (IPv4 loopback) |
+| DNS rebinding | every request needs `Host: 127.0.0.1:<port>` or `localhost:<port>`, static files too |
+| Other sites, other servers on 127.0.0.1 | `Origin` must be the app's own; `/api/` needs `Sec-Fetch-Site: same-origin` when sent, the `X-Tona-App` header (no CORS preflight is ever answered) and JSON bodies; writes without `Origin` are refused; `http.CrossOriginProtection` behind that |
+| Token theft | 256-bit token in a 0600 file, refused when others can read it; it travels in the URL fragment, which no server sees; the page sends it once and removes it from the address bar; the link is printed only to a terminal, never to a service log |
+| Cookie theft | the cookie holds a random session id that lives in memory only, never the token (cookies are not isolated by port); `HttpOnly`, `SameSite=Strict`, 30 days or until tona-app restarts |
+| Injected script | CSP `default-src 'self'`, no inline script or style, no other origin, Trusted Types with no policy; model output is set as text only; no remote images or fonts |
+| Files | chat ids are 128 random bits made by the app; only names of that form become paths; files 0600, folder 0700, written atomically |
+| Engine key | read from its file, sent only to the engine, never to the browser; never through a proxy |
+
+## Code
+
+| Path | Content |
+|---|---|
+| `cmd/tona-app` | flags, folders, start, sign-in link |
+| `internal/server` | HTTP routes, Host/Origin/Fetch Metadata checks, CSP, token and sessions, SSE to the browser |
+| `internal/engine` | client of the engine API: health, streamed chat |
+| `internal/chats` | the chat files |
+| `web/` | HTML, CSS and JavaScript without a build tool, embedded into the program; fonts under the SIL OFL 1.1 |
+
+Go version: `toolchain/go.toml` and the `toolchain` line of `go.mod`; `scripts/go.sh` downloads that Go into `work/go`
+and checks its SHA-256. Tests: `just test` (with the race detector, plus a build for Linux, macOS and Windows).
