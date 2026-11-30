@@ -487,6 +487,31 @@ The 200-token **decode** at 30K of R5 shows -0.49 % [-1.29, +0.30] and the R4 de
 includes the draft start of a fresh sequence, in default mode with up to 7 drafts (3 in deterministic mode). Not examined; a run of the same
 check with 32 and 64 tokens would show whether the first tokens of B in default mode are slower.
 
+## Early decode after a 2K and a 30K prompt (A = `eca4a0ea`, B = engine of `17ce76bf`, default mode)
+
+Plan: `ab.py --workload server --targets 2000,30000 --decode-tokens N` for N = 8, 32, 64 (one run each, so the metric names do not collide),
+2 to 6 rounds, `--primary decode`, expectation **decode** -5 to +5 %, **prefill** -2 to +2 %; 1.3 min per round, 8 to 23 min for the three. Source:
+the 8-token **decode** of the deterministic-mode check (open question 2), where B in default mode was 13 % slower than A. Quiet check before and after
+inside the job: warnings only (1.9 GiB VRAM held by others, swapping 0 to 5 pages/s). `ab.py` ran all 6 rounds for every N (undecided at the 0.5 % margin).
+
+| Decoded tokens | Prompt | A median (tok/s) | B median | B vs A, mean [95 % CI] | Verdict (-5 to +5 %) |
+|---|---|---|---|---|---|
+| 8 | 2K | 52.3 | 51.7 | -1.63 % [-3.76, +0.50] | inside |
+| 8 | 30K | 52.3 | 53.0 | +1.61 % [-0.66, +3.89] | inside |
+| 32 | 2K | 68.1 | 68.5 | +0.49 % [-1.45, +2.42] | inside |
+| 32 | 30K | 50.1 | 50.2 | +0.98 % [-1.90, +3.87] | inside |
+| 64 | 2K | 71.0 | 71.0 | -0.02 % [-0.60, +0.56] | inside |
+| 64 | 30K | 64.7 | 64.7 | -0.01 % [-0.59, +0.58] | inside |
+
+**Prefill** at 2K and 30K: -0.8 to +1.8 %, all inside; the 2K **prefill** has the low round again (A 1227 tok/s in round 1 of N = 8). Per-round
+differences of **decode** reach -3.9 % (2K, N = 8, rounds 5 and 6) and +6.0 % (30K, N = 32, round 5), without a sign that holds across rounds.
+
+B is not slower in the first tokens: the -13 % of the deterministic-mode check does not appear here. The two protocols differ: the check had
+the 30K prompt as the **first** request of each server start and no 2K request before it; here a 2K request precedes the 30K one. In the
+check, A in default mode was as fast as A in deterministic mode (64.7 against 64.6), while B in default mode was slower than B in deterministic mode (56.1 against 64.5),
+so the difference sits in one build and one mode. Not yet separated: the 30K prompt as the first request of a server, B default against A default. That is a prefill-only
+run of 1 min per round (2 to 6 rounds), proposed to the coordinator.
+
 ## Against the plan
 
 | Check | Result |
