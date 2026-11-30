@@ -33,6 +33,13 @@ public:
     size_t vram_bytes() const { return w_.vram + vram_; }
     void set_tap(Tap t) { tap_ = std::move(t); }
 
+    // VRAM the caches and the weights take, for the choice of the context before the weights go up: the weights (all
+    // tensors but the embedding), the buffers independent of the context (window rings, states), and the bytes per
+    // position of the global layers' caches and the attention scratch
+    static size_t weight_bytes(const Inkling2LoopModel& m);
+    static int64_t fixed_bytes(const Inkling2LoopModel& m);
+    static int64_t bytes_per_position(const Inkling2LoopModel& m);
+
 private:
     using Ptr = const float*;
     struct Slot {

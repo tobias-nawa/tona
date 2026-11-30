@@ -65,6 +65,24 @@ Forward::~Forward() {
     for (void* p : allocs_) (void)hipFree(p);
 }
 
+size_t Forward::weight_bytes(const Inkling2LoopModel& m) {
+    size_t bytes = 0;
+    for (const TensorInfo& t : m.gguf().tensors()) bytes += t.bytes;
+    return bytes - m.tok_embd()->bytes;
+}
+
+int64_t Forward::fixed_bytes(const Inkling2LoopModel& m) {
+    const Inkling2Hparams& h = m.hp();
+    const int64_t kv = (int64_t)h.n_head_kv * h.head_dim;
+    const int64_t local = h.n_visits() - h.n_global_visits();
+    return local * h.window * kv * 8 + (int64_t)h.n_visits() * (h.conv - 1) * (2 * kv + 2 * h.d) * 4 + (64LL << 20);
+}
+
+int64_t Forward::bytes_per_position(const Inkling2LoopModel& m) {
+    const Inkling2Hparams& h = m.hp();
+    return (int64_t)h.n_global_visits() * h.n_head_kv * h.head_dim * 8 + (int64_t)h.n_head * 4;
+}
+
 void Forward::reset() {
     pos_ = 0;
     const size_t hist = h_.conv - 1, kv = (size_t)h_.n_head_kv * h_.head_dim, d = h_.d;
