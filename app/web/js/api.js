@@ -50,6 +50,9 @@ export const api = {
   remove: (id) => json("DELETE", `/api/chats/${encodeURIComponent(id)}`),
 };
 
+// search answers the search field with hits of every kind, a few per kind.
+api.search = async (query, signal) => (await call("GET", `/api/search?${new URLSearchParams({ q: query })}`, undefined, signal)).json();
+
 const q = (params) => new URLSearchParams(params).toString();
 
 // The notes. Page paths travel in the query or the body, never in the URL path.
