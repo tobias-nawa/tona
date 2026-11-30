@@ -1,0 +1,64 @@
+// Builder of the pieces of a rendered chat (server/chat.h, ChatPiece): scaffold text and foreign values are added one
+// after the other; the pieces split at the special tokens of the format. Foreign content is encoded without special
+// tokens, so a piece boundary is only needed at these; everything between two of them is one piece, which keeps the
+// token ids equal to those of the whole text (a word never crosses a special token, but it does cross a boundary
+// between scaffold and content).
+#pragma once
+
+#include <initializer_list>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "server/chat.h"
+
+namespace tona::server {
+
+class Segments {
+public:
+    Segments(std::initializer_list<std::string_view> specials) : specials_(specials) {}
+
+    void scaffold(const std::string& x) { add(x, false); }
+    void value(const std::string& x) { add(x, true); }
+
+    std::vector<ChatPiece> pieces() const {
+        std::vector<ChatPiece> out;
+        ChatPiece cur{std::string(), false};
+        auto flush = [&] {
+            if (!cur.text.empty()) out.push_back(cur);
+            cur = {std::string(), false};
+        };
+        for (const Segment& s : segs_) {
+            if (s.value) {
+                cur.text += s.text, cur.content = true;
+                continue;
+            }
+            std::string_view rest = s.text;
+            while (!rest.empty()) {
+                size_t at = std::string_view::npos, len = 0;
+                for (std::string_view sp : specials_)
+                    if (const size_t p = rest.find(sp); p < at) at = p, len = sp.size();
+                cur.text += rest.substr(0, at == std::string_view::npos ? rest.size() : at);
+                if (at == std::string_view::npos) break;
+                flush();
+                out.push_back({std::string(rest.substr(at, len)), false});
+                rest.remove_prefix(at + len);
+            }
+        }
+        flush();
+        return out;
+    }
+
+private:
+    struct Segment {
+        std::string text;
+        bool value;  // foreign: encoded without special tokens
+    };
+    void add(const std::string& x, bool value) {
+        if (!x.empty()) segs_.push_back({x, value});
+    }
+    std::vector<std::string_view> specials_;
+    std::vector<Segment> segs_;
+};
+
+}  // namespace tona::server

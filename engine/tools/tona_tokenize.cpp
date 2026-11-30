@@ -1,5 +1,7 @@
 // Tokenizes a file (or stdin) and prints the ids, one per line. Cross-check for llama-tokenize.
 // Usage: tona-tokenize MODEL.gguf [FILE] [--no-special] [--decode]
+//        tona-tokenize MODEL.gguf --json CASES.json [--no-special]: CASES is a JSON list of strings, the output a JSON
+//        list of id lists (one model load for many texts)
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -12,6 +14,21 @@
 
 #include "model/gguf.h"
 #include "model/tokenizer.h"
+#include "third_party/nlohmann/json.hpp"
+
+namespace {
+
+int tokenize_json(const tona::Tokenizer& tok, const char* path, bool special) {
+    std::ifstream f(path);
+    if (!f) throw std::runtime_error(std::string(path) + ": cannot read");
+    const auto cases = nlohmann::json::parse(f);
+    auto out = nlohmann::json::array();
+    for (const auto& c : cases) out.push_back(tok.encode(c.get<std::string>(), special));
+    std::cout << out.dump() << "\n";
+    return 0;
+}
+
+}  // namespace
 
 int main(int argc, char** argv) {
     if (argc < 2) {
@@ -20,9 +37,12 @@ int main(int argc, char** argv) {
     }
     bool special = true, decode = false;
     const char* file = nullptr;
+    const char* json_cases = nullptr;
     for (int i = 2; i < argc; i++) {
         if (!std::strcmp(argv[i], "--no-special"))
             special = false;
+        else if (!std::strcmp(argv[i], "--json") && i + 1 < argc)
+            json_cases = argv[++i];
         else if (!std::strcmp(argv[i], "--decode"))
             decode = true;
         else
@@ -31,6 +51,7 @@ int main(int argc, char** argv) {
     try {
         tona::Gguf g(argv[1]);
         tona::Tokenizer tok(g);
+        if (json_cases) return tokenize_json(tok, json_cases, special);
         std::string text;
         if (file) {
             std::ifstream f(file, std::ios::binary);

@@ -24,22 +24,40 @@ def numbers(body: str) -> list[str]:
 
 
 def quant(src: Path) -> str:
+    return tables(
+        src,
+        "Lookup tables of the IQ formats",
+        [
+            ("uint8_t", "kmask_iq2xs", 8),
+            ("uint8_t", "ksigns_iq2xs", 128),
+            ("uint64_t", "iq2xxs_grid", 256),
+            ("uint64_t", "iq2s_grid", 1024),
+            ("uint32_t", "iq3xxs_grid", 256),
+            ("uint32_t", "iq3s_grid", 512),
+            ("int8_t", "kvalues_iq4nl", 16),
+        ],
+    )
+
+
+def quant_iq2xs(src: Path) -> str:
+    return tables(src, "Lookup table of IQ2_XS", [("uint64_t", "iq2xs_grid", 512)])
+
+
+def quant_iq1s(src: Path) -> str:
+    return tables(src, "Lookup table of IQ1_S", [("uint64_t", "iq1s_grid", 2048)])
+
+
+def tables(src: Path, what: str, specs: list[tuple[str, str, int]]) -> str:
     text = (src / "ggml/src/ggml-common.h").read_text()
     out = [
-        HEAD.format(what="Lookup tables of the IQ formats", src="ggml/src/ggml-common.h"),
+        HEAD.format(what=what, src="ggml/src/ggml-common.h"),
         "namespace tona::tables {",
         "",
     ]
-    for ctype, name, n in [
-        ("uint8_t", "kmask_iq2xs", 8),
-        ("uint8_t", "ksigns_iq2xs", 128),
-        ("uint64_t", "iq2xxs_grid", 256),
-        ("uint64_t", "iq2s_grid", 1024),
-        ("uint32_t", "iq3xxs_grid", 256),
-        ("uint32_t", "iq3s_grid", 512),
-        ("int8_t", "kvalues_iq4nl", 16),
-    ]:
-        m = re.search(rf"GGML_TABLE_BEGIN\({ctype},\s*{name},\s*{n}\)(.*?)GGML_TABLE_END\(\)", text, re.S)
+    for ctype, name, n in specs:
+        m = re.search(
+            rf"GGML_TABLE_BEGIN\({ctype},\s*{name},\s*(?:{n}|NGRID_IQ1S)\)(.*?)GGML_TABLE_END\(\)", text, re.S
+        )
         vals = numbers(m.group(1))
         assert len(vals) == n, (name, len(vals))
         out.append(f"inline constexpr {ctype} {name}[{n}] = {{")
@@ -83,7 +101,12 @@ def unicode(src: Path) -> str:
 
 def main() -> int:
     src = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "work/src/llama.cpp"
-    for name, fn in [("quant_tables.h", quant), ("unicode_tables.h", unicode)]:
+    for name, fn in [
+        ("quant_tables.h", quant),
+        ("quant_tables_iq2xs.h", quant_iq2xs),
+        ("quant_tables_iq1s.h", quant_iq1s),
+        ("unicode_tables.h", unicode),
+    ]:
         p = ROOT / "engine/model" / name
         p.write_text(fn(src))
         print(p.relative_to(ROOT))

@@ -5,7 +5,8 @@
 //   W tokens (default 1, at most 8); the logits of the last K positions (default 64) are written. --oracle runs the CPU
 //   oracle instead of the backend; --max N cuts the sequence to its first N ids; --prefill runs the ids before the last
 //   K through the backend's prefill (one call) and only the last K in passes, so those rows are the decode after a
-//   kernel-prefilled prompt.
+//   kernel-prefilled prompt. --trace OUT.bin --trace-pos P[,P...] (oracle only): also writes the named intermediate
+//   tensors at those positions, in the record format of tools/llama_logits_dump.cpp.
 // OUT.bin: uint32 vocab, uint32 count, then per position int32 index and vocab float32 (the logits that predict the id
 //   at index + 1).
 #include <algorithm>
@@ -15,6 +16,7 @@
 #include <cstring>
 #include <fstream>
 #include <memory>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -32,27 +34,40 @@ struct Options {
     int last = 64, width = 1, max_ids = 1 << 30;
     int64_t ctx = 0;
     bool oracle = false, prefill = false;
+    std::string trace = {};
+    std::set<size_t> trace_pos = {};
 };
+
+std::set<size_t> parse_positions(char* list) {
+    std::set<size_t> pos;
+    for (char* tok = std::strtok(list, ","); tok; tok = std::strtok(nullptr, ","))
+        pos.insert((size_t)tona::tools::parse_int64(tok));
+    return pos;
+}
+
+// An option with a value; false if the name is not one
+bool parse_value(Options& o, const char* name, char* value) {
+    if (!std::strcmp(name, "--last")) return o.last = tona::tools::parse_int(value), true;
+    if (!std::strcmp(name, "--width")) return o.width = tona::tools::parse_int(value), true;
+    if (!std::strcmp(name, "--max")) return o.max_ids = tona::tools::parse_int(value), true;
+    if (!std::strcmp(name, "--ctx")) return o.ctx = tona::tools::parse_int64(value), true;
+    if (!std::strcmp(name, "--trace")) return o.trace = value, true;
+    if (!std::strcmp(name, "--trace-pos")) return o.trace_pos = parse_positions(value), true;
+    return false;
+}
 
 Options parse(int argc, char** argv) {
     if (argc < 4) throw std::invalid_argument("usage: tona-logits-dump MODEL.gguf IDS.txt OUT.bin [options]");
     Options o{argv[1], argv[2], argv[3]};
     for (int i = 4; i < argc; i++) {
-        const bool more = i + 1 < argc;
         if (!std::strcmp(argv[i], "--oracle"))
             o.oracle = true;
         else if (!std::strcmp(argv[i], "--prefill"))
             o.prefill = true;
-        else if (!std::strcmp(argv[i], "--last") && more)
-            o.last = tona::tools::parse_int(argv[++i]);
-        else if (!std::strcmp(argv[i], "--width") && more)
-            o.width = tona::tools::parse_int(argv[++i]);
-        else if (!std::strcmp(argv[i], "--max") && more)
-            o.max_ids = tona::tools::parse_int(argv[++i]);
-        else if (!std::strcmp(argv[i], "--ctx") && more)
-            o.ctx = tona::tools::parse_int64(argv[++i]);
-        else
+        else if (i + 1 >= argc || !parse_value(o, argv[i], argv[i + 1]))
             throw std::invalid_argument(std::string("unknown option: ") + argv[i]);
+        else
+            i++;
     }
     if (o.width < 1 || o.width > 8) throw std::invalid_argument("--width: 1 to 8");
     return o;
@@ -88,10 +103,26 @@ private:
     size_t vocab_, first_;
 };
 
-void run_oracle(const tona::ModelBase& model, const std::vector<int32_t>& ids, Dump& dump) {
+// One record per named tensor: position, name length, name, count, floats
+void write_trace(std::ofstream& out, size_t pos, const tona::ref::Trace& tr) {
+    for (const auto& [name, v] : tr.named) {
+        const uint32_t head[2] = {(uint32_t)pos, (uint32_t)name.size()}, count = (uint32_t)v.size();
+        out.write(reinterpret_cast<const char*>(head), sizeof head);
+        out.write(name.data(), (std::streamsize)name.size());
+        out.write(reinterpret_cast<const char*>(&count), sizeof count);
+        out.write(reinterpret_cast<const char*>(v.data()), (std::streamsize)(v.size() * sizeof(float)));
+    }
+}
+
+void run_oracle(const tona::ModelBase& model, const Options& o, const std::vector<int32_t>& ids, Dump& dump) {
     const auto fw = tona::ref::make_oracle(model);
+    std::ofstream trace_out;
+    if (!o.trace.empty()) trace_out.open(o.trace, std::ios::binary);
     for (size_t i = 0; i < ids.size(); i++) {
-        const std::vector<float> lg = fw->step(ids[i]);
+        tona::ref::Trace tr;
+        tr.want_named = o.trace_pos.contains(i);
+        const std::vector<float> lg = fw->step(ids[i], tr.want_named ? &tr : nullptr);
+        if (tr.want_named) write_trace(trace_out, i, tr);
         dump.row(i, lg.data());
         if ((i + 1) % 16 == 0) std::fprintf(stderr, "%zu/%zu\n", i + 1, ids.size());
     }
@@ -128,7 +159,7 @@ int run(int argc, char** argv) {
     if (ids.empty()) throw std::runtime_error("no ids");
     Dump dump(o.out, model->moe_shape().vocab, ids.size(), o.last);
     if (o.oracle)
-        run_oracle(*model, ids, dump);
+        run_oracle(*model, o, ids, dump);
     else
         run_backend(*model, o, ids, dump);
     return 0;

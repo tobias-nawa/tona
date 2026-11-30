@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <vector>
 
 #include "model/gguf.h"
@@ -15,6 +16,20 @@ namespace tona::ref {
 inline float sigmoid(float x) { return 1.0f / (1.0f + std::exp(-x)); }
 inline float silu(float x) { return x / (1.0f + std::exp(-x)); }
 inline float softplus(float x) { return x > 20.0f ? x : std::log1p(std::exp(x)); }  // as ggml_softplus
+
+// TONA_REF_Q8ACT=ggml: the oracle also rounds the way llama.cpp's CPU graph stores values (activations of BF16 weights
+// to BF16, K, V and the attention mask to F16), for the block-wise comparison against it
+bool ggml_emulation();
+inline float round_f16(float x) { return (float)(_Float16)x; }
+inline float round_bf16(float x) {
+    uint32_t u;
+    std::memcpy(&u, &x, 4);
+    if ((u & 0x7fffffffu) > 0x7f800000u) return x;
+    u += 0x7fffu + ((u >> 16) & 1u);
+    u &= 0xffff0000u;
+    std::memcpy(&x, &u, 4);
+    return x;
+}
 
 // One row (n elements from the start of row `row`) or the whole tensor as F32
 std::vector<float> dequant(const TensorInfo& t, int64_t row, int64_t n);

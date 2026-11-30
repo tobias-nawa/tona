@@ -374,7 +374,7 @@ void Engine::admit(std::shared_ptr<Job> jp) {
 // Emits a decoded token to the job: stop sequences end the stream, incomplete UTF-8 and a possible start of a stop
 // sequence are held back. false ends the generation.
 bool Engine::on_token(Act& a, int32_t t) {
-    static const int32_t think_end = tok_.find("</think>");
+    const int32_t think_end = gen_.think_end_token();
     Job& j = *a.job;
     if (j.cancel) return false;
     j.live_out = ++j.out_tokens;

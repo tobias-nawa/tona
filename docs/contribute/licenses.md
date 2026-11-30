@@ -29,6 +29,11 @@ model's own licence. The installer shows it in the model details (key `i`); reco
 - **Ornith.** MIT as declared by the publisher; the licence file is missing on Hugging Face
   ([evidence](../../research/2026-11-25-ornith-license.md)).
 - **Bolt.** OpenMDW-1.1.
+- **Inkling-2-Mini.** Weights under Apache-2.0 (card and GGUF header), plus the binding
+  [Model Acceptable Use Policy](https://thinkingmachines.ai/model-acceptable-use-policy/) of the publisher. Source of the
+  GGUF files: [ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF](https://huggingface.co/ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF);
+  neither repository carries a licence file. The installer shows the policy and the user accepts it before the weights
+  are fetched. The policy text is not yet read in full ([research/76-inkling-port.md](../../research/76-inkling-port.md)).
 - **Mini-model headers.** [data/mini-models/](../../data/mini-models/README.md) holds the tokenizer, chat template and tensor
   directory of the four models above (no weights) under their own licences, with the licence texts next to them.
 
@@ -72,6 +77,7 @@ package or repository declares (PyPI metadata, GitHub licence field), read on 20
 | github.com/zricethezav/gitleaks/v8 | `.pre-commit-config.yaml` (gitleaks, built from this module path) | MIT |
 | go (the Go toolchain) | `toolchain/go.toml`, `scripts/go.sh`: builds and tests `tona-app`; its standard library is linked into it | BSD-3-Clause |
 | golang.org/x/vuln/cmd/govulncheck | `toolchain/go.toml`, hook `govulncheck` (`go run` of this module path) | BSD-3-Clause |
+| PDFium, native build of bblanchon/pdfium-binaries (release `chromium/8152`) | `toolchain/pdfium.toml`, `scripts/pdfium.sh`: `libpdfium.so` next to `tona-parse` (`app/parse/`), linked through cgo and run only inside its sandbox. The build scripts of the project are MIT, the archive ships the licence of every bundled library in `licenses/` | BSD-3-Clause (PDFium); bundled: Apache-2.0 (abseil, highway, llvm-libc), BSD-style (FreeType project licence, libjpeg-turbo IJG/BSD/zlib, libpng, OpenJPEG BSD-2-Clause, zlib, AGG), MIT (fast_float, simdutf, HarfBuzz, Little CMS), Unicode-3.0 (ICU), Boost (dragonbox); no copyleft |
 | Homebrew `libomp` (LLVM OpenMP runtime) | `scripts/release-build-macos.sh`, shipped as `libomp.dylib` in the macOS release | Apache-2.0 with LLVM exception (`licenses/llvm-LICENSE.TXT`) |
 | Homebrew `openssl@3` | same, linked statically into the macOS `tona` | Apache-2.0 (`licenses/openssl-LICENSE.txt`) |
 | actions/checkout, actions/setup-python, actions/cache, actions/attest, actions/upload-artifact, actions/download-artifact | `.github/workflows/` | MIT |

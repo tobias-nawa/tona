@@ -104,11 +104,11 @@ if(TONA_COVERAGE)
     add_link_options(--coverage)
 endif()
 
-add_library(tona_model model/gguf.cpp model/quant.cpp model/quant_tile.cpp model/qwen4exp.cpp model/qwen35moe.cpp model/nemotron_h_moe.cpp model/arch.cpp model/binder.cpp model/blocks.cpp model/model_registry.cpp model/tokenizer.cpp model/pretok_pixtral.cpp model/progress.cpp ${TONA_ROWS_SOURCE})
+add_library(tona_model model/gguf.cpp model/quant.cpp model/quant_iq1.cpp model/quant_tile.cpp model/qwen4exp.cpp model/qwen35moe.cpp model/nemotron_h_moe.cpp model/inkling2_loop.cpp model/arch.cpp model/binder.cpp model/blocks.cpp model/model_registry.cpp model/tokenizer.cpp model/pretok_pixtral.cpp model/progress.cpp ${TONA_ROWS_SOURCE})
 target_include_directories(tona_model PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 # The reference must match ggml bit for bit: no FMA contraction
 if(NOT MSVC)
-    set_source_files_properties(model/quant.cpp model/quant_tile.cpp PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
+    set_source_files_properties(model/quant.cpp model/quant_iq1.cpp model/quant_tile.cpp PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
 endif()
 # CPU experts must round bit-identically to the GPU (cpu/detmath.h): explicit fma only
 
@@ -120,9 +120,9 @@ find_package(OpenMP REQUIRED)
 include(openmp_pragmas.cmake)  # tona_openmp_for_pragmas(): -fopenmp for HIP sources that have a pragma
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$" OR MSVC)
     # experts.cpp / experts_avx2.cpp use x86 SIMD intrinsics (GCC/Clang syntax); on arm64 and MSVC every entry point throws
-    add_library(tona_cpu cpu/ref_factory.cpp cpu/ref_ops.cpp cpu/ref_blocks.cpp cpu/ref_helper.cpp cpu/ref_qwen4exp.cpp cpu/ref_qwen35moe.cpp cpu/ref_mamba2.cpp cpu/ref_nemotron_h.cpp cpu/dflash.cpp cpu/lilicorr.cpp cpu/experts_unsupported.cpp)
+    add_library(tona_cpu cpu/ref_factory.cpp cpu/ref_ops.cpp cpu/ref_blocks.cpp cpu/ref_helper.cpp cpu/ref_qwen4exp.cpp cpu/ref_qwen35moe.cpp cpu/ref_mamba2.cpp cpu/ref_nemotron_h.cpp cpu/ref_inkling_ops.cpp cpu/ref_inkling2_loop.cpp cpu/dflash.cpp cpu/lilicorr.cpp cpu/experts_unsupported.cpp)
 else()
-    add_library(tona_cpu cpu/ref_factory.cpp cpu/ref_ops.cpp cpu/ref_blocks.cpp cpu/ref_helper.cpp cpu/ref_qwen4exp.cpp cpu/ref_qwen35moe.cpp cpu/ref_mamba2.cpp cpu/ref_nemotron_h.cpp cpu/dflash.cpp cpu/lilicorr.cpp cpu/experts_dispatch.cpp cpu/experts.cpp cpu/experts_avx2.cpp)
+    add_library(tona_cpu cpu/ref_factory.cpp cpu/ref_ops.cpp cpu/ref_blocks.cpp cpu/ref_helper.cpp cpu/ref_qwen4exp.cpp cpu/ref_qwen35moe.cpp cpu/ref_mamba2.cpp cpu/ref_nemotron_h.cpp cpu/ref_inkling_ops.cpp cpu/ref_inkling2_loop.cpp cpu/dflash.cpp cpu/lilicorr.cpp cpu/experts_dispatch.cpp cpu/experts.cpp cpu/experts_avx2.cpp)
 endif()
 if(NOT MSVC AND NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
     set_source_files_properties(cpu/experts.cpp PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
@@ -184,8 +184,10 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/offer/offer.cmake)
 tona_unit_test(offer SOURCES tests/test_offer.cpp LIBS tona_offer)
 tona_unit_test(model_arch SOURCES tests/test_model_arch.cpp LIBS tona_model)
 tona_unit_test(ref_ops SOURCES tests/test_ref_ops.cpp LIBS tona_cpu)
+tona_unit_test(ref_inkling_ops SOURCES tests/test_ref_inkling_ops.cpp LIBS tona_cpu)
 tona_unit_test(qwen35moe SOURCES tests/test_qwen35moe.cpp LIBS tona_cpu)
 tona_unit_test(nemotron_h SOURCES tests/test_nemotron_h.cpp LIBS tona_cpu)
+tona_unit_test(inkling2_loop SOURCES tests/test_inkling2_loop.cpp LIBS tona_cpu)
 tona_unit_test(cpu_experts_avx2 SOURCES tests/test_cpu_experts_avx2.cpp LIBS tona_cpu)
 tona_unit_test(lilicorr
                SOURCES tests/test_lilicorr.cpp server/drafter_factory.cpp server/generator.cpp server/prefill.cpp
@@ -217,7 +219,7 @@ add_test(NAME cycle_gate COMMAND test_cycle_gate)
 # Tests with the pinned model (tools/get_model.py coder-iq1_m), if present
 set(TONA_MODEL ${CMAKE_CURRENT_SOURCE_DIR}/../work/models/coder-iq1_m/Qwen3.8-Flash-Next-GSQ-RCO-IQ1_M-00001-of-00002.gguf
     CACHE FILEPATH "Part 1 of the model for tests")
-add_library(tona_chat_lib server/chat.cpp server/chat_format.cpp server/chat_qwen3_render.cpp server/chat_qwen3_parser.cpp server/chat_nemotron_render.cpp server/api.cpp
+add_library(tona_chat_lib server/chat.cpp server/chat_format.cpp server/chat_qwen3_render.cpp server/chat_qwen3_parser.cpp server/chat_nemotron_render.cpp server/chat_inkling_render.cpp server/chat_inkling_parser.cpp server/api.cpp
     server/api_anthropic.cpp server/api_openai.cpp)
 target_include_directories(tona_chat_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 # Fuzz entry (scripts/fuzz.sh builds the fuzzer with clang): an object target only, so the gates see the file
@@ -232,6 +234,7 @@ target_link_libraries(test_chat PRIVATE tona_chat_lib)
 add_test(NAME chat COMMAND test_chat)
 set_tests_properties(gguf suffix suffix_index draft_calib cycle_gate chat PROPERTIES LABELS unit)
 tona_unit_test(mtp_scorer SOURCES tests/test_mtp_scorer.cpp backend/mtp_scorer.cpp LIBS tona_model OpenMP::OpenMP_CXX)
+tona_unit_test(chat_inkling SOURCES tests/test_chat_inkling.cpp LIBS tona_chat_lib)
 tona_unit_test(api_anthropic SOURCES tests/test_api_anthropic.cpp LIBS tona_chat_lib)
 tona_unit_test(api_openai SOURCES tests/test_api_openai.cpp LIBS tona_chat_lib)
 tona_unit_test(api_common SOURCES tests/test_api_common.cpp LIBS tona_chat_lib)
@@ -354,6 +357,25 @@ if(EXISTS ${TONA_ORNITH_MODEL})
              ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/chat_cases.json ${TONA_ORNITH_MODEL})
 endif()
 
+# Inkling-2-Mini's file: the tokenizer against ids from the model's own tokenizer.json (tests/tokenizer_vs_hf.py)
+set(TONA_INKLING_MODEL ${CMAKE_CURRENT_SOURCE_DIR}/../work/models/inkling-2-mini/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf
+    CACHE FILEPATH "Inkling-2-Mini GGUF for tests")
+if(EXISTS ${TONA_INKLING_MODEL})
+    add_executable(test_inkling_tokens tests/test_inkling_tokens.cpp)
+    target_include_directories(test_inkling_tokens PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(test_inkling_tokens PRIVATE tona_model)
+    add_test(NAME inkling_tokens COMMAND test_inkling_tokens ${TONA_INKLING_MODEL}
+             ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/inkling_tokens.json)
+    # The chat format against the GGUF's own template (byte for byte) and the pieces against the whole text
+    find_program(TONA_SYS_PYTHON python3 PATHS /usr/bin NO_DEFAULT_PATH)
+    if(TONA_SYS_PYTHON)
+        add_test(NAME chat_vs_jinja_inkling COMMAND ${TONA_SYS_PYTHON} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/chat_vs_jinja.py
+                 $<TARGET_FILE:tona-chat> ${TONA_INKLING_MODEL} ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/chat_cases_inkling.json)
+    endif()
+    add_test(NAME chat_tokens_inkling COMMAND tona-chat --model ${TONA_INKLING_MODEL} --tokens
+             ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/chat_cases_inkling.json ${TONA_INKLING_MODEL})
+endif()
+
 # Cross-check against ggml from the pinned llama.cpp build (scripts/build-llamacpp.sh), tests only
 set(TONA_LLAMACPP_SRC ${CMAKE_CURRENT_SOURCE_DIR}/../work/src/llama.cpp CACHE PATH "llama.cpp sources")
 set(TONA_LLAMACPP_BUILD ${CMAKE_CURRENT_SOURCE_DIR}/../work/build/llama.cpp-vulkan CACHE PATH "llama.cpp build")
@@ -412,7 +434,7 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
     endif()
     # Fedora's /usr/include/hip (7.1) must never be picked up
     set(TONA_HIP_ISYSTEM -isystem $ENV{ROCM_PATH}/include)
-    add_library(tona_gpu gpu/matvec.hip gpu/ops.hip gpu/forward.hip gpu/forward_moe.hip gpu/arch/qwen4exp/kernel.hip gpu/arch/qwen4exp/kernel_512.hip gpu/arch/qwen35moe/kernel.hip gpu/mega_weight_kernels.hip gpu/gemm_f16.hip gpu/gemm_q.hip gpu/gemm_fp8.hip gpu/gemm_dequant.hip gpu/gemm_dequant_bolt.hip gpu/gemm_q_bolt.hip gpu/prefill_hc.hip gpu/prefill_res.hip gpu/prefill_dn.hip gpu/prefill_qsa.hip gpu/prefill_topk.hip gpu/prefill_attn.hip gpu/prefill_fattn.hip gpu/prefill_moe.hip gpu/prefill_route_sig.hip gpu/prefill_ple.hip gpu/prefill_head.hip gpu/mega_dump.cpp gpu/mega_launch.cpp gpu/prefill_plan.cpp gpu/prefill_entry.cpp gpu/prefill_run.cpp gpu/prefill_dense.cpp gpu/arch/qwen4exp/prefill_layer.cpp gpu/arch/qwen4exp/prefill_residual.cpp gpu/arch/qwen4exp/prefill_mtp.cpp gpu/arch/qwen35moe/prefill_layer.cpp gpu/arch/qwen35moe/prefill_mtp.cpp gpu/prefill_moe_run.cpp gpu/prefill_mtp.cpp
+    add_library(tona_gpu gpu/matvec.hip gpu/ops.hip gpu/forward.hip gpu/forward_moe.hip gpu/arch/qwen4exp/kernel.hip gpu/arch/qwen4exp/kernel_512.hip gpu/arch/qwen35moe/kernel.hip gpu/mega_weight_kernels.hip gpu/gemm_f16.hip gpu/gemm_q.hip gpu/gemm_fp8.hip gpu/gemm_dequant.hip gpu/gemm_dequant_bolt.hip gpu/gemm_q_bolt.hip gpu/gemm_dequant_inkling.hip gpu/gemm_q_inkling.hip gpu/prefill_hc.hip gpu/prefill_res.hip gpu/prefill_dn.hip gpu/prefill_qsa.hip gpu/prefill_topk.hip gpu/prefill_attn.hip gpu/prefill_fattn.hip gpu/prefill_moe.hip gpu/prefill_route_sig.hip gpu/prefill_ple.hip gpu/prefill_head.hip gpu/mega_dump.cpp gpu/mega_launch.cpp gpu/prefill_plan.cpp gpu/prefill_entry.cpp gpu/prefill_run.cpp gpu/prefill_dense.cpp gpu/arch/qwen4exp/prefill_layer.cpp gpu/arch/qwen4exp/prefill_residual.cpp gpu/arch/qwen4exp/prefill_mtp.cpp gpu/arch/qwen35moe/prefill_layer.cpp gpu/arch/qwen35moe/prefill_mtp.cpp gpu/prefill_moe_run.cpp gpu/prefill_mtp.cpp
         gpu/mega_alloc.cpp gpu/alloc_trace.cpp gpu/trace_path.cpp gpu/kfd_smi.cpp gpu/kv_vmm.cpp gpu/mega_kv_dyn.cpp gpu/mega_seq.cpp gpu/mega_init.cpp gpu/cu_mask.cpp gpu/pcie_link.cpp gpu/gtt.cpp gpu/mega_build_ops.cpp gpu/mega_build_bufs.cpp gpu/mega_build_slots.cpp gpu/mega_extra.cpp gpu/mega_elastic.cpp gpu/mega_vram.cpp gpu/arch/qwen4exp/layer.cpp gpu/arch/qwen4exp/moe.cpp backend/mtp_scorer.cpp gpu/arch/qwen4exp/mtp.cpp gpu/arch/qwen4exp/mtp_dyn.cpp gpu/mega_mtp_dyn.cpp gpu/arch/qwen4exp/draft.cpp gpu/mega_build.cpp gpu/arch/qwen4exp/program.cpp gpu/arch/qwen4exp/buffers.cpp gpu/arch/qwen35moe/program.cpp gpu/arch/qwen35moe/buffers.cpp gpu/arch/qwen35moe/layers.cpp gpu/arch/qwen35moe/moe.cpp gpu/arch/qwen35moe/mtp.cpp gpu/arch/qwen4exp/residual.cpp gpu/mega_upload.cpp gpu/mega_select.cpp gpu/mega_select_cpu.cpp gpu/mega_experts.cpp gpu/mega_prefetch.cpp gpu/mega_serve.cpp gpu/mega_tap.cpp gpu/evict_counter.cpp gpu/mega_abort.cpp gpu/mega_mtp.cpp gpu/mega_state.cpp gpu/guarded_copy.cpp gpu/clock_hold.cpp)
     set_source_files_properties(gpu/mega_dump.cpp gpu/mega_launch.cpp gpu/prefill_plan.cpp gpu/prefill_entry.cpp gpu/prefill_run.cpp gpu/prefill_dense.cpp gpu/arch/qwen4exp/prefill_layer.cpp gpu/arch/qwen4exp/prefill_residual.cpp gpu/arch/qwen4exp/prefill_mtp.cpp gpu/arch/qwen35moe/prefill_layer.cpp gpu/arch/qwen35moe/prefill_mtp.cpp gpu/prefill_moe_run.cpp gpu/prefill_mtp.cpp gpu/mega_alloc.cpp gpu/alloc_trace.cpp gpu/kv_vmm.cpp gpu/mega_kv_dyn.cpp gpu/mega_seq.cpp gpu/mega_init.cpp gpu/cu_mask.cpp gpu/pcie_link.cpp gpu/gtt.cpp gpu/mega_build_ops.cpp gpu/mega_build_bufs.cpp gpu/mega_build_slots.cpp gpu/mega_extra.cpp gpu/mega_elastic.cpp gpu/mega_vram.cpp gpu/arch/qwen4exp/layer.cpp gpu/arch/qwen4exp/moe.cpp gpu/arch/qwen4exp/mtp.cpp gpu/arch/qwen4exp/mtp_dyn.cpp gpu/mega_mtp_dyn.cpp gpu/arch/qwen4exp/draft.cpp gpu/mega_build.cpp gpu/arch/qwen4exp/program.cpp gpu/arch/qwen4exp/buffers.cpp gpu/arch/qwen35moe/program.cpp gpu/arch/qwen35moe/buffers.cpp gpu/arch/qwen35moe/layers.cpp gpu/arch/qwen35moe/moe.cpp gpu/arch/qwen35moe/mtp.cpp gpu/arch/qwen4exp/residual.cpp gpu/mega_upload.cpp gpu/mega_select.cpp gpu/mega_select_cpu.cpp gpu/mega_experts.cpp gpu/mega_prefetch.cpp gpu/mega_serve.cpp gpu/mega_tap.cpp gpu/evict_counter.cpp gpu/mega_abort.cpp gpu/mega_mtp.cpp gpu/mega_state.cpp gpu/guarded_copy.cpp gpu/clock_hold.cpp PROPERTIES LANGUAGE HIP)
     # Bolt (nemotron_h_moe): Mamba-2 prefill kernels and the layer state
@@ -538,7 +560,7 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
     set_tests_properties(gpu_attn_wmma PROPERTIES LABELS gpu)
 
     # The real k_mega with test-only profiles (gpu/probe/), as KernelSets; only tests link this
-    add_library(tona_gpu_probes STATIC gpu/probe/fattn_kernels.hip gpu/probe/resnorm_kernels.hip gpu/probe/quant_matvec_kernels.hip gpu/probe/mamba_kernels.hip gpu/probe/latent_moe_kernels.hip)
+    add_library(tona_gpu_probes STATIC gpu/probe/fattn_kernels.hip gpu/probe/resnorm_kernels.hip gpu/probe/quant_matvec_kernels.hip gpu/probe/inkling_quant_kernels.hip gpu/probe/mamba_kernels.hip gpu/probe/latent_moe_kernels.hip)
     target_include_directories(tona_gpu_probes PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_options(tona_gpu_probes PUBLIC $<$<COMPILE_LANGUAGE:HIP>:${TONA_HIP_ISYSTEM}>)
     target_compile_definitions(tona_gpu_probes PRIVATE CHAIN_WAVES=${TONA_CHAIN_WAVES})
@@ -563,6 +585,13 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
     target_link_libraries(test_gpu_bolt_quant PRIVATE tona_gpu_probes tona_cpu tona_model)
     add_test(NAME gpu_bolt_quant COMMAND test_gpu_bolt_quant)
     set_tests_properties(gpu_bolt_quant PROPERTIES LABELS gpu)
+    # The same test for IQ2_XXS, IQ2_XS and IQ1_S (Inkling); with TONA_MODEL also the Inkling file's own tensors
+    add_executable(test_gpu_inkling_quant tests/test_gpu_bolt_quant.hip)
+    target_compile_definitions(test_gpu_inkling_quant PRIVATE TONA_INKLING_QUANT=1)
+    target_include_directories(test_gpu_inkling_quant PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    target_link_libraries(test_gpu_inkling_quant PRIVATE tona_gpu_probes tona_cpu tona_model)
+    add_test(NAME gpu_inkling_quant COMMAND test_gpu_inkling_quant)
+    set_tests_properties(gpu_inkling_quant PROPERTIES LABELS gpu)
     # The Mamba-2 steps (mega_op_mamba.h, prefill_mamba.hip) against the oracle's state-space step, the replay commit
     add_executable(test_gpu_mamba tests/test_gpu_mamba.hip)
     target_include_directories(test_gpu_mamba PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests)

@@ -203,6 +203,7 @@ constexpr PreTokenizer kPreTokenizers[] = {
     {"qwen35", split_qwen35, false},
     {"pixtral", split_pixtral, true},
     {"tekken", split_pixtral, true},
+    {"inkling2", split_gpt4o, true},
 };
 
 const PreTokenizer& pre_tokenizer_for(const std::string& pre) {

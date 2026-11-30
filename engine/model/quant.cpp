@@ -8,6 +8,7 @@
 #include <format>
 #include <stdexcept>
 
+#include "model/quant_iq1.h"
 #include "model/quant_tables.h"
 
 namespace tona {
@@ -427,7 +428,7 @@ float bf16_to_fp32(uint16_t h) {
 }
 
 bool dequant_supported(uint32_t type) {
-    static constexpr uint32_t kTypes[] = {0, 1, 8, 12, 13, 14, 16, 18, 20, 21, 22, 23, 30, 40, 42, 1018, 1019};
+    static constexpr uint32_t kTypes[] = {0, 1, 8, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 30, 40, 42, 1018, 1019};
     return std::find(std::begin(kTypes), std::end(kTypes), type) != std::end(kTypes);
 }
 
@@ -458,7 +459,7 @@ bool deq_plain(uint32_t type, const void* src, float* dst, int64_t n) {
         case 42:
             return deq_q2_0(static_cast<const BlockQ2_0*>(src), dst, n), true;
         default:
-            return false;
+            return dequantize_iq1_xs(type, src, dst, n);
     }
 }
 

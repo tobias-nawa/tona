@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <numeric>
 
 #include "backend/env.h"
@@ -36,13 +37,42 @@ static std::vector<float> q8_rounded(const float* x, int64_t n) {
     return r;
 }
 
+// TONA_REF_Q8ACT=ggml: the input rounded as llama.cpp's CPU dot products take it: blocks of 256 as ggml's Q8_K
+// (scale -max/127 on the signed value of the largest magnitude) for the 256-element weight types, blocks of 32 as Q8_0
+// (scale max|x| / 127 rounded to F16) for the others; for the block-wise comparison against llama.cpp
+static std::vector<float> q8_ggml_rounded(const float* x, int64_t n, int64_t block) {
+    std::vector<float> r(x, x + n);
+    for (int64_t b = 0; b + block <= n; b += block) {
+        float amax = 0, signed_max = 0;
+        for (int64_t i = 0; i < block; i++)
+            if (std::fabs(x[b + i]) > amax) amax = std::fabs(x[b + i]), signed_max = x[b + i];
+        const float d = block == 256 ? signed_max / -127.0f : (float)(_Float16)(amax / 127.0f);
+        const float id = d != 0.0f ? (block == 256 ? -127.0f / signed_max : 1.0f / d) : 0.0f;
+        for (int64_t i = 0; i < block; i++) {
+            const float q = block == 256 ? std::min(127.0f, std::nearbyint(id * x[b + i])) : std::round(x[b + i] * id);
+            r[b + i] = d != 0.0f ? q * (block == 256 ? 1.0f / id : d) : 0.0f;
+        }
+    }
+    return r;
+}
+
+bool ggml_emulation() {
+    static const bool on = env::text("TONA_REF_Q8ACT") && !std::strcmp(env::text("TONA_REF_Q8ACT"), "ggml");
+    return on;
+}
+
 void matvec(const TensorInfo& w, const float* x, float* y, int64_t expert) {
     const int64_t in = (int64_t)w.dims[0], out = (int64_t)w.dims[1];
     static const bool q8act = env::flag("TONA_REF_Q8ACT");
-    std::vector<float> xr;
-    if (q8act && w.type != 0 && w.type != 1 && w.type != 30 /* F32, F16, BF16: float path */)
-        xr = q8_rounded(x, in), x = xr.data();
+    const bool q8ggml = ggml_emulation();
     const GgmlTypeInfo* ti = ggml_type_info(w.type);
+    std::vector<float> xr;
+    if (q8ggml && w.type == 30) {
+        xr.assign(x, x + in);
+        for (auto& v : xr) v = round_bf16(v);
+        x = xr.data();
+    } else if (q8act && w.type != 0 && w.type != 1 && w.type != 30 /* F32, F16, BF16: float path */)
+        xr = q8ggml ? q8_ggml_rounded(x, in, ti->block_elems == 256 ? 256 : 32) : q8_rounded(x, in), x = xr.data();
     const int64_t row_bytes = in / ti->block_elems * ti->block_bytes;
     const uint8_t* base = w.data + expert * out * row_bytes;
 #pragma omp parallel

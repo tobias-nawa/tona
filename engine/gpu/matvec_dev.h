@@ -10,6 +10,7 @@
 //   matvec_q8_core.h      int8 path: dot4, Dec, table struct
 //   matvec_q8_kquants.h   int8 path: unpacking of Q8_0, Q2_0, K-quants, IQ4
 //   matvec_q8_iq.h        int8 path: unpacking of IQ2_XXS, IQ2_S, IQ3_XXS, IQ3_S
+//   matvec_q8_iq1.h       int8 path: unpacking of IQ2_XS and IQ1_S (Inkling)
 //   matvec_q8_nvfp4.h     int8 path: unpacking of NVFP4
 //   matvec_q8_row.h       int8 path: row function
 //   matvec_task.h         DevTask, Batch, unit resolution
@@ -38,6 +39,7 @@
 #include "gpu/matvec_phase.h"
 #include "gpu/matvec_q8_core.h"
 #include "gpu/matvec_q8_iq.h"
+#include "gpu/matvec_q8_iq1.h"
 #include "gpu/matvec_q8_kquants.h"
 #include "gpu/matvec_q8_nvfp4.h"
 #include "gpu/matvec_q8_row.h"
