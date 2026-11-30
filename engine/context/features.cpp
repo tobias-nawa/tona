@@ -106,15 +106,16 @@ double HistoryIndex::stale_of(size_t s) const {
     for (size_t t = s + 1; t < per_.size(); t++)
         for (const auto& a : p.anchors)
             if (per_[t].reversal_anchors.contains(a)) return 1;
-    // Files this section read or edited that a later section edits again: a weaker one
+    // Files this section read or edited that a later section edits again: a read is out of date then, an edit counts
+    // half (the later edit often builds on it and is itself the current truth)
     const size_t files = p.read_paths.size() + p.edited_paths.size();
-    size_t overwritten = 0;
+    double overwritten = 0;
     for (const auto* v : {&p.read_paths, &p.edited_paths})
         for (const auto& path : *v) {
             const auto it = last_edit_.find(path);
-            overwritten += it != last_edit_.end() && it->second > s;
+            if (it != last_edit_.end() && it->second > s) overwritten += v == &p.read_paths ? 1.0 : 0.5;
         }
-    return files ? (double)overwritten / (double)files : 0;
+    return files ? overwritten / (double)files : 0;
 }
 
 // An error no later section clears with a pass, or an open item that no later section reports done

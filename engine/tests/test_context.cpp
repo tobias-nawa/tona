@@ -312,17 +312,22 @@ void test_stale_reversal() {
     h.push_back(msg("user", "Use rates_ab12cd.csv for the exchange rates."));
     h.push_back(msg("assistant", "ok, rates_ab12cd.csv it is"));
     h.push_back(msg("user", "now something else"));
+    h.push_back(call("Edit", "file_path", "ledger/rules.py"));
+    h.push_back(msg("tool", "ok"));
     h.push_back(
         msg("assistant", "Reversal: rates now come from rates_ff00ee.json, not from rates_ab12cd.csv any more."));
-    h.push_back(msg("user", "next task"));
+    h.push_back(msg("user", "edit ledger/rules.py again"));
+    h.push_back(call("Edit", "file_path", "ledger/rules.py"));
+    h.push_back(msg("tool", "ok"));
     std::vector<uint64_t> hs;
     std::vector<size_t> ts;
     hashes_of(h, hs, ts);
     const auto sec = split_sections(h, hs, ts, 1, 1000000);
     EXPECT(sec.size() == 3);
     const HistoryIndex idx(h, sec);
-    EXPECT(idx.features(0).stale == 1);  // names the replaced file
-    EXPECT(idx.features(1).stale == 0);  // holds the reversal itself, no file was edited again
+    EXPECT(idx.features(0).stale == 1);    // names the replaced file
+    EXPECT(idx.features(1).stale == 0.5);  // holds the reversal; its file is edited again, which counts half
+    EXPECT(idx.features(2).stale == 0);
 }
 
 // Value per token and redundancy: a small section beats a big one, a copy of a chosen section stays out
