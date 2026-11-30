@@ -32,6 +32,9 @@ struct Message {
 struct ChatPiece {
     std::string text;
     bool content;
+    // >= 0: this piece is image number `image` of the request (text is empty); set by request_pieces for the marks in
+    // the content, never by a chat format
+    int image = -1;
 };
 // json like Jinja's tojson (Python json.dumps: ", " and ": ", non-ASCII unchanged)
 std::string to_pyjson(const json& j);

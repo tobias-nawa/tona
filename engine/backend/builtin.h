@@ -8,6 +8,9 @@
 #if TONA_HAVE_METAL
 #include "backend/metal/metal.h"
 #endif
+#if TONA_HAVE_CUDA
+#include "backend/cuda/cuda.h"
+#endif
 
 namespace tona::backend {
 
@@ -52,6 +55,14 @@ inline void register_builtin() {
          metal::probe,
          {{ArchId::Qwen4Exp, registry::QuantSet(metal::weight_types()), registry::Tier::Experimental}},
          [](const ModelBase& m, const CreateOptions& o) { return metal::create(model_as<Qwen4ExpModel>(m), o); }});
+#endif
+#if TONA_HAVE_CUDA
+    registry::add({"cuda",
+                   cuda::probe,
+                   {{ArchId::Qwen35Moe, registry::QuantSet(cuda::weight_types()), registry::Tier::Experimental},
+                    {ArchId::Qwen4Exp, registry::QuantSet(cuda::weight_types()), registry::Tier::Experimental},
+                    {ArchId::NemotronHMoe, registry::QuantSet(cuda::weight_types()), registry::Tier::Experimental}},
+                   cuda::create_any});
 #endif
 }
 

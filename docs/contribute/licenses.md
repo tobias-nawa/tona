@@ -53,7 +53,9 @@ package or repository declares (PyPI metadata, GitHub licence field), read on 20
 |---|---|---|
 | FTXUI (`ftxui`, `LICENSE-ftxui`) | FetchContent in `installer/setup.cmake` | MIT |
 | cpp-httplib (`LICENSE-httplib`), nlohmann/json (`LICENSE-nlohmann-json`), llama.cpp / ggml (`LICENSE-ggml`) | vendored in `engine/third_party/` | MIT |
+| stb_image (`stb_image.h`, `LICENSE-stb`) | vendored in `engine/third_party/`, v2.34 at commit `6b5799bae8a1fe3792691ef4b72ae26434c3e799` | MIT or public domain (the file offers both) |
 | rocm, rocm-profiler, rocm-sdk-core, rocm-sdk-devel, rocm-sdk-device-gfx1200, rocm-sdk-libraries | `toolchain/rocm-10.1.lock` (AMD wheels) | many open-source licences per component; texts in `LICENSES.txt` next to the libraries (not read per package) |
+| CUDA Toolkit (nvcc, cudart; cuBLASLt is loaded at run time from the system) | system install, minimum 13.0 (`find_package(CUDAToolkit 13.0 REQUIRED)` in `engine/backend/cuda/CMakeLists.txt`; built and tested with 13.0 (RTX 4090 VM), 13.2 (RTX 5060 Ti VM), 13.4 and 13.5, [docs/backends/cuda.md](../backends/cuda.md)) | NVIDIA CUDA Toolkit EULA, system install, not shipped |
 | pre-commit, cfgv, identify, nodeenv, platformdirs, python-discovery, virtualenv, filelock, pyyaml | `tools/gates/requirements.txt` | MIT (nodeenv: BSD) |
 | distlib | same | PSF-2.0 |
 | packaging | same, `tools/tests/requirements.txt` | Apache-2.0 or BSD-2-Clause |
@@ -66,6 +68,8 @@ package or repository declares (PyPI metadata, GitHub licence field), read on 20
 | chardet | same | 0BSD |
 | pathspec | same | MPL-2.0 |
 | pyte | `scripts/screenshot-requirements.txt` | LGPL-3.0 (used by a script, not shipped) |
+| sentence-transformers, transformers, pillow and torchvision (the image and video processors of the EmbeddingGemma 2 configuration) | `bench/retrieval/venv.sh`: a venv under `work/` for the retrieval yardstick (a research tool, pinned by version there, not shipped, not in CI) | Apache-2.0 (pillow: MIT-CMU, torchvision: BSD-3-Clause) |
+| torch | same | Apache-2.0, BSD-2-Clause, BSD-3-Clause, BSL-1.0, ISC, MIT, Zlib, LLVM exception (PyPI metadata) |
 | clang-tidy | `tools/gates/requirements-tidy-macos.txt` | Apache-2.0 with LLVM exception (PyPI says "Apache 2.0") |
 | clang-format | hook `clang-format` | Apache-2.0 with LLVM exception (PyPI says "Apache 2.0") |
 | jsonschema | hook `offer` | MIT |
@@ -75,6 +79,7 @@ package or repository declares (PyPI metadata, GitHub licence field), read on 20
 | zizmor | hook `zizmor` (PyPI package, pinned) | MIT |
 | github.com/zricethezav/gitleaks/v8 | `.pre-commit-config.yaml` (gitleaks, built from this module path) | MIT |
 | go (the Go toolchain) | `toolchain/go.toml`, `scripts/go.sh`: builds and tests `tona-app`; its standard library is linked into it | BSD-3-Clause |
+| modernc.org/sqlite v1.63.0 (SQLite 3.54.1 with FTS5, transpiled to Go, no cgo) and the modules it links: modernc.org/libc v1.80.1, modernc.org/mathutil v1.7.1, modernc.org/memory v1.12.1, golang.org/x/sys v0.49.0, github.com/dustin/go-humanize v1.1.0, github.com/google/uuid v1.6.0, github.com/remyoudompheng/bigfft, github.com/mattn/go-isatty v0.0.24, github.com/ncruces/go-strftime v1.1.0 | `app/go.mod` and `app/go.sum` (pinned by `h1:` hash), linked into `tona-app`: the search index of #48 (`app/internal/index`) | BSD-3-Clause (modernc.org modules, golang.org/x/sys, uuid, bigfft); MIT (go-humanize, go-isatty, go-strftime; sqlite-vec, which the sqlite module ships); SQLite itself is public domain |
 | golang.org/x/vuln/cmd/govulncheck | `toolchain/go.toml`, hook `govulncheck` (`go run` of this module path) | BSD-3-Clause |
 | PDFium, native build of bblanchon/pdfium-binaries (release `chromium/8152`) | `toolchain/pdfium.toml`, `scripts/pdfium.sh`: `libpdfium.so` next to `tona-parse` (`app/parse/`), linked through cgo and run only inside its sandbox. The build scripts of the project are MIT, the archive ships the licence of every bundled library in `licenses/` | BSD-3-Clause (PDFium); bundled: Apache-2.0 (abseil, highway, llvm-libc), BSD-style (FreeType project licence, libjpeg-turbo IJG/BSD/zlib, libpng, OpenJPEG BSD-2-Clause, zlib, AGG), MIT (fast_float, simdutf, HarfBuzz, Little CMS), Unicode-3.0 (ICU), Boost (dragonbox); no copyleft |
 | Homebrew `libomp` (LLVM OpenMP runtime) | `scripts/release-build-macos.sh`, shipped as `libomp.dylib` in the macOS release | Apache-2.0 with LLVM exception (`licenses/llvm-LICENSE.TXT`) |

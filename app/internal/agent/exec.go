@@ -1,0 +1,273 @@
+package agent
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/tobias-nawa/tona/app/internal/notes"
+)
+
+// Limits of one task and of what a call returns to the model.
+const (
+	MaxSteps       = 10
+	MaxCalls       = 30
+	maxResult      = 16 << 10
+	maxSearchHits  = 20
+	maxListedPages = 300
+	askBytes       = 2000 // deleting or cutting more text than this asks first
+	askPages       = 3    // deleting this many pages in one task asks first
+	askShrinkPct   = 50
+)
+
+// Result is what one call gives back: Text for the model, Summary for the page.
+type Result struct {
+	Text    string
+	Summary string
+	Failed  bool
+	Changed bool
+}
+
+// Asker puts a question to the user and returns the answer; false also when nobody answers.
+type Asker func(question string) bool
+
+// Finder answers search_notes from the search index: at most limit pages with a snippet, best first.
+type Finder func(query string, limit int) ([]notes.Hit, error)
+
+// Env is one task: the notes, who acts, the question channel and what the task has deleted so far.
+type Env struct {
+	Notes   *notes.Store
+	Find    Finder // the search index; nil: the plain scan of the notes
+	Actor   notes.Actor
+	Ask     Asker
+	deleted int
+}
+
+type args struct {
+	Path, Parent, Name, Text, Query, From, To, Label string
+	Limit                                            int
+}
+
+func fail(summary, text string) Result { return Result{Text: text, Summary: summary, Failed: true} }
+
+// Call runs one function. Arguments are checked here, names and paths again by the store.
+func (e *Env) Call(name, raw string) Result {
+	var a args
+	if len(raw) > notes.MaxNoteBytes*2 || json.Unmarshal([]byte(raw), &a) != nil {
+		return fail("Unreadable arguments for "+name, "The arguments are not valid JSON. Call again with a JSON object.")
+	}
+	a.Path, a.Parent, a.From, a.To = cleanPath(a.Path), cleanPath(a.Parent), cleanPath(a.From), cleanPath(a.To)
+	switch name {
+	case "list_pages":
+		return e.list()
+	case "search_notes":
+		return e.search(a)
+	case "read_page":
+		return e.read(a)
+	case "create_page":
+		return e.create(a)
+	case "write_page":
+		return e.write(a)
+	case "append_to_page":
+		return e.appendTo(a)
+	case "rename_page":
+		return e.rename(a)
+	case "move_page":
+		return e.move(a)
+	case "link_pages":
+		return e.link(a)
+	case "delete_page":
+		return e.remove(a)
+	}
+	return fail("Unknown function "+name, "There is no function "+name+".")
+}
+
+// problem turns a store error into a result the model can act on, without a file path.
+func problem(what string, err error) Result {
+	var hc *notes.HasChildrenError
+	var msg string
+	switch {
+	case errors.As(err, &hc):
+		msg = fmt.Sprintf("the page has %d child pages", hc.Count)
+	case errors.Is(err, notes.ErrNotFound):
+		msg = "that page does not exist; use list_pages or search_notes to find the path"
+	case errors.Is(err, notes.ErrExists):
+		msg = "a page with that name is already there"
+	case errors.Is(err, notes.ErrInvalid):
+		msg = "invalid name, path or text; a name has up to 80 letters, digits, spaces and - _ . , ( ) ' signs, a path is names joined by /"
+	case errors.Is(err, notes.ErrTooLarge):
+		msg = "the page would be too large (limit 256 KiB)"
+	case errors.Is(err, notes.ErrChanged):
+		msg = "the page changed meanwhile; read it again"
+	default:
+		msg = "the notes could not be changed"
+	}
+	return fail(what+" failed: "+msg, "Error: "+msg)
+}
+
+func (e *Env) list() Result {
+	paths, err := e.Notes.Paths(maxListedPages)
+	if err != nil {
+		return problem("Listing", err)
+	}
+	return Result{Text: strings.Join(paths, "\n"), Summary: fmt.Sprintf("Listed %d pages", len(paths))}
+}
+
+func (e *Env) search(a args) Result {
+	limit := clamp(a.Limit, 1, maxSearchHits, 10)
+	find := e.Notes.Search
+	if e.Find != nil {
+		find = e.Find
+	}
+	hits, err := find(a.Query, limit)
+	if err != nil {
+		return problem("Search", err)
+	}
+	var b strings.Builder
+	for _, h := range hits {
+		fmt.Fprintf(&b, "%s: %s\n", h.Path, h.Snippet)
+	}
+	if len(hits) == 0 {
+		b.WriteString("No page matches.")
+	}
+	return Result{Text: b.String(), Summary: fmt.Sprintf("Searched for %q, %d pages", a.Query, len(hits))}
+}
+
+func clamp(v, lo, hi, def int) int {
+	if v == 0 {
+		return def
+	}
+	return min(max(v, lo), hi)
+}
+
+func (e *Env) read(a args) Result {
+	pg, err := e.Notes.Page(a.Path)
+	if err != nil {
+		return problem("Reading "+a.Path, err)
+	}
+	var b strings.Builder
+	b.WriteString(pg.Text)
+	var links []string
+	for _, l := range pg.Links {
+		if l.Path != "" {
+			links = append(links, l.Path)
+		}
+	}
+	if len(links) > 0 {
+		b.WriteString("\n\n[Pages linked from this page: " + strings.Join(links, ", ") + "]")
+	}
+	return Result{Text: b.String(), Summary: "Read " + a.Path}
+}
+
+func (e *Env) create(a args) Result {
+	pg, err := e.Notes.CreateAs(e.Actor, a.Parent, a.Name, a.Text)
+	if err != nil {
+		return problem("Creating "+a.Name, err)
+	}
+	return Result{Text: "Created " + pg.Path, Summary: "Created " + pg.Path, Changed: true}
+}
+
+func (e *Env) write(a args) Result {
+	pg, err := e.Notes.Page(a.Path)
+	if err != nil {
+		return problem("Writing "+a.Path, err)
+	}
+	if q := shrink(len(pg.Text), len(a.Text)); q != "" && !e.Ask(fmt.Sprintf("Replace the text of %s? %s", a.Path, q)) {
+		return declined("Kept " + a.Path + " (not allowed)")
+	}
+	if _, err := e.Notes.SaveAs(e.Actor, a.Path, a.Text, pg.Rev); err != nil {
+		return problem("Writing "+a.Path, err)
+	}
+	return Result{Text: "Wrote " + a.Path, Summary: "Wrote " + a.Path, Changed: true}
+}
+
+// shrink says how much a rewrite cuts, or "" when that is not much.
+func shrink(old, now int) string {
+	if old <= askBytes || now*100 >= old*(100-askShrinkPct) {
+		return ""
+	}
+	return fmt.Sprintf("The new text is %d %% shorter.", 100-now*100/old)
+}
+
+// declined is not a failure: nothing went wrong, so the page shows a calm line.
+func declined(summary string) Result {
+	return Result{Summary: summary, Text: "The user declined this change. Do not try it again; say what you did not do."}
+}
+
+func (e *Env) appendTo(a args) Result {
+	pg, err := e.Notes.Page(a.Path)
+	if err != nil {
+		return problem("Adding to "+a.Path, err)
+	}
+	text := strings.TrimRight(pg.Text, "\n")
+	if text != "" {
+		text += "\n\n"
+	}
+	if _, err := e.Notes.SaveAs(e.Actor, a.Path, text+strings.TrimRight(a.Text, "\n")+"\n", pg.Rev); err != nil {
+		return problem("Adding to "+a.Path, err)
+	}
+	return Result{Text: "Added to " + a.Path, Summary: "Added to " + a.Path, Changed: true}
+}
+
+func (e *Env) rename(a args) Result {
+	to, err := e.Notes.RenameAs(e.Actor, a.Path, a.Name)
+	if err != nil {
+		return problem("Renaming "+a.Path, err)
+	}
+	return Result{Text: "Renamed to " + to + ". Links were updated.", Summary: "Renamed " + a.Path + " to " + to, Changed: true}
+}
+
+func (e *Env) move(a args) Result {
+	to, err := e.Notes.MoveAs(e.Actor, a.Path, a.Parent)
+	if err != nil {
+		return problem("Moving "+a.Path, err)
+	}
+	return Result{Text: "Moved to " + to + ". Links were updated.", Summary: "Moved " + a.Path + " to " + to, Changed: true}
+}
+
+func (e *Env) link(a args) Result {
+	from, err := notes.ParsePage(a.From)
+	if err != nil {
+		return problem("Linking", err)
+	}
+	to, err := notes.ParsePage(a.To)
+	if err != nil {
+		return problem("Linking", err)
+	}
+	if _, err := e.Notes.Page(a.To); err != nil {
+		return problem("Linking to "+a.To, err)
+	}
+	label := strings.TrimSpace(a.Label)
+	if label == "" {
+		label = to[len(to)-1]
+	}
+	label = strings.NewReplacer("[", "(", "]", ")", "\n", " ").Replace(label)
+	line := "[" + label + "](" + notes.Relative(from, to) + ")"
+	return e.appendTo(args{Path: a.From, Text: line}).withSummary("Linked " + a.From + " to " + a.To)
+}
+
+func (r Result) withSummary(s string) Result {
+	if !r.Failed {
+		r.Summary = s
+	}
+	return r
+}
+
+func (e *Env) remove(a args) Result {
+	pages, size, err := e.Notes.Subtree(a.Path)
+	if err != nil {
+		return problem("Deleting "+a.Path, err)
+	}
+	if pages > 1 || size > askBytes || e.deleted+pages >= askPages {
+		q := fmt.Sprintf("Delete %s, %d pages with %d bytes of text? You can bring them back from Changes.", a.Path, pages, size)
+		if !e.Ask(q) {
+			return declined("Kept " + a.Path + " (not allowed)")
+		}
+	}
+	if _, err := e.Notes.DeleteAs(e.Actor, a.Path, true); err != nil {
+		return problem("Deleting "+a.Path, err)
+	}
+	e.deleted += pages
+	return Result{Text: "Deleted " + a.Path, Summary: fmt.Sprintf("Deleted %s (%d pages)", a.Path, pages), Changed: true}
+}

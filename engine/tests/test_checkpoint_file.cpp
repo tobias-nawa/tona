@@ -239,6 +239,44 @@ void test_absurd_token_count(const std::string& dir) {
     EXPECT(!read_checkpoint_tokens(path, FP, tokens, g_has_logits));
 }
 
+// Version 3 had no rope_delta in its head (and so a head 8 bytes shorter). Such a file, written the old way, must be
+// refused as a whole (the prompt is computed again), and the delta of a version 4 file must survive the round trip
+void test_previous_version_is_refused_and_delta_survives(const std::string& dir) {
+    const HostSnap h = make_snap();
+    struct HeadV3 {
+        uint32_t magic, version;
+        uint64_t fingerprint, ntok;
+        int64_t pos;
+        int32_t commit, parity;
+        uint64_t n_logits, n_state, n_kv, n_pool, n_dring;
+    };
+    static_assert(sizeof(HeadV3) + sizeof(int64_t) == sizeof(DiskHead));
+    const auto logits = make_logits();
+    const HeadV3 old{
+        DISK_MAGIC,    3, FP, h.tokens.size(), h.pos, h.commit, h.parity, logits.size(), h.state.size(), h.kv.size(),
+        h.pool.size(), 0};
+    std::vector<char> bytes(sizeof old);
+    std::memcpy(bytes.data(), &old, sizeof old);
+    auto add = [&](const void* p, size_t n) {
+        const char* c = static_cast<const char*>(p);
+        bytes.insert(bytes.end(), c, c + n);
+    };
+    add(h.tokens.data(), h.tokens.size() * sizeof(int32_t));
+    add(logits.data(), logits.size() * sizeof(float));
+    for (const auto* v : {&h.state, &h.kv, &h.pool}) add(v->data(), v->size());
+    const std::string path = dir + "/v3.bin";
+    spit(path, bytes);
+    HostSnap got;
+    std::vector<float> l;
+    std::vector<int32_t> tokens;
+    EXPECT(!read_checkpoint(path, {FP, h.tokens, VOCAB, STATE}, l, got));
+    EXPECT(!read_checkpoint_tokens(path, FP, tokens, g_has_logits));
+    HostSnap d = make_snap();
+    d.rope_delta = -37;
+    write_checkpoint(dir + "/v4.bin", FP, logits, d);
+    EXPECT(read_checkpoint(dir + "/v4.bin", {FP, d.tokens, VOCAB, STATE}, l, got) && got.rope_delta == -37);
+}
+
 }  // namespace
 
 int main() {
@@ -257,5 +295,6 @@ int main() {
         test_truncated_and_extended_files(dir);
         test_write_failure(dir);
         test_absurd_token_count(dir);
+        test_previous_version_is_refused_and_delta_survives(dir);
     });
 }

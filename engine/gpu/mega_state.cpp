@@ -7,6 +7,7 @@
 #include "gpu/guarded_copy.h"
 #include "gpu/mega.h"
 #include "gpu/mega_util.h"
+#include "model/qwen35moe.h"
 
 namespace tona::gpu {
 
@@ -98,6 +99,7 @@ void Mega::save_state() {
     beat("save-state", -1);
     HIPCHECK(hipStreamSynchronize(nullptr));
     snap_pos_ = pos_, snap_tokens_ = tokens_, snap_commit_ = pending_commit_, snap_parity_ = parity_;
+    rope_.snap_delta = rope_.delta;
     mtrk_.on_save();
     snap_valid_ = true;
 }
@@ -121,6 +123,7 @@ void Mega::load_state() {
     if (!GuardedCopy::get().wait_idle({nullptr}, backend::chunk_deadline_s(state_bytes()), nullptr))
         throw backend::CopyStalled("gpu::Mega: load_state stalled");
     pos_ = snap_pos_, tokens_ = snap_tokens_, pending_commit_ = snap_commit_, parity_ = snap_parity_;
+    rope_.delta = rope_.snap_delta;
     mtrk_.on_load(pos_);
     trunk_ok_ = false;
     batch_.clear();
@@ -139,6 +142,7 @@ void Mega::stash(HostSnap& s) const {
     if (!gc.wait_idle({nullptr, pre_st_, pf_cs_}, backend::STREAM_IDLE_S, nullptr))
         throw backend::CopyStalled("gpu::Mega: stash stalled");
     s.tokens = snap_tokens_, s.pos = snap_pos_, s.commit = snap_commit_, s.parity = snap_parity_;
+    s.rope_delta = rope_.snap_delta;
     size_t sb = 0;
     for (const auto& [p, bytes] : state_bufs_) sb += bytes;
     const size_t kvb = (size_t)snap_pos_ * kv_row_, poolb = pool_bytes_of(h_, snap_pos_);
@@ -218,6 +222,7 @@ void Mega::unstash(const HostSnap& s) {
         std::memcpy(snap_dring_, s.dring.data(), s.dring.size());  // load_state writes it into VRAM
     }
     snap_tokens_ = s.tokens, snap_pos_ = s.pos, snap_commit_ = s.commit, snap_parity_ = s.parity;
+    rope_.snap_delta = s.rope_delta;
     // Restore points are made after run_prompt: MTP caught up to pos - 1, h at pos - 1 in the state
     mtrk_.on_unstash(s.pos);
     snap_valid_ = true;
@@ -225,10 +230,27 @@ void Mega::unstash(const HostSnap& s) {
     gc.prof_report("unstash");
 }
 
+// Image rows need the plain embedding (a PLE model would look the n-grams of the virtual ids up) and an attention that
+// takes M-RoPE: Ornith's (IMRoPE sections 11, 11, 10, which the kernels hard-code) or none (Bolt has no RoPE)
+bool Mega::set_image_rows(const backend::ImageRows* rows) {
+    if (rows) {
+        if (ple_table_ || (int)rows->width != (int)h_.d) return false;
+        if (m_.arch() == ArchId::Qwen35Moe) {
+            const auto& s = model_as<Qwen35MoeModel>(m_).hp().rope_sections;
+            if (s[0] != 11 || s[1] != 11 || s[2] != 10 || s[3] != 0) return false;
+        } else if (m_.arch() != ArchId::NemotronHMoe) {
+            return false;
+        }
+    }
+    image_rows_ = rows;
+    return true;
+}
+
 void Mega::reset() {
     HIPCHECK(hipDeviceSynchronize());
     for (const auto& [p, bytes] : state_bufs_) HIPCHECK(hipMemset(p, 0, bytes));
     pos_ = 0;
+    rope_.delta = 0;
     tokens_.clear();
     batch_.clear();
     pending_commit_ = 0;
