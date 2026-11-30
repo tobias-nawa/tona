@@ -254,10 +254,14 @@ std::string narrow(const std::wstring& w) {
     return s;
 }
 
-// The command line of CreateProcess: every argument quoted (a path may hold spaces, never a quote)
+// The command line of CreateProcess: an argument with a space, a tab or a quote (or an empty one) is quoted as it is,
+// the rest stays bare, so that cmd.exe sees its switches (/S /C) as switches
 std::wstring command_line(const std::vector<std::string>& argv) {
     std::wstring line;
-    for (const std::string& a : argv) line += (line.empty() ? L"\"" : L" \"") + wide(a) + L"\"";
+    for (const std::string& a : argv) {
+        const bool quote_it = a.empty() || a.find_first_of(" \t\"") != std::string::npos;
+        line += (line.empty() ? L"" : L" ") + (quote_it ? L"\"" + wide(a) + L"\"" : wide(a));
+    }
     return line;
 }
 
