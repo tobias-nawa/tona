@@ -60,6 +60,7 @@ def test_the_switch_turns_the_guard_off(tmp_path, monkeypatch):
 def test_a_returning_user_stops_the_job_group_and_the_queue_says_75(tmp_path, monkeypatch):
     monkeypatch.setenv("TONA_DESKTOP_GUARD", "on")
     monkeypatch.setenv("TONA_GPU_LOCK", str(tmp_path / "gpu.lock"))
+    monkeypatch.setenv("TONA_GPU_FREE_CHECK", "0")  # the test does not depend on what the real card holds
     monkeypatch.setattr(desktop_guard, "DRM", tmp_path / "drm")
     d = monitor(tmp_path / "drm", "card1-DP-1", dpms="Off")
     child = tmp_path / "child.pid"
@@ -92,6 +93,7 @@ def alive(pid: int, wait_s: float = 2.0) -> bool:
 def test_a_cpu_job_ignores_the_desktop(tmp_path, monkeypatch):
     monkeypatch.setenv("TONA_DESKTOP_GUARD", "on")
     monkeypatch.setenv("TONA_GPU_LOCK", str(tmp_path / "gpu.lock"))
+    monkeypatch.setenv("TONA_GPU_FREE_CHECK", "0")  # the test does not depend on what the real card holds
     monkeypatch.setattr(desktop_guard, "DRM", tmp_path / "drm")
     monitor(tmp_path / "drm", "card1-DP-1")
     assert gpu_queue.run([sys.executable, "-c", "pass"], "build", "cpu") == 0
