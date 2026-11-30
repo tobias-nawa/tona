@@ -28,6 +28,7 @@ POOL = 100  # chunks per ranking that enter the fusion
 RERANK_TOP = 30
 QUERY_TASK = "Given a question about a software repository, retrieve the code or documentation that answers it"
 MAX_CHUNK_TOKENS = 1024
+QUERY_VECTORS: dict[tuple[int, str], np.ndarray] = {}
 RERANK_PREFIX = (
     "<|im_start|>system\nJudge whether the Document meets the requirements based on the Query and the Instruct "
     "provided. "
@@ -214,8 +215,12 @@ def build_arms(texts: dict[str, str], names: list[str], target: int, overlap: in
 
 def dense_arm(enc, model: Model, vecs: np.ndarray, owners: list[str]) -> dict:
     def chunk_ids(query: str) -> list[int]:
-        q = encode(enc, model, [query], is_query=True)[0]
-        return np.argsort(-(vecs @ q), kind="stable")[:POOL].tolist()
+        # one encoding per query and encoder: encoding every query once per arm filled the 24 GB card after about
+        # 25,000 calls (allocated by PyTorch, not fragmentation)
+        key = (id(enc), query)
+        if key not in QUERY_VECTORS:
+            QUERY_VECTORS[key] = encode(enc, model, [query], is_query=True)[0]
+        return np.argsort(-(vecs @ QUERY_VECTORS[key]), kind="stable")[:POOL].tolist()
 
     return {"chunk_ids": chunk_ids, "search": lambda q: files_of(chunk_ids(q), owners)}
 
