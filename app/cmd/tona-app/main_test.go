@@ -23,3 +23,20 @@ func TestSignInURLKeepsTheTokenInTheFragment(t *testing.T) {
 		t.Errorf("signInURL = %q", u)
 	}
 }
+
+func TestOpenControl(t *testing.T) {
+	if c, err := openControl(options{engineControl: "off"}, "http://127.0.0.1:8662"); c != nil || err != nil {
+		t.Errorf("off: %v %v", c, err)
+	}
+	// A remote engine cannot be started from this PC, whatever the flag says.
+	if c, err := openControl(options{engineControl: "/bin/true"}, "https://engine.example"); c != nil || err != nil {
+		t.Errorf("remote: %v %v", c, err)
+	}
+	if _, err := openControl(options{engineControl: "relative/tona"}, "http://127.0.0.1:8662"); err == nil {
+		t.Error("a relative program path was accepted")
+	}
+	t.Setenv("PATH", t.TempDir())
+	if c, err := openControl(options{engineControl: "auto"}, "http://127.0.0.1:8662"); c != nil || err != nil {
+		t.Errorf("auto without a tona program: %v %v", c, err)
+	}
+}
