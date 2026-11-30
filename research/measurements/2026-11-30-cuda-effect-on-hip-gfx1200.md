@@ -102,6 +102,15 @@ beyond spread on this profile, so the default is off (`dflash_gate = false` in `
 relied on the old default set it to true, so CUDA behaviour is unchanged. Commit `c29777b8`. With the gate off B equals A in
 every metric above.
 
-**2b. Bolt base rerun** (`--drafter none`, B = the head with the gate commit, `c29777b8`): queued after the first try failed twice
-(the tool passed the default MTP head, then an option the wrapper left in). The result is added to this file when the run ends;
-the shared code that reaches Bolt without a drafter is the stall-guard timing, which block 1 already covers on the Coder path.
+**2b. Bolt base rerun** (no drafter via `--drafter none`; B = `c29777b8`, the head with the gate commit; 6 rounds, 09:51 to 09:58;
+the first two tries failed: the tool passed the default MTP head, then an option the wrapper left in). Quiet checks warned only for
+1.2 to 1.5 GiB VRAM held by the desktop.
+
+| Metric | A median | B median | B against A (mean, CI) | Plan |
+|---|---|---|---|---|
+| decode 2K | 41.0 | 41.0 | +0.03 % [-0.79, +0.84] | within |
+| decode 16K | 39.6 | 39.6 | +0.27 % [-0.31, +0.86] | within |
+| prefill 16K | 1626.8 | 1626.6 | -0.76 % [-2.93, +1.41] | within |
+| prefill 2K | 1444.2 | 1444.4 | +7.08 % (one round of each arm is a cold outlier: A 1113, B 1581; the other five rounds are within 0.6 %) | **outside: finding, noise** |
+
+Reading: the stall-guard timing and the other shared changes do not move Bolt decode or prefill on the profile.
