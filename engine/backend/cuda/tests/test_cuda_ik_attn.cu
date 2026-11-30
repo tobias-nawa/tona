@@ -100,18 +100,36 @@ int check_clip(int n_tok, bool tau_on) {
     return e < 1e-5 ? 0 : 1;
 }
 
+int check_gate_mul(int64_t n) {
+    auto o = random_vec((size_t)n, -3, 3);
+    const auto g = random_vec((size_t)n, -8, 8);
+    auto ref = o;
+    for (int64_t i = 0; i < n; ++i) ref[(size_t)i] *= tona::ref::sigmoid(g[(size_t)i]);
+    DevBuf d_o = upload(o), d_g = upload(g);
+    k_ik_gate_mul<<<(unsigned)((n + 255) / 256), 256>>>(d_o.as<float>(), d_g.as<float>(), n);
+    cuda_check(cudaDeviceSynchronize(), "sync");
+    const auto got = download<float>(d_o, (size_t)n);
+    double worst = 0;
+    for (int64_t i = 0; i < n; ++i)
+        worst = std::max(worst, (double)std::fabs(got[(size_t)i] - ref[(size_t)i]) / (std::fabs(o[(size_t)i]) + 1e-6));
+    std::printf("gate multiply, %lld values: worst relative error %.2e, %s\n", (long long)n, worst,
+                worst < 4e-7 ? "ok" : "FAILED");
+    return worst < 4e-7 ? 0 : 1;
+}
+
 }  // namespace
 
 // The attention cases continue in the same translation unit (file length limit)
 #include "test_cuda_ik_attn_cases.h"
 
 int main() {
-    int fails = check_clip(1, false) + check_clip(8, true);
+    int fails = check_clip(1, false) + check_clip(8, true) + check_gate_mul(24 * 128 * 3) + check_gate_mul(1000003);
     fails += check_attention({"local, ring", 1500, 1024, true, 1});
     fails += check_attention({"local, ring, call of 8", 1500, 1024, true, 8});
     fails += check_attention({"local, short context", 300, 1024, true, 3});
     fails += check_attention({"global", 3000, 0, false, 1});
     fails += check_attention({"global, call of 8", 3000, 0, false, 8});
+    fails += check_attention({"global, long context", 200000, 0, false, 2});
     std::printf(fails ? "test_cuda_ik_attn: %d FAILED\n" : "test_cuda_ik_attn: ok\n", fails);
     return fails ? 1 : 0;
 }

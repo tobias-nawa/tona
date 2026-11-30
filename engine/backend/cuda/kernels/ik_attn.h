@@ -10,6 +10,8 @@
 
 #include <cstdint>
 
+#include "backend/cuda/kernels/ik_common.h"
+
 namespace tona::cuda {
 
 constexpr int kIkSplits = 64;
@@ -21,16 +23,6 @@ struct IkClipArgs {
     int n_tok, n_head, n_head_kv, head_dim, rel;
     float qk_clip, rel_clip, rms_eps;
 };
-
-__device__ inline double ik_block_sum(double v, double* smem) {
-    for (int o = 16; o > 0; o >>= 1) v += __shfl_down_sync(0xffffffffu, v, o);
-    if ((threadIdx.x & 31) == 0) smem[threadIdx.x >> 5] = v;
-    __syncthreads();
-    double t = 0;
-    for (int w = 0; w < (int)(blockDim.x >> 5); ++w) t += smem[w];
-    __syncthreads();
-    return t;
-}
 
 struct IkRow {
     float* x;
