@@ -258,3 +258,66 @@ artifact trail by the engine) and the arms meet when the budget holds most of th
 half of the 120K tokens); the knee of the engine lies at 8K to 16K (an estimate from the 16K synthetic result, keep
 0.69, and the 3K corpus C result); stale rises with the engine's budget (more old sections kept). A result outside is a
 finding.
+
+
+## Budget curve with the clipped sessions, dynamic budget arm, prefill cost (result)
+
+Setup as planned above, with two corrections found on the way: the tool results of corpus C are clipped to 2,000
+characters like the harness compaction does (the unclipped sessions held 77K tokens after any budget), and the engine
+size is the rewritten history without the system prompt. One cut per session, greedy, so the spread is over the three
+sessions (mean ± population standard deviation). The prefill cost is size divided by 1,936 tokens per second, the
+**prefill** rate of the Coder at 130K on this machine (`2026-11-26-scale-run.md`), not measured again here. Corpus C has
+14 keep, 3 superseded and 3 stale facts in total: its numbers are indications, not decisions. The synthetic seeds have 39
+keep, 18 superseded and 18 stale facts per arm.
+
+Corpus C (recorded sessions, window 131,072):
+
+| Budget | Engine keep | Engine superseded | Engine size, prefill | Harness keep | Harness superseded | Harness size, prefill |
+|---|---|---|---|---|---|---|
+| 2K | 0.57 ± 0.33 | 0.00 | 4.7K, 2 s | - | - | - |
+| 4K | 0.57 | 0.00 | 5.5K, 3 s | - | - | - |
+| 8K | 0.57 | 0.00 | 7.4K, 4 s | 0.13 ± 0.09 | 0.33 | 7.8K, 4 s |
+| 16K | 0.57 | 0.00 (stale 0.33) | 13.9K, 7 s | 0.13 | 1.00 | 21.8K, 11 s |
+| 32K | 0.57 | 1.00 | 22.5K, 12 s | 0.10 | 1.00 | 49.0K, 25 s |
+| 64K | 0.57 | 1.00 | 38.1K, 20 s | - | - | - |
+
+Synthetic seeds 1 to 3 (window 131,072):
+
+| Budget | Engine keep | Engine superseded | Engine stale | Engine size, prefill | Harness keep | Harness superseded | Harness size, prefill |
+|---|---|---|---|---|---|---|---|
+| 2K | 0.31 ± 0.00 | 0.06 | 0 | 1.9K, 1 s | 0.51 ± 0.24 | 0.50 | 1.6K, 1 s |
+| 4K | 0.28 ± 0.04 | 0.06 | 0 | 3.5K, 2 s | 0.44 ± 0.07 | 0.67 | 3.0K, 2 s |
+| 8K | 0.41 ± 0.10 | 0.28 | 0 | 5.2K, 3 s | 0.49 ± 0.07 | 0.50 | 4.7K, 2 s |
+| 16K | 0.46 ± 0.11 | 0.56 | 0 | 12.2K, 6 s | 0.59 ± 0.04 | 0.50 | 11.9K, 6 s |
+| 32K | 0.77 ± 0.00 | 0.78 | 0.17 | 30.5K, 16 s | 0.69 ± 0.06 | 0.67 | 31.1K, 16 s |
+| 64K | 0.85 ± 0.11 | 0.89 | 0.11 | 45.7K, 24 s | 0.74 ± 0.10 | 1.00 | 63.8K, 33 s |
+
+Dynamic budget (cap at a share of the window; stop adding sections whose value score is below the mean score of all
+candidates, one rule for every session, not tuned):
+
+| Cap | Corpus C keep / superseded / size | Synthetic keep / superseded / stale / size |
+|---|---|---|
+| 10 % | 0.57 / 0.00 / 6.5K to 9.4K (3 to 5 s) | 0.38 / 0.44 / 0 / 7.3K to 12.8K (4 to 7 s) |
+| 15 % | 0.57 / 0.33 / 10.8K to 14.3K (6 to 7 s) | 0.54 / 0.67 / 0 / 14.0K to 18.7K (7 to 10 s) |
+| 25 % | 0.57 / 1.00 / 19.0K to 19.7K (10 s) | 0.54 / 0.67 / 0.06 / 22.5K to 24.4K (12 to 13 s) |
+
+Per-session knee of the fixed curve (smallest budget from which every doubling adds less than 5 points keep): engine on
+C 2K in all three sessions (keep does not move with the budget); engine on the synthetic seeds 32K, 32K and none (the
+second session still gains 23 points from 32K to 64K); harness on the synthetic seeds 32K, 16K and none. The knees differ
+by a factor of 16 between corpus C and the synthetic seeds, so no single fixed budget fits both.
+
+Reading, against the plan:
+- On corpus C the engine keeps 0.57 at every budget and the harness 0.10 to 0.13: the engine holds these facts in the
+  evergreen list, which does not depend on the budget. What the budget buys on C is the superseded fact: the new value
+  is present from 32K (engine) or 16K (harness).
+- On the synthetic seeds the engine is **not** better at every size: below 32K the harness simulation keeps more
+  (0.51 against 0.31 at 2K, 0.59 against 0.46 at 16K); from 32K the engine keeps more (0.77 against 0.69, 0.85
+  against 0.74). The engine shows stale values at 32K and 64K (0.17, 0.11), the harness none.
+- The dynamic arm does not beat the fixed curve: at 25 % of the window it stops at about 23K tokens with keep 0.54, where
+  the fixed curve between 12K (0.46) and 30K (0.77) passes 0.6 at 23K. The mean-score floor stops too early on the
+  synthetic seeds and costs nothing on corpus C. The argument for a dynamic budget is the knee spread; the stopping
+  rule tried here does not realize it. A rule that follows the marginal value per token (stop when the next section
+  adds less than the share of its tokens) is the next candidate, with the same ablation record.
+- Default budget: no number from this curve is a recommendation yet. The synthetic knee (32K tokens, about 16 s of
+  **prefill**) and the corpus C knee (below 2K for keep, 32K for the superseded value) argue for 32K as the cap and the
+  behaviour benchmark decides below it.
