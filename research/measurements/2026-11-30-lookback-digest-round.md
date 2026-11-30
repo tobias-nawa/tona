@@ -14,11 +14,19 @@ fixed before any GPU run.
 They decide which model-free fallback ships as the default compaction when no summary exists yet, and set the floor for
 the model rounds:
 
-1. `digest` becomes the fallback default (the form a section takes before the model has summarized it) only if it keeps at
-   least 0.15 more labelled recall (keep class) than `mask` and loses at most 0.05 against `none` on the paths probe;
-   otherwise `mask` is the fallback and the digest code leaves.
-2. The model variants of the next round must beat `digest` by at least 0.10 on labelled recall (all classes) to justify
-   idle GPU work; below that, Lookback ships with the digest only (research/79 section 4, question 3).
+1. Between `digest` and `mask`, and between any variant and its neighbour, the variant with the higher labelled recall
+   (keep class and all classes) is kept when the difference lies beyond the spread, however small (about 2 % is enough);
+   inside the spread the cheaper one (time, code, idle GPU work) is kept. Spread: the 10 corpora (5 synthetic seeds,
+   5 recorded windows) are the samples; per variant and metric the standard deviation of the per-corpus recall over the
+   10 corpora, and for a pair the standard error of the per-corpus difference (paired, same corpus). Expected: 0.02 to
+   0.06 on the synthetic seeds (the same plan, different salts), 0.05 to 0.10 across the recorded windows (different
+   content). A difference counts when its mean exceeds twice the standard error of the paired differences. The result
+   line states the mean, the spread, the cost of the winner (tokens kept, time of the rewrite, lines of code) and the
+   cost of the loser.
+2. A variant is dropped only with a drop record: the cause measured (which class or probe loses and why), one improved
+   variant tried, a fresh search for a cheaper route. The model variants of the next round are compared the same way
+   against `digest`; their cost (idle GPU seconds per hour, code) is stated next to the gain and weighed against it,
+   there is no fixed bar.
 3. A frozen-head miss, a probe that does not give 1.0 on `none`, or a compaction count outside 3 to 4 per window stops
    the model rounds until fixed.
 
