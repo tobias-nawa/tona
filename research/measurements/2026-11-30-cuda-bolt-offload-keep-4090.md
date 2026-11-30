@@ -105,3 +105,15 @@ runs with a switch 10.85 / 17.86 / 25.06 ms (the switched runs include the stall
 two clock reads per expert call. With the first floor (1 ms) 11 of 20 runs switched on 1 to 2.5 ms calls that were noise; 5 ms removed those.
 Run 22 shows one mild w8 stall (31.4 ms) in the pass that triggered; a stall before the first steal tick is seen is not caught (the steal
 counter ticks at 100 Hz), which is the cost of the steal condition.
+
+### Checks of the guard and its cost on the shared path
+
+`engine/cpu/experts_dispatch.cpp` is shared with the reference CPU-expert path. The guard adds two `steady_clock` reads per `experts_ffn_fix`
+call: 39 ns per pair on the VM (20 million pairs), against a median call of 40 to 70 us on the reference CPU, i.e. 0.06 to 0.1 % per call.
+`/proc/stat` is read only on a stall candidate. The reference check with `scripts/ab.py` on the PC is still to be run for the pull request to main.
+
+Checks on the VM at this commit: `tona-check --widths 42 --ref 4` with `TONA_DETERMINISTIC=1`: top-1 equal in 4 of 4, 0 of 18 rows not
+bit-identical. Unit suite (`ctest -L unit`): 75 of 92 pass, among them `cpu_experts_avx2`, the expert tests, `stall_guard` and `runtime_env`.
+The 17 that do not run here are not related to the change: `offer` (the VM's Python 3.10 has no `tomllib`, so `offer_data.cpp` cannot be generated;
+that blocks the client, tona and update tests that link it), `preempt` (g++-14 `-Werror=stringop-overflow` in `backend/backend.h:95`), and
+`update_install`, `update_updater`, `update_script_service` (installer tests that fail on this host).
