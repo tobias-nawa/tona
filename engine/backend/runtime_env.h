@@ -39,6 +39,14 @@ inline int physical_cores(unsigned logical, int smt_active) {
     return smt_active == 1 ? static_cast<int>(logical > 1 ? logical / 2 : 1) : static_cast<int>(logical);
 }
 
+// Reduced expert thread count for a host that takes vCPUs away (steal): the expert threads wait for each other at the
+// end of every layer, so one descheduled thread stalls the team for a whole host time slice. With 26 threads on 26
+// vCPUs 4 of 13 runs took 20 to 50 times longer per pass (steal 4 to 5 %, 5 times the CPU time spent spinning); with
+// 16, 12 or 8 threads none of 25 runs did, and 16 cost 0 to 1 % of the expert speed (12: 0.5 to 3 % at width 8)
+// (research/measurements/2026-11-30-cuda-bolt-offload-keep-4090.md). 5/8 is that 16-of-26 measurement as a rule, from
+// one host. Only cpu/stall_guard.h applies it, after it measured the stall; the default stays the full count.
+inline int vm_threads(int cores) { return cores >= 8 ? cores * 5 / 8 : cores; }
+
 inline int detect_physical_cores() {
     int smt = 0;
     std::ifstream f("/sys/devices/system/cpu/smt/active");
