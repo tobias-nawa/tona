@@ -123,7 +123,7 @@ Snapshot SessionStore::observe(const std::vector<Message>& msgs, const TokenCoun
     Snapshot snap;
     snap.id = s.id;
     snap.hashes = s.hashes, snap.tokens = s.tokens, snap.sections = s.sections, snap.summaries = s.summaries;
-    snap.evergreen = s.evergreen, snap.frozen = s.frozen;
+    snap.evergreen = s.evergreen, snap.digest = s.digest, snap.frozen = s.frozen;
     snap.recalled = s.recalled, snap.terms = s.terms, snap.archive = s.archive;
     return snap;
 }
@@ -175,6 +175,33 @@ bool SessionStore::store_summary(uint64_t id, uint64_t key, SectionSummary sm, c
         s.summaries[key] = std::move(sm);
         s.evergreen.apply(edits);
         s.evergreen.enforce_cap(cap);
+        return true;
+    }
+    return false;
+}
+
+std::optional<DigestWork> SessionStore::next_digest_work() const {
+    std::lock_guard lk(mu_);
+    const Session* last = nullptr;
+    for (const auto& s : sessions_)
+        if (!last || s.seen > last->seen) last = &s;
+    if (!last) return std::nullopt;
+    size_t closed = 0;
+    for (const auto& sec : last->sections) {
+        if (!sec.closed) continue;
+        if (closed++ < last->digest_sections) continue;
+        const auto it = last->summaries.find(sec.key);
+        if (it == last->summaries.end()) return std::nullopt;  // folded in order: wait for this one
+        return DigestWork{last->id, last->digest, it->second.text, closed};
+    }
+    return std::nullopt;
+}
+
+bool SessionStore::store_digest(uint64_t id, std::string digest, size_t sections) {
+    std::lock_guard lk(mu_);
+    for (auto& s : sessions_) {
+        if (s.id != id) continue;
+        s.digest = std::move(digest), s.digest_sections = sections;
         return true;
     }
     return false;

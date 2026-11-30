@@ -5,7 +5,7 @@
 //       [--labels FILE] [--trigger F] [--head F] [--tail F] [--weights REL,AGE,TREND,IMP,STALE,REFETCH,OPEN,RATING]
 //       [--mmr F] [--knapsack 0|1]
 //       [--dump-features FILE] [--step-tokens N] [--max-events N] [--summary-cache DIR] [--budget TOKENS | --dynamic
-//       FRACTION_OF_WINDOW] [--keep-tail TOKENS (harness)]
+//       FRACTION_OF_WINDOW] [--keep-tail TOKENS (harness)] [--digest FRACTION_OF_SUMMARY_BUDGET]
 // Variants that need the model (engine, harness) call the chat endpoint of --server; digest uses the
 // extractive summaries only, mask and none need nothing.
 #include <cstdio>
@@ -74,6 +74,17 @@ std::string ask(Run& r, const context::SummaryWork& w) {
     return reply;
 }
 
+// Folds every summarized section into the rolling overview, the model writes each step (ablation: --digest)
+void fold_digest(Run& r, context::SessionStore& store, size_t max_words) {
+    while (const auto w = store.next_digest_work()) {
+        double s = 0;
+        std::string out;
+        if (r.model) out = r.model->chat(context::digest_request(w->digest, w->section_summary, max_words), 700, s);
+        r.model_s += s, r.model_calls++;
+        store.store_digest(w->session, out.empty() ? w->digest : out, w->sections);
+    }
+}
+
 void summarize_all(Run& r, context::SessionStore& store) {
     while (const auto w = store.next_work()) {
         std::string reply;
@@ -111,6 +122,7 @@ context::CompactParams params_of(const Run& r) {
     }
     x.mmr = r.a.num("mmr", x.mmr), x.knapsack = r.a.num("knapsack", 1) != 0;
     p.dump_features = r.a.str("dump-features");
+    p.digest_frac = r.a.num("digest", 0);
     return p;
 }
 
@@ -135,6 +147,7 @@ void run_engine(Run& r, const std::vector<size_t>& ends, size_t max_events) {
         const std::vector<Message> hist = history(r, end);
         context::Snapshot snap = store.observe(hist, r.count);
         summarize_all(r, store);
+        if (p.digest_frac > 0) fold_digest(r, store, (size_t)(0.6 * p.digest_frac * p.summary_frac * (double)r.n_ctx));
         snap = store.observe(hist, r.count);
         const context::Compacted c = context::compact(snap, hist, r.overhead, p, r.count);
         if (c.recall_changed && !c.fresh) store.set_recalled(snap.id, c.recalled);

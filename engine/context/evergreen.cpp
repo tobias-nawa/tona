@@ -22,6 +22,25 @@ int drop_rank(const std::string& kind) { return kind == "open" ? 0 : kind == "de
 
 }  // namespace
 
+namespace {
+
+// The model often copies the listing form instead of the edit form: "+ E4 [decision] text" for "+ decision: text"
+// (343 of 721 add lines in the recorded answers, research/measurements/2026-11-30-lookback-model-round.md). Both forms
+// are read; the id of a new item is always the next free one.
+bool parse_add(const std::string& rest, std::string& kind, std::string& text) {
+    const size_t b = rest.find('['), e = rest.find(']', b == std::string::npos ? 0 : b);
+    if (b != std::string::npos && b <= 6 && e != std::string::npos) {
+        kind = trim(rest.substr(b + 1, e - b - 1)), text = trim(rest.substr(e + 1));
+        return valid_kind(kind) && !text.empty();
+    }
+    const size_t colon = rest.find(':');
+    if (colon == std::string::npos) return false;
+    kind = trim(rest.substr(0, colon)), text = trim(rest.substr(colon + 1));
+    return valid_kind(kind) && !text.empty();
+}
+
+}  // namespace
+
 int Evergreen::apply(const std::string& edits) {
     int n = 0;
     std::istringstream in(edits);
@@ -36,17 +55,18 @@ int Evergreen::apply(const std::string& edits) {
             n++;
             continue;
         }
-        const size_t colon = rest.find(':');
-        if (colon == std::string::npos) continue;
-        const std::string head = trim(rest.substr(0, colon)), text = trim(rest.substr(colon + 1));
-        if (text.empty()) continue;
-        if (line[0] == '+' && valid_kind(head)) {
-            items_.push_back({"E" + std::to_string(next_++), head, clip(text, 400)});
+        std::string kind, text;
+        if (line[0] == '+' && parse_add(rest, kind, text)) {
+            items_.push_back({"E" + std::to_string(next_++), kind, clip(text, 400)});
             n++;
             continue;
         }
+        const size_t colon = rest.find(':');
+        if (line[0] != '~' || colon == std::string::npos) continue;
+        const std::string head = trim(rest.substr(0, colon));
         const auto it = std::find_if(items_.begin(), items_.end(), [&](const EvItem& e) { return e.id == head; });
-        if (line[0] == '~' && it != items_.end()) it->text = clip(text, 400), n++;
+        if (it != items_.end() && !trim(rest.substr(colon + 1)).empty())
+            it->text = clip(trim(rest.substr(colon + 1)), 400), n++;
     }
     return n;
 }

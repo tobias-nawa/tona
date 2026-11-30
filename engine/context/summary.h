@@ -20,6 +20,10 @@ struct ParsedSummary {
 };
 ParsedSummary parse_summary(const std::string& output);
 
+// One step of the rolling overview: the model merges the summary of a new section into the overview, newer values
+// replace older ones, at most max_words long
+std::vector<Message> digest_request(const std::string& overview, const std::string& section_summary, size_t max_words);
+
 // The stored form of a model answer: the summary with the engine's trail appended, or the digest if the answer has
 // no usable SUMMARY block
 struct SummaryResult {

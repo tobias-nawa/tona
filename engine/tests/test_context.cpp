@@ -86,6 +86,11 @@ void test_evergreen() {
     e.enforce_cap(100);
     EXPECT(e.items().size() == 1 && e.items()[0].kind == "goal");  // the open item goes first
     EXPECT(e.render().contains("[goal]"));
+    // The model copies the listing form: "+ E4 [decision] text" and "+ [open] text" are adds, an unknown kind is not
+    Evergreen f;
+    EXPECT(f.apply("+ E4 [decision] use a table\n+ [open] write tests\n+ E5 [nokind] x\n+ E6 [rule]") == 2);
+    EXPECT(f.items().size() == 2 && f.items()[0].id == "E1" && f.items()[0].kind == "decision");
+    EXPECT(f.items()[1].text == "write tests");
 }
 
 void test_summary_parse() {
@@ -173,6 +178,34 @@ void test_compact_stable_head() {
     EXPECT(st.pending_sections() > 0 && st.sessions() == 1);
     st.clear();
     EXPECT(st.sessions() == 0);
+}
+
+void test_digest_fold_and_render() {
+    SessionStore st(4, 1000000);
+    const std::vector<Message> h = history(10);
+    st.observe(h, chars4);
+    EXPECT(!st.next_digest_work());  // no summary yet: nothing to fold
+    const auto w1 = st.next_work();
+    EXPECT(w1.has_value());
+    if (!w1) return;
+    st.store_summary(w1->session, w1->key, {"FIRST SUMMARY", 3, 3, true}, "NONE", 4000);
+    const auto d1 = st.next_digest_work();
+    EXPECT(d1 && d1->digest.empty() && d1->section_summary == "FIRST SUMMARY" && d1->sections == 1);
+    if (!d1) return;
+    st.store_digest(d1->session, "OVERVIEW A", d1->sections);
+    EXPECT(!st.next_digest_work());  // the second section has no summary yet: folded in order
+    const auto w2 = st.next_work();
+    if (!w2) return;
+    st.store_summary(w2->session, w2->key, {"SECOND SUMMARY", 3, 3, true}, "NONE", 4000);
+    const auto d2 = st.next_digest_work();
+    EXPECT(d2 && d2->digest == "OVERVIEW A" && d2->sections == 2);
+    // The overview goes into the context message only when the share is on
+    CompactParams on = params(2000), off = params(2000);
+    on.digest_frac = 0.3;
+    const Snapshot snap = st.observe(h, chars4);
+    EXPECT(compact(snap, h, 100, on, chars4).msgs[1].content.contains("OVERVIEW A"));
+    EXPECT(!compact(snap, h, 100, off, chars4).msgs[1].content.contains("OVERVIEW A"));
+    EXPECT(digest_request("", "x", 90)[0].content.contains("at most 90 words"));
 }
 
 void test_compact_history_diverges() {
@@ -386,6 +419,7 @@ int main() {
         test_summary_parse();
         test_rank();
         test_compact_stable_head();
+        test_digest_fold_and_render();
         test_compact_history_diverges();
         test_ranking_prefers_relevant();
         test_tool_pairs_whole();

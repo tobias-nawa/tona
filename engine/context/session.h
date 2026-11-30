@@ -64,6 +64,7 @@ struct Snapshot {
     std::vector<Section> sections;
     std::unordered_map<uint64_t, SectionSummary> summaries;
     Evergreen evergreen;
+    std::string digest;  // rolling overview of all summarized sections (ablation, see DigestWork)
     Frozen frozen;
     Recalled recalled;
     std::shared_ptr<const TermIndex> terms;
@@ -76,6 +77,13 @@ struct SummaryWork {
     std::vector<Message> msgs;
     std::string evergreen_listing;
     size_t tokens = 0;
+};
+
+// The next step of the rolling overview: the overview so far and the summary of the next closed section
+struct DigestWork {
+    uint64_t session = 0;
+    std::string digest, section_summary;
+    size_t sections = 0;  // closed sections folded in after this step
 };
 
 class SessionStore {
@@ -93,6 +101,9 @@ public:
     // Stores a summary and applies the evergreen edits; false if the session or the section is gone
     bool store_summary(uint64_t id, uint64_t key, SectionSummary s, const std::string& evergreen_edits,
                        size_t evergreen_cap_chars);
+    // The next closed section whose summary is not in the overview yet (sections are folded in order)
+    std::optional<DigestWork> next_digest_work() const;
+    bool store_digest(uint64_t id, std::string digest, size_t sections);
     void clear();
     size_t sessions() const;
     size_t pending_sections() const;  // closed sections without a summary, all sessions
@@ -106,6 +117,8 @@ private:
         std::vector<Section> sections;
         std::unordered_map<uint64_t, SectionSummary> summaries;
         Evergreen evergreen;
+        std::string digest;
+        size_t digest_sections = 0;
         Frozen frozen;
         Recalled recalled;
         std::shared_ptr<const TermIndex> terms = std::make_shared<TermIndex>();

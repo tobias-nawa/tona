@@ -74,6 +74,21 @@ std::vector<Message> summary_request(const std::vector<Message>& section, const 
     return {{"system", kSystem, "", {}}, {"user", user, "", {}}};
 }
 
+std::vector<Message> digest_request(const std::string& overview, const std::string& section_summary, size_t max_words) {
+    const std::string system =
+        "You keep one overview of a long coding-agent session. You get the overview so far and the summary of the next "
+        "part. Write the updated overview in at most " +
+        std::to_string(max_words) +
+        " words: keep file paths, symbols, commands, identifiers, numbers, rules and decisions verbatim; when the new "
+        "part changes a value or reverses a decision, write the new one and drop the old; drop what is resolved. No "
+        "preamble.";
+    return {{"system", system, "", {}},
+            {"user",
+             "Overview so far:\n" + (overview.empty() ? "(empty)" : overview) + "\n\nNew part:\n" + section_summary,
+             "",
+             {}}};
+}
+
 namespace {
 
 int rating_after(const std::string& output, size_t imp) {
