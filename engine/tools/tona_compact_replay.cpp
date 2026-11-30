@@ -4,7 +4,7 @@
 //       [--from I] [--to J] [--stride K] [--n-ctx N] [--overhead T] [--chars-per-token R] [--server HOST:PORT]
 //       [--labels FILE] [--trigger F] [--head F] [--tail F] [--weights REL,AGE,TREND,IMP,STALE,REFETCH,OPEN,RATING]
 //       [--mmr F] [--knapsack 0|1]
-//       [--dump-features FILE] [--step-tokens N] [--max-events N] [--summary-cache DIR]
+//       [--dump-features FILE] [--step-tokens N] [--max-events N] [--summary-cache DIR] [--keep-tail TOKENS (harness)]
 // Variants that need the model (engine, harness) call the chat endpoint of --server; digest uses the
 // extractive summaries only, mask and none need nothing.
 #include <cstdio>
@@ -147,7 +147,8 @@ void run_engine(Run& r, const std::vector<size_t>& ends, size_t max_events) {
 
 void run_harness(Run& r, const std::vector<size_t>& ends, size_t max_events) {
     replay::VariantConfig cfg;
-    cfg.n_ctx = r.n_ctx, cfg.overhead = r.overhead, cfg.trigger = r.a.num("trigger", 0.9);
+    cfg.n_ctx = r.n_ctx, cfg.overhead = r.overhead, cfg.trigger = r.a.num("trigger", 0.9),
+    cfg.keep_tail = (size_t)r.a.num("keep-tail", 20000);
     replay::HarnessSim sim(cfg, r.model.get(), r.count);
     for (const size_t end : ends) {
         if ((int)max_events <= r.events) break;

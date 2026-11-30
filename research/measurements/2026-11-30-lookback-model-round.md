@@ -73,3 +73,21 @@ section density (one per 6.5K tokens; synthetic sessions close one per turn):
 | total | | about 98 min in 7 parts (estimate was 155 min in 10) |
 
 The measured numbers did not more than double the estimate, they halved it: corpus B stays at 2 windows.
+
+## Parts 2 to 5: plan (written before the runs)
+
+Quality runs, no speed claim; the quiet check is logged per part but does not gate it. Same method and conditions as part
+1 (own server on a free port, `TONA_DETERMINISTIC=1`, greedy, summary cache shared). Each part is cut at 25 min and
+resumes from the cache or the event files.
+
+| Part | What runs | Scope | Expected |
+|---|---|---|---|
+| 2 | `engine`, synthetic seeds 1 to 3, `n_ctx` 32,768, overhead 3,000, 3.6 characters per token, stride 6 | about 60 section summaries per seed (one per turn), 180 calls | 5.7 s each (part 1): 17 min; summaries 150 to 300 words |
+| 3 | `engine`, corpus B windows 0 and 3, `n_ctx` 131,072, overhead 15,000, 3.6 characters per token, stride 40 | about 77 sections per window, 154 calls | 15 min |
+| 4 | `harness`, synthetic seeds 1 to 3 (keep-tail 8,000 tokens, 25 % of the window like the engine tail) and corpus C (keep-tail 20,000, `n_ctx` 131,072, 2.2 characters per token), server `--ctx` 140,000 | 9 plus 7 compactions | prefill 25 to 40 s per 100K tokens, summary of about 3,000 tokens at about 100 tokens per second: about 65 s per compaction on C, 36 s on synthetic: 13 min |
+| 5 | `harness`, corpus B windows 0 and 3 (keep-tail 20,000) | about 8 compactions | 65 s each: 9 min |
+
+Expectation of the results (source: digest round and part 1): `engine` keep on the synthetic set between the digest (0.32)
+and 1.0, probably 0.5 to 0.8 because a 250-word summary holds a planted fact only when the model names it; stale rate
+0 to 0.05; `harness` keep below `engine` (one summary of everything) and no returns (no recall). A result outside this
+is a finding. Decisions: as in the plan above (higher beyond the spread is kept, with its cost). Active tooling: none.
