@@ -15,6 +15,7 @@ struct RankWeights {
     // Features beyond the first three; stale and refetch subtract. 0 switches one off (the ablation).
     double importance = 0.25, stale = 0.30, refetch = 0.10, open = 0.15, rating = 0;
     double mmr = 0.5;            // redundancy penalty in the selection: 0 off
+    bool floor_mean = false;     // stop adding sections whose score is below the mean score of all candidates
     bool knapsack = true;        // fill the budget by score per token; false: by score
     double age_half_life = 8;    // sections after which the age score halves
     double event_half_life = 6;  // sections after which a demand event counts half

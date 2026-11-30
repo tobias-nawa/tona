@@ -81,16 +81,37 @@ void test_evergreen() {
     EXPECT(e.apply("+ goal: ship the parser\n+ rule: never edit generated files\nnoise\n+ nokind: x") == 2);
     EXPECT(e.items().size() == 2 && e.items()[0].id == "E1");
     EXPECT(e.apply("~ E1: ship the parser and tests\n- E2\n- E9") == 2);
-    EXPECT(e.items().size() == 1 && e.items()[0].text == "ship the parser and tests");
+    // Nothing is deleted: E1 is superseded by E3, E2 is closed; the prompt shows only what is in force
+    EXPECT(e.items().size() == 3 && e.current() == 1 && e.items()[0].status == "superseded" &&
+           e.items()[0].link == "E3");
+    EXPECT(e.items()[1].status == "closed" && e.items()[2].text == "ship the parser and tests");
+    EXPECT(!e.render().contains("ship the parser\n") && e.render().contains("ship the parser and tests"));
     e.apply("+ open: " + std::string(300, 'o'));
     e.enforce_cap(100);
-    EXPECT(e.items().size() == 1 && e.items()[0].kind == "goal");  // the open item goes first
-    EXPECT(e.render().contains("[goal]"));
+    EXPECT(e.current() == 1 && e.render().contains("[goal]"));  // the open item goes first
     // The model copies the listing form: "+ E4 [decision] text" and "+ [open] text" are adds, an unknown kind is not
     Evergreen f;
     EXPECT(f.apply("+ E4 [decision] use a table\n+ [open] write tests\n+ E5 [nokind] x\n+ E6 [rule]") == 2);
     EXPECT(f.items().size() == 2 && f.items()[0].id == "E1" && f.items()[0].kind == "decision");
     EXPECT(f.items()[1].text == "write tests");
+}
+
+void test_ledger_scope_duplicate_and_conflict() {
+    Evergreen e;
+    EXPECT(e.apply("+ decision: the header colour is blue\n+ decision: the header colour is blue.", "website", 3) == 1);
+    EXPECT(e.apply("+ decision: the header colour is red", "app", 4) == 1);  // same subject, other scope: no conflict
+    EXPECT(e.current() == 2 && e.items()[0].status == "current" && e.items()[1].status == "current");
+    EXPECT(e.render().contains("(website) the header colour is blue") &&
+           e.render().contains("(app) the header colour is red"));
+    // Same scope, similar wording, other value: both stay, marked, the agent is told to ask
+    EXPECT(e.apply("+ decision: the header colour is green", "website", 7) == 1);
+    EXPECT(e.items()[0].status == "conflict" && e.items()[2].status == "conflict" && e.items()[0].link == "E3");
+    EXPECT(e.render().contains("possible conflict with E3: ask the user"));
+    EXPECT(e.items()[0].history.size() == 2 && e.listing().contains("E1 [decision] (website)"));
+    // The explicit replace of the model works on a conflicting entry too, and it keeps the scope
+    EXPECT(e.apply("~ E3: the header colour is green, final", "", 9) == 1);
+    EXPECT(e.items()[2].status == "superseded" && e.items()[3].scope == "website" && e.items()[3].turn == 9);
+    EXPECT(e.items()[0].status == "current" && e.items()[0].link.empty());
 }
 
 void test_summary_parse() {
@@ -173,11 +194,48 @@ void test_compact_stable_head() {
     EXPECT(work.has_value());
     if (!work) return;
     EXPECT(!work->msgs.empty());
-    EXPECT(st.store_summary(work->session, work->key, {"MODEL SUMMARY of the first section.", 9, 4, true}, "+ goal: g",
-                            4000));
+    EXPECT(st.store_summary(work->session, work->key, {"MODEL SUMMARY of the first section.", 9, 4, true, ""},
+                            "+ goal: g", 4000));
     EXPECT(st.pending_sections() > 0 && st.sessions() == 1);
     st.clear();
     EXPECT(st.sessions() == 0);
+}
+
+void test_digest_fold_and_render() {
+    SessionStore st(4, 1000000);
+    const std::vector<Message> h = history(10);
+    st.observe(h, chars4);
+    EXPECT(!st.next_digest_work());  // no summary yet: nothing to fold
+    const auto w1 = st.next_work();
+    EXPECT(w1.has_value());
+    if (!w1) return;
+    st.store_summary(w1->session, w1->key, {"FIRST SUMMARY", 3, 3, true, ""}, "NONE", 4000);
+    const auto d1 = st.next_digest_work();
+    EXPECT(d1 && d1->digest.empty() && d1->section_summary == "FIRST SUMMARY" && d1->sections == 1);
+    if (!d1) return;
+    st.store_digest(d1->session, "OVERVIEW A", d1->sections);
+    EXPECT(!st.next_digest_work());  // the second section has no summary yet: folded in order
+    const auto w2 = st.next_work();
+    if (!w2) return;
+    st.store_summary(w2->session, w2->key, {"SECOND SUMMARY", 3, 3, true, ""}, "NONE", 4000);
+    const auto d2 = st.next_digest_work();
+    EXPECT(d2 && d2->digest == "OVERVIEW A" && d2->sections == 2);
+    // The overview goes into the context message only when the share is on
+    CompactParams on = params(2000), off = params(2000);
+    on.digest_frac = 0.3;
+    const Snapshot snap = st.observe(h, chars4);
+    EXPECT(compact(snap, h, 100, on, chars4).msgs[1].content.contains("OVERVIEW A"));
+    EXPECT(!compact(snap, h, 100, off, chars4).msgs[1].content.contains("OVERVIEW A"));
+    EXPECT(digest_request("", "x", 90)[0].content.contains("At most 90 words"));
+    // Summaries are contextual: the request asks for the scope line and carries the opening of the section before
+    const std::vector<Message> sec{msg("user", "fix it"), msg("assistant", "done")};
+    const auto ctx = summary_request(sec, "", 4000, "Fixed the parser.");
+    EXPECT(ctx[0].content.contains("Scope:") && ctx[1].content.contains("Fixed the parser."));
+    EXPECT(scope_of("Scope: website > start page\nText", sec) == "website > start page");
+    EXPECT(scope_of("no scope line", {call("Edit", "file_path", "tools/tests/x.py")}) == "tests");
+    EXPECT(scope_of("", sec).empty());
+    const auto first = st.next_work();
+    EXPECT(!first || first->previous.contains("SECOND SUMMARY"));
 }
 
 void test_compact_history_diverges() {
@@ -351,6 +409,12 @@ void test_selection() {
     EXPECT(chosen.size() == 2 && chosen[0] == 1 && chosen[1] == 2);  // the copy (0) is penalized below zero value
     w.mmr = 0;
     EXPECT(select_by_value(ranked, c, 1000, w).size() == 3);
+    // The floor drops what scores below the mean (scores 1.0, 0.9, 0.5: the last one goes)
+    ranked[2].score = 0.5;
+    w.floor_mean = true;
+    EXPECT(select_by_value(ranked, c, 1000, w).size() == 2);
+    w.floor_mean = false;
+    ranked[2].score = 0.8;
     w.knapsack = false;
     chosen = select_by_value(ranked, c, 500, w);
     EXPECT(chosen[0] == 0);
@@ -382,9 +446,11 @@ int main() {
         test_text();
         test_sections();
         test_evergreen();
+        test_ledger_scope_duplicate_and_conflict();
         test_summary_parse();
         test_rank();
         test_compact_stable_head();
+        test_digest_fold_and_render();
         test_compact_history_diverges();
         test_ranking_prefers_relevant();
         test_tool_pairs_whole();

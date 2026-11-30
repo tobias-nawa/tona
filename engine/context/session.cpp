@@ -123,7 +123,7 @@ Snapshot SessionStore::observe(const std::vector<Message>& msgs, const TokenCoun
     Snapshot snap;
     snap.id = s.id;
     snap.hashes = s.hashes, snap.tokens = s.tokens, snap.sections = s.sections, snap.summaries = s.summaries;
-    snap.evergreen = s.evergreen, snap.frozen = s.frozen;
+    snap.evergreen = s.evergreen, snap.digest = s.digest, snap.frozen = s.frozen;
     snap.recalled = s.recalled, snap.terms = s.terms, snap.archive = s.archive;
     return snap;
 }
@@ -154,9 +154,15 @@ std::optional<SummaryWork> SessionStore::next_work() const {
     for (const auto& s : sessions_)
         if (!last || s.seen > last->seen) last = &s;
     if (!last) return std::nullopt;
+    const SectionSummary* before = nullptr;
     for (const auto& sec : last->sections) {
-        if (!sec.closed || last->summaries.contains(sec.key)) continue;
+        if (!sec.closed) continue;
+        if (last->summaries.contains(sec.key)) {
+            before = &last->summaries.at(sec.key);
+            continue;
+        }
         SummaryWork w;
+        if (before) w.previous = before->text.substr(0, 240);
         w.session = last->id, w.key = sec.key, w.tokens = sec.tokens;
         w.msgs.assign(last->msgs.begin() + (ptrdiff_t)sec.first, last->msgs.begin() + (ptrdiff_t)sec.last);
         w.evergreen_listing = last->evergreen.listing();
@@ -172,9 +178,40 @@ bool SessionStore::store_summary(uint64_t id, uint64_t key, SectionSummary sm, c
         const bool known = std::any_of(s.sections.begin(), s.sections.end(),
                                        [&](const Section& sec) { return sec.key == key && sec.closed; });
         if (!known) return false;
+        const std::string scope = sm.scope;
         s.summaries[key] = std::move(sm);
-        s.evergreen.apply(edits);
+        // The number of the section: its place among the sections of the session
+        const auto at =
+            std::find_if(s.sections.begin(), s.sections.end(), [&](const Section& x) { return x.key == key; });
+        s.evergreen.apply(edits, scope, (int)(at - s.sections.begin()) + 1);
         s.evergreen.enforce_cap(cap);
+        return true;
+    }
+    return false;
+}
+
+std::optional<DigestWork> SessionStore::next_digest_work() const {
+    std::lock_guard lk(mu_);
+    const Session* last = nullptr;
+    for (const auto& s : sessions_)
+        if (!last || s.seen > last->seen) last = &s;
+    if (!last) return std::nullopt;
+    size_t closed = 0;
+    for (const auto& sec : last->sections) {
+        if (!sec.closed) continue;
+        if (closed++ < last->digest_sections) continue;
+        const auto it = last->summaries.find(sec.key);
+        if (it == last->summaries.end()) return std::nullopt;  // folded in order: wait for this one
+        return DigestWork{last->id, last->digest, it->second.text, closed};
+    }
+    return std::nullopt;
+}
+
+bool SessionStore::store_digest(uint64_t id, std::string digest, size_t sections) {
+    std::lock_guard lk(mu_);
+    for (auto& s : sessions_) {
+        if (s.id != id) continue;
+        s.digest = std::move(digest), s.digest_sections = sections;
         return true;
     }
     return false;

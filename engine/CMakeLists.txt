@@ -219,6 +219,16 @@ add_library(tona_context context/text.cpp context/section.cpp context/evergreen.
     context/summary.cpp context/rank.cpp context/compactor.cpp context/features.cpp)
 target_include_directories(tona_context PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 tona_unit_test(context SOURCES tests/test_context.cpp LIBS tona_context)
+tona_unit_test(replay_cache SOURCES tests/test_replay_cache.cpp tools/compact_replay/replay_io.cpp
+    LIBS tona_context ${TONA_THREAD_LIB} ${TONA_NET_LIB})
+add_executable(tona-compact-replay tools/tona_compact_replay.cpp tools/compact_replay/replay_io.cpp
+    tools/compact_replay/replay_variants.cpp)
+target_include_directories(tona-compact-replay PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(tona-compact-replay PRIVATE tona_context ${TONA_THREAD_LIB} ${TONA_NET_LIB})
+# The digest variant on the synthetic session must compact it and write events (no model needed)
+add_test(NAME compact_replay
+    COMMAND sh -c "$<TARGET_FILE:tona-compact-replay> --messages ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/compaction/synth-small.json --out ${CMAKE_CURRENT_BINARY_DIR}/compact_replay --variant digest --n-ctx 12000 --overhead 500 --stride 10 && test -f ${CMAKE_CURRENT_BINARY_DIR}/compact_replay/event-0000.json")
+set_tests_properties(compact_replay PROPERTIES LABELS unit)
 # Fuzz entry (scripts/fuzz.sh builds the fuzzer with clang): an object target only, so the gates see the file
 add_library(tona_fuzz_api OBJECT EXCLUDE_FROM_ALL tests/fuzz/fuzz_api.cpp)
 target_link_libraries(tona_fuzz_api PRIVATE tona_chat_lib)

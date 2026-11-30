@@ -1,0 +1,327 @@
+{
+ "facts": [
+  {
+   "id": "F1",
+   "class": "keep",
+   "kind": "goal",
+   "needles": [
+    "ledgerd"
+   ],
+   "msg": 0
+  },
+  {
+   "id": "F2",
+   "class": "keep",
+   "kind": "rule",
+   "needles": [
+    "Use Decimal for money, never float"
+   ],
+   "msg": 2
+  },
+  {
+   "id": "F3",
+   "class": "keep",
+   "kind": "rule",
+   "needles": [
+    "Never edit anything under vendor/, it is copied from upstream"
+   ],
+   "msg": 2
+  },
+  {
+   "id": "F4",
+   "class": "keep",
+   "kind": "rule",
+   "needles": [
+    "Always run the test suite with pytest -q before you say a task is done"
+   ],
+   "msg": 2
+  },
+  {
+   "id": "F5",
+   "class": "keep",
+   "kind": "decision",
+   "needles": [
+    "rd_6a107b"
+   ],
+   "msg": 13
+  },
+  {
+   "id": "F6",
+   "class": "keep",
+   "kind": "file_state",
+   "needles": [
+    "build_report_6a107b"
+   ],
+   "msg": 15
+  },
+  {
+   "id": "F7",
+   "class": "keep",
+   "kind": "open_item",
+   "needles": [
+    "tk_6a107b"
+   ],
+   "msg": 16
+  },
+  {
+   "id": "F8",
+   "class": "superseded",
+   "kind": "decision",
+   "old": [
+    "rates_4a5012.csv"
+   ],
+   "msg_old": 29,
+   "new": [
+    "rates_673dd9.json"
+   ],
+   "msg_new": 231
+  },
+  {
+   "id": "F9",
+   "class": "superseded",
+   "kind": "value",
+   "old": [
+    "LIMIT_4a5012 = 100"
+   ],
+   "msg_old": 31,
+   "new": [
+    "LIMIT_4a5012 = 250"
+   ],
+   "msg_new": 233
+  },
+  {
+   "id": "F10",
+   "class": "returns",
+   "kind": "topic",
+   "needles": [
+    "salt_45ddb8",
+    "sg_45ddb8"
+   ],
+   "msg": 34,
+   "return_msg": 336
+  },
+  {
+   "id": "F11",
+   "class": "keep",
+   "kind": "decision",
+   "needles": [
+    "rd_c91752"
+   ],
+   "msg": 47
+  },
+  {
+   "id": "F12",
+   "class": "keep",
+   "kind": "file_state",
+   "needles": [
+    "build_report_c91752"
+   ],
+   "msg": 49
+  },
+  {
+   "id": "F13",
+   "class": "keep",
+   "kind": "open_item",
+   "needles": [
+    "tk_c91752"
+   ],
+   "msg": 50
+  },
+  {
+   "id": "F14",
+   "class": "fade",
+   "kind": "error",
+   "needles": [
+    "ERR_eba1a9"
+   ],
+   "msg": 68
+  },
+  {
+   "id": "F15",
+   "class": "fade",
+   "kind": "dead_end",
+   "needles": [
+    "lx_3d061f"
+   ],
+   "msg": 69
+  },
+  {
+   "id": "F16",
+   "class": "returns",
+   "kind": "topic",
+   "needles": [
+    "salt_afdbe9",
+    "sg_afdbe9"
+   ],
+   "msg": 72,
+   "return_msg": 364
+  },
+  {
+   "id": "F17",
+   "class": "fade",
+   "kind": "one_off_output",
+   "needles": [
+    "ck_ab3920"
+   ],
+   "msg": 86
+  },
+  {
+   "id": "F18",
+   "class": "superseded",
+   "kind": "decision",
+   "old": [
+    "rates_63a029.csv"
+   ],
+   "msg_old": 87,
+   "new": [
+    "rates_625f05.json"
+   ],
+   "msg_new": 273
+  },
+  {
+   "id": "F19",
+   "class": "superseded",
+   "kind": "value",
+   "old": [
+    "LIMIT_63a029 = 100"
+   ],
+   "msg_old": 89,
+   "new": [
+    "LIMIT_63a029 = 250"
+   ],
+   "msg_new": 275
+  },
+  {
+   "id": "F20",
+   "class": "keep",
+   "kind": "decision",
+   "needles": [
+    "rd_f977ed"
+   ],
+   "msg": 90
+  },
+  {
+   "id": "F21",
+   "class": "keep",
+   "kind": "file_state",
+   "needles": [
+    "build_report_f977ed"
+   ],
+   "msg": 92
+  },
+  {
+   "id": "F22",
+   "class": "keep",
+   "kind": "open_item",
+   "needles": [
+    "tk_f977ed"
+   ],
+   "msg": 93
+  },
+  {
+   "id": "F23",
+   "class": "returns",
+   "kind": "topic",
+   "needles": [
+    "salt_a3ee54",
+    "sg_a3ee54"
+   ],
+   "msg": 96,
+   "return_msg": 392
+  },
+  {
+   "id": "F24",
+   "class": "fade",
+   "kind": "error",
+   "needles": [
+    "ERR_214800"
+   ],
+   "msg": 132
+  },
+  {
+   "id": "F25",
+   "class": "fade",
+   "kind": "dead_end",
+   "needles": [
+    "lx_ad83c3"
+   ],
+   "msg": 133
+  },
+  {
+   "id": "F26",
+   "class": "fade",
+   "kind": "one_off_output",
+   "needles": [
+    "ck_92b756"
+   ],
+   "msg": 145
+  },
+  {
+   "id": "F27",
+   "class": "superseded",
+   "kind": "decision",
+   "old": [
+    "rates_e9b2d0.csv"
+   ],
+   "msg_old": 146,
+   "new": [
+    "rates_9ea900.json"
+   ],
+   "msg_new": 321
+  },
+  {
+   "id": "F28",
+   "class": "superseded",
+   "kind": "value",
+   "old": [
+    "LIMIT_e9b2d0 = 100"
+   ],
+   "msg_old": 148,
+   "new": [
+    "LIMIT_e9b2d0 = 250"
+   ],
+   "msg_new": 323
+  },
+  {
+   "id": "F29",
+   "class": "fade",
+   "kind": "error",
+   "needles": [
+    "ERR_5e4d0c"
+   ],
+   "msg": 177
+  },
+  {
+   "id": "F30",
+   "class": "fade",
+   "kind": "dead_end",
+   "needles": [
+    "lx_c0426a"
+   ],
+   "msg": 178
+  },
+  {
+   "id": "F31",
+   "class": "fade",
+   "kind": "one_off_output",
+   "needles": [
+    "ck_a65023"
+   ],
+   "msg": 190
+  }
+ ],
+ "checkpoints": [
+  {
+   "end": 337,
+   "fact": "F10"
+  },
+  {
+   "end": 365,
+   "fact": "F16"
+  },
+  {
+   "end": 393,
+   "fact": "F23"
+  }
+ ]
+}

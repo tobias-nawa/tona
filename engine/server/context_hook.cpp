@@ -138,11 +138,12 @@ bool ContextHook::summarize_one() {
     std::string edits;
     if (work->tokens < set_.min_model_tokens) {
         sm.text = context::digest(work->msgs);
+        sm.scope = context::scope_of("", work->msgs);
         digests_++;
         return store_.store_summary(work->session, work->key, std::move(sm), edits, set_.params.evergreen_chars);
     }
     Request q;
-    q.msgs = context::summary_request(work->msgs, work->evergreen_listing, set_.transcript_chars);
+    q.msgs = context::summary_request(work->msgs, work->evergreen_listing, set_.transcript_chars, work->previous);
     q.thinking = false, q.max_tokens = 600, q.temperature = 0;
     auto job = std::make_shared<Job>();
     job->prompt = prompt_of(ctx_, q);
@@ -163,7 +164,7 @@ bool ContextHook::summarize_one() {
     context::SummaryResult r = context::finish_summary(out, work->msgs);
     if (!r.model) digests_++;
     sections_summarized_++;
-    sm.text = std::move(r.text), sm.model = r.model, sm.rating = r.rating;
+    sm.text = std::move(r.text), sm.model = r.model, sm.rating = r.rating, sm.scope = std::move(r.scope);
     return store_.store_summary(work->session, work->key, std::move(sm), r.edits, set_.params.evergreen_chars);
 }
 

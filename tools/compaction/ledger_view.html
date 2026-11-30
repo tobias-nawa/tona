@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ledger graph</title>
+<style>
+:root { --bg:#faf9f7; --fg:#1f2a2e; --muted:#6b7478; --line:#c9c5bd; --panel:#fff; --prod:#1d5c63; --mod:#5b8c93; --part:#9ab8bc;
+  --new:#2f7d4f; --duplicate:#8a8f93; --superseded:#b9b4aa; --moved:#c27b1a; --conflict:#b3261e; }
+@media (prefers-color-scheme: dark) { :root { --bg:#161a1c; --fg:#e7e5e1; --muted:#9aa3a7; --line:#3a4246; --panel:#1f2528;
+  --prod:#4fb3bf; --mod:#3d8a94; --part:#2c6068; --new:#5fbf86; --duplicate:#8a9296; --superseded:#5a5f62; --moved:#e0a04a; --conflict:#ef7b72; } }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.45 system-ui, sans-serif; display:flex; height:100vh; }
+#stage { flex:1; min-width:0; position:relative; }
+svg { width:100%; height:100%; display:block; }
+#side { width:340px; max-width:45vw; border-left:1px solid var(--line); background:var(--panel); padding:16px; overflow:auto; }
+h1 { font-size:15px; margin:0 0 8px; }
+h2 { font-size:13px; margin:16px 0 4px; color:var(--muted); font-weight:600; }
+.muted { color:var(--muted); }
+pre { white-space:pre-wrap; word-break:break-word; background:var(--bg); border:1px solid var(--line); padding:8px; border-radius:6px; font-size:12px; }
+#events { padding-left: 20px; font-size: 12px; }
+.legend span { display:inline-block; margin:0 10px 4px 0; }
+.dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:4px; vertical-align:middle; }
+label { display:block; margin:6px 0; }
+.node-label { font-size:11px; fill:var(--fg); pointer-events:none; }
+.entry { cursor:pointer; } .entry:hover circle { stroke:var(--fg); stroke-width:2; }
+@media (max-width: 700px) { body { flex-direction:column; } #side { width:100%; max-width:none; border-left:0; border-top:1px solid var(--line); height:45vh; } }
+</style>
+</head>
+<body>
+<div id="stage"><svg id="svg" role="img" aria-label="Scope graph of the decision ledger"></svg></div>
+<aside id="side">
+  <h1>Decision ledger</h1>
+  <p class="muted" id="hint">Open a ledger file (lookback-ledger-graph/1). Nothing is sent anywhere; the file is read in this page only.</p>
+  <input type="file" id="file" accept=".json,application/json">
+  <label><input type="checkbox" id="showOld" checked> show superseded entries</label>
+  <div class="legend" id="legend"></div>
+  <h2>Restructuring log</h2>
+  <ol id="events" class="muted"></ol>
+  <div id="detail"></div>
+</aside>
+<script id="data" type="application/json">__LEDGER_JSON__</script>
+<script>
+"use strict";
+const STATUS = ["new", "duplicate", "superseded", "moved", "conflict"];
+const NS = "http://www.w3.org/2000/svg";
+const svg = document.getElementById("svg"), detail = document.getElementById("detail");
+let doc = null;
+
+function el(name, attrs, parent) {
+  const e = document.createElementNS(NS, name);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function color(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
+
+function legend() {
+  const box = document.getElementById("legend");
+  box.textContent = "";
+  for (const s of STATUS) {
+    const sp = document.createElement("span"), d = document.createElement("i");
+    d.className = "dot"; d.style.background = color("--" + s);
+    sp.appendChild(d); sp.appendChild(document.createTextNode(s)); box.appendChild(sp);
+  }
+}
+
+// Sectors by weight: a node gets an angle range proportional to its entries and its children's.
+function layout(d) {
+  const kids = {}, byId = {};
+  d.nodes.forEach(n => { byId[n.id] = n; (kids[n.parent || "root"] = kids[n.parent || "root"] || []).push(n); });
+  const ent = {};
+  d.entries.forEach(e => { (ent[e.node] = ent[e.node] || []).push(e); });
+  const weight = n => Math.max(1, (ent[n.id] || []).length) + (kids[n.id] || []).reduce((s, c) => s + weight(c), 0);
+  const pos = {}, epos = {};
+  let maxDepth = 0;
+  (function place(list, a0, a1, depth) {
+    const total = list.reduce((s, n) => s + weight(n), 0);
+    let a = a0;
+    for (const n of list) {
+      const span = (a1 - a0) * weight(n) / total, mid = a + span / 2;
+      pos[n.id] = { a: mid, r: depth === 0 && list.length === 1 && d.nodes.filter(x => !x.parent).length === 1 ? 0 : 70 + depth * 110, depth };
+      maxDepth = Math.max(maxDepth, depth);
+      const es = ent[n.id] || [], own = Math.max(1, es.length), sub = (kids[n.id] || []);
+      const entSpan = sub.length ? span * own / weight(n) : span;
+      es.forEach((e, i) => { epos[e.id] = { a: a + entSpan * (i + 0.5) / es.length, node: n.id }; });
+      if (sub.length) place(sub, a + entSpan, a + span, depth + 1);
+      a += span;
+    }
+  })(kids.root || [], 0, Math.PI * 2, 0);
+  return { pos, epos, maxDepth, byId };
+}
+
+function xy(r, a) { return [r * Math.cos(a), r * Math.sin(a)]; }
+
+function draw() {
+  svg.textContent = "";
+  if (!doc) return;
+  const L = layout(doc), R = 70 + (L.maxDepth + 1) * 110 + 60;
+  svg.setAttribute("viewBox", `${-R - 80} ${-R - 40} ${2 * R + 160} ${2 * R + 80}`);
+  const g = el("g", {}, svg), show = document.getElementById("showOld").checked;
+  const pt = {};
+  for (const n of doc.nodes) { const p = L.pos[n.id]; pt[n.id] = xy(p.r, p.a); }
+  const ep = {};
+  for (const e of doc.entries) { const q = L.epos[e.id]; ep[e.id] = xy(R, q.a); }
+  const visible = e => show || e.status !== "superseded";
+  for (const n of doc.nodes) if (n.parent) el("line", { x1: pt[n.parent][0], y1: pt[n.parent][1], x2: pt[n.id][0], y2: pt[n.id][1], stroke: color("--line"), "stroke-width": 1.5 }, g);
+  for (const e of doc.entries) if (visible(e)) el("line", { x1: pt[e.node][0], y1: pt[e.node][1], x2: ep[e.id][0], y2: ep[e.id][1], stroke: color("--line"), "stroke-width": 0.8 }, g);
+  for (const x of doc.edges) {
+    if (x.kind === "contains" || !ep[x.from]) continue;
+    const to = ep[x.to] || pt[x.to], f = ep[x.from];
+    if (!to || !visible(doc.entries.find(e => e.id === x.from))) continue;
+    const dash = x.kind === "moved_to" ? "2 4" : x.kind === "superseded_by" ? "6 4" : "";
+    el("line", { x1: f[0], y1: f[1], x2: to[0], y2: to[1], stroke: color(x.kind === "conflict" ? "--conflict" : x.kind === "moved_to" ? "--moved" : "--muted"), "stroke-width": 1.3, "stroke-dasharray": dash }, g);
+  }
+  for (const n of doc.nodes) {
+    const p = pt[n.id], r = n.kind === "product" ? 22 : n.kind === "module" ? 15 : 10;
+    el("circle", { cx: p[0], cy: p[1], r, fill: color("--" + (n.kind === "product" ? "prod" : n.kind === "module" ? "mod" : "part")) }, g);
+    const t = el("text", { x: p[0], y: p[1] + r + 12, "text-anchor": "middle", class: "node-label" }, g);
+    t.textContent = n.name;
+  }
+  for (const e of doc.entries) {
+    if (!visible(e)) continue;
+    const p = ep[e.id], grp = el("g", { class: "entry", tabindex: 0 }, g);
+    el("circle", { cx: p[0], cy: p[1], r: 8, fill: color("--" + e.status), opacity: e.status === "superseded" ? 0.7 : 1 }, grp);
+    const t = el("text", { x: p[0], y: p[1] - 12, "text-anchor": "middle", class: "node-label" }, grp);
+    t.textContent = e.subject + ": " + e.value;
+    grp.addEventListener("click", () => show1(e));
+    grp.addEventListener("keydown", ev => { if (ev.key === "Enter") show1(e); });
+  }
+}
+
+function addLine(parent, tag, text, cls) {
+  const x = document.createElement(tag); x.textContent = text; if (cls) x.className = cls; parent.appendChild(x); return x;
+}
+function path(id, byId) { const out = []; for (let n = byId[id]; n; n = byId[n.parent]) out.unshift(n.name); return out.join(" / "); }
+
+function show1(e) {
+  const byId = {}; doc.nodes.forEach(n => byId[n.id] = n);
+  detail.textContent = "";
+  addLine(detail, "h2", "Entry " + e.id + " (" + e.status + ")");
+  addLine(detail, "div", e.subject + ": " + e.value);
+  addLine(detail, "div", "Scope: " + path(e.node, byId), "muted");
+  addLine(detail, "div", "Turn " + e.turn, "muted");
+  addLine(detail, "h2", "History");
+  const ol = document.createElement("ol");
+  for (const h of e.history) {
+    const parts = ["turn " + h.turn, h.event];
+    if (h.entry) parts.push("entry " + h.entry);
+    if (h.node && byId[h.node]) parts.push("node " + path(h.node, byId));
+    if (h.note) parts.push(h.note);
+    addLine(ol, "li", parts.join(", "));
+  }
+  detail.appendChild(ol);
+  addLine(detail, "h2", "Source turn");
+  addLine(detail, "pre", e.source_text || "(none)");
+}
+
+function eventsLog() {
+  const ol = document.getElementById("events"), byId = {};
+  doc.nodes.forEach(n => byId[n.id] = n);
+  const nm = id => (byId[id] ? byId[id].name : id);
+  ol.textContent = "";
+  for (const v of doc.events || []) {
+    const a = v.args;
+    const what = v.op === "insert_parent" ? "new parent " + a.name + " above " + a.children.map(nm).join(", ")
+      : v.op === "merge" ? nm(a.drop) + " merged into " + nm(a.keep)
+      : v.op === "split" ? nm(a.node) + " split into " + a.into.map(x => x.name).join(", ")
+      : v.op === "attach" ? nm(a.node) + " attached under " + nm(a.parent)
+      : "node " + a.name + " added";
+    addLine(ol, "li", "turn " + v.turn + ", " + v.id + ": " + what);
+  }
+  if (!ol.children.length) addLine(ol, "li", "(none)");
+}
+
+function load(d) {
+  if (!d || d.format !== "lookback-ledger-graph/1") { document.getElementById("hint").textContent = "Not a lookback-ledger-graph/1 file."; return; }
+  doc = d; document.getElementById("hint").textContent = d.nodes.length + " nodes, " + d.entries.length + " entries. Click an entry.";
+  legend(); eventsLog(); detail.textContent = ""; draw();
+}
+
+document.getElementById("showOld").addEventListener("change", draw);
+document.getElementById("file").addEventListener("change", ev => {
+  const f = ev.target.files[0]; if (!f) return;
+  f.text().then(t => { try { load(JSON.parse(t)); } catch (err) { document.getElementById("hint").textContent = "Not valid JSON."; } });
+});
+legend();
+try { const raw = document.getElementById("data").textContent; if (raw.indexOf("__LEDGER") < 0) load(JSON.parse(raw)); } catch (err) { /* no embedded data */ }
+</script>
+</body>
+</html>

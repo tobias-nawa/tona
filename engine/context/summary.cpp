@@ -13,6 +13,9 @@ constexpr const char* kSystem =
     "useful on its own.\n"
     "Write the summary in at most 250 words: what was asked, what was done, what was found, what is left. Keep "
     "file paths, symbols, commands, error messages, numbers and decisions verbatim. No preamble, no advice.\n"
+    "Begin the summary with the line \"Scope: <product or module or files> > <topic>\", and, when it continues earlier "
+    "work, the line \"Continues: <the earlier topic>\". Name the subject of every statement; a reader sees this "
+    "summary without the others.\n"
     "Then edit the standing list of the session. goal: what the user wants to reach overall (at most two). rule: an "
     "instruction of the user about how to work (never..., always..., use...). decision: a choice taken, with its "
     "reason. open: unfinished work; remove it when done. Edit lines: \"+ kind: text\" adds, \"~ E3: text\" "
@@ -64,14 +67,31 @@ Trail collect_trail(const std::vector<Message>& section) {
 }  // namespace
 
 std::vector<Message> summary_request(const std::vector<Message>& section, const std::string& evergreen_listing,
-                                     size_t transcript_chars) {
+                                     size_t transcript_chars, const std::string& previous) {
     std::string body;
     for (const auto& m : section) body += transcript(m, 1500);
     body = clip_middle(body, transcript_chars * 2 / 3, transcript_chars / 3);
     std::string user =
         "Standing list of the session now:\n" + (evergreen_listing.empty() ? "(empty)\n" : evergreen_listing);
+    user += "\nThe section before this one began: " + (previous.empty() ? std::string("(none)") : previous) + "\n";
     user += "\nSection:\n" + body;
     return {{"system", kSystem, "", {}}, {"user", user, "", {}}};
+}
+
+std::vector<Message> digest_request(const std::string& overview, const std::string& section_summary, size_t max_words) {
+    const std::string system =
+        "You keep one structured overview of a long coding-agent session, in four parts: Intent (what the user wants), "
+        "Files (paths touched and what changed), Decisions (choices, rules and values in force), Next (open work). You "
+        "get the overview so far and the summary of the next part; merge only what the new part adds or changes into "
+        "the matching part and leave the rest as it is. Keep file paths, symbols, commands, identifiers and numbers "
+        "verbatim; when the new part changes a value or reverses a decision, write the new one and drop the old. At "
+        "most " +
+        std::to_string(max_words) + " words in all. No preamble.";
+    return {{"system", system, "", {}},
+            {"user",
+             "Overview so far:\n" + (overview.empty() ? "(empty)" : overview) + "\n\nNew part:\n" + section_summary,
+             "",
+             {}}};
 }
 
 namespace {
@@ -106,12 +126,27 @@ ParsedSummary parse_summary(const std::string& output) {
     return r;
 }
 
+std::string scope_of(const std::string& summary, const std::vector<Message>& section) {
+    if (const size_t p = summary.find("Scope:"); p != std::string::npos && p < 40) {
+        const size_t e = summary.find('\n', p);
+        return clip(strip(summary.substr(p + 6, e == std::string::npos ? std::string::npos : e - p - 6)), 80);
+    }
+    const Trail t = collect_trail(section);
+    const std::string file = !t.edited.empty() ? t.edited.front() : t.read.empty() ? std::string() : t.read.front();
+    const size_t slash = file.rfind('/');
+    if (slash == std::string::npos || slash == 0) return "";
+    const std::string dir = file.substr(0, slash);
+    const size_t second = dir.rfind('/');
+    return second == std::string::npos || second == 0 ? dir : dir.substr(second + 1);
+}
+
 SummaryResult finish_summary(const std::string& output, const std::vector<Message>& section) {
     const ParsedSummary ps = parse_summary(output);
     SummaryResult r;
     r.model = ps.ok;
     r.rating = ps.rating;
     r.text = ps.ok ? ps.text + "\n" + artifact_trail(section) : digest(section);
+    r.scope = scope_of(ps.ok ? ps.text : "", section);
     if (ps.ok) r.edits = ps.edits;
     return r;
 }

@@ -1,11 +1,17 @@
 #include "context/evergreen.h"
 
 #include <algorithm>
+#include <set>
 #include <sstream>
 
 namespace tona::context {
 
 namespace {
+
+// Duplicate from this share of common trigrams, possible conflict from the lower one (same kind and scope, other
+// wording): both entries stay, marked. Only the explicit "~ id" of the model replaces an entry; a search hit never does
+// (a wrong replace costs as much as a missed one).
+constexpr double kDuplicate = 0.85, kConflict = 0.45;
 
 std::string trim(std::string s) {
     const auto issp = [](unsigned char c) { return std::isspace(c); };
@@ -19,10 +25,6 @@ bool valid_kind(const std::string& k) { return k == "goal" || k == "rule" || k =
 
 // Dropping order: open, decision, rule, goal
 int drop_rank(const std::string& kind) { return kind == "open" ? 0 : kind == "decision" ? 1 : kind == "rule" ? 2 : 3; }
-
-}  // namespace
-
-namespace {
 
 // The model often copies the listing form instead of the edit form: "+ E4 [decision] text" for "+ decision: text"
 // (343 of 721 add lines in the recorded answers, research/measurements/2026-11-30-lookback-model-round.md). Both forms
@@ -39,58 +41,129 @@ bool parse_add(const std::string& rest, std::string& kind, std::string& text) {
     return valid_kind(kind) && !text.empty();
 }
 
+// Share of the character trigrams that two texts have in common
+double trigram_similarity(const std::string& a, const std::string& b) {
+    const auto grams = [](const std::string& t) {
+        std::set<std::string> g;
+        std::string low;
+        for (const char c : t) low += std::isalnum((unsigned char)c) ? (char)std::tolower((unsigned char)c) : ' ';
+        for (size_t i = 0; i + 3 <= low.size(); i++) g.insert(low.substr(i, 3));
+        return g;
+    };
+    const auto x = grams(a), y = grams(b);
+    if (x.empty() || y.empty()) return 0;
+    size_t common = 0;
+    for (const auto& t : x) common += y.count(t);
+    return (double)common / (double)(x.size() + y.size() - common);
+}
+
+std::string note(int turn, const std::string& what) { return "section " + std::to_string(turn) + ": " + what; }
+
 }  // namespace
 
-int Evergreen::apply(const std::string& edits) {
+EvItem* Evergreen::find(const std::string& id) {
+    const auto it = std::find_if(items_.begin(), items_.end(), [&](const EvItem& e) { return e.id == id; });
+    return it == items_.end() ? nullptr : &*it;
+}
+
+bool Evergreen::add(const std::string& kind, const std::string& text, const std::string& scope, int turn) {
+    std::string similar;
+    double best = 0;
+    for (const auto& e : items_) {
+        if (!is_current(e) || e.kind != kind || e.scope != scope) continue;
+        const double sim = trigram_similarity(e.text, text);
+        if (sim > best) best = sim, similar = e.id;
+    }
+    if (best >= kDuplicate) return false;
+    items_.push_back({"E" + std::to_string(next_++), kind, text, scope, "current", "", turn, {note(turn, "created")}});
+    if (best >= kConflict) {  // the vector may have moved: look both entries up again
+        EvItem* fresh = &items_.back();
+        EvItem* other = find(similar);
+        fresh->status = other->status = "conflict";
+        fresh->link = other->id, other->link = fresh->id;
+        fresh->history.push_back(note(turn, "possible conflict with " + other->id));
+        other->history.push_back(note(turn, "possible conflict with " + fresh->id));
+    }
+    return true;
+}
+
+bool Evergreen::replace(const std::string& id, const std::string& text, const std::string& scope, int turn) {
+    EvItem* old = find(id);
+    if (!old || !is_current(*old) || text.empty()) return false;
+    const std::string kind = old->kind, where = old->scope.empty() ? scope : old->scope;
+    items_.push_back(
+        {"E" + std::to_string(next_++), kind, text, where, "current", "", turn, {note(turn, "replaces " + id)}});
+    old = find(id);
+    if (old->status == "conflict")  // the other side of the conflict is alone again
+        if (EvItem* partner = find(old->link)) partner->status = "current", partner->link.clear();
+    old->status = "superseded", old->link = items_.back().id;
+    old->history.push_back(note(turn, "superseded by " + items_.back().id));
+    return true;
+}
+
+int Evergreen::apply(const std::string& edits, const std::string& scope, int turn) {
     int n = 0;
     std::istringstream in(edits);
     for (std::string line; std::getline(in, line);) {
         line = trim(line);
         if (line.size() < 3 || (line[0] != '+' && line[0] != '~' && line[0] != '-')) continue;
         const std::string rest = trim(line.substr(1));
-        if (line[0] == '-') {
-            const auto it = std::find_if(items_.begin(), items_.end(), [&](const EvItem& e) { return e.id == rest; });
-            if (it == items_.end()) continue;
-            items_.erase(it);
-            n++;
-            continue;
-        }
         std::string kind, text;
-        if (line[0] == '+' && parse_add(rest, kind, text)) {
-            items_.push_back({"E" + std::to_string(next_++), kind, clip(text, 400)});
+        if (line[0] == '-') {
+            EvItem* e = find(rest);
+            if (!e || !is_current(*e)) continue;
+            e->status = "closed", e->history.push_back(note(turn, "closed"));
             n++;
-            continue;
+        } else if (line[0] == '+' && parse_add(rest, kind, text)) {
+            n += add(kind, clip(text, 400), scope, turn) ? 1 : 0;
+        } else if (line[0] == '~' && rest.find(':') != std::string::npos) {
+            const size_t colon = rest.find(':');
+            n += replace(trim(rest.substr(0, colon)), clip(trim(rest.substr(colon + 1)), 400), scope, turn) ? 1 : 0;
         }
-        const size_t colon = rest.find(':');
-        if (line[0] != '~' || colon == std::string::npos) continue;
-        const std::string head = trim(rest.substr(0, colon));
-        const auto it = std::find_if(items_.begin(), items_.end(), [&](const EvItem& e) { return e.id == head; });
-        if (it != items_.end() && !trim(rest.substr(colon + 1)).empty())
-            it->text = clip(trim(rest.substr(colon + 1)), 400), n++;
     }
     return n;
 }
 
+size_t Evergreen::current() const {
+    return (size_t)std::count_if(items_.begin(), items_.end(), [&](const EvItem& e) { return is_current(e); });
+}
+
 std::string Evergreen::listing() const {
     std::string s;
-    for (const auto& e : items_) s += e.id + " [" + e.kind + "] " + e.text + "\n";
+    for (const auto& e : items_)
+        if (is_current(e))
+            s += e.id + " [" + e.kind + "] " + (e.scope.empty() ? "" : "(" + e.scope + ") ") + e.text + "\n";
     return s;
 }
 
 std::string Evergreen::render() const {
     std::string s;
     for (const char* kind : {"goal", "rule", "decision", "open"})
-        for (const auto& e : items_)
-            if (e.kind == kind) s += "- [" + e.kind + "] " + e.text + "\n";
+        for (const auto& e : items_) {
+            if (e.kind != kind || !is_current(e)) continue;
+            s += "- [" + e.kind + "] " + (e.scope.empty() ? "" : "(" + e.scope + ") ") + e.text;
+            if (e.status == "conflict") s += " (possible conflict with " + e.link + ": ask the user which one holds)";
+            s += "\n";
+        }
     return s;
 }
 
 void Evergreen::enforce_cap(size_t max_chars) {
     while (render().size() > max_chars && !items_.empty()) {
-        size_t victim = 0;
-        for (size_t i = 1; i < items_.size(); i++)
-            if (drop_rank(items_[i].kind) < drop_rank(items_[victim].kind)) victim = i;
-        items_.erase(items_.begin() + (ptrdiff_t)victim);
+        // Past a long history the oldest entry that is no longer in force goes first: it costs memory, not prompt
+        const auto gone = std::find_if(items_.begin(), items_.end(), [&](const EvItem& e) { return !is_current(e); });
+        if (items_.size() > 200 && gone != items_.end()) {
+            items_.erase(gone);
+            continue;
+        }
+        size_t victim = items_.size();
+        for (size_t i = 0; i < items_.size(); i++)
+            if (is_current(items_[i]) &&
+                (victim == items_.size() || drop_rank(items_[i].kind) < drop_rank(items_[victim].kind)))
+                victim = i;
+        if (victim == items_.size()) break;
+        items_[victim].status = "closed";
+        items_[victim].history.push_back("dropped to fit the cap");
     }
 }
 
