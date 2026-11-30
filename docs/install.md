@@ -90,8 +90,7 @@ The setup is the same as on Linux ([installer.md](use/installer.md)). The server
 
 No release yet: no signed Windows build is published, so there is no one-line install. From a release once Windows
 builds are published; until then build from source ([Windows](#windows)). The CUDA backend is in development
-([cuda.md](backends/cuda.md)); first results of the installer and CLI are listed under [tona-app](#tona-app-browser-chat)
-(`docs/use/windows.md` on the branch `fix/windows-user-path` describes the user path). Other hardware: tell your coding
+([cuda.md](backends/cuda.md)). Other hardware: tell your coding
 agent "optimize Tona for my hardware" ([guide](contribute/optimize-for-your-hardware.md)).
 
 ## Build from source
@@ -248,6 +247,17 @@ work\venv-tools\Scripts\pre-commit run --all-files
 clang-tidy needs the Linux toolchain, so `just lint` is not available; CI runs the Windows jobs. Test conditions for a
 measurement: `python tools\hw_report.py` and `python tools\quiet_check.py`.
 
+**Windows installer and CLI** (NVIDIA RTX PRO 6000 machine, staged release layout, not a signed release):
+
+| Command | Result |
+|---|---|
+| `tona --version`, `tona setup --print` | works; CUDA backend, GPU line and nearest class shown |
+| `tona setup --yes --model-from <dir>` | installs the Coder |
+| `tona start` | model loaded in 15.4 s |
+| OpenAI and Anthropic chat | HTTP 200 with the key, 401 without |
+| `tona stop`, `restart`, `autostart on` / `off`, `doctor`, `status` | work |
+| `tona uninstall`, the PATH step of the setup | not proven: the uninstall fix was not re-run |
+
 ### macOS (Metal)
 
 Tier 3, experimental. CI job `engine-macos` runs these steps on `macos-15` without a model.
@@ -286,17 +296,6 @@ The engine must run on `http://127.0.0.1:8662`; the app listens on `http://127.0
 packages pass `go test`, and the app against `tona-server --backend cuda` showed sign-in, chat, search and engine
 status, in Edge at 1280 and 400 px. This needs PR #147 (`scripts/go.sh` on Windows); until it is merged `go.sh` stops
 with "unsupported system" on Windows.
-
-Windows installer and CLI, run on an NVIDIA RTX PRO 6000 machine from a staged release layout (not a signed release):
-
-| Command | Result |
-|---|---|
-| `tona --version`, `tona setup --print` | works; CUDA backend, GPU line and nearest class shown |
-| `tona setup --yes --model-from <dir>` | installs the Coder |
-| `tona start` | model loaded in 15.4 s |
-| OpenAI and Anthropic chat | HTTP 200 with the key, 401 without |
-| `tona stop`, `restart`, `autostart on` / `off`, `doctor`, `status` | work |
-| `tona uninstall`, the PATH step of the setup | not proven: the uninstall fix was not re-run |
 
 ### Common errors
 
