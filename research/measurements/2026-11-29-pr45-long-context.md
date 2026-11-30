@@ -260,6 +260,42 @@ queue held two exclusive jobs of other workers (a speed and a determinism run) a
 `17ce76bf` as CPU job (ticket position 7), the series job exclusive behind it (position 8). The jobs run after the two exclusive
 jobs ahead; no job of this plan is started on a busy GPU.
 
+### R8 rerun: results
+
+Build: `507f0699` (`origin/main` at build time, clean tree; it contains `17ce76bf`), `tona-server` and `tona-gpu-gen` checksums
+recorded. Same `r8_pressure.py` call as the first series, `work` first (16.5 min), `balanced` second (16 min), one queue job;
+`quiet_check.py` and `hw_report.py` ran inside the job before and after each series: warnings only (1.9 GiB of 15.9 GiB VRAM held
+by others, 0.4 to 1.4 % other CPU, swapping 1 to 3 pages/s, 5.2 to 6.0 GiB swap in use, 52.9 to 53.9 GiB RAM available). Expert slots
+per layer: `work` 61, `balanced` 72 (-11 as before; both lower than in the first run because 0.7 GiB more VRAM was held by others).
+
+| Series (order) | evicted, pressured, total | of it the server itself | other GPU processes | longest episode | **decode** pressured, mean (min) | slow (below 55) of 10 | **decode** free, mean | evicted, free requests |
+|---|---|---|---|---|---|---|---|---|
+| first run, `balanced` (1st) | 1.39 s | not recorded | not recorded | 0.12 s | 62.8 (58.4) | 0 | 69.8 | 2.24 s |
+| first run, `work` (2nd) | 5.89 s | not recorded | not recorded | 0.83 s | 59.3 (52.0) | 1 | 68.2 | 2.51 s |
+| rerun, `work` (1st) | **9.89 s** | 5.30 s | 4.59 s | 0.42 s | 56.3 (51.6) | 3 | 67.2 | 4.72 s (own 2.53 s) |
+| rerun, `balanced` (2nd) | **5.03 s** | 2.64 s | 2.39 s | 0.46 s | 60.9 (53.5) | 1 | 68.7 | 1.50 s (own 0.82 s) |
+
+Both rerun series miss the 5 s limit (`work` 9.9 s, `balanced` 5.03 s); no failed request, no pass failure, longest episode below
+0.5 s (limit 3 s). The pressured 130K requests hold most of it again: `work` 1403, 3247, 459, 1326, 2510 ms; `balanced` 584, 278,
+1043, 2110, 374 ms (page migration 6.9 to 10.8 million pages for `work`, 4.4 to 12.9 for `balanced`: no relation to the eviction).
+
+Reading against the plan's outcomes:
+
+- `balanced` in the last place is above 5 s (5.03 s; 1.39 s in the first run): the limit of 5 s is not stable for the unchanged
+  default, so it is not a criterion that separates policies. Per pressured request the means are 0.50 s (`balanced`) and 0.99 s
+  (`work`); the 2026-11-15 reference had 0.76 s, and both are below the 2.5 s mean band of that file.
+- The share of the server itself is the same in both policies (54 % in `work`, 53 % in `balanced`): the other processes of the GPU
+  driver are evicted together with the server, so these are events of the memory manager, not of one process. The sum of all
+  processes is therefore a fair measure of the event rate.
+- The order does not explain `work` against `balanced`: `work` is higher in both orders (5.9 against 1.4 s with `balanced`
+  first, 9.9 against 5.0 s with `work` first), by factor 4.2 and 2.0, and its pressured 130K **decode** is lower by 5.6 % and
+  7.6 % (59.3 against 62.8, 56.3 against 60.9 tok/s) against -2.3 % and -2.2 % in the free requests. Two series per policy;
+  the spread of `balanced` alone (1.4 to 5.0 s) is as large as the gap, so the gap is a finding of direction, not of size.
+- Verdict: probable policy effect of `work` under page-cache pressure (more evicted time and about 5 to 8 % lower **decode** in
+  the pressured 130K requests), size not established. Not yet known: the cause. The cause is not in the logs: no parking event,
+  no refused stash, 11 fewer expert slots, 1 GB more free VRAM. The expert misses of 61 against 72 slots under pressure are the
+  next measurement (counters of `/status` per request, not recorded by `r8_pressure.py`).
+
 ## R4 and R5 on the merged tree (plan, written before the run)
 
 Arms: A = `eca4a0ea` (main before PR 45), B = `17ce76bf` (main with PR 45 and the YaRN table fix of #71, a no-op with YaRN off).
