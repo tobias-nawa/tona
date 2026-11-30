@@ -252,3 +252,12 @@ def test_fusion_weight_shifts_the_winner():
 
     assert dense_arms.fuse([["a"], ["c"]], [1.0, 3.0])[0] == "c"
     assert dense_arms.fuse([["a"], ["c"]], [3.0, 1.0])[0] == "a"
+
+
+def test_router_tells_questions_from_fragments():
+    import dense_arms
+
+    assert dense_arms.is_question("How does the scanner cache searches?")
+    assert dense_arms.is_question("the scanner caches searches?")
+    assert not dense_arms.is_question("row_q8_round")
+    assert not dense_arms.is_question("Delta is one piece of the answer.")

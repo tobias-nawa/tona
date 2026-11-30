@@ -5,7 +5,7 @@ such an arm is asked for. This is a research tool: the vectors it produces are t
 has to match (AGENTS.md rule 3), so everything goes through the model authors' own code paths.
 
 Arm names:  dense:<model>[+dim=N][+int8]   cosine over chunk vectors, files ranked by their best chunk
-            hybrid:<model>[+dim=N][+int8][+lex=bm25|both][+rrf=K][+w=W][+level=file]
+            hybrid:<model>[+dim=N][+int8][+lex=bm25|both][+rrf=K][+w=W][+route=W][+level=file]
                                            Reciprocal Rank Fusion (k = 60) of that and a lexical ranking over the same
                                            chunks: SQLite FTS5 trigram (the proposed store), or own BM25 with lex=bm25
             rerank:<model>:<reranker>      top RERANK_TOP chunks of the hybrid arm re-scored by a cross-encoder
@@ -135,6 +135,16 @@ def chunk_vectors(texts_key: str, chunks: list[str], enc, model: Model, dim: int
     return vecs, seconds
 
 
+QUESTION_WORDS = frozenset(
+    ["how", "where", "which", "what", "why", "when", "who", "does", "do", "is", "are", "can", "should"]
+)
+
+
+def is_question(query: str) -> bool:
+    words = query.split()
+    return query.rstrip().endswith("?") or (bool(words) and words[0].lower() in QUESTION_WORDS)
+
+
 def fuse(rankings: list[list], weights: list[float] | None = None, k: int = RRF_K) -> list:
     """Reciprocal rank fusion of any hashable ids; `weights` scale each ranking's share."""
     score: dict = {}
@@ -247,18 +257,24 @@ def hybrid_arm(
     """RRF of the lexical and the dense ranking. Options: `rrf=<k>`, `w=<lexical weight>`, `level=file` (fuse file
     rankings, so a strong lexical file keeps its rank; the default fuses chunk rankings)."""
     k = int(options.get("rrf", RRF_K))
-    weight = float(options.get("w", 1.0))
+    base = float(options.get("w", 1.0))
+    routed = float(options["route"]) if "route" in options else None
     file_level = options.get("level") == "file"
+
+    def weight_of(query: str) -> float:
+        # route=W: a question goes to the plain hybrid, anything else (a quote, an identifier, a heading) gets lexical
+        # weight W; the router sees the query text only
+        return base if routed is None or is_question(query) else routed
 
     def chunk_ids(query: str) -> list[int]:
         rankings = [side(query) for side in lexical] + [dense["chunk_ids"](query)]
-        return fuse(rankings, [weight] * len(lexical) + [1.0], k)
+        return fuse(rankings, [weight_of(query)] * len(lexical) + [1.0], k)
 
     def search(query: str) -> list[str]:
         if not file_level:
             return files_of(chunk_ids(query), owners)
         rankings = [files_of(side(query), owners) for side in lexical] + [files_of(dense["chunk_ids"](query), owners)]
-        return fuse(rankings, [weight] * len(lexical) + [1.0], k)
+        return fuse(rankings, [weight_of(query)] * len(lexical) + [1.0], k)
 
     return {"chunk_ids": chunk_ids, "search": search}
 
