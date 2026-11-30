@@ -48,7 +48,7 @@ struct Q4Scratch {
     DevBuf qkv, conv, dn_q, dn_k, dn_v, dn_z, dn_beta, dn_alpha, dn_out;
     DevBuf qfull, q, gate, k, v, attn_out, part_o, part_ml;
     DevBuf idx_k_raw, idx_q, idx_scores, idx_cells, idx_ncells;
-    DevBuf router, exp_ids, exp_w, exp_g, exp_u, exp_act, exp_down;
+    DevBuf router, exp_ids, exp_w, exp_g, exp_u, exp_act, exp_aq, exp_am, exp_down;
     DevBuf sh_g, sh_u, sh_act, sh_xq, sh_xmeta, sh_down;
     DevBuf logits;
     int score_stride = 0;
@@ -88,6 +88,8 @@ public:
     void copy_route_d2h(const int* d_exp_ids, const float* d_exp_w, const int8_t* d_xq, const void* d_xmeta, int nb,
                         cudaStream_t compute_st);
     void plan_layer(uint32_t l, int nb, LayerWorkPlan& plan, cudaStream_t compute_st);
+    // The compute stream waits for the copies of the experts promoted by plan_layer (their kernels come after this)
+    void wait_promoted(uint32_t l, cudaStream_t compute_st);
     void run_cpu_misses(uint32_t l, int nb, const LayerWorkPlan& plan);
     void finish_layer(uint32_t l, int nb, const LayerWorkPlan& plan, cudaStream_t compute_st);
     void sync_copies();

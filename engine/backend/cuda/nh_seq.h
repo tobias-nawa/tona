@@ -80,6 +80,8 @@ public:
 
     void copy_route_d2h(int moe_idx, const NhRouteCopy& rc, int nb, cudaStream_t compute_st);
     void plan_layer(int moe_idx, int nb, LayerWorkPlan& plan, cudaStream_t compute_st);
+    // The compute stream waits for the copies of the experts promoted by plan_layer (their kernels come after this)
+    void wait_promoted(int moe_idx, cudaStream_t compute_st);
     void run_cpu_misses(int moe_idx, int nb, const LayerWorkPlan& plan);
     void finish_layer(int moe_idx, int nb, const LayerWorkPlan& plan, cudaStream_t compute_st);
     void sync_copies();

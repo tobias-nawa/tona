@@ -307,6 +307,10 @@ void NhOffloadEngine::plan_layer(int moe_idx, int nb, LayerWorkPlan& plan, cudaS
             }
         }
     }
+    plan.n_hit_work = plan.n_gpu_work;
+    // The hits only need the fills of earlier passes: enqueued before promote_misses records the event anew; the
+    // copies of the promoted experts are waited for by wait_promoted before their kernels
+    cuda_check(cudaStreamWaitEvent(compute_st, ev_fill_done_[moe_idx], 0), "nh wait fill");
     const int n_miss = static_cast<int>(plan.cpu_exps.size());
     const int keep = choose_keep(cpu_keep_, share_, n_miss);
     if (keep >= 0 && n_miss > keep) promote_misses(moe_idx, nb, nu, keep, plan);
@@ -314,10 +318,13 @@ void NhOffloadEngine::plan_layer(int moe_idx, int nb, LayerWorkPlan& plan, cudaS
     stats_.cpu_experts += plan.n_cpu_exps;
     const int eff_fill_k = cache.has_empty() ? std::max(fill_k_, 8) : fill_k_;
     nh_choose_fills(cache, eff_fill_k, plan.cpu_exps, pinned_mask_, plan);
-    cuda_check(cudaStreamWaitEvent(compute_st, ev_fill_done_[moe_idx], 0), "nh wait fill");
     cuda_check(cudaMemcpyAsync(d_work_.raw(), h_work_.as<int>(), 3 * work_cap_ * sizeof(int), cudaMemcpyHostToDevice,
                                compute_st),
                "nh h2d work");
+}
+
+void NhOffloadEngine::wait_promoted(int moe_idx, cudaStream_t compute_st) {
+    cuda_check(cudaStreamWaitEvent(compute_st, ev_fill_done_[moe_idx], 0), "nh wait promoted");
 }
 
 void NhOffloadEngine::calibrate_share() {

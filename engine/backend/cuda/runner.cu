@@ -272,28 +272,36 @@ void Runner::encode_layer_sh(uint32_t l, int nb, cudaStream_t st, cudaEvent_t af
     kern::launch_matvec(moe.shexp_down.type, sda, st);
 }
 
-void Runner::encode_moe_offload_gpu(uint32_t l, int nb, int n_gpu_work) {
-    if (n_gpu_work <= 0) return;
+// Work items [first, first + count) of the layer's list (every kernel works per item, so two ranges give the same bits
+// as one launch). The activations are quantized into their own buffers: xq still holds the input of the later range.
+void Runner::encode_moe_offload_gpu(uint32_t l, int nb, int count, int first) {
+    if (count <= 0) return;
     cudaStream_t st = stream_.get();
     const DevMoe& moe = w_.layers()[l].moe;
     const float* xn = sc_.xnorm.as<float>();
     const int eff = static_cast<int>(h_.expert_ff);
+    const int64_t fe = static_cast<int64_t>(first) * eff;
 
-    kern::MatvecArgs ga = dense_mv(moe.gate_exps, sc_, xn, sc_.exp_g.as<float>(), nb);
-    ga.exp_ids = offload_->d_gpu_slots();
-    ga.work_x_idx = offload_->d_gpu_xidx();
+    kern::MatvecArgs ga = dense_mv(moe.gate_exps, sc_, xn, sc_.exp_g.as<float>() + fe, nb);
+    ga.exp_ids = offload_->d_gpu_slots() + first;
+    ga.work_x_idx = offload_->d_gpu_xidx() + first;
     ga.exp_bytes = moe.gate_exps.exp_bytes;
-    ga.n_work = n_gpu_work;
-    kern::launch_matvec_pair(moe.gate_exps.type, moe.up_exps.type, pair_mv(ga, moe.up_exps, sc_.exp_u.as<float>()), st);
-
-    kern::launch_silu_mul_q8(true,
-                             {sc_.exp_g.as<float>(), sc_.exp_u.as<float>(), sc_.exp_act.as<float>(),
-                              sc_.xq.as<int8_t>(), sc_.xmeta.as<kern::Q8Meta>(), eff, n_gpu_work},
+    ga.n_work = count;
+    kern::launch_matvec_pair(moe.gate_exps.type, moe.up_exps.type, pair_mv(ga, moe.up_exps, sc_.exp_u.as<float>() + fe),
                              st);
-    kern::MatvecArgs da = dense_mv(moe.down_exps, sc_, sc_.exp_act.as<float>(), sc_.exp_down.as<float>(), nb);
-    da.exp_ids = offload_->d_gpu_slots();
+
+    int8_t* xq = sc_.exp_aq.as<int8_t>() + fe;
+    kern::Q8Meta* xm = sc_.exp_am.as<kern::Q8Meta>() + fe / 32;
+    kern::launch_silu_mul_q8(
+        true,
+        {sc_.exp_g.as<float>() + fe, sc_.exp_u.as<float>() + fe, sc_.exp_act.as<float>() + fe, xq, xm, eff, count}, st);
+    kern::MatvecArgs da = dense_mv(moe.down_exps, sc_, sc_.exp_act.as<float>() + fe,
+                                   sc_.exp_down.as<float>() + static_cast<int64_t>(first) * h_.d, nb);
+    da.xq = xq;
+    da.meta = xm;
+    da.exp_ids = offload_->d_gpu_slots() + first;
     da.exp_bytes = moe.down_exps.exp_bytes;
-    da.n_work = n_gpu_work;
+    da.n_work = count;
     da.x_div = 1;
     kern::launch_matvec(moe.down_exps.type, da, st);
 }
@@ -378,10 +386,21 @@ void Runner::run_pass_offload(int slot_idx, int nb) {
         // Overlap shared-expert graph on GPU with host ev_route sync + LRU lookup + worklist H2D.
         exec_layer_sh(l, nb);
         offload_->plan_layer(l, nb, work_plan_, st);
-        if (work_plan_.n_cpu_exps == 0 && use_graphs_) {
+        const int n_new = work_plan_.n_gpu_work - work_plan_.n_hit_work;
+        // hits first: they run while the promoted experts are copied (TONA_CUDA_SPLIT_HITS=0: the old order, every
+        // kernel after the copies)
+        const bool split = split_hits_ && n_new > 0;
+        if (n_new > 0 && !split) offload_->wait_promoted(l, st);
+        if (work_plan_.n_cpu_exps == 0 && use_graphs_ && !split) {
             exec_layer_hit(l, nb);
         } else {
-            encode_moe_offload_gpu(l, nb, work_plan_.n_gpu_work);
+            if (split) {
+                encode_moe_offload_gpu(l, nb, work_plan_.n_hit_work);
+                offload_->wait_promoted(l, st);
+                encode_moe_offload_gpu(l, nb, n_new, work_plan_.n_hit_work);
+            } else {
+                encode_moe_offload_gpu(l, nb, work_plan_.n_gpu_work);
+            }
             offload_->run_cpu_misses(l, nb, work_plan_);
             offload_->finish_layer(l, nb, work_plan_, st);
             launch_moe_combine(l, nb, work_plan_.n_cpu_exps > 0);

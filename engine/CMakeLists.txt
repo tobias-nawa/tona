@@ -243,6 +243,7 @@ if(NOT APPLE AND NOT WIN32)  # KFD and CLOCK_BOOTTIME are Linux only
     tona_unit_test(kfd_smi SOURCES tests/test_kfd_smi.cpp gpu/kfd_smi.cpp gpu/trace_path.cpp)
 endif()
 tona_unit_test(runtime_env SOURCES tests/test_runtime_env.cpp)
+tona_unit_test(stall_guard SOURCES tests/test_stall_guard.cpp)
 tona_unit_test(gtt_budget SOURCES tests/test_gtt_budget.cpp)
 tona_unit_test(kv_place SOURCES tests/test_kv_place.cpp)
 tona_unit_test(kv_dynamic SOURCES tests/test_kv_dynamic.cpp)

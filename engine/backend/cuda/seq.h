@@ -39,7 +39,7 @@ struct Scratch {
     DevBuf r, xnorm, y, xq, xmeta;
     DevBuf qkv, conv, dn_q, dn_k, dn_v, dn_z, dn_beta, dn_alpha, dn_out;
     DevBuf qfull, q, gate, k, v, attn_out, part_o, part_ml;
-    DevBuf router, exp_ids, exp_w, exp_g, exp_u, exp_act, exp_down;
+    DevBuf router, exp_ids, exp_w, exp_g, exp_u, exp_act, exp_aq, exp_am, exp_down;
     DevBuf sh_g, sh_u, sh_act, sh_xq, sh_xmeta, sh_down;
     DevBuf logits;
     size_t total_bytes = 0;

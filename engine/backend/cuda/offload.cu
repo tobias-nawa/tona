@@ -100,6 +100,10 @@ void OffloadEngine::copy_route_d2h(const int* d_exp_ids, const float* d_exp_w, c
     cuda_check(cudaEventRecord(ev_route_, compute_st), "record ev_route");
 }
 
+void OffloadEngine::wait_promoted(uint32_t l, cudaStream_t compute_st) {
+    cuda_check(cudaStreamWaitEvent(compute_st, ev_fill_done_[l], 0), "wait promoted");
+}
+
 void OffloadEngine::plan_layer(uint32_t l, int nb, LayerWorkPlan& plan, cudaStream_t compute_st) {
     cuda_check(cudaEventSynchronize(ev_route_), "sync ev_route");
     const int nu = static_cast<int>(h_.n_expert_used);
@@ -141,6 +145,10 @@ void OffloadEngine::plan_layer(uint32_t l, int nb, LayerWorkPlan& plan, cudaStre
         }
     }
 
+    plan.n_hit_work = plan.n_gpu_work;
+    // Ensure any previous pass's async refill into layer l's VRAM arena finished before the hits read it. Enqueued
+    // before promote_misses records the event anew; wait_promoted waits for the promoted experts' copies
+    cuda_check(cudaStreamWaitEvent(compute_st, ev_fill_done_[l], 0), "wait ev_fill_done");
     const int n_miss = static_cast<int>(plan.cpu_exps.size());
     const int keep = choose_keep(cpu_keep_, share_, n_miss);
     if (keep >= 0 && n_miss > keep) promote_misses(l, nb, nu, keep, plan);
@@ -150,8 +158,6 @@ void OffloadEngine::plan_layer(uint32_t l, int nb, LayerWorkPlan& plan, cudaStre
     const int eff_fill_k = cache.has_empty() ? std::max(fill_k_, 8) : fill_k_;
     choose_lru_fills(cache, eff_fill_k, plan.cpu_exps, pinned_mask_, plan);
 
-    // Ensure any previous pass's async refill into layer l's VRAM arena finished before GPU reads it.
-    cuda_check(cudaStreamWaitEvent(compute_st, ev_fill_done_[l], 0), "wait ev_fill_done");
     // Single packed H2D copy for (tok_map, gpu_slots, gpu_xidx) cuts 2 driver calls per layer.
     cuda_check(cudaMemcpyAsync(d_work_.raw(), h_work_.as<int>(), 3 * work_cap_ * sizeof(int), cudaMemcpyHostToDevice,
                                compute_st),

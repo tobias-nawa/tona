@@ -78,6 +78,9 @@ Scratch alloc_scratch(const Qwen35Hparams& h, int attn_splits, size_t step_bytes
     sc.exp_u = alloc_counted(B * h.n_expert_used * h.expert_ff * sizeof(float), tot);
     sc.exp_act = alloc_counted(B * h.n_expert_used * h.expert_ff * sizeof(float), tot);
     sc.exp_down = alloc_counted(B * h.n_expert_used * d * sizeof(float), tot);
+    // Quantized expert activations apart from xq, which the gate and up kernels of a later work range still read
+    sc.exp_aq = alloc_counted(std::max<size_t>(32, B * h.n_expert_used * h.expert_ff), tot);
+    sc.exp_am = alloc_counted(std::max<size_t>(1, (B * h.n_expert_used * h.expert_ff) / 32) * meta_bytes, tot);
     sc.sh_g = alloc_counted(B * h.shexp_ff * sizeof(float), tot);
     sc.sh_u = alloc_counted(B * h.shexp_ff * sizeof(float), tot);
     sc.sh_act = alloc_counted(B * h.shexp_ff * sizeof(float), tot);
