@@ -263,7 +263,7 @@ void Q4MtpEngine::encode_qsa(int slot, int nb, bool kv_only, cudaStream_t st) {
                                static_cast<int>(h_.idx_block),
                                static_cast<int>(h_.idx_top_k)};
     if (hd == 256 && (nh / nkv) <= 32) {
-        kern::k_qsa_sparse_split_256<256, 16><<<dim3(kern::kAttnSplits, nkv, nb), (nh / nkv) * 32, 0, st>>>(da);
+        kern::k_qsa_sparse_split_256<256, 16><<<dim3(da.splits, nkv, nb), (nh / nkv) * 32, 0, st>>>(da);
         kern::AttnDecodeArgs ca{nullptr,
                                 nullptr,
                                 nullptr,
