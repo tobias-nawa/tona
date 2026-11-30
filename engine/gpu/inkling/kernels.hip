@@ -82,10 +82,9 @@ __global__ void k_short_conv(ShortConv a) {
     for (int i = 0; i < a.taps - 1; i++) a.hist[(int64_t)i * a.ch + c] = in[i + 1];
 }
 
-__global__ void k_controller_mix(const float* cur, const float* msg, const float* gain, const float* forget, float* out,
-                                 int d) {
+__global__ void k_controller_mix(ControllerMix a) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < d) out[i] = (cur[i] - tanhf(forget[i]) * cur[i]) + tanhf(gain[i]) * msg[i];
+    if (i < a.d) a.out[i] = (a.cur[i] - tanhf(a.forget[i]) * a.cur[i]) + tanhf(a.gain[i]) * a.msg[i];
 }
 
 __global__ void k_mul_sigmoid(float* x, const float* g, int n) {
