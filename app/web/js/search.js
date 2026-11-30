@@ -122,7 +122,7 @@ export class Search {
     const title = document.createElement("span");
     title.className = "hit-title";
     title.append(...marked(h.title || "Untitled", re));
-    if (h.loc) {
+    if (h.loc && !h.title.endsWith(h.loc)) {
       const loc = document.createElement("span");
       loc.className = "hit-loc";
       loc.textContent = h.loc;

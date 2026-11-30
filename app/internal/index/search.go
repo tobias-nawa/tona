@@ -2,6 +2,7 @@ package index
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"unicode"
@@ -51,6 +52,9 @@ type Hit struct {
 }
 
 const snippetRunes = 160
+
+// headingMark: the # of a Markdown heading is syntax, not text to read in a hit.
+var headingMark = regexp.MustCompile(`(?m)^#{1,6}[ \t]+`)
 
 // Search fuses the trigram list and the porter list by reciprocal rank and shows each source once, with its best chunk.
 func (ix *Index) Search(query string, opt Options) ([]Hit, error) {
@@ -251,7 +255,7 @@ func (ix *Index) ids(q string, args []any) ([]int64, error) {
 
 // snippet shows about snippetRunes runes of body around the first term it contains, on one line.
 func snippet(body string, terms []term) string {
-	r := []rune(body)
+	r := []rune(headingMark.ReplaceAllString(body, ""))
 	low := make([]rune, len(r))
 	for i, c := range r {
 		low[i] = unicode.ToLower(c)

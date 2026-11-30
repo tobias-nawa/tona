@@ -242,6 +242,7 @@ dialog select {
 }
 dialog .lbl { display: block; margin-bottom: 4px; color: var(--muted); font-size: 14px; }
 kbd { font-family: var(--mono); font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 5px; padding: 0 5px; margin-left: 4px; }
+@media (min-width: 701px) { dialog.search { margin: 10vh auto auto; } }
 dialog.search { padding: 16px 18px; max-height: min(78vh, 640px); }
 dialog.search[open] { display: flex; flex-direction: column; }
 dialog.search input { margin-bottom: 10px; padding: 10px 14px; font-size: 16px; }
