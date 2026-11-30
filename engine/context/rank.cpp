@@ -74,9 +74,12 @@ std::vector<RecallHit> recall_hits(const std::vector<const std::vector<std::stri
     std::vector<std::pair<std::string, double>> q;  // term, idf
     std::unordered_set<std::string> seen;
     for (auto& w : terms(query)) {
+        if (stop_word(w) || !seen.insert(w).second) continue;
+        // A term no section has still counts (df 0, the largest weight): a request that is mostly new words must not
+        // be covered by the few common words it shares with a section
         const auto it = df.find(w);
-        if (stop_word(w) || it == df.end() || !seen.insert(w).second) continue;
-        q.emplace_back(w, std::log(1 + ((double)docs.size() - it->second + 0.5) / (it->second + 0.5)));
+        const int d = it == df.end() ? 0 : it->second;
+        q.emplace_back(w, std::log(1 + ((double)docs.size() - d + 0.5) / (d + 0.5)));
     }
     double all = 0;
     for (const auto& t : q) all += t.second;

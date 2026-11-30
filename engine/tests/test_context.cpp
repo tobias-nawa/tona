@@ -1,4 +1,6 @@
 // Context module: sections, session store, evergreen list, ranking and the compaction rewrite
+#include <cmath>
+
 #include "context/compactor.h"
 #include "context/features.h"
 #include "context/summary.h"
@@ -293,9 +295,12 @@ void test_features() {
     EXPECT(sec.size() == 4);
     const HistoryIndex idx(h, sec);
     const auto f0 = idx.features(0), f1 = idx.features(1), f2 = idx.features(2), f3 = idx.features(3);
-    EXPECT(f0.importance > f3.importance);                 // a user rule beats a listing
-    EXPECT(f0.stale > 0.9 && f1.stale < 0.1);              // the read before the edit is overwritten, the edit is not
-    EXPECT(f0.refetch > 0.2 && f3.refetch > 0.5);          // file contents and listings can be fetched again
+    EXPECT(f0.importance > f3.importance);     // a user rule beats a listing
+    EXPECT(f0.stale > 0.9 && f1.stale < 0.1);  // the read before the edit is overwritten, the edit is not
+    // research/79 section 1: refetch is the share of the section's text that is output of reads and listings. Section
+    // 0: 13 of 65 characters (the user's 45 and the assistant's 7 count too), section 3: 9 of 23, section 2 (pytest):
+    // none
+    EXPECT(std::abs(f0.refetch - 13.0 / 65.0) < 1e-9 && std::abs(f3.refetch - 9.0 / 23.0) < 1e-9 && f2.refetch == 0);
     EXPECT(f2.open == 1 && f1.open == 0 && f0.open == 0);  // the failing test stays open
 }
 
