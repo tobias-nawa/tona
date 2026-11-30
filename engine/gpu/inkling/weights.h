@@ -55,6 +55,7 @@ struct Weights {
 
 private:
     DevMat mat(const TensorInfo* t);
+    DevMat mat_small(const TensorInfo* t);
     DevExperts experts(const TensorInfo* t);
     const float* f32(const TensorInfo* t);
     void* device(size_t bytes);

@@ -8,7 +8,7 @@ the baseline for the speed work. Written before the run; the result section stay
 - Decision it serves: where the version 1 stands against the 65 to 90 tok/s decode of research/76 section 5, to choose
   the next step (graph capture of the per-visit program or a megakernel, fused convolutions, a split over the context
   in the attention).
-- Scope: `scripts/ab.py` with both arms the same build (A/A; a copy of the tona-server of commit `f02c9029` under `work/build/speed1`, so that later builds do not change it), model IQ3_S file, no drafter, no expert profile, server
+- Scope: `scripts/ab.py` with both arms the same build (A/A; the tona-server of commit `c483dd03` (the newest feat/inkling-hip, the Inkling GPU code is that of `f02c9029`) under `work/build/base-c483`, so that later builds do not change it), model IQ3_S file, no drafter, no expert profile, server
   workload `--targets 512:200,4096:200` at `--ctx 8192`, 4 rounds fixed. Per round and arm a fresh server; the rates are
   read from the server's timings (prefill and decode tok/s per target). The A/A pair gives the spread of one build.
   Duration: per start about 40 s (load 2 s from a warm page cache, 4096 prompt tokens, 400 decoded), 8 starts and the
@@ -30,7 +30,7 @@ the baseline for the speed work. Written before the run; the result section stay
 - Command (queued as `exclusive` after the speed runs of W65 on the same night):
 
 ```sh
-scripts/ab.py --a speed1 --b speed1 --model work/models/inkling-2-mini/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf \
+scripts/ab.py --a base-c483 --b base-c483 --model work/models/inkling-2-mini/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf \
   --workload server --targets 512:200,4096:200 --ctx 8192 --no-expert-profile --fixed-rounds --max-rounds 4 \
   --why-size "baseline rates with their spread: two prompt sizes, 200 decoded tokens, 4 A/A rounds" \
   --expect decode:-5..+5% --expect-source "A/A of one build: both arms are the same program"

@@ -1,5 +1,7 @@
 #include <cstring>
+#include <vector>
 
+#include "backend/env.h"
 #include "gpu/forward_util.h"
 #include "gpu/inkling/weights.h"
 #include "model/quant.h"
@@ -23,6 +25,24 @@ DevMat Weights::mat(const TensorInfo* t) {
     void* p = device(t->bytes);
     HIPCHECK(hipMemcpy(p, t->data, t->bytes, hipMemcpyHostToDevice));
     return {p, t->type, (int64_t)t->dims[0], (int64_t)t->dims[1]};
+}
+
+// An F32 matrix of the file that is a widened BF16 matrix (the low 16 bits of every value are zero: the checkpoint
+// stores the controllers and routers as BF16) is kept as BF16 in VRAM: half the bytes per decode pass, the same values.
+// Any other matrix stays as it is.
+DevMat Weights::mat_small(const TensorInfo* t) {
+    static const bool bf16 = tona::env::integer("TONA_INKLING_BF16", 1) != 0;
+    if (!t || !bf16 || t->type != 0) return mat(t);
+    const size_t n = t->elements();
+    const uint32_t* src = static_cast<const uint32_t*>(t->data);
+    std::vector<uint16_t> v(n);
+    for (size_t i = 0; i < n; i++) {
+        if (src[i] & 0xffffu) return mat(t);
+        v[i] = (uint16_t)(src[i] >> 16);
+    }
+    void* p = device(n * 2);
+    HIPCHECK(hipMemcpy(p, v.data(), n * 2, hipMemcpyHostToDevice));
+    return {p, 30, (int64_t)t->dims[0], (int64_t)t->dims[1]};
 }
 
 DevExperts Weights::experts(const TensorInfo* t) {
@@ -52,11 +72,12 @@ void Weights::layer(const Inkling2LoopModel& m, uint32_t il) {
     L.k_conv = f32(S.k_conv), L.v_conv = f32(S.v_conv);
     L.post_conv = f32(S.post_conv), L.ffn_post_conv = f32(S.ffn_post_conv);
     L.attn_res_query = f32(S.attn_res_query), L.ffn_res_query = f32(S.ffn_res_query), L.ffn_norm = f32(S.ffn_norm);
-    L.router = mat(S.moe.router), L.router_bias = f32(S.moe.router_bias);
+    L.router = mat_small(S.moe.router), L.router_bias = f32(S.moe.router_bias);
     L.gate_up = experts(S.moe.gate_exps), L.down = experts(S.moe.down_exps);
     if (!S.loop.msg_query) return;
     L.msg_query = f32(S.loop.msg_query);
-    for (int c = 0; c < 4; c++) L.ctrl[c] = {mat(S.loop.down[c]), mat(S.loop.gain[c]), mat(S.loop.forget[c])};
+    for (int c = 0; c < 4; c++)
+        L.ctrl[c] = {mat_small(S.loop.down[c]), mat_small(S.loop.gain[c]), mat_small(S.loop.forget[c])};
 }
 
 Weights::Weights(const Inkling2LoopModel& m) : layers(m.layers().size()) {
