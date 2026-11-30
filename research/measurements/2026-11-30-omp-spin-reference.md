@@ -64,7 +64,27 @@ Outcome 3: **no gain, closed.** The bounded spin gives +0.24 to +0.41 % **decode
 passive policy loses 0 % at 20 and 42 % at 32 (A: 70.4 and 41.1 tok/s). The passive policy stays. The follow-up with a smaller spin count
 is not started: it needs a gain without load to pay for it, and none is there.
 
-Why the VM floor does not show up here is not established by this run. What the numbers allow: a floor of 0.16 ms per call and a gain below
-0.4 % of a 45 ms pass (0.2 ms) mean that at most one or two such calls per pass lie on the critical path of the reference, much fewer than the 40
-of the upper bound; the planner groups the CPU misses of a layer and the GPU overlaps them. Counting the calls per pass (`experts_ffn_fix`
-entries) would confirm it; not done.
+## Why the gain is so small: the CPU experts overlap the GPU (measured)
+
+`TONA_DECODE_DIAG=1` (existing counters of the server log: CPU experts per pass, CPU time, wait time of the host thread) with the same A (passive) and B (`GOMP_SPINCOUNT=100000`)
+arms, `short` and `mid`, 2 fixed rounds (3.4 min, engine of `17ce76bf`, quiet check inside the job: warnings only, 1.9 GiB VRAM held by others). There is no counter of
+calls; `cpu_experts` counts experts, and one call is made per layer with CPU misses, so the calls per pass are at most the number of layers with CPU experts and
+fewer than the experts. Per pass (mean of the two rounds; the two A rounds and the two B rounds agree within 0.1 ms):
+
+| Request | CPU experts per pass | CPU time per pass, passive | CPU time per pass, spin | host wait per pass, passive | host wait per pass, spin | pass time, passive | pass time, spin |
+|---|---|---|---|---|---|---|---|
+| 2K text, 400 tokens | 144 | 9.4 ms | 6.5 ms | 28.6 ms | 31.2 ms | 47.2 ms | 46.3 ms |
+| 2K write, 400 tokens | 330 | 20.3 ms | 15.2 ms | 34.4 ms | 40.0 ms | 60.6 ms | 60.6 ms |
+| 30K text, 200 tokens | 113 | 7.5 ms | 5.1 ms | 29.0 ms | 31.2 ms | 45.2 ms | 44.5 ms |
+
+The spin does shorten the CPU work of a pass by 2.4 to 5.2 ms (a third), as the VM floor says. The pass time falls by 0 to 0.9 ms only, because the host wait grows by
+2.2 to 5.6 ms, as much as the CPU time falls: the CPU experts run beside the GPU work, which is the limit (the planner puts the misses on the CPU only
+where they hide behind the GPU). A faster CPU call moves time from "cpu" to "wait", not out of the pass. This is why the bounded spin gives +0.2 to +0.4 % and not the
+2 to 13 % that the floor times the calls suggested.
+
+## Open questions
+
+- The passive policy itself loses 40 % decode at 32 busy foreign processes (A: 41.1 tok/s against about 70 without load; 20 busy processes: 70.4, no loss; 8: 73.9). This is the case of
+  running Tona beside other work that fills the machine. The 2026-11-01 fix (passive plus a planner that follows a slow CPU) was measured on the 9600X (12 hardware threads) up to 12 busy loops;
+  on this CPU (32 hardware threads) the range above 20 busy processes is not measured further (24, 28, 32 busy; with `IE_PLAN=gpu`-like behaviour of the planner as a comparison).
+- `cpu_experts` of the request logs is the only counter; a count of calls per pass (`experts_ffn_fix` entries) was not taken.
