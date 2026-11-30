@@ -16,7 +16,7 @@
 
 ## Results (2026-11-30)
 
-Commit `9c25abe4`. `scripts/gpu-status.sh --own --keep-going` (dry run): golden identical for prefill dflash, gpu, cpu
+Commits `9c25abe4` (first version) and `a226b9d5` (the read moved into `vram_reserve_bytes`, final head); both checks gave the same result on both. `scripts/gpu-status.sh --own --keep-going` (dry run): golden identical for prefill dflash, gpu, cpu
 plan, server and prefill, status text `C8: golden identical (...)`, still needed by its own message: pressure series.
 R4: `scripts/ab.py --workload server --targets 30000,130000 --env TONA_DETERMINISTIC=1`, same build in both arms, two
 rounds: SHA 30000 `ee58880d3f5b558f` and 130000 `7d2996546076d1b0`, both stable, A = B, equal to `bench/sha.toml`.
@@ -24,3 +24,5 @@ rounds: SHA 30000 `ee58880d3f5b558f` and 130000 `7d2996546076d1b0`, both stable,
 
 Test conditions: RX 9060 XT gfx1200 15.9 GiB, 1.75 GiB VRAM held by others, Ryzen 9 9950X, 60.5 GiB RAM, hip
 7.16.26385, no `TONA_*` set in the shell; quiet check at the end: warning (VRAM held by others, the system swapping).
+
+Final head `a226b9d5`: `gpu-status.sh` dry run `C8: golden identical (prefill dflash;gpu;cpu plan;server;prefill)`; R4 SHAs again `ee58880d3f5b558f` and `7d2996546076d1b0`, A = B = `bench/sha.toml`. `just lint` and `just test` green.
