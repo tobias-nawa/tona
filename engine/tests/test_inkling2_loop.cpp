@@ -227,6 +227,7 @@ void test_oracle(const tona::test::TempDir& dir) {
     const auto oracle = tona::ref::make_oracle(*base);
     EXPECT(oracle->pos() == 0 && oracle->max_ctx() == 4096);
     std::vector<std::vector<float>> first;
+    first.reserve(12);
     tona::ref::Trace trace;
     trace.want_named = true;
     for (int32_t t = 0; t < 12; t++) first.push_back(oracle->step(t % 7, t == 11 ? &trace : nullptr));
@@ -238,7 +239,7 @@ void test_oracle(const tona::test::TempDir& dir) {
         varies |= row[0] != row[1];
     }
     EXPECT(finite && padded && varies);
-    oracle->reset();
+    (*oracle).reset();
     EXPECT(oracle->pos() == 0);
     for (int32_t t = 0; t < 12; t++) EXPECT(oracle->step(t % 7) == first[t]);
 }

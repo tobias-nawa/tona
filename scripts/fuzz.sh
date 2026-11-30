@@ -35,7 +35,7 @@ fuzz() {
 }
 
 [ -z "${CXX:-}" ] || fuzz api engine/server/{api,api_anthropic,api_openai,chat,chat_format,chat_qwen3_render,chat_qwen3_parser,chat_nemotron_render,chat_inkling_render,chat_inkling_parser,api_image}.cpp engine/vision/{image_decode,sha256}.cpp
-[ -z "${CXX:-}" ] || fuzz gguf engine/model/{gguf,quant,quant_tile}.cpp
+[ -z "${CXX:-}" ] || fuzz gguf engine/model/{gguf,quant,quant_iq1,quant_tile}.cpp
 [ -z "${CXX:-}" ] || fuzz minisig engine/update/{crypto,minisig,manifest,url}.cpp -lcrypto
 [ -z "${CXX:-}" ] || fuzz image engine/vision/{image_decode,sha256}.cpp
 # fuzz_parse: Go fuzz functions of app/parse (own module, needs the pinned Go and, for PDF, the pinned native PDFium)
