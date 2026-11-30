@@ -79,6 +79,7 @@ package or repository declares (PyPI metadata, GitHub licence field), read on 20
 | PDFium, native build of bblanchon/pdfium-binaries (release `chromium/8152`) | `toolchain/pdfium.toml`, `scripts/pdfium.sh`: `libpdfium.so` next to `tona-parse` (`app/parse/`), linked through cgo and run only inside its sandbox. The build scripts of the project are MIT, the archive ships the licence of every bundled library in `licenses/` | BSD-3-Clause (PDFium); bundled: Apache-2.0 (abseil, highway, llvm-libc), BSD-style (FreeType project licence, libjpeg-turbo IJG/BSD/zlib, libpng, OpenJPEG BSD-2-Clause, zlib, AGG), MIT (fast_float, simdutf, HarfBuzz, Little CMS), Unicode-3.0 (ICU), Boost (dragonbox); no copyleft |
 | Homebrew `libomp` (LLVM OpenMP runtime) | `scripts/release-build-macos.sh`, shipped as `libomp.dylib` in the macOS release | Apache-2.0 with LLVM exception (`licenses/llvm-LICENSE.TXT`) |
 | Homebrew `openssl@3` | same, linked statically into the macOS `tona` | Apache-2.0 (`licenses/openssl-LICENSE.txt`) |
+| OpenSSL 4.1.0 (release tarball, SHA-256 pinned) | `scripts/ci-openssl4.sh`, CI job `engine-openssl4`: built in the job to test the updater against the 4.x series, not shipped | Apache-2.0 (`licenses/openssl-LICENSE.txt`) |
 | actions/checkout, actions/setup-python, actions/cache, actions/attest, actions/upload-artifact, actions/download-artifact | `.github/workflows/` | MIT |
 | github/codeql-action | `.github/workflows/codeql.yml`, `scorecard.yml` | MIT |
 | ossf/scorecard-action | `.github/workflows/scorecard.yml` | Apache-2.0 |
