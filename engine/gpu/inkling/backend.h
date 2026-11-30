@@ -1,8 +1,9 @@
 // backend::Backend for Inkling-2-Mini over gpu::inkling::Forward: what the generator and the server need to serve a
-// chat. One sequence, no drafter, no rollback: a pass of nb tokens commits all nb, and the state cannot be saved,
-// stashed or rewound (has_state() is false), so a request whose prompt does not continue the running conversation
-// starts from position 0. The prompt goes through the same token loop as decode (prefill_chunk() == 0) until the
-// batched prefill exists.
+// chat. One sequence, no drafter. A pass of several tokens (a draft from the history) saves the convolution states and
+// is taken back by commit(m) with m < nb (the tokens before m are computed again); the state cannot be stashed or
+// restored (has_state() is false), so a request whose prompt does not continue the running conversation starts from
+// position 0. The prompt goes through Forward::prefill in chunks, the last token and decode through
+// forward().
 #pragma once
 
 #include <memory>
@@ -24,7 +25,7 @@ public:
     const float* forward_multi(const int* slots, const int* n, int k, const int32_t* tok) override;
     void commit(int m) override;
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override;
-    int prefill_chunk() const override { return 0; }
+    int prefill_chunk() const override { return Forward::kChunk; }
     void reset() override;
     void recover() override { reset(); }
     int64_t pos() const override { return (int64_t)tokens_.size(); }

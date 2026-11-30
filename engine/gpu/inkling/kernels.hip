@@ -23,7 +23,7 @@ __global__ void k_rms_rows(RmsRows a) {
 
 __global__ void k_clip_rows(ClipRows a) {
     float* x = a.x + (int64_t)blockIdx.x * a.n;
-    const float* scale = a.scale ? a.scale + (int64_t)blockIdx.x * a.n : nullptr;
+    const float* scale = a.scale ? a.scale + (int64_t)(blockIdx.x % a.period) * a.n : nullptr;
     float ss = 0;
     for (int i = threadIdx.x; i < a.n; i += blockDim.x) {
         if (scale) x[i] *= scale[i];
@@ -33,11 +33,14 @@ __global__ void k_clip_rows(ClipRows a) {
     for (int i = threadIdx.x; i < a.n; i += blockDim.x) x[i] *= f;
 }
 
+// Block (q, t): query q of token t
 __global__ void k_depth_mix(DepthMix a) {
     __shared__ float inv[kMaxStates], prob[kMaxStates];
-    const int d = a.d, ns = a.nb + 1;
+    const int d = a.d, ns = a.nb + 1, t = blockIdx.y;
     const float* q = a.queries + (int64_t)blockIdx.x * d;
-    auto state = [&](int s) { return s < a.nb ? a.blocks + (int64_t)(a.nb - 1 - s) * d : a.cur; };
+    const float* blocks = a.blocks + t * a.block_stride;
+    const float* cur = a.cur + (int64_t)t * d;
+    auto state = [&](int s) { return s < a.nb ? blocks + (int64_t)(a.nb - 1 - s) * d : cur; };
     for (int s = 0; s < ns; s++) {
         const float* x = state(s);
         float ss = 0, dot = 0;
@@ -59,7 +62,7 @@ __global__ void k_depth_mix(DepthMix a) {
         for (int s = 0; s < ns; s++) prob[s] /= sum;
     }
     __syncthreads();
-    float* out = a.out + (int64_t)blockIdx.x * d;
+    float* out = a.out + ((int64_t)t * a.nq + blockIdx.x) * d;
     for (int i = threadIdx.x; i < d; i += blockDim.x) {
         float acc = 0;
         for (int s = 0; s < ns; s++) acc += prob[s] * (state(s)[i] * inv[s]);
@@ -67,24 +70,41 @@ __global__ void k_depth_mix(DepthMix a) {
     }
 }
 
+// One thread per channel walks the tokens in order and keeps the last taps-1 inputs in registers
 __global__ void k_short_conv(ShortConv a) {
     const int c = blockIdx.x * blockDim.x + threadIdx.x;
     if (c >= a.ch) return;
     float in[kMaxTaps];
     for (int i = 0; i < a.taps - 1; i++) in[i] = a.hist[(int64_t)i * a.ch + c];
-    in[a.taps - 1] = a.x[c];
-    float acc = 0;
-    for (int i = 0; i < a.taps; i++) acc += in[i] * a.w[(int64_t)c * a.taps + i];
-    if (a.dyn)
-        for (int lag = 0; lag < a.taps; lag++) acc += in[a.taps - 1 - lag] * a.dyn[(c / a.per_head) * a.taps + lag];
+    const int heads = a.dyn ? a.ch / a.per_head : 0;
     const float f = 1.0f / sqrtf((float)((a.dyn ? 2 : 1) * a.taps + 1));
-    a.out[c] = (a.x[c] + acc) * f;
-    for (int i = 0; i < a.taps - 1; i++) a.hist[(int64_t)i * a.ch + c] = in[i + 1];
+    for (int t = 0; t < a.tokens; t++) {
+        const float x = a.x[(int64_t)t * a.ch + c];
+        in[a.taps - 1] = x;
+        float acc = 0;
+        for (int i = 0; i < a.taps; i++) acc += in[i] * a.w[(int64_t)c * a.taps + i];
+        if (a.dyn) {
+            const float* dyn = a.dyn + ((int64_t)t * heads + c / a.per_head) * a.taps;
+            for (int lag = 0; lag < a.taps; lag++) acc += in[a.taps - 1 - lag] * dyn[lag];
+        }
+        a.out[(int64_t)t * a.ch + c] = (x + acc) * f;
+        for (int i = 0; i < a.taps - 1; i++) in[i] = in[i + 1];
+    }
+    for (int i = 0; i < a.taps - 1; i++) a.hist[(int64_t)i * a.ch + c] = in[i];
 }
 
 __global__ void k_controller_mix(ControllerMix a) {
-    const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < a.d) a.out[i] = (a.cur[i] - tanhf(a.forget[i]) * a.cur[i]) + tanhf(a.gain[i]) * a.msg[i];
+    const int64_t i = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= (int64_t)a.tokens * a.d) return;
+    const int64_t t = i / a.d, k = i % a.d;
+    a.out[i] = (a.cur[i] - tanhf(a.forget[i]) * a.cur[i]) + tanhf(a.gain[i]) * a.msg[t * a.msg_stride + k];
+}
+
+__global__ void k_concat_rows(const float* a, const float* b, int64_t b_stride, float* out, int d, int tokens) {
+    const int64_t i = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= (int64_t)tokens * 2 * d) return;
+    const int64_t t = i / (2 * d), k = i % (2 * d);
+    out[i] = k < d ? a[t * d + k] : b[t * b_stride + k - d];
 }
 
 __global__ void k_mul_sigmoid(float* x, const float* g, int n) {
@@ -92,22 +112,22 @@ __global__ void k_mul_sigmoid(float* x, const float* g, int n) {
     if (i < n) x[i] *= sigmoid_f(g[i]);
 }
 
-__global__ void k_scale(float* x, float f, int n) {
-    const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < n) x[i] *= f;
-}
-
-__global__ void k_situ(const float* gu, float* act, int ff, float beta, float lb) {
-    const int j = blockIdx.x * blockDim.x + threadIdx.x;
-    if (j >= ff) return;
-    const float g = gu[j], u = gu[ff + j];
-    const float a = beta * tanhf(g / beta) * sigmoid_f(g);
-    act[j] = a * (lb > 0.0f ? lb * tanhf(u / lb) : u);
+__global__ void k_tau_scale(float* x, int per_token, int tokens, int64_t pos0, float alpha, float floor_pos) {
+    const int64_t i = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= (int64_t)per_token * tokens) return;
+    const int64_t pos = pos0 + i / per_token;
+    x[i] *= 1.0f + alpha * logf(fmaxf(1.0f, (float)(pos + 1) / floor_pos));
 }
 
 __global__ void k_to_f16(const float* x, _Float16* out, int n) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < n) out[i] = (_Float16)x[i];
+}
+
+__global__ void k_kv_write(float* cache, const float* rows, int n, int64_t pos0, int64_t ring) {
+    const int64_t pos = pos0 + blockIdx.x;
+    const int64_t cell = ring ? pos % ring : pos;
+    for (int i = threadIdx.x; i < n; i += blockDim.x) cache[cell * n + i] = rows[(int64_t)blockIdx.x * n + i];
 }
 
 __global__ void k_softcap(float* x, int n_real, int n, float cap) {
@@ -116,50 +136,7 @@ __global__ void k_softcap(float* x, int n_real, int n, float cap) {
     x[i] = i >= n_real ? -INFINITY : cap * tanhf(x[i] / cap);
 }
 
-// Larger of two (key, index) candidates; ties go to the lower index
-__device__ inline bool better(float v, int i, float ov, int oi) { return v > ov || (v == ov && i < oi); }
-
-__global__ void k_route(Route a) {
-    __shared__ float key[256], score[256], red_v[8];
-    __shared__ int red_i[8], sel[32];
-    const int t = threadIdx.x, nw = blockDim.x / kWave;
-    float s = 0, k = -INFINITY;
-    if (t < a.n_expert) k = (s = sigmoid_f(a.logits[t])) + (a.bias ? a.bias[t] : 0.0f);
-    key[t] = k;
-    score[t] = s;
-    __syncthreads();
-    for (int r = 0; r < a.n_used; r++) {
-        float v = key[t];
-        int vi = t;
-        for (int off = kWave / 2; off > 0; off /= 2) {
-            const float pv = __shfl_xor(v, off, kWave);
-            const int pi = __shfl_xor(vi, off, kWave);
-            if (better(pv, pi, v, vi)) v = pv, vi = pi;
-        }
-        if (t % kWave == 0) red_v[t / kWave] = v, red_i[t / kWave] = vi;
-        __syncthreads();
-        if (t == 0) {
-            float bv = red_v[0];
-            int bi = red_i[0];
-            for (int w = 1; w < nw; w++)
-                if (better(red_v[w], red_i[w], bv, bi)) bv = red_v[w], bi = red_i[w];
-            sel[r] = bi;
-        }
-        __syncthreads();
-        if (t == sel[r]) key[t] = -INFINITY;
-        __syncthreads();
-    }
-    if (t == 0) {
-        float sum = 0;
-        for (int r = 0; r < a.n_used; r++) sum += score[sel[r]];
-        for (int r = 0; r < a.n_used; r++) {
-            a.idx[r] = sel[r];
-            a.w[r] = score[sel[r]] / (sum + a.eps) * a.scale;
-        }
-    }
-}
-
-int blocks(int n) { return (n + kThreads - 1) / kThreads; }
+int blocks(int64_t n) { return (int)((n + kThreads - 1) / kThreads); }
 
 }  // namespace
 
@@ -170,29 +147,30 @@ void clip_rows(const ClipRows& a, hipStream_t s) {
     hipLaunchKernelGGL(k_clip_rows, dim3(a.rows), dim3(kThreads), 0, s, a);
 }
 void depth_mix(const DepthMix& a, hipStream_t s) {
-    hipLaunchKernelGGL(k_depth_mix, dim3(a.nq), dim3(kThreads), 0, s, a);
+    hipLaunchKernelGGL(k_depth_mix, dim3(a.nq, a.tokens), dim3(kThreads), 0, s, a);
 }
 void short_conv(const ShortConv& a, hipStream_t s) {
     hipLaunchKernelGGL(k_short_conv, dim3(blocks(a.ch)), dim3(kThreads), 0, s, a);
 }
 void controller_mix(const ControllerMix& a, hipStream_t s) {
-    hipLaunchKernelGGL(k_controller_mix, dim3(blocks(a.d)), dim3(kThreads), 0, s, a);
+    hipLaunchKernelGGL(k_controller_mix, dim3(blocks((int64_t)a.tokens * a.d)), dim3(kThreads), 0, s, a);
+}
+void concat_rows(const ConcatRows& a, hipStream_t s) {
+    hipLaunchKernelGGL(k_concat_rows, dim3(blocks((int64_t)a.tokens * 2 * a.d)), dim3(kThreads), 0, s, a.a, a.b,
+                       a.b_stride, a.out, a.d, a.tokens);
 }
 void mul_sigmoid(float* x, const float* g, int n, hipStream_t s) {
     hipLaunchKernelGGL(k_mul_sigmoid, dim3(blocks(n)), dim3(kThreads), 0, s, x, g, n);
 }
-void scale(float* x, float f, int n, hipStream_t s) {
-    hipLaunchKernelGGL(k_scale, dim3(blocks(n)), dim3(kThreads), 0, s, x, f, n);
-}
-void situ(const float* gu, float* act, int ff, float beta, float lb, hipStream_t s) {
-    hipLaunchKernelGGL(k_situ, dim3(blocks(ff)), dim3(kThreads), 0, s, gu, act, ff, beta, lb);
+void tau_scale(const TauScale& a, hipStream_t s) {
+    hipLaunchKernelGGL(k_tau_scale, dim3(blocks((int64_t)a.per_token * a.tokens)), dim3(kThreads), 0, s, a.x,
+                       a.per_token, a.tokens, a.pos0, a.alpha, a.floor_pos);
 }
 void to_f16(const float* x, _Float16* out, int n, hipStream_t s) {
     hipLaunchKernelGGL(k_to_f16, dim3(blocks(n)), dim3(kThreads), 0, s, x, out, n);
 }
-void route(const Route& a, hipStream_t s) {
-    const int threads = (a.n_expert + kWave - 1) / kWave * kWave;
-    hipLaunchKernelGGL(k_route, dim3(1), dim3(threads), 0, s, a);
+void kv_write(const KvWrite& a, hipStream_t s) {
+    hipLaunchKernelGGL(k_kv_write, dim3(a.tokens), dim3(kThreads), 0, s, a.cache, a.rows, a.n, a.pos0, a.ring);
 }
 void softcap(float* x, int n_real, int n, float cap, hipStream_t s) {
     hipLaunchKernelGGL(k_softcap, dim3(blocks(n)), dim3(kThreads), 0, s, x, n_real, n, cap);

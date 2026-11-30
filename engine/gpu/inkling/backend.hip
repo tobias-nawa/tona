@@ -49,17 +49,22 @@ void Backend::use_slot(int s) {
     if (s != 0) unsupported("a second sequence");
 }
 
+// One token: decode. Several (a draft from the history to verify): one pass with the logits of every token; the state
+// before it is saved, so commit(m) can take back the rejected tokens
 const float* Backend::forward(const int32_t* tokens, int nb) {
     if (nb < 1 || nb > backend::BMAX) throw std::runtime_error("Inkling backend: pass width out of range");
     if (pending_ != 0) throw std::logic_error("Inkling backend: forward before the commit of the last pass");
     if ((int64_t)tokens_.size() + nb > max_ctx_) throw std::runtime_error("Inkling backend: context full");
-    const size_t V = m_.hp().vocab_real;
+    const size_t V = m_.hp().vocab_real, row = m_.hp().vocab;
     last_tokens_.assign(tokens, tokens + nb);
-    for (int i = 0; i < nb; i++) {
-        const std::vector<float>& lg = fwd_->step(tokens[i]);
-        std::memcpy(&logits_[(size_t)i * V], lg.data(), V * sizeof(float));
-        pending_++;
+    if (nb == 1) {
+        std::memcpy(logits_.data(), fwd_->step(tokens[0]).data(), V * sizeof(float));
+    } else {
+        fwd_->save();
+        const std::vector<float>& lg = fwd_->verify(tokens, nb);
+        for (int i = 0; i < nb; i++) std::memcpy(&logits_[(size_t)i * V], &lg[(size_t)i * row], V * sizeof(float));
     }
+    pending_ = nb;
     return logits_.data();
 }
 
@@ -68,21 +73,24 @@ const float* Backend::forward_multi(const int* slots, const int* n, int k, const
     return forward(tok, n[0]);
 }
 
-// The model has no rollback: a pass is committed whole (no drafter proposes tokens that could be rejected)
+// The first m tokens of the pass stay: a shorter commit takes the state back to before the pass and computes them again
 void Backend::commit(int m) {
-    if (m != pending_) throw std::logic_error("Inkling backend: commit(m) must take the whole pass (no rollback)");
-    tokens_.insert(tokens_.end(), last_tokens_.begin(), last_tokens_.end());
+    if (m < 1 || m > pending_) throw std::logic_error("Inkling backend: commit(m) outside the last pass");
+    if (m < pending_) {
+        fwd_->restore();
+        fwd_->prefill(last_tokens_.data(), m);
+    }
+    tokens_.insert(tokens_.end(), last_tokens_.begin(), last_tokens_.begin() + m);
     last_tokens_.clear();
     pending_ = 0;
 }
 
 void Backend::prefill(const int32_t* tokens, int n, std::vector<float>* nll) {
     if (nll) unsupported("prefill with log-likelihoods");
-    for (int i = 0; i < n; i += backend::BMAX) {
-        const int nb = std::min(backend::BMAX, n - i);
-        forward(tokens + i, nb);
-        commit(nb);
-    }
+    if (pending_ != 0) throw std::logic_error("Inkling backend: prefill before the commit of the last pass");
+    if ((int64_t)tokens_.size() + n > max_ctx_) throw std::runtime_error("Inkling backend: context full");
+    fwd_->prefill(tokens, n);
+    tokens_.insert(tokens_.end(), tokens, tokens + n);
 }
 
 void Backend::reset() {

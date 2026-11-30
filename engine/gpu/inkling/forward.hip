@@ -12,7 +12,7 @@ namespace tona::gpu::inkling {
 namespace {
 
 constexpr int kRingLimit = 12;  // block states the depth attention can hold (the loop pushes 4 at most)
-constexpr int kMaxIn = 4608;    // the longest input of a matvec (the controllers)
+constexpr int kMaxIn = 3072;    // the longest input of a GEMM (the attention output)
 constexpr uint32_t kGemmTypes[] = {16, 17, 19};  // IQ2_XXS, IQ2_XS, IQ1_S: no standalone matvec, the GEMM at width 1
 
 bool gemm_type(uint32_t type) {
@@ -30,35 +30,51 @@ float* Forward::alloc(size_t floats) {
     return static_cast<float*>(p);
 }
 
-Forward::Forward(const Inkling2LoopModel& m, int64_t max_ctx) : m_(m), h_(m.hp()), w_(m), max_ctx_(max_ctx) {
-    const size_t d = h_.d, kv = (size_t)h_.n_head_kv * h_.head_dim, qd = (size_t)h_.n_head * h_.head_dim;
-    const size_t hist = h_.conv - 1;
-    cur_ = alloc(d), prelude_ = alloc(d), bank_out_ = alloc(d), x_ = alloc(d), y_ = alloc(d), tmp_ = alloc(d);
-    blocks_ = alloc(kRingLimit * d), bank_ = alloc(kRingLimit * d), msgs_ = alloc(4 * d), mixed_ = alloc(3 * d);
-    for (auto& p : in_) p = alloc(d);
-    q_ = alloc(qd), r_ = alloc((size_t)h_.n_head * h_.rel), sink_ = alloc(h_.n_head), k_ = alloc(kv), v_ = alloc(kv);
-    kd_ = alloc(32), vd_ = alloc(32), kc_ = alloc(kv), vc_ = alloc(kv), o_ = alloc(qd), g_ = alloc(qd);
-    oproj_ = alloc(d), attn_ = alloc(d), ffn_inp_ = alloc(d), f_ = alloc(d), acc_ = alloc(d);
-    ctl_in_ = alloc(2 * d), ctl_gate_ = alloc(h_.gate_rank), ctl_gain_ = alloc(d), ctl_forget_ = alloc(d);
-    router_ = alloc(h_.n_expert), gu_ = alloc(2 * h_.expert_ff), act_ = alloc(h_.expert_ff), eout_ = alloc(d);
-    scratch_ = alloc((size_t)h_.n_head * (max_ctx + 1)), logits_w_ = alloc(h_.vocab), w_dev_ = alloc(h_.n_used);
-    idx_dev_ = reinterpret_cast<int32_t*>(alloc(h_.n_used));
-    xh_ = reinterpret_cast<_Float16*>(alloc(kMaxIn / 2));
-    slots_.resize(h_.n_visits());
-    for (Slot& s : slots_) {
-        s.hist_k = alloc(hist * kv), s.hist_v = alloc(hist * kv), s.hist_o = alloc(hist * d),
-        s.hist_f = alloc(hist * d);
-        s.K = s.V = nullptr;
-    }
-    // Slot numbering of the oracle: the layers' own slots first, then the core passes after the first
+void Forward::alloc_buffers() {
+    const size_t T = kChunk, d = h_.d, kv = (size_t)h_.n_head_kv * h_.head_dim, qd = (size_t)h_.n_head * h_.head_dim;
+    const size_t pairs = T * h_.n_used, ff = h_.expert_ff;
+    cur_ = alloc(T * d), prelude_ = alloc(T * d), bank_out_ = alloc(T * d), y_ = alloc(T * d), tmp_ = alloc(T * d);
+    blocks_ = alloc(T * kRingLimit * d), bank_ = alloc(T * kRingLimit * d), msgs_ = alloc(T * 4 * d);
+    mixed_ = alloc(T * 3 * d);
+    for (auto& p : in_) p = alloc(T * d);
+    q_ = alloc(T * qd), r_ = alloc(T * h_.n_head * h_.rel), sink_ = alloc(T * h_.n_head), k_ = alloc(T * kv);
+    v_ = alloc(T * kv), kd_ = alloc(T * 32), vd_ = alloc(T * 32), kc_ = alloc(T * kv), vc_ = alloc(T * kv);
+    o_ = alloc(T * qd), g_ = alloc(T * qd), oproj_ = alloc(T * d), attn_ = alloc(T * d), ffn_inp_ = alloc(T * d);
+    f_ = alloc(T * d), acc_ = alloc(T * d);
+    ctl_in_ = alloc(T * 2 * d), ctl_gate_ = alloc(T * h_.gate_rank), ctl_gain_ = alloc(T * d);
+    ctl_forget_ = alloc(T * d), ctl_out_ = alloc(T * d);
+    router_ = alloc(T * h_.n_expert), gu_ = alloc(pairs * 2 * ff), act_ = alloc(pairs * ff), eout_ = alloc(pairs * d);
+    logits_w_ = alloc(kVerify * h_.vocab), w_dev_ = alloc(pairs), wt_dev_ = alloc(pairs);
+    idx_dev_ = reinterpret_cast<int32_t*>(alloc(pairs)), tok_dev_ = reinterpret_cast<int32_t*>(alloc(pairs));
+    pair_dev_ = reinterpret_cast<int32_t*>(alloc(pairs));
+    xh_ = reinterpret_cast<_Float16*>(alloc(T * kMaxIn / 2 + 1));
+    xg_ = reinterpret_cast<_Float16*>(alloc(pairs * d / 2 + 1));
+    logits_.resize(kVerify * h_.vocab);
+    embed_.resize(T * d);
+}
+
+// Slot numbering of the oracle: the layers' own slots first, then the core passes after the first. The convolution
+// states of all slots are one block (and a second one for the save point)
+void Forward::alloc_slots(int64_t max_ctx) {
+    const size_t d = h_.d, kv = (size_t)h_.n_head_kv * h_.head_dim, hist = h_.conv - 1;
+    const size_t per_slot = hist * (2 * kv + 2 * d);
     const uint32_t n_core = h_.loop_end - h_.loop_start;
+    slots_.resize(h_.n_visits());
+    hist_floats_ = per_slot * slots_.size();
+    hist_ = alloc(hist_floats_), hist_snap_ = alloc(hist_floats_);
     for (uint32_t slot = 0; slot < slots_.size(); slot++) {
+        Slot& s = slots_[slot];
+        float* base = hist_ + slot * per_slot;
+        s.hist_k = base, s.hist_v = base + hist * kv, s.hist_o = base + 2 * hist * kv, s.hist_f = s.hist_o + hist * d;
         const uint32_t il = slot < h_.n_layer ? slot : h_.loop_start + (slot - h_.n_layer) % n_core;
-        const size_t cells = h_.is_local(il) ? h_.window : (size_t)max_ctx;
-        slots_[slot].K = alloc(cells * kv), slots_[slot].V = alloc(cells * kv);
+        const size_t cells = h_.is_local(il) ? h_.window + kChunk : (size_t)max_ctx;
+        s.K = alloc(cells * kv), s.V = alloc(cells * kv);
     }
-    logits_.resize(h_.vocab);
-    embed_.resize(d);
+}
+
+Forward::Forward(const Inkling2LoopModel& m, int64_t max_ctx) : m_(m), h_(m.hp()), w_(m), max_ctx_(max_ctx) {
+    alloc_buffers();
+    alloc_slots(max_ctx);
 }
 
 Forward::~Forward() {
@@ -73,27 +89,34 @@ size_t Forward::weight_bytes(const Inkling2LoopModel& m) {
 
 int64_t Forward::fixed_bytes(const Inkling2LoopModel& m) {
     const Inkling2Hparams& h = m.hp();
-    const int64_t kv = (int64_t)h.n_head_kv * h.head_dim;
+    const int64_t kv = (int64_t)h.n_head_kv * h.head_dim, d = h.d, T = kChunk;
     const int64_t local = h.n_visits() - h.n_global_visits();
-    return local * h.window * kv * 8 + (int64_t)h.n_visits() * (h.conv - 1) * (2 * kv + 2 * h.d) * 4 + (64LL << 20);
+    const int64_t chunk = T * 4 * (60 * d + h.n_used * (2 * d + 3 * h.expert_ff) + 3 * kMaxIn / 2);  // work buffers
+    return local * (h.window + kChunk) * kv * 8 + (int64_t)h.n_visits() * (h.conv - 1) * (2 * kv + 2 * d) * 8 + chunk +
+           (int64_t)h.vocab * 4;
 }
 
 int64_t Forward::bytes_per_position(const Inkling2LoopModel& m) {
     const Inkling2Hparams& h = m.hp();
-    return (int64_t)h.n_global_visits() * h.n_head_kv * h.head_dim * 8 + (int64_t)h.n_head * 4;
+    return (int64_t)h.n_global_visits() * h.n_head_kv * h.head_dim * 8;
 }
 
 void Forward::reset() {
     pos_ = 0;
-    const size_t hist = h_.conv - 1, kv = (size_t)h_.n_head_kv * h_.head_dim, d = h_.d;
-    for (Slot& s : slots_) {
-        HIPCHECK(hipMemset(s.hist_k, 0, hist * kv * 4));
-        HIPCHECK(hipMemset(s.hist_v, 0, hist * kv * 4));
-        HIPCHECK(hipMemset(s.hist_o, 0, hist * d * 4));
-        HIPCHECK(hipMemset(s.hist_f, 0, hist * d * 4));
-    }
+    HIPCHECK(hipMemset(hist_, 0, hist_floats_ * sizeof(float)));
 }
 
+void Forward::save() {
+    HIPCHECK(hipMemcpy(hist_snap_, hist_, hist_floats_ * sizeof(float), hipMemcpyDeviceToDevice));
+    saved_pos_ = pos_;
+}
+
+void Forward::restore() {
+    HIPCHECK(hipMemcpy(hist_, hist_snap_, hist_floats_ * sizeof(float), hipMemcpyDeviceToDevice));
+    pos_ = saved_pos_;
+}
+
+// Matvec of the decode path (one token); IQ2_XXS, IQ2_XS and IQ1_S go through the GEMM at width 1
 void Forward::mv(const DevMat& m, const float* x, float* y) {
     if (!gemm_type(m.type)) {
         matvec({m.type, m.in, m.rows, m.w, x, y});
@@ -112,62 +135,126 @@ void Forward::mv(const DevMat& m, const float* x, float* y) {
     gemm_q(m.type, &seg, 1);
 }
 
+// T_ tokens through one matrix: the decode path for one token, else F32 products for the small F32 and BF16 matrices
+// (router, controllers, bias, sink, taps) and the GEMM with F16 inputs for the quantized ones
+void Forward::mm(const DevMat& m, const float* x, float* y) {
+    if (T_ == 1) return mv(m, x, y);
+    if (m.type == 0 || m.type == 30) {
+        small_gemm({m.w, m.type, x, y, (int)m.in, (int)m.rows, T_, (int)m.in, (int)m.rows}, nullptr);
+        return;
+    }
+    to_f16(x, xh_, T_ * (int)m.in, nullptr);
+    const GemmQSeg seg{xh_,
+                       static_cast<const uint8_t*>(m.w),
+                       y,
+                       T_,
+                       (int32_t)m.rows,
+                       (int32_t)m.in,
+                       (int32_t)m.in,
+                       (int32_t)m.rows,
+                       type_row_bytes(m.type, m.in)};
+    gemm_q(m.type, &seg, 1);
+}
+
 void Forward::note(const char* name, uint32_t slot, const float* p, size_t n) {
     if (!tap_) return;
     std::vector<float> v(n);
-    HIPCHECK(hipMemcpy(v.data(), p, n * sizeof(float), hipMemcpyDeviceToHost));
+    HIPCHECK(hipMemcpy(v.data(), p + (size_t)(T_ - 1) * n, n * sizeof(float), hipMemcpyDeviceToHost));
     tap_(name, slot, v);
 }
 
-void Forward::head() {
-    const uint32_t d = h_.d;
-    depth_mix({blocks_, cur_, w_.output_res_query, x_, (int)nb_, 1, (int)d}, nullptr);
-    rms_rows({x_, w_.output_norm, x_, 1, (int)d, h_.rms_eps}, nullptr);
-    note("result_norm", 0, x_, d);
-    mv(w_.output, x_, logits_w_);
-    softcap(logits_w_, (int)h_.vocab_real, (int)h_.vocab, h_.final_softcap, nullptr);
-    HIPCHECK(hipMemcpy(logits_.data(), logits_w_, logits_.size() * sizeof(float), hipMemcpyDeviceToHost));
+void Forward::copy_rows(float* dst, int64_t dst_pitch, const float* src, int64_t src_pitch, int64_t width, int rows) {
+    HIPCHECK(hipMemcpy2D(dst, dst_pitch * 4, src, src_pitch * 4, width * 4, rows, hipMemcpyDeviceToDevice));
 }
 
-const std::vector<float>& Forward::step(int32_t token) {
-    if (token < 0 || token >= (int32_t)h_.vocab_real)
-        throw std::runtime_error("inkling::Forward: token outside the vocabulary");
-    if (pos_ >= max_ctx_) throw std::runtime_error("inkling::Forward: context full");
+// Depth mix, norm, LM head and soft cap of the last token of the call, or of every token
+void Forward::head(Logits which) {
+    const int d = (int)h_.d, first = which == Logits::All ? 0 : T_ - 1, n = which == Logits::All ? T_ : 1;
+    const int64_t bs = (int64_t)kRingLimit * d;
+    depth_mix({blocks_ + first * bs, cur_ + (size_t)first * d, w_.output_res_query, y_, (int)nb_, 1, d, n, bs},
+              nullptr);
+    rms_rows({y_, w_.output_norm, y_, n, d, h_.rms_eps}, nullptr);
+    if (tap_ && n == 1) {
+        std::vector<float> v(d);
+        HIPCHECK(hipMemcpy(v.data(), y_, d * sizeof(float), hipMemcpyDeviceToHost));
+        tap_("result_norm", 0, v);
+    }
+    const int saved = T_;
+    T_ = n;  // mm takes the GEMM for several tokens, the matvec for one
+    mm(w_.output, y_, logits_w_);
+    T_ = saved;
+    for (int t = 0; t < n; t++)
+        softcap(logits_w_ + (size_t)t * h_.vocab, (int)h_.vocab_real, (int)h_.vocab, h_.final_softcap, nullptr);
+    HIPCHECK(hipMemcpy(logits_.data(), logits_w_, (size_t)n * h_.vocab * sizeof(float), hipMemcpyDeviceToHost));
+}
+
+// The embedding rows are on the host; their norm (with weight) runs on the device
+void Forward::embed(const int32_t* tokens, int n) {
     const uint32_t d = h_.d;
-    // The embedding row is on the host; its norm (with weight) runs on the device
     const GgmlTypeInfo* ti = ggml_type_info(m_.tok_embd()->type);
     const int64_t rb = (int64_t)d / ti->block_elems * ti->block_bytes;
-    dequantize_row(m_.tok_embd()->type, static_cast<const uint8_t*>(w_.tok_embd) + token * rb, embed_.data(), d);
-    HIPCHECK(hipMemcpy(cur_, embed_.data(), d * sizeof(float), hipMemcpyHostToDevice));
-    rms_rows({cur_, w_.tok_norm, cur_, 1, (int)d, h_.rms_eps}, nullptr);
-    tau_ = 1.0f + h_.log_alpha * std::log(std::max(1.0f, (float)(pos_ + 1) / (float)h_.log_floor));
+    for (int t = 0; t < n; t++) {
+        if (tokens[t] < 0 || tokens[t] >= (int32_t)h_.vocab_real)
+            throw std::runtime_error("inkling::Forward: token outside the vocabulary");
+        dequantize_row(m_.tok_embd()->type, static_cast<const uint8_t*>(w_.tok_embd) + tokens[t] * rb,
+                       &embed_[(size_t)t * d], d);
+    }
+    HIPCHECK(hipMemcpy(cur_, embed_.data(), (size_t)n * d * sizeof(float), hipMemcpyHostToDevice));
+    rms_rows({cur_, w_.tok_norm, cur_, n, (int)d, h_.rms_eps}, nullptr);
+}
 
-    nb_ = 0;
+// The core layers, loop_count times; every pass after the first starts from the prelude's output with the previous
+// pass's block states as the bank of its messages
+void Forward::loop_passes() {
+    const int d = (int)h_.d;
+    const int64_t bs = (int64_t)kRingLimit * d;
     const uint32_t start = h_.loop_start, end = h_.loop_end, n_core = end - start;
-    for (uint32_t il = 0; il < start; il++) layer(il, il, false);
-    HIPCHECK(hipMemcpy(prelude_, cur_, d * 4, hipMemcpyDeviceToDevice));
+    HIPCHECK(hipMemcpy(prelude_, cur_, (size_t)T_ * d * 4, hipMemcpyDeviceToDevice));
     const uint32_t prelude_nb = nb_;
     for (uint32_t pass = 0; pass < h_.loop_count; pass++) {
         uint32_t bank_nb = 0;
         if (pass > 0) {
             bank_nb = nb_ - (prelude_nb + 1);
-            HIPCHECK(hipMemcpy(bank_, blocks_ + (size_t)(prelude_nb + 1) * d, (size_t)bank_nb * d * 4,
-                               hipMemcpyDeviceToDevice));
-            HIPCHECK(hipMemcpy(bank_out_, cur_, d * 4, hipMemcpyDeviceToDevice));
-            HIPCHECK(hipMemcpy(cur_, prelude_, d * 4, hipMemcpyDeviceToDevice));
+            copy_rows(bank_, bs, blocks_ + (size_t)(prelude_nb + 1) * d, bs, (int64_t)bank_nb * d, T_);
+            HIPCHECK(hipMemcpy(bank_out_, cur_, (size_t)T_ * d * 4, hipMemcpyDeviceToDevice));
+            HIPCHECK(hipMemcpy(cur_, prelude_, (size_t)T_ * d * 4, hipMemcpyDeviceToDevice));
             nb_ = prelude_nb;
         }
         for (uint32_t ip = start; ip < end; ip++) {
             const uint32_t slot = pass == 0 ? ip : h_.n_layer + (pass - 1) * n_core + (ip - start);
             if (pass > 0)
-                depth_mix({bank_, bank_out_, w_.layers[ip].msg_query, msgs_, (int)bank_nb, 4, (int)d}, nullptr);
+                depth_mix({bank_, bank_out_, w_.layers[ip].msg_query, msgs_, (int)bank_nb, 4, d, T_, bs}, nullptr);
             layer(slot, ip, pass > 0);
         }
     }
-    for (uint32_t il = end; il < h_.n_layer; il++) layer(il, il, false);
-    head();
-    pos_++;
+}
+
+void Forward::run(const int32_t* tokens, int n, Logits logits) {
+    if (n < 1 || n > kChunk) throw std::runtime_error("inkling::Forward: chunk width out of range");
+    if (pos_ + n > max_ctx_) throw std::runtime_error("inkling::Forward: context full");
+    T_ = n;
+    embed(tokens, n);
+    nb_ = 0;
+    for (uint32_t il = 0; il < h_.loop_start; il++) layer(il, il, false);
+    loop_passes();
+    for (uint32_t il = h_.loop_end; il < h_.n_layer; il++) layer(il, il, false);
+    if (logits != Logits::None) head(logits);
+    pos_ += n;
+}
+
+const std::vector<float>& Forward::step(int32_t token) {
+    run(&token, 1, Logits::Last);
     return logits_;
+}
+
+const std::vector<float>& Forward::verify(const int32_t* tokens, int n) {
+    if (n > kVerify) throw std::runtime_error("inkling::Forward: verify width out of range");
+    run(tokens, n, Logits::All);
+    return logits_;
+}
+
+void Forward::prefill(const int32_t* tokens, int n) {
+    for (int i = 0; i < n; i += kChunk) run(tokens + i, std::min(kChunk, n - i), Logits::None);
 }
 
 }  // namespace tona::gpu::inkling

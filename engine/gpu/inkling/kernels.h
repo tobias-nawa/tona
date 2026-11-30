@@ -1,6 +1,7 @@
 // Small GPU operations of the Inkling-2-Mini forward pass (gpu/inkling/forward.h): one kernel per step, activations in
-// F32, same arithmetic as the CPU oracle's primitives (cpu/ref_inkling_ops.h). Operations with many parameters take
-// them as a struct; the stream is always the last argument.
+// F32, same arithmetic as the CPU oracle's primitives (cpu/ref_inkling_ops.h). Every operation works on `tokens`
+// consecutive tokens (decode: 1; prefill: a chunk), laid out [token][...]. Operations with many parameters take them as
+// a struct; the stream is always the last argument.
 #pragma once
 
 #include <hip/hip_runtime.h>
@@ -18,75 +19,134 @@ struct RmsRows {
 };
 void rms_rows(const RmsRows& a, hipStream_t s);
 
-// Per row r: x[i] *= scale[r][i] (scale [rows][n], may be null), then x *= t / max(|x|, t)
+// Per row r: x[i] *= scale[r % period][i] (scale [period][n], may be null), then x *= t / max(|x|, t)
 struct ClipRows {
     float* x;
-    const float* scale;  // [rows][n]
+    const float* scale;
     int rows, n;
     float t;
+    int period;  // rows of scale; rows when the rows are one token's heads
 };
 void clip_rows(const ClipRows& a, hipStream_t s);
 
-// Depth attention (ref::depth_mix): blocks [nb][d] and cur are RMS-normed (no weight), scored against each query
-// (dot / sqrt(d)), softmaxed, and mix the normed states. States run newest block first, cur last. out [nq][d].
+// Depth attention (ref::depth_mix) per token: blocks [nb][d] (token t at blocks + t * block_stride) and cur (token t at
+// cur + t * d) are RMS-normed (no weight), scored against each query (dot / sqrt(d)), softmaxed, and mix the normed
+// states. States run newest block first, cur last. out [tokens][nq][d]; queries [nq][d] are shared.
 struct DepthMix {
-    const float *blocks, *cur, *queries;  // queries [nq][d]
+    const float *blocks, *cur, *queries;
     float* out;
-    int nb, nq, d;
+    int nb, nq, d, tokens;
+    int64_t block_stride;
 };
 void depth_mix(const DepthMix& a, hipStream_t s);
 
-// Causal short convolution (ref::short_conv) over hist [taps-1][ch] (oldest first, takes x afterwards).
-// w[c * taps + i]; dyn (null for none): [heads][taps], the tap of lag weighs the input lag steps back.
+// Causal short convolution (ref::short_conv) over hist [taps-1][ch] (oldest first, takes the tokens afterwards), the
+// tokens in order. x, out [tokens][ch]; w[c * taps + i]; dyn (null for none): [tokens][heads][taps], the tap of lag
+// weighs the input lag steps back.
 struct ShortConv {
     float* hist;
     const float *x, *w, *dyn;
     float* out;
-    int ch, taps, per_head;  // per_head: channels per head of dyn
+    int ch, taps, per_head, tokens;  // per_head: channels per head of dyn
 };
 void short_conv(const ShortConv& a, hipStream_t s);
 
-// out = (cur - tanh(forget) cur) + tanh(gain) msg
+// out = (cur - tanh(forget) cur) + tanh(gain) msg, per token t: cur, gain, forget, out at t * d, msg at t * msg_stride
 struct ControllerMix {
     const float *cur, *msg, *gain, *forget;
     float* out;
-    int d;
+    int d, tokens;
+    int64_t msg_stride;
 };
 void controller_mix(const ControllerMix& a, hipStream_t s);
+// out[t] = [a[t]; b[t * b_stride]] (2 d floats), the input of a controller's RMS norms
+struct ConcatRows {
+    const float *a, *b;
+    int64_t b_stride;
+    float* out;
+    int d, tokens;
+};
+void concat_rows(const ConcatRows& a, hipStream_t s);
 
 // x[i] *= sigmoid(g[i])
 void mul_sigmoid(float* x, const float* g, int n, hipStream_t s);
-// x[i] *= f
-void scale(float* x, float f, int n, hipStream_t s);
-// act[j] = beta tanh(g/beta) sigmoid(g) * lb tanh(u/lb), g = gu[j], u = gu[ff + j]
-void situ(const float* gu, float* act, int ff, float beta, float lb, hipStream_t s);
+// Row t of x ([tokens][per_token]) *= tau(pos0 + t), tau = 1 + alpha ln(max(1, (pos + 1) / floor))
+struct TauScale {
+    float* x;
+    int per_token, tokens;
+    int64_t pos0;
+    float alpha, floor_pos;
+};
+void tau_scale(const TauScale& a, hipStream_t s);
 void to_f16(const float* x, _Float16* out, int n, hipStream_t s);
+// Positions pos0 + t of K and V rows [tokens][n] into the cache cell (pos % ring, ring 0: the position itself)
+struct KvWrite {
+    float* cache;
+    const float* rows;
+    int n, tokens;
+    int64_t pos0, ring;
+};
+void kv_write(const KvWrite& a, hipStream_t s);
 
-// Sigmoid router (ref::route_sigmoid_eps): top n_used of sigmoid(logit) + bias, ties to the lower index, weights
-// score / (sum + eps) * scale; idx[n_used], w[n_used] on the device. One block, n_expert <= 256.
+// act[r][j] = beta tanh(g/beta) sigmoid(g) * lb tanh(u/lb), g = gu[r][j], u = gu[r][ff + j]
+struct Situ {
+    const float* gu;
+    float* act;
+    int ff, rows;
+    float beta, lb;
+};
+void situ(const Situ& a, hipStream_t s);
+
+// Sigmoid router (ref::route_sigmoid_eps) per token: top n_used of sigmoid(logit) + bias, ties to the lower index,
+// weights score / (sum + eps) * scale; idx[t][n_used], w[t][n_used] on the device. One block per token, n_expert <=
+// 256.
 struct Route {
     const float *logits, *bias;
     int32_t* idx;
     float* w;
-    int n_expert, n_used;
+    int n_expert, n_used, tokens;
     float eps, scale;
 };
 void route(const Route& a, hipStream_t s);
+// out[r] = x[tok[r]] as F16 [rows][d]
+void gather_f16(const float* x, const int32_t* tok, _Float16* out, int rows, int d, hipStream_t s);
+// acc[t] = sum over i < n_used of w[p] * y[p] with p = pair[t * n_used + i] (the rows of token t in the order of its
+// router picks, summed in that order as the oracle does)
+struct CombineRows {
+    float* acc;
+    const float* y;
+    const int32_t* pair;
+    const float* w;
+    int tokens, n_used, d;
+};
+void combine_rows(const CombineRows& a, hipStream_t s);
+
+// y[t][r] = sum_k x[t][k] w[r][k] in F32 for F32 (type 0) or BF16 (type 30) weights: the small matrices (router, loop
+// controllers, relative bias, sink, dynamic taps) keep the oracle's precision in the batched path
+struct SmallGemm {
+    const void* w;
+    uint32_t type;
+    const float* x;
+    float* y;
+    int in, rows, tokens, ldx, ldy;
+};
+void small_gemm(const SmallGemm& a, hipStream_t s);
 
 // out[i] = cap tanh(x[i] / cap) for i < n_real, -inf up to n
 void softcap(float* x, int n_real, int n, float cap, hipStream_t s);
 
-// One query token over a cache of K and V [slots][n_head_kv x head_dim] (ref::attend_rel). The query sits at pos; it
-// sees the positions first..pos; the cache slot of a position is pos % ring (ring 0: the position itself).
-// Logit of head h at distance dist: scale q.k + (dist < extent ? rel_bias[dist] . r[h] : 0) - sink[h]; a zero logit
-// joins the softmax without a value.
+// Queries of `tokens` consecutive positions pos0 + t over a cache of K and V [cells][n_head_kv x head_dim]
+// (ref::attend_rel); the cache holds every position the queries see (the new ones written first). A query sees the
+// positions first..pos, first = max(0, pos - window + 1) (window 0: from 0); the cell of a position is pos % ring (ring
+// 0: the position itself). Logit of head h at a distance dist: scale q.k + (dist < extent ? rel_bias[dist] . r[h] : 0)
+// - sink[h]; a zero logit joins the softmax without a value. q [t][nh][hd], r [t][nh][rel], sink [t][nh], out
+// [t][nh][hd].
 struct AttendRel {
-    const float *q, *r, *sink, *rel_bias;  // q [nh][hd], r [nh][rel], rel_bias [extent][rel]
+    const float *q, *r, *sink, *rel_bias;  // rel_bias [extent][rel]
     const float *K, *V;
-    float* scratch;  // [nh][n + 1] logits
-    float* out;      // [nh][hd]
-    int nh, nkv, hd, rel, extent;
-    int64_t pos, first, ring;
+    float* out;
+    int nh, nkv, hd, rel, extent, tokens;
+    int64_t pos0, window, ring;
 };
 void attend_rel(const AttendRel& a, hipStream_t s);
 

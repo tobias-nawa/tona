@@ -1,8 +1,11 @@
-// Forward pass of Inkling-2-Mini (model/inkling2_loop.h) on the GPU, version 1: one token at a time, one kernel per
-// step, activations in F32, KV caches in F32, all weights resident in VRAM (the embedding stays on the host). The
-// visit list, state per visit and block states follow the CPU oracle (cpu/ref_inkling2_loop.cpp), the arithmetic is the
-// same; the experts the router picked are read back to the host (one synchronization per visit). Written for
-// correctness against the oracle first; the program for speed (graph or megakernel) replaces the host loop later.
+// Forward pass of Inkling-2-Mini (model/inkling2_loop.h) on the GPU, version 1: one kernel per step, activations in
+// F32 (F16 inputs of the GEMMs in a chunk), KV caches in F32, all weights resident in VRAM (the embedding stays on the
+// host). Decode runs one token per call, the prompt a chunk of tokens per call, layer by layer: a visit's operations
+// take all tokens of the chunk, the per-token state (block states, messages) lives in arrays indexed by token. Visit
+// list, state per visit, block states, loop messages and controllers follow the CPU oracle (cpu/ref_inkling2_loop.cpp),
+// the arithmetic is the same; the experts the router picked are read back to the host (one synchronization per visit).
+// Written for correctness against the oracle first; the program for speed (graph or megakernel) replaces the host loop
+// later.
 #pragma once
 
 #include <cstdint>
@@ -16,8 +19,11 @@ namespace tona::gpu::inkling {
 
 class Forward {
 public:
+    // Tokens of one prompt chunk; also the cells a local layer's ring holds beyond its window
+    static constexpr int kChunk = 128;
+
     // Called with a named intermediate (the oracle's trace names: Qcur, Kcur, Vcur, Rcur, attn_out, ffn_inp, ffn_out,
-    // l_out, result_norm) and the visit slot; only when set
+    // l_out, result_norm) and the visit slot, for the last token of a call; only when set
     using Tap = std::function<void(const char* name, uint32_t slot, const std::vector<float>& values)>;
 
     // max_ctx: positions of the global layers' caches
@@ -28,14 +34,22 @@ public:
 
     // One token at the next position; returns the logits [vocab] (-inf beyond the tokenizer's vocabulary)
     const std::vector<float>& step(int32_t token);
+    // n tokens from the next position in chunks, without logits
+    void prefill(const int32_t* tokens, int n);
+    // n <= kVerify tokens in one pass with the logits of every token [n][vocab]; save() before and restore() after take
+    // the state back to the save point (the caches' extra positions are overwritten by the next pass)
+    static constexpr int kVerify = 8;
+    const std::vector<float>& verify(const int32_t* tokens, int n);
+    void save();
+    void restore();
     void reset();
     int64_t pos() const { return pos_; }
     size_t vram_bytes() const { return w_.vram + vram_; }
     void set_tap(Tap t) { tap_ = std::move(t); }
 
     // VRAM the caches and the weights take, for the choice of the context before the weights go up: the weights (all
-    // tensors but the embedding), the buffers independent of the context (window rings, states), and the bytes per
-    // position of the global layers' caches and the attention scratch
+    // tensors but the embedding), the buffers independent of the context (window rings, states, chunk buffers), and
+    // the bytes per position of the global layers' caches
     static size_t weight_bytes(const Inkling2LoopModel& m);
     static int64_t fixed_bytes(const Inkling2LoopModel& m);
     static int64_t bytes_per_position(const Inkling2LoopModel& m);
@@ -48,36 +62,49 @@ private:
     };
 
     float* alloc(size_t floats);
+    void alloc_buffers();
+    void alloc_slots(int64_t max_ctx);
     void mv(const DevMat& m, const float* x, float* y);
+    void mm(const DevMat& m, const float* x, float* y);
     void note(const char* name, uint32_t slot, const float* p, size_t n);
-    void control(const Ctrl& c, const float* cur, const float* msg, float* out);
+    void control(const Ctrl& c, float* cur, const float* msg);
+    void copy_rows(float* dst, int64_t dst_pitch, const float* src, int64_t src_pitch, int64_t width, int rows);
 
+    enum class Logits { None, Last, All };
+    void run(const int32_t* tokens, int n, Logits logits);
+    void embed(const int32_t* tokens, int n);
+    void loop_passes();
     void layer(uint32_t slot, uint32_t ip, bool messages);
     void attention_inputs(uint32_t ip, bool messages);
     void attention(uint32_t slot, uint32_t ip);
     void attention_qkvr(const DevLayer& L, Slot& S, uint32_t slot);
     void moe(const DevLayer& L, uint32_t slot);
-    void head();
+    void moe_decode(const DevLayer& L);
+    void moe_batch(const DevLayer& L);
+    void head(Logits which);
 
     const Inkling2LoopModel& m_;
     const Inkling2Hparams& h_;
     Weights w_;
     int64_t pos_ = 0, max_ctx_;
-    float tau_ = 1.0f;
     Tap tap_;
     std::vector<Slot> slots_;
     std::vector<void*> allocs_;
     size_t vram_ = 0;
+    float *hist_, *hist_snap_;  // the convolution states of all slots, and the save point's copy
+    size_t hist_floats_ = 0;
+    int64_t saved_pos_ = 0;
 
-    // Work buffers (device)
-    float *cur_, *prelude_, *bank_out_, *blocks_, *bank_, *msgs_, *mixed_, *in_[3], *x_, *y_, *tmp_;
+    // Work buffers (device), [kChunk][...] per token
+    float *cur_, *prelude_, *bank_out_, *blocks_, *bank_, *msgs_, *mixed_, *in_[3], *y_, *tmp_;
     float *q_, *r_, *sink_, *k_, *v_, *kd_, *vd_, *kc_, *vc_, *o_, *g_, *oproj_, *attn_, *ffn_inp_, *f_, *acc_;
-    float *ctl_in_, *ctl_gate_, *ctl_gain_, *ctl_forget_, *router_, *gu_, *act_, *eout_, *scratch_, *logits_w_;
-    float* w_dev_;
-    int32_t* idx_dev_;
-    _Float16* xh_;
+    float *ctl_in_, *ctl_gate_, *ctl_gain_, *ctl_forget_, *ctl_out_, *router_, *gu_, *act_, *eout_, *logits_w_;
+    float *w_dev_, *wt_dev_;
+    int32_t *idx_dev_, *tok_dev_, *pair_dev_;
+    _Float16 *xh_, *xg_;
     const float* in_ptr_[3] = {};
-    uint32_t nb_ = 0;  // block states in blocks_
+    int T_ = 1;        // tokens of the current call
+    uint32_t nb_ = 0;  // block states per token in blocks_
     std::vector<float> logits_, embed_;
 };
 

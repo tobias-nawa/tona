@@ -7,6 +7,7 @@
 #include <hip/hip_runtime.h>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -70,74 +71,102 @@ void test_norms() {
     for (int r = 0; r < 2; r++) tona::ref::rms_norm(&want[r * d], d, 1e-6f, w.data());
     compare("rms_rows (weight)", out.read(), want);
 
-    Vec q = random_vec(24 * 128, 40.0f);
+    // Three tokens of 24 heads: the scale repeats per token (period 24)
+    Vec q = random_vec(3 * 24 * 128, 40.0f);
     const Vec scale = random_vec(24 * 128);
     Dev dq(q), ds(scale);
-    gi::clip_rows({dq.f(), ds.f(), 24, 128, 22.627417f}, nullptr);
-    for (int h = 0; h < 24; h++) tona::ref::clip_row(&q[h * 128], 128, &scale[h * 128], 22.627417f);
-    compare("clip_rows (scale)", dq.read(), q);
+    gi::clip_rows({dq.f(), ds.f(), 3 * 24, 128, 22.627417f, 24}, nullptr);
+    for (int h = 0; h < 3 * 24; h++) tona::ref::clip_row(&q[h * 128], 128, &scale[(h % 24) * 128], 22.627417f);
+    compare("clip_rows (scale, 3 tokens)", dq.read(), q);
 }
 
 void test_depth_mix() {
-    const int d = 2304;
+    const int d = 2304, tokens = 3;
+    const int64_t stride = 6 * d;  // room for 6 blocks per token, 1 to 4 used
     for (int nb : {1, 3, 4}) {
-        std::vector<Vec> blocks;
-        for (int b = 0; b < nb; b++) blocks.push_back(random_vec(d, 2.0f));
-        const Vec cur = random_vec(d, 2.0f), queries = random_vec(3 * d, 0.2f);
-        Vec flat;
-        for (const Vec& b : blocks) flat.insert(flat.end(), b.begin(), b.end());
-        Dev db(flat), dc(cur), dq(queries), out(3 * d);
-        gi::depth_mix({db.f(), dc.f(), dq.f(), out.f(), nb, 3, d}, nullptr);
+        std::vector<std::vector<Vec>> blocks(tokens);
+        Vec flat(tokens * stride, 0.0f), cur_all;
+        std::vector<Vec> curs;
+        for (int t = 0; t < tokens; t++) {
+            for (int b = 0; b < nb; b++) {
+                blocks[t].push_back(random_vec(d, 2.0f));
+                std::copy(blocks[t][b].begin(), blocks[t][b].end(), flat.begin() + t * stride + b * d);
+            }
+            curs.push_back(random_vec(d, 2.0f));
+            cur_all.insert(cur_all.end(), curs[t].begin(), curs[t].end());
+        }
+        const Vec queries = random_vec(3 * d, 0.2f);
+        Dev db(flat), dc(cur_all), dq(queries), out(tokens * 3 * d);
+        gi::depth_mix({db.f(), dc.f(), dq.f(), out.f(), nb, 3, d, tokens, stride}, nullptr);
         Vec want;
-        for (const Vec& v : tona::ref::depth_mix(blocks, cur, queries, 3)) want.insert(want.end(), v.begin(), v.end());
-        char name[48];
-        std::snprintf(name, sizeof name, "depth_mix (%d blocks, 3 queries)", nb);
+        for (int t = 0; t < tokens; t++)
+            for (const Vec& v : tona::ref::depth_mix(blocks[t], curs[t], queries, 3))
+                want.insert(want.end(), v.begin(), v.end());
+        char name[64];
+        std::snprintf(name, sizeof name, "depth_mix (%d blocks, 3 queries, 3 tokens)", nb);
         compare(name, out.read(), want);
     }
 }
 
-void test_short_conv(bool dynamic) {
-    const int ch = 1024, taps = 4, heads = 8;
-    const Vec w = random_vec(ch * taps, 0.5f), dyn = random_vec(heads * taps, 0.5f);
+// calls: kernel calls of `per_call` tokens each, against the oracle's step by step
+void test_short_conv(bool dynamic, int per_call) {
+    const int ch = 1024, taps = 4, heads = 8, calls = 3;
+    const Vec w = random_vec(ch * taps, 0.5f);
     Vec hist_ref((taps - 1) * ch, 0.0f);
-    Dev dw(w), ddyn(dyn), dhist((taps - 1) * ch), out(ch);
+    Dev dw(w), dhist((taps - 1) * ch), out(per_call * ch);
     Vec got_all, want_all;
-    for (int step = 0; step < 6; step++) {
-        const Vec x = random_vec(ch);
-        Dev dx(x);
-        gi::short_conv({dhist.f(), dx.f(), dw.f(), dynamic ? ddyn.f() : nullptr, out.f(), ch, taps, ch / heads},
-                       nullptr);
+    for (int call = 0; call < calls; call++) {
+        const Vec x = random_vec(per_call * ch), dyn = random_vec(per_call * heads * taps, 0.5f);
+        Dev dx(x), ddyn(dyn);
+        gi::short_conv(
+            {dhist.f(), dx.f(), dw.f(), dynamic ? ddyn.f() : nullptr, out.f(), ch, taps, ch / heads, per_call},
+            nullptr);
         const Vec got = out.read();
         got_all.insert(got_all.end(), got.begin(), got.end());
-        const Vec want = tona::ref::short_conv(hist_ref, taps, x, w.data(), dynamic ? dyn.data() : nullptr, heads);
-        want_all.insert(want_all.end(), want.begin(), want.end());
+        for (int t = 0; t < per_call; t++) {
+            const Vec xt(x.begin() + t * ch, x.begin() + (t + 1) * ch);
+            const Vec want =
+                tona::ref::short_conv(hist_ref, taps, xt, w.data(), dynamic ? &dyn[t * heads * taps] : nullptr, heads);
+            want_all.insert(want_all.end(), want.begin(), want.end());
+        }
     }
-    compare(dynamic ? "short_conv (dynamic taps, 6 steps)" : "short_conv (6 steps)", got_all, want_all);
+    char name[64];
+    std::snprintf(name, sizeof name, "short_conv (%s, %d tokens per call)", dynamic ? "dynamic taps" : "static",
+                  per_call);
+    compare(name, got_all, want_all);
 }
 
 void test_situ_route_cap() {
-    const int ff = 1152;
-    const Vec gu = random_vec(2 * ff, 6.0f);
-    Dev dgu(gu), act(ff);
-    gi::situ(dgu.f(), act.f(), ff, 4.0f, 25.0f, nullptr);
-    Vec want(ff);
-    for (int j = 0; j < ff; j++) want[j] = tona::ref::situ(gu[j], gu[ff + j], 4.0f, 25.0f);
-    compare("situ", act.read(), want);
+    const int ff = 1152, rows = 3;
+    const Vec gu = random_vec(rows * 2 * ff, 6.0f);
+    Dev dgu(gu), act(rows * ff);
+    gi::situ({dgu.f(), act.f(), ff, rows, 4.0f, 25.0f}, nullptr);
+    Vec want(rows * ff);
+    for (int r = 0; r < rows; r++)
+        for (int j = 0; j < ff; j++)
+            want[r * ff + j] = tona::ref::situ(gu[r * 2 * ff + j], gu[r * 2 * ff + ff + j], 4.0f, 25.0f);
+    compare("situ (3 rows)", act.read(), want);
 
-    Vec logits = random_vec(128, 2.0f);
+    const int tokens = 3;
+    Vec logits = random_vec(tokens * 128, 2.0f);
     for (auto& x : logits) x = std::round(x * 4.0f) / 4.0f;  // quantized: ties in the scores and keys
     const Vec bias = random_vec(128, 0.05f);
-    Dev dl(logits), db(bias), dw(8);
-    DeviceBuffer idx(8 * 4);
-    gi::route({dl.f(), db.f(), idx.get<int32_t>(), dw.f(), 128, 8, 1e-20f, 8.0f}, nullptr);
-    const tona::ref::Routing r = tona::ref::route_sigmoid_eps(logits, bias.data(), 8, 1e-20f, 8.0f);
-    std::vector<int32_t> gi_idx(8);
-    CHECK(hipMemcpy(gi_idx.data(), idx.get(), 32, hipMemcpyDeviceToHost));
+    Dev dl(logits), db(bias), dw(tokens * 8);
+    DeviceBuffer idx(tokens * 8 * 4);
+    gi::route({dl.f(), db.f(), idx.get<int32_t>(), dw.f(), 128, 8, tokens, 1e-20f, 8.0f}, nullptr);
+    std::vector<int32_t> gi_idx(tokens * 8);
+    CHECK(hipMemcpy(gi_idx.data(), idx.get(), tokens * 32, hipMemcpyDeviceToHost));
     bool same = true;
-    for (int i = 0; i < 8; i++) same &= gi_idx[i] == r.experts[i];
-    std::printf("%-34s %s\n", "route (experts)", same ? "ok" : "FAILED");
+    Vec want_w;
+    for (int t = 0; t < tokens; t++) {
+        const tona::ref::Routing r = tona::ref::route_sigmoid_eps(
+            Vec(logits.begin() + t * 128, logits.begin() + (t + 1) * 128), bias.data(), 8, 1e-20f, 8.0f);
+        for (int i = 0; i < 8; i++) same &= gi_idx[t * 8 + i] == r.experts[i];
+        want_w.insert(want_w.end(), r.weights.begin(), r.weights.end());
+    }
+    std::printf("%-34s %s\n", "route (experts, 3 tokens)", same ? "ok" : "FAILED");
     if (!same) fails++;
-    compare("route (weights)", dw.read(), r.weights);
+    compare("route (weights)", dw.read(), want_w);
 
     Vec x = random_vec(100, 60.0f), expect(100);
     Dev dx(x);
@@ -150,32 +179,113 @@ void test_situ_route_cap() {
     if (!cap_ok) fails++;
 }
 
-// The cache of positions 0..pos; ring > 0: only the last ring positions are kept, at slot pos % ring
-void test_attend(const char* name, int64_t pos, int64_t ring) {
+// small_gemm with F32 and BF16 weights, the concat of the controller input and the controller mix
+void test_small_ops() {
+    const int in = 4608, rows = 64, tokens = 11;
+    const Vec w = random_vec((size_t)in * rows, 0.05f), x = random_vec((size_t)in * tokens);
+    std::vector<uint16_t> bf(w.size());
+    Vec w_bf(w.size());
+    for (size_t i = 0; i < w.size(); i++) {
+        bf[i] = (uint16_t)(std::bit_cast<uint32_t>(w[i]) >> 16);  // truncation: the reference uses the same weights
+        w_bf[i] = std::bit_cast<float>((uint32_t)bf[i] << 16);
+    }
+    Dev dw(w), dx(x), y32(tokens * rows), y16(tokens * rows);
+    DeviceBuffer dbf(bf.size() * 2);
+    CHECK(hipMemcpy(dbf.get(), bf.data(), bf.size() * 2, hipMemcpyHostToDevice));
+    gi::small_gemm({dw.f(), 0, dx.f(), y32.f(), in, rows, tokens, in, rows}, nullptr);
+    gi::small_gemm({dbf.get(), 30, dx.f(), y16.f(), in, rows, tokens, in, rows}, nullptr);
+    Vec want32(tokens * rows), want16(tokens * rows);
+    for (int t = 0; t < tokens; t++)
+        for (int r = 0; r < rows; r++) {
+            double a = 0, b = 0;
+            for (int k = 0; k < in; k++)
+                a += (double)x[t * in + k] * w[(size_t)r * in + k],
+                    b += (double)x[t * in + k] * w_bf[(size_t)r * in + k];
+            want32[t * rows + r] = (float)a, want16[t * rows + r] = (float)b;
+        }
+    compare("small_gemm (F32)", y32.read(), want32);
+    compare("small_gemm (BF16)", y16.read(), want16);
+
+    const int d = 2304, tk = 3;
+    const Vec a = random_vec(tk * d), msgs = random_vec(tk * 4 * d);
+    Dev da(a), dm(msgs), cat(tk * 2 * d);
+    gi::concat_rows({da.f(), dm.f() + d, 4 * d, cat.f(), d, tk}, nullptr);  // the message of controller 1
+    Vec want_cat;
+    for (int t = 0; t < tk; t++) {
+        want_cat.insert(want_cat.end(), a.begin() + t * d, a.begin() + (t + 1) * d);
+        want_cat.insert(want_cat.end(), msgs.begin() + (t * 4 + 1) * d, msgs.begin() + (t * 4 + 2) * d);
+    }
+    compare("concat_rows", cat.read(), want_cat);
+
+    const Vec gain = random_vec(tk * d), forget = random_vec(tk * d);
+    Dev dg(gain), df(forget), mixed(tk * d);
+    gi::controller_mix({da.f(), dm.f() + d, dg.f(), df.f(), mixed.f(), d, tk, 4 * d}, nullptr);
+    Vec want_mix(tk * d);
+    for (int t = 0; t < tk; t++)
+        for (int i = 0; i < d; i++) {
+            const int k = t * d + i;
+            want_mix[k] = (a[k] - std::tanh(forget[k]) * a[k]) + std::tanh(gain[k]) * msgs[(t * 4 + 1) * d + i];
+        }
+    compare("controller_mix (3 tokens)", mixed.read(), want_mix);
+
+    // combine_rows: 3 tokens, 8 rows each out of 24 rows, picked in a shuffled order
+    const int pairs = 24, nu = 8;
+    const Vec y = random_vec((size_t)pairs * d), wv = random_vec(pairs);
+    std::vector<int32_t> pair(pairs);
+    for (int i = 0; i < pairs; i++) pair[i] = (i * 7 + 3) % pairs;
+    Dev dy(y), dwv(wv), acc(tk * d);
+    DeviceBuffer dpair(pairs * 4);
+    CHECK(hipMemcpy(dpair.get(), pair.data(), pairs * 4, hipMemcpyHostToDevice));
+    gi::combine_rows({acc.f(), dy.f(), dpair.get<int32_t>(), dwv.f(), tk, nu, d}, nullptr);
+    Vec want_acc(tk * d, 0.0f);
+    for (int t = 0; t < tk; t++)
+        for (int i = 0; i < nu; i++)
+            for (int k = 0; k < d; k++)
+                want_acc[t * d + k] += wv[pair[t * nu + i]] * y[(size_t)pair[t * nu + i] * d + k];
+    compare("combine_rows", acc.read(), want_acc);
+
+    Vec v = random_vec(3 * 1000);
+    Dev dv(v);
+    gi::tau_scale({dv.f(), 1000, 3, 9000, 0.1f, 8192.0f}, nullptr);
+    for (int t = 0; t < 3; t++)
+        for (int i = 0; i < 1000; i++)
+            v[t * 1000 + i] *= 1.0f + 0.1f * std::log(std::max(1.0f, (float)(9000 + t + 1) / 8192.0f));
+    compare("tau_scale", dv.read(), v);
+}
+
+// `tokens` queries at positions pos0 ..; the cache of positions 0..pos0+tokens-1 (ring > 0: kept at pos % ring)
+void test_attend(const char* name, int64_t pos0, int tokens, int64_t window, int64_t ring) {
     const int nh = 24, nkv = 8, hd = 128, rel = 16, extent = 1024, kv = nkv * hd;
-    const Vec q = random_vec(nh * hd, 3.0f), r = random_vec(nh * rel, 2.0f), sink = random_vec(nh, 1.0f);
-    const Vec rb = random_vec(extent * rel, 0.3f), K = random_vec((pos + 1) * kv), V = random_vec((pos + 1) * kv);
-    const int64_t first = ring ? std::max<int64_t>(0, pos - ring + 1) : 0, n = pos - first + 1;
+    const int64_t last = pos0 + tokens - 1;
+    const Vec q = random_vec(tokens * nh * hd, 3.0f), r = random_vec(tokens * nh * rel, 2.0f);
+    const Vec sink = random_vec(tokens * nh, 1.0f), rb = random_vec(extent * rel, 0.3f);
+    const Vec K = random_vec((last + 1) * kv), V = random_vec((last + 1) * kv);
     Vec Kc, Vc;
     if (ring) {
         Kc.assign(ring * kv, 0.0f), Vc.assign(ring * kv, 0.0f);
-        for (int64_t p = first; p <= pos; p++)
+        for (int64_t p = std::max<int64_t>(0, pos0 - window + 1); p <= last; p++)
             std::copy_n(&K[p * kv], kv, &Kc[(p % ring) * kv]), std::copy_n(&V[p * kv], kv, &Vc[(p % ring) * kv]);
     } else {
         Kc = K, Vc = V;
     }
-    Dev dq(q), dr(r), dsink(sink), drb(rb), dK(Kc), dV(Vc), scratch(nh * (n + 1)), out(nh * hd);
-    gi::attend_rel({dq.f(), dr.f(), dsink.f(), drb.f(), dK.f(), dV.f(), scratch.f(), out.f(), nh, nkv, hd, rel, extent,
-                    pos, first, ring},
+    Dev dq(q), dr(r), dsink(sink), drb(rb), dK(Kc), dV(Vc), out(tokens * nh * hd);
+    gi::attend_rel({dq.f(), dr.f(), dsink.f(), drb.f(), dK.f(), dV.f(), out.f(), nh, nkv, hd, rel, extent, tokens, pos0,
+                    window, ring},
                    nullptr);
-    Vec bias(extent * nh);
-    for (int dist = 0; dist < extent; dist++)
-        for (int h = 0; h < nh; h++) {
-            float acc = 0;
-            for (int i = 0; i < rel; i++) acc += rb[dist * rel + i] * r[h * rel + i];
-            bias[dist * nh + h] = acc;
-        }
-    const Vec want = tona::ref::attend_rel({nh, nkv, hd, extent, first, pos}, q.data(), K, V, bias.data(), sink.data());
+    Vec want;
+    for (int t = 0; t < tokens; t++) {
+        Vec bias(extent * nh);
+        for (int dist = 0; dist < extent; dist++)
+            for (int h = 0; h < nh; h++) {
+                float acc = 0;
+                for (int i = 0; i < rel; i++) acc += rb[dist * rel + i] * r[(t * nh + h) * rel + i];
+                bias[dist * nh + h] = acc;
+            }
+        const int64_t pos = pos0 + t, first = window ? std::max<int64_t>(0, pos - window + 1) : 0;
+        const Vec o =
+            tona::ref::attend_rel({nh, nkv, hd, extent, first, pos}, &q[t * nh * hd], K, V, bias.data(), &sink[t * nh]);
+        want.insert(want.end(), o.begin(), o.end());
+    }
     compare(name, out.read(), want);
 }
 
@@ -184,13 +294,19 @@ void test_attend(const char* name, int64_t pos, int64_t ring) {
 int main() {
     test_norms();
     test_depth_mix();
-    test_short_conv(false);
-    test_short_conv(true);
+    test_short_conv(false, 1);
+    test_short_conv(true, 1);
+    test_short_conv(false, 5);
+    test_short_conv(true, 5);
     test_situ_route_cap();
-    test_attend("attend_rel (3 positions)", 2, 0);
-    test_attend("attend_rel (window ring, pos 1500)", 1500, 1024);
-    test_attend("attend_rel (window, pos 300)", 300, 1024);
-    test_attend("attend_rel (global, pos 2999)", 2999, 0);
+    test_small_ops();
+    test_attend("attend_rel (3 positions)", 2, 1, 0, 0);
+    test_attend("attend_rel (window ring, pos 1500)", 1500, 1, 1024, 1280);
+    test_attend("attend_rel (window, pos 300)", 300, 1, 1024, 1280);
+    test_attend("attend_rel (global, pos 2999)", 2999, 1, 0, 0);
+    test_attend("attend_rel (global, 7 tokens, 2500)", 2500, 7, 0, 0);
+    test_attend("attend_rel (ring, 40 tokens, 1300)", 1300, 40, 1024, 1280);
+    test_attend("attend_rel (ring, 40 tokens, 100)", 100, 40, 1024, 1280);
     std::printf(fails ? "FAILED: %d\n" : "all passed\n", fails);
     return fails != 0;
 }

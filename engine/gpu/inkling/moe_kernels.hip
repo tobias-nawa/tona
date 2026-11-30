@@ -1,0 +1,122 @@
+// The router, the activation and the gather and combine of the experts, and the small F32 matrices of gpu/inkling.
+#include <cmath>
+
+#include "gpu/inkling/kernels.h"
+#include "gpu/inkling/reduce_dev.h"
+
+namespace tona::gpu::inkling {
+
+namespace {
+
+constexpr int kThreads = 256;
+
+// Larger of two (key, index) candidates; ties go to the lower index
+__device__ inline bool better(float v, int i, float ov, int oi) { return v > ov || (v == ov && i < oi); }
+
+__global__ void k_route(Route a) {
+    __shared__ float key[256], score[256], red_v[8];
+    __shared__ int red_i[8], sel[32];
+    const int t = threadIdx.x, nw = blockDim.x / kWave;
+    const float* logits = a.logits + (int64_t)blockIdx.x * a.n_expert;
+    float s = 0, k = -INFINITY;
+    if (t < a.n_expert) k = (s = sigmoid_f(logits[t])) + (a.bias ? a.bias[t] : 0.0f);
+    key[t] = k;
+    score[t] = s;
+    __syncthreads();
+    for (int r = 0; r < a.n_used; r++) {
+        float v = key[t];
+        int vi = t;
+        for (int off = kWave / 2; off > 0; off /= 2) {
+            const float pv = __shfl_xor(v, off, kWave);
+            const int pi = __shfl_xor(vi, off, kWave);
+            if (better(pv, pi, v, vi)) v = pv, vi = pi;
+        }
+        if (t % kWave == 0) red_v[t / kWave] = v, red_i[t / kWave] = vi;
+        __syncthreads();
+        if (t == 0) {
+            float bv = red_v[0];
+            int bi = red_i[0];
+            for (int w = 1; w < nw; w++)
+                if (better(red_v[w], red_i[w], bv, bi)) bv = red_v[w], bi = red_i[w];
+            sel[r] = bi;
+        }
+        __syncthreads();
+        if (t == sel[r]) key[t] = -INFINITY;
+        __syncthreads();
+    }
+    if (t == 0) {
+        float sum = 0;
+        for (int r = 0; r < a.n_used; r++) sum += score[sel[r]];
+        for (int r = 0; r < a.n_used; r++) {
+            a.idx[(int64_t)blockIdx.x * a.n_used + r] = sel[r];
+            a.w[(int64_t)blockIdx.x * a.n_used + r] = score[sel[r]] / (sum + a.eps) * a.scale;
+        }
+    }
+}
+
+__global__ void k_situ(const float* gu, float* act, int ff, int rows, float beta, float lb) {
+    const int64_t i = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= (int64_t)rows * ff) return;
+    const int64_t r = i / ff, j = i % ff;
+    const float g = gu[r * 2 * ff + j], u = gu[r * 2 * ff + ff + j];
+    const float a = beta * tanhf(g / beta) * sigmoid_f(g);
+    act[i] = a * (lb > 0.0f ? lb * tanhf(u / lb) : u);
+}
+
+__global__ void k_gather_f16(const float* x, const int32_t* tok, _Float16* out, int d) {
+    const float* src = x + (int64_t)tok[blockIdx.x] * d;
+    for (int i = threadIdx.x; i < d; i += blockDim.x) out[(int64_t)blockIdx.x * d + i] = (_Float16)src[i];
+}
+
+__global__ void k_combine_rows(float* acc, const float* y, const int32_t* pair, const float* w, int n_used, int d) {
+    for (int k = threadIdx.x; k < d; k += blockDim.x) {
+        float sum = 0;
+        for (int i = 0; i < n_used; i++) {
+            const int p = pair[blockIdx.x * n_used + i];
+            sum += w[p] * y[(int64_t)p * d + k];
+        }
+        acc[(int64_t)blockIdx.x * d + k] = sum;
+    }
+}
+
+__device__ inline float weight_at(const void* w, uint32_t type, int64_t i) {
+    if (type == 0) return static_cast<const float*>(w)[i];
+    return __uint_as_float((uint32_t)static_cast<const uint16_t*>(w)[i] << 16);  // BF16
+}
+
+// Wave (token) by block (row): 8 tokens of one row per block
+__global__ void k_small_gemm(SmallGemm a) {
+    const int wave = threadIdx.x / kWave, lane = threadIdx.x % kWave;
+    const int t = blockIdx.y * (kThreads / kWave) + wave;
+    if (t >= a.tokens) return;
+    const float* x = a.x + (int64_t)t * a.ldx;
+    float acc = 0;
+    for (int k = lane; k < a.in; k += kWave) acc += x[k] * weight_at(a.w, a.type, (int64_t)blockIdx.x * a.in + k);
+    for (int off = kWave / 2; off > 0; off /= 2) acc += __shfl_xor(acc, off, kWave);
+    if (lane == 0) a.y[(int64_t)t * a.ldy + blockIdx.x] = acc;
+}
+
+int blocks(int64_t n) { return (int)((n + kThreads - 1) / kThreads); }
+
+}  // namespace
+
+void route(const Route& a, hipStream_t s) {
+    const int threads = (a.n_expert + kWave - 1) / kWave * kWave;
+    hipLaunchKernelGGL(k_route, dim3(a.tokens), dim3(threads), 0, s, a);
+}
+void situ(const Situ& a, hipStream_t s) {
+    hipLaunchKernelGGL(k_situ, dim3(blocks((int64_t)a.rows * a.ff)), dim3(kThreads), 0, s, a.gu, a.act, a.ff, a.rows,
+                       a.beta, a.lb);
+}
+void gather_f16(const float* x, const int32_t* tok, _Float16* out, int rows, int d, hipStream_t s) {
+    if (rows > 0) hipLaunchKernelGGL(k_gather_f16, dim3(rows), dim3(kThreads), 0, s, x, tok, out, d);
+}
+void combine_rows(const CombineRows& a, hipStream_t s) {
+    hipLaunchKernelGGL(k_combine_rows, dim3(a.tokens), dim3(kThreads), 0, s, a.acc, a.y, a.pair, a.w, a.n_used, a.d);
+}
+void small_gemm(const SmallGemm& a, hipStream_t s) {
+    hipLaunchKernelGGL(k_small_gemm, dim3(a.rows, (a.tokens + kThreads / kWave - 1) / (kThreads / kWave)),
+                       dim3(kThreads), 0, s, a);
+}
+
+}  // namespace tona::gpu::inkling
