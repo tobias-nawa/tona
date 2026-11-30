@@ -86,6 +86,7 @@ void HistoryIndex::scan_section(const std::vector<Message>& msgs, const Section&
         }
     }
     p.anchors = anchors(clip_middle(text, 30000, 10000), 40);
+    p.all_anchors = anchors(clip_middle(text, 60000, 20000), 400);
     if (done) p.done_anchors.insert(p.anchors.begin(), p.anchors.end());
     if (open_phrase) p.open_anchors = p.anchors;
     p.fixed = p.error && p.passes;
@@ -104,7 +105,7 @@ double HistoryIndex::stale_of(size_t s) const {
     const PerSection& p = per_[s];
     // A later statement that names an anchor of this section replaces what it says: the precise signal first
     for (size_t t = s + 1; t < per_.size(); t++)
-        for (const auto& a : p.anchors)
+        for (const auto& a : p.all_anchors)
             if (per_[t].reversal_anchors.contains(a)) return 1;
     // Files this section read or edited that a later section edits again: a read is out of date then, an edit counts
     // half (the later edit often builds on it and is itself the current truth)

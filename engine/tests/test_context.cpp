@@ -309,7 +309,9 @@ void test_features() {
 // A later statement that replaces a value marks the section that held the old one as stale, not its own section
 void test_stale_reversal() {
     std::vector<Message> h{msg("system", "s")};
-    h.push_back(msg("user", "Use rates_ab12cd.csv for the exchange rates."));
+    std::string filler;  // more than 40 anchors before the one that is replaced later
+    for (int i = 0; i < 60; i++) filler += " src/file" + std::to_string(i) + ".cpp";
+    h.push_back(msg("user", "Look at" + filler + ". Use rates_ab12cd.csv for the exchange rates."));
     h.push_back(msg("assistant", "ok, rates_ab12cd.csv it is"));
     h.push_back(msg("user", "now something else"));
     h.push_back(call("Edit", "file_path", "ledger/rules.py"));

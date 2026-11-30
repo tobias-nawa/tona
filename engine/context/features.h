@@ -33,7 +33,8 @@ private:
         std::unordered_set<std::string> done_anchors;      // named next to "done", "fixed", "resolved"
         bool error = false, passes = false, instruction = false, decision = false, edit = false, fixed = false;
         double refetchable = 0, total = 0;
-        std::vector<std::string> anchors;
+        std::vector<std::string> anchors;      // the first 40: what the ranking features look at
+        std::vector<std::string> all_anchors;  // up to 400: what a later reversal statement is matched against
     };
     static void scan_section(const std::vector<Message>& msgs, const Section& sec, PerSection& p);
     std::vector<PerSection> per_;
