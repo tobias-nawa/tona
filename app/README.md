@@ -35,7 +35,7 @@ One index for notes and chats: `<data-dir>/index.db` (SQLite, mode 0600, `secure
 | Delete | removes the text at once and purges the index (merge, truncate the log): the text is in no file of the index afterwards; an edit starts the same purge in the background (one at a time, a search never waits for it), so its old text is out of the files within the purge time, about 0.3 s at 10,000 chunks; one purge also runs at start, in case the app died with one pending |
 | Rebuilt | the file is derived: it is built again when missing, damaged or of another schema version |
 | Chat about the notes | `search_notes` is served from the same index |
-| Speed | queries as typed: p95 under 65 ms on 10,000 chunks, measured on a busy machine; a pasted sentence (more than 6 words) is answered by the word arm alone: p95 under 90 ms at 18,000 chunks ([measurement](../research/measurements/2026-11-30-search-lexical-latency.md)) |
+| Speed | queries as typed: p95 under 45 ms on 10,000 chunks; a pasted sentence (more than 6 words) is answered by the word arm alone: p95 under 90 ms at 18,000 chunks ([measurement](../research/measurements/2026-11-30-search-lexical-latency.md)) |
 
 ## Notes
 

@@ -64,12 +64,13 @@ func loadCorpus(t *testing.T, ix *Index, dir string, target int) benchCorpus {
 		if c.chunks+len(d.Chunks) > target {
 			d.Chunks = d.Chunks[:target-c.chunks]
 		}
-		if err := ix.Replace(d); err != nil {
+		if err := ix.replace(d, false); err != nil {
 			t.Fatal(err)
 		}
 		c.docs = append(c.docs, d)
 		c.chunks += len(d.Chunks)
 	}
+	ix.Settle()
 	t.Logf("indexed %d chunks of %d files in %v", c.chunks, len(c.docs), time.Since(start).Round(time.Millisecond))
 	return c
 }
@@ -129,7 +130,7 @@ func maintenance(t *testing.T, ix *Index, c benchCorpus) {
 	for i := 1; i <= 3; i++ {
 		d.Ver = fmt.Sprint(i + 1)
 		s := time.Now()
-		if err := ix.Replace(d); err != nil {
+		if err := ix.replace(d, false); err != nil {
 			t.Fatal(err)
 		}
 		rep := time.Since(s)

@@ -16,8 +16,12 @@ type Doc struct {
 	Chunks                []Chunk
 }
 
-// Replace swaps every chunk of a source for the new ones, in one transaction.
-func (ix *Index) Replace(d Doc) error {
+// Replace swaps every chunk of a source for the new ones, in one transaction, and starts the background purge.
+func (ix *Index) Replace(d Doc) error { return ix.replace(d, true) }
+
+// replace is Replace; a sync pass over many sources passes purge false and starts one purge at its end (Settle), because
+// a purge per source made the first pass over 1,500 pages take three minutes.
+func (ix *Index) replace(d Doc, purge bool) error {
 	ix.mu.Lock()
 	defer ix.mu.Unlock()
 	tx, err := ix.db.BeginTx(context.Background(), nil)
@@ -43,8 +47,19 @@ func (ix *Index) Replace(d Doc) error {
 	// The old text of an edit is gone from the tables and zeroed in the pages (secure_delete); the segments of the
 	// FTS tables are merged by a purge that runs at once in the background, so a search never waits for it.
 	ix.dirty = true
-	ix.kickPurgeLocked()
+	if purge {
+		ix.kickPurgeLocked()
+	}
 	return nil
+}
+
+// Settle starts the background purge if text was replaced since the last one.
+func (ix *Index) Settle() {
+	ix.mu.Lock()
+	defer ix.mu.Unlock()
+	if ix.dirty {
+		ix.kickPurgeLocked()
+	}
 }
 
 // kickPurgeLocked starts the background purge unless one is queued already (one at a time; an edit that arrives during a

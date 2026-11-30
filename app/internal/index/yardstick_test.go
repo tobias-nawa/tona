@@ -31,7 +31,7 @@ func TestYardstick(t *testing.T) {
 		var f struct{ Path, Text string }
 		must(t, json.Unmarshal(line, &f))
 		c := NoteChunks(f.Text)
-		must(t, ix.Replace(Doc{Kind: KindNote, Src: f.Path, Ver: "1", Title: f.Path, Chunks: c}))
+		must(t, ix.replace(Doc{Kind: KindNote, Src: f.Path, Ver: "1", Title: f.Path, Chunks: c}, false))
 		files++
 		chunks += len(c)
 	})

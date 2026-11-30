@@ -104,6 +104,7 @@ func (s *Syncer) Sync() error {
 	if s.Chats != nil {
 		err = errors.Join(err, s.syncChats())
 	}
+	s.Index.Settle()
 	if err == nil {
 		s.noteGen, s.chatGen = ng, cg
 	}
@@ -133,7 +134,7 @@ func (s *Syncer) syncNotes() error {
 			}
 			continue
 		}
-		errs = append(errs, s.Index.Replace(Doc{Kind: KindNote, Src: st.Path, Ver: st.Rev, Title: st.Path, Chunks: NoteChunks(text)}))
+		errs = append(errs, s.Index.replace(Doc{Kind: KindNote, Src: st.Path, Ver: st.Rev, Title: st.Path, Chunks: NoteChunks(text)}, false))
 	}
 	return errors.Join(append(errs, s.drop(KindNote, have))...)
 }
@@ -162,7 +163,7 @@ func (s *Syncer) syncChats() error {
 		for i, m := range c.Messages {
 			roles[i], texts[i] = m.Role, m.Content
 		}
-		errs = append(errs, s.Index.Replace(Doc{Kind: KindChat, Src: st.ID, Ver: st.Rev, Title: st.Title, Chunks: ChatChunks(roles, texts)}))
+		errs = append(errs, s.Index.replace(Doc{Kind: KindChat, Src: st.ID, Ver: st.Rev, Title: st.Title, Chunks: ChatChunks(roles, texts)}, false))
 	}
 	return errors.Join(append(errs, s.drop(KindChat, have))...)
 }
