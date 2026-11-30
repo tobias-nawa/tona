@@ -31,7 +31,7 @@
     "verified": true,
     "commercial_use": "limited",
     "redistribution": "limited",
-    "notes": "LICENSE read: free to use, but an entity with more than 10M USD annual revenue (with affiliates) that uses it in Production for any Commercial Use needs a separate written commercial agreement; commercial use must display 'Built with Fastino GLiDE'; production is any deployment serving users or supporting business operations, including internal tools, free of charge; Qwen3.8 base remains Apache-2.0. Verdict policy (README, 2026-11-19): this licence term does not lower tona_fit; kept here for an installer label."
+    "notes": "LICENSE read: free to use, but an entity with more than 10M USD annual revenue (with affiliates) that uses it in Production for any Commercial Use needs a separate written commercial agreement; commercial use must display 'Built with Fastino GLiDE'; production is any deployment serving users or supporting business operations, including internal tools, free of charge; Qwen3.8 base remains Apache-2.0. Commercial use is limited or conditional; the installer shows the licence name and link."
   },
   "architecture": {
     "kind": "Qwen3.8-27B vision-language backbone with a 255-way readout (2.6 MB); linear-attention layers need flash-linear-attention for speed",

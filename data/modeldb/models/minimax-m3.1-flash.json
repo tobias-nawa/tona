@@ -69,7 +69,7 @@
     "verified": true,
     "commercial_use": "limited",
     "redistribution": "limited",
-    "notes": "LICENSE read. Grant is \"for non-commercial purposes\". Commercial Use needs (1) the notice \"Built with MiniMax M3.1-Flash\" and (2) a one-time notice to MiniMax, or a prior written authorization when the product earns more than USD 20 million a year. \"Commercial Use\" includes offering products or services for a fee and deploying fine-tuned or modified weights for any commercial purpose. Appendix of prohibited uses includes any military purpose. Not an open-source license. Verdict policy (README, 2026-11-19): this licence term does not lower tona_fit; kept here for an installer label."
+    "notes": "LICENSE read. Grant is \"for non-commercial purposes\". Commercial Use needs (1) the notice \"Built with MiniMax M3.1-Flash\" and (2) a one-time notice to MiniMax, or a prior written authorization when the product earns more than USD 20 million a year. \"Commercial Use\" includes offering products or services for a fee and deploying fine-tuned or modified weights for any commercial purpose. Appendix of prohibited uses includes any military purpose. Not an open-source license. Commercial use is limited or conditional; the installer shows the licence name and link."
   },
   "architecture": {
     "kind": "sparse-attention MoE with vision encoder (MiniMaxM3SparseForCausalLM)",
