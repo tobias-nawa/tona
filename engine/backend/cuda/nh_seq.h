@@ -87,11 +87,14 @@ public:
     // Whether the lookahead runs for the next layer of a pass of nb tokens: for the statistics, or while the prefetch
     // is on and the rule (prefetch_gate.h) does not pause it
     bool lookahead_wanted(int nb) const {
-        return la_.stats_on() || (prefetch_active() && pf_gate_.allow(share_.pcie_per, share_.cpu_one(nb), nb));
+        return la_.stats_on() ||
+               (prefetch_active() && pf_gate_.allow(share_.pcie_per, share_.at(pool_spinning()).cpu_one(nb), nb));
     }
 
     // Prefetch is for the promotion path: with every miss on the CPU (a cheap CPU call) the copies would only compete
-    bool prefetch_active() const { return pf_max_ > 0 && !(cpu_keep_ == kKeepAuto && share_.cheap_cpu_call()); }
+    bool prefetch_active() const {
+        return pf_max_ > 0 && !(cpu_keep_ == kKeepAuto && share_.at(pool_spinning()).cheap_cpu_call());
+    }
     void plan_layer(int moe_idx, int nb, LayerWorkPlan& plan, cudaStream_t compute_st);
     // The compute stream waits for the copies of the experts promoted by plan_layer (their kernels come after this)
     void wait_promoted(int moe_idx, cudaStream_t compute_st);

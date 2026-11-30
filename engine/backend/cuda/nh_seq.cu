@@ -320,7 +320,7 @@ void NhOffloadEngine::plan_layer(int moe_idx, int nb, LayerWorkPlan& plan, cudaS
     }
     mark_hit_work(plan, compute_st, ev_fill_done_[moe_idx]);
     const int n_miss = static_cast<int>(plan.cpu_exps.size());
-    const int keep = choose_keep(cpu_keep_, share_, n_miss, nb);
+    const int keep = choose_keep(cpu_keep_, share_.at(pool_spinning()), n_miss, nb);
     if (keep >= 0 && n_miss > keep) promote_misses(moe_idx, nb, nu, keep, plan);
     nh_fill_cpu_weights(ids, ew, miss_pos_, nb, nu, plan);
     stats_.cpu_experts += plan.n_cpu_exps;

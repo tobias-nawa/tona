@@ -156,7 +156,7 @@ void OffloadEngine::plan_layer(uint32_t l, int nb, LayerWorkPlan& plan, cudaStre
 
     mark_hit_work(plan, compute_st, ev_fill_done_[l]);
     const int n_miss = static_cast<int>(plan.cpu_exps.size());
-    const int keep = choose_keep(cpu_keep_, share_, n_miss, nb);
+    const int keep = choose_keep(cpu_keep_, share_.at(pool_spinning()), n_miss, nb);
     if (keep >= 0 && n_miss > keep) promote_misses(l, nb, nu, keep, plan);
     fill_cpu_weights(ids, ew, miss_pos_, nb, nu, plan);
     stats_.cpu_experts += plan.n_cpu_exps;

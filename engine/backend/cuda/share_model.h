@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <vector>
 
+#include "cpu/team_pool.h"
+
 namespace tona::cuda {
 
 constexpr int kKeepAuto =
@@ -13,15 +15,32 @@ constexpr int kKeepAuto =
 // after a fixed `cpu0` for the call, the copy engine moves one expert in `pcie_per` ms. The two overlap only partly
 // (the GPU waits for the copies, the CPU shares the memory controller with them): a pass is charged the longer side
 // plus kOverlapLoss of the shorter one.
+// Whether the CPU team spins between calls right now (a relaxed load)
+inline bool pool_spinning() { return cpu::TeamPool::instance().spinning(); }
+
 struct ShareModel {
     // cpu_tok: ms per expert for every token of the pass beyond the first (the experts of a pass share its misses, one
     // call computes all of its tokens: 0.014 ms per expert and token measured, so 6 tokens cost 4 times one)
     double cpu0 = 0, cpu_per = 0, pcie_per = 0, cpu_tok = 0;
+    // The same prices while the CPU team spins between the calls (cpu::TeamPool::spinning()); the team changes its wait
+    // mode at run time, so a decision uses the prices of the mode it runs in
+    double spin_cpu0 = 0, spin_cpu_per = 0, spin_cpu_tok = 0;
+    bool has_spin = false;
     bool valid = false;
     static constexpr double kOverlapLoss = 0.5;
 
     // The CPU price of one expert in a pass of nb tokens (0 when not calibrated)
     double cpu_one(int nb) const { return valid ? cpu0 + cpu_per + cpu_tok * (nb - 1) : 0.0; }
+
+    ShareModel at(bool spinning) const {
+        ShareModel m = *this;
+        if (spinning && has_spin) {
+            m.cpu0 = spin_cpu0;
+            m.cpu_per = spin_cpu_per;
+            m.cpu_tok = spin_cpu_tok;
+        }
+        return m;
+    }
 
     double cost(int n, int keep, int nb = 1) const {
         const double cpu = keep > 0 ? cpu0 + (cpu_per + cpu_tok * (nb - 1)) * keep : 0.0;
