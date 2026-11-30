@@ -188,3 +188,17 @@ and the scale of the 256 block separately, so that the int32 accumulator sums `g
 256 block and the float scaling happens once per block and tile element. Types with offsets (Q4_K to Q6_K, IQ1_S) need
 the sum of the activations per group as a second integer term. Non-integer group scales (NVFP4, Q8_0 blocks of 32) keep
 the F16 kernel. Not started.
+
+### Run 4, bound on lever 1 from the expert-kernel ablation (before building it)
+
+The ablation of run 3 (grouped expert GEMM, gate/up of 128 experts, 4,096 pairs, one layer; `test_cuda_ik_gemm --bench`
+with parts of the loop left out one at a time) took 2.69 ms with everything, 2.29 ms without the multiplication
+(mma), 1.72 ms without the weight decode, 2.29 ms without the activation load, 0.57 ms without all three. The
+multiplication is 0.4 ms of 2.7 (15 %). A faster multiply, even an infinitely fast one, therefore takes at most 15 % off
+the expert time (49 % of the chunk); the dense matrices (14 % of the chunk) are multiplication bound (32 to 36 of 54
+TFLOPS) and could gain at most about half. Bound for lever 1: 0.15 x 49 % + 0.5 x 14 % = 14 % of the chunk, 976 to about
+1,100 tok/s, below the 1,100 to 1,300 expected in the plan above, before the cost of a coarser activation scale and of
+new decoder contracts for every weight type. The decode of the weights (1.0 ms, 37 %) and the fixed part of the loop
+(0.6 ms) are what costs; decode is amortized by more tokens per expert, which is lever 4 (and needs lever 2, because the
+attention grows with the chunk). Recommended order from this evidence: 2 (attention), 4 (chunk size), then decode
+work for the experts, lever 1 last or not at all.
