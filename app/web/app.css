@@ -130,7 +130,10 @@ code { font-family: var(--mono); font-size: 0.92em; }
 .danger { background: var(--danger); color: #fff; }
 
 .canvas { padding: 24px 26px; min-width: 0; overflow-y: auto; }
-.canvas p { margin: 0; font-size: 14px; }
+.chead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-bottom: 14px; }
+.chead h3 { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -0.015em; }
+.chead span { font-size: 13.5px; color: var(--muted); }
+.canvas .add { margin: 6px 0 0; border-top: 1px solid var(--line); padding-top: 14px; color: var(--muted); font-size: 14px; }
 
 dialog {
   border: 0; border-radius: 14px; padding: 22px 24px; max-width: min(460px, calc(100vw - 32px)); width: 100%;
