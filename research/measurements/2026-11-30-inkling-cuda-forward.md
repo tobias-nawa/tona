@@ -161,6 +161,9 @@ average 2.9 / 4.3 / 3.9, other programs 0.0 % of the threads, swap 0; quiet chec
 |---|---|---|---|---|---|---|---|
 | Code | 9,999 | 0.6201 | 0.6183 | -0.00181 | [-0.00436, +0.00074] | 0.0405 | 98.26 % |
 | Shell | 9,999 | 0.9045 | 0.9042 | -0.00033 | [-0.00289, +0.00223] | 0.0456 | 97.84 % |
+| Code, 512-token chunks (the arm the server runs; `--width 512`) | 9,999 | 0.6201 | 0.6179 | -0.00219 | [-0.00462, +0.00024] | 0.0401 | 98.37 % |
+
+The 512-token run was made afterwards on the same machine (quiet check ok at 16:22 and 16:24); the first two rows use chunks of 128.
 
 Verdict: pass on both texts (upper end 0.0007 and 0.0022, limit 0.01). The wide pass is not worse than the narrow one
 on average (the mean is slightly negative on both); single tokens change by 0.04 nats on average, the spread of a

@@ -141,15 +141,15 @@ void add_nll(std::vector<double>& nll, std::vector<int>& top, const float* lg, s
     top.push_back((int)arg);
 }
 
-// Teacher-forced -log p of a text through the narrow path (passes of 8) and the wide path (chunks of 128): the mean
-// difference with its 95 % interval (the rule of docs/backends/README.md#checks) and the top-1 agreement
-int nll_ab(tona::cuda::IkForward& fw, const std::vector<int32_t>& ids, size_t vocab, size_t real) {
+// Teacher-forced -log p of a text through the narrow path (passes of 8) and the wide path (chunks of 128, or `--width
+// W`): the mean difference with its 95 % interval (the rule of docs/backends/README.md#checks) and the top-1 agreement
+int nll_ab(tona::cuda::IkForward& fw, const std::vector<int32_t>& ids, size_t vocab, size_t real, size_t wide) {
     fw.warm();
     std::vector<double> nll[2];
     std::vector<int> top[2];
     for (int arm = 0; arm < 2; arm++) {
         fw.reset();
-        const size_t w = arm ? 128 : 8;
+        const size_t w = arm ? wide : 8;
         std::vector<float> lg(w * vocab);
         for (size_t i = 0; i < ids.size(); i += w) {
             const size_t c = std::min(w, ids.size() - i);
@@ -244,6 +244,18 @@ void dump(const Options& o, const std::vector<int32_t>& ids, size_t vocab, tona:
     }
 }
 
+// The modes that only need the forward: they return their exit code
+int run_forward_mode(const Options& o, tona::cuda::IkForward& fw, const tona::Inkling2LoopModel& model,
+                     const std::vector<int32_t>& ids) {
+    if (o.nll_ab)
+        return nll_ab(fw, ids, (size_t)model.hp().vocab, (size_t)model.hp().vocab_real,
+                      o.width > 0 ? (size_t)o.width : 128);
+    if (o.prefill > 0) return prefill_run(fw, ids, o.prefill);
+    if (o.width > 0) return width_run(fw, ids, o.width);
+    if (o.time_n > 0) return time_run(fw, ids, o.time_n);
+    return -1;
+}
+
 int run(const Options& o) {
     const auto base = tona::load_model(o.model);
     const auto& model = tona::model_as<tona::Inkling2LoopModel>(*base);
@@ -256,10 +268,10 @@ int run(const Options& o) {
     else
         fw = std::make_unique<tona::cuda::IkForward>(model, o.ctx > 0 ? o.ctx : (int64_t)ids.size() + o.time_n + 16);
     if (fw) fw->warm();
-    if (fw && o.nll_ab) return nll_ab(*fw, ids, (size_t)model.hp().vocab, (size_t)model.hp().vocab_real);
-    if (fw && o.prefill > 0) return prefill_run(*fw, ids, o.prefill);
-    if (fw && o.width > 0) return width_run(*fw, ids, o.width);
-    if (fw && o.time_n > 0) return time_run(*fw, ids, o.time_n);
+    if (fw) {
+        const int rc = run_forward_mode(o, *fw, model, ids);
+        if (rc >= 0) return rc;
+    }
     dump(o, ids, model.hp().vocab, fw.get(), oracle.get());
     return 0;
 }
