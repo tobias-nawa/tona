@@ -297,6 +297,7 @@ def late_arm(enc, chunks: list[str], owners: list[str]) -> dict:
 
     def search(query: str) -> list[str]:
         scores = enc.similarity(enc.encode_query([query]), docs)[0]
-        return files_of(np.argsort(-np.asarray(scores), kind="stable")[:POOL].tolist(), owners)
+        scores = scores.cpu().numpy() if hasattr(scores, "cpu") else np.asarray(scores)
+        return files_of(np.argsort(-scores, kind="stable")[:POOL].tolist(), owners)
 
     return {"search": search, "build": build, "chunks": len(chunks)}
