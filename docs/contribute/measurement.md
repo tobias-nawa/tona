@@ -58,6 +58,8 @@ Named workloads of `scripts/ab.py`; prompts from `scripts/make_corpus.py` (one c
 | R7 long context | big | `scripts/ab.py` workload `huge`; `bench/needle --hard` at the targeted lengths, one text each | 1 per arm |
 | R8 pressure | big | 20 requests, 10 under page-cache pressure, `TONA_DIAG=1`: `scripts/r8_pressure.py --build <build> --pressure-files '<glob of big unused files>'` (RAM only, capped, port 8091) | 1; a second only if the first misses the expectation |
 
+Compare memory policies (`TONA_PRIORITY`) interleaved per pair, never one series after the other: `r8_pressure.py --policies work,balanced --pairs 20` (`--sequential` warns). Two sequential series showed 2 to 4 times the evicted time for one policy that the interleaved series did not reproduce ([2026-11-29-pr45-long-context.md](../../research/measurements/2026-11-29-pr45-long-context.md)).
+
 | The change affects | R5 workloads |
 |---|---|
 | decode, no attention change | `short`, `set` |
