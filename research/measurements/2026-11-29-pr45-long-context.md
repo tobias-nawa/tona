@@ -509,8 +509,18 @@ differences of **decode** reach -3.9 % (2K, N = 8, rounds 5 and 6) and +6.0 % (3
 B is not slower in the first tokens: the -13 % of the deterministic-mode check does not appear here. The two protocols differ: the check had
 the 30K prompt as the **first** request of each server start and no 2K request before it; here a 2K request precedes the 30K one. In the
 check, A in default mode was as fast as A in deterministic mode (64.7 against 64.6), while B in default mode was slower than B in deterministic mode (56.1 against 64.5),
-so the difference sits in one build and one mode. Not yet separated: the 30K prompt as the first request of a server, B default against A default. That is a prefill-only
-run of 1 min per round (2 to 6 rounds), proposed to the coordinator.
+so the difference sits in one build and one mode. Not yet separated: the 30K prompt as the first request of a server, B default against A default. That was run
+next (`--targets 30000:8`, 6 rounds, 52 s each, quiet check before and after inside the job: warnings only):
+
+| Metric (30K as the first request after a start, 8 tokens) | A median | B median | B vs A, mean [95 % CI] | Verdict |
+|---|---|---|---|---|
+| **prefill** | 2023.6 | 2023.4 | -0.00 % [-0.50, +0.50] | equal |
+| **decode** | 65.5 (62.7 to 65.6) | 65.5 (61.5 to 65.6) | -0.28 % [-3.97, +3.41] | inside -5 to +5 % |
+
+B is not slower after a start either. The 8-token **decode** has two modes in both builds: about 65.5 tok/s in most rounds and 56 to 62.7 tok/s in some
+(A: 62.7 here, 58.7 and 58.5 in the early-decode block, 59.9 and 59.0 in the deterministic-mode check; B: 61.5 here, 55.5 to 59.7 in that check).
+In the deterministic-mode check B was in the low mode in five of six rounds, which made the -13 %; the low mode is not a property of B. Cause of the low mode: not known
+(open; the 2K **prefill** has a low mode as well, open question 1).
 
 ## Against the plan
 
