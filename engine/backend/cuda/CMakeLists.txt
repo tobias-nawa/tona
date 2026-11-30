@@ -77,3 +77,10 @@ target_link_libraries(test_cuda_moe_tc_types PRIVATE tona_backend_cuda)
 set_target_properties(test_cuda_moe_tc_types PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
 add_test(NAME cuda_moe_tc_types COMMAND test_cuda_moe_tc_types)
 set_tests_properties(cuda_matvec PROPERTIES LABELS gpu)
+
+# Inkling short convolution against the CPU reference and across call widths; needs the GPU, no model file
+add_executable(test_cuda_ik_conv tests/test_cuda_ik_conv.cu)
+target_link_libraries(test_cuda_ik_conv PRIVATE tona_backend_cuda)
+set_target_properties(test_cuda_ik_conv PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+add_test(NAME cuda_ik_conv COMMAND test_cuda_ik_conv)
+set_tests_properties(cuda_ik_conv PROPERTIES LABELS gpu)
