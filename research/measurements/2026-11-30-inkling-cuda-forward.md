@@ -504,3 +504,31 @@ llama.cpp b12828 measured on the same VM and GPU (`llama-bench`, 3 rounds): 1,89
 | 4,096 (chunk 2,048) | 1,804 | 1,698.9 | 1.06 |
 | 16,384 | 1,674 | 1,488.0 | 1.13 |
 | 32,768 | 1,542 | 1,285.8 | 1.20 |
+
+## Attention for the wide passes: 3 query heads per KV head and asynchronous K/V tiles
+
+Plan (written before the AB/BA run). Scope: `tona-ik-dump --prefill`, 5177fdb7 (A) against the working tree (B), AB/BA over 4
+rounds, one arm per GPU of the RTX 5060 Ti VM swapped every round, prompts of 512 (chunk 512), 4,096, 16,384 and 32,768
+tokens (chunk 2,048); about 25 min. Change: a block takes the 3 query heads of one KV head and 32 queries (K, V and
+the bias rows loaded once for the three heads, Q in registers), and K and V of a tile are copied with `cp.async`
+while the other half of the previous tile computes (2 barriers per tile instead of 4). Expectation: attention was 21 %
+of a chunk at 32K depth and 6 % at 2,048 tokens; single runs gave 1,542 to 1,690 tok/s at 32K (+9.6 %) and 1,804 to
+1,851 at 4K (+2.6 %), so I expect +9 % at 32K, +5 % at 16K, +2 % at 4K and 0 to +1 % at 512 (tolerance 3 points). Rule 3
+follows if the per-token output differs from A beyond bit-identity. Active tooling: none (no `TONA_IK_PROF`, no switches).
+
+Result. Conditions: same VM; one arm per GPU, swapped every round; `quiet_check` ok before (22:48) and after (22:56).
+Prefill rate (tok/s, mean of the last round of the four runs; each run's rounds agree within 1 %):
+
+| Prompt | A (5177fdb7) | B | Gain | Expectation |
+|---|---|---|---|---|
+| 512 tokens (chunk 512) | 1,415 | 1,423 | +0.6 % | 0 to +1 % |
+| 4,096 (chunk 2,048) | 1,814 | 1,863 | +2.7 % | +2 % |
+| 16,384 | 1,686 | 1,788 | +6.0 % | +5 % |
+| 32,768 | 1,553 | 1,703 | +9.6 % | +9 % |
+
+All within the tolerance. A first variant without the asynchronous copies (3 heads per block, Q in registers) gave +1.6 %
+at 4K and +4.8 % at 32K; with a Q tile in shared memory it lost 40 % of the attention speed (one block per SM: the SM
+holds 100 KiB). Rule 3: the pooled numbers of the rule-3 run are those of the run before this change to the digit (code
+-0.0056, -0.0049, -0.0001, +0.0041; shell -0.0001, -0.0017, -0.0060, +0.0010 mean d per offset), so the kernel gives
+the same results as before (same operations per score, only other scheduling) and the earlier verdict (upper ends
++0.0010 and +0.0008 nats, limit 0.01) stands. Kept.

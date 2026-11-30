@@ -158,7 +158,7 @@ void IkForward::Impl::attention(const Inkling2Visit& v, float* in[3], float* out
                  splits};
     // TONA_IK_ATTN_SIMT=1: the SIMT kernel also for wide passes (test switch for A/B runs)
     static const bool simt = env::flag("TONA_IK_ATTN_SIMT");
-    if (wide_pass && !simt)
+    if (wide_pass && !simt && ik_attention_tc_supported(a))
         launch_ik_attention_tc(a, st);
     else
         launch_ik_attention(a, st);
