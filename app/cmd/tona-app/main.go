@@ -25,6 +25,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/notes"
 	"github.com/tobias-nawa/tona/app/internal/server"
+	"github.com/tobias-nawa/tona/app/internal/sources"
 	"github.com/tobias-nawa/tona/app/web"
 )
 
@@ -124,6 +125,11 @@ func run(o options) error {
 		return err
 	}
 	defer pages.Close()
+	files, err := sources.Open(filepath.Join(o.dataDir, "sources"))
+	if err != nil {
+		return err
+	}
+	go forgetLoop(files)
 	ui, err := fs.Sub(web.Files, ".")
 	if err != nil {
 		return err
@@ -145,7 +151,7 @@ func run(o options) error {
 	if ctl != nil {
 		defer ctl.Close()
 	}
-	srv := server.NewHTTPServer(server.New(server.Config{Port: o.port, Token: token, Engine: eng, Chats: store, Notes: pages,
+	srv := server.NewHTTPServer(server.New(server.Config{Port: o.port, Token: token, Engine: eng, Chats: store, Notes: pages, Sources: files,
 		Control: ctl, Agent: runner, Web: ui}))
 	announce(o, token)
 	return serve(srv, ln)
@@ -191,4 +197,17 @@ func serve(srv *http.Server, ln net.Listener) error {
 func isTerminal(f *os.File) bool {
 	info, err := f.Stat()
 	return err == nil && info.Mode()&os.ModeCharDevice != 0
+}
+
+// forgetLoop deletes the sources past the "forget after 90 days" setting (off by default): at the start and then every
+// hour, which is fine-grained enough for a limit counted in days.
+func forgetLoop(files *sources.Store) {
+	for {
+		if n, err := files.Sweep(); err != nil {
+			log.Printf("sources: forgetting failed: %v", err)
+		} else if n > 0 {
+			log.Printf("sources: forgot %d sources not used for 90 days", n)
+		}
+		time.Sleep(time.Hour)
+	}
 }

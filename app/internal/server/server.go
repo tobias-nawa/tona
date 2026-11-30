@@ -15,6 +15,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/enginectl"
 	"github.com/tobias-nawa/tona/app/internal/notes"
+	"github.com/tobias-nawa/tona/app/internal/sources"
 )
 
 // DefaultPort of tona-app: next to the engine's 8662, clear of 8663 (the engine's fallback port) and of the test
@@ -31,6 +32,7 @@ type Config struct {
 	Engine  *engine.Client
 	Chats   *chats.Store
 	Notes   *notes.Store
+	Sources *sources.Store
 	Agent   *agent.Runner         // the chat about the notes
 	Control *enginectl.Controller // nil: the app cannot start or stop the engine
 	Web     fs.FS                 // the UI files, index.html at the root
@@ -59,6 +61,7 @@ func New(cfg Config) http.Handler {
 	mux.HandleFunc("POST /api/chats/{id}/messages", s.sessions.require(s.sendMessage))
 	s.notesRoutes(mux)
 	s.noteChatRoutes(mux)
+	s.sourceRoutes(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "No such API route.")
 	})
