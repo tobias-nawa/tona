@@ -1,0 +1,16 @@
+# Native PDFium of tona-parse (app/parse/). scripts/pdfium.sh downloads the archive, checks its SHA-256 and unpacks it
+# into work/pdfium/. Build: PDFium built by the public workflows of bblanchon/pdfium-binaries (MIT) from the upstream
+# branch named in the release; there are no signatures or attestations, so the hash pins the bytes someone looked at.
+# Update: pick a release at least two weeks old from https://github.com/bblanchon/pdfium-binaries/releases, copy the
+# `digest` of each asset (gh api repos/bblanchon/pdfium-binaries/releases/tags/<tag>) and compare the unpacked
+# `licenses/` folder with docs/contribute/licenses.md.
+
+[pdfium]
+release = "chromium/8152"
+repository = "https://github.com/bblanchon/pdfium-binaries"
+commit = "0dc8e9598ab4496f8620043ec2c3f2eabf4eea33"
+license = "BSD-3-Clause AND Apache-2.0 (PDFium and its third-party libraries, see licenses/ in the archive)"
+
+[pdfium.sha256]
+"pdfium-linux-x64.tgz" = "384ab5c51882408a143a21f9c14dcd2caf1f75280ae41c554d0489b46c3dba9f"
+"pdfium-linux-arm64.tgz" = "c6ed1a91234aede0cfafdc09c401b83bd44ac69deafc4599fda75d511c36403e"
