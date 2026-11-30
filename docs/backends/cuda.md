@@ -7,6 +7,8 @@ proposal. Phase 0 was measured on an RTX 5060 Ti 16 GB (`sm_120`, CUDA 13.2, hea
 proposal: [43-cuda-backend-proposal.md](../../research/43-cuda-backend-proposal.md). Marks: [V] read, [S] search result only, [M] measured by us, [K]
 general knowledge (2026-11-28).
 
+Toolkit: CUDA 13.0 is the minimum (`find_package(CUDAToolkit 13.0 REQUIRED)`); the backend was built and tested with 13.0.88 (RTX 4090 VM), 13.2 (RTX 5060 Ti VM), 13.4 and 13.5 (GB10), and no older toolkit.
+
 Classes: [pc-12gb-vram.md](../hardware/pc-12gb-vram.md), [pc-16gb-vram.md](../hardware/pc-16gb-vram.md),
 [pc-24gb-and-larger.md](../hardware/pc-24gb-and-larger.md).
 
