@@ -42,13 +42,15 @@
         <h2>Notes</h2>
         <button id="settings-open-notes" class="plain" type="button">Settings</button>
       </div>
-      <button id="note-new" class="newbtn" type="button">New page</button>
-      <p id="note-tree-empty" class="coming" hidden>No pages yet. Notes are Markdown files in a folder on this PC.</p>
+      <label for="note-search" class="sr">Search notes</label>
+      <input id="note-search" class="search" type="search" placeholder="Search notes" autocomplete="off" maxlength="80">
       <nav id="note-tree" class="treebox" aria-label="Pages"></nav>
+      <button id="note-new" class="pg newpg" type="button"><span class="tw">+</span>New page</button>
+      <p id="note-tree-empty" class="coming" hidden>No pages yet. Notes are Markdown files in a folder on this PC.</p>
       <p id="notes-skipped" class="coming" hidden></p>
       <div class="tree-foot">
         <button id="note-undo" class="plain" type="button">Undo</button>
-        <button id="note-history" class="plain" type="button">History</button>
+        <button id="note-history" class="plain" type="button">Changes</button>
       </div>
     </section>
     <section id="panel-sources" class="panel" role="tabpanel" aria-labelledby="tab-sources" hidden>
@@ -67,6 +69,11 @@
         <button id="more" class="cv phone" type="button" aria-label="Chat options" disabled>More</button>
       </div>
     </div>
+    <div id="engine-banner" class="notice" role="status" hidden>
+      <span id="engine-banner-text"></span>
+      <button id="engine-start" class="send sm" type="button" hidden>Start</button>
+      <pre id="engine-log" class="log" hidden></pre>
+    </div>
     <p id="notice" class="notice" role="alert" hidden></p>
     <ol id="messages" class="msgs" aria-label="Messages"></ol>
     <p id="status" class="sr" role="status"></p>
@@ -79,51 +86,48 @@
     </form>
   </section>
 
-  <section id="note-main" class="notes-main" aria-labelledby="note-title">
-    <div class="chat-head">
-      <button id="note-back" class="pback phone" type="button">Pages</button>
-      <h2 id="note-title">Notes</h2>
-      <div class="actions">
-        <span id="note-status" class="muted small" role="status"></span>
-        <button id="note-save" class="send" type="button" disabled>Save</button>
-        <button id="note-rename" class="plain" type="button" disabled>Rename</button>
-        <button id="note-move" class="plain" type="button" disabled>Move</button>
-        <button id="note-delete" class="plain" type="button" disabled>Delete</button>
-      </div>
-    </div>
-    <p id="note-notice" class="notice" role="alert" hidden></p>
+  <section id="note-main" class="notes-main" aria-label="Page">
     <p id="note-empty" class="welcome">Pick a page, or create one with New page.</p>
-    <div id="note-body" class="note-body" hidden>
-      <div class="modes phone" role="group" aria-label="Show">
-        <button id="note-mode-edit" class="ghost" type="button" aria-pressed="true">Edit</button>
-        <button id="note-mode-view" class="ghost" type="button" aria-pressed="false">View</button>
-      </div>
-      <div id="note-panes" class="note-panes" data-mode="edit">
-        <label for="note-editor" class="sr">Page text</label>
-        <textarea id="note-editor" class="editor" spellcheck="true" autocomplete="off" maxlength="262144" disabled></textarea>
-        <div class="viewbox">
-          <p id="note-vbanner" class="notice" hidden>
-            <span id="note-vbanner-text"></span>
-            <button id="note-vback" class="plain" type="button">Back to the page</button>
-          </p>
-          <article id="note-view" class="md" aria-label="Page"></article>
+    <div id="note-body" class="note" hidden>
+      <button id="note-back" class="pback phone" type="button">Pages</button>
+      <div class="note-bar">
+        <p id="note-path" class="path">
+          <span id="note-path-text"></span> · <button id="note-versions-open" class="textlink" type="button">History</button>
+          · <span id="note-versions-count">0 versions</span>
+        </p>
+        <div class="note-actions">
+          <span id="note-status" class="muted small" role="status"></span>
+          <button id="note-save" class="send sm" type="button" hidden>Save</button>
+          <button id="note-done" class="plain" type="button" hidden>Done</button>
+          <button id="note-edit" class="plain" type="button">Edit</button>
+          <button id="note-rename" class="plain" type="button">Rename</button>
+          <button id="note-move" class="plain" type="button">Move</button>
+          <button id="note-delete" class="plain" type="button">Delete</button>
         </div>
       </div>
-      <div class="note-extra">
-        <section aria-labelledby="note-bl-title">
-          <h3 id="note-bl-title">Backlinks</h3>
-          <ul id="note-backlinks" class="plainlist"></ul>
-        </section>
-        <details>
-          <summary>Versions (<span id="note-versions-count">0</span>)</summary>
-          <ul id="note-versions" class="plainlist"></ul>
-        </details>
+      <h2 id="note-title" class="note-title">Page</h2>
+      <p id="note-notice" class="notice" role="alert" hidden></p>
+      <p id="note-vbanner" class="notice" hidden>
+        <span id="note-vbanner-text"></span>
+        <button id="note-vback" class="textlink" type="button">Back to the page</button>
+      </p>
+      <article id="note-view" class="md" aria-label="Page text"></article>
+      <label for="note-editor" class="sr">Page text</label>
+      <textarea id="note-editor" class="editor" spellcheck="true" autocomplete="off" maxlength="262144" hidden></textarea>
+      <div id="note-kids" class="kids" hidden>
+        <b>Pages under <span id="note-kids-name"></span></b>
+        <span id="note-kids-list" class="linkrow"></span>
+      </div>
+      <div class="back">
+        <b>Linked from</b>
+        <span id="note-backlinks" class="linkrow"></span>
       </div>
     </div>
   </section>
 
   <aside class="canvas" aria-label="Canvas">
-    <p class="muted">The canvas is coming: results of a chat will appear here.</p>
+    <div class="chead"><h3>Canvas</h3><span>Empty</span></div>
+    <p class="add">Results of this chat will appear here.</p>
   </aside>
 </main>
 
@@ -133,6 +137,10 @@
     <dt>Engine</dt><dd id="engine-url">unknown</dd>
     <dt>State</dt><dd id="engine-state">unknown</dd>
   </dl>
+  <div class="btns engine-btns" id="engine-btns" hidden>
+    <button id="engine-start-settings" class="ghost" type="button">Start engine</button>
+    <button id="engine-stop" class="ghost" type="button">Stop engine</button>
+  </div>
   <p class="muted">More settings are coming.</p>
   <div class="btns">
     <button id="signout" class="ghost" type="button">Sign out</button>
@@ -140,9 +148,18 @@
   </div>
 </dialog>
 
+<dialog id="engine-stop-dialog" aria-labelledby="engine-stop-title">
+  <h2 id="engine-stop-title">Stop the engine?</h2>
+  <p>Answers that are being written end now. The engine stays off until you start it again.</p>
+  <div class="btns">
+    <button class="ghost" type="button" id="engine-stop-cancel">Cancel</button>
+    <button class="danger" type="button" id="engine-stop-confirm">Stop</button>
+  </div>
+</dialog>
+
 <dialog id="canvas-sheet" class="sheet" aria-labelledby="canvas-title">
   <h2 id="canvas-title">Canvas</h2>
-  <p class="muted">The canvas is coming: results of a chat will appear here.</p>
+  <p class="muted">Results of this chat will appear here.</p>
   <button class="bigbtn ghost" type="button" data-close>Close</button>
 </dialog>
 
@@ -210,8 +227,16 @@
   </div>
 </dialog>
 
+<dialog id="note-versions-dialog" class="wide" aria-labelledby="note-versions-title">
+  <h2 id="note-versions-title">History</h2>
+  <ul id="note-versions" class="plainlist"></ul>
+  <div class="btns">
+    <button class="send" type="button" id="note-versions-close">Close</button>
+  </div>
+</dialog>
+
 <dialog id="note-history-dialog" class="wide" aria-labelledby="note-history-title">
-  <h2 id="note-history-title">History</h2>
+  <h2 id="note-history-title">Changes</h2>
   <p id="note-history-error" class="notice" role="alert" hidden></p>
   <ul id="note-journal" class="plainlist"></ul>
   <div class="btns">
