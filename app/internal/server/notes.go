@@ -24,7 +24,6 @@ func (s *api) notesRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/notes/rename", r(s.noteRename))
 	mux.HandleFunc("POST /api/notes/move", r(s.noteMove))
 	mux.HandleFunc("POST /api/notes/delete", r(s.noteDelete))
-	mux.HandleFunc("POST /api/notes/links", r(s.noteLinks))
 	mux.HandleFunc("GET /api/notes/versions", r(s.noteVersions))
 	mux.HandleFunc("GET /api/notes/version", r(s.noteVersion))
 	mux.HandleFunc("POST /api/notes/restore", r(s.noteRestore))
@@ -93,15 +92,6 @@ func (s *api) noteDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	e, err := s.cfg.Notes.Delete(b.Path, b.Children)
 	reply(w, http.StatusOK, e, err)
-}
-
-func (s *api) noteLinks(w http.ResponseWriter, r *http.Request) {
-	var b struct{ Path, Text string }
-	if !readJSONMax(w, r, &b, maxNoteBody) {
-		return
-	}
-	li, err := s.cfg.Notes.Links(b.Path, b.Text)
-	reply(w, http.StatusOK, map[string]any{"links": li}, err)
 }
 
 func (s *api) noteVersions(w http.ResponseWriter, r *http.Request) {
