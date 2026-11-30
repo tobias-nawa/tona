@@ -4,7 +4,7 @@
 
 #include <vector>
 
-#include "media/encoder_ref.h"
+#include "media/image/encoder_ref.h"
 
 namespace tona::vision {
 

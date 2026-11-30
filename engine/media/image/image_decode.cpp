@@ -1,4 +1,4 @@
-#include "media/image_decode.h"
+#include "media/image/image_decode.h"
 
 #include <cctype>
 #include <cstring>

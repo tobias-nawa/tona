@@ -1,4 +1,4 @@
-#include "media/image_tokens.h"
+#include "media/image/image_tokens.h"
 
 #include <algorithm>
 

@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "gguf/tokenizer.h"
-#include "media/mmproj.h"
+#include "media/image/mmproj.h"
 #include "models/chat/chat_format.h"
 #include "models/model_base.h"
 #include "models/nemotron_h/dflash.h"

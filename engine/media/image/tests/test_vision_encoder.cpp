@@ -2,8 +2,8 @@
 #include <cmath>
 
 #include "gguf/gguf.h"
-#include "media/encoder_ref.h"
-#include "media/tests/vision_fixture.h"
+#include "media/image/encoder_ref.h"
+#include "media/image/tests/vision_fixture.h"
 #include "testing/test_support.h"
 
 using namespace tona::vision;

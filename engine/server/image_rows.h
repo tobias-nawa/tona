@@ -10,8 +10,8 @@
 #include <vector>
 
 #include "core/image_rows.h"
-#include "media/image_encoder.h"
-#include "media/image_tokens.h"
+#include "media/image/image_encoder.h"
+#include "media/image/image_tokens.h"
 #include "server/api.h"
 
 namespace tona::server {

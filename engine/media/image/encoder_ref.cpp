@@ -1,4 +1,4 @@
-#include "media/encoder_ref.h"
+#include "media/image/encoder_ref.h"
 
 #include <algorithm>
 #include <cmath>

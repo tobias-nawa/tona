@@ -1,8 +1,8 @@
 // The mmproj loader: a tower written by hand, shape and projector checks, refusals that name the problem.
 #include <string>
 
-#include "media/mmproj.h"
-#include "media/tests/vision_fixture.h"
+#include "media/image/mmproj.h"
+#include "media/image/tests/vision_fixture.h"
 #include "testing/test_support.h"
 
 using tona::test::throws;

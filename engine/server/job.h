@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-#include "media/image_tokens.h"
+#include "media/image/image_tokens.h"
 #include "models/chat/chat.h"
 #include "server/api.h"
 #include "server/generator.h"

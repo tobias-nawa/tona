@@ -1,7 +1,7 @@
 // Image decoding for the API image parts: base64, data URIs, PNG/JPEG/GIF, limits and refusals, SHA-256 vectors.
 #include <string>
 
-#include "media/image_decode.h"
+#include "media/image/image_decode.h"
 #include "testing/test_support.h"
 
 using tona::test::throws;

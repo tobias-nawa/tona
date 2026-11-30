@@ -5,8 +5,8 @@
 
 #include <vector>
 
-#include "media/mmproj.h"
-#include "media/preprocess.h"
+#include "media/image/mmproj.h"
+#include "media/image/preprocess.h"
 
 namespace tona::vision {
 

@@ -1,7 +1,7 @@
 // Virtual ids of image rows and M-RoPE positions of a prompt with an image block.
 #include <set>
 
-#include "media/image_tokens.h"
+#include "media/image/image_tokens.h"
 #include "testing/test_support.h"
 
 using namespace tona::vision;

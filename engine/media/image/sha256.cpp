@@ -1,4 +1,4 @@
-#include "media/sha256.h"
+#include "media/image/sha256.h"
 
 #include <algorithm>
 #include <cstring>

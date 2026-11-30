@@ -7,7 +7,7 @@
 #include <fstream>
 #include <iterator>
 
-#include "media/encoder_ref.h"
+#include "media/image/encoder_ref.h"
 
 int main(int argc, char** argv) {
     if (argc < 4) {

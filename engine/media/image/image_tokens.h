@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "core/image_rows.h"
-#include "media/preprocess.h"
+#include "media/image/preprocess.h"
 
 namespace tona::vision {
 

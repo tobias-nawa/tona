@@ -44,12 +44,12 @@ def test_added_runs_and_changed_commands():
 
 
 def test_paths_as_a_module_file_names_them():
-    new_paths = {"engine/server/chat.cpp", "engine/server/extra.cpp", "engine/media/image.cpp"}
+    new_paths = {"engine/server/chat.cpp", "engine/server/extra.cpp", "engine/media/image/image.cpp"}
     text, found = cmake_split.localize(
         "add_x(server/chat.cpp media/image.cpp)\n", "engine/server/module.cmake", new_paths
     )
     assert text == "add_x(${CMAKE_CURRENT_LIST_DIR}/chat.cpp ${PROJECT_SOURCE_DIR}/media/image.cpp)\n"
-    assert found == ["server/chat.cpp", "media/image.cpp"]
+    assert found == ["server/chat.cpp", "media/image/image.cpp"]
 
 
 def test_the_module_owning_most_paths(tmp_path):
@@ -57,7 +57,7 @@ def test_the_module_owning_most_paths(tmp_path):
     assert cmake_split.module_of(["backends/hip/models/q/v.hip", "server/a.cpp", "backends/hip/b.hip"], modules) == (
         "engine/backends/hip/module.cmake"
     )
-    assert cmake_split.module_of(["media/image.cpp"], modules) == cmake_split.MAIN
+    assert cmake_split.module_of(["media/image/image.cpp"], modules) == cmake_split.MAIN
 
 
 def test_main_gets_blocks_before_the_cuid_loop(tmp_path, monkeypatch):

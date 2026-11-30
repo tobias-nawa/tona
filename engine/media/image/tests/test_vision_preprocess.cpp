@@ -1,5 +1,5 @@
 // Size plan, resize and normalisation of images for the tower, against hand-computed values of the Qwen smart_resize.
-#include "media/preprocess.h"
+#include "media/image/preprocess.h"
 #include "testing/test_support.h"
 
 using namespace tona::vision;

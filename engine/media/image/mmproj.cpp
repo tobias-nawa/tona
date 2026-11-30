@@ -1,4 +1,4 @@
-#include "media/mmproj.h"
+#include "media/image/mmproj.h"
 
 #include <cmath>
 #include <stdexcept>

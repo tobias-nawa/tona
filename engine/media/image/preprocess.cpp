@@ -1,4 +1,4 @@
-#include "media/preprocess.h"
+#include "media/image/preprocess.h"
 
 #include <algorithm>
 #include <cmath>
