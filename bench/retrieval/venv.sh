@@ -18,6 +18,6 @@ elif command -v nvidia-smi >/dev/null 2>&1; then
 else
     "$venv/bin/pip" install --quiet --index-url https://download.pytorch.org/whl/cpu torch==2.15.0
 fi
-"$venv/bin/pip" install --quiet numpy==2.5.5 transformers==5.24.1 sentence-transformers==6.3.0 pillow==11.3.0
+"$venv/bin/pip" install --quiet numpy==2.5.5 transformers==5.24.1 sentence-transformers==6.3.0 pillow==11.3.0 torchvision==0.29.2
 "$venv/bin/pip" freeze > "$venv/freeze.txt"
 echo "venv ready: $venv"
