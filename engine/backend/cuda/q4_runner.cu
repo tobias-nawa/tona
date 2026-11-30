@@ -311,19 +311,19 @@ void Q4Runner::encode_layer_pre(int slot_idx, uint32_t l, int nb) {
     kern::RouterArgs ra{sc_.router.as<float>(), sc_.exp_ids.as<int>(),         sc_.exp_w.as<float>(),
                         sc_.nan_rows.as<int>(), static_cast<int>(h_.n_expert), static_cast<int>(h_.n_expert_used)};
     kern::k_router_topk<<<nb, 32, 0, st>>>(ra);
-    if (lookahead_on() && l + 1 < h_.n_layer) encode_lookahead(l, nb);
 }
 
-// The router of layer l + 1 on the input of layer l, the top Lookahead::kK experts per token (the logits go into
-// sc_.router, which the top-k above has consumed)
+// The router of layer l + 1 on the input of layer l, the top Lookahead::kK experts per token, on the stream of the
+// lookahead beside the layer (the logits go into the buffer of the lookahead, not into sc_.router)
 void Q4Runner::encode_lookahead(uint32_t l, int nb) {
-    cudaStream_t st = stream_.get();
+    Lookahead& la = offload_->lookahead();
+    cudaStream_t st = la.begin(offload_->route_event());
     const DevMat& next = w_.layers()[l + 1].moe.router;
-    kern::launch_matvec(next.type, q4_dense_mv(next, sc_, sc_.mixed.as<float>(), sc_.router.as<float>(), nb), st);
-    kern::RouterArgs la{sc_.router.as<float>(),        offload_->lookahead().d_ids(),
-                        offload_->lookahead().d_w(),   nullptr,
-                        static_cast<int>(h_.n_expert), Lookahead::kK};
-    kern::k_router_topk<<<nb, 32, 0, st>>>(la);
+    require_float_router(next.type);
+    kern::launch_matvec(next.type, q4_dense_mv(next, sc_, sc_.mixed.as<float>(), la.d_logits(), nb), st);
+    kern::RouterArgs ra{la.d_logits(), la.d_ids(), la.d_w(), nullptr, static_cast<int>(h_.n_expert), Lookahead::kK};
+    kern::k_router_topk<<<nb, 32, 0, st>>>(ra);
+    la.finish(nb);
 }
 
 void Q4Runner::encode_moe_resident(uint32_t l, int nb) {
@@ -417,10 +417,11 @@ void Q4Runner::run_pass_offload(int slot_idx, int nb) {
     kern::k_bcast_hc<<<dim3((d + 255) / 256, nb), 256, 0, st>>>(sc_.emb.as<float>(), sc_.R.as<float>(), d,
                                                                 static_cast<int>(h_.n_hc), nb);
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
+        offload_->lookahead().fence(st);
         exec_layer_pre(slot_idx, l, nb);
-        offload_->lookahead_next(lookahead_on() && l + 1 < h_.n_layer);
         offload_->copy_route_d2h(sc_.exp_ids.as<int>(), sc_.exp_w.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.raw(), nb,
                                  st);
+        if (l + 1 < h_.n_layer && lookahead_on(nb)) encode_lookahead(l, nb);
         exec_layer_sh(l, nb);
         offload_->plan_layer(l, nb, work_plan_, st);
         // hits first: they run while the promoted experts are copied (TONA_CUDA_SPLIT_HITS=0: the old order)

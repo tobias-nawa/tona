@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <stdexcept>
 #include <vector>
 
 #include "backend/cuda/device.h"
@@ -26,26 +27,58 @@ constexpr int kPrefetchBolt = 4;
 constexpr int kPrefetchCoder =
     3;  // Coder MTP: 3 copies +3.9 %, 2: +3.0 %, 4: +2.9 %, 1: +0.8 % (lower precision of the top 8)
 
+// The router matvec of the lookahead runs beside the layer and must not read the quantized activation scratch of the
+// layer (another kernel rewrites it meanwhile): only F32, F16 and BF16 routers take the float input
+inline void require_float_router(uint32_t ggml_type) {
+    if (ggml_type != 0 && ggml_type != 1 && ggml_type != 30)
+        throw std::runtime_error("CUDA router lookahead needs an F32, F16 or BF16 router matrix");
+}
+
 class Lookahead {
 public:
     static constexpr int kK = 24;
 
-    void init(size_t max_tokens) {
+    void init(size_t max_tokens, size_t n_expert) {
         d_ids_.alloc(max_tokens * kK * sizeof(int));
         d_w_.alloc(max_tokens * kK * sizeof(float));
+        d_logits_.alloc(max_tokens * n_expert * sizeof(float));
         h_ids_.alloc(max_tokens * kK * sizeof(int));
         stats_ = std::getenv("TONA_LA_STATS") != nullptr;
     }
+    bool stats_on() const { return stats_; }
     int* d_ids() { return d_ids_.as<int>(); }
     float* d_w() { return d_w_.as<float>(); }
+    float* d_logits() { return d_logits_.as<float>(); }
 
-    // Enqueued before the route event: the candidates of the next layer, valid when `has_next`
-    void d2h(int nb, bool has_next, cudaStream_t st) {
-        pending_ = has_next;
-        if (!has_next) return;
+    // The lookahead runs on a stream of its own, beside the layer: it starts when the pre-graph of the layer is done
+    // (`route_done`, the event of the route copy) and overlaps with the shared expert, the plan of the host and the
+    // experts. Its kernels read the router input of the layer, so the compute stream fences before the next layer
+    // overwrites it.
+    cudaStream_t begin(cudaEvent_t route_done) {
+        cuda_check(cudaStreamWaitEvent(side_.get(), route_done, 0), "lookahead wait route");
+        return side_.get();
+    }
+    // After the kernels of the lookahead: the candidates go to the host, pending until receive()
+    void finish(int nb) {
         cuda_check(cudaMemcpyAsync(h_ids_.as<int>(), d_ids_.as<int>(), static_cast<size_t>(nb) * kK * sizeof(int),
-                                   cudaMemcpyDeviceToHost, st),
+                                   cudaMemcpyDeviceToHost, side_.get()),
                    "d2h lookahead");
+        cuda_check(cudaEventRecord(done_.get(), side_.get()), "lookahead event");
+        pending_ = true;
+        in_flight_ = true;
+    }
+    void fence(cudaStream_t compute) {
+        if (in_flight_) cuda_check(cudaStreamWaitEvent(compute, done_.get(), 0), "lookahead fence");
+    }
+    // On the host, once the plan of layer l is done: takes the candidates of layer l + 1 when the lookahead ran
+    void receive(uint32_t l, int nb) {
+        pred_layer_ = ~0u;
+        if (!pending_) return;
+        cuda_check(cudaEventSynchronize(done_.get()), "lookahead sync");
+        pred_.assign(h_ids_.as<int>(), h_ids_.as<int>() + static_cast<size_t>(nb) * kK);
+        pred_layer_ = l + 1;
+        pred_nb_ = nb;
+        pending_ = false;
     }
 
     // The candidates for `layer` (kK per token, best first) when the last observe() produced them for this token count
@@ -53,17 +86,9 @@ public:
         return (pred_layer_ == layer && pred_nb_ == nb) ? pred_.data() : nullptr;
     }
 
-    // After the route sync of layer l: score the prediction made for it, keep the candidates for l + 1
+    // After the route sync of layer l: score the prediction made for it
     void observe(uint32_t l, int nb, int nu, const int* ids, const LruCache& cache) {
         if (stats_ && pred_layer_ == l && pred_nb_ == nb) score(nb, nu, ids, cache);
-        if (pending_) {
-            pred_.assign(h_ids_.as<int>(), h_ids_.as<int>() + static_cast<size_t>(nb) * kK);
-            pred_layer_ = l + 1;
-            pred_nb_ = nb;
-            pending_ = false;
-        } else {
-            pred_layer_ = ~0u;
-        }
     }
 
 private:
@@ -112,7 +137,10 @@ private:
         std::fputc('\n', stderr);
     }
 
-    DevBuf d_ids_, d_w_;
+    DevBuf d_ids_, d_w_, d_logits_;
+    CudaStream side_;
+    CudaEvent done_;
+    bool in_flight_ = false;
     PinnedBuf h_ids_;
     std::vector<int> pred_;
     uint32_t pred_layer_ = ~0u;

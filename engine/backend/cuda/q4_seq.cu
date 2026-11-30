@@ -322,7 +322,7 @@ Q4OffloadEngine::Q4OffloadEngine(const Q4Weights& w, const Hparams& h) : w_(w), 
     h_xmeta_.alloc(B * (h_.d / 32) * sizeof(cpu::Q8Meta));
     h_work_.alloc(3 * work_cap_ * sizeof(int));
     h_cpu_fix_.alloc(B * h_.d * sizeof(int64_t));
-    la_.init(B);
+    la_.init(B, h_.n_expert);
     pf_max_ = static_cast<int>(env::integer("TONA_CUDA_PREFETCH", kPrefetchCoder));
     if (env::integer("TONA_CUDA_PREFETCH_GATE", 1) == 0) pf_gate_.disable();
     pf_rank_ = static_cast<int>(env::integer("TONA_CUDA_PREFETCH_RANK", 8));
@@ -360,7 +360,6 @@ void Q4OffloadEngine::copy_route_d2h(const int* d_exp_ids, const float* d_exp_w,
                                static_cast<size_t>(nb) * (h_.d / 32) * sizeof(cpu::Q8Meta), cudaMemcpyDeviceToHost,
                                compute_st),
                "q4 d2h xmeta");
-    la_.d2h(nb, la_has_next_, compute_st);
     cuda_check(cudaEventRecord(ev_route_, compute_st), "q4 ev_route");
 }
 

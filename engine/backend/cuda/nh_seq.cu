@@ -234,7 +234,7 @@ NhOffloadEngine::NhOffloadEngine(const NhWeights& w, const NemotronHparams& h)
     h_xmeta_.alloc(B * (lat_ / 32) * sizeof(cpu::Q8Meta));
     h_work_.alloc(3 * work_cap_ * sizeof(int));
     h_cpu_fix_.alloc(B * lat_ * sizeof(int64_t));
-    la_.init(B);
+    la_.init(B, h_.n_expert_max);
     pf_max_ = static_cast<int>(env::integer("TONA_CUDA_PREFETCH", kPrefetchBolt));
     if (env::integer("TONA_CUDA_PREFETCH_GATE", 1) == 0) pf_gate_.disable();
     pf_rank_ = static_cast<int>(env::integer("TONA_CUDA_PREFETCH_RANK", 8));
@@ -258,8 +258,7 @@ NhOffloadEngine::~NhOffloadEngine() {
         if (e) cudaEventDestroy(e);
 }
 
-void NhOffloadEngine::copy_route_d2h(int moe_idx, const NhRouteCopy& rc, int nb, cudaStream_t compute_st,
-                                     bool lookahead) {
+void NhOffloadEngine::copy_route_d2h(int moe_idx, const NhRouteCopy& rc, int nb, cudaStream_t compute_st) {
     const NhDevMoe& dm = w_.layers()[w_.moe_blocks()[moe_idx]].moe;
     const size_t nu = static_cast<size_t>(nb) * dm.n_used;
     cuda_check(cudaMemcpyAsync(h_exp_ids_.as<int>(), rc.exp_ids, nu * sizeof(int), cudaMemcpyDeviceToHost, compute_st),
@@ -273,7 +272,6 @@ void NhOffloadEngine::copy_route_d2h(int moe_idx, const NhRouteCopy& rc, int nb,
                                static_cast<size_t>(nb) * (lat_ / 32) * sizeof(cpu::Q8Meta), cudaMemcpyDeviceToHost,
                                compute_st),
                "nh d2h xm");
-    la_.d2h(nb, lookahead, compute_st);
     cuda_check(cudaEventRecord(ev_route_, compute_st), "nh rec route");
 }
 

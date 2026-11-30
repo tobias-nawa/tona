@@ -104,10 +104,16 @@ public:
     size_t allocated_bytes() const { return dev_bytes_; }
     const OffloadStats& stats() const { return stats_; }
     Lookahead& lookahead() { return la_; }
+    cudaEvent_t route_event() const { return ev_route_; }
+    // Whether the lookahead runs for the next layer of a pass of nb tokens: for the statistics, or while the prefetch
+    // is on and the rule (prefetch_gate.h) does not pause it
+    bool lookahead_wanted(int nb) const {
+        return la_.stats_on() || (prefetch_active() && pf_gate_.allow(share_.pcie_per, share_.cpu_one(nb), nb));
+    }
+
     // Prefetch is for the promotion path: with every miss on the CPU (a cheap CPU call) the copies would only compete
     bool prefetch_active() const { return pf_max_ > 0 && !(cpu_keep_ == kKeepAuto && share_.cheap_cpu_call()); }
     // Before copy_route_d2h: the candidates of the next layer were computed for this one
-    void lookahead_next(bool has_next) { la_has_next_ = has_next; }
 
 private:
     // Misses beyond cpu_keep_ are copied into victim slots before the layer's kernel and computed by the GPU
@@ -122,7 +128,6 @@ private:
     int cpu_keep_ = -1;  // TONA_CUDA_CPU_KEEP: -1 no promotion, k misses left to the CPU, kKeepAuto the share_ model
     ShareModel share_;
     Lookahead la_;
-    bool la_has_next_ = false;
     PrefetchGate pf_gate_;  // the prefetch pauses while a copy costs more than a third of a layer (prefetch_gate.h)
     int pf_max_ = 0;        // TONA_CUDA_PREFETCH: experts copied ahead per layer (0: off)
     int pf_rank_ = 8;       // TONA_CUDA_PREFETCH_RANK: candidates per token that are looked at

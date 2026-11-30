@@ -4,9 +4,9 @@
 namespace tona::cuda {
 
 void NhOffloadEngine::prefetch_next(int moe_idx, int nb) {
+    la_.receive(static_cast<uint32_t>(moe_idx), nb);
     const int next = moe_idx + 1;
     if (!prefetch_active() || next >= static_cast<int>(w_.moe_blocks().size())) return;
-    if (!pf_gate_.allow(share_.pcie_per, share_.cpu_one(nb), nb)) return;
     const int* cand = la_.candidates(static_cast<uint32_t>(next), nb);
     if (cand == nullptr) return;
     LruCache& nc = caches_[next];

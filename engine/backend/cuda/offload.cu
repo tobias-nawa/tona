@@ -65,7 +65,7 @@ OffloadEngine::OffloadEngine(const Weights& w, const Qwen35Hparams& h) : w_(w), 
     h_xmeta_.alloc(B * (d / 32) * sizeof(cpu::Q8Meta));
     h_work_.alloc(3 * work_cap_ * sizeof(int));
     h_cpu_fix_.alloc(B * d * sizeof(int64_t));
-    la_.init(B);
+    la_.init(B, h_.n_expert);
     pf_max_ = static_cast<int>(env::integer("TONA_CUDA_PREFETCH", kPrefetchOrnith));
     if (env::integer("TONA_CUDA_PREFETCH_GATE", 1) == 0) pf_gate_.disable();
     pf_rank_ = static_cast<int>(env::integer("TONA_CUDA_PREFETCH_RANK", 8));
@@ -105,7 +105,6 @@ void OffloadEngine::copy_route_d2h(const int* d_exp_ids, const float* d_exp_w, c
         cudaMemcpyAsync(h_xmeta_.as<cpu::Q8Meta>(), d_xmeta, static_cast<size_t>(nb) * (d / 32) * sizeof(cpu::Q8Meta),
                         cudaMemcpyDeviceToHost, compute_st),
         "d2h xmeta");
-    la_.d2h(nb, la_has_next_, compute_st);
     cuda_check(cudaEventRecord(ev_route_, compute_st), "record ev_route");
 }
 
@@ -174,8 +173,8 @@ void OffloadEngine::plan_layer(uint32_t l, int nb, LayerWorkPlan& plan, cudaStre
 }
 
 void OffloadEngine::prefetch_next(uint32_t l, int nb) {
+    la_.receive(l, nb);
     if (!prefetch_active() || l + 1 >= h_.n_layer) return;
-    if (!pf_gate_.allow(share_.pcie_per, share_.cpu_one(nb), nb)) return;
     const int* cand = la_.candidates(l + 1, nb);
     if (cand == nullptr) return;
     LruCache& nc = caches_[l + 1];
