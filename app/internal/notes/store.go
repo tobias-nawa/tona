@@ -53,6 +53,15 @@ type Page struct {
 	Virtual   bool       `json:"virtual,omitempty"`
 	Links     []LinkInfo `json:"links"`
 	Backlinks []Ref      `json:"backlinks"`
+	// Edit is set when the newest change of this page was made by the chat, so that the page can say so.
+	Edit *Edit `json:"edit,omitempty"`
+}
+
+// Edit names the chat task that made the newest change of a page.
+type Edit struct {
+	Task  string    `json:"task"`
+	Label string    `json:"label"`
+	Time  time.Time `json:"time"`
 }
 
 type idxEntry struct {
@@ -292,6 +301,7 @@ func (s *Store) page(segs []string) (Page, error) {
 	pg.Rev = rev(pg.Text)
 	pg.Links = s.linkInfo(segs, pg.Text)
 	pg.Backlinks = s.backlinks(pg.Path)
+	pg.Edit = s.editOf(pg.Path)
 	return pg, nil
 }
 

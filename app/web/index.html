@@ -106,6 +106,11 @@
         </div>
       </div>
       <h2 id="note-title" class="note-title">Page</h2>
+      <p id="note-mark" class="added" hidden>
+        <span id="note-mark-text"></span>
+        <button id="note-mark-undo" class="textlink" type="button">Undo</button>
+      </p>
+      <button id="note-ask" class="textlink phone askbtn" type="button">Ask tona about this page</button>
       <p id="note-notice" class="notice" role="alert" hidden></p>
       <p id="note-vbanner" class="notice" hidden>
         <span id="note-vbanner-text"></span>
@@ -124,6 +129,28 @@
       </div>
     </div>
   </section>
+
+  <aside id="note-chat" class="side-chat" aria-label="Chat about the notes">
+    <div class="chat-top">
+      <button id="note-chat-back" class="pback phone" type="button">Page</button>
+      <span class="muted small">Ask tona about your notes</span>
+      <button id="note-chat-reset" class="plain" type="button">New conversation</button>
+    </div>
+    <ol id="note-chat-msgs" class="msgs" aria-label="Messages" aria-live="polite"></ol>
+    <p id="note-chat-notice" class="notice" role="alert" hidden></p>
+    <p class="try">Also:
+      <button class="textlink" type="button" data-prompt="Summarize this page.">summarize this page</button>,
+      <button class="textlink" type="button" data-prompt="Find pages related to this page and link them.">find related pages</button>,
+      <button class="textlink" type="button" data-prompt="Turn this page into a checklist.">turn notes into a checklist</button>,
+      <button class="textlink" type="button" data-prompt="Suggest a better name for this page and rename it.">rename a page</button>
+    </p>
+    <form id="note-chat-form" class="compose">
+      <label for="note-chat-input" class="sr">Message</label>
+      <textarea id="note-chat-input" rows="1" placeholder="Ask or tell tona what to do" autocomplete="off"></textarea>
+      <button id="note-chat-stop" class="ghost" type="button" hidden>Stop</button>
+      <button id="note-chat-send" class="send" type="submit">Send</button>
+    </form>
+  </aside>
 
   <aside class="canvas" aria-label="Canvas">
     <div class="chead"><h3>Canvas</h3><span>Empty</span></div>

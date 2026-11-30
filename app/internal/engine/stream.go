@@ -20,10 +20,20 @@ type Delta struct {
 
 // Stream reads the engine's server-sent events. Close it when done.
 type Stream struct {
-	body io.ReadCloser
-	sc   *bufio.Scanner
-	done bool
+	body  io.ReadCloser
+	sc    *bufio.Scanner
+	done  bool
+	calls []ToolCall
 }
+
+// maxCalls and maxArgs bound what a model can make the app hold: calls per answer and bytes of arguments per call.
+const (
+	maxCalls = 16
+	maxArgs  = 512 << 10
+)
+
+// Calls returns the function calls of the answer; valid after Next returned io.EOF.
+func (s *Stream) Calls() []ToolCall { return s.calls }
 
 func newStream(body io.ReadCloser) *Stream {
 	sc := bufio.NewScanner(body)
@@ -46,8 +56,11 @@ func (s *Stream) Next() (Delta, error) {
 			s.done = true
 			break
 		}
-		d, err := parseChunk(data)
+		d, calls, err := parseChunk(data)
 		if err != nil {
+			return Delta{}, err
+		}
+		if err := s.addCalls(calls); err != nil {
 			return Delta{}, err
 		}
 		if d.Text != "" || d.Reasoning != "" {
@@ -81,12 +94,45 @@ func (s *Stream) event() (string, error) {
 	return "", errors.New("the engine stream ended before the answer was complete")
 }
 
-func parseChunk(data string) (Delta, error) {
+// chunkCall is a piece of a function call: the engine sends each call whole, other servers send the arguments in
+// parts, with the same index.
+type chunkCall struct {
+	Index    int    `json:"index"`
+	ID       string `json:"id"`
+	Function struct {
+		Name      string `json:"name"`
+		Arguments string `json:"arguments"`
+	} `json:"function"`
+}
+
+func (s *Stream) addCalls(parts []chunkCall) error {
+	for _, p := range parts {
+		if p.Index < 0 || p.Index >= maxCalls {
+			return errors.New("the engine sent too many function calls")
+		}
+		for len(s.calls) <= p.Index {
+			s.calls = append(s.calls, ToolCall{Type: "function"})
+		}
+		c := &s.calls[p.Index]
+		if p.ID != "" {
+			c.ID = p.ID
+		}
+		c.Function.Name += p.Function.Name
+		c.Function.Arguments += p.Function.Arguments
+		if len(c.Function.Arguments) > maxArgs {
+			return errors.New("a function call of the engine is too large")
+		}
+	}
+	return nil
+}
+
+func parseChunk(data string) (Delta, []chunkCall, error) {
 	var chunk struct {
 		Choices []struct {
 			Delta struct {
-				Content   string `json:"content"`
-				Reasoning string `json:"reasoning_content"`
+				Content   string      `json:"content"`
+				Reasoning string      `json:"reasoning_content"`
+				ToolCalls []chunkCall `json:"tool_calls"`
 			} `json:"delta"`
 		} `json:"choices"`
 		Error *struct {
@@ -94,15 +140,17 @@ func parseChunk(data string) (Delta, error) {
 		} `json:"error"`
 	}
 	if err := json.Unmarshal([]byte(data), &chunk); err != nil {
-		return Delta{}, fmt.Errorf("engine sent an unreadable chunk: %w", err)
+		return Delta{}, nil, fmt.Errorf("engine sent an unreadable chunk: %w", err)
 	}
 	if chunk.Error != nil {
-		return Delta{}, fmt.Errorf("engine error: %s", chunk.Error.Message)
+		return Delta{}, nil, fmt.Errorf("engine error: %s", chunk.Error.Message)
 	}
 	var d Delta
+	var calls []chunkCall
 	for _, c := range chunk.Choices {
 		d.Text += c.Delta.Content
 		d.Reasoning += c.Delta.Reasoning
+		calls = append(calls, c.Delta.ToolCalls...)
 	}
-	return d, nil
+	return d, calls, nil
 }
