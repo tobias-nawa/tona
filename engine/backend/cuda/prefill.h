@@ -117,7 +117,8 @@ private:
     void run_vram_experts(const DevMoe& moe, const std::vector<std::pair<int, int>>& vram_exps, cudaStream_t st);
     bool moe_tc_eligible(const DevMoe& moe, size_t n_vram_exps) const;
     int build_moe_tc_tasks(const std::vector<std::pair<int, int>>& experts, int& max_end, kern::MoeTcTask* tasks);
-    bool run_experts_tc(const TcWeights& w, const std::vector<std::pair<int, int>>& experts, cudaStream_t st);
+    bool run_experts_tc(const DevMoe& moe, const TcWeights& w, const std::vector<std::pair<int, int>>& experts,
+                        cudaStream_t st);
     bool run_vram_experts_tc(const DevMoe& moe, const std::vector<std::pair<int, int>>& vram_exps, cudaStream_t st);
     bool run_staged_experts_tc(const DevMoe& moe, const std::vector<int>& host_exps, size_t base, size_t cnt,
                                const uint8_t* raw, cudaStream_t st);

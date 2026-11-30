@@ -86,8 +86,8 @@ int PrefillEngine::build_moe_tc_tasks(const std::vector<std::pair<int, int>>& ex
 // Grouped tensor-core path over the given experts; false means "not taken" and the caller uses cuBLASLt. The same
 // kernels run for the experts in VRAM slots and for streamed ones, so a token's result does not depend on which experts
 // the cache holds (tokens under TONA_DETERMINISTIC=1 must not depend on residency).
-bool PrefillEngine::run_experts_tc(const TcWeights& w, const std::vector<std::pair<int, int>>& experts,
-                                   cudaStream_t st) {
+bool PrefillEngine::run_experts_tc(const DevMoe& moe, const TcWeights& w,
+                                   const std::vector<std::pair<int, int>>& experts, cudaStream_t st) {
     const int d = static_cast<int>(h_.d);
     const int eff = static_cast<int>(h_.expert_ff);
     // Two regions of the host task list: the copy of the last call may still be queued behind its kernels
@@ -102,7 +102,6 @@ bool PrefillEngine::run_experts_tc(const TcWeights& w, const std::vector<std::pa
     auto* d_tasks = reinterpret_cast<kern::MoeTcTask*>(m_.y0);
     cuda_check(cudaMemcpyAsync(d_tasks, tasks, task_bytes, cudaMemcpyHostToDevice, st), "pf moe_tc tasks");
     cuda_check(cudaEventRecord(ev_tasks_[region], st), "pf ev_tasks");
-    const DevMoe& moe = w_.layers()[0].moe;
     kern::MoeTcGateUpArgs ga{m_.xn_f16, w.gate, w.up,    m_.all_idx, d_tasks, m_.w_f16,
                              w.row_g,   w.eb_g, w.row_u, w.eb_u,     d,       eff};
     kern::MoeTcDownArgs da{m_.w_f16, w.down, m_.all_idx, m_.all_w, d_tasks, m_.moe_acc, w.row_d, w.eb_d, d, eff};
@@ -115,7 +114,7 @@ bool PrefillEngine::run_vram_experts_tc(const DevMoe& moe, const std::vector<std
     const TcWeights w{moe.gate_exps.ptr(),     moe.up_exps.ptr(),     moe.down_exps.ptr(),
                       moe.gate_exps.row_bytes, moe.up_exps.row_bytes, moe.down_exps.row_bytes,
                       moe.gate_exps.exp_bytes, moe.up_exps.exp_bytes, moe.down_exps.exp_bytes};
-    return run_experts_tc(w, vram_exps, st);
+    return run_experts_tc(moe, w, vram_exps, st);
 }
 
 // A staged batch of streamed experts (host_exps[base .. base + cnt), weights at `raw`, one expert per stage stride)
@@ -133,7 +132,7 @@ bool PrefillEngine::run_staged_experts_tc(const DevMoe& moe, const std::vector<i
                       stride,
                       stride,
                       stride};
-    return run_experts_tc(w, batch, st);
+    return run_experts_tc(moe, w, batch, st);
 }
 
 void PrefillEngine::run_vram_experts(const DevMoe& moe, const std::vector<std::pair<int, int>>& vram_exps,
