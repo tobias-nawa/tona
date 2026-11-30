@@ -9,6 +9,7 @@
 #include <stdexcept>
 
 #include "backend/env.h"
+#include "backend/image_rows.h"
 #include "backend/nan_guard.h"
 #include "backend/stall.h"
 #include "server/generator.h"
@@ -69,7 +70,9 @@ Generator::RunResult Generator::run_prompt(const int32_t* ids, size_t n, bool fi
         t0 = Clock::now();
         return v;
     };
-    const RunSplit sp = split_run(n, final, force, (size_t)pf_min_, mg_.prefill_chunk() > 0);
+    // Image rows only go through the prefill kernels: the decode step has no (t, h, w) positions
+    const bool image = std::any_of(ids, ids + n, backend::is_virtual_token);
+    const RunSplit sp = split_run(n, final, force || image, (size_t)pf_min_, mg_.prefill_chunk() > 0);
     size_t done = 0;
     if (sp.prefill) {
         done = prefill_slices(ids, sp.prefill);

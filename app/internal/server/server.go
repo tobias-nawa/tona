@@ -31,6 +31,7 @@ type Config struct {
 	Engine  *engine.Client
 	Chats   *chats.Store
 	Notes   *notes.Store
+	Search  Searcher              // nil: the search route answers that it is not available
 	Agent   *agent.Runner         // the chat about the notes
 	Control *enginectl.Controller // nil: the app cannot start or stop the engine
 	Web     fs.FS                 // the UI files, index.html at the root
@@ -58,6 +59,7 @@ func New(cfg Config) http.Handler {
 	mux.HandleFunc("DELETE /api/chats/{id}", s.sessions.require(s.deleteChat))
 	mux.HandleFunc("POST /api/chats/{id}/messages", s.sessions.require(s.sendMessage))
 	s.notesRoutes(mux)
+	s.searchRoutes(mux)
 	s.noteChatRoutes(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "No such API route.")

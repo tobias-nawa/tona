@@ -86,7 +86,8 @@ public:
         if (scan > tokens.size()) scan = 0;
         Taken out{ring_, 0};
         auto take = [&](int32_t t) {
-            if (t < 0 || in_head((size_t)t) || out.n == n_ctx_) return;
+            // A virtual image id (backend/image_rows.h) is no vocabulary token and has no row
+            if (t < 0 || (size_t)t >= in_head_.size() || in_head((size_t)t) || out.n == n_ctx_) return;
             const size_t row = n_static_ + ring_;
             const int32_t old = tok_[row];
             if (old >= 0) in_head_[old] = 0;

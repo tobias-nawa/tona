@@ -33,6 +33,10 @@ T opt(const json& j, const char* key, T def) {
     return it->template get<T>();
 }
 
+// Decodes the image of one content block (OpenAI image_url, Anthropic image) into the sink and returns its mark.
+// Throws std::invalid_argument with a message for the client (URL images, WebP, too many images, bad data).
+std::string add_image(ImageSink& sink, const json& block);
+
 // Adds a system message of the history: before the first other message a system message, later appended to the user or
 // tool message before it (see api.cpp)
 void add_system_message(std::vector<Message>& msgs, std::string text);
