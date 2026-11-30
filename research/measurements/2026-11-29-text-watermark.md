@@ -129,6 +129,15 @@ entropy of the model; Kirchenbauer et al. (arXiv 2301.10226) report the same lim
 generations are the main failures (98.4 % found at z = 4 and 128 tokens for a mean spike entropy of 0.807), and a larger delta
 costs perplexity where entropy exists. Decision pending (maintainer): see the pull request.
 
+### Long answers (20 prompts, up to 1500 tokens, stage added after the finding)
+
+The first 20 prompts of the same list, `--max-tokens 1500`, T 0.7 defaults, arm B. The model ends most answers early: lengths
+366 to 686 tokens (15 of 20), 893, 896, 1172, 1500, 1500. Found at p <= 1e-6, first 500 tokens 3 of 20, all tokens 8 of 20 (40 %).
+By length: **4 of 5 texts of 893 tokens or more found** (p 1.4e-7, 2.3e-7, 1.2e-14, 9.6e-8; one at 1172 tokens not, p 3.0e-5),
+against 50 to 96 % expected from the simulation at 800 to 1500 tokens. After 10 % of the words edited 1 of 20. Quality on these
+responses: mean(-log p - entropy) = +0.0009 nats, interval -0.0030 .. +0.0042. Too few long answers for a rate; the data fit the
+simulation.
+
 ### Quality (stage 2, within arm B)
 
 50 responses, `TONA_WM_STATS=1`: mean over responses of (-log p of the drawn token - entropy of the model's distribution) =
