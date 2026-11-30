@@ -277,7 +277,7 @@ Not part of a release. [app/README.md](../app/README.md) has what it does. Build
 | Platform | Needs | Commands |
 |---|---|---|
 | Linux, macOS | the Linux or macOS prerequisites above | `just app-run`, tests: `just test` |
-| Windows | Git for Windows (Git Bash) | in Git Bash: `scripts/go.sh -C app build -trimpath -o ../work/build/app/tona-app.exe ./cmd/tona-app`, tests `scripts/go.sh -C app test -count=1 ./...` |
+| Windows | Git for Windows (Git Bash) | in Git Bash, from `app/`: `bash ../scripts/go.sh build -o ../work/build/app/tona-app.exe ./cmd/tona-app`, tests `bash ../scripts/go.sh test ./...` |
 
 The engine must run on `http://127.0.0.1:8662`; the app listens on `http://127.0.0.1:8667`. Windows state: the app
 packages pass `go test`, and the app against `tona-server --backend cuda` showed sign-in, chat, search and engine
