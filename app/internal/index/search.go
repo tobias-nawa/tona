@@ -13,12 +13,10 @@ const (
 	candidates = 100 // per arm before the fusion
 )
 
-// The shortcut below is a variable so that the yardstick test can switch them off and measure its cost in ranking.
-var (
-	// maxTriTerms (limit of words for the trigram arm; above it the porter arm answers alone): a pasted sentence has words in every chunk; ranking the match set of fifteen of them took 80 to 120 ms. The
-	// longest words are the rarest, so the trigram arm keeps those.
-	maxTriTerms = 6
-)
+// maxTriTerms: a query of more long words than this is a pasted sentence; only the porter arm answers it. Ranking the
+// trigram match sets of a sentence took 150 to 190 ms at 18,000 chunks, the porter arm 15 ms, and the ranking stays within
+// -0.0035 MRR@10 (research/measurements/2026-11-30-search-lexical-latency.md). A variable so that the yardstick test can vary it.
+var maxTriTerms = 6
 
 // Arm is a list of chunk ids, best first, for a query. The two lexical arms are built in; the semantic arm of the
 // next stage registers through SetSemantic.
