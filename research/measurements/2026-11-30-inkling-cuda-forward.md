@@ -576,3 +576,30 @@ chunk cannot amortize (about 32 tokens per expert, one or two row tiles, each de
 avoids the decode with integer tensor-core products on the quantized weights (mmq). The remaining lever with room is
 the same: an int8 `mma.m16n8k32` expert and dense path on activations quantized per 32 values (as the narrow path
 already does), which is a lossy change (rule 3) and a rewrite of the GEMM per quantization type.
+
+## Decode attention: 3 query heads per KV head in the split-K kernel
+
+Plan (written before the run). Scope: `k_ik_attn_part` takes the 3 query heads of a KV head in one block, so a key row of K and V is
+read once for three heads (the arithmetic per head is unchanged: same products, same order). Check 1 (bit-exactness): the logits file of
+`tona-ik-dump ... --last 8` for the 4,096-token prompt and for the 32,768-token prompt, 5177fdb7 (plus the tool) against the working
+tree; identical bytes expected. Check 2 (speed): decode rate after a wide prefill (`--time 128 --prefill 2048`), AB/BA over 4 rounds,
+one arm per GPU, depths 512, 4,096 and 32,768; about 20 min. Expectation: the decode lost 17 tok/s from depth 512 to 32,768 (73.4
+to 56.8); K and V reads of the 4 global layers shrink to a third, so I expect +8 % at 32K (61 tok/s, the llama.cpp value), +2 % at
+4K and 0 at 512 (tolerance 3 points). Active tooling: none.
+
+Result: dropped. `k_ik_attn_part` with the 3 query heads of a KV head in one block (K and V rows read once per key) was built and
+measured: decode rate AB/BA over 4 rounds, one arm per GPU, 42fc5070 (A) against the working tree (B), quiet check ok before
+(23:40) and after (23:47):
+
+| Depth | A (tok/s) | B (tok/s) | Change |
+|---|---|---|---|
+| 512 | 73.7 | 73.5 | -0.3 % |
+| 4,096 | 70.5 | 69.9 | -0.9 % |
+| 32,768 | 57.1 | 56.3 | -1.4 % |
+
+Expectation was +8 % at 32K: it was wrong, the redundant K/V reads of the three heads are not what makes the decode slower at
+depth (they come from the L2). Also, a block per KV head changes the compiler's choice of fused multiply-adds: the 1-head
+variant of the same code reproduces the logits of A byte for byte, the 3-head variant does not (differences of the order of
+1e-3 on the logits after 48 visits). The change was reverted. Open question for the depth-dependent decode loss (73.4 to 56.8
+tok/s from 512 to 32,768 tokens): which kernel grows with depth; a profile of the decode step at 32K needs a larger
+`kMaxMarks` or a shorter run (the 32K profile run produced no output).
