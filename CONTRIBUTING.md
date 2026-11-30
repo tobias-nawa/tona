@@ -58,10 +58,10 @@ records, CPU code. The maintainer runs what needs the reference GPU; say in the 
   stable interface). As small as that allows, no smaller: an unfinished feature (one that does not yet beat what it
   replaces, or that the next steps will rework) stays on its branch, with `origin/main` merged in regularly; once it
   delivers its benefit it is merged as one complete pull request, and later pull requests improve it.
-  Test before you open one: who uses it on the day of the merge? A user, or code that is already in `main` or in an
-  open pull request that needs it. If nobody, it waits on its branch. Example: an engine compaction that is switched off
-  and not yet better than the agent's own compaction waits; a sandboxed document reader that the sources view will call
-  goes in.
+  Test before you open one: is it finished and usable as it is, without the next steps, by a user, a contributor or
+  later work? It need not be used on the day of the merge. If it only becomes usable after more work, it waits on its
+  branch. Example: an engine compaction that is switched off and not yet better than the agent's own compaction waits;
+  a finished tool or a tested building block that later features will call goes in.
 - English everywhere; comments say why.
 - **The pull request title is the commit** (squash), a [Conventional Commit](https://www.conventionalcommits.org/):
   `type(scope)!: subject (#n)`. Types: `feat fix perf docs test refactor build ci chore revert`. Scopes: `engine`,
