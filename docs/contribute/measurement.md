@@ -22,6 +22,11 @@ quality checks: [backends/README.md](../backends/README.md#checks). Every measur
 9. **Stages, read after each:** a run longer than about 30 minutes is split into stages of 10 to 30 minutes; the plan
    names each stage's question and its stop or adjust rule. After a stage, read the results and fix what they show (a
    scoring error, a knob, a bug) before the next stage is queued, so a long run is never redone for a small change.
+10. **Build first:** do not measure code that is about to be rebuilt heavily, unless its numbers are a baseline that
+    cannot be recreated later; build, then measure the new version.
+11. **Check a score before reading it:** an automatic quality score (string or needle match, a single judge) is
+    compared with blind judgement on a sample first (two judges, arms hidden, agreement as kappa per class). A score
+    that disagrees is fixed or replaced before any result from it is reported.
 
 ## Models
 
