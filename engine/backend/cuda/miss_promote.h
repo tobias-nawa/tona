@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "backend/cuda/device.h"
@@ -44,8 +45,8 @@ void copy_expert_gud(const DevMoeT& dm, const HostExpsT& he, int e, int slot, cu
 }
 
 // Times the copy of `n_copy` experts (copy_one(i) enqueues one, the stream is synchronized here) and the CPU call for 1
-// and 4 experts (cpu_run(n) computes n misses of a synthetic token and returns when done). The copy is robust_median of
-// five samples after one thrown away, the CPU calls are robust_min of nine (share_model.h).
+// and 4 experts (cpu_run(n, nb) computes n misses of nb synthetic tokens and returns when done). The copy is
+// robust_median of five samples after one thrown away, the CPU calls are robust_min of nine (share_model.h).
 template <class CopyOne, class CpuRun>
 ShareModel measure_share(CopyOne&& copy_one, CpuRun&& cpu_run, cudaStream_t st) {
     using Clock = std::chrono::steady_clock;
@@ -62,15 +63,23 @@ ShareModel measure_share(CopyOne&& copy_one, CpuRun&& cpu_run, cudaStream_t st) 
             cuda_check(cudaStreamSynchronize(st), "share calibration copy");
         });
     });
-    // TONA_CUDA_CAL=median: the previous rule (median of five), for A/B runs
-    const char* rule = std::getenv("TONA_CUDA_CAL");
-    const bool median = rule != nullptr && std::string(rule) == "median";
-    const auto cpu_ms = [&](int n) {
-        const auto one = [&] { return timed([&] { cpu_run(n); }); };
-        return median ? robust_median(one) : robust_min(one);
-    };
-    const double cpu1 = cpu_ms(1);
-    const double cpu4 = cpu_ms(4);
+    double cpu1 = 0, cpu4 = 0, cpu4t = 0;
+    // On a thread of its own: libgomp keeps the team of the thread that opens a region, and a team opened here would
+    // stay parked next to the team of the generator thread that computes the misses later.
+    std::thread([&] {
+        // TONA_CUDA_CAL=median: the previous rule (median of five), for A/B runs
+        const char* rule = std::getenv("TONA_CUDA_CAL");
+        const bool median = rule != nullptr && std::string(rule) == "median";
+        const auto cpu_ms = [&](int n, int nb) {
+            const auto one = [&] { return timed([&] { cpu_run(n, nb); }); };
+            return median ? robust_median(one) : robust_min(one);
+        };
+        constexpr int kTokens = 6;  // a pass of the speculative decode computes about 6 tokens, they share the misses
+        cpu1 = cpu_ms(1, 1);
+        cpu4 = cpu_ms(4, 1);
+        cpu4t = cpu_ms(4, kTokens);
+        m.cpu_tok = std::max(0.0, (cpu4t - cpu4) / (4.0 * (kTokens - 1)));
+    }).join();
     m.pcie_per = copy_ms / kCopies;
     m.cpu_per = std::max(0.0, (cpu4 - cpu1) / 3.0);
     m.cpu0 = std::max(0.0, cpu1 - m.cpu_per);
@@ -81,9 +90,10 @@ ShareModel measure_share(CopyOne&& copy_one, CpuRun&& cpu_run, cudaStream_t st) 
 // One line at startup: what the split of the misses is based on
 inline void log_share(const char* engine, const ShareModel& m) {
     std::fprintf(stderr,
-                 "cuda %s: miss share model cpu %.3f + %.3f ms per expert, copy %.3f ms per expert (n = 1: keep %d of "
-                 "1, 4: %d, 8: %d)\n",
-                 engine, m.cpu0, m.cpu_per, m.pcie_per, m.keep_for(1), m.keep_for(4), m.keep_for(8));
+                 "cuda %s: miss share model cpu %.3f + %.3f ms per expert (+ %.3f per further token), copy %.3f ms per "
+                 "expert (1 token, n = 1: keep %d of 1, 4: %d, 8: %d; 6 tokens: %d, %d, %d)\n",
+                 engine, m.cpu0, m.cpu_per, m.cpu_tok, m.pcie_per, m.keep_for(1), m.keep_for(4), m.keep_for(8),
+                 m.keep_for(1, 6), m.keep_for(4, 6), m.keep_for(8, 6));
 }
 
 class MissPromoter {

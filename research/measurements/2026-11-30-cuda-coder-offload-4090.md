@@ -231,3 +231,47 @@ The calibration times a synthetic token (nb = 1); a pass has about 6 tokens that
 Coder MTP server, code task, 3 interleaved rounds, SHA `ee8b0efdbb740a89` in all 18 requests: auto with passive (today) 190.7 to 194.1 tok/s, **spin plus
 `TONA_CUDA_CPU_KEEP=-1` (all misses on the CPU) 210.1 to 218.0 tok/s, +11 %**. Auto with spin (181) was worse than both because its split model prices the CPU at a
 sixth and mixes CPU and promotion. Open: a calibration with the real token count, spin as the offload default (a process-wide runtime_env decision, the reference CPU path shares it).
+
+## Lever 2 follow-up: spin, load and the split model (same day)
+
+Coder MTP server, code task, SHA `ee8b0efdbb740a89` in every request, 3 interleaved rounds, tok/s of the warm requests (mean, min to max, n = 6):
+
+| Arm | tok/s |
+|---|---|
+| A passive + auto with the token-aware calibration (b) | 192.7 (190.7 to 193.4) |
+| B passive + `CPU_KEEP=-1` | 181.0 (178.0 to 183.8) |
+| C spin 100000 + auto (b) | 194.7 (194.2 to 195.1) |
+| E spin 100000 + `CPU_KEEP=-1` | 213.0 (207.1 to 215.8) |
+| D1 spin 20000 + auto (b) | 192.5 (186.0 to 194.5) |
+| D2 spin 20000 + `CPU_KEEP=-1` | 211.6 (210.0 to 213.7) |
+
+(b) is the calibration with the real token count (`cpu_tok`, per expert and further token, measured at 1 and 6 tokens, `share_model.h`): `cpu 0.016 + 0.024 ms per expert + 0.014 per further token`.
+By itself it changes nothing (A against the old 190.7 to 194.1); with spin +1.0 %. Its split still mixes CPU and promotion (keep 0, 2, 4 for 1, 4, 8 misses at 6 tokens), all-CPU wins.
+
+Under foreign load (busy shell loops with `timeout`, no systemd scope; 26 vCPUs, 26 OpenMP threads; one round):
+
+| Busy processes | A passive auto | E spin 100000 all-CPU | D2 spin 20000 all-CPU |
+|---|---|---|---|
+| 0 | 192.7 | 213.0 | 211.6 |
+| 4 | 191.4 to 191.6 | 103.0 to 168.3 | 81.4 and 78.6 |
+| 26 | 100.5 to 117.8 | 6.8 to 6.9 | not run (stopped) |
+
+Spin loses 12 to 60 % with 4 busy processes and 94 % with 26; passive keeps its speed. Spin is not a default; the load measurement matches the reference result of the other backend. Round 2 of the load arms was cut because the first round was decisive.
+
+Split model with the hit time (events around the hit kernels, `hit_per_item`, CPU and copy time only counted beyond the hit time, host enqueue cost): 187.8 tok/s with spin (arm N_spin_auto), against 194.7 without it. Dropped: the model still mixes, and the enqueue of the copies is 0.002 ms per expert, not a cost. What the data shows instead: all-CPU wins exactly when the fixed price of a CPU call is below the copy of one expert (spin: 0.015 against 0.100 ms; passive 0.2 ms: promotion wins, arm B). The rule `cheap_cpu_call()` (cpu0 < pcie_per) sends every miss to the CPU in the Coder engine; with the passive default it is never true, so the default behaviour is unchanged.
+
+**Cause of the missing gain and the fix (same day).** Auto with spin picked all-CPU (debug counter: 4000 of 4000 layers, `cpu0 0.015 < pcie 0.099`) and still decoded at 182 tok/s against 211 with `TONA_CUDA_CPU_KEEP=-1`, the setting that skips the startup calibration.
+The calibration ran its CPU calls on the startup thread; libgomp keeps the team of the thread that opens a region, so a second team of 25 threads stayed parked next to the team of the generator thread
+that computes the misses later. `measure_share` now times the CPU calls on a thread of its own (`miss_promote.h`). Result, 3 interleaved rounds, one SHA, tona-check widths 42 ref 4: 20 rows, 0 not bit-identical:
+
+| Arm (DeltaNet split of W51 included) | tok/s (mean, min to max, n = 6) |
+|---|---|
+| passive + auto | 195.9 (194.5 to 196.6) |
+| spin 100000 + auto (rule `cheap_cpu_call`: cpu0 < copy of one expert, all misses on the CPU) | 215.1 (200.8 to 220.5) |
+
+With the default (passive) the rule never fires, so the default path changes only by the thread. Spin stays an opt-in: foreign load costs 12 to 94 % (table above).
+
+**More blocks for the small f16 matvecs (4090, 128 SMs): no gain, dropped.** `k_matvec_f16_v8_rows` with rows per block 4, 2 or 1 by SM count (every SM two blocks, bit-identical per row), Coder MTP server, 3 rounds interleaved, one SHA:
+fixed 4 rows 192.0 (191.1 to 192.6), by SM count 191.1 (190.6 to 191.5): -0.5 %. The kernel is bound by the activation loads, not by the block count. Code not kept.
+
+**DeltaNet split of W51 (430be8cc), merged.** Same rounds (`TONA_DN_SPLIT=1` is the old kernel): old kernels 192.0, DN split only 195.9 (194.8 to 196.4, +2.0 %), split plus SM-count rows 194.6 (193.2 to 195.3). Kept.

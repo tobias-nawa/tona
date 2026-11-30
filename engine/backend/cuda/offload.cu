@@ -146,7 +146,7 @@ void OffloadEngine::plan_layer(uint32_t l, int nb, LayerWorkPlan& plan, cudaStre
 
     mark_hit_work(plan, compute_st, ev_fill_done_[l]);
     const int n_miss = static_cast<int>(plan.cpu_exps.size());
-    const int keep = choose_keep(cpu_keep_, share_, n_miss);
+    const int keep = choose_keep(cpu_keep_, share_, n_miss, nb);
     if (keep >= 0 && n_miss > keep) promote_misses(l, nb, nu, keep, plan);
     fill_cpu_weights(ids, ew, miss_pos_, nb, nu, plan);
     stats_.cpu_experts += plan.n_cpu_exps;
@@ -178,12 +178,12 @@ void OffloadEngine::calibrate_share() {
                                        cudaMemcpyHostToDevice, cst),
                        "calibrate down");
         },
-        [&](int n) {
+        [&](int n, int nb) {
             LayerWorkPlan lp;
             for (int i = 0; i < n; ++i) lp.cpu_exps.push_back(i);
             lp.n_cpu_exps = n;
-            lp.cpu_w.assign(static_cast<size_t>(n), 1.0f);
-            run_cpu_misses(0, 1, lp);
+            lp.cpu_w.assign(static_cast<size_t>(n) * nb, 1.0f);
+            run_cpu_misses(0, nb, lp);
         },
         cst);
     stats_.cpu_s = 0.0;

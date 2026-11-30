@@ -244,3 +244,48 @@ loads (next best fixed arms 4.5 % and 3.8 % lower).
 
 Next, only if it is wanted: a per-request correction of the pass price (observed time per pass against the table) in the
 width choice, A/B against today; the measured table values above are the reference for it.
+
+### Per-request pass price in the width choice: dropped, code removed
+
+Idea: price a verify pass of width w as table[w] times the ratio of measured to table pass time of this request, so the width
+choice follows the real cost instead of one table (target: Ornith code +2.5 % without the prose loss). Built from `ae0c4e51`
+(v1) and `15f1696b` (v2, v3); A/B on the same binary, price on against table, det=0, 1 cold + 5 warm, 2 rounds with reversed
+order, 10 samples per cell, tok/s median:
+
+| Variant | Ornith code | Ornith prose | Coder code | Coder prose |
+|---|---|---|---|---|
+| table (reference) | 167.5 | 153.5 | 69.5 | 39.6 |
+| v1: EMA 0.25 per width, first observation taken as is | 170.5 (+1.8 %) | 149.7 (-2.5 %) | 63.5 (-8.6 %) | 39.4 (-0.5 %) |
+| v2: ratio clamped 0.6..1.6, own ratio after 3 passes, running mean over 5, EMA 0.2 | 168.6 (+0.4 %) | 154.6 (-0.5 %) | 70.2 (+1.0 %) | 38.6 (-2.5 %) |
+| v3: one scale for all widths, first pass of each width discarded | 168.2 (+0.1 %) | 155.8 (+0.3 %) | 69.5 (0 %) | 39.3 (-0.8 %) |
+
+(The reference rows differ a little between series: 167.5 to 168.1, 153.5 to 155.4; the table row shown is that of the v1 series.)
+
+Cause measured for v1 (`TONA_DRAFT_LOG`, Coder code): with the table the chain runs k=5 (114 passes, 73.5 ms, 4.38 accepted) and
+k=7 (53 passes, 85.5 ms, 6.25 accepted); with v1 it runs k=3 (183 passes, 50.9 ms, 2.84 accepted) and k=1 (41 passes). The first
+pass of a width after a cold cache is slow (127 ms at k=5), v1 took it as the width's ratio, the chain then avoided the width
+and never corrected it. v2 and v3 remove that and also remove the effect: a request of 200 tokens has too few passes per width
+to learn a price, and one scale changes nothing where the shape of the table decides. The only change that moved Ornith code in
+the earlier series was the shape of the table (+2.3 % code, -2.0 % prose), a trade-off between workloads.
+
+Decision: the pass price stays the table; the code of the three variants is removed from `engine/server` (the shared code of the
+reference stays unchanged); it is rebuilt from `ae0c4e51` (v1) and `15f1696b` (v2, v3, switch `TONA_PASS_PRICE`). Fresh search for the width choice:
+nothing in the repository or the notes of this branch estimates the pass price online; the open lever is the shape of the table
+per workload class, which needs a workload signal (acceptance level) as input, not a per-request time.
+
+### TONA_CUDA_SPLIT_HITS (hit experts before the promoted copies, from the 4090 series) on the 16 GB card
+
+Build: merge of `origin/feat/cuda` at `967dfea5` (the switch is read by Ornith, Coder and Bolt engines). Server decode code
+workload, det=0, 1 cold + 5 warm requests, 3 interleaved rounds (arms in order on, off / off, on / on, off), 15 samples per
+cell, tok/s median (min-max), on against off:
+
+| Model | Mode | off | on | Change |
+|---|---|---|---|---|
+| Coder | MTP | 69.5 (69.4-69.6) | 78.7 (78.6-78.8) | +13.2 % |
+| Coder | plain | 41.0 (41.0-41.0) | 42.8 (42.7-42.8) | +4.4 % |
+| Ornith | MTP | 167.3 (166.1-169.8) | 170.8 (169.1-173.1) | +2.1 % |
+| Ornith | plain | 123.2 (122.8-123.8) | 123.8 (123.4-124.5) | +0.5 % |
+
+Token SHA with `TONA_DETERMINISTIC=1` (MTP, code): Coder `0b6b8c2f4130b742` and Ornith `223a8a6908175409`, equal with the
+switch on and off. The gain is larger here than the +5.3 % Coder MTP of the 4090: the promoted copies are longer on this card,
+so more work hides behind them. Default stays on.
