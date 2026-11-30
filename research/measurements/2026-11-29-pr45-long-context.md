@@ -262,8 +262,8 @@ jobs ahead; no job of this plan is started on a busy GPU.
 
 ### R8 rerun: results
 
-Build: `507f0699` (`origin/main` at build time, clean tree; it contains `17ce76bf`), `tona-server` and `tona-gpu-gen` checksums
-recorded. Same `r8_pressure.py` call as the first series, `work` first (16.5 min), `balanced` second (16 min), one queue job;
+Build: `v0.1.0-33-g507f0699`, clean tree: `17ce76bf` plus this file's own documentation commits (no change under `engine/`, so the
+engine is `17ce76bf`); `tona-server` and `tona-gpu-gen` checksums recorded. Same `r8_pressure.py` call as the first series, `work` first (16.5 min), `balanced` second (16 min), one queue job;
 `quiet_check.py` and `hw_report.py` ran inside the job before and after each series: warnings only (1.9 GiB of 15.9 GiB VRAM held
 by others, 0.4 to 1.4 % other CPU, swapping 1 to 3 pages/s, 5.2 to 6.0 GiB swap in use, 52.9 to 53.9 GiB RAM available). Expert slots
 per layer: `work` 61, `balanced` 72 (-11 as before; both lower than in the first run because 0.7 GiB more VRAM was held by others).
