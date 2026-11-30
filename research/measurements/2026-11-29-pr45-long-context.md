@@ -467,10 +467,25 @@ start, page-cache state of the model). It matters because it hides a 2 % effect 
 record for it (`bench/noise.toml` has none), so the 2K **prefill** is reported and not judged. A series of A/A rounds (one build, both arms) of
 the `short` workload would give the record.
 
-**2. The 30K **prefill** in deterministic mode.** In the R4 block (`TONA_DETERMINISTIC=1`) B is +4.11 % [+4.00, +4.22] faster than A at 30K
-(rounds +4.20 and +4.01 %, one in each order); at 130K -0.09 %. In default mode (R5) the same arms differ by +0.06 % at 30K. By absolute value:
-A 1937 (det) against 1948 (default) tok/s, B 2017 (det) against 1956 (default): the change is in B, which prefills faster in deterministic
-mode than in default mode. Check planned: see the sizing sent with this file.
+**2. The 30K **prefill** in deterministic mode (checked, closed as a state of the R4 run; one new open point).** In R4 B was +4.11 % [+4.00, +4.22]
+faster than A at 30K (rounds +4.20 and +4.01 %). Check: `ab.py --workload server --targets 30000:8`, one build against itself, arm A with
+`TONA_DETERMINISTIC=1`, arm B default, 6 rounds each (52 s per round, 5.6 min per build; quiet check before and after inside the job: warnings only,
+1.9 GiB VRAM held by others):
+
+| Build | **prefill** 30K det (median, tok/s) | default | default vs det |
+|---|---|---|---|
+| B (engine of `17ce76bf`) | 2017.4 (2011.2 to 2024.0) | 2016.1 (2009.8 to 2022.9) | -0.06 % [-0.55, +0.44], equal |
+| A (`eca4a0ea`) | 2023.2 (2021.4 to 2024.1) | 2022.0 (2014.0 to 2024.0) | -0.12 % [-0.66, +0.42] |
+
+Deterministic mode does not change the 30K **prefill** in either build, and A and B prefill alike (2023 and 2017 tok/s, -0.3 %). The A arm of R4
+(1937 tok/s, rounds 1930.6 and 1943.5) was 4 % lower than A here and in R5 (1948 to 1963), in both rounds: the +4.1 % is a slow state of the
+A arm during that block, not a change of B. The change list was not bisected (step 2 of the check was not needed). Cause of the slow A state: not known.
+
+Open point from the same runs: the **decode** over 8 tokens (not a decode measurement; reported because it differs between builds). B default 56.1
+(55.5 to 59.7), B det 64.5 (59.0 to 65.6): -9.4 % [-16.9, -2.0], B slower in 5 of 6 rounds. A default 64.7 (58.5 to 65.6) and A det 64.6: equal.
+The 200-token **decode** at 30K of R5 shows -0.49 % [-1.29, +0.30] and the R4 det run +0.43 %, so the 200-token rates do not carry this; the 8-token rate
+includes the draft start of a fresh sequence, in default mode with up to 7 drafts (3 in deterministic mode). Not examined; a run of the same
+check with 32 and 64 tokens would show whether the first tokens of B in default mode are slower.
 
 ## Against the plan
 
