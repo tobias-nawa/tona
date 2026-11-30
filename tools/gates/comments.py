@@ -1,6 +1,6 @@
 """Comment gate: the mechanical part of the comment rules in AGENTS.md ("Comments").
 
-Usage: comments.py [FILE...]  (no arguments: every tracked C++/HIP/Python/shell file)
+Usage: comments.py [FILE...]  (no arguments: every tracked C++/HIP/Go/JavaScript/Python/shell file)
 
 Fails, with file:line, on
 - `TODO` or `FIXME` without an issue number (`TODO(#48)` is the only accepted form);
@@ -27,9 +27,10 @@ import sys
 import tokenize
 from typing import NamedTuple
 
-from common import CPP_SUFFIXES, fail_if_empty, gate_files, repo_root, report
+from common import APP_SUFFIXES, CPP_SUFFIXES, fail_if_empty, gate_files, repo_root, report
 
-C_SUFFIXES = (*CPP_SUFFIXES, ".mm", ".metal")
+# Go and JavaScript (tona-app) comment like C: `//` and `/* */`
+C_SUFFIXES = (*CPP_SUFFIXES, ".mm", ".metal", *APP_SUFFIXES)
 SUFFIXES = (*C_SUFFIXES, ".py", ".sh")
 
 TODO = re.compile(r"\b(TODO|FIXME)\b(?!\(#\d+\))")
@@ -78,6 +79,14 @@ def c_comments(source: str) -> list[Comment]:
             i = end
         elif ch in "\"'":
             i = skip_literal(source, i, ch)
+        elif ch == "`":
+            # Go raw strings and JavaScript templates: may span lines, no escapes in Go
+            end = source.find("`", i + 1)
+            end = n if end < 0 else end + 1
+            if (nl := source.rfind("\n", i, end)) >= 0:
+                line += source.count("\n", i, end)
+                line_start = nl + 1
+            i = end
         elif two == "//":
             end = source.find("\n", i)
             end = n if end < 0 else end

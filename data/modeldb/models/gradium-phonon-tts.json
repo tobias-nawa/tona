@@ -33,7 +33,7 @@
     "verified": false,
     "commercial_use": "limited",
     "redistribution": "limited",
-    "notes": "phonon-31m-en repo has an Apache-2.0 LICENSE file (header opened) and the card table lists Apache 2.0 for it. The 40m English/French/German/Spanish/Portuguese/multilingual models are CC BY-NC 4.0 per the card table and HF tags: non-commercial only. phonon-40m-de is gated on HF (auto-approve), so its own card was not readable; licence taken from the family table and tags. Texts not read in full. Verdict policy (README, 2026-11-19): this licence term does not lower tona_fit; kept here for an installer label."
+    "notes": "phonon-31m-en repo has an Apache-2.0 LICENSE file (header opened) and the card table lists Apache 2.0 for it. The 40m English/French/German/Spanish/Portuguese/multilingual models are CC BY-NC 4.0 per the card table and HF tags: non-commercial only. phonon-40m-de is gated on HF (auto-approve), so its own card was not readable; licence taken from the family table and tags. Texts not read in full. Non-commercial use only for the CC-BY-NC models."
   },
   "architecture": {
     "kind": "flow-matching transformer predicting Mimi audio latents one 80 ms frame at a time (31M parameters, d_model 512, 6 layers) + Mimi decoder; streaming, 24 kHz mono",
