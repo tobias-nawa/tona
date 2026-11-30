@@ -306,9 +306,23 @@ def host_only(db: str, files: list[str]) -> list[str]:
     return kept
 
 
+# Built only when a llama.cpp build sits next to the engine (engine/gguf/module.cmake); a configure without it has no
+# compile command for them
+LLAMACPP_ONLY = ("engine/gguf/tests/test_dequant_ggml.cpp",)
+
+
+def without_llamacpp_only(db: str, files: list[str]) -> list[str]:
+    known = database_files(db)
+    gone = [f for f in files if f in LLAMACPP_ONLY and str(repo_root() / f) not in known]
+    if gone:
+        print(f"tidy: {', '.join(gone)} needs a llama.cpp build, not configured here, not linted", file=sys.stderr)
+    return [f for f in files if f not in gone]
+
+
 def run_group(tc: Toolchain, db: str, files: list[str], jobs: int, system: bool = False) -> str:
     if system:
         files = host_only(db, files)
+    files = without_llamacpp_only(db, files)
     check_database(db, [f for f in files if not is_header(f)])
     sources, orphans = plan_sources(files, database_files(db))
     if system:

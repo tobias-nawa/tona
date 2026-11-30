@@ -88,6 +88,16 @@ def test_check_database(repo):
         tidy.check_database("work/build/engine", ["engine/a.cpp"])
 
 
+def test_a_source_that_needs_a_llamacpp_build_is_left_out_when_not_configured(repo, capsys):
+    ggml = "engine/gguf/tests/test_dequant_ggml.cpp"
+    write(repo, "engine/a.cpp")
+    write_database(repo, ["engine/a.cpp"])
+    assert tidy.without_llamacpp_only("work/build/engine", ["engine/a.cpp", ggml]) == ["engine/a.cpp"]
+    assert "needs a llama.cpp build" in capsys.readouterr().err
+    write_database(repo, ["engine/a.cpp", ggml])  # configured with the llama.cpp build: linted
+    assert tidy.without_llamacpp_only("work/build/engine", ["engine/a.cpp", ggml]) == ["engine/a.cpp", ggml]
+
+
 def test_include_graph(repo):
     write(repo, "engine/util.h")
     write(repo, "engine/mid.h", '#include "util.h"\n')

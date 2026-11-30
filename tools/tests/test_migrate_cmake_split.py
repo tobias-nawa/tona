@@ -75,3 +75,20 @@ def test_words_a_branch_added_to_an_existing_command():
         cmake_split.edit_words("add_library(t a.cpp b.cpp)\n", old, new) == "add_library(t a.cpp x.cpp b.cpp y.cpp)\n"
     )
     assert cmake_split.edit_words("add_library(t c.cpp)\n", old, new) is None
+
+
+def test_the_module_file_that_has_a_command_and_the_one_that_creates_a_target(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "engine/server").mkdir(parents=True)
+    module = "engine/server/module.cmake"
+    (tmp_path / module).write_text(
+        "add_library(tona_chat server/chat.cpp)\nif(HIP)\nadd_library(tona_gpu gpu/a.hip)\nendif()\n"
+    )
+    old = cmake_split.statements(OLD.splitlines(keepends=True))[0]
+    assert cmake_split.find_command(old, [module]) == (module, "add_library(tona_chat server/chat.cpp)\n")
+    assert cmake_split.find_command(old, ["engine/missing.cmake"]) is None
+    guarded = cmake_split.statements(OLD.splitlines(keepends=True))[-1]
+    assert cmake_split.find_command(guarded, [module])[0] == module
+    assert cmake_split.creator(("add_library", "tona_chat"), {module}) == module
+    assert cmake_split.creator(("add_library", "tona_other"), {module}) is None
+    assert cmake_split.creator(None, {module}) is None

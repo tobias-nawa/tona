@@ -1,10 +1,18 @@
 """tools/migrate_paths.py on a small repository: moves, include rewrite, idempotence, two-commit flow, check mode."""
 
+import contextlib
+import io
+import os
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
+from tools import migrate_paths  # noqa: E402
 
 SCRIPT = Path(__file__).resolve().parents[1] / "migrate_paths.py"
 REAL_LAYOUT = Path(__file__).resolve().parents[1] / "migrate" / "layout.toml"
@@ -60,9 +68,25 @@ FILES = {
 }
 
 
+class Result:
+    def __init__(self, returncode, stdout, stderr):
+        self.returncode, self.stdout, self.stderr = returncode, stdout, stderr
+
+
 def run(repo, *args, layout="layout.toml"):
-    cmd = [sys.executable, "-I", str(SCRIPT), "--layout", str(repo / layout), *args]
-    return subprocess.run(cmd, cwd=repo, capture_output=True, text=True, check=False)
+    """The script runs in this process (in `repo`), so that the coverage of its lines is measured."""
+    out, err = io.StringIO(), io.StringIO()
+    here = os.getcwd()
+    os.chdir(repo)
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                code = migrate_paths.main(["--layout", str(repo / layout), *args])
+            except SystemExit as e:  # argparse errors
+                code = e.code if isinstance(e.code, int) else 2
+    finally:
+        os.chdir(here)
+    return Result(code, out.getvalue(), err.getvalue())
 
 
 def git(repo, *args):
