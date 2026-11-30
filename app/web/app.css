@@ -152,6 +152,29 @@ dialog input {
 .facts dd { margin: 0; font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; }
 
 
+/* The chat about the notes (right column of the notes view): the chat styles, with the draft's quiet tool lines. */
+.side-chat { display: none; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--line); }
+.side-chat .msgs { padding: 14px 20px 10px; }
+.chat-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 14px 20px 0; }
+.ran { font-size: 13.5px; color: var(--muted); list-style: none; }
+.ran b { color: var(--link); font-weight: 600; }
+.ran.failed b { color: var(--danger); }
+.bot { max-width: 95%; color: var(--ink-soft); white-space: pre-wrap; overflow-wrap: anywhere; }
+.bot .undo { display: block; margin-top: 4px; font-size: 13px; }
+.you { align-self: flex-end; max-width: 85%; background: var(--warm); padding: 10px 14px; border-radius: 16px; white-space: pre-wrap; overflow-wrap: anywhere; list-style: none; }
+.try { margin: 0 20px 10px; font-size: 13px; color: var(--muted); }
+.try .textlink { font-size: 13px; }
+.side-chat .compose { margin: 0 20px 20px; }
+.side-chat .notice { margin: 0 20px 8px; }
+.approve { list-style: none; border-radius: 14px; box-shadow: inset 0 0 0 1.5px var(--line); padding: 14px 16px; display: grid; gap: 8px; }
+.approve h4 { margin: 0; font-size: 16px; }
+.approve p { margin: 0; overflow-wrap: anywhere; }
+.added { margin: 0; background: var(--warm); border-radius: 10px; padding: 8px 14px; font-size: 13.5px; color: var(--amber-ink); display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+.askbtn { align-self: flex-start; font-size: 14px; }
+.md table { border-collapse: collapse; margin: 0 0 0.8em; font-size: 14px; max-width: 100%; display: block; overflow-x: auto; }
+.md th { text-align: left; font-weight: 700; padding: 6px 16px 6px 0; border-bottom: 1.5px solid var(--ink); }
+.md td { padding: 6px 16px 6px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+
 /* Notes: the tree in the side panel, the page in the middle column in place of chat and canvas. */
 .small { font-size: 13px; }
 .search {
@@ -171,7 +194,7 @@ dialog input {
 .pg:hover { background: var(--warm); }
 .pg.newpg { width: 100%; margin-top: 6px; border: 0; background: none; color: var(--muted); font-size: 14px; text-align: left; }
 .tree-foot { margin-top: auto; display: flex; gap: 16px; padding: 10px 4px 0; border-top: 1px solid var(--line); }
-.notes-main { display: none; min-width: 0; min-height: 0; grid-column: 2 / -1; overflow-y: auto; }
+.notes-main { display: none; min-width: 0; min-height: 0; overflow-y: auto; }
 .notes-main .welcome { margin: 18vh auto auto; padding: 0 24px; }
 .note { padding: 26px 30px 28px; display: flex; flex-direction: column; gap: 12px; min-height: 100%; max-width: 860px; }
 .note-bar { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 16px; }
@@ -222,7 +245,9 @@ dialog.wide { max-width: min(640px, calc(100vw - 32px)); }
 dialog.wide .plainlist { max-height: 55vh; overflow-y: auto; margin-bottom: 16px; }
 @media (min-width: 701px) {
   #app[data-section="notes"] .chat, #app[data-section="notes"] .canvas { display: none; }
-  #app[data-section="notes"] .notes-main { display: flex; }
+  #app[data-section="notes"] .notes-main { display: flex; grid-column: 2; }
+  #app[data-section="notes"] .side-chat { display: flex; grid-column: 3; }
+  #app[data-section="notes"] { grid-template-columns: 230px minmax(0, 1.25fr) minmax(0, 0.9fr); }
 }
 
 @media (max-width: 1100px) {
@@ -260,6 +285,13 @@ dialog.wide .plainlist { max-height: 55vh; overflow-y: auto; margin-bottom: 16px
   .chat { flex: 1; border-right: 0; }
   #app[data-screen="chat"] .panel, #app[data-screen="note"] .panel, #app:not([data-screen="chat"]) .chat { display: none; }
   #app[data-screen="note"] .notes-main { display: flex; flex: 1; }
+  #app[data-screen="notechat"] .panel { display: none; }
+  #app[data-screen="notechat"] .side-chat { display: flex; flex: 1; border-left: 0; }
+  .chat-top { padding: 10px 16px; border-bottom: 1px solid var(--line); }
+  .side-chat .msgs { padding: 14px 16px 10px; }
+  .side-chat .compose { margin: 0 12px 8px; }
+  .try { margin: 0 16px 10px; }
+  .side-chat .notice { margin: 0 16px 8px; }
   .note { padding: 8px 16px 20px; max-width: none; }
   .note-actions { width: 100%; flex-wrap: wrap; gap: 8px 16px; }
   .editor { min-height: 50vh; font-size: 16px; }
