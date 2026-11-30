@@ -2,6 +2,7 @@
 #include <format>
 
 #include "core/describe.h"
+#include "core/licence.h"
 #include "tui.h"
 #include "tui_widgets.h"
 
@@ -39,6 +40,28 @@ Elements Wizard::plan_rows() const {
     return l;
 }
 
+namespace {
+
+// The licence of every model this run downloads, in the page that asks for the go: name and link, and the one plain
+// line of a licence with a condition. Enter on this page is the user's confirmation; no second click follows
+// (licence.cpp says why).
+Elements licence_block(const std::vector<DownloadLicence>& licences) {
+    Elements l;
+    const auto indented = [&](const std::string& text, bool plain) {
+        if (text.empty()) return;
+        for (const std::string& line : ui::wrap_lines(text, 64))
+            l.push_back(hbox({ui::dim(ui::pad("", 12)), plain ? ui::plain(line) : ui::dim(line)}));
+    };
+    for (const DownloadLicence& d : licences) {
+        l.push_back(hbox({ui::dim(ui::pad("Licence", 12)), ui::plain(d.models + ": " + d.info.name)}));
+        indented(d.info.url, false);
+        indented(d.info.note, true);
+    }
+    return l;
+}
+
+}  // namespace
+
 Element Wizard::go_body() {
     if (installing_) return finishing() ? finish_body() : step_rows();
     const bool mac = st_.h.os == "macos";
@@ -63,6 +86,7 @@ Element Wizard::go_body() {
     l.push_back(kv("Download",
                    load == 0 ? std::string("nothing, all models are here")
                              : size_text(static_cast<double>(load)) + " · " + duration_text(seconds_to_load(load))));
+    for (Element& r : licence_block(licences_to_download(s(), models_dir_of(target_)))) l.push_back(std::move(r));
     if (!message_.empty()) l.push_back(ui::warn(message_));
     return vbox(l);
 }

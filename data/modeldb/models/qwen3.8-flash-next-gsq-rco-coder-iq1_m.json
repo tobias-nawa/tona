@@ -82,7 +82,11 @@
     "verified": true,
     "commercial_use": "limited",
     "redistribution": "yes",
-    "notes": "Qwen license text read (research/42-model-licenses.md): condition 2 needs a separate license for Model-as-a-Service and AI Work Assistant businesses; ISTA repo has no LICENSE file. Free internal use and self-hosting are not affected by the wording. Re-read 2026-11-19 from Qwen/Qwen3.8-Flash-Next LICENSE: condition 2 defines an AI Work Assistant as an independent product primarily designed for AI-assisted coding; a coding assistant sold as a product therefore needs a separate Qwen license. Commercial use is limited or conditional; the installer shows the licence name and link."
+    "notes": "Qwen license text read (research/42-model-licenses.md): condition 2 needs a separate license for Model-as-a-Service and AI Work Assistant businesses; ISTA repo has no LICENSE file. Free internal use and self-hosting are not affected by the wording. Re-read 2026-11-19 from Qwen/Qwen3.8-Flash-Next LICENSE: condition 2 defines an AI Work Assistant as an independent product primarily designed for AI-assisted coding; a coding assistant sold as a product therefore needs a separate Qwen license. Commercial use is limited or conditional; the installer shows the licence name and link.",
+    "text_source": {
+      "url": "https://huggingface.co/Qwen/Qwen3.8-Flash-Next/raw/main/LICENSE",
+      "read": "2026-11-19"
+    }
   },
   "architecture": {
     "kind": "hybrid Gated DeltaNet + Qwen Sparse Attention MoE with n-gram embedding table (qwen4_exp)",

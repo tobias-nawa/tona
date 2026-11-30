@@ -37,7 +37,10 @@ bool start_server_down(UiState& s, Key key, Action& out) {
 bool start_empty(UiState& s, Key key, Action& out) {
     if (is_move(key)) return move_cursor(s.start_cursor, key, 2), true;
     if (key.code != KeyCode::Enter) return false;
-    out = act(s.start_cursor == 0 ? ActionKind::RunInstaller : ActionKind::DownloadRecommended);
+    if (s.start_cursor == 0 || s.offer.cards.empty())
+        out = act(ActionKind::RunInstaller);
+    else
+        out = ask_for(s, Ask::Download, s.offer.cards.front().id);
     return true;
 }
 
@@ -125,7 +128,8 @@ bool handle_models(UiState& s, Key key, Action& out) {
     if (models_filter_key(s, key.ch)) return true;
     switch (key.ch) {
         case 'd':
-            if (row && row->section == ModelRow::Section::ToDownload) out = act(ActionKind::Download, row->card->id);
+            // the confirmation shows the licence before anything is fetched
+            if (row && row->section == ModelRow::Section::ToDownload) out = ask_for(s, Ask::Download, row->card->id);
             return true;
         case 'x':
             if (row && row->section == ModelRow::Section::Installed && !row->loaded)
