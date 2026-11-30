@@ -1,6 +1,6 @@
 # Development setup
 
-Building Tona from a checkout. Users install the release with `tona` ([README](../../README.md#install)). Rules:
+Building Tona from a checkout. Users install the release with `tona` ([install.md](../install.md)); build steps per platform: [install.md](../install.md#build-from-source). Rules:
 [AGENTS.md](../../AGENTS.md); sending a change: [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
 ## Requirements
