@@ -61,7 +61,6 @@ export const notesApi = {
   rename: (path, name) => json("POST", "/api/notes/rename", { path, name }),
   move: (path, parent) => json("POST", "/api/notes/move", { path, parent }),
   remove: (path, children) => json("POST", "/api/notes/delete", { path, children }),
-  links: (path, text) => json("POST", "/api/notes/links", { path, text }),
   versions: (path) => json("GET", `/api/notes/versions?${q({ path })}`),
   version: (path, id) => json("GET", `/api/notes/version?${q({ path, id })}`),
   restore: (path, version) => json("POST", "/api/notes/restore", { path, version }),
