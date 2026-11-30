@@ -1,8 +1,10 @@
-// TONA_PRIORITY: the user's answer to "who goes first when memory is short" (work, balanced, tona), written by the
-// installer and by `tona config set priority`. Read by the Metal backend's reserve; the reference backend does not
-// read it yet.
+// TONA_PRIORITY: the user's answer to "who goes first when memory is short" (work, balanced, tona; alias speed),
+// written by the installer and by `tona config set priority`. Read by the Metal backend's reserve and by the
+// reference backend's unified KvPool, VRAM reserve, elastic governor, and preemption quantum.
 #pragma once
 
+#include <algorithm>
+#include <cstdint>
 #include <string_view>
 
 #include "backend/budget.h"
@@ -15,13 +17,60 @@ enum class Priority { Work, Balanced, Tona };
 // Unknown or unset counts as balanced, the default of the installer, so a typo never takes memory from the user
 inline Priority priority_of(std::string_view v) {
     if (v == "work") return Priority::Work;
-    if (v == "tona") return Priority::Tona;
+    if (v == "tona" || v == "speed" || v == "server") return Priority::Tona;
     return Priority::Balanced;
 }
 
 inline Priority priority() {
     const char* v = env::text("TONA_PRIORITY");
     return v ? priority_of(v) : Priority::Balanced;
+}
+
+inline const char* priority_name(Priority p) {
+    switch (p) {
+        case Priority::Work:
+            return "work";
+        case Priority::Tona:
+            return "tona";
+        case Priority::Balanced:
+            break;
+    }
+    return "balanced";
+}
+
+// Balanced preserves reference platform defaults bit for bit (1024 MiB VRAM reserve, 8 GB RAM stash reserve, 5 s
+// preemption quantum, 30 s elastic grow calm wait; research/44-memory-priority.md).
+struct PriorityPolicy {
+    Priority mode = Priority::Balanced;
+    const char* name = "balanced";
+    int64_t vram_reserve_mb = 1024;
+    double ram_reserve_gb = 8.0;
+    int64_t preempt_quantum_ms = 5000;
+    double elastic_grow_calm_s = 30.0;
+    bool park_on_vram_pressure = false;
+};
+
+inline PriorityPolicy priority_policy(Priority p) {
+    switch (p) {
+        case Priority::Work:
+            return {Priority::Work, "work", 2048, 10.0, 2000, 60.0, true};
+        case Priority::Tona:
+            return {Priority::Tona, "tona", 768, 6.0, 10000, 15.0, false};
+        case Priority::Balanced:
+            break;
+    }
+    return {Priority::Balanced, "balanced", 1024, 8.0, 5000, 30.0, false};
+}
+
+// Explicit TONA_VRAM_RESERVE_MB always overrides the priority default; balanced preserves the 1024 MiB reference
+// default.
+inline int64_t effective_vram_reserve_mb(Priority p) {
+    return std::max<int64_t>(0, env::integer("TONA_VRAM_RESERVE_MB", priority_policy(p).vram_reserve_mb));
+}
+
+// Explicit TONA_PREEMPT_QUANTUM_MS always overrides the priority default; balanced preserves the 5000 ms default.
+inline int64_t effective_preempt_quantum_ms(Priority p) {
+    return env::integer("TONA_PREEMPT_QUANTUM_MS", priority_policy(p).preempt_quantum_ms);
 }
 
 // The reserve's 1.5 GB of TIERED_CACHE_MIN_GB, which on the Mac is room for what passes wire: "tona" (server first)
@@ -31,5 +80,31 @@ inline Priority priority() {
 // reserve would fall to 1.5 GB and the Mac swapped (research/measurements/2026-11-25-mac-priority-check.md), and the
 // installer's tona split already raises the limit. Work and balanced keep it: no unmeasured value in between.
 inline double pass_room_gb(Priority p) { return p == Priority::Tona && ram_limit_gb() < 0 ? 0.0 : TIERED_CACHE_MIN_GB; }
+
+// RAM that must stay free after a stash is copied (host MemAvailable and the cgroup headroom alike). Measured, not
+// derived: with 5.0 GB left after the copy the engine thread hung for 48 min in hipMemcpy of the stash (--ctx 540672,
+// 2 sequence slots, MemoryMax 54G: memory.current 52.9 of 58 GB, anon 9.5 + shmem 43.2, MemAvailable 5 GB, 0.5 GB
+// free, no kernel message; research/measurements/2026-10-31-long-context-topk.md). The cause is not established;
+// 8 GB is twice the 4 GB first guess, which the hang case (5.0 GB left) would still have passed.
+// The reserve is the priority policy's ram_reserve_gb (work 10, balanced 8, tona 6 GB): one source of truth.
+// TONA_TEST_STASH_RESERVE_GB lowers the reserve to reproduce the stash-copy hang; not for production
+inline double stash_reserve_gb_for(Priority p) {
+    const double test = env_gb("TONA_TEST_STASH_RESERVE_GB");
+    return test >= 0 ? test : priority_policy(p).ram_reserve_gb;
+}
+
+inline double stash_reserve_gb() {
+    static const double v = stash_reserve_gb_for(priority());
+    return v;
+}
+
+// Does a stash of `bytes` fit? Only if it fits the budget alone (`cap_gb`, TONA_PROMPT_RAM_GB or derived) and the free
+// RAM leaves stash_reserve_gb() after the copy, counting `evictable` bytes of older stashes that would be dropped
+// first. Pinned memory (shmem in the cgroup) is never free: free_ram_bytes counts it as used. Without the check the
+// copy was made first and trimmed afterwards: a 1M conversation (16.8 GB) on top of 45 GB of pinned memory was
+// OOM-killed although TONA_PROMPT_RAM_GB=0.
+inline bool stash_fits(double bytes, double cap_gb, double free_bytes, double evictable) {
+    return bytes <= cap_gb * 1e9 && bytes + stash_reserve_gb() * 1e9 <= free_bytes + evictable;
+}
 
 }  // namespace tona::backend

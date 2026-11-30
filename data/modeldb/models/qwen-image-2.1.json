@@ -21,7 +21,7 @@
     "verified": true,
     "commercial_use": "no",
     "redistribution": "limited",
-    "notes": "Text read 2026-11-19 (LICENSE, Release Date September 20, 2026). Grant is 'FOR NON-COMMERCIAL PURPOSES ONLY' and 'Non-Commercial' means 'for research or evaluation purposes only'; 'You shall not use the Materials for any commercial purpose without obtaining a separate commercial license'. Redistribution allowed with a copy of the agreement, change notices and a Notice file; 'Built with Qwen' display if used to train a distributed model. Tag and text agree. Verdict policy (README, 2026-11-19): this licence term does not lower tona_fit; kept here for an installer label."
+    "notes": "Text read 2026-11-19 (LICENSE, Release Date September 20, 2026). Grant is 'FOR NON-COMMERCIAL PURPOSES ONLY' and 'Non-Commercial' means 'for research or evaluation purposes only'; 'You shall not use the Materials for any commercial purpose without obtaining a separate commercial license'. Redistribution allowed with a copy of the agreement, change notices and a Notice file; 'Built with Qwen' display if used to train a distributed model. Tag and text agree. Licence covers research/evaluation only; never offered (docs/contribute/licence-policy.md, section 4)."
   },
   "architecture": {
     "kind": "single-stream diffusion transformer, dense",
@@ -139,9 +139,10 @@
     "maturity": "Qwen: large vendor, many Qwen-Image releases."
   },
   "tona_fit": {
-    "verdict": "candidate",
+    "verdict": "reject",
     "reason": "Top open-weight image quality claim and a small 7B checkpoint that fits every class (about 19 s per image at 8-bit, independent). Compare with z-image-turbo and flux3-image-klein on our own prompts before choosing the default.",
     "blockers": [
+      "licence: research/evaluation only",
       "Tona has no image engine",
       "~15 to 21 GB VRAM at 1024px in diffusers"
     ]

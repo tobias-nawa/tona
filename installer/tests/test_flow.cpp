@@ -18,14 +18,17 @@
 #include "core/cli_args.h"
 #include "core/cli_plan.h"
 #include "core/config.h"
+#include "core/context_plan.h"
 #include "core/describe.h"
 #include "core/exit_codes.h"
 #include "core/flow.h"
 #include "core/module.h"
 #include "core/pkgs.h"
 #include "core/port.h"
+#include "core/release_steps.h"
 #include "core/room.h"
 #include "core/space.h"
+#include "core/unit.h"
 
 using namespace tona::install;
 
@@ -385,6 +388,23 @@ void test_config_round_trip() {
     expect(text.contains("TONA_MODELS='coder-iq1_m,nemotron-bolt-74b-a9b-24gb'"), "all chosen models are written");
 }
 
+void test_dynamic_kv_plan_and_unit_priority() {
+    // 4 agents with 5 GB KV headroom and 15 KB/pos: static fits 64K (3.9 GB), dynamic stepped fits 256K (4.6 GB)
+    const ContextBudget static_b{40.0, 35.0, 15000.0, 4, false};
+    const ContextBudget dyn_b{40.0, 35.0, 15000.0, 4, true};
+    expect(plan_context(static_b) == 65536, "static 4-agent plan fits 64K");
+    expect(plan_context(dyn_b) == 262144, "dynamic stepped 4-agent plan fits 256K");
+    expect(kv_budget_bytes(dyn_b, 262144) < kv_budget_bytes(static_b, 262144), "dynamic budget is smaller");
+
+    Settings s = apply_selection({}, default_selection(kClass));
+    s.priority = "work";
+    const ServerLaunch launch = server_launch(unit_spec(s, release_target("/tmp/tona-rel")), false);
+    bool saw_prio = false;
+    for (const auto& [k, v] : launch.env)
+        if (k == "TONA_PRIORITY" && v == "work") saw_prio = true;
+    expect(saw_prio, "server_launch forwards TONA_PRIORITY");
+}
+
 }  // namespace
 
 int main() {
@@ -405,6 +425,7 @@ int main() {
     test_plan_and_codes();
     test_release_needs_no_build_tools();
     test_config_round_trip();
+    test_dynamic_kv_plan_and_unit_priority();
     if (fails) return 1;
     std::puts("flow: all passed");
     return 0;

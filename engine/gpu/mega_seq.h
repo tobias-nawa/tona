@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "backend/kv_pool.h"
 #include "backend/mtp_track.h"
 #include "backend/slot_patch.h"
 #include "gpu/kv_vmm.h"
@@ -78,12 +79,14 @@ struct MegaSeqData {
     float* mtp_hsave_ = nullptr;
     int64_t fw_row0_ = 0;  // first row of the active slot in the last pass (h of the target for MTP)
     backend::SlotTable slot_table_;
+    backend::KvPool kv_pool_;
     KvVmmArena kv_vmm_;
     int64_t kv_step_init_ = backend::kDefaultKvStepInit;
     int n_seqs_ = 1, cur_slot_ = 0;
     bool kv_stepped_ = true;  // TONA_KV_STEPPED=0: allocate full max_ctx RAM KV upfront
     bool lazy_slots_ = true;  // TONA_LAZY_SLOTS: default 1 when kv_stepped_, 0 when TONA_KV_STEPPED=0
     bool last_multi_ = false, multi_pass_ = false;
+    bool park_request_ = false;  // set by vram_tick under Work priority, taken by the engine thread between passes
 };
 
 }  // namespace tona::gpu
