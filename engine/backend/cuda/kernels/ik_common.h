@@ -20,6 +20,17 @@ __device__ inline double ik_block_sum(double v, double* smem) {
     return t;
 }
 
+// The same in float, for the wide passes: the double units of this GPU are 1/64 of the float ones
+__device__ inline float ik_block_sum_f(float v, float* smem) {
+    for (int o = 16; o > 0; o >>= 1) v += __shfl_down_sync(0xffffffffu, v, o);
+    if ((threadIdx.x & 31) == 0) smem[threadIdx.x >> 5] = v;
+    __syncthreads();
+    float t = 0;
+    for (int w = 0; w < (int)(blockDim.x >> 5); ++w) t += smem[w];
+    __syncthreads();
+    return t;
+}
+
 // One warp holds 32 values (lane = element) and stores them as int8 with the scale and the half sums, exactly as
 // k_quantize_x_q8 does; xq points at the 32 values, meta at the slot of the group
 __device__ inline void ik_quant_warp(float v, int8_t* xq, kern::Q8Meta* meta) {

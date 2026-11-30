@@ -120,6 +120,11 @@ void IkForward::Impl::mv(const TensorInfo& w, IkQuantX& q, int vec, const float*
         gemm_dense(w, q, vec, y);
         return;
     }
+    if (wide_pass && w.type == 30 && ik_rowgemm_supported(in)) {  // the small BF16 projections: one float GEMM
+        launch_ik_rowgemm<true>(raw(w).raw(), x, y, {in, out, nt}, st);
+        prof.mark(kKindMv);
+        return;
+    }
     for (int c = 0; c < nt; c += 8) mv_chunk(w, q, vec, x, y, {c, std::min(8, nt - c)});
     (void)in, (void)out;
 }
@@ -171,7 +176,10 @@ IkCtlArgs IkForward::Impl::ctl_args(const Inkling2Loop& L, int c, float* x, cons
     IkCtlArgs a{
         x,    message, w32(*L.down[c]), w32(*L.gain[c]), w32(*L.forget[c]), sc(gate.c_str(), (size_t)rank * nt), x, d,
         rank, nt};
-    a.scales = sc(("ctl_scale" + std::to_string(slot)).c_str(), 2 * (size_t)nt);
+    if (wide_pass) {  // the three controllers of a visit share the scratch: they run one after the other
+        a.xn = sc("ctl_xn", 2 * (size_t)nt * d);
+        a.tg = sc("ctl_tg", (size_t)nt * d), a.tf = sc("ctl_tf", (size_t)nt * d);
+    }
     return a;
 }
 

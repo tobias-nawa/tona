@@ -109,7 +109,7 @@ void IkForward::Impl::attention_core(const Inkling2Visit& v, float* in[3]) {
     prof.mark(kPartQkv);
     IkClipArgs c{q,   kk, vv,  r,         w32(*L.q_clip), w32(*L.rel_clip), L.local ? nullptr : sc("tau", T), nt, nh,
                  nkv, hd, rel, h.qk_clip, h.rel_clip,     h.rms_eps};
-    c.kc = S.kc.as<uint16_t>(), c.vc = S.vc.as<uint16_t>(), c.pos = pos_dev.as<int64_t>(),
+    c.kc = S.kc.as<uint16_t>(), c.vc = S.vc.as<uint16_t>(), c.pos = pos_dev.as<int64_t>(), c.fast = wide_pass,
     c.ring = L.local ? ring_len : 0;
     launch_ik_clip_qkvr(c, st);
     prof.mark(kKindClip);

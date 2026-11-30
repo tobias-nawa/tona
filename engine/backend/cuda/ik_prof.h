@@ -88,7 +88,7 @@ public:
 
 private:
     using Clock = std::chrono::steady_clock;
-    static constexpr int kMaxMarks = 4096;
+    static constexpr int kMaxMarks = 32768;
 
     void print() const {
         static const char* names[kParts] = {

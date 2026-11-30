@@ -26,7 +26,8 @@ struct IkClipArgs {
     // The F16 cache of K and V written by the same block (null: not)
     uint16_t *kc = nullptr, *vc = nullptr;
     const int64_t* pos = nullptr;
-    int ring = 0;  // slots of the ring (0: linear)
+    int ring = 0;       // slots of the ring (0: linear)
+    bool fast = false;  // float sums of squares (wide passes); the narrow passes sum in double
 };
 
 struct IkRow {
@@ -68,7 +69,8 @@ static __global__ void k_ik_clip_qkvr(IkClipArgs a) {
     const IkRow row = ik_row(a, blockIdx.x, t);
     float val = i < row.n ? row.x[i] : 0.0f;
     if (row.scale && i < row.n) val *= row.scale[i];
-    const double ss = ik_block_sum((double)val * val, red);
+    const double ss = a.fast ? (double)ik_block_sum_f(val * val, reinterpret_cast<float*>(red))
+                             : ik_block_sum((double)val * val, red);
     const float f = row.clip / fmaxf((float)sqrt(ss), row.clip);
     const float res = row.use_tau ? val * f * a.tau[t] : val * f;
     if (i < row.n) row.x[i] = res;
@@ -81,7 +83,8 @@ static __global__ void k_ik_clip_qkvr(IkClipArgs a) {
     }
     float* v = a.v + ((int64_t)t * a.n_head_kv + (blockIdx.x - a.n_head)) * a.head_dim;
     const float vv = v[i];
-    const double vs = ik_block_sum((double)vv * vv, red);
+    const double vs =
+        a.fast ? (double)ik_block_sum_f(vv * vv, reinterpret_cast<float*>(red)) : ik_block_sum((double)vv * vv, red);
     const float vres = vv * (1.0f / sqrtf((float)(vs / row.n) + a.rms_eps));
     v[i] = vres;
     if (a.vc) reinterpret_cast<__half*>(a.vc)[at] = __float2half(vres);

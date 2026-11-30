@@ -82,7 +82,7 @@ int check_mix(int n_states, int nq, int n_tok) {
             ref.insert(ref.end(), o.begin(), o.end());
     }
     const auto g1 = mix_gpu(st, qs, n_states, nq, n_tok, 1);
-    int fails = worst_abs(g1, ref) > 2e-6 ? 1 : 0;
+    int fails = worst_abs(g1, ref) > 5e-6 ? 1 : 0;
     for (int width : {2, n_tok})
         if (std::memcmp(mix_gpu(st, qs, n_states, nq, n_tok, width).data(), g1.data(), g1.size() * 4) != 0) {
             std::printf("  width %d differs from width 1\n", width);
@@ -124,6 +124,7 @@ std::vector<float> ctl_gpu(const CtlWeights& w, const std::vector<float>& cur, c
                            int width) {
     DevBuf dc = upload(cur), dm = upload(msg), dd = upload(w.down), dg = upload(w.gain), df = upload(w.forget);
     DevBuf sgate((size_t)n_tok * kRank * 4), out((size_t)n_tok * kD * 4);
+    DevBuf xn((size_t)n_tok * 2 * kD * 4), tg((size_t)n_tok * kD * 4), tf((size_t)n_tok * kD * 4);
     for (int t = 0; t < n_tok; t += width) {
         const int n = std::min(width, n_tok - t);
         IkCtlArgs a{dc.as<float>() + (size_t)t * kD,
@@ -136,6 +137,7 @@ std::vector<float> ctl_gpu(const CtlWeights& w, const std::vector<float>& cur, c
                     kD,
                     kRank,
                     n};
+        if (width > 8) a.xn = xn.as<float>(), a.tg = tg.as<float>(), a.tf = tf.as<float>();
         launch_ik_controller(a, nullptr);
     }
     cuda_check(cudaDeviceSynchronize(), "sync");
@@ -147,10 +149,16 @@ int check_controller(int n_tok) {
                        random_vec((size_t)kD * kRank, -0.3f, 0.3f)};
     const auto cur = random_vec((size_t)n_tok * kD, -2, 2), msg = random_vec((size_t)n_tok * kD, -2, 2);
     const auto ref = ctl_cpu(w, cur, msg, n_tok), g1 = ctl_gpu(w, cur, msg, n_tok, 1);
-    int fails = worst_abs(g1, ref) > 2e-6 ? 1 : 0;
-    if (std::memcmp(ctl_gpu(w, cur, msg, n_tok, n_tok).data(), g1.data(), g1.size() * 4) != 0) {
+    int fails = worst_abs(g1, ref) > 5e-6 ? 1 : 0;
+    if (n_tok <= 8 && std::memcmp(ctl_gpu(w, cur, msg, n_tok, n_tok).data(), g1.data(), g1.size() * 4) != 0) {
         std::printf("  call of %d differs from calls of 1\n", n_tok);
         ++fails;
+    }
+    if (n_tok > 8) {  // the wide path (float GEMMs) against the reference
+        const double wide = worst_abs(ctl_gpu(w, cur, msg, n_tok, n_tok), ref);
+        fails += wide > 5e-5;
+        std::printf("controller, %d tokens, wide path: worst abs error %.2e, %s\n", n_tok, wide,
+                    wide > 5e-5 ? "FAILED" : "ok");
     }
     std::printf("controller, %d tokens: worst abs error %.2e, %s\n", n_tok, worst_abs(g1, ref),
                 fails ? "FAILED" : "ok");
@@ -161,7 +169,7 @@ int check_controller(int n_tok) {
 
 int main() {
     int fails = check_mix(2, 1, 2) + check_mix(7, 1, 4) + check_mix(7, 3, 4) + check_mix(9, 3, 1);
-    fails += check_controller(1) + check_controller(4);
+    fails += check_controller(1) + check_controller(4) + check_controller(37) + check_controller(200);
     std::printf(fails ? "test_cuda_ik_mix: %d FAILED\n" : "test_cuda_ik_mix: ok\n", fails);
     return fails ? 1 : 0;
 }

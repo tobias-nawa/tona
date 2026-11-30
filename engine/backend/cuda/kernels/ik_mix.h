@@ -9,6 +9,7 @@
 #include <cstdint>
 
 #include "backend/cuda/kernels/ik_common.h"
+#include "backend/cuda/kernels/ik_rowgemm.h"
 
 namespace tona::cuda {
 
@@ -96,7 +97,7 @@ struct IkCtlArgs {
     float* scratch_gate;                // [n_tok][rank]
     float* out;                         // [n_tok][d]
     int d, rank, n_tok;
-    float* scales = nullptr;  // [n_tok][2] norm scales of cur and message (the wide passes)
+    float *xn = nullptr, *tg = nullptr, *tf = nullptr;  // wide passes: scratch [n_tok][2 d], [n_tok][d] (gain, forget)
 };
 
 // Up to three controllers in one launch (the q, k and v inputs of a visit), grid z picks the item
@@ -154,83 +155,43 @@ inline void launch_ik_depth_mix(const IkMixArgs& a, cudaStream_t s) {
     k_ik_depth_mix<<<dim3(a.n_queries, a.n_tok), 256, 0, s>>>(a);
 }
 
-// Wide passes (more than 8 tokens): the weights are read once per tile of tokens instead of once per token
-// grid (n_tok, 2, n), 128 threads: the norm scale of cur (half 0) and message (half 1) of a token
-static __global__ void k_ik_ctl_scale(IkCtlBatch b) {
+// Wide passes (more than 8 tokens): the gate and the gain and forget values are float GEMMs (kernels/ik_rowgemm.h, the
+// weights are read once per 8 tokens instead of once per token); the three controllers of a visit run one after the
+// other on the scratch buffers of the first
+// grid (n_tok, 2), 128 threads: [rmsnorm(cur); rmsnorm(message)] of a token into xn [n_tok][2 d]
+static __global__ void k_ik_ctl_norm_cat(IkCtlArgs a) {
     __shared__ double red[4];
-    const IkCtlArgs& a = b.item[blockIdx.z];
     const int t = blockIdx.x, half = blockIdx.y;
     const float* x = (half ? a.msg : a.cur) + (int64_t)t * a.d;
     float sq = 0.0f;
     for (int i = threadIdx.x; i < a.d; i += blockDim.x) sq += x[i] * x[i];
     const double ss = ik_block_sum((double)sq, red);
-    if (threadIdx.x == 0) a.scales[t * 2 + half] = 1.0f / sqrtf((float)(ss / a.d) + 1e-6f);
+    const float sc = 1.0f / sqrtf((float)(ss / a.d) + 1e-6f);
+    for (int i = threadIdx.x; i < a.d; i += blockDim.x) a.xn[(int64_t)t * 2 * a.d + half * a.d + i] = x[i] * sc;
 }
 
-constexpr int kCtlRows = 8, kCtlToks = 8;
-
-// grid (rank / 8, ceil(n_tok / 8), n), one warp: 8 rows of down against 8 tokens
-static __global__ void k_ik_ctl_gate_tile(IkCtlBatch b) {
-    const IkCtlArgs& a = b.item[blockIdx.z];
-    const int r0 = blockIdx.x * kCtlRows, t0 = blockIdx.y * kCtlToks, lane = threadIdx.x;
-    float acc[kCtlRows][kCtlToks] = {};
-    for (int half = 0; half < 2; ++half)
-        for (int i = lane; i < a.d; i += 32) {
-            float xv[kCtlToks];
-            for (int tt = 0; tt < kCtlToks; ++tt) {
-                const int t = min(t0 + tt, a.n_tok - 1);
-                xv[tt] = (half ? a.msg : a.cur)[(int64_t)t * a.d + i] * a.scales[t * 2 + half];
-            }
-            for (int r = 0; r < kCtlRows; ++r) {
-                const float w = a.down[(int64_t)(r0 + r) * 2 * a.d + half * a.d + i];
-                for (int tt = 0; tt < kCtlToks; ++tt) acc[r][tt] = fmaf(w, xv[tt], acc[r][tt]);
-            }
-        }
-    for (int r = 0; r < kCtlRows; ++r)
-        for (int tt = 0; tt < kCtlToks; ++tt) {
-            float v = acc[r][tt];  // float: the double units are scarce
-            for (int o = 16; o > 0; o >>= 1) v += __shfl_xor_sync(0xffffffffu, v, o);
-            if (lane == 0 && t0 + tt < a.n_tok) a.scratch_gate[(int64_t)(t0 + tt) * a.rank + r0 + r] = v;
-        }
+// out = (cur - tanh(forget) cur) + tanh(gain) message, elementwise (out may be cur)
+static __global__ void k_ik_ctl_blend(IkCtlArgs a) {
+    const int64_t i = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= (int64_t)a.n_tok * a.d) return;
+    const float c = a.cur[i], m = a.msg[i];
+    a.out[i] = (c - tanhf(a.tf[i]) * c) + tanhf(a.tg[i]) * m;
 }
 
-constexpr int kCtlChannels = 16;
+inline bool ik_ctl_wide(const IkCtlArgs& a) { return a.n_tok > 8 && a.xn && a.rank % kIkRowK == 0; }
 
-// grid (d / 16, ceil(n_tok / 8), n), one warp: 16 channels against 8 tokens (rank = 64: two gate values per lane)
-static __global__ void k_ik_ctl_apply_tile(IkCtlBatch b) {
-    const IkCtlArgs& a = b.item[blockIdx.z];
-    const int c0 = blockIdx.x * kCtlChannels, t0 = blockIdx.y * kCtlToks, lane = threadIdx.x;
-    float g[kCtlToks][2];
-    for (int tt = 0; tt < kCtlToks; ++tt)
-        for (int j = 0; j < 2; ++j)
-            g[tt][j] = a.scratch_gate[(int64_t)min(t0 + tt, a.n_tok - 1) * a.rank + lane + 32 * j];
-    for (int ci = 0; ci < kCtlChannels && c0 + ci < a.d; ++ci) {
-        const int c = c0 + ci;
-        float gw[2], fw[2];
-        for (int j = 0; j < 2; ++j) gw[j] = a.gain[(int64_t)c * a.rank + lane + 32 * j];
-        for (int j = 0; j < 2; ++j) fw[j] = a.forget[(int64_t)c * a.rank + lane + 32 * j];
-        for (int tt = 0; tt < kCtlToks; ++tt) {
-            float gn = gw[0] * g[tt][0] + gw[1] * g[tt][1], fg = fw[0] * g[tt][0] + fw[1] * g[tt][1];
-            for (int o = 16; o > 0; o >>= 1) {
-                gn += __shfl_xor_sync(0xffffffffu, gn, o);
-                fg += __shfl_xor_sync(0xffffffffu, fg, o);
-            }
-            const int t = t0 + tt;
-            if (lane == 0 && t < a.n_tok) {
-                const float cv = a.cur[(int64_t)t * a.d + c], mv = a.msg[(int64_t)t * a.d + c];
-                a.out[(int64_t)t * a.d + c] = (cv - tanhf(fg) * cv) + tanhf(gn) * mv;
-            }
-        }
-    }
+inline void launch_ik_controller_wide(const IkCtlArgs& a, cudaStream_t s) {
+    k_ik_ctl_norm_cat<<<dim3(a.n_tok, 2), 128, 0, s>>>(a);
+    launch_ik_rowgemm<false>(a.down, a.xn, a.scratch_gate, {2 * a.d, a.rank, a.n_tok}, s);
+    launch_ik_rowgemm<false>(a.gain, a.scratch_gate, a.tg, {a.rank, a.d, a.n_tok}, s);
+    launch_ik_rowgemm<false>(a.forget, a.scratch_gate, a.tf, {a.rank, a.d, a.n_tok}, s);
+    k_ik_ctl_blend<<<(unsigned)(((int64_t)a.n_tok * a.d + 255) / 256), 256, 0, s>>>(a);
 }
 
 inline void launch_ik_controllers(const IkCtlBatch& b, cudaStream_t s) {
     const IkCtlArgs& a = b.item[0];
-    if (a.n_tok > 8 && a.scales && a.rank % kCtlRows == 0 && a.rank == 64) {
-        const int tiles = (a.n_tok + kCtlToks - 1) / kCtlToks;
-        k_ik_ctl_scale<<<dim3(a.n_tok, 2, b.n), 128, 0, s>>>(b);
-        k_ik_ctl_gate_tile<<<dim3(a.rank / kCtlRows, tiles, b.n), 32, 0, s>>>(b);
-        k_ik_ctl_apply_tile<<<dim3((a.d + kCtlChannels - 1) / kCtlChannels, tiles, b.n), 32, 0, s>>>(b);
+    if (ik_ctl_wide(a)) {
+        for (int i = 0; i < b.n; ++i) launch_ik_controller_wide(b.item[i], s);
         return;
     }
     k_ik_ctl_gate<<<dim3(a.rank, a.n_tok, b.n), 128, 0, s>>>(b);

@@ -401,3 +401,42 @@ Rule 3 at chunk 2,048 (same method as lever 4; pooled, 9,996 tokens per text):
 
 Verdict: pass (upper ends 0.0015 and 0.0030, limit 0.01). Kept.
 
+
+## Run 4, glue of the wide pass: router, small projections, controllers, clips (plan, written before the run)
+
+Profile of one 2,048-token chunk at c325a0b9 (`TONA_IK_PROF=1`, graph off, 1,382 ms; the part table counts the time
+between events, so the parts add up to the chunk):
+
+| Part | ms | Share |
+|---|---|---|
+| experts (gate/up, SITU, down, combine) | 541 | 39 % |
+| dense Q, K, V, R, sink, gate, conv projections | 261 | 19 % |
+| controllers (loop passes) | 137 | 10 % |
+| router | 110 | 8 % |
+| K and V clips | 90 | 6.5 % |
+| attention | 69 | 5 % |
+| o-proj, residual and mix, FFN conv, rest | about 175 | 12.5 % |
+
+A per-tensor timing of the dense part (events around each matrix, 2,048 tokens) showed the small BF16 tensors as the
+largest single cost inside it: R (384 rows) 52.6 ms, sink (24 rows) 21.7, the K and V convolution gates about 10 ms,
+together 85 ms of 261: they ran as one launch per 8 tokens of a float matvec (256 launches per matrix and visit). The
+router (128 experts) reads every row once per token (262,144 blocks per visit) and sums over the block in double (1/64
+rate on this GPU). The controllers (down, gain, forget) and the clips (one block per row, double block sums) do the same
+with the same cost. All four are bandwidth or double-rate bound, not multiplication bound.
+
+Changes under test (wide passes only; the narrow passes keep their kernels and stay bit-identical):
+1. `k_ik_rowgemm` (`kernels/ik_rowgemm.h`): float SIMT GEMM, 128 rows x 8 tokens per block (64 x 16 for matrices of at
+   most 64 rows), the weights read once per 8 tokens, BF16 or float weights, float sums; used for the router logits, the
+   BF16 projections (R, sink, convolution gates) and the three matrices of a controller;
+2. controllers in wide passes: the norm of the state and the message into one buffer, the gate as a GEMM of 4,608 values,
+   gain and forget as GEMMs of 64, the blend elementwise;
+3. float block sums of squares in the clips of wide passes.
+
+| Item | Plan |
+|---|---|
+| Question | what do changes 1 to 3 gain over c325a0b9 at 512, 4K, 16K and 32K |
+| Arms | A = the binary of c325a0b9, B = the working tree; AB/BA over 4 rounds, **the two GPUs run the two arms at the same time** (same environment for both) and swap every round, `--prefill` chunk 2,048 (512 for the 512-token prompt), `TONA_IK_MAX_PASS=2048`, 3 internal rounds, the first is cold |
+| Expectation | router 110 to about 20 ms, R/sink/gates 85 to about 10 ms, controllers 137 to about 60 ms, clips 90 to about 40 ms: 1,382 to about 1,050 ms per chunk, so 1,447 to about 1,850 tok/s at 4K (+28 %); 512 prompt +20 % (the share of these parts is larger there); tolerance 5 points |
+| Active tooling | none; both GPUs busy at once (the quiet check is taken before and after) |
+| Size | 4 rounds x 4 prompts, 2 arms in parallel: about 25 minutes |
+| Check after | rule 3 at chunk 2,048 as before (code on GPU 0, shell on GPU 1 in parallel): the router logits and the controllers change in the last float bits, the clips sum in float |

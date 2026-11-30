@@ -53,7 +53,7 @@ double worst_abs(const std::vector<float>& a, const std::vector<float>& b) {
     return w;
 }
 
-int check_clip(int n_tok, bool tau_on) {
+int check_clip(int n_tok, bool tau_on, bool fast = false) {
     auto q = random_vec((size_t)n_tok * kNh * kHd, -3, 3), k = random_vec((size_t)n_tok * kNkv * kHd, -3, 3);
     auto v = random_vec((size_t)n_tok * kNkv * kHd, -3, 3), r = random_vec((size_t)n_tok * kNh * kRel, -2, 2);
     const auto qs = random_vec((size_t)kNh * kHd, 0.5f, 1.5f), rs = random_vec((size_t)kNh * kRel, 0.5f, 1.5f);
@@ -91,13 +91,14 @@ int check_clip(int n_tok, bool tau_on) {
                  22.63f,
                  8.0f,
                  1e-6f};
+    a.fast = fast;
     launch_ik_clip_qkvr(a, nullptr);
     cuda_check(cudaDeviceSynchronize(), "sync");
     const double e =
         std::max({worst_abs(download<float>(dq, q.size()), q0), worst_abs(download<float>(dk, k.size()), k0),
                   worst_abs(download<float>(dv, v.size()), v0), worst_abs(download<float>(dr, r.size()), r0)});
-    std::printf("clip Q/K/V/R, %d tokens%s: worst abs error %.2e, %s\n", n_tok, tau_on ? ", tau" : "", e,
-                e < 1e-5 ? "ok" : "FAILED");
+    std::printf("clip Q/K/V/R, %d tokens%s%s: worst abs error %.2e, %s\n", n_tok, tau_on ? ", tau" : "",
+                fast ? ", float sums" : "", e, e < 1e-5 ? "ok" : "FAILED");
     return e < 1e-5 ? 0 : 1;
 }
 
@@ -124,7 +125,8 @@ int check_gate_mul(int64_t n) {
 #include "test_cuda_ik_attn_cases.h"
 
 int main() {
-    int fails = check_clip(1, false) + check_clip(8, true) + check_gate_mul(24 * 128 * 3) + check_gate_mul(1000003);
+    int fails = check_clip(1, false) + check_clip(8, true) + check_clip(40, true, true) + check_gate_mul(24 * 128 * 3) +
+                check_gate_mul(1000003);
     fails += check_attention({"local, ring", 1500, 1024, true, 1});
     fails += check_attention({"local, ring, call of 8", 1500, 1024, true, 8});
     fails += check_attention({"local, short context", 300, 1024, true, 3});

@@ -14,6 +14,7 @@
 #include "backend/cuda/kernels/ik_head.h"
 #include "backend/cuda/kernels/ik_mix.h"
 #include "backend/cuda/kernels/ik_moe.h"
+#include "backend/cuda/kernels/ik_rowgemm.h"
 #include "backend/cuda/kernels/matvec.h"
 #include "cpu/ref_ops.h"
 

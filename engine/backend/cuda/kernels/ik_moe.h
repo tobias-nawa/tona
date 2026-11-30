@@ -8,6 +8,7 @@
 #include <cstdint>
 
 #include "backend/cuda/kernels/ik_common.h"
+#include "backend/cuda/kernels/ik_rowgemm.h"
 
 namespace tona::cuda {
 
@@ -78,9 +79,25 @@ static __global__ void k_ik_route_pick(IkRouteArgs a, const float* score_all, co
     }
 }
 
+// Wide passes: the logits of all tokens by the row GEMM (kernels/ik_rowgemm.h, float sums: the narrow kernel's double
+// sum is slow on the double units of this GPU), then sigmoid and key. Differs from the narrow kernel in the last bits
+// of a logit, which matters only for a near tie of two experts.
+static __global__ void k_ik_route_score(IkRouteArgs a, float* score, float* key) {
+    const int64_t i = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= (int64_t)a.n_tok * a.n_expert) return;
+    const float s = 1.0f / (1.0f + expf(-score[i]));
+    score[i] = s;
+    key[i] = s + a.bias[i % a.n_expert];
+}
+
 // score and key: [n_tok][n_expert] scratch
 inline void launch_ik_route(const IkRouteArgs& a, float* score, float* key, cudaStream_t s) {
-    k_ik_route_logit<<<dim3(a.n_expert, a.n_tok), 128, 0, s>>>(a, score, key);
+    if (a.n_tok > 8 && ik_rowgemm_supported(a.d)) {
+        launch_ik_rowgemm<false>(a.router, a.x, score, {a.d, a.n_expert, a.n_tok}, s);
+        k_ik_route_score<<<(a.n_tok * a.n_expert + 255) / 256, 256, 0, s>>>(a, score, key);
+    } else {
+        k_ik_route_logit<<<dim3(a.n_expert, a.n_tok), 128, 0, s>>>(a, score, key);
+    }
     k_ik_route_pick<<<a.n_tok, 32, 0, s>>>(a, score, key);
 }
 
