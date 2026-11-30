@@ -11,6 +11,18 @@
 
 namespace tona::gpu::inkling {
 
+// The experts of a decode visit, chosen on the device: int8 inputs, one launch per tensor for all picked experts
+void Forward::moe_fast(const DevLayer& L) {
+    const int d = (int)h_.d, ff = (int)h_.expert_ff, n = (int)h_.n_used;
+    const DevExperts &gu = L.gate_up, &dn = L.down;
+    quantize_q8(y_, d, {xq_, xm_}, st_);
+    expert_mv({gu.type, gu.base, gu.bytes, idx_dev_, n, gu.in, gu.rows, xq_, xm_, 0, gu_, 2 * ff}, st_);
+    situ({gu_, act_, ff, n, h_.situ_gate, h_.situ_up}, st_);
+    quantize_q8(act_, (int64_t)n * ff, {xq2_, xm2_}, st_);
+    expert_mv({dn.type, dn.base, dn.bytes, idx_dev_, n, dn.in, dn.rows, xq2_, xm2_, ff, eout_, d}, st_);
+    combine_rows({acc_, eout_, ident_dev_, w_dev_, 1, n, d}, st_);
+}
+
 namespace {
 
 constexpr float kRouterEps = 1e-20f;  // eps of the weights' normalization (llama.cpp's inkling2 graph)
@@ -38,7 +50,7 @@ void Forward::moe_decode(const DevLayer& L) {
     HIPCHECK(hipMemset(acc_, 0, d * sizeof(float)));
     for (int i = 0; i < n; i++) {
         mv(L.gate_up.expert(idx[i]), y_, gu_);
-        situ({gu_, act_, ff, 1, h_.situ_gate, h_.situ_up}, nullptr);
+        situ({gu_, act_, ff, 1, h_.situ_gate, h_.situ_up}, st_);
         mv(L.down.expert(idx[i]), act_, eout_);
         ops::axpy(acc_, eout_, wt[i], d);
     }
@@ -83,36 +95,38 @@ void Forward::moe_batch(const DevLayer& L) {
     HIPCHECK(hipMemcpy(pair_dev_, g.pair.data(), g.pair.size() * sizeof(int32_t), hipMemcpyHostToDevice));
     HIPCHECK(hipMemcpy(wt_dev_, g.w.data(), g.w.size() * sizeof(float), hipMemcpyHostToDevice));
     const int pairs = T * n;
-    gather_f16(y_, tok_dev_, xg_, pairs, d, nullptr);
+    gather_f16(y_, tok_dev_, xg_, pairs, d, st_);
     std::vector<GemmQSeg> gate, down;
     for (int e = 0; e < E; e++) {
         const int rows = first[e + 1] - first[e];
         if (rows == 0) continue;
         gate.push_back(segment(xg_ + (size_t)first[e] * d, L.gate_up, e, gu_ + (size_t)first[e] * 2 * ff, rows));
     }
-    gemm_q(L.gate_up.type, gate.data(), (int)gate.size());
-    situ({gu_, act_, ff, pairs, h_.situ_gate, h_.situ_up}, nullptr);
-    to_f16(act_, xg_, pairs * ff, nullptr);
+    gemm_q(L.gate_up.type, gate.data(), (int)gate.size(), st_);
+    situ({gu_, act_, ff, pairs, h_.situ_gate, h_.situ_up}, st_);
+    to_f16(act_, xg_, pairs * ff, st_);
     for (int e = 0; e < E; e++) {
         const int rows = first[e + 1] - first[e];
         if (rows == 0) continue;
         down.push_back(segment(xg_ + (size_t)first[e] * ff, L.down, e, eout_ + (size_t)first[e] * d, rows));
     }
-    gemm_q(L.down.type, down.data(), (int)down.size());
-    combine_rows({acc_, eout_, pair_dev_, wt_dev_, T, n, d}, nullptr);
+    gemm_q(L.down.type, down.data(), (int)down.size(), st_);
+    combine_rows({acc_, eout_, pair_dev_, wt_dev_, T, n, d}, st_);
 }
 
 // Router and top-k on the device, the picked experts through the path of the call's width
 void Forward::moe(const DevLayer& L, uint32_t slot) {
     const int n = (int)h_.n_used;
     mm(L.router, y_, router_);
-    route({router_, L.router_bias, idx_dev_, w_dev_, (int)h_.n_expert, n, T_, kRouterEps, h_.expert_scale}, nullptr);
+    route({router_, L.router_bias, idx_dev_, w_dev_, (int)h_.n_expert, n, T_, kRouterEps, h_.expert_scale}, st_);
     if (tap_) {
         std::vector<int32_t> idx(T_ * n);
         HIPCHECK(hipMemcpy(idx.data(), idx_dev_, idx.size() * sizeof(int32_t), hipMemcpyDeviceToHost));
         tap_("experts", slot, std::vector<float>(idx.end() - n, idx.end()));
     }
-    if (T_ == 1)
+    if (decoding_)
+        moe_fast(L);
+    else if (T_ == 1)
         moe_decode(L);
     else
         moe_batch(L);

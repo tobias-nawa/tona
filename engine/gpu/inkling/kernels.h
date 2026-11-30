@@ -8,6 +8,8 @@
 
 #include <cstdint>
 
+#include "gpu/matvec.h"
+
 namespace tona::gpu::inkling {
 
 // out[r][i] = x[r][i] / sqrt(mean(x[r]^2) + eps) * w[i]   (w shared by the rows, may be null; out may be x)
@@ -76,6 +78,7 @@ struct TauScale {
     int per_token, tokens;
     int64_t pos0;
     float alpha, floor_pos;
+    const int64_t* pos_dev = nullptr;  // set: the position is read from the device (graph replay), pos0 unused
 };
 void tau_scale(const TauScale& a, hipStream_t s);
 void to_f16(const float* x, _Float16* out, int n, hipStream_t s);
@@ -85,6 +88,7 @@ struct KvWrite {
     const float* rows;
     int n, tokens;
     int64_t pos0, ring;
+    const int64_t* pos_dev = nullptr;  // as TauScale
 };
 void kv_write(const KvWrite& a, hipStream_t s);
 
@@ -147,7 +151,36 @@ struct AttendRel {
     float* out;
     int nh, nkv, hd, rel, extent, tokens;
     int64_t pos0, window, ring;
+    const int64_t* pos_dev = nullptr;  // as TauScale
 };
 void attend_rel(const AttendRel& a, hipStream_t s);
+
+// Rows of x: dst[r][0..width) = src[r][0..width) with the row strides in floats (a copy that a graph captures as a
+// kernel)
+struct StridedCopy {
+    float* dst;
+    const float* src;
+    int64_t dst_pitch, src_pitch, width;
+    int rows;
+};
+void strided_copy(const StridedCopy& a, hipStream_t s);
+
+// Decode MoE: slot s of the grid (n_slots <= 8) multiplies the expert idx[s] of one expert tensor [in, rows] (expert e
+// at base + e * expert_bytes) with its int8 input (int8 path of the matvec): xq of slot s at xq + s * x_stride values
+// (0: one input for all slots), the result to y + s * y_stride. The experts are chosen on the device.
+struct ExpertMv {
+    uint32_t type;
+    const uint8_t* base;
+    size_t expert_bytes;
+    const int32_t* idx;
+    int n_slots;
+    int64_t in, rows;
+    const int8_t* xq;
+    const tona::gpu::Q8Meta* meta;
+    int64_t x_stride;
+    float* y;
+    int64_t y_stride;
+};
+void expert_mv(const ExpertMv& a, hipStream_t s);
 
 }  // namespace tona::gpu::inkling

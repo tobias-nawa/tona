@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "backend/env.h"
 #include "gpu/forward_util.h"
 #include "gpu/gemm.h"
 #include "gpu/inkling/forward.h"
@@ -49,6 +50,11 @@ void Forward::alloc_buffers() {
     pair_dev_ = reinterpret_cast<int32_t*>(alloc(pairs));
     xh_ = reinterpret_cast<_Float16*>(alloc(T * kMaxIn / 2 + 1));
     xg_ = reinterpret_cast<_Float16*>(alloc(pairs * d / 2 + 1));
+    pos_dev_ = reinterpret_cast<int64_t*>(alloc(2));
+    ident_dev_ = reinterpret_cast<int32_t*>(alloc(16));
+    xq_ = reinterpret_cast<int8_t*>(alloc(d / 4)), xm_ = reinterpret_cast<tona::gpu::Q8Meta*>(alloc(d / 16));
+    xq2_ = reinterpret_cast<int8_t*>(alloc(pairs * ff / 4));
+    xm2_ = reinterpret_cast<tona::gpu::Q8Meta*>(alloc(pairs * ff / 16));
     logits_.resize(kVerify * h_.vocab);
     embed_.resize(T * d);
 }
@@ -72,12 +78,26 @@ void Forward::alloc_slots(int64_t max_ctx) {
     }
 }
 
-Forward::Forward(const Inkling2LoopModel& m, int64_t max_ctx) : m_(m), h_(m.hp()), w_(m), max_ctx_(max_ctx) {
+Forward::Forward(const Inkling2LoopModel& m, int64_t max_ctx)
+    : m_(m),
+      h_(m.hp()),
+      w_(m),
+      max_ctx_(max_ctx),
+      fast_(env::integer("TONA_INKLING_FAST", 1) != 0),
+      graph_on_(fast_ && env::integer("TONA_INKLING_GRAPH", 1) != 0) {
     alloc_buffers();
     alloc_slots(max_ctx);
+    if (!fast_) return;
+    HIPCHECK(hipHostMalloc(reinterpret_cast<void**>(&logits_pin_), h_.vocab * sizeof(float)));
+    int32_t ident[16];
+    for (int i = 0; i < 16; i++) ident[i] = i;
+    HIPCHECK(hipMemcpy(ident_dev_, ident, sizeof ident, hipMemcpyHostToDevice));
 }
 
 Forward::~Forward() {
+    if (exec_) (void)hipGraphExecDestroy(exec_);
+    if (cap_) (void)hipStreamDestroy(cap_);
+    if (logits_pin_) (void)hipHostFree(logits_pin_);
     for (void* p : allocs_) (void)hipFree(p);
 }
 
@@ -119,10 +139,10 @@ void Forward::restore() {
 // Matvec of the decode path (one token); IQ2_XXS, IQ2_XS and IQ1_S go through the GEMM at width 1
 void Forward::mv(const DevMat& m, const float* x, float* y) {
     if (!gemm_type(m.type)) {
-        matvec({m.type, m.in, m.rows, m.w, x, y});
+        matvec({m.type, m.in, m.rows, m.w, x, y}, st_);
         return;
     }
-    to_f16(x, xh_, (int)m.in, nullptr);
+    to_f16(x, xh_, (int)m.in, st_);
     const GemmQSeg seg{xh_,
                        static_cast<const uint8_t*>(m.w),
                        y,
@@ -132,7 +152,7 @@ void Forward::mv(const DevMat& m, const float* x, float* y) {
                        (int32_t)m.in,
                        (int32_t)m.rows,
                        type_row_bytes(m.type, m.in)};
-    gemm_q(m.type, &seg, 1);
+    gemm_q(m.type, &seg, 1, st_);
 }
 
 // T_ tokens through one matrix: the decode path for one token, else F32 products for the small F32 and BF16 matrices
@@ -140,10 +160,10 @@ void Forward::mv(const DevMat& m, const float* x, float* y) {
 void Forward::mm(const DevMat& m, const float* x, float* y) {
     if (T_ == 1) return mv(m, x, y);
     if (m.type == 0 || m.type == 30) {
-        small_gemm({m.w, m.type, x, y, (int)m.in, (int)m.rows, T_, (int)m.in, (int)m.rows}, nullptr);
+        small_gemm({m.w, m.type, x, y, (int)m.in, (int)m.rows, T_, (int)m.in, (int)m.rows}, st_);
         return;
     }
-    to_f16(x, xh_, T_ * (int)m.in, nullptr);
+    to_f16(x, xh_, T_ * (int)m.in, st_);
     const GemmQSeg seg{xh_,
                        static_cast<const uint8_t*>(m.w),
                        y,
@@ -153,7 +173,7 @@ void Forward::mm(const DevMat& m, const float* x, float* y) {
                        (int32_t)m.in,
                        (int32_t)m.rows,
                        type_row_bytes(m.type, m.in)};
-    gemm_q(m.type, &seg, 1);
+    gemm_q(m.type, &seg, 1, st_);
 }
 
 void Forward::note(const char* name, uint32_t slot, const float* p, size_t n) {
@@ -164,16 +184,19 @@ void Forward::note(const char* name, uint32_t slot, const float* p, size_t n) {
 }
 
 void Forward::copy_rows(float* dst, int64_t dst_pitch, const float* src, int64_t src_pitch, int64_t width, int rows) {
-    HIPCHECK(hipMemcpy2D(dst, dst_pitch * 4, src, src_pitch * 4, width * 4, rows, hipMemcpyDeviceToDevice));
+    strided_copy({dst, src, dst_pitch, src_pitch, width, rows}, st_);
+}
+
+void Forward::copy_d2d(float* dst, const float* src, size_t n) {
+    HIPCHECK(hipMemcpyAsync(dst, src, n * sizeof(float), hipMemcpyDeviceToDevice, st_));
 }
 
 // Depth mix, norm, LM head and soft cap of the last token of the call, or of every token
 void Forward::head(Logits which) {
     const int d = (int)h_.d, first = which == Logits::All ? 0 : T_ - 1, n = which == Logits::All ? T_ : 1;
     const int64_t bs = (int64_t)kRingLimit * d;
-    depth_mix({blocks_ + first * bs, cur_ + (size_t)first * d, w_.output_res_query, y_, (int)nb_, 1, d, n, bs},
-              nullptr);
-    rms_rows({y_, w_.output_norm, y_, n, d, h_.rms_eps}, nullptr);
+    depth_mix({blocks_ + first * bs, cur_ + (size_t)first * d, w_.output_res_query, y_, (int)nb_, 1, d, n, bs}, st_);
+    rms_rows({y_, w_.output_norm, y_, n, d, h_.rms_eps}, st_);
     if (tap_ && n == 1) {
         std::vector<float> v(d);
         HIPCHECK(hipMemcpy(v.data(), y_, d * sizeof(float), hipMemcpyDeviceToHost));
@@ -184,12 +207,13 @@ void Forward::head(Logits which) {
     mm(w_.output, y_, logits_w_);
     T_ = saved;
     for (int t = 0; t < n; t++)
-        softcap(logits_w_ + (size_t)t * h_.vocab, (int)h_.vocab_real, (int)h_.vocab, h_.final_softcap, nullptr);
-    HIPCHECK(hipMemcpy(logits_.data(), logits_w_, (size_t)n * h_.vocab * sizeof(float), hipMemcpyDeviceToHost));
+        softcap(logits_w_ + (size_t)t * h_.vocab, (int)h_.vocab_real, (int)h_.vocab, h_.final_softcap, st_);
+    if (!decoding_)
+        HIPCHECK(hipMemcpy(logits_.data(), logits_w_, (size_t)n * h_.vocab * sizeof(float), hipMemcpyDeviceToHost));
 }
 
-// The embedding rows are on the host; their norm (with weight) runs on the device
-void Forward::embed(const int32_t* tokens, int n) {
+// The embedding rows are on the host: dequantized there and copied to cur_
+void Forward::embed_upload(const int32_t* tokens, int n) {
     const uint32_t d = h_.d;
     const GgmlTypeInfo* ti = ggml_type_info(m_.tok_embd()->type);
     const int64_t rb = (int64_t)d / ti->block_elems * ti->block_bytes;
@@ -200,7 +224,12 @@ void Forward::embed(const int32_t* tokens, int n) {
                        &embed_[(size_t)t * d], d);
     }
     HIPCHECK(hipMemcpy(cur_, embed_.data(), (size_t)n * d * sizeof(float), hipMemcpyHostToDevice));
-    rms_rows({cur_, w_.tok_norm, cur_, n, (int)d, h_.rms_eps}, nullptr);
+}
+
+// Their norm (with weight) runs on the device
+void Forward::embed(const int32_t* tokens, int n) {
+    embed_upload(tokens, n);
+    rms_rows({cur_, w_.tok_norm, cur_, n, (int)h_.d, h_.rms_eps}, st_);
 }
 
 // Passes after the first: the block states of the previous pass become the bank, the pass starts again from the
@@ -209,8 +238,8 @@ uint32_t Forward::begin_pass(uint32_t prelude_nb, int64_t bs) {
     const size_t d = h_.d;
     const uint32_t bank_nb = nb_ - (prelude_nb + 1);
     copy_rows(bank_, bs, blocks_ + (size_t)(prelude_nb + 1) * d, bs, (int64_t)bank_nb * d, T_);
-    HIPCHECK(hipMemcpy(bank_out_, cur_, (size_t)T_ * d * 4, hipMemcpyDeviceToDevice));
-    HIPCHECK(hipMemcpy(cur_, prelude_, (size_t)T_ * d * 4, hipMemcpyDeviceToDevice));
+    copy_d2d(bank_out_, cur_, (size_t)T_ * d);
+    copy_d2d(cur_, prelude_, (size_t)T_ * d);
     nb_ = prelude_nb;
     return bank_nb;
 }
@@ -221,14 +250,14 @@ void Forward::loop_passes() {
     const int d = (int)h_.d;
     const int64_t bs = (int64_t)kRingLimit * d;
     const uint32_t start = h_.loop_start, end = h_.loop_end, n_core = end - start;
-    HIPCHECK(hipMemcpy(prelude_, cur_, (size_t)T_ * d * 4, hipMemcpyDeviceToDevice));
+    copy_d2d(prelude_, cur_, (size_t)T_ * d);
     const uint32_t prelude_nb = nb_;
     for (uint32_t pass = 0; pass < h_.loop_count; pass++) {
         const uint32_t bank_nb = pass > 0 ? begin_pass(prelude_nb, bs) : 0;
         for (uint32_t ip = start; ip < end; ip++) {
             const uint32_t slot = pass == 0 ? ip : h_.n_layer + (pass - 1) * n_core + (ip - start);
             if (pass > 0)
-                depth_mix({bank_, bank_out_, w_.layers[ip].msg_query, msgs_, (int)bank_nb, 4, d, T_, bs}, nullptr);
+                depth_mix({bank_, bank_out_, w_.layers[ip].msg_query, msgs_, (int)bank_nb, 4, d, T_, bs}, st_);
             prof_.mark("msg_mix");
             layer(slot, ip, pass > 0);
         }
@@ -253,6 +282,7 @@ void Forward::run(const int32_t* tokens, int n, Logits logits) {
 }
 
 const std::vector<float>& Forward::step(int32_t token) {
+    if (fast_ && !tap_) return decode(token);
     run(&token, 1, Logits::Last);
     return logits_;
 }

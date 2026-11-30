@@ -112,11 +112,11 @@ __global__ void k_mul_sigmoid(float* x, const float* g, int n) {
     if (i < n) x[i] *= sigmoid_f(g[i]);
 }
 
-__global__ void k_tau_scale(float* x, int per_token, int tokens, int64_t pos0, float alpha, float floor_pos) {
+__global__ void k_tau_scale(TauScale a) {
     const int64_t i = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= (int64_t)per_token * tokens) return;
-    const int64_t pos = pos0 + i / per_token;
-    x[i] *= 1.0f + alpha * logf(fmaxf(1.0f, (float)(pos + 1) / floor_pos));
+    if (i >= (int64_t)a.per_token * a.tokens) return;
+    const int64_t pos = (a.pos_dev ? *a.pos_dev : a.pos0) + i / a.per_token;
+    a.x[i] *= 1.0f + a.alpha * logf(fmaxf(1.0f, (float)(pos + 1) / a.floor_pos));
 }
 
 __global__ void k_to_f16(const float* x, _Float16* out, int n) {
@@ -124,8 +124,8 @@ __global__ void k_to_f16(const float* x, _Float16* out, int n) {
     if (i < n) out[i] = (_Float16)x[i];
 }
 
-__global__ void k_kv_write(float* cache, const float* rows, int n, int64_t pos0, int64_t ring) {
-    const int64_t pos = pos0 + blockIdx.x;
+__global__ void k_kv_write(float* cache, const float* rows, int n, const int64_t* pos_dev, int64_t pos0, int64_t ring) {
+    const int64_t pos = (pos_dev ? *pos_dev : pos0) + blockIdx.x;
     const int64_t cell = ring ? pos % ring : pos;
     for (int i = threadIdx.x; i < n; i += blockDim.x) cache[cell * n + i] = rows[(int64_t)blockIdx.x * n + i];
 }
@@ -134,6 +134,12 @@ __global__ void k_softcap(float* x, int n_real, int n, float cap) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n) return;
     x[i] = i >= n_real ? -INFINITY : cap * tanhf(x[i] / cap);
+}
+
+__global__ void k_copy_rows(StridedCopy a) {
+    float* dst = a.dst + (int64_t)blockIdx.x * a.dst_pitch;
+    const float* src = a.src + (int64_t)blockIdx.x * a.src_pitch;
+    for (int i = threadIdx.x; i < a.width; i += blockDim.x) dst[i] = src[i];
 }
 
 int blocks(int64_t n) { return (int)((n + kThreads - 1) / kThreads); }
@@ -163,14 +169,17 @@ void mul_sigmoid(float* x, const float* g, int n, hipStream_t s) {
     hipLaunchKernelGGL(k_mul_sigmoid, dim3(blocks(n)), dim3(kThreads), 0, s, x, g, n);
 }
 void tau_scale(const TauScale& a, hipStream_t s) {
-    hipLaunchKernelGGL(k_tau_scale, dim3(blocks((int64_t)a.per_token * a.tokens)), dim3(kThreads), 0, s, a.x,
-                       a.per_token, a.tokens, a.pos0, a.alpha, a.floor_pos);
+    hipLaunchKernelGGL(k_tau_scale, dim3(blocks((int64_t)a.per_token * a.tokens)), dim3(kThreads), 0, s, a);
 }
 void to_f16(const float* x, _Float16* out, int n, hipStream_t s) {
     hipLaunchKernelGGL(k_to_f16, dim3(blocks(n)), dim3(kThreads), 0, s, x, out, n);
 }
 void kv_write(const KvWrite& a, hipStream_t s) {
-    hipLaunchKernelGGL(k_kv_write, dim3(a.tokens), dim3(kThreads), 0, s, a.cache, a.rows, a.n, a.pos0, a.ring);
+    hipLaunchKernelGGL(k_kv_write, dim3(a.tokens), dim3(kThreads), 0, s, a.cache, a.rows, a.n, a.pos_dev, a.pos0,
+                       a.ring);
+}
+void strided_copy(const StridedCopy& a, hipStream_t s) {
+    hipLaunchKernelGGL(k_copy_rows, dim3(a.rows), dim3(kThreads), 0, s, a);
 }
 void softcap(float* x, int n_real, int n, float cap, hipStream_t s) {
     hipLaunchKernelGGL(k_softcap, dim3(blocks(n)), dim3(kThreads), 0, s, x, n_real, n, cap);

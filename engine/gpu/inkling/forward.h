@@ -14,6 +14,7 @@
 
 #include "gpu/inkling/prof.h"
 #include "gpu/inkling/weights.h"
+#include "gpu/matvec.h"
 #include "model/inkling2_loop.h"
 
 namespace tona::gpu::inkling {
@@ -73,7 +74,17 @@ private:
 
     enum class Logits { None, Last, All };
     void run(const int32_t* tokens, int n, Logits logits);
+    void embed_upload(const int32_t* tokens, int n);
     void embed(const int32_t* tokens, int n);
+    // Decode of one token without a host synchronization inside the pass: the experts are chosen on the device and the
+    // positions come from a device value, so the pass is one stream of launches that a graph replays
+    // (TONA_INKLING_FAST=0 and TONA_INKLING_GRAPH=0 switch the two off)
+    const std::vector<float>& decode(int32_t token);
+    void decode_body();
+    void capture_decode();
+    void moe_fast(const DevLayer& L);
+    void copy_d2d(float* dst, const float* src, size_t n);
+    const int64_t* posp() const { return decoding_ ? pos_dev_ : nullptr; }
     uint32_t begin_pass(uint32_t prelude_nb, int64_t bs);
     void loop_passes();
     void layer(uint32_t slot, uint32_t ip, bool messages);
@@ -106,6 +117,15 @@ private:
     int32_t *idx_dev_, *tok_dev_, *pair_dev_;
     _Float16 *xh_, *xg_;
     const float* in_ptr_[3] = {};
+    hipStream_t st_ = nullptr;  // the stream of every launch: the default one, the capture stream during a capture
+    bool fast_, graph_on_, decoding_ = false, warm_ = false;
+    int64_t* pos_dev_ = nullptr;
+    int8_t *xq_ = nullptr, *xq2_ = nullptr;
+    tona::gpu::Q8Meta *xm_ = nullptr, *xm2_ = nullptr;
+    int32_t* ident_dev_ = nullptr;
+    float* logits_pin_ = nullptr;
+    hipStream_t cap_ = nullptr;
+    hipGraphExec_t exec_ = nullptr;
     int T_ = 1;        // tokens of the current call
     uint32_t nb_ = 0;  // block states per token in blocks_
     std::vector<float> logits_, embed_;

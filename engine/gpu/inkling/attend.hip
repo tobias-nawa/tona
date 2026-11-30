@@ -18,7 +18,7 @@ __global__ void k_attend_rel(AttendRel a) {
     __shared__ float rs[kMaxRel], part[kHeadDim], lg[kTile];
     const int h = blockIdx.x, tok = blockIdx.y, t = threadIdx.x;
     const int kvh = h / (a.nh / a.nkv);
-    const int64_t pos = a.pos0 + tok;
+    const int64_t pos = (a.pos_dev ? *a.pos_dev : a.pos0) + tok;
     const int64_t first = a.window ? max(pos - a.window + 1, (int64_t)0) : 0;
     const int64_t n = pos - first + 1;
     const float* q = a.q + ((int64_t)tok * a.nh + h) * a.hd;
