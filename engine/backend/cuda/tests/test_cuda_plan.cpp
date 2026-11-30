@@ -427,6 +427,12 @@ void test_price_tracker() {
     for (int i = 0; i < 30; ++i) t.observe(m.cpu_call(1, 1), m.cpu_call(1, 1));
     EXPECT(t.scale() < 1.5);
     EXPECT(m.scaled(t.scale()).cheap_cpu_call());
+    // no load: a hot team (0.3 of the calibrated time) and a team that slept (3.5) must not move the scale
+    PriceTracker idle;
+    const double mix[] = {0.3, 0.3, 3.5, 2.9, 0.25, 3.0, 0.3, 3.4, 2.5, 0.3};
+    for (int rep = 0; rep < 20; ++rep)
+        for (const double x : mix) idle.observe(m.cpu_call(4, 1) * x, m.cpu_call(4, 1));
+    EXPECT(idle.scale() == 1.0);
 }
 
 }  // namespace

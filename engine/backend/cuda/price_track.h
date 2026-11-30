@@ -1,10 +1,13 @@
 // The CPU price of a miss while the engine runs. The share model (share_model.h) calibrates it once at start, on an
 // idle machine; when other programs load the cores later, a CPU expert call takes 10 ms instead of 0.1 and the model
 // keeps sending every miss to the CPU (adaptive wait on the RTX 4090 VM with 26 busy loops: 7 tok/s against 20
-// passive). The tracker keeps an EMA of measured / calibrated time of the CPU calls and applies it as a scale on the
-// CPU prices when it leaves the applied scale by a factor for a few calls in a row (hysteresis, so a single stall does
-// not flip the split). While the scale is high the copies carry the misses and the CPU would never be measured again,
-// so every kProbeEvery layer plans one miss goes to the CPU as a probe. Host only, so the unit test covers it.
+// passive). The tracker applies the ratio of measured to calibrated time of the CPU calls as a scale on the CPU prices
+// when it leaves the applied scale by a factor of 4 for a few calls in a row (hysteresis, so a single stall does not
+// flip the split). The scale never falls below 1: a call is 0.2 to 3.5 times its calibrated time with no load at all
+// (a hot team against a team that slept), and a scale that follows this flipped the prefetch rule and the split on and
+// off (Bolt bench on the RTX 4090 VM: 7 % slower than with the prefetch off). While the scale is high the copies carry
+// the misses and the CPU would never be measured again, so every kProbeEvery layer plans one miss goes to the CPU as a
+// probe. Host only, so the unit test covers it.
 #pragma once
 #include <algorithm>
 #include <chrono>
@@ -16,7 +19,7 @@ namespace tona::cuda {
 
 class PriceTracker {
 public:
-    static constexpr double kFactor = 2.0;      // measured / applied outside [1 / kFactor, kFactor] ...
+    static constexpr double kFactor = 4.0;      // measured / applied outside [1 / kFactor, kFactor] ...
     static constexpr int kCalls = 3;            // ... for this many calls in a row moves the applied scale
     static constexpr double kProbeScale = 1.5;  // above this scale the CPU is probed
     static constexpr int kProbeEvery = 200;     // layer plans between two probes
@@ -37,8 +40,8 @@ public:
         const double before = applied_;
         if (lo > applied_ * kFactor)
             applied_ = std::min(lo, kMaxScale);
-        else if (hi < applied_ / kFactor)
-            applied_ = std::max(hi, 0.25);
+        else if (applied_ > 1.0 && hi < applied_ / kFactor)
+            applied_ = std::max(hi, 1.0);
         if (log_ && applied_ != before)
             std::fprintf(stderr, "PRICETRACK t=%.2fs scale %.2f -> %.2f (last ratios %.2f %.2f %.2f)\n", seconds(),
                          before, applied_, last_[0], last_[1], last_[2]);
