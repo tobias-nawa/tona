@@ -29,4 +29,4 @@ cd "$work/openssl-${version}"
 ./Configure --prefix="$prefix" --libdir=lib no-docs no-tests
 make -j"$(nproc)"
 make install_sw
-"$prefix/bin/openssl" version
+LD_LIBRARY_PATH="$prefix/lib" "$prefix/bin/openssl" version
