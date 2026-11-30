@@ -80,9 +80,9 @@ double robust_min(Sample&& sample, int k = 9) {
 }
 
 // Misses to leave to the CPU out of n (< 0: promote none)
-inline int choose_keep(int setting, const ShareModel& m, int n, int nb = 1, bool all_cpu_if_cheap = false) {
+inline int choose_keep(int setting, const ShareModel& m, int n, int nb = 1) {
     if (setting >= 0 || setting == -1) return setting;
-    if (all_cpu_if_cheap && m.cheap_cpu_call()) return -1;
+    if (m.cheap_cpu_call()) return -1;
     return m.valid ? m.keep_for(n, nb) : 0;
 }
 

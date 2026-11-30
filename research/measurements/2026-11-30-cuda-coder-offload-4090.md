@@ -275,3 +275,11 @@ With the default (passive) the rule never fires, so the default path changes onl
 fixed 4 rows 192.0 (191.1 to 192.6), by SM count 191.1 (190.6 to 191.5): -0.5 %. The kernel is bound by the activation loads, not by the block count. Code not kept.
 
 **DeltaNet split of W51 (430be8cc), merged.** Same rounds (`TONA_DN_SPLIT=1` is the old kernel): old kernels 192.0, DN split only 195.9 (194.8 to 196.4, +2.0 %), split plus SM-count rows 194.6 (193.2 to 195.3). Kept.
+
+**Ornith and Bolt, the same rule (same day).** Server, code task, one SHA per model, 3 interleaved rounds, tok/s of warm requests. Ornith MTP (`TONA_VRAM_GB=14`, SHA `364facf3aabd63f4`): passive with the old DeltaNet kernel
+(`TONA_DN_SPLIT=1`) 208.2 (207.2 to 209.0, rounds 2 and 3), passive with the split of W51 208.5 (rounds 2 and 3; 210.5 with round 1): no effect on this model (+0.1 %);
+spin 100000 with auto (rule `cheap_cpu_call`, `cpu 0.014 + 0.008 ms per expert (+ 0.006 per token)`, copy 0.094): **246.8 (227.7 to 262.0), +17 %**.
+Bolt with its drafter (SHA `a202f4927e9a2874`): passive 173.0 (172.7 to 173.2); spin 173.6 in round 1 and 181.0 to 193.9 in rounds 2 and 3 (mean 183.5, +6 %; `cpu 0.009 + 0.023`, copy 0.051 ms per expert),
+the first round without gain is unexplained. One rule for the three engines: `choose_keep` returns all-on-CPU when `cpu0 < pcie_per` (`share_model.h`); with the passive default it never fires.
+Not measured: Ornith and Bolt under foreign load (the Coder result applies to the wait policy, not to the model).
+HIP side (read only): `engine/gpu/mega_build_bufs.cpp` sets a constant 60 us per CPU expert and adapts it online in the generator thread (`mega_prefetch.cpp`); no startup calibration on the main thread, so the parked team does not occur there.

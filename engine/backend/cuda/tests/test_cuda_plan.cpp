@@ -87,17 +87,16 @@ void test_share_model() {
     EXPECT(fast_cpu.keep_for(8) >= fast_cpu.keep_for(4));
     // A fixed setting wins over the model; an unusable calibration promotes everything
     EXPECT(choose_keep(2, fast_cpu, 8) == 2 && choose_keep(-1, fast_cpu, 8) == -1);
-    EXPECT(choose_keep(kKeepAuto, fast_cpu, 8) == fast_cpu.keep_for(8));
+    EXPECT(choose_keep(kKeepAuto, fast_cpu, 8) == -1);  // 0.02 ms call against a 0.2 ms copy: all on the CPU
     EXPECT(choose_keep(kKeepAuto, ShareModel{}, 8) == 0);
     // more tokens per pass make a CPU call dearer: the share of the CPU never grows with nb
     ShareModel tok = fast_cpu;
     tok.cpu_tok = 0.04;
     for (int n = 1; n <= 8; ++n) EXPECT(tok.keep_for(n, 6) <= tok.keep_for(n, 1));
     EXPECT(tok.keep_for(1, 1) == 1 && tok.keep_for(1, 6) == 0);
-    // a CPU call cheaper than one copy: all misses on the CPU, only where the engine allows it
-    EXPECT(tok.cheap_cpu_call() && choose_keep(kKeepAuto, tok, 4, 6, true) == -1);
-    EXPECT(choose_keep(kKeepAuto, tok, 4, 6, false) == tok.keep_for(4, 6));
-    EXPECT(!slow_cpu.cheap_cpu_call() && choose_keep(kKeepAuto, slow_cpu, 4, 6, true) == slow_cpu.keep_for(4, 6));
+    // a CPU call cheaper than one copy: all misses on the CPU, for every engine
+    EXPECT(tok.cheap_cpu_call() && choose_keep(kKeepAuto, tok, 4, 6) == -1);
+    EXPECT(!slow_cpu.cheap_cpu_call() && choose_keep(kKeepAuto, slow_cpu, 4, 6) == slow_cpu.keep_for(4, 6));
 }
 
 void test_calibration_timing() {
