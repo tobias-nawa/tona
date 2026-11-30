@@ -79,7 +79,8 @@ bool Evergreen::add(const std::string& kind, const std::string& raw, const std::
         if (sim > best) best = sim, similar = e.id;
     }
     if (best >= kDuplicate) return false;
-    items_.push_back({"E" + std::to_string(next_++), kind, text, scope, "current", "", turn, {note(turn, "created")}});
+    items_.push_back(
+        {"E" + std::to_string(next_++), kind, text, scope, "current", "", turn, {note(turn, "created")}, ""});
     if (best >= kConflict) {  // the vector may have moved: look both entries up again
         EvItem* fresh = &items_.back();
         EvItem* other = find(similar);
@@ -96,7 +97,7 @@ bool Evergreen::replace(const std::string& id, const std::string& text, const st
     if (!old || !is_current(*old) || text.empty()) return false;
     const std::string kind = old->kind, where = old->scope.empty() ? scope : old->scope;
     items_.push_back(
-        {"E" + std::to_string(next_++), kind, text, where, "current", "", turn, {note(turn, "replaces " + id)}});
+        {"E" + std::to_string(next_++), kind, text, where, "current", "", turn, {note(turn, "replaces " + id)}, ""});
     old = find(id);
     if (old->status == "conflict")  // the other side of the conflict is alone again
         if (EvItem* partner = find(old->link)) partner->status = "current", partner->link.clear();
@@ -140,15 +141,41 @@ std::string Evergreen::listing() const {
     return s;
 }
 
+void Evergreen::set_items(std::vector<EvItem> items) {
+    items_ = std::move(items);
+    next_ = 1;
+    for (const auto& e : items_)
+        if (e.id.size() > 1 && std::isdigit((unsigned char)e.id[1]))
+            next_ = std::max(next_, std::atoi(e.id.c_str() + 1) + 1);
+}
+
+const EvItem* Evergreen::replaced(const EvItem& e) const {
+    const auto it = std::find_if(items_.begin(), items_.end(),
+                                 [&](const EvItem& o) { return o.status == "superseded" && o.link == e.id; });
+    return it == items_.end() ? nullptr : &*it;
+}
+
 std::string Evergreen::render() const {
+    // Entries of one scope under one heading, scopes in the order of their first entry, entries without a scope first;
+    // an entry that replaced another says what it replaced, so the reader knows which value is outdated
+    std::vector<std::string> scopes{""};
+    for (const auto& e : items_)
+        if (is_current(e) && std::find(scopes.begin(), scopes.end(), e.scope) == scopes.end())
+            scopes.push_back(e.scope);
     std::string s;
-    for (const char* kind : {"goal", "rule", "decision", "open"})
-        for (const auto& e : items_) {
-            if (e.kind != kind || !is_current(e)) continue;
-            s += "- [" + e.kind + "] " + (e.scope.empty() ? "" : "(" + e.scope + ") ") + e.text;
-            if (e.status == "conflict") s += " (possible conflict with " + e.link + ": ask the user which one holds)";
-            s += '\n';
-        }
+    for (const auto& scope : scopes) {
+        std::string block;
+        for (const char* kind : {"goal", "rule", "decision", "open"})
+            for (const auto& e : items_) {
+                if (e.kind != kind || !is_current(e) || e.scope != scope) continue;
+                block += "- [" + e.kind + "] " + e.text;
+                if (const EvItem* old = replaced(e)) block += " (replaces: " + clip(old->text, 80) + ")";
+                if (e.status == "conflict")
+                    block += " (possible conflict with " + e.link + ": ask the user which one holds)";
+                block += '\n';
+            }
+        if (!block.empty()) s += (scope.empty() ? "" : "### " + scope + "\n") + block;
+    }
     return s;
 }
 

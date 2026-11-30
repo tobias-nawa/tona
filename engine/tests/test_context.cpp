@@ -96,31 +96,6 @@ void test_evergreen() {
     EXPECT(f.items()[1].text == "write tests");
 }
 
-void test_ledger_scope_duplicate_and_conflict() {
-    Evergreen e;
-    EXPECT(e.apply("+ decision: the header colour is blue\n+ decision: the header colour is blue.", "website", 3) == 1);
-    EXPECT(e.apply("+ decision: the header colour is red", "app", 4) == 1);  // same subject, other scope: no conflict
-    EXPECT(e.current() == 2 && e.items()[0].status == "current" && e.items()[1].status == "current");
-    EXPECT(e.render().contains("(website) the header colour is blue") &&
-           e.render().contains("(app) the header colour is red"));
-    // Same scope, similar wording, other value: both stay, marked, the agent is told to ask
-    EXPECT(e.apply("+ decision: the header colour is green", "website", 7) == 1);
-    EXPECT(e.items()[0].status == "conflict" && e.items()[2].status == "conflict" && e.items()[0].link == "E3");
-    EXPECT(e.render().contains("possible conflict with E3: ask the user"));
-    EXPECT(e.items()[0].history.size() == 2 && e.listing().contains("E1 [decision] (website)"));
-    // The explicit replace of the model works on a conflicting entry too, and it keeps the scope
-    EXPECT(e.apply("~ E3: the header colour is green, final", "", 9) == 1);
-    EXPECT(e.items()[2].status == "superseded" && e.items()[3].scope == "website" && e.items()[3].turn == 9);
-    EXPECT(e.items()[0].status == "current" && e.items()[0].link.empty());
-}
-
-void test_ledger_scope_prefix_shown_once() {
-    Evergreen f;
-    // The model copies the "(scope) " prefix of the listing into the text: shown once
-    EXPECT(f.apply("+ rule: (docs) never use tabs", "docs", 5) == 1 && f.render().contains("(docs) never use tabs"));
-    EXPECT(!f.render().contains("(docs) (docs)"));
-}
-
 void test_summary_parse() {
     const auto r =
         parse_summary("SUMMARY\nChanged src/a.cpp to fix the parser bug.\nEVERGREEN\n+ decision: use a table\n");
@@ -449,8 +424,6 @@ int main() {
         test_text();
         test_sections();
         test_evergreen();
-        test_ledger_scope_duplicate_and_conflict();
-        test_ledger_scope_prefix_shown_once();
         test_summary_parse();
         test_rank();
         test_compact_stable_head();

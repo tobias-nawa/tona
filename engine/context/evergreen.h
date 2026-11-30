@@ -15,11 +15,12 @@ struct EvItem {
     std::string id;    // "E1", "E2", ...: stable, the model refers to it
     std::string kind;  // goal, rule, decision, open
     std::string text;
-    std::string scope;               // flat scope path ("website > start page", "tools/tests"), empty if unknown
+    std::string scope;               // scope path "product > module > part" ("website > start page"), empty if unknown
     std::string status = "current";  // current, superseded, closed, conflict
     std::string link;                // superseded: the entry that replaces it; conflict: the other entry
     int turn = 0;                    // number of the section the entry came from
     std::vector<std::string> history;
+    std::string subject;  // what the entry is about ("rounding"); empty: the kind
 };
 
 class Evergreen {
@@ -38,10 +39,13 @@ public:
     void enforce_cap(size_t max_chars);
     // The entries that are in force, in order of their kind (conflicts included)
     size_t current() const;
+    // The whole list in, for the graph format (ledger_graph.h); ids stay, the next free id follows the highest
+    void set_items(std::vector<EvItem> items);
 
 private:
     static bool is_current(const EvItem& e) { return e.status == "current" || e.status == "conflict"; }
     EvItem* find(const std::string& id);
+    const EvItem* replaced(const EvItem& e) const;  // the entry that this one superseded, if any
     bool add(const std::string& kind, const std::string& text, const std::string& scope, int turn);
     bool replace(const std::string& id, const std::string& text, const std::string& scope, int turn);
     std::vector<EvItem> items_;
