@@ -152,3 +152,25 @@ only in det mode) 2K 2322 (2320-2323), 16K 2174 (2173-2176); tensor-core route i
 
 Not checked: Coder and Bolt use their own prefill engines (cuBLASLt for resident and streamed experts); their 16K server
 SHAs were equal in the earlier deterministic series.
+
+### Coder and Bolt residency check (det=1, `--repeat 3`, keep -1 and 0, 2K and 16K)
+
+Equal ids and first-logits hashes across repeats and both keeps in all eight cells: Coder 2K `342018eabbdc922b` /
+`ce45b245fd7d8fe2`, 16K `61d2ae931a9d0869` / `f55932e92ebf3ebf`; Bolt 2K `63d620029e7380d5` / `fee73feb87e36271`, 16K
+`784d975aa75ce5fd` / `6213e293e44734e2`. Neither has a residency-dependent route.
+
+### Pass-cost tables of Ornith and Coder: new values not adopted
+
+Measured pass ms at widths 1 to 8 (`--widths 1,...,8`, prompt 2048, mean of 2 runs): Ornith (CPU) 9.50 11.22 14.38 16.30 19.63
+21.40 24.70 26.17 against the table 9.04 12.13 14.35 16.57 18.20 19.84 21.48 23.11; Coder (promoted) 28.64 34.55 49.92 45.19
+64.78 68.34 90.22 93.31 against 34.0 41.2 47.2 58.0 65.0 70.0 81.0 90.8.
+
+Server decode with speculation (det=0, 1 cold + 5 warm, 2 rounds, order reversed, 10 samples per cell, tok/s median) old
+table against new table (same binary otherwise): Ornith code 167.6 -> 176.2 (+5.1 %), prose 155.5 -> 146.1 (-6.0 %); Coder
+code 69.5 -> 63.6 (-8.5 %), prose 39.6 -> 38.2 (-3.6 %). Mixed for Ornith and worse for Coder, so the old tables stay.
+
+Cause of the unreliable table: the pass time of `--widths` depends on the text segment and the cache state, not only on the
+width. Each width runs on the next segment of the ids file; swapping the order swaps the numbers: Coder widths 3,4 give
+54.6 / 50.9 ms, widths 4,3 give 62.8 / 42.3 ms; widths 7,8 give 104.6 / 85.8, widths 8,7 give 103.5 / 72.9 (the first width
+measured is slower in each pair). The odd "width 3 slower than width 4" is this effect, not a kernel path at an odd width.
+Next step for a better table: one segment for all widths (same tokens, widths 1 to 8 interleaved), cache warmed first.
