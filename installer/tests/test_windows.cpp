@@ -81,7 +81,7 @@ void test_class_of_a_big_machine() {
     EXPECT(c != nullptr);
     if (!c) return;
     const std::string text = in::class_text(*c, big.exact, rtx_pro_6000());
-    EXPECT(has(text, "nearest class") && has(text, "96 GB VRAM") && has(text, "147 GB RAM"));
+    EXPECT(has(text, "nearest class") && has(text, "103 GB VRAM") && has(text, "147 GB RAM"));
     // the reference PC and a 128 GB PC with the same card stay in their class
     in::Hardware pc = rtx_pro_6000();
     pc.gpus[0].vram_total = static_cast<int64_t>(15.9 * kGiB), pc.ram_total = static_cast<int64_t>(125 * kGiB);

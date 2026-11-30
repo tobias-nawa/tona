@@ -6,6 +6,7 @@
 #include <ostream>
 #include <thread>
 
+#include "core/port.h"
 #include "core/sys.h"
 
 namespace fs = std::filesystem;
@@ -14,7 +15,7 @@ namespace tona::client {
 
 namespace {
 
-constexpr int kStartWaitMs = 1000, kStopWaitMs = 30000;
+constexpr int kStartWaitMs = 1000, kStopWaitMs = 30000, kGoneWaitMs = 15000;
 
 uint32_t read_pid(const Env& env) {
     const std::string text = install::trim(install::read_file(env.server_pid()));
@@ -35,6 +36,14 @@ bool survives_start(uint32_t pid) {
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
     return true;
+}
+
+// The server is the child of the process that was ended and goes with it a moment later; `tona stop` returns when it is
+// gone, so that the next `tona status` or `tona start` does not meet a dying server
+void wait_for_server_gone(const Env& env) {
+    for (int waited = 0; waited < kGoneWaitMs && install::probe_port(env.port) == install::PortState::Ours;
+         waited += 100)
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
 }
 
 }  // namespace
@@ -66,6 +75,7 @@ int stop_background(const Env& env, std::ostream& out) {
     if (!pid) return fs::remove(env.server_pid(), ec), out << "not running\n", 0;
     if (!install::terminate_process(pid, kStopWaitMs)) return out << "could not end process " << pid << "\n", 1;
     fs::remove(env.server_pid(), ec);
+    wait_for_server_gone(env);
     return 0;
 }
 

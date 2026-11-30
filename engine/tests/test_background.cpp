@@ -5,6 +5,7 @@
 #include <thread>
 
 #include "client/background.h"
+#include "core/port.h"
 #include "core/sys.h"
 #include "tests/client_testkit.h"
 
@@ -22,6 +23,8 @@ struct Rig {
     std::ostringstream out;
 
     Rig() {
+        ins::set_port_probe(
+            [](int) { return ins::PortState::Free; });  // port 8662 may hold a real server of the developer
         const fs::path root = dir.path() / "root";
         fs::create_directories(root / "current/bin");
         fs::create_symlink("/bin/sleep", root / "current/bin/tona-server");
@@ -36,6 +39,9 @@ struct Rig {
         env.state_dir = (dir.path() / "state").string();
         fs::create_directories(env.state_dir);
     }
+    ~Rig() { ins::set_port_probe({}); }
+    Rig(const Rig&) = delete;
+    Rig& operator=(const Rig&) = delete;
     std::string said() {
         const std::string s = out.str();
         out.str("");

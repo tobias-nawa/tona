@@ -69,12 +69,13 @@ const char* const kRunKey = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\
 std::string set_run_key(const std::string& root, bool on, bool now, const LineFn& out) {
     const std::string launcher = native_path(exe_name(root + "/current/bin/tona"));
     if (!on) {
-        // an absent value is the state we want, so the status of `reg delete` does not count
-        run(std::string("reg delete ") + kRunKey + " /v Tona /f", out);
+        // an absent value is the state we want: ask first, and keep the output of reg to ourselves
+        if (run(std::string("reg query ") + kRunKey + " /v Tona").status == 0)
+            run(std::string("reg delete ") + kRunKey + " /v Tona /f");
         return "";
     }
     const RunResult r =
-        run(std::string("reg add ") + kRunKey + " /v Tona /t REG_SZ /d \"\\\"" + launcher + "\\\" start\" /f", out);
+        run(std::string("reg add ") + kRunKey + " /v Tona /t REG_SZ /d \"\\\"" + launcher + "\\\" start\" /f");
     if (r.status != 0) return std::string("reg add ") + kRunKey + " failed (status " + std::to_string(r.status) + ")";
     if (now) return run(shell_arg(launcher) + " start", out).status == 0 ? "" : "tona start failed";
     return "";

@@ -78,7 +78,7 @@ std::vector<Check> file_checks(const Facts& f) {
                         "tona models (then d on the model), or tona setup --models " + f.model_id));
     if (f.profile_needed) out.push_back(check("profile", f.profile_exists, f.profile_path, "tona setup"));
     out.push_back(check("key", !f.key_needed || f.key_exists, f.key_needed ? f.key_path : "no key set",
-                        "just start creates it, or tona setup"));
+                        f.release ? "tona setup" : "just start creates it, or tona setup"));
     return out;
 }
 
