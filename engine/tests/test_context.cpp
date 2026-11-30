@@ -344,6 +344,12 @@ void test_selection() {
     EXPECT(chosen.size() == 2 && chosen[0] == 1 && chosen[1] == 2);  // the copy (0) is penalized below zero value
     w.mmr = 0;
     EXPECT(select_by_value(ranked, c, 1000, w).size() == 3);
+    // The floor drops what scores below the mean (scores 1.0, 0.9, 0.5: the last one goes)
+    ranked[2].score = 0.5;
+    w.floor_mean = true;
+    EXPECT(select_by_value(ranked, c, 1000, w).size() == 2);
+    w.floor_mean = false;
+    ranked[2].score = 0.8;
     w.knapsack = false;
     chosen = select_by_value(ranked, c, 500, w);
     EXPECT(chosen[0] == 0);
