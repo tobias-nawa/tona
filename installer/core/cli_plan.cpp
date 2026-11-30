@@ -5,6 +5,7 @@
 #include "core/catalog.h"
 #include "core/describe.h"
 #include "core/exit_codes.h"
+#include "core/licence.h"
 #include "core/report.h"
 #include "core/room.h"
 #include "core/speed.h"
@@ -98,6 +99,8 @@ std::string plan_text(const PlanDoc& p) {
                      dl.substr(0, paren), paren == std::string::npos ? "" : dl.substr(paren),
                      duration_text(seconds_to_load(p.to_load)), kAssumedMbit,
                      size_text(static_cast<double>(p.free_bytes)), size_text(static_cast<double>(kBufferBytes)));
+    for (const DownloadLicence& d : licences_to_download(s, p.models_dir))
+        for (const std::string& line : licence_lines(d.info)) t += "  " + d.models + " " + line + "\n";
     if (p.module) {
         const RoomPlan r = room_plan(p.hw, s.use == "server", priority_from_id(s.priority), s.vram_gb);
         t += std::format(
@@ -141,6 +144,10 @@ std::string plan_json(const PlanDoc& p) {
                      {"here_bytes", p.here},
                      {"seconds", seconds_to_load(p.to_load)},
                      {"assumed_mbit_per_s", kAssumedMbit}};
+    json licences = json::array();
+    for (const DownloadLicence& d : licences_to_download(s, p.models_dir))
+        licences.push_back({{"models", d.models}, {"name", d.info.name}, {"url", d.info.url}, {"note", d.info.note}});
+    j["licences"] = licences;
     j["space"] = {{"free_bytes", p.free_bytes},
                   {"buffer_bytes", kBufferBytes},
                   {"fits", p.to_load + kBufferBytes <= p.free_bytes}};

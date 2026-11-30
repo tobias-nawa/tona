@@ -66,7 +66,13 @@
         "verified": {"type": "boolean", "description": "true only if the license text itself was read"},
         "commercial_use": {"enum": ["yes", "limited", "no", "unknown"]},
         "redistribution": {"enum": ["yes", "limited", "no", "unknown"]},
-        "notes": {"type": "string"}
+        "notes": {"type": "string"},
+        "text_source": {
+          "type": "object", "additionalProperties": false, "required": ["url", "read"],
+          "description": "where the licence text was read: an official source of the rights holder that covers these weights (model repo, code repo or model card text); the installer stores the text from here when the model repo has no LICENSE file",
+          "properties": {"url": {"type": "string", "pattern": "^https://"}, "read": {"type": "string", "format": "date"}}
+        },
+        "territorial_exclusion": {"type": "boolean", "description": "true when the licence grants nothing to people or companies in some territory (EU, UK, South Korea, USA or others); such a model is never offered"}
       }
     },
     "architecture": {

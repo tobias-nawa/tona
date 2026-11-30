@@ -29,7 +29,7 @@ std::vector<Key> parse_keys(const std::string& bytes);
 enum class Modal { None, Help, Close, Confirm };
 
 // What a Confirm dialog asks for
-enum class Ask { None, SwitchModel, Restart, Update, Remove, StopServer };
+enum class Ask { None, SwitchModel, Restart, Update, Remove, StopServer, Download };
 
 enum class ActionKind {
     None,
