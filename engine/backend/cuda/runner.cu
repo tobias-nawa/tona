@@ -13,6 +13,7 @@
 #include "backend/cuda/kernels/moe_ops.h"
 #include "backend/cuda/kernels/ops.h"
 #include "backend/cuda/runner.h"
+#include "backend/cuda/runner_ops.h"
 #include "backend/env.h"
 #include "backend/stall.h"
 
@@ -49,49 +50,6 @@ kern::MatvecArgs exp_mv(const DevMat& m, const Scratch& sc, const float* xf, flo
     a.n_used = s.n_used;
     a.x_div = s.x_div;
     return a;
-}
-
-template <typename Fn>
-void launch_or_capture(CudaGraphExec& g, cudaStream_t st, Fn&& fn) {
-    if (!g) {
-        cuda_check(cudaStreamBeginCapture(st, cudaStreamCaptureModeThreadLocal), "graph begin capture");
-        fn();
-        cudaGraph_t raw = nullptr;
-        cuda_check(cudaStreamEndCapture(st, &raw), "graph end capture");
-        cudaGraphExec_t exec = nullptr;
-        cudaError_t err = cudaGraphInstantiate(&exec, raw, 0);
-        cudaGraphDestroy(raw);
-        cuda_check(err, "graph instantiate");
-        g.set(exec);
-    }
-    cuda_check(cudaGraphLaunch(g.get(), st), "cudaGraphLaunch");
-}
-
-void launch_norm_q8(const float* x, const float* w, const Scratch& sc, const Qwen35Hparams& h, int nb,
-                    cudaStream_t st) {
-    const int d = static_cast<int>(h.d);
-    if (d >= 32 && (d % 32) == 0) {
-        kern::launch_rmsnorm_q8(
-            {x, w, sc.xnorm.as<float>(), sc.xq.as<int8_t>(), sc.xmeta.as<kern::Q8Meta>(), d, h.rms_eps}, nb, st);
-        return;
-    }
-    kern::k_rmsnorm<<<nb, 256, 0, st>>>(x, w, sc.xnorm.as<float>(), d, h.rms_eps);
-    kern::launch_quantize_q8(sc.xnorm.as<float>(), sc.xq.as<int8_t>(), sc.xmeta.as<kern::Q8Meta>(), d, nb, st);
-}
-
-void launch_add_norm_q8(const float* w, const Scratch& sc, const Qwen35Hparams& h, int nb, cudaStream_t st) {
-    const int d = static_cast<int>(h.d);
-    float* r = sc.r.as<float>();
-    const float* y = sc.y.as<float>();
-    if (d >= 32 && (d % 32) == 0) {
-        kern::launch_rmsnorm_q8(
-            {nullptr, w, sc.xnorm.as<float>(), sc.xq.as<int8_t>(), sc.xmeta.as<kern::Q8Meta>(), d, h.rms_eps, r, y}, nb,
-            st);
-        return;
-    }
-    kern::k_add_residual<<<(nb * d + 255) / 256, 256, 0, st>>>(r, y, nb * d);
-    kern::k_rmsnorm<<<nb, 256, 0, st>>>(r, w, sc.xnorm.as<float>(), d, h.rms_eps);
-    kern::launch_quantize_q8(sc.xnorm.as<float>(), sc.xq.as<int8_t>(), sc.xmeta.as<kern::Q8Meta>(), d, nb, st);
 }
 
 kern::MatvecPairArgs pair_mv(const kern::MatvecArgs& a0, const DevMat& m1, float* y1) {
@@ -213,7 +171,9 @@ void Runner::encode_attn(int slot_idx, uint32_t l, uint32_t attn_idx, int nb) {
     kern::launch_matvec(at.o.type, dense_mv(at.o, sc_, sc_.attn_out.as<float>(), sc_.y.as<float>(), nb), st);
 }
 
-void Runner::encode_layer_pre(int slot_idx, uint32_t l, int nb) {
+// resident: the shared expert runs on side_stream_ (joined in encode_moe_resident). It starts after the router matvec,
+// so it streams while the top-k runs: DRAM idles there, while router and shared expert together would share it
+void Runner::encode_layer_pre(int slot_idx, uint32_t l, int nb, bool resident) {
     cudaStream_t st = stream_.get();
     const DevLayer& dl = w_.layers()[l];
     launch_norm_q8(sc_.r.as<float>(), dl.attn_norm.as<float>(), sc_, h_, nb, st);
@@ -227,10 +187,20 @@ void Runner::encode_layer_pre(int slot_idx, uint32_t l, int nb) {
                         dense_mv(dl.moe.router, sc_, sc_.xnorm.as<float>(), sc_.router.as<float>(), nb), st);
     kern::RouterArgs ra{sc_.router.as<float>(), sc_.exp_ids.as<int>(),         sc_.exp_w.as<float>(),
                         sc_.nan_rows.as<int>(), static_cast<int>(h_.n_expert), static_cast<int>(h_.n_expert_used)};
+    sh_forked_ = resident && sh_fork_;
+    if (sh_forked_) fork_layer_sh(l, nb);
     kern::k_router_topk<<<nb, 32, 0, st>>>(ra);
 }
 
-void Runner::encode_moe_resident(uint32_t l, int nb) {
+void Runner::fork_layer_sh(uint32_t l, int nb) {
+    cudaStream_t st = stream_.get(), side = side_stream_.get();
+    cuda_check(cudaEventRecord(ev_fork_.get(), st), "rec fork");
+    cuda_check(cudaStreamWaitEvent(side, ev_fork_.get(), 0), "wait fork");
+    encode_layer_sh(l, nb, side, ev_sh_in_.get());
+    cuda_check(cudaEventRecord(ev_sh_done_.get(), side), "rec sh_done");
+}
+
+void Runner::encode_moe_resident(uint32_t l, int nb) {  // sh_forked_: the shared expert runs on side_stream_
     cudaStream_t st = stream_.get();
     const DevMoe& moe = w_.layers()[l].moe;
     const float* xn = sc_.xnorm.as<float>();
@@ -242,9 +212,13 @@ void Runner::encode_moe_resident(uint32_t l, int nb) {
                              pair_mv(exp_mv(moe.gate_exps, sc_, xn, sc_.exp_g.as<float>(), {nb, n_used, n_used}),
                                      moe.up_exps, sc_.exp_u.as<float>()),
                              st);
-    kern::launch_matvec_pair(
-        moe.shexp_gate.type, moe.shexp_up.type,
-        pair_mv(dense_mv(moe.shexp_gate, sc_, xn, sc_.sh_g.as<float>(), nb), moe.shexp_up, sc_.sh_u.as<float>()), st);
+    if (!sh_forked_)
+        kern::launch_matvec_pair(
+            moe.shexp_gate.type, moe.shexp_up.type,
+            pair_mv(dense_mv(moe.shexp_gate, sc_, xn, sc_.sh_g.as<float>(), nb), moe.shexp_up, sc_.sh_u.as<float>()),
+            st);
+    // the shared pair reads sc_.xq, which the routed activation overwrites
+    if (sh_forked_) cuda_check(cudaStreamWaitEvent(st, ev_sh_in_.get(), 0), "wait sh_in");
 
     kern::launch_silu_mul_q8(true,
                              {sc_.exp_g.as<float>(), sc_.exp_u.as<float>(), sc_.exp_act.as<float>(),
@@ -254,12 +228,16 @@ void Runner::encode_moe_resident(uint32_t l, int nb) {
                         exp_mv(moe.down_exps, sc_, sc_.exp_act.as<float>(), sc_.exp_down.as<float>(), {nb, n_used, 1}),
                         st);
 
-    kern::launch_silu_mul_q8(false,
-                             {sc_.sh_g.as<float>(), sc_.sh_u.as<float>(), sc_.sh_act.as<float>(), sc_.xq.as<int8_t>(),
-                              sc_.xmeta.as<kern::Q8Meta>(), sff, nb},
-                             st);
-    kern::launch_matvec(moe.shexp_down.type,
-                        dense_mv(moe.shexp_down, sc_, sc_.sh_act.as<float>(), sc_.sh_down.as<float>(), nb), st);
+    if (!sh_forked_) {
+        kern::launch_silu_mul_q8(false,
+                                 {sc_.sh_g.as<float>(), sc_.sh_u.as<float>(), sc_.sh_act.as<float>(),
+                                  sc_.xq.as<int8_t>(), sc_.xmeta.as<kern::Q8Meta>(), sff, nb},
+                                 st);
+        kern::launch_matvec(moe.shexp_down.type,
+                            dense_mv(moe.shexp_down, sc_, sc_.sh_act.as<float>(), sc_.sh_down.as<float>(), nb), st);
+    } else {
+        cuda_check(cudaStreamWaitEvent(st, ev_sh_done_.get(), 0), "wait sh_done");
+    }
 
     kern::MoeCombineArgs mc{sc_.r.as<float>(),
                             sc_.exp_down.as<float>(),
@@ -274,14 +252,15 @@ void Runner::encode_moe_resident(uint32_t l, int nb) {
     kern::k_moe_combine<<<dim3(nb, (static_cast<int>(h_.d) + 255) / 256), 256, 0, st>>>(mc);
 }
 
-void Runner::encode_layer_sh(uint32_t l, int nb) {
-    cudaStream_t st = stream_.get();
+// after_pair: recorded behind the gate and up pair, the point from which sc_.xq may be overwritten
+void Runner::encode_layer_sh(uint32_t l, int nb, cudaStream_t st, cudaEvent_t after_pair) {
     const DevMoe& moe = w_.layers()[l].moe;
     const float* xn = sc_.xnorm.as<float>();
     const int sff = static_cast<int>(h_.shexp_ff);
     kern::launch_matvec_pair(
         moe.shexp_gate.type, moe.shexp_up.type,
         pair_mv(dense_mv(moe.shexp_gate, sc_, xn, sc_.sh_g.as<float>(), nb), moe.shexp_up, sc_.sh_u.as<float>()), st);
+    if (after_pair) cuda_check(cudaEventRecord(after_pair, st), "rec sh_in");
     // Dedicated sh_xq/sh_xmeta preserve sc_.xq/sc_.xmeta for routed experts launched after plan_layer.
     kern::launch_silu_mul_q8(false,
                              {sc_.sh_g.as<float>(), sc_.sh_u.as<float>(), sc_.sh_act.as<float>(),
@@ -342,7 +321,7 @@ void Runner::encode_pass_resident(int slot_idx, int nb) {
     kern::k_embed<<<dim3((d + 255) / 256, nb), 256, 0, st>>>(emb.ptr(), emb.type, emb.row_bytes, d,
                                                              sc_.step.as<kern::StepParams>(), sc_.r.as<float>());
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
-        encode_layer_pre(slot_idx, l, nb);
+        encode_layer_pre(slot_idx, l, nb, true);
         encode_moe_resident(l, nb);
     }
     launch_norm_q8(sc_.r.as<float>(), w_.output_norm().as<float>(), sc_, h_, nb, st);
@@ -370,11 +349,11 @@ void Runner::exec_layer_pre(int slot_idx, uint32_t l, int nb) {
 
 void Runner::exec_layer_sh(uint32_t l, int nb) {
     if (!use_graphs_) {
-        encode_layer_sh(l, nb);
+        encode_layer_sh(l, nb, stream_.get());
         return;
     }
     const size_t idx = static_cast<size_t>(nb - 1) * h_.n_layer + l;
-    launch_or_capture(graphs_sh_[idx], stream_.get(), [&] { encode_layer_sh(l, nb); });
+    launch_or_capture(graphs_sh_[idx], stream_.get(), [&] { encode_layer_sh(l, nb, stream_.get()); });
 }
 
 void Runner::exec_layer_hit(uint32_t l, int nb) {

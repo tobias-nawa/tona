@@ -61,8 +61,9 @@ public:
 private:
     void encode_deltanet(int slot_idx, uint32_t l, uint32_t dn_idx, int nb);
     void encode_attn(int slot_idx, uint32_t l, uint32_t attn_idx, int nb);
-    void encode_layer_pre(int slot_idx, uint32_t l, int nb);
-    void encode_layer_sh(uint32_t l, int nb);
+    void encode_layer_pre(int slot_idx, uint32_t l, int nb, bool resident = false);
+    void encode_layer_sh(uint32_t l, int nb, cudaStream_t st, cudaEvent_t after_pair = nullptr);
+    void fork_layer_sh(uint32_t l, int nb);
     void encode_moe_resident(uint32_t l, int nb);
     void encode_moe_offload_gpu(uint32_t l, int nb, int n_gpu_work);
     void launch_moe_combine(uint32_t l, int nb, bool has_cpu);
@@ -85,6 +86,10 @@ private:
     int64_t max_ctx_ = 0;
     bool use_graphs_ = true;
     CudaStream stream_;
+    // Resident layers: the shared expert on this stream beside the routed experts (TONA_CUDA_SH_FORK=0 turns it off)
+    CudaStream side_stream_;
+    CudaEvent ev_fork_, ev_sh_in_, ev_sh_done_;
+    bool sh_fork_ = true, sh_forked_ = false;
     Scratch sc_;
     std::vector<SeqState> slots_;
     std::vector<CudaGraphExec> graphs_;         // resident: [seqs * BMAX]
