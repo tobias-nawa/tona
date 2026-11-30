@@ -89,6 +89,7 @@ struct License {
     std::string url;       // link to the licence text
     Text licence_note;     // one plain line with the main condition; empty: the licence has none worth a line
     std::string text_url;  // the licence text as a raw file (the recorded source); stored when the repo has none
+    std::string policy_name, policy_url;  // a use policy beside the licence that binds on download; empty: none
 };
 
 struct ModelCard {

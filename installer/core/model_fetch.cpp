@@ -16,6 +16,7 @@
 #include "core/licence.h"
 #include "core/progress.h"
 #include "core/space.h"
+#include "core/use_policy.h"
 #include "nlohmann/json.hpp"
 #include "update/crypto.h"
 
@@ -212,6 +213,7 @@ bool file_marked_verified(const fs::path& file, const ModelFile& want) {
 std::string fetch_model(const CatalogEntry& e, const std::string& models_dir, const ModelSource& src,
                         const std::string& from_dir, const LineFn& out) {
     if (!pinned(e)) return e.id + ": not published yet (no pinned repository and revision in this installer)";
+    if (const std::string refused = policy_gate(e, use_policy_of(e), models_dir, src); !refused.empty()) return refused;
     const fs::path dir = model_dir(models_dir, e);
     std::error_code ec;
     fs::create_directories(dir, ec);

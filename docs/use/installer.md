@@ -194,6 +194,17 @@ and `--json` print the same (`licences`). The control centre asks before a downl
 After the download, the hub's LICENSE file (or the link) is stored as `TONA-LICENCE.txt` next to the model files;
 `tona licence <model>` prints it.
 
+## Use policies
+
+Some publishers set a use policy beside the licence (Inkling: the Model Acceptable Use Policy). It binds you directly;
+Tona does not host the weights and is not a party. A model with a policy is not downloaded before you have read its full
+text and accepted it: `tona accept <model>` shows the licence, the policy text, the duty to pass the policy on when you
+open the API to others and the known limitations of the model, then asks. A "no" records nothing. The acceptance is
+stored as `TONA-POLICY-ACCEPTED.json` next to the model files (time, policy URL, SHA-256 of the text, model, repository,
+revision). Before every download Tona fetches the policy again: another hash asks again; without a connection the last
+acceptance holds, and without one there is nothing to accept. `tona licence <model>` and the download dialog show the
+policy link.
+
 A gated repository answers 401 or 403. Tona never accepts terms for you: open the model page, accept the terms there,
 create an access token and set `HF_TOKEN`, then start again. The token goes to the hub only, never to the servers it
 redirects to.

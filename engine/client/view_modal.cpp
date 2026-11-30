@@ -108,6 +108,9 @@ Lines licence_dialog_lines(const UiState& s) {
     add("ask_licence", c->license_name);
     add("ask_licence_text", c->license_url);
     add("ask_licence_condition", c->license_note);
+    add("ask_policy", c->policy_name);
+    add("ask_policy_text", c->policy_url);
+    add("ask_policy_accept", c->policy_url.empty() ? "" : "tona accept " + c->id);
     return out;
 }
 
