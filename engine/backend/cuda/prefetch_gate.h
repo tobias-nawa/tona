@@ -40,18 +40,21 @@ public:
     // true while the copies are worth their link time; true as long as nothing is measured. cpu_ms is the CPU price of
     // one miss at this width (0: not calibrated).
     bool allow(double copy_ms, double cpu_ms, int nb) const {
-        if (copy_ms <= 0.0) return true;
+        if (copy_ms <= 0.0 || disabled_) return true;
         if (cpu_ms > 0.0 && copy_ms > kCpuRatio * cpu_ms) return false;
         if (nb < 1 || nb >= kWidths || layer_ms_[nb] == 0.0) return true;
         return copy_ms <= kRatio * layer_ms_[nb];
     }
 
+    // TONA_CUDA_PREFETCH_GATE=0: the prefetch always runs (for the A/B runs of the rule)
+    void disable() { disabled_ = true; }
     double layer_ms(int nb) const { return nb >= 1 && nb < kWidths ? layer_ms_[nb] : 0.0; }
 
 private:
     static constexpr double kAlpha = 0.05;
     static constexpr double kStallMs =
         20.0;  // a layer step longer than this is a stall (load, a page fault), not a sample
+    bool disabled_ = false;
     double layer_ms_[kWidths] = {};
     int64_t last_layer_ = -2;
     int last_nb_ = 0;

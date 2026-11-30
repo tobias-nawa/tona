@@ -236,6 +236,7 @@ NhOffloadEngine::NhOffloadEngine(const NhWeights& w, const NemotronHparams& h)
     h_cpu_fix_.alloc(B * lat_ * sizeof(int64_t));
     la_.init(B);
     pf_max_ = static_cast<int>(env::integer("TONA_CUDA_PREFETCH", kPrefetchBolt));
+    if (env::integer("TONA_CUDA_PREFETCH_GATE", 1) == 0) pf_gate_.disable();
     pf_rank_ = static_cast<int>(env::integer("TONA_CUDA_PREFETCH_RANK", 8));
     pf_mask_.assign(h_.n_expert_max, 0);
     pf_seen_.assign(h_.n_expert_max, 0);
