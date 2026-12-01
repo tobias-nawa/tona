@@ -340,12 +340,13 @@ std::vector<Step> plan_release_steps(const Hardware&, const Settings& s, const T
                   "(minisign signature, then SHA-256 of every file; installs versions/<v> and current)",
                   fs::exists(layout.current()),
                   [src = src, t = t](const LineFn& out) { return install_signed_release(src, t, out); }});
-    if (t.windows) st.push_back(vcredist_step(t));
     for (const std::string& id : models_of(s)) st.push_back(model_step(t, s, id, src));
     if (s.drafter != "none") st.push_back(model_step(t, s, drafter_entry_id(s.drafter, s.model), src));
     for (const std::string& id : models_of(s)) st.push_back(profile_step(t, id));
     st.push_back(key_step(s));
     st.push_back(conf_step(s));
+    // The server needs vcomp140.dll; without the Visual C++ runtime the step comes before the first start
+    if (t.windows && !vc_runtime_present()) st.push_back(vcredist_step(t));
     st.push_back(t.windows ? run_key_step(s, t) : t.macos ? login_agent_step(s, t) : unit_step(s, t));
     if (s.shell && !t.windows) st.push_back(links_step(t));
     return st;

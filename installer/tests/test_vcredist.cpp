@@ -35,10 +35,12 @@ void test_the_step_is_part_of_the_windows_plan_only() {
         return std::any_of(steps.begin(), steps.end(),
                            [](const in::Step& st) { return has(st.title, "Visual C++ runtime"); });
     };
+    // Only a Windows PC without the runtime gets the step: it is not planned when nothing is to be done
     t.windows = true;
-    EXPECT(has_step());
+    EXPECT(has_step() == !in::vc_runtime_present());
     t.windows = false;
     EXPECT(!has_step());
+    EXPECT(in::vcredist_step(t).done == in::vc_runtime_present());
 #ifndef _WIN32
     EXPECT(in::vc_runtime_present());
 #endif
