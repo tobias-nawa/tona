@@ -218,8 +218,14 @@ void test_not_enough_space() {
     SEE(s, "5/6");
 }
 
-// Windows: no step puts `tona` on the command line (the command is current\bin\tona.exe, found through the user PATH).
+// A Windows program plans the release install, which puts no step for `tona` on the command line (the command is
+// current\bin\tona.exe, found through the user PATH); the simulated Windows machine on another platform plans the
+// checkout steps, which link `tona` into ~/.local/bin.
+#ifdef _WIN32
 constexpr bool kWindowsHasCommandStep = false;
+#else
+constexpr bool kWindowsHasCommandStep = true;
+#endif
 
 void test_windows_machine() {
     Session s(amd_pc("windows"));
