@@ -244,3 +244,32 @@ at no power cost after the start.
 - Note on the records: `ab.py` measures the first request after the start of every server (and its prefill@2000 rates in
   `BENCHMARKS.md` since the rows began), so those 2K prefill rates carry the state of that request: 19 % of the starts
   fast. A change of the state shifts them; rows before and after the change are not comparable without that note.
+
+## Step 2: result (ramp A/B, 24 starts, 22.7 min): the spin through the request is harmful
+
+Job exit 3 is again the exit code of `quiet_check.py --compare` (after the run 1.4 GiB of VRAM were held by others, not
+before: "DISTURBED"); `ab.py` ended with 12 rounds. Both arms the build of `perf/clock-ramp-at-arrival`, B with `TONA_CLOCK_RAMP=1`.
+
+| | A (control) | B (`TONA_CLOCK_RAMP=1`) |
+|---|---|---|
+| prefill@2000 (tok/s, 12 rounds) | 1,135 to 1,212, one 1,392 | 929 to 1,084, one 1,266 (median 953) |
+| decode@2000 (tok/s) | 69.4 to 72.6 | **2.6 to 2.7** |
+| the whole 200-token request | 2.8 s | **75.4 s** (60 passes, 1.26 s per pass instead of 0.047 s) |
+
+- **The ramp makes it worse, and much worse in decode**: prefill -17.6 % (median 953 against 1,191), decode -96 %. The output
+  SHA is equal (the tokens are right, they come slowly). So the plan's expectation (B fast in 11 of 12 starts) is not met, and
+  the decision of the plan applies: the one-wave spin is not the way, and in this form it is harmful.
+- The sampler shows the spin does not help the clock either: in B the clock reaches 2.9 GHz after 1.53 to 1.58 s (as in
+  the slow A starts: 1.55 to 1.59 s), at lower power (74 to 78 W against 82 to 90 W), because the prefill itself runs
+  slower (2.0 s against 1.6 s). Three B starts (15, 23, 24) have the fast pattern (0.81 to 1.26 s to 2.9 GHz, 97 to
+  105 W) and a prefill of 1.5 to 1.8 s: those are the fast starts of the normal 19 %, not an effect of the spin.
+- Why the spin slows the work: not measured. What the data say: every decode pass takes about 1.26 s, about five of the
+  250 ms chunks of the spin kernel (`clock_hold_chunk_ticks`); the persistent kernel of a pass and the spin share the GPU,
+  and a pass seems to wait for the end of a chunk. That is the reason the hold has always stopped the spin before a request is admitted
+  ("Nothing here runs while a request does", `gpu/clock_hold.h`). ungeprueft (unchecked): whether the wait is for CUs
+  (the persistent kernel needs all its blocks resident), for the queue, or for the power budget; a test would run the same
+  request with the spin chunk at 10 ms (`clock_hold_chunk_ticks`) and look at the pass time.
+- Consequence for #153: a spin that runs during the request cannot be the fix. What remains: (a) a spin that stops before the
+  prefill kernels start (the hold, +19 %, but only after pauses and only at +263 J per request), (b) a one-time warm-up
+  after the load (step 2b, queued), (c) a spin before the first request, started at the end of the load and stopped at the
+  arrival (an idle clock hold at the start, a user-visible energy cost for the time the server waits).
