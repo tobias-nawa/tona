@@ -190,7 +190,7 @@ void test_mtp_and_prefill_plan() {
     const OffloadPlan op = plan_offload_vram(wp, hp, l, lim);
     EXPECT(op.dense_fits && op.mtp_enabled && op.mtp_vram_bytes == mtp_b);
     EXPECT(op.prefill_chunk == 2048 && op.borrow_prefill_scratch && op.borrow_layers == 1);
-    EXPECT(op.prefill_scratch_bytes == kCublasLtWorkspaceBytes);
+    EXPECT(op.prefill_scratch_bytes == 0);
     EXPECT(op.slots_per_layer >= 155 && op.slots_per_layer < 256);
 
     lim.enable_mtp = false;

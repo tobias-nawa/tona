@@ -3,7 +3,6 @@
 #include <stdexcept>
 
 #include "backends/cuda/dense_gemm.h"
-#include "backends/cuda/gemm_diag.h"
 #include "backends/cuda/kernels/attn.h"
 #include "backends/cuda/kernels/flash_attn_tc.h"
 #include "backends/cuda/kernels/ops.h"
@@ -35,8 +34,6 @@ Q4PrefillEngine::Q4PrefillEngine(const Qwen4ExpModel& model, const Q4Weights& w,
     : model_(model), w_(w), h_(model.hp()), chunk_size_(chunk_size) {
     (void)st;
     kern::upload_quant_tables();
-    lt_.set_canon_m(chunk_size_);
-    lt_.set_default_level(1);
     flash_tc_ = (env::integer("TONA_CUDA_FLASH_TC", 1) != 0);
     score_stride_ = static_cast<int>(std::max<int64_t>(1, max_ctx) / std::max<uint32_t>(1, h_.idx_block) + 1);
     max_cells_ = static_cast<int>(h_.idx_top_k + h_.idx_block);
@@ -155,7 +152,7 @@ void Q4PrefillEngine::alloc_buffers() {
         stage_exp_stride_ = stage_down_off_ + q4_pf_align(max_d);
     }
     const size_t pool_bytes = bind_workspace(nullptr);
-    alloc_bytes_ = lt_.workspace_bytes();
+    alloc_bytes_ = 0;
     if (!w_.resident() && w_.borrow_arena() && w_.borrow_arena_bytes() >= pool_bytes) {
         borrowed_ = true;
         bind_workspace(w_.borrow_arena());
@@ -174,24 +171,8 @@ void Q4PrefillEngine::alloc_buffers() {
     h_all_w_.alloc(max_assign * sizeof(float));
 }
 
-void Q4PrefillEngine::gemm_raw(const RawMat& mat, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st,
-                               int canon_m) {
-    GemmDiag& diag = GemmDiag::get();
-    if (diag.on()) diag.begin(st);
-    gemm_raw_run(mat, x_f16, y_f32, n_tok, st, canon_m);
-    if (diag.on()) diag.end(st, canon_m == 0);
-}
-
-void Q4PrefillEngine::gemm_raw_run(const RawMat& mat, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st,
-                                   int canon_m) {
-    // Our own kernel for the dense matrices (the experts pass a canon_m: they stay on the library until the grouped
-    // path); TONA_CUDA_OWN_GEMM=0 keeps the F16 copy and the library for the A/B runs
-    static const bool own = env::integer("TONA_CUDA_OWN_GEMM", 1) != 0;
-    if (own && canon_m == 0 &&
-        dense_gemm({mat.type, mat.ptr, mat.rb, mat.out_rows, mat.k}, x_f16, y_f32, n_tok, st, m_.w_f16))
-        return;
-    kern::launch_dequant_to_f16({mat.type, mat.ptr, m_.w_f16, mat.rb, mat.out_rows, mat.k}, st);
-    lt_.gemm_nt(x_f16, m_.w_f16, y_f32, {n_tok, mat.out_rows, mat.k, false, -1, canon_m}, st);
+void Q4PrefillEngine::gemm_raw(const RawMat& mat, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st) {
+    dense_gemm({mat.type, mat.ptr, mat.rb, mat.out_rows, mat.k}, x_f16, y_f32, n_tok, st, m_.w_f16);
 }
 
 void Q4PrefillEngine::gemm_mat(const DevMat& mat, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st) {
@@ -492,7 +473,6 @@ void Q4PrefillEngine::run(const Q4PrefillReq& req, cudaStream_t st) {
         seq.pos += nt;
     }
     cuda_check(cudaStreamSynchronize(st), "q4 pf finish");
-    GemmDiag::get().report();
 }
 
 }  // namespace tona::cuda

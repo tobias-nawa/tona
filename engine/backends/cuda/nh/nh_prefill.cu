@@ -97,11 +97,7 @@ void NhPrefillEngine::bind_workspace(uint8_t* base, size_t cap) {
 NhPrefillEngine::NhPrefillEngine(const NemotronHMoeModel& m, const NhWeights& w, int chunk_size, int64_t max_ctx,
                                  cudaStream_t st)
     : w_(w), h_(m.hp()), chunk_size_(chunk_size), max_ctx_(max_ctx) {
-    if (!lt_.available() || chunk_size_ <= 0) return;
-    lt_.set_canon_m(chunk_size_);
-    lt_.set_default_level(
-        2);  // Bolt: cut-invariant and 1.7 % faster (research/measurements/2026-11-29-cuda-spark-unified.md)
-    fp16_acc_ = (env::integer("TONA_CUDA_PREFILL_FP16_ACC", 0) != 0);
+    if (chunk_size_ <= 0) return;
     mamba_idx_map_.assign(h_.n_layer, 0);
     attn_idx_map_.assign(h_.n_layer, 0);
     uint32_t mi = 0, ai = 0;
@@ -128,11 +124,11 @@ NhPrefillEngine::NhPrefillEngine(const NemotronHMoeModel& m, const NhWeights& w,
     if (w_.borrow_ptr() && w_.borrow_bytes() >= need_pool) {
         borrow_ = true;
         bind_workspace(static_cast<uint8_t*>(w_.borrow_ptr()), w_.borrow_bytes());
-        alloc_bytes_ = lt_.workspace_bytes();
+        alloc_bytes_ = 0;
     } else {
         pool_.alloc(need_pool);
         bind_workspace(pool_.as<uint8_t>(), pool_.bytes());
-        alloc_bytes_ = lt_.workspace_bytes() + pool_.bytes();
+        alloc_bytes_ = pool_.bytes();
     }
     const size_t max_nu = static_cast<size_t>(chunk_size_) * std::max<uint32_t>(1, w_.plan().max_n_used);
     h_exp_ids_.alloc(max_nu * sizeof(int));
@@ -143,7 +139,7 @@ NhPrefillEngine::NhPrefillEngine(const NemotronHMoeModel& m, const NhWeights& w,
     own_moe_ = env::integer("TONA_CUDA_OWN_MOE", 1) != 0;
     if (own_moe_) gx_.init(max_nu, w_.plan().max_expert_ff, h_.n_expert_max);
     cuda_check(cudaEventCreateWithFlags(&ev_moe_start_, cudaEventDisableTiming), "nh pf ev_moe_start");
-    for (int i = 0; i < kLtWsSlices; ++i) {
+    for (int i = 0; i < kExpertStreams; ++i) {
         cuda_check(cudaEventCreateWithFlags(&ev_moe_done_[i], cudaEventDisableTiming), "nh pf ev_moe_done");
     }
     for (int i = 0; i < 2; ++i) {
@@ -155,7 +151,7 @@ NhPrefillEngine::NhPrefillEngine(const NemotronHMoeModel& m, const NhWeights& w,
 
 NhPrefillEngine::~NhPrefillEngine() {
     (void)cudaStreamSynchronize(copy_stream_.get());
-    for (int i = 0; i < kLtWsSlices; ++i) {
+    for (int i = 0; i < kExpertStreams; ++i) {
         (void)cudaStreamSynchronize(moe_streams_[i].get());
         if (ev_moe_done_[i]) cudaEventDestroy(ev_moe_done_[i]);
     }
@@ -166,21 +162,8 @@ NhPrefillEngine::~NhPrefillEngine() {
     }
 }
 
-void NhPrefillEngine::gemm_raw(const RawMat& rm, const __half* x_f16, float* y_f32, int m_tok, cudaStream_t st,
-                               int canon_m) {
-    // Our own kernel for the dense matrices (the experts pass a canon_m: they stay on the library until the grouped
-    // path); TONA_CUDA_OWN_GEMM=0 keeps the F16 copy and the library for the A/B runs
-    static const bool own = env::integer("TONA_CUDA_OWN_GEMM", 1) != 0;
-    if (own && canon_m == 0 &&
-        dense_gemm({rm.type, rm.ptr, rm.row_bytes, rm.out_rows, rm.k}, x_f16, y_f32, m_tok, st, m_.w_f16))
-        return;
-    const __half* w16 = m_.w_f16;
-    if (rm.type == 1) {
-        w16 = reinterpret_cast<const __half*>(rm.ptr);
-    } else {
-        kern::launch_dequant_to_f16({rm.type, rm.ptr, m_.w_f16, rm.row_bytes, rm.out_rows, rm.k}, st);
-    }
-    lt_.gemm_nt(x_f16, w16, y_f32, {m_tok, rm.out_rows, rm.k, fp16_acc_, -1, canon_m}, st);
+void NhPrefillEngine::gemm_raw(const RawMat& rm, const __half* x_f16, float* y_f32, int m_tok, cudaStream_t st) {
+    dense_gemm({rm.type, rm.ptr, rm.row_bytes, rm.out_rows, rm.k}, x_f16, y_f32, m_tok, st, m_.w_f16);
 }
 
 void NhPrefillEngine::gemm_mat(const DevMat& mat, const __half* x_f16, float* y_f32, int m_tok, cudaStream_t st) {
