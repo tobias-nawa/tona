@@ -382,7 +382,6 @@ void Q4OffloadEngine::plan_layer(uint32_t l, int nb, LayerWorkPlan& plan, cudaSt
     plan.cpu_exps.clear();
     plan.fill_exps.clear();
     plan.fill_slots.clear();
-    const auto miss0 = stats_.misses;
     for (int b = 0; b < nb; ++b) {
         for (int k = 0; k < nu; ++k) {
             const int e = ids[b * nu + k];
@@ -408,7 +407,7 @@ void Q4OffloadEngine::plan_layer(uint32_t l, int nb, LayerWorkPlan& plan, cudaSt
     mark_hit_work(plan, compute_st, ev_fill_done_[l]);
     const int n_miss = static_cast<int>(plan.cpu_exps.size());
     price_.plan();
-    int keep = choose_keep(cpu_keep_, live_share(), n_miss, tokens_per_miss(stats_.misses - miss0, n_miss));
+    int keep = choose_keep(cpu_keep_, live_share(), n_miss, nb);
     if (cpu_keep_ == kKeepAuto && keep == 0 && n_miss > 0 && price_.probe_due()) {
         keep = 1;
         price_.probed();
