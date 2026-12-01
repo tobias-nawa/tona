@@ -39,8 +39,15 @@ const backend::PassCosts& ornith_pass_costs() {
     static const backend::PassCosts c = [] {
         const double ms[backend::BMAX + 1] = {0, 26.1, 39.3, 48.8, 57.6, 68.3, 80.0, 90.0, 97.6};
         backend::PassCosts p;
-        std::copy(ms, ms + backend::BMAX + 1, p.pass);
-        std::copy(ms, ms + backend::BMAX + 1, p.multi);
+        // The same passes with the production numerics (half MMA from width 4 on, the table above was taken under
+        // TONA_DETERMINISTIC=1), tona-bench -b N, 3 rounds, and batched passes over K slots with --slots K: one slot's
+        // table plus 6.5 ms for each further slot (research/measurements/2026-12-01-mac-batched-pass-cost.md).
+        // TONA_METAL_COSTS: 0 the old table for both, 1 the new one for batched passes only (default), 2 for both
+        const double prod[backend::BMAX + 1] = {0, 25.5, 38.1, 48.5, 51.3, 59.9, 69.5, 79.7, 81.1};
+        const int64_t costs = env::integer("TONA_METAL_COSTS", 1);
+        std::copy(costs >= 2 ? prod : ms, (costs >= 2 ? prod : ms) + backend::BMAX + 1, p.pass);
+        std::copy(costs >= 1 ? prod : ms, (costs >= 1 ? prod : ms) + backend::BMAX + 1, p.multi);
+        p.multi_slot = costs >= 1 ? 6.5 : 0;
         p.step = 1.56, p.fill = 2.7;
         const char* v = env::text("TONA_METAL_SERIAL_MULTI");
         // With batched multi-sequence passes on, slots share one BMAX pass (serial_multi = false); when off, resident

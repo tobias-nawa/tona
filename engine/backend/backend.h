@@ -117,6 +117,9 @@ struct Info {
 struct PassCosts {
     double pass[BMAX + 1] = {}, multi[BMAX + 1] = {};
     double step = 0, fill = 0;
+    // Time added to a batched pass (forward_multi) by each slot beyond the first: the recurrent state and the attention
+    // run per slot while the weights are read once. 0: the table `multi` already holds it
+    double multi_slot = 0;
     double dflash_pass[BMAX + 1] = {};
     double dflash_drf = 0;
     // True when forward_multi runs each slot in its own pass (up to BMAX tokens per slot) instead of one shared pass

@@ -309,7 +309,7 @@ private:
     double t_step_ = 1.15, t_fill_ = 1.3, t_mpass_[9] = {0, 23.7, 28.9, 32.5, 35.9, 41.7, 46.1, 49.6, 52.6};
     // Verify pass with two conversations (more distinct experts): widths 4-8 measured
     // (research/measurements/2026-10-26-parallel.md), 2-3 as above * 1.12
-    double t_xpass_[9] = {0, 24.2, 33.0, 37.1, 41.7, 48.9, 54.0, 58.4, 63.0};
+    double t_xslot_ = 0, t_xpass_[9] = {0, 24.2, 33.0, 37.1, 41.7, 48.9, 54.0, 58.4, 63.0};
     int64_t passes_ = 0, gen_tokens_ = 0, sfx_passes_ = 0, sfx_tokens_ = 0;
     std::vector<Stashed> stash_;  // stashed conversations
     // At most this much RAM for stashed conversations (backend::prompt_ram_gb): with a 256K context up to ~3 GB each,

@@ -218,13 +218,15 @@ void Generator::allocate(const std::vector<Stream*>& go) {
             len[i] = (int)std::min(s.pc.size(), s.blk.size() - 1);
         }
     }
-    double rate = E / t_xpass_[std::min(N, backend::BMAX)];
+    // Pass time of n tokens over all conversations: the table of one slot plus what each further slot adds
+    const double extra = t_xslot_ * (double)(go.size() - 1);
+    double rate = E / (t_xpass_[std::min(N, backend::BMAX)] + extra);
     while (N < backend::BMAX) {
         int best = -1;
         double best_rate = rate;
         for (size_t i = 0; i < go.size(); i++) {
             if (len[i] < 0 || k[i] >= len[i]) continue;
-            const double r = (E + go[i]->weight * run[i] * go[i]->pc[k[i]]) / t_xpass_[N + 1];
+            const double r = (E + go[i]->weight * run[i] * go[i]->pc[k[i]]) / (t_xpass_[N + 1] + extra);
             if (r > best_rate) best_rate = r, best = (int)i;
         }
         if (best < 0) break;

@@ -5,8 +5,11 @@
 // is printed but not counted. Prints every round and the median and range over the rounds. With --mtp the MTP head
 // runs after every pass as in the server (a fill with the pass's last argmax, then K chained steps), timed apart from
 // the pass: the costs the width choice of speculative decoding needs.
+// With --slots K (the backend started with at least K sequences) every pass is one forward_multi over K slots of
+// WIDTH tokens each, every slot prefilled with its own prompt: the time of the batched pass the server's cost table
+// (PassCosts::multi) stands for.
 // Usage: tona-bench MODEL.gguf [--backend NAME|auto] [-p PREFILL] [-d DECODE] [-b WIDTH] [-r ROUNDS] [--ctx N]
-//        [--mtp MTP.gguf|embedded] [-k STEPS]
+//        [--mtp MTP.gguf|embedded] [-k STEPS] [--slots K]
 #ifndef _WIN32
 #include <sys/resource.h>
 #endif
@@ -28,7 +31,7 @@ namespace {
 
 struct Options {
     std::string model, backend = "auto", mtp;
-    int prefill = 512, decode = 64, width = 1, rounds = 3, steps = 3;
+    int prefill = 512, decode = 64, width = 1, rounds = 3, steps = 3, slots = 1;
     int64_t ctx = 4096;
 };
 
@@ -54,6 +57,8 @@ Options parse(int argc, char** argv) {
             o.mtp = v;
         else if (a == "-k")
             o.steps = std::stoi(v);
+        else if (a == "--slots")
+            o.slots = std::stoi(v);
         else
             throw std::invalid_argument("unknown option " + a);
     }
@@ -104,6 +109,39 @@ Round one_round(tona::backend::Backend& be, const Options& o, size_t vocab) {
     return r;
 }
 
+// K slots, each prefilled with its own prompt, then passes of one forward_multi over all slots (WIDTH tokens each, all
+// committed); decode_tps counts the tokens of all slots, pass_ms is the time of one batched pass
+Round multi_round(tona::backend::Backend& be, const Options& o, size_t vocab) {
+    const int k = o.slots;
+    std::vector<int> slot(k), n(k, o.width);
+    std::vector<int32_t> tok((size_t)k * o.width);
+    Round r;
+    double t0 = now_s();
+    for (int s = 0; s < k; s++) {
+        slot[s] = s;
+        be.use_slot(s);
+        be.reset();
+        std::vector<int32_t> prompt(o.prefill);
+        for (int i = 0; i < o.prefill; i++) prompt[i] = (int32_t)((uint64_t)(i + 1 + 977 * s) * 2654435761u % vocab);
+        be.prefill(prompt.data(), o.prefill, nullptr);
+        std::fill(tok.begin() + (size_t)s * o.width, tok.begin() + (size_t)(s + 1) * o.width, prompt.back());
+    }
+    r.prefill_tps = (double)k * o.prefill / (now_s() - t0);
+    const int passes = o.decode / o.width;
+    double t_pass = 0;
+    t0 = now_s();
+    for (int i = 0; i < passes; i++) {
+        const double tp = now_s();
+        const float* lg = be.forward_multi(slot.data(), n.data(), k, tok.data());
+        for (size_t b = 0; b < tok.size(); b++) tok[b] = argmax(lg + b * vocab, vocab);
+        for (int s = 0; s < k; s++) be.use_slot(s), be.commit(o.width);
+        t_pass += now_s() - tp;
+    }
+    r.decode_tps = (double)passes * o.width * k / (now_s() - t0);
+    r.pass_ms = t_pass * 1e3 / passes;
+    return r;
+}
+
 void summary(const char* what, std::vector<double> v, const char* unit = "tok/s") {
     std::sort(v.begin(), v.end());
     std::printf("%s: median %.2f %s, range %.2f ... %.2f (%zu rounds)\n", what, v[v.size() / 2], unit, v.front(),
@@ -126,13 +164,15 @@ int run(int argc, char** argv) {
     auto be = tona::backend::registry::create(o.backend, model, co);
     if (!o.mtp.empty() && !be->has_mtp()) throw std::invalid_argument("--mtp: the backend has no MTP head");
     const size_t vocab = (size_t)model.lm_head()->dims[1];
-    std::printf("Backend %s, prefill %d, decode %d in passes of %d, %d rounds\n", be->info().name.c_str(), o.prefill,
-                o.decode, o.width, o.rounds);
+    std::printf("Backend %s, prefill %d, decode %d in passes of %d, %d slots, %d rounds\n", be->info().name.c_str(),
+                o.prefill, o.decode, o.width, o.slots, o.rounds);
     std::vector<double> pre, dec, pms, fms, sms;
-    const Round w = one_round(*be, o, vocab);
+    if (o.slots > be->seqs()) throw std::invalid_argument("--slots: the backend has fewer sequences (TONA_SEQS)");
+    const auto round = [&] { return o.slots > 1 ? multi_round(*be, o, vocab) : one_round(*be, o, vocab); };
+    const Round w = round();
     std::printf("  warmup: prefill %.2f tok/s, decode %.2f tok/s (not counted)\n", w.prefill_tps, w.decode_tps);
     for (int i = 0; i < o.rounds; i++) {
-        const Round r = one_round(*be, o, vocab);
+        const Round r = round();
         std::printf("  round %d: prefill %.2f tok/s, decode %.2f tok/s, pass %.2f ms, MTP fill %.2f ms, step %.2f ms\n",
                     i + 1, r.prefill_tps, r.decode_tps, r.pass_ms, r.fill_ms, r.step_ms);
         pre.push_back(r.prefill_tps), dec.push_back(r.decode_tps), pms.push_back(r.pass_ms), fms.push_back(r.fill_ms),
