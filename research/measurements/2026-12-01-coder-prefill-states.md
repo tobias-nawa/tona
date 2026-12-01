@@ -104,3 +104,39 @@ with the engine's own timers instead of a guess:
 - Decision: a phase that is slower in the slow starts by about 0.4 s names the stall and the fix is in that phase; if the
   time is spread evenly, only the clock ramp explains it and the next test is a hold or a pre-ramp that starts with the
   first request of a session (`server/hold_controller.h` starts only after pauses were seen).
+
+## Result of run 2 (A/A with `TONA_PF_DEBUG=1`, `TONA_DECODE_DIAG=1`, 24 starts, 8.0 min)
+
+- Exit code 3 of the job is the exit code of its last command, `tools/quiet_check.py --compare`: the load changed
+  between before and after (after: load average 8.35, 1.4 GiB VRAM held by others), verdict "DISTURBED, repeat or mark
+  the run". `ab.py` itself ended cleanly: 12 rounds, the output SHAs of both arms equal in every round (`c84123c5356cbe1b`).
+  The run is marked as disturbed: rounds 1 and 3 have a decode rate of 63 to 65 tok/s (other rounds 70 to 72), so the decode
+  figures of those rounds are not comparable; the prefill states below do not depend on them.
+- Fast starts: 6 of 24 start in a prefill of 1,279 to 1,354 ms (engine's own timer, 1,933 tokens: 1,430 to 1,510
+  tok/s), two more are intermediate (1,514 and 1,527 ms), 16 take 1,610 to 1,755 ms (1,100 to 1,200 tok/s). With run 1:
+  9 of 48 starts are fast (19 %, plan: 10 to 35 %).
+- The engine counters are the same in all starts: hits 68,986, misses 11,234, CPU experts 7,531 to 7,573 (0.5 %
+  spread), fills, the CPU time (494 to 518 ms) and the wait of the passes. 334 extra slots are given up in every start.
+  The prefill phases printed by the debug lines are therefore equal; no phase is slower in the slow starts. The
+  expectation "a phase that is slower by 0.4 s" is not met: the difference is not a stall the engine counts.
+- The clock trace again separates the states (the prefill start is the power rise above 70 W): the 6 fast starts have the
+  GPU 99 to 100 % busy, reach 2.9 GHz after 0.85 to 0.88 s (mean 2.4 GHz); the slow starts are 82 to 94 % busy, reach
+  2.9 GHz after 1.41 to 1.62 s (one never) and have a mean of 1.73 to 2.10 GHz. Start 2 (1,514 ms; 1.29 s) and 11 (1,527 ms;
+  1.51 s) lie between them. The prefill time follows the time of the clock ramp.
+- Reading: with equal engine work the prefill is 0.3 to 0.4 s shorter when the firmware raises the clock after 0.9 s
+  instead of after 1.5 s or later. What is **not shown**: why the ramp comes at one time or the other. The GPU busy figure
+  is higher in the fast starts, but it is the firmware's own metric (the same one it ramps on), so it can be the
+  reason or the result. The engine does not control the ramp: a spin kernel started with the prefill did not move it
+  (2026-11-12-prefill-bimodal.md, result 2), and the session hold (`server/hold_controller.h`) starts only after pauses
+  were seen, so it does not exist at the first request of a server start.
+
+## Decision
+
+H3 (a stall in the engine's CPU path) is rejected for the prefill: counters and phases are equal. The state is the
+firmware's clock ramp (0.9 s or 1.5 s and later). The engine can only change what it offers the firmware before and during
+the first second: a spin of 0.5 to 0.9 s ahead of the first request costs about as much as it saves for a 2K prompt, so for 2K
+prompts the gain (0.3 to 0.4 s of 1.7 s only in 19 % of the starts, 0.1 s on the average) is not worth more engine code;
+for comparisons the consequence is: 2K prefill needs A/A starts in pairs and more rounds (about 12) or a fixed clock
+(`power_dpm_force_performance_level`, root, not done). Next step if the maintainer wants the 25 %: an A/B of
+`TONA_CLOCK_HOLD=1` with a session whose first request is preceded by four short requests (so the hold exists), prefill@2000
+of request 5 against unset; plan to be written first.
