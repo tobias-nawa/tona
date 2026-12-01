@@ -886,3 +886,20 @@ Reading against the plan: the gain at 512 tokens (+4.3 %) is inside the expectat
 +3 % and the measurement is 0 (outside): with 2,048-token chunks the row GEMM grids already hold 128 or more blocks, so the split
 does not trigger. The 512 pass is the only width below that. Kept: it costs nothing at the long widths and closes about 40 % of the 512
 gap to the row GEMM share. The remaining row GEMM time (the BF16 projections of 362 us per call) is next in the nsys table.
+
+## Lever 2 of the 512-token gap: taller or wider dense GEMM tiles (dropped)
+
+Plan (2026-12-01). The nsys table puts the dense F16 GEMMs (`k_ik_gemm`, BM 128 x BN 64, Q4_K to Q6_K and Q8_0 weights) at 53.1 ms per
+512-token pass against 26.3 ms for llama.cpp's int8 MMQ. At 512 tokens every weight tile is decoded 4 times (once per 128-token tile)
+and each warp reloads the same weight fragments. Test: the shared-memory tile made dynamic (80 and 64 KiB) and `k_ik_gemm` run as
+BM 256 x BN 64 (the warp tile grows to 64 x 64: 0.375 instead of 0.625 ldmatrix per mma, half the decodes) and as BM 128 x BN 128
+(8 warps, the activation tile read once for twice the rows), on the model-size microbenchmark of `test_cuda_ik_gemm --bench`
+(512 tokens x 2,304 rows x 2,304, one GPU, 20 launches). Expectation: +10 to +25 % on the dense GEMMs. Active tooling: none.
+
+Result: the 128 x 64 tile reaches 36.8 (Q8_0), 40.3 (Q4_K), 30.0 (Q6_K) and 39.9 TFLOPS (IQ3_S). BM 256 x 64 reaches 26.0, 25.9, 23.8
+and 26.9 TFLOPS (-30 %); BM 128 x 128 reaches 27.8, 30.6, 21.6 and 28.2 TFLOPS (-25 to -28 %). Both correct (worst error 4e-5 to
+9e-5 of the sum of |terms|). Cause (read from the build, not measured further): one 64 to 80 KiB block per SM leaves 4 or 8 warps to hide
+the latency of the weight loads that the decode waits for, where the 128 x 64 tile runs two blocks per SM. Dropped; the unfinished
+ideas for this kernel: load the raw weight bytes two chunks ahead into registers so that the decode does not wait for global memory,
+and 3 stages; both change nothing in the numbers. The int8 MMQ route is the only one that changes the arithmetic rate (int8 mma runs at
+twice the F16 rate); it needs the activations in int8 (rule 3).
