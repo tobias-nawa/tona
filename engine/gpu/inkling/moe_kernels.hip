@@ -101,6 +101,37 @@ __global__ void k_small_gemm(SmallGemm a) {
     if (lane == 0) a.y[(int64_t)t * a.ldy + blockIdx.x] = acc;
 }
 
+// The same product for many tokens as a tiled GEMM: block (32 rows, 32 tokens), 16 x 16 threads of 2 x 2 outputs, k in
+// tiles of 32 through the LDS. The kernel above reads every weight row once per 8 tokens from the cache with a wave of
+// 32 lanes per output: at 128 tokens and 64 inputs (the controllers) that was 36,000 blocks of two loop rounds each,
+// 50 ms of the 280 ms of a prefill chunk.
+constexpr int kTile = 32;
+__global__ void __launch_bounds__(256) k_small_gemm_tiled(SmallGemm a) {
+    __shared__ float xs[kTile][kTile + 1], ws[kTile][kTile + 1];
+    const int tx = threadIdx.x % 16, ty = threadIdx.x / 16;
+    const int row0 = blockIdx.x * kTile, tok0 = blockIdx.y * kTile;
+    float acc[2][2] = {};
+    for (int k0 = 0; k0 < a.in; k0 += kTile) {
+        for (int i = threadIdx.x; i < kTile * kTile; i += 256) {
+            const int r = i / kTile, k = i % kTile;
+            const bool in_k = k0 + k < a.in;
+            xs[r][k] = in_k && tok0 + r < a.tokens ? a.x[(int64_t)(tok0 + r) * a.ldx + k0 + k] : 0.0f;
+            ws[r][k] = in_k && row0 + r < a.rows ? weight_at(a.w, a.type, (int64_t)(row0 + r) * a.in + k0 + k) : 0.0f;
+        }
+        __syncthreads();
+#pragma unroll 8
+        for (int k = 0; k < kTile; k++)
+            for (int i = 0; i < 2; i++)
+                for (int j = 0; j < 2; j++) acc[i][j] += xs[ty + 16 * i][k] * ws[tx + 16 * j][k];
+        __syncthreads();
+    }
+    for (int i = 0; i < 2; i++)
+        for (int j = 0; j < 2; j++) {
+            const int t = tok0 + ty + 16 * i, r = row0 + tx + 16 * j;
+            if (t < a.tokens && r < a.rows) a.y[(int64_t)t * a.ldy + r] = acc[i][j];
+        }
+}
+
 int blocks(int64_t n) { return (int)((n + kThreads - 1) / kThreads); }
 
 }  // namespace
@@ -121,6 +152,11 @@ void combine_rows(const CombineRows& a, hipStream_t s) {
                        a.y, a.pair, a.w, a.n_used, a.d);
 }
 void small_gemm(const SmallGemm& a, hipStream_t s) {
+    if (a.tokens > 8) {
+        hipLaunchKernelGGL(k_small_gemm_tiled, dim3((a.rows + kTile - 1) / kTile, (a.tokens + kTile - 1) / kTile),
+                           dim3(256), 0, s, a);
+        return;
+    }
     hipLaunchKernelGGL(k_small_gemm, dim3(a.rows, (a.tokens + kThreads / kWave - 1) / (kThreads / kWave)),
                        dim3(kThreads), 0, s, a);
 }
