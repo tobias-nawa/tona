@@ -86,10 +86,9 @@ void Backend::commit(int m) {
 }
 
 void Backend::prefill(const int32_t* tokens, int n, std::vector<float>* nll) {
-    if (nll) unsupported("prefill with log-likelihoods");
     if (pending_ != 0) throw std::logic_error("Inkling backend: prefill before the commit of the last pass");
     if ((int64_t)tokens_.size() + n > max_ctx_) throw std::runtime_error("Inkling backend: context full");
-    fwd_->prefill(tokens, n);
+    fwd_->prefill(tokens, n, nll);
     tokens_.insert(tokens_.end(), tokens, tokens + n);
 }
 

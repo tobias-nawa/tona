@@ -2,6 +2,7 @@
 #include <cmath>
 
 #include "backend/env.h"
+#include "backend/host_logits.h"
 #include "gpu/forward_util.h"
 #include "gpu/gemm.h"
 #include "gpu/inkling/chains.h"
@@ -197,8 +198,11 @@ void Forward::copy_d2d(float* dst, const float* src, size_t n) {
 }
 
 // Depth mix, norm, LM head and soft cap of the last token of the call, or of every token
-void Forward::head(Logits which) {
-    const int d = (int)h_.d, first = which == Logits::All ? 0 : T_ - 1, n = which == Logits::All ? T_ : 1;
+void Forward::head(Logits which) { which == Logits::All ? head_rows(0, T_) : head_rows(T_ - 1, 1); }
+
+// The output head for the n rows of the pass from row `first`; the logits of the n rows land on the host
+void Forward::head_rows(int first, int n) {
+    const int d = (int)h_.d;
     const int64_t bs = (int64_t)kRingLimit * d;
     depth_mix({blocks_ + first * bs, cur_ + (size_t)first * d, w_.output_res_query, y_, (int)nb_, 1, d, n, bs}, st_);
     prof_->mark("h_mix");
@@ -303,8 +307,27 @@ const std::vector<float>& Forward::verify(const int32_t* tokens, int n) {
     return logits_;
 }
 
-void Forward::prefill(const int32_t* tokens, int n) {
-    for (int i = 0; i < n; i += kChunk) run(tokens + i, std::min(kChunk, n - i), Logits::None);
+// -log p of the token after each of the `count` rows of the last pass (which began at position `base` of the n
+// prompt tokens), kVerify rows through the head at a time
+void Forward::head_nll(const int32_t* tokens, int total, int base, int count, float* out) {
+    for (int first = 0; first < count; first += kVerify) {
+        const int g = std::min(kVerify, count - first);
+        head_rows(first, g);
+        for (int r = 0; r < g; r++) {
+            const int at = base + first + r;
+            if (at + 1 < total)
+                out[at] = (float)backend::neg_log_p(&logits_[(size_t)r * h_.vocab], h_.vocab_real, tokens[at + 1]);
+        }
+    }
+}
+
+void Forward::prefill(const int32_t* tokens, int n, std::vector<float>* nll) {
+    if (nll) nll->assign(n, 0.0f);
+    for (int i = 0; i < n; i += kChunk) {
+        const int c = std::min(kChunk, n - i);
+        run(tokens + i, c, Logits::None);
+        if (nll) head_nll(tokens, n, i, c, nll->data());
+    }
 }
 
 }  // namespace tona::gpu::inkling

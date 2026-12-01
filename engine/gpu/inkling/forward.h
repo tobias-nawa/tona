@@ -45,8 +45,9 @@ public:
 
     // One token at the next position; returns the logits [vocab] (-inf beyond the tokenizer's vocabulary)
     const std::vector<float>& step(int32_t token);
-    // n tokens from the next position in chunks, without logits
-    void prefill(const int32_t* tokens, int n);
+    // n tokens from the next position in chunks, without logits; nll (n entries): -log p of tokens[i + 1] after token i
+    // (the last entry stays 0), which runs the output head on every row: for quality checks, not for serving
+    void prefill(const int32_t* tokens, int n, std::vector<float>* nll = nullptr);
     // n <= kVerify tokens in one pass with the logits of every token [n][vocab]; save() before and restore() after take
     // the state back to the save point (the caches' extra positions are overwritten by the next pass)
     static constexpr int kVerify = 8;
@@ -110,6 +111,8 @@ private:
     void moe_decode(const DevLayer& L);
     void moe_batch(const DevLayer& L);
     void head(Logits which);
+    void head_rows(int first, int n);
+    void head_nll(const int32_t* tokens, int total, int base, int count, float* out);
 
     const Inkling2LoopModel& m_;
     const Inkling2Hparams& h_;
