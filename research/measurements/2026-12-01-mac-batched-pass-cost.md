@@ -322,3 +322,42 @@ active, 88 layers, 74 B parameters, NVFP4) is a different layer mix than Ornith 
   within a factor 2 of its bandwidth value (0.18 ms per 1000 positions for 60 KB), and the held-out predictions within 8 %
   as for Ornith. A prediction above 30 % off means the byte terms do not transfer between architectures.
 - **Active tooling**: `TONA_SEQS`, `TONA_METAL_BATCH_MULTI=1`, production numerics; no build or other GPU job during the run.
+
+#### Result of the Bolt cross-check (sweep 2026-12-01 09:08 to 09:30, 70 passes, build without the NVFP4 half-MMA kernel)
+
+Script `work/pass-model-bolt.py`. The Ornith fit over all 70 passes (relative weights): `L` 21.6, `gamma` 0.87, `c` 0.21,
+`a` 0.34, `s` 2.4, `w1` -4.7 ms. Transferred to Bolt by the rules of the plan: `L` 47.5 (x 88/40 layers), `gamma` 0.85 (x
+1.03 x 0.94), `c` 0.28 and `a` 0.46 (x 60/45 KB), `s` and `w1` from Ornith.
+
+| | Mean / max error | Mean signed |
+|---|---|---|
+| Bolt passes predicted with the transferred coefficients (70 passes) | **20.4 % / 41.6 %** | -17.2 % (predicted too low) |
+| ... K = 1 / K = 2 / K = 4 | 19.1 / 21.7 / 27.6 % mean, max 41.6, 41.6, 40.6 % | -14.6 / -20.8 / -27.6 % |
+| Bolt fitted itself, on the 70 passes | 2.2 % / 8.1 % | -0.1 % |
+| Bolt fit on K = 1 up to 16K, predicted K = 1 at 24K and 32K | **2.0 % / 5.1 %** | +0.7 % |
+| Bolt fit on K <= 2 up to 8K, predicted K = 2 at 16K and K = 4 at 8K | **1.8 % / 4.0 %** | -1.0 % |
+
+Coefficients of the Bolt fit against the transferred ones: `L` 18.8 (0.40x), `beta` **20.8**, `gamma` **0.0**, `c` 0.133
+(0.47x), `a` 0.42 (0.92x), `s` 0.0, `w1` +5.5.
+
+Read against the plan (expectation: transfer within 15 %, failure above 30 %; Bolt's own fit within 8 % held out):
+
+- **The structure carries over**: Bolt's own fit predicts its held-out depth and slot count within 2.0 and 1.8 % (max 5.1 %),
+  as good as on Ornith.
+- **The transfer of the coefficients does not**: 20 % mean error and up to 42 % (between the two thresholds, above the
+  expectation). The reason is in the fit: on this build Bolt's pass time rises almost linearly in the tokens (46.9, 60.9, 81.5,
+  99.1, 120.1, 149.1, 168.3, 183.4 ms for N = 1 to 8), so the fit puts it into `beta` (20.8 ms per token) and none into the
+  expert term (`gamma` 0): the NVFP4 mat-vec of this build reads the weights once per token, there is no grouped kernel for
+  NVFP4 (the half-MMA kernel `mvm_NVFP4` is in the LiLiCorr branch and gives 48.3 to 142.6 ms, concave like Ornith's).
+  The expert term of the model describes weights shared by the tokens of a pass; where the kernel does not share them the cost
+  is per token. The hardware terms did transfer in one place: `L` + `beta` for one token (39.5 ms) against 46.9 measured
+  and 47.5 predicted, and `a` within 8 % (0.42 against 0.46).
+- **`c` is a physical quantity and it moved as the bytes say**: Bolt's fitted scan term 0.133 against the bandwidth value 0.135 ms
+  for the 60 KB of the installer's model means 22 KB per position at the bandwidth of the M1 Max, 0.37x of the 60 KB: that
+  number of the installer was a fit to decode rates, not the bytes of the cache (Bolt has few attention layers); the cache
+  scan of Ornith is at 1.6x its bandwidth value.
+
+Consequence: the form holds for both architectures, the weight terms (`L`, `beta`, `gamma`) are properties of the kernel
+path, not of the hardware alone, so they are measured at the start and not carried between models; `c` follows the cache bytes
+of the model over the bandwidth and `a` is similar between the two. A second Bolt sweep on the build with the NVFP4 half-MMA
+kernel (PR C) would show whether the transfer of `gamma` works there; it is not run here (this branch is based on PR B).

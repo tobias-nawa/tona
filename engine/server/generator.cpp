@@ -61,7 +61,7 @@ void Generator::read_env() {
     if (const backend::PassCosts* c = mg_.pass_costs()) {
         if (c->pass[1] > 0) std::copy(c->pass, c->pass + backend::BMAX + 1, t_mpass_);
         if (c->multi[1] > 0) std::copy(c->multi, c->multi + backend::BMAX + 1, t_xpass_);
-        t_xslot_ = c->multi_slot, t_depth_ = c->depth_ms, t_scan_ = c->scan_ms, t_dslot_ = c->slot_depth_ms;
+        t_xslot_ = c->multi_slot, t_depth_ = c->depth_ms, t_scan_ = c->scan_ms;
         if (c->step > 0) t_step_ = c->step;
         if (c->fill > 0) t_fill_ = c->fill;
         if (c->dflash_pass[1] > 0) std::copy(c->dflash_pass, c->dflash_pass + backend::BMAX + 1, t_pass_);
@@ -172,18 +172,12 @@ void Generator::others_expectation(const std::vector<Stream*>& go, size_t i, int
 }
 
 // Time the other conversations add to the pass beyond their weights: their tokens at their positions and the slots
-// after the first (PassCosts::multi_slot, slot_depth_ms, depth_ms); 0 for a backend without these terms
+// after the first (PassCosts::multi_slot, depth_ms, scan_ms); 0 for a backend without these terms
 double Generator::others_extra(const std::vector<Stream*>& go, size_t i) const {
-    double ms = slots_extra(go);
+    double ms = t_xslot_ * (double)(go.size() - 1);
     for (size_t j = 0; j < go.size(); j++)
         if (j != i) ms += depth_cost(j < i ? (int)go[j]->blk.size() : go[j]->prev_n, go[j]->dpos);
     return ms;
-}
-
-double Generator::slots_extra(const std::vector<Stream*>& go) const {
-    int64_t sum = 0, deepest = 0;
-    for (const Stream* s : go) sum += s->dpos, deepest = std::max(deepest, s->dpos);
-    return t_xslot_ * (double)(go.size() - 1) + t_dslot_ * (double)(sum - deepest) / 1000.0;
 }
 
 // Cuts a fixed block to its share; cut-off tokens of the thinking close stay in the queue

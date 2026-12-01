@@ -224,7 +224,7 @@ void Generator::allocate(const std::vector<Stream*>& go) {
     // of the tokens at their positions
     double depth = 0;
     for (size_t i = 0; i < go.size(); i++) depth += depth_cost(len[i] < 0 ? (int)go[i]->blk.size() : 1, go[i]->dpos);
-    const double slot = slots_extra(go);
+    const double slot = t_xslot_ * (double)(go.size() - 1);
     double rate = E / (t_xpass_[std::min(N, backend::BMAX)] + slot + depth);
     while (N < backend::BMAX) {
         int best = -1;
