@@ -48,6 +48,30 @@ Keys in `Session::keys("down space enter text:abc esc")` are those of `scripts/s
 gets a flow in `test_tui_flows.cpp`: invented hardware (`amd_pc`, `mac_pc`, `nvidia_pc`), keys, `SEE(session, "text")`.
 A failed `SEE` prints the whole screen. The install root and HOME are in a temporary folder.
 
+## Browser tests of tona-app
+
+`just test-ui` runs the real tona-app (server and embedded UI) in a headless Chromium against a fake engine, at 1280 and
+400 px: sign-in, chats (list, open, ask and answer, rename, delete), notes, search (Ctrl+K), settings, the engine banner
+from down to an answer, no sideways scroll, and a browser set to dark (the app has one light theme). Each view is also
+compared with a committed screenshot in `app/uitest/baselines/`. CI runs it as the job `ui-app`.
+
+| Part | Where |
+|---|---|
+| fixture: the real server with seeded chats and notes, a fake engine switched over a second port, a fake `tona` that starts it | `app/cmd/uifixture/` |
+| tests and screenshot comparison (in the browser, canvas: a pixel counts when a channel differs by more than 24, a picture passes at 0.1 % differing pixels) | `app/uitest/views.py`, `harness.py`, `run.py` |
+| packages: playwright 1.65.2 and greenlet, hash-pinned (`pip --require-hashes`) | `app/uitest/requirements.txt` |
+| browser: Chrome for Testing headless shell 159.0.8154.6, one file with its SHA-256 | `app/uitest/browser.lock.toml`, `setup_browser.py` (into `work/browsers`) |
+
+- The baselines belong to the CI image (`app/uitest/baselines/PLATFORM`, now ubuntu-24.04): text is drawn a little
+  differently on every distribution. On another system `just test-ui` runs the content checks, says so, and takes no
+  pictures; `--update` is refused there.
+- A deliberate UI change changes pictures: let CI run, download the pictures of the failure (`gh run download -n ui-failures
+  <run id>`), look at every file, rename `<name>.actual.png` to `baselines/<name>.png` and commit them with the change.
+  A failed comparison writes the picture and a red diff to `work/ui-failures/` (CI uploads both).
+- A new Chromium pin (playwright update) makes new baselines the same way.
+- The page's CSP forbids script evaluation: wait with `wait_until` (Python polling), not `wait_for_function`.
+- Linux only so far.
+
 ## Coverage
 
 ```sh
