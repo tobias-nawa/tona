@@ -61,7 +61,7 @@ void Generator::read_env() {
     if (const backend::PassCosts* c = mg_.pass_costs()) {
         if (c->pass[1] > 0) std::copy(c->pass, c->pass + backend::BMAX + 1, t_mpass_);
         if (c->multi[1] > 0) std::copy(c->multi, c->multi + backend::BMAX + 1, t_xpass_);
-        t_xslot_ = c->multi_slot, t_depth_ = c->depth_ms, t_dslot_ = c->slot_depth_ms;
+        t_xslot_ = c->multi_slot, t_depth_ = c->depth_ms, t_scan_ = c->scan_ms, t_dslot_ = c->slot_depth_ms;
         if (c->step > 0) t_step_ = c->step;
         if (c->fill > 0) t_fill_ = c->fill;
         if (c->dflash_pass[1] > 0) std::copy(c->dflash_pass, c->dflash_pass + backend::BMAX + 1, t_pass_);

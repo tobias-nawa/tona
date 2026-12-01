@@ -64,16 +64,16 @@ std::string cache_path(uint64_t key) {
 bool sane(const PassCosts& c) {
     for (int w = 1; w <= BMAX; w++)
         if (!std::isfinite(c.pass[w]) || c.pass[w] <= 0 || c.pass[w] < c.pass[w - 1]) return false;
-    return c.multi_slot >= 0 && c.depth_ms >= 0 && c.slot_depth_ms >= 0 &&
-           std::isfinite(c.multi_slot + c.depth_ms + c.slot_depth_ms);
+    return c.multi_slot >= 0 && c.depth_ms >= 0 && c.scan_ms >= 0 && c.slot_depth_ms >= 0 &&
+           std::isfinite(c.multi_slot + c.depth_ms + c.scan_ms + c.slot_depth_ms);
 }
 
 bool load_cached(const std::string& path, PassCosts& c) {
     std::ifstream f(path);
     std::string tag;
-    if (path.empty() || !(f >> tag) || tag != "tona-pass-costs-1") return false;
+    if (path.empty() || !(f >> tag) || tag != "tona-pass-costs-2") return false;
     for (int w = 1; w <= BMAX; w++) f >> c.pass[w];
-    f >> c.multi_slot >> c.depth_ms >> c.slot_depth_ms;
+    f >> c.multi_slot >> c.depth_ms >> c.scan_ms >> c.slot_depth_ms;
     std::copy(c.pass, c.pass + BMAX + 1, c.multi);
     return f && sane(c);
 }
@@ -83,9 +83,9 @@ void store_cached(const std::string& path, const PassCosts& c) {
     std::error_code ec;
     std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
     std::ofstream f(path, std::ios::trunc);
-    f << "tona-pass-costs-1\n";
+    f << "tona-pass-costs-2\n";
     for (int w = 1; w <= BMAX; w++) f << c.pass[w] << ' ';
-    f << '\n' << c.multi_slot << ' ' << c.depth_ms << ' ' << c.slot_depth_ms << '\n';
+    f << '\n' << c.multi_slot << ' ' << c.depth_ms << ' ' << c.scan_ms << ' ' << c.slot_depth_ms << '\n';
 }
 
 }  // namespace
@@ -118,22 +118,25 @@ PassCosts calibrate_pass_costs(Backend& be, uint32_t vocab, const CalibrateOptio
     const int depth = (int)std::min<int64_t>(o.depth, be.max_ctx() / 2);
     if (depth >= 256) {
         t.deepen(k_max, depth, vocab);
-        // One slot: (t - t0(N)) / (pos / 1000) = a N, least squares through the origin over the widths 2, 4 and 8
-        double sny = 0, snn = 0;
-        for (int w : {2, 4, 8}) {
+        // One slot: (t - t0(N)) / (pos / 1000) = a N + b, least squares over the widths 1, 2, 4 and 8 (b: the scan of
+        // the cache, which the tokens of one slot share)
+        double sn = 0, sy = 0, snn = 0, sny = 0;
+        for (int w : {1, 2, 4, 8}) {
             be.use_slot(0);
-            const double pos = (double)be.pos() + 2.0 * w;
-            sny += w * (t.pass_ms(1, w, false) - c.pass[w]) / (pos / 1000.0), snn += (double)w * w;
+            const double pos = (double)be.pos() + 3.0 * w;
+            const double y = (t.pass_ms(1, w, false) - c.pass[w]) / (pos / 1000.0);
+            sn += w, sy += y, snn += (double)w * w, sny += w * y;
         }
-        c.depth_ms = std::max(0.0, sny / snn);
+        c.depth_ms = std::max(0.0, (4 * sny - sn * sy) / (4 * snn - sn * sn));
+        c.scan_ms = std::max(0.0, (sy - c.depth_ms * sn) / 4);
         // Two slots, both deep: what is left after t0, the flat time and the tokens at depth is the cache of the
         // further slot
         if (k_max == 2) {
             std::vector<double> rest;
             for (int w : {1, 2, 4}) {
                 be.use_slot(1);
-                const double pos = (double)be.pos() + 2.0 * w;
-                const double tokens = c.depth_ms * 2 * w * pos / 1000.0;
+                const double pos = (double)be.pos() + 3.0 * w;
+                const double tokens = (c.depth_ms * 2 * w + 2 * c.scan_ms) * pos / 1000.0;
                 rest.push_back((t.pass_ms(2, w, false) - c.pass[2 * w] - flat2 - tokens) / (pos / 1000.0));
             }
             c.slot_depth_ms = std::max(0.0, median(rest));

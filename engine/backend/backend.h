@@ -123,6 +123,8 @@ struct PassCosts {
     // Time each token adds to a pass per 1000 positions of its conversation (the attention reads the cache of its own
     // slot). 0: the tables already hold it
     double depth_ms = 0;
+    // Time each slot adds per 1000 positions of its conversation whatever its token count (one scan of its cache)
+    double scan_ms = 0;
     // Time each further slot adds per 1000 positions of its conversation (its cache is scanned apart from the others')
     double slot_depth_ms = 0;
     double dflash_pass[BMAX + 1] = {};

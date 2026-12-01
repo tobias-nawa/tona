@@ -1,6 +1,6 @@
 // backend/calibrate_costs.h on a toy backend with a virtual clock: the pass time follows
-// t0(N) + s (K - 1) + a sum_i n_i pos_i / 1000 + b (sum_i pos_i - max pos_i) / 1000 and the derivation must give those
-// numbers back; a cached result is read without a pass.
+// t0(N) + s (K - 1) + sum_i (a n_i + c) pos_i / 1000 + b (sum_i pos_i - max pos_i) / 1000 and the derivation must give
+// those numbers back; a cached result is read without a pass.
 #include <cmath>
 #include <cstdlib>
 
@@ -13,7 +13,7 @@ namespace {
 using tona::test::FakeBackend;
 
 constexpr double T0[tona::backend::BMAX + 1] = {0, 25, 38, 48, 51, 60, 69, 80, 81};
-constexpr double SLOT_MS = 2.5, DEPTH_MS = 0.4, SLOT_DEPTH_MS = 1.6;
+constexpr double SLOT_MS = 2.5, DEPTH_MS = 0.25, SCAN_MS = 0.4, SLOT_DEPTH_MS = 1.6;
 
 bool near(double got, double want, double rel) { return std::fabs(got - want) <= rel * std::fabs(want); }
 
@@ -26,7 +26,8 @@ void test_recovers_the_model() {
         int total = 0;
         for (int i = 0; i < k; i++) {
             const double pos = (double)be.pos_of(slots[i]);
-            total += n[i], ms += DEPTH_MS * n[i] * pos / 1000.0, sum += pos, deepest = std::max(deepest, pos);
+            total += n[i], ms += (DEPTH_MS * n[i] + SCAN_MS) * pos / 1000.0, sum += pos,
+                deepest = std::max(deepest, pos);
         }
         clock += (ms + SLOT_DEPTH_MS * (sum - deepest) / 1000.0 + T0[total]) / 1e3;
     };
@@ -36,6 +37,7 @@ void test_recovers_the_model() {
     for (int w = 1; w <= tona::backend::BMAX; w++) EXPECT(near(c.pass[w], T0[w], 0.01) && c.multi[w] == c.pass[w]);
     EXPECT(near(c.multi_slot, SLOT_MS, 0.05));
     EXPECT(near(c.depth_ms, DEPTH_MS, 0.03));
+    EXPECT(near(c.scan_ms, SCAN_MS, 0.03));
     EXPECT(near(c.slot_depth_ms, SLOT_DEPTH_MS, 0.03));
     // every slot it used is empty again and the current slot is the one it found
     EXPECT(be.pos_of(0) == 0 && be.pos_of(1) == 0 && be.slot() == 0);
@@ -53,7 +55,7 @@ void test_a_backend_without_depth_gets_none() {
     tona::backend::CalibrateOptions o;
     o.now = [&] { return clock; };
     const tona::backend::PassCosts c = tona::backend::calibrate_pass_costs(be, 32, o);
-    EXPECT(c.depth_ms < 1e-6 && c.multi_slot < 1e-6 && c.slot_depth_ms < 1e-6);
+    EXPECT(c.depth_ms < 1e-6 && c.scan_ms < 1e-6 && c.multi_slot < 1e-6 && c.slot_depth_ms < 1e-6);
 }
 
 // A second derivation under the same key reads the file: no pass is run and the numbers are the same

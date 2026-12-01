@@ -232,13 +232,13 @@ void Generator::allocate(const std::vector<Stream*>& go) {
         for (size_t i = 0; i < go.size(); i++) {
             if (len[i] < 0 || k[i] >= len[i]) continue;
             const double r = (E + go[i]->weight * run[i] * go[i]->pc[k[i]]) /
-                             (t_xpass_[N + 1] + slot + depth + depth_cost(1, go[i]->dpos));
+                             (t_xpass_[N + 1] + slot + depth + depth_step(go[i]->dpos));
             if (r > best_rate) best_rate = r, best = (int)i;
         }
         if (best < 0) break;
         run[best] *= go[best]->pc[k[best]];
         E += go[best]->weight * run[best], N++, k[best]++, rate = best_rate;
-        depth += depth_cost(1, go[best]->dpos);
+        depth += depth_step(go[best]->dpos);
     }
     for (size_t i = 0; i < go.size(); i++)
         if (len[i] >= 0) {
