@@ -158,6 +158,7 @@ __device__ __forceinline__ void ik_tc_put_x(const float* src, bool valid, __nv_b
     *reinterpret_cast<uint4*>(hi) = h, *reinterpret_cast<uint4*>(mid) = m, *reinterpret_cast<uint4*>(lo) = l;
 }
 
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
 // The 64 x 64 x 64 product of one chunk: warp w multiplies its 16 rows against all 64 tokens
 template <bool Bf16>
 __device__ __forceinline__ void ik_rt_mma(const IkRowRtSmem& s, float (&acc)[8][4]) {
@@ -185,6 +186,8 @@ __device__ __forceinline__ void ik_rt_mma(const IkRowRtSmem& s, float (&acc)[8][
         }
     }
 }
+
+#endif
 
 struct IkRtOrigin {
     int r0, t0;
