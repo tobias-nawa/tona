@@ -1082,3 +1082,5 @@ Result (AB/BA, 4 rounds, one arm at a time on GPU 0 under the timing lock; media
 | 512 tokens (control) | 1,627 | 1,640 to 1,641 | +0.8 % (control does not use this kernel; the spread of the first rounds is 1,595 to 1,598 against 1,610 to 1,612) |
 
 Above the plan (+3 to +4 %, tolerance up to +6 %): the kernel is more latency-bound at BM 64 than estimated. Bit-exact (hash `efdcc1bf1bc14625`). Kept.
+
+Bit-exact check of the formatted head (829e5eaa), `TONA_DETERMINISTIC=1`, 4,096 tokens, `--wide-hash`: width 512 (32-row kernel) `efdcc1bf1bc14625`, unchanged; width 2048 (64-row kernel, the width the earlier check did not cover) `f4be8cadb567480b` for 257d2d16, e98d239e and the working tree alike. Unit tests of the grouped GEMM: no failures.
