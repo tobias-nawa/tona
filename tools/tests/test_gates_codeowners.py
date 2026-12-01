@@ -18,14 +18,14 @@ def owners(text: str, path: str) -> list[str]:
     ("pattern", "path", "hit"),
     [
         ("AGENTS.md", "AGENTS.md", True),
-        ("AGENTS.md", "engine/backend/x/AGENTS.md", True),
-        ("/AGENTS.md", "engine/backend/x/AGENTS.md", False),
+        ("AGENTS.md", "engine/core/x/AGENTS.md", True),
+        ("/AGENTS.md", "engine/core/x/AGENTS.md", False),
         ("/tools/gates/", "tools/gates/common.py", True),
         ("/tools/gates/", "tools/gates_other/x.py", False),
         ("/scripts/release*", "scripts/release-build.sh", True),
         ("/scripts/release*", "scripts/sub/release-x.sh", False),
-        ("/engine/backend/*.h", "engine/backend/backend.h", True),
-        ("/engine/backend/*.h", "engine/backend/metal/x.h", False),
+        ("/engine/core/*.h", "engine/core/backend.h", True),
+        ("/engine/core/*.h", "engine/backends/metal/x.h", False),
         ("docs/**/x.md", "docs/a/b/x.md", True),
         ("/tools/tests/test_gates_*.py", "tools/tests/test_gates_a.py", True),
     ],
@@ -35,23 +35,27 @@ def test_pattern_matching(pattern, path, hit):
 
 
 def test_the_last_match_wins():
-    text = f"/engine/backend/foo/ @owner\n/engine/backend/foo/AGENTS.md {M}\n"
-    assert owners(text, "engine/backend/foo/x.cpp") == ["@owner"]
-    assert owners(text, "engine/backend/foo/AGENTS.md") == [M]
+    text = f"/engine/backends/foo/ @owner\n/engine/backends/foo/AGENTS.md {M}\n"
+    assert owners(text, "engine/backends/foo/x.cpp") == ["@owner"]
+    assert owners(text, "engine/backends/foo/AGENTS.md") == [M]
 
 
 def test_the_real_file_keeps_the_protected_paths_with_the_maintainer():
-    paths = ["engine/backend/metal/AGENTS.md", "engine/backend/metal/CLAUDE.md", "engine/gpu/forward.hip"]
+    paths = [
+        "engine/backends/metal/AGENTS.md",
+        "engine/backends/metal/CLAUDE.md",
+        "engine/backends/hip/kernels/forward.hip",
+    ]
     assert codeowners.check(REAL, paths) == []
 
 
 def test_a_backend_owner_without_a_line_for_agents_md_is_caught():
-    text = REAL + "/engine/backend/foo/ @someone\n"
-    problems = codeowners.check(text, ["engine/backend/foo/AGENTS.md", "engine/backend/foo/x.cpp"])
+    text = REAL + "/engine/backends/foo/ @someone\n"
+    problems = codeowners.check(text, ["engine/backends/foo/AGENTS.md", "engine/backends/foo/x.cpp"])
     assert len(problems) == 1
-    assert "engine/backend/foo/AGENTS.md: owned by @someone" in problems[0]
-    fixed = text + f"/engine/backend/foo/AGENTS.md {M}\n"
-    assert codeowners.check(fixed, ["engine/backend/foo/AGENTS.md"]) == []
+    assert "engine/backends/foo/AGENTS.md: owned by @someone" in problems[0]
+    fixed = text + f"/engine/backends/foo/AGENTS.md {M}\n"
+    assert codeowners.check(fixed, ["engine/backends/foo/AGENTS.md"]) == []
 
 
 def test_an_extra_owner_or_a_missing_rule_is_caught():

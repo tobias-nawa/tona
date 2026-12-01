@@ -2,7 +2,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-#include "model/progress.h"
+#include "base/progress.h"
 #include "server/http_util.h"
 #include "server/request_guard.h"
 #include "server/server_context.h"

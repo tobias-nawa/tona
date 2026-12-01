@@ -107,5 +107,5 @@ an update never writes it.
 ```
 
 Variables: [environment.md](environment.md#updater). Tests: `ctest -L unit` runs `update_*` against a server on
-127.0.0.1; `python3 engine/tests/data/update/generate.py --minisign` checks the vectors against real `minisign`;
+127.0.0.1; `python3 engine/update/tests/data/generate.py --minisign` checks the vectors against real `minisign`;
 `scripts/fuzz.sh` fuzzes the parsers.

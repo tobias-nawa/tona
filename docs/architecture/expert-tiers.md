@@ -5,10 +5,10 @@ go. Status 2026-11-25 (code read, not rerun); **estimate** and **unchecked** mar
 
 | Part | State |
 |---|---|
-| Usage profile per model, global ranking, partial pinning from 70 % of the expert bytes (`engine/backend/expert_tiers.h`, `budget.h`; `TONA_TIERS`, on by default) | built, measured (section 8) |
+| Usage profile per model, global ranking, partial pinning from 70 % of the expert bytes (`engine/core/experts/expert_tiers.h`, `budget.h`; `TONA_TIERS`, on by default) | built, measured (section 8) |
 | Pieces of 32 MB and the table `place[layer][expert]` (section 4) | not built |
-| Explicit cold reads with prediction lookahead (section 4) | not built; io_uring serves the PLE rows only (`engine/io/uring_pread.cpp`) |
-| RAM governor on the PC (section 5) | not built for the pinned tier; the state machine `engine/backend/ram_governor.h` exists with unit tests |
+| Explicit cold reads with prediction lookahead (section 4) | not built; io_uring serves the PLE rows only (`engine/base/io/uring_pread.cpp`) |
+| RAM governor on the PC (section 5) | not built for the pinned tier; the state machine `engine/core/memory/ram_governor.h` exists with unit tests |
 | VRAM give-back (section 5a) | built behind `TONA_VRAM_GOVERNOR` (off); chunked slots behind `TONA_SLOTS_CHUNKED` (off) |
 | Soft tier, no idle memory (section 5b) | design only |
 
@@ -16,7 +16,7 @@ go. Status 2026-11-25 (code read, not rerun); **estimate** and **unchecked** mar
 
 The Coder (IQ1_M: 48 layers x 256 experts of 2.05 MB, 25.15 GB) keeps experts in a per-layer VRAM slot cache (about 84 of 256
 slots, LRU/ClassLRU, seeded from the profile), a pinned RAM stage (`Mega::pin_experts`) and the model file (page cache and SSD,
-read in place by the CPU). `budget.h` pins "all or none". Decode on the reference PC before the 9950X
+read in place by the CPU). `budget.h` pins "all or none". Decode on the RX 9060 XT PC before the 9950X
 (`research/measurements/2026-11-16-pc-dm-vs-coder.md`, short code / long decode): 64 GB class 109 / 77 tok/s, 32 GB class (26 GB
 budget) 63 / 42, 16 GB class (10 GB budget) 10 / 14.
 
@@ -65,7 +65,7 @@ hit rate: 75 to 88 %. **Bound:** at the 32 GB class (about 18 GB pinned) at most
 - **Profile.** One per model (`backend/expert_profile.h`, versions 1 and 2): half decode, half prefill, each normalized per layer
   (`tools/coder_requant/select_experts.py`). It ships with the model: `toolchain/profiles/<model id>.bin`, embedded in
   `tona` (`scripts/make_expert_profile.py`; `scripts/make-profile.sh` for the Coder). `rank_experts(profile, online,
-  vram_slots)` in `engine/backend/expert_tiers.h` returns the global order for every backend.
+  vram_slots)` in `engine/core/experts/expert_tiers.h` returns the global order for every backend.
 - **Score.** `usage(l, e) x P(miss in the fast tier)`. On the PC the top `n_slots` of a layer are weighted with `q` (0.2,
   **estimate**, fixed by the phase B replay), others with 1. `usage` is the profile plus an online count of VRAM misses with a
   half-life of 20,000 tokens (**estimate**).
@@ -101,7 +101,7 @@ log diagnostic only.
 runs. At 1 GB/s growth the reaction needs about 1 GB of margin, at 4 GB/s about 4 GB (**estimate**). Release cost of a piece is
 **unchecked**.
 
-State machine (`engine/backend/ram_governor.h`, pure, unit-testable): input free bytes, time, pass running; output a signed byte
+State machine (`engine/core/memory/ram_governor.h`, pure, unit-testable): input free bytes, time, pass running; output a signed byte
 delta. All numbers are **starting values, unchecked**.
 
 | State | Condition | Action |
