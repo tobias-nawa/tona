@@ -181,8 +181,8 @@ NhScratch alloc_nh_scratch(const NemotronHparams& h, const NhScratchSizes& sz, c
     a(s.k, B * akv * sizeof(float));
     a(s.v, B * akv * sizeof(float));
     a(s.attn_out, B * aq * sizeof(float));
-    a(s.part_o, B * h.n_head * kern::kAttnSplits * h.head_dim * sizeof(float));
-    a(s.part_ml, B * h.n_head * kern::kAttnSplits * 2 * sizeof(float));
+    a(s.part_o, B * h.n_head * kern::attn_splits() * h.head_dim * sizeof(float));
+    a(s.part_ml, B * h.n_head * kern::attn_splits() * 2 * sizeof(float));
     a(s.router, B * sz.max_exp * sizeof(float));
     a(s.xl, B * lat * sizeof(float));
     a(s.xl_xq, B * lat);
