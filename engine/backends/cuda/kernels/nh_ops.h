@@ -241,7 +241,7 @@ __device__ __forceinline__ void gqa_accum_row_4(const __half2* kh, const __half2
     }
 }
 
-// Split-K FlashDecoding GQA for HD = 128, fixed kAttnSplits. Grid: (kAttnSplits, n_kv, nb), blk =
+// Split-K FlashDecoding GQA for HD = 128, fixed split count. Grid: (splits, n_kv, nb), blk =
 // (n_head/n_kv)*32.
 template <int TileC>
 static __global__ void k_gqa_split_128(AttnDecodeArgs a) {
@@ -254,10 +254,10 @@ static __global__ void k_gqa_split_128(AttnDecodeArgs a) {
     const int lane = threadIdx.x & 31;
     const int qh = kvh * group + warp;
     const int ctx_b = a.step->pos + b + 1;
-    const int per_split = (ctx_b + kAttnSplits - 1) / kAttnSplits;
+    const int per_split = (ctx_b + a.splits - 1) / a.splits;
     const int c0 = split * per_split;
     const int c1 = min(ctx_b, c0 + per_split);
-    const int64_t slot = (static_cast<int64_t>(b) * a.n_head + qh) * kAttnSplits + split;
+    const int64_t slot = (static_cast<int64_t>(b) * a.n_head + qh) * a.splits + split;
     if (c0 >= c1) {
         if (lane == 0) {
             a.part_ml[slot * 2] = -INFINITY;
@@ -300,12 +300,12 @@ static __global__ void k_gqa_combine_128(AttnDecodeArgs a) {
     const int b = blockIdx.y;
     const int i = threadIdx.x;
     if (i >= 128) return;
-    const int64_t base = (static_cast<int64_t>(b) * a.n_head + qh) * kAttnSplits;
+    const int64_t base = (static_cast<int64_t>(b) * a.n_head + qh) * a.splits;
     float gm = -INFINITY;
-    for (int s = 0; s < kAttnSplits; ++s) gm = fmaxf(gm, a.part_ml[(base + s) * 2]);
+    for (int s = 0; s < a.splits; ++s) gm = fmaxf(gm, a.part_ml[(base + s) * 2]);
     float gl = 0.0f;
     float go = 0.0f;
-    for (int s = 0; s < kAttnSplits; ++s) {
+    for (int s = 0; s < a.splits; ++s) {
         const float ms = a.part_ml[(base + s) * 2];
         const float ls = a.part_ml[(base + s) * 2 + 1];
         if (ls <= 0.0f) continue;
