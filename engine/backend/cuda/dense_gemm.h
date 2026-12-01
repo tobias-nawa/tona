@@ -28,11 +28,12 @@ struct DenseMat {
 // taller ones decode to F16 first
 constexpr int kDenseFusedMaxTokens = 64;
 
-// TONA_CUDA_DENSE_ACC16=1: the tall matrices accumulate each 64-wide chunk in F16 (twice the tensor-core rate on
-// GeForce) and add the chunk to an F32 sum; rule 3 decides whether it stays
-// (research/measurements/2026-12-01-cublaslt-replacement.md)
+// The tall matrices accumulate each 64-wide chunk in F16 (twice the tensor-core rate on GeForce) and add the chunk
+// to an F32 sum in a fixed order. On by default: paired NLL against the library and against F32 accumulation is
+// inside 0.005 nat at 95 % (research/measurements/2026-12-01-cublaslt-replacement.md). TONA_CUDA_DENSE_ACC16=0
+// switches to F32 accumulation.
 inline bool dense_acc16() {
-    static const bool on = env::integer("TONA_CUDA_DENSE_ACC16", 0) != 0;
+    static const bool on = env::integer("TONA_CUDA_DENSE_ACC16", 1) != 0;
     return on;
 }
 

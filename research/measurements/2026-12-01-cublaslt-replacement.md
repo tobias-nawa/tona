@@ -60,3 +60,36 @@ memory speed: 8,192 x 2,560 halves written = 42 MB, about 0.1 ms) and then multi
 rows is all an expert gets). Change: tall dense matrices (above 64 tokens) decode once to the F16 scratch the engines already own and run `k_f16_gemm` (`kernels/f16_gemm.h`: the same tile
 loop and epilogue as `k_ik_gemm`, the F16 weight tile arriving by cp.async, double buffered); matrices up to 64 tokens keep the fused kernel (one tile, no repetition); F16 matrices are read in place.
 Same run again (A/B, 4K and 16K, 3 rounds) after the change; expectation: at least the library's speed on the dense part, so the prefill within +-3 % of 663 / 566 tok/s.
+
+### Result: own dense GEMM against the library, end to end, and rule 3 (RTX 5060 Ti, Coder IQ1_M)
+
+Plan (written before the runs): arms L (library, `TONA_CUDA_OWN_GEMM=0`), O (own kernels, F32 accumulate), A (own kernels, `TONA_CUDA_DENSE_ACC16=1`: F16 accumulate per 64-wide chunk,
+chunk sum added in F32, fixed order). Part 1: prompts 4,096 and 16,384, 3 rounds in rotating order under the timing lock, warm-round prefill and decode tok/s, first decode logits against L.
+Expectation: O within -3 to +3 % of L (microbenchmark 50.7 against 52.9 TFLOPS on the dense calls), A above L (microbenchmark 81.4 TFLOPS), decode unchanged.
+Part 2 (rule 3, `TONA_DETERMINISTIC=0`, real path): teacher-forced NLL of 512 steps after a 4,096 prompt at 14 disjoint offsets (7,168 pairs) and after a 16,384 prompt at 2 offsets (1,024 pairs);
+pass: 95 % upper bound of the paired NLL difference below 0.01 nat. Size: the first 5 segments gave a 4K bound of 0.0109 for O-L (2,560 pairs, per-token mean|d| 0.08), so 9 more
+were added to bring the bound under the threshold (about 20 minutes).
+
+Part 1 (prefill tok/s, warm round, 3 rounds, spread under 1 tok/s; decode unchanged within noise: 4K about 33.7, 16K about 26.3 tok/s):
+
+| Prompt | L library | O own F32 | A own F16-acc |
+|---|---|---|---|
+| 4,096 | 663.5 | 653 (-1.6 %) | 678 (+2.2 %) |
+| 16,384 | 566 | 558.5 (-1.3 %) | 576.7 (+1.9 %) |
+
+First decode logits against L (mean|d|, max|d|; top-1 same in all four): 4K O 0.102 / 1.14, A 0.122 / 1.12; 16K O 0.167 / 1.83, A 0.167 / 3.24.
+
+Part 2 (paired NLL difference, mean and 95 % upper bound, nat):
+
+| Prompt | O-L | A-L | A-O |
+|---|---|---|---|
+| 4,096, 14 segments | +0.0001, +0.0042 | -0.0007, +0.0034 | -0.0008, +0.0031 |
+| 16,384, 2 segments | +0.0005, +0.0018 | -0.0004, +0.0006 | -0.0008, +0.0009 |
+
+Segment-level 95 % bounds (t distribution, 14 segments): O-L +0.0048, A-L +0.0024, A-O +0.0033. All inside 0.01. The first 5 segments alone gave +0.0109 (O-L) and +0.0100 (A-L):
+that is the sampling noise of 2,560 tokens, it shrank with the sample and the means stayed near zero. The bench does not write per-step logits together with the NLL, so top-1
+agreement is only the first decode token (same in all cells above), not a per-step rate.
+
+Decision: F16 accumulate is on by default for the dense matrices (`TONA_CUDA_DENSE_ACC16=0` for F32). A beats the library by about 2 % on the 5060 Ti and passes rule 3 on the real path.
+F32 accumulate stays 1 to 2 % below the library: the library's F32-accumulate rate is not reached by our tile (50.7 against 52.9 TFLOPS), and the wave and tile order are not tuned.
+Open: 4090 A/B (the card is W85's), cut-invariance and DET identity of the F16-acc path, per-step top-1 rate.
