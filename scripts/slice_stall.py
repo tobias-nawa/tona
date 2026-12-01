@@ -82,6 +82,7 @@ def one_round(port: int, chars: int, salt: str) -> dict:
     a.join()
     t_first = rec["b"][0] if rec.get("b") else rec["b_end"]
     inside = [t for t in rec["a"] if t_b <= t <= t_first]
+    starts = [t_b, *inside]
     gaps = [
         y - x for x, y in zip([t_b, *inside], [*inside, t_first], strict=True)
     ]  # the first and last gap include the edges
@@ -91,6 +92,9 @@ def one_round(port: int, chars: int, salt: str) -> dict:
         "b_text_sha": hashlib.sha256("".join(rec.get("b_text", [])).encode()).hexdigest()[:16],
         "a_tokens_in_window": len(inside),
         "a_gap_max_s": round(max(gaps), 3),
+        "a_gaps_top": [
+            [round(x - t_b, 2), round(g, 2)] for x, g in sorted(zip(starts, gaps, strict=True), key=lambda p: -p[1])[:4]
+        ],
         "a_gap_p95_s": round(percentile(gaps, 0.95), 3),
         "a_gap_mean_s": round(statistics.fmean(gaps), 3),
         "c_ttft_s": round(rec["c"][0] - rec["c_sent"], 3) if rec.get("c") else None,

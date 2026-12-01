@@ -44,6 +44,7 @@ size_t Generator::slice_floor() const {
 // (SlicePlan): whole kernel chunks, so the chunks are those of one call and the tokens do not change
 size_t Generator::prefill_slices(const int32_t* ids, size_t m) {
     const bool sliced = yield_ || abort_;
+    static const bool dbg = tona::env::flag("TONA_PF_DEBUG");
     SlicePlan plan(slice_budget_ms_, (size_t)std::max(1, backend_.prefill_chunk()), (size_t)std::max(0, pf_slice_));
     const auto now_ms = [&] {
         return slice_clock_ ? slice_clock_()
@@ -54,7 +55,11 @@ size_t Generator::prefill_slices(const int32_t* ids, size_t m) {
         const size_t k = sliced ? plan.next(m - i) : m;
         const double t0 = now_ms();
         backend_.prefill(ids + i, (int)k);
-        plan.done(k, now_ms() - t0);
+        const double took = now_ms() - t0;
+        plan.done(k, took);
+        if (dbg)
+            std::fprintf(stderr, "prefill slice: %zu tokens %.0f ms = %.2f tok/ms, next %zu\n", k, took,
+                         plan.rate_tok_per_ms(), plan.next(m - i - k));
         i += k;
         if (i < m && yield_) {
             const int s = backend_.slot();

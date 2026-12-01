@@ -38,7 +38,7 @@ for arm in ${ORDER:-fixed time}; do
     extra=()
     [[ $arm == fixed ]] && extra=(TONA_PREFILL_SLICE=4096)
     systemd-run --user --scope -q -p MemoryMax="$limit" -p MemorySwapMax=0 \
-        env TONA_DETERMINISTIC="${DET:-0}" TONA_SEQS=3 ROCR_VISIBLE_DEVICES=0 "${extra[@]}" \
+        env TONA_DETERMINISTIC="${DET:-0}" ${DIAG:+TONA_PF_DEBUG=1} TONA_SEQS=3 ROCR_VISIBLE_DEVICES=0 "${extra[@]}" \
         "$build/tona-server" "$model" --port "$port" --ctx 81920 >>"$log/server-$i-$arm.log" 2>&1 &
     pid=$!
     for _ in $(seq 1 900); do
