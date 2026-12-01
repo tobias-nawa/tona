@@ -155,10 +155,14 @@ int check_controller(int n_tok) {
         ++fails;
     }
     if (n_tok > 8) {  // the wide path (float GEMMs) against the reference
+        // 1e-4: the GEMM splits the F32 weights into two BF16 parts (16 mantissa bits, relative error 2^-17 each),
+        // which puts up to 2e-5 abs error on a gate of up to 8 (measured over 200 tokens: 1.7e-5 to 2.0e-5). The 64
+        // gates reach an output through gain weights of up to 0.3 and a message of up to 2 (tanh' <= 1): at most
+        // sqrt(64) * 0.3 * 2 * 2e-5 = 1e-4 in the rms sense; measured 4.3e-5 (37 tokens), 5.3e-5 (200 tokens)
         const double wide = worst_abs(ctl_gpu(w, cur, msg, n_tok, n_tok), ref);
-        fails += wide > 5e-5;
+        fails += wide > 1e-4;
         std::printf("controller, %d tokens, wide path: worst abs error %.2e, %s\n", n_tok, wide,
-                    wide > 5e-5 ? "FAILED" : "ok");
+                    wide > 1e-4 ? "FAILED" : "ok");
     }
     std::printf("controller, %d tokens: worst abs error %.2e, %s\n", n_tok, worst_abs(g1, ref),
                 fails ? "FAILED" : "ok");
