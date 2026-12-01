@@ -713,9 +713,30 @@ table of the generator (arm 0, `t_xpass_`) is 24.2, 33.0, 37.1, 41.7, 48.9, 54.0
 depth. Two causes are possible and the logs cannot separate them: (1) the planner chooses other widths with the derived
 costs; (2) the texts differ (2 texts in arm 0, 4 in arm I at this cell: production numerics make a slot's text depend on
 the planner widths), and a text with more acceptance has more tokens per pass and a longer pass.
-- Check: Ornith 16K x 2 with `TONA_DETERMINISTIC=1` (the text is fixed in both arms, so any difference is the planner
-  alone), arms 0 and I, 4 starts each, both orders, 3 reuse rounds per start; 8 starts, about 35 min, after the Bolt A/B.
-- Expectation: if (2), time per pass and tokens per pass are equal in the arms within 1 % and the speed difference is
-  inside the spread (+-1 %); if (1), tokens per pass differ by more than 1 % and the pass time moves with them. Tolerance
-  of the speed: +-1.5 %.
-- Tooling: `TONA_DETERMINISTIC=1`, `TONA_METAL_COSTS` 0 and 1, quiet gate, build `99e47bb3`.
+- The check planned here (`TONA_DETERMINISTIC=1`, both arms) cannot separate the causes: the idle fit is frozen under that
+  switch, so arm I would run the fixed table too. It is dropped; the logs of the quiet repeat answer the question instead
+  (result below).
+
+### Result: the -2 % at 16K x 2 is the text, not the planner (2026-12-01, from the logs of `ab-night`)
+
+Per round the text hash of the two slots is in `runs.jsonl`, the tokens per second and tokens per pass of each request in the
+server log. Slot 1 has the same text in all 8 starts of both arms; slot 0 has two texts in arm 0 (`f4ff32` in 7 rounds,
+`fbddf1` in 5) and four in arm I (`f4ff32` 4, `b562c6` 5, `8a16dc` 2, `d7cbd5` 1). Per request, tok/s (tokens per pass),
+mean over the rounds of a group:
+
+| Slot 0 text | Arm | Rounds | Slot 0 | Slot 1 | Sum of both |
+|---|---|---|---|---|---|
+| `f4ff32` | 0 | 7 | 21.11 (2.05) | 19.83 (1.91) | 40.94 |
+| `f4ff32` | I | 4 | 21.58 (2.15) | 19.40 (1.88) | 40.98 |
+| `fbddf1` | 0 | 5 | 22.32 (2.23) | 18.94 (1.78) | 41.26 |
+| `b562c6` | I | 5 | 20.96 (2.15) | 19.74 (1.95) | 40.70 |
+
+At equal text (`f4ff32`) the two arms give the same speed: 40.94 against 40.98 tok/s (+0.1 %), tokens per pass 2.05 and
+2.15 for slot 0, 1.91 and 1.88 for slot 1. The texts of slot 0 move the sum by 40.70 to 41.26 (+-0.7 %), and arm I drew the
+slower text more often (`b562c6` 5 of 12 rounds), arm 0 the faster one (`fbddf1`). The earlier "-2.2 % at equal text" used
+the combined decode of the round (tokens divided by the wall time of the round), which adds the wait of the slower slot and
+is noisier for 7 against 4 rounds; the sum of the per-request rates, which does not, shows no loss. Conclusion: no
+planner effect is shown at 16K x 2; the -2.5 % of the first run and the -0.5 % mean of the repeat are within what the
+text lottery of slot 0 produces (+-0.7 % in the sum, more in the combined rate). Not proven: with 4 and 7 rounds a true
+loss below 1.5 % stays possible; a check without the text lottery would need a fixed text under the derived costs, which
+the idle fit does not offer (it is frozen under the deterministic switch). No fix is made: no clamp is indicated.
