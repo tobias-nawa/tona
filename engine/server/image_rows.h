@@ -9,10 +9,10 @@
 #include <unordered_map>
 #include <vector>
 
-#include "backend/image_rows.h"
+#include "core/image_rows.h"
+#include "media/image/image_encoder.h"
+#include "media/image/image_tokens.h"
 #include "server/api.h"
-#include "vision/image_encoder.h"
-#include "vision/image_tokens.h"
 
 namespace tona::server {
 

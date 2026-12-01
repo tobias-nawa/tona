@@ -17,7 +17,7 @@ body:
     id: plan
     attributes:
       label: Approach
-      description: Toolkit, what you reuse from the reference, expected ceiling (tok/s) and why.
+      description: Toolkit, what you reuse from the HIP backend, expected ceiling (tok/s) and why.
     validations:
       required: true
   - type: checkboxes

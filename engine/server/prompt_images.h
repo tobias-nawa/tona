@@ -4,10 +4,10 @@
 
 #include <vector>
 
-#include "model/tokenizer.h"
+#include "gguf/tokenizer.h"
+#include "media/image/image_tokens.h"
+#include "models/chat/chat.h"
 #include "server/api.h"
-#include "server/chat.h"
-#include "vision/image_tokens.h"
 
 namespace tona::server {
 

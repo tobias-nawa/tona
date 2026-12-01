@@ -7,7 +7,7 @@ SEARCH12 = (
 )
 SEARCH3 = "Search: tools/papers/scan.py topics v1; terms: hang on resume; window: 3 months; sources: GitHub issues."
 LINK = "- [Paper](https://arxiv.org/abs/2608.07911), status: read. Adopted: nothing. Not adopted: needs training.\n"
-ENGINE = ["engine/gpu/kernel.hip"]
+ENGINE = ["engine/backends/hip/kernels/kernel.hip"]
 HOT = ["engine/server/generator.cpp"]
 
 
@@ -84,7 +84,7 @@ def test_none_with_engine_code_fails():
 
 
 @pytest.mark.parametrize(
-    "path", ["engine/model/quant.cpp", "engine/server/api.cpp", "scripts/golden.sh", "toolchain/rocm.lock"]
+    "path", ["engine/gguf/quant.cpp", "engine/server/api.cpp", "scripts/golden.sh", "toolchain/rocm.lock"]
 )
 def test_none_refused_for_engine_class_paths(path):
     assert problems(pr("none", "n/a"), [path])
@@ -97,7 +97,7 @@ def test_none_refused_for_engine_class_paths(path):
         "README.md",
         "research/papers.md",
         "tools/gates/x.py",
-        "engine/tests/test_a.cpp",
+        "engine/backends/hip/tests/test_a.cpp",
         "installer/main.cpp",
         ".github/workflows/check.yml",
     ],
@@ -111,9 +111,9 @@ def test_any_type_without_engine_code_needs_no_section():
 
 
 def test_backend_needs_docs_backends():
-    assert any("docs/backends/" in p for p in problems(pr("backend", LINK + SEARCH12), ["engine/backend/vk/a.cpp"]))
+    assert any("docs/backends/" in p for p in problems(pr("backend", LINK + SEARCH12), ["engine/core/vk/a.cpp"]))
     ok = LINK + "See docs/backends/vulkan.md.\n" + SEARCH12
-    assert problems(pr("backend", ok), ["engine/backend/vk/a.cpp"]) == []
+    assert problems(pr("backend", ok), ["engine/core/vk/a.cpp"]) == []
 
 
 def test_missing_or_invalid_type_fails():
@@ -149,7 +149,7 @@ def test_main_body_file_and_git_diff(repo, monkeypatch, tmp_path):
     write(repo, "README.md", "a\n")
     commit_all(repo)
     git(repo, "checkout", "-q", "-b", "topic")
-    write(repo, "engine/gpu/k.hip", "x\n")
+    write(repo, "engine/backends/hip/kernels/k.hip", "x\n")
     commit_all(repo)
     body = tmp_path.parent / "body.txt"
     body.write_text(pr("technique", LINK + SEARCH12))

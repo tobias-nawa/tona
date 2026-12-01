@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fits the split-count model of the CUDA decode attention (engine/backend/cuda/split_pick.h, AttnModel) on one GPU's
+"""Fits the split-count model of the CUDA decode attention (engine/backends/cuda/split_pick.h, AttnModel) on one GPU's
 sweep and judges it on another's. Input: CSV files of `tona-attn-sweep` (one per GPU).
 
 Usage: tools/fit_attn_splits.py FIT.csv [CHECK.csv ...]   (seeded random search, the same numbers on every run)
