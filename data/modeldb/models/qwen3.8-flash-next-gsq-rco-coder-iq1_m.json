@@ -180,7 +180,7 @@
     "other": [
       "agentionai llama.cpp fork for the Gyro variants only"
     ],
-    "notes": "llama.cpp loads both shards when given the first; Tona has a dedicated megakernel backend with MTP, expert cache and kernel prefill"
+    "notes": "llama.cpp loads both shards when given the first; Tona has a dedicated megakernel backend with MTP, expert cache and kernel prefill; image input with the BF16 vision tower (--mmproj, pin coder-iq1_m-mmproj in toolchain/models.toml): 20 of 20 on the image set, text path unchanged (research/measurements/2026-11-30-coder-vision.md)"
   },
   "benchmarks": [
     {
