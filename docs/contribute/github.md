@@ -74,7 +74,7 @@ nightly and manual runs run everything.
 
 **Compiler cache:** the compile jobs of `tests.yml` build through ccache (one GitHub cache per job, up to 500 MB). Pull
 requests only restore the newest cache of `main`; a push to `main` saves it, so pull requests never evict it from the
-10 GB limit. The step "ccache statistics" in each job log shows the hit rate; `clang-tidy`, fuzzing and nvcc are not cached.
+10 GB limit. The step "ccache statistics" in each job log shows the hit rate; `clang-tidy`, fuzzing and the Windows jobs are not cached yet.
 
 | Setting | Value |
 |---|---|
