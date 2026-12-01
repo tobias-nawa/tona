@@ -34,6 +34,20 @@ into `work/diag` (no measurable cost; up to ~45 GB per fault; newest dump kept, 
 - tona-app UI without a browser: `app/internal/server/flows_test.go` serves the real UI files with the real handler and a fake engine (`just test`). It checks that every file the page names is served, every element the scripts look up is in the page, every route the scripts call exists, and runs the flows sign in/out, chat to delete with search, and the engine banner from down to an answer. A new view or route that a script uses is covered by the first three tests as it is; a new flow gets a test there.
 - Python: `tools/tests/test_*.py`; scripts with a hyphen are imported with `load_script` (conftest.py).
 
+## UI tests
+
+The wizard of `tona setup` is tested by keys, as a person uses it. Both run in CI on Linux, macOS and Windows (the
+installer job, `ctest --test-dir build/installer`).
+
+| Test | What it drives | Where |
+|---|---|---|
+| `tui_flows` | the `Wizard` in the process: a key list per flow, the screen as text after each key (model list, tasks, settings, help, confirm and Finish, cancel, failed download, not enough space, no GPU, Windows and Mac machines); no download, steps are stubbed | `installer/tests/test_tui_flows.cpp`, harness `tui_driver.h` |
+| `tui_pty` | the same wizard in a real pseudo-terminal: raw key bytes and escape sequences, the event loop, the exit code (Linux and macOS; standard library only) | `installer/tests/test_tui_pty.py`, program `tui_main.cpp` |
+
+Keys in `Session::keys("down space enter text:abc esc")` are those of `scripts/screenshot-tui.py`. A new page or state
+gets a flow in `test_tui_flows.cpp`: invented hardware (`amd_pc`, `mac_pc`, `nvidia_pc`), keys, `SEE(session, "text")`.
+A failed `SEE` prints the whole screen. The install root and HOME are in a temporary folder.
+
 ## Browser tests of tona-app
 
 `just test-ui` runs the real tona-app (server and embedded UI) in a headless Chromium against a fake engine, at 1280 and
