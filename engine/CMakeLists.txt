@@ -293,6 +293,7 @@ tona_unit_test(pyjson SOURCES tests/test_pyjson.cpp LIBS tona_chat_lib)
 tona_unit_test(checkpoint_file SOURCES tests/test_checkpoint_file.cpp server/checkpoint_file.cpp)
 tona_unit_test(run_split SOURCES tests/test_run_split.cpp)
 tona_unit_test(drafter_options SOURCES tests/test_drafter_options.cpp LIBS tona_model)
+tona_unit_test(calibrate_costs SOURCES tests/test_calibrate_costs.cpp backend/calibrate_costs.cpp)
 tona_unit_test(generator_serial SOURCES tests/test_generator_serial.cpp server/generator.cpp server/prefill.cpp
                server/prefill_warm.cpp server/prompt_cache.cpp server/checkpoint_file.cpp server/draft.cpp
                server/verify.cpp server/sampling.cpp server/suffix.cpp model/progress.cpp LIBS tona_cpu tona_chat_lib
@@ -376,7 +377,7 @@ else()
 endif()
 
 # Backend selection (backend/registry.h): every program that creates a backend links this and registers its backends
-add_library(tona_backend backend/registry.cpp)
+add_library(tona_backend backend/registry.cpp backend/calibrate_costs.cpp)
 target_include_directories(tona_backend PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(tona_backend PUBLIC tona_model)
 tona_unit_test(backend_registry SOURCES tests/test_backend_registry.cpp LIBS tona_backend)

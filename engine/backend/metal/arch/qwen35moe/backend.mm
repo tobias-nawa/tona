@@ -2,10 +2,13 @@
 // prefill in chunks, the MTP layer inside the model file (TONA_NO_MTP=1 leaves it out). Not yet: DFlash (throws, as the
 // interface allows, docs/backends/README.md#interface-contract).
 #include <algorithm>
+#include <chrono>
+#include <cstdio>
 #include <cstring>
 #include <stdexcept>
 #include <string>
 
+#include "backend/calibrate_costs.h"
 #include "backend/env.h"
 #include "backend/host_logits.h"
 #include "backend/metal/arch/qwen35moe/runner.h"
@@ -39,17 +42,8 @@ const backend::PassCosts& ornith_pass_costs() {
     static const backend::PassCosts c = [] {
         const double ms[backend::BMAX + 1] = {0, 26.1, 39.3, 48.8, 57.6, 68.3, 80.0, 90.0, 97.6};
         backend::PassCosts p;
-        // The same passes with the production numerics (half MMA from width 4 on, the table above was taken under
-        // TONA_DETERMINISTIC=1), tona-bench -b N, 3 rounds, and batched passes over K slots with --slots K: one slot's
-        // table plus 6.5 ms for each further slot (research/measurements/2026-12-01-mac-batched-pass-cost.md).
-        // TONA_METAL_COSTS: 0 the old table for both (default), 1 the new one for batched passes only, 2 for both:
-        // +1 to +2 % decode at 4K, -2 % at 16K, where a drafted token costs more than at 3.5K
-        // (2026-12-01-mac-batched-pass-cost.md)
-        const double prod[backend::BMAX + 1] = {0, 25.5, 38.1, 48.5, 51.3, 59.9, 69.5, 79.7, 81.1};
-        const int64_t costs = env::integer("TONA_METAL_COSTS", 0);
-        std::copy(costs >= 2 ? prod : ms, (costs >= 2 ? prod : ms) + backend::BMAX + 1, p.pass);
-        std::copy(costs >= 1 ? prod : ms, (costs >= 1 ? prod : ms) + backend::BMAX + 1, p.multi);
-        p.multi_slot = costs >= 1 ? 6.5 : 0;
+        std::copy(ms, ms + backend::BMAX + 1, p.pass);
+        std::copy(ms, ms + backend::BMAX + 1, p.multi);
         p.step = 1.56, p.fill = 2.7;
         const char* v = env::text("TONA_METAL_SERIAL_MULTI");
         // With batched multi-sequence passes on, slots share one BMAX pass (serial_multi = false); when off, resident
@@ -76,6 +70,10 @@ public:
         // The MTP layer's K and V are one more attention layer per slot
         const uint64_t kv_row = run_.layout().kv_row() + (run_.has_mtp() ? 2 * run_.layout().kv : 0);
         info_.kv_bytes = run_.seqs() * (3 * run_.layout().recurrent + max_ctx_ * kv_row);
+        // TONA_METAL_COSTS=1: the pass costs of the draft planning from timed passes of this start
+        // (backend/calibrate_costs.h) instead of the table of the M1 Max at 3.5K; 0 (default) the table
+        // (research/measurements/2026-12-01-mac-batched-pass-cost.md)
+        if (env::integer("TONA_METAL_COSTS", 0) != 0) derive_costs();
     }
 
     backend::Info info() const override { return info_; }
@@ -134,7 +132,7 @@ public:
     const float* draft_logits() const override { return nullptr; }
     const float* draft_gate() const override { return nullptr; }
     bool has_mtp() const override { return run_.has_mtp(); }
-    const backend::PassCosts* pass_costs() const override { return &ornith_pass_costs(); }
+    const backend::PassCosts* pass_costs() const override { return derived_ ? &costs_ : &ornith_pass_costs(); }
     backend::MtpPick mtp_fill(int32_t next) override { return counted(run_.mtp_fill(next)); }
     backend::MtpPick mtp_step(int32_t tok) override { return counted(run_.mtp_step(tok)); }
     // One slot after the other (the reference runs them in one pass)
@@ -150,6 +148,23 @@ public:
     int32_t mtp_token(size_t r) const override { return run_.has_mtp() ? run_.mtp_vocab().token(r) : -1; }
 
 private:
+    // The width, slot and depth terms from timed passes; the MTP step and fill and the mode of the batched pass stay as
+    // in the table. The time it took goes to stderr: it is part of the start
+    void derive_costs() {
+        const auto t0 = std::chrono::steady_clock::now();
+        costs_ = ornith_pass_costs();
+        const backend::PassCosts c = backend::calibrate_pass_costs(*this, vocab_);
+        std::copy(c.pass, c.pass + backend::BMAX + 1, costs_.pass);
+        std::copy(c.multi, c.multi + backend::BMAX + 1, costs_.multi);
+        costs_.multi_slot = c.multi_slot, costs_.depth_ms = c.depth_ms;
+        derived_ = true;
+        std::fprintf(stderr,
+                     "pass costs derived in %.1f s: width 1 %.1f, 2 %.1f, 4 %.1f, 8 %.1f ms, per further slot %.1f ms, "
+                     "per token and 1000 positions %.3f ms\n",
+                     std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), c.pass[1], c.pass[2],
+                     c.pass[4], c.pass[8], c.multi_slot, c.depth_ms);
+    }
+
     backend::MtpPick counted(backend::MtpPick p) {
         stats_.mtp_passes = run_.mtp_passes(), stats_.mtp_stale = run_.mtp_stale();
         stats_.mtp_dyn = run_.mtp_vocab().loaded();
@@ -163,6 +178,8 @@ private:
     uint32_t vocab_;
     backend::Info info_;
     backend::Stats stats_;
+    backend::PassCosts costs_;
+    bool derived_ = false;
 };
 
 }  // namespace

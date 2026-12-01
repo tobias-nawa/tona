@@ -120,6 +120,9 @@ struct PassCosts {
     // Time added to a batched pass (forward_multi) by each slot beyond the first: the recurrent state and the attention
     // run per slot while the weights are read once. 0: the table `multi` already holds it
     double multi_slot = 0;
+    // Time each token adds to a pass per 1000 positions of its conversation (the attention reads the cache of its own
+    // slot). 0: the tables already hold it
+    double depth_ms = 0;
     double dflash_pass[BMAX + 1] = {};
     double dflash_drf = 0;
     // True when forward_multi runs each slot in its own pass (up to BMAX tokens per slot) instead of one shared pass

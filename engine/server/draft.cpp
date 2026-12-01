@@ -59,15 +59,17 @@ void Generator::chain_begin(Stream& s, bool multi, int n_o, double e_o) {
     s.raw_q.clear();
     s.ch_best = 0, s.ch_i = 0, s.ch_e = 1, s.ch_run = 1;
     s.ch_multi = multi, s.ch_no = n_o, s.ch_eo = e_o, s.ch_w = multi ? s.weight : 1;
-    const double c0 = multi ? t_xpass_[std::min(n_o + 1, backend::BMAX)] : t_mpass_[1] + t_fill_;
+    const double c0 = (multi ? t_xpass_[std::min(n_o + 1, backend::BMAX)] + s.ch_xtra : t_mpass_[1] + t_fill_) +
+                      depth_cost(1, s.dpos);
     s.ch_best_rate = (e_o + s.ch_w) / c0;
 }
 
 bool Generator::chain_push(Stream& s) {
     static const bool fixed = tona::env::flag("TONA_MTP_FIXED");
     const auto cost = [&](int k) {
-        return s.ch_multi ? t_xpass_[std::clamp(s.ch_no + k + 1, 0, backend::BMAX)] + k * t_step_
-                          : t_mpass_[k + 1] + t_fill_ + k * t_step_;
+        return (s.ch_multi ? t_xpass_[std::clamp(s.ch_no + k + 1, 0, backend::BMAX)] + s.ch_xtra + k * t_step_
+                           : t_mpass_[k + 1] + t_fill_ + k * t_step_) +
+               depth_cost(k + 1, s.dpos);
     };
     const int i = s.ch_i;
     if (i >= s.ch_nmax) return false;
@@ -218,20 +220,25 @@ void Generator::allocate(const std::vector<Stream*>& go) {
             len[i] = (int)std::min(s.pc.size(), s.blk.size() - 1);
         }
     }
-    // Pass time of n tokens over all conversations: the table of one slot plus what each further slot adds
-    const double extra = t_xslot_ * (double)(go.size() - 1);
-    double rate = E / (t_xpass_[std::min(N, backend::BMAX)] + extra);
+    // Pass time of n tokens over all conversations: the table of one slot, what each further slot adds, and the depth
+    // of the tokens at their positions
+    double depth = 0;
+    for (size_t i = 0; i < go.size(); i++) depth += depth_cost(len[i] < 0 ? (int)go[i]->blk.size() : 1, go[i]->dpos);
+    const double slot = t_xslot_ * (double)(go.size() - 1);
+    double rate = E / (t_xpass_[std::min(N, backend::BMAX)] + slot + depth);
     while (N < backend::BMAX) {
         int best = -1;
         double best_rate = rate;
         for (size_t i = 0; i < go.size(); i++) {
             if (len[i] < 0 || k[i] >= len[i]) continue;
-            const double r = (E + go[i]->weight * run[i] * go[i]->pc[k[i]]) / (t_xpass_[N + 1] + extra);
+            const double r = (E + go[i]->weight * run[i] * go[i]->pc[k[i]]) /
+                             (t_xpass_[N + 1] + slot + depth + depth_cost(1, go[i]->dpos));
             if (r > best_rate) best_rate = r, best = (int)i;
         }
         if (best < 0) break;
         run[best] *= go[best]->pc[k[best]];
         E += go[best]->weight * run[best], N++, k[best]++, rate = best_rate;
+        depth += depth_cost(1, go[best]->dpos);
     }
     for (size_t i = 0; i < go.size(); i++)
         if (len[i] >= 0) {
