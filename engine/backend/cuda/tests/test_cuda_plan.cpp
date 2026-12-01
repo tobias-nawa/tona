@@ -104,7 +104,7 @@ void test_share_model() {
     // of 8 tokens that share 1.5 tokens per expert are priced like a pass of 1.5 tokens, so the CPU keeps more
     EXPECT(tokens_per_miss(12, 8) == 1.5 && tokens_per_miss(0, 0) == 1.0 && tokens_per_miss(3, 8) == 1.0);
     ShareModel wide = fast_cpu;
-    wide.cpu0 = 0.2, wide.cpu_per = 0.01, wide.cpu_tok = 0.04, wide.pcie_per = 0.05;
+    wide.cpu0 = 0.2, wide.cpu_per = 0.01, wide.cpu_tok = 0.04, wide.pcie_per = 0.1;
     EXPECT(wide.keep_for(8, tokens_per_miss(12, 8)) > wide.keep_for(8, 8));
 }
 
