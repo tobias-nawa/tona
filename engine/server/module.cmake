@@ -43,6 +43,7 @@ tona_unit_test(preempt
 target_link_options(test_preempt PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
 tona_unit_test(api_anthropic SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_api_anthropic.cpp LIBS tona_chat_lib)
 tona_unit_test(api_openai SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_api_openai.cpp LIBS tona_chat_lib)
+tona_unit_test(prefill_slice SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_prefill_slice.cpp)
 tona_unit_test(api_common SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_api_common.cpp LIBS tona_chat_lib)
 tona_unit_test(api_images SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_api_images.cpp LIBS tona_chat_lib)
 tona_unit_test(image_prompt SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_image_prompt.cpp

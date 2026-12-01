@@ -73,6 +73,8 @@ void Generator::read_env() {
     t_drf_ = tona::env::number("TONA_DFLASH_DRF_MS", t_drf_);
     pf_min_ = (int)tona::env::integer("TONA_PREFILL_MIN", pf_min_);
     pf_slice_ = (int)tona::env::integer("TONA_PREFILL_SLICE", pf_slice_);
+    // One window for both sides: the others decode this long between slices, and a slice takes about as long
+    slice_budget_ms_ = tona::env::number("TONA_PREFILL_YIELD_MS", slice_budget_ms_);
     slots_ = (int)std::max<int64_t>(1, tona::env::integer("TONA_PROMPT_SLOTS", slots_));
     if (const char* e = tona::env::text("TONA_PROMPT_CACHE")) disk_dir_ = e;
     disk_gb_ = tona::env::number("TONA_PROMPT_CACHE_GB", disk_gb_);

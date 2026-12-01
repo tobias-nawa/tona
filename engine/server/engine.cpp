@@ -308,10 +308,11 @@ void Engine::close(Job& j) {
     j.cv.notify_all();
 }
 
-// A long prompt next to running conversations: in slices, in between up to TONA_PREFILL_YIELD_MS (default 1000) of
-// decode for the others. A request that outranks all running ones (the auto-mode reviewer) computes in one go.
+// A long prompt next to running conversations: in slices, in between up to TONA_PREFILL_YIELD_MS (default 1000,
+// kPrefillYieldMs) of decode for the others; a slice takes about as long (server/prefill_slice.h). A request that
+// outranks all running ones (the auto-mode reviewer) computes in one go.
 void Engine::install_yield(const Job& j, int best_prio) {
-    static const double yield_ms = tona::env::number("TONA_PREFILL_YIELD_MS", 1000);
+    static const double yield_ms = tona::env::number("TONA_PREFILL_YIELD_MS", kPrefillYieldMs);
     if (act_.empty() || j.prio() < best_prio || yield_ms <= 0) return;
     gen_.set_yield([this] {
         const auto t0 = std::chrono::steady_clock::now();

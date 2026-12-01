@@ -34,14 +34,27 @@ bool strict_prefix_of(const std::vector<int32_t>& p, const std::vector<int32_t>&
 
 }  // namespace
 
+// Tokens of one slice at least: below it an interrupted warm-up is not worth a checkpoint
+size_t Generator::slice_floor() const {
+    return pf_slice_ > 0 ? (size_t)pf_slice_ : (size_t)std::max(1, backend_.prefill_chunk());
+}
+
 // The first m tokens through the prefill kernels, in slices when other work waits (yield_) or a warm-up may give way
-// (abort_); returns how many it computed (fewer only when abort_ stopped it)
+// (abort_); returns how many it computed (fewer only when abort_ stopped it). Slices take about slice_budget_ms_ each
+// (SlicePlan): whole kernel chunks, so the chunks are those of one call and the tokens do not change
 size_t Generator::prefill_slices(const int32_t* ids, size_t m) {
-    const size_t slice = (yield_ || abort_) && pf_slice_ > 0 ? (size_t)pf_slice_ : m;
+    const bool sliced = yield_ || abort_;
+    SlicePlan plan(slice_budget_ms_, (size_t)std::max(1, backend_.prefill_chunk()), (size_t)std::max(0, pf_slice_));
+    const auto now_ms = [&] {
+        return slice_clock_ ? slice_clock_()
+                            : std::chrono::duration<double, std::milli>(Clock::now().time_since_epoch()).count();
+    };
     size_t i = 0;
     while (i < m) {
-        const size_t k = std::min(slice, m - i);
+        const size_t k = sliced ? plan.next(m - i) : m;
+        const double t0 = now_ms();
         backend_.prefill(ids + i, (int)k);
+        plan.done(k, now_ms() - t0);
         i += k;
         if (i < m && yield_) {
             const int s = backend_.slot();
