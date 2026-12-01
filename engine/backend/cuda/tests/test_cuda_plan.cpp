@@ -100,6 +100,12 @@ void test_share_model() {
     // a CPU call cheaper than one copy: all misses on the CPU, for every engine
     EXPECT(tok.cheap_cpu_call() && choose_keep(kKeepAuto, tok, 4, 6) == -1);
     EXPECT(!slow_cpu.cheap_cpu_call() && choose_keep(kKeepAuto, slow_cpu, 4, 6) == slow_cpu.keep_for(4, 6));
+    // The per-token price applies to the tokens that route to a missed expert, not to the width of the pass: 8 misses
+    // of 8 tokens that share 1.5 tokens per expert are priced like a pass of 1.5 tokens, so the CPU keeps more
+    EXPECT(tokens_per_miss(12, 8) == 1.5 && tokens_per_miss(0, 0) == 1.0 && tokens_per_miss(3, 8) == 1.0);
+    ShareModel wide = fast_cpu;
+    wide.cpu0 = 0.2, wide.cpu_per = 0.01, wide.cpu_tok = 0.04, wide.pcie_per = 0.05;
+    EXPECT(wide.keep_for(8, tokens_per_miss(12, 8)) > wide.keep_for(8, 8));
 }
 
 void test_calibration_timing() {

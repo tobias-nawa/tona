@@ -2,6 +2,7 @@
 // the host unit test covers it.
 #pragma once
 #include <algorithm>
+#include <cstdint>
 #include <vector>
 
 #include "cpu/team_pool.h"
@@ -39,10 +40,10 @@ struct ShareModel {
         return m;
     }
     // The calibrated time of one CPU call with n experts in a pass of nb tokens
-    double cpu_call(int n, int nb) const { return cpu0 + (cpu_per + cpu_tok * (nb - 1)) * n; }
+    double cpu_call(int n, double nb) const { return cpu0 + (cpu_per + cpu_tok * (nb - 1)) * n; }
 
     // The CPU price of one expert in a pass of nb tokens (0 when not calibrated)
-    double cpu_one(int nb) const { return valid ? cpu0 + cpu_per + cpu_tok * (nb - 1) : 0.0; }
+    double cpu_one(double nb) const { return valid ? cpu0 + cpu_per + cpu_tok * (nb - 1) : 0.0; }
 
     // layer_us: the time between two CPU calls as the engine measures it (0: not known yet)
     ShareModel at(bool spinning, double layer_us = 0.0) const {
@@ -59,7 +60,7 @@ struct ShareModel {
         return m;
     }
 
-    double cost(int n, int keep, int nb = 1) const {
+    double cost(int n, int keep, double nb = 1) const {
         const double cpu = keep > 0 ? cpu0 + (cpu_per + cpu_tok * (nb - 1)) * keep : 0.0;
         const double gpu = pcie_per * (n - keep);
         return std::max(cpu, gpu) + kOverlapLoss * std::min(cpu, gpu);
@@ -72,7 +73,7 @@ struct ShareModel {
     bool cheap_cpu_call() const { return valid && cpu0 < pcie_per; }
 
     // Misses left to the CPU out of n: the cheapest split, the smallest keep on a tie
-    int keep_for(int n, int nb = 1) const {
+    int keep_for(int n, double nb = 1) const {
         int best = 0;
         double best_cost = cost(n, 0, nb);
         for (int k = 1; k <= n; ++k) {
@@ -118,8 +119,15 @@ double robust_min(Sample&& sample, int k = 9) {
     return best;
 }
 
+// How many tokens of a pass route to one missed expert on average: the call computes every (token, expert) pair of the
+// misses, not every token for every expert, so the per-token price of the model applies to this count (pairs of
+// the misses over the distinct missed experts), not to the width of the pass
+inline double tokens_per_miss(int64_t pairs, int n_miss) {
+    return n_miss > 0 ? std::max(1.0, static_cast<double>(pairs) / n_miss) : 1.0;
+}
+
 // Misses to leave to the CPU out of n (< 0: promote none)
-inline int choose_keep(int setting, const ShareModel& m, int n, int nb = 1) {
+inline int choose_keep(int setting, const ShareModel& m, int n, double nb = 1) {
     if (setting >= 0 || setting == -1) return setting;
     if (m.cheap_cpu_call()) return -1;
     return m.valid ? m.keep_for(n, nb) : 0;
