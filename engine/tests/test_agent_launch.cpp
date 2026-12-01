@@ -14,8 +14,8 @@
 #include <thread>
 
 #include "client/agent_launch.h"
+#include "io/httplib_include.h"
 #include "tests/client_testkit.h"
-#include "third_party/httplib.h"
 
 using namespace tona::client;
 using namespace tona::test;

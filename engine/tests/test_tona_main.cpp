@@ -17,8 +17,8 @@
 
 #include "core/catalog.h"
 #include "core/release_steps.h"
+#include "io/httplib_include.h"
 #include "tests/client_testkit.h"
-#include "third_party/httplib.h"
 #include "update/fsutil.h"
 #include "update/manifest.h"
 

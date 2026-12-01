@@ -89,6 +89,8 @@ std::string plan_text(const PlanDoc& p) {
     std::string t = hardware_text(p.hw, p.module);
     if (const offer::HwClass* c = offer::find_hw_class(p.match.cls))
         t += "Class:   " + class_text(*c, p.match.exact, p.hw) + "\n";
+    else if (p.match.no_gpu)
+        t += "Class:   none (no GPU with a known memory size was found; a class needs one)\n";
     if (!p.module) {  // nothing to offer, no download to size: the error is the plan
         t += "ERROR: no backend runs on this hardware (AMD RX 9060 XT, Apple silicon, NVIDIA with compute capability "
              "8.0 or newer on Windows)\n";
@@ -128,8 +130,9 @@ std::string plan_json(const PlanDoc& p) {
     const Settings& s = p.settings;
     json j;
     j["schema"] = 1;
-    j["hardware"] = {{"class", p.match.cls},
+    j["hardware"] = {{"class", p.match.no_gpu ? "none" : p.match.cls},
                      {"class_exact", p.match.exact},
+                     {"no_gpu", p.match.no_gpu},
                      {"ram_bytes", p.hw.ram_total},
                      {"disk_free_bytes", p.hw.disk_free},
                      {"backend", p.module ? json(p.module->name()) : json()}};

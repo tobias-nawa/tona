@@ -103,6 +103,38 @@ jobs:
           chown -R ci "$GITHUB_WORKSPACE"
           runuser -u ci -- env HOME=/home/ci ctest --test-dir build/sanitize -L unit --output-on-failure --no-tests=error
 
+  engine-openssl4:
+    # The updater and the HTTPS client use only the EVP, PEM, BIO and X509 interfaces of OpenSSL; distributions and
+    # Homebrew move to the 4.x series, so the host engine is built and tested against it too (OpenSSL 4.1.0 from the
+    # pinned release tarball, scripts/ci-openssl4.sh; no openssl-devel in this job, so the system library cannot be
+    # picked up by mistake).
+    needs: changes
+    if: needs.changes.outputs.cpp == 'true' || needs.changes.outputs.ci == 'true'
+    name: engine-openssl4
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    container: registry.fedoraproject.org/fedora:44@sha256:a329903517f5dbd709721cba0cb1b6d0cc05f01b9e5feb59c2b6bbe9eb083ade
+    steps:
+      - name: Packages
+        run: dnf install -y --setopt=install_weak_deps=False gcc-c++ make cmake ninja-build git perl-core perl-FindBin perl-IPC-Cmd perl-File-Compare perl-File-Copy perl-Time-Piece curl shadow-utils util-linux procps-ng
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: OpenSSL 4 from the pinned tarball
+        run: scripts/ci-openssl4.sh /opt/openssl4 "$RUNNER_TEMP/openssl4-build"
+      - name: Configure
+        run: |
+          cmake -S engine -B build/openssl4 -G Ninja -DTONA_MARCH=x86-64-v3 -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent -DOPENSSL_ROOT_DIR=/opt/openssl4 -DOPENSSL_USE_STATIC_LIBS=OFF 2>&1 | tee configure.log
+          grep -q 'Found OpenSSL: .*(found version "4\.' configure.log || { echo "the build did not pick up OpenSSL 4"; exit 1; }
+      - name: Build
+        run: cmake --build build/openssl4 -j4
+      - name: Unit tests
+        run: |
+          useradd --create-home ci
+          chown -R ci "$GITHUB_WORKSPACE"
+          runuser -u ci -- env HOME=/home/ci LD_LIBRARY_PATH=/opt/openssl4/lib ctest --test-dir build/openssl4 -L unit --output-on-failure --no-tests=error
+
   clang-tidy:
     needs: changes
     if: needs.changes.outputs.cpp == 'true' || needs.changes.outputs.ci == 'true'
@@ -215,7 +247,7 @@ jobs:
         run: sudo apt-get install -y --no-install-recommends g++-14 gcc-14 cmake ninja-build libssl-dev pkg-config python3-venv python3-pip jq curl
       - name: just (release binary, hash-checked)
         run: |
-          curl -fsSL -o "$RUNNER_TEMP/just.tgz" "https://github.com/casey/just/releases/download/${JUST_VERSION}/just-${JUST_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 -o "$RUNNER_TEMP/just.tgz" "https://github.com/casey/just/releases/download/${JUST_VERSION}/just-${JUST_VERSION}-x86_64-unknown-linux-musl.tar.gz"
           echo "${JUST_SHA256}  $RUNNER_TEMP/just.tgz" | sha256sum -c -
           sudo tar -xzf "$RUNNER_TEMP/just.tgz" -C /usr/local/bin just
       - name: Free disk space
@@ -599,7 +631,7 @@ jobs:
     # The one check the ruleset requires for this workflow: skipped jobs count as fine, failed or cancelled ones do not.
     name: tests-ok
     if: always()
-    needs: [changes, engine-cpu-tests, engine-sanitizers, clang-tidy, hardening, mini-tokens, ubuntu-no-gpu, coverage, engine-macos, engine-windows, engine-windows-cuda]
+    needs: [changes, engine-cpu-tests, engine-sanitizers, engine-openssl4, clang-tidy, hardening, mini-tokens, ubuntu-no-gpu, coverage, engine-macos, engine-windows, engine-windows-cuda]
     runs-on: ubuntu-24.04
     permissions: {}
     steps:
