@@ -3,12 +3,12 @@
 #include <filesystem>
 #include <format>
 
+#include "base/io/httplib_include.h"
 #include "client/control.h"
 #include "client/views/text.h"
 #include "core/catalog.h"
 #include "core/hw.h"
 #include "core/sys.h"
-#include "third_party/httplib.h"
 
 namespace fs = std::filesystem;
 

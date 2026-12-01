@@ -3,12 +3,12 @@
 #include <algorithm>
 #include <ostream>
 
+#include "base/io/httplib_include.h"
 #include "client/commands/commands_internal.h"
 #include "client/views/term.h"
 #include "client/views/text.h"
 #include "client/views/ui.h"
 #include "core/licence.h"
-#include "third_party/httplib.h"
 
 namespace tona::client {
 

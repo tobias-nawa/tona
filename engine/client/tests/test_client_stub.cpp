@@ -6,12 +6,12 @@
 #include <cmath>
 #include <thread>
 
+#include "base/io/httplib_include.h"
 #include "client/commands/commands.h"
 #include "client/feed.h"
 #include "client/tests/client_testkit.h"
 #include "client/views/screen.h"
 #include "client/views/term.h"
-#include "third_party/httplib.h"
 
 using namespace tona::client;
 using namespace tona::test;

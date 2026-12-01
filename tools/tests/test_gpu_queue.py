@@ -1,3 +1,4 @@
+import fcntl
 import os
 import subprocess
 import sys
@@ -295,6 +296,51 @@ def test_leftovers_of_a_job_are_stopped_when_it_ends(tmp_path, monkeypatch):
     assert not gpu_queue.alive(pid)
 
 
+# --- cpu jobs run side by side, up to TONA_QUEUE_CPU_SLOTS
+
+
+def test_blocked_by_counts_cpu_slots():
+    b = gpu_queue.blocked_by
+    assert b("cpu", [], 2) == 0 and b("cpu", ["cpu"], 2) == 0  # a slot is free
+    assert b("cpu", ["cpu", "cpu"], 2) == 1  # both slots taken: one job must end first
+    assert b("cpu", ["cpu", "cpu", "cpu"], 2) == 2
+    assert b("cpu", ["gpu"], 2) == 0 and b("cpu", ["exclusive"], 2) == 1
+    assert b("exclusive", ["cpu", "cpu"], 2) == 2 and b("gpu", ["cpu"], 2) == 0 and b("gpu", ["gpu"], 2) == 1
+
+
+def test_two_cpu_jobs_overlap_and_exclusive_waits_for_both(tmp_path, monkeypatch):
+    log = tmp_path / "log"
+    env = {k: v for k, v in os.environ.items() if k not in ("TONA_GPU_LOCK_HELD", "TONA_CPU_LOCK_HELD")}
+    env["TONA_GPU_LOCK"] = str(tmp_path / "gpu.lock")
+    env["TONA_QUEUE_CPU_SLOTS"] = "2"
+    env["TONA_GPU_FREE_CHECK"] = "0"
+    env["TONA_DESKTOP_GUARD"] = "off"
+    script = str(ROOT / "scripts" / "gpu_queue.py")
+    a = _start(script, env, log, "A", "cpu", 0.8)
+    time.sleep(0.2)
+    b = _start(script, env, log, "B", "cpu", 0.8)
+    time.sleep(0.2)
+    c = _start(script, env, log, "C", "cpu", 0.1)  # a third cpu job: no slot left
+    time.sleep(0.1)
+    x = _start(script, env, log, "X", "exclusive", 0)
+    for p in (a, b, c, x):
+        assert p.wait(15) == 0
+    out = log.read_text()
+    assert out.index("B") < out.index("a")  # B started while A still ran
+    assert out.index("C") > min(out.index("a"), out.index("b"))  # C waited for a slot
+    assert out.index("X") > max(out.index("a"), out.index("b"), out.index("c"))  # exclusive waited for all cpu jobs
+
+
+def test_a_cpu_job_gets_its_share_of_the_cores(tmp_path, monkeypatch):
+    monkeypatch.delenv("CMAKE_BUILD_PARALLEL_LEVEL", raising=False)
+    monkeypatch.setenv("TONA_QUEUE_CPU_SLOTS", "4")
+    monkeypatch.setattr(os, "cpu_count", lambda: 32)
+    assert gpu_queue.held_env("cpu")["CMAKE_BUILD_PARALLEL_LEVEL"] == "8"
+    monkeypatch.setenv("CMAKE_BUILD_PARALLEL_LEVEL", "3")
+    assert gpu_queue.held_env("cpu")["CMAKE_BUILD_PARALLEL_LEVEL"] == "3"  # the caller's value stays
+    assert "CMAKE_BUILD_PARALLEL_LEVEL" not in {k for k in gpu_queue.held_env("gpu") if k not in os.environ}
+
+
 def test_a_zombie_is_not_alive(tmp_path):
     # a child that ended and was not reaped (what a container without a reaping PID 1 leaves behind)
     proc = subprocess.Popen(["true"], start_new_session=True)
@@ -315,3 +361,20 @@ def test_stop_leftovers_stops_a_running_group(tmp_path, capsys):
     assert "stopping group" in capsys.readouterr().err
     gpu_queue.stop_leftovers(proc.pid)  # nothing left: silent
     assert capsys.readouterr().err == ""
+
+
+def test_a_bad_slot_count_falls_back_and_zero_means_one(monkeypatch):
+    monkeypatch.setenv("TONA_QUEUE_CPU_SLOTS", "many")
+    assert gpu_queue.cpu_slots() == 2
+    monkeypatch.setenv("TONA_QUEUE_CPU_SLOTS", "0")
+    assert gpu_queue.cpu_slots() == 1
+
+
+def test_holder_names_every_process_that_holds_the_lock(tmp_path):
+    lock = tmp_path / "gpu.lock.cpu"
+    assert gpu_queue.holder(lock) == ""  # no file: nothing holds it
+    with open(lock, "a") as a, open(lock, "a") as b:
+        assert gpu_queue.holder(lock) == ""
+        fcntl.flock(a, fcntl.LOCK_SH)  # two shared holders (two cpu jobs), both of this process
+        fcntl.flock(b, fcntl.LOCK_SH)
+        assert gpu_queue.holder(lock) == f"{os.getpid()}, {os.getpid()}"

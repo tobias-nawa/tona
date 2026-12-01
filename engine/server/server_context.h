@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "base/io/httplib_include.h"
 #include "gguf/tokenizer.h"
 #include "media/image/mmproj.h"
 #include "models/chat/chat_format.h"
@@ -17,7 +18,6 @@
 #include "server/engine.h"
 #include "server/generator.h"
 #include "server/prompt_images.h"
-#include "third_party/httplib.h"
 
 namespace tona::server {
 

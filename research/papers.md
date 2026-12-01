@@ -2,7 +2,7 @@
 
 Running list of new papers that matter for the engine. Newest first per topic.
 
-**Last research: 2026-11-28 (week 48)** (tool scan `tools/papers/scan.py`, topics v1: complete coverage 2026-10-24 to 2026-11-25 for arXiv and 2026-10-24 to 2026-11-27 for GitHub PRs and issues, see [papers-coverage.md](papers-coverage.md); arXiv 2026-11-26 and 2026-11-27 stay open because the API lists a date only after 3 days; before 2026-10-24 the backfill is ticket #120 part 3)
+**Last research: 2026-12-01 (week 49)** (tool scan `tools/papers/scan.py`, topics v1: complete coverage 2026-10-24 to 2026-11-28 for arXiv and 2026-10-24 to 2026-11-30 for GitHub PRs and issues, see [papers-coverage.md](papers-coverage.md); arXiv 2026-11-29 and 2026-11-30 stay open because the API lists a date only after 3 days; the hits of 2026-11-26 to 2026-11-30 (37 new arXiv, 1,362 PRs, 168 issues) are booked, not yet screened; before 2026-10-24 the backfill is ticket #120 part 3)
 
 **Rule:** the weekly search runs only through `tools/papers/scan.py` ([README](../tools/papers/README.md)). First run
 `python3 tools/papers/scan.py coverage`; close every gap up to yesterday before anything else. Coverage per run:
@@ -475,6 +475,47 @@ Seen in listings, not opened (titles only): 2610.38095 Nemotron 3.5 Super/Lightn
 | 2026-10-30 | vLLM [#64662](https://github.com/vllm-project/vllm/pull/64662) | MI325X FP8 fused-MoE configs for Qwen3.8-Flash-Next | low (datacenter AMD) | open |
 
 No vLLM PR for expert offloading to CPU RAM appeared on the first page of "moe offload" results (all hits were DeepSeek-V4.1/ROCm datacenter work).
+
+## 2026-12-01 (week 49): screening of 2026-11-26 to 2026-11-30 (titles and abstracts read; numbers are the authors')
+
+Screened: 37 new arXiv hits (abstracts of the top ones), 1,362 GitHub PRs (all 121 PR titles of llama.cpp and ggml, the 208 title-matched PRs of vLLM and SGLang; the other 1,033 by keyword filter), 168 issues (titles). Decisions: [papers-screened.tsv](papers-screened.tsv). arXiv 2026-11-29 and 11-30 are not complete (the API lists a day after 3 days).
+
+### arXiv
+
+| Date | Paper | Key statement | Relevance | Status |
+|---|---|---|---|---|
+| 2026-11-27 | [WEAVE, arXiv 2611.36893](https://arxiv.org/abs/2611.36893) (abstract) | Training-free compression of recurrent-state checkpoints of hybrid linear-attention models from a shared anchor with fused GPU kernels: up to 4.26x smaller, better than INT8 and INT4 on six benchmarks (Qwen3.5-35B-A3B, Kimi-Linear-48B); in vLLM's prefix cache up to 6.96x lower TTFT and 3.14x goodput under memory pressure | **high**: our Coder and Ornith keep DeltaNet state checkpoints for prefix reuse | new |
+| 2026-11-26 | [RebaseKV, arXiv 2611.35764](https://arxiv.org/abs/2611.35764) (abstract) | Multi-agent handoffs: decode from a position-adjusted cache of the previous agent while the exact prefill runs concurrently, replay the drafted tokens after a short window; first token 2.95x faster (46 vs 135 ms) | medium: needs a second prefill on the same GPU; our agents share one role prompt | new |
+
+### Inkling-2-Mini and looped models (GitHub, titles and PR text read; open unless stated)
+
+| Date | PR / issue | Key statement | Relevance | Status |
+|---|---|---|---|---|
+| 2026-11-29 | [SGLang #53804](https://github.com/sgl-project/sglang/pull/53804) | Allows `--inkling2-loop-share-cache` on the released fixed-loop Mini (`num_passes` stays refused): KV shared across the 3 passes; no quality number for the fixed-loop checkpoint | **high**: research/77 rejects KV sharing for Mini; a quality check decides | new |
+| 2026-11-28 | [vLLM #70466](https://github.com/vllm-project/vllm/pull/70466) | Fuses the SM120 prefill controller up projection and blend; TTFT -2.1 % at 3,325 tokens on RTX 5090, tokens identical | **high** (5060 Ti class) | new |
+| 2026-11-28 | [vLLM #70530](https://github.com/vllm-project/vllm/pull/70530) | Fused loop message controllers for small batches (SM8x, SM90): ITL -2.9 % at c=1 on A100; cuBLAS split-K rounds the controller badly in BF16 | **high**: controller fusion and its rounding | new |
+| 2026-11-30 | [vLLM #70582](https://github.com/vllm-project/vllm/pull/70582), [#70581](https://github.com/vllm-project/vllm/pull/70581) | Relative-bias attention and split-KV prefill for Inkling 2 on Ampere and Ada, BF16 and FP8 KV (A100 numbers at 64K) | **high** (4090 is sm_89) | new |
+| 2026-11-29 | [vLLM #70678](https://github.com/vllm-project/vllm/pull/70678), [#70644](https://github.com/vllm-project/vllm/pull/70644), [#70771](https://github.com/vllm-project/vllm/pull/70771) | DSpark head: greedy Markov argmax fused (no full-vocabulary all-gather, SM12x), sampling in the reduced draft vocabulary | **high**: the drafter step cost in research/77 | new |
+| 2026-11-30 | [vLLM #70848](https://github.com/vllm-project/vllm/pull/70848) | Inkling 2 Mini on RDNA under ROCm (draft, no text) | **high** (RDNA4 yardstick when it lands) | new |
+| 2026-11-29 | [vLLM #70473](https://github.com/vllm-project/vllm/pull/70473), [#70647](https://github.com/vllm-project/vllm/pull/70647) | Prefix hits and the short-convolution state of Inkling 2; sub-block prefix hits below a drafter window | medium: prefix-cache design for the conv state | new |
+| 2026-11-29 | [vLLM #70584](https://github.com/vllm-project/vllm/pull/70584) | DFlash2 best-first draft tree (16 nodes), CPU builder only | medium | new |
+| 2026-11-30 | [SGLang #54222](https://github.com/sgl-project/sglang/pull/54222) | Training-free looped transformer through decoder-layer hooks (arXiv 2605.23872), per-iteration KV | medium: for non-looped models | new |
+| 2026-11-29 | [SGLang #53790](https://github.com/sgl-project/sglang/pull/53790) | Inkling 2 Mini on sm_86 (RTX 3090) with Marlin experts and Triton attention | medium | new |
+| 2026-11-29 | [llama.cpp #33298](https://github.com/ggml-org/llama.cpp/pull/33298) | `bailingmoe2_loop`: a second looped MoE architecture in llama.cpp | medium | new |
+| 2026-11-30 | [vLLM #70780](https://github.com/vllm-project/vllm/issues/70780) (issue) | RFC: draft temperature calibration for lossless speculative sampling | medium | new |
+
+### Kernels and engine (GitHub)
+
+| Date | PR / issue | Key statement | Relevance | Status |
+|---|---|---|---|---|
+| 2026-11-30 | [llama.cpp #33351](https://github.com/ggml-org/llama.cpp/pull/33351) | MMQ MoE: native 2D tiling instead of Stream-K when the tiles fill the SMs; +3 to +6 % pp on IQ2_XS experts (Thor, 20 SMs) | **high**: expert GEMM, research/77 lever 4 | new |
+| 2026-11-29 | [llama.cpp #33331](https://github.com/ggml-org/llama.cpp/pull/33331) | AVX-512 VBMI/VNNI `vec_dot` for IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S: 1.15 to 2.3x on one thread (Tiger Lake), bit-identical; Zen 4 and 5 qualify | **high**: CPU expert rows on the 9950X | new |
+| 2026-11-30 | [llama.cpp #33346](https://github.com/ggml-org/llama.cpp/pull/33346) | `MMVQ_PARAMETERS_BLACKWELL` for sm_120 | medium: 5060 Ti decode matvec | new (closed) |
+| 2026-11-30 | [llama.cpp #33376](https://github.com/ggml-org/llama.cpp/pull/33376), [#33303](https://github.com/ggml-org/llama.cpp/pull/33303) | HIP and CUDA flash attention reuses exponential scale factors and prefetches partials; AMDGPU `fdot2` for FP16 dot | medium: HIP kernels | new |
+| 2026-11-30 | [llama.cpp #33352](https://github.com/ggml-org/llama.cpp/pull/33352) | Adaptive n-gram suffix drafting from token history; related issue [#33299](https://github.com/ggml-org/llama.cpp/issues/33299): ngram-mod acceptance 79 % to 10.9 % in JSON-escaped agent text | medium | new |
+| 2026-11-28 | [llama.cpp #33270](https://github.com/ggml-org/llama.cpp/issues/33270) (issue) | Vulkan MoE decode on RDNA4 uses 25 % of the bandwidth (about 576 small expert matvecs per token) | medium: stock-engine yardstick | new |
+
+Noted only (decision `note` in the book): llama.cpp moe-cache series (#33269, #33248, #33235, #33283, #33296, #33327), Hadamard-folded weights (#33292, #33291), KV types Q2_0M and Q2_1 (#33243, #33261); vLLM batch invariance for Inkling 2 (#70529, #70471), Gumbel-max verification (#70842); EngineTailor (2611.37129) and A2Optimizer (2611.36831): coding agents optimizing an engine, as our worker flow does.
 
 ## 2026-11-10 (week 46): weekly search (numbers are the authors')
 
@@ -1534,6 +1575,28 @@ Nine repositories. 4874 PRs (SGLang 1707, vLLM 1359, rocm-libraries 545, llama.c
 | 2025-12 | llama.cpp [#17808](https://github.com/ggml-org/llama.cpp/pull/17808), [#17795](https://github.com/ggml-org/llama.cpp/pull/17795), [#18280](https://github.com/ggml-org/llama.cpp/pull/18280), [#18442](https://github.com/ggml-org/llama.cpp/pull/18442) | Speculative decoding in the server sped up (#17808); fewer synchronizations between tokens on CUDA, +1 to 2 % (#17795, RTX Pro 6000, merged 2026-03); Vulkan flash-attention tuned for MoE on AMD (#18280, results within about 1 % on dense Llama 8B, gains on MoE); a mmq perf regression on ROCm (#18442, closed unmerged) | low-medium: small gains, context for the decode-sync and MoE-attention work | merged, abstract read |
 
 Notes (titles, rows in the book): llama.cpp #17906 (native mxfp4 for Blackwell), #17778 and #18505 (CUDA `ssm_scan` warp reductions), #17876 (Metal SSM kernels), #17737 (CANN SSM_CONV), #18058 (Nemotron 3 Nano), #18381 (Kimi-Linear), #18029 (open: `--moe-n-expert` override), #18391 (crash on `seq_rm` failure for hybrid/recurrent models), #18357 (memory factory hook for custom KV caches), #18246 (new Q3_HIFI quantization type, closed unmerged), #18495 (x86 Q4_K runtime, open), #17690 (ZenDNN backend for AMD CPUs), #17791 (repack GEMM/GEMV for floating point), #17750 (reasoning budget), #18148 (offload the output layer first), #17794 (`graph_max_nodes` by ubatch size), #17639 (reorder only relevant CUDA nodes), #18166 and #17737, issues #18143 (router ignores `n-cpu-moe`), #18497 (cache reuse not effective on Qwen3-Next), #18252 (Qwen3-Next crash on ROCm after the SOLVE_TRI extension), #17917 and #18011 (Strix Halo ROCm regression and KV dump), #18159 (UMA detection limits memory on AMD APUs), #18250 (SM120 native NVFP4 request), #18301 (EAGLE3 request), #17751 (Qwen3-Next Vulkan optimization request), #17864 (speculative decoding fails); MLX [#2878](https://github.com/ml-explore/mlx/issues/2878) (out-of-core weight streaming request), #2955 (FlashAttention/PagedAttention proposal), #2962 (nvfp4 uses signed E4M3 scales, "137x less dynamic range"), mlx-lm #655 (batching condition for SSMs), #690 (MambaCache batch for nemotron-h), #652 (wired limit in the server); vLLM #30877 (Mamba prefix caching, align mode), #30263, #29805, #30166 (hybrid KV cache coordinator, allocator plus connector); SGLang #15409 (fuse the SSM state store into `chunk_gated_delta_rule_fwd_h`), #14739, #14792 (Qwen3-Next GDN and mamba radix cache with the overlap scheduler), #15383 (device sync removed in EAGLE/ngram eviction), #14607 (Qwen3-Next EAGLE3), #15840 (mamba slot leak with the radix cache); ROCm TheRock #2671 and #2685 (gfx120X CI attempted, then machines disabled until stable), #2734 (rocWMMA for gfx1152/3), rocm-libraries #3579 (rocWMMA regression on SageAttention 1.7 to 2.0).
+
+## 2026-11-30: Inkling-2-Mini speed levers (W76, see [77](77-inkling-speed.md))
+
+Sources read with `gh` and the PDF; arXiv abstracts where marked. Numbers are the authors' or PR authors' own.
+
+| Date | Source | Key statement | Relevance | Status |
+|---|---|---|---|---|
+| 2026-03-16 | [Attention Residuals, arXiv 2603.15031](https://arxiv.org/abs/2603.15031) (PDF read, Kimi Team) | Block AttnRes: pseudo-queries are input-independent, so the S queries of a block are batched against the completed blocks in one read (phase 1), then merged with the in-block partial sum by an online softmax (phase 2); per-layer I/O (N/S + 3) d reads, 2 d writes; inference latency overhead under 2 % (authors' serving stack) | **high**: the depth mix of Inkling is this scheme (blocks of 6 visits); fusion plan in 77 section 2 | read |
+| 2026-11-26 | [llama.cpp #33060](https://github.com/ggml-org/llama.cpp/pull/33060) (read, merged) | CUDA fusion of the Inkling 2 short conv, depth mix, controller, L2 clip, SITU: launches per token 5,745 to 2,584; RTX PRO 6000, IQ4_NL: tg128 +28 to +31 %, pp512 +16 to +22 %; conv, clip and SITU fusions keep the order (KLD 0), mix and controller reorder sums (KLD 0.002, equal to batch-size noise) | **high**: the fusion list for the Tona program | new |
+| 2026-11-27 | [llama.cpp #33193](https://github.com/ggml-org/llama.cpp/pull/33193) (read, open) | MMA flash attention with the per-head indexed bias: 1.8x at 4K to 7.0x at 196K KV (synthetic); Inkling Q8_0 on W7800 prefill 32K to 131K 277 to 699 tok/s; PPL 5.3497 to 5.3629 | **high** (HIP and CUDA): attention with the position bias inside the kernel | new |
+| 2026-11-24 | [llama.cpp #32855](https://github.com/ggml-org/llama.cpp/pull/32855), [#32948](https://github.com/ggml-org/llama.cpp/pull/32948) (read, merged) | Mix weighted sum with the scores as first operand: prefill +14 to +18 % (MI300X), +25 to +37 % (B200); stack normalized once per pass, bit-identical | medium: same idea as the two-phase mix | new |
+| 2026-11-26 | [llama.cpp #32744](https://github.com/ggml-org/llama.cpp/issues/32744) (read, open) | MoE cache keyed per visit holds up to 3 copies of an expert of a looped layer; one entry per physical expert: 19.2 to 28.4 tok/s (IQ4_NL, 8 GB cache, L4), misses 58 to 15 per token, output identical | medium: RAM-offload class only | new |
+| 2026-11 | [llama.cpp #32773](https://github.com/ggml-org/llama.cpp/pull/32773) (read, open) | Inkling DSpark on RX 9070 XT: f16 draft KV overflowed VRAM (22.7 tok/s); q4_0 draft KV and fixed 4-token drafts 80 tok/s against 47.6 without; a changed verify batch size costs a 25 ms graph rebuild | medium: drafter plan | new |
+| 2026-11 | [vLLM #69028](https://github.com/vllm-project/vllm/pull/69028) and [SGLang #51926](https://github.com/sgl-project/sglang/pull/51926) (PR text and vLLM kernel files read, merged) | Inkling 2 Mini: DSpark mean acceptance length 3.58 (7 drafts, vLLM) and 3.93 to 4.07 (8 drafts, SGLang); all four message reads as one attention-residual read, controller weights stacked into batched GEMMs, mix fused with the next RMS norm; `loop_share_cache` only on the variable-loop checkpoint | **high** | new |
+| 2026-07 | [CHASE, arXiv 2607.10110](https://arxiv.org/abs/2607.10110) (abstract) | Exit gate for pretrained fixed-loop state-space checkpoints; naive truncation severely degrades perplexity, with the cache-hole adaptation about half the steps keep perplexity close | low (not transferable to Mini: needs training) | new |
+| 2026-03 | [AdaPonderLM, arXiv 2603.01914](https://arxiv.org/abs/2603.01914) (abstract) | Learned per-token early exit for recurrent LMs, about 10 % less inference compute at comparable perplexity (Pythia up to 2.8B, trained in) | low | new |
+| 2026-02 | [LoopFormer, arXiv 2602.11451](https://arxiv.org/abs/2602.11451) (abstract via search summary) | Elastic-depth looped transformer with a compute budget set at inference, trained | low | new |
+| 2025-10 | [Ouro / LoopLM, arXiv 2510.25741](https://arxiv.org/abs/2510.25741) (abstract via search summary) | Looped LMs 1.4B and 2.6B with a learned early-exit gate | low | new |
+| 2026-09-24 | [FlashLoop, arXiv 2609.29812](https://arxiv.org/abs/2609.29812) (abstract) | Looped transformers: state changes concentrate on a few tokens as recurrence proceeds, so lazy updates cut loop compute and KV | low (trained in); idea for skipping pass-3 work | new |
+| 2026-10-22 | [BeNice, arXiv 2610.31633](https://arxiv.org/abs/2610.31633) (abstract) | KV-sharing across recurrences is not automatic; stochastic depth in pretraining makes it work | low: explains why `loop_share_cache` is not valid on the fixed-loop Mini | new |
+| 2026-10-09 | [RAMP, arXiv 2610.13041](https://arxiv.org/abs/2610.13041) (abstract) | Prefill of recurrent-depth models: quantization error of earlier recurrences is attenuated by the later ones, so earlier recurrences can use lower precision | medium: test of lower activation precision in pass 1 of prefill, rule 3 | new |
+| 2026-04-19 | [MoE routing locality, arXiv 2604.17182](https://arxiv.org/abs/2604.17182) (abstract) | Qwen3.5-35B-A3B routing of branches from a shared prefix: Jaccard 0.649 at equal tokens (40x random) | low: different setting; our overlap measurement is research/measurements/2026-11-30-inkling-expert-overlap.md | read (screened earlier) |
 
 ## Backfill 2025-11 (tool scan, complete pagination)
 
