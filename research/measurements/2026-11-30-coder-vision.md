@@ -106,4 +106,13 @@ Image quality on the final head: 20 of 20 (`2026-11-30-coder-vision-tona-final.j
 120 paired needles (single 60, multi 60): 59 both right, 61 both wrong, 0 only A, 0 only B (+0.0 pp, McNemar p = 1.0); hit rate 49 % (`off` of the needle README: 50 %).
 `ab.py --workload huge` (512K and 1M): see below.
 
-R7 huge: pending.
+R7 huge (`ab.py --workload huge`, ctx 1,048,576, `TONA_SEQS=1`, `TONA_DETERMINISTIC=1`, 2 rounds AB/BA = 80.5 min; the plan said one round per arm, but `ab.py` needs at least 2 rounds). `quiet_check` warning before (load 8.3, swapping 54 pages in 1 s) and warning after (1.4 GiB VRAM held by others, swapping 45 pages in 1 s): not strictly quiet.
+
+| Metric | A (`origin/main`) median (range) | B (`126a3e53`) median (range) | B against A, mean [CI] | Expectation |
+|---|---|---|---|---|
+| decode after 512K | 60.6 (60.5-60.8) | 60.8 (60.7-60.9) | +0.27 % [-0.68, +1.23] | 58.5-63.5, within |
+| prefill after 512K | 1,541 (1,515-1,567) | 1,566 (1,566-1,567) | +1.66 % [-0.51, +3.83] | 1,430-1,540, B above the band |
+| decode after 1M | 57.3 (56.8-57.8) | 57.1 (56.6-57.6) | -0.38 % [-2.48, +1.72] | 54.5-59, within |
+| prefill after 1M | 1,146 (1,094-1,199) | 1,199 (1,199-1,199) | +4.81 % [-0.75, +10.36] | 1,000-1,180, B above the band |
+
+Output SHAs equal in both arms and equal to the plan: 512K `32e65dd9bc402413`, 1M `dc6c12a50914afe6`; tokens per pass equal (2.78 and 3.12). Both prefill rows are findings against the plan (above the band, B faster); A's own rounds differ by 3.3 % and 9 %, and B's two rounds agree within 0.1 %, so this is A's spread, not a gain of B (text kernels are instruction-identical). Expert hits and misses differ between A's rounds (76,148 / 74,727 at 512K); B's rounds are equal.

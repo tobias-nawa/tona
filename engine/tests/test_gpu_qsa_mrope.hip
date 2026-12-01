@@ -180,7 +180,7 @@ void check_indexer(const Inputs& in) {
     // 2. A delta moves the indexer query and the pooled key like the cache index it adds (BLK-aligned)
     const IdxOut sh = run_idx(in, 0, 8, true, {}, {}), mv = run_idx(in, 8, 0, false, {}, {});
     EXPECT(same(sh.iq.data(), mv.iq.data(), sh.iq.size() * 4));
-    EXPECT(same(sh.pool.data(), mv.pool.data() + 2 * IDIM, (size_t)NB * IDIM * 4));
+    EXPECT(same(sh.pool.data(), mv.pool.data() + (size_t)2 * IDIM, (size_t)NB * IDIM * 4));
     // 3. The pooled key follows the axes of its first member: only the pairs of that axis change with it
     const IdxOut mixed = run_idx(in, 0, 0, true, triples(t), triples({{}, {}, {}, {5, 9, 20}, {}, {}}));
     for (int axis = 0; axis < 3; axis++) {
