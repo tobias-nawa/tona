@@ -30,7 +30,7 @@ the baseline for the speed work. Written before the run; the result section stay
 - Command (queued as `exclusive` after the speed runs of W65 on the same night):
 
 ```sh
-scripts/ab.py --a base-c483 --b base-c483 --model work/models/inkling-2-mini/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf \
+scripts/ab.py --a base-c483 --b base-c483 --drafter none --model work/models/inkling-2-mini/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf \
   --workload server --targets 512:200,4096:200 --ctx 8192 --no-expert-profile --fixed-rounds --max-rounds 4 \
   --why-size "baseline rates with their spread: two prompt sizes, 200 decoded tokens, 4 A/A rounds" \
   --expect decode:-5..+5% --expect-source "A/A of one build: both arms are the same program"

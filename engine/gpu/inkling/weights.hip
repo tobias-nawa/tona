@@ -34,7 +34,7 @@ DevMat Weights::mat_small(const TensorInfo* t) {
     static const bool bf16 = tona::env::integer("TONA_INKLING_BF16", 1) != 0;
     if (!t || !bf16 || t->type != 0) return mat(t);
     const size_t n = t->elements();
-    const uint32_t* src = static_cast<const uint32_t*>(t->data);
+    const uint32_t* src = reinterpret_cast<const uint32_t*>(t->data);
     std::vector<uint16_t> v(n);
     for (size_t i = 0; i < n; i++) {
         if (src[i] & 0xffffu) return mat(t);
