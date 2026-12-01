@@ -106,3 +106,47 @@ to 0.98), so the early load did not move them. The numbers are medians of 3 roun
   more than 1 %.
 - **Active tooling**: `TONA_METAL_COSTS`, `TONA_METAL_BATCH_MULTI=1`, production numerics (and `TONA_DETERMINISTIC=1` in
   the identity check only). No build or other GPU job during the run.
+
+### Result of section 2 (2026-12-01 07:14 to 07:27, 11 server starts, production numerics, 4 rounds, 128 tokens)
+
+Combined decode of all agents, tok/s, median over 3 decode rounds (min to max), and tokens per pass per slot of round 1:
+
+| Shape | `TONA_METAL_COSTS=0` (old table) | `=1` (new, batched only) | `=2` (new, batched and single-slot) | Tokens/pass per slot, 0 / 1 |
+|---|---|---|---|---|
+| Ornith 4K x 4 | 63.80 (63.37 to 63.91) | 64.75 (64.68 to 64.76), +1.5 % | 64.95 (64.83 to 64.98), +1.8 % | 1.59, 1.51, 1.49, 1.42 / 1.53, 1.65, 1.69, 1.62 |
+| Ornith 4K x 2 | 52.57 (52.37 to 52.68) | 53.19 (53.17 to 53.26), +1.2 % | 53.10 (53.08 to 53.12), +1.0 % | 1.65, 1.87 / 1.76, 1.84 |
+| Ornith 16K x 2 | 39.18 (39.15 to 39.37) | 38.35 (38.33 to 38.48), **-2.1 %** | 38.45 (38.39 to 38.68), -1.9 % | 2.05, 1.91 / 2.23, 1.91 |
+| Ornith 16K x 1 | 30.73 (30.72 to 30.80) | not applicable | 30.53 (30.53 to 30.55), -0.7 % | - |
+
+Read against the plan:
+
+- 4K: the new table raises the mean tokens per pass at 4 slots from 1.50 to 1.62 (+8 %) and combined decode by +1.5 %
+  (`=1`) and +1.8 % (`=2`); at 2 slots +1.2 and +1.0 %. Inside the expectation of +1 to +5 %, at its low end: a
+  token costs nearly what the table said, so winning back a part of the 14 % of tokens per pass buys little time.
+- **16K x 2 is 2.1 % slower, outside the plan** (decode rule: no cell below the old table's by more than the spread of
+  0.2 to 0.5 %). Tokens per pass of slot 0 rise (2.05 to 2.23), decode falls: at 15K positions an added draft token costs
+  more than the table (taken at 3.5K) says, because the attention of every added token reads a 15K cache. The same
+  direction for the single-slot control `=2` (-0.7 %: the production `pass` table is lower at width 4 to 8 than the old
+  one, so one agent drafts wider and pays the 15K attention). The text of `=1` and `=2` differs from `=0` at 16K x 2
+  (2 hashes), as every change of the draft width does under production numerics (half MMA at width 4 and more).
+- **The cause of the small gain is the depth**: the cost of a pass has a term per token and position that the static
+  tables do not have. A table of one depth is right for one context length only.
+
+Attack of the cause, not run here: a term for the attention time per added token and 1K positions in `PassCosts`
+(measured by `tona-bench --slots K -p 15000` at the widths of section 1; two to three hours of runs with the prefill of
+15K tokens per slot) and the depth of the conversations in `allocate`. It adds shared code that every backend would have
+to fill, for a gain of 1 to 2 % at 4K.
+
+Decision: `TONA_METAL_COSTS` defaults to 0 (the old tables), because the new tables slow 16K x 2 by 2 %. The tables,
+the `PassCosts::multi_slot` field (default 0, no effect on another backend) and the `tona-bench --slots K` mode stay as
+the record and as the base for a depth term.
+
+Decision: the depth term is not built now, because the measured gain at the contexts where it helps is 1 to 2 % and
+the plan for it is hours of runs; the question goes back to #165 with these numbers.
+
+### Test conditions of section 2
+
+07:14 to 07:27 on the build of this branch (commit `519f866d`). `hw_report` and `quiet_check` before and after in
+`2026-12-01-mac-batched-pass-cost-logs/server/`. Before: warning (other programs 14.3 % of all CPU threads, load 4.8);
+after: warning (6.2 %). Another user was working on the Mac; the arms alternate their order per shape and ran back to
+back.

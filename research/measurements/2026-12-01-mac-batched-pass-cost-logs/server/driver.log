@@ -1,0 +1,58 @@
+started Di.  1 Dez. 2026 07:14:32 CET
+ornith-4096x4-c0 r0: computed=13144 reused=0 prefill=379.7 dec/ag=8.61 dec_tot=17.59
+ornith-4096x4-c0 r1: computed=0 reused=13144 prefill=0.0 dec/ag=16.47 dec_tot=63.37
+ornith-4096x4-c0 r2: computed=0 reused=13144 prefill=0.0 dec/ag=16.52 dec_tot=63.80
+ornith-4096x4-c0 r3: computed=0 reused=13144 prefill=0.0 dec/ag=16.55 dec_tot=63.91
+ornith-4096x4-c0 done: reuse mean tok/pass=1.50 (n=12)
+ornith-4096x4-c1 r0: computed=13144 reused=0 prefill=475.5 dec/ag=8.87 dec_tot=17.84
+ornith-4096x4-c1 r1: computed=0 reused=13144 prefill=0.0 dec/ag=16.62 dec_tot=64.75
+ornith-4096x4-c1 r2: computed=0 reused=13144 prefill=0.0 dec/ag=16.62 dec_tot=64.76
+ornith-4096x4-c1 r3: computed=0 reused=13144 prefill=0.0 dec/ag=16.60 dec_tot=64.68
+ornith-4096x4-c1 done: reuse mean tok/pass=1.62 (n=12)
+ornith-4096x4-c2 r0: computed=13144 reused=0 prefill=470.3 dec/ag=8.82 dec_tot=17.78
+ornith-4096x4-c2 r1: computed=0 reused=13144 prefill=0.0 dec/ag=16.68 dec_tot=64.98
+ornith-4096x4-c2 r2: computed=0 reused=13144 prefill=0.0 dec/ag=16.67 dec_tot=64.95
+ornith-4096x4-c2 r3: computed=0 reused=13144 prefill=0.0 dec/ag=16.63 dec_tot=64.83
+ornith-4096x4-c2 done: reuse mean tok/pass=1.62 (n=12)
+ornith-4096x2-c2 r0: computed=6654 reused=0 prefill=472.6 dec/ag=19.11 dec_tot=21.30
+ornith-4096x2-c2 r1: computed=0 reused=6654 prefill=0.0 dec/ag=26.84 dec_tot=53.10
+ornith-4096x2-c2 r2: computed=0 reused=6654 prefill=0.0 dec/ag=26.85 dec_tot=53.12
+ornith-4096x2-c2 r3: computed=0 reused=6654 prefill=0.0 dec/ag=26.83 dec_tot=53.08
+ornith-4096x2-c2 done: reuse mean tok/pass=1.81 (n=6)
+ornith-4096x2-c1 r0: computed=6654 reused=0 prefill=472.8 dec/ag=19.14 dec_tot=21.33
+ornith-4096x2-c1 r1: computed=0 reused=6654 prefill=0.0 dec/ag=26.91 dec_tot=53.26
+ornith-4096x2-c1 r2: computed=0 reused=6654 prefill=0.0 dec/ag=26.87 dec_tot=53.19
+ornith-4096x2-c1 r3: computed=0 reused=6654 prefill=0.0 dec/ag=26.86 dec_tot=53.17
+ornith-4096x2-c1 done: reuse mean tok/pass=1.80 (n=6)
+ornith-4096x2-c0 r0: computed=6654 reused=0 prefill=472.6 dec/ag=19.66 dec_tot=21.58
+ornith-4096x2-c0 r1: computed=0 reused=6654 prefill=0.0 dec/ag=27.36 dec_tot=52.68
+ornith-4096x2-c0 r2: computed=0 reused=6654 prefill=0.0 dec/ag=27.31 dec_tot=52.57
+ornith-4096x2-c0 r3: computed=0 reused=6654 prefill=0.0 dec/ag=27.19 dec_tot=52.37
+ornith-4096x2-c0 done: reuse mean tok/pass=1.76 (n=6)
+ornith-16384x2-c0 r0: computed=30525 reused=0 prefill=349.7 dec/ag=14.56 dec_tot=5.14
+ornith-16384x2-c0 r1: computed=0 reused=30525 prefill=0.0 dec/ag=20.36 dec_tot=39.18
+ornith-16384x2-c0 r2: computed=0 reused=30525 prefill=0.0 dec/ag=20.34 dec_tot=39.15
+ornith-16384x2-c0 r3: computed=0 reused=30525 prefill=0.0 dec/ag=20.45 dec_tot=39.37
+ornith-16384x2-c0 done: reuse mean tok/pass=1.98 (n=6)
+ornith-16384x2-c1 r0: computed=30525 reused=0 prefill=350.3 dec/ag=15.30 dec_tot=5.18
+ornith-16384x2-c1 r1: computed=0 reused=30525 prefill=0.0 dec/ag=20.19 dec_tot=38.48
+ornith-16384x2-c1 r2: computed=0 reused=30525 prefill=0.0 dec/ag=20.63 dec_tot=38.35
+ornith-16384x2-c1 r3: computed=0 reused=30525 prefill=0.0 dec/ag=20.62 dec_tot=38.33
+ornith-16384x2-c1 done: reuse mean tok/pass=2.05 (n=6)
+ornith-16384x2-c2 r0: computed=30525 reused=0 prefill=349.8 dec/ag=14.83 dec_tot=5.15
+ornith-16384x2-c2 r1: computed=0 reused=30525 prefill=0.0 dec/ag=20.22 dec_tot=38.68
+ornith-16384x2-c2 r2: computed=0 reused=30525 prefill=0.0 dec/ag=20.66 dec_tot=38.45
+ornith-16384x2-c2 r3: computed=0 reused=30525 prefill=0.0 dec/ag=20.64 dec_tot=38.39
+ornith-16384x2-c2 done: reuse mean tok/pass=2.06 (n=6)
+ornith-16384x1-c0 r0: computed=15179 reused=0 prefill=361.7 dec/ag=30.14 dec_tot=30.14
+ornith-16384x1-c0 r1: computed=0 reused=15179 prefill=0.0 dec/ag=30.72 dec_tot=30.72
+ornith-16384x1-c0 r2: computed=0 reused=15179 prefill=0.0 dec/ag=30.80 dec_tot=30.80
+ornith-16384x1-c0 r3: computed=0 reused=15179 prefill=0.0 dec/ag=30.73 dec_tot=30.73
+ornith-16384x1-c0 done: reuse mean tok/pass=1.78 (n=3)
+ornith-16384x1-c2 r0: computed=15179 reused=0 prefill=361.6 dec/ag=30.41 dec_tot=30.41
+ornith-16384x1-c2 r1: computed=0 reused=15179 prefill=0.0 dec/ag=30.53 dec_tot=30.53
+ornith-16384x1-c2 r2: computed=0 reused=15179 prefill=0.0 dec/ag=30.53 dec_tot=30.53
+ornith-16384x1-c2 r3: computed=0 reused=15179 prefill=0.0 dec/ag=30.55 dec_tot=30.55
+ornith-16384x1-c2 done: reuse mean tok/pass=1.83 (n=3)
+ALL_BATCH_MULTI_BENCH_DONE
+COSTS-DONE

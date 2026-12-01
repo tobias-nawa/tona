@@ -42,9 +42,11 @@ const backend::PassCosts& ornith_pass_costs() {
         // The same passes with the production numerics (half MMA from width 4 on, the table above was taken under
         // TONA_DETERMINISTIC=1), tona-bench -b N, 3 rounds, and batched passes over K slots with --slots K: one slot's
         // table plus 6.5 ms for each further slot (research/measurements/2026-12-01-mac-batched-pass-cost.md).
-        // TONA_METAL_COSTS: 0 the old table for both, 1 the new one for batched passes only (default), 2 for both
+        // TONA_METAL_COSTS: 0 the old table for both (default), 1 the new one for batched passes only, 2 for both:
+        // +1 to +2 % decode at 4K, -2 % at 16K, where a drafted token costs more than at 3.5K
+        // (2026-12-01-mac-batched-pass-cost.md)
         const double prod[backend::BMAX + 1] = {0, 25.5, 38.1, 48.5, 51.3, 59.9, 69.5, 79.7, 81.1};
-        const int64_t costs = env::integer("TONA_METAL_COSTS", 1);
+        const int64_t costs = env::integer("TONA_METAL_COSTS", 0);
         std::copy(costs >= 2 ? prod : ms, (costs >= 2 ? prod : ms) + backend::BMAX + 1, p.pass);
         std::copy(costs >= 1 ? prod : ms, (costs >= 1 ? prod : ms) + backend::BMAX + 1, p.multi);
         p.multi_slot = costs >= 1 ? 6.5 : 0;
