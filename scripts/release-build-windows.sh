@@ -66,6 +66,8 @@ fi
 SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD)
 export SOURCE_DATE_EPOCH
 
+# Git Bash has a `link` (coreutils) that would hide the linker of Visual Studio: the folder of cl first
+command -v cl >/dev/null && PATH="$(dirname "$(command -v cl)"):$PATH"
 for tool in cl dumpbin cmake ninja nvcc python3 sha256sum tar cygpath; do
     command -v "$tool" >/dev/null || die "$tool is required but not on PATH (Visual Studio x64 environment, CUDA toolkit)"
 done
