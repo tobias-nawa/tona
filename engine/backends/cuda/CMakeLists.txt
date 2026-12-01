@@ -52,10 +52,18 @@ set_target_properties(tona_backend_cuda PROPERTIES
 # switches on Windows (docs/use/windows.md). The directory option reset above keeps the engine's host flags away from nvcc.
 if(MSVC)
     target_compile_options(tona_backend_cuda PRIVATE
-        $<$<COMPILE_LANGUAGE:CUDA>:-O3;-Xcompiler=/W3,/utf-8,/bigobj,/Zc:preprocessor,/DNOMINMAX,/D_CRT_SECURE_NO_WARNINGS>)
+        $<$<COMPILE_LANGUAGE:CUDA>:-O3;-Xcompiler=/W3,/utf-8,/bigobj,/Zc:preprocessor,/D_CRT_SECURE_NO_WARNINGS>)
 else()
     target_compile_options(tona_backend_cuda PRIVATE
         $<$<COMPILE_LANGUAGE:CUDA>:-O3;-Xcompiler=-Wall,-Wextra,-fPIC>)
+endif()
+
+# The one plain C++ source (register.cpp): the directory option reset above removed the engine's host flags for it too
+if(MSVC)
+    target_compile_options(tona_backend_cuda PRIVATE
+        $<$<COMPILE_LANGUAGE:CXX>:/W4;/utf-8;/EHsc;/bigobj;/Zc:preprocessor;/D_CRT_SECURE_NO_WARNINGS;/D_WIN32_WINNT=0x0A00>)
+else()
+    target_compile_options(tona_backend_cuda PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra;-Werror>)
 endif()
 
 # GPU test (not in the unit label: needs a device): rows of the thin GEMM are independent of M
