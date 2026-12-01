@@ -721,3 +721,18 @@ and after): decode 512 depth 73.77 to 74.28 tok/s (+0.7 %), 4,096 70.73 to 71.52
 the first run (+0.6, +1.4, +5.7 %). The decode-attention number was therefore not a stale-binary result (its first run also differs from
 A in speed while the logits are byte-identical, which a stale binary cannot do). The 32K logits of this head against 42fc5070 are
 byte-identical (SHA-256 c010c838...), checked on the binary of this full rebuild.
+
+Result (quiet check ok before 02:22 and after 02:24; prefill rate in tok/s of the last round, mean over the two GPUs, each BM ran once on
+each GPU; 4,096-token prompt, head 91d69103):
+
+| Pass width | BM 32 | BM 64 | Better | Margin |
+|---|---|---|---|---|
+| 256 | 1,083 | 978 | 32 | +10.6 % |
+| 512 | 1,407 | 1,387 | 32 | +1.4 % |
+| 768 | 1,513 | 1,538 | 64 | +1.7 % |
+| 1,024 | 1,611 | 1,702 | 64 | +5.6 % |
+| 1,536 | 1,666 | 1,794 | 64 | +7.7 % |
+| 2,048 | 1,717 | 1,893 | 64 | +10.3 % |
+
+The measured crossing lies between 512 and 768, exactly where the rule sits (64 from 768 tokens): no width is on the wrong side by more
+than the 1 % of the plan. The rule stays; the 512-token gap does not come from the tile choice (BM 64 at 512 is 1.4 % slower).
