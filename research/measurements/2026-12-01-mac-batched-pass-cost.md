@@ -240,3 +240,37 @@ changes for another backend.
 Decision: the next step is a model whose terms have a physical meaning and fewer free numbers (weight bytes over bandwidth,
 per-layer latency, KV bytes times depth over bandwidth), checked on shapes it was not fitted on (maintainer rule #185),
 because the free fit above is too noisy.
+
+## Physical model of the pass time (plan, written before the runs; maintainer rule #185)
+
+Rule: a speed constant is a formula with a physical meaning whose coefficients come from the hardware or a short
+measurement, and it must predict a shape it was not fitted on. The free fit above (four depth numbers from points at one
+depth) failed that: the numbers varied by 20 to 100 % from start to start.
+
+- **Terms** of the pass time of N tokens over K slots at the positions `pos_i` (ms):
+  1. `L` fixed per pass: kernel launches and the layers in sequence (latency, independent of N and of the depth);
+  2. `beta * N`: per-token work in the dense layers and the shared parts (compute and writes grow with the tokens);
+  3. `gamma * E_act(N)`: the expert weights read, `E_act(N) = E (1 - (1 - k/E)^N)` distinct experts of N tokens with `E`
+     experts and `k` chosen per token (hyper-parameters of the model file), times the expert bytes per layer over the
+     bandwidth: concave in N, as the measured `t0` (25.5, 38.1, 48.5, 51.3, 59.9, 69.5, 79.7, 81.1 ms for N = 1 to 8);
+  4. `c * sum_i pos_i / 1000`: the scan of the KV cache of each slot, `c = kv_bytes_per_position / bandwidth`; for Ornith
+     (45 KB per position in float32, 10 attention layers and the MTP layer) and the 334 GB/s read of the M1 Max
+     (`2026-11-11-mac-bandwidth.md`) that is 0.135 ms per 1000 positions and slot: a prediction, not a fit;
+  5. `a * sum_i n_i pos_i / 1000`: what a further token of a slot adds to the scan (the part of the cache read that the
+     tokens of one slot do not share, KV in the cache of the compute units);
+  6. `s (K - 1)`: the per-slot overhead (state, scatter, one more set of dispatches).
+- **Fit**: non-negative least squares over the measured passes, with `c` bound to 0.5 to 2 times its bandwidth value
+  (the physical prior); the measured quantity is the median of 3 passes.
+- **Data** (`tona-bench --slots K --sweep`, new option, Ornith, `TONA_SEQS = K`, every width with `K * W <= 8`, median of 3
+  passes): K = 1 at 512, 4,096, 8,192, 16,384, 24,576 and 32,000 positions; K = 2 at 512, 4,096, 8,192 and 16,384; K = 4
+  at 512, 4,096 and 8,192. 13 starts, about 20 min; prefill dominates (about 85 K tokens for K = 1, 57 K for K = 2).
+- **Cross-check, fit on a subset**: (a) fit on K = 1 at 512 to 16,384 positions, predict K = 1 at 24,576 and 32,000
+  (extrapolation in depth, the case that broke v1); (b) fit on K = 1 and K = 2 at up to 8,192, predict K = 2 at 16,384 and
+  K = 4 at 8,192 (more slots); (c) if the time allows, fit on Ornith and predict Bolt with its bytes (bandwidth and the
+  structure carried over, the weights and cache bytes of Bolt from its model file).
+- **Expectation**: error of the cross-check prediction below 5 % of the pass time for (a) and (b) (tolerance 3
+  points; the repeat spread of one point is 1 to 3 %); `c` from the fit within a factor 2 of 0.135 ms per 1000 positions;
+  `gamma * E_act(8)` about the 40 ms by which `t0(8)` exceeds `t0(1)`. A prediction error above 10 % means the structure is
+  wrong and the model is not used.
+- **Active tooling**: `TONA_SEQS`, `TONA_METAL_BATCH_MULTI=1`, production numerics, no drafter; no build or other GPU job
+  during the runs.

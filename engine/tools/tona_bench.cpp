@@ -9,7 +9,9 @@
 // WIDTH tokens each, every slot prefilled with its own prompt: the time of the batched pass the server's cost table
 // (PassCosts::multi) stands for.
 // Usage: tona-bench MODEL.gguf [--backend NAME|auto] [-p PREFILL] [-d DECODE] [-b WIDTH] [-r ROUNDS] [--ctx N]
-//        [--mtp MTP.gguf|embedded] [-k STEPS] [--slots K]
+//        [--mtp MTP.gguf|embedded] [-k STEPS] [--slots K] [--sweep]
+// --sweep: after one prefill of P tokens per slot, the pass time of every width W with K * W <= BMAX (3 passes each,
+// the median), one line per width: the table PassCosts::multi is checked against.
 #ifndef _WIN32
 #include <sys/resource.h>
 #endif
@@ -32,6 +34,7 @@ namespace {
 struct Options {
     std::string model, backend = "auto", mtp;
     int prefill = 512, decode = 64, width = 1, rounds = 3, steps = 3, slots = 1;
+    bool sweep = false;
     int64_t ctx = 4096;
 };
 
@@ -39,8 +42,14 @@ Options parse(int argc, char** argv) {
     if (argc < 2) throw std::invalid_argument("usage: tona-bench MODEL.gguf [-p N] [-d N] [-b N] [-r N] [--ctx N]");
     Options o;
     o.model = argv[1];
-    for (int i = 2; i + 1 < argc; i += 2) {
-        const std::string a = argv[i], v = argv[i + 1];
+    for (int i = 2; i < argc; i += 2) {
+        const std::string a = argv[i];
+        if (a == "--sweep") {
+            o.sweep = true, i--;
+            continue;
+        }
+        if (i + 1 >= argc) throw std::invalid_argument("missing value after " + a);
+        const std::string v = argv[i + 1];
         if (a == "--backend")
             o.backend = v;
         else if (a == "-p")
@@ -142,6 +151,35 @@ Round multi_round(tona::backend::Backend& be, const Options& o, size_t vocab) {
     return r;
 }
 
+// One prefill per slot, then the pass time of every width that fits BMAX over the slots (the median of 3 passes)
+void sweep(tona::backend::Backend& be, const Options& o, size_t vocab) {
+    const int k = o.slots;
+    std::vector<int> slot(k);
+    std::vector<int32_t> tok((size_t)tona::backend::BMAX);
+    for (int s = 0; s < k; s++) {
+        slot[s] = s;
+        be.use_slot(s);
+        be.reset();
+        std::vector<int32_t> prompt(o.prefill);
+        for (int i = 0; i < o.prefill; i++) prompt[i] = (int32_t)((uint64_t)(i + 1 + 977 * s) * 2654435761u % vocab);
+        be.prefill(prompt.data(), o.prefill, nullptr);
+    }
+    for (int w = 1; k * w <= tona::backend::BMAX; w++) {
+        std::vector<int> n(k, w);
+        std::vector<double> ms;
+        for (int r = 0; r < 3; r++) {
+            std::vector<int32_t> in((size_t)k * w, tok[0]);
+            const double t0 = now_s();
+            be.forward_multi(slot.data(), n.data(), k, in.data());
+            for (int s = 0; s < k; s++) be.use_slot(s), be.commit(w);
+            ms.push_back((now_s() - t0) * 1e3);
+        }
+        std::sort(ms.begin(), ms.end());
+        std::printf("sweep slots %d width %d pos %lld pass_ms %.2f (%.2f ... %.2f)\n", k, w, (long long)be.pos(), ms[1],
+                    ms[0], ms[2]);
+    }
+}
+
 void summary(const char* what, std::vector<double> v, const char* unit = "tok/s") {
     std::sort(v.begin(), v.end());
     std::printf("%s: median %.2f %s, range %.2f ... %.2f (%zu rounds)\n", what, v[v.size() / 2], unit, v.front(),
@@ -168,6 +206,7 @@ int run(int argc, char** argv) {
                 o.prefill, o.decode, o.width, o.slots, o.rounds);
     std::vector<double> pre, dec, pms, fms, sms;
     if (o.slots > be->seqs()) throw std::invalid_argument("--slots: the backend has fewer sequences (TONA_SEQS)");
+    if (o.sweep) return sweep(*be, o, vocab), 0;
     const auto round = [&] { return o.slots > 1 ? multi_round(*be, o, vocab) : one_round(*be, o, vocab); };
     const Round w = round();
     std::printf("  warmup: prefill %.2f tok/s, decode %.2f tok/s (not counted)\n", w.prefill_tps, w.decode_tps);
