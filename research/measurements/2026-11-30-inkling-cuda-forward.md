@@ -736,3 +736,66 @@ each GPU; 4,096-token prompt, head 91d69103):
 
 The measured crossing lies between 512 and 768, exactly where the rule sits (64 from 768 tokens): no width is on the wrong side by more
 than the 1 % of the plan. The rule stays; the 512-token gap does not come from the tile choice (BM 64 at 512 is 1.4 % slower).
+
+## E4M3 K and V cache (experiment, off by default)
+
+Plan (written before the run). Prior art: vLLM #70581 and #70582 (E4M3 KV cache for Inkling 2 on Ampere and Ada). Decode attention at 32K
+depth reads 1.07 GB of F16 K and V per token (8 global visits, 134 MB each) and runs at about 66 % of the DRAM bandwidth; E4M3 bytes halve that.
+Change: `TONA_IK_KV_FP8=1` stores the cache as E4M3 bytes (saturating round to nearest even, no scale: K is clipped to the L2 ball
+and V is RMS-normalized, both of order 1), the readers (split-K decode kernel, tensor-core attention) convert to F16 in registers;
+the cache buffers keep their size (half used). Lossy: rule 3. Check 1 (quality): `--nll-ab --width 2048 --nll-tail 512` on the code and
+the shell text (offsets 0 and 1,024) and on the 32,768-token prompt, same binary with the switch off (A) and on (B), per-token -log p of
+both arms (`TONA_NLL_DUMP`), paired difference B - A per arm with its 95 % interval; limit: upper end below 0.01 nats on every text.
+Check 2 (speed): decode rate (`--time 128 --prefill 2048`) at 512, 4,096 and 32,768 tokens and prefill rate at 4,096 and 32,768, switch
+off against on, AB/BA 4 rounds, one arm per GPU, same binary after a full rebuild. Expectation: quality difference of about 0.01 nats
+or less (3 mantissa bits: about 2 % rms error per element, averaged over 128 dimensions and many keys), decode +10 % at 32K (-1.9 ms of
+17.7 ms per token), +2 % at 4K, 0 at 512; prefill +0 to +2 % (the tensor-core attention loads K and V through registers instead of
+asynchronous copies, which can cost as much as the bytes save). Active tooling: `TONA_IK_KV_FP8`, `TONA_NLL_DUMP`.
+
+Result (quiet check ok before 02:47 and after 02:59; same binary, full rebuild, switch off = A, on = B, one arm per GPU swapped every
+round). Check 1, quality, paired difference B - A of -log p per token (95 % interval, `--nll-ab --width 2048 --nll-tail 512`; code and shell:
+four offsets each, 9,996 tokens; 32K: 8,191 tokens):
+
+| Text | Arm | Mean d | 95 % interval | Mean abs d |
+|---|---|---|---|---|
+| Code | narrow | -0.00279 | [-0.00571, +0.00013] | 0.0503 |
+| Code | wide | -0.00012 | [-0.00321, +0.00297] | 0.0499 |
+| Shell | narrow | +0.00045 | [-0.00238, +0.00329] | 0.0501 |
+| Shell | wide | +0.00269 | [-0.00008, +0.00546] | 0.0498 |
+| 32K prompt | narrow | +0.00026 | [-0.00303, +0.00356] | 0.0734 |
+| 32K prompt | wide | +0.00309 | [-0.00042, +0.00660] | 0.0735 |
+
+Upper ends below 0.0066 nats: the quality limit (0.01) holds, though single tokens move by 0.05 to 0.07 nats on average.
+Check 2, speed (mean of 4 rounds): decode 512 depth 74.17 to 73.93 tok/s (-0.3 %), 4,096 71.45 to 71.02 (-0.6 %), 32,768 60.31 to
+59.48 (-1.4 %); prefill 4,096 1,889 to 1,876 (-0.7 %), 32,768 1,724 to 1,672 (-3.1 %). Expectation was +10 % decode at 32K: wrong.
+Halving the bytes did not make the decode attention faster, so it is not limited by the amount of data read. Candidate cause, to be
+tested: the cache is laid out [slot][kv head][dim], so the 256 bytes of one key of one head (128 with E4M3) sit 2 KiB apart and every
+DRAM burst is used in small pieces; the time then follows the number of separate pieces, not the bytes. The E4M3 cache is not kept
+(off by default, code removed again); the per-token NLL dump of `tona-ik-dump` (`TONA_NLL_DUMP`) stays.
+
+## KV cache layout [kv head][slot][dim]
+
+Plan (written before the run). Cause candidate from the E4M3 result: the K and V of one head and one key are 256 bytes, 2 KiB apart in the
+layout [slot][kv head][dim]. Change: [kv head][slot][dim] (all layers; the ring rows per head are `ring_len`, the global ones `max_ctx`): the keys
+of one head are contiguous, a 32-key tile of the tensor-core attention is one 8 KiB block, the decode kernel reads a stream. The arithmetic
+does not change: the logits must be byte-identical (check 1, 4K and 32K, `TONA_DETERMINISTIC=1`, `--last 8`, against 42fc5070; the
+tensor-core path by the wide-logits hash at 4K and the 32K prompt). The host format of `export_kv` and `import_kv` stays
+[position][kv head][dim] (strided copies). Check 2: decode and prefill AB/BA, 4 rounds, one arm per GPU, after a full rebuild, depths 512,
+4,096 and 32,768. Expectation: if the pieces were the cause, the attention at 32K goes from about 66 % towards 85 % of the bandwidth
+(attention 4.5 to about 3.4 ms of 16.6 ms per token): decode +6 % at 32K, +1.5 % at 4K, 0 at 512; prefill +2 % at 32K (the tile loads become
+contiguous), 0 at 4K (tolerance 2 points). If the gain is below 2 % at 32K the layout is not the cause (record, search the next one).
+Active tooling: none.
+
+Result (quiet check ok before 03:12 and after 03:25; full rebuild, binary built 03:02 UTC, SHA-256 3ee62613...; A = 42fc5070, B = head 91d69103
+plus the layout; one arm per GPU, swapped every round). Check 1: narrow logits (`--last 8`) at 4,096 and 32,768 tokens byte-identical, wide logits
+hash at 4,096 (4de89b6fac29acf1) and 32,768 tokens (398316899b841726) identical, `test_cuda_ik_attn` ok: the layout is bit-exact. Check 2
+(mean of 4 rounds): decode 512 73.70 to 74.22 tok/s (+0.7 %), 4,096 70.47 to 71.49 (+1.4 %), 32,768 57.12 to 60.38 (+5.7 %); prefill 4,096
+1,860 to 1,892 (+1.7 %), 32,768 1,704 to 1,730 (+1.6 %). These are the gains of the decode attention and the controller fusion that were
+already measured (+0.6, +1.4, +5.7 % decode; +1.5 % prefill): the layout adds nothing, below the 2 % bar of the plan. The layout
+was not the cause; it is not kept (code removed again).
+
+Where this leaves the decode attention at depth (one place for the next search): K and V of 32K keys are read at about 66 % of the DRAM
+bandwidth after four keys ahead; neither fewer bytes (E4M3: -1.4 %) nor contiguous rows (layout: 0 %) changed the time, so the kernel
+is limited by something per key and not by the bytes: the per-key chain of a warp (5 shuffles for the dot, two exponentials and the
+dependent update of m, s and o) and the 1,536 blocks of 4 warps per token. Untried: one lane per key with the dimensions in registers
+(no shuffles, 4 keys in flight per lane), and fewer, longer splits per block. Both change the order of the sums and go through rule 3.

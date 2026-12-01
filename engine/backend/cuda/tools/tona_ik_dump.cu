@@ -186,6 +186,13 @@ int nll_ab(tona::cuda::IkForward& fw, const std::vector<int32_t>& ids, size_t vo
         for (const size_t p : at) n0.push_back(nll[0][p]), t0.push_back(top[0][p]);
         nll[0] = n0, top[0] = t0;
     }
+    if (const char* dump =
+            std::getenv("TONA_NLL_DUMP")) {  // per-token -log p of both arms, for paired comparisons of builds
+        std::ofstream out(dump, std::ios::binary);
+        for (int arm = 0; arm < 2; arm++)
+            out.write(reinterpret_cast<const char*>(nll[arm].data()),
+                      (std::streamsize)(nll[arm].size() * sizeof(double)));
+    }
     const size_t n = nll[0].size();
     double sum = 0, sq = 0, abs_sum = 0;
     size_t same = 0;
