@@ -20,7 +20,7 @@ set -euo pipefail
 # `engine-macos` (tests.yml) is not in the list on purpose: it has not run on GitHub yet, and a required check that
 # fails for a runner reason (Homebrew, the Metal toolchain download) would block every pull request. Add it after a
 # week of green runs on main.
-REQUIRED_CHECKS=(check-ok tests-ok gpu-golden)
+REQUIRED_CHECKS=(check-ok tests-ok pr-meta-ok gpu-golden)
 REQUIRED_APPROVALS=${REQUIRED_APPROVALS:-0}
 # "active" enforces; "evaluate" only records what the rules would have blocked (first day, docs/contribute/github.md)
 ENFORCEMENT=${ENFORCEMENT:-active}
@@ -122,7 +122,9 @@ main_ruleset() {
                 required_review_thread_resolution: true,
                 allowed_merge_methods: ["squash"]}},
             {type: "required_status_checks", parameters: {
-                strict_required_status_checks_policy: true,
+                # Not strict: an up-to-date rule sends every open pull request back into CI after each merge; the push
+                # run on main checks the merged combination instead (docs/contribute/github.md)
+                strict_required_status_checks_policy: false,
                 required_status_checks: $checks}},
             {type: "code_scanning", parameters: {code_scanning_tools: [
                 {tool: "CodeQL", alerts_threshold: "errors", security_alerts_threshold: "high_or_higher"}]}}
