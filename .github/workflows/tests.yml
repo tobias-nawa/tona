@@ -12,9 +12,14 @@ name: tests
 # scripts/github-setup.sh.
 # A container job runs as root, and the updater refuses to install as root (engine/update/install.cpp), so its
 # tests would fail there: the tests run as the unprivileged user `ci`, which owns the workspace.
+# Drafts run the quick tier only (engine-cpu-tests, clang-tidy, mini-tokens, ui-app); the heavy jobs (sanitizers,
+# OpenSSL 4, hardening, the Fedora gates, coverage, macOS, Windows, Windows CUDA) start when the pull request is ready.
+# A draft cannot merge, and turning it ready starts a new run, so the required checks never pass on the quick tier alone.
 
 on:
   pull_request:
+    # ready_for_review: a draft that turns ready gets the full run (drafts run the quick tier only, see the jobs)
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
 
@@ -76,7 +81,7 @@ jobs:
 
   engine-sanitizers:
     needs: changes
-    if: needs.changes.outputs.cpp == 'true' || needs.changes.outputs.ci == 'true'
+    if: (needs.changes.outputs.cpp == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
     name: engine-sanitizers
     permissions:
       contents: read
@@ -110,7 +115,7 @@ jobs:
     # pinned release tarball, scripts/ci-openssl4.sh; no openssl-devel in this job, so the system library cannot be
     # picked up by mistake).
     needs: changes
-    if: needs.changes.outputs.cpp == 'true' || needs.changes.outputs.ci == 'true'
+    if: (needs.changes.outputs.cpp == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
     name: engine-openssl4
     permissions:
       contents: read
@@ -166,7 +171,7 @@ jobs:
 
   hardening:
     needs: changes
-    if: needs.changes.outputs.cpp == 'true' || needs.changes.outputs.ci == 'true'
+    if: (needs.changes.outputs.cpp == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
     # The host code of the release programs is built with FORTIFY_SOURCE=3, stack protector, stack clash protection, CET,
     # PIE and full RELRO (engine/cmake/hardening.cmake); tools/check_hardening.py proves it on the finished programs.
     # tona-server needs the ROCm toolchain and is checked by the release build (scripts/release-build.sh) with the same
@@ -222,7 +227,7 @@ jobs:
 
   ubuntu-no-gpu:
     needs: changes
-    if: needs.changes.outputs.cpp == 'true' || needs.changes.outputs.py == 'true' || needs.changes.outputs.ci == 'true'
+    if: (needs.changes.outputs.cpp == 'true' || needs.changes.outputs.py == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
     # What a contributor on Ubuntu without an AMD GPU does (docs/contribute/development.md): setup.sh --no-gpu, the gates with
     # clang-tidy, the CPU unit tests, the Python tests. The other jobs run on Fedora only; four defects
     # showed only on a fresh Ubuntu: GCC 13 without znver5, ninja before 1.12 in build-fresh.sh, `just` before 1.40,
@@ -265,7 +270,7 @@ jobs:
 
   coverage:
     needs: changes
-    if: needs.changes.outputs.cpp == 'true' || needs.changes.outputs.py == 'true' || needs.changes.outputs.ci == 'true'
+    if: (needs.changes.outputs.cpp == 'true' || needs.changes.outputs.py == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
     name: coverage
     permissions:
       contents: read
@@ -312,7 +317,7 @@ jobs:
 
   engine-macos:
     needs: changes
-    if: needs.changes.outputs.cpp == 'true' || needs.changes.outputs.ci == 'true'
+    if: (needs.changes.outputs.cpp == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
     # The Metal backend builds and its host tests run on a GitHub-hosted Apple-silicon runner, from the steps of
     # docs/use/macos.md and nothing else: the proof that they work without the backend's owner (docs/backends/README.md#tiers).
     # Only the unit tests run (no model, no speed or quality check); those stay with the maintainer.
@@ -347,7 +352,7 @@ jobs:
 
   engine-windows:
     needs: changes
-    if: needs.changes.outputs.cpp == 'true' || needs.changes.outputs.ci == 'true'
+    if: (needs.changes.outputs.cpp == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
     # Native MSVC build and unit tests of the host engine, updater, client, and installer (docs/use/windows.md).
     # No GPU backend yet: the unit tests, the mini-model token check of the CPU reference, the setup plan and the
     # server's refusal without a backend run (no download).
@@ -493,7 +498,7 @@ jobs:
 
   engine-windows-cuda:
     needs: changes
-    if: needs.changes.outputs.cpp == 'true' || needs.changes.outputs.ci == 'true'
+    if: (needs.changes.outputs.cpp == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
     # Native MSVC + nvcc build of the CUDA backend (docs/use/windows.md, issue #128): compile and link only, for sm_89
     # and sm_120. GitHub runners have no GPU, so nothing runs on the device; the runtime test happens on a Windows GPU
     # machine. The toolkit is the pinned set of NVIDIA redistributable archives below (sha256 checked), not an action.

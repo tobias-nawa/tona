@@ -8,6 +8,8 @@ name: fuzz
 
 on:
   pull_request:
+    # Drafts are not fuzzed; turning a draft ready starts the short run (ready_for_review)
+    types: [opened, synchronize, reopened, ready_for_review]
   schedule:
     - cron: "17 2 * * *"
   workflow_dispatch:
@@ -44,7 +46,7 @@ jobs:
 
   fuzz:
     needs: changes
-    if: needs.changes.outputs.cpp == 'true' || needs.changes.outputs.ci == 'true'
+    if: (needs.changes.outputs.cpp == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
     name: fuzz
     permissions:
       contents: read
