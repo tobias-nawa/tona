@@ -28,7 +28,7 @@ and addressing, not by bytes (`research/measurements/2026-11-12-mac-expert-decod
 Made by `tools/coder_requant/pipeline.py repack --input FILE --out NEW` (the gate and up experts by default,
 `--pattern` for other tensors): a copy of the file (an APFS clone on macOS) with the chosen tensors repacked in place
 and their type fields set to 1018; sizes and offsets stay. Only the Metal backend and the CPU reference read the
-type; the reference backend (HIP) and the CPU expert path do not.
+type; the HIP backend and the CPU expert path do not.
 
 ## TONA_Q6_K_T
 

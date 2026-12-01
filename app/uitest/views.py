@@ -41,9 +41,21 @@ def wait_text(page, selector: str, text: str) -> None:
     wait_until(lambda: text in page.inner_text(selector), f"{text!r} in {selector}")
 
 
+# Scroll containers (overflow-x auto or scroll) with content wider than the box: they show a sideways scrollbar.
+# Code, preformatted text and tables may scroll sideways on purpose.
+SIDEWAYS_JS = """
+() => [...document.querySelectorAll("body *")]
+  .filter((e) => /auto|scroll/.test(getComputedStyle(e).overflowX) && e.scrollWidth > e.clientWidth + 1)
+  .filter((e) => !e.closest("pre, code, table"))
+  .map((e) => `${e.tagName.toLowerCase()}${e.id ? "#" + e.id : ""}.${e.className} ${e.scrollWidth} in ${e.clientWidth}`)
+"""
+
+
 def no_hscroll(page, view: str) -> None:
     wide = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
     expect(wide <= 0, f"{view}: the page scrolls sideways by {wide}px")
+    inner = page.evaluate(SIDEWAYS_JS)
+    expect(not inner, f"{view}: scrolls sideways inside: {inner}")
 
 
 def titles(page) -> list[str]:
@@ -56,12 +68,19 @@ def test_signin(env: Env) -> None:
     page.wait_for_selector("#signin:not([hidden])", timeout=WAIT)
     expect("Open the link that tona-app printed" in page.inner_text("#signin"), "the sign-in page says what to do")
     expect(page.locator("#app").is_hidden(), "the app stays hidden without a session")
+    for button in ("#search-open", "#settings-open"):
+        expect(page.get_attribute(button, "hidden") is not None, f"{button} leads to a 401: hidden until signed in")
+    page.keyboard.press("Control+k")
+    expect(not page.locator("#search-dialog").is_visible(), "Ctrl+K opens nothing before sign-in")
     env.shot(page, "signin")
     page = env.ctx.new_page()  # a hash change alone does not reload the page
     page.goto(env.base + "/#token=" + "cd" * 32)
     page.wait_for_selector("#signin:not([hidden])", timeout=WAIT)
     expect(page.locator("#app").is_hidden(), "a wrong token does not sign in")
     expect("#token" not in page.url, "the token leaves the address bar")
+    signed_in = env.open()
+    for button in ("#search-open", "#settings-open"):
+        expect(signed_in.get_attribute(button, "hidden") is None, f"{button} is there once signed in")
 
 
 def test_chats(env: Env) -> None:
@@ -122,6 +141,38 @@ def test_rename_and_delete(env: Env) -> None:
     expect(len(titles(page)) == 2, "the chat is gone from the list")
 
 
+LONG_TITLE = "A chat whose title is far too long for the list because it keeps going and going and going until the end"
+
+
+def test_long_title_in_the_list(env: Env) -> None:
+    """A long title is cut with an ellipsis; the list never scrolls sideways."""
+    page = env.open()
+    env.to_list(page)
+    page.click("#chat-list .item >> text=Garden plan")
+    page.wait_for_selector("#messages li >> nth=1", timeout=WAIT)
+    if env.phone:
+        page.click("#more")
+        page.click("#sheet-rename")
+    else:
+        page.click("#rename")
+    page.fill("#rename-input", LONG_TITLE)
+    page.press("#rename-input", "Enter")
+    wait_text(page, "#chat-title", "A chat whose title")
+    env.to_list(page)
+    box = page.evaluate(
+        """() => { const l = document.getElementById("chat-list"), i = l.querySelector(".item");
+        const r = i.getBoundingClientRect().right;
+        return { list: [l.scrollWidth, l.clientWidth], item: [i.scrollWidth, i.clientWidth, r],
+                 right: l.getBoundingClientRect().right, ellipsis: getComputedStyle(i).textOverflow }; }"""
+    )
+    expect(box["list"][0] <= box["list"][1], f"the chat list scrolls sideways: {box['list']}")
+    expect(box["item"][2] <= box["right"] + 1, f"the item sticks out of the list: {box}")
+    expect(
+        box["item"][0] > box["item"][1] and box["ellipsis"] == "ellipsis", f"the long title is not cut with ...: {box}"
+    )
+    env.shot(page, "chat-list-long-title")
+
+
 def test_notes(env: Env) -> None:
     page = env.open()
     env.to_list(page)
@@ -151,6 +202,12 @@ def test_search(env: Env) -> None:
     expect(page.locator("#search-results .hit").count() >= 2, "a note and a chat are found")
     settle()
     env.shot(page, "search")
+    page.keyboard.press("Escape")
+    wait_until(lambda: not page.locator("#search-dialog").is_visible(), "one Escape closes the search, text or not")
+    page.keyboard.press("Control+k") if not env.phone else page.click("#search-open-phone")
+    page.wait_for_selector("#search-dialog[open]", timeout=WAIT)
+    page.keyboard.type("zucchini")
+    page.wait_for_selector("#search-results .hit", timeout=WAIT)
     page.click("#search-results .hit >> nth=0")
     wait_until(lambda: not page.locator("#search-dialog").is_visible(), "the search closes on a hit")
     wait_until(
@@ -201,6 +258,7 @@ ALL = [
     test_chats,
     test_ask_and_answer,
     test_rename_and_delete,
+    test_long_title_in_the_list,
     test_notes,
     test_search,
     test_settings,

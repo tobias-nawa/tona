@@ -1,6 +1,6 @@
-# Reference platform
+# AMD RX 9060 XT profile (hip-gfx1200)
 
-The machine the reference backend exploits. "Measured" numbers come from `research/measurements/` (file in the source
+The machine the HIP backend is tuned on. "Measured" numbers come from `research/measurements/` (file in the source
 column).
 
 | | | Source |
@@ -36,6 +36,6 @@ column).
 | | Decode | Prefill | Source |
 |---|---:|---:|---|
 | This engine, bench-set code, 64 GB RAM | 89.2 tok/s | 1,741 tok/s (13K prompt) | 2026-10-27-ram-limit |
-| Ceiling of this platform | ~70 passes/s (3.52 GB dense + 0.98 GB experts per pass at 315 GB/s; the dense bytes are the GGUF's 4.11 GB with the hyper-connection down/up weights as Q8_0 instead of BF16, `tools/gguf_info.py --tensors` and `engine/gpu/arch/qwen4exp/residual.cpp`), with MTP (~2.5 tokens/pass) ~175 tok/s | 93 TFLOPS f16 / 186 fp8 | research/06, 2026-10-22-micro |
+| Ceiling of this platform | ~70 passes/s (3.52 GB dense + 0.98 GB experts per pass at 315 GB/s; the dense bytes are the GGUF's 4.11 GB with the hyper-connection down/up weights as Q8_0 instead of BF16, `tools/gguf_info.py --tensors` and `engine/backends/hip/models/qwen4exp/residual.cpp`), with MTP (~2.5 tokens/pass) ~175 tok/s | 93 TFLOPS f16 / 186 fp8 | research/06, 2026-10-22-micro |
 
 The binding limit for decode is VRAM bandwidth (315 GB/s), not RAM or PCIe. Prefill is compute-bound.

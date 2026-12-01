@@ -8,7 +8,7 @@ finished pull request text for you to read and send. The agent asks only at the 
 ```text
 hw_report -> which GPU/ISA, how much RAM and VRAM?
   |
-  +-- a backend for this GPU/ISA exists (engine/backend/<name>/, README platform table)
+  +-- a backend for this GPU/ISA exists (engine/backends/<name>/, README platform table)
   |     -> path A: optimize for this class
   |
   +-- no backend, a GPU or accelerator is present
@@ -18,13 +18,15 @@ hw_report -> which GPU/ISA, how much RAM and VRAM?
         -> path C: stop and report honestly what is missing; no pull request
 ```
 
-On the reference platform path A is a change to the reference backend; AGENTS.md rule 1 decides what lands.
+Path A is a change inside an existing backend; AGENTS.md rule 1 decides what lands.
+A new backend is a directory `engine/backends/<b>/` with `register.cpp` (one `register_backend()`), `profiles/`,
+`models/<arch>/`, its own CMake module file and AGENTS.md.
 
 ### Where the agent asks the human (and only there)
 
 - **ASK: downloads** above 5 GB: size and target folder, wait for a yes.
 - **ASK: risky GPU tests** (a kernel that waits on the CPU, first run of new device code, anything that can hang the
-  GPU): warn first ([GPU safety](../../AGENTS.md#gpu-safety-reference-backend)).
+  GPU): warn first ([GPU safety](../../engine/backends/hip/AGENTS.md#safety)).
 - **ASK: licenses** unknown or not MIT-compatible ([model licenses](licenses.md#models)).
 - **ASK: lossy levers** beyond the quality check of [backends/README.md](../backends/README.md#checks).
 - **ASK: which model(s)?** Measure at least one. Default: the recommended model of your hardware class in the
@@ -51,12 +53,12 @@ On the reference platform path A is a change to the reference backend; AGENTS.md
 1. **Detect:** `python3 tools/hw_report.py` (`--json`, `--model FILE`, `--hash`). Keep the output: it is the "Test
    conditions" block.
 2. **Find your class** in [docs/hardware/README.md](../hardware/README.md) and read `docs/hardware/<class>.md`.
-3. **Pick the path.** Compare the GPU architecture with the [README](../../README.md#hardware) table and `engine/backend/`.
+3. **Pick the path.** Compare the GPU architecture with the [README](../../README.md#hardware) table and `engine/backends/`.
    A new backend: read [backends/README.md](../backends/README.md), [blueprint.md](../backends/blueprint.md) and your platform's page in
    [backends/](../backends/cuda.md) first.
 4. **Measure the limits:** memory bandwidth (RAM, VRAM), compute peak, PCIe link, what the model needs. State "the
-   ceiling is X, we are at Y, the next step is Z" ([Approach](../../AGENTS.md#approach)); [reference-platform.md](../backends/reference-platform.md)
-   shows the tools as examples.
+   ceiling is X, we are at Y, the next step is Z" ([Approach](../../AGENTS.md#approach)); [hardware classes](../hardware/README.md)
+   show the tools as examples.
 5. **Plan first:** open `research/measurements/<date>-<topic>.md` with the `hw_report` output and the plan: scope,
    expectation with tolerance and source, active tooling ([measurement.md](measurement.md)).
 6. **Measure only on a quiet machine.** Before every run: `python3 tools/quiet_check.py --json > work/quiet-before.json`
@@ -98,7 +100,7 @@ On the reference platform path A is a change to the reference backend; AGENTS.md
 
 ## What the agent never does
 
-- Slow or worsen the reference, or change shared code without before/after on it.
+- Slow or worsen a tier-1 backend, or change shared code without before/after on the affected profiles.
 - Measure on a machine `quiet_check.py` calls busy, or keep a disturbed run silently.
 - Report an unmeasured number, round away spread, or compare runs under different conditions.
 - Weaken or skip a gate, test or golden reference.
@@ -117,7 +119,7 @@ On the reference platform path A is a change to the reference backend; AGENTS.md
 - **Models:** which model(s) were implemented and measured (at least one), which were not.
 - **Plan and results:** measurement files (plan first, spread, rates named) and the BENCHMARKS row.
 - **Correctness:** identical tokens or the quality check, with commands.
-- **Effect on the reference:** untouched, or before/after.
+- **Profiles affected:** from `tools/select_checks.py`, untouched or before/after.
 - **Gates:** the tail of `just lint` and the tests, green.
 - **A named owner** for a backend the maintainers cannot run ([backends/README.md](../backends/README.md#tiers)).
 

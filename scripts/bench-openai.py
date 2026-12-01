@@ -24,7 +24,7 @@ PROMPTS = {
     "rust": "Write a Rust function that checks whether a string is a valid IPv4 address, with tests. Only code.",
     "explain": "Explain how a hash map handles collisions, in a few paragraphs.",
 }
-# fixed copy (start of engine/gpu/prefill.hip at 7c48965) so the prompt does not change with the code
+# fixed copy (start of engine/backends/hip/kernels/prefill.hip at 7c48965) so the prompt does not change with the code
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "bench-long-code.txt")) as f:
     CODE = f.read()
 LONG = "Summarize what the following HIP code does, as a bullet list.\n\n```cpp\n" + CODE + "\n```"

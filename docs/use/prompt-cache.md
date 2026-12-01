@@ -42,7 +42,7 @@ Behind a checkpoint even a short rest (at most `TONA_PREFILL_MIN` = 32 tokens, w
 - `scripts/golden-server.sh` case `hit` (`GOLDEN_MODEL=mini` takes seconds): the start of the last message, the fork, a
   warm-up head, a warm-up of exactly the prompt, and the same prompt again, each answered by a server with checkpoints
   and by a server with `TONA_PROMPT_SLOTS=1` (none written); the pairs must be byte-equal. On main every pair differs.
-- `tona-gpu-gen --teacher TEXT --mega` with `TONA_TEACHER_TAIL` and `TONA_TEACHER_CUTS`: logits of the tail after a prefill
+- `tona-hip-gen --teacher TEXT --mega` with `TONA_TEACHER_TAIL` and `TONA_TEACHER_CUTS`: logits of the tail after a prefill
   cut at chosen tokens against the unsplit prefill, for a quality or invariance check of a kernel change.
 
 ## Known limits

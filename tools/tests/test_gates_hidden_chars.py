@@ -75,7 +75,7 @@ def test_json_escape_of_a_hidden_character():
     "path",
     [
         "AGENTS.md",
-        "engine/backend/metal/AGENTS.md",
+        "engine/backends/metal/AGENTS.md",
         "CLAUDE.md",
         ".claude/skills/a/SKILL.md",
         "tools/agent_files/research-before-building.md",
