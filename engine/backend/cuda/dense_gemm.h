@@ -1,0 +1,34 @@
+// The dense matrices of the batched prefill (the Coder, Gemma and Nemotron-H engines) through the F16 tensor-core GEMM
+// of kernels/ik_gemm.h: the quantised weights are decoded in the kernel, with no F16 copy of the matrix. The tile rows
+// follow the token count (a tile taller than the tokens wastes its rows); the k loop is sequential, so the sum order of
+// a row does not depend on the number of tokens or on the cut of a prompt (docs/use/prompt-cache.md).
+#pragma once
+#include <cuda_fp16.h>
+#include <cuda_runtime.h>
+
+#include <cstdint>
+
+#include "backend/cuda/kernels/ik_gemm.h"
+
+namespace tona::cuda {
+
+// y[n_tok][out_rows] = x[n_tok][k] * W^T in F32. False when the matrix is not one this kernel takes (type, or a k or
+// out_rows its tiles do not cover): the caller keeps its other path.
+struct DenseMat {
+    uint32_t type;
+    const uint8_t* w;
+    int64_t row_bytes;
+    int out_rows, k;
+};
+
+inline bool dense_gemm(const DenseMat& m, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st) {
+    if (!ik_gemm_supported(m.type) || m.k % kIkGemmBk != 0 || m.out_rows % 2 != 0 || n_tok <= 0) return false;
+    IkGemmArgs a{};
+    a.w = m.w, a.xh = x_f16, a.y = y_f32, a.row_bytes = m.row_bytes, a.exp_bytes = 0;
+    a.k = m.k, a.out_rows = m.out_rows, a.x_div = 1, a.dense_n = n_tok;
+    if (n_tok <= 32) return a.n_tasks = 1, ik_gemm_launch<32>(m.type, a, a.n_tasks, st);
+    if (n_tok <= 64) return a.n_tasks = (n_tok + 63) / 64, ik_gemm_launch<64>(m.type, a, a.n_tasks, st);
+    return a.n_tasks = (n_tok + 127) / 128, ik_gemm_launch<128>(m.type, a, a.n_tasks, st);
+}
+
+}  // namespace tona::cuda

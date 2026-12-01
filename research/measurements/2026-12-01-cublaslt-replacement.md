@@ -34,3 +34,16 @@ around the calls (our own code), 4,096-token prefill, both cards; no kernel-leve
 Prior art (inspiration only): quantised-weight matrix kernels that decode in the main loop (llama.cpp MMQ, ggml-org/llama.cpp#33351) and tensor-core tiling in the literature. What we do
 differently: our decode is per sub-block into F16 shared memory with the scale folded in one rounding (`ik_h_store_*`), a single-buffered weight tile with cp.async activations for five
 blocks per SM, split-K partial sums with a fixed order, and grouped tasks per expert over one launch; none of it taken from those sources.
+
+## Step 1, dense matrices: plan of the first run (written before it)
+
+Change: `dense_gemm()` (`engine/backend/cuda/dense_gemm.h`) in the three `gemm_raw` of the batched prefill (Coder `prefill.cu`, Gemma-type `q4_prefill.cu`, Nemotron-H `nh_prefill.cu`):
+the weights of types in `ik_gemm_supported` are decoded in the `k_ik_gemm` family (BM 32 / 64 / 128 by token count, `IkGemmArgs::dense_n` replaces the task list), no F16 copy of the
+matrix, F32 accumulation (the `fp16_acc` option is not used on this path). Other types and shapes (BF16, F16 and F32 matrices, k not a multiple of 64) keep the old path for now.
+Temporary A/B switch `TONA_CUDA_OWN_GEMM=0` (removed in step 3). Unit test: `test_cuda_ik_gemm` dense by token count, BM 32 / 64 / 128, all 13 types (done: 39 cases ok).
+Run: Coder (IQ1_M), `tona-bolt-bench ... --prompt N --gen 64 --ctx 18000 --prefill-rounds 1 --logits-out`, prompts 4,096 and 16,384, arms O (own kernels) and L (`TONA_CUDA_OWN_GEMM=0`),
+3 rounds AB/BA, RTX 5060 Ti under the timing lock; the prefill tok/s of the warm round and the first decode logits of both arms (deviation, top-1 agreement). The 4090 follows after the
+5060 Ti if the first card is not worse. Expectation: the dense matrices are 20 to 40 % of the Coder prefill pass (the rest: experts through the library, attention, DeltaNet, CPU experts);
+the own kernel saves the dequantise pass (one F16 write and read of every matrix per chunk) and runs at 36 to 40 TFLOPS against the library's unknown rate, so the dense part changes by -10 to
++30 % and the prefill by -3 to +10 % (tolerance wide: no earlier number on this model). The decision rule of the replacement: no cell below the library; a cell below says by how much and why before moving on.
+Size: 2 prompts x 2 arms x 3 rounds = 12 processes of about 1.5 minutes = 18 minutes; the spread of the earlier cells (below 0.5 %) is far under the effect sizes that matter (3 %).

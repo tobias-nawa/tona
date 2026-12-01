@@ -2,6 +2,7 @@
 #include <cstring>
 #include <stdexcept>
 
+#include "backend/cuda/dense_gemm.h"
 #include "backend/cuda/kernels/attn.h"
 #include "backend/cuda/kernels/flash_attn_tc.h"
 #include "backend/cuda/kernels/ops.h"
@@ -165,6 +166,10 @@ void Q4PrefillEngine::alloc_buffers() {
 
 void Q4PrefillEngine::gemm_raw(const RawMat& mat, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st,
                                int canon_m) {
+    // Our own kernel (decodes the quantised weights in place); TONA_CUDA_OWN_GEMM=0 keeps the F16 copy and the library
+    // for the A/B runs
+    static const bool own = env::integer("TONA_CUDA_OWN_GEMM", 1) != 0;
+    if (own && dense_gemm({mat.type, mat.ptr, mat.rb, mat.out_rows, mat.k}, x_f16, y_f32, n_tok, st)) return;
     kern::launch_dequant_to_f16({mat.type, mat.ptr, m_.w_f16, mat.rb, mat.out_rows, mat.k}, st);
     lt_.gemm_nt(x_f16, m_.w_f16, y_f32, {n_tok, mat.out_rows, mat.k, false, -1, canon_m}, st);
 }

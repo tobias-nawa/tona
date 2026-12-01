@@ -92,17 +92,24 @@ double worst_error(const std::vector<float>& y, const std::vector<float>& wf, co
 }
 
 // The F16 GEMM: activations rounded to F16, weights scaled to F16 in shared memory (about 1e-3 of the sum of |terms|)
+// Normal activations rounded to F16 (xr: the rounded values as floats)
+void random_activations(std::vector<__half>& xh, std::vector<float>& xr) {
+    std::normal_distribution<float> nd(0.0f, 1.0f);
+    for (size_t i = 0; i < xh.size(); ++i) xh[i] = __float2half(nd(rng)), xr[i] = __half2float(xh[i]);
+}
+
+// One matrix with a task list, the experts grouped, or one matrix with the tiles taken from the token count
+enum class Mode { tasks, grouped, by_count };
+
 template <int BM, int BN = 64>
 int check_half(const TypeInfo& ti, const std::vector<uint8_t>& w, const std::vector<float>& wf, int rows, int k,
-               bool grouped) {
+               Mode mode) {
+    const bool grouped = mode == Mode::grouped, dense_n = mode == Mode::by_count;
     const int n_exp = 4, per = grouped ? rows / n_exp : rows, tokens = grouped ? 40 : 100, nu = 3;
     const int np = grouped ? tokens * nu : tokens;
-    std::vector<float> xf((size_t)tokens * k);
-    std::normal_distribution<float> nd(0.0f, 1.0f);
-    for (auto& v : xf) v = nd(rng);
-    std::vector<__half> xh(xf.size());
-    std::vector<float> xr(xf.size());
-    for (size_t i = 0; i < xf.size(); ++i) xh[i] = __float2half(xf[i]), xr[i] = __half2float(xh[i]);
+    std::vector<__half> xh((size_t)tokens * k);
+    std::vector<float> xr(xh.size());
+    random_activations(xh, xr);
     std::vector<int> ids((size_t)np);
     for (int p = 0; p < np; ++p) ids[(size_t)p] = grouped ? (p / nu + 2 * (p % nu)) % n_exp : 0;
     DevBuf dw = upload(w), dxh = upload(xh), dids = upload(ids), dy((size_t)np * per * 4);
@@ -117,6 +124,8 @@ int check_half(const TypeInfo& ti, const std::vector<uint8_t>& w, const std::vec
             <<<1, 256>>>(dids.as<int>(), np, n_exp, dpairs.as<int32_t>(), dtasks.as<IkGemmTask>(), dn.as<int>());
         a.pairs = dpairs.as<int32_t>(), a.tasks = dtasks.as<IkGemmTask>(), a.n_tasks_dev = dn.as<int>();
         a.x_div = nu, grid = a.n_tasks = np / BM + n_exp;
+    } else if (dense_n) {  // one matrix, tiles of BM rows from the token count, no task list
+        a.dense_n = tokens, a.x_div = 1, grid = a.n_tasks = (tokens + BM - 1) / BM;
     } else {
         const IkGemmTask t{0, 0, 0, tokens};
         cuda_check(cudaMemcpy(dtask1.raw(), &t, sizeof t, cudaMemcpyHostToDevice), "task");
@@ -126,8 +135,9 @@ int check_half(const TypeInfo& ti, const std::vector<uint8_t>& w, const std::vec
     cuda_check(cudaDeviceSynchronize(), "half gemm");
     const auto y = download<float>(dy, (size_t)np * per);
     const double worst = worst_error(y, wf, xr, ids, {np, per, k, grouped ? nu : 1, grouped});
-    std::printf("%s: F16 GEMM %s BM %d BN %d, worst error relative to the sum of |terms| %.2e, %s\n", ti.name,
-                grouped ? "grouped" : "dense", BM, BN, worst, worst < 3e-3 ? "ok" : "FAILED");
+    std::printf("%s: F16 GEMM %s%s BM %d BN %d, worst error relative to the sum of |terms| %.2e, %s\n", ti.name,
+                grouped ? "grouped" : "dense", dense_n ? " by token count" : "", BM, BN, worst,
+                worst < 3e-3 ? "ok" : "FAILED");
     return worst < 3e-3 ? 0 : 1;
 }
 
@@ -213,8 +223,11 @@ int main(int argc, char** argv) {
         const auto w = random_rows(ti, rows, k);
         std::vector<float> wf((size_t)rows * k);
         tona::dequantize_rows(ti.type, w.data(), 0, rows, k, wf.data());
-        fails += check_half<128>(ti, w, wf, rows, k, false) + check_half<32>(ti, w, wf, rows, k, true) +
-                 check_half<64>(ti, w, wf, rows, k, true) + check_half<64, 128>(ti, w, wf, rows, k, true);
+        fails +=
+            check_half<128>(ti, w, wf, rows, k, Mode::tasks) + check_half<32>(ti, w, wf, rows, k, Mode::grouped) +
+            check_half<64>(ti, w, wf, rows, k, Mode::grouped) + check_half<64, 128>(ti, w, wf, rows, k, Mode::grouped) +
+            check_half<32>(ti, w, wf, rows, k, Mode::by_count) + check_half<64>(ti, w, wf, rows, k, Mode::by_count) +
+            check_half<128>(ti, w, wf, rows, k, Mode::by_count);
     }
     std::printf(fails ? "test_cuda_ik_gemm: %d FAILED\n" : "test_cuda_ik_gemm: ok\n", fails);
     return fails ? 1 : 0;

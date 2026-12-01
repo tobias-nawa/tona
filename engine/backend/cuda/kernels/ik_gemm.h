@@ -85,9 +85,19 @@ struct IkGemmArgs {
     int k, out_rows, x_div;
     int n_tasks;
     const int* n_tasks_dev = nullptr;
+    int dense_n = 0;  // > 0: one weight matrix, tokens 0..dense_n of x in tiles of BM rows; no task list (tasks unused)
 };
 
 constexpr int kIkGemmBn = 64, kIkGemmBk = 64;
+
+// The tile of this block: from the task list, or for a dense matrix (dense_n > 0) the rows blockIdx.y * bm on
+__device__ __forceinline__ IkGemmTask ik_gemm_task(const IkGemmArgs& a, int bm) {
+    if (a.dense_n > 0) {
+        const int m0 = (int)blockIdx.y * bm;
+        return {0, 0, m0, min(bm, a.dense_n - m0)};
+    }
+    return a.tasks[blockIdx.y];
+}
 
 // Row of 64 halves (128 bytes), the 16-byte chunks of a row swizzled by the row so that ldmatrix reads are conflict
 // free
@@ -252,7 +262,7 @@ static __global__ void __launch_bounds__(BN * 2, ik_gemm_min_blocks<BM, BN>()) k
     if ((int)blockIdx.y >= (a.n_tasks_dev ? *a.n_tasks_dev : a.n_tasks)) return;
     constexpr int WM = IkGemmShape<BM, BN>::WM, MT = IkGemmShape<BM, BN>::MT, NT = IkGemmShape<BM, BN>::NT;
     __shared__ IkGemmSmem<BM, BN> s;
-    const IkGemmTask tk = a.tasks[blockIdx.y];
+    const IkGemmTask tk = ik_gemm_task(a, BM);
     const int n0 = blockIdx.x * BN;
     float acc[MT][NT][4] = {};
     // While the tile of K chunk i is multiplied, the activations of chunk i + 1 are on their way (cp.async) and its
@@ -331,7 +341,7 @@ static __global__ void __launch_bounds__(128, 5) k_ik_gemm_split(IkGemmArgs a) {
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
     if ((int)blockIdx.y >= (a.n_tasks_dev ? *a.n_tasks_dev : a.n_tasks)) return;
     __shared__ IkSplitSmem s;
-    const IkGemmTask tk = a.tasks[blockIdx.y];
+    const IkGemmTask tk = ik_gemm_task(a, 32);
     const int n0 = blockIdx.x * kIkGemmBn;
     float acc[2][8][4] = {};
     const int n_chunks = a.k / kIkGemmBk;
