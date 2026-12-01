@@ -10,9 +10,11 @@ the Go version today); it runs when app/go.mod changes and in CI on all files.
 """
 
 import os
+import shutil
 import subprocess
 import sys
 import tomllib
+from pathlib import Path
 
 from common import fail_if_empty, gate_files, repo_root, report
 
@@ -20,10 +22,39 @@ from common import fail_if_empty, gate_files, repo_root, report
 TARGETS = [("linux", "amd64"), ("linux", "arm64"), ("darwin", "arm64"), ("darwin", "amd64"), ("windows", "amd64")]
 
 
+def git_bash() -> str:
+    """bash.exe of Git for Windows: PATH may hold WSL's System32 bash, which cannot run scripts/go.sh."""
+    git = shutil.which("git")
+    if git:
+        # <git>/cmd/git.exe or <git>/bin/git.exe: bash.exe is in <git>/bin and <git>/usr/bin
+        base = os.path.dirname(os.path.dirname(os.path.realpath(git)))
+        for sub in ("bin", "usr/bin"):
+            cand = os.path.join(base, sub, "bash.exe")
+            if os.path.isfile(cand):
+                return cand
+    for var in ("ProgramFiles", "ProgramW6432", "LocalAppData"):
+        cand = os.path.join(os.environ.get(var, ""), "Git", "bin", "bash.exe")
+        if os.environ.get(var) and os.path.isfile(cand):
+            return cand
+    raise SystemExit(
+        "go.py: bash.exe of Git for Windows not found; install Git for Windows (https://gitforwindows.org)"
+    )
+
+
+def is_windows() -> bool:
+    return os.name == "nt"
+
+
+def go_command(root: Path) -> list[str]:
+    script = str(root / "scripts/go.sh")
+    # Windows cannot execute a shebang script (WinError 193)
+    return [git_bash(), script] if is_windows() else [script]
+
+
 def go(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     root = repo_root()
     return subprocess.run(
-        [str(root / "scripts/go.sh"), *args],
+        [*go_command(root), *args],
         capture_output=True,
         text=True,
         cwd=root / "app",
