@@ -1,0 +1,3 @@
+Tona (tona-server) on http://127.0.0.1:8679 (Anthropic: /v1/messages, OpenAI: /v1/chat/completions), without key, loading ...
+pass costs derived in 26.5 s: width 1 23.6, 2 38.5, 4 49.6, 8 73.6 ms, per further slot 1.1 ms, per token and 1000 positions 0.441 ms, per slot and 1000 positions 0.501 ms
+loaded in 27.0 s: context 16384 (KV int8 3.74 GB in VRAM), VRAM 26.26 GB, 0 expert slots per layer, 0.0 GB pinned

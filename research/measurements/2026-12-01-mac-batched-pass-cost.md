@@ -191,3 +191,52 @@ costs more at 15K than at 3.5K) and that the single-slot table of the old run wa
 - **Decision rule**: default `derived` if no cell is below -0.5 % (the spread) and the mean over the cells is above 0.
 - **Active tooling**: `TONA_METAL_COSTS`, production numerics (and `TONA_DETERMINISTIC=1` in the identity check only),
   `TONA_METAL_BATCH_MULTI=1`; no profiler. No build or other GPU job during the runs.
+
+### Changes of the plan while building (before the A/B)
+
+- Model: the depth term of the further slot was added after the first fits: `t = t0(N) + s (K - 1) + a sum n_i pos_i / 1000
+  + b (sum pos_i - max pos_i) / 1000`. The single-slot depth fit (`a`) alone left the batched pass 15 % low at 3.5K (4 slots,
+  8 tokens: 95.8 ms predicted, 108.6 ms measured at 3.5K); `b` takes the cache of each further slot.
+- Derived values at 16K context (3 to 4 starts each, depth 4096, 7 passes per point): `a` 0.44 to 0.52 ms per token and
+  1000 positions (spread 8 %), `b` 0.11 to 0.50 (noisy, 30 %, its share of a pass is 0.5 to 2 ms at 4K), `s` 0.8 to 2.1 ms
+  per further slot, `t0(8)` 71.7 to 74.0 ms (spread 3 %), derivation 25 s at the first start, 0.0 s when read from the
+  cache (the start without it is 0.5 s). The 3.5K batched points with 3 and 4 slots stay 7 to 12 % above the model: the
+  cache scan of more than two slots is not seen by the two-slot depth point. The A/B shows whether that matters.
+- Next step, not in this plan (hint of the maintainer): re-fitting while the server is idle (no request, machine quiet,
+  abort on any request, values switched only between requests, frozen under `TONA_DETERMINISTIC=1`) or from the
+  generator's own pass timings; written only if the start fit drifts (thermals, other load).
+
+## Results of the A/B of the derived costs (2026-12-01)
+
+Ornith, summarisation prompt, 128 tokens, 4 rounds, production numerics, `TONA_METAL_BATCH_MULTI=1`, 2 starts per cell and arm
+(arm order alternating), mean of the two start medians of the combined decode in tok/s; arm 0 the old table, arm 1 the
+costs derived at the first start of the cell (cache for the second). Raw data: `ab-v1-linear/` and `ab/` of the log
+folder `2026-12-01-mac-batched-pass-cost-logs/`.
+
+| Cell | v1 (linear: `t0 + s (K-1) + a n pos`) old -> derived | v2 (`+ c pos` per slot, `+ b` per further slot, depth point 8192) old -> derived | Tokens per pass v2 (old, derived) |
+|---|---|---|---|
+| 4K x 4 | 62.46 -> 63.55 (+1.8 %) | 62.59 -> 62.98 (+0.6 %) | 1.45 1.36 -> 1.55 1.45 |
+| 4K x 2 | 51.23 -> 52.52 (+2.5 %) | 51.20 -> 52.66 (+2.9 %) | 1.87 1.65 -> 2.02 1.91 |
+| 16K x 1 | 30.75 -> 31.90 (+3.8 %) | 31.01 -> 31.04 (+0.1 %) | 1.78 -> 1.76 |
+| 16K x 2 | 39.31 -> 38.51 (-2.0 %) | 38.52 -> 38.08 (-1.1 %), old arm 37.77 and 39.27 | 2.05 1.91 -> 2.15 1.84 |
+| 32K x 1 | 26.10 -> 25.21 (-3.4 %) | 26.21 -> 26.43 (+0.9 %) | 2.37 -> 2.13 |
+
+Read against the plan (decision rule: no cell below -0.5 % and a mean above 0):
+
+- v1 broke the rule at 16K x 2 (-2.0 %) and 32K x 1 (-3.4 %): at 32K the derived cost of a further token (`a` 0.48 ms per
+  token and 1000 positions, 15 ms at 32K) was above the real one, tokens per pass fell from 2.37 to 1.88. The tokens of a slot
+  share the scan of its cache, so the cost per token is below the linear one in the depth.
+- v2 is inside the spread at 32K x 1 (+0.9 %) and 16K x 1 (+0.1 %), small gains at 4K (+0.6, +2.9 %), and 16K x 2 is -1.1 %
+  with an old arm whose two starts differ by 4 % (37.77 against 39.27): the cell is not resolved by 2 starts. Mean over the
+  cells +0.9 %. Not a clear win and not a loss: the gain is within +1 to +3 % where it exists.
+- The derived terms vary from start to start more than the effect they produce: `a` 0.38 to 0.59 ms (spread 20 %), the scan
+  term `c` 0.00 to 0.27, the further-slot term `b` 0.00 to 0.93, `t0(8)` 71.7 to 74.2 ms (spread 3.5 %). The free fit of
+  four depth coefficients from points at one depth is not stable enough to be the physical model asked for.
+
+Decision: `TONA_METAL_COSTS` stays 0 (the old table), because no cell gains more than 3 % and 16K x 2 does not clear the
+rule; the derivation, its cache and the generator terms stay as opt-in, and `PassCosts` fields default to 0, so nothing
+changes for another backend.
+
+Decision: the next step is a model whose terms have a physical meaning and fewer free numbers (weight bytes over bandwidth,
+per-layer latency, KV bytes times depth over bandwidth), checked on shapes it was not fitted on (maintainer rule #185),
+because the free fit above is too noisy.

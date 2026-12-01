@@ -1,0 +1,16 @@
+### Test conditions
+
+- CPU: Apple M1 Max, 10 cores / 10 threads
+- GPU: Apple M1 Max, 32.0 GiB unified memory
+- RAM: 32.0 GiB
+- OS: macOS 27.0.1, kernel 27.0.0 (arm64)
+- Driver and toolkit: no toolkit found
+- TONA_* variables: `TONA_GPU_LOCK=~/Projects/inference-engine/work/gpu.lock` `TONA_GPU_LOCK_HELD=1`
+- cgroup limits of this shell: none set
+- Load average (1, 5, 15 min): 4.41, 5.49, 4.59
+- CPU use by other programs over 0.5 s: 6.2 % of all threads
+- sandbox: no
+- Commit: `70bef856` (dirty tree)
+- Quiet check (2026-12-01 07:44:06): warning
+  - warning: other programs use 5.2 % of all CPU threads
+  - warning: load average 4.41 is high (it lags a minute)

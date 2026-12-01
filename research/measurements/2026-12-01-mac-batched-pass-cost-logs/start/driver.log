@@ -1,0 +1,4 @@
+{'mode': '1', 'cache': '0', 'start': 0, 'ready_s': 27.58, 'derived': 'pass costs derived in 26.6 s: width 1 23.2, 2 38.1, 4 49.2, 8 73.9 ms, per further slot 1.2 ms, per token and 1000 positions 0.413 ms, per slot and 1000 positions 0.417 ms'}
+{'mode': '1', 'cache': '0', 'start': 1, 'ready_s': 27.05, 'derived': 'pass costs derived in 26.5 s: width 1 23.6, 2 38.5, 4 49.6, 8 73.6 ms, per further slot 1.1 ms, per token and 1000 positions 0.441 ms, per slot and 1000 positions 0.501 ms'}
+{'mode': '1', 'cache': '0', 'start': 2, 'ready_s': 27.29, 'derived': 'pass costs derived in 26.6 s: width 1 22.5, 2 36.9, 4 48.7, 8 72.4 ms, per further slot 0.8 ms, per token and 1000 positions 0.458 ms, per slot and 1000 positions 0.110 ms'}
+START-DONE
