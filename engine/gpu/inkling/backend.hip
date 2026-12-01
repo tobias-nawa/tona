@@ -3,7 +3,6 @@
 #include <format>
 #include <stdexcept>
 
-#include "backend/env.h"
 #include "gpu/forward_util.h"
 #include "gpu/inkling/backend.h"
 
@@ -32,19 +31,6 @@ Backend::Backend(const Inkling2LoopModel& m, int64_t max_ctx) : m_(m), max_ctx_(
     fwd_ = std::make_unique<Forward>(m, max_ctx_);
     logits_.resize((size_t)backend::BMAX * m.hp().vocab_real);
     kv_row_ = Forward::bytes_per_position(m);
-    warm_up();
-}
-
-// The first prefill chunk and the first two decode steps load the code of every kernel and capture the graph: 0.1 to
-// 0.2 s that the first request of a server would pay in its prefill time (research/measurements/2026-12-01-inkling-hip-
-// decode-speed.md). One short pass of each kind at start, then the state is reset.
-void Backend::warm_up() {
-    if (tona::env::integer("TONA_INKLING_WARMUP", 1) == 0) return;
-    const std::vector<int32_t> ids(32, 1);
-    fwd_->prefill(ids.data(), (int)ids.size());
-    (void)fwd_->step(1);
-    (void)fwd_->step(1);
-    fwd_->reset();
 }
 
 void Backend::unsupported(const char* what) {

@@ -63,7 +63,6 @@ public:
 
 private:
     [[noreturn]] static void unsupported(const char* what);
-    void warm_up();
 
     const Inkling2LoopModel& m_;
     int64_t max_ctx_;
