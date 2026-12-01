@@ -4,26 +4,36 @@
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 
-#include "backend/cuda/attn_splits.h"
 #include "backend/cuda/kernels/ops.h"
 #include "backend/env.h"
 
 namespace tona::cuda::kern {
 
-// Split count of the decode attention: derived once from the SM count of the device (`attn_splits.h`) and the same for
-// every pass width B = 1..8, so the attention output of a position does not depend on the width.
+// Split count of the decode attention, the same for every pass width B = 1..8 so that the attention output of a
+// position does not depend on the width. 128 splits * n_kv(2) = 256 blocks: best or tied on the RTX 4090 (128 SMs)
+// at 2K and 20K context for Bolt and Ornith (64 is 2 % and 8 % slower at 20K, 256 2.5 % slower;
+// research/measurements/2026-12-01-cuda-attn-splits-4090.md). TONA_CUDA_ATTN_SPLITS pins another count for A/B
+// runs or a GPU not measured yet; the scratch is sized for the count in use.
+constexpr int kAttnSplitsMax = 256;
 inline int attn_splits() {
     static const int n = [] {
-        int dev = 0;
-        int sms = 0;
-        cudaGetDevice(&dev);
-        cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, dev);
         const int pinned = static_cast<int>(env::integer("TONA_CUDA_ATTN_SPLITS", 0));
-        const int v = pinned > 0 ? pinned : attn_splits_for_sms(sms);
-        return v < 1 ? 1 : (v > kAttnSplitsMax ? kAttnSplitsMax : v);
+        return pinned < 1 ? 128 : (pinned > kAttnSplitsMax ? kAttnSplitsMax : pinned);
+    }();
+    return n;
+}
+// The sparse-cell attention of the Coder reads at most about 2,000 cells per token however long the context is, so 32
+// splits of 4 tiles do the work: on the RTX 4090 a pass of 4 tokens is 2.7 % faster than with 128 at 256 tokens of
+// context and 1.7 % at 20K. TONA_CUDA_QSA_SPLITS pins another count.
+inline int qsa_splits() {
+    static const int n = [] {
+        const int pinned = static_cast<int>(env::integer("TONA_CUDA_QSA_SPLITS", 0));
+        const int v = pinned < 1 ? 32 : pinned;
+        return std::min(v, attn_splits());
     }();
     return n;
 }

@@ -274,7 +274,8 @@ void Q4MtpEngine::encode_qsa(int slot, int nb, bool kv_only, cudaStream_t st) {
                                 nh,
                                 nkv,
                                 hd,
-                                nb};
+                                nb,
+                                da.splits};
         kern::k_gqa_combine_256<<<dim3(nh, nb), 256, 0, st>>>(ca);
     } else {
         kern::k_qsa_sparse_gen<<<dim3(nh, nb), 32, 0, st>>>(da);

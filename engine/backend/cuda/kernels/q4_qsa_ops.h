@@ -277,7 +277,7 @@ struct QsaSparseAttnArgs {
     int max_cells;
     int blk;
     int top_k;
-    int splits = attn_splits();
+    int splits = qsa_splits();
 };
 
 template <int HD, int TileC>

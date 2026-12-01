@@ -278,7 +278,8 @@ void Q4Runner::encode_qsa(int slot_idx, uint32_t l, uint32_t qsa_idx, int nb) {
                                 nh,
                                 nkv,
                                 hd,
-                                nb};
+                                nb,
+                                da.splits};
         kern::k_gqa_combine_256<<<dim3(nh, nb), 256, 0, st>>>(ca);
     } else {
         kern::k_qsa_sparse_gen<<<dim3(nh, nb), 32, 0, st>>>(da);
