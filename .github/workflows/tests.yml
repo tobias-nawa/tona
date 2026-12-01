@@ -513,6 +513,13 @@ jobs:
           for f in *.dll *.DLL; do [ -e "$f" ] && { echo "a DLL is among the assets: $f" >&2; exit 1; }; done
           sha256sum -c SHA256SUMS
           python3 -I "$GITHUB_WORKSPACE/scripts/release_manifest.py" get --manifest manifest.json version
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        # Kept for three days so a maintainer can try the dry-run assets on a clean Windows PC (never published)
+        with:
+          name: release-dry-run-windows
+          path: ${{ runner.temp }}/assets/
+          if-no-files-found: error
+          retention-days: 3
 
   tests-ok:
     # The one check the ruleset requires for this workflow: skipped jobs count as fine, failed or cancelled ones do not.
