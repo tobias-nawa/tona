@@ -104,12 +104,16 @@ PassCosts calibrate_pass_costs(Backend& be, uint32_t vocab, const CalibrateOptio
     t.pass_ms(1, 4, true);  // the weights are read in, the pipelines built
     for (int w = 1; w <= BMAX; w++) c.pass[w] = std::max(t.pass_ms(1, w, true), c.pass[w - 1]);
     std::copy(c.pass, c.pass + BMAX + 1, c.multi);
-    // Two slots at depth 0: what the further slot adds without the depth
-    if (k_max == 2) {
+    // The slots the server runs (up to 4) at depth 0: what each further slot adds without the depth; the distinct
+    // experts of the conversations grow with the slot count, so the number is taken at the count that is used
+    const auto flat_ms = [&](int k) {
         std::vector<double> flat;
-        for (int w : {1, 2, 3, 4}) flat.push_back(t.pass_ms(2, w, true) - c.pass[2 * w]);
-        c.multi_slot = std::max(0.0, median(flat));
-    }
+        for (int w = 1; k * w <= BMAX; w++) flat.push_back((t.pass_ms(k, w, true) - c.pass[k * w]) / (k - 1));
+        return std::max(0.0, median(flat));
+    };
+    const int k_flat = std::min(4, be.seqs());
+    if (k_flat >= 2) c.multi_slot = flat_ms(k_flat);
+    const double flat2 = k_flat == 2 ? c.multi_slot : k_flat > 2 ? flat_ms(2) : 0.0;
     // A context too short for a deep point gets no depth terms: a point below 256 positions is inside the noise
     const int depth = (int)std::min<int64_t>(o.depth, be.max_ctx() / 2);
     if (depth >= 256) {
@@ -130,7 +134,7 @@ PassCosts calibrate_pass_costs(Backend& be, uint32_t vocab, const CalibrateOptio
                 be.use_slot(1);
                 const double pos = (double)be.pos() + 2.0 * w;
                 const double tokens = c.depth_ms * 2 * w * pos / 1000.0;
-                rest.push_back((t.pass_ms(2, w, false) - c.pass[2 * w] - c.multi_slot - tokens) / (pos / 1000.0));
+                rest.push_back((t.pass_ms(2, w, false) - c.pass[2 * w] - flat2 - tokens) / (pos / 1000.0));
             }
             c.slot_depth_ms = std::max(0.0, median(rest));
         }
