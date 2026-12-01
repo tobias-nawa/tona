@@ -47,7 +47,8 @@ template <uint32_t T>
 void launch(const ExpertMv& a, hipStream_t st) {
     if (a.xf) {
         const dim3 grid((unsigned)((a.rows + ROWS_PER_BLOCK - 1) / ROWS_PER_BLOCK), (unsigned)a.n_slots);
-        return hipLaunchKernelGGL(k_expert_mv_f<T>, grid, dim3(WAVE * ROWS_PER_BLOCK), 0, st, a, row_bytes_of(T, a.in));
+        hipLaunchKernelGGL(k_expert_mv_f<T>, grid, dim3(WAVE * ROWS_PER_BLOCK), 0, st, a, row_bytes_of(T, a.in));
+        return;
     }
     const int L = lanes_per_row(a.in);
     const int64_t per_block = (int64_t)ROWS_PER_BLOCK * (WAVE / L);

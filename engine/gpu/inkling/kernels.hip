@@ -127,7 +127,7 @@ __device__ void mix_reduce(MixShared& sh, const float (&ss)[kMaxStates], const f
             if (lane == 0) sh.part[wave][s] = a1, sh.part[wave][kMaxStates + s] = a2;
         }
     __syncthreads();
-    if (threadIdx.x < 2 * kMaxStates && (threadIdx.x % kMaxStates) < ns) {
+    if (threadIdx.x < 2 * kMaxStates && (int)(threadIdx.x % kMaxStates) < ns) {
         float v = 0;
         for (int w = 0; w < kThreads / kWave; w++) v += sh.part[w][threadIdx.x];
         sh.tot[threadIdx.x] = v;
