@@ -38,8 +38,54 @@ scripts/ab.py --a base-c483 --b base-c483 --drafter none --model work/models/ink
 
 ## Test conditions
 
-(to be filled by the run)
+- CPU: AMD Ryzen 9 9950X 16-Core Processor, 16 cores / 32 threads
+- GPU: AMD Ryzen 9 9950X 16-Core Processor, gfx1036, 2.0 GiB VRAM, 0.02 GiB held by others before the run, 0 % busy before the run, integrated
+- GPU: AMD Radeon RX 9060 XT, gfx1200, 15.9 GiB VRAM, 1.36 GiB held by others before the run, 1 % busy before the run
+- RAM: 60.5 GiB, 51.4 GiB available before the run
+- OS: Fedora Linux 44 (Workstation Edition), kernel 7.3.4-200.fc44.x86_64 (x86_64)
+- Driver and toolkit: hip 7.16.26385-0000000
+- TONA_* variables: `TONA_GPU_LOCK=~/Projects/inference-engine/work/gpu.lock` `TONA_GPU_LOCK_HELD=1`
+- cgroup limits of this shell: none set
+- Load average (1, 5, 15 min): 3.73, 6.8, 5.45
+- CPU use by other programs over 0.5 s: 0.4 % of all threads, swap in use 6.8 GiB
+- sandbox: no
+- Commit: `ed185f6f` (clean tree)
+- Model: `Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf`, 10.6 GiB (unknown model, run with --hash)
+
+Before the run:
+
+- Quiet check (2026-12-01 02:13:27): warning
+  - warning: 1.36 GiB of 15.9 GiB VRAM are held by others
+  - warning: the system is swapping (1 pages in 1 s)
+
+After the run:
+
+- Quiet check (2026-12-01 02:20:07): warning
+  - warning: 1.4 GiB of 15.9 GiB VRAM are held by others
+  - warning: the system is swapping (6 pages in 1 s)
+
+The first start of this plan (same day, 00:17) ran with a drafter argument that this model refuses and with a load
+average of 40 from builds; it stopped before round 1. The run below is the second try with `--drafter none`; it ran
+alone (`exclusive`), the warnings are 1.4 GiB of VRAM held by the desktop and a swap rate of a few pages per second.
 
 ## Result
 
-(to be filled by the run)
+Both arms the build of commit `c483dd03`; 4 rounds (AB, BA, AB, BA), 200 decoded tokens, `--ctx 8192`, no drafter. The
+Inkling GPU code is that of version 1 (host loop: about 45 launches per visit, a read-back of the router's picks per
+visit).
+
+| Rate | Decode at 512 prompt tokens | Decode at 4096 | Prefill at 512 | Prefill at 4096 |
+|---|---|---|---|---|
+| tok/s, median of 8 values (range) | 26.8 (26.8 to 26.9) | 21.9 (21.9 to 22.0) | 335.2 (287.3 to 335.6) | 161.1 (161.0 to 161.3) |
+| B against A (same build), mean and 95 % interval | +0.01 % [-0.76, +0.77] | +0.03 % [-0.66, +0.72] | +0.52 % [-14.28, +15.32] | +0.04 % [-0.66, +0.74] |
+
+Against the plan: decode at 512 tokens 26.8 against 29 expected (the log value of the unmeasured tests was 8 % high,
+inside the 20 % tolerance), decode at 4096 21.9 against 25 (inside), prefill at 4096 161 tok/s against the bound of
+3,800 (4 % of it: the prefill is far from the weight-read bound, a finding). A against B: equal within the spread. The
+prefill rate at 512 tokens has two outlier starts (288 and 287 tok/s, one in each arm), the other six values lie within
+0.3 % of 335.3. Decode spread: 0.4 %; prefill at 4096: 0.2 %.
+
+Per token that is 37.3 ms at 512 and 45.7 ms at 4096 against 9.2 ms and 10.1 ms of weight reads at 315 GB/s
+(research/76 section 5): the decode runs at 25 % (512) and 22 % (4096) of the bandwidth ceiling. The 4096 prompt's answer
+text hashes to the empty string in both arms (the hash of the output of this request is that of zero bytes: the model's
+first 200 tokens at this prompt are not visible text); the 512 prompt's output is identical in A and B.
