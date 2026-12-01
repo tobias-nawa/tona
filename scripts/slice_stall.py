@@ -3,8 +3,9 @@
 
 scripts/slice_stall.py PORT [--rounds N] [--long-chars C] [--salt S] [--out FILE.jsonl]
 
-Per round: conversation A decodes a long answer (streaming); once it has produced 20 tokens, conversation B sends a
-long prompt (a random salt first, so no cache serves it) and a 1-token answer. A new short request C is sent 2 s
+Per round: conversation A decodes a long story (streaming; it must still run when B is done, the row says a_alive);
+once it has produced 20 tokens, conversation B sends a long prompt (a salt first, so no cache serves it) and gets a
+16-token greedy answer (its hash is the identity check). A new short request C is sent 2 s
 after B. One JSON line per round: B's prefill time (its time to first token), the gaps between A's tokens while B
 prefills (max, p95, mean), A's tokens in that window, and C's time to first token (it is admitted only after B's
 prefill, so slicing does not change it; the number shows that). Needs a server with TONA_SEQS >= 3.
@@ -67,7 +68,14 @@ def one_round(port: int, chars: int, salt: str) -> dict:
     warm = threading.Event()
     a = threading.Thread(
         target=stream,
-        args=(port, f"[{uuid.uuid4()}] Count from 1 to 2000, one number per line.", 1500, rec, "a", (warm, 20)),
+        args=(
+            port,
+            f"[{uuid.uuid4()}] Tell me a very long story about a lighthouse keeper, at least 4000 words, no headings.",
+            3000,
+            rec,
+            "a",
+            (warm, 20),
+        ),
     )
     a.start()
     warm.wait(120)
@@ -80,6 +88,9 @@ def one_round(port: int, chars: int, salt: str) -> dict:
     b.join()
     c.join()
     a.join()
+    alive = bool(rec.get("a")) and rec["a"][-1] > (
+        rec["b"][0] if rec.get("b") else rec["b_end"]
+    )  # A still decoded when B was done
     t_first = rec["b"][0] if rec.get("b") else rec["b_end"]
     inside = [t for t in rec["a"] if t_b <= t <= t_first]
     starts = [t_b, *inside]
@@ -87,6 +98,8 @@ def one_round(port: int, chars: int, salt: str) -> dict:
         y - x for x, y in zip([t_b, *inside], [*inside, t_first], strict=True)
     ]  # the first and last gap include the edges
     return {
+        "a_alive": alive,
+        "a_tokens_total": len(rec.get("a", [])),
         "b_in_tokens": rec.get("b_in"),
         "b_prefill_s": round(t_first - t_b, 3),
         "b_text_sha": hashlib.sha256("".join(rec.get("b_text", [])).encode()).hexdigest()[:16],

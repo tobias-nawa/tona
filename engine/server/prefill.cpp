@@ -63,8 +63,10 @@ size_t Generator::prefill_slices(const int32_t* ids, size_t m) {
         i += k;
         if (i < m && yield_) {
             const int s = backend_.slot();
+            const double y0 = now_ms();
             yield_();
             backend_.use_slot(s);
+            if (dbg) std::fprintf(stderr, "prefill yield: others ran %.0f ms\n", now_ms() - y0);
         }
         // A warm-up gives way at a slice boundary
         if (i < m && abort_ && abort_()) {
