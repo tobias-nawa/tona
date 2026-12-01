@@ -15,6 +15,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -171,6 +172,16 @@ public:
         if (pending_ && dfl_) mg_.draft(pending_, nullptr, 0);
         pending_ = 0;
         if (mg_.pos() > 0 || mg_.has_state()) mg_.reset();
+        // TONA_DETERMINISTIC carries the draft calibration, the probe counter and the block size from one request to
+        // the next (finish); the warm-up must not leave its values behind, or the first request would draft other
+        // widths than on a server nobody used and sampled answers (the pass structure sets the draws) would differ
+        reset_calib(), probe_ = 0, full_ = true;
+    }
+    // The draft state that TONA_DETERMINISTIC carries from request to request: probe counter, block size flag and what
+    // the calibrations predict (for the test that the warm-up leaves a fresh generator's values)
+    std::array<double, 6> draft_state() const {
+        return {static_cast<double>(probe_), full_ ? 1.0 : 0.0,        calib_[0].predict(0.5, 0),
+                calib_[1].predict(0.5, 3),   mcal_[0].predict(0.5, 0), mcal_[1].predict(0.5, 2)};
     }
     // After an exception: reset the megakernel; the next prefill computes from scratch
     void recover() {

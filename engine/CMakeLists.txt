@@ -201,6 +201,13 @@ tona_unit_test(preempt
                        server/verify.cpp server/sampling.cpp server/suffix.cpp
                LIBS tona_cpu tona_chat_lib ${TONA_THREAD_LIB} ${TONA_NET_LIB})
 target_link_options(test_preempt PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
+tona_unit_test(draft_state
+               SOURCES tests/test_draft_state.cpp server/engine.cpp server/image_rows.cpp server/engine_report.cpp server/hold_controller.cpp
+                       server/http_util.cpp server/job.cpp server/generator.cpp server/prefill.cpp
+                       server/prefill_warm.cpp server/prompt_cache.cpp server/checkpoint_file.cpp server/draft.cpp
+                       server/verify.cpp server/sampling.cpp server/suffix.cpp
+               LIBS tona_cpu tona_chat_lib ${TONA_THREAD_LIB} ${TONA_NET_LIB})
+target_link_options(test_draft_state PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
 add_executable(test_suffix tests/test_suffix.cpp)
 target_link_libraries(test_suffix PRIVATE tona_spec)
 add_test(NAME suffix COMMAND test_suffix)
