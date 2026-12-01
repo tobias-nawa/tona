@@ -223,3 +223,24 @@ decode rate of the 20-token request was 60.7 to 65.4 tok/s (lower than in run 1:
 Decision of step 1: the hold works (+19.3 % prefill, +263 J per request after an 8 s pause), but the figure it removes
 (the ramp after a pause) is not the 25 % jump of #153: that one is at the first request of a start. Step 2 targets that
 request; the energy of the hold stays a user setting (#161).
+
+## Step 2b: plan (written before the run): a warm-up request after the load
+
+Observation to test: the slow state belongs to the first request of a start; after five short requests the same prompt
+is fast in 7 of 10 starts without any hold. If the penalty is a one-time init (code objects, page tables, firmware state), one
+short request through the full path right after the load removes it for every user and for every `ab.py` start,
+at no power cost after the start.
+
+- Scope: the one-time driver of step 1 (5 warm-ups replaced by 0 or 1): arm `cold` (no warm-up, 2 s after ready, then the
+  1,987-token request) against arm `warm1` (1 s after ready one request of 353 tokens, 8 tokens, then 2 s, then the same
+  measured request). 12 rounds of two starts, alternating order, exclusive, sampler as before. About 35 s per start,
+  24 starts: 14 minutes. Why 12 rounds: `cold` is slow in about 81 % of the starts (run 1 and 2: 39 of 48), so about 10 of 12;
+  if `warm1` makes at least 11 of 12 fast, Fisher's exact test gives p < 0.0001; 7 against 10 slow would be a repeat.
+- Expectation: cold 1,100 to 1,200 tok/s (about 10 starts), 1,430 to 1,500 (about 2); warm1 1,430 to 1,500 in 11 or
+  12 starts (source: step 1, off arm after the warm-ups: 1,469 to 1,503). Decode unchanged.
+- Decision: warm1 fast in at least 11 of 12 and cold slow in at least 8 of 12: the first-request penalty is a one-time init
+  and the engine does a warm-up after the load (the existing API warm-up job with `max_tokens` 0 shows the path); if the ramp
+  (step 2) is fast too, the two are compared by power (the warm-up is a one-time cost).
+- Note on the records: `ab.py` measures the first request after the start of every server (and its prefill@2000 rates in
+  `BENCHMARKS.md` since the rows began), so those 2K prefill rates carry the state of that request: 19 % of the starts
+  fast. A change of the state shifts them; rows before and after the change are not comparable without that note.
