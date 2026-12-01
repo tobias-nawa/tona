@@ -280,3 +280,22 @@ Measured: prefill -17.6 %, decode -96 % (a spin through the request). Cause: a p
 (mechanism not isolated). Cost attacked: not tried with a shorter chunk, because the hold already stops the spin before
 a request for this reason (`gpu/clock_hold.h`). Searched again: the 2026-11-12 `ClockWarm` (one block, with the prefill) did not
 move the ramp either, and the hold between requests works (step 1). Dropped for #153; the branch stays as the record.
+
+## Step 2b: result (warm-up arm, 24 starts, exit 0): the first-request penalty is a one-time init
+
+Both arms the same build (Coder vision work), output SHA equal in all 24 starts (`64eefdb392021006`); quiet check before and
+after: warning -> warning, unchanged (1.4 GiB VRAM held by others in both).
+
+| Arm | prefill of the 1,987-token request (tok/s), sorted | median |
+|---|---|---:|
+| cold (no warm-up, 2 s after ready) | 1,169 1,177 1,189 1,192 1,200 1,205 1,206 1,215 1,223 1,223 1,225 **1,365** | 1,205 |
+| warm1 (one 353-token request 1 s after ready, then 2 s) | 1,345 1,392 1,412 1,416 1,418 1,425 1,431 1,437 1,457 1,462 1,484 1,494 | 1,428 |
+
+- warm1 is in the fast range (1,345 to 1,494) in 12 of 12 starts, cold in the slow range in 11 of 12 (the one at 1,365
+  is the usual fast start of about 19 %); the median gain of the first request is **+18.5 %** (1,205 to 1,428). Fisher's exact
+  test of 12 of 12 fast against 1 of 12: p < 0.0001. Plan met (warm1 at least 11 of 12 fast, cold at least 8 of 12 slow).
+- Reading: a single short request through the full path removes the penalty of the first request; the cause is a one-time
+  initialisation (code objects, page tables, firmware state), not the clock hold and not the pause. The warm-up costs
+  load time only and no power afterwards.
+- Decision: the engine runs a short warm-up (one prefill and one decode step through the full path, not visible to a
+  request) after the load and before the server reports ready; the cost in load time is measured next.
