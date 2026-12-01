@@ -126,6 +126,13 @@ OTHER_PLATFORM = other_platform(SYSTEM)
 # does not compile its sources, so they are linted by the `just lint` of a machine that has it on.
 OPTIONAL_BACKENDS = {"engine/backend/cuda/": "TONA_BACKEND_CUDA"}
 
+# Test sources whose target engine/CMakeLists.txt configures only when an external file exists (the pinned llama.cpp
+# build, a model): a database configured without it does not list them, so they are linted where it does.
+OPTIONAL_TESTS = {
+    "engine/tests/test_dequant_ggml.cpp": "the llama.cpp build (scripts/build-llamacpp.sh)",
+    "engine/tests/test_inkling_tokens.cpp": "the Inkling-2-Mini model file (TONA_INKLING_MODEL)",
+}
+
 
 def options_off(db: str) -> dict[str, str]:
     """Prefix -> option of the optional backends this database was configured without."""
@@ -148,7 +155,19 @@ def without_unconfigured(db: str, files: list[str]) -> list[str]:
             f"(configure with {flags} where its toolkit is installed): {', '.join(skipped)}",
             file=sys.stderr,
         )
-    return [f for f in files if f not in skipped]
+    return without_unlisted_optional(db, [f for f in files if f not in skipped])
+
+
+def without_unlisted_optional(db: str, files: list[str]) -> list[str]:
+    """Drops the optional test sources the database does not list (their external build is absent)."""
+    optional = [f for f in files if f in OPTIONAL_TESTS]
+    if not optional or not (repo_root() / db / "compile_commands.json").is_file():
+        return files
+    known = database_files(db)
+    absent = [f for f in optional if str(repo_root() / f) not in known]
+    for f in absent:
+        print(f"tidy: {f} is not linted here: {db} is configured without {OPTIONAL_TESTS[f]}", file=sys.stderr)
+    return [f for f in files if f not in absent]
 
 
 class Toolchain(NamedTuple):
