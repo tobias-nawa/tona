@@ -83,7 +83,7 @@ worktree without credentials.
 - Nothing foreign: no copied code, no new dependency without an accepted issue, no hidden characters, nothing that
   executes at build or test time that the topic does not need.
 - Instruction files in the diff (`AGENTS.md`, skills, MCP, hook and editor configs): maintainer only; read the raw bytes.
-- Shared code: before/after on the reference with spread; tokens identical or the quality check done.
+- Shared code: before/after on each affected profile with spread; tokens identical or the quality check done.
 - `AI use:` and `Assisted-by:` are provenance, not a verdict.
 
 ### GPU check for a pull request from someone else
@@ -91,7 +91,7 @@ worktree without credentials.
 A pull request runs on the maintainer's desktop (CMake, scripts, GPU kernels). Order:
 
 1. **Read the diff**, build- and test-time code first: `.github/`, `scripts/`, `tools/`, `toolchain/`, `justfile`,
-   `CMakeLists.txt` and `cmake/` anywhere, then `engine/gpu/`. Stop at anything unclear or off-topic; ask in the PR.
+   `CMakeLists.txt` and `cmake/` anywhere, then `engine/backends/hip/`. Stop at anything unclear or off-topic; ask in the PR.
 2. **Then** build in a fresh worktree: `git fetch origin pull/<n>/head && git worktree add work/pr-<n> <sha>`,
    `source toolchain/env.sh` (of `main`), `cmake -S work/pr-<n>/engine -B work/build/pr-<n> -G Ninja && cmake --build
    work/build/pr-<n>`. A push after reading means reading the new diff.
@@ -111,7 +111,7 @@ dependency log of `--build`, default `work/build/engine`):
 
 | Binary the file goes into | Checks |
 |---|---|
-| `tona-gpu-gen` | golden gpu, cpu plan, prefill, prefill dflash |
+| `tona-hip-gen` | golden gpu, cpu plan, prefill, prefill dflash |
 | `tona-server` | golden server |
 | only test binaries | their unit tests (`ctest -R`) |
 | other tools (`tona`, `tona-chat`, ...) | their unit tests |
@@ -119,12 +119,12 @@ dependency log of `--build`, default `work/build/engine`):
 Documents, `research/`, `*.md`: gates only. `scripts/`, `tools/`, `bench/`: gates and `just test`. `installer/`: its
 own build and tests. **All** checks: `toolchain/`, the golden scripts and prompt, `scripts/build-mtp-vocab.py`,
 `tools/gen_tables.py`, CMake files outside `engine/`, and anything the tool cannot decide (it never checks less). A
-change of `engine/CMakeLists.txt` configures base and HEAD and compares the build commands of `tona-gpu-gen` and
-`tona-server`. The tool also flags when bit-exactness and speed before/after apply (`engine/gpu/`, `engine/cpu/`,
+change of `engine/CMakeLists.txt` configures base and HEAD and compares the build commands of `tona-hip-gen` and
+`tona-server`. The tool also flags when bit-exactness and speed before/after apply (`engine/backends/hip/`, `engine/cpu/`,
 quantization) and **long-context run needed** (context length, KV cache, RoPE/YaRN, indexer, top-k attention, stash,
 prompt cache, memory planning) or **pressure series needed** (memory, pinning, stalls), by file name.
 
-## 3. Device code (`engine/gpu/`)
+## 3. Device code (`engine/backends/hip/`)
 
 - A pure move must keep `scripts/isa-diff.py` at `all kernels identical`; otherwise golden must pass and speed be
   measured.

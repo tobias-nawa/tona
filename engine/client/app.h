@@ -13,7 +13,7 @@
 #include "client/control.h"
 #include "client/env.h"
 #include "client/feed.h"
-#include "client/ui.h"
+#include "client/views/ui.h"
 #include "update/updater.h"
 
 namespace tona::client {

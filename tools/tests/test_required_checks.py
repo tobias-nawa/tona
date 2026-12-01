@@ -62,6 +62,8 @@ def test_job_name_parser():
         "coverage",
         "engine-macos",
         "engine-windows",
+        "engine-windows-cuda",
+        "ui-app",
         "tests-ok",
     ]
     assert job_names(ROOT / ".github/workflows/check.yml") == [
