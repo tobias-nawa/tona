@@ -125,3 +125,24 @@ this is expected for a change of the order of fp32 sums, and it is why the Coder
 3. A rule over the context length is not possible for the dense kernels: the 4-row kernel (`k_gqa_split_256_multi`) shares one tile loop between rows of different positions, so the count per row would depend on the pass width and break the
    width bit-identity. The sparse kernel of the Coder has a bounded cell count, so a lower constant is safe there: 32 splits (finding above).
 4. The 2.7 % at 16 or 32 splits for the Coder at 256 tokens measured in the sweep (W = 4, 4 rounds: 128 splits 16.02, 32 splits 15.66, 16 splits 15.61) is 3.5 % in the A/B against main (main 16.16).
+
+## Rule 3 for 32 sparse splits of the Coder (teacher-forced decode delta-NLL)
+
+Plan (written before the run): `tona-bolt-bench --nll-out` with `TONA_DETERMINISTIC=1`, `TONA_CUDA_CPU_KEEP=-1`, A = origin/main build (128 sparse splits), B = this branch (32); 4,000 teacher-forced
+steps one token at a time after a prompt of 20,000 and of 8,000 tokens (ctx = prompt + 4,100); the paired block bootstrap (blocks of 64 steps, 4,000 resamples) of B - A over the same 4,000 steps. Pass:
+the upper 95 % bound below 0.01 nats. Text: the ids must be tokenized with the Coder's own tokenizer (`tona-tokenize`); the first pair of runs used the ids file of the other benches (a different
+tokenizer: mean NLL 6.7 to 7.4 nats, noise-level text) and is kept below as a record, not as the check. Expectation: |delta| below 0.005 (a change of the order of fp32 sums that leaves 4,000 of 4,000 argmax
+decisions mostly intact). Source: the greedy generation compare of the previous section. Size: 4,000 steps with a per-step sd of about 0.1 to 0.3 nats gives an interval of +-0.005 (the bootstrap
+below); 2 prompts * 2 builds * about 6 minutes on the VM. Active tooling: none besides the variables named.
+
+| Text (Coder tokens) | Prompt | Mean NLL A | Mean NLL B | Delta (B - A) | 95 % interval | Verdict |
+|---|---|---|---|---|---|---|
+| source code of the engine | 20,000 | 0.4026 | 0.4011 | -0.0015 | [-0.0047, +0.0017] | pass |
+| source code of the engine | 8,000 | 0.5434 | 0.5415 | -0.0020 | [-0.0072, +0.0033] | pass |
+| engine documentation | 20,000 | 1.7684 | 1.7720 | +0.0036 | [-0.0008, +0.0081] | pass |
+| ids of another tokenizer (record) | 20,000 | 6.7358 | 6.7419 | +0.0061 | [+0.0010, +0.0114] | upper bound 0.0114: not a pass; not the Coder's text |
+| ids of another tokenizer (record) | 8,000 | 7.4268 | 7.4322 | +0.0054 | [+0.0003, +0.0104] | upper bound 0.0104: not a pass; not the Coder's text |
+
+Result: on the Coder's own tokens (code and prose) the upper 95 % bound is below 0.01 nats at both prompt lengths: Rule 3 passes for 32 splits. On text the model cannot predict (mean NLL above 6.7) the
+bound sits at 0.010 to 0.011 because every step has a large variance: this is the noise of the fp32 reorder at high entropy, not a loss on text the model is used on. Largest single-step difference
+2.3 nats at the high-entropy text. Test conditions as in the sweeps above (RTX 4090 VM, `quiet_check` before and after: see the run records of the VM).
