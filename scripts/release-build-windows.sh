@@ -9,7 +9,8 @@
 #                                    [--work DIR] [--cuda-archs "80;89;120"]
 #
 # Options as in release-build.sh. Needs, on PATH, from a Visual Studio x64 environment (vcvars64): cl, dumpbin, cmake, ninja;
-# nvcc of the CUDA Toolkit (CUDA_PATH); OpenSSL 3 development files with static libraries (OPENSSL_ROOT_DIR); python3, git.
+# nvcc of the CUDA Toolkit (CUDA_PATH); OpenSSL 3 as static /MT libraries (OPENSSL_ROOT_DIR; scripts/ci-openssl-windows.sh builds
+# them from the pinned tarball); python3, git.
 #
 # What it ships (flat asset names, docs/maintain/release.md):
 #   tona-server.exe   the server with the CUDA backend linked in (fatbinary for the architectures of --cuda-archs)
@@ -86,6 +87,7 @@ echo "== Source: git archive $commit"
 git archive --format=tar HEAD | tar -x -C "$src"
 
 jobs=${TONA_JOBS:-$(nproc)}
+ossl=$(cygpath -m "$OPENSSL_ROOT_DIR")  # static libraries from scripts/ci-openssl-windows.sh
 echo "== Engine (CUDA backend for $cuda_archs, static runtimes, -j$jobs)"
 # TONA_RELEASE: no absolute paths in the programs, deterministic PE and PDB, static C runtime (engine/CMakeLists.txt) and
 # the static CUDA runtime (engine/backend/cuda/CMakeLists.txt). OpenSSL from static libraries built for /MT.
@@ -93,7 +95,9 @@ cmake -S "$(cygpath -m "$src/engine")" -B "$(cygpath -m "$engine_build")" -G Nin
     -DTONA_RELEASE=ON -DTONA_BACKEND_CUDA=ON "-DTONA_CUDA_ARCHS=$cuda_archs" \
     "-DCMAKE_CUDA_COMPILER=$(cygpath -m "$CUDA_PATH")/bin/nvcc.exe" \
     -DTONA_MODEL=NUL -DTONA_LLAMACPP_BUILD=NUL \
-    "-DOPENSSL_ROOT_DIR=$(cygpath -m "$OPENSSL_ROOT_DIR")" -DOPENSSL_USE_STATIC_LIBS=TRUE -DOPENSSL_MSVC_STATIC_RT=TRUE >/dev/null
+    "-DOPENSSL_ROOT_DIR=$ossl" "-DOPENSSL_INCLUDE_DIR=$ossl/include" "-DOPENSSL_SSL_LIBRARY=$ossl/lib/libssl.lib" \
+    "-DOPENSSL_CRYPTO_LIBRARY=$ossl/lib/libcrypto.lib" -DOPENSSL_USE_STATIC_LIBS=TRUE -DOPENSSL_MSVC_STATIC_RT=TRUE \
+    "-DCMAKE_EXE_LINKER_FLAGS=ws2_32.lib crypt32.lib advapi32.lib user32.lib" >/dev/null
 cmake --build "$(cygpath -m "$engine_build")" -j"$jobs" --target tona-server tona
 
 echo "== Assets into $out"

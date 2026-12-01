@@ -2,8 +2,10 @@
 # release-build-windows; release.yml: build-windows): MSVC (vcvars64) and OpenSSL put into the environment of the following
 # steps through GITHUB_ENV and GITHUB_PATH, and with -Cuda the pinned CUDA toolkit 13.5.0. One place for the pins.
 #
-#   pwsh scripts/ci-windows-toolchain.ps1 [-Cuda]
-param([switch]$Cuda)
+#   pwsh scripts/ci-windows-toolchain.ps1 [-Cuda] [-NoOpenSSL]
+#
+# -NoOpenSSL: the release jobs build OpenSSL from the pinned tarball (scripts/ci-openssl-windows.sh) instead.
+param([switch]$Cuda, [switch]$NoOpenSSL)
 $ErrorActionPreference = 'Stop'
 $env:CUDA_REDIST = 'https://developer.download.nvidia.com/compute/cuda/redist'
 
@@ -38,39 +40,41 @@ if (-not (Get-Command ninja -ErrorAction SilentlyContinue) -and (Test-Path (Join
   $vsNinja | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 }
 
-function Find-OpenSSL {
-  $candidates = @()
-  if ($env:OPENSSL_ROOT_DIR) { $candidates += $env:OPENSSL_ROOT_DIR }
-  $candidates += @(
-    'C:\Program Files\OpenSSL',
-    'C:\Program Files\OpenSSL-Win64',
-    'C:\vcpkg\installed\x64-windows'
-  )
-  $candidates += @(Get-ChildItem -Path 'C:\Program Files' -Directory -Filter 'OpenSSL*' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
-  foreach ($dir in ($candidates | Select-Object -Unique)) {
-    if (-not $dir -or -not (Test-Path (Join-Path $dir 'include\openssl\ssl.h'))) { continue }
-    $libDir = Join-Path $dir 'lib'
-    if ((Test-Path $libDir) -and (Get-ChildItem -Path $libDir -Recurse -Filter '*ssl*.lib' -ErrorAction SilentlyContinue | Select-Object -First 1)) {
-      return $dir
+if (-not $NoOpenSSL) {
+  function Find-OpenSSL {
+    $candidates = @()
+    if ($env:OPENSSL_ROOT_DIR) { $candidates += $env:OPENSSL_ROOT_DIR }
+    $candidates += @(
+      'C:\Program Files\OpenSSL',
+      'C:\Program Files\OpenSSL-Win64',
+      'C:\vcpkg\installed\x64-windows'
+    )
+    $candidates += @(Get-ChildItem -Path 'C:\Program Files' -Directory -Filter 'OpenSSL*' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+    foreach ($dir in ($candidates | Select-Object -Unique)) {
+      if (-not $dir -or -not (Test-Path (Join-Path $dir 'include\openssl\ssl.h'))) { continue }
+      $libDir = Join-Path $dir 'lib'
+      if ((Test-Path $libDir) -and (Get-ChildItem -Path $libDir -Recurse -Filter '*ssl*.lib' -ErrorAction SilentlyContinue | Select-Object -First 1)) {
+        return $dir
+      }
     }
+    return $null
   }
-  return $null
-}
 
-$openssl = Find-OpenSSL
-if (-not $openssl) {
-  choco install openssl -y --no-progress
-  if ($LASTEXITCODE -ne 0) { throw "choco install openssl failed ($LASTEXITCODE)" }
   $openssl = Find-OpenSSL
-}
-if (-not $openssl) { throw 'OpenSSL headers and MSVC import libraries not found' }
-"OPENSSL_ROOT_DIR=$openssl" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-$opensslBin = Join-Path $openssl 'bin'
-if (Test-Path $opensslBin) {
-  $opensslBin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+  if (-not $openssl) {
+    choco install openssl -y --no-progress
+    if ($LASTEXITCODE -ne 0) { throw "choco install openssl failed ($LASTEXITCODE)" }
+    $openssl = Find-OpenSSL
+  }
+  if (-not $openssl) { throw 'OpenSSL headers and MSVC import libraries not found' }
+  "OPENSSL_ROOT_DIR=$openssl" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+  $opensslBin = Join-Path $openssl 'bin'
+  if (Test-Path $opensslBin) {
+    $opensslBin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+  }
+  Write-Host "OpenSSL: $openssl"
 }
 Write-Host "VS: $vsPath"
-Write-Host "OpenSSL: $openssl"
 
 if ($Cuda) {
   $ErrorActionPreference = 'Stop'

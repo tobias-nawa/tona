@@ -236,8 +236,12 @@ void test_time_parser() {
 
 // A release for three platforms; the Windows files are .exe programs without DLLs (the C runtime is linked in)
 json file_entry(const std::string& asset, const std::string& path, const std::string& platform, char hash = 'a') {
-    return {{"asset", asset}, {"path", path}, {"platform", platform}, {"size", 100},
-            {"sha256", std::string(64, hash)}, {"mode", path.ends_with(".exe") ? "0755" : "0644"}};
+    return {{"asset", asset},
+            {"path", path},
+            {"platform", platform},
+            {"size", 100},
+            {"sha256", std::string(64, hash)},
+            {"mode", path.ends_with(".exe") ? "0755" : "0644"}};
 }
 
 json three_platform_manifest() {

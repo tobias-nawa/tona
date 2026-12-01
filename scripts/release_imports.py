@@ -3,18 +3,19 @@
 
     dumpbin /dependents tona-server.exe | python3 -I scripts/release_imports.py tona-server.exe
 
-Every DLL the program imports (also delay-loaded) must be a Windows system DLL, nvcuda.dll (the NVIDIA display driver) or
-vcomp140.dll (OpenMP of the Visual C++ Redistributable, which `tona.exe` installs from Microsoft when it is missing:
-installer/core/vcredist.h). Anything else would be a file the release does not ship, and the program would not start on
-a clean Windows: the build fails. A DLL the release ships next to the programs is listed in RELEASE_DLLS, the one
-place of the hook (docs/maintain/release.md, "Windows runtime files"); it is empty.
+Every DLL the program imports (also delay-loaded) must be a Windows system DLL, nvcuda.dll (the NVIDIA display
+driver) or vcomp140.dll (OpenMP of the Visual C++ Redistributable, which `tona.exe` installs from Microsoft when it
+is missing: installer/core/vcredist.h). Anything else would be a file the release does not ship, and the program
+would not start on a clean Windows: the build fails. A DLL the release ships next to the programs is listed in
+RELEASE_DLLS, the one place of the hook (docs/maintain/release.md, "Windows runtime files"); it is empty.
 """
 
 import re
 import sys
 
-# DLLs the release ships next to the programs (the file names as dumpbin prints them, lower case). Nothing from NVIDIA or
-# Microsoft's Visual C++ runtime ships; a name goes here only after the licence is cleared (docs/contribute/licenses.md).
+# DLLs the release ships next to the programs (the file names as dumpbin prints them, lower case). Nothing from
+# NVIDIA or Microsoft's Visual C++ runtime ships; a name goes here only after the licence is cleared
+# (docs/contribute/licenses.md).
 RELEASE_DLLS: frozenset[str] = frozenset()
 
 # Not part of Windows itself, but present where Tona can run (driver) or installed by tona (VC++ Redistributable)

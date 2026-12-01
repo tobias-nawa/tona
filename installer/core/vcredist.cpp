@@ -53,12 +53,12 @@ Step vcredist_step(const Target& t) {
                     out("Failed: " + err);
                     return 1;
                 }
-                const RunResult r = run("powershell -NoProfile -ExecutionPolicy Bypass -File " +
-                                            shell_arg(native_path(script)),
-                                        out);
+                const RunResult r =
+                    run("powershell -NoProfile -ExecutionPolicy Bypass -File " + shell_arg(native_path(script)), out);
                 std::error_code ec;
                 fs::remove(script, ec);
-                if (r.status != 0) out("Failed: the Visual C++ runtime was not installed (status " + std::to_string(r.status) + ")");
+                if (r.status != 0)
+                    out("Failed: the Visual C++ runtime was not installed (status " + std::to_string(r.status) + ")");
                 return r.status;
             }};
 }

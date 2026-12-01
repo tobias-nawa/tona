@@ -52,7 +52,7 @@ there; `TONA_RELEASE` still makes the PE files deterministic (`/Brepro`, `/pathm
 
 No DLL ships. Linked in: the C runtime (`/MT`, `CMAKE_MSVC_RUNTIME_LIBRARY` in the `TONA_RELEASE` block of
 `engine/CMakeLists.txt`), the CUDA runtime (`CUDA::cudart_static`, listed in Attachment A of the CUDA Toolkit EULA) and
-OpenSSL (static libraries; `licenses/openssl-LICENSE.txt` goes into the licence asset). Still imported, and not shipped:
+OpenSSL 3.5.10 (static libraries from the pinned tarball, `scripts/ci-openssl-windows.sh`; `licenses/openssl-LICENSE.txt` goes into the licence asset). Still imported, and not shipped:
 
 | Import | From | What happens without it |
 |---|---|---|

@@ -31,7 +31,7 @@ manifest, which `tona.exe` checks before it installs anything ([update.md](updat
    (`tona start` otherwise).
 
 Then `tona status`, `tona start`, `tona stop`, `tona update`, `tona uninstall` ([commands below](#install-and-run-user-path)).
-Add `%LOCALAPPDATA%\tona\current\bin` to your `PATH` once to type `tona` in any terminal.
+Open a new terminal afterwards: `tona` is then on your `PATH`.
 
 ## Build from source
 
@@ -144,8 +144,8 @@ newer). `tona setup` installs it under `%LOCALAPPDATA%\tona`, the same layout as
 | `config\` | `tona.conf` and `api-key` |
 | `state\` | `server.pid`, `server.log`, launch history |
 
-`tona setup` does not edit `PATH`: add `%LOCALAPPDATA%\tona\current\bin` once (Settings, Environment variables).
-`TONA_INSTALL_DIR` moves the root.
+`tona setup` adds `%LOCALAPPDATA%\tona\current\bin` to your user `PATH` (value `Path` of `HKCU\Environment`, once, if you
+keep "command tona" ticked on the last page); `tona uninstall` removes the entry. `TONA_INSTALL_DIR` moves the root.
 
 | Command | What it does on Windows |
 |---|---|

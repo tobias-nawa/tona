@@ -30,14 +30,23 @@ File Type: EXECUTABLE IMAGE
 
 def test_names_are_read_in_order_without_repeats():
     names = ri.imported_dlls(DUMPBIN + "\n    kernel32.dll\n")
-    assert names == ["kernel32.dll", "ws2_32.dll", "vcomp140.dll", "api-ms-win-core-synch-l1-2-0.dll", "nvcuda.dll", "crypt32.dll"]
+    assert names == [
+        "kernel32.dll",
+        "ws2_32.dll",
+        "vcomp140.dll",
+        "api-ms-win-core-synch-l1-2-0.dll",
+        "nvcuda.dll",
+        "crypt32.dll",
+    ]
 
 
 def test_system_driver_and_openmp_dlls_pass():
     assert ri.refused(DUMPBIN) == []
 
 
-@pytest.mark.parametrize("name", ["cudart64_13.dll", "cublasLt64_13.dll", "msvcp140.dll", "vcruntime140.dll", "libssl-3-x64.dll"])
+@pytest.mark.parametrize(
+    "name", ["cudart64_13.dll", "cublasLt64_13.dll", "msvcp140.dll", "vcruntime140.dll", "libssl-3-x64.dll"]
+)
 def test_other_files_fail(name):
     assert ri.refused(DUMPBIN + f"\n    {name}\n") == [name.lower()]
 

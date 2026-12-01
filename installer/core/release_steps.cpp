@@ -17,6 +17,7 @@
 #include "core/flow.h"
 #include "core/shell_path.h"
 #include "core/sys.h"
+#include "core/user_path.h"
 #include "core/vcredist.h"
 #include "update/config.h"
 #include "update/crypto.h"
@@ -354,7 +355,8 @@ std::vector<Step> plan_release_steps(const Hardware&, const Settings& s, const T
 std::vector<Step> finish_steps(const Settings& s, const Target& t, const PathEnv& env) {
     std::vector<Step> st;
     const std::string bin = t.bin_dir.empty() ? env.home + "/.local/bin" : t.bin_dir;
-    if (s.shell && s.modify_path && !on_path(env.path, bin)) st.push_back(path_step(bin, env));
+    if (s.shell && s.modify_path && !on_path(env.path, bin))
+        st.push_back(t.windows ? user_path_step(bin, env.path) : path_step(bin, env));
     if (t.release) st.push_back(update_checks_step(s, t));
     return st;
 }

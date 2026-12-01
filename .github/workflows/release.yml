@@ -135,9 +135,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: MSVC, OpenSSL and CUDA toolkit (pinned archives, sha256 checked)
+      - name: MSVC and CUDA toolkit (pinned archives, sha256 checked)
         shell: pwsh
-        run: ./scripts/ci-windows-toolchain.ps1 -Cuda
+        run: ./scripts/ci-windows-toolchain.ps1 -Cuda -NoOpenSSL
+      - name: OpenSSL 3 (pinned tarball, static, /MT)
+        run: |
+          scripts/ci-openssl-windows.sh "$RUNNER_TEMP/openssl" "$RUNNER_TEMP/openssl-build"
+          echo "OPENSSL_ROOT_DIR=$RUNNER_TEMP/openssl" >> "$GITHUB_ENV"
       - name: Build the assets
         env:
           TAG: ${{ github.ref_name }}
