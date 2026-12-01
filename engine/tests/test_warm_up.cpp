@@ -1,8 +1,8 @@
 // The text of the warm-up after the load (server/warm_up.h)
 #include <cstdio>
-#include <cstdlib>
 
 #include "server/warm_up.h"
+#include "tests/test_support.h"
 
 using namespace tona::server;
 
@@ -18,14 +18,14 @@ int main() {
     check(t == warm_up_text(), "the text is fixed");
     check(!t.contains("<|") && !t.contains("<think>"), "no special-token marker");
     check(t.starts_with("int add_0("), "starts with code, never with a chat-template token");
-    unsetenv("TONA_WARMUP");
+    tona::test::unset_env("TONA_WARMUP");
     check(warm_up_enabled("hip-gfx1200"), "on by default for the HIP backend");
     check(!warm_up_enabled("cuda-sm89") && !warm_up_enabled("metal-m3"), "off by default elsewhere");
-    setenv("TONA_WARMUP", "0", 1);
+    tona::test::set_env("TONA_WARMUP", "0");
     check(!warm_up_enabled("hip-gfx1200"), "TONA_WARMUP=0 turns it off");
-    setenv("TONA_WARMUP", "1", 1);
+    tona::test::set_env("TONA_WARMUP", "1");
     check(warm_up_enabled("cuda-sm89"), "TONA_WARMUP=1 turns it on elsewhere");
-    unsetenv("TONA_WARMUP");
+    tona::test::unset_env("TONA_WARMUP");
     if (!fails) std::printf("ok\n");
     return fails ? 1 : 0;
 }
