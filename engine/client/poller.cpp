@@ -7,8 +7,8 @@
 #include <set>
 #include <thread>
 
-#include "client/term.h"
-#include "io/httplib_include.h"
+#include "base/io/httplib_include.h"
+#include "client/views/term.h"
 
 namespace tona::top {
 

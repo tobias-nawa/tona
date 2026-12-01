@@ -18,5 +18,5 @@ limit=$(($(awk '/^MemTotal:/ {print $2}' /proc/meminfo) / 1048576 - 6))G
 # $x is two assignments at most; word splitting is intended
 # shellcheck disable=SC2086
 systemd-run --user --scope -q -p "MemoryMax=$limit" -p MemorySwapMax=0 env OMP_NUM_THREADS=6 "TONA_TEACHER_TAIL=$tail" $x "$@" \
-  "work/build/${BUILD:-w76}/tona-gpu-gen" work/models/coder-iq1_m/Qwen3.8-Flash-Next-GSQ-RCO-IQ1_M-00001-of-00002.gguf "" \
+  "work/build/${BUILD:-w76}/tona-hip-gen" work/models/coder-iq1_m/Qwen3.8-Flash-Next-GSQ-RCO-IQ1_M-00001-of-00002.gguf "" \
   --mega --teacher "$text" --max $((pre + tail)) --ctx $((pre + tail + 1024)) 2>&1 | grep -E "^tail:|rror|abort" | sed "s/^/[$name $tag $*] /"

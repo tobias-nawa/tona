@@ -22,7 +22,7 @@ model=${BOLT_MODEL:-work/models/nemotron-bolt-74b-a9b-24gb/NVIDIA-Nemotron-3.5-B
 profile=${BOLT_PROFILE:-toolchain/profiles/nemotron-bolt-74b-a9b-24gb.bin}
 prompt=${BOLT_PROMPT:-6000}
 ids=${BOLT_IDS:-work/corpus/ids-bolt-prose.txt}
-scripts/build-fresh.sh "$build" tona-bolt-bench || exit 2
+scripts/build-fresh.sh "$build" tona-hip-bench || exit 2
 if [[ ! -s $ids ]]; then
     [[ -s work/corpus/prose.txt ]] || { echo "work/corpus/prose.txt is missing (scripts/make_prose_corpus.py)"; exit 2; }
     "$build/tona-tokenize" "$model" work/corpus/prose.txt --no-special >"$ids"
@@ -37,7 +37,7 @@ for plan in "${plans[@]}"; do
     vars=${plan#*:}
     # shellcheck disable=SC2086  # the variable list is split on purpose
     out=$(env TONA_DETERMINISTIC=1 TONA_EXPERT_PROFILE="$profile" TONA_PF_DEBUG=1 $vars \
-        "$build/tona-bolt-bench" "$model" "$ids" --prompt "$prompt" --gen 64 --ctx 262144 --repeat 2 2>&1)
+        "$build/tona-hip-bench" "$model" "$ids" --prompt "$prompt" --gen 64 --ctx 262144 --repeat 2 2>&1)
     kind=$(grep -m1 -o 'layer by layer\|chunk by chunk' <<<"$out" || true)
     while read -r logits ids_hash; do
         [[ -n $ref_logits ]] || ref_logits=$logits ref_ids=$ids_hash
