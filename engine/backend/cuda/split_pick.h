@@ -17,15 +17,15 @@ inline int pick_split(const int* counts, const double* scores, int n, int fallba
 }
 
 // Model of the dense decode attention (time of a pass in us, fitted on the RTX 4090 and checked on the RTX 5060 Ti,
-// research/measurements/2026-12-01-cuda-attn-splits-calibration.md): a block walks its ctx/splits tokens serially, the
-// blocks run in waves of sms * kOcc, the whole pass cannot read the KV cache faster than the memory bandwidth, the
-// combine costs per split. Inputs are hardware and layout quantities only.
+// research/measurements/2026-12-01-cuda-attn-splits-calibration.md, tools/fit_attn_splits.py): a block walks its
+// ctx/splits tokens serially, the blocks run in waves of sms * kOcc, the whole pass cannot read the KV cache faster
+// than the memory bandwidth, the combine costs per split. Inputs are hardware and layout quantities only.
 struct AttnModel {
-    static constexpr double kFixedUs = 12.73;      // launch and combine, independent of the count
-    static constexpr double kTokUs = 0.948;        // per context token of one block, head dim 256
-    static constexpr double kBandwidthEff = 0.93;  // share of the peak bandwidth the kernel reaches
-    static constexpr double kCombineUs = 0.0144;   // per split, per pass element and head, head dim 256
-    static constexpr int kOcc = 16;                // resident blocks per SM
+    static constexpr double kFixedUs = 3.789;        // launch and combine, independent of the count
+    static constexpr double kTokUs = 0.7699;         // per context token of one block, head dim 256
+    static constexpr double kBandwidthEff = 0.9359;  // share of the peak bandwidth the kernel reaches
+    static constexpr double kCombineUs = 0.009034;   // per split, per pass element and head, head dim 256
+    static constexpr int kOcc = 8;                   // resident blocks per SM
 
     int sms = 0;
     double bandwidth_gbs = 0;

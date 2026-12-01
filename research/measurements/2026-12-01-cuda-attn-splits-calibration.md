@@ -19,24 +19,29 @@ KV heads 1, 2, 4, 8, context 512 to 32768, pass width 1, 4, 8, splits 8 to 256; 
 
 Time of a pass in us, `AttnModel` in `engine/backend/cuda/split_pick.h`:
 
-    t(S) = 12.73 + max(waves * ctx / S * 0.948 * hd/256, ctx * n_kv * hd * 4 * nb / (bandwidth * 0.93)) + 0.0144 * S * nb * n_head * hd/256
-    waves = ceil(S * n_kv * nb / (SMs * 16))
+    t(S) = 3.789 + max(waves * ctx / S * 0.7699 * hd/256, ctx * n_kv * hd * 4 * nb / (bandwidth * 0.9359)) + 0.009034 * S * nb * n_head * hd/256
+    waves = ceil(S * n_kv * nb / (SMs * 8))
 
 A block walks its `ctx / S` tokens serially; blocks run in waves; the pass cannot read the KV cache faster than the memory
 bandwidth; the combine costs per split. Inputs: SM count, bandwidth (memory clock and bus width), heads, head dim.
-Coefficients (fixed cost, per token, bandwidth share, combine, blocks per SM) found by random search over the 4090 sweep only,
-objective: mean of (time of the predicted best count / time of the measured best count) over all 4090 cases.
+Coefficients (fixed cost, per token, bandwidth share, combine, blocks per SM) come from `tools/fit_attn_splits.py`
+(seeded random search, the same numbers on every run) over the 4090 sweep only. Objective: the mean over all sweep cases of
+time(model's count) / time(best count), plus three times the same over the layouts the engine runs (the one count with the
+smallest time summed over the three calibration points). Rerun:
+
+    python3 tools/fit_attn_splits.py research/measurements/2026-12-01-cuda-attn-splits-sweep-rtx4090.csv \
+        research/measurements/2026-12-01-cuda-attn-splits-sweep-rtx5060ti.csv
 
 ## Result
 
-Mean cost over the best count (1.00 = always the best), all cases of the sweep:
+Mean cost over the best count (1.00 = always the best):
 
-| GPU | model | fixed 32 | fixed 64 | fixed 128 |
-|---|---|---|---|---|
-| RTX 4090 (fitted) | 1.050 (worst 1.35) | 1.44 | 1.16 | 1.22 |
-| RTX 5060 Ti (not fitted) | 1.060 (worst 1.42) | 1.13 | 1.10 | 1.23 |
+| GPU | model, all cases | model, engine layouts | fixed 32 | fixed 64 | fixed 128 |
+|---|---|---|---|---|---|
+| RTX 4090 (fitted) | 1.050 (worst 1.35) | 1.021 | 1.44 | 1.16 | 1.22 |
+| RTX 5060 Ti (not fitted) | 1.077 (worst 1.42) | 1.029 | 1.13 | 1.10 | 1.23 |
 
-The model is as good on the GPU it never saw (1.06) as on the one it was fitted on (1.05), and 14 % better than the fixed 128 there.
+On the GPU it never saw the model is 1.08 of the best over all cases, against 1.23 for the fixed 128.
 
 The count one process uses (summed over the three calibration points, 2048/width 4, 16384/width 1, 16384/width 4), cost of the
 model's count against the measured best, and of the fixed 128:
@@ -46,14 +51,15 @@ model's count against the measured best, and of the fixed 128:
 | 4090 | HD256, 2 KV heads (Ornith) | 128 | 128 | 1.000 | 1.000 |
 | 4090 | HD128, 2 KV heads (Bolt) | 128 | 128 | 1.000 | 1.000 |
 | 4090 | HD256, 4 KV heads | 64 | 64 | 1.000 | 1.100 |
-| 5060 Ti | HD256, 2 KV heads (Ornith) | 64 | 64 | 1.000 | 1.092 |
-| 5060 Ti | HD128, 2 KV heads (Bolt) | 64 | 64 | 1.000 | 1.005 |
+| 5060 Ti | HD256, 2 KV heads (Ornith) | 64 | 128 | 1.092 | 1.092 |
+| 5060 Ti | HD128, 2 KV heads (Bolt) | 64 | 128 | 1.005 | 1.005 |
 | 5060 Ti | HD256, 4 KV heads | 32 | 64 | 1.046 | 1.096 |
 | 4090 / 5060 Ti | HD256, 1 KV head | 256 / 64 | 128 / 128 | 1.088 / 1.066 | same |
 
-On the unfitted GPU the model names the measured best for both real layouts (64, where the fixed 128 costs 9 % on Ornith);
-the cases it misses cost at most 8.8 %. The start timing (32, 64, 128; 256 above 128 SMs; the model's count wins unless
-another is more than 1 % faster) covers the misses where the process runs.
+On the unfitted GPU the model's count for the two real layouts (2 KV heads) is 128, 9 % (Ornith) and 0.5 % (Bolt) off the best
+(64). The count is a boundary case there (64 and 128 within 9 %), and an earlier fit with other coefficients (a first
+numpy search, objective on all cases only, mean 1.048 and 1.060) named 64: the coefficients are not stable at such a boundary,
+so the start timing decides it: it takes another count when that is more than 1 % faster, as the sweep says it is here (the timing itself was not run on the 5060 Ti).
 
 ## Not covered
 
