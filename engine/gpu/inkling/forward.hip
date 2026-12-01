@@ -95,7 +95,7 @@ Forward::Forward(const Inkling2LoopModel& m, int64_t max_ctx)
       fast_(env::integer("TONA_INKLING_FAST", 1) != 0),
       graph_on_(fast_ && env::integer("TONA_INKLING_GRAPH", 1) != 0) {
     qa_ = fast_ && env::integer("TONA_INKLING_QA", 0) != 0;
-    fuse_ = fast_ ? (unsigned)env::integer("TONA_INKLING_FUSE", 25) : 0;
+    fuse_ = fast_ ? (unsigned)env::integer("TONA_INKLING_FUSE", 57) : 0;
     alloc_buffers();
     alloc_slots(max_ctx);
     if (!fast_) return;
@@ -176,7 +176,7 @@ void Forward::qa_quantize(const float* x, int n, int slot) { quantize_q8(x, n, {
 // mm for the decode path with the input x already rounded to int8 in slot (formats without the int8 path run on x)
 void Forward::mmq(const DevMat& m, const float* x, float* y, int slot) {
     if (qa_ && T_ == 1 && decoding_ && matvec_q8_supported(m.type))
-        matvec({m.type, m.in, m.rows, m.w, x, y, {qa_q_[slot], qa_m_[slot]}}, st_);
+        matvec_q8({m.type, m.in, m.rows, m.w, x, y, {qa_q_[slot], qa_m_[slot]}}, st_);
     else
         mm(m, x, y);
 }
