@@ -50,6 +50,10 @@ target_compile_options(tona_backend_cuda PRIVATE
     $<$<COMPILE_LANGUAGE:CUDA>:-O3;-Xcompiler=-Wall,-Wextra,-fPIC>)
 
 # GPU test (not in the unit label: needs a device): rows of the thin GEMM are independent of M
+# Time of the decode attention over split count, context and width (the data of the split model)
+add_executable(tona-attn-sweep attn_sweep.cu)
+target_link_libraries(tona-attn-sweep PRIVATE tona_backend_cuda)
+
 add_executable(test_cuda_gemm_rows tests/test_gemm_rows.cu)
 target_include_directories(test_cuda_gemm_rows PRIVATE ${PROJECT_SOURCE_DIR})
 set_target_properties(test_cuda_gemm_rows PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
