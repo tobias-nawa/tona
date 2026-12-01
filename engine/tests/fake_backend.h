@@ -60,8 +60,8 @@ public:
     }
     void prefill(const int32_t* tokens, int n, std::vector<float>*) override {
         Slot& s = slots_[slot_];
-        s.tokens.assign(tokens, tokens + n);
-        s.pos = n;
+        s.tokens.insert(s.tokens.end(), tokens, tokens + n);  // appends, like the real backends
+        s.pos += n;
     }
     int prefill_chunk() const override { return 0; }
     void reset() override { slots_[slot_] = {}; }

@@ -59,6 +59,38 @@ void test_recovers_the_model() {
     EXPECT(be.pos_of(0) == 0 && be.pos_of(1) == 0 && be.slot() == 0);
 }
 
+// The same derivation in steps (the idle fit of a server): one small unit each, the result equal to the one at once,
+// and the slots untouched until the first step
+void test_steps() {
+    FakeBackend all(false), part(false);
+    all.max_ctx_ = part.max_ctx_ = 8192;
+    double clock_all = 0, clock_part = 0;
+    on_forward(all, clock_all);
+    on_forward(part, clock_part);
+    const tona::backend::PassCosts once = tona::backend::calibrate_pass_costs(all, 32, options(clock_all));
+    tona::backend::CostCalibration job(part, 32, options(clock_part));
+    EXPECT(!job.started());
+    int steps = 0;
+    while (job.step()) steps++, EXPECT(job.started());
+    EXPECT(steps > 20);
+    const tona::backend::PassCosts& c = job.result();
+    for (int w = 1; w <= tona::backend::BMAX; w++) EXPECT(near(c.pass[w], once.pass[w], 1e-9));
+    EXPECT(near(c.depth_ms, once.depth_ms, 1e-9) && near(c.scan_ms, once.scan_ms, 1e-9));
+}
+
+// Below the depth where the scan is fitted the physical prior stands for it
+void test_scan_prior() {
+    FakeBackend be(false);
+    be.max_ctx_ = 8192;
+    double clock = 0;
+    on_forward(be, clock);
+    tona::backend::CalibrateOptions o = options(clock);
+    o.scan_prior_ms = 0.135;
+    const tona::backend::PassCosts c = tona::backend::calibrate_pass_costs(be, 32, o);
+    EXPECT(c.scan_ms == 0.135);
+    EXPECT(c.depth_ms > 0);
+}
+
 // A backend whose pass time does not depend on the depth or on the slots gets no depth terms
 void test_a_backend_without_depth_gets_none() {
     FakeBackend be(false);
@@ -104,6 +136,8 @@ int main() {
     return tona::test::run("calibrate_costs", [] {
         test_recovers_the_model();
         test_a_backend_without_depth_gets_none();
+        test_steps();
+        test_scan_prior();
         tona::test::TempDir dir("calibrate-cache");
         test_cache(dir.path().string());
     });

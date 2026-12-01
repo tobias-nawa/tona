@@ -128,6 +128,9 @@ struct PassCosts {
     // A pass whose commit takes fewer tokens than it verified ends in a rollback: reject_ms fixed (state restored, one
     // command buffer) plus reject_token_ms for each token kept (the recurrence replayed). 0: not in the planning
     double reject_ms = 0, reject_token_ms = 0;
+    // Raised by a backend that changes these numbers between requests (derived in its idle time); the generator reads
+    // them again then
+    unsigned revision = 0;
     double dflash_pass[BMAX + 1] = {};
     double dflash_drf = 0;
     // True when forward_multi runs each slot in its own pass (up to BMAX tokens per slot) instead of one shared pass

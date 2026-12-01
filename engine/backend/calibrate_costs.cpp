@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <vector>
@@ -17,6 +18,7 @@ namespace tona::backend {
 namespace {
 
 constexpr int NF = 7;  // L, beta, gamma, s, c, a, w1
+constexpr int SCAN = 4;
 using Features = std::array<double, NF>;
 
 double steady_s() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
@@ -48,14 +50,20 @@ struct Sample {
 };
 
 // Least squares of ms over the features with relative weights (1 / ms) and the signs of the terms: everything but the
-// single-token term is >= 0. Coordinate descent: seven unknowns, a few dozen points
-std::array<double, NF> fit(const std::vector<Sample>& s) {
+// single-token term is >= 0; the scan term stays at `scan` when that is given (>= 0). Coordinate descent: seven
+// unknowns, a few dozen points
+std::array<double, NF> fit(const std::vector<Sample>& s, double scan) {
     std::array<double, NF> x{};
     std::vector<double> resid(s.size());
     for (size_t i = 0; i < s.size(); i++) resid[i] = s[i].ms;
+    if (scan >= 0) {
+        x[SCAN] = scan;
+        for (size_t i = 0; i < s.size(); i++) resid[i] -= scan * s[i].f[SCAN];
+    }
     for (int sweep = 0; sweep < 4000; sweep++) {
         double moved = 0;
         for (int j = 0; j < NF; j++) {
+            if (j == SCAN && scan >= 0) continue;
             double num = 0, den = 0;
             for (size_t i = 0; i < s.size(); i++) {
                 const double w = 1.0 / (s[i].ms * s[i].ms);
@@ -73,11 +81,64 @@ std::array<double, NF> fit(const std::vector<Sample>& s) {
     return x;
 }
 
-struct Timer {
+std::string cache_path(uint64_t key) {
+    const std::string dir = cache_dir();
+    if (key == 0 || dir.empty() || env::integer("TONA_COSTS_CACHE", 1) == 0) return {};
+    char name[64];
+    std::snprintf(name, sizeof name, "/pass-costs-%016llx.txt", (unsigned long long)key);
+    return dir + name;
+}
+
+bool sane(const PassCosts& c) {
+    for (int w = 1; w <= BMAX; w++)
+        if (!std::isfinite(c.pass[w]) || c.pass[w] <= 0 || c.pass[w] < c.pass[w - 1]) return false;
+    return c.multi_slot >= 0 && c.depth_ms >= 0 && c.scan_ms >= 0 && c.reject_ms >= 0 && c.reject_token_ms >= 0 &&
+           std::isfinite(c.multi_slot + c.depth_ms + c.scan_ms + c.reject_ms + c.reject_token_ms);
+}
+
+}  // namespace
+
+bool load_calibration(uint64_t key, PassCosts& c) {
+    const std::string path = cache_path(key);
+    std::ifstream f(path);
+    std::string tag;
+    if (path.empty() || !(f >> tag) || tag != "tona-pass-costs-4") return false;
+    for (int w = 1; w <= BMAX; w++) f >> c.pass[w];
+    f >> c.multi_slot >> c.depth_ms >> c.scan_ms >> c.reject_ms >> c.reject_token_ms;
+    std::copy(c.pass, c.pass + BMAX + 1, c.multi);
+    return f && sane(c);
+}
+
+void store_calibration(uint64_t key, const PassCosts& c) {
+    const std::string path = cache_path(key);
+    if (path.empty()) return;
+    std::error_code ec;
+    std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
+    std::ofstream f(path, std::ios::trunc);
+    f << "tona-pass-costs-4\n";
+    for (int w = 1; w <= BMAX; w++) f << c.pass[w] << ' ';
+    f << '\n'
+      << c.multi_slot << ' ' << c.depth_ms << ' ' << c.scan_ms << ' ' << c.reject_ms << ' ' << c.reject_token_ms
+      << '\n';
+}
+
+struct CostCalibration::Impl {
     Backend& be;
-    const CalibrateOptions& o;
+    uint32_t vocab;
+    CalibrateOptions o;
     std::vector<int32_t> tok;
     std::vector<Sample> samples;
+    std::deque<std::function<void()>> plan;
+    PassCosts result;
+    bool begun = false;
+    int depth = 0;
+    double rb_n = 0, rb_m = 0, rb_mm = 0, rb_y = 0, rb_my = 0;
+
+    Impl(Backend& b, uint32_t v, const CalibrateOptions& opt) : be(b), vocab(v), o(opt), tok(BMAX) {
+        if (!o.now) o.now = steady_s;
+        for (int i = 0; i < BMAX; i++) tok[i] = (int32_t)((uint64_t)(i + 1) * 2654435761u % vocab);
+        build_plan();
+    }
 
     // Median time (ms) of `reps` passes over `k` slots of `w` tokens each, all committed; `fresh`: every slot is reset
     // before each pass (depth 0), else the slots keep growing by the committed tokens
@@ -96,135 +157,119 @@ struct Timer {
         return median(ms);
     }
 
-    // The widths that fit BMAX over k slots, each a sample at the mean position of the slots
-    void sweep(int k, bool fresh) {
-        for (int w = 1; k * w <= BMAX; w++) {
-            double pos = 0;
-            for (int s = 0; s < k; s++) be.use_slot(s), pos += (double)be.pos() / k;
-            samples.push_back({features(o, k, w, fresh ? 0.0 : pos + 0.5 * o.reps * w), pass_ms(k, w, fresh)});
-        }
+    // A pass of w tokens per slot over k slots, as a sample at the mean position of the slots
+    void point(int k, int w, bool fresh) {
+        double pos = 0;
+        for (int s = 0; s < k; s++) be.use_slot(s), pos += (double)be.pos() / k;
+        samples.push_back({features(o, k, w, fresh ? 0.0 : pos + 0.5 * o.reps * w), pass_ms(k, w, fresh)});
     }
 
-    // The rollback: a pass of w tokens of which m are kept, the time of the commit; reject_ms + reject_token_ms * m by
-    // least squares over widths 2, 4 and 6 and the keeps 1 and w - 1 (a full commit costs nothing)
-    void rollback(PassCosts& c) {
-        double n = 0, sm = 0, smm = 0, sy = 0, smy = 0;
+    // A pass of w tokens of which m are kept: the time of the commit (a full commit costs nothing)
+    void rollback_point(int w, int m) {
+        std::vector<double> ms;
         be.use_slot(0);
-        for (int w : {2, 4, 6})
-            for (int m : {1, w - 1}) {
-                std::vector<double> ms;
-                for (int r = 0; r < o.reps; r++) {
-                    be.reset();
-                    be.forward(tok.data(), w);
-                    const double t0 = o.now();
-                    be.commit(m);
-                    ms.push_back((o.now() - t0) * 1e3);
-                }
-                const double y = median(ms);
-                n += 1, sm += m, smm += (double)m * m, sy += y, smy += m * y;
-            }
-        const double den = n * smm - sm * sm;
-        c.reject_token_ms = std::max(0.0, (n * smy - sm * sy) / den);
-        c.reject_ms = std::max(0.0, (sy - c.reject_token_ms * sm) / n);
+        for (int r = 0; r < o.reps; r++) {
+            be.reset();
+            be.forward(tok.data(), w);
+            const double t0 = o.now();
+            be.commit(m);
+            ms.push_back((o.now() - t0) * 1e3);
+        }
+        const double y = median(ms);
+        rb_n += 1, rb_m += m, rb_mm += (double)m * m, rb_y += y, rb_my += m * y;
     }
 
-    // Slots 0 to k - 1 up to `depth` tokens
-    void deepen(int k, int depth, uint32_t vocab) {
-        for (int s = 0; s < k; s++) {
-            be.use_slot(s);
-            const int64_t have = be.pos();
-            if (have >= depth) continue;
-            std::vector<int32_t> prompt((size_t)(depth - have));
-            for (size_t i = 0; i < prompt.size(); i++)
-                prompt[i] = (int32_t)((uint64_t)(have + i + 1) * 2654435761u % vocab);
-            be.prefill(prompt.data(), (int)prompt.size(), nullptr);
+    // Slot s up to `target` tokens, `chunk` of them in this step; queues itself until it is there
+    void deepen(int s, int target) {
+        be.use_slot(s);
+        const int64_t have = be.pos();
+        if (have >= target) return;
+        std::vector<int32_t> prompt((size_t)std::min<int64_t>(o.chunk, target - have));
+        for (size_t i = 0; i < prompt.size(); i++)
+            prompt[i] = (int32_t)((uint64_t)(have + (int64_t)i + 1) * 2654435761u % vocab);
+        be.prefill(prompt.data(), (int)prompt.size(), nullptr);
+        if (have + (int64_t)prompt.size() < target) plan.push_front([this, s, target] { deepen(s, target); });
+    }
+
+    void points(int k, bool fresh) {
+        for (int w = 1; k * w <= BMAX; w++) plan.push_back([this, k, w, fresh] { point(k, w, fresh); });
+    }
+    void to_depth(int s, int target) {
+        plan.push_back([this, s, target] { be.use_slot(s), be.reset(), deepen(s, target); });
+    }
+
+    void build_plan() {
+        const int k_many = std::min(4, be.seqs());
+        plan.push_back([this] { pass_ms(1, 4, true); });  // the weights are read in, the pipelines built
+        points(1, true);
+        for (int w : {2, 4, 6})
+            for (int m : {1, w - 1}) plan.push_back([this, w, m] { rollback_point(w, m); });
+        if (be.seqs() >= 2) points(2, true);
+        if (k_many > 2) points(k_many, true);
+        // Deep: one slot at a quarter of the depth and at the depth, then two slots at the depth. A context too short
+        // for a deep point gets no depth terms: below 256 positions the scan is inside the noise
+        depth = (int)std::min<int64_t>(o.depth, be.max_ctx() / 2);
+        if (depth >= 256) {
+            to_depth(0, depth / 4);
+            points(1, false);
+            plan.push_back([this] { deepen(0, depth); });
+            points(1, false);
+            if (be.seqs() >= 2) {
+                to_depth(1, depth);
+                points(2, false);
+            }
         }
+        plan.push_back([this] { finish(); });
+    }
+
+    void finish() {
+        PassCosts c;
+        const bool prior = o.scan_prior_ms > 0 && depth < o.scan_fit_depth;
+        const std::array<double, NF> x = fit(samples, prior ? o.scan_prior_ms : -1.0);
+        // x: L, beta, gamma, s, c, a, w1; the table is the model for one slot at depth 0
+        for (int w = 1; w <= BMAX; w++) {
+            const Features f = features(o, 1, w, 0.0);
+            double ms = 0;
+            for (int j = 0; j < NF; j++) ms += x[j] * f[j];
+            c.pass[w] = std::max(ms, c.pass[w - 1]);
+        }
+        std::copy(c.pass, c.pass + BMAX + 1, c.multi);
+        c.multi_slot = x[3], c.scan_ms = x[4], c.depth_ms = x[5];
+        // The rollback: reject_ms + reject_token_ms * m by least squares over the points
+        const double den = rb_n * rb_mm - rb_m * rb_m;
+        c.reject_token_ms = den > 0 ? std::max(0.0, (rb_n * rb_my - rb_m * rb_y) / den) : 0.0;
+        c.reject_ms = rb_n > 0 ? std::max(0.0, (rb_y - c.reject_token_ms * rb_m) / rb_n) : 0.0;
+        for (int s = 0; s < std::min(2, be.seqs()); s++) be.use_slot(s), be.reset();
+        result = c;
     }
 };
 
-std::string cache_path(uint64_t key) {
-    const std::string dir = cache_dir();
-    if (key == 0 || dir.empty() || env::integer("TONA_COSTS_CACHE", 1) == 0) return {};
-    char name[64];
-    std::snprintf(name, sizeof name, "/pass-costs-%016llx.txt", (unsigned long long)key);
-    return dir + name;
+CostCalibration::CostCalibration(Backend& be, uint32_t vocab, const CalibrateOptions& o)
+    : p_(std::make_unique<Impl>(be, vocab, o)) {}
+CostCalibration::~CostCalibration() = default;
+
+bool CostCalibration::step() {
+    if (p_->plan.empty()) return false;
+    const int was = p_->be.slot();
+    p_->begun = true;
+    const std::function<void()> work = std::move(p_->plan.front());
+    p_->plan.pop_front();
+    work();
+    p_->be.use_slot(was);
+    return !p_->plan.empty();
 }
 
-bool sane(const PassCosts& c) {
-    for (int w = 1; w <= BMAX; w++)
-        if (!std::isfinite(c.pass[w]) || c.pass[w] <= 0 || c.pass[w] < c.pass[w - 1]) return false;
-    return c.multi_slot >= 0 && c.depth_ms >= 0 && c.scan_ms >= 0 && c.reject_ms >= 0 && c.reject_token_ms >= 0 &&
-           std::isfinite(c.multi_slot + c.depth_ms + c.scan_ms + c.reject_ms + c.reject_token_ms);
-}
+bool CostCalibration::started() const { return p_->begun; }
+const PassCosts& CostCalibration::result() const { return p_->result; }
 
-bool load_cached(const std::string& path, PassCosts& c) {
-    std::ifstream f(path);
-    std::string tag;
-    if (path.empty() || !(f >> tag) || tag != "tona-pass-costs-4") return false;
-    for (int w = 1; w <= BMAX; w++) f >> c.pass[w];
-    f >> c.multi_slot >> c.depth_ms >> c.scan_ms >> c.reject_ms >> c.reject_token_ms;
-    std::copy(c.pass, c.pass + BMAX + 1, c.multi);
-    return f && sane(c);
-}
-
-void store_cached(const std::string& path, const PassCosts& c) {
-    if (path.empty()) return;
-    std::error_code ec;
-    std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
-    std::ofstream f(path, std::ios::trunc);
-    f << "tona-pass-costs-4\n";
-    for (int w = 1; w <= BMAX; w++) f << c.pass[w] << ' ';
-    f << '\n'
-      << c.multi_slot << ' ' << c.depth_ms << ' ' << c.scan_ms << ' ' << c.reject_ms << ' ' << c.reject_token_ms
-      << '\n';
-}
-
-}  // namespace
-
-PassCosts calibrate_pass_costs(Backend& be, uint32_t vocab, const CalibrateOptions& opt) {
-    CalibrateOptions o = opt;
-    if (!o.now) o.now = steady_s;
+PassCosts calibrate_pass_costs(Backend& be, uint32_t vocab, const CalibrateOptions& o) {
     PassCosts c;
-    const std::string cached = cache_path(o.cache_key);
-    if (load_cached(cached, c)) return c;
-    const int was = be.slot();
-    const int k_many = std::min(4, be.seqs());
-    Timer t{be, o, std::vector<int32_t>(BMAX), {}};
-    for (int i = 0; i < BMAX; i++) t.tok[i] = (int32_t)((uint64_t)(i + 1) * 2654435761u % vocab);
-    t.pass_ms(1, 4, true);  // the weights are read in, the pipelines built
-    // Depth 0 with one, two and the most slots: the fixed latency, the expert term and what a further slot adds
-    t.sweep(1, true);
-    t.rollback(c);
-    if (be.seqs() >= 2) t.sweep(2, true);
-    if (k_many > 2) t.sweep(k_many, true);
-    // Deep: one slot at a quarter of the depth and at the depth, then two slots at the depth. A context too short for a
-    // deep point gets no depth terms: below 256 positions the scan is inside the noise
-    const int depth = (int)std::min<int64_t>(o.depth, be.max_ctx() / 2);
-    if (depth >= 256) {
-        be.use_slot(0), be.reset();
-        t.deepen(1, depth / 4, vocab);
-        t.sweep(1, false);
-        t.deepen(1, depth, vocab);
-        t.sweep(1, false);
-        if (be.seqs() >= 2) {
-            be.use_slot(1), be.reset();
-            t.deepen(2, depth, vocab);
-            t.sweep(2, false);
-        }
+    if (load_calibration(o.cache_key, c)) return c;
+    CostCalibration job(be, vocab, o);
+    while (job.step()) {
     }
-    const std::array<double, NF> x = fit(t.samples);
-    // x: L, beta, gamma, s, c, a, w1; the table is the model for one slot at depth 0
-    for (int w = 1; w <= BMAX; w++) {
-        const Features f = features(o, 1, w, 0.0);
-        double ms = 0;
-        for (int j = 0; j < NF; j++) ms += x[j] * f[j];
-        c.pass[w] = std::max(ms, c.pass[w - 1]);
-    }
-    std::copy(c.pass, c.pass + BMAX + 1, c.multi);
-    c.multi_slot = x[3], c.scan_ms = x[4], c.depth_ms = x[5];
-    for (int s = 0; s < std::min(2, be.seqs()); s++) be.use_slot(s), be.reset();
-    be.use_slot(was);
-    store_cached(cached, c);
+    c = job.result();
+    store_calibration(o.cache_key, c);
     return c;
 }
 

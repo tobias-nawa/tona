@@ -153,7 +153,7 @@ public:
     bool resume_stream(Stream& s, ParkedSnap& in, const std::vector<int>& busy);
     int seqs() const { return mg_.seqs(); }
     void use_slot(int s) { mg_.use_slot(s); }
-    bool idle_tick() { return mg_.vram_tick(); }  // engine thread, no request running
+    bool idle_tick();  // engine thread, no request running
     // Work priority under short VRAM: if the backend asked, stash the least recently used idle conversation (not in
     // busy, never a running stream) to RAM and release its slot. True if one was parked.
     bool park_idle_if_requested(const std::vector<int>& busy);
@@ -323,6 +323,7 @@ private:
     // (research/measurements/2026-10-26-parallel.md), 2-3 as above * 1.12
     double t_xslot_ = 0, t_depth_ = 0, t_scan_ = 0, t_rej0_ = 0, t_rej1_ = 0,
            t_xpass_[9] = {0, 24.2, 33.0, 37.1, 41.7, 48.9, 54.0, 58.4, 63.0};
+    unsigned costs_revision_ = 0;  // of the PassCosts read last
     int64_t passes_ = 0, gen_tokens_ = 0, sfx_passes_ = 0, sfx_tokens_ = 0;
     std::vector<Stashed> stash_;  // stashed conversations
     // At most this much RAM for stashed conversations (backend::prompt_ram_gb): with a 256K context up to ~3 GB each,

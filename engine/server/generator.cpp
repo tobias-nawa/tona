@@ -56,11 +56,19 @@ void Generator::init_stop_tokens(const Tokenizer& tok, const ChatFormat& chat) {
     think_force_ = tok.encode(chat.think_close(tona::env::integer("TONA_THINK_FORCE_MSG", 1) != 0));
 }
 
+// The backend's housekeeping; the pass costs it derived in its idle time are taken over here, between requests
+bool Generator::idle_tick() {
+    const bool more = mg_.vram_tick();
+    if (const backend::PassCosts* c = mg_.pass_costs(); c && c->revision != costs_revision_) read_env();
+    return more;
+}
+
 void Generator::read_env() {
     sfx_min_ = (int)tona::env::integer("TONA_SUFFIX_MIN", sfx_min_);
     if (const backend::PassCosts* c = mg_.pass_costs()) {
         if (c->pass[1] > 0) std::copy(c->pass, c->pass + backend::BMAX + 1, t_mpass_);
         if (c->multi[1] > 0) std::copy(c->multi, c->multi + backend::BMAX + 1, t_xpass_);
+        costs_revision_ = c->revision;
         t_xslot_ = c->multi_slot, t_depth_ = c->depth_ms, t_scan_ = c->scan_ms, t_rej0_ = c->reject_ms,
         t_rej1_ = c->reject_token_ms;
         if (c->step > 0) t_step_ = c->step;
