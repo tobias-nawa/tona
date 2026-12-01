@@ -10,6 +10,8 @@
 
 #include <cstdint>
 
+#include "backend/cuda/kernels/flash_attn_tc.h"
+
 namespace tona::cuda {
 
 constexpr int kIkRowTok = 8, kIkRowK = 64, kIkRowStride = kIkRowK + 4, kIkRowRows = 128;
@@ -86,6 +88,152 @@ static __global__ void k_ik_rowgemm(const void* w, const float* x, float* y, IkR
     }
 }
 
+// Tensor-core variant: the BF16 mma multiplies the weights and the inputs split into three BF16 parts (x = xh + xm +
+// xl, 24 bits of mantissa together), the sums are F32. A block takes 64 rows and 64 tokens, K in chunks of 64; every
+// warp owns 16 rows and all 64 tokens. BF16 weights are exact (3 mma per tile), F32 weights are split in two parts (5
+// mma).
+constexpr int kIkRtRows = 64, kIkRtTok = 64, kIkRtStride = kIkRowK + 8;  // the pad keeps ldmatrix conflict free
+
+struct IkRowRtSmem {
+    __nv_bfloat16 wh[kIkRtRows * kIkRtStride], wl[kIkRtRows * kIkRtStride];
+    __nv_bfloat16 xh[kIkRtTok * kIkRtStride], xm[kIkRtTok * kIkRtStride], xl[kIkRtTok * kIkRtStride];
+};
+
+__device__ __forceinline__ uint32_t ik_bf2(float a, float b, uint32_t* lo) {
+    const __nv_bfloat16 ha = __float2bfloat16_rn(a), hb = __float2bfloat16_rn(b);
+    const __nv_bfloat162 h = __halves2bfloat162(ha, hb);
+    if (lo) {
+        const __nv_bfloat162 l = __floats2bfloat162_rn(a - __bfloat162float(ha), b - __bfloat162float(hb));
+        *lo = *reinterpret_cast<const uint32_t*>(&l);
+    }
+    return *reinterpret_cast<const uint32_t*>(&h);
+}
+
+__device__ __forceinline__ void ik_mma_bf16(float (&d)[4], const uint32_t (&a)[4], const uint32_t (&b)[2]) {
+    asm volatile(
+        "mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32 "
+        "{%0, %1, %2, %3}, {%4, %5, %6, %7}, {%8, %9}, {%0, %1, %2, %3};\n"
+        : "+f"(d[0]), "+f"(d[1]), "+f"(d[2]), "+f"(d[3])
+        : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b[0]), "r"(b[1]));
+}
+
+// 8 values of a row of F32 (or BF16) to the shared high and low parts
+template <bool Bf16>
+__device__ __forceinline__ void ik_tc_put8(const void* src, bool valid, __nv_bfloat16* hi, __nv_bfloat16* lo) {
+    uint4 h{0, 0, 0, 0}, l{0, 0, 0, 0};
+    if (valid) {
+        if constexpr (Bf16) {
+            h = *reinterpret_cast<const uint4*>(src);
+        } else {
+            const float4* p = reinterpret_cast<const float4*>(src);
+            const float4 a = p[0], b = p[1];
+            h.x = ik_bf2(a.x, a.y, &l.x), h.y = ik_bf2(a.z, a.w, &l.y), h.z = ik_bf2(b.x, b.y, &l.z),
+            h.w = ik_bf2(b.z, b.w, &l.w);
+        }
+    }
+    *reinterpret_cast<uint4*>(hi) = h;
+    if (lo) *reinterpret_cast<uint4*>(lo) = l;
+}
+
+// 8 float inputs to three BF16 parts (24 bits of mantissa together)
+__device__ __forceinline__ void ik_tc_put_x(const float* src, bool valid, __nv_bfloat16* hi, __nv_bfloat16* mid,
+                                            __nv_bfloat16* lo) {
+    uint4 h{0, 0, 0, 0}, m{0, 0, 0, 0}, l{0, 0, 0, 0};
+    if (valid) {
+        const float4* p = reinterpret_cast<const float4*>(src);
+        const float4 a = p[0], b = p[1];
+        const float v[8] = {a.x, a.y, a.z, a.w, b.x, b.y, b.z, b.w};
+        uint32_t ph[4], pm[4], pl[4];
+        for (int j = 0; j < 4; ++j) {
+            const __nv_bfloat16 h0 = __float2bfloat16_rn(v[2 * j]), h1 = __float2bfloat16_rn(v[2 * j + 1]);
+            const float r0 = v[2 * j] - __bfloat162float(h0), r1 = v[2 * j + 1] - __bfloat162float(h1);
+            const __nv_bfloat16 m0 = __float2bfloat16_rn(r0), m1 = __float2bfloat16_rn(r1);
+            const __nv_bfloat162 hh = __halves2bfloat162(h0, h1), mm = __halves2bfloat162(m0, m1),
+                                 ll = __floats2bfloat162_rn(r0 - __bfloat162float(m0), r1 - __bfloat162float(m1));
+            ph[j] = *reinterpret_cast<const uint32_t*>(&hh), pm[j] = *reinterpret_cast<const uint32_t*>(&mm),
+            pl[j] = *reinterpret_cast<const uint32_t*>(&ll);
+        }
+        h = {ph[0], ph[1], ph[2], ph[3]}, m = {pm[0], pm[1], pm[2], pm[3]}, l = {pl[0], pl[1], pl[2], pl[3]};
+    }
+    *reinterpret_cast<uint4*>(hi) = h, *reinterpret_cast<uint4*>(mid) = m, *reinterpret_cast<uint4*>(lo) = l;
+}
+
+// The 64 x 64 x 64 product of one chunk: warp w multiplies its 16 rows against all 64 tokens
+template <bool Bf16>
+__device__ __forceinline__ void ik_rt_mma(const IkRowRtSmem& s, float (&acc)[8][4]) {
+    const int warp = threadIdx.x >> 5, lane = threadIdx.x & 31;
+#pragma unroll
+    for (int ks = 0; ks < kIkRowK; ks += 16) {
+        uint32_t ah[4], al[4];
+        const int ar = warp * 16 + (lane & 15), ac = ks + ((lane >> 4) << 3);
+        kern::tc_ldm_x4(ah, kern::tc_smem_u32(&s.wh[ar * kIkRtStride + ac]));
+        if constexpr (!Bf16) kern::tc_ldm_x4(al, kern::tc_smem_u32(&s.wl[ar * kIkRtStride + ac]));
+#pragma unroll
+        for (int nt = 0; nt < 8; ++nt) {
+            uint32_t bh[2], bm[2], bl[2];
+            const int br = nt * 8 + (lane & 7), bc = ks + (((lane >> 3) & 1) << 3);
+            kern::tc_ldm_x2(bh, kern::tc_smem_u32(&s.xh[br * kIkRtStride + bc]));
+            kern::tc_ldm_x2(bm, kern::tc_smem_u32(&s.xm[br * kIkRtStride + bc]));
+            kern::tc_ldm_x2(bl, kern::tc_smem_u32(&s.xl[br * kIkRtStride + bc]));
+            ik_mma_bf16(acc[nt], ah, bl);
+            ik_mma_bf16(acc[nt], ah, bm);
+            ik_mma_bf16(acc[nt], ah, bh);
+            if constexpr (!Bf16) {
+                ik_mma_bf16(acc[nt], al, bm);
+                ik_mma_bf16(acc[nt], al, bh);
+            }
+        }
+    }
+}
+
+struct IkRtOrigin {
+    int r0, t0;
+};
+
+__device__ __forceinline__ void ik_rt_store(const float (&acc)[8][4], float* y, const IkRowShape& sh, IkRtOrigin o) {
+    const int warp = threadIdx.x >> 5, lane = threadIdx.x & 31;
+#pragma unroll
+    for (int nt = 0; nt < 8; ++nt)
+#pragma unroll
+        for (int j = 0; j < 4; ++j) {
+            const int row = o.r0 + warp * 16 + (lane >> 2) + ((j >> 1) << 3),
+                      tok = o.t0 + nt * 8 + (lane & 3) * 2 + (j & 1);
+            if (row < sh.rows && tok < sh.n_tok) y[(int64_t)tok * sh.rows + row] = acc[nt][j];
+        }
+}
+
+// grid (ceil(rows / 64), ceil(n_tok / 64), parts), 128 threads
+template <bool Bf16>
+static __global__ void __launch_bounds__(128) k_ik_rowgemm_tc(const void* w, const float* x, float* y, IkRowShape sh) {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+    __shared__ __align__(16) IkRowRtSmem s;
+    const int kt = sh.d / kIkRowK / gridDim.z;  // k tiles per split
+    if (gridDim.z > 1) y = g_ik_row_part + (int64_t)blockIdx.z * sh.n_tok * sh.rows;
+    const int r0 = blockIdx.x * kIkRtRows, t0 = blockIdx.y * kIkRtTok;
+    float acc[8][4] = {};
+    for (int k0 = blockIdx.z * kt * kIkRowK; k0 < (blockIdx.z + 1) * kt * kIkRowK; k0 += kIkRowK) {
+        for (int i = threadIdx.x; i < kIkRtRows * 8; i += 128) {
+            const int row = i >> 3, c8 = (i & 7) * 8, at = row * kIkRtStride + c8;
+            const bool ok = r0 + row < sh.rows;
+            const int64_t off = (int64_t)(r0 + row) * sh.d + k0 + c8;
+            const void* src = Bf16 ? static_cast<const void*>(static_cast<const __nv_bfloat16*>(w) + off)
+                                   : static_cast<const void*>(static_cast<const float*>(w) + off);
+            ik_tc_put8<Bf16>(src, ok, &s.wh[at], Bf16 ? nullptr : &s.wl[at]);
+        }
+        for (int i = threadIdx.x; i < kIkRtTok * 8; i += 128) {
+            const int t = i >> 3, c8 = (i & 7) * 8, at = t * kIkRtStride + c8;
+            ik_tc_put_x(x + (int64_t)(t0 + t) * sh.d + k0 + c8, t0 + t < sh.n_tok, &s.xh[at], &s.xm[at], &s.xl[at]);
+        }
+        __syncthreads();
+        ik_rt_mma<Bf16>(s, acc);
+        __syncthreads();
+    }
+    ik_rt_store(acc, y, sh, {r0, t0});
+#else
+    (void)w, (void)x, (void)y, (void)sh;
+#endif
+}
+
 static __global__ void k_ik_rowgemm_sum(float* y, int64_t n, int parts) {
     const int64_t i = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n) return;
@@ -111,8 +259,23 @@ inline int ik_rowgemm_splits(int blocks, const IkRowShape& sh) {
     return best;
 }
 
+inline void ik_rowgemm_sum_parts(float* y, const IkRowShape& sh, int parts, cudaStream_t s) {
+    if (parts <= 1) return;
+    const int64_t n = (int64_t)sh.n_tok * sh.rows;
+    k_ik_rowgemm_sum<<<(unsigned)((n + 255) / 256), 256, 0, s>>>(y, n, parts);
+}
+
 template <bool Bf16>
 inline void launch_ik_rowgemm(const void* w, const float* x, float* y, IkRowShape sh, cudaStream_t s) {
+    // The BF16 matrices of up to 64 rows (the per-head ones) stay SIMT: on the tensor cores they moved the output of
+    // the model by +0.19 nats (research/measurements/2026-11-30-inkling-cuda-forward.md, lever 3), the others by 0.00
+    if (!(Bf16 && sh.rows <= 64)) {
+        const int bx = (sh.rows + kIkRtRows - 1) / kIkRtRows, by = (sh.n_tok + kIkRtTok - 1) / kIkRtTok;
+        const int parts = ik_rowgemm_splits(bx * by, sh);
+        k_ik_rowgemm_tc<Bf16><<<dim3(bx, by, parts), 128, 0, s>>>(w, x, y, sh);
+        ik_rowgemm_sum_parts(y, sh, parts, s);
+        return;
+    }
     const bool narrow_rows = sh.rows <= kIkRowRows / 2;
     const int bx = narrow_rows ? (sh.rows + 63) / 64 : (sh.rows + kIkRowRows - 1) / kIkRowRows;
     const int by =
@@ -123,10 +286,7 @@ inline void launch_ik_rowgemm(const void* w, const float* x, float* y, IkRowShap
         k_ik_rowgemm<Bf16, 2><<<grid, 128, 0, s>>>(w, x, y, sh);
     else
         k_ik_rowgemm<Bf16, 1><<<grid, 128, 0, s>>>(w, x, y, sh);
-    if (parts > 1) {
-        const int64_t n = (int64_t)sh.n_tok * sh.rows;
-        k_ik_rowgemm_sum<<<(unsigned)((n + 255) / 256), 256, 0, s>>>(y, n, parts);
-    }
+    ik_rowgemm_sum_parts(y, sh, parts, s);
 }
 
 }  // namespace tona::cuda

@@ -903,3 +903,37 @@ the latency of the weight loads that the decode waits for, where the 128 x 64 ti
 ideas for this kernel: load the raw weight bytes two chunks ahead into registers so that the decode does not wait for global memory,
 and 3 stages; both change nothing in the numbers. The int8 MMQ route is the only one that changes the arithmetic rate (int8 mma runs at
 twice the F16 rate); it needs the activations in int8 (rule 3).
+
+## Lever 3 of the 512-token gap: tensor-core row GEMM with split BF16 inputs
+
+Plan (written before the run, 2026-12-01). After the split-K lever the nsys of the 512-token pass (this file, grids and per-call times)
+shows the BF16 row GEMM `k_ik_rowgemm<1,1>` (grid 3 x 64, 48 calls per pass, 372.6 us each = 17.9 ms), the router `<0,1>` (121.5 us x 48 =
+5.8 ms), the controller down projection `<0,2>` (72.3 us x 96 = 6.9 ms) and `<1,2>` (42.6 us x 64 = 2.7 ms): 33 ms of 345 ms, SIMT
+with 9 shared-memory loads per 32 FMAs. Change (`TONA_IK_ROW_TC=1`, same binary): `k_ik_rowgemm_tc`, a 64-row x 64-token block, BF16
+`mma.m16n8k16` with F32 sums; the F32 inputs are split into a high and a low BF16 part (x = xh + xl, the low part carries the 8 mantissa bits
+the high one drops) and F32 weights likewise (3 mma per tile, BF16 weights are exact: 2 mma), so the products keep about 16 bits of the F32
+operands. Numbers change (summation order and the 16-bit products): rule 3. Expectation: the 33 ms fall to about 10 ms (about 1/3 of the
+memory bound is reachable: 9.4 MB of activations per call at 448 GB/s = 21 us against 372 us now), so +6 % prefill at 512 tokens
+(23 ms of 345), +1 to +2 % at 4K and longer (the row GEMMs have a smaller share there); tolerance +-50 %. Check 1 (speed): AB/BA, 4 rounds,
+same binary, switch 0 (A) against 1 (B), one arm per GPU swapped every round, prompts of 512, 4,096, 16,384 and 32,768 tokens. Check 2
+(quality): `--nll-ab --width 2048 --nll-tail 512`, code and shell at offsets 0 and 1,024, wide arm A against wide arm B, paired difference
+with its 95 % interval, limit: upper end below 0.01 nats. Active tooling: `TONA_IK_ROW_TC`, `TONA_NLL_DUMP` for check 2.
+
+Results (quiet check ok before and after each run; B is the same binary with the switch on, one arm per GPU swapped every round, median of
+3 timed rounds, 4 rounds; `test_cuda_ik_moe` extended with row GEMMs of 288, 32, 384 (1,100 tokens), 64 and 128 rows, bound relaxed from
+1e-6 to 2e-6 of the sum of |terms| for the 16-bit-split products: worst 1.1e-6):
+
+1. Tensor-core row GEMM for every matrix (x split in two BF16 parts), speed: 512 tokens +6.2 %, 4K +5.8 %, 16K +5.6 %, 32K +5.4 %. Rule 3
+   (code and shell, 5,118 tokens each): mean d +0.204 (95 % [+0.180, +0.227]) and +0.134 ([+0.116, +0.152]): FAIL, limit 0.01.
+2. Isolation (same text, offset 0, wide arm against the switch off; mean d / mean |d|): BF16 weights with 64 rows or fewer (per-head
+   matrices, 64 calls per pass) +0.185 / 0.323; BF16 weights above 64 rows +0.0023 / 0.030; float weights -0.0005 / 0.030. A third BF16 part
+   in x (24 bits, `ik_tc_put_x`) leaves the per-head failure unchanged (+0.18 with all matrices), so it is not the rounding of x: the
+   small BF16 matrices are sensitive to something else the tensor core does differently (not identified; unit tests with random
+   data pass at 1e-7). They stay on the SIMT kernel.
+3. Kept: tensor cores for the float matrices (controller down projection, router) and the BF16 matrices above 64 rows, x split in
+   three BF16 parts. Speed (A switch off, B on): 512 tokens 1,492.3 to 1,567.9 tok/s (+5.1 %), 4K 1,892.2 to 1,976.4 (+4.4 %), 16K 1,814.7 to
+   1,892.9 (+4.3 %), 32K 1,729.6 to 1,800.3 (+4.1 %). Rule 3: code mean d +0.00269, 95 % [-0.00037, +0.00576]; shell +0.00147,
+   [-0.00081, +0.00375]; mean |d| 0.034 and 0.029 (limit 0.01: pass; the interval is wider than for the earlier levers, 0.0006 to 0.0012,
+   because the sums now run on 24-bit parts in another order). Expectation was +6 % at 512 and +1 to +2 % at 4K and longer: the gain
+   at 512 is a little lower (the small matrices stay), the longer prompts gain more than expected (+4 %: the row GEMM share is
+   larger than the nsys table of the 512 pass suggested).
