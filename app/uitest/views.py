@@ -58,6 +58,26 @@ def no_hscroll(page, view: str) -> None:
     expect(not inner, f"{view}: scrolls sideways inside: {inner}")
 
 
+# Controls a thumb has to hit, visible now: at least 44 x 44 px.
+# Links inside running text (page text, answers) are exempt.
+SMALL_TARGETS_JS = """
+() => [...document.querySelectorAll("button, a[href], summary, select, input, textarea")]
+  .filter((e) => !e.closest("[hidden], .sr, .md, .msg") && getComputedStyle(e).visibility !== "hidden")
+  .map((e) => [e, e.getBoundingClientRect()])
+  .filter(([e, r]) => r.width > 0 && r.height > 0 && (r.width < 43.5 || r.height < 43.5))
+  .map(([e, r]) => `${e.tagName.toLowerCase()}${e.id ? "#" + e.id : ""}.${e.className}`
+    + ` ${Math.round(r.width)}x${Math.round(r.height)}`)
+"""
+
+# Phone widths from a small Android to a large iPhone; every screen fits without sideways scroll.
+PHONE_WIDTHS = (360, 375, 412, 430)
+
+
+def touch_targets(page, view: str) -> None:
+    small = page.evaluate(SMALL_TARGETS_JS)
+    expect(not small, f"{view}: controls under 44 px: {small}")
+
+
 def titles(page) -> list[str]:
     return page.locator("#chat-list .item").all_text_contents()
 
@@ -243,6 +263,45 @@ def test_engine_banner(env: Env) -> None:
     wait_text(page, "#messages", "Western Australia")
 
 
+def test_phone_touch_targets(env: Env) -> None:
+    """On a phone every screen has controls of at least 44 px and fits 360 to 430 px without sideways scroll."""
+    if not env.phone:
+        return
+    page = env.open()
+    for width in PHONE_WIDTHS:
+        page.set_viewport_size({"width": width, "height": 800})
+        env.to_list(page)
+        page.click("#tab-chats")
+        touch_targets(page, f"chat list at {width}")
+        no_hscroll(page, f"chat list at {width}")
+        page.click("#chat-list .item >> text=Rust lifetimes")
+        page.wait_for_selector("#messages li >> nth=1", timeout=WAIT)
+        touch_targets(page, f"chat at {width}")
+        no_hscroll(page, f"chat at {width}")
+        page.click("#back")
+        page.click("#tab-sources")
+        touch_targets(page, f"sources at {width}")
+        no_hscroll(page, f"sources at {width}")
+        page.click("#tab-notes")
+        page.wait_for_selector("#note-tree >> text=Reading list", timeout=WAIT)
+        touch_targets(page, f"note tree at {width}")
+        no_hscroll(page, f"note tree at {width}")
+        page.click("#note-tree >> text=Reading list")
+        page.wait_for_selector("#note-body:not([hidden])", timeout=WAIT)
+        touch_targets(page, f"note at {width}")
+        no_hscroll(page, f"note at {width}")
+        page.click("#note-ask")
+        touch_targets(page, f"chat about the notes at {width}")
+        no_hscroll(page, f"chat about the notes at {width}")
+        page.click("#note-chat-back")
+        page.click("#note-back")
+        page.click("#settings-open-notes")
+        page.wait_for_selector("#settings[open]", timeout=WAIT)
+        touch_targets(page, f"settings at {width}")
+        no_hscroll(page, f"settings at {width}")
+        page.click("#settings-close")
+
+
 def test_light_only(env: Env) -> None:
     """The app has one theme. A browser set to dark must not turn it into an unreadable page."""
     page = env.open()
@@ -262,6 +321,7 @@ ALL = [
     test_notes,
     test_search,
     test_settings,
+    test_phone_touch_targets,
     test_engine_banner,
     test_light_only,
 ]
