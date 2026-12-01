@@ -270,6 +270,18 @@ _test-installer:
     scripts/build-lock.sh work/build/installer-test cmake --build work/build/installer-test
     ctest --test-dir work/build/installer-test --output-on-failure
 
+# Browser tests of tona-app (app/uitest): pinned Chromium, screenshots against the baselines; `just test-ui --update` rewrites them (not part of `just test`: it downloads a browser)
+[group('every day')]
+test-ui *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    venv=work/venv-ui
+    [ -x "$venv/bin/python" ] || python3 -m venv "$venv"
+    "$venv/bin/pip" install -q --require-hashes -r app/uitest/requirements.txt
+    scripts/go.sh -C app build -o ../work/uifixture ./cmd/uifixture
+    python3 app/uitest/setup_browser.py
+    "$venv/bin/python" app/uitest/run.py {{args}}
+
 # Go tests of tona-app with the race detector, then the cross-compile check for every target system (CI job ubuntu-no-gpu runs it through just test)
 [private]
 _test-app:

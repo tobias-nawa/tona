@@ -63,6 +63,7 @@ def test_job_name_parser():
         "engine-macos",
         "engine-windows",
         "engine-windows-cuda",
+        "ui-app",
         "release-build-windows",
         "tests-ok",
     ]

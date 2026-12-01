@@ -64,6 +64,9 @@ package or repository declares (PyPI metadata, GitHub licence field), read on 20
 | chardet | same | 0BSD |
 | pathspec | same | MPL-2.0 |
 | pyte | `scripts/screenshot-requirements.txt` | LGPL-3.0 (used by a script, not shipped) |
+| playwright (Python package; the wheel carries its Node.js driver) | `app/uitest/requirements.txt` (browser tests of tona-app, run in CI job `ui-app`, not shipped) | Apache-2.0 (the bundled Node.js driver and its modules: MIT, ISC, BSD, Apache-2.0; `ThirdPartyNotices.txt` in the wheel) |
+| greenlet | same | MIT and PSF-2.0 |
+| Chrome for Testing 159.0.8154.6, headless shell (Chromium build named by playwright 1.65.2, v1255) | `app/uitest/browser.lock.toml`, `app/uitest/setup_browser.py`: downloaded once, SHA-256 checked, run by the browser tests only, not shipped | BSD-3-Clause (Chromium); bundled third-party code under its own permissive licences (listed in the Chromium credits, `chrome://credits` of the full browser) |
 | sentence-transformers, transformers, pillow and torchvision (the image and video processors of the EmbeddingGemma 2 configuration) | `bench/retrieval/venv.sh`: a venv under `work/` for the retrieval yardstick (a research tool, pinned by version there, not shipped, not in CI) | Apache-2.0 (pillow: MIT-CMU, torchvision: BSD-3-Clause) |
 | torch | same | Apache-2.0, BSD-2-Clause, BSD-3-Clause, BSL-1.0, ISC, MIT, Zlib, LLVM exception (PyPI metadata) |
 | clang-tidy | `tools/gates/requirements-tidy-macos.txt` | Apache-2.0 with LLVM exception (PyPI says "Apache 2.0") |

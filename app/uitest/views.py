@@ -1,0 +1,209 @@
+"""The views of tona-app in a browser: what a person sees and does at a desktop and at a phone width. Each test gets
+a fresh fixture (same seeded chats and pages) and one browser page; `phone` says which width."""
+
+from __future__ import annotations
+
+from harness import Checker, expect, settle, shot, wait_until
+
+WAIT = 15000  # ms: a view that does not appear in this time is broken
+
+
+class Env:
+    """One test's world: the fixture, a browser context at one width, the checker for screenshots."""
+
+    def __init__(self, fx, ctx, checker: Checker, phone: bool):
+        self.fx, self.ctx, self.checker, self.phone = fx, ctx, checker, phone
+        self.tag = "phone" if phone else "desktop"
+        self.base = f"http://127.0.0.1:{fx.port}"
+
+    def name(self, view: str) -> str:
+        return f"{view}-{self.tag}"
+
+    def open(self):
+        """A page signed in with the link, the app shown."""
+        page = self.ctx.new_page()
+        page.goto(self.fx.link)
+        page.wait_for_selector("#app:not([hidden])", timeout=WAIT)
+        page.wait_for_selector("#chat-list li", state="attached", timeout=WAIT)
+        return page
+
+    def shot(self, page, view: str, mask: list | None = None) -> None:
+        no_hscroll(page, view)
+        shot(page, self.checker, self.name(view), mask)
+
+    def to_list(self, page) -> None:
+        """The phone shows one screen at a time: back to the list of chats."""
+        if self.phone and page.locator("#back").is_visible():
+            page.click("#back")
+
+
+def wait_text(page, selector: str, text: str) -> None:
+    wait_until(lambda: text in page.inner_text(selector), f"{text!r} in {selector}")
+
+
+def no_hscroll(page, view: str) -> None:
+    wide = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+    expect(wide <= 0, f"{view}: the page scrolls sideways by {wide}px")
+
+
+def titles(page) -> list[str]:
+    return page.locator("#chat-list .item").all_text_contents()
+
+
+def test_signin(env: Env) -> None:
+    page = env.ctx.new_page()
+    page.goto(env.base + "/")
+    page.wait_for_selector("#signin:not([hidden])", timeout=WAIT)
+    expect("Open the link that tona-app printed" in page.inner_text("#signin"), "the sign-in page says what to do")
+    expect(page.locator("#app").is_hidden(), "the app stays hidden without a session")
+    env.shot(page, "signin")
+    page = env.ctx.new_page()  # a hash change alone does not reload the page
+    page.goto(env.base + "/#token=" + "cd" * 32)
+    page.wait_for_selector("#signin:not([hidden])", timeout=WAIT)
+    expect(page.locator("#app").is_hidden(), "a wrong token does not sign in")
+    expect("#token" not in page.url, "the token leaves the address bar")
+
+
+def test_chats(env: Env) -> None:
+    page = env.open()
+    expect(page.inner_text("#chat-title") == "New chat", "a new chat is open first")
+    expect(page.locator("#input").is_visible(), "the message field is there")
+    expect(env.phone or page.locator("#send").is_visible(), "Send is there (a phone shows it once there is text)")
+    env.shot(page, "chat-new")
+    env.to_list(page)
+    expect(titles(page) == ["Garden plan", "Rust lifetimes", "Month-end close"], f"the chat list: {titles(page)}")
+    env.shot(page, "chat-list")
+    page.click("#chat-list .item >> text=Rust lifetimes")
+    page.wait_for_selector("#messages li >> nth=1", timeout=WAIT)
+    expect(page.inner_text("#chat-title") == "Rust lifetimes", "the chosen chat opens")
+    expect("Move the value into a longer scope" in page.inner_text("#messages"), "its answer is shown")
+    env.shot(page, "chat-open")
+
+
+def test_ask_and_answer(env: Env) -> None:
+    page = env.open()
+    page.fill("#input", "Where does the quokka live?")
+    page.click("#send")
+    wait_text(page, "#messages", "Western Australia")
+    expect(page.locator("#messages details.thinking").count() == 1, "the reasoning is folded away")
+    expect(page.input_value("#input") == "", "the field is empty after sending")
+    expect(page.inner_text("#chat-title") == "Where does the quokka live?", "the first question names the chat")
+    env.shot(page, "chat-answer")
+    env.to_list(page)
+    expect(titles(page)[0] == "Where does the quokka live?", "the new chat is first in the list")
+
+
+def test_rename_and_delete(env: Env) -> None:
+    page = env.open()
+    env.to_list(page)
+    page.click("#chat-list .item >> text=Garden plan")
+    page.wait_for_selector("#messages li >> nth=1", timeout=WAIT)
+    if env.phone:
+        page.click("#more")
+        expect(page.locator("#chat-sheet").is_visible(), "the options sheet opens")
+        env.shot(page, "chat-sheet")
+        page.click("#sheet-rename")
+    else:
+        page.click("#rename")
+    expect(page.locator("#rename-dialog").is_visible(), "the rename dialog opens")
+    page.fill("#rename-input", "Vegetable garden")
+    page.press("#rename-input", "Enter")
+    wait_text(page, "#chat-title", "Vegetable garden")
+    expect("Vegetable garden" in titles(page), "the list shows the new name")
+    if env.phone:
+        page.click("#more")
+        page.click("#sheet-delete")
+    else:
+        page.click("#delete")
+    expect(page.locator("#delete-dialog").is_visible(), "delete asks first")
+    env.shot(page, "delete-dialog")
+    page.click("#delete-confirm")
+    wait_until(lambda: "Vegetable garden" not in page.inner_text("#chat-list"), "the deleted chat leaves the list")
+    expect(len(titles(page)) == 2, "the chat is gone from the list")
+
+
+def test_notes(env: Env) -> None:
+    page = env.open()
+    env.to_list(page)
+    page.click("#tab-notes")
+    page.wait_for_selector("#note-tree >> text=Reading list", timeout=WAIT)
+    expect(page.locator("#note-tree >> text=Home").count() >= 1, "the page tree lists Home")
+    env.shot(page, "notes-tree")
+    page.click("#note-tree >> text=Reading list")
+    page.wait_for_selector("#note-body:not([hidden])", timeout=WAIT)
+    expect("Designing Data-Intensive Applications" in page.inner_text("#note-main"), "the page text is shown")
+    env.shot(page, "notes-page")
+
+
+def test_search(env: Env) -> None:
+    page = env.open()
+    if env.phone:
+        env.to_list(page)
+        page.click("#search-open-phone")
+    else:
+        page.keyboard.press("Control+k")
+    page.wait_for_selector("#search-dialog[open]", timeout=WAIT)
+    expect(page.evaluate("document.activeElement.id") == "search-input", "the field has the focus")
+    page.keyboard.type("zucchini")
+    page.wait_for_selector("#search-results .hit", timeout=WAIT)
+    found = page.inner_text("#search-results")
+    expect("Garden" in found and "zucchini" in found.lower(), f"the hits name the page and the chat: {found!r}")
+    expect(page.locator("#search-results .hit").count() >= 2, "a note and a chat are found")
+    settle()
+    env.shot(page, "search")
+    page.click("#search-results .hit >> nth=0")
+    wait_until(lambda: not page.locator("#search-dialog").is_visible(), "the search closes on a hit")
+    wait_until(
+        lambda: page.inner_text("#chat-title") != "New chat" or page.locator("#note-body").is_visible(), "the hit opens"
+    )
+
+
+def test_settings(env: Env) -> None:
+    page = env.open()
+    env.to_list(page)
+    page.click("#settings-open-phone" if env.phone else "#settings-open")
+    page.wait_for_selector("#settings[open]", timeout=WAIT)
+    wait_text(page, "#engine-state", "ready")
+    expect("131072" in page.inner_text("#engine-state"), "the engine state is shown")
+    env.shot(page, "settings", mask=[page.locator("#engine-url")])
+    page.click("#settings-close")
+
+
+def test_engine_banner(env: Env) -> None:
+    env.fx.engine("down")
+    page = env.open()
+    page.wait_for_selector("#engine-banner:not([hidden])", timeout=WAIT)
+    expect("not running" in page.inner_text("#engine-banner-text"), "the banner says the engine is off")
+    expect(page.locator("#engine-start").is_visible(), "Start is offered")
+    env.shot(page, "banner-down")
+    page.click("#engine-start")
+    wait_until(
+        lambda: any(w in page.inner_text("#engine-banner-text") for w in ("Starting", "loading")), "the start shows"
+    )
+    wait_until(lambda: page.locator("#engine-banner").is_hidden(), "the banner goes when the engine answers", 40)
+    page.fill("#input", "hello")
+    page.click("#send")
+    wait_text(page, "#messages", "Western Australia")
+
+
+def test_light_only(env: Env) -> None:
+    """The app has one theme. A browser set to dark must not turn it into an unreadable page."""
+    page = env.open()
+    light = page.evaluate("getComputedStyle(document.body).backgroundColor + getComputedStyle(document.body).color")
+    page.emulate_media(color_scheme="dark")
+    dark = page.evaluate("getComputedStyle(document.body).backgroundColor + getComputedStyle(document.body).color")
+    expect(light == dark, f"colours change with the browser theme: {light} vs {dark}")
+    env.shot(page, "dark-browser")
+
+
+ALL = [
+    test_signin,
+    test_chats,
+    test_ask_and_answer,
+    test_rename_and_delete,
+    test_notes,
+    test_search,
+    test_settings,
+    test_engine_banner,
+    test_light_only,
+]
