@@ -799,3 +799,55 @@ bandwidth after four keys ahead; neither fewer bytes (E4M3: -1.4 %) nor contiguo
 is limited by something per key and not by the bytes: the per-key chain of a warp (5 shuffles for the dot, two exponentials and the
 dependent update of m, s and o) and the 1,536 blocks of 4 warps per token. Untried: one lane per key with the dimensions in registers
 (no shuffles, 4 keys in flight per lane), and fewer, longer splits per block. Both change the order of the sums and go through rule 3.
+
+## Expert GEMM at 512 tokens: nsys of llama.cpp next to ours (plan)
+
+Date 2026-12-01. Question: llama.cpp reaches 1,899.7 tok/s at a 512-token prefill against our 1,410 (0.74). It uses
+MMQ (IQ weights to int8, mma). Our earlier estimate said an int8 expert GEMM gains little. Decision this serves: build
+the int8 path or not. Scope: one profiled prefill of the same 512-token prompt (`ids512.txt`, one chunk) on each side,
+RTX 5060 Ti VM, GPU 0, one run after the other (no overlap), `nsys profile --trace=cuda` and
+`nsys stats --report cuda_gpu_kern_sum`. Ours: `tona-ik-dump --prefill 512` with `TONA_IK_GRAPH_OFF=1`. llama.cpp:
+`llama-bench -p 512 -n 0 -r 1` b12828. Size: 1 run each is enough for a kernel-time table (kernel times of a
+512-token pass vary by well under 2 % between repeated launches; the table is read as a ratio, not a rate).
+Expectation: expert GEMM about 60 % of our pass (about 0.22 s of 0.36 s) and llama.cpp's MMQ time for the same experts
+lower by the rate ratio or more; tolerance +-15 %. Active tooling: nsys (adds launch overhead, so rates are not
+compared, only per-kernel GPU time), no TONA_IK_PROF.
+
+### Result: expert GEMM and the rest of a 512-token pass, nsys, ours next to llama.cpp
+
+Date 2026-12-01, RTX 5060 Ti VM, GPU 0, quiet check ok before and after. Ours: `tona-ik-dump --prefill 512` ran the
+pass 5 times (225 = 5 x 45 instances of the largest expert kernel), so ours is divided by 5. llama.cpp b12828: 1 pass
+(`llama-bench -p 512 -n 0 -r 1`, 1,912 tok/s). Kernel sum per pass: ours 366 ms (wall 363 ms at 1,410 tok/s),
+llama.cpp 261 ms (wall 268 ms). The 105 ms gap splits as follows (ms per pass):
+
+| Part | Ours | llama.cpp | Gap |
+|---|---|---|---|
+| Expert GEMM (7 weight types, same instance counts) | 176.3 | 123.5 | +52.8 |
+| Dense GEMM (Q4/Q5/Q6_K, Q8_0 projections: `k_ik_gemm` / `mul_mat_q` x128) | 53.1 | 26.3 | +26.8 |
+| Row/float GEMM (`k_ik_rowgemm`, controllers, router) / magma sgemm | 57.1 | 14.1 | +43.0 |
+| Attention | 7.1 | 19.7 | -12.6 |
+| Everything else | 72.5 | 77.7 | -5.2 |
+
+Expert GEMM per instance and weight type (type id as in ggml; average over the instances of one pass):
+
+| Type | Instances per pass | Ours ms | llama.cpp ms | Ours / llama.cpp |
+|---|---|---|---|---|
+| 20 (IQ4_NL) | 45 | 1.20 | 0.835 | 1.44 |
+| 18 (IQ3_XXS) | 14 | 2.48 | 1.70 | 1.46 |
+| 21 (IQ3_S) | 10 | 2.58 | 1.87 | 1.38 |
+| 22 (IQ2_S) | 7 | 2.65 | 1.92 | 1.38 |
+| 16 (IQ2_XXS) | 8 | 2.18 | 1.70 | 1.28 |
+| 17 (IQ2_XS) | 6 | 2.48 | 1.77 | 1.40 |
+| 19 (IQ1_S) | 3 | 2.55 | 1.92 | 1.33 |
+
+Reading against the plan: expert GEMM is 48 % of our pass (plan: 60 %, tolerance +-15 %: inside the lower end), and
+llama.cpp's MMQ is 1.28 to 1.46 times faster per expert GEMM at 512 tokens (plan: at least the rate ratio 1.35: inside).
+The earlier estimate that an int8 expert GEMM gains little does not hold at this width: matching MMQ saves 53 ms of
+363 (1,410 to about 1,650 tok/s, +17 %). The same table shows the larger finding: the dense and the float row GEMMs cost
+70 ms more than llama.cpp's (a `k_ik_rowgemm<0,2>` instance takes 197 us for 512 x 4,608 x 64, about 10 times its
+memory bound), and our attention is 12.6 ms faster. nsys adds launch overhead, so only the per-kernel GPU times are
+compared.
+
+Decision: build the int8 expert path for the 32-row tiles (pass widths below 768) as its own step, env-switched, with
+the rule-3 check (activations quantised to int8 per 32 values as in MMQ change the numbers), and attack the float row
+GEMMs first because they are the larger part of the gap (43 ms against 53 ms) and need no activation quantisation.
