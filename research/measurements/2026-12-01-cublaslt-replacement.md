@@ -131,10 +131,15 @@ near the threshold; the run costs about 30 minutes. Not an A/B of speed (single 
 |---|---|---|---|---|---|
 | Coder IQ1_M | 4,096 | 6 / 3,072 | -0.0021 | +0.0050 | 0 |
 | Coder IQ1_M | 16,384 | 1 / 512 | -0.0003 | +0.0002 | 0 |
-| Ornith Q4_K_M | 4,096 | 4 / 2,048 | +0.0020 | +0.0094 | 0 |
+| Ornith Q4_K_M | 4,096 | 8 / 4,096 | +0.0018 | +0.0073 | 0 |
 | Ornith Q4_K_M | 16,384 | 1 / 512 | +0.0006 | +0.0018 | 0 |
 | Nemotron-H Bolt | 4,096 | 4 / 2,048 | -0.0008 | +0.0019 | 0 |
 | Nemotron-H Bolt | 16,384 | 1 / 512 | -0.0001 | +0.0001 | 0 |
 
 All inside 0.01 nat; the Ornith 4K bound is the closest (0.0094, 2,048 pairs). Prefill of the first (cold) round, tok/s, for orientation: Coder 691 to 704 (4K), 594 (16K); Ornith 2,287 to 2,317 (4K), 2,150 (16K);
 Bolt 1,329 to 1,335 (4K), 1,298 (16K); the library arm measured 663 (Coder 4K), 566 (Coder 16K) and about 1,250 (Bolt) on the same card.
+
+Ornith 4K extension (the first four segments gave +0.0094, too close to 0.01 to call): four more segments at offsets 8000, 24000, 40000 and 56000, library arm from a build of the base commit with `TONA_CUDA_OWN_GEMM=0 TONA_CUDA_OWN_MOE=0`,
+quiet check ok before (20:59:53) and after (21:04:32). The four new segments alone: mean +0.0017, upper +0.0097; all eight (4,096 pairs): mean +0.0018, upper +0.0073 over tokens. The eight segment means spread from -0.0134 to +0.0159,
+so the bound over segments (t distribution, 8 segments) is +0.0098: below 0.01, with little margin. Cold-round prefill, library against own: 2,201 to 2,223 against 2,289 to 2,312 tok/s on the four new segments. Repeat identity of the final binary
+(`TONA_DETERMINISTIC=1`, Coder, 4,096-token prompt, 32 generated tokens, two runs): logits hash 24a43ee6a187 both times.
