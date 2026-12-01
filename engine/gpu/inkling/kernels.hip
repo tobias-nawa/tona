@@ -21,6 +21,15 @@ __global__ void k_rms_rows(RmsRows a) {
     for (int i = threadIdx.x; i < a.n; i += blockDim.x) out[i] = x[i] * f * (a.w ? a.w[i] : 1.0f);
 }
 
+__global__ void k_ctl_norm(CtlNorm a) {
+    const float* x = blockIdx.x ? a.b : a.a;
+    float* out = a.out + (int64_t)blockIdx.x * a.d;
+    float ss = 0;
+    for (int i = threadIdx.x; i < a.d; i += blockDim.x) ss += x[i] * x[i];
+    const float f = 1.0f / sqrtf(block_sum(ss) / a.d + a.eps);
+    for (int i = threadIdx.x; i < a.d; i += blockDim.x) out[i] = x[i] * f;
+}
+
 __global__ void k_clip_rows(ClipRows a) {
     float* x = a.x + (int64_t)blockIdx.x * a.n;
     const float* scale = a.scale ? a.scale + (int64_t)(blockIdx.x % a.period) * a.n : nullptr;
@@ -149,6 +158,7 @@ int blocks(int64_t n) { return (int)((n + kThreads - 1) / kThreads); }
 void rms_rows(const RmsRows& a, hipStream_t s) {
     hipLaunchKernelGGL(k_rms_rows, dim3(a.rows), dim3(kThreads), 0, s, a);
 }
+void ctl_norm(const CtlNorm& a, hipStream_t s) { hipLaunchKernelGGL(k_ctl_norm, dim3(2), dim3(kThreads), 0, s, a); }
 void clip_rows(const ClipRows& a, hipStream_t s) {
     hipLaunchKernelGGL(k_clip_rows, dim3(a.rows), dim3(kThreads), 0, s, a);
 }

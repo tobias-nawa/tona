@@ -4,6 +4,7 @@
 #include "backend/env.h"
 #include "gpu/forward_util.h"
 #include "gpu/gemm.h"
+#include "gpu/inkling/chains.h"
 #include "gpu/inkling/forward.h"
 #include "gpu/inkling/kernels.h"
 #include "gpu/inkling/prof.h"
@@ -85,8 +86,10 @@ Forward::Forward(const Inkling2LoopModel& m, int64_t max_ctx)
       w_(m),
       max_ctx_(max_ctx),
       prof_(std::make_unique<Prof>()),
+      chains_(std::make_unique<Chains>()),
       fast_(env::integer("TONA_INKLING_FAST", 1) != 0),
       graph_on_(fast_ && env::integer("TONA_INKLING_GRAPH", 1) != 0) {
+    fuse_ = fast_ ? (unsigned)env::integer("TONA_INKLING_FUSE", 0) : 0;
     alloc_buffers();
     alloc_slots(max_ctx);
     if (!fast_) return;

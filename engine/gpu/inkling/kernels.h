@@ -53,6 +53,16 @@ struct ShortConv {
 };
 void short_conv(const ShortConv& a, hipStream_t s);
 
+// The input of a controller's RMS norms for one token: out = [rmsnorm(a); rmsnorm(b)] (2 d floats, no weight), as
+// concat_rows followed by rms_rows over its 2 rows
+struct CtlNorm {
+    const float *a, *b;
+    float* out;
+    int d;
+    float eps;
+};
+void ctl_norm(const CtlNorm& a, hipStream_t s);
+
 // out = (cur - tanh(forget) cur) + tanh(gain) msg, per token t: cur, gain, forget, out at t * d, msg at t * msg_stride
 struct ControllerMix {
     const float *cur, *msg, *gain, *forget;

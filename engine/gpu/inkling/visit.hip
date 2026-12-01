@@ -1,8 +1,11 @@
 // One visit of a layer in gpu::inkling::Forward for the T_ tokens of a call: depth mix and controllers, attention, the
 // residual rule of the blocks, the MoE. Order and arithmetic as ref::Inkling2Oracle::layer.
 #include <algorithm>
+#include <stdexcept>
+#include <vector>
 
 #include "gpu/forward_util.h"
+#include "gpu/inkling/chains.h"
 #include "gpu/inkling/forward.h"
 #include "gpu/inkling/kernels.h"
 #include "gpu/inkling/prof.h"
@@ -20,6 +23,14 @@ constexpr int kRingLimit = 12;     // as forward.hip: block states per token
 // cur <- cur - tanh(forget) cur + tanh(gain) msg, gates from down(rmsnorm([cur; msg])); msg of token t at t * 4 d
 void Forward::control(const Ctrl& c, float* cur, const float* msg) {
     const int d = (int)h_.d;
+    if (decoding_ && (fuse_ & kFuseCtrl)) {  // one token: both norms in one launch, the mix in place
+        ctl_norm({cur, msg, ctl_in_, d, kCtrlEps}, st_);
+        mm(c.down, ctl_in_, ctl_gate_);
+        mm(c.gain, ctl_gate_, ctl_gain_);
+        mm(c.forget, ctl_gate_, ctl_forget_);
+        controller_mix({cur, msg, ctl_gain_, ctl_forget_, cur, d, 1, 4 * d}, st_);
+        return;
+    }
     concat_rows({cur, msg, 4 * d, ctl_in_, d, T_}, st_);
     rms_rows({ctl_in_, nullptr, ctl_in_, 2 * T_, d, kCtrlEps}, st_);
     mm(c.down, ctl_in_, ctl_gate_);
@@ -29,6 +40,37 @@ void Forward::control(const Ctrl& c, float* cur, const float* msg) {
     copy_d2d(cur, ctl_out_, (size_t)T_ * d);
 }
 
+// Without messages the inputs are the depth mix's rows, normed straight into in_ (no copy of the mix first)
+void Forward::norm_mixed(const DevLayer& L, uint32_t) {
+    const int d = (int)h_.d;
+    const float eps = h_.rms_eps;
+    if (L.local) {
+        rms_rows({mixed_, L.attn_norm, in_[0], 1, d, eps}, st_);
+        in_ptr_[0] = in_ptr_[1] = in_ptr_[2] = in_[0];
+        return;
+    }
+    const float* norms[3] = {L.q_inp_norm, L.k_inp_norm, L.v_inp_norm};
+    for (int j = 0; j < 3; j++) {
+        rms_rows({mixed_ + (size_t)j * d, norms[j], in_[j], 1, d, eps}, st_);
+        in_ptr_[j] = in_[j];
+    }
+}
+
+// The norms of the inputs in place: SWA layers one norm (one input without messages), global layers one per input
+void Forward::norm_inputs(const DevLayer& L, bool messages) {
+    const int d = (int)h_.d;
+    const float eps = h_.rms_eps;
+    const float* norms[3] = {L.q_inp_norm, L.k_inp_norm, L.v_inp_norm};
+    for (int j = 0; j < 3; j++) {
+        if (L.local && !messages && j > 0) {
+            in_ptr_[j] = in_[0];
+            continue;
+        }
+        rms_rows({in_[j], L.local ? L.attn_norm : norms[j], in_[j], T_, d, eps}, st_);
+        in_ptr_[j] = in_[j];
+    }
+}
+
 // The inputs of Q, K and V (SWA layers: the same one without messages) in in_[0..2]: depth mix, controller, norms
 void Forward::attention_inputs(uint32_t ip, bool messages) {
     const DevLayer& L = w_.layers[ip];
@@ -36,6 +78,7 @@ void Forward::attention_inputs(uint32_t ip, bool messages) {
     const int nq = L.local ? 1 : 3;
     if (L.attn_res_query)
         depth_mix({blocks_, cur_, L.attn_res_query, mixed_, (int)nb_, nq, d, T_, (int64_t)kRingLimit * d}, st_);
+    if (decoding_ && (fuse_ & kFuseCopies) && !messages && L.attn_res_query) return norm_mixed(L, ip);
     for (int j = 0; j < 3; j++) {
         if (L.attn_res_query)
             copy_rows(in_[j], d, mixed_ + (size_t)(L.local ? 0 : j) * d, (int64_t)nq * d, d, T_);
@@ -43,32 +86,45 @@ void Forward::attention_inputs(uint32_t ip, bool messages) {
             copy_d2d(in_[j], cur_, (size_t)T_ * d);
         if (messages) control(L.ctrl[j], in_[j], msgs_ + (size_t)j * d);
     }
-    const float eps = h_.rms_eps;
-    if (L.local) {
-        for (int j = 0; j < 3; j++) {
-            if (!messages && j > 0) {
-                in_ptr_[j] = in_[0];
-                continue;
-            }
-            rms_rows({in_[j], L.attn_norm, in_[j], T_, d, eps}, st_);
-            in_ptr_[j] = in_[j];
+    norm_inputs(L, messages);
+}
+
+// All matvecs on the visit's inputs in one launch (decode only); the output gate is part of it. False: not built (a
+// format the chain has no loop for), the caller runs them one by one
+bool Forward::qkv_chain(const DevLayer& L) {
+    const auto key = std::make_pair(&L, messages_);
+    auto it = chains_->qkv.find(key);
+    if (it == chains_->qkv.end()) {
+        auto task = [](const DevMat& m, const float* x, float* y) {
+            return MatvecTask{m.type, m.in, m.rows, m.w, x, y};
+        };
+        std::vector<MatvecTask> t = {task(L.q, in_ptr_[0], q_),       task(L.rel, in_ptr_[0], r_),
+                                     task(L.sink, in_ptr_[0], sink_), task(L.k, in_ptr_[1], k_),
+                                     task(L.v, in_ptr_[2], v_),       task(L.gate, in_ptr_[0], g_)};
+        if (!L.local)
+            t.push_back(task(L.k_conv_proj, in_ptr_[1], kd_)), t.push_back(task(L.v_conv_proj, in_ptr_[2], vd_));
+        std::unique_ptr<MatvecChain> chain;
+        try {
+            chain = std::make_unique<MatvecChain>(t, std::vector<int>{0, (int)t.size()});
+        } catch (const std::runtime_error&) {
         }
-        return;
+        it = chains_->qkv.emplace(key, std::move(chain)).first;
     }
-    const float* norms[3] = {L.q_inp_norm, L.k_inp_norm, L.v_inp_norm};
-    for (int j = 0; j < 3; j++) {
-        rms_rows({in_[j], norms[j], in_[j], T_, d, eps}, st_);
-        in_ptr_[j] = in_[j];
-    }
+    if (!it->second) return false;
+    it->second->run_grouped(st_);
+    return true;
 }
 
 // Q, K, V and R from the inputs, the short convolutions of K and V, the clips; K and V into the cache of the slot
 void Forward::attention_qkvr(const DevLayer& L, Slot& S, uint32_t slot) {
     const int nh = (int)h_.n_head, nkv = (int)h_.n_head_kv, hd = (int)h_.head_dim, kv = nkv * hd;
     const int taps = (int)h_.conv, rel = (int)h_.rel, T = T_;
-    mm(L.q, in_ptr_[0], q_), mm(L.rel, in_ptr_[0], r_), mm(L.sink, in_ptr_[0], sink_);
-    mm(L.k, in_ptr_[1], k_), mm(L.v, in_ptr_[2], v_);
-    if (!L.local) mm(L.k_conv_proj, in_ptr_[1], kd_), mm(L.v_conv_proj, in_ptr_[2], vd_);
+    gate_done_ = decoding_ && (fuse_ & kFuseQkv) && qkv_chain(L);
+    if (!gate_done_) {
+        mm(L.q, in_ptr_[0], q_), mm(L.rel, in_ptr_[0], r_), mm(L.sink, in_ptr_[0], sink_);
+        mm(L.k, in_ptr_[1], k_), mm(L.v, in_ptr_[2], v_);
+        if (!L.local) mm(L.k_conv_proj, in_ptr_[1], kd_), mm(L.v_conv_proj, in_ptr_[2], vd_);
+    }
     short_conv({S.hist_k, k_, L.k_conv, L.local ? nullptr : kd_, kc_, kv, taps, hd, T}, st_);
     short_conv({S.hist_v, v_, L.v_conv, L.local ? nullptr : vd_, vc_, kv, taps, hd, T}, st_);
     clip_rows({q_, L.q_clip, T * nh, hd, h_.qk_clip, nh}, st_);
@@ -99,7 +155,7 @@ void Forward::attention(uint32_t slot, uint32_t ip) {
                 L.local ? (int64_t)h_.window : 0, L.local ? (int64_t)h_.window + kChunk : 0, posp()},
                st_);
     prof_->mark("attend");
-    mm(L.gate, in_ptr_[0], g_);
+    if (!gate_done_) mm(L.gate, in_ptr_[0], g_);
     mul_sigmoid(o_, g_, T * nh * hd, st_);
     mm(L.o, o_, oproj_);
     short_conv({S.hist_o, oproj_, L.post_conv, nullptr, attn_, (int)h_.d, (int)h_.conv, 1, T}, st_);
@@ -111,6 +167,7 @@ void Forward::attention(uint32_t slot, uint32_t ip) {
 void Forward::layer(uint32_t slot, uint32_t ip, bool messages) {
     const DevLayer& L = w_.layers[ip];
     const int d = (int)h_.d;
+    messages_ = messages;
     attention_inputs(ip, messages);
     prof_->mark("inputs");
     attention(slot, ip);

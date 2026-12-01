@@ -28,6 +28,7 @@ struct Q8Meta;
 namespace tona::gpu::inkling {
 
 class Prof;
+struct Chains;
 
 class Forward {
 public:
@@ -94,6 +95,12 @@ private:
     void capture_decode();
     void moe_fast(const DevLayer& L);
     void copy_d2d(float* dst, const float* src, size_t n);
+    void norm_mixed(const DevLayer& L, uint32_t ip);
+    void norm_inputs(const DevLayer& L, bool messages);
+    // TONA_INKLING_FUSE: bit mask of the fusions of the decode pass (each one measured on its own)
+    static constexpr unsigned kFuseCopies = 1, kFuseCtrl = 2, kFuseQkv = 4;
+    bool qkv_chain(const DevLayer& L);
+    bool gate_done_ = false, messages_ = false;
     const int64_t* posp() const { return decoding_ ? pos_dev_ : nullptr; }
     uint32_t begin_pass(uint32_t prelude_nb, int64_t bs);
     void loop_passes();
@@ -112,6 +119,7 @@ private:
     int64_t pos_ = 0, max_ctx_;
     Tap tap_;
     std::unique_ptr<Prof> prof_;
+    std::unique_ptr<Chains> chains_;
     std::vector<Slot> slots_;
     std::vector<void*> allocs_;
     size_t vram_ = 0;
@@ -128,6 +136,7 @@ private:
     _Float16 *xh_, *xg_;
     const float* in_ptr_[3] = {};
     ihipStream_t* st_ = nullptr;  // the stream of every launch: the default one, the capture stream during a capture
+    unsigned fuse_ = 0;
     bool fast_, graph_on_, decoding_ = false, warm_ = false;
     int64_t* pos_dev_ = nullptr;
     int8_t *xq_ = nullptr, *xq2_ = nullptr;
