@@ -444,7 +444,7 @@ void test_sliced_prefill_by_time(Harness& h) {
     gen.set_slice_clock([&] { return clock_ms; });
     gen.set_slice_budget(100);
     int yields = 0;
-    gen.set_yield([&] { yields++; });
+    gen.set_yield([&](double) { yields++; });
     gen.select_slot(prompt, {});
     gen.prefill(prompt);
     const std::vector<int> expect_head = {64, 192, 192, 192};  // first one chunk (it measures), then 2 tok/ms * 100 ms

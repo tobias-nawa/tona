@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Stall of a decoding conversation while another prefills a long prompt, two arms (issue #175): `fixed` = 4096 tokens per
-# slice (TONA_PREFILL_SLICE=4096), `time` = slices by time (the default). One server start per arm and order entry, the
+# slice (TONA_PREFILL_SLICE=4096), `time` = slices by time, the others decode as long as the slice took (the default), `timew` = slices by time, the
+# others decode TONA_PREFILL_YIELD_MS each time (experiment). One server start per arm and order entry, the
 # model Ornith 35B Q4_K_M without a drafter (a drafter forces TONA_SEQS=1, and the run needs three conversations).
 # Usage: scripts/slice-ab.sh OUT.jsonl [build dir, default work/build/engine]
 # Environment: ORDER="fixed time" (arms in this order, one server start each), ROUNDS=3, CHARS="48000 192000" (long
@@ -37,6 +38,7 @@ i=0
 for arm in ${ORDER:-fixed time}; do
     extra=()
     [[ $arm == fixed ]] && extra=(TONA_PREFILL_SLICE=4096)
+    [[ $arm == timew ]] && extra=(TONA_PREFILL_WINDOW_FIXED=1)
     systemd-run --user --scope -q -p MemoryMax="$limit" -p MemorySwapMax=0 \
         env TONA_DETERMINISTIC="${DET:-0}" ${DIAG:+TONA_PF_DEBUG=1} TONA_SEQS=3 ROCR_VISIBLE_DEVICES=0 "${extra[@]}" \
         "$build/tona-server" "$model" --port "$port" --ctx 81920 >>"$log/server-$i-$arm.log" 2>&1 &

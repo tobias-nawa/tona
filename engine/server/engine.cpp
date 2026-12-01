@@ -314,10 +314,11 @@ void Engine::close(Job& j) {
 void Engine::install_yield(const Job& j, int best_prio) {
     static const double yield_ms = tona::env::number("TONA_PREFILL_YIELD_MS", kPrefillYieldMs);
     if (act_.empty() || j.prio() < best_prio || yield_ms <= 0) return;
-    gen_.set_yield([this] {
+    gen_.set_yield([this](double window_ms) {
+        const double until_ms = window_ms > 0 ? window_ms : yield_ms;
         const auto t0 = std::chrono::steady_clock::now();
         while (!act_.empty() &&
-               std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() < yield_ms)
+               std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() < until_ms)
             step(live_streams());
     });
 }

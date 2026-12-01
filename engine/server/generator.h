@@ -164,7 +164,8 @@ public:
     // Sliced prefill: if yield is set, prefill computes long prompts in slices and calls yield in between so other
     // conversations keep running; afterwards the same slot is active. A slice takes about slice_budget_ms (server/
     // prefill_slice.h); TONA_PREFILL_SLICE > 0 fixes the tokens per slice instead
-    void set_yield(std::function<void()> f) { yield_ = std::move(f); }
+    // yield(ms): the others decode for ms (0: the engine's own window, TONA_PREFILL_YIELD_MS)
+    void set_yield(std::function<void(double)> f) { yield_ = std::move(f); }
     void set_slice_budget(double ms) { slice_budget_ms_ = ms; }
     // Clock of the slices in ms; tests replace it, the default is the steady clock
     void set_slice_clock(std::function<double()> f) { slice_clock_ = std::move(f); }
@@ -332,7 +333,7 @@ private:
     double disk_gb_ = 16;
     uint64_t fingerprint_ = 0;
     std::vector<OnDisk> disk_;
-    std::function<void()> yield_;
+    std::function<void(double)> yield_;
     std::function<bool()> abort_;  // warm-up only: true ends the computation at the next slice boundary
     std::function<double()> slice_clock_;
     double slice_budget_ms_ = kPrefillYieldMs;
