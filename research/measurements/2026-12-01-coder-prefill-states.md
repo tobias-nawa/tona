@@ -273,3 +273,10 @@ before: "DISTURBED"); `ab.py` ended with 12 rounds. Both arms the build of `perf
   prefill kernels start (the hold, +19 %, but only after pauses and only at +263 J per request), (b) a one-time warm-up
   after the load (step 2b, queued), (c) a spin before the first request, started at the end of the load and stopped at the
   arrival (an idle clock hold at the start, a user-visible energy cost for the time the server waits).
+
+### Drop record: `TONA_CLOCK_RAMP` (branch `perf/clock-ramp-at-arrival`, not merged)
+
+Measured: prefill -17.6 %, decode -96 % (a spin through the request). Cause: a pass waits for the 250 ms chunk of the spin
+(mechanism not isolated). Cost attacked: not tried with a shorter chunk, because the hold already stops the spin before
+a request for this reason (`gpu/clock_hold.h`). Searched again: the 2026-11-12 `ClockWarm` (one block, with the prefill) did not
+move the ramp either, and the hold between requests works (step 1). Dropped for #153; the branch stays as the record.
