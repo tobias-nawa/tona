@@ -105,6 +105,20 @@ The int8 expert inputs have no arm of their own: the IQ1_S, IQ2_XXS and IQ2_XS e
 path in the engine, so an f32 reference for the experts alone does not exist; the legacy path (f16 GEMM inputs) against
 the fast path bounds them together with the rest of the first fast-path step (upper end +0.0044).
 
+## Coding check (docs/backends/README.md#checks, item 3)
+
+`scripts/bench-effort.py medium` (23 tasks, greedy `SAMPLING=0`, thinking level medium, `--ctx 16384`, no drafter), one
+server per build, the same model file; queued as `gpu` kind (correctness, the times are not a speed measurement).
+
+| Build | Passed | Failed tasks | Thinking tokens (median, max, sum) | Wall time |
+|---|---|---|---|---|
+| A `c483dd03` | 21/23 | expr (`ValueError: Invalid number: '.5'`), rle (no code block after 16,229 thinking tokens) | 1146, 16229, 45715 | 1754 s |
+| B `781cf183` | 21/23 | rle (the same non-terminating thought), multiply (`AssertionError`) | 777, 16229, 54190 | 1047 s |
+
+The check finds gross failures only (its reference varies by 1 to 2 tasks of 46): B passes as many tasks as A. The
+failed tasks differ (B passes expr, fails multiply), which is what rounding changes do to greedy runs of 23 tasks; rle
+is the same cap-limited thought in both. The wall time is 40 % lower for B at more thinking tokens.
+
 ## Ablation (graph decode, ms per step, 31 steps, exclusive, three rounds each, spread under 0.3 %)
 
 | Setting | ms per step |
