@@ -22,7 +22,7 @@ ROOT = HERE.parents[1]
 BASELINES = HERE / "baselines"
 FAILURES = ROOT / "work" / "ui-failures"
 CHANNEL = 24  # of 255: anti-aliasing of text differs by a few steps between machines
-RATIO = 0.004  # share of pixels that may differ
+RATIO = 0.001  # share of pixels that may differ: a recoloured button of 2500 px on 1280 x 800 must show
 VIEWPORTS = {"desktop": (1280, 800), "phone": (400, 800)}
 
 # Runs in a blank page: loads both PNGs, compares them pixel by pixel, returns the count and a diff picture

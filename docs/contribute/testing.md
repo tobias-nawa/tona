@@ -43,7 +43,7 @@ compared with a committed screenshot in `app/uitest/baselines/`. CI runs it as t
 | Part | Where |
 |---|---|
 | fixture: the real server with seeded chats and notes, a fake engine switched over a second port, a fake `tona` that starts it | `app/cmd/uifixture/` |
-| tests and screenshot comparison (in the browser, canvas: a pixel counts when a channel differs by more than 24, a picture passes at 0.4 % differing pixels) | `app/uitest/views.py`, `harness.py`, `run.py` |
+| tests and screenshot comparison (in the browser, canvas: a pixel counts when a channel differs by more than 24, a picture passes at 0.1 % differing pixels) | `app/uitest/views.py`, `harness.py`, `run.py` |
 | packages: playwright 1.65.2 and greenlet, hash-pinned (`pip --require-hashes`) | `app/uitest/requirements.txt` |
 | browser: Chrome for Testing headless shell 159.0.8154.6, one file with its SHA-256 | `app/uitest/browser.lock.toml`, `setup_browser.py` (into `work/browsers`) |
 
