@@ -1,7 +1,7 @@
 // The pass costs of the draft planning (PassCosts) derived from timed passes of a backend instead of read from a table:
-//   t(N tokens, K slots) = t0(N) + s (K - 1) + sum over slots i of (a n_i + b) pos_i / 1000
+//   t(N tokens, K slots) = t0(N) + s (K - 1) + a sum_i n_i pos_i / 1000 + b (sum_i pos_i - max_i pos_i) / 1000
 // t0 the single-slot pass by width at depth 0, s the time each further slot adds, a the time a token adds per 1000
-// positions of its conversation and b the time a slot adds per 1000 positions (one scan of its cache). Uses the Backend
+// positions of its conversation and b the time a further slot adds per 1000 positions of its cache. Uses the Backend
 // interface only; the backend must be idle and empty.
 #pragma once
 
@@ -13,8 +13,8 @@
 namespace tona::backend {
 
 struct CalibrateOptions {
-    int reps = 5;                 // timed passes per point, the median counts
-    int depth = 2048;             // prompt tokens of the deep points
+    int reps = 7;                 // timed passes per point, the median counts
+    int depth = 4096;             // prompt tokens of the deep points
     uint64_t cache_key = 0;       // not 0: the result is read from and written to the cache directory under this key
     std::function<double()> now;  // seconds; the steady clock when empty (a test injects its own)
 };

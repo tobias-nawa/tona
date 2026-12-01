@@ -171,13 +171,19 @@ void Generator::others_expectation(const std::vector<Stream*>& go, size_t i, int
     }
 }
 
-// Time the other conversations add to the pass beyond their weights: their tokens at their positions, and what each
-// further slot costs (PassCosts::multi_slot, depth_ms); 0 for a backend without both terms
+// Time the other conversations add to the pass beyond their weights: their tokens at their positions and the slots
+// after the first (PassCosts::multi_slot, slot_depth_ms, depth_ms); 0 for a backend without these terms
 double Generator::others_extra(const std::vector<Stream*>& go, size_t i) const {
-    double ms = t_xslot_ * (double)(go.size() - 1);
+    double ms = slots_extra(go);
     for (size_t j = 0; j < go.size(); j++)
         if (j != i) ms += depth_cost(j < i ? (int)go[j]->blk.size() : go[j]->prev_n, go[j]->dpos);
     return ms;
+}
+
+double Generator::slots_extra(const std::vector<Stream*>& go) const {
+    int64_t sum = 0, deepest = 0;
+    for (const Stream* s : go) sum += s->dpos, deepest = std::max(deepest, s->dpos);
+    return t_xslot_ * (double)(go.size() - 1) + t_dslot_ * (double)(sum - deepest) / 1000.0;
 }
 
 // Cuts a fixed block to its share; cut-off tokens of the thinking close stay in the queue

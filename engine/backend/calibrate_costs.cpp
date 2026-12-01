@@ -104,31 +104,35 @@ PassCosts calibrate_pass_costs(Backend& be, uint32_t vocab, const CalibrateOptio
     t.pass_ms(1, 4, true);  // the weights are read in, the pipelines built
     for (int w = 1; w <= BMAX; w++) c.pass[w] = std::max(t.pass_ms(1, w, true), c.pass[w - 1]);
     std::copy(c.pass, c.pass + BMAX + 1, c.multi);
+    // Two slots at depth 0: what the further slot adds without the depth
+    if (k_max == 2) {
+        std::vector<double> flat;
+        for (int w : {1, 2, 3, 4}) flat.push_back(t.pass_ms(2, w, true) - c.pass[2 * w]);
+        c.multi_slot = std::max(0.0, median(flat));
+    }
     // A context too short for a deep point gets no depth terms: a point below 256 positions is inside the noise
     const int depth = (int)std::min<int64_t>(o.depth, be.max_ctx() / 2);
     if (depth >= 256) {
         t.deepen(k_max, depth, vocab);
-        // One slot: (t - t0(N)) / (pos / 1000) = a N + b, least squares over the widths 2, 4 and 8
-        double sn = 0, sy = 0, snn = 0, sny = 0;
+        // One slot: (t - t0(N)) / (pos / 1000) = a N, least squares through the origin over the widths 2, 4 and 8
+        double sny = 0, snn = 0;
         for (int w : {2, 4, 8}) {
             be.use_slot(0);
             const double pos = (double)be.pos() + 2.0 * w;
-            const double y = (t.pass_ms(1, w, false) - c.pass[w]) / (pos / 1000.0);
-            sn += w, sy += y, snn += (double)w * w, sny += w * y;
+            sny += w * (t.pass_ms(1, w, false) - c.pass[w]) / (pos / 1000.0), snn += (double)w * w;
         }
-        const double den = 3 * snn - sn * sn;
-        c.depth_ms = std::max(0.0, (3 * sny - sn * sy) / den);
-        c.slot_depth_ms = std::max(0.0, (sy - c.depth_ms * sn) / 3);
-        // Two slots, both deep: what is left after t0 and the depth terms is the time of the further slot
+        c.depth_ms = std::max(0.0, sny / snn);
+        // Two slots, both deep: what is left after t0, the flat time and the tokens at depth is the cache of the
+        // further slot
         if (k_max == 2) {
             std::vector<double> rest;
             for (int w : {1, 2, 4}) {
                 be.use_slot(1);
                 const double pos = (double)be.pos() + 2.0 * w;
-                const double model = (c.depth_ms * 2 * w + 2 * c.slot_depth_ms) * pos / 1000.0;
-                rest.push_back(t.pass_ms(2, w, false) - c.pass[2 * w] - model);
+                const double tokens = c.depth_ms * 2 * w * pos / 1000.0;
+                rest.push_back((t.pass_ms(2, w, false) - c.pass[2 * w] - c.multi_slot - tokens) / (pos / 1000.0));
             }
-            c.multi_slot = std::max(0.0, median(rest));
+            c.slot_depth_ms = std::max(0.0, median(rest));
         }
     }
     for (int s = 0; s < k_max; s++) be.use_slot(s), be.reset();

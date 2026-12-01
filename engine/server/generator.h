@@ -282,9 +282,10 @@ private:
     void others_expectation(const std::vector<Stream*>& go, size_t i, int& n_o, double& e_o) const;
     double others_extra(const std::vector<Stream*>& go, size_t i) const;
     // Time n tokens at pos positions add to a pass (PassCosts::depth_ms); 0 where the backend has no depth term
-    double depth_cost(int n, int64_t pos) const { return (t_depth_ * n + t_dslot_) * (double)pos / 1000.0; }
-    // What one more token adds at pos positions
-    double depth_step(int64_t pos) const { return t_depth_ * (double)pos / 1000.0; }
+    double depth_cost(int n, int64_t pos) const { return t_depth_ * n * (double)pos / 1000.0; }
+    // What the slots after the first add to the pass: a flat time each and the positions of their caches (the deepest
+    // conversation counts as the first)
+    double slots_extra(const std::vector<Stream*>& go) const;
     void run_chains(const std::vector<Stream*>& chains, size_t n_go, int cap,
                     std::chrono::steady_clock::time_point t_start);
     void forward_and_verify(const std::vector<Stream*>& go);

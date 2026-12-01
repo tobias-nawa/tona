@@ -1,6 +1,6 @@
 // backend/calibrate_costs.h on a toy backend with a virtual clock: the pass time follows
-// t0(N) + s (K - 1) + sum_i (a n_i + b) pos_i / 1000 and the derivation must give those numbers back; a cached result
-// is read without a pass.
+// t0(N) + s (K - 1) + a sum_i n_i pos_i / 1000 + b (sum_i pos_i - max pos_i) / 1000 and the derivation must give those
+// numbers back; a cached result is read without a pass.
 #include <cmath>
 #include <cstdlib>
 
@@ -13,7 +13,7 @@ namespace {
 using tona::test::FakeBackend;
 
 constexpr double T0[tona::backend::BMAX + 1] = {0, 25, 38, 48, 51, 60, 69, 80, 81};
-constexpr double SLOT_MS = 2.5, DEPTH_MS = 0.4, SLOT_DEPTH_MS = 0.65;
+constexpr double SLOT_MS = 2.5, DEPTH_MS = 0.4, SLOT_DEPTH_MS = 1.6;
 
 bool near(double got, double want, double rel) { return std::fabs(got - want) <= rel * std::fabs(want); }
 
@@ -22,11 +22,13 @@ void test_recovers_the_model() {
     be.max_ctx_ = 8192;
     double clock = 0;
     be.on_forward = [&](const int* slots, const int* n, int k) {
-        double ms = SLOT_MS * (k - 1);
+        double ms = SLOT_MS * (k - 1), sum = 0, deepest = 0;
         int total = 0;
-        for (int i = 0; i < k; i++)
-            total += n[i], ms += (DEPTH_MS * n[i] + SLOT_DEPTH_MS) * (double)be.pos_of(slots[i]) / 1000.0;
-        clock += (ms + T0[total]) / 1e3;
+        for (int i = 0; i < k; i++) {
+            const double pos = (double)be.pos_of(slots[i]);
+            total += n[i], ms += DEPTH_MS * n[i] * pos / 1000.0, sum += pos, deepest = std::max(deepest, pos);
+        }
+        clock += (ms + SLOT_DEPTH_MS * (sum - deepest) / 1000.0 + T0[total]) / 1e3;
     };
     tona::backend::CalibrateOptions o;
     o.now = [&] { return clock; };
