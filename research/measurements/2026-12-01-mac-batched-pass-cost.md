@@ -621,4 +621,18 @@ choices, so the modes of the production-numerics A/B are different texts, not th
 16K x 2 therefore cannot be judged round by round on the combined rate; the repeat compares rounds with equal text and reads the
 pass time per width from the log, which does not depend on the text.
 
-Test conditions: quiet check "do not measure" / "warning", other programs 19 to 27 % of all CPU threads, load 3.6 to 5.8.
+Test conditions: quiet check "do not measure" before and after, other programs 24 to 30 % of all CPU threads, load 3.6 to 5.1.
+
+### Bolt runner: derived pass costs in idle time (functional check, 2026-12-01 16:39 to 16:43, build of this branch, 1 start)
+
+The Bolt runner (`arch/nemotron_h/backend.mm`) has its own `setup_costs` with the same formula as Ornith's: experts from the
+largest MoE layer (`n_expert_max`) and the largest `expert_used`, the scan prior from the K and V bytes of the attention layers
+over the measured copy bandwidth, no MTP step or fill (Bolt has none), `serial_multi` from the batched-pass switch. Differences
+to Ornith: no table of its own (without derived costs `pass_costs()` is null and the server keeps the reference's table), and
+the default of `TONA_METAL_COSTS` is 0 for Bolt (opt-in) until its A/B is measured; 1 is the cache or the idle fit, 2 derives at
+the start. Check: server with 2 slots, context 4K, `TONA_METAL_COSTS=1`, empty cache directory: the fit ended 91 s after the
+start ("pass costs from idle time: width 1 45.2, 2 63.0, 4 106.9, 8 194.7 ms, per further slot 0.0 ms, per token and 1000
+positions 0.435 ms, per slot scan 0.069 ms, rollback 2.26 + 0.781 per token ms"), the cache file was written, one request
+afterwards answered normally. Widths 1, 2, 4 and 8 are within 5 % of the sweep of this build (46.9, 60.9, 99.1, 183.4 ms at
+512 depth; the fit covers depth 8192 in two slots). Not measured: speed of Bolt with the derived costs; the A/B for Bolt is the
+next run. `ctest -L unit`: 94 of 94 passed.

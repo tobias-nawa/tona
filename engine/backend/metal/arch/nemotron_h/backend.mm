@@ -1,14 +1,24 @@
 // The Backend of nemotron_h_moe (Bolt) on Metal: passes of up to BMAX tokens, TONA_SEQS slots, save points and
 // stashes, prefill in chunks. Bolt has no MTP layer; DFlash is not supported (both throw or report none, as the
 // interface allows, docs/backends/README.md#interface-contract). The structure follows arch/qwen35moe/backend.mm.
+#include <crt_externs.h>
+
 #include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstring>
+#include <memory>
 #include <stdexcept>
 #include <string>
 
+#include "backend/calibrate_costs.h"
 #include "backend/env.h"
 #include "backend/host_logits.h"
 #include "backend/metal/arch/nemotron_h/runner.h"
+#include "backend/metal/bandwidth.h"
 #include "backend/metal/metal.h"
+#include "backend/metal/pass.h"
+#include "model/hasher.h"
 
 namespace tona::metal {
 
@@ -29,6 +39,8 @@ std::string device_name(id<MTLDevice> dev) {
 int seqs_from_env() { return (int)std::clamp<int64_t>(env::integer("TONA_SEQS", 1), 1, backend::SMAX); }
 int chunk_from_env() { return (int)std::clamp<int64_t>(env::integer("TONA_PREFILL_CHUNK", 2048) / 32 * 32, 0, 4096); }
 
+constexpr int REST_TICKS = 8;  // 2 s of idle time (a tick every 250 ms) before the idle fit starts
+
 class NemotronHBackend final : public backend::Backend {
 public:
     NemotronHBackend(const NemotronHMoeModel& m, const backend::CreateOptions& o)
@@ -42,6 +54,12 @@ public:
         info_.name = device_name(dev_.dev());
         info_.vram_bytes = w_.mapped_bytes() + dev_.allocated();
         info_.kv_bytes = run_.seqs() * (3 * run_.layout().recurrent + max_ctx_ * run_.layout().kv_row());
+        // TONA_METAL_COSTS: 0 (default for Bolt until its A/B is measured) the table of the reference; 1 the costs
+        // derived from timed passes (backend/calibrate_costs.h), from the cache of an earlier start, else in the idle
+        // time while the table stands; 2 derived at the start. Not under TONA_DETERMINISTIC=1: its numbers are timings
+        // (research/measurements/2026-12-01-mac-batched-pass-cost.md)
+        const int64_t mode = env::integer("TONA_METAL_COSTS", 0);
+        if (mode != 0 && !env::flag("TONA_DETERMINISTIC")) setup_costs(m, mode == 2);
     }
 
     backend::Info info() const override { return info_; }
@@ -52,15 +70,20 @@ public:
         return forward_multi(&slot, &nb, 1, tokens);
     }
     const float* forward_multi(const int* slots, const int* n, int k, const int32_t* tok) override {
+        used();
         const float* lg = run_.forward(slots, n, k, tok, true);
         stats_.launches += k;
         stats_.nan_rows = run_.router_nans();
         return lg;
     }
-    void commit(int m) override { run_.commit(m); }
+    void commit(int m) override {
+        used();
+        run_.commit(m);
+    }
 
     // With TONA_PREFILL_CHUNK=0 decode passes of up to BMAX tokens, all accepted, so no backup
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
+        used();
         if (run_.chunk() > 0) return run_.prefill(tokens, n, nll);
         if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
         const int slot = run_.slot();
@@ -73,20 +96,49 @@ public:
         }
     }
     int prefill_chunk() const override { return run_.chunk(); }
-    void reset() override { run_.reset(); }
-    void recover() override { run_.reset(); }
+    // The idle fit of the pass costs, one step per tick (the server calls this every 250 ms while no request runs):
+    // after a rest of 2 s, on slots that nobody has used; a request in the middle of it ends the fit and the table
+    // stands
+    bool vram_tick() override {
+        if (!job_) return false;
+        if (abandoned_) return job_.reset(), false;
+        if (rest_ < REST_TICKS) return ++rest_, true;
+        if (!job_->started() && !slots_empty()) return true;
+        in_job_ = true;
+        const bool more = job_->step();
+        in_job_ = false;
+        if (more) return true;
+        backend::store_calibration(key_, job_->result());
+        adopt(job_->result(), "idle time");
+        job_.reset();
+        return false;
+    }
+    void reset() override {
+        used();
+        run_.reset();
+    }
+    void recover() override {
+        used();
+        run_.reset();
+    }
     int64_t pos() const override { return run_.cur().pos; }
     int64_t max_ctx() const override { return max_ctx_; }
     const std::vector<int32_t>& tokens() const override { return run_.cur().tokens; }
 
     void save_state() override { run_.save_state(); }
-    void load_state() override { run_.load_state(); }
+    void load_state() override {
+        used();
+        run_.load_state();
+    }
     bool has_state() const override { return run_.cur().snap; }
     const std::vector<int32_t>& snap_tokens() const override { return run_.cur().snap_tokens; }
     const std::vector<int32_t>& snap_tokens_of(int s) const override { return run_.at(s).snap_tokens; }
     void stash(backend::HostSnap& s) const override { run_.stash(s); }
     size_t stash_bytes() const override { return run_.stash_bytes(); }
-    void unstash(const backend::HostSnap& s) override { run_.unstash(s); }
+    void unstash(const backend::HostSnap& s) override {
+        used();
+        run_.unstash(s);
+    }
     bool snap_fits(const backend::HostSnap& s) const override { return run_.snap_fits(s); }
     size_t state_bytes() const override { return run_.layout().recurrent + 4; }
     size_t dring_bytes() const override { return 0; }
@@ -107,8 +159,75 @@ public:
     const float* mtp_logits() const override { return nullptr; }
     size_t mtp_rows() const override { return 0; }
     int32_t mtp_token(size_t) const override { return -1; }
+    // nullptr until costs are derived: the server keeps the reference's table
+    const backend::PassCosts* pass_costs() const override { return derived_ ? &costs_ : nullptr; }
 
 private:
+    // From the cache of an earlier start, else at the start (`now`) or in the idle time. The scan prior is the bytes of
+    // K and V of one position (the attention layers only) over the measured copy bandwidth, per 1000 positions
+    void setup_costs(const NemotronHMoeModel& m, bool now) {
+        key_ = cost_key(m);
+        backend::PassCosts c;
+        if (backend::load_calibration(key_, c)) return adopt(c, "the cache");
+        backend::CalibrateOptions o;
+        // The routed experts of the largest MoE layer and the experts used per token there
+        o.experts = (int)m.hp().n_expert_max;
+        for (const uint32_t k : m.hp().expert_used) o.experts_used = std::max(o.experts_used, (int)k);
+        o.scan_prior_ms = (double)run_.layout().kv_row() * 1000.0 / (copy_bandwidth_gbs(dev_) * 1e9) * 1e3;
+        o.cache_key = key_;
+        if (!now) {
+            job_ = std::make_unique<backend::CostCalibration>(*this, vocab_, o);
+            return;
+        }
+        const auto t0 = std::chrono::steady_clock::now();
+        adopt(backend::calibrate_pass_costs(*this, vocab_, o), "this start");
+        std::fprintf(stderr, "pass costs derived in %.1f s\n",
+                     std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+    }
+
+    // Bolt has no MTP step or fill and no table of its own: the derived terms are the whole table, and the batched pass
+    // is on or off as the runner says
+    void adopt(const backend::PassCosts& c, const char* from) {
+        const unsigned revision = costs_.revision + 1;
+        costs_ = c;
+        costs_.serial_multi = !batch_multi_from_env();
+        costs_.revision = revision;
+        derived_ = true;
+        std::fprintf(stderr,
+                     "pass costs from %s: width 1 %.1f, 2 %.1f, 4 %.1f, 8 %.1f ms, per further slot %.1f ms, per token "
+                     "and 1000 positions %.3f ms, per slot scan %.3f ms, rollback %.2f + %.3f per token ms\n",
+                     from, c.pass[1], c.pass[2], c.pass[4], c.pass[8], c.multi_slot, c.depth_ms, c.scan_ms, c.reject_ms,
+                     c.reject_token_ms);
+    }
+
+    bool slots_empty() const {
+        for (int s = 0; s < run_.seqs(); s++)
+            if (run_.at(s).pos != 0 || !run_.at(s).tokens.empty()) return false;
+        return true;
+    }
+
+    // The idle fit is only valid while nobody else uses the slots: a request restarts the rest, and in the middle of
+    // the fit it ends it
+    void used() {
+        if (!job_ || in_job_) return;
+        rest_ = 0;
+        if (job_->started()) abandoned_ = true;
+    }
+
+    // What the timing depends on: the model, the device, the slots and the context, the TONA_METAL_* switches and this
+    // build of the file (a faster kernel makes an old fit wrong)
+    uint64_t cost_key(const NemotronHMoeModel& m) const {
+        Hasher h;
+        m.fingerprint(h);
+        const std::string dev = info_.name, stamp = std::string(__DATE__) + __TIME__;
+        h.bytes(dev.data(), dev.size()), h.bytes(stamp.data(), stamp.size());
+        const int seqs = run_.seqs();
+        h.value(seqs), h.value(max_ctx_);
+        for (char** e = *_NSGetEnviron(); e && *e; e++)
+            if (std::strncmp(*e, "TONA_METAL_", 11) == 0) h.bytes(*e, std::strlen(*e));
+        return h.digest();
+    }
+
     Device dev_;
     Weights w_;
     nh::Runner run_;
@@ -116,6 +235,12 @@ private:
     uint32_t vocab_;
     backend::Info info_;
     backend::Stats stats_;
+    backend::PassCosts costs_;
+    bool derived_ = false;
+    std::unique_ptr<backend::CostCalibration> job_;  // the idle fit, until it is done or given up
+    uint64_t key_ = 0;
+    int rest_ = 0;
+    bool in_job_ = false, abandoned_ = false;
 };
 
 }  // namespace
