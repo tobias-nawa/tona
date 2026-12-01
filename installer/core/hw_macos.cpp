@@ -41,7 +41,7 @@ int64_t available_bytes() {
 }
 
 // The GPU working set: the wired limit if the user set one (iogpu.wired_limit_mb), else 78 % of the RAM, the share
-// measured on the M1 Max 32 GB (26.8 of 34.4 GB, engine/backend/metal/AGENTS.md); other sizes are not measured.
+// measured on the M1 Max 32 GB (26.8 of 34.4 GB, engine/backends/metal/AGENTS.md); other sizes are not measured.
 int64_t gpu_working_set(int64_t ram) {
     const int64_t mb = sysctl_number("iogpu.wired_limit_mb");
     return mb > 0 ? mb << 20 : ram / 100 * 78;

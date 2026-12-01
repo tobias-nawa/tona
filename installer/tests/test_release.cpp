@@ -14,11 +14,11 @@
 #include "core/catalog.h"
 #include "core/config.h"
 #include "core/release_steps.h"
-#include "tests/test_support.h"
-#include "tests/update_testkit.h"
+#include "testing/test_support.h"
 #include "update/activate.h"
 #include "update/fsutil.h"
 #include "update/state.h"
+#include "update/tests/update_testkit.h"
 
 namespace fs = std::filesystem;
 namespace in = tona::install;
@@ -162,7 +162,8 @@ void test_embedded_catalog() {
     EXPECT(in::drafter_entry_id("mtp", "coder-iq1_m") == "mtp-q8_0" &&
            in::drafter_entry_id("none", "coder-iq1_m").empty());
     const in::ProfileBlob* p = in::find_profile("coder-iq1_m");
-    EXPECT(p && p->bytes.size() > 1000 && p->bytes[0] == 'I');  // header "IEXP" (engine/gpu/mega_init.cpp)
+    EXPECT(p && p->bytes.size() > 1000 &&
+           p->bytes[0] == 'I');  // header "IEXP" (engine/backends/hip/runtime/mega_init.cpp)
 }
 
 in::CatalogEntry small_entry(const std::string& body) {

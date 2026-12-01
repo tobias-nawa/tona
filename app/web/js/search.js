@@ -137,6 +137,12 @@ export class Search {
   }
 
   keys(ev) {
+    if (ev.key === "Escape") {
+      // One Escape closes, as in every command palette; the search field would first clear its text instead
+      ev.preventDefault();
+      this.dialog.close();
+      return;
+    }
     const rows = [...this.results.querySelectorAll("button[data-i]")];
     const at = rows.indexOf(document.activeElement);
     if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {

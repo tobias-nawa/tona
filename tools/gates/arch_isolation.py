@@ -2,19 +2,21 @@
 
 Usage: arch_isolation.py [FILE...]  (no arguments: all tracked files)
 
-This is check C6 of docs/architecture/model-architectures.md. Three rules keep a model architecture from leaking into
+This is check C6 of docs/architecture/model-architectures.md. Two rules keep a model architecture from leaking into
 code that every architecture shares:
 
-1. Kernel headers (engine/gpu/mega_op_*.h, matvec_*.h, mega_kernel.h) do not name `ArchId` and do not include an
-   architecture header (anything under arch/, the model layer's arch.h, model_base.h and the per-architecture model
-   headers). A kernel decides by its profile (a template parameter), never by asking which model runs: the Coder's
-   machine code must not change when another architecture is added.
-2. Architecture directories (engine/gpu/arch/<name>/) do not include the headers of another architecture directory.
-3. `switch (..arch..)` and `case ArchId::..` appear only where an architecture is mapped to its code: `model_registry.*`
-   and `arch.*` in engine/model/, the backend registries, files named `*factory*`, and the two places of the HIP
-   backend that pick the architecture's program: `make_arch_program` in gpu/mega_build.cpp and `prefill_sequence` in
-   gpu/prefill_run.cpp. Everywhere else the branch belongs into the architecture's own module, behind an interface.
+1. Kernel headers of the HIP backend (`mega_op_*.h`, `matvec_*.h`, `mega_kernel.h` under engine/backends/hip/kernels/
+   and engine/backends/hip/models/<arch>/) do not name `ArchId` and do not include an architecture header (a model
+   module models/<arch>/ or backends/hip/models/<arch>/ other than their own, and the model layer's arch.h,
+   model_base.h). A kernel decides
+   by its profile (a template parameter), never by asking which model runs: the Coder's machine code must not change
+   when another architecture is added.
+2. `switch (..arch..)` and `case ArchId::..` appear only where an architecture is mapped to its code: `model_registry.*`
+   and `arch.*` in engine/models/, the backend registry in engine/core/ and files named `*factory*`. Everywhere else
+   the branch belongs into the architecture's own module, behind an interface (the HIP backend: each model module
+   registers itself, backends/hip/runtime/arch_registry.h).
 
+That one model module does not include another is a rule of the layer table (tools/gates/layers.py).
 Comments are ignored (they may explain the rule). There is no exception list: move the branch.
 """
 
@@ -23,13 +25,14 @@ import sys
 
 from common import CPP_SUFFIXES, fail_if_empty, gate_files, repo_root, report
 
-KERNEL_HEADER = re.compile(r"^engine/gpu/(mega_op_[^/]+|matvec_[^/]+|mega_kernel)\.h$")
-ARCH_DIR = re.compile(r"^engine/gpu/arch/([^/]+)/")
-# Where an architecture is mapped to its code: the one `switch` of the model layer, the registries, the factories, the
-# HIP backend's choice of program builder and prefill sequence (host, cold path)
+KERNEL_HEADER = re.compile(
+    r"^engine/backends/hip/(?:kernels/(?:[^/]+/)?|models/[^/]+/)(mega_op_[^/]+|matvec_[^/]+|mega_kernel)\.h$"
+)
+# The model module a kernel header belongs to: it may include its own module, never another
+OWN_MODULE = re.compile(r"^engine/backends/hip/models/([^/]+)/")
+# Where an architecture is mapped to its code: the one `switch` of the model layer, the registry, the factories
 MAPPING_FILE = re.compile(
-    r"^engine/model/(model_registry|arch)\.[^/]+$|^engine/backend/registry\.[^/]+$|/[^/]*factory[^/]*$"
-    r"|^engine/gpu/(mega_build|prefill_run)\.cpp$"
+    r"^engine/models/(model_registry|arch)\.[^/]+$|^engine/core/registry\.[^/]+$|/[^/]*factory[^/]*$"
 )
 # Headers of the model layer that belong to one architecture (or to the architecture mechanism itself)
 ARCH_MODEL_HEADERS = {"arch.h", "model_base.h", "qwen4exp.h", "qwen35moe.h", "nemotron_h_moe.h"}
@@ -40,7 +43,8 @@ SWITCH = re.compile(r"\bswitch\s*\(([^)]*)\)")
 SWITCH_OVER_ARCH = re.compile(r"\barch\b|ArchId")
 CASE_ARCH = re.compile(r"\bcase\s+(?:\w+::)*ArchId::")
 ARCH_ID = re.compile(r"\bArchId\b")
-ARCH_OF_PATH = re.compile(r"(?:^|/)arch/([^/]+)/")
+# An include of a model module: models/<arch>/ or backends/<b>/models/<arch>/ (chat/ and ref/ are shared, not a model)
+ARCH_MODULE = re.compile(r"(?:^|/)models/(?!chat/|ref/)[^/]+/")
 
 
 def strip_comments(text: str) -> str:
@@ -53,7 +57,7 @@ def line_of(text: str, pos: int) -> int:
 
 
 def is_arch_header(path: str) -> bool:
-    return "arch/" in path or path.rsplit("/", 1)[-1] in ARCH_MODEL_HEADERS
+    return bool(ARCH_MODULE.search(path)) or path.rsplit("/", 1)[-1] in ARCH_MODEL_HEADERS
 
 
 def kernel_header_problems(f: str, code: str) -> list[str]:
@@ -61,22 +65,13 @@ def kernel_header_problems(f: str, code: str) -> list[str]:
         f"{f}:{line_of(code, m.start())}: kernel header names ArchId (decide by the profile)"
         for m in ARCH_ID.finditer(code)
     ]
+    own = OWN_MODULE.match(f)
+    mine = (f"backends/hip/models/{own.group(1)}/", f"models/{own.group(1)}/") if own else ()
     problems += [
         f"{f}:{line_of(code, m.start())}: kernel header includes {m.group(1)} (an architecture header)"
         for m in INCLUDE.finditer(code)
-        if is_arch_header(m.group(1))
+        if is_arch_header(m.group(1)) and not m.group(1).startswith(mine)
     ]
-    return problems
-
-
-def arch_dir_problems(f: str, code: str, own: str) -> list[str]:
-    problems = []
-    for m in INCLUDE.finditer(code):
-        other = ARCH_OF_PATH.search(m.group(1))
-        if other and other.group(1) != own:
-            problems.append(
-                f"{f}:{line_of(code, m.start())}: includes {m.group(1)} of architecture {other.group(1)} (own: {own})"
-            )
     return problems
 
 
@@ -97,9 +92,6 @@ def file_problems(f: str, text: str) -> list[str]:
     problems = []
     if KERNEL_HEADER.match(f):
         problems += kernel_header_problems(f, code)
-    own = ARCH_DIR.match(f)
-    if own:
-        problems += arch_dir_problems(f, code, own.group(1))
     if not MAPPING_FILE.search(f):
         problems += switch_problems(f, code)
     return problems
