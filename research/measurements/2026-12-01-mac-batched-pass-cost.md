@@ -691,3 +691,14 @@ Reading against the plan (expectation: +-2 % everywhere, the idle fit pays where
   texts in 8 of 8 rounds) stays the proof that the fit changes only the widths.
 - Decision: keep `TONA_METAL_COSTS=1` as the default for Ornith (mean +1.1 %, the one loss is 2 % at one shape and is
   stated in the pull request); Bolt stays at 0 until its A/B (stage (c)) is run.
+
+## Plan: Bolt A/B, old table against derived costs (stage (c), 2026-12-01 23:30)
+
+- Scope: `tona-server` on Bolt, build `99e47bb3` (no LiLiCorr drafter in this build, no MTP), production numerics, 128 tokens,
+  1 prefill round and 3 reuse rounds per start; cells 4K x 2, 4K x 4, 16K x 1; arm `0` (`TONA_METAL_COSTS=0`, the table of
+  the runner) against arm `I` (`TONA_METAL_COSTS=1`, idle fit before the first request); 3 starts per arm and cell, order
+  alternating by start; 18 starts, about 1 h 15 min (a Bolt start takes about 2 min, the fit about 1.5 min).
+- Expectation: Bolt has no MTP, so the planner uses its costs only for the width of the verify pass of several slots; the
+  derived costs should match the old table within +-2 % (the old Bolt table is the Ornith table, the derived costs are
+  Bolt's own); a gain is possible at 4K x 4. Source: the Bolt sweep of this file (mean model error 7.2 %).
+- Tooling: quiet gate of the driver, `TONA_*` only as listed, no profiler. quiet_check before and after.
