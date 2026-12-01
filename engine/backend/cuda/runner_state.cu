@@ -32,7 +32,7 @@ Runner::Runner(const DeviceInfo& dev, const Weights& w, const Qwen35MoeModel& m,
         }
     }
 
-    sc_ = alloc_scratch(h_, kern::kAttnSplits, sizeof(kern::StepParams), sizeof(kern::Q8Meta), stream_.get());
+    sc_ = alloc_scratch(h_, kern::attn_splits(), sizeof(kern::StepParams), sizeof(kern::Q8Meta), stream_.get());
     slots_.reserve(seqs);
     for (int s = 0; s < seqs; ++s) slots_.push_back(make_seq(h_, layout_, max_ctx_, stream_.get()));
     if (w_.resident()) {
