@@ -226,7 +226,6 @@ struct ExpertMv {
     int64_t x_stride;
     float* y;
     int64_t y_stride;
-    const float* xf = nullptr;  // set: f32 input (xq and meta unused, x_stride in floats), no int8 rounding
 };
 void expert_mv(const ExpertMv& a, hipStream_t s);
 

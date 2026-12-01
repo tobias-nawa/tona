@@ -29,27 +29,8 @@ __global__ void __launch_bounds__(WAVE* ROWS_PER_BLOCK) k_expert_mv(ExpertMv a, 
     if (lane % L == 0) a.y[slot * a.y_stride + r] = s[0];
 }
 
-// The same with the f32 input of the plain matvec (a.xf; x_stride in floats): a wave per row, no activation rounding to
-// int8. The reference for the rule-3 check of the int8 path (TONA_INKLING_Q8=0)
-template <uint32_t T>
-__global__ void __launch_bounds__(WAVE* ROWS_PER_BLOCK) k_expert_mv_f(ExpertMv a, int64_t row_bytes) {
-    STAGE_DECL;
-    const int slot = blockIdx.y;
-    const uint8_t* w = a.base + (size_t)a.idx[slot] * a.expert_bytes;
-    const int64_t r = (int64_t)blockIdx.x * ROWS_PER_BLOCK + threadIdx.x / WAVE;
-    if (r >= a.rows) return;
-    const float s =
-        row_dot<T>(row_at<T>(w, r, row_bytes), a.xf + slot * a.x_stride, (int)a.in, threadIdx.x % WAVE, stage);
-    if (threadIdx.x % WAVE == 0) a.y[slot * a.y_stride + r] = s;
-}
-
 template <uint32_t T>
 void launch(const ExpertMv& a, hipStream_t st) {
-    if (a.xf) {
-        const dim3 grid((unsigned)((a.rows + ROWS_PER_BLOCK - 1) / ROWS_PER_BLOCK), (unsigned)a.n_slots);
-        hipLaunchKernelGGL(k_expert_mv_f<T>, grid, dim3(WAVE * ROWS_PER_BLOCK), 0, st, a, row_bytes_of(T, a.in));
-        return;
-    }
     const int L = lanes_per_row(a.in);
     const int64_t per_block = (int64_t)ROWS_PER_BLOCK * (WAVE / L);
     const dim3 grid((unsigned)((a.rows + per_block - 1) / per_block), (unsigned)a.n_slots);

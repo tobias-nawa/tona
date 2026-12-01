@@ -3,7 +3,6 @@
 // segment (gate and up, SITU, down), the weighted rows added back per token.
 #include <algorithm>
 
-#include "backend/env.h"
 #include "gpu/forward_util.h"
 #include "gpu/gemm.h"
 #include "gpu/inkling/forward.h"
@@ -23,15 +22,13 @@ void Forward::moe_fast(const DevLayer& L) {
     static const bool q8 = env::integer("TONA_INKLING_Q8", 1) != 0;
     if (q8) quantize_q8(y_, d, {xq_, xm_}, st_);
     prof_->mark("quant1");
-    expert_mv({gu.type, gu.base, gu.bytes, idx_dev_, n, gu.in, gu.rows, xq_, xm_, 0, gu_, 2 * ff, q8 ? nullptr : y_},
-              st_);
+    expert_mv({gu.type, gu.base, gu.bytes, idx_dev_, n, gu.in, gu.rows, xq_, xm_, 0, gu_, 2 * ff}, st_);
     prof_->mark("exp_gu");
     situ({gu_, act_, ff, n, h_.situ_gate, h_.situ_up}, st_);
     prof_->mark("situ");
-    if (q8) quantize_q8(act_, (int64_t)n * ff, {xq2_, xm2_}, st_);
+    quantize_q8(act_, (int64_t)n * ff, {xq2_, xm2_}, st_);
     prof_->mark("quant2");
-    expert_mv({dn.type, dn.base, dn.bytes, idx_dev_, n, dn.in, dn.rows, xq2_, xm2_, ff, eout_, d, q8 ? nullptr : act_},
-              st_);
+    expert_mv({dn.type, dn.base, dn.bytes, idx_dev_, n, dn.in, dn.rows, xq2_, xm2_, ff, eout_, d}, st_);
     prof_->mark("exp_dn");
     combine_rows({acc_, eout_, ident_dev_, w_dev_, 1, n, d}, st_);
     prof_->mark("combine");
