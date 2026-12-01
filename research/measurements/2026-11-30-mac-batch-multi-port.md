@@ -74,7 +74,7 @@ Findings:
 - Ornith `16K x 2` and `4K x 4` text differs between b0 and b1 with production numerics; the plan named this as the
   known MMA-boundary effect of the old file. The mean tokens per pass differs too (`4K x 4`: 1.98 b0, 1.50 b1), so the
   drafts are accepted less often under b1 and the gain is net of that. Under `TONA_DETERMINISTIC=1` the outputs are
-  equal (section 1). Not yet checked on the real Ornith server under `TONA_DETERMINISTIC=1`; open.
+  equal (section 1). Checked on the real server under `TONA_DETERMINISTIC=1` (section 3): identical.
 - Coder gains are smaller than in the old run (+2.3 % against +8.9 % at `x 2`), the old run had a wide spread
   (18.17 to 20.07) so its mean was uncertain.
 
@@ -82,9 +82,39 @@ Decision: batched decode stays on by default for Ornith, Bolt and the Coder, bec
 as b0 (controls unchanged, Bolt +42 % and +61 %, Ornith +20 % and +50 %, Coder +2 % and +12 %), the Coder text is
 identical, and the checks of section 1 are bit-exact.
 
-Decision: no Ornith quality gate is added, because the text difference comes only with production numerics at the MMA
-boundary and is the same class of difference as in the old run; the open real-server deterministic check goes on the
-list for the PC worker's review.
+### 3. Follow-up: why Ornith tokens per pass fall at 4K x 4 (coordinator's question)
+
+Plan: (a) real Ornith server under `TONA_DETERMINISTIC=1`, `4K x 4` and `16K x 2`, b0 against b1, 2 rounds (round 1
+at depth), 128 tokens, text hashes and tokens per pass (4 server starts, about 6 min, no build during the run);
+(b) per-slot tokens per pass of the production run. Expectation: if only rounding, text and tokens per pass equal in
+(a); if scheduling, tokens per pass differs in (a) too.
+
+| Run (deterministic) | b0 tok/pass | b1 tok/pass | Text hashes b0 vs b1 | Combined decode b0, b1 (tok/s) |
+|---|---|---|---|---|
+| Ornith 4K x 4 | 1.99 | 1.46 | all 4 identical | 43.01, 55.90 |
+| Ornith 16K x 2 | 1.92 | 1.90 | both identical | 32.33, 37.00 |
+
+Per slot, production numerics, `4K x 4`, round 1 (from `ornith-4096x4-b*.log`): b0 2.15, 2.03, 1.88, 1.87; b1 1.59,
+1.51, 1.42, 1.49. All four slots lose, and in three of four slots the text is identical between b0 and b1 (only the
+slot with the 3457-token prompt differs).
+
+Finding: the drop is not rounding and not a wrongly fed draft state. It appears with equal text under
+`TONA_DETERMINISTIC=1`, in every slot. Cause is the scheduling of the batched path: `Generator` plans
+`cap = BMAX / slots` tokens per slot when slots share one pass (`generator.cpp`, `share = go.size() > 1 &&
+!serial_multi_`), so 4 slots get 2 tokens (one draft) each, while b0 plans each slot up to the full draft width.
+With 2 slots the cap is 4 and tokens per pass is unchanged (1.92 against 1.90). The +50 % is therefore net of a width
+cap; a cap that gives unused budget to slots with high acceptance is a possible gain, not done here.
+
+The text difference of production numerics (`16K x 2`, `4K x 4`: one slot) is the verify pass at another batch width
+taking another float path at a near tie; under `TONA_DETERMINISTIC=1` it is gone. The rule-3 teacher-forced Delta NLL
+is not run: the deterministic outputs are equal and the production difference is one slot in two shapes of the same
+class as the existing width-boundary effect of `forward` at other widths.
+
+Decision: no Ornith quality gate is added, because the outputs are bit-identical under `TONA_DETERMINISTIC=1` in both
+shapes and the production difference is a verify-width rounding, not a state error.
+
+Decision: the width cap stays as it is in this PR, because changing the draft planning alters acceptance and needs its
+own plan and measurement; listed as an idea.
 
 ### Test conditions
 
