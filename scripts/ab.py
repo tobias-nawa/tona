@@ -38,13 +38,13 @@ import ab_plan
 import ab_report
 import ab_server
 import ab_workloads
+import gpu_queue
 import make_corpus
 from ab_stats import Plan
 from gpu_queue import GpuLock
 
 ROOT = Path(__file__).resolve().parent.parent
-
-DEFAULT_LOCK = str(ROOT / "work" / "gpu.lock")
+DEFAULT_LOCK = str(gpu_queue.shared_root(ROOT) / "work" / "gpu.lock")
 MODEL = "work/models/coder-iq1_m/Qwen3.8-Flash-Next-GSQ-RCO-IQ1_M-00001-of-00002.gguf"
 DRAFTER = "work/models/draft/mtp-Qwen3.8-Flash-Next-Q8_0.gguf"
 

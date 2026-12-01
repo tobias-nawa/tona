@@ -1,14 +1,14 @@
 # PC with 16 GB VRAM
 
-16 GB cards with 16, 32 and 64 GB of RAM; the 64 GB row is the reference platform
+16 GB cards with 16, 32 and 64 GB of RAM; the 64 GB row is the RX 9060 XT profile
 ([reference-platform.md](../backends/reference-platform.md)). Method and source marks: [README.md](README.md#how-the-files-estimate).
 
 ## Typical cards
 
 | Card | Arch / target | Memory bandwidth | PCIe | Backend | Mark |
 |---|---|---:|---|---|---|
-| RX 9060 XT 16 GB | RDNA4 gfx1200 | 315 GB/s measured (vendor 322) | 5.0 x16 | **reference** | [M] |
-| RX 9070 / 9070 XT | RDNA4 gfx1201 | 640 GB/s | 5.0 x16 | probably the reference code with a second target; unverified | [K] |
+| RX 9060 XT 16 GB | RDNA4 gfx1200 | 315 GB/s measured (vendor 322) | 5.0 x16 | **measured** | [M] |
+| RX 9070 / 9070 XT | RDNA4 gfx1201 | 640 GB/s | 5.0 x16 | probably the gfx1200 code with a second target; unverified | [K] |
 | RX 7800 XT, RX 7900 GRE | RDNA3 gfx1101 / gfx1100 | 624 / 576 GB/s | 4.0 x16 | new backend (WMMA shapes differ, no FP8) | [K] |
 | RX 6800 / 6800 XT / 6900 XT | RDNA2 gfx1030 | 512 GB/s | 4.0 x16 | new backend; only the PRO W6800 and V620 are in ROCm's support list | [V] list, [K] bandwidth |
 | RTX 4060 Ti 16 GB / 5060 Ti 16 GB | Ada / Blackwell | 288 / 448 GB/s | 4.0 x8 / 5.0 x8 | CUDA backend | [K] |
@@ -41,7 +41,7 @@ offers is in [data/modeldb/offer.json](../../data/modeldb/offer.json) ([how the 
 
 ## 64 GB RAM
 
-**Status: reference.** All 25.15 GB of experts are pinned in RAM; VRAM holds the dense weights and about a third of the
+**Status: measured.** All 25.15 GB of experts are pinned in RAM; VRAM holds the dense weights and about a third of the
 experts as slots; the CPU computes missing experts with AVX-512; PCIe 5.0 x16 moves experts for prefill.
 
 - Decode: **89.2 tok/s** (bench-set code, with MTP), 64.6 on text, 62.9 after a 13K prompt [M]
@@ -53,9 +53,9 @@ experts as slots; the CPU computes missing experts with AVX-512; PCIe 5.0 x16 mo
 
 ## 32 GB RAM
 
-**Status: emulated on the reference** with `systemd-run -p MemoryMax=` / `TONA_RAM_GB`; measured.
+**Status: emulated on the RX 9060 XT machine** with `systemd-run -p MemoryMax=` / `TONA_RAM_GB`; measured.
 
-- Usable RAM next to desktop and agents is about 26 to 29 GB. `engine/backend/budget.h` pins all experts if they fit; with
+- Usable RAM next to desktop and agents is about 26 to 29 GB. `engine/core/memory/budget.h` pins all experts if they fit; with
   a usage profile and at least 70 % fitting it pins the most used (`TONA_TIERS`, on by default: 26 GB class +40 to +100 %
   decode, +70 to +90 % prefill, 2026-11-15-expert-tiers); below 70 % nothing is pinned (pins and page cache displace each
   other). The 26 GB figures below predate this.
@@ -70,7 +70,7 @@ experts as slots; the CPU computes missing experts with AVX-512; PCIe 5.0 x16 mo
 
 - Usable RAM about 10 to 12 GB (16 minus OS and desktop 3 to 4, minus 1.93 fixed); the 25 GB of experts come from the
   page cache and the NVMe.
-- Decode estimate: the reference at a 20 GB limit with nothing pinned measured 39.7 (code) / 35.5 (text) [M]. At 10 to 12 GB
+- Decode estimate: the RX 9060 XT machine at a 20 GB limit with nothing pinned measured 39.7 (code) / 35.5 (text) [M]. At 10 to 12 GB
   of page cache about half of the 14 % VRAM misses (0.137 GB per token) hit it; the other 0.07 GB per token at 2.65 GB/s
   sequential NVMe is 26 ms, so a pass costs 13.8 + 26 + CPU time = about 42 ms, 24 passes/s, times 2.5 times 0.58 =
   **about 35 tok/s upper end; 20 to 30 expected**. Estimate.
@@ -104,7 +104,7 @@ experts as slots; the CPU computes missing experts with AVX-512; PCIe 5.0 x16 mo
 
 ## What we can reproduce, what only real hardware shows
 
-| Reproducible on the reference | Only real hardware shows |
+| Reproducible on the RX 9060 XT machine | Only real hardware shows |
 |---|---|
 | RAM limit 16, 32 GB (`MemoryMax`, `TONA_RAM_GB`), pin rule, page cache | real desktop and agent RAM use, swap, DDR4 speed |
 | VRAM budget up to 16 GB (`TONA_VRAM_GB`) | bandwidth of other cards, PCIe 4.0 or x8 links |
@@ -116,7 +116,7 @@ experts as slots; the CPU computes missing experts with AVX-512; PCIe 5.0 x16 mo
 1. 16 GB RAM: run `scripts/bench-set.py` under `systemd-run -p MemoryMax=12G` with `TONA_RAM_GB=12` and no pinning
    (`TONA_PIN_GB`, [environment.md](../use/environment.md)), page cache cleared before each run, three rounds, plan first
    (docs/contribute/measurement.md). Fill the 16 GB row.
-2. gfx1201: build with the second target only after `rocminfo` shows it; run `tona-gpu-gen --check`
+2. gfx1201: build with the second target only after `rocminfo` shows it; run `tona-hip-gen --check`
    ([backends/README.md](../backends/README.md#checks)), then the bench set.
 3. NVIDIA / RDNA3: start from [backends/README.md](../backends/README.md); measure the micro-benchmarks of
    `research/measurements/2026-10-22-micro.md` on your card (bandwidth, WMMA throughput, grid sync) and write the table

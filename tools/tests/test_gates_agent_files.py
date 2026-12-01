@@ -53,11 +53,11 @@ def test_template_change_makes_check_fail_until_regenerated(repo):
 
 def test_nested_agents_md_gets_claude_import(repo, capsys):
     write_templates(repo, "x\n")
-    write(repo, "engine/backend/foo/AGENTS.md", "rules\n")
+    write(repo, "engine/core/foo/AGENTS.md", "rules\n")
     assert run("--check") == 1
-    assert "engine/backend/foo/CLAUDE.md" in capsys.readouterr().err
+    assert "engine/core/foo/CLAUDE.md" in capsys.readouterr().err
     run()
-    assert (repo / "engine/backend/foo/CLAUDE.md").read_text() == "@AGENTS.md\n"
+    assert (repo / "engine/core/foo/CLAUDE.md").read_text() == "@AGENTS.md\n"
     assert run("--check") == 0
 
 

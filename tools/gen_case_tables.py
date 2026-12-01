@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generates engine/model/unicode_case_tables.h: the code points of \\p{Lu}+\\p{Lt} and of \\p{Ll} as ranges.
+"""Generates engine/gguf/unicode_case_tables.h: the code points of \\p{Lu}+\\p{Lt} and of \\p{Ll} as ranges.
 
 The Tekken pre-tokenizer regex (model/pretok_pixtral.cpp) needs the two classes apart. The data is the Unicode version
 of the Python that runs this script (printed into the header).
@@ -11,7 +11,7 @@ import sys
 import unicodedata
 from pathlib import Path
 
-OUT = Path(__file__).resolve().parent.parent / "engine/model/unicode_case_tables.h"
+OUT = Path(__file__).resolve().parent.parent / "engine/gguf/unicode_case_tables.h"
 
 
 def ranges(cats: tuple[str, ...]) -> list[tuple[int, int]]:

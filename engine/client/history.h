@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-#include "client/ui.h"
+#include "client/views/ui.h"
 
 namespace tona::client {
 
