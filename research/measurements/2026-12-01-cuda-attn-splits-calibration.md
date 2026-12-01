@@ -142,3 +142,14 @@ The model's 128 is wrong on this GPU for Ornith (12 % slower than the picked 32 
 the timing replaces it with a count more than 1 % faster in all 5 starts of both, with no variation between starts. It prefers 32 to the
 sweep's 64 for Ornith because the two are within 1 % there and the timing points differ from the sweep's (2048 tokens at width 4, 16,384 at widths 1 and 4,
 Ornith with 2 KV heads and the full pass including the combine). Both counts pass rule 3.
+
+## Decode speed on the RTX 5060 Ti with the picked counts (plan, written before the run)
+
+Question: does the start calibration speed up the decode on a second GPU, where it picks other counts than 128 (Ornith 32, Bolt 64)?
+A: `TONA_CUDA_ATTN_SPLITS=128` pinned (the old constant), B: the calibration (auto). Same build (this branch), GPU 1 under the shared timing lock,
+`tona-bolt-bench --widths 1,4`, 64 tokens per width after a prompt of 256 (context 2048) and 16,000 tokens (context 20,000), `TONA_CUDA_CPU_KEEP=-1`
+(every miss on the CPU, as in the 4090 runs), `TONA_VRAM_GB=14`; Ornith and Bolt, 4 rounds, arm order alternated per round.
+Expectation (B against A): Ornith at 16,000 tokens -1 to -8 % per pass (the timing points say 12 % on the attention kernel, a part of a pass),
+at 256 tokens -0 to -2 %; Bolt within +-1.5 % (64 against 128: 0.5 % on the timing points); a result outside it is a finding.
+Size: per-pass sd of 0.1 to 0.3 % on the 4090 runs; 4 rounds give +-0.3 % to +-0.5 %, enough for 1.5 %.
+Active tooling: none besides the variables named.
