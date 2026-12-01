@@ -88,6 +88,17 @@ def test_check_database(repo):
         tidy.check_database("work/build/engine", ["engine/a.cpp"])
 
 
+def test_optional_test_without_its_external_build_is_skipped(repo, capsys):
+    optional = "engine/tests/test_dequant_ggml.cpp"
+    write(repo, optional)
+    write(repo, "engine/a.cpp")
+    write_database(repo, ["engine/a.cpp"])
+    assert tidy.without_unlisted_optional("work/build/engine", [optional, "engine/a.cpp"]) == ["engine/a.cpp"]
+    assert "llama.cpp build" in capsys.readouterr().err
+    write_database(repo, ["engine/a.cpp", optional])  # the database lists it: it is linted
+    assert tidy.without_unlisted_optional("work/build/engine", [optional, "engine/a.cpp"]) == [optional, "engine/a.cpp"]
+
+
 def test_include_graph(repo):
     write(repo, "engine/util.h")
     write(repo, "engine/mid.h", '#include "util.h"\n')
