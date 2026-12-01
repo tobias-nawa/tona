@@ -5,3 +5,7 @@ app/web/fonts/** -text
 # Shell scripts run in Git Bash on Windows, which fails on CRLF (shellcheck reads *.bash too).
 *.sh text eol=lf
 *.bash text eol=lf
+# gofmt and the Go tools expect LF; core.autocrlf on Windows would check Go sources out as CRLF.
+*.go text eol=lf
+go.mod text eol=lf
+go.sum text eol=lf
