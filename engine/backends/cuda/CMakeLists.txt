@@ -17,6 +17,7 @@ add_library(tona_backend_cuda STATIC
     prefill.cu
     prefill_moe.cu
     grouped_experts.cu
+    expert_ring.cu
     ikx_gate_up.cu
     ikx_relu2.cu
     ikx_down.cu
@@ -29,6 +30,8 @@ add_library(tona_backend_cuda STATIC
     q4_mtp.cu
     q4_prefill.cu
     q4_prefill_moe.cu
+    q4_prefill_ring.cu
+    q4_prefill_run.cu
     q4_runner.cu
     q4_runner_state.cu
     q4_runner_moe.cu

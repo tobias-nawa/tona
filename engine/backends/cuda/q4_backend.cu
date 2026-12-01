@@ -37,6 +37,8 @@ OffloadLimits q4_read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs) {
     if (ram_gb > 0.0) lim.ram_cap_bytes = static_cast<size_t>(ram_gb * 1e9);
     lim.forced_slots = static_cast<int>(env::integer("TONA_EXPERT_SLOTS", -1));
     lim.enable_mtp = (env::integer("TONA_CUDA_MTP", 1) != 0);
+    lim.sweep_override = static_cast<int>(std::clamp<int64_t>(env::integer("TONA_CUDA_PF_SWEEP", 0), 0, 64));
+    lim.ring_depth = static_cast<int>(std::clamp<int64_t>(env::integer("TONA_CUDA_PF_RING", 3), 0, 8));
     lim.requested_prefill_chunk = static_cast<int>(env::integer("TONA_CUDA_PREFILL_CHUNK", 0));
     lim.can_map_host = dev.can_map_host && (env::integer("TONA_CUDA_HOST_EMBD", 1) != 0);
     return lim;
@@ -60,7 +62,8 @@ public:
         w_ = std::make_unique<Q4Weights>(m, o.mtp, op);
         run_ = std::make_unique<Q4Runner>(dev_, *w_, m, max_ctx_, seqs, op.mtp_enabled && o.mtp != nullptr);
         if (op.prefill_chunk > 0) {
-            pf_ = std::make_unique<Q4PrefillEngine>(m, *w_, op.prefill_chunk, max_ctx_, run_->stream());
+            pf_ = std::make_unique<Q4PrefillEngine>(m, *w_, op.prefill_chunk, max_ctx_, run_->stream(),
+                                                    Q4PfPlan{op.ring_depth, op.ring_experts, op.sweep_chunks});
         }
         pass_costs_ = cuda_pass_costs_qwen4exp();
         info_.name = dev_.arch_name;
