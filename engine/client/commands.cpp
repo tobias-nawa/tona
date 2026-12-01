@@ -8,7 +8,7 @@
 #include "client/text.h"
 #include "client/ui.h"
 #include "core/licence.h"
-#include "third_party/httplib.h"
+#include "io/httplib_include.h"
 
 namespace tona::client {
 

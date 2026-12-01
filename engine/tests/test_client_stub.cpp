@@ -10,8 +10,8 @@
 #include "client/feed.h"
 #include "client/screen.h"
 #include "client/term.h"
+#include "io/httplib_include.h"
 #include "tests/client_testkit.h"
-#include "third_party/httplib.h"
 
 using namespace tona::client;
 using namespace tona::test;
