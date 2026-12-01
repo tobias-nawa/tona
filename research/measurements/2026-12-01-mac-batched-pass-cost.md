@@ -428,3 +428,48 @@ chain length rule weigh the expected tokens only against the time of the verify 
   `TONA_METAL_COSTS=1` takes them; then the same A/B of the 5 cells. The derived costs become the Metal default only if no
   cell is below -0.5 % (the spread) and the mean is above 0.
 - **Active tooling**: `TONA_SEQS=1`, production numerics, no drafter; no build or other GPU job during the runs.
+
+### Result: rollback cost measured, in the planning, and the A/B (2026-12-01 09:57 to 10:42)
+
+Measurement (`tona-bench --commit`, Ornith, one slot, passes of width 2 to 7 and the commit of `m` of them, median of 3, at 512,
+4,096 and 16,384 positions, 45 points): `R(m) = 1.41 + 0.171 m` ms, mean error of the fit 2.6 %; per depth 1.49 + 0.148 m
+(512), 1.35 + 0.182 m (4,096), 1.38 + 0.182 m (16,384): no dependence on the depth within 10 %; a full commit costs 0.001 ms.
+Against the plan (`r0` 1 to 5 ms, `r1` 0.1 to 0.5, depth-independent, full commit under 0.05): met. A rejection costs 1.6 to
+2.6 ms, 3 to 10 % of a pass of 25 to 75 ms, which is the size of the loss the earlier A/B showed. Width 8 is not in the
+data (the context of the bench was too small for it); the fit has widths up to 7.
+
+Planning: `PassCosts::reject_ms` and `reject_token_ms` (default 0), `Generator::reject_cost(k, run, e) = (1 - run) (r0 + r1 e)`
+for `k > 0` drafts, in the objective of `allocate` (the rollback of the stream that gets the draft is part of the time the
+draft costs) and of the chain length rule; the start derivation fits `r0`, `r1` from commits of widths 2, 4 and 6 with 1 and
+`w - 1` kept (6 points, 0.1 s); derived values over the five cells: `r0` 1.33 to 1.41 ms, `r1` 0.168 to 0.190 ms per token
+(spread 6 and 12 %). Unit tests: the derivation recovers `r0` and `r1` of a toy backend within 5 %; a positive `reject_ms`
+shortens the drafts and leaves the tokens equal; with 0 the planning is the one of before (the cases of
+`test_generator_serial` pass unchanged). 94 of 94 unit tests.
+
+A/B, the same five cells, 2 starts per cell and arm, arm order alternating, mean combined decode in tok/s:
+
+| Cell | Old table -> derived with the rollback | Tokens per pass (old, derived) | Earlier without the rollback |
+|---|---|---|---|
+| 4K x 4 | 62.65 -> 62.49 (-0.3 %) | 1.49 1.42 -> 1.49 1.49 | -2.1 % |
+| 4K x 2 | 51.13 -> 52.23 (+2.2 %) | 1.87 1.65 -> 2.02 1.90 | +1.4 % |
+| 16K x 1 | 30.77 -> 30.80 (+0.1 %) | 1.78 -> 1.78 | +0.7 % |
+| 16K x 2 | 39.17 -> 39.33 (+0.4 %) | 2.05 1.91 -> 2.19 1.97 | -3.4 % |
+| 32K x 1 | 26.27 -> 26.65 (+1.4 %) | 2.37 -> 2.21 | +1.0 % |
+
+Mean over the cells +0.8 % (earlier -0.5 %). Read against the decision rule of the plan (no cell below -0.5 % and the mean above 0):
+met; the maintainer's wording "better in every cell" is not: 4K x 4 is -0.3 % with two starts of 62.67 and 62.63 against
+61.70 and 63.29, inside the spread of that cell. The cells with several slots, which lost 2 to 3 % without the rollback, are at
+-0.3 % and +0.4 %: the objective was the missing part, as the finding of the last A/B said.
+
+The 4K cells derive their depth terms from a context of 4,096 (depth point 2,048): the scan term comes out 0.66 to 0.99 ms
+there against 0.11 to 0.33 at 16K and 32K, so a context under 8K gives a noisy `c`; the gain at 4K (+2.2 %, -0.3 %) is within that
+noise.
+
+Decision: `TONA_METAL_COSTS` stays 0 as the default for now, because the derivation costs 15 to 52 s at the first start of
+a model and a context (0 s afterwards, from the cache) and buys +0.8 % on average, +2.2 % at most, with one cell at -0.3 %.
+The rule for the default was "no cell below -0.5 % and mean above 0": it is met, but a cost of 45 s at the first start
+for a gain inside the spread of the cells is not worth it for a user; the idle-time fit (the maintainer's hint) removes the cost
+of the start and makes the derived costs the default.
+
+Decision: the Bolt sweep on the build with the NVFP4 half-MMA kernel (PR C) is the next measurement (the transfer of
+`gamma`).
