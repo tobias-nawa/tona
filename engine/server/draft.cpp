@@ -227,6 +227,17 @@ bool Generator::draft(Stream& s, int cap, bool multi, int n_o, double e_o, bool 
     return true;
 }
 
+// What a conversation brings into the shared pass before any draft is added: its fixed block in full (returns -1), or
+// its last token alone (returns how many drafts it may still take)
+static int first_share(const Stream& s, int& N, double& E) {
+    if (s.fixed || s.pc.empty()) {
+        N += (int)s.blk.size(), E += s.weight * (double)s.blk.size();
+        return -1;
+    }
+    N += 1, E += s.weight;
+    return (int)std::min(s.pc.size(), s.blk.size() - 1);
+}
+
 // Shares the drafts of the MTP chains across the conversations (DSpark pattern, vLLM PR #47808): first only last per
 // conversation, then in turn the draft that raises the expected rate sum w * E / t(N) most (E = 1 + sum_j
 // prod_{i<=j} p_i per conversation), as long as it rises and N <= BMAX. Fixed blocks (history, thinking close,
@@ -236,16 +247,7 @@ void Generator::allocate(const std::vector<Stream*>& go) {
     double E = 0;
     std::vector<int> k(go.size(), 0), len(go.size(), 0);
     std::vector<double> run(go.size(), 1);
-    for (size_t i = 0; i < go.size(); i++) {
-        Stream& s = *go[i];
-        if (s.fixed || s.pc.empty()) {
-            N += (int)s.blk.size(), E += s.weight * (double)s.blk.size();
-            len[i] = -1;
-        } else {
-            N += 1, E += s.weight;
-            len[i] = (int)std::min(s.pc.size(), s.blk.size() - 1);
-        }
-    }
+    for (size_t i = 0; i < go.size(); i++) len[i] = first_share(*go[i], N, E);
     // Pass time of n tokens over all conversations: the table of one slot, what each further slot adds, the depth of
     // the tokens at their positions, and the rollbacks the drafts risk (rej: of the chains, e their expected tokens)
     double depth = 0, rej = 0;

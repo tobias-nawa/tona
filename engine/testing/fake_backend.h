@@ -24,7 +24,9 @@ public:
         costs_.step = 2.13, costs_.fill = 4.0, costs_.serial_multi = serial_multi, costs_.depth_ms = depth_ms;
     }
 
-    static int32_t next_tok(int slot, int64_t pos) { return 1 + (int32_t)((slot * 7 + pos) % (FAKE_VOCAB - 1)); }
+    static int32_t next_tok(int slot, int64_t pos) {
+        return 1 + (int32_t)((int64_t{slot} * 7 + pos) % (FAKE_VOCAB - 1));
+    }
 
     backend::Info info() const override { return {"fake", 0, 0, 0, false, 0}; }
     const backend::Stats& stats() const override { return stats_; }

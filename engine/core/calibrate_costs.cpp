@@ -8,6 +8,7 @@
 #include <deque>
 #include <filesystem>
 #include <fstream>
+#include <utility>
 #include <vector>
 
 #include "base/env.h"
@@ -134,7 +135,7 @@ struct CostCalibration::Impl {
     int depth = 0;
     double rb_n = 0, rb_m = 0, rb_mm = 0, rb_y = 0, rb_my = 0;
 
-    Impl(Backend& b, uint32_t v, const CalibrateOptions& opt) : be(b), vocab(v), o(opt), tok(BMAX) {
+    Impl(Backend& b, uint32_t v, CalibrateOptions opt) : be(b), vocab(v), o(std::move(opt)), tok(BMAX) {
         if (!o.now) o.now = steady_s;
         for (int i = 0; i < BMAX; i++) tok[i] = (int32_t)((uint64_t)(i + 1) * 2654435761u % vocab);
         build_plan();
@@ -188,22 +189,22 @@ struct CostCalibration::Impl {
         for (size_t i = 0; i < prompt.size(); i++)
             prompt[i] = (int32_t)((uint64_t)(have + (int64_t)i + 1) * 2654435761u % vocab);
         be.prefill(prompt.data(), (int)prompt.size(), nullptr);
-        if (have + (int64_t)prompt.size() < target) plan.push_front([this, s, target] { deepen(s, target); });
+        if (have + (int64_t)prompt.size() < target) plan.emplace_front([this, s, target] { deepen(s, target); });
     }
 
     void points(int k, bool fresh) {
-        for (int w = 1; k * w <= BMAX; w++) plan.push_back([this, k, w, fresh] { point(k, w, fresh); });
+        for (int w = 1; k * w <= BMAX; w++) plan.emplace_back([this, k, w, fresh] { point(k, w, fresh); });
     }
     void to_depth(int s, int target) {
-        plan.push_back([this, s, target] { be.use_slot(s), be.reset(), deepen(s, target); });
+        plan.emplace_back([this, s, target] { be.use_slot(s), be.reset(), deepen(s, target); });
     }
 
     void build_plan() {
         const int k_many = std::min(4, be.seqs());
-        plan.push_back([this] { pass_ms(1, 4, true); });  // the weights are read in, the pipelines built
+        plan.emplace_back([this] { pass_ms(1, 4, true); });  // the weights are read in, the pipelines built
         points(1, true);
         for (int w : {2, 4, 6})
-            for (int m : {1, w - 1}) plan.push_back([this, w, m] { rollback_point(w, m); });
+            for (int m : {1, w - 1}) plan.emplace_back([this, w, m] { rollback_point(w, m); });
         if (be.seqs() >= 2) points(2, true);
         if (k_many > 2) points(k_many, true);
         // Deep: one slot at a quarter of the depth and at the depth, then two slots at the depth. A context too short
@@ -212,14 +213,14 @@ struct CostCalibration::Impl {
         if (depth >= 256) {
             to_depth(0, depth / 4);
             points(1, false);
-            plan.push_back([this] { deepen(0, depth); });
+            plan.emplace_back([this] { deepen(0, depth); });
             points(1, false);
             if (be.seqs() >= 2) {
                 to_depth(1, depth);
                 points(2, false);
             }
         }
-        plan.push_back([this] { finish(); });
+        plan.emplace_back([this] { finish(); });
     }
 
     void finish() {
