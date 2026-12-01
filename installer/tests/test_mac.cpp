@@ -14,8 +14,8 @@
 #include "core/model_fetch.h"
 #include "core/module.h"
 #include "core/release_steps.h"
-#include "tests/test_support.h"
-#include "tests/update_testkit.h"
+#include "testing/test_support.h"
+#include "update/tests/update_testkit.h"
 
 namespace fs = std::filesystem;
 namespace in = tona::install;
@@ -124,7 +124,7 @@ void test_estimates() {
     EXPECT(m->estimate(h, s, "ornith-1.5-35b-a3b").decode.hi == 0);
 }
 
-// engine/model/gguf.cpp opens part i of a split as <prefix of part 1>-<i>-of-<n>.gguf (tests/test_gguf.cpp)
+// engine/gguf/gguf.cpp opens part i of a split as <prefix of part 1>-<i>-of-<n>.gguf (tests/test_gguf.cpp)
 void test_split_names() {
     static const std::regex re(R"((.*)-(\d{5})-of-(\d{5})\.gguf$)");
     for (const in::CatalogEntry& e : in::embedded_catalog()) {

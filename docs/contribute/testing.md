@@ -24,14 +24,39 @@ into `work/diag` (no measurable cost; up to ~45 GB per fault; newest dump kept, 
 
 ## Writing a test
 
-- Add the file to `engine/tests/`, register `tona_unit_test(<name> SOURCES ... LIBS ...)` in `engine/CMakeLists.txt`.
+- Add the file to `<module>/tests/`, register `tona_unit_test(<name> SOURCES ... LIBS ...)` in `<module>/module.cmake`.
   `tests/test_support.h` has `EXPECT`, `TempDir` and a GGUF writer.
 - Test behavior, not implementation.
 - Show every new test red once: undo the change in a copy of the file, run the test, see it fail, restore the file.
 - A value read once per process (`static`) needs one process per setting (see `request_options`, `env_budget`).
 - Skipped on some machines: exit 77 and `SKIP_RETURN_CODE 77` (see `uring`).
 - A bug you find: write the test, mark it `DISABLED` (ctest) or `xfail` (pytest), report it.
+- tona-app UI without a browser: `app/internal/server/flows_test.go` serves the real UI files with the real handler and a fake engine (`just test`). It checks that every file the page names is served, every element the scripts look up is in the page, every route the scripts call exists, and runs the flows sign in/out, chat to delete with search, and the engine banner from down to an answer. A new view or route that a script uses is covered by the first three tests as it is; a new flow gets a test there.
 - Python: `tools/tests/test_*.py`; scripts with a hyphen are imported with `load_script` (conftest.py).
+
+## Browser tests of tona-app
+
+`just test-ui` runs the real tona-app (server and embedded UI) in a headless Chromium against a fake engine, at 1280 and
+400 px: sign-in, chats (list, open, ask and answer, rename, delete), notes, search (Ctrl+K), settings, the engine banner
+from down to an answer, no sideways scroll, and a browser set to dark (the app has one light theme). Each view is also
+compared with a committed screenshot in `app/uitest/baselines/`. CI runs it as the job `ui-app`.
+
+| Part | Where |
+|---|---|
+| fixture: the real server with seeded chats and notes, a fake engine switched over a second port, a fake `tona` that starts it | `app/cmd/uifixture/` |
+| tests and screenshot comparison (in the browser, canvas: a pixel counts when a channel differs by more than 24, a picture passes at 0.1 % differing pixels) | `app/uitest/views.py`, `harness.py`, `run.py` |
+| packages: playwright 1.65.2 and greenlet, hash-pinned (`pip --require-hashes`) | `app/uitest/requirements.txt` |
+| browser: Chrome for Testing headless shell 159.0.8154.6, one file with its SHA-256 | `app/uitest/browser.lock.toml`, `setup_browser.py` (into `work/browsers`) |
+
+- The baselines belong to the CI image (`app/uitest/baselines/PLATFORM`, now ubuntu-24.04): text is drawn a little
+  differently on every distribution. On another system `just test-ui` runs the content checks, says so, and takes no
+  pictures; `--update` is refused there.
+- A deliberate UI change changes pictures: let CI run, download the pictures of the failure (`gh run download -n ui-failures
+  <run id>`), look at every file, rename `<name>.actual.png` to `baselines/<name>.png` and commit them with the change.
+  A failed comparison writes the picture and a red diff to `work/ui-failures/` (CI uploads both).
+- A new Chromium pin (playwright update) makes new baselines the same way.
+- The page's CSP forbids script evaluation: wait with `wait_until` (Python polling), not `wait_for_function`.
+- Linux only so far.
 
 ## Coverage
 
@@ -41,7 +66,7 @@ just coverage origin/main      # also the changed lines against that base, as in
 ```
 
 `tools/gates/coverage_gate.py` (CI too). Reports in `work/build/coverage/` (`cpp.xml`, `python.xml`, HTML). C++: line
-coverage of `engine/` host code from the `unit` tests, without `engine/tests/`, `engine/third_party/`, `engine/gpu/`
+coverage of `engine/` host code from the `unit` tests, without the tests (`<module>/tests/`, `engine/testing/`), `engine/third_party/`, `engine/backends/hip/`
 and server code that needs ROCm. Python: `tools/` and `scripts/`.
 
 | Gate | Rule |
@@ -119,7 +144,7 @@ deviations from the median and outside the range is marked "outlier" and cannot 
 ## Determinism of the prefill plans: `scripts/bolt-determinism.sh`
 
 With `TONA_DETERMINISTIC=1` one prompt must give the same logits and tokens in every prefill plan and repeat. The script
-runs `tona-bolt-bench` (Bolt, or Ornith with `BOLT_MODEL`, `BOLT_IDS`, `BOLT_PROFILE`) through the plans, prints the
+runs `tona-hip-bench` (Bolt, or Ornith with `BOLT_MODEL`, `BOLT_IDS`, `BOLT_PROFILE`) through the plans, prints the
 hashes and exits 1 on any difference; needs model and GPU (queue). To find where two plans or builds part, run both with
 `TONA_PF_HASH=1` and compare the `pfhash` lines.
 
@@ -139,7 +164,7 @@ MB, loads in 0.1 s.
 
 ```sh
 python3 tools/get_model.py mini                   # work/models/mini/mini.gguf and mini-mtp.gguf; also mini-ornith, mini-bolt
-tona-gpu-gen work/models/mini/mini.gguf "Write a function" -n 32 --mega --check 4
+tona-hip-gen work/models/mini/mini.gguf "Write a function" -n 32 --mega --check 4
 GOLDEN_MODEL=mini scripts/golden.sh record        # references in work/golden/mini/
 GOLDEN_MODEL=mini scripts/golden.sh compare       # also GOLDEN_PLAN=cpu and GOLDEN_MODE=prefill
 GOLDEN_MODEL=mini scripts/golden-server.sh compare   # both APIs, MTP head of the mini model
@@ -178,7 +203,7 @@ llama.cpp and the CPU reference compare logit by logit (`research/measurements/2
 variant (`--variant a`; `--experts` default 128, 12.4 GB; about a minute). For speed and shape-dependent kernel paths
 before a real file exists, not for quality or expert reuse. On macOS `tona-bench` measures it.
 
-**Forcing expert misses:** `tona-gpu-gen --slots N` (N at least 10) or `TONA_VRAM_GB` limits the slots per layer (10
+**Forcing expert misses:** `tona-hip-gen --slots N` (N at least 10) or `TONA_VRAM_GB` limits the slots per layer (10
 slots: 71 % hits); `TONA_PLAN=cpu` runs pinned experts on the CPU; tokens stay equal. For the server the limit is the
 VRAM in use plus 0.5 MB per slot plus about 3 MB; `TONA_VRAM_LOG=1` prints the slots. Stash and restore need one slot
 (`TONA_SEQS=1`).

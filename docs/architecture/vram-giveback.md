@@ -14,7 +14,7 @@ ROCr source read, [V-local] measured here, [unchecked].
 | E2, E3 (iGPU), E6 (root `amdgpu_gem_info`) | not run |
 | (a) slots as chunks in one range | behind `TONA_SLOTS_CHUNKED` (off); fixed 32 MiB chunk ([expert-tiers.md](expert-tiers.md) section 5c). A/B: tokens identical, decode -0.05 to -0.6 % ([2026-11-18-vram-chunks-gtt-r3.md](../../research/measurements/2026-11-18-vram-chunks-gtt-r3.md)) |
 | (b) GTT headroom | `TONA_GTT_MARGIN_MB` (default 1024; 3072 measured: tokens identical, decode +0.1 to +0.3 %, eviction risk untested) and `TONA_PIN_OVERFLOW`; `ttm.pages_limit` untouched |
-| (c) KFD SMI events | logger built (`TONA_KFD_SMI_LOG`, `engine/gpu/kfd_smi.*`), not the trigger; the reaction is the VRAM governor (`TONA_VRAM_GOVERNOR`, off), polling sysfs every 250 ms ([expert-tiers.md](expert-tiers.md) section 5a) |
+| (c) KFD SMI events | logger built (`TONA_KFD_SMI_LOG`, `engine/backends/hip/platform/kfd_smi.*`), not the trigger; the reaction is the VRAM governor (`TONA_VRAM_GOVERNOR`, off), polling sysfs every 250 ms ([expert-tiers.md](expert-tiers.md) section 5a) |
 | (d) dmem protection | not built, not planned |
 | Compositor survival test | level 0 ran ([2026-11-18-vram-level0.md](../../research/measurements/2026-11-18-vram-level0.md)): no eviction, no verdict on (a) or (b); level 1 (card to full) not approved |
 
@@ -43,7 +43,7 @@ submission") when the eviction finds nothing and the GTT fallback is full (resea
 Target: a desktop request of N MB evicts about N MB of Tona. Requirement for the elastic pool: all slots, core included, from chunks
 in one reserved range, never remapped at the same address.
 
-- **Today:** `ElasticPool` (`engine/gpu/mega_elastic.cpp`) maps the last 1.5 GB of the slots (`TONA_VRAM_ELASTIC_MB`) in generations,
+- **Today:** `ElasticPool` (`engine/backends/hip/runtime/mega_elastic.cpp`) maps the last 1.5 GB of the slots (`TONA_VRAM_ELASTIC_MB`) in generations,
   one `hipMemCreate` per layer of `step_slots` (4) slots, about 8 MB. The core (about 7 GB of slots plus 0.8 GB prefill workspace)
   stays one mapping, so under kernel eviction it is still one BO.
 - **Each chunk is its own BO** [V-code: `Runtime::VMemoryHandleCreate`]: every `hipMemCreate` is one KFD `ALLOC_MEMORY_OF_GPU` call.

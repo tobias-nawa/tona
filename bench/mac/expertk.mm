@@ -1,8 +1,8 @@
 // Time of the expert mat-vecs of one layer (10 experts) for the Coder's expert types at B = 1 to 4 tokens, per type
 // and for a whole token with the Coder's per-layer type mix. Weights are synthetic blocks in the real formats;
-// outputs are checked against the CPU reference (engine/model/quant.cpp) before timing.
+// outputs are checked against the CPU reference (engine/gguf/quant.cpp) before timing.
 // Plan and evaluation: research/measurements/2026-11-11-mac-expertk.md
-// Build: clang++ -std=c++20 -O2 -fobjc-arc -Iengine bench/mac/expertk.mm engine/model/quant.cpp
+// Build: clang++ -std=c++20 -O2 -fobjc-arc -Iengine bench/mac/expertk.mm engine/gguf/quant.cpp
 //        -framework Metal -framework Foundation -o work/build/mac/expertk
 // Usage: expertk [repo root, default .]
 #import <Foundation/Foundation.h>
@@ -20,7 +20,7 @@
 #include <string>
 #include <vector>
 
-#include "model/quant.h"
+#include "gguf/quant.h"
 
 namespace {
 
@@ -65,7 +65,7 @@ std::string slurp(const std::string& p) {
 
 // quant_tables.h (C++) to MSL constants
 std::string tables_msl(const std::string& root) {
-    std::string t = slurp(root + "/engine/model/quant_tables.h");
+    std::string t = slurp(root + "/engine/gguf/quant_tables.h");
     t = std::regex_replace(
         t, std::regex(R"(#pragma once|#include <cstdint>|namespace tona::tables \{|\}  // namespace.*)"), "");
     t = std::regex_replace(t, std::regex("inline constexpr uint64_t"), "constant ulong");
@@ -273,7 +273,7 @@ int main(int argc, char** argv) {
         std::string root = argc > 1 ? argv[1] : ".";
         dev = MTLCreateSystemDefaultDevice();
         queue = [dev newCommandQueue];
-        std::string src = tables_msl(root) + slurp(root + "/engine/backend/metal/kernels/decode.metal") +
+        std::string src = tables_msl(root) + slurp(root + "/engine/backends/metal/kernels/decode.metal") +
                           slurp(root + "/bench/mac/expertk.metal");
         NSError* err = nil;
         lib = [dev newLibraryWithSource:[NSString stringWithUTF8String:src.c_str()] options:nil error:&err];

@@ -1,0 +1,186 @@
+"""What the browser tests of tona-app stand on: the fixture program (the real server and UI, a fake engine), a browser
+page per viewport, and the comparison of a screenshot with its committed baseline.
+
+The comparison runs in the browser itself (canvas), so no image library is needed: a pixel differs when a colour channel
+differs by more than CHANNEL, and a picture passes when at most RATIO of its pixels differ. A failed comparison writes
+the picture and a diff next to the baseline in `work/ui-failures/`.
+"""
+
+from __future__ import annotations
+
+import base64
+import os
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+BASELINES = HERE / "baselines"
+FAILURES = ROOT / "work" / "ui-failures"
+CHANNEL = 24  # of 255: anti-aliasing of text differs by a few steps between machines
+RATIO = 0.001  # share of pixels that may differ: a recoloured button of 2500 px on 1280 x 800 must show
+VIEWPORTS = {"desktop": (1280, 800), "phone": (400, 800)}
+
+# Runs in a blank page: loads both PNGs, compares them pixel by pixel, returns the count and a diff picture
+COMPARE_JS = """
+async ([a, b, channel]) => {
+  const load = (src) => new Promise((ok, no) => {
+    const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src;
+  });
+  const [x, y] = await Promise.all([load(a), load(b)]);
+  if (x.width !== y.width || x.height !== y.height) return { size: [x.width, x.height, y.width, y.height] };
+  const data = (img) => {
+    const c = document.createElement("canvas"); c.width = img.width; c.height = img.height;
+    const g = c.getContext("2d"); g.drawImage(img, 0, 0); return g.getImageData(0, 0, c.width, c.height);
+  };
+  const p = data(x), q = data(y), out = new ImageData(x.width, x.height);
+  let diff = 0;
+  for (let i = 0; i < p.data.length; i += 4) {
+    const d = Math.max(Math.abs(p.data[i] - q.data[i]), Math.abs(p.data[i + 1] - q.data[i + 1]),
+      Math.abs(p.data[i + 2] - q.data[i + 2]));
+    const bad = d > channel;
+    diff += bad ? 1 : 0;
+    out.data.set(bad ? [255, 0, 0, 255] : [q.data[i], q.data[i + 1], q.data[i + 2], 80], i);
+  }
+  const c = document.createElement("canvas"); c.width = x.width; c.height = x.height;
+  c.getContext("2d").putImageData(out, 0, 0);
+  return { diff, total: x.width * x.height, picture: c.toDataURL("image/png") };
+}
+"""
+
+
+class Fail(AssertionError):
+    pass
+
+
+def expect(ok: object, what: str) -> None:
+    if not ok:
+        raise Fail(what)
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class Fixture:
+    """The fixture program on three free ports (never 8662). `link` signs in; `engine(state)` switches the engine."""
+
+    def __init__(self, binary: Path):
+        self.port, self.control, self.engine_port = free_port(), free_port(), free_port()
+        self.proc = subprocess.Popen(
+            [
+                str(binary),
+                "-port",
+                str(self.port),
+                "-control-port",
+                str(self.control),
+                "-engine-port",
+                str(self.engine_port),
+            ],
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        line = self.proc.stdout.readline().strip()
+        expect(line.startswith("ready "), f"the fixture did not start: {line!r}")
+        self.link = line.split(" ", 1)[1]
+
+    def engine(self, state: str) -> None:
+        req = urllib.request.Request(f"http://127.0.0.1:{self.control}/engine?state={state}", method="POST")
+        urllib.request.urlopen(req, timeout=10).read()
+
+    def close(self) -> None:
+        self.proc.terminate()
+        self.proc.wait(10)
+
+
+def platform() -> str:
+    """The system the pictures are taken on, e.g. ubuntu-24.04: text is drawn a little differently per distribution."""
+    info = {}
+    try:
+        for line in Path("/etc/os-release").read_text().splitlines():
+            key, _, value = line.partition("=")
+            info[key] = value.strip().strip('"')
+    except OSError:
+        pass
+    return f"{info.get('ID', sys.platform)}-{info.get('VERSION_ID', 'unknown')}"
+
+
+def baseline_platform() -> str:
+    return (BASELINES / "PLATFORM").read_text().strip()
+
+
+def wait_for_fonts(page) -> None:
+    page.evaluate("document.fonts.ready.then(() => true)")
+
+
+def shot(page, checker: Checker, name: str, mask: list | None = None) -> None:
+    """Screenshot of the whole page in its viewport, compared with baselines/<name>.png (or written with --update)."""
+    if not checker.compared:
+        return
+    wait_for_fonts(page)
+    png = page.screenshot(animations="disabled", caret="hide", mask=mask or [], mask_color="#808080", timeout=15000)
+    checker.compare(name, png)
+
+
+class Checker:
+    """Compares pictures with the baselines, which belong to one system (baselines/PLATFORM, the image of CI). Anywhere
+    else the content checks run and the pictures are not taken: they would differ in the text rendering alone."""
+
+    def __init__(self, blank_page, update: bool):
+        self.blank, self.update, self.failures = blank_page, update, []
+        self.here, self.there = platform(), baseline_platform()
+        self.compared = self.here == self.there
+
+    def compare(self, name: str, png: bytes) -> None:
+        if not self.compared:
+            return
+        base = BASELINES / f"{name}.png"
+        if self.update:
+            base.write_bytes(png)
+            return
+        if not base.exists():
+            self.failures.append(f"{name}: no baseline (take {name}.actual.png from the CI artifact ui-failures)")
+            self.save(name, png, None)
+            return
+        uri = lambda data: "data:image/png;base64," + base64.b64encode(data).decode()  # noqa: E731
+        got = self.blank.evaluate(COMPARE_JS, [uri(png), uri(base.read_bytes()), CHANNEL])
+        if "size" in got:
+            self.failures.append(f"{name}: size {got['size'][:2]} but the baseline is {got['size'][2:]}")
+            self.save(name, png, None)
+        elif got["diff"] > RATIO * got["total"]:
+            self.failures.append(f"{name}: {got['diff']} of {got['total']} pixels differ (limit {RATIO:.1%})")
+            self.save(name, png, got["picture"])
+
+    @staticmethod
+    def save(name: str, png: bytes, diff_uri: str | None) -> None:
+        FAILURES.mkdir(parents=True, exist_ok=True)
+        (FAILURES / f"{name}.actual.png").write_bytes(png)
+        if diff_uri:
+            (FAILURES / f"{name}.diff.png").write_bytes(base64.b64decode(diff_uri.split(",", 1)[1]))
+
+
+def fixture_binary() -> Path:
+    path = Path(os.environ.get("TONA_UIFIXTURE", ROOT / "work" / "uifixture"))
+    if not path.exists():
+        sys.exit(f"{path} is missing: scripts/go.sh -C app build -o ../work/uifixture ./cmd/uifixture")
+    return path
+
+
+def settle(seconds: float = 0.3) -> None:
+    time.sleep(seconds)
+
+
+def wait_until(check, what: str, seconds: float = 15.0) -> None:
+    """Polls `check()` until it is true. (wait_for_function evaluates script; the page's CSP forbids that.)"""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if check():
+            return
+        time.sleep(0.05)
+    raise Fail(f"timed out: {what}")

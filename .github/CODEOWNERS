@@ -36,20 +36,22 @@ SKILL.md                                   @tobias-nawa
 /docs/maintain/release.md @tobias-nawa
 /docs/contribute/github.md @tobias-nawa
 
-# The reference backend: the megakernel waits on the CPU inside the kernel, a blocking call hangs the GPU and the
-# desktop with it (AGENTS.md, "GPU safety"); the guards live next to it
-/engine/gpu/                               @tobias-nawa
-/engine/backend/*.h                        @tobias-nawa
-/engine/backend/*.cpp                      @tobias-nawa
+# Core (the backend interface and what every backend uses) stays with the maintainer, because every backend depends on
+# it
+/engine/core/                              @tobias-nawa
+
+# The HIP backend, owned like any backend (owner: the maintainer). Its megakernel waits on the CPU inside the kernel, a
+# blocking call hangs the GPU and the desktop with it; the GPU queue and the desktop guard live next to it
+/engine/backends/hip/                      @tobias-nawa
 /scripts/gpu*                              @tobias-nawa
 /scripts/desktop_guard.py                  @tobias-nawa
 
 # Backend owners (docs/backends/README.md, "Tiers"): one line per backend, added in the pull request that adds the backend.
 # The owner takes the folder; the maintainer keeps its AGENTS.md, CLAUDE.md and skills (the patterns above are
 # repeated after the owner line, because the last match wins):
-#   /engine/backend/<name>/                @<owner>
-#   /engine/backend/<name>/AGENTS.md       @tobias-nawa
-#   /engine/backend/<name>/CLAUDE.md       @tobias-nawa
-/engine/backend/metal/                     @tobias-nawa
-/engine/backend/metal/AGENTS.md            @tobias-nawa
-/engine/backend/metal/CLAUDE.md            @tobias-nawa
+#   /engine/backends/<name>/               @<owner>
+#   /engine/backends/<name>/AGENTS.md      @tobias-nawa
+#   /engine/backends/<name>/CLAUDE.md      @tobias-nawa
+/engine/backends/metal/                    @tobias-nawa
+/engine/backends/metal/AGENTS.md           @tobias-nawa
+/engine/backends/metal/CLAUDE.md           @tobias-nawa

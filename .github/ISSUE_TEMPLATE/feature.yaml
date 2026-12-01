@@ -25,8 +25,8 @@ body:
   - type: textarea
     id: effect
     attributes:
-      label: Effect on speed, quality and the reference platform
-      description: Shared code must not make the reference backend slower or worse. Say how you would show that.
+      label: Effect on speed, quality and the affected profiles
+      description: Shared code must not make a tier-1 backend slower or worse. Say how you would show that.
   - type: checkboxes
     id: ai
     attributes:
