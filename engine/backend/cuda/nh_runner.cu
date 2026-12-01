@@ -154,7 +154,7 @@ void NhRunner::encode_attn(int slot_idx, uint32_t l, uint32_t a_idx, int nb) {
                             hd,
                             nb};
     if (hd == 128 && (nh / nkv) <= 32) {
-        kern::k_gqa_split_128<16><<<dim3(kern::kAttnSplits, nkv, nb), (nh / nkv) * 32, 0, st>>>(da);
+        kern::k_gqa_split_128<16><<<dim3(da.splits, nkv, nb), (nh / nkv) * 32, 0, st>>>(da);
         kern::k_gqa_combine_128<<<dim3(nh, nb), 128, 0, st>>>(da);
     } else {
         kern::k_gqa_plain_gen<<<dim3(nh, nb), 32, 0, st>>>(da);
