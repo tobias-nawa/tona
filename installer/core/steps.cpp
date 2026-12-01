@@ -74,7 +74,7 @@ std::vector<Step> plan_steps(const Hardware& h, const Settings& s, const Target&
                       model_present(cat, id),
                       {}});
     }
-    // Only the reference backend's models have an expert profile (Metal keeps every expert in the mapping)
+    // Only the HIP backend's models have an expert profile (Metal keeps every expert in the mapping)
     for (const std::string& id : models_of(s)) {
         const std::string prof = "work/profile/" + id + ".bin";
         if (fs::exists(fs::path(repo) / "toolchain/profiles" / (id + ".bin")))

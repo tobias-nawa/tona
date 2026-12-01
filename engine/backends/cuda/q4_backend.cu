@@ -1,0 +1,202 @@
+// CUDA Backend implementation of tona::backend::Backend for qwen4exp (Coder IQ1_M + external mtp-q8_0).
+#include <algorithm>
+#include <stdexcept>
+#include <string>
+
+#include "backends/cuda/cuda.h"
+#include "backends/cuda/device.h"
+#include "backends/cuda/q4_plan.h"
+#include "backends/cuda/q4_prefill.h"
+#include "backends/cuda/q4_runner.h"
+#include "backends/cuda/q4_weights.h"
+#include "base/env.h"
+#include "core/host_logits.h"
+#include "core/memory/budget.h"
+
+namespace tona::cuda {
+
+namespace {
+
+[[noreturn]] void q4_unsupported(const char* what) {
+    throw std::runtime_error(std::string("CUDA qwen4exp: ") + what + " is not supported yet");
+}
+
+int q4_seqs_from_env() { return static_cast<int>(std::clamp<int64_t>(env::integer("TONA_SEQS", 1), 1, backend::SMAX)); }
+
+OffloadLimits q4_read_limits(const DeviceInfo& dev, int64_t max_ctx, int seqs) {
+    OffloadLimits lim;
+    lim.max_ctx = max_ctx;
+    lim.seqs = seqs;
+    lim.free_ram_bytes = static_cast<size_t>(std::max(0.0, backend::free_ram_bytes()));
+    lim.free_vram = effective_free_vram(dev.free_vram, dev.total_vram, lim.free_ram_bytes, dev.integrated);
+    const int64_t res_mb = env::integer("TONA_VRAM_RESERVE_MB", cuda_default_reserve_mb(dev.has_watchdog));
+    lim.reserve_vram = static_cast<size_t>(std::max<int64_t>(128, res_mb)) * 1024ull * 1024ull;
+    const double vram_gb = backend::vram_limit_gb();
+    if (vram_gb > 0.0) lim.vram_cap_bytes = static_cast<size_t>(vram_gb * 1e9);
+    const double ram_gb = backend::ram_limit_gb();
+    if (ram_gb > 0.0) lim.ram_cap_bytes = static_cast<size_t>(ram_gb * 1e9);
+    lim.forced_slots = static_cast<int>(env::integer("TONA_EXPERT_SLOTS", -1));
+    lim.enable_mtp = (env::integer("TONA_CUDA_MTP", 1) != 0);
+    lim.requested_prefill_chunk = static_cast<int>(env::integer("TONA_CUDA_PREFILL_CHUNK", 0));
+    lim.can_map_host = dev.can_map_host && (env::integer("TONA_CUDA_HOST_EMBD", 1) != 0);
+    return lim;
+}
+
+class Q4CudaBackend final : public backend::Backend {
+public:
+    Q4CudaBackend(const Qwen4ExpModel& m, const backend::CreateOptions& o)
+        : dev_(init_device()), max_ctx_(o.max_ctx), vocab_(m.hp().vocab) {
+        if (o.drafter || !o.feat_layers.empty()) q4_unsupported("the DFlash drafter");
+        const int seqs = q4_seqs_from_env();
+        const Q4SeqLayout sl = compute_q4_seq_layout(m.hp());
+        const OffloadLimits lim = q4_read_limits(dev_, max_ctx_, seqs);
+        const size_t mtp_wb = q4_mtp_weight_bytes(o.mtp);
+        const OffloadPlan op = plan_q4_offload_vram(m.plan(), m.hp(), sl, lim, mtp_wb);
+        if (!op.dense_fits) {
+            throw std::runtime_error("CUDA qwen4exp: dense weights + KV require " +
+                                     std::to_string(op.fixed_vram_bytes / (1024 * 1024)) + " MiB VRAM, only " +
+                                     std::to_string(op.usable_vram_bytes / (1024 * 1024)) + " MiB usable");
+        }
+        w_ = std::make_unique<Q4Weights>(m, o.mtp, op);
+        run_ = std::make_unique<Q4Runner>(dev_, *w_, m, max_ctx_, seqs, op.mtp_enabled && o.mtp != nullptr);
+        if (op.prefill_chunk > 0) {
+            pf_ = std::make_unique<Q4PrefillEngine>(m, *w_, op.prefill_chunk, max_ctx_, run_->stream());
+        }
+        pass_costs_ = cuda_pass_costs_qwen4exp();
+        info_.name = dev_.arch_name;
+        info_.vram_bytes = w_->total_bytes() + run_->allocated_bytes() + (pf_ ? pf_->allocated_bytes() : 0);
+        info_.pinned_bytes = w_->pinned_bytes();
+        info_.kv_bytes = static_cast<size_t>(seqs) * (3 * sl.recurrent + static_cast<size_t>(max_ctx_) * sl.kv_row() +
+                                                      sl.idx_pool_bytes(max_ctx_, m.hp().idx_block, m.hp().idx_dim));
+        info_.expert_slots = w_->slots_per_layer();
+    }
+
+    backend::Info info() const override { return info_; }
+    const backend::Stats& stats() const override { return stats_; }
+
+    const float* forward(const int32_t* tokens, int nb) override {
+        const int s = run_->slot();
+        return forward_multi(&s, &nb, 1, tokens);
+    }
+
+    const float* forward_multi(const int* slots, const int* n, int k, const int32_t* tok) override {
+        const float* lg = run_->forward(slots, n, k, tok, true);
+        stats_.launches += k;
+        if (k > 1) stats_.multi_passes += 1;
+        sync_stats();
+        return lg;
+    }
+
+    void commit(int m) override { run_->commit(m); }
+
+    void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
+        if (n <= 0) return;
+        const int s = run_->slot();
+        const int min_pf = static_cast<int>(env::integer("TONA_CUDA_PREFILL_MIN", 64));
+        if (pf_ && pf_->available() && n >= min_pf) {
+            if (run_->cur_mut().pos + n > max_ctx_) throw std::runtime_error("CUDA qwen4exp: context length exceeded");
+            run_->invalidate_pass_window(s);
+            pf_->run({s, &run_->cur_mut(), tokens, n, nll, run_->offload_engine(), run_->mtp_engine()}, run_->stream());
+            sync_stats();
+            return;
+        }
+        if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
+        for (int i = 0; i < n; i += backend::BMAX) {
+            const int nb = std::min(backend::BMAX, n - i);
+            const float* lg = run_->forward(&s, &nb, 1, tokens + i, false);
+            for (int t = 0; nll && t < nb && i + t + 1 < n; ++t) {
+                (*nll)[i + t] = static_cast<float>(
+                    backend::neg_log_p(lg + static_cast<size_t>(t) * vocab_, vocab_, tokens[i + t + 1]));
+            }
+            run_->commit(nb);
+            if (run_->has_mtp()) run_->mtp_fill(-1);
+        }
+        sync_stats();
+    }
+
+    int prefill_chunk() const override { return (pf_ && pf_->available()) ? pf_->chunk_size() : 0; }
+    void reset() override { run_->reset(); }
+    void recover() override { run_->recover(); }
+    int64_t pos() const override { return run_->cur().pos; }
+    int64_t max_ctx() const override { return max_ctx_; }
+    const std::vector<int32_t>& tokens() const override { return run_->cur().tokens; }
+
+    void save_state() override { run_->save_state(); }
+    void load_state() override { run_->load_state(); }
+    bool has_state() const override { return run_->cur().has_saved; }
+    const std::vector<int32_t>& snap_tokens() const override { return run_->cur().snap_tokens; }
+    const std::vector<int32_t>& snap_tokens_of(int s) const override { return run_->at(s).snap_tokens; }
+    void stash(backend::HostSnap& s) const override { run_->stash(s); }
+    size_t stash_bytes() const override { return run_->stash_bytes(); }
+    void unstash(const backend::HostSnap& s) override { run_->unstash(s); }
+    bool snap_fits(const backend::HostSnap& s) const override { return run_->snap_fits(s); }
+    size_t state_bytes() const override { return run_->layout().recurrent; }
+    size_t dring_bytes() const override { return 0; }
+    size_t kv_row_bytes() const override { return run_->layout().kv_row(); }
+
+    int seqs() const override { return run_->seqs(); }
+    int slot() const override { return run_->slot(); }
+    void use_slot(int s) override { run_->use_slot(s); }
+
+    void draft(int, const float*, int) override { q4_unsupported("the DFlash drafter"); }
+    const float* draft_logits() const override { return nullptr; }
+    const float* draft_gate() const override { return nullptr; }
+    bool has_mtp() const override { return run_->has_mtp(); }
+    const backend::PassCosts* pass_costs() const override { return &pass_costs_; }
+    backend::MtpPick mtp_fill(int32_t next) override {
+        const backend::MtpPick pk = run_->mtp_fill(next);
+        sync_stats();
+        return pk;
+    }
+    backend::MtpPick mtp_step(int32_t tok) override {
+        const backend::MtpPick pk = run_->mtp_step(tok);
+        sync_stats();
+        return pk;
+    }
+    void mtp_step_multi(const int* slots, const int32_t* toks, int k, backend::MtpPick* out) override {
+        run_->mtp_step_multi(slots, toks, k, out);
+        stats_.mtp_multi += 1;
+        sync_stats();
+    }
+    void mtp_keep_logits(bool on) override { run_->mtp_keep_logits(on); }
+    const float* mtp_logits() const override { return run_->mtp_logits(); }
+    size_t mtp_rows() const override { return run_->mtp_rows(); }
+    int32_t mtp_token(size_t r) const override { return run_->mtp_token(r); }
+
+private:
+    void sync_stats() {
+        stats_.nan_rows = run_->router_nans();
+        stats_.nan_reported = run_->nan_reported();
+        if (const OffloadStats* os = run_->offload_stats()) {
+            stats_.expert_hits = os->hits;
+            stats_.expert_misses = os->misses;
+            stats_.cpu_experts = os->cpu_experts;
+            stats_.fills = os->fills;
+            stats_.upload_bytes = os->upload_bytes;
+            stats_.cpu_s = os->cpu_s;
+        }
+        if (const MtpStats* ms = run_->mtp_stats()) {
+            stats_.mtp_passes = ms->passes;
+            stats_.mtp_stale = ms->stale;
+            stats_.mtp_dyn = ms->dyn_rows;
+        }
+    }
+
+    DeviceInfo dev_;
+    int64_t max_ctx_ = 0;
+    uint32_t vocab_ = 0;
+    std::unique_ptr<Q4Weights> w_;
+    std::unique_ptr<Q4Runner> run_;
+    std::unique_ptr<Q4PrefillEngine> pf_;
+    backend::PassCosts pass_costs_{};
+    backend::Info info_;
+    backend::Stats stats_;
+};
+
+}  // namespace
+
+std::unique_ptr<backend::Backend> create(const Qwen4ExpModel& m, const backend::CreateOptions& o) {
+    return std::make_unique<Q4CudaBackend>(m, o);
+}
+
+}  // namespace tona::cuda

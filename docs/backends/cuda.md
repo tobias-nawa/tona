@@ -21,13 +21,13 @@ Classes: [pc-12gb-vram.md](../hardware/pc-12gb-vram.md), [pc-16gb-vram.md](../ha
 | Numbers on the 3060 | 22.9 tok/s (`-ncmoe 25`), 35B-A3B IQ3_XXS; see [pc-12gb-vram.md](../hardware/pc-12gb-vram.md) | [V] |
 | llama.cpp CUDA backend | the yardstick: CUDA graphs for decode, `mmq` integer kernels, flash attention, tensor-core paths. MIT: kernels may be adapted with an origin note | [K] |
 
-## What transfers from the reference
+## What transfers from the HIP backend
 
 | Reference technique | On CUDA | Notes |
 |---|---|---|
 | Megakernel, one launch per pass | yes, with cooperative launch | `cudaLaunchCooperativeKernel` guarantees residency (`cudaDevAttrCooperativeLaunch = 1` [M], max `6 blks/SM = 216 blks` on 36 SMs); `grid.sync()` measured **0.534-0.780 us/barrier** [M] (reference: 0.75 us on 32 CUs) |
 | CPU to GPU flag in host memory | yes (pinned mapped memory, `volatile` + `__threadfence_system()`) | measured **0.802 us** half-RTT / 1.604 us RTT [M]; forbids any blocking runtime call meanwhile; enforce `TONA_CUDA_WAIT_MS=100` ms `globaltimer` cap |
-| Expert pinning, slots in VRAM, AVX-512/AVX2 CPU path | yes, shared logic in `engine/backend/budget.h` | PCIe 4.0 x8 measured **14.27 GB/s** pinned H2D, 14.14 D2H, 20.82 bidir [M] (pageable D2H drops 25 % to 10.57 GB/s); CPU computes decode misses, pinned double-buffered async H2D streams prefill |
+| Expert pinning, slots in VRAM, AVX-512/AVX2 CPU path | yes, shared logic in `engine/core/memory/budget.h` | PCIe 4.0 x8 measured **14.27 GB/s** pinned H2D, 14.14 D2H, 20.82 bidir [M] (pageable D2H drops 25 % to 10.57 GB/s); CPU computes decode misses, pinned double-buffered async H2D streams prefill |
 | WMMA f16 / bf16 | `nvcuda::wmma` or `mma.sync` (PTX), Ampere and later | GeForce `sm_120` measured **53.9 TFLOPS** `f16/bf16 -> f32` (1/2-rate FP32 accum) vs **107.7 TFLOPS** `f16 -> f16` (`cuBLASLt` 97.5) [M] |
 | int8 matrix units | `mma.sync` s8 (`m16n8k32`), Ampere and later | measured **215.5 TOPS** (4.0x `f16 -> f32`) via PTX [M]; col-major `cuBLASLt` INT8 returned `NOT_SUPPORTED` on `sm_120` |
 | FP8 | Ada and later (`e4m3`, `e5m2` `mma`), Hopper wgmma | measured **191.9 TFLOPS** (`cuBLASLt` `e4m3`) and **215.5 TFLOPS** PTX `fp8 -> f16` (107.8 `fp8 -> f32`) [M] |
@@ -35,7 +35,7 @@ Classes: [pc-12gb-vram.md](../hardware/pc-12gb-vram.md), [pc-16gb-vram.md](../ha
 | Int4 matrix path (reference: 341 TOPS on gfx1200) | slow / emulated on Blackwell `sm_120` | `m16n8k64.s4` compiles on `sm_120` but measures only **40.6 TOPS** (0.19x INT8) [M]; do not use |
 | Launch cost 2.1 us per kernel | CUDA graphs cut it to **0.603 us/node** dependent [M] | 0.381 us/node empty (1,000 nodes), `launch+sync` 6.58 us, back-to-back 2.89 us [M]; ties `grid.sync()` without TDR risk |
 
-The reference's int8/fp8 choices (`k_wide`, int8 dense path) follow RDNA4 throughput ratios; derive yours from the phase 0
+The HIP backend's int8/fp8 choices (`k_wide`, int8 dense path) follow RDNA4 throughput ratios; derive yours from the phase 0
 compute peaks.
 
 ## Watchdog and timeouts
@@ -47,7 +47,7 @@ compute peaks.
   with a display and none without [S]. Whether Wayland triggers it with current drivers is **unchecked**; phase 0 queries
   the attribute and runs a throwaway long kernel only after warning the user.
 - **Linux, headless or compute-only GPU:** no limit reported [S]; the engine's wait cap still applies.
-- Design: a wait cap and pause like the reference (kernel ends voluntarily, host restarts from the step), or short launches
+- Design: a wait cap and pause like the HIP backend (kernel ends voluntarily, host restarts from the step), or short launches
   in a CUDA graph; decide from the measured limit.
 
 ## Open questions

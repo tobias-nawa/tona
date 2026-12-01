@@ -18,14 +18,14 @@
 #include "core/describe.h"
 #include "core/flow.h"
 #include "core/hw.h"
-#include "core/hw_nvidia.h"
+#include "core/hw/hw_nvidia.h"
 #include "core/module.h"
 #include "core/parse.h"
 #include "core/pkgs.h"
 #include "core/report.h"
 #include "core/sys.h"
 #include "offer/offer.h"
-#include "tests/test_support.h"
+#include "testing/test_support.h"
 
 namespace fs = std::filesystem;
 namespace in = tona::install;
