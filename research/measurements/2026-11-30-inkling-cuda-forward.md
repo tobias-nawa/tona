@@ -689,3 +689,35 @@ Within the tolerance. Kept. Two earlier attempts at this check measured the old 
 modification time is older than its binary, and a copy that keeps the times (rsync -a) of a file edited seconds before the last build
 does not trigger a rebuild; a partial rebuild after the struct change of `IkCtlArgs` also gave an illegal memory access from stale
 object files. Both were solved by touching the sources before the build (a full rebuild); the numbers above are from the full rebuild.
+
+## Expert tile by pass width (the 768-token rule)
+
+Plan (written before the run). Question: is 768 tokens per pass the right switch from the 32-row split-K expert tile to the 64-row tile
+(BN 128), and is the choice per width better than a fixed one? Scope: `TONA_IK_BM=32` against `TONA_IK_BM=64` (forced for every width)
+on a 4,096-token prompt at pass widths 256, 512, 768, 1,024, 1,536 and 2,048 (`--prefill W`, `TONA_IK_MAX_PASS` 2,048, 3 rounds
+each), BM 32 on one GPU and BM 64 on the other, then swapped (the GPUs differ by 1 to 2 %); about 10 min. Expectation: the rule came
+from the 512 and 1,024 widths, so BM 64 loses below 768 (by about 3 to 5 % at 512) and wins above (by 3 to 5 % at 1,024 and
+2,048); the crossing between 512 and 1,024 stays within 768 plus or minus 256. A width where the other tile wins by more than 1 %
+moves the rule. Active tooling: `TONA_IK_BM`.
+
+## Tooling: stale binaries on the VM (what was affected)
+
+The build on the VM (`ninja`) decides by modification times. `rsync -a` keeps the time of the source file, so a file edited
+within seconds before the last build on the VM carries a time older than the binary and is not rebuilt; `rsync --checksum` does not
+help when the file was already copied (same content, time unchanged). After a change of a struct in a header (`IkCtlArgs`) a partial
+rebuild left object files with the old layout and the engine failed with an illegal memory access in the first controller launch.
+Fix: touch the changed sources on the VM before the build, and run a full rebuild (touch every source of the CUDA backend) after a
+change of a header struct; the sync script now copies with `-rlpgoDzc` (no times).
+
+Runs that measured an old binary, all of the controller fusion, all discarded: (1) the first controller check (01:35 to 01:40: B was
+the binary of the attention commit, timings identical to A), (2) its repetition (01:42 to 01:47), (3) the controller profile
+(`TONA_IK_PROF=1`, B equal to A to 0.01 ms), (4) a third attempt with only three files touched crashed with the illegal memory access.
+The numbers reported for the controller fusion are from the fifth attempt (01:58 to 02:04) after the full rebuild.
+Other results were checked for this: the logits hash of the controller fusion in that run is equal to A, and its speed differs from A.
+
+Check of the decode-attention result on a fresh binary (all sources of the CUDA backend touched, full rebuild; B = head 91d69103, binary
+built 02:14:37, SHA-256 149148a8...; A = 42fc5070, binary of 23:31, SHA-256 2be51982...; ik_attn.h md5 873ca0cb...; quiet check ok before
+and after): decode 512 depth 73.77 to 74.28 tok/s (+0.7 %), 4,096 70.73 to 71.52 (+1.1 %), 32,768 57.15 to 60.36 (+5.6 %), the same as
+the first run (+0.6, +1.4, +5.7 %). The decode-attention number was therefore not a stale-binary result (its first run also differs from
+A in speed while the logits are byte-identical, which a stale binary cannot do). The 32K logits of this head against 42fc5070 are
+byte-identical (SHA-256 c010c838...), checked on the binary of this full rebuild.
