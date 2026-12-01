@@ -18,7 +18,7 @@ set(TONA_CLIENT_SOURCES ${CMAKE_CURRENT_LIST_DIR}/views/text.cpp ${CMAKE_CURRENT
     ${CMAKE_CURRENT_LIST_DIR}/views/view_settings.cpp ${CMAKE_CURRENT_LIST_DIR}/views/view_modal.cpp
     ${CMAKE_CURRENT_LIST_DIR}/views/screen.cpp
     ${CMAKE_CURRENT_LIST_DIR}/history.cpp ${CMAKE_CURRENT_LIST_DIR}/commands/commands.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/commands/commands_more.cpp ${CMAKE_CURRENT_LIST_DIR}/feed.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/commands/commands_more.cpp ${CMAKE_CURRENT_LIST_DIR}/commands/models_get.cpp ${CMAKE_CURRENT_LIST_DIR}/feed.cpp
     ${CMAKE_CURRENT_LIST_DIR}/app.cpp
     ${CMAKE_CURRENT_LIST_DIR}/app_actions.cpp ${CMAKE_CURRENT_LIST_DIR}/views/term.cpp
     ${CMAKE_CURRENT_LIST_DIR}/poller.cpp ${CMAKE_CURRENT_LIST_DIR}/agents/agent.cpp
