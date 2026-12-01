@@ -135,6 +135,7 @@ int time_run(tona::cuda::IkForward& fw, const std::vector<int32_t>& ids, int n_d
         fw.forward(ids.data() + done, chunk, 0, nullptr);
     for (; done < ids.size(); done++) lg = fw.step(ids[done]);
     const auto t1 = Clock::now();
+    fw.prof_clear();  // the profile (TONA_IK_PROF) covers the decode steps only
     for (int i = 0; i < n_decode; i++) {
         const auto top = std::max_element(lg.begin(), lg.end());
         lg = fw.step((int32_t)(top - lg.begin()));

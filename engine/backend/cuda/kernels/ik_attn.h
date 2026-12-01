@@ -136,12 +136,20 @@ struct IkQuery {
     const float* bias;  // bias of the distances this block needs (shared memory, indexed by distance), or null
 };
 
-__device__ inline void ik_warp_key(const IkAttnArgs& a, const IkQuery& qy, int64_t pos, IkWarpAcc& w) {
+// The K and V row of one key as this lane reads them (4 of the 128 dims)
+struct IkKV {
+    uint2 k, v;
+};
+
+__device__ inline IkKV ik_load_key(const IkAttnArgs& a, const IkQuery& qy, int64_t pos) {
     const int lane = threadIdx.x & 31;
     const int64_t base = ik_slot(a, pos) * a.n_head_kv * a.head_dim + (int64_t)qy.kvh * a.head_dim + lane * 4;
-    const uint2 kr = *reinterpret_cast<const uint2*>(a.kc + base);
-    const float2 k01 = __half22float2(*reinterpret_cast<const __half2*>(&kr.x));
-    const float2 k23 = __half22float2(*reinterpret_cast<const __half2*>(&kr.y));
+    return {*reinterpret_cast<const uint2*>(a.kc + base), *reinterpret_cast<const uint2*>(a.vc + base)};
+}
+
+__device__ inline void ik_warp_key(const IkAttnArgs& a, const IkQuery& qy, int64_t pos, const IkKV& kv, IkWarpAcc& w) {
+    const float2 k01 = __half22float2(*reinterpret_cast<const __half2*>(&kv.k.x));
+    const float2 k23 = __half22float2(*reinterpret_cast<const __half2*>(&kv.k.y));
     float dot = qy.q.x * k01.x + qy.q.y * k01.y + qy.q.z * k23.x + qy.q.w * k23.y;
     for (int o = 16; o > 0; o >>= 1) dot += __shfl_xor_sync(0xffffffffu, dot, o);
     const float lg =
@@ -150,15 +158,30 @@ __device__ inline void ik_warp_key(const IkAttnArgs& a, const IkQuery& qy, int64
          qy.sink);
     const float mn = fmaxf(w.m, lg);
     const float al = expf(w.m - mn), p = expf(lg - mn);
-    const uint2 vr = *reinterpret_cast<const uint2*>(a.vc + base);
-    const float2 v01 = __half22float2(*reinterpret_cast<const __half2*>(&vr.x));
-    const float2 v23 = __half22float2(*reinterpret_cast<const __half2*>(&vr.y));
+    const float2 v01 = __half22float2(*reinterpret_cast<const __half2*>(&kv.v.x));
+    const float2 v23 = __half22float2(*reinterpret_cast<const __half2*>(&kv.v.y));
     w.s = w.s * al + p;
     w.o[0] = w.o[0] * al + p * v01.x;
     w.o[1] = w.o[1] * al + p * v01.y;
     w.o[2] = w.o[2] * al + p * v23.x;
     w.o[3] = w.o[3] * al + p * v23.y;
     w.m = mn;
+}
+
+// The keys pos, pos + 4, ... below hi of one warp, kIkAhead rows loaded before the first is used (the softmax of a key
+// waits for its own K, the loads of the next ones are already on their way); the keys are processed in the same order
+constexpr int kIkAhead = 4;
+
+__device__ inline void ik_warp_keys(const IkAttnArgs& a, const IkQuery& qy, int64_t first, int64_t hi, IkWarpAcc& w) {
+    for (int64_t pos = first; pos < hi; pos += 4 * kIkAhead) {
+        IkKV kv[kIkAhead];
+#pragma unroll
+        for (int i = 0; i < kIkAhead; ++i)
+            if (pos + 4 * i < hi) kv[i] = ik_load_key(a, qy, pos + 4 * i);
+#pragma unroll
+        for (int i = 0; i < kIkAhead; ++i)
+            if (pos + 4 * i < hi) ik_warp_key(a, qy, pos + 4 * i, kv[i], w);
+    }
 }
 
 // The bias of the distances of the keys [lo, hi) of the query at position last, once per block instead of once per key
@@ -204,7 +227,7 @@ static __global__ void k_ik_attn_part(IkAttnArgs a) {
                      h / (a.n_head / a.n_head_kv),
                      tabled ? bsm : nullptr};
     IkWarpAcc w;
-    for (int64_t pos = lo + warp; pos < hi; pos += 4) ik_warp_key(a, qy, pos, w);
+    ik_warp_keys(a, qy, lo + warp, hi, w);
     if (lane == 0) sm[warp] = w.m, ss[warp] = w.s;
     for (int j = 0; j < 4; ++j) so[warp][lane * 4 + j] = w.o[j];
     __syncthreads();

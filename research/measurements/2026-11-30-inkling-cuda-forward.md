@@ -628,3 +628,32 @@ price of lossy activations. Measured candidates in this file that were tried aga
 grid (slower), 128-row tiles (slower). Untried and cheaper: an expert-tile choice by measured tokens per expert instead of
 the 768-token rule; the controller fusion of vLLM #70466 (about 2 %); the MMQ-style plain tiling is what our grid order
 already is (no Stream-K).
+
+## Decode attention at depth: where the time goes, and a lossless fix
+
+Profile of one decode step (eager, `TONA_IK_PROF=1`, `tona-ik-dump --time 16 --prefill 2048`, prof cleared before the decode steps),
+512 against 32,768 tokens of depth: attention 1.37 to 5.27 ms (+3.9 ms), every other part unchanged (matvec 10.27 and 10.29 ms,
+controllers 1.9, experts 3.97 in both). Global layers 5, 11, 17 and 23 give 8 visits (1 + 3 + 3 + 1); K and V of 32K keys,
+8 KV heads, F16: 134 MB per visit, 1.07 GB in all, 2.4 ms at 448 GB/s: the kernel reaches about 61 % of the DRAM bandwidth.
+
+Plan (written before the run). Change: in `k_ik_attn_part` a warp loads the K and V rows of 4 keys before it computes the first (the
+loads of the later keys overlap the shuffles and exponentials of the first); the arithmetic per key and the order of the keys are
+unchanged. Check 1: logits file of `tona-ik-dump --last 8` at 4,096 tokens with `TONA_DETERMINISTIC=1` byte-identical to
+42fc5070 (if not, the cause is the other fusion of multiply-adds and the change goes through rule 3). Check 2: decode AB/BA,
+4 rounds, one arm per GPU, depths 512, 4,096, 32,768, A = 42fc5070. Expectation: the attention time at 32K falls from 5.27
+to 4.2 ms (loads in flight 4 times higher; about 75 % of the bandwidth), the step from 22.4 to 21.3 ms: decode +5 % at 32K
+(56.8 to 59.7 tok/s), +1 % at 4K, 0 at 512 (tolerance 3 points). Active tooling: none.
+
+Result. Check 1: the logits file at 4,096 tokens (`--last 8`, `TONA_DETERMINISTIC=1`) is byte-identical to the one of 42fc5070, so
+the change is bit-exact (checked at 4K; the 32K logits were not compared). `test_cuda_ik_attn` ok. Check 2: quiet check ok before
+(01:09) and after (01:17); one arm per GPU, swapped every round. Decode rate in tok/s (mean of 4 rounds):
+
+| Depth | A (42fc5070) | B | Gain | Expectation |
+|---|---|---|---|---|
+| 512 | 73.76 | 74.18 | +0.6 % | 0 |
+| 4,096 | 70.48 | 71.48 | +1.4 % | +1 % |
+| 32,768 | 57.13 | 60.36 | +5.7 % | +5 % |
+
+Inside the tolerance. Against llama.cpp (61.9 at 32K): 0.92 to 0.98; at 512 and 4K 1.0 and 0.99 of its rate. Kept.
+(A first run of this check overlapped with an older job on the GPUs and ran out of memory in half of its arms; it was discarded and
+repeated alone.)

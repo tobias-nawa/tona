@@ -31,6 +31,7 @@ public:
     int64_t max_ctx() const;
     int max_pass() const;  // the widest pass: the prefill chunk
     void reset();
+    void prof_clear();        // forgets the timings so far (TONA_IK_PROF): a profile of the steps that follow
     void set_pos(int64_t p);  // back to an earlier position (the caches of later positions are stale)
     // Uploads every weight and runs one token (then reset), so a lack of memory shows at the start
     void warm();

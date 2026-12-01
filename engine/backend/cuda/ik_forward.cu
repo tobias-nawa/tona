@@ -372,4 +372,6 @@ void IkForward::forward(const int32_t* tokens, int n, int n_log, float* out) {
 int64_t IkForward::pos() const { return p_->pos; }
 void IkForward::reset() { p_->reset(); }
 
+void IkForward::prof_clear() { p_->prof.clear(); }
+
 }  // namespace tona::cuda
