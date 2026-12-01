@@ -300,3 +300,25 @@ cache is read at 60 to 90 % of the measured bandwidth), `a` 0.34 to 0.40, `beta`
 and scan terms). The free coefficients of the earlier derivation (spread 20 to 100 %) are replaced by this structure.
 
 Not done: fit on Ornith and prediction of Bolt (point (c) of the plan, needs the Bolt bytes and a Bolt sweep).
+
+### Cross-check on another architecture: Bolt (plan, written before the run)
+
+Request: fit on Ornith, transfer the hardware terms, take Bolt's sizes from its model data, predict Bolt's passes, then fit
+Bolt itself and compare the coefficients. Bolt (`nemotron_h_moe`: Mamba-2 layers, few attention layers, 512 experts with 9
+active, 88 layers, 74 B parameters, NVFP4) is a different layer mix than Ornith (DeltaNet and gated attention, 256 experts,
+8 active, 40 layers, 36 B parameters, Q4_K_M).
+
+- **Scope**: `tona-bench --slots K --sweep` on Bolt, the same points as the Ornith sweep (K = 1 at 512, 4,096, 8,192, 16,384,
+  24,576, 32,000; K = 2 at 512, 4,096, 8,192, 16,384; K = 4 at 512, 4,096, 8,192), 13 starts, about 30 min (prefill at 156
+  tok/s: 85 K tokens for K = 1, 57 K for K = 2, 50 K for K = 4).
+- **Transfer without Bolt data** (the prediction): `L_B = L_O * layers_B / layers_O` (the launch latency of the layers in
+  sequence: 22 ms * 88 / 40 = 48 ms; the measured Bolt width-1 pass at 3.5K is 48.3 ms); `gamma_B = gamma_O * (params_B /
+  experts_B) / (params_O / experts_O) * (4.25 / 4.5)` (expert bytes read per distinct expert over the layers, from the total
+  parameters per expert and the bits per weight; ratio 1.03 * 0.94); `c_B = c_O * kv_B / kv_O` with the 60 KB per position
+  of the installer's Bolt model against 45 KB of Ornith (the cache scan at the same fraction of the bandwidth);
+  `a_B = a_O * kv_B / kv_O`; `s` and `w1` from Ornith; `E_act(N)` from 512 and 9.
+- **Expectation** (hypothesis): the prediction is within 15 % of the measured passes (the structure carries over, the
+  per-layer latency and the byte ratios are rough); after fitting Bolt itself, `L`/layers within 25 % of Ornith's, `c`
+  within a factor 2 of its bandwidth value (0.18 ms per 1000 positions for 60 KB), and the held-out predictions within 8 %
+  as for Ornith. A prediction above 30 % off means the byte terms do not transfer between architectures.
+- **Active tooling**: `TONA_SEQS`, `TONA_METAL_BATCH_MULTI=1`, production numerics; no build or other GPU job during the run.
