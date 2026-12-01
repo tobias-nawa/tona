@@ -7,17 +7,17 @@
 #include <string>
 #include <vector>
 
-#include "cpu/dflash.h"
-#include "model/model_base.h"
-#include "model/qwen4exp.h"
-#include "model/tokenizer.h"
+#include "base/io/httplib_include.h"
+#include "gguf/tokenizer.h"
+#include "media/image/mmproj.h"
+#include "models/chat/chat_format.h"
+#include "models/model_base.h"
+#include "models/nemotron_h/dflash.h"
+#include "models/qwen4exp/qwen4exp.h"
 #include "server/api.h"
-#include "server/chat_format.h"
 #include "server/engine.h"
 #include "server/generator.h"
 #include "server/prompt_images.h"
-#include "third_party/httplib.h"
-#include "vision/mmproj.h"
 
 namespace tona::server {
 
@@ -49,7 +49,7 @@ struct ServerContext {
     std::unique_ptr<tona::Gguf> dg;
     std::unique_ptr<tona::ref::DFlash> dfl;
     std::unique_ptr<tona::MtpHead> mtp;
-    std::unique_ptr<tona::backend::Backend> mg;  // reference backend gpu::Mega
+    std::unique_ptr<tona::backend::Backend> backend;  // the backend the registry picked
     std::unique_ptr<Generator> gen;
     std::unique_ptr<Engine> engine;
 };

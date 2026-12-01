@@ -1,5 +1,5 @@
 // The llama.cpp counterpart of tona-logits-dump: the logits of a fixed token sequence from the pinned llama.cpp,
-// same output format (engine/tools/tona_logits_dump.cpp), so tools/logits_compare.py can set the two engines side
+// same output format (engine/apps/tona_logits_dump.cpp), so tools/logits_compare.py can set the two engines side
 // by side. A separate program against libllama, outside engine/ because it is not part of the engine build
 // (scripts/build-llama-logits-dump.sh).
 // Usage: llama-logits-dump MODEL.gguf IDS.txt OUT.bin [--last K] [--mode hip-cpu-experts|cpu|hip] [--threads N]

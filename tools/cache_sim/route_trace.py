@@ -1,4 +1,4 @@
-"""Reader for TONA_ROUTE_TRACE_P files (engine/gpu/mega_select.cpp).
+"""Reader for TONA_ROUTE_TRACE_P files (engine/backends/hip/runtime/mega_select.cpp).
 
 A record is one layer of one pass: layer (u8), nb (u8, tokens), then per token the router logits of this layer and the
 logits of the prediction for the next layer (float32 each): 256 of each for the Coder, 512 for the 512-expert model
