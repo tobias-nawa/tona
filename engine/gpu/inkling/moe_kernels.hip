@@ -123,7 +123,10 @@ __global__ void __launch_bounds__(256) k_small_gemm_tiled(SmallGemm a) {
     const int tx = threadIdx.x % 16, ty = threadIdx.x / 16;
     const int row0 = blockIdx.x * kTile, tok0 = blockIdx.y * kTile;
     float acc[4] = {};  // [token 0, 1][row 0, 1]
-    for (int k0 = 0; k0 < a.in; k0 += kTile) {
+    // blockIdx.z of a split product: the slice [z * per, (z + 1) * per) of the inputs, in tiles of 32
+    const int splits = gridDim.z, per = ((a.in + kTile - 1) / kTile + splits - 1) / splits * kTile;
+    const int k_begin = blockIdx.z * per, k_end = min(a.in, k_begin + per);
+    for (int k0 = k_begin; k0 < k_end; k0 += kTile) {
         load_gemm_tile(a, xs, ws, row0, tok0, k0);
         __syncthreads();
 #pragma unroll 8
@@ -135,8 +138,21 @@ __global__ void __launch_bounds__(256) k_small_gemm_tiled(SmallGemm a) {
     }
     for (int i = 0; i < 4; i++) {
         const int t = tok0 + ty + 16 * (i / 2), r = row0 + tx + 16 * (i % 2);
-        if (t < a.tokens && r < a.rows) a.y[(int64_t)t * a.ldy + r] = acc[i];
+        if (t >= a.tokens || r >= a.rows) continue;
+        if (splits == 1)
+            a.y[(int64_t)t * a.ldy + r] = acc[i];
+        else
+            a.scratch[((int64_t)blockIdx.z * a.tokens + t) * a.rows + r] = acc[i];
     }
+}
+
+// y[t][r] = sum over the splits of the partial products, in the order of the splits
+__global__ void k_split_sum(SmallGemm a, int splits) {
+    const int64_t i = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= (int64_t)a.tokens * a.rows) return;
+    float sum = 0;
+    for (int z = 0; z < splits; z++) sum += a.scratch[(int64_t)z * a.tokens * a.rows + i];
+    a.y[(i / a.rows) * a.ldy + i % a.rows] = sum;
 }
 
 int blocks(int64_t n) { return (int)((n + kThreads - 1) / kThreads); }
@@ -160,8 +176,13 @@ void combine_rows(const CombineRows& a, hipStream_t s) {
 }
 void small_gemm(const SmallGemm& a, hipStream_t s) {
     if (a.tokens > 8) {
-        hipLaunchKernelGGL(k_small_gemm_tiled, dim3((a.rows + kTile - 1) / kTile, (a.tokens + kTile - 1) / kTile),
-                           dim3(256), 0, s, a);
+        // Few rows over a long input (the controllers' down matrix: 64 rows of 4608): 8 blocks would walk 144 tiles
+        // each
+        const int row_tiles = (a.rows + kTile - 1) / kTile, tok_tiles = (a.tokens + kTile - 1) / kTile;
+        const int splits = a.scratch && row_tiles * tok_tiles < 32 && a.in >= 1024 ? kSplitK : 1;
+        hipLaunchKernelGGL(k_small_gemm_tiled, dim3(row_tiles, tok_tiles, splits), dim3(256), 0, s, a);
+        if (splits > 1)
+            hipLaunchKernelGGL(k_split_sum, dim3(blocks((int64_t)a.tokens * a.rows)), dim3(kThreads), 0, s, a, splits);
         return;
     }
     hipLaunchKernelGGL(k_small_gemm, dim3(a.rows, (a.tokens + kThreads / kWave - 1) / (kThreads / kWave)),

@@ -199,7 +199,7 @@ void test_situ_route_cap() {
 }
 
 // small_gemm with F32 and BF16 weights, the concat of the controller input and the controller mix
-void test_small_gemm(int in, int rows, int tokens) {
+void test_small_gemm(int in, int rows, int tokens, bool split) {
     const Vec w = random_vec((size_t)in * rows, 0.05f), x = random_vec((size_t)in * tokens);
     std::vector<uint16_t> bf(w.size());
     Vec w_bf(w.size());
@@ -210,8 +210,10 @@ void test_small_gemm(int in, int rows, int tokens) {
     Dev dw(w), dx(x), y32(tokens * rows), y16(tokens * rows);
     DeviceBuffer dbf(bf.size() * 2);
     CHECK(hipMemcpy(dbf.get(), bf.data(), bf.size() * 2, hipMemcpyHostToDevice));
-    gi::small_gemm({dw.f(), 0, dx.f(), y32.f(), in, rows, tokens, in, rows}, nullptr);
-    gi::small_gemm({dbf.get(), 30, dx.f(), y16.f(), in, rows, tokens, in, rows}, nullptr);
+    Dev scratch((size_t)gi::kSplitK * tokens * rows);
+    float* sc = split ? scratch.f() : nullptr;
+    gi::small_gemm({dw.f(), 0, dx.f(), y32.f(), in, rows, tokens, in, rows, sc}, nullptr);
+    gi::small_gemm({dbf.get(), 30, dx.f(), y16.f(), in, rows, tokens, in, rows, sc}, nullptr);
     Vec want32(tokens * rows), want16(tokens * rows);
     for (int t = 0; t < tokens; t++)
         for (int r = 0; r < rows; r++) {
@@ -222,16 +224,18 @@ void test_small_gemm(int in, int rows, int tokens) {
             want32[t * rows + r] = (float)a, want16[t * rows + r] = (float)b;
         }
     char n32[64], n16[64];
-    std::snprintf(n32, sizeof n32, "small_gemm F32 (%d x %d, %d tokens)", in, rows, tokens);
-    std::snprintf(n16, sizeof n16, "small_gemm BF16 (%d x %d, %d tokens)", in, rows, tokens);
+    std::snprintf(n32, sizeof n32, "small_gemm F32 (%d x %d, %d tokens%s)", in, rows, tokens, split ? ", split" : "");
+    std::snprintf(n16, sizeof n16, "small_gemm BF16 (%d x %d, %d tokens%s)", in, rows, tokens, split ? ", split" : "");
     compare(n32, y32.read(), want32);
     compare(n16, y16.read(), want16);
 }
 
 void test_small_ops() {
-    test_small_gemm(4608, 64, 11);
-    test_small_gemm(64, 2304, 100);
-    test_small_gemm(2304, 24, 128);
+    test_small_gemm(4608, 64, 11, false);
+    test_small_gemm(4608, 64, 128, true);
+    test_small_gemm(4608, 64, 100, true);
+    test_small_gemm(64, 2304, 100, false);
+    test_small_gemm(2304, 24, 128, true);
     const int d = 2304, tk = 3;
     const Vec a = random_vec(tk * d), msgs = random_vec(tk * 4 * d);
     Dev da(a), dm(msgs), cat(tk * 2 * d);

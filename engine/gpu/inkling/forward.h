@@ -142,6 +142,7 @@ private:
     int8_t *xq_ = nullptr, *xq2_ = nullptr;
     // int8 inputs of the attention matvecs (TONA_INKLING_QA): Q, K, V, gate and the output projection take x rounded to
     // int8 like the experts do; slot 0..2 the three inputs of a visit, slot 3 the attention output
+    float* gemm_scratch_ = nullptr;  // partial sums of the split small GEMM
     bool qa_ = false;
     int8_t* qa_q_[4] = {};
     tona::gpu::Q8Meta* qa_m_[4] = {};

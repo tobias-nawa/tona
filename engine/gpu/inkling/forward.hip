@@ -61,6 +61,7 @@ void Forward::alloc_buffers() {
     for (int k = 0; k < 4; k++)
         qa_q_[k] = reinterpret_cast<int8_t*>(alloc(qd / 4)),
         qa_m_[k] = reinterpret_cast<tona::gpu::Q8Meta*>(alloc(qd / 16));
+    gemm_scratch_ = alloc((size_t)kSplitK * kChunk * 128);
     logits_.resize(kVerify * h_.vocab);
     embed_.resize(T * d);
 }
@@ -179,7 +180,9 @@ void Forward::mmq(const DevMat& m, const float* x, float* y, int slot) {
 void Forward::mm(const DevMat& m, const float* x, float* y) {
     if (T_ == 1) return mv(m, x, y);
     if (m.type == 0 || m.type == 30) {
-        small_gemm({m.w, m.type, x, y, (int)m.in, (int)m.rows, T_, (int)m.in, (int)m.rows}, st_);
+        small_gemm({m.w, m.type, x, y, (int)m.in, (int)m.rows, T_, (int)m.in, (int)m.rows,
+                    m.rows <= 128 ? gemm_scratch_ : nullptr},
+                   st_);
         return;
     }
     to_f16(x, xh_, T_ * (int)m.in, st_);

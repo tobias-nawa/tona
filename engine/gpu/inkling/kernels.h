@@ -176,7 +176,10 @@ struct SmallGemm {
     const float* x;
     float* y;
     int in, rows, tokens, ldx, ldy;
+    float* scratch =
+        nullptr;  // optional [kSplitK][tokens][rows] floats: a long input of few rows is split over the k range
 };
+constexpr int kSplitK = 16;
 void small_gemm(const SmallGemm& a, hipStream_t s);
 
 // out[i] = cap tanh(x[i] / cap) for i < n_real, -inf up to n
