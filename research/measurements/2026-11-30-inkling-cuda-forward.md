@@ -851,3 +851,38 @@ compared.
 Decision: build the int8 expert path for the 32-row tiles (pass widths below 768) as its own step, env-switched, with
 the rule-3 check (activations quantised to int8 per 32 values as in MMQ change the numbers), and attack the float row
 GEMMs first because they are the larger part of the gap (43 ms against 53 ms) and need no activation quantisation.
+
+## Lever 1 of the 512-token gap: split-K for the float row GEMMs
+
+Plan (written before the run, 2026-12-01). Source: the nsys table above: float row GEMMs cost 57.1 ms of a 363 ms 512-token pass
+against 14.1 ms in llama.cpp. `k_ik_rowgemm<0,2>` (the controller down projection, 96 calls per pass, 197 us each) runs a
+grid of 1 x 32 blocks on 36 SMs, each walking all 4,608 values of k with 4 warps per SM: latency bound, about 10 times its memory
+bound (9.4 MB of activations). Change: a grid under about two blocks per SM is cut along k (2 to 8 parts of whole 64-value tiles
+that divide k evenly, `blockIdx.z`), the parts go to a static device buffer and `k_ik_rowgemm_sum` adds them in a fixed order
+(deterministic, but another summation order than before: rule 3). Same code for the controller down projection, the router and
+the BF16 projections. Expectation: the controller down projection 197 to about 60 us per call (-13 ms of 19 ms per pass), the
+other row GEMMs 0 to -30 %, together -15 to -25 ms per 512-token pass = +4 to +7 % prefill at 512 tokens, +1 to +3 % at 4K and
+longer (the share of row GEMMs falls). Tolerance: +-50 % of the gain. Size: 4 AB/BA rounds as before (spread of one arm about 1 %,
+gains of 2 % and more seen). Check: rule 3 as for the earlier float GEMM levers (`--nll-ab --width 2048 --nll-tail 512`, code and
+shell at offsets 0 and 1,024 and the 32,768-token prompt, wide arm of the previous head A against wide arm of the new binary B,
+`TONA_NLL_DUMP`, paired differences with the 95 % interval, limit: upper end below 0.01 nats). Active tooling: `TONA_NLL_DUMP`
+for the check only. A = binary of head 8ca3c8c7 (saved on the VM before the change), B = the working tree.
+
+Result (quiet check ok before 03:48 and after 03:55; A = binary of head 8ca3c8c7, B = split-K row GEMMs; AB/BA 4 rounds, one arm
+per GPU swapped every round, median of the 3 timed rounds of one run; chunk 2,048, 512 for the short prompt):
+
+| Prompt | A tok/s (4 runs) | B tok/s (4 runs) | Change |
+|---|---|---|---|
+| 512 tokens | 1,417 to 1,449, mean 1,431.5 | 1,480 to 1,503, mean 1,493.2 | +4.3 % |
+| 4,096 | 1,876 to 1,915, mean 1,894.0 | 1,879 to 1,906, mean 1,893.8 | 0.0 % |
+| 16,384 | 1,800 to 1,834, mean 1,816.7 | 1,802 to 1,829, mean 1,816.4 | 0.0 % |
+| 32,768 | 1,716 to 1,746, mean 1,731.2 | 1,716 to 1,744, mean 1,729.5 | -0.1 % |
+
+Rule 3 (wide arm of A against wide arm of B, `--nll-ab --width 2048 --nll-tail 512`, offsets 0 and 1,024, 5,118 tokens each): code
+mean d -0.00034, 95 % [-0.00094, +0.00027]; shell mean d +0.00040, 95 % [-0.00041, +0.00121]; mean |d| 0.0022 and 0.0029. Limit 0.01:
+pass. `test_cuda_ik_moe` ok.
+
+Reading against the plan: the gain at 512 tokens (+4.3 %) is inside the expectation (+4 to +7 %); at 4K and longer the plan said +1 to
++3 % and the measurement is 0 (outside): with 2,048-token chunks the row GEMM grids already hold 128 or more blocks, so the split
+does not trigger. The 512 pass is the only width below that. Kept: it costs nothing at the long widths and closes about 40 % of the 512
+gap to the row GEMM share. The remaining row GEMM time (the BF16 projections of 362 us per call) is next in the nsys table.
