@@ -1,10 +1,18 @@
 // The Windows user path in the installer: the CUDA module on an invented RTX PRO 6000 machine (the one of
 // research/measurements/2026-11-30-cuda-windows-rtxpro6000.md), the class of a machine far above the classes, the plan
 // without a backend, the GPU line and the paths of the platform. Pure text and structs: no GPU, no network.
+#ifndef _WIN32
+#include <unistd.h>
+#endif
+
 #include <algorithm>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
+#include "core/catalog.h"
 #include "core/cli_plan.h"
 #include "core/config.h"
 #include "core/describe.h"
@@ -19,6 +27,7 @@
 #include "offer/offer.h"
 #include "tests/test_support.h"
 
+namespace fs = std::filesystem;
 namespace in = tona::install;
 using namespace tona::test;
 
@@ -153,17 +162,36 @@ void test_checkout_steps() {
     }
 }
 
-// The settings file is read by bash: no backslash in any path (C:\\tona\\work would become C:tonawork)
+// The settings file is read by bash: no backslash in any path (C:\\tona\\work would become C:tonawork). The repository
+// and the home folder are folders whose names hold backslashes, as a Windows path does on Windows; a stub catalog gives
+// the model and drafter files, so no line is empty.
+#ifndef _WIN32  // a folder name with a backslash exists only elsewhere; on Windows the paths are the real ones
 void test_conf_paths_have_no_backslash() {
+    const fs::path tmp = fs::temp_directory_path() / ("tona-win-conf-" + std::to_string(::getpid()));
+    const fs::path repo = tmp / "C:\\tona";
+    fs::create_directories(repo / "tools");
     const in::Settings s = in::apply_selection({}, in::default_selection("pc-16gb-vram-64gb-ram"));
-    const std::string text = in::render(s, "C:\\tona\\checkout");
-    EXPECT(has(text, "TONA_PROFILE='C:/tona/checkout/work/profile/"));
-    for (const char* key : {"TONA_MODEL=", "TONA_DRAFTER=", "TONA_PROFILE=", "TONA_API_KEY_FILE="}) {
+    // stands in for tools/get_model.py --list: a catalog with the model and its drafter
+    const std::string drafter = in::drafter_entry_id(s.drafter, s.model);
+    std::ofstream(repo / "tools/get_model.py")
+        << "import json\nprint(json.dumps([{'id': '" << s.model << "', 'first_file': 'm.gguf'}, {'id': '" << drafter
+        << "', 'first_file': 'd.gguf'}]))\n";
+    const std::string old_home = std::getenv("HOME") ? std::getenv("HOME") : "";
+    setenv("HOME", (tmp / "C:\\Users\\me").string().c_str(), 1);
+    const std::string text = in::render(s, repo.string());
+    setenv("HOME", old_home.c_str(), 1);
+    fs::remove_all(tmp);
+    for (const char* key : {"TONA_MODEL='", "TONA_DRAFTER='--mtp ", "TONA_PROFILE='", "TONA_API_KEY_FILE='"}) {
         const size_t at = text.find(key);
         EXPECT(at != std::string::npos);
-        EXPECT(text.substr(at, text.find('\n', at) - at).find('\\') == std::string::npos);
+        const std::string line = at == std::string::npos ? "" : text.substr(at, text.find('\n', at) - at);
+        EXPECT(line.size() > std::string(key).size() + 5);  // a path follows
+        EXPECT(line.find('\\') == std::string::npos);
+        EXPECT(has(line, "C:/tona/work/") || has(line, "C:/Users/me/"));
     }
 }
+
+#endif
 
 void test_bash_lookup() {
     auto env = [](const char* n) { return std::string(std::string(n) == "ProgramFiles" ? "C:\\Program Files" : ""); };
@@ -192,7 +220,9 @@ int main() {
             test_platform_helpers();
             test_checkout_packages();
             test_checkout_steps();
+#ifndef _WIN32
             test_conf_paths_have_no_backslash();
+#endif
             test_bash_lookup();
         });
     });
