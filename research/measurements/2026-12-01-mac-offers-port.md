@@ -85,3 +85,23 @@ Anchor runs 2026-12-01 06:05 to 06:25 (old-base run 06:30), PR E worktree (commi
 just before, the GPU 5 % busy); after: ok (load 1.22). The first runs (PR A build) started under that load; the
 second start of each point and the later builds ran with the load down, and the A and B results agree within 0.3 %, so
 the load did not move the numbers. Measured as found.
+
+## Follow-up: why the Ornith decode anchor is 30.8 and not 33.7
+
+Plan (written before the run). The earlier run of 33.7 tok/s (2.01 to 2.07 tokens per pass) used the same corpus, the
+same prompt text (`HEAD` plus a corpus slice just under the context) and the same prompt size of 15,179 tokens, and the
+corpus file is unchanged since 2026-11-12. Two settings differ from the anchor run of this file: it ran with
+`TONA_DETERMINISTIC=1` (half-MMA off, exact verify numerics) and decoded 256 tokens per request, this file's run with
+production numerics and 128 tokens.
+
+- **Scope**: build of PR A, `ornith-1.5-35b-a3b`, 1 agent, 16K, 1 start, 5 rounds (round 0 prefill, 4 decode); 4 arms:
+  `TONA_DETERMINISTIC` 0 and 1, each with 128 and 256 tokens per request. Then one server start that writes the prompt of
+  the point to `work/corpus/` and prints its sha. 5 starts, about 12 min.
+- **Size arithmetic**: the question is which of two settings moves tokens per pass by 0.25; a 2 x 2 design with 4
+  decode rounds per cell (spread below 1 % in the runs above) separates them; more cells or starts would not change the
+  attribution.
+- **Expectation** (hypothesis): the deterministic arm with 256 tokens reproduces about 2.0 tokens per pass and 33 tok/s;
+  production numerics with 128 tokens give 1.78 and 30.8 (measured above). Either the numerics or the length carries the
+  difference; both would show as a split of the 4 cells. A cell outside this is a finding.
+- **Active tooling**: `TONA_DETERMINISTIC` as named, no other variable, no profiler; no build or other GPU job during
+  the run.
