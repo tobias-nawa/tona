@@ -72,6 +72,10 @@ installer, CPU unit tests, clang-tidy, mini tokens, tona-app); sanitizers, cover
 Windows CUDA, fuzzing and CodeQL start when the pull request is marked ready, which starts a new run. Push to `main`,
 nightly and manual runs run everything.
 
+**Compiler cache:** the compile jobs of `tests.yml` build through ccache (one GitHub cache per job, up to 500 MB). Pull
+requests only restore the newest cache of `main`; a push to `main` saves it, so pull requests never evict it from the
+10 GB limit. The step "ccache statistics" in each job log shows the hit rate; `clang-tidy`, fuzzing and the Windows jobs are not cached yet.
+
 | Setting | Value |
 |---|---|
 | Ruleset `main` | PR only, squash only, linear history, no force push or deletion, threads resolved, checks `check-ok`, `tests-ok`, `pr-meta-ok`, status `gpu-golden`, no CodeQL alerts of severity high or above (rule `code_scanning`) |
