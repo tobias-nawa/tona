@@ -62,7 +62,8 @@ void test_module() {
     EXPECT(m && m->name() == "cuda");
     if (!m) return;
     const in::Settings s = m->recommend(h);
-    EXPECT(s.vram_gb > 90 && s.vram_gb < 96 && s.ram_gb > 130 && !s.shell);
+    // decimal GB, as TONA_VRAM_GB: (97887 - 441) MiB minus a reserve of 0.64 GB
+    EXPECT(s.vram_gb > 100 && s.vram_gb < 102 && s.ram_gb > 130 && !s.shell);
     for (const in::Note& n : m->check(h, s)) EXPECT(!n.warn);
     // only the Windows release has the CUDA backend; an AMD or an old NVIDIA card is not this module's
     in::Hardware linux_box = h;
@@ -81,7 +82,7 @@ void test_class_of_a_big_machine() {
     EXPECT(c != nullptr);
     if (!c) return;
     const std::string text = in::class_text(*c, big.exact, rtx_pro_6000());
-    EXPECT(has(text, "nearest class") && has(text, "103 GB VRAM") && has(text, "147 GB RAM"));
+    EXPECT(has(text, "nearest class") && has(text, "103 GB VRAM") && has(text, "158 GB RAM"));
     // the reference PC and a 128 GB PC with the same card stay in their class
     in::Hardware pc = rtx_pro_6000();
     pc.gpus[0].vram_total = static_cast<int64_t>(15.9 * kGiB), pc.ram_total = static_cast<int64_t>(125 * kGiB);

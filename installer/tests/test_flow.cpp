@@ -360,8 +360,8 @@ void test_plan_and_codes() {
     const PlanDoc ok = make_plan(h, nullptr, sel, s, false, "/nonexistent");
     expect(plan_exit_code(ok) == kExitNoHardware, "no backend: exit 3");
     expect(plan_json(ok).contains("\"exit_code\": 3"), "the JSON carries the exit code");
-    expect(plan_text(ok).contains("Coder") && plan_text(ok).contains("decode: unknown"),
-           "no backend: the text names the models and says the speed is unknown");
+    expect(plan_text(ok).contains("ERROR: no backend runs on this hardware") && !plan_text(ok).contains("Coder"),
+           "no backend: the error is the plan, no model follows");
     expect(plan_json(ok).contains(R"("speed": "unknown")"), "no backend: the JSON says the speed is unknown");
 }
 

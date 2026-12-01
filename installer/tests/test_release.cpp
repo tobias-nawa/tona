@@ -14,6 +14,7 @@
 #include "core/catalog.h"
 #include "core/config.h"
 #include "core/release_steps.h"
+#include "core/sys.h"
 #include "tests/test_support.h"
 #include "tests/update_testkit.h"
 #include "update/activate.h"
@@ -74,7 +75,12 @@ void test_unit_text() {
 void test_server_launch() {
     const in::ServerLaunch l = in::server_launch(reference_spec(), false);
     EXPECT(l.workdir == "/home/u/.local/share/tona");
-    EXPECT((l.argv == std::vector<std::string>{"/home/u/.local/share/tona/current/bin/tona-server",
+#ifdef _WIN32
+    const std::string server_exe = ".exe";  // exe_name() of the platform
+#else
+    const std::string server_exe;
+#endif
+    EXPECT((l.argv == std::vector<std::string>{"/home/u/.local/share/tona/current/bin/tona-server" + server_exe,
                                                "/home/u/.local/share/tona/models/coder-iq1_m/m-00001-of-00002.gguf",
                                                "--mtp", "/home/u/.local/share/tona/models/mtp-q8_0/mtp.gguf", "--port",
                                                "8662", "--ctx", "262144", "--api-key-file",
@@ -262,18 +268,19 @@ void test_first_install(const fs::path& dir) {
     std::vector<std::string> lines;
     EXPECT(steps[0].action([&](const std::string& l) { lines.push_back(l); }) == 0);
     EXPECT(tona::update::linked_version(src.update->layout, "current") == "0.3.0");
-    EXPECT(fs::exists(t.root + "/current/bin/tona-server"));
+    EXPECT(fs::exists(fs::path(t.root) / "current" / tona::update::kServerPath));
     EXPECT(in::plan_release_steps(hw, s, t, src)[0].done);  // a second run skips it
 
     // The command links step
     const auto at =
         std::find_if(steps.begin(), steps.end(), [](const in::Step& x) { return x.title.starts_with("Command "); });
+#ifdef _WIN32
+    EXPECT(at == steps.end());  // the command is current\bin\tona.exe itself: no link, no shim
+#else
     EXPECT(at != steps.end());
+    if (at == steps.end()) return;
     const in::Step& links = *at;
     links.action([](const std::string&) {});
-#ifdef _WIN32
-    EXPECT(slurp(dir / "bin/tona.cmd").contains(t.root + "/current/bin/tona"));
-#else
     EXPECT(fs::read_symlink(dir / "bin/tona") == t.root + "/current/bin/tona");  // the one command
 #endif
     EXPECT(!fs::exists(dir / "bin/tona-install"));
@@ -322,7 +329,7 @@ void test_command_links_and_path_hint(const fs::path& dir) {
     s.port = 9000, s.effort = "high";
     const std::string conf = in::render_release_conf(s);
     EXPECT(conf.contains("TONA_PORT=9000\n") && conf.contains("TONA_EFFORT=high\n"));
-    EXPECT(conf.contains("TONA_API_KEY_FILE=" + home + "/.config/tona/api-key"));
+    EXPECT(conf.contains("TONA_API_KEY_FILE=" + in::config_dir() + "/api-key"));
 }
 
 void test_conf_round_trip() {
@@ -348,7 +355,8 @@ void test_plan_order_and_paths(const fs::path& dir) {
     in::ReleaseSources src;
     in::Target t = in::release_target((dir / "root").string());
     t.unit_dir = (dir / "u").string();
-    t.macos = false;  // the Linux plan with its systemd unit, also on a Mac host; test_macos_plan has the other
+    // the Linux plan with its systemd unit, also on a Mac or Windows host; the other plans have their own tests
+    t.macos = false, t.windows = false;
     in::Settings s;
     const std::vector<in::Step> st = in::plan_release_steps({}, s, t, src);
     EXPECT(st.size() >= 6);
@@ -405,7 +413,7 @@ void test_update_checks_step(const fs::path& dir) {
 void test_macos_plan(const fs::path& dir) {
     in::ReleaseSources src;
     in::Target t = in::release_target((dir / "mac-root").string());
-    t.macos = true;
+    t.macos = true, t.windows = false;
     const std::vector<in::Step> steps = in::plan_release_steps({}, in::Settings{}, t, src);
     bool login = false, links = false;
     for (const in::Step& step : steps) {
