@@ -126,9 +126,12 @@ OTHER_PLATFORM = other_platform(SYSTEM)
 # does not compile its sources, so they are linted by the `just lint` of a machine that has it on.
 OPTIONAL_BACKENDS = {"engine/backend/cuda/": "TONA_BACKEND_CUDA"}
 
-# Test sources whose target engine/CMakeLists.txt configures only when an external build exists (the pinned llama.cpp
-# build): a database configured without it does not list them, so they are linted where it does.
-OPTIONAL_TESTS = {"engine/tests/test_dequant_ggml.cpp": "the llama.cpp build (scripts/build-llamacpp.sh)"}
+# Test sources whose target engine/CMakeLists.txt configures only when an external file exists (the pinned llama.cpp
+# build, a model): a database configured without it does not list them, so they are linted where it does.
+OPTIONAL_TESTS = {
+    "engine/tests/test_dequant_ggml.cpp": "the llama.cpp build (scripts/build-llamacpp.sh)",
+    "engine/tests/test_inkling_tokens.cpp": "the Inkling-2-Mini model file (TONA_INKLING_MODEL)",
+}
 
 
 def options_off(db: str) -> dict[str, str]:
