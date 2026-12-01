@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import minisign_py
 
 ROOT = Path(__file__).resolve().parents[2]
-VECTORS = ROOT / "engine" / "tests" / "data" / "update"
+VECTORS = ROOT / "engine" / "update" / "tests" / "data"
 
 
 def test_rfc8032_vector_1_empty_message() -> None:
@@ -32,7 +32,7 @@ def test_rfc8032_vector_2_one_byte() -> None:
 
 
 def test_signature_file_matches_the_test_vectors_of_the_updater() -> None:
-    # generate.py makes engine/tests/data/update/valid.minisig with these seeds and ids
+    # generate.py makes engine/update/tests/data/valid.minisig with these seeds and ids
     key = minisign_py.Key(bytes(range(32)), bytes.fromhex("0102030405060708"))
     manifest = (VECTORS / "manifest.json").read_bytes()
     comment = "tona schema=1 seq=3 version=0.3.0"

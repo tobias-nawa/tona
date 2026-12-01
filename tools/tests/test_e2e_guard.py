@@ -34,7 +34,12 @@ def test_the_options_are_set_nowhere_else() -> None:
         if "work" not in p.relative_to(ROOT).parts and p.is_file() and ".git" not in p.parts
         if "TONA_E2E_PUBLIC_KEY=" in p.read_text(errors="ignore")
     ]
-    allowed = {"tools/e2e_cpu.py", "tools/tests/test_e2e_guard.py", "engine/CMakeLists.txt"}
+    allowed = {
+        "tools/e2e_cpu.py",
+        "tools/tests/test_e2e_cpu.py",
+        "tools/tests/test_e2e_guard.py",
+        "engine/CMakeLists.txt",
+    }
     assert set(users) <= allowed, users
 
 

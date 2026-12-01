@@ -2,6 +2,11 @@
 
 #include <filesystem>
 #include <ostream>
+#include <string>
+
+#ifdef _WIN32
+#include <process.h>  // _getpid
+#endif
 
 #include "core/autostart.h"
 #include "core/hw.h"
@@ -55,8 +60,26 @@ void remove_unit(bool macos, std::ostream& out) {
     out << "removed " << unit.string() << "\n";
 }
 
+// Windows deletes no running program but renames it: a program of this installation that is running (this one) goes
+// next to the installation (the same volume, which a rename needs), so that the folder below can be removed. The moved
+// file stays until the next clean-up of that folder. Elsewhere a running file may be removed as any other.
+void move_running_program_away(const fs::path& root, std::ostream& out) {
+#ifdef _WIN32
+    std::error_code ec;
+    const fs::path self = fs::weakly_canonical(install::self_exe(), ec);
+    const fs::path inside = fs::weakly_canonical(root, ec);
+    if (ec || self.empty() || !self.string().starts_with(inside.string())) return;
+    const fs::path away = inside.parent_path() / (".tona-removed-" + std::to_string(_getpid()) + ".exe");
+    fs::rename(self, away, ec);
+    if (!ec) out << "moved the running program to " << away.string() << " (delete it when convenient)\n";
+#else
+    (void)root, (void)out;
+#endif
+}
+
 // Everything in the install directory except the models; with `models` also those and then the directory itself
-std::string remove_installation(const fs::path& root, bool models) {
+std::string remove_installation(const fs::path& root, bool models, std::ostream& out) {
+    move_running_program_away(root, out);
     std::error_code ec;
     for (const fs::directory_entry& e : fs::directory_iterator(root, ec)) {
         if (e.path().filename() == "models" && !models) continue;
@@ -109,7 +132,7 @@ int run_uninstall(const Env& env, Control& control, const std::vector<std::strin
     remove_command_link(root, *io.out);
     install::remove_from_path(install::current_path_env(), [&](const std::string& l) { *io.out << l << "\n"; });
     remove_settings(env, *io.out);
-    if (const std::string err = remove_installation(root, models); !err.empty())
+    if (const std::string err = remove_installation(root, models, *io.out); !err.empty())
         return *io.err << "tona: " << err << "\n", kExitFailed;
     *io.out << "removed " << env.root << (models ? " with the models" : ", the models stay in " + env.models_dir)
             << "\n";

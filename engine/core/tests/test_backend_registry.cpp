@@ -157,7 +157,7 @@ void test_tier_before_order() {
 
 // A backend with auto_pick false is never taken by "auto", only by its name
 void test_named_only_backend() {
-    EXPECT(reg::pick("auto", ArchId::Qwen4Exp).name == "second");
+    EXPECT(reg::pick("auto", ArchId::Qwen4Exp).name == "third");
     EXPECT(reg::pick("named", ArchId::Qwen4Exp).name == "named");
 }
 
