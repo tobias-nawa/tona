@@ -19,6 +19,12 @@ megakernel waits, stop processes by PID, own port (8662 is this repository's def
   memory, disturbed rounds.)
 - **Every git worktree queues at the main checkout's lock** (`git rev-parse --git-common-dir`); no worktree gets its own
   `work/` with its own lock. (2026-11-17: one did and ran GPU jobs beside others.)
+  This holds for every path to the lock: `scripts/gpu-lock.sh` and `scripts/ab.py` take it from
+  `scripts/gpu_queue.py --lock-path`, and the queue refuses (exit 2) any other lock file inside the repository.
+  (2026-11-30: a worktree's own `work/gpu.lock` let two jobs take 25 and 30 GB of GTT.)
+- **A `gpu` or `exclusive` job starts on a free GPU.** The queue waits up to 120 s until the VRAM and GTT of earlier
+  jobs are back at the desktop level, then stops with exit 75 and names the holders (PID and command). What is left of
+  a job's process group is stopped (SIGTERM, then SIGKILL) when the job ends. `TONA_GPU_FREE_CHECK=0` skips the check.
 - **Never build while a speed measurement runs** (compiling distorts tok/s). The queue orders a build only as a `cpu`
   job.
 

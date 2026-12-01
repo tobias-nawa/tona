@@ -22,7 +22,15 @@ line. A cpu job gets TONA_CPU_LOCK_HELD=1 instead and must not start GPU work; a
 
 A gpu or exclusive job also waits, with its ticket, until nobody uses the desktop, and is stopped (exit 75) when
 someone comes back (scripts/desktop_guard.py). It runs in its own process group, so stopping the queue
-(SIGTERM, Ctrl-C) stops the whole job, servers included.
+(SIGTERM, Ctrl-C) stops the whole job, servers included; so does the end of the job: what is left of its group is
+stopped before the next job starts.
+
+The lock is one file per machine, work/gpu.lock of the main checkout (`--lock-path` prints it; scripts/gpu-lock.sh and
+scripts/ab.py ask for it here). A lock file anywhere else inside the repository, such as the work/ of a worktree, is
+refused: a second lock runs GPU jobs beside the first (2026-11-30: two jobs took 25 and 30 GB of GTT and ran out).
+A gpu or exclusive job also starts only when the GPU is free of other users: it waits up to 120 s for the VRAM and GTT
+that others hold to fall back to the desktop level and, if they do not, stops with exit 75 and names the holders
+(TONA_GPU_FREE_CHECK=0 skips the check, for a machine whose owner keeps a program of their own on the GPU).
 """
 
 import argparse
@@ -49,9 +57,8 @@ def conflicts(a: str, b: str) -> bool:
     return a == b or "exclusive" in (a, b)
 
 
-def shared_root(root: Path = ROOT) -> Path:
-    """The main checkout, also from a git worktree: every worktree must queue at the same lock. A worktree with its
-    own work/ directory instead of the link had its own lock and ran GPU jobs beside the others (2026-11-17)."""
+def git_common_root(root: Path) -> Path | None:
+    """The main checkout of the repository that `root` belongs to, also from a git worktree; None outside git."""
     try:
         common = subprocess.run(
             ["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--git-common-dir"],
@@ -60,8 +67,14 @@ def shared_root(root: Path = ROOT) -> Path:
             check=True,
         ).stdout.strip()
     except (OSError, subprocess.CalledProcessError):
-        return root
-    return Path(common).parent if common.endswith("/.git") else root
+        return None
+    return Path(common).parent if common.endswith("/.git") else None
+
+
+def shared_root(root: Path = ROOT) -> Path:
+    """The main checkout, also from a git worktree: every worktree must queue at the same lock. A worktree with its
+    own work/ directory instead of the link had its own lock and ran GPU jobs beside the others (2026-11-17)."""
+    return git_common_root(root) or root
 
 
 def lock_path() -> Path:
@@ -73,13 +86,17 @@ def queue_dir(lock: Path) -> Path:
 
 
 def alive(pid: int) -> bool:
+    """The process exists and is not a zombie (a zombie nobody reaps would hold a ticket or a test for ever)."""
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
     except PermissionError:
         return True
-    return True
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0] != "Z"
+    except (OSError, IndexError):
+        return True
 
 
 def ticket_kind(path: Path) -> str:
@@ -139,6 +156,96 @@ def cpu_lock_path(lock: Path) -> Path:
     return lock.with_name(lock.name + ".cpu")
 
 
+def check_lock_location(lock: Path, root: Path | None = None) -> None:
+    """Refuse a lock file inside the repository that is not the shared one (the work/ of a worktree has its own)."""
+    root = git_common_root(ROOT) if root is None else root
+    if root is None:
+        return  # not a checkout of the repository (a copy of the script, a test): nothing to compare with
+    root = root.resolve()
+    shared = Path(os.path.realpath(root / "work" / "gpu.lock"))
+    real = Path(os.path.realpath(lock))
+    if real == shared:
+        return
+    try:
+        real.relative_to(root)
+    except ValueError:
+        return  # outside the repository: a test, or a layout of its own
+    sys.exit(
+        f"gpu_queue: {lock} is a second GPU lock inside the repository; the one lock is {shared} "
+        "(scripts/gpu_queue.py --lock-path). A worktree must not have its own work/gpu.lock."
+    )
+
+
+GIB = 1 << 30
+# What the desktop alone holds (2026-11-30: 1.4 GB after a boot, 2.4 to 3.4 GB later; GTT about 0); more means that
+# a job or a program of someone else is on the GPU
+DESKTOP_VRAM_GIB = 5.0
+DESKTOP_GTT_GIB = 2.0
+GPU_WAIT_S = 120.0
+DRM_ROOT = Path("/sys/class/drm")
+KFD_PROCS = Path("/sys/class/kfd/kfd/proc")
+
+
+def read_int(path: Path) -> int:
+    try:
+        return int(path.read_text().strip())
+    except (OSError, ValueError):
+        return -1
+
+
+def gpu_memory(drm: Path = DRM_ROOT) -> tuple[int, int] | None:
+    """(VRAM used, GTT used) in bytes of the largest card, or None without a readable card."""
+    best = None
+    for dev in sorted(drm.glob("card[0-9]*/device")):
+        total, used, gtt = (read_int(dev / f"mem_info_{n}") for n in ("vram_total", "vram_used", "gtt_used"))
+        if total > 4 * GIB and used >= 0 and gtt >= 0 and (best is None or total > best[0]):
+            best = (total, used, gtt)
+    return None if best is None else (best[1], best[2])
+
+
+def gpu_holders(kfd: Path = KFD_PROCS) -> list[str]:
+    """Processes that have the compute device open: 'pid command'."""
+    out = []
+    for p in sorted(kfd.glob("[0-9]*")):
+        try:
+            cmd = (Path("/proc") / p.name / "cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace")
+        except OSError:
+            continue  # gone already
+        out.append(f"{p.name} {cmd.strip()[:120]}")
+    return out
+
+
+def gpu_is_free(drm: Path = DRM_ROOT) -> bool:
+    mem = gpu_memory(drm)
+    return mem is None or (mem[0] <= DESKTOP_VRAM_GIB * GIB and mem[1] <= DESKTOP_GTT_GIB * GIB)
+
+
+def wait_for_free_gpu(
+    label: str, wait_s: float = GPU_WAIT_S, drm: Path = DRM_ROOT, kfd: Path = KFD_PROCS, poll_s: float = 2.0
+) -> bool:
+    """Wait until VRAM and GTT held by others are at the desktop level; False after wait_s (the holders are named)."""
+    end = time.monotonic() + wait_s
+    announced = False
+    if os.environ.get("TONA_GPU_FREE_CHECK") == "0":
+        return True  # the owner of the machine runs a program of their own on the GPU and says so
+    while not gpu_is_free(drm):
+        if time.monotonic() >= end:
+            vram, gtt = gpu_memory(drm) or (0, 0)
+            print(
+                f"gpu_queue: {label}: the GPU is not free: {vram / GIB:.1f} GB VRAM and {gtt / GIB:.1f} GB GTT in use "
+                f"by others after {wait_s:.0f} s. Holders (compute device open):",
+                file=sys.stderr,
+            )
+            for h in gpu_holders(kfd) or ["(none known: a desktop program or a process of another user)"]:
+                print(f"  {h}", file=sys.stderr)
+            return False
+        if not announced:
+            print(f"gpu_queue: {label}: waiting until the GPU memory of earlier jobs is free ...", file=sys.stderr)
+            announced = True
+        time.sleep(poll_s)
+    return True
+
+
 def lock_files(lock: Path, kind: str) -> list[Path]:
     """Flocks a kind takes, in this order: the CPU side before the GPU side (no lock cycle with a plain GPU flock)."""
     return {"exclusive": [cpu_lock_path(lock), lock], "gpu": [lock], "cpu": [cpu_lock_path(lock)]}[kind]
@@ -155,6 +262,7 @@ def held_env(kind: str) -> dict[str, str]:
 
 def run(command: list[str], label: str, kind: str = "exclusive") -> int:
     lock = lock_path()
+    check_lock_location(lock)
     lock.parent.mkdir(parents=True, exist_ok=True)
     qdir = queue_dir(lock)
     mine = draw(qdir, label, kind)
@@ -166,6 +274,8 @@ def run(command: list[str], label: str, kind: str = "exclusive") -> int:
             fds = [stack.enter_context(open(path, "a")) for path in lock_files(lock, kind)]
             for fd in fds:
                 fcntl.flock(fd, fcntl.LOCK_EX)  # a plain `flock` caller may still hold it; wait for that one
+            if kind != "cpu" and not wait_for_free_gpu(label):
+                return STOPPED_FOR_DESKTOP  # nothing was started; queue it again
             # The command inherits the locked descriptors: if this wrapper dies, the locks live as long as the job
             return supervise(command, kind, tuple(f.fileno() for f in fds))
     finally:
@@ -180,9 +290,12 @@ def supervise(command: list[str], kind: str, fds: tuple[int, ...]) -> int:
     watch = desktop_guard.Watch(lambda: desktop_guard.stop_group(proc.pid))
     try:
         if kind == "cpu":
-            return proc.wait()
+            code = proc.wait()
+            stop_leftovers(proc.pid)
+            return code
         with watch:
             code = proc.wait()
+        stop_leftovers(proc.pid)
         return STOPPED_FOR_DESKTOP if watch.fired else code
     except KeyboardInterrupt:
         desktop_guard.stop_group(proc.pid)
@@ -190,6 +303,14 @@ def supervise(command: list[str], kind: str, fds: tuple[int, ...]) -> int:
     finally:
         if main:
             signal.signal(signal.SIGTERM, previous)
+
+
+def stop_leftovers(pgid: int) -> None:
+    """The job's main process has ended: stop what is left of its group (a server nobody stopped keeps VRAM and GTT,
+    and the next job would find the GPU taken)."""
+    if desktop_guard.group_alive(pgid):
+        print(f"gpu_queue: processes of the job still run after it ended; stopping group {pgid}", file=sys.stderr)
+        desktop_guard.stop_group(pgid)
 
 
 def interrupt(*_) -> None:
@@ -231,6 +352,7 @@ class GpuLock:
 
     def __enter__(self):
         if self.enabled:
+            check_lock_location(Path(self.path))
             os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
             self.fd = os.open(self.path, os.O_WRONLY | os.O_CREAT, 0o664)
             print(f"waiting for the GPU lock {self.path} ...", file=sys.stderr, flush=True)
@@ -241,6 +363,9 @@ class GpuLock:
             self.cpu_fd = os.open(cpu_lock_path(Path(self.path)), os.O_WRONLY | os.O_CREAT, 0o664)
             fcntl.flock(self.cpu_fd, fcntl.LOCK_EX)
             fcntl.flock(self.fd, fcntl.LOCK_EX)
+            if not wait_for_free_gpu("ab.py"):
+                self.__exit__()
+                sys.exit(STOPPED_FOR_DESKTOP)
             os.environ["TONA_GPU_LOCK_HELD"] = "1"  # the scripts that ab.py starts must not take the lock again
             # ab.py turns SIGTERM into a clean shutdown of its servers
             self.watch = desktop_guard.Watch(lambda: os.kill(os.getpid(), signal.SIGTERM)).__enter__()
@@ -261,12 +386,16 @@ class GpuLock:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--status", action="store_true", help="show the holder and the line")
+    ap.add_argument("--lock-path", action="store_true", help="print the path of the one GPU lock of this machine")
     ap.add_argument("--label", default="", help="shown by --status (default: the command)")
     ap.add_argument("--kind", choices=KINDS, default="exclusive", help="exclusive (default), gpu or cpu")
     ap.add_argument("command", nargs=argparse.REMAINDER, help="-- COMMAND [ARGS...]")
     args = ap.parse_args(argv)
     if args.status:
         return status()
+    if args.lock_path:
+        print(lock_path())
+        return 0
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
     if not command:
         ap.error("no command (scripts/gpu_queue.py -- COMMAND ...)")
