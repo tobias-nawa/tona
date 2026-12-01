@@ -5,6 +5,7 @@
 #include "backends/cuda/kernels/ops.h"
 #include "backends/cuda/kernels/prefill_ops.h"
 #include "backends/cuda/kernels/q4_ops.h"
+#include "backends/cuda/moe_tc_weights.h"
 #include "backends/cuda/q4_prefill.h"
 #include "core/host_logits.h"
 
@@ -12,7 +13,7 @@ namespace tona::cuda {
 
 namespace {
 
-constexpr int kQ4StageBatch = 8;
+const int kQ4StageBatch = q4_stage_batch();
 
 struct Q4MoeFinishArgs {
     float* R;
@@ -114,6 +115,18 @@ void Q4PrefillEngine::run_one_expert(const DevMoe& moe, const ExpPtrs& ep, const
     kern::k_moe_scatter_add<<<dim3((d + 255) / 256, nt), 256, 0, st>>>(m_.y0, tidx, tw, m_.moe_acc, d, nt);
 }
 
+// The experts of one call (VRAM slots or a staged batch) through the grouped kernels; false: not taken, the caller runs
+// them one by one
+bool Q4PrefillEngine::run_grouped(const DevMoe& moe, const GxWeights& gw,
+                                  const std::vector<std::pair<int, int>>& experts, cudaStream_t st) {
+    (void)moe;
+    if (!own_moe_ || experts.empty()) return false;
+    std::vector<int> counts, offsets;
+    gx_counts(buckets_, counts, offsets);
+    const GxShape shape{static_cast<int>(h_.d), static_cast<int>(h_.expert_ff), static_cast<int>(h_.d)};
+    return gx_.run({gw, shape, m_.mixed16, m_.all_idx, m_.all_w, m_.moe_acc, &experts, &counts, &offsets}, st);
+}
+
 void Q4PrefillEngine::enqueue_host_batch(const HostLayerExps& he, const std::vector<int>& host_exps, size_t start,
                                          size_t cnt, int buf_idx) {
     cudaStream_t cst = copy_stream_.get();
@@ -209,6 +222,8 @@ void Q4PrefillEngine::run_moe_layer(uint32_t l, int n_tok, Q4OffloadEngine* offl
     if (!host_exps.empty()) {
         enqueue_host_batch(he, host_exps, 0, std::min<size_t>(kQ4StageBatch, host_exps.size()), 0);
     }
+    GxWeights gw{};
+    if (gx_from_tc(tc_weights_resident(moe), gw) && run_grouped(moe, gw, vram_exps, st)) vram_exps.clear();
     for (const auto& [e, slot] : vram_exps) {
         const ExpPtrs ep{moe.gate_exps.ptr() + static_cast<int64_t>(slot) * moe.gate_exps.exp_bytes,
                          moe.up_exps.ptr() + static_cast<int64_t>(slot) * moe.up_exps.exp_bytes,
@@ -229,6 +244,13 @@ void Q4PrefillEngine::run_moe_layer(uint32_t l, int n_tok, Q4OffloadEngine* offl
         }
         cuda_check(cudaStreamWaitEvent(st, ev_stage_[cur], 0), "q4 pf wait stage");
         const uint8_t* raw = m_.stage_raw[cur];
+        std::vector<std::pair<int, int>> batch;
+        for (size_t i = 0; i < cnt; ++i) batch.emplace_back(host_exps[base + i], static_cast<int>(i));
+        if (gx_from_tc(tc_weights_staged(moe, raw, stage_exp_stride_, stage_up_off_, stage_down_off_), gw) &&
+            run_grouped(moe, gw, batch, st)) {
+            cuda_check(cudaEventRecord(ev_free_[cur], st), "q4 pf ev_free");
+            continue;
+        }
         for (size_t i = 0; i < cnt; ++i) {
             const uint8_t* ep_base = raw + i * stage_exp_stride_;
             run_one_expert(moe, {ep_base, ep_base + stage_up_off_, ep_base + stage_down_off_},

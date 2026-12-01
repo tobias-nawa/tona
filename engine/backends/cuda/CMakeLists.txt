@@ -16,6 +16,10 @@ add_library(tona_backend_cuda STATIC
     mtp.cu
     prefill.cu
     prefill_moe.cu
+    grouped_experts.cu
+    ikx_gate_up.cu
+    ikx_relu2.cu
+    ikx_down.cu
     runner.cu
     runner_state.cu
     backend.cu
@@ -95,3 +99,13 @@ target_link_libraries(test_cuda_moe_tc_types PRIVATE tona_backend_cuda)
 set_target_properties(test_cuda_moe_tc_types PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
 add_test(NAME cuda_moe_tc_types COMMAND test_cuda_moe_tc_types)
 set_tests_properties(cuda_matvec PROPERTIES LABELS gpu)
+
+# The own tensor-core GEMMs of the prefill (dense matrices and grouped experts) against a host computation; need the GPU
+foreach(t ik_gemm ik_expert_gemm)
+    add_executable(test_cuda_${t} tests/test_cuda_${t}.cu)
+    target_include_directories(test_cuda_${t} PRIVATE ${PROJECT_SOURCE_DIR})
+    target_link_libraries(test_cuda_${t} PRIVATE tona_backend_cuda)
+    set_target_properties(test_cuda_${t} PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+    add_test(NAME cuda_${t} COMMAND test_cuda_${t})
+    set_tests_properties(cuda_${t} PROPERTIES LABELS gpu)
+endforeach()

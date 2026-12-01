@@ -123,9 +123,21 @@ bool PrefillEngine::run_staged_experts_tc(const DevMoe& moe, const std::vector<i
     return run_experts_tc(w, batch, st);
 }
 
+// Experts of the types the grouped kernels of kernels/ik_expert_gemm.h decode (the ones moe_tc does not take); false:
+// not taken
+bool PrefillEngine::run_grouped(const TcWeights& tw, const std::vector<std::pair<int, int>>& experts, cudaStream_t st) {
+    GxWeights gw{};
+    if (!own_moe_ || experts.empty() || !gx_from_tc(tw, gw)) return false;
+    std::vector<int> counts, offsets;
+    gx_counts(buckets_, counts, offsets);
+    const GxShape shape{static_cast<int>(h_.d), static_cast<int>(h_.expert_ff), static_cast<int>(h_.d)};
+    return gx_.run({gw, shape, m_.xn_f16, m_.all_idx, m_.all_w, m_.moe_acc, &experts, &counts, &offsets}, st);
+}
+
 void PrefillEngine::run_vram_experts(const DevMoe& moe, const std::vector<std::pair<int, int>>& vram_exps,
                                      cudaStream_t st) {
     if (moe_tc_eligible(moe, vram_exps.size()) && run_vram_experts_tc(moe, vram_exps, st)) return;
+    if (run_grouped(tc_weights_resident(moe), vram_exps, st)) return;
     const int max_slice_nt = chunk_size_ / kLtWsSlices;
     const size_t exp_w_elems = static_cast<size_t>(h_.d) * h_.expert_ff;
     const bool use_par =
@@ -274,6 +286,12 @@ void PrefillEngine::run_moe_layer(uint32_t l, int n_tok, OffloadEngine* offload,
         const uint8_t* raw = m_.stage_raw[cur];
         // The same kernel as for resident experts: a token's result does not depend on which experts the cache holds
         if (moe_tc_eligible(moe, cnt) && run_staged_experts_tc(moe, host_exps, base, cnt, raw, st)) {
+            cuda_check(cudaEventRecord(ev_free_[cur], st), "pf ev_free");
+            continue;
+        }
+        std::vector<std::pair<int, int>> batch;
+        for (size_t i = 0; i < cnt; ++i) batch.emplace_back(host_exps[base + i], static_cast<int>(i));
+        if (run_grouped(tc_weights_staged(moe, raw, stage_exp_stride_, stage_up_off_, stage_down_off_), batch, st)) {
             cuda_check(cudaEventRecord(ev_free_[cur], st), "pf ev_free");
             continue;
         }
