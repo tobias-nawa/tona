@@ -454,7 +454,8 @@ void test_sliced_prefill_by_time(Harness& h) {
         sum += slices[i];
         if (i + 1 < slices.size()) EXPECT(slices[i] % 64 == 0);
     }
-    EXPECT(sum == (int)prompt.size());
+    EXPECT(sum <= (int)prompt.size());  // the last few tokens go through the forward pass (split_run)
+    EXPECT(be.tokens() == prompt);
     // The fourth slice crosses the change of rate (165 tok/s-equivalent mix: 1.65 tok/ms -> 128), deeper it is 1 tok/ms
     // * 100 ms = 100 -> 64
     EXPECT(slices[4] == 128);
