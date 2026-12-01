@@ -102,13 +102,17 @@ std::vector<ChatPiece> split_image_marks(std::vector<ChatPiece> in, size_t n_ima
 std::vector<ChatPiece> request_pieces(const ChatFormat& fmt, const Request& q) {
     auto pieces = fmt.render_pieces(q.msgs, q.tools, q.thinking, q.effort);
     if (!q.images.empty()) pieces = split_image_marks(std::move(pieces), q.images.size());
-    if (!q.forced.empty()) pieces.push_back({q.forced, false});
+    if (!q.forced.empty()) pieces.push_back({forced_text(&fmt, q), false});
     if (!q.prefill.empty()) pieces.push_back({q.prefill, true});
     return pieces;
 }
 
-void prime(OutputParser& p, const Request& q) {
-    if (!q.forced.empty() || !q.prefill.empty()) (void)p.feed(q.forced + q.prefill);
+std::string forced_text(const ChatFormat* fmt, const Request& q) {
+    return fmt && q.force_tool ? fmt->forced_call(q.force_name) : q.forced;
+}
+
+void prime(OutputParser& p, const Request& q, const ChatFormat* fmt) {
+    if (!q.forced.empty() || !q.prefill.empty()) (void)p.feed(forced_text(fmt, q) + q.prefill);
 }
 
 namespace {
@@ -137,10 +141,10 @@ void finish_request(Request& q, const std::string& choice, const std::string& na
     take_prefill(q);
     if (choice == "none") q.tools = json::array();
     if (q.tools.empty() || q.tools.is_null()) return;
-    if (choice == "any" || choice == "required") q.forced = "<tool_call>\n<function=";
+    if (choice == "any" || choice == "required") q.forced = "<tool_call>\n<function=", q.force_tool = true;
     if (choice == "tool" || choice == "function") {
         if (!has_tool(q.tools, name)) throw std::invalid_argument("tool_choice: unknown tool " + name);
-        q.forced = "<tool_call>\n<function=" + name + ">\n";
+        q.forced = "<tool_call>\n<function=" + name + ">\n", q.force_tool = true, q.force_name = name;
     }
     if (!q.forced.empty()) q.thinking = false, q.prefill.clear();
 }

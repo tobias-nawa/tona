@@ -9,6 +9,8 @@
 #include <cstring>
 
 #include "gguf/quant_tables.h"
+#include "gguf/quant_tables_iq1s.h"
+#include "gguf/quant_tables_iq2xs.h"
 
 namespace tona::cpu::detail {
 
@@ -83,6 +85,41 @@ template <>
                            (long long)iq2xxs_grid[r[0]], (long long)iq2xxs_grid[q[3]], (long long)iq2xxs_grid[q[2]],
                            (long long)iq2xxs_grid[q[1]], (long long)iq2xxs_grid[q[0]]);
     o.neg = (uint64_t)even_signs(ld32(q + 4)) | (uint64_t)even_signs(ld32(r + 4)) << 32;
+}
+
+// IQ2_XS, 74 bytes per 256: sub-block ib is four u16 at 2 + 8 ib (9-bit grid index, 7-bit sign index). The pair
+// (sub, sub + 1) is 16 contiguous bytes; sub is even.
+template <>
+[[gnu::always_inline]] inline void decode<17>(const uint8_t* row, int64_t sub, Dec& o) {
+    const uint8_t* q = row + (sub / 8) * 74 + 2 + 8 * (sub % 8);
+    uint16_t v[8];
+    std::memcpy(v, q, 16);
+    o.u = _mm512_set_epi64((long long)iq2xs_grid[v[7] & 511], (long long)iq2xs_grid[v[6] & 511],
+                           (long long)iq2xs_grid[v[5] & 511], (long long)iq2xs_grid[v[4] & 511],
+                           (long long)iq2xs_grid[v[3] & 511], (long long)iq2xs_grid[v[2] & 511],
+                           (long long)iq2xs_grid[v[1] & 511], (long long)iq2xs_grid[v[0] & 511]);
+    auto aux = [&](int k) {
+        return (v[k] >> 9) | (v[k + 1] >> 9) << 7 | (v[k + 2] >> 9) << 14 | (v[k + 3] >> 9) << 21;
+    };
+    o.neg = (uint64_t)even_signs((uint32_t)aux(0)) | (uint64_t)even_signs((uint32_t)aux(4)) << 32;
+}
+
+// IQ1_S, 50 bytes per 256: grid values are -1, 0, 1, so the magnitude is |g| and the sign mask the bytes below 0; the
+// offset of the format is in scales_bias8 (kOffsetFormat). Index of value group l of sub-block ib: byte 4 ib + l of qs
+// and bits 3 l .. 3 l + 2 of qh[ib] as bits 8..10.
+template <>
+[[gnu::always_inline]] inline void decode<19>(const uint8_t* row, int64_t sub, Dec& o) {
+    const uint8_t* b = row + (sub / 8) * 50;
+    const int64_t ib = sub % 8;
+    long long g[8];
+    for (int k = 0; k < 2; k++) {
+        const uint8_t* qs = b + 2 + 4 * (ib + k);
+        const uint32_t qh = (uint32_t)(b[34 + 2 * (ib + k)] | b[35 + 2 * (ib + k)] << 8);
+        for (int l = 0; l < 4; l++) g[4 * k + l] = (long long)iq1s_grid[qs[l] | (((qh >> 3 * l) & 7) << 8)];
+    }
+    const __m512i w = _mm512_set_epi64(g[7], g[6], g[5], g[4], g[3], g[2], g[1], g[0]);
+    o.u = _mm512_abs_epi8(w);
+    o.neg = _mm512_movepi8_mask(w);
 }
 
 template <>
@@ -214,6 +251,14 @@ template <>
     SH = odd_scale(_mm256_srli_epi32(v, 4), d);
 }
 template <>
+[[gnu::always_inline]] inline void scales8<17>(const uint8_t* row, int64_t s0, int, __m256& SL, __m256& SH) {
+    const uint8_t* b = row + (s0 / 8) * 74;
+    const __m256i v = _mm256_cvtepu8_epi32(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(b + 66)));
+    const float d = fp16(b) * 0.125f;
+    SL = odd_scale(_mm256_and_si256(v, _mm256_set1_epi32(0xf)), d);
+    SH = odd_scale(_mm256_srli_epi32(v, 4), d);
+}
+template <>
 [[gnu::always_inline]] inline void scales8<16>(const uint8_t* row, int64_t s0, int, __m256& SL, __m256& SH) {
     const uint8_t* b = row + (s0 / 8) * 66;
     // The second dword of each 8-byte group holds the scale; the 64 bytes are the block's own qs
@@ -301,8 +346,21 @@ template <>
     BH = _mm256_mul_ps(_mm256_set1_ps(-32.0f), SH);
 }
 
+// IQ1_S: s = d (1 + 2 k) with the 3-bit k of qh bits 12..14, b = s delta with delta = +-0.125 (qh bit 15), as
+// decode_q8<19>
+template <>
+[[gnu::always_inline]] inline void scales_bias8<19>(const uint8_t* row, int64_t s0, __m256& SL, __m256& SH, __m256& BL,
+                                                    __m256& BH) {
+    const uint8_t* b = row + (s0 / 8) * 50;
+    const __m256i qh = _mm256_cvtepu16_epi32(_mm_loadu_si128(reinterpret_cast<const __m128i*>(b + 34)));
+    SL = SH = odd_scale(_mm256_and_si256(_mm256_srli_epi32(qh, 12), _mm256_set1_epi32(7)), fp16(b));
+    const __m256i neg = _mm256_slli_epi32(_mm256_srli_epi32(qh, 15), 31);
+    const __m256 delta = _mm256_castsi256_ps(_mm256_or_si256(_mm256_castps_si256(_mm256_set1_ps(0.125f)), neg));
+    BL = BH = _mm256_mul_ps(SL, delta);
+}
+
 // Formats that go through scales_bias8 (the others use scales8)
 template <uint32_t T>
-inline constexpr bool kOffsetFormat = T == 12 || T == 14;
+inline constexpr bool kOffsetFormat = T == 12 || T == 14 || T == 19;
 
 }  // namespace tona::cpu::detail
