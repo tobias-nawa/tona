@@ -6,12 +6,22 @@ The core engine (`tona-server.exe`, `tona-check.exe`, `tona-bench.exe`, CPU refe
 
 Requirements (native Windows, no WSL):
 
-- Windows 10/11 x64 with Visual Studio 2022 Build Tools (`Desktop development with C++`, MSVC 19.44+)
+- Visual Studio Build Tools 2022 or newer (MSVC 19.44+, workload `Desktop development with C++`) on Windows 10/11 x64
 - CMake 3.28+, Ninja, Git, Python 3.11+
-- OpenSSL 3.x development files (headers and MSVC import libraries; pass `-DOPENSSL_ROOT_DIR=...` if CMake does not find them, and put its `bin` folder on `PATH` for tests)
+- OpenSSL 3.x development files (headers and MSVC import libraries), for example from vcpkg; put its `bin` folder on `PATH` for tests
 - For the CUDA backend: NVIDIA CUDA Toolkit (`nvcc`) and a current display driver; the toolkit must match the Visual Studio version, see [CUDA and Visual Studio](#cuda-and-visual-studio)
 
-Open an **x64 Native Tools Command Prompt** (or run `vcvars64.bat`) and build the engine and `tona.exe`:
+OpenSSL from source (vcpkg):
+
+```bat
+git clone https://github.com/microsoft/vcpkg work\vcpkg
+work\vcpkg\bootstrap-vcpkg.bat
+work\vcpkg\vcpkg install openssl:x64-windows
+```
+
+Add `-DOPENSSL_ROOT_DIR=%CD%\work\vcpkg\installed\x64-windows` to the first `cmake` command below, and `work\vcpkg\installed\x64-windows\bin` to `PATH`.
+
+Open an **x64 Native Tools Command Prompt** (or run `vcvars64.bat`) and build the engine and `tona.exe`. Under PowerShell `vcvars64.bat` prints `'vswhere.exe' is not recognized`; this is harmless. Configure takes about 30 s, the build about 10 min (580 targets, fast desktop).
 
 ```bat
 cmake -S engine -B work\build\engine -G Ninja -DCMAKE_BUILD_TYPE=Release ^
@@ -35,7 +45,7 @@ python tools\hw_report.py
 python tools\quiet_check.py
 ```
 
-Pre-commit gates without ROCm (`scripts/setup.sh` is Linux-only):
+Pre-commit gates without ROCm (`scripts/setup.sh` is Linux-only). The Go gates run `scripts/go.sh` through the `bash.exe` of Git for Windows:
 
 ```bat
 python -m venv work\venv-tools
