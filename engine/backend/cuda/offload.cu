@@ -131,6 +131,7 @@ void OffloadEngine::plan_layer(uint32_t l, int nb, LayerWorkPlan& plan, cudaStre
 
     // Map missed expert_id -> index in plan.cpu_exps
     std::fill(miss_pos_.begin(), miss_pos_.end(), -1);
+    const auto miss0 = stats_.misses;
     for (int b = 0; b < nb; ++b) {
         for (int k = 0; k < nu; ++k) {
             const int e = ids[b * nu + k];
@@ -157,7 +158,7 @@ void OffloadEngine::plan_layer(uint32_t l, int nb, LayerWorkPlan& plan, cudaStre
     mark_hit_work(plan, compute_st, ev_fill_done_[l]);
     const int n_miss = static_cast<int>(plan.cpu_exps.size());
     price_.plan();
-    int keep = choose_keep(cpu_keep_, live_share(), n_miss, nb);
+    int keep = choose_keep(cpu_keep_, live_share(), n_miss, tokens_per_miss(stats_.misses - miss0, n_miss), nb);
     if (cpu_keep_ == kKeepAuto && keep == 0 && n_miss > 0 && price_.probe_due()) {
         keep = 1;
         price_.probed();
@@ -227,11 +228,11 @@ void OffloadEngine::calibrate_share() {
                                        cudaMemcpyHostToDevice, cst),
                        "calibrate down");
         },
-        [&](int n, int nb) {
+        [&](int n, int nb, int t) {
             LayerWorkPlan lp;
             for (int i = 0; i < n; ++i) lp.cpu_exps.push_back(i);
             lp.n_cpu_exps = n;
-            lp.cpu_w.assign(static_cast<size_t>(n) * nb, 1.0f);
+            calibration_weights(lp, n, nb, t);
             run_cpu_misses(0, nb, lp);
         },
         cst);
@@ -276,7 +277,7 @@ void OffloadEngine::run_cpu_misses(uint32_t l, int nb, const LayerWorkPlan& plan
     cpu::experts_ffn_fix(args, h_cpu_fix_.as<int64_t>(), cpu_scratch_);
     stats_.cpu_s += std::chrono::duration<double>(Clock::now() - t0).count();
     price_.observe(1000.0 * std::chrono::duration<double>(Clock::now() - t0).count(),
-                   base_share().cpu_call(plan.n_cpu_exps, nb));
+                   base_share().cpu_call(plan.n_cpu_exps, tokens_per_miss(pairs_of(plan.cpu_w), plan.n_cpu_exps), nb));
 }
 
 void OffloadEngine::finish_layer(uint32_t l, int nb, const LayerWorkPlan& plan, cudaStream_t compute_st) {

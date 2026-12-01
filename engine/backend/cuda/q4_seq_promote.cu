@@ -25,11 +25,11 @@ void Q4OffloadEngine::calibrate_share() {
                                        cudaMemcpyHostToDevice, cst),
                        "calibrate down");
         },
-        [&](int n, int nb) {
+        [&](int n, int nb, int t) {
             LayerWorkPlan lp;
             for (int i = 0; i < n; ++i) lp.cpu_exps.push_back(i);
             lp.n_cpu_exps = n;
-            lp.cpu_w.assign(static_cast<size_t>(n) * nb, 1.0f);
+            calibration_weights(lp, n, nb, t);
             run_cpu_misses(0, nb, lp);
         },
         cst);

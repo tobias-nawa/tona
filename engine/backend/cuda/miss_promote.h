@@ -31,6 +31,14 @@ struct PromoteView {
     int nb, nu;
 };
 
+// Weights of a calibration call: expert i gets t of the nb tokens (tokens i, i + 1, ... modulo nb), the others 0
+template <class PlanT>
+void calibration_weights(PlanT& lp, int n, int nb, int t) {
+    lp.cpu_w.assign(static_cast<size_t>(n) * nb, 0.0f);
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < t; ++j) lp.cpu_w[static_cast<size_t>((i + j) % nb) * n + i] = 1.0f;
+}
+
 // The three tensors of one expert (gate, up, down) from pinned host memory into a slot of the layer's VRAM arena
 template <class DevMoeT, class HostExpsT>
 void copy_expert_gud(const DevMoeT& dm, const HostExpsT& he, int e, int slot, cudaStream_t cst) {
@@ -45,8 +53,28 @@ void copy_expert_gud(const DevMoeT& dm, const HostExpsT& he, int e, int slot, cu
                "promote down");
 }
 
+// The timed CPU calls of one wait mode (ms): n experts, tokens per expert t, tokens in the pass nb
+struct CpuPrices {
+    double cpu1 = 0;    // 1 expert, 1 token
+    double cpu4 = 0;    // 4 experts, 1 token each
+    double cpu1t2 = 0;  // 1 expert, 2 tokens
+    double cpu4t2 = 0;  // 4 experts, 2 tokens each
+    double cpu4w = 0;   // 4 experts, 1 token each, in a pass of kWide tokens
+};
+constexpr int kWide = 8;
+
+// The model prices (fixed call, per expert, per further token of an expert, per token of the pass) of the timed calls
+inline void fill_prices(const CpuPrices& p, double& c0, double& per, double& tok, double& nbp) {
+    const double per2 = std::max(0.0, (p.cpu4t2 - p.cpu1t2) / 3.0);
+    per = std::max(0.0, (p.cpu4 - p.cpu1) / 3.0);
+    tok = std::max(0.0, per2 - per);
+    nbp = std::max(0.0, (p.cpu4w - p.cpu4) / (kWide - 1.0));
+    c0 = std::max(0.0, p.cpu1 - per);
+}
+
 // Times the copy of `n_copy` experts (copy_one(i) enqueues one, the stream is synchronized here) and the CPU call for 1
-// and 4 experts (cpu_run(n, nb) computes n misses of nb synthetic tokens and returns when done). The copy is
+// and 4 experts at 1 and 2 tokens per expert and in a wide pass (cpu_run(n, nb, t): n misses with t of the nb
+// synthetic tokens each, returns when done). The copy is
 // robust_median of five samples after one thrown away, the CPU calls are robust_min of nine (share_model.h).
 template <class CopyOne, class CpuRun>
 ShareModel measure_share(CopyOne&& copy_one, CpuRun&& cpu_run, cudaStream_t st) {
@@ -66,29 +94,29 @@ ShareModel measure_share(CopyOne&& copy_one, CpuRun&& cpu_run, cudaStream_t st) 
     });
     // On a thread of its own: libgomp keeps the team of the thread that opens a region, and a team opened here would
     // stay parked next to the team of the generator thread that computes the misses later.
-    struct CpuPrices {
-        double cpu1 = 0, cpu4 = 0, cpu4t = 0;
-    };
     const auto cpu_prices = [&](cpu::TeamPool::WaitMode mode, double gap_us) {
         CpuPrices p;
         cpu::TeamPool::instance().force_mode(mode);
         // TONA_CUDA_CAL=median: the previous rule (median of five), for A/B runs
         const char* rule = std::getenv("TONA_CUDA_CAL");
         const bool median = rule != nullptr && std::string(rule) == "median";
-        const auto cpu_ms = [&](int n, int nb) {
+        const auto cpu_ms = [&](int n, int nb, int t) {
             // A gap like the one between two calls of a pass, so a passive team parks as it does there (gap_us)
             const auto one = [&] {
                 const auto t0 = Clock::now();
                 while (std::chrono::duration<double, std::micro>(Clock::now() - t0).count() < gap_us) {
                 }
-                return timed([&] { cpu_run(n, nb); });
+                return timed([&] { cpu_run(n, nb, t); });
             };
             return median ? robust_median(one) : robust_min(one);
         };
-        constexpr int kTokens = 6;  // a pass of the speculative decode computes about 6 tokens, they share the misses
-        p.cpu1 = cpu_ms(1, 1);
-        p.cpu4 = cpu_ms(4, 1);
-        p.cpu4t = cpu_ms(4, kTokens);
+        // The prices at 1 and at 2 tokens per expert, where a verify pass of 4 to 8 tokens sends its misses
+        // (tokens_per_miss), not the 6 of a linear extrapolation; the width of the pass is priced apart (cpu_nb)
+        p.cpu1 = cpu_ms(1, 1, 1);
+        p.cpu4 = cpu_ms(4, 1, 1);
+        p.cpu1t2 = cpu_ms(1, 2, 2);
+        p.cpu4t2 = cpu_ms(4, 2, 2);
+        p.cpu4w = cpu_ms(4, kWide, 1);  // the same 4 pairs in a pass of kWide tokens: what the width of the pass costs
         return p;
     };
     // The gap of the parked prices: TONA_CUDA_CAL_GAP_US pins it (0: back to back); otherwise the engine takes the hot
@@ -114,15 +142,9 @@ ShareModel measure_share(CopyOne&& copy_one, CpuRun&& cpu_run, cudaStream_t st) 
         }
         cpu::TeamPool::instance().force_mode(cpu::TeamPool::WaitMode::Adaptive);
     }).join();
-    constexpr double kTok = 6 - 1;
-    const auto fill = [&](const CpuPrices& p, double& c0, double& per, double& tok) {
-        tok = std::max(0.0, (p.cpu4t - p.cpu4) / (4.0 * kTok));
-        per = std::max(0.0, (p.cpu4 - p.cpu1) / 3.0);
-        c0 = std::max(0.0, p.cpu1 - per);
-    };
-    fill(parked, m.cpu0, m.cpu_per, m.cpu_tok);
-    fill(spun, m.spin_cpu0, m.spin_cpu_per, m.spin_cpu_tok);
-    if (m.park_us > 0.0) fill(hot, m.hot_cpu0, m.hot_cpu_per, m.hot_cpu_tok);
+    fill_prices(parked, m.cpu0, m.cpu_per, m.cpu_tok, m.cpu_nb);
+    fill_prices(spun, m.spin_cpu0, m.spin_cpu_per, m.spin_cpu_tok, m.spin_cpu_nb);
+    if (m.park_us > 0.0) fill_prices(hot, m.hot_cpu0, m.hot_cpu_per, m.hot_cpu_tok, m.hot_cpu_nb);
     m.has_spin = spun.cpu1 > 0;
     m.pcie_per = copy_ms / kCopies;
     const double cpu1 = parked.cpu1;
@@ -133,10 +155,11 @@ ShareModel measure_share(CopyOne&& copy_one, CpuRun&& cpu_run, cudaStream_t st) 
 // One line at startup: what the split of the misses is based on
 inline void log_share(const char* engine, const ShareModel& m) {
     std::fprintf(stderr,
-                 "cuda %s: miss share model cpu %.3f + %.3f ms per expert (+ %.3f per further token), copy %.3f ms per "
+                 "cuda %s: miss share model cpu %.3f + %.3f ms per expert (+ %.3f per further token, %.3f per pass "
+                 "token), copy %.3f ms per "
                  "expert (1 token, n = 1: keep %d of 1, 4: %d, 8: %d; 6 tokens: %d, %d, %d)\n",
-                 engine, m.cpu0, m.cpu_per, m.cpu_tok, m.pcie_per, m.keep_for(1), m.keep_for(4), m.keep_for(8),
-                 m.keep_for(1, 6), m.keep_for(4, 6), m.keep_for(8, 6));
+                 engine, m.cpu0, m.cpu_per, m.cpu_tok, m.cpu_nb, m.pcie_per, m.keep_for(1), m.keep_for(4),
+                 m.keep_for(8), m.keep_for(1, 6), m.keep_for(4, 6), m.keep_for(8, 6));
     if (m.park_us > 0.0)
         std::fprintf(stderr,
                      "cuda %s: a passive team parks after %.0f us; calls closer than that cost %.3f + %.3f ms\n",
