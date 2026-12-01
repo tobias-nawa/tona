@@ -231,6 +231,15 @@ svc := "TONA_MODEL=" + model + " TONA_DRAFTER='" + drafter + "' TONA_PORT=" + po
 start *args: build
     TONA_ARGS={{quote(args)}} {{svc}} start
 
+# Exit 0 while the server that start made is running; its last log lines: log (the trial run of tona setup polls these)
+[private]
+alive:
+    {{svc}} alive
+
+[private]
+log:
+    {{svc}} log
+
 # Stop that service (or a server of `just run`, by its port)
 [private]
 stop:

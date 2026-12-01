@@ -81,6 +81,7 @@ start)
         cd "$repo"
         # shellcheck disable=SC2086  # cmd is deliberately split at spaces into the command line
         nohup env "${envs[@]}" $cmd >"$log" 2>&1 </dev/null &
+        echo $! >"$repo/work/tona-server.pid"
         echo "started on port $port (progress: tona, log: $log)"
         exit 0
     elif [ -f "$file" ]; then
@@ -96,6 +97,22 @@ start)
             --working-directory="$repo" "${args[@]}" $cmd
     fi
     echo "started on port $port (progress: tona, log: journalctl --user -u $unit -f)"
+    ;;
+alive)
+    # exit 0 while the server process that start made is running (the readiness poll of the trial run asks)
+    if [ "$bg" = 1 ]; then
+        pid=$(cat "$repo/work/tona-server.pid" 2>/dev/null) && [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+    else
+        [ "$(unit_port)" = "$port" ]
+    fi
+    ;;
+log)
+    # the last lines of what the server printed
+    if [ "$bg" = 1 ]; then
+        tail -n 20 "$repo/work/tona-server.log" 2>/dev/null || true
+    else
+        journalctl --user -u $unit -n 20 --no-pager 2>/dev/null || true
+    fi
     ;;
 stop)
     if [ "$(unit_port)" = "$port" ]; then

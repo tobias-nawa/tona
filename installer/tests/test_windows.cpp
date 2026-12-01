@@ -157,6 +157,7 @@ void test_checkout_steps() {
         std::string all;
         for (const in::Step& st : in::plan_steps(h, s, t)) all += st.cmd + "\n";
         EXPECT(!has(all, "jq") && has(all, "json.load"));
+        EXPECT(has(all, "just alive") && has(all, "just log"));  // the poll ends when the server is gone
         EXPECT(has(all, std::string(os) == "windows" ? "python -I" : "python3 -I"));
         EXPECT(std::string(os) != "windows" || !has(all, "python3"));
     }
