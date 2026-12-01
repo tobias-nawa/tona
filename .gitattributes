@@ -2,5 +2,6 @@
 engine/tests/data/** -text
 # The font files and their licence texts are pinned by SHA-256 (app/web/web_test.go); core.autocrlf must not touch them.
 app/web/fonts/** -text
-# Shell scripts run in Git Bash on Windows, which fails on CRLF.
+# Shell scripts run in Git Bash on Windows, which fails on CRLF (shellcheck reads *.bash too).
 *.sh text eol=lf
+*.bash text eol=lf
