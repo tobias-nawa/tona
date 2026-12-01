@@ -66,10 +66,10 @@ void test_the_file_seam() {
     set_env("TONA_USER_PATH_FILE", file.c_str());
     bool changed = false;
     EXPECT(in::update_user_path(true, dir(), changed).empty() && changed);
-    EXPECT(read_file(file) == dir() + "\n");
+    EXPECT(in::read_file(file) == dir() + "\n");
     EXPECT(in::update_user_path(true, dir(), changed).empty() && !changed);  // already there
     EXPECT(in::update_user_path(false, dir(), changed).empty() && changed);
-    EXPECT(read_file(file) == "\n");
+    EXPECT(in::read_file(file) == "\n");
     EXPECT(in::update_user_path(false, dir(), changed).empty() && !changed);
     unset_env("TONA_USER_PATH_FILE");
 }
