@@ -14,12 +14,14 @@ TABLES = [
     ("uint32_t", "iq3s_grid", 512),
     ("int8_t", "kvalues_iq4nl", 16),
 ]
+# Tables of their own headers (IQ2_XS and IQ1_S); the main table header must not carry them
+OWN_HEADER_TABLES = [("uint64_t", "iq2xs_grid", 512), ("uint64_t", "iq1s_grid", 2048)]
 
 
 def fake_llama(root: Path) -> Path:
     """Source files with the structure gen_tables.py reads and small invented contents."""
     common = ["// header"]
-    for ctype, name, n in TABLES:
+    for ctype, name, n in TABLES + OWN_HEADER_TABLES:
         values = ", ".join(str(i % 100) for i in range(n))
         common += [f"GGML_TABLE_BEGIN({ctype}, {name}, {n})", f"    {values}, // comment 99", "GGML_TABLE_END()"]
     (root / "ggml/src").mkdir(parents=True)
@@ -75,7 +77,7 @@ def test_unicode_checks_the_range_bounds(tmp_path):
         gen_tables.unicode(src)
 
 
-def test_main_writes_both_headers(tmp_path, monkeypatch, capsys):
+def test_main_writes_all_headers(tmp_path, monkeypatch, capsys):
     out = tmp_path / "engine/gguf"
     out.mkdir(parents=True)
     monkeypatch.setattr(gen_tables, "ROOT", tmp_path)
@@ -83,7 +85,12 @@ def test_main_writes_both_headers(tmp_path, monkeypatch, capsys):
     assert gen_tables.main() == 0
     assert (out / "quant_tables.h").read_text().startswith("// Lookup tables")
     assert (out / "unicode_tables.h").is_file()
-    assert capsys.readouterr().out.split() == ["engine/gguf/quant_tables.h", "engine/gguf/unicode_tables.h"]
+    assert "iq2xs_grid" in (out / "quant_tables_iq2xs.h").read_text()
+    assert "iq1s_grid" in (out / "quant_tables_iq1s.h").read_text()
+    assert capsys.readouterr().out.split() == [
+        f"engine/gguf/{n}"
+        for n in ("quant_tables.h", "quant_tables_iq2xs.h", "quant_tables_iq1s.h", "unicode_tables.h")
+    ]
 
 
 def test_committed_headers_have_the_sizes_they_declare():
