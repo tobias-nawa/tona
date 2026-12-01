@@ -27,3 +27,76 @@ bolt-4096x2-0-s2 r2: computed=0 reused=6830 prefill=0.0 dec/ag=14.49 dec_tot=28.
 bolt-4096x2-0-s2 r3: computed=0 reused=6830 prefill=0.0 dec/ag=14.44 dec_tot=28.87
 bolt-4096x2-0-s2 done: reuse mean tok/pass=1.00 (n=6)
 bolt-4096x2-I-s2 idle fit done 80 s after ready
+bolt-4096x2-I-s2 r0: computed=6830 reused=0 prefill=163.5 dec/ag=9.44 dec_tot=8.68
+bolt-4096x2-I-s2 r1: computed=0 reused=6830 prefill=0.0 dec/ag=14.54 dec_tot=29.07
+bolt-4096x2-I-s2 r2: computed=0 reused=6830 prefill=0.0 dec/ag=14.60 dec_tot=29.20
+bolt-4096x2-I-s2 r3: computed=0 reused=6830 prefill=0.0 dec/ag=14.56 dec_tot=29.11
+bolt-4096x2-I-s2 done: reuse mean tok/pass=1.00 (n=6)
+bolt-4096x4-I-s0 idle fit done 82 s after ready
+bolt-4096x4-I-s0 r0: computed=13208 reused=0 prefill=164.8 dec/ag=4.05 dec_tot=6.82
+bolt-4096x4-I-s0 r1: computed=0 reused=13208 prefill=0.0 dec/ag=8.38 dec_tot=33.13
+bolt-4096x4-I-s0 r2: computed=0 reused=13208 prefill=0.0 dec/ag=8.43 dec_tot=33.50
+bolt-4096x4-I-s0 r3: computed=0 reused=13208 prefill=0.0 dec/ag=8.40 dec_tot=33.37
+bolt-4096x4-I-s0 done: reuse mean tok/pass=1.01 (n=12)
+bolt-4096x4-0-s0 r0: computed=13208 reused=0 prefill=164.0 dec/ag=4.04 dec_tot=6.83
+bolt-4096x4-0-s0 r1: computed=0 reused=13208 prefill=0.0 dec/ag=8.35 dec_tot=32.99
+bolt-4096x4-0-s0 r2: computed=0 reused=13208 prefill=0.0 dec/ag=8.39 dec_tot=33.32
+bolt-4096x4-0-s0 r3: computed=0 reused=13208 prefill=0.0 dec/ag=8.41 dec_tot=33.40
+bolt-4096x4-0-s0 done: reuse mean tok/pass=1.01 (n=12)
+bolt-4096x4-0-s1 r0: computed=13208 reused=0 prefill=162.4 dec/ag=4.04 dec_tot=6.76
+bolt-4096x4-0-s1 r1: computed=0 reused=13208 prefill=0.0 dec/ag=8.38 dec_tot=33.14
+bolt-4096x4-0-s1 r2: computed=0 reused=13208 prefill=0.0 dec/ag=8.41 dec_tot=33.42
+bolt-4096x4-0-s1 r3: computed=0 reused=13208 prefill=0.0 dec/ag=8.41 dec_tot=33.40
+bolt-4096x4-0-s1 done: reuse mean tok/pass=1.01 (n=12)
+bolt-4096x4-I-s1 idle fit done 82 s after ready
+bolt-4096x4-I-s1 r0: computed=13208 reused=0 prefill=163.9 dec/ag=4.00 dec_tot=6.84
+bolt-4096x4-I-s1 r1: computed=0 reused=13208 prefill=0.0 dec/ag=8.38 dec_tot=33.30
+bolt-4096x4-I-s1 r2: computed=0 reused=13208 prefill=0.0 dec/ag=8.39 dec_tot=33.33
+bolt-4096x4-I-s1 r3: computed=0 reused=13208 prefill=0.0 dec/ag=8.39 dec_tot=33.31
+bolt-4096x4-I-s1 done: reuse mean tok/pass=1.01 (n=12)
+bolt-4096x4-I-s2 idle fit done 82 s after ready
+bolt-4096x4-I-s2 r0: computed=13208 reused=0 prefill=163.6 dec/ag=4.07 dec_tot=6.83
+bolt-4096x4-I-s2 r1: computed=0 reused=13208 prefill=0.0 dec/ag=8.39 dec_tot=33.34
+bolt-4096x4-I-s2 r2: computed=0 reused=13208 prefill=0.0 dec/ag=8.40 dec_tot=33.36
+bolt-4096x4-I-s2 r3: computed=0 reused=13208 prefill=0.0 dec/ag=8.41 dec_tot=33.39
+bolt-4096x4-I-s2 done: reuse mean tok/pass=1.01 (n=12)
+bolt-4096x4-0-s2 r0: computed=13208 reused=0 prefill=162.5 dec/ag=4.07 dec_tot=6.79
+bolt-4096x4-0-s2 r1: computed=0 reused=13208 prefill=0.0 dec/ag=8.40 dec_tot=33.35
+bolt-4096x4-0-s2 r2: computed=0 reused=13208 prefill=0.0 dec/ag=8.40 dec_tot=33.36
+bolt-4096x4-0-s2 r3: computed=0 reused=13208 prefill=0.0 dec/ag=8.38 dec_tot=33.28
+bolt-4096x4-0-s2 done: reuse mean tok/pass=1.01 (n=12)
+bolt-16384x1-0-s0 r0: computed=15546 reused=0 prefill=154.2 dec/ag=17.90 dec_tot=17.90
+bolt-16384x1-0-s0 r1: computed=0 reused=15546 prefill=0.0 dec/ag=17.94 dec_tot=17.94
+bolt-16384x1-0-s0 r2: computed=0 reused=15546 prefill=0.0 dec/ag=18.01 dec_tot=18.01
+bolt-16384x1-0-s0 r3: computed=0 reused=15546 prefill=0.0 dec/ag=17.98 dec_tot=17.98
+bolt-16384x1-0-s0 done: reuse mean tok/pass=1.00 (n=3)
+bolt-16384x1-I-s0 idle fit done 131 s after ready
+bolt-16384x1-I-s0 r0: computed=15546 reused=0 prefill=154.2 dec/ag=17.97 dec_tot=17.97
+bolt-16384x1-I-s0 r1: computed=0 reused=15546 prefill=0.0 dec/ag=18.01 dec_tot=18.01
+bolt-16384x1-I-s0 r2: computed=0 reused=15546 prefill=0.0 dec/ag=17.91 dec_tot=17.91
+bolt-16384x1-I-s0 r3: computed=0 reused=15546 prefill=0.0 dec/ag=18.02 dec_tot=18.02
+bolt-16384x1-I-s0 done: reuse mean tok/pass=1.00 (n=3)
+bolt-16384x1-I-s1 idle fit done 131 s after ready
+bolt-16384x1-I-s1 r0: computed=15546 reused=0 prefill=154.2 dec/ag=17.98 dec_tot=17.98
+bolt-16384x1-I-s1 r1: computed=0 reused=15546 prefill=0.0 dec/ag=18.02 dec_tot=18.02
+bolt-16384x1-I-s1 r2: computed=0 reused=15546 prefill=0.0 dec/ag=18.03 dec_tot=18.03
+bolt-16384x1-I-s1 r3: computed=0 reused=15546 prefill=0.0 dec/ag=18.03 dec_tot=18.03
+bolt-16384x1-I-s1 done: reuse mean tok/pass=1.00 (n=3)
+bolt-16384x1-0-s1 r0: computed=15546 reused=0 prefill=154.2 dec/ag=18.04 dec_tot=18.04
+bolt-16384x1-0-s1 r1: computed=0 reused=15546 prefill=0.0 dec/ag=18.03 dec_tot=18.03
+bolt-16384x1-0-s1 r2: computed=0 reused=15546 prefill=0.0 dec/ag=17.98 dec_tot=17.98
+bolt-16384x1-0-s1 r3: computed=0 reused=15546 prefill=0.0 dec/ag=17.92 dec_tot=17.92
+bolt-16384x1-0-s1 done: reuse mean tok/pass=1.00 (n=3)
+bolt-16384x1-0-s2 r0: computed=15546 reused=0 prefill=154.2 dec/ag=17.93 dec_tot=17.93
+bolt-16384x1-0-s2 r1: computed=0 reused=15546 prefill=0.0 dec/ag=17.92 dec_tot=17.92
+bolt-16384x1-0-s2 r2: computed=0 reused=15546 prefill=0.0 dec/ag=17.97 dec_tot=17.97
+bolt-16384x1-0-s2 r3: computed=0 reused=15546 prefill=0.0 dec/ag=17.91 dec_tot=17.91
+bolt-16384x1-0-s2 done: reuse mean tok/pass=1.00 (n=3)
+bolt-16384x1-I-s2 idle fit done 133 s after ready
+bolt-16384x1-I-s2 r0: computed=15546 reused=0 prefill=154.3 dec/ag=17.97 dec_tot=17.97
+bolt-16384x1-I-s2 r1: computed=0 reused=15546 prefill=0.0 dec/ag=18.02 dec_tot=18.02
+bolt-16384x1-I-s2 r2: computed=0 reused=15546 prefill=0.0 dec/ag=17.95 dec_tot=17.95
+bolt-16384x1-I-s2 r3: computed=0 reused=15546 prefill=0.0 dec/ag=17.99 dec_tot=17.99
+bolt-16384x1-I-s2 done: reuse mean tok/pass=1.00 (n=3)
+ALL_BATCH_MULTI_BENCH_DONE
+AB-DONE

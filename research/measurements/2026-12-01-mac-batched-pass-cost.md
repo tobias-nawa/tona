@@ -740,3 +740,29 @@ planner effect is shown at 16K x 2; the -2.5 % of the first run and the -0.5 % m
 text lottery of slot 0 produces (+-0.7 % in the sum, more in the combined rate). Not proven: with 4 and 7 rounds a true
 loss below 1.5 % stays possible; a check without the text lottery would need a fixed text under the derived costs, which
 the idle fit does not offer (it is frozen under the deterministic switch). No fix is made: no clamp is indicated.
+
+## Result: Bolt A/B, old table against derived costs (stage (c), 2026-12-01 23:27 to 2026-12-02 00:17, build `99e47bb3`)
+
+18 starts as planned (3 per arm and cell, 3 reuse rounds each). Conditions: quiet check before warning (load average 1.4),
+after warning (load average 1.8); no pause of the gate. Logs: `2026-12-01-mac-batched-pass-cost-logs/ab-bolt/`.
+
+Combined decode, tok/s, mean over 9 rounds per arm (min to max):
+
+| Cell | Arm 0 (old table) | Arm I (idle fit) | I against 0 | Tokens per pass 0 / I | Texts 0 / I |
+|---|---|---|---|---|---|
+| Bolt 4K x 2 | 29.01 (28.87 to 29.14) | 29.03 (28.93 to 29.20) | +0.1 % | 1.00 / 1.00 | 1 / 1 |
+| Bolt 4K x 4 | 33.30 (32.99 to 33.42) | 33.34 (33.13 to 33.50) | +0.1 % | 1.01 / 1.01 | 1 / 1 |
+| Bolt 16K x 1 | 17.96 (17.91 to 18.03) | 18.00 (17.91 to 18.03) | +0.2 % | 1.00 / 1.00 | 1 / 1 |
+
+Idle fit of Bolt (4K x 4, 16K x 1): width 1, 2, 4, 8 = 45.6 / 65.2 / 108.2 / 194.3 ms and 48.0 / 64.2 / 108.4 / 196.8 ms,
+per token and 1000 positions 0.51 and 0.47 ms, rollback 2.4 + 0.73 to 0.82 per token ms; fit done 80 to 133 s after the
+server was ready.
+
+Reading against the plan (+-2 %): met, all three cells within +0.2 %, the same text in every round of both arms. Bolt
+without a drafter runs 1.0 tokens per pass, so the planner has no draft width to choose and the costs change nothing, as
+the plan expected. The derived costs pay only with the LiLiCorr drafter (stage (b): `cd` arm), whose A/B needs the build
+with C and is not part of this branch.
+
+Decision: the Bolt runner keeps `TONA_METAL_COSTS=0` as the default (opt-in); the fit works (functional check above, 18
+starts without a failed request) but buys nothing without a drafter. Raising the default is a decision for the pull request
+that brings the drafter.
