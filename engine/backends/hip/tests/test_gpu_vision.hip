@@ -4,7 +4,7 @@
 #include <cmath>
 
 #include "backends/hip/vision/encoder_hip.h"
-#include "media/tests/vision_fixture.h"
+#include "media/image/tests/vision_fixture.h"
 #include "testing/test_support.h"
 
 using namespace tona::vision;

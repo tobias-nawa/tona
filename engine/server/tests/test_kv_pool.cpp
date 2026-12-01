@@ -100,6 +100,17 @@ void test_priority_env_overrides() {
         EXPECT(effective_vram_reserve_mb(Priority::Tona) == 1536);
         EXPECT(effective_preempt_quantum_ms(Priority::Tona) == 1234);
     }
+    {
+        // The reserve of the KV split (plan_kv_split reads vram_reserve_bytes(priority())): it follows the priority
+        EnvGuard g_p("TONA_PRIORITY", "work");
+        EnvGuard g_r("TONA_VRAM_RESERVE_MB", nullptr);
+        EXPECT(vram_reserve_bytes(priority()) == (2048ll << 20));
+    }
+    {
+        EnvGuard g_p("TONA_PRIORITY", nullptr);
+        EnvGuard g_r("TONA_VRAM_RESERVE_MB", nullptr);
+        EXPECT(vram_reserve_bytes(priority()) == (1024ll << 20));  // the value before the change
+    }
 }
 
 void test_kv_pool_accounting() {

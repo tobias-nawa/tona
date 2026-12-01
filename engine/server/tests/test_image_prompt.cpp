@@ -4,7 +4,7 @@
 #include <stdexcept>
 
 #include "gguf/tokenizer.h"
-#include "media/tests/vision_fixture.h"
+#include "media/image/tests/vision_fixture.h"
 #include "models/model_registry.h"
 #include "server/image_rows.h"
 #include "server/prompt_images.h"

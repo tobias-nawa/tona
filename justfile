@@ -51,7 +51,7 @@ setup-tona *args: build
 # Configure and build the engine
 [group('every day')]
 build:
-    {{env}} cmake -S engine -B {{build_dir}} -G Ninja {{engine_flags}} >/dev/null && cmake --build {{build_dir}}
+    {{env}} scripts/build-lock.sh {{build_dir}} cmake -S engine -B {{build_dir}} -G Ninja {{engine_flags}} >/dev/null && scripts/build-lock.sh {{build_dir}} cmake --build {{build_dir}}
 
 # Format the files changed since the base branch (clang-format, ruff format; same pinned versions as the gates)
 [group('every day')]
@@ -164,8 +164,8 @@ baseline target="llamacpp-hip":
 # The unit tests with AddressSanitizer and UndefinedBehaviorSanitizer (CI job `engine-sanitizers`)
 [group('deep')]
 sanitize:
-    cmake -S engine -B work/build/sanitize -G Ninja -DCMAKE_BUILD_TYPE=Debug -DTONA_SANITIZE=ON -DTONA_MARCH=x86-64-v3 -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent >/dev/null
-    cmake --build work/build/sanitize
+    scripts/build-lock.sh work/build/sanitize cmake -S engine -B work/build/sanitize -G Ninja -DCMAKE_BUILD_TYPE=Debug -DTONA_SANITIZE=ON -DTONA_MARCH=x86-64-v3 -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent >/dev/null
+    scripts/build-lock.sh work/build/sanitize cmake --build work/build/sanitize
     ctest --test-dir work/build/sanitize -L unit --output-on-failure
 
 # Fuzz the parsers (api, gguf, minisig; libFuzzer, ASan, UBSan): seconds per target, optionally the targets; one folder per target in work/fuzz, crashes in <target>/findings
@@ -252,24 +252,36 @@ _free-port:
 # Unit tests without model and GPU (no toolchain): the tests CI runs in `engine-cpu-tests`
 [private]
 _test-cpu:
-    cmake -S engine -B work/build/cpu -G Ninja -DTONA_MARCH=x86-64-v3 -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent >/dev/null
-    cmake --build work/build/cpu
+    scripts/build-lock.sh work/build/cpu cmake -S engine -B work/build/cpu -G Ninja -DTONA_MARCH=x86-64-v3 -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent >/dev/null
+    scripts/build-lock.sh work/build/cpu cmake --build work/build/cpu
     ctest --test-dir work/build/cpu -L unit --output-on-failure
 
 # CPU token check on the mini models, built from the committed headers (exact logits run in CI job `mini-tokens`; local `just test` checks tokens only so other GCC/libm versions pass). 4 threads as on the CI runner: with every thread of a busy 32-thread machine the spinning OpenMP team takes minutes instead of 26 s
 [private]
 _mini-check:
-    cmake -S engine -B work/build/cpu -G Ninja -DTONA_MARCH=x86-64-v3 -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent >/dev/null
-    cmake --build work/build/cpu --target tona-ref tona-check
+    scripts/build-lock.sh work/build/cpu cmake -S engine -B work/build/cpu -G Ninja -DTONA_MARCH=x86-64-v3 -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent >/dev/null
+    scripts/build-lock.sh work/build/cpu cmake --build work/build/cpu --target tona-ref tona-check
     OMP_NUM_THREADS=${OMP_NUM_THREADS:-4} python3 tools/mini_token_check.py compare --tokens-only --build work/build/cpu
     python3 tools/cpu_backend_check.py --build work/build/cpu
 
 # Installer build and tests (CI job `installer`; no toolchain)
 [private]
 _test-installer:
-    cmake -S installer -B work/build/installer-test -G Ninja >/dev/null
-    cmake --build work/build/installer-test
+    scripts/build-lock.sh work/build/installer-test cmake -S installer -B work/build/installer-test -G Ninja >/dev/null
+    scripts/build-lock.sh work/build/installer-test cmake --build work/build/installer-test
     ctest --test-dir work/build/installer-test --output-on-failure
+
+# Browser tests of tona-app (app/uitest): pinned Chromium, screenshots against the baselines; `just test-ui --update` rewrites them (not part of `just test`: it downloads a browser)
+[group('every day')]
+test-ui *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    venv=work/venv-ui
+    [ -x "$venv/bin/python" ] || python3 -m venv "$venv"
+    "$venv/bin/pip" install -q --require-hashes -r app/uitest/requirements.txt
+    scripts/go.sh -C app build -o ../work/uifixture ./cmd/uifixture
+    python3 app/uitest/setup_browser.py
+    "$venv/bin/python" app/uitest/run.py {{args}}
 
 # Go tests of tona-app with the race detector, then the cross-compile check for every target system (CI job ubuntu-no-gpu runs it through just test)
 [private]
@@ -322,8 +334,8 @@ _api-test:
 # Compile databases for clang-tidy (configure only, no build)
 [private]
 _configure:
-    {{env}} cmake -S engine -B {{build_dir}} -G Ninja {{engine_flags}} >/dev/null
-    {{env}} cmake -S installer -B {{installer_dir}} -G Ninja >/dev/null
+    {{env}} scripts/build-lock.sh {{build_dir}} cmake -S engine -B {{build_dir}} -G Ninja {{engine_flags}} >/dev/null
+    {{env}} scripts/build-lock.sh {{installer_dir}} cmake -S installer -B {{installer_dir}} -G Ninja >/dev/null
 
 # macOS: clang-tidy wheel for tools/gates/tidy.py in work/venv-tidy (Linux uses the ROCm toolchain's)
 [private]

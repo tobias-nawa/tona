@@ -7,7 +7,7 @@
 #include <memory>
 #include <vector>
 
-#include "media/image_encoder.h"
+#include "media/image/image_encoder.h"
 
 namespace tona::vision {
 

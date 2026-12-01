@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-#include "media/image_decode.h"
+#include "media/image/image_decode.h"
 #include "models/chat/chat_format.h"
 
 namespace tona::server {
