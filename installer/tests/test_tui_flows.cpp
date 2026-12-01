@@ -218,9 +218,8 @@ void test_not_enough_space() {
     SEE(s, "5/6");
 }
 
-// Windows: the Go page lists the step that puts `tona` on the command line. fix/windows-user-path removes it (the
-// command is current\bin\tona.exe): when that lands, this is the one line to change.
-constexpr bool kWindowsHasCommandStep = true;
+// Windows: no step puts `tona` on the command line (the command is current\bin\tona.exe, found through the user PATH).
+constexpr bool kWindowsHasCommandStep = false;
 
 void test_windows_machine() {
     Session s(amd_pc("windows"));
