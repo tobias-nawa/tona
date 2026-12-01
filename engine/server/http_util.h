@@ -5,7 +5,7 @@
 #include <string>
 #include <string_view>
 
-#include "server/chat.h"
+#include "models/chat/chat.h"
 #include "server/job.h"
 
 namespace tona::server {

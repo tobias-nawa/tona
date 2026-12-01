@@ -10,7 +10,7 @@ namespace {
 constexpr double GIB = 1073741824.0;
 
 // Share of RAM (after the system) kept for the user's programs per answer. 64 GB gives 27, 20 and 8 GB; the Tona
-// share (33, 40, 52 GB) stays above the 31.6 GB from which the reference backend pins all experts, where more RAM
+// share (33, 40, 52 GB) stays above the 31.6 GB from which the HIP backend pins all experts, where more RAM
 // gained nothing (research/measurements/2026-10-27-ram-limit.md).
 constexpr double kProgramsShare[] = {0.45, 0.33, 0.13};
 

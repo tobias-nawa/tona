@@ -117,7 +117,7 @@ tona *args: build
 # One answer without a server (prompt in chat format, thinking off)
 [group('run')]
 ask prompt n="200": build
-    {{env}} {{limited}} TONA_EXPERT_PROFILE={{profile}} {{build_dir}}/tona-gpu-gen {{model}} \
+    {{env}} {{limited}} TONA_EXPERT_PROFILE={{profile}} {{build_dir}}/tona-hip-gen {{model}} \
         "$(printf '<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n' {{quote(prompt)}})" \
         -n {{n}} --mega --dflash {{drafter}}
 
@@ -149,7 +149,7 @@ bench runs="3" *env_vars: build
 # Verify pass without reloading (time per pass with 1 to 4 tokens, profile of the steps)
 [group('measure')]
 bench-pass: build
-    {{env}} for nb in 1 2 3 4; do {{limited}} TONA_FAKE_EXPERTS=1 TONA_BENCH_NB=$nb {{build_dir}}/tona-gpu-gen {{model}} "def fib(n):" --mega --batch-bench 200 | grep '^B ='; done
+    {{env}} for nb in 1 2 3 4; do {{limited}} TONA_FAKE_EXPERTS=1 TONA_BENCH_NB=$nb {{build_dir}}/tona-hip-gen {{model}} "def fib(n):" --mega --batch-bench 200 | grep '^B ='; done
 
 # A/B speed comparison of two server variants, stops when the result is clear (options: scripts/ab.py --help, docs/contribute/testing.md)
 [group('measure')]
@@ -191,7 +191,7 @@ coverage base="":
 # Cross-check against the CPU reference (top-1 and logit deviation)
 [group('deep')]
 cross-check steps="6": build
-    {{env}} {{limited}} {{build_dir}}/tona-gpu-gen {{model}} "The capital of France is" -n 4 --check {{steps}} --mega 2>&1 | grep -E '^(Check|Error):'
+    {{env}} {{limited}} {{build_dir}}/tona-hip-gen {{model}} "The capital of France is" -n 4 --check {{steps}} --mega 2>&1 | grep -E '^(Check|Error):'
 
 # The same gates on every file and the whole git history; may be red until the clean-up is done
 [group('deep')]
@@ -269,6 +269,18 @@ _test-installer:
     scripts/build-lock.sh work/build/installer-test cmake -S installer -B work/build/installer-test -G Ninja >/dev/null
     scripts/build-lock.sh work/build/installer-test cmake --build work/build/installer-test
     ctest --test-dir work/build/installer-test --output-on-failure
+
+# Browser tests of tona-app (app/uitest): pinned Chromium, screenshots against the baselines; `just test-ui --update` rewrites them (not part of `just test`: it downloads a browser)
+[group('every day')]
+test-ui *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    venv=work/venv-ui
+    [ -x "$venv/bin/python" ] || python3 -m venv "$venv"
+    "$venv/bin/pip" install -q --require-hashes -r app/uitest/requirements.txt
+    scripts/go.sh -C app build -o ../work/uifixture ./cmd/uifixture
+    python3 app/uitest/setup_browser.py
+    "$venv/bin/python" app/uitest/run.py {{args}}
 
 # Go tests of tona-app with the race detector, then the cross-compile check for every target system (CI job ubuntu-no-gpu runs it through just test)
 [private]

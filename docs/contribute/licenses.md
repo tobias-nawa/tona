@@ -29,6 +29,11 @@ model's own licence. The installer shows it in the model details (key `i`); reco
 - **Ornith.** MIT as declared by the publisher; the licence file is missing on Hugging Face
   ([evidence](../../research/2026-11-25-ornith-license.md)).
 - **Bolt.** OpenMDW-1.1.
+- **Inkling-2-Mini.** Weights under Apache-2.0 (card and GGUF header), plus the binding
+  [Model Acceptable Use Policy](https://thinkingmachines.ai/model-acceptable-use-policy/) of the publisher. Source of the
+  GGUF files: [ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF](https://huggingface.co/ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF);
+  neither repository carries a licence file. The installer shows the policy and the user accepts it before the weights
+  are fetched. The policy text is not yet read in full ([research/76-inkling-port.md](../../research/76-inkling-port.md)).
 - **Mini-model headers.** [data/mini-models/](../../data/mini-models/README.md) holds the tokenizer, chat template and tensor
   directory of the four models above (no weights) under their own licences, with the licence texts next to them.
 
@@ -50,7 +55,8 @@ package or repository declares (PyPI metadata, GitHub licence field), read on 20
 | cpp-httplib (`LICENSE-httplib`), nlohmann/json (`LICENSE-nlohmann-json`), llama.cpp / ggml (`LICENSE-ggml`) | vendored in `engine/third_party/` | MIT |
 | stb_image (`stb_image.h`, `LICENSE-stb`) | vendored in `engine/third_party/`, v2.34 at commit `6b5799bae8a1fe3792691ef4b72ae26434c3e799` | MIT or public domain (the file offers both) |
 | rocm, rocm-profiler, rocm-sdk-core, rocm-sdk-devel, rocm-sdk-device-gfx1200, rocm-sdk-libraries | `toolchain/rocm-10.1.lock` (AMD wheels) | many open-source licences per component; texts in `LICENSES.txt` next to the libraries (not read per package) |
-| CUDA Toolkit (nvcc, cudart; cuBLASLt is loaded at run time from the system) | system install, minimum 13.0 (`find_package(CUDAToolkit 13.0 REQUIRED)` in `engine/backend/cuda/CMakeLists.txt`; built and tested with 13.0 (RTX 4090 VM), 13.2 (RTX 5060 Ti VM), 13.4 and 13.5, [docs/backends/cuda.md](../backends/cuda.md)) | NVIDIA CUDA Toolkit EULA, system install, not shipped |
+| CUDA Toolkit (nvcc, cudart; cuBLASLt is loaded at run time from the system) | system install, minimum 13.0 (`find_package(CUDAToolkit 13.0 REQUIRED)` in `engine/backends/cuda/CMakeLists.txt`; built and tested with 13.0 (RTX 4090 VM), 13.2 (RTX 5060 Ti VM), 13.4 and 13.5, [docs/backends/cuda.md](../backends/cuda.md)) | NVIDIA CUDA Toolkit EULA, system install, not shipped |
+| CUDA Toolkit 13.5.0 redistributable archives (cuda_nvcc 13.5.37, libnvvm 13.5.37, cuda_cudart 13.5.37, cccl 13.3.5.0.6, cuda_crt 13.5.37, cuda_profiler_api 13.5.25, `windows-x86_64`) | CI job `engine-windows-cuda` in `.github/workflows/tests.yml`: downloaded from NVIDIA's `redist` server, sha256 of each archive pinned in the job (from `redistrib_13.5.0.json`), build only, no GPU, not shipped (issue #128) | NVIDIA CUDA Toolkit EULA |
 | pre-commit, cfgv, identify, nodeenv, platformdirs, python-discovery, virtualenv, filelock, pyyaml | `tools/gates/requirements.txt` | MIT (nodeenv: BSD) |
 | distlib | same | PSF-2.0 |
 | packaging | same, `tools/tests/requirements.txt` | Apache-2.0 or BSD-2-Clause |
@@ -63,6 +69,9 @@ package or repository declares (PyPI metadata, GitHub licence field), read on 20
 | chardet | same | 0BSD |
 | pathspec | same | MPL-2.0 |
 | pyte | `scripts/screenshot-requirements.txt` | LGPL-3.0 (used by a script, not shipped) |
+| playwright (Python package; the wheel carries its Node.js driver) | `app/uitest/requirements.txt` (browser tests of tona-app, run in CI job `ui-app`, not shipped) | Apache-2.0 (the bundled Node.js driver and its modules: MIT, ISC, BSD, Apache-2.0; `ThirdPartyNotices.txt` in the wheel) |
+| greenlet | same | MIT and PSF-2.0 |
+| Chrome for Testing 159.0.8154.6, headless shell (Chromium build named by playwright 1.65.2, v1255) | `app/uitest/browser.lock.toml`, `app/uitest/setup_browser.py`: downloaded once, SHA-256 checked, run by the browser tests only, not shipped | BSD-3-Clause (Chromium); bundled third-party code under its own permissive licences (listed in the Chromium credits, `chrome://credits` of the full browser) |
 | sentence-transformers, transformers, pillow and torchvision (the image and video processors of the EmbeddingGemma 2 configuration) | `bench/retrieval/venv.sh`: a venv under `work/` for the retrieval yardstick (a research tool, pinned by version there, not shipped, not in CI) | Apache-2.0 (pillow: MIT-CMU, torchvision: BSD-3-Clause) |
 | torch | same | Apache-2.0, BSD-2-Clause, BSD-3-Clause, BSL-1.0, ISC, MIT, Zlib, LLVM exception (PyPI metadata) |
 | clang-tidy | `tools/gates/requirements-tidy-macos.txt` | Apache-2.0 with LLVM exception (PyPI says "Apache 2.0") |

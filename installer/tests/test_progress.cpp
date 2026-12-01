@@ -14,7 +14,7 @@
 #include "core/progress.h"
 #include "core/release_steps.h"
 #include "core/space.h"
-#include "tests/test_support.h"
+#include "testing/test_support.h"
 #include "tui.h"
 
 namespace in = tona::install;

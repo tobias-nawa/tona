@@ -27,17 +27,17 @@
 #include <string>
 #include <vector>
 
-#include "backend/backend.h"
-#include "backend/env.h"
-#include "backend/priority.h"
-#include "cpu/dflash.h"
-#include "model/model_base.h"
-#include "model/tokenizer.h"
-#include "server/chat_format.h"
+#include "base/env.h"
+#include "core/backend.h"
+#include "core/memory/priority.h"
+#include "core/spec/cycle_gate.h"
+#include "core/spec/draft_calib.h"
+#include "gguf/tokenizer.h"
+#include "models/chat/chat_format.h"
+#include "models/model_base.h"
+#include "models/nemotron_h/dflash.h"
 #include "server/sampling.h"
 #include "server/suffix.h"
-#include "spec/cycle_gate.h"
-#include "spec/draft_calib.h"
 
 namespace tona::server {
 
@@ -130,8 +130,10 @@ struct ParkedSnap {
 
 class Generator {
 public:
-    // dfl: DFlash2 drafter; nullptr: drafts come from the MTP head in mg
-    Generator(const ModelBase& m, backend::Backend& mg, ref::DFlash* dfl, const Tokenizer& tok, const ChatFormat& chat);
+    // dfl: DFlash2 drafter; nullptr: drafts come from the MTP head in the backend
+    Generator(const ModelBase& m, backend::Backend& be, ref::DFlash* dfl, const Tokenizer& tok, const ChatFormat& chat);
+    // The token that closes a thinking block in this model family (-1: none in the vocabulary)
+    int32_t think_end_token() const { return think_end_; }
 
     // Compute the prompt to the end; afterwards the logits of the last token are ready
     PrefillInfo prefill(const std::vector<int32_t>& prompt);
@@ -154,9 +156,9 @@ public:
     bool park_stream(Stream& s, ParkedSnap& out);
     // Restore a parked stream onto a free slot (not in busy) and release the parked snapshot.
     bool resume_stream(Stream& s, ParkedSnap& in, const std::vector<int>& busy);
-    int seqs() const { return mg_.seqs(); }
-    void use_slot(int s) { mg_.use_slot(s); }
-    bool idle_tick() { return mg_.vram_tick(); }  // engine thread, no request running
+    int seqs() const { return backend_.seqs(); }
+    void use_slot(int s) { backend_.use_slot(s); }
+    bool idle_tick() { return backend_.vram_tick(); }  // engine thread, no request running
     // Work priority under short VRAM: if the backend asked, stash the least recently used idle conversation (not in
     // busy, never a running stream) to RAM and release its slot. True if one was parked.
     bool park_idle_if_requested(const std::vector<int>& busy);
@@ -169,9 +171,9 @@ public:
     // Forget the running conversation without stashing it (the warm-up after the load): position 0, nothing in the
     // prompt cache, the drafter fed. The next prompt starts from scratch like on a server nobody used yet.
     void discard_running() {
-        if (pending_ && dfl_) mg_.draft(pending_, nullptr, 0);
+        if (pending_ && dfl_) backend_.draft(pending_, nullptr, 0);
         pending_ = 0;
-        if (mg_.pos() > 0 || mg_.has_state()) mg_.reset();
+        if (backend_.pos() > 0 || backend_.has_state()) backend_.reset();
         // TONA_DETERMINISTIC carries the draft calibration, the probe counter and the block size from one request to
         // the next (finish); the warm-up must not leave its values behind, or the first request would draft other
         // widths than on a server nobody used and sampled answers (the pass structure sets the draws) would differ
@@ -185,7 +187,7 @@ public:
     }
     // After an exception: reset the megakernel; the next prefill computes from scratch
     void recover() {
-        mg_.recover();
+        backend_.recover();
         pending_ = 0;
     }
     double tokens_per_pass() const { return passes_ ? (double)gen_tokens_ / passes_ : 0; }
@@ -195,8 +197,8 @@ public:
     int64_t suffix_passes() const { return sfx_passes_; }
     int64_t suffix_tokens() const { return sfx_tokens_; }
     // for /status, only from the engine thread
-    const backend::Backend& mega() const { return mg_; }
-    backend::Backend& backend() { return mg_; }
+    const backend::Backend& backend() const { return backend_; }
+    backend::Backend& backend() { return backend_; }
     int stashed() const { return (int)stash_.size(); }
     int on_disk() const { return (int)disk_.size(); }
 
@@ -268,7 +270,7 @@ private:
     void disk_prune(const std::string& keep_path);
     bool disk_read(const OnDisk& d, Stashed& s) const;
     int pick_resume_slot(const std::vector<int>& busy);
-    std::vector<float>& snap_logits() { return snap_logits_[mg_.slot()]; }
+    std::vector<float>& snap_logits() { return snap_logits_[backend_.slot()]; }
 
     // --- drafting (draft.cpp)
     // Block for the next pass (at most cap tokens); with several conversations: n_o tokens and w * E of the others.
@@ -281,7 +283,7 @@ private:
     void draft_dflash_gated(Stream& s, int n_max);
     void catch_up_drafter();  // feed the drafter the features of the last pass
     // DFlash2 or an MTP head is present; a model without either runs one token per pass and feeds nothing
-    bool has_drafter() const { return dfl_ || mg_.has_mtp(); }
+    bool has_drafter() const { return dfl_ || backend_.has_mtp(); }
     // MTP head chain: begin after the catch-up, push evaluates the proposal (true: continue with s.blk.back()), end
     // shortens. Several conversations take their steps together (mtp_step_multi)
     void chain_begin(Stream& s, bool multi, int n_o, double e_o);
@@ -310,7 +312,7 @@ private:
     void count_think(Stream& s, int32_t token);
 
     const ModelBase& m_;
-    backend::Backend& mg_;
+    backend::Backend& backend_;
     ref::DFlash* dfl_;
     int64_t max_ctx_;
     std::vector<float> last_logits_, snap_logits_[backend::SMAX];  // snap: belongs to the checkpoint, per slot
@@ -347,7 +349,7 @@ private:
     std::function<void()> yield_;
     std::function<bool()> abort_;  // warm-up only: true ends the computation at the next slice boundary
     // The 4-byte and 1-byte members last, so the class has no padding between members (clang-analyzer Padding)
-    int32_t think_end_ = -1;  // </think>
+    int32_t think_end_ = -1;  // the format's think_end() as a token
     int pending_ = 0;         // tokens of the last pass the drafter has not been fed yet
     // Slots including the running one (TONA_PROMPT_SLOTS; 1: only the running one). 4 were too few: 6 conversations in
     // turn took 97 s instead of 4.7 s of prefill (research/measurements/2026-10-26-conversations-16.md)

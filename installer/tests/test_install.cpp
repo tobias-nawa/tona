@@ -10,7 +10,7 @@
 #include "core/module.h"
 #include "core/pkgs.h"
 #include "core/steps.h"
-#include "tests/test_support.h"
+#include "testing/test_support.h"
 
 using namespace tona::install;
 

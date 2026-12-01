@@ -3,9 +3,9 @@
 #include <algorithm>
 #include <cstdlib>
 
-#include "backend/env.h"
-#include "backend/priority.h"
-#include "model/progress.h"
+#include "base/env.h"
+#include "base/progress.h"
+#include "core/memory/priority.h"
 #include "server/http_util.h"
 
 namespace tona::server {
@@ -396,7 +396,7 @@ void Engine::admit(std::shared_ptr<Job> jp) {
 // Emits a decoded token to the job: stop sequences end the stream, incomplete UTF-8 and a possible start of a stop
 // sequence are held back. false ends the generation.
 bool Engine::on_token(Act& a, int32_t t) {
-    static const int32_t think_end = tok_.find("</think>");
+    const int32_t think_end = gen_.think_end_token();
     Job& j = *a.job;
     if (j.cancel) return false;
     j.live_out = ++j.out_tokens;
@@ -445,7 +445,7 @@ void Engine::start_generation(std::shared_ptr<Job> jp) {
     a->t0 = std::chrono::steady_clock::now();
     a->resumed_at = a->t0;
     a->resume_passes = 0;
-    a->s0 = gen_.mega().stats();
+    a->s0 = gen_.backend().stats();
     Act* ap = a.get();
     a->st = gen_.begin(max_tokens, [this, ap](int32_t t) { return on_token(*ap, t); }, j.smp, weight(j));
     act_.push_back(std::move(a));

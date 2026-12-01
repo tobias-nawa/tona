@@ -25,7 +25,7 @@ Change type: <!-- exactly one word: bugfix | technique | backend | refactor | no
 
 ## Platform
 
-- Backend: <!-- e.g. hip-gfx1200 (reference), or engine/backend/<name> -->
+- Backend: <!-- e.g. hip-gfx1200, or engine/core/<name> -->
 - [ ] hardware class and concept file checked (docs/hardware/)
 
 ## Test conditions
@@ -79,10 +79,10 @@ Not measured: <!-- ids, or none; others can pick them up in the issue -->
 |---|---|---|---|
 | | | | |
 
-## Effect on the reference backend
+## Profiles affected
 
-- [ ] Reference code untouched
-- [ ] Shared code changed: reference measured before/after (bench-set, same tokens, speed within spread)
+- [ ] Backend code only: profiles named above, nothing shared changed
+- [ ] Shared code changed: measured before/after on: <profile>, counter-candidate: <profile> (bench-set, same tokens, speed within spread; `tools/select_checks.py` names the profiles)
 
 ## AI use
 

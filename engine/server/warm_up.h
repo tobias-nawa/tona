@@ -8,7 +8,7 @@
 
 #include <string>
 
-#include "model/tokenizer.h"
+#include "gguf/tokenizer.h"
 #include "server/generator.h"
 
 namespace tona::server {
