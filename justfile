@@ -24,13 +24,15 @@ run_port := env("TONA_RUN_PORT", "")
 # Server context (256K, the most the model supports; KV cache from 1 GiB in RAM). Otherwise: just ctx=65536 run
 ctx := env("TONA_CTX", "262144")
 # The ROCm toolchain on Linux; macOS builds the Metal backend with Xcode's toolchain (docs/use/macos.md)
-env := if os() == "macos" { "" } else { "source toolchain/env.sh &&" }
-engine_flags := if os() == "macos" { "-DTONA_BACKEND_METAL=ON" } else { "" }
+# Windows (Git Bash) builds the CUDA backend with MSVC from the environment of vcvars64.bat, as CI and docs/use/windows.md
+env := if os() == "macos" { "" } else if os() == "windows" { "" } else { "source toolchain/env.sh &&" }
+engine_flags := if os() == "macos" { "-DTONA_BACKEND_METAL=ON" } else if os() == "windows" { "-DCMAKE_BUILD_TYPE=Release -DTONA_MODEL=NUL -DTONA_LLAMACPP_BUILD=NUL -DTONA_BACKEND_CUDA=ON -DTONA_CUDA_ARCHS='89;120'" } else { "" }
+msvc_check := if os() == "windows" { "command -v cl >/dev/null || { echo 'cl.exe not found: run just from a Developer PowerShell for VS or after vcvars64.bat (docs/use/windows.md)' >&2; exit 1; } &&" } else { "" }
 # Memory limit for runs with the model: TONA_RAM_GB (page cache included), else RAM minus 6 GB for the rest
-limit := `if [ -n "${TONA_RAM_GB:-}" ]; then awk "BEGIN {printf \"%d\", $TONA_RAM_GB * 1e9}"; elif [ "$(uname -s)" = Darwin ]; then echo $(( $(sysctl -n hw.memsize) / 1073741824 - 6 ))G; else echo $(( $(awk '/^MemTotal:/ {print $2}' /proc/meminfo) / 1048576 - 6 ))G; fi`
+limit := if os() == "windows" { "0" } else { `if [ -n "${TONA_RAM_GB:-}" ]; then awk "BEGIN {printf \"%d\", $TONA_RAM_GB * 1e9}"; elif [ "$(uname -s)" = Darwin ]; then echo $(( $(sysctl -n hw.memsize) / 1073741824 - 6 ))G; else echo $(( $(awk '/^MemTotal:/ {print $2}' /proc/meminfo) / 1048576 - 6 ))G; fi` }
 # macOS has no systemd: no memory limit there (the Metal backend maps the model, the kernel pages it)
 # macOS keeps 6 threads: the engine sets the thread count only on Linux (backend/runtime_env.h), where it picks the physical cores
-limited := if os() == "macos" { "env OMP_NUM_THREADS=6" } else { "systemd-run --user --scope -q -p MemoryMax=" + limit + " -p MemorySwapMax=0 env" }
+limited := if os() == "macos" { "env OMP_NUM_THREADS=6" } else if os() == "windows" { "env" } else { "systemd-run --user --scope -q -p MemoryMax=" + limit + " -p MemorySwapMax=0 env" }
 
 
 # List recipes, in the order of the groups
@@ -51,7 +53,7 @@ setup-tona *args: build
 # Configure and build the engine
 [group('every day')]
 build:
-    {{env}} scripts/build-lock.sh {{build_dir}} cmake -S engine -B {{build_dir}} -G Ninja {{engine_flags}} >/dev/null && scripts/build-lock.sh {{build_dir}} cmake --build {{build_dir}}
+    {{msvc_check}} {{env}} scripts/build-lock.sh {{build_dir}} cmake -S engine -B {{build_dir}} -G Ninja {{engine_flags}} >/dev/null && scripts/build-lock.sh {{build_dir}} cmake --build {{build_dir}}
 
 # Format the files changed since the base branch (clang-format, ruff format; same pinned versions as the gates)
 [group('every day')]

@@ -21,9 +21,13 @@ fi
 unit=tona-server
 file=$HOME/.config/systemd/user/$unit.service
 port=${TONA_PORT:-8662}
+# macOS and Windows (Git Bash) have no systemd: the server is a background process that stop ends via /status
+case "$(uname -s)" in Darwin | MINGW* | MSYS* | CYGWIN*) bg=1 ;; *) bg=0 ;; esac
 # Memory limit as in just run: TONA_RAM_GB (page cache included), else RAM minus 6 GB for the rest of the system
 if [ -n "${TONA_RAM_GB:-}" ]; then
     limit=$(awk "BEGIN {printf \"%d\", $TONA_RAM_GB * 1e9}")
+elif [ "$bg" = 1 ]; then
+    limit=0  # unused without systemd
 elif [ "$(uname -s)" = Darwin ]; then
     limit=$(( $(sysctl -n hw.memsize) / 1073741824 - 6 ))G
 else
@@ -60,8 +64,8 @@ unit_port() {
     systemctl --user show $unit -p ExecStart --value | grep -o -- '--port [0-9]*' | head -1 | cut -d' ' -f2
 }
 
-if [ "$(uname -s)" = Darwin ] && { [ "${1:-}" = install ] || [ "${1:-}" = uninstall ]; }; then
-    echo "no service on macOS yet (launchd): tona start runs the server until tona stop" >&2
+if [ "$bg" = 1 ] && { [ "${1:-}" = install ] || [ "${1:-}" = uninstall ]; }; then
+    echo "no service on macOS or Windows yet (launchd, Task Scheduler): tona start runs the server until tona stop" >&2
     exit 1
 fi
 case "${1:-}" in
@@ -71,7 +75,7 @@ start)
         echo "tona-server already runs as a service on port $p; only one fits on the GPU (first: just port=$p stop)" >&2
         exit 1
     fi
-    if [ "$(uname -s)" = Darwin ]; then
+    if [ "$bg" = 1 ]; then
         # no systemd (launchd comes with the release): a background process that just stop ends via /status
         log=$repo/work/tona-server.log
         cd "$repo"
@@ -98,8 +102,9 @@ stop)
         systemctl --user stop $unit
         echo "stopped"
     elif pid=$(status | sed -n 's/.*"pid":\([0-9]*\).*/\1/p') && [ -n "$pid" ]; then
-        kill "$pid"
-        echo "SIGTERM sent to PID $pid"
+        # a native Windows process has a Windows PID that kill of Git Bash does not know
+        if [ "$bg" = 1 ] && command -v taskkill >/dev/null && taskkill //PID "$pid" //F >/dev/null 2>&1; then :; else kill "$pid"; fi
+        echo "stop sent to PID $pid"
     else
         echo "no server on port $port"
     fi

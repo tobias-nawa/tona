@@ -162,7 +162,7 @@ void test_bash_lookup() {
     EXPECT(!in::find_git_bash("C:\\Git\\cmd\\git.exe", env, [](const std::string&) { return false; }));
     EXPECT(in::windows_step_script("C:\\tona", "just build") == "cd 'C:/tona' || exit 1\njust build\n");
     EXPECT(in::bash_command_line("C:\\Git\\bin\\bash.exe", "C:\\tona\\s.sh") ==
-           "\"C:\\Git\\bin\\bash.exe\" \"C:\\tona\\s.sh\"");
+           "\"\"C:\\Git\\bin\\bash.exe\" \"C:\\tona\\s.sh\"\"");
     EXPECT(in::with_separator("C:\\tona/work/x.bin", '\\') == "C:\\tona\\work\\x.bin");
     EXPECT(in::with_separator("C:\\tona/work", '/') == "C:/tona/work");
 }
