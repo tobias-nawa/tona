@@ -53,3 +53,10 @@ Builds: A = `origin/main` `19f6c62a` (`work/build/ab-main`), B = the CUDA-adapti
 
 Tokens per pass (3.56 at 2K, 3.23 at 64K), expert hits and misses (131,540 / 21,309 at 2K; 66,050 / 8,624 at 64K) and the SHAs of both outputs (`75eff9b8784c7d4c`, `00f0153027a16adc`) are equal in
 every round and between the arms. No interval lies below the expectation: the team pool does not slow the reference; the machine was not quiet, so a clean repeat decides the 2K prefill and the 64K decode.
+
+## Clean rerun (plan, written before the run)
+
+The first run above was disturbed (quiet_check warning); this repeats it on a clean machine with the merged head. Same question, recipe,
+expectation, tooling and size as in the plan above, with: arm A `origin/main` at the time of the run, arm B the head of `feat/cuda-adaptive` after
+merging main (33be2b70), both built from clean worktrees with `cmake -S engine -G Ninja` in `work/build/ab-main` and `work/build/ab-adaptive`.
+Exclusive job through `scripts/gpu_queue.py` (label `W78-ab-pool-rerun`); `quiet_check.py` before and after; stop and re-queue if it warns.
