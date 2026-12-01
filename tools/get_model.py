@@ -33,7 +33,7 @@ def sha256_file(path: Path) -> str:
 
 def disk_name(want: dict) -> str:
     """Name on disk: save_as renames a file that comes from another repository (the split loader needs the prefix of
-    part 1, engine/model/gguf.cpp)."""
+    part 1, engine/gguf/gguf.cpp)."""
     return want.get("save_as") or Path(want["path"]).name
 
 

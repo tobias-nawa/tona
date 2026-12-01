@@ -4,7 +4,7 @@
 
 #include "client/app.h"
 #include "client/history.h"
-#include "client/text.h"
+#include "client/views/text.h"
 #include "core/catalog.h"
 #include "core/hw.h"
 #include "core/module.h"

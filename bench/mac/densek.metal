@@ -172,8 +172,8 @@ MVS_ALL(IQ4XS)
 MVS_ALL(IQ4NL)
 MVS_ALL(BF16)
 
-// Gated delta rule for B consecutive tokens of one layer, as engine/cpu/ref.cpp Forward::deltanet: per V head j and
-// state row vi: s *= alpha; d = (v - s.k) * beta; s += k * d; o = (s.q) * qscale. 128-wide rows, one simdgroup per
+// Gated delta rule for B consecutive tokens of one layer, as engine/models/ref/ref.cpp Forward::deltanet: per V head j
+// and state row vi: s *= alpha; d = (v - s.k) * beta; s += k * d; o = (s.q) * qscale. 128-wide rows, one simdgroup per
 // row (4 values per lane), state kept in registers across the B tokens and written back once.
 // Inputs per token b: q, k [nk][128] (V head j uses K head j % nk), v [nv][128], alpha, beta [nv].
 struct DnParams {

@@ -31,6 +31,7 @@ type fixture struct {
 	store  *chats.Store
 	notes  *notes.Store
 	cookie *http.Cookie
+	cfg    Config
 }
 
 // newFixture builds the handler against the engine at engineURL and signs in once.
@@ -67,7 +68,15 @@ func newFixtureControl(t *testing.T, engineURL, key string, ctl *enginectl.Contr
 	}
 	runner := &agent.Runner{Engine: eng, Notes: pages, History: hist, Confirms: &agent.Confirms{}}
 	f := &fixture{store: store, notes: pages}
-	f.h = New(Config{Port: testPort, Token: testToken, Engine: eng, Chats: store, Notes: pages, Control: ctl, Agent: runner, Web: web})
+	f.cfg = Config{Port: testPort, Token: testToken, Engine: eng, Chats: store, Notes: pages, Control: ctl, Agent: runner, Web: web}
+	f.h = New(f.cfg)
+	f.login(t)
+	return f
+}
+
+func (f *fixture) login(t *testing.T) {
+	t.Helper()
+	f.cookie = nil
 	res := f.do(t, f.api(http.MethodPost, "/api/session", `{"token":"`+testToken+`"}`))
 	if res.Code != http.StatusNoContent {
 		t.Fatalf("sign in: %d %s", res.Code, res.Body)
@@ -80,7 +89,6 @@ func newFixtureControl(t *testing.T, engineURL, key string, ctl *enginectl.Contr
 	if f.cookie == nil {
 		t.Fatal("no session cookie")
 	}
-	return f
 }
 
 // api is a request as the app's own page sends it.

@@ -1,7 +1,7 @@
 name: check
 
 # What runs here: the code gates (the same pre-commit hooks as locally) and the installer build with its tests.
-# What does not: the engine build, GPU tests, the golden comparison and speed measurements. The reference platform
+# What does not: the engine build, GPU tests, the golden comparison and speed measurements. The AMD profile hip-gfx1200
 # (RDNA4 GPU, ROCm toolchain of several GB, the model) does not exist on GitHub runners; the maintainers check it
 # locally (AGENTS.md, "Verifying", docs/contribute/verification.md level 1 to 3). clang-tidy needs that toolchain too and runs in
 # `just lint`.

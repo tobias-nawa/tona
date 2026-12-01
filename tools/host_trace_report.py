@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Per-segment means of a TONA_HOST_TRACE file (engine/backend/host_trace.h).
+"""Per-segment means of a TONA_HOST_TRACE file (engine/core/host_trace.h).
 
 host_trace_report.py TRACE [--skip N]
 

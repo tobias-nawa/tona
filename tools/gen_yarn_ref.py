@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Reference values of the YaRN frequencies for engine/tests/test_rope_yarn.cpp.
+"""Reference values of the YaRN frequencies for engine/models/tests/test_rope_yarn.cpp.
 
 The code follows transformers `_compute_yarn_parameters` (modeling_rope_utils.py) line by line, in float64 and without
-torch, and is independent of engine/backend/rope_yarn.h, which writes the same thing as a multiplier per pair.
+torch, and is independent of engine/models/rope_yarn.h, which writes the same thing as a multiplier per pair.
 
-Usage: python3 tools/gen_yarn_ref.py > engine/tests/data/yarn_ref.txt
+Usage: python3 tools/gen_yarn_ref.py > engine/testing/data/yarn_ref.txt
 Format per factor: `factor attention_factor` and one line with the 32 inverse frequencies.
 """
 

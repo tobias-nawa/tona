@@ -9,7 +9,7 @@
 #include <memory>
 #include <optional>
 
-#include "client/format.h"
+#include "client/views/format.h"
 #include "core/context_plan.h"
 #include "core/hw.h"
 #include "core/module.h"
