@@ -1,7 +1,7 @@
 # What Tona can do today
 
 What is on `main`, one line per feature. `partial`: some of it works; `planned`: not built. Rates are **decode** or
-**prefill**, measured on the reference PC ([reference-platform.md](../backends/reference-platform.md)); speeds per model and context:
+**prefill**, measured on the RX 9060 XT PC ([reference-platform.md](../backends/reference-platform.md)); speeds per model and context:
 [BENCHMARKS.md](../../BENCHMARKS.md). Other hardware has no backend yet ([backends/README.md](../backends/README.md#tiers)).
 
 ## Models and tasks
@@ -77,7 +77,7 @@ Details in [how-it-works](../how-it-works.md#how-the-engine-computes).
 ## Safety and desktop friendliness
 
 - No blocking GPU call while the megakernel waits on the CPU; waits pause the kernel after 100 ms
-  (`TONA_MEGA_YIELD_MS`) ([AGENTS.md](../../AGENTS.md#gpu-safety-reference-backend)).
+  (`TONA_MEGA_YIELD_MS`) ([AGENTS.md](../../engine/backends/hip/AGENTS.md#safety)).
 - VRAM for the desktop stays free (default 1,024 MB reserve) ([environment.md](environment.md#backend)). Giving VRAM back
   while running is a design only (`planned`, [vram-giveback.md](../architecture/vram-giveback.md)).
 - `TONA_FREE_CUS` leaves compute units to the desktop at a cost in speed; `TONA_CLOCK_HOLD` keeps the GPU clock up between

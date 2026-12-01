@@ -21,7 +21,7 @@ namespace {
 constexpr int kCommandWidth = 24;
 constexpr const char* kAgentsTitle = "Code with an agent against Tona";
 
-// The agents `tona <agent>` starts (engine/client/agent.cpp): program name and product name
+// The agents `tona <agent>` starts (engine/client/agents/agent.cpp): program name and product name
 struct AgentName {
     const char* program;
     const char* product;
@@ -110,7 +110,7 @@ void Wizard::run_install_steps() {
         reset_progress();
         state_[i] = StepState::Running;
         screen_.PostEvent(Event::Custom);
-        result_ = run_step(plan_[i], target_.dir(), [this](const std::string& l) { log_line(l); });
+        result_ = runner_(plan_[i], target_.dir(), [this](const std::string& l) { log_line(l); });
         state_[i] = result_ == 0 ? StepState::Done : StepState::Failed;
         {
             std::lock_guard lk(log_mu_);

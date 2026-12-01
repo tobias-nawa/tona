@@ -6,7 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-#include "backend/env.h"
+#include "base/env.h"
 #include "server/generator.h"
 #include "server/generator_env.h"
 
@@ -15,12 +15,12 @@ namespace tona::server {
 namespace {
 
 // TONA_LILICORR_CHECK=1: compare GPU LiLiCorr scorer output against CPU ref::LiLiCorr on the same backbone outputs
-void check_lilicorr_gpu(const ref::DFlash& dfl, const backend::Backend& mg, const std::vector<int32_t>& gpu_tok,
+void check_lilicorr_gpu(const ref::DFlash& dfl, const backend::Backend& be, const std::vector<int32_t>& gpu_tok,
                         const std::vector<float>& gpu_p) {
     static const bool on = tona::env::flag("TONA_LILICORR_CHECK");
-    if (!on || !mg.draft_logits() || !mg.draft_hidden() || !mg.draft_anchor()) return;
+    if (!on || !be.draft_logits() || !be.draft_hidden() || !be.draft_anchor()) return;
     std::vector<float> ref_p;
-    const auto ref_t = dfl.select_lilicorr(mg.draft_logits(), mg.draft_hidden(), mg.draft_anchor(), &ref_p);
+    const auto ref_t = dfl.select_lilicorr(be.draft_logits(), be.draft_hidden(), be.draft_anchor(), &ref_p);
     int diff = 0;
     float max_dp = 0.0f;
     for (size_t i = 0; i < gpu_tok.size() && i < ref_t.size(); i++) {
@@ -28,8 +28,14 @@ void check_lilicorr_gpu(const ref::DFlash& dfl, const backend::Backend& mg, cons
         max_dp = std::max(max_dp, std::fabs(gpu_p[i] - ref_p[i]));
     }
     if (diff > 0 || max_dp > 1e-3f)
-        std::fprintf(stderr, "LILICORR_CHECK pos=%lld diff_tok=%d/%zu max_dp=%.6f\n", (long long)mg.pos(), diff,
+        std::fprintf(stderr, "LILICORR_CHECK pos=%lld diff_tok=%d/%zu max_dp=%.6f\n", (long long)be.pos(), diff,
                      gpu_tok.size(), max_dp);
+}
+
+// TONA_DRAFT_WIDTH=k: always k drafts (measures the verify cost and the acceptance per width); 0: the generator chooses
+int forced_draft_width() {
+    static const int k = (int)tona::env::integer("TONA_DRAFT_WIDTH", 0);
+    return k;
 }
 
 }  // namespace
@@ -38,9 +44,9 @@ void check_lilicorr_gpu(const ref::DFlash& dfl, const backend::Backend& mg, cons
 void Generator::catch_up_drafter() {
     if (!has_drafter()) return;
     if (!dfl_)
-        mg_.mtp_fill(-1);
+        backend_.mtp_fill(-1);
     else if (pending_)
-        mg_.draft(pending_, nullptr, 0), pending_ = 0;
+        backend_.draft(pending_, nullptr, 0), pending_ = 0;
 }
 
 // MTP head chain, split up so that several conversations can take their steps together. Per draft p = calibrated q
@@ -50,7 +56,8 @@ void Generator::catch_up_drafter() {
 // for several conversations; the chain ends before the pass exceeds BMAX. TONA_MTP_FIXED=1: always n_draft
 void Generator::chain_draw(Stream& s) {
     if (!s.qs) return;
-    s.qd.push_back(make_dist_rows(mg_.mtp_logits(), mg_.mtp_rows(), [&](size_t r) { return mg_.mtp_token(r); }, s.smp));
+    s.qd.push_back(make_dist_rows(
+        backend_.mtp_logits(), backend_.mtp_rows(), [&](size_t r) { return backend_.mtp_token(r); }, s.smp));
     s.ch_pk.token = sample(s.qd.back(), s.rng), s.ch_pk.q = s.qd.back().prob(s.ch_pk.token);
 }
 
@@ -72,8 +79,10 @@ bool Generator::chain_push(Stream& s) {
                            : t_mpass_[k + 1] + t_fill_ + k * t_step_) +
                depth_cost(k + 1, s.dpos) + reject_cost(k, run, e);
     };
+    const int kf = forced_draft_width();
+    const int nmax = kf > 0 ? std::min(kf, s.ch_nmax) : s.ch_nmax;
     const int i = s.ch_i;
-    if (i >= s.ch_nmax) return false;
+    if (i >= nmax) return false;
     const double e_o = s.ch_eo, w = s.ch_w;
     s.raw_q.push_back(s.ch_pk.q);
     const double p = s.mcal[s.greedy ? 0 : 1].predict(s.raw_q.back(), i);
@@ -83,15 +92,17 @@ bool Generator::chain_push(Stream& s) {
     s.ch_i = i + 1;
     const double rate = (e_o + w * s.ch_e) / cost(i + 1, s.ch_run, s.ch_e);
     if (rate > s.ch_best_rate) s.ch_best_rate = rate, s.ch_best = i + 1;
-    if (i + 1 == s.ch_nmax) return false;
+    if (kf > 0) s.ch_best = i + 1;
+    if (i + 1 == nmax) return false;
     const double next_run = s.ch_run * p, next_e = s.ch_e + next_run;
-    if (!fixed && !s.ch_probe && (e_o + w * next_e) / cost(i + 2, next_run, next_e) <= s.ch_best_rate) return false;
+    if (kf == 0 && !fixed && !s.ch_probe && (e_o + w * next_e) / cost(i + 2, next_run, next_e) <= s.ch_best_rate)
+        return false;
     return true;
 }
 
 void Generator::chain_end(Stream& s) {
     static const bool fixed = tona::env::flag("TONA_MTP_FIXED");
-    s.fixed = fixed || s.ch_probe;
+    s.fixed = fixed || s.ch_probe || forced_draft_width() > 0;
     if (!s.fixed && !s.ch_multi) s.blk.resize(1 + s.ch_best);
     if (s.qd.size() > s.blk.size() - 1) s.qd.resize(s.blk.size() - 1);
     s.ms_drf = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - s.ch_t0).count();
@@ -114,18 +125,28 @@ void Generator::draft_from_history(Stream& s, int n_draft) {
 // was only begun (defer), advance finishes it
 bool Generator::draft_mtp(Stream& s, int n_draft, bool multi, int n_o, double e_o, bool defer) {
     s.ch_t0 = std::chrono::steady_clock::now();
-    mg_.mtp_keep_logits(s.qs);
-    s.ch_pk = mg_.mtp_fill(s.last);
+    backend_.mtp_keep_logits(s.qs);
+    s.ch_pk = backend_.mtp_fill(s.last);
     chain_draw(s);
     chain_begin(s, multi, n_o, e_o);
     s.ch_nmax = multi ? std::min(n_draft, backend::BMAX - n_o - 1) : n_draft;
     if (defer) return false;
     while (chain_push(s)) {
-        s.ch_pk = mg_.mtp_step(s.blk.back());
+        s.ch_pk = backend_.mtp_step(s.blk.back());
         chain_draw(s);
     }
     chain_end(s);
     return true;
+}
+
+// One conversation only (the cycle time of several would overlap). Gate off (backend default or TONA_DRAFT_GATE=0):
+// drafts in every cycle. A cycle ends in post(), which gives the gate its tokens and time.
+void Generator::draft_dflash_gated(Stream& s, int n_max) {
+    s.gate_on = gate_ && backend_.seqs() == 1 && !s.forcing;
+    if (s.gate_on) s.gate_t0 = std::chrono::steady_clock::now();
+    if (!s.gate_on || s.gate.use_spec()) return draft_dflash(s, n_max);
+    catch_up_drafter();  // plain cycle: only the features of the last pass go into the drafter
+    s.raw_q.clear(), s.probs.clear();
 }
 
 void Generator::draft_dflash(Stream& s, int n_max) {
@@ -133,16 +154,17 @@ void Generator::draft_dflash(Stream& s, int n_max) {
     std::vector<float> emb((size_t)(s.nd + 1) * d);
     dfl_->embed(s.last, emb.data());
     for (int i = 1; i <= s.nd; i++) dfl_->embed(dfl_->mask_token(), emb.data() + i * d);
-    mg_.draft(pending_, emb.data(), s.nd + 1);
+    backend_.draft(pending_, emb.data(), s.nd + 1);
     pending_ = 0;
     std::vector<int32_t> picked;
     if (dfl_->has_lilicorr()) {
-        if (mg_.draft_lilicorr_result(picked, s.probs))
-            check_lilicorr_gpu(*dfl_, mg_, picked, s.probs);
+        if (backend_.draft_lilicorr_result(picked, s.probs))
+            check_lilicorr_gpu(*dfl_, backend_, picked, s.probs);
         else
-            picked = dfl_->select_lilicorr(mg_.draft_logits(), mg_.draft_hidden(), mg_.draft_anchor(), &s.probs);
+            picked = dfl_->select_lilicorr(backend_.draft_logits(), backend_.draft_hidden(), backend_.draft_anchor(),
+                                           &s.probs);
     } else {
-        picked = dfl_->select(s.last, mg_.draft_logits(), mg_.draft_gate(), s.nd + 1, &s.probs);
+        picked = dfl_->select(s.last, backend_.draft_logits(), backend_.draft_gate(), s.nd + 1, &s.probs);
     }
     for (int32_t t : picked) s.blk.push_back(t);
     const int nd_keep = std::min(s.nd, n_max);
@@ -163,7 +185,8 @@ void Generator::draft_dflash(Stream& s, int n_max) {
     // Probe: every 32nd pass at full width, otherwise the calibration would get no observations after "no drafts"
     // and stay there
     if (calib && ++s.probe % 32 == 0) best = nd_keep;
-    s.blk.resize(1 + (full ? nd_keep : best));
+    const int fixed_k = forced_draft_width();
+    s.blk.resize(1 + (fixed_k > 0 ? std::min(fixed_k, nd_keep) : full ? nd_keep : best));
 }
 
 // Block for the next pass: last and drafts (thinking close, history, MTP head or DFlash2), at most cap tokens.
@@ -185,7 +208,7 @@ bool Generator::draft(Stream& s, int cap, bool multi, int n_o, double e_o, bool 
     // state; only the thinking close stays off for it, as before
     if (!has_drafter() && s.forcing) return true;
     if (sfx_min_ > 0 && !s.forcing) {
-        s.sfx_idx.sync(mg_.tokens());
+        s.sfx_idx.sync(backend_.tokens());
         s.from_sfx = s.sfx_idx.draft(s.last, std::min(s.nd, n_draft), s.sfx) >= sfx_min_ && !s.sfx.empty();
     }
     if (s.forcing)
@@ -196,8 +219,9 @@ bool Generator::draft(Stream& s, int cap, bool multi, int n_o, double e_o, bool 
         return true;
     else if (!dfl_) {
         if (!draft_mtp(s, n_draft, multi, n_o, e_o, defer)) return false;
-    } else
-        draft_dflash(s, n_draft);
+    } else {
+        draft_dflash_gated(s, n_draft);
+    }
     // Do not draft past max_tokens
     s.blk.resize(std::min<size_t>(s.blk.size(), (size_t)(s.max_tokens - s.n + 1)));
     return true;

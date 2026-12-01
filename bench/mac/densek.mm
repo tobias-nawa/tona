@@ -1,9 +1,9 @@
 // Time of the dense part of one Coder pass on the M1 Max GPU at B = 1 to 4 tokens: every non-expert weight matrix
 // of the pinned Coder file (737 mat-vecs in file order, real types and shapes, synthetic blocks) and the DeltaNet
-// state step of the 36 DeltaNet layers. Outputs are checked against engine/model/quant.cpp (mat-vecs) and the
-// recurrence of engine/cpu/ref.cpp (state step) before timing.
+// state step of the 36 DeltaNet layers. Outputs are checked against engine/gguf/quant.cpp (mat-vecs) and the
+// recurrence of engine/models/ref/ref.cpp (state step) before timing.
 // Plan and evaluation: research/measurements/2026-11-11-mac-densek.md
-// Build: clang++ -std=c++20 -O2 -fobjc-arc -Iengine bench/mac/densek.mm engine/model/quant.cpp
+// Build: clang++ -std=c++20 -O2 -fobjc-arc -Iengine bench/mac/densek.mm engine/gguf/quant.cpp
 //        -framework Metal -framework Foundation -o work/build/mac/densek
 // Usage: densek [repo root, default .] [tensor list, default work/gguf-header/coder-dense.tsv]
 //        (tensor list: name, ggml type, K, N per line, from the GGUF header of the pinned Coder file)
@@ -22,7 +22,7 @@
 #include <string>
 #include <vector>
 
-#include "model/quant.h"
+#include "gguf/quant.h"
 
 namespace {
 
@@ -59,7 +59,7 @@ std::string slurp(const std::string& p) {
 }
 
 std::string tables_msl(const std::string& root) {
-    std::string t = slurp(root + "/engine/model/quant_tables.h");
+    std::string t = slurp(root + "/engine/gguf/quant_tables.h");
     t = std::regex_replace(
         t, std::regex(R"(#pragma once|#include <cstdint>|namespace tona::tables \{|\}  // namespace.*)"), "");
     t = std::regex_replace(t, std::regex("inline constexpr uint64_t"), "constant ulong");
@@ -309,8 +309,8 @@ void time_all(const std::vector<Tensor>& ts, Dn& d, id<MTLBuffer> x, id<MTLBuffe
     }
 }
 
-// Steps of a pass in the order of the reference's program (engine/gpu/mega_build_layer.cpp): matrices that read the
-// same input form one step; key (layer, step), the head after the last layer
+// Steps of a pass in the order of the reference's program (engine/backends/hip/runtime/mega_build_layer.cpp): matrices
+// that read the same input form one step; key (layer, step), the head after the last layer
 std::pair<int, int> phase_of(const std::string& name) {
     static const std::vector<std::pair<std::string, int>> steps = {
         {"hc_attn_down", 0},   {"hc_attn_inject", 0}, {"hc_attn_up", 1},   {"attn_qkv", 2},       {"attn_gate", 2},
@@ -385,7 +385,7 @@ int main(int argc, char** argv) {
         g_q6_loads = getenv("Q6LOADS") ? atoi(getenv("Q6LOADS")) : 0;
         dev = MTLCreateSystemDefaultDevice();
         queue = [dev newCommandQueue];
-        std::string src = tables_msl(root) + slurp(root + "/engine/backend/metal/kernels/decode.metal") +
+        std::string src = tables_msl(root) + slurp(root + "/engine/backends/metal/kernels/decode.metal") +
                           slurp(root + "/bench/mac/densek.metal");
         NSError* err = nil;
         lib = [dev newLibraryWithSource:[NSString stringWithUTF8String:src.c_str()] options:nil error:&err];

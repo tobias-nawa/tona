@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -78,6 +79,7 @@ type Store struct {
 	now     func() time.Time
 	idx     map[string]idxEntry
 	journal []Entry
+	gen     atomic.Uint64 // counts the changes that went through the journal, for the search index
 	// Skipped names the entries of the folder the store ignores (links, odd names), at most 50.
 	Skipped []string
 }

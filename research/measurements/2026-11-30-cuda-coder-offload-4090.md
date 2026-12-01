@@ -1,0 +1,184 @@
+# Coder IQ1_M offloaded on a fast CPU with PCIe 4.0 x16 (RTX 4090 VM, 2026-11-30)
+
+Same VM and test conditions as `2026-11-30-cuda-bolt-offload-keep-4090.md` (RTX 4090 24 GB, 26 vCPUs of an i7-14700KF, 49 GB RAM,
+PCIe 4.0 x16, KVM guest). Build: `feat/cuda-w60` on `3fd022c9` (auto split of W51, stall guard). Raw results:
+`work/results/rtx4090vm/2026-11-30-persistent/`.
+
+## Plan
+
+**Question.** The Coder (Qwen3.8-Flash-Next GSQ-RCO IQ1_M, 58.4 GB in two files, plus the MTP drafter mtp-q8_0, 4.1 GB) was calibrated on a
+16 GB RTX 5060 Ti. On a 24 GB card with a fast CPU: (1) does the auto split pick the best of the fixed settings, and does the stall guard fire;
+(2) what do server decode, plain and with MTP, reach on a code workload; (3) does the pass-cost table of `q4_plan.h`
+(`cuda_pass_costs_qwen4exp`, calibrated on the 5060 Ti) pick a wrong width here, and by how much.
+
+**Download.** `tools/get_model.py coder-iq1_m` and `mtp-q8_0` (pinned repository revisions, SHA-256 checked) into `work/models/` on the VM. Disk:
+63 GB free before, so my own 21 GB Ornith file was deleted first (15 GB must stay free; 21 GB are left after both models). Rate measured:
+about 85 MB/s, 62.5 GB in about 12 minutes plus verification. The VM's Python 3.10 has no `tomllib`; a `tomli` shim in a directory outside the
+repository (`PYTHONPATH`) stands in for it.
+
+**Runs.**
+1. Pass time with `tona-bolt-bench`: `TONA_CUDA_CPU_KEEP` unset (auto), -1, 0, 8; widths 1/4/8; 3 interleaved rounds (about 10 minutes
+   including the model load per start). Expectation: auto at or below the best fixed value, no stall-guard line; the Coder has more
+   misses per layer than Bolt (smaller VRAM share), so the CPU/copy ratio decides.
+2. Server decode (`tona-server`, one sequence, 256 tokens, temperature 0, prompt = the Rust code task of `cli.py`): plain (`TONA_SPEC_OFF=1`) and
+   MTP, auto, 2 rounds, 3 requests per round. Decode rate named per run (tokens per second of the generation, prefill excluded).
+3. llama.cpp as yardstick: only if a build exists on this VM; it is not built here.
+4. The pass-cost table: read the planner's chosen width from the server log against the measured pass times, no recalibration.
+
+## Result
+
+Download: both models (62.5 GB) in about 13 minutes (about 80 MB/s), hash-checked; 25 GB free afterwards. The host has 49 GB RAM for a 58.4 GB model:
+every start reads 16 to 37 thousand major page faults (`/usr/bin/time -v`), the load takes 28 s, 25.5 GB pinned, 162 expert slots per layer, VRAM 23.9 GB.
+llama.cpp: not on this VM (no `llama-server` or `llama-bench`, nothing found), not built, so there is no yardstick row.
+
+**1. Pass time, auto against fixed** (`tona-bolt-bench`, prompt 256, 64 generated, widths 1/4/8, 5 interleaved rounds; raw `coder_ab5.txt`; an
+earlier 3-round run with widths 1 to 8 in `coder_ab.txt`). Median (min to max) pass ms:
+
+| setting | width 1 | width 4 | width 8 |
+|---|---|---|---|
+| auto | 17.8 (15.3 to 24.2) | 32.2 (20.7 to 35.5) | 58.5 (25.0 to 65.8) |
+| -1 (CPU all) | 16.8 (15.5 to 191) | 35.4 (30.8 to 104) | 54.0 (23.2 to 64.2) |
+| 0 (promote all) | 16.4 (15.7 to 17.0) | 31.0 (22.0 to 33.2) | 48.6 (29.4 to 58.3) |
+| 8 | 16.2 (14.7 to 18.7) | 28.0 (17.0 to 32.1) | 52.7 (26.1 to 63.5) |
+
+No setting is separable: the start-to-start spread of the same setting (width 8: 25 to 66 ms; keep 0 alone 30 to 57 ms in six starts) is larger than
+any difference between settings, and the expert hit statistics of a fast and a slow start are identical (keep 0: 96.6 to 99.6 % hits, 2 to 16 misses
+per token and layer-sum in both). The pass is fast (width 1 13 ms, width 8 25 ms) in some starts and 1.7 to 2 times slower in others. Cause not
+isolated; what is measured: major faults on every start (the model does not fit the 49 GB RAM beside the pinned experts) and cold first
+passes (191 and 108 ms in the first widths of some CPU-compute starts). That is a property of this 49 GB VM and not of the setting.
+
+Auto: the calibration came out as `cpu 0.002 to 0.011 + 0.028 to 0.036 ms, copy 0.099 to 0.109 ms per expert` (keep 1 of 1, 4 of 4, 8 of 8, CPU
+for everything) in 4 of 5 starts, and as `cpu 7.9 + 2.5 ms per expert` in 1 of 5 (cold host pages faulted in during the calibration call) with
+keep 0 of everything (promote all); in the server, one start had `0.192 + 0.044` and also keep 0 at width 1. So auto can pick the wrong side when the
+first CPU call faults pages in; with these numbers the loss is not visible (keep 0 is as fast as the others in the median). The calibration
+should discard or repeat the first call when its time is far above the later ones (not done here).
+
+Stall guard: it fired in 14 of 15 CPU-compute bench starts (auto 4 of 5, -1 5 of 5, 8 5 of 5; never with keep 0) and in both MTP server starts (2 of 2),
+not in the plain ones. With 26 threads on this VM the guard is needed for the Coder, and it triggers in the first seconds.
+
+**2. Server decode, code task (Rust, 256 tokens, temperature 0), auto, 3 requests per start, 2 rounds** (decode rate = generated tokens over generation time,
+prefill excluded; the first request of a start includes cold expert tiers):
+
+| mode | round 1 requests | round 2 requests |
+|---|---|---|
+| plain (`TONA_SPEC_OFF=1`) | 62.0 / 81.3 / 81.3 tok/s | 74.8 / 80.3 / 80.1 tok/s |
+| MTP (mtp-q8_0) | 90.6 / 184.5 / 178.9 tok/s | 93.3 / 185.0 / 183.2 tok/s |
+
+Warm decode: plain 80 to 81 tok/s, MTP 179 to 185 tok/s (2.3 times; 5.69 tokens per pass, 45 passes of about 31 ms for 256 tokens). The
+text is identical (same SHA of the output) in all 12 requests, plain and MTP.
+
+**3. Pass-cost table of `q4_plan.h` on this host.** The table (5060 Ti): width 1 / 4 / 8 = 34.0 / 58.0 / 90.8 ms. Measured here (fast-state medians of
+the 8 and 0 settings): 16.4 / 28.0 / 48.6 ms, i.e. the table is 2.1, 2.1 and 1.9 times too slow in absolute terms (it was calibrated on another card
+and another CPU; expected) and its curve is flatter (width 8 over width 1: 2.7 in the table, 3.0 measured). Which draft width it picks, from
+expected tokens per ms with k drafts costing the pass of k + 1 tokens (drafter cost left out, measured pass costs linearly interpolated between
+widths 1, 4 and 8): acceptance per draft 0.6 and 0.7: both choose k = 2, no loss; 0.8: table k = 5, measured k = 3, 8.6 % lower throughput; 0.85:
+5 against 3, 4.7 %; 0.9: 5 against 4, 1.0 %; 0.95: 5 against 6, 0.4 %. The observed 5.69 tokens per pass on the code task matches about 0.9 or more, so
+on this workload the table's choice is within about 1 % of the best; at acceptance 0.8 to 0.85 it would lose 5 to 9 %. Not recalibrated (not part of this block).
+
+## Rework: calibration with a warm-up, stall guard on a window (same day)
+
+Plan (before the runs). (1) Calibration: `robust_median` in `share_model.h`: first sample thrown away, median of the next five, a sample above 3 times
+the median is taken again (at most 4 times); unit test in `test_cuda_plan.cpp`. Check: 6 Coder starts, the calibration line. (2) Guard: find what
+fired it in 14 of 15 CPU starts (debug output of window, steal ticks and major faults per candidate), then judge a stall on a window.
+Expectation: stalls with steal show ticks and no major faults; the cold-page stalls show major faults and no steal.
+
+**What fired it (debug run, `TONA_STALL_DEBUG`, Coder, window = time since the last snapshot).** Windows with major faults and 0 to 1 ticks
+(24 to 791 major faults, 7 to 15 ms calls): cold pages, no steal. Windows without major faults and with 1 to 7 ticks in 12 to 27 ms (2.5 to 5 %
+of all CPU time) on every call for seconds: real steal; without the switch the passes were 166, 221 and 278 ms (widths 1, 4, 8), with it 29 to 35 ms.
+So the earlier firing was mostly real steal, not page faults. A second kind showed up once the switch was in: a single call of 14.4 to 14.8 ms
+with 1 to 3 ticks, once per start (thread-team start under KVM, cause not isolated), after which the switch made the CPU-heavy Coder passes slower
+(`-1`: every start switched, width 8 55 to 77 ms; an `auto` start that did not switch: 33 ms; not a controlled comparison). A rule on one slow call against a running median also
+missed real Bolt stalls that start with the first pass (the stall becomes the median): 3 outlier runs of 10 with 0 switches.
+
+**Rule now (`cpu/stall_guard.h`).** A window of at least 250 ms over the expert calls, switch to 16 threads when in it: at least 3 calls above 5 ms,
+steal above 1 % of all CPU time (26 CPUs: 7 ticks per 250 ms; the stalls cured showed 4 to 6 %), and no major page fault. A single event does not
+fire; page-fault windows do not fire; no steal (bare metal, WSL2) never fires. `TONA_STALL_GUARD=0` turns it off, `TONA_STALL_DEBUG=1` prints the
+windows and never switches. Cost: one clock read per call, `/proc/stat` and `getrusage` once per window.
+
+**Result, Bolt, keep -1, guard off against on, 10 interleaved pairs** (raw `guard_ab.txt`; pass ms, widths 1/4/8):
+
+| guard | runs with a pass above 40 ms | switched | mean | median | max |
+|---|---|---|---|---|---|
+| off | 4 of 10 | 0 | 70 / 241 / 245 | 11.5 / 21.8 / 26.2 | 468 / 573 / 576 |
+| on | 0 of 10 | 5 | 14.1 / 25.4 / 26.3 | 11.5 / 20.4 / 26.0 | 30 / 39 / 27 |
+
+A further 16 starts with the guard on (`guard_window_runs.txt`): 10 switched at windows of 7 to 79 ticks in 255 to 265 ms; the largest pass of
+those runs 63 ms (width 1, the stall window itself); no run with 500 ms passes. The switch costs nothing when it is not needed (medians equal).
+Bolt on the host was 11.5 / 20 / 26 ms (width 1 / 4 / 8) in this session against 10.9 / 16.9 / 24.7 ms earlier with identical code for the path;
+guard off and on show the same, so it is not the guard; probably host state (the Bolt host pages may have been evicted by the Coder files), not checked.
+
+**Coder, same rule, 6 starts (3 auto, 3 -1):** 1 switched (10 ticks in 256 ms, no major fault in the window), 5 did not. Of the 6, five show
+major faults of 6 to 22 thousand in the whole start; none of those fired. Page-fault windows are rejected by the major-fault condition
+(unit test: 96 major faults with 2 ticks does not fire).
+
+**Calibration, Coder, 6 starts** (`miss share` line): 5 of 6 `cpu 0.015 to 0.018 + 0.024 ms per expert, copy 0.098 to 0.101 ms` (keep 1 of 1, 4 of 4, 8 of 8);
+1 of 6 `cpu 19.7 + 0.34 ms per expert` (keep 0 everywhere). Before: 1 of 5 with `7.9 + 2.5` and one server start with `0.19 + 0.044`.
+The 19.7 ms is a fixed cost per call that stays over five samples, so it is a persistent stall (the same 15 to 20 ms signature as the steal stalls),
+not a cold first call; keep 0 is the right choice for such a start.
+
+Checks on the VM at this commit: unit tests `cuda_plan`, `stall_guard`, `runtime_env` pass; `tona-check --widths 42 --ref 4` (deterministic): top-1 equal 4 of 4,
+0 of 18 rows not bit-identical. `engine/cpu/experts_dispatch.cpp` is shared with the reference CPU-expert path: the guard adds one clock read per call.
+
+## Profile of the Coder MTP decode pass on this host and the first lever (same day)
+
+Plan. Server decode with MTP (the 180 tok/s case), warm, auto split, code task: `nsys` (graph level, 90 passes of the last requests) for the GPU
+timeline, host waits and copies; `nsys` with `--cuda-graph-trace=node` and GPU metrics for the kernels; `ncu` (application replay, VRAM
+backup of the 24 GB card does not fit in 49 GB RAM, so kernel replay is off) for DRAM and SM throughput of the top kernels. Raw reports in `/root/out/w60/` on the VM;
+scripts as in this file's history. Expectation from the pass numbers: about half of the pass is GPU idle.
+
+**Pass, warm server decode, 5.69 tokens per pass, 31.9 ms per pass (nsys, graph level):**
+
+| part | ms per pass | share | limit |
+|---|---|---|---|
+| GPU busy (131 graph launches of 134 us on average, plus kernels outside graphs) | 20.4 | 64 % | see kernels below |
+| GPU idle, gaps of 0.2 to 1 ms (22.5 per pass: the layers that promote experts) | 8.4 | 26 % | PCIe: 122 MB per pass at 19.9 GB/s (copy engine busy 6.1 ms) |
+| GPU idle, gaps of 50 to 200 us (12.9 per pass) | 1.5 | 5 % | host: route sync, planning, launch |
+| GPU idle, gaps below 50 us (235 per pass) | 1.4 | 4 % | launch latency |
+| GPU idle, gaps above 1 ms (0.4 per pass: after the output head) | 0.5 | 2 % | host: sampling, drafter |
+
+Host: `cudaEventSynchronize` 48 per pass (one per MoE layer, the route), median 318 us, 16 ms per pass in total (the host waits for the GPU there);
+`cudaStreamSynchronize` 6.4 per pass, 4.1 ms; graph launches 0.95 ms. CPU experts: none computed in this start (the calibration measured
+`cpu 0.256 + 0.013 ms per expert` against copy 0.104 and chose to promote every miss); so the CPU is not a limit here, the PCIe copy is: each miss is
+promoted over PCIe and the compute stream waited for all copies before its first expert kernel. D2D 13 copies and 146 MB per pass at 554 GB/s (0.26 ms,
+state snapshots for the MTP rollback), D2H 199 copies and 7.6 MB (route, 0.56 ms).
+
+**Kernels (node trace of the bench at width 6, 16.7 ms of kernel time per pass; ncu on the top ones, warm):**
+
+| kernel (per pass) | ms | launches | avg us | DRAM % of peak | SM % | limit |
+|---|---|---|---|---|---|---|
+| `k_matvec_f16_v8_rows` (small dense, 80 blocks / 2560 blocks) | 3.3 | 436 | 7.5 | 23 / 44 | 5 / 74 | latency (80 blocks on 128 SMs) / SM |
+| `k_matvec_q8_exp_w32` (routed experts, IQ types 18, 21, 22) | 3.2 | 96 | 33 | 32 to 36 | 60 to 67 | dequantize ALU, not DRAM |
+| `k_q6k_dense_smem` (projections, output head 0.57 ms) | 2.7 | 129 | 21 | 37 | 31 | occupancy (warps active 47 %) |
+| `k_matvec_q8_exp` | 1.7 | 48 | 36 | n.m. | n.m. | as above |
+| `k_matvec_q8` (shared expert and others) | 1.3 | 124 | 10 | n.m. | n.m. | latency |
+| `k_deltanet_128` | 0.9 | 36 | 26 | 11 | 14 | 48 blocks on 128 SMs (warps active 17 %) |
+| `k_qsa_sparse_split_256` | 0.8 | 12 | 67 | 1 | 7 | latency, 128x2x6 blocks |
+| rest (hc, router, combine, norms) | 2.8 | | | | | launch bound |
+
+No kernel is at the DRAM limit; the experts are limited by the dequantize arithmetic (IQ types), the small projections and the DeltaNet by too few
+blocks for 128 SMs. The pass is 36 % idle and the idle is mostly the wait for promoted experts.
+
+**Ranked levers (gain per pass of 31.9 ms; the first is built below):**
+
+1. Hit experts before the promoted copies (built): the idle in 22.5 layers per pass is the copy time of 1 to 5 experts at 0.1 ms each; run the resident hits
+   during the copies. Expected 1.5 to 3 ms (5 to 9 %).
+2. Choose the CPU for the misses when its call is cheap: with a warm calibration (`cpu 0.02 + 0.024`, `copy 0.1` ms per expert) the CPU computes a miss in
+   a quarter of the copy time and runs beside the GPU: the idle of lever 1 could drop to 0, 2 to 5 ms. Blocked by the calibration under steal (the start above
+   measured 0.256 ms per call and promoted everything); needs the guard's window rule or a calibration that waits for a quiet moment.
+3. Remove the route sync from layers that cannot miss (a layer with all 162 slots of 256 resident for the experts of the last passes is not safe; needs a
+   device-side hit check and a late fix-up): up to 4 ms of the 11 ms host gaps, large change.
+4. More blocks for the small dense matvecs (80 to 320 blocks) and DeltaNet (48 blocks to 128 or more, same per-row reduction order): about 1.5 ms of 4.2 ms.
+5. Faster dequantize in the IQ expert kernels (they are at 60 to 67 % SM and 32 to 36 % DRAM): 0.5 ms of 4.9 ms.
+6. Output head: 0.57 ms for one launch at 37 % DRAM: a better kernel for the Q6_K rows could save 0.2 ms.
+
+**Lever 1, built: hits first (`TONA_CUDA_SPLIT_HITS`, default on).** `plan_layer` (q4_seq.cu) now records `n_hit_work` and waits only for the earlier fills before the
+hit kernels; the promoted experts are waited for by `wait_promoted` right before their own range. The expert part of a layer (`q4_runner_moe.cu`) runs
+over a range of the work list; the quantized activations go to their own buffers (`exp_aq`, `exp_am`), because a first version quantized into `xq`, which
+the gate and up kernels of the second range still read: it gave different text (SHA `c0c62...`, `3fa4d...`, `abd11...`) and was fixed before this measurement.
+Layers with promoted experts leave the hit graph for plain launches (5 kernel launches more per such layer).
+Server, MTP, code task, 4 rounds x 4 requests per setting interleaved, warm requests (decode tok/s):
+off 182.1 185.2 184.8 179.3 179.0 178.5 187.1 185.0 185.3 187.2 185.5 184.6 (mean 183.6); on 195.6 193.5 194.0 194.1 192.5 192.4 194.2 191.2 191.8 194.5 193.8 192.7
+(mean 193.4). **+5.3 %**, spread 1 to 2 %, all 32 requests with the same output SHA (`ee8b0efdbb740a89`), cold first requests 70 to 139 (off) against 70 to 82 tok/s (on).
+`tona-check --widths 42 --ref 4` (deterministic, keep 0): top-1 4 of 4, 0 of 20 rows not bit-identical, both settings, same deviation to the CPU
+reference. The bench pass times at width 6 are bimodal on this 49 GB host (fast 24 ms, slow 55 ms from start to start, with or without the split, page cache of the
+host experts) and cannot resolve the gain; the server numbers can.
