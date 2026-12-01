@@ -350,6 +350,18 @@ void test_models_get() {
     EXPECT(r.run({"models", "get"}) == kExitUsage && r.control.calls.empty());
 }
 
+// A download that does not fit is refused before the first byte, with the numbers; the spare stays free
+void test_space_error() {
+    constexpr uint64_t gb = 1'000'000'000ULL;
+    EXPECT(space_error("bolt", 40 * gb, 100 * gb).empty());
+    EXPECT(space_error("bolt", 0, 0).empty());              // nothing to fetch
+    EXPECT(space_error("bolt", 40 * gb, 45 * gb).empty());  // exactly the spare stays
+    const std::string e = space_error("bolt", 40 * gb, 44 * gb);
+    EXPECT(has(e, "not enough free space for bolt") && has(e, "40.0 GB needed") && has(e, "44.0 GB free") &&
+           has(e, "5.0 GB must stay free"));
+    EXPECT(!space_error("bolt", 40 * gb, 10 * gb).empty());
+}
+
 std::vector<nlohmann::json> events(const std::string& text) {
     std::vector<nlohmann::json> out;
     std::istringstream in(text);
@@ -394,6 +406,7 @@ int main(int argc, char** argv) {
         test_licence_command();
         test_models_get();
         test_models_get_json();
+        test_space_error();
         test_doctor_and_dispatch();
         test_doctor_checks_pure();
     });
