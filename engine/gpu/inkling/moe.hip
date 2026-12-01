@@ -17,10 +17,7 @@ void Forward::moe_fast(const DevLayer& L) {
     const int d = (int)h_.d, ff = (int)h_.expert_ff, n = (int)h_.n_used;
     const DevExperts &gu = L.gate_up, &dn = L.down;
     prof_->mark("route");
-    // TONA_INKLING_Q8=0: f32 activations into the experts (the rounding to int8 off), for the quality check of the int8
-    // path
-    static const bool q8 = env::integer("TONA_INKLING_Q8", 1) != 0;
-    if (q8) quantize_q8(y_, d, {xq_, xm_}, st_);
+    quantize_q8(y_, d, {xq_, xm_}, st_);
     prof_->mark("quant1");
     expert_mv({gu.type, gu.base, gu.bytes, idx_dev_, n, gu.in, gu.rows, xq_, xm_, 0, gu_, 2 * ff}, st_);
     prof_->mark("exp_gu");
