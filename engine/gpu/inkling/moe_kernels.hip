@@ -106,30 +106,37 @@ __global__ void k_small_gemm(SmallGemm a) {
 // 32 lanes per output: at 128 tokens and 64 inputs (the controllers) that was 36,000 blocks of two loop rounds each,
 // 50 ms of the 280 ms of a prefill chunk.
 constexpr int kTile = 32;
+
+// The k tile [k0, k0 + 32) of the 32 tokens and the 32 rows into the LDS (zeros beyond the matrix)
+__device__ void load_gemm_tile(const SmallGemm& a, float (&xs)[kTile][kTile + 1], float (&ws)[kTile][kTile + 1],
+                               int row0, int tok0, int k0) {
+    for (int i = threadIdx.x; i < kTile * kTile; i += 256) {
+        const int r = i / kTile, k = k0 + i % kTile;
+        const bool x_ok = k < a.in && tok0 + r < a.tokens, w_ok = k < a.in && row0 + r < a.rows;
+        xs[r][i % kTile] = x_ok ? a.x[(int64_t)(tok0 + r) * a.ldx + k] : 0.0f;
+        ws[r][i % kTile] = w_ok ? weight_at(a.w, a.type, (int64_t)(row0 + r) * a.in + k) : 0.0f;
+    }
+}
+
 __global__ void __launch_bounds__(256) k_small_gemm_tiled(SmallGemm a) {
     __shared__ float xs[kTile][kTile + 1], ws[kTile][kTile + 1];
     const int tx = threadIdx.x % 16, ty = threadIdx.x / 16;
     const int row0 = blockIdx.x * kTile, tok0 = blockIdx.y * kTile;
-    float acc[2][2] = {};
+    float acc[4] = {};  // [token 0, 1][row 0, 1]
     for (int k0 = 0; k0 < a.in; k0 += kTile) {
-        for (int i = threadIdx.x; i < kTile * kTile; i += 256) {
-            const int r = i / kTile, k = i % kTile;
-            const bool in_k = k0 + k < a.in;
-            xs[r][k] = in_k && tok0 + r < a.tokens ? a.x[(int64_t)(tok0 + r) * a.ldx + k0 + k] : 0.0f;
-            ws[r][k] = in_k && row0 + r < a.rows ? weight_at(a.w, a.type, (int64_t)(row0 + r) * a.in + k0 + k) : 0.0f;
-        }
+        load_gemm_tile(a, xs, ws, row0, tok0, k0);
         __syncthreads();
 #pragma unroll 8
-        for (int k = 0; k < kTile; k++)
-            for (int i = 0; i < 2; i++)
-                for (int j = 0; j < 2; j++) acc[i][j] += xs[ty + 16 * i][k] * ws[tx + 16 * j][k];
+        for (int k = 0; k < kTile; k++) {
+            acc[0] += xs[ty][k] * ws[tx][k], acc[1] += xs[ty][k] * ws[tx + 16][k];
+            acc[2] += xs[ty + 16][k] * ws[tx][k], acc[3] += xs[ty + 16][k] * ws[tx + 16][k];
+        }
         __syncthreads();
     }
-    for (int i = 0; i < 2; i++)
-        for (int j = 0; j < 2; j++) {
-            const int t = tok0 + ty + 16 * i, r = row0 + tx + 16 * j;
-            if (t < a.tokens && r < a.rows) a.y[(int64_t)t * a.ldy + r] = acc[i][j];
-        }
+    for (int i = 0; i < 4; i++) {
+        const int t = tok0 + ty + 16 * (i / 2), r = row0 + tx + 16 * (i % 2);
+        if (t < a.tokens && r < a.rows) a.y[(int64_t)t * a.ldy + r] = acc[i];
+    }
 }
 
 int blocks(int64_t n) { return (int)((n + kThreads - 1) / kThreads); }

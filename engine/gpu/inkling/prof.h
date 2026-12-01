@@ -39,7 +39,7 @@ public:
     }
     void mark(const char* name) {
         if (!active_) return;
-        names_.push_back(name);
+        names_.emplace_back(name);
         mark_event();
     }
     void end() {
