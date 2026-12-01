@@ -147,6 +147,7 @@ ShareModel measure_share(CopyOne&& copy_one, CpuRun&& cpu_run, cudaStream_t st) 
     if (m.park_us > 0.0) fill_prices(hot, m.hot_cpu0, m.hot_cpu_per, m.hot_cpu_tok, m.hot_cpu_nb);
     m.has_spin = spun.cpu1 > 0;
     m.pcie_per = copy_ms / kCopies;
+    m.promote_reuse = env::number("TONA_CUDA_PROMOTE_REUSE", 0.5);
     const double cpu1 = parked.cpu1;
     m.valid = m.pcie_per > 0 && cpu1 > 0;
     return m;
