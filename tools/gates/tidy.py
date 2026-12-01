@@ -131,6 +131,7 @@ OPTIONAL_BACKENDS = {"engine/backend/cuda/": "TONA_BACKEND_CUDA"}
 OPTIONAL_TESTS = {
     "engine/tests/test_dequant_ggml.cpp": "the llama.cpp build (scripts/build-llamacpp.sh)",
     "engine/tests/test_inkling_tokens.cpp": "the Inkling-2-Mini model file (TONA_INKLING_MODEL)",
+    "engine/tests/test_gpu_inkling_forward.cpp": "the HIP toolchain and the Inkling model (TONA_INKLING_MODEL)",
 }
 
 
