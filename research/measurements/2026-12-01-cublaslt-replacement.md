@@ -23,7 +23,14 @@ AB/BA on both cards (RTX 4090 and RTX 5060 Ti) that must reach the speed of the 
 - Step 2, experts: the grouped kernel (`k_ik_gemm_split` for M < 768 and `k_ik_gemm` BM 64 above) in place of the per-expert calls; tasks from the router output as in `ik_prefill.cu`.
 - Step 3: remove `cublaslt.h`, `TONA_CUDA_LT_CANON`, the dlopen, the docs; `chunk_size()` no longer depends on the library.
 
-Expectation and size: unknown until the share of the GEMMs in the Coder prefill is known; first measurement (before any code): an `nsys` profile of a 4,096-token Coder prefill with
-cuBLASLt on both cards, to get the share of cuBLASLt kernels and of `launch_dequant_to_f16` in the pass. The estimate for the gain of step 1 is then (dequantise share removed) minus (the
-difference in GEMM speed at 36 to 40 TFLOPS of our tile against cuBLASLt), tolerance a factor 2.
-Prior art: llama.cpp MMQ (ggml-org/llama.cpp#33351, quantised weights decoded in the matrix kernel, no F16 weight copy); our own `k_ik_gemm` family measured against it in the Inkling file.
+Constraint (maintainer): our own design, grown from the `k_ik_gemm` family and the grouped expert kernel, shaped for our models and quant formats; no copy of cuBLASLt (its kernels are
+not disassembled, not profiled kernel by kernel and not imitated: the NVIDIA licence forbids reverse engineering), no port of CUTLASS, llama.cpp or other GEMM code. Papers and public
+techniques are inspiration only and are cited with what we do differently. The goal is to beat the library on our shapes (fused dequantisation, no F16 weight copy, grouped experts), not to
+match its structure.
+
+Expectation and size: the share of the GEMMs in the Coder prefill is measured from the outside, as the time of each call site of `gemm_nt` and of `launch_dequant_to_f16` with CUDA events
+around the calls (our own code), 4,096-token prefill, both cards; no kernel-level profile of the library. The estimate for the gain of step 1 is then (the dequantise share removed) minus
+(the speed difference of our 36 to 40 TFLOPS tile against the library, measured by the AB itself), tolerance a factor 2.
+Prior art (inspiration only): quantised-weight matrix kernels that decode in the main loop (llama.cpp MMQ, ggml-org/llama.cpp#33351) and tensor-core tiling in the literature. What we do
+differently: our decode is per sub-block into F16 shared memory with the scale folded in one rounding (`ik_h_store_*`), a single-buffered weight tile with cp.async activations for five
+blocks per SM, split-K partial sums with a fixed order, and grouped tasks per expert over one launch; none of it taken from those sources.
