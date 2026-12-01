@@ -7,6 +7,7 @@
 #include <string_view>
 
 #include "models/chat/chat_qwen3.h"
+#include "models/chat/chat_segments.h"
 #include "models/chat/chat_util.h"
 #include "models/nemotron_h/chat/chat_nemotron.h"
 
@@ -14,56 +15,11 @@ namespace tona::server {
 
 namespace {
 
-// The special tokens the scaffold writes. Foreign content is encoded without special tokens, so a piece boundary is
-// only needed at these; everything between two of them is one piece, which keeps the token ids equal to those of the
-// whole text (a word never crosses a special token, but it does cross a boundary between scaffold and content).
-constexpr std::string_view kSpecials[] = {"<|im_start|>", "<|im_end|>",   "<think>",         "</think>",
-                                          "<tool_call>",  "</tool_call>", "<tool_response>", "</tool_response>"};
-
-struct Segment {
-    std::string text;
-    bool value;  // foreign: encoded without special tokens
-};
-
-class Segments {
-public:
-    void scaffold(const std::string& x) { add(x, false); }
-    void value(const std::string& x) { add(x, true); }
-
-    std::vector<ChatPiece> pieces() const {
-        std::vector<ChatPiece> out;
-        ChatPiece cur{std::string(), false};
-        auto flush = [&] {
-            if (!cur.text.empty()) out.push_back(cur);
-            cur = {std::string(), false};
-        };
-        for (const Segment& s : segs_) {
-            if (s.value) {
-                cur.text += s.text, cur.content = true;
-                continue;
-            }
-            std::string_view rest = s.text;
-            while (!rest.empty()) {
-                size_t at = std::string_view::npos, len = 0;
-                for (std::string_view sp : kSpecials)
-                    if (const size_t p = rest.find(sp); p < at) at = p, len = sp.size();
-                cur.text += rest.substr(0, at == std::string_view::npos ? rest.size() : at);
-                if (at == std::string_view::npos) break;
-                flush();
-                out.push_back({std::string(rest.substr(at, len)), false});
-                rest.remove_prefix(at + len);
-            }
-        }
-        flush();
-        return out;
-    }
-
-private:
-    void add(const std::string& x, bool value) {
-        if (!x.empty()) segs_.push_back({x, value});
-    }
-    std::vector<Segment> segs_;
-};
+// The special tokens the scaffold writes (see chat_segments.h)
+Segments make_segments() {
+    return Segments{"<|im_start|>", "<|im_end|>",   "<think>",         "</think>",
+                    "<tool_call>",  "</tool_call>", "<tool_response>", "</tool_response>"};
+}
 
 // Python repr of a string: single quotes unless the text has a ' and no "
 std::string py_quote(const std::string& s) {
@@ -264,7 +220,7 @@ std::vector<ChatPiece> NemotronFormat::render_pieces(const std::vector<Message>&
     for (size_t i = 0; i < loop.size(); i++)
         if (loop[i].role == "user") last_user = (int64_t)i;
 
-    Segments b;
+    Segments b = make_segments();
     render_system(b, has_system ? msgs[0].content : std::string(), tools);
     const Turn turn{loop, last_user, medium};
     for (size_t i = 0; i < loop.size(); i++) render_message(b, turn, i);
