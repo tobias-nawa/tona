@@ -328,3 +328,29 @@ stash or prefix slot and nothing a real prompt could continue. Check: the server
 `warm-up: <s> s, stashed conversations 0`, `/status` reports `warmup_stashed` 0, and the first request's log line says
 `new conversation (stashing 0 ms)` as on a server without the warm-up; with `TONA_DETERMINISTIC=1` the output SHA of the
 first request is equal in A and B.
+
+## Step 4: result (the warm-up after the load as the default)
+
+Build of `perf/warmup-after-load` in both arms, A `TONA_WARMUP=0`, B default (`ab.py` workload server 2000:200, ctx 262144).
+Test conditions: `tools/hw_report.py` and `tools/quiet_check.py` before and after were taken by the job (files next to the
+run). Run A (speed) ended with exit 3 = the exit code of `quiet_check.py --compare`: warning -> warning, DISTURBED (after the
+run the system swapped 3 pages in 1 s, 1.4 GiB VRAM held by others); the arms alternated (AB, BA), so the disturbance
+hits both. Run B (identity, `TONA_DETERMINISTIC=1`) ended with exit 0.
+
+| prefill@2000 (tok/s), 12 rounds | A (`TONA_WARMUP=0`) | B (warm-up) |
+|---|---|---|
+| per round | 1,018 to 1,150 (median 1,121) | 1,260 to 1,478 (median 1,376) |
+| change | | **+22.7 % (median)**; every B round above every A round |
+
+- Plan: B 1,350 to 1,500 tok/s in 11 or 12 of 12 starts. Met in 9 of 12; the other three are 1,260, 1,270 and 1,310 (below
+  the planned range, but all above the best A round, 1,150). A is in the slow state in 12 of 12 starts (plan: about 10).
+- Decode equal: A 70.4 to 72.4, B 71.3 to 73.0 tok/s (plan 70 to 72, 1 %); every round's output SHA equal in A and B
+  (`c84123c5356cbe1b`).
+- Load time (server log "loaded in", median over the starts): A 13.5 s, B 14.6 s: **+1.1 s**; the warm-up itself takes 1.25
+  to 1.45 s (the log line `warm-up: <s> s`). The plan said +0.5 to 1.5 s: met.
+- Stash: every start of arm B logs `warm-up: ... stashed conversations 0`, and the first real request reports
+  `new conversation (stashing 0 ms)`, as on a server without the warm-up.
+- Identity (run B, deterministic, 3 rounds): the output SHA of the first request is `c04902fcad9c6b14` in A and in B in all
+  3 rounds; prefill A 1,072 to 1,132, B 1,408 to 1,431 tok/s (+27 %).
+- Decision: the warm-up after the load stays the default for the HIP backends (cost: 1.1 s of load time, no power afterwards);
+  the 2K prefill rates in `BENCHMARKS.md` before this row are those of the first request in the slow state.
