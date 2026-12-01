@@ -29,7 +29,7 @@ for i in "${!prompts[@]}"; do
     [ -f "$OUT" ] && pre=(TONA_EXPERT_PROFILE="$PWD/$OUT")
     systemd-run --user --scope -q -p MemoryMax="$LIMIT" -p MemorySwapMax=0 \
         env "${pre[@]}" TONA_EXPERT_PROFILE_OUT="$PWD/$OUT" \
-        work/build/engine/tona-gpu-gen "$M" "${prompts[$i]}" -n "$N" --ctx 16384 --mega 2>&1 | grep -E '^Error' || true
+        work/build/engine/tona-hip-gen "$M" "${prompts[$i]}" -n "$N" --ctx 16384 --mega 2>&1 | grep -E '^Error' || true
     echo "Prompt $((i + 1)) of ${#prompts[@]}"
 done
 ls -la "$OUT"

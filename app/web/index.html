@@ -13,7 +13,8 @@
 <header class="bar">
   <span class="word">tona</span>
   <span class="local">Runs on this PC</span>
-  <button id="settings-open" class="plain" type="button">Settings</button>
+  <button id="search-open" class="plain" type="button" aria-keyshortcuts="Control+K" hidden>Search <kbd>Ctrl K</kbd></button>
+  <button id="settings-open" class="plain" type="button" hidden>Settings</button>
 </header>
 
 <main id="signin" class="signin" hidden>
@@ -32,6 +33,7 @@
     <section id="panel-chats" class="panel" role="tabpanel" aria-labelledby="tab-chats">
       <div class="panel-head phone">
         <h2>Chats</h2>
+        <button id="search-open-phone" class="plain" type="button">Search</button>
         <button id="settings-open-phone" class="plain" type="button">Settings</button>
       </div>
       <button id="new-chat" class="newbtn" type="button">New chat</button>
@@ -40,6 +42,7 @@
     <section id="panel-notes" class="panel" role="tabpanel" aria-labelledby="tab-notes" hidden>
       <div class="panel-head phone">
         <h2>Notes</h2>
+        <button id="search-open-notes" class="plain" type="button">Search</button>
         <button id="settings-open-notes" class="plain" type="button">Settings</button>
       </div>
       <label for="note-search" class="sr">Search notes</label>
@@ -173,6 +176,13 @@
     <button id="signout" class="ghost" type="button">Sign out</button>
     <button id="settings-close" class="send" type="button">Close</button>
   </div>
+</dialog>
+
+<dialog id="search-dialog" class="wide search" aria-label="Search">
+  <label for="search-input" class="sr">Search notes and chats</label>
+  <input id="search-input" type="search" placeholder="Search notes and chats" autocomplete="off" maxlength="200">
+  <div id="search-results" class="results" aria-live="polite"><p class="muted">Type to search your notes and chats.</p></div>
+  <div class="btns"><button id="search-close" class="ghost" type="button">Close</button></div>
 </dialog>
 
 <dialog id="engine-stop-dialog" aria-labelledby="engine-stop-title">

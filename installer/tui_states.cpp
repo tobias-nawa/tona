@@ -94,7 +94,7 @@ Element Wizard::go_body() {
 bool Wizard::key_go(const Event& e) {
     if (installing_) {
         if (finishing()) return key_finish(e);
-        if (finished_ && result_ == 0 && e == Event::Return) screen_.Exit();
+        if (finished_ && result_ == 0 && e == Event::Return) leave();
         if (e == Event::Character('l')) show_log_ = !show_log_;
         return true;
     }
@@ -137,7 +137,7 @@ Element Wizard::no_gpu_body() {
 }
 
 bool Wizard::key_no_gpu(const Event& e) {
-    if (e == Event::Return || ui::is_back(e)) return screen_.Exit(), true;
+    if (e == Event::Return || ui::is_back(e)) return leave(), true;
     if (e == Event::Character('b')) report_ = !report_;
     return true;
 }
@@ -227,7 +227,7 @@ bool Wizard::key_failed(const Event& e) {
     if (ui::is_down(e) && cursor_ < 1) return ++cursor_, true;
     if (ui::is_up(e) && cursor_ > 0) return --cursor_, true;
     if (e == Event::Return) {
-        if (cursor_ == 1) return screen_.Exit(), true;
+        if (cursor_ == 1) return leave(), true;
         if (worker_.joinable()) worker_.join();
         fetch_failed_ = false, view_ = View::Pages;
         return start_install(), true;

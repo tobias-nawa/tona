@@ -72,7 +72,7 @@ def run_reference(tona_ref: str, model: str, prompt: str) -> dict:
 
 
 def measure(build: str, models: str) -> dict:
-    tona_ref = os.path.join(build, "tona-ref")
+    tona_ref = os.path.join(build, "tona-ref.exe" if os.name == "nt" else "tona-ref")
     out = {}
     for model_id in MODELS:
         model = build_model(model_id, models)

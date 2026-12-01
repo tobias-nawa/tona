@@ -1,9 +1,9 @@
 """The mini Bolt (GGUF architecture nemotron_h_moe): shapes, key overrides and tensor list.
 
 Same idea as the other mini models: the real file's tokenizer, chat template and quant type per tensor role (Mamba-2
-projections NVFP4, experts IQ2_XXS, attention and latent projections Q8_0), random weights, few and uneven layers:
-the MoE blocks differ in expert count, width and top-k, as in the real file, so a reader that assumes one geometry
-for all layers fails on it. Names and shape rules: engine/model/nemotron_h_moe.cpp. Widths are the smallest that the
+projections NVFP4, experts IQ2_XXS, attention and latent projections Q8_0), random weights, few and uneven layers: the
+MoE blocks differ in expert count, width and top-k, as in the real file, so a reader that assumes one geometry for all
+layers fails on it. Names and shape rules: engine/models/nemotron_h/nemotron_h_moe.cpp. Widths are the smallest that the
 block sizes allow (IQ2_XXS rows of 256, NVFP4 rows of 64, Q8_0 rows of 32).
 """
 

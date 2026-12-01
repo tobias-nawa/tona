@@ -7,10 +7,10 @@
 #include <stdexcept>
 #include <tuple>
 
-#include "backend/budget.h"
-#include "backend/env.h"
-#include "backend/host_trace.h"
-#include "model/progress.h"
+#include "base/env.h"
+#include "base/progress.h"
+#include "core/host_trace.h"
+#include "core/memory/budget.h"
 #include "server/generator_env.h"
 
 namespace tona::server {
@@ -34,9 +34,9 @@ double ms_since(std::chrono::steady_clock::time_point t) {
 
 }  // namespace
 
-Generator::Generator(const ModelBase& m, backend::Backend& mg, ref::DFlash* dfl, const Tokenizer& tok,
+Generator::Generator(const ModelBase& m, backend::Backend& be, ref::DFlash* dfl, const Tokenizer& tok,
                      const ChatFormat& chat)
-    : m_(m), mg_(mg), dfl_(dfl), max_ctx_(mg.max_ctx()), last_logits_(m.dims().vocab) {
+    : m_(m), backend_(be), dfl_(dfl), max_ctx_(be.max_ctx()), last_logits_(m.dims().vocab) {
     init_stop_tokens(tok, chat);
     read_env();
     reset_calib();
@@ -58,7 +58,7 @@ void Generator::init_stop_tokens(const Tokenizer& tok, const ChatFormat& chat) {
 
 void Generator::read_env() {
     sfx_min_ = (int)tona::env::integer("TONA_SUFFIX_MIN", sfx_min_);
-    if (const backend::PassCosts* c = mg_.pass_costs()) {
+    if (const backend::PassCosts* c = backend_.pass_costs()) {
         if (c->pass[1] > 0) std::copy(c->pass, c->pass + backend::BMAX + 1, t_mpass_);
         if (c->multi[1] > 0) std::copy(c->multi, c->multi + backend::BMAX + 1, t_xpass_);
         if (c->step > 0) t_step_ = c->step;
@@ -66,7 +66,9 @@ void Generator::read_env() {
         if (c->dflash_pass[1] > 0) std::copy(c->dflash_pass, c->dflash_pass + backend::BMAX + 1, t_pass_);
         if (c->dflash_drf > 0) t_drf_ = c->dflash_drf;
         serial_multi_ = c->serial_multi;
+        gate_ = c->dflash_gate;
     }
+    gate_ = tona::env::integer("TONA_DRAFT_GATE", gate_ ? 1 : 0) != 0;
     t_step_ = tona::env::number("TONA_MTP_STEP_MS", t_step_);
     t_fill_ = tona::env::number("TONA_MTP_FILL_MS", t_fill_);
     t_drf_ = tona::env::number("TONA_DFLASH_DRF_MS", t_drf_);
@@ -101,14 +103,15 @@ std::unique_ptr<Stream> Generator::begin(int max_tokens, std::function<bool(int3
     const size_t V = m_.dims().vocab;
     auto sp = std::make_unique<Stream>();
     Stream& s = *sp;
-    s.slot = mg_.slot(), s.max_tokens = max_tokens, s.on_token = std::move(on_token), s.smp = smp, s.weight = weight;
+    s.slot = backend_.slot(), s.max_tokens = max_tokens, s.on_token = std::move(on_token), s.smp = smp,
+    s.weight = weight;
     s.greedy = smp.temperature <= 0;
     // Sampling with MTP: the draft is drawn from q (logits of the MTP head, same temperature, top_k, top_p) and
     // verified with min(1, p/q), otherwise the residual. Greedily drawn drafts (q = 1) get through only with p(draft),
     // sum min(p, q) is larger. TONA_MTP_SAMPLE=0: greedy draft as before
     static const bool mtp_sample = tona::env::integer("TONA_MTP_SAMPLE", 1) != 0;
     s.qs = !s.greedy && mtp_sample && !dfl_;
-    if (!dfl_ && mg_.has_mtp()) mg_.mtp_keep_logits(s.qs);
+    if (!dfl_ && backend_.has_mtp()) backend_.mtp_keep_logits(s.qs);
     s.rng.seed(smp.seed ? smp.seed : std::random_device{}());
     s.last = s.greedy ? argmax(last_logits_.data(), V) : sample(make_dist(last_logits_.data(), V, smp), s.rng);
     // Thinking budget: count tokens in the <think> block; when it runs out, think_force_ follows in passes of at most
@@ -116,7 +119,7 @@ std::unique_ptr<Stream> Generator::begin(int max_tokens, std::function<bool(int3
     // slipped past the logit processor: budget 200, ~1400 tokens, SGLang issue 25536)
     s.think_left = think_end_ >= 0 ? smp.think_budget : -1;
     if (FILE* dl = draft_log()) std::fprintf(dl, "R\n"), std::fflush(dl);
-    log_prompt_tokens(mg_.tokens());
+    log_prompt_tokens(backend_.tokens());
     if (!calib_keep() && !backend::deterministic()) {
         reset_calib();
         probe_ = 0;
@@ -140,7 +143,7 @@ bool Generator::pre(Stream& s) {
     }
     if (++s.n >= s.max_tokens) return false;
     // Context: the draft block (up to n_draft + 1) must still fit
-    if (mg_.pos() + n_draft_max() + 1 >= max_ctx_) return false;
+    if (backend_.pos() + n_draft_max() + 1 >= max_ctx_) return false;
     return true;
 }
 
@@ -188,10 +191,10 @@ void Generator::run_chains(const std::vector<Stream*>& chains, size_t n_go, int 
         std::vector<int32_t> tk;
         std::vector<backend::MtpPick> pk(on.size());
         for (Stream* s : on) sl.push_back(s->slot), tk.push_back(s->blk.back());
-        mg_.mtp_step_multi(sl.data(), tk.data(), (int)on.size(), pk.data());
+        backend_.mtp_step_multi(sl.data(), tk.data(), (int)on.size(), pk.data());
         std::vector<Stream*> next;
         for (size_t i = 0; i < on.size(); i++) {
-            mg_.use_slot(on[i]->slot);
+            backend_.use_slot(on[i]->slot);
             on[i]->ch_pk = pk[i];
             chain_draw(*on[i]);
             if (chain_push(*on[i])) next.push_back(on[i]);
@@ -212,8 +215,8 @@ void Generator::forward_and_verify(const std::vector<Stream*>& go) {
     const size_t V = m_.dims().vocab;
     const auto t_fw = std::chrono::steady_clock::now();
     if (go.size() == 1) {
-        mg_.use_slot(go[0]->slot);
-        const float* lg = mg_.forward(go[0]->blk.data(), (int)go[0]->blk.size());
+        backend_.use_slot(go[0]->slot);
+        const float* lg = backend_.forward(go[0]->blk.data(), (int)go[0]->blk.size());
         post(*go[0], lg, ms_since(t_fw));
         return;
     }
@@ -223,11 +226,11 @@ void Generator::forward_and_verify(const std::vector<Stream*>& go) {
         slots.push_back(s->slot), n.push_back((int)s->blk.size());
         tok.insert(tok.end(), s->blk.begin(), s->blk.end());
     }
-    const float* lg = mg_.forward_multi(slots.data(), n.data(), (int)go.size(), tok.data());
+    const float* lg = backend_.forward_multi(slots.data(), n.data(), (int)go.size(), tok.data());
     const double ms_fw = ms_since(t_fw);
     size_t row = 0;
     for (Stream* s : go) {
-        mg_.use_slot(s->slot);
+        backend_.use_slot(s->slot);
         post(*s, lg + row * V, ms_fw);
         row += s->blk.size();
     }
@@ -238,7 +241,7 @@ std::vector<Stream*> Generator::begin_pass(const std::vector<Stream*>& live) {
     std::vector<Stream*> go;
     for (Stream* s : live) {
         if (s->done) continue;
-        mg_.use_slot(s->slot);
+        backend_.use_slot(s->slot);
         if (pre(*s))
             go.push_back(s);
         else
@@ -256,7 +259,7 @@ std::vector<Stream*> Generator::draft_all(const std::vector<Stream*>& go, int ca
         int n_o = 0;
         double e_o = 0;
         if (share) others_expectation(go, i, n_o, e_o);
-        mg_.use_slot(s->slot);
+        backend_.use_slot(s->slot);
         // Several conversations with MTP in a shared pass: begin the chains first, take the steps together later
         if (!draft(*s, n_draft_max() + 1, share, share ? std::min(n_o, backend::BMAX - 1) : 0, e_o,
                    share && mtp_multi_ && !dfl_)) {
@@ -283,7 +286,7 @@ void Generator::advance(const std::vector<Stream*>& live) {
     forward_and_verify(go);
     backend::HostTrace::mark("verified");
     for (Stream* s : go)
-        if (s->done) mg_.use_slot(s->slot), finish(*s);
+        if (s->done) backend_.use_slot(s->slot), finish(*s);
     backend::HostTrace::mark("cycle_end");
 }
 
@@ -293,21 +296,21 @@ void Generator::select_slot(const std::vector<int32_t>& prompt, const std::vecto
     auto prefix = [&](const std::vector<int32_t>& p) {
         return !p.empty() && p.size() <= prompt.size() && std::equal(p.begin(), p.end(), prompt.begin()) ? p.size() : 0;
     };
-    for (int s = 0; s < mg_.seqs(); s++) {
+    for (int s = 0; s < backend_.seqs(); s++) {
         if (std::find(busy.begin(), busy.end(), s) != busy.end()) continue;
         size_t len = 0;
         bool empty = true;
-        if (mg_.slot_active(s)) {
-            mg_.use_slot(s);
-            len = std::max(prefix(mg_.tokens()), mg_.has_state() ? prefix(mg_.snap_tokens()) : 0);
-            empty = mg_.pos() == 0 && !mg_.has_state();
+        if (backend_.slot_active(s)) {
+            backend_.use_slot(s);
+            len = std::max(prefix(backend_.tokens()), backend_.has_state() ? prefix(backend_.snap_tokens()) : 0);
+            empty = backend_.pos() == 0 && !backend_.has_state();
         }
         // longest start, then empty, then the longest unused
         const std::tuple<size_t, int, uint64_t> k{len, empty, ~slot_used_[s]};
         if (best < 0 || k > key) best = s, key = k;
     }
     if (best < 0) throw std::runtime_error("no free slot");
-    mg_.use_slot(best);
+    backend_.use_slot(best);
     slot_used_[best] = ++clock_;
 }
 

@@ -11,7 +11,7 @@ import struct
 from array import array
 
 N_USED = 10  # experts mixed per token (expert_used_count of the Coder)
-PROFILE_MAGIC = 0x50584549  # engine/gpu/mega_experts.cpp, load_profile
+PROFILE_MAGIC = 0x50584549  # engine/backends/hip/runtime/mega_experts.cpp, load_profile
 
 
 def gate_weights(row, k: int = N_USED) -> dict[int, float]:

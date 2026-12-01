@@ -12,7 +12,7 @@ What protects the repository on GitHub and what to check by hand.
 | `.github/workflows/scorecard.yml` | OpenSSF Scorecard (SARIF, public score) |
 | `.github/workflows/release.yml` | tag `v*`: builds, attests, creates a **draft**; no secrets ([docs/maintain/release.md](../maintain/release.md)) |
 | `.github/dependabot.yml` | weekly grouped updates for `github-actions`, `pip`, `pre-commit`, 7-day cooldown |
-| `.github/CODEOWNERS` | maintainer owns instruction files, CI, gates, updater, release scripts, reference backend; a backend owner owns the folder but not its `AGENTS.md` |
+| `.github/CODEOWNERS` | maintainer owns instruction files, CI, gates, updater, release scripts, `engine/core/`; a backend owner owns the folder but not its `AGENTS.md` |
 | `SECURITY.md` | private reporting first, e-mail second; latest release only; reply within 7 days |
 | `scripts/github-setup.sh` | settings that exist only in the API |
 
@@ -109,7 +109,7 @@ every rebase the new head needs it again.
 
 ## What CodeQL does not see
 
-GPU code (`.hip`, `.cu` are no supported extensions, so `engine/gpu/*.hip` is unanalysed; device code in `.h` is read as
+GPU code (`.hip`, `.cu` are no supported extensions, so the `.hip` files of `engine/backends/hip/` are unanalysed; device code in `.h` is read as
 C++), generated code, `engine/third_party/`, logic and numerics (golden and quality checks,
 [verification.md](verification.md)). clang-tidy and the fuzzers (`scripts/fuzz.sh`) overlap with it. Not used: Semgrep,
 cppcheck, Codacy, DeepSource, GitHub Advanced Security (`research/25-security-scanners.md`); gitleaks replaces paid

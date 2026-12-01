@@ -11,7 +11,7 @@ NOW = datetime(2026, 12, 31, 12, 0, tzinfo=UTC)
 
 FEATURE = (
     "### The problem\n\n{problem}\n\n### Proposed change\n\n{proposal}\n\n"
-    "### Effect on speed, quality and the reference platform\n\n_No response_\n\n### AI use\n\n"
+    "### Effect on speed, quality and the affected profiles\n\n_No response_\n\n### AI use\n\n"
     "- [{box}] I wrote or verified this proposal myself; it is not an unchecked AI text.\n"
 )
 
@@ -45,7 +45,7 @@ def test_templates_parse_required_fields():
     feature = next(t for t in TEMPLATES if t["title"] == "Change: ")
     required = {f["label"]: f["required"] for f in feature["fields"]}
     assert required["The problem"] and required["Proposed change"]
-    assert not required["Effect on speed, quality and the reference platform"]
+    assert not required["Effect on speed, quality and the affected profiles"]
     assert feature["labels"] == ["feature"]
 
 
