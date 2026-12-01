@@ -149,3 +149,21 @@ fdot2: the tiled kernel follows their query-tile design), llama.cpp #33193 (3 qu
 (controller GEMM order: the fused controller changes the reduction order, hence the rule-3 arm), llama.cpp #33331
 (AVX-512 IQ vec_dot for CPU expert rows: not used yet), research/77-inkling-speed.md (levers: fusion, BF16 controllers,
 tiled attention).
+
+## Second run: the prefill levers (commit `18fdd40e`)
+
+Plan written before the run. After the first run the prefill profile of a 4096-token chunk (280 ms per 128 tokens)
+showed 50 ms in the loop controllers' small matrices (64 wide, run as 36,000 tiny blocks) and 9 ms in the router. A tiled
+GEMM (32 x 32 tiles through the LDS) and, for the 64-row controller matrix over 4608 inputs, a split over the k range
+(16 slices and a fixed-order sum) replace the kernel. Exclusive timing of `tona-logits-dump --prefill`
+(`perf-g` -> `perf-h`): prefill of 4095 tokens 464 -> 561 tok/s (+21 %), of 511 tokens 477 -> 652 tok/s (+37 %); decode
+step unchanged (24.4 ms). Rule 3, paired Delta(-log p) of the prefill, `perf-g` -> `perf-h` (tiled GEMM only, split
+version): mid4k -0.0013 [-0.0039, +0.0013], l9k +0.0002 [-0.0014, +0.0019]; the first version without the split (commit
+`aa8822ea`): +0.0004 [-0.0022, +0.0031] and -0.0006 [-0.0026, +0.0012]; top-1 equal 100 %.
+
+- Scope: `scripts/ab.py`, A = `base-c483` (`c483dd03`), B = `perf-h` (`18fdd40e`), the same workload, model and rounds
+  as the run above (512:200 and 4096:200, `--ctx 8192`, no drafter, 2 to 4 rounds, exclusive). About 5 minutes.
+- Size: the same as the run above (its spread was under 0.1 % for every metric).
+- Expectation (tolerance 20 %): decode as in the first run (B/A +80 % at 512 and +83 % at 4096); prefill at 512: B/A
+  +125 % (A 288, B about 650, from the timing run); prefill at 4096: B/A +250 % (A 161, B about 561).
+- Active tooling: none.
