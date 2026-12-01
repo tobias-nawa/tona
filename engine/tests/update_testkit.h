@@ -16,8 +16,8 @@
 #include <utility>
 #include <vector>
 
+#include "io/httplib_include.h"
 #include "tests/test_support.h"
-#include "third_party/httplib.h"
 #include "third_party/nlohmann/json.hpp"
 #include "update/crypto.h"
 #include "update/release.h"

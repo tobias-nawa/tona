@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "cpu/dflash.h"
+#include "io/httplib_include.h"
 #include "model/model_base.h"
 #include "model/qwen4exp.h"
 #include "model/tokenizer.h"
@@ -16,7 +17,6 @@
 #include "server/engine.h"
 #include "server/generator.h"
 #include "server/prompt_images.h"
-#include "third_party/httplib.h"
 #include "vision/mmproj.h"
 
 namespace tona::server {
