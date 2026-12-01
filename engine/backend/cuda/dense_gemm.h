@@ -11,6 +11,7 @@
 #include "backend/cuda/kernels/f16_gemm.h"
 #include "backend/cuda/kernels/ik_gemm.h"
 #include "backend/cuda/kernels/prefill_ops.h"
+#include "backend/env.h"
 
 namespace tona::cuda {
 
@@ -26,6 +27,14 @@ struct DenseMat {
 // Matrices of up to this many tokens decode their weights in the GEMM kernel (one tile of tokens decodes them once);
 // taller ones decode to F16 first
 constexpr int kDenseFusedMaxTokens = 64;
+
+// TONA_CUDA_DENSE_ACC16=1: the tall matrices accumulate each 64-wide chunk in F16 (twice the tensor-core rate on
+// GeForce) and add the chunk to an F32 sum; rule 3 decides whether it stays
+// (research/measurements/2026-12-01-cublaslt-replacement.md)
+inline bool dense_acc16() {
+    static const bool on = env::integer("TONA_CUDA_DENSE_ACC16", 0) != 0;
+    return on;
+}
 
 // scratch: room for out_rows * k halves (the F16 copy of the matrix for the tall case). True when handled.
 inline bool dense_gemm(const DenseMat& m, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st,
@@ -46,9 +55,10 @@ inline bool dense_gemm(const DenseMat& m, const __half* x_f16, float* y_f32, int
         kern::launch_dequant_to_f16({m.type, m.w, scratch, m.row_bytes, m.out_rows, m.k}, st);
         a.w = reinterpret_cast<const uint8_t*>(scratch);
     }
-    if (n_tok <= 32) return a.n_tasks = 1, f16_gemm_launch<32, 64>(a, a.n_tasks, st), true;
-    if (n_tok <= 64) return a.n_tasks = 1, f16_gemm_launch<64, 64>(a, a.n_tasks, st), true;
-    return a.n_tasks = (n_tok + 127) / 128, f16_gemm_launch<128, 64>(a, a.n_tasks, st), true;
+    if (n_tok <= 32) return f16_gemm_launch<32, 64>(a, st), true;
+    if (n_tok <= 64) return f16_gemm_launch<64, 64>(a, st), true;
+    if (dense_acc16()) return f16_gemm_launch<128, 64, 2, 4, 4, true>(a, st), true;
+    return f16_gemm_launch<128, 64, 2, 4, 4>(a, st), true;
 }
 
 }  // namespace tona::cuda

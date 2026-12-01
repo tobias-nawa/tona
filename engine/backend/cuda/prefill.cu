@@ -4,6 +4,7 @@
 #include <stdexcept>
 
 #include "backend/cuda/dense_gemm.h"
+#include "backend/cuda/gemm_diag.h"
 #include "backend/cuda/kernels/attn.h"
 #include "backend/cuda/kernels/dequant_elem.h"
 #include "backend/cuda/kernels/flash_attn_tc.h"
@@ -65,6 +66,7 @@ PrefillEngine::PrefillEngine(const Weights& w, const Qwen35Hparams& h, int chunk
 
 PrefillEngine::~PrefillEngine() {
     (void)cudaStreamSynchronize(copy_stream_.get());
+    GemmDiag::get().report();
     for (int i = 0; i < kLtWsSlices; ++i) (void)cudaStreamSynchronize(moe_streams_[i].get());
     if (ev_moe_go_) cudaEventDestroy(ev_moe_go_);
     for (int i = 0; i < kLtWsSlices; ++i) {
@@ -166,10 +168,20 @@ void PrefillEngine::alloc_buffers() {
 
 void PrefillEngine::gemm_raw(const RawMat& mat, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st,
                              int canon_m) {
-    // Our own kernel (decodes the quantised weights in place); TONA_CUDA_OWN_GEMM=0 keeps the F16 copy and the library
-    // for the A/B runs
+    GemmDiag& diag = GemmDiag::get();
+    if (diag.on()) diag.begin(st);
+    gemm_raw_run(mat, x_f16, y_f32, n_tok, st, canon_m);
+    if (diag.on()) diag.end(st, canon_m == 0);
+}
+
+void PrefillEngine::gemm_raw_run(const RawMat& mat, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st,
+                                 int canon_m) {
+    // Our own kernel for the dense matrices (the experts pass a canon_m: they stay on the library until the grouped
+    // path); TONA_CUDA_OWN_GEMM=0 keeps the F16 copy and the library for the A/B runs
     static const bool own = env::integer("TONA_CUDA_OWN_GEMM", 1) != 0;
-    if (own && dense_gemm({mat.type, mat.ptr, mat.rb, mat.out_rows, mat.k}, x_f16, y_f32, n_tok, st, m_.w_f16)) return;
+    if (own && canon_m == 0 &&
+        dense_gemm({mat.type, mat.ptr, mat.rb, mat.out_rows, mat.k}, x_f16, y_f32, n_tok, st, m_.w_f16))
+        return;
     kern::launch_dequant_to_f16({mat.type, mat.ptr, m_.w_f16, mat.rb, mat.out_rows, mat.k}, st);
     if (fp16_acc_) {
         lt_.gemm_nt(x_f16, m_.w_f16, m_.c_f16, {n_tok, mat.out_rows, mat.k, true, -1, canon_m}, st);
@@ -466,6 +478,7 @@ void PrefillEngine::run(const PrefillReq& req, cudaStream_t st) {
         seq.pos += nt;
     }
     cuda_check(cudaStreamSynchronize(st), "pf finish");
+    GemmDiag::get().report();
 }
 
 }  // namespace tona::cuda

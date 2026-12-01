@@ -12,6 +12,7 @@
 #include <random>
 #include <vector>
 
+#include "backend/cuda/cublaslt.h"
 #include "backend/cuda/device.h"
 #include "backend/cuda/kernels/f16_gemm.h"
 #include "backend/cuda/kernels/ik_gemm.h"
@@ -100,7 +101,7 @@ void random_activations(std::vector<__half>& xh, std::vector<float>& xr) {
 }
 
 // One matrix with a task list, the experts grouped, or one matrix with the tiles taken from the token count
-enum class Mode { tasks, grouped, by_count, f16_weights };
+enum class Mode { tasks, grouped, by_count, f16_weights, f16_acc16 };
 
 // The reference weights as F16 on the device (the f16_weights mode: the weights the dense wide pass decodes once)
 DevBuf upload_half(const std::vector<float>& wf) {
@@ -117,6 +118,8 @@ const char* mode_name(Mode mode) {
             return "dense by token count";
         case Mode::f16_weights:
             return "dense F16 weights, by token count";
+        case Mode::f16_acc16:
+            return "dense F16 weights, F16 accumulate per 64-wide chunk";
         default:
             return "dense";
     }
@@ -140,7 +143,8 @@ int set_tasks(Mode mode, HalfCase& c, IkGemmArgs& a) {
         return a.n_tasks = c.np / BM + c.n_exp;
     }
     a.x_div = 1;
-    if (mode == Mode::by_count || mode == Mode::f16_weights) {  // tiles of BM rows from the token count, no task list
+    if (mode == Mode::by_count || mode == Mode::f16_weights ||
+        mode == Mode::f16_acc16) {  // tiles of BM rows from the token count, no task list
         a.dense_n = c.tokens;
         return a.n_tasks = (c.tokens + BM - 1) / BM;
     }
@@ -150,10 +154,22 @@ int set_tasks(Mode mode, HalfCase& c, IkGemmArgs& a) {
     return 1;
 }
 
+// The kernel of the mode (the F16-weight kernels for the F16 modes, else the decoding kernel of the type); false: type
+// not supported
+template <int BM, int BN>
+bool launch_half(Mode mode, const TypeInfo& ti, const IkGemmArgs& a, int grid) {
+    if (mode == Mode::f16_acc16) {
+        if constexpr (BM % 64 == 0) f16_gemm_launch<BM, BN, 2, 4, 4, true>(a, nullptr);
+        return true;
+    }
+    if (mode == Mode::f16_weights) return f16_gemm_launch<BM, BN>(a, nullptr), true;
+    return ik_gemm_launch<BM, BN>(ti.type, a, grid, nullptr);
+}
+
 template <int BM, int BN = 64>
 int check_half(const TypeInfo& ti, const std::vector<uint8_t>& w, const std::vector<float>& wf, int rows, int k,
                Mode mode) {
-    const bool grouped = mode == Mode::grouped, f16w = mode == Mode::f16_weights;
+    const bool grouped = mode == Mode::grouped, f16w = mode == Mode::f16_weights || mode == Mode::f16_acc16;
     HalfCase c;
     c.per = grouped ? rows / c.n_exp : rows, c.tokens = grouped ? 40 : 100;
     c.np = grouped ? c.tokens * c.nu : c.tokens;
@@ -170,10 +186,7 @@ int check_half(const TypeInfo& ti, const std::vector<uint8_t>& w, const std::vec
     a.w = c.dw.as<uint8_t>(), a.xh = c.dxh.as<__half>(), a.y = c.dy.as<float>(), a.k = k, a.out_rows = c.per;
     a.row_bytes = f16w ? (int64_t)k * 2 : tona::type_row_bytes(ti.type, k), a.exp_bytes = a.row_bytes * c.per;
     const int grid = set_tasks<BM>(mode, c, a);
-    if (f16w)
-        f16_gemm_launch<BM, BN>(a, grid, nullptr);
-    else if (!ik_gemm_launch<BM, BN>(ti.type, a, grid, nullptr))
-        return 1;
+    if (!launch_half<BM, BN>(mode, ti, a, grid)) return 1;
     cuda_check(cudaDeviceSynchronize(), "half gemm");
     const auto y = download<float>(c.dy, (size_t)c.np * c.per);
     const double worst = worst_error(y, wf, xr, ids, {c.np, c.per, k, grouped ? c.nu : 1, grouped});
@@ -209,6 +222,60 @@ void bench() {
         std::printf("%s: %.3f ms per GEMM (%.1f TFLOPS)\n", ti.name, ms / 20,
                     2.0 * tokens * rows * k / (ms / 20 * 1e9));
     }
+}
+
+// --bench-f16: the own F16 GEMM on the dense matrices of a wide pass (2,048 tokens, 2,560 columns of K, 8,192 rows),
+// per tile shape
+template <int BM, int BN, int ST, int MTW, int NTW, bool ACC16 = false>
+void bench_f16_tile(const IkGemmArgs& a, int tokens) {
+    IkGemmArgs b = a;
+    b.n_tasks = (tokens + BM - 1) / BM;
+    f16_gemm_launch<BM, BN, ST, MTW, NTW, ACC16>(b, nullptr);
+    cudaEvent_t e0, e1;
+    cudaEventCreate(&e0), cudaEventCreate(&e1);
+    cudaEventRecord(e0);
+    for (int r = 0; r < 20; ++r) f16_gemm_launch<BM, BN, ST, MTW, NTW, ACC16>(b, nullptr);
+    cudaEventRecord(e1);
+    cudaEventSynchronize(e1);
+    float ms = 0;
+    cudaEventElapsedTime(&ms, e0, e1);
+    std::printf("F16 GEMM BM %d BN %d stages %d warp tile %dx%d: %.3f ms (%.1f TFLOPS)\n", BM, BN, ST, MTW * 16,
+                NTW * 8, ms / 20, 2.0 * tokens * a.out_rows * a.k / (ms / 20 * 1e9));
+}
+
+void bench_f16() {
+    const int tokens = 2048, k = 2560, rows = 8192;
+    DevBuf dw((size_t)rows * k * 2), dx((size_t)tokens * k * 2), dy((size_t)tokens * rows * 4);
+    cuda_check(cudaMemset(dw.raw(), 0, dw.bytes()), "w");
+    cuda_check(cudaMemset(dx.raw(), 0, dx.bytes()), "x");
+    IkGemmArgs a{};
+    a.w = dw.as<uint8_t>(), a.xh = dx.as<__half>(), a.y = dy.as<float>(), a.row_bytes = (int64_t)k * 2;
+    a.k = k, a.out_rows = rows, a.x_div = 1, a.dense_n = tokens;
+    {  // the call of the library on the same shape, timed from the outside (the A/B of the replacement)
+        CublasLt lt;
+        if (lt.available()) {
+            const GemmShape sh{tokens, rows, k, false, -1, 0};
+            lt.gemm_nt(dx.as<__half>(), dw.as<__half>(), dy.as<float>(), sh, nullptr);
+            cudaEvent_t e0, e1;
+            cudaEventCreate(&e0), cudaEventCreate(&e1);
+            cudaEventRecord(e0);
+            for (int r = 0; r < 20; ++r) lt.gemm_nt(dx.as<__half>(), dw.as<__half>(), dy.as<float>(), sh, nullptr);
+            cudaEventRecord(e1);
+            cudaEventSynchronize(e1);
+            float ms = 0;
+            cudaEventElapsedTime(&ms, e0, e1);
+            std::printf("library call, same shape: %.3f ms (%.1f TFLOPS)\n", ms / 20,
+                        2.0 * tokens * rows * k / (ms / 20 * 1e9));
+        }
+    }
+    bench_f16_tile<128, 64, 2, 2, 4>(a, tokens);
+    bench_f16_tile<128, 128, 2, 4, 8>(a, tokens);
+    bench_f16_tile<128, 128, 3, 4, 8>(a, tokens);
+    bench_f16_tile<128, 64, 2, 4, 4>(a, tokens);
+    bench_f16_tile<256, 64, 2, 4, 4>(a, tokens);
+    bench_f16_tile<128, 64, 2, 4, 4, true>(a, tokens);
+    bench_f16_tile<128, 64, 2, 2, 4, true>(a, tokens);
+    bench_f16_tile<128, 128, 2, 4, 8, true>(a, tokens);
 }
 
 // The grouped GEMM on the gate/up experts of the model: 128 experts of 2304 rows, `np` pairs (4096: a pass of 512
@@ -256,6 +323,7 @@ void bench_experts(int np) {
 }
 
 int main(int argc, char** argv) {
+    if (argc > 1 && std::strcmp(argv[1], "--bench-f16") == 0) return bench_f16(), 0;
     if (argc > 1) return bench(), bench_experts(argc > 2 ? std::atoi(argv[2]) : 4096), 0;
 
     int fails = 0;
@@ -271,7 +339,8 @@ int main(int argc, char** argv) {
             check_half<128>(ti, w, wf, rows, k, Mode::by_count) +
             check_half<32>(ti, w, wf, rows, k, Mode::f16_weights) +
             check_half<64>(ti, w, wf, rows, k, Mode::f16_weights) +
-            check_half<128>(ti, w, wf, rows, k, Mode::f16_weights);
+            check_half<128>(ti, w, wf, rows, k, Mode::f16_weights) +
+            check_half<128>(ti, w, wf, rows, k, Mode::f16_acc16);
     }
     std::printf(fails ? "test_cuda_ik_gemm: %d FAILED\n" : "test_cuda_ik_gemm: ok\n", fails);
     return fails ? 1 : 0;
