@@ -28,6 +28,7 @@
 #include "server/drafter_options.h"
 #include "server/http_util.h"
 #include "server/server_context.h"
+#include "server/warm_up.h"
 #ifdef TONA_HAVE_VISION_HIP
 #include "vision/encoder_hip.h"
 #endif
@@ -193,6 +194,10 @@ void load_all(ServerContext& c, const char* model_path) {
     bo.mtp = c.mtp.get();
     c.mg = tona::backend::registry::create(opt.backend, *c.model, bo);
     c.gen = std::make_unique<tona::server::Generator>(*c.model, *c.mg, c.dfl.get(), *c.tok, *c.chat);
+    tona::progress::begin("Warm up");
+    const double warm_s = tona::server::warm_up(
+        *c.gen, *c.tok, c.mg->info().name);  // before the engine thread: nothing else uses the generator
+    tona::progress::finish();
     c.engine = std::make_unique<tona::server::Engine>(*c.gen, *c.tok);
     attach_encoder(c);
     tona::progress::finish();
@@ -206,6 +211,7 @@ void load_all(ServerContext& c, const char* model_path) {
         c.config["pinned_gb"] = info.pinned_bytes / 1e9;
         c.config["slots"] = info.expert_slots;
         c.config["load_s"] = load_s;
+        c.config["warmup_s"] = warm_s;
     }
     c.ready = true;
     fprintf(stderr,

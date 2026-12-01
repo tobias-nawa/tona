@@ -307,6 +307,7 @@ tona_unit_test(ram_governor SOURCES tests/test_ram_governor.cpp)
 set_tests_properties(env_budget_unlimited PROPERTIES LABELS unit)
 tona_unit_test(stall SOURCES tests/test_stall.cpp)
 tona_unit_test(hold_policy SOURCES tests/test_hold_policy.cpp)
+tona_unit_test(warm_up SOURCES tests/test_warm_up.cpp server/warm_up_text.cpp)
 tona_unit_test(trace_path SOURCES tests/test_trace_path.cpp gpu/trace_path.cpp)
 tona_unit_test(prompt_list SOURCES tests/test_prompt_list.cpp tools/tona_prompt_list.cpp)
 tona_unit_test(rope_yarn SOURCES tests/test_rope_yarn.cpp ARGS ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/yarn_ref.txt)
@@ -415,7 +416,7 @@ set(TONA_SERVER_SOURCES
     server/routes_anthropic.cpp server/routes_openai.cpp server/http_util.cpp server/request_guard.cpp server/job.cpp
     server/request_options.cpp server/system_status.cpp server/engine.cpp server/image_rows.cpp server/hold_controller.cpp server/engine_report.cpp
     server/generator.cpp server/prefill.cpp server/prefill_warm.cpp server/prompt_cache.cpp server/checkpoint_file.cpp server/draft.cpp server/verify.cpp
-    server/sampling.cpp)
+    server/sampling.cpp server/warm_up.cpp server/warm_up_text.cpp)
 
 # GPU part (HIP, gfx1200): only with the toolchain active (source toolchain/env.sh)
 if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
