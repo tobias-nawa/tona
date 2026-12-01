@@ -12,24 +12,47 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+
+#include <cstdlib>
+#include <filesystem>
 #else
 #include <dlfcn.h>
 #endif
 #include <library_types.h>
 
 #include <cstdint>
+#include <cstdio>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
 
 #include "backend/cuda/device.h"
+#include "backend/cuda/dll_search.h"
 #include "backend/cuda/kernels/gemm_rows.h"
 
 // Runtime loading of the cuBLASLt library: dlopen on Linux, LoadLibrary on Windows (the library ships with the driver
 // package or the toolkit, so it is not linked at build time).
 namespace tona::cuda::dyn {
 #ifdef _WIN32
-inline void* open(const char* name) { return reinterpret_cast<void*>(LoadLibraryA(name)); }
+// The optional cuBLASLt of the user's CUDA installation, never found through PATH or the current directory: only by
+// absolute path from the application folder or %CUDA_PATH%\bin, loaded with the application folder and System32 as the
+// only places for its own dependencies. The release ships no NVIDIA library; without one the fallback kernels run.
+inline void* open_cublaslt() {
+    wchar_t exe[MAX_PATH];
+    const DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    const std::filesystem::path app = n > 0 && n < MAX_PATH ? std::filesystem::path(exe).parent_path() : "";
+    const char* cuda = std::getenv("CUDA_PATH");
+    for (const auto& file : dll::candidates(app, cuda ? cuda : "", {"cublasLt64_13.dll", "cublasLt64_12.dll"})) {
+        HMODULE m =
+            LoadLibraryExW(file.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if (m) {
+            std::fprintf(stderr, "cuBLASLt: loaded %s\n", file.string().c_str());
+            return reinterpret_cast<void*>(m);
+        }
+    }
+    std::fprintf(stderr, "cuBLASLt: not found next to the program or in CUDA_PATH\\bin, the fallback runs\n");
+    return nullptr;
+}
 inline void* sym(void* lib, const char* name) {
     return reinterpret_cast<void*>(GetProcAddress(static_cast<HMODULE>(lib), name));
 }
@@ -111,14 +134,14 @@ class CublasLt {
 public:
     CublasLt() {
 #ifdef _WIN32
-        const char* libs[] = {"cublasLt64_13.dll", "cublasLt64_12.dll"};
+        lib_ = dyn::open_cublaslt();
 #else
         const char* libs[] = {"libcublasLt.so.13", "libcublasLt.so.12", "libcublasLt.so"};
-#endif
         for (const char* name : libs) {
             lib_ = dyn::open(name);
             if (lib_) break;
         }
+#endif
         if (!lib_) return;
         load_syms();
         if (!create_ || !matmul_ || !get_heur_) return;

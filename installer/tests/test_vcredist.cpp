@@ -1,0 +1,56 @@
+// The Visual C++ runtime step of the Windows install: what the script does before it runs Microsoft's installer, and
+// that the plan carries the step on Windows only. Nothing is downloaded or run.
+#include <algorithm>
+#include <string>
+
+#include "core/flow.h"
+#include "core/release_steps.h"
+#include "core/vcredist.h"
+#include "tests/test_support.h"
+
+namespace in = tona::install;
+using namespace tona::test;
+
+namespace {
+
+bool has(const std::string& text, const std::string& part) { return text.contains(part); }
+
+void test_script_checks_the_signature_before_it_runs() {
+    const std::string s = in::vcredist_script("C:\\x\\vc_redist.x64.exe");
+    const size_t sig = s.find("Get-AuthenticodeSignature");
+    const size_t run = s.find("Start-Process");
+    EXPECT(has(s, in::kVcRedistUrl) && has(s, "C:\\x\\vc_redist.x64.exe"));
+    EXPECT(sig != std::string::npos && run != std::string::npos && sig < run);
+    EXPECT(has(s, "-ne 'Valid'") && has(s, "O=Microsoft Corporation") && has(s, "throw"));
+    EXPECT(has(s, "/quiet") && has(s, "/norestart") && has(s, "3010"));
+    EXPECT(has(s, "https://") && !has(s, "http://"));
+}
+
+void test_the_step_is_part_of_the_windows_plan_only() {
+    in::Target t = in::release_target("/tmp/tona-vcredist-test");
+    in::Settings s;
+    s.model = "coder-iq1_m";
+    const auto has_step = [&] {
+        const auto steps = in::plan_release_steps({}, s, t, {});
+        return std::any_of(steps.begin(), steps.end(),
+                           [](const in::Step& st) { return has(st.title, "Visual C++ runtime"); });
+    };
+    t.windows = true;
+    EXPECT(has_step());
+    t.windows = false;
+    EXPECT(!has_step());
+#ifndef _WIN32
+    EXPECT(in::vc_runtime_present());
+#endif
+}
+
+}  // namespace
+
+int main() {
+    return tona::test::guard("vcredist", [&] {
+        return run("vcredist", [&] {
+            test_script_checks_the_signature_before_it_runs();
+            test_the_step_is_part_of_the_windows_plan_only();
+        });
+    });
+}

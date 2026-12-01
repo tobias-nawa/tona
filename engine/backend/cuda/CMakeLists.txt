@@ -40,7 +40,13 @@ add_library(tona_backend_cuda STATIC
     nh_draft_pass.cu
     lilicorr.cu)
 target_include_directories(tona_backend_cuda PUBLIC ${PROJECT_SOURCE_DIR})
-target_link_libraries(tona_backend_cuda PUBLIC tona_model tona_cpu CUDA::cudart ${CMAKE_DL_LIBS})
+# The Windows release links the CUDA runtime statically (no cudart DLL to ship; EULA Attachment A lists cudart_static.lib)
+if(TONA_RELEASE AND WIN32)
+    set(TONA_CUDART CUDA::cudart_static)
+else()
+    set(TONA_CUDART CUDA::cudart)
+endif()
+target_link_libraries(tona_backend_cuda PUBLIC tona_model tona_cpu ${TONA_CUDART} ${CMAKE_DL_LIBS})
 target_compile_definitions(tona_backend_cuda INTERFACE TONA_HAVE_CUDA=1)
 set_target_properties(tona_backend_cuda PROPERTIES
     CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}"
@@ -59,7 +65,7 @@ endif()
 add_executable(test_cuda_gemm_rows tests/test_gemm_rows.cu)
 target_include_directories(test_cuda_gemm_rows PRIVATE ${PROJECT_SOURCE_DIR})
 set_target_properties(test_cuda_gemm_rows PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
-target_link_libraries(test_cuda_gemm_rows PRIVATE CUDA::cudart)
+target_link_libraries(test_cuda_gemm_rows PRIVATE ${TONA_CUDART})
 add_test(NAME cuda_gemm_rows COMMAND test_cuda_gemm_rows)
 set_tests_properties(cuda_gemm_rows PROPERTIES LABELS gpu)
 

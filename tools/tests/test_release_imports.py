@@ -1,0 +1,59 @@
+"""scripts/release_imports.py: what a Windows release program may import."""
+
+import pytest
+from conftest import load_script
+
+ri = load_script("scripts/release_imports.py")
+
+DUMPBIN = """Microsoft (R) COFF/PE Dumper Version 14.52.0
+Dump of file tona-server.exe
+
+File Type: EXECUTABLE IMAGE
+
+  Image has the following dependencies:
+
+    KERNEL32.dll
+    WS2_32.dll
+    VCOMP140.DLL
+    api-ms-win-core-synch-l1-2-0.dll
+    nvcuda.dll
+
+  Image has the following delay load dependencies:
+
+    CRYPT32.dll
+
+  Summary
+
+        1000 .data
+"""
+
+
+def test_names_are_read_in_order_without_repeats():
+    names = ri.imported_dlls(DUMPBIN + "\n    kernel32.dll\n")
+    assert names == ["kernel32.dll", "ws2_32.dll", "vcomp140.dll", "api-ms-win-core-synch-l1-2-0.dll", "nvcuda.dll", "crypt32.dll"]
+
+
+def test_system_driver_and_openmp_dlls_pass():
+    assert ri.refused(DUMPBIN) == []
+
+
+@pytest.mark.parametrize("name", ["cudart64_13.dll", "cublasLt64_13.dll", "msvcp140.dll", "vcruntime140.dll", "libssl-3-x64.dll"])
+def test_other_files_fail(name):
+    assert ri.refused(DUMPBIN + f"\n    {name}\n") == [name.lower()]
+
+
+def test_the_release_list_is_the_hook(monkeypatch):
+    monkeypatch.setattr(ri, "RELEASE_DLLS", frozenset({"libssl-3-x64.dll"}))
+    assert ri.refused(DUMPBIN + "\n    libssl-3-x64.dll\n") == []
+
+
+def test_main_refuses_empty_input_and_unknown_dlls(monkeypatch, capsys):
+    import io
+
+    monkeypatch.setattr("sys.stdin", io.StringIO("nothing here"))
+    assert ri.main(["x", "tona.exe"]) == 1
+    monkeypatch.setattr("sys.stdin", io.StringIO(DUMPBIN + "\n    evil.dll\n"))
+    assert ri.main(["x", "tona.exe"]) == 1
+    assert "evil.dll" in capsys.readouterr().err
+    monkeypatch.setattr("sys.stdin", io.StringIO(DUMPBIN))
+    assert ri.main(["x", "tona.exe"]) == 0

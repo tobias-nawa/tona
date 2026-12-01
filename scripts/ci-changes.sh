@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Which areas a change touches, as `cpp=true|false`, `py=...`, `ci=...` lines (appended to $GITHUB_OUTPUT when set).
+# Which areas a change touches, as `cpp=true|false`, `py=...`, `ci=...`, `release=...` lines (appended to $GITHUB_OUTPUT when set).
 # usage: scripts/ci-changes.sh EVENT BASE HEAD
 # The heavy CI jobs read these lines (the `changes` job of each workflow). Anything but a pull request, and a pull
 # request that changes CI itself, turns every area on.
@@ -13,9 +13,10 @@ head=$3
 cpp=false
 py=false
 ci=false
+release=false
 
 if [[ "$event" != pull_request ]]; then
-    cpp=true py=true ci=true
+    cpp=true py=true ci=true release=true
 else
     # Three dots: the changes of the head since the merge base, not what the base gained meanwhile
     mapfile -t files < <(git diff --name-only "$base...$head")
@@ -23,6 +24,11 @@ else
         case "$f" in
             .github/workflows/* | .github/codeql/* | .pre-commit-config.yaml | scripts/ci-changes.sh | scripts/github-setup.sh | tools/gates/*)
                 ci=true ;;
+        esac
+        # The release scripts and what only a release build exercises (the Windows dry run of tests.yml)
+        case "$f" in
+            scripts/release* | scripts/ci-windows-toolchain.ps1 | engine/update/* | engine/backend/cuda/CMakeLists.txt | engine/CMakeLists.txt)
+                release=true ;;
         esac
         case "$f" in
             engine/* | installer/* | toolchain/* | release/* | data/* | justfile | .clang-tidy | .clang-format | CMakeLists.txt | */CMakeLists.txt | *.cmake | scripts/*.sh)
@@ -37,4 +43,4 @@ else
     done
 fi
 
-printf 'cpp=%s\npy=%s\nci=%s\n' "$cpp" "$py" "$ci" | tee -a "${GITHUB_OUTPUT:-/dev/null}"
+printf 'cpp=%s\npy=%s\nci=%s\nrelease=%s\n' "$cpp" "$py" "$ci" "$release" | tee -a "${GITHUB_OUTPUT:-/dev/null}"

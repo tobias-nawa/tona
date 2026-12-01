@@ -59,6 +59,8 @@ if(TONA_RELEASE)
     if(MSVC)
         # Reproducible PE/PDB builds: strip absolute source roots and build timestamps
         add_compile_options(/experimental:deterministic /pathmap:${TONA_SOURCE_ROOT}=.)
+        # Static C runtime: the release ships no MSVC runtime DLL (docs/maintain/release.md); CUDA's host compile follows
+        set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreaded)
         add_link_options(/Brepro /PDBALTPATH:%_PDB%)
     else()
         # When prefixes overlap, the last matching map wins (GCC and Clang): the build directory therefore comes after
@@ -407,6 +409,7 @@ if(APPLE AND TONA_BACKEND_METAL)
 endif()
 option(TONA_BACKEND_CUDA "CUDA backend for NVIDIA GPUs (tier 3, engine/backend/cuda/AGENTS.md)" OFF)
 tona_unit_test(cuda_plan SOURCES backend/cuda/tests/test_cuda_plan.cpp LIBS tona_model)
+tona_unit_test(cuda_dll_search SOURCES backend/cuda/tests/test_dll_search.cpp LIBS tona_model)
 if(TONA_BACKEND_CUDA)
     add_subdirectory(backend/cuda)
 endif()

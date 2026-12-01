@@ -17,6 +17,7 @@
 #include "core/flow.h"
 #include "core/shell_path.h"
 #include "core/sys.h"
+#include "core/vcredist.h"
 #include "update/config.h"
 #include "update/crypto.h"
 #include "update/fsutil.h"
@@ -338,6 +339,7 @@ std::vector<Step> plan_release_steps(const Hardware&, const Settings& s, const T
                   "(minisign signature, then SHA-256 of every file; installs versions/<v> and current)",
                   fs::exists(layout.current()),
                   [src = src, t = t](const LineFn& out) { return install_signed_release(src, t, out); }});
+    if (t.windows) st.push_back(vcredist_step(t));
     for (const std::string& id : models_of(s)) st.push_back(model_step(t, s, id, src));
     if (s.drafter != "none") st.push_back(model_step(t, s, drafter_entry_id(s.drafter, s.model), src));
     for (const std::string& id : models_of(s)) st.push_back(profile_step(t, id));
