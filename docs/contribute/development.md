@@ -14,7 +14,7 @@ To run the engine: Linux with the amdgpu driver, access to `/dev/kfd` (group `re
   (`libssl-dev` on Debian and Ubuntu, `openssl-devel` on Fedora),
 - about 12 GB of free disk space for the ROCm toolchain (`just lint` needs it for clang-tidy).
 
-Without the reference GPU run `scripts/setup.sh --no-gpu`: same toolchain and gate tools, no step that needs the device.
+Without a supported GPU run `scripts/setup.sh --no-gpu`: same toolchain and gate tools, no step that needs the device.
 macOS: [macos.md](../use/macos.md).
 
 ## First build
@@ -111,7 +111,7 @@ applies ([prompt-cache.md](../use/prompt-cache.md)).
 
 | Path | Content |
 |---|---|
-| [engine/](../../engine/) | C++23/HIP: GGUF, CPU reference and experts (`cpu/`), megakernel (`gpu/mega`), `server/`, `client/`, `update/`, `tona-*` tools, tests |
+| [engine/](../../engine/) | C++23/HIP, one directory and one `module.cmake` per module (table below); tests next to their module in `<module>/tests/` |
 | [installer/](../../installer/) | the code of `tona setup`; its tests build as a project of their own |
 | [docs/](..) | documentation, index [README.md](../README.md) |
 | [research/](../../research/) | notes and measurements, [research/README.md](../../research/README.md) (working archive) |
@@ -119,3 +119,16 @@ applies ([prompt-cache.md](../use/prompt-cache.md)).
 | [toolchain/](../../toolchain/), [scripts/](../../scripts/) | pinned ROCm and models, setup, baselines, release scripts |
 | [tools/](../../tools/) | `gguf_info.py`, `get_model.py`, `hw_report.py`, `quiet_check.py`, the code gates |
 | [data/modeldb/](../../data/modeldb/) | model database and offer data |
+
+| `engine/` | Content |
+|---|---|
+| `base/` | environment, platform and IO utilities |
+| `gguf/` | file format, quantization, tokenizer |
+| `models/` | one directory per architecture (hparams, binding, `ref/` oracle, `chat/` format); `models/chat/`: the chat layer |
+| `cpu/` | CPU expert kernels per ISA (`experts/`) |
+| `core/` | backend interface and registry, `memory/`, `experts/`, `spec/` |
+| `media/` | image input: decoding, the vision tower's host reference (the HIP encoder is `backends/hip/vision/`) |
+| `backends/<name>/` | one backend each (`hip/`, `metal/`, `cuda/`): `runtime/`, `kernels/`, `platform/`, `models/<arch>/`, `tools/`, `tests/` |
+| `server/`, `apps/` | API and generator; program mains |
+| `client/`, `update/`, `offer/` | the program `tona`, its updater and offer data |
+| `testing/` | helpers and fixtures shared by the tests (`data/`, `fuzz/`) |

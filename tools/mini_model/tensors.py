@@ -1,4 +1,5 @@
-"""Tensor list of the mini model: names and shape rules of engine/model/qwen4exp.cpp, types from the source file.
+"""Tensor list of the mini model: names and shape rules of engine/models/qwen4exp/qwen4exp.cpp, types from the source
+file.
 
 A tensor is described by its generator: ("g", gain) is a matrix with weights of rms gain / sqrt(fan-in), so that
 a unit-rms input gives an output of rms gain; ("s", sigma) fixes the rms; ("norm",) a norm weight around 1;

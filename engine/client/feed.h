@@ -3,8 +3,8 @@
 // hand-filled Shared and a recorded /status JSON, and from the views so they never see the lock.
 #pragma once
 
-#include "client/term.h"
-#include "client/ui.h"
+#include "client/views/term.h"
+#include "client/views/ui.h"
 
 namespace tona::client {
 

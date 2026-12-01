@@ -7,9 +7,9 @@
 #include <format>
 #include <fstream>
 
-#include "backend/budget.h"
-#include "backend/priority.h"
-#include "backend/stall.h"
+#include "base/stall.h"
+#include "core/memory/budget.h"
+#include "core/memory/priority.h"
 #include "server/checkpoint_file.h"
 #include "server/generator.h"
 
@@ -20,7 +20,7 @@ namespace {
 // Fingerprint of all tensors (name, type, shape, offset), what else the model says changes its tokens or states
 // (ModelBase::fingerprint) and the state sizes. Another model, another quantization or another context size gives
 // another value (KV in RAM or VRAM does not change the content).
-uint64_t model_fingerprint(const ModelBase& m, const backend::Backend& mg) {
+uint64_t model_fingerprint(const ModelBase& m, const backend::Backend& be) {
     Hasher h;
     for (const TensorInfo& t : m.gguf().tensors()) {
         h.bytes(t.name.data(), t.name.size());
@@ -30,7 +30,7 @@ uint64_t model_fingerprint(const ModelBase& m, const backend::Backend& mg) {
     }
     m.fingerprint(h);
     // Sizes and layout of the states: if a commit changes the KV row or the states, old files no longer fit
-    const uint64_t sizes[4] = {mg.state_bytes(), mg.dring_bytes(), mg.kv_row_bytes(), DISK_VERSION};
+    const uint64_t sizes[4] = {be.state_bytes(), be.dring_bytes(), be.kv_row_bytes(), DISK_VERSION};
     uint8_t size_bytes[sizeof sizes];
     for (size_t k = 0; k < 4; k++)
         for (size_t j = 0; j < 8; j++) size_bytes[k * 8 + j] = static_cast<uint8_t>((sizes[k] >> (8 * j)) & 0xffu);
@@ -47,7 +47,7 @@ void protect_file(const std::string& path) {
 }  // namespace
 
 void Generator::disk_scan() {
-    fingerprint_ = model_fingerprint(m_, mg_);
+    fingerprint_ = model_fingerprint(m_, backend_);
     std::error_code ec;
     const bool created = std::filesystem::create_directories(disk_dir_, ec);
     if (std::string why; !secure_checkpoint_dir(disk_dir_, created, why)) {
@@ -107,8 +107,8 @@ void Generator::disk_write(const Stashed& s) {
 
 // Checks the head and all sizes before anything is allocated (broken or foreign file: false, the caller deletes it)
 bool Generator::disk_read(const OnDisk& d, Stashed& s) const {
-    if (!read_checkpoint(d.path, {fingerprint_, d.tokens, m_.dims().vocab, mg_.state_bytes()}, s.logits, s.snap) ||
-        !mg_.snap_fits(s.snap))
+    if (!read_checkpoint(d.path, {fingerprint_, d.tokens, m_.dims().vocab, backend_.state_bytes()}, s.logits, s.snap) ||
+        !backend_.snap_fits(s.snap))
         return false;
     std::error_code ec;
     std::filesystem::last_write_time(d.path, std::filesystem::file_time_type::clock::now(), ec);
@@ -119,14 +119,14 @@ bool Generator::disk_read(const OnDisk& d, Stashed& s) const {
 // A stashed end replaces older ends it continues and inherits their count: the main history keeps its hits, while
 // the changing ends of review requests (they continue no older end) stay at 0 and are evicted first.
 void Generator::stash_current(bool ckpt, bool tail) {
-    if (slots_ < 2 || !mg_.has_state() || mg_.snap_tokens().size() < 1024) return;
-    const auto& t = mg_.snap_tokens();
+    if (slots_ < 2 || !backend_.has_state() || backend_.snap_tokens().size() < 1024) return;
+    const auto& t = backend_.snap_tokens();
     for (Stashed& s : stash_)
         if (s.snap.tokens == t) {
             s.used = ++clock_, s.ckpt |= ckpt;
             return;
         }
-    const double need = mg_.stash_bytes() + snap_logits().size() * sizeof(float);
+    const double need = backend_.stash_bytes() + snap_logits().size() * sizeof(float);
     if (!can_stash(need)) return;  // before the older ends are dropped: they stay if the new one cannot be kept
     int hits = 0;
     std::erase_if(stash_, [&](const Stashed& s) {
@@ -140,11 +140,11 @@ void Generator::stash_current(bool ckpt, bool tail) {
     dst->ckpt = ckpt, dst->tail = tail, dst->hits = hits;
     const auto t0 = std::chrono::steady_clock::now();
     try {
-        mg_.stash(dst->snap);
+        backend_.stash(dst->snap);
     } catch (const backend::CopyStalled& e) {
         // The copy stalled and the backend released the stash (backend/stall.h); the conversation is computed again
         // when it comes back, as if it had not fitted (can_stash)
-        fprintf(stderr, "Conversation of %zu tokens not stashed: %s\n", mg_.snap_tokens().size(), e.what());
+        fprintf(stderr, "Conversation of %zu tokens not stashed: %s\n", backend_.snap_tokens().size(), e.what());
         stash_.pop_back();
         return;
     } catch (...) {
@@ -202,7 +202,7 @@ bool Generator::can_stash(double bytes) {
                 stderr,
                 "Conversation of %zu tokens not stashed: needs %.1f GB, budget %.1f GB (TONA_PROMPT_RAM_GB), free RAM "
                 "%.1f GB; further skips are not logged\n",
-                mg_.snap_tokens().size(), bytes / 1e9, ram_gb_, free / 1e9);
+                backend_.snap_tokens().size(), bytes / 1e9, ram_gb_, free / 1e9);
         stash_skip_logged_ = true;
         return false;
     }
@@ -232,12 +232,12 @@ void ParkedSnap::release() noexcept {
 int Generator::pick_resume_slot(const std::vector<int>& busy) {
     int best = -1;
     std::tuple<int, uint64_t> key{};
-    for (int s = 0; s < mg_.seqs(); s++) {
+    for (int s = 0; s < backend_.seqs(); s++) {
         if (std::find(busy.begin(), busy.end(), s) != busy.end()) continue;
-        bool empty = !mg_.slot_active(s);
+        bool empty = !backend_.slot_active(s);
         if (!empty) {
-            mg_.use_slot(s);
-            empty = mg_.pos() == 0 && !mg_.has_state();
+            backend_.use_slot(s);
+            empty = backend_.pos() == 0 && !backend_.has_state();
         }
         const std::tuple<int, uint64_t> k{empty ? 1 : 0, ~slot_used_[s]};
         if (best < 0 || k > key) best = s, key = k;
@@ -248,10 +248,10 @@ int Generator::pick_resume_slot(const std::vector<int>& busy) {
 bool Generator::park_stream(Stream& s, ParkedSnap& out) {
     if (s.done || s.slot < 0) return false;
     const int slot = s.slot;
-    mg_.use_slot(slot);
+    backend_.use_slot(slot);
     catch_up_drafter();
-    mg_.save_state();
-    const double need = static_cast<double>(mg_.stash_bytes());
+    backend_.save_state();
+    const double need = static_cast<double>(backend_.stash_bytes());
     const double free = backend::free_ram_bytes();
     const bool ram_ok = need == 0 || backend::stash_fits(need, ram_gb_, free, stash_held_bytes(true));
     const bool disk_ok = !disk_dir_.empty() && (need == 0 || need + backend::stash_reserve_gb() * 1e9 <= free);
@@ -259,7 +259,7 @@ bool Generator::park_stream(Stream& s, ParkedSnap& out) {
     if (ram_ok && need > 0) make_room(need);
     backend::HostSnap snap;
     try {
-        mg_.stash(snap);
+        backend_.stash(snap);
     } catch (const backend::CopyStalled& e) {
         fprintf(stderr, "Stream on slot %d not parked: %s\n", slot, e.what());
         return false;
@@ -278,7 +278,7 @@ bool Generator::park_stream(Stream& s, ParkedSnap& out) {
         out.snap = std::move(snap);
     }
     snap_logits_[slot].clear();
-    if (!mg_.deactivate_slot(slot)) mg_.reset();
+    if (!backend_.deactivate_slot(slot)) backend_.reset();
     s.slot = -1;
     return true;
 }
@@ -286,22 +286,22 @@ bool Generator::park_stream(Stream& s, ParkedSnap& out) {
 // The least recently used active slot that no stream runs on: its conversation is a cache, so it can go to RAM and
 // come back through the normal stash path. A conversation that cannot be stashed (RAM short) stays where it is.
 bool Generator::park_idle_if_requested(const std::vector<int>& busy) {
-    if (!mg_.take_park_request()) return false;
+    if (!backend_.take_park_request()) return false;
     int victim = -1;
-    for (int s = 1; s < mg_.seqs(); s++) {
-        if (std::find(busy.begin(), busy.end(), s) != busy.end() || !mg_.slot_active(s)) continue;
+    for (int s = 1; s < backend_.seqs(); s++) {
+        if (std::find(busy.begin(), busy.end(), s) != busy.end() || !backend_.slot_active(s)) continue;
         if (victim < 0 || slot_used_[s] < slot_used_[victim]) victim = s;
     }
     if (victim < 0) return false;
-    mg_.use_slot(victim);
-    const size_t n = mg_.snap_tokens().size();
-    if (mg_.has_state() && mg_.pos() > 0) {
+    backend_.use_slot(victim);
+    const size_t n = backend_.snap_tokens().size();
+    if (backend_.has_state() && backend_.pos() > 0) {
         stash_current(), trim_stash();
         const bool kept = std::any_of(stash_.begin(), stash_.end(),
-                                      [&](const Stashed& s) { return s.snap.tokens == mg_.snap_tokens(); });
+                                      [&](const Stashed& s) { return s.snap.tokens == backend_.snap_tokens(); });
         if (!kept && n >= 1024) return false;  // would be lost, not parked
     }
-    if (!mg_.deactivate_slot(victim)) return false;
+    if (!backend_.deactivate_slot(victim)) return false;
     snap_logits_[victim].clear();
     idle_parks_++;
     if (env::flag("TONA_DIAG"))
@@ -317,17 +317,17 @@ bool Generator::resume_stream(Stream& s, ParkedSnap& in, const std::vector<int>&
     const backend::HostSnap* src = &in.snap;
     if (in.on_disk()) {
         std::vector<float> unused_logits;
-        if (!read_checkpoint(in.disk_path, {fingerprint_, in.tokens, m_.dims().vocab, mg_.state_bytes()}, unused_logits,
-                             disk_snap) ||
-            !mg_.snap_fits(disk_snap)) {
+        if (!read_checkpoint(in.disk_path, {fingerprint_, in.tokens, m_.dims().vocab, backend_.state_bytes()},
+                             unused_logits, disk_snap) ||
+            !backend_.snap_fits(disk_snap)) {
             in.release();
             throw std::runtime_error("parked checkpoint unusable");
         }
         src = &disk_snap;
     }
-    mg_.use_slot(slot);
-    if (mg_.has_state() && mg_.pos() > 0) stash_current(), trim_stash();
-    mg_.unstash(*src);
+    backend_.use_slot(slot);
+    if (backend_.has_state() && backend_.pos() > 0) stash_current(), trim_stash();
+    backend_.unstash(*src);
     snap_logits_[slot].clear();
     s.slot = slot;
     slot_used_[slot] = ++clock_;

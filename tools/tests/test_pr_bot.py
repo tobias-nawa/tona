@@ -51,7 +51,7 @@ def test_each_failed_gate_gets_its_findings_and_an_example(title, body, gate, ne
 
 
 def test_engine_code_with_change_type_none_fails_prior_art():
-    text = comment(paths=["engine/gpu/k_mega.hip"])
+    text = comment(paths=["engine/backends/hip/kernels/k_mega.hip"])
     assert "#### Prior art" in text
 
 
@@ -71,10 +71,10 @@ def test_everyone_else_gets_no_welcome(association):
 @pytest.mark.parametrize(
     ("path", "needle"),
     [
-        ("engine/gpu/k_mega.hip", "golden checks, bit-exactness and speed"),
+        ("engine/backends/hip/kernels/k_mega.hip", "golden checks, bit-exactness and speed"),
         ("engine/cpu/gemm.cpp", "golden checks, bit-exactness and speed"),
         ("engine/server/generator.cpp", "Engine host code"),
-        ("engine/backend/metal/x.mm", "Another backend"),
+        ("engine/backends/metal/x.mm", "Another backend"),
         ("engine/server/kv_cache.cpp", "long-context run"),
         ("engine/server/pinned_pool.cpp", "pressure series"),
         ("installer/main.cpp", "no GPU run"),

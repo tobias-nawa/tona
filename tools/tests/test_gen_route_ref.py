@@ -19,7 +19,7 @@ def test_file_is_current():
     """Cases and experts exactly; weights within 4 ulp, because math.exp of macOS's libm differs from glibc's in the
     last place (1 weight off by 1 ulp on an M1 Max)."""
     got = generated().splitlines()
-    want = (ROOT / "engine/tests/data/route_ref.txt").read_text().splitlines()
+    want = (ROOT / "engine/testing/data/route_ref.txt").read_text().splitlines()
     assert len(got) == len(want)
     for g, w in zip(got, want, strict=True):
         if not w.startswith("weights "):

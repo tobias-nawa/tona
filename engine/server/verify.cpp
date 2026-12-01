@@ -4,8 +4,8 @@
 #include <cstdlib>
 #include <vector>
 
-#include "backend/env.h"
-#include "backend/host_trace.h"
+#include "base/env.h"
+#include "core/host_trace.h"
 #include "server/generator.h"
 #include "server/generator_env.h"
 
@@ -171,7 +171,7 @@ void Generator::post(Stream& s, const float* lg, double ms_fw) {
     const int drafted = (int)s.blk.size() - 1;
     log_pass(s, a, ms_fw);
     if (!s.from_sfx && !s.forcing) (dfl_ ? s.calib : s.mcal)[s.greedy ? 0 : 1].observe(s.raw_q.data(), drafted, a);
-    mg_.commit(a + 1);
+    backend_.commit(a + 1);
     if (s.gate_on)
         s.gate.observe(a + 1,
                        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - s.gate_t0).count());
