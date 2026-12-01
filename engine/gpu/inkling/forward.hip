@@ -94,7 +94,7 @@ Forward::Forward(const Inkling2LoopModel& m, int64_t max_ctx)
       chains_(std::make_unique<Chains>()),
       fast_(env::integer("TONA_INKLING_FAST", 1) != 0),
       graph_on_(fast_ && env::integer("TONA_INKLING_GRAPH", 1) != 0) {
-    qa_ = fast_ && env::integer("TONA_INKLING_QA", 0) != 0;
+    qa_ = fast_ && env::integer("TONA_INKLING_QA", 1) != 0;
     fuse_ = fast_ ? (unsigned)env::integer("TONA_INKLING_FUSE", 57) : 0;
     alloc_buffers();
     alloc_slots(max_ctx);
