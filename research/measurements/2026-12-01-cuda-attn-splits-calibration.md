@@ -59,7 +59,7 @@ model's count against the measured best, and of the fixed 128:
 On the unfitted GPU the model's count for the two real layouts (2 KV heads) is 128, 9 % (Ornith) and 0.5 % (Bolt) off the best
 (64). The count is a boundary case there (64 and 128 within 9 %), and an earlier fit with other coefficients (a first
 numpy search, objective on all cases only, mean 1.048 and 1.060) named 64: the coefficients are not stable at such a boundary,
-so the start timing decides it: it takes another count when that is more than 1 % faster, as the sweep says it is here (the timing itself was not run on the 5060 Ti).
+so the start timing decides it: it takes another count when that is more than 1 % faster, as the sweep says it is here (the timing run on the 5060 Ti is in the last section).
 
 ## Not covered
 
@@ -88,3 +88,57 @@ On the 4090 the calibration picks the fixed values (10 starts per model: Bolt 12
 it equals `fixed` within the spread (Bolt W8 long, 25.35 against 24.44, comes from one 28.0 round of three; the bimodal main
 lottery of the earlier notes). The start costs 24 to 61 ms per model.
 The model (before timing) names the same counts as the timing on the 4090.
+
+## Rule 3 and the start timing on the RTX 5060 Ti (plan, written before the runs)
+
+Question 1 (rule 3): do the counts the model or the start timing can pick on a shipped model besides 128 (dense) and 32 (Coder
+sparse cells) keep the quality? Counts: dense 64 (Ornith and Bolt; 32 only for 4 KV heads, no shipped model), Coder sparse 16 and 64.
+Question 2: which count does the start timing pick on the 36-SM GPU for Ornith and Bolt, and what does the start cost, so that the
+9 % miss of the model (128 where 64 is best) is shown corrected.
+
+- Machine: 5060 Ti VM, GPU 1 only (`CUDA_VISIBLE_DEVICES=1`), every run under `flock /root/timing.lock`; build of this branch
+  (sm_120, cuda 13.2, `TONA_PORTABLE_X86=ON`), own directory.
+- Rule 3: `tona-bolt-bench --nll-out`, `TONA_DETERMINISTIC=1`, `TONA_CUDA_CPU_KEEP=-1`; A = the count pinned to the old value
+  (`TONA_CUDA_ATTN_SPLITS=128`, `TONA_CUDA_QSA_SPLITS=128` as in main before #183), B = the candidate; 4,000 teacher-forced steps
+  one token at a time after a prompt of 16,000 tokens (ids of each model's own tokenizer, `tona-tokenize`, of the engine's source code:
+  text the models predict, not noise); paired block bootstrap (`scripts/nll-compare.py`, blocks of 64, 4,000 resamples) of B - A.
+  Pass: the upper 95 % bound below 0.01 nats. Runs: Ornith 128 and 64, Bolt 128 and 64, Coder 128, 64 and 16 (the 32 against 128 is
+  in the 4090 section of #183).
+- Expectation: |delta| below 0.005 nats (a change of the order of fp32 sums; the 4090 gave -0.0015 to +0.0036 for 32 Coder splits).
+  Size: 4,000 steps with a per-step sd of 0.1 to 0.3 nats gives an interval of +-0.005; 7 runs of about 10 minutes.
+- Start timing: 5 starts per model without a pin (`TONA_VRAM_GB=14` for Ornith and Bolt), the log line names the model's count, the
+  picked count and the cost; expectation: 64 for Ornith and Bolt (the sweep says 64 is 9 % and 0.5 % faster than 128 there) at 30 to
+  100 ms.
+- Active tooling: none besides the variables named.
+
+## Result: rule 3 and the start timing on the RTX 5060 Ti
+
+Machine: 5060 Ti VM, GPU 1, every run under the shared timing lock, sm_120, cuda 13.2, build of `perf/cuda-attn-splits-calib` (own directory).
+Text: the engine's source code, tokenized by each model's own tokenizer; prompt 16,000 tokens, 4,000 teacher-forced steps one token at a time;
+`TONA_DETERMINISTIC=1`, `TONA_CUDA_CPU_KEEP=-1`; A pins the old count (128; Coder sparse 128 as in main before #183), B the candidate.
+Paired block bootstrap (`scripts/nll-compare.py`, blocks of 64, 4,000 draws) of B - A over the same 4,000 steps:
+
+| Model | A | B | Mean NLL A | Mean NLL B | Delta -log p [95 % interval] | Verdict |
+|---|---|---|---|---|---|---|
+| Ornith | 128 | 64 | 0.5365 | 0.5369 | +0.0004 [-0.0030, +0.0039] | pass |
+| Ornith | 128 | 32 | 0.5365 | 0.5379 | +0.0013 [-0.0022, +0.0047] | pass |
+| Bolt | 128 | 64 | 0.5505 | 0.5502 | -0.0003 [-0.0014, +0.0008] | pass |
+| Bolt | 128 | 32 | 0.5505 | 0.5503 | -0.0002 [-0.0017, +0.0014] | pass |
+| Coder sparse | 128 | 64 | 0.4626 | 0.4600 | -0.0026 [-0.0063, +0.0009] | pass |
+| Coder sparse | 128 | 16 | 0.4626 | 0.4605 | -0.0022 [-0.0057, +0.0015] | pass |
+
+The upper 95 % bound is below 0.01 nats for every count the model or the start timing can pick on a shipped model (Coder sparse 32 against
+128 is in the 4090 section of #183, the dense 128 is the old value). The size matches the plan (interval +-0.003 to +-0.004).
+
+Start timing, 5 unpinned starts per model (`TONA_CUDA_CPU_KEEP=-1`, `TONA_VRAM_GB=14` for Ornith and Bolt), the three timing points summed:
+
+| Model | Model's count | Picked, 5 of 5 starts | Summed pass time per count (us) | Start cost |
+|---|---|---|---|---|
+| Ornith | 128 | 32 | 32: 446 to 449, 64: 451, 128: 506 to 508 | 92 to 99 ms |
+| Bolt | 128 | 64 | 32: 496, 64: 477, 128: 479 to 480 | 95 ms |
+| Coder sparse | (32, not modelled) | 32 | 16: 173, 32: 162, 64: 188 | 36 to 39 ms |
+
+The model's 128 is wrong on this GPU for Ornith (12 % slower than the picked 32 on the timing points; the sweep's 9 % at 64) and 0.5 % for Bolt;
+the timing replaces it with a count more than 1 % faster in all 5 starts of both, with no variation between starts. It prefers 32 to the
+sweep's 64 for Ornith because the two are within 1 % there and the timing points differ from the sweep's (2048 tokens at width 4, 16,384 at widths 1 and 4,
+Ornith with 2 KV heads and the full pass including the combine). Both counts pass rule 3.
