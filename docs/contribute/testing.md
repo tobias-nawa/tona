@@ -33,6 +33,27 @@ into `work/diag` (no measurable cost; up to ~45 GB per fault; newest dump kept, 
 - A bug you find: write the test, mark it `DISABLED` (ctest) or `xfail` (pytest), report it.
 - Python: `tools/tests/test_*.py`; scripts with a hyphen are imported with `load_script` (conftest.py).
 
+## Browser tests of tona-app
+
+`just test-ui` runs the real tona-app (server and embedded UI) in a headless Chromium against a fake engine, at 1280 and
+400 px: sign-in, chats (list, open, ask and answer, rename, delete), notes, search (Ctrl+K), settings, the engine banner
+from down to an answer, no sideways scroll, and a browser set to dark (the app has one light theme). Each view is also
+compared with a committed screenshot in `app/uitest/baselines/`. CI runs it as the job `ui-app`.
+
+| Part | Where |
+|---|---|
+| fixture: the real server with seeded chats and notes, a fake engine switched over a second port, a fake `tona` that starts it | `app/cmd/uifixture/` |
+| tests and screenshot comparison (in the browser, canvas: a pixel counts when a channel differs by more than 24, a picture passes at 0.4 % differing pixels) | `app/uitest/views.py`, `harness.py`, `run.py` |
+| packages: playwright 1.65.2 and greenlet, hash-pinned (`pip --require-hashes`) | `app/uitest/requirements.txt` |
+| browser: Chrome for Testing headless shell 159.0.8154.6, one file with its SHA-256 | `app/uitest/browser.lock.toml`, `setup_browser.py` (into `work/browsers`) |
+
+- A deliberate UI change changes pictures: `just test-ui --update`, look at every changed file in `app/uitest/baselines/`,
+  commit them with the change. A failed comparison writes the picture and a red diff to `work/ui-failures/` (CI uploads it).
+- A new Chromium pin (playwright update) makes new baselines: take them from the CI run of the same pin, not from another system.
+- The page's CSP forbids script evaluation: wait with `wait_until` (Python polling), not `wait_for_function`.
+- Linux only so far. Screenshots can differ between systems by font hinting; the first baselines were taken on Fedora 44.
+  If CI differs beyond the limit, take the pictures from the `ui-failures` artifact of the CI run and commit those.
+
 ## Coverage
 
 ```sh
