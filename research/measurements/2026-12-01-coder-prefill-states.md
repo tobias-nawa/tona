@@ -164,3 +164,28 @@ user setting (off by default, #161); a ramp at the arrival of a request is not i
 - Decision: hold fast in at least 9 of 10 and unset at most 3 of 10: the hold works after pauses; step 2 then asks the same for
   the first request of a start. Otherwise the ramp is not controlled by a spin kernel on a spacer stream and step 2 tests a
   kernel with more blocks (a short burst that fills the GPU).
+
+## Step 2: plan (written before the run): a ramp at the arrival of the first request
+
+- Change (branch `perf/clock-ramp-at-arrival`, `TONA_CLOCK_RAMP=1`, off by default): the hold's spin kernel (one wave
+  that sleeps between polls, on a spacer stream, so the queue count stays as it is) starts when a request arrives
+  (`Engine::submit`, before the prompt is tokenized) and runs until the server is idle again. It is the first request of
+  a server where the hold has no pauses to go on. Unit test `test_hold_controller` (fake clock).
+- Question: does the spin during the first prefill bring the clock to 2.9 GHz after about 0.9 s (the fast state) in
+  (nearly) every start? 2026-11-12 found that a spin started with the prefill did not move the ramp (`ClockWarm`, one
+  block, stream of its own, condition clock below 2.4 GHz); this run tests it again on the Coder, where 81 % of the starts
+  ramp late, and keeps the spin running until the request ends.
+- Scope: `ab.py --workload server --targets 2000:200 --ctx 262144`, both arms the build of the branch, A without
+  and B with `TONA_CLOCK_RAMP=1`, 12 rounds fixed (24 starts, 12 per arm), exclusive, same sampler as run 1. About 8 min.
+- Size: the control arm is fast in about 19 % of the starts (9 of 48), so about 2 of 12; if the ramp makes at least
+  11 of 12 fast, Fisher's exact test gives p < 0.0001; 7 against 2 (p = 0.1) would be a repeat with more rounds, not a
+  conclusion.
+- Expectation: control: 1,100 to 1,200 tok/s in about 10 starts, 1,430 to 1,500 in about 2; ramp: 1,430 to 1,500
+  tok/s in 11 or 12 starts, time to 2.9 GHz 0.85 to 0.9 s; decode unchanged (70 to 72 tok/s, tolerance 1 %, source: run 1).
+  Power: the spin adds about 27 W for the length of the request (about 1.5 s of prefill and 3 s of decode: 120 J); the
+  sampler measures the energy of each request (power column over the request) in both arms.
+- Active tooling: `TONA_CLOCK_RAMP=1` in arm B only; sampler (sysfs only); no debug flags.
+- Decision: ramp fast in at least 11 of 12 and control at most 4 of 12, decode and the output SHA equal: the ramp goes
+  forward (default or user setting by its power cost, the energy of the spin is not idle power: it runs only during
+  requests). If the clock does not move, the spin kernel is too light for the firmware: next a burst of a kernel
+  with one block per compute unit for the first 0.5 s (cost: GPU time of the prefill).
