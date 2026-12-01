@@ -23,6 +23,20 @@ one chunk, the first slice one chunk (it measures). Budget = the window the othe
 setting. `TONA_PREFILL_SLICE` > 0 still fixes the tokens (arm "fixed 4096" below). Slices are whole chunks, so a backend
 sees the chunks of a prefill in one go; the tokens reach it in the same order.
 
+## Why the budget is not machine-specific (rule of #185)
+
+The slice is a time, not a token count: `tokens = rate x budget`, with the rate measured on the machine in use, at the
+depth in use. The machine enters only through the measured rate (a Mac at 120 tok/s gets 2 chunks of 2048 at most per
+slice, a faster GPU gets more); no tuned token count remains. The budget itself is the window the others get between two
+slices (`TONA_PREFILL_YIELD_MS`, 1000 ms): a wall time that bounds the stall a person sees and shares the time evenly
+(prefill 1 : others 1). It is a latency, so it is the same on every hardware class; it is not derived from a rate, and
+it stays one knob. The kernel chunk (granule) comes from the backend (`prefill_chunk()`). A backend whose chunk takes
+longer than the budget (slow machine, big chunk) gets one chunk per slice: the floor is physical, not a setting.
+
+Check on more than one hardware class: the reference (gfx1200) in this run. The unit tests are machine-free (own clock,
+rates 1 to 4 tok/ms). The stall script is backend-neutral (HTTP only): follow-up on the Mac class (Metal, prefill 360 to
+120 tok/s) and on a CUDA VM, as exclusive jobs after this run; the same two arms, 2 depths, 3 rounds.
+
 ## Expectation
 
 - Stall with the new slices: about the budget at every depth, 1.0 s +- 0.3 s (budget, plus the overshoot of the first
