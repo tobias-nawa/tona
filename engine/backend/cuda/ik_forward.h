@@ -13,7 +13,7 @@
 namespace tona::cuda {
 
 constexpr int kIkMaxPass = 512;      // tokens of one forward pass (the prefill chunk), default
-constexpr int kIkWidestPass = 4096;  // upper bound of the widest pass (TONA_IK_MAX_PASS)
+constexpr int kIkWidestPass = 6144;  // upper bound of the widest pass (TONA_IK_MAX_PASS)
 
 class IkForward {
 public:

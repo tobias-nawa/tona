@@ -1171,3 +1171,17 @@ Plan for the CUDA chunk width (no PR yet): (1) the cost model and `chunk_time_ca
 passes rule 3; wider chunks need their own paired NLL check), and the per-chunk width = `chunk_time_cap(cost, kPrefillYieldMs, step, cap, depth)`. Effect: on
 the 5060 Ti the width falls from 2,048 to about 1,800 at depth 25,000 (a 100 ms shorter stall at the deepest chunks); on the 4090 a 4,096-token chunk (the cap of
 rule 3 after a paired check) would fit the budget at every depth and 2,048 stays far under it. The gain is in latency to other conversations, not in speed.
+
+## Wider prefill chunks on the RTX 4090 (3,072, 4,096 and 6,144 tokens)
+
+Plan (written before the run). Question: does a wider chunk raise Inkling prefill on the 4090, where the time cap allows about 6,300 tokens? The fit
+(F = 78.2 ms, p0 = 0.1452 ms per token, a = 9.6e-7) predicts the time per token t/T = F/T + p0 + a d: at depth 0, 2,048 tokens 0.1833 ms, 3,072 0.1707 (+7.4 % tok/s),
+4,096 0.1643 (+11.6 %), 6,144 0.1579 (+16.1 %); the depth term adds a d (about 0.008 ms per token at a mean depth of 8,000 positions for a 16K prompt, 0.016 at 32K),
+which dilutes the gain a little (4,096 vs 2,048 at 16K: about +10 %). Expectation with tolerance: +6 to +12 % at 4,096 tokens per chunk against 2,048 for 4K, 16K and
+32K prompts (a 4K prompt is one chunk of 4,096 against two of 2,048, the limit case); the earlier measurement on the 5060 Ti (4,096 gained 0.4 % over 2,048, F = 91 ms,
+p0 = 0.42 ms there) predicts a much smaller gain, +4 % by the fit, so a result below the fit would point at costs the fit does not have (larger attention scratch, the
+cache of the activations of a wider pass).
+Test: `tona-ik-dump --prefill W` (`TONA_IK_MAX_PASS` = W, no logits, whole prompt, three rounds per process) for W = 2,048 (baseline), 3,072, 4,096, 6,144 and prompts of
+4,096, 16,384 and 32,768 tokens; two process rounds in opposite order (AB/BA), one arm at a time, the 4090 alone on its VM. `kIkWidestPass` is raised from 4,096 to 6,144
+in the test build only (the switch clamps to it). Rule 3 (paired NLL of the wide path at those widths) follows only if the gain is 2 % or more. Size: 4 widths x 3 prompts x
+2 process rounds x about 40 s = 16 minutes; smallest that decides, because the decision threshold (2 %) is far above the spread of the rounds (below 0.5 % on this card).
