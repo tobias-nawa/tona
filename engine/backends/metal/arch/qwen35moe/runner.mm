@@ -1,0 +1,353 @@
+#include "backends/metal/arch/qwen35moe/runner.h"
+
+#include <algorithm>
+#include <cstring>
+#include <stdexcept>
+#include <string>
+
+#include "base/env.h"
+#include "base/nan_guard.h"
+#include "core/host_logits.h"
+#include "core/memory/snap_layout.h"
+
+namespace tona::metal::q35 {
+
+namespace {
+
+constexpr int NLL_ROWS = 64;  // prefill tokens per LM head slice: 64 × vocab floats (64 MB for 248k)
+
+void finish(id<MTLCommandBuffer> cb) {
+    [cb commit];
+    [cb waitUntilCompleted];
+    if (cb.error) throw std::runtime_error(std::string("Metal: pass failed: ") + cb.error.description.UTF8String);
+}
+
+std::vector<Buf> buffers(const Recurrent& r) {
+    std::vector<Buf> all(r.state);
+    all.insert(all.end(), r.win.begin(), r.win.end());
+    return all;
+}
+
+void blit_all(id<MTLCommandBuffer> cb, const Recurrent& from, Recurrent& to) {
+    id<MTLBlitCommandEncoder> blit = [cb blitCommandEncoder];
+    const std::vector<Buf> a = buffers(from), b = buffers(to);
+    for (size_t i = 0; i < a.size(); i++)
+        [blit copyFromBuffer:a[i].b sourceOffset:0 toBuffer:b[i].b destinationOffset:0 size:a[i].b.length];
+    [blit endEncoding];
+}
+
+Layout layout_of(const Qwen35Hparams& h) {
+    const DeltaNetDims D = h.deltanet();
+    const uint64_t ch = 2 * D.k_dim() + D.v_dim();
+    Layout l;
+    for (uint32_t i = 0; i < h.n_layer; i++) {
+        if (h.is_attn(i)) {
+            l.n_attn++;
+            continue;
+        }
+        l.recurrent += ((uint64_t)h.dn_v_heads * 128 * 128 + (uint64_t)(h.dn_conv - 1) * ch) * 4;
+    }
+    l.kv = (uint64_t)h.n_head_kv * h.head_dim * 4;
+    return l;
+}
+
+}  // namespace
+
+Runner::Runner(Device& dev, Weights& w, const Qwen35MoeModel& m, int64_t max_ctx, int seqs, int chunk)
+    : dev_(dev),
+      pass_(dev, w, m, max_ctx, chunk, m.hp().n_mtp > 0 && !env::flag("TONA_NO_MTP")),
+      layout_(layout_of(m.hp())),
+      max_ctx_(max_ctx),
+      vocab_(m.hp().vocab),
+      chunk_(chunk),
+      m_(m) {
+    logits_ = dev.floats((uint64_t)BMAX * backend::SMAX * vocab_);
+    if (m.hp().n_mtp > 0 && !env::flag("TONA_NO_MTP")) mtp_setup(m);
+    for (int i = 0; i < seqs; i++) {
+        slots_.push_back(std::make_unique<Slot>());
+        slots_.back()->st = pass_.make_state();
+    }
+}
+
+void Runner::check_idle(const char* what) const {
+    if (!cur().pass.empty()) throw std::logic_error(std::string("Metal backend: ") + what + " before commit");
+}
+
+void Runner::use(int s) {
+    if (s < 0 || s >= seqs()) throw std::out_of_range("Metal backend: no slot " + std::to_string(s));
+    cur_ = s;
+}
+
+// A decode pass is short (tens of ms): one command buffer
+void Runner::run(Slot& s, const int32_t* tok, int nb, const Buf& logits, bool backup) {
+    fw_ = {&s, s.pos, nb};
+    const bool split = backup && fast_rollback_;
+    @autoreleasepool {
+        id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
+        if (backup && !split) blit_all(cb, s.st.live, s.st.backup);
+        id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+        const PassIn in{tok, nb, s.pos, logits, false, nullptr, 0, split};
+        pass_.begin(enc, in);
+        for (uint32_t l = 0; l < pass_.layers(); l++) pass_.layer(enc, s.st, in, l);
+        pass_.finish(enc, in);
+        [enc endEncoding];
+        finish(cb);
+    }
+    if (split) std::swap(s.st.live, s.st.backup);
+    if (hpass_per_slot_ && has_mtp()) {
+        const uint64_t n = (uint64_t)nb * m_.hp().d;
+        const float* R = pass_.residual().f32();
+        s.hpass.assign(R, R + n);
+        s.hpass_pos = s.pos, s.hpass_n = nb;
+    }
+    const uint32_t n = pass_.router_nans();
+    nans_ += n;
+    nan::report("router logits", n, "position " + std::to_string(s.pos));
+}
+
+void Runner::run_batch(const int* slots, const int* n, int k, const int32_t* tok, bool backup) {
+    BatchSlot batch[backend::SMAX];
+    int total = 0;
+    for (int i = 0; i < k; i++) {
+        Slot& s = *slots_[slots[i]];
+        batch[i] = {&s.st, s.pos, total, n[i]};
+        total += n[i];
+    }
+    fw_ = {slots_[slots[0]].get(), batch[0].pos, n[0]};
+    const bool split = backup && fast_rollback_;
+    @autoreleasepool {
+        id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
+        if (backup && !split)
+            for (int i = 0; i < k; i++)
+                if (n[i] > 1) blit_all(cb, batch[i].st->live, batch[i].st->backup);
+        id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+        const PassIn in{tok, total, 0, logits_, false, batch, k, split};
+        pass_.begin(enc, in);
+        for (uint32_t l = 0; l < pass_.layers(); l++) pass_.layer(enc, *batch[0].st, in, l);
+        pass_.finish(enc, in);
+        [enc endEncoding];
+        finish(cb);
+    }
+    if (split)
+        for (int i = 0; i < k; i++)
+            if (n[i] > 1) std::swap(batch[i].st->live, batch[i].st->backup);
+    const uint64_t d = m_.hp().d;
+    const float* R = pass_.residual().f32();
+    for (int i = 0; i < k; i++) {
+        Slot& s = *slots_[slots[i]];
+        if (hpass_per_slot_ && has_mtp()) {
+            const float* src = R + (uint64_t)batch[i].row0 * d;
+            s.hpass.assign(src, src + (uint64_t)n[i] * d);
+            s.hpass_pos = s.pos, s.hpass_n = n[i];
+        }
+        s.pass.assign(tok + batch[i].row0, tok + batch[i].row0 + n[i]);
+    }
+    const uint32_t nr = pass_.router_nans();
+    nans_ += nr;
+    nan::report("router logits", nr, "position " + std::to_string(batch[0].pos));
+}
+
+const float* Runner::forward(const int* slots, const int* n, int k, const int32_t* tok, bool backup) {
+    dev_.touch();
+    if (k < 1 || k > seqs()) throw std::logic_error("Metal backend: forward over no or too many slots");
+    int total = 0;
+    for (int i = 0; i < k; i++) {
+        if (!at(slots[i]).pass.empty()) throw std::logic_error("Metal backend: forward without commit");
+        if (n[i] < 1 || n[i] > BMAX) throw std::logic_error("Metal backend: pass width outside 1..8");
+        total += n[i];
+    }
+    if (batch_multi_ && k > 1 && total <= BMAX) {
+        run_batch(slots, n, k, tok, backup);
+        return logits_.f32();
+    }
+    uint64_t row = 0;
+    for (int i = 0; i < k; i++) {
+        Slot& s = *slots_[slots[i]];
+        run(s, tok, n[i], logits_.at(row * vocab_ * 4), backup && n[i] > 1);
+        s.pass.assign(tok, tok + n[i]);
+        tok += n[i], row += n[i];
+    }
+    return logits_.f32();
+}
+
+// m < nb: the recurrent state from the backup and the DeltaNet recurrence of the m tokens from the kept inputs (as the
+// Coder's Runner::commit); K and V rows behind the new position are never read
+void Runner::commit(int m) {
+    Slot& s = cur();
+    const int nb = (int)s.pass.size();
+    if (m < 1 || m > nb) throw std::logic_error("Metal backend: commit outside 1..nb of the pass");
+    if (m < nb) {
+        if (fast_rollback_) std::swap(s.st.live, s.st.backup);
+        @autoreleasepool {
+            id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
+            if (!fast_rollback_) blit_all(cb, s.st.backup, s.st.live);
+            id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+            pass_.replay_dn(enc, s.st, m);
+            [enc endEncoding];
+            finish(cb);
+        }
+        if (fw_.s == &s) fw_.n = m;
+        if (s.hpass_n > 0) s.hpass_n = m;
+    }
+    s.tokens.insert(s.tokens.end(), s.pass.begin(), s.pass.begin() + m);
+    s.pos += m;
+    s.pass.clear();
+}
+
+// A command buffer per part: the embedding, each layer up to its attention slices and its routed experts, the end;
+// a prefill layer of 512 tokens stays near 0.1 s (metal/AGENTS.md: every command buffer at most 0.5 s)
+void Runner::by_layer(State& st, const PassIn& in) {
+    std::vector<id<MTLCommandBuffer>> cbs;
+    id<MTLCommandBuffer> cb = nil;
+    id<MTLComputeCommandEncoder> enc = nil;
+    pass_.split = [&](const char*) {
+        [enc endEncoding];
+        [cb commit];
+        cbs.push_back(cb);
+        cb = [dev_.queue() commandBuffer];
+        return enc = [cb computeCommandEncoder];
+    };
+    const uint32_t layers = pass_.layers();
+    for (uint32_t part = 0; part < layers + 2; part++) {
+        cb = [dev_.queue() commandBuffer];
+        enc = [cb computeCommandEncoder];
+        if (part == 0)
+            pass_.begin(enc, in);
+        else if (part <= layers)
+            pass_.layer(enc, st, in, part - 1);
+        else
+            pass_.finish(enc, in);
+        [enc endEncoding];
+        [cb commit];
+        cbs.push_back(cb);
+    }
+    pass_.split = nullptr;
+    for (id<MTLCommandBuffer> c : cbs) {
+        [c waitUntilCompleted];
+        if (c.error) throw std::runtime_error(std::string("Metal: prefill failed: ") + c.error.description.UTF8String);
+    }
+}
+
+void Runner::prefill_chunk(Slot& s, const int32_t* tok, int nb, std::vector<float>* nll, size_t at, int64_t total) {
+    // The target's h before the chunk for its first MTP entry, before the chunk overwrites the residual
+    std::vector<float> h0;
+    if (const float* h = has_mtp() ? trunk_h(s, s.pos - 1) : nullptr) h0.assign(h, h + m_.hp().d);
+    fw_ = {&s, s.pos, nb};
+    @autoreleasepool {
+        by_layer(s.st, PassIn{tok, nb, s.pos, Buf{}, true});
+    }
+    const uint32_t n = pass_.router_nans();
+    nans_ += n;
+    nan::report("router logits", n, "position " + std::to_string(s.pos));
+    s.tokens.insert(s.tokens.end(), tok, tok + nb);
+    s.pos += nb;
+    for (int t0 = 0; nll && t0 < nb && (int64_t)at + t0 + 1 < total; t0 += NLL_ROWS) {
+        const int k = (int)std::min<int64_t>({NLL_ROWS, nb - t0, total - 1 - (int64_t)at - t0});
+        nll_of(tok + t0 + 1, t0, k, nll->data() + at + t0);  // tok runs on past the chunk to the end of the prompt
+    }
+    if (has_mtp()) mtp_prefill(s, tok, nb, h0.empty() ? nullptr : h0.data());  // after nll_of: both use xn_
+    s.hpass_n = 0;
+}
+
+void Runner::nll_of(const int32_t* next, int t0, int n, float* out) {
+    if (!head_.b) head_ = dev_.floats((uint64_t)NLL_ROWS * vocab_);
+    @autoreleasepool {
+        id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
+        id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+        pass_.head(enc, t0, n, head_);
+        [enc endEncoding];
+        finish(cb);
+    }
+    for (int t = 0; t < n; t++) out[t] = (float)backend::neg_log_p(head_.f32() + (size_t)t * vocab_, vocab_, next[t]);
+}
+
+void Runner::prefill(const int32_t* tok, int n, std::vector<float>* nll) {
+    check_idle("prefill");
+    dev_.touch();
+    if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
+    Slot& s = cur();
+    for (int at = 0; at < n; at += chunk_) prefill_chunk(s, tok + at, std::min(chunk_, n - at), nll, at, n);
+}
+
+void Runner::copy(const Recurrent& from, Recurrent& to) {
+    @autoreleasepool {
+        id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
+        blit_all(cb, from, to);
+        finish(cb);
+    }
+}
+
+void Runner::reset() {
+    Slot& s = cur();
+    for (Recurrent* r : {&s.st.live, &s.st.backup, &s.st.saved})
+        for (const Buf& b : buffers(*r)) std::memset(b.b.contents, 0, b.b.length);
+    s.tokens.clear(), s.pass.clear(), s.snap_tokens.clear();
+    s.pos = s.snap_pos = 0;
+    s.snap = false;
+    s.mtp.on_reset(), s.mtp.nb = 0, fw_.n = 0, s.hpass_n = 0;
+}
+
+// The save point keeps only the recurrent part: K and V rows before the position are never written again
+void Runner::save_state() {
+    check_idle("save_state");
+    Slot& s = cur();
+    copy(s.st.live, s.st.saved);
+    s.snap_pos = s.pos, s.snap_tokens = s.tokens, s.snap = true;
+}
+
+void Runner::load_state() {
+    Slot& s = cur();
+    if (!s.snap || !s.pass.empty())
+        throw std::runtime_error("Metal backend: load_state without a save point or before commit");
+    copy(s.st.saved, s.st.live);
+    s.pos = s.snap_pos, s.tokens = s.snap_tokens;
+    s.mtp.valid = std::min(s.mtp.valid, s.pos), s.mtp.nb = 0, s.mtp.scan = 0, fw_.n = 0, s.hpass_n = 0;
+}
+
+// The save point's recurrent part and the first pos rows of K and V of every attention layer into RAM
+void Runner::stash(backend::HostSnap& out) const {
+    const Slot& s = cur();
+    if (!s.snap) throw std::runtime_error("Metal backend: stash without a save point");
+    out.state.resize(layout_.recurrent + 4);
+    uint8_t* p = out.state.data();
+    for (const Buf& b : buffers(s.st.saved)) std::memcpy(p, b.b.contents, b.b.length), p += b.b.length;
+    std::memset(p, 0, 4);
+    const uint64_t kvb = s.snap_pos * layout_.kv;
+    out.kv.resize(layout_.n_attn * 2 * kvb);
+    uint8_t* k = out.kv.data();
+    for (uint32_t i = 0; i < layout_.n_attn; i++) {
+        std::memcpy(k, s.st.kv_k[i].b.contents, kvb), k += kvb;
+        std::memcpy(k, s.st.kv_v[i].b.contents, kvb), k += kvb;
+    }
+    out.pool.clear();
+    out.tokens = s.snap_tokens, out.pos = s.snap_pos, out.commit = 0, out.parity = 0;
+}
+
+size_t Runner::stash_bytes() const {
+    const Slot& s = cur();
+    return s.snap ? backend::snap_total_bytes(layout_.recurrent + 4, s.snap_pos * layout_.kv_row(), 0) : 0;
+}
+
+bool Runner::snap_fits(const backend::HostSnap& in) const {
+    return in.commit == 0 && in.parity == 0 && backend::snap_pos_ok(in, max_ctx_) &&
+           in.state.size() == layout_.recurrent + 4 && in.kv.size() == (size_t)in.pos * layout_.kv_row() &&
+           in.pool.empty();
+}
+
+void Runner::unstash(const backend::HostSnap& in) {
+    check_idle("unstash");
+    if (!snap_fits(in)) throw std::runtime_error("Metal backend: stash of another layout");
+    Slot& s = cur();
+    const uint8_t* p = in.state.data();
+    for (const Buf& b : buffers(s.st.saved)) std::memcpy(b.b.contents, p, b.b.length), p += b.b.length;
+    const uint64_t kvb = in.pos * layout_.kv;
+    const uint8_t* k = in.kv.data();
+    for (uint32_t i = 0; i < layout_.n_attn; i++) {
+        std::memcpy(s.st.kv_k[i].b.contents, k, kvb), k += kvb;
+        std::memcpy(s.st.kv_v[i].b.contents, k, kvb), k += kvb;
+    }
+    s.snap_tokens = in.tokens, s.snap_pos = in.pos, s.snap = true;
+    load_state();
+}
+
+}  // namespace tona::metal::q35

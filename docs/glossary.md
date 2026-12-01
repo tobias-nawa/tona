@@ -34,5 +34,5 @@ Terms as this code base uses them. Use exactly these words in code, comments and
 | yield | pausing the megakernel while it waits for the CPU, resumed by the host (no error) |
 | effort | thinking budget per request (`low`, `medium`, `high`, `xhigh`, `max`, as far as the chat template knows them) |
 | ceiling | the speed limit the hardware allows, computed from measured bandwidth |
-| reference platform / backend | the machine and backend the engine is optimized for (docs/backends/reference-platform.md) |
+| profile | a hardware class a backend is tuned for, e.g. `hip-gfx1200` (docs/hardware/README.md, docs/backends/reference-platform.md) |
 | decode / prefill | generating tokens / processing the prompt; always say which one a rate is |

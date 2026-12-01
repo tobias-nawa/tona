@@ -31,7 +31,7 @@ def test_allow_list_of_the_audit_holds(repo, monkeypatch):
 
 
 def test_screens_have_no_allow_list(repo, monkeypatch):
-    for rel in ("engine/client/texts_pages.inc", "installer/tui_pages.cpp", "installer/core/describe.cpp"):
+    for rel in ("engine/client/views/texts_pages.inc", "installer/tui_pages.cpp", "installer/core/describe.cpp"):
         write(repo, rel, "Größe und nicht mehr\n")
         assert run(monkeypatch, rel) == 1
 
@@ -43,9 +43,9 @@ def test_binary_files_are_skipped(repo, monkeypatch):
 
 def test_allowed_paths_are_not_scanned(repo, monkeypatch):
     write(repo, "docs/a.md", "Das ist nicht gut und wird nicht gehen.\n")
-    write(repo, "engine/tests/t.cpp", "// Übergröße\n")
+    write(repo, "engine/backends/hip/tests/t.cpp", "// Übergröße\n")
     assert run(monkeypatch, "docs/a.md") == 1
-    assert run(monkeypatch, "engine/tests/t.cpp") == 0
+    assert run(monkeypatch, "engine/backends/hip/tests/t.cpp") == 0
 
 
 def test_urls_do_not_count(repo, monkeypatch):

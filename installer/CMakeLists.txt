@@ -1,4 +1,4 @@
-# The code of `tona setup` (the program is built by engine/CMakeLists.txt) and its tests: a project of its own, so the
+# The code of `tona setup` (the program is built by engine/client/module.cmake) and its tests: a project of its own, so the
 # tests need a C++ compiler, CMake, Python 3 and the OpenSSL development files and no HIP. Build and test:
 #   cmake -S installer -B work/build/installer -G Ninja && cmake --build work/build/installer && ctest --test-dir work/build/installer
 cmake_minimum_required(VERSION 3.28)
@@ -25,7 +25,7 @@ if(TONA_HARDEN)
 endif()
 
 # The updater of tona (engine/update/), for the first installation of a release: the same signature check, download
-# and layout, no second path. PUBLIC httplib macro as in engine/CMakeLists.txt.
+# and layout, no second path. PUBLIC httplib macro as in engine/update/module.cmake.
 find_package(OpenSSL REQUIRED)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 include(${CMAKE_CURRENT_SOURCE_DIR}/../engine/update/sources.cmake)
@@ -37,7 +37,7 @@ if(WIN32)
 else()
     target_link_libraries(tona_update PUBLIC OpenSSL::SSL OpenSSL::Crypto pthread)
 endif()
-if(APPLE)  # cpp-httplib reads the system certificates through these (as in engine/CMakeLists.txt)
+if(APPLE)  # cpp-httplib reads the system certificates through these (as in engine/update/module.cmake)
     target_link_libraries(tona_update PUBLIC "-framework CoreFoundation" "-framework Security")
 endif()
 
@@ -75,7 +75,7 @@ target_link_libraries(test_mac PRIVATE tona_install_core)
 target_include_directories(test_mac PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../engine)
 target_compile_options(test_mac PRIVATE ${TONA_WARN_FLAGS})
 add_test(NAME mac COMMAND test_mac ${CMAKE_CURRENT_SOURCE_DIR}/..)
-add_executable(test_offer ../engine/tests/test_offer.cpp)
+add_executable(test_offer ../engine/offer/tests/test_offer.cpp)
 target_link_libraries(test_offer PRIVATE tona_offer)
 target_compile_options(test_offer PRIVATE ${TONA_WARN_FLAGS})
 add_test(NAME offer COMMAND test_offer)
@@ -96,9 +96,22 @@ add_executable(test_tui tests/test_tui.cpp)
 target_link_libraries(test_tui PRIVATE tona_setup)
 target_compile_options(test_tui PRIVATE ${TONA_WARN_FLAGS})
 add_test(NAME tui COMMAND test_tui)
+# The wizard operated by keys: model list, settings, confirm, cancel, the error pages, Windows and Mac machines
+add_executable(test_tui_flows tests/test_tui_flows.cpp)
+target_link_libraries(test_tui_flows PRIVATE tona_setup)
+target_compile_options(test_tui_flows PRIVATE ${TONA_WARN_FLAGS})
+add_test(NAME tui_flows COMMAND test_tui_flows)
+# The same wizard in a real terminal: tests/test_tui_pty.py runs it in a pseudo-terminal (Linux and macOS)
+add_executable(tui_main tests/tui_main.cpp)
+target_link_libraries(tui_main PRIVATE tona_setup)
+target_compile_options(tui_main PRIVATE ${TONA_WARN_FLAGS})
+if(NOT WIN32)
+    add_test(NAME tui_pty COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_tui_pty.py $<TARGET_FILE:tui_main>)
+    set_tests_properties(tui_pty PROPERTIES TIMEOUT 120 LABELS unit)
+endif()
 add_executable(test_finish tests/test_finish.cpp)
 target_link_libraries(test_finish PRIVATE tona_setup)
 target_include_directories(test_finish PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../engine)
 target_compile_options(test_finish PRIVATE ${TONA_WARN_FLAGS})
 add_test(NAME finish COMMAND test_finish)
-set_tests_properties(offer offer_catalog flow progress tui finish PROPERTIES LABELS unit)
+set_tests_properties(offer offer_catalog flow progress tui tui_flows finish PROPERTIES LABELS unit)

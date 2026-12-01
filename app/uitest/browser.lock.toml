@@ -1,0 +1,8 @@
+# The browser of the UI tests: Chrome for Testing, headless shell, as playwright 1.65.2 names it (chromium-headless-shell
+# v1255). setup_browser.py downloads exactly this file and refuses any other bytes, so the pin does not rest on the
+# download service of playwright. Pictures differ between Chromium versions: a new pin means new baselines.
+revision = 1255
+version = "159.0.8154.6"
+url = "https://cdn.playwright.dev/builds/cft/159.0.8154.6/linux64/chrome-headless-shell-linux64.zip"
+sha256 = "77a6442fd3c8acd3bef9e1067fc26f5ef464277d22f0e8cb58dc3e4077a3e458"
+size = 131851262

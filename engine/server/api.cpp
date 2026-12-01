@@ -8,16 +8,21 @@
 
 namespace tona::server {
 
-std::string text_of(const json& c) {
+std::string text_of(const json& c, ImageSink* sink) {
     if (c.is_string()) return c.get<std::string>();
     std::string s;
+    bool after_image = false;
     if (c.is_array())
         for (const auto& b : c) {
             const std::string t = b.value("type", "");
-            if (t == "text")
-                s += (s.empty() ? "" : "\n") + b.value("text", "");
-            else if (t == "image" || t == "image_url")
-                s += (s.empty() ? "" : "\n") + std::string("[image omitted]");
+            const bool is_image = t == "image" || t == "image_url";
+            if (t != "text" && !is_image) continue;
+            // As the Qwen chat template: an image directly joins its neighbours, text parts are separated by a line
+            // break
+            const bool glue = sink && (is_image || after_image);
+            if (!s.empty() && !glue) s += '\n';
+            s += is_image ? (sink ? add_image(*sink, b) : std::string("[image omitted]")) : b.value("text", "");
+            after_image = is_image && sink;
         }
     return s;
 }
@@ -54,8 +59,49 @@ void merge_users(std::vector<Message>& msgs) {
     msgs = std::move(out);
 }
 
+namespace {
+
+// The mark at text[i] (U+001F, digits, U+001F): its image index and the position after it; false if there is none
+bool read_mark(const std::string& text, size_t i, size_t n_images, size_t& idx, size_t& next) {
+    if (text[i] != '\x1f') return false;
+    size_t j = i + 1;
+    idx = 0;
+    while (j < text.size() && j - i <= 4 && std::isdigit((unsigned char)text[j]))
+        idx = idx * 10 + size_t(text[j++] - '0');
+    if (j == i + 1 || j >= text.size() || text[j] != '\x1f' || idx >= n_images) return false;
+    next = j + 1;
+    return true;
+}
+
+// Splits foreign content at the image marks into text and image pieces; a mark with an index outside the request stays
+// text
+std::vector<ChatPiece> split_image_marks(std::vector<ChatPiece> in, size_t n_images) {
+    std::vector<ChatPiece> out;
+    for (ChatPiece& p : in) {
+        if (!p.content || !p.text.contains('\x1f')) {
+            out.push_back(std::move(p));
+            continue;
+        }
+        std::string text;
+        for (size_t i = 0, idx = 0, next = 0; i < p.text.size();) {
+            if (!read_mark(p.text, i, n_images, idx, next)) {
+                text += p.text[i++];
+                continue;
+            }
+            if (!text.empty()) out.push_back({std::move(text), true}), text.clear();
+            out.push_back({"", true, int(idx)});
+            i = next;
+        }
+        if (!text.empty()) out.push_back({std::move(text), true});
+    }
+    return out;
+}
+
+}  // namespace
+
 std::vector<ChatPiece> request_pieces(const ChatFormat& fmt, const Request& q) {
     auto pieces = fmt.render_pieces(q.msgs, q.tools, q.thinking, q.effort);
+    if (!q.images.empty()) pieces = split_image_marks(std::move(pieces), q.images.size());
     if (!q.forced.empty()) pieces.push_back({q.forced, false});
     if (!q.prefill.empty()) pieces.push_back({q.prefill, true});
     return pieces;

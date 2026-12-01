@@ -1,0 +1,104 @@
+// Slots and passes of nemotron_h_moe on Metal: pass width, commit with rollback (backup and Mamba-2 replay, as the
+// Coder's Runner), prefill in chunks with a command buffer per layer part, the save point and stashes in RAM.
+#pragma once
+#include <memory>
+#include <vector>
+
+#include "backends/metal/arch/nemotron_h/dflash.h"
+#include "backends/metal/arch/nemotron_h/lilicorr.h"
+#include "backends/metal/arch/nemotron_h/pass.h"
+#include "core/backend.h"
+
+namespace tona::metal::nh {
+
+struct Slot {
+    State st;
+    DFlashSlot dflash;
+    std::vector<int32_t> tokens, pass, snap_tokens;  // accepted, of the pass awaiting commit, of the save point
+    int64_t pos = 0, snap_pos = 0;
+    bool snap = false;
+};
+
+struct RunnerCfg {
+    int64_t max_ctx = 0;
+    int seqs = 1, chunk = 2048;
+    const Gguf* drafter = nullptr;
+    std::vector<int64_t> feat_layers;
+};
+
+// Bytes of one slot's layout, for stashes
+struct Layout {
+    uint64_t recurrent = 0;  // all buffers of one Recurrent
+    uint64_t kv = 0;         // one position of K (or V) in one attention layer
+    uint32_t n_attn = 0;
+    uint64_t kv_row() const { return n_attn * 2 * kv; }
+};
+
+class Runner {
+public:
+    Runner(Device& dev, Weights& w, const NemotronHMoeModel& m, const RunnerCfg& cfg);
+    const float* forward(const int* slots, const int* n, int k, const int32_t* tok, bool backup);
+    void commit(int m);
+    void prefill(const int32_t* tok, int n, std::vector<float>* nll);
+    void draft(int m, const float* emb, int nb);
+    bool has_dflash() const { return dflash_ != nullptr; }
+    const float* draft_logits() const { return dflash_ ? dflash_->logits() : nullptr; }
+    const float* draft_gate() const { return dflash_ ? dflash_->gate() : nullptr; }
+    const float* draft_hidden() const { return dflash_ ? dflash_->hidden() : nullptr; }
+    const float* draft_anchor() const;
+    const int32_t* draft_tokens() const { return lc_valid_ && lilicorr_ ? lilicorr_->tokens() : nullptr; }
+    const float* draft_probs() const { return lc_valid_ && lilicorr_ ? lilicorr_->probs() : nullptr; }
+    int draft_picks() const { return dflash_ ? dflash_->block_size() - 1 : 0; }
+    size_t dring_bytes() const { return dflash_ ? dflash_->dring_bytes() : 0; }
+    int chunk() const { return chunk_; }
+    void reset();
+    void save_state();
+    void load_state();
+    void stash(backend::HostSnap& s) const;
+    size_t stash_bytes() const;
+    void unstash(const backend::HostSnap& s);
+    bool snap_fits(const backend::HostSnap& s) const;
+
+    Slot& cur() { return *slots_[cur_]; }
+    const Slot& cur() const { return *slots_[cur_]; }
+    const Slot& at(int s) const { return *slots_[s]; }
+    int seqs() const { return (int)slots_.size(); }
+    int slot() const { return cur_; }
+    void use(int s);
+    const Layout& layout() const { return layout_; }
+    uint64_t router_nans() const { return nans_; }
+
+private:
+    struct PrefillChunk {
+        const int32_t* tok = nullptr;
+        int nb = 0;
+        std::vector<float>* nll = nullptr;
+        size_t at = 0;
+        int64_t total = 0, win0 = 0;
+    };
+    void run(Slot& s, const int32_t* tok, int nb, const Buf& logits, bool backup);
+    void run_batch(const int* slots, const int* n, int k, const int32_t* tok, bool backup);
+    void prefill_chunk(Slot& s, const PrefillChunk& c);
+    void by_layer(State& st, const PassIn& in);
+    void nll_of(const int32_t* next, int t0, int n, float* out);
+    void check_idle(const char* what) const;
+
+    Device& dev_;
+    Pass pass_;
+    Layout layout_;
+    int64_t max_ctx_;
+    uint32_t vocab_;
+    int chunk_;
+    Buf logits_, head_;
+    std::unique_ptr<DFlashPass> dflash_;
+    std::unique_ptr<LiLiCorrPass> lilicorr_;
+    std::vector<std::unique_ptr<Slot>> slots_;
+    int cur_ = 0;
+    uint64_t nans_ = 0;
+    bool batch_multi_ = true;    // TONA_METAL_BATCH_MULTI (backend/metal/pass.h)
+    bool fast_rollback_ = true;  // TONA_METAL_FAST_ROLLBACK (zero-blit split-buffer recurrent pass + swap)
+    bool lilicorr_cpu_ = false;  // TONA_LILICORR_CPU=1: fall back to CPU LiLiCorr scorer
+    bool lc_valid_ = false;
+};
+
+}  // namespace tona::metal::nh

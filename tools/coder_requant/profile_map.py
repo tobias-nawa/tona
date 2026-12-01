@@ -3,7 +3,7 @@
 A cut keeps a subset of the Coder's experts with their router rows unchanged, so a cut expert's row equals one row of
 the source byte for byte. The cut's profile takes each matched expert's count; an expert with no partner (DM was cut
 from an older Coder shard whose experts differ in part) or with several gets 0, and the share of those is reported.
-Profile format: engine/backend/expert_profile.h, version 1.
+Profile format: engine/core/experts/expert_profile.h, version 1.
 
 Usage: python3 tools/coder_requant/profile_map.py SOURCE.gguf SOURCE_PROFILE.bin CUT.gguf OUT.bin
 """

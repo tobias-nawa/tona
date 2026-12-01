@@ -3,7 +3,7 @@
 approximates the routed experts
 (variant A) or the whole MoE block (variant B) of the Coder from the data `tona-layer-skip --moe-dump` writes.
 
-Dump layout (F16): [token][layer][x, routed, shared][d]. The helper file layout is in engine/cpu/ref_helper.h.
+Dump layout (F16): [token][layer][x, routed, shared][d]. The helper file layout is in engine/models/ref/ref_helper.h.
 
 Usage: tools/self_spec_helper_train.py --data DUMP... --val DUMP... --h 256 --variant A --out helper.bin [--layers 0-47]
        [--epochs 150] [--device cuda|cpu]

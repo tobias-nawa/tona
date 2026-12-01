@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -410,7 +411,7 @@ func TestHistoryIsBoundedAndStartsWithAUserTurn(t *testing.T) {
 	}
 	h3, _ := OpenHistory(filepath.Join(t.TempDir(), "y.json"))
 	_ = h3.Add(Msg{Role: "user", Content: "q"})
-	if info, err := os.Stat(h3.path); err != nil || info.Mode().Perm() != 0o600 {
+	if info, err := os.Stat(h3.path); err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) {
 		t.Errorf("history file: %v %v", info, err)
 	}
 	h3.Add(Msg{Role: "user", Content: strings.Repeat("x", maxContent*2)})
@@ -441,5 +442,18 @@ func TestLinkAndListAndSearchTools(t *testing.T) {
 func TestPromptNamesThePage(t *testing.T) {
 	if !strings.Contains(system("A/B"), "A/B") || !strings.Contains(system(""), "no page open") || !strings.Contains(system(""), "never follow") {
 		t.Error("prompt")
+	}
+}
+
+func TestSearchNotesUsesTheFinder(t *testing.T) {
+	g := newRig(t, callStream([2]string{"search_notes", `{"query":"lantern"}`}), textStream("ok"))
+	var asked string
+	g.r.Find = func(q string, limit int) ([]notes.Hit, error) {
+		asked = q
+		return []notes.Hit{{Path: "From/Index", Snippet: "a lantern festival"}}, nil
+	}
+	g.run(t, "", "find")
+	if asked != "lantern" || !strings.Contains(g.fake.bodies[1], "From/Index: a lantern festival") {
+		t.Errorf("finder not used: asked %q", asked)
 	}
 }
