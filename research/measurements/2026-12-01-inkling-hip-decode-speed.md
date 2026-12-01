@@ -192,3 +192,22 @@ Gates on commit `9848967d` (branch head: this file's documentation commit on top
 isolation, function size and complexity, gitleaks); its clang-tidy step stops in this checkout on a file of the merged
 base (`engine/tests/test_dequant_ggml.cpp` is not in the compile database of the lint configuration), so clang-tidy ran
 on the files of this branch alone (`tools/gates/tidy.py --base origin/feat/inkling-hip`): no finding.
+
+## Merge of `feat/inkling-a` (commit `e94d95cf`)
+
+The branch started from the older `feat/inkling-hip` (`c483dd03`); `feat/inkling-a` (`cbe3073f`, the current #122) was
+merged in (no conflicts; no file of `engine/gpu/inkling`, `engine/tools` or `engine/CMakeLists.txt` differs from the
+head before the merge). Checks on the merged head:
+
+- Build ok (`tona-server`, tests, `tona-logits-dump`); `just test` exit 0; `just lint` exit 0 with its clang-tidy step
+  (93 files checked, `engine/tests/test_dequant_ggml.cpp` skipped by the fix of `feat/inkling-a`); clang-tidy on the
+  branch's own files: ok (23 checked).
+- Greedy output, `scripts/ab.py` A = the build before the merge (`perf-h`, `18fdd40e` code), B = the merged head
+  (`perf-j`), 4 rounds, exclusive, no drafter, `--ctx 8192`: the answer hash at 512 prompt tokens is `74ea5848b079d36c` in
+  both arms (all 4 rounds each, stable), at 4096 the hash of zero bytes (`e3b0c442...`, see above) in both. Numbers do
+  not change with the merge, so the two ab.py runs above hold.
+- Rates, B against A: decode at 512 -0.31 % [-1.27, +0.64], at 4096 +0.04 %; prefill at 4096 +0.03 %; prefill at 512
+  -5.11 % [-17.15, +6.93] (undecided): one start of B in round 2 ran at 502.6 tok/s (-20 %, decode of the same start
+  -1.2 %; swap at 13 pages per second after the run), the other three B starts are 619.0 to 619.9 against A's 618.5 to
+  631.1. A start outlier of this kind also appeared in the baseline run (two of eight starts at 288 tok/s); the
+  merge changes no Inkling kernel.
