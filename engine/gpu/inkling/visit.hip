@@ -23,6 +23,14 @@ constexpr int kRingLimit = 12;     // as forward.hip: block states per token
 // cur <- cur - tanh(forget) cur + tanh(gain) msg, gates from down(rmsnorm([cur; msg])); msg of token t at t * 4 d
 void Forward::control(const Ctrl& c, float* cur, const float* msg) {
     const int d = (int)h_.d;
+    if (decoding_ && (fuse_ & kFuseCtl2) && c.down.type == 30 && c.gain.type == 30 && c.forget.type == 30 &&
+        ctl_fused_supported((int)h_.gate_rank)) {  // five launches become two
+        ctl_fused({cur, ctl_gate_, msg, (const uint16_t*)c.down.w, (const uint16_t*)c.gain.w,
+                   (const uint16_t*)c.forget.w, d, (int)h_.gate_rank, kCtrlEps},
+                  st_);
+        prof_->mark("c_fused");
+        return;
+    }
     if (decoding_ && (fuse_ & kFuseCtrl)) {  // one token: both norms in one launch, the mix in place
         ctl_norm({cur, msg, ctl_in_, d, kCtrlEps}, st_);
         prof_->mark("c_norm");

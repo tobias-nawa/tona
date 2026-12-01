@@ -200,7 +200,7 @@ void clip_rows(const ClipRows& a, hipStream_t s) {
     hipLaunchKernelGGL(k_clip_rows, dim3(a.rows), dim3(kThreads), 0, s, a);
 }
 void depth_mix(const DepthMix& a, hipStream_t s) {
-    static const bool wave_kernel = tona::env::integer("TONA_INKLING_MIX", 1) != 0;
+    static const bool wave_kernel = tona::env::integer("TONA_INKLING_MIX", 0) != 0;
     if (wave_kernel && a.nb + 1 <= kMaxStates)
         hipLaunchKernelGGL(k_depth_mix_wave, dim3(a.nq, a.tokens), dim3(512), 0, s, a);
     else

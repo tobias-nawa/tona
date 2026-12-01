@@ -63,6 +63,18 @@ struct CtlNorm {
 };
 void ctl_norm(const CtlNorm& a, hipStream_t s);
 
+// One token's controller in two launches (ctl_fused.hip): cur = mix(cur, msg) with the BF16 matrices down [rank][2 d],
+// gain and forget [d][rank]; gate [rank] is scratch
+struct CtlFused {
+    float *cur, *gate;
+    const float* msg;
+    const uint16_t *down, *gain, *forget;
+    int d, rank;
+    float eps;
+};
+void ctl_fused(const CtlFused& a, hipStream_t s);
+bool ctl_fused_supported(int rank);
+
 // out = (cur - tanh(forget) cur) + tanh(gain) msg, per token t: cur, gain, forget, out at t * d, msg at t * msg_stride
 struct ControllerMix {
     const float *cur, *msg, *gain, *forget;
