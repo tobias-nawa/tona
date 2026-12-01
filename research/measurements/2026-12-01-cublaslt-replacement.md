@@ -119,3 +119,22 @@ the cost of the copy addresses and loop overhead of the weight tile, not the ten
 k tails; a plain kernel for k % 8 != 0. The thin shapes (DeltaNet beta and alpha, routers), the F16 expert slices of the per-expert path and the Nemotron-H slices call the same function. Removed: the dlopen
 wrapper, its algorithm cache and `TONA_CUDA_LT_CANON`, the thin-shape kernel `gemm_rows` and its test, the call timing `gemm_diag`, the 32 MiB workspace term in the three plans. No binary links or names cuBLASLt (see
 the check below).
+
+### Result: rule 3 of the library-free path (RTX 5060 Ti, F32 accumulate, own dense and own experts), against the library
+
+Plan (written before the run): the shipped path of `perf/cuda-no-cublaslt` (every matrix and the experts through our kernels, F32 accumulate, grouped experts) against the library arm of main,
+paired teacher-forced NLL of 512 steps after the prompt, `TONA_DETERMINISTIC=0`, pass when the 95 % upper bound is below 0.01 nat. The library arm reuses the NLL files of the earlier runs on the same
+segments (same prompts, same GPU). Coder: 6 segments of 4K (3,072 pairs) and 1 of 16K; Ornith: 4 and 1; Bolt: 4 and 1. Size: the earlier 4K bounds with 2,000 to 7,000 pairs were 0.004 to 0.011, so 2,000+ pairs decide
+near the threshold; the run costs about 30 minutes. Not an A/B of speed (single round, cold expert tiers).
+
+| Model | Prompt | Segments / pairs | Mean | 95 % upper | NaN |
+|---|---|---|---|---|---|
+| Coder IQ1_M | 4,096 | 6 / 3,072 | -0.0021 | +0.0050 | 0 |
+| Coder IQ1_M | 16,384 | 1 / 512 | -0.0003 | +0.0002 | 0 |
+| Ornith Q4_K_M | 4,096 | 4 / 2,048 | +0.0020 | +0.0094 | 0 |
+| Ornith Q4_K_M | 16,384 | 1 / 512 | +0.0006 | +0.0018 | 0 |
+| Nemotron-H Bolt | 4,096 | 4 / 2,048 | -0.0008 | +0.0019 | 0 |
+| Nemotron-H Bolt | 16,384 | 1 / 512 | -0.0001 | +0.0001 | 0 |
+
+All inside 0.01 nat; the Ornith 4K bound is the closest (0.0094, 2,048 pairs). Prefill of the first (cold) round, tok/s, for orientation: Coder 691 to 704 (4K), 594 (16K); Ornith 2,287 to 2,317 (4K), 2,150 (16K);
+Bolt 1,329 to 1,335 (4K), 1,298 (16K); the library arm measured 663 (Coder 4K), 566 (Coder 16K) and about 1,250 (Bolt) on the same card.
