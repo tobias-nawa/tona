@@ -101,11 +101,20 @@ struct IkGemmShape {
                          NT = (BN / 8) / WN;
 };
 
+// The activations are double buffered (cp.async), the weights single buffered: they are decoded into registers while
+// the chunk before is multiplied and stored after a barrier, which leaves room for more blocks per SM (the 32-row
+// kernel below gained from five instead of four)
 template <int BM, int BN>
 struct IkGemmSmem {
     __half a[2][BM * kIkGemmBk];
-    __half w[2][BN * kIkGemmBk];
+    __half w[BN * kIkGemmBk];
 };
+
+// Blocks per SM that the shared memory allows (about 100 KiB per SM, 1 KiB reserved per block)
+template <int BM, int BN>
+constexpr int ik_gemm_min_blocks() {
+    return (int)((100 * 1024) / (sizeof(IkGemmSmem<BM, BN>) + 1024));
+}
 
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
 
@@ -238,7 +247,7 @@ static __global__ void k_ik_to_half(const float* x, __half* y, int64_t n) {
 
 // grid (ceil(out_rows / BN), tasks), BN * 2 threads
 template <uint32_t T, int BM, int BN>
-static __global__ void __launch_bounds__(BN * 2) k_ik_gemm(IkGemmArgs a) {
+static __global__ void __launch_bounds__(BN * 2, ik_gemm_min_blocks<BM, BN>()) k_ik_gemm(IkGemmArgs a) {
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
     if ((int)blockIdx.y >= (a.n_tasks_dev ? *a.n_tasks_dev : a.n_tasks)) return;
     constexpr int WM = IkGemmShape<BM, BN>::WM, MT = IkGemmShape<BM, BN>::MT, NT = IkGemmShape<BM, BN>::NT;
@@ -246,23 +255,26 @@ static __global__ void __launch_bounds__(BN * 2) k_ik_gemm(IkGemmArgs a) {
     const IkGemmTask tk = a.tasks[blockIdx.y];
     const int n0 = blockIdx.x * BN;
     float acc[MT][NT][4] = {};
-    // Double buffered: while the tile of K chunk i is multiplied, the activations of chunk i + 1 are on their way
-    // (cp.async) and its weights are decoded, by whichever warps get there first
+    // While the tile of K chunk i is multiplied, the activations of chunk i + 1 are on their way (cp.async) and its
+    // weights are decoded into registers; they go to shared memory once every warp is done with chunk i
     const int n_chunks = a.k / kIkGemmBk;
     ik_h_load_a<BM>(a, tk, 0, s.a[0]);
     asm volatile("cp.async.commit_group;\n");
-    ik_h_dequant<T>(a, tk, n0, 0, s.w[0]);
+    ik_h_put<T>(ik_h_fetch<T>(a, tk, n0, 0), s.w);
     asm volatile("cp.async.wait_all;\n");
     __syncthreads();
     for (int i = 0; i < n_chunks; ++i) {
         const int cur = i & 1, nxt = cur ^ 1;
+        kern::Dec32 dec{};
         if (i + 1 < n_chunks) {
             ik_h_load_a<BM>(a, tk, (i + 1) * kIkGemmBk, s.a[nxt]);
             asm volatile("cp.async.commit_group;\n");
-            ik_h_dequant<T>(a, tk, n0, (i + 1) * kIkGemmBk, s.w[nxt]);
+            dec = ik_h_fetch<T>(a, tk, n0, (i + 1) * kIkGemmBk);
         }
-        ik_h_mma<BM, BN>(s.a[cur], s.w[cur], acc);
+        ik_h_mma<BM, BN>(s.a[cur], s.w, acc);
         asm volatile("cp.async.wait_all;\n");
+        __syncthreads();
+        if (i + 1 < n_chunks) ik_h_put<T>(dec, s.w);
         __syncthreads();
     }
     const int warp = threadIdx.x >> 5, lane = threadIdx.x & 31, wm = warp % WM, wn = warp / WM;

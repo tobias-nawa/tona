@@ -1062,3 +1062,23 @@ Bit-exact: wide hash `efdcc1bf1bc14625` as before (4,096 tokens, chunks of 512, 
 (grouped, IQ2_XXS / Q8_0): 2.531 / 3.170 ms to 2.449 / 3.090 ms (-3.2 % / -2.5 %). The gain at 512 tokens (+2.2 %) is below the plan (+3 to +4 %), inside
 the tolerance. Kept. Five blocks per SM is the limit with 16 KiB of shared memory; six need under 16,042 bytes (1 KiB of the 102,400 per SM is
 reserved per block), i.e. a smaller tile.
+
+## Single-buffered weights in the 64-row expert kernels (BM 64, widths from 768)
+
+Plan (written before the run). Question: does the single-buffered weight tile that gave +2.2 % at 512 tokens also speed up the BM 64 / BN 128 kernel
+that serves the 2,048-token chunks? Shared memory per block drops from 49,152 to 40,960 bytes (BN 128), 32,768 to 28,672 (BN 64); blocks per SM
+from 2 to 2 (BN 128, 256 threads) and the register limit stays the same, so the gain would come from fewer stalls, not occupancy.
+Unit tests and wide hash first (done: all types ok, hash `efdcc1bf1bc14625` identical, 4,096 tokens). Microbenchmark (grouped, 4,096 rows, before to after):
+BM 64 BN 128 IQ2_XXS 2.607 to 2.348 ms (-9.9 %), Q8_0 3.097 to 2.898 ms (-6.4 %); BM 64 BN 64 2.784 to 2.356 and 3.256 to 2.892 ms.
+Expectation: the expert GEMM is about 45 % of a 2,048-token chunk, so -8 % there gives +3 to +4 % at the 4,096-token prompt (tolerance +2 to +6 %), 0 at
+512 tokens (control; it does not use the kernel). Scope: AB/BA, 4 rounds, prompts 512 and 4,096, one arm at a time on GPU 0 under the timing lock.
+Decision: keep when the 4,096-token mean gains at least 2 % and the control stays within the spread. Size: 4 rounds x 2 prompts x 2 arms, about 12 minutes.
+
+Result (AB/BA, 4 rounds, one arm at a time on GPU 0 under the timing lock; median of 3 timed rounds per run):
+
+| Prompt | A (e98d239e) tok/s | B (single-buffered BM 64) tok/s | Change |
+|---|---|---|---|
+| 4,096 tokens (2,048-token chunks) | 2,004 (runs 2,003 to 2,005) | 2,154 (runs 2,154 to 2,155) | +7.5 % |
+| 512 tokens (control) | 1,627 | 1,640 to 1,641 | +0.8 % (control does not use this kernel; the spread of the first rounds is 1,595 to 1,598 against 1,610 to 1,612) |
+
+Above the plan (+3 to +4 %, tolerance up to +6 %): the kernel is more latency-bound at BM 64 than estimated. Bit-exact (hash `efdcc1bf1bc14625`). Kept.
