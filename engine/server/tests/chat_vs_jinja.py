@@ -7,7 +7,23 @@ import subprocess
 import sys
 
 import jinja2
+from jinja2 import nodes
+from jinja2.ext import Extension
 from jinja2.sandbox import ImmutableSandboxedEnvironment
+
+
+class GenerationTag(Extension):
+    """{% generation %}...{% endgeneration %} (transformers marks assistant tokens with it): no output of its own."""
+
+    tags = {"generation"}  # noqa: RUF012
+
+    def parse(self, parser):
+        next(parser.stream)
+        body = parser.parse_statements(["name:endgeneration"], drop_needle=True)
+        return nodes.CallBlock(self.call_method("_run", []), [], [], body).set_lineno(0)
+
+    def _run(self, caller):
+        return caller()
 
 
 def chat_template(path):
@@ -43,7 +59,11 @@ def chat_template(path):
 def main():
     tona_chat, model, cases_path = sys.argv[1:4]
     env = ImmutableSandboxedEnvironment(trim_blocks=True, lstrip_blocks=True, extensions=["jinja2.ext.loopcontrols"])
-    env.filters["tojson"] = lambda x, indent=None: json.dumps(x, ensure_ascii=False, indent=indent)
+    # tojson as transformers defines it for chat templates (the Inkling template passes sort_keys and separators)
+    env.filters["tojson"] = lambda x, indent=None, ensure_ascii=False, separators=None, sort_keys=False: json.dumps(
+        x, ensure_ascii=ensure_ascii, indent=indent, separators=separators, sort_keys=sort_keys
+    )
+    env.add_extension(GenerationTag)
 
     def raise_exception(msg):
         raise jinja2.exceptions.TemplateError(msg)

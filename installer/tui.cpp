@@ -296,7 +296,7 @@ bool Wizard::key_common(const Event& e) {
                 "Still running. Ctrl+C ends after the current step; what is loaded stays and the next run goes on.";
             return true;
         }
-        screen_.Exit();
+        leave();
         return true;
     }
     return false;
@@ -326,7 +326,7 @@ bool Wizard::on_view_event(const Event& e) {
 bool Wizard::on_event(const Event& e) {
     sync_view();
     const Dimensions d = Terminal::Size();
-    if (d.dimx < ui::kWidth || d.dimy < ui::kHeight) return e == Event::Character('q') ? (screen_.Exit(), true) : true;
+    if (d.dimx < ui::kWidth || d.dimy < ui::kHeight) return e == Event::Character('q') ? (leave(), true) : true;
     if (editing_) return key_advanced(e);
     if (searching()) return key_models(e);  // q and ? are text in the search field
     if (key_common(e)) return true;

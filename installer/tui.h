@@ -7,6 +7,7 @@
 #include <atomic>
 #include <chrono>
 #include <deque>
+#include <functional>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -59,7 +60,18 @@ public:
     void stage_finished();
     void stage_failed(const std::string& message);  // the last step failed and said `message`
     bool press(const ftxui::Event& e) { return on_event(e); }
-    std::string screen_text() { return ui::render_text(frame(body(), keys_element()), cols_, rows_); }
+    // Replaces what runs a step (the tests: no download, no install); the default is run_step
+    using StepRunner = std::function<int(const Step&, const std::string&, const LineFn&)>;
+    void set_step_runner(StepRunner r) { runner_ = std::move(r); }
+    // Waits for the installation thread (the tests); the state after it is the one the user would see
+    void wait_installed() {
+        if (worker_.joinable()) worker_.join();
+    }
+    bool done() const { return exited_; }  // the user left: q, Esc on the last stop, Enter after the run
+    std::string screen_text() {
+        sync_view();  // the installation thread cannot change the view itself
+        return ui::render_text(frame(body(), keys_element()), cols_, rows_);
+    }
     void set_size(int cols, int rows) { cols_ = cols, rows_ = rows; }
     ftxui::Screen screen_image() { return ui::render_screen(frame(body(), keys_element()), cols_, rows_); }
     // The model page shows these models instead of the offer data (tests with many models)
@@ -135,6 +147,7 @@ private:
 
     // navigation and events (tui.cpp)
     bool on_event(const ftxui::Event& e);
+    void leave() { exited_ = true, screen_.Exit(); }
     bool key_common(const ftxui::Event& e);
     bool on_view_event(const ftxui::Event& e);
     void enter_page(Page p);
@@ -220,6 +233,8 @@ private:
     RateMeter total_meter_;
     std::chrono::steady_clock::time_point started_ = std::chrono::steady_clock::now(), last_progress_ = started_;
     std::thread worker_;
+    StepRunner runner_ = [](const Step& st, const std::string& repo, const LineFn& l) { return run_step(st, repo, l); };
+    bool exited_ = false;  // screen_.Exit() was asked (a screen that never ran cannot say so)
 };
 
 }  // namespace tona::install
