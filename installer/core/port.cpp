@@ -13,7 +13,7 @@
 
 #include <string>
 
-#include "third_party/httplib.h"
+#include "io/httplib_include.h"
 
 namespace tona::install {
 
