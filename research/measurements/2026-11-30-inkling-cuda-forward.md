@@ -1084,3 +1084,32 @@ Result (AB/BA, 4 rounds, one arm at a time on GPU 0 under the timing lock; media
 Above the plan (+3 to +4 %, tolerance up to +6 %): the kernel is more latency-bound at BM 64 than estimated. Bit-exact (hash `efdcc1bf1bc14625`). Kept.
 
 Bit-exact check of the formatted head (829e5eaa), `TONA_DETERMINISTIC=1`, 4,096 tokens, `--wide-hash`: width 512 (32-row kernel) `efdcc1bf1bc14625`, unchanged; width 2048 (64-row kernel, the width the earlier check did not cover) `f4be8cadb567480b` for 257d2d16, e98d239e and the working tree alike. Unit tests of the grouped GEMM: no failures.
+
+## 3-stage cp.async activations in the 32-row expert kernel
+
+Plan (written before the run). Question: does fetching the activation tile two chunks ahead (three buffers) hide more latency in `k_ik_gemm_split`?
+Cost: shared memory 16,384 to 20,480 bytes per block, which allows 4 blocks per SM instead of 5 (limit 19,456 bytes for five, 1 KiB reserved per block);
+the occupancy section shows 5 to 4 blocks costs about 17 % when stalls are not hidden otherwise. Expectation: slower than the 2-stage kernel by 5 to 15 %
+in the grouped microbenchmark (2.449 ms IQ2_XXS, 3.09 ms Q8_0) because the activation tile (4 KiB per chunk, L2 resident) is not the stall.
+Test: unit tests, then the microbenchmark only; the end-to-end AB/BA runs only if the microbenchmark gains 2 % or more. Cost: 5 minutes.
+
+Result (microbenchmark, grouped BM 32 BN 64, 4,096 rows, timing lock, GPU 0; unit tests: no failures): IQ2_XXS 2.449 to 2.548 ms (+4.0 %), Q8_0 3.090 to 3.198 ms (+3.5 %).
+Slower, as expected, inside the plan's range only at the low end (plan: +5 to +15 %). Cause: the third activation buffer (4 KiB) pushes the block from 16,384 to
+20,480 bytes of shared memory, past the 19,456 bytes that five blocks per SM allow, so four blocks fit. The fetch of the activations was not the stall (L2 resident,
+fetched one chunk ahead already); the extra distance gains less than the lost block costs. No end-to-end run (decision rule: microbenchmark must gain 2 %).
+Drop record: three-stage cp.async activations, `k_ik_gemm_split` at 128 threads, launch bounds (128, 4). Revisit only if the weight tile shrinks below
+15 KiB in total (then three activation buffers fit five blocks).
+
+## 128 columns of k per chunk in the 32-row expert kernel
+
+Plan (written before the run). Question: do half as many barriers (two 64-wide sub-chunks per step, 128 k) and twice the loads in flight beat the
+extra shared memory? Cost: shared memory 16,384 to 32,768 + 1 KiB reserved = 3 blocks per SM instead of 5, and two decoded fragments in registers at once
+(launch bounds (128, 3)). The occupancy section measured 4 to 3 blocks at +17 % and 5 to 4 at about the size of the gain of single buffering, so the
+expectation is slower by 10 to 25 % in the grouped microbenchmark (2.449 ms IQ2_XXS, 3.09 ms Q8_0). Test: unit tests and the microbenchmark only; end-to-end
+only on a gain of 2 % or more. Size: 5 minutes.
+
+Result (microbenchmark, grouped BM 32 BN 64, 4,096 rows, timing lock, GPU 0; unit tests: no failures): IQ2_XXS 2.449 to 2.608 ms (+6.5 %), Q8_0 3.090 to 3.359 ms (+8.7 %).
+Slower, less than the plan's 10 to 25 %: halving the barriers recovers part of the occupancy loss (five to three blocks per SM). Decision rule (2 % gain) not met, no
+end-to-end run. Drop record: 128 k columns per chunk at BN 64. Cause measured in the occupancy section (blocks per SM); the barrier saving is real but smaller than the loss.
+Next lever (profiled bound): the weight decode itself, which the ablation put at the largest share (-31 % when removed); needs fewer registers per decoded fragment to
+keep five blocks.
