@@ -473,3 +473,62 @@ of the start and makes the derived costs the default.
 
 Decision: the Bolt sweep on the build with the NVFP4 half-MMA kernel (PR C) is the next measurement (the transfer of
 `gamma`).
+
+## Idle-time fit of the pass costs (plan, written before the runs)
+
+Change (build `10ecc47c`): the first start keeps the old table (0 s). The server runs the derivation in small steps in its
+idle time: after 2 s without a request, only while all slots are empty, one step per idle tick (250 ms; the longest step is a
+prefill chunk of 128 tokens), abandoned for good when a request touches the backend, frozen under `TONA_DETERMINISTIC=1`. The
+result goes to the disk cache (model, device, slots, context, `TONA_METAL_*`, build) and the generator takes it between
+requests (`PassCosts::revision`). The scan term below 16K depth is the physical prior (KV bytes per position over the measured
+copy bandwidth); it is fitted only from 16K depth on. `TONA_METAL_COSTS`: 0 old table, 1 cache or idle fit (new default), 2
+derived at the start.
+
+Scope: Ornith, production numerics, 128 tokens, 4 rounds (1 prefill, 3 reuse), the same 5 cells as before (4K x 4, 4K x 2, 16K x 1,
+16K x 2, 32K x 1), 2 starts per cell and arm, order alternating. Arms: `0` old table; `I` default after the idle fit (empty
+cache at the start, the script waits for the log line "pass costs from idle time" before the first request, its time is
+recorded); `F` default at the first start (empty cache, requests at once, so the table stands): one start of 4K x 4 and one of
+16K x 2 only, as a check that the first start equals arm `0`. 22 server starts, about 80 min plus 3 to 5 min of idle fit per start
+of arm `I`.
+
+Expectation (from the A/B of the derived costs with rollback, same cells): `I` against `0` mean +0.8 % (+2.2 % at most, 4K x 4
+-0.3 %); `F` equals `0` within the spread (2 %). The idle fit takes 15 to 50 s (the 8192-token prefill in two slots dominates)
+and ends before the first request. Rule for the default (unchanged): no cell below -0.5 %, mean above 0 %; then
+`TONA_METAL_COSTS=1` stays the default (it is already set in the code; the table remains for the first start in any case).
+The cost sums are checked against the earlier fit: the width-1 pass within 3 % of 25.5 ms.
+
+Active tooling: `TONA_METAL_COSTS` per arm, `XDG_CACHE_HOME` one empty directory per start, `ab_load` load log; no profiler.
+Test conditions: `hw_report.py` and `quiet_check.py` before and after; the machine is shared with the user's own programs,
+so the load is recorded per start (own and system) and a warning does not stop the run.
+
+### Result: idle-time fit, first start against after the fit (2026-12-01 15:26 to 16:09, build `10ecc47c`, 22 server starts)
+
+The fit runs in the idle time as planned: it starts after the 2 s rest, ends before the first request and writes the line
+"pass costs from idle time". Time from ready to the adopted costs (all starts of an arm `I` of a cell equal within 2 s):
+4K x 4 and 4K x 2 46 s, 16K x 1 and 32K x 1 74 s, 16K x 2 136 s (the fit prefills two slots to half the context). Fitted
+terms in all 10 starts: width 1 22.5 to 22.8 ms (the pass measured 25.5 ms in section 1 includes the head and sampling, the
+fit is the layers), width 8 71.8 to 72.4 ms, rollback 1.32 to 1.40 + 0.159 to 0.181 ms per token, scan 0.178 to 0.185 ms (the
+prior). Arm `F` (first start, requests at once) logged no fit: the table stood.
+
+Mean combined decode in tok/s, 2 starts x 3 reuse rounds per cell and arm (min to max), tokens per pass in the last column:
+
+| Cell | Old table (`0`) | After idle fit (`I`) | Difference | Tokens per pass 0 -> I |
+|---|---|---|---|---|
+| 4K x 4 | 63.29 (62.93 to 63.64) | 64.33 (63.85 to 64.75) | +1.6 % | 1.49 -> 1.57 |
+| 4K x 2 | 52.39 (52.18 to 52.58) | 53.99 (53.93 to 54.10) | +3.1 % | 1.76 -> 1.91 |
+| 16K x 1 | 31.45 (31.39 to 31.54) | 31.38 (31.31 to 31.48) | -0.2 % | 1.78 -> 1.78 |
+| 16K x 2 | 39.04 (38.24 to 39.82) | 38.08 (37.47 to 38.53) | **-2.5 %** | 1.99 -> 1.97 |
+| 32K x 1 | 26.40 (26.33 to 26.49) | 26.96 (26.90 to 27.00) | +2.1 % | 2.37 -> 2.21 |
+
+Mean over the cells +0.82 %. First start (`F`, table, 1 start): 4K x 4 63.05 (-0.4 % against `0`), 16K x 2 38.08 (-2.5 %).
+
+Read against the plan: the mean matches the expectation (+0.8 %); the cell 16K x 2 is outside it. Finding: at 16K x 2 the first
+start `F`, which has no derived costs, is as slow as `I` (38.08 both); the old-table arm has rounds of 38.2 to 38.3 and of 39.7
+to 39.8 (3 of 6 rounds), so its mean is the high one of two modes. The difference of that cell is not caused by the derived
+costs, but the run cannot show it as a gain either. The machine was shared with the user's own programs (quiet check "do not
+measure": 21 to 27 % of all CPU threads used by others, load 3.6 to 4.9, GPU 6 % busy before and after); the arms alternate
+in order, but the rounds of one start are not independent of that load.
+
+Decision: `TONA_METAL_COSTS=1` (cache or idle fit, the table at the first start) stays the Metal default: mean +0.8 %, the first
+start equals the old table, no start waits. The rule "no cell below -0.5 %" is not met at 16K x 2 in this run; next step is a
+repeat of that cell with 4 starts per arm on a quieter machine before the claim goes into a pull request text.
