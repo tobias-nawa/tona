@@ -1,6 +1,8 @@
 // The string rules of the user PATH on Windows (core/user_path.h) and the plan step. The registry is not touched.
 #include <string>
+#include <vector>
 
+#include "core/sys.h"
 #include "core/user_path.h"
 #include "tests/test_support.h"
 
@@ -46,6 +48,32 @@ void test_the_step() {
 #endif
 }
 
+void test_the_labels_name_the_folder_and_the_user_path() {
+    const std::string label = in::user_path_label("C:/a/tona/current/bin");
+    EXPECT(label.starts_with("Add ") && label.contains("tona") && label.ends_with("to your user PATH"));
+    EXPECT(!label.contains("zshrc") && !label.contains("~"));
+    EXPECT(in::user_path_note().contains("tona uninstall"));
+    EXPECT(in::user_path_advice("C:/a/bin", "/x", true) ==
+           std::vector<std::string>{"✓ added to your user PATH, open a new terminal"});
+    const auto hint = in::user_path_advice("C:/a/bin", "/x", false);
+    EXPECT(hint.size() == 2 && hint[0].contains("is not in your PATH") && hint[1].contains("Environment Variables"));
+}
+
+// The seam of the tests: the user PATH is a file, the registry stays untouched
+void test_the_file_seam() {
+    TempDir tmp("user-path-seam");
+    const std::string file = (tmp.path() / "path.txt").string();
+    set_env("TONA_USER_PATH_FILE", file.c_str());
+    bool changed = false;
+    EXPECT(in::update_user_path(true, dir(), changed).empty() && changed);
+    EXPECT(read_file(file) == dir() + "\n");
+    EXPECT(in::update_user_path(true, dir(), changed).empty() && !changed);  // already there
+    EXPECT(in::update_user_path(false, dir(), changed).empty() && changed);
+    EXPECT(read_file(file) == "\n");
+    EXPECT(in::update_user_path(false, dir(), changed).empty() && !changed);
+    unset_env("TONA_USER_PATH_FILE");
+}
+
 }  // namespace
 
 int main() {
@@ -55,6 +83,8 @@ int main() {
             test_entries_compare_without_case_and_trailing_slash();
             test_remove_takes_every_matching_entry_only();
             test_the_step();
+            test_the_labels_name_the_folder_and_the_user_path();
+            test_the_file_seam();
         });
     });
 }

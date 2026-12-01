@@ -8,6 +8,7 @@
 #include "core/release_steps.h"
 #include "core/shell_path.h"
 #include "core/sys.h"
+#include "core/user_path.h"
 #include "tui.h"
 #include "tui_widgets.h"
 
@@ -36,7 +37,9 @@ void Wizard::build_finish() {
     if (finish_built_) return;
     finish_built_ = true, cursor_ = 0;
     const std::string bin = target_.bin_dir.empty() ? path_env_.home + "/.local/bin" : target_.bin_dir;
-    if (s().shell && !on_path(path_env_.path, bin)) {
+    if (s().shell && !on_path(path_env_.path, bin) && target_.windows) {
+        finish_.push_back({user_path_label(bin), user_path_note(), s().modify_path, true});
+    } else if (s().shell && !on_path(path_env_.path, bin)) {
         std::string files;
         for (const ProfileFile& p : profile_files(path_env_))
             files += (files.empty() ? "" : ", ") + tilde_of(p.file.string(), path_env_.home);

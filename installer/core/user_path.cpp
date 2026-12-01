@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
+#include <fstream>
 #include <string_view>
 #include <vector>
 
@@ -96,7 +98,7 @@ std::string read_path(HKEY key) {
 
 }  // namespace
 
-std::string update_user_path(bool add, const std::string& dir, bool& changed) {
+std::string update_registry(bool add, const std::string& dir, bool& changed) {
     changed = false;
     HKEY key = nullptr;
     if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Environment", 0, nullptr, 0, KEY_QUERY_VALUE | KEY_SET_VALUE, nullptr,
@@ -123,12 +125,50 @@ std::string update_user_path(bool add, const std::string& dir, bool& changed) {
 
 #else
 
-std::string update_user_path(bool, const std::string&, bool& changed) {
+std::string update_registry(bool, const std::string&, bool& changed) {
     changed = false;
     return "the user PATH is a Windows setting";
 }
 
 #endif
+
+namespace {
+
+// The test seam: with TONA_USER_PATH_FILE set, the "user PATH" is the text of that file, so that no test reads or
+// writes the registry of the machine it runs on
+std::string update_file(const std::string& file, bool add, const std::string& dir, bool& changed) {
+    std::string old;
+    {
+        std::ifstream in(file, std::ios::binary);
+        std::getline(in, old);
+    }
+    const std::string next = add ? path_value_with(old, dir) : path_value_without(old, dir);
+    changed = next != old;
+    if (!changed) return "";
+    std::ofstream out(file, std::ios::binary | std::ios::trunc);
+    out << next << "\n";
+    return out ? "" : file + ": cannot write";
+}
+
+}  // namespace
+
+std::string update_user_path(bool add, const std::string& dir, bool& changed) {
+    changed = false;
+    if (const char* file = std::getenv("TONA_USER_PATH_FILE"); file && *file)
+        return update_file(file, add, dir, changed);
+    return update_registry(add, dir, changed);
+}
+
+std::string user_path_label(const std::string& dir) { return "Add " + native_path(dir) + " to your user PATH"; }
+
+std::string user_path_note() { return "changes the value Path of your user account; tona uninstall removes it"; }
+
+std::vector<std::string> user_path_advice(const std::string& dir, const std::string& path_env, bool modify_path) {
+    if (on_path(path_env, dir)) return {};
+    if (modify_path) return {"✓ added to your user PATH, open a new terminal"};
+    return {native_path(dir) + " is not in your PATH. Add it: Settings, System, About, Advanced system settings,",
+            "  Environment Variables, then the user variable Path"};
+}
 
 Step user_path_step(const std::string& dir, const std::string& path_env) {
     const std::string shown = native_path(dir);

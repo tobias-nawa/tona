@@ -10,6 +10,7 @@
 #include "core/release_steps.h"
 #include "core/shell_path.h"
 #include "core/start.h"
+#include "core/user_path.h"
 
 namespace tona::install {
 
@@ -71,7 +72,8 @@ int run_headless(const Options& o, const Target& t, bool dry) {
         std::fputs(done_text(t.release, t.macos), stdout);
         const std::string bin = t.bin_dir.empty() ? env.home + "/.local/bin" : t.bin_dir;
         if (st.settings.shell)
-            for (const std::string& line : path_advice(env, bin, st.settings.modify_path))
+            for (const std::string& line : t.windows ? user_path_advice(bin, env.path, st.settings.modify_path)
+                                                     : path_advice(env, bin, st.settings.modify_path))
                 std::printf("%s\n", line.c_str());
     }
     return r;

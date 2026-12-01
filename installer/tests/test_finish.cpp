@@ -7,6 +7,7 @@
 
 #include "core/module.h"
 #include "core/shell_path.h"
+#include "core/user_path.h"
 #include "tests/test_support.h"
 #include "tests/update_testkit.h"
 #include "tui.h"
@@ -56,33 +57,43 @@ std::string slurp(const fs::path& p) { return read_file(p.string()); }
 void test_rows_toggle_and_apply() {
     TempDir dir("finish-apply");
     const fs::path& home = dir.path();
+    // Windows: the "user PATH" is a file here; no test reads or writes the registry of the machine it runs on
+    const fs::path user_path = home / "user-path.txt";
+    set_env("TONA_USER_PATH_FILE", user_path.string().c_str());
     auto w = finished(home, true, "/usr/bin");
     std::string screen = w->screen_text();
     EXPECT(screen.starts_with("Tona is installed") && screen.contains("all ") && screen.contains(" steps done"));
+#ifdef _WIN32
+    EXPECT(screen.contains("Last two things") && screen.contains("[x] Add "));
+    EXPECT(screen.contains("your user PATH") && !screen.contains("~/.zshrc"));
+    EXPECT(screen.contains(in::user_path_note()));
+#else
     EXPECT(screen.contains("Last two things") && screen.contains("[x] Add ~/.local/bin to PATH in ~/.zshrc"));
     EXPECT(screen.contains("adds a marked block; tona uninstall removes it"));
+#endif
     EXPECT(screen.contains("[x] Check for updates once a day") && screen.contains("nothing installs without your ok"));
-    EXPECT(!fs::exists(home / ".zshrc"));  // nothing is written before Enter
-    w->press(Event::Character(' '));       // switch the PATH row off, then on again
-    EXPECT(w->screen_text().contains("[ ] Add ~/.local/bin"));
+    EXPECT(!fs::exists(home / ".zshrc") && !fs::exists(user_path));  // nothing is written before Enter
+    w->press(Event::Character(' '));                                 // switch the PATH row off, then on again
+    EXPECT(w->screen_text().contains("[ ] Add "));
     w->press(Event::Character(' '));
-    EXPECT(w->screen_text().contains("[x] Add ~/.local/bin"));
+    EXPECT(w->screen_text().contains("[x] Add "));
     w->press(Event::ArrowDown);
     w->press(Event::Character(' '));  // the update checks off
     EXPECT(w->screen_text().contains("[ ] Check for updates"));
     w->press(Event::Return);
     screen = w->screen_text();
 #ifdef _WIN32
-    // Windows has no shell profile: the step writes the user PATH of the registry (user_path.h), which no test reads
-    // back; the profile of the other platforms stays unwritten
-    EXPECT(!fs::exists(home / ".zshrc"));
+    // The step wrote the planned change to the user PATH (here: the file), and no shell profile
+    EXPECT(!fs::exists(home / ".zshrc") && slurp(user_path).contains(".local"));
     EXPECT(screen.starts_with("Tona is ready") && !screen.contains("tona setup") && screen.contains("What next"));
+    EXPECT(screen.contains("✓ added to your user PATH, open a new terminal"));
 #else
     EXPECT(slurp(home / ".zshrc").contains("# >>> tona >>>"));
     EXPECT(screen.starts_with("Tona is ready") && !screen.contains("tona setup"));
     EXPECT(screen.contains("What next") && screen.contains("✓ added to PATH in ~/.zshrc, open a new terminal"));
 #endif
     EXPECT(slurp(home / "root/state.json").contains("\"checks\":false"));
+    unset_env("TONA_USER_PATH_FILE");
 }
 
 void test_unticked_path_writes_nothing_and_shows_the_hint() {
@@ -95,7 +106,12 @@ void test_unticked_path_writes_nothing_and_shows_the_hint() {
     w->press(Event::Return);
     EXPECT(!fs::exists(home / ".zshrc"));
     const std::string screen = w->screen_text();
-    EXPECT(screen.contains("is not in your PATH. Add it:") && screen.contains("fish_add_path ~/.local/bin"));
+    EXPECT(screen.contains("is not in your PATH. Add it:"));
+#ifdef _WIN32
+    EXPECT(screen.contains("Environment Variables") && !screen.contains("fish_add_path"));
+#else
+    EXPECT(screen.contains("fish_add_path ~/.local/bin"));
+#endif
 }
 
 // The error of a root open to others: the chmod command is on the screen in full width, however long the path is
@@ -171,6 +187,9 @@ void test_hidden_rows() {
 }  // namespace
 
 int main() {
+    // Every test of this file runs with a file as the user PATH of Windows, never the registry
+    TempDir user_path_dir("finish-user-path");
+    set_env("TONA_USER_PATH_FILE", (user_path_dir.path() / "user-path.txt").string().c_str());
     test_failed_finish_task_shows_its_cause();
     return run("finish", [] {
         test_rows_toggle_and_apply();
