@@ -130,13 +130,37 @@ with the engine's own timers instead of a guess:
   (2026-11-12-prefill-bimodal.md, result 2), and the session hold (`server/hold_controller.h`) starts only after pauses
   were seen, so it does not exist at the first request of a server start.
 
-## Decision
+## Decision (corrected)
 
 H3 (a stall in the engine's CPU path) is rejected for the prefill: counters and phases are equal. The state is the
-firmware's clock ramp (0.9 s or 1.5 s and later). The engine can only change what it offers the firmware before and during
-the first second: a spin of 0.5 to 0.9 s ahead of the first request costs about as much as it saves for a 2K prompt, so for 2K
-prompts the gain (0.3 to 0.4 s of 1.7 s only in 19 % of the starts, 0.1 s on the average) is not worth more engine code;
-for comparisons the consequence is: 2K prefill needs A/A starts in pairs and more rounds (about 12) or a fixed clock
-(`power_dpm_force_performance_level`, root, not done). Next step if the maintainer wants the 25 %: an A/B of
-`TONA_CLOCK_HOLD=1` with a session whose first request is preceded by four short requests (so the hold exists), prefill@2000
-of request 5 against unset; plan to be written first.
+firmware's clock ramp (0.9 s or 1.5 s and later). The earlier decision "not worth engine code" is withdrawn: 81 % of
+the starts are slow by about 0.35 s on a prefill of about 1.6 s, so a start that is always fast is about +20 % on the
+prefill of a 2K prompt and on the time to first token of every short agent turn, far above the 2 % bar, and a measured
+gain is not dropped at the first try. Next: step 1 (does the existing hold, which exists after pauses were seen, make the
+prefill after a pause fast), step 2 (a ramp that works at the first request of a server: at arrival, before the prompt is
+tokenized), step 3 (the power cost of each, W and J per request, next to the gain). Warm-holding between requests is a
+user setting (off by default, #161); a ramp at the arrival of a request is not idle power.
+
+## Step 1: plan (written before the run)
+
+- Question: after a pause of 8 s (the clock is down again), is the prefill@2000 of a server with `TONA_CLOCK_HOLD=1` fast in
+  (nearly) every start, against unset where 19 % are fast? The hold needs 4 observed pauses (`hold_policy.h`, kMinGaps), and
+  the pause before request k is counted when request k arrives, so the rule has its 4 pauses at the end of the fifth
+  request: each start sends **five** short warm-up requests (300-token prompt, 8 tokens, 8 s pause before each) and,
+  after a last pause of 8 s, the measured 2,000-token request (20 tokens). The coordinator's "four" is five here for that
+  reason.
+- Scope: one-time driver (not in the repository; it uses `scripts/ab_server.py` of the Coder vision work: same build,
+  model, drafter and expert profile as the earlier runs, ctx 262144, port 18675) and the sampler of run 1. 10 rounds of
+  two starts (off, hold; order alternating) = 20 starts, exclusive, through the queue.
+- Size: one start is about 12 s load, 5 x (8 s pause + 0.8 s request) + 8 s + 3 s measured request + 6 s stop = about 75 s;
+  20 starts = 25 minutes. Why 10 rounds: the unset arm is fast in about 19 % of the starts (9 of 48), so about 2 of 10;
+  if the hold makes all 10 fast, Fisher's exact test gives p = 0.0003, and a result of 6 against 2 (p = 0.17) would mean
+  a repeat with more rounds, not a conclusion.
+- Expectation: unset: prefill 1,100 to 1,200 tok/s in about 8 of 10 starts and 1,430 to 1,500 in about 2; hold: 1,430 to
+  1,500 tok/s in all 10 (source: the prefill time of the fast starts in runs 1 and 2: 1.28 to 1.35 s for 1,933 tokens). The
+  hold's cost: 27 W for the length of the hold (about 9.6 s per pause, `hold_policy.h`), about 260 J per request; the sampler
+  gives the measured value (energy of the 8 s pauses and of the prefill from the power column).
+- Active tooling: `TONA_CLOCK_HOLD=1` in arm hold only; sampler (sysfs only); no debug flags.
+- Decision: hold fast in at least 9 of 10 and unset at most 3 of 10: the hold works after pauses; step 2 then asks the same for
+  the first request of a start. Otherwise the ramp is not controlled by a spin kernel on a spacer stream and step 2 tests a
+  kernel with more blocks (a short burst that fills the GPU).
