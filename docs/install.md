@@ -1,0 +1,319 @@
+# Install
+
+Two paths: **Use Tona** installs a signed release, **Build from source** builds a checkout.
+
+| I want to ... | Go to |
+|---|---|
+| run Tona on Linux with an AMD RX 9060 XT | [Linux, AMD](#linux-amd-reference) |
+| run Tona on a Mac with Apple silicon | [macOS](#macos-apple-silicon) |
+| run Tona on Windows, NVIDIA or without a GPU | [not available yet](#windows-nvidia-and-cpu-only) |
+| build and test on Linux without a GPU | [Linux, no GPU](#linux-without-a-gpu) |
+| build for the AMD reference GPU | [Linux, AMD](#linux-amd-rocm) |
+| build the CUDA backend on Linux | [Linux, NVIDIA](#linux-nvidia-cuda) |
+| build on Windows (CPU or CUDA) | [Windows](#windows) |
+| build the Metal backend | [macOS](#macos-metal) |
+| fix a build error | [Common errors](#common-errors) |
+
+Support tiers: [backends/README.md](backends/README.md#tiers). Platform status: [README](../README.md#hardware).
+
+## Use Tona
+
+| Platform | Release | Tier |
+|---|---|---|
+| Linux x86-64, AMD RX 9060 XT (gfx1200) | yes | 1, reference |
+| macOS 15+, Apple silicon | yes | 3, experimental |
+| Linux, NVIDIA | no | CUDA backend in development |
+| Windows, NVIDIA | not yet | from a release once Windows builds are published; until then build from source |
+| Windows, other GPUs | no | no GPU backend |
+| CPU only, other GPUs | no | `tona setup` finds no backend (exit code 3) |
+
+Every release program checks the maintainer's signature and the SHA-256 of every file before it installs
+([update.md](use/update.md#checking-a-release-by-hand)). Nothing is installed as root.
+
+### Linux, AMD (reference)
+
+| Need | Value |
+|---|---|
+| GPU | AMD RX 9060 XT, 16 GB (gfx1200), amdgpu driver, access to `/dev/kfd` (group `render`) |
+| RAM | 32 GB or more, 64 GB recommended |
+| Disk | Coder 58 GB, Ornith 22 GB, Bolt 22 GB; the setup shows the total and checks the free space before it downloads |
+| System | x86-64 Linux with systemd (user unit); glibc, libstdc++, libgomp and OpenSSL from the distribution |
+
+```sh
+curl -fL -o tona https://github.com/tobias-nawa/tona/releases/latest/download/linux-x86_64-gfx1200-tona && chmod +x tona && ./tona
+```
+
+The guided setup has six pages, all pre-filled, so Enter alone gives a working setup: machine, tasks, languages,
+models, room (RAM share, priority, who may connect, autostart), go. Nothing large downloads unasked.
+Details: [installer.md](use/installer.md).
+
+| Step | Command |
+|---|---|
+| Check | `tona doctor`, then `tona status` |
+| Start, stop | `tona start`, `tona stop` |
+| Start at login | `tona autostart on` |
+| Update | `tona update` ([update.md](use/update.md)) |
+| Roll back | `tona update --rollback` |
+| Uninstall | `tona uninstall` (asks; the models stay unless you say so, or pass `--models`) |
+
+Setup again: `tona setup`. Without a screen: `tona setup --models coder --yes`. The server listens on
+`http://127.0.0.1:8662`.
+
+### macOS, Apple silicon
+
+Experimental: the Metal backend is tier 3 ([macos.md](use/macos.md)).
+
+| Need | Value |
+|---|---|
+| Mac | Apple silicon, macOS 15 or newer |
+| RAM | 32 GB or more (Coder only); a Mac below 32 GB shows the nearest class and the memory it has |
+| Disk | Coder 58 GB |
+| Software | none: no Homebrew, no Xcode |
+
+```sh
+curl -fL -o tona https://github.com/tobias-nawa/tona/releases/latest/download/macos-arm64-tona && chmod +x tona && ./tona
+```
+
+The programs are signed ad hoc, not notarized. A file downloaded with a browser is quarantined: run
+`xattr -d com.apple.quarantine tona` once, or download with `curl` as above.
+
+The setup is the same as on Linux ([installer.md](use/installer.md)). The server runs as a background process (log
+`~/.local/state/tona/server.log`); start at login is a LaunchAgent and off unless you choose it.
+
+| Step | Command |
+|---|---|
+| Check | `tona doctor`, then `tona status` |
+| Update | `tona update` |
+| Uninstall | `tona uninstall` |
+
+### Windows, NVIDIA and CPU only
+
+No release yet: no signed Windows build is published, so there is no one-line install. From a release once Windows
+builds are published; until then build from source ([Windows](#windows)). The CUDA backend is in development
+([cuda.md](backends/cuda.md)). Other hardware: tell your coding
+agent "optimize Tona for my hardware" ([guide](contribute/optimize-for-your-hardware.md)).
+
+## Build from source
+
+Rules for changes: [AGENTS.md](../AGENTS.md). Recipes and layout: [development.md](contribute/development.md). Every
+build runs the gates with `just lint` and the tests with `just test`; neither needs a GPU or a model.
+
+| Platform | Needs | Backend | CI job |
+|---|---|---|---|
+| Linux, AMD | ROCm toolchain from `scripts/setup.sh` | `hip-gfx1200`, runs on the reference GPU | `ubuntu-no-gpu`, container jobs |
+| Linux, no GPU | the same, `--no-gpu` | none, the engine cannot run | `ubuntu-no-gpu` |
+| Linux, NVIDIA | CUDA Toolkit 13.0 or newer | CUDA, tier 3 | none |
+| Windows | Visual Studio, CMake, Ninja, OpenSSL | none, or CUDA | `engine-windows`, `engine-windows-cuda` |
+| macOS | Xcode tools, Homebrew packages | Metal, tier 3 | `engine-macos` |
+
+### Linux, AMD (ROCm)
+
+Prerequisites:
+
+| Tool | Version |
+|---|---|
+| Python with `venv`, git, cmake, ninja | Python 3.11 or newer |
+| GCC | 14 or newer (`-march=znver5`); Ubuntu 24.04 needs `g++-14`, Fedora 44 has 16 |
+| OpenSSL development files | `libssl-dev` (Debian, Ubuntu), `openssl-devel` (Fedora) |
+| `just` | 1.40 or newer; Ubuntu 24.04 packages 1.21, take the [release binary](https://github.com/casey/just/releases) |
+| Free disk | 12 GB for the toolchain |
+| GPU | RX 9060 XT, access to `/dev/kfd` (group `render`) |
+
+```sh
+git clone https://github.com/tobias-nawa/tona && cd tona
+scripts/setup.sh            # ROCm 10.1 and gate tools into work/, self-test, WMMA smoke test; no sudo
+source toolchain/env.sh     # activate the toolchain (once per shell)
+just build                  # engine into work/build/engine
+```
+
+Optional model and guided setup of the checkout ([development.md](contribute/development.md#first-build)):
+
+```sh
+tools/get_model.py coder-iq1_m      # pinned revision and SHA-256
+work/build/engine/tona setup        # builds, trial run, writes work/tona.conf
+```
+
+Tests:
+
+| Command | Needs | Runs |
+|---|---|---|
+| `just test` | compiler and cmake | unit tests, mini-model token check, pytest, installer tests |
+| `just lint` | the toolchain from `setup.sh` (clang-tidy), `origin/main` as base | all gates on your changes |
+| `just test-gpu` | GPU and model | tests with the model, API test |
+| `just ready` | all of the above that fit this machine | the set before review |
+
+### Linux, without a GPU
+
+For any other GPU, a laptop or a container. Same prerequisites as above, except GPU access.
+
+```sh
+git clone https://github.com/tobias-nawa/tona && cd tona
+scripts/setup.sh --no-gpu   # same toolchain and gate tools, skips the steps that need /dev/kfd
+just lint
+just test
+```
+
+CI runs exactly these steps on Ubuntu 24.04 with `g++-14`, `cmake`, `ninja-build`, `libssl-dev`, `pkg-config`,
+`python3-venv`, `python3-pip`, `jq`, `curl` and the `just` release binary (job `ubuntu-no-gpu`). The engine builds and
+its tests run; the server cannot load a model without a backend.
+
+### Linux, NVIDIA (CUDA)
+
+Tier 3, experimental ([engine/backends/cuda/AGENTS.md](../engine/backends/cuda/AGENTS.md)). Built and tested with CUDA
+13.0.88, 13.2, 13.4 and 13.5; 13.0 is the minimum.
+
+| Tool | Version |
+|---|---|
+| CUDA Toolkit (`nvcc`) and NVIDIA driver | 13.0 or newer |
+| GCC, cmake, ninja, OpenSSL development files, Python | as in [Linux, AMD](#linux-amd-rocm) |
+
+```sh
+cmake -S engine -B work/build/cuda -G Ninja -DTONA_BACKEND_CUDA=ON -DTONA_CUDA_ARCHS=120 -DCMAKE_BUILD_TYPE=Release
+ninja -C work/build/cuda tona-check tona-server tona-bolt-bench
+ctest --test-dir work/build/cuda -L unit --output-on-failure
+```
+
+`TONA_CUDA_ARCHS` is `sm_120` here (Blackwell); the default `"80;89;120"` builds one fatbinary for Ampere, Ada and
+Blackwell. `just lint` and `just test` need `scripts/setup.sh --no-gpu` as above.
+
+### Windows
+
+Native Windows 11, no WSL. CI builds and tests the engine, `tona.exe` and the installer without a GPU (job
+`engine-windows`); the CUDA backend compiles and links in CI without a device (job `engine-windows-cuda`). Whether it
+runs on a Windows GPU is not checked yet ([windows.md](use/windows.md)).
+
+Prerequisites:
+
+| Tool | Version |
+|---|---|
+| Visual Studio Build Tools, workload "Desktop development with C++" | 2022 (MSVC 14.44 or newer) or 2026; with CUDA see the table below |
+| CMake, Ninja, Git | CMake 3.28 or newer |
+| Python | 3.11 or newer |
+| OpenSSL 3.x development files (headers and MSVC import libraries) | `vcpkg install openssl:x64-windows`, or Chocolatey `openssl` |
+| CUDA Toolkit (CUDA build only) | 13.0 or newer, matched to Visual Studio |
+
+OpenSSL, two routes; both give a root folder to pass as `OPENSSL_ROOT_DIR`:
+
+| Route | Command | Root |
+|---|---|---|
+| vcpkg | `vcpkg install openssl:x64-windows` | `<vcpkg>\installed\x64-windows` |
+| Chocolatey (the route CI uses when no OpenSSL is found) | `choco install openssl -y` | `C:\Program Files\OpenSSL` or `C:\Program Files\OpenSSL-Win64` |
+
+CI first looks in `OPENSSL_ROOT_DIR`, `C:\Program Files\OpenSSL`, `C:\Program Files\OpenSSL-Win64` and
+`C:\vcpkg\installed\x64-windows`, and runs `choco install openssl` only when none has the headers and import libraries.
+Put the root's `bin` folder on `PATH` for the tests.
+
+Open an **x64 Native Tools Command Prompt** (or run `vcvars64.bat`), then:
+
+```bat
+cmake -S engine -B work\build\engine -G Ninja -DCMAKE_BUILD_TYPE=Release ^
+    -DTONA_MODEL=NUL -DTONA_LLAMACPP_BUILD=NUL -DOPENSSL_ROOT_DIR=C:\vcpkg\installed\x64-windows
+cmake --build work\build\engine
+ctest --test-dir work\build\engine -L unit --output-on-failure
+
+cmake -S installer -B work\build\installer -G Ninja -DCMAKE_BUILD_TYPE=Release -DOPENSSL_ROOT_DIR=C:\vcpkg\installed\x64-windows
+cmake --build work\build\installer
+ctest --test-dir work\build\installer --output-on-failure
+```
+
+CUDA build (CI uses sm_89 and sm_120):
+
+```bat
+cmake -S engine -B work\build\cuda -G Ninja -DCMAKE_BUILD_TYPE=Release -DTONA_MODEL=NUL -DTONA_LLAMACPP_BUILD=NUL ^
+    -DOPENSSL_ROOT_DIR=C:\vcpkg\installed\x64-windows -DTONA_BACKEND_CUDA=ON -DTONA_CUDA_ARCHS="89;120"
+cmake --build work\build\cuda
+ctest --test-dir work\build\cuda -L unit --output-on-failure
+```
+
+Visual Studio with CUDA (`nvcc` accepts only the MSVC versions its `host_config.h` lists;
+sources: [windows.md](use/windows.md)):
+
+| Visual Studio | CUDA Toolkit | State |
+|---|---|---|
+| 2026 | 13.5.0 | full build in CI |
+| 2026 | 13.4.3 | compiles a kernel in CI |
+| 2026 | 13.2, 13.3 | `cudafe++` crashes (0xC0000005); do not use |
+| 2022 | 13.2.2 | full build in CI once |
+
+Gates and tests: `scripts/setup.sh` and `just` are Linux and macOS tools. On Windows set up the hooks by hand:
+
+```bat
+python -m venv work\venv-tools
+work\venv-tools\Scripts\pip install -r tools\gates\requirements.txt
+work\venv-tools\Scripts\pre-commit install
+work\venv-tools\Scripts\pre-commit run --all-files
+```
+
+clang-tidy needs the Linux toolchain, so `just lint` is not available; CI runs the Windows jobs. Test conditions for a
+measurement: `python tools\hw_report.py` and `python tools\quiet_check.py`.
+
+**Windows installer and CLI** (NVIDIA RTX PRO 6000 machine, staged release layout, not a signed release):
+
+| Command | Result |
+|---|---|
+| `tona --version`, `tona setup --print` | works; CUDA backend, GPU line and nearest class shown |
+| `tona setup --yes --model-from <dir>` | installs the Coder |
+| `tona start` | model loaded in 15.4 s |
+| OpenAI and Anthropic chat | HTTP 200 with the key, 401 without |
+| `tona stop`, `restart`, `autostart on` / `off`, `doctor`, `status` | work |
+| `tona uninstall`, the PATH step of the setup | not proven: the uninstall fix was not re-run |
+
+### macOS (Metal)
+
+Tier 3, experimental. CI job `engine-macos` runs these steps on `macos-15` without a model.
+
+| Tool | Version |
+|---|---|
+| macOS, Apple silicon | 15 or newer (Metal Shading Language 3.2) |
+| Xcode or Command Line Tools | with the Metal toolchain: `xcodebuild -downloadComponent MetalToolchain` when `xcrun metal --version` fails |
+| CMake, Ninja, just | CMake 3.28 or newer, just 1.40 or newer |
+| Homebrew packages | `brew install libomp openssl@3 ninja` |
+
+```sh
+cmake -S engine -B work/build/mtl -G Ninja -DTONA_BACKEND_METAL=ON -DCMAKE_BUILD_TYPE=Release \
+    -DOPENSSL_ROOT_DIR=$(brew --prefix openssl@3)
+cmake --build work/build/mtl
+ctest --test-dir work/build/mtl -L unit --output-on-failure
+cmake -S installer -B work/build/installer -G Ninja -DOPENSSL_ROOT_DIR=$(brew --prefix openssl@3)
+cmake --build work/build/installer && ctest --test-dir work/build/installer --output-on-failure
+```
+
+`just test` runs the unit tests, the token check, pytest and the installer tests; `just lint` needs the clang-tidy
+environment `work/venv-tidy` (`tools/gates/requirements-tidy-macos.txt`). Run the Metal build against the CPU reference
+with a model: `work/build/mtl/tona-check MODEL.gguf "PROMPT" -n 200`. More: [macos.md](use/macos.md#build-from-source).
+
+### tona-app (browser chat)
+
+Not part of a release. [app/README.md](../app/README.md) has what it does. Build, test and run use the pinned Go
+(`toolchain/go.toml`, fetched and SHA-256 checked into `work/go/` by `scripts/go.sh`).
+
+| Platform | Needs | Commands |
+|---|---|---|
+| Linux, macOS | the Linux or macOS prerequisites above | `just app-run`, tests: `just test` |
+| Windows | Git for Windows (Git Bash) | in Git Bash, from `app/`: `bash ../scripts/go.sh build -o ../work/build/app/tona-app.exe ./cmd/tona-app`, tests `bash ../scripts/go.sh test ./...` |
+
+The engine must run on `http://127.0.0.1:8662`; the app listens on `http://127.0.0.1:8667`. Windows state: the app
+packages pass `go test`, and the app against `tona-server --backend cuda` showed sign-in, chat, search and engine
+status, in Edge at 1280 and 400 px. This needs PR #147 (`scripts/go.sh` on Windows); until it is merged `go.sh` stops
+with "unsupported system" on Windows.
+
+### Common errors
+
+| Error | Fix |
+|---|---|
+| `just` rejects the `justfile` | `just` older than 1.40 (Ubuntu 24.04 has 1.21): use the [release binary](https://github.com/casey/just/releases) |
+| `-march=znver5` not accepted | GCC older than 14: install `g++-14` and set `CC=gcc-14 CXX=g++-14` |
+| `OpenSSL development files missing` | install `libssl-dev` or `openssl-devel` |
+| `/dev/kfd missing` or `no access to /dev/kfd` | no AMD GPU: `scripts/setup.sh --no-gpu`; else add your user to the `render` group |
+| `only N GB free` in `setup.sh` | free 12 GB |
+| `pip` refuses a system-wide install (PEP 668) | use the venvs `scripts/setup.sh` creates in `work/`; `just` finds them |
+| `toolchain/env.sh: ... is missing` | run `scripts/setup.sh` first |
+| build fails in `httplib.h` on macOS | pass `-DOPENSSL_ROOT_DIR=$(brew --prefix openssl@3)`; `openssl@4` does not build |
+| `libomp` not found on macOS | `brew install libomp` |
+| Metal compiler missing | `xcodebuild -downloadComponent MetalToolchain` |
+| `cudafe++` dies with 0xC0000005 | CUDA 13.2 or 13.3 with Visual Studio 2026: use 13.4.3 or 13.5.0 ([table](#windows)) |
+| `tona setup` exits 3 | no backend for this hardware |
+| `tona setup` exits 4 | not enough free space; free it and run again, the download resumes |
+| `tona setup` exits 5 | a download failed; run again |
+| gated model answers 401 or 403 | accept the terms on the model page, set `HF_TOKEN`, start again ([installer.md](use/installer.md#licence-and-gated-models)) |
+| `signature check failed` | do not install; [update.md](use/update.md#when-something-fails) |

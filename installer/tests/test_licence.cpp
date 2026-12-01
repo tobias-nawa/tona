@@ -7,9 +7,9 @@
 #include "core/catalog.h"
 #include "core/licence.h"
 #include "core/model_fetch.h"
-#include "tests/test_support.h"
-#include "tests/update_testkit.h"
+#include "testing/test_support.h"
 #include "update/fetch.h"
+#include "update/tests/update_testkit.h"
 
 namespace fs = std::filesystem;
 namespace in = tona::install;

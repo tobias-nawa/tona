@@ -1,7 +1,7 @@
 // GPU and RAM numbers for /status
 #pragma once
 
-#include "server/chat.h"
+#include "models/chat/chat.h"
 
 namespace tona::server {
 

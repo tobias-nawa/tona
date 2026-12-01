@@ -1,0 +1,31 @@
+# Unit tests of the HIP backend's host code that build without the toolchain (KFD parsing, clocks, plans). Included
+# before backends/hip/module.cmake: the targets exist before the HIP language is enabled, as their compile commands
+# require.
+if(NOT MSVC)  # HIP megakernel wait_clock.h uses GCC/Clang __ATOMIC_* builtins
+    tona_unit_test(wait_clock SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_wait_clock.cpp)
+    tona_unit_test(evict_counter SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_evict_counter.cpp)
+endif()
+if(NOT APPLE AND NOT WIN32)  # KFD and CLOCK_BOOTTIME are Linux only
+    tona_unit_test(kfd_smi SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_kfd_smi.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/platform/kfd_smi.cpp ${CMAKE_CURRENT_LIST_DIR}/platform/trace_path.cpp)
+    tona_unit_test(hip_probe SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_hip_probe.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/platform/device_probe.cpp ${CMAKE_CURRENT_LIST_DIR}/platform/cu_mask.cpp)
+endif()
+tona_unit_test(gtt_budget SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_gtt_budget.cpp)
+tona_unit_test(kv_place SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_kv_place.cpp)
+tona_unit_test(prefill_order SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_prefill_order.cpp)
+tona_unit_test(cu_mask SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_cu_mask.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/platform/cu_mask.cpp)
+tona_unit_test(pcie_link SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_pcie_link.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/platform/pcie_link.cpp)
+if(NOT MSVC)  # backends/hip/kernels/prefill_check.h uses __builtin_inff
+    tona_unit_test(pf_check SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_pf_check.cpp)
+endif()
+tona_unit_test(class_lru SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_class_lru.cpp)
+tona_unit_test(expert_parts SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_expert_parts.cpp LIBS tona_model)
+tona_unit_test(mega_extra SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_mega_extra.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/runtime/mega_extra.cpp)
+tona_unit_test(trace_path SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_trace_path.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/platform/trace_path.cpp)
+tona_unit_test(prompt_list SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_prompt_list.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/tools/tona_prompt_list.cpp)

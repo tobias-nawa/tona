@@ -21,7 +21,7 @@ curl -fL -o tona https://github.com/tobias-nawa/tona/releases/latest/download/ma
 ```
 
 `tona` asks what you want to do, recommends one model per task and downloads it. It checks the signature of the
-release before it installs anything. Details: [docs/use/installer.md](docs/use/installer.md).
+release before it installs anything. Every platform, update, uninstall and building from source: [docs/install.md](docs/install.md). Setup details: [docs/use/installer.md](docs/use/installer.md).
 
 ![The setup recommends one model per task](docs/images/installer-models.png)
 
@@ -56,7 +56,7 @@ licences. **Coming:** documents and images, speech to text, text to speech.
 
 | Platform | Status |
 |---|---|
-| AMD RX 9060 XT (gfx1200), Linux | supported, the reference ([numbers](docs/backends/reference-platform.md)) |
+| AMD RX 9060 XT (gfx1200), Linux | supported, tier 1 ([numbers](docs/backends/reference-platform.md)) |
 | Apple silicon, macOS 15+ | experimental ([docs/use/macos.md](docs/use/macos.md)) |
 | Windows 11 (MSVC) | early dev, engine and tona client build, no GPU backend yet ([docs/use/windows.md](docs/use/windows.md)) |
 | NVIDIA (CUDA, Linux and Windows) | early dev, blueprint ready ([docs/backends/cuda.md](docs/backends/cuda.md)) |
@@ -69,7 +69,7 @@ Other hardware: tell your coding agent "optimize Tona for my hardware"
 
 - [How it works](docs/how-it-works.md) and [all features](docs/use/features.md)
 - [The control centre](docs/use/client.md) and [settings](docs/use/environment.md)
-- [Build from source](docs/contribute/development.md)
+- [Install and build from source](docs/install.md), [development setup](docs/contribute/development.md)
 - [Contributing](CONTRIBUTING.md), [security](SECURITY.md)
 - [Full index](docs/README.md)
 

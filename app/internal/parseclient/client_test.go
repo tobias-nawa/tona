@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 )
 
-// The test binary stands in for tona-parse: with TONA_FAKE_MODE set it behaves as the mode says and exits.
+// The test binary stands in for tona-parse: a copy named fake-<mode>(.exe) behaves as the mode says and exits.
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == "--kind" {
 		os.Exit(fake(os.Args[2]))
@@ -18,8 +20,15 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+// fakeMode is the mode a copy of the test binary was made for: the part of its file name after "fake-". The client
+// strips the environment and a Windows program cannot be a shell script, so the name carries the mode.
+func fakeMode() string {
+	name := strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe")
+	return strings.TrimPrefix(name, "fake-")
+}
+
 func fake(kind string) int {
-	switch os.Getenv("TONA_FAKE_MODE") {
+	switch fakeMode() {
 	case "big":
 		for i := 0; i < 20; i++ {
 			fmt.Print(strings.Repeat("x", 1<<20))
@@ -28,30 +37,47 @@ func fake(kind string) int {
 	case "hang":
 		time.Sleep(time.Minute)
 		return 0
-	case "":
+	case "exit3":
+		return exitSandbox
+	case "env":
+		n := 0
+		for _, kv := range os.Environ() {
+			if strings.HasPrefix(kv, "TONA_SECRET_TOKEN=") {
+				n++
+			}
+		}
+		fmt.Printf(`{"kind":%q,"warnings":["%d"]}`, kind, n)
+		return 0
+	case "ok":
 		fmt.Printf(`{"kind":%q,"pages":[{"n":1,"text":"a"},{"n":2,"text":"b | c"}],"sandbox":"fake"}`, kind)
 		return 0
 	}
 	return 1
 }
 
-// run starts the fake in a mode. The client strips the environment, so the mode travels in the file name argument
-// of a wrapper: a tiny shell script that sets it.
+// clientFor copies the test binary to a file named for the mode and returns a client that runs it.
 func clientFor(t *testing.T, mode string) *Client {
 	t.Helper()
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	script := t.TempDir() + "/tona-parse"
-	body := fmt.Sprintf("#!/bin/sh\nTONA_FAKE_MODE=%s exec %q \"$@\"\n", mode, exe)
 	if mode == "" {
-		body = fmt.Sprintf("#!/bin/sh\nexec %q \"$@\"\n", exe)
+		mode = "ok"
 	}
-	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
+	name := "fake-" + mode
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	dst := filepath.Join(t.TempDir(), name)
+	data, err := os.ReadFile(exe)
+	if err != nil {
 		t.Fatal(err)
 	}
-	return &Client{Binary: script, Wall: 5 * time.Second}
+	if err := os.WriteFile(dst, data, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return &Client{Binary: dst, Wall: 5 * time.Second}
 }
 
 func TestParseReturnsTheAnswer(t *testing.T) {
@@ -128,11 +154,7 @@ func TestCappedStopsAtTheLimit(t *testing.T) {
 }
 
 func TestExitCodeThreeIsNoSandbox(t *testing.T) {
-	script := t.TempDir() + "/exit3"
-	if err := os.WriteFile(script, []byte("#!/bin/sh\nexit 3\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	_, err := (&Client{Binary: script}).Parse(context.Background(), CSV, nil)
+	_, err := clientFor(t, "exit3").Parse(context.Background(), CSV, nil)
 	if !errors.Is(err, ErrNoSandbox) {
 		t.Fatalf("got %v", err)
 	}
@@ -157,12 +179,7 @@ func TestSlowChildIsKilled(t *testing.T) {
 
 func TestChildSeesNoEnvironment(t *testing.T) {
 	t.Setenv("TONA_SECRET_TOKEN", "x")
-	script := t.TempDir() + "/env"
-	body := "#!/bin/sh\nprintf '{\"kind\":\"csv\",\"warnings\":[\"%s\"]}' \"$(env | grep -c TONA_SECRET_TOKEN)\"\n"
-	if err := os.WriteFile(script, []byte(body), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	res, err := (&Client{Binary: script}).Parse(context.Background(), CSV, nil)
+	res, err := clientFor(t, "env").Parse(context.Background(), CSV, nil)
 	if err != nil || len(res.Warnings) != 1 || res.Warnings[0] != "0" {
 		t.Fatalf("%v %+v", err, res)
 	}

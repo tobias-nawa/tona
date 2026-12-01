@@ -22,7 +22,7 @@ from conftest import commit_all, git, write
         ".pre-commit-config.yaml",
         ".github/workflows/check.yml",
         "AGENTS.md",
-        "engine/backend/foo/AGENTS.md",
+        "engine/core/foo/AGENTS.md",
         "CLAUDE.md",
         ".claude/skills/x/SKILL.md",
         ".agents/skills/x/SKILL.md",
@@ -39,7 +39,7 @@ def test_agent_files_are_classified(path):
     "path",
     [
         "README.md",
-        "engine/gpu/forward.hip",
+        "engine/backends/hip/kernels/forward.hip",
         "docs/agents.md",
         "tools/gates/common.py",
         "scripts/mcp_probe.py",

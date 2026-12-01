@@ -23,10 +23,14 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/agent"
 	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/engine"
+	"github.com/tobias-nawa/tona/app/internal/index"
 	"github.com/tobias-nawa/tona/app/internal/notes"
 	"github.com/tobias-nawa/tona/app/internal/server"
 	"github.com/tobias-nawa/tona/app/web"
 )
+
+// searchSyncEvery: how often the index looks for pages changed outside the app; changes through the app show at once.
+const searchSyncEvery = 30 * time.Second
 
 type options struct {
 	port, engineURL, keyFile, dataDir, tokenFile string
@@ -137,7 +141,17 @@ func run(o options) error {
 	if err != nil {
 		return err
 	}
-	runner := &agent.Runner{Engine: eng, Notes: pages, History: hist, Confirms: &agent.Confirms{}}
+	ix, err := index.Open(filepath.Join(o.dataDir, "index.db"))
+	if err != nil {
+		return err
+	}
+	defer ix.Close()
+	syncer := index.NewSyncer(ix, pages, store)
+	ctx, stop := context.WithCancel(context.Background())
+	synced := make(chan struct{})
+	go func() { syncer.Run(ctx, searchSyncEvery); close(synced) }()
+	defer func() { stop(); <-synced }() // before ix.Close: no pass runs on a closed index
+	runner := &agent.Runner{Engine: eng, Notes: pages, Find: syncer.FindNotes, History: hist, Confirms: &agent.Confirms{}}
 	ctl, err := openControl(o, eng.URL())
 	if err != nil {
 		return err
@@ -146,7 +160,7 @@ func run(o options) error {
 		defer ctl.Close()
 	}
 	srv := server.NewHTTPServer(server.New(server.Config{Port: o.port, Token: token, Engine: eng, Chats: store, Notes: pages,
-		Control: ctl, Agent: runner, Web: ui}))
+		Control: ctl, Agent: runner, Search: syncer, Web: ui}))
 	announce(o, token)
 	return serve(srv, ln)
 }

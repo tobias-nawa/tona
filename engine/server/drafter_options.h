@@ -4,7 +4,7 @@
 
 #include <string>
 
-#include "model/arch.h"
+#include "models/arch.h"
 
 namespace tona::server {
 
