@@ -113,6 +113,7 @@ private:
     void moe_decode(const DevLayer& L);
     void moe_batch(const DevLayer& L);
     void mixed_inputs(const DevLayer& L);
+    void qkv_matvecs(const DevLayer& L);
     void head(Logits which);
     void head_rows(int first, int n);
     void head_nll(const int32_t* tokens, int total, int base, int count, float* out);
@@ -144,6 +145,13 @@ private:
     bool fast_, graph_on_, decoding_ = false, warm_ = false;
     int64_t* pos_dev_ = nullptr;
     int8_t *xq_ = nullptr, *xq2_ = nullptr;
+    // int8 inputs of the attention matvecs (TONA_INKLING_QA): Q, K, V, gate and the output projection take x rounded to
+    // int8 like the experts do; slot 0..2 the three inputs of a visit, slot 3 the attention output
+    bool qa_ = false;
+    int8_t* qa_q_[4] = {};
+    tona::gpu::Q8Meta* qa_m_[4] = {};
+    void qa_quantize(const float* x, int n, int slot);
+    void mmq(const DevMat& m, const float* x, float* y, int slot);
     tona::gpu::Q8Meta *xm_ = nullptr, *xm2_ = nullptr;
     int32_t* ident_dev_ = nullptr;
     float* logits_pin_ = nullptr;

@@ -9,6 +9,7 @@
 #include "gpu/inkling/forward.h"
 #include "gpu/inkling/kernels.h"
 #include "gpu/inkling/prof.h"
+#include "gpu/matvec.h"
 #include "model/quant.h"
 
 namespace tona::gpu::inkling {
@@ -58,6 +59,9 @@ void Forward::alloc_buffers() {
     xq_ = reinterpret_cast<int8_t*>(alloc(d / 4)), xm_ = reinterpret_cast<tona::gpu::Q8Meta*>(alloc(d / 16));
     xq2_ = reinterpret_cast<int8_t*>(alloc(pairs * ff / 4));
     xm2_ = reinterpret_cast<tona::gpu::Q8Meta*>(alloc(pairs * ff / 16));
+    for (int k = 0; k < 4; k++)
+        qa_q_[k] = reinterpret_cast<int8_t*>(alloc(qd / 4)),
+        qa_m_[k] = reinterpret_cast<tona::gpu::Q8Meta*>(alloc(qd / 16));
     logits_.resize(kVerify * h_.vocab);
     embed_.resize(T * d);
 }
@@ -89,6 +93,7 @@ Forward::Forward(const Inkling2LoopModel& m, int64_t max_ctx)
       prof_(std::make_unique<Prof>()),
       chains_(std::make_unique<Chains>()),
       fast_(env::integer("TONA_INKLING_FAST", 1) != 0),
+      qa_(env::integer("TONA_INKLING_QA", 0) != 0),
       graph_on_(fast_ && env::integer("TONA_INKLING_GRAPH", 1) != 0) {
     fuse_ = fast_ ? (unsigned)env::integer("TONA_INKLING_FUSE", 25) : 0;
     alloc_buffers();
@@ -164,6 +169,16 @@ void Forward::mv(const DevMat& m, const float* x, float* y) {
                        (int32_t)m.rows,
                        type_row_bytes(m.type, m.in)};
     gemm_q(m.type, &seg, 1, st_);
+}
+
+void Forward::qa_quantize(const float* x, int n, int slot) { quantize_q8(x, n, {qa_q_[slot], qa_m_[slot]}, st_); }
+
+// mm for the decode path with the input x already rounded to int8 in slot (formats without the int8 path run on x)
+void Forward::mmq(const DevMat& m, const float* x, float* y, int slot) {
+    if (qa_ && T_ == 1 && decoding_ && matvec_q8_supported(m.type))
+        matvec({m.type, m.in, m.rows, m.w, x, y, {qa_q_[slot], qa_m_[slot]}}, st_);
+    else
+        mm(m, x, y);
 }
 
 // T_ tokens through one matrix: the decode path for one token, else F32 products for the small F32 and BF16 matrices

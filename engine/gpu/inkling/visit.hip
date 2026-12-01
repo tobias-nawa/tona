@@ -152,22 +152,31 @@ bool Forward::qkv_chain(const DevLayer& L) {
     return true;
 }
 
+// The matvecs of Q, K, V, R, sink and gate from the inputs (decode, graph: K, V and the gate on side branches beside Q,
+// R and the sink: each matvec is too small to fill the GPU alone)
+void Forward::qkv_matvecs(const DevLayer& L) {
+    gate_done_ = decoding_ && (fuse_ & kFuseQkv) && qkv_chain(L);
+    if (gate_done_) return;
+    const int sk = in_ptr_[1] == in_ptr_[0] ? 0 : 1, sv = in_ptr_[2] == in_ptr_[0] ? 0 : 2;
+    if (qa_ && decoding_) {
+        qa_quantize(in_ptr_[0], (int)h_.d, 0);
+        if (sk) qa_quantize(in_ptr_[1], (int)h_.d, 1);
+        if (sv) qa_quantize(in_ptr_[2], (int)h_.d, 2);
+    }
+    fork_begin(0);
+    mmq(L.k, in_ptr_[1], k_, sk), mmq(L.v, in_ptr_[2], v_, sv);
+    if (!L.local) mm(L.k_conv_proj, in_ptr_[1], kd_), mm(L.v_conv_proj, in_ptr_[2], vd_);
+    fork_end(0);
+    if (forking_) fork_begin(1), mmq(L.gate, in_ptr_[0], g_, 0), fork_end(1), gate_done_ = true;
+    mmq(L.q, in_ptr_[0], q_, 0), mm(L.rel, in_ptr_[0], r_), mm(L.sink, in_ptr_[0], sink_);
+    fork_join(0);
+}
+
 // Q, K, V and R from the inputs, the short convolutions of K and V, the clips; K and V into the cache of the slot
 void Forward::attention_qkvr(const DevLayer& L, Slot& S, uint32_t slot) {
     const int nh = (int)h_.n_head, nkv = (int)h_.n_head_kv, hd = (int)h_.head_dim, kv = nkv * hd;
     const int taps = (int)h_.conv, rel = (int)h_.rel, T = T_;
-    gate_done_ = decoding_ && (fuse_ & kFuseQkv) && qkv_chain(L);
-    if (!gate_done_) {
-        // In the captured graph K, V and the gate run beside Q, R and the sink (the matvecs are too small to fill the
-        // GPU alone)
-        fork_begin(0);
-        mm(L.k, in_ptr_[1], k_), mm(L.v, in_ptr_[2], v_);
-        if (!L.local) mm(L.k_conv_proj, in_ptr_[1], kd_), mm(L.v_conv_proj, in_ptr_[2], vd_);
-        fork_end(0);
-        if (forking_) fork_begin(1), mm(L.gate, in_ptr_[0], g_), fork_end(1), gate_done_ = true;
-        mm(L.q, in_ptr_[0], q_), mm(L.rel, in_ptr_[0], r_), mm(L.sink, in_ptr_[0], sink_);
-        fork_join(0);
-    }
+    qkv_matvecs(L);
     prof_->mark("mv_qkv");
     const bool rows = decoding_ && (fuse_ & kFuseRows);  // fewer launches, the same arithmetic per element
     const ShortConv conv_k{S.hist_k, k_, L.k_conv, L.local ? nullptr : kd_, kc_, kv, taps, hd, T};
@@ -215,12 +224,13 @@ void Forward::attention(uint32_t slot, uint32_t ip) {
                 L.local ? (int64_t)h_.window : 0, L.local ? (int64_t)h_.window + kChunk : 0, posp()},
                st_);
     prof_->mark("attend");
-    if (!gate_done_) mm(L.gate, in_ptr_[0], g_);
+    if (!gate_done_) mmq(L.gate, in_ptr_[0], g_, 0);
     fork_join(1);
     prof_->mark("mv_gate");
     mul_sigmoid(o_, g_, T * nh * hd, st_);
     prof_->mark("mulsig");
-    mm(L.o, o_, oproj_);
+    if (qa_ && decoding_) qa_quantize(o_, nh * hd, 3);
+    mmq(L.o, o_, oproj_, 3);
     prof_->mark("mv_o");
     short_conv({S.hist_o, oproj_, L.post_conv, nullptr, attn_, (int)h_.d, (int)h_.conv, 1, T}, st_);
     prof_->mark("conv_o");
