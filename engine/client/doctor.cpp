@@ -7,6 +7,7 @@
 #include "client/text.h"
 #include "core/catalog.h"
 #include "core/hw.h"
+#include "core/module.h"
 #include "core/sys.h"
 #include "io/httplib_include.h"
 
@@ -30,26 +31,30 @@ std::string unit_state() {
 
 }  // namespace
 
+bool toolchain_needed(bool release, const install::Module* module) {
+    return !release && module && module->name().starts_with("hip-");
+}
+
 Facts gather_facts(const Env& env, const install::Settings& s) {
     Facts f;
     f.release = env.release;
     f.server_binary = install::native_path(install::exe_name(
         env.release ? env.root + "/current/bin/tona-server" : env.repo + "/work/build/engine/tona-server"));
     f.server_binary_exists = fs::exists(f.server_binary);
-    f.toolchain_needed = !env.release;
-    f.toolchain_path = env.repo + "/work/rocm-10.1/bin/hipconfig";
+    const install::Hardware h = install::detect(env.target().dir());
+    f.toolchain_needed = toolchain_needed(env.release, install::find_module(h));
+    f.toolchain_path = install::native_path(env.repo + "/work/rocm-10.1/bin/hipconfig");
     f.toolchain_exists = fs::exists(f.toolchain_path);
     const std::vector<install::ModelInfo> cat = installed_catalog(env);
     f.model_id = s.model, f.drafter_id = install::drafter_entry_id(s.drafter, s.model);
     f.model_present = present(cat, f.model_id), f.drafter_present = present(cat, f.drafter_id);
     f.profile_needed = fs::exists(fs::path(env.release ? env.root : env.repo) /
                                   (env.release ? "profiles" : "toolchain/profiles") / (s.model + ".bin"));
-    f.profile_path =
-        env.release ? env.root + "/profiles/" + s.model + ".bin" : env.repo + "/work/profile/" + s.model + ".bin";
+    f.profile_path = install::native_path(env.release ? env.root + "/profiles/" + s.model + ".bin"
+                                                      : env.repo + "/work/profile/" + s.model + ".bin");
     f.profile_exists = fs::exists(f.profile_path);
     f.port = s.port, f.port_state = probe_port(s.port);
     f.unit_state = unit_state();
-    const install::Hardware h = install::detect(env.target().dir());
     f.ram_total_gb = (double)h.ram_total / 1e9;
     for (const install::Gpu& g : h.gpus)
         if (!g.integrated) f.vram_total_gb = std::max(f.vram_total_gb, (double)g.vram_total / 1e9);

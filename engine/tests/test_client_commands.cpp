@@ -8,6 +8,7 @@
 #include "core/config.h"
 #include "core/context_plan.h"
 #include "core/module.h"
+#include "core/sys.h"
 #include "tests/client_testkit.h"
 
 using namespace tona::client;
@@ -306,11 +307,25 @@ void test_doctor_checks_pure() {
     EXPECT(bad == 5);  // binaries, models, port, unit, ram
 }
 
+// The ROCm toolchain check belongs to the HIP backend; paths print with one separator
+void test_doctor_windows_facts() {
+    EXPECT(toolchain_needed(false, &tona::install::hip_gfx1200_module()));
+    EXPECT(!toolchain_needed(true, &tona::install::hip_gfx1200_module()));
+    EXPECT(!toolchain_needed(false, &tona::install::metal_apple_module()));
+    EXPECT(!toolchain_needed(false, nullptr));  // an NVIDIA machine has no module yet
+    EXPECT(tona::install::with_separator("C:\\tona/work/profile/x.bin", '\\') == "C:\\tona\\work\\profile\\x.bin");
+    EXPECT(tona::install::with_separator("C:\\tona/work", '/') == "C:/tona/work");
+    Facts f;
+    f.server_binary_exists = true, f.toolchain_needed = false, f.model_present = true, f.drafter_present = true;
+    for (const Check& c : run_checks(f)) EXPECT(c.name != "toolchain");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     g_data = argc > 1 ? argv[1] : ".";
     return run("client_commands", [] {
+        test_doctor_windows_facts();
         test_status();
         test_status_unified_memory();
         test_models();

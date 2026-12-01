@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "client/env.h"
+#include "core/module.h"
 #include "core/plan.h"
 #include "core/port.h"
 
@@ -40,6 +41,10 @@ struct Check {
     std::string detail;  // what was found
     std::string fix;     // what to do (only when not ok)
 };
+
+// The ROCm toolchain in work/ belongs to the HIP backend only: a source install on another backend (CUDA, Metal) or on
+// a machine without a module has none to check
+bool toolchain_needed(bool release, const install::Module* module);
 
 Facts gather_facts(const Env& env, const install::Settings& s);
 std::vector<Check> run_checks(const Facts& f);

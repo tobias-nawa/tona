@@ -44,6 +44,10 @@ work\venv-tools\Scripts\pre-commit install
 work\venv-tools\Scripts\pre-commit run --all-files
 ```
 
+## Setup from a checkout
+
+`tona setup` in a checkout checks for `cl` (MSVC, from an x64 Native Tools prompt), `python` (or `py`), `cmake`, `ninja`, `git`, `just` and the `bash.exe` of Git for Windows. It needs no `g++`, `jq` or `curl`. The setup steps are shell and run through that `bash.exe`; without Git for Windows the step fails with the download link. `tona doctor` checks the ROCm toolchain only on the HIP backend.
+
 ## CUDA backend
 
 ```bat

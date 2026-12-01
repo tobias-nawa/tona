@@ -1,7 +1,9 @@
 // The Windows user path in the installer: the CUDA module on an invented RTX PRO 6000 machine (the one of
 // research/measurements/2026-11-30-cuda-windows-rtxpro6000.md), the class of a machine far above the classes, the plan
 // without a backend, the GPU line and the paths of the platform. Pure text and structs: no GPU, no network.
+#include <algorithm>
 #include <string>
+#include <vector>
 
 #include "core/cli_plan.h"
 #include "core/describe.h"
@@ -117,6 +119,54 @@ void test_platform_helpers() {
 #endif
 }
 
+// Checkout mode on Windows, simulated on every system: no g++ and no jq, the steps, the lookup of Git Bash
+in::Hardware simulated(const char* os) {
+    in::Hardware h = rtx_pro_6000();
+    h.os = os;
+    return h;
+}
+
+void test_checkout_packages() {
+    std::vector<std::string> ids;
+    for (const in::Package& p : in::check_packages(simulated("windows"), {}, false)) ids.push_back(p.id);
+    auto have = [&](const char* id) { return std::ranges::find(ids, id) != ids.end(); };
+    EXPECT(have("cl") && have("cmake") && have("ninja") && have("git") && have("bash") && have("just"));
+    EXPECT(!have("g++") && !have("jq") && !have("python3"));
+    for (const in::Package& p : in::check_packages(simulated("linux"), {}, false))
+        EXPECT(p.id != "cl" && p.id != "bash");
+    for (const in::Package& p : in::check_packages(simulated("windows"), {}, true)) EXPECT(!p.required);
+}
+
+void test_checkout_steps() {
+    for (const char* os : {"linux", "windows"}) {
+        const in::Hardware h = simulated(os);
+        in::Target t;
+        t.repo = "/nonexistent";
+        const in::Module* m = in::find_module(h);
+        const in::Settings s = m ? m->recommend(h) : in::Settings{};
+        std::string all;
+        for (const in::Step& st : in::plan_steps(h, s, t)) all += st.cmd + "\n";
+        EXPECT(!has(all, "jq") && has(all, "json.load"));
+        EXPECT(has(all, std::string(os) == "windows" ? "python -I" : "python3 -I"));
+        EXPECT(std::string(os) != "windows" || !has(all, "python3"));
+    }
+}
+
+void test_bash_lookup() {
+    auto env = [](const char* n) { return std::string(std::string(n) == "ProgramFiles" ? "C:\\Program Files" : ""); };
+    auto only = [](const std::string& want) { return [want](const std::string& p) { return p == want; }; };
+    const auto near_git = in::find_git_bash("C:\\Git\\cmd\\git.exe", env, only("C:/Git/bin/bash.exe"));
+    EXPECT(near_git && *near_git == "C:/Git/bin/bash.exe");
+    const auto in_pf = in::find_git_bash("", env, only("C:/Program Files/Git/bin/bash.exe"));
+    EXPECT(in_pf && *in_pf == "C:/Program Files/Git/bin/bash.exe");
+    EXPECT(!in::find_git_bash("C:\\Git\\cmd\\git.exe", env, [](const std::string&) { return false; }));
+    EXPECT(in::windows_step_script("C:\\tona", "just build") == "cd 'C:/tona' || exit 1\njust build\n");
+    EXPECT(in::bash_command_line("C:\\Git\\bin\\bash.exe", "C:\\tona\\s.sh") ==
+           "\"C:\\Git\\bin\\bash.exe\" \"C:\\tona\\s.sh\"");
+    EXPECT(in::with_separator("C:\\tona/work/x.bin", '\\') == "C:\\tona\\work\\x.bin");
+    EXPECT(in::with_separator("C:\\tona/work", '/') == "C:/tona/work");
+}
+
 }  // namespace
 
 int main() {
@@ -127,6 +177,9 @@ int main() {
             test_class_of_a_big_machine();
             test_text();
             test_platform_helpers();
+            test_checkout_packages();
+            test_checkout_steps();
+            test_bash_lookup();
         });
     });
 }
