@@ -1,6 +1,6 @@
 // The server as a background process of the user (client/background.h, the Windows way): start, a second start, stop,
 // a pid file that names another program, and the process helpers it stands on (installer/core/sys.h). The fake tona is
-// a script that becomes a link to sleep named tona-server, so the process carries the name the stop insists on.
+// a script that becomes a copy of sleep named tona-server, so the process carries the name the stop insists on.
 #include <chrono>
 #include <thread>
 
@@ -27,7 +27,8 @@ struct Rig {
             [](int) { return ins::PortState::Free; });  // port 8662 may hold a real server of the developer
         const fs::path root = dir.path() / "root";
         fs::create_directories(root / "current/bin");
-        fs::create_symlink("/bin/sleep", root / "current/bin/tona-server");
+        // a copy, not a link: macOS reports the file of the executable, Linux the name it was started under
+        fs::copy_file("/bin/sleep", root / "current/bin/tona-server");
         std::ofstream(root / "current/bin/tona") << "#!/bin/sh\n[ \"$1 $2\" = \"start --foreground\" ] || exit 2\n"
                                                     "echo $$ > "
                                                  << (dir.path() / "state/server.pid").string() << "\nexec "

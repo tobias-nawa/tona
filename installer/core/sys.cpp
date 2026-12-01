@@ -7,6 +7,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #ifdef __APPLE__
+#include <libproc.h>
 #include <mach-o/dyld.h>
 #endif
 #endif
@@ -365,6 +366,7 @@ uint32_t spawn_detached(const std::vector<std::string>& argv,
     dup2(in, STDIN_FILENO), dup2(log, STDOUT_FILENO), dup2(log, STDERR_FILENO);
     for (const auto& [name, value] : env) setenv(name.c_str(), value.c_str(), 1);
     std::vector<char*> args;
+    args.reserve(argv.size() + 1);
     for (const std::string& a : argv) args.push_back(const_cast<char*>(a.c_str()));
     args.push_back(nullptr);
     execv(args[0], args.data());
@@ -380,8 +382,10 @@ bool process_alive(uint32_t pid) {
 
 std::string process_name(uint32_t pid) {
 #ifdef __APPLE__
-    (void)pid;  // no /proc; the macOS server is stopped by its pid file through sh (client/env.cpp)
-    return {};
+    // no /proc: the file name of the executable of the process (the name of a link to it is not kept)
+    char path[PROC_PIDPATHINFO_MAXSIZE] = {};
+    if (proc_pidpath(static_cast<int>(pid), path, sizeof path) <= 0) return {};
+    return std::filesystem::path(path).filename().string();
 #else
     return trim(read_file("/proc/" + std::to_string(pid) + "/comm"));
 #endif
