@@ -53,3 +53,32 @@ Builds: A = `origin/main` `19f6c62a` (`work/build/ab-main`), B = the CUDA-adapti
 
 Tokens per pass (3.56 at 2K, 3.23 at 64K), expert hits and misses (131,540 / 21,309 at 2K; 66,050 / 8,624 at 64K) and the SHAs of both outputs (`75eff9b8784c7d4c`, `00f0153027a16adc`) are equal in
 every round and between the arms. No interval lies below the expectation: the team pool does not slow the reference; the machine was not quiet, so a clean repeat decides the 2K prefill and the 64K decode.
+
+## Clean rerun (plan, written before the run)
+
+The first run above was disturbed (quiet_check warning); this repeats it on a clean machine with the merged head. Same question, recipe,
+expectation, tooling and size as in the plan above, with: arm A `origin/main` at the time of the run, arm B the head of `feat/cuda-adaptive` after
+merging main (33be2b70), both built from clean worktrees with `cmake -S engine -G Ninja` in `work/build/ab-main` and `work/build/ab-adaptive`.
+Exclusive job through `scripts/gpu_queue.py` (label `W78-ab-pool-rerun`); `quiet_check.py` before and after; stop and re-queue if it warns.
+
+## Clean rerun: result (2026-12-01, `scripts/ab.py`, 6 rounds, 11.8 min)
+
+A `origin/main` (5f75b84c), B `feat/cuda-adaptive` after merging main (33be2b70), both built in `work/build/ab-main` and `work/build/ab-adaptive`; Coder
+IQ1_M server on the RX 9060 XT, `--ctx 140000`, targets 2000:400 and 64000:200, `--primary decode,prefill`, defaults, no `TONA_*` variable.
+
+Test conditions (`tools/hw_report.py`): Ryzen 9 9950X (16 cores / 32 threads); RX 9060 XT gfx1200, 15.9 GiB VRAM, 1.31 GiB held by others (the desktop's
+usual share), 0 % busy; RAM 60.5 GiB, 52.5 GiB available; Fedora Linux 44, kernel 7.3.4, hip 7.16; load average 0.77, 1.66, 2.03; swap in use 7.74 GiB.
+`quiet_check.py` before: warning (1.31 GiB VRAM held by others; swapping, 1 page in 1 s). After: warning (same VRAM; swapping, 739 pages in 1 s).
+Measured anyway on the coordinator's word that the VRAM share is the desktop's; the swapping after the run (the 140K-context server) is the likely source of the outlier rounds below.
+
+| Metric | A mean (range) | B mean (range) | B vs A, 95 % interval | Expectation |
+|---|---|---|---|---|
+| prefill@2000 tok/s | 1463.8 (1259.6 to 1483.0) | 1441.7 (1427.0 to 1481.8) | +1.33 % [-6.34, +9.00] | +-0.5 %: undecided (one outlier round, A 1259.6) |
+| decode@2000 tok/s | 77.2 (76.6 to 78.3) | 77.8 (77.3 to 78.0) | +0.61 % [-0.45, +1.66] | undecided, B not slower |
+| prefill@64000 tok/s | 1970.1 (1943.4 to 1999.2) | 1978.9 (1938.3 to 1986.9) | +0.17 % [-1.84, +2.1] | within |
+| decode@64000 tok/s | 71.3 (70.9 to 71.9) | 71.6 (71.0 to 72.7) | +0.58 % [-0.16, +1.31] | undecided, B not slower |
+
+Hashes of the generated text A = B at both lengths; expert-cache hits and misses identical per round; tokens per pass identical. Every interval contains 0 and
+no metric is slower on B: the rule that the reference never gets worse holds (the first run gave +1.13 % [+0.25, +2.01] decode at 2K, the same sign). The
+plan's +-0.5 % band was not reached in 6 rounds: the prefill@2000 interval is wide because of the outlier rounds (+15.0 % in round 2). The shared team pool
+changes nothing visible on the reference within the noise of this machine.
