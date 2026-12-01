@@ -274,3 +274,29 @@ depth) failed that: the numbers varied by 20 to 100 % from start to start.
   wrong and the model is not used.
 - **Active tooling**: `TONA_SEQS`, `TONA_METAL_BATCH_MULTI=1`, production numerics, no drafter; no build or other GPU job
   during the runs.
+
+### Result: the physical model against held-out shapes (sweep 2026-12-01 08:56 to 09:30, 70 passes, Ornith)
+
+Fit script `work/pass-model-fit2.py` (bounded least squares over the passes of `tona-bench --slots K --sweep`, each point the
+median of 3 passes, relative error weights not used). Model: `t = L + beta N + gamma E_act(N) + c sum pos/1000 + a sum n pos/1000
++ s (K-1) + w1 [W = 1]` with `E_act(N) = 256 (1 - (1 - 8/256)^N)` (Ornith: 256 experts, 8 used per token, from the model
+data), `beta, gamma, c, a, s >= 0`, `c` within 0.5 to 2 times its bandwidth value 0.135 ms per 1000 positions and slot
+(45,056 bytes per position over 334 GB/s) and `w1` free (the single-token path of the kernels).
+
+| Fit on | Predicts | Mean / max error of the prediction | Coefficients (ms) |
+|---|---|---|---|
+| all 70 passes (quality of the fit) | - | 2.7 % / 14.3 % (train) | L 21.8, gamma 0.88, c 0.21, a 0.34, s 1.7, w1 -3.6, beta 0 |
+| K = 1 up to 16K positions (32 passes) | K = 1 at 24K and 32K (16 passes) | **2.8 % / 6.0 %** | L 22.4, gamma 0.85, c 0.23, a 0.35, s 0.1, w1 -6.1 |
+| K = 1 and 2 up to 8K (36 passes) | K = 2 at 16K and K = 4 at 8K (6 passes) | **5.2 % / 7.6 %** | L 22.0, gamma 0.85, c 0.18, a 0.39, s 3.2, w1 -3.6 |
+| K = 1 up to 8K (24 passes) | K = 1 at 16K to 32K (24 passes, 4x the fitted depth) | **4.8 % / 8.3 %** | L 22.9, gamma 0.82, c 0.15, a 0.40, s 0.1, w1 -6.4 |
+
+Read against the plan: the cross-check errors are 2.8 to 5.2 % on average and at most 8.3 % (expectation below 5 %,
+failure above 10 %): met on two of three, within the tolerance of 3 points on the third. Without the `w1` term the single-token
+passes were 15 % too high at depth (mean 3.6 to 5.5 %), so the structure needs it: a pass of one token per slot runs the
+mat-vec kernels, not the grouped ones. The coefficients are stable over the fits: `L` 21.8 to 22.9 ms, `gamma` 0.82 to 0.88
+ms per distinct expert-set unit (`gamma * E_act(8)` about 46 ms, the planned 40 ms by which `t0(8)` exceeds `t0(1)`), `c`
+0.15 to 0.23 ms per 1000 positions and slot (the bandwidth value 0.135 times 1.1 to 1.7, inside the factor 2 of the plan: the
+cache is read at 60 to 90 % of the measured bandwidth), `a` 0.34 to 0.40, `beta` 0 (the per-token work is inside the expert
+and scan terms). The free coefficients of the earlier derivation (spread 20 to 100 %) are replaced by this structure.
+
+Not done: fit on Ornith and prediction of Bolt (point (c) of the plan, needs the Bolt bytes and a Bolt sweep).

@@ -1,0 +1,9 @@
+Backend metal-apple-m1-max, prefill 32000, decode 16 in passes of 1, 1 slots, 1 rounds
+sweep slots 1 width 1 pos 32003 pass_ms 39.31 (38.88 ... 70.25)
+sweep slots 1 width 2 pos 32009 pass_ms 62.77 (62.67 ... 68.20)
+sweep slots 1 width 3 pos 32018 pass_ms 82.20 (82.11 ... 82.53)
+sweep slots 1 width 4 pos 32030 pass_ms 96.26 (95.93 ... 98.04)
+sweep slots 1 width 5 pos 32045 pass_ms 114.93 (114.53 ... 116.32)
+sweep slots 1 width 6 pos 32063 pass_ms 133.07 (132.16 ... 133.64)
+sweep slots 1 width 7 pos 32084 pass_ms 150.87 (150.85 ... 151.72)
+sweep slots 1 width 8 pos 32108 pass_ms 166.08 (164.29 ... 167.74)

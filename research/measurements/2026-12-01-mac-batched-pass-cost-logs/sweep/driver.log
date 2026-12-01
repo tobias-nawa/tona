@@ -1,0 +1,15 @@
+started Di.  1 Dez. 2026 08:57:10 CET
+done K=1 pos=512 rc=0 08:57
+done K=1 pos=4096 rc=0 08:57
+done K=1 pos=8192 rc=0 08:57
+done K=1 pos=16384 rc=0 08:58
+done K=1 pos=24576 rc=0 08:59
+done K=1 pos=32000 rc=0 09:02
+done K=2 pos=512 rc=0 09:02
+done K=2 pos=4096 rc=0 09:02
+done K=2 pos=8192 rc=0 09:03
+done K=2 pos=16384 rc=0 09:04
+done K=4 pos=512 rc=0 09:04
+done K=4 pos=4096 rc=0 09:05
+done K=4 pos=8192 rc=0 09:06
+SWEEP-DONE
