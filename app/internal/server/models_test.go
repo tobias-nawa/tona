@@ -1,0 +1,136 @@
+package server
+
+import (
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/tobias-nawa/tona/app/internal/modelctl"
+)
+
+// fakeModels is a controller over a script that answers like tona's `models` commands and records its arguments.
+func fakeModels(t *testing.T) (*modelctl.Controller, string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script")
+	}
+	rec := filepath.Join(t.TempDir(), "args")
+	script := `#!/bin/sh
+echo "$@" >> ` + rec + `
+case "$1 $2" in
+"models --json") echo '[{"id":"bolt","name":"Bolt","state":"to_download","size_gb":41}]';;
+"models get") case "$*" in
+  *--yes*) echo '{"event":"progress","line":"50 %"}'; echo '{"event":"done"}';;
+  *) echo '{"event":"licence","size_gb":41,"licence":{"name":"MIT","url":"https://example.org"}}'; echo '{"event":"needs_confirm"}';;
+  esac;;
+esac
+`
+	p := filepath.Join(t.TempDir(), "tona")
+	if err := os.WriteFile(p, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return modelctl.New(p), rec
+}
+
+func newFixtureModels(t *testing.T, m *modelctl.Controller) *fixture {
+	t.Helper()
+	f := newFixture(t, "http://127.0.0.1:1", "")
+	f.cfg.Models = m
+	f.h = New(f.cfg)
+	f.login(t)
+	return f
+}
+
+func waitModelJob(t *testing.T, f *fixture, state string) map[string]any {
+	t.Helper()
+	for i := 0; i < 300; i++ {
+		res := noteCall(t, f, "GET", "/api/models/install", "", http.StatusOK)
+		if j, _ := res["job"].(map[string]any); j != nil && j["state"] == state {
+			return j
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("no job in state %s", state)
+	return nil
+}
+
+func TestModelInstallTwoSteps(t *testing.T) {
+	m, rec := fakeModels(t)
+	defer m.Close()
+	f := newFixtureModels(t, m)
+	list := noteCall(t, f, "GET", "/api/models", "", http.StatusOK)
+	if ms, _ := list["models"].([]any); len(ms) != 1 {
+		t.Errorf("list: %v", list)
+	}
+	noteCall(t, f, "POST", "/api/models/install", `{"id":"bolt"}`, http.StatusAccepted)
+	j := waitModelJob(t, f, "needs_confirm")
+	if lic, _ := j["licence"].(map[string]any); lic["name"] != "MIT" {
+		t.Errorf("licence: %v", j)
+	}
+	if got, _ := os.ReadFile(rec); !strings.HasSuffix(string(got), "models get bolt --json\n") {
+		t.Errorf("preview arguments: %q", got)
+	}
+	noteCall(t, f, "POST", "/api/models/install", `{"id":"bolt","confirm":true}`, http.StatusAccepted)
+	if j := waitModelJob(t, f, "ok"); j["line"] != "50 %" {
+		t.Errorf("download: %v", j)
+	}
+}
+
+func TestModelRoutesErrors(t *testing.T) {
+	f := newFixture(t, "http://127.0.0.1:1", "")
+	for _, path := range []string{"/api/models", "/api/models/install"} {
+		if e := noteCall(t, f, "GET", path, "", http.StatusNotFound); e["error"] != "control_off" {
+			t.Errorf("%s without control: %v", path, e)
+		}
+	}
+	noteCall(t, f, "POST", "/api/models/install", `{"id":"bolt"}`, http.StatusNotFound)
+	m, rec := fakeModels(t)
+	defer m.Close()
+	f = newFixtureModels(t, m)
+	if e := noteCall(t, f, "POST", "/api/models/install", `{"id":"--help"}`, http.StatusBadRequest); e["error"] != "bad_id" {
+		t.Errorf("option as id: %v", e)
+	}
+	if e := noteCall(t, f, "POST", "/api/models/install", `{"id":"nope"}`, http.StatusNotFound); e["error"] != "unknown_model" {
+		t.Errorf("unknown: %v", e)
+	}
+	noteCall(t, f, "POST", "/api/models/install", `{"id":"bolt","cmd":"x"}`, http.StatusBadRequest) // unknown fields
+	if got, _ := os.ReadFile(rec); strings.Contains(string(got), "models get") {
+		t.Errorf("a refused request ran tona get: %q", got)
+	}
+}
+
+func TestModelRoutesNeedEveryCheck(t *testing.T) {
+	m, rec := fakeModels(t)
+	defer m.Close()
+	f := newFixtureModels(t, m)
+	body := `{"id":"bolt","confirm":true}`
+	req := f.api("POST", "/api/models/install", body)
+	req.Header.Del("Cookie")
+	if res := f.do(t, req); res.Code != http.StatusUnauthorized {
+		t.Errorf("without a session: %d", res.Code)
+	}
+	for name, change := range map[string]func(*http.Request){
+		"foreign origin": func(q *http.Request) { q.Header.Set("Origin", "https://attacker.example") },
+		"no origin":      func(q *http.Request) { q.Header.Del("Origin") },
+		"no app header":  func(q *http.Request) { q.Header.Del("X-Tona-App") },
+		"cross-site":     func(q *http.Request) { q.Header.Set("Sec-Fetch-Site", "cross-site") },
+		"wrong host":     func(q *http.Request) { q.Host = "attacker.example:8667" },
+		"form post":      func(q *http.Request) { q.Header.Set("Content-Type", "application/x-www-form-urlencoded") },
+	} {
+		req := f.api("POST", "/api/models/install", body)
+		change(req)
+		if res := f.do(t, req); res.Code != http.StatusForbidden && res.Code != http.StatusUnsupportedMediaType {
+			t.Errorf("%s: %d", name, res.Code)
+		}
+	}
+	if res := f.do(t, f.api("GET", "/api/models/install", "")); res.Code != http.StatusOK {
+		t.Errorf("job status: %d", res.Code)
+	}
+	if _, err := os.Stat(rec); err == nil {
+		t.Error("tona ran for a refused request")
+	}
+}
