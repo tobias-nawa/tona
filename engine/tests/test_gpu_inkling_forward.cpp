@@ -18,6 +18,7 @@
 // up to 2.4 times their magnitude, while top-1 stays equal at 1100 of 1100 positions with a mean KL of 7e-5 (largest
 // 0.004). The logits decide from the first flip on.
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -119,6 +120,8 @@ struct Totals {
     std::map<std::string, Worst> worst;
     int top1 = 0, logit_rows = 0, expert_diff = 0, expert_total = 0;
     long first_flip = -1;
+    double step_ms = 0;  // wall time of the GPU's step() calls, the first (warm-up) one left out
+    int steps = 0;
     double kl_sum = 0, max_logit = 0;
 };
 
@@ -165,7 +168,11 @@ struct Rig {
         }
         if (pending) gpu.prefill(&ids[s - pending], (int)pending), pending = 0;
         taps.clear(), picked.clear();
+        const auto t0 = std::chrono::steady_clock::now();
         const Vec got = gpu.step(ids[s]);
+        if (s > 0)
+            tot.step_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(),
+                tot.steps++;
         compare_visits(tr, s);
         compare_logits(want, got, s);
     }
@@ -221,6 +228,9 @@ int report_compare(const Totals& t) {
         ok &= w.rel <= 1e-2;
     }
     const double n = std::max(1, t.logit_rows);
+    if (t.steps)
+        std::printf("GPU step: %.3f ms mean over %d steps (%.1f tok/s, includes the logits copy)\n",
+                    t.step_ms / t.steps, t.steps, 1000.0 * t.steps / t.step_ms);
     std::printf("experts differ at %d of %d visits; top-1 equal %d of %d; mean KL %.5f; max logit diff %.4g\n",
                 t.expert_diff, t.expert_total, t.top1, t.logit_rows, t.kl_sum / n, t.max_logit);
     ok &= t.top1 >= 0.95 * n && t.kl_sum / n <= 5e-3;
