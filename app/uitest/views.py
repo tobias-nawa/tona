@@ -68,12 +68,19 @@ def test_signin(env: Env) -> None:
     page.wait_for_selector("#signin:not([hidden])", timeout=WAIT)
     expect("Open the link that tona-app printed" in page.inner_text("#signin"), "the sign-in page says what to do")
     expect(page.locator("#app").is_hidden(), "the app stays hidden without a session")
+    for button in ("#search-open", "#settings-open"):
+        expect(page.get_attribute(button, "hidden") is not None, f"{button} leads to a 401: hidden until signed in")
+    page.keyboard.press("Control+k")
+    expect(not page.locator("#search-dialog").is_visible(), "Ctrl+K opens nothing before sign-in")
     env.shot(page, "signin")
     page = env.ctx.new_page()  # a hash change alone does not reload the page
     page.goto(env.base + "/#token=" + "cd" * 32)
     page.wait_for_selector("#signin:not([hidden])", timeout=WAIT)
     expect(page.locator("#app").is_hidden(), "a wrong token does not sign in")
     expect("#token" not in page.url, "the token leaves the address bar")
+    signed_in = env.open()
+    for button in ("#search-open", "#settings-open"):
+        expect(signed_in.get_attribute(button, "hidden") is None, f"{button} is there once signed in")
 
 
 def test_chats(env: Env) -> None:
