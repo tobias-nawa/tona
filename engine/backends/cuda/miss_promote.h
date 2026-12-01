@@ -62,6 +62,11 @@ struct CpuPrices {
     double cpu4w = 0;   // 4 experts, 1 token each, in a pass of kWide tokens
 };
 constexpr int kWide = 8;
+// Share of the CPU call of one expert that a later hit of a promoted expert saves, taken off the price of its copy. Not
+// derived from a hit rate: 0.5 and 1.0 gave the same pass time on the RTX 4090 (plateau, Coder and Bolt W4 -2.2 and
+// -2.8 % against 0; research/measurements/2026-12-01-cuda-promote-bonus-4090.md), 0.5 is the smaller change.
+// TONA_CUDA_PROMOTE_REUSE overrides.
+constexpr double kPromoteReuse = 0.5;
 
 // The model prices (fixed call, per expert, per further token of an expert, per token of the pass) of the timed calls
 inline void fill_prices(const CpuPrices& p, double& c0, double& per, double& tok, double& nbp) {
@@ -147,6 +152,7 @@ ShareModel measure_share(CopyOne&& copy_one, CpuRun&& cpu_run, cudaStream_t st) 
     if (m.park_us > 0.0) fill_prices(hot, m.hot_cpu0, m.hot_cpu_per, m.hot_cpu_tok, m.hot_cpu_nb);
     m.has_spin = spun.cpu1 > 0;
     m.pcie_per = copy_ms / kCopies;
+    m.promote_reuse = env::number("TONA_CUDA_PROMOTE_REUSE", kPromoteReuse);
     const double cpu1 = parked.cpu1;
     m.valid = m.pcie_per > 0 && cpu1 > 0;
     return m;

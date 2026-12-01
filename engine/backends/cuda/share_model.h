@@ -32,6 +32,10 @@ struct ShareModel {
     // The prices of a passive team that has not parked (called again within park_us): the calls of a model with short
     // layers; park_us is 0 where the parked prices are the only ones
     double hot_cpu0 = 0, hot_cpu_per = 0, hot_cpu_tok = 0, hot_cpu_nb = 0, park_us = 0;
+    // A promoted miss stays in its slot and can be a hit next time: the CPU call it saves later, as a fraction of the
+    // call of one expert (cpu0 + cpu_per), is taken off the price of its copy. 0: the copy is priced as its transfer
+    // only
+    double promote_reuse = 0;
     bool has_spin = false;
     bool valid = false;
     static constexpr double kOverlapLoss = 0.5;
@@ -69,7 +73,7 @@ struct ShareModel {
 
     double cost(int n, int keep, double t = 1, int nb = 1) const {
         const double cpu = keep > 0 ? cpu_call(keep, t, nb) : 0.0;
-        const double gpu = pcie_per * (n - keep);
+        const double gpu = std::max(0.0, pcie_per - promote_reuse * (cpu0 + cpu_per)) * (n - keep);
         return std::max(cpu, gpu) + kOverlapLoss * std::min(cpu, gpu);
     }
 
