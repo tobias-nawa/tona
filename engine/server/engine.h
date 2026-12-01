@@ -24,6 +24,9 @@ public:
     ~Engine();
     void submit(std::shared_ptr<Job> j);
     int64_t max_ctx() const { return gen_.max_ctx(); }
+    // Milliseconds since the last request (not a warm-up, not idle work) ended; -1 while a request runs or waits.
+    // Idle work (Job::idle) starts only after a pause and ends when a request arrives.
+    int64_t idle_ms() const;
     // Image encoder of the loaded tower, once at start before the first request; without one, a job with images fails
     void set_image_encoder(std::shared_ptr<vision::ImageEncoder> enc, int width);
 
@@ -94,6 +97,7 @@ private:
     std::vector<std::shared_ptr<Job>> cur_;  // running or parked right now (under mu_)
     int64_t quantum_ms_ = 5000;
     int parked_n_ = 0;  // mirror of parked_.size() under mu_ for /status
+    std::chrono::steady_clock::time_point fg_end_ = std::chrono::steady_clock::now();  // under mu_
     bool quit_ = false;
     bool poll_idle_ = true;  // the backend wants a tick every 250 ms while idle
     bool auto_preempt_ = true;

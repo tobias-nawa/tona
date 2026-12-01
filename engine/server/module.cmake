@@ -13,7 +13,7 @@ set(TONA_SERVER_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/prefill_warm.cpp ${CMAKE_CURRENT_LIST_DIR}/prompt_cache.cpp
     ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp ${CMAKE_CURRENT_LIST_DIR}/draft.cpp
     ${CMAKE_CURRENT_LIST_DIR}/verify.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp)
+    ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp ${CMAKE_CURRENT_LIST_DIR}/context_hook.cpp)
 add_library(tona_chat_lib ${PROJECT_SOURCE_DIR}/models/chat/chat.cpp ${PROJECT_SOURCE_DIR}/models/chat/chat_format.cpp
     ${PROJECT_SOURCE_DIR}/models/chat/chat_qwen3_render.cpp ${PROJECT_SOURCE_DIR}/models/chat/chat_qwen3_parser.cpp
     ${PROJECT_SOURCE_DIR}/models/nemotron_h/chat/chat_nemotron_render.cpp ${CMAKE_CURRENT_LIST_DIR}/api.cpp

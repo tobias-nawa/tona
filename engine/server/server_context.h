@@ -15,6 +15,7 @@
 #include "models/nemotron_h/dflash.h"
 #include "models/qwen4exp/qwen4exp.h"
 #include "server/api.h"
+#include "server/context_hook.h"
 #include "server/engine.h"
 #include "server/generator.h"
 #include "server/prompt_images.h"
@@ -52,6 +53,7 @@ struct ServerContext {
     std::unique_ptr<tona::backend::Backend> backend;  // the backend the registry picked
     std::unique_ptr<Generator> gen;
     std::unique_ptr<Engine> engine;
+    std::unique_ptr<ContextHook> context;  // TONA_LOOKBACK=1; after the engine, so it goes first
 };
 
 std::vector<int32_t> prompt_of(const ServerContext& ctx, const Request& q);

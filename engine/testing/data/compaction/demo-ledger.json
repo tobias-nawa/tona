@@ -1,0 +1,278 @@
+{
+ "format": "lookback-ledger-graph/1",
+ "nodes": [
+  {
+   "id": "n1",
+   "kind": "product",
+   "name": "ledgerd",
+   "parent": null,
+   "origin": "folder",
+   "turn": null
+  },
+  {
+   "id": "n2",
+   "kind": "product",
+   "name": "website",
+   "parent": null,
+   "origin": "folder",
+   "turn": null
+  },
+  {
+   "id": "n3",
+   "kind": "product",
+   "name": "app",
+   "parent": null,
+   "origin": "folder",
+   "turn": null
+  },
+  {
+   "id": "n4",
+   "kind": "module",
+   "name": "store",
+   "parent": "n20",
+   "origin": "folder",
+   "turn": null
+  },
+  {
+   "id": "n5",
+   "kind": "part",
+   "name": "theme",
+   "parent": "n3",
+   "origin": "summary",
+   "turn": 9
+  },
+  {
+   "id": "n20",
+   "kind": "module",
+   "name": "checkout",
+   "parent": "n1",
+   "origin": "summary",
+   "turn": 35
+  }
+ ],
+ "entries": [
+  {
+   "id": "e1",
+   "node": "n4",
+   "subject": "rounding",
+   "value": "half-even",
+   "turn": 3,
+   "status": "superseded",
+   "superseded_by": "e2",
+   "conflicts_with": [],
+   "source_text": "Decision: invoices are rounded half-even.",
+   "history": [
+    {
+     "turn": 3,
+     "event": "created",
+     "entry": null,
+     "node": "n4",
+     "note": ""
+    },
+    {
+     "turn": 40,
+     "event": "superseded_by",
+     "entry": "e2",
+     "node": null,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "id": "e2",
+   "node": "n4",
+   "subject": "rounding",
+   "value": "half-up",
+   "turn": 40,
+   "status": "new",
+   "superseded_by": null,
+   "conflicts_with": [],
+   "source_text": "Reversal: round half-up from now on.",
+   "history": [
+    {
+     "turn": 40,
+     "event": "created",
+     "entry": null,
+     "node": "n4",
+     "note": ""
+    }
+   ]
+  },
+  {
+   "id": "e3",
+   "node": "n2",
+   "subject": "header colour",
+   "value": "blue",
+   "turn": 12,
+   "status": "duplicate",
+   "superseded_by": null,
+   "conflicts_with": [],
+   "source_text": "Decision: the website header is blue.",
+   "history": [
+    {
+     "turn": 12,
+     "event": "created",
+     "entry": null,
+     "node": "n2",
+     "note": ""
+    }
+   ]
+  },
+  {
+   "id": "e4",
+   "node": "n3",
+   "subject": "header colour",
+   "value": "red",
+   "turn": 13,
+   "status": "new",
+   "superseded_by": null,
+   "conflicts_with": [],
+   "source_text": "Decision: the app header is red.",
+   "history": [
+    {
+     "turn": 13,
+     "event": "created",
+     "entry": null,
+     "node": "n3",
+     "note": ""
+    }
+   ]
+  },
+  {
+   "id": "e5",
+   "node": "n5",
+   "subject": "footer colour",
+   "value": "teal",
+   "turn": 20,
+   "status": "moved",
+   "superseded_by": null,
+   "conflicts_with": [],
+   "source_text": "Decision: the footer is teal.",
+   "history": [
+    {
+     "turn": 20,
+     "event": "created",
+     "entry": null,
+     "node": "n2",
+     "note": ""
+    },
+    {
+     "turn": 31,
+     "event": "moved",
+     "entry": null,
+     "node": "n5",
+     "note": "I mean the app, not the website"
+    }
+   ]
+  },
+  {
+   "id": "e6",
+   "node": "n4",
+   "subject": "rates file",
+   "value": "rates.json",
+   "turn": 15,
+   "status": "conflict",
+   "superseded_by": null,
+   "conflicts_with": [
+    "e7"
+   ],
+   "source_text": "The exchange rates come from rates.json.",
+   "history": [
+    {
+     "turn": 15,
+     "event": "created",
+     "entry": null,
+     "node": "n4",
+     "note": ""
+    },
+    {
+     "turn": 30,
+     "event": "conflict_with",
+     "entry": "e7",
+     "node": null,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "id": "e7",
+   "node": "n4",
+   "subject": "rates file",
+   "value": "rates.csv",
+   "turn": 30,
+   "status": "conflict",
+   "superseded_by": null,
+   "conflicts_with": [
+    "e6"
+   ],
+   "source_text": "Use rates.csv for the exchange rates.",
+   "history": [
+    {
+     "turn": 30,
+     "event": "created",
+     "entry": null,
+     "node": "n4",
+     "note": ""
+    },
+    {
+     "turn": 30,
+     "event": "conflict_with",
+     "entry": "e6",
+     "node": null,
+     "note": ""
+    }
+   ]
+  }
+ ],
+ "edges": [
+  {
+   "from": "n1",
+   "to": "n4",
+   "kind": "contains"
+  },
+  {
+   "from": "n3",
+   "to": "n5",
+   "kind": "contains"
+  },
+  {
+   "from": "e1",
+   "to": "e2",
+   "kind": "superseded_by"
+  },
+  {
+   "from": "e5",
+   "to": "n5",
+   "kind": "moved_to"
+  },
+  {
+   "from": "e6",
+   "to": "e7",
+   "kind": "conflict"
+  }
+ ],
+ "events": [
+  {
+   "id": "v1",
+   "turn": 35,
+   "op": "insert_parent",
+   "args": {
+    "id": "n20",
+    "kind": "module",
+    "name": "checkout",
+    "children": [
+     "n4"
+    ]
+   },
+   "undo": {
+    "parents": {
+     "n4": "n1"
+    },
+    "entries": {},
+    "created": [
+     "n20"
+    ]
+   }
+  }
+ ]
+}

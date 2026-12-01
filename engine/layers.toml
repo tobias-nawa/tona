@@ -18,7 +18,9 @@ models = ["base", "gguf", "cpu", "models/*"]
 # The CPU reference: ref_factory builds each model's oracle
 "models/ref" = ["base", "gguf", "cpu", "models", "models/*"]
 core = ["base", "gguf", "models", "models/*"]
-server = ["base", "gguf", "cpu", "models", "models/*", "core", "media"]
+# Lookback: sections, ranking and the compaction rewrite; pure logic
+context = ["base", "models/chat"]
+server = ["base", "gguf", "cpu", "models", "models/*", "core", "media", "context"]
 media = ["base", "gguf", "models", "core"]
 
 # Backends: never the server, never another backend. The runtime and the shared kernels of a backend do not include

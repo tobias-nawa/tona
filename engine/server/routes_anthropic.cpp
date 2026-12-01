@@ -41,6 +41,7 @@ bool parse_request(const ServerContext& ctx, const httplib::Request& req, httpli
         q = from_anthropic(body, ctx.opt.think_default);
         tag_origin(job, req, body);
         q.effort = role_effort(job.role, q.effort);
+        if (ctx.context) ctx.context->rewrite(q);
         fill_prompt(ctx, q, job);
         return true;
     } catch (const ImageEncoderMissing& e) {
