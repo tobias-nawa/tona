@@ -7,6 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools" / "compaction"))
 
+import attribute_parts  # noqa: E402
 import idle_gaps  # noqa: E402
 import probes  # noqa: E402
 import synth_session  # noqa: E402
@@ -179,3 +180,17 @@ def test_restructure_cases_label_scopes_and_expected_operations():
     for f in facts:
         assert all(n in synth_session.json.dumps(msgs[f["msg"]]) for n in f["needles"])
     assert not any(f["class"] == "restructure" for f in synth_session.generate(40, 1, 1500)[1]["facts"])
+
+
+def test_attribute_parts_names_the_part_that_holds_a_fact(tmp_path):
+    def event(directory, standing, overview):
+        head = standing + "## Overview of all earlier work\n" + overview + "\n## Earlier work, oldest first\nS1\n"
+        directory.mkdir()
+        msgs = [{"role": "user", "content": head}, {"role": "user", "content": "tail"}]
+        (directory / "event-0000.json").write_text(json.dumps({"messages": msgs}), encoding="utf-8")
+
+    event(tmp_path / "a", "- rule one\n", "nothing")
+    event(tmp_path / "b", "- rule one\n", "limit LIM_1 is 7")
+    fact = {"class": "keep", "needles": ["LIM_1"]}
+    assert attribute_parts.held_by(fact, attribute_parts.parts_of(str(tmp_path / "a"))) == []
+    assert attribute_parts.held_by(fact, attribute_parts.parts_of(str(tmp_path / "b"))) == ["overview"]

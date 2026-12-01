@@ -175,17 +175,16 @@ struct Pool {
     const std::vector<std::vector<std::string>>& sets;
     const std::unordered_map<size_t, double>& score;
     const RankWeights& w;
-    double floor;  // lowest score taken: 0 unless the weights ask for the mean
 };
 
 size_t pick_best(const std::vector<size_t>& left, const std::vector<size_t>& chosen, size_t room, const Pool& pool) {
-    const auto& [cands, sets, score, w, floor] = pool;
+    const auto& [cands, sets, score, w] = pool;
     size_t best = left.size();
     double best_value = -1e300;
     for (size_t k = 0; k < left.size(); k++) {
         const size_t c = left[k];
         const double base = score.at(c);
-        if (cands[c].tokens > room || base < floor || base <= 0) continue;
+        if (cands[c].tokens > room || base <= 0) continue;
         double sim = 0;
         for (const size_t j : chosen) sim = std::max(sim, overlap(sets[c], sets[j]));
         const double s = base - w.mmr * sim * base;
@@ -207,15 +206,9 @@ std::vector<size_t> select_by_value(const std::vector<RankedSection>& ranked, co
     std::vector<size_t> left, chosen;
     std::unordered_map<size_t, double> score;
     for (const auto& r : ranked) left.push_back(by_section[r.section]), score[by_section[r.section]] = r.score;
-    double floor = 0;
-    if (w.floor_mean && !score.empty()) {
-        for (const auto& [c, v] : score) floor += v;
-        floor /= (double)score.size();
-    }
     size_t used = 0;
     while (!left.empty()) {
-        const size_t best =
-            pick_best(left, chosen, budget - std::min(used, budget), Pool{cands, sets, score, w, floor});
+        const size_t best = pick_best(left, chosen, budget - std::min(used, budget), Pool{cands, sets, score, w});
         if (best == left.size()) break;
         const size_t picked = left[best];
         used += cands[picked].tokens;

@@ -35,6 +35,15 @@ struct SummaryResult {
 };
 SummaryResult finish_summary(const std::string& output, const std::vector<Message>& section);
 
+// The review at compaction ("draft and verify"): the model sees the whole old history, as the engine's draft of the
+// compacted context, and writes a short overview of the session plus edit lines against the draft (not a rewrite)
+std::vector<Message> review_request(const std::string& history, const std::string& draft, size_t max_words);
+struct ParsedReview {
+    std::string overview, edits;
+    bool ok = false;
+};
+ParsedReview parse_review(const std::string& output);
+
 // The scope path of a section: the "Scope:" line of the summary if there is one, else the folder of the first edited
 // (then read) file, at most two levels, else empty
 std::string scope_of(const std::string& summary, const std::vector<Message>& section);

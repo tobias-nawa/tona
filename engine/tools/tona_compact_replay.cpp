@@ -4,9 +4,8 @@
 //       [--from I] [--to J] [--stride K] [--n-ctx N] [--overhead T] [--chars-per-token R] [--server HOST:PORT]
 //       [--labels FILE] [--trigger F] [--head F] [--tail F] [--weights REL,AGE,TREND,IMP,STALE,REFETCH,OPEN,RATING]
 //       [--mmr F] [--knapsack 0|1]
-//       [--dump-features FILE] [--step-tokens N] [--max-events N] [--summary-cache DIR] [--budget TOKENS | --dynamic
-//       FRACTION_OF_WINDOW] [--keep-tail TOKENS (harness)] [--digest FRACTION_OF_SUMMARY_BUDGET]
-//       [--extractive 1]
+//       [--dump-features FILE] [--step-tokens N] [--max-events N] [--summary-cache DIR] [--budget TOKENS] [--keep-tail
+//       TOKENS (harness)] [--digest FRACTION_OF_SUMMARY_BUDGET] [--review 1]
 // Variants that need the model (engine, harness) call the chat endpoint of --server; digest uses the
 // extractive summaries only, mask and none need nothing.
 #include <cstdio>
@@ -56,6 +55,7 @@ struct Run {
     int events = 0;
     double model_s = 0;
     int model_calls = 0;
+    json review = json::object();  // log of the review of the last compaction (--review 1)
 };
 
 void write_event(Run& r, size_t end, const std::vector<Message>& out, const json& meta) {
@@ -102,10 +102,7 @@ context::CompactParams params_of(const Run& r) {
     p.tail_frac = r.a.num("tail", p.tail_frac), p.ranking = r.variant != "recency";
     // --budget N: the rewritten history (without the overhead) holds N tokens, split like the defaults, 44 % summaries
     // and 56 % verbatim tail; the equal-budget comparison against a harness compaction of the same size
-    // --dynamic F: the same split with the cap F of the window, and sections below the mean score are not added
-    const double dynamic = r.a.num("dynamic", 0);
-    p.weights.floor_mean = dynamic > 0;
-    if (const double budget = dynamic > 0 ? dynamic * (double)r.n_ctx : r.a.num("budget", 0); budget > 0) {
+    if (const double budget = r.a.num("budget", 0); budget > 0) {
         p.summary_frac = 0.44 * budget / (double)r.n_ctx, p.tail_frac = 0.56 * budget / (double)r.n_ctx;
     }
     const std::string w = r.a.str("weights");
@@ -123,7 +120,7 @@ context::CompactParams params_of(const Run& r) {
     }
     x.mmr = r.a.num("mmr", x.mmr), x.knapsack = r.a.num("knapsack", 1) != 0;
     p.dump_features = r.a.str("dump-features");
-    p.digest_frac = r.a.num("digest", 0), p.extractive = r.a.num("extractive", 0) != 0;
+    p.digest_frac = r.a.num("digest", p.digest_frac);
     return p;
 }
 
@@ -140,6 +137,25 @@ std::vector<size_t> request_ends(const Run& r, size_t from, size_t to, size_t st
 
 std::vector<Message> history(const Run& r, size_t end) { return {r.msgs.begin(), r.msgs.begin() + (ptrdiff_t)end}; }
 
+// Draft and verify: the model sees the old history and the engine's draft of the context, writes an overview and
+// edits against the draft; the edits go to the ledger, the overview into the session. Logged for the event.
+void review_compaction(Run& r, context::SessionStore& store, const context::Snapshot& snap,
+                       const std::vector<Message>& hist, const context::Compacted& c) {
+    std::string body, draft;
+    for (size_t i = 0; i < c.frozen.cut && i < hist.size(); i++)
+        if (hist[i].role != "system") body += context::transcript(hist[i], 2000);
+    for (const auto& m : c.frozen.head)
+        if (m.content.starts_with("[Context compacted")) draft = m.content;
+    double s = 0;
+    const std::string reply = r.model->chat(context::review_request(body, draft, 450), 1000, s);
+    r.model_s += s, r.model_calls++;
+    const context::ParsedReview pr = context::parse_review(reply);
+    const int edits = pr.ok ? store.store_review(snap.id, pr.overview, pr.edits) : 0;
+    r.review = {{"review_ok", pr.ok},    {"review_tokens", r.count(reply)},
+                {"review_edits", edits}, {"review_overview_tokens", r.count(pr.overview)},
+                {"review_seconds", s},   {"review_reply", reply}};
+}
+
 void run_engine(Run& r, const std::vector<size_t>& ends, size_t max_events) {
     context::SessionStore store(2, (size_t)r.a.num("step-tokens", 6000));
     const auto p = params_of(r);
@@ -150,7 +166,12 @@ void run_engine(Run& r, const std::vector<size_t>& ends, size_t max_events) {
         summarize_all(r, store);
         if (p.digest_frac > 0) fold_digest(r, store, (size_t)(0.6 * p.digest_frac * p.summary_frac * (double)r.n_ctx));
         snap = store.observe(hist, r.count);
-        const context::Compacted c = context::compact(snap, hist, r.overhead, p, r.count);
+        context::Compacted c = context::compact(snap, hist, r.overhead, p, r.count);
+        if (r.a.num("review", 0) != 0 && r.model && c.fresh) {
+            review_compaction(r, store, snap, hist, c);
+            snap = store.observe(hist, r.count);
+            c = context::compact(snap, hist, r.overhead, p, r.count);
+        }
         if (c.recall_changed && !c.fresh) store.set_recalled(snap.id, c.recalled);
         const bool check = r.checkpoints.contains(end);
         if (!c.fresh && !check) continue;
@@ -164,7 +185,8 @@ void run_engine(Run& r, const std::vector<size_t>& ends, size_t max_events) {
                      {"digests", c.digests},
                      {"model_s", r.model_s},
                      {"model_calls", r.model_calls},
-                     {"evergreen", snap.evergreen.render()}});
+                     {"evergreen", snap.evergreen.render()},
+                     {"review", r.review}});
     }
 }
 

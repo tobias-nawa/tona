@@ -96,24 +96,6 @@ void test_evergreen() {
     EXPECT(f.items()[1].text == "write tests");
 }
 
-void test_ledger_scope_duplicate_and_conflict() {
-    Evergreen e;
-    EXPECT(e.apply("+ decision: the header colour is blue\n+ decision: the header colour is blue.", "website", 3) == 1);
-    EXPECT(e.apply("+ decision: the header colour is red", "app", 4) == 1);  // same subject, other scope: no conflict
-    EXPECT(e.current() == 2 && e.items()[0].status == "current" && e.items()[1].status == "current");
-    EXPECT(e.render().contains("(website) the header colour is blue") &&
-           e.render().contains("(app) the header colour is red"));
-    // Same scope, similar wording, other value: both stay, marked, the agent is told to ask
-    EXPECT(e.apply("+ decision: the header colour is green", "website", 7) == 1);
-    EXPECT(e.items()[0].status == "conflict" && e.items()[2].status == "conflict" && e.items()[0].link == "E3");
-    EXPECT(e.render().contains("possible conflict with E3: ask the user"));
-    EXPECT(e.items()[0].history.size() == 2 && e.listing().contains("E1 [decision] (website)"));
-    // The explicit replace of the model works on a conflicting entry too, and it keeps the scope
-    EXPECT(e.apply("~ E3: the header colour is green, final", "", 9) == 1);
-    EXPECT(e.items()[2].status == "superseded" && e.items()[3].scope == "website" && e.items()[3].turn == 9);
-    EXPECT(e.items()[0].status == "current" && e.items()[0].link.empty());
-}
-
 void test_summary_parse() {
     const auto r =
         parse_summary("SUMMARY\nChanged src/a.cpp to fix the parser bug.\nEVERGREEN\n+ decision: use a table\n");
@@ -222,10 +204,18 @@ void test_digest_fold_and_render() {
     EXPECT(d2 && d2->digest == "OVERVIEW A" && d2->sections == 2);
     // The overview goes into the context message only when the share is on
     CompactParams on = params(2000), off = params(2000);
-    on.digest_frac = 0.3;
+    on.digest_frac = 0.3, off.digest_frac = 0;
+    EXPECT(CompactParams{}.digest_frac == 0.25);  // the share is part of the design, not an ablation
     const Snapshot snap = st.observe(h, chars4);
     EXPECT(compact(snap, h, 100, on, chars4).msgs[1].content.contains("OVERVIEW A"));
     EXPECT(!compact(snap, h, 100, off, chars4).msgs[1].content.contains("OVERVIEW A"));
+    // The review overview comes first, before the standing list, within its token cap
+    st.store_review(snap.id, "REVIEW OVERVIEW of the session.", "+ goal: g");
+    const Snapshot snap2 = st.observe(h, chars4);
+    const std::string head = compact(snap2, h, 100, on, chars4).msgs[1].content;
+    EXPECT(head.find("REVIEW OVERVIEW") < head.find("## Standing context") && head.contains("## Session overview"));
+    on.review_tokens = 0;
+    EXPECT(!compact(snap2, h, 100, on, chars4).msgs[1].content.contains("REVIEW OVERVIEW"));
     EXPECT(digest_request("", "x", 90)[0].content.contains("At most 90 words"));
     // Summaries are contextual: the request asks for the scope line and carries the opening of the section before
     const std::vector<Message> sec{msg("user", "fix it"), msg("assistant", "done")};
@@ -409,11 +399,6 @@ void test_selection() {
     EXPECT(chosen.size() == 2 && chosen[0] == 1 && chosen[1] == 2);  // the copy (0) is penalized below zero value
     w.mmr = 0;
     EXPECT(select_by_value(ranked, c, 1000, w).size() == 3);
-    // The floor drops what scores below the mean (scores 1.0, 0.9, 0.5: the last one goes)
-    ranked[2].score = 0.5;
-    w.floor_mean = true;
-    EXPECT(select_by_value(ranked, c, 1000, w).size() == 2);
-    w.floor_mean = false;
     ranked[2].score = 0.8;
     w.knapsack = false;
     chosen = select_by_value(ranked, c, 500, w);
@@ -446,7 +431,6 @@ int main() {
         test_text();
         test_sections();
         test_evergreen();
-        test_ledger_scope_duplicate_and_conflict();
         test_summary_parse();
         test_rank();
         test_compact_stable_head();

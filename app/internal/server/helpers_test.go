@@ -12,6 +12,8 @@ import (
 
 	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/engine"
+	"github.com/tobias-nawa/tona/app/internal/enginectl"
+	"github.com/tobias-nawa/tona/app/internal/notes"
 )
 
 const (
@@ -32,10 +34,21 @@ type fixture struct {
 // newFixture builds the handler against the engine at engineURL and signs in once.
 func newFixture(t *testing.T, engineURL, key string) *fixture {
 	t.Helper()
+	return newFixtureControl(t, engineURL, key, nil)
+}
+
+// newFixtureControl is newFixture with a controller that starts and stops the engine.
+func newFixtureControl(t *testing.T, engineURL, key string, ctl *enginectl.Controller) *fixture {
+	t.Helper()
 	store, err := chats.Open(filepath.Join(t.TempDir(), "chats"))
 	if err != nil {
 		t.Fatal(err)
 	}
+	pages, err := notes.Open(filepath.Join(t.TempDir(), "notes"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { pages.Close() })
 	eng, err := engine.New(engineURL, key)
 	if err != nil {
 		t.Fatal(err)
@@ -47,7 +60,7 @@ func newFixture(t *testing.T, engineURL, key string) *fixture {
 		"fonts/a.ttf": {Data: []byte("font")},
 	}
 	f := &fixture{store: store}
-	f.h = New(Config{Port: testPort, Token: testToken, Engine: eng, Chats: store, Web: web})
+	f.h = New(Config{Port: testPort, Token: testToken, Engine: eng, Chats: store, Notes: pages, Control: ctl, Web: web})
 	res := f.do(t, f.api(http.MethodPost, "/api/session", `{"token":"`+testToken+`"}`))
 	if res.Code != http.StatusNoContent {
 		t.Fatalf("sign in: %d %s", res.Code, res.Body)

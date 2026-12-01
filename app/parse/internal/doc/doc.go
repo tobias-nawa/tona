@@ -1,0 +1,81 @@
+// Package doc holds what tona-parse writes: the result, its limits and the budget that enforces them.
+package doc
+
+import "errors"
+
+// Limits of one run. They are small on purpose: a document that needs more is cut and says so.
+const (
+	// MaxInput is the largest file tona-parse reads (the Sources upload cap of tona-app).
+	MaxInput = 50 << 20
+	// MaxText is the most text bytes one result carries; JSON adds escapes, so the 16 MiB read cap of the client
+	// is never reached by a valid result.
+	MaxText = 12 << 20
+	// MaxCells is the most spreadsheet cells (empty padding included) one result carries.
+	MaxCells = 1_000_000
+	// MaxCellBytes cuts one cell or one page; a longer text is shortened and the result is marked truncated.
+	MaxCellBytes = 32 << 10
+	// MaxXMLDepth is the deepest element nesting accepted.
+	MaxXMLDepth = 256
+)
+
+// Result is the one JSON document tona-parse writes. Every string in it is untrusted data.
+type Result struct {
+	Kind      string   `json:"kind"`
+	Pages     []Page   `json:"pages,omitempty"`
+	Sheets    []Sheet  `json:"sheets,omitempty"`
+	Warnings  []string `json:"warnings,omitempty"`
+	Truncated bool     `json:"truncated,omitempty"`
+	// Sandbox names the restrictions that were active while the file was read (see package sandbox).
+	Sandbox string `json:"sandbox,omitempty"`
+}
+
+// Page is the text of one PDF page; N counts from 1.
+type Page struct {
+	N    int    `json:"n"`
+	Text string `json:"text"`
+}
+
+// Sheet is one worksheet. Rows hold the cell texts left to right; empty rows are dropped, trailing empty cells too.
+type Sheet struct {
+	Name   string     `json:"name"`
+	Hidden bool       `json:"hidden,omitempty"`
+	Rows   [][]string `json:"rows"`
+}
+
+// ErrBudget is returned by a Budget that has run out; the caller keeps what it has and sets Truncated.
+var ErrBudget = errors.New("size limit reached")
+
+// Budget counts the text bytes and cells of one run.
+type Budget struct {
+	text, cells int
+}
+
+// Text charges n bytes of text.
+func (b *Budget) Text(n int) error {
+	b.text += n
+	if b.text > MaxText {
+		return ErrBudget
+	}
+	return nil
+}
+
+// Cells charges n cells.
+func (b *Budget) Cells(n int) error {
+	b.cells += n
+	if b.cells > MaxCells {
+		return ErrBudget
+	}
+	return nil
+}
+
+// Clip shortens s to MaxCellBytes at a rune boundary and reports whether it did.
+func Clip(s string) (string, bool) {
+	if len(s) <= MaxCellBytes {
+		return s, false
+	}
+	cut := MaxCellBytes
+	for cut > 0 && s[cut]&0xC0 == 0x80 {
+		cut--
+	}
+	return s[:cut], true
+}

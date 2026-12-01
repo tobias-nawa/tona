@@ -66,7 +66,11 @@ EvItem* Evergreen::find(const std::string& id) {
     return it == items_.end() ? nullptr : &*it;
 }
 
-bool Evergreen::add(const std::string& kind, const std::string& text, const std::string& scope, int turn) {
+bool Evergreen::add(const std::string& kind, const std::string& raw, const std::string& scope, int turn) {
+    // The model copies the "(scope) " prefix of the listing into the text: it is shown once, from the field
+    std::string text = raw;
+    if (!scope.empty() && text.starts_with("(" + scope + ")")) text = trim(text.substr(scope.size() + 2));
+    if (text.empty()) return false;
     std::string similar;
     double best = 0;
     for (const auto& e : items_) {
@@ -75,7 +79,8 @@ bool Evergreen::add(const std::string& kind, const std::string& text, const std:
         if (sim > best) best = sim, similar = e.id;
     }
     if (best >= kDuplicate) return false;
-    items_.push_back({"E" + std::to_string(next_++), kind, text, scope, "current", "", turn, {note(turn, "created")}});
+    items_.push_back(
+        {"E" + std::to_string(next_++), kind, text, scope, "current", "", turn, {note(turn, "created")}, ""});
     if (best >= kConflict) {  // the vector may have moved: look both entries up again
         EvItem* fresh = &items_.back();
         EvItem* other = find(similar);
@@ -92,7 +97,7 @@ bool Evergreen::replace(const std::string& id, const std::string& text, const st
     if (!old || !is_current(*old) || text.empty()) return false;
     const std::string kind = old->kind, where = old->scope.empty() ? scope : old->scope;
     items_.push_back(
-        {"E" + std::to_string(next_++), kind, text, where, "current", "", turn, {note(turn, "replaces " + id)}});
+        {"E" + std::to_string(next_++), kind, text, where, "current", "", turn, {note(turn, "replaces " + id)}, ""});
     old = find(id);
     if (old->status == "conflict")  // the other side of the conflict is alone again
         if (EvItem* partner = find(old->link)) partner->status = "current", partner->link.clear();
@@ -110,13 +115,14 @@ int Evergreen::apply(const std::string& edits, const std::string& scope, int tur
         const std::string rest = trim(line.substr(1));
         std::string kind, text;
         if (line[0] == '-') {
-            EvItem* e = find(rest);
+            // "- E5" or "- E5: outdated, replaced by ...": the id ends at the first colon or blank
+            EvItem* e = find(rest.substr(0, rest.find_first_of(": \t")));
             if (!e || !is_current(*e)) continue;
             e->status = "closed", e->history.push_back(note(turn, "closed"));
             n++;
         } else if (line[0] == '+' && parse_add(rest, kind, text)) {
             n += add(kind, clip(text, 400), scope, turn) ? 1 : 0;
-        } else if (line[0] == '~' && rest.find(':') != std::string::npos) {
+        } else if (line[0] == '~' && rest.contains(':')) {
             const size_t colon = rest.find(':');
             n += replace(trim(rest.substr(0, colon)), clip(trim(rest.substr(colon + 1)), 400), scope, turn) ? 1 : 0;
         }
@@ -136,15 +142,41 @@ std::string Evergreen::listing() const {
     return s;
 }
 
+void Evergreen::set_items(std::vector<EvItem> items) {
+    items_ = std::move(items);
+    next_ = 1;
+    for (const auto& e : items_)
+        if (e.id.size() > 1 && std::isdigit((unsigned char)e.id[1]))
+            next_ = std::max(next_, std::atoi(e.id.c_str() + 1) + 1);
+}
+
+const EvItem* Evergreen::replaced(const EvItem& e) const {
+    const auto it = std::find_if(items_.begin(), items_.end(),
+                                 [&](const EvItem& o) { return o.status == "superseded" && o.link == e.id; });
+    return it == items_.end() ? nullptr : &*it;
+}
+
 std::string Evergreen::render() const {
+    // Entries of one scope under one heading, scopes in the order of their first entry, entries without a scope first;
+    // an entry that replaced another says what it replaced, so the reader knows which value is outdated
+    std::vector<std::string> scopes{""};
+    for (const auto& e : items_)
+        if (is_current(e) && std::find(scopes.begin(), scopes.end(), e.scope) == scopes.end())
+            scopes.push_back(e.scope);
     std::string s;
-    for (const char* kind : {"goal", "rule", "decision", "open"})
-        for (const auto& e : items_) {
-            if (e.kind != kind || !is_current(e)) continue;
-            s += "- [" + e.kind + "] " + (e.scope.empty() ? "" : "(" + e.scope + ") ") + e.text;
-            if (e.status == "conflict") s += " (possible conflict with " + e.link + ": ask the user which one holds)";
-            s += "\n";
-        }
+    for (const auto& scope : scopes) {
+        std::string block;
+        for (const char* kind : {"goal", "rule", "decision", "open"})
+            for (const auto& e : items_) {
+                if (e.kind != kind || !is_current(e) || e.scope != scope) continue;
+                block += "- [" + e.kind + "] " + e.text;
+                if (const EvItem* old = replaced(e)) block += " (replaces: " + clip(old->text, 80) + ")";
+                if (e.status == "conflict")
+                    block += " (possible conflict with " + e.link + ": ask the user which one holds)";
+                block += '\n';
+            }
+        if (!block.empty()) s += (scope.empty() ? "" : "### " + scope + "\n") + block;
+    }
     return s;
 }
 
@@ -163,7 +195,7 @@ void Evergreen::enforce_cap(size_t max_chars) {
                 victim = i;
         if (victim == items_.size()) break;
         items_[victim].status = "closed";
-        items_[victim].history.push_back("dropped to fit the cap");
+        items_[victim].history.emplace_back("dropped to fit the cap");
     }
 }
 

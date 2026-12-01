@@ -20,7 +20,7 @@ struct SectionSummary {
     std::string text;
     size_t tokens = 0;
     int rating = 0;      // 1-5 as the model rated it, 0 if not
-    bool model = false;  // written by the model (false: extractive digest)
+    bool model = false;  // written by the model (false: extractive digest of the engine)
     std::string scope;   // flat scope path of the section ("website > start page", "tools/tests"), empty if unknown
 };
 
@@ -65,7 +65,8 @@ struct Snapshot {
     std::vector<Section> sections;
     std::unordered_map<uint64_t, SectionSummary> summaries;
     Evergreen evergreen;
-    std::string digest;  // rolling overview of all summarized sections (ablation, see DigestWork)
+    std::string digest;  // rolling overview of all summarized sections (see DigestWork)
+    std::string review;  // overview written at the last compaction, with the full history in view (see review_request)
     Frozen frozen;
     Recalled recalled;
     std::shared_ptr<const TermIndex> terms;
@@ -106,6 +107,9 @@ public:
     // The next closed section whose summary is not in the overview yet (sections are folded in order)
     std::optional<DigestWork> next_digest_work() const;
     bool store_digest(uint64_t id, std::string digest, size_t sections);
+    // The review of a compaction: the overview text is kept, the edit lines go to the ledger. Returns the number of
+    // edits that applied, -1 if the session is gone.
+    int store_review(uint64_t id, std::string overview, const std::string& edits);
     void clear();
     size_t sessions() const;
     size_t pending_sections() const;  // closed sections without a summary, all sessions
@@ -119,7 +123,7 @@ private:
         std::vector<Section> sections;
         std::unordered_map<uint64_t, SectionSummary> summaries;
         Evergreen evergreen;
-        std::string digest;
+        std::string digest, review;
         size_t digest_sections = 0;
         Frozen frozen;
         Recalled recalled;

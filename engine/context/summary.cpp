@@ -17,8 +17,10 @@ constexpr const char* kSystem =
     "work, the line \"Continues: <the earlier topic>\". Name the subject of every statement; a reader sees this "
     "summary without the others.\n"
     "Then edit the standing list of the session. goal: what the user wants to reach overall (at most two). rule: an "
-    "instruction of the user about how to work (never..., always..., use...). decision: a choice taken, with its "
-    "reason. open: unfinished work; remove it when done. Edit lines: \"+ kind: text\" adds, \"~ E3: text\" "
+    "instruction of the user about how to work (never..., always..., use...). decision: a choice or value that stays "
+    "in force (a design choice, a value, a rule id), with its reason; "
+    "never what you did in this section, that belongs in the summary. open: unfinished work; remove it when done. Edit "
+    "lines: \"+ kind: text\" adds, \"~ E3: text\" "
     "changes, \"- E3\" removes. Write NONE if nothing changes.\n"
     "Rate how much a later step may need this section, from 1 (nothing) to 5 (essential), on the IMPORTANCE line.\n"
     "Answer in exactly this form:\nSUMMARY\n<text>\nIMPORTANCE\n<1-5>\nEVERGREEN\n<edit lines or NONE>";
@@ -80,8 +82,10 @@ std::vector<Message> summary_request(const std::vector<Message>& section, const 
 
 std::vector<Message> digest_request(const std::string& overview, const std::string& section_summary, size_t max_words) {
     const std::string system =
-        "You keep one structured overview of a long coding-agent session, in four parts: Intent (what the user wants), "
-        "Files (paths touched and what changed), Decisions (choices, rules and values in force), Next (open work). You "
+        "You keep one structured overview of a long coding-agent session, in four parts: Intent (the current goal in "
+        "at most 40 "
+        "words, not a list of every request), Files (paths touched and what changed), Decisions (choices, rules and "
+        "values in force, with their ids and numbers: this part gets the most room), Next (open work). You "
         "get the overview so far and the summary of the next part; merge only what the new part adds or changes into "
         "the matching part and leave the rest as it is. Keep file paths, symbols, commands, identifiers and numbers "
         "verbatim; when the new part changes a value or reverses a decision, write the new one and drop the old. At "
@@ -123,6 +127,33 @@ ParsedSummary parse_summary(const std::string& output) {
         if (r.edits.contains("NONE") && !r.edits.contains('+')) r.edits.clear();
     }
     r.ok = r.text.size() >= 20;
+    return r;
+}
+
+std::vector<Message> review_request(const std::string& history, const std::string& draft, size_t max_words) {
+    const std::string system =
+        "You check the engine's record of a long coding-agent session before the old history is replaced by it. You "
+        "get the old history and the draft: the notes the engine keeps instead of it. The draft was written without "
+        "seeing the whole session, so do not trust it: ask what is MISSING from it (rules, values, ids, decisions, "
+        "files that the next step needs) and what is OUTDATED or wrong in it (values replaced later, decisions "
+        "reversed, work notes that are not decisions). Answer in exactly this form:\nOVERVIEW\nAt most " +
+        std::to_string(max_words) +
+        " words: the task, the state, the next step, open problems.\nEDITS\nCorrections to the draft's standing "
+        "list, one per line: \"+ kind: text\" adds a goal, rule, decision or open item that is missing, \"~ E3: "
+        "text\" replaces an entry with the right value, \"- E5: reason\" removes an outdated entry. Write NONE if "
+        "the list is right. Do not rewrite the draft.";
+    return {{"system", system, "", {}},
+            {"user", "Draft of the compacted context:\n" + draft + "\n\nOld history:\n" + history, "", {}}};
+}
+
+ParsedReview parse_review(const std::string& output) {
+    ParsedReview r;
+    const size_t o = output.find("OVERVIEW"), e = output.find("\nEDITS", o == std::string::npos ? 0 : o);
+    if (o == std::string::npos) return r;
+    r.overview = strip(output.substr(o + 8, e == std::string::npos ? std::string::npos : e - o - 8));
+    if (e != std::string::npos) r.edits = output.substr(e + 6);
+    if (r.edits.contains("NONE") && !r.edits.contains('+') && !r.edits.contains('~')) r.edits.clear();
+    r.ok = r.overview.size() >= 20;
     return r;
 }
 

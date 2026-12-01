@@ -216,9 +216,10 @@ target_include_directories(tona_chat_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
 # Context module: sections, session store, ranking and the compaction rewrite (#74); pure logic, no GPU
 add_library(tona_context context/text.cpp context/section.cpp context/evergreen.cpp context/session.cpp
-    context/summary.cpp context/rank.cpp context/compactor.cpp context/features.cpp)
+    context/summary.cpp context/rank.cpp context/compactor.cpp context/features.cpp context/ledger_graph.cpp)
 target_include_directories(tona_context PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 tona_unit_test(context SOURCES tests/test_context.cpp LIBS tona_context)
+tona_unit_test(ledger SOURCES tests/test_ledger.cpp LIBS tona_context ARGS ${CMAKE_CURRENT_SOURCE_DIR}/tests/data)
 tona_unit_test(replay_cache SOURCES tests/test_replay_cache.cpp tools/compact_replay/replay_io.cpp
     LIBS tona_context ${TONA_THREAD_LIB} ${TONA_NET_LIB})
 add_executable(tona-compact-replay tools/tona_compact_replay.cpp tools/compact_replay/replay_io.cpp

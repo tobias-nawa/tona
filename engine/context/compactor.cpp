@@ -42,14 +42,13 @@ struct Entry {
     bool digest = false;
 };
 
-Entry make_entry(const Snapshot& snap, const std::vector<Message>& msgs, size_t s, const TokenCounter& count,
-                 bool extractive) {
+Entry make_entry(const Snapshot& snap, const std::vector<Message>& msgs, size_t s, const TokenCounter& count) {
     const Section& sec = snap.sections[s];
     Entry e;
     e.section = s;
     const auto it = snap.summaries.find(sec.key);
     std::string body;
-    if (it != snap.summaries.end() && !extractive) {
+    if (it != snap.summaries.end()) {
         body = it->second.text;
     } else {
         const std::vector<Message> part(msgs.begin() + (ptrdiff_t)sec.first, msgs.begin() + (ptrdiff_t)sec.last);
@@ -120,11 +119,12 @@ std::vector<size_t> select_entries(const Snapshot& snap, const std::vector<Messa
     return chosen;
 }
 
-std::string context_text(const Evergreen& ev, const std::string& overview, const std::vector<Entry>& entries,
-                         const std::vector<size_t>& chosen, size_t left_out) {
+std::string context_text(const Evergreen& ev, const std::string& review, const std::string& overview,
+                         const std::vector<Entry>& entries, const std::vector<size_t>& chosen, size_t left_out) {
     std::string t =
         "[Context compacted by the engine. The conversation before this point was replaced by the notes below. "
         "The latest turns follow unchanged.]\n\n";
+    if (!review.empty()) t += "## Session overview, written at this compaction\n" + review + "\n\n";
     if (!ev.empty()) t += "## Standing context\n" + ev.render() + "\n";
     if (!overview.empty()) t += "## Overview of all earlier work\n" + overview + "\n\n";
     t += "## Earlier work, oldest first\n";
@@ -242,7 +242,7 @@ bool compact_fresh(Compacted& r, const Snapshot& snap, const std::vector<Message
     const size_t body = body_start(msgs);
     std::vector<Entry> entries;
     for (size_t s = 0; s < snap.sections.size() && snap.sections[s].last <= cut; s++)
-        if (snap.sections[s].first >= body) entries.push_back(make_entry(snap, msgs, s, count, p.extractive));
+        if (snap.sections[s].first >= body) entries.push_back(make_entry(snap, msgs, s, count));
     if (entries.empty()) return false;
     const size_t budget = (size_t)(p.summary_frac * (double)p.n_ctx);
     const size_t ev_tokens = count(snap.evergreen.render());
@@ -250,12 +250,15 @@ bool compact_fresh(Compacted& r, const Snapshot& snap, const std::vector<Message
     std::string overview = p.digest_frac > 0 ? snap.digest : "";
     const size_t digest_cap = (size_t)(p.digest_frac * (double)budget);
     if (!overview.empty() && count(overview) > digest_cap) overview = clip(overview, digest_cap * 3);
-    const size_t fixed = ev_tokens + (overview.empty() ? 0 : count(overview));
+    std::string review = p.review_tokens > 0 ? snap.review : "";
+    if (!review.empty() && count(review) > p.review_tokens) review = clip(review, p.review_tokens * 3);
+    const size_t fixed = ev_tokens + (overview.empty() ? 0 : count(overview)) + (review.empty() ? 0 : count(review));
     const auto chosen = select_entries(snap, msgs, entries, p, budget > fixed ? budget - fixed : 0);
     std::vector<uint64_t> keys;
     keys.reserve(chosen.size());
     for (const size_t i : chosen) keys.push_back(snap.sections[entries[i].section].key);
-    const std::string text = context_text(snap.evergreen, overview, entries, chosen, entries.size() - chosen.size());
+    const std::string text =
+        context_text(snap.evergreen, review, overview, entries, chosen, entries.size() - chosen.size());
     r.frozen = build_frozen(snap, msgs, cut, text, keys);
     r.msgs = assemble(r.frozen, Recalled{}, msgs);
     r.rewritten = r.fresh = true;
