@@ -1185,3 +1185,41 @@ Test: `tona-ik-dump --prefill W` (`TONA_IK_MAX_PASS` = W, no logits, whole promp
 4,096, 16,384 and 32,768 tokens; two process rounds in opposite order (AB/BA), one arm at a time, the 4090 alone on its VM. `kIkWidestPass` is raised from 4,096 to 6,144
 in the test build only (the switch clamps to it). Rule 3 (paired NLL of the wide path at those widths) follows only if the gain is 2 % or more. Size: 4 widths x 3 prompts x
 2 process rounds x about 40 s = 16 minutes; smallest that decides, because the decision threshold (2 %) is far above the spread of the rounds (below 0.5 % on this card).
+
+Result of the cuBLASLt cells (`tona-bolt-bench MODEL IDS --prompt N --gen 64 --ctx 18000 --prefill-rounds 1`: the second, warm prefill counts, decode is the width-1
+line; A = library, B = `LD_PRELOAD` shim that makes `dlopen` of cublasLt fail; AB/BA by round; the 5060 Ti under the timing lock, the 4090 alone; quiet check ok before, on the
+4090 a warning after, with host-steal stalls of the CPU experts in the Coder logs). Three rounds each; prefill and decode tok/s, rounds in order r1 / r2 / r3:
+
+| Card, model, prompt | Prefill A | Prefill B | Decode A | Decode B |
+|---|---|---|---|---|
+| 4090, Coder, 4K | 1,386 / 1,524 / 1,512 | 333 / 324 / 333 | 30.8 / 34.2 / 43.3 | 61.7 / 60.5 / 61.0 |
+| 4090, Coder, 16K | 1,332 / 1,332 / 1,330 | 275 / 275 / 275 | 18.4 / 39.9 / 37.5 | 51.0 / 51.3 / 51.2 |
+| 4090, Inkling, 4K | 5,521 / 5,493 / 5,499 | 5,517 / 5,496 / 5,501 | 114.4 / 114.1 / 111.5 | 114.6 / 111.3 / 114.4 |
+| 4090, Inkling, 16K | 5,335 / 5,321 / 5,317 | 5,331 / 5,320 / 5,321 | 108.9 / 108.8 / 108.8 | 108.6 / 108.6 / 108.8 |
+| 5060 Ti, Coder, 4K | 663 / 663 / 662 | 108 / 108 / 108 | 33.7 / 33.7 / 33.6 | 39.2 / 39.3 / 39.3 |
+| 5060 Ti, Coder, 16K | 565 / 566 / 566 | 92 / 92 / 92 | 26.4 / 26.5 / 26.4 | 30.1 / 30.1 / 30.1 |
+| 5060 Ti, Inkling, 4K | 2,156 / 2,144 / 2,143 | 2,155 / 2,143 / 2,145 | 71.3 / 71.1 / 71.2 | 71.3 / 71.1 / 71.2 |
+| 5060 Ti, Inkling, 16K | 2,052 / 2,046 / 2,045 | 2,048 / 2,046 / 2,043 | 65.9 / 65.8 / 65.8 | 65.9 / 65.4 / 65.8 |
+
+Findings. (1) Coder prefill without the library is 4.3 to 4.8 times slower on the 4090 and 6.1 to 6.2 times on the 5060 Ti, because `prefill_chunk()` returns 0
+without it and the batched prefill is off. (2) Inkling does not load the library (`LD_DEBUG` shows no load) and is equal in every cell. (3) The Coder decode differs by arm
+(B higher by 16 % on the 5060 Ti, up to 2x on the 4090 where the rounds also differ among themselves): cuBLASLt is not used in decode, the difference comes from the state of the
+expert cache after the prefill (CPU-computed experts per token) and, on the 4090, host steal. It is noted separately and not counted as a gain or loss of the library.
+Decision: no cell is below 2 % of a loss, so the library stays until step 3 of [the replacement plan](2026-12-01-cublaslt-replacement.md) has its own kernels at the same speed.
+
+Result of the wider-chunk test on the 4090 (`tona-ik-dump --prefill W`, `TONA_IK_MAX_PASS` = W, `kIkWidestPass` raised to 6,144 in the test build; tok/s of the warm rounds,
+two process rounds in opposite order; the rounds agree within 0.5 %):
+
+| Prompt | 2,048 | 3,072 | 4,096 | 6,144 |
+|---|---|---|---|---|
+| 4,096 tokens | 5,350 | 5,303 (-0.9 %) | 5,530 (+3.4 %) | 5,525 (+3.3 %, one chunk of 4,096) |
+| 16,384 tokens | 5,175 | 5,237 (+1.2 %) | 5,340 (+3.2 %) | 5,378 (+3.9 %) |
+| 32,768 tokens | 4,968 | 5,055 (+1.8 %) | 5,117 (+3.0 %) | 5,149 (+3.6 %) |
+
+The fit predicted +10 % at 4,096 and +16 % at 6,144 (above, plan of this section). Measured: 4,096 against 2,048 saves 25 ms per chunk saved (4K: one chunk, 25 ms; 16K: 8 chunks to 4,
+98 ms; 32K: 16 to 8, 192 ms), so the effective fixed cost per chunk between these widths is about 25 ms, not the 78 ms of the fit. Cause of the bias: the fit was made over widths 128 to
+2,048, where the cost is not a straight line in T (a narrow chunk gives the expert tiles few tokens each, so the per-token cost p0 is higher at small T); the intercept F of the line
+absorbs that and overstates the cost of one more chunk beyond 2,048. Consequences: the model t = F + (p0 + a d) T is good as a bound of the time of the chunks it was fitted on
+(residual 7 to 12 ms) and wrong for the saving of wider chunks; a width rule that uses F to pick a wider chunk must fit over the widths it chooses between (samples at 2,048 and 4,096), or
+use the time cap alone and take the measured gain as a separate rule-3-limited step. Rule 3 for 4,096 and 6,144 (paired NLL against 2,048) runs next; the commit that raises
+`kIkWidestPass` (64a7ace9) stays out of any pull request until it passes.
