@@ -159,7 +159,7 @@ its tests run; the server cannot load a model without a backend.
 
 ### Linux, NVIDIA (CUDA)
 
-Tier 3, experimental ([engine/backend/cuda/AGENTS.md](../engine/backend/cuda/AGENTS.md)). Built and tested with CUDA
+Tier 3, experimental ([engine/backends/cuda/AGENTS.md](../engine/backends/cuda/AGENTS.md)). Built and tested with CUDA
 13.0.88, 13.2, 13.4 and 13.5; 13.0 is the minimum.
 
 | Tool | Version |

@@ -48,15 +48,15 @@ def test_lintable_needs_a_tree_a_suffix_and_an_existing_file(repo):
 
 
 def test_lintable_leaves_out_sources_of_another_platform_and_says_so(repo, monkeypatch, capsys):
-    for name in ("engine/a.cpp", "engine/backend/metal/m.cpp"):
+    for name in ("engine/a.cpp", "engine/backends/metal/m.cpp"):
         write(repo, name)
-    monkeypatch.setattr(tidy, "OTHER_PLATFORM", ("engine/backend/metal/",))
-    assert tidy.lintable(["engine/a.cpp", "engine/backend/metal/m.cpp"]) == ["engine/a.cpp"]
-    assert "engine/backend/metal/m.cpp" in capsys.readouterr().err
+    monkeypatch.setattr(tidy, "OTHER_PLATFORM", ("engine/backends/metal/",))
+    assert tidy.lintable(["engine/a.cpp", "engine/backends/metal/m.cpp"]) == ["engine/a.cpp"]
+    assert "engine/backends/metal/m.cpp" in capsys.readouterr().err
     monkeypatch.setattr(tidy, "OTHER_PLATFORM", ())
-    assert tidy.lintable(["engine/a.cpp", "engine/backend/metal/m.cpp"]) == [
+    assert tidy.lintable(["engine/a.cpp", "engine/backends/metal/m.cpp"]) == [
         "engine/a.cpp",
-        "engine/backend/metal/m.cpp",
+        "engine/backends/metal/m.cpp",
     ]
 
 
@@ -88,15 +88,14 @@ def test_check_database(repo):
         tidy.check_database("work/build/engine", ["engine/a.cpp"])
 
 
-def test_optional_test_without_its_external_build_is_skipped(repo, capsys):
-    optional = "engine/tests/test_dequant_ggml.cpp"
-    write(repo, optional)
+def test_a_source_that_needs_a_llamacpp_build_is_left_out_when_not_configured(repo, capsys):
+    ggml = "engine/gguf/tests/test_dequant_ggml.cpp"
     write(repo, "engine/a.cpp")
     write_database(repo, ["engine/a.cpp"])
-    assert tidy.without_unlisted_optional("work/build/engine", [optional, "engine/a.cpp"]) == ["engine/a.cpp"]
-    assert "llama.cpp build" in capsys.readouterr().err
-    write_database(repo, ["engine/a.cpp", optional])  # the database lists it: it is linted
-    assert tidy.without_unlisted_optional("work/build/engine", [optional, "engine/a.cpp"]) == [optional, "engine/a.cpp"]
+    assert tidy.without_llamacpp_only("work/build/engine", ["engine/a.cpp", ggml]) == ["engine/a.cpp"]
+    assert "needs a llama.cpp build" in capsys.readouterr().err
+    write_database(repo, ["engine/a.cpp", ggml])  # configured with the llama.cpp build: linted
+    assert tidy.without_llamacpp_only("work/build/engine", ["engine/a.cpp", ggml]) == ["engine/a.cpp", ggml]
 
 
 def test_gpu_inkling_forward_test_is_optional_and_a_missing_normal_file_still_fails(repo, capsys):
@@ -138,10 +137,10 @@ def test_plan_sources_lints_headers_through_their_includers(repo):
 
 def test_config_dir_is_the_nearest_clang_tidy(repo):
     write(repo, ".clang-tidy")
-    write(repo, "engine/gpu/.clang-tidy")
-    write(repo, "engine/gpu/k.cpp")
+    write(repo, "engine/backends/hip/.clang-tidy")
+    write(repo, "engine/backends/hip/runtime/k.cpp")
     write(repo, "engine/a.cpp")
-    assert tidy.config_dir("engine/gpu/k.cpp") == repo / "engine/gpu"
+    assert tidy.config_dir("engine/backends/hip/runtime/k.cpp") == repo / "engine/backends/hip"
     assert tidy.config_dir("engine/a.cpp") == repo
 
 
@@ -222,50 +221,50 @@ def test_main_with_a_header_only_file_lints_it_on_its_own(repo, monkeypatch, cap
 
 
 def test_a_backend_the_database_is_configured_without_is_left_out_and_named(repo, monkeypatch, capsys):
-    for name in ("engine/a.cpp", "engine/backend/cuda/k.cu"):
+    for name in ("engine/a.cpp", "engine/backends/cuda/k.cu"):
         write(repo, name)
     commit_all(repo)
     write_database(repo, ["engine/a.cpp"])
     write(repo, "work/build/engine/CMakeCache.txt", "TONA_BACKEND_CUDA:BOOL=OFF\n")
     install_fake_llvm(repo)
-    assert run_main(monkeypatch, "engine/a.cpp", "engine/backend/cuda/k.cu") == 0
+    assert run_main(monkeypatch, "engine/a.cpp", "engine/backends/cuda/k.cu") == 0
     captured = capsys.readouterr()
     assert "tidy: ok (1 checked)" in captured.out
-    assert "-DTONA_BACKEND_CUDA=ON" in captured.err and "engine/backend/cuda/k.cu" in captured.err
+    assert "-DTONA_BACKEND_CUDA=ON" in captured.err and "engine/backends/cuda/k.cu" in captured.err
 
 
 def test_a_configured_backend_is_linted_and_must_be_in_the_database(repo, monkeypatch):
-    write(repo, "engine/backend/cuda/k.cu")
+    write(repo, "engine/backends/cuda/k.cu")
     commit_all(repo)
     write_database(repo, ["engine/a.cpp"])
     write(repo, "work/build/engine/CMakeCache.txt", "TONA_BACKEND_CUDA:BOOL=ON\n")
     install_fake_llvm(repo)
     assert tidy.options_off("work/build/engine") == {}
     with pytest.raises(SystemExit) as stop:
-        run_main(monkeypatch, "engine/backend/cuda/k.cu")
+        run_main(monkeypatch, "engine/backends/cuda/k.cu")
     assert stop.value.code == 2  # on, but missing from the database: configure again, never a silent pass
 
 
 def test_only_skipped_files_is_ok_with_the_note(repo, monkeypatch, capsys):
-    write(repo, "engine/backend/cuda/k.cu")
+    write(repo, "engine/backends/cuda/k.cu")
     commit_all(repo)
     install_fake_llvm(repo)
-    assert tidy.options_off("work/build/engine") == {"engine/backend/cuda/": "TONA_BACKEND_CUDA"}
-    assert run_main(monkeypatch, "engine/backend/cuda/k.cu") == 0
+    assert tidy.options_off("work/build/engine") == {"engine/backends/cuda/": "TONA_BACKEND_CUDA"}
+    assert run_main(monkeypatch, "engine/backends/cuda/k.cu") == 0
     assert "not linted here" in capsys.readouterr().err
 
 
 def test_each_platform_leaves_out_what_only_the_other_builds():
-    assert "engine/backend/metal/" in tidy.other_platform("Linux")
-    assert "engine/gpu/" not in tidy.other_platform("Linux")
-    assert "engine/gpu/" in tidy.other_platform("Darwin")
-    assert "engine/backend/metal/" not in tidy.other_platform("Darwin")
+    assert "engine/backends/metal/" in tidy.other_platform("Linux")
+    assert "engine/backends/hip/" not in tidy.other_platform("Linux")
+    assert "engine/backends/hip/" in tidy.other_platform("Darwin")
+    assert "engine/backends/metal/" not in tidy.other_platform("Darwin")
 
 
 def test_objective_cpp_sources_are_lintable(repo, monkeypatch):
-    write(repo, "engine/backend/metal/pass.mm")
+    write(repo, "engine/backends/metal/pass.mm")
     monkeypatch.setattr(tidy, "OTHER_PLATFORM", ())
-    assert tidy.lintable(["engine/backend/metal/pass.mm"]) == ["engine/backend/metal/pass.mm"]
+    assert tidy.lintable(["engine/backends/metal/pass.mm"]) == ["engine/backends/metal/pass.mm"]
 
 
 def test_linux_toolchain_is_the_rocm_one(repo):
@@ -307,8 +306,10 @@ def test_system_toolchain_is_the_one_on_the_path(monkeypatch):
 
 def test_system_mode_leaves_out_what_the_host_database_lacks(repo, capsys):
     write(repo, "engine/a.cpp")
-    write(repo, "engine/gpu/b.cpp")
+    write(repo, "engine/backends/hip/runtime/b.cpp")
     write_database(repo, ["engine/a.cpp"])
-    kept = tidy.host_only("work/build/engine", ["engine/a.cpp", "engine/gpu/b.cpp", "engine/gpu/c.h"])
-    assert kept == ["engine/a.cpp", "engine/gpu/c.h"]
+    kept = tidy.host_only(
+        "work/build/engine", ["engine/a.cpp", "engine/backends/hip/runtime/b.cpp", "engine/backends/hip/runtime/c.h"]
+    )
+    assert kept == ["engine/a.cpp", "engine/backends/hip/runtime/c.h"]
     assert "1 source(s) not in work/build/engine" in capsys.readouterr().err

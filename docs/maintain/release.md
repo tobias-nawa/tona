@@ -111,7 +111,7 @@ On every ROCm version change (new `toolchain/rocm-*.lock`):
 
 `scripts/release-build.sh OUTDIR` builds HEAD from `git archive` with `-DTONA_RELEASE=ON`: `RUNPATH` `$ORIGIN/../lib`
 only; `-ffile-prefix-map` for source tree, build directory, toolchain venv and `ROCM_PATH`; `-Wdate-time -Werror`;
-`SOURCE_DATE_EPOCH` = commit time; Build ID = SHA-1 of the content. Without the option the reference build is
+`SOURCE_DATE_EPOCH` = commit time; Build ID = SHA-1 of the content. Without the option the default build is
 unchanged. Builds from different directories are identical; `work/`'s toolchain must match the commit's
 `rocm-10.1.lock` (checked).
 

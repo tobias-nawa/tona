@@ -76,38 +76,31 @@ def changed_files(base: str) -> list[str]:
 
 # Sources that only build on one platform: their compile database exists only there (the Metal backend needs
 # Apple's toolchain; tona-bench and tona-width-nll link it), so this platform can neither configure nor lint them.
-# The reference backend and the Linux-only sources (io_uring, AVX-512 experts, the llama.cpp comparison) in turn
-# build only on Linux.
+# The HIP backend (with its tools and tests) and the Linux-only sources (io_uring, AVX-512 experts, the llama.cpp
+# comparison) in turn build only on Linux.
 PLATFORM_ONLY = {
     "Linux": (
-        "engine/gpu/",
-        "engine/io/uring.cpp",
-        "engine/cpu/experts.cpp",
-        "engine/cpu/experts_act.h",
-        "engine/cpu/experts_avx2.cpp",
-        "engine/cpu/experts_decode.h",
-        "engine/cpu/experts_decode_avx2.h",
-        "engine/cpu/experts_dispatch.cpp",
-        "engine/cpu/experts_internal.h",
-        "engine/tests/attn_wmma_ref.h",
-        "engine/tools/tona_hip_check.h",
-        "engine/tests/test_dequant_ggml.cpp",
-        "engine/tests/test_gpu_",
-        "engine/tools/tona_gpu_",
-        "engine/tools/tona_expert_check",
-        "engine/tools/tona_gemm_",
-        "engine/tools/tona_wide_probe",
+        "engine/backends/hip/",
+        "engine/base/io/uring.cpp",
+        "engine/cpu/experts/experts.cpp",
+        "engine/cpu/experts/experts_act.h",
+        "engine/cpu/experts/experts_avx2.cpp",
+        "engine/cpu/experts/experts_decode.h",
+        "engine/cpu/experts/experts_decode_avx2.h",
+        "engine/cpu/experts/experts_dispatch.cpp",
+        "engine/cpu/experts/experts_internal.h",
+        "engine/gguf/tests/test_dequant_ggml.cpp",
     ),
     "Darwin": (
-        "engine/backend/metal/",
-        "engine/cpu/experts_unsupported.cpp",
-        "engine/io/uring_pread.cpp",
-        "engine/tools/tona_bench.cpp",
-        "engine/tools/tona_width_nll.cpp",
+        "engine/backends/metal/",
+        "engine/cpu/experts/experts_unsupported.cpp",
+        "engine/base/io/uring_pread.cpp",
+        "engine/apps/tona_bench.cpp",
+        "engine/apps/tona_width_nll.cpp",
     ),
     "Windows": (
-        "engine/backend/mem_win32.h",
-        "engine/io/uring_win32.cpp",
+        "engine/base/mem_win32.h",
+        "engine/base/io/uring_win32.cpp",
         "engine/update/fsutil_win32.cpp",
         "engine/update/proc_win32.cpp",
         "installer/core/hw_win32.cpp",
@@ -124,14 +117,14 @@ OTHER_PLATFORM = other_platform(SYSTEM)
 
 # Backends that build only with their option on (and their toolkit installed): a database configured without one
 # does not compile its sources, so they are linted by the `just lint` of a machine that has it on.
-OPTIONAL_BACKENDS = {"engine/backend/cuda/": "TONA_BACKEND_CUDA"}
+OPTIONAL_BACKENDS = {"engine/backends/cuda/": "TONA_BACKEND_CUDA"}
 
 # Test sources whose target engine/CMakeLists.txt configures only when an external file exists (the pinned llama.cpp
 # build, a model): a database configured without it does not list them, so they are linted where it does.
 OPTIONAL_TESTS = {
     "engine/tests/test_dequant_ggml.cpp": "the llama.cpp build (scripts/build-llamacpp.sh)",
-    "engine/tests/test_inkling_tokens.cpp": "the Inkling-2-Mini model file (TONA_INKLING_MODEL)",
-    "engine/tests/test_gpu_inkling_forward.cpp": "the HIP toolchain and the Inkling model (TONA_INKLING_MODEL)",
+    "engine/gguf/tests/test_inkling_tokens.cpp": "the Inkling-2-Mini model file (TONA_INKLING_MODEL)",
+    "engine/backends/hip/tests/test_gpu_inkling_forward.cpp": "the HIP toolchain and the Inkling model (TONA_INKLING_MODEL)",
 }
 
 
@@ -361,9 +354,23 @@ def host_only(db: str, files: list[str]) -> list[str]:
     return kept
 
 
+# Built only when a llama.cpp build sits next to the engine (engine/gguf/module.cmake); a configure without it has no
+# compile command for them
+LLAMACPP_ONLY = ("engine/gguf/tests/test_dequant_ggml.cpp",)
+
+
+def without_llamacpp_only(db: str, files: list[str]) -> list[str]:
+    known = database_files(db)
+    gone = [f for f in files if f in LLAMACPP_ONLY and str(repo_root() / f) not in known]
+    if gone:
+        print(f"tidy: {', '.join(gone)} needs a llama.cpp build, not configured here, not linted", file=sys.stderr)
+    return [f for f in files if f not in gone]
+
+
 def run_group(tc: Toolchain, db: str, files: list[str], jobs: int, system: bool = False) -> str:
     if system:
         files = host_only(db, files)
+    files = without_llamacpp_only(db, files)
     check_database(db, [f for f in files if not is_header(f)])
     sources, orphans = plan_sources(files, database_files(db))
     if system:

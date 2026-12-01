@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generates engine/model/{quant,unicode}_tables.h from the pinned llama.cpp sources (MIT).
+"""Generates engine/gguf/{quant,unicode}_tables.h from the pinned llama.cpp sources (MIT).
 
 Usage: tools/gen_tables.py [LLAMA_CPP_SRC]   (default: work/src/llama.cpp, see scripts/build-llamacpp.sh)
 """
@@ -107,7 +107,7 @@ def main() -> int:
         ("quant_tables_iq1s.h", quant_iq1s),
         ("unicode_tables.h", unicode),
     ]:
-        p = ROOT / "engine/model" / name
+        p = ROOT / "engine/gguf" / name
         p.write_text(fn(src))
         print(p.relative_to(ROOT))
     return 0

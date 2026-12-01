@@ -1,0 +1,650 @@
+# Path mapping of the target layout (docs/contribute/development.md, "Layout of the repository"), read by
+# tools/migrate_paths.py.
+#
+# Every path of the repository is mapped by the FIRST rule that matches, so specific rules come before general ones.
+#   kind = "regex"   `from` matches the whole path, `to` may use \1 \2 ...   (default)
+#   kind = "prefix"  `from` ends with "/", the rest of the path is kept
+#   stage = N        the rule is active from `--stage N` on (default 1); stage 2 moves the chat formats and the files of the layer table
+#   cuda = true      the rule is active with `--cuda-split` only (flat CUDA tree of an open branch)
+#   fallback = true  the rule catches files nobody classified; the script lists every file it maps, for a human
+# A path that no rule matches stays where it is.
+
+include_roots = ["engine", "installer"]
+
+# Top-level directories of engine/ in the target layout; a directory below engine/ that is in neither list is reported.
+new_roots = [
+    "apps", "backends", "base", "client", "cmake", "core", "cpu", "gguf", "media", "models", "offer", "server",
+    "testing", "third_party", "update",
+]
+old_roots = ["backend", "gpu", "io", "model", "spec", "tests", "tools"]
+
+# Files whose text is never rewritten: working state, vendored code, this tool and its tests.
+skip = [
+    "research/", "work/", "engine/third_party/", "tools/migrate/", "tools/migrate_paths.py",
+    "tools/tests/test_migrate_paths.py", ".git/",
+    "bench/agent/toolcall32.py",  # tool-call prompts: the workload names made-up paths, not files of this tree
+]
+
+# Instruction files (AGENTS.md, skills, ...) are changed by the maintainer only: the script never edits their text, it
+# lists the ones that still name an old path. Entries ending in "/" are prefixes, the others match a whole file name
+# anywhere or a whole path.
+instruction_files = [
+    "AGENTS.md", "CLAUDE.md", "SKILL.md", ".claude/", ".agents/", ".cursor/", ".github/skills/", "tools/agent_files/",
+    "docs/contribute/optimize-for-your-hardware.md", "CONTRIBUTING.md", "SECURITY.md",
+]
+
+# Programs renamed with the layout (D10): HIP-only tools carry the backend in their name. Every text the script rewrites
+# gets the new name; a name inside a longer word is left alone.
+[programs]
+tona-gpu-gen = "tona-hip-gen"
+tona-gpu-chain = "tona-hip-chain"
+tona-gpu-matvec = "tona-hip-matvec"
+tona-bolt-layers = "tona-hip-layers"
+tona-bolt-bench = "tona-hip-bench"
+tona-expert-check = "tona-hip-expert-check"
+tona-gemm-check = "tona-hip-gemm-check"
+tona-gemm-q-bench = "tona-hip-gemm-q-bench"
+tona-wide-probe = "tona-hip-wide-probe"
+
+# CMake variables that stand for a directory (path of the directory, repository relative).
+[cmake_vars]
+PROJECT_SOURCE_DIR = "engine"
+CMAKE_SOURCE_DIR = "engine"
+TONA_INSTALLER_DIR = "installer"
+TONA_REPO_DIR = "."
+TONA_OFFER_REPO = "."
+TONA_OFFER_DIR = "engine/offer"
+
+# Directory mentions in docs, scripts and CMake ("engine/gpu/"): the new home of the directory. `ambiguous` = its files
+# now live in several directories, so a human decides whether the mention still holds. Longest `from` first.
+[[dir]]
+cuda = true
+from = 'engine/backend/cuda/'
+to = 'engine/backends/cuda/'
+
+[[dir]]
+from = 'engine/gpu/arch/'
+to = 'engine/backends/hip/models/'
+
+[[dir]]
+from = 'engine/gpu/probe/'
+to = 'engine/backends/hip/probe/'
+
+[[dir]]
+from = 'engine/gpu/'
+to = 'engine/backends/hip/'
+
+[[dir]]
+from = 'engine/backend/metal/'
+to = 'engine/backends/metal/'
+
+[[dir]]
+ambiguous = true
+from = 'engine/backend/'
+to = 'engine/core/'
+
+[[dir]]
+ambiguous = true
+from = 'engine/model/'
+to = 'engine/models/'
+
+[[dir]]
+ambiguous = true
+from = 'engine/tests/'
+to = 'engine/testing/'
+
+[[dir]]
+ambiguous = true
+from = 'engine/vision/'
+to = 'engine/media/image/'
+
+[[dir]]
+from = 'engine/tools/'
+to = 'engine/apps/'
+
+[[dir]]
+from = 'engine/io/'
+to = 'engine/base/io/'
+
+[[dir]]
+from = 'engine/spec/'
+to = 'engine/core/spec/'
+
+# ---------------------------------------------------------------------------------------------------------------------
+# CUDA branches (flat engine/backend/cuda/): --cuda-split. Ornith = qwen35moe (unprefixed files), q4_ = qwen4exp, nh_ = nemotron_h.
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Stage 2: files whose module follows from their includes (the layer table engine/layers.toml); they match old and
+# stage-1 paths, so open branches and this tree map the same
+
+# Ops that more than one model uses (the Coder's attention in Bolt's drafter, DeltaNet and MTP in Ornith)
+[[rule]]
+stage = 2
+from = 'engine/(?:gpu|backends/hip/models/qwen4exp)/((?:mega_op_(?:attn|dattn|draft|draft_ext|qsa|idx|topk|dn|mtp|mtp_dyn)|topk_dev)\.h)'
+to = 'engine/backends/hip/kernels/ops/\1'
+
+# Headers of the shared GEMM and prefill code that one model implements
+[[rule]]
+stage = 2
+from = 'engine/(?:gpu|backends/hip/models/nemotron_h)/(gemm_q_bolt\.h)'
+to = 'engine/backends/hip/kernels/gemm/\1'
+
+[[rule]]
+stage = 2
+from = 'engine/(?:gpu|backends/hip/models/nemotron_h)/(prefill_kvstore\.h)'
+to = 'engine/backends/hip/kernels/\1'
+
+# Parts of the runtime: the Mega object holds them (the dynamic MTP head, the LiLiCorr drafter)
+[[rule]]
+stage = 2
+from = 'engine/(?:gpu|backends/hip/models/qwen4exp)/(mega_mtp_dyn\.(?:h|cpp))'
+to = 'engine/backends/hip/runtime/\1'
+
+[[rule]]
+stage = 2
+from = 'engine/(?:gpu|backends/hip/models/nemotron_h)/(lilicorr_gpu\.(?:h|cpp))'
+to = 'engine/backends/hip/runtime/\1'
+
+[[rule]]
+stage = 2
+from = 'engine/cpu/dflash\.(h|cpp)'
+to = 'engine/models/nemotron_h/dflash.\1'
+
+[[rule]]
+stage = 2
+from = 'engine/server/server_main\.cpp'
+to = 'engine/apps/tona_server.cpp'
+
+[[rule]]
+stage = 2
+from = 'engine/(?:tests|base/tests|models/nemotron_h/tests)/(test_nan_guard|test_lilicorr)\.cpp'
+to = 'engine/server/tests/\1.cpp'
+
+[[rule]]
+stage = 2
+from = 'engine/(?:tests|models/nemotron_h/tests)/(test_route_policy\.cpp|route_ref_data\.h)'
+to = 'engine/core/tests/\1'
+
+[[rule]]
+cuda = true
+from = 'engine/backend/cuda/(?:kernels/)?q4_(.*)'
+to = 'engine/backends/cuda/models/qwen4exp/\1'
+
+[[rule]]
+cuda = true
+from = 'engine/backend/cuda/(?:kernels/)?nh_(.*)'
+to = 'engine/backends/cuda/models/nemotron_h/\1'
+
+[[rule]]
+cuda = true
+from = 'engine/backend/cuda/kernels/(mamba2|lc_ops|lc_topk)\.h'
+to = 'engine/backends/cuda/models/nemotron_h/\1.h'
+
+[[rule]]
+cuda = true
+from = 'engine/backend/cuda/lilicorr\.(cu|h)'
+to = 'engine/backends/cuda/models/nemotron_h/lilicorr.\1'
+
+[[rule]]
+cuda = true
+from = 'engine/backend/cuda/(backend|plan|prefill|prefill_moe|runner|runner_state|seq|weights|mtp)\.(cu|h)'
+to = 'engine/backends/cuda/models/qwen35moe/\1.\2'
+
+[[rule]]
+cuda = true
+from = 'engine/backend/cuda/(cublaslt|cuda|device|offload)\.(cu|h)'
+to = 'engine/backends/cuda/runtime/\1.\2'
+
+[[rule]]
+cuda = true
+from = 'engine/backend/cuda/kernels/(.*)'
+to = 'engine/backends/cuda/kernels/\1'
+
+[[rule]]
+cuda = true
+from = 'engine/backend/cuda/tests/(.*)'
+to = 'engine/backends/cuda/tests/\1'
+
+[[rule]]
+cuda = true
+kind = "prefix"
+from = 'engine/backend/cuda/'
+to = 'engine/backends/cuda/'
+
+# ---------------------------------------------------------------------------------------------------------------------
+# base/: environment, platform and numerics utilities without model or backend knowledge
+
+[[rule]]
+from = 'engine/backend/(env|runtime_env|omp_guard|nan_guard|stall|mem_macos|mem_win32)\.h'
+to = 'engine/base/\1.h'
+
+[[rule]]
+from = 'engine/model/progress\.(h|cpp)'
+to = 'engine/base/progress.\1'
+
+[[rule]]
+kind = "prefix"
+from = 'engine/io/'
+to = 'engine/base/io/'
+
+# ---------------------------------------------------------------------------------------------------------------------
+# gguf/: file formats, quantization, tokenizer
+
+[[rule]]
+from = 'engine/model/(gguf|hasher|quant\w*|tokenizer|unicode\w*|pretok_\w+)\.(h|cpp)'
+to = 'engine/gguf/\1.\2'
+
+# ---------------------------------------------------------------------------------------------------------------------
+# models/: one directory per architecture; nothing here knows a backend
+
+[[rule]]
+from = 'engine/model/(arch|model_base|model_registry|binder|blocks)\.(h|cpp)'
+to = 'engine/models/\1.\2'
+
+[[rule]]
+from = 'engine/backend/rope_yarn\.h'
+to = 'engine/models/rope_yarn.h'
+
+[[rule]]
+from = 'engine/model/mtp_vocab(\w*)\.inc'
+to = 'engine/models/qwen4exp/data/mtp_vocab\1.inc'
+
+[[rule]]
+from = 'engine/model/ple\.h'
+to = 'engine/models/qwen4exp/ple.h'
+
+[[rule]]
+from = 'engine/backend/(idx_share|ple_prefetch|ple_stats|mtp_vocab)\.h'
+to = 'engine/models/qwen4exp/\1.h'
+
+[[rule]]
+from = 'engine/model/qwen4exp\.(h|cpp)'
+to = 'engine/models/qwen4exp/qwen4exp.\1'
+
+[[rule]]
+from = 'engine/model/qwen35moe\.(h|cpp)'
+to = 'engine/models/qwen35moe/qwen35moe.\1'
+
+[[rule]]
+from = 'engine/model/nemotron_h_moe\.(h|cpp)'
+to = 'engine/models/nemotron_h/nemotron_h_moe.\1'
+
+[[rule]]
+from = 'engine/backend/route_policy\.h'
+to = 'engine/models/nemotron_h/route_policy.h'
+
+# branches: Inkling and Kolibri
+[[rule]]
+from = 'engine/model/(inkling\w*)\.(h|cpp)'
+to = 'engine/models/inkling/\1.\2'
+
+[[rule]]
+from = 'engine/model/(kolibri\w*)\.(h|cpp)'
+to = 'engine/models/kolibri/\1.\2'
+
+# f32 oracles per model (cpu/ref_*): mechanism in models/ref/, oracle next to its model
+[[rule]]
+from = 'engine/cpu/ref_qwen4exp\.(h|cpp)'
+to = 'engine/models/qwen4exp/ref/ref_qwen4exp.\1'
+
+[[rule]]
+from = 'engine/cpu/ref_qwen35moe\.(h|cpp)'
+to = 'engine/models/qwen35moe/ref/ref_qwen35moe.\1'
+
+[[rule]]
+from = 'engine/cpu/(ref_nemotron_h|ref_mamba2|lilicorr)\.(h|cpp)'
+to = 'engine/models/nemotron_h/ref/\1.\2'
+
+[[rule]]
+from = 'engine/cpu/(ref_inkling\w*)\.(h|cpp)'
+to = 'engine/models/inkling/ref/\1.\2'
+
+[[rule]]
+from = 'engine/cpu/(ref|ref_blocks|ref_factory|ref_helper|ref_ops)\.(h|cpp)'
+to = 'engine/models/ref/\1.\2'
+
+# vision (branch): decode and preprocessing are model-neutral, the tower belongs to the model that ships it (D12)
+[[rule]]
+from = 'engine/vision/(image_decode|preprocess|sha256)\.(h|cpp)'
+to = 'engine/media/image/\1.\2'
+
+[[rule]]
+from = 'engine/vision/encoder_hip(\w*)\.(h|hip)'
+to = 'engine/backends/hip/models/qwen35moe/vision/encoder_hip\1.\2'
+
+[[rule]]
+kind = "prefix"
+from = 'engine/vision/'
+to = 'engine/models/qwen35moe/vision/'
+
+# ---------------------------------------------------------------------------------------------------------------------
+# cpu/: ISA kernels shared by all backends
+
+[[rule]]
+from = 'engine/cpu/(experts\w*)\.(h|cpp)'
+to = 'engine/cpu/experts/\1.\2'
+
+[[rule]]
+kind = "prefix"
+from = 'engine/cpu/'
+to = 'engine/cpu/'
+
+# ---------------------------------------------------------------------------------------------------------------------
+# core/: backend-neutral runtime
+
+[[rule]]
+from = 'engine/backend/(budget|ram_governor|vram_governor|va_ledger|priority|kv_dynamic|kv_pool|slot_patch|snap_layout)\.h'
+to = 'engine/core/memory/\1.h'
+
+[[rule]]
+from = 'engine/backend/(class_lru|expert_\w+|route_rank|cpu_cost)\.h'
+to = 'engine/core/experts/\1.h'
+
+[[rule]]
+from = 'engine/backend/(mtp_scorer|mtp_track)\.(h|cpp)'
+to = 'engine/core/spec/\1.\2'
+
+[[rule]]
+kind = "prefix"
+from = 'engine/spec/'
+to = 'engine/core/spec/'
+
+# ---------------------------------------------------------------------------------------------------------------------
+# backends/metal: the directory moves as it is (it cannot be built and checked here; its inner split into
+# runtime/kernels/models is for a contributor with a Mac)
+
+[[rule]]
+kind = "prefix"
+from = 'engine/backend/metal/'
+to = 'engine/backends/metal/'
+
+# ---------------------------------------------------------------------------------------------------------------------
+# core/ fallback for the rest of engine/backend/ (backend.h, options.h, registry.*, host_logits.h, host_trace.h, ...)
+
+[[rule]]
+from = 'engine/backend/(image_rows\.h)'
+to = 'engine/core/\1'
+
+[[rule]]
+from = 'engine/backend/(builtin\.h|register_all\.cpp\.in|auto_order\.txt)'
+to = 'engine/backends/\1'
+
+[[rule]]
+fallback = true
+kind = "prefix"
+from = 'engine/backend/'
+to = 'engine/core/'
+
+# ---------------------------------------------------------------------------------------------------------------------
+# backends/hip (today engine/gpu/)
+
+[[rule]]
+from = 'engine/gpu/arch/([^/]+)/(.*)'
+to = 'engine/backends/hip/models/\1/\2'
+
+[[rule]]
+kind = "prefix"
+from = 'engine/gpu/probe/'
+to = 'engine/backends/hip/probe/'
+
+[[rule]]
+from = 'engine/gpu/\.clang-tidy'
+to = 'engine/backends/hip/.clang-tidy'
+
+# model-specific files of the megakernel runtime (R6): Coder (qwen4exp)
+[[rule]]
+from = 'engine/gpu/((?:mega_op_(?:dn|qsa|idx|ple|dattn|mtp|mtp_dyn|draft|draft_ext|topk)|mega_mtp|mega_mtp_dyn|prefill_(?:dn|qsa|topk|ple|hc)|topk_dev)\.(?:h|cpp|hip))'
+to = 'engine/backends/hip/models/qwen4exp/\1'
+
+# Bolt (nemotron_h)
+[[rule]]
+from = 'engine/gpu/((?:mega_op_(?:mamba|moe_latent|route_sig)|prefill_(?:mamba|mamba_ssd|moe_latent|kvstore|route_sig)|gemm_q_bolt|gemm_dequant_bolt|lilicorr_gpu|lilicorr_gpu_kernels|mamba_dev|route_sig_dev)\.(?:h|cpp|hip))'
+to = 'engine/backends/hip/models/nemotron_h/\1'
+
+# Inkling (branch)
+[[rule]]
+from = 'engine/gpu/(\w*inkling\w*\.(?:h|cpp|hip))'
+to = 'engine/backends/hip/models/inkling/\1'
+
+# the registry entry of the backend
+[[rule]]
+from = 'engine/gpu/(register\.(?:h|cpp))'
+to = 'engine/backends/hip/\1'
+
+# platform probes
+[[rule]]
+from = 'engine/gpu/((?:kfd_smi|pcie_link|gtt|gtt_budget|cu_mask|clock_hold|trace_path|guarded_copy|device_probe)\.(?:h|cpp))'
+to = 'engine/backends/hip/platform/\1'
+
+# device code: kernels (model-neutral)
+[[rule]]
+from = 'engine/gpu/(matvec\w*\.(?:h|hip))'
+to = 'engine/backends/hip/kernels/matvec/\1'
+
+[[rule]]
+from = 'engine/gpu/(gemm\w*\.(?:h|hip))'
+to = 'engine/backends/hip/kernels/gemm/\1'
+
+[[rule]]
+from = 'engine/gpu/(mega_op_\w+\.h)'
+to = 'engine/backends/hip/kernels/ops/\1'
+
+[[rule]]
+from = 'engine/gpu/((?:attn_wmma\d|fattn_tile|fattn_wave|lds_sync|wait_clock|yarn_dev|mega_dev|mega_kernel|mega_kernels|mega_ops|forward_util|prefill_dev|prefill_kernels|ops|forward|forward_moe|prefill_\w+)\.(?:h|hip))'
+to = 'engine/backends/hip/kernels/\1'
+
+[[rule]]
+from = 'engine/gpu/(\w+\.hip)'
+to = 'engine/backends/hip/kernels/\1'
+
+# everything else: the host runtime
+[[rule]]
+fallback = true
+kind = "prefix"
+from = 'engine/gpu/'
+to = 'engine/backends/hip/runtime/'
+
+# ---------------------------------------------------------------------------------------------------------------------
+# server/: chat formats move to the models (D7, stage 2)
+
+[[rule]]
+stage = 2
+from = 'engine/server/(chat|chat_format|chat_util|chat_tokens|chat_segments)\.(h|cpp)'
+to = 'engine/models/chat/\1.\2'
+
+[[rule]]
+stage = 2
+from = 'engine/server/(chat_qwen3\w*)\.(h|cpp)'
+to = 'engine/models/chat/\1.\2'
+
+[[rule]]
+stage = 2
+from = 'engine/server/chat_(nemotron\w*)\.(h|cpp)'
+to = 'engine/models/nemotron_h/chat/chat_\1.\2'
+
+[[rule]]
+stage = 2
+from = 'engine/server/chat_(inkling\w*)\.(h|cpp)'
+to = 'engine/models/inkling/chat/chat_\1.\2'
+
+[[rule]]
+stage = 2
+from = 'engine/server/chat_(kolibri\w*)\.(h|cpp)'
+to = 'engine/models/kolibri/chat/chat_\1.\2'
+
+[[rule]]
+kind = "prefix"
+from = 'engine/server/'
+to = 'engine/server/'
+
+# ---------------------------------------------------------------------------------------------------------------------
+# client/: split by role so no directory passes 60 files (D6)
+
+[[rule]]
+from = 'engine/client/(agent\w*\.(?:h|cpp))'
+to = 'engine/client/agents/\1'
+
+[[rule]]
+from = 'engine/client/((?:commands\w*|manage_cmd|service_cmd|update_cmd|doctor)\.(?:h|cpp))'
+to = 'engine/client/commands/\1'
+
+[[rule]]
+from = 'engine/client/((?:view\w*|server_view|screen|term|ui|keys\w*|format|text|languages)\.(?:h|cpp)|texts_\w+\.inc)'
+to = 'engine/client/views/\1'
+
+# ---------------------------------------------------------------------------------------------------------------------
+# apps/: program mains; HIP-only probes move to the backend
+
+[[rule]]
+from = 'engine/tools/tona_gpu_gen(\w*)\.(cpp|h)'
+to = 'engine/backends/hip/tools/tona_hip_gen\1.\2'
+
+[[rule]]
+from = 'engine/tools/tona_bolt_(bench|layers)\.cpp'
+to = 'engine/backends/hip/tools/tona_hip_\1.cpp'
+
+[[rule]]
+from = 'engine/tools/tona_gpu_(chain|matvec)\.hip'
+to = 'engine/backends/hip/tools/tona_hip_\1.hip'
+
+[[rule]]
+from = 'engine/tools/(tona_hip_check\.h|tona_wide_probe\w*\.(?:h|hip)|tona_prompt_list\.(?:h|cpp)|tona_\w+\.hip)'
+to = 'engine/backends/hip/tools/\1'
+
+[[rule]]
+from = 'engine/tools/(tona_args\.h)'
+to = 'engine/base/\1'
+
+[[rule]]
+kind = "prefix"
+from = 'engine/tools/'
+to = 'engine/apps/'
+
+# ---------------------------------------------------------------------------------------------------------------------
+# tests next to their module (D2); shared fixtures in testing/
+
+[[rule]]
+from = 'engine/tests/(test_support|test_guard|lilicorr_fixture)\.h'
+to = 'engine/testing/\1.h'
+
+[[rule]]
+kind = "prefix"
+from = 'engine/tests/fuzz/'
+to = 'engine/testing/fuzz/'
+
+[[rule]]
+from = 'engine/tests/data/(chat_cases\w*\.json|route_ref\.txt|yarn_ref\.txt)'
+to = 'engine/testing/data/\1'
+
+[[rule]]
+kind = "prefix"
+from = 'engine/tests/data/client/'
+to = 'engine/client/tests/data/'
+
+[[rule]]
+kind = "prefix"
+from = 'engine/tests/data/update/'
+to = 'engine/update/tests/data/'
+
+[[rule]]
+from = 'engine/tests/data/(.*)'
+to = 'engine/testing/data/\1'
+
+[[rule]]
+from = 'engine/tests/((?:test_(?:agent_commands|agent_launch|client_\w+|service_cmd|tona_main|update_cmd)|client_testkit|list_testkit|fake_tona_server)\.\w+)'
+to = 'engine/client/tests/\1'
+
+[[rule]]
+from = 'engine/tests/((?:test_update_(?:fetch|install|manifest|minisig|script_service|switch|updater)|update_test\w+)\.\w+)'
+to = 'engine/update/tests/\1'
+
+[[rule]]
+from = 'engine/tests/(test_offer\.cpp)'
+to = 'engine/offer/tests/\1'
+
+[[rule]]
+from = 'engine/tests/((?:test_(?:api_\w+|chat|chat_\w+|checkpoint_file|drafter_options|hold_policy|http_util|job|kv_pool|preempt|pyjson|request_guard|request_options|run_split|sampling|suffix_index)|preempt_fixture)\.\w+|chat_vs_jinja\.py)'
+to = 'engine/server/tests/\1'
+
+[[rule]]
+from = 'engine/tests/(test_(?:suffix|draft_calib|cycle_gate)\.cpp)'
+to = 'engine/core/spec/tests/\1'
+
+# branches: vision (D12), Kolibri
+[[rule]]
+from = 'engine/tests/(test_vision_(?:decode|preprocess)\.cpp)'
+to = 'engine/media/image/tests/\1'
+
+[[rule]]
+from = 'engine/tests/(test_vision_(?:encoder|mmproj|tokens)\.cpp)'
+to = 'engine/models/qwen35moe/vision/tests/\1'
+
+[[rule]]
+from = 'engine/tests/(test_image_rows\.cpp)'
+to = 'engine/core/tests/\1'
+
+[[rule]]
+from = 'engine/tests/(kolibri\w*\.py)'
+to = 'engine/models/kolibri/tests/\1'
+
+[[rule]]
+from = 'engine/tests/(test_nvfp4_round\.cpp)'
+to = 'engine/gguf/tests/\1'
+
+[[rule]]
+from = 'engine/tests/(test_(?:backend_registry|cpu_cost|env_budget|expert_host|expert_layout|expert_route|expert_tiers|kv_dynamic|mtp_scorer|mtp_shared|ram_governor|route_rank|shared_host|slot_patch|vram_governor)\.cpp)'
+to = 'engine/core/tests/\1'
+
+[[rule]]
+from = 'engine/tests/(test_(?:nan_guard|omp_guard|progress|runtime_env|stall|uring)\.cpp)'
+to = 'engine/base/tests/\1'
+
+[[rule]]
+from = 'engine/tests/((?:test_(?:gguf|quant|quant_tile|tokenizer|dequant_ggml|inkling_tokens)\.cpp)|tokenizer_vs_\w+\.py)'
+to = 'engine/gguf/tests/\1'
+
+[[rule]]
+from = 'engine/tests/(test_(?:model_arch|ref_ops|rope_yarn)\.cpp)'
+to = 'engine/models/tests/\1'
+
+[[rule]]
+from = 'engine/tests/(test_ple_prefetch\.cpp)'
+to = 'engine/models/qwen4exp/tests/\1'
+
+[[rule]]
+from = 'engine/tests/(test_qwen35moe\.cpp)'
+to = 'engine/models/qwen35moe/tests/\1'
+
+[[rule]]
+from = 'engine/tests/((?:test_(?:nemotron_h|lilicorr|route_policy)\.cpp)|route_ref_data\.h)'
+to = 'engine/models/nemotron_h/tests/\1'
+
+[[rule]]
+from = 'engine/tests/(test_(?:inkling2_loop|ref_inkling_ops)\.cpp)'
+to = 'engine/models/inkling/tests/\1'
+
+[[rule]]
+from = 'engine/tests/(test_cpu_experts\w*\.cpp)'
+to = 'engine/cpu/tests/\1'
+
+[[rule]]
+from = 'engine/tests/(test_prompt_list\.cpp|test_hip_probe\.cpp)'
+to = 'engine/backends/hip/tests/\1'
+
+[[rule]]
+from = 'engine/tests/(attn_wmma_ref|fattn_\w+|mega_rig|test_gpu_\w+)\.(\w+)'
+to = 'engine/backends/hip/tests/\1.\2'
+
+[[rule]]
+from = 'engine/tests/(vision_fixture\.h)'
+to = 'engine/testing/\1'
+
+[[rule]]
+from = 'engine/tests/(test_class_lru\.cpp)'
+to = 'engine/backends/hip/tests/\1'
+
+[[rule]]
+fallback = true
+kind = "prefix"
+from = 'engine/tests/'
+to = 'engine/backends/hip/tests/'

@@ -1,4 +1,4 @@
-"""Random tensor data in the quantized layouts of the engine (engine/model/quant.cpp, tools/gguf_info.py).
+"""Random tensor data in the quantized layouts of the engine (engine/gguf/quant.cpp, tools/gguf_info.py).
 
 Quant payloads are random bytes; only the scale fields are set, so that the weights have a known size and no
 block carries a constant offset (random bytes in a Q4_K block would give all-positive weights).
@@ -40,7 +40,7 @@ NVFP4_CODE_RMS = math.sqrt(34.25)
 
 
 def ue4m3_half(x: int) -> float:
-    """The scale byte as engine/model/quant.cpp reads it (UE4M3, halved): 0 and 0x7F give 0."""
+    """The scale byte as engine/gguf/quant.cpp reads it (UE4M3, halved): 0 and 0x7F give 0."""
     if x in (0, 0x7F):
         return 0.0
     exp, man = (x >> 3) & 0xF, x & 7

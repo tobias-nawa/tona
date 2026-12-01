@@ -3,9 +3,9 @@
 #include <algorithm>
 #include <cstdlib>
 
-#include "backend/env.h"
-#include "backend/priority.h"
-#include "model/progress.h"
+#include "base/env.h"
+#include "base/progress.h"
+#include "core/memory/priority.h"
 #include "server/http_util.h"
 
 namespace tona::server {
@@ -445,7 +445,7 @@ void Engine::start_generation(std::shared_ptr<Job> jp) {
     a->t0 = std::chrono::steady_clock::now();
     a->resumed_at = a->t0;
     a->resume_passes = 0;
-    a->s0 = gen_.mega().stats();
+    a->s0 = gen_.backend().stats();
     Act* ap = a.get();
     a->st = gen_.begin(max_tokens, [this, ap](int32_t t) { return on_token(*ap, t); }, j.smp, weight(j));
     act_.push_back(std::move(a));

@@ -1,0 +1,335 @@
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+
+#include "base/env.h"
+#include "backends/hip/runtime/inkling/kernels.h"
+#include "backends/hip/runtime/inkling/reduce_dev.h"
+
+namespace tona::gpu::inkling {
+
+namespace {
+
+constexpr int kThreads = 256;
+constexpr int kMaxStates = 15;  // blocks + the current state in the depth attention
+constexpr int kMaxTaps = 8;
+constexpr float kDepthEps = 1e-6f;  // the depth attention's RMS norm (ref::depth_mix)
+
+__device__ void rms_row(const RmsRows& a, int row) {
+    const float* x = a.x + (int64_t)row * a.n;
+    float* out = a.out + (int64_t)row * a.n;
+    float ss = 0;
+    for (int i = threadIdx.x; i < a.n; i += blockDim.x) ss += x[i] * x[i];
+    const float f = 1.0f / sqrtf(block_sum(ss) / a.n + a.eps);
+    for (int i = threadIdx.x; i < a.n; i += blockDim.x) out[i] = x[i] * f * (a.w ? a.w[i] : 1.0f);
+}
+
+__global__ void k_rms_rows(RmsRows a) { rms_row(a, blockIdx.x); }
+
+__global__ void k_ctl_norm(CtlNorm a) {
+    const float* x = blockIdx.x ? a.b : a.a;
+    float* out = a.out + (int64_t)blockIdx.x * a.d;
+    float ss = 0;
+    for (int i = threadIdx.x; i < a.d; i += blockDim.x) ss += x[i] * x[i];
+    const float f = 1.0f / sqrtf(block_sum(ss) / a.d + a.eps);
+    for (int i = threadIdx.x; i < a.d; i += blockDim.x) out[i] = x[i] * f;
+}
+
+__device__ void clip_row(const ClipRows& a, int row) {
+    float* x = a.x + (int64_t)row * a.n;
+    const float* scale = a.scale ? a.scale + (int64_t)(row % a.period) * a.n : nullptr;
+    float ss = 0;
+    for (int i = threadIdx.x; i < a.n; i += blockDim.x) {
+        if (scale) x[i] *= scale[i];
+        ss += x[i] * x[i];
+    }
+    const float f = a.t / fmaxf(sqrtf(block_sum(ss)), a.t);
+    for (int i = threadIdx.x; i < a.n; i += blockDim.x) x[i] *= f;
+}
+
+__global__ void k_clip_rows(ClipRows a) { clip_row(a, blockIdx.x); }
+
+// Block (row, job): the clips of q, k and r and the norm of v of one token in one launch; a block past its job's rows
+// leaves at once
+__global__ void k_qkvr_rows(QkvrRows a) {
+    const ClipRows* c = blockIdx.y == 0 ? &a.q : blockIdx.y == 1 ? &a.k : &a.r;
+    if (blockIdx.y == 3) {
+        if ((int)blockIdx.x < a.v.rows) rms_row(a.v, blockIdx.x);
+    } else if ((int)blockIdx.x < c->rows) {
+        clip_row(*c, blockIdx.x);
+    }
+}
+
+// Block (q, t): query q of token t
+__global__ void k_depth_mix(DepthMix a) {
+    __shared__ float inv[kMaxStates], prob[kMaxStates];
+    const int d = a.d, ns = a.nb + 1, t = blockIdx.y;
+    const float* q = a.queries + (int64_t)blockIdx.x * d;
+    const float* blocks = a.blocks + t * a.block_stride;
+    const float* cur = a.cur + (int64_t)t * d;
+    auto state = [&](int s) { return s < a.nb ? blocks + (int64_t)(a.nb - 1 - s) * d : cur; };
+    for (int s = 0; s < ns; s++) {
+        const float* x = state(s);
+        float ss = 0, dot = 0;
+        for (int i = threadIdx.x; i < d; i += blockDim.x) ss += x[i] * x[i];
+        ss = block_sum(ss);
+        const float f = 1.0f / sqrtf(ss / d + kDepthEps);
+        for (int i = threadIdx.x; i < d; i += blockDim.x) dot += x[i] * f * q[i];
+        dot = block_sum(dot);
+        if (threadIdx.x == 0) {
+            inv[s] = f;
+            prob[s] = dot / sqrtf((float)d);
+        }
+    }
+    __syncthreads();
+    if (threadIdx.x == 0) {
+        float mx = prob[0], sum = 0;
+        for (int s = 1; s < ns; s++) mx = fmaxf(mx, prob[s]);
+        for (int s = 0; s < ns; s++) sum += (prob[s] = expf(prob[s] - mx));
+        for (int s = 0; s < ns; s++) prob[s] /= sum;
+    }
+    __syncthreads();
+    float* out = a.out + ((int64_t)t * a.nq + blockIdx.x) * d;
+    for (int i = threadIdx.x; i < d; i += blockDim.x) {
+        float acc = 0;
+        for (int s = 0; s < ns; s++) acc += prob[s] * (state(s)[i] * inv[s]);
+        out[i] = acc;
+    }
+}
+
+// The same mix in one pass over the states: every thread adds up the square sum and the dot with the query of ALL
+// states (ns <= 15) for its channels, one batched block reduction gives all 2 ns sums, then the softmax and the
+// weighted sum. The block version above takes two block reductions per state (18 in a row for 9 states, 1.5 ms of a
+// decode pass). The dot is taken on the raw state and scaled by the norm factor afterwards, so the rounding differs
+// from the version above (rule 3). With a.norm set, the RMS norm with the weight of this query follows in the same
+// block, in the order of k_rms_rows (bit-identical to the separate launch). Block (q, t); d <= kMaxPer * 256.
+constexpr int kMixThreads = 768;  // d = 2304 is three channels per thread; 24 waves
+constexpr int kMaxPer = 4;
+
+struct MixShared {
+    float part[kMixThreads / kWave][2 * kMaxStates], tot[2 * kMaxStates], inv[kMaxStates], prob[kMaxStates];
+};
+
+struct MixStates {
+    const float *blocks, *cur;
+    int nb, d;
+    __device__ const float* operator()(int s) const { return s < nb ? blocks + (int64_t)(nb - 1 - s) * d : cur; }
+};
+
+// The batched block reduction of the square sums and dots of every state into sh.tot
+__device__ void mix_reduce(MixShared& sh, const float (&ss)[kMaxStates], const float (&dot)[kMaxStates], int ns) {
+    const int wave = threadIdx.x / kWave, lane = threadIdx.x % kWave;
+#pragma unroll
+    for (int s = 0; s < kMaxStates; s++)
+        if (s < ns) {
+            float a1 = ss[s], a2 = dot[s];
+            for (int off = kWave / 2; off > 0; off /= 2)
+                a1 += __shfl_xor(a1, off, kWave), a2 += __shfl_xor(a2, off, kWave);
+            if (lane == 0) sh.part[wave][s] = a1, sh.part[wave][kMaxStates + s] = a2;
+        }
+    __syncthreads();
+    if (threadIdx.x < 2 * kMaxStates && (int)(threadIdx.x % kMaxStates) < ns) {
+        float v = 0;
+        for (int w = 0; w < kMixThreads / kWave; w++) v += sh.part[w][threadIdx.x];
+        sh.tot[threadIdx.x] = v;
+    }
+    __syncthreads();
+}
+
+__device__ void mix_softmax(MixShared& sh, int ns, int d) {
+    float mx = -INFINITY, sum = 0;
+    for (int s = 0; s < ns; s++) {
+        sh.inv[s] = 1.0f / sqrtf(sh.tot[s] / d + kDepthEps);
+        sh.prob[s] = sh.tot[kMaxStates + s] * sh.inv[s] / sqrtf((float)d);
+        mx = fmaxf(mx, sh.prob[s]);
+    }
+    for (int s = 0; s < ns; s++) sum += (sh.prob[s] = expf(sh.prob[s] - mx));
+    for (int s = 0; s < ns; s++) sh.prob[s] /= sum;
+}
+
+__global__ void __launch_bounds__(kMixThreads) k_depth_mix_batched(DepthMix a) {
+    __shared__ MixShared sh;
+    const int d = a.d, ns = a.nb + 1, t = blockIdx.y;
+    const float* q = a.queries + (int64_t)blockIdx.x * d;
+    const MixStates state{a.blocks + t * a.block_stride, a.cur + (int64_t)t * d, a.nb, d};
+    float ss[kMaxStates] = {}, dot[kMaxStates] = {};
+    for (int i = threadIdx.x; i < d; i += kMixThreads) {
+        const float qi = q[i];
+#pragma unroll
+        for (int s = 0; s < kMaxStates; s++)
+            if (s < ns) {
+                const float x = state(s)[i];
+                ss[s] += x * x, dot[s] += x * qi;
+            }
+    }
+    mix_reduce(sh, ss, dot, ns);
+    if (threadIdx.x == 0) mix_softmax(sh, ns, d);
+    __syncthreads();
+    float v[kMaxPer], ss2 = 0;
+    for (int i = threadIdx.x, k = 0; i < d; i += kMixThreads, k++) {
+        float acc = 0;
+        for (int s = 0; s < ns; s++) acc += sh.prob[s] * (state(s)[i] * sh.inv[s]);
+        v[k] = acc, ss2 += acc * acc;
+    }
+    const float* w = a.norm[blockIdx.x];
+    const float f = w ? 1.0f / sqrtf(block_sum(ss2) / d + a.norm_eps) : 1.0f;
+    float* out = a.out + ((int64_t)t * a.nq + blockIdx.x) * d;
+    for (int i = threadIdx.x, k = 0; i < d; i += kMixThreads, k++) out[i] = w ? v[k] * f * w[i] : v[k];
+}
+
+// One thread per channel walks the tokens in order and keeps the last taps-1 inputs in registers
+__device__ void short_conv_channel(const ShortConv& a, int c) {
+    float in[kMaxTaps];
+    for (int i = 0; i < a.taps - 1; i++) in[i] = a.hist[(int64_t)i * a.ch + c];
+    const int heads = a.dyn ? a.ch / a.per_head : 0;
+    const float f = 1.0f / sqrtf((float)((a.dyn ? 2 : 1) * a.taps + 1));
+    for (int t = 0; t < a.tokens; t++) {
+        const float x = a.x[(int64_t)t * a.ch + c];
+        in[a.taps - 1] = x;
+        float acc = 0;
+        for (int i = 0; i < a.taps; i++) acc += in[i] * a.w[(int64_t)c * a.taps + i];
+        if (a.dyn) {
+            const float* dyn = a.dyn + ((int64_t)t * heads + c / a.per_head) * a.taps;
+            for (int lag = 0; lag < a.taps; lag++) acc += in[a.taps - 1 - lag] * dyn[lag];
+        }
+        a.out[(int64_t)t * a.ch + c] = (x + acc) * f;
+        for (int i = 0; i < a.taps - 1; i++) in[i] = in[i + 1];
+    }
+    for (int i = 0; i < a.taps - 1; i++) a.hist[(int64_t)i * a.ch + c] = in[i];
+}
+
+__global__ void k_short_conv(ShortConv a) {
+    const int c = blockIdx.x * blockDim.x + threadIdx.x;
+    if (c < a.ch) short_conv_channel(a, c);
+}
+
+__global__ void k_short_conv_pair(ShortConvPair p) {
+    const ShortConv& a = blockIdx.y ? p.b : p.a;
+    const int c = blockIdx.x * blockDim.x + threadIdx.x;
+    if (c < a.ch) short_conv_channel(a, c);
+}
+
+__global__ void k_controller_mix(ControllerMix a) {
+    const int64_t i = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= (int64_t)a.tokens * a.d) return;
+    const int64_t t = i / a.d, k = i % a.d;
+    a.out[i] = (a.cur[i] - tanhf(a.forget[i]) * a.cur[i]) + tanhf(a.gain[i]) * a.msg[t * a.msg_stride + k];
+}
+
+__global__ void k_concat_rows(const float* a, const float* b, int64_t b_stride, float* out, int d, int tokens) {
+    const int64_t i = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= (int64_t)tokens * 2 * d) return;
+    const int64_t t = i / (2 * d), k = i % (2 * d);
+    out[i] = k < d ? a[t * d + k] : b[t * b_stride + k - d];
+}
+
+__global__ void k_mul_sigmoid(float* x, const float* g, int n) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) x[i] *= sigmoid_f(g[i]);
+}
+
+__global__ void k_tau_scale_pair(TauPair p) {
+    const TauScale& a = blockIdx.y ? p.b : p.a;
+    const int64_t i = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= (int64_t)a.per_token * a.tokens) return;
+    const int64_t pos = (a.pos_dev ? *a.pos_dev : a.pos0) + i / a.per_token;
+    a.x[i] *= 1.0f + a.alpha * logf(fmaxf(1.0f, (float)(pos + 1) / a.floor_pos));
+}
+
+__global__ void k_tau_scale(TauScale a) {
+    const int64_t i = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= (int64_t)a.per_token * a.tokens) return;
+    const int64_t pos = (a.pos_dev ? *a.pos_dev : a.pos0) + i / a.per_token;
+    a.x[i] *= 1.0f + a.alpha * logf(fmaxf(1.0f, (float)(pos + 1) / a.floor_pos));
+}
+
+__global__ void k_to_f16(const float* x, _Float16* out, int n) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) out[i] = (_Float16)x[i];
+}
+
+// Block (t, job): the K and the V row of token t
+__global__ void k_kv_write_pair(KvWritePair p) {
+    const KvWrite& a = blockIdx.y ? p.v : p.k;
+    const int64_t pos = (a.pos_dev ? *a.pos_dev : a.pos0) + blockIdx.x;
+    const int64_t cell = a.ring ? pos % a.ring : pos;
+    for (int i = threadIdx.x; i < a.n; i += blockDim.x) a.cache[cell * a.n + i] = a.rows[(int64_t)blockIdx.x * a.n + i];
+}
+
+__global__ void k_softcap(float* x, int n_real, int n, float cap) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    x[i] = i >= n_real ? -INFINITY : cap * tanhf(x[i] / cap);
+}
+
+__global__ void k_copy_rows(StridedCopy a) {
+    float* dst = a.dst + (int64_t)blockIdx.x * a.dst_pitch;
+    const float* src = a.src + (int64_t)blockIdx.x * a.src_pitch;
+    for (int i = threadIdx.x; i < a.width; i += blockDim.x) dst[i] = src[i];
+}
+
+int blocks(int64_t n) { return (int)((n + kThreads - 1) / kThreads); }
+
+}  // namespace
+
+void rms_rows(const RmsRows& a, hipStream_t s) {
+    hipLaunchKernelGGL(k_rms_rows, dim3(a.rows), dim3(kThreads), 0, s, a);
+}
+void ctl_norm(const CtlNorm& a, hipStream_t s) { hipLaunchKernelGGL(k_ctl_norm, dim3(2), dim3(kThreads), 0, s, a); }
+void clip_rows(const ClipRows& a, hipStream_t s) {
+    hipLaunchKernelGGL(k_clip_rows, dim3(a.rows), dim3(kThreads), 0, s, a);
+}
+void depth_mix(const DepthMix& a, hipStream_t s) {
+    static const bool batched = tona::env::integer("TONA_INKLING_MIX", 0) == 2;
+    if (batched)
+        depth_mix_batched(a, s);
+    else
+        hipLaunchKernelGGL(k_depth_mix, dim3(a.nq, a.tokens), dim3(kThreads), 0, s, a);
+}
+void depth_mix_batched(const DepthMix& a, hipStream_t s) {
+    if (a.nb + 1 > kMaxStates || a.d > kMaxPer * kMixThreads)
+        throw std::runtime_error("inkling::depth_mix: too many states");
+    hipLaunchKernelGGL(k_depth_mix_batched, dim3(a.nq, a.tokens), dim3(kMixThreads), 0, s, a);
+}
+void short_conv(const ShortConv& a, hipStream_t s) {
+    hipLaunchKernelGGL(k_short_conv, dim3(blocks(a.ch)), dim3(kThreads), 0, s, a);
+}
+void controller_mix(const ControllerMix& a, hipStream_t s) {
+    hipLaunchKernelGGL(k_controller_mix, dim3(blocks((int64_t)a.tokens * a.d)), dim3(kThreads), 0, s, a);
+}
+void concat_rows(const ConcatRows& a, hipStream_t s) {
+    hipLaunchKernelGGL(k_concat_rows, dim3(blocks((int64_t)a.tokens * 2 * a.d)), dim3(kThreads), 0, s, a.a, a.b,
+                       a.b_stride, a.out, a.d, a.tokens);
+}
+void mul_sigmoid(float* x, const float* g, int n, hipStream_t s) {
+    hipLaunchKernelGGL(k_mul_sigmoid, dim3(blocks(n)), dim3(kThreads), 0, s, x, g, n);
+}
+void tau_scale(const TauScale& a, hipStream_t s) {
+    hipLaunchKernelGGL(k_tau_scale, dim3(blocks((int64_t)a.per_token * a.tokens)), dim3(kThreads), 0, s, a);
+}
+void to_f16(const float* x, _Float16* out, int n, hipStream_t s) {
+    hipLaunchKernelGGL(k_to_f16, dim3(blocks(n)), dim3(kThreads), 0, s, x, out, n);
+}
+void kv_write(const KvWrite& k, const KvWrite& v, hipStream_t s) {
+    hipLaunchKernelGGL(k_kv_write_pair, dim3(k.tokens, 2), dim3(kThreads), 0, s, KvWritePair{k, v});
+}
+void qkvr_rows(const QkvrRows& a, hipStream_t s) {
+    const int rows = std::max({a.q.rows, a.k.rows, a.r.rows, a.v.rows});
+    hipLaunchKernelGGL(k_qkvr_rows, dim3(rows, 4), dim3(kThreads), 0, s, a);
+}
+void short_conv(const ShortConv& a, const ShortConv& b, hipStream_t s) {
+    hipLaunchKernelGGL(k_short_conv_pair, dim3(blocks(std::max(a.ch, b.ch)), 2), dim3(kThreads), 0, s,
+                       ShortConvPair{a, b});
+}
+void tau_scale(const TauScale& a, const TauScale& b, hipStream_t s) {
+    const int64_t n = std::max((int64_t)a.per_token * a.tokens, (int64_t)b.per_token * b.tokens);
+    hipLaunchKernelGGL(k_tau_scale_pair, dim3(blocks(n), 2), dim3(kThreads), 0, s, TauPair{a, b});
+}
+void strided_copy(const StridedCopy& a, hipStream_t s) {
+    hipLaunchKernelGGL(k_copy_rows, dim3(a.rows), dim3(kThreads), 0, s, a);
+}
+void softcap(float* x, int n_real, int n, float cap, hipStream_t s) {
+    hipLaunchKernelGGL(k_softcap, dim3(blocks(n)), dim3(kThreads), 0, s, x, n_real, n, cap);
+}
+
+}  // namespace tona::gpu::inkling
