@@ -68,6 +68,9 @@ inline int64_t effective_vram_reserve_mb(Priority p) {
     return std::max<int64_t>(0, env::integer("TONA_VRAM_RESERVE_MB", priority_policy(p).vram_reserve_mb));
 }
 
+// The same reserve in bytes: what the KV split (gpu/mega_alloc.cpp plan_kv_split) and the slot planner keep free
+inline int64_t vram_reserve_bytes(Priority p) { return effective_vram_reserve_mb(p) << 20; }
+
 // Explicit TONA_PREEMPT_QUANTUM_MS always overrides the priority default; balanced preserves the 5000 ms default.
 inline int64_t effective_preempt_quantum_ms(Priority p) {
     return env::integer("TONA_PREEMPT_QUANTUM_MS", priority_policy(p).preempt_quantum_ms);

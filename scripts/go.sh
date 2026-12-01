@@ -44,7 +44,7 @@ if [ ! -x "$root/go/bin/go$exe" ]; then
     tmp=$(mktemp -d "$repo/work/go/.fetch.XXXXXX")
     trap 'rm -rf "$tmp"' EXIT
     printf 'go.sh: downloading Go %s (%s)\n' "$version" "$archive" >&2
-    curl -fsSL --proto '=https' --tlsv1.2 -o "$tmp/$archive" "https://go.dev/dl/$archive"
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 --proto '=https' --tlsv1.2 -o "$tmp/$archive" "https://go.dev/dl/$archive"
     if command -v sha256sum >/dev/null; then
         got=$(sha256sum "$tmp/$archive" | cut -d' ' -f1)
     else
