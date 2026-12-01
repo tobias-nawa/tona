@@ -361,3 +361,46 @@ Consequence: the form holds for both architectures, the weight terms (`L`, `beta
 path, not of the hardware alone, so they are measured at the start and not carried between models; `c` follows the cache bytes
 of the model over the bandwidth and `a` is similar between the two. A second Bolt sweep on the build with the NVFP4 half-MMA
 kernel (PR C) would show whether the transfer of `gamma` works there; it is not run here (this branch is based on PR B).
+
+## Result: the start fit on the physical model, and its A/B (2026-12-01 09:03 to 10:05, build `d3435f14`)
+
+The derivation at the start (`calibrate_pass_costs`) now fits the model of the header (`L`, `beta`, `gamma` with the distinct
+experts, `s`, `c`, `a`, `w1`) to a sweep: widths 1 to 8 at depth 0 for 1 slot, widths 1 to 4 for 2 slots, 1 to 2 for 4
+slots, 1 slot at a quarter of the depth and at the depth (8192, or half the context), 2 slots at the depth; non-negative
+least squares with relative weights; the table `pass` is the model for one slot at depth 0, `multi_slot`, `scan_ms` and
+`depth_ms` are `s`, `c` and `a`. The disk cache keeps the result per model, device, slots, context, `TONA_METAL_*` and build.
+
+Stability and cost (3 uncached starts, context 16K, 4 slots): `a` 0.316, 0.319, 0.326 ms (spread 2 %), `c` 0.450, 0.409,
+0.440 (spread 5 %), `s` 0.6, 0.9, 0.6 ms, `t0` at widths 1, 2, 4, 8: 23.5 to 23.6, 36.6 to 36.7, 49.5 to 49.7, 74.1 to 74.4 ms
+(spread 0.5 %); the derivation takes 45 to 52 s at the first start (the prefill of 8192 tokens in two slots dominates), 0 s from the
+cache; a start without it takes 0.5 s. The earlier free fit varied by 20 to 100 %; this one by 2 to 5 % in the depth terms.
+The scan term `c` (0.41 to 0.45) is 3x the bandwidth value of the plan (0.135), more than the 1.1 to 1.7x of the sweep fit:
+`a` and `c` are partly collinear in a fit at one depth pair.
+
+A/B (the same 5 cells, 2 starts per cell and arm, arm order alternating; mean combined decode in tok/s, old table -> derived):
+
+| Cell | Old -> derived | Tokens per pass (old, derived) |
+|---|---|---|
+| 4K x 4 | 62.62 -> 61.29 (**-2.1 %**) | 1.45 1.36 -> 1.63 1.49 |
+| 4K x 2 | 51.64 -> 52.38 (+1.4 %) | 1.87 1.65 -> 2.00 1.91 |
+| 16K x 1 | 31.01 -> 31.22 (+0.7 %) | 1.78 -> 1.74 |
+| 16K x 2 | 39.42 -> 38.09 (**-3.4 %**) | 2.05 1.91 -> 2.19 1.95 |
+| 32K x 1 | 26.18 -> 26.46 (+1.0 %) | 2.37 -> 2.37 |
+
+Mean over the cells -0.5 %. Read against the decision rule (no cell below -0.5 %, mean above 0): not met, the two cells with
+several slots lose 2 to 3 %.
+
+Finding: with a more accurate pass time the planner drafts more at several slots (tokens per pass up at 4K x 4 from 1.40 to
+1.56 and at 16K x 2 from 1.98 to 2.07) and decode goes down. The pass-time model is therefore not what limits the planning:
+`allocate` weighs the expected tokens against the time of the verify pass only. What it leaves out costs per rejected draft
+(the replay of the recurrent state when fewer tokens are accepted than were verified, `commit(m < n)`), the MTP head steps
+and the fill after every pass; the old table, 10 to 15 % higher than the measured pass at the widths of 4 or more, covered that
+by accident. That is a hypothesis; the replay cost per rejected token has not been measured.
+
+Decision: `TONA_METAL_COSTS` stays 0 (the old table is the default), because the derived costs lose 2 to 3 % at 4K x 4 and
+16K x 2. The derivation, its cache, the physical model with its cross-check (2.8 to 5.2 % on shapes not fitted, Bolt
+structure confirmed) and the generator terms stay as the opt-in; every `PassCosts` field defaults to 0, so nothing changes for
+another backend.
+
+Decision: the next step on the planning is to measure the cost of a rejected draft (replay and head) and put it into the
+objective of `allocate`; the pass-time model is ready for that.

@@ -7,8 +7,10 @@
 - Driver and toolkit: no toolkit found
 - TONA_* variables: `TONA_GPU_LOCK=~/Projects/inference-engine/work/gpu.lock` `TONA_GPU_LOCK_HELD=1`
 - cgroup limits of this shell: none set
-- Load average (1, 5, 15 min): 1.98, 1.96, 1.89
-- CPU use by other programs over 0.5 s: 4.6 % of all threads
+- Load average (1, 5, 15 min): 2.69, 2.36, 2.27
+- CPU use by other programs over 0.5 s: 13.3 % of all threads
 - sandbox: no
-- Commit: `d1106567` (dirty tree)
-- Quiet check (2026-12-01 08:54:23): ok
+- Commit: `d3435f14` (dirty tree)
+- Quiet check (2026-12-01 10:04:52): warning
+  - warning: other programs use 12.0 % of all CPU threads
+  - warning: load average 2.69 is high (it lags a minute)
