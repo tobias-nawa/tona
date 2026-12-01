@@ -182,7 +182,7 @@ void IkForward::Impl::moe(const Inkling2Layer& L, float* y, float* out) {
     float* wts = sc("wts", (size_t)nw);
     launch_ik_route(
         {y, w32(*w.router), w32(*w.router_bias), ids, wts, d, (int)h.n_expert, nu, nt, 1e-20f, h.expert_scale},
-        sc("route_score", (size_t)h.n_expert * nt), sc("route_key", (size_t)h.n_expert * nt), st);
+        sc("route_score", (size_t)h.n_expert * nt), sc("route_key", (size_t)h.n_expert * nt), row_part(st), st);
     prof.mark(kPartRoute);
     kern::MatvecArgs a{};
     a.xq = qx_y.xq.as<int8_t>(), a.meta = qx_y.meta.as<kern::Q8Meta>(), a.exp_ids = ids, a.n_used = nu, a.n_work = nw;

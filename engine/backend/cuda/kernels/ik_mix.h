@@ -97,7 +97,8 @@ struct IkCtlArgs {
     float* scratch_gate;                // [n_tok][rank]
     float* out;                         // [n_tok][d]
     int d, rank, n_tok;
-    float* xn = nullptr;  // wide passes: scratch [n_tok][2 d]
+    float* xn = nullptr;    // wide passes: scratch [n_tok][2 d]
+    float* part = nullptr;  // wide passes: partial sums of the row GEMM (IkRowShape::part)
 };
 
 // Up to three controllers in one launch (the q, k and v inputs of a visit), grid z picks the item
@@ -170,10 +171,9 @@ static __global__ void k_ik_ctl_norm_cat(IkCtlArgs a) {
     for (int i = threadIdx.x; i < a.d; i += blockDim.x) a.xn[(int64_t)t * 2 * a.d + half * a.d + i] = x[i] * sc;
 }
 
-// Gain, forget and the blend in one kernel (the vLLM #70466 idea): the same float sums in the same order as
-// k_ik_rowgemm (fmaf chains over groups of 4, the groups in order), so the result equals the three kernels it replaces
-// bit for bit and gain and forget never go to memory. grid (ceil(d / 64), ceil(n_tok / 16)), 128 threads: 64 channels
-// and 16 tokens per block, 8 tokens per thread
+// Gain, forget and the blend in one kernel (the vLLM #70466 idea): float sums as fmaf chains over groups of 4 (the
+// groups in order), and gain and forget never go to memory. grid (ceil(d / 64), ceil(n_tok / 16)), 128 threads: 64
+// channels and 16 tokens per block, 8 tokens per thread
 static __global__ void k_ik_ctl_up_blend(IkCtlArgs a) {
     constexpr int kRows = 64, kToks = 2 * kIkRowTok;
     __shared__ __align__(16) float wg_s[kRows * kIkRowStride], wf_s[kRows * kIkRowStride];
@@ -226,7 +226,7 @@ inline bool ik_ctl_wide(const IkCtlArgs& a) { return a.n_tok > 8 && a.xn && a.ra
 
 inline void launch_ik_controller_wide(const IkCtlArgs& a, cudaStream_t s) {
     k_ik_ctl_norm_cat<<<dim3(a.n_tok, 2), 128, 0, s>>>(a);
-    launch_ik_rowgemm<false>(a.down, a.xn, a.scratch_gate, {2 * a.d, a.rank, a.n_tok}, s);
+    launch_ik_rowgemm<false>(a.down, a.xn, a.scratch_gate, {2 * a.d, a.rank, a.n_tok, a.part}, s);
     k_ik_ctl_up_blend<<<dim3((a.d + 63) / 64, (a.n_tok + 15) / 16), 128, 0, s>>>(a);
 }
 

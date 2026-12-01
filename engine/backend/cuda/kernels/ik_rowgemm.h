@@ -1,8 +1,7 @@
-// Float GEMM for the small matrices of the wide passes (the router, and the BF16 projections of the relative bias, the
-// sink and the convolution gates: a few hundred rows against thousands of tokens): y[t][r] = sum_k w[r][k] x[t][k],
-// SIMT with float sums. A block takes 128 rows and 8 tokens (or 64 rows and 16); the rows and the inputs go through
-// shared memory in chunks of 64 values, so every weight row is read once per 8 tokens instead of once per token (the
-// narrow matvec reads it per token). The sums are in another order than the narrow kernels': a wide pass differs from
+// GEMM for the small matrices of the wide passes (the router, the controller down projections and the BF16 projections
+// of the relative bias, the sink and the convolution gates: a few hundred rows against thousands of tokens): y[t][r] =
+// sum_k w[r][k] x[t][k] with F32 inputs and F32 sums, on the tensor cores (k_ik_rowgemm_tc), split along k into parts
+// when the grid would leave SMs idle. The sums are in another order than the narrow kernels': a wide pass differs from
 // them in the last bits.
 #pragma once
 #include <cuda_bf16.h>
@@ -14,16 +13,15 @@
 
 namespace tona::cuda {
 
-constexpr int kIkRowTok = 8, kIkRowK = 64, kIkRowStride = kIkRowK + 4, kIkRowRows = 128;
+constexpr int kIkRowTok = 8, kIkRowK = 64, kIkRowStride = kIkRowK + 4;
 
+// `part`: scratch of kIkRowPartFloats floats for the partial sums of a split-K launch (null: no split). Launches on
+// different streams run side by side, so each stream passes its own.
+constexpr int64_t kIkRowPartFloats = 1 << 20;
 struct IkRowShape {
     int d, rows, n_tok;
+    float* part = nullptr;
 };
-
-// Partial sums of a split-K launch: blockIdx.z sums its own range of k and writes it here, k_ik_rowgemm_sum adds the
-// parts in order. Launches run one after another on the stream, so one buffer serves all of them.
-constexpr int64_t kIkRowPartFloats = 4 << 20;
-static __device__ float g_ik_row_part[kIkRowPartFloats];
 
 inline bool ik_rowgemm_supported(int d) { return d % kIkRowK == 0; }
 
@@ -41,50 +39,6 @@ __device__ __forceinline__ void ik_row_load(const void* w, int64_t at, float* ds
         const float4* p = reinterpret_cast<const float4*>(static_cast<const float*>(w) + at);
         *reinterpret_cast<float4*>(dst) = p[0];
         *reinterpret_cast<float4*>(dst + 4) = p[1];
-    }
-}
-
-// grid (ceil(rows / (128 / SPLIT)), ceil(n_tok / (8 SPLIT))), 128 threads: SPLIT = 2 for matrices of up to 64 rows (two
-// groups of 64 threads take 8 tokens each, no thread idles)
-template <bool Bf16, int SPLIT>
-static __global__ void k_ik_rowgemm(const void* w, const float* x, float* y, IkRowShape sh) {
-    const int kt = sh.d / kIkRowK / gridDim.z;  // k tiles per split
-    if (gridDim.z > 1) y = g_ik_row_part + (int64_t)blockIdx.z * sh.n_tok * sh.rows;
-    constexpr int kRows = kIkRowRows / SPLIT, kToks = kIkRowTok * SPLIT;
-    __shared__ __align__(16) float w_s[kRows * kIkRowStride];
-    __shared__ __align__(16) float x_s[kToks * kIkRowK];
-    const int r0 = blockIdx.x * kRows, t0 = blockIdx.y * kToks, r = threadIdx.x % kRows, tg = threadIdx.x / kRows;
-    float acc[kIkRowTok] = {};
-    for (int k0 = blockIdx.z * kt * kIkRowK; k0 < (blockIdx.z + 1) * kt * kIkRowK; k0 += kIkRowK) {
-        for (int i = threadIdx.x; i < kRows * (kIkRowK / 8); i += blockDim.x) {
-            const int row = i / (kIkRowK / 8), c8 = (i % (kIkRowK / 8)) * 8;
-            float* dst = &w_s[row * kIkRowStride + c8];
-            if (r0 + row < sh.rows)
-                ik_row_load<Bf16>(w, (int64_t)(r0 + row) * sh.d + k0 + c8, dst);
-            else
-                *reinterpret_cast<float4*>(dst) = *reinterpret_cast<float4*>(dst + 4) = float4{0, 0, 0, 0};
-        }
-        for (int i = threadIdx.x; i < kToks * (kIkRowK / 4); i += blockDim.x) {
-            const int t = i / (kIkRowK / 4), c4 = (i % (kIkRowK / 4)) * 4;
-            float4 v{0, 0, 0, 0};
-            if (t0 + t < sh.n_tok) v = *reinterpret_cast<const float4*>(x + (int64_t)(t0 + t) * sh.d + k0 + c4);
-            *reinterpret_cast<float4*>(&x_s[t * kIkRowK + c4]) = v;
-        }
-        __syncthreads();
-        for (int k = 0; k < kIkRowK; k += 4) {
-            const float4 wv = *reinterpret_cast<const float4*>(&w_s[r * kIkRowStride + k]);
-#pragma unroll
-            for (int t = 0; t < kIkRowTok; ++t) {
-                const float4 xv = *reinterpret_cast<const float4*>(&x_s[(tg * kIkRowTok + t) * kIkRowK + k]);
-                acc[t] = fmaf(wv.x, xv.x, fmaf(wv.y, xv.y, fmaf(wv.z, xv.z, fmaf(wv.w, xv.w, acc[t]))));
-            }
-        }
-        __syncthreads();
-    }
-    if (r0 + r >= sh.rows) return;
-    for (int t = 0; t < kIkRowTok; ++t) {
-        const int tok = t0 + tg * kIkRowTok + t;
-        if (tok < sh.n_tok) y[(int64_t)tok * sh.rows + r0 + r] = acc[t];
     }
 }
 
@@ -211,7 +165,7 @@ static __global__ void __launch_bounds__(128) k_ik_rowgemm_tc(const void* w, con
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
     __shared__ __align__(16) IkRowRtSmem s;
     const int kt = sh.d / kIkRowK / gridDim.z;  // k tiles per split
-    if (gridDim.z > 1) y = g_ik_row_part + (int64_t)blockIdx.z * sh.n_tok * sh.rows;
+    if (gridDim.z > 1) y = sh.part + (int64_t)blockIdx.z * sh.n_tok * sh.rows;
     const int r0 = blockIdx.x * kIkRtRows, t0 = blockIdx.y * kIkRtTok;
     float acc[8][4] = {};
     for (int k0 = blockIdx.z * kt * kIkRowK; k0 < (blockIdx.z + 1) * kt * kIkRowK; k0 += kIkRowK) {
@@ -228,7 +182,14 @@ static __global__ void __launch_bounds__(128) k_ik_rowgemm_tc(const void* w, con
             ik_tc_put_x(x + (int64_t)(t0 + t) * sh.d + k0 + c8, t0 + t < sh.n_tok, &s.xh[at], &s.xm[at], &s.xl[at]);
         }
         __syncthreads();
-        ik_rt_mma<Bf16>(s, acc);
+        // The tensor core adds into its accumulator with truncation: a chunk is summed in a fresh one and added with
+        // rounding to nearest, so the truncation error stays relative to 64 terms instead of to the whole row
+        float part[8][4] = {};
+        ik_rt_mma<Bf16>(s, part);
+#pragma unroll
+        for (int nt = 0; nt < 8; ++nt)
+#pragma unroll
+            for (int j = 0; j < 4; ++j) acc[nt][j] += part[nt][j];
         __syncthreads();
     }
     ik_rt_store(acc, y, sh, {r0, t0});
@@ -237,11 +198,11 @@ static __global__ void __launch_bounds__(128) k_ik_rowgemm_tc(const void* w, con
 #endif
 }
 
-static __global__ void k_ik_rowgemm_sum(float* y, int64_t n, int parts) {
+static __global__ void k_ik_rowgemm_sum(float* y, const float* part, int64_t n, int parts) {
     const int64_t i = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n) return;
-    float a = g_ik_row_part[i];
-    for (int z = 1; z < parts; ++z) a += g_ik_row_part[z * n + i];
+    float a = part[i];
+    for (int z = 1; z < parts; ++z) a += part[z * n + i];
     y[i] = a;
 }
 
@@ -256,6 +217,7 @@ inline int ik_rowgemm_splits(int blocks, const IkRowShape& sh) {
     }();
     const int tiles = sh.d / kIkRowK;
     int best = 1;
+    if (!sh.part) return best;
     for (int z = 2; z <= 8; ++z)
         if (tiles % z == 0 && blocks * (z - 1) < 2 * sms && (int64_t)z * sh.n_tok * sh.rows <= kIkRowPartFloats)
             best = z;
@@ -265,30 +227,14 @@ inline int ik_rowgemm_splits(int blocks, const IkRowShape& sh) {
 inline void ik_rowgemm_sum_parts(float* y, const IkRowShape& sh, int parts, cudaStream_t s) {
     if (parts <= 1) return;
     const int64_t n = (int64_t)sh.n_tok * sh.rows;
-    k_ik_rowgemm_sum<<<(unsigned)((n + 255) / 256), 256, 0, s>>>(y, n, parts);
+    k_ik_rowgemm_sum<<<(unsigned)((n + 255) / 256), 256, 0, s>>>(y, sh.part, n, parts);
 }
 
 template <bool Bf16>
 inline void launch_ik_rowgemm(const void* w, const float* x, float* y, IkRowShape sh, cudaStream_t s) {
-    // The BF16 matrices of up to 64 rows (the per-head ones) stay SIMT: on the tensor cores they moved the output of
-    // the model by +0.19 nats (research/measurements/2026-11-30-inkling-cuda-forward.md, lever 3), the others by 0.00
-    if (!(Bf16 && sh.rows <= 64)) {
-        const int bx = (sh.rows + kIkRtRows - 1) / kIkRtRows, by = (sh.n_tok + kIkRtTok - 1) / kIkRtTok;
-        const int parts = ik_rowgemm_splits(bx * by, sh);
-        k_ik_rowgemm_tc<Bf16><<<dim3(bx, by, parts), 128, 0, s>>>(w, x, y, sh);
-        ik_rowgemm_sum_parts(y, sh, parts, s);
-        return;
-    }
-    const bool narrow_rows = sh.rows <= kIkRowRows / 2;
-    const int bx = narrow_rows ? (sh.rows + 63) / 64 : (sh.rows + kIkRowRows - 1) / kIkRowRows;
-    const int by =
-        narrow_rows ? (sh.n_tok + 2 * kIkRowTok - 1) / (2 * kIkRowTok) : (sh.n_tok + kIkRowTok - 1) / kIkRowTok;
+    const int bx = (sh.rows + kIkRtRows - 1) / kIkRtRows, by = (sh.n_tok + kIkRtTok - 1) / kIkRtTok;
     const int parts = ik_rowgemm_splits(bx * by, sh);
-    const dim3 grid(bx, by, parts);
-    if (narrow_rows)
-        k_ik_rowgemm<Bf16, 2><<<grid, 128, 0, s>>>(w, x, y, sh);
-    else
-        k_ik_rowgemm<Bf16, 1><<<grid, 128, 0, s>>>(w, x, y, sh);
+    k_ik_rowgemm_tc<Bf16><<<dim3(bx, by, parts), 128, 0, s>>>(w, x, y, sh);
     ik_rowgemm_sum_parts(y, sh, parts, s);
 }
 

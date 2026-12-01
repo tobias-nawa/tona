@@ -937,3 +937,37 @@ Results (quiet check ok before and after each run; B is the same binary with the
    because the sums now run on 24-bit parts in another order). Expectation was +6 % at 512 and +1 to +2 % at 4K and longer: the gain
    at 512 is a little lower (the small matrices stay), the longer prompts gain more than expected (+4 %: the row GEMM share is
    larger than the nsys table of the 512 pass suggested).
+
+## Cause of the small-matrix failure: a shared split-K buffer (found 2026-12-01)
+
+Plan: the failure of the tensor-core row GEMM on the BF16 matrices of up to 64 rows (+0.19 nats, above) could not be rounding
+(unit tests at 1e-7 to 1e-6 of the sum of |terms|, a third BF16 part in x changed nothing). Checks run: an element-wise sweep of
+the tensor-core kernel against a double-precision reference on the shapes of a real pass (rows 24, 32, 64, 65, 128, 384; tokens 1, 63,
+65, 528; d 64, 2,304, 4,608; with spikes of x of 1,000 times the rest), the shapes the forward calls (printed from the launcher:
+BF16 d 2,304 with 24, 32 and 384 rows, float d 2,304 with 128 rows and d 4,608 with 64 rows, 528 tokens), and the streams of the
+forward (`ik_visit.cu`: the K, V and gate matrices run on three side streams at the same time as the main stream).
+
+Result: the kernel is right (all BF16 cases 1.5e-7 to 1.1e-6; the float cases are bounded by the two-part split of F32 weights,
+7e-6 with spikes). The cause was the scratch of the split-K launches: one static device buffer for the partial sums, used by launches
+on four streams at once, so the sums of two matrices overwrote each other. The split-K SIMT version committed earlier (e5668252)
+had the same race (rule 3 of that lever passed by timing: its kernels were too short to overlap often). Fix: the partial sums go
+to a buffer per stream (`IkRowShape::part`, 4 regions of 1 Mi floats, `IkForward::Impl::row_part`), a launch without one does not
+split. With it the small BF16 matrices on the tensor cores move the output by +0.0026 nats (mean |d| 0.0365) against the SIMT
+kernel (offset 0, code text), so all matrices run on the tensor cores and the SIMT row GEMM is removed. A second check showed that
+the tensor core adds into its accumulator with truncation: each 64-value chunk is summed in a fresh accumulator and added with
+rounding (error bound of the sweep fell from 4.5e-6 to under 1.1e-6 for BF16).
+
+Final result, head against the binary of 8ca3c8c7 (before split-K and tensor-core row GEMM), AB/BA 4 rounds, one arm per GPU (run
+before the second GPU was given to another job), median of 3 timed rounds, quiet check ok 05:56 and 06:04:
+
+| Prompt | A tok/s (4 runs) | B tok/s (4 runs) | Change |
+|---|---|---|---|
+| 512 tokens | 1,418 to 1,453, mean 1,433.1 | 1,556 to 1,581, mean 1,570.9 | +9.6 % |
+| 4,096 | 1,877 to 1,916, mean 1,894.6 | 1,963 to 1,996, mean 1,981.8 | +4.6 % |
+| 16,384 | 1,801 to 1,837, mean 1,817.6 | 1,880 to 1,913, mean 1,898.3 | +4.4 % |
+| 32,768 | 1,717 to 1,747, mean 1,732.0 | 1,788 to 1,820, mean 1,805.2 | +4.2 % |
+
+Rule 3 (wide arm of A against wide arm of B, `--nll-ab --width 2048 --nll-tail 512`, offsets 0 and 1,024, 5,118 tokens per text, both arms
+in turn on GPU 0): code mean d +0.00234, 95 % [-0.00057, +0.00524]; shell +0.00079, [-0.00158, +0.00315]; mean |d| 0.033 and 0.028;
+limit 0.01: pass. `test_cuda_ik_moe` (row GEMM sweep, 165 checks) ok. The earlier rows of this section that report the split-K and
+the first tensor-core result were measured with the shared buffer; the numbers of the table above supersede them.

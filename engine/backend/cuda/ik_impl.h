@@ -128,6 +128,8 @@ struct IkForward::Impl {
     bool use_graph = true, warmed = false;
     bool wide_pass = false;  // the pass in flight has more than 8 tokens: GEMMs on F16 activations
     DevBuf pos_dev, saved, hist_mark;
+    DevBuf row_part_buf;  // 4 regions of kIkRowPartFloats floats (ik_forward.cu)
+    float* row_part(cudaStream_t s);
     DevBuf dense_task, gpairs, gtasks, gcount;  // the GEMM work lists (ik_prefill.cu)
     IkProf prof;
     IkQuantX qx_in, qx_o, qx_y, qx_act, qx_head;

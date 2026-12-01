@@ -21,6 +21,7 @@ IkForward::Impl::Impl(const Inkling2LoopModel& model, int64_t max_ctx_, int max_
         cuda_check(cudaEventCreateWithFlags(&ev_join[k], cudaEventDisableTiming), "event");
     }
     pos_dev.alloc(8);
+    row_part_buf.alloc(4 * kIkRowPartFloats * sizeof(float));
     use_graph = !env::flag("TONA_IK_GRAPH_OFF");
     max_pass = (int)std::clamp<int64_t>(env::integer("TONA_IK_MAX_PASS", max_pass), 8, kIkWidestPass);  // test switch
     ring_len = (int)h.window + max_pass;  // the window plus the widest pass
@@ -40,6 +41,12 @@ IkForward::Impl::Impl(const Inkling2LoopModel& model, int64_t max_ctx_, int max_
         s.vc.alloc(rows * kv * 2);
     }
     reset();
+}
+
+// Partial sums of the split-K row GEMMs: one region per stream (the main one and the three side ones run side by side)
+float* IkForward::Impl::row_part(cudaStream_t s) {
+    const int slot = s == side[0] ? 1 : s == side[1] ? 2 : s == side[2] ? 3 : 0;
+    return row_part_buf.as<float>() + slot * kIkRowPartFloats;
 }
 
 void IkForward::Impl::fork() {
@@ -121,7 +128,7 @@ void IkForward::Impl::mv(const TensorInfo& w, IkQuantX& q, int vec, const float*
         return;
     }
     if (wide_pass && w.type == 30 && ik_rowgemm_supported(in)) {  // the small BF16 projections: one float GEMM
-        launch_ik_rowgemm<true>(raw(w).raw(), x, y, {in, out, nt}, st);
+        launch_ik_rowgemm<true>(raw(w).raw(), x, y, {in, out, nt, row_part(st)}, st);
         prof.mark(kKindMv);
         return;
     }
@@ -178,6 +185,7 @@ IkCtlArgs IkForward::Impl::ctl_args(const Inkling2Loop& L, int c, float* x, cons
         rank, nt};
     if (wide_pass) {  // the three controllers of a visit share the scratch: they run one after the other
         a.xn = sc("ctl_xn", 2 * (size_t)nt * d);
+        a.part = row_part(st);
     }
     return a;
 }

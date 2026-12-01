@@ -58,7 +58,7 @@ int check_router(int n_tok) {
     IkRouteArgs a{dx.as<float>(), dr.as<float>(), db.as<float>(), de.as<int>(), dw.as<float>(), kD, kExperts,
                   kUsed,          n_tok,          1e-20f,         8.0f};
     DevBuf dsc((size_t)n_tok * kExperts * 4), dky((size_t)n_tok * kExperts * 4);
-    launch_ik_route(a, dsc.as<float>(), dky.as<float>(), nullptr);
+    launch_ik_route(a, dsc.as<float>(), dky.as<float>(), nullptr, nullptr);
     cuda_check(cudaDeviceSynchronize(), "route");
     const auto ge = download<int>(de, (size_t)n_tok * kUsed);
     const auto gw = download<float>(dw, (size_t)n_tok * kUsed);
@@ -83,10 +83,12 @@ int check_router(int n_tok) {
     return fails ? 1 : 0;
 }
 
-// The row GEMM of the wide passes (BF16 and float weights, rows not a multiple of 128, tokens not a multiple of 8)
-int check_rowgemm(bool bf16, int rows, int n_tok) {
-    auto w = random_vec((size_t)rows * kD, -0.5f, 0.5f);
-    const auto x = random_vec((size_t)n_tok * kD, -2, 2);
+// The row GEMM of the wide passes (BF16 and float weights, rows not a multiple of 128, tokens not a multiple of 8);
+// `spike` puts a few huge values in x (the massive activations of a real pass)
+int check_rowgemm(bool bf16, int rows, int n_tok, int d = kD, float spike = 0) {
+    auto w = random_vec((size_t)rows * d, -0.5f, 0.5f);
+    auto x = random_vec((size_t)n_tok * d, -2, 2);
+    for (size_t i = 0; spike != 0 && i < x.size(); i += 97) x[i] *= spike;
     std::vector<uint16_t> wb(w.size());
     for (size_t i = 0; i < w.size(); ++i) {  // BF16: the top 16 bits of the float, rounded to nearest even
         uint32_t u;
@@ -97,25 +99,30 @@ int check_rowgemm(bool bf16, int rows, int n_tok) {
         if (bf16) std::memcpy(&w[i], &back, 4);
     }
     DevBuf dw = bf16 ? upload(wb) : upload(w), dx = upload(x), dy((size_t)n_tok * rows * 4);
+    DevBuf dpart(kIkRowPartFloats * 4);  // the split-K partial sums
+    const IkRowShape sh{d, rows, n_tok, dpart.as<float>()};
     if (bf16)
-        launch_ik_rowgemm<true>(dw.raw(), dx.as<float>(), dy.as<float>(), {kD, rows, n_tok}, nullptr);
+        launch_ik_rowgemm<true>(dw.raw(), dx.as<float>(), dy.as<float>(), sh, nullptr);
     else
-        launch_ik_rowgemm<false>(dw.raw(), dx.as<float>(), dy.as<float>(), {kD, rows, n_tok}, nullptr);
+        launch_ik_rowgemm<false>(dw.raw(), dx.as<float>(), dy.as<float>(), sh, nullptr);
     cuda_check(cudaDeviceSynchronize(), "rowgemm");
     const auto y = download<float>(dy, (size_t)n_tok * rows);
     double worst = 0;
     for (int t = 0; t < n_tok; ++t)
         for (int r = 0; r < rows; ++r) {
             double acc = 0, mag = 0;
-            for (int i = 0; i < kD; ++i) {
-                const double term = (double)w[(size_t)r * kD + i] * x[(size_t)t * kD + i];
+            for (int i = 0; i < d; ++i) {
+                const double term = (double)w[(size_t)r * d + i] * x[(size_t)t * d + i];
                 acc += term, mag += std::fabs(term);
             }
             worst = std::max(worst, std::fabs(y[(size_t)t * rows + r] - acc) / mag);
         }
-    std::printf("row GEMM %s, %d rows, %d tokens: worst error relative to the sum of |terms| %.2e, %s\n",
-                bf16 ? "BF16" : "float", rows, n_tok, worst, worst < 2e-6 ? "ok" : "FAILED");
-    return worst < 2e-6 ? 0 : 1;
+    // BF16 weights are exact in the BF16 mma; F32 weights are split in two parts (16 bits), so about 8e-6 per term
+    const double bound = bf16 ? 2e-6 : 1e-5;
+    std::printf("row GEMM %s, %d rows, %d tokens, d %d%s: worst error relative to the sum of |terms| %.2e, %s\n",
+                bf16 ? "BF16" : "float", rows, n_tok, d, spike != 0 ? ", spikes" : "", worst,
+                worst < bound ? "ok" : "FAILED");
+    return worst < bound ? 0 : 1;
 }
 
 int check_situ() {
@@ -145,6 +152,10 @@ int main() {
     fails += check_rowgemm(true, 384, 37) + check_rowgemm(false, 24, 200) + check_rowgemm(true, 200, 9) +
              check_rowgemm(true, 288, 512) + check_rowgemm(true, 32, 512) + check_rowgemm(true, 384, 1100) +
              check_rowgemm(false, 64, 512) + check_rowgemm(false, 128, 512);
+    for (const bool bf : {true, false})  // the shapes of a real 512-token pass (528 tokens with the loop's 16), edges
+        for (const int rows : {24, 32, 64, 65, 128, 384})
+            for (const int n : {1, 63, 65, 528})
+                for (const int d : {64, 2304, 4608}) fails += check_rowgemm(bf, rows, n, d, 1e3f);
     fails += check_block({19, 20, "IQ1_S gate_up, IQ4_NL down (layers 0 to 2 use Q2_0 down)"});
     fails += check_block({19, 42, "IQ1_S gate_up, Q2_0 down"});
     fails += check_block({16, 20, "IQ2_XXS gate_up, IQ4_NL down"});

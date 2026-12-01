@@ -91,9 +91,9 @@ static __global__ void k_ik_route_score(IkRouteArgs a, float* score, float* key)
 }
 
 // score and key: [n_tok][n_expert] scratch
-inline void launch_ik_route(const IkRouteArgs& a, float* score, float* key, cudaStream_t s) {
+inline void launch_ik_route(const IkRouteArgs& a, float* score, float* key, float* part, cudaStream_t s) {
     if (a.n_tok > 8 && ik_rowgemm_supported(a.d)) {
-        launch_ik_rowgemm<false>(a.router, a.x, score, {a.d, a.n_expert, a.n_tok}, s);
+        launch_ik_rowgemm<false>(a.router, a.x, score, {a.d, a.n_expert, a.n_tok, part}, s);
         k_ik_route_score<<<(a.n_tok * a.n_expert + 255) / 256, 256, 0, s>>>(a, score, key);
     } else {
         k_ik_route_logit<<<dim3(a.n_expert, a.n_tok), 128, 0, s>>>(a, score, key);
