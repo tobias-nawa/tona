@@ -17,6 +17,10 @@ void test_by_time() {
     p.done(2048, 4000);  // slower than one chunk per budget: never below one chunk
     EXPECT(p.next(100000) == 2048);
     EXPECT(p.next(100) == 100);  // the last slice is what is left
+    p.done(3000, 1000);          // 3 tok/ms: 3000 tokens of budget, rounded down to one chunk
+    EXPECT(p.next(100000) == 2048);
+    p.done(7000, 1000);  // 7 tok/ms: 7000 rounded down to three chunks
+    EXPECT(p.next(100000) == 6144);
 }
 
 void test_fixed_and_degenerate() {
