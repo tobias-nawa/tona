@@ -277,6 +277,7 @@ struct QsaSparseAttnArgs {
     int max_cells;
     int blk;
     int top_k;
+    int splits = qsa_splits();
 };
 
 template <int HD, int TileC>
@@ -293,7 +294,7 @@ __device__ __forceinline__ void stage_sparse_tile(const QsaSparseAttnArgs& a, co
     }
 }
 
-// Sparse-cell split-K GQA decode (HD = 256, fixed kAttnSplits for width bit-identity).
+// Sparse-cell split-K GQA decode (HD = 256, fixed split count for width bit-identity).
 template <int HD, int TileC>
 __global__ void k_qsa_sparse_split_256(QsaSparseAttnArgs a) {
     constexpr int kElems = HD / 32;
@@ -308,10 +309,10 @@ __global__ void k_qsa_sparse_split_256(QsaSparseAttnArgs a) {
     const int pos = a.step->pos + b;
     const bool sparse = ((pos + 1) / a.blk) > (a.top_k / a.blk);
     const int total = sparse ? a.n_cells[b] : (pos + 1);
-    const int per_split = (total + kAttnSplits - 1) / kAttnSplits;
+    const int per_split = (total + a.splits - 1) / a.splits;
     const int c0 = split * per_split;
     const int c1 = min(total, c0 + per_split);
-    const int64_t slot = (static_cast<int64_t>(b) * a.n_head + qh) * kAttnSplits + split;
+    const int64_t slot = (static_cast<int64_t>(b) * a.n_head + qh) * a.splits + split;
     if (c0 >= c1) {
         if (lane == 0) {
             a.part_ml[slot * 2] = -INFINITY;
