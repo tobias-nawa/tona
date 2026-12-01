@@ -15,6 +15,7 @@
 #include "core/autostart.h"
 #include "core/catalog.h"
 #include "core/flow.h"
+#include "core/owner_only.h"
 #include "core/shell_path.h"
 #include "core/sys.h"
 #include "core/user_path.h"
@@ -36,11 +37,15 @@ std::string write_atomic(const fs::path& path, const std::string& text, unsigned
     if (ec) return path.parent_path().string() + ": " + ec.message();
     const fs::path tmp = path.string() + ".new";
 #ifdef _WIN32
-    (void)mode;
     fs::remove(tmp, ec);
     {
         std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
         if (!f) return tmp.string() + ": cannot create";
+        // A secret (mode without group and others) gets its owner-only ACL before it holds the first byte
+        if ((mode & 077) == 0) {
+            f.flush();
+            if (const std::string err = make_owner_only(tmp.string()); !err.empty()) return err;
+        }
         f.write(text.data(), static_cast<std::streamsize>(text.size()));
         f.flush();
         if (!f) return tmp.string() + ": cannot write";
@@ -61,7 +66,7 @@ std::string write_atomic(const fs::path& path, const std::string& text, unsigned
 
 namespace {
 
-std::string key_path() { return config_dir() + "/api-key"; }
+std::string key_path() { return native_path(config_dir() + "/api-key"); }
 
 std::optional<update::UpdateEnv> default_update_env(const Target& t, std::string& error) {
     update::UpdateEnv env;
@@ -100,7 +105,7 @@ int install_signed_release(const ReleaseSources& src, const Target& t, const Lin
         out("Nothing installed: " + in.error);
         return 1;
     }
-    out("installed version " + m.version + " as " + (t.root + "/current"));
+    out("installed version " + m.version + " as " + native_path(t.root + "/current"));
     return 0;
 }
 
@@ -128,7 +133,7 @@ Step profile_step(const Target& t, const std::string& model) {
     const fs::path dest = fs::path(t.root) / "profiles" / (model + ".bin");
     std::error_code ec;
     const bool done = !p || (fs::exists(dest) && fs::file_size(dest, ec) == p->bytes.size());
-    return {"Expert profile " + model, "(written from the installer to " + dest.string() + ")", done,
+    return {"Expert profile " + model, "(written from the installer to " + native_path(dest.string()) + ")", done,
             [p, dest = dest](const LineFn& out) {
                 const std::string err = write_atomic(dest, std::string(p->bytes.begin(), p->bytes.end()), 0644);
                 if (!err.empty()) out("Failed: " + err);
@@ -139,7 +144,7 @@ Step profile_step(const Target& t, const std::string& model) {
 Step key_step(const Settings& s) {
     std::error_code ec;
     const bool done = !s.api_key || (fs::exists(key_path()) && fs::file_size(key_path(), ec) > 0);
-    return {"API key", "(random key, mode 0600, " + key_path() + ")", done, [](const LineFn& out) {
+    return {"API key", "(random key, " + owner_only_text() + ", " + key_path() + ")", done, [](const LineFn& out) {
                 const std::string err = ensure_api_key(key_path());
                 if (!err.empty()) out("Failed: " + err);
                 return err.empty() ? 0 : 1;
@@ -190,7 +195,7 @@ Step login_agent_step(const Settings& s, const Target& t) {
 
 // ~/.local/bin/tona points into current/, so they follow every update
 Step links_step(const Target& t) {
-    return {"Command tona in " + t.bin_dir, "(links to " + t.root + "/current/bin/)", false,
+    return {"Command tona in " + t.bin_dir, "(links to " + native_path(t.root + "/current/bin/") + ")", false,
             [t = t](const LineFn& out) {
                 std::vector<CommandLink> links;
                 links.push_back({"tona", t.root + "/current/bin/tona"});
@@ -200,7 +205,7 @@ Step links_step(const Target& t) {
 }
 
 Step conf_step(const Settings& s) {
-    const std::string path = config_dir() + "/tona.conf";
+    const std::string path = native_path(config_dir() + "/tona.conf");
     return {"Settings for the command tona", "(" + path + ")", false, [s = s, path = path](const LineFn& out) {
                 const std::string err = write_atomic(path, render_release_conf(s), 0644);
                 out(err.empty() ? "written: " + path : "Failed: " + err);
@@ -211,7 +216,8 @@ Step conf_step(const Settings& s) {
 // The switch key c of tona sets (Updater::set_checks): checks_enabled in state.json, the highest accepted seq kept
 Step update_checks_step(const Settings& s, const Target& t) {
     const bool on = s.update_checks;
-    return {std::string("Update checks: ") + (on ? "on, once a day" : "off"), "(" + t.root + "/state.json)", false,
+    return {std::string("Update checks: ") + (on ? "on, once a day" : "off"),
+            "(" + native_path(t.root + "/state.json") + ")", false,
             [on = on, layout = update::Layout{t.root}](const LineFn& out) {
                 update::StateResult st = update::load_state(layout);
                 if (!st.ok) {
@@ -336,7 +342,7 @@ Target release_target(const std::string& root) {
 std::vector<Step> plan_release_steps(const Hardware&, const Settings& s, const Target& t, const ReleaseSources& src) {
     std::vector<Step> st;
     const update::Layout layout{t.root};
-    st.push_back({"Fetch the signed release, verify it and install it into " + t.root,
+    st.push_back({"Fetch the signed release, verify it and install it into " + native_path(t.root),
                   "(minisign signature, then SHA-256 of every file; installs versions/<v> and current)",
                   fs::exists(layout.current()),
                   [src = src, t = t](const LineFn& out) { return install_signed_release(src, t, out); }});

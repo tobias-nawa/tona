@@ -112,7 +112,7 @@ std::string render(const Settings& s, const std::string& repo) {
     kv("TONA_OEA_K0", s.oea ? "7" : "0");
     if (!s.role_effort.empty()) kv("TONA_ROLE_EFFORT", s.role_effort);
     kv("TONA_CLOCK_HOLD", s.clock_hold ? "1" : "0");
-    kv("TONA_API_KEY_FILE", s.api_key ? config_dir() + "/api-key" : "none");  // where key_step writes it
+    kv("TONA_API_KEY_FILE", s.api_key ? native_path(config_dir() + "/api-key") : "none");  // where key_step writes it
     kv("TONA_PROMPT_CACHE_GB", std::format("{:g}", s.prompt_cache_gb));
     kv("TONA_MODELS", join_list(models_of(s)));
     kv("TONA_LANGS", join_list(s.languages));

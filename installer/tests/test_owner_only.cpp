@@ -1,0 +1,70 @@
+// The key file is readable only by the user's account (an explicit ACL on Windows, mode 0600 elsewhere), and the paths
+// in the plan are written in the separators of the platform. Nothing leaves the temporary folder.
+#include <algorithm>
+#include <filesystem>
+#include <string>
+
+#include "core/flow.h"
+#include "core/owner_only.h"
+#include "core/release_steps.h"
+#include "core/sys.h"
+#include "tests/test_support.h"
+
+namespace in = tona::install;
+namespace fs = std::filesystem;
+using namespace tona::test;
+
+namespace {
+
+void test_the_key_file_is_owner_only() {
+    TempDir dir("owner-only");
+    const std::string key = (dir.path() / "config" / "api-key").string();
+    EXPECT(in::ensure_api_key(key).empty());
+    EXPECT(fs::exists(key) && fs::file_size(key) == 64);
+    EXPECT(in::is_owner_only(key));
+    EXPECT(in::ensure_api_key(key).empty() && in::is_owner_only(key));  // a second run keeps the key and the protection
+    const std::string other = (dir.path() / "other").string();
+    EXPECT(in::write_atomic(other, "x", 0644).empty());
+    EXPECT(!in::is_owner_only(other));  // an ordinary file is not
+    EXPECT(in::make_owner_only(other).empty() && in::is_owner_only(other));
+}
+
+void test_the_plan_says_how_the_key_is_protected_and_writes_native_paths() {
+    TempDir dir("owner-only-plan");
+    in::Target t = in::release_target((dir.path() / "root").string());
+    t.windows = true;
+    in::Settings s;
+    s.model = "coder-iq1_m";
+    s.api_key = true;
+    const auto steps = in::plan_release_steps({}, s, t, {});
+    const auto find = [&](const std::string& title) {
+        return std::find_if(steps.begin(), steps.end(),
+                            [&](const in::Step& st) { return st.title.starts_with(title); });
+    };
+    const auto key = find("API key");
+    EXPECT(key != steps.end() && key->cmd.contains(in::owner_only_text()));
+#ifdef _WIN32
+    EXPECT(in::owner_only_text() == "readable only by your account");
+    // Windows shows backslashes only
+    for (const char* title : {"API key", "Settings for the command tona"}) {
+        const auto st = find(title);
+        EXPECT(st != steps.end());
+        if (st != steps.end()) EXPECT(!st->cmd.contains('/') && !st->title.contains('/'));
+    }
+    const auto release = find("Fetch the signed release");
+    EXPECT(release != steps.end() && !release->title.contains('/'));
+#else
+    EXPECT(in::owner_only_text() == "mode 0600");
+#endif
+}
+
+}  // namespace
+
+int main() {
+    return tona::test::guard("owner_only", [&] {
+        return run("owner_only", [&] {
+            test_the_key_file_is_owner_only();
+            test_the_plan_says_how_the_key_is_protected_and_writes_native_paths();
+        });
+    });
+}
