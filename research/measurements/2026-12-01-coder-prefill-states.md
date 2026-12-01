@@ -20,8 +20,8 @@ Per-start server logs of `r5-server` (13 starts), `r5s` (9), `r5k` (17) under `w
   0.4 s faster, there is no difference in the lines the server writes.
 - The deterministic expert counters of the 2K request are equal in all starts (hits 133,631, misses 19,218 over the
   request), so the expert cache and the profile are not the difference (as in 2026-11-12).
-- Fast starts come in runs (`r5-server`: starts 9, 10, 12, 13 of 13; `r5s`: start 2 of 9; `r5k`: starts 3 and 5), and in
-  five of the six fast A rounds the decode rate of the same start is lower (68.2 to 72.0 against 75.6 to 76.8 tok/s).
+- Fast starts come in runs (`r5-server`: starts 2, 9, 10, 12, 13 of 13; `r5s`: start 2 of 9; `r5k`: starts 3 and 5), and in
+  four of the six fast starts the decode rate of the same start is lower (68.2 to 72.0 against 75.6 to 76.8 tok/s).
 - 2026-11-12 found (result 2) that the first prefill after 0.5 s of idle runs about 550 ms at 1.8 GHz and 80 W
   before the clock is at 3.1 GHz: about 190 ms, 0.19 s of the 0.4 s here. Result 3 found that the number of HIP queues
   moves the prefill by 7 to 9 %; the engine now creates two spacer streams by default (`TONA_QUEUE_SPACERS=2`).
