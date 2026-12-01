@@ -120,7 +120,8 @@ find_package(OpenMP REQUIRED)
 include(openmp_pragmas.cmake)  # tona_openmp_for_pragmas(): -fopenmp for HIP sources that have a pragma
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$" OR MSVC)
     # experts.cpp / experts_avx2.cpp use x86 SIMD intrinsics (GCC/Clang syntax); on arm64 and MSVC every entry point throws
-    add_library(tona_cpu cpu/ref_factory.cpp cpu/ref_ops.cpp cpu/ref_blocks.cpp cpu/ref_helper.cpp cpu/ref_qwen4exp.cpp cpu/ref_qwen35moe.cpp cpu/ref_mamba2.cpp cpu/ref_nemotron_h.cpp cpu/dflash.cpp cpu/lilicorr.cpp cpu/experts_unsupported.cpp)
+    # team_pool.cpp and wait_class.cpp are portable: the CUDA backend parks its CPU expert threads through them on every system
+    add_library(tona_cpu cpu/ref_factory.cpp cpu/ref_ops.cpp cpu/ref_blocks.cpp cpu/ref_helper.cpp cpu/ref_qwen4exp.cpp cpu/ref_qwen35moe.cpp cpu/ref_mamba2.cpp cpu/ref_nemotron_h.cpp cpu/dflash.cpp cpu/lilicorr.cpp cpu/team_pool.cpp cpu/wait_class.cpp cpu/experts_unsupported.cpp)
 else()
     add_library(tona_cpu cpu/ref_factory.cpp cpu/ref_ops.cpp cpu/ref_blocks.cpp cpu/ref_helper.cpp cpu/ref_qwen4exp.cpp cpu/ref_qwen35moe.cpp cpu/ref_mamba2.cpp cpu/ref_nemotron_h.cpp cpu/dflash.cpp cpu/lilicorr.cpp cpu/experts_dispatch.cpp cpu/team_pool.cpp cpu/wait_class.cpp cpu/experts.cpp cpu/experts_avx2.cpp)
 endif()
