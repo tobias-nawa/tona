@@ -127,7 +127,7 @@ WSL2 runs through the Windows WDDM driver (`/dev/dxg`) and Hyper-V memory/I/O vi
 | Install root and config | `~/.local/share/tona`, `~/.config/tona` | `%LOCALAPPDATA%\tona` |
 | Updater `current` link (`update/fsutil_win32.cpp`) | symlink | unprivileged NTFS directory junction (`IO_REPARSE_TAG_MOUNT_POINT`) |
 | Control centre and process launch (`tona.exe`) | POSIX termios, `fork`/`exec` | Win32 console VT mode, `CreateProcess` (`client/term.cpp`, `client/agent_launch.cpp`, `update/proc_win32.cpp`) |
-| Installer hardware probe (`installer/core/hw_win32.cpp`) | `/proc`, `/sys`, `kfd` | CPUID, `GlobalMemoryStatusEx`, registry, `nvidia-smi` |
+| Installer hardware probe (`installer/core/hw/hw_win32.cpp`) | `/proc`, `/sys`, `kfd` | CPUID, `GlobalMemoryStatusEx`, registry, `nvidia-smi` |
 | Hardware and quiet probes | `/proc`, `/sys`, `kfd` | `tools/hw_win32.py` (`winreg`, `GlobalMemoryStatusEx`, `GetSystemTimes`, `nvidia-smi`) |
 | Background runs (20+ min) | `nohup`, `systemd-run --user` | PowerShell `Start-Process` redirecting output into `work\` |
 

@@ -1,10 +1,10 @@
-// The string rules of the user PATH on Windows (core/user_path.h) and the plan step. The registry is not touched.
+// The string rules of the user PATH on Windows (core/win/user_path.h) and the plan step. The registry is not touched.
 #include <string>
 #include <vector>
 
 #include "core/sys.h"
-#include "core/user_path.h"
-#include "tests/test_support.h"
+#include "core/win/user_path.h"
+#include "testing/test_support.h"
 
 namespace in = tona::install;
 using namespace tona::test;

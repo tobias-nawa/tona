@@ -5,8 +5,8 @@
 #include <cstdio>
 #include <cstdlib>
 
-#include "backend/budget.h"
-#include "backend/env.h"
+#include "base/env.h"
+#include "core/memory/budget.h"
 
 namespace tona::server {
 

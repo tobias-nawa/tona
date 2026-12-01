@@ -8,7 +8,7 @@
 #include "core/release_steps.h"
 #include "core/shell_path.h"
 #include "core/sys.h"
-#include "core/user_path.h"
+#include "core/win/user_path.h"
 #include "tui.h"
 #include "tui_widgets.h"
 

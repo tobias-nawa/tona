@@ -10,7 +10,7 @@
 #include "core/release_steps.h"
 #include "core/shell_path.h"
 #include "core/start.h"
-#include "core/user_path.h"
+#include "core/win/user_path.h"
 
 namespace tona::install {
 

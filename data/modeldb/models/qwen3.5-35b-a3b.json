@@ -113,7 +113,7 @@
       "SGLang",
       "KTransformers"
     ],
-    "notes": "Tona has ArchId::Qwen35Moe (engine/model/arch.h; Ornith family); this checkpoint not measured by us."
+    "notes": "Tona has ArchId::Qwen35Moe (engine/models/arch.h; Ornith family); this checkpoint not measured by us."
   },
   "benchmarks": [
     {
@@ -243,7 +243,7 @@
       "note": "General purpose section: GGUF size, recommendation"
     },
     {
-      "url": "engine/model/arch.h",
+      "url": "engine/models/arch.h",
       "kind": "own",
       "checked": "2026-11-19",
       "note": "ArchId list"

@@ -5,10 +5,10 @@
 #include <string>
 
 #include "core/flow.h"
-#include "core/owner_only.h"
 #include "core/release_steps.h"
 #include "core/sys.h"
-#include "tests/test_support.h"
+#include "core/win/owner_only.h"
+#include "testing/test_support.h"
 
 namespace in = tona::install;
 namespace fs = std::filesystem;

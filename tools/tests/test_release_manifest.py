@@ -8,7 +8,7 @@ import pytest
 from conftest import ROOT, load_script
 
 rm = load_script("scripts/release_manifest.py")
-GOLDEN = ROOT / "engine/tests/data/update/created-manifest.json"
+GOLDEN = ROOT / "engine/update/tests/data/created-manifest.json"
 LINUX, MACOS = "linux-x86_64-gfx1200", "macos-arm64"
 ASSETS = {
     "tona-server": (b"server binary\n", "bin/tona-server", "0755", LINUX),
@@ -75,7 +75,7 @@ def test_create_writes_schema_one(created):
 
 
 def test_matches_the_file_the_cpp_parser_reads(created):
-    # engine/tests/test_update_manifest.cpp parses this very file; if the writer changes, regenerate it
+    # engine/update/tests/test_update_manifest.cpp parses this very file; if the writer changes, regenerate it
     assert created[1].read_text() == GOLDEN.read_text()
 
 

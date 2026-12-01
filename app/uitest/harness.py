@@ -145,7 +145,8 @@ class Checker:
             base.write_bytes(png)
             return
         if not base.exists():
-            self.failures.append(f"{name}: no baseline (run with --update and look at it)")
+            self.failures.append(f"{name}: no baseline (take {name}.actual.png from the CI artifact ui-failures)")
+            self.save(name, png, None)
             return
         uri = lambda data: "data:image/png;base64," + base64.b64encode(data).decode()  # noqa: E731
         got = self.blank.evaluate(COMPARE_JS, [uri(png), uri(base.read_bytes()), CHANNEL])

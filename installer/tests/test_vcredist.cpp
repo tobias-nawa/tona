@@ -5,8 +5,8 @@
 
 #include "core/flow.h"
 #include "core/release_steps.h"
-#include "core/vcredist.h"
-#include "tests/test_support.h"
+#include "core/win/vcredist.h"
+#include "testing/test_support.h"
 
 namespace in = tona::install;
 using namespace tona::test;

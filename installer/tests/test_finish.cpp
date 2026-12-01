@@ -7,10 +7,10 @@
 
 #include "core/module.h"
 #include "core/shell_path.h"
-#include "core/user_path.h"
-#include "tests/test_support.h"
-#include "tests/update_testkit.h"
+#include "core/win/user_path.h"
+#include "testing/test_support.h"
 #include "tui.h"
+#include "update/tests/update_testkit.h"
 
 namespace in = tona::install;
 namespace fs = std::filesystem;

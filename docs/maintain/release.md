@@ -59,7 +59,7 @@ OpenSSL 3.5.10 (static libraries from the pinned tarball, `scripts/ci-openssl-wi
 | Windows system DLLs | Windows | n/a |
 | `nvcuda.dll` | NVIDIA display driver | no GPU, `tona setup` finds no backend |
 | `vcomp140.dll` (OpenMP) | Visual C++ Redistributable | `tona.exe` installs it from Microsoft (`installer/core/vcredist.cpp`: signature check, then run, administrator rights asked by Windows) |
-| `cublasLt64_13.dll` (loaded at run time, not imported) | the user's CUDA Toolkit | `tona-server.exe` runs its own kernels (`engine/backend/cuda/dll_search.h`: absolute paths only) |
+| `cublasLt64_13.dll` (loaded at run time, not imported) | the user's CUDA Toolkit | `tona-server.exe` runs its own kernels (`engine/backends/cuda/dll_search.h`: absolute paths only) |
 
 The build runs `dumpbin /dependents` on both programs through `scripts/release_imports.py` and fails on any other DLL.
 A file that may ship later (after its licence is cleared) is added in two places: `RELEASE_DLLS` in
@@ -140,7 +140,7 @@ On every ROCm version change (new `toolchain/rocm-*.lock`):
 
 `scripts/release-build.sh OUTDIR` builds HEAD from `git archive` with `-DTONA_RELEASE=ON`: `RUNPATH` `$ORIGIN/../lib`
 only; `-ffile-prefix-map` for source tree, build directory, toolchain venv and `ROCM_PATH`; `-Wdate-time -Werror`;
-`SOURCE_DATE_EPOCH` = commit time; Build ID = SHA-1 of the content. Without the option the reference build is
+`SOURCE_DATE_EPOCH` = commit time; Build ID = SHA-1 of the content. Without the option the default build is
 unchanged. Builds from different directories are identical; `work/`'s toolchain must match the commit's
 `rocm-10.1.lock` (checked).
 

@@ -19,7 +19,7 @@
 # No DLL ships. The C runtime (/MT), the CUDA runtime (cudart_static) and OpenSSL are linked in. What the programs still
 # import is checked with dumpbin and scripts/release_imports.py: Windows system DLLs, nvcuda.dll (the display driver) and
 # vcomp140.dll (OpenMP; `tona.exe` installs the Visual C++ Redistributable from Microsoft when it is missing). cuBLASLt is
-# loaded at run time from the user's CUDA installation if there is one (engine/backend/cuda/cublaslt.h). A DLL that may
+# loaded at run time from the user's CUDA installation if there is one (engine/backends/cuda/cublaslt.h). A DLL that may
 # ship goes into scripts/release_imports.py (RELEASE_DLLS) and into WINDOWS_RUNTIME_FILES below: the one hook.
 #
 # Not reproducible bit for bit by this repository's rebuild (docs/maintain/release.md): the Visual Studio of the runner
@@ -92,7 +92,7 @@ jobs=${TONA_JOBS:-$(nproc)}
 ossl=$(cygpath -m "$OPENSSL_ROOT_DIR")  # static libraries from scripts/ci-openssl-windows.sh
 echo "== Engine (CUDA backend for $cuda_archs, static runtimes, -j$jobs)"
 # TONA_RELEASE: no absolute paths in the programs, deterministic PE and PDB, static C runtime (engine/CMakeLists.txt) and
-# the static CUDA runtime (engine/backend/cuda/CMakeLists.txt). OpenSSL from static libraries built for /MT.
+# the static CUDA runtime (engine/backends/cuda/CMakeLists.txt). OpenSSL from static libraries built for /MT.
 cmake -S "$(cygpath -m "$src/engine")" -B "$(cygpath -m "$engine_build")" -G Ninja -DCMAKE_BUILD_TYPE=Release \
     -DTONA_RELEASE=ON -DTONA_BACKEND_CUDA=ON "-DTONA_CUDA_ARCHS=$cuda_archs" \
     "-DCMAKE_CUDA_COMPILER=$(cygpath -m "$CUDA_PATH")/bin/nvcc.exe" \

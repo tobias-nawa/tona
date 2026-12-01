@@ -8,7 +8,7 @@
 #include "core/release_steps.h"
 #include "core/shell_path.h"
 #include "core/sys.h"
-#include "core/user_path.h"
+#include "core/win/user_path.h"
 #include "tui.h"
 #include "tui_widgets.h"
 
@@ -22,7 +22,7 @@ namespace {
 constexpr int kCommandWidth = 24;
 constexpr const char* kAgentsTitle = "Code with an agent against Tona";
 
-// The agents `tona <agent>` starts (engine/client/agent.cpp): program name and product name
+// The agents `tona <agent>` starts (engine/client/agents/agent.cpp): program name and product name
 struct AgentName {
     const char* program;
     const char* product;

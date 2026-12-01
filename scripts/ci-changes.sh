@@ -28,7 +28,7 @@ else
         esac
         # The release scripts and what only a release build exercises (the Windows dry run of tests.yml)
         case "$f" in
-            scripts/release* | scripts/ci-windows-toolchain.ps1 | engine/update/* | engine/backend/cuda/CMakeLists.txt | engine/CMakeLists.txt)
+            scripts/release* | scripts/ci-windows-toolchain.ps1 | engine/update/* | engine/backends/cuda/CMakeLists.txt | engine/CMakeLists.txt)
                 release=true ;;
         esac
         case "$f" in
