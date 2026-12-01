@@ -150,3 +150,44 @@ the plan for it is hours of runs; the question goes back to #165 with these numb
 `2026-12-01-mac-batched-pass-cost-logs/server/`. Before: warning (other programs 14.3 % of all CPU threads, load 4.8);
 after: warning (6.2 %). Another user was working on the Mac; the arms alternate their order per shape and ran back to
 back.
+
+## Depth term and costs derived at start (plan, written before the code and the runs)
+
+Request (#136): no fixed speed tables; the constants of the draft planning are calibrated at start or derived, the
+environment only overrides. Section 2 above found that a table of one depth is wrong at the other depth (a drafted token
+costs more at 15K than at 3.5K) and that the single-slot table of the old run was taken with other numerics.
+
+- **Model**: the time of a pass over N tokens of K slots is
+  `t = t0(N) + s * (K - 1) + a * sum_i n_i * pos_i / 1000`, with `t0(N)` the single-slot pass at depth 0 by width, `s` the
+  time each further slot adds (recurrent state, KV scatter) and `a` ms per token and 1000 positions of context (the
+  attention). `PassCosts` gets `depth_ms = a` (default 0); `Generator::allocate` and the width choice of one conversation
+  add `a * n_i * pos_i / 1000` for the positions of the conversations (the position of each slot at the pass).
+- **Derivation at start** (`backend/calibrate_costs.{h,cpp}`, backend-independent: only the `Backend` interface; the Metal
+  Ornith calls it, the other backends keep their tables): on the empty backend, production numerics, slot 0: warm-up
+  passes (the weights are read in), then `reps = 5` timed passes of width 1 to 8 at depth 0 (`t0`), then a prefill of 2,048
+  tokens and `reps` passes of width 2, 4 and 8 at that depth (`a` from the difference to `t0`, divided by `N * 2048`);
+  with 2 or more slots, passes of 2 slots x 1 and x 2 tokens at depth 0 (`s` from the difference to `t0`). Then every
+  slot is reset. Medians; `t0` forced non-decreasing in N.
+- **Cost of the derivation**: measured as the difference of the time from process start to the ready line with and
+  without it (3 starts each); expected 5 to 10 s, dominated by the 2,048-token prefill at about 480 tok/s (4 s) and 60
+  passes of 25 to 80 ms (3 s). If it costs more than 5 s, the fit is cached per model file (size and modification time) and
+  device on disk and read at the next start; the cache is the second step, written only if the measurement asks for it.
+- **PC and other backends**: `depth_ms` and `multi_slot` default to 0, and with 0 every term added is `+ 0.0`, so the
+  chosen widths and tokens are unchanged: shown by the existing `test_generator_serial` cases passing unchanged plus a
+  new case that checks that a positive `depth_ms` shortens the drafts of deep conversations and 0 does not. The
+  reference bench-set on the PC before merge is the maintainers'.
+- **Checks (Mac)**: `ctest -L unit`; under `TONA_DETERMINISTIC=1` the text with the derived costs equal to the text
+  with `TONA_METAL_COSTS=0` (old tables) at 4K x 4 and 16K x 2 (the draft width must not change the tokens there).
+- **A/B** (the decision: does `derived` replace the old default): Ornith server, summarisation prompt of the earlier
+  runs, 4 rounds (1 prefill, 3 decode), 128 tokens, arms `TONA_METAL_COSTS=0` (old tables, default until now) and `=1`
+  (derived at start): 4K x 2, 4K x 4, 16K x 1, 16K x 2, 32K x 1 (the 32K x 1 prefill is about 2 min per start),
+  arm order alternating, 2 starts per cell and arm (the run-to-run spread of a start is below 1 %); 20 starts, about
+  80 min. Section 3 of the cost file (this) records the derived values per start for the spread of the fit.
+- **Expectation** (hypothesis from section 2): derived `a` about 0.4 to 0.6 us per token and position (the 15K passes of the
+  attention-group file: 7.0 ms more at width 1, 20.4 ms more at width 4 than at 3.5K), `s` about 6 to 7 ms, `t0(8)` about
+  75 ms; decode with `=1` against `=0`: 4K x 4 and 4K x 2 +1 to +2 %, 16K x 2 and 16K x 1 within -0.5 to +2 % (the
+  depth term takes the loss of section 2 away), 32K x 1 within -0.5 to +3 %. Tolerance 1 point. A cell below -0.5 %
+  is a finding and keeps the old default.
+- **Decision rule**: default `derived` if no cell is below -0.5 % (the spread) and the mean over the cells is above 0.
+- **Active tooling**: `TONA_METAL_COSTS`, production numerics (and `TONA_DETERMINISTIC=1` in the identity check only),
+  `TONA_METAL_BATCH_MULTI=1`; no profiler. No build or other GPU job during the runs.
