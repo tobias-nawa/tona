@@ -14,24 +14,25 @@ namespace tona::client {
 using install::PortState;  // core/port.h: the setup asks the same question
 
 struct Facts {
-    bool release = false;
-    std::string server_binary;
-    bool server_binary_exists = false;
-    bool toolchain_needed = false, toolchain_exists = false;
-    std::string toolchain_path;
-    std::string model_id, drafter_id;
-    bool model_present = false, drafter_present = false;
-    std::string profile_path;
-    bool profile_needed = false, profile_exists = false;
-    int port = 8662;
-    PortState port_state = PortState::Free;
-    std::string unit_state;  // "active", "inactive", "failed", "" (no systemd)
-    bool background =
-        false;  // no service manager on this platform: the server is a process of the user (macOS, Windows)
+    // Ordered by size (clang-analyzer padding check): doubles, strings, then the small fields
     double ram_total_gb = 0, vram_total_gb = 0;
     double ram_limit_gb = 0, vram_limit_gb = 0;  // from the settings, 0 = unset
+    std::string server_binary;
+    std::string toolchain_path;
+    std::string model_id, drafter_id;
+    std::string profile_path;
+    std::string unit_state;  // "active", "inactive", "failed", "" (no systemd)
+    std::string key_path;    // where the key file is, as the user reads it
+    int port = 8662;
+    PortState port_state = PortState::Free;
+    bool release = false;
+    bool server_binary_exists = false;
+    bool toolchain_needed = false, toolchain_exists = false;
+    bool model_present = false, drafter_present = false;
+    bool profile_needed = false, profile_exists = false;
+    // no service manager on this platform: the server is a process of the user (macOS, Windows)
+    bool background = false;
     bool key_needed = false, key_exists = false;
-    std::string key_path;  // where the key file is, as the user reads it
 };
 
 struct Check {

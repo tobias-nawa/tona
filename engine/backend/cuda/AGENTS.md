@@ -80,7 +80,7 @@ ninja -C work/build/cuda tona-check tona-server tona-bolt-bench
 - Small 1D norm, bias, decay, and depthwise conv1d tensors are dequantized to f32 once at load time.
 - Per-slot sequence state (`TONA_SEQS` slots, 1 to `SMAX`, default 1): DeltaNet state and conv1d window stored three
   times (`live`, `backup` for `commit(m < nb)`, `saved` for `save_state`/`load_state`); F16 KV cache stored once per
-  gated-attention layer for `max_ctx` positions. Decode GQA uses fixed `kAttnSplits = 64` splits with F16 `TileC = 16`
+  gated-attention layer for `max_ctx` positions. Decode GQA uses fixed `kAttnSplits = 128` splits with F16 `TileC = 16`
   shared tiles (`kernels/attn.h`) for high GDDR7 bandwidth and width bit-identity.
 - Embedded MTP speculative drafter (`mtp.h`, `mtp.cu`, `kernels/mtp_ops.h`): enabled automatically when the model carries
   an embedded MTP layer (`TONA_CUDA_MTP=0` to disable). Uploads the MTP layer and a truncated LM head copied in VRAM from
