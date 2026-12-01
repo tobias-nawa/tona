@@ -24,8 +24,34 @@ void Forward::decode_body() {
     head(Logits::Last);
 }
 
+void Forward::fork_begin(int k) {
+    if (!forking_) return;
+    main_ = st_;
+    HIPCHECK(hipEventRecord(fork_ev_, st_));
+    HIPCHECK(hipStreamWaitEvent(side_[k], fork_ev_, 0));
+    st_ = side_[k];
+}
+
+void Forward::fork_end(int k) {
+    if (!forking_) return;
+    HIPCHECK(hipEventRecord(done_ev_[k], st_));
+    st_ = main_;
+}
+
+void Forward::fork_join(int k) {
+    if (forking_) HIPCHECK(hipStreamWaitEvent(st_, done_ev_[k], 0));
+}
+
 void Forward::capture_decode() {
     HIPCHECK(hipStreamCreateWithFlags(&cap_, hipStreamNonBlocking));
+    forking_ = (fuse_ & kFuseFork) != 0;
+    if (forking_) {
+        for (int k = 0; k < kBranches; k++) {
+            HIPCHECK(hipStreamCreateWithFlags(&side_[k], hipStreamNonBlocking));
+            HIPCHECK(hipEventCreateWithFlags(&done_ev_[k], hipEventDisableTiming));
+        }
+        HIPCHECK(hipEventCreateWithFlags(&fork_ev_, hipEventDisableTiming));
+    }
     hipGraph_t g = nullptr;
     st_ = cap_;
     try {
@@ -34,9 +60,11 @@ void Forward::capture_decode() {
         HIPCHECK(hipStreamEndCapture(cap_, &g));
     } catch (...) {
         st_ = nullptr;
+        forking_ = false;
         throw;
     }
     st_ = nullptr;
+    forking_ = false;  // the graph holds the branches; an eager pass after it runs on one stream
     HIPCHECK(hipGraphInstantiateWithFlags(&exec_, g, 0));
     HIPCHECK(hipGraphDestroy(g));
 }

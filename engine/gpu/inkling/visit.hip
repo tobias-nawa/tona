@@ -158,9 +158,15 @@ void Forward::attention_qkvr(const DevLayer& L, Slot& S, uint32_t slot) {
     const int taps = (int)h_.conv, rel = (int)h_.rel, T = T_;
     gate_done_ = decoding_ && (fuse_ & kFuseQkv) && qkv_chain(L);
     if (!gate_done_) {
-        mm(L.q, in_ptr_[0], q_), mm(L.rel, in_ptr_[0], r_), mm(L.sink, in_ptr_[0], sink_);
+        // In the captured graph K, V and the gate run beside Q, R and the sink (the matvecs are too small to fill the
+        // GPU alone)
+        fork_begin(0);
         mm(L.k, in_ptr_[1], k_), mm(L.v, in_ptr_[2], v_);
         if (!L.local) mm(L.k_conv_proj, in_ptr_[1], kd_), mm(L.v_conv_proj, in_ptr_[2], vd_);
+        fork_end(0);
+        if (forking_) fork_begin(1), mm(L.gate, in_ptr_[0], g_), fork_end(1), gate_done_ = true;
+        mm(L.q, in_ptr_[0], q_), mm(L.rel, in_ptr_[0], r_), mm(L.sink, in_ptr_[0], sink_);
+        fork_join(0);
     }
     prof_->mark("mv_qkv");
     const bool rows = decoding_ && (fuse_ & kFuseRows);  // fewer launches, the same arithmetic per element
@@ -210,6 +216,7 @@ void Forward::attention(uint32_t slot, uint32_t ip) {
                st_);
     prof_->mark("attend");
     if (!gate_done_) mm(L.gate, in_ptr_[0], g_);
+    fork_join(1);
     prof_->mark("mv_gate");
     mul_sigmoid(o_, g_, T * nh * hd, st_);
     prof_->mark("mulsig");

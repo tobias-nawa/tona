@@ -90,7 +90,7 @@ Forward::Forward(const Inkling2LoopModel& m, int64_t max_ctx)
       chains_(std::make_unique<Chains>()),
       fast_(env::integer("TONA_INKLING_FAST", 1) != 0),
       graph_on_(fast_ && env::integer("TONA_INKLING_GRAPH", 1) != 0) {
-    fuse_ = fast_ ? (unsigned)env::integer("TONA_INKLING_FUSE", 0) : 0;
+    fuse_ = fast_ ? (unsigned)env::integer("TONA_INKLING_FUSE", 25) : 0;
     alloc_buffers();
     alloc_slots(max_ctx);
     if (!fast_) return;
@@ -103,6 +103,11 @@ Forward::Forward(const Inkling2LoopModel& m, int64_t max_ctx)
 Forward::~Forward() {
     if (exec_) (void)hipGraphExecDestroy(exec_);
     if (cap_) (void)hipStreamDestroy(cap_);
+    for (int k = 0; k < kBranches; k++) {
+        if (side_[k]) (void)hipStreamDestroy(side_[k]);
+        if (done_ev_[k]) (void)hipEventDestroy(done_ev_[k]);
+    }
+    if (fork_ev_) (void)hipEventDestroy(fork_ev_);
     if (logits_pin_) (void)hipHostFree(logits_pin_);
     for (void* p : allocs_) (void)hipFree(p);
 }

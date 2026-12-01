@@ -18,6 +18,7 @@
 
 // The HIP types by name only: the test and the server include this header in plain C++ units
 struct ihipStream_t;
+struct ihipEvent_t;
 struct hipGraphExec;
 namespace tona::gpu {
 struct Q8Meta;
@@ -98,7 +99,7 @@ private:
     void norm_inputs(const DevLayer& L, bool messages);
     // TONA_INKLING_FUSE: bit mask of the fusions of the decode pass (each one measured on its own)
     static constexpr unsigned kFuseCopies = 1, kFuseCtrl = 2, kFuseQkv = 4, kFuseCtl2 = 8, kFuseRows = 16,
-                              kFuseMix = 32;
+                              kFuseMix = 32, kFuseFork = 64;
     bool qkv_chain(const DevLayer& L);
     bool gate_done_ = false, messages_ = false;
     const int64_t* posp() const { return decoding_ ? pos_dev_ : nullptr; }
@@ -147,6 +148,15 @@ private:
     int32_t* ident_dev_ = nullptr;
     float* logits_pin_ = nullptr;
     ihipStream_t* cap_ = nullptr;
+    // Branches of the captured graph: independent ops of a visit run on side streams so that the graph can overlap them
+    static constexpr int kBranches = 2;
+    ihipStream_t* side_[kBranches] = {};
+    ihipEvent_t *fork_ev_ = nullptr, *done_ev_[kBranches] = {};
+    ihipStream_t* main_ = nullptr;
+    bool forking_ = false;
+    void fork_begin(int k);  // ops until fork_end(k) go to side stream k, after everything issued so far
+    void fork_end(int k);
+    void fork_join(int k);  // the main stream waits for the ops of branch k
     hipGraphExec* exec_ = nullptr;
     int T_ = 1;        // tokens of the current call
     uint32_t nb_ = 0;  // block states per token in blocks_
