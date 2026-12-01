@@ -178,7 +178,6 @@ IkCtlArgs IkForward::Impl::ctl_args(const Inkling2Loop& L, int c, float* x, cons
         rank, nt};
     if (wide_pass) {  // the three controllers of a visit share the scratch: they run one after the other
         a.xn = sc("ctl_xn", 2 * (size_t)nt * d);
-        a.tg = sc("ctl_tg", (size_t)nt * d), a.tf = sc("ctl_tf", (size_t)nt * d);
     }
     return a;
 }

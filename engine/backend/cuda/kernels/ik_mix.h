@@ -97,7 +97,7 @@ struct IkCtlArgs {
     float* scratch_gate;                // [n_tok][rank]
     float* out;                         // [n_tok][d]
     int d, rank, n_tok;
-    float *xn = nullptr, *tg = nullptr, *tf = nullptr;  // wide passes: scratch [n_tok][2 d], [n_tok][d] (gain, forget)
+    float* xn = nullptr;  // wide passes: scratch [n_tok][2 d]
 };
 
 // Up to three controllers in one launch (the q, k and v inputs of a visit), grid z picks the item
@@ -170,12 +170,56 @@ static __global__ void k_ik_ctl_norm_cat(IkCtlArgs a) {
     for (int i = threadIdx.x; i < a.d; i += blockDim.x) a.xn[(int64_t)t * 2 * a.d + half * a.d + i] = x[i] * sc;
 }
 
-// out = (cur - tanh(forget) cur) + tanh(gain) message, elementwise (out may be cur)
-static __global__ void k_ik_ctl_blend(IkCtlArgs a) {
-    const int64_t i = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= (int64_t)a.n_tok * a.d) return;
-    const float c = a.cur[i], m = a.msg[i];
-    a.out[i] = (c - tanhf(a.tf[i]) * c) + tanhf(a.tg[i]) * m;
+// Gain, forget and the blend in one kernel (the vLLM #70466 idea): the same float sums in the same order as
+// k_ik_rowgemm (fmaf chains over groups of 4, the groups in order), so the result equals the three kernels it replaces
+// bit for bit and gain and forget never go to memory. grid (ceil(d / 64), ceil(n_tok / 16)), 128 threads: 64 channels
+// and 16 tokens per block, 8 tokens per thread
+static __global__ void k_ik_ctl_up_blend(IkCtlArgs a) {
+    constexpr int kRows = 64, kToks = 2 * kIkRowTok;
+    __shared__ __align__(16) float wg_s[kRows * kIkRowStride], wf_s[kRows * kIkRowStride];
+    __shared__ __align__(16) float x_s[kToks * kIkRowK];
+    const int r0 = blockIdx.x * kRows, t0 = blockIdx.y * kToks, r = threadIdx.x % kRows, tg = threadIdx.x / kRows;
+    float ag[kIkRowTok] = {}, af[kIkRowTok] = {};
+    for (int k0 = 0; k0 < a.rank; k0 += kIkRowK) {
+        for (int i = threadIdx.x; i < kRows * (kIkRowK / 8); i += blockDim.x) {
+            const int row = i / (kIkRowK / 8), c8 = (i % (kIkRowK / 8)) * 8;
+            float *dg = &wg_s[row * kIkRowStride + c8], *df = &wf_s[row * kIkRowStride + c8];
+            if (r0 + row < a.d) {
+                ik_row_load<false>(a.gain, (int64_t)(r0 + row) * a.rank + k0 + c8, dg);
+                ik_row_load<false>(a.forget, (int64_t)(r0 + row) * a.rank + k0 + c8, df);
+            } else {
+                *reinterpret_cast<float4*>(dg) = *reinterpret_cast<float4*>(dg + 4) = float4{0, 0, 0, 0};
+                *reinterpret_cast<float4*>(df) = *reinterpret_cast<float4*>(df + 4) = float4{0, 0, 0, 0};
+            }
+        }
+        for (int i = threadIdx.x; i < kToks * (kIkRowK / 4); i += blockDim.x) {
+            const int t = i / (kIkRowK / 4), c4 = (i % (kIkRowK / 4)) * 4;
+            float4 v{0, 0, 0, 0};
+            if (t0 + t < a.n_tok)
+                v = *reinterpret_cast<const float4*>(a.scratch_gate + (int64_t)(t0 + t) * a.rank + k0 + c4);
+            *reinterpret_cast<float4*>(&x_s[t * kIkRowK + c4]) = v;
+        }
+        __syncthreads();
+        for (int k = 0; k < kIkRowK; k += 4) {
+            const float4 wg = *reinterpret_cast<const float4*>(&wg_s[r * kIkRowStride + k]);
+            const float4 wf = *reinterpret_cast<const float4*>(&wf_s[r * kIkRowStride + k]);
+#pragma unroll
+            for (int t = 0; t < kIkRowTok; ++t) {
+                const float4 xv = *reinterpret_cast<const float4*>(&x_s[(tg * kIkRowTok + t) * kIkRowK + k]);
+                ag[t] = fmaf(wg.x, xv.x, fmaf(wg.y, xv.y, fmaf(wg.z, xv.z, fmaf(wg.w, xv.w, ag[t]))));
+                af[t] = fmaf(wf.x, xv.x, fmaf(wf.y, xv.y, fmaf(wf.z, xv.z, fmaf(wf.w, xv.w, af[t]))));
+            }
+        }
+        __syncthreads();
+    }
+    if (r0 + r >= a.d) return;
+    for (int t = 0; t < kIkRowTok; ++t) {
+        const int tok = t0 + tg * kIkRowTok + t;
+        if (tok >= a.n_tok) continue;
+        const int64_t i = (int64_t)tok * a.d + r0 + r;
+        const float c = a.cur[i], m = a.msg[i];
+        a.out[i] = (c - tanhf(af[t]) * c) + tanhf(ag[t]) * m;
+    }
 }
 
 inline bool ik_ctl_wide(const IkCtlArgs& a) { return a.n_tok > 8 && a.xn && a.rank % kIkRowK == 0; }
@@ -183,9 +227,7 @@ inline bool ik_ctl_wide(const IkCtlArgs& a) { return a.n_tok > 8 && a.xn && a.ra
 inline void launch_ik_controller_wide(const IkCtlArgs& a, cudaStream_t s) {
     k_ik_ctl_norm_cat<<<dim3(a.n_tok, 2), 128, 0, s>>>(a);
     launch_ik_rowgemm<false>(a.down, a.xn, a.scratch_gate, {2 * a.d, a.rank, a.n_tok}, s);
-    launch_ik_rowgemm<false>(a.gain, a.scratch_gate, a.tg, {a.rank, a.d, a.n_tok}, s);
-    launch_ik_rowgemm<false>(a.forget, a.scratch_gate, a.tf, {a.rank, a.d, a.n_tok}, s);
-    k_ik_ctl_blend<<<(unsigned)(((int64_t)a.n_tok * a.d + 255) / 256), 256, 0, s>>>(a);
+    k_ik_ctl_up_blend<<<dim3((a.d + 63) / 64, (a.n_tok + 15) / 16), 128, 0, s>>>(a);
 }
 
 inline void launch_ik_controllers(const IkCtlBatch& b, cudaStream_t s) {

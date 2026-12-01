@@ -657,3 +657,35 @@ the change is bit-exact (checked at 4K; the 32K logits were not compared). `test
 Inside the tolerance. Against llama.cpp (61.9 at 32K): 0.92 to 0.98; at 512 and 4K 1.0 and 0.99 of its rate. Kept.
 (A first run of this check overlapped with an older job on the GPUs and ran out of memory in half of its arms; it was discarded and
 repeated alone.)
+
+Follow-ups of the decode attention (same conditions). 32K logits (`--last 8`, `TONA_DETERMINISTIC=1`, 32,768-token prompt) of the
+change are byte-identical to those of 42fc5070 (SHA-256 c010c838...), so the bit-exactness holds at the depth where it matters. Eight keys
+ahead instead of four: 60.67 and 60.08 tok/s at 32K on the two GPUs (3 runs each, spread 0.03), the same as four ahead (60.06 to 60.69):
+no further gain, four kept. The number of key splits (64) was not varied: a different split changes the order of the partial softmax
+sums and so the bits, a rule-3 change; the load of the DRAM is the remaining cost (about 61 % of the bandwidth before, about 66 % now).
+
+## Controller fusion: gain, forget and blend in one kernel (wide passes)
+
+Plan (written before the run). Prior art: vLLM #70466 (the rank-64 up projection fused with the gate blend on SM120, +2 % TTFT).
+Change: `k_ik_ctl_up_blend` replaces the two row GEMMs of gain and forget and the blend kernel; it keeps the float sums of
+`k_ik_rowgemm` in the same order (fmaf chains over groups of 4 values, the groups in order), so the output must be identical bit for
+bit, and the two scratch arrays (n_tok x d floats each) disappear. Check 1: `tona-ik-dump --wide-hash --width 2048 --nll-tail 512`
+(`TONA_DETERMINISTIC=1`) at 4,096 tokens identical for 42fc5070 and the working tree (if not, rule 3). Check 2: prefill AB/BA, 4 rounds,
+one arm per GPU, 512 (chunk 512), 4,096, 32,768 tokens (chunk 2,048); about 25 min. Expectation: the controllers are 5.8 to 7.4 % of a
+chunk; the memory traffic removed is about 4 x 19 MB per controller call at 2,048 tokens, the saving about a third of the controller time:
++2 % at 4K and 32K, +1.5 % at 512 (tolerance 1.5 points). Active tooling: none.
+
+Result (quiet check ok before 01:58 and after 02:04; one arm per GPU, swapped every round; A = 42fc5070, B = working tree). Check 1: the
+wide logits hash at 4,096 tokens (`--wide-hash --width 2048 --nll-tail 512`, `TONA_DETERMINISTIC=1`) is 4de89b6fac29acf1 for both: bit-exact.
+`test_cuda_ik_mix` ok. Prefill rate in tok/s (mean of the last round of the four runs of each arm):
+
+| Prompt | A | B | Gain | Expectation |
+|---|---|---|---|---|
+| 512 tokens (chunk 512) | 1,423 | 1,441 | +1.2 % | +1.5 % |
+| 4,096 (chunk 2,048) | 1,862 | 1,891 | +1.5 % | +2 % |
+| 32,768 | 1,703 | 1,728 | +1.5 % | +2 % |
+
+Within the tolerance. Kept. Two earlier attempts at this check measured the old binary: the build on the VM skips a source whose
+modification time is older than its binary, and a copy that keeps the times (rsync -a) of a file edited seconds before the last build
+does not trigger a rebuild; a partial rebuild after the struct change of `IkCtlArgs` also gave an illegal memory access from stale
+object files. Both were solved by touching the sources before the build (a full rebuild); the numbers above are from the full rebuild.

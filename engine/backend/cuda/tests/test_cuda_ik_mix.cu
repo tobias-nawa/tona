@@ -124,7 +124,7 @@ std::vector<float> ctl_gpu(const CtlWeights& w, const std::vector<float>& cur, c
                            int width) {
     DevBuf dc = upload(cur), dm = upload(msg), dd = upload(w.down), dg = upload(w.gain), df = upload(w.forget);
     DevBuf sgate((size_t)n_tok * kRank * 4), out((size_t)n_tok * kD * 4);
-    DevBuf xn((size_t)n_tok * 2 * kD * 4), tg((size_t)n_tok * kD * 4), tf((size_t)n_tok * kD * 4);
+    DevBuf xn((size_t)n_tok * 2 * kD * 4);
     for (int t = 0; t < n_tok; t += width) {
         const int n = std::min(width, n_tok - t);
         IkCtlArgs a{dc.as<float>() + (size_t)t * kD,
@@ -137,7 +137,7 @@ std::vector<float> ctl_gpu(const CtlWeights& w, const std::vector<float>& cur, c
                     kD,
                     kRank,
                     n};
-        if (width > 8) a.xn = xn.as<float>(), a.tg = tg.as<float>(), a.tf = tf.as<float>();
+        if (width > 8) a.xn = xn.as<float>();
         launch_ik_controller(a, nullptr);
     }
     cuda_check(cudaDeviceSynchronize(), "sync");
