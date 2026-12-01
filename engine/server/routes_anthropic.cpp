@@ -3,8 +3,8 @@
 #include <format>
 #include <fstream>
 
-#include "backend/env.h"
-#include "server/chat_tokens.h"
+#include "base/env.h"
+#include "models/chat/chat_tokens.h"
 #include "server/http_util.h"
 #include "server/request_options.h"
 #include "server/server_context.h"
@@ -42,8 +42,11 @@ bool parse_request(const ServerContext& ctx, const httplib::Request& req, httpli
         tag_origin(job, req, body);
         q.effort = role_effort(job.role, q.effort);
         if (ctx.context) ctx.context->rewrite(q);
-        job.prompt = prompt_of(ctx, q);
+        fill_prompt(ctx, q, job);
         return true;
+    } catch (const ImageEncoderMissing& e) {
+        send_error(res, 501, anthropic_error("api_error", e.what()));
+        return false;
     } catch (const std::exception& e) {
         send_error(res, 400, anthropic_error("invalid_request_error", e.what()));
         return false;

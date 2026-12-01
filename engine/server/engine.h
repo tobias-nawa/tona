@@ -10,9 +10,10 @@
 #include <thread>
 #include <vector>
 
-#include "model/tokenizer.h"
+#include "gguf/tokenizer.h"
 #include "server/generator.h"
 #include "server/hold_controller.h"
+#include "server/image_rows.h"
 #include "server/job.h"
 
 namespace tona::server {
@@ -26,6 +27,8 @@ public:
     // Milliseconds since the last request (not a warm-up, not idle work) ended; -1 while a request runs or waits.
     // Idle work (Job::idle) starts only after a pause and ends when a request arrives.
     int64_t idle_ms() const;
+    // Image encoder of the loaded tower, once at start before the first request; without one, a job with images fails
+    void set_image_encoder(std::shared_ptr<vision::ImageEncoder> enc, int width);
 
     // State for /status: running requests (engine: the first, active: all), counters, the latest requests
     json status() const;
@@ -62,6 +65,7 @@ private:
     void admit(std::shared_ptr<Job> jp);
     void install_yield(const Job& j, int best_prio);
     bool prefill_job(Job& j, const std::vector<int>& busy);
+    PrefillInfo prefill_with_images(Job& j);
     bool interrupted(const Job& j);
     void finish_warm(Job& j);
     void start_generation(std::shared_ptr<Job> jp);
@@ -81,6 +85,7 @@ private:
     void cleanup_parked();
 
     Generator& gen_;
+    std::unique_ptr<ImageRowCache> image_rows_;  // null: no encoder
     const tona::Tokenizer& tok_;
     std::vector<std::unique_ptr<Act>> act_;  // engine thread only
     std::vector<ParkedAct> parked_;          // engine thread only

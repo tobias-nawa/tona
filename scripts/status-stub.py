@@ -2,7 +2,7 @@
 """A stand-in for the engine's /status: serves a recorded document so the control centre can be run, and photographed
 (scripts/screenshot-tui.py), without a server and a GPU.
 
-    scripts/status-stub.py [--port 8674] [--file engine/tests/data/client/status-decode.json]
+    scripts/status-stub.py [--port 8674] [--file engine/client/tests/data/status-decode.json]
 
 The first running request writes SPEED tokens per second: its out_tokens grows by a fixed step per poll, so the write
 rate the client derives is the same on every run (the client polls every 250 ms). Port 8662 is the real server's and
@@ -53,7 +53,7 @@ def make_handler(doc: dict, speed: float):
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--port", type=int, default=8674)
-    ap.add_argument("--file", default=str(ROOT / "engine/tests/data/client/status-decode.json"))
+    ap.add_argument("--file", default=str(ROOT / "engine/client/tests/data/status-decode.json"))
     ap.add_argument("--speed", type=float, default=96.0, help="tokens per second of the first running request")
     a = ap.parse_args(argv)
     if a.port == REAL_PORT:

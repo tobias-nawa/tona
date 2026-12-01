@@ -59,7 +59,7 @@ Deviations from the ticket, with the reason:
 
 ## 3. Replay rig
 
-`tona-compact-replay` (`engine/tools/`) feeds a recorded session to a variant request by request (every `--stride`
+`tona-compact-replay` (`engine/context/tools/`) feeds a recorded session to a variant request by request (every `--stride`
 messages) and writes each compaction as a file. `tools/compaction/probes.py` scores the files against the uncompacted
 history. Session content stays under `work/` and is never committed; a recorded session is converted by
 `tools/compaction/session_to_messages.py` (events to user, assistant and tool messages, thinking, side chains and the
@@ -98,7 +98,7 @@ recall at the checkpoints; cost is the prompt tokens after the rewrite and the m
 Synthetic sessions (in the repository, reproducible by anyone): `tools/compaction/synth_session.py` writes a made-up
 multi-hour coding session from a seed (all text new): goal first, rules in the second message, tool calls with results
 of very different size, files read again, decisions with a reason, errors fixed some turns later, tool pauses mostly
-under 3 s and user pauses of minutes with a break of more than ten minutes now and then. `engine/tests/data/compaction/
+under 3 s and user pauses of minutes with a break of more than ten minutes now and then. `engine/testing/data/compaction/
 synth-small.json` (30 turns, 391 messages, 5.5 h, about 30K tokens) is the committed sample; `--turns 400 --seed 2`
 makes a long one on demand. `tools/tests/test_compaction_rig.py` checks the generator, the probes and the structure; the
 ctest `compact_replay` runs the digest variant on the sample at `n_ctx` 12,000. The recall probes and `continuity.py`

@@ -1,9 +1,11 @@
 # Building on macOS
 
 The shared part builds on Apple silicon and its unit tests pass. The Metal backend is experimental (tier 3, off by
-default): `engine/backend/metal/AGENTS.md`.
+default): `engine/backends/metal/AGENTS.md`.
 
 ## Install from a release
+
+Overview of all platforms: [install.md](../install.md).
 
 Prebuilt programs for macOS 15 or newer on Apple silicon; no Homebrew or Xcode needed. They are signed ad hoc, not
 notarized.

@@ -1,0 +1,52 @@
+# Which module may include which (docs/contribute/development.md, "Layers"). Checked by tools/gates/layers.py on every
+# `#include "..."` that names a file under engine/.
+#
+# A file belongs to the longest key that matches its directory; `*` stands for one directory name, and each name is a
+# module of its own (models/qwen4exp, models/nemotron_h). A file may include its own module, engine/third_party/ and the
+# modules its key lists. A file in a `tests/` directory may also include engine/testing/.
+# One model module never includes another: no `models/*` key lists `models/*`.
+
+[layers]
+base = []
+gguf = ["base"]
+cpu = ["base", "gguf"]
+# The model registry and the shared model layer (arch, binder, blocks): they name every model
+models = ["base", "gguf", "cpu", "models/*"]
+"models/*" = ["base", "gguf", "cpu", "models", "models/chat", "models/ref"]
+# Chat formats: the format of each model is chosen here
+"models/chat" = ["base", "gguf", "models", "models/*"]
+# The CPU reference: ref_factory builds each model's oracle
+"models/ref" = ["base", "gguf", "cpu", "models", "models/*"]
+core = ["base", "gguf", "models", "models/*"]
+# Lookback: sections, ranking and the compaction rewrite; pure logic
+context = ["base", "models/chat"]
+server = ["base", "gguf", "cpu", "models", "models/*", "core", "media", "context"]
+media = ["base", "gguf", "models", "core"]
+
+# Backends: never the server, never another backend. The runtime and the shared kernels of a backend do not include
+# its model modules (each registers itself); probes, tools and tests may.
+"backends/hip" = ["base", "gguf", "cpu", "models", "models/*", "core", "media"]
+"backends/hip/models/*" = ["base", "gguf", "cpu", "models", "models/*", "core", "backends/hip"]
+"backends/hip/probe" = ["base", "gguf", "cpu", "models", "models/*", "core", "backends/hip", "backends/hip/models/*"]
+"backends/hip/tests" = [
+    "base", "gguf", "cpu", "models", "models/*", "core", "media", "backends/hip", "backends/hip/models/*",
+    "backends/hip/probe", "backends/hip/tools",
+]
+"backends/hip/tools" = [
+    "base", "gguf", "cpu", "models", "models/*", "core", "server", "backends", "backends/hip", "backends/hip/models/*",
+]
+"backends/metal" = ["base", "gguf", "cpu", "models", "models/*", "core"]
+"backends/cuda" = ["base", "gguf", "cpu", "models", "models/*", "core"]
+# The generated registration of every backend of the build (register_all.cpp), linked by the programs only
+backends = ["base", "core", "models", "backends/*"]
+
+# Programs: the only layer that links backends
+apps = [
+    "base", "gguf", "cpu", "models", "models/*", "core", "server", "media", "backends", "backends/*", "client", "update",
+    "offer",
+]
+client = ["base", "offer", "update"]
+update = ["base"]
+offer = ["base"]
+# Helpers and fixtures shared by the tests, and the fuzz targets
+testing = ["base", "gguf", "cpu", "models", "models/*", "core", "server", "media", "update", "offer"]

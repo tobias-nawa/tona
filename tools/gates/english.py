@@ -16,7 +16,8 @@ from common import repo_root, report, tracked_files
 # Vendored and quoted third-party text: not ours, so not scanned.
 THIRD_PARTY = ("engine/third_party/", "licenses/", "bench/corpus/")
 # Inputs that tests make up (German strings): never real data.
-TEST_PATHS = ("engine/tests/", "installer/tests/", "tools/tests/")
+TEST_PATHS = ("engine/testing/", "installer/tests/", "tools/tests/")
+TEST_DIR = re.compile(r"^engine/(?:.+/)?tests/")  # the tests next to every engine module
 
 URL = re.compile(r"https?://\S+")
 # Words that are German and not English (no "die", "der", "das", "mit": they are English words or labels too).
@@ -56,7 +57,7 @@ def is_german(line: str) -> bool:
 
 
 def german_lines(rel: str, text: str) -> Iterator[tuple[int, str]]:
-    if rel.startswith(GERMAN_OK_PATHS):
+    if rel.startswith(GERMAN_OK_PATHS) or TEST_DIR.match(rel):
         return
     for n, line in enumerate(text.splitlines(), 1):
         if is_german(URL.sub("", line)):

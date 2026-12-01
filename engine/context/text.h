@@ -8,7 +8,7 @@
 #include <string_view>
 #include <vector>
 
-#include "server/chat.h"
+#include "models/chat/chat.h"
 
 namespace tona::context {
 

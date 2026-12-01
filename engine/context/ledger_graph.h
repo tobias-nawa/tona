@@ -6,7 +6,7 @@
 #pragma once
 
 #include "context/evergreen.h"
-#include "server/chat.h"
+#include "models/chat/chat.h"
 
 namespace tona::context {
 

@@ -7,7 +7,7 @@
 
 ```sh
 git clone https://github.com/<you>/tona && cd tona      # your fork
-scripts/setup.sh --no-gpu       # toolchain, gate tools, git hooks; no sudo. Without --no-gpu on the reference GPU
+scripts/setup.sh --no-gpu       # toolchain, gate tools, git hooks; no sudo. Without --no-gpu on a supported GPU
 source toolchain/env.sh
 just lint                       # all gates on your commits (hooks alone: pre-commit run --all-files)
 just test                       # everything without GPU and model, what CI runs
@@ -35,7 +35,7 @@ with the missing details any time.
 | Improve docs or tests | none for small ones, else Feature or change | `Change type: none`; links resolve, no weaker test |
 | Add a model | Propose a model | see below |
 | New or tuned hardware | Backend proposal | [docs/contribute/optimize-for-your-hardware.md](docs/contribute/optimize-for-your-hardware.md): test conditions, measurements, a named owner |
-| Anything else | Feature or change | the problem first; shared code needs a before/after on the reference |
+| Anything else | Feature or change | the problem first; shared code needs a before/after on the affected profiles |
 
 **Hardware:** tell your agent "optimize Tona for my hardware"; it hands you a finished pull request text.
 
@@ -44,15 +44,24 @@ with the missing details any time.
 ([README](data/modeldb/README.md)), the pin in `toolchain/models.toml`, the built-in model path with measurements, and an
 offer card. Say in the issue who builds it in; a model that is only "downloaded and run" does not belong here.
 
-## What you can verify without the reference GPU
+## What you can verify without a supported GPU
 
 Gates, `just test`, `just coverage origin/main` (80 % of changed lines), docs, tools, installer, model
-records, CPU code. The maintainer runs what needs the reference GPU; say in the pull request which of these you touch
+records, CPU code. The maintainer runs what needs the GPU; say in the pull request which of these you touch
 (`python3 tools/select_checks.py`). Other hardware: you bring the evidence ([docs/backends/README.md](docs/backends/README.md#tiers)).
 
 ## Commits and pull requests
 
 - Fork, one branch per topic, **one topic per pull request**; new contributors have one open pull request at a time.
+- **Every pull request adds a usable benefit:** a working feature, a fix, a measured speed-up, a test, a tool, a
+  research record, or a finished building block that other work depends on (complete for its job, tested, with a
+  stable interface). As small as that allows, no smaller: an unfinished feature (one that does not yet beat what it
+  replaces, or that the next steps will rework) stays on its branch, with `origin/main` merged in regularly; once it
+  delivers its benefit it is merged as one complete pull request, and later pull requests improve it.
+  Test before you open one: is it finished and usable as it is, without the next steps, by a user, a contributor or
+  later work? It need not be used on the day of the merge. If it only becomes usable after more work, it waits on its
+  branch. Example: an engine compaction that is switched off and not yet better than the agent's own compaction waits;
+  a finished tool or a tested building block that later features will call goes in.
 - English everywhere; comments say why.
 - **The pull request title is the commit** (squash), a [Conventional Commit](https://www.conventionalcommits.org/):
   `type(scope)!: subject (#n)`. Types: `feat fix perf docs test refactor build ci chore revert`. Scopes: `engine`,
@@ -63,7 +72,7 @@ records, CPU code. The maintainer runs what needs the reference GPU; say in the 
   version follows the titles ([SemVer](CHANGELOG.md#versioning)); CI checks them (`tools/gates/pr_title.py`).
 - Fill in the [template](.github/PULL_REQUEST_TEMPLATE.md) completely (`tools/gates/pr_text.py`,
   `tools/gates/prior_art.py`). Engine code needs "Prior art" (skill `research-before-building`).
-- Measurements follow rule 2 of [AGENTS.md](AGENTS.md#rules-that-are-never-negotiable). The reference (RX 9060 XT,
+- Measurements follow rule 2 of [AGENTS.md](AGENTS.md#rules-that-are-never-negotiable). A tier-1 profile (RX 9060 XT,
   gfx1200) never gets slower or worse.
 - Never weaken a test, gate or golden to get through; if a reference changes on purpose, re-record and explain.
 - Discuss in the issue first before touching the GPU safety path (kernel-to-CPU wait), the signature check in

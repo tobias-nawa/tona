@@ -8,7 +8,7 @@
 #if defined(__APPLE__)
 #include <sys/sysctl.h>
 
-#include "backend/mem_macos.h"
+#include "base/mem_macos.h"
 #elif defined(_WIN32)
 #include <windows.h>
 #endif

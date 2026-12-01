@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Paired comparison of runs of `tona-gpu-gen --multi-check` with TONA_MULTI_DUMP.
+"""Paired comparison of runs of `tona-hip-gen --multi-check` with TONA_MULTI_DUMP.
 
 Usage: nll-compare.py REFERENCE.txt [VARIANT.txt ...]
 Dump lines: conversation position nll_alone nll_together KL(alone||together) top1_equal.

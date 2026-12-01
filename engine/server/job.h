@@ -10,14 +10,19 @@
 #include <string>
 #include <vector>
 
-#include "server/chat.h"
+#include "base/io/httplib_include.h"
+#include "media/image/image_tokens.h"
+#include "models/chat/chat.h"
+#include "server/api.h"
 #include "server/generator.h"
-#include "third_party/httplib.h"
 
 namespace tona::server {
 
 struct Job {
     std::vector<int32_t> prompt;
+    // Images of the prompt: spans[i] covers its rows (virtual ids), images[spans[i].image] holds the pixels
+    std::vector<vision::ImageSpan> spans;
+    std::vector<ImagePart> images;
     int max_tokens = 1024;
     Sampling smp;
     std::vector<std::string> stops;

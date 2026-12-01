@@ -1,0 +1,11 @@
+{"id": "hard-small-code", "q": "What value is RETRY_LIMIT set to? Answer with the number only.", "accept": ["17"], "kind": "small"}
+{"id": "hard-small-table", "q": "What is the total of order ord-1042? Answer with the number only.", "accept": ["754.62"], "kind": "small"}
+{"id": "hard-dense-page", "q": "Which service shows the highest error rate? Answer with the name only.", "accept": ["export"], "kind": "dense"}
+{"id": "hard-chart-stacked", "q": "In May, how many thousand orders came from the US? Answer with the number only.", "accept": ["29"], "kind": "chart"}
+{"id": "hard-chart-scatter", "q": "Which labelled point has the highest latency? Answer with the name only.", "accept": ["gamma"], "kind": "chart"}
+{"id": "hard-chart-legend", "q": "Which site has the steepest line? Answer with the name only.", "accept": ["west"], "kind": "chart"}
+{"id": "multi-two-charts", "images": ["chart-bar-months", "hard-chart-stacked"], "q": "The first image shows monthly revenue, the second orders by region. In which month is the revenue highest in the first image? Answer with the month only.", "accept": ["sep"], "kind": "multi"}
+{"id": "multi-two-terminals", "images": ["term-git-log", "term-pytest-summary"], "q": "How many tests failed in the second image, and what is the subject of the newest commit in the first? Answer briefly.", "accept": ["3"], "kind": "multi"}
+{"id": "multi-three-ui", "images": ["ui-login-error", "ui-settings-toggles", "ui-table-orders"], "q": "The second image shows settings. Which one is switched off? Answer with the name only.", "accept": ["notifications"], "kind": "multi"}
+{"id": "followup-chart", "images": ["chart-bar-months"], "history": [{"q": "What does this chart show? One short sentence.", "a": "It shows monthly revenue in thousands of euros."}], "q": "Which month has the highest value? Answer with the month only.", "accept": ["sep"], "kind": "followup"}
+{"id": "followup-two-images", "images": ["term-docker-ps"], "history": [{"q": "Which containers are running?", "a": "web-front, pg-main and cache."}, {"q": "Which port does pg-main expose?", "a": "Port 5432."}], "q": "Which image does the container called cache use? Answer with the image only.", "accept": ["redis"], "kind": "followup"}

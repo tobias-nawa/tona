@@ -1,0 +1,20 @@
+{"id":"ui-login-error","q":"How many login attempts are left according to the error message? Answer with the number only.","accept":["2"],"kind":"ui"}
+{"id":"ui-settings-toggles","q":"Which of these settings is switched off: Dark mode, Auto-save or Notifications? Answer with the name only.","accept":["notifications"],"kind":"ui"}
+{"id":"ui-table-orders","q":"Which customer has the highest number of orders? Answer with the full name only.","accept":["marta klein"],"kind":"ui"}
+{"id":"ui-delete-dialog","q":"What is the name of the project the dialog asks to delete? Answer with the name only.","accept":["atlas-api"],"kind":"ui"}
+{"id":"ui-dashboard-cards","q":"What number does the Errors (24h) card show? Answer with the number only.","accept":["317"],"kind":"ui"}
+{"id":"ui-mobile-cart","q":"What is the total of the cart in dollars? Answer with the amount only.","accept":["84.50","84.5"],"kind":"ui"}
+{"id":"code-python-retries","q":"What is the value of MAX_RETRIES in this code? Answer with the number only.","accept":["7"],"kind":"code"}
+{"id":"code-js-off-by-one","q":"Which comparison operator in the for-loop condition causes an off-by-one error? Answer with the operator only.","accept":["<="],"kind":"code"}
+{"id":"code-css-colors","q":"What is the hex color of the background of .btn-primary? Answer with the hex code only.","accept":["1e88e5"],"kind":"code"}
+{"id":"code-rust-function","q":"What is the name of the function defined in this code? Answer with the name only.","accept":["parse_header"],"kind":"code"}
+{"id":"term-pytest-summary","q":"How many tests passed according to the summary line? Answer with the number only.","accept":["41"],"kind":"terminal"}
+{"id":"term-rustc-error","q":"At which line of src/main.rs does the compiler error point? Answer with the line number only.","accept":["27"],"kind":"terminal"}
+{"id":"term-git-log","q":"What is the abbreviated hash of the commit 'fix: handle empty cart'? Answer with the hash only.","accept":["a3f9c21"],"kind":"terminal"}
+{"id":"term-docker-ps","q":"Which container publishes port 5432? Answer with the container name only.","accept":["pg-main"],"kind":"terminal"}
+{"id":"chart-bar-months","q":"Which month has the highest bar? Answer with the month name only.","accept":["sep"],"kind":"chart"}
+{"id":"chart-line-series","q":"Which series ends higher at the right edge of the chart, Baseline or Tona? Answer with the name only.","accept":["tona"],"kind":"chart"}
+{"id":"chart-pie-languages","q":"What percentage does the Rust slice show? Answer with the number only.","accept":["35"],"kind":"chart"}
+{"id":"chart-barh-engines","q":"What value is printed next to Engine B? Answer with the number only.","accept":["71"],"kind":"chart"}
+{"id":"web-pricing","q":"Which plan is labeled 'Most popular'? Answer with the plan name only.","accept":["pro"],"kind":"web"}
+{"id":"web-landing-nav","q":"How many items are in the top navigation bar on the right (not counting the logo)? Answer with the number only.","accept":["5","five"],"kind":"web"}

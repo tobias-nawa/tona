@@ -48,8 +48,11 @@ bool parse_request(const ServerContext& ctx, const httplib::Request& req, httpli
         tag_origin(job, req, body);
         q.effort = role_effort(job.role, q.effort);
         if (ctx.context) ctx.context->rewrite(q);
-        job.prompt = prompt_of(ctx, q);
+        fill_prompt(ctx, q, job);
         return true;
+    } catch (const ImageEncoderMissing& e) {
+        openai_error(res, 501, e.what());
+        return false;
     } catch (const std::exception& e) {
         openai_error(res, 400, e.what());
         return false;
