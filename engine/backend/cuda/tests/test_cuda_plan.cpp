@@ -8,6 +8,7 @@
 #include "backend/cuda/plan.h"
 #include "backend/cuda/q4_plan.h"
 #include "backend/cuda/share_model.h"
+#include "backend/cuda/split_pick.h"
 #include "tests/test_support.h"
 
 namespace {
@@ -359,12 +360,26 @@ void test_nh_plan() {
 
 }  // namespace
 
+void test_split_pick() {
+    const int c[] = {32, 64, 128};
+    const double flat[] = {10.0, 9.95, 10.0};  // within 1 % of the best: the default stays
+    EXPECT(pick_split(c, flat, 3, 128) == 128);
+    const double fast64[] = {10.0, 8.0, 10.0};
+    EXPECT(pick_split(c, fast64, 3, 128) == 64);
+    const double fast32[] = {7.0, 8.0, 10.0};
+    EXPECT(pick_split(c, fast32, 3, 128) == 32 && pick_split(c, fast32, 3, 16) == 32);
+    // 4090: 128 SMs, 2 KV heads -> 128; 36 SMs -> 32; 170 SMs -> 256; one KV head on 128 SMs caps at 128
+    EXPECT(split_formula(128, 2) == 128 && split_formula(36, 2) == 32 && split_formula(170, 2) == 128);
+    EXPECT(split_formula(170, 1) == 256 && split_formula(128, 1) == 128 && split_formula(128, 8) == 32);
+}
+
 int main() {
     return tona::test::run("cuda plan", [] {
         test_arch_and_types();
         test_wait_and_watchdog();
         test_default_reserve();
         test_share_model();
+        test_split_pick();
         test_resident_and_offload_plan();
         test_lru_cache();
         test_mtp_and_prefill_plan();

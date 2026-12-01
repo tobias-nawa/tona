@@ -5,6 +5,7 @@
 #include <cuda_runtime.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 
@@ -13,29 +14,58 @@
 
 namespace tona::cuda::kern {
 
-// Split count of the decode attention, the same for every pass width B = 1..8 so that the attention output of a
-// position does not depend on the width. 128 splits * n_kv(2) = 256 blocks: best or tied on the RTX 4090 (128 SMs)
-// at 2K and 20K context for Bolt and Ornith (64 is 2 % and 8 % slower at 20K, 256 2.5 % slower;
-// research/measurements/2026-12-01-cuda-attn-splits-4090.md). TONA_CUDA_ATTN_SPLITS pins another count for A/B
-// runs or a GPU not measured yet; the scratch is sized for the count in use.
+// Split counts of the decode attention, the same for every pass width B = 1..8 so that the attention output of a
+// position does not depend on the width. Each count is one value per process: TONA_CUDA_ATTN_SPLITS /
+// TONA_CUDA_QSA_SPLITS pin it, otherwise the engine times the kernel at start (attn_calib.h) and sets it once before
+// the scratch is sized; a read before that freezes the default, so a count never changes under a buffer sized for
+// another. Defaults, measured on the RTX 4090 (128 SMs): dense 128 splits * n_kv(2) = 256 blocks, best or tied at 2K
+// and 20K context for Bolt and Ornith (research/measurements/2026-12-01-cuda-attn-splits-4090.md); sparse-cell
+// attention of the Coder 32: it reads at most about 2,000 cells per token, 3.5 % less per pass at 256 tokens and 2.1 %
+// less at 20K than with 128.
 constexpr int kAttnSplitsMax = 256;
-inline int attn_splits() {
-    static const int n = [] {
-        const int pinned = static_cast<int>(env::integer("TONA_CUDA_ATTN_SPLITS", 0));
-        return pinned < 1 ? 128 : (pinned > kAttnSplitsMax ? kAttnSplitsMax : pinned);
-    }();
-    return n;
+constexpr int kAttnSplitsDefault = 128;
+constexpr int kQsaSplitsDefault = 32;
+
+// 0: not decided, > 0: calibrated, -1: the default was read before a calibration and stays
+inline std::atomic<int>& dense_splits_state() {
+    static std::atomic<int> v{0};
+    return v;
 }
-// The sparse-cell attention of the Coder reads at most about 2,000 cells per token however long the context is, so 32
-// splits of 4 tiles do the work: on the RTX 4090 a pass of 4 tokens takes 3.5 % less at 256 tokens of context and
-// 2.1 % less at 20K than with 128 splits (a pass of 1 token 1.7 % and 0.8 %). TONA_CUDA_QSA_SPLITS pins another count.
+inline std::atomic<int>& qsa_splits_state() {
+    static std::atomic<int> v{0};
+    return v;
+}
+// Sets a calibrated count once; false when a count was already read or set
+inline bool set_calibrated_splits(std::atomic<int>& state, int n) {
+    int expect = 0;
+    return state.compare_exchange_strong(expect, n);
+}
+inline int pinned_splits(const char* name) {
+    const int pinned = static_cast<int>(env::integer(name, 0));
+    return pinned < 1 ? 0 : std::min(pinned, kAttnSplitsMax);
+}
+inline int attn_splits() {
+    static const int pinned = pinned_splits("TONA_CUDA_ATTN_SPLITS");
+    if (pinned > 0) return pinned;
+    int v = dense_splits_state().load(std::memory_order_acquire);
+    if (v == 0) {
+        dense_splits_state().compare_exchange_strong(v, -1);
+        v = dense_splits_state().load(std::memory_order_acquire);
+    }
+    return v > 0 ? v : kAttnSplitsDefault;
+}
 inline int qsa_splits() {
-    static const int n = [] {
-        const int pinned = static_cast<int>(env::integer("TONA_CUDA_QSA_SPLITS", 0));
-        const int v = pinned < 1 ? 32 : pinned;
-        return std::min(v, attn_splits());
-    }();
-    return n;
+    static const int pinned = pinned_splits("TONA_CUDA_QSA_SPLITS");
+    int v = pinned;
+    if (v == 0) {
+        int s = qsa_splits_state().load(std::memory_order_acquire);
+        if (s == 0) {
+            qsa_splits_state().compare_exchange_strong(s, -1);
+            s = qsa_splits_state().load(std::memory_order_acquire);
+        }
+        v = s > 0 ? s : kQsaSplitsDefault;
+    }
+    return std::min(v, attn_splits());
 }
 
 struct AttnDecodeArgs {

@@ -3,6 +3,7 @@
 #include <cstring>
 #include <stdexcept>
 
+#include "backend/cuda/attn_calib.h"
 #include "backend/cuda/kernels/attn.h"
 #include "backend/cuda/miss_promote.h"
 #include "backend/cuda/offload_split.h"
@@ -98,6 +99,7 @@ void alloc_q4_scratch_moe(Q4Scratch& sc, const Hparams& h, const Q4ScratchCfg& c
 
 Q4Scratch alloc_q4_scratch(const Hparams& h, const Q4ScratchCfg& cfg, cudaStream_t st) {
     Q4Scratch sc;
+    calibrate_qsa_splits(h.n_head, h.n_head_kv, h.head_dim, h.idx_block, h.idx_top_k, h.idx_top_k + h.idx_block);
     size_t& tot = sc.total_bytes;
     const size_t B = backend::BMAX;
     const size_t d = h.d;
