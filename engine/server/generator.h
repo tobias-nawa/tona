@@ -165,6 +165,13 @@ public:
     void set_yield(std::function<void()> f) { yield_ = std::move(f); }
 
     int64_t max_ctx() const { return max_ctx_; }
+    // Forget the running conversation without stashing it (the warm-up after the load): position 0, nothing in the
+    // prompt cache, the drafter fed. The next prompt starts from scratch like on a server nobody used yet.
+    void discard_running() {
+        if (pending_ && dfl_) mg_.draft(pending_, nullptr, 0);
+        pending_ = 0;
+        if (mg_.pos() > 0 || mg_.has_state()) mg_.reset();
+    }
     // After an exception: reset the megakernel; the next prefill computes from scratch
     void recover() {
         mg_.recover();

@@ -194,13 +194,12 @@ void load_all(ServerContext& c, const char* model_path) {
     bo.mtp = c.mtp.get();
     c.mg = tona::backend::registry::create(opt.backend, *c.model, bo);
     c.gen = std::make_unique<tona::server::Generator>(*c.model, *c.mg, c.dfl.get(), *c.tok, *c.chat);
-    tona::progress::begin("Warm up");
     const double warm_s = tona::server::warm_up(
         *c.gen, *c.tok, c.mg->info().name);  // before the engine thread: nothing else uses the generator
-    tona::progress::finish();
     c.engine = std::make_unique<tona::server::Engine>(*c.gen, *c.tok);
     attach_encoder(c);
     tona::progress::finish();
+    fprintf(stderr, "warm-up: %.2f s, stashed conversations %d\n", warm_s, c.gen->stashed());
     const auto& info = c.mg->info();
     const double load_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     {
@@ -212,6 +211,7 @@ void load_all(ServerContext& c, const char* model_path) {
         c.config["slots"] = info.expert_slots;
         c.config["load_s"] = load_s;
         c.config["warmup_s"] = warm_s;
+        c.config["warmup_stashed"] = c.gen->stashed();  // 0: the warm-up leaves nothing in the prompt cache
     }
     c.ready = true;
     fprintf(stderr,

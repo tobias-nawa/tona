@@ -1,9 +1,9 @@
 // Warm-up after the load, before the server reports ready: one short prompt and a few tokens through the full path.
 // The first request of a server start runs its 2K prefill at about 1,200 tok/s, the same request after any earlier one
 // at about 1,430 (+18.5 %, 12 of 12 starts against 1 of 12; research/measurements/2026-12-01-coder-prefill-states.md):
-// a one-time initialisation that a request would otherwise pay. The warm-up conversation is an ordinary one: the next
-// request stashes it like any earlier conversation, and it cannot be continued by a real prompt (the text starts
-// with no chat-template token). TONA_WARMUP=0 turns it off.
+// a one-time initialisation that a request would otherwise pay. The warm-up conversation is discarded afterwards
+// (position 0, nothing stashed, nothing a real prompt could continue): the first request starts from the state of an
+// unused server. TONA_WARMUP=0 turns it off.
 #pragma once
 
 #include <string>

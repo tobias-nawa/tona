@@ -12,6 +12,8 @@ double warm_up(Generator& gen, const Tokenizer& tok, const std::string& backend)
     try {
         gen.prefill(tok.encode(warm_up_text(), /*parse_special=*/false));
         gen.generate(8, [](int32_t) { return true; });
+        gen.discard_running();  // not stashed, not a prefix of anything: the first request starts as on an unused
+                                // server
     } catch (const std::exception& e) {
         std::fprintf(stderr, "Warning: warm-up failed (%s), the first request pays the start\n", e.what());
         gen.recover();
