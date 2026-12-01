@@ -9,8 +9,8 @@
 #include <memory>
 #include <vector>
 
-#include "core/backend.h"
 #include "backends/hip/runtime/inkling/forward.h"
+#include "core/backend.h"
 
 namespace tona::gpu::inkling {
 

@@ -5,10 +5,10 @@
 #include <vector>
 
 #include "backends/hip/kernels/forward_util.h"
+#include "backends/hip/kernels/ops.h"
 #include "backends/hip/runtime/inkling/forward.h"
 #include "backends/hip/runtime/inkling/kernels.h"
 #include "backends/hip/runtime/inkling/prof.h"
-#include "backends/hip/kernels/ops.h"
 
 namespace tona::gpu::inkling {
 

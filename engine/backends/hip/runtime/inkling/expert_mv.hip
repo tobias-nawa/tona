@@ -5,8 +5,8 @@
 #include <format>
 #include <stdexcept>
 
-#include "backends/hip/runtime/inkling/kernels.h"
 #include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "backends/hip/runtime/inkling/kernels.h"
 
 namespace tona::gpu::inkling {
 

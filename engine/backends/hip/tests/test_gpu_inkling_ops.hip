@@ -14,10 +14,10 @@
 #include <random>
 #include <vector>
 
-#include "models/inkling/ref/ref_inkling_ops.h"
-#include "models/ref/ref_ops.h"
 #include "backends/hip/runtime/inkling/kernels.h"
 #include "backends/hip/tools/tona_hip_check.h"
+#include "models/inkling/ref/ref_inkling_ops.h"
+#include "models/ref/ref_ops.h"
 
 namespace gi = tona::gpu::inkling;
 using tona::tools::DeviceBuffer;

@@ -16,7 +16,8 @@ namespace {
 // architecture's own program and kernels are chosen inside (runtime/arch_registry.h).
 std::unique_ptr<backend::Backend> make(const ModelBase& m, const backend::CreateOptions& o) {
     // Inkling has its own forward pass, not the megakernel
-    if (m.arch() == ArchId::Inkling2Loop) return std::make_unique<inkling::Backend>(model_as<Inkling2LoopModel>(m), o.max_ctx);
+    if (m.arch() == ArchId::Inkling2Loop)
+        return std::make_unique<inkling::Backend>(model_as<Inkling2LoopModel>(m), o.max_ctx);
     return std::make_unique<Mega>(m, MegaOptions{-1, o.max_ctx, 0, true, o.feat_layers, o.drafter, o.mtp, true});
 }
 

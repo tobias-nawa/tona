@@ -26,11 +26,11 @@
 #include <string>
 #include <vector>
 
-#include "models/inkling/ref/ref_inkling2_loop.h"
 #include "backends/hip/runtime/inkling/forward.h"
 #include "gguf/gguf.h"
-#include "models/inkling/inkling2_loop.h"
 #include "gguf/tokenizer.h"
+#include "models/inkling/inkling2_loop.h"
+#include "models/inkling/ref/ref_inkling2_loop.h"
 
 namespace {
 

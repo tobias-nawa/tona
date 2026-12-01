@@ -1,5 +1,5 @@
-// The weights of Inkling-2-Mini in VRAM as the forward pass reads them (runtime/inkling/forward.h): matrices as in the file
-// (quantized, read by the matvec), small tensors as F32.
+// The weights of Inkling-2-Mini in VRAM as the forward pass reads them (runtime/inkling/forward.h): matrices as in the
+// file (quantized, read by the matvec), small tensors as F32.
 #pragma once
 
 #include <cstdint>

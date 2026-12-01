@@ -306,7 +306,7 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
     add_test(NAME gpu_inkling_quant COMMAND test_gpu_inkling_quant)
     set_tests_properties(gpu_inkling_quant PROPERTIES LABELS gpu)
     # The small kernels of the Inkling forward pass (runtime/inkling/kernels.h) against the oracle's primitives; needs the GPU, no model
-    add_executable(test_gpu_inkling_ops ${CMAKE_CURRENT_LIST_DIR}/runtime/inkling/test_ops.hip)
+    add_executable(test_gpu_inkling_ops ${CMAKE_CURRENT_LIST_DIR}/tests/test_gpu_inkling_ops.hip)
     target_include_directories(test_gpu_inkling_ops PRIVATE ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/testing)
     target_link_libraries(test_gpu_inkling_ops PRIVATE tona_gpu tona_cpu)
     add_test(NAME gpu_inkling_ops COMMAND test_gpu_inkling_ops)

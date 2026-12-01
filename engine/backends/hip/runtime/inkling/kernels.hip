@@ -2,9 +2,9 @@
 #include <cmath>
 #include <stdexcept>
 
-#include "base/env.h"
 #include "backends/hip/runtime/inkling/kernels.h"
 #include "backends/hip/runtime/inkling/reduce_dev.h"
+#include "base/env.h"
 
 namespace tona::gpu::inkling {
 
