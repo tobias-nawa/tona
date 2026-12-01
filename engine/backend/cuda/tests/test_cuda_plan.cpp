@@ -368,9 +368,14 @@ void test_split_pick() {
     EXPECT(pick_split(c, fast64, 3, 128) == 64);
     const double fast32[] = {7.0, 8.0, 10.0};
     EXPECT(pick_split(c, fast32, 3, 128) == 32 && pick_split(c, fast32, 3, 16) == 32);
-    // 4090: 128 SMs, 2 KV heads -> 128; 36 SMs -> 32; 170 SMs -> 256; one KV head on 128 SMs caps at 128
-    EXPECT(split_formula(128, 2) == 128 && split_formula(36, 2) == 32 && split_formula(170, 2) == 128);
-    EXPECT(split_formula(170, 1) == 256 && split_formula(128, 1) == 128 && split_formula(128, 8) == 32);
+    // the model on both GPUs it was fitted and checked on: measured best of the sweep in the comment
+    const int c4[] = {32, 64, 128, 256};
+    AttnModel ada{128, 1008.0, 16, 2, 256};  // RTX 4090, Ornith: 128
+    EXPECT(split_formula(ada, c4, 3) == 128);
+    AttnModel bw{36, 448.0, 16, 2, 256};  // RTX 5060 Ti, Ornith: 64
+    EXPECT(split_formula(bw, c4, 3) == 64);
+    AttnModel wide{128, 1008.0, 32, 4, 256};  // four KV heads: more blocks per count, fewer splits: 64
+    EXPECT(split_formula(wide, c4, 3) == 64);
 }
 
 int main() {

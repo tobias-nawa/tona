@@ -2,6 +2,7 @@
 // nothing could be timed. No CUDA, so the host unit test covers it.
 #pragma once
 #include <algorithm>
+#include <cmath>
 
 namespace tona::cuda {
 
@@ -15,13 +16,43 @@ inline int pick_split(const int* counts, const double* scores, int n, int fallba
     return counts[best];
 }
 
-// Without timing: 2 blocks per SM over the KV heads, a power of two from 32 to 128 (256 above 128 SMs)
-inline int split_formula(int sm_count, int n_kv) {
-    const int want = std::max(1, 2 * sm_count / std::max(1, n_kv));
-    const int top = sm_count > 128 ? 256 : 128;
-    int p = 32;
-    while (p * 2 <= want && p < top) p *= 2;
-    return p;
+// Model of the dense decode attention (time of a pass in us, fitted on the RTX 4090 and checked on the RTX 5060 Ti,
+// research/measurements/2026-12-01-cuda-attn-splits-calibration.md): a block walks its ctx/splits tokens serially, the
+// blocks run in waves of sms * kOcc, the whole pass cannot read the KV cache faster than the memory bandwidth, the
+// combine costs per split. Inputs are hardware and layout quantities only.
+struct AttnModel {
+    static constexpr double kFixedUs = 12.73;      // launch and combine, independent of the count
+    static constexpr double kTokUs = 0.948;        // per context token of one block, head dim 256
+    static constexpr double kBandwidthEff = 0.93;  // share of the peak bandwidth the kernel reaches
+    static constexpr double kCombineUs = 0.0144;   // per split, per pass element and head, head dim 256
+    static constexpr int kOcc = 16;                // resident blocks per SM
+
+    int sms = 0;
+    double bandwidth_gbs = 0;
+    int n_head = 0, n_kv = 1, head_dim = 256;
+
+    double us(int ctx, int nb, int splits) const {
+        const double hd = head_dim / 256.0;
+        const double waves = std::ceil(static_cast<double>(splits) * n_kv * nb / (static_cast<double>(sms) * kOcc));
+        const double serial = waves * ctx / splits * kTokUs * hd;
+        const double floor =
+            static_cast<double>(ctx) * n_kv * head_dim * 4 * nb / (bandwidth_gbs * 1e3) / kBandwidthEff;
+        return kFixedUs + std::max(serial, floor) + kCombineUs * splits * nb * n_head * hd;
+    }
+};
+
+// The count of the smallest predicted time summed over the points the calibration times (context, pass width)
+inline int split_formula(const AttnModel& m, const int* counts, int n) {
+    constexpr int kCtx[] = {2048, 16384, 16384};
+    constexpr int kNb[] = {4, 1, 4};
+    int best = counts[0];
+    double best_us = 1e30;
+    for (int i = 0; i < n; ++i) {
+        double t = 0;
+        for (int p = 0; p < 3; ++p) t += m.us(kCtx[p], kNb[p], counts[i]);
+        if (t < best_us) best_us = t, best = counts[i];
+    }
+    return best;
 }
 
 }  // namespace tona::cuda
