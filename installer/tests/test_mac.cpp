@@ -125,7 +125,7 @@ void test_estimates() {
     // Ornith and Bolt have M1 Max 32 GB anchors and scale down with longer context
     const in::Estimate orn = m->estimate(h, s, "ornith-1.5-35b-a3b");
     const in::Estimate bolt = m->estimate(h, s, "nemotron-bolt-74b-a9b-24gb");
-    EXPECT(holds(orn.decode, 33.7) && holds(orn.prefill, 370.9) && orn.context_tokens == 16000);
+    EXPECT(holds(orn.decode, 30.8) && holds(orn.prefill, 370.9) && orn.context_tokens == 16000);
     EXPECT(holds(bolt.decode, 17.9) && holds(bolt.prefill, 156.3) && bolt.context_tokens == 16000);
     in::Settings s64 = s;
     s64.ctx = 65536;

@@ -33,11 +33,14 @@ constexpr double MODEL_GPU_GB = 20.5;
 // the split). Bytes per token as the Coder's (docs/backends/reference-platform.md), dmt-164 with its 17 GB of experts.
 // int8 KV cache per conversation and position: the Coder's 0.23 GB at 16K, the same model as on the PC
 // (modules/hip_gfx1200.cpp). Ornith and Bolt keep f32 KV on Metal: Ornith 45 KB/pos (10 attention + 1 MTP layer,
-// matching the 3.5K -> 15K MTP decode slope 43.0 -> 33.7 tok/s, research/measurements/2026-11-27-mac-attend-group.md);
+// matching the 3.5K -> 15K MTP decode slope 43.0 -> 33.7 tok/s, research/measurements/2026-11-27-mac-attend-group.md,
+// a slope not measured again on the current code);
 // Bolt 60 KB/pos effective in the uniform-bandwidth model (fitted to 3.5K -> 15K grouped decode 20.3 -> 17.9 tok/s in
-// the same file). Ornith (33.7 tok/s decode with embedded MTP at 16K, 370.9 tok/s prefill at 15K) and Bolt (17.9 tok/s
+// the same file). Ornith (30.8 tok/s decode with embedded MTP at 16K, 370.9 tok/s prefill at 15K) and Bolt (17.9 tok/s
 // decode at 16K, 156.3 tok/s prefill at 15K) keep all experts resident in the 26.8 GB working set
-// (2026-11-27-mac-ornith-anchors.md, 2026-11-27-mac-bolt-anchors.md, 2026-11-28-mac-prefill-tiled.md).
+// (2026-11-27-mac-ornith-anchors.md, 2026-11-27-mac-bolt-anchors.md, 2026-11-28-mac-prefill-tiled.md). The Ornith
+// decode rate was measured again on the merged branch (30.8 tok/s, 1.78 tokens per pass,
+// 2026-12-01-mac-offers-port.md).
 constexpr double KV_BYTES_PER_POS = 0.23e9 / 16384;
 constexpr double KV_READ_ORNITH = 45056.0, KV_READ_BOLT = 60e3;
 struct MacAnchor {
@@ -50,7 +53,7 @@ struct MacAnchor {
 constexpr MacAnchor ANCHORS[] = {
     {"coder-dmt-164", 35.1, 224.8, 32768, 9.8, {3.52, 0.98, 17.0, 0}},
     {"coder-iq1_m", 17.9, 136.2, 16000, 16.0, {3.52, 0.98, 25.2, 0}},
-    {"ornith-1.5-35b-a3b", 33.7, 370.9, 16000, 2.6, {1.17, 0.64, 20.5, KV_READ_ORNITH}},
+    {"ornith-1.5-35b-a3b", 30.8, 370.9, 16000, 2.6, {1.17, 0.64, 20.5, KV_READ_ORNITH}},
     {"nemotron-bolt-74b-a9b-24gb", 17.9, 156.3, 16000, 6.6, {4.97, 0.30, 17.05, KV_READ_BOLT}},
 };
 constexpr double ANCHOR_VRAM_GB = 26.8;  // the working set of the 32 GB M1 Max, as recommend() sets it
