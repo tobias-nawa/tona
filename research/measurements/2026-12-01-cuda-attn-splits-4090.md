@@ -109,6 +109,12 @@ tokens) AB/BA, pass time in ms (W = 1 / W = 4): 256 tokens 10.53 (0.01) / 15.60 
 deviation from the CPU reference (max |d| 0.3667 and 0.3155 on main, 0.3731 and 0.3850 with 32 splits; relative 1.58e-02, 1.52e-02 against 1.61e-02, 1.85e-02), top-1 equal to the CPU reference in 33 of 34 steps in both, worst relative deviation 1.30e-01 in both
 (the one top-1 mismatch is at the same step in both). Not done here: the teacher-forced delta-NLL of rule 3 (upper 95 % bound below 0.01 nats) over a long text, and the check on the 36-SM RTX 5060 Ti.
 
+## Greedy generation compare, Coder, main against 32 sparse splits
+
+`tona-server` (MTP file loaded, `TONA_SPEC_OFF=1`, `TONA_DETERMINISTIC=1`, `--ctx 24000`), temperature 0, 300 tokens per request, one process per build: the first character at which the texts differ: code 131 (of 993 and 1005 characters), prose 155,
+2K code review 613, 16K summary 34. Both texts are coherent and say the same thing in other words (the code answers differ in one doc comment). The numbers change from the 33rd cell on, and greedy decoding follows the first near tie:
+this is expected for a change of the order of fp32 sums, and it is why the Coder needs the quality check of rule 3 (delta-NLL, upper 95 % bound below 0.01 nats) before this is merged; it was not run here.
+
 ## Findings
 
 1. 128 splits is the best or tied count on the 4090 for the dense attention of Bolt and Ornith. At 20,000 tokens Ornith: 64 splits cost +2 % (W = 1) and +8 % (W = 4), 32 splits +12 % and +33 %, 16 splits +35 % and +78 %, 256 splits +3 % and +2 %.
