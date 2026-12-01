@@ -4,7 +4,17 @@
 #pragma once
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
 #include <dlfcn.h>
+#endif
 #include <library_types.h>
 
 #include <cstdint>
@@ -14,6 +24,22 @@
 
 #include "backend/cuda/device.h"
 #include "backend/cuda/kernels/gemm_rows.h"
+
+// Runtime loading of the cuBLASLt library: dlopen on Linux, LoadLibrary on Windows (the library ships with the driver
+// package or the toolkit, so it is not linked at build time).
+namespace tona::cuda::dyn {
+#ifdef _WIN32
+inline void* open(const char* name) { return reinterpret_cast<void*>(LoadLibraryA(name)); }
+inline void* sym(void* lib, const char* name) {
+    return reinterpret_cast<void*>(GetProcAddress(static_cast<HMODULE>(lib), name));
+}
+inline void close(void* lib) { FreeLibrary(static_cast<HMODULE>(lib)); }
+#else
+inline void* open(const char* name) { return dlopen(name, RTLD_LAZY); }
+inline void* sym(void* lib, const char* name) { return dlsym(lib, name); }
+inline void close(void* lib) { dlclose(lib); }
+#endif
+}  // namespace tona::cuda::dyn
 
 namespace tona::cuda {
 
@@ -84,9 +110,13 @@ struct GemmShape {
 class CublasLt {
 public:
     CublasLt() {
+#ifdef _WIN32
+        const char* libs[] = {"cublasLt64_13.dll", "cublasLt64_12.dll"};
+#else
         const char* libs[] = {"libcublasLt.so.13", "libcublasLt.so.12", "libcublasLt.so"};
+#endif
         for (const char* name : libs) {
-            lib_ = dlopen(name, RTLD_LAZY);
+            lib_ = dyn::open(name);
             if (lib_) break;
         }
         if (!lib_) return;
@@ -108,7 +138,7 @@ public:
         }
         cache_.clear();
         if (handle_ && destroy_) destroy_(handle_);
-        if (lib_) dlclose(lib_);
+        if (lib_) dyn::close(lib_);
     }
 
     CublasLt(const CublasLt&) = delete;
@@ -228,19 +258,19 @@ private:
     }
 
     void load_syms() {
-        create_ = reinterpret_cast<decltype(create_)>(dlsym(lib_, "cublasLtCreate"));
-        destroy_ = reinterpret_cast<decltype(destroy_)>(dlsym(lib_, "cublasLtDestroy"));
-        desc_create_ = reinterpret_cast<decltype(desc_create_)>(dlsym(lib_, "cublasLtMatmulDescCreate"));
-        desc_destroy_ = reinterpret_cast<decltype(desc_destroy_)>(dlsym(lib_, "cublasLtMatmulDescDestroy"));
-        desc_set_ = reinterpret_cast<decltype(desc_set_)>(dlsym(lib_, "cublasLtMatmulDescSetAttribute"));
-        layout_create_ = reinterpret_cast<decltype(layout_create_)>(dlsym(lib_, "cublasLtMatrixLayoutCreate"));
-        layout_destroy_ = reinterpret_cast<decltype(layout_destroy_)>(dlsym(lib_, "cublasLtMatrixLayoutDestroy"));
-        pref_create_ = reinterpret_cast<decltype(pref_create_)>(dlsym(lib_, "cublasLtMatmulPreferenceCreate"));
-        pref_destroy_ = reinterpret_cast<decltype(pref_destroy_)>(dlsym(lib_, "cublasLtMatmulPreferenceDestroy"));
-        pref_set_ = reinterpret_cast<decltype(pref_set_)>(dlsym(lib_, "cublasLtMatmulPreferenceSetAttribute"));
-        get_heur_ = reinterpret_cast<decltype(get_heur_)>(dlsym(lib_, "cublasLtMatmulAlgoGetHeuristic"));
-        check_ = reinterpret_cast<decltype(check_)>(dlsym(lib_, "cublasLtMatmulAlgoCheck"));
-        matmul_ = reinterpret_cast<decltype(matmul_)>(dlsym(lib_, "cublasLtMatmul"));
+        create_ = reinterpret_cast<decltype(create_)>(dyn::sym(lib_, "cublasLtCreate"));
+        destroy_ = reinterpret_cast<decltype(destroy_)>(dyn::sym(lib_, "cublasLtDestroy"));
+        desc_create_ = reinterpret_cast<decltype(desc_create_)>(dyn::sym(lib_, "cublasLtMatmulDescCreate"));
+        desc_destroy_ = reinterpret_cast<decltype(desc_destroy_)>(dyn::sym(lib_, "cublasLtMatmulDescDestroy"));
+        desc_set_ = reinterpret_cast<decltype(desc_set_)>(dyn::sym(lib_, "cublasLtMatmulDescSetAttribute"));
+        layout_create_ = reinterpret_cast<decltype(layout_create_)>(dyn::sym(lib_, "cublasLtMatrixLayoutCreate"));
+        layout_destroy_ = reinterpret_cast<decltype(layout_destroy_)>(dyn::sym(lib_, "cublasLtMatrixLayoutDestroy"));
+        pref_create_ = reinterpret_cast<decltype(pref_create_)>(dyn::sym(lib_, "cublasLtMatmulPreferenceCreate"));
+        pref_destroy_ = reinterpret_cast<decltype(pref_destroy_)>(dyn::sym(lib_, "cublasLtMatmulPreferenceDestroy"));
+        pref_set_ = reinterpret_cast<decltype(pref_set_)>(dyn::sym(lib_, "cublasLtMatmulPreferenceSetAttribute"));
+        get_heur_ = reinterpret_cast<decltype(get_heur_)>(dyn::sym(lib_, "cublasLtMatmulAlgoGetHeuristic"));
+        check_ = reinterpret_cast<decltype(check_)>(dyn::sym(lib_, "cublasLtMatmulAlgoCheck"));
+        matmul_ = reinterpret_cast<decltype(matmul_)>(dyn::sym(lib_, "cublasLtMatmul"));
     }
 
     void* lib_ = nullptr;
