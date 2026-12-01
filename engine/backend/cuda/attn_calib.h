@@ -25,7 +25,7 @@ SplitCalibration calibrate_dense_splits(int n_head, int n_kv, int head_dim);
 SplitCalibration calibrate_qsa_splits(int n_head, int n_kv, int head_dim, int blk, int top_k, int max_cells);
 
 // The kernels of the families, timed on private buffers: the calibration above and the sweep tool
-// (tools/tona_attn_sweep.cpp) use the same launcher, so what is fitted is what runs
+// (backend/cuda/attn_sweep.cu) use the same launcher, so what is fitted is what runs
 enum class AttnKind { Dense256, Dense128, Qsa256 };
 
 struct GpuLimits {
