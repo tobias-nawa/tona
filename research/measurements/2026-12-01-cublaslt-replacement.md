@@ -47,3 +47,16 @@ Run: Coder (IQ1_M), `tona-bolt-bench ... --prompt N --gen 64 --ctx 18000 --prefi
 the own kernel saves the dequantise pass (one F16 write and read of every matrix per chunk) and runs at 36 to 40 TFLOPS against the library's unknown rate, so the dense part changes by -10 to
 +30 % and the prefill by -3 to +10 % (tolerance wide: no earlier number on this model). The decision rule of the replacement: no cell below the library; a cell below says by how much and why before moving on.
 Size: 2 prompts x 2 arms x 3 rounds = 12 processes of about 1.5 minutes = 18 minutes; the spread of the earlier cells (below 0.5 %) is far under the effect sizes that matter (3 %).
+
+### Result of the first run (decoding in the kernel for every size), and the change that follows
+
+RTX 5060 Ti, Coder, 3 rounds AB/BA under the timing lock, quiet check ok before and after (the plan above): prefill with the library 664 / 663 / 663 tok/s (4K) and 566 / 566 / 566
+(16K); own kernels 533 / 532 / 532 (4K, -19.8 %) and 465 / 465 / 466 (16K, -17.8 %). Decode equal (33.7 against 33.7, 26.2 against 26.4 tok/s; same expert cache state in these runs).
+The first decode logits differ from the library path by a mean of 0.105 (4K) and 0.207 (16K) with the same top-1 token (max 1.5): different sum order and rounding of the dequantised
+weights in the F16 tile, to be judged by rule 3 once the speed is right. Below the library by 18 to 20 %, so the plan's rule applies: say why before going on.
+Cause (from the structure, check follows): the kernel decodes the weight tile inside the block that uses it, so for a matrix of n_tok tokens every one of the n_tok / 128 token tiles repeats the
+decode of the same weights (IQ3_S, IQ2_S, IQ4_NL ... : sign tables, grid lookups, byte permutes), where the library path decodes the matrix once (`launch_dequant_to_f16`, one pass at
+memory speed: 8,192 x 2,560 halves written = 42 MB, about 0.1 ms) and then multiplies without any decode work. The grouped experts do not have the problem to the same degree (a tile of 32 to 64
+rows is all an expert gets). Change: tall dense matrices (above 64 tokens) decode once to the F16 scratch the engines already own and run `k_f16_gemm` (`kernels/f16_gemm.h`: the same tile
+loop and epilogue as `k_ik_gemm`, the F16 weight tile arriving by cp.async, double buffered); matrices up to 64 tokens keep the fused kernel (one tile, no repetition); F16 matrices are read in place.
+Same run again (A/B, 4K and 16K, 3 rounds) after the change; expectation: at least the library's speed on the dense part, so the prefill within +-3 % of 663 / 566 tok/s.

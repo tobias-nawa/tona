@@ -169,7 +169,8 @@ void NhPrefillEngine::gemm_raw(const RawMat& rm, const __half* x_f16, float* y_f
     // Our own kernel (decodes the quantised weights in place); TONA_CUDA_OWN_GEMM=0 keeps the F16 copy and the library
     // for the A/B runs
     static const bool own = env::integer("TONA_CUDA_OWN_GEMM", 1) != 0;
-    if (own && dense_gemm({rm.type, rm.ptr, rm.row_bytes, rm.out_rows, rm.k}, x_f16, y_f32, m_tok, st)) return;
+    if (own && dense_gemm({rm.type, rm.ptr, rm.row_bytes, rm.out_rows, rm.k}, x_f16, y_f32, m_tok, st, m_.w_f16))
+        return;
     const __half* w16 = m_.w_f16;
     if (rm.type == 1) {
         w16 = reinterpret_cast<const __half*>(rm.ptr);

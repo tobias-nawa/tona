@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "backend/cuda/device.h"
+#include "backend/cuda/kernels/f16_gemm.h"
 #include "backend/cuda/kernels/ik_gemm.h"
 #include "backend/cuda/kernels/matvec.h"
 #include "model/gguf.h"
@@ -99,45 +100,85 @@ void random_activations(std::vector<__half>& xh, std::vector<float>& xr) {
 }
 
 // One matrix with a task list, the experts grouped, or one matrix with the tiles taken from the token count
-enum class Mode { tasks, grouped, by_count };
+enum class Mode { tasks, grouped, by_count, f16_weights };
+
+// The reference weights as F16 on the device (the f16_weights mode: the weights the dense wide pass decodes once)
+DevBuf upload_half(const std::vector<float>& wf) {
+    std::vector<__half> h(wf.size());
+    for (size_t i = 0; i < wf.size(); ++i) h[i] = __float2half(wf[i]);
+    return upload(h);
+}
+
+const char* mode_name(Mode mode) {
+    switch (mode) {
+        case Mode::grouped:
+            return "grouped";
+        case Mode::by_count:
+            return "dense by token count";
+        case Mode::f16_weights:
+            return "dense F16 weights, by token count";
+        default:
+            return "dense";
+    }
+}
+
+// The device buffers of one case and the sizes the launch needs
+struct HalfCase {
+    int tokens, np, per, nu = 3, n_exp = 4;
+    DevBuf dw, dxh, dids, dy, dpairs, dtasks, dn, dtask1;
+};
+
+// The task list of the mode in a (grouped: the sort of the pairs by expert; by_count and F16 weights: none; else one
+// task); returns the grid
+template <int BM>
+int set_tasks(Mode mode, HalfCase& c, IkGemmArgs& a) {
+    if (mode == Mode::grouped) {
+        k_ik_group<BM><<<1, 256>>>(c.dids.as<int>(), c.np, c.n_exp, c.dpairs.as<int32_t>(), c.dtasks.as<IkGemmTask>(),
+                                   c.dn.as<int>());
+        a.pairs = c.dpairs.as<int32_t>(), a.tasks = c.dtasks.as<IkGemmTask>(), a.n_tasks_dev = c.dn.as<int>();
+        a.x_div = c.nu;
+        return a.n_tasks = c.np / BM + c.n_exp;
+    }
+    a.x_div = 1;
+    if (mode == Mode::by_count || mode == Mode::f16_weights) {  // tiles of BM rows from the token count, no task list
+        a.dense_n = c.tokens;
+        return a.n_tasks = (c.tokens + BM - 1) / BM;
+    }
+    const IkGemmTask t{0, 0, 0, c.tokens};
+    cuda_check(cudaMemcpy(c.dtask1.raw(), &t, sizeof t, cudaMemcpyHostToDevice), "task");
+    a.tasks = c.dtask1.as<IkGemmTask>(), a.n_tasks = 1;
+    return 1;
+}
 
 template <int BM, int BN = 64>
 int check_half(const TypeInfo& ti, const std::vector<uint8_t>& w, const std::vector<float>& wf, int rows, int k,
                Mode mode) {
-    const bool grouped = mode == Mode::grouped, dense_n = mode == Mode::by_count;
-    const int n_exp = 4, per = grouped ? rows / n_exp : rows, tokens = grouped ? 40 : 100, nu = 3;
-    const int np = grouped ? tokens * nu : tokens;
-    std::vector<__half> xh((size_t)tokens * k);
+    const bool grouped = mode == Mode::grouped, f16w = mode == Mode::f16_weights;
+    HalfCase c;
+    c.per = grouped ? rows / c.n_exp : rows, c.tokens = grouped ? 40 : 100;
+    c.np = grouped ? c.tokens * c.nu : c.tokens;
+    std::vector<__half> xh((size_t)c.tokens * k);
     std::vector<float> xr(xh.size());
     random_activations(xh, xr);
-    std::vector<int> ids((size_t)np);
-    for (int p = 0; p < np; ++p) ids[(size_t)p] = grouped ? (p / nu + 2 * (p % nu)) % n_exp : 0;
-    DevBuf dw = upload(w), dxh = upload(xh), dids = upload(ids), dy((size_t)np * per * 4);
-    DevBuf dpairs((size_t)np * 4), dtasks((size_t)(np / BM + n_exp + 2) * sizeof(IkGemmTask)), dn(4);
+    std::vector<int> ids((size_t)c.np);
+    for (int p = 0; p < c.np; ++p) ids[(size_t)p] = grouped ? (p / c.nu + 2 * (p % c.nu)) % c.n_exp : 0;
+    c.dw = f16w ? upload_half(wf) : upload(w), c.dxh = upload(xh), c.dids = upload(ids),
+    c.dy = DevBuf((size_t)c.np * c.per * 4);
+    c.dpairs = DevBuf((size_t)c.np * 4), c.dn = DevBuf(4), c.dtask1 = DevBuf(sizeof(IkGemmTask));
+    c.dtasks = DevBuf((size_t)(c.np / BM + c.n_exp + 2) * sizeof(IkGemmTask));
     IkGemmArgs a{};
-    a.w = dw.as<uint8_t>(), a.xh = dxh.as<__half>(), a.y = dy.as<float>(), a.k = k, a.out_rows = per;
-    a.row_bytes = tona::type_row_bytes(ti.type, k), a.exp_bytes = a.row_bytes * per;
-    int grid = 1;
-    DevBuf dtask1(sizeof(IkGemmTask));
-    if (grouped) {
-        k_ik_group<BM>
-            <<<1, 256>>>(dids.as<int>(), np, n_exp, dpairs.as<int32_t>(), dtasks.as<IkGemmTask>(), dn.as<int>());
-        a.pairs = dpairs.as<int32_t>(), a.tasks = dtasks.as<IkGemmTask>(), a.n_tasks_dev = dn.as<int>();
-        a.x_div = nu, grid = a.n_tasks = np / BM + n_exp;
-    } else if (dense_n) {  // one matrix, tiles of BM rows from the token count, no task list
-        a.dense_n = tokens, a.x_div = 1, grid = a.n_tasks = (tokens + BM - 1) / BM;
-    } else {
-        const IkGemmTask t{0, 0, 0, tokens};
-        cuda_check(cudaMemcpy(dtask1.raw(), &t, sizeof t, cudaMemcpyHostToDevice), "task");
-        a.tasks = dtask1.as<IkGemmTask>(), a.x_div = 1, a.n_tasks = 1;
-    }
-    if (!ik_gemm_launch<BM, BN>(ti.type, a, grid, nullptr)) return 1;
+    a.w = c.dw.as<uint8_t>(), a.xh = c.dxh.as<__half>(), a.y = c.dy.as<float>(), a.k = k, a.out_rows = c.per;
+    a.row_bytes = f16w ? (int64_t)k * 2 : tona::type_row_bytes(ti.type, k), a.exp_bytes = a.row_bytes * c.per;
+    const int grid = set_tasks<BM>(mode, c, a);
+    if (f16w)
+        f16_gemm_launch<BM, BN>(a, grid, nullptr);
+    else if (!ik_gemm_launch<BM, BN>(ti.type, a, grid, nullptr))
+        return 1;
     cuda_check(cudaDeviceSynchronize(), "half gemm");
-    const auto y = download<float>(dy, (size_t)np * per);
-    const double worst = worst_error(y, wf, xr, ids, {np, per, k, grouped ? nu : 1, grouped});
-    std::printf("%s: F16 GEMM %s%s BM %d BN %d, worst error relative to the sum of |terms| %.2e, %s\n", ti.name,
-                grouped ? "grouped" : "dense", dense_n ? " by token count" : "", BM, BN, worst,
-                worst < 3e-3 ? "ok" : "FAILED");
+    const auto y = download<float>(c.dy, (size_t)c.np * c.per);
+    const double worst = worst_error(y, wf, xr, ids, {c.np, c.per, k, grouped ? c.nu : 1, grouped});
+    std::printf("%s: F16 GEMM %s BM %d BN %d, worst error relative to the sum of |terms| %.2e, %s\n", ti.name,
+                mode_name(mode), BM, BN, worst, worst < 3e-3 ? "ok" : "FAILED");
     return worst < 3e-3 ? 0 : 1;
 }
 
@@ -227,7 +268,10 @@ int main(int argc, char** argv) {
             check_half<128>(ti, w, wf, rows, k, Mode::tasks) + check_half<32>(ti, w, wf, rows, k, Mode::grouped) +
             check_half<64>(ti, w, wf, rows, k, Mode::grouped) + check_half<64, 128>(ti, w, wf, rows, k, Mode::grouped) +
             check_half<32>(ti, w, wf, rows, k, Mode::by_count) + check_half<64>(ti, w, wf, rows, k, Mode::by_count) +
-            check_half<128>(ti, w, wf, rows, k, Mode::by_count);
+            check_half<128>(ti, w, wf, rows, k, Mode::by_count) +
+            check_half<32>(ti, w, wf, rows, k, Mode::f16_weights) +
+            check_half<64>(ti, w, wf, rows, k, Mode::f16_weights) +
+            check_half<128>(ti, w, wf, rows, k, Mode::f16_weights);
     }
     std::printf(fails ? "test_cuda_ik_gemm: %d FAILED\n" : "test_cuda_ik_gemm: ok\n", fails);
     return fails ? 1 : 0;

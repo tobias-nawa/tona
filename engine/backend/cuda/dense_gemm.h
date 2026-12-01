@@ -8,7 +8,9 @@
 
 #include <cstdint>
 
+#include "backend/cuda/kernels/f16_gemm.h"
 #include "backend/cuda/kernels/ik_gemm.h"
+#include "backend/cuda/kernels/prefill_ops.h"
 
 namespace tona::cuda {
 
@@ -21,14 +23,32 @@ struct DenseMat {
     int out_rows, k;
 };
 
-inline bool dense_gemm(const DenseMat& m, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st) {
-    if (!ik_gemm_supported(m.type) || m.k % kIkGemmBk != 0 || m.out_rows % 2 != 0 || n_tok <= 0) return false;
+// Matrices of up to this many tokens decode their weights in the GEMM kernel (one tile of tokens decodes them once);
+// taller ones decode to F16 first
+constexpr int kDenseFusedMaxTokens = 64;
+
+// scratch: room for out_rows * k halves (the F16 copy of the matrix for the tall case). True when handled.
+inline bool dense_gemm(const DenseMat& m, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st,
+                       __half* scratch) {
+    if (m.k % kIkGemmBk != 0 || m.out_rows % 2 != 0 || n_tok <= 0) return false;
     IkGemmArgs a{};
-    a.w = m.w, a.xh = x_f16, a.y = y_f32, a.row_bytes = m.row_bytes, a.exp_bytes = 0;
-    a.k = m.k, a.out_rows = m.out_rows, a.x_div = 1, a.dense_n = n_tok;
-    if (n_tok <= 32) return a.n_tasks = 1, ik_gemm_launch<32>(m.type, a, a.n_tasks, st);
-    if (n_tok <= 64) return a.n_tasks = (n_tok + 63) / 64, ik_gemm_launch<64>(m.type, a, a.n_tasks, st);
-    return a.n_tasks = (n_tok + 127) / 128, ik_gemm_launch<128>(m.type, a, a.n_tasks, st);
+    a.xh = x_f16, a.y = y_f32, a.exp_bytes = 0, a.k = m.k, a.out_rows = m.out_rows, a.x_div = 1, a.dense_n = n_tok;
+    if (ik_gemm_supported(m.type) && n_tok <= kDenseFusedMaxTokens) {
+        a.w = m.w, a.row_bytes = m.row_bytes;
+        if (n_tok <= 32) return a.n_tasks = 1, ik_gemm_launch<32>(m.type, a, a.n_tasks, st);
+        return a.n_tasks = 1, ik_gemm_launch<64>(m.type, a, a.n_tasks, st);
+    }
+    a.row_bytes = (int64_t)m.k * 2;
+    if (m.type == 1) {  // F16 matrix: read in place
+        a.w = m.w;
+    } else {
+        if (!scratch) return false;
+        kern::launch_dequant_to_f16({m.type, m.w, scratch, m.row_bytes, m.out_rows, m.k}, st);
+        a.w = reinterpret_cast<const uint8_t*>(scratch);
+    }
+    if (n_tok <= 32) return a.n_tasks = 1, f16_gemm_launch<32, 64>(a, a.n_tasks, st), true;
+    if (n_tok <= 64) return a.n_tasks = 1, f16_gemm_launch<64, 64>(a, a.n_tasks, st), true;
+    return a.n_tasks = (n_tok + 127) / 128, f16_gemm_launch<128, 64>(a, a.n_tasks, st), true;
 }
 
 }  // namespace tona::cuda

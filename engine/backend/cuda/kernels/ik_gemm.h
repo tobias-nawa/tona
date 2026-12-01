@@ -248,6 +248,30 @@ __device__ __forceinline__ void ik_h_mma(const __half* s_a, const __half* s_w,
     }
 }
 
+// The F32 tile to y (the rows of the task, the columns of this block)
+template <int BM, int BN>
+__device__ __forceinline__ void ik_h_store(const IkGemmArgs& a, const IkGemmTask& tk, int n0,
+                                           const float (&acc)[IkGemmShape<BM, BN>::MT][IkGemmShape<BM, BN>::NT][4]) {
+    constexpr int WM = IkGemmShape<BM, BN>::WM, MT = IkGemmShape<BM, BN>::MT, NT = IkGemmShape<BM, BN>::NT;
+    const int warp = threadIdx.x >> 5, lane = threadIdx.x & 31, wm = warp % WM, wn = warp / WM;
+#pragma unroll
+    for (int mt = 0; mt < MT; ++mt)
+#pragma unroll
+        for (int r = 0; r < 2; ++r) {
+            const int m = (wm * MT + mt) * 16 + (lane >> 2) + r * 8;
+            if (m >= tk.cnt) continue;
+            const int e = tk.offset + tk.m0 + m;
+            const int64_t pair = a.pairs ? a.pairs[e] : e;
+#pragma unroll
+            for (int nt = 0; nt < NT; ++nt) {
+                const int col = n0 + (wn * NT + nt) * 8 + (lane & 3) * 2;
+                if (col + 1 < a.out_rows)
+                    *reinterpret_cast<float2*>(&a.y[pair * a.out_rows + col]) = {acc[mt][nt][r * 2],
+                                                                                 acc[mt][nt][r * 2 + 1]};
+            }
+        }
+}
+
 #endif  // __CUDA_ARCH__ >= 800
 
 static __global__ void k_ik_to_half(const float* x, __half* y, int64_t n) {
@@ -260,7 +284,7 @@ template <uint32_t T, int BM, int BN>
 static __global__ void __launch_bounds__(BN * 2, ik_gemm_min_blocks<BM, BN>()) k_ik_gemm(IkGemmArgs a) {
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
     if ((int)blockIdx.y >= (a.n_tasks_dev ? *a.n_tasks_dev : a.n_tasks)) return;
-    constexpr int WM = IkGemmShape<BM, BN>::WM, MT = IkGemmShape<BM, BN>::MT, NT = IkGemmShape<BM, BN>::NT;
+    constexpr int MT = IkGemmShape<BM, BN>::MT, NT = IkGemmShape<BM, BN>::NT;
     __shared__ IkGemmSmem<BM, BN> s;
     const IkGemmTask tk = ik_gemm_task(a, BM);
     const int n0 = blockIdx.x * BN;
@@ -287,23 +311,7 @@ static __global__ void __launch_bounds__(BN * 2, ik_gemm_min_blocks<BM, BN>()) k
         if (i + 1 < n_chunks) ik_h_put<T>(dec, s.w);
         __syncthreads();
     }
-    const int warp = threadIdx.x >> 5, lane = threadIdx.x & 31, wm = warp % WM, wn = warp / WM;
-#pragma unroll
-    for (int mt = 0; mt < MT; ++mt)
-#pragma unroll
-        for (int r = 0; r < 2; ++r) {
-            const int m = (wm * MT + mt) * 16 + (lane >> 2) + r * 8;
-            if (m >= tk.cnt) continue;
-            const int e = tk.offset + tk.m0 + m;
-            const int64_t pair = a.pairs ? a.pairs[e] : e;
-#pragma unroll
-            for (int nt = 0; nt < NT; ++nt) {
-                const int col = n0 + (wn * NT + nt) * 8 + (lane & 3) * 2;
-                if (col + 1 < a.out_rows)
-                    *reinterpret_cast<float2*>(&a.y[pair * a.out_rows + col]) = {acc[mt][nt][r * 2],
-                                                                                 acc[mt][nt][r * 2 + 1]};
-            }
-        }
+    ik_h_store<BM, BN>(a, tk, n0, acc);
 #else
     (void)a;
 #endif
