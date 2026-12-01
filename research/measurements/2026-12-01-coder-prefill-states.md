@@ -53,3 +53,54 @@ Per-start server logs of `r5-server` (13 starts), `r5s` (9), `r5k` (17) under `w
   the cause is outside GPU clock and queues (CPU expert path: thread placement, page cache), and the next run logs those.
 - Active tooling: `TONA_EXPERT_PROFILE` and `ROCR_VISIBLE_DEVICES=0` as `ab.py` sets them; no other `TONA_*`; the sampler
   reads sysfs only.
+
+## Result of run 1 (A/A, 24 starts and the discarded warm-up, 7.8 min)
+
+Test conditions: `tools/hw_report.py` and `tools/quiet_check.py` before and after were taken by the job (outputs next to
+the run files, not copied here). Build of the Coder vision work as both arms, `ab.py` workload server 2000:200, ctx 262144.
+
+- Fast starts appeared: prefill@2000 1,429 (round 9), 1,279 (round 10) and 1,258 tok/s (round 8) against 1,049 to 1,191
+  (median about 1,110) in the other 21 starts. So 3 of 24 starts are fast (12.5 %, plan: 10 to 35 %) and the rates are
+  lower than planned for the slow state (plan 1,100 to 1,200: met) and for the fast state (plan 1,430 to 1,490: only
+  1 of 3, the other two are intermediate). Decode 69.5 to 72.6 tok/s in all starts (plan 70 to 77: met), no difference
+  between fast and slow starts (the lower decode of the fast R5 starts did not show up).
+- The sampler (20 ms) separates the states: the prefill starts where the power rises above 70 W; the clock then stays at
+  1.8 GHz for the whole prefill in the slow starts and is at about 3.1 GHz from 0.9 s on in the fast ones.
+
+| Start group | prefill (server) | time to first sample >= 2.9 GHz | mean GPU busy during the prefill | mean power |
+|---|---:|---:|---:|---:|
+| fast (starts 18, 21, 22) | 1.4 to 1.5 s | 0.87 to 0.95 s | 91 to 99 % | 101 to 109 W |
+| warm-up start 1 | 1.6 s | 0.87 s | 99 % | 114 W |
+| start 11 (intermediate) | 1.7 s | 1.26 s | 95 % | 96 W |
+| the other 19 starts | 1.6 to 1.8 s | 1.57 s or later (2 starts: never inside the prefill) | 84 to 91 % | 76 to 83 W |
+
+- The clock at the request start does not separate the states: in the first 0.5 s of the prefill every start runs at
+  1.81 GHz (idle clock before: 1.85 GHz in 21 starts, 1.07 to 1.44 GHz in 4 starts, fast and slow among them). So the
+  first part of H1 (clock high at the request start) is wrong. What separates them is the ramp **during** the prefill:
+  the firmware raises the clock to 3.1 GHz after about 0.9 s of work in the fast starts and only after about 1.6 s (or
+  not within the prefill) in the slow ones, and the slow starts show the GPU busy 84 to 91 % of the time against 91 to
+  99 %. Reading (not yet shown): the firmware ramps from the busy fraction (2026-11-16-clock-ramp.md); a prefill whose
+  GPU stalls a little more often (12 % idle gaps) does not cross the ramp threshold in time and runs the whole 1.7 s at
+  1.8 GHz. H2 (queue assignment) is not needed to explain it: the kernel work per second is the same, the clock differs.
+- 0.4 s of 1.7 s is 25 %: the same as the observed jump, with the clock at 3.1 GHz for only the last 0.5 to 0.8 s in the
+  fast starts. A prefill that ran at 3.1 GHz throughout would be much faster than the fast state (older runs on this PC,
+  second request of a start after 0.5 s idle: +18 %).
+
+## Decision and next run
+
+H1 in its first form is rejected, H2 is not needed; the open question is why the slow starts have 12 % GPU idle in the
+prefill (H3: the CPU expert path or the host-side steps wait on something that varies from start to start). Run 2 asks it
+with the engine's own timers instead of a guess:
+
+- Plan: the same 12 A/A rounds (24 starts, about 8 minutes, exclusive) with `TONA_PF_DEBUG=1` and `TONA_DECODE_DIAG=1` on both
+  arms (they only log), and the same sampler. Size: the fast share is 12.5 %, so with 24 starts P(no fast start) =
+  0.875^24 = 4 %, expected 3; if fewer than 2 fast starts appear, the run is repeated once (a second 8 minutes) before
+  any conclusion.
+- Expectation: the phase times of the prefill (per layer group, wait for the CPU experts, host steps) of the fast starts
+  are shorter by about 0.4 s in total, spread over the whole prefill if the cause is the clock and concentrated in a phase
+  if the cause is a stall; the idle share of the fast starts is under 9 %, of the slow starts 9 to 16 %.
+- Active tooling: `TONA_PF_DEBUG=1`, `TONA_DECODE_DIAG=1`, the sampler (sysfs only), `TONA_EXPERT_PROFILE` and
+  `ROCR_VISIBLE_DEVICES=0` as `ab.py` sets them.
+- Decision: a phase that is slower in the slow starts by about 0.4 s names the stall and the fix is in that phase; if the
+  time is spread evenly, only the clock ramp explains it and the next test is a hold or a pre-ramp that starts with the
+  first request of a session (`server/hold_controller.h` starts only after pauses were seen).
