@@ -1,3 +1,4 @@
+import fcntl
 import os
 import subprocess
 import sys
@@ -360,3 +361,20 @@ def test_stop_leftovers_stops_a_running_group(tmp_path, capsys):
     assert "stopping group" in capsys.readouterr().err
     gpu_queue.stop_leftovers(proc.pid)  # nothing left: silent
     assert capsys.readouterr().err == ""
+
+
+def test_a_bad_slot_count_falls_back_and_zero_means_one(monkeypatch):
+    monkeypatch.setenv("TONA_QUEUE_CPU_SLOTS", "many")
+    assert gpu_queue.cpu_slots() == 2
+    monkeypatch.setenv("TONA_QUEUE_CPU_SLOTS", "0")
+    assert gpu_queue.cpu_slots() == 1
+
+
+def test_holder_names_every_process_that_holds_the_lock(tmp_path):
+    lock = tmp_path / "gpu.lock.cpu"
+    assert gpu_queue.holder(lock) == ""  # no file: nothing holds it
+    with open(lock, "a") as a, open(lock, "a") as b:
+        assert gpu_queue.holder(lock) == ""
+        fcntl.flock(a, fcntl.LOCK_SH)  # two shared holders (two cpu jobs), both of this process
+        fcntl.flock(b, fcntl.LOCK_SH)
+        assert gpu_queue.holder(lock) == f"{os.getpid()}, {os.getpid()}"
