@@ -79,7 +79,7 @@ Decode is 80 % faster at both lengths (the decode at 4096 gains as much as at 51
 tokens was a large share of the old step, and the tiled/wave attention removed it). The first-token latency of the
 prefill at 512 tokens is limited by something other than the attention: the finding is followed in the section below.
 The answer hash of the 512 request differs between A and B (the numbers changed, rule 3: see Quality); the 4096 answer
-is empty text in both (the first 200 tokens are the model's reasoning, not shown as content).
+is empty text in both: the server request returns `completion_tokens` 200, `finish_reason` length, `content` of 0 bytes and 781 to 807 characters of coherent English in `reasoning_content` ("The user asks to summarize what the following C++ and HIP code does ... Need produce bullet list ...", cut at the 200th token). The template opens a reasoning channel; at this prompt the model reasons longer than the 200-token window, and `ab.py` hashes only the visible content (the SHA `e3b0c442...` is that of zero bytes). The 200 decoded tokens are real, so the rate holds; at 512 prompt tokens the reasoning ends inside the window and the answer text is visible.
 
 Per token, the decode step of B is 24.4 ms in the graph test (`test_gpu_inkling_forward`, 31 steps, three rounds, the
 exclusive ablation; includes the logits copy) against 37.3 ms of A: 66 % of the weight-read ceiling of 9.2 ms plus the
