@@ -22,6 +22,30 @@ name: tests
 # Drafts run the quick tier only (engine-cpu-tests, clang-tidy, mini-tokens, ui-app); the heavy jobs (sanitizers,
 # OpenSSL 4, hardening, the Fedora gates, coverage, macOS, Windows, Windows CUDA) start when the pull request is ready.
 # A draft cannot merge, and turning it ready starts a new run, so the required checks never pass on the quick tier alone.
+# Which job runs for which change (scripts/ci-changes.sh sets the areas of a pull request; push, schedule and manual
+# runs set every area, so main is always tested in full). A job runs when `shared` or `ci` is set, or when the change
+# is in an area the job compiles or tests; every path the script cannot place sets `shared`. Skipped jobs count as
+# passed for the required checks, so skipping is safe for merging; when in doubt a job lists the area.
+#   job                  areas besides shared and ci   why
+#   engine-cpu-tests     hip cuda installer            builds every host test: the backends' host tests (kv_place,
+#                                                      cuda_plan) and `tona` with the installer and updater sources
+#   engine-sanitizers    hip installer                 same host tests; cuda only has one small plan test, which
+#                                                      cpu-tests and windows-cuda build
+#   engine-openssl4      installer                     only the updater, client and installer touch OpenSSL
+#   clang-tidy           hip cuda installer            lints the host sources of the engine and the installer
+#   hardening            hip installer                 builds the whole engine -Werror with FORTIFY_SOURCE=3
+#   mini-tokens          py                            tona-ref only (model, cpu): no backend, no installer code;
+#                                                      py = a Python test or gate can read the change
+#   ubuntu-no-gpu        hip installer py              `just lint` and `just test`: gates, installer, Python tests
+#   coverage             hip cuda installer py         gcov build of the host code (cuda/plan.h counts, hip is excluded
+#                                                      from the report but its tests are built with the same flags)
+#   engine-macos         hip metal installer           the only job that builds the Metal backend; builds the host
+#                                                      tests of hip and the installer
+#   engine-windows       hip installer                 MSVC build of the host tests and the installer
+#   engine-windows-cuda  hip cuda installer            the only job that builds the CUDA backend; tona-cuda-bench is
+#                                                      the source of backends/hip/tools
+#   ui-app               app                           app/ only
+# No job compiles HIP device code (no ROCm on the runners): `hip` means the host tests and tools of the HIP backend.
 
 on:
   pull_request:
@@ -46,6 +70,12 @@ jobs:
       contents: read
     outputs:
       cpp: ${{ steps.areas.outputs.cpp }}
+      shared: ${{ steps.areas.outputs.shared }}
+      hip: ${{ steps.areas.outputs.hip }}
+      cuda: ${{ steps.areas.outputs.cuda }}
+      metal: ${{ steps.areas.outputs.metal }}
+      installer: ${{ steps.areas.outputs.installer }}
+      parsers: ${{ steps.areas.outputs.parsers }}
       py: ${{ steps.areas.outputs.py }}
       ci: ${{ steps.areas.outputs.ci }}
       app: ${{ steps.areas.outputs.app }}
@@ -64,7 +94,7 @@ jobs:
 
   engine-cpu-tests:
     needs: changes
-    if: needs.changes.outputs.cpp == 'true' || needs.changes.outputs.ci == 'true'
+    if: needs.changes.outputs.shared == 'true' || needs.changes.outputs.hip == 'true' || needs.changes.outputs.cuda == 'true' || needs.changes.outputs.installer == 'true' || needs.changes.outputs.ci == 'true'
     name: engine-cpu-tests
     permissions:
       contents: read
@@ -113,7 +143,7 @@ jobs:
 
   engine-sanitizers:
     needs: changes
-    if: (needs.changes.outputs.cpp == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
+    if: (needs.changes.outputs.shared == 'true' || needs.changes.outputs.hip == 'true' || needs.changes.outputs.installer == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
     name: engine-sanitizers
     permissions:
       contents: read
@@ -171,7 +201,7 @@ jobs:
     # pinned release tarball, scripts/ci-openssl4.sh; no openssl-devel in this job, so the system library cannot be
     # picked up by mistake).
     needs: changes
-    if: (needs.changes.outputs.cpp == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
+    if: (needs.changes.outputs.shared == 'true' || needs.changes.outputs.installer == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
     name: engine-openssl4
     permissions:
       contents: read
@@ -223,7 +253,7 @@ jobs:
 
   clang-tidy:
     needs: changes
-    if: needs.changes.outputs.cpp == 'true' || needs.changes.outputs.ci == 'true'
+    if: needs.changes.outputs.shared == 'true' || needs.changes.outputs.hip == 'true' || needs.changes.outputs.cuda == 'true' || needs.changes.outputs.installer == 'true' || needs.changes.outputs.ci == 'true'
     # .clang-tidy on the host-only sources: the engine configured without ROCm (no GPU build, no compile of the HIP
     # sources) and the installer. The distribution's clang-tidy has another major version than the ROCm toolchain's
     # (the toolchain's is a development build of LLVM, no stock release matches it), so this job is a second opinion on
@@ -251,7 +281,7 @@ jobs:
 
   hardening:
     needs: changes
-    if: (needs.changes.outputs.cpp == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
+    if: (needs.changes.outputs.shared == 'true' || needs.changes.outputs.hip == 'true' || needs.changes.outputs.installer == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
     # The host code of the release programs is built with FORTIFY_SOURCE=3, stack protector, stack clash protection, CET,
     # PIE and full RELRO (engine/cmake/hardening.cmake); tools/check_hardening.py proves it on the finished programs.
     # tona-server needs the ROCm toolchain and is checked by the release build (scripts/release-build.sh) with the same
@@ -304,7 +334,7 @@ jobs:
 
   mini-tokens:
     needs: changes
-    if: needs.changes.outputs.cpp == 'true' || needs.changes.outputs.py == 'true' || needs.changes.outputs.ci == 'true'
+    if: needs.changes.outputs.shared == 'true' || needs.changes.outputs.py == 'true' || needs.changes.outputs.ci == 'true'
     # Greedy tokens and logits of the CPU reference on the three mini models, against data/mini-models/expected/cpu.json.
     # The mini models are built from the committed headers (tools/make_mini_model.py, 4 s): nothing is downloaded, and
     # a cache would cost more than it saves. Same container and flags as engine-cpu-tests.
@@ -355,7 +385,7 @@ jobs:
 
   ubuntu-no-gpu:
     needs: changes
-    if: (needs.changes.outputs.cpp == 'true' || needs.changes.outputs.py == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
+    if: (needs.changes.outputs.shared == 'true' || needs.changes.outputs.hip == 'true' || needs.changes.outputs.installer == 'true' || needs.changes.outputs.py == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
     # What a contributor on Ubuntu without an AMD GPU does (docs/contribute/development.md): setup.sh --no-gpu, the gates with
     # clang-tidy, the CPU unit tests, the Python tests. The other jobs run on Fedora only; four defects
     # showed only on a fresh Ubuntu: GCC 13 without znver5, ninja before 1.12 in build-fresh.sh, `just` before 1.40,
@@ -421,7 +451,7 @@ jobs:
 
   coverage:
     needs: changes
-    if: (needs.changes.outputs.cpp == 'true' || needs.changes.outputs.py == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
+    if: (needs.changes.outputs.shared == 'true' || needs.changes.outputs.hip == 'true' || needs.changes.outputs.cuda == 'true' || needs.changes.outputs.installer == 'true' || needs.changes.outputs.py == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
     name: coverage
     permissions:
       contents: read
@@ -492,7 +522,7 @@ jobs:
 
   engine-macos:
     needs: changes
-    if: (needs.changes.outputs.cpp == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
+    if: (needs.changes.outputs.shared == 'true' || needs.changes.outputs.hip == 'true' || needs.changes.outputs.metal == 'true' || needs.changes.outputs.installer == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
     # The Metal backend builds and its host tests run on a GitHub-hosted Apple-silicon runner, from the steps of
     # docs/use/macos.md and nothing else: the proof that they work without the backend's owner (docs/backends/README.md#tiers).
     # Only the unit tests run (no model, no speed or quality check); those stay with the maintainer.
@@ -527,7 +557,7 @@ jobs:
 
   engine-windows:
     needs: changes
-    if: (needs.changes.outputs.cpp == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
+    if: (needs.changes.outputs.shared == 'true' || needs.changes.outputs.hip == 'true' || needs.changes.outputs.installer == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
     # Native MSVC build and unit tests of the host engine, updater, client, and installer (docs/use/windows.md).
     # No GPU backend yet: the unit tests, the mini-model token check of the CPU reference, the setup plan and the
     # server's refusal without a backend run (no download).
@@ -672,7 +702,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   engine-windows-cuda:
     needs: changes
-    if: (needs.changes.outputs.cpp == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
+    if: (needs.changes.outputs.shared == 'true' || needs.changes.outputs.hip == 'true' || needs.changes.outputs.cuda == 'true' || needs.changes.outputs.installer == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
     # Native MSVC + nvcc build of the CUDA backend (docs/use/windows.md, issue #128): compile and link only, for sm_89
     # and sm_120. GitHub runners have no GPU, so nothing runs on the device; the runtime test happens on a Windows GPU
     # machine. The toolkit is the pinned set of NVIDIA redistributable archives below (sha256 checked), not an action.

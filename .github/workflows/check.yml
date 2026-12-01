@@ -30,6 +30,12 @@ jobs:
       contents: read
     outputs:
       cpp: ${{ steps.areas.outputs.cpp }}
+      shared: ${{ steps.areas.outputs.shared }}
+      hip: ${{ steps.areas.outputs.hip }}
+      cuda: ${{ steps.areas.outputs.cuda }}
+      metal: ${{ steps.areas.outputs.metal }}
+      installer: ${{ steps.areas.outputs.installer }}
+      parsers: ${{ steps.areas.outputs.parsers }}
       py: ${{ steps.areas.outputs.py }}
       ci: ${{ steps.areas.outputs.ci }}
     steps:
@@ -123,7 +129,7 @@ jobs:
 
   installer:
     needs: changes
-    if: needs.changes.outputs.cpp == 'true' || needs.changes.outputs.ci == 'true'
+    if: needs.changes.outputs.shared == 'true' || needs.changes.outputs.installer == 'true' || needs.changes.outputs.ci == 'true'
     # Plain C++23, no ROCm: builds and tests on a stock runner. Ubuntu 24.04 ships GCC 14, the first with a complete
     # <format>, which the installer uses.
     runs-on: ubuntu-24.04

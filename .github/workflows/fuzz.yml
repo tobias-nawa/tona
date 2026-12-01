@@ -29,6 +29,12 @@ jobs:
       contents: read
     outputs:
       cpp: ${{ steps.areas.outputs.cpp }}
+      shared: ${{ steps.areas.outputs.shared }}
+      hip: ${{ steps.areas.outputs.hip }}
+      cuda: ${{ steps.areas.outputs.cuda }}
+      metal: ${{ steps.areas.outputs.metal }}
+      installer: ${{ steps.areas.outputs.installer }}
+      parsers: ${{ steps.areas.outputs.parsers }}
       py: ${{ steps.areas.outputs.py }}
       ci: ${{ steps.areas.outputs.ci }}
     steps:
@@ -46,7 +52,7 @@ jobs:
 
   fuzz:
     needs: changes
-    if: (needs.changes.outputs.cpp == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
+    if: (needs.changes.outputs.shared == 'true' || needs.changes.outputs.parsers == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
     name: fuzz
     permissions:
       contents: read
