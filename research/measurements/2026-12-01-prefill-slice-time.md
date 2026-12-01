@@ -63,8 +63,8 @@ rates 1 to 4 tok/ms). The stall script is backend-neutral (HTTP only): follow-up
 ## Recipe
 
 `scripts/slice_stall.py PORT --rounds 5 --long-chars C --salt s1 --out research/measurements/<date>-prefill-slice-time.jsonl`
-against `tona-server` (Coder IQ1_M, `TONA_SEQS=3`, ctx default of the install, MTP as shipped). Arms by environment of
-the server start: `fixed` = `TONA_PREFILL_SLICE=4096`, `time` = nothing set (new default). Depths by `--long-chars`: 48000
+against `tona-server` (Ornith 35B Q4_K_M, no drafter, `TONA_SEQS=3`, `--ctx 81920`; a drafter forces `TONA_SEQS=1`, so
+the Coder with MTP cannot run three conversations at once). `scripts/slice-ab.sh` starts the server per arm and runs the script. Arms by environment of the server start: `fixed` = `TONA_PREFILL_SLICE=4096`, `time` = nothing set (new default). Depths by `--long-chars`: 48000
 (about 16K tokens) and 192000 (about 64K tokens); input tokens are recorded. Order A B B A across two server starts per
 arm (two stages), exclusive queue jobs.
 
