@@ -189,3 +189,37 @@ user setting (off by default, #161); a ramp at the arrival of a request is not i
   forward (default or user setting by its power cost, the energy of the spin is not idle power: it runs only during
   requests). If the clock does not move, the spin kernel is too light for the firmware: next a burst of a kernel
   with one block per compute unit for the first 0.5 s (cost: GPU time of the prefill).
+
+## Step 1: result (hold A/B, 20 starts, exit 0)
+
+Setup as planned (five warm-ups of 353 tokens with 8 s pauses, then the measured request after another 8 s; the prompt was
+1,987 tokens, not 2,000). The output SHA of the measured request is equal in all 20 starts (`64eefdb392021006`). The
+decode rate of the 20-token request was 60.7 to 65.4 tok/s (lower than in run 1: the machine was not quiet, see below).
+
+| Arm | Prefill after the pause (tok/s) | Starts |
+|---|---|---|
+| off (`TONA_CLOCK_HOLD` unset) | 1,469 to 1,503 in 7 of 10; 1,327, 1,376, 1,425 in the other 3 | 10 |
+| hold (`TONA_CLOCK_HOLD=1`) | 1,754 to 1,799 in 6 of 10; 1,696 in 1; 1,325, 1,374, 1,523 in the other 3 | 10 |
+
+(Lists: off 1,327, 1,469, 1,496, 1,477, 1,494, 1,425, 1,503, 1,376, 1,487, 1,503; hold 1,523, 1,799, 1,754, 1,798, 1,782, 1,325, 1,784, 1,795, 1,374, 1,696.) Medians: off 1,483, hold 1,758 tok/s: **+18.5 % prefill** with the hold, as in 2026-11-12 (+18 %).
+
+- **The slow state of run 1 is not here.** After five requests and a pause of 8 s the control arm prefill is already at
+  about 1,490 tok/s, the fast state of the first requests (1,430 to 1,500), in 7 of 10 starts, although the clock was
+  idle (0.06 GHz) in the pause. So the slow state of 1,100 to 1,200 tok/s is a property of the **first request of a
+  server start**, not of a request after a pause: a late firmware ramp is not what an agent session sees after the first
+  turn. The hold adds the +18 % of the ramp that a request after a pause pays.
+- Hold, energy (sampler, power column): the clock stays at 3.37 GHz and 49.5 W in the pause against 22.2 W idle (+27.3 W
+  as planned); the measured request takes 232 J (162 W for 1.4 s) against 187 J (113 W) without the hold. Per request
+  with a pause of 8 s: hold 232 + 8 x 49.5 = 628 J, off 187 + 8 x 22.2 = 365 J: **+263 J per request (+72 %) for +18.5 %
+  prefill** (about 0.2 s of a 1.4 s prefill).
+- Four hold starts (1, 10, 17, 18) run the measured request at 110 to 153 W and 1,325 to 1,696 tok/s although the
+  pause clock was held at 3.37 GHz: the hold stops when the request arrives (`arrival()` stops the spin before the job is
+  queued), the GPU then idles for the start of the request, and the clock fell back in these starts. A spin that keeps
+  running through the request (`TONA_CLOCK_RAMP`, step 2) has no such gap.
+- Quiet check: before and after were taken by the job (`quiet-before.json`, `quiet-after.txt` next to the run files).
+  The decode rate of 61 to 65 tok/s, against 70 to 72 in runs 1 and 2, shows that the machine was loaded by other
+  programs; the prefill comparison of the arms ran interleaved (off, hold alternating), so the load hits both.
+
+Decision of step 1: the hold works (+18.5 % prefill, +263 J per request after an 8 s pause), but the figure it removes
+(the ramp after a pause) is not the 25 % jump of #153: that one is at the first request of a start. Step 2 targets that
+request; the energy of the hold stays a user setting (#161).
