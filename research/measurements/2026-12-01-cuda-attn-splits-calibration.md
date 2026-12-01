@@ -52,12 +52,11 @@ model's count against the measured best, and of the fixed 128:
 | 4090 | HD128, 2 KV heads (Bolt) | 128 | 128 | 1.000 | 1.000 |
 | 4090 | HD256, 4 KV heads | 64 | 64 | 1.000 | 1.100 |
 | 5060 Ti | HD256, 2 KV heads (Ornith) | 64 | 128 | 1.092 | 1.092 |
-| 5060 Ti | HD128, 2 KV heads (Bolt) | 64 | 128 | 1.005 | 1.005 |
+| 5060 Ti | HD128, 2 KV heads (Bolt) | 64 | 64 (the engine's model, 32 heads; this table's Python check used 16 and said 128) | 1.000 | 1.005 |
 | 5060 Ti | HD256, 4 KV heads | 32 | 64 | 1.046 | 1.096 |
 | 4090 / 5060 Ti | HD256, 1 KV head | 256 / 64 | 128 / 128 | 1.088 / 1.066 | same |
 
-On the unfitted GPU the model's count for the two real layouts (2 KV heads) is 128, 9 % (Ornith) and 0.5 % (Bolt) off the best
-(64). The count is a boundary case there (64 and 128 within 9 %), and an earlier fit with other coefficients (a first
+On the unfitted GPU the model's count for the two real layouts (2 KV heads) is 128 for Ornith (9 % off the best, 64) and 64 for Bolt (the best), as the engine's `AttnModel` computes it with Bolt's 32 heads. The count is a boundary case there (64 and 128 within 9 %), and an earlier fit with other coefficients (a first
 numpy search, objective on all cases only, mean 1.048 and 1.060) named 64: the coefficients are not stable at such a boundary,
 so the start timing decides it: it takes another count when that is more than 1 % faster, as the sweep says it is here (the timing run on the 5060 Ti is in the last section).
 
@@ -135,17 +134,16 @@ Start timing, 5 unpinned starts per model (`TONA_CUDA_CPU_KEEP=-1`, `TONA_VRAM_G
 | Model | Model's count | Picked, 5 of 5 starts | Summed pass time per count (us) | Start cost |
 |---|---|---|---|---|
 | Ornith | 128 | 32 | 32: 446 to 449, 64: 451, 128: 506 to 508 | 92 to 99 ms |
-| Bolt | 128 | 64 | 32: 496, 64: 477, 128: 479 to 480 | 95 ms |
+| Bolt | 64 | 64 | 32: 496, 64: 477, 128: 479 to 480 | 95 ms |
 | Coder sparse | (32, not modelled) | 32 | 16: 173, 32: 162, 64: 188 | 36 to 39 ms |
 
-The model's 128 is wrong on this GPU for Ornith (12 % slower than the picked 32 on the timing points; the sweep's 9 % at 64) and 0.5 % for Bolt;
-the timing replaces it with a count more than 1 % faster in all 5 starts of both, with no variation between starts. It prefers 32 to the
+The model's 128 is wrong on this GPU for Ornith (12 % slower than the picked 32 on the timing points; the sweep's 9 % at 64); the timing replaces it with a count more than 1 % faster in all 5 starts. For Bolt the model already says 64 and the timing confirms it in all 5 starts (an earlier version of this file and of the report to the coordinator said the model gave 128 for Bolt: wrong, the log line is `Bolt attention splits: 64 (model 64 ...`). It prefers 32 to the
 sweep's 64 for Ornith because the two are within 1 % there and the timing points differ from the sweep's (2048 tokens at width 4, 16,384 at widths 1 and 4,
 Ornith with 2 KV heads and the full pass including the combine). Both counts pass rule 3.
 
 ## Decode speed on the RTX 5060 Ti with the picked counts (plan, written before the run)
 
-Question: does the start calibration speed up the decode on a second GPU, where it picks other counts than 128 (Ornith 32, Bolt 64)?
+Question: does the start calibration speed up the decode on a second GPU, where it picks other counts than 128 (Ornith 32, Bolt 64; the model itself already says 64 for Bolt)?
 A: `TONA_CUDA_ATTN_SPLITS=128` pinned (the old constant), B: the calibration (auto). Same build (this branch), GPU 1 under the shared timing lock,
 `tona-bolt-bench --widths 1,4`, 64 tokens per width after a prompt of 256 (context 2048) and 16,000 tokens (context 20,000), `TONA_CUDA_CPU_KEEP=-1`
 (every miss on the CPU, as in the 4090 runs), `TONA_VRAM_GB=14`; Ornith and Bolt, 4 rounds, arm order alternated per round.
@@ -153,3 +151,25 @@ Expectation (B against A): Ornith at 16,000 tokens -1 to -8 % per pass (the timi
 at 256 tokens -0 to -2 %; Bolt within +-1.5 % (64 against 128: 0.5 % on the timing points); a result outside it is a finding.
 Size: per-pass sd of 0.1 to 0.3 % on the 4090 runs; 4 rounds give +-0.3 % to +-0.5 %, enough for 1.5 %.
 Active tooling: none besides the variables named.
+
+## Result: decode speed on the RTX 5060 Ti with the picked counts
+
+Pass time in ms of the decode, mean (sd) of 4 rounds, A = `TONA_CUDA_ATTN_SPLITS=128`, B = auto (Ornith 32, Bolt 64), 64 tokens per width, `TONA_CUDA_CPU_KEEP=-1`:
+
+| Model | Prompt | W | A | B | B vs A |
+|---|---|---|---|---|---|
+| Ornith | 16,000 | 1 | 18.70 (0.18) | 18.59 (0.07) | -0.6 % |
+| Ornith | 16,000 | 4 | 29.99 (0.40) | 29.61 (0.76) | -1.3 % |
+| Ornith | 256 | 1 | 15.27 (0.49) | 15.05 (0.58) | -1.4 % |
+| Ornith | 256 | 4 | 21.36 (1.81) | 21.36 (1.33) | 0.0 % |
+| Bolt | 16,000 | 1 | 56.48 (1.55) | 54.63 (0.52) | -3.3 % |
+| Bolt | 16,000 | 4 | 122.87 (2.77) | 119.88 (3.54) | -2.4 % |
+| Bolt | 256 | 1 | 41.73 (0.64) | 41.88 (1.32) | +0.4 % |
+| Bolt | 256 | 4 | 92.66 (2.57) | 93.38 (2.97) | +0.8 % |
+
+B is not slower than A at 16,000 tokens (-0.6 to -3.3 %), where the attention matters; at 256 tokens all differences are inside the spread (-1.4 to
++0.8 %). The Ornith 16,000-token gain (-0.6 and -1.3 %) is at the low edge of the plan's -1 to -8 % (the attention kernel is 12 % faster on the timing
+points, but with every miss on the CPU the pass is dominated by the expert compute, so the attention is a small part of it); the Bolt W1 and W4 gains
+are larger than the 0.5 % of the timing points and sit within about one sd of A (A's spread is 1.5 to 3.5 ms: run-to-run noise of the Bolt arms on this VM, so
+no more is claimed than "not slower, 0 to 3 %"). With 4 rounds the interval of each cell is about +-1 to +-3 %: the 5060 Ti numbers show no loss and a
+small gain, they do not show a precise size.
