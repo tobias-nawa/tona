@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "core/cli_plan.h"
+#include "core/config.h"
 #include "core/describe.h"
 #include "core/flow.h"
 #include "core/hw.h"
@@ -152,6 +153,18 @@ void test_checkout_steps() {
     }
 }
 
+// The settings file is read by bash: no backslash in any path (C:\\tona\\work would become C:tonawork)
+void test_conf_paths_have_no_backslash() {
+    const in::Settings s = in::apply_selection({}, in::default_selection("pc-16gb-vram-64gb-ram"));
+    const std::string text = in::render(s, "C:\\tona\\checkout");
+    EXPECT(has(text, "TONA_PROFILE='C:/tona/checkout/work/profile/"));
+    for (const char* key : {"TONA_MODEL=", "TONA_DRAFTER=", "TONA_PROFILE=", "TONA_API_KEY_FILE="}) {
+        const size_t at = text.find(key);
+        EXPECT(at != std::string::npos);
+        EXPECT(text.substr(at, text.find('\n', at) - at).find('\\') == std::string::npos);
+    }
+}
+
 void test_bash_lookup() {
     auto env = [](const char* n) { return std::string(std::string(n) == "ProgramFiles" ? "C:\\Program Files" : ""); };
     auto only = [](const std::string& want) { return [want](const std::string& p) { return p == want; }; };
@@ -179,6 +192,7 @@ int main() {
             test_platform_helpers();
             test_checkout_packages();
             test_checkout_steps();
+            test_conf_paths_have_no_backslash();
             test_bash_lookup();
         });
     });

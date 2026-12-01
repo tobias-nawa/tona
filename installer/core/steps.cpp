@@ -98,7 +98,7 @@ std::vector<Step> plan_steps(const Hardware& h, const Settings& s, const Target&
          std::format(
              "if curl -sf -m 1 {0}/status >/dev/null; then echo 'a server is already running on port {1}, "
              "trial run skipped'; exit 0; fi; just start && end=$(($(date +%s) + 600)) && until curl -sf -m 1 "
-             "{0}/status | {3} -I -c {4} >/dev/null; do if [ $(date +%s) -ge $end ]; then echo 'server not ready "
+             "{0}/status | {3} -I -c {4} >/dev/null 2>&1; do if [ $(date +%s) -ge $end ]; then echo 'server not ready "
              "after 10 min, trial run aborted (log: just start printed it)'; just stop; exit 1; fi; sleep 1; done && "
              "TONA_API_KEY_FILE={2} {3} -I scripts/bench-set.py {0}; r=$?; just stop; exit $r",
              url, s.port, s.api_key ? quote(config_dir() + "/api-key") : "none", python_of(h), kReadyCheck),
