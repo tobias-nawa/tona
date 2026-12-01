@@ -8,7 +8,7 @@
 #include <thread>
 
 #include "client/term.h"
-#include "third_party/httplib.h"
+#include "io/httplib_include.h"
 
 namespace tona::top {
 
