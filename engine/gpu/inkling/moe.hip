@@ -16,12 +16,19 @@ namespace tona::gpu::inkling {
 void Forward::moe_fast(const DevLayer& L) {
     const int d = (int)h_.d, ff = (int)h_.expert_ff, n = (int)h_.n_used;
     const DevExperts &gu = L.gate_up, &dn = L.down;
+    prof_->mark("route");
     quantize_q8(y_, d, {xq_, xm_}, st_);
+    prof_->mark("quant1");
     expert_mv({gu.type, gu.base, gu.bytes, idx_dev_, n, gu.in, gu.rows, xq_, xm_, 0, gu_, 2 * ff}, st_);
+    prof_->mark("exp_gu");
     situ({gu_, act_, ff, n, h_.situ_gate, h_.situ_up}, st_);
+    prof_->mark("situ");
     quantize_q8(act_, (int64_t)n * ff, {xq2_, xm2_}, st_);
+    prof_->mark("quant2");
     expert_mv({dn.type, dn.base, dn.bytes, idx_dev_, n, dn.in, dn.rows, xq2_, xm2_, ff, eout_, d}, st_);
+    prof_->mark("exp_dn");
     combine_rows({acc_, eout_, ident_dev_, w_dev_, 1, n, d}, st_);
+    prof_->mark("combine");
 }
 
 namespace {
@@ -119,6 +126,7 @@ void Forward::moe_batch(const DevLayer& L) {
 void Forward::moe(const DevLayer& L, uint32_t slot) {
     const int n = (int)h_.n_used;
     mm(L.router, y_, router_);
+    prof_->mark("mv_router");
     route({router_, L.router_bias, idx_dev_, w_dev_, (int)h_.n_expert, n, T_, kRouterEps, h_.expert_scale}, st_);
     if (tap_) {
         std::vector<int32_t> idx(T_ * n);

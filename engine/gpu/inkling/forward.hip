@@ -201,7 +201,9 @@ void Forward::head(Logits which) {
     const int d = (int)h_.d, first = which == Logits::All ? 0 : T_ - 1, n = which == Logits::All ? T_ : 1;
     const int64_t bs = (int64_t)kRingLimit * d;
     depth_mix({blocks_ + first * bs, cur_ + (size_t)first * d, w_.output_res_query, y_, (int)nb_, 1, d, n, bs}, st_);
+    prof_->mark("h_mix");
     rms_rows({y_, w_.output_norm, y_, n, d, h_.rms_eps}, st_);
+    prof_->mark("h_rms");
     if (tap_ && n == 1) {
         std::vector<float> v(d);
         HIPCHECK(hipMemcpy(v.data(), y_, d * sizeof(float), hipMemcpyDeviceToHost));
@@ -211,8 +213,10 @@ void Forward::head(Logits which) {
     T_ = n;  // mm takes the GEMM for several tokens, the matvec for one
     mm(w_.output, y_, logits_w_);
     T_ = saved;
+    prof_->mark("h_out");
     for (int t = 0; t < n; t++)
         softcap(logits_w_ + (size_t)t * h_.vocab, (int)h_.vocab_real, (int)h_.vocab, h_.final_softcap, st_);
+    prof_->mark("h_cap");
     if (!decoding_)
         HIPCHECK(hipMemcpy(logits_.data(), logits_w_, (size_t)n * h_.vocab * sizeof(float), hipMemcpyDeviceToHost));
 }

@@ -1,5 +1,6 @@
 #include <cmath>
 
+#include "backend/env.h"
 #include "gpu/inkling/kernels.h"
 #include "gpu/inkling/reduce_dev.h"
 
@@ -62,6 +63,42 @@ __global__ void k_depth_mix(DepthMix a) {
             inv[s] = f;
             prob[s] = dot / sqrtf((float)d);
         }
+    }
+    __syncthreads();
+    if (threadIdx.x == 0) {
+        float mx = prob[0], sum = 0;
+        for (int s = 1; s < ns; s++) mx = fmaxf(mx, prob[s]);
+        for (int s = 0; s < ns; s++) sum += (prob[s] = expf(prob[s] - mx));
+        for (int s = 0; s < ns; s++) prob[s] /= sum;
+    }
+    __syncthreads();
+    float* out = a.out + ((int64_t)t * a.nq + blockIdx.x) * d;
+    for (int i = threadIdx.x; i < d; i += blockDim.x) {
+        float acc = 0;
+        for (int s = 0; s < ns; s++) acc += prob[s] * (state(s)[i] * inv[s]);
+        out[i] = acc;
+    }
+}
+
+// The same mix with the states handled by waves: wave s norms and scores state s (the block version took one block
+// reduction per state and per sum, 18 in a row for 9 states), then one softmax, then every thread sums its elements.
+// Block (q, t); 512 threads, at most 15 states.
+__global__ void __launch_bounds__(512) k_depth_mix_wave(DepthMix a) {
+    __shared__ float inv[kMaxStates], prob[kMaxStates];
+    const int d = a.d, ns = a.nb + 1, t = blockIdx.y, wave = threadIdx.x / 32, lane = threadIdx.x % 32;
+    const float* q = a.queries + (int64_t)blockIdx.x * d;
+    const float* blocks = a.blocks + t * a.block_stride;
+    const float* cur = a.cur + (int64_t)t * d;
+    auto state = [&](int s) { return s < a.nb ? blocks + (int64_t)(a.nb - 1 - s) * d : cur; };
+    if (wave < ns) {
+        const float* x = state(wave);
+        float ss = 0, dot = 0;
+        for (int i = lane; i < d; i += 32) ss += x[i] * x[i];
+        for (int off = 16; off > 0; off /= 2) ss += __shfl_xor(ss, off, 32);
+        const float f = 1.0f / sqrtf(ss / d + kDepthEps);
+        for (int i = lane; i < d; i += 32) dot += x[i] * f * q[i];
+        for (int off = 16; off > 0; off /= 2) dot += __shfl_xor(dot, off, 32);
+        if (lane == 0) inv[wave] = f, prob[wave] = dot / sqrtf((float)d);
     }
     __syncthreads();
     if (threadIdx.x == 0) {
@@ -163,7 +200,11 @@ void clip_rows(const ClipRows& a, hipStream_t s) {
     hipLaunchKernelGGL(k_clip_rows, dim3(a.rows), dim3(kThreads), 0, s, a);
 }
 void depth_mix(const DepthMix& a, hipStream_t s) {
-    hipLaunchKernelGGL(k_depth_mix, dim3(a.nq, a.tokens), dim3(kThreads), 0, s, a);
+    static const bool wave_kernel = tona::env::integer("TONA_INKLING_MIX", 1) != 0;
+    if (wave_kernel && a.nb + 1 <= kMaxStates)
+        hipLaunchKernelGGL(k_depth_mix_wave, dim3(a.nq, a.tokens), dim3(512), 0, s, a);
+    else
+        hipLaunchKernelGGL(k_depth_mix, dim3(a.nq, a.tokens), dim3(kThreads), 0, s, a);
 }
 void short_conv(const ShortConv& a, hipStream_t s) {
     hipLaunchKernelGGL(k_short_conv, dim3(blocks(a.ch)), dim3(kThreads), 0, s, a);
