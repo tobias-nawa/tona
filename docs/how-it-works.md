@@ -47,7 +47,7 @@ experts 25.15 GB (2.05 MB per expert and layer), dense weights 4.11 GB ([referen
   experts cross PCIe once; the prefill borrows the slots of the last layers and refills them afterwards. Coder 13K prefill
   +7-11 %, bit-identical; Ornith from 640 tokens; Bolt stays chunk by chunk.
 - **Experts:** at every router the kernel reports through a host mailbox; the CPU picks experts and returns the VRAM hits.
-  The CPU computes misses (`cpu/experts`, AVX-512 `vpdpbusd`); the GPU waits only before `moe.sum`. `TONA_CPU_EXPERTS=0`
+  The CPU computes misses (`engine/cpu/experts/`, AVX-512 `vpdpbusd`); the GPU waits only before `moe.sum`. `TONA_CPU_EXPERTS=0`
   reads and uploads misses instead.
 - **int8 matvecs:** up to 4 token vectors per unpacked weight, int8 activations with a scale per 32 values; from 6 tokens
   matrices of 4,096 rows and more run as f16 WMMA (`TONA_WIDE_MIN`, `TONA_WIDE_ROWS`). `TONA_DETERMINISTIC=1` limits passes
@@ -81,7 +81,7 @@ experts 25.15 GB (2.05 MB per expert and layer), dense weights 4.11 GB ([referen
 - HTTP listens while the model loads: `GET /status` reports start phases, then request, counters and GPU/RAM; `/v1/*`
   answers 503 until ready.
 - The chat template is rebuilt in C++ per family (`ChatFamily`: Qwen3Coder, Qwen35, Nemotron) and equals the GGUF's Jinja
-  template (`tests/chat_vs_jinja.py`). Tool calls become `tool_use` or `tool_calls`; a truncated one is dropped
+  template (`engine/server/tests/chat_vs_jinja.py`). Tool calls become `tool_use` or `tool_calls`; a truncated one is dropped
   (`stop_reason` `max_tokens`). Foreign content is encoded without special tokens.
 - A too-long prompt answers in the API's wording, which triggers Claude Code's auto-compact. The engine saves its state
   after every prompt, so a resent history computes only the new part.
@@ -151,7 +151,7 @@ experts 25.15 GB (2.05 MB per expert and layer), dense weights 4.11 GB ([referen
 
 Own kernels where shapes differ; server, expert tiers and queue are shared. Dense prefill attention uses a 16-row tile per
 wave (`k_fattn_prefill_wave`; prefill at 64K: Ornith 1,297 → 2,965, Bolt 884 → 1,757 tok/s). Bolt has NVFP4 and IQ2_XXS
-kernels (`matvec_q8_nvfp4.h`, `matvec_q8_iq.h`), Mamba-2 decode with replay commit, a chunked SSD prefill, latent MoE and
+kernels (`engine/backends/hip/kernels/matvec/matvec_q8_nvfp4.h`, `matvec_q8_iq.h`), Mamba-2 decode with replay commit, a chunked SSD prefill, latent MoE and
 the Pixtral pre-tokenizer. The layer-by-layer prefill is bit-equal to the chunked one in every plan
 (`scripts/bolt-determinism.sh`). Per-model expert profiles: `toolchain/profiles/<model id>.bin`.
 
@@ -196,7 +196,7 @@ Tona's 111 / 77.9 / 66.1. The bandwidth ceiling is about 21 ms per pass (3.5 GB 
 generated into `engine/offer/` by `tools/gen_offer_data.py`, checked by `tools/gates/offer.py`, records in
 `data/modeldb/models/`. It holds tasks, hardware classes, the recommendation per task and class, and per model strengths,
 weaknesses, licence and rates at 2K, 16K, 64K, each with a basis word (`measured`, `provisional`, `vendor`,
-`independent`, `open`) and a source file. Sizes come from `toolchain/models.toml`. Today one class (PC, 16 GB VRAM, 64 GB
-RAM); coding: Coder recommended, Ornith the alternative (better at Rust; the Coder best measured for C#, JavaScript,
-Python); knowledge: Bolt; five tasks are "coming". `TONA_PRIORITY` is read by the engine only in a developer start on the
-Mac without `TONA_RAM_GB` (`backend/priority.h`).
+`independent`, `open`) and a source file. Sizes come from `toolchain/models.toml`. Today four classes (PC with 16 GB VRAM and 64 or 32 GB
+RAM, Mac with 32 or 64 GB); coding: Coder recommended, Ornith the alternative on the PC (better at Rust; the Coder best
+measured for C#, JavaScript, Python); knowledge: Bolt (PC); four tasks are "coming". `TONA_PRIORITY` is read by the engine only in a developer start on the
+Mac without `TONA_RAM_GB` (`engine/core/memory/priority.h`).
