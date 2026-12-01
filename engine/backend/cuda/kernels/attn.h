@@ -27,8 +27,8 @@ inline int attn_splits() {
     return n;
 }
 // The sparse-cell attention of the Coder reads at most about 2,000 cells per token however long the context is, so 32
-// splits of 4 tiles do the work: on the RTX 4090 a pass of 4 tokens is 2.7 % faster than with 128 at 256 tokens of
-// context and 1.7 % at 20K. TONA_CUDA_QSA_SPLITS pins another count.
+// splits of 4 tiles do the work: on the RTX 4090 a pass of 4 tokens takes 3.5 % less at 256 tokens of context and
+// 2.1 % less at 20K than with 128 splits (a pass of 1 token 1.7 % and 0.8 %). TONA_CUDA_QSA_SPLITS pins another count.
 inline int qsa_splits() {
     static const int n = [] {
         const int pinned = static_cast<int>(env::integer("TONA_CUDA_QSA_SPLITS", 0));
