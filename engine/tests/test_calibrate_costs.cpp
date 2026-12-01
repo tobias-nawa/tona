@@ -13,7 +13,7 @@ namespace {
 
 using tona::test::FakeBackend;
 
-constexpr double L = 21.8, BETA = 0.5, GAMMA = 0.88, S = 1.7, C = 0.21, A = 0.34, W1 = -3.6;
+constexpr double L = 21.8, BETA = 0.5, GAMMA = 0.88, S = 1.7, C = 0.21, A = 0.34, W1 = -3.6, R0 = 1.4, R1 = 0.17;
 constexpr int EXPERTS = 256, USED = 8;
 
 double active(int n) { return EXPERTS * (1.0 - std::pow(1.0 - (double)USED / EXPERTS, n)); }
@@ -39,6 +39,7 @@ void on_forward(FakeBackend& be, double& clock) {
         for (int i = 0; i < k; i++) pos[i] = (double)be.pos_of(slots[i]);
         clock += model_ms(k, n[0], pos) / 1e3;
     };
+    be.on_commit = [&clock](int kept, int verified) { clock += kept < verified ? (R0 + R1 * kept) / 1e3 : 0.0; };
 }
 
 void test_recovers_the_model() {
@@ -53,6 +54,7 @@ void test_recovers_the_model() {
     EXPECT(near(c.multi_slot, S, 0.1));
     EXPECT(near(c.scan_ms, C, 0.05));
     EXPECT(near(c.depth_ms, A, 0.05));
+    EXPECT(near(c.reject_ms, R0, 0.05) && near(c.reject_token_ms, R1, 0.05));
     // every slot it used is empty again and the current slot is the one it found
     EXPECT(be.pos_of(0) == 0 && be.pos_of(1) == 0 && be.slot() == 0);
 }
@@ -93,6 +95,7 @@ void test_cache(const std::string& dir) {
     EXPECT(after_first > 0 && passes == after_first);
     for (int w = 1; w <= tona::backend::BMAX; w++) EXPECT(near(second.pass[w], first.pass[w], 1e-4));
     EXPECT(near(second.scan_ms, first.scan_ms, 1e-4) && near(second.depth_ms, first.depth_ms, 1e-4));
+    EXPECT(near(second.reject_ms, first.reject_ms, 1e-4) && near(second.reject_token_ms, first.reject_token_ms, 1e-4));
 }
 
 }  // namespace

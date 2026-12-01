@@ -66,10 +66,11 @@ void Generator::chain_begin(Stream& s, bool multi, int n_o, double e_o) {
 
 bool Generator::chain_push(Stream& s) {
     static const bool fixed = tona::env::flag("TONA_MTP_FIXED");
-    const auto cost = [&](int k) {
+    // Time of the pass with k drafts whose acceptances multiply to run and bring e tokens
+    const auto cost = [&](int k, double run, double e) {
         return (s.ch_multi ? t_xpass_[std::clamp(s.ch_no + k + 1, 0, backend::BMAX)] + s.ch_xtra + k * t_step_
                            : t_mpass_[k + 1] + t_fill_ + k * t_step_) +
-               depth_cost(k + 1, s.dpos);
+               depth_cost(k + 1, s.dpos) + reject_cost(k, run, e);
     };
     const int i = s.ch_i;
     if (i >= s.ch_nmax) return false;
@@ -80,10 +81,11 @@ bool Generator::chain_push(Stream& s) {
     s.blk.push_back(s.ch_pk.token);
     s.ch_run *= p, s.ch_e += s.ch_run;
     s.ch_i = i + 1;
-    if ((e_o + w * s.ch_e) / cost(i + 1) > s.ch_best_rate)
-        s.ch_best_rate = (e_o + w * s.ch_e) / cost(i + 1), s.ch_best = i + 1;
+    const double rate = (e_o + w * s.ch_e) / cost(i + 1, s.ch_run, s.ch_e);
+    if (rate > s.ch_best_rate) s.ch_best_rate = rate, s.ch_best = i + 1;
     if (i + 1 == s.ch_nmax) return false;
-    if (!fixed && !s.ch_probe && (e_o + w * (s.ch_e + s.ch_run * p)) / cost(i + 2) <= s.ch_best_rate) return false;
+    const double next_run = s.ch_run * p, next_e = s.ch_e + next_run;
+    if (!fixed && !s.ch_probe && (e_o + w * next_e) / cost(i + 2, next_run, next_e) <= s.ch_best_rate) return false;
     return true;
 }
 
@@ -220,24 +222,27 @@ void Generator::allocate(const std::vector<Stream*>& go) {
             len[i] = (int)std::min(s.pc.size(), s.blk.size() - 1);
         }
     }
-    // Pass time of n tokens over all conversations: the table of one slot, what each further slot adds, and the depth
-    // of the tokens at their positions
-    double depth = 0;
+    // Pass time of n tokens over all conversations: the table of one slot, what each further slot adds, the depth of
+    // the tokens at their positions, and the rollbacks the drafts risk (rej: of the chains, e their expected tokens)
+    double depth = 0, rej = 0;
     for (size_t i = 0; i < go.size(); i++) depth += depth_cost(len[i] < 0 ? (int)go[i]->blk.size() : 1, go[i]->dpos);
     const double slot = t_xslot_ * (double)(go.size() - 1);
+    std::vector<double> e(go.size(), 1.0);
     double rate = E / (t_xpass_[std::min(N, backend::BMAX)] + slot + depth);
     while (N < backend::BMAX) {
         int best = -1;
-        double best_rate = rate;
+        double best_rate = rate, best_rej = rej;
         for (size_t i = 0; i < go.size(); i++) {
             if (len[i] < 0 || k[i] >= len[i]) continue;
-            const double r = (E + go[i]->weight * run[i] * go[i]->pc[k[i]]) /
-                             (t_xpass_[N + 1] + slot + depth + depth_step(go[i]->dpos));
-            if (r > best_rate) best_rate = r, best = (int)i;
+            const double next_run = run[i] * go[i]->pc[k[i]], next_e = e[i] + next_run;
+            const double rej_i = rej - reject_cost(k[i], run[i], e[i]) + reject_cost(k[i] + 1, next_run, next_e);
+            const double r =
+                (E + go[i]->weight * next_run) / (t_xpass_[N + 1] + slot + depth + depth_step(go[i]->dpos) + rej_i);
+            if (r > best_rate) best_rate = r, best = (int)i, best_rej = rej_i;
         }
         if (best < 0) break;
-        run[best] *= go[best]->pc[k[best]];
-        E += go[best]->weight * run[best], N++, k[best]++, rate = best_rate;
+        run[best] *= go[best]->pc[k[best]], e[best] += run[best];
+        E += go[best]->weight * run[best], N++, k[best]++, rate = best_rate, rej = best_rej;
         depth += depth_step(go[best]->dpos);
     }
     for (size_t i = 0; i < go.size(); i++)

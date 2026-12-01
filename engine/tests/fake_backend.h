@@ -53,6 +53,7 @@ public:
     }
     void commit(int m) override {
         Slot& s = slots_[slot_];
+        if (on_commit) on_commit(m, (int)s.pass.size());
         s.tokens.insert(s.tokens.end(), s.pass.begin(), s.pass.begin() + m);
         s.pos += m;
         s.pass.clear();
@@ -109,6 +110,8 @@ public:
 
     const std::vector<std::vector<int>>& calls() const { return calls_; }
     int64_t pos_of(int slot) const { return slots_[slot].pos; }
+    backend::PassCosts& costs() { return costs_; }
+    std::function<void(int, int)> on_commit;                      // kept and verified tokens of the commit
     std::function<void(const int*, const int*, int)> on_forward;  // before the pass, with the positions still unchanged
     int64_t max_ctx_ = 256;
 

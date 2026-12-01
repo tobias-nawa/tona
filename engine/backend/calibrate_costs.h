@@ -6,8 +6,9 @@
 //                                                                       expert weights read, the single-token kernels
 //     + s (K - 1)                                                       what each further slot adds
 //     + sum_i (c + a n_i) pos_i / 1000                                  the scan of each cache and what each token adds
-// with E_act(N) = E (1 - (1 - k/E)^N) the distinct experts of N tokens (E experts, k used per token). Uses the Backend
-// interface only; the backend must be idle and empty.
+// and the rollback of a commit that keeps m of the w verified tokens: r0 + r1 m (the state restored, the recurrence
+// replayed) with E_act(N) = E (1 - (1 - k/E)^N) the distinct experts of N tokens (E experts, k used per token). Uses
+// the Backend interface only; the backend must be idle and empty.
 #pragma once
 
 #include <cstdint>

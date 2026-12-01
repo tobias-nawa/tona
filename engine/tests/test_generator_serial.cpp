@@ -82,11 +82,13 @@ struct RunOut {
     std::vector<std::vector<int>> calls;
 };
 
-RunOut run_streams(const std::string& gguf_path, int n_streams, int max_tok, bool serial_multi, double depth_ms = 0) {
+RunOut run_streams(const std::string& gguf_path, int n_streams, int max_tok, bool serial_multi, double depth_ms = 0,
+                   double reject_ms = 0) {
     FakeModel m(gguf_path);
     Tokenizer tok(m.gguf());
     FakeChat chat;
     FakeBackend be(serial_multi, depth_ms);
+    be.costs().reject_ms = reject_ms;
     server::Generator gen(m, be, nullptr, tok, chat);
     RunOut out;
     out.emitted.resize((size_t)n_streams);
@@ -152,6 +154,21 @@ void test_depth_term(const std::string& gguf_path) {
     EXPECT(deep.calls.size() > flat.calls.size());
 }
 
+// PassCosts::reject_ms: a rollback that may happen costs time, so a draft that is likely to be rejected is worth less
+// and the shared pass drafts less; 0 leaves the planning as it was
+void test_reject_term(const std::string& gguf_path) {
+    const RunOut flat = run_streams(gguf_path, 4, 40, false, 0, 0);
+    const RunOut costly = run_streams(gguf_path, 4, 40, false, 0, 20000);
+    EXPECT(flat.emitted == costly.emitted);
+    const auto total = [](const RunOut& r) {
+        int sum = 0;
+        for (const auto& w : r.calls)
+            for (int v : w) sum += v;
+        return sum;
+    };
+    EXPECT(total(costly) * (int)flat.calls.size() < total(flat) * (int)costly.calls.size());
+}
+
 }  // namespace
 
 int main() {
@@ -161,5 +178,6 @@ int main() {
         write_tiny_vocab(p);
         test_serial_vs_shared(p.string());
         test_depth_term(p.string());
+        test_reject_term(p.string());
     });
 }

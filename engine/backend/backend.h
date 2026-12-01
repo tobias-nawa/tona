@@ -125,6 +125,9 @@ struct PassCosts {
     double depth_ms = 0;
     // Time each slot adds per 1000 positions of its conversation whatever its token count (one scan of its cache)
     double scan_ms = 0;
+    // A pass whose commit takes fewer tokens than it verified ends in a rollback: reject_ms fixed (state restored, one
+    // command buffer) plus reject_token_ms for each token kept (the recurrence replayed). 0: not in the planning
+    double reject_ms = 0, reject_token_ms = 0;
     double dflash_pass[BMAX + 1] = {};
     double dflash_drf = 0;
     // True when forward_multi runs each slot in its own pass (up to BMAX tokens per slot) instead of one shared pass

@@ -163,12 +163,13 @@ private:
         std::copy(c.pass, c.pass + backend::BMAX + 1, costs_.pass);
         std::copy(c.multi, c.multi + backend::BMAX + 1, costs_.multi);
         costs_.multi_slot = c.multi_slot, costs_.depth_ms = c.depth_ms, costs_.scan_ms = c.scan_ms;
+        costs_.reject_ms = c.reject_ms, costs_.reject_token_ms = c.reject_token_ms;
         derived_ = true;
         std::fprintf(stderr,
                      "pass costs derived in %.1f s: width 1 %.1f, 2 %.1f, 4 %.1f, 8 %.1f ms, per further slot %.1f ms, "
-                     "per token and 1000 positions %.3f ms, per slot scan %.3f ms\n",
+                     "per token and 1000 positions %.3f ms, per slot scan %.3f ms, rollback %.2f + %.3f per token ms\n",
                      std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), c.pass[1], c.pass[2],
-                     c.pass[4], c.pass[8], c.multi_slot, c.depth_ms, c.scan_ms);
+                     c.pass[4], c.pass[8], c.multi_slot, c.depth_ms, c.scan_ms, c.reject_ms, c.reject_token_ms);
     }
 
     // What the timing depends on: the model, the device, the slots and the context, the TONA_METAL_* switches and this

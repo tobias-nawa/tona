@@ -105,6 +105,29 @@ struct Timer {
         }
     }
 
+    // The rollback: a pass of w tokens of which m are kept, the time of the commit; reject_ms + reject_token_ms * m by
+    // least squares over widths 2, 4 and 6 and the keeps 1 and w - 1 (a full commit costs nothing)
+    void rollback(PassCosts& c) {
+        double n = 0, sm = 0, smm = 0, sy = 0, smy = 0;
+        be.use_slot(0);
+        for (int w : {2, 4, 6})
+            for (int m : {1, w - 1}) {
+                std::vector<double> ms;
+                for (int r = 0; r < o.reps; r++) {
+                    be.reset();
+                    be.forward(tok.data(), w);
+                    const double t0 = o.now();
+                    be.commit(m);
+                    ms.push_back((o.now() - t0) * 1e3);
+                }
+                const double y = median(ms);
+                n += 1, sm += m, smm += (double)m * m, sy += y, smy += m * y;
+            }
+        const double den = n * smm - sm * sm;
+        c.reject_token_ms = std::max(0.0, (n * smy - sm * sy) / den);
+        c.reject_ms = std::max(0.0, (sy - c.reject_token_ms * sm) / n);
+    }
+
     // Slots 0 to k - 1 up to `depth` tokens
     void deepen(int k, int depth, uint32_t vocab) {
         for (int s = 0; s < k; s++) {
@@ -130,16 +153,16 @@ std::string cache_path(uint64_t key) {
 bool sane(const PassCosts& c) {
     for (int w = 1; w <= BMAX; w++)
         if (!std::isfinite(c.pass[w]) || c.pass[w] <= 0 || c.pass[w] < c.pass[w - 1]) return false;
-    return c.multi_slot >= 0 && c.depth_ms >= 0 && c.scan_ms >= 0 &&
-           std::isfinite(c.multi_slot + c.depth_ms + c.scan_ms);
+    return c.multi_slot >= 0 && c.depth_ms >= 0 && c.scan_ms >= 0 && c.reject_ms >= 0 && c.reject_token_ms >= 0 &&
+           std::isfinite(c.multi_slot + c.depth_ms + c.scan_ms + c.reject_ms + c.reject_token_ms);
 }
 
 bool load_cached(const std::string& path, PassCosts& c) {
     std::ifstream f(path);
     std::string tag;
-    if (path.empty() || !(f >> tag) || tag != "tona-pass-costs-3") return false;
+    if (path.empty() || !(f >> tag) || tag != "tona-pass-costs-4") return false;
     for (int w = 1; w <= BMAX; w++) f >> c.pass[w];
-    f >> c.multi_slot >> c.depth_ms >> c.scan_ms;
+    f >> c.multi_slot >> c.depth_ms >> c.scan_ms >> c.reject_ms >> c.reject_token_ms;
     std::copy(c.pass, c.pass + BMAX + 1, c.multi);
     return f && sane(c);
 }
@@ -149,9 +172,11 @@ void store_cached(const std::string& path, const PassCosts& c) {
     std::error_code ec;
     std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
     std::ofstream f(path, std::ios::trunc);
-    f << "tona-pass-costs-3\n";
+    f << "tona-pass-costs-4\n";
     for (int w = 1; w <= BMAX; w++) f << c.pass[w] << ' ';
-    f << '\n' << c.multi_slot << ' ' << c.depth_ms << ' ' << c.scan_ms << '\n';
+    f << '\n'
+      << c.multi_slot << ' ' << c.depth_ms << ' ' << c.scan_ms << ' ' << c.reject_ms << ' ' << c.reject_token_ms
+      << '\n';
 }
 
 }  // namespace
@@ -169,6 +194,7 @@ PassCosts calibrate_pass_costs(Backend& be, uint32_t vocab, const CalibrateOptio
     t.pass_ms(1, 4, true);  // the weights are read in, the pipelines built
     // Depth 0 with one, two and the most slots: the fixed latency, the expert term and what a further slot adds
     t.sweep(1, true);
+    t.rollback(c);
     if (be.seqs() >= 2) t.sweep(2, true);
     if (k_many > 2) t.sweep(k_many, true);
     // Deep: one slot at a quarter of the depth and at the depth, then two slots at the depth. A context too short for a
