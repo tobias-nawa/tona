@@ -66,6 +66,10 @@ func TestModelInstallTwoSteps(t *testing.T) {
 	if ms, _ := list["models"].([]any); len(ms) != 1 {
 		t.Errorf("list: %v", list)
 	}
+	// Nothing was shown yet: a client cannot skip the licence step
+	if e := noteCall(t, f, "POST", "/api/models/install", `{"id":"bolt","confirm":true}`, http.StatusConflict); e["error"] != "licence_first" {
+		t.Errorf("download without licence: %v", e)
+	}
 	noteCall(t, f, "POST", "/api/models/install", `{"id":"bolt"}`, http.StatusAccepted)
 	j := waitModelJob(t, f, "needs_confirm")
 	if lic, _ := j["licence"].(map[string]any); lic["name"] != "MIT" {

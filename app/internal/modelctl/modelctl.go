@@ -30,6 +30,8 @@ const (
 	// downloadLimit only guards against a hang: how long a model takes depends on the user's connection (55 GB over a
 	// slow line is hours); the engine's own stall detection ends a dead transfer sooner.
 	downloadLimit = 12 * time.Hour
+	// confirmWindow: how long a shown licence may be confirmed. Later the user looks at it again.
+	confirmWindow = 15 * time.Minute
 )
 
 var (
@@ -37,6 +39,11 @@ var (
 	ErrBusy = errors.New("another model job is running")
 	// ErrID is returned for text that is no model id.
 	ErrID = errors.New("not a model id")
+	// ErrLicenceFirst is returned for a download whose licence was not shown: the last job for this model must have
+	// ended in needs_confirm not longer than confirmWindow ago.
+	ErrLicenceFirst = errors.New("the licence was not shown for this model")
+	// ErrLicenceChanged is returned when the licence or size now differs from what the user was shown.
+	ErrLicenceChanged = errors.New("the licence or size changed since it was shown")
 	// ErrUnknown is returned for a model that tona does not list as still to download.
 	ErrUnknown = errors.New("no such model to download")
 )
@@ -155,6 +162,14 @@ func (c *Controller) Begin(ctx context.Context, id string, confirm bool) (Job, e
 	if !known {
 		return Job{}, ErrUnknown
 	}
+	if c.Job() != nil && c.Job().State == "running" {
+		return Job{}, ErrBusy
+	}
+	if confirm {
+		if err := c.checkShown(ctx, id); err != nil {
+			return Job{}, err
+		}
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.job != nil && c.job.State == "running" {
@@ -165,6 +180,37 @@ func (c *Controller) Begin(ctx context.Context, id string, confirm bool) (Job, e
 	c.wg.Add(1)
 	go c.work(id, confirm)
 	return j, nil
+}
+
+// checkShown makes the licence step binding on the server: a download needs a preview of the same model that ended in
+// needs_confirm shortly before, and a fresh preview must still show the same licence and size.
+func (c *Controller) checkShown(ctx context.Context, id string) error {
+	c.mu.Lock()
+	last := c.job
+	var shown *Job
+	if last != nil {
+		cp := *last
+		shown = &cp
+	}
+	c.mu.Unlock()
+	if shown == nil || shown.ID != id || shown.State != "needs_confirm" || shown.Licence == nil ||
+		c.now().Sub(shown.Finished) > confirmWindow {
+		return ErrLicenceFirst
+	}
+	now := Job{}
+	ctx, cancel := context.WithTimeout(ctx, previewLimit)
+	defer cancel()
+	err := c.stream(ctx, func(line []byte) { applyEvent(&now, line) }, c.bin, "models", "get", id, "--json")
+	if now.State != "needs_confirm" || now.Licence == nil {
+		if err != nil {
+			return err
+		}
+		return ErrLicenceChanged
+	}
+	if *now.Licence != *shown.Licence || now.SizeGB != shown.SizeGB {
+		return ErrLicenceChanged
+	}
+	return nil
 }
 
 func (c *Controller) work(id string, confirm bool) {
@@ -191,8 +237,15 @@ func (c *Controller) work(id string, confirm bool) {
 	c.job.Finished = c.now()
 }
 
-// apply reads one event line of `tona models get --json`. Unknown events and lines that are no JSON are ignored.
+// apply reads one event line of `tona models get --json` into the running job.
 func (c *Controller) apply(line []byte) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	applyEvent(c.job, line)
+}
+
+// applyEvent: unknown events and lines that are no JSON are ignored.
+func applyEvent(j *Job, line []byte) {
 	var ev struct {
 		Event   string   `json:"event"`
 		SizeGB  float64  `json:"size_gb"`
@@ -203,9 +256,6 @@ func (c *Controller) apply(line []byte) {
 	if json.Unmarshal(line, &ev) != nil {
 		return
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	j := c.job
 	switch ev.Event {
 	case "licence":
 		j.SizeGB = ev.SizeGB

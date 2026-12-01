@@ -61,6 +61,10 @@ func (s *api) modelInstall(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, modelctl.ErrBusy):
 		writeError(w, http.StatusConflict, "busy", "Another model job is still running.")
+	case errors.Is(err, modelctl.ErrLicenceFirst):
+		writeError(w, http.StatusConflict, "licence_first", "Show the licence first, then confirm within 15 minutes.")
+	case errors.Is(err, modelctl.ErrLicenceChanged):
+		writeError(w, http.StatusConflict, "licence_changed", "The licence or size changed. Look at it again.")
 	case errors.Is(err, modelctl.ErrID):
 		writeError(w, http.StatusBadRequest, "bad_id", "That is not a model id.")
 	case errors.Is(err, modelctl.ErrUnknown):

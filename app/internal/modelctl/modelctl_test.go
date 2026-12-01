@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -109,7 +110,11 @@ func TestOneJobAtATimeAndFailures(t *testing.T) {
 	c := New(fakeTona(t, filepath.Join(t.TempDir(), "args"), getOK))
 	defer c.Close()
 	release := make(chan struct{})
+	c.job = shownJob(c, "bolt-24gb")
 	c.stream = func(ctx context.Context, line func([]byte), name string, args ...string) error {
+		if !slices.Contains(args, "--yes") {
+			return previewEvents(line)
+		}
 		<-release
 		line([]byte(`{"event":"error","message":"disk full\u0007"}`))
 		return errors.New("exit status 1")
@@ -125,11 +130,72 @@ func TestOneJobAtATimeAndFailures(t *testing.T) {
 		t.Errorf("failed job: %+v", j)
 	}
 	// A program that ends without a result is a failure, not a hang
-	c.stream = func(context.Context, func([]byte), string, ...string) error { return nil }
+	c.job = shownJob(c, "bolt-24gb")
+	c.stream = func(_ context.Context, line func([]byte), _ string, args ...string) error {
+		if !slices.Contains(args, "--yes") {
+			return previewEvents(line)
+		}
+		return nil
+	}
 	if _, err := c.Begin(context.Background(), "bolt-24gb", true); err != nil {
 		t.Fatal(err)
 	}
 	if j := wait(t, c); j.State != "failed" || j.Message == "" {
 		t.Errorf("no answer: %+v", j)
+	}
+}
+
+// shownJob is a finished preview: the licence of the fake tona was shown to the user just now.
+func shownJob(c *Controller, id string) *Job {
+	return &Job{ID: id, State: "needs_confirm", SizeGB: 41, Finished: c.now(),
+		Licence: &Licence{Name: "MIT", URL: "https://example.org/l", Condition: "ok"}}
+}
+
+func previewEvents(line func([]byte)) error {
+	line([]byte(`{"event":"licence","size_gb":41,"licence":{"name":"MIT","url":"https://example.org/l","condition":"ok"}}`))
+	line([]byte(`{"event":"needs_confirm"}`))
+	return nil
+}
+
+func TestDownloadNeedsTheLicenceShownFirst(t *testing.T) {
+	rec := filepath.Join(t.TempDir(), "args")
+	c := New(fakeTona(t, rec, getOK))
+	defer c.Close()
+	ctx := context.Background()
+	// No preview at all
+	if _, err := c.Begin(ctx, "bolt-24gb", true); !errors.Is(err, ErrLicenceFirst) {
+		t.Errorf("no preview: %v", err)
+	}
+	// A preview of another model does not count
+	c.job = shownJob(c, "other-model")
+	if _, err := c.Begin(ctx, "bolt-24gb", true); !errors.Is(err, ErrLicenceFirst) {
+		t.Errorf("other model: %v", err)
+	}
+	// A preview that ended in failure does not count
+	c.job = shownJob(c, "bolt-24gb")
+	c.job.State = "failed"
+	if _, err := c.Begin(ctx, "bolt-24gb", true); !errors.Is(err, ErrLicenceFirst) {
+		t.Errorf("failed preview: %v", err)
+	}
+	// An old preview does not count
+	c.job = shownJob(c, "bolt-24gb")
+	c.now = func() time.Time { return time.Now().Add(confirmWindow + time.Minute) }
+	if _, err := c.Begin(ctx, "bolt-24gb", true); !errors.Is(err, ErrLicenceFirst) {
+		t.Errorf("old preview: %v", err)
+	}
+	c.now = func() time.Time { return time.Now().UTC() }
+	// A licence or size that is not what was shown
+	c.job = shownJob(c, "bolt-24gb")
+	c.job.Licence.Name = "Other"
+	if _, err := c.Begin(ctx, "bolt-24gb", true); !errors.Is(err, ErrLicenceChanged) {
+		t.Errorf("changed licence: %v", err)
+	}
+	c.job = shownJob(c, "bolt-24gb")
+	c.job.SizeGB = 12
+	if _, err := c.Begin(ctx, "bolt-24gb", true); !errors.Is(err, ErrLicenceChanged) {
+		t.Errorf("changed size: %v", err)
+	}
+	if got, _ := os.ReadFile(rec); strings.Contains(string(got), "--yes") {
+		t.Errorf("a refused download ran tona with --yes: %q", got)
 	}
 }
