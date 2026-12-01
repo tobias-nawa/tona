@@ -167,3 +167,28 @@ version): mid4k -0.0013 [-0.0039, +0.0013], l9k +0.0002 [-0.0014, +0.0019]; the 
 - Expectation (tolerance 20 %): decode as in the first run (B/A +80 % at 512 and +83 % at 4096); prefill at 512: B/A
   +125 % (A 288, B about 650, from the timing run); prefill at 4096: B/A +250 % (A 161, B about 561).
 - Active tooling: none.
+
+### Result of the second run
+
+A = `c483dd03`, B = `18fdd40e`; 2 rounds (AB, BA), exclusive. Quiet check before (09:05) and after (09:08): warning,
+1.4 GiB of VRAM held by the desktop (and a swap rate of 6 pages per second before).
+
+| Rate | A, tok/s | B, tok/s | B against A, mean [95 % interval] | Plan |
+|---|---|---|---|---|
+| Decode at 512 prompt tokens | 26.9 | 48.4 (48.3 to 48.4) | +79.9 % [+79.0, +80.8] | +60 to +100 %: inside |
+| Decode at 4096 | 22.0 | 40.2 | +82.8 % [+81.8, +83.7] | inside |
+| Prefill at 512 | 327.0 (326.9 to 327.0) | 618.8 (618.5 to 619.1) | +89.3 % [+88.3, +90.2] | +100 to +300 %: **just below** (expected +125 %) |
+| Prefill at 4096 | 158.5 | 631.6 | +298.5 % [+297.4, +299.6] | +100 to +300 %: inside (upper edge) |
+
+The prefill at 512 is now as fast as at 4096 (619 against 632 tok/s): the cold-start cost of the first request is
+gone with the shorter chunks of work, and A's rate at 512 tokens in this run was 327 (288 in the first run: the start
+of A varies by 12 % between runs, the arms inside one run agree to 0.1 %), which moves the ratio, not B. The prefill
+at 4096 is 3.98 times A (161 to 632 tok/s over the two runs). The answer hash at 512 differs between A and B (rule 3,
+Quality); the 4096 answer is the empty visible text of the first run.
+
+Gates on commit `9848967d` (branch head: this file's documentation commit on top of `18fdd40e`): `just test` exits 0
+(unit tests, mini-model token check, Python and Go tests); the pre-commit part of `just lint` passes every hook
+(ruff, shellcheck, clang-format, file length, comments, English, hidden characters, dependencies, links, architecture
+isolation, function size and complexity, gitleaks); its clang-tidy step stops in this checkout on a file of the merged
+base (`engine/tests/test_dequant_ggml.cpp` is not in the compile database of the lint configuration), so clang-tidy ran
+on the files of this branch alone (`tools/gates/tidy.py --base origin/feat/inkling-hip`): no finding.
