@@ -32,6 +32,13 @@ def main() -> int:
         browser = pw.chromium.launch()
         blank = browser.new_context().new_page()
         checker = Checker(blank, args.update)
+        if not checker.compared:
+            expected = checker.there
+            print(f"NOTE  this system is {checker.here}: screenshots are compared only on {expected} (the CI image).")
+            print("      The content checks run. To change baselines take the pictures of the CI run (ui-failures).")
+            if args.update:
+                print(f"--update works only on {expected}", file=sys.stderr)
+                return 2
         for test in ALL:
             if args.only and args.only not in test.__name__:
                 continue

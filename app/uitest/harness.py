@@ -99,22 +99,47 @@ class Fixture:
         self.proc.wait(10)
 
 
+def platform() -> str:
+    """The system the pictures are taken on, e.g. ubuntu-24.04: text is drawn a little differently per distribution."""
+    info = {}
+    try:
+        for line in Path("/etc/os-release").read_text().splitlines():
+            key, _, value = line.partition("=")
+            info[key] = value.strip().strip('"')
+    except OSError:
+        pass
+    return f"{info.get('ID', sys.platform)}-{info.get('VERSION_ID', 'unknown')}"
+
+
+def baseline_platform() -> str:
+    return (BASELINES / "PLATFORM").read_text().strip()
+
+
 def wait_for_fonts(page) -> None:
     page.evaluate("document.fonts.ready.then(() => true)")
 
 
 def shot(page, checker: Checker, name: str, mask: list | None = None) -> None:
     """Screenshot of the whole page in its viewport, compared with baselines/<name>.png (or written with --update)."""
+    if not checker.compared:
+        return
     wait_for_fonts(page)
     png = page.screenshot(animations="disabled", caret="hide", mask=mask or [], mask_color="#808080", timeout=15000)
     checker.compare(name, png)
 
 
 class Checker:
+    """Compares pictures with the baselines, which belong to one system (baselines/PLATFORM, the image of CI). Anywhere
+    else the content checks run and the pictures are not taken: they would differ in the text rendering alone."""
+
     def __init__(self, blank_page, update: bool):
         self.blank, self.update, self.failures = blank_page, update, []
+        self.here, self.there = platform(), baseline_platform()
+        self.compared = self.here == self.there
 
     def compare(self, name: str, png: bytes) -> None:
+        if not self.compared:
+            return
         base = BASELINES / f"{name}.png"
         if self.update:
             base.write_bytes(png)

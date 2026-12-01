@@ -47,12 +47,15 @@ compared with a committed screenshot in `app/uitest/baselines/`. CI runs it as t
 | packages: playwright 1.65.2 and greenlet, hash-pinned (`pip --require-hashes`) | `app/uitest/requirements.txt` |
 | browser: Chrome for Testing headless shell 159.0.8154.6, one file with its SHA-256 | `app/uitest/browser.lock.toml`, `setup_browser.py` (into `work/browsers`) |
 
-- A deliberate UI change changes pictures: `just test-ui --update`, look at every changed file in `app/uitest/baselines/`,
-  commit them with the change. A failed comparison writes the picture and a red diff to `work/ui-failures/` (CI uploads it).
-- A new Chromium pin (playwright update) makes new baselines: take them from the CI run of the same pin, not from another system.
+- The baselines belong to the CI image (`app/uitest/baselines/PLATFORM`, now ubuntu-24.04): text is drawn a little
+  differently on every distribution. On another system `just test-ui` runs the content checks, says so, and takes no
+  pictures; `--update` is refused there.
+- A deliberate UI change changes pictures: let CI run, download the pictures of the failure (`gh run download -n ui-failures
+  <run id>`), look at every file, rename `<name>.actual.png` to `baselines/<name>.png` and commit them with the change.
+  A failed comparison writes the picture and a red diff to `work/ui-failures/` (CI uploads both).
+- A new Chromium pin (playwright update) makes new baselines the same way.
 - The page's CSP forbids script evaluation: wait with `wait_until` (Python polling), not `wait_for_function`.
-- Linux only so far. Screenshots can differ between systems by font hinting; the first baselines were taken on Fedora 44.
-  If CI differs beyond the limit, take the pictures from the `ui-failures` artifact of the CI run and commit those.
+- Linux only so far.
 
 ## Coverage
 
