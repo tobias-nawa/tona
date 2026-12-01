@@ -1223,3 +1223,18 @@ absorbs that and overstates the cost of one more chunk beyond 2,048. Consequence
 (residual 7 to 12 ms) and wrong for the saving of wider chunks; a width rule that uses F to pick a wider chunk must fit over the widths it chooses between (samples at 2,048 and 4,096), or
 use the time cap alone and take the measured gain as a separate rule-3-limited step. Rule 3 for 4,096 and 6,144 (paired NLL against 2,048) runs next; the commit that raises
 `kIkWidestPass` (64a7ace9) stays out of any pull request until it passes.
+
+Rule 3 for the chunk widths 4,096 and 6,144 (RTX 4090, `tona-ik-dump --nll-ab --width W --nll-tail 512`, `TONA_NLL_DUMP`, two segments of 24,576 tokens (the first and
+the last 24,576 tokens of the 32,768-token prompt; 24,576 is a multiple of 2,048, 4,096 and 6,144), the last 512 positions of every chunk scored; the pairs are the
+positions that the width W and the width 2,048 both score (block j of the 4,096 run is block 2j+1 of the 2,048 run, block j of the 6,144 run is block 3j+2): paired difference
+of the negative log-likelihood per token, wide W minus wide 2,048, mean and 95 % interval of the mean):
+
+| Width | pairs | mean d (nats) | 95 % interval | upper end against 0.01 |
+|---|---|---|---|---|
+| 4,096 | 6,142 | +0.00082 | -0.00146 to +0.00310 | pass |
+| 6,144 | 4,094 | -0.00202 | -0.00478 to +0.00074 | pass |
+
+Against the narrow arm (passes of 8 tokens) each width differs by +0.0002 to +0.0025 (4,096) and -0.0023 to -0.0005 (6,144) nats per segment, the size of the noise of the earlier
+rule-3 runs. Rule 3 passes at 4,096 and 6,144; the mean absolute difference of single tokens is 0.04 nats (the sum order differs between cuts). The gain of these widths on the 4090
+(+3.0 to +3.9 %) is therefore allowed; the width rule that uses it follows with the shared chunk-width header, so the commit that raises `kIkWidestPass` (64a7ace9) stays out of
+any pull request until then.
