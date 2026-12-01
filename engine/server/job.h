@@ -10,10 +10,10 @@
 #include <string>
 #include <vector>
 
+#include "io/httplib_include.h"
 #include "server/api.h"
 #include "server/chat.h"
 #include "server/generator.h"
-#include "third_party/httplib.h"
 #include "vision/image_tokens.h"
 
 namespace tona::server {

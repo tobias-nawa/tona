@@ -8,7 +8,7 @@
 #include "core/catalog.h"
 #include "core/hw.h"
 #include "core/sys.h"
-#include "third_party/httplib.h"
+#include "io/httplib_include.h"
 
 namespace fs = std::filesystem;
 
