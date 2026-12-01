@@ -71,15 +71,17 @@ __global__ void k_gather_f16(const float* x, const int32_t* tok, _Float16* out, 
     for (int i = threadIdx.x; i < d; i += blockDim.x) out[(int64_t)blockIdx.x * d + i] = (_Float16)src[i];
 }
 
+// Block (token, chunk of 256 channels): one channel per thread, so the n_used loads of a thread are in flight together
+// (one block per token walked the channels in 9 dependent rounds: 22 us per visit)
 __global__ void k_combine_rows(float* acc, const float* y, const int32_t* pair, const float* w, int n_used, int d) {
-    for (int k = threadIdx.x; k < d; k += blockDim.x) {
-        float sum = 0;
-        for (int i = 0; i < n_used; i++) {
-            const int p = pair[blockIdx.x * n_used + i];
-            sum += w[p] * y[(int64_t)p * d + k];
-        }
-        acc[(int64_t)blockIdx.x * d + k] = sum;
+    const int k = blockIdx.y * blockDim.x + threadIdx.x;
+    if (k >= d) return;
+    float sum = 0;
+    for (int i = 0; i < n_used; i++) {
+        const int p = pair[blockIdx.x * n_used + i];
+        sum += w[p] * y[(int64_t)p * d + k];
     }
+    acc[(int64_t)blockIdx.x * d + k] = sum;
 }
 
 __device__ inline float weight_at(const void* w, uint32_t type, int64_t i) {
@@ -115,7 +117,8 @@ void gather_f16(const float* x, const int32_t* tok, _Float16* out, int rows, int
     if (rows > 0) hipLaunchKernelGGL(k_gather_f16, dim3(rows), dim3(kThreads), 0, s, x, tok, out, d);
 }
 void combine_rows(const CombineRows& a, hipStream_t s) {
-    hipLaunchKernelGGL(k_combine_rows, dim3(a.tokens), dim3(kThreads), 0, s, a.acc, a.y, a.pair, a.w, a.n_used, a.d);
+    hipLaunchKernelGGL(k_combine_rows, dim3(a.tokens, (a.d + kThreads - 1) / kThreads), dim3(kThreads), 0, s, a.acc,
+                       a.y, a.pair, a.w, a.n_used, a.d);
 }
 void small_gemm(const SmallGemm& a, hipStream_t s) {
     hipLaunchKernelGGL(k_small_gemm, dim3(a.rows, (a.tokens + kThreads / kWave - 1) / (kThreads / kWave)),

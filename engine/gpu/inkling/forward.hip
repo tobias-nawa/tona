@@ -235,7 +235,8 @@ void Forward::head_rows(int first, int n) {
     }
     const int saved = T_;
     T_ = n;  // mm takes the GEMM for several tokens, the matvec for one
-    mm(w_.output, y_, logits_w_);
+    if (qa_ && decoding_ && n == 1) qa_quantize(y_, d, 0);
+    mmq(w_.output, y_, logits_w_, 0);  // the head is 320 MB of weights: the int8 matvec reads them twice as fast
     T_ = saved;
     prof_->mark("h_out");
     for (int t = 0; t < n; t++)

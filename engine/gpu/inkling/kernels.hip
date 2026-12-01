@@ -103,10 +103,11 @@ __global__ void k_depth_mix(DepthMix a) {
 // decode pass). The dot is taken on the raw state and scaled by the norm factor afterwards, so the rounding differs
 // from the version above (rule 3). With a.norm set, the RMS norm with the weight of this query follows in the same
 // block, in the order of k_rms_rows (bit-identical to the separate launch). Block (q, t); d <= kMaxPer * 256.
-constexpr int kMaxPer = 16;
+constexpr int kMixThreads = 768;  // d = 2304 is three channels per thread; 24 waves
+constexpr int kMaxPer = 4;
 
 struct MixShared {
-    float part[kThreads / kWave][2 * kMaxStates], tot[2 * kMaxStates], inv[kMaxStates], prob[kMaxStates];
+    float part[kMixThreads / kWave][2 * kMaxStates], tot[2 * kMaxStates], inv[kMaxStates], prob[kMaxStates];
 };
 
 struct MixStates {
@@ -129,7 +130,7 @@ __device__ void mix_reduce(MixShared& sh, const float (&ss)[kMaxStates], const f
     __syncthreads();
     if (threadIdx.x < 2 * kMaxStates && (int)(threadIdx.x % kMaxStates) < ns) {
         float v = 0;
-        for (int w = 0; w < kThreads / kWave; w++) v += sh.part[w][threadIdx.x];
+        for (int w = 0; w < kMixThreads / kWave; w++) v += sh.part[w][threadIdx.x];
         sh.tot[threadIdx.x] = v;
     }
     __syncthreads();
@@ -146,13 +147,13 @@ __device__ void mix_softmax(MixShared& sh, int ns, int d) {
     for (int s = 0; s < ns; s++) sh.prob[s] /= sum;
 }
 
-__global__ void __launch_bounds__(kThreads) k_depth_mix_batched(DepthMix a) {
+__global__ void __launch_bounds__(kMixThreads) k_depth_mix_batched(DepthMix a) {
     __shared__ MixShared sh;
     const int d = a.d, ns = a.nb + 1, t = blockIdx.y;
     const float* q = a.queries + (int64_t)blockIdx.x * d;
     const MixStates state{a.blocks + t * a.block_stride, a.cur + (int64_t)t * d, a.nb, d};
     float ss[kMaxStates] = {}, dot[kMaxStates] = {};
-    for (int i = threadIdx.x; i < d; i += kThreads) {
+    for (int i = threadIdx.x; i < d; i += kMixThreads) {
         const float qi = q[i];
 #pragma unroll
         for (int s = 0; s < kMaxStates; s++)
@@ -165,7 +166,7 @@ __global__ void __launch_bounds__(kThreads) k_depth_mix_batched(DepthMix a) {
     if (threadIdx.x == 0) mix_softmax(sh, ns, d);
     __syncthreads();
     float v[kMaxPer], ss2 = 0;
-    for (int i = threadIdx.x, k = 0; i < d; i += kThreads, k++) {
+    for (int i = threadIdx.x, k = 0; i < d; i += kMixThreads, k++) {
         float acc = 0;
         for (int s = 0; s < ns; s++) acc += sh.prob[s] * (state(s)[i] * sh.inv[s]);
         v[k] = acc, ss2 += acc * acc;
@@ -173,7 +174,7 @@ __global__ void __launch_bounds__(kThreads) k_depth_mix_batched(DepthMix a) {
     const float* w = a.norm[blockIdx.x];
     const float f = w ? 1.0f / sqrtf(block_sum(ss2) / d + a.norm_eps) : 1.0f;
     float* out = a.out + ((int64_t)t * a.nq + blockIdx.x) * d;
-    for (int i = threadIdx.x, k = 0; i < d; i += kThreads, k++) out[i] = w ? v[k] * f * w[i] : v[k];
+    for (int i = threadIdx.x, k = 0; i < d; i += kMixThreads, k++) out[i] = w ? v[k] * f * w[i] : v[k];
 }
 
 // One thread per channel walks the tokens in order and keeps the last taps-1 inputs in registers
@@ -286,9 +287,9 @@ void depth_mix(const DepthMix& a, hipStream_t s) {
         hipLaunchKernelGGL(k_depth_mix, dim3(a.nq, a.tokens), dim3(kThreads), 0, s, a);
 }
 void depth_mix_batched(const DepthMix& a, hipStream_t s) {
-    if (a.nb + 1 > kMaxStates || a.d > kMaxPer * kThreads)
+    if (a.nb + 1 > kMaxStates || a.d > kMaxPer * kMixThreads)
         throw std::runtime_error("inkling::depth_mix: too many states");
-    hipLaunchKernelGGL(k_depth_mix_batched, dim3(a.nq, a.tokens), dim3(kThreads), 0, s, a);
+    hipLaunchKernelGGL(k_depth_mix_batched, dim3(a.nq, a.tokens), dim3(kMixThreads), 0, s, a);
 }
 void short_conv(const ShortConv& a, hipStream_t s) {
     hipLaunchKernelGGL(k_short_conv, dim3(blocks(a.ch)), dim3(kThreads), 0, s, a);
