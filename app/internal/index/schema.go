@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"unicode"
@@ -103,6 +104,16 @@ func removeFiles(path string) {
 	}
 }
 
+// uriPath is the path part of a file: URI. A Windows path `C:\x\y` is `/C:/x/y` there; without the leading slash
+// the driver reads `C:` as the authority of the URI.
+func uriPath(path string) string {
+	p := filepath.ToSlash(path)
+	if len(p) >= 2 && p[1] == ':' {
+		return "/" + p
+	}
+	return p
+}
+
 func openFile(path string) (*Index, error) {
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
@@ -113,7 +124,7 @@ func openFile(path string) (*Index, error) {
 	for _, p := range []string{"busy_timeout(5000)", "journal_mode(WAL)", "synchronous(NORMAL)", "secure_delete(1)"} {
 		q.Add("_pragma", p)
 	}
-	dsn := (&url.URL{Scheme: "file", Path: path, RawQuery: q.Encode()}).String()
+	dsn := (&url.URL{Scheme: "file", Path: uriPath(path), RawQuery: q.Encode()}).String()
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("index: %w", err)

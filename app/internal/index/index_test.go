@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -196,7 +197,7 @@ func TestSchemaVersionRebuild(t *testing.T) {
 	r.note("Page", "some words\n")
 	path := filepath.Join(r.dir, "index.db")
 	info, err := os.Stat(path)
-	if err != nil || info.Mode().Perm() != 0o600 {
+	if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) {
 		t.Fatalf("index file mode: %v %v", info, err)
 	}
 	if _, err := r.ix.db.Exec("PRAGMA user_version = 99"); err != nil {

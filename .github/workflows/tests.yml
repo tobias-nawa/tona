@@ -7,7 +7,8 @@ name: tests
 # GPU checks cannot run on GitHub: the maintainer sets the commit status `gpu-golden` (scripts/gpu-status.sh).
 # The job names are the names the rulesets require: engine-cpu-tests, engine-sanitizers, coverage. The jobs
 # engine-macos (Apple silicon, Metal backend) and engine-windows (MSVC host engine, updater, client, and installer
-# unit tests; no GPU backend yet) are not required yet; see docs/use/macos.md, docs/use/windows.md, and
+# unit tests; no GPU backend yet) and engine-windows-cuda (the CUDA backend built with MSVC and nvcc, no device) are not
+# required yet; see docs/use/macos.md, docs/use/windows.md, and
 # scripts/github-setup.sh.
 # A container job runs as root, and the updater refuses to install as root (engine/update/install.cpp), so its
 # tests would fail there: the tests run as the unprivileged user `ci`, which owns the workspace.
@@ -101,6 +102,38 @@ jobs:
           useradd --create-home ci
           chown -R ci "$GITHUB_WORKSPACE"
           runuser -u ci -- env HOME=/home/ci ctest --test-dir build/sanitize -L unit --output-on-failure --no-tests=error
+
+  engine-openssl4:
+    # The updater and the HTTPS client use only the EVP, PEM, BIO and X509 interfaces of OpenSSL; distributions and
+    # Homebrew move to the 4.x series, so the host engine is built and tested against it too (OpenSSL 4.1.0 from the
+    # pinned release tarball, scripts/ci-openssl4.sh; no openssl-devel in this job, so the system library cannot be
+    # picked up by mistake).
+    needs: changes
+    if: needs.changes.outputs.cpp == 'true' || needs.changes.outputs.ci == 'true'
+    name: engine-openssl4
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    container: registry.fedoraproject.org/fedora:44@sha256:a329903517f5dbd709721cba0cb1b6d0cc05f01b9e5feb59c2b6bbe9eb083ade
+    steps:
+      - name: Packages
+        run: dnf install -y --setopt=install_weak_deps=False gcc-c++ make cmake ninja-build git perl-core perl-FindBin perl-IPC-Cmd perl-File-Compare perl-File-Copy perl-Time-Piece curl shadow-utils util-linux procps-ng
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: OpenSSL 4 from the pinned tarball
+        run: scripts/ci-openssl4.sh /opt/openssl4 "$RUNNER_TEMP/openssl4-build"
+      - name: Configure
+        run: |
+          cmake -S engine -B build/openssl4 -G Ninja -DTONA_MARCH=x86-64-v3 -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent -DOPENSSL_ROOT_DIR=/opt/openssl4 -DOPENSSL_USE_STATIC_LIBS=OFF 2>&1 | tee configure.log
+          grep -q 'Found OpenSSL: .*(found version "4\.' configure.log || { echo "the build did not pick up OpenSSL 4"; exit 1; }
+      - name: Build
+        run: cmake --build build/openssl4 -j4
+      - name: Unit tests
+        run: |
+          useradd --create-home ci
+          chown -R ci "$GITHUB_WORKSPACE"
+          runuser -u ci -- env HOME=/home/ci LD_LIBRARY_PATH=/opt/openssl4/lib ctest --test-dir build/openssl4 -L unit --output-on-failure --no-tests=error
 
   clang-tidy:
     needs: changes
@@ -457,11 +490,148 @@ jobs:
           ctest --test-dir build/win-inst --output-on-failure --no-tests=error
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+  engine-windows-cuda:
+    needs: changes
+    if: needs.changes.outputs.cpp == 'true' || needs.changes.outputs.ci == 'true'
+    # Native MSVC + nvcc build of the CUDA backend (docs/use/windows.md, issue #128): compile and link only, for sm_89
+    # and sm_120. GitHub runners have no GPU, so nothing runs on the device; the runtime test happens on a Windows GPU
+    # machine. The toolkit is the pinned set of NVIDIA redistributable archives below (sha256 checked), not an action.
+    name: engine-windows-cuda
+    permissions:
+      contents: read
+    # windows-latest carries Visual Studio 2026 (MSVC 14.52). The cudafe++ of CUDA 13.2 and 13.3 crashes on it
+    # (0xC0000005 at the compiler test); 13.4 and 13.5 build. The same code also built with Visual Studio 2022
+    # (MSVC 14.44) and CUDA 13.2.2 on windows-2022 (docs/use/windows.md).
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      CUDA_REDIST: https://developer.download.nvidia.com/compute/cuda/redist
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: MSVC environment and OpenSSL
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $vsPath = (& $vswhere -latest -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath).Trim()
+          if (-not $vsPath) { throw 'Visual Studio C++ build tools not found' }
+          $vcvars = Join-Path $vsPath 'VC\Auxiliary\Build\vcvars64.bat'
+          if (-not (Test-Path $vcvars)) { throw "vcvars64.bat not found at $vcvars" }
+
+          $env:_TONA_VCVARS = $vcvars
+          $oldPath = @($env:PATH -split ';' | Where-Object { $_ })
+          $lines = & cmd.exe /d /c 'call "%_TONA_VCVARS%" >nul && set'
+          if ($LASTEXITCODE -ne 0) { throw "vcvars64.bat failed ($LASTEXITCODE)" }
+          foreach ($line in $lines) {
+            $eq = $line.IndexOf('=')
+            if ($eq -le 0) { continue }
+            $k = $line.Substring(0, $eq)
+            $v = $line.Substring($eq + 1)
+            if ($k -eq '_TONA_VCVARS' -or $k -ieq 'PROMPT') { continue }
+            if ($k -ieq 'PATH') {
+              $newDirs = @($v -split ';' | Where-Object { $_ -and ($oldPath -notcontains $_) })
+              [array]::Reverse($newDirs)
+              foreach ($d in $newDirs) { $d | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append }
+            } elseif ([Environment]::GetEnvironmentVariable($k) -ne $v -and $v -notmatch '[\r\n]') {
+              "$k=$v" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+            }
+          }
+
+          $vsNinja = Join-Path $vsPath 'Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja'
+          if (-not (Get-Command ninja -ErrorAction SilentlyContinue) -and (Test-Path (Join-Path $vsNinja 'ninja.exe'))) {
+            $vsNinja | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
+
+          function Find-OpenSSL {
+            $candidates = @()
+            if ($env:OPENSSL_ROOT_DIR) { $candidates += $env:OPENSSL_ROOT_DIR }
+            $candidates += @(
+              'C:\Program Files\OpenSSL',
+              'C:\Program Files\OpenSSL-Win64',
+              'C:\vcpkg\installed\x64-windows'
+            )
+            $candidates += @(Get-ChildItem -Path 'C:\Program Files' -Directory -Filter 'OpenSSL*' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+            foreach ($dir in ($candidates | Select-Object -Unique)) {
+              if (-not $dir -or -not (Test-Path (Join-Path $dir 'include\openssl\ssl.h'))) { continue }
+              $libDir = Join-Path $dir 'lib'
+              if ((Test-Path $libDir) -and (Get-ChildItem -Path $libDir -Recurse -Filter '*ssl*.lib' -ErrorAction SilentlyContinue | Select-Object -First 1)) {
+                return $dir
+              }
+            }
+            return $null
+          }
+
+          $openssl = Find-OpenSSL
+          if (-not $openssl) {
+            choco install openssl -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "choco install openssl failed ($LASTEXITCODE)" }
+            $openssl = Find-OpenSSL
+          }
+          if (-not $openssl) { throw 'OpenSSL headers and MSVC import libraries not found' }
+          "OPENSSL_ROOT_DIR=$openssl" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          $opensslBin = Join-Path $openssl 'bin'
+          if (Test-Path $opensslBin) {
+            $opensslBin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
+          Write-Host "VS: $vsPath"
+          Write-Host "OpenSSL: $openssl"
+      - name: CUDA toolkit 13.5.0 (nvcc, nvvm, cudart, cccl, crt, profiler api)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # redistrib_13.5.0.json of NVIDIA, windows-x86_64 entries; the toolkit EULA applies (docs/contribute/licenses.md)
+          $parts = @(
+            @{ path = 'cuda_nvcc/windows-x86_64/cuda_nvcc-windows-x86_64-13.5.37-archive.zip'; sha = 'daf9ea2304917ea6426be5fbe0e86c34cccc07c4f593cbc9070da54a8f7f4b27' },
+            @{ path = 'libnvvm/windows-x86_64/libnvvm-windows-x86_64-13.5.37-archive.zip'; sha = '0cb16fa041acd156b3654b66f182f65373a4ebfd4c2353ce7303f4d1b1eb88b2' },
+            @{ path = 'cuda_cudart/windows-x86_64/cuda_cudart-windows-x86_64-13.5.37-archive.zip'; sha = 'ef9747b13bd2c2c199a5f2756b56c94d0b5acf04556ce95ef4649122ee9b752a' },
+            @{ path = 'cccl/windows-x86_64/cccl-windows-x86_64-13.3.5.0.6-archive.zip'; sha = '33b31a28db58aff9bd0a60a53e8424086b65da0684dade8f3c81ff2ff6f6a563' },
+            @{ path = 'cuda_crt/windows-x86_64/cuda_crt-windows-x86_64-13.5.37-archive.zip'; sha = 'acf9730a9731f08fab5719684ed3e64f16cb592571c700bfa342fe32d3ca2047' },
+            @{ path = 'cuda_profiler_api/windows-x86_64/cuda_profiler_api-windows-x86_64-13.5.25-archive.zip'; sha = 'af57c44ed06758ae8767dd6a0ff4ceaa85da2a037894981a59c1a9a18e81dfe6' }
+          )
+          $root = Join-Path $env:RUNNER_TEMP 'cuda-13.5.0'
+          $dl = Join-Path $env:RUNNER_TEMP 'cuda-dl'
+          New-Item -ItemType Directory -Force -Path $root, $dl | Out-Null
+          foreach ($p in $parts) {
+            $zip = Join-Path $dl (Split-Path $p.path -Leaf)
+            Invoke-WebRequest -Uri "$env:CUDA_REDIST/$($p.path)" -OutFile $zip -UseBasicParsing
+            $got = (Get-FileHash -Algorithm SHA256 -Path $zip).Hash
+            if ($got -ine $p.sha) { throw "sha256 mismatch for $($p.path): $got" }
+            $dir = Join-Path $dl ([IO.Path]::GetFileNameWithoutExtension($zip))
+            Expand-Archive -Path $zip -DestinationPath $dir -Force
+            $top = Get-ChildItem -Path $dir -Directory | Select-Object -First 1
+            Copy-Item -Path (Join-Path $top.FullName '*') -Destination $root -Recurse -Force
+          }
+          "CUDA_PATH=$root" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "CUDAToolkit_ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          (Join-Path $root 'bin') | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          Get-ChildItem $root | Format-Table Name -AutoSize
+          & (Join-Path $root 'bin\nvcc.exe') --version
+      - name: Verify toolchain
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Get-Command cl, cmake, ninja, nvcc | Format-Table Name, Source -AutoSize
+      - name: Configure
+        shell: pwsh
+        run: |
+          cmake -S engine -B build/win-cuda -G Ninja -DCMAKE_BUILD_TYPE=Release -DTONA_MODEL=NUL -DTONA_LLAMACPP_BUILD=NUL "-DOPENSSL_ROOT_DIR=$env:OPENSSL_ROOT_DIR" -DTONA_BACKEND_CUDA=ON "-DTONA_CUDA_ARCHS=89;120" "-DCMAKE_CUDA_COMPILER=$env:CUDA_PATH/bin/nvcc.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build (CUDA backend, tona-server, tona-check, tona-bolt-bench, device tests)
+        shell: pwsh
+        run: |
+          cmake --build build/win-cuda
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Unit tests (no device)
+        shell: pwsh
+        run: ctest --test-dir build/win-cuda -L unit --output-on-failure --no-tests=error
+
   tests-ok:
     # The one check the ruleset requires for this workflow: skipped jobs count as fine, failed or cancelled ones do not.
     name: tests-ok
     if: always()
-    needs: [changes, engine-cpu-tests, engine-sanitizers, clang-tidy, hardening, mini-tokens, ubuntu-no-gpu, coverage, engine-macos, engine-windows]
+    needs: [changes, engine-cpu-tests, engine-sanitizers, engine-openssl4, clang-tidy, hardening, mini-tokens, ubuntu-no-gpu, coverage, engine-macos, engine-windows, engine-windows-cuda]
     runs-on: ubuntu-24.04
     permissions: {}
     steps:
