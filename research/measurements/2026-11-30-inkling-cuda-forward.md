@@ -1031,3 +1031,34 @@ reads. Cause not measured further (no register or occupancy readout on the VM); 
 largest single lever of the ablation above (19 %), with the one-lane-per-load structure of the chunk loop (a wait and a barrier every 64
 values of k) the other. Dropped; the kernel change is not kept. Untried: a deeper cp.async pipeline (3 stages) and 128 values of k
 per chunk at BN 64, which keep the block size and halve the barriers.
+
+## Occupancy of the 32-row expert kernel: single-buffered weights, five blocks per SM
+
+Cause of the BN 128 slowdown (ptxas and arithmetic, no counters: `ncu` is not available on the VM): BN 128 uses 122 registers and 40 KiB of shared
+memory per block (256 threads), BN 64 uses 120 registers and 24 KiB (128 threads): both give 16 warps per SM (two blocks of eight against
+four blocks of four), no spills. Per column the shared-memory traffic is the same, so only the activation reads shrink and they are
+not on the critical path. What differs is the number of independent blocks per SM: a padding experiment on the BN 64 kernel (same code, a
+dead-looking but read shared array added; `test_cuda_ik_gemm --bench 4096`, IQ2_XXS / Q8_0, GPU 0 under the lock) gives 2.53 / 3.18 ms at four
+blocks per SM (24 KiB), 2.98 / 3.66 ms at three (32 KiB, +17 % time) and 3.70 / 4.54 ms at two (48 KiB, +46 %). Fewer, larger blocks hide the
+barrier and load stalls worse; BN 128 went from four blocks to two. That completes the drop record of BN 128.
+
+Plan (written before the run): more blocks per SM instead. The weights of a chunk are decoded into registers while the chunk before is
+multiplied and stored to shared memory after a barrier, so one 8 KiB weight buffer is enough: 16 KiB per block (a: two 4 KiB buffers, w: 8 KiB),
+`__launch_bounds__(128, 5)` for five blocks per SM (the limit of the 100 KiB per SM with 1 KiB reserved per block). Cost: a second barrier per chunk.
+Same arithmetic: wide hash must be identical, the unit tests of all types pass. Expectation: from the padding trend (+17 % per lost block)
+about -10 % on the 32-row expert GEMM (-17 ms of 176 ms per 512-token pass), prefill +3 to +4 % at 512 tokens, 0 at 4,096 (2,048-token chunks
+use the 64-row tile); tolerance +-50 %. Check: AB/BA 4 rounds, one arm at a time on GPU 0 under the timing lock, binaries of the head 257d2d16 (A)
+and the working tree (B), prompts of 512 and 4,096 tokens. Active tooling: none.
+
+Result (quiet check "do not measure" before 07:33 and "warning" after 07:36 (another job's VRAM on GPU 1, as before); GPU 0 free, timing lock held,
+one arm at a time, AB in odd and BA in even rounds, 4 rounds, median of 3 timed rounds):
+
+| Prompt | A tok/s (4 runs) | B tok/s (4 runs) | Change |
+|---|---|---|---|
+| 512 tokens | 1,582 to 1,590, mean 1,586.8 | 1,617 to 1,627, mean 1,622.5 | +2.2 % |
+| 4,096 (control, 2,048-token chunks) | 1,960 to 2,005, mean 1,990.9 | 1,995 to 2,003, mean 1,999.2 | +0.4 % (within the spread of A) |
+
+Bit-exact: wide hash `efdcc1bf1bc14625` as before (4,096 tokens, chunks of 512, `TONA_DETERMINISTIC=1`); unit tests of all 13 types ok. Microbenchmark
+(grouped, IQ2_XXS / Q8_0): 2.531 / 3.170 ms to 2.449 / 3.090 ms (-3.2 % / -2.5 %). The gain at 512 tokens (+2.2 %) is below the plan (+3 to +4 %), inside
+the tolerance. Kept. Five blocks per SM is the limit with 16 KiB of shared memory; six need under 16,042 bytes (1 KiB of the 102,400 per SM is
+reserved per block), i.e. a smaller tile.

@@ -152,9 +152,11 @@ __device__ __forceinline__ void ik_h_store_scaled(const kern::Dec32& dec, __half
     }
 }
 
+// The 32 weights of one row and one sub-block (one per thread) of the K chunk at k0, decoded to int8 and scales in
+// registers
 template <uint32_t T>
-__device__ __forceinline__ void ik_h_dequant(const IkGemmArgs& a, const IkGemmTask& tk, int n0, int k0, __half* s_w) {
-    const int r = threadIdx.x >> 1, sb = threadIdx.x & 1;  // one sub-block of 32 weights per thread
+__device__ __forceinline__ kern::Dec32 ik_h_fetch(const IkGemmArgs& a, const IkGemmTask& tk, int n0, int k0) {
+    const int r = threadIdx.x >> 1, sb = threadIdx.x & 1;
     kern::Dec32 dec{};
     if (n0 + r < a.out_rows) {
         const uint8_t* row = a.w + (int64_t)tk.slot * a.exp_bytes + (int64_t)(n0 + r) * a.row_bytes;
@@ -167,10 +169,22 @@ __device__ __forceinline__ void ik_h_dequant(const IkGemmArgs& a, const IkGemmTa
         }
         kern::decode_sub_q8<T>(row, (k0 >> 5) + sb, dec);
     }
+    return dec;
+}
+
+// The decoded sub-block to F16 in shared memory
+template <uint32_t T>
+__device__ __forceinline__ void ik_h_put(const kern::Dec32& dec, __half* s_w) {
+    const int r = threadIdx.x >> 1, sb = threadIdx.x & 1;
     if constexpr (kern::has_offset<T>())
         ik_h_store_offset<T>(dec, s_w, r, sb);
     else
         ik_h_store_scaled<T>(dec, s_w, r, sb);
+}
+
+template <uint32_t T>
+__device__ __forceinline__ void ik_h_dequant(const IkGemmArgs& a, const IkGemmTask& tk, int n0, int k0, __half* s_w) {
+    ik_h_put<T>(ik_h_fetch<T>(a, tk, n0, k0), s_w);
 }
 
 __device__ __forceinline__ void ik_h_cp16(void* dst, const void* src, bool valid) {
@@ -293,29 +307,39 @@ __device__ __forceinline__ void ik_hs_mma(const __half* s_a, const __half* s_w, 
 }
 #endif
 
+// Shared memory of the split kernel: the weights are single buffered (decoded into registers while the chunk before is
+// multiplied, stored after a barrier), so five blocks fit an SM where four fitted with double buffers
+struct IkSplitSmem {
+    __half a[2][32 * kIkGemmBk];
+    __half w[kIkGemmBn * kIkGemmBk];
+};
+
 template <uint32_t T>
-static __global__ void __launch_bounds__(128) k_ik_gemm_split(IkGemmArgs a) {
+static __global__ void __launch_bounds__(128, 5) k_ik_gemm_split(IkGemmArgs a) {
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
     if ((int)blockIdx.y >= (a.n_tasks_dev ? *a.n_tasks_dev : a.n_tasks)) return;
-    __shared__ IkGemmSmem<32, kIkGemmBn> s;
+    __shared__ IkSplitSmem s;
     const IkGemmTask tk = a.tasks[blockIdx.y];
     const int n0 = blockIdx.x * kIkGemmBn;
     float acc[2][8][4] = {};
     const int n_chunks = a.k / kIkGemmBk;
     ik_h_load_a<32>(a, tk, 0, s.a[0]);
     asm volatile("cp.async.commit_group;\n");
-    ik_h_dequant<T>(a, tk, n0, 0, s.w[0]);
+    ik_h_put<T>(ik_h_fetch<T>(a, tk, n0, 0), s.w);
     asm volatile("cp.async.wait_all;\n");
     __syncthreads();
     for (int i = 0; i < n_chunks; ++i) {
         const int cur = i & 1, nxt = cur ^ 1;
+        kern::Dec32 dec{};
         if (i + 1 < n_chunks) {
             ik_h_load_a<32>(a, tk, (i + 1) * kIkGemmBk, s.a[nxt]);
             asm volatile("cp.async.commit_group;\n");
-            ik_h_dequant<T>(a, tk, n0, (i + 1) * kIkGemmBk, s.w[nxt]);
+            dec = ik_h_fetch<T>(a, tk, n0, (i + 1) * kIkGemmBk);
         }
-        ik_hs_mma(s.a[cur], s.w[cur], acc);
+        ik_hs_mma(s.a[cur], s.w, acc);
         asm volatile("cp.async.wait_all;\n");
+        __syncthreads();
+        if (i + 1 < n_chunks) ik_h_put<T>(dec, s.w);
         __syncthreads();
     }
     // The sums of the four warps, one 16-row half of the tile at a time (the smem of the chunks holds 16 KiB of floats)
