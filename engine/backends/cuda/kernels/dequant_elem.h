@@ -10,6 +10,8 @@
 #include <string>
 
 #include "gguf/quant_tables.h"
+#include "gguf/quant_tables_iq1s.h"
+#include "gguf/quant_tables_iq2xs.h"
 
 namespace tona::cuda::kern {
 
@@ -40,6 +42,8 @@ constexpr DevTbl<uint64_t, 128> make_kmask3() {
 
 // Compile-time device constant LUTs (zero cudaMemcpyToSymbol, zero cross-TU symbol collisions).
 __device__ constexpr DevTbl<uint64_t, 256> c_iq2xxs_grid = to_dev_tbl(tona::tables::iq2xxs_grid);
+__device__ constexpr DevTbl<uint64_t, 512> c_iq2xs_grid = to_dev_tbl(tona::tables::iq2xs_grid);
+__device__ constexpr DevTbl<uint64_t, 2048> c_iq1s_grid = to_dev_tbl(tona::tables::iq1s_grid);
 __device__ constexpr DevTbl<uint64_t, 1024> c_iq2s_grid = to_dev_tbl(tona::tables::iq2s_grid);
 __device__ constexpr DevTbl<uint32_t, 256> c_iq3xxs_grid = to_dev_tbl(tona::tables::iq3xxs_grid);
 __device__ constexpr DevTbl<uint32_t, 512> c_iq3s_grid = to_dev_tbl(tona::tables::iq3s_grid);
@@ -134,6 +138,35 @@ __device__ __forceinline__ float deq_elem_iq2_xxs(const uint8_t* src, int i) {
     const uint8_t gv = static_cast<uint8_t>((g >> (8 * j)) & 0xFFu);
     const float sign = (c_ksigns.v[(a1 >> (7 * l)) & 127u] & (1u << j)) ? -1.0f : 1.0f;
     return __fmul_rn(__fmul_rn(db, static_cast<float>(gv)), sign);
+}
+
+__device__ __forceinline__ float deq_elem_iq2_xs(const uint8_t* src, int i) {
+    const uint8_t* b = src + (i / 256) * 74;
+    const int off = i & 255;
+    const int ib32 = off / 32;
+    const int l = (off & 31) / 8;
+    const int j = off & 7;
+    const int sc = (l < 2) ? (b[66 + ib32] & 0xF) : (b[66 + ib32] >> 4);
+    const float db = __fmul_rn(__fmul_rn(fp16_bits_to_f32(ld_u16(b)), __fadd_rn(0.5f, static_cast<float>(sc))), 0.25f);
+    const uint32_t q = ld_u16(b + 2 + 2 * (4 * ib32 + l));
+    const uint8_t gv = static_cast<uint8_t>((c_iq2xs_grid.v[q & 511] >> (8 * j)) & 0xFFu);
+    const float sign = (c_ksigns.v[q >> 9] & (1u << j)) ? -1.0f : 1.0f;
+    return __fmul_rn(__fmul_rn(db, static_cast<float>(gv)), sign);
+}
+
+// IQ1_S: dl (grid + delta) with dl = d (2 scale + 1), delta = +-0.125 from qh bit 15 (ggml dequantize_row_iq1_s)
+__device__ __forceinline__ float deq_elem_iq1_s(const uint8_t* src, int i) {
+    const uint8_t* b = src + (i / 256) * 50;
+    const int off = i & 255;
+    const int ib = off / 32;
+    const int l = (off & 31) / 8;
+    const int j = off & 7;
+    const uint32_t qh = ld_u16(b + 34 + 2 * ib);
+    const float dl = __fmul_rn(fp16_bits_to_f32(ld_u16(b)), static_cast<float>(2 * ((qh >> 12) & 7) + 1));
+    const float delta = (qh & 0x8000u) ? -0.125f : 0.125f;
+    const uint32_t idx = b[2 + 4 * ib + l] | (((qh >> (3 * l)) & 7u) << 8);
+    const int8_t gv = static_cast<int8_t>((c_iq1s_grid.v[idx] >> (8 * j)) & 0xFFu);
+    return __fmul_rn(dl, __fadd_rn(static_cast<float>(gv), delta));
 }
 
 __device__ __forceinline__ float deq_elem_iq2_s(const uint8_t* src, int i) {
@@ -245,8 +278,12 @@ __device__ __forceinline__ float deq_elem_iq(uint32_t type, const uint8_t* src, 
     switch (type) {
         case 16:
             return deq_elem_iq2_xxs(src, i);
+        case 17:
+            return deq_elem_iq2_xs(src, i);
         case 18:
             return deq_elem_iq3_xxs(src, i);
+        case 19:
+            return deq_elem_iq1_s(src, i);
         case 20:
         case 23:
             return deq_elem_iq4(type, src, i);

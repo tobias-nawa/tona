@@ -1,0 +1,138 @@
+// Internal state of IkForward (ik_forward.cu, ik_visit.cu): weights on the device, the state of every visit slot, the
+// block list of the depth attention and the scratch vectors of one token.
+#pragma once
+#include <map>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "backends/cuda/device.h"
+#include "backends/cuda/ik_forward.h"
+#include "backends/cuda/ik_prof.h"
+#include "backends/cuda/kernels/ik_attn.h"
+#include "backends/cuda/kernels/ik_conv.h"
+#include "backends/cuda/kernels/ik_head.h"
+#include "backends/cuda/kernels/ik_mix.h"
+#include "backends/cuda/kernels/ik_moe.h"
+#include "backends/cuda/kernels/ik_rowgemm.h"
+#include "backends/cuda/kernels/matvec.h"
+#include "models/ref/ref_ops.h"
+
+namespace tona::cuda {
+
+// An int8 copy of a vector the matvecs read (per 32 values with a scale)
+struct IkQuantX {
+    DevBuf xq, meta, xh;     // xh: the F16 copy the GEMMs of the wide passes read
+    void ensure(size_t n) {  // room for n values
+        if (xq.bytes() >= n) return;
+        xq.alloc(n);
+        meta.alloc(n / 32 * sizeof(kern::Q8Meta));
+    }
+    void ensure_half(size_t n) {
+        if (xh.bytes() < n * 2) xh.alloc(n * 2);
+    }
+};
+
+// The state of one visit: convolution histories of K, V, the attention output and the MoE output, and the KV cache
+struct IkSlot {
+    DevBuf hist_k, hist_v, hist_o, hist_f, kc, vc;
+    bool local = false;
+};
+
+constexpr int kSideK = 0, kSideV = 1, kSideG = 2;
+constexpr int kMaxPass = kIkMaxPass;  // the buffers are sized for it by warm_up()
+
+struct IkForward::Impl {
+    Impl(const Inkling2LoopModel& model, int64_t max_ctx, int max_pass);
+    ~Impl();
+    void reset();
+
+    // Weights
+    const DevBuf& raw(const TensorInfo& t);  // the bytes of a tensor, uploaded once
+    const float* w32(const TensorInfo& t);   // a small tensor as F32, uploaded once
+    // Scratch vector of n floats under a name, allocated on first use
+    float* sc(const char* name, size_t n);
+
+    // Building blocks on the device
+    void quantize(IkQuantX& q, const float* x, int k, int n_vecs);  // int8 (narrow passes) or F16 (wide)
+    void quantize_q8(IkQuantX& q, const float* x, int k, int n_vecs);
+    void to_half(IkQuantX& q, const float* x, size_t n);
+    // y = w x for vector `vec` of the inputs quantized in q (x is the same vector in floats)
+    void mv(const TensorInfo& w, IkQuantX& q, int vec, const float* x, float* y);
+    // norms: when set, one weight tensor (or null) per query for an RMS norm fused into the mix
+    void mix(const std::vector<const float*>& oldest_first, const float* last, const float* queries, int nq, float* out,
+             const TensorInfo* const* norms = nullptr);
+    IkCtlArgs ctl_args(const Inkling2Loop& L, int c, float* x, const float* message, int slot);
+    void control(const Inkling2Loop& L, int c, float* x, const float* message);
+    void rms(float* x, const TensorInfo* weight, int n_vec = 1);  // in place, n_vec vectors
+    IkConvArgs conv_args(DevBuf& hist, const float* x, const float* w, float* out, const float* dyn, int channels);
+    void run_conv(const IkConvArgs& a);
+    void conv(DevBuf& hist, const float* x, const float* w, float* out, const float* dyn, int channels);
+    void note(const char* name, uint32_t slot, const float* dev, size_t n);
+    void copy(float* dst, const float* src, size_t n);
+
+    std::vector<float> step(int32_t token, ref::Trace* tr);
+    void run(const int32_t* tokens, int n, int n_log, float* out, ref::Trace* tr);
+    void warm_up();
+    struct TokSpan {
+        int first, n;  // tokens of the pass
+    };
+    void mv_chunk(const TensorInfo& w, IkQuantX& q, int vec, const float* x, float* y, TokSpan span);
+    void gemm_dense(const TensorInfo& w, IkQuantX& q, int vec, float* y);
+    void group_experts(const int* ids, int n_pairs);
+    void launch_experts(uint32_t type, const kern::MatvecArgs& a, const __half* xh);
+    void launch_pass(cudaGraphExec_t* exec);
+    void fetch_logits(int n_log, float* out);
+    void upload_inputs(const int32_t* tokens, int n);
+    // State (ik_state.cu)
+    std::vector<DevBuf*> state_bufs();  // histories of every slot, then the rings of the local ones, in slot order
+    std::vector<DevBuf*> hist_bufs();
+    std::vector<IkSlot*> global_slots();
+    void forward_body();  // the visits and the head up to the logits on the device
+    void capture_graph(cudaGraphExec_t& exec);
+    cudaGraphExec_t* graph_for(int n, int n_log);
+
+    // One visit
+    void run_visit(const Inkling2Visit& v);
+    void begin_visit(const Inkling2Visit& v);
+    void attention_mix(const Inkling2Visit& v, float* in[3]);
+    void attention_inputs(const Inkling2Visit& v, float* in[3]);
+    void attention(const Inkling2Visit& v, float* in[3], float* out);
+    void attention_core(const Inkling2Visit& v, float* in[3]);
+    void moe(const Inkling2Layer& L, float* y, float* out);
+    void head(int n_logits);
+    std::vector<const float*> block_ptrs() const;
+
+    const Inkling2LoopModel& m;
+    const Inkling2Hparams& h;
+    std::vector<Inkling2Visit> sched;
+    int64_t max_ctx;
+    int64_t pos = 0;
+    int nt = 1, n_logits = 1, tok_off = 0;  // tokens of the pass in flight, logits wanted, offset into the block states
+    ref::Trace* trace = nullptr;
+    int ring_len = 0;
+    std::unordered_map<const TensorInfo*, DevBuf> raw_, f32_;
+    std::unordered_map<std::string, DevBuf> scratch_;
+    std::vector<IkSlot> slots;
+    std::vector<DevBuf> blocks, bank;  // the residual block states and the bank of the loop messages
+    int n_blocks = 0, n_bank = 0, prelude_blocks = 0;
+    // One stream for everything; once the first token has allocated every buffer, a token is one replayed graph (the
+    // position is read from the device, TONA_IK_GRAPH_OFF=1 turns it off)
+    cudaStream_t st = nullptr, side[3] = {};
+    cudaEvent_t ev_fork = nullptr, ev_join[3] = {};
+    void fork();       // the side streams start after the work queued on st so far
+    void join(int k);  // st waits for the work queued on side stream k
+    cudaGraphExec_t graph = nullptr;
+    std::map<int, cudaGraphExec_t> graph_wide;  // a chunk of a size on the list (0 logits), by tokens
+    int max_pass;                               // the widest pass: sizes buffers and the ring of the local layers
+    bool use_graph = true, warmed = false;
+    bool wide_pass = false;  // the pass in flight has more than 8 tokens: GEMMs on F16 activations
+    DevBuf pos_dev, saved, hist_mark;
+    DevBuf row_part_buf;  // 4 regions of kIkRowPartFloats floats (ik_forward.cu)
+    float* row_part(cudaStream_t s);
+    DevBuf dense_task, gpairs, gtasks, gcount;  // the GEMM work lists (ik_prefill.cu)
+    IkProf prof;
+    IkQuantX qx_in, qx_o, qx_y, qx_act, qx_head;
+};
+
+}  // namespace tona::cuda
