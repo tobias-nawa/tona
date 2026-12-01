@@ -145,4 +145,5 @@ below); 2 prompts * 2 builds * about 6 minutes on the VM. Active tooling: none b
 
 Result: on the Coder's own tokens (code and prose) the upper 95 % bound is below 0.01 nats at both prompt lengths: Rule 3 passes for 32 splits. On text the model cannot predict (mean NLL above 6.7) the
 bound sits at 0.010 to 0.011 because every step has a large variance: this is the noise of the fp32 reorder at high entropy, not a loss on text the model is used on. Largest single-step difference
-2.3 nats at the high-entropy text. Test conditions as in the sweeps above (RTX 4090 VM, `quiet_check` before and after: see the run records of the VM).
+2.3 nats at the high-entropy text. Test conditions as in the sweeps above (RTX 4090 VM). `quiet_check` after the Coder-token runs says `warning` (one-minute load average 8 to 13, which is the bench's own 16 to 26 CPU threads of the run that just ended): the values here are NLL, which
+`TONA_DETERMINISTIC=1` makes independent of the load; no time is taken from these runs.
