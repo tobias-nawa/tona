@@ -321,3 +321,10 @@ backends (the only measured), `TONA_WARMUP=0` off, `TONA_WARMUP=1` on for anothe
 - Decision: B fast in at least 11 of 12 starts, decode within 1 %, load time added at most 2 s and SHAs equal: the warm-up
   stays the default for the HIP backends and goes into the pull request; otherwise the cost or the identity is the
   finding.
+
+Addition to the plan of step 4 (before the runs): the warm-up conversation is **discarded** after the 8 tokens
+(`Generator::discard_running()`: drafter fed, position back to 0, as the prefill of a new conversation does), so it takes no
+stash or prefix slot and nothing a real prompt could continue. Check: the server log of every start of arm B has the line
+`warm-up: <s> s, stashed conversations 0`, `/status` reports `warmup_stashed` 0, and the first request's log line says
+`new conversation (stashing 0 ms)` as on a server without the warm-up; with `TONA_DETERMINISTIC=1` the output SHA of the
+first request is equal in A and B.
