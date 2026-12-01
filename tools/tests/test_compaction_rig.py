@@ -12,7 +12,7 @@ import idle_gaps  # noqa: E402
 import probes  # noqa: E402
 import synth_session  # noqa: E402
 
-SAMPLE = ROOT / "engine" / "tests" / "data" / "compaction" / "synth-small.json"
+SAMPLE = ROOT / "engine" / "testing" / "data" / "compaction" / "synth-small.json"
 
 
 def test_generator_is_deterministic_and_matches_the_committed_sample():
