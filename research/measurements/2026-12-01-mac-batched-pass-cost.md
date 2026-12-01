@@ -532,3 +532,38 @@ in order, but the rounds of one start are not independent of that load.
 Decision: `TONA_METAL_COSTS=1` (cache or idle fit, the table at the first start) stays the Metal default: mean +0.8 %, the first
 start equals the old table, no start waits. The rule "no cell below -0.5 %" is not met at 16K x 2 in this run; next step is a
 repeat of that cell with 4 starts per arm on a quieter machine before the claim goes into a pull request text.
+
+## Bolt sweep on the build with the half-precision NVFP4 matrix path (plan, written before the run)
+
+Question: do the structure and the coefficients of the physical model (section "Physical model of the pass time") transfer from
+the Bolt build used for the first cross-check to the build of the pull request with the zero-blit and expert-grouping path (C),
+whose NVFP4 kernel reads the weights through a half-precision matrix multiply? The earlier cross-check found the structure
+(`L`, `beta`, `gamma`, `s`, `c`, `a`) on Bolt but the weight-term coefficients did not transfer between kernel paths.
+
+Scope: `tona-bench --sweep`, Bolt NVFP4 file, production numerics, 1 token of drafts per width 1 to 8, depth 512 to 32000 for
+1 slot (6 depths), 512 to 16384 for 2 slots (4), 512 to 8192 for 4 slots (3); the build is the scratch merge of the depth branch
+with C (not pushed), `TONA_METAL_BATCH_MULTI=1`. 13 runs, about 35 min including the model load per run.
+
+Expectation: the fit of `pass-model-bolt.py` on this sweep reproduces the structure (relative error below 8 % on the shapes held
+out) with a `gamma` that differs from the first cross-check by the change of the kernel path; the width-1 pass of Bolt at 512
+depth is near 40 ms (earlier sweep) and falls by the half-precision path at widths of 4 or more.
+
+Active tooling: none besides the sweep option; `TONA_METAL_*` unset except `TONA_METAL_BATCH_MULTI=1`. Test conditions before
+and after in the log directory (hw_report, quiet_check); the machine is shared with the user's programs, the load is recorded.
+
+### Finding: the two modes of the 16K x 2 cell are two different texts of slot 0
+
+Read from the per-round records of the idle-fit A/B (`ab-idle/runs.jsonl`, same prompts, temperature 0, 128 tokens): the rounds
+at 39.7 to 39.8 tok/s are the rounds in which slot 0 produced the text with the hash ending `161741` (old table, 3 of 6
+rounds); the rounds at 38.2 to 38.3 produced `9a6185` (old table and first start `F`), the arm `I` produced `2264d0`,
+`325f25` and `e2a23a` (37.5 to 38.5). Slot 1 gave the same text in all 15 rounds (`2dcc60`). The text of a slot differs between
+rounds and starts although the prompt is the same: production numerics round the verify pass by its width (half-precision matrix
+multiply from width 4), and the width a pass gets depends on the share the planner gives the slot, which follows the other slot's
+acceptance. A different text is a different acceptance rate (tokens per pass of slot 0 2.05 against 2.23 within the same cell),
+so the combined decode of a round is not a clean measure of the pass costs: it carries the text. It is not clock or heat (the
+two modes alternate within one server start, `0-s1`: rounds 1, 3 slow, round 2 fast). Not yet checked: that the log of a slow
+and a fast round differs in the widths of the passes.
+
+Consequence for the repeat (asked for by the coordinator): per round the record keeps the hash of each slot's text and the
+tokens per pass, and the arms are compared round by round on equal text (same hash in both arms), besides the mean over all
+rounds; 4 starts per arm in both orders, on a quiet machine, not while the user works.
