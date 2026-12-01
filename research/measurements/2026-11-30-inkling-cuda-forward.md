@@ -971,3 +971,18 @@ Rule 3 (wide arm of A against wide arm of B, `--nll-ab --width 2048 --nll-tail 5
 in turn on GPU 0): code mean d +0.00234, 95 % [-0.00057, +0.00524]; shell +0.00079, [-0.00158, +0.00315]; mean |d| 0.033 and 0.028;
 limit 0.01: pass. `test_cuda_ik_moe` (row GEMM sweep, 165 checks) ok. The earlier rows of this section that report the split-K and
 the first tensor-core result were measured with the shared buffer; the numbers of the table above supersede them.
+
+Clean timing rerun (2026-12-01, after the coordinator's request): the speed table above ran with both GPUs busy at once (one arm each).
+Rerun with one arm at a time on GPU 0, every arm under `flock /root/timing.lock`, order AB in odd and BA in even rounds, 4 rounds,
+median of 3 timed rounds, same two binaries (8ca3c8c7 against the head 0dc499c8):
+
+| Prompt | A tok/s (4 runs) | B tok/s (4 runs) | Change |
+|---|---|---|---|
+| 512 tokens | 1,440 to 1,453, mean 1,445.6 | 1,579 to 1,591, mean 1,585.3 | +9.7 % |
+| 4,096 | 1,908 to 1,916, mean 1,912.4 | 1,995 to 2,004, mean 2,001.1 | +4.6 % |
+| 16,384 | 1,831 to 1,836, mean 1,833.8 | 1,912 to 1,916, mean 1,913.7 | +4.4 % |
+| 32,768 | 1,746 to 1,751, mean 1,747.8 | 1,814 to 1,822, mean 1,819.2 | +4.1 % |
+
+The spread of one arm falls from about 2 % to 0.3 %. `quiet_check.py` says "do not measure" before (06:30) and after (06:53) because
+another job holds 11.7 and 6.2 GiB of VRAM on the second GPU (another worker, scheduled on GPU 1 by the coordinator); GPU 0 was free
+and the timing lock was held for every arm. The earlier numbers of this section (both GPUs busy) are superseded by this table.
