@@ -1,6 +1,8 @@
 // The Backend of qwen35moe (Ornith) on Metal: passes of up to BMAX tokens, TONA_SEQS slots, save points and stashes,
 // prefill in chunks, the MTP layer inside the model file (TONA_NO_MTP=1 leaves it out). Not yet: DFlash (throws, as the
 // interface allows, docs/backends/README.md#interface-contract).
+#include <crt_externs.h>
+
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -14,6 +16,7 @@
 #include "backend/metal/arch/qwen35moe/runner.h"
 #include "backend/metal/metal.h"
 #include "backend/metal/pass.h"
+#include "model/hasher.h"
 
 namespace tona::metal {
 
@@ -73,7 +76,7 @@ public:
         // TONA_METAL_COSTS=1: the pass costs of the draft planning from timed passes of this start
         // (backend/calibrate_costs.h) instead of the table of the M1 Max at 3.5K; 0 (default) the table
         // (research/measurements/2026-12-01-mac-batched-pass-cost.md)
-        if (env::integer("TONA_METAL_COSTS", 0) != 0) derive_costs();
+        if (env::integer("TONA_METAL_COSTS", 0) != 0) derive_costs(m);
     }
 
     backend::Info info() const override { return info_; }
@@ -150,19 +153,35 @@ public:
 private:
     // The width, slot and depth terms from timed passes; the MTP step and fill and the mode of the batched pass stay as
     // in the table. The time it took goes to stderr: it is part of the start
-    void derive_costs() {
+    void derive_costs(const Qwen35MoeModel& m) {
         const auto t0 = std::chrono::steady_clock::now();
         costs_ = ornith_pass_costs();
-        const backend::PassCosts c = backend::calibrate_pass_costs(*this, vocab_);
+        backend::CalibrateOptions o;
+        o.cache_key = cost_key(m);
+        const backend::PassCosts c = backend::calibrate_pass_costs(*this, vocab_, o);
         std::copy(c.pass, c.pass + backend::BMAX + 1, costs_.pass);
         std::copy(c.multi, c.multi + backend::BMAX + 1, costs_.multi);
-        costs_.multi_slot = c.multi_slot, costs_.depth_ms = c.depth_ms;
+        costs_.multi_slot = c.multi_slot, costs_.depth_ms = c.depth_ms, costs_.slot_depth_ms = c.slot_depth_ms;
         derived_ = true;
         std::fprintf(stderr,
                      "pass costs derived in %.1f s: width 1 %.1f, 2 %.1f, 4 %.1f, 8 %.1f ms, per further slot %.1f ms, "
-                     "per token and 1000 positions %.3f ms\n",
+                     "per token and 1000 positions %.3f ms, per slot and 1000 positions %.3f ms\n",
                      std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(), c.pass[1], c.pass[2],
-                     c.pass[4], c.pass[8], c.multi_slot, c.depth_ms);
+                     c.pass[4], c.pass[8], c.multi_slot, c.depth_ms, c.slot_depth_ms);
+    }
+
+    // What the timing depends on: the model, the device, the slots and the context, the TONA_METAL_* switches and this
+    // build of the file (a faster kernel makes an old fit wrong)
+    uint64_t cost_key(const Qwen35MoeModel& m) const {
+        Hasher h;
+        m.fingerprint(h);
+        const std::string dev = info_.name, stamp = std::string(__DATE__) + __TIME__;
+        h.bytes(dev.data(), dev.size()), h.bytes(stamp.data(), stamp.size());
+        const int seqs = run_.seqs();
+        h.value(seqs), h.value(max_ctx_);
+        for (char** e = *_NSGetEnviron(); e && *e; e++)
+            if (std::strncmp(*e, "TONA_METAL_", 11) == 0) h.bytes(*e, std::strlen(*e));
+        return h.digest();
     }
 
     backend::MtpPick counted(backend::MtpPick p) {
