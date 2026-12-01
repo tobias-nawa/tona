@@ -25427,3 +25427,98 @@ ROCm/TheRock#10337	2026-11-27	github-issue	amd-rocm	candidate	high	title-read
 2611.36649	2026-11-26	arxiv	quantization	drop	title-filter	title-read
 2611.37093	2026-11-27	arxiv	quantization	drop	title-filter	title-read
 2611.37501	2026-11-27	arxiv	quantization	drop	title-filter	title-read
+2611.35688	2026-11-26	arxiv	linear-attention	drop	off-topic	title-read
+2611.36136	2026-11-26	arxiv	linear-attention	drop	off-topic	title-read
+2611.36196	2026-11-26	arxiv	linear-attention	drop	off-topic	title-read
+2611.35673	2026-11-26	arxiv	kv-cache	drop	off-topic	title-read
+2611.35704	2026-11-26	arxiv	kv-cache	drop	off-topic	title-read
+2611.35764	2026-11-26	arxiv	kv-cache	candidate	medium: hides prefill at agent handoffs by decoding from a position-adjusted cache while the exact one is built; needs a second concurrent prefill	abstract-read
+2611.35777	2026-11-26	arxiv	kv-cache	drop	off-topic	title-read
+2611.36210	2026-11-26	arxiv	kv-cache	drop	needs-training	abstract-read
+2611.36349	2026-11-26	arxiv	kv-cache	note	adjacent: selective KV reuse for RAG (token-risk score); we reuse exact prefixes	abstract-read
+2611.36517	2026-11-26	arxiv	kv-cache	drop	off-topic	title-read
+2611.36722	2026-11-26	arxiv	kv-cache	drop	off-topic	title-read
+2611.35743	2026-11-26	arxiv	apple-silicon	drop	off-topic	title-read
+2611.36267	2026-11-26	arxiv	memory-pressure	drop	off-topic	title-read
+2611.36405	2026-11-26	arxiv	memory-pressure	drop	off-topic	title-read
+2611.36475	2026-11-26	arxiv	memory-pressure	drop	off-topic	title-read
+2611.36480	2026-11-26	arxiv	memory-pressure	note	needs-training: ternary 9B for CPUs (32 tok/s laptop)	abstract-read
+2611.36893	2026-11-27	arxiv	linear-attention+kv-cache+long-context	candidate	high: compresses recurrent-state checkpoints up to 4.26x (shared-anchor residuals), 6.96x lower TTFT under memory pressure; fits our hybrid state checkpoints for prefix reuse	abstract-read
+2611.37051	2026-11-27	arxiv	linear-attention	drop	off-topic	title-read
+2611.37166	2026-11-27	arxiv	linear-attention+kv-cache	drop	off-topic	title-read
+2611.37214	2026-11-27	arxiv	linear-attention	drop	off-topic	title-read
+2611.37397	2026-11-27	arxiv	linear-attention	drop	off-topic	title-read
+2611.37632	2026-11-27	arxiv	linear-attention	drop	off-topic	title-read
+2611.36831	2026-11-27	arxiv	kv-cache	note	adjacent: simulator surrogate lets coding agents skip GPU benchmarks; our rule 2 needs real runs	abstract-read
+2611.36851	2026-11-27	arxiv	kv-cache	drop	off-topic	title-read
+2611.37129	2026-11-27	arxiv	kv-cache	note	adjacent: agent-driven optimization of a minimal inference engine (manager and worker agents, verified acceptance plane); matches our worker flow	abstract-read
+2611.37247	2026-11-27	arxiv	kv-cache	drop	off-topic	title-read
+2611.37273	2026-11-27	arxiv	kv-cache	drop	off-topic	title-read
+2611.37375	2026-11-27	arxiv	kv-cache	drop	off-topic	title-read
+2611.37419	2026-11-27	arxiv	kv-cache	drop	off-topic	title-read
+2611.37849	2026-11-27	arxiv	kv-cache	drop	off-topic	title-read
+2611.37857	2026-11-27	arxiv	kv-cache	drop	off-topic	title-read
+2611.37049	2026-11-27	arxiv	apple-silicon	drop	off-topic	title-read
+2611.37302	2026-11-27	arxiv	long-context	drop	off-topic	title-read
+2611.37664	2026-11-27	arxiv	long-context	drop	off-topic	title-read
+2611.37400	2026-11-27	arxiv	memory-pressure	drop	off-topic	title-read
+2611.37746	2026-11-27	arxiv	memory-pressure	drop	off-topic	title-read
+2611.37957	2026-11-27	arxiv	tool-calling-quality	drop	off-topic	title-read
+ggml-org/llama.cpp#33269	2026-11-28	github-pr	moe-offload	note	adjacent: MoE expert cache for memory-constrained hosts (llama.cpp moe-cache series)	title-read
+ggml-org/llama.cpp#33248	2026-11-28	github-pr	memory-pressure	note	adjacent: MoE expert cache for memory-constrained hosts (llama.cpp moe-cache series)	title-read
+ggml-org/llama.cpp#33243	2026-11-28	github-pr	kv-cache+quantization	note	adjacent: Q2_0M KV-cache quantization (CPU, Vulkan)	title-read
+ggml-org/llama.cpp#33235	2026-11-28	github-pr	moe-offload	note	adjacent: MoE expert cache for memory-constrained hosts (llama.cpp moe-cache series)	title-read
+vllm-project/vllm#70530	2026-11-28	github-pr	-	candidate	high: fused loop message controllers for small batches (SM8x, SM90), ITL -2.9 % on A100 at c=1	title-read
+vllm-project/vllm#70529	2026-11-28	github-pr	kv-cache	note	adjacent: batch invariance for Inkling 2 (A100, H100, B200)	title-read
+vllm-project/vllm#70473	2026-11-28	github-pr	-	candidate	medium: Inkling 2 prefix hits and the short-conv state (same-step hits deferred)	title-read
+vllm-project/vllm#70471	2026-11-28	github-pr	speculative	note	adjacent: batch invariance for Inkling 2 and DSpark	title-read
+vllm-project/vllm#70466	2026-11-28	github-pr	-	candidate	high: fuses the SM120 prefill controller up projection and blend, TTFT -2.1 % at 3,325 tokens (RTX 5090), tokens identical	title-read
+vllm-project/vllm#70465	2026-11-28	github-pr	quantization	note	adjacent: native MXFP8 SM120 prefill experts (not for IQ files)	title-read
+sgl-project/sglang#53790	2026-11-28	github-pr	-	candidate	medium: Inkling 2 Mini on sm_86 (RTX 3090) with Marlin experts and Triton attention	title-read
+ggml-org/llama.cpp#33331	2026-11-29	github-pr	-	candidate	high: AVX-512 VBMI/VNNI vec_dot for IQ2 and IQ3, 1.15 to 2.3x on one thread, bit-identical; Zen 5 CPU expert rows	title-read
+ggml-org/llama.cpp#33329	2026-11-29	github-pr	-	note	adjacent: detect expert weights shared across MUL_MAT_ID nodes (looped layers)	title-read
+ggml-org/llama.cpp#33327	2026-11-29	github-pr	-	note	adjacent: MoE expert cache for memory-constrained hosts (llama.cpp moe-cache series)	title-read
+ggml-org/llama.cpp#33303	2026-11-29	github-pr	-	candidate	medium: AMDGPU fdot2 builtin for FP16 dot in CUDA path (HIP matvec)	title-read
+ggml-org/llama.cpp#33298	2026-11-29	github-pr	quantization	candidate	medium: bailingmoe2_loop, second looped MoE architecture in llama.cpp	title-read
+ggml-org/llama.cpp#33296	2026-11-29	github-pr	-	note	adjacent: MoE expert cache for memory-constrained hosts (llama.cpp moe-cache series)	title-read
+ggml-org/llama.cpp#33293	2026-11-29	github-pr	quantization	note	adjacent: skip the BMI2 IQ1 path on Zen 1 and 2 (pdep slow)	title-read
+ggml-org/llama.cpp#33292	2026-11-29	github-pr	-	note	adjacent: Hadamard-folded weights with a per-weight pre-scale	title-read
+ggml-org/llama.cpp#33283	2026-11-29	github-pr	-	note	adjacent: MoE expert cache for memory-constrained hosts (llama.cpp moe-cache series)	title-read
+vllm-project/vllm#70697	2026-11-29	github-pr	speculative	note	adjacent: fused Triton ops for DFlash and DFlash2 drafters	title-read
+vllm-project/vllm#70678	2026-11-29	github-pr	-	candidate	high: fuses the greedy DSpark Markov argmax and avoids the full-vocabulary all-gather	title-read
+vllm-project/vllm#70677	2026-11-29	github-pr	speculative	note	adjacent: UltraQuant DFlash2 draft backends on AMD	title-read
+vllm-project/vllm#70647	2026-11-29	github-pr	speculative+kv-cache	candidate	medium: sub-block prefix-cache hits below a DFlash or DSpark drafter window	title-read
+vllm-project/vllm#70644	2026-11-29	github-pr	-	candidate	high: fuses the DSpark greedy Markov head on SM12x	title-read
+vllm-project/vllm#70584	2026-11-29	github-pr	speculative	candidate	medium: DFlash2 best-first draft tree builder (16 nodes)	title-read
+vllm-project/vllm#70582	2026-11-29	github-pr	quantization	candidate	high: Inkling 2 relative-bias attention and split-KV prefill on Ampere and Ada (sm_89 class), BF16 and FP8 KV	title-read
+vllm-project/vllm#70581	2026-11-29	github-pr	kv-cache+quantization	candidate	medium: FP8 (E4M3) KV cache for Inkling 2 on SM80, SM86 and SM89	title-read
+sgl-project/sglang#53846	2026-11-29	github-pr	quantization	note	adjacent: aligns global decode split-KV launches to SM wave boundaries (SM90, SM120)	title-read
+sgl-project/sglang#53804	2026-11-29	github-pr	-	candidate	high: allows loop share-cache on the fixed-loop Mini (num_passes stays refused); argues KV sharing across the 3 passes is usable; contradicts the reject in research/77 until quality is measured	title-read
+ggml-org/llama.cpp#33381	2026-11-30	github-pr	-	note	adjacent: fuses a BF16 residual into MMVQ/MMVF	title-read
+ggml-org/llama.cpp#33376	2026-11-30	github-pr	amd-rocm	candidate	medium: HIP and CUDA flash attention reuses exponential scale factors, prefetch of partials	title-read
+ggml-org/llama.cpp#33373	2026-11-30	github-pr	-	note	adjacent: avoid re-verifying tokens on checkpoint replay at temperature 0	title-read
+ggml-org/llama.cpp#33356	2026-11-30	github-pr	-	note	adjacent: fuses BF16 rope with the F32 cast	title-read
+ggml-org/llama.cpp#33352	2026-11-30	github-pr	speculative	candidate	medium: adaptive n-gram suffix drafting from token history (no drafter weights)	title-read
+ggml-org/llama.cpp#33351	2026-11-30	github-pr	-	candidate	high: MMQ MoE native tiling instead of Stream-K when tiles fill the SMs, +3 to +6 % pp on IQ2_XS experts (Thor); our expert GEMM lever 4	title-read
+ggml-org/llama.cpp#33346	2026-11-30	github-pr	-	candidate	medium: MMVQ parameter table for sm_120 (5060 Ti decode)	title-read
+vllm-project/vllm#70848	2026-11-30	github-pr	amd-rocm	candidate	high: Inkling 2 Mini on RDNA under ROCm (draft, no body yet)	title-read
+vllm-project/vllm#70842	2026-11-30	github-pr	speculative	note	adjacent: coupled Gumbel-max verification for speculative sampling	title-read
+vllm-project/vllm#70771	2026-11-30	github-pr	amd-rocm	candidate	high: samples DSpark in the reduced draft vocabulary (cuts the drafter head cost)	title-read
+sgl-project/sglang#54229	2026-11-30	github-pr	speculative	note	adjacent: DFlash drafts narrower than the target	title-read
+sgl-project/sglang#54222	2026-11-30	github-pr	-	candidate	medium: training-free looped transformer via decoder-layer hooks (arXiv 2605.23872), per-iteration KV	title-read
+sgl-project/sglang#54044	2026-11-30	github-pr	amd-rocm	note	adjacent: deterministic inference for Inkling 2 on MI35x	title-read
+sgl-project/sglang#54031	2026-11-30	github-pr	quantization	note	adjacent: Inkling 2 Mini experts through Marlin on A100	title-read
+ggml-org/llama.cpp#33261	2026-11-28	github-issue	kv-cache+quantization	note	adjacent: RFC Q2_1 KV-cache type	title-read
+ggml-org/llama.cpp#33270	2026-11-28	github-issue	quantization+amd-rocm	candidate	medium: Vulkan MoE decode on RDNA4 reaches 25 % of the bandwidth, about 576 small expert matvecs per token	title-read
+ggml-org/llama.cpp#33291	2026-11-29	github-issue	-	note	adjacent: Hadamard-folded GGUFs from MACaQ	title-read
+ggml-org/llama.cpp#33299	2026-11-29	github-issue	speculative+apple-silicon+tool-calling-quality	note	adjacent: ngram-mod acceptance falls from 79 % to 10.9 % in JSON-escaped agent text	title-read
+vllm-project/vllm#70632	2026-11-29	github-issue	linear-attention	note	adjacent: offloading connector sync loads corrupt hybrid Mamba/GDN outputs	title-read
+vllm-project/vllm#70700	2026-11-29	github-issue	speculative	note	adjacent: cumulative thinking budget across reasoning blocks	title-read
+sgl-project/sglang#53915	2026-11-29	github-issue	linear-attention	note	adjacent: Mamba/GDN state lifecycle regression	title-read
+ggml-org/llama.cpp#33369	2026-11-30	github-issue	-	note	adjacent: Inkling 2 Mini weights kept on the CPU by Vulkan since #28898	title-read
+ggml-org/llama.cpp#33358	2026-11-30	github-issue	amd-rocm	note	adjacent: topk_moe early return before __syncthreads	title-read
+ggml-org/llama.cpp#33401	2026-11-30	github-issue	quantization+amd-rocm	note	adjacent: Inkling 2 Mini Vulkan performance on Strix Halo	title-read
+vllm-project/vllm#70780	2026-11-30	github-issue	speculative	candidate	medium: draft temperature calibration for lossless speculative sampling	title-read
+vllm-project/vllm#70881	2026-11-30	github-issue	-	note	adjacent: DSpark adaptive verification, illegal memory access	title-read
+vllm-project/vllm#70717	2026-11-30	github-issue	quantization+tool-calling-quality	note	adjacent: batch invariance fails for gpt-oss on H100	title-read
+vllm-project/vllm#70740	2026-11-30	github-issue	-	note	adjacent: pipeline parallelism changes greedy tokens	title-read
