@@ -986,3 +986,48 @@ median of 3 timed rounds, same two binaries (8ca3c8c7 against the head 0dc499c8)
 The spread of one arm falls from about 2 % to 0.3 %. `quiet_check.py` says "do not measure" before (06:30) and after (06:53) because
 another job holds 11.7 and 6.2 GiB of VRAM on the second GPU (another worker, scheduled on GPU 1 by the coordinator); GPU 0 was free
 and the timing lock was held for every arm. The earlier numbers of this section (both GPUs busy) are superseded by this table.
+
+## Where the time of the 32-row expert GEMM goes, and 128 weight rows per block
+
+Ablation of `k_ik_gemm_split` (microbenchmark `test_cuda_ik_gemm --bench 4096`: 128 experts of 2,304 rows x 2,304, 4,096 pairs = one 512-token pass,
+BM 32 BN 64, IQ2_XXS and Q8_0 weights; variants edit the kernel on the VM and make the result wrong; one GPU, the timing lock held for the
+second series; 2026-12-01). Time per grouped GEMM, IQ2_XXS / Q8_0:
+
+| Variant | IQ2_XXS ms | Q8_0 ms |
+|---|---|---|
+| kernel as it is | 2.532 | 3.170 |
+| no mma | 2.146 (-15 %) | 2.957 (-7 %) |
+| decode without the F16 conversion store | 2.446 (-3 %) | 3.112 (-2 %) |
+| no weight load and no decode | 1.736 (-31 %) | 2.519 (-21 %) |
+| no activation load (cp.async) | 2.048 (-19 %) | 2.743 (-13 %) |
+| no epilogue (reduction and store) | 2.430 (-4 %) | 3.042 (-4 %) |
+
+The parts overlap, so they do not add up; reading: even with no weight stream and no decode the kernel takes 1.74 ms (llama.cpp's whole
+MMQ takes 1.7 ms for the same GEMM), the activation reads cost 19 % (each block re-reads the 147 KB activation tile of its task, 36 blocks per
+task: 1.4 GB of L2 traffic per GEMM), the F16 conversion (what an int8 path would drop) costs 3 %, and the mma 15 %. The int8 expert path
+would therefore take at most the conversion share and part of the mma share (about 10 to 15 % of this GEMM at best) while it adds one float
+conversion per output and 16 values (the weights carry a scale per 16 values: 2.5 G conversions per pass at 16 per clock and SM, as
+much as the whole GEMM). Decision: do not build the int8 path now; attack the activation reads and the serial chunk structure first.
+
+Plan (written before the run): `k_ik_gemm_split<T, BN>` with BN = 128 (eight warps: warps 4 to 7 take the second 64 weight rows; the
+four-warp sums per column are unchanged, so the numbers are identical to BN = 64). Switch `TONA_IK_BN32=128` (default 64). Expectation: the
+activation share halves, expert GEMM -9 % (-16 ms of 176 ms per 512-token pass), prefill +4 % at 512 tokens, 0 from 768 tokens (those use
+the 64-row tile); tolerance +-50 %. Check 1: unit test of `check_half<32, 128>`; check 2 (bit-exactness): wide hash of the 4K prompt
+equal for BN 64 and 128; check 3 (speed): AB/BA, 4 rounds, same binary, one arm at a time on GPU 0 under the timing lock, 512-token prompt
+and 4,096 (the 4K prompt runs 2,048-token chunks: no change expected, control). Active tooling: `TONA_IK_BN32`.
+
+Result (2026-12-01, quiet check says do not measure because another job holds VRAM on the second GPU; GPU 0 free, timing lock held,
+one arm at a time, order 64 / 128 in odd rounds and 128 / 64 in even rounds, 4 rounds, `TONA_IK_BN32` 64 against 128, same binary):
+
+| Prompt | BN 64 tok/s (4 runs) | BN 128 tok/s (4 runs) | Change |
+|---|---|---|---|
+| 512 tokens | 1,613.0 to 1,613.1, mean 1,612.9 | 1,523.7 to 1,527.6, mean 1,524.8 | -5.5 % |
+| 4,096 (chunks of 2,048, control) | 2,006.6 to 2,007.2 | 2,005.7 to 2,006.7 | 0.0 % |
+
+Bit-exactness: wide logits hash `efdcc1bf1bc14625` for both widths (4,096 tokens, chunks of 512, `TONA_DETERMINISTIC=1`); unit test
+`check_half<32, 128>` ok for all 13 types. The expectation (-9 % expert GEMM, +4 % prefill) is wrong in sign: halving the grid per task (18
+instead of 36 blocks) and the 40 KiB of shared memory per block (24 KiB before: fewer blocks per SM) cost more than the saved activation
+reads. Cause not measured further (no register or occupancy readout on the VM); the activation traffic of the 24 KiB tile stays the
+largest single lever of the ablation above (19 %), with the one-lane-per-load structure of the chunk loop (a wait and a barrier every 64
+values of k) the other. Dropped; the kernel change is not kept. Untried: a deeper cp.async pipeline (3 stages) and 128 values of k
+per chunk at BN 64, which keep the block size and halve the barriers.
