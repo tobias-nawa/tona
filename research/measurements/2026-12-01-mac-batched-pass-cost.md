@@ -611,3 +611,14 @@ in the log). Logs: `2026-12-01-mac-batched-pass-cost-logs/sweep-bolt-c/`.
 
 Decision: for Bolt the derivation at idle time would use `gamma` as fitted; a Bolt runner needs its own `setup_costs` (the Ornith
 one is for the qwen35moe runner only). Not done: the A/B of the derived costs on Bolt, the run of a Bolt server with the idle fit.
+
+### Result of the check: 16K x 2 under `TONA_DETERMINISTIC=1` (2026-12-01 16:33 to 16:46, 2 starts, build `10ecc47c`)
+
+All 8 rounds (2 starts x 1 prefill and 3 reuse rounds) give the same text: slot 0 `...9df35b`, slot 1 `...6c0f14`, in both
+starts. Combined decode of the reuse rounds 36.0 to 38.3 tok/s (the numbers move with the load of the shared machine, the text
+does not). The hypothesis holds: with every width bit-identical the text of a slot does not change with the planner's
+choices, so the modes of the production-numerics A/B are different texts, not the machine. The production-numerics result at
+16K x 2 therefore cannot be judged round by round on the combined rate; the repeat compares rounds with equal text and reads the
+pass time per width from the log, which does not depend on the text.
+
+Test conditions: quiet check "do not measure" / "warning", other programs 19 to 27 % of all CPU threads, load 3.6 to 5.8.
