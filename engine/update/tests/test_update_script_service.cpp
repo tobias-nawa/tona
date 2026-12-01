@@ -337,6 +337,7 @@ int main(int argc, char** argv) {
         std::printf("%s\n", u && u->view().enabled ? "enabled" : "not a release");
         return 0;
     }
+    if (skip_as_root("update_script_service")) return 0;
     return run("update_script_service", [argc, argv] {
         g_fake_server = argc > 1 ? argv[1] : "";
         EXPECT(!g_fake_server.empty() && fs::exists(g_fake_server));

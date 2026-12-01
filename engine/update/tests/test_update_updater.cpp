@@ -268,6 +268,7 @@ void test_unreadable_state_blocks_switching_on() {
 }  // namespace
 
 int main() {
+    if (skip_as_root("update_updater")) return 0;
     return run("update_updater", [] {
         test_checks_are_off_by_default();
         test_not_a_release_installation();

@@ -375,9 +375,18 @@ void test_fs_primitives() {
     EXPECT(throws([&] { up::rename_noreplace((dir.path() / "f").string(), (dir.path() / "sub").string()); }));
 }
 
+// As root the refusal is the behaviour: nothing is installed and the error names the reason
+void test_root_is_refused() {
+    Setup s("install-root");
+    const auto out = s.install(make_release("0.3.0", 3));
+    EXPECT(!out.ok && out.error.contains("as root"));
+    EXPECT(s.current().empty());
+}
+
 }  // namespace
 
 int main() {
+    if (running_as_root()) return run("update_install (root)", [] { test_root_is_refused(); });
     return run("update_install", [] {
         test_fresh_install();
         test_second_release_reuses_runtime();

@@ -154,6 +154,7 @@ void test_foreground_plan_refusals() {
 }  // namespace
 
 int main() {
+    if (skip_as_root("update_cmd")) return 0;
     return run("update_cmd", [] {
         test_a_checkout_has_no_update();
         test_up_to_date_changes_nothing();
