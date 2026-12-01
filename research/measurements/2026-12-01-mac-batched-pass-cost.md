@@ -659,3 +659,35 @@ Active tooling: `TONA_METAL_COSTS` per arm, `XDG_CACHE_HOME` one empty directory
 After it, on the same night: end-to-end decode of the build with the half-precision NVFP4 path (C) against the old build for
 Ornith and Bolt (the speed numbers of the pull request), and the A/B of Bolt, old table against derived costs
 (`TONA_METAL_COSTS=1`, 3 cells: 4K x 2, 4K x 4, 16K x 1; 3 starts per arm).
+
+## Result: repeat of the idle-fit A/B on a quiet Mac (2026-12-01 22:04 to 23:24, build `99e47bb3`)
+
+Plan as written above (5 cells, 4 starts per arm, both orders, 3 reuse rounds per start after 1 prefill round, quiet gate
+of the driver, `TONA_METAL_COSTS=0` arm `0` against `=1` arm `I` with the idle fit done before the first request).
+Conditions: quiet check before 22:04 warning (other programs 6.4 % of the CPU; load average 16 from my own build just
+before), after 23:24 ok (other programs 5.9 %, load average 1.2); the gate never paused (no "do not measure").
+Logs: `2026-12-01-mac-batched-pass-cost-logs/ab-night/`.
+
+Combined decode of all agents, tok/s, mean over all reuse rounds of 4 starts x 3 rounds per arm; "equal text" = rounds
+with the same text hash in both arms, compared group by group (the main number where it exists); ms per verify pass =
+1000 / (decode per agent / tokens per pass), per start, mean (text dependent, because the tokens per pass follow the text):
+
+| Cell | Arm 0 (old table) | Arm I (idle fit) | I against 0, all rounds | I against 0, equal text (rounds 0/I) | ms per pass 0 / I |
+|---|---|---|---|---|---|
+| Ornith 4K x 2 | 51.17 | 53.07 | +3.7 % | none (1 text in 0, 3 in I) | 66.2 / 70.9 |
+| Ornith 4K x 4 | 62.35 | 63.11 | +1.2 % | +1.5 % (12/10) | 92.0 / 97.5 |
+| Ornith 16K x 1 | 30.77 | 30.90 | +0.4 % | none (1 text in 0, 2 in I) | 57.9 / 58.1 |
+| Ornith 16K x 2 | 38.75 | 38.57 | -0.5 % | -2.2 % (7/4) | 96.9 / 99.1 |
+| Ornith 32K x 1 | 26.11 | 26.32 | +0.8 % | +0.8 % (12/12) | 90.8 / 83.6 |
+
+Reading against the plan (expectation: +-2 % everywhere, the idle fit pays where the old table was wrong):
+- The mean over the five cells is +1.1 %; no cell is clearly faster than noise except 4K x 2 (+3.7 %), where the two arms
+  produce different texts, so the gain is not separable from the text.
+- 16K x 2 is -2.2 % at equal text (7 against 4 rounds) and -2.5 % in the first run: the loss at this shape repeats, about
+  2 %, with the verify pass 2 % slower (96.9 against 99.1 ms). A finding, not noise; the cause is not established (the
+  derived costs choose a slightly different draft width at two slots at 16K; the old table was tuned on this very shape).
+- The texts differ between the arms in four of five cells (production numerics: the planner widths change the text of a
+  slot), so the equal-text comparison has few rounds; the earlier determinism check (`TONA_DETERMINISTIC=1`, identical
+  texts in 8 of 8 rounds) stays the proof that the fit changes only the widths.
+- Decision: keep `TONA_METAL_COSTS=1` as the default for Ornith (mean +1.1 %, the one loss is 2 % at one shape and is
+  stated in the pull request); Bolt stays at 0 until its A/B (stage (c)) is run.
