@@ -10,7 +10,7 @@
 #include <csignal>
 #include <thread>
 
-#include "third_party/httplib.h"
+#include "base/io/httplib_include.h"
 #include "third_party/nlohmann/json.hpp"
 #include "update/activate.h"
 

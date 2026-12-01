@@ -16,7 +16,7 @@ Every picture is written as SVG and as PNG (rasterized at 192 dpi with ImageMagi
 Each picture also exists as PNG. Not photographed: "server cannot be reached" (shows machine paths) and "update"
 (needs a release installation). The installer runs in a throwaway home and stops before the download; hardware, free
 memory and free disk are those of the machine that makes the picture. The stub serves
-`engine/tests/data/client/status-decode.json` through `scripts/status-stub.py`; the number after "last" in the write-rate
+`engine/client/tests/data/status-decode.json` through `scripts/status-stub.py`; the number after "last" in the write-rate
 line varies by one token per second.
 
 ## The control centre against the real server

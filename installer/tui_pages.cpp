@@ -83,6 +83,8 @@ Element Wizard::machine_body() {
         l.push_back(
             hbox({ui::plain(ui::pad("Your class", 16)), ui::title(class_title(*c, st_.match.exact, h.os == "macos"))}));
         l.push_back(ui::plain(ui::pad("Models", 16) + model_names_of(st_.match.cls)));
+    } else if (st_.match.no_gpu) {
+        l.push_back(hbox({ui::plain(ui::pad("Your class", 16)), ui::title("none, no GPU with a known memory size")}));
     }
     for (const Note& n : st_.module ? st_.module->check(h, s()) : std::vector<Note>{})
         l.push_back(n.warn ? ui::bad(ui::fit("! " + n.text, 78)) : ui::warn(ui::fit("· " + n.text, 78)));

@@ -3,10 +3,10 @@
 #include <algorithm>
 #include <set>
 
-#include "core/model_list.h"
-#include "core/theme.h"
-#include "tests/list_testkit.h"
-#include "tests/test_support.h"
+#include "core/ui/model_list.h"
+#include "core/ui/theme.h"
+#include "testing/list_testkit.h"
+#include "testing/test_support.h"
 
 using namespace tona::install;
 using namespace tona::test;

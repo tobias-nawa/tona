@@ -1,6 +1,6 @@
 # The control centre: `tona`
 
-One program (`engine/tools/tona.cpp`): the guided setup, control centre (four pages, 80 x 24), commands without a screen,
+One program (`engine/apps/tona.cpp`): the guided setup, control centre (four pages, 80 x 24), commands without a screen,
 coding agents, background server, updater. Everything a page does is also a command.
 
 ## Pages

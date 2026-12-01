@@ -16,7 +16,6 @@
 
 #include "core/cli_args.h"
 #include "core/flow.h"
-#include "core/model_list.h"
 #include "core/progress.h"
 #include "core/report.h"
 #include "core/room.h"
@@ -24,6 +23,7 @@
 #include "core/space.h"
 #include "core/start.h"
 #include "core/steps.h"
+#include "core/ui/model_list.h"
 #include "ftxui/component/component.hpp"
 #include "ftxui/component/screen_interactive.hpp"
 #include "ftxui/dom/elements.hpp"

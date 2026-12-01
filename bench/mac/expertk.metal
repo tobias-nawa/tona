@@ -1,5 +1,5 @@
 // Expert mat-vec kernels for the Coder's expert types, first cut for timing (M0), not the backend's kernels.
-// The host prepends the IQ tables from engine/model/quant_tables.h (converted to MSL) and decode.metal (the group
+// The host prepends the IQ tables from engine/gguf/quant_tables.h (converted to MSL) and decode.metal (the group
 // decoders and rows_dot) before compiling.
 // Layout: one simdgroup per R output rows (gate/up: the same rows of both, fused with SiLU); lanes stride over the
 // groups of 8 of a row; B tokens share every decoded group, R rows share every input load. R = 1 or 4.

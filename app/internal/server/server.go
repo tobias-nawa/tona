@@ -10,8 +10,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tobias-nawa/tona/app/internal/agent"
 	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/engine"
+	"github.com/tobias-nawa/tona/app/internal/enginectl"
 	"github.com/tobias-nawa/tona/app/internal/notes"
 )
 
@@ -24,12 +26,15 @@ const maxBody = chats.MaxContent + 4<<10
 
 // Config is everything the server needs; the caller opens the stores and reads the secrets.
 type Config struct {
-	Port   string // the port it listens on; the Host and Origin checks are built from it
-	Token  string // the app token from LoadToken
-	Engine *engine.Client
-	Chats  *chats.Store
-	Notes  *notes.Store
-	Web    fs.FS // the UI files, index.html at the root
+	Port    string // the port it listens on; the Host and Origin checks are built from it
+	Token   string // the app token from LoadToken
+	Engine  *engine.Client
+	Chats   *chats.Store
+	Notes   *notes.Store
+	Search  Searcher              // nil: the search route answers that it is not available
+	Agent   *agent.Runner         // the chat about the notes
+	Control *enginectl.Controller // nil: the app cannot start or stop the engine
+	Web     fs.FS                 // the UI files, index.html at the root
 }
 
 // New returns the handler with every check in front of every route.
@@ -45,6 +50,8 @@ func New(cfg Config) http.Handler {
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("GET /api/engine", s.sessions.require(s.engineStatus))
+	mux.HandleFunc("POST /api/engine/start", s.sessions.require(s.engineStart))
+	mux.HandleFunc("POST /api/engine/stop", s.sessions.require(s.engineStop))
 	mux.HandleFunc("GET /api/chats", s.sessions.require(s.listChats))
 	mux.HandleFunc("POST /api/chats", s.sessions.require(s.createChat))
 	mux.HandleFunc("GET /api/chats/{id}", s.sessions.require(s.getChat))
@@ -52,6 +59,8 @@ func New(cfg Config) http.Handler {
 	mux.HandleFunc("DELETE /api/chats/{id}", s.sessions.require(s.deleteChat))
 	mux.HandleFunc("POST /api/chats/{id}/messages", s.sessions.require(s.sendMessage))
 	s.notesRoutes(mux)
+	s.searchRoutes(mux)
+	s.noteChatRoutes(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "No such API route.")
 	})
@@ -104,11 +113,6 @@ func (s *api) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
-}
-
-func (s *api) engineStatus(w http.ResponseWriter, r *http.Request) {
-	st := s.cfg.Engine.Health(r.Context())
-	writeJSON(w, http.StatusOK, map[string]any{"url": s.cfg.Engine.URL(), "status": st})
 }
 
 // readJSON decodes a JSON body of at most maxBody bytes, sent as application/json (which a cross-origin form cannot

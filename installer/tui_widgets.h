@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 
-#include "core/theme.h"
+#include "core/ui/theme.h"
 #include "ftxui/component/event.hpp"
 #include "ftxui/dom/elements.hpp"
 #include "ftxui/screen/screen.hpp"

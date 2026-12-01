@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-#include "client/text.h"
+#include "client/views/text.h"
 #include "core/flow.h"
 #include "core/hw.h"
 #include "core/module.h"

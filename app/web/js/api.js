@@ -41,12 +41,17 @@ export const api = {
   session: () => json("GET", "/api/session"),
   signOut: () => json("DELETE", "/api/session"),
   engine: () => json("GET", "/api/engine"),
+  engineStart: () => json("POST", "/api/engine/start", {}),
+  engineStop: () => json("POST", "/api/engine/stop", { confirm: true }),
   chats: () => json("GET", "/api/chats"),
   createChat: () => json("POST", "/api/chats", { title: "" }),
   chat: (id) => json("GET", `/api/chats/${encodeURIComponent(id)}`),
   rename: (id, title) => json("PATCH", `/api/chats/${encodeURIComponent(id)}`, { title }),
   remove: (id) => json("DELETE", `/api/chats/${encodeURIComponent(id)}`),
 };
+
+// search answers the search field with hits of every kind, a few per kind.
+api.search = async (query, signal) => (await call("GET", `/api/search?${new URLSearchParams({ q: query })}`, undefined, signal)).json();
 
 const q = (params) => new URLSearchParams(params).toString();
 
@@ -59,18 +64,26 @@ export const notesApi = {
   rename: (path, name) => json("POST", "/api/notes/rename", { path, name }),
   move: (path, parent) => json("POST", "/api/notes/move", { path, parent }),
   remove: (path, children) => json("POST", "/api/notes/delete", { path, children }),
-  links: (path, text) => json("POST", "/api/notes/links", { path, text }),
   versions: (path) => json("GET", `/api/notes/versions?${q({ path })}`),
   version: (path, id) => json("GET", `/api/notes/version?${q({ path, id })}`),
   restore: (path, version) => json("POST", "/api/notes/restore", { path, version }),
   journal: () => json("GET", "/api/notes/journal"),
   undo: () => json("POST", "/api/notes/undo", {}),
   untrash: (entry) => json("POST", "/api/notes/trash/restore", { entry }),
+  chat: () => json("GET", "/api/notes/chat"),
+  chatReset: () => json("POST", "/api/notes/chat/reset", {}),
+  chatAnswer: (id, allow) => json("POST", "/api/notes/chat/answer", { id, allow }),
+  undoTask: (task) => json("POST", "/api/notes/undo-task", { task }),
 };
 
 // send posts a message and calls onEvent(name, data) for each server-sent event of the answer.
 export async function send(id, content, signal, onEvent) {
-  const res = await call("POST", `/api/chats/${encodeURIComponent(id)}/messages`, { content }, signal);
+  return stream(`/api/chats/${encodeURIComponent(id)}/messages`, { content }, signal, onEvent);
+}
+
+// stream posts a JSON body and calls onEvent(name, data) for each server-sent event of the answer.
+export async function stream(path, body, signal, onEvent) {
+  const res = await call("POST", path, body, signal);
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";

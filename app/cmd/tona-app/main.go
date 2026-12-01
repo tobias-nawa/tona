@@ -20,15 +20,21 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/tobias-nawa/tona/app/internal/agent"
 	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/engine"
+	"github.com/tobias-nawa/tona/app/internal/index"
 	"github.com/tobias-nawa/tona/app/internal/notes"
 	"github.com/tobias-nawa/tona/app/internal/server"
 	"github.com/tobias-nawa/tona/app/web"
 )
 
+// searchSyncEvery: how often the index looks for pages changed outside the app; changes through the app show at once.
+const searchSyncEvery = 30 * time.Second
+
 type options struct {
 	port, engineURL, keyFile, dataDir, tokenFile string
+	engineControl, engineLog                     string
 	newToken, open                               bool
 }
 
@@ -65,6 +71,9 @@ func parseFlags(args []string) (options, error) {
 	fl.StringVar(&o.keyFile, "engine-key-file", defaultKeyFile(), "file with the engine key (none: no key is sent)")
 	fl.StringVar(&o.dataDir, "data-dir", defaultDataDir(), "folder for the chats and notes")
 	fl.StringVar(&o.tokenFile, "token-file", configPath("app-token"), "file with the sign-in token (mode 0600)")
+	fl.StringVar(&o.engineControl, "engine-control", "auto",
+		"start and stop the engine through this tona program: auto (next to tona-app, else on PATH), off, or an absolute path")
+	fl.StringVar(&o.engineLog, "engine-log", "", "engine log file whose tail explains a failed start (Linux: the journal of the user service)")
 	fl.BoolVar(&o.newToken, "new-token", false, "replace the sign-in token; every browser signs in again")
 	fl.BoolVar(&o.open, "open", false, "open the sign-in link in the browser")
 	if err := fl.Parse(args); err != nil {
@@ -128,7 +137,30 @@ func run(o options) error {
 	if err != nil {
 		return fmt.Errorf("port %s is busy: another tona-app runs there, or start with --port (%w)", o.port, err)
 	}
-	srv := server.NewHTTPServer(server.New(server.Config{Port: o.port, Token: token, Engine: eng, Chats: store, Notes: pages, Web: ui}))
+	hist, err := agent.OpenHistory(filepath.Join(o.dataDir, "notes-chat.json"))
+	if err != nil {
+		return err
+	}
+	ix, err := index.Open(filepath.Join(o.dataDir, "index.db"))
+	if err != nil {
+		return err
+	}
+	defer ix.Close()
+	syncer := index.NewSyncer(ix, pages, store)
+	ctx, stop := context.WithCancel(context.Background())
+	synced := make(chan struct{})
+	go func() { syncer.Run(ctx, searchSyncEvery); close(synced) }()
+	defer func() { stop(); <-synced }() // before ix.Close: no pass runs on a closed index
+	runner := &agent.Runner{Engine: eng, Notes: pages, Find: syncer.FindNotes, History: hist, Confirms: &agent.Confirms{}}
+	ctl, err := openControl(o, eng.URL())
+	if err != nil {
+		return err
+	}
+	if ctl != nil {
+		defer ctl.Close()
+	}
+	srv := server.NewHTTPServer(server.New(server.Config{Port: o.port, Token: token, Engine: eng, Chats: store, Notes: pages,
+		Control: ctl, Agent: runner, Search: syncer, Web: ui}))
 	announce(o, token)
 	return serve(srv, ln)
 }

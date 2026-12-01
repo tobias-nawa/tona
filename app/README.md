@@ -18,8 +18,24 @@ Not part of a release yet.
 | Chats | new, list, rename, delete; one JSON file per chat |
 | Answers | streamed from the engine's `/v1/chat/completions`, thinking shown folded, Stop keeps the part written |
 | Notes | page tree, links, backlinks, versions, undo; works without the engine ([Notes](#notes)) |
+| Search | one field for notes and chats ([Search](#search)) |
 | Sources, canvas | shown as coming |
+| Engine | Start in the chat banner, Start and Stop in Settings; progress while the model loads; the output and the log tail when a start fails ([Engine control](#engine-control)) |
 | Settings | engine address and state, sign out |
+
+## Search
+
+One index for notes and chats: `<data-dir>/index.db` (SQLite, mode 0600, `secure_delete` on). Press Ctrl+K (Cmd+K on a Mac) or use Search; hits show while you type, a few per group.
+
+| Part | Rule |
+|---|---|
+| Matching | two FTS5 tables (the trigram table only for queries of up to 6 words) over the same chunks: trigram (any part of a word, identifiers, `"quoted phrases"`) and porter (word forms, the last word also as a prefix); words under 3 letters are matched in the text; the two lists are fused by reciprocal rank (k = 60); a page or chat shows once, with its best chunk |
+| Chunks | notes by heading, chats by message, at most 1500 characters; a page without text is found by its name |
+| Kept current | after every change through the app, at start, and every 30 seconds for changes made outside it; a page or chat deleted while the app was stopped is removed at start |
+| Delete | removes the text at once and purges the index (merge, truncate the log): the text is in no file of the index afterwards; an edit starts the same purge in the background (one at a time, a search never waits for it), so its old text is out of the files within the purge time, about 0.3 s at 10,000 chunks; one purge also runs at start, in case the app died with one pending |
+| Rebuilt | the file is derived: it is built again when missing, damaged or of another schema version |
+| Chat about the notes | `search_notes` is served from the same index |
+| Speed | queries as typed: p95 under 45 ms on 10,000 chunks; a pasted sentence (more than 6 words) is answered by the word arm alone: p95 under 90 ms at 18,000 chunks ([measurement](../research/measurements/2026-11-30-search-lexical-latency.md)) |
 
 ## Notes
 
@@ -32,8 +48,36 @@ Notes are Markdown files in `<data-dir>/notes/`: `Page.md` and a folder `Page/` 
 | Links | relative Markdown links, `[text](../Other/Page.md#part)`; a rename or move rewrites every link that points into or out of the moved pages |
 | Backlinks | computed from the files, also after edits outside tona-app |
 | Versions | every save is a version; `<notes>/.tona-history/` holds versions, deleted pages and the journal |
-| Undo | steps back through one journal across all pages; History restores deleted pages |
-| Shown | headings, paragraphs, lists, quotes, code, bold, italic, links; other Markdown shows as text; no HTML |
+| Undo | steps back through one journal across all pages; Changes lists the operations and restores deleted pages; History in the page header lists its versions |
+| Shown | headings, paragraphs, lists, tables, quotes, code, bold, italic, links; other Markdown shows as text; no HTML |
+
+### Chat about the notes
+
+The right column of the notes view is a chat with the model about the notes. The engine gets a list of functions (OpenAI `tools` format); tona-app runs each call against the notes store, never the browser.
+
+| Part | Rule |
+|---|---|
+| Functions | list, search (text), read, create, write, append, rename, move, link, delete; no command, no file outside the notes, no network |
+| One task | all changes of one request carry one task id in the journal; "Undo this task" takes them all back, across pages, as long as no later change exists |
+| Marked | a page the model changed says "Changed by tona: <request>" with an Undo |
+| Asks first | deleting child pages, more than 2000 bytes of text or the third page of a task, and a rewrite that cuts a long page by half, wait for Allow or Don't allow; no answer in 10 minutes, a closed request or a refusal is a no |
+| Limits | 10 steps and 30 calls per request, 16 KiB per result, one request at a time |
+| Stored | `<data-dir>/notes-chat.json` (0600), one conversation, 200 messages at most |
+
+Not built yet: inserting images (needs attachments), search by meaning (#48).
+
+## Engine control
+
+tona-app runs the `tona` program of the installation with one fixed argument, `start` or `stop`. `tona start` knows how the engine is installed (user service of a release, recipe of a checkout), so the app does not.
+
+| Part | Rule |
+|---|---|
+| Program | `--engine-control auto` finds `tona` next to tona-app, else on `PATH`, once at start; `off` or an absolute path also work; the program must be an executable file that no other user can write |
+| Port | `tona` uses its own settings, so the engine address of tona-app must match them |
+| Scope | only for an engine on this PC (`http://127.0.0.1:PORT`); no restart, no other command |
+| Stop | the page asks first; the route needs `"confirm": true` |
+| Failure | the output of `tona start` and the last 20 log lines (`--engine-log FILE`, else on Linux the journal of the user service since the start) |
+| One at a time | a second start or stop answers 409 until the first has ended |
 
 ## Options
 
@@ -43,6 +87,8 @@ Notes are Markdown files in `<data-dir>/notes/`: `Page.md` and a folder `Page/` 
 | `--engine` | `http://127.0.0.1:8662`; plain HTTP only to a loopback address, else `https://` |
 | `--engine-key-file` | `TONA_API_KEY_FILE`, else `~/.config/tona/api-key`; no file: no key is sent |
 | `--data-dir` | `~/.local/share/tona/app` (macOS `~/Library/Application Support/tona/app`, Windows `%LocalAppData%\tona\app`) |
+| `--engine-control` | `auto` (see [Engine control](#engine-control)) |
+| `--engine-log` | none |
 | `--token-file` | `~/.config/tona/app-token` |
 | `--new-token` | replace the token: every browser signs in again |
 | `--open` | open the sign-in link in the browser |
@@ -60,6 +106,8 @@ Notes are Markdown files in `<data-dir>/notes/`: `Page.md` and a folder `Page/` 
 | Files | chat ids are 128 random bits made by the app; only names of that form become paths; files 0600, folder 0700, written atomically |
 | Note paths | every path is split and checked name by name (no `..`, no separators, no Windows device names), then opened through an `os.Root` of the notes folder; every component is also checked with `Lstat`, and a link is refused; the hidden history folder is out of reach of page paths; a page changed by another writer is not overwritten (revision check) |
 | Note text | drawn by an own renderer into DOM nodes; links only to other notes or `https:` (shown as text plus an "open" link for a new tab, no credentials in the address); images are text |
+| Model functions | arguments are checked in tona-app and every path goes through the same name and path checks as the notes routes; page text reaches the model only as function results, and the instruction calls it data; no function reaches the network or runs a command; big deletes ask the user |
+| Engine control | the browser sends no command, argument, path or environment: the routes take `{}` or `{"confirm":true}` and unknown fields are refused; the program is fixed at start; the same Host, Origin, Fetch Metadata, header and session checks as every route |
 | Engine key | read from its file, sent only to the engine, never to the browser; never through a proxy |
 
 ## Code
@@ -69,6 +117,7 @@ Notes are Markdown files in `<data-dir>/notes/`: `Page.md` and a folder `Page/` 
 | `cmd/tona-app` | flags, folders, start, sign-in link |
 | `internal/server` | HTTP routes, Host/Origin/Fetch Metadata checks, CSP, token and sessions, SSE to the browser |
 | `internal/engine` | client of the engine API: health, streamed chat |
+| `internal/enginectl` | runs `tona start` and `tona stop` in the background, one job at a time |
 | `internal/chats` | the chat files |
 | `internal/notes` | the note files: name and path checks, link scanner and rewriter, versions, journal |
 | `web/` | HTML, CSS and JavaScript without a build tool, embedded into the program; fonts under the SIL OFL 1.1 |

@@ -1,0 +1,55 @@
+# The program `tona` and its library (client/)
+# The program `tona`: control centre (ANSI, no UI library), the guided setup (FTXUI), commands without a screen, coding
+# agents, background server. It reads and writes the settings with the installer's core (installer/core.cmake), so one
+# parser, one catalog and one model download serve the installer and the client.
+set(TONA_INSTALLER_CORE_DIR ${PROJECT_SOURCE_DIR}/../installer)
+include(${TONA_INSTALLER_CORE_DIR}/core.cmake)
+include(${TONA_INSTALLER_CORE_DIR}/setup.cmake)  # `tona setup` and FTXUI
+set(TONA_CLIENT_SOURCES ${CMAKE_CURRENT_LIST_DIR}/views/text.cpp ${CMAKE_CURRENT_LIST_DIR}/views/format.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/views/server_view.cpp ${CMAKE_CURRENT_LIST_DIR}/views/languages.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/offer.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/env.cpp ${CMAKE_CURRENT_LIST_DIR}/control.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/commands/doctor.cpp ${CMAKE_CURRENT_LIST_DIR}/settings.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/views/ui.cpp ${CMAKE_CURRENT_LIST_DIR}/views/keys.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/views/keys_pages.cpp ${CMAKE_CURRENT_LIST_DIR}/views/view.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/views/view_util.cpp ${CMAKE_CURRENT_LIST_DIR}/views/view_start.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/views/view_states.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/views/view_models.cpp ${CMAKE_CURRENT_LIST_DIR}/views/view_models_data.cpp ${CMAKE_CURRENT_LIST_DIR}/views/view_agents.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/views/view_settings.cpp ${CMAKE_CURRENT_LIST_DIR}/views/view_modal.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/views/screen.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/history.cpp ${CMAKE_CURRENT_LIST_DIR}/commands/commands.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/commands/commands_more.cpp ${CMAKE_CURRENT_LIST_DIR}/feed.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/app.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/app_actions.cpp ${CMAKE_CURRENT_LIST_DIR}/views/term.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/poller.cpp ${CMAKE_CURRENT_LIST_DIR}/agents/agent.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/agents/agent_claude.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/agents/agent_opencode.cpp ${CMAKE_CURRENT_LIST_DIR}/agents/agent_junie.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/agents/agent_pi.cpp ${CMAKE_CURRENT_LIST_DIR}/agents/agent_server.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/agents/agent_launch.cpp ${CMAKE_CURRENT_LIST_DIR}/commands/service_cmd.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/foreground.cpp ${CMAKE_CURRENT_LIST_DIR}/commands/update_cmd.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/commands/manage_cmd.cpp)
+add_library(tona_client STATIC ${TONA_CLIENT_SOURCES})
+target_include_directories(tona_client PUBLIC ${PROJECT_SOURCE_DIR})
+target_link_libraries(tona_client PUBLIC tona_install_core tona_update ${TONA_THREAD_LIB} ${TONA_NET_LIB})
+add_executable(tona ${PROJECT_SOURCE_DIR}/apps/tona.cpp)
+target_link_libraries(tona PRIVATE tona_client tona_setup)
+tona_unit_test(client_update SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_update.cpp LIBS tona_client)
+tona_unit_test(agent_commands SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_agent_commands.cpp LIBS tona_client)
+tona_unit_test(agent_launch SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_agent_launch.cpp LIBS tona_client)
+tona_unit_test(service_cmd SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_service_cmd.cpp LIBS tona_client)
+tona_unit_test(update_cmd SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_update_cmd.cpp LIBS tona_client)
+tona_unit_test(tona_main SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_tona_main.cpp LIBS tona_client ARGS
+    $<TARGET_FILE:tona>)
+add_dependencies(test_tona_main tona)
+tona_unit_test(client_text SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_text.cpp LIBS tona_client)
+tona_unit_test(client_state SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_state.cpp LIBS tona_client
+               ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
+tona_unit_test(client_views SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_views.cpp LIBS tona_client
+               ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
+tona_unit_test(client_models_view SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_models_view.cpp LIBS tona_client
+               ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
+tona_unit_test(client_commands SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_commands.cpp LIBS tona_client
+               ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
+tona_unit_test(client_center SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_center.cpp LIBS tona_client)
+tona_unit_test(client_stub SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_stub.cpp LIBS tona_client
+               ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
