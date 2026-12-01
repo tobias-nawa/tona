@@ -16,6 +16,7 @@ scripts/build-fresh.sh "$build" tona-server || exit 2
 port=${PORT:-8093}
 model=work/models/ornith-1.5-35b-a3b/Ornith-1.5-35B-Q4_K_M.gguf
 limit=$(( $(awk '/^MemTotal:/ {print $2}' /proc/meminfo) / 1048576 - 6 ))G
+mkdir -p work/tmp
 log=$(mktemp -d work/tmp/slice-ab.XXXXXX)
 pid=""
 stop_server() {
