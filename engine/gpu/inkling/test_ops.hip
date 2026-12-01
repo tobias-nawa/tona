@@ -307,6 +307,9 @@ int main() {
     test_attend("attend_rel (global, 7 tokens, 2500)", 2500, 7, 0, 0);
     test_attend("attend_rel (ring, 40 tokens, 1300)", 1300, 40, 1024, 1280);
     test_attend("attend_rel (ring, 40 tokens, 100)", 100, 40, 1024, 1280);
+    test_attend("attend_rel (global, 100 tokens, 3000)", 3000, 100, 0, 0);
+    test_attend("attend_rel (ring, 100 tokens, 2000)", 2000, 100, 1024, 1280);
+    test_attend("attend_rel (global, 13 tokens, 0)", 0, 13, 0, 0);
     std::printf(fails ? "FAILED: %d\n" : "all passed\n", fails);
     return fails != 0;
 }

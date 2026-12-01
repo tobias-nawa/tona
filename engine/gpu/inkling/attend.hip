@@ -159,7 +159,10 @@ __global__ void __launch_bounds__(kWaves* kWave) k_attend_wave(AttendRel a) {
 }  // namespace
 
 void attend_rel(const AttendRel& a, hipStream_t s) {
-    static const bool wave_kernel = tona::env::integer("TONA_INKLING_ATTN", 1) != 0;
+    static const int mode =
+        (int)tona::env::integer("TONA_INKLING_ATTN", 2);  // 0: one block per query head, 1: wave, 2: tiled
+    if (mode >= 2 && attend_tile_supported(a)) return attend_tile(a, s);
+    const bool wave_kernel = mode != 0;
     if (wave_kernel && a.hd == kHeadDim && a.rel <= kMaxRel) {
         hipLaunchKernelGGL(k_attend_wave, dim3(a.nh, a.tokens), dim3(kWaves * kWave), 0, s, a);
         return;

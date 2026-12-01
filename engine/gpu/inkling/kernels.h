@@ -164,6 +164,9 @@ struct AttendRel {
     const int64_t* pos_dev = nullptr;  // as TauScale
 };
 void attend_rel(const AttendRel& a, hipStream_t s);
+// The query-tiled kernel for several tokens (attend_tile.hip), when the shapes are those of Inkling-2-Mini
+bool attend_tile_supported(const AttendRel& a);
+void attend_tile(const AttendRel& a, hipStream_t s);
 
 // Rows of x: dst[r][0..width) = src[r][0..width) with the row strides in floats (a copy that a graph captures as a
 // kernel)
