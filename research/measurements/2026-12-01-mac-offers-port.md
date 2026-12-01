@@ -105,3 +105,29 @@ production numerics and 128 tokens.
   difference; both would show as a split of the 4 cells. A cell outside this is a finding.
 - **Active tooling**: `TONA_DETERMINISTIC` as named, no other variable, no profiler; no build or other GPU job during
   the run.
+
+### Result of the follow-up (2026-12-01 06:34 to 06:39, build of PR A, 1 start per cell, 4 decode rounds)
+
+| `TONA_DETERMINISTIC` | Tokens per answer | Decode median (min to max), tok/s | Tokens/pass |
+|---|---|---|---|
+| 0 (production) | 128 | 31.07 (30.96 to 31.14) | 1.75 to 1.78 |
+| 0 (production) | 256 | 32.41 (31.38 to 32.59) | 1.98 to 2.01 |
+| 1 | 128 | 32.04 (31.58 to 32.43) | 1.69 to 1.75 |
+| 1 | 256 | 32.66 (32.33 to 33.09) | 1.95 to 2.04 |
+
+- The answer length carries the acceptance difference: 256-token answers give 2.0 tokens per pass in both numerics, 128-token
+  answers 1.7 to 1.8. The first tokens of the summary are accepted less often than the later ones. The numerics move
+  the rate by 0.3 to 3 % (the 128-token cell with exact numerics is 3 % above production; the spread of one cell is
+  up to 3 %), not the acceptance.
+- The anchor of 33.7 came from 256-token answers; with the same length the build gives 32.4 (production) and 32.7
+  (exact numerics), 3.9 and 3.1 % below 33.7, inside the 5 % tolerance. The gap to the 128-token value of the table above
+  (30.8) is the answer length, not a regression of the code or of the merge.
+- The prompt of the point is kept: `work/corpus/anchor-ornith-16k-prompt.txt` (15,179 tokens, 50,862 characters, sha256
+  prefix `561ec95194e0881e`; the head line of `scripts/bench-anchors.py` plus a corpus slice), for later comparisons.
+- The first run of the table above started under a load of 14.8 and the follow-up under 13.3 (builds just before); the
+  A, B and old-base results agree within 0.3 %, so the load did not move them.
+
+Decision (replaces the anchor decision above): the Ornith decode anchor is 32.4 tok/s, measured with the answer length
+of the first anchor (256 tokens) on production numerics on the branch of PR A, because an agent's answers are long and
+the 128-token value understates the rate of the later tokens; 33.7 is not reproduced exactly (-3.9 %), and the
+installer quotes the number the code gives today. Both values lie inside the plus or minus 15 % range of the estimate.

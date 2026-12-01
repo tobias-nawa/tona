@@ -36,11 +36,12 @@ constexpr double MODEL_GPU_GB = 20.5;
 // matching the 3.5K -> 15K MTP decode slope 43.0 -> 33.7 tok/s, research/measurements/2026-11-27-mac-attend-group.md,
 // a slope not measured again on the current code);
 // Bolt 60 KB/pos effective in the uniform-bandwidth model (fitted to 3.5K -> 15K grouped decode 20.3 -> 17.9 tok/s in
-// the same file). Ornith (30.8 tok/s decode with embedded MTP at 16K, 370.9 tok/s prefill at 15K) and Bolt (17.9 tok/s
+// the same file). Ornith (32.4 tok/s decode with embedded MTP at 16K, 370.9 tok/s prefill at 15K) and Bolt (17.9 tok/s
 // decode at 16K, 156.3 tok/s prefill at 15K) keep all experts resident in the 26.8 GB working set
 // (2026-11-27-mac-ornith-anchors.md, 2026-11-27-mac-bolt-anchors.md, 2026-11-28-mac-prefill-tiled.md). The Ornith
-// decode rate was measured again on the merged branch (30.8 tok/s, 1.78 tokens per pass,
-// 2026-12-01-mac-offers-port.md).
+// decode rate was measured again on the merged branch with 256-token answers, the length of the first anchor run (32.4
+// tok/s, 2.0 tokens per pass; 128-token answers give 30.8 and 1.78 because the first tokens of a summary are accepted
+// less often; 2026-12-01-mac-offers-port.md).
 constexpr double KV_BYTES_PER_POS = 0.23e9 / 16384;
 constexpr double KV_READ_ORNITH = 45056.0, KV_READ_BOLT = 60e3;
 struct MacAnchor {
@@ -53,7 +54,7 @@ struct MacAnchor {
 constexpr MacAnchor ANCHORS[] = {
     {"coder-dmt-164", 35.1, 224.8, 32768, 9.8, {3.52, 0.98, 17.0, 0}},
     {"coder-iq1_m", 17.9, 136.2, 16000, 16.0, {3.52, 0.98, 25.2, 0}},
-    {"ornith-1.5-35b-a3b", 30.8, 370.9, 16000, 2.6, {1.17, 0.64, 20.5, KV_READ_ORNITH}},
+    {"ornith-1.5-35b-a3b", 32.4, 370.9, 16000, 2.6, {1.17, 0.64, 20.5, KV_READ_ORNITH}},
     {"nemotron-bolt-74b-a9b-24gb", 17.9, 156.3, 16000, 6.6, {4.97, 0.30, 17.05, KV_READ_BOLT}},
 };
 constexpr double ANCHOR_VRAM_GB = 26.8;  // the working set of the 32 GB M1 Max, as recommend() sets it
