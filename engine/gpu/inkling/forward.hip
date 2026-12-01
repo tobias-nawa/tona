@@ -273,7 +273,7 @@ void Forward::run(const int32_t* tokens, int n, Logits logits) {
     if (n < 1 || n > kChunk) throw std::runtime_error("inkling::Forward: chunk width out of range");
     if (pos_ + n > max_ctx_) throw std::runtime_error("inkling::Forward: context full");
     T_ = n;
-    if (n == 1) prof_->begin();
+    prof_->begin(n == 1 ? "decode" : "prefill");
     embed(tokens, n);
     prof_->mark("embed");
     nb_ = 0;
@@ -282,7 +282,8 @@ void Forward::run(const int32_t* tokens, int n, Logits logits) {
     for (uint32_t il = h_.loop_end; il < h_.n_layer; il++) layer(il, il, false);
     prof_->mark("layers");
     if (logits != Logits::None) head(logits);
-    if (n == 1) prof_->mark("head"), prof_->end();
+    prof_->mark("head");
+    prof_->end();
     pos_ += n;
 }
 

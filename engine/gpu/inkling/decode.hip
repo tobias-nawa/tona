@@ -52,7 +52,7 @@ const std::vector<float>& Forward::decode(int32_t token) {
             if (!exec_) capture_decode();
             HIPCHECK(hipGraphLaunch(exec_, nullptr));
         } else {
-            if (!graph_on_) prof_->begin();
+            if (!graph_on_) prof_->begin("decode");
             decode_body();
             prof_->mark("head");
             prof_->end();

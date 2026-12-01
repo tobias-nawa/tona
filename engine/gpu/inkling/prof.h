@@ -19,17 +19,21 @@ class Prof {
 public:
     Prof() : on_(std::getenv("TONA_INKLING_PROF") != nullptr) {}
     ~Prof() {
-        if (!on_ || calls_ == 0) return;
-        double sum = 0;
-        for (const auto& [n, ms] : total_) sum += ms;
-        std::fprintf(stderr, "inkling prof: %d decode calls, %.3f ms per call\n", calls_, sum / calls_);
-        for (const auto& [n, ms] : total_)
-            std::fprintf(stderr, "  %-14s %8.3f ms/call %5.1f %%\n", n.c_str(), ms / calls_, 100 * ms / sum);
+        if (!on_) return;
+        for (const auto& [kind, calls] : calls_) {
+            double sum = 0;
+            for (const auto& [n, ms] : total_[kind]) sum += ms;
+            std::fprintf(stderr, "inkling prof: %d %s calls, %.3f ms per call\n", calls, kind.c_str(), sum / calls);
+            for (const auto& [n, ms] : total_[kind])
+                std::fprintf(stderr, "  %-14s %9.3f ms/call %5.1f %%\n", n.c_str(), ms / calls, 100 * ms / sum);
+        }
     }
     bool on() const { return on_; }
-    void begin() {
+    // kind: "decode" (one token) or "prefill" (a chunk or a verify pass); the tables are kept apart
+    void begin(const char* kind) {
         if (!on_) return;
         active_ = true;
+        kind_ = kind;
         names_.clear(), events_.clear();
         mark_event();
     }
@@ -45,9 +49,9 @@ public:
         for (size_t i = 0; i < names_.size(); i++) {
             float ms = 0;
             HIPCHECK(hipEventElapsedTime(&ms, events_[i], events_[i + 1]));
-            total_[names_[i]] += ms;
+            total_[kind_][names_[i]] += ms;
         }
-        calls_++;
+        calls_[kind_]++;
     }
 
 private:
@@ -60,10 +64,11 @@ private:
         events_.push_back(pool_[events_.size()]);
     }
     bool on_, active_ = false;
-    int calls_ = 0;
+    std::string kind_;
+    std::map<std::string, int> calls_;
     std::vector<hipEvent_t> pool_, events_;
     std::vector<std::string> names_;
-    std::map<std::string, double> total_;
+    std::map<std::string, std::map<std::string, double>> total_;
 };
 
 }  // namespace tona::gpu::inkling
