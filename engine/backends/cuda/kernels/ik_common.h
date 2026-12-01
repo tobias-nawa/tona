@@ -20,6 +20,42 @@ __device__ inline double ik_block_sum(double v, double* smem) {
     return t;
 }
 
+// Two independent block sums in one pass: each is exactly what ik_block_sum returns (same shuffles, same order of the
+// warps), but the two share the barriers. smem holds 2 doubles per warp.
+__device__ inline void ik_block_sum2(double& a, double& b, double* smem) {
+    const int nw = (int)(blockDim.x >> 5);
+    for (int o = 16; o > 0; o >>= 1) {
+        a += __shfl_down_sync(0xffffffffu, a, o);
+        b += __shfl_down_sync(0xffffffffu, b, o);
+    }
+    if ((threadIdx.x & 31) == 0) smem[threadIdx.x >> 5] = a, smem[nw + (threadIdx.x >> 5)] = b;
+    __syncthreads();
+    double ta = 0, tb = 0;
+    for (int w = 0; w < nw; ++w) ta += smem[w], tb += smem[nw + w];
+    __syncthreads();
+    a = ta, b = tb;
+}
+
+// Float sum of squares of p[start], p[start + stride], ... below d, in that order (a sequential fused chain, as a plain
+// loop gives it), with the loads of U values issued together: the loop carried chain alone cost one L2 latency per
+// value
+template <int U>
+__device__ inline float ik_sumsq(const float* p, int d, int start, int stride) {
+    float acc = 0.0f;
+    for (int i0 = start; i0 < d; i0 += stride * U) {
+        float v[U];
+#pragma unroll
+        for (int u = 0; u < U; ++u) v[u] = i0 + u * stride < d ? p[i0 + u * stride] : 0.0f;
+#pragma unroll
+        for (int u = 0; u < U; ++u)
+            if (i0 + u * stride < d) acc += v[u] * v[u];
+    }
+    return acc;
+}
+
+// Brings the cache line of p into L2 without blocking the thread (the weights of a kernel that follows)
+__device__ inline void ik_prefetch_l2(const void* p) { asm volatile("prefetch.global.L2 [%0];" ::"l"(p)); }
+
 // The same in float, for the wide passes: the double units of this GPU are 1/64 of the float ones
 __device__ inline float ik_block_sum_f(float v, float* smem) {
     for (int o = 16; o > 0; o >>= 1) v += __shfl_down_sync(0xffffffffu, v, o);

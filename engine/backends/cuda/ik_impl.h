@@ -60,6 +60,11 @@ struct IkForward::Impl {
     // y = w x for vector `vec` of the inputs quantized in q (x is the same vector in floats)
     void mv(const TensorInfo& w, IkQuantX& q, int vec, const float* x, float* y);
     // norms: when set, one weight tensor (or null) per query for an RMS norm fused into the mix
+    IkMixArgs mix_args(const std::vector<const float*>& oldest_first, const float* last, const float* queries, int nq,
+                       float* out, const TensorInfo* const* norms = nullptr);
+    void flush_msg_mix();
+    IkMixArgs msg_mix;  // the mix of the loop message, held back to share a launch with the attention mix
+    bool has_msg_mix = false;
     void mix(const std::vector<const float*>& oldest_first, const float* last, const float* queries, int nq, float* out,
              const TensorInfo* const* norms = nullptr);
     IkCtlArgs ctl_args(const Inkling2Loop& L, int c, float* x, const float* message, int slot);

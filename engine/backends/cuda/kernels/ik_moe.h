@@ -32,7 +32,18 @@ static __global__ void k_ik_route_logit(IkRouteArgs a, float* score, float* key)
     const int e = blockIdx.x, t = blockIdx.y;
     const float* x = a.x + (int64_t)t * a.d;
     float part = 0.0f;  // float over a thread's few values, double across the block
-    for (int i = threadIdx.x; i < a.d; i += blockDim.x) part += a.router[(int64_t)e * a.d + i] * x[i];
+    const float* wr = a.router + (int64_t)e * a.d;
+    for (int i0 = threadIdx.x; i0 < a.d; i0 += (int)blockDim.x * 9) {  // 9 loads of each in flight
+        float wv[9], xv[9];
+#pragma unroll
+        for (int u = 0; u < 9; ++u) {
+            const int i = i0 + u * (int)blockDim.x;
+            wv[u] = i < a.d ? wr[i] : 0.0f, xv[u] = i < a.d ? x[i] : 0.0f;
+        }
+#pragma unroll
+        for (int u = 0; u < 9; ++u)
+            if (i0 + u * (int)blockDim.x < a.d) part += wv[u] * xv[u];
+    }
     double acc = part;
     for (int o = 16; o > 0; o >>= 1) acc += __shfl_down_sync(0xffffffffu, acc, o);
     if ((threadIdx.x & 31) == 0) red[threadIdx.x >> 5] = acc;
@@ -45,30 +56,47 @@ static __global__ void k_ik_route_logit(IkRouteArgs a, float* score, float* key)
 
 // grid n_tok, one warp: picks the n_used best keys (ties to the lower index, as the reference) and normalizes the
 // scores of the chosen
+constexpr int kIkKeysPerLane = kIkMaxExperts / 32;  // the keys and the taken flags of a lane stay in registers
+
+// The best key not taken yet over the lane's keys, then over the warp (ties to the lower index, as the reference)
+__device__ inline int ik_best_key(const float (&kv)[kIkKeysPerLane], const bool (&taken)[kIkKeysPerLane],
+                                  int n_expert) {
+    const int lane = threadIdx.x;
+    float bk = -INFINITY;
+    int bi = 0x7fffffff;
+#pragma unroll
+    for (int q = 0; q < kIkKeysPerLane; ++q) {
+        const int e = lane + 32 * q;
+        if (e < n_expert && !taken[q] && kv[q] > bk) bk = kv[q], bi = e;  // ascending e: the first of equal keys stays
+    }
+    for (int o = 16; o > 0; o >>= 1) {
+        const float ok = __shfl_xor_sync(0xffffffffu, bk, o);
+        const int oi = __shfl_xor_sync(0xffffffffu, bi, o);
+        if (ok > bk || (ok == bk && oi < bi)) bk = ok, bi = oi;
+    }
+    return bi == 0x7fffffff ? 0 : bi;  // no key above -inf (a NaN input): stay inside the tensor
+}
+
 static __global__ void k_ik_route_pick(IkRouteArgs a, const float* score_all, const float* key_all) {
-    __shared__ bool taken[kIkMaxExperts];
     const int t = blockIdx.x, lane = threadIdx.x;
     const float* score = score_all + (int64_t)t * a.n_expert;
     const float* key = key_all + (int64_t)t * a.n_expert;
-    for (int e = lane; e < a.n_expert; e += 32) taken[e] = false;
-    __syncwarp();
+    float kv[kIkKeysPerLane];
+    bool taken[kIkKeysPerLane];
+#pragma unroll
+    for (int q = 0; q < kIkKeysPerLane; ++q) {
+        kv[q] = lane + 32 * q < a.n_expert ? key[lane + 32 * q] : 0.0f;
+        taken[q] = false;
+    }
     float sum = 0.0f;
     int chosen[kIkMaxUsed] = {};
     for (int u = 0; u < a.n_used; ++u) {
-        float bk = -INFINITY;
-        int bi = 0x7fffffff;
-        for (int e = lane; e < a.n_expert; e += 32)
-            if (!taken[e] && key[e] > bk) bk = key[e], bi = e;  // ascending e: the first of equal keys stays
-        for (int o = 16; o > 0; o >>= 1) {
-            const float ok = __shfl_xor_sync(0xffffffffu, bk, o);
-            const int oi = __shfl_xor_sync(0xffffffffu, bi, o);
-            if (ok > bk || (ok == bk && oi < bi)) bk = ok, bi = oi;
-        }
-        if (bi == 0x7fffffff) bi = 0;  // no key above -inf (a NaN input): stay inside the tensor
+        const int bi = ik_best_key(kv, taken, a.n_expert);
         chosen[u] = bi;
         sum += score[bi];
-        if (lane == 0) taken[bi] = true;
-        __syncwarp();
+#pragma unroll
+        for (int q = 0; q < kIkKeysPerLane; ++q)
+            if (bi == lane + 32 * q) taken[q] = true;
     }
     if (lane < a.n_used) {
         int e = chosen[0];

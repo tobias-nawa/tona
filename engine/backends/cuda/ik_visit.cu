@@ -30,7 +30,10 @@ void IkForward::Impl::begin_visit(const Inkling2Visit& v) {
     if (!v.messages) return;
     std::vector<const float*> bp;
     for (int i = 0; i < n_bank; ++i) bp.push_back(bank[(size_t)i].as<float>());
-    mix(bp, sc("bank_out", d), w32(*m.layers()[v.layer].loop.msg_query), 4, sc("msg", 4 * d));
+    flush_msg_mix();
+    // Held back: it does not depend on the attention mix of this visit, so both go out in one launch
+    msg_mix = mix_args(bp, sc("bank_out", d), w32(*m.layers()[v.layer].loop.msg_query), 4, sc("msg", 4 * d));
+    has_msg_mix = true;
 }
 
 // The depth mix of the attention inputs (with the input norms when no controller follows); in[j] point into one
@@ -44,12 +47,22 @@ void IkForward::Impl::attention_mix(const Inkling2Visit& v, float* in[3]) {
     const TensorInfo* norms[3] = {L.q_inp_norm, L.k_inp_norm, L.v_inp_norm};
     const TensorInfo* local_norm[3] = {L.attn_norm, nullptr, nullptr};
     if (!L.attn_res_query) {
+        flush_msg_mix();
         for (int j = 0; j < 3; ++j) copy(in[j], cur, d);
         return;
     }
     const bool fused_norm = !v.messages;  // the norm rides in the mix when no controller follows
-    mix(block_ptrs(), cur, w32(*L.attn_res_query), L.local ? 1 : 3, base,
-        fused_norm ? (L.local ? local_norm : norms) : nullptr);
+    if (has_msg_mix) {
+        has_msg_mix = false;
+        launch_ik_depth_mix_pair(msg_mix,
+                                 mix_args(block_ptrs(), cur, w32(*L.attn_res_query), L.local ? 1 : 3, base,
+                                          fused_norm ? (L.local ? local_norm : norms) : nullptr),
+                                 st);
+        prof.mark(kKindMix);
+    } else {
+        mix(block_ptrs(), cur, w32(*L.attn_res_query), L.local ? 1 : 3, base,
+            fused_norm ? (L.local ? local_norm : norms) : nullptr);
+    }
     if (L.local && v.messages)
         for (int j = 1; j < 3; ++j) copy(in[j], in[0], d);
 }
@@ -71,8 +84,16 @@ void IkForward::Impl::attention_inputs(const Inkling2Visit& v, float* in[3]) {
     }
     prof.mark(kPartCtl);
     const TensorInfo* norms[3] = {L.q_inp_norm, L.k_inp_norm, L.v_inp_norm};
-    if (!L.attn_res_query || v.messages)
-        for (int j = 0; j < 3; ++j) rms(in[j], L.local ? L.attn_norm : norms[j], nt);
+    if (!L.attn_res_query || v.messages) {
+        IkNorm3Args n3{};
+        n3.d = (int)h.d, n3.eps = h.rms_eps;
+        for (int j = 0; j < 3; ++j) {
+            const TensorInfo* wt = L.local ? L.attn_norm : norms[j];
+            n3.x[j] = in[j], n3.weight[j] = wt ? w32(*wt) : nullptr;
+        }
+        launch_ik_rmsnorm3(n3, nt, st);
+        prof.mark(kKindRms);
+    }
     if (L.local && !v.messages && L.attn_res_query) in[1] = in[2] = in[0];
 }
 

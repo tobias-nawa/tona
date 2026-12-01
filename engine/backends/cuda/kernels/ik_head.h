@@ -13,15 +13,30 @@
 namespace tona::cuda {
 
 // x [n_tok][d] -> out [n_tok][d]; weight null: none. grid n_tok, 256 threads. out may equal x.
-static __global__ void k_ik_rmsnorm(const float* x, const float* weight, float* out, int d, float eps) {
+__device__ inline void ik_rmsnorm_row(const float* x, const float* weight, float* out, int d, float eps) {
     __shared__ double red[8];
     const float* xr = x + (int64_t)blockIdx.x * d;
-    float part = 0.0f;  // float over a thread's few values, double across the block: the double units are scarce
-    for (int i = threadIdx.x; i < d; i += blockDim.x) part += xr[i] * xr[i];
+    // float over a thread's few values, double across the block: the double units are scarce
+    const float part = ik_sumsq<9>(xr, d, threadIdx.x, blockDim.x);
     const double ss = ik_block_sum((double)part, red);
     const float scale = 1.0f / sqrtf((float)(ss / d) + eps);
     for (int i = threadIdx.x; i < d; i += blockDim.x)
         out[(int64_t)blockIdx.x * d + i] = xr[i] * scale * (weight ? weight[i] : 1.0f);
+}
+
+static __global__ void k_ik_rmsnorm(const float* x, const float* weight, float* out, int d, float eps) {
+    ik_rmsnorm_row(x, weight, out, d, eps);
+}
+
+// Three vectors (the q, k and v inputs of a visit) in one launch, each in place with its own weight. grid (n_tok, 3)
+struct IkNorm3Args {
+    float* x[3];
+    const float* weight[3];
+    int d;
+    float eps;
+};
+static __global__ void k_ik_rmsnorm3(IkNorm3Args a) {
+    ik_rmsnorm_row(a.x[blockIdx.y], a.weight[blockIdx.y], a.x[blockIdx.y], a.d, a.eps);
 }
 
 // logits [n_tok][width]: the first real columns get cap tanh(x / cap), the padding columns -inf. raw [n_tok][real]
@@ -44,6 +59,10 @@ struct IkNormArgs {
 
 inline void launch_ik_rmsnorm(const IkNormArgs& a, cudaStream_t s) {
     k_ik_rmsnorm<<<a.n_tok, 256, 0, s>>>(a.x, a.weight, a.out, a.d, a.eps);
+}
+
+inline void launch_ik_rmsnorm3(const IkNorm3Args& a, int n_tok, cudaStream_t s) {
+    k_ik_rmsnorm3<<<dim3(n_tok, 3), 256, 0, s>>>(a);
 }
 
 // x[i] += y[i]

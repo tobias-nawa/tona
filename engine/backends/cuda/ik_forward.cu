@@ -162,8 +162,8 @@ void IkForward::Impl::note(const char* name, uint32_t slot, const float* dev, si
     trace->note(name, slot, v);
 }
 
-void IkForward::Impl::mix(const std::vector<const float*>& oldest_first, const float* last, const float* queries,
-                          int nq, float* out, const TensorInfo* const* norms) {
+IkMixArgs IkForward::Impl::mix_args(const std::vector<const float*>& oldest_first, const float* last,
+                                    const float* queries, int nq, float* out, const TensorInfo* const* norms) {
     IkMixArgs a{};
     a.queries = queries, a.out = out, a.d = (int)h.d, a.n_queries = nq, a.n_tok = nt, a.eps = 1e-6f;
     a.tok_off = tok_off;
@@ -173,7 +173,20 @@ void IkForward::Impl::mix(const std::vector<const float*>& oldest_first, const f
         a.norm_eps = h.rms_eps;
         for (int j = 0; j < nq; ++j) a.norm_w[j] = norms[j] ? w32(*norms[j]) : nullptr;
     }
-    launch_ik_depth_mix(a, st);
+    return a;
+}
+
+void IkForward::Impl::mix(const std::vector<const float*>& oldest_first, const float* last, const float* queries,
+                          int nq, float* out, const TensorInfo* const* norms) {
+    flush_msg_mix();
+    launch_ik_depth_mix(mix_args(oldest_first, last, queries, nq, out, norms), st);
+    prof.mark(kKindMix);
+}
+
+void IkForward::Impl::flush_msg_mix() {
+    if (!has_msg_mix) return;
+    has_msg_mix = false;
+    launch_ik_depth_mix(msg_mix, st);
     prof.mark(kKindMix);
 }
 
