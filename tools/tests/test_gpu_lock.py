@@ -23,7 +23,8 @@ def make_script(directory: Path, name: str, body: str) -> Path:
 
 
 def start(script: Path, lock: Path, env_extra=None):
-    env = {"PATH": "/usr/bin:/bin", "TONA_GPU_LOCK": str(lock), "TONA_DESKTOP_GUARD": "off", **(env_extra or {})}
+    base = {"PATH": "/usr/bin:/bin", "TONA_GPU_LOCK": str(lock), "TONA_GPU_FREE_CHECK": "0"}
+    env = {**base, "TONA_DESKTOP_GUARD": "off", **(env_extra or {})}
     return subprocess.Popen([str(script)], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
 
@@ -66,7 +67,7 @@ def test_help_starts_nothing_and_takes_no_lock(tmp_path):
 def test_an_outer_flock_without_the_variable_does_not_deadlock(tmp_path):
     lock = tmp_path / "gpu.lock"
     script = make_script(tmp_path, "gpu.sh", 'echo "ran with $TONA_GPU_LOCK_HELD"')
-    env = {"PATH": "/usr/bin:/bin", "TONA_GPU_LOCK": str(lock)}
+    env = {"PATH": "/usr/bin:/bin", "TONA_GPU_LOCK": str(lock), "TONA_GPU_FREE_CHECK": "0"}
     # timeout: a deadlock fails the test instead of hanging it
     done = subprocess.run(["timeout", "10", "flock", str(lock), str(script)], env=env, capture_output=True,
                           text=True, check=False)  # fmt: skip
@@ -77,7 +78,7 @@ def test_an_outer_flock_without_the_variable_does_not_deadlock(tmp_path):
 def test_an_outer_flock_through_a_shell_chain_does_not_deadlock(tmp_path):
     lock = tmp_path / "gpu.lock"
     script = make_script(tmp_path, "gpu.sh", "echo ok")
-    env = {"PATH": "/usr/bin:/bin", "TONA_GPU_LOCK": str(lock)}
+    env = {"PATH": "/usr/bin:/bin", "TONA_GPU_LOCK": str(lock), "TONA_GPU_FREE_CHECK": "0"}
     cmd = ["timeout", "10", "flock", str(lock), "bash", "-c", f"{script}; true"]  # the script is not a direct child
     done = subprocess.run(cmd, env=env, capture_output=True, text=True, check=False)
     assert done.returncode == 0 and done.stdout == "ok\n"

@@ -143,6 +143,21 @@ def with_signal(pgid: int, sig: int) -> None:
 
 
 def group_alive(pgid: int) -> bool:
+    """A live process in the group. A zombie does not count: in a container whose PID 1 does not reap, the killed
+    members stay zombies for good, and waiting for them would last the whole grace period."""
+    if not Path("/proc/self/stat").exists():  # macOS: no /proc
+        return killpg_alive(pgid)
+    for stat in Path("/proc").glob("[0-9]*/stat"):
+        try:
+            fields = stat.read_text().rpartition(")")[2].split()  # state, ppid, pgrp
+        except OSError:
+            continue  # gone
+        if len(fields) > 2 and fields[2] == str(pgid) and fields[0] != "Z":
+            return True
+    return False
+
+
+def killpg_alive(pgid: int) -> bool:
     try:
         os.killpg(pgid, 0)
     except ProcessLookupError:
