@@ -1113,3 +1113,37 @@ Slower, less than the plan's 10 to 25 %: halving the barriers recovers part of t
 end-to-end run. Drop record: 128 k columns per chunk at BN 64. Cause measured in the occupancy section (blocks per SM); the barrier saving is real but smaller than the loss.
 Next lever (profiled bound): the weight decode itself, which the ablation put at the largest share (-31 % when removed); needs fewer registers per decoded fragment to
 keep five blocks.
+
+## Chunk width of the Inkling CUDA prefill: what is fixed today and the cost model (#185)
+
+Today (read from `ik_backend.cu`): the chunk is chosen once at start, by `ik_choose_pass`: 2,048 if the requested context still fits with it (else 1,024,
+else the smallest); `TONA_IK_PREFILL_CHUNK` forces it. The choice came from one measurement on a 4,096-token prompt (512 / 1,024 / 2,048 tokens). It does not
+depend on the depth of the chunk, the card or a time budget.
+
+Plan (written before the run). Question: do the cost t(T, d) = F + (p0 + a d) T of W77's HIP model and its physical bound for a hold on CUDA, on two
+hardware classes (RTX 5060 Ti 16 GB, 448 GB/s; RTX 4090 24 GB, 1,008 GB/s; datasheet bandwidth)? Probe: new mode `tona-ik-dump --chunk-probe` times chunks of
+128, 256, 512, 1,024 and 2,048 tokens after depths of about 0, 1,024, 4,096, 8,192, 16,384 and 24,000 positions (30 samples per round, 2 rounds, prompt of
+32,768 tokens, the widest pass set to 2,048 with `TONA_IK_MAX_PASS`, no logits), then the least-squares fit of F, p0, a (same normal equations as `fit_chunk_cost`, done offline). Bound for a
+(CUDA): the K and V of the global layers (`ik_kv_row_bytes`) are read once per block of 32 queries (`kIkTcQ`), so a_bound = kv_bytes_per_position / 32 /
+bandwidth (HIP: 8 queries per tile). Expectation: F is the weight decode of the experts, about 5 to 15 ms per chunk at the 32-row tile and more at 64 rows
+(tolerance a factor 2; source: the ablation, 2,048-token chunk about 0.95 s total at 2,150 tok/s means p0 around 0.4 ms); a within 1 to 4 times the bound as on HIP
+(2.1 times). Timing arms under the VM-wide lock on GPU 0. Size: 60 chunks per card, about 4 minutes of GPU time per round.
+
+## Prefill with and without cuBLASLt on CUDA (decision for the Windows release)
+
+Plan (written before the run). Question: how much prefill and decode speed does cuBLASLt give the Coder (IQ1_M) and Inkling-2-Mini on CUDA, so that the Windows
+release can decide whether to ship the cuBLASLt DLL? Without the library `engine/backend/cuda/cublaslt.h` does not load (`available()` is false) and the
+prefill paths of the other models fall back (`prefill.h`, `nh_prefill.h`, `q4_prefill.h`).
+Switch: there is none in the code (`TONA_CUDA_LT_CANON` only picks the algorithm rule). The library is in the default path (ldconfig), so an empty
+`LD_LIBRARY_PATH` does not hide it. The arm without it preloads a shim (`LD_PRELOAD=nolt.so`, 10 lines of C, built on the VM, not in the repository) whose `dlopen`
+returns null for any name containing `cublasLt`: the engine sees the library as not installed. Check: the arm prints the `available()` fallback behaviour; an
+Inkling process is checked for loading the library at all (`IkForward` has its own tensor-core kernels; `cublaslt.h` is included only by the three headers above),
+which would make the Inkling cells equal by construction.
+Cells: model (Coder IQ1_M, Inkling-2-Mini IQ3_S) x prompt (4,096 and 16,384 tokens) x arm (cuBLASLt on, off) x 3 rounds, AB/BA by round, one arm at a time
+(`tona-bolt-bench MODEL IDS --prompt N --gen 128 --ctx 18000 --prefill-rounds 1`, 2 prefills per process, the second (warm) one counts; decode is the width-1
+line). Both cards: RTX 5060 Ti (under the timing lock) and RTX 4090. Rates named in every cell: prefill tok/s and decode tok/s of one sequence.
+Expectation: Inkling 0 % (no cuBLASLt in its path); Coder prefill -5 to -25 % without the library (the dense GEMMs of the chunked prefill fall back to the
+engine's own kernels; tolerance wide, no earlier number), decode 0 % (decode does not use it). Size: Coder 5060 Ti prefill about 650 tok/s (cold) so a 16K prompt
+takes about 30 s, 2 prefills + decode 128 tokens ~ 90 s per process; 2 prompts x 2 arms x 3 rounds = 12 Coder processes = 18 min, Inkling 12 processes of
+about 40 s = 8 min; per card about 26 min, both cards run in parallel on different VMs. Decision rule: ship the DLL if Coder prefill gains 10 % or more.
+Smallest size that decides: 3 rounds because the spread of earlier AB runs is below 1 % (the decision threshold of 10 % is far above it).

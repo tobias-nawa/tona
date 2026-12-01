@@ -5,6 +5,8 @@
 // [--check-schedule] [--time N]
 //   --time N: no dump; times the prompt (one token per step, or wide chunks of W tokens with --prefill W) and N greedy
 //   decode steps.
+//   --chunk-probe: no dump; times chunks of 128 to 2,048 tokens at depths up to 24,000 (samples of the chunk cost
+//   model).
 //   --check-schedule: also runs one oracle step and compares the visits it ran with Inkling2Hparams::schedule().
 #include <algorithm>
 #include <chrono>
@@ -33,7 +35,7 @@ struct Options {
     std::set<size_t> trace_pos;
     int time_n = 0, width = 0, prefill = 0;
     int nll_tail = 0, offset = 0;
-    bool nll_ab = false, wide_hash = false;
+    bool nll_ab = false, wide_hash = false, chunk_probe = false;
     bool check_schedule = false, oracle = false;
 };
 
@@ -42,6 +44,7 @@ bool parse_flag(Options& o, const std::string& a) {
     if (a == "--oracle") return o.oracle = true;
     if (a == "--nll-ab") return o.nll_ab = true;
     if (a == "--wide-hash") return o.wide_hash = true;
+    if (a == "--chunk-probe") return o.chunk_probe = true;
     return false;
 }
 
@@ -77,7 +80,8 @@ Options parse(int argc, char** argv) {
     Options o{argv[1], argv[2], argv[3], {}};
     for (int i = 4; i < argc; i++) {
         const std::string a = argv[i];
-        const bool flag = a == "--check-schedule" || a == "--oracle" || a == "--nll-ab" || a == "--wide-hash";
+        const bool flag =
+            a == "--check-schedule" || a == "--oracle" || a == "--nll-ab" || a == "--wide-hash" || a == "--chunk-probe";
         if (!parse_option(o, a, flag || i + 1 >= argc ? nullptr : argv[i + 1]))
             throw std::invalid_argument("unknown option: " + a);
         if (!flag) i++;
@@ -243,6 +247,42 @@ int prefill_run(tona::cuda::IkForward& fw, const std::vector<int32_t>& ids, int 
     return 0;
 }
 
+// Time of chunks of 128 to 2,048 tokens at growing depths, one line per chunk: the samples of the chunk cost model
+// t(T, d) = F + (p0 + a d) T (the depth d is the number of positions before the chunk)
+int chunk_probe(tona::cuda::IkForward& fw, const tona::Inkling2Hparams& h, const std::vector<int32_t>& ids) {
+    size_t globals = 0;  // K and V of the global visits, F16 (ik_kv_row_bytes)
+    for (const tona::Inkling2Visit& v : h.schedule()) globals += !h.is_local(v.layer);
+    std::printf("kv_bytes_per_position %zu (%zu global visits, %u KV heads, head dim %u)\n",
+                globals * 2 * h.n_head_kv * h.head_dim * 2, globals, (unsigned)h.n_head_kv, (unsigned)h.head_dim);
+    fw.warm();
+    const std::vector<int> widths = {128, 256, 512, 1024, 2048};
+    const std::vector<size_t> targets = {0, 1024, 4096, 8192, 16384, 24000};
+    for (int round = 0; round < 2; round++) {
+        fw.reset();
+        size_t done = 0;
+        for (const size_t target : targets) {
+            while (done + 2048 <= target) {  // untimed: fill up to the target depth
+                fw.forward(ids.data() + done, 2048, 0, nullptr);
+                done += 2048;
+            }
+            if (done < target) {
+                fw.forward(ids.data() + done, (int)(target - done), 0, nullptr);
+                done = target;
+            }
+            for (const int w : widths) {
+                if (done + (size_t)w > ids.size()) break;
+                const auto t0 = std::chrono::steady_clock::now();
+                fw.forward(ids.data() + done, w, 0, nullptr);
+                const double ms =
+                    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+                std::printf("probe round %d tokens %d depth %zu ms %.3f\n", round, w, done, ms);
+                done += (size_t)w;
+            }
+        }
+    }
+    return 0;
+}
+
 // The prompt in passes of w tokens against one token per step: the largest and the mean deviation of the logits
 int width_run(tona::cuda::IkForward& fw, const std::vector<int32_t>& ids, int w) {
     fw.warm();
@@ -304,6 +344,7 @@ int run_forward_mode(const Options& o, tona::cuda::IkForward& fw, const tona::In
                       o.width > 0 ? (size_t)o.width : 128, (size_t)o.nll_tail);
     if (o.wide_hash)
         return wide_hash(fw, ids, (size_t)model.hp().vocab, o.width > 0 ? (size_t)o.width : 128, (size_t)o.nll_tail);
+    if (o.chunk_probe) return chunk_probe(fw, model.hp(), ids);
     if (o.prefill > 0 && o.time_n > 0) return time_run(fw, ids, o.time_n, o.prefill);
     if (o.prefill > 0) return prefill_run(fw, ids, o.prefill);
     if (o.width > 0) return width_run(fw, ids, o.width);
