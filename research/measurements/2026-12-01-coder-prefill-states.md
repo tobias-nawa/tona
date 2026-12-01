@@ -299,3 +299,25 @@ after: warning -> warning, unchanged (1.4 GiB VRAM held by others in both).
   load time only and no power afterwards.
 - Decision: the engine runs a short warm-up (one prefill and one decode step through the full path, not visible to a
   request) after the load and before the server reports ready; the cost in load time is measured next.
+
+## Step 4: plan (written before the runs): the warm-up after the load as the default
+
+Change (branch `perf/warmup-after-load`): after the Generator is built and before the engine thread and the ready flag,
+`warm_up()` (`server/warm_up.cpp`) prefills a fixed code-like text (about 350 tokens, no special token) and decodes 8 tokens
+through the full path; the conversation stays as an ordinary one that the next request stashes. On by default for the HIP
+backends (the only measured), `TONA_WARMUP=0` off, `TONA_WARMUP=1` on for another backend. Unit test of the text and the switch.
+
+- Run A (speed, rule 2): `ab.py --workload server --targets 2000:200 --ctx 262144`, both arms the build of the branch, A with
+  `TONA_WARMUP=0`, B default, 12 rounds fixed, exclusive, sampler. About 8 minutes. Size: A is slow in about 81 % of the
+  starts and B should be fast in all, so 12 rounds (12 starts per arm) give p < 0.0001 for 11 of 12; the load time of both
+  arms is in the server logs ("loaded in"; the warm-up is inside it, and a line "warmup_s" in `/status`).
+- Expectation: prefill@2000 A 1,100 to 1,200 (about 10 of 12), B 1,350 to 1,500 in 11 or 12 of 12 (source: step 2b: warm1
+  1,345 to 1,494); decode equal (70 to 72 tok/s, tolerance 1 %); load time of B longer by 0.5 to 1.5 s (source: a
+  353-token prefill plus 8 tokens in step 1: 0.6 s per short request, plus first-use costs).
+- Run B (identity): `ab.py` with `TONA_DETERMINISTIC=1` in both arms, A `TONA_WARMUP=0`, B default, 3 rounds, same targets:
+  the output SHA of the first request of every start must be equal in A and B and in every round (a warm-up must not change
+  the first request's tokens).
+- Active tooling: `TONA_WARMUP=0` in arm A only; `TONA_DETERMINISTIC=1` in run B (both arms); sampler (sysfs only).
+- Decision: B fast in at least 11 of 12 starts, decode within 1 %, load time added at most 2 s and SHAs equal: the warm-up
+  stays the default for the HIP backends and goes into the pull request; otherwise the cost or the identity is the
+  finding.
