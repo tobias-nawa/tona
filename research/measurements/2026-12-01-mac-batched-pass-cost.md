@@ -702,3 +702,20 @@ Reading against the plan (expectation: +-2 % everywhere, the idle fit pays where
   derived costs should match the old table within +-2 % (the old Bolt table is the Ornith table, the derived costs are
   Bolt's own); a gain is possible at 4K x 4. Source: the Bolt sweep of this file (mean model error 7.2 %).
 - Tooling: quiet gate of the driver, `TONA_*` only as listed, no profiler. quiet_check before and after.
+
+### The -2 % at 16K x 2: what the logs say and the check (plan, written before the run, 2026-12-01 23:45)
+
+From the 24 reuse requests per arm of the quiet repeat (`ab-night`, 16K x 2): tokens per pass 1.990 (arm 0) against
+2.018 (arm I), time per pass 96.9 against 99.1 ms, so the tokens per second per request 20.54 against 20.37. Arm I
+accepts slightly more tokens per pass and pays more for the pass; the derived costs of that cell are width 1 24.5, 2 37.8,
+4 50.6, 8 74.8 ms, per further slot 3.3 ms, per token and 1000 positions 0.362 ms, rollback 1.81 + 0.129 per token ms; the
+table of the generator (arm 0, `t_xpass_`) is 24.2, 33.0, 37.1, 41.7, 48.9, 54.0, 58.4, 63.0 ms for widths 1 to 8 at no
+depth. Two causes are possible and the logs cannot separate them: (1) the planner chooses other widths with the derived
+costs; (2) the texts differ (2 texts in arm 0, 4 in arm I at this cell: production numerics make a slot's text depend on
+the planner widths), and a text with more acceptance has more tokens per pass and a longer pass.
+- Check: Ornith 16K x 2 with `TONA_DETERMINISTIC=1` (the text is fixed in both arms, so any difference is the planner
+  alone), arms 0 and I, 4 starts each, both orders, 3 reuse rounds per start; 8 starts, about 35 min, after the Bolt A/B.
+- Expectation: if (2), time per pass and tokens per pass are equal in the arms within 1 % and the speed difference is
+  inside the spread (+-1 %); if (1), tokens per pass differ by more than 1 % and the pass time moves with them. Tolerance
+  of the speed: +-1.5 %.
+- Tooling: `TONA_DETERMINISTIC=1`, `TONA_METAL_COSTS` 0 and 1, quiet gate, build `99e47bb3`.

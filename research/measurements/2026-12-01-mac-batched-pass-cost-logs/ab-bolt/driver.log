@@ -1,0 +1,29 @@
+started Di.  1 Dez. 2026 23:27:09 CET
+bolt-4096x2-0-s0 r0: computed=6830 reused=0 prefill=139.1 dec/ag=9.40 dec_tot=8.73
+bolt-4096x2-0-s0 r1: computed=0 reused=6830 prefill=0.0 dec/ag=14.58 dec_tot=29.14
+bolt-4096x2-0-s0 r2: computed=0 reused=6830 prefill=0.0 dec/ag=14.48 dec_tot=28.95
+bolt-4096x2-0-s0 r3: computed=0 reused=6830 prefill=0.0 dec/ag=14.53 dec_tot=29.05
+bolt-4096x2-0-s0 done: reuse mean tok/pass=1.00 (n=6)
+bolt-4096x2-I-s0 idle fit done 80 s after ready
+bolt-4096x2-I-s0 r0: computed=6830 reused=0 prefill=163.3 dec/ag=9.42 dec_tot=8.67
+bolt-4096x2-I-s0 r1: computed=0 reused=6830 prefill=0.0 dec/ag=14.50 dec_tot=28.99
+bolt-4096x2-I-s0 r2: computed=0 reused=6830 prefill=0.0 dec/ag=14.49 dec_tot=28.98
+bolt-4096x2-I-s0 r3: computed=0 reused=6830 prefill=0.0 dec/ag=14.51 dec_tot=29.01
+bolt-4096x2-I-s0 done: reuse mean tok/pass=1.00 (n=6)
+bolt-4096x2-I-s1 idle fit done 80 s after ready
+bolt-4096x2-I-s1 r0: computed=6830 reused=0 prefill=163.3 dec/ag=9.39 dec_tot=8.66
+bolt-4096x2-I-s1 r1: computed=0 reused=6830 prefill=0.0 dec/ag=14.50 dec_tot=28.98
+bolt-4096x2-I-s1 r2: computed=0 reused=6830 prefill=0.0 dec/ag=14.48 dec_tot=28.96
+bolt-4096x2-I-s1 r3: computed=0 reused=6830 prefill=0.0 dec/ag=14.47 dec_tot=28.93
+bolt-4096x2-I-s1 done: reuse mean tok/pass=1.00 (n=6)
+bolt-4096x2-0-s1 r0: computed=6830 reused=0 prefill=163.2 dec/ag=9.43 dec_tot=8.67
+bolt-4096x2-0-s1 r1: computed=0 reused=6830 prefill=0.0 dec/ag=14.53 dec_tot=29.06
+bolt-4096x2-0-s1 r2: computed=0 reused=6830 prefill=0.0 dec/ag=14.50 dec_tot=29.00
+bolt-4096x2-0-s1 r3: computed=0 reused=6830 prefill=0.0 dec/ag=14.53 dec_tot=29.06
+bolt-4096x2-0-s1 done: reuse mean tok/pass=1.00 (n=6)
+bolt-4096x2-0-s2 r0: computed=6830 reused=0 prefill=163.4 dec/ag=9.44 dec_tot=8.67
+bolt-4096x2-0-s2 r1: computed=0 reused=6830 prefill=0.0 dec/ag=14.51 dec_tot=29.01
+bolt-4096x2-0-s2 r2: computed=0 reused=6830 prefill=0.0 dec/ag=14.49 dec_tot=28.97
+bolt-4096x2-0-s2 r3: computed=0 reused=6830 prefill=0.0 dec/ag=14.44 dec_tot=28.87
+bolt-4096x2-0-s2 done: reuse mean tok/pass=1.00 (n=6)
+bolt-4096x2-I-s2 idle fit done 80 s after ready
