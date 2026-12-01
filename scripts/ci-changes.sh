@@ -1,8 +1,23 @@
 #!/usr/bin/env bash
-# Which areas a change touches, as `cpp=true|false`, `py=...`, `ci=...`, `app=...` lines (appended to $GITHUB_OUTPUT when set).
+# Which areas a change touches, as `name=true|false` lines (appended to $GITHUB_OUTPUT when set).
 # usage: scripts/ci-changes.sh EVENT BASE HEAD
-# The heavy CI jobs read these lines (the `changes` job of each workflow). Anything but a pull request, and a pull
-# request that changes CI itself, turns every area on.
+# The jobs of tests.yml, fuzz.yml and check.yml read these lines (the `changes` job of each workflow; the table of
+# area to job is at the top of tests.yml). Anything but a pull request, and a pull request that changes CI itself,
+# turns every area on.
+#
+#   shared     code every build reads (core, models, gguf, server, cpu, apps, testing, third_party, the build files,
+#              toolchain, data, release, scripts) and every path of a C++ area that no other rule names: all jobs run
+#   hip        engine/backends/hip/   (host tests and tools compile in every engine build; device code needs ROCm, no job has it)
+#   cuda       engine/backends/cuda/  (built with nvcc by engine-windows-cuda only; its host plan test builds everywhere)
+#   metal      engine/backends/metal/ (built by engine-macos only)
+#   installer  installer/ and engine/update/ (both go into the `tona` program of every engine build)
+#   parsers    engine/update/         (the signature and manifest parsers that fuzz.sh reads; the other fuzz inputs live in
+#              shared modules, so `shared` already starts the fuzz job)
+#   cpp        any of the C++ areas above (kept for readers of the old output)
+#   py         anything that is not documentation and not a backend: a Python test or a gate can read it
+#   ci         workflows and gates: all jobs run
+#   app        app/ and the Go toolchain (ui-app)
+# A path that matches no rule sets `shared`: a new directory never skips a job by accident.
 set -euo pipefail
 
 [[ $# -eq 3 ]] || { echo "usage: $0 EVENT BASE HEAD" >&2; exit 2; }
@@ -10,35 +25,50 @@ event=$1
 base=$2
 head=$3
 
-cpp=false
-py=false
-ci=false
-app=false
+areas=(shared hip cuda metal installer parsers py ci app)
+declare -A on
+for a in "${areas[@]}"; do on[$a]=false; done
+
+# classify PATH: sets the areas of one changed file
+classify() {
+    local f=$1
+    case "$f" in
+        .github/workflows/* | .github/codeql/* | .pre-commit-config.yaml | scripts/ci-changes.sh | scripts/github-setup.sh | tools/gates/*)
+            on[ci]=true ;;
+    esac
+    case "$f" in
+        app/* | toolchain/go.toml | scripts/go.sh) on[app]=true ;;
+    esac
+    # Backends first: their CMake files and markdown belong to the backend, not to the build or to the documentation
+    case "$f" in
+        engine/backends/hip/*) on[hip]=true; return ;;
+        engine/backends/cuda/*) on[cuda]=true; return ;;
+        engine/backends/metal/*) on[metal]=true; return ;;
+        engine/update/*) on[installer]=true on[parsers]=true on[py]=true; return ;;
+        installer/*) on[installer]=true on[py]=true; return ;;
+    esac
+    # Not C++ and read by nothing the engine jobs build. A Python test or a gate can still read them, except documentation
+    case "$f" in
+        docs/* | research/* | communication/* | *.md | LICENSE | licenses/*) return ;;
+        tools/* | bench/* | app/* | .github/* | .agents/* | .claude/* | .gitattributes | .gitignore | .aider.conf.yml | .clangd | pyproject.toml | ruff.toml)
+            on[py]=true; return ;;
+        scripts/*.sh) ;;
+        scripts/*) on[py]=true; return ;;
+    esac
+    # Everything else is C++-relevant or unknown: engine/ (every other module), toolchain/, release/, data/, build files,
+    # scripts/*.sh, and any path no rule above names
+    on[shared]=true on[py]=true
+}
 
 if [[ "$event" != pull_request ]]; then
-    cpp=true py=true ci=true app=true
+    for a in "${areas[@]}"; do on[$a]=true; done
 else
     # Three dots: the changes of the head since the merge base, not what the base gained meanwhile
-    mapfile -t files < <(git diff --name-only "$base...$head")
-    for f in "${files[@]}"; do
-        case "$f" in
-            .github/workflows/* | .github/codeql/* | .pre-commit-config.yaml | scripts/ci-changes.sh | scripts/github-setup.sh | tools/gates/*)
-                ci=true ;;
-        esac
-        case "$f" in
-            engine/* | installer/* | toolchain/* | release/* | data/* | justfile | .clang-tidy | .clang-format | CMakeLists.txt | */CMakeLists.txt | *.cmake | scripts/*.sh)
-                cpp=true ;;
-        esac
-        case "$f" in
-            app/* | toolchain/go.toml | scripts/go.sh) app=true ;;
-        esac
-        # Everything that is not documentation can be read by a Python test or a gate: the tests read data/, scripts/,
-        # toolchain/ and release/
-        case "$f" in
-            docs/* | research/* | communication/* | *.md | LICENSE | licenses/*) ;;
-            *) py=true ;;
-        esac
-    done
+    mapfile -t files < <(git diff --no-renames --name-only "$base...$head")
+    for f in "${files[@]}"; do classify "$f"; done
 fi
 
-printf 'cpp=%s\npy=%s\nci=%s\napp=%s\n' "$cpp" "$py" "$ci" "$app" | tee -a "${GITHUB_OUTPUT:-/dev/null}"
+cpp=false
+for a in shared hip cuda metal installer parsers; do [[ ${on[$a]} == true ]] && cpp=true; done
+printf 'cpp=%s\n' "$cpp" | tee -a "${GITHUB_OUTPUT:-/dev/null}"
+for a in "${areas[@]}"; do printf '%s=%s\n' "$a" "${on[$a]}"; done | tee -a "${GITHUB_OUTPUT:-/dev/null}"
