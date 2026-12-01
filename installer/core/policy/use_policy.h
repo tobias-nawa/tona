@@ -27,6 +27,12 @@ inline constexpr const char* kPolicyFile = "TONA-POLICY-ACCEPTED.json";
 // The policy of a model from the offer data; empty url: none
 UsePolicy use_policy_of(const CatalogEntry& e);
 
+// Tests only: policies of this process come from `source` instead of the offer data (no card carries one yet, and
+// the callers of use_policy_of - control centre, start gate, `tona accept` - are tested with a synthetic policy).
+// An empty function restores the offer data. Set it before any thread that reads policies starts.
+using PolicySource = std::function<UsePolicy(const CatalogEntry&)>;
+void set_policy_source(PolicySource source);
+
 // Text of a policy page without its page frame: scripts, styles, navigation, header and footer blocks, tags and
 // comments dropped, entities decoded, control characters removed, every run of white space one space. Plain text passes
 // unchanged apart from the white space. What is hashed and compared is always this form, so a changed page layout or

@@ -177,7 +177,17 @@ std::string policy_hash(const std::string& text) {
     return update::to_hex(d.data(), d.size());
 }
 
+namespace {
+PolicySource& policy_source() {
+    static PolicySource source;
+    return source;
+}
+}  // namespace
+
+void set_policy_source(PolicySource source) { policy_source() = std::move(source); }
+
 UsePolicy use_policy_of(const CatalogEntry& e) {
+    if (policy_source()) return policy_source()(e);
     const offer::ModelCard* c = offer::model_card(e.id);
     return c ? UsePolicy{c->license.policy_name, c->license.policy_url, c->license.policy_sha256,
                          c->license.policy_read}

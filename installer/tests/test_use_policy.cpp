@@ -97,7 +97,7 @@ void test_accept_records_and_opens_the_gate(const fs::path& dir) {
     const nlohmann::json j = recorded(models);
     EXPECT(j.value("policy_url", "") == p.url && j.value("model", "") == "mini" && j.value("repo", "") == "org/mini");
     EXPECT(j.value("revision", "") == e.revision && j.value("policy_sha256", "") == in::policy_hash(kText));
-    EXPECT(j.value("accepted_at", "").size() == 20 && j.value("accepted_at", "").ends_with("Z"));
+    EXPECT(j.value("accepted_at", "").size() == 20 && j.value("accepted_at", "").ends_with('Z'));
     EXPECT(in::policy_gate(e, p, models, source_of(srv)).empty());
     // the page bytes change (nonce, cookie text) and the text does not: no new question
     srv.set("/policy", Route(page("n2-other-bytes")));

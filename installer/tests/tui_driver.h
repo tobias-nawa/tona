@@ -13,7 +13,7 @@
 
 #include "core/flow.h"
 #include "core/module.h"
-#include "tests/test_support.h"
+#include "testing/test_support.h"
 #include "tui.h"
 
 namespace tona::test::tui {

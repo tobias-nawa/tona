@@ -105,9 +105,9 @@ std::vector<std::string> Center::accepted_policies() const {
     std::vector<std::string> accepted;
     for (const offer::ModelCard& m : offer::model_cards()) {
         const install::CatalogEntry* e = install::find_entry(m.id);
-        if (e && !m.license.policy_url.empty() &&
-            install::policy_start_gate(*e, install::use_policy_of(*e), env_.models_dir).empty())
-            accepted.push_back(m.id);
+        if (!e) continue;
+        const install::UsePolicy p = install::use_policy_of(*e);
+        if (!p.url.empty() && install::policy_start_gate(*e, p, env_.models_dir).empty()) accepted.push_back(m.id);
     }
     return accepted;
 }

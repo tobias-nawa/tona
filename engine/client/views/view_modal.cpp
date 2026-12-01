@@ -146,6 +146,7 @@ Lines policy_lines(const UiState& s) {
     Lines out;
     if (!c) return out;
     std::vector<std::string> limits;
+    limits.reserve(c->weak.size());
     for (const std::string& w : c->weak) limits.push_back("weaker at " + w);
     std::vector<std::string> paragraphs = install::policy_notice({c->policy_name, c->policy_url, "", ""}, limits);
     paragraphs.emplace_back("");
@@ -175,7 +176,8 @@ Lines dialog_policy(const UiState& s) {
     const int first = std::clamp(s.policy_scroll, 0, std::max(0, (int)all.size() - kPolicyRows));
     const int shown = std::min(kPolicyRows, (int)all.size() - first);
     Lines body{""};
-    for (int i = 0; i < kPolicyRows; i++) body.push_back(i < shown ? " " + all[(size_t)(first + i)] : "");
+    for (int i = 0; i < kPolicyRows; i++)
+        body.push_back(i < shown ? " " + all[static_cast<size_t>(first) + static_cast<size_t>(i)] : "");
     body.emplace_back("");
     body.push_back(fill(tr("policy_position"), std::to_string(first + 1), std::to_string(first + shown),
                         std::to_string(all.size())));
