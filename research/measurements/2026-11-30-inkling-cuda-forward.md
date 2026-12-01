@@ -1147,3 +1147,27 @@ engine's own kernels; tolerance wide, no earlier number), decode 0 % (decode doe
 takes about 30 s, 2 prefills + decode 128 tokens ~ 90 s per process; 2 prompts x 2 arms x 3 rounds = 12 Coder processes = 18 min, Inkling 12 processes of
 about 40 s = 8 min; per card about 26 min, both cards run in parallel on different VMs. Decision rule: ship the DLL if Coder prefill gains 10 % or more.
 Smallest size that decides: 3 rounds because the spread of earlier AB runs is below 1 % (the decision threshold of 10 % is far above it).
+
+Result of the chunk-cost probe (`tona-ik-dump --chunk-probe`, 2 rounds of 30 chunks, widths 128 to 2,048 at depths 0 to 25,920, no logits, quiet check ok before and
+after on both cards; 5060 Ti under the timing lock, GPU 0; the 4090 alone on its VM; source and copy of the model have the same SHA-256, no pinned hash exists).
+Least squares of ms = F + p0 T + a (d T), the normal equations of `fit_chunk_cost`, done offline (numpy). K and V of the global visits: 32,768 bytes per position
+(8 global visits x 2 x 8 KV heads x 128 x 2 bytes, printed by the probe); one block of `kIkTcQ` = 32 queries shares a K/V tile, so
+a_bound = 32,768 / 32 / bandwidth (datasheet).
+
+| Card | F (ms) | p0 (ms per token) | a (ms per token per position) | a bound | fit / bound | rms residual | rounds agree (same chunk) |
+|---|---|---|---|---|---|---|---|
+| RTX 5060 Ti (448 GB/s) | 90.9 (90.3 / 91.5) | 0.4205 (0.4177 / 0.4234) | 3.16e-6 (3.37e-6 / 2.94e-6) | 2.29e-6 | 1.38 | 7 ms | mean 1.0 %, max 8.2 % |
+| RTX 4090 (1,008 GB/s) | 78.2 (78.0 / 78.4) | 0.1452 (0.1438 / 0.1466) | 9.6e-7 (1.05e-6 / 8.8e-7) | 1.02e-6 | 0.95 | 12 ms | mean 0.7 %, max 4.4 % |
+
+Values in brackets: round 1 / round 0. A chunk of 2,048 tokens takes 977 ms at depth 1,920 and 1,119 ms at depth 25,920 on the 5060 Ti (over the 1,000 ms slice
+from about depth 7,400), but 393 to about 430 ms on the 4090. At depth 0 a 1,000 ms slice fits about 2,160 tokens on the 5060 Ti (1,820 at depth 25,000) and
+about 6,300 on the 4090. The 4090 fit is at the bound (0.95: the L2 of the 4090 holds part of the K/V tiles), the 5060 Ti fit is 1.38 times it, closer than on
+HIP (2.1 times). F is 78 to 91 ms on both cards although the weights are decoded at very different speeds: it is the decode of 128 experts per layer visit, a
+bandwidth-and-ALU cost that does not scale with the card the way p0 does.
+
+Plan for the CUDA chunk width (no PR yet): (1) the cost model and `chunk_time_cap` come from the shared header of W77 once it is committed as shared code
+(`engine/model/chunk_width.h`, the attend tile as a parameter: 8 on HIP, 32 = `kIkTcQ` on CUDA); (2) `fit_chunk_cost` runs on the warm-up chunks of the CUDA backend
+(the warm-up before the first request already runs the widest pass, `IkForward::warm`); (3) `ik_choose_pass` keeps the memory limit and the rule-3 cap (2,048
+passes rule 3; wider chunks need their own paired NLL check), and the per-chunk width = `chunk_time_cap(cost, kPrefillYieldMs, step, cap, depth)`. Effect: on
+the 5060 Ti the width falls from 2,048 to about 1,800 at depth 25,000 (a 100 ms shorter stall at the deepest chunks); on the 4090 a 4,096-token chunk (the cap of
+rule 3 after a paired check) would fit the budget at every depth and 2,048 stays far under it. The gain is in latency to other conversations, not in speed.
