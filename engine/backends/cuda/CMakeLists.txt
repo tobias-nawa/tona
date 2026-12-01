@@ -48,8 +48,23 @@ set_property(GLOBAL APPEND PROPERTY TONA_BACKEND_LIBS tona_backend_cuda)
 set_target_properties(tona_backend_cuda PROPERTIES
     CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}"
     CUDA_SEPARABLE_COMPILATION OFF)
-target_compile_options(tona_backend_cuda PRIVATE
-    $<$<COMPILE_LANGUAGE:CUDA>:-O3;-Xcompiler=-Wall,-Wextra,-fPIC>)
+# Host compiler flags of the CUDA sources: GCC/Clang warnings on Linux; MSVC with the engine's source and preprocessor
+# switches on Windows (docs/use/windows.md). The directory option reset above keeps the engine's host flags away from nvcc.
+if(MSVC)
+    target_compile_options(tona_backend_cuda PRIVATE
+        $<$<COMPILE_LANGUAGE:CUDA>:-O3;-Xcompiler=/W3,/utf-8,/bigobj,/Zc:preprocessor,/D_CRT_SECURE_NO_WARNINGS>)
+else()
+    target_compile_options(tona_backend_cuda PRIVATE
+        $<$<COMPILE_LANGUAGE:CUDA>:-O3;-Xcompiler=-Wall,-Wextra,-fPIC>)
+endif()
+
+# The one plain C++ source (register.cpp): the directory option reset above removed the engine's host flags for it too
+if(MSVC)
+    target_compile_options(tona_backend_cuda PRIVATE
+        $<$<COMPILE_LANGUAGE:CXX>:/W4;/utf-8;/EHsc;/bigobj;/Zc:preprocessor;/D_CRT_SECURE_NO_WARNINGS;/D_WIN32_WINNT=0x0A00>)
+else()
+    target_compile_options(tona_backend_cuda PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra;-Werror>)
+endif()
 
 # GPU test (not in the unit label: needs a device): rows of the thin GEMM are independent of M
 add_executable(test_cuda_gemm_rows tests/test_gemm_rows.cu)

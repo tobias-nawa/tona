@@ -24,7 +24,10 @@ endif()
 # Apple silicon (docs/use/macos.md): clang takes the CPU there through -mcpu, and x86 target names do not exist. The x86 branch is
 # the reference line unchanged.
 if(MSVC)
-    add_compile_options(/W4 /utf-8 /EHsc /bigobj /Zc:preprocessor /D_CRT_SECURE_NO_WARNINGS /DNOMINMAX /DWIN32_LEAN_AND_MEAN /D_WIN32_WINNT=0x0A00)
+    add_compile_options(/W4 /utf-8 /EHsc /bigobj /Zc:preprocessor /D_CRT_SECURE_NO_WARNINGS /D_WIN32_WINNT=0x0A00)
+    # Definitions, not options: a directory that clears COMPILE_OPTIONS (backends/cuda, for nvcc) keeps them, so no
+    # windows.h min/max macro reaches std::min or std::max in any target, whatever the include order
+    add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN)
 elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
     if(APPLE)
         set(TONA_MCPU apple-m1 CACHE STRING "CPU target of the host code on arm64 (-mcpu)")
@@ -134,7 +137,7 @@ include(offer/module.cmake)
 include(gguf/module.cmake)
 include(base/module.cmake)
 include(core/module.cmake)
-include(media/module.cmake)
+include(media/image/module.cmake)
 include(server/module.cmake)
 include(backends/hip/unit_tests.cmake)
 include(testing/module.cmake)

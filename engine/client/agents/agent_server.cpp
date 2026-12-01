@@ -4,8 +4,8 @@
 #include <ostream>
 #include <thread>
 
+#include "base/io/httplib_include.h"
 #include "core/sys.h"
-#include "third_party/httplib.h"
 #include "third_party/nlohmann/json.hpp"
 
 namespace tona::client {

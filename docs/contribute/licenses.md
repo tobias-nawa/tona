@@ -51,6 +51,7 @@ package or repository declares (PyPI metadata, GitHub licence field), read on 20
 | stb_image (`stb_image.h`, `LICENSE-stb`) | vendored in `engine/third_party/`, v2.34 at commit `6b5799bae8a1fe3792691ef4b72ae26434c3e799` | MIT or public domain (the file offers both) |
 | rocm, rocm-profiler, rocm-sdk-core, rocm-sdk-devel, rocm-sdk-device-gfx1200, rocm-sdk-libraries | `toolchain/rocm-10.1.lock` (AMD wheels) | many open-source licences per component; texts in `LICENSES.txt` next to the libraries (not read per package) |
 | CUDA Toolkit (nvcc, cudart; cuBLASLt is loaded at run time from the system) | system install, minimum 13.0 (`find_package(CUDAToolkit 13.0 REQUIRED)` in `engine/backends/cuda/CMakeLists.txt`; built and tested with 13.0 (RTX 4090 VM), 13.2 (RTX 5060 Ti VM), 13.4 and 13.5, [docs/backends/cuda.md](../backends/cuda.md)) | NVIDIA CUDA Toolkit EULA, system install, not shipped |
+| CUDA Toolkit 13.5.0 redistributable archives (cuda_nvcc 13.5.37, libnvvm 13.5.37, cuda_cudart 13.5.37, cccl 13.3.5.0.6, cuda_crt 13.5.37, cuda_profiler_api 13.5.25, `windows-x86_64`) | CI job `engine-windows-cuda` in `.github/workflows/tests.yml`: downloaded from NVIDIA's `redist` server, sha256 of each archive pinned in the job (from `redistrib_13.5.0.json`), build only, no GPU, not shipped (issue #128) | NVIDIA CUDA Toolkit EULA |
 | pre-commit, cfgv, identify, nodeenv, platformdirs, python-discovery, virtualenv, filelock, pyyaml | `tools/gates/requirements.txt` | MIT (nodeenv: BSD) |
 | distlib | same | PSF-2.0 |
 | packaging | same, `tools/tests/requirements.txt` | Apache-2.0 or BSD-2-Clause |
@@ -63,6 +64,9 @@ package or repository declares (PyPI metadata, GitHub licence field), read on 20
 | chardet | same | 0BSD |
 | pathspec | same | MPL-2.0 |
 | pyte | `scripts/screenshot-requirements.txt` | LGPL-3.0 (used by a script, not shipped) |
+| playwright (Python package; the wheel carries its Node.js driver) | `app/uitest/requirements.txt` (browser tests of tona-app, run in CI job `ui-app`, not shipped) | Apache-2.0 (the bundled Node.js driver and its modules: MIT, ISC, BSD, Apache-2.0; `ThirdPartyNotices.txt` in the wheel) |
+| greenlet | same | MIT and PSF-2.0 |
+| Chrome for Testing 159.0.8154.6, headless shell (Chromium build named by playwright 1.65.2, v1255) | `app/uitest/browser.lock.toml`, `app/uitest/setup_browser.py`: downloaded once, SHA-256 checked, run by the browser tests only, not shipped | BSD-3-Clause (Chromium); bundled third-party code under its own permissive licences (listed in the Chromium credits, `chrome://credits` of the full browser) |
 | sentence-transformers, transformers, pillow and torchvision (the image and video processors of the EmbeddingGemma 2 configuration) | `bench/retrieval/venv.sh`: a venv under `work/` for the retrieval yardstick (a research tool, pinned by version there, not shipped, not in CI) | Apache-2.0 (pillow: MIT-CMU, torchvision: BSD-3-Clause) |
 | torch | same | Apache-2.0, BSD-2-Clause, BSD-3-Clause, BSL-1.0, ISC, MIT, Zlib, LLVM exception (PyPI metadata) |
 | clang-tidy | `tools/gates/requirements-tidy-macos.txt` | Apache-2.0 with LLVM exception (PyPI says "Apache 2.0") |
@@ -79,6 +83,7 @@ package or repository declares (PyPI metadata, GitHub licence field), read on 20
 | PDFium, native build of bblanchon/pdfium-binaries (release `chromium/8152`) | `toolchain/pdfium.toml`, `scripts/pdfium.sh`: `libpdfium.so` next to `tona-parse` (`app/parse/`), linked through cgo and run only inside its sandbox. The build scripts of the project are MIT, the archive ships the licence of every bundled library in `licenses/` | BSD-3-Clause (PDFium); bundled: Apache-2.0 (abseil, highway, llvm-libc), BSD-style (FreeType project licence, libjpeg-turbo IJG/BSD/zlib, libpng, OpenJPEG BSD-2-Clause, zlib, AGG), MIT (fast_float, simdutf, HarfBuzz, Little CMS), Unicode-3.0 (ICU), Boost (dragonbox); no copyleft |
 | Homebrew `libomp` (LLVM OpenMP runtime) | `scripts/release-build-macos.sh`, shipped as `libomp.dylib` in the macOS release | Apache-2.0 with LLVM exception (`licenses/llvm-LICENSE.TXT`) |
 | Homebrew `openssl@3` | same, linked statically into the macOS `tona` | Apache-2.0 (`licenses/openssl-LICENSE.txt`) |
+| OpenSSL 4.1.0 (release tarball, SHA-256 pinned) | `scripts/ci-openssl4.sh`, CI job `engine-openssl4`: built in the job to test the updater against the 4.x series, not shipped | Apache-2.0 (`licenses/openssl-LICENSE.txt`) |
 | actions/checkout, actions/setup-python, actions/cache, actions/attest, actions/upload-artifact, actions/download-artifact | `.github/workflows/` | MIT |
 | github/codeql-action | `.github/workflows/codeql.yml`, `scorecard.yml` | MIT |
 | ossf/scorecard-action | `.github/workflows/scorecard.yml` | Apache-2.0 |

@@ -196,6 +196,8 @@ async function start() {
     return;
   }
   $("app").hidden = false;
+  $("search-open").hidden = false;
+  $("settings-open").hidden = false;
   tabs();
   dialogs();
   phone();

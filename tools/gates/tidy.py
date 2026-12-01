@@ -117,7 +117,7 @@ OTHER_PLATFORM = other_platform(SYSTEM)
 
 # Backends that build only with their option on (and their toolkit installed): a database configured without one
 # does not compile its sources, so they are linted by the `just lint` of a machine that has it on.
-OPTIONAL_BACKENDS = {"engine/backend/cuda/": "TONA_BACKEND_CUDA"}
+OPTIONAL_BACKENDS = {"engine/backends/cuda/": "TONA_BACKEND_CUDA"}
 
 
 def options_off(db: str) -> dict[str, str]:

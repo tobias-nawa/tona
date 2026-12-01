@@ -3,7 +3,7 @@
 #include <vector>
 
 #include "core/image_rows.h"
-#include "media/image_tokens.h"
+#include "media/image/image_tokens.h"
 #include "testing/test_support.h"
 
 using namespace tona;

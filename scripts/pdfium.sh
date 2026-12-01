@@ -26,7 +26,7 @@ if [ ! -f "$root/lib/libpdfium.so" ]; then
     tmp=$(mktemp -d "$repo/work/pdfium/.fetch.XXXXXX")
     trap 'rm -rf "$tmp"' EXIT
     printf 'pdfium.sh: downloading %s %s\n' "$release" "$asset" >&2
-    curl -fsSL --proto '=https' --tlsv1.2 -o "$tmp/$asset" "$repository/releases/download/$release/$asset"
+    curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 --proto '=https' --tlsv1.2 -o "$tmp/$asset" "$repository/releases/download/$release/$asset"
     got=$(sha256sum "$tmp/$asset" | cut -d' ' -f1)
     [ "$got" = "$want" ] || die "SHA-256 of $asset is $got, expected $want"
     mkdir "$tmp/root"

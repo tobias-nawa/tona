@@ -25,3 +25,5 @@ def test_every_platform_of_go_sh_has_a_hash():
     archives = set(pin()["go"]["sha256"])
     for system in ("linux-amd64", "linux-arm64", "darwin-amd64", "darwin-arm64"):
         assert f"go{version}.{system}.tar.gz" in archives
+    for system in ("windows-amd64", "windows-arm64"):
+        assert f"go{version}.{system}.zip" in archives

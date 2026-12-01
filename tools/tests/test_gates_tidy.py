@@ -209,36 +209,36 @@ def test_main_with_a_header_only_file_lints_it_on_its_own(repo, monkeypatch, cap
 
 
 def test_a_backend_the_database_is_configured_without_is_left_out_and_named(repo, monkeypatch, capsys):
-    for name in ("engine/a.cpp", "engine/backend/cuda/k.cu"):
+    for name in ("engine/a.cpp", "engine/backends/cuda/k.cu"):
         write(repo, name)
     commit_all(repo)
     write_database(repo, ["engine/a.cpp"])
     write(repo, "work/build/engine/CMakeCache.txt", "TONA_BACKEND_CUDA:BOOL=OFF\n")
     install_fake_llvm(repo)
-    assert run_main(monkeypatch, "engine/a.cpp", "engine/backend/cuda/k.cu") == 0
+    assert run_main(monkeypatch, "engine/a.cpp", "engine/backends/cuda/k.cu") == 0
     captured = capsys.readouterr()
     assert "tidy: ok (1 checked)" in captured.out
-    assert "-DTONA_BACKEND_CUDA=ON" in captured.err and "engine/backend/cuda/k.cu" in captured.err
+    assert "-DTONA_BACKEND_CUDA=ON" in captured.err and "engine/backends/cuda/k.cu" in captured.err
 
 
 def test_a_configured_backend_is_linted_and_must_be_in_the_database(repo, monkeypatch):
-    write(repo, "engine/backend/cuda/k.cu")
+    write(repo, "engine/backends/cuda/k.cu")
     commit_all(repo)
     write_database(repo, ["engine/a.cpp"])
     write(repo, "work/build/engine/CMakeCache.txt", "TONA_BACKEND_CUDA:BOOL=ON\n")
     install_fake_llvm(repo)
     assert tidy.options_off("work/build/engine") == {}
     with pytest.raises(SystemExit) as stop:
-        run_main(monkeypatch, "engine/backend/cuda/k.cu")
+        run_main(monkeypatch, "engine/backends/cuda/k.cu")
     assert stop.value.code == 2  # on, but missing from the database: configure again, never a silent pass
 
 
 def test_only_skipped_files_is_ok_with_the_note(repo, monkeypatch, capsys):
-    write(repo, "engine/backend/cuda/k.cu")
+    write(repo, "engine/backends/cuda/k.cu")
     commit_all(repo)
     install_fake_llvm(repo)
-    assert tidy.options_off("work/build/engine") == {"engine/backend/cuda/": "TONA_BACKEND_CUDA"}
-    assert run_main(monkeypatch, "engine/backend/cuda/k.cu") == 0
+    assert tidy.options_off("work/build/engine") == {"engine/backends/cuda/": "TONA_BACKEND_CUDA"}
+    assert run_main(monkeypatch, "engine/backends/cuda/k.cu") == 0
     assert "not linted here" in capsys.readouterr().err
 
 

@@ -6,6 +6,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <version>
 
 #include "core/backend.h"
 #include "testing/test_support.h"
@@ -16,10 +17,16 @@ using Dims = std::vector<uint64_t>;
 using Spec = std::vector<std::pair<std::string, Dims>>;
 using ValMap = std::map<std::string, std::vector<float>>;
 
-inline constexpr uint64_t D = 8, VOCAB = 16, LATENT = 4, SHEXP = 6;
+// The CUDA test compiles this header as C++20 (nvcc), where std::string::contains does not exist yet.
+inline bool has(const std::string& s, const char* part) {
+#ifdef __cpp_lib_string_contains
+    return s.contains(part);
+#else
+    return s.find(part) != std::string::npos;
+#endif
+}
 
-// std::string::contains is C++23; the CUDA tests compile this header as C++20
-inline bool has(const std::string& s, const char* part) { return s.find(part) != std::string::npos; }
+inline constexpr uint64_t D = 8, VOCAB = 16, LATENT = 4, SHEXP = 6;
 
 inline void write_tensors(GgufWriter& w, const Spec& tensors, const ValMap& overrides, uint64_t seed) {
     uint64_t off = 0;

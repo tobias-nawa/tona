@@ -5,7 +5,7 @@
 #include <vector>
 
 #include "gguf/tokenizer.h"
-#include "media/image_tokens.h"
+#include "media/image/image_tokens.h"
 #include "models/chat/chat.h"
 #include "server/api.h"
 

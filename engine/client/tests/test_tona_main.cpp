@@ -15,12 +15,12 @@
 #include <sstream>
 #include <thread>
 
+#include "base/io/httplib_include.h"
 #include "client/tests/client_testkit.h"
 #include "core/catalog.h"
 #include "core/hw.h"
 #include "core/module.h"
 #include "core/release_steps.h"
-#include "third_party/httplib.h"
 #include "update/fsutil.h"
 #include "update/manifest.h"
 

@@ -36,10 +36,10 @@ fuzz() {
 
 [ -z "${CXX:-}" ] || fuzz api engine/server/{api,api_anthropic,api_openai,api_image}.cpp \
     engine/models/chat/{chat,chat_format,chat_qwen3_render,chat_qwen3_parser}.cpp \
-    engine/models/nemotron_h/chat/chat_nemotron_render.cpp engine/media/{image_decode,sha256}.cpp
+    engine/models/nemotron_h/chat/chat_nemotron_render.cpp engine/media/image/{image_decode,sha256}.cpp
 [ -z "${CXX:-}" ] || fuzz gguf engine/gguf/{gguf,quant,quant_tile}.cpp
 [ -z "${CXX:-}" ] || fuzz minisig engine/update/{crypto,minisig,manifest,url}.cpp -lcrypto
-[ -z "${CXX:-}" ] || fuzz image engine/vision/{image_decode,sha256}.cpp
+[ -z "${CXX:-}" ] || fuzz image engine/media/image/{image_decode,sha256}.cpp
 # fuzz_parse: Go fuzz functions of app/parse (own module, needs the pinned Go and, for PDF, the pinned native PDFium)
 fuzz_parse() {
     if [ ${#wanted[@]} -gt 0 ] && [[ ! " ${wanted[*]} " == *" parse "* ]]; then return 0; fi

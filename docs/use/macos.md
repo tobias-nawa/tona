@@ -5,6 +5,8 @@ default): `engine/backends/metal/AGENTS.md`.
 
 ## Install from a release
 
+Overview of all platforms: [install.md](../install.md).
+
 Prebuilt programs for macOS 15 or newer on Apple silicon; no Homebrew or Xcode needed. They are signed ad hoc, not
 notarized.
 
