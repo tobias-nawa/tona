@@ -75,7 +75,7 @@ def test_notes_chat(env: Env) -> None:
         page.click("#note-ask")
     page.wait_for_selector("#note-chat-input", state="visible", timeout=WAIT)
     page.fill("#note-chat-input", "Summarize this page.")
-    page.click("#note-chat-send")
+    page.press("#note-chat-input", "Enter")  # a phone shows Send only after typing
     wait_text(page, "#note-chat-msgs", "Western Australia")
     wait_until(lambda: page.locator("#note-chat-stop").is_hidden(), "the answer has ended")
     env.shot(page, "notes-chat")
