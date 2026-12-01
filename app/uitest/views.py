@@ -73,9 +73,11 @@ SMALL_TARGETS_JS = """
 PHONE_WIDTHS = (360, 375, 412, 430)
 
 
-def touch_targets(page, view: str) -> None:
+def touch_targets(page, view: str, found: list[str]) -> None:
+    """Adds the too small controls of the screen shown to `found` (a test reports every screen at once)."""
     small = page.evaluate(SMALL_TARGETS_JS)
-    expect(not small, f"{view}: controls under 44 px: {small}")
+    if small:
+        found.append(f"{view}: controls under 44 px: {small}")
 
 
 def titles(page) -> list[str]:
@@ -268,38 +270,63 @@ def test_phone_touch_targets(env: Env) -> None:
     if not env.phone:
         return
     page = env.open()
+    found: list[str] = []
     for width in PHONE_WIDTHS:
         page.set_viewport_size({"width": width, "height": 800})
         env.to_list(page)
         page.click("#tab-chats")
-        touch_targets(page, f"chat list at {width}")
+        touch_targets(page, f"chat list at {width}", found)
         no_hscroll(page, f"chat list at {width}")
         page.click("#chat-list .item >> text=Rust lifetimes")
         page.wait_for_selector("#messages li >> nth=1", timeout=WAIT)
-        touch_targets(page, f"chat at {width}")
+        touch_targets(page, f"chat at {width}", found)
         no_hscroll(page, f"chat at {width}")
         page.click("#back")
         page.click("#tab-sources")
-        touch_targets(page, f"sources at {width}")
+        touch_targets(page, f"sources at {width}", found)
         no_hscroll(page, f"sources at {width}")
         page.click("#tab-notes")
         page.wait_for_selector("#note-tree >> text=Reading list", timeout=WAIT)
-        touch_targets(page, f"note tree at {width}")
+        touch_targets(page, f"note tree at {width}", found)
         no_hscroll(page, f"note tree at {width}")
         page.click("#note-tree >> text=Reading list")
         page.wait_for_selector("#note-body:not([hidden])", timeout=WAIT)
-        touch_targets(page, f"note at {width}")
+        touch_targets(page, f"note at {width}", found)
         no_hscroll(page, f"note at {width}")
         page.click("#note-ask")
-        touch_targets(page, f"chat about the notes at {width}")
+        touch_targets(page, f"chat about the notes at {width}", found)
         no_hscroll(page, f"chat about the notes at {width}")
         page.click("#note-chat-back")
         page.click("#note-back")
         page.click("#settings-open-notes")
         page.wait_for_selector("#settings[open]", timeout=WAIT)
-        touch_targets(page, f"settings at {width}")
+        touch_targets(page, f"settings at {width}", found)
         no_hscroll(page, f"settings at {width}")
         page.click("#settings-close")
+    expect(not found, "; ".join(found))
+
+
+def test_notes_chat_stays_on_screen(env: Env) -> None:
+    """On a phone the chat about the notes shows Send once there is text, and the answer does not take the phone away
+    from the chat to the page."""
+    if not env.phone:
+        return
+    page = env.open()
+    env.to_list(page)
+    page.click("#tab-notes")
+    page.wait_for_selector("#note-tree >> text=Reading list", timeout=WAIT)
+    page.click("#note-tree >> text=Reading list")
+    page.wait_for_selector("#note-body:not([hidden])", timeout=WAIT)
+    page.click("#note-ask")
+    expect(page.locator("#note-chat-send").is_hidden(), "Send waits for text")
+    page.fill("#note-chat-input", "Summarize this page.")
+    expect(page.locator("#note-chat-send").is_visible(), "Send shows once there is text")
+    page.click("#note-chat-send")
+    wait_text(page, "#note-chat-msgs", "Western Australia")
+    wait_until(lambda: page.locator("#note-chat-stop").is_hidden(), "the answer has ended")
+    settle()
+    expect(page.get_attribute("#app", "data-screen") == "notechat", "the answer leaves the chat where it is")
+    expect(page.locator("#note-chat-input").is_visible(), "the message field stays on screen")
 
 
 def test_light_only(env: Env) -> None:
@@ -322,6 +349,7 @@ ALL = [
     test_search,
     test_settings,
     test_phone_touch_targets,
+    test_notes_chat_stays_on_screen,
     test_engine_banner,
     test_light_only,
 ]

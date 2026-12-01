@@ -361,7 +361,7 @@ dialog.sheet[open] { display: grid; gap: 10px; }
   .mic::after { left: 18px; top: 12px; }
   .compose textarea { min-height: 44px; padding: 10px 0; }
   .pg { min-height: 44px; align-items: center; padding: 0 8px; }
-  .pg .tw { width: 32px; height: 44px; font-size: 14px; text-align: center; }
+  .pg .tw { width: 44px; height: 44px; font-size: 14px; text-align: center; }
   .pgname { flex: 1 1 auto; min-height: 44px; }
   .pg.newpg { font-size: 15px; }
   .tree-foot { padding-bottom: 4px; }
