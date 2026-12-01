@@ -101,7 +101,9 @@ start)
 alive)
     # exit 0 while the server process that start made is running (the readiness poll of the trial run asks)
     if [ "$bg" = 1 ]; then
-        pid=$(cat "$repo/work/tona-server.pid" 2>/dev/null) && [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+        pid=$(cat "$repo/work/tona-server.pid" 2>/dev/null) && [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null || exit 1
+        # an exited server that nobody reaped (a container without an init process) still answers kill -0
+        if [ -r "/proc/$pid/stat" ]; then state=$(sed 's/.*) //' "/proc/$pid/stat" | cut -c1); [ "$state" != Z ]; fi
     else
         [ "$(unit_port)" = "$port" ]
     fi

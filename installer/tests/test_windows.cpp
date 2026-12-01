@@ -187,7 +187,7 @@ void test_conf_paths_have_no_backslash() {
         EXPECT(at != std::string::npos);
         const std::string line = at == std::string::npos ? "" : text.substr(at, text.find('\n', at) - at);
         EXPECT(line.size() > std::string(key).size() + 5);  // a path follows
-        EXPECT(line.find('\\') == std::string::npos);
+        EXPECT(!line.contains('\\'));
         EXPECT(has(line, "C:/tona/work/") || has(line, "C:/Users/me/"));
     }
 }
@@ -197,11 +197,11 @@ void test_conf_paths_have_no_backslash() {
 void test_bash_lookup() {
     auto env = [](const char* n) { return std::string(std::string(n) == "ProgramFiles" ? "C:\\Program Files" : ""); };
     auto only = [](const std::string& want) { return [want](const std::string& p) { return p == want; }; };
-    const auto near_git = in::find_git_bash("C:\\Git\\cmd\\git.exe", env, only("C:/Git/bin/bash.exe"));
+    const auto near_git = in::find_git_bash(R"(C:\Git\cmd\git.exe)", env, only("C:/Git/bin/bash.exe"));
     EXPECT(near_git && *near_git == "C:/Git/bin/bash.exe");
     const auto in_pf = in::find_git_bash("", env, only("C:/Program Files/Git/bin/bash.exe"));
     EXPECT(in_pf && *in_pf == "C:/Program Files/Git/bin/bash.exe");
-    EXPECT(!in::find_git_bash("C:\\Git\\cmd\\git.exe", env, [](const std::string&) { return false; }));
+    EXPECT(!in::find_git_bash(R"(C:\Git\cmd\git.exe)", env, [](const std::string&) { return false; }));
     EXPECT(in::windows_step_script("C:\\tona", "just build") == "cd 'C:/tona' || exit 1\njust build\n");
     EXPECT(in::bash_command_line("C:\\Git\\bin\\bash.exe", "C:\\tona\\s.sh") ==
            "\"\"C:\\Git\\bin\\bash.exe\" \"C:\\tona\\s.sh\"\"");
