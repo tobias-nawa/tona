@@ -97,7 +97,8 @@ private:
     void norm_mixed(const DevLayer& L, uint32_t ip);
     void norm_inputs(const DevLayer& L, bool messages);
     // TONA_INKLING_FUSE: bit mask of the fusions of the decode pass (each one measured on its own)
-    static constexpr unsigned kFuseCopies = 1, kFuseCtrl = 2, kFuseQkv = 4, kFuseCtl2 = 8, kFuseRows = 16;
+    static constexpr unsigned kFuseCopies = 1, kFuseCtrl = 2, kFuseQkv = 4, kFuseCtl2 = 8, kFuseRows = 16,
+                              kFuseMix = 32;
     bool qkv_chain(const DevLayer& L);
     bool gate_done_ = false, messages_ = false;
     const int64_t* posp() const { return decoding_ ? pos_dev_ : nullptr; }
@@ -110,6 +111,7 @@ private:
     void moe(const DevLayer& L, uint32_t slot);
     void moe_decode(const DevLayer& L);
     void moe_batch(const DevLayer& L);
+    void mixed_inputs(const DevLayer& L);
     void head(Logits which);
     void head_rows(int first, int n);
     void head_nll(const int32_t* tokens, int total, int base, int count, float* out);

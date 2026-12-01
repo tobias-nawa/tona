@@ -105,6 +105,25 @@ void test_depth_mix() {
         char name[64];
         std::snprintf(name, sizeof name, "depth_mix (%d blocks, 3 queries, 3 tokens)", nb);
         compare(name, out.read(), want);
+        // the batched kernel against the same oracle, then with the RMS norm folded in against a separate norm launch
+        Dev outb(tokens * 3 * d), outn(tokens * 3 * d), w1(random_vec(d, 1.0f)), w2(random_vec(d, 1.0f)),
+            w3(random_vec(d, 1.0f));
+        gi::depth_mix_batched({db.f(), dc.f(), dq.f(), outb.f(), nb, 3, d, tokens, stride}, nullptr);
+        std::snprintf(name, sizeof name, "depth_mix_batched (%d blocks)", nb);
+        compare(name, outb.read(), want);
+        gi::DepthMix fused{db.f(), dc.f(), dq.f(), outn.f(), nb, 3, d, tokens, stride};
+        fused.norm[0] = w1.f(), fused.norm[1] = w2.f(), fused.norm[2] = w3.f(), fused.norm_eps = 1e-6f;
+        gi::depth_mix_batched(fused, nullptr);
+        Vec ref_norm = outb.read();
+        Dev dn(ref_norm);
+        const Dev* ws[3] = {&w1, &w2, &w3};
+        for (int t = 0; t < tokens; t++)
+            for (int q = 0; q < 3; q++)
+                gi::rms_rows(
+                    {dn.f() + (size_t)(t * 3 + q) * d, ws[q]->f(), dn.f() + (size_t)(t * 3 + q) * d, 1, d, 1e-6f},
+                    nullptr);
+        std::snprintf(name, sizeof name, "depth_mix_batched + norm (%d blocks)", nb);
+        compare(name, outn.read(), dn.read());
     }
 }
 

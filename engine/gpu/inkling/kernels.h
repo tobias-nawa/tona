@@ -45,8 +45,12 @@ struct DepthMix {
     float* out;
     int nb, nq, d, tokens;
     int64_t block_stride;
+    const float* norm[3] = {nullptr, nullptr, nullptr};  // per query: the RMS norm weight applied to the mix, or null
+    float norm_eps = 0;
 };
-void depth_mix(const DepthMix& a, hipStream_t s);
+void depth_mix(const DepthMix& a, hipStream_t s);  // TONA_INKLING_MIX=2: the batched kernel
+// One pass over the states, all reductions batched; supports the norm weights; at most 15 states
+void depth_mix_batched(const DepthMix& a, hipStream_t s);
 
 // Causal short convolution (ref::short_conv) over hist [taps-1][ch] (oldest first, takes the tokens afterwards), the
 // tokens in order. x, out [tokens][ch]; w[c * taps + i]; dyn (null for none): [tokens][heads][taps], the tap of lag

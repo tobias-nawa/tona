@@ -87,11 +87,26 @@ void Forward::norm_inputs(const DevLayer& L, bool messages) {
     }
 }
 
+// Decode without messages: the depth mix and the input norms in one launch, the inputs stay in mixed_
+void Forward::mixed_inputs(const DevLayer& L) {
+    const int d = (int)h_.d, nq = L.local ? 1 : 3;
+    DepthMix mix{blocks_, cur_, L.attn_res_query, mixed_, (int)nb_, nq, d, T_, (int64_t)kRingLimit * d};
+    mix.norm_eps = h_.rms_eps;
+    if (L.local)
+        mix.norm[0] = L.attn_norm;
+    else
+        mix.norm[0] = L.q_inp_norm, mix.norm[1] = L.k_inp_norm, mix.norm[2] = L.v_inp_norm;
+    depth_mix_batched(mix, st_);
+    for (int j = 0; j < 3; j++) in_ptr_[j] = mixed_ + (L.local ? 0 : (size_t)j * d);
+    prof_->mark("mix_attn");
+}
+
 // The inputs of Q, K and V (SWA layers: the same one without messages) in in_[0..2]: depth mix, controller, norms
 void Forward::attention_inputs(uint32_t ip, bool messages) {
     const DevLayer& L = w_.layers[ip];
     const int d = (int)h_.d;
     const int nq = L.local ? 1 : 3;
+    if (decoding_ && (fuse_ & kFuseMix) && !messages && L.attn_res_query) return mixed_inputs(L);
     if (L.attn_res_query)
         depth_mix({blocks_, cur_, L.attn_res_query, mixed_, (int)nb_, nq, d, T_, (int64_t)kRingLimit * d}, st_);
     prof_->mark("mix_attn");
@@ -219,10 +234,13 @@ void Forward::layer(uint32_t slot, uint32_t ip, bool messages) {
     prof_->mark("resid1");
     copy_d2d(ffn_inp_, attn_, (size_t)T_ * d);
     note("ffn_inp", slot, ffn_inp_, d);
-    depth_mix({blocks_, ffn_inp_, L.ffn_res_query, y_, (int)nb_, 1, d, T_, (int64_t)kRingLimit * d}, st_);
+    const bool fused_norm = decoding_ && (fuse_ & kFuseMix) && !messages;
+    DepthMix mix{blocks_, ffn_inp_, L.ffn_res_query, y_, (int)nb_, 1, d, T_, (int64_t)kRingLimit * d};
+    if (fused_norm) mix.norm[0] = L.ffn_norm, mix.norm_eps = h_.rms_eps;
+    fused_norm ? depth_mix_batched(mix, st_) : depth_mix(mix, st_);
     prof_->mark("mix_ffn");
     if (messages) control(L.ctrl[3], y_, msgs_ + (size_t)3 * d);
-    rms_rows({y_, L.ffn_norm, y_, T_, d, h_.rms_eps}, st_);
+    if (!fused_norm) rms_rows({y_, L.ffn_norm, y_, T_, d, h_.rms_eps}, st_);
     prof_->mark("norm_ffn");
     moe(L, slot);
     short_conv({slots_[slot].hist_f, acc_, L.ffn_post_conv, nullptr, f_, d, (int)h_.conv, 1, T_}, st_);
