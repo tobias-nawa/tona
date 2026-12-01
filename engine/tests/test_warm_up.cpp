@@ -16,8 +16,8 @@ int main() {
     const std::string t = warm_up_text();
     check(t.size() >= 1400 && t.size() < 1600, "about 350 tokens of text (4 characters per token)");
     check(t == warm_up_text(), "the text is fixed");
-    check(t.find("<|") == std::string::npos && t.find("<think>") == std::string::npos, "no special-token marker");
-    check(t.rfind("int add_0(", 0) == 0, "starts with code, never with a chat-template token");
+    check(!t.contains("<|") && !t.contains("<think>"), "no special-token marker");
+    check(t.starts_with("int add_0("), "starts with code, never with a chat-template token");
     unsetenv("TONA_WARMUP");
     check(warm_up_enabled("hip-gfx1200"), "on by default for the HIP backend");
     check(!warm_up_enabled("cuda-sm89") && !warm_up_enabled("metal-m3"), "off by default elsewhere");
