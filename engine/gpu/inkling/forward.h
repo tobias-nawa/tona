@@ -96,7 +96,7 @@ private:
     void norm_mixed(const DevLayer& L, uint32_t ip);
     void norm_inputs(const DevLayer& L, bool messages);
     // TONA_INKLING_FUSE: bit mask of the fusions of the decode pass (each one measured on its own)
-    static constexpr unsigned kFuseCopies = 1, kFuseCtrl = 2, kFuseQkv = 4, kFuseCtl2 = 8;
+    static constexpr unsigned kFuseCopies = 1, kFuseCtrl = 2, kFuseQkv = 4, kFuseCtl2 = 8, kFuseRows = 16;
     bool qkv_chain(const DevLayer& L);
     bool gate_done_ = false, messages_ = false;
     const int64_t* posp() const { return decoding_ ? pos_dev_ : nullptr; }

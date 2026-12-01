@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cmath>
 
 #include "backend/env.h"
@@ -13,14 +14,16 @@ constexpr int kMaxStates = 15;  // blocks + the current state in the depth atten
 constexpr int kMaxTaps = 8;
 constexpr float kDepthEps = 1e-6f;  // the depth attention's RMS norm (ref::depth_mix)
 
-__global__ void k_rms_rows(RmsRows a) {
-    const float* x = a.x + (int64_t)blockIdx.x * a.n;
-    float* out = a.out + (int64_t)blockIdx.x * a.n;
+__device__ void rms_row(const RmsRows& a, int row) {
+    const float* x = a.x + (int64_t)row * a.n;
+    float* out = a.out + (int64_t)row * a.n;
     float ss = 0;
     for (int i = threadIdx.x; i < a.n; i += blockDim.x) ss += x[i] * x[i];
     const float f = 1.0f / sqrtf(block_sum(ss) / a.n + a.eps);
     for (int i = threadIdx.x; i < a.n; i += blockDim.x) out[i] = x[i] * f * (a.w ? a.w[i] : 1.0f);
 }
+
+__global__ void k_rms_rows(RmsRows a) { rms_row(a, blockIdx.x); }
 
 __global__ void k_ctl_norm(CtlNorm a) {
     const float* x = blockIdx.x ? a.b : a.a;
@@ -31,9 +34,9 @@ __global__ void k_ctl_norm(CtlNorm a) {
     for (int i = threadIdx.x; i < a.d; i += blockDim.x) out[i] = x[i] * f;
 }
 
-__global__ void k_clip_rows(ClipRows a) {
-    float* x = a.x + (int64_t)blockIdx.x * a.n;
-    const float* scale = a.scale ? a.scale + (int64_t)(blockIdx.x % a.period) * a.n : nullptr;
+__device__ void clip_row(const ClipRows& a, int row) {
+    float* x = a.x + (int64_t)row * a.n;
+    const float* scale = a.scale ? a.scale + (int64_t)(row % a.period) * a.n : nullptr;
     float ss = 0;
     for (int i = threadIdx.x; i < a.n; i += blockDim.x) {
         if (scale) x[i] *= scale[i];
@@ -41,6 +44,19 @@ __global__ void k_clip_rows(ClipRows a) {
     }
     const float f = a.t / fmaxf(sqrtf(block_sum(ss)), a.t);
     for (int i = threadIdx.x; i < a.n; i += blockDim.x) x[i] *= f;
+}
+
+__global__ void k_clip_rows(ClipRows a) { clip_row(a, blockIdx.x); }
+
+// Block (row, job): the clips of q, k and r and the norm of v of one token in one launch; a block past its job's rows
+// leaves at once
+__global__ void k_qkvr_rows(QkvrRows a) {
+    const ClipRows* c = blockIdx.y == 0 ? &a.q : blockIdx.y == 1 ? &a.k : &a.r;
+    if (blockIdx.y == 3) {
+        if ((int)blockIdx.x < a.v.rows) rms_row(a.v, blockIdx.x);
+    } else if ((int)blockIdx.x < c->rows) {
+        clip_row(*c, blockIdx.x);
+    }
 }
 
 // Block (q, t): query q of token t
@@ -117,9 +133,7 @@ __global__ void __launch_bounds__(512) k_depth_mix_wave(DepthMix a) {
 }
 
 // One thread per channel walks the tokens in order and keeps the last taps-1 inputs in registers
-__global__ void k_short_conv(ShortConv a) {
-    const int c = blockIdx.x * blockDim.x + threadIdx.x;
-    if (c >= a.ch) return;
+__device__ void short_conv_channel(const ShortConv& a, int c) {
     float in[kMaxTaps];
     for (int i = 0; i < a.taps - 1; i++) in[i] = a.hist[(int64_t)i * a.ch + c];
     const int heads = a.dyn ? a.ch / a.per_head : 0;
@@ -137,6 +151,17 @@ __global__ void k_short_conv(ShortConv a) {
         for (int i = 0; i < a.taps - 1; i++) in[i] = in[i + 1];
     }
     for (int i = 0; i < a.taps - 1; i++) a.hist[(int64_t)i * a.ch + c] = in[i];
+}
+
+__global__ void k_short_conv(ShortConv a) {
+    const int c = blockIdx.x * blockDim.x + threadIdx.x;
+    if (c < a.ch) short_conv_channel(a, c);
+}
+
+__global__ void k_short_conv_pair(ShortConvPair p) {
+    const ShortConv& a = blockIdx.y ? p.b : p.a;
+    const int c = blockIdx.x * blockDim.x + threadIdx.x;
+    if (c < a.ch) short_conv_channel(a, c);
 }
 
 __global__ void k_controller_mix(ControllerMix a) {
@@ -158,6 +183,14 @@ __global__ void k_mul_sigmoid(float* x, const float* g, int n) {
     if (i < n) x[i] *= sigmoid_f(g[i]);
 }
 
+__global__ void k_tau_scale_pair(TauPair p) {
+    const TauScale& a = blockIdx.y ? p.b : p.a;
+    const int64_t i = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= (int64_t)a.per_token * a.tokens) return;
+    const int64_t pos = (a.pos_dev ? *a.pos_dev : a.pos0) + i / a.per_token;
+    a.x[i] *= 1.0f + a.alpha * logf(fmaxf(1.0f, (float)(pos + 1) / a.floor_pos));
+}
+
 __global__ void k_tau_scale(TauScale a) {
     const int64_t i = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= (int64_t)a.per_token * a.tokens) return;
@@ -170,10 +203,12 @@ __global__ void k_to_f16(const float* x, _Float16* out, int n) {
     if (i < n) out[i] = (_Float16)x[i];
 }
 
-__global__ void k_kv_write(float* cache, const float* rows, int n, const int64_t* pos_dev, int64_t pos0, int64_t ring) {
-    const int64_t pos = (pos_dev ? *pos_dev : pos0) + blockIdx.x;
-    const int64_t cell = ring ? pos % ring : pos;
-    for (int i = threadIdx.x; i < n; i += blockDim.x) cache[cell * n + i] = rows[(int64_t)blockIdx.x * n + i];
+// Block (t, job): the K and the V row of token t
+__global__ void k_kv_write_pair(KvWritePair p) {
+    const KvWrite& a = blockIdx.y ? p.v : p.k;
+    const int64_t pos = (a.pos_dev ? *a.pos_dev : a.pos0) + blockIdx.x;
+    const int64_t cell = a.ring ? pos % a.ring : pos;
+    for (int i = threadIdx.x; i < a.n; i += blockDim.x) a.cache[cell * a.n + i] = a.rows[(int64_t)blockIdx.x * a.n + i];
 }
 
 __global__ void k_softcap(float* x, int n_real, int n, float cap) {
@@ -225,9 +260,20 @@ void tau_scale(const TauScale& a, hipStream_t s) {
 void to_f16(const float* x, _Float16* out, int n, hipStream_t s) {
     hipLaunchKernelGGL(k_to_f16, dim3(blocks(n)), dim3(kThreads), 0, s, x, out, n);
 }
-void kv_write(const KvWrite& a, hipStream_t s) {
-    hipLaunchKernelGGL(k_kv_write, dim3(a.tokens), dim3(kThreads), 0, s, a.cache, a.rows, a.n, a.pos_dev, a.pos0,
-                       a.ring);
+void kv_write(const KvWrite& k, const KvWrite& v, hipStream_t s) {
+    hipLaunchKernelGGL(k_kv_write_pair, dim3(k.tokens, 2), dim3(kThreads), 0, s, KvWritePair{k, v});
+}
+void qkvr_rows(const QkvrRows& a, hipStream_t s) {
+    const int rows = std::max({a.q.rows, a.k.rows, a.r.rows, a.v.rows});
+    hipLaunchKernelGGL(k_qkvr_rows, dim3(rows, 4), dim3(kThreads), 0, s, a);
+}
+void short_conv(const ShortConv& a, const ShortConv& b, hipStream_t s) {
+    hipLaunchKernelGGL(k_short_conv_pair, dim3(blocks(std::max(a.ch, b.ch)), 2), dim3(kThreads), 0, s,
+                       ShortConvPair{a, b});
+}
+void tau_scale(const TauScale& a, const TauScale& b, hipStream_t s) {
+    const int64_t n = std::max((int64_t)a.per_token * a.tokens, (int64_t)b.per_token * b.tokens);
+    hipLaunchKernelGGL(k_tau_scale_pair, dim3(blocks(n), 2), dim3(kThreads), 0, s, TauPair{a, b});
 }
 void strided_copy(const StridedCopy& a, hipStream_t s) {
     hipLaunchKernelGGL(k_copy_rows, dim3(a.rows), dim3(kThreads), 0, s, a);

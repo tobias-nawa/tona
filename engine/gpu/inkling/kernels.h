@@ -30,6 +30,12 @@ struct ClipRows {
     int period;  // rows of scale; rows when the rows are one token's heads
 };
 void clip_rows(const ClipRows& a, hipStream_t s);
+// The four row operations on Q, K, R and V of one visit in one launch: clips of q, k and r, RMS norm of v
+struct QkvrRows {
+    ClipRows q, k, r;
+    RmsRows v;
+};
+void qkvr_rows(const QkvrRows& a, hipStream_t s);
 
 // Depth attention (ref::depth_mix) per token: blocks [nb][d] (token t at blocks + t * block_stride) and cur (token t at
 // cur + t * d) are RMS-normed (no weight), scored against each query (dot / sqrt(d)), softmaxed, and mix the normed
@@ -52,6 +58,10 @@ struct ShortConv {
     int ch, taps, per_head, tokens;  // per_head: channels per head of dyn
 };
 void short_conv(const ShortConv& a, hipStream_t s);
+struct ShortConvPair {
+    ShortConv a, b;
+};
+void short_conv(const ShortConv& a, const ShortConv& b, hipStream_t s);  // both in one launch
 
 // The input of a controller's RMS norms for one token: out = [rmsnorm(a); rmsnorm(b)] (2 d floats, no weight), as
 // concat_rows followed by rms_rows over its 2 rows
@@ -103,6 +113,10 @@ struct TauScale {
     const int64_t* pos_dev = nullptr;  // set: the position is read from the device (graph replay), pos0 unused
 };
 void tau_scale(const TauScale& a, hipStream_t s);
+struct TauPair {
+    TauScale a, b;
+};
+void tau_scale(const TauScale& a, const TauScale& b, hipStream_t s);  // both in one launch
 void to_f16(const float* x, _Float16* out, int n, hipStream_t s);
 // Positions pos0 + t of K and V rows [tokens][n] into the cache cell (pos % ring, ring 0: the position itself)
 struct KvWrite {
@@ -112,7 +126,10 @@ struct KvWrite {
     int64_t pos0, ring;
     const int64_t* pos_dev = nullptr;  // as TauScale
 };
-void kv_write(const KvWrite& a, hipStream_t s);
+struct KvWritePair {
+    KvWrite k, v;
+};
+void kv_write(const KvWrite& k, const KvWrite& v, hipStream_t s);  // both in one launch
 
 // act[r][j] = beta tanh(g/beta) sigmoid(g) * lb tanh(u/lb), g = gu[r][j], u = gu[r][ff + j]
 struct Situ {

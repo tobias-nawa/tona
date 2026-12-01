@@ -148,17 +148,31 @@ void Forward::attention_qkvr(const DevLayer& L, Slot& S, uint32_t slot) {
         if (!L.local) mm(L.k_conv_proj, in_ptr_[1], kd_), mm(L.v_conv_proj, in_ptr_[2], vd_);
     }
     prof_->mark("mv_qkv");
-    short_conv({S.hist_k, k_, L.k_conv, L.local ? nullptr : kd_, kc_, kv, taps, hd, T}, st_);
-    short_conv({S.hist_v, v_, L.v_conv, L.local ? nullptr : vd_, vc_, kv, taps, hd, T}, st_);
+    const bool rows = decoding_ && (fuse_ & kFuseRows);  // fewer launches, the same arithmetic per element
+    const ShortConv conv_k{S.hist_k, k_, L.k_conv, L.local ? nullptr : kd_, kc_, kv, taps, hd, T};
+    const ShortConv conv_v{S.hist_v, v_, L.v_conv, L.local ? nullptr : vd_, vc_, kv, taps, hd, T};
+    if (rows)
+        short_conv(conv_k, conv_v, st_);
+    else
+        short_conv(conv_k, st_), short_conv(conv_v, st_);
     prof_->mark("conv_kv");
-    clip_rows({q_, L.q_clip, T * nh, hd, h_.qk_clip, nh}, st_);
-    clip_rows({kc_, nullptr, T * nkv, hd, h_.qk_clip, T * nkv}, st_);
-    rms_rows({vc_, nullptr, vc_, T * nkv, hd, h_.rms_eps}, st_);
-    clip_rows({r_, L.rel_clip, T * nh, rel, h_.rel_clip, nh}, st_);
+    const ClipRows clip_q{q_, L.q_clip, T * nh, hd, h_.qk_clip, nh},
+        clip_k{kc_, nullptr, T * nkv, hd, h_.qk_clip, T * nkv};
+    const ClipRows clip_r{r_, L.rel_clip, T * nh, rel, h_.rel_clip, nh};
+    const RmsRows norm_v{vc_, nullptr, vc_, T * nkv, hd, h_.rms_eps};
+    if (rows) {
+        qkvr_rows({clip_q, clip_k, clip_r, norm_v}, st_);
+    } else {
+        clip_rows(clip_q, st_), clip_rows(clip_k, st_), rms_rows(norm_v, st_), clip_rows(clip_r, st_);
+    }
     prof_->mark("clip");
     if (!L.local) {
-        tau_scale({q_, nh * hd, T, pos_, h_.log_alpha, (float)h_.log_floor, posp()}, st_);
-        tau_scale({r_, nh * rel, T, pos_, h_.log_alpha, (float)h_.log_floor, posp()}, st_);
+        const TauScale tau_q{q_, nh * hd, T, pos_, h_.log_alpha, (float)h_.log_floor, posp()};
+        const TauScale tau_r{r_, nh * rel, T, pos_, h_.log_alpha, (float)h_.log_floor, posp()};
+        if (rows)
+            tau_scale(tau_q, tau_r, st_);
+        else
+            tau_scale(tau_q, st_), tau_scale(tau_r, st_);
     }
     prof_->mark("tau");
     note("Qcur", slot, q_, (size_t)nh * hd);
@@ -166,8 +180,7 @@ void Forward::attention_qkvr(const DevLayer& L, Slot& S, uint32_t slot) {
     note("Vcur", slot, vc_, kv);
     note("Rcur", slot, r_, (size_t)nh * rel);
     const int64_t ring = L.local ? h_.window + kChunk : 0;
-    kv_write({S.K, kc_, kv, T, pos_, ring, posp()}, st_);
-    kv_write({S.V, vc_, kv, T, pos_, ring, posp()}, st_);
+    kv_write({S.K, kc_, kv, T, pos_, ring, posp()}, {S.V, vc_, kv, T, pos_, ring, posp()}, st_);
     prof_->mark("kv_write");
 }
 
