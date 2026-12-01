@@ -63,6 +63,35 @@ void test_hardware_class() {
     expect(!small.exact && small.cls == kClass, "another machine falls back to the measured class and says so");
 }
 
+// #132: a PC without a GPU (the Linux and Windows CI runners: 16 GB RAM, no GPU) was reported as the class with 16 GB
+// VRAM and 64 GB RAM. A class is a VRAM size and a RAM size: without VRAM there is none.
+Hardware no_gpu_pc(const char* os, double ram_gib) {
+    Hardware h = ref_pc(ram_gib, 16);
+    h.os = os, h.gpus.clear();
+    return h;
+}
+
+void test_no_gpu_has_no_class() {
+    for (const char* os : {"linux", "windows"}) {
+        const HwMatch m = match_hw_class(no_gpu_pc(os, 16));
+        expect(m.cls.empty() && !m.exact && m.no_gpu, "a PC without a GPU has no class (and not the 64 GB one)");
+        expect(default_selection(m.cls).models.empty(), "no class, no model offered");
+    }
+    // A GPU that is listed but whose memory size is unknown counts the same way; an iGPU does not make a class either
+    Hardware unknown = ref_pc(62.2, 0);
+    expect(match_hw_class(unknown).no_gpu, "a GPU of unknown memory size gives no class");
+    Hardware igpu = ref_pc(62.2, 2);
+    igpu.gpus[0].integrated = true;
+    expect(match_hw_class(igpu).no_gpu, "an integrated GPU only gives no class");
+    expect(!match_hw_class(ref_pc(62.2, 16)).no_gpu, "the reference machine keeps its class");
+    const std::string text = plan_text(make_plan(no_gpu_pc("linux", 16), nullptr, {}, {}, false, "/nonexistent"));
+    expect(text.contains("Class:   none (no GPU") && !text.contains("16 GB VRAM"), "the plan says there is no class");
+    const std::string json = plan_json(make_plan(no_gpu_pc("windows", 16), nullptr, {}, {}, false, "/nonexistent"));
+    expect(json.contains(R"("class": "none")") && json.contains(R"("no_gpu": true)") &&
+               json.contains(R"("class_exact": false)"),
+           "the JSON says: class none, no_gpu true");
+}
+
 Hardware mac_hw(double ram_gib, const char* chip) {
     Hardware h;
     h.os = "macos", h.cpu = chip, h.cpu_vendor = "Apple", h.disk_free = static_cast<int64_t>(500e9);
@@ -410,6 +439,7 @@ void test_dynamic_kv_plan_and_unit_priority() {
 
 int main() {
     test_hardware_class();
+    test_no_gpu_has_no_class();
     test_mac_class();
     test_load_speed();
     test_pc_anchor();

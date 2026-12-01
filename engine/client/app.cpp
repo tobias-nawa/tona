@@ -15,12 +15,12 @@
 #include <ctime>
 #include <filesystem>
 
-#include "client/doctor.h"
-#include "client/format.h"
+#include "client/commands/doctor.h"
 #include "client/history.h"
-#include "client/screen.h"
-#include "client/text.h"
-#include "client/view.h"
+#include "client/views/format.h"
+#include "client/views/screen.h"
+#include "client/views/text.h"
+#include "client/views/view.h"
 #include "core/hw.h"
 
 namespace fs = std::filesystem;

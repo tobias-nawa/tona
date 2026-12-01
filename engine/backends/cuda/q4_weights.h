@@ -1,0 +1,116 @@
+// GPU weight storage, host expert tier, and optional external MtpHead upload for qwen4exp on CUDA.
+#pragma once
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+#include "backends/cuda/device.h"
+#include "backends/cuda/q4_plan.h"
+#include "backends/cuda/weights.h"
+#include "models/qwen4exp/qwen4exp.h"
+
+namespace tona::cuda {
+
+struct DevGR {
+    DevBuf norm;    // [n_hc * d] f32
+    DevMat down;    // [n_hc * d -> hc_rank]
+    DevMat up;      // [hc_rank -> n_hc * d]
+    DevMat inject;  // [n_hc * d -> n_hc] (empty on gr_head)
+};
+
+struct DevQsa {
+    DevMat q, k, v, o;
+    DevBuf q_norm, k_norm;
+    DevMat idx_q, idx_k;
+    DevBuf idx_q_norm, idx_k_norm;
+};
+
+struct DevPle {
+    DevMat key, value;
+    DevBuf conv1d;
+    DevBuf norm_key, norm_query, norm_conv;
+};
+
+struct Q4DevLayer {
+    bool is_qsa = false;
+    DevGR gr_attn, gr_ffn;
+    DevDeltaNet dn;
+    DevQsa qsa;
+    DevMoe moe;
+    HostLayerExps host_exps;
+};
+
+struct Q4DevMtp {
+    DevMat eh_proj;
+    DevBuf enorm, hnorm;
+    DevGR gr_head;
+    Q4DevLayer layer;
+    DevBuf rope_inv_freq;
+    float rope_mscale = 1.0f;
+    uint32_t n_expert = 0;
+    uint32_t n_used = 0;
+};
+
+size_t q4_mtp_weight_bytes(const MtpHead* mtp);
+
+class Q4Weights {
+public:
+    Q4Weights(const Qwen4ExpModel& m, const MtpHead* mtp, const OffloadPlan& plan);
+
+    const DevMat& tok_embd() const { return tok_embd_; }
+    const DevMat& output() const { return output_; }
+    const DevGR& gr_head() const { return gr_head_; }
+    const DevPle& ple() const { return ple_; }
+    const std::vector<Q4DevLayer>& layers() const { return layers_; }
+    const Q4DevMtp& mtp() const { return mtp_; }
+    bool has_mtp_weights() const { return has_mtp_; }
+    const double* rope_inv_freq() const { return rope_inv_freq_.as<double>(); }
+    float rope_mscale() const { return rope_mscale_; }
+    size_t total_bytes() const { return total_bytes_; }
+    size_t pinned_bytes() const { return pinned_bytes_; }
+    bool experts_pinned() const { return experts_pinned_; }
+    int slots_per_layer() const { return slots_per_layer_; }
+    bool resident() const { return resident_; }
+    uint8_t* borrow_arena() const { return borrow_arena_.as<uint8_t>(); }
+    size_t borrow_arena_bytes() const { return borrow_arena_.bytes(); }
+    int borrow_layers() const { return borrow_layers_; }
+
+private:
+    uint8_t* arena_take(size_t bytes);
+    void alloc_weight_arena(const Qwen4ExpModel& m, const MtpHead* mtp, const OffloadPlan& plan);
+    DevMat upload_mat(const TensorInfo& t);
+    DevMat upload_mat_mapped(const TensorInfo& t);
+    DevMat upload_exps_arena(const TensorInfo& t, int slots);
+    DevMat upload_exps_slice(const TensorInfo& t, int slots, uint8_t* dst);
+    DevBuf upload_f32(const TensorInfo& t);
+    DevGR upload_gr(const GatedResidual& g);
+    DevQsa upload_qsa(const Layer& src);
+    DevDeltaNet upload_dn(const Layer& src);
+    void setup_host_exps(const MoeWeights& src, HostLayerExps& dst, bool pin);
+    void alloc_borrow_arena(const Qwen4ExpModel& m, const OffloadPlan& plan);
+    void upload_rope(uint32_t rope_dims, float rope_base, DevBuf& out_freq, float& out_mscale);
+    void upload_mtp(const MtpHead& src, uint32_t rope_dims);
+
+    DevBuf weight_arena_;
+    uint8_t* arena_cur_ = nullptr;
+    size_t arena_rem_ = 0;
+    DevBuf borrow_arena_;
+    PinnedBuf upload_stage_;
+    DevMat tok_embd_;
+    DevMat output_;
+    DevGR gr_head_;
+    DevPle ple_;
+    std::vector<Q4DevLayer> layers_;
+    Q4DevMtp mtp_;
+    bool has_mtp_ = false;
+    DevBuf rope_inv_freq_;
+    float rope_mscale_ = 1.0f;
+    size_t total_bytes_ = 0;
+    size_t pinned_bytes_ = 0;
+    bool experts_pinned_ = false;
+    int slots_per_layer_ = 0;
+    int borrow_layers_ = 0;
+    bool resident_ = true;
+};
+
+}  // namespace tona::cuda

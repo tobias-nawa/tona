@@ -15,11 +15,13 @@ namespace tona::install {
 enum class Page { Machine, Tasks, Languages, Models, Room, Go };
 
 struct HwMatch {
-    std::string cls;     // id of a class of the offer data
-    bool exact = false;  // false: this machine is no class of the offer data, the numbers are those of `cls`
+    std::string cls;      // id of a class of the offer data; empty for a machine without a usable GPU
+    bool exact = false;   // false: this machine is no class of the offer data, the numbers are those of `cls`
+    bool no_gpu = false;  // a PC without a GPU of known memory size: no class (every class needs VRAM), cls is empty
 };
 
-// The class of the offer data this machine belongs to; else the measured class with exact = false
+// The class of the offer data this machine belongs to; else the measured class with exact = false; a PC without a
+// GPU of known memory size gets no class (no_gpu), because a class is a VRAM size and a RAM size
 HwMatch match_hw_class(const Hardware& h);
 
 // What the user chose. All ids are ids of the offer data; `models` is in the order of the offer (task order, the

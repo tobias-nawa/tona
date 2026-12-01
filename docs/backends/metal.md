@@ -3,7 +3,7 @@
 The Mac backend is in development on the maintainers' M1 Max 32 GB and is the template of
 [blueprint.md](blueprint.md). It is linked statically into the macOS programs and chosen through the
 registry ([backends/README.md](README.md#selection)). Marks: [V] read, [S] search result only, [M] measured by us (findings of
-2026-11-11). Build, checks and safety rules: `engine/backend/metal/AGENTS.md`.
+2026-11-11). Build, checks and safety rules: `engine/backends/metal/AGENTS.md`.
 
 Classes: [mac-chips.md](../hardware/mac-chips.md), [mac-16-24gb.md](../hardware/mac-16-24gb.md),
 [mac-32gb.md](../hardware/mac-32gb.md), [mac-64gb-and-larger.md](../hardware/mac-64gb-and-larger.md).
@@ -39,5 +39,5 @@ linking instead of `libtona_metal.dylib` through `dlopen` (D6).
 
 - Mac owners with another chip or memory size: run the "first steps" of your class file and compare to the M1 Max numbers.
 - Do not start a second Mac backend; contribute to the existing one through its issue.
-- Selection: `engine/backend/registry.h` (`--backend NAME|auto`, `TONA_BACKEND`); the planned `dlopen` interface is in
+- Selection: `engine/core/registry.h` (`--backend NAME|auto`, `TONA_BACKEND`); the planned `dlopen` interface is in
   [backends/README.md](README.md#selection).

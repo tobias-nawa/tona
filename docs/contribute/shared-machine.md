@@ -19,6 +19,19 @@ megakernel waits, stop processes by PID, own port (8662 is this repository's def
   memory, disturbed rounds.)
 - **Every git worktree queues at the main checkout's lock** (`git rev-parse --git-common-dir`); no worktree gets its own
   `work/` with its own lock. (2026-11-17: one did and ran GPU jobs beside others.)
+  This holds for every path to the lock: `scripts/gpu-lock.sh` and `scripts/ab.py` take it from
+  `scripts/gpu_queue.py --lock-path`, and the queue refuses (exit 2) any other lock file inside the repository.
+  (2026-11-30: a worktree's own `work/gpu.lock` let two jobs take 25 and 30 GB of GTT.)
+- **A `gpu` or `exclusive` job starts on a free GPU.** The queue waits up to 120 s until the VRAM and GTT of earlier
+  jobs are back at the desktop level, then stops with exit 75 and names the holders (PID and command). What is left of
+  a job's process group is stopped (SIGTERM, then SIGKILL) when the job ends. `TONA_GPU_FREE_CHECK=0` skips the check.
+- **`cpu` jobs run side by side**: up to `TONA_QUEUE_CPU_SLOTS` of them (default 2), each with
+  `CMAKE_BUILD_PARALLEL_LEVEL` set to cores / slots unless you set it. An `exclusive` job waits for all of them and blocks
+  them; `gpu` jobs are unchanged.
+- **One build at a time per build directory.** `cpu` jobs run side by side, so two builds of one tree can meet: the
+  recipes of the `justfile` run cmake through `scripts/build-lock.sh <dir>`, an exclusive flock on `<dir>/.tona-build.lock`
+  (builds of other directories are not held up). Run your own cmake or ninja on a shared directory the same way.
+  (2026-12-01: two builds of one directory rewrote the same object files; the second link failed on a half-written one.)
 - **Never build while a speed measurement runs** (compiling distorts tok/s). The queue orders a build only as a `cpu`
   job.
 
@@ -41,7 +54,7 @@ megakernel waits, stop processes by PID, own port (8662 is this repository's def
 - `TONA_DESKTOP_GUARD=off` only when the owner of the machine explicitly allows a run beside their work.
 - No VRAM-pressure tests (balloons, a second GPU program that fills VRAM) on the GPU that drives the desktop without a
   reserve and the owner's consent. (2026-11-15: such a test ended the desktop session.)
-- The desktop's VRAM grows with uptime and open programs (1.4 GB after a reboot, 2 to 3 GB later on the reference
+- The desktop's VRAM grows with uptime and open programs (1.4 GB after a reboot, 2 to 3 GB later on the RX 9060 XT machine
   machine) and long-context prefill depends on the expert slots that fit: write the desktop VRAM and the slot count of
   every server start into the measurement file.
 

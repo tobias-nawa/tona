@@ -1,18 +1,18 @@
 # Hardware classes
 
-Tona is optimized for one reference platform ([reference-platform.md](../backends/reference-platform.md)). Every other class below
-is a **concept** for a contributor who owns that hardware: its rates are estimates with the derivation shown, none has
+Each backend is optimized for its own profile; the numbers of the AMD profile are in [reference-platform.md](../backends/reference-platform.md). Classes marked concept below
+are a **concept** for a contributor who owns that hardware: its rates are estimates with the derivation shown, none has
 been run on the target.
 
 ## Classes and status
 
-**reference** = maintainers own it, measured, release-blocking. **emulated** = a limit of the reference machine
+**measured** = maintainers own it, release-blocking. **emulated** = a limit of the AMD machine
 reproduces the memory budget (not the bandwidth). **concept only** = needs other hardware or another backend.
 
 | Class | File | Status | Backend needed (new: [docs/backends/](../backends/cuda.md)) |
 |---|---|---|---|
-| PC, 16 GB VRAM, 64 GB RAM (RX 9060 XT) | [pc-16gb-vram.md](pc-16gb-vram.md#64-gb-ram) | **reference** | `hip-gfx1200` (exists) |
-| PC, 16 GB VRAM, 32 GB RAM | [pc-16gb-vram.md](pc-16gb-vram.md#32-gb-ram) | emulated (`MemoryMax`), measured on the reference | `hip-gfx1200` |
+| PC, 16 GB VRAM, 64 GB RAM (RX 9060 XT) | [pc-16gb-vram.md](pc-16gb-vram.md#64-gb-ram) | **measured** | `hip-gfx1200` (exists) |
+| PC, 16 GB VRAM, 32 GB RAM | [pc-16gb-vram.md](pc-16gb-vram.md#32-gb-ram) | emulated (`MemoryMax`), measured on the RX 9060 XT machine | `hip-gfx1200` |
 | PC, 16 GB VRAM, 16 GB RAM | [pc-16gb-vram.md](pc-16gb-vram.md#16-gb-ram) | emulated, not yet measured | `hip-gfx1200` |
 | PC, 16 GB VRAM, other cards (RDNA3/RDNA4 gfx1201, NVIDIA) | [pc-16gb-vram.md](pc-16gb-vram.md#other-16-gb-cards) | concept only | gfx1201 probably the same code; gfx110x, CUDA new |
 | PC, 12 GB VRAM, 16 / 32 / 64 GB RAM | [pc-12gb-vram.md](pc-12gb-vram.md) | budget emulated (`TONA_VRAM_GB=12`), bandwidth not | gfx1101 / CUDA / Arc: new |
@@ -44,11 +44,11 @@ Same method in every file. All speeds are decode unless "prefill" stands next to
 3. **Decode bound** (passes/s) = effective bandwidth / bytes per pass. Measured bandwidth where we have it (315 GB/s on
    the RX 9060 XT, 334 GB/s GPU read on the M1 Max = 82 % of peak), else vendor peak (PC) or peak times 82 % (Mac), marked.
 4. **Misses**: experts not in VRAM (PC) or the arena (Mac) are computed on the CPU from pinned RAM (58 GB/s measured on
-   the one-CCD 9600X, 55 to 57 on one CCD of the 9950X; the reference's two CCDs read 72 GB/s, the estimates keep 58) or
+   the one-CCD 9600X, 55 to 57 on one CCD of the 9950X; the RX 9060 XT machine's two CCDs read 72 GB/s, the estimates keep 58) or
    read from the SSD (13 GB/s for 2 MB blocks at depth 16 on the M1 Max). Hit rate by cache fraction: 33 % cached gives
    about 85 %, 67 % about 94 % (llama.cpp issue 29887 on this model, via research/03-feasibility.md); interpolated,
    unchecked below 33 %.
-5. **Calibration**: the reference measures 89.2 tok/s decode (bench-set code, 64 GB RAM, MTP drafts). The method gives 62
+5. **Calibration**: the RX 9060 XT machine measures 89.2 tok/s decode (bench-set code, 64 GB RAM, MTP drafts). The method gives 62
    passes/s (3.52 GB dense plus 0.84 GB experts from VRAM = 13.8 ms, plus 2.4 ms CPU misses at 86 % hits); at 2.5 tokens
    per pass that is 154 tok/s, so every PC estimate carries a factor **0.58** (launch, attention, acceptance). Fixed
    costs per pass do not shrink on a faster card, so estimates for cards above ~500 GB/s are upper bounds.

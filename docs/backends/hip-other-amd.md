@@ -1,7 +1,7 @@
 # HIP on other AMD GPUs (RDNA3, RDNA2)
 
-Candidate backend for AMD cards with another ISA than the reference's gfx1200: RDNA3 (gfx1100, gfx1101, gfx1102) and RDNA2
-(gfx1030 and relatives). RDNA4 gfx1201 is probably the reference code with a second build target, not a new backend
+Candidate backend for AMD cards with another ISA than gfx1200: RDNA3 (gfx1100, gfx1101, gfx1102) and RDNA2
+(gfx1030 and relatives). RDNA4 gfx1201 is probably the gfx1200 code with a second build target, not a new backend
 ([pc-16gb-vram.md](../hardware/pc-16gb-vram.md#other-16-gb-cards)). Follow [blueprint.md](blueprint.md).
 Nothing here has been run by us on these cards. Marks: [V] read, [S] search result only, [M] measured, [K] general
 knowledge (2026-11-11).
@@ -44,13 +44,13 @@ rocWMMA covers gfx1100 to gfx1102 (ROCm 6.0 or later, <https://gpuopen.com/learn
 generation, ROCm leads prompt processing ([discussions 15021](https://github.com/ggml-org/llama.cpp/discussions/15021),
 [10879](https://github.com/ggml-org/llama.cpp/discussions/10879)) [S].
 
-## What transfers from the reference
+## What transfers from the gfx1200 build
 
 | Technique | RDNA3 / RDNA2 |
 |---|---|
-| Megakernel with grid barrier and host flag | in principle yes (same HIP model); the risk is the reference's: MES and KFD queue handling and the desktop sharing the GPU. Read `research/09-gpu-reset.md` and `research/23-waiting-in-kernel.md` before the first CPU wait; they are gfx1200 findings, **unchecked on other ISAs**, and many gfx1101 and gfx1030 reset reports exist ([S], `research/09-gpu-reset.md`) |
+| Megakernel with grid barrier and host flag | in principle yes (same HIP model); the risk is the same as on gfx1200: MES and KFD queue handling and the desktop sharing the GPU. Read `research/09-gpu-reset.md` and `research/23-waiting-in-kernel.md` before the first CPU wait; they are gfx1200 findings, **unchecked on other ISAs**, and many gfx1101 and gfx1030 reset reports exist ([S], `research/09-gpu-reset.md`) |
 | Expert pinning, slots, CPU AVX-512 path, budget rules | yes, shared |
-| Pinned-buffer rule (allocate once, no re-registering) | yes; it fixed most aborts on the reference |
+| Pinned-buffer rule (allocate once, no re-registering) | yes; it fixed most aborts on gfx1200 |
 | int8 dense path | maps to RDNA3 WMMA int8; not to gfx103x |
 | fp8 and int4 prefill | no |
 | `isa-diff.py` | works per target; compile your target next to gfx1200 and compare nothing across ISAs |
@@ -59,7 +59,7 @@ generation, ROCm leads prompt processing ([discussions 15021](https://github.com
 
 Linux amdgpu: `lockup_timeout` default 2 s on the gfx ring (compositor and Vulkan jobs); the compute queue goes through KFD
 with its own limits (queue preemption 9 s, MES fence 2.1 s on gfx12; gfx11 constants **unchecked**). A reset takes the
-desktop with it; the reference mitigates with 100 ms pauses (`research/23-waiting-in-kernel.md`). Windows: TDR, 2 s [V].
+desktop with it; the HIP backend mitigates with 100 ms pauses (`research/23-waiting-in-kernel.md`). Windows: TDR, 2 s [V].
 Phase 0 reads your kernel's driver parameters and tests a wait in a throwaway process after warning the user.
 
 ## Open questions
@@ -73,9 +73,9 @@ Phase 0 reads your kernel's driver parameters and tests a wait in a throwaway pr
 ## First steps
 
 1. `rocminfo` to name your target; `python3 tools/hw_report.py`.
-2. Add your gfx target to a scratch build of the reference (no commit) and list the kernels that fail to compile: the size
+2. Add your gfx target to a scratch build of the HIP backend (no commit) and list the kernels that fail to compile: the size
    of the port.
 3. Phase 0 with `research/measurements/2026-10-22-micro.md`: bandwidth, WMMA throughput (f16, int8), `grid.sync`, host flag
    latency, PCIe.
-4. Write the proposal: reuse the reference megakernel with a second ISA path (shared code, tier 3) or a separate backend
+4. Write the proposal: reuse the gfx1200 megakernel with a second ISA path (shared code, tier 3) or a separate backend
    directory; the human decides, because shared device code touches rule 1.

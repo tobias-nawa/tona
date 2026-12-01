@@ -8,7 +8,7 @@
 #include "core/flow.h"
 #include "core/module.h"
 #include "core/report.h"
-#include "tests/test_support.h"
+#include "testing/test_support.h"
 #include "tui.h"
 
 namespace in = tona::install;

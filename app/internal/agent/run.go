@@ -26,6 +26,7 @@ type Emit func(event string, v any)
 type Runner struct {
 	Engine   *engine.Client
 	Notes    *notes.Store
+	Find     Finder // see Env
 	History  *History
 	Confirms *Confirms
 	busy     sync.Mutex
@@ -58,7 +59,7 @@ func (r *Runner) Run(ctx context.Context, page, text string, emit Emit) error {
 	if err := r.History.Add(user); err != nil {
 		return err
 	}
-	env := &Env{Notes: r.Notes, Actor: notes.Actor{By: "model", Task: task, Label: label(text)}}
+	env := &Env{Notes: r.Notes, Find: r.Find, Actor: notes.Actor{By: "model", Task: task, Label: label(text)}}
 	env.Ask = func(q string) bool {
 		wait := r.Wait
 		if wait == 0 {
