@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -410,7 +411,7 @@ func TestHistoryIsBoundedAndStartsWithAUserTurn(t *testing.T) {
 	}
 	h3, _ := OpenHistory(filepath.Join(t.TempDir(), "y.json"))
 	_ = h3.Add(Msg{Role: "user", Content: "q"})
-	if info, err := os.Stat(h3.path); err != nil || info.Mode().Perm() != 0o600 {
+	if info, err := os.Stat(h3.path); err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) {
 		t.Errorf("history file: %v %v", info, err)
 	}
 	h3.Add(Msg{Role: "user", Content: strings.Repeat("x", maxContent*2)})

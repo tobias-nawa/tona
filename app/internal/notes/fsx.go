@@ -159,19 +159,58 @@ func (s *Store) rename(from, to string) error {
 	if _, err := s.lstat(from); err != nil {
 		return err
 	}
-	if ok, err := s.exists(to); err != nil || ok {
-		return errors.Join(ErrExists, err)
-	}
 	if !s.isDir(path.Dir(to)) {
 		return fmt.Errorf("move: folder %q missing", path.Dir(to))
 	}
-	if err := s.root.Rename(from, to); err != nil {
+	ok, err := s.exists(to)
+	switch {
+	case err != nil:
 		return err
+	case ok && s.sameEntry(from, to):
+		// A case-only rename on a file system that ignores case: `to` is `from` itself. Windows and macOS
+		// refuse or ignore a direct rename, so the entry takes a temporary name on the way.
+		if err := s.renameViaTemp(from, to); err != nil {
+			return err
+		}
+	case ok:
+		return ErrExists
+	default:
+		if err := s.root.Rename(from, to); err != nil {
+			return err
+		}
 	}
 	if err := s.syncDir(path.Dir(to)); err != nil {
 		return err
 	}
 	return s.syncDir(path.Dir(from))
+}
+
+// sameEntry says whether two names are one file or folder: true for the two spellings of a name on a file system
+// that ignores case, false for two entries.
+func (s *Store) sameEntry(a, b string) bool {
+	ia, err := s.lstat(a)
+	if err != nil {
+		return false
+	}
+	ib, err := s.lstat(b)
+	return err == nil && os.SameFile(ia, ib)
+}
+
+// renameViaTemp renames in two steps through a name nobody else uses; a failure of the second step puts the entry
+// back under its old name.
+func (s *Store) renameViaTemp(from, to string) error {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return err
+	}
+	tmp := path.Join(path.Dir(from), ".tmp-"+hex.EncodeToString(b[:]))
+	if err := s.root.Rename(from, tmp); err != nil {
+		return err
+	}
+	if err := s.root.Rename(tmp, to); err != nil {
+		return errors.Join(err, s.root.Rename(tmp, from))
+	}
+	return nil
 }
 
 // renameIf moves from to to when from exists, making the folders of to.
