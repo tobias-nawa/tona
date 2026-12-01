@@ -618,7 +618,7 @@ jobs:
         run: |
           cmake -S engine -B build/win-cuda -G Ninja -DCMAKE_BUILD_TYPE=Release -DTONA_MODEL=NUL -DTONA_LLAMACPP_BUILD=NUL "-DOPENSSL_ROOT_DIR=$env:OPENSSL_ROOT_DIR" -DTONA_BACKEND_CUDA=ON "-DTONA_CUDA_ARCHS=89;120" "-DCMAKE_CUDA_COMPILER=$env:CUDA_PATH/bin/nvcc.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Build (CUDA backend, tona-server, tona-check, tona-bolt-bench, device tests)
+      - name: Build (CUDA backend, tona-server, tona-check, tona-cuda-bench, device tests)
         shell: pwsh
         run: |
           cmake --build build/win-cuda
