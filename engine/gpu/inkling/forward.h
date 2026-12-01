@@ -13,9 +13,7 @@
 #include <memory>
 #include <vector>
 
-#include "gpu/inkling/prof.h"
 #include "gpu/inkling/weights.h"
-#include "gpu/matvec.h"
 #include "model/inkling2_loop.h"
 
 // The HIP types by name only: the test and the server include this header in plain C++ units
