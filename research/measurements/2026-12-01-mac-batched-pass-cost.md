@@ -567,3 +567,47 @@ and a fast round differs in the widths of the passes.
 Consequence for the repeat (asked for by the coordinator): per round the record keeps the hash of each slot's text and the
 tokens per pass, and the arms are compared round by round on equal text (same hash in both arms), besides the mean over all
 rounds; 4 starts per arm in both orders, on a quiet machine, not while the user works.
+
+### Check of the hypothesis: 16K x 2 under `TONA_DETERMINISTIC=1` (plan, written before the run)
+
+Hypothesis: the text of slot 0 changes between rounds because the verify width the planner chooses changes the rounding of the
+pass. Check: Ornith 16K x 2, `TONA_DETERMINISTIC=1` (every width bit-identical, the costs are the fixed table), 2 server starts,
+1 prefill and 3 reuse rounds each, 128 tokens. Expectation: the hash of each slot is the same in all 6 rounds. The hypothesis is
+confirmed if so; if the hashes still differ, the cause is elsewhere (the timing of the other slot, the history draft) and the
+claim above is withdrawn. Runs after the Bolt sweep; the same script as the A/B, the old-table arm, no idle fit. 4 min.
+Besides, the repeat of the five cells reads the pass costs per width from the log of each arm (ms per verify pass), which do not
+depend on the text.
+
+### Result: Bolt sweep on the half-precision NVFP4 build (2026-12-01 16:11 to 16:33, 13 runs, scratch merge of the depth branch with C)
+
+Width 1 at 512 depth: 45.2 ms (earlier build 46.9); width 4: 78.7 ms (99.1); width 8: 123.1 ms (183.4). The half-precision path
+makes the verify pass 21 % cheaper at width 4 and 33 % at width 8; width 1 and 2 are unchanged within 4 %. The step from width 2
+to 3 (57.1 to 77.7 ms) is the kernel switch of the MMA path, the following widths add 12 ms each.
+
+Fit of the physical model (`pass-model-bolt.py`; Ornith sweep fitted first, its hardware terms transferred by model sizes):
+
+| | Earlier Bolt build | C build |
+|---|---|---|
+| All Bolt passes predicted with the transferred Ornith coefficients: mean / max error | 20.4 % / 41.6 % (mean signed -17.2 %) | **7.2 % / 20.3 %** (-0.9 %) |
+| ... K=1 / K=2 / K=4 | 19.1 / 21.7 / 27.6 % | 7.3 / 6.6 / 7.4 % |
+| Own fit of Bolt, train: mean / max | 2.2 % / 8.1 % | 1.8 % / 9.3 % |
+| Held out: depth (fit K=1 to 16K, predict 24K and 32K) | 2.0 % / 5.1 % | 2.4 % / 5.9 % |
+| Held out: slots (fit K<=2 to 8K, predict K=2 16K and K=4 8K) | 1.8 % / 4.0 % | 1.2 % / 2.5 % |
+| Own fit: `gamma` (ms per distinct expert), `beta` | 0.000, 20.75 | 1.266, 0.000 |
+| Own fit against transferred: `L`, `gamma`, `c`, `a`, `s` | 0.40, 0.00, 0.47, 0.92, 0.00 | 0.78, 1.50, 0.32, 0.94, 1.22 |
+
+Read against the plan: the structure holds (held-out 1.2 to 2.4 %, inside the 8 % of the plan). The finding the plan asked for:
+on the earlier build the weight term was a per-token term (`beta` 20.8, `gamma` 0), the fit could not use the distinct-expert
+count, and the Ornith coefficients did not transfer (20 %). On the half-precision path the fit puts the weight cost into
+`gamma` (1.27 ms per distinct expert, `beta` 0) as for Ornith, and the transfer gets to 7.2 % mean (20.3 % worst, at width 3
+where the MMA path starts). The rule of the physical model, one distinct-expert term from hardware and sizes, now holds for both
+models on the builds of this series. Remaining difference: `gamma` is 1.5 times the transferred one (Bolt reads 4.25-bit NVFP4
+with a scale per 16 values instead of the 4.5 bits assumed, and the kernel's reads per expert are not at the peak), `c` is 0.3
+times (the Mamba layers keep no KV: the transferred scan assumed 60 kB per position of all layers).
+
+Test conditions: quiet check "do not measure" at the start (23 % of all CPU threads used by others, load 5.8) and "warning" at the
+end (19.5 %, load 3.6); the user's programs were running, the sweep reads the median of 3 to 5 passes per point (spread of a point
+in the log). Logs: `2026-12-01-mac-batched-pass-cost-logs/sweep-bolt-c/`.
+
+Decision: for Bolt the derivation at idle time would use `gamma` as fitted; a Bolt runner needs its own `setup_costs` (the Ornith
+one is for the qwen35moe runner only). Not done: the A/B of the derived costs on Bolt, the run of a Bolt server with the idle fit.

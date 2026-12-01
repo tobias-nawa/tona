@@ -1,0 +1,9 @@
+Backend metal-apple-m1-max, prefill 8192, decode 16 in passes of 1, 1 slots, 1 rounds
+sweep slots 1 width 1 pos 8195 pass_ms 49.45 (49.27 ... 57.59)
+sweep slots 1 width 2 pos 8201 pass_ms 64.92 (64.60 ... 70.19)
+sweep slots 1 width 3 pos 8210 pass_ms 89.29 (89.02 ... 89.61)
+sweep slots 1 width 4 pos 8222 pass_ms 92.91 (92.79 ... 93.69)
+sweep slots 1 width 5 pos 8237 pass_ms 109.30 (108.69 ... 109.81)
+sweep slots 1 width 6 pos 8255 pass_ms 125.79 (124.99 ... 125.86)
+sweep slots 1 width 7 pos 8276 pass_ms 139.44 (138.53 ... 140.02)
+sweep slots 1 width 8 pos 8300 pass_ms 149.53 (149.35 ... 151.95)
