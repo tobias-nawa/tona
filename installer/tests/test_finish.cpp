@@ -71,10 +71,17 @@ void test_rows_toggle_and_apply() {
     w->press(Event::Character(' '));  // the update checks off
     EXPECT(w->screen_text().contains("[ ] Check for updates"));
     w->press(Event::Return);
-    EXPECT(slurp(home / ".zshrc").contains("# >>> tona >>>"));
     screen = w->screen_text();
+#ifdef _WIN32
+    // Windows has no shell profile: the step writes the user PATH of the registry (user_path.h), which no test reads
+    // back; the profile of the other platforms stays unwritten
+    EXPECT(!fs::exists(home / ".zshrc"));
+    EXPECT(screen.starts_with("Tona is ready") && !screen.contains("tona setup") && screen.contains("What next"));
+#else
+    EXPECT(slurp(home / ".zshrc").contains("# >>> tona >>>"));
     EXPECT(screen.starts_with("Tona is ready") && !screen.contains("tona setup"));
     EXPECT(screen.contains("What next") && screen.contains("✓ added to PATH in ~/.zshrc, open a new terminal"));
+#endif
     EXPECT(slurp(home / "root/state.json").contains("\"checks\":false"));
 }
 
