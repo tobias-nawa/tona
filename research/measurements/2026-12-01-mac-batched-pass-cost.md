@@ -404,3 +404,27 @@ another backend.
 
 Decision: the next step on the planning is to measure the cost of a rejected draft (replay and head) and put it into the
 objective of `allocate`; the pass-time model is ready for that.
+
+## Cost of a rejected draft (plan, written before the runs)
+
+The A/B above found that the planner drafts more with an accurate pass time and loses 2 to 3 %. `Generator::allocate` and the
+chain length rule weigh the expected tokens only against the time of the verify pass; a pass with a rejected draft ends in
+`commit(m)` with `m` below the width, which on Metal restores the recurrent state from its backup and replays the recurrence for
+`m` tokens in a command buffer of its own (`Runner::commit`).
+
+- **Model**: `R(m) = r0 + r1 m` for a commit with `m` accepted tokens of a pass of `W > m`: `r0` the fixed part (the state
+  blit, bytes of the recurrent state over the bandwidth, and the submission and wait of one command buffer), `r1` the replay per
+  accepted token (the recurrence of every DeltaNet layer for one token). A full commit (`m = W`) costs about nothing. In the
+  objective of the planning the expected rejection time of a stream with `k` drafts is `(1 - prod p_j) (r0 + r1 E)`: the
+  probability that not all drafts are accepted, times `R` at the expected number of accepted tokens `E`.
+- **Measurement**: `tona-bench --commit` (new option): after one prefill, a pass of width `W` (2 to 8) and the time of
+  `commit(m)` for `m` in {1, W/2, W-1, W}, median of 3, at 512, 4,096 and 16,384 positions (the replay should not depend on
+  the depth). 3 starts, about 5 min.
+- **Expectation** (hypothesis): `r0` 1 to 5 ms (the recurrent state of Ornith is tens of MB, 30 layers; the blit at 300 GB/s
+  and a wait), `r1` 0.1 to 0.5 ms per accepted token, no dependence on the depth, full commit below 0.05 ms. A rejection then
+  costs 2 to 8 ms, 5 to 15 % of a pass of 25 to 75 ms: the size of the gap the A/B showed. Tolerance 50 %.
+- **Then**: the fields `PassCosts::reject_ms` (`r0`) and `reject_token_ms` (`r1`), default 0; the objective of `allocate` and
+  of `chain_push` gets the expected rejection time; the start derivation fits `r0` and `r1` from commits of a few widths;
+  `TONA_METAL_COSTS=1` takes them; then the same A/B of the 5 cells. The derived costs become the Metal default only if no
+  cell is below -0.5 % (the spread) and the mean is above 0.
+- **Active tooling**: `TONA_SEQS=1`, production numerics, no drafter; no build or other GPU job during the runs.

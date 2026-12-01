@@ -9,7 +9,9 @@
 // WIDTH tokens each, every slot prefilled with its own prompt: the time of the batched pass the server's cost table
 // (PassCosts::multi) stands for.
 // Usage: tona-bench MODEL.gguf [--backend NAME|auto] [-p PREFILL] [-d DECODE] [-b WIDTH] [-r ROUNDS] [--ctx N]
-//        [--mtp MTP.gguf|embedded] [-k STEPS] [--slots K] [--sweep]
+//        [--mtp MTP.gguf|embedded] [-k STEPS] [--slots K] [--sweep] [--commit]
+// --commit: after one prefill, the time of commit(m) for m < W after a pass of W tokens (the rollback: the state backup
+// restored and the recurrence replayed for m tokens) against commit(W), one line per W and m (median of 3).
 // --sweep: after one prefill of P tokens per slot, the pass time of every width W with K * W <= BMAX (3 passes each,
 // the median), one line per width: the table PassCosts::multi is checked against.
 #ifndef _WIN32
@@ -34,9 +36,25 @@ namespace {
 struct Options {
     std::string model, backend = "auto", mtp;
     int prefill = 512, decode = 64, width = 1, rounds = 3, steps = 3, slots = 1;
-    bool sweep = false;
+    bool sweep = false, commit = false;
     int64_t ctx = 4096;
 };
+
+// An option with a number or a name after it: false if `a` is none of them
+bool set_option(Options& o, const std::string& a, const std::string& v) {
+    if (a == "--backend") return o.backend = v, true;
+    if (a == "--mtp") return o.mtp = v, true;
+    if (a == "--ctx") return o.ctx = std::stoll(v), true;
+    int* number = a == "-p"        ? &o.prefill
+                  : a == "-d"      ? &o.decode
+                  : a == "-b"      ? &o.width
+                  : a == "-r"      ? &o.rounds
+                  : a == "-k"      ? &o.steps
+                  : a == "--slots" ? &o.slots
+                                   : nullptr;
+    if (number) *number = std::stoi(v);
+    return number != nullptr;
+}
 
 Options parse(int argc, char** argv) {
     if (argc < 2) throw std::invalid_argument("usage: tona-bench MODEL.gguf [-p N] [-d N] [-b N] [-r N] [--ctx N]");
@@ -44,32 +62,12 @@ Options parse(int argc, char** argv) {
     o.model = argv[1];
     for (int i = 2; i < argc; i += 2) {
         const std::string a = argv[i];
-        if (a == "--sweep") {
-            o.sweep = true, i--;
+        if (a == "--sweep" || a == "--commit") {
+            (a == "--sweep" ? o.sweep : o.commit) = true, i--;
             continue;
         }
         if (i + 1 >= argc) throw std::invalid_argument("missing value after " + a);
-        const std::string v = argv[i + 1];
-        if (a == "--backend")
-            o.backend = v;
-        else if (a == "-p")
-            o.prefill = std::stoi(v);
-        else if (a == "-d")
-            o.decode = std::stoi(v);
-        else if (a == "-b")
-            o.width = std::stoi(v);
-        else if (a == "-r")
-            o.rounds = std::stoi(v);
-        else if (a == "--ctx")
-            o.ctx = std::stoll(v);
-        else if (a == "--mtp")
-            o.mtp = v;
-        else if (a == "-k")
-            o.steps = std::stoi(v);
-        else if (a == "--slots")
-            o.slots = std::stoi(v);
-        else
-            throw std::invalid_argument("unknown option " + a);
+        if (!set_option(o, a, argv[i + 1])) throw std::invalid_argument("unknown option " + a);
     }
     return o;
 }
@@ -186,6 +184,30 @@ void summary(const char* what, std::vector<double> v, const char* unit = "tok/s"
                 v.back(), v.size());
 }
 
+// The cost of a rejected draft: commit(m) with m below the width of the pass, against the full commit
+void commit_sweep(tona::backend::Backend& be, const Options& o, size_t vocab) {
+    std::vector<int32_t> prompt(o.prefill);
+    for (int i = 0; i < o.prefill; i++) prompt[i] = (int32_t)((uint64_t)(i + 1) * 2654435761u % vocab);
+    be.reset();
+    be.prefill(prompt.data(), o.prefill, nullptr);
+    for (int w = 2; w <= tona::backend::BMAX; w++) {
+        for (int m = 1; m <= w; m++) {
+            if (m != 1 && m != w && m != w / 2 && m != w - 1) continue;
+            std::vector<double> ms;
+            for (int r = 0; r < 3; r++) {
+                const std::vector<int32_t> in((size_t)w, prompt.back());
+                be.forward(in.data(), w);
+                const double t0 = now_s();
+                be.commit(m);
+                ms.push_back((now_s() - t0) * 1e3);
+            }
+            std::sort(ms.begin(), ms.end());
+            std::printf("commit width %d accept %d pos %lld commit_ms %.3f (%.3f ... %.3f)\n", w, m,
+                        (long long)be.pos(), ms[1], ms[0], ms[2]);
+        }
+    }
+}
+
 int run(int argc, char** argv) {
     const Options o = parse(argc, argv);
     if (o.width < 1 || o.decode < o.width || o.prefill < 1) throw std::invalid_argument("need 1 <= -b <= -d, -p >= 1");
@@ -207,6 +229,7 @@ int run(int argc, char** argv) {
     std::vector<double> pre, dec, pms, fms, sms;
     if (o.slots > be->seqs()) throw std::invalid_argument("--slots: the backend has fewer sequences (TONA_SEQS)");
     if (o.sweep) return sweep(*be, o, vocab), 0;
+    if (o.commit) return commit_sweep(*be, o, vocab), 0;
     const auto round = [&] { return o.slots > 1 ? multi_round(*be, o, vocab) : one_round(*be, o, vocab); };
     const Round w = round();
     std::printf("  warmup: prefill %.2f tok/s, decode %.2f tok/s (not counted)\n", w.prefill_tps, w.decode_tps);
