@@ -1,16 +1,18 @@
 # How the engine works
 
 Checked on 2026-11-25 against code, [BENCHMARKS.md](../BENCHMARKS.md) and [research/measurements/](../research/measurements/);
-rates are from runs up to 2026-11-20. Settings: [environment.md](use/environment.md); terms: [glossary.md](glossary.md); cache
+rates are from runs up to 2026-11-20. Overview, the CUDA backend, Inkling-2-Mini and the offer data: checked on 2026-12-01. Settings: [environment.md](use/environment.md); terms: [glossary.md](glossary.md); cache
 hits: [prompt-cache.md](use/prompt-cache.md).
 
 ## Overview
 
 - Own HIP kernels in C++23, no ggml at run time; GGUF files; llama.cpp is the oracle for parity tests.
 - One model module (`engine/models/`), kernel unit (`engine/backends/hip/models/`) and CPU oracle (`engine/models/<arch>/ref/`) per
-  architecture; any other `general.architecture` is rejected at load ([model-architectures.md](architecture/model-architectures.md)).
-- The HIP backend `hip-gfx1200` (megakernel) serves all three models; Metal serves the Coder only and is
-  experimental ([macos.md](use/macos.md)). `tona-server --list-backends` prints the matrix.
+  architecture; a `general.architecture` that no backend lists is rejected at load ([model-architectures.md](architecture/model-architectures.md)).
+- The HIP backend `hip-gfx1200` (megakernel) serves the three models of the table below (Coder tier 1, Ornith and Bolt
+  tier 2); Metal serves the Coder only and is experimental ([macos.md](use/macos.md)); CUDA serves all three at tier 3
+  ([CUDA backend](#cuda-backend)). A fourth architecture, Inkling-2-Mini, has a model module and a CPU oracle and no backend
+  yet ([Inkling-2-Mini](#inkling-2-mini)). `tona-server --list-backends` prints the matrix.
 - Experts live in VRAM slots and pinned RAM; the CPU computes misses with AVX-512. A persistent megakernel computes
   decode, WMMA GEMMs compute prefill. Prompt cache over VRAM, RAM and SSD.
 
@@ -154,6 +156,54 @@ wave (`k_fattn_prefill_wave`; prefill at 64K: Ornith 1,297 â†’ 2,965, Bolt 884 â
 kernels (`matvec_q8_nvfp4.h`, `matvec_q8_iq.h`), Mamba-2 decode with replay commit, a chunked SSD prefill, latent MoE and
 the Pixtral pre-tokenizer. The layer-by-layer prefill is bit-equal to the chunked one in every plan
 (`scripts/bolt-determinism.sh`). Per-model expert profiles: `toolchain/profiles/<model id>.bin`.
+
+## CUDA backend
+
+`engine/backends/cuda/`, registered as `cuda`, tier 3 (experimental), off in the default build (`-DTONA_BACKEND_CUDA=ON`,
+`sm_80`, `sm_89`, `sm_120`, CUDA Toolkit 13.0 or newer; details and rules: `engine/backends/cuda/AGENTS.md`,
+[cuda.md](backends/cuda.md)). `auto` takes it only where no better tier serves the architecture ([backends/README.md](backends/README.md)).
+
+- **Models:** Ornith (`qwen35moe`), Coder (`qwen4exp`, with the external MTP head) and Bolt (`nemotron_h_moe`).
+- **Decode:** per slot and pass width a CUDA graph of short kernels, no persistent kernel; the wait of the host is capped
+  (`TONA_CUDA_WAIT_MS`, 100 ms) so a display GPU stays usable.
+- **Experts:** a slot arena in VRAM (LRU), all experts pinned in RAM when the budget allows; the CPU computes the misses
+  and combines in fixed point, so the output does not depend on which side computed an expert; missed experts are copied to
+  the arena at a few per layer and pass.
+- **Prefill:** chunked, dense and expert GEMMs through cuBLASLt (loaded at run time) with FP16 inputs and FP32 accumulation,
+  Tensor-Core FlashAttention-2 for the attention layers.
+- **Drafters:** the embedded MTP layer of Ornith, the external MTP head of the Coder, history drafts for Bolt.
+- **Windows:** CI builds and links it without a GPU (`engine-windows-cuda`, [windows.md](use/windows.md)); a run on a Windows
+  GPU is not checked.
+
+Measured on an RTX 5060 Ti 16 GB (`sm_120`, PCIe 4.0 x8), not on the reference PC:
+
+| Model | What | Rate | Source |
+|---|---|---|---|
+| Ornith Q4_K_M | prefill, 2K prompt | 2,277 tok/s | 2026-11-29-cuda-m4c-bolt-rtx5060ti.md |
+| Coder, MTP | decode, code workload | 25.68 tok/s | 2026-11-29-cuda-m4b-coder-rtx5060ti.md |
+| Coder, no MTP | decode, warm | 33.62 tok/s | same |
+| Bolt | prefill, 2K prompt | 1,333 tok/s | 2026-11-29-cuda-m4c-bolt-rtx5060ti.md |
+| Bolt | decode, `tona-bolt-bench`, width 1, warm | 40.72 tok/s | same |
+| Bolt | decode, `tona-server`, code workload | 24.28 tok/s | same |
+
+The MTP head takes expert slots: 80 per layer with it, 113 without (2026-11-29-cuda-m4b-coder-rtx5060ti.md). The Coder
+rows differ in workload and slots, so they are not a speed-up measurement. Rates are in [research/measurements/](../research/measurements/) under the names above.
+
+## Inkling-2-Mini
+
+Architecture `inkling2_loop` (`engine/models/inkling/`): 24 stored layers visited 48 times per token, 128 experts with 8
+used, 20 sliding-window and 4 global attention layers, no RoPE ([research/76-inkling-port.md](../research/76-inkling-port.md)).
+On main today:
+
+- **Model module:** binder for all tensors of the IQ3_S GGUF, visit list, weight plan; tokenizer `inkling2`; chat format
+  `Inkling` with its tool-call parser.
+- **Quantization:** CPU dequantization of IQ1_S and IQ2_XS equal to ggml's; HIP matvec, GEMM and dequantization kernels for both
+  types in their own units (`engine/backends/hip/kernels/gemm/gemm_q_inkling.h`, `engine/backends/hip/models/inkling/`).
+- **CPU oracle:** `ref::Inkling2Oracle` (`engine/models/inkling/ref/`). Against llama.cpp b12828 on two prompts of 64
+  positions, top-1 equal on 96.9 % (prose) and 100 % (code), mean KL 0.0024 and 0.0012 nats; about 1.4 s per token, no
+  product rate ([measurement](../research/measurements/2026-11-29-inkling-oracle-logits.md)).
+- **No backend lists the architecture**, so `tona-server` refuses the file at load; there is no HIP forward path, no entry in
+  `toolchain/models.toml` and none in the offer data. No speed is measured.
 
 ## Measured state
 
