@@ -636,3 +636,26 @@ positions 0.435 ms, per slot scan 0.069 ms, rollback 2.26 + 0.781 per token ms")
 afterwards answered normally. Widths 1, 2, 4 and 8 are within 5 % of the sweep of this build (46.9, 60.9, 99.1, 183.4 ms at
 512 depth; the fit covers depth 8192 in two slots). Not measured: speed of Bolt with the derived costs; the A/B for Bolt is the
 next run. `ctest -L unit`: 94 of 94 passed.
+
+## Repeat of the idle-fit A/B on a quiet machine (plan, written before the run)
+
+Why: the first A/B ran at "do not measure" (21 to 30 % of all CPU threads used by others, load 3.6 to 5.8), and the 16K x 2 cell
+has modes that are different texts (section "Finding: the two modes ..."). Decision it serves: whether the pull request text may
+claim a gain of the idle fit (the rule: no cell below -0.5 %, mean above 0 %), and a smaller size is not enough: the cell
+difference to resolve is 1 to 3 % against a start-to-start spread of 0.5 to 2 %, so 4 starts per arm and cell (the 2 of the first
+run give a spread of the difference of about 1 %; 4 starts halve it to about 0.5 %). 40 server starts, about 3 h.
+
+Scope: the same 5 cells of Ornith, arms `0` (old table) and `I` (default after the idle fit), 4 starts per arm and cell, the order
+of the arms alternating by start and cell, production numerics, 128 tokens, 4 rounds (1 prefill, 3 reuse). Evaluation: (1)
+rounds with equal text hash of both slots in both arms, compared pair by pair (the main number); (2) the mean over all rounds
+with the spread (beside it); (3) milliseconds per verify pass (1000 / (tok/s of a request / tokens per pass of that request)),
+which does not depend on the text. Expectation: (3) lower in `I` at the cells with several slots by 3 to 8 % (the table is 10 to
+15 % too high at width 4 or more); (1) +0.8 % mean as in the first run, within +-1.5 % per cell. Not run while the user works on
+the machine: it starts when the quiet check says "quiet" or the user has left it alone; the load is recorded either way.
+
+Active tooling: `TONA_METAL_COSTS` per arm, `XDG_CACHE_HOME` one empty directory per start, `ab_load` load log; `hw_report` and
+`quiet_check` before and after.
+
+After it, on the same night: end-to-end decode of the build with the half-precision NVFP4 path (C) against the old build for
+Ornith and Bolt (the speed numbers of the pull request), and the A/B of Bolt, old table against derived costs
+(`TONA_METAL_COSTS=1`, 3 cells: 4K x 2, 4K x 4, 16K x 1; 3 starts per arm).
