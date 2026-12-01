@@ -379,4 +379,5 @@ dialog.sheet[open] { display: grid; gap: 10px; }
   .chat-head, .chat-top { padding-top: max(6px, env(safe-area-inset-top)); }
   .panel-head { padding-top: max(8px, env(safe-area-inset-top)); }
   .signin { margin-top: max(8vh, env(safe-area-inset-top)); }
+  .bar, .desk, .canvas { display: none; } /* after the rules above, which would show them again */
 }
