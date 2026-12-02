@@ -272,9 +272,9 @@ std::string resolve_model(const std::string& name) {
     const std::string n = lower(name);
     if (n.empty()) return "";
     for (const offer::ModelCard& c : offer::model_cards())
-        if (lower(c.id) == n || lower(c.name) == n) return c.id;
+        if (c.listed && (lower(c.id) == n || lower(c.name) == n)) return c.id;
     for (const offer::ModelCard& c : offer::model_cards())
-        if (lower(c.id).starts_with(n)) return c.id;
+        if (c.listed && lower(c.id).starts_with(n)) return c.id;
     return "";
 }
 
