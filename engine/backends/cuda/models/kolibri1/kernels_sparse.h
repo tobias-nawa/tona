@@ -130,27 +130,117 @@ __device__ __forceinline__ void block_flush_summary(const float* raw_k0, int raw
     __syncthreads();
 }
 
-struct ArgmaxSmem {
-    float* wv;
-    int* wi;
-    float* ws;
+__device__ __forceinline__ uint32_t float_order_key(float v) {
+    const uint32_t u = __float_as_uint(v);
+    return (u & 0x80000000u) ? ~u : (u ^ 0x80000000u);
+}
+
+struct RadixSmem {
+    uint32_t hist[256];
+    uint32_t prefix;
+    int rem;
+    int out_n;
+    int valid;
+    uint8_t hit[256];
 };
 
-__device__ __forceinline__ int block_argmax_scores(const float* sc, int lo, int hi, ArgmaxSmem sm) {
+// Exact 4-pass 8-bit radix-select: finds the 32-bit order key of the k-th largest finite score in [lo, hi) in O(N)
+// instead of O(k * N). Sets sm.prefix = threshold key and sm.rem = how many elements equal to sm.prefix to take.
+__device__ __forceinline__ void radix_find_topk_thresh(const float* sc, int lo, int hi, int k, RadixSmem& sm) {
     const int tid = threadIdx.x;
-    const int warp = tid >> 5;
-    const int lane = tid & 31;
-    kern::RouteCand best{-INFINITY, 1 << 30, 0.0f};
-    for (int i = lo + tid; i < hi; i += blockDim.x) {
-        const float v = sc[i];
-        if (v > best.val) best = {v, i, 0.0f};
+    if (tid == 0) {
+        sm.prefix = 0u;
+        sm.rem = k;
+        sm.valid = 0;
     }
-    const kern::RouteCand win = kern::nh_block_best(best, warp, lane, sm.wv, sm.wi, sm.ws);
-    return (win.idx == (1 << 30)) ? -1 : win.idx;
+    __syncthreads();
+    int total = 0;
+    for (int i = lo + tid; i < hi; i += blockDim.x) total += (sc[i] > -INFINITY) ? 1 : 0;
+    if (total) atomicAdd(&sm.valid, total);
+    __syncthreads();
+    if (sm.valid <= k) {
+        if (tid == 0) {
+            sm.prefix = 0u;
+            sm.rem = 0;
+        }
+        __syncthreads();
+        return;
+    }
+    for (int shift = 24; shift >= 0; shift -= 8) {
+        sm.hist[tid] = 0u;
+        __syncthreads();
+        const uint32_t mask = (shift == 24) ? 0u : (~0u << (shift + 8));
+        const uint32_t pref = sm.prefix;
+        for (int i = lo + tid; i < hi; i += blockDim.x) {
+            const float v = sc[i];
+            if (v > -INFINITY) {
+                const uint32_t key = float_order_key(v);
+                if ((key & mask) == pref) atomicAdd(&sm.hist[(key >> shift) & 0xFFu], 1u);
+            }
+        }
+        __syncthreads();
+        if (tid == 0) {
+            int acc = 0;
+            for (int bin = 255; bin >= 0; --bin) {
+                const int c = static_cast<int>(sm.hist[bin]);
+                if (acc + c >= sm.rem) {
+                    sm.rem -= acc;
+                    sm.prefix |= (static_cast<uint32_t>(bin) << shift);
+                    break;
+                }
+                acc += c;
+            }
+        }
+        __syncthreads();
+    }
+}
+
+__device__ __forceinline__ uint8_t radix_classify(const float* sc, int idx, int hi, uint32_t thresh) {
+    if (idx >= hi || !(sc[idx] > -INFINITY)) return 0;
+    const uint32_t key = float_order_key(sc[idx]);
+    return (key > thresh) ? 2 : ((key == thresh) ? 1 : 0);
+}
+
+__device__ __forceinline__ void radix_mark_pool_mask(const float* sc, int n_blk, uint8_t* pm, RadixSmem& sm) {
+    const int tid = threadIdx.x;
+    const uint32_t thresh = sm.prefix;
+    for (int base = 0; base < n_blk; base += blockDim.x) {
+        sm.hit[tid] = radix_classify(sc, base + tid, n_blk, thresh);
+        __syncthreads();
+        if (tid == 0) {
+            for (int t = 0; t < blockDim.x; ++t) {
+                const uint8_t c = sm.hit[t];
+                if (c == 2 || (c == 1 && sm.rem > 0)) {
+                    pm[base + t] = 1;
+                    if (c == 1) --sm.rem;
+                }
+            }
+        }
+        __syncthreads();
+    }
+}
+
+__device__ __forceinline__ void radix_emit_topk_cells(const float* sc, int lo, int hi, int32_t* cb, RadixSmem& sm) {
+    const int tid = threadIdx.x;
+    const uint32_t thresh = sm.prefix;
+    for (int base = lo; base < hi; base += blockDim.x) {
+        sm.hit[tid] = radix_classify(sc, base + tid, hi, thresh);
+        __syncthreads();
+        if (tid == 0) {
+            for (int t = 0; t < blockDim.x; ++t) {
+                const uint8_t c = sm.hit[t];
+                if (c == 2 || (c == 1 && sm.rem > 0)) {
+                    cb[sm.out_n++] = base + t;
+                    if (c == 1) --sm.rem;
+                }
+            }
+        }
+        __syncthreads();
+    }
 }
 
 __device__ __forceinline__ void update_pool_parallel(const SparseScoreArgs& a, int b, int ctx, int n_route, float inv,
-                                                     ArgmaxSmem sm) {
+                                                     RadixSmem& sm) {
     const int tid = threadIdx.x;
     uint8_t* pm = a.pool_mask + static_cast<int64_t>(b) * a.max_blk;
     const int n_full = ctx / a.pblk;
@@ -169,19 +259,12 @@ __device__ __forceinline__ void update_pool_parallel(const SparseScoreArgs& a, i
     for (int bi = tid; bi < n_blk; bi += blockDim.x) pm[bi] = 0;
     __syncthreads();
     const int want = (a.pblks < n_blk) ? a.pblks : n_blk;
-    for (int t = 0; t < want; ++t) {
-        const int best = block_argmax_scores(sc, 0, n_blk, sm);
-        if (best < 0) break;
-        if (tid == 0) {
-            pm[best] = 1;
-            sc[best] = -INFINITY;
-        }
-        __syncthreads();
-    }
+    radix_find_topk_thresh(sc, 0, n_blk, want, sm);
+    radix_mark_pool_mask(sc, n_blk, pm, sm);
 }
 
 __device__ __forceinline__ void select_sparse_cells_parallel(const SparseScoreArgs& a, int b, int ctx, int n_route,
-                                                             float inv, ArgmaxSmem sm) {
+                                                             float inv, RadixSmem& sm) {
     const int tid = threadIdx.x;
     const int64_t kv_stride = static_cast<int64_t>(2) * a.nkv * kNvfp4HeadBytes;
     const uint8_t* qr = a.q_route + static_cast<int64_t>(b) * kKolibriRouteMax * kNvfp4HeadBytes;
@@ -197,17 +280,11 @@ __device__ __forceinline__ void select_sparse_cells_parallel(const SparseScoreAr
     if (tid < kKolibriSink) cb[tid] = tid;
     __syncthreads();
 
-    int out_n = kKolibriSink;
-    for (int t = 0; t < a.topk; ++t) {
-        const int best = block_argmax_scores(sc, kKolibriSink, mid_hi, sm);
-        if (best < 0) break;
-        if (tid == 0) {
-            cb[out_n] = best;
-            sc[best] = -INFINITY;
-        }
-        ++out_n;
-        __syncthreads();
-    }
+    radix_find_topk_thresh(sc, kKolibriSink, mid_hi, a.topk, sm);
+    if (tid == 0) sm.out_n = kKolibriSink;
+    __syncthreads();
+    radix_emit_topk_cells(sc, kKolibriSink, mid_hi, cb, sm);
+    const int out_n = sm.out_n;
     for (int j = tid; j < kKolibriRecent; j += blockDim.x) cb[out_n + j] = mid_hi + j;
     if (tid == 0) a.n_cells[b] = out_n + kKolibriRecent;
 }
@@ -244,9 +321,7 @@ static __global__ void k_kolibri_sparse_score(SparseScoreArgs a) {
     }
     __syncthreads();
 
-    __shared__ float swv[8], sws[8];
-    __shared__ int swi[8];
-    const ArgmaxSmem sm{swv, swi, sws};
+    __shared__ RadixSmem sm;
     if (a.is_pool && a.blk_sum && a.pool_mask) update_pool_parallel(a, b, ctx, n_route, inv, sm);
 
     int32_t* cb = a.cells + static_cast<int64_t>(b) * kKolibriMaxCells;
