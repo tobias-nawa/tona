@@ -1,5 +1,6 @@
 """scripts/ci-changes.sh: which CI areas a pull request touches, and which jobs of the workflows read them."""
 
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -13,7 +14,12 @@ EVENT_ALL = dict.fromkeys(AREAS, "true")
 
 
 def run(event: str, base: str = "", head: str = "", cwd: Path = ROOT) -> dict[str, str]:
-    out = subprocess.run(["bash", str(SCRIPT), event, base, head], cwd=cwd, capture_output=True, text=True, check=True)
+    # Without GITHUB_OUTPUT: inside CI the test must not add outputs to its own step, and the coverage job runs it as a
+    # user that cannot write that file (tee fails, the script exits 1).
+    env = {k: v for k, v in os.environ.items() if k != "GITHUB_OUTPUT"}
+    out = subprocess.run(
+        ["bash", str(SCRIPT), event, base, head], cwd=cwd, env=env, capture_output=True, text=True, check=True
+    )
     return dict(line.split("=", 1) for line in out.stdout.split())
 
 
