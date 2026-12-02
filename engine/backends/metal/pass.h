@@ -177,7 +177,7 @@ private:
     void write_inputs(const PassIn& in);
     void write_positions(int64_t pos, int nb);  // RoPE tables, completed blocks, tails of the indexer cells
     void mtp_init(const MtpHead& mtp);
-    void part(Dispatch& d, const char* name) {
+    void part(Dispatch& d, const char* name) const {
         if (split) d.enc = split(name);
     }
 

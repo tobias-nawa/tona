@@ -70,7 +70,7 @@ private:
     void attention(Dispatch& d, const NemotronLayer& L, int i, State& st, const PassIn& in);
     void moe(Dispatch& d, const NemotronLayer& L, int nb);
     void experts(Dispatch& d, const NemotronLayer& L, int nb);
-    void part(Dispatch& d, const char* name) {
+    void part(Dispatch& d, const char* name) const {
         if (split) d.enc = split(name);
     }
 

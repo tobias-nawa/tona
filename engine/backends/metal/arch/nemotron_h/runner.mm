@@ -245,7 +245,7 @@ void Runner::stash(backend::HostSnap& out) const {
     for (const Buf& b : buffers(s.st.saved)) std::memcpy(p, b.b.contents, b.b.length), p += b.b.length;
     std::memset(p, 0, 4);
     const uint64_t kvb = s.snap_pos * layout_.kv;
-    out.kv.resize(layout_.n_attn * 2 * kvb);
+    out.kv.resize((uint64_t)layout_.n_attn * 2 * kvb);
     uint8_t* k = out.kv.data();
     for (uint32_t i = 0; i < layout_.n_attn; i++) {
         std::memcpy(k, s.st.kv_k[i].b.contents, kvb), k += kvb;

@@ -101,7 +101,7 @@ private:
     void moe(Dispatch& d, const MoeWeights& w, int nb);
     void shared_expert(Dispatch& d, const MoeWeights& w, int nb);
     void write_positions(int64_t pos, int nb);
-    void part(Dispatch& d, const char* name) {
+    void part(Dispatch& d, const char* name) const {
         if (split) d.enc = split(name);
     }
 
