@@ -268,9 +268,26 @@ void Mega::inject_draft(const float* feat_rows, int64_t p0, int m) {
 namespace {
 
 // Table rows of the PLE n-grams of tokens off ... off + n - 1: heads rows per token
-std::vector<int64_t> ple_rows(const NgramInput& in, uint32_t heads, const int32_t* seq, size_t off, int n) {
+// An image row is the token `image_id` for the hash, in the context of the tokens after it too (llama.cpp stores that
+// id for the cells of an image): the window of the n-gram, with the ids mapped, stands in for the sequence
+std::vector<int64_t> ple_rows(const NgramInput& in, uint32_t heads, const int32_t* seq, size_t off, int n,
+                              int32_t image_id) {
     std::vector<int64_t> rows((size_t)n * heads);
-    for (int b = 0; b < n; b++) in.rows_at(seq, (int64_t)(off + b), &rows[(size_t)b * heads]);
+    bool virt = false;
+    for (int b = 0; b < n && !virt; b++) virt = backend::is_virtual_token(seq[off + b]);
+    const size_t lo = off >= 8 ? off - 8 : 0;  // the longest n-gram (ple::MAX_NGRAM) reaches 7 tokens back
+    for (size_t i = lo; i < off && !virt; i++) virt = backend::is_virtual_token(seq[i]);
+    std::vector<int32_t> win;
+    if (virt) {
+        win.assign(seq + lo, seq + off + n);
+        for (auto& t : win) t = backend::is_virtual_token(t) ? image_id : t;
+    }
+    for (int b = 0; b < n; b++) {
+        if (virt)
+            in.rows_at(win.data(), (int64_t)(off - lo + b), &rows[(size_t)b * heads]);
+        else
+            in.rows_at(seq, (int64_t)(off + b), &rows[(size_t)b * heads]);
+    }
     return rows;
 }
 
@@ -294,8 +311,6 @@ void Mega::embed_row(int32_t id, float* out) const {
 void Mega::embed_tokens(const int32_t* seq, size_t off, int n, float* out) const {
     const int64_t d = h_.d, ng = h_.ple_ngram, pd = h_.ple_dim;
     const uint32_t heads = h_.ple_heads;
-    const TensorInfo& et = *m_.embedding_table();
-    const int64_t erb = row_bytes_of(et.type, d);
     if (!ple_table_) {                 // one plain embedding row per token
         backend::OmpErrors plain_err;  // embed_row throws for a type it does not know or an id it cannot serve
 #pragma omp parallel for schedule(static) if (n >= 2)
@@ -316,7 +331,7 @@ void Mega::embed_tokens(const int32_t* seq, size_t off, int n, float* out) const
         }
     });
     backend::HostTrace::mark("emb_start");
-    const std::vector<int64_t> rows = ple_rows(*m_.ngram_input(), heads, seq, off, n);
+    const std::vector<int64_t> rows = ple_rows(*m_.ngram_input(), heads, seq, off, n, (int32_t)h_.ple_image_token);
     backend::HostTrace::mark("emb_rows");
     std::vector<uint8_t> raw;
     if (ple_io_) {
@@ -331,7 +346,7 @@ void Mega::embed_tokens(const int32_t* seq, size_t off, int n, float* out) const
         rt.row_begin(b);
         err.run([&] {
             float* in = out + (int64_t)b * 2 * d;
-            dequantize_row(et.type, et.data + (int64_t)seq[off + b] * erb, in, d);
+            embed_row(seq[off + b], in);  // the table row, or the row of the image encoder
             for (uint32_t h = 0; h < heads; h++) {
                 const size_t i = (size_t)b * heads + h;
                 const uint8_t* src = ple_io_ ? raw.data() + i * prb : pt.data + rows[i] * prb;
