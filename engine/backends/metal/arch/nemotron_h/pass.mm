@@ -70,6 +70,18 @@ Pass::Pass(Device& dev, Weights& w, const NemotronHMoeModel& m, int64_t max_ctx,
         slot_of_layer_.push_back(L.kind == BoltBlockKind::Attention ? n_attn++
                                  : L.kind == BoltBlockKind::Mamba2  ? n_ssm++
                                                                     : -1);
+    feat_idx_.assign(h_.n_layer, -1);
+}
+
+void Pass::enable_feat_tap(const std::vector<int64_t>& feat_layers, int max_tap_rows) {
+    feat_idx_.assign(h_.n_layer, -1);
+    for (size_t i = 0; i < feat_layers.size(); i++) {
+        const int64_t l = feat_layers[i];
+        if (l < 0 || l >= (int64_t)h_.n_layer) throw std::runtime_error("Metal: DFlash target_layer out of range");
+        feat_idx_[(size_t)l] = (int)i;
+    }
+    n_feat_ = (uint32_t)feat_layers.size();
+    if (n_feat_ > 0) feat_ = dev_.floats((uint64_t)std::max(max_tap_rows, BMAX) * n_feat_ * h_.d);
 }
 
 State Pass::make_state() {
@@ -111,6 +123,11 @@ void Pass::begin(id<MTLComputeCommandEncoder> enc, const PassIn& in) {
 
 void Pass::layer(id<MTLComputeCommandEncoder> enc, State& st, const PassIn& in, uint32_t l) {
     Dispatch d{enc, dev_};
+    if (in.feat_n > 0 && feat_idx_[l] >= 0) {
+        const Buf dst = in.feat_out.b ? in.feat_out : feat_;
+        const DFlashTapParams tp{h_.d, n_feat_, (uint32_t)feat_idx_[l], (uint32_t)in.feat_n, (uint32_t)in.feat_t0};
+        d.run("dflash_tap", {R_, dst}, tp, MTLSizeMake(ceil_div(h_.d, 256), in.feat_n, 1), n1(256));
+    }
     const NemotronLayer& L = m_.layers()[l];
     norm(d, L.attn_norm, in.nb);
     switch (L.kind) {
@@ -163,6 +180,11 @@ void Pass::add(Dispatch& d, const Buf& to, const Buf& from, uint32_t n) {
 
 void Pass::copy_f32(Dispatch& d, const Buf& src, const Buf& dst, uint32_t n) {
     d.run("copy_f32", {src, dst}, n, n1(ceil_div(n, 256)), n1(256));
+}
+
+void Pass::copy_floats(id<MTLComputeCommandEncoder> enc, const Buf& src, const Buf& dst, uint32_t n) {
+    Dispatch d{enc, dev_};
+    copy_f32(d, src, dst, n);
 }
 
 }  // namespace tona::metal::nh

@@ -56,18 +56,33 @@ Layout layout_of(const NemotronHMoeModel& m) {
 
 }  // namespace
 
-Runner::Runner(Device& dev, Weights& w, const NemotronHMoeModel& m, int64_t max_ctx, int seqs, int chunk)
+Runner::Runner(Device& dev, Weights& w, const NemotronHMoeModel& m, const RunnerCfg& cfg)
     : dev_(dev),
-      pass_(dev, w, m, max_ctx, chunk),
+      pass_(dev, w, m, cfg.max_ctx, cfg.chunk),
       layout_(layout_of(m)),
-      max_ctx_(max_ctx),
+      max_ctx_(cfg.max_ctx),
       vocab_(m.hp().vocab),
-      chunk_(chunk),
-      batch_multi_(batch_multi_from_env()) {
+      chunk_(cfg.chunk),
+      batch_multi_(batch_multi_from_env()),
+      lilicorr_cpu_(env::flag("TONA_LILICORR_CPU")) {
     logits_ = dev.floats((uint64_t)BMAX * backend::SMAX * vocab_);
-    for (int i = 0; i < seqs; i++) {
+    if (cfg.drafter) {
+        w.add(*cfg.drafter);
+        dflash_ = std::make_unique<DFlashPass>(dev, w, *cfg.drafter, m, cfg.max_ctx);
+        if (dflash_->has_lilicorr()) {
+            const LiLiCorrInit init{dflash_->n_layer(), dflash_->block_size(), dflash_->eps()};
+            lilicorr_ = std::make_unique<LiLiCorrPass>(dev, w, dflash_->binder(), *cfg.drafter, m, init);
+        }
+        dflash_->finalize_binding();
+        const std::vector<int64_t>& fl = cfg.feat_layers.empty() ? dflash_->target_layers() : cfg.feat_layers;
+        const int cap = std::max(cfg.chunk, BMAX);
+        const int tap_cap = dflash_->swa() > 0 ? (int)std::min<int64_t>(cap, dflash_->swa()) : cap;
+        pass_.enable_feat_tap(fl, tap_cap);
+    }
+    for (int i = 0; i < cfg.seqs; i++) {
         slots_.push_back(std::make_unique<Slot>());
         slots_.back()->st = pass_.make_state();
+        if (dflash_) slots_.back()->dflash = dflash_->make_slot();
     }
 }
 
@@ -80,13 +95,20 @@ void Runner::use(int s) {
     cur_ = s;
 }
 
+const float* Runner::draft_anchor() const {
+    if (!dflash_ || cur().pos <= 0) return nullptr;
+    return dflash_->anchor(cur().dflash, cur().pos - 1);
+}
+
 // A decode pass is short (tens of ms): one command buffer
 void Runner::run(Slot& s, const int32_t* tok, int nb, const Buf& logits, bool backup) {
     @autoreleasepool {
         id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
         if (backup) blit_all(cb, s.st.live, s.st.backup);
         id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
-        const PassIn in{tok, nb, s.pos, logits, false};
+        PassIn in{};
+        in.tokens = tok, in.nb = nb, in.pos = s.pos, in.logits = logits;
+        if (dflash_) in.feat_out = s.dflash.feat_keep, in.feat_t0 = 0, in.feat_n = nb;
         pass_.begin(enc, in);
         for (uint32_t l = 0; l < pass_.layers(); l++) pass_.layer(enc, s.st, in, l);
         pass_.finish(enc, in);
@@ -111,10 +133,18 @@ void Runner::run_batch(const int* slots, const int* n, int k, const int32_t* tok
         for (int i = 0; i < k; i++)
             if (backup && n[i] > 1) blit_all(cb, batch[i].st->live, batch[i].st->backup);
         id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
-        const PassIn in{tok, total, 0, logits_, false, batch, k};
+        PassIn in{};
+        in.tokens = tok, in.nb = total, in.logits = logits_, in.batch = batch, in.n_batch = k;
+        if (dflash_) in.feat_t0 = 0, in.feat_n = total;
         pass_.begin(enc, in);
         for (uint32_t l = 0; l < pass_.layers(); l++) pass_.layer(enc, *batch[0].st, in, l);
         pass_.finish(enc, in);
+        if (dflash_) {
+            const uint32_t frow = pass_.n_feat() * pass_.d_model();
+            for (int i = 0; i < k; i++)
+                pass_.copy_floats(enc, pass_.feat_buf().at((uint64_t)batch[i].row0 * frow * 4),
+                                  slots_[slots[i]]->dflash.feat_keep, (uint32_t)batch[i].nb * frow);
+        }
         [enc endEncoding];
         finish(cb);
     }
@@ -202,18 +232,31 @@ void Runner::by_layer(State& st, const PassIn& in) {
     }
 }
 
-void Runner::prefill_chunk(Slot& s, const int32_t* tok, int nb, std::vector<float>* nll, size_t at, int64_t total) {
+void Runner::prefill_chunk(Slot& s, const PrefillChunk& c) {
+    const int64_t p0 = s.pos, tap_from = std::max(p0, c.win0);
+    const int feat_n = dflash_ && tap_from < p0 + c.nb ? (int)(p0 + c.nb - tap_from) : 0;
+    PassIn in{};
+    in.tokens = c.tok, in.nb = c.nb, in.pos = p0, in.prefill = true;
+    if (feat_n > 0) in.feat_t0 = (int)(tap_from - p0), in.feat_n = feat_n;
     @autoreleasepool {
-        by_layer(s.st, PassIn{tok, nb, s.pos, Buf{}, true});
+        by_layer(s.st, in);
+        if (feat_n > 0) {
+            id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
+            id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+            dflash_->inject(enc, s.dflash, {pass_.feat_buf(), tap_from, feat_n, true});
+            [enc endEncoding];
+            finish(cb);
+        }
     }
     const uint32_t n = pass_.router_nans();
     nans_ += n;
     nan::report("router logits", n, "position " + std::to_string(s.pos));
-    s.tokens.insert(s.tokens.end(), tok, tok + nb);
-    s.pos += nb;
-    for (int t0 = 0; nll && t0 < nb && (int64_t)at + t0 + 1 < total; t0 += NLL_ROWS) {
-        const int k = (int)std::min<int64_t>({NLL_ROWS, nb - t0, total - 1 - (int64_t)at - t0});
-        nll_of(tok + t0 + 1, t0, k, nll->data() + at + t0);  // tok runs on past the chunk to the end of the prompt
+    s.tokens.insert(s.tokens.end(), c.tok, c.tok + c.nb);
+    s.pos += c.nb;
+    for (int t0 = 0; c.nll && t0 < c.nb && (int64_t)c.at + t0 + 1 < c.total; t0 += NLL_ROWS) {
+        const int k = (int)std::min<int64_t>({NLL_ROWS, c.nb - t0, c.total - 1 - (int64_t)c.at - t0});
+        // c.tok runs on past the chunk to the end of the prompt
+        nll_of(c.tok + t0 + 1, t0, k, c.nll->data() + c.at + t0);
     }
 }
 
@@ -234,31 +277,61 @@ void Runner::prefill(const int32_t* tok, int n, std::vector<float>* nll) {
     dev_.touch();
     if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
     Slot& s = cur();
-    for (int at = 0; at < n; at += chunk_) prefill_chunk(s, tok + at, std::min(chunk_, n - at), nll, at, n);
+    const int64_t end = s.pos + n;
+    const int64_t win0 = dflash_ ? (dflash_->swa() > 0 ? std::max<int64_t>(s.pos, end - dflash_->swa()) : s.pos) : end;
+    for (int at = 0; at < n; at += chunk_)
+        prefill_chunk(s, {tok + at, std::min(chunk_, n - at), nll, (size_t)at, n, win0});
 }
 
-void Runner::copy(const Recurrent& from, Recurrent& to) {
+void Runner::draft(int m, const float* emb, int nb) {
+    if (!dflash_) throw std::runtime_error("Metal backend (nemotron_h_moe): no DFlash drafter loaded");
+    check_idle("draft");
+    dev_.touch();
+    if (!emb) nb = 0;
+    if (m == 0 && nb == 0) return;
+    Slot& s = cur();
+    if (m < 0 || m > BMAX || m > s.pos) throw std::logic_error("Metal DFlash: invalid commit count m");
+    const bool run_lc = nb > 0 && lilicorr_ && !lilicorr_cpu_;
     @autoreleasepool {
         id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
-        blit_all(cb, from, to);
+        id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+        if (m > 0) dflash_->inject(enc, s.dflash, {s.dflash.feat_keep, s.pos - m, m, false});
+        if (nb > 0) {
+            dflash_->forward(enc, s.dflash, {emb, s.pos, nb, pass_.lm_head_mat()});
+            if (run_lc) {
+                if (s.pos <= 0) throw std::logic_error("Metal LiLiCorr: anchor unavailable at pos 0");
+                lilicorr_->encode(enc, {dflash_->logits_buf(), dflash_->hidden_buf(),
+                                        dflash_->anchor_buf(s.dflash, s.pos - 1), pass_.tok_emb_mat()});
+            }
+        }
+        [enc endEncoding];
         finish(cb);
     }
+    if (run_lc) lilicorr_->finish();
+    lc_valid_ = run_lc;
 }
 
 void Runner::reset() {
     Slot& s = cur();
     for (Recurrent* r : {&s.st.live, &s.st.backup, &s.st.saved})
         for (const Buf& b : buffers(*r)) std::memset(b.b.contents, 0, b.b.length);
+    if (dflash_) dflash_->reset_slot(s.dflash);
     s.tokens.clear(), s.pass.clear(), s.snap_tokens.clear();
     s.pos = s.snap_pos = 0;
     s.snap = false;
+    lc_valid_ = false;
 }
 
-// The save point keeps only the recurrent part: K and V rows before the position are never written again
+// The save point keeps the recurrent part and the DFlash ring: K and V rows before the position are never written again
 void Runner::save_state() {
     check_idle("save_state");
     Slot& s = cur();
-    copy(s.st.live, s.st.saved);
+    @autoreleasepool {
+        id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
+        blit_all(cb, s.st.live, s.st.saved);
+        if (dflash_) dflash_->save_slot(cb, s.dflash);
+        finish(cb);
+    }
     s.snap_pos = s.pos, s.snap_tokens = s.tokens, s.snap = true;
 }
 
@@ -266,11 +339,17 @@ void Runner::load_state() {
     Slot& s = cur();
     if (!s.snap || !s.pass.empty())
         throw std::runtime_error("Metal backend: load_state without a save point or before commit");
-    copy(s.st.saved, s.st.live);
+    @autoreleasepool {
+        id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
+        blit_all(cb, s.st.saved, s.st.live);
+        if (dflash_) dflash_->load_slot(cb, s.dflash);
+        finish(cb);
+    }
     s.pos = s.snap_pos, s.tokens = s.snap_tokens;
+    lc_valid_ = false;
 }
 
-// The save point's recurrent part and the first pos rows of K and V of every attention layer into RAM
+// The save point's recurrent part, optional DFlash ring, and the first pos rows of K and V into RAM
 void Runner::stash(backend::HostSnap& out) const {
     const Slot& s = cur();
     if (!s.snap) throw std::runtime_error("Metal backend: stash without a save point");
@@ -286,15 +365,23 @@ void Runner::stash(backend::HostSnap& out) const {
         std::memcpy(k, s.st.kv_v[i].b.contents, kvb), k += kvb;
     }
     out.pool.clear();
+    if (dflash_) {
+        out.dring.resize(dflash_->dring_bytes());
+        dflash_->stash_slot(s.dflash, out.dring.data());
+    } else {
+        out.dring.clear();
+    }
     out.tokens = s.snap_tokens, out.pos = s.snap_pos, out.commit = 0, out.parity = 0;
 }
 
 size_t Runner::stash_bytes() const {
     const Slot& s = cur();
-    return s.snap ? backend::snap_total_bytes(layout_.recurrent + 4, s.snap_pos * layout_.kv_row(), 0) : 0;
+    return s.snap ? backend::snap_total_bytes(layout_.recurrent + 4 + dring_bytes(), s.snap_pos * layout_.kv_row(), 0)
+                  : 0;
 }
 
 bool Runner::snap_fits(const backend::HostSnap& in) const {
+    if (!in.dring.empty() && in.dring.size() != dring_bytes()) return false;
     return in.commit == 0 && in.parity == 0 && backend::snap_pos_ok(in, max_ctx_) &&
            in.state.size() == layout_.recurrent + 4 && in.kv.size() == (size_t)in.pos * layout_.kv_row() &&
            in.pool.empty();
@@ -312,6 +399,7 @@ void Runner::unstash(const backend::HostSnap& in) {
         std::memcpy(s.st.kv_k[i].b.contents, k, kvb), k += kvb;
         std::memcpy(s.st.kv_v[i].b.contents, k, kvb), k += kvb;
     }
+    if (dflash_ && !in.dring.empty()) dflash_->unstash_slot(s.dflash, in.dring.data());
     s.snap_tokens = in.tokens, s.snap_pos = in.pos, s.snap = true;
     load_state();
 }

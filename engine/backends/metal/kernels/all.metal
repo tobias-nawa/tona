@@ -24,4 +24,6 @@ using namespace metal;
 #include "attend_group.metal"
 #include "attend_prefill.metal"
 #include "mamba2.metal"
+#include "dflash.metal"
+#include "lilicorr.metal"
 // clang-format on

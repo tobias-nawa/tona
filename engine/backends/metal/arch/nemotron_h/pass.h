@@ -47,12 +47,16 @@ struct PassIn {
     bool prefill = false;  // GEMMs and the prefill attention; nb up to the chunk
     const BatchSlot* batch = nullptr;
     int n_batch = 0;  // > 0: batched multi-sequence decode over batch[0..n_batch), sum(nb) == in.nb
+    Buf feat_out;     // optional: [feat_n][n_feat * d] float (defaults to Pass's internal feat_ when feat_n > 0)
+    int feat_t0 = 0;  // first token in [0, nb) to tap for DFlash
+    int feat_n = 0;   // tokens to tap (0: disabled)
 };
 
 class Pass {
 public:
     // cap: most tokens of one pass (BMAX for decode, the prefill chunk)
     Pass(Device& dev, Weights& w, const NemotronHMoeModel& m, int64_t max_ctx, int cap);
+    void enable_feat_tap(const std::vector<int64_t>& feat_layers, int max_tap_rows);
     State make_state();
     void begin(id<MTLComputeCommandEncoder> enc, const PassIn& in);
     void layer(id<MTLComputeCommandEncoder> enc, State& st, const PassIn& in, uint32_t l);
@@ -61,7 +65,13 @@ public:
     void head(id<MTLComputeCommandEncoder> enc, int t0, int n, const Buf& logits);
     // After the backup was copied back: conv and scan of the first m tokens of the last pass again
     void replay_ssm(id<MTLComputeCommandEncoder> enc, State& st, int m);
+    void copy_floats(id<MTLComputeCommandEncoder> enc, const Buf& src, const Buf& dst, uint32_t n);
     uint32_t layers() const { return h_.n_layer; }
+    uint32_t d_model() const { return h_.d; }
+    uint32_t n_feat() const { return n_feat_; }
+    const Buf& feat_buf() const { return feat_; }
+    Mat lm_head_mat() const { return w_.mat(m_.output()); }
+    Mat tok_emb_mat() const { return w_.mat(m_.tok_embd()); }
     int cap() const { return cap_; }
     uint32_t router_nans() const { return (uint32_t)nan_.i32()[0]; }
     // Called before each long part ("attend" slice, "experts") of a prefill: returns the encoder to go on with
@@ -116,6 +126,9 @@ private:
     bool attn_group_ = true;
     bool prefill_tiled_ = true;  // TONA_METAL_PREFILL_TILED (backend/metal/pass.h)
     uint32_t parts_cap_ = 0;
+    std::vector<int> feat_idx_;  // DFlash feature slot per target layer (-1: not tapped)
+    uint32_t n_feat_ = 0;
+    Buf feat_;  // [max_tap_rows][n_feat * d] float
 };
 
 }  // namespace tona::metal::nh

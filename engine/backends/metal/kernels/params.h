@@ -175,4 +175,63 @@ struct PleParams {
     float eps;
 };
 
+// DFlash drafter kernels (kernels/dflash.metal)
+TONA_CONST uint DF_ATTN_PARTS = 64;
+static inline uint dflash_part_size(uint n) {
+    const uint s = ((n + DF_ATTN_PARTS - 1) / DF_ATTN_PARTS + 63) / 64 * 64;
+    return s > 64 ? s : 64;
+}
+
+struct DFlashTapParams {
+    uint d, n_feat, fi, nb, t0;
+};
+
+struct DFlashKvParams {
+    uint nkv, hd, ring, nb, pos0;
+};
+
+struct DFlashConvParams {
+    uint d, group, side, add_res, nb;
+};
+
+struct DFlashAttnParams {
+    uint nh, nkv, hd, pos, nb, swa, ring, parts, has_sinks;
+    float scale;
+};
+
+// LiLiCorr GPU scorer kernels (kernels/lilicorr.metal)
+TONA_CONST uint LC_TOPK_MAX = 16;
+
+struct LcBiasParams {
+    uint rows, nb, has_scale;
+};
+
+struct LcTopkParams {
+    uint vocab, slots, k, groups, per;
+};
+
+struct LcFeatParams {
+    uint n, h;
+    float eps;
+};
+
+struct LcSumParams {
+    uint s, k, h;
+};
+
+struct LcAttnParams {
+    uint n, h, heads, hd;
+    float scale;
+};
+
+struct LcL2Params {
+    uint n, f;
+    float eps;
+};
+
+struct LcScoreParams {
+    uint s, k, f;
+    float scale;
+};
+
 TONA_METAL_END
