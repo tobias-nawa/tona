@@ -77,3 +77,20 @@ Expectation: |mean delta| below 0.002 nats and the upper end below 0.01 for ever
 Size: 4 texts x 2 arms; one run of 10,000 tail tokens at about 48 tok/s decode is 3.5 minutes per arm and text, 28 minutes for the step-2
 pair plus about 9 minutes for the long-context pair. The 95 % interval of a mean delta over 10,000 tokens (blocks of 64) is about
 +-0.003 for deltas of this kind, which resolves the 0.01 rule; fewer tokens would not.
+
+### Result of the formal check (arm A = double kernel, arm B = tiled FP32; delta = B - A, 95 % block bootstrap of 64 tokens, `scripts/nll-compare.py`)
+
+| Text | prefill + tail | tail tokens | delta -log p mean [95 %] | KL (A\|\|B) mean [95 %] | top-1 equal | rule (0.01 nats) |
+|---|---|---|---|---|---|---|
+| code (C++) | 16,384 + 10,000 | 10,000 | -0.0018 [-0.0037, +0.0003] | 0.0042 [0.0037, 0.0047] | 98.07 % | pass |
+| shell | 16,384 + 10,000 | 10,000 | -0.0014 [-0.0043, +0.0016] | 0.0075 [0.0066, 0.0085] | 97.29 % | pass |
+| code (C++) | 32,768 + 4,096 | 4,096 | +0.0004 [-0.0036, +0.0046] | 0.0045 [0.0037, 0.0054] | 98.46 % | pass |
+| shell | 32,768 + 4,096 | 4,096 | -0.0010 [-0.0061, +0.0042] | 0.0084 [0.0070, 0.0099] | 96.73 % | pass |
+
+The upper end of the interval is below 0.01 nats for every text, so the rule passes for all four. For scale, the same columns in
+`2026-10-30-threshold-main.md` for sharing the indexer over 8 of 12 layers (a change the maintainers measured against the task benchmark):
+delta +0.0029 / +0.0033 / -0.0033, KL 0.0033 to 0.0096, top-1 97.8 to 99.4 %. KL and top-1 of this change are in the same range even though
+the selected block sets differ for only 0.015 % of the token-layer pairs: a different choice in one layer changes the later states and the
+tail decode slightly (the model is IQ1_M), but the mean cost per token is zero within the interval. Raw lines: not kept in the repository
+(20,000 and 8,192 lines); the run is `tona-prefill-ab` with `--env-a TONA_CUDA_QSA_SCORE=0 --env-b TONA_CUDA_QSA_SCORE=1`.
+Quiet check before 03:46 ok; after the long run (04:15) warning (load average 12.8 from other jobs on the host).
