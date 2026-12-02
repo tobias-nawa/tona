@@ -50,7 +50,8 @@ struct ServerLaunch {
 };
 
 // `macos` picks the platform part of the environment: the GPU selection on Linux, the thread count on a Mac
-ServerLaunch server_launch(const UnitSpec& u, bool macos);
+// `windows`: no ROCm variables, and the program is tona-server.exe
+ServerLaunch server_launch(const UnitSpec& u, bool macos, bool windows = false);
 
 // MemoryMax in bytes for a RAM limit in GB (decimal, as TONA_RAM_GB)
 long long memory_max_bytes(double ram_gb);

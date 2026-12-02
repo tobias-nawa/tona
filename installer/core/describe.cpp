@@ -1,5 +1,6 @@
 #include "core/describe.h"
 
+#include <algorithm>
 #include <cmath>
 #include <format>
 
@@ -76,6 +77,12 @@ std::string class_text(const offer::HwClass& c, bool exact, const Hardware& h) {
     if (exact) return c.label;
     if (h.os == "macos")
         return std::format("{} (nearest class; this Mac has {:.0f} GB)", c.label, h.ram_total / 1073741824.0);
+    double vram = 0;
+    for (const Gpu& g : h.gpus)
+        if (!g.integrated) vram = std::max(vram, static_cast<double>(g.vram_total));
+    if (vram > 0 && h.ram_total > 0)
+        return std::format("{} (nearest class; this PC has {:.0f} GB VRAM, {:.0f} GB RAM)", c.label, vram / 1e9,
+                           h.ram_total / 1e9);
     return c.label + " (this machine is no class of its own)";
 }
 

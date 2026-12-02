@@ -70,10 +70,10 @@ installer tests, no model ([backends/README.md](../backends/README.md#tiers)). T
 | Part | Linux (reference) | macOS |
 |---|---|---|
 | CPU target | `-march=${TONA_MARCH}` (znver5) | `-mcpu=${TONA_MCPU}` (apple-m1) |
-| Row reads (`DirectRows`, PLE table) | io_uring, `io/uring.cpp` | one `pread` per row, `io/uring_pread.cpp`; `evict()` does nothing (use `direct`, i.e. `F_NOCACHE`) |
-| CPU experts | AVX-512 | not built; `cpu/experts_unsupported.cpp` throws |
-| RAM accounting (`backend/budget.h`) | `/proc`, cgroups | Mach statistics (`backend/mem_macos.h`) |
+| Row reads (`DirectRows`, PLE table) | io_uring, `engine/base/io/uring.cpp` | one `pread` per row, `engine/base/io/uring_pread.cpp`; `evict()` does nothing (use `direct`, i.e. `F_NOCACHE`) |
+| CPU experts | AVX-512 | not built; `engine/cpu/experts/experts_unsupported.cpp` throws |
+| RAM accounting (`engine/core/memory/budget.h`) | `/proc`, cgroups | Mach statistics (`engine/base/mem_macos.h`) |
 | Page-cache drop of mapped weights | `madvise`, `posix_fadvise` | `madvise` only |
-| Updater restart | `systemctl --user restart tona-server` | ends the `tona-server` of `server.pid`, starts `tona start --foreground` (`update/script_service.cpp`) |
+| Updater restart | `systemctl --user restart tona-server` | ends the `tona-server` of `server.pid`, starts `tona start --foreground` (`engine/update/script_service.cpp`) |
 | Server start | systemd user unit that runs `tona start --foreground` | `tona start --foreground` in the background; at login only with `tona autostart on` (LaunchAgent runs the same command) |
 | `scripts/gpu-status.sh` tests | run | skipped |

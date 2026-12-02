@@ -22,6 +22,31 @@ pinned `fedora:44` container (GCC 16) with `-DTONA_MARCH=x86-64-v3`; the default
 into `work/diag` (no measurable cost; up to ~45 GB per fault; newest dump kept, traces 7 days). See
 [environment.md](../use/environment.md).
 
+## CI tiers
+
+| Change | Pull request runs | After the merge (push to `main`) |
+|---|---|---|
+| shared engine code (`core/`, `models/`, `server/`, ...) | Linux: `engine-cpu-tests`, `ubuntu-no-gpu`, `mini-tokens`, `coverage`, `clang-tidy` on the changed files | every job, `clang-tidy` on all files |
+| a Windows source (`*win32*`, `*windows*`) or a CMake file | the above plus `engine-windows`, `engine-windows-cuda` | every job |
+| a macOS source (`*macos*`, `*.mm`) or a CMake file | the above plus `engine-macos` | every job |
+| `installer/`, `engine/update/` | Linux jobs, `engine-windows`, `engine-openssl4` (update parsers: also sanitizers, fuzz) | every job |
+| a backend (`backends/cuda`, `metal`) | its build: `engine-windows-cuda`, `engine-macos` | every job |
+| workflows, gates (`ci`) | every job | every job |
+
+Per area and job: the table at the top of `.github/workflows/tests.yml`. `fuzz.yml` (also for shared code) and CodeQL
+keep their own triggers.
+
+- **Red main first.** A failed push run on `main` opens an issue labelled `main-red` (`scripts/ci-main-health.sh`, one
+  per workflow; the next passing run closes it). It is fixed or reverted before anything else merges; the fix goes in
+  as its own pull request.
+- **Decision: more than two red push runs on `main` in a week moves the heavy jobs into a merge queue**, because then
+  testing after the merge costs more than it saves (#263).
+- **The full matrix for a branch:** `gh workflow run tests.yml --ref <branch>` (every job, on the branch head), before
+  marking a risky change ready, e.g. one that touches `#ifdef _WIN32` code in a shared file.
+- **Less load per pull request:** run `just ready` before the first push; push fixes as one batch, every push starts a
+  new run; bring `main` into a branch only on a conflict or for a fix the branch needs (the ruleset does not require an
+  up-to-date branch).
+
 ## Writing a test
 
 - Add the file to `<module>/tests/`, register `tona_unit_test(<name> SOURCES ... LIBS ...)` in `<module>/module.cmake`.
@@ -61,6 +86,23 @@ compared with a committed screenshot in `app/uitest/baselines/`. CI runs it as t
 | tests and screenshot comparison (in the browser, canvas: a pixel counts when a channel differs by more than 24, a picture passes at 0.1 % differing pixels) | `app/uitest/views.py`, `harness.py`, `run.py` |
 | packages: playwright 1.65.2 and greenlet, hash-pinned (`pip --require-hashes`) | `app/uitest/requirements.txt` |
 | browser: Chrome for Testing headless shell 159.0.8154.6, one file with its SHA-256 | `app/uitest/browser.lock.toml`, `setup_browser.py` (into `work/browsers`) |
+
+### Screenshots for a pull request: `just app-shots`
+
+Every change to the UI of tona-app attaches these pictures. One command starts the same fixture and takes every view
+at 1280 and 400 px into `work/app-shots/<view>-<desktop|phone>.png`. It works on any Linux without a GPU and does not
+compare anything: the pictures are for your eyes and the pull request. The views are those of `views.py` plus the ones
+of `shots_views.py` (Sources, canvas, engine loading, note editor, page history, new page, chat about the notes). A
+new view goes into one of the two files.
+
+```sh
+just app-shots                     # work/app-shots/
+DRAFT=<folder> just app-shots      # also <view>-<size>-compare.png: ours left, the design draft's picture right
+```
+
+`DRAFT` is a folder with the draft's pictures named like ours (`chat-open-phone.png`); a view without one is listed and
+skipped. Look at the pictures, fix every deviation from the draft (colours and type are in `app/web/app.css`) or name
+it in the pull request, and list the files there.
 
 - The baselines belong to the CI image (`app/uitest/baselines/PLATFORM`, now ubuntu-24.04): text is drawn a little
   differently on every distribution. On another system `just test-ui` runs the content checks, says so, and takes no

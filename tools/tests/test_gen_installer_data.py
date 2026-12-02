@@ -77,3 +77,11 @@ def test_a_save_as_that_is_not_a_plain_file_name_is_refused(tmp_path, name):
     sys.argv = ["gen_installer_data.py", str(tmp_path / "out.cpp"), "--models", str(models)]
     with pytest.raises(SystemExit, match="save_as must be a plain file name"):
         gen_installer_data.main()
+
+
+def test_a_model_names_its_own_dflash_drafter(tmp_path):
+    bolt = MODELS["nemotron-bolt-74b-a9b-24gb"]
+    drafter = MODELS[bolt["dflash"]]
+    assert drafter["kind"] == "drafter"
+    assert "dflash" in gen_installer_data.KEYS
+    assert f'"{bolt["dflash"]}"' in generated(tmp_path)
