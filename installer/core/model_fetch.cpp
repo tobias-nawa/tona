@@ -218,9 +218,9 @@ std::string fetch_model(const CatalogEntry& e, const std::string& models_dir, co
     if (ec) return dir.string() + ": " + ec.message();
     const uint64_t need = missing_bytes(e, dir);
     const fs::space_info sp = fs::space(dir, ec);
-    if (!ec && sp.available < need)
-        return std::format("not enough free space in {}: {} needed", dir.string(),
-                           size_text(static_cast<double>(need)));
+    if (!ec && sp.available < need + kBufferBytes)  // the buffer stays free: a full drive must never happen
+        return std::format("not enough free space in {}: {} needed, and {} must stay free", dir.string(),
+                           size_text(static_cast<double>(need)), size_text(static_cast<double>(kBufferBytes)));
     store_licence(e, dir, src, licence_of(e), out);  // first: the licence is on disk before the first byte of a model
     Totals tot = totals_of(e, dir, from_dir);
     for (const ModelFile& f : e.files) {

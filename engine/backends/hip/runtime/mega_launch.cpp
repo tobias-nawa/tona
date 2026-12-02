@@ -130,7 +130,7 @@ void Mega::start_kernel(const LaunchArgs& a, int o0) {
     static const bool k8 = env::flag("TONA_MEGA_K8");
     const int width_class = a.nb <= 4 && !k8 ? kix(a.nb) : 2;
     const MegaScalars scalars = scalars_for({o0, a.o1}, timeout_ms, wall_khz_, d_bar_, stats_.launches);
-    kernels_->launch(width_class, {tile_tasks_.contains(a.tasks), a.ops == d_dops_},
+    kernels_->launch(width_class, {tile_tasks_.contains(a.tasks), a.ops == d_dops_, a.mrope},
                      {a.ops, a.tasks, a.dparams, bar, a.prof, scalars, (unsigned)kblocks_[kix(a.nb)]});
     evict_begin();  // after the launch call: the kernel is already starting, a late baseline can only lower the credit
 }
@@ -140,6 +140,10 @@ void Mega::launch_program(const LaunchArgs& a, int o0, const MegaParams* hparams
     last_multi_ = a.ops == d_xops_;
     HIPCHECK(hipMemcpyAsync(a.dparams, hparams, sizeof(MegaParams), hipMemcpyHostToDevice, nullptr));
     last_launch_ = a;
+    // The kernel with the M-RoPE delta runs only when a sequence of the pass has one: text passes keep the text kernel
+    bool image = hparams->rdelta != 0;
+    for (int s = 0; s < hparams->nseq; s++) image = image || hparams->srdelta[s] != 0;
+    last_launch_.mrope = image;
     start_kernel(last_launch_, o0);
     stats_.launches++;
 }

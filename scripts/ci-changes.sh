@@ -17,7 +17,12 @@
 #   py         anything that is not documentation and not a backend: a Python test or a gate can read it
 #   ci         workflows and gates: all jobs run
 #   app        app/ and the Go toolchain (ui-app)
-# A path that matches no rule sets `shared`: a new directory never skips a job by accident.
+#   windows    a source or build file the Windows jobs compile differently: a name with win32, windows, msvc or .ps1,
+#              and the CMake files outside the backends (an MSVC build breaks on a CMake change more often than on code)
+#   macos      the same for engine-macos: a name with macos, darwin or apple, Objective-C++ (.mm), the CMake files
+# A path that matches no rule sets `shared`: a new directory never skips a job by accident. On a pull request `shared`
+# starts the Linux jobs only; the platform jobs (Windows, macOS) and the deep ones (sanitizers, hardening) run there for
+# their own areas and after the merge, when a push to main turns every area on (#263).
 set -euo pipefail
 
 [[ $# -eq 3 ]] || { echo "usage: $0 EVENT BASE HEAD" >&2; exit 2; }
@@ -25,9 +30,24 @@ event=$1
 base=$2
 head=$3
 
-areas=(shared hip cuda metal installer parsers py ci app)
+areas=(shared hip cuda metal installer parsers py ci app windows macos)
 declare -A on
 for a in "${areas[@]}"; do on[$a]=false; done
+
+# platform PATH: sets windows and macos for a file of engine/ or installer/ (or a CMake file) that one platform
+# compiles on its own; backends and documentation have their own areas or none
+platform() {
+    local f=$1 lower=${1,,}
+    case "$f" in
+        engine/backends/hip/* | engine/backends/cuda/* | engine/backends/metal/*) return ;;
+        engine/* | installer/* | CMakeLists.txt | CMakePresets.json) ;;
+        *) return ;;
+    esac
+    case "$lower" in *.md) return ;; esac
+    case "$lower" in *win32* | *windows* | *msvc* | *.ps1) on[windows]=true ;; esac
+    case "$lower" in *macos* | *darwin* | *apple* | *.mm) on[macos]=true ;; esac
+    case "$f" in CMakeLists.txt | */CMakeLists.txt | *.cmake | CMakePresets.json) on[windows]=true on[macos]=true ;; esac
+}
 
 # classify PATH: sets the areas of one changed file
 classify() {
@@ -39,6 +59,7 @@ classify() {
     case "$f" in
         app/* | toolchain/go.toml | scripts/go.sh) on[app]=true ;;
     esac
+    platform "$f"
     # Backends first: their CMake files and markdown belong to the backend, not to the build or to the documentation
     case "$f" in
         engine/backends/hip/*) on[hip]=true; return ;;

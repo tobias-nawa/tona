@@ -66,15 +66,12 @@ maintainer. Required checks are listed at the top of the script (`tools/tests/te
 that is no workflow job).
 
 Required checks: `check-ok`, `tests-ok` and `pr-meta-ok`, green when every job of their workflow passed or was skipped.
-Heavy jobs run only for the areas a change reaches (`scripts/ci-changes.sh`; the table is at the top of `tests.yml`):
-a README change runs the gates only; a Metal-only change adds `engine-macos`; a CUDA-only change adds `engine-cpu-tests`,
-`clang-tidy`, `coverage` and `engine-windows-cuda`; a HIP-only change skips `engine-openssl4` and `mini-tokens`; `app/`
-adds `ui-app`; `installer/` and `engine/update/` skip `fuzz` (the update parsers start it); anything else in the engine,
-the build files, `toolchain/`, `data/`, `release/` or `scripts/*.sh` runs every job, and so does a path no rule names
-(`shared`) or a change of workflows and gates (`ci`). An edit of the pull request text or title starts only `pr-meta.yml` (seconds). A draft runs the quick tier (gates,
-installer, CPU unit tests, clang-tidy, mini tokens, tona-app); sanitizers, coverage, hardening, macOS, Windows,
-Windows CUDA, fuzzing and CodeQL start when the pull request is marked ready, which starts a new run. Push to `main`,
-nightly and manual runs run everything.
+Jobs run only for the areas a change reaches (`scripts/ci-changes.sh`; the table is at the top of `tests.yml`): a
+pull request runs the Linux jobs for what it changes, and the Windows, macOS, sanitizer and hardening jobs only for
+their own areas; `main` gets the full matrix after every merge ([testing.md](testing.md#ci-tiers)). A README change runs
+the gates only; an edit of the pull request text or title starts only `pr-meta.yml` (seconds). A draft runs the quick
+tier (gates, installer, CPU unit tests, clang-tidy, mini tokens, tona-app); the rest starts when the pull request is
+marked ready, which starts a new run. Push to `main`, nightly and manual runs run everything.
 
 **Compiler cache:** the compile jobs of `tests.yml` build through ccache (one GitHub cache per job, up to 500 MB). Pull
 requests only restore the newest cache of `main`; a push to `main` saves it, so pull requests never evict it from the
