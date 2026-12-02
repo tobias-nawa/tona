@@ -12,6 +12,7 @@
 #include "backends/cuda/kernels/q4_ops.h"
 #include "backends/cuda/offload_split.h"
 #include "backends/cuda/q4_dense_mv.h"
+#include "backends/cuda/q4_ple.h"
 #include "backends/cuda/q4_runner.h"
 #include "base/stall.h"
 
@@ -418,6 +419,12 @@ void Q4Runner::run_pass_offload(int slot_idx, int nb) {
     kern::k_bcast_hc<<<dim3((d + 255) / 256, nb), 256, 0, st>>>(sc_.emb.as<float>(), sc_.R.as<float>(), d,
                                                                 static_cast<int>(h_.n_hc), nb);
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
+        if (l == h_.ple_layer && !ple_rows_.empty()) {
+            dequant_ple_rows(model_, ple_rows_, nb, h_ple_.as<float>());
+            cuda_check(cudaMemcpyAsync(sc_.ple_emb.raw(), h_ple_.as<float>(),
+                                       static_cast<size_t>(nb) * h_.d * sizeof(float), cudaMemcpyHostToDevice, st),
+                       "q4 upload ple");
+        }
         offload_->lookahead().fence(st);
         exec_layer_pre(slot_idx, l, nb);
         offload_->copy_route_d2h(sc_.exp_ids.as<int>(), sc_.exp_w.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.raw(), nb,

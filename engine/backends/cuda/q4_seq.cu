@@ -9,6 +9,7 @@
 #include "backends/cuda/kernels/attn.h"
 #include "backends/cuda/miss_promote.h"
 #include "backends/cuda/offload_split.h"
+#include "backends/cuda/q4_ple.h"
 #include "backends/cuda/q4_seq.h"
 #include "backends/cuda/route_trace.h"
 #include "base/env.h"
@@ -281,24 +282,10 @@ void unstash_q4_seq(Q4SeqState& s, const Hparams& h, const Q4SeqLayout& l, const
 
 void fill_ple_host(const Qwen4ExpModel& m, const std::vector<int32_t>& prefix, const int32_t* tokens, int n,
                    float* out) {
-    const Hparams& h = m.hp();
-    const TensorInfo& tbl = *m.ple_embd();
-    const size_t keep = std::min<size_t>(prefix.size(), h.ple_ngram);
-    std::vector<int32_t> seq(keep + static_cast<size_t>(n));
-    if (keep > 0) std::memcpy(seq.data(), prefix.data() + (prefix.size() - keep), keep * sizeof(int32_t));
-    std::memcpy(seq.data() + keep, tokens, static_cast<size_t>(n) * sizeof(int32_t));
-
-    const int64_t d = static_cast<int64_t>(h.d);
-    const int64_t pdim = static_cast<int64_t>(h.ple_dim);
-    const uint32_t nheads = h.ple_heads;
-    for (int i = 0; i < n; ++i) {
-        int64_t rows[32];
-        ple::rows_at(h, seq.data(), static_cast<int64_t>(keep) + i, rows);
-        float* dst = out + static_cast<int64_t>(i) * d;
-        for (uint32_t hh = 0; hh < nheads; ++hh) {
-            dequantize_rows(tbl.type, tbl.data, rows[hh], 1, pdim, dst + static_cast<int64_t>(hh) * pdim);
-        }
-    }
+    std::vector<int32_t> rows;
+    collect_ple_rows(m.hp(), prefix, tokens, n, rows);
+    prefetch_ple_rows(m, rows);
+    dequant_ple_rows(m, rows, n, out);
 }
 
 Q4OffloadEngine::Q4OffloadEngine(const Q4Weights& w, const Hparams& h) : w_(w), h_(h) {
