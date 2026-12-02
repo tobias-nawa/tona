@@ -60,5 +60,18 @@ Rule 3: byte-identical NLL file (16K prompt, 1,000 steps, `TONA_DETERMINISTIC=1`
 with `TONA_VRAM_GB=16` (mean nll 7.409363); generated-ids hash of a 4K code prompt equal (a432b7e1e2ec7d08). Quiet check before
 (01:25) and after (01:47): ok. Test conditions as in 2026-12-01-cuda-prefill-copies.md.
 
-The gain is a third of the expectation (+18 %, 2,900 tok/s, from a single run of the wrong-number version). The measurement
-of the remaining idle time follows below.
+The gain is a third of the expectation (+18 %, 2,900 tok/s, from a single run of the wrong-number version, whose wrong staged
+experts probably skipped work). Where the window goes (nsys, CUDA trace, warm round, 4,096 tokens, one run each; union of the kernel
+intervals against the host-to-device copies of 100 KB and more):
+
+| | window | kernels busy | big copies busy (GB) | kernels and copies | copy only (compute idle) | neither |
+|---|---|---|---|---|---|---|
+| sequential sweep | 1,769 ms | 1,368 ms | 604 ms (11.8) | 350 ms | 254 ms | 148 ms |
+| pipelined | 1,600 ms | 1,329 ms | 581 ms (11.9) | 344 ms | 237 ms | 35 ms |
+
+The pipeline removed the host stalls ("neither" 148 ms to 35 ms, 113 ms of the 169 ms gain). What is left is 237 ms in which the
+GPU waits for a copy that runs alone. The copies are 581 ms of work for a window of 1,600 ms, so the copy engine has the time;
+the copies that are not hidden are the ones issued late: layers whose host set is larger than the ring buffer (the cap is
+the 70th percentile of the host-set sizes, so about a third of the layers) and the borrowed tail layers fall back to staging
+after the router result; the ring also starts cold (three layers before the first compute). This is the next lever (ring cap and
+depth); the kernel busy time (1,329 ms) is the ceiling of the schedule: 4,096 / 1.329 = 3,080 tok/s.
