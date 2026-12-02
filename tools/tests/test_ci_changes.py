@@ -9,7 +9,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/ci-changes.sh"
-AREAS = ["cpp", "shared", "hip", "cuda", "metal", "installer", "parsers", "py", "ci", "app"]
+AREAS = ["cpp", "shared", "hip", "cuda", "metal", "installer", "parsers", "py", "ci", "app", "windows", "macos"]
 EVENT_ALL = dict.fromkeys(AREAS, "true")
 
 
@@ -55,10 +55,10 @@ CASES = [
     ("engine/backends/hip/runtime/mega_init.cpp", {"hip", "cpp"}),
     ("engine/backends/hip/unit_tests.cmake", {"hip", "cpp"}),
     # The build files and registries of the backends are shared
-    ("engine/backends/module.cmake", {"shared", "cpp", "py"}),
+    ("engine/backends/module.cmake", {"shared", "cpp", "py", "windows", "macos"}),
     ("engine/backends/builtin.h", {"shared", "cpp", "py"}),
     ("engine/backends/auto_order.txt", {"shared", "cpp", "py"}),
-    ("engine/CMakeLists.txt", {"shared", "cpp", "py"}),
+    ("engine/CMakeLists.txt", {"shared", "cpp", "py", "windows", "macos"}),
     ("engine/core/generator.cpp", {"shared", "cpp", "py"}),
     ("engine/apps/tona_server.cpp", {"shared", "cpp", "py"}),
     ("engine/server/api.cpp", {"shared", "cpp", "py"}),
@@ -72,7 +72,7 @@ CASES = [
     ("data/mini-models/expected/cpu.json", {"shared", "cpp", "py"}),
     ("release/main.pub", {"shared", "cpp", "py"}),
     ("scripts/fuzz.sh", {"shared", "cpp", "py"}),
-    ("CMakeLists.txt", {"shared", "cpp", "py"}),
+    ("CMakeLists.txt", {"shared", "cpp", "py", "windows", "macos"}),
     ("tools/make_mini_model.py", {"py"}),
     ("scripts/ab.py", {"py"}),
     ("app/ui/index.html", {"app", "py"}),
@@ -85,6 +85,20 @@ CASES = [
     ("engine/newmodule/x.cpp", {"shared", "cpp", "py"}),
     ("brand-new-dir/file.txt", {"shared", "cpp", "py"}),
     ("Dockerfile", {"shared", "cpp", "py"}),
+    # Platform files start the platform jobs on a pull request (#263); backends and documentation keep their own areas
+    ("engine/base/mem_win32.h", {"shared", "cpp", "py", "windows"}),
+    ("engine/base/io/uring_win32.cpp", {"shared", "cpp", "py", "windows"}),
+    ("engine/update/proc_win32.cpp", {"installer", "parsers", "cpp", "py", "windows"}),
+    ("installer/tests/test_windows.cpp", {"installer", "cpp", "py", "windows"}),
+    ("installer/core/hw/hw_macos.cpp", {"installer", "cpp", "py", "macos"}),
+    ("installer/modules/metal_apple.cpp", {"installer", "cpp", "py", "macos"}),
+    ("engine/base/mem_macos.h", {"shared", "cpp", "py", "macos"}),
+    ("engine/macos_openmp.cmake", {"shared", "cpp", "py", "windows", "macos"}),
+    ("installer/CMakeLists.txt", {"installer", "cpp", "py", "windows", "macos"}),
+    ("docs/use/windows.md", set()),
+    ("docs/use/macos.md", set()),
+    ("app/internal/notes/nofollow_windows.go", {"app", "py"}),
+    ("tools/hw_win32.py", {"py"}),
 ]
 
 
@@ -147,30 +161,48 @@ def areas_read(cond: str) -> set[str]:
     return set(re.findall(r"needs\.changes\.outputs\.(\w+) == 'true'", cond))
 
 
-# What each job builds or tests (the table at the top of tests.yml)
+# What each job builds or tests on a pull request (the table at the top of tests.yml); `ci` starts every job, and a push
+# to main turns every area on, so main runs all of them (#263)
 EXPECTED = {
-    "engine-cpu-tests": {"hip", "cuda", "installer"},
-    "engine-sanitizers": {"hip", "installer"},
-    "engine-openssl4": {"installer"},
-    "clang-tidy": {"hip", "cuda", "installer"},
-    "hardening": {"hip", "installer"},
-    "mini-tokens": {"py"},
-    "e2e-cpu": {"installer", "py"},
-    "ubuntu-no-gpu": {"hip", "installer", "py"},
-    "coverage": {"hip", "cuda", "installer", "py"},
-    "engine-macos": {"hip", "metal", "installer"},
-    "engine-windows": {"hip", "installer"},
-    "engine-windows-cuda": {"hip", "cuda", "installer"},
+    "engine-cpu-tests": {"shared", "hip", "cuda", "installer"},
+    "clang-tidy": {"shared", "hip", "cuda", "installer"},
+    "mini-tokens": {"shared", "py"},
+    "e2e-cpu": {"shared", "installer", "py"},
+    "ubuntu-no-gpu": {"shared", "hip", "installer", "py"},
+    "coverage": {"shared", "hip", "cuda", "installer", "py"},
     "ui-app": {"app"},
+    "engine-sanitizers": {"parsers"},
+    "engine-openssl4": {"installer"},
+    "hardening": set(),
+    "engine-macos": {"metal", "macos"},
+    "engine-windows": {"installer", "windows"},
+    "engine-windows-cuda": {"cuda", "windows"},
 }
+LINUX_TIER = {"engine-cpu-tests", "clang-tidy", "mini-tokens", "e2e-cpu", "ubuntu-no-gpu", "coverage"}
 
 
 def test_tests_jobs_read_the_areas_of_the_table():
     conds = job_conditions("tests")
     for job, areas in EXPECTED.items():
-        want = areas | {"ci"} | ({"shared"} if job != "ui-app" else set())
-        assert areas_read(conds[job]) == want, job
-    assert {j for j in conds if j not in EXPECTED and j != "tests-ok"} == set()
+        assert areas_read(conds[job]) == areas | {"ci"}, job
+    assert {j for j in conds if j not in EXPECTED and j not in {"tests-ok", "main-health"}} == set()
+
+
+def test_shared_code_starts_only_the_linux_tier_on_a_pull_request():
+    conds = job_conditions("tests")
+    assert {j for j in EXPECTED if "shared" in areas_read(conds[j])} == LINUX_TIER
+
+
+def test_every_job_runs_on_main():
+    # A push turns every area on (test_other_events_turn_every_area_on), and every job reads `ci`
+    summary = {"tests-ok", "main-health"}
+    assert all("ci" in areas_read(c) for j, c in job_conditions("tests").items() if j not in summary)
+
+
+def test_clang_tidy_lints_the_change_on_a_pull_request_and_everything_on_main():
+    text = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+    assert 'if [ "$EVENT" = pull_request ]; then scope=(--base "$PR_BASE"); else scope=(--all); fi' in text
+    assert "workflow_dispatch:" in text.split("\njobs:\n", 1)[0]
 
 
 def test_draft_guards_stay():

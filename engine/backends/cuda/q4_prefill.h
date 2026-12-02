@@ -3,19 +3,29 @@
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
 
 #include "backends/cuda/cublaslt.h"
 #include "backends/cuda/device.h"
+#include "backends/cuda/grouped_experts.h"
 #include "backends/cuda/prefill.h"
 #include "backends/cuda/q4_mtp.h"
 #include "backends/cuda/q4_seq.h"
 #include "backends/cuda/q4_weights.h"
+#include "base/env.h"
 #include "models/qwen4exp/qwen4exp.h"
 
 namespace tona::cuda {
+
+// Streamed experts per staged batch. A grouped call needs enough tiles to fill the GPU, so a wider batch than 8 may pay
+// (TONA_CUDA_STAGE_BATCH, 2 to 64; the staging buffers grow with it)
+inline int q4_stage_batch() {
+    static const int v = static_cast<int>(std::clamp<int64_t>(env::integer("TONA_CUDA_STAGE_BATCH", 16), 2, 64));
+    return v;
+}
 
 struct Q4PrefillReq {
     int slot = 0;
@@ -86,6 +96,7 @@ private:
     void alloc_buffers();
     void gemm_mat(const DevMat& mat, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st);
     void gemm_raw(const RawMat& mat, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st, int canon_m = 0);
+    void gemm_raw_run(const RawMat& mat, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st, int canon_m);
     void run_gr(const DevGR& gr, float* R_buf, float* inj_out, int n_tok, cudaStream_t st);
     void run_ple_layer(Q4SeqState& seq, const int32_t* chunk_toks, int n_tok, cudaStream_t st);
     void run_deltanet_layer(Q4SeqState& seq, uint32_t l, uint32_t dn_idx, int n_tok, cudaStream_t st);
@@ -97,6 +108,8 @@ private:
                             int buf_idx);
     void build_buckets(uint32_t l, int n_tok, Q4OffloadEngine* offload, std::vector<std::pair<int, int>>& vram_exps,
                        std::vector<int>& host_exps, cudaStream_t st);
+    bool run_grouped(const DevMoe& moe, const GxWeights& gw, const std::vector<std::pair<int, int>>& experts,
+                     cudaStream_t st);
     void run_moe_layer(uint32_t l, int n_tok, Q4OffloadEngine* offload, cudaStream_t st);
     void run_mtp_kv_batch(int slot, int n_tok, int64_t pos0, Q4MtpEngine& mtp, cudaStream_t st);
     void compute_chunk_nll(int n_tok, int global_off, int total_n, const int32_t* all_toks, std::vector<float>& nll,
@@ -111,6 +124,8 @@ private:
     bool flash_tc_ = true;
     bool borrowed_ = false;
     CublasLt lt_;
+    GroupedExperts gx_;
+    bool own_moe_ = true;
     CudaStream copy_stream_;
     cudaEvent_t ev_stage_[2] = {nullptr, nullptr};
     cudaEvent_t ev_free_[2] = {nullptr, nullptr};

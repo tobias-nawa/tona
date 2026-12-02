@@ -1,0 +1,93 @@
+16384x1 start 0 round 0: prompt 15546 computed 0 reused, prefill 116.4 tok/s together, decode 17.20 per agent 17.20 together
+16384x1 start 0 round 1: prompt 0 computed 15546 reused, prefill 0.0 tok/s together, decode 17.27 per agent 17.27 together
+16384x1 start 0 round 2: prompt 0 computed 15546 reused, prefill 0.0 tok/s together, decode 17.33 per agent 17.33 together
+16384x1 start 0 round 3: prompt 0 computed 15546 reused, prefill 0.0 tok/s together, decode 17.28 per agent 17.28 together
+16384x1 start 0 round 4: prompt 0 computed 15546 reused, prefill 0.0 tok/s together, decode 17.38 per agent 17.38 together
+16384x1 start 1 round 0: prompt 15546 computed 0 reused, prefill 116.6 tok/s together, decode 17.32 per agent 17.32 together
+16384x1 start 1 round 1: prompt 0 computed 15546 reused, prefill 0.0 tok/s together, decode 17.36 per agent 17.36 together
+16384x1 start 1 round 2: prompt 0 computed 15546 reused, prefill 0.0 tok/s together, decode 17.31 per agent 17.31 together
+16384x1 start 1 round 3: prompt 0 computed 15546 reused, prefill 0.0 tok/s together, decode 17.22 per agent 17.22 together
+16384x1 start 1 round 4: prompt 0 computed 15546 reused, prefill 0.0 tok/s together, decode 17.32 per agent 17.32 together
+16384x1 start 2 round 0: prompt 15546 computed 0 reused, prefill 116.6 tok/s together, decode 17.13 per agent 17.13 together
+16384x1 start 2 round 1: prompt 0 computed 15546 reused, prefill 0.0 tok/s together, decode 17.28 per agent 17.28 together
+16384x1 start 2 round 2: prompt 0 computed 15546 reused, prefill 0.0 tok/s together, decode 17.29 per agent 17.29 together
+16384x1 start 2 round 3: prompt 0 computed 15546 reused, prefill 0.0 tok/s together, decode 17.28 per agent 17.28 together
+16384x1 start 2 round 4: prompt 0 computed 15546 reused, prefill 0.0 tok/s together, decode 17.29 per agent 17.29 together
+16384x2 start 0 round 0: prompt 30412 computed 0 reused, prefill 115.3 tok/s together, decode 5.64 per agent 1.71 together
+16384x2 start 0 round 1: prompt 0 computed 30412 reused, prefill 0.0 tok/s together, decode 8.67 per agent 17.31 together
+16384x2 start 0 round 2: prompt 0 computed 30412 reused, prefill 0.0 tok/s together, decode 8.67 per agent 17.31 together
+16384x2 start 0 round 3: prompt 0 computed 30412 reused, prefill 0.0 tok/s together, decode 8.73 per agent 17.42 together
+16384x2 start 0 round 4: prompt 0 computed 30412 reused, prefill 0.0 tok/s together, decode 8.73 per agent 17.45 together
+16384x2 start 1 round 0: prompt 30412 computed 0 reused, prefill 115.4 tok/s together, decode 5.85 per agent 1.71 together
+16384x2 start 1 round 1: prompt 0 computed 30412 reused, prefill 0.0 tok/s together, decode 8.66 per agent 17.32 together
+16384x2 start 1 round 2: prompt 0 computed 30412 reused, prefill 0.0 tok/s together, decode 8.69 per agent 17.35 together
+16384x2 start 1 round 3: prompt 0 computed 30412 reused, prefill 0.0 tok/s together, decode 8.70 per agent 17.39 together
+16384x2 start 1 round 4: prompt 0 computed 30412 reused, prefill 0.0 tok/s together, decode 8.73 per agent 17.45 together
+16384x4 start 0 round 0: prompt 61495 computed 0 reused, prefill 113.9 tok/s together, decode 1.82 per agent 1.17 together
+16384x4 start 0 round 1: prompt 0 computed 61495 reused, prefill 0.0 tok/s together, decode 4.26 per agent 16.98 together
+16384x4 start 0 round 2: prompt 0 computed 61495 reused, prefill 0.0 tok/s together, decode 4.26 per agent 16.97 together
+16384x4 start 0 round 3: prompt 0 computed 61495 reused, prefill 0.0 tok/s together, decode 4.24 per agent 16.92 together
+16384x4 start 0 round 4: prompt 0 computed 61495 reused, prefill 0.0 tok/s together, decode 4.25 per agent 16.97 together
+16384x4 start 1 round 0: prompt 61495 computed 0 reused, prefill 113.8 tok/s together, decode 1.92 per agent 1.18 together
+16384x4 start 1 round 1: prompt 0 computed 61495 reused, prefill 0.0 tok/s together, decode 4.27 per agent 17.04 together
+16384x4 start 1 round 2: prompt 0 computed 61495 reused, prefill 0.0 tok/s together, decode 4.27 per agent 17.04 together
+16384x4 start 1 round 3: prompt 0 computed 61495 reused, prefill 0.0 tok/s together, decode 4.26 per agent 16.99 together
+16384x4 start 1 round 4: prompt 0 computed 61495 reused, prefill 0.0 tok/s together, decode 4.28 per agent 17.12 together
+65536x1 start 0 round 0: prompt 64883 computed 0 reused, prefill 57.3 tok/s together, decode 10.02 per agent 10.02 together
+65536x1 start 0 round 1: prompt 0 computed 64883 reused, prefill 0.0 tok/s together, decode 10.03 per agent 10.03 together
+65536x1 start 0 round 2: prompt 0 computed 64883 reused, prefill 0.0 tok/s together, decode 10.06 per agent 10.06 together
+65536x1 start 0 round 3: prompt 0 computed 64883 reused, prefill 0.0 tok/s together, decode 10.06 per agent 10.06 together
+65536x1 start 0 round 4: prompt 0 computed 64883 reused, prefill 0.0 tok/s together, decode 10.03 per agent 10.03 together
+65536x1 start 1 round 0: prompt 64883 computed 0 reused, prefill 57.3 tok/s together, decode 10.01 per agent 10.01 together
+65536x1 start 1 round 1: prompt 0 computed 64883 reused, prefill 0.0 tok/s together, decode 10.03 per agent 10.03 together
+65536x1 start 1 round 2: prompt 0 computed 64883 reused, prefill 0.0 tok/s together, decode 10.03 per agent 10.03 together
+65536x1 start 1 round 3: prompt 0 computed 64883 reused, prefill 0.0 tok/s together, decode 10.03 per agent 10.03 together
+65536x1 start 1 round 4: prompt 0 computed 64883 reused, prefill 0.0 tok/s together, decode 10.02 per agent 10.02 together
+65536x2 start 0 round 0: prompt 128641 computed 0 reused, prefill 56.9 tok/s together, decode 4.25 per agent 0.22 together
+65536x2 start 0 round 1: prompt 0 computed 128641 reused, prefill 0.0 tok/s together, decode 5.08 per agent 10.17 together
+65536x2 start 0 round 2: prompt 0 computed 128641 reused, prefill 0.0 tok/s together, decode 5.09 per agent 10.17 together
+65536x2 start 0 round 3: prompt 0 computed 128641 reused, prefill 0.0 tok/s together, decode 5.09 per agent 10.17 together
+65536x2 start 0 round 4: prompt 0 computed 128641 reused, prefill 0.0 tok/s together, decode 5.09 per agent 10.16 together
+Exception in thread Thread-107 (ask):
+Traceback (most recent call last):
+  File "~/.pyenv/versions/3.12.2/lib/python3.12/threading.py", line 1073, in _bootstrap_inner
+    self.run()
+  File "~/.pyenv/versions/3.12.2/lib/python3.12/threading.py", line 1010, in run
+    self._target(*self._args, **self._kwargs)
+  File "<repo>/work/worktrees/mac-coder-anchors/scripts/bench-anchors.py", line 78, in ask
+    resp = post(url, "/v1/chat/completions", body)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<repo>/work/worktrees/mac-coder-anchors/scripts/ab_server.py", line 241, in post
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/.pyenv/versions/3.12.2/lib/python3.12/urllib/request.py", line 215, in urlopen
+    return opener.open(url, data, timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/.pyenv/versions/3.12.2/lib/python3.12/urllib/request.py", line 515, in open
+    response = self._open(req, data)
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "~/.pyenv/versions/3.12.2/lib/python3.12/urllib/request.py", line 532, in _open
+    result = self._call_chain(self.handle_open, protocol, protocol +
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/.pyenv/versions/3.12.2/lib/python3.12/urllib/request.py", line 492, in _call_chain
+    result = func(*args)
+             ^^^^^^^^^^^
+  File "~/.pyenv/versions/3.12.2/lib/python3.12/urllib/request.py", line 1373, in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/.pyenv/versions/3.12.2/lib/python3.12/urllib/request.py", line 1348, in do_open
+    r = h.getresponse()
+        ^^^^^^^^^^^^^^^
+  File "~/.pyenv/versions/3.12.2/lib/python3.12/http/client.py", line 1423, in getresponse
+    response.begin()
+  File "~/.pyenv/versions/3.12.2/lib/python3.12/http/client.py", line 331, in begin
+    version, status, reason = self._read_status()
+                              ^^^^^^^^^^^^^^^^^^^
+  File "~/.pyenv/versions/3.12.2/lib/python3.12/http/client.py", line 292, in _read_status
+    line = str(self.fp.readline(_MAXLINE + 1), "iso-8859-1")
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/.pyenv/versions/3.12.2/lib/python3.12/socket.py", line 707, in readinto
+    return self._sock.recv_into(b)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+TimeoutError: timed out
+131072x1 start 0: a request failed

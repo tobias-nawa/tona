@@ -50,6 +50,7 @@ struct MoeShape {
     // ple_heads rows of ple_dim of each token (ple_ngram 0: none)
     uint32_t n_hc = 1;
     uint32_t ple_ngram = 0, ple_heads = 0, ple_dim = 0;
+    uint32_t ple_image_token = 0;  // the id the n-gram hash takes for an image row (ple.image_token_id)
     // Layers with an int8 KV cache: every qsa_interval-th one, with an indexer pool of idx_dim per idx_block positions
     // (idx_dim 0: full attention without a pool)
     uint32_t qsa_interval = 0, idx_block = 0, idx_dim = 0;

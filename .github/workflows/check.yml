@@ -161,3 +161,31 @@ jobs:
         run: |
           echo "results: $RESULTS"
           case " $RESULTS " in *" failure "* | *" cancelled "*) exit 1 ;; esac
+
+  main-health:
+    # A push run on main opens one issue for this workflow when it fails and closes it when a later run passes, so a red
+    # main is seen at once (docs/contribute/testing.md#ci-tiers). A cancelled run says nothing. Pull requests skip it.
+    name: main-health
+    if: always() && github.event_name == 'push'
+    needs: [check-ok]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write # open, comment on and close the main-red issue
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Open or close the main-red issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          WORKFLOW: ${{ github.workflow }}
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RESULT: ${{ needs.check-ok.result }}
+        run: |
+          case "$RESULT" in
+            success) scripts/ci-main-health.sh green ;;
+            failure) scripts/ci-main-health.sh red ;;
+          esac

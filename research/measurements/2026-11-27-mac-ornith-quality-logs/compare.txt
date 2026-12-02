@@ -1,0 +1,16 @@
+Conversation A:
+  <repo>/work/ornith-quality/ornith-mma-complete.txt: 10000 tokens, together - alone -0.0001 [-0.0022, +0.0019], KL +0.00352 [+0.00318, +0.00388] (p99 0.0406), top-1 equal 98.09 %
+  Spread per token (reference, together - alone): 0.1029
+Conversation B:
+  <repo>/work/ornith-quality/ornith-mma-complete.txt: 10000 tokens, together - alone +0.0014 [-0.0009, +0.0038], KL +0.00381 [+0.00344, +0.00420] (p99 0.0398), top-1 equal 97.65 %
+  Spread per token (reference, together - alone): 0.1197
+Traceback (most recent call last):
+  File "<repo>/scripts/nll-compare.py", line 78, in <module>
+    main()
+  File "<repo>/scripts/nll-compare.py", line 69, in main
+    print(f"Conversation {'AB'[g]}:")
+                          ~~~~^^^
+IndexError: string index out of range
+Conversation A:
+  <repo>/work/ornith-quality/ornith-mma-text.txt: 2185 tokens, together - alone +0.0001 [-0.0061, +0.0058], KL +0.00670 [+0.00552, +0.00798] (p99 0.0460), top-1 equal 95.70 %
+  Spread per token (reference, together - alone): 0.1378

@@ -1,0 +1,4 @@
+text 0: <repo>/work/quality/code.txt, 10258 tokens
+text 1: <repo>/work/quality/shell.txt, 10258 tokens
+A metal-apple-m1-max (prefill seq)
+B metal-apple-m1-max with TONA_METAL_PREFILL_TILED=1 (prefill seq)

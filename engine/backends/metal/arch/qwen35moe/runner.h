@@ -1,0 +1,100 @@
+// Slots and passes of qwen35moe on Metal: pass width, commit with rollback (backup and DeltaNet replay, as the
+// Coder's Runner), prefill in chunks with a command buffer per layer part, the save point and stashes in RAM.
+#pragma once
+#include <memory>
+#include <vector>
+
+#include "backends/metal/arch/qwen35moe/pass.h"
+#include "backends/metal/mtp_vocab.h"
+#include "core/backend.h"
+#include "core/spec/mtp_track.h"
+
+namespace tona::metal::q35 {
+
+struct Slot {
+    State st;
+    std::vector<int32_t> tokens, pass, snap_tokens;  // accepted, of the pass awaiting commit, of the save point
+    int64_t pos = 0, snap_pos = 0;
+    bool snap = false;
+    // MTP layer (backend/mtp_track.h, as the Coder's Slot): its last h (hout) and the target's h at mtp.hlast_pos
+    backend::MtpTrack mtp;
+    std::vector<float> hout, hlast;
+};
+
+// Bytes of one slot's layout, for stashes
+struct Layout {
+    uint64_t recurrent = 0;  // all buffers of one Recurrent
+    uint64_t kv = 0;         // one position of K (or V) in one attention layer
+    uint32_t n_attn = 0;
+    uint64_t kv_row() const { return n_attn * 2 * kv; }
+};
+
+class Runner {
+public:
+    Runner(Device& dev, Weights& w, const Qwen35MoeModel& m, int64_t max_ctx, int seqs, int chunk);
+    const float* forward(const int* slots, const int* n, int k, const int32_t* tok, bool backup);
+    void commit(int m);
+    void prefill(const int32_t* tok, int n, std::vector<float>* nll);
+    int chunk() const { return chunk_; }
+    void reset();
+    void save_state();
+    void load_state();
+    void stash(backend::HostSnap& s) const;
+    size_t stash_bytes() const;
+    void unstash(const backend::HostSnap& s);
+    bool snap_fits(const backend::HostSnap& s) const;
+
+    Slot& cur() { return *slots_[cur_]; }
+    const Slot& cur() const { return *slots_[cur_]; }
+    const Slot& at(int s) const { return *slots_[s]; }
+    int seqs() const { return (int)slots_.size(); }
+    int slot() const { return cur_; }
+    void use(int s);
+    const Layout& layout() const { return layout_; }
+    uint64_t router_nans() const { return nans_; }
+
+    // MTP layer (runner_mtp.mm), semantics of backend::Backend; TONA_NO_MTP=1 leaves it out as the reference does
+    bool has_mtp() const { return mvocab_ != nullptr; }
+    backend::MtpPick mtp_fill(int32_t next);
+    backend::MtpPick mtp_step(int32_t tok);
+    const float* mtp_logits() const { return pass_.mtp_bufs().logits.f32(); }
+    const MtpVocab& mtp_vocab() const { return *mvocab_; }
+    int64_t mtp_passes() const { return mtp_passes_; }
+    int64_t mtp_stale() const { return mtp_stale_; }
+
+private:
+    void run(Slot& s, const int32_t* tok, int nb, const Buf& logits, bool backup);
+    void prefill_chunk(Slot& s, const int32_t* tok, int nb, std::vector<float>* nll, size_t at, int64_t total);
+    void by_layer(State& st, const PassIn& in);
+    void nll_of(const int32_t* next, int t0, int n, float* out);
+    void copy(const Recurrent& from, Recurrent& to);
+    void check_idle(const char* what) const;
+    void mtp_setup(const Qwen35MoeModel& m);
+    // The target's h at position q, or nullptr (counted as stale with count)
+    const float* trunk_h(const Slot& s, int64_t q, bool count = true);
+    void mtp_pass(Slot& s, const int32_t* toks, const float* const* hs, const MtpIn& in);
+    void mtp_catch_up(Slot& s, int64_t end_pos, int32_t next);
+    void mtp_prefill(Slot& s, const int32_t* tok, int nb, const float* h0);
+    backend::MtpPick mtp_pick() const;
+
+    Device& dev_;
+    Pass pass_;
+    Layout layout_;
+    int64_t max_ctx_;
+    uint32_t vocab_;
+    int chunk_;
+    Buf logits_, head_;
+    std::vector<std::unique_ptr<Slot>> slots_;
+    int cur_ = 0;
+    uint64_t nans_ = 0;
+    const Qwen35MoeModel& m_;
+    std::unique_ptr<MtpVocab> mvocab_;
+    struct {
+        const Slot* s = nullptr;
+        int64_t pos = 0;
+        int n = 0;
+    } fw_;  // the rows of the target's residual after the last pass: its h at [pos, pos + n) of slot s
+    int64_t mtp_passes_ = 0, mtp_stale_ = 0;
+};
+
+}  // namespace tona::metal::q35
