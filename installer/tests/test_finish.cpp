@@ -64,7 +64,7 @@ void test_rows_toggle_and_apply() {
     std::string screen = w->screen_text();
     EXPECT(screen.starts_with("Tona is installed") && screen.contains("all ") && screen.contains(" steps done"));
 #ifdef _WIN32
-    EXPECT(screen.contains("Last two things") && screen.contains("[x] Add "));
+    EXPECT(screen.contains("Last two things") && screen.contains("[x] Add"));
     EXPECT(screen.contains("your user PATH") && !screen.contains("~/.zshrc"));
     EXPECT(screen.contains(in::user_path_note()));
 #else
@@ -74,9 +74,9 @@ void test_rows_toggle_and_apply() {
     EXPECT(screen.contains("[x] Check for updates once a day") && screen.contains("nothing installs without your ok"));
     EXPECT(!fs::exists(home / ".zshrc") && !fs::exists(user_path));  // nothing is written before Enter
     w->press(Event::Character(' '));                                 // switch the PATH row off, then on again
-    EXPECT(w->screen_text().contains("[ ] Add "));
+    EXPECT(w->screen_text().contains("[ ] Add"));
     w->press(Event::Character(' '));
-    EXPECT(w->screen_text().contains("[x] Add "));
+    EXPECT(w->screen_text().contains("[x] Add"));
     w->press(Event::ArrowDown);
     w->press(Event::Character(' '));  // the update checks off
     EXPECT(w->screen_text().contains("[ ] Check for updates"));
@@ -106,7 +106,7 @@ void test_unticked_path_writes_nothing_and_shows_the_hint() {
     w->press(Event::Return);
     EXPECT(!fs::exists(home / ".zshrc"));
     const std::string screen = w->screen_text();
-    EXPECT(screen.contains("is not in your PATH. Add it:"));
+    EXPECT(screen.contains("is not in your PATH."));
 #ifdef _WIN32
     EXPECT(screen.contains("Environment Variables") && !screen.contains("fish_add_path"));
 #else

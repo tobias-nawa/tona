@@ -51,7 +51,7 @@ void test_the_step() {
 void test_the_labels_name_the_folder_and_the_user_path() {
     const std::string label = in::user_path_label("C:/a/tona/current/bin");
     EXPECT(label.starts_with("Add ") && label.contains("tona") && label.ends_with("to your user PATH"));
-    EXPECT(!label.contains("zshrc") && !label.contains("~"));
+    EXPECT(!label.contains("zshrc") && !label.contains('~'));
     EXPECT(in::user_path_note().contains("tona uninstall"));
     EXPECT(in::user_path_advice("C:/a/bin", "/x", true) ==
            std::vector<std::string>{"✓ added to your user PATH, open a new terminal"});

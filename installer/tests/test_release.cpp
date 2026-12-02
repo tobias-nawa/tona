@@ -158,6 +158,26 @@ void test_unit_file_and_key(const fs::path& dir) {
     EXPECT(in::ensure_api_key(key.string()).empty() && slurp(key) == first);  // an existing key is kept
 }
 
+void test_drafter_entries() {
+    // Each model's own dflash drafter: Bolt the LiLiCorr one (pinned, with its licence), the others the Qwen drafter
+    const in::CatalogEntry* lili = in::find_entry("lilicorr-bolt-74b-a9b-24gb");
+    EXPECT(in::drafter_entry_id("dflash", "nemotron-bolt-74b-a9b-24gb") == "lilicorr-bolt-74b-a9b-24gb");
+    EXPECT(lili && lili->kind == "drafter" && in::pinned(*lili) && lili->license.starts_with("OpenMDW-1.1"));
+    EXPECT(in::drafter_entry_id("dflash", "coder-iq1_m") == "dflash-q8_0" &&
+           in::drafter_entry_id("dflash", "ornith-1.5-35b-a3b") == "dflash-q8_0");
+    EXPECT(in::drafter_entry_id("mtp", "nemotron-bolt-74b-a9b-24gb") == "mtp-q8_0");
+    // The plan and the unit of Bolt with dflash fetch and load the LiLiCorr drafter
+    in::Settings bolt;
+    bolt.model = "nemotron-bolt-74b-a9b-24gb", bolt.drafter = "dflash";
+    const in::Target bt = in::release_target("bolt-root");
+    bool plans_lilicorr = false;
+    for (const in::Step& st : in::plan_release_steps({}, bolt, bt, {}))
+        plans_lilicorr = plans_lilicorr || st.title.contains("lilicorr-bolt-74b-a9b-24gb");
+    const in::UnitSpec bu = in::unit_spec(bolt, bt);
+    EXPECT(plans_lilicorr && bu.drafter_flag == "--dflash" &&
+           fs::path(bu.drafter_file).generic_string().contains("/lilicorr-bolt-74b-a9b-24gb/"));
+}
+
 void test_embedded_catalog() {
     const in::CatalogEntry* m = in::find_entry("coder-iq1_m");
     EXPECT(m && m->kind == "model" && m->files.size() == 2);
@@ -167,6 +187,7 @@ void test_embedded_catalog() {
     EXPECT(in::find_entry("mtp-q8_0") && in::find_entry("dflash-q8_0") && !in::find_entry("nothing"));
     EXPECT(in::drafter_entry_id("mtp", "coder-iq1_m") == "mtp-q8_0" &&
            in::drafter_entry_id("none", "coder-iq1_m").empty());
+    test_drafter_entries();
     const in::ProfileBlob* p = in::find_profile("coder-iq1_m");
     EXPECT(p && p->bytes.size() > 1000 &&
            p->bytes[0] == 'I');  // header "IEXP" (engine/backends/hip/runtime/mega_init.cpp)
@@ -330,7 +351,7 @@ void test_command_links_and_path_hint(const fs::path& dir) {
     s.port = 9000, s.effort = "high";
     const std::string conf = in::render_release_conf(s);
     EXPECT(conf.contains("TONA_PORT=9000\n") && conf.contains("TONA_EFFORT=high\n"));
-    EXPECT(conf.contains("TONA_API_KEY_FILE=" + in::config_dir() + "/api-key"));
+    EXPECT(conf.contains("TONA_API_KEY_FILE=" + in::native_path(in::config_dir() + "/api-key")));
 }
 
 void test_conf_round_trip() {
