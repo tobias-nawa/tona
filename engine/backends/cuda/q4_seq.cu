@@ -339,16 +339,10 @@ void Q4OffloadEngine::copy_route_d2h(const int* d_exp_ids, const float* d_exp_w,
     const size_t nu = static_cast<size_t>(nb) * h_.n_expert_used;
     cuda_check(cudaMemcpyAsync(h_exp_ids_.as<int>(), d_exp_ids, nu * sizeof(int), cudaMemcpyDeviceToHost, compute_st),
                "q4 d2h ids");
-    cuda_check(cudaMemcpyAsync(h_exp_w_.as<float>(), d_exp_w, nu * sizeof(float), cudaMemcpyDeviceToHost, compute_st),
-               "q4 d2h w");
-    cuda_check(
-        cudaMemcpyAsync(h_xq_.as<int8_t>(), d_xq, static_cast<size_t>(nb) * h_.d, cudaMemcpyDeviceToHost, compute_st),
-        "q4 d2h xq");
-    cuda_check(cudaMemcpyAsync(h_xmeta_.as<cpu::Q8Meta>(), d_xmeta,
-                               static_cast<size_t>(nb) * (h_.d / 32) * sizeof(cpu::Q8Meta), cudaMemcpyDeviceToHost,
-                               compute_st),
-               "q4 d2h xmeta");
     cuda_check(cudaEventRecord(ev_route_, compute_st), "q4 ev_route");
+    d_route_w_ = d_exp_w;
+    d_route_xq_ = d_xq;
+    d_route_xmeta_ = d_xmeta;
 }
 
 void Q4OffloadEngine::plan_layer(uint32_t l, int nb, LayerWorkPlan& plan, cudaStream_t compute_st) {
@@ -402,6 +396,7 @@ void Q4OffloadEngine::plan_layer(uint32_t l, int nb, LayerWorkPlan& plan, cudaSt
         price_.probed();
     }  // measure the CPU again
     if (keep >= 0 && n_miss > keep) promote_misses(l, nb, nu, keep, plan);
+    if (!plan.cpu_exps.empty()) fetch_cpu_inputs(nb, compute_st);
     q4_fill_cpu_w(ids, ew, miss_pos_, nb, nu, plan);
     stats_.cpu_experts += plan.n_cpu_exps;
     const int eff_fill_k = cache.has_empty() ? std::max(fill_k_, 8) : fill_k_;

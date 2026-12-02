@@ -124,6 +124,7 @@ public:
 private:
     // Misses beyond cpu_keep_ are copied into victim slots before the layer's kernel and computed by the GPU
     void promote_misses(uint32_t l, int nb, int nu, int keep, LayerWorkPlan& plan);
+    void fetch_cpu_inputs(int nb, cudaStream_t compute_st);
     // Copies the experts that the lookahead predicts for layer l + 1 into victim slots of its cache (copy stream)
     void prefetch_next(uint32_t l, int nb);
     void calibrate_share();
@@ -143,6 +144,9 @@ private:
     size_t work_cap_ = 0;
     CudaStream copy_stream_;
     cudaEvent_t ev_route_ = nullptr;
+    const float* d_route_w_ = nullptr;
+    const int8_t* d_route_xq_ = nullptr;
+    const void* d_route_xmeta_ = nullptr;
     std::vector<cudaEvent_t> ev_moe_done_;
     std::vector<cudaEvent_t> ev_fill_done_;
     std::vector<LruCache> caches_;
