@@ -208,6 +208,38 @@ def test_notes(env: Env) -> None:
     env.shot(page, "notes-page")
 
 
+def test_documents(env: Env) -> None:
+    page = env.open()
+    env.to_list(page)
+    page.click("#tab-documents")
+    page.wait_for_selector("#doc-rows .doc-row", timeout=WAIT)
+    inbox_text = page.inner_text("#doc-rows")
+    expect("Electricity Invoice March 2025" in inbox_text, f"seeded invoice in inbox: {inbox_text!r}")
+    expect("Needs you" in inbox_text and "?" in inbox_text, "uncertain field carries '?'")
+    expect("Failed" in inbox_text and "Try again" in inbox_text, "failed document shows Try again")
+    expect(page.inner_text("#doc-count-inbox") == "2", "inbox counts needs_you + failed")
+    expect(page.inner_text("#doc-count-all") == "3", "all count includes filed tax document")
+    no_hscroll(page, "documents-inbox")
+
+    # Open invoice detail, verify page text, edit sender, save, and file it
+    page.click("#doc-rows .doc-row >> text=Electricity Invoice March 2025")
+    page.wait_for_selector("#doc-detail-body:not([hidden])", timeout=WAIT)
+    expect("148.50 EUR" in page.inner_text("#doc-pages"), "extracted page text is shown")
+    no_hscroll(page, "documents-detail")
+    page.fill("#doc-f-sender", "Stadtwerke")
+    page.click("#doc-detail-save")
+    wait_text(page, "#doc-detail-ver", "v2")
+    page.click("#doc-detail-file")
+    wait_until(lambda: page.inner_text("#doc-count-inbox") == "1", "filing moves document out of inbox")
+
+    # Switch to All documents and verify the filed invoice is there
+    if env.phone and page.locator("#doc-back").is_visible():
+        page.click("#doc-back")
+    page.click("[data-doc-view='all']")
+    wait_text(page, "#doc-rows", "Income Tax Assessment 2025")
+    expect("Filed" in page.inner_text("#doc-rows"), "filed state is shown")
+
+
 def test_search(env: Env) -> None:
     page = env.open()
     if env.phone:
@@ -282,6 +314,10 @@ def test_phone_touch_targets(env: Env) -> None:
         touch_targets(page, f"chat at {width}", found)
         no_hscroll(page, f"chat at {width}")
         page.click("#back")
+        page.click("#tab-documents")
+        page.wait_for_selector("#doc-rows .doc-row", timeout=WAIT)
+        touch_targets(page, f"documents at {width}", found)
+        no_hscroll(page, f"documents at {width}")
         page.click("#tab-sources")
         touch_targets(page, f"sources at {width}", found)
         no_hscroll(page, f"sources at {width}")
@@ -346,6 +382,7 @@ ALL = [
     test_rename_and_delete,
     test_long_title_in_the_list,
     test_notes,
+    test_documents,
     test_search,
     test_settings,
     test_phone_touch_targets,

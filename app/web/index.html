@@ -7,6 +7,7 @@
 <title>tona</title>
 <link rel="icon" type="image/svg+xml" href="/icon.svg">
 <link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/documents.css">
 <script type="module" src="/js/main.js"></script>
 </head>
 <body>
@@ -28,6 +29,7 @@
     <div class="tabs" role="tablist" aria-label="Sections">
       <button id="tab-chats" class="tab" role="tab" type="button" aria-selected="true" aria-controls="panel-chats">Chats</button>
       <button id="tab-notes" class="tab" role="tab" type="button" aria-selected="false" aria-controls="panel-notes" tabindex="-1">Notes</button>
+      <button id="tab-documents" class="tab" role="tab" type="button" aria-selected="false" aria-controls="panel-documents" tabindex="-1">Documents</button>
       <button id="tab-sources" class="tab" role="tab" type="button" aria-selected="false" aria-controls="panel-sources" tabindex="-1">Sources</button>
     </div>
     <section id="panel-chats" class="panel" role="tabpanel" aria-labelledby="tab-chats">
@@ -55,6 +57,28 @@
         <button id="note-undo" class="plain" type="button">Undo</button>
         <button id="note-history" class="plain" type="button">Changes</button>
       </div>
+    </section>
+    <section id="panel-documents" class="panel" role="tabpanel" aria-labelledby="tab-documents" hidden>
+      <div class="panel-head phone">
+        <h2>Documents</h2>
+        <button id="search-open-documents" class="plain" type="button">Search</button>
+        <button id="settings-open-documents" class="plain" type="button">Settings</button>
+      </div>
+      <button id="doc-add" class="newbtn" type="button">Add document</button>
+      <input id="doc-file-input" class="sr" type="file" multiple accept=".pdf,.txt,.md,.csv,.png,.jpg,.jpeg,.webp">
+      <ul class="doc-nav" aria-label="Document views">
+        <li><button class="doc-nav-btn" type="button" data-doc-view="inbox" aria-current="true"><span>Inbox</span><span id="doc-count-inbox" class="doc-count">0</span></button></li>
+        <li><button class="doc-nav-btn" type="button" data-doc-view="deadlines"><span>Deadlines</span><span id="doc-count-deadlines" class="doc-count">0</span></button></li>
+        <li><button class="doc-nav-btn" type="button" data-doc-view="all"><span>All documents</span><span id="doc-count-all" class="doc-count">0</span></button></li>
+      </ul>
+      <p class="doc-side-group">Types</p>
+      <ul id="doc-types" class="doc-nav" aria-label="Document types"></ul>
+      <p class="doc-side-group">Saved views</p>
+      <ul class="doc-nav" aria-label="Saved views">
+        <li><button class="doc-nav-btn" type="button" data-doc-view="unpaid_month"><span>Unpaid this month</span></button></li>
+        <li><button class="doc-nav-btn" type="button" data-doc-view="tax_2025"><span>Tax 2025</span></button></li>
+      </ul>
+      <label class="doc-auto"><input id="doc-auto-file" type="checkbox"><span>Auto-file when sure</span></label>
     </section>
     <section id="panel-sources" class="panel" role="tabpanel" aria-labelledby="tab-sources" hidden>
       <div class="panel-head phone">
@@ -159,6 +183,46 @@
       <button id="note-chat-send" class="send" type="submit">Send</button>
     </form>
   </aside>
+
+  <section id="doc-list-main" class="doc-main" aria-label="Documents inbox">
+    <div class="doc-head">
+      <h2 id="doc-list-title">Inbox</h2>
+    </div>
+    <p id="doc-notice" class="notice" role="alert" hidden></p>
+    <div id="doc-drop" class="doc-drop">Drop PDFs, text files or scans here, or click Add document.</div>
+    <p id="doc-list-empty" class="welcome" hidden>No documents in this view.</p>
+    <ul id="doc-rows" class="doc-rows" aria-label="Document list"></ul>
+  </section>
+
+  <section id="doc-detail-main" class="doc-detail" aria-label="Document details">
+    <p id="doc-detail-empty" class="welcome">Pick a document to inspect fields and page positions.</p>
+    <div id="doc-detail-body" class="doc-detail-body" hidden>
+      <button id="doc-back" class="pback phone" type="button">Documents</button>
+      <div class="doc-detail-head">
+        <h3 id="doc-detail-title">Document</h3>
+        <span id="doc-detail-state" class="doc-state"></span>
+      </div>
+      <p id="doc-detail-path" class="doc-path"></p>
+      <p id="doc-detail-error" class="doc-err" hidden></p>
+      <form id="doc-form" class="doc-form">
+        <div class="doc-field full"><label id="doc-l-title" for="doc-f-title">Title</label><input id="doc-f-title" autocomplete="off"></div>
+        <div class="doc-field"><label id="doc-l-sender" for="doc-f-sender">Sender</label><input id="doc-f-sender" autocomplete="off"></div>
+        <div class="doc-field"><label id="doc-l-type" for="doc-f-type">Type</label><select id="doc-f-type"></select></div>
+        <div class="doc-field"><label id="doc-l-date" for="doc-f-date">Date</label><input id="doc-f-date" placeholder="YYYY-MM-DD" autocomplete="off"></div>
+        <div class="doc-field"><label id="doc-l-amount" for="doc-f-amount">Amount</label><input id="doc-f-amount" placeholder="0.00" autocomplete="off"></div>
+        <div class="doc-field"><label id="doc-l-deadline" for="doc-f-deadline">Deadline</label><input id="doc-f-deadline" placeholder="YYYY-MM-DD" autocomplete="off"></div>
+        <div class="doc-field"><label for="doc-f-tags">Tags</label><input id="doc-f-tags" placeholder="comma separated" autocomplete="off"></div>
+        <div class="doc-form-actions">
+          <button id="doc-detail-save" class="doc-btn" type="submit">Save</button>
+          <button id="doc-detail-file" class="doc-btn primary" type="button">File</button>
+          <button id="doc-detail-retry" class="doc-btn primary" type="button" hidden>Try again</button>
+          <button id="doc-detail-undo" class="doc-btn" type="button">Undo</button>
+          <span id="doc-detail-ver" class="doc-ver"></span>
+        </div>
+      </form>
+      <div id="doc-pages" class="doc-pages" aria-label="Extracted pages"></div>
+    </div>
+  </section>
 
   <aside class="canvas" aria-label="Canvas">
     <div class="chead"><h3>Canvas</h3><span>Empty</span></div>

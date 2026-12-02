@@ -22,6 +22,7 @@ import (
 
 	"github.com/tobias-nawa/tona/app/internal/agent"
 	"github.com/tobias-nawa/tona/app/internal/chats"
+	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/index"
 	"github.com/tobias-nawa/tona/app/internal/modelctl"
@@ -129,6 +130,11 @@ func run(o options) error {
 		return err
 	}
 	defer pages.Close()
+	docs, err := documents.Open(filepath.Join(o.dataDir, "documents"))
+	if err != nil {
+		return err
+	}
+	defer docs.Close()
 	ui, err := fs.Sub(web.Files, ".")
 	if err != nil {
 		return err
@@ -164,7 +170,7 @@ func run(o options) error {
 		defer models.Close()
 	}
 	srv := server.NewHTTPServer(server.New(server.Config{Port: o.port, Token: token, Engine: eng, Chats: store, Notes: pages,
-		Control: ctl, Models: models, Agent: runner, Search: syncer, Web: ui}))
+		Documents: docs, Control: ctl, Models: models, Agent: runner, Search: syncer, Web: ui}))
 	announce(o, token)
 	return serve(srv, ln)
 }

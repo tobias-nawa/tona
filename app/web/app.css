@@ -63,7 +63,7 @@ code { font-family: var(--mono); font-size: 0.92em; }
 .cols { flex: 1; min-height: 0; display: grid; grid-template-columns: 250px minmax(0, 1fr) minmax(0, 1fr); }
 
 .side { border-right: 1px solid var(--line); padding: 18px 16px; display: flex; flex-direction: column; min-height: 0; }
-.tabs { display: flex; gap: 14px; padding: 0 4px 12px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
+.tabs { display: flex; gap: 10px; padding: 0 2px 12px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
 .tab { background: none; border: 0; padding: 0 0 2px; font-weight: 600; color: var(--muted); }
 .tab[aria-selected="true"] {
   color: var(--ink); text-decoration: underline; text-underline-offset: 6px; text-decoration-thickness: 2px;
@@ -354,7 +354,7 @@ dialog.sheet[open] { display: grid; gap: 10px; }
   .path, .added, .try { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }
   .send, .ghost, .danger, .newbtn, .bigbtn { min-height: 44px; }
   .send.sm { padding: 0 14px; font-size: 14px; }
-  .tab { min-height: 44px; min-width: 44px; padding: 0 20px; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; }
+  .tab { min-height: 44px; min-width: 44px; padding: 0 10px; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; }
   .tabs { padding-top: 0; padding-bottom: env(safe-area-inset-bottom); }
   .newbtn { display: flex; align-items: center; }
   .mic { width: 44px; height: 44px; }

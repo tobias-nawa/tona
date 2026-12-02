@@ -12,6 +12,8 @@ const (
 	MaxText = 12 << 20
 	// MaxCells is the most spreadsheet cells (empty padding included) one result carries.
 	MaxCells = 1_000_000
+	// MaxWords is the most positioned words across all PDF pages in one result.
+	MaxWords = 250_000
 	// MaxCellBytes cuts one cell or one page; a longer text is shortened and the result is marked truncated.
 	MaxCellBytes = 32 << 10
 	// MaxXMLDepth is the deepest element nesting accepted.
@@ -29,10 +31,22 @@ type Result struct {
 	Sandbox string `json:"sandbox,omitempty"`
 }
 
-// Page is the text of one PDF page; N counts from 1.
+// Word is one word on a PDF page with its bounding box in top-left page points.
+type Word struct {
+	Text string  `json:"text"`
+	X    float64 `json:"x"`
+	Y    float64 `json:"y"`
+	W    float64 `json:"w"`
+	H    float64 `json:"h"`
+}
+
+// Page is the text of one PDF page; N counts from 1. Width and Height are in PDF points when known.
 type Page struct {
-	N    int    `json:"n"`
-	Text string `json:"text"`
+	N      int     `json:"n"`
+	Text   string  `json:"text"`
+	Width  float64 `json:"width,omitempty"`
+	Height float64 `json:"height,omitempty"`
+	Words  []Word  `json:"words,omitempty"`
 }
 
 // Sheet is one worksheet. Rows hold the cell texts left to right; empty rows are dropped, trailing empty cells too.
@@ -45,9 +59,9 @@ type Sheet struct {
 // ErrBudget is returned by a Budget that has run out; the caller keeps what it has and sets Truncated.
 var ErrBudget = errors.New("size limit reached")
 
-// Budget counts the text bytes and cells of one run.
+// Budget counts the text bytes, words and cells of one run.
 type Budget struct {
-	text, cells int
+	text, cells, words int
 }
 
 // Text charges n bytes of text.
@@ -63,6 +77,15 @@ func (b *Budget) Text(n int) error {
 func (b *Budget) Cells(n int) error {
 	b.cells += n
 	if b.cells > MaxCells {
+		return ErrBudget
+	}
+	return nil
+}
+
+// Words charges n positioned words.
+func (b *Budget) Words(n int) error {
+	b.words += n
+	if b.words > MaxWords {
 		return ErrBudget
 	}
 	return nil
