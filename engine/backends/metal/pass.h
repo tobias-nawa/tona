@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "backends/metal/device.h"
+#include "backends/metal/matmul.h"
 #include "backends/metal/seq.h"
 #include "backends/metal/weights.h"
 #include "base/env.h"
@@ -24,6 +25,12 @@ constexpr int MV_BMAX = 4;  // tokens per f32 mat-vec dispatch with TONA_METAL_M
 // server (2026-11-12-mac-mma-server-ab.md); 0 brings the f32 path back, and so does TONA_DETERMINISTIC (every width
 // bit-identical, as the reference drops its wide kernel). Read by the pass and by the pass costs, which must agree.
 inline bool mma_from_env() { return !env::flag("TONA_DETERMINISTIC") && env::integer("TONA_METAL_MMA", 1) != 0; }
+// TONA_METAL_ATTN_GROUP=0: the dense decode attention of Ornith and Bolt per (part, Q head) and token (attend_dpart)
+// instead of per (part, KV head) for the whole pass (attend_gpart); same parts, for the A/B and the bit-exact check
+inline bool attn_group_from_env() { return env::integer("TONA_METAL_ATTN_GROUP", 1) != 0; }
+// TONA_METAL_PREFILL_TILED=0: dense prefill attention through attend_t (Ornith) and attend_flat (Bolt) instead of the
+// tiled FlashAttention kernel (kernels/attend_prefill.metal); for A/B and quality checks
+inline bool prefill_tiled_from_env() { return env::integer("TONA_METAL_PREFILL_TILED", 1) != 0; }
 // TONA_METAL_MMA_WIDE: up to 8 tokens per MMA dispatch (W5 to W8 in one) instead of chunks of 4 plus an f32 rest. On
 // by default: W8 rows bit-equal to the 4-token chunks, decode +2.6 % code, +1.2 % text in the server
 // (research/measurements/2026-11-13-mac-mma-wide-server-ab.md); 0 brings the 4-token chunks back.
@@ -58,15 +65,6 @@ struct Scratch {
     Buf tscore, bits;                                  // prefill: indexer scores and block bitmaps per token
     Buf ple_stage;                                     // the n-gram rows of the pass, copied from the mapping
     Buf glist;                                         // the experts the pass uses (moe_group), for mvg
-};
-
-// Routed experts of a mat-vec: one slot per chosen expert (expert ids[s]), slot s reads input s / xdiv
-struct Slots {
-    uint32_t n = 1;
-    Buf ids;
-    uint32_t xstride = 0, xdiv = 1;
-    bool grouped = false;  // moe_group ran: experts grouped (mvg); else one slot per expert (one token)
-    Buf tab;               // the arena's offset table of the matrix (kernels/moe_table.metal); nil: expert * bytes
 };
 
 // Inputs of the DeltaNet recurrence of nb tokens: qkv [nb][ch], alpha and beta [nb][v heads]
@@ -155,9 +153,8 @@ public:
 
 private:
     void mv(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, int nb);
-    bool use_mma(const Mat& w, int nb) const;
-    int mv_chunk(int n) const;
     void mv_experts(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, const Slots& sl);
+    MvConfig mv_config() const;
     void norm_rows(Dispatch& d, const Buf& w, uint32_t rows, uint32_t w_rows, const Buf& xn);
     void hc_mix(Dispatch& d, const GatedResidual& gr, bool inject, int nb);
     struct HcOut {

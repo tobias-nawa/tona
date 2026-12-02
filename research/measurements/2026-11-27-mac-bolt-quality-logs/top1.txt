@@ -1,0 +1,2 @@
+Backend metal-apple-m1-max, 13 prompt tokens, 32 generated
+Check: 45 steps, top-1 equal in 45, worst relative deviation 3.20e-07

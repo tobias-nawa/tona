@@ -1,0 +1,3 @@
+4096x1 start 0 round 0: prompt 3377 computed 0 reused, prefill 112.0 tok/s together, decode 20.83 per agent 20.83 together
+4096x1 start 0 round 1: prompt 0 computed 3377 reused, prefill 0.0 tok/s together, decode 20.80 per agent 20.80 together
+4096x1 start 0 round 2: prompt 0 computed 3377 reused, prefill 0.0 tok/s together, decode 20.96 per agent 20.96 together
