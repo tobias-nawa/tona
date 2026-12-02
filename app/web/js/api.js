@@ -76,6 +76,24 @@ export const notesApi = {
   undoTask: (task) => json("POST", "/api/notes/undo-task", { task }),
 };
 
+export const docsApi = {
+  list: (view, type) => {
+    const params = {};
+    if (view) params.view = view;
+    if (type) params.type = type;
+    const qs = q(params);
+    return json("GET", qs ? `/api/documents?${qs}` : "/api/documents");
+  },
+  upload: (filename, contentBase64) => json("POST", "/api/documents", { filename, content_base64: contentBase64 }),
+  get: (id) => json("GET", `/api/documents/${encodeURIComponent(id)}`),
+  patch: (id, patch) => json("PATCH", `/api/documents/${encodeURIComponent(id)}`, patch),
+  file: (id) => json("POST", `/api/documents/${encodeURIComponent(id)}/file`, {}),
+  retry: (id) => json("POST", `/api/documents/${encodeURIComponent(id)}/retry`, {}),
+  undo: (id) => json("POST", `/api/documents/${encodeURIComponent(id)}/undo`, {}),
+  remove: (id) => json("DELETE", `/api/documents/${encodeURIComponent(id)}`),
+  updateSettings: (settings) => json("PATCH", "/api/documents/settings", settings),
+};
+
 // send posts a message and calls onEvent(name, data) for each server-sent event of the answer.
 export async function send(id, content, signal, onEvent) {
   return stream(`/api/chats/${encodeURIComponent(id)}/messages`, { content }, signal, onEvent);

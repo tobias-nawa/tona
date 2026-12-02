@@ -2,6 +2,7 @@
 import { api } from "./api.js";
 import { ChatView } from "./chat.js";
 import { ChatList } from "./list.js";
+import { Documents } from "./documents.js";
 import { EngineControl } from "./engine.js";
 import { Notes } from "./notes.js";
 import { Search } from "./search.js";
@@ -11,6 +12,7 @@ const $ = (id) => document.getElementById(id);
 let current = null; // id of the open chat, or null for a new one
 const list = new ChatList(open);
 const notes = new Notes(screen);
+const docs = new Documents(screen);
 const engine = new EngineControl(() => {
   if (view.noticeKind === "engine") {
     view.notice("");
@@ -101,12 +103,14 @@ async function openHit(hit, pick) {
 }
 
 function tabs() {
-  const all = ["chats", "notes", "sources"];
+  const all = ["chats", "notes", "documents", "sources"];
   const pick = (name) => {
     screen(name === "chats" ? "list" : name);
     $("app").dataset.section = name;
     if (name === "notes") {
       notes.show();
+    } else if (name === "documents") {
+      docs.show();
     }
     for (const t of all) {
       const on = t === name;
@@ -140,6 +144,7 @@ function phone() {
   $("back").addEventListener("click", () => screen("list"));
   $("settings-open-phone").addEventListener("click", openSettings);
   $("settings-open-notes").addEventListener("click", openSettings);
+  $("settings-open-documents").addEventListener("click", openSettings);
   $("settings-open-sources").addEventListener("click", openSettings);
   $("canvas-open").addEventListener("click", () => $("canvas-sheet").showModal());
   $("more").addEventListener("click", () => $("chat-sheet").showModal());

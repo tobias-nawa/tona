@@ -30,7 +30,7 @@ export class Search {
         this.open();
       }
     });
-    for (const id of ["search-open", "search-open-phone", "search-open-notes", "search-open-sources"]) {
+    for (const id of ["search-open", "search-open-phone", "search-open-notes", "search-open-documents", "search-open-sources"]) {
       $(id).addEventListener("click", () => this.open());
     }
     $("search-close").addEventListener("click", () => this.dialog.close());

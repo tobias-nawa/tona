@@ -1,0 +1,411 @@
+// Documents tab & inbox: list, side views, file upload/drop, inline File/Edit/Retry/Undo, and page-position highlight.
+import { docsApi } from "./api.js";
+
+const $ = (id) => document.getElementById(id);
+
+const DOC_TYPES = ["Invoice", "Tax", "Contract", "Letter", "Insurance", "Health", "Receipt", "Other"];
+const STATE_LABELS = {
+  reading: "Reading",
+  needs_you: "Needs you",
+  filed: "Filed",
+  failed: "Failed",
+};
+
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function readFileBase64(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => {
+      const s = String(r.result || "");
+      const idx = s.indexOf(",");
+      resolve(idx >= 0 ? s.slice(idx + 1) : s);
+    };
+    r.onerror = () => reject(new Error("Could not read file."));
+    r.readAsDataURL(file);
+  });
+}
+
+export class Documents {
+  constructor(setScreen) {
+    this.setScreen = setScreen;
+    this.view = "inbox";
+    this.docType = "";
+    this.docs = [];
+    this.selected = null;
+    this.versions = [];
+    this.highlight = "";
+    this.loaded = false;
+    this.wire();
+  }
+
+  wire() {
+    $("doc-add").addEventListener("click", () => $("doc-file-input").click());
+    $("doc-file-input").addEventListener("change", (ev) => this.handleFiles(ev.target.files));
+    $("doc-back").addEventListener("click", () => this.setScreen("documents"));
+    $("doc-auto-file").addEventListener("change", () => this.toggleAutoFile());
+    $("doc-form").addEventListener("submit", (ev) => this.saveFields(ev));
+    $("doc-detail-file").addEventListener("click", () => this.fileDoc(this.selected?.id));
+    $("doc-detail-undo").addEventListener("click", () => this.undoDoc(this.selected?.id));
+    $("doc-detail-retry").addEventListener("click", () => this.retryDoc(this.selected?.id));
+    for (const btn of document.querySelectorAll("[data-doc-view]")) {
+      btn.addEventListener("click", () => {
+        this.view = btn.dataset.docView;
+        this.docType = "";
+        this.refresh();
+      });
+    }
+    const drop = $("doc-drop");
+    drop.addEventListener("dragover", (ev) => {
+      ev.preventDefault();
+      drop.classList.add("drag");
+    });
+    drop.addEventListener("dragleave", () => drop.classList.remove("drag"));
+    drop.addEventListener("drop", (ev) => {
+      ev.preventDefault();
+      drop.classList.remove("drag");
+      if (ev.dataTransfer?.files?.length) this.handleFiles(ev.dataTransfer.files);
+    });
+    for (const id of ["doc-f-title", "doc-f-sender", "doc-f-date", "doc-f-amount", "doc-f-deadline"]) {
+      const input = $(id);
+      input.addEventListener("mouseenter", () => this.setHighlight(input.value));
+      input.addEventListener("focus", () => this.setHighlight(input.value));
+      input.addEventListener("mouseleave", () => this.setHighlight(""));
+    }
+  }
+
+  async show() {
+    if (!this.loaded) {
+      this.loaded = true;
+    }
+    await this.refresh();
+  }
+
+  notice(msg) {
+    const n = $("doc-notice");
+    n.textContent = msg || "";
+    n.hidden = !msg;
+  }
+
+  async refresh() {
+    try {
+      this.notice("");
+      const data = await docsApi.list(this.view, this.docType);
+      this.docs = data.documents || [];
+      this.renderCounts(data.counts || {});
+      $("doc-auto-file").checked = Boolean(data.settings?.auto_file_when_sure);
+      this.renderHeading();
+      this.renderList();
+      if (this.selected) {
+        const still = this.docs.find((d) => d.id === this.selected.id);
+        if (still) {
+          await this.open(still.id, false);
+        } else {
+          this.clearDetail();
+        }
+      }
+    } catch (err) {
+      this.notice(err.message);
+    }
+  }
+
+  renderHeading() {
+    const labels = {
+      inbox: "Inbox",
+      deadlines: "Deadlines",
+      all: "All documents",
+      unpaid_month: "Unpaid this month",
+      tax_2025: "Tax 2025",
+    };
+    $("doc-list-title").textContent = this.docType || labels[this.view] || "Documents";
+  }
+
+  renderCounts(counts) {
+    $("doc-count-inbox").textContent = String(counts.inbox || 0);
+    $("doc-count-deadlines").textContent = String(counts.deadlines || 0);
+    $("doc-count-all").textContent = String(counts.all || 0);
+    for (const btn of document.querySelectorAll("[data-doc-view]")) {
+      const active = !this.docType && btn.dataset.docView === this.view;
+      btn.setAttribute("aria-current", active ? "true" : "false");
+    }
+    const list = $("doc-types");
+    list.replaceChildren();
+    const byType = counts.by_type || {};
+    for (const name of Object.keys(byType).sort()) {
+      const li = document.createElement("li");
+      const btn = el("button", "doc-nav-btn");
+      btn.type = "button";
+      btn.setAttribute("aria-current", this.docType === name ? "true" : "false");
+      btn.append(el("span", "", name), el("span", "doc-count", String(byType[name])));
+      btn.addEventListener("click", () => {
+        this.view = "all";
+        this.docType = name;
+        this.refresh();
+      });
+      li.append(btn);
+      list.append(li);
+    }
+  }
+
+  renderList() {
+    const ul = $("doc-rows");
+    ul.replaceChildren();
+    $("doc-list-empty").hidden = this.docs.length > 0;
+    for (const d of this.docs) {
+      ul.append(this.buildRow(d));
+    }
+  }
+
+  buildRow(d) {
+    const li = el("li", "doc-row");
+    li.setAttribute("aria-current", this.selected?.id === d.id ? "true" : "false");
+    li.addEventListener("click", () => this.open(d.id, true));
+
+    const top = el("div", "doc-row-top");
+    const title = el("span", "doc-row-title", d.title || d.orig_name);
+    if ((d.uncertain || []).includes("title")) title.append(el("span", "doc-q", "?"));
+    top.append(title, el("span", `doc-state ${d.state}`, STATE_LABELS[d.state] || d.state));
+    li.append(top);
+
+    const meta = el("div", "doc-meta");
+    const uncert = new Set(d.uncertain || []);
+    const addMeta = (label, val, key) => {
+      if (!val && !uncert.has(key)) return;
+      const span = el("span", "", val ? `${label}: ${val}` : `${label}: unknown`);
+      if (uncert.has(key)) span.append(el("span", "doc-q", "?"));
+      meta.append(span);
+    };
+    addMeta("Sender", d.sender, "sender");
+    addMeta("Type", d.doc_type, "doc_type");
+    addMeta("Date", d.doc_date, "doc_date");
+    addMeta("Amount", d.amount ? `${d.amount} ${d.currency || ""}`.trim() : "", "amount");
+    if (d.deadline) addMeta("Deadline", d.deadline, "deadline");
+    if ((d.tags || []).length) meta.append(el("span", "", `Tags: ${d.tags.join(", ")}`));
+    li.append(meta);
+
+    if (d.state === "failed" && d.error_reason) {
+      li.append(el("p", "doc-err", d.error_reason));
+    }
+
+    const actions = el("div", "doc-row-actions");
+    if (d.state === "failed") {
+      const retry = el("button", "doc-btn primary", "Try again");
+      retry.type = "button";
+      retry.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        this.retryDoc(d.id);
+      });
+      actions.append(retry);
+    } else if (d.state !== "filed") {
+      const fileBtn = el("button", "doc-btn primary", "File");
+      fileBtn.type = "button";
+      fileBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        this.fileDoc(d.id);
+      });
+      actions.append(fileBtn);
+    }
+    const editBtn = el("button", "doc-btn", "Edit");
+    editBtn.type = "button";
+    editBtn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      this.open(d.id, true);
+    });
+    actions.append(editBtn);
+    li.append(actions);
+    return li;
+  }
+
+  async open(id, switchPhone) {
+    try {
+      const res = await docsApi.get(id);
+      this.selected = res.document;
+      this.versions = res.versions || [];
+      this.renderList();
+      this.renderDetail();
+      if (switchPhone) this.setScreen("document");
+    } catch (err) {
+      this.notice(err.message);
+    }
+  }
+
+  clearDetail() {
+    this.selected = null;
+    this.versions = [];
+    $("doc-detail-empty").hidden = false;
+    $("doc-detail-body").hidden = true;
+  }
+
+  renderDetail() {
+    const d = this.selected;
+    if (!d) return this.clearDetail();
+    $("doc-detail-empty").hidden = true;
+    $("doc-detail-body").hidden = false;
+    $("doc-detail-title").textContent = d.title || d.orig_name;
+    const stateEl = $("doc-detail-state");
+    stateEl.className = `doc-state ${d.state}`;
+    stateEl.textContent = STATE_LABELS[d.state] || d.state;
+    $("doc-detail-path").textContent = d.rel_path;
+    const errEl = $("doc-detail-error");
+    errEl.textContent = d.error_reason || "";
+    errEl.hidden = !d.error_reason;
+
+    const uncert = new Set(d.uncertain || []);
+    const setField = (id, labelId, baseLabel, val, key) => {
+      $(id).value = val || "";
+      const lbl = $(labelId);
+      lbl.textContent = baseLabel;
+      if (uncert.has(key)) lbl.append(el("span", "doc-q", "?"));
+    };
+    setField("doc-f-title", "doc-l-title", "Title", d.title, "title");
+    setField("doc-f-sender", "doc-l-sender", "Sender", d.sender, "sender");
+    setField("doc-f-date", "doc-l-date", "Date", d.doc_date, "doc_date");
+    setField("doc-f-amount", "doc-l-amount", "Amount", d.amount, "amount");
+    setField("doc-f-deadline", "doc-l-deadline", "Deadline", d.deadline, "deadline");
+    $("doc-f-tags").value = (d.tags || []).join(", ");
+
+    const sel = $("doc-f-type");
+    sel.replaceChildren();
+    for (const t of DOC_TYPES) {
+      const opt = document.createElement("option");
+      opt.value = t;
+      opt.textContent = t;
+      sel.append(opt);
+    }
+    sel.value = DOC_TYPES.includes(d.doc_type) ? d.doc_type : "Other";
+    const typeLbl = $("doc-l-type");
+    typeLbl.textContent = "Type";
+    if (uncert.has("doc_type")) typeLbl.append(el("span", "doc-q", "?"));
+
+    $("doc-detail-file").hidden = d.state === "filed" || d.state === "failed";
+    $("doc-detail-retry").hidden = d.state !== "failed";
+    $("doc-detail-undo").disabled = this.versions.length < 2;
+    $("doc-detail-ver").textContent = `v${d.version} (${this.versions.length} saved)`;
+    this.renderPages();
+  }
+
+  setHighlight(term) {
+    const clean = (term || "").trim();
+    if (clean === this.highlight) return;
+    this.highlight = clean;
+    this.renderPages();
+  }
+
+  renderPages() {
+    const box = $("doc-pages");
+    box.replaceChildren();
+    const pages = this.selected?.pages || [];
+    if (!pages.length) {
+      box.append(el("p", "muted", "No extracted page text yet."));
+      return;
+    }
+    const needle = this.highlight.toLowerCase();
+    for (const p of pages) {
+      box.append(el("h4", "", `Page ${p.n} (${(p.words || []).length} words)`));
+      const pre = el("div", "doc-page");
+      const text = p.text || "";
+      if (!needle || !text.toLowerCase().includes(needle)) {
+        pre.textContent = text || "(empty page)";
+      } else {
+        const low = text.toLowerCase();
+        let pos = 0;
+        let idx = low.indexOf(needle, pos);
+        while (idx >= 0) {
+          if (idx > pos) pre.append(document.createTextNode(text.slice(pos, idx)));
+          pre.append(el("mark", "", text.slice(idx, idx + needle.length)));
+          pos = idx + needle.length;
+          idx = low.indexOf(needle, pos);
+        }
+        if (pos < text.length) pre.append(document.createTextNode(text.slice(pos)));
+      }
+      box.append(pre);
+    }
+  }
+
+  async handleFiles(files) {
+    if (!files || !files.length) return;
+    try {
+      this.notice("");
+      let lastId = null;
+      for (const file of files) {
+        const b64 = await readFileBase64(file);
+        const res = await docsApi.upload(file.name, b64);
+        lastId = res.document?.id || lastId;
+      }
+      $("doc-file-input").value = "";
+      await this.refresh();
+      if (lastId) await this.open(lastId, false);
+    } catch (err) {
+      this.notice(err.message);
+    }
+  }
+
+  async saveFields(ev) {
+    ev.preventDefault();
+    if (!this.selected) return;
+    const tags = $("doc-f-tags").value.split(",").map((s) => s.trim()).filter(Boolean);
+    try {
+      this.notice("");
+      await docsApi.patch(this.selected.id, {
+        title: $("doc-f-title").value,
+        sender: $("doc-f-sender").value,
+        doc_type: $("doc-f-type").value,
+        doc_date: $("doc-f-date").value,
+        amount: $("doc-f-amount").value,
+        deadline: $("doc-f-deadline").value,
+        tags,
+        uncertain: [],
+      });
+      await this.refresh();
+    } catch (err) {
+      this.notice(err.message);
+    }
+  }
+
+  async fileDoc(id) {
+    if (!id) return;
+    try {
+      this.notice("");
+      await docsApi.file(id);
+      await this.refresh();
+    } catch (err) {
+      this.notice(err.message);
+    }
+  }
+
+  async retryDoc(id) {
+    if (!id) return;
+    try {
+      this.notice("");
+      await docsApi.retry(id);
+      await this.refresh();
+    } catch (err) {
+      this.notice(err.message);
+    }
+  }
+
+  async undoDoc(id) {
+    if (!id) return;
+    try {
+      this.notice("");
+      await docsApi.undo(id);
+      await this.refresh();
+    } catch (err) {
+      this.notice(err.message);
+    }
+  }
+
+  async toggleAutoFile() {
+    try {
+      this.notice("");
+      await docsApi.updateSettings({ auto_file_when_sure: $("doc-auto-file").checked, watch_folders: [] });
+    } catch (err) {
+      this.notice(err.message);
+    }
+  }
+}

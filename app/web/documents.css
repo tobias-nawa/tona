@@ -1,0 +1,117 @@
+/* Documents tab & inbox: v3 Design Guide (Petrol #0f3b3e, Teal #0e7c7b, warm neutrals, zero orange, zero pill soup). */
+:root {
+  --teal: #0e7c7b;
+  --teal-soft: #e8f3f3;
+}
+
+.doc-main, .doc-detail {
+  display: none;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.doc-main { border-right: 1px solid var(--line); }
+.doc-detail { background: var(--surface); }
+
+@media (min-width: 701px) {
+  #app[data-section="documents"] .chat,
+  #app[data-section="documents"] .canvas,
+  #app[data-section="documents"] .notes-main,
+  #app[data-section="documents"] .side-chat { display: none; }
+  #app[data-section="documents"] .doc-main { display: flex; grid-column: 2; }
+  #app[data-section="documents"] .doc-detail { display: flex; grid-column: 3; }
+  #app[data-section="documents"] { grid-template-columns: 230px minmax(0, 1.05fr) minmax(0, 1fr); }
+}
+
+.doc-side-group { margin: 10px 0 6px; padding: 0 4px; font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.doc-nav { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.doc-nav-btn {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 7px 10px; border: 0; border-radius: 8px; background: none; text-align: left; font-size: 14px;
+}
+.doc-nav-btn:hover { background: var(--warm); }
+.doc-nav-btn[aria-current="true"] { background: var(--teal-soft); color: var(--petrol); font-weight: 600; }
+.doc-count { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.doc-auto {
+  margin-top: auto; padding: 12px 6px 2px; border-top: 1px solid var(--line);
+  display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--ink-soft); cursor: pointer;
+}
+.doc-auto input { accent-color: var(--teal); width: 16px; height: 16px; margin: 0; flex: none; }
+
+.doc-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 16px 22px 12px; border-bottom: 1px solid var(--line);
+}
+.doc-head h2 { margin: 0; font-size: 20px; letter-spacing: -0.015em; color: var(--petrol); }
+.doc-drop {
+  margin: 12px 22px 0; padding: 10px 14px; border: 1px dashed var(--line); border-radius: 10px;
+  font-size: 13.5px; color: var(--muted); text-align: center;
+}
+.doc-drop.drag { border-color: var(--teal); background: var(--teal-soft); color: var(--petrol); }
+
+.doc-rows { list-style: none; margin: 0; padding: 10px 14px 20px; overflow-y: auto; display: grid; gap: 6px; align-content: start; }
+.doc-row {
+  padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+  display: grid; gap: 6px; cursor: pointer;
+}
+.doc-row:hover { border-color: var(--muted); }
+.doc-row[aria-current="true"] { border-color: var(--teal); background: var(--teal-soft); }
+.doc-row-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.doc-row-title { font-weight: 600; color: var(--ink); min-width: 0; overflow-wrap: anywhere; }
+.doc-state { font-size: 12px; font-weight: 600; white-space: nowrap; }
+.doc-state.reading { color: var(--muted); }
+.doc-state.needs_you { color: var(--teal); }
+.doc-state.filed { color: var(--petrol); }
+.doc-state.failed { color: var(--danger); }
+
+.doc-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13.5px; color: var(--muted); }
+.doc-q { color: var(--teal); font-weight: 700; margin-left: 3px; }
+.doc-err { font-size: 13px; color: var(--danger); margin: 0; }
+.doc-row-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
+.doc-btn {
+  padding: 5px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface);
+  font-size: 13px; font-weight: 600; color: var(--ink);
+}
+.doc-btn:hover:not(:disabled) { border-color: var(--petrol); }
+.doc-btn.primary { background: var(--petrol); border-color: var(--petrol); color: #fff; }
+.doc-btn.primary:hover:not(:disabled) { background: var(--teal); border-color: var(--teal); }
+
+.doc-detail-body { padding: 16px 22px 24px; overflow-y: auto; display: grid; gap: 14px; align-content: start; }
+.doc-detail-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.doc-detail-head h3 { margin: 0; font-size: 18px; color: var(--petrol); overflow-wrap: anywhere; }
+.doc-path { margin: 0; font-size: 13px; color: var(--muted); font-family: var(--mono); overflow-wrap: anywhere; }
+
+.doc-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
+.doc-field { display: grid; gap: 4px; }
+.doc-field.full { grid-column: 1 / -1; }
+.doc-field label { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.doc-field input, .doc-field select {
+  width: 100%; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--surface); font-size: 14px; color: var(--ink);
+}
+.doc-field input:focus, .doc-field select:focus { border-color: var(--teal); outline: none; }
+.doc-form-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding-top: 4px; }
+.doc-ver { margin-left: auto; font-size: 12.5px; color: var(--muted); }
+
+.doc-pages { border-top: 1px solid var(--line); padding-top: 12px; display: grid; gap: 10px; }
+.doc-pages h4 { margin: 0; font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.doc-page {
+  padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--warm);
+  font-size: 13.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.doc-page mark { background: var(--teal-soft); color: var(--petrol); border-bottom: 2px solid var(--teal); padding: 0 2px; border-radius: 2px; }
+
+@media (max-width: 700px) {
+  #app[data-screen="documents"] .doc-main { display: flex; flex: 1; border-right: 0; }
+  #app[data-screen="documents"] #panel-documents { display: flex; flex: none; max-height: 38vh; border-bottom: 1px solid var(--line); }
+  #app[data-screen="document"] .panel, #app[data-screen="document"] .doc-main { display: none; }
+  #app[data-screen="document"] .doc-detail { display: flex; flex: 1; }
+  .doc-head { padding: 10px 16px; }
+  .doc-drop { margin: 8px 16px 0; }
+  .doc-rows { padding: 8px 12px 16px; }
+  .doc-detail-body { padding: 12px 16px 20px; }
+  .doc-form { grid-template-columns: minmax(0, 1fr); }
+  .doc-nav-btn, .doc-btn, .doc-field input, .doc-field select, .doc-auto { min-height: 44px; }
+  .doc-field input, .doc-field select { font-size: 16px; }
+}

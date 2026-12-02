@@ -24,6 +24,7 @@ import (
 
 	"github.com/tobias-nawa/tona/app/internal/agent"
 	"github.com/tobias-nawa/tona/app/internal/chats"
+	"github.com/tobias-nawa/tona/app/internal/documents"
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/enginectl"
 	"github.com/tobias-nawa/tona/app/internal/index"
@@ -102,11 +103,12 @@ func run(dir, port, ctlPort, enginePort string) error {
 	if err := eng.set("up"); err != nil {
 		return err
 	}
-	store, pages, err := seed(dir)
+	store, pages, docs, err := seed(dir)
 	if err != nil {
 		return err
 	}
 	defer pages.Close()
+	defer docs.Close()
 	client, err := engine.New("http://"+eng.addr, "")
 	if err != nil {
 		return err
@@ -131,7 +133,7 @@ func run(dir, port, ctlPort, enginePort string) error {
 	defer ctl.Close()
 	runner := &agent.Runner{Engine: client, Notes: pages, Find: syncer.FindNotes, History: hist, Confirms: &agent.Confirms{}}
 	app := server.NewHTTPServer(server.New(server.Config{Port: port, Token: token, Engine: client, Chats: store, Notes: pages,
-		Search: syncer, Control: ctl, Agent: runner, Web: web.Files}))
+		Documents: docs, Search: syncer, Control: ctl, Agent: runner, Web: web.Files}))
 	app.Addr = "127.0.0.1:" + port
 	control := &http.Server{Addr: "127.0.0.1:" + ctlPort, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := eng.set(r.URL.Query().Get("state")); err != nil {
@@ -159,15 +161,19 @@ func fakeTona(dir, ctlPort string) (*enginectl.Controller, error) {
 	return enginectl.New(bin, "")
 }
 
-// seed fills the data folder: three chats and a small tree of pages, the same on every start.
-func seed(dir string) (*chats.Store, *notes.Store, error) {
+// seed fills the data folder: three chats, a small tree of pages, and three documents, the same on every start.
+func seed(dir string) (*chats.Store, *notes.Store, *documents.Store, error) {
 	store, err := chats.Open(filepath.Join(dir, "chats"))
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	pages, err := notes.Open(filepath.Join(dir, "notes"))
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
+	}
+	docs, err := documents.Open(filepath.Join(dir, "documents"))
+	if err != nil {
+		return nil, nil, nil, err
 	}
 	talk := []struct{ title, q, a string }{
 		{"Month-end close", "What belongs in the month-end checklist?", "Reconcile the bank accounts, post the accruals and review the open invoices."},
@@ -177,12 +183,12 @@ func seed(dir string) (*chats.Store, *notes.Store, error) {
 	for _, c := range talk {
 		chat, err := store.Create(c.title)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		now := time.Date(2026, 1, 1, 9, 0, 0, 0, time.UTC)
 		if _, err := store.Append(chat.ID, chats.Message{Role: "user", Content: c.q, Time: now},
 			chats.Message{Role: "assistant", Content: c.a, Time: now.Add(time.Second)}); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 	}
 	for _, p := range [][3]string{
@@ -191,8 +197,33 @@ func seed(dir string) (*chats.Store, *notes.Store, error) {
 		{"", "Reading list", "# Reading list\n\n1. The Pragmatic Programmer\n2. Designing Data-Intensive Applications\n"},
 	} {
 		if _, err := pages.Create(p[0], p[1], p[2]); err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 	}
-	return store, pages, nil
+	if err := seedDocuments(docs); err != nil {
+		return nil, nil, nil, err
+	}
+	return store, pages, docs, nil
+}
+
+func seedDocuments(docs *documents.Store) error {
+	ctx := context.Background()
+	if _, err := docs.Ingest(ctx, "electricity-bill-march.txt", []byte(
+		"Electricity Invoice March 2025\nDate: 2025-03-14\nTotal: 148.50 EUR\nDue by: 2025-03-31\n",
+	), nil); err != nil {
+		return err
+	}
+	tax, err := docs.Ingest(ctx, "tax-assessment-2025.txt", []byte(
+		"Income Tax Assessment 2025\nFrom: Finanzamt\nDate: 2025-02-10\n",
+	), nil)
+	if err != nil {
+		return err
+	}
+	if _, err := docs.File(tax.ID, "user"); err != nil {
+		return err
+	}
+	if _, err := docs.Ingest(ctx, "corrupt-scan.pdf", []byte("%PDF-1.4\n%broken\n"), nil); err != nil {
+		return err
+	}
+	return nil
 }
