@@ -46,9 +46,9 @@ jobs:
         id: areas
         env:
           EVENT: ${{ github.event_name }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          BASE_REF: ${{ github.base_ref }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
-        run: scripts/ci-changes.sh "$EVENT" "$PR_BASE" "$PR_HEAD"
+        run: scripts/ci-changes.sh "$EVENT" "$(scripts/pr-base.sh "$EVENT" "$BASE_REF")" "$PR_HEAD"
 
   fuzz:
     needs: changes

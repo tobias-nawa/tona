@@ -57,8 +57,16 @@ if [ ! -x "$root/go/bin/go$exe" ]; then
     else
         tar -xzf "$tmp/$archive" -C "$tmp/root"
     fi
-    # Another call may have finished first; its copy is as good as this one
-    [ -e "$root" ] || mv "$tmp/root" "$root"
+    # mkdir is atomic: one call wins and moves its copy in (a rename, also atomic), the others wait for it. A plain
+    # "test, then mv" let two hooks both pass the test, and the second mv went into the first one's directory
+    if mkdir "$root" 2>/dev/null; then
+        mv "$tmp/root/go" "$root/go"
+    else
+        for _ in $(seq 1 120); do
+            [ -x "$root/go/bin/go$exe" ] && break
+            sleep 1
+        done
+    fi
     [ -x "$root/go/bin/go$exe" ] || die "$root is incomplete: remove it and run again"
 fi
 
