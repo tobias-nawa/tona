@@ -206,16 +206,17 @@ Backend-specific safety rules (the HIP megakernel waits on the CPU inside the ke
   Commits inside a pull request may be free-form; they keep the trailer rules below.
 - One topic per PR, filled-in [PR template](.github/PULL_REQUEST_TEMPLATE.md): tests run, measurements before and
   after, profiles affected.
-- **AI use is allowed.** You are responsible for every line and must be able to explain it without the tool. State
-  the tools you used in the `AI use:` line of the PR description. No autonomous agents opening PRs or issues. No AI-written security
-  reports without your own verification ([SECURITY.md](SECURITY.md)).
+- **Definition of Done — keep docs current:** Every user-visible or platform change updates `README.md`, `docs/install.md`, and affected user/backend docs (and screenshots when UI output changes) in the same PR.
+- **AI use is allowed.** You are responsible for every change you submit, verified by the required gates, tests, and
+  measurements. State the tools you used in the `AI use:` line of the PR description. No autonomous agents opening PRs
+  or issues. No AI-written security reports without your own verification ([SECURITY.md](SECURITY.md)).
 - `Assisted-by: <agent>:<model>` ends every commit that a tool wrote or substantially shaped (e.g.
   `Assisted-by: Claude Code:claude-sonnet-5-5`), as LLVM does; it is the normal case here, not a warning. It is
   provenance: it helps review, lets us trace commits if a model turns out to copy foreign code, and shows which models
   contribute well. It never decides how a contribution is judged; the checks and the review do. The human answers for
-  every line. A tool is not an author: no `Co-Authored-By` for tools, no `Signed-off-by`, no "Generated with" line, no
+  the contribution. A tool is not an author: no `Co-Authored-By` for tools, no `Signed-off-by`, no "Generated with" line, no
   session link, whatever the tool's default is. Maintainers do the same.
-- No DCO, no CLA: the PR template carries one plain statement (read every line, MIT, no third-party code; GitHub ToS
+- No DCO, no CLA: the PR template carries one plain statement (responsibility verified by checks/tests, MIT, no third-party code; GitHub ToS
   D.6, inbound = outbound), and the squash merge carries the PR text, with that statement and the `Assisted-by:` lines,
   into the commit (`tools/gates/pr_text.py`).
 - No new dependency (package, hook, action, fetched source, container image, model) without an accepted issue. Pin it

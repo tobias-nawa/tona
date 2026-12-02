@@ -18,7 +18,8 @@ The hooks (`pre-commit install`, done by `scripts/setup.sh`) run on every commit
 lists.
 
 A reviewer also checks what no gate can: comments say why; a number names its source; no duplicate function; errors
-handled, not swallowed; a suppression (`NOLINT`, `noqa`) names one rule and the reason.
+handled, not swallowed; a suppression (`NOLINT`, `noqa`) names one rule and the reason; and **Definition of Done**:
+`README.md`, `docs/install.md`, and any affected user/backend docs or screenshots are kept up to date in the same PR.
 
 ### What CI runs
 
