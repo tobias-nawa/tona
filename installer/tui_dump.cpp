@@ -10,7 +10,7 @@ namespace tona::install {
 std::string Wizard::dump_all() {
     std::string out;
     const auto shot = [&](const std::string& name) {
-        out += "=== " + name + "\n" + ui::render_text(frame(body(), keys_element())) + "\n";
+        out += "=== " + name + "\n" + ui::render_text(frame(body(), keys_element()), cols_, rows_) + "\n";
     };
     for (Page p : {Page::Machine, Page::Tasks}) enter_page(p), shot(page_name(p));
     for (const char* l : {"python", "typescript", "rust"}) toggle_language(st_.selection, l);
@@ -19,6 +19,8 @@ std::string Wizard::dump_all() {
     adopt_language_models();  // what Enter on the language page does
     enter_page(Page::Models), shot(page_name(Page::Models));
     view_ = View::Details, shot(page_name(Page::Models) + " (i)");
+    view_ = View::Pages, cols_ = 132, rows_ = 32, shot(page_name(Page::Models) + " (132 x 32)");
+    cols_ = ui::kWidth, rows_ = ui::kHeight;
     enter_page(Page::Room), shot(page_name(Page::Room));
     view_ = View::Advanced, shot(page_name(Page::Room) + " (e)");
     enter_page(Page::Go), shot(page_name(Page::Go));

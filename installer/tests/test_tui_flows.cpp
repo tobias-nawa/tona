@@ -15,7 +15,7 @@ constexpr const char* kToModels = "enter enter enter";  // Machine -> Tasks -> L
 // The row with the cursor, of the model list
 std::string cursor_row(Session& s) {
     const std::string t = s.screen();
-    const size_t a = t.find("▸ ");
+    const size_t a = t.find("▌");
     return a == std::string::npos ? std::string() : t.substr(a, t.find('\n', a) - a);
 }
 
@@ -32,7 +32,7 @@ void test_first_page_and_back() {
     SEE(s, "1/6");
     s.keys("enter enter enter");
     SEE(s, "4/6");
-    SEE(s, "Your models");
+    SEE(s, "Recommended for you");
 }
 
 void test_tasks_need_one() {
@@ -52,22 +52,22 @@ void test_model_list_moves_and_toggles() {
     s.keys(kToModels);
     EXPECT(cursor_row(s).contains("Coder"));
     s.keys("down");
-    EXPECT(cursor_row(s).contains("Ornith"));
+    EXPECT(cursor_row(s).contains("Bolt"));
     s.keys("down down down down");  // the list ends at the last row
-    EXPECT(cursor_row(s).contains("Bolt"));
-    s.keys("k");
     EXPECT(cursor_row(s).contains("Ornith"));
-    s.keys("j");
+    s.keys("k");
     EXPECT(cursor_row(s).contains("Bolt"));
+    s.keys("j");
+    EXPECT(cursor_row(s).contains("Ornith"));
     s.keys("up up up up");  // and starts at the first
     EXPECT(cursor_row(s).contains("Coder"));
-    SEE(s, "To download   84.6 GB");
-    s.keys("down space");  // Ornith on
-    SEE(s, "[x] Ornith");
-    SEE(s, "To download   106.3 GB");
+    SEE(s, "To download 84.6 GB");
+    s.keys("down down space");  // Ornith on
+    SEE(s, "[x] ◆ Ornith");
+    SEE(s, "To download 106.3 GB");
     s.keys("space");
-    SEE(s, "[ ] Ornith");
-    SEE(s, "To download   84.6 GB");
+    SEE(s, "[ ] ◆ Ornith");
+    SEE(s, "To download 84.6 GB");
 }
 
 void test_model_details_and_none_chosen() {
@@ -76,13 +76,13 @@ void test_model_details_and_none_chosen() {
     s.keys("i");
     SEE(s, "Anchor: measured on RX 9060 XT 16 GB");
     s.keys("esc");
-    SEE(s, "Your models");
+    SEE(s, "Recommended for you");
     NOT_SEE(s, "Anchor:");
-    s.keys("space down down space");  // Coder and Bolt off, the default of Ornith is off
+    s.keys("space down space");  // Coder and Bolt off, the default of Ornith is off
     s.keys("enter");
     SEE(s, "Choose at least one model.");
     SEE(s, "4/6");
-    s.keys("up up space enter");
+    s.keys("up space enter");
     SEE(s, "5/6");
 }
 
@@ -213,8 +213,8 @@ void test_not_enough_space() {
     SEE(s, "Not enough space:");
     SEE(s, "Nothing is downloaded before it fits.");
     s.keys("esc");  // back to the list
-    SEE(s, "Your models");
-    s.keys("down down space enter");  // Bolt off: fits
+    SEE(s, "Recommended for you");
+    s.keys("down space enter");  // Bolt off: fits
     SEE(s, "5/6");
 }
 

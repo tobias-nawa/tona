@@ -1,7 +1,10 @@
 // MoE prefill bucketing, double-buffered PCIe expert streaming, batched MTP KV prefill, and NLL for qwen4exp.
 #include <algorithm>
+#include <chrono>
+#include <cstdio>
 #include <cstring>
 
+#include "backends/cuda/gemm/gemm_diag.h"
 #include "backends/cuda/kernels/ops.h"
 #include "backends/cuda/kernels/prefill_ops.h"
 #include "backends/cuda/kernels/q4_ops.h"
@@ -156,8 +159,8 @@ void Q4PrefillEngine::build_buckets(uint32_t l, int n_tok, Q4OffloadEngine* offl
         b.offset = 0;
     }
     const int n_used = static_cast<int>(h_.n_expert_used);
-    const int* ids = h_exp_ids_.as<int>();
-    const float* ew = h_exp_w_.as<float>();
+    const int* ids = lane_[cur_].h_ids.as<int>();
+    const float* ew = lane_[cur_].h_w.as<float>();
     for (int t = 0; t < n_tok; ++t) {
         for (int k = 0; k < n_used; ++k) {
             const int e = ids[t * n_used + k];
@@ -165,8 +168,8 @@ void Q4PrefillEngine::build_buckets(uint32_t l, int n_tok, Q4OffloadEngine* offl
             buckets_[e].ws.push_back(ew[t * n_used + k]);
         }
     }
-    int32_t* flat_i = h_all_idx_.as<int32_t>();
-    float* flat_w = h_all_w_.as<float>();
+    int32_t* flat_i = lane_[cur_].h_all_idx.as<int32_t>();
+    float* flat_w = lane_[cur_].h_all_w.as<float>();
     int off = 0;
     for (int e = 0; e < static_cast<int>(h_.n_expert); ++e) {
         auto& bk = buckets_[e];
@@ -182,7 +185,7 @@ void Q4PrefillEngine::build_buckets(uint32_t l, int n_tok, Q4OffloadEngine* offl
             host_exps.push_back(e);
         }
     }
-    if (off > 0) {
+    if (off > 0 && !pf_mapped_) {
         cuda_check(
             cudaMemcpyAsync(m_.all_idx, flat_i, static_cast<size_t>(off) * sizeof(int32_t), cudaMemcpyHostToDevice, st),
             "q4 pf idx");
@@ -192,53 +195,41 @@ void Q4PrefillEngine::build_buckets(uint32_t l, int n_tok, Q4OffloadEngine* offl
     }
 }
 
-void Q4PrefillEngine::run_moe_layer(uint32_t l, int n_tok, Q4OffloadEngine* offload, cudaStream_t st) {
-    kern::upload_quant_tables();
-    const DevMoe& moe = w_.layers()[l].moe;
+// Router and shared expert; the routing result goes to the host and an event marks it
+void Q4PrefillEngine::moe_route(const DevMoe& moe, int n_tok, cudaStream_t st) {
     const int d = static_cast<int>(h_.d);
     const int n_used = static_cast<int>(h_.n_expert_used);
     const int sff = static_cast<int>(h_.shexp_ff);
-
     gemm_mat(moe.router, m_.mixed16, m_.router, n_tok, st);
     kern::RouterArgs ra{m_.router, m_.exp_ids, m_.exp_w, m_.nan, static_cast<int>(h_.n_expert), n_used};
     kern::k_router_topk<<<n_tok, 32, 0, st>>>(ra);
     const size_t total_nu = static_cast<size_t>(n_tok) * n_used;
-    cuda_check(cudaMemcpyAsync(h_exp_ids_.as<int>(), m_.exp_ids, total_nu * sizeof(int), cudaMemcpyDeviceToHost, st),
-               "q4 pf d2h ids");
-    cuda_check(cudaMemcpyAsync(h_exp_w_.as<float>(), m_.exp_w, total_nu * sizeof(float), cudaMemcpyDeviceToHost, st),
-               "q4 pf d2h w");
+    cuda_check(
+        cudaMemcpyAsync(lane_[cur_].h_ids.as<int>(), m_.exp_ids, total_nu * sizeof(int), cudaMemcpyDeviceToHost, st),
+        "q4 pf d2h ids");
+    cuda_check(
+        cudaMemcpyAsync(lane_[cur_].h_w.as<float>(), m_.exp_w, total_nu * sizeof(float), cudaMemcpyDeviceToHost, st),
+        "q4 pf d2h w");
     gemm_mat(moe.shexp_gate, m_.mixed16, m_.y0, n_tok, st);
     gemm_mat(moe.shexp_up, m_.mixed16, m_.y1, n_tok, st);
     kern::k_silu_mul_to_f16<<<(n_tok * sff + 255) / 256, 256, 0, st>>>(m_.y0, m_.y1, m_.a_f16, n_tok * sff);
     gemm_mat(moe.shexp_down, m_.a_f16, m_.sh_down, n_tok, st);
-    cuda_check(cudaMemsetAsync(m_.moe_acc, 0, static_cast<size_t>(n_tok) * d * sizeof(int64_t), st), "q4 pf zero");
-    cuda_check(cudaStreamSynchronize(st), "q4 pf sync");
+    cuda_check(cudaEventRecord(lane_[cur_].routed, st), "q4 pf routed rec");
+}
 
-    std::vector<std::pair<int, int>> vram_exps;
-    std::vector<int> host_exps;
-    build_buckets(l, n_tok, offload, vram_exps, host_exps, st);
-
-    const HostLayerExps& he = w_.layers()[l].host_exps;
-    if (!host_exps.empty()) {
-        enqueue_host_batch(he, host_exps, 0, std::min<size_t>(kQ4StageBatch, host_exps.size()), 0);
-    }
+// The host experts that are not in the ring, in staged batches double-buffered on the copy stream
+void Q4PrefillEngine::run_staged_experts(const DevMoe& moe, const HostLayerExps& he, const std::vector<int>& host_exps,
+                                         cudaStream_t st) {
     GxWeights gw{};
-    if (gx_from_tc(tc_weights_resident(moe), gw) && run_grouped(moe, gw, vram_exps, st)) vram_exps.clear();
-    for (const auto& [e, slot] : vram_exps) {
-        const ExpPtrs ep{moe.gate_exps.ptr() + static_cast<int64_t>(slot) * moe.gate_exps.exp_bytes,
-                         moe.up_exps.ptr() + static_cast<int64_t>(slot) * moe.up_exps.exp_bytes,
-                         moe.down_exps.ptr() + static_cast<int64_t>(slot) * moe.down_exps.exp_bytes};
-        run_one_expert(moe, ep, buckets_[e], st);
-    }
     for (size_t base = 0; base < host_exps.size(); base += kQ4StageBatch) {
         const int cur = static_cast<int>((base / kQ4StageBatch) & 1);
         const int nxt = cur ^ 1;
         const size_t cnt = std::min<size_t>(kQ4StageBatch, host_exps.size() - base);
         const size_t next_base = base + kQ4StageBatch;
         if (next_base < host_exps.size()) {
-            if (base >= kQ4StageBatch) {
-                cuda_check(cudaStreamWaitEvent(copy_stream_.get(), ev_free_[nxt], 0), "q4 pf wait free");
-            }
+            // always: with sweeps the kernels of the call before may still read this buffer (a wait on an event that
+            // was never recorded returns at once)
+            cuda_check(cudaStreamWaitEvent(copy_stream_.get(), ev_free_[nxt], 0), "q4 pf wait free");
             enqueue_host_batch(he, host_exps, next_base, std::min<size_t>(kQ4StageBatch, host_exps.size() - next_base),
                                nxt);
         }
@@ -258,8 +249,68 @@ void Q4PrefillEngine::run_moe_layer(uint32_t l, int n_tok, Q4OffloadEngine* offl
         }
         cuda_check(cudaEventRecord(ev_free_[cur], st), "q4 pf ev_free");
     }
+}
+
+// The ring buffer of this layer when it holds every host expert of the call (batch: expert, index in the buffer)
+const uint8_t* Q4PrefillEngine::ring_batch_of(const std::vector<int>& host_exps,
+                                              std::vector<std::pair<int, int>>& batch) {
+    const uint8_t* buf = ring_on_ ? ring_.buffer(step_) : nullptr;
+    if (!buf) return nullptr;
+    const auto& idx = ring_.index(step_);
+    for (int e : host_exps) {
+        if (idx[static_cast<size_t>(e)] < 0) return nullptr;
+        batch.emplace_back(e, idx[static_cast<size_t>(e)]);
+    }
+    return buf;
+}
+
+// The expert half of a layer for one chunk, after its router result is on the host (the attention half and moe_route
+// ran before, possibly followed by the attention half of the next chunk)
+void Q4PrefillEngine::moe_experts(uint32_t l, int n_tok, Q4OffloadEngine* offload, cudaStream_t st) {
+    kern::upload_quant_tables();
+    const DevMoe& moe = w_.layers()[l].moe;
+    const int d = static_cast<int>(h_.d);
+
+    const auto t_s0 = std::chrono::steady_clock::now();
+    cuda_check(cudaEventSynchronize(lane_[cur_].routed), "q4 pf sync");
+    const auto t_s1 = std::chrono::steady_clock::now();
+    cuda_check(cudaMemsetAsync(m_.moe_acc, 0, static_cast<size_t>(n_tok) * d * sizeof(int64_t), st), "q4 pf zero");
+
+    std::vector<std::pair<int, int>> vram_exps;
+    std::vector<int> host_exps;
+    build_buckets(l, n_tok, offload, vram_exps, host_exps, st);
+    const auto t_s2 = std::chrono::steady_clock::now();
+    if (pf_diag_) diag_layer(l, offload, {host_exps.size(), vram_exps.size(), t_s0, t_s1, t_s2}, st);
+
+    const HostLayerExps& he = w_.layers()[l].host_exps;
+    std::vector<std::pair<int, int>> ring_batch;
+    const uint8_t* ring_buf = ring_batch_of(host_exps, ring_batch);
+    if (!host_exps.empty() && !ring_buf) {
+        cuda_check(cudaStreamWaitEvent(copy_stream_.get(), ev_free_[0], 0), "q4 pf wait free");
+        enqueue_host_batch(he, host_exps, 0, std::min<size_t>(kQ4StageBatch, host_exps.size()), 0);
+    }
+    GxWeights gw{};
+    if (gx_from_tc(tc_weights_resident(moe), gw) && run_grouped(moe, gw, vram_exps, st)) vram_exps.clear();
+    for (const auto& [e, slot] : vram_exps) {
+        const ExpPtrs ep{moe.gate_exps.ptr() + static_cast<int64_t>(slot) * moe.gate_exps.exp_bytes,
+                         moe.up_exps.ptr() + static_cast<int64_t>(slot) * moe.up_exps.exp_bytes,
+                         moe.down_exps.ptr() + static_cast<int64_t>(slot) * moe.down_exps.exp_bytes};
+        run_one_expert(moe, ep, buckets_[e], st);
+    }
+    if (ring_buf) {
+        run_ring_experts(moe, ring_buf, ring_batch, st);
+        host_exps.clear();
+    }
+    if (ring_on_ && ring_last_chunk_) ring_.release(step_, st);
+    run_staged_experts(moe, he, host_exps, st);
+    moe_finish(moe, n_tok, st);
+    if (pf_diag_) cudaEventRecord(pf_diag_->ev.back().second, st);
+}
+
+// The residual streams of the chunk in m_.R plus the experts' and the shared expert's output
+void Q4PrefillEngine::moe_finish(const DevMoe& moe, int n_tok, cudaStream_t st) {
     k_q4_moe_finish<<<n_tok, 256, 0, st>>>({m_.R, m_.moe_acc, m_.sh_down, moe.shexp_gate_inp.as<float>(), m_.mixed,
-                                            m_.inject, d, static_cast<int>(h_.n_hc)});
+                                            m_.inject, static_cast<int>(h_.d), static_cast<int>(h_.n_hc)});
 }
 
 void Q4PrefillEngine::run_mtp_kv_batch(int slot, int n_tok, int64_t pos0, Q4MtpEngine& mtp, cudaStream_t st) {
