@@ -89,6 +89,8 @@ struct Stream {
     // Running MTP head chain (chain_*): proposal, expectation, best rate and length, step, limit
     backend::MtpPick ch_pk;
     double ch_e = 1, ch_run = 1, ch_best_rate = 0, ch_w = 1, ch_eo = 0;
+    double ch_xtra = 0;  // time the other slots and conversations add to the pass: further slots, their depth
+    int64_t dpos = 0;    // position of the conversation at this pass
     int ch_best = 0, ch_i = 0, ch_nmax = 0, ch_no = 0;
     bool ch_probe = false, ch_multi = false;
     std::chrono::steady_clock::time_point ch_t0;
@@ -157,7 +159,7 @@ public:
     bool resume_stream(Stream& s, ParkedSnap& in, const std::vector<int>& busy);
     int seqs() const { return backend_.seqs(); }
     void use_slot(int s) { backend_.use_slot(s); }
-    bool idle_tick() { return backend_.vram_tick(); }  // engine thread, no request running
+    bool idle_tick();  // engine thread, no request running
     // Work priority under short VRAM: if the backend asked, stash the least recently used idle conversation (not in
     // busy, never a running stream) to RAM and release its slot. True if one was parked.
     bool park_idle_if_requested(const std::vector<int>& busy);
@@ -285,6 +287,16 @@ private:
     bool emit_accepted(Stream& s, int accepted);
     void finish(Stream& s);
     void others_expectation(const std::vector<Stream*>& go, size_t i, int& n_o, double& e_o) const;
+    double others_extra(const std::vector<Stream*>& go, size_t i) const;
+    // Time n tokens at pos positions add to a pass (PassCosts::depth_ms); 0 where the backend has no depth term
+    double depth_cost(int n, int64_t pos) const { return (t_depth_ * n + t_scan_) * (double)pos / 1000.0; }
+    // Expected time of the rollback of a stream with k drafts: not all accepted (1 - run) times the rollback with e
+    // tokens
+    double reject_cost(int k, double run, double e) const {
+        return k > 0 ? (1.0 - run) * (t_rej0_ + t_rej1_ * e) : 0.0;
+    }
+    // What one more token adds at pos positions
+    double depth_step(int64_t pos) const { return t_depth_ * (double)pos / 1000.0; }
     void run_chains(const std::vector<Stream*>& chains, size_t n_go, int cap,
                     std::chrono::steady_clock::time_point t_start);
     void forward_and_verify(const std::vector<Stream*>& go);
@@ -317,7 +329,9 @@ private:
     double t_step_ = 1.15, t_fill_ = 1.3, t_mpass_[9] = {0, 23.7, 28.9, 32.5, 35.9, 41.7, 46.1, 49.6, 52.6};
     // Verify pass with two conversations (more distinct experts): widths 4-8 measured
     // (research/measurements/2026-10-26-parallel.md), 2-3 as above * 1.12
-    double t_xpass_[9] = {0, 24.2, 33.0, 37.1, 41.7, 48.9, 54.0, 58.4, 63.0};
+    double t_xslot_ = 0, t_depth_ = 0, t_scan_ = 0, t_rej0_ = 0, t_rej1_ = 0,
+           t_xpass_[9] = {0, 24.2, 33.0, 37.1, 41.7, 48.9, 54.0, 58.4, 63.0};
+    unsigned costs_revision_ = 0;  // of the PassCosts read last
     int64_t passes_ = 0, gen_tokens_ = 0, sfx_passes_ = 0, sfx_tokens_ = 0;
     std::vector<Stashed> stash_;  // stashed conversations
     // At most this much RAM for stashed conversations (backend::prompt_ram_gb): with a 256K context up to ~3 GB each,

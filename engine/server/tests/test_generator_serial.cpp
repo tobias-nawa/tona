@@ -14,6 +14,7 @@
 #include "models/chat/chat_format.h"
 #include "models/model_base.h"
 #include "server/generator.h"
+#include "testing/fake_backend.h"
 #include "testing/test_support.h"
 
 namespace {
@@ -21,7 +22,8 @@ namespace {
 using namespace tona;
 using tona::test::GgufWriter;
 
-constexpr uint32_t VOCAB = 32;
+constexpr uint32_t VOCAB = tona::test::FAKE_VOCAB;
+using tona::test::FakeBackend;
 constexpr int32_t EOS_ID = 0;
 
 void write_tiny_vocab(const std::filesystem::path& path) {
@@ -75,125 +77,18 @@ public:
     std::string think_close(bool) const override { return ""; }
 };
 
-// Deterministic toy backend: token at position p always predicts next_tok(slot, p), and the MTP head proposes the same
-// token with q = 0.99 so every draft is accepted. Records every forward_multi call's per-slot widths.
-class FakeBackend final : public backend::Backend {
-public:
-    explicit FakeBackend(bool serial_multi) {
-        const double ms[backend::BMAX + 1] = {0, 42.4, 59.7, 75.0, 85.0, 99.7, 114.4, 127.4, 139.8};
-        std::copy(ms, ms + backend::BMAX + 1, costs_.pass);
-        std::copy(ms, ms + backend::BMAX + 1, costs_.multi);
-        costs_.step = 2.13, costs_.fill = 4.0, costs_.serial_multi = serial_multi;
-    }
-
-    static int32_t next_tok(int slot, int64_t pos) { return 1 + (int32_t)((int64_t{slot} * 7 + pos) % (VOCAB - 1)); }
-
-    backend::Info info() const override { return {"fake", 0, 0, 0, false, 0}; }
-    const backend::Stats& stats() const override { return stats_; }
-    const float* forward(const int32_t* tokens, int nb) override { return forward_multi(&slot_, &nb, 1, tokens); }
-    const float* forward_multi(const int* slots, const int* n, int k, const int32_t* tok) override {
-        int sum = 0;
-        std::vector<int> widths(n, n + k);
-        for (int i = 0; i < k; i++) {
-            EXPECT(n[i] >= 1 && n[i] <= backend::BMAX);
-            sum += n[i];
-        }
-        calls_.push_back(std::move(widths));
-        logits_.assign((size_t)sum * VOCAB, 0.0f);
-        int row = 0;
-        for (int i = 0; i < k; i++) {
-            Slot& s = slots_[slots[i]];
-            s.pass.assign(tok + row, tok + row + n[i]);
-            for (int b = 0; b < n[i]; b++) {
-                const int32_t want = next_tok(slots[i], s.pos + b + 1);
-                logits_[(size_t)(row + b) * VOCAB + want] = 10.0f;
-            }
-            row += n[i];
-        }
-        return logits_.data();
-    }
-    void commit(int m) override {
-        Slot& s = slots_[slot_];
-        s.tokens.insert(s.tokens.end(), s.pass.begin(), s.pass.begin() + m);
-        s.pos += m;
-        s.pass.clear();
-    }
-    void prefill(const int32_t* tokens, int n, std::vector<float>*) override {
-        Slot& s = slots_[slot_];
-        s.tokens.assign(tokens, tokens + n);
-        s.pos = n;
-    }
-    int prefill_chunk() const override { return 0; }
-    void reset() override { slots_[slot_] = {}; }
-    void recover() override { reset(); }
-    int64_t pos() const override { return slots_[slot_].pos; }
-    int64_t max_ctx() const override { return 256; }
-    const std::vector<int32_t>& tokens() const override { return slots_[slot_].tokens; }
-    void save_state() override {}
-    void load_state() override {}
-    bool has_state() const override { return false; }
-    const std::vector<int32_t>& snap_tokens() const override { return empty_; }
-    const std::vector<int32_t>& snap_tokens_of(int) const override { return empty_; }
-    void stash(backend::HostSnap&) const override {}
-    size_t stash_bytes() const override { return 0; }
-    void unstash(const backend::HostSnap&) override {}
-    bool snap_fits(const backend::HostSnap&) const override { return false; }
-    size_t state_bytes() const override { return 0; }
-    size_t dring_bytes() const override { return 0; }
-    size_t kv_row_bytes() const override { return 0; }
-    int seqs() const override { return backend::SMAX; }
-    int slot() const override { return slot_; }
-    void use_slot(int s) override { slot_ = s; }
-    void draft(int, const float*, int) override {}
-    const float* draft_logits() const override { return nullptr; }
-    const float* draft_gate() const override { return nullptr; }
-    bool has_mtp() const override { return true; }
-    const backend::PassCosts* pass_costs() const override { return &costs_; }
-    backend::MtpPick mtp_fill(int32_t next) override {
-        if (next < 0) return {};
-        slots_[slot_].mtp_pos = slots_[slot_].pos + 1;
-        return {next_tok(slot_, slots_[slot_].mtp_pos), 0.99};
-    }
-    backend::MtpPick mtp_step(int32_t) override {
-        slots_[slot_].mtp_pos++;
-        return {next_tok(slot_, slots_[slot_].mtp_pos), 0.99};
-    }
-    void mtp_step_multi(const int* slots, const int32_t* toks, int k, backend::MtpPick* out) override {
-        const int was = slot_;
-        for (int i = 0; i < k; i++) slot_ = slots[i], out[i] = mtp_step(toks[i]);
-        slot_ = was;
-    }
-    void mtp_keep_logits(bool) override {}
-    const float* mtp_logits() const override { return nullptr; }
-    size_t mtp_rows() const override { return 0; }
-    int32_t mtp_token(size_t) const override { return -1; }
-
-    const std::vector<std::vector<int>>& calls() const { return calls_; }
-
-private:
-    struct Slot {
-        std::vector<int32_t> tokens, pass;
-        int64_t pos = 0, mtp_pos = 0;
-    };
-    Slot slots_[backend::SMAX];
-    int slot_ = 0;
-    backend::PassCosts costs_;
-    backend::Stats stats_;
-    std::vector<float> logits_;
-    std::vector<int32_t> empty_;
-    std::vector<std::vector<int>> calls_;
-};
-
 struct RunOut {
     std::vector<std::vector<int32_t>> emitted;
     std::vector<std::vector<int>> calls;
 };
 
-RunOut run_streams(const std::string& gguf_path, int n_streams, int max_tok, bool serial_multi) {
+RunOut run_streams(const std::string& gguf_path, int n_streams, int max_tok, bool serial_multi, double depth_ms = 0,
+                   double reject_ms = 0) {
     FakeModel m(gguf_path);
     Tokenizer tok(m.gguf());
     FakeChat chat;
-    FakeBackend be(serial_multi);
+    FakeBackend be(serial_multi, depth_ms);
+    be.costs().reject_ms = reject_ms;
     server::Generator gen(m, be, nullptr, tok, chat);
     RunOut out;
     out.emitted.resize((size_t)n_streams);
@@ -242,6 +137,38 @@ void test_serial_vs_shared(const std::string& gguf_path) {
     EXPECT(four_sr.calls.size() < four_sh.calls.size());
 }
 
+// PassCosts::depth_ms: 0 leaves the planning as it was (the cases above), a positive value makes the tokens at deep
+// positions cost more, so the shared pass drafts less; the tokens never depend on it
+void test_depth_term(const std::string& gguf_path) {
+    const RunOut flat = run_streams(gguf_path, 4, 40, false, 0);
+    const RunOut deep = run_streams(gguf_path, 4, 40, false, 4000);
+    EXPECT(flat.emitted == deep.emitted);
+    const auto total = [](const RunOut& r) {
+        int sum = 0;
+        for (const auto& w : r.calls)
+            for (int v : w) sum += v;
+        return sum;
+    };
+    // fewer tokens per pass: the mean width (tokens over passes) falls, the number of passes rises
+    EXPECT(total(deep) * (int)flat.calls.size() < total(flat) * (int)deep.calls.size());
+    EXPECT(deep.calls.size() > flat.calls.size());
+}
+
+// PassCosts::reject_ms: a rollback that may happen costs time, so a draft that is likely to be rejected is worth less
+// and the shared pass drafts less; 0 leaves the planning as it was
+void test_reject_term(const std::string& gguf_path) {
+    const RunOut flat = run_streams(gguf_path, 4, 40, false, 0, 0);
+    const RunOut costly = run_streams(gguf_path, 4, 40, false, 0, 20000);
+    EXPECT(flat.emitted == costly.emitted);
+    const auto total = [](const RunOut& r) {
+        int sum = 0;
+        for (const auto& w : r.calls)
+            for (int v : w) sum += v;
+        return sum;
+    };
+    EXPECT(total(costly) * (int)flat.calls.size() < total(flat) * (int)costly.calls.size());
+}
+
 }  // namespace
 
 int main() {
@@ -250,5 +177,7 @@ int main() {
         const auto p = dir.path() / "tiny.gguf";
         write_tiny_vocab(p);
         test_serial_vs_shared(p.string());
+        test_depth_term(p.string());
+        test_reject_term(p.string());
     });
 }

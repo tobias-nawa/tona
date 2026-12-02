@@ -56,11 +56,21 @@ void Generator::init_stop_tokens(const Tokenizer& tok, const ChatFormat& chat) {
     think_force_ = tok.encode(chat.think_close(tona::env::integer("TONA_THINK_FORCE_MSG", 1) != 0));
 }
 
+// The backend's housekeeping; the pass costs it derived in its idle time are taken over here, between requests
+bool Generator::idle_tick() {
+    const bool more = backend_.vram_tick();
+    if (const backend::PassCosts* c = backend_.pass_costs(); c && c->revision != costs_revision_) read_env();
+    return more;
+}
+
 void Generator::read_env() {
     sfx_min_ = (int)tona::env::integer("TONA_SUFFIX_MIN", sfx_min_);
     if (const backend::PassCosts* c = backend_.pass_costs()) {
         if (c->pass[1] > 0) std::copy(c->pass, c->pass + backend::BMAX + 1, t_mpass_);
         if (c->multi[1] > 0) std::copy(c->multi, c->multi + backend::BMAX + 1, t_xpass_);
+        costs_revision_ = c->revision;
+        t_xslot_ = c->multi_slot, t_depth_ = c->depth_ms, t_scan_ = c->scan_ms, t_rej0_ = c->reject_ms,
+        t_rej1_ = c->reject_token_ms;
         if (c->step > 0) t_step_ = c->step;
         if (c->fill > 0) t_fill_ = c->fill;
         if (c->dflash_pass[1] > 0) std::copy(c->dflash_pass, c->dflash_pass + backend::BMAX + 1, t_pass_);
@@ -173,6 +183,15 @@ void Generator::others_expectation(const std::vector<Stream*>& go, size_t i, int
     }
 }
 
+// Time the other conversations add to the pass beyond their weights: their tokens at their positions and the slots
+// after the first (PassCosts::multi_slot, depth_ms, scan_ms); 0 for a backend without these terms
+double Generator::others_extra(const std::vector<Stream*>& go, size_t i) const {
+    double ms = t_xslot_ * (double)(go.size() - 1);
+    for (size_t j = 0; j < go.size(); j++)
+        if (j != i) ms += depth_cost(j < i ? (int)go[j]->blk.size() : go[j]->prev_n, go[j]->dpos);
+    return ms;
+}
+
 // Cuts a fixed block to its share; cut-off tokens of the thinking close stay in the queue
 void Generator::trim_fixed_block(Stream& s, int cap) {
     if (s.forcing) s.forced.insert(s.forced.begin(), s.blk.begin() + cap, s.blk.end());
@@ -254,11 +273,12 @@ std::vector<Stream*> Generator::begin_pass(const std::vector<Stream*>& live) {
 // pass (reference megakernel); when false (one stream or serial_multi_), each slot plans its own width up to BMAX.
 std::vector<Stream*> Generator::draft_all(const std::vector<Stream*>& go, int cap, bool share) {
     std::vector<Stream*> chains;
+    for (Stream* s : go) backend_.use_slot(s->slot), s->dpos = backend_.pos();
     for (size_t i = 0; i < go.size(); i++) {
         Stream* s = go[i];
         int n_o = 0;
         double e_o = 0;
-        if (share) others_expectation(go, i, n_o, e_o);
+        if (share) others_expectation(go, i, n_o, e_o), s->ch_xtra = others_extra(go, i);
         backend_.use_slot(s->slot);
         // Several conversations with MTP in a shared pass: begin the chains first, take the steps together later
         if (!draft(*s, n_draft_max() + 1, share, share ? std::min(n_o, backend::BMAX - 1) : 0, e_o,
