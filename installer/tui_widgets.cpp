@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdlib>
 
+#include "core/sys.h"
 #include "ftxui/screen/string.hpp"
 
 using namespace ftxui;
@@ -12,7 +13,18 @@ namespace tona::install::ui {
 
 namespace {
 
-Element styled(const std::string& s, Color c) { return use_color() ? text(s) | color(c) : text(s); }
+Color ansi(int index) { return Color(static_cast<Color::Palette16>(index)); }
+
+Element with_style(Element e, const Style& st) {
+    if (st.fg >= 0) e = std::move(e) | color(ansi(st.fg));
+    if (st.bg >= 0) e = std::move(e) | bgcolor(ansi(st.bg));
+    if (st.bold) e = bold(std::move(e));
+    if (st.dim) e = ftxui::dim(std::move(e));
+    if (st.inverse) e = inverted(std::move(e));
+    return e;
+}
+
+Element styled(const std::string& s, Role r) { return with_style(text(s), style_of(r, use_color())); }
 
 }  // namespace
 
@@ -21,29 +33,26 @@ bool use_color() {
     return !(v && *v);
 }
 
+Element paint(const std::string& s, Role r) { return styled(s, r); }
 Element plain(const std::string& s) { return text(s); }
-Element title(const std::string& s) { return text(s) | bold; }
-Element dim(const std::string& s) { return use_color() ? text(s) | ftxui::dim : text(s); }
-Element good(const std::string& s) { return styled(s, Color::Green); }
-Element warn(const std::string& s) { return styled(s, Color::Yellow); }
-Element bad(const std::string& s) { return styled(s, Color::Red); }
+Element title(const std::string& s) { return styled(s, Role::Title); }
+Element dim(const std::string& s) { return styled(s, Role::Dim); }
+Element good(const std::string& s) { return styled(s, Role::Ok); }
+Element warn(const std::string& s) { return styled(s, Role::Tight); }
+Element bad(const std::string& s) { return styled(s, Role::Bad); }
 Element blank() { return text(""); }
-Element rule() { return use_color() ? separator() | ftxui::dim : separator(); }
+Element rule() { return with_style(separator(), style_of(Role::Dim, use_color())); }
 
-Element pill(const std::string& s) {
-    const std::string padded = " " + s + " ";
-    return use_color() ? text(padded) | bold | color(Color::White) | bgcolor(Color::Blue)
-                       : text(padded) | bold | inverted;
-}
+Element pill(const std::string& s) { return styled(" " + s + " ", Role::Active); }
 
 Element highlight(Element e, bool on) {
     if (!on || !use_color()) return e;
-    return hbox({std::move(e), filler()}) | color(Color::White) | bgcolor(Color::Blue);
+    return with_style(hbox({std::move(e), filler()}), style_of(Role::Selected));
 }
 
 Element highlight_cell(const std::string& s, bool on) {
     if (!on || !use_color()) return plain(s);
-    return text(s) | color(Color::White) | bgcolor(Color::Blue);
+    return styled(s, Role::Selected);
 }
 
 Element key_hints(const std::vector<KeyHint>& hints) {
@@ -99,6 +108,11 @@ Element spread_good(const std::string& left, const std::string& right, int width
     return hbox({title(pad(left, width - string_width(right))), good(right)});
 }
 
+std::string short_path(const std::string& p) {
+    const std::string h = home();
+    return !h.empty() && p.starts_with(h) ? "~" + p.substr(h.size()) : p;
+}
+
 std::string fit(const std::string& s, int width) {
     if (string_width(s) <= width) return s;
     std::string out;
@@ -144,7 +158,7 @@ Element bar_el(const std::vector<double>& parts, int width) {
         const int n = i + 1 == parts.size() ? width - used : static_cast<int>(std::lround(parts[i] / total * width));
         std::string seg;
         for (int k = 0; k < n && used < width; k++, used++) seg += glyph[std::min<size_t>(i, 2)];
-        if (!seg.empty()) segs.push_back(i == 0 ? styled(seg, Color::Blue) : dim(seg));
+        if (!seg.empty()) segs.push_back(i == 0 ? styled(seg, Role::Accent) : dim(seg));
     }
     return hbox(std::move(segs));
 }
@@ -154,10 +168,10 @@ Element progress_bar(int pct, int width) {
     std::string done, rest;
     for (int i = 0; i < fill; i++) done += "█";
     for (int i = fill; i < width; i++) rest += "░";
-    return hbox({styled(done, Color::Blue), dim(rest)});
+    return hbox({styled(done, Role::Accent), dim(rest)});
 }
 
-Element swatch(const std::string& glyph, bool accent) { return accent ? styled(glyph, Color::Blue) : dim(glyph); }
+Element swatch(const std::string& glyph, bool accent) { return accent ? styled(glyph, Role::Accent) : dim(glyph); }
 
 bool is_back(const Event& e) { return e == Event::Escape || e == Event::Backspace; }
 bool is_space(const Event& e) { return e == Event::Character(' '); }
@@ -177,10 +191,14 @@ std::string screen_text(const Screen& s) {
     return out;
 }
 
-std::string render_text(const Element& e, int width, int height) {
+Screen render_screen(const Element& e, int width, int height) {
     Screen screen = Screen::Create(Dimension::Fixed(width), Dimension::Fixed(height));
     Render(screen, e | size(WIDTH, EQUAL, width) | size(HEIGHT, EQUAL, height));
-    return screen_text(screen);
+    return screen;
+}
+
+std::string render_text(const Element& e, int width, int height) {
+    return screen_text(render_screen(e, width, height));
 }
 
 }  // namespace tona::install::ui

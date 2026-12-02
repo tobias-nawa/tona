@@ -2,7 +2,6 @@
 
 #include <cmath>
 #include <cstring>
-#include <set>
 #include <stdexcept>
 #include <vector>
 
@@ -90,30 +89,37 @@ Pass::Pass(Device& dev, Weights& w, const Qwen4ExpModel& m, const MtpHead* mtp, 
           per_token(pool_cap_),
           per_token(pool_cap_ / 32),
           per_token((uint64_t)h.ple_heads * ceil_div(ple_.row_bytes, 4)),
-          per_token(used)};
+          per_token(used),
+          dev.floats((uint64_t)BMAX * h.n_head_kv * h.head_dim),
+          dev.floats((uint64_t)BMAX * h.n_head_kv * h.head_dim),
+          dev.floats((uint64_t)BMAX * h.idx_dim)};
     int n_dn = 0, n_qsa = 0;
     for (uint32_t l = 0; l < h.n_layer; l++) slot_of_layer_.push_back(h.is_qsa(l) ? n_qsa++ : n_dn++);
     mb_.slot = n_qsa;
     if (mtp) mtp_init(*mtp);
 }
 
-// Per token: RoPE table, the tail of its indexer cells; per completed block: its RoPE table
-void Pass::write_positions(int64_t pos, int nb) {
+// Per token of one slot: RoPE table, the tail of its indexer cells; per completed block: its RoPE table
+void Pass::append_positions(int slot, int64_t pos, int nb, int row0) {
     const Hparams& h = h_;
-    blocks_.clear();
     for (int t = 0; t < nb; t++) {
         const int64_t p = pos + t;
         const auto cs = rope_table(h.rope_dims, p, h.rope_base);
-        std::copy(cs.begin(), cs.end(), s_.cs_pos.f32() + (size_t)t * h.rope_dims);
+        std::copy(cs.begin(), cs.end(), s_.cs_pos.f32() + (size_t)(row0 + t) * h.rope_dims);
         if ((p + 1) % h.idx_block == 0) {
             const auto cb = rope_table(h.rope_dims, p + 1 - h.idx_block, h.rope_base);
             std::copy(cb.begin(), cb.end(), s_.cs_blk.f32() + blocks_.size() * h.rope_dims);
-            blocks_.push_back(p + 1 - h.idx_block);
+            blocks_.push_back({slot, p + 1 - h.idx_block});
         }
         const QsaCells c = qsa_cells(p, h.idx_block, h.idx_top_k);
-        int32_t* cells = s_.cells.i32() + (uint64_t)t * cell_cap_;
+        int32_t* cells = s_.cells.i32() + (uint64_t)(row0 + t) * cell_cap_;
         for (int64_t i = 0; i < c.n_tail; i++) cells[c.top_blocks * c.blk + i] = (int32_t)(c.tail0 + i);
     }
+}
+
+void Pass::write_positions(int64_t pos, int nb) {
+    blocks_.clear();
+    append_positions(0, pos, nb, 0);
     s_.nan.i32()[0] = 0;
 }
 
@@ -121,13 +127,25 @@ void Pass::write_positions(int64_t pos, int nb) {
 void Pass::write_inputs(const PassIn& in) {
     const Hparams& h = h_;
     const double t0 = GpuGaps::enabled() ? GpuGaps::now() : 0;
-    const size_t hist0 = in.history->size() - in.nb;
     backend::PleStats::Copy timed(ple_stats_, in.prefill, in.nb);
     // all rows first, so that the read-ahead can ask for their pages together; row j of token t is row t * heads + j
     std::vector<int32_t> rows((size_t)in.nb * h.ple_heads);
-    for (int t = 0; t < in.nb; t++) {
-        s_.tok.i32()[t] = in.tokens[t];
-        tona::ple::rows_at(h, in.history->data(), (int64_t)hist0 + t, rows.data() + (size_t)t * h.ple_heads);
+    if (in.n_batch > 0) {
+        for (int j = 0; j < in.n_batch; j++) {
+            const BatchSlot& b = in.batch[j];
+            const size_t hist0 = b.history->size() - b.nb;
+            for (int t = 0; t < b.nb; t++) {
+                const int g = b.row0 + t;
+                s_.tok.i32()[g] = in.tokens[g];
+                tona::ple::rows_at(h, b.history->data(), (int64_t)hist0 + t, rows.data() + (size_t)g * h.ple_heads);
+            }
+        }
+    } else {
+        const size_t hist0 = in.history->size() - in.nb;
+        for (int t = 0; t < in.nb; t++) {
+            s_.tok.i32()[t] = in.tokens[t];
+            tona::ple::rows_at(h, in.history->data(), (int64_t)hist0 + t, rows.data() + (size_t)t * h.ple_heads);
+        }
     }
     if (backend::ple_prefetch::enabled())
         timed.failed(backend::ple_prefetch::prefetch(ple_.host, ple_.row_bytes, rows.data(), rows.size()));
@@ -137,7 +155,12 @@ void Pass::write_inputs(const PassIn& in) {
         s_.ple_rows.i32()[at] = (int32_t)at;
     }
     const double t1 = GpuGaps::enabled() ? GpuGaps::now() : 0;
-    write_positions(in.pos, in.nb);
+    blocks_.clear();
+    if (in.n_batch > 0)
+        for (int j = 0; j < in.n_batch; j++) append_positions(j, in.batch[j].pos, in.batch[j].nb, in.batch[j].row0);
+    else
+        append_positions(0, in.pos, in.nb, 0);
+    s_.nan.i32()[0] = 0;
     if (GpuGaps::enabled()) rows_s_ = t1 - t0, positions_s_ = GpuGaps::now() - t1;
 }
 
@@ -150,7 +173,12 @@ void Pass::prefetch_rows(const int32_t* seq, int64_t from, int64_t to) {
 
 void Pass::begin(id<MTLComputeCommandEncoder> enc, const PassIn& in) {
     if (in.nb < 1 || in.nb > (in.prefill ? cap_ : BMAX)) throw std::logic_error("Metal: pass width out of range");
-    if (in.pos + in.nb > max_ctx_) throw std::runtime_error("Metal: context full");
+    if (in.n_batch > 0) {
+        for (int j = 0; j < in.n_batch; j++)
+            if (in.batch[j].pos + in.batch[j].nb > max_ctx_) throw std::runtime_error("Metal: context full");
+    } else if (in.pos + in.nb > max_ctx_) {
+        throw std::runtime_error("Metal: context full");
+    }
     gemm_ = in.prefill;
     write_inputs(in);
     Dispatch d{enc, dev_};
@@ -163,13 +191,13 @@ void Pass::layer(id<MTLComputeCommandEncoder> enc, SeqState& st, const PassIn& i
     Dispatch d{enc, dev_};
     const Layer& L = m_.layers()[l];
     const int nb = in.nb;
-    if (l == h_.ple_layer) part(d, "ple"), ple(d, L, st.live, nb);
+    if (l == h_.ple_layer) part(d, "ple"), ple(d, L, st, in);
     part(d, "gated_read");
     hc_mix(d, L.gr_attn, true, nb);
     if (h_.is_qsa(l))
         qsa(d, L, slot_of_layer_[l], st, in);
     else
-        deltanet(d, L, slot_of_layer_[l], st, nb);
+        deltanet(d, L, slot_of_layer_[l], st, in);
     part(d, "gated_read");
     hc_combine(d, nb);
     hc_mix(d, L.gr_ffn, true, nb);
@@ -179,7 +207,12 @@ void Pass::layer(id<MTLComputeCommandEncoder> enc, SeqState& st, const PassIn& i
 }
 
 void Pass::finish(id<MTLComputeCommandEncoder> enc, SeqState& st, const PassIn& in) {
-    st.live.start = (st.live.start + in.nb) % ((h_.ple_conv - 1) * h_.ple_ngram);
+    const uint32_t hist = (h_.ple_conv - 1) * h_.ple_ngram;
+    if (in.n_batch > 0)
+        for (int j = 0; j < in.n_batch; j++)
+            in.batch[j].st->live.start = (in.batch[j].st->live.start + in.batch[j].nb) % hist;
+    else
+        st.live.start = (st.live.start + in.nb) % hist;
     if (!in.logits.b && !in.mix_head) return;
     Dispatch d{enc, dev_};
     part(d, "head");
@@ -198,87 +231,13 @@ void Pass::encode(id<MTLComputeCommandEncoder> enc, SeqState& st, const PassIn& 
     finish(enc, st, in);
 }
 
-// Dense matrix over nb tokens: in a prefill one GEMM (tiles of 64 rows × 64 tokens), otherwise at most MV_BMAX tokens
-// per mat-vec dispatch (5 with TONA_METAL_MV5). Narrow matrices (< 2048 rows) split K over 8 simdgroups,
-// wider ones spread rows over 4 simdgroups (research/measurements/2026-11-11-mac-densek.md). The shape depends on the
-// matrix only, never on nb: that keeps every width bit-identical.
-void Pass::mv(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, int nb) {
-    if (gemm_) {
-        if (w.k % 32) throw std::runtime_error("Metal: GEMM needs K a multiple of 32");
-        if (w.rows < 16) {  // a simdgroup per row (kernels/gemm.metal, gemv_narrow)
-            d.run("gemv_narrow_" + w.kernel_type, {w.w, x, y}, GemmParams{w.rows, w.k, w.row_bytes, (uint32_t)nb, 0, 1},
-                  n1(nb), n1(32ull * w.rows));
-            return;
-        }
-        d.run("gemm_" + w.kernel_type, {w.w, x, y}, GemmParams{w.rows, w.k, w.row_bytes, (uint32_t)nb, 0, 1},
-              MTLSizeMake(ceil_div(w.rows, 64), ceil_div(nb, 64), 1), n1(256));
-        return;
-    }
-    const uint32_t R = w.rows % 4 == 0 ? 4 : 1;
-    MvParams p{w.rows, w.k, w.row_bytes, 0, 0, 0, 1, 0};
-    for (int t0 = 0, B = 0; t0 < nb; t0 += B) {
-        const Buf xt = x.at((uint64_t)t0 * w.k * 4), yt = y.at((uint64_t)t0 * w.rows * 4);
-        if (use_mma(w, nb - t0)) {
-            p.tokens = B = std::min(mma_tokens_, nb - t0);
-            d.run("mvm_" + w.kernel_type, {w.w, xt, yt, yt}, p, MTLSizeMake(w.rows / 8, 1, 1), n1(256));
-            continue;
-        }
-        B = mv_chunk(nb - t0);
-        const std::string name = "_" + w.kernel_type + "_r" + std::to_string(R) + "_b" + std::to_string(B);
-        if (w.rows < 2048)
-            d.run("mvs" + name, {w.w, xt, yt, yt}, p, MTLSizeMake(w.rows / R, 1, 1), n1(256));
-        else
-            d.run("mv" + name, {w.w, xt, yt, yt}, p, MTLSizeMake(ceil_div(w.rows, 4ull * R), 1, 1), n1(128));
-    }
-}
+// The products as matmul.h encodes them, with this pass's kind and switches
+MvConfig Pass::mv_config() const { return {gemm_, mma_, mma_tokens_, mv5_, mvg_split_, h_.vocab, h_.n_expert_used}; }
 
-// Tokens of the next f32 mat-vec dispatch with n left: chunks of 4, with TONA_METAL_MV5 as few chunks of at most 5 as
-// fit, evenly split (llama.cpp mul_mv_ext: 6 as 3+3, 7 as 4+3, 8 as 4+4)
-int Pass::mv_chunk(int n) const {
-    if (!mv5_) return std::min(MV_BMAX, n);
-    const int chunks = (n + 4) / 5;
-    return (n + chunks - 1) / chunks;
-}
-
-// The half MMA kernel: at least 4 tokens left, a wide matrix of whole 8-row tiles, a type it has an instance for
-bool Pass::use_mma(const Mat& w, int nb) const {
-    static const std::set<std::string> types = {"F16", "BF16", "Q80", "Q4K", "Q5K", "Q6K", "Q6KT", "IQ4XS", "IQ4NL"};
-    // not the LM head: its 151k rows ran 2.0 ms slower per pass (research/measurements/2026-11-12-mac-q6k-tile.md)
-    return mma_ && nb >= 4 && w.rows >= 2048 && w.rows < h_.vocab && w.rows % 8 == 0 && types.contains(w.kernel_type);
-}
+void Pass::mv(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, int nb) { metal::mv(d, mv_config(), w, x, y, nb); }
 
 void Pass::mv_experts(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, const Slots& sl) {
-    if (gemm_) {  // a tile column per expert; an expert has at most one slot per token
-        if (w.k % 32) throw std::runtime_error("Metal: GEMM needs K a multiple of 32");
-        const GemmParams p{w.rows, w.k, w.row_bytes, sl.n, (uint32_t)w.expert_bytes, sl.xdiv};
-        const MTLSize grid = MTLSizeMake(ceil_div(w.rows, 64), ceil_div(sl.n / h_.n_expert_used, 64), w.experts);
-        if (sl.tab.b)
-            d.run("gemmxt_" + w.kernel_type, {x, y, s_.goff, s_.perm, sl.tab}, p, grid, n1(256));
-        else
-            d.run("gemmx_" + w.kernel_type, {w.w, x, y, s_.goff, s_.perm}, p, grid, n1(256));
-        return;
-    }
-    // Grouped by expert: a threadgroup row per expert the pass uses, at most one per slot. One token: a row per slot
-    // with mv, the same arithmetic as mvg with one slot, so widths stay bit-identical
-    const uint32_t R = w.rows % 4 == 0 ? 4 : 1;
-    const MvParams p{w.rows, w.k, w.row_bytes, (uint32_t)w.expert_bytes, sl.xstride, 1, sl.xdiv, 0};
-    const MTLSize grid = MTLSizeMake(ceil_div(w.rows, 4ull * R), sl.n, 1);
-    const std::string tr = w.kernel_type + "_r" + std::to_string(R);
-    if (!sl.grouped) {
-        if (sl.tab.b)
-            d.run("mvt_" + tr, {x, y, sl.ids, sl.tab}, p, grid, n1(128));
-        else
-            d.run("mv_" + tr + "_b1", {w.w, x, y, sl.ids}, p, grid, n1(128));
-        return;
-    }
-    MvParams pg = p;
-    pg.tokens = mvg_split_;  // slots per glist entry
-    if (sl.tab.b) {          // one instance of at most 4 slots per weight pass (moe_table.metal)
-        d.run("mvgt_" + tr, {x, y, s_.goff, s_.perm, s_.glist, sl.tab}, pg, grid, n1(128));
-        return;
-    }
-    const std::string kind = mvg_split_ == 1 || mvg_split_ == 2 ? "mvg2_" : "mvg_";
-    d.run(kind + tr, {w.w, x, y, s_.goff, s_.perm, s_.glist}, pg, grid, n1(128));
+    metal::mv_experts(d, mv_config(), w, x, y, {sl, {s_.goff, s_.perm, s_.glist}});
 }
 
 // RMS norm of the rows of R into xn; row r uses weight row r % w_rows

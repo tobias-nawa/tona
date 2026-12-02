@@ -8,6 +8,7 @@
 #include "base/stall.h"
 #include "core/memory/snap_layout.h"
 #include "models/qwen35moe/qwen35moe.h"
+#include "models/qwen4exp/qwen4exp.h"
 
 namespace tona::gpu {
 
@@ -230,14 +231,21 @@ void Mega::unstash(const HostSnap& s) {
     gc.prof_report("unstash");
 }
 
-// Image rows need the plain embedding (a PLE model would look the n-grams of the virtual ids up) and an attention that
-// takes M-RoPE: Ornith's (IMRoPE sections 11, 11, 10, which the kernels hard-code) or none (Bolt has no RoPE)
+// Image rows need an attention that takes M-RoPE: IMRoPE with the sections 11, 11, 10 that the kernels hard-code
+// (Ornith, the Coder) or none (Bolt has no RoPE). The Coder's PLE n-grams take the image id for these rows
+// (embed_tokens).
 bool Mega::set_image_rows(const backend::ImageRows* rows) {
     if (rows) {
-        if (ple_table_ || (int)rows->width != (int)h_.d) return false;
+        if ((int)rows->width != (int)h_.d) return false;
+        const auto ok = [](const std::array<uint32_t, 4>& s) {
+            return s[0] == 11 && s[1] == 11 && s[2] == 10 && s[3] == 0;
+        };
         if (m_.arch() == ArchId::Qwen35Moe) {
-            const auto& s = model_as<Qwen35MoeModel>(m_).hp().rope_sections;
-            if (s[0] != 11 || s[1] != 11 || s[2] != 10 || s[3] != 0) return false;
+            if (ple_table_ || !ok(model_as<Qwen35MoeModel>(m_).hp().rope_sections)) return false;
+        } else if (m_.arch() == ArchId::Qwen4Exp) {
+            // The 512-expert kernels have no M-RoPE instantiation (arch/qwen4exp/kernel_512.hip)
+            if (!ple_table_ || h_.n_expert > MEGA_MAX_EXPERTS || !ok(model_as<Qwen4ExpModel>(m_).hp().rope_sections))
+                return false;
         } else if (m_.arch() != ArchId::NemotronHMoe) {
             return false;
         }

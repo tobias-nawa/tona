@@ -138,6 +138,9 @@ struct PassCosts {
     double step = 0, fill = 0;
     double dflash_pass[BMAX + 1] = {};
     double dflash_drf = 0;
+    // True when forward_multi runs each slot in its own pass (up to BMAX tokens per slot) instead of one shared pass
+    // capped at BMAX tokens across all slots; the generator then plans each slot's draft width independently.
+    bool serial_multi = false;
     // Default of the cycle gate (spec/cycle_gate.h); TONA_DRAFT_GATE overrides it. Off here: on hip-gfx1200 the gate
     // costs 7 % decode at 2K and gains 2 % at 16K (research/measurements/2026-11-30-cuda-effect-on-hip-gfx1200.md);
     // a plan turns it on where it was measured to pay

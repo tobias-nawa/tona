@@ -1,0 +1,4 @@
+text 0: <repo>/work/quality/code.txt, 10009 tokens
+text 1: <repo>/work/quality/shell.txt, 10009 tokens
+A metal-apple-m1-max (seq, width 8)
+B metal-apple-m1-max with TONA_METAL_ATTN_GROUP=1 (seq, width 8)

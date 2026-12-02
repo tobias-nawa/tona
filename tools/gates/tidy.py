@@ -103,7 +103,7 @@ PLATFORM_ONLY = {
         "engine/base/io/uring_win32.cpp",
         "engine/update/fsutil_win32.cpp",
         "engine/update/proc_win32.cpp",
-        "installer/core/hw_win32.cpp",
+        "installer/core/hw/hw_win32.cpp",
     ),
 }
 

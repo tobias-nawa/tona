@@ -12,12 +12,29 @@
 #include "client/views/languages.h"
 #include "client/views/server_view.h"
 #include "core/plan.h"
+#include "core/ui/model_list.h"
 
 namespace tona::client {
 
 enum class Tab { Start, Models, Agents, Settings };
 
-enum class KeyCode { None, Char, Up, Down, Left, Right, Enter, Esc, Backspace, Tab, BackTab };
+enum class KeyCode {
+    None,
+    Char,
+    Up,
+    Down,
+    Left,
+    Right,
+    PageUp,
+    PageDown,
+    Home,
+    End,
+    Enter,
+    Esc,
+    Backspace,
+    Tab,
+    BackTab
+};
 struct Key {
     KeyCode code = KeyCode::None;
     char ch = 0;  // KeyCode::Char: one byte (UTF-8 text arrives byte by byte and is put together by the text field)
@@ -26,18 +43,20 @@ struct Key {
 // Bytes read from the terminal to keys (escape sequences for arrows, \r and \n as Enter, DEL and ^H as Backspace)
 std::vector<Key> parse_keys(const std::string& bytes);
 
-enum class Modal { None, Help, Close, Confirm };
+enum class Modal { None, Help, Close, Confirm, Policy };
 
 // What a Confirm dialog asks for
 enum class Ask { None, SwitchModel, Restart, Update, Remove, StopServer, Download };
 
 enum class ActionKind {
     None,
-    Quit,         // leave the centre, the server keeps running
-    QuitAndStop,  // leave and stop the server
-    SwitchModel,  // arg: model id (also "back to the previous one" while loading)
-    Download,     // arg: model id
-    Remove,       // arg: model id
+    Quit,          // leave the centre, the server keeps running
+    QuitAndStop,   // leave and stop the server
+    SwitchModel,   // arg: model id (also "back to the previous one" while loading)
+    Download,      // arg: model id
+    FetchPolicy,   // arg: model id; fetch the live use-policy text for the dialog
+    AcceptPolicy,  // arg: model id; the user read the use policy and accepted it: record, then download
+    Remove,        // arg: model id
     StartServer,
     StartOnFreePort,
     RestartServer,
@@ -102,50 +121,70 @@ struct LaunchEntry {
     long long time = 0;
 };
 
+// The live text of a use policy for its dialog, fetched in the background when the dialog opens
+struct PolicyView {
+    enum class State { Loading, Ready, Failed } state = State::Loading;
+    std::string text, sha256;  // normalized live text and its hash
+    bool changed = false;      // the hash differs from the one in the offer data (read on ModelCard::policy_read)
+};
+
 struct UiState {
-    Tab tab = Tab::Start;
-    Modal modal = Modal::None;
-    Ask ask = Ask::None;
-    std::string ask_arg;  // model id of a switch or removal
-    int modal_cursor = 0;
-    bool remember_choice = false;  // Close dialog: do not ask again
+    // Largest members first: the distribution clang-tidy (clang-analyzer-optin.performance.Padding) rejects padding
+    // between a bool or int and a string
+    double ram_total_gb = 0, vram_total_gb = 0;
+    long long now = 0;  // epoch seconds of this frame (the views never read the clock)
 
     // Data, replaced by the program on every frame
-    ServerView server;
     std::vector<double> rates;          // decode rate per poll, newest last
     std::vector<std::string> projects;  // project names seen, for the per-project view of Start
-    int project_view = 0;               // 0 all, else projects[project_view - 1]
     std::vector<std::string> log;
-    bool show_log = false;
-    UpdateInfo update;
-    std::string message;  // the line above the keys
-    Config config;
-    Offer offer;
     std::vector<install::ModelInfo> catalog;
     std::vector<LanguageShare> languages;  // of the project of the Agents page
     std::vector<LaunchEntry> launches;
-    std::string loaded_id;       // catalog id of the model the server runs ("" if unknown)
-    std::vector<Check> checks;   // what tona doctor found, for the "server not running" page
-    int free_port = 0;           // a port nobody holds, for "start on a free port"
-    std::string job;             // a long action runs ("download ...")
-    bool restarting = false;     // the job restarts the server (restart, switching the model): it is down on purpose
-    std::string switching_from;  // model id before a switch that is still loading ("" when none)
-    std::string switching_to;
-    double ram_total_gb = 0, vram_total_gb = 0;
-    std::string launch_command;  // shown on the Agents page; set by the reducer
-    int width = 80, height = 24;
-    long long now = 0;  // epoch seconds of this frame (the views never read the clock)
+    std::vector<Check> checks;  // what tona doctor found, for the "server not running" page
 
     // Cursors and forms
-    int start_cursor = 0;
-    int models_cursor = 0;
     ModelFilter filter;
-    AgentForm agents;
     SettingsForm settings;
+    std::string ask_arg;         // model id of a switch or removal
+    std::string message;         // the line above the keys
+    std::string loaded_id;       // catalog id of the model the server runs ("" if unknown)
+    std::string job;             // a long action runs ("download ...")
+    std::string switching_from;  // model id before a switch that is still loading ("" when none)
+    std::string switching_to;
+    std::string launch_command;  // shown on the Agents page; set by the reducer
+    AgentForm agents;
+    Offer offer;
+    PolicyView policy;              // what the dialog shows: the live text of the publisher's page
+    install::list::ListState list;  // the Models page: sort, search, the cursor by model id
+    UpdateInfo update;
+    ServerView server;
+    Config config;
+    Tab tab = Tab::Start;
+    Modal modal = Modal::None;
+    Ask ask = Ask::None;
+    int modal_cursor = 0;
+    int policy_scroll = 0;  // first line shown in the use-policy dialog
+    int project_view = 0;   // 0 all, else projects[project_view - 1]
+    int free_port = 0;      // a port nobody holds, for "start on a free port"
+    int width = 80, height = 24;
+    int start_cursor = 0;
+    bool remember_choice = false;  // Close dialog: do not ask again
+    bool show_log = false;
+    bool restarting = false;  // the job restarts the server (restart, switching the model): it is down on purpose
 };
 
 // The rows of the Models page for the current filter, in section order
 std::vector<ModelRow> model_rows(const UiState& s);
+// The models as items of the shared list, one per row, in the order of `rows`
+install::list::ListInput model_list_input(const UiState& s, const std::vector<ModelRow>& rows);
+// Columns from which the Models page shows the detail pane beside the list
+constexpr int kModelsPaneFrom = 110;
+// Columns and rows of the list for the size of the terminal (the keys need them to keep the cursor in view)
+int models_list_width(const UiState& s);
+int models_list_rows(const UiState& s);
+// The two lines under the detail line at 80 columns: weaker at and speed, licence (none for a model that is coming)
+std::vector<std::string> model_extra_lines(const ModelCard& c);
 // The card of the cursor row, or nullptr
 const ModelRow* selected_model(const UiState& s, const std::vector<ModelRow>& rows);
 // Names of the tasks and languages the filter cycles through

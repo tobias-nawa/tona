@@ -157,8 +157,11 @@ void test_public_key_parsing() {
 }
 
 void test_release_build_trusts_nothing_yet() {
-    // The constants are placeholders until the maintainer generates the real keys; an empty set accepts no release
+    // The constants are placeholders until the maintainer generates the real keys; an empty set accepts no release.
+    // A build for the end-to-end test adds its throw-away key (keys.cpp) and is not a release build.
+#ifndef TONA_E2E_PUBLIC_KEY
     EXPECT(up::release_keys().empty() == (up::kMainPublicKey.empty() && up::kSparePublicKey.empty()));
+#endif
     EXPECT(!up::verify_minisig(vec("manifest.json"), vec("valid.minisig"), up::release_keys()).ok);
 }
 
@@ -171,7 +174,9 @@ void test_compiled_in_keys_are_well_formed() {
         EXPECT(k.has_value());
         if (k) parsed.push_back(*k);
     }
-    EXPECT(up::release_keys().size() == parsed.size());
+#ifndef TONA_E2E_PUBLIC_KEY
+    EXPECT(up::release_keys().size() == parsed.size());  // no test key in a build that is not the end-to-end build
+#endif
     if (parsed.size() == 2) EXPECT(parsed[0].id != parsed[1].id && parsed[0].pub != parsed[1].pub);
     EXPECT(up::kMainPublicKey.empty() || up::kMainPublicKey != up::kSparePublicKey);
 }
