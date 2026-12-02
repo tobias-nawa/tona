@@ -48,3 +48,17 @@ expert on the host), both invisible while the host synchronised after every step
 
 Method note: a per-layer hash that synchronises the stream hides races of the second kind; the NLL file of a long prompt
 without the hash is the test for it.
+
+## Result (RTX 4090 VM, Coder IQ1_M, prefill tok/s, `--prefill-rounds 2`, round 2, 3 runs per arm, after both fixes)
+
+| Prompt | sequential sweep (`TONA_CUDA_PF_NOPIPE=1`) | pipelined (default) | gain |
+|---|---|---|---|
+| 4,096 | 2,439 / 2,443 / 2,446 | 2,581 / 2,558 / 2,589 | +5.4 % |
+| 16,384 | 2,071 / 2,066 / 2,071 | 2,153 / 2,177 / 2,155 | +4.3 % |
+
+Rule 3: byte-identical NLL file (16K prompt, 1,000 steps, `TONA_DETERMINISTIC=1`) for sequential, pipelined and pipelined
+with `TONA_VRAM_GB=16` (mean nll 7.409363); generated-ids hash of a 4K code prompt equal (a432b7e1e2ec7d08). Quiet check before
+(01:25) and after (01:47): ok. Test conditions as in 2026-12-01-cuda-prefill-copies.md.
+
+The gain is a third of the expectation (+18 %, 2,900 tok/s, from a single run of the wrong-number version). The measurement
+of the remaining idle time follows below.
