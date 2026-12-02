@@ -76,6 +76,8 @@ tona_unit_test(lifecycle SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_lifecycle.
 tona_unit_test(lifecycle_routes
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_lifecycle_routes.cpp
                ${CMAKE_CURRENT_LIST_DIR}/routes_status.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_common.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/routes_anthropic.cpp ${CMAKE_CURRENT_LIST_DIR}/routes_openai.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/request_options.cpp
                ${CMAKE_CURRENT_LIST_DIR}/lifecycle.cpp ${CMAKE_CURRENT_LIST_DIR}/http_util.cpp
                ${CMAKE_CURRENT_LIST_DIR}/request_guard.cpp ${CMAKE_CURRENT_LIST_DIR}/system_status.cpp
                ${CMAKE_CURRENT_LIST_DIR}/engine.cpp ${CMAKE_CURRENT_LIST_DIR}/image_rows.cpp

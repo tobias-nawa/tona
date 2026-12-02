@@ -59,6 +59,8 @@ struct TestServer {
         ctx.opt.port = port;
         register_gate(ctx);
         register_status_routes(ctx);
+        register_anthropic_routes(ctx);
+        register_openai_routes(ctx);
         th = std::thread([this] { ctx.svr.listen_after_bind(); });
         ctx.svr.wait_until_ready();
     }
@@ -170,7 +172,7 @@ void test_loading_503_and_acquire_request_lease() {
     check(ok_lease != nullptr, "acquire_request_lease returns lease when loaded");
     ok_lease.reset();
 
-    // Unload, then fail next load -> 503 in both OpenAI and Anthropic formats
+    // Unload, then fail next load -> 503 in both OpenAI and Anthropic formats and via HTTP routes
     ts.ctx.lifecycle->request_unload();
     fail_load = true;
     httplib::Response oai_res, ant_res;
@@ -178,6 +180,12 @@ void test_loading_503_and_acquire_request_lease() {
           "acquire_request_lease OpenAI 503");
     check(acquire_request_lease(ts.ctx, ant_res, false) == nullptr && ant_res.status == 503,
           "acquire_request_lease Anthropic 503");
+    auto r_msg = cli.Post("/v1/messages", "{}", "application/json");
+    check(r_msg && r_msg->status == 503, "/v1/messages returns 503 when on-demand load fails");
+    auto r_cnt = cli.Post("/v1/messages/count_tokens", "{}", "application/json");
+    check(r_cnt && r_cnt->status == 503, "/v1/messages/count_tokens returns 503 when on-demand load fails");
+    auto r_oai = cli.Post("/v1/chat/completions", "{}", "application/json");
+    check(r_oai && r_oai->status == 503, "/v1/chat/completions returns 503 when on-demand load fails");
 }
 
 }  // namespace

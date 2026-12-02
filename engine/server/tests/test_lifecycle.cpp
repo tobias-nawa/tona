@@ -262,7 +262,7 @@ void test_state_names_leases_and_edge_cases() {
     ModelLifecycle lc(
         cfg,
         [&] {
-            if (throw_int) throw 42;
+            if (throw_int) throw 42;  // NOLINT(bugprone-std-exception-baseclass) tests catch(...) path
         },
         [] { throw std::runtime_error("best-effort unload error"); });
     check(lc.on_demand_enabled(), "lazy_load enables on-demand");
