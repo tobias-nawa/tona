@@ -61,12 +61,88 @@ kernel void attend_gjoin(device const float* q [[buffer(0)]], device const float
     }
 }
 
+// Multi-token decode attention per (part, KV head): shares each K and V cache read across B consecutive verify
+// tokens that have the same part size ps = attn_gpart_size(ncells + b). Every token runs the exact same arithmetic
+// and part boundaries as attend_gpart at B = 1, so outputs are bit-identical across widths 1..8.
+struct AttnKvVec {
+    float4 k0, k1, v0, v1;
+};
+
+struct AttnTokAcc {
+    float4 q0, q1, a0, a1;
+    float m, l;
+};
+
+template <bool TWO>
+static inline void attend_tok_step(thread AttnTokAcc& st, AttnKvVec kv, float scale) {
+    float d = dot(st.q0, kv.k0);
+    if (TWO) d += dot(st.q1, kv.k1);
+    const float s = simd_sum(d) * scale;
+    const float mn = max(st.m, s), corr = exp(st.m - mn), p = exp(s - mn);
+    st.l = st.l * corr + p;
+    st.a0 = st.a0 * corr + p * kv.v0;
+    if (TWO) st.a1 = st.a1 * corr + p * kv.v1;
+    st.m = mn;
+}
+
+template <bool TWO>
+static inline AttnKvVec load_kv_vec(device const float* kc, device const float* vc, ulong row, uint lane) {
+    device const float4* k = (device const float4*)(kc + row);
+    device const float4* v = (device const float4*)(vc + row);
+    return {k[lane], TWO ? k[lane + 32] : float4(0.f), v[lane], TWO ? v[lane + 32] : float4(0.f)};
+}
+
+template <bool TWO>
+static inline void store_tok_acc(device float* out, thread const AttnTokAcc& st, uint hd, uint lane) {
+    for (uint j = 0; j < 4; ++j) out[4 * lane + j] = st.a0[j];
+    if (TWO)
+        for (uint j = 0; j < 4; ++j) out[4 * (lane + 32) + j] = st.a1[j];
+    if (lane == 0) out[hd] = st.m, out[hd + 1] = st.l;
+}
+
+template <bool G, bool TWO, int B>
+kernel void attend_gpart_m(device const float* q [[buffer(0)]], device const float* kc [[buffer(1)]],
+                           device const float* vc [[buffer(2)]], device float* part [[buffer(3)]],
+                           constant AttnGParams& P [[buffer(4)]], uint3 tg [[threadgroup_position_in_grid]],
+                           uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
+    const uint kvh = tg.y, n0 = P.ncells, n_max = n0 + uint(B - 1);
+    const uint ps = attn_gpart_size(n0), c0 = tg.x * ps;
+    if (c0 >= n_max) return;
+    const uint c1_max = min(n_max, c0 + ps), c1_all = max(c0, min(n0, c1_max)), h = kvh * (P.nh / P.nkv) + sg;
+    AttnTokAcc st[B];
+    for (int b = 0; b < B; ++b) {
+        device const float4* qh = (device const float4*)(q + ulong(b) * P.qstride + h * (G ? 2 : 1) * P.hd);
+        st[b] = {qh[lane], TWO ? qh[lane + 32] : float4(0.f), float4(0.f), float4(0.f), -INFINITY, 0.f};
+    }
+    for (uint c = c0; c < c1_all; ++c) {
+        const AttnKvVec kv = load_kv_vec<TWO>(kc, vc, (ulong(c) * P.nkv + kvh) * P.hd, lane);
+        for (int b = 0; b < B; ++b) attend_tok_step<TWO>(st[b], kv, P.scale);
+    }
+    for (uint c = c1_all; c < c1_max; ++c) {
+        const AttnKvVec kv = load_kv_vec<TWO>(kc, vc, (ulong(c) * P.nkv + kvh) * P.hd, lane);
+        for (int b = 0; b < B; ++b)
+            if (c < n0 + uint(b)) attend_tok_step<TWO>(st[b], kv, P.scale);
+    }
+    for (int b = 0; b < B; ++b) {
+        if (c0 >= n0 + uint(b)) continue;
+        device float* out = part + ((ulong(b) * P.nh + h) * P.parts + tg.x) * (P.hd + 2);
+        store_tok_acc<TWO>(out, st[b], P.hd, lane);
+    }
+}
+
 // clang-format off
 #define ATTEND_G(G, SUFFIX) \
     template [[host_name("attend_gpart" SUFFIX)]] kernel void attend_gpart<G>(device const float*, device const float*, \
         device const float*, device float*, constant AttnGParams&, uint3, uint, uint); \
     template [[host_name("attend_gjoin" SUFFIX)]] kernel void attend_gjoin<G>(device const float*, device const float*, \
         device float*, constant AttnGParams&, uint2, uint);
+#define ATTEND_GM(G, TWO, SUFFIX, B) \
+    template [[host_name("attend_gpart" SUFFIX "_m" #B)]] kernel void attend_gpart_m<G, TWO, B>(device const float*, \
+        device const float*, device const float*, device float*, constant AttnGParams&, uint3, uint, uint);
 // clang-format on
 ATTEND_G(true, "")
 ATTEND_G(false, "_plain")
+ATTEND_GM(true, true, "", 2)
+ATTEND_GM(false, false, "_plain", 2)
+ATTEND_GM(false, false, "_plain", 3)
+ATTEND_GM(false, false, "_plain", 4)

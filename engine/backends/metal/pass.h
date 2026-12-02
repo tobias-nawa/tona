@@ -28,6 +28,15 @@ inline bool mma_from_env() { return !env::flag("TONA_DETERMINISTIC") && env::int
 // TONA_METAL_ATTN_GROUP=0: the dense decode attention of Ornith and Bolt per (part, Q head) and token (attend_dpart)
 // instead of per (part, KV head) for the whole pass (attend_gpart); same parts, for the A/B and the bit-exact check
 inline bool attn_group_from_env() { return env::integer("TONA_METAL_ATTN_GROUP", 1) != 0; }
+// TONA_METAL_ATTN_MULTI=0: run attend_gpart one token per tg.z instead of sharing each KV read across up to B verify
+// tokens (attend_gpart_m, bit-exact); TONA_METAL_ATTN_MB caps B (default 4 on hd=128 Bolt, 2 on hd=256 Ornith; wider
+// chunks spill registers on M1 Max, research/measurements/2026-11-28-mac-metal-sdpa-opt.md)
+inline bool attn_multi_from_env() { return env::integer("TONA_METAL_ATTN_MULTI", 1) != 0; }
+inline int attn_mb_from_env(int def, int max_b) {
+    return (int)std::clamp<int64_t>(env::integer("TONA_METAL_ATTN_MB", def), 1, max_b);
+}
+// TONA_METAL_FUSE_ADD=0: keep residual add, scale, and RMSNorm as separate dispatches (for bit-exact A/B)
+inline bool fuse_add_from_env() { return env::integer("TONA_METAL_FUSE_ADD", 1) != 0; }
 // TONA_METAL_PREFILL_TILED=0: dense prefill attention through attend_t (Ornith) and attend_flat (Bolt) instead of the
 // tiled FlashAttention kernel (kernels/attend_prefill.metal); for A/B and quality checks
 inline bool prefill_tiled_from_env() { return env::integer("TONA_METAL_PREFILL_TILED", 1) != 0; }

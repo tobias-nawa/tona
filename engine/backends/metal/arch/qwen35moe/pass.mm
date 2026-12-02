@@ -51,6 +51,9 @@ Pass::Pass(Device& dev, Weights& w, const Qwen35MoeModel& m, int64_t max_ctx, in
     tok_ = per_token(1), cs_pos_ = per_token(h.rope_dims), nan_ = dev.floats(1);
     goff_ = dev.floats(h.n_expert + 1), perm_ = per_token(used), glist_ = per_token(used);
     attn_group_ = attn_group_from_env();
+    attn_multi_ = attn_multi_from_env();
+    attn_mb_ = attn_mb_from_env(2, 2);
+    fuse_add_ = fuse_add_from_env();
     prefill_tiled_ = prefill_tiled_from_env();
     parts_cap_ = (uint32_t)ceil_div(max_ctx, ATTN_PART);
     // The old kernel's parts of one token, or ATTN_GPARTS per token of a pass for attend_gpart
@@ -102,6 +105,7 @@ void Pass::write_positions(int64_t pos, int nb, int row0) {
 void Pass::begin(id<MTLComputeCommandEncoder> enc, const PassIn& in) {
     if (in.nb < 1 || in.nb > (in.prefill ? cap_ : BMAX)) throw std::logic_error("Metal: pass width out of range");
     gemm_ = in.prefill;
+    pending_add_ = false;
     for (int t = 0; t < in.nb; t++) tok_.i32()[t] = in.tokens[t];
     if (in.n_batch > 0) {
         for (int j = 0; j < in.n_batch; j++) {
@@ -122,21 +126,28 @@ void Pass::begin(id<MTLComputeCommandEncoder> enc, const PassIn& in) {
 void Pass::layer(id<MTLComputeCommandEncoder> enc, State& st, const PassIn& in, uint32_t l) {
     Dispatch d{enc, dev_};
     const Qwen35Layer& L = m_.layers()[l];
-    norm(d, L.attn_norm, xn_, in.nb);
+    norm_with_add(d, L.attn_norm, xn_, in.nb);
     if (h_.is_attn(l))
         attention(d, L, slot_of_layer_[l], st, in);
     else
         deltanet(d, L, slot_of_layer_[l], st, in);
-    add(d, in.nb);
-    norm(d, L.post_attn_norm, xn_, in.nb);
+    if (fuse_add_) {
+        add_rms(d, L.post_attn_norm, xn_, in.nb);
+    } else {
+        add(d, in.nb);
+        norm(d, L.post_attn_norm, xn_, in.nb);
+    }
     moe(d, L.moe, in.nb);
-    add(d, in.nb);
+    if (fuse_add_)
+        pending_add_ = true;
+    else
+        add(d, in.nb);
 }
 
 // The final norm always runs, so that head() can read it after a prefill without logits
 void Pass::finish(id<MTLComputeCommandEncoder> enc, const PassIn& in) {
     Dispatch d{enc, dev_};
-    norm(d, m_.output_norm(), xn_, in.nb);
+    norm_with_add(d, m_.output_norm(), xn_, in.nb);
     if (in.logits.b) mv(d, w_.mat(m_.output()), xn_, in.logits, in.nb);
 }
 
@@ -158,13 +169,46 @@ void Pass::norm(Dispatch& d, T w, const Buf& out, int nb) {
     d.run("rms_rows", {R_, out, w_.vec(w)}, NormParams{n, n, n, n, 1, 1, h_.rms_eps, 1.0f}, n1(nb), n1(256));
 }
 
+void Pass::add_rms(Dispatch& d, T w, const Buf& out, int nb) {
+    const uint32_t n = h_.d;
+    d.run("add_rms_rows", {R_, y_, out, w_.vec(w)}, NormParams{n, n, n, n, 1, 1, h_.rms_eps, 1.0f}, n1(nb), n1(256));
+}
+
+void Pass::norm_with_add(Dispatch& d, T w, const Buf& out, int nb) {
+    const bool fused = pending_add_;
+    pending_add_ = false;
+    if (fused)
+        add_rms(d, w, out, nb);
+    else
+        norm(d, w, out, nb);
+}
+
 void Pass::add(Dispatch& d, int nb) {
     const uint32_t n = h_.d * nb;
-    d.run("add_rows", {R_, y_}, n, n1(ceil_div(n, 256)), n1(256));
+    if (n % 4 == 0) {
+        const uint32_t n4 = n / 4;
+        d.run("add_rows_v4", {R_, y_}, n4, n1(ceil_div(n4, 256)), n1(256));
+    } else {
+        d.run("add_rows", {R_, y_}, n, n1(ceil_div(n, 256)), n1(256));
+    }
+}
+
+void Pass::swiglu(Dispatch& d, const Buf& g, const Buf& u, uint32_t n) {
+    if (n % 4 == 0 && g.off % 16 == 0 && u.off % 16 == 0) {
+        const uint32_t n4 = n / 4;
+        d.run("swiglu_v4", {g, u}, n4, n1(ceil_div(n4, 256)), n1(256));
+    } else {
+        d.run("swiglu", {g, u}, n, n1(ceil_div(n, 256)), n1(256));
+    }
 }
 
 void Pass::copy_f32(Dispatch& d, const Buf& src, const Buf& dst, uint32_t n) {
-    d.run("copy_f32", {src, dst}, n, n1(ceil_div(n, 256)), n1(256));
+    if (n % 4 == 0 && src.off % 16 == 0 && dst.off % 16 == 0) {
+        const uint32_t n4 = n / 4;
+        d.run("copy_f32_v4", {src, dst}, n4, n1(ceil_div(n4, 256)), n1(256));
+    } else {
+        d.run("copy_f32", {src, dst}, n, n1(ceil_div(n, 256)), n1(256));
+    }
 }
 
 // A decode pass keeps the recurrence's inputs per layer (st.keep_*), so commit(m < nb) can replay it (replay_dn)
@@ -263,17 +307,32 @@ void Pass::attention_kv(Dispatch& d, const GatedAttentionWeights& w, int i, Stat
 
 void Pass::attend_decode_one(Dispatch& d, int i, const AttnSlice& s) {
     const uint32_t hd = h_.head_dim, nq = h_.n_head * hd;
+    const float scale = 1.0f / std::sqrt((float)hd);
     if (attn_group_) {  // all tokens and Q heads of a KV head per part (kernels/attend_group.metal)
         const AttnGParams p{h_.n_head,   h_.n_head_kv,   hd,     (uint32_t)(s.pos + 1),
-                            ATTN_GPARTS, (uint32_t)s.nb, 2 * nq, 1.0f / std::sqrt((float)hd)};
-        d.run("attend_gpart", {s.q, s.st->kv_k[i], s.st->kv_v[i], attn_part_}, p,
-              MTLSizeMake(attn_gparts_of(p), h_.n_head_kv, s.nb), n1(32ull * (h_.n_head / h_.n_head_kv)));
+                            ATTN_GPARTS, (uint32_t)s.nb, 2 * nq, scale};
+        if (attn_multi_ && s.nb > 1) {
+            const uint64_t p_stride = (uint64_t)h_.n_head * ATTN_GPARTS * (hd + 2) * 4;
+            for (int t0 = 0, B = 1; t0 < s.nb; t0 += B) {
+                const uint32_t n0 = (uint32_t)(s.pos + t0 + 1), ps = attn_gpart_size(n0);
+                B = 1;
+                const int lim = std::min(attn_mb_, s.nb - t0);
+                while (B < lim && attn_gpart_size(n0 + (uint32_t)B) == ps) B++;
+                const AttnGParams sub{h_.n_head, h_.n_head_kv, hd, n0, ATTN_GPARTS, (uint32_t)B, 2 * nq, scale};
+                const Buf qt = s.q.at((uint64_t)t0 * 2 * nq * 4), pt = attn_part_.at((uint64_t)t0 * p_stride);
+                const std::string kn = B == 1 ? "attend_gpart" : "attend_gpart_m" + std::to_string(B);
+                d.run(kn, {qt, s.st->kv_k[i], s.st->kv_v[i], pt}, sub,
+                      MTLSizeMake(attn_gparts_of(sub), h_.n_head_kv, 1), n1(32ull * (h_.n_head / h_.n_head_kv)));
+            }
+        } else {
+            d.run("attend_gpart", {s.q, s.st->kv_k[i], s.st->kv_v[i], attn_part_}, p,
+                  MTLSizeMake(attn_gparts_of(p), h_.n_head_kv, s.nb), n1(32ull * (h_.n_head / h_.n_head_kv)));
+        }
         d.run("attend_gjoin", {s.q, attn_part_, s.out}, p, MTLSizeMake(h_.n_head, s.nb, 1), n1(256));
         return;
     }
     for (int t = 0; t < s.nb; t++) {
-        const AttnDParams p{
-            h_.n_head, h_.n_head_kv, hd, (uint32_t)(s.pos + t + 1), parts_cap_, 1.0f / std::sqrt((float)hd)};
+        const AttnDParams p{h_.n_head, h_.n_head_kv, hd, (uint32_t)(s.pos + t + 1), parts_cap_, scale};
         const Buf qt = s.q.at((uint64_t)t * 2 * nq * 4);
         d.run("attend_dpart", {qt, s.st->kv_k[i], s.st->kv_v[i], attn_part_}, p,
               MTLSizeMake(ceil_div(p.ncells, ATTN_PART), h_.n_head, 1), n1(256));
@@ -342,8 +401,7 @@ void Pass::moe(Dispatch& d, const MoeWeights& w, int nb) {
     const MvConfig c = mv_config();
     mv_experts(d, c, w_.mat(w.gate_exps), xn_, g_, {{slots, ids_, h_.d, used, grouped, {}}, g});
     mv_experts(d, c, w_.mat(w.up_exps), xn_, u_, {{slots, ids_, h_.d, used, grouped, {}}, g});
-    const uint32_t n = slots * h_.expert_ff;
-    d.run("swiglu", {g_, u_}, n, n1(ceil_div(n, 256)), n1(256));
+    swiglu(d, g_, u_, slots * h_.expert_ff);
     mv_experts(d, c, w_.mat(w.down_exps), g_, eout_, {{slots, ids_, h_.expert_ff, 1, grouped, {}}, g});
     shared_expert(d, w, nb);
     d.run("moe_sum", {eout_, ew_, so_, gd_, y_}, SumParams{h_.d, used, (uint32_t)nb},
@@ -353,8 +411,7 @@ void Pass::moe(Dispatch& d, const MoeWeights& w, int nb) {
 void Pass::shared_expert(Dispatch& d, const MoeWeights& w, int nb) {
     mv(d, w_.mat(w.shexp_gate), xn_, sg_, nb);
     mv(d, w_.mat(w.shexp_up), xn_, su_, nb);
-    const uint32_t ns = h_.shexp_ff * nb;
-    d.run("swiglu", {sg_, su_}, ns, n1(ceil_div(ns, 256)), n1(256));
+    swiglu(d, sg_, su_, h_.shexp_ff * nb);
     mv(d, w_.mat(w.shexp_down), sg_, so_, nb);
     mv(d, w_.mat(w.shexp_gate_inp), xn_, gd_, nb);
 }

@@ -1,16 +1,40 @@
 // Kernels of the models with one residual stream and full-context attention (qwen35moe, arch/qwen35moe): the plain
 // residual add, the DeltaNet readout with a silu gate, and decode attention over every cached position.
 
-// R[i] += y[i]
+// R[i] += y[i] (scalar and float4-vectorized, plus fused add-chains)
 kernel void add_rows(device float* R [[buffer(0)]], device const float* y [[buffer(1)]], constant uint& n [[buffer(2)]],
                      uint i [[thread_position_in_grid]]) {
     if (i < n) R[i] += y[i];
 }
 
-// dst[i] = src[i]: scatters per-slot KV / DeltaNet keep slices from a batched multi-sequence pass (#5)
+kernel void add_rows_v4(device float4* R [[buffer(0)]], device const float4* y [[buffer(1)]],
+                        constant uint& n4 [[buffer(2)]], uint i [[thread_position_in_grid]]) {
+    if (i < n4) R[i] += y[i];
+}
+
+kernel void add2_rows_v4(device float4* R [[buffer(0)]], device const float4* a [[buffer(1)]],
+                         device const float4* b [[buffer(2)]], constant uint& n4 [[buffer(3)]],
+                         uint i [[thread_position_in_grid]]) {
+    if (i < n4) R[i] += (a[i] + b[i]);
+}
+
+kernel void add_scaled_rows_v4(device float4* R [[buffer(0)]], device const float4* y [[buffer(1)]],
+                               device const float* s [[buffer(2)]], constant uint& n4 [[buffer(3)]],
+                               uint i [[thread_position_in_grid]]) {
+#pragma clang fp contract(off)
+    if (i < n4) R[i] += y[i] * s[0];
+}
+
+// dst[i] = src[i]: scatters per-slot KV / DeltaNet keep slices from a batched multi-sequence pass (#5; vectorized
+// float4 path after llama.cpp #32824)
 kernel void copy_f32(device const float* src [[buffer(0)]], device float* dst [[buffer(1)]],
                      constant uint& n [[buffer(2)]], uint i [[thread_position_in_grid]]) {
     if (i < n) dst[i] = src[i];
+}
+
+kernel void copy_f32_v4(device const float4* src [[buffer(0)]], device float4* dst [[buffer(1)]],
+                        constant uint& n4 [[buffer(2)]], uint i [[thread_position_in_grid]]) {
+    if (i < n4) dst[i] = src[i];
 }
 
 // dn_out with the silu gate of Qwen3.5 (z * sigmoid(z)) instead of the Coder's sigmoid(z) (cpu/ref_blocks.cpp, OutGate)
