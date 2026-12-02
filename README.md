@@ -58,7 +58,9 @@ Other hardware: tell your coding agent "optimize Tona for my hardware"
 | `tona uninstall` | remove Tona; the models stay unless you say so |
 | `tona --version` | version, platform, backend |
 
-Tona speaks the OpenAI and the Anthropic API on `http://127.0.0.1:8662`, so other tools work with it too.
+Tona speaks the OpenAI and the Anthropic API on `http://127.0.0.1:8662`, so other tools work with it too. For direct chat and local Markdown notes, run `tona-app` ([app/README.md](app/README.md)):
+
+![tona-app, local chat and notes](docs/images/tona-app-chat.png)
 
 ## Models
 
