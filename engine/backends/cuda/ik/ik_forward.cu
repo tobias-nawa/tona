@@ -279,19 +279,48 @@ std::vector<const float*> IkForward::Impl::block_ptrs() const {
     return p;
 }
 
+int IkForward::Impl::tap_slot(int64_t visit_idx) const {
+    for (size_t i = 0; i < feat_taps.size(); ++i)
+        if (feat_taps[i] == visit_idx) return (int)i;
+    return -1;
+}
+
+void IkForward::Impl::capture_tap(int64_t visit_idx, const float* src) {
+    const int slot = tap_slot(visit_idx);
+    if (slot < 0) return;
+    const size_t need = (size_t)max_pass * feat_taps.size() * h.d * 4;
+    if (feat_buf.bytes() < need) feat_buf.alloc(need);
+    k_ik_copy_tap<<<(unsigned)(((size_t)nt * h.d + 255) / 256), 256, 0, st>>>(src, feat_buf.as<float>(), (int)h.d,
+                                                                              (int)feat_taps.size(), slot, nt);
+}
+
+void IkForward::Impl::capture_final_tap() {
+    if (tap_slot((int64_t)h.n_visits()) < 0) return;
+    float* cur = sc("cur", (size_t)nt * h.d);
+    float* x = sc("feat_out", (size_t)nt * h.d);
+    mix(block_ptrs(), cur, w32(*m.output_res_query()), 1, x);
+    rms(x, m.output_norm(), nt);
+    capture_tap((int64_t)h.n_visits(), x);
+}
+
 // The logits of the last nl tokens of the pass into the device buffer "logits" [nl][vocab]
 void IkForward::Impl::head(int nl) {
     if (nl == 0) return;
     const size_t d = h.d;
-    float* cur = sc("cur", nt * d);
-    float* x = sc("head_x", nl * d);
-    const int skipped = nt - nl;
-    tok_off = skipped;
-    const int n_all = nt;
-    nt = nl;
-    mix(block_ptrs(), cur, w32(*m.output_res_query()), 1, x);
-    nt = n_all, tok_off = 0;
-    rms(x, m.output_norm(), nl);
+    float* x = nullptr;
+    if (tap_slot((int64_t)h.n_visits()) >= 0) {
+        x = sc("feat_out", (size_t)nt * d) + (size_t)(nt - nl) * d;
+    } else {
+        float* cur = sc("cur", nt * d);
+        x = sc("head_x", nl * d);
+        const int skipped = nt - nl;
+        tok_off = skipped;
+        const int n_all = nt;
+        nt = nl;
+        mix(block_ptrs(), cur, w32(*m.output_res_query()), 1, x);
+        nt = n_all, tok_off = 0;
+        rms(x, m.output_norm(), nl);
+    }
     note("result_norm", 0, x, d);
     quantize_q8(qx_head, x, (int)d, nl);
     // the graph owns the buffers of up to 8 rows; a wider pass (the NLL of a prefill) uses its own, they may grow
@@ -318,6 +347,7 @@ void IkForward::Impl::forward_body() {
     rms(sc("cur", nt * h.d), m.tok_embd_norm(), nt);
     n_blocks = n_bank = prelude_blocks = 0;
     for (const Inkling2Visit& v : sched) run_visit(v);
+    capture_final_tap();
     head(n_logits);
 }
 
@@ -441,5 +471,11 @@ int64_t IkForward::pos() const { return p_->pos; }
 void IkForward::reset() { p_->reset(); }
 
 void IkForward::prof_clear() { p_->prof.clear(); }
+
+void IkForward::set_feat_taps(std::vector<int64_t> taps) { p_->feat_taps = std::move(taps); }
+const float* IkForward::feat_dev() const { return p_->feat_buf.as<float>(); }
+const void* IkForward::lm_head_buf() const { return &p_->raw(*p_->m.output()); }
+uint32_t IkForward::lm_head_type() const { return p_->m.output()->type; }
+void* IkForward::stream_raw() const { return p_->st; }
 
 }  // namespace tona::cuda

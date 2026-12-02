@@ -1,0 +1,312 @@
+// CUDA kernels for the Inkling-2-Mini DSpark drafter (3-layer non-causal GQA backbone with per-layer target feature
+// mixing + RNN Markov head). All sums in FP32; single-pass GPU argmax + softmax max-prob over the 200K vocab.
+#pragma once
+#include <cuda_bf16.h>
+#include <cuda_fp16.h>
+#include <cuda_runtime.h>
+
+#include <cmath>
+#include <cstdint>
+
+#include "backends/cuda/kernels/ik_common.h"
+
+namespace tona::cuda {
+
+constexpr int kIkDraftHd = 128;
+constexpr int kIkDraftTaps = 4;
+constexpr int kIkDraftMarkovBlocks = 512;
+
+// Copies src [nt][d] into dst [nt][n_taps][d] at tap slot `tap`. grid (ceil(nt*d / 256)), 256 threads
+static __global__ void k_ik_copy_tap(const float* src, float* dst, int d, int n_taps, int tap, int nt) {
+    const int64_t idx = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx >= (int64_t)nt * d) return;
+    const int t = (int)(idx / d), c = (int)(idx % d);
+    dst[((int64_t)t * n_taps + tap) * d + c] = src[idx];
+}
+
+// Mixes feats [nt][4][d] with mix_w[4] and applies RMSNorm with norm_w[d] -> out [nt][d]. grid nt, 256 threads
+static __global__ void k_ik_dspark_ctx_mix(const float* feats, const float* mix_w, const float* norm_w, float* out,
+                                           int d, float eps) {
+    __shared__ double red[8];
+    const int t = blockIdx.x;
+    const float* ft = feats + (int64_t)t * kIkDraftTaps * d;
+    float* o = out + (int64_t)t * d;
+    const float w0 = mix_w[0], w1 = mix_w[1], w2 = mix_w[2], w3 = mix_w[3];
+    float sq = 0.0f;
+    for (int i = threadIdx.x; i < d; i += blockDim.x) {
+        const float v = w0 * ft[i] + w1 * ft[d + i] + w2 * ft[2 * d + i] + w3 * ft[3 * d + i];
+        o[i] = v;
+        sq += v * v;
+    }
+    const double ss = ik_block_sum((double)sq, red);
+    const float sc = 1.0f / sqrtf((float)(ss / d) + eps);
+    for (int i = threadIdx.x; i < d; i += blockDim.x) o[i] = o[i] * sc * norm_w[i];
+}
+
+struct IkDraftRopeArgs {
+    float* x;
+    const float* norm_w;
+    __half* dst_kv;
+    int n_head, ring;
+    int64_t pos_start;
+    float rope_base, eps;
+};
+
+// Per-head RMSNorm (hd=128) + NeoX RoPE on x [nt][n_head][128]. If dst_kv != null, writes F16 to cache[slot][h][128]
+// instead of modifying x in place. grid (n_head, nt), 128 threads
+static __global__ void k_ik_dspark_qk_rope(IkDraftRopeArgs a) {
+    __shared__ float sm[kIkDraftHd];
+    __shared__ double red[4];
+    const int h = blockIdx.x, t = blockIdx.y, i = threadIdx.x;
+    float* row = a.x + ((int64_t)t * a.n_head + h) * kIkDraftHd;
+    const float v = row[i];
+    const double ss = ik_block_sum((double)(v * v), red);
+    const float sc = 1.0f / sqrtf((float)(ss / kIkDraftHd) + a.eps);
+    sm[i] = v * sc * a.norm_w[i];
+    __syncthreads();
+    const int half = kIkDraftHd / 2;
+    const int pair = i < half ? i : i - half;
+    const double theta = (double)(a.pos_start + t) * pow((double)a.rope_base, -2.0 * pair / kIkDraftHd);
+    const float c = (float)cos(theta), s = (float)sin(theta);
+    const float va = sm[pair], vb = sm[pair + half];
+    const float r = i < half ? (va * c - vb * s) : (va * s + vb * c);
+    if (a.dst_kv) {
+        const int64_t p = a.pos_start + t;
+        const int64_t slot = a.ring > 0 ? (p % a.ring) : p;
+        a.dst_kv[(slot * a.n_head + h) * kIkDraftHd + i] = __float2half(r);
+    } else {
+        row[i] = r;
+    }
+}
+
+// Writes F32 V [nt][n_kv][128] to F16 cache[slot][h][128]. grid (n_kv, nt), 128 threads
+static __global__ void k_ik_dspark_write_v(const float* v, __half* dst_kv, int n_kv, int64_t pos_start, int ring) {
+    const int h = blockIdx.x, t = blockIdx.y, i = threadIdx.x;
+    const int64_t p = pos_start + t;
+    const int64_t slot = ring > 0 ? (p % ring) : p;
+    dst_kv[(slot * n_kv + h) * kIkDraftHd + i] = __float2half(v[((int64_t)t * n_kv + h) * kIkDraftHd + i]);
+}
+
+struct IkDraftAttnArgs {
+    const float *q, *k_blk, *v_blk;  // [nb][nh/nkv][128]
+    const __half *kc, *vc;           // [cache_len][nkv][128]
+    float* out;                      // [nb][nh][128]
+    int nh, nkv, nb, ring, swa;
+    int64_t pos;  // number of cached context positions before this draft block
+};
+
+// Non-causal GQA attention over [ctx_start..pos) in kc/vc + [0..nb) in k_blk/v_blk. grid (nh, nb), 128 threads
+static __global__ void k_ik_dspark_attn(IkDraftAttnArgs a) {
+    __shared__ float q_s[kIkDraftHd];
+    __shared__ float red[4];
+    const int h = blockIdx.x, t = blockIdx.y, i = threadIdx.x;
+    const int kvh = h / (a.nh / a.nkv);
+    const float scale = 0.08838834764831845f;  // 1 / sqrt(128)
+    q_s[i] = a.q[((int64_t)t * a.nh + h) * kIkDraftHd + i] * scale;
+    __syncthreads();
+    const int64_t c0 = a.swa > 0 && a.pos > a.swa ? a.pos - a.swa : 0;
+    float mx = -INFINITY, sum = 0.0f, acc = 0.0f;
+    for (int64_t p = c0; p < a.pos; ++p) {
+        const int64_t slot = a.ring > 0 ? (p % a.ring) : p;
+        const int64_t off = (slot * a.nkv + kvh) * kIkDraftHd + i;
+        const float dot = ik_block_sum_f(q_s[i] * __half2float(a.kc[off]), red);
+        const float nm = fmaxf(mx, dot);
+        const float old_s = expf(mx - nm), cur_s = expf(dot - nm);
+        acc = acc * old_s + cur_s * __half2float(a.vc[off]);
+        sum = sum * old_s + cur_s;
+        mx = nm;
+    }
+    for (int b = 0; b < a.nb; ++b) {
+        const int64_t off = ((int64_t)b * a.nkv + kvh) * kIkDraftHd + i;
+        const float dot = ik_block_sum_f(q_s[i] * a.k_blk[off], red);
+        const float nm = fmaxf(mx, dot);
+        const float old_s = expf(mx - nm), cur_s = expf(dot - nm);
+        acc = acc * old_s + cur_s * a.v_blk[off];
+        sum = sum * old_s + cur_s;
+        mx = nm;
+    }
+    a.out[((int64_t)t * a.nh + h) * kIkDraftHd + i] = sum > 0.0f ? acc / sum : 0.0f;
+}
+
+// SwiGLU: out[i] = silu(g[i]) * u[i]. grid ceil(n/256), 256 threads
+static __global__ void k_ik_dspark_swiglu(const float* g, const float* u, float* out, int64_t n) {
+    const int64_t i = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    const float gv = g[i];
+    out[i] = (gv / (1.0f + expf(-gv))) * u[i];
+}
+
+struct IkDraftJointArgs {
+    const float* state;
+    const __nv_bfloat16* w1;
+    const int32_t* prev_tok;
+    const float *hidden, *f_rnn;
+    float* dst;
+    int rank, d;
+};
+
+// Assemble joint_in[5120] = [state[R], markov_w1[prev_tok][R], hidden[d], f_rnn[d]]. grid ceil((2R+2d)/256), 256
+static __global__ void k_ik_dspark_joint_cat(IkDraftJointArgs a) {
+    const int i = (int)(blockIdx.x * blockDim.x + threadIdx.x);
+    const int total = 2 * a.rank + 2 * a.d;
+    if (i >= total) return;
+    if (i < a.rank)
+        a.dst[i] = a.state[i];
+    else if (i < 2 * a.rank)
+        a.dst[i] = __bfloat162float(a.w1[(int64_t)(*a.prev_tok) * a.rank + (i - a.rank)]);
+    else if (i < 2 * a.rank + a.d)
+        a.dst[i] = a.hidden[i - 2 * a.rank];
+    else
+        a.dst[i] = a.f_rnn[i - 2 * a.rank - a.d];
+}
+
+// joint_proj (BF16 [768][5120]) * joint_in [5120] + bias [768] -> joint_out [768]. grid 768, 128 threads
+static __global__ void k_ik_dspark_joint_mv(const __nv_bfloat16* w, const float* b, const float* x, float* y, int in) {
+    __shared__ float red[4];
+    const int row = blockIdx.x;
+    const __nv_bfloat16* wr = w + (int64_t)row * in;
+    float acc = 0.0f;
+    for (int i = threadIdx.x; i < in; i += blockDim.x) acc += __bfloat162float(wr[i]) * x[i];
+    const float sum = ik_block_sum_f(acc, red);
+    if (threadIdx.x == 0) y[row] = sum + b[row];
+}
+
+// Update RNN state[rank] and emit markov[rank] from joint[3 * rank]. grid 1, 256 threads
+static __global__ void k_ik_dspark_rnn_gate(const float* joint, float* state, float* markov, int rank) {
+    const int i = threadIdx.x;
+    if (i >= rank) return;
+    const float g = 1.0f / (1.0f + expf(-joint[i]));
+    const float c = tanhf(joint[rank + i]);
+    state[i] = c + g * (state[i] - c);
+    markov[i] = tanhf(joint[2 * rank + i]);
+}
+
+struct IkMarkovPart {
+    float best_val, sum_exp;
+    int32_t best_id;
+};
+
+struct IkMarkovPickArgs {
+    const float* base_logits;  // [vocab]
+    const __nv_bfloat16* w2;   // [vocab][rank]
+    const float* w2_b;         // [vocab]
+    const float* markov;       // [rank]
+    IkMarkovPart* parts;       // [kIkDraftMarkovBlocks]
+    int32_t* out_tok;          // single slot for this draft step
+    float* out_prob;           // single slot for this draft step
+    int32_t* prev_tok;         // updated with chosen token for next step
+    int vocab, rank;
+    float softcap;
+};
+
+// Stage 1: single pass over vocab rows; computes softcap(base + w2*markov + b) and reduces (best_val, best_id,
+// sum_exp) per block. grid kIkDraftMarkovBlocks, 256 threads
+static __global__ void k_ik_dspark_markov_s1(IkMarkovPickArgs a) {
+    __shared__ float mv[256];
+    __shared__ float sm_max[8], sm_sum[8];
+    __shared__ int32_t sm_id[8];
+    if (threadIdx.x < a.rank) mv[threadIdx.x] = a.markov[threadIdx.x];
+    __syncthreads();
+    const int tid = blockIdx.x * blockDim.x + threadIdx.x;
+    const int stride = gridDim.x * blockDim.x;
+    float best_v = -INFINITY, sum_e = 0.0f;
+    int32_t best_id = 0;
+    for (int v = tid; v < a.vocab; v += stride) {
+        const uint4* wp = reinterpret_cast<const uint4*>(a.w2 + (int64_t)v * a.rank);
+        float dot = 0.0f;
+        for (int k = 0; k < a.rank; k += 8) {
+            const uint4 u = wp[k >> 3];
+            const __nv_bfloat162 b0 = *reinterpret_cast<const __nv_bfloat162*>(&u.x);
+            const __nv_bfloat162 b1 = *reinterpret_cast<const __nv_bfloat162*>(&u.y);
+            const __nv_bfloat162 b2 = *reinterpret_cast<const __nv_bfloat162*>(&u.z);
+            const __nv_bfloat162 b3 = *reinterpret_cast<const __nv_bfloat162*>(&u.w);
+            dot += __bfloat162float(b0.x) * mv[k] + __bfloat162float(b0.y) * mv[k + 1] +
+                   __bfloat162float(b1.x) * mv[k + 2] + __bfloat162float(b1.y) * mv[k + 3] +
+                   __bfloat162float(b2.x) * mv[k + 4] + __bfloat162float(b2.y) * mv[k + 5] +
+                   __bfloat162float(b3.x) * mv[k + 6] + __bfloat162float(b3.y) * mv[k + 7];
+        }
+        float lg = a.base_logits[v] + dot + a.w2_b[v];
+        if (a.softcap > 0.0f) lg = a.softcap * tanhf(lg / a.softcap);
+        if (lg > best_v) {
+            sum_e = sum_e * expf(best_v - lg) + 1.0f;
+            best_v = lg, best_id = v;
+        } else {
+            sum_e += expf(lg - best_v);
+        }
+    }
+    for (int o = 16; o > 0; o >>= 1) {
+        const float ov = __shfl_down_sync(0xffffffffu, best_v, o);
+        const float os = __shfl_down_sync(0xffffffffu, sum_e, o);
+        const int32_t oi = __shfl_down_sync(0xffffffffu, best_id, o);
+        if (ov > best_v) {
+            sum_e = sum_e * expf(best_v - ov) + os;
+            best_v = ov, best_id = oi;
+        } else {
+            sum_e += os * expf(ov - best_v);
+        }
+    }
+    if ((threadIdx.x & 31) == 0)
+        sm_max[threadIdx.x >> 5] = best_v, sm_sum[threadIdx.x >> 5] = sum_e, sm_id[threadIdx.x >> 5] = best_id;
+    __syncthreads();
+    if (threadIdx.x == 0) {
+        float bv = sm_max[0], se = sm_sum[0];
+        int32_t bi = sm_id[0];
+        for (int w = 1; w < 8; ++w) {
+            if (sm_max[w] > bv) {
+                se = se * expf(bv - sm_max[w]) + sm_sum[w];
+                bv = sm_max[w], bi = sm_id[w];
+            } else {
+                se += sm_sum[w] * expf(sm_max[w] - bv);
+            }
+        }
+        a.parts[blockIdx.x] = {bv, se, bi};
+    }
+}
+
+// Stage 2: merges kIkDraftMarkovBlocks partials -> writes out_tok, out_prob, prev_tok. grid 1, 256 threads
+static __global__ void k_ik_dspark_markov_s2(IkMarkovPickArgs a) {
+    __shared__ float sm_max[8], sm_sum[8];
+    __shared__ int32_t sm_id[8];
+    float bv = -INFINITY, se = 0.0f;
+    int32_t bi = 0;
+    for (int i = threadIdx.x; i < kIkDraftMarkovBlocks; i += blockDim.x) {
+        const IkMarkovPart p = a.parts[i];
+        if (p.best_val > bv) {
+            se = se * expf(bv - p.best_val) + p.sum_exp;
+            bv = p.best_val, bi = p.best_id;
+        } else {
+            se += p.sum_exp * expf(p.best_val - bv);
+        }
+    }
+    for (int o = 16; o > 0; o >>= 1) {
+        const float ov = __shfl_down_sync(0xffffffffu, bv, o);
+        const float os = __shfl_down_sync(0xffffffffu, se, o);
+        const int32_t oi = __shfl_down_sync(0xffffffffu, bi, o);
+        if (ov > bv) {
+            se = se * expf(bv - ov) + os;
+            bv = ov, bi = oi;
+        } else {
+            se += os * expf(ov - bv);
+        }
+    }
+    if ((threadIdx.x & 31) == 0)
+        sm_max[threadIdx.x >> 5] = bv, sm_sum[threadIdx.x >> 5] = se, sm_id[threadIdx.x >> 5] = bi;
+    __syncthreads();
+    if (threadIdx.x == 0) {
+        float fv = sm_max[0], fs = sm_sum[0];
+        int32_t fi = sm_id[0];
+        for (int w = 1; w < 8; ++w) {
+            if (sm_max[w] > fv) {
+                fs = fs * expf(fv - sm_max[w]) + sm_sum[w];
+                fv = sm_max[w], fi = sm_id[w];
+            } else {
+                fs += sm_sum[w] * expf(sm_max[w] - fv);
+            }
+        }
+        *a.out_tok = fi;
+        *a.out_prob = fs > 0.0f ? 1.0f / fs : 0.0f;
+        *a.prev_tok = fi;
+    }
+}
+
+}  // namespace tona::cuda

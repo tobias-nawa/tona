@@ -1,0 +1,273 @@
+// Inkling-2-Mini DSpark speculative drafter on CUDA: weights, draft KV caches, target feature injection, 3-layer
+// non-causal GQA backbone, and single-pass GPU RNN Markov head.
+#include <algorithm>
+#include <cstring>
+#include <format>
+#include <stdexcept>
+#include <string>
+
+#include "backends/cuda/ik/ik_draft.h"
+#include "backends/cuda/kernels/ik_head.h"
+#include "models/ref/ref_ops.h"
+
+namespace tona::cuda {
+
+namespace {
+
+const TensorInfo& need(const Gguf& g, const std::string& name) {
+    const TensorInfo* t = g.find(name);
+    if (!t) throw std::runtime_error("IkDrafter: missing tensor " + name);
+    return *t;
+}
+
+std::vector<bool> read_swa_pattern(const Gguf& g, int n_layer) {
+    std::vector<bool> pat((size_t)n_layer, false);
+    const auto it = g.kv().find("dflash.attention.sliding_window_pattern");
+    if (it == g.kv().end()) return pat;
+    if (const auto* arr = std::get_if<std::vector<GgufValue>>(&it->second.v)) {
+        for (size_t i = 0; i < arr->size() && i < pat.size(); ++i)
+            if (const auto* b = std::get_if<bool>(&(*arr)[i].v)) pat[i] = *b;
+    }
+    return pat;
+}
+
+}  // namespace
+
+IkDrafter::Mat IkDrafter::upload_mat(const TensorInfo& t) {
+    Mat m;
+    m.type = t.type;
+    m.k = (int)t.dims[0], m.out_rows = (int)t.dims[1];
+    m.row_bytes = type_row_bytes(t.type, m.k);
+    m.buf.alloc(t.bytes);
+    cuda_check(cudaMemcpy(m.buf.raw(), t.data, t.bytes, cudaMemcpyHostToDevice), "dspark upload mat");
+    vram_bytes_ += t.bytes;
+    return m;
+}
+
+DevBuf IkDrafter::upload_f32(const TensorInfo& t) {
+    const std::vector<float> v = ref::dequant_all(t);
+    DevBuf b(v.size() * sizeof(float));
+    cuda_check(cudaMemcpy(b.raw(), v.data(), b.bytes(), cudaMemcpyHostToDevice), "dspark upload f32");
+    vram_bytes_ += b.bytes();
+    return b;
+}
+
+DevBuf IkDrafter::upload_raw(const TensorInfo& t) {
+    DevBuf b(t.bytes);
+    cuda_check(cudaMemcpy(b.raw(), t.data, t.bytes, cudaMemcpyHostToDevice), "dspark upload raw");
+    vram_bytes_ += t.bytes;
+    return b;
+}
+
+void IkDrafter::mv(const Mat& m, const float* x, float* y, int nb, cudaStream_t st) {
+    kern::launch_quantize_q8(x, xq_.as<int8_t>(), xm_.as<kern::Q8Meta>(), m.k, nb, st);
+    kern::MatvecArgs a{};
+    a.w = m.buf.as<uint8_t>(), a.xq = xq_.as<int8_t>(), a.meta = xm_.as<kern::Q8Meta>(), a.xf = x, a.y = y;
+    a.row_bytes = m.row_bytes, a.exp_bytes = m.row_bytes * m.out_rows;
+    a.k = m.k, a.out_rows = m.out_rows, a.n_used = 1, a.nb = nb, a.x_div = 1;
+    kern::launch_matvec(m.type, a, st);
+}
+
+IkDrafter::IkDrafter(const Gguf& g, const Inkling2LoopModel& target, int64_t max_ctx)
+    : target_(target), max_ctx_(max_ctx) {
+    if (g.get_string("general.architecture") != "dflash") throw std::runtime_error("IkDrafter: not a dflash GGUF");
+    const int n_layer = (int)g.get_uint("dflash.block_count");
+    d_ = (int)g.get_uint("dflash.embedding_length");
+    ff_ = (int)g.get_uint("dflash.feed_forward_length");
+    nh_ = (int)g.get_uint("dflash.attention.head_count");
+    nkv_ = (int)g.get_uint("dflash.attention.head_count_kv");
+    block_size_ = (int)g.get_uint("dflash.block_size");
+    eps_ = (float)g.get_float("dflash.attention.layer_norm_rms_epsilon");
+    rope_base_ = (float)g.get_float("dflash.rope.freq_base");
+    softcap_ = g.has("dflash.final_logit_softcapping") ? (float)g.get_float("dflash.final_logit_softcapping") : 30.0f;
+    taps_ = g.get_int_array("dflash.target_layers");
+    vocab_real_ = (int)target.hp().vocab_real;
+    if (d_ != (int)target.hp().d || (int)g.get_uint("dflash.attention.key_length") != kIkDraftHd ||
+        (int)taps_.size() != kIkDraftTaps || block_size_ > 8)
+        throw std::runtime_error("IkDrafter: unsupported DSpark hyperparameters");
+    const TensorInfo& w1 = need(g, "markov_w1.weight");
+    markov_rank_ = (int)w1.dims[0];
+    if (markov_rank_ > 256 || (markov_rank_ % 8) != 0) throw std::runtime_error("IkDrafter: unsupported markov rank");
+    tok_norm_ = upload_f32(need(g, "token_embd_norm.weight"));
+    out_norm_ = upload_f32(need(g, "output_norm.weight"));
+    mask_embd_ = upload_f32(need(g, "mask_embd.weight"));
+    markov_ctx_mix_ = upload_f32(need(g, "markov_ctx_mix.weight"));
+    markov_ctx_norm_ = upload_f32(need(g, "markov_ctx_norm.weight"));
+    markov_w1_ = upload_raw(w1);
+    markov_w2_ = upload_raw(need(g, "markov_w2.weight"));
+    markov_w2_b_ = upload_f32(need(g, "markov_w2.bias"));
+    joint_proj_ = upload_raw(need(g, "joint_proj.weight"));
+    joint_proj_b_ = upload_f32(need(g, "joint_proj.bias"));
+    load_layers(g, n_layer);
+    alloc_scratch();
+}
+
+void IkDrafter::load_layers(const Gguf& g, int n_layer) {
+    const int swa_val =
+        g.has("dflash.attention.sliding_window") ? (int)g.get_uint("dflash.attention.sliding_window") : 0;
+    const std::vector<bool> swa_pat = read_swa_pattern(g, n_layer);
+    layers_.resize((size_t)n_layer);
+    for (int l = 0; l < n_layer; ++l) {
+        Layer& L = layers_[(size_t)l];
+        auto n = [&](const char* s) { return std::format("blk.{}.{}", l, s); };
+        L.q = upload_mat(need(g, n("attn_q.weight")));
+        L.k = upload_mat(need(g, n("attn_k.weight")));
+        L.v = upload_mat(need(g, n("attn_v.weight")));
+        L.o = upload_mat(need(g, n("attn_output.weight")));
+        L.k_ctx = upload_mat(need(g, n("attn_k_ctx.weight")));
+        L.v_ctx = upload_mat(need(g, n("attn_v_ctx.weight")));
+        L.gate = upload_mat(need(g, n("ffn_gate.weight")));
+        L.up = upload_mat(need(g, n("ffn_up.weight")));
+        L.down = upload_mat(need(g, n("ffn_down.weight")));
+        L.attn_norm = upload_f32(need(g, n("attn_norm.weight")));
+        L.q_norm = upload_f32(need(g, n("attn_q_norm.weight")));
+        L.k_norm = upload_f32(need(g, n("attn_k_norm.weight")));
+        L.k_ctx_norm = upload_f32(need(g, n("attn_k_ctx_norm.weight")));
+        L.ffn_norm = upload_f32(need(g, n("ffn_norm.weight")));
+        L.ctx_mix = upload_f32(need(g, n("ctx_mix.weight")));
+        L.ctx_norm = upload_f32(need(g, n("ctx_norm.weight")));
+        L.swa = swa_pat[(size_t)l] ? swa_val : 0;
+        L.ring = L.swa > 0 ? L.swa + 16 : 0;
+        const int64_t rows = L.ring > 0 ? L.ring : max_ctx_;
+        const size_t kvb = (size_t)rows * nkv_ * kIkDraftHd * sizeof(__half);
+        L.kc.alloc(kvb), L.vc.alloc(kvb);
+        vram_bytes_ += 2 * kvb;
+    }
+}
+
+void IkDrafter::alloc_scratch() {
+    const size_t max_k = (size_t)std::max({d_, nh_ * kIkDraftHd, ff_});
+    f_rnn_.alloc((size_t)d_ * 4);
+    ctx_tmp_.alloc(8 * (size_t)d_ * 4);
+    x_.alloc(8 * (size_t)d_ * 4), xn_.alloc(8 * (size_t)d_ * 4);
+    q_.alloc(8 * (size_t)nh_ * kIkDraftHd * 4), k_.alloc(8 * (size_t)nkv_ * kIkDraftHd * 4);
+    v_.alloc(8 * (size_t)nkv_ * kIkDraftHd * 4), attn_o_.alloc(8 * (size_t)nh_ * kIkDraftHd * 4);
+    g_.alloc(8 * (size_t)ff_ * 4), u_.alloc(8 * (size_t)ff_ * 4), act_.alloc(8 * (size_t)ff_ * 4);
+    xq_.alloc(8 * max_k), xm_.alloc(8 * (max_k / 32) * sizeof(kern::Q8Meta));
+    hidden_.alloc(8 * (size_t)d_ * 4);
+    base_logits_.alloc(7 * (size_t)vocab_real_ * 4);
+    rnn_state_.alloc((size_t)markov_rank_ * 4);
+    joint_in_.alloc((size_t)(2 * markov_rank_ + 2 * d_) * 4);
+    joint_out_.alloc((size_t)(3 * markov_rank_) * 4);
+    markov_vec_.alloc((size_t)markov_rank_ * 4);
+    markov_parts_.alloc(kIkDraftMarkovBlocks * sizeof(IkMarkovPart));
+    prev_tok_dev_.alloc(4), out_tok_dev_.alloc(8 * 4), out_prob_dev_.alloc(8 * 4);
+    host_anchor_.alloc((size_t)d_ * 4), host_out_tok_.alloc(8 * 4), host_out_prob_.alloc(8 * 4);
+}
+
+void IkDrafter::reset() { f_rnn_.zero(); }
+
+void IkDrafter::inject(const float* feats_dev, int n_tok, int64_t pos_start, cudaStream_t st) {
+    if (n_tok <= 0) return;
+    // Update f_rnn from the last committed token (anchor context for the next draft block)
+    const float* last_feat = feats_dev + (int64_t)(n_tok - 1) * kIkDraftTaps * d_;
+    k_ik_dspark_ctx_mix<<<1, 256, 0, st>>>(last_feat, markov_ctx_mix_.as<float>(), markov_ctx_norm_.as<float>(),
+                                           f_rnn_.as<float>(), d_, eps_);
+    for (int off = 0; off < n_tok; off += 8) {
+        const int c = std::min(8, n_tok - off);
+        const float* fp = feats_dev + (int64_t)off * kIkDraftTaps * d_;
+        for (Layer& L : layers_) {
+            k_ik_dspark_ctx_mix<<<c, 256, 0, st>>>(fp, L.ctx_mix.as<float>(), L.ctx_norm.as<float>(),
+                                                   ctx_tmp_.as<float>(), d_, eps_);
+            mv(L.k_ctx, ctx_tmp_.as<float>(), k_.as<float>(), c, st);
+            mv(L.v_ctx, ctx_tmp_.as<float>(), v_.as<float>(), c, st);
+            k_ik_dspark_qk_rope<<<dim3(nkv_, c), kIkDraftHd, 0, st>>>({k_.as<float>(), L.k_ctx_norm.as<float>(),
+                                                                       L.kc.as<__half>(), nkv_, L.ring, pos_start + off,
+                                                                       rope_base_, eps_});
+            k_ik_dspark_write_v<<<dim3(nkv_, c), kIkDraftHd, 0, st>>>(v_.as<float>(), L.vc.as<__half>(), nkv_,
+                                                                      pos_start + off, L.ring);
+        }
+    }
+}
+
+void IkDrafter::draft(const IkDraftReq& req, std::vector<int32_t>& out_tokens, std::vector<float>& out_probs,
+                      cudaStream_t st) {
+    const int nd = std::clamp(req.n_draft, 1, block_size_ - 1);
+    const int nb = 1 + nd;
+    const std::vector<float> emb = ref::dequant(*target_.tok_embd(), req.anchor_tok, (uint64_t)d_);
+    std::memcpy(host_anchor_.as<void>(), emb.data(), (size_t)d_ * 4);
+    cuda_check(cudaMemcpyAsync(x_.raw(), host_anchor_.as<void>(), (size_t)d_ * 4, cudaMemcpyHostToDevice, st),
+               "dspark anchor");
+    launch_ik_rmsnorm({x_.as<float>(), tok_norm_.as<float>(), x_.as<float>(), d_, 1, eps_}, st);
+    cuda_check(
+        cudaMemcpyAsync(x_.as<float>() + d_, mask_embd_.raw(), (size_t)nd * d_ * 4, cudaMemcpyDeviceToDevice, st),
+        "dspark masks");
+
+    for (Layer& L : layers_) {
+        launch_ik_rmsnorm({x_.as<float>(), L.attn_norm.as<float>(), xn_.as<float>(), d_, nb, eps_}, st);
+        mv(L.q, xn_.as<float>(), q_.as<float>(), nb, st);
+        mv(L.k, xn_.as<float>(), k_.as<float>(), nb, st);
+        mv(L.v, xn_.as<float>(), v_.as<float>(), nb, st);
+        k_ik_dspark_qk_rope<<<dim3(nh_, nb), kIkDraftHd, 0, st>>>(
+            {q_.as<float>(), L.q_norm.as<float>(), nullptr, nh_, 0, req.pos, rope_base_, eps_});
+        k_ik_dspark_qk_rope<<<dim3(nkv_, nb), kIkDraftHd, 0, st>>>(
+            {k_.as<float>(), L.k_norm.as<float>(), nullptr, nkv_, 0, req.pos, rope_base_, eps_});
+        k_ik_dspark_attn<<<dim3(nh_, nb), kIkDraftHd, 0, st>>>(
+            {q_.as<float>(), k_.as<float>(), v_.as<float>(), L.kc.as<__half>(), L.vc.as<__half>(), attn_o_.as<float>(),
+             nh_, nkv_, nb, L.ring, L.swa, req.pos});
+        mv(L.o, attn_o_.as<float>(), xn_.as<float>(), nb, st);
+        k_ik_add<<<(unsigned)((nb * d_ + 255) / 256), 256, 0, st>>>(x_.as<float>(), xn_.as<float>(), (int64_t)nb * d_);
+
+        launch_ik_rmsnorm({x_.as<float>(), L.ffn_norm.as<float>(), xn_.as<float>(), d_, nb, eps_}, st);
+        mv(L.gate, xn_.as<float>(), g_.as<float>(), nb, st);
+        mv(L.up, xn_.as<float>(), u_.as<float>(), nb, st);
+        k_ik_dspark_swiglu<<<(unsigned)(((int64_t)nb * ff_ + 255) / 256), 256, 0, st>>>(
+            g_.as<float>(), u_.as<float>(), act_.as<float>(), (int64_t)nb * ff_);
+        mv(L.down, act_.as<float>(), xn_.as<float>(), nb, st);
+        k_ik_add<<<(unsigned)((nb * d_ + 255) / 256), 256, 0, st>>>(x_.as<float>(), xn_.as<float>(), (int64_t)nb * d_);
+    }
+
+    // Final output norm on draft slots 1..nd, then target LM head (shared Q5_K in VRAM)
+    launch_ik_rmsnorm({x_.as<float>() + d_, out_norm_.as<float>(), hidden_.as<float>(), d_, nd, eps_}, st);
+    kern::launch_quantize_q8(hidden_.as<float>(), xq_.as<int8_t>(), xm_.as<kern::Q8Meta>(), d_, nd, st);
+    kern::MatvecArgs ha{};
+    ha.w = req.lm_head->as<uint8_t>(), ha.xq = xq_.as<int8_t>(), ha.meta = xm_.as<kern::Q8Meta>();
+    ha.xf = hidden_.as<float>(), ha.y = base_logits_.as<float>();
+    ha.row_bytes = type_row_bytes(req.lm_type, d_), ha.k = d_, ha.out_rows = vocab_real_;
+    ha.n_used = 1, ha.nb = nd, ha.x_div = 1;
+    kern::launch_matvec(req.lm_type, ha, st);
+    run_markov_head(req.anchor_tok, nd, st);
+    cuda_check(
+        cudaMemcpyAsync(host_out_tok_.as<void>(), out_tok_dev_.raw(), (size_t)nd * 4, cudaMemcpyDeviceToHost, st),
+        "dspark tok d2h");
+    cuda_check(
+        cudaMemcpyAsync(host_out_prob_.as<void>(), out_prob_dev_.raw(), (size_t)nd * 4, cudaMemcpyDeviceToHost, st),
+        "dspark prob d2h");
+    cuda_check(cudaStreamSynchronize(st), "dspark sync");
+    out_tokens.assign(host_out_tok_.as<int32_t>(), host_out_tok_.as<int32_t>() + nd);
+    out_probs.assign(host_out_prob_.as<float>(), host_out_prob_.as<float>() + nd);
+}
+
+void IkDrafter::run_markov_head(int32_t anchor_tok, int nd, cudaStream_t st) {
+    // RNN Markov head: sequential over i = 0..nd-1 entirely on GPU (zero intermediate D2H syncs)
+    rnn_state_.zero(st);
+    *host_out_tok_.as<int32_t>() = anchor_tok;
+    cuda_check(cudaMemcpyAsync(prev_tok_dev_.raw(), host_out_tok_.as<void>(), 4, cudaMemcpyHostToDevice, st),
+               "dspark prev");
+    const int joint_in_n = 2 * markov_rank_ + 2 * d_;
+    for (int i = 0; i < nd; ++i) {
+        k_ik_dspark_joint_cat<<<(unsigned)((joint_in_n + 255) / 256), 256, 0, st>>>(
+            {rnn_state_.as<float>(), markov_w1_.as<__nv_bfloat16>(), prev_tok_dev_.as<int32_t>(),
+             hidden_.as<float>() + (size_t)i * d_, f_rnn_.as<float>(), joint_in_.as<float>(), markov_rank_, d_});
+        k_ik_dspark_joint_mv<<<3 * markov_rank_, 128, 0, st>>>(joint_proj_.as<__nv_bfloat16>(),
+                                                               joint_proj_b_.as<float>(), joint_in_.as<float>(),
+                                                               joint_out_.as<float>(), joint_in_n);
+        k_ik_dspark_rnn_gate<<<1, 256, 0, st>>>(joint_out_.as<float>(), rnn_state_.as<float>(), markov_vec_.as<float>(),
+                                                markov_rank_);
+        IkMarkovPickArgs pa{base_logits_.as<float>() + (size_t)i * vocab_real_,
+                            markov_w2_.as<__nv_bfloat16>(),
+                            markov_w2_b_.as<float>(),
+                            markov_vec_.as<float>(),
+                            markov_parts_.as<IkMarkovPart>(),
+                            out_tok_dev_.as<int32_t>() + i,
+                            out_prob_dev_.as<float>() + i,
+                            prev_tok_dev_.as<int32_t>(),
+                            vocab_real_,
+                            markov_rank_,
+                            softcap_};
+        k_ik_dspark_markov_s1<<<kIkDraftMarkovBlocks, 256, 0, st>>>(pa);
+        k_ik_dspark_markov_s2<<<1, 256, 0, st>>>(pa);
+    }
+}
+
+}  // namespace tona::cuda

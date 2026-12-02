@@ -258,6 +258,7 @@ void IkForward::Impl::run_visit(const Inkling2Visit& v) {
     const size_t d = nt * h.d;
     begin_visit(v);
     float* cur = sc("cur", d);
+    capture_tap((int64_t)v.index, cur);
     float* in[3];
     attention_inputs(v, in);
     prof.mark(kPartInputs);
@@ -274,7 +275,8 @@ void IkForward::Impl::run_visit(const Inkling2Visit& v) {
     note("ffn_inp", v.slot, x, d);
     // Last visit with no logits (prefill chunk): cur is discarded; only the last conv-1 tokens are needed to update
     // hist_f for the next pass (research/77-inkling-speed.md lever 6).
-    const bool tail_only = v.slot == h.n_visits() - 1 && !trace && n_logits == 0 && nt > (int)h.conv;
+    const bool tail_only =
+        v.slot == h.n_visits() - 1 && !trace && n_logits == 0 && feat_taps.empty() && nt > (int)h.conv;
     const int n_all = nt;
     if (tail_only) {
         const int tail = (int)h.conv - 1;
