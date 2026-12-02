@@ -66,7 +66,7 @@ records, CPU code. The maintainer runs what needs the GPU; say in the pull reque
 - **The pull request title is the commit** (squash), a [Conventional Commit](https://www.conventionalcommits.org/):
   `type(scope)!: subject (#n)`. Types: `feat fix perf docs test refactor build ci chore revert`. Scopes: `engine`,
   `backend`, `gpu`, `cpu`, `io`, `model`, `models`, `offer`, `server`, `client`, `spec`, `update`, `installer`, `tona`,
-  `tools`, `scripts`, `bench`, `docs`, `research`, `ci`, `release`, `deps`, `toolchain`. Lower-case subject, no full stop.
+  `app`, `tools`, `scripts`, `bench`, `docs`, `research`, `ci`, `release`, `deps`, `toolchain`. Lower-case subject, no full stop.
   `(#n)` (the accepted issue) is required for `feat`, `fix`, `perf` and breaking changes; a breaking change has `!` or a
   `BREAKING CHANGE: <what to do>` paragraph. Example: `fix(server): stop the stall on a full prompt cache (#123)`. The
   version follows the titles ([SemVer](CHANGELOG.md#versioning)); CI checks them (`tools/gates/pr_title.py`).

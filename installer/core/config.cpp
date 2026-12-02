@@ -70,6 +70,7 @@ void read_page_choices(const Values& v, Settings& s) {
     if (v.contains("TONA_USE")) s.use = v.at("TONA_USE");
     if (v.contains("TONA_PRIORITY")) s.priority = v.at("TONA_PRIORITY");
     if (v.contains("TONA_CTX_AUTO")) s.ctx_auto = v.at("TONA_CTX_AUTO") != "0";
+    if (v.contains("TONA_BACKEND")) s.backend = v.at("TONA_BACKEND");
 }
 
 void read_choices(const Values& v, Settings& s) {
@@ -112,7 +113,7 @@ std::string render(const Settings& s, const std::string& repo) {
     kv("TONA_OEA_K0", s.oea ? "7" : "0");
     if (!s.role_effort.empty()) kv("TONA_ROLE_EFFORT", s.role_effort);
     kv("TONA_CLOCK_HOLD", s.clock_hold ? "1" : "0");
-    kv("TONA_API_KEY_FILE", s.api_key ? home() + "/.config/tona/api-key" : "none");
+    kv("TONA_API_KEY_FILE", s.api_key ? config_dir() + "/api-key" : "none");  // where key_step writes it
     kv("TONA_PROMPT_CACHE_GB", std::format("{:g}", s.prompt_cache_gb));
     kv("TONA_MODELS", join_list(models_of(s)));
     kv("TONA_LANGS", join_list(s.languages));

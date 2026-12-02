@@ -6,6 +6,7 @@
 #include "client/views/term.h"
 #include "client/views/text.h"
 #include "client/views/view.h"
+#include "core/policy/use_policy.h"
 
 namespace tona::client {
 
@@ -108,6 +109,9 @@ Lines licence_dialog_lines(const UiState& s) {
     add("ask_licence", c->license_name);
     add("ask_licence_text", c->license_url);
     add("ask_licence_condition", c->license_note);
+    add("ask_policy", c->policy_name);
+    add("ask_policy_text", c->policy_url);
+    add("ask_policy_accept", c->policy_url.empty() ? "" : "tona accept " + c->id);
     return out;
 }
 
@@ -135,6 +139,50 @@ Lines dialog_confirm(const UiState& s) {
     body.emplace_back("");
     body.push_back(bold("Enter") + " " + tr("k_do") + "   " + bold("Esc") + " " + tr("k_cancel"));
     return box_lines(title_for(s), body, kDialogInner);
+}
+
+Lines policy_lines(const UiState& s) {
+    const ModelCard* c = s.offer.find(s.ask_arg);
+    Lines out;
+    if (!c) return out;
+    std::vector<std::string> limits;
+    limits.reserve(c->weak.size());
+    for (const std::string& w : c->weak) limits.push_back("weaker at " + w);
+    std::vector<std::string> paragraphs = install::policy_notice({c->policy_name, c->policy_url, "", ""}, limits);
+    paragraphs.emplace_back("");
+    switch (s.policy.state) {
+        case PolicyView::State::Loading:
+            paragraphs.push_back(tr("policy_loading"));
+            break;
+        case PolicyView::State::Failed:
+            paragraphs.push_back(tr("policy_failed"));
+            break;
+        case PolicyView::State::Ready:
+            if (s.policy.changed)
+                paragraphs.push_back(fill(tr("policy_changed"), c->policy_read)), paragraphs.emplace_back("");
+            paragraphs.push_back(s.policy.text);
+            break;
+    }
+    for (const std::string& para : paragraphs) {
+        if (para.empty()) out.emplace_back("");
+        for (std::string& w : para.empty() ? Lines{} : wrap_lines(para, kDialogInner - 4)) out.push_back(std::move(w));
+    }
+    return out;
+}
+
+Lines dialog_policy(const UiState& s) {
+    const ModelCard* c = s.offer.find(s.ask_arg);
+    const Lines all = policy_lines(s);
+    const int first = std::clamp(s.policy_scroll, 0, std::max(0, (int)all.size() - kPolicyRows));
+    const int shown = std::min(kPolicyRows, (int)all.size() - first);
+    Lines body{""};
+    for (int i = 0; i < kPolicyRows; i++)
+        body.push_back(i < shown ? " " + all[static_cast<size_t>(first) + static_cast<size_t>(i)] : "");
+    body.emplace_back("");
+    body.push_back(fill(tr("policy_position"), std::to_string(first + 1), std::to_string(first + shown),
+                        std::to_string(all.size())));
+    body.push_back(bold("Enter") + " " + tr("k_accept") + "   " + bold("Esc") + " " + tr("k_decline"));
+    return box_lines(fill(tr("policy_title"), c ? c->policy_name : "", c ? c->name : s.ask_arg), body, kDialogInner);
 }
 
 Lines dialog_close(const UiState& s) {

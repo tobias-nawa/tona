@@ -1,0 +1,72 @@
+// Decode attention per (part, KV head, token of the pass): a simdgroup per Q head of the KV head, all of them walking
+// the part's cells together, so each K and V row comes from memory once and from the cache for the other Q heads.
+// Online softmax per simdgroup; each lane holds hd / 32 elements of the output. The part size depends on the token's
+// cell count alone (at least 32 cells, at most ATTN_GPARTS parts), never on the width of the pass, so every width
+// gives the same bits. attend_dpart (dense.metal) ran a threadgroup per (part of 128, Q head) and re-read each row for
+// every Q head (Bolt 16, Ornith 8; research/measurements/2026-11-27-mac-bolt-anchors.md); a first version of this file
+// with attend_dpart's parts of 128 per KV head was bit-exact but slower: too few threadgroups
+// (research/measurements/2026-11-27-mac-attend-group.md). Token t sees the cells 0 .. ncells + t - 1.
+
+// part[t][h][p] = [hd | max | sum] of the part's cells
+template <bool G>
+kernel void attend_gpart(device const float* q [[buffer(0)]], device const float* kc [[buffer(1)]],
+                         device const float* vc [[buffer(2)]], device float* part [[buffer(3)]],
+                         constant AttnGParams& P [[buffer(4)]], uint3 tg [[threadgroup_position_in_grid]],
+                         uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
+    const uint t = tg.z, kvh = tg.y, n = P.ncells + t, ps = attn_gpart_size(n), c0 = tg.x * ps;
+    if (c0 >= n) return;
+    const uint c1 = min(n, c0 + ps), h = kvh * (P.nh / P.nkv) + sg, hd4 = P.hd / 4;
+    const bool two = lane + 32 < hd4;  // head dim 256: two float4 per lane; 128: one
+    device const float4* qh = (device const float4*)(q + t * P.qstride + h * (G ? 2 : 1) * P.hd);
+    const float4 q0 = qh[lane], q1 = two ? qh[lane + 32] : float4(0.f);
+    float m = -INFINITY, l = 0.f;
+    float4 a0 = float4(0.f), a1 = float4(0.f);
+    for (uint c = c0; c < c1; ++c) {
+        const ulong row = (ulong(c) * P.nkv + kvh) * P.hd;
+        device const float4* k = (device const float4*)(kc + row);
+        device const float4* v = (device const float4*)(vc + row);
+        float d = dot(q0, k[lane]);
+        if (two) d += dot(q1, k[lane + 32]);
+        const float s = simd_sum(d) * P.scale;
+        const float mn = max(m, s), corr = exp(m - mn), p = exp(s - mn);
+        l = l * corr + p;
+        a0 = a0 * corr + p * v[lane];
+        if (two) a1 = a1 * corr + p * v[lane + 32];
+        m = mn;
+    }
+    // Scalar stores: a part's row of hd + 2 floats is not 16-byte aligned
+    device float* out = part + ((ulong(t) * P.nh + h) * P.parts + tg.x) * (P.hd + 2);
+    for (uint j = 0; j < 4; ++j) out[4 * lane + j] = a0[j];
+    if (two)
+        for (uint j = 0; j < 4; ++j) out[4 * (lane + 32) + j] = a1[j];
+    if (lane == 0) out[P.hd] = m, out[P.hd + 1] = l;
+}
+
+// The parts of Q head tg.x of token tg.y, scaled to the common maximum, times sigmoid(gate) when G (as attend_djoin)
+template <bool G>
+kernel void attend_gjoin(device const float* q [[buffer(0)]], device const float* part [[buffer(1)]],
+                         device float* o [[buffer(2)]], constant AttnGParams& P [[buffer(3)]],
+                         uint2 tg [[threadgroup_position_in_grid]], uint tid [[thread_index_in_threadgroup]]) {
+    const uint h = tg.x, t = tg.y, n = P.ncells + t, ps = attn_gpart_size(n), parts = (n + ps - 1) / ps;
+    device const float* ph = part + (ulong(t) * P.nh + h) * P.parts * (P.hd + 2);
+    float mx = -INFINITY;
+    for (uint p = 0; p < parts; ++p) mx = max(mx, ph[p * (P.hd + 2) + P.hd]);
+    float sum = 0.f;
+    for (uint p = 0; p < parts; ++p) sum += exp(ph[p * (P.hd + 2) + P.hd] - mx) * ph[p * (P.hd + 2) + P.hd + 1];
+    device const float* gate = q + t * P.qstride + h * 2 * P.hd + P.hd;
+    for (uint i = tid; i < P.hd; i += 256) {
+        float acc = 0.f;
+        for (uint p = 0; p < parts; ++p) acc += exp(ph[p * (P.hd + 2) + P.hd] - mx) * ph[p * (P.hd + 2) + i];
+        o[(ulong(t) * P.nh + h) * P.hd + i] = G ? acc / sum * sigmoidf(gate[i]) : acc / sum;
+    }
+}
+
+// clang-format off
+#define ATTEND_G(G, SUFFIX) \
+    template [[host_name("attend_gpart" SUFFIX)]] kernel void attend_gpart<G>(device const float*, device const float*, \
+        device const float*, device float*, constant AttnGParams&, uint3, uint, uint); \
+    template [[host_name("attend_gjoin" SUFFIX)]] kernel void attend_gjoin<G>(device const float*, device const float*, \
+        device float*, constant AttnGParams&, uint2, uint);
+// clang-format on
+ATTEND_G(true, "")
+ATTEND_G(false, "_plain")

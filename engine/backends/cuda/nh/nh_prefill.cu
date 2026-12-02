@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <stdexcept>
 
+#include "backends/cuda/gemm/dense_gemm.h"
 #include "backends/cuda/kernels/draft_ops.h"
 #include "backends/cuda/kernels/mamba2.h"
 #include "backends/cuda/kernels/nh_ops.h"
@@ -139,6 +140,8 @@ NhPrefillEngine::NhPrefillEngine(const NemotronHMoeModel& m, const NhWeights& w,
     h_all_idx_.alloc(max_nu * sizeof(int32_t));
     h_all_w_.alloc(max_nu * sizeof(float));
     buckets_.resize(h_.n_expert_max);
+    own_moe_ = env::integer("TONA_CUDA_OWN_MOE", 1) != 0;
+    if (own_moe_) gx_.init(max_nu, w_.plan().max_expert_ff, h_.n_expert_max);
     cuda_check(cudaEventCreateWithFlags(&ev_moe_start_, cudaEventDisableTiming), "nh pf ev_moe_start");
     for (int i = 0; i < kLtWsSlices; ++i) {
         cuda_check(cudaEventCreateWithFlags(&ev_moe_done_[i], cudaEventDisableTiming), "nh pf ev_moe_done");
@@ -165,6 +168,12 @@ NhPrefillEngine::~NhPrefillEngine() {
 
 void NhPrefillEngine::gemm_raw(const RawMat& rm, const __half* x_f16, float* y_f32, int m_tok, cudaStream_t st,
                                int canon_m) {
+    // Our own kernel for the dense matrices (the experts pass a canon_m: they stay on the library until the grouped
+    // path); TONA_CUDA_OWN_GEMM=0 keeps the F16 copy and the library for the A/B runs
+    static const bool own = env::integer("TONA_CUDA_OWN_GEMM", 1) != 0;
+    if (own && canon_m == 0 &&
+        dense_gemm({rm.type, rm.ptr, rm.row_bytes, rm.out_rows, rm.k}, x_f16, y_f32, m_tok, st, m_.w_f16))
+        return;
     const __half* w16 = m_.w_f16;
     if (rm.type == 1) {
         w16 = reinterpret_cast<const __half*>(rm.ptr);

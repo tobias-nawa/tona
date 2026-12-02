@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "backends/metal/device.h"
+#include "backends/metal/matmul.h"
 #include "backends/metal/seq.h"
 #include "backends/metal/weights.h"
 #include "base/env.h"
@@ -24,6 +25,15 @@ constexpr int MV_BMAX = 4;  // tokens per f32 mat-vec dispatch with TONA_METAL_M
 // server (2026-11-12-mac-mma-server-ab.md); 0 brings the f32 path back, and so does TONA_DETERMINISTIC (every width
 // bit-identical, as the reference drops its wide kernel). Read by the pass and by the pass costs, which must agree.
 inline bool mma_from_env() { return !env::flag("TONA_DETERMINISTIC") && env::integer("TONA_METAL_MMA", 1) != 0; }
+// TONA_METAL_ATTN_GROUP=0: the dense decode attention of Ornith and Bolt per (part, Q head) and token (attend_dpart)
+// instead of per (part, KV head) for the whole pass (attend_gpart); same parts, for the A/B and the bit-exact check
+inline bool attn_group_from_env() { return env::integer("TONA_METAL_ATTN_GROUP", 1) != 0; }
+// TONA_METAL_PREFILL_TILED=0: dense prefill attention through attend_t (Ornith) and attend_flat (Bolt) instead of the
+// tiled FlashAttention kernel (kernels/attend_prefill.metal); for A/B and quality checks
+inline bool prefill_tiled_from_env() { return env::integer("TONA_METAL_PREFILL_TILED", 1) != 0; }
+// TONA_METAL_BATCH_MULTI=0: run forward_multi slots one after the other instead of sharing one batched verify pass
+// across all active slots (sum(n[i]) <= BMAX, #5); for A/B and bit-exact checks
+inline bool batch_multi_from_env() { return env::integer("TONA_METAL_BATCH_MULTI", 1) != 0; }
 // TONA_METAL_MMA_WIDE: up to 8 tokens per MMA dispatch (W5 to W8 in one) instead of chunks of 4 plus an f32 rest. On
 // by default: W8 rows bit-equal to the 4-token chunks, decode +2.6 % code, +1.2 % text in the server
 // (research/measurements/2026-11-13-mac-mma-wide-server-ab.md); 0 brings the 4-token chunks back.
@@ -58,21 +68,20 @@ struct Scratch {
     Buf tscore, bits;                                  // prefill: indexer scores and block bitmaps per token
     Buf ple_stage;                                     // the n-gram rows of the pass, copied from the mapping
     Buf glist;                                         // the experts the pass uses (moe_group), for mvg
-};
-
-// Routed experts of a mat-vec: one slot per chosen expert (expert ids[s]), slot s reads input s / xdiv
-struct Slots {
-    uint32_t n = 1;
-    Buf ids;
-    uint32_t xstride = 0, xdiv = 1;
-    bool grouped = false;  // moe_group ran: experts grouped (mvg); else one slot per expert (one token)
-    Buf tab;               // the arena's offset table of the matrix (kernels/moe_table.metal); nil: expert * bytes
+    Buf k_tmp, v_tmp, idx_k_tmp;                       // batched multi-sequence decode KV / indexer K staging
 };
 
 // Inputs of the DeltaNet recurrence of nb tokens: qkv [nb][ch], alpha and beta [nb][v heads]
 struct DnIn {
     Buf qkv, alpha, beta;
     int nb = 0;
+};
+
+struct BatchSlot {
+    SeqState* st = nullptr;
+    int64_t pos = 0;
+    int row0 = 0, nb = 0;
+    const std::vector<int32_t>* history = nullptr;
 };
 
 struct PassIn {
@@ -83,6 +92,8 @@ struct PassIn {
     Buf logits;                                     // [nb][vocab]; no buffer: the LM head is skipped
     bool prefill = false;                           // GEMMs instead of mat-vecs; nb up to the chunk
     bool mix_head = false;                          // gated read of the head without logits (for head())
+    const BatchSlot* batch = nullptr;
+    int n_batch = 0;  // > 0: batched multi-sequence decode over batch[0..n_batch), sum(nb) == in.nb
 };
 
 // One MTP pass: entries [pos, pos + nb) of the MTP head (engine/backends/hip/runtime/mega_build_mtp.cpp). The caller
@@ -155,9 +166,8 @@ public:
 
 private:
     void mv(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, int nb);
-    bool use_mma(const Mat& w, int nb) const;
-    int mv_chunk(int n) const;
     void mv_experts(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, const Slots& sl);
+    MvConfig mv_config() const;
     void norm_rows(Dispatch& d, const Buf& w, uint32_t rows, uint32_t w_rows, const Buf& xn);
     void hc_mix(Dispatch& d, const GatedResidual& gr, bool inject, int nb);
     struct HcOut {
@@ -165,11 +175,12 @@ private:
     };
     void hc_mix_to(Dispatch& d, const GatedResidual& gr, int nb, const HcOut& o);
     void hc_combine(Dispatch& d, int nb);
-    void ple(Dispatch& d, const Layer& L, Recurrent& r, int nb);
+    void copy_f32(Dispatch& d, const Buf& src, const Buf& dst, uint32_t n);
+    void ple(Dispatch& d, const Layer& L, SeqState& st, const PassIn& in);
     // i: index of the layer's buffers in the SeqState (DeltaNet or QSA)
-    void deltanet(Dispatch& d, const Layer& L, int i, SeqState& st, int nb);
-    void dn_recur(Dispatch& d, const Layer& L, int i, Recurrent& r, const DnIn& in);
-    void qsa_kv(Dispatch& d, const Layer& L, int i, SeqState& st, int64_t pos, int nb);
+    void deltanet(Dispatch& d, const Layer& L, int i, SeqState& st, const PassIn& in);
+    void dn_recur(Dispatch& d, const Layer& L, int i, Recurrent& r, const DnIn& in, const Buf& out);
+    void qsa_kv(Dispatch& d, const Layer& L, int i, SeqState& st, const PassIn& in);
     void qsa(Dispatch& d, const Layer& L, int i, SeqState& st, const PassIn& in);
     void qsa_attend(Dispatch& d, const Layer& L, int i, SeqState& st, const PassIn& in);
     void qsa_select(Dispatch& d, int i, SeqState& st, const PassIn& in);
@@ -178,9 +189,10 @@ private:
     void group(Dispatch& d, uint32_t n_expert, uint32_t slots);
     void shared_expert(Dispatch& d, const Layer& L, int nb);
     void write_inputs(const PassIn& in);
+    void append_positions(int slot, int64_t pos, int nb, int row0);
     void write_positions(int64_t pos, int nb);  // RoPE tables, completed blocks, tails of the indexer cells
     void mtp_init(const MtpHead& mtp);
-    void part(Dispatch& d, const char* name) {
+    void part(Dispatch& d, const char* name) const {
         if (split) d.enc = split(name);
     }
 
@@ -204,8 +216,12 @@ private:
     backend::PleStats ple_stats_;                // TONA_PLE_STATS
     double rows_s_ = 0, positions_s_ = 0;        // TONA_GPU_GAPS
     Scratch s_;
+    struct BlockDone {
+        int slot = 0;
+        int64_t pos = 0;
+    };
     std::vector<int> slot_of_layer_;  // index into the DeltaNet or the QSA buffers of a SeqState
-    std::vector<int64_t> blocks_;     // first positions of the indexer blocks this pass completes
+    std::vector<BlockDone> blocks_;   // completed indexer blocks of this pass (slot index and start position)
     uint32_t cold_layer_ = 0;
     bool ahead_now_ = false;
     Buf ahead_logits_, ahead_ids_, ahead_ew_, ahead_nan_;  // TONA_METAL_ARENA_AHEAD, BMAX tokens

@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/ui/theme.h"
 #include "ftxui/component/event.hpp"
 #include "ftxui/dom/elements.hpp"
 #include "ftxui/screen/screen.hpp"
@@ -21,7 +22,8 @@ bool use_color();  // false when NO_COLOR is set to anything non-empty (no-color
 
 using KeyHint = std::pair<std::string, std::string>;  // key, label (empty key renders label dim alone)
 
-// Lines in the styles of the pages
+// Lines in the styles of the pages; `paint` takes any role of core/theme.h
+ftxui::Element paint(const std::string& s, Role r);
 ftxui::Element plain(const std::string& s);
 ftxui::Element title(const std::string& s);
 ftxui::Element dim(const std::string& s);
@@ -41,6 +43,9 @@ ftxui::Elements wrap(const std::string& s, int width = 79);
 // `left` and `right` on one line, `right` flush to the edge
 ftxui::Element spread(const std::string& left, const std::string& right, int width = kWidth);
 ftxui::Element spread_good(const std::string& left, const std::string& right, int width = kWidth);
+
+// "~/.local/share/tona" for a path below the home folder
+std::string short_path(const std::string& p);
 
 // Cut to `width` glyphs with an ellipsis; pad to `width` glyphs with spaces
 std::string fit(const std::string& s, int width);
@@ -69,6 +74,8 @@ bool is_right(const ftxui::Event& e);
 
 // The cells of a rendered screen as plain text, trailing blanks cut: the text dump of a page
 std::string screen_text(const ftxui::Screen& s);
+// Renders an element into a screen of fixed size; the cells keep their colors for the tests
+ftxui::Screen render_screen(const ftxui::Element& e, int width = kWidth, int height = kHeight);
 // Renders an element into an 80 x 24 screen and returns its text
 std::string render_text(const ftxui::Element& e, int width = kWidth, int height = kHeight);
 

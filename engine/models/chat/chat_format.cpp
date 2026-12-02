@@ -3,14 +3,20 @@
 #include <stdexcept>
 
 #include "models/chat/chat_qwen3.h"
+#include "models/inkling/chat/chat_inkling.h"
 #include "models/nemotron_h/chat/chat_nemotron.h"
 
 namespace tona::server {
+
+std::string ChatFormat::forced_call(const std::string& name) const {
+    return name.empty() ? "<tool_call>\n<function=" : "<tool_call>\n<function=" + name + ">\n";
+}
 
 const ChatFormat& chat_format(ChatFamily family) {
     static const Qwen3CoderFormat qwen3;
     static const NemotronFormat nemotron;
     static const Qwen3CoderFormat qwen35(false);
+    static const InklingFormat inkling;
     switch (family) {
         case ChatFamily::Qwen3Coder:
             return qwen3;
@@ -18,6 +24,8 @@ const ChatFormat& chat_format(ChatFamily family) {
             return qwen35;
         case ChatFamily::Nemotron:
             return nemotron;
+        case ChatFamily::Inkling:
+            return inkling;
     }
     throw std::logic_error("unhandled ChatFamily");
 }

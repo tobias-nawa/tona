@@ -117,6 +117,8 @@ struct OffloadLimits {
     bool enable_mtp = true;
     int requested_prefill_chunk = 0;  // 0 = auto, < 0 = disable chunked prefill
     bool can_map_host = true;         // zero-copy pinned host tok_embd when offloaded
+    int sweep_override = 0;           // chunks per sweep, 0 = by the VRAM budget
+    int ring_depth = 0;               // layer buffers of the prefill's expert prefetch ring, 0 = off
 };
 
 struct OffloadPlan {
@@ -131,6 +133,9 @@ struct OffloadPlan {
     int n_expert = 0;
     int prefill_chunk = 0;
     int borrow_layers = 0;
+    int ring_depth = 0;  // prefetch ring of the Coder prefill: buffers and experts in each (inside the prefill pool)
+    int ring_experts = 0;
+    int sweep_chunks = 1;  // chunks the prefill runs layer by layer (their residual streams stay in VRAM)
     bool dense_fits = false;
     bool resident = false;
     bool pin_experts = false;

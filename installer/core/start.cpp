@@ -5,6 +5,7 @@
 
 #include "core/config.h"
 #include "core/context_plan.h"
+#include "core/exit_codes.h"
 #include "core/room.h"
 #include "core/sys.h"
 
@@ -38,6 +39,19 @@ bool choose(const Options& o, const Start& st, bool interactive, Selection& sel,
     return true;
 }
 
+// What the command line sets on top of the recommendation (the rest of the options is the choice of the pages)
+void apply_options(const Options& o, bool interactive, Settings& s) {
+    // the settings of a backend named on the command line are its own, not those of a configuration of another one
+    if (!o.backend.empty()) s.backend = o.backend;
+    s.unit = !o.no_service;
+    s.model_from = o.model_from;
+    if (!o.port.empty()) s.port = std::stoi(o.port);
+    if (o.autostart) s.service = true;
+    // Profiles are written only with a yes: a tick on the Finish screen (preselected) or --modify-path
+    s.modify_path = !o.no_modify_path && (interactive || o.modify_path);
+    if (!o.updates.empty()) s.update_checks = o.updates == "on";
+}
+
 }  // namespace
 
 bool make_start(const Options& o, const Target& t, bool interactive, Start& out, FlowError& err) {
@@ -46,7 +60,9 @@ bool make_start(const Options& o, const Target& t, bool interactive, Start& out,
     // once per run (0.3 s): the Mac's unified memory comes from its chip, not from a measurement
     if (st.h.os != "macos") st.h.ram_gbs = measure_ram_gbs(st.h.cores);
     st.h.disk_speed = t.release ? measure_disk(t.dir(), largest_model_file(t.models_dir)) : measure_disk(t.repo);
-    st.module = find_module(st.h);
+    // --backend names a module the hardware would not pick (cpu); an unknown name is a usage error
+    st.module = o.backend.empty() ? find_module(st.h) : find_module_named(o.backend);
+    if (!o.backend.empty() && !st.module) return err = {kExitUsage, "unknown backend: " + o.backend}, false;
     st.match = match_hw_class(st.h);
     st.recommended = st.module ? st.module->recommend(st.h) : Settings{};
     st.settings = with_conf(st.recommended, t, o, st.had_conf);
@@ -58,12 +74,7 @@ bool make_start(const Options& o, const Target& t, bool interactive, Start& out,
         apply_room(st.settings, room_plan(st.h, server, p, st.settings.vram_gb), server, p);
     }
     resolve_context(st.module, st.settings);
-    st.settings.model_from = o.model_from;
-    if (!o.port.empty()) st.settings.port = std::stoi(o.port);
-    if (o.autostart) st.settings.service = true;
-    // Profiles are written only with a yes: a tick on the Finish screen (preselected) or --modify-path
-    st.settings.modify_path = !o.no_modify_path && (interactive || o.modify_path);
-    if (!o.updates.empty()) st.settings.update_checks = o.updates == "on";
+    apply_options(o, interactive, st.settings);
     out = std::move(st);
     return true;
 }

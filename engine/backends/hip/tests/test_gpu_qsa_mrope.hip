@@ -124,6 +124,77 @@ void check_axes(const Inputs& in) {
     }
 }
 
+// The indexer layers (Coder): pool blocks of BLK positions and the indexer query, with the same launch
+constexpr int BLK = 4, IH = 2, IDIM = 128, NB = N / BLK;  // N = 6 tokens complete one block (positions 0 to 3)
+
+struct IdxOut {
+    std::vector<float> pool, iq;
+};
+
+// pos0 = 0 or a multiple of BLK, all raw keys in this chunk (the ring is not read). pool_axes: one triple per token or
+// empty (first member index + rdelta)
+IdxOut run_idx(const Inputs& in, int64_t pos0, int64_t rdelta, bool mrope, const std::vector<int32_t>& axes,
+               const std::vector<int32_t>& pool_axes) {
+    std::mt19937 rng(11);
+    std::normal_distribution<float> nd;
+    std::vector<float> rk((size_t)N * IDIM), iq((size_t)N * IH * IDIM), kn(IDIM), qw(IDIM);
+    for (auto* v : {&rk, &iq, &kn, &qw})
+        for (float& x : *v) x = nd(rng);
+    const auto qfull = upload(in.qfull), tk = upload(in.tk), tv = upload(in.tv), qwd = upload(in.qw),
+               kw = upload(in.kw);
+    const auto rkd = upload(rk), iqd = upload(iq), knd = upload(kn), qwi = upload(qw);
+    const size_t qn_n = (size_t)N * NH * HD, kv_n = (size_t)(pos0 + N) * ROW,
+                 pool_n = (size_t)(pos0 / BLK + NB + 1) * IDIM;
+    DeviceBuffer qn(qn_n * sizeof(float)), g(qn_n * sizeof(float)), kv(kv_n), pool(pool_n * sizeof(float));
+    CHECK(hipMemset(kv.get(), 0, kv_n));
+    CHECK(hipMemset(pool.get(), 0, pool_n * sizeof(float)));
+    DeviceBuffer ax(axes.empty() ? 4 : axes.size() * sizeof(int32_t)),
+        pax(pool_axes.empty() ? 4 : pool_axes.size() * 4);
+    if (!axes.empty()) CHECK(hipMemcpy(ax.get(), axes.data(), axes.size() * 4, hipMemcpyHostToDevice));
+    if (!pool_axes.empty()) CHECK(hipMemcpy(pax.get(), pool_axes.data(), pool_axes.size() * 4, hipMemcpyHostToDevice));
+    tona::gpu::QsaPrepArgs a{};
+    a.qfull = qfull->get<float>(), a.qn = qn.get<float>(), a.g = g.get<float>(), a.q_norm = qwd->get<float>();
+    a.tk = tk->get<float>(), a.k_norm = kw->get<float>(), a.tv = tv->get<float>(), a.kv = kv.get<uint8_t>(),
+    a.row = ROW;
+    a.rk = rkd->get<float>(), a.ring = nullptr, a.pool = pool.get<float>(), a.idx_k_norm = knd->get<float>();
+    a.iq = iqd->get<float>(), a.idx_q_norm = qwi->get<float>();
+    a.n = N, a.pos0 = pos0, a.nh = NH, a.nkv = NKV, a.hd = HD, a.idim = IDIM, a.ih = IH, a.blk = BLK, a.eps = 1e-6f;
+    a.base = 1e7f;
+    tona::gpu::QsaMrope m;
+    if (mrope)
+        m = {rdelta, axes.empty() ? nullptr : ax.get<int32_t>(), pool_axes.empty() ? nullptr : pax.get<int32_t>()};
+    tona::gpu::launch_qsa_prep(a, nullptr, m);
+    CHECK(hipDeviceSynchronize());
+    return {download<float>(pool, pool_n), download<float>(*iqd, (size_t)N * IH * IDIM)};
+}
+
+void check_indexer(const Inputs& in) {
+    const IdxOut base = run_idx(in, 0, 0, false, {}, {});
+    // 1. Identity triples (the pool one: the first member's) are the plain RoPE
+    std::vector<std::array<int, 3>> t, pt;
+    for (int i = 0; i < N; i++) t.push_back({i, i, i}), pt.push_back({i + 1 >= BLK ? i + 1 - BLK : 0, 0, 0});
+    for (auto& x : pt) x = {x[0], x[0], x[0]};
+    const IdxOut id = run_idx(in, 0, 0, true, triples(t), triples(pt));
+    EXPECT(same(base.pool.data(), id.pool.data(), base.pool.size() * 4));
+    EXPECT(same(base.iq.data(), id.iq.data(), base.iq.size() * 4));
+    // 2. A delta moves the indexer query and the pooled key like the cache index it adds (BLK-aligned)
+    const IdxOut sh = run_idx(in, 0, 8, true, {}, {}), mv = run_idx(in, 8, 0, false, {}, {});
+    EXPECT(same(sh.iq.data(), mv.iq.data(), sh.iq.size() * 4));
+    EXPECT(same(sh.pool.data(), mv.pool.data() + (size_t)2 * IDIM, (size_t)NB * IDIM * 4));
+    // 3. The pooled key follows the axes of its first member: only the pairs of that axis change with it
+    const IdxOut mixed = run_idx(in, 0, 0, true, triples(t), triples({{}, {}, {}, {5, 9, 20}, {}, {}}));
+    for (int axis = 0; axis < 3; axis++) {
+        std::array<int, 3> e = {5, 9, 20};
+        e = {e[axis], e[axis], e[axis]};
+        const IdxOut one = run_idx(in, 0, 0, true, triples(t), triples({{}, {}, {}, e, {}, {}}));
+        for (int d = 0; d < IDIM; d++) {
+            const bool rotated = d < 64;
+            if (rotated ? d % 32 % 3 != axis : axis != 0) continue;
+            EXPECT(same(&mixed.pool[(size_t)d], &one.pool[(size_t)d], 4));
+        }
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -132,5 +203,6 @@ int main() {
         check_identity(in);
         check_delta(in);
         check_axes(in);
+        check_indexer(in);
     });
 }
