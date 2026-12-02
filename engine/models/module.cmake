@@ -21,5 +21,6 @@ tona_unit_test(qwen35moe SOURCES ${CMAKE_CURRENT_LIST_DIR}/qwen35moe/tests/test_
 tona_unit_test(nemotron_h SOURCES ${CMAKE_CURRENT_LIST_DIR}/nemotron_h/tests/test_nemotron_h.cpp LIBS tona_cpu)
 tona_unit_test(inkling2_loop SOURCES ${CMAKE_CURRENT_LIST_DIR}/inkling/tests/test_inkling2_loop.cpp LIBS tona_cpu)
 tona_unit_test(ple_prefetch SOURCES ${CMAKE_CURRENT_LIST_DIR}/qwen4exp/tests/test_ple_prefetch.cpp)
+tona_unit_test(qwen4exp_hparams SOURCES ${CMAKE_CURRENT_LIST_DIR}/qwen4exp/tests/test_qwen4exp_hparams.cpp LIBS tona_model)
 tona_unit_test(rope_yarn SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_rope_yarn.cpp ARGS
     ${PROJECT_SOURCE_DIR}/testing/data/yarn_ref.txt)
