@@ -15,6 +15,7 @@ namespace tona::cuda {
 constexpr int kIkDraftHd = 128;
 constexpr int kIkDraftTaps = 4;
 constexpr int kIkDraftMarkovBlocks = 512;
+constexpr int kIkDraftAttnSplits = 16;
 
 // Copies src [nt][d] into dst [nt][n_taps][d] at tap slot `tap`. grid (ceil(nt*d / 256)), 256 threads
 static __global__ void k_ik_copy_tap(const float* src, float* dst, int d, int n_taps, int tap, int nt) {
@@ -88,25 +89,30 @@ static __global__ void k_ik_dspark_write_v(const float* v, __half* dst_kv, int n
 }
 
 struct IkDraftAttnArgs {
-    const float *q, *k_blk, *v_blk;  // [nb][nh/nkv][128]
-    const __half *kc, *vc;           // [cache_len][nkv][128]
-    float* out;                      // [nb][nh][128]
-    int nh, nkv, nb, ring, swa;
+    const float *q, *k_blk, *v_blk;   // [nb][nh/nkv][128]
+    const __half *kc, *vc;            // [cache_len][nkv][128]
+    float *part_o, *part_m, *part_s;  // [nb][nh][splits][128], [nb][nh][splits]
+    float* out;                       // [nb][nh][128]
+    int nh, nkv, nb, ring, swa, splits;
     int64_t pos;  // number of cached context positions before this draft block
 };
 
-// Non-causal GQA attention over [ctx_start..pos) in kc/vc + [0..nb) in k_blk/v_blk. grid (nh, nb), 128 threads
-static __global__ void k_ik_dspark_attn(IkDraftAttnArgs a) {
+// Split-K stage 1: each block (h, t, sp) attends over its slice of [c0..pos) plus (on sp==0) the nb block tokens.
+// grid (nh, nb, splits), 128 threads
+static __global__ void k_ik_dspark_attn_s1(IkDraftAttnArgs a) {
     __shared__ float q_s[kIkDraftHd];
     __shared__ float red[4];
-    const int h = blockIdx.x, t = blockIdx.y, i = threadIdx.x;
+    const int h = blockIdx.x, t = blockIdx.y, sp = blockIdx.z, i = threadIdx.x;
     const int kvh = h / (a.nh / a.nkv);
     const float scale = 0.08838834764831845f;  // 1 / sqrt(128)
     q_s[i] = a.q[((int64_t)t * a.nh + h) * kIkDraftHd + i] * scale;
     __syncthreads();
     const int64_t c0 = a.swa > 0 && a.pos > a.swa ? a.pos - a.swa : 0;
+    const int64_t total = a.pos - c0;
+    const int64_t chunk = (total + a.splits - 1) / a.splits;
+    const int64_t p_beg = c0 + sp * chunk, p_end = min(a.pos, p_beg + chunk);
     float mx = -INFINITY, sum = 0.0f, acc = 0.0f;
-    for (int64_t p = c0; p < a.pos; ++p) {
+    for (int64_t p = p_beg; p < p_end; ++p) {
         const int64_t slot = a.ring > 0 ? (p % a.ring) : p;
         const int64_t off = (slot * a.nkv + kvh) * kIkDraftHd + i;
         const float dot = ik_block_sum_f(q_s[i] * __half2float(a.kc[off]), red);
@@ -116,14 +122,39 @@ static __global__ void k_ik_dspark_attn(IkDraftAttnArgs a) {
         sum = sum * old_s + cur_s;
         mx = nm;
     }
-    for (int b = 0; b < a.nb; ++b) {
-        const int64_t off = ((int64_t)b * a.nkv + kvh) * kIkDraftHd + i;
-        const float dot = ik_block_sum_f(q_s[i] * a.k_blk[off], red);
-        const float nm = fmaxf(mx, dot);
-        const float old_s = expf(mx - nm), cur_s = expf(dot - nm);
-        acc = acc * old_s + cur_s * a.v_blk[off];
-        sum = sum * old_s + cur_s;
-        mx = nm;
+    if (sp == 0) {
+        for (int b = 0; b < a.nb; ++b) {
+            const int64_t off = ((int64_t)b * a.nkv + kvh) * kIkDraftHd + i;
+            const float dot = ik_block_sum_f(q_s[i] * a.k_blk[off], red);
+            const float nm = fmaxf(mx, dot);
+            const float old_s = expf(mx - nm), cur_s = expf(dot - nm);
+            acc = acc * old_s + cur_s * a.v_blk[off];
+            sum = sum * old_s + cur_s;
+            mx = nm;
+        }
+    }
+    if (a.splits == 1) {
+        a.out[((int64_t)t * a.nh + h) * kIkDraftHd + i] = sum > 0.0f ? acc / sum : 0.0f;
+        return;
+    }
+    const int64_t pidx = ((int64_t)t * a.nh + h) * a.splits + sp;
+    a.part_o[pidx * kIkDraftHd + i] = acc;
+    if (i == 0) a.part_m[pidx] = mx, a.part_s[pidx] = sum;
+}
+
+// Split-K stage 2: merges a.splits partials per (h, t). grid (nh, nb), 128 threads
+static __global__ void k_ik_dspark_attn_s2(IkDraftAttnArgs a) {
+    const int h = blockIdx.x, t = blockIdx.y, i = threadIdx.x;
+    const int64_t base = ((int64_t)t * a.nh + h) * a.splits;
+    float mx = -INFINITY;
+    for (int sp = 0; sp < a.splits; ++sp) mx = fmaxf(mx, a.part_m[base + sp]);
+    float sum = 0.0f, acc = 0.0f;
+    for (int sp = 0; sp < a.splits; ++sp) {
+        const float s = a.part_s[base + sp];
+        if (s <= 0.0f) continue;
+        const float w = expf(a.part_m[base + sp] - mx);
+        acc += w * a.part_o[(base + sp) * kIkDraftHd + i];
+        sum += w * s;
     }
     a.out[((int64_t)t * a.nh + h) * kIkDraftHd + i] = sum > 0.0f ? acc / sum : 0.0f;
 }

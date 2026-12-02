@@ -37,6 +37,7 @@ struct IkQuantX {
 // The state of one visit: convolution histories of K, V, the attention output and the MoE output, and the KV cache
 struct IkSlot {
     DevBuf hist_k, hist_v, hist_o, hist_f, kc, vc;
+    DevBuf trail_k, trail_v, trail_o, trail_f;  // [taps - 1 + 8][channels] for zero-replay partial commit
     bool local = false;
 };
 
@@ -146,6 +147,9 @@ struct IkForward::Impl {
     DevBuf gpairs, gtasks, gcount;  // the GEMM work lists (ik_prefill.cu)
     std::vector<int64_t> feat_taps;
     DevBuf feat_buf;  // [max_pass][feat_taps.size()][d] floats on device
+    bool can_tail_only(const Inkling2Visit& v) const {
+        return v.slot == h.n_visits() - 1 && !trace && n_logits == 0 && feat_taps.empty() && nt > (int)h.conv;
+    }
     IkProf prof;
     IkQuantX qx_in, qx_o, qx_y, qx_act, qx_head;
 };

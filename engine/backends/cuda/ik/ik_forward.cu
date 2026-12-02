@@ -29,13 +29,17 @@ IkForward::Impl::Impl(const Inkling2LoopModel& model, int64_t max_ctx_, int max_
     blocks.resize(kBlockPool);
     bank.resize(kBankPool);
     slots.resize(h.n_visits());
-    const size_t kv = (size_t)h.n_head_kv * h.head_dim, hist = (size_t)(h.conv - 1);
+    const size_t kv = (size_t)h.n_head_kv * h.head_dim, hist = (size_t)(h.conv - 1), trail = hist + 8;
     for (const Inkling2Visit& v : sched) {
         IkSlot& s = slots[v.slot];
         s.hist_k.alloc(hist * kv * 4);
         s.hist_v.alloc(hist * kv * 4);
         s.hist_o.alloc(hist * h.d * 4);
         s.hist_f.alloc(hist * h.d * 4);
+        s.trail_k.alloc(trail * kv * 4);
+        s.trail_v.alloc(trail * kv * 4);
+        s.trail_o.alloc(trail * h.d * 4);
+        s.trail_f.alloc(trail * h.d * 4);
         s.local = h.is_local(v.layer);
         const size_t rows = s.local ? (size_t)ring_len : (size_t)max_ctx;
         s.kc.alloc(rows * kv * 2);

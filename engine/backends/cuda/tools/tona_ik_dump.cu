@@ -416,7 +416,6 @@ int dspark_run(tona::cuda::IkForward& fw, tona::cuda::IkDrafter& dr, const tona:
         const int nb = (int)blk.size();
         const int64_t p0 = fw.pos();
         const auto tv0 = std::chrono::steady_clock::now();
-        fw.mark_hist();
         fw.forward(blk.data(), nb, nb, lg.data());
         int acc = 0;
         for (int i = 0; i < k; ++i) {
@@ -436,9 +435,8 @@ int dspark_run(tona::cuda::IkForward& fw, tona::cuda::IkDrafter& dr, const tona:
         const int m = acc + 1;
         dr.inject(fw.feat_dev(), m, p0, st);
         if (m < nb) {
-            fw.rewind_hist();
-            fw.set_pos(p0);
-            fw.forward(blk.data(), m, 0, nullptr);
+            fw.commit_hist(m);
+            fw.set_pos(p0 + m);
         }
         verify_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tv0).count();
         ++steps;

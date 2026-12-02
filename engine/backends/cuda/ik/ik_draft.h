@@ -58,6 +58,7 @@ private:
     void alloc_scratch();
     void run_markov_head(int32_t anchor_tok, int nd, cudaStream_t st);
     void mv(const Mat& m, const float* x, float* y, int nb, cudaStream_t st);
+    void mv_preq(const Mat& m, const float* x, float* y, int nb, cudaStream_t st);
 
     const Inkling2LoopModel& target_;
     int d_ = 0, ff_ = 0, nh_ = 0, nkv_ = 0, block_size_ = 8, markov_rank_ = 256, vocab_real_ = 0;
@@ -72,7 +73,7 @@ private:
     DevBuf markov_ctx_mix_, markov_ctx_norm_, markov_w1_, markov_w2_, markov_w2_b_, joint_proj_, joint_proj_b_;
 
     // Persistent scratch & pinned host buffers
-    DevBuf f_rnn_, ctx_tmp_, x_, xn_, q_, k_, v_, attn_o_, g_, u_, act_, xq_, xm_;
+    DevBuf f_rnn_, ctx_tmp_, x_, xn_, q_, k_, v_, attn_o_, part_o_, part_m_, part_s_, g_, u_, act_, xq_, xm_;
     DevBuf hidden_, base_logits_, rnn_state_, joint_in_, joint_out_, markov_vec_;
     DevBuf markov_parts_, prev_tok_dev_, out_tok_dev_, out_prob_dev_;
     PinnedBuf host_anchor_, host_out_tok_, host_out_prob_;

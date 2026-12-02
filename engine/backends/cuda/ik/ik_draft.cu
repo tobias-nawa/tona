@@ -14,9 +14,9 @@ namespace tona::cuda {
 
 namespace {
 
-const TensorInfo& need(const Gguf& g, const std::string& name) {
-    const TensorInfo* t = g.find(name);
-    if (!t) throw std::runtime_error("IkDrafter: missing tensor " + name);
+const TensorInfo& need(const Gguf& g, std::string_view name) {
+    const TensorInfo* t = g.find(std::string(name));
+    if (!t) throw std::runtime_error("IkDrafter: missing tensor " + std::string(name));
     return *t;
 }
 
@@ -59,13 +59,17 @@ DevBuf IkDrafter::upload_raw(const TensorInfo& t) {
     return b;
 }
 
-void IkDrafter::mv(const Mat& m, const float* x, float* y, int nb, cudaStream_t st) {
-    kern::launch_quantize_q8(x, xq_.as<int8_t>(), xm_.as<kern::Q8Meta>(), m.k, nb, st);
+void IkDrafter::mv_preq(const Mat& m, const float* x, float* y, int nb, cudaStream_t st) {
     kern::MatvecArgs a{};
     a.w = m.buf.as<uint8_t>(), a.xq = xq_.as<int8_t>(), a.meta = xm_.as<kern::Q8Meta>(), a.xf = x, a.y = y;
     a.row_bytes = m.row_bytes, a.exp_bytes = m.row_bytes * m.out_rows;
     a.k = m.k, a.out_rows = m.out_rows, a.n_used = 1, a.nb = nb, a.x_div = 1;
     kern::launch_matvec(m.type, a, st);
+}
+
+void IkDrafter::mv(const Mat& m, const float* x, float* y, int nb, cudaStream_t st) {
+    kern::launch_quantize_q8(x, xq_.as<int8_t>(), xm_.as<kern::Q8Meta>(), m.k, nb, st);
+    mv_preq(m, x, y, nb, st);
 }
 
 IkDrafter::IkDrafter(const Gguf& g, const Inkling2LoopModel& target, int64_t max_ctx)
@@ -142,6 +146,9 @@ void IkDrafter::alloc_scratch() {
     x_.alloc(8 * (size_t)d_ * 4), xn_.alloc(8 * (size_t)d_ * 4);
     q_.alloc(8 * (size_t)nh_ * kIkDraftHd * 4), k_.alloc(8 * (size_t)nkv_ * kIkDraftHd * 4);
     v_.alloc(8 * (size_t)nkv_ * kIkDraftHd * 4), attn_o_.alloc(8 * (size_t)nh_ * kIkDraftHd * 4);
+    part_o_.alloc(8 * (size_t)nh_ * kIkDraftAttnSplits * kIkDraftHd * 4);
+    part_m_.alloc(8 * (size_t)nh_ * kIkDraftAttnSplits * 4);
+    part_s_.alloc(8 * (size_t)nh_ * kIkDraftAttnSplits * 4);
     g_.alloc(8 * (size_t)ff_ * 4), u_.alloc(8 * (size_t)ff_ * 4), act_.alloc(8 * (size_t)ff_ * 4);
     xq_.alloc(8 * max_k), xm_.alloc(8 * (max_k / 32) * sizeof(kern::Q8Meta));
     hidden_.alloc(8 * (size_t)d_ * 4);
@@ -169,8 +176,9 @@ void IkDrafter::inject(const float* feats_dev, int n_tok, int64_t pos_start, cud
         for (Layer& L : layers_) {
             k_ik_dspark_ctx_mix<<<c, 256, 0, st>>>(fp, L.ctx_mix.as<float>(), L.ctx_norm.as<float>(),
                                                    ctx_tmp_.as<float>(), d_, eps_);
-            mv(L.k_ctx, ctx_tmp_.as<float>(), k_.as<float>(), c, st);
-            mv(L.v_ctx, ctx_tmp_.as<float>(), v_.as<float>(), c, st);
+            kern::launch_quantize_q8(ctx_tmp_.as<float>(), xq_.as<int8_t>(), xm_.as<kern::Q8Meta>(), d_, c, st);
+            mv_preq(L.k_ctx, ctx_tmp_.as<float>(), k_.as<float>(), c, st);
+            mv_preq(L.v_ctx, ctx_tmp_.as<float>(), v_.as<float>(), c, st);
             k_ik_dspark_qk_rope<<<dim3(nkv_, c), kIkDraftHd, 0, st>>>({k_.as<float>(), L.k_ctx_norm.as<float>(),
                                                                        L.kc.as<__half>(), nkv_, L.ring, pos_start + off,
                                                                        rope_base_, eps_});
@@ -195,22 +203,41 @@ void IkDrafter::draft(const IkDraftReq& req, std::vector<int32_t>& out_tokens, s
 
     for (Layer& L : layers_) {
         launch_ik_rmsnorm({x_.as<float>(), L.attn_norm.as<float>(), xn_.as<float>(), d_, nb, eps_}, st);
-        mv(L.q, xn_.as<float>(), q_.as<float>(), nb, st);
-        mv(L.k, xn_.as<float>(), k_.as<float>(), nb, st);
-        mv(L.v, xn_.as<float>(), v_.as<float>(), nb, st);
+        kern::launch_quantize_q8(xn_.as<float>(), xq_.as<int8_t>(), xm_.as<kern::Q8Meta>(), d_, nb, st);
+        mv_preq(L.q, xn_.as<float>(), q_.as<float>(), nb, st);
+        mv_preq(L.k, xn_.as<float>(), k_.as<float>(), nb, st);
+        mv_preq(L.v, xn_.as<float>(), v_.as<float>(), nb, st);
         k_ik_dspark_qk_rope<<<dim3(nh_, nb), kIkDraftHd, 0, st>>>(
             {q_.as<float>(), L.q_norm.as<float>(), nullptr, nh_, 0, req.pos, rope_base_, eps_});
         k_ik_dspark_qk_rope<<<dim3(nkv_, nb), kIkDraftHd, 0, st>>>(
             {k_.as<float>(), L.k_norm.as<float>(), nullptr, nkv_, 0, req.pos, rope_base_, eps_});
-        k_ik_dspark_attn<<<dim3(nh_, nb), kIkDraftHd, 0, st>>>(
-            {q_.as<float>(), k_.as<float>(), v_.as<float>(), L.kc.as<__half>(), L.vc.as<__half>(), attn_o_.as<float>(),
-             nh_, nkv_, nb, L.ring, L.swa, req.pos});
+        const int64_t span = L.swa > 0 && req.pos > L.swa ? L.swa : req.pos;
+        const int splits = span >= 256 ? kIkDraftAttnSplits : 1;
+        const IkDraftAttnArgs aa{q_.as<float>(),
+                                 k_.as<float>(),
+                                 v_.as<float>(),
+                                 L.kc.as<__half>(),
+                                 L.vc.as<__half>(),
+                                 part_o_.as<float>(),
+                                 part_m_.as<float>(),
+                                 part_s_.as<float>(),
+                                 attn_o_.as<float>(),
+                                 nh_,
+                                 nkv_,
+                                 nb,
+                                 L.ring,
+                                 L.swa,
+                                 splits,
+                                 req.pos};
+        k_ik_dspark_attn_s1<<<dim3(nh_, nb, splits), kIkDraftHd, 0, st>>>(aa);
+        if (splits > 1) k_ik_dspark_attn_s2<<<dim3(nh_, nb), kIkDraftHd, 0, st>>>(aa);
         mv(L.o, attn_o_.as<float>(), xn_.as<float>(), nb, st);
         k_ik_add<<<(unsigned)((nb * d_ + 255) / 256), 256, 0, st>>>(x_.as<float>(), xn_.as<float>(), (int64_t)nb * d_);
 
         launch_ik_rmsnorm({x_.as<float>(), L.ffn_norm.as<float>(), xn_.as<float>(), d_, nb, eps_}, st);
-        mv(L.gate, xn_.as<float>(), g_.as<float>(), nb, st);
-        mv(L.up, xn_.as<float>(), u_.as<float>(), nb, st);
+        kern::launch_quantize_q8(xn_.as<float>(), xq_.as<int8_t>(), xm_.as<kern::Q8Meta>(), d_, nb, st);
+        mv_preq(L.gate, xn_.as<float>(), g_.as<float>(), nb, st);
+        mv_preq(L.up, xn_.as<float>(), u_.as<float>(), nb, st);
         k_ik_dspark_swiglu<<<(unsigned)(((int64_t)nb * ff_ + 255) / 256), 256, 0, st>>>(
             g_.as<float>(), u_.as<float>(), act_.as<float>(), (int64_t)nb * ff_);
         mv(L.down, act_.as<float>(), xn_.as<float>(), nb, st);

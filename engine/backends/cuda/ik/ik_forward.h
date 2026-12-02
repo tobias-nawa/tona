@@ -46,9 +46,11 @@ public:
     void import_saved(const uint8_t* host);
     void export_kv(uint8_t* host, int64_t n_pos) const;
     void import_kv(const uint8_t* host, int64_t n_pos);
-    // The convolution histories only, to roll a pass back: mark before it, rewind after it
+    // The convolution histories only, to roll a pass back: mark before it, rewind after it, or commit_hist(m) to
+    // restore the exact histories after m accepted tokens of the last narrow pass without re-running the forward pass.
     void mark_hist();
     void rewind_hist();
+    void commit_hist(int m);
 
     // Target feature taps for DSpark drafting: call before warm() with the visit indices (0..n_visits, where n_visits
     // is the post-output_norm hidden state). After forward(), feat_dev() holds [n][n_taps][d] floats on device.
