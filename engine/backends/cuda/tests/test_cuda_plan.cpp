@@ -10,6 +10,7 @@
 #include "backends/cuda/prefetch_gate.h"
 #include "backends/cuda/q4_plan.h"
 #include "backends/cuda/share_model.h"
+#include "backends/cuda/split_pick.h"
 #include "testing/test_support.h"
 
 namespace {
@@ -413,6 +414,23 @@ void test_prefetch_gate() {
 
 }  // namespace
 
+void test_split_pick() {
+    const int c[] = {32, 64, 128};
+    const double flat[] = {10.0, 9.95, 10.0};  // within 1 % of the best: the default stays
+    EXPECT(pick_split(c, flat, 3, 128) == 128);
+    const double fast64[] = {10.0, 8.0, 10.0};
+    EXPECT(pick_split(c, fast64, 3, 128) == 64);
+    const double fast32[] = {7.0, 8.0, 10.0};
+    EXPECT(pick_split(c, fast32, 3, 128) == 32 && pick_split(c, fast32, 3, 16) == 32);
+    // the model on the GPUs it was fitted and checked on (measured best of the sweep in the comment)
+    const int c4[] = {32, 64, 128, 256};
+    EXPECT(split_formula(AttnModel{128, 1008.0, 16, 2, 256}, c4, 3) == 128);  // RTX 4090, Ornith: 128
+    EXPECT(split_formula(AttnModel{128, 1008.0, 32, 4, 256}, c4, 3) == 64);   // RTX 4090, four KV heads: 64
+    // RTX 5060 Ti, Ornith: the best is 64, the model says 128 (9 % off); the timing at start corrects it
+    EXPECT(split_formula(AttnModel{36, 448.0, 16, 2, 256}, c4, 3) == 128);
+    EXPECT(split_formula(AttnModel{36, 448.0, 32, 4, 256}, c4, 3) == 64);  // four KV heads: the best is 32 (5 % off)
+}
+
 int main() {
     return tona::test::run("cuda plan", [] {
         test_arch_and_types();
@@ -421,6 +439,7 @@ int main() {
         test_share_model();
         test_prefetch_gate();
         test_calibration_timing();
+        test_split_pick();
         test_resident_and_offload_plan();
         test_lru_cache();
         test_mtp_and_prefill_plan();
