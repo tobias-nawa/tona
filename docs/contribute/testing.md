@@ -36,8 +36,11 @@ into `work/diag` (no measurable cost; up to ~45 GB per fault; newest dump kept, 
 Per area and job: the table at the top of `.github/workflows/tests.yml`. `fuzz.yml` (also for shared code) and CodeQL
 keep their own triggers.
 
-- **Red main first.** A failed push run on `main` is fixed or reverted before anything else merges; the fix goes in as
-  its own pull request.
+- **Red main first.** A failed push run on `main` opens an issue labelled `main-red` (`scripts/ci-main-health.sh`, one
+  per workflow; the next passing run closes it). It is fixed or reverted before anything else merges; the fix goes in
+  as its own pull request.
+- **Decision: more than two red push runs on `main` in a week moves the heavy jobs into a merge queue**, because then
+  testing after the merge costs more than it saves (#263).
 - **The full matrix for a branch:** `gh workflow run tests.yml --ref <branch>` (every job, on the branch head), before
   marking a risky change ready, e.g. one that touches `#ifdef _WIN32` code in a shared file.
 - **Less load per pull request:** run `just ready` before the first push; push fixes as one batch, every push starts a
