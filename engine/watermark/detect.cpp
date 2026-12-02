@@ -1,5 +1,6 @@
 #include "watermark/detect.h"
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <unordered_set>

@@ -60,49 +60,49 @@ struct PrefillInfo {
 // A running generation of one conversation: state between passes, so that several conversations can run in one pass
 // (Generator::advance). The fields belong to the generator.
 struct Stream {
-    // Text mark: the cursor after the committed tokens, the contexts marked so far; off for greedy and for requests
-    // that did not ask for it
-    bool wm = false;
-    watermark::Cursor wm_base;
-    std::unordered_set<uint64_t> wm_seen;
-    // TONA_WM_STATS: the model's own probabilities of the tokens drawn (research/88-text-watermark.md, quality)
-    int wm_n = 0, wm_marked = 0;
-    double wm_nll = 0, wm_ent = 0;
-    int slot = 0;  // slot in the megakernel
-    int max_tokens = 0;
+    // Largest alignment (8-byte) fields first to avoid excessive padding (clang-analyzer-optin.performance.Padding)
+    double wm_nll = 0,
+           wm_ent = 0;  // TONA_WM_STATS: model probabilities of drawn tokens (research/88-text-watermark.md)
+    double weight = 1;  // priority when drafts are shared across conversations
+    double ms_drf = 0;
+    double prev_e = 2.5;
+    double ch_e = 1, ch_run = 1, ch_best_rate = 0, ch_w = 1, ch_eo = 0;
+    int64_t probe = 0;
+    int64_t passes = 0, gen_tokens = 0, sfx_passes = 0, sfx_tokens = 0;
+    std::chrono::steady_clock::time_point gate_t0;
+    std::chrono::steady_clock::time_point ch_t0;
+    backend::MtpPick ch_pk;
     std::function<bool(int32_t)> on_token;
     Sampling smp;
-    double weight = 1;  // priority when drafts are shared across conversations
-    bool greedy = true, qs = false, done = false;
-    Stop why = Stop::length;
+    std::unordered_set<uint64_t> wm_seen;  // contexts marked so far
     std::mt19937_64 rng;
-    int32_t last = -1;
-    int n = 0, think_left = -1;
     std::deque<int32_t> forced;
     // Pass: block (last + drafts), distributions q of the drafts, raw and calibrated probabilities
     std::vector<int32_t> blk, sfx;
     std::vector<Dist> qd;
     std::vector<double> raw_q, pc;
     std::vector<float> probs;
-    bool from_sfx = false, forcing = false, fixed = false;  // fixed: do not shorten the block (history, forcing, probe)
-    int nd = 0;
-    double ms_drf = 0;
     spec::DraftCalib<7> calib[2], mcal[2];
-    spec::CycleGate gate;  // block drafter on or off per cycle (draft.cpp); gate_on: this cycle is timed for it
-    std::chrono::steady_clock::time_point gate_t0;
-    bool gate_on = false;
-    int64_t probe = 0;
-    bool full = true;
-    int64_t passes = 0, gen_tokens = 0, sfx_passes = 0, sfx_tokens = 0;
+    spec::CycleGate gate;  // block drafter on or off per cycle (draft.cpp)
+    SuffixIndex sfx_idx;   // owned per stream so parked conversations keep exact suffix history across slot moves
+    // 4-byte fields
+    watermark::Cursor wm_base;
+    int wm_n = 0, wm_marked = 0;
+    int slot = 0;  // slot in the megakernel
+    int max_tokens = 0;
+    Stop why = Stop::length;
+    int32_t last = -1;
+    int n = 0, think_left = -1;
+    int nd = 0;
     int prev_n = 3;  // block size and accepted + 1 in the last pass: expectation for the other conversations
-    double prev_e = 2.5;
-    // Running MTP head chain (chain_*): proposal, expectation, best rate and length, step, limit
-    backend::MtpPick ch_pk;
-    double ch_e = 1, ch_run = 1, ch_best_rate = 0, ch_w = 1, ch_eo = 0;
     int ch_best = 0, ch_i = 0, ch_nmax = 0, ch_no = 0;
+    // 1-byte fields
+    bool wm = false;  // text mark: off for greedy and for requests that did not ask for it
+    bool greedy = true, qs = false, done = false;
+    bool from_sfx = false, forcing = false, fixed = false;  // fixed: do not shorten the block (history, forcing, probe)
+    bool gate_on = false;                                   // this cycle is timed for gate
+    bool full = true;
     bool ch_probe = false, ch_multi = false;
-    std::chrono::steady_clock::time_point ch_t0;
-    SuffixIndex sfx_idx;  // owned per stream so parked conversations keep exact suffix history across slot moves
 };
 
 // Stashed state of a parked mid-generation conversation (in RAM or spilled to a temporary .park SSD file).
