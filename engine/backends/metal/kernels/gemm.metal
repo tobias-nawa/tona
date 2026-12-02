@@ -178,4 +178,5 @@ template [[host_name("gemv_narrow_Q6KT")]] kernel void gemv_narrow<Q6KT>(device 
                                                                         uint);
 GEMM(IQ3S)
 GEMM(Q20)
+GEMM(NVFP4)
 // clang-format on

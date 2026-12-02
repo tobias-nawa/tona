@@ -109,22 +109,48 @@ void test_models_page_keys() {
     EXPECT(rows.size() == 4);
     EXPECT(rows[0].card->name == "Coder" && rows[0].loaded && rows[1].card->name == "Ornith");
     EXPECT(rows[2].section == ModelRow::Section::ToDownload && rows[3].section == ModelRow::Section::Coming);
+    // The list orders by group and score: Coder, Bolt, Ornith (the alternative), then the coming card
+    EXPECT(selected_model(s, rows)->card->name == "Coder");
+    handle_key(s, code(KeyCode::Down));
+    EXPECT(selected_model(s, rows)->card->name == "Bolt");
     handle_key(s, code(KeyCode::Down));
     const Action asked = handle_key(s, code(KeyCode::Enter));  // Enter on Ornith opens the dialog, nothing happens yet
     EXPECT(asked.kind == ActionKind::None && s.modal == Modal::Confirm && s.ask == Ask::SwitchModel);
     EXPECT(s.ask_arg == "ornith-1.5-35b-a3b");
     const Action go = handle_key(s, code(KeyCode::Enter));
     EXPECT(go.kind == ActionKind::SwitchModel && go.arg == "ornith-1.5-35b-a3b" && s.modal == Modal::None);
-    handle_key(s, code(KeyCode::Down));
+    handle_key(s, code(KeyCode::Up));
     test_download_asks_first(s);
-    handle_key(s, code(KeyCode::Down));
+    handle_key(s, code(KeyCode::End));
     handle_key(s, code(KeyCode::Enter));  // coming: says so, asks nothing
     EXPECT(s.modal == Modal::None && !s.message.empty());
-    s.models_cursor = 0;
+    s.list.cursor_id = "coder-iq1_m";
     EXPECT(handle_key(s, ch('x')).kind == ActionKind::None && s.modal == Modal::None);  // the loaded model stays
-    s.models_cursor = 1;
+    s.list.cursor_id = "ornith-1.5-35b-a3b";
     handle_key(s, ch('x'));
     EXPECT(s.modal == Modal::Confirm && s.ask == Ask::Remove);
+}
+
+// / opens the search: digits, q and ? are text there; Esc clears it, a second Esc leaves the page
+void test_models_search() {
+    UiState s = running_state();
+    s.tab = Tab::Models;
+    handle_key(s, ch('/'));
+    EXPECT(s.list.typing && in_text_field(s));
+    handle_key(s, ch('2')), handle_key(s, ch('q'));
+    EXPECT(s.tab == Tab::Models && s.modal == Modal::None && s.list.query == "2q");
+    handle_key(s, code(KeyCode::Backspace)), handle_key(s, code(KeyCode::Backspace));
+    for (const char c : std::string("orn")) handle_key(s, ch(c));
+    handle_key(s, code(KeyCode::Enter));
+    EXPECT(!s.list.typing && selected_model(s, model_rows(s))->card->name == "Ornith");
+    handle_key(s, code(KeyCode::Esc));  // clears the search, stays on the page
+    EXPECT(s.tab == Tab::Models && s.list.query.empty());
+    handle_key(s, ch('s'));
+    EXPECT(s.list.sort == tona::install::list::Sort::Size);
+    handle_key(s, code(KeyCode::Esc));
+    EXPECT(s.tab == Tab::Start);
+    EXPECT(parse_keys("\x1b[6~\x1b[5~\x1b[H\x1b[F").size() == 4);
+    EXPECT(parse_keys("\x1b[6~")[0].code == KeyCode::PageDown && parse_keys("\x1b[F")[0].code == KeyCode::End);
 }
 
 void test_models_filters() {
@@ -166,7 +192,7 @@ void test_models_on_a_mac() {
 void test_agents_page() {
     UiState s = running_state();
     handle_key(s, ch('3'));
-    EXPECT(agent_command(s) == "tona claude ~/projekte/sensor-daemon");
+    EXPECT(agent_command(s) == "tona claude ~/projects/sensor-daemon");
     handle_key(s, code(KeyCode::Right));
     EXPECT(s.agents.agent == 1 && agent_command(s).starts_with("tona opencode"));
     handle_key(s, code(KeyCode::Tab));  // Tab moves between the fields: now the project text
@@ -185,7 +211,7 @@ void test_agents_page() {
     handle_key(s, ch(' '));
     s.agents.field = AgentForm::Effort;
     handle_key(s, code(KeyCode::Right));
-    EXPECT(agent_command(s) == "TONA_TOOLS=lean TONA_EFFORT=high tona opencode ~/projekte/sensor-daemon");
+    EXPECT(agent_command(s) == "TONA_TOOLS=lean TONA_EFFORT=high tona opencode ~/projects/sensor-daemon");
     EXPECT(handle_key(s, code(KeyCode::Enter)).kind == ActionKind::LaunchAgent);
 }
 
@@ -335,6 +361,7 @@ int main(int argc, char** argv) {
         test_tabs_and_help();
         test_close_dialog();
         test_models_page_keys();
+        test_models_search();
         test_first_start_download_asks_first();
         test_models_filters();
         test_agents_page();
