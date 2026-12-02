@@ -5,6 +5,7 @@ Two paths: **Use Tona** installs a signed release, **Build from source** builds 
 | I want to ... | Go to |
 |---|---|
 | run Tona on Linux with an AMD RX 9060 XT | [Linux, AMD](#linux-amd-reference) |
+| run Tona on Linux with an NVIDIA GPU | [Linux, NVIDIA](#linux-nvidia) |
 | run Tona on a Mac with Apple silicon | [macOS](#macos-apple-silicon) |
 | run Tona on Windows with an NVIDIA GPU | [Windows, NVIDIA](#windows-nvidia) |
 | build and test on Linux without a GPU | [Linux, no GPU](#linux-without-a-gpu) |
@@ -21,9 +22,9 @@ Support levels: [backends/README.md](backends/README.md#tiers). Platform status:
 | Platform | Release | Status |
 |---|---|---|
 | Linux x86-64, AMD RX 9060 XT (gfx1200) | yes | supported (reference) |
+| Linux x86-64, NVIDIA RTX 30 / 40 / 50 series | yes | experimental |
 | macOS 15+, Apple silicon | yes | experimental |
-| Windows 11 x64, NVIDIA RTX 30 series or newer | yes | experimental |
-| Linux, NVIDIA | no | experimental (build from source) |
+| Windows 11 x64, NVIDIA RTX 30 / 40 / 50 series | yes | experimental |
 | Windows, other GPUs | no | not supported |
 | CPU only, other GPUs | no | not supported (`tona setup` exits 3; `--backend cpu` is for tests) |
 
@@ -58,6 +59,25 @@ Details: [installer.md](use/installer.md).
 
 Setup again: `tona setup`. Without a screen: `tona setup --models coder --yes`. The server listens on
 `http://127.0.0.1:8662`.
+
+### Linux, NVIDIA
+
+Experimental: the CUDA backend is experimental ([cuda.md](backends/cuda.md)).
+
+| Need | Value |
+|---|---|
+| GPU | NVIDIA RTX 30 / 40 / 50 series, 16 GB VRAM or more, current NVIDIA driver (`nvidia-smi`) |
+| RAM | 32 GB or more, 64 GB recommended |
+| Disk | Coder 58 GB, Ornith 22 GB, Bolt 22 GB; the setup shows the total and checks the free space before it downloads |
+| System | x86-64 Linux with systemd (user unit); glibc, libstdc++, libgomp and OpenSSL from the distribution; no CUDA Toolkit needed |
+
+```sh
+curl -fL -o tona https://github.com/tobias-nawa/tona/releases/latest/download/linux-x86_64-cuda-tona && chmod +x tona && ./tona
+```
+
+The guided setup, service commands (`tona doctor`, `tona status`, `tona start`, `tona stop`, `tona autostart on`,
+`tona update`, `tona uninstall`) and server address (`http://127.0.0.1:8662`) are the same as on
+[Linux, AMD](#linux-amd-reference).
 
 ### macOS, Apple silicon
 
@@ -191,14 +211,9 @@ Blackwell. `just lint` and `just test` need `scripts/setup.sh --no-gpu` as above
 ### Windows
 
 Native Windows 11, no WSL. CI builds and tests the engine, `tona.exe` and the installer without a GPU (job
-<<<<<<< HEAD
 `engine-windows`, including `e2e_cpu.py`); the CUDA backend compiles and links in CI without a device (job
-`engine-windows-cuda`) and runs on NVIDIA GPUs ([windows.md](use/windows.md)).
-=======
-`engine-windows`); the CUDA backend compiles and links in CI without a device (job `engine-windows-cuda`), and the
-release build runs as a dry run (job `release-build-windows`). The backend runs on a Windows GPU
-([windows.md](use/windows.md)).
->>>>>>> origin/main
+`engine-windows-cuda`), and the release build runs as a dry run (job `release-build-windows`). The backend runs on
+NVIDIA GPUs ([windows.md](use/windows.md)).
 
 Prerequisites:
 

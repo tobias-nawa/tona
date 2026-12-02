@@ -129,6 +129,32 @@ code { font-family: var(--mono); font-size: 0.92em; font-variant-numeric: tabula
 .msg.assistant { color: var(--ink); line-height: 1.6; }
 .msg.empty { color: var(--muted); }
 .msg .cut { display: block; margin-top: 4px; font-size: 13px; color: var(--teal); white-space: normal; }
+/* Model download card in chat (#244): white sheet, petrol/teal accents, hairline border, no orange. */
+.model-card {
+  width: 100%; max-width: 520px; padding: 16px 18px; border-radius: 12px;
+  background: var(--canvas); border: 1px solid var(--line-strong);
+  border-left: 3px solid var(--petrol); white-space: normal; display: grid; gap: 10px;
+}
+.mc-eyebrow { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--teal); letter-spacing: 0.01em; }
+.mc-title { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -0.015em; color: var(--ink); }
+.mc-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 0; font-size: 14px; }
+.mc-facts dt { color: var(--muted); }
+.mc-facts dd { margin: 0; color: var(--ink-soft); overflow-wrap: anywhere; }
+.mc-mono { font-family: var(--mono); font-size: 13px; font-variant-numeric: tabular-nums; }
+.mc-link { color: var(--teal); text-underline-offset: 3px; }
+.mc-cond { color: var(--muted); font-size: 13px; }
+.mc-progress {
+  margin: 0; padding: 6px 10px; border-radius: 8px; background: var(--surface);
+  font-family: var(--mono); font-size: 12.5px; font-variant-numeric: tabular-nums; color: var(--ink-soft);
+}
+.mc-status { margin: 0; font-size: 13.5px; color: var(--ink-soft); }
+.mc-status.ok { color: var(--ok); font-weight: 600; display: inline-flex; align-items: center; gap: 8px; }
+.mc-status.ok::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
+.mc-status.err { color: var(--danger); }
+.mc-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
+.mc-btns .send:focus-visible, .mc-btns .ghost:focus-visible, .mc-link:focus-visible {
+  outline: 2px solid var(--teal); outline-offset: 2px;
+}
 .thinking { margin-bottom: 6px; font-size: 13px; color: var(--muted); white-space: normal; }
 .thinking summary { cursor: pointer; }
 .thinking div { white-space: pre-wrap; margin-top: 4px; padding-left: 12px; border-left: 2px solid var(--line-strong); }
@@ -506,6 +532,10 @@ dialog.sheet[open] { display: grid; gap: 10px; }
   .note-actions { gap: 0 8px; }
   .note-actions .plain { font-size: 14px; }
   .msg, .bot, .you { font-size: 16px; }
+  .model-card { max-width: 100%; padding: 14px 16px; }
+  .mc-btns { flex-direction: column; }
+  .mc-btns button { width: 100%; min-height: 44px; }
+  .mc-link { min-height: 44px; display: inline-flex; align-items: center; }
   .thinking summary { display: flex; align-items: center; }
   .chat-head, .chat-top { padding-top: max(6px, env(safe-area-inset-top)); }
   .panel-head { padding-top: max(8px, env(safe-area-inset-top)); }

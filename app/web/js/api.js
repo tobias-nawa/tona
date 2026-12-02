@@ -2,10 +2,11 @@
 // cookie, so no script ever holds a secret.
 
 export class ApiError extends Error {
-  constructor(status, code, message) {
+  constructor(status, code, message, data = null) {
     super(message);
     this.status = status;
     this.code = code;
+    this.data = data;
   }
 }
 
@@ -25,7 +26,7 @@ async function call(method, path, body, signal) {
 async function errorOf(res) {
   try {
     const body = await res.json();
-    return new ApiError(res.status, body.error || "error", body.message || res.statusText);
+    return new ApiError(res.status, body.error || "error", body.message || res.statusText, body);
   } catch {
     return new ApiError(res.status, "error", `tona-app answered ${res.status}`);
   }
@@ -87,6 +88,15 @@ export const scheduledApi = {
   later: (id, minutes = 60) => json("POST", `/api/scheduled/${encodeURIComponent(id)}/later`, { minutes }),
   pause: (id, paused) => json("POST", `/api/scheduled/${encodeURIComponent(id)}/pause`, { paused }),
   dismissCatchUp: () => json("POST", "/api/scheduled/catch-up/dismiss", {}),
+};
+
+// Model offer and two-step licence-first download (#245, #244).
+export const modelsApi = {
+  list: () => json("GET", "/api/models"),
+  recommend: (task = "") => json("GET", task ? `/api/models/recommend?${q({ task })}` : "/api/models/recommend"),
+  job: () => json("GET", "/api/models/install"),
+  preview: (id) => json("POST", "/api/models/install", { id, confirm: false }),
+  install: (id) => json("POST", "/api/models/install", { id, confirm: true }),
 };
 
 // send posts a message and calls onEvent(name, data) for each server-sent event of the answer.

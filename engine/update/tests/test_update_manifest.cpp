@@ -244,9 +244,12 @@ json file_entry(const std::string& asset, const std::string& path, const std::st
             {"mode", path.ends_with(".exe") ? "0755" : "0644"}};
 }
 
-json three_platform_manifest() {
+json four_platform_manifest() {
     json m = base();
     m["files"] = json::array({file_entry("linux-tona-server", "bin/tona-server", "linux-x86_64-gfx1200"),
+                              file_entry("linux-cuda-tona-server", "bin/tona-server", "linux-x86_64-cuda"),
+                              file_entry("linux-cuda-tona", "bin/tona", "linux-x86_64-cuda"),
+                              file_entry("linux-cuda-LICENSES.txt", "bin/tona-LICENSES.txt", "linux-x86_64-cuda"),
                               file_entry("macos-tona-server", "bin/tona-server", "macos-arm64"),
                               file_entry("win-tona-server.exe", "bin/tona-server.exe", "windows-x86_64-cuda"),
                               file_entry("win-tona.exe", "bin/tona.exe", "windows-x86_64-cuda"),
@@ -264,28 +267,48 @@ up::ManifestResult parse_for(const json& m, const std::string& platform) {
 void test_windows_platform() {
     const std::string win = "windows-x86_64-cuda";
     EXPECT(up::kPlatformWindows == win);
-    const auto r = parse_for(three_platform_manifest(), win);
+    const auto r = parse_for(four_platform_manifest(), win);
     EXPECT(r.ok);
     EXPECT(r.manifest.files.size() == 3 && !r.manifest.has_runtime());
     for (const auto& f : r.manifest.files) EXPECT(f.platform == win);
     // The other platforms see no Windows file, and a same path on two platforms is fine
-    const auto linux_view = parse_for(three_platform_manifest(), "linux-x86_64-gfx1200");
+    const auto linux_view = parse_for(four_platform_manifest(), "linux-x86_64-gfx1200");
     EXPECT(linux_view.ok && linux_view.manifest.files.size() == 1);
     // The Windows server is bin/tona-server.exe: the Unix name does not count
-    json no_exe = three_platform_manifest();
-    no_exe["files"][2]["path"] = "bin/tona-server";
+    json no_exe = four_platform_manifest();
+    no_exe["files"][5]["path"] = "bin/tona-server";
     const auto missing = parse_for(no_exe, win);
     EXPECT(!missing.ok && missing.error.contains("bin/tona-server.exe is missing for windows-x86_64-cuda"));
     // Paths are unique per platform, and a file for any platform cannot share a path with a Windows file
-    json twice = three_platform_manifest();
-    twice["files"][4]["path"] = "bin/tona.exe";
+    json twice = four_platform_manifest();
+    twice["files"][7]["path"] = "bin/tona.exe";
     const auto dup = parse_for(twice, win);
     EXPECT(!dup.ok && dup.error.contains("duplicate path bin/tona.exe for windows-x86_64-cuda"));
-    json any = three_platform_manifest();
+    json any = four_platform_manifest();
     any["files"].push_back(file_entry("shared-tona.exe", "bin/tona.exe", "any", 'b'));
     const auto both = parse_for(any, win);
     EXPECT(!both.ok && both.error.contains("both for any platform"));
     EXPECT(up::server_path_for("linux-x86_64-gfx1200") == "bin/tona-server");
+}
+
+void test_linux_cuda_platform() {
+    const std::string lc = "linux-x86_64-cuda";
+    EXPECT(up::kPlatformLinuxCuda == lc);
+    EXPECT(up::server_path_for(lc) == "bin/tona-server");
+    const auto r = parse_for(four_platform_manifest(), lc);
+    EXPECT(r.ok);
+    EXPECT(r.manifest.files.size() == 3 && !r.manifest.has_runtime());
+    for (const auto& f : r.manifest.files) EXPECT(f.platform == lc);
+    // Missing server is rejected
+    json no_srv = four_platform_manifest();
+    no_srv["files"][1]["path"] = "bin/other";
+    const auto missing = parse_for(no_srv, lc);
+    EXPECT(!missing.ok && missing.error.contains("bin/tona-server is missing for linux-x86_64-cuda"));
+    // Duplicate path on linux-x86_64-cuda is rejected
+    json twice = four_platform_manifest();
+    twice["files"][3]["path"] = "bin/tona";
+    const auto dup = parse_for(twice, lc);
+    EXPECT(!dup.ok && dup.error.contains("duplicate path bin/tona for linux-x86_64-cuda"));
 }
 
 // scripts/release_manifest.py wrote this file (tools/tests/test_release_manifest.py checks it is current)
@@ -319,6 +342,7 @@ int main(int argc, char** argv) {
             test_paths();
             test_platforms();
             test_windows_platform();
+            test_linux_cuda_platform();
             test_file_fields();
             test_top_level_fields();
             test_freshness_and_context();
