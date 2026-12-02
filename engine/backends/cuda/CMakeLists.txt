@@ -58,7 +58,7 @@ if(TONA_RELEASE AND WIN32)
 else()
     set(TONA_CUDART CUDA::cudart)
 endif()
-target_link_libraries(tona_backend_cuda PUBLIC tona_model tona_cpu ${TONA_CUDART} ${CMAKE_DL_LIBS})
+target_link_libraries(tona_backend_cuda PUBLIC tona_model tona_cpu ${TONA_CUDART})
 target_compile_definitions(tona_backend_cuda INTERFACE TONA_HAVE_CUDA=1)
 set_property(GLOBAL APPEND PROPERTY TONA_REGISTERED_BACKENDS tona::cuda)
 set_property(GLOBAL APPEND PROPERTY TONA_BACKEND_LIBS tona_backend_cuda)
@@ -87,14 +87,6 @@ endif()
 add_executable(tona-attn-sweep attn_sweep.cu)
 target_link_libraries(tona-attn-sweep PRIVATE tona_backend_cuda)
 
-# GPU test (not in the unit label: needs a device): rows of the thin GEMM are independent of M
-add_executable(test_cuda_gemm_rows tests/test_gemm_rows.cu)
-target_include_directories(test_cuda_gemm_rows PRIVATE ${PROJECT_SOURCE_DIR})
-set_target_properties(test_cuda_gemm_rows PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
-target_link_libraries(test_cuda_gemm_rows PRIVATE ${TONA_CUDART})
-add_test(NAME cuda_gemm_rows COMMAND test_cuda_gemm_rows)
-set_tests_properties(cuda_gemm_rows PROPERTIES LABELS gpu)
-
 # LiLiCorr scorer against ref::LiLiCorr (F32 + NVFP4 weights, ties, NaN logits); needs the GPU, no model file
 add_executable(test_cuda_lilicorr tests/test_cuda_lilicorr.cu)
 target_include_directories(test_cuda_lilicorr PRIVATE ${PROJECT_SOURCE_DIR})
@@ -122,7 +114,7 @@ add_test(NAME cuda_moe_tc_types COMMAND test_cuda_moe_tc_types)
 set_tests_properties(cuda_matvec PROPERTIES LABELS gpu)
 
 # The own tensor-core GEMMs of the prefill (dense matrices and grouped experts) against a host computation; need the GPU
-foreach(t ik_gemm ik_expert_gemm)
+foreach(t ik_gemm ik_expert_gemm dense_gemm)
     add_executable(test_cuda_${t} tests/test_cuda_${t}.cu)
     target_include_directories(test_cuda_${t} PRIVATE ${PROJECT_SOURCE_DIR})
     target_link_libraries(test_cuda_${t} PRIVATE tona_backend_cuda)

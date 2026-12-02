@@ -167,19 +167,18 @@ inline OffloadPlan plan_q4_offload_vram(const WeightPlan& wp, const Hparams& h, 
     p.sweep_chunks = choose_q4_sweep(h, p.prefill_chunk, usable, lim.max_ctx, lim.sweep_override);
     p.prefill_pool_bytes =
         estimate_q4_prefill_pool_bytes(h, p.prefill_chunk, lim.max_ctx, wp.expert_bytes, p.sweep_chunks);
-    const size_t static_pf = (p.prefill_chunk > 0) ? (kCublasLtWorkspaceBytes + p.prefill_pool_bytes) : 0;
+    const size_t static_pf = (p.prefill_chunk > 0) ? p.prefill_pool_bytes : 0;
     const size_t mtp_b = lim.enable_mtp ? estimate_q4_mtp_vram(mtp_weights_bytes, wp, h, sl, lim.seqs, lim.max_ctx) : 0;
     if (try_plan_resident(wp, state_kv, static_pf, mtp_b, lim, p)) return p;
 
     plan_host_tier(wp, lim, p);
     const size_t emb_vram = p.host_embd ? 0 : wp.embedding;
-    const size_t min_pf = (p.prefill_chunk > 0) ? kCublasLtWorkspaceBytes : 0;
-    const size_t base_fixed = emb_vram + wp.dense + state_kv + (128ull * 1024 * 1024) + min_pf;
+    const size_t base_fixed = emb_vram + wp.dense + state_kv + (128ull * 1024 * 1024);
     if (mtp_b > 0 && base_fixed + mtp_b <= usable) {
         p.mtp_enabled = true;
         p.mtp_vram_bytes = mtp_b;
     }
-    p.prefill_scratch_bytes = min_pf;
+    p.prefill_scratch_bytes = 0;
     p.fixed_vram_bytes = base_fixed + p.mtp_vram_bytes;
     p.dense_fits = p.fixed_vram_bytes <= usable;
     if (!p.dense_fits) return p;

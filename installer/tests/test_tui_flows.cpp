@@ -253,7 +253,8 @@ void test_mac_machine() {
     Session s(mac_pc());
     SEE(s, "Mac, 64 GB");
     s.keys(kToModels);
-    NOT_SEE(s, "Ornith");
+    SEE(s, "Ornith");
+    SEE(s, "Bolt");
     s.keys("enter");
     SEE(s, "Decode on this Mac");
     NOT_SEE(s, "this PC");

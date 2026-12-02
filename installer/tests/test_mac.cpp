@@ -130,7 +130,25 @@ void test_estimates() {
     future.cpu = "Apple M9";
     EXPECT(m->estimate(future, s, "coder-iq1_m").decode.hi == 0 &&
            !m->estimate(future, s, "coder-iq1_m").setup.empty());
-    EXPECT(m->estimate(h, s, "ornith-1.5-35b-a3b").decode.hi == 0);
+    EXPECT(m->estimate(h, s, "unknown-model").decode.hi == 0);
+}
+
+// Ornith and Bolt have M1 Max 32 GB anchors and scale down with longer context
+void test_ornith_bolt_estimates() {
+    in::Hardware h = mac(32);
+    h.disk_speed = {true, 0, 0, 7550, "", 6700};
+    const in::Module* m = in::find_module(h);
+    EXPECT(m != nullptr);
+    if (!m) return;
+    const in::Settings s = m->recommend(h);
+    const in::Estimate orn = m->estimate(h, s, "ornith-1.5-35b-a3b");
+    const in::Estimate bolt = m->estimate(h, s, "nemotron-bolt-74b-a9b-24gb");
+    EXPECT(holds(orn.decode, 32.4) && holds(orn.prefill, 370.9) && orn.context_tokens == 16000);
+    EXPECT(holds(bolt.decode, 17.9) && holds(bolt.prefill, 156.3) && bolt.context_tokens == 16000);
+    in::Settings s64 = s;
+    s64.ctx = 65536;
+    EXPECT(m->estimate(h, s64, "ornith-1.5-35b-a3b").per_agent.hi < orn.per_agent.hi);
+    EXPECT(m->estimate(h, s64, "nemotron-bolt-74b-a9b-24gb").per_agent.hi < bolt.per_agent.hi);
 }
 
 // engine/gguf/gguf.cpp opens part i of a split as <prefix of part 1>-<i>-of-<n>.gguf (tests/test_gguf.cpp)
@@ -228,6 +246,7 @@ int main(int argc, char** argv) {
             TempDir dir("mac");
             test_module();
             test_estimates();
+            test_ornith_bolt_estimates();
             test_limits();
             test_split_names();
             test_mac_entries();
