@@ -8,28 +8,39 @@ No home PC runs one model that does everything. Pick a task — coding, research
 
 ## Install
 
-Linux (AMD Radeon RX 9060 XT; NVIDIA RTX 30 series or newer via source build, see [docs/install.md](docs/install.md)):
+Linux:
 
 ```sh
 curl -fL -o tona https://github.com/tobias-nawa/tona/releases/latest/download/linux-x86_64-gfx1200-tona && chmod +x tona && ./tona
 ```
 
-macOS (Apple silicon, macOS 15+, experimental):
+macOS:
 
 ```sh
 curl -fL -o tona https://github.com/tobias-nawa/tona/releases/latest/download/macos-arm64-tona && chmod +x tona && ./tona
 ```
 
-Windows 11 (NVIDIA RTX 30 series or newer, experimental):
+Windows:
 
 ```powershell
 Invoke-WebRequest https://github.com/tobias-nawa/tona/releases/latest/download/windows-x86_64-cuda-tona.exe -OutFile tona.exe; .\tona.exe
 ```
 
-Full Windows guide: [docs/install.md#windows-nvidia](docs/install.md#windows-nvidia) and [docs/use/windows.md](docs/use/windows.md).
-
 `tona` asks what you want to do, recommends one model per task and downloads it. It checks the signature of the
 release before it installs anything. Every platform, update, uninstall and building from source: [docs/install.md](docs/install.md). Setup details: [docs/use/installer.md](docs/use/installer.md).
+
+## Hardware
+
+| Platform | Status |
+|---|---|
+| Linux (AMD RX 9060 XT) | supported ([numbers](docs/backends/reference-platform.md)) |
+| Linux (NVIDIA RTX 30 / 40 / 50 series) | experimental (build from source: [docs/install.md](docs/install.md)) |
+| macOS (Apple silicon) | experimental ([docs/use/macos.md](docs/use/macos.md)) |
+| Windows 11 (NVIDIA RTX 30 / 40 / 50 series) | experimental ([docs/use/windows.md](docs/use/windows.md)) |
+| Other GPUs, CPU only | not supported |
+
+Other hardware: tell your coding agent "optimize Tona for my hardware"
+([docs/contribute/optimize-for-your-hardware.md](docs/contribute/optimize-for-your-hardware.md)).
 
 ![The setup recommends one model per task](docs/images/installer-models.png)
 
@@ -60,19 +71,6 @@ Tona speaks the OpenAI and the Anthropic API on `http://127.0.0.1:8662`, so othe
 Measured on the reference PC ([BENCHMARKS.md](BENCHMARKS.md)). Models come from Hugging Face and keep their own
 licences. **In development:** browser app and document parser ([app/README.md](app/README.md)). **Coming:** speech to
 text, text to speech.
-
-## Hardware
-
-| Platform | Status |
-|---|---|
-| AMD RX 9060 XT (gfx1200), Linux | supported ([numbers](docs/backends/reference-platform.md)) |
-| Apple silicon, macOS 15+ | experimental: Coder, Ornith, Bolt ([docs/use/macos.md](docs/use/macos.md)) |
-| Windows 11, NVIDIA RTX 30 series or newer (CUDA) | experimental: release `tona.exe`, own GEMM, `tona-app` ([docs/use/windows.md](docs/use/windows.md)) |
-| NVIDIA (CUDA), Linux | experimental: build from source, own GEMM, no cuBLASLt ([docs/backends/cuda.md](docs/backends/cuda.md)) |
-| Other GPUs, CPU only | not supported (CPU backend is for tests only: `--backend cpu`) |
-
-Other hardware: tell your coding agent "optimize Tona for my hardware"
-([docs/contribute/optimize-for-your-hardware.md](docs/contribute/optimize-for-your-hardware.md)).
 
 ## Documentation
 
