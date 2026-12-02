@@ -22,6 +22,10 @@
 
 namespace tona::cuda {
 
+namespace kern {
+struct QsaScoreArgs;
+}
+
 // Streamed experts per staged batch. A grouped call needs enough tiles to fill the GPU, so a wider batch than 8 may pay
 // (TONA_CUDA_STAGE_BATCH, 2 to 64; the staging buffers grow with it)
 inline int q4_stage_batch() {

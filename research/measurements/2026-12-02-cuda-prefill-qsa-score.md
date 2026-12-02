@@ -34,3 +34,26 @@ Expectation: `k_qsa_score_blocks` 1,039 ms to about 60 ms at 16K (FP32 at 30 to 
 Active tooling: speed runs without diagnostics.
 Size: 3 runs per arm at 16K and 4K (spread under 0.5 % earlier, effect +15 % and +3.5 %: three runs decide, about 12 minutes of GPU time);
 quality: one NLL file per arm (about 4 minutes) and the block-set comparison (one 4K and one 16K prefill each).
+
+## Result (RTX 4090 VM, Coder IQ1_M, prefill tok/s, `--prefill-rounds 2`, round 2, 3 runs per arm)
+
+Arms: dbl (`TONA_CUDA_QSA_SCORE=0`, the per-token double kernel of #259) against tile (default, the tiled FP32 kernel).
+
+| Prompt | dbl | tile | gain |
+|---|---|---|---|
+| 4,096 | 2,944 / 2,948 / 2,944 | 3,061 / 3,060 / 3,067 | +4.0 % |
+| 16,384 | 2,420 / 2,408 / 2,409 | 2,839 / 2,837 / 2,837 | +17.7 % |
+
+The plan expected +3.5 % and +15 %: met (the 16K gain is above the expectation by 2.7 points, inside the tolerance).
+
+Quality (a measured change, rule 3):
+- Selected block sets, `TONA_CUDA_QSA_SCORE=2` (both kernels on the same inputs, sets compared per token and layer): 4K 3 of 24,564 differ (0.012 %), 16K
+  25 of 172,020 (0.015 %); acceptance was below 0.5 %.
+- NLL, 16,384-token prompt, `TONA_DETERMINISTIC=1`: 1,000 steps 7.409363 against 7.404759 (delta -0.0046, outside the plan's 0.002 band;
+  the longer runs below show it is the noise of a short window), 8,000 steps prose 7.060144 against 7.060077 (delta -0.00007) and code
+  1.810802 against 1.810925 (delta +0.00012). Both 8,000-step deltas are far inside the band, with opposite signs.
+- The generated-ids hash of the 4K code prompt changes (a432b7e1e2ec7d08 to b551c5cb0170663a), as expected for a numeric change; the dbl arm reproduces the old hash and the old NLL file byte for byte.
+
+Test conditions as in 2026-12-01-cuda-prefill-copies.md. Quiet check before the speed runs: warning (load average 8.7 right after the build,
+which the check reads with a one-minute lag); after them (03:20) ok. Before the 8,000-step runs ok (03:21), after: warning (load 10.9 from
+another job on the host after the runs had ended).
