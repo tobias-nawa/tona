@@ -57,3 +57,23 @@ Quality (a measured change, rule 3):
 Test conditions as in 2026-12-01-cuda-prefill-copies.md. Quiet check before the speed runs: warning (load average 8.7 right after the build,
 which the check reads with a one-minute lag); after them (03:20) ok. Before the 8,000-step runs ok (03:21), after: warning (load 10.9 from
 another job on the host after the runs had ended).
+
+## Formal quality check (docs/backends/README.md#checks, item 2), plan written before the run
+
+The change is numeric and lossy-by-precision, so the maintainer's rule applies: per text, the 95 % interval of the mean delta of -log p
+(variant minus exact) against 0.01 nats (upper end below: pass; mean below and upper end at or above: undecided; mean at or above: fail),
+plus KL and top-1 agreement. `tona-hip-gen --multi-check` is HIP only; the new `tona-prefill-ab` (engine/apps) does the equivalent through
+the Backend interface: one text prefilled in one call (the batched prefill is where the scoring kernel acts), then a tail of tokens
+teacher-forced in passes of one token, once with `TONA_CUDA_QSA_SCORE=0` (arm A, the double kernel) and once with `=1` (arm B, tiled
+FP32); per tail token a line `text position nll_A nll_B KL top1`, which `scripts/nll-compare.py` reads unchanged (A = "alone", B = "together").
+- Step 2: code and shell, 16,384 tokens prefilled, 10,000 tail tokens each. Texts: the repository's own sources (engine/server, engine/model,
+  engine/gguf `.cpp`, 220 KB cut) and every tracked `*.sh` (171 KB), tokenized with `tona-tokenize` of the model. Not the corpora of
+  the earlier notes (the old files are not in this checkout).
+- Long context: the same texts with 32,768 tokens prefilled and 4,096 tail tokens (`2026-10-29-indexcache.md` method).
+- Step 3, the task benchmark (`bench/threshold/`, `scripts/bench-effort.py`), once with both arms, because the scoring decides which blocks a
+  token attends to (a lower-precision attention-selection change is a new kind of change in that note).
+Expectation: |mean delta| below 0.002 nats and the upper end below 0.01 for every text; KL below 1e-3; top-1 agreement above 99.5 %
+(the block sets of the two kernels differ for 0.015 % of the token-layer pairs, measured above). Tolerance: the rule itself.
+Size: 4 texts x 2 arms; one run of 10,000 tail tokens at about 48 tok/s decode is 3.5 minutes per arm and text, 28 minutes for the step-2
+pair plus about 9 minutes for the long-context pair. The 95 % interval of a mean delta over 10,000 tokens (blocks of 64) is about
++-0.003 for deltas of this kind, which resolves the 0.01 rule; fewer tokens would not.
