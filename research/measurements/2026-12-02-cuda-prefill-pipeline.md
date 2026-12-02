@@ -26,3 +26,25 @@ Active tooling: the hash and diagnostics are off in the speed runs.
 Size: the decision is whether the lanes stay (they cost about 60 MB of pool). The effect is +10 to +18 %, the run to run
 spread of earlier cells below 1 %: three runs per arm and cell decide (about 4 min of GPU time); identity needs three DET repeats
 and one NLL file per arm (about 6 min).
+
+## Findings: why the first pipelined version changed the numbers
+
+Two missing dependencies, both in the staging path of the layers without a ring buffer (the borrowed tail layers 45 to 47, every
+expert on the host), both invisible while the host synchronised after every step.
+
+1. **Staging buffers inside the phase memory.** `stage_raw` (the two staging buffers for experts that miss the ring) was carved from the
+   same pool region as the attention scratch (DeltaNet, QSA and MoE phases overlap in the pool by design). With one chunk at a
+   time that is safe; with the attention half of chunk c+1 queued before the experts of chunk c, the attention scratch
+   overwrites staged weights. The hash of the residual streams after every layer and chunk (`TONA_PF_DEBUG_HASH=1`, 4,096
+   tokens, `TONA_DETERMINISTIC=1`) had 11 differing cells, the first at layer 45 chunk 0, none before it: the layers with a ring
+   were exact. Fix: the staging buffers sit outside the phases when sweeps pipeline (the planner adds them to the pool: about
+   85 MB). After the fix: 192 of 192 hashes equal at 4,096 tokens and 768 of 768 at 16,384 tokens.
+2. **The first copy of a call did not wait for the kernels of the call before.** The staged copies wait on `ev_free_` only from the
+   second batch on; the first batch of a call assumed the host had synchronised since the last call (true for chunk by chunk,
+   false when the host runs ahead). With the hashes taken after a stream sync this stayed hidden (all 768 hashes equal, but the NLL
+   file of the 16K prompt differed: 7.408684 against 7.409363). Fix: every staged copy waits on the free event of its buffer
+   (an event that was never recorded is complete). After the fix the NLL files are byte-identical at 4,096 and 16,384 tokens
+   (300 steps, `TONA_DETERMINISTIC=1`).
+
+Method note: a per-layer hash that synchronises the stream hides races of the second kind; the NLL file of a long prompt
+without the hash is the test for it.
