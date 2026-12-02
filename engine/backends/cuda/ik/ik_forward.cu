@@ -104,7 +104,7 @@ const __nv_bfloat16* IkForward::Impl::w16(const TensorInfo& t) {
     auto it = bf16_.find(&t);
     if (it != bf16_.end()) return it->second.bytes() ? it->second.as<__nv_bfloat16>() : nullptr;
     const size_t n = t.bytes / 4;
-    const auto* u = static_cast<const uint32_t*>(t.data);
+    const auto* u = reinterpret_cast<const uint32_t*>(t.data);
     for (size_t i = 0; i < n; ++i)
         if ((u[i] & 0xFFFFu) != 0) {
             bf16_.emplace(&t, DevBuf{});
@@ -374,7 +374,7 @@ void IkForward::Impl::upload_inputs(const int32_t* tokens, int n) {
     cuda_check(cudaMemcpyAsync(sc("cur", (size_t)n * h.d), rows, (size_t)n * h.d * 4, cudaMemcpyHostToDevice, st),
                "embedding");
     cuda_check(cudaMemcpyAsync(sc("tau", (size_t)n), taus, (size_t)n * 4, cudaMemcpyHostToDevice, st), "tau");
-    cuda_check(cudaMemcpyAsync(pos_dev.raw(), host_pos.raw(), 8, cudaMemcpyHostToDevice, st), "pos");
+    cuda_check(cudaMemcpyAsync(pos_dev.raw(), host_pos.as<void>(), 8, cudaMemcpyHostToDevice, st), "pos");
 }
 
 // The graph of the one-token pass when it can run, else the launches one by one
@@ -391,9 +391,10 @@ void IkForward::Impl::launch_pass(cudaGraphExec_t* exec) {
 void IkForward::Impl::fetch_logits(int n_log, float* out) {
     const size_t bytes = (size_t)n_log * h.vocab * 4;
     if (host_logits.bytes() < bytes) host_logits.alloc(bytes);
-    cuda_check(cudaMemcpyAsync(host_logits.raw(), sc(n_log > 8 ? "logits_wide" : "logits", (size_t)n_log * h.vocab),
-                               bytes, cudaMemcpyDeviceToHost, st),
-               "logits");
+    cuda_check(
+        cudaMemcpyAsync(host_logits.as<void>(), sc(n_log > 8 ? "logits_wide" : "logits", (size_t)n_log * h.vocab),
+                        bytes, cudaMemcpyDeviceToHost, st),
+        "logits");
     (void)out;
 }
 
@@ -416,7 +417,7 @@ void IkForward::Impl::run(const int32_t* tokens, int n, int n_log, float* out, r
     launch_pass(graph_for(n, n_log));
     if (n_log > 0) fetch_logits(n_log, out);
     cuda_check(cudaStreamSynchronize(st), "logits");
-    if (n_log > 0) std::memcpy(out, host_logits.raw(), (size_t)n_log * h.vocab * 4);
+    if (n_log > 0) std::memcpy(out, host_logits.as<void>(), (size_t)n_log * h.vocab * 4);
     prof.mark(kPartCopy);
     prof.end_step();
     pos += n;
