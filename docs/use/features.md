@@ -59,6 +59,8 @@ What is on `main`, one line per feature. `partial`: some of it works; `planned`:
   `TONA_DETERMINISTIC=1` ([prompt-cache.md](prompt-cache.md)); warm-up requests with `max_tokens: 0`
   ([environment.md](environment.md#warm-up-requests)).
 - Context up to 262,144 tokens at the service default; the server default is 16,384 ([how-it-works](../how-it-works.md#assumptions)).
+- A model with a use policy (see [installer](installer.md#use-policies)) binds you to it when you open the API to other
+  people: you pass the policy on to them.
 - Binds to `127.0.0.1`; an optional API key protects `/v1/*`; foreign `Host` or `Origin` headers are refused on a
   loopback bind ([SECURITY.md](../../SECURITY.md)).
 

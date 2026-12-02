@@ -55,6 +55,7 @@ ServerLaunch server_launch(const UnitSpec& u, bool macos, bool windows) {
     if (!u.host.empty()) l.argv.insert(l.argv.end(), {"--host", u.host});
     l.argv.insert(l.argv.end(), {"--port", std::to_string(u.port), "--ctx", std::to_string(u.ctx)});
     if (!u.api_key_file.empty()) l.argv.insert(l.argv.end(), {"--api-key-file", u.api_key_file});
+    if (!u.backend.empty()) l.argv.insert(l.argv.end(), {"--backend", u.backend});
     return l;
 }
 

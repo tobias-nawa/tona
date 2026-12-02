@@ -16,10 +16,11 @@ add_library(tona_backend_cuda STATIC
     mtp.cu
     prefill.cu
     prefill_moe.cu
-    grouped_experts.cu
-    ikx_gate_up.cu
-    ikx_relu2.cu
-    ikx_down.cu
+    gemm/grouped_experts.cu
+    gemm/expert_ring.cu
+    gemm/ikx_gate_up.cu
+    gemm/ikx_relu2.cu
+    gemm/ikx_down.cu
     runner.cu
     runner_state.cu
     attn_calib.cu
@@ -30,12 +31,15 @@ add_library(tona_backend_cuda STATIC
     q4_mtp.cu
     q4_prefill.cu
     q4_prefill_moe.cu
+    q4_prefill_ring.cu
+    q4_prefill_run.cu
     q4_runner.cu
     q4_runner_state.cu
     q4_runner_moe.cu
     q4_backend.cu
     nh/nh_weights.cu
     nh/nh_seq.cu
+    nh/nh_seq_prefetch.cu
     nh/nh_prefill.cu
     nh/nh_prefill_moe.cu
     nh/nh_runner.cu

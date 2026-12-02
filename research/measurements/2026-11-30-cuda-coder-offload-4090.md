@@ -182,3 +182,104 @@ off 182.1 185.2 184.8 179.3 179.0 178.5 187.1 185.0 185.3 187.2 185.5 184.6 (mea
 `tona-check --widths 42 --ref 4` (deterministic, keep 0): top-1 4 of 4, 0 of 20 rows not bit-identical, both settings, same deviation to the CPU
 reference. The bench pass times at width 6 are bimodal on this 49 GB host (fast 24 ms, slow 55 ms from start to start, with or without the split, page cache of the
 host experts) and cannot resolve the gain; the server numbers can.
+
+## Lever 2 (CPU for cheap misses) and plan of lever 3 (same day, later)
+
+**Lever 2, measured, dropped.** With the minimum calibration the auto split already picks the CPU at 4 and 8 misses (keep 4 of 4, 8 of 8) and promotes at 1.
+The remaining step is n = 1, where the CPU call floor (0.2 ms, passive barrier wake, `2026-11-30-cpu-expert-call-floor-4090.md`) decides. With
+`GOMP_SPINCOUNT=100000` (policy unset) the calibration measures `cpu 0.015 + 0.024`, copy 0.10, and the split keeps 1 of 1 on the CPU. Coder MTP
+server, code task, 3 interleaved rounds, SHA `ee8b0efdbb740a89` in all requests: passive 190.1 to 194.5 tok/s (warm), spin 174.0 to 183.0 tok/s: -6 %.
+The model prices the CPU call at 0.04 ms for one expert, the pass pays more (cold host pages of a 58 GB model on 49 GB RAM, the barrier of the call
+waits for the slowest thread beside the launch thread). Not a lever on this host; kept passive. Second arm below separates the cost of spinning from the cost of the choice.
+
+**Lever 3, size and design (plan, before building).** The idea as written (no route sync in layers that cannot miss) does not carry: 22.5 of the 48 layers of a pass
+promote experts, so no layer is known to be miss-free in advance, and a rollback design would redo about every second layer. What the sync costs the GPU is
+the host latency between the route copy and the first expert kernel: the idle gaps of 50 to 200 us (12.9 per pass, 1.5 ms) and part of the gaps below 50 us (1.4 ms).
+The 16 ms of `cudaEventSynchronize` is the host waiting for the GPU, not GPU idle. Real size: 1.5 to 2.5 ms of 31.9 ms (5 to 8 %), not 4 ms.
+
+Design that keeps bit-identity: speculative device hit launch. A device copy of the LRU map (`slot_of[layer][expert]`, 256 ints per layer) is updated by the host with
+every plan. After the route of a layer the GPU itself builds the hit part of the work list (one block, stable compaction in (token, k) order, the same
+order as `plan_layer`) and launches the hit expert kernels with a grid for `nb * n_expert_used` items whose blocks read the count from the device and
+leave early. The host syncs the route as before, plans the misses (promote / CPU / fills), appends the promoted items after the device-built hits, and the
+promoted range and the combine run as in lever 1. Slots read by the early hit kernels are pinned hits, never victims of the promotion of that layer, and the map is stream-ordered before.
+Expected: the hit kernels start without the plan latency; the cost is one tiny kernel per layer and idle blocks. Bit-identical because the work items and their order do not change.
+Build only in the Coder (q4) engine first. Expert kernels change (device count); the dense matvec and DeltaNet kernels (lever 4, W51) are not touched.
+Keep or drop: kept if decode +1 % or more with one SHA over 3 rounds, else drop-record here.
+
+**Lever 3, measured, not built (drop record).** Timestamps in `Q4OffloadEngine::plan_layer` (temporary, not committed), Coder MTP server, 4000 layers: the host
+plan after the route sync takes **6.3 us per layer** (0.3 ms per pass for 48 layers), the wait for the route 272 us per layer (the GPU compute of the pre part; not idle).
+So the host work in the critical gap is small; what remains of the 50 to 200 us gaps is the event wake, the work-list H2D and the first launches (about 50 us per layer,
+2.4 ms per pass at most, 1 to 1.5 ms realistic after a device-side build). Removing it needs the speculative device hit launch: a device copy of the LRU map, a build kernel and
+expert kernels (matvec, silu, quantize) that read the item count from the device. Without that early exit a fixed grid of `nb * n_expert_used` items runs about 60 %
+more items than hits and costs about as much as it gains (expert kernels 4.9 ms per pass, hit part about 3 ms). The early exit is a change in the matvec kernels
+that lever 4 (W51, 5060 Ti) rewrites, so a merge conflict is likely for a gain of 3 to 5 %. Decision: drop for now; revisit after lever 4 lands, when the kernels take a device count in one place.
+Lever 2, second arm (same run, `TONA_CUDA_CPU_KEEP=0`, so the CPU never runs, SHA `ee8b0efdbb740a89`): spin 191.7 and 191.8 tok/s against passive 190.8 and 190.9 in round 1,
+so spinning itself costs nothing; the -6 % is the choice of the CPU at n = 1. Round 2 (183 for spin) overlapped a build and is not used.
+
+**Lever 2, cause found and reversed (same day).** Temporary timestamps around `run_cpu_misses` (not committed), Coder MTP server, `TONA_CUDA_CPU_KEEP=-1` so every
+miss count occurs, mean call time and tokens per call (nb), one start per policy:
+
+| misses n | passive (ms) | spin `GOMP_SPINCOUNT=100000` (ms) | nb | calibrated (spin, nb = 1) |
+|---|---|---|---|---|
+| 1 | 0.362 | 0.143 | 5.9 | 0.04 |
+| 2 | 0.426 | 0.222 | 5.9 | 0.06 |
+| 4 | 0.592 | 0.425 | 6.5 | 0.11 |
+| 8 | 1.101 | 0.878 | 6.9 | 0.21 |
+
+The calibration times a synthetic token (nb = 1); a pass has about 6 tokens that share the misses, so a CPU call costs 3.6 times the calibrated price at n = 1 and
+0.105 ms per expert instead of 0.024. The reason in the earlier note (cold host pages) was wrong; the cause is the token count. The CPU is nevertheless the better choice:
+Coder MTP server, code task, 3 interleaved rounds, SHA `ee8b0efdbb740a89` in all 18 requests: auto with passive (today) 190.7 to 194.1 tok/s, **spin plus
+`TONA_CUDA_CPU_KEEP=-1` (all misses on the CPU) 210.1 to 218.0 tok/s, +11 %**. Auto with spin (181) was worse than both because its split model prices the CPU at a
+sixth and mixes CPU and promotion. Open: a calibration with the real token count, spin as the offload default (a process-wide runtime_env decision, the reference CPU path shares it).
+
+## Lever 2 follow-up: spin, load and the split model (same day)
+
+Coder MTP server, code task, SHA `ee8b0efdbb740a89` in every request, 3 interleaved rounds, tok/s of the warm requests (mean, min to max, n = 6):
+
+| Arm | tok/s |
+|---|---|
+| A passive + auto with the token-aware calibration (b) | 192.7 (190.7 to 193.4) |
+| B passive + `CPU_KEEP=-1` | 181.0 (178.0 to 183.8) |
+| C spin 100000 + auto (b) | 194.7 (194.2 to 195.1) |
+| E spin 100000 + `CPU_KEEP=-1` | 213.0 (207.1 to 215.8) |
+| D1 spin 20000 + auto (b) | 192.5 (186.0 to 194.5) |
+| D2 spin 20000 + `CPU_KEEP=-1` | 211.6 (210.0 to 213.7) |
+
+(b) is the calibration with the real token count (`cpu_tok`, per expert and further token, measured at 1 and 6 tokens, `share_model.h`): `cpu 0.016 + 0.024 ms per expert + 0.014 per further token`.
+By itself it changes nothing (A against the old 190.7 to 194.1); with spin +1.0 %. Its split still mixes CPU and promotion (keep 0, 2, 4 for 1, 4, 8 misses at 6 tokens), all-CPU wins.
+
+Under foreign load (busy shell loops with `timeout`, no systemd scope; 26 vCPUs, 26 OpenMP threads; one round):
+
+| Busy processes | A passive auto | E spin 100000 all-CPU | D2 spin 20000 all-CPU |
+|---|---|---|---|
+| 0 | 192.7 | 213.0 | 211.6 |
+| 4 | 191.4 to 191.6 | 103.0 to 168.3 | 81.4 and 78.6 |
+| 26 | 100.5 to 117.8 | 6.8 to 6.9 | not run (stopped) |
+
+Spin loses 12 to 60 % with 4 busy processes and 94 % with 26; passive keeps its speed. Spin is not a default; the load measurement matches the reference result of the other backend. Round 2 of the load arms was cut because the first round was decisive.
+
+Split model with the hit time (events around the hit kernels, `hit_per_item`, CPU and copy time only counted beyond the hit time, host enqueue cost): 187.8 tok/s with spin (arm N_spin_auto), against 194.7 without it. Dropped: the model still mixes, and the enqueue of the copies is 0.002 ms per expert, not a cost. What the data shows instead: all-CPU wins exactly when the fixed price of a CPU call is below the copy of one expert (spin: 0.015 against 0.100 ms; passive 0.2 ms: promotion wins, arm B). The rule `cheap_cpu_call()` (cpu0 < pcie_per) sends every miss to the CPU in the Coder engine; with the passive default it is never true, so the default behaviour is unchanged.
+
+**Cause of the missing gain and the fix (same day).** Auto with spin picked all-CPU (debug counter: 4000 of 4000 layers, `cpu0 0.015 < pcie 0.099`) and still decoded at 182 tok/s against 211 with `TONA_CUDA_CPU_KEEP=-1`, the setting that skips the startup calibration.
+The calibration ran its CPU calls on the startup thread; libgomp keeps the team of the thread that opens a region, so a second team of 25 threads stayed parked next to the team of the generator thread
+that computes the misses later. `measure_share` now times the CPU calls on a thread of its own (`miss_promote.h`). Result, 3 interleaved rounds, one SHA, tona-check widths 42 ref 4: 20 rows, 0 not bit-identical:
+
+| Arm (DeltaNet split of W51 included) | tok/s (mean, min to max, n = 6) |
+|---|---|
+| passive + auto | 195.9 (194.5 to 196.6) |
+| spin 100000 + auto (rule `cheap_cpu_call`: cpu0 < copy of one expert, all misses on the CPU) | 215.1 (200.8 to 220.5) |
+
+With the default (passive) the rule never fires, so the default path changes only by the thread. Spin stays an opt-in: foreign load costs 12 to 94 % (table above).
+
+**More blocks for the small f16 matvecs (4090, 128 SMs): no gain, dropped.** `k_matvec_f16_v8_rows` with rows per block 4, 2 or 1 by SM count (every SM two blocks, bit-identical per row), Coder MTP server, 3 rounds interleaved, one SHA:
+fixed 4 rows 192.0 (191.1 to 192.6), by SM count 191.1 (190.6 to 191.5): -0.5 %. The kernel is bound by the activation loads, not by the block count. Code not kept.
+
+**DeltaNet split of W51 (430be8cc), merged.** Same rounds (`TONA_DN_SPLIT=1` is the old kernel): old kernels 192.0, DN split only 195.9 (194.8 to 196.4, +2.0 %), split plus SM-count rows 194.6 (193.2 to 195.3). Kept.
+
+**Ornith and Bolt, the same rule (same day).** Server, code task, one SHA per model, 3 interleaved rounds, tok/s of warm requests. Ornith MTP (`TONA_VRAM_GB=14`, SHA `364facf3aabd63f4`): passive with the old DeltaNet kernel
+(`TONA_DN_SPLIT=1`) 208.2 (207.2 to 209.0, rounds 2 and 3), passive with the split of W51 208.5 (rounds 2 and 3; 210.5 with round 1): no effect on this model (+0.1 %);
+spin 100000 with auto (rule `cheap_cpu_call`, `cpu 0.014 + 0.008 ms per expert (+ 0.006 per token)`, copy 0.094): **246.8 (227.7 to 262.0), +17 %**.
+Bolt with its drafter (SHA `a202f4927e9a2874`): passive 173.0 (172.7 to 173.2); spin 173.6 in round 1 and 181.0 to 193.9 in rounds 2 and 3 (mean 183.5, +6 %; `cpu 0.009 + 0.023`, copy 0.051 ms per expert),
+the first round without gain is unexplained. One rule for the three engines: `choose_keep` returns all-on-CPU when `cpu0 < pcie_per` (`share_model.h`); with the passive default it never fires.
+Not measured: Ornith and Bolt under foreign load (the Coder result applies to the wait policy, not to the model).
+HIP side (read only): `engine/gpu/mega_build_bufs.cpp` sets a constant 60 us per CPU expert and adapts it online in the generator thread (`mega_prefetch.cpp`); no startup calibration on the main thread, so the parked team does not occur there.

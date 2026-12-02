@@ -74,6 +74,7 @@
     {"help_restart", "Restart the server"},
     {"help_project", "Switch project view"},
     {"help_filters", "Filters: task, language, size"},
+    {"help_list", "Search, sort, hide too large"},
     {"help_everywhere", "Everywhere"},
     {"help_move", "move"},
     {"help_main", "main action of the page"},

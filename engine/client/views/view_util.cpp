@@ -5,13 +5,18 @@
 
 namespace tona::client {
 
-std::string dim(const std::string& s) { return top::paint(top::kDim, s); }
-std::string bold(const std::string& s) { return top::paint(top::kBold, s); }
-std::string paint_ok(const std::string& s) { return top::paint(top::kGreen, s); }
-std::string paint_warn(const std::string& s) { return top::paint(top::kYellow, s); }
-std::string paint_bad(const std::string& s) { return top::paint(top::kRed, s); }
-std::string paint_info(const std::string& s) { return top::paint(top::kCyan, s); }
-std::string paint_active(const std::string& s) { return top::paint(top::kActive, s); }
+// The colors come from the roles of core/theme.h; screen.cpp strips them when NO_COLOR is set
+std::string paint_role(install::Role r, const std::string& s) {
+    const std::string on = install::sgr_of(install::style_of(r));
+    return on.empty() ? s : on + s + top::kReset;
+}
+std::string dim(const std::string& s) { return paint_role(install::Role::Dim, s); }
+std::string bold(const std::string& s) { return paint_role(install::Role::Title, s); }
+std::string paint_ok(const std::string& s) { return paint_role(install::Role::Ok, s); }
+std::string paint_warn(const std::string& s) { return paint_role(install::Role::Tight, s); }
+std::string paint_bad(const std::string& s) { return paint_role(install::Role::Bad, s); }
+std::string paint_info(const std::string& s) { return paint_role(install::Role::Accent, s); }
+std::string paint_active(const std::string& s) { return paint_role(install::Role::Active, s); }
 
 namespace {
 
@@ -46,7 +51,7 @@ std::string pad_plain(const std::string& s, int w) {
 }  // namespace
 
 std::string paint_selected(const std::string& s, int w) {
-    return top::paint(top::kSelected, pad_plain(strip_ansi(s), w));
+    return paint_role(install::Role::Selected, pad_plain(strip_ansi(s), w));
 }
 
 std::string rule_line(int w) { return " " + dim(top::repeat("─", std::max(0, w - 2))); }
