@@ -51,6 +51,8 @@ Q4PrefillEngine::Q4PrefillEngine(const Qwen4ExpModel& model, const Q4Weights& w,
         }
     }
     if (!available()) return;
+    pipelined_ =
+        ring_plan_.depth > 0 && ring_plan_.sweep > 1 && !w_.resident() && !env::integer("TONA_CUDA_PF_NOPIPE", 0);
     for (int i = 0; i < 2; ++i) {
         cuda_check(cudaEventCreateWithFlags(&ev_stage_[i], cudaEventDisableTiming), "q4 pf ev_stage");
         cuda_check(cudaEventCreateWithFlags(&ev_free_[i], cudaEventDisableTiming), "q4 pf ev_free");
@@ -72,6 +74,8 @@ Q4PrefillEngine::Q4PrefillEngine(const Qwen4ExpModel& model, const Q4Weights& w,
 
 Q4PrefillEngine::~Q4PrefillEngine() {
     (void)cudaStreamSynchronize(copy_stream_.get());
+    for (PfLane& ln : lane_)
+        if (ln.routed) cudaEventDestroy(ln.routed);
     for (int i = 0; i < 2; ++i) {
         if (ev_stage_[i]) cudaEventDestroy(ev_stage_[i]);
         if (ev_free_[i]) cudaEventDestroy(ev_free_[i]);
@@ -104,6 +108,18 @@ size_t Q4PrefillEngine::bind_workspace(uint8_t* base) {
     m_.w_f16 = q4_bump<__half>(base, off, max_w * sizeof(__half));
     m_.a_f16 = q4_bump<__half>(base, off, T * max_in * sizeof(__half));
     m_.inject = q4_bump<float>(base, off, T * h_.n_hc * sizeof(float));
+    for (PfLane& ln : lane_) {
+        if (!pipelined_) break;
+        ln.mixed = q4_bump<float>(base, off, T * d * sizeof(float));
+        ln.mixed16 = q4_bump<__half>(base, off, T * d * sizeof(__half));
+        ln.inject = q4_bump<float>(base, off, T * h_.n_hc * sizeof(float));
+        ln.sh_down = q4_bump<float>(base, off, T * d * sizeof(float));
+    }
+    // Outside the phases: the next chunk's attention runs over them while these hold the staged experts of this one
+    const bool stage_apart = pipelined_ && stage_exp_stride_ > 0;
+    if (stage_apart) {
+        for (auto& sr : m_.stage_raw) sr = q4_bump<uint8_t>(base, off, kQ4StageBatch * stage_exp_stride_);
+    }
 
     const size_t ph0 = off;
     size_t dn_off = ph0;
@@ -138,7 +154,7 @@ size_t Q4PrefillEngine::bind_workspace(uint8_t* base) {
     m_.exp_w = q4_bump<float>(base, moe_off, max_nu * sizeof(float));
     m_.all_idx = q4_bump<int32_t>(base, moe_off, max_nu * sizeof(int32_t));
     m_.all_w = q4_bump<float>(base, moe_off, max_nu * sizeof(float));
-    if (stage_exp_stride_ > 0) {
+    if (stage_exp_stride_ > 0 && !stage_apart) {
         m_.stage_raw[0] = q4_bump<uint8_t>(base, moe_off, kQ4StageBatch * stage_exp_stride_);
         m_.stage_raw[1] = q4_bump<uint8_t>(base, moe_off, kQ4StageBatch * stage_exp_stride_);
     }
@@ -171,9 +187,8 @@ void Q4PrefillEngine::alloc_buffers() {
     const size_t T = static_cast<size_t>(chunk_size_);
     const size_t max_assign = T * h_.n_expert_used;
     h_ple_.alloc(T * h_.d * sizeof(float));
-    h_exp_ids_.alloc(max_assign * sizeof(int));
-    h_exp_w_.alloc(max_assign * sizeof(float));
-    alloc_assign_arrays(max_assign);
+    alloc_lanes(max_assign);
+    m_def_ = m_;
 }
 
 void Q4PrefillEngine::gemm_raw(const RawMat& mat, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st,

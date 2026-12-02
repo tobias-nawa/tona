@@ -78,7 +78,7 @@ public:
 
 private:
     bool build_tasks(const GxCall& c, int bm, IkGemmTask* tasks, size_t& n) const;
-    static constexpr int kRegions = 4;
+    static constexpr int kRegions = 8;
     DevBuf act_, tasks_dev_;
     PinnedBuf tasks_host_;
     cudaEvent_t ev_[kRegions] = {};

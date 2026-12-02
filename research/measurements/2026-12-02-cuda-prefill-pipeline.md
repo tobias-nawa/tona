@@ -1,0 +1,28 @@
+# CUDA Coder prefill: pipelining the attention half of a chunk with the expert half of the one before
+
+Date 2026-12-02, branch `perf/cuda-prefill-pipeline` (on `perf/cuda-prefill-copies`, #247), RTX 4090 VM, Coder IQ1_M.
+Part of #208.
+
+## Question
+
+The layer-major sweep (#247) leaves the GPU idle at every layer and chunk while the host builds the expert lists: after the
+router result is on the host the kernels of the chunk have nothing queued. An earlier pipelined version queued the attention
+half and the routing of chunk c+1 before the host handled the experts of chunk c. It measured +18 % at 4,096 tokens (2,467 to
+about 2,900 tok/s) but changed the numbers (NLL 5.868 against 5.8616). A pure reordering must not change numbers, so the
+cause is a missing dependency, not arithmetic. A measured gain is not dropped at the first try (measurement.md).
+
+## Plan (written before the first run)
+
+1. Find the cause. Method: `TONA_PF_DEBUG_HASH=1` prints a hash of the residual streams of every chunk after every layer
+   (FNV-1a over the bits, stream synchronised before the hash). Run the sequential order (`TONA_CUDA_PF_NOPIPE=1`) and the
+   pipelined order on a 4,096-token prompt (4 chunks, one sweep) with `TONA_DETERMINISTIC=1`; the first (layer, chunk) whose
+   hash differs names the operation. Then compute-sanitizer racecheck on a short prompt if the hashes do not name it.
+2. Fix it so that the NLL file (16K prompt, 1,000 steps, `TONA_DETERMINISTIC=1`) is byte-identical to the sequential sweep.
+3. Measure: 4K and 16K, `--prefill-rounds 2`, last round, 3 runs per arm, arms sequential sweep against pipelined.
+
+Expectation: the same bytes and kernel time as the sequential sweep, the idle time of the window shrinks: 4K window
+1.66 s to about 1.40 s (2,467 to 2,900 tok/s, the earlier single measurement), 16K 7.9 s to 7.0 s; tolerance 10 %.
+Active tooling: the hash and diagnostics are off in the speed runs.
+Size: the decision is whether the lanes stay (they cost about 60 MB of pool). The effect is +10 to +18 %, the run to run
+spread of earlier cells below 1 %: three runs per arm and cell decide (about 4 min of GPU time); identity needs three DET repeats
+and one NLL file per arm (about 6 min).
