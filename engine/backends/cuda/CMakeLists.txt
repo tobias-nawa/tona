@@ -16,8 +16,13 @@ add_library(tona_backend_cuda STATIC
     mtp.cu
     prefill.cu
     prefill_moe.cu
+    grouped_experts.cu
+    ikx_gate_up.cu
+    ikx_relu2.cu
+    ikx_down.cu
     runner.cu
     runner_state.cu
+    attn_calib.cu
     backend.cu
     q4_weights.cu
     q4_seq.cu
@@ -66,6 +71,10 @@ else()
     target_compile_options(tona_backend_cuda PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra;-Werror>)
 endif()
 
+# Time of the decode attention over split count, context and width (the data of the split model)
+add_executable(tona-attn-sweep attn_sweep.cu)
+target_link_libraries(tona-attn-sweep PRIVATE tona_backend_cuda)
+
 # GPU test (not in the unit label: needs a device): rows of the thin GEMM are independent of M
 add_executable(test_cuda_gemm_rows tests/test_gemm_rows.cu)
 target_include_directories(test_cuda_gemm_rows PRIVATE ${PROJECT_SOURCE_DIR})
@@ -87,6 +96,10 @@ add_executable(test_cuda_matvec tests/test_cuda_matvec.cu)
 target_link_libraries(test_cuda_matvec PRIVATE tona_backend_cuda)
 set_target_properties(test_cuda_matvec PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
 add_test(NAME cuda_matvec COMMAND test_cuda_matvec)
+add_executable(test_cuda_deltanet tests/test_cuda_deltanet.cu)
+target_link_libraries(test_cuda_deltanet PRIVATE tona_backend_cuda)
+set_target_properties(test_cuda_deltanet PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+add_test(NAME cuda_deltanet COMMAND test_cuda_deltanet)
 
 # Types of the grouped expert call follow the layer they belong to (no device needed)
 add_executable(test_cuda_moe_tc_types tests/test_cuda_moe_tc_types.cu)
@@ -95,3 +108,13 @@ target_link_libraries(test_cuda_moe_tc_types PRIVATE tona_backend_cuda)
 set_target_properties(test_cuda_moe_tc_types PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
 add_test(NAME cuda_moe_tc_types COMMAND test_cuda_moe_tc_types)
 set_tests_properties(cuda_matvec PROPERTIES LABELS gpu)
+
+# The own tensor-core GEMMs of the prefill (dense matrices and grouped experts) against a host computation; need the GPU
+foreach(t ik_gemm ik_expert_gemm)
+    add_executable(test_cuda_${t} tests/test_cuda_${t}.cu)
+    target_include_directories(test_cuda_${t} PRIVATE ${PROJECT_SOURCE_DIR})
+    target_link_libraries(test_cuda_${t} PRIVATE tona_backend_cuda)
+    set_target_properties(test_cuda_${t} PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+    add_test(NAME cuda_${t} COMMAND test_cuda_${t})
+    set_tests_properties(cuda_${t} PROPERTIES LABELS gpu)
+endforeach()

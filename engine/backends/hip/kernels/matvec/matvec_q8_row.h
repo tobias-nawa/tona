@@ -6,6 +6,7 @@
 
 #include "backends/hip/kernels/matvec/matvec_q8_core.h"
 #include "backends/hip/kernels/matvec/matvec_q8_iq.h"
+#include "backends/hip/kernels/matvec/matvec_q8_iq1.h"
 #include "backends/hip/kernels/matvec/matvec_q8_kquants.h"
 #include "backends/hip/kernels/matvec/matvec_q8_nvfp4.h"
 #include "backends/hip/kernels/matvec/matvec_q8_tile.h"
