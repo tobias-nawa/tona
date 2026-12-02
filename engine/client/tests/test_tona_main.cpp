@@ -115,6 +115,7 @@ struct Rig {
         const char* cur_path = std::getenv("PATH");
         const std::vector<std::string> env_lines = {
             "HOME=" + (dir.path() / "home").string(),
+            "LOCALAPPDATA=" + (dir.path() / "home/AppData/Local").string(),
             "PATH=" + bin.string() + (cur_path ? std::string(";") + cur_path : ""),
             "TONA_INSTALL_DIR=" + root_dir.string(),
             "XDG_STATE_HOME=" + (dir.path() / "state").string(),
@@ -188,8 +189,8 @@ fs::path install_server(const Rig& rig, const std::string& body, in::Settings se
     const fs::path file = in::model_dir((rig.root / "models").string(), *model) / model->files[0].name();
     fs::create_directories(file.parent_path());
     std::ofstream(file) << "x";
-    fs::create_directories(rig.dir.path() / "home/.config/tona");
-    std::ofstream(rig.dir.path() / "home/.config/tona/tona.conf") << in::render_release_conf(settings);
+    fs::create_directories(config_dir_of(rig.dir.path() / "home"));
+    std::ofstream(config_dir_of(rig.dir.path() / "home") / "tona.conf") << in::render_release_conf(settings);
     const fs::path server = rig.root / "versions/0.0.1/bin/tona-server";
     std::ofstream(server) << "#!/bin/sh\n" << body;
     fs::permissions(server, fs::perms::owner_all);
@@ -302,11 +303,11 @@ void test_uninstall_removes_the_installation_only() {
     fs::create_directories(rig.root / "models/coder");
     std::ofstream(rig.root / "models/coder/m.gguf") << "model";
     const fs::path home = rig.dir.path() / "home";
-    fs::create_directories(home / ".local/bin"), fs::create_directories(home / ".config/tona");
+    fs::create_directories(home / ".local/bin"), fs::create_directories(config_dir_of(home));
     fs::create_directories(home / ".config/systemd/user"), fs::create_directories(home / "Library/LaunchAgents");
     std::ofstream(home / "Library/LaunchAgents/com.tobiasnawa.tona.plist") << "<plist/>\n";
     fs::create_symlink(rig.root / "current/bin/tona", home / ".local/bin/tona");
-    std::ofstream(home / ".config/tona/tona.conf") << "TONA_PORT=1\n";
+    std::ofstream(config_dir_of(home) / "tona.conf") << "TONA_PORT=1\n";
     std::ofstream(home / ".config/systemd/user/tona-server.service") << "[Unit]\n";
     std::ofstream(home / "mine.txt") << "keep";
     // the PATH block of setup goes with the installation, the rest of the profile stays
@@ -318,7 +319,7 @@ void test_uninstall_removes_the_installation_only() {
     EXPECT(r.code == 0 && has(r.out, "the models stay"));
     EXPECT(!fs::exists(rig.root / "versions") && !fs::exists(rig.root / "current"));
     EXPECT(fs::exists(rig.root / "models/coder/m.gguf") && fs::exists(home / "mine.txt"));
-    EXPECT(!fs::is_symlink(home / ".local/bin/tona") && !fs::exists(home / ".config/tona"));
+    EXPECT(!fs::is_symlink(home / ".local/bin/tona") && !fs::exists(config_dir_of(home)));
     EXPECT(std::string(std::istreambuf_iterator<char>(std::ifstream(home / ".zshrc").rdbuf()), {}) == "# mine\n" &&
            has(r.out, "removed the PATH block from"));
 #ifdef __APPLE__

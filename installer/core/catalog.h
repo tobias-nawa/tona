@@ -26,7 +26,8 @@ struct ModelFile {
 
 struct CatalogEntry {
     std::string id, title, kind, license, quality, repo, revision;
-    std::string mtp;  // drafter entry for --mtp: the MTP head must have the model's experts; empty: mtp-q8_0
+    std::string mtp;     // drafter entry for --mtp: the MTP head must have the model's experts; empty: mtp-q8_0
+    std::string dflash;  // drafter entry for --dflash: the drafter is trained for this model; empty: dflash-q8_0
     bool tested = false;
     std::vector<ModelFile> files;
     double size_gb() const;

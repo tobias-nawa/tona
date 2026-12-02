@@ -135,7 +135,7 @@ struct Service {
     // A version whose server is the fake (installed by hand, as the updater would)
     void add_fake_version(const std::string& v) const {
         fs::create_directories(layout.version(v) / "bin");
-        fs::copy_file(g_fake_server, layout.version(v) / "bin/tona-server");
+        fs::copy_file(g_fake_server, layout.version(v) / up::kServerPath);
         const fs::path program = layout.version(v) / "bin/tona";
 #ifdef _WIN32
         fs::copy_file(g_fake_server, program);
@@ -192,7 +192,7 @@ FakeRelease release_with_server(const std::string& version, uint64_t seq, const 
     const std::string tona = tona_stand_in(port);
     for (json& f : r.manifest["files"]) {
         const std::string path = f["path"];
-        if ((path != "bin/tona-server" && path != "bin/tona") || f["platform"] != std::string(up::kPlatform)) continue;
+        if ((path != up::kServerPath && path != "bin/tona") || f["platform"] != std::string(up::kPlatform)) continue;
         const std::string& bytes = path == "bin/tona" ? tona : server;
         up::Sha256 h;
         h.update(bytes.data(), bytes.size());
