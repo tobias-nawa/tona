@@ -161,7 +161,7 @@ int64_t Forward::bytes_per_position(const Inkling2LoopModel& m) {
 void Forward::reset() {
     pos_ = 0;
     HIPCHECK(hipMemset(hist_, 0, hist_floats_ * sizeof(float)));
-    if (dspark_) dspark_->reset();
+    if (dspark_) dspark_->reset_state();
 }
 
 void Forward::save() {

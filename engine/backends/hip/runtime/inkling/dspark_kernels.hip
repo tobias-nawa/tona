@@ -86,35 +86,72 @@ __device__ inline float4 load_h4(const _Float16* p) {
     return make_float4((float)h.x, (float)h.y, (float)h.z, (float)h.w);
 }
 
+struct DsparkAttnState {
+    int kvh, wave, lane, ci, cg;
+    int64_t first, n_ctx, row;
+    float4 q4;
+    float scale;
+};
+
+__device__ __forceinline__ void dspark_attn_scores(const DsparkAttnArgs& a, const DsparkAttnState& st, int64_t j0,
+                                                   int cnt, float* lg) {
+    for (int j = st.wave; j < cnt; j += kThreads / kWave) {
+        const int64_t idx = j0 + j;
+        float4 k4;
+        if (idx < st.n_ctx) {
+            const int64_t p = st.first + idx;
+            const int64_t cell = a.ring ? p % a.ring : p;
+            k4 = load_h4(a.K_ctx + cell * st.row + (int64_t)st.kvh * kHd + 4 * st.lane);
+        } else {
+            k4 = reinterpret_cast<const float4*>(a.k_blk + (idx - st.n_ctx) * st.row + (int64_t)st.kvh * kHd)[st.lane];
+        }
+        float s = (st.q4.x * k4.x + st.q4.y * k4.y + st.q4.z * k4.z + st.q4.w * k4.w) * st.scale;
+        for (int off = kWave / 2; off > 0; off /= 2) s += __shfl_xor(s, off, kWave);
+        if (st.lane == 0) lg[j] = s;
+    }
+}
+
+__device__ __forceinline__ float dspark_attn_v(const DsparkAttnArgs& a, const DsparkAttnState& st, int64_t j0, int cnt,
+                                               const float* lg) {
+    float acc = 0.0f;
+    for (int j = st.cg; j < cnt; j += 2) {
+        const int64_t idx = j0 + j;
+        float vv;
+        if (idx < st.n_ctx) {
+            const int64_t p = st.first + idx;
+            const int64_t cell = a.ring ? p % a.ring : p;
+            vv = (float)a.V_ctx[cell * st.row + (int64_t)st.kvh * kHd + st.ci];
+        } else {
+            vv = a.v_blk[(idx - st.n_ctx) * st.row + (int64_t)st.kvh * kHd + st.ci];
+        }
+        acc += lg[j] * vv;
+    }
+    return acc;
+}
+
 // Non-causal block attention: query (h, t) attends to context [first..pos-1] + block [0..nb-1]
 __global__ void __launch_bounds__(kThreads) k_dspark_attend(DsparkAttnArgs a) {
     __shared__ float lg[256], part[2 * kHd];
     const int h = blockIdx.x, tok = blockIdx.y, tid = threadIdx.x;
-    const int kvh = h / (a.nh / a.nkv), wave = tid / kWave, lane = tid % kWave;
     const int64_t first = a.window ? max(a.pos - a.window + 1, (int64_t)0) : 0;
     const int64_t n_ctx = max((int64_t)0, a.pos - first);
     const int64_t total = n_ctx + a.nb;
-    const int64_t row = (int64_t)a.nkv * kHd;
-    const float4 q4 = reinterpret_cast<const float4*>(a.q + ((int64_t)tok * a.nh + h) * kHd)[lane];
-    const float scale = 1.0f / sqrtf((float)kHd);
-    const int ci = tid % kHd, cg = tid / kHd;
+    const DsparkAttnState st{
+        h / (a.nh / a.nkv),
+        tid / kWave,
+        tid % kWave,
+        tid % kHd,
+        tid / kHd,
+        first,
+        n_ctx,
+        (int64_t)a.nkv * kHd,
+        reinterpret_cast<const float4*>(a.q + ((int64_t)tok * a.nh + h) * kHd)[tid % kWave],
+        1.0f / sqrtf((float)kHd),
+    };
     float m = -INFINITY, l = 0.0f, acc = 0.0f;
     for (int64_t j0 = 0; j0 < total; j0 += 256) {
         const int cnt = (int)min((int64_t)256, total - j0);
-        for (int j = wave; j < cnt; j += kThreads / kWave) {
-            const int64_t idx = j0 + j;
-            float4 k4;
-            if (idx < n_ctx) {
-                const int64_t p = first + idx;
-                const int64_t cell = a.ring ? p % a.ring : p;
-                k4 = load_h4(a.K_ctx + cell * row + (int64_t)kvh * kHd + 4 * lane);
-            } else {
-                k4 = reinterpret_cast<const float4*>(a.k_blk + (idx - n_ctx) * row + (int64_t)kvh * kHd)[lane];
-            }
-            float s = (q4.x * k4.x + q4.y * k4.y + q4.z * k4.z + q4.w * k4.w) * scale;
-            for (int off = kWave / 2; off > 0; off /= 2) s += __shfl_xor(s, off, kWave);
-            if (lane == 0) lg[j] = s;
-        }
+        dspark_attn_scores(a, st, j0, cnt, lg);
         __syncthreads();
         float tm = -INFINITY;
         for (int j = tid; j < cnt; j += kThreads) tm = fmaxf(tm, lg[j]);
@@ -124,25 +161,13 @@ __global__ void __launch_bounds__(kThreads) k_dspark_attend(DsparkAttnArgs a) {
         float sum = 0.0f;
         for (int j = tid; j < cnt; j += kThreads) sum += (lg[j] = expf(lg[j] - nm));
         l = l * corr + block_sum(sum);
-        acc *= corr;
-        for (int j = cg; j < cnt; j += 2) {
-            const int64_t idx = j0 + j;
-            float vv;
-            if (idx < n_ctx) {
-                const int64_t p = first + idx;
-                const int64_t cell = a.ring ? p % a.ring : p;
-                vv = (float)a.V_ctx[cell * row + (int64_t)kvh * kHd + ci];
-            } else {
-                vv = a.v_blk[(idx - n_ctx) * row + (int64_t)kvh * kHd + ci];
-            }
-            acc += lg[j] * vv;
-        }
+        acc = acc * corr + dspark_attn_v(a, st, j0, cnt, lg);
         m = nm;
         __syncthreads();
     }
-    part[cg * kHd + ci] = acc;
+    part[st.cg * kHd + st.ci] = acc;
     __syncthreads();
-    if (cg == 0) a.out[((int64_t)tok * a.nh + h) * kHd + ci] = (part[ci] + part[kHd + ci]) / l;
+    if (st.cg == 0) a.out[((int64_t)tok * a.nh + h) * kHd + st.ci] = (part[st.ci] + part[kHd + st.ci]) / l;
 }
 
 __global__ void __launch_bounds__(kThreads) k_dspark_swiglu_inplace(float* gate, const float* up, int64_t n) {

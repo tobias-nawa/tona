@@ -99,54 +99,65 @@ __global__ void __launch_bounds__(128)
     if (e == 0) grp->n_uniq = s_uniq;
 }
 
+struct UniqRowCtx {
+    const uint8_t* row;
+    int64_t r;
+    int u, off, lane_mod, L;
+};
+
+template <uint32_t T, int NB>
+__device__ __forceinline__ void expert_mv_uniq_gu(const ExpertMvUniq& a, const UniqRowCtx& c, const Tabs& tabs) {
+    const uint32_t mask = a.grp->uniq_mask[c.u];
+    if (a.grp->uniq_cnt[c.u] == 1) {
+        const int b = __ffs(mask) - 1;
+        float s1[1];
+        row_q8<T, 1>(Q8RowArgs{c.row, a.xq + (int64_t)b * a.in, a.meta + (int64_t)b * (a.in / 32), (int)a.in,
+                               c.lane_mod, c.L, 1, 0, 1u},
+                     tabs, s1);
+        if (c.lane_mod == 0) a.y[(int64_t)c.off * a.y_stride + c.r] = s1[0];
+        return;
+    }
+    float s[NB];
+    row_q8<T, NB>(Q8RowArgs{c.row, a.xq, a.meta, (int)a.in, c.lane_mod, c.L, a.nb, a.in, mask}, tabs, s);
+    if (c.lane_mod != 0) return;
+    int k = 0;
+    for (int b = 0; b < a.nb; b++)
+        if (mask >> b & 1) a.y[(int64_t)(c.off + k++) * a.y_stride + c.r] = s[b];
+}
+
+template <uint32_t T, int NB>
+__device__ __forceinline__ void expert_mv_uniq_dn(const ExpertMvUniq& a, const UniqRowCtx& c, const Tabs& tabs) {
+    const int cnt = a.grp->uniq_cnt[c.u];
+    const int8_t* xq = a.xq + (int64_t)c.off * a.in;
+    const Q8Meta* meta = a.meta + (int64_t)c.off * (a.in / 32);
+    if (cnt == 1) {
+        float s1[1];
+        row_q8<T, 1>(Q8RowArgs{c.row, xq, meta, (int)a.in, c.lane_mod, c.L, 1, 0, 1u}, tabs, s1);
+        if (c.lane_mod == 0) a.y[(int64_t)a.grp->packed_slot[c.off] * a.y_stride + c.r] = s1[0];
+        return;
+    }
+    float s[NB];
+    const uint32_t mask = (1u << cnt) - 1u;
+    row_q8<T, NB>(Q8RowArgs{c.row, xq, meta, (int)a.in, c.lane_mod, c.L, cnt, a.in, mask}, tabs, s);
+    if (c.lane_mod != 0) return;
+    for (int k = 0; k < cnt; k++) a.y[(int64_t)a.grp->packed_slot[c.off + k] * a.y_stride + c.r] = s[k];
+}
+
 template <uint32_t T, int NB>
 __global__ void __launch_bounds__(WAVE* ROWS_PER_BLOCK) k_expert_mv_uniq(ExpertMvUniq a, int64_t row_bytes, int L) {
     const int u = blockIdx.y;
     if (u >= a.grp->n_uniq) return;
     if constexpr (T == 16) load_iq2xxs_lds();
     TABS_DECL;
-    const int e = a.grp->uniq_e[u];
-    const int off = a.grp->uniq_off[u];
-    const uint8_t* w = a.base + (size_t)e * a.expert_bytes;
     const int lane = threadIdx.x % WAVE, per_wave = WAVE / L;
     const int64_t r = ((int64_t)blockIdx.x * ROWS_PER_BLOCK + threadIdx.x / WAVE) * per_wave + lane / L;
     if (r >= a.rows) return;
-    float s[NB];
-    if (!a.is_down) {
-        const uint32_t mask = a.grp->uniq_mask[u];
-        if (a.grp->uniq_cnt[u] == 1) {
-            const int b = __ffs(mask) - 1;
-            float s1[1];
-            row_q8<T, 1>(Q8RowArgs{row_at<T>(w, r, row_bytes), a.xq + (int64_t)b * a.in,
-                                   a.meta + (int64_t)b * (a.in / 32), (int)a.in, lane % L, L, 1, 0, 1u},
-                         tabs, s1);
-            if (lane % L == 0) a.y[(int64_t)off * a.y_stride + r] = s1[0];
-            return;
-        }
-        row_q8<T, NB>(Q8RowArgs{row_at<T>(w, r, row_bytes), a.xq, a.meta, (int)a.in, lane % L, L, a.nb, a.in, mask},
-                      tabs, s);
-        if (lane % L == 0) {
-            int k = 0;
-            for (int b = 0; b < a.nb; b++)
-                if (mask >> b & 1) a.y[(int64_t)(off + k++) * a.y_stride + r] = s[b];
-        }
-    } else {
-        const int cnt = a.grp->uniq_cnt[u];
-        const int8_t* xq = a.xq + (int64_t)off * a.in;
-        const Q8Meta* meta = a.meta + (int64_t)off * (a.in / 32);
-        if (cnt == 1) {
-            float s1[1];
-            row_q8<T, 1>(Q8RowArgs{row_at<T>(w, r, row_bytes), xq, meta, (int)a.in, lane % L, L, 1, 0, 1u}, tabs, s1);
-            if (lane % L == 0) a.y[(int64_t)a.grp->packed_slot[off] * a.y_stride + r] = s1[0];
-            return;
-        }
-        const uint32_t mask = (1u << cnt) - 1u;
-        row_q8<T, NB>(Q8RowArgs{row_at<T>(w, r, row_bytes), xq, meta, (int)a.in, lane % L, L, cnt, a.in, mask}, tabs,
-                      s);
-        if (lane % L == 0) {
-            for (int k = 0; k < cnt; k++) a.y[(int64_t)a.grp->packed_slot[off + k] * a.y_stride + r] = s[k];
-        }
-    }
+    const uint8_t* w = a.base + (size_t)a.grp->uniq_e[u] * a.expert_bytes;
+    const UniqRowCtx ctx{row_at<T>(w, r, row_bytes), r, u, a.grp->uniq_off[u], lane % L, L};
+    if (!a.is_down)
+        expert_mv_uniq_gu<T, NB>(a, ctx, tabs);
+    else
+        expert_mv_uniq_dn<T, NB>(a, ctx, tabs);
 }
 
 template <uint32_t T>

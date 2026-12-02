@@ -98,6 +98,7 @@ private:
     void decode_body();
     void capture_decode();
     const std::vector<float>& verify_graph(const int32_t* tokens, int n);
+    void verify_dispatch(int n);
     void verify_body();
     void capture_verify(int n);
     void moe_fast(const DevLayer& L);

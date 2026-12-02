@@ -146,7 +146,7 @@ DSpark::~DSpark() {
     for (void* p : allocs_) (void)hipFree(p);
 }
 
-void DSpark::reset() {}
+void DSpark::reset_state() {}
 
 void DSpark::mm_q(const DevMat& m, const float* x, float* y, int rows, hipStream_t st) {
     if (rows <= kMaxBlock && matvec_q8_supported(m.type)) {

@@ -97,6 +97,21 @@ void Forward::capture_verify(int n) {
     HIPCHECK(hipGraphDestroy(g));
 }
 
+void Forward::verify_dispatch(int n) {
+    if (graph_on_ && verify_warm_[n] && !prof_->on()) {
+        if (!verify_exec_[n]) capture_verify(n);
+        HIPCHECK(hipGraphLaunch(verify_exec_[n], nullptr));
+        return;
+    }
+    const bool prof = prof_->on() && verify_warm_[n];
+    if (prof) prof_->begin("verify");
+    verify_body();
+    if (!prof) return;
+    prof_->end();
+    static int pcnt = 0;
+    if (++pcnt == 3) prof_->dump();
+}
+
 const std::vector<float>& Forward::verify_graph(const int32_t* tokens, int n) {
     if (pos_ + n > max_ctx_) throw std::runtime_error("inkling::Forward: context full");
     T_ = n;
@@ -105,18 +120,7 @@ const std::vector<float>& Forward::verify_graph(const int32_t* tokens, int n) {
     verifying_ = true;
     recording_steps_ = true;
     try {
-        if (graph_on_ && verify_warm_[n] && !prof_->on()) {
-            if (!verify_exec_[n]) capture_verify(n);
-            HIPCHECK(hipGraphLaunch(verify_exec_[n], nullptr));
-        } else {
-            if (prof_->on() && verify_warm_[n]) prof_->begin("verify");
-            verify_body();
-            if (prof_->on() && verify_warm_[n]) {
-                prof_->end();
-                static int pcnt = 0;
-                if (++pcnt == 3) prof_->dump();
-            }
-        }
+        verify_dispatch(n);
     } catch (...) {
         verifying_ = false;
         recording_steps_ = false;

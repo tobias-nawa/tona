@@ -111,7 +111,7 @@ public:
     void draft(const DsparkDraftReq& req, std::vector<int32_t>& out_tokens, std::vector<float>& out_probs,
                hipStream_t st);
 
-    void reset();
+    void reset_state();
     const std::vector<int64_t>& target_layers() const { return target_layers_; }
     size_t vram_bytes() const { return vram_; }
     static size_t estimate_bytes(const Gguf& g, int64_t max_ctx);
