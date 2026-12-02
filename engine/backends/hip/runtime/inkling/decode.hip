@@ -16,7 +16,7 @@ namespace tona::gpu::inkling {
 void Forward::decode_body() {
     rms_rows({cur_, w_.tok_norm, cur_, 1, (int)h_.d, h_.rms_eps}, st_);
     prof_->mark("embed");
-    nb_ = 0;
+    nb_ = 0, visit_idx_ = 0;
     for (uint32_t il = 0; il < h_.loop_start; il++) layer(il, il, false);
     loop_passes();
     for (uint32_t il = h_.loop_end; il < h_.n_layer; il++) layer(il, il, false);
@@ -25,7 +25,7 @@ void Forward::decode_body() {
 }
 
 void Forward::capture_decode() {
-    HIPCHECK(hipStreamCreateWithFlags(&cap_, hipStreamNonBlocking));
+    if (!cap_) HIPCHECK(hipStreamCreateWithFlags(&cap_, hipStreamNonBlocking));
     hipGraph_t g = nullptr;
     st_ = cap_;
     try {
@@ -66,7 +66,71 @@ const std::vector<float>& Forward::decode(int32_t token) {
     HIPCHECK(hipMemcpyAsync(logits_pin_, logits_w_, h_.vocab * sizeof(float), hipMemcpyDeviceToHost, nullptr));
     HIPCHECK(hipStreamSynchronize(nullptr));
     std::memcpy(logits_.data(), logits_pin_, h_.vocab * sizeof(float));
+    last_feat_stride_ = 1;
     pos_++;
+    return logits_;
+}
+
+void Forward::verify_body() {
+    rms_rows({cur_, w_.tok_norm, cur_, T_, (int)h_.d, h_.rms_eps}, st_);
+    nb_ = 0, visit_idx_ = 0;
+    for (uint32_t il = 0; il < h_.loop_start; il++) layer(il, il, false);
+    loop_passes();
+    for (uint32_t il = h_.loop_end; il < h_.n_layer; il++) layer(il, il, false);
+    head(Logits::All);
+}
+
+void Forward::capture_verify(int n) {
+    if (!cap_) HIPCHECK(hipStreamCreateWithFlags(&cap_, hipStreamNonBlocking));
+    hipGraph_t g = nullptr;
+    st_ = cap_;
+    try {
+        HIPCHECK(hipStreamBeginCapture(cap_, hipStreamCaptureModeThreadLocal));
+        verify_body();
+        HIPCHECK(hipStreamEndCapture(cap_, &g));
+    } catch (...) {
+        st_ = nullptr;
+        throw;
+    }
+    st_ = nullptr;
+    HIPCHECK(hipGraphInstantiateWithFlags(&verify_exec_[n], g, 0));
+    HIPCHECK(hipGraphDestroy(g));
+}
+
+const std::vector<float>& Forward::verify_graph(const int32_t* tokens, int n) {
+    if (pos_ + n > max_ctx_) throw std::runtime_error("inkling::Forward: context full");
+    T_ = n;
+    embed_upload(tokens, n);
+    HIPCHECK(hipMemcpy(pos_dev_, &pos_, sizeof pos_, hipMemcpyHostToDevice));
+    verifying_ = true;
+    recording_steps_ = true;
+    try {
+        if (graph_on_ && verify_warm_[n] && !prof_->on()) {
+            if (!verify_exec_[n]) capture_verify(n);
+            HIPCHECK(hipGraphLaunch(verify_exec_[n], nullptr));
+        } else {
+            if (prof_->on() && verify_warm_[n]) prof_->begin("verify");
+            verify_body();
+            if (prof_->on() && verify_warm_[n]) {
+                prof_->end();
+                static int pcnt = 0;
+                if (++pcnt == 3) prof_->dump();
+            }
+        }
+    } catch (...) {
+        verifying_ = false;
+        recording_steps_ = false;
+        throw;
+    }
+    verifying_ = false;
+    recording_steps_ = false;
+    verify_warm_[n] = true;
+    const size_t n_floats = (size_t)n * h_.vocab;
+    HIPCHECK(hipMemcpyAsync(logits_pin_, logits_w_, n_floats * sizeof(float), hipMemcpyDeviceToHost, nullptr));
+    HIPCHECK(hipStreamSynchronize(nullptr));
+    std::memcpy(logits_.data(), logits_pin_, n_floats * sizeof(float));
+    last_feat_stride_ = n;
+    pos_ += n;
     return logits_;
 }
 

@@ -26,6 +26,7 @@ public:
     const std::vector<int64_t>& target_layers() const { return target_layers_; }
     int block_size() const { return block_size_; }
     bool has_lilicorr() const { return lilicorr_ != nullptr; }
+    bool has_dspark() const { return is_dspark_; }
     const LiLiCorr* lilicorr() const { return lilicorr_.get(); }
 
     // feat: inputs of the target layers target_layers() for the token at position pos, [n_layers * d]
@@ -90,7 +91,7 @@ private:
     int32_t mask_token_ = 0;
     float eps_ = 0, rope_base_ = 0;
     float fc_scale_ = 1.0f;
-    bool has_fc_scale_ = false;
+    bool has_fc_scale_ = false, is_dspark_ = false;
     std::vector<int64_t> target_layers_;
     std::vector<Layer> layers_;
     const TensorInfo *fc_ = nullptr, *sel_hidden_ = nullptr, *sel_prev_ = nullptr, *sel_next_ = nullptr;

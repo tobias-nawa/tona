@@ -121,11 +121,14 @@ def child_env(cfg: ServerConfig, arm: Arm) -> dict:
 
 def server_command(cfg: ServerConfig, arm: Arm) -> list:
     binary = build_dir(cfg.root, arm) / "tona-server"
-    drafter = arm.drafter or cfg.drafter  # empty: a model without an MTP head file (Bolt, Ornith) gets no --mtp
+    drafter = arm.drafter or cfg.drafter  # empty: a model without a drafter file (Bolt, Ornith) gets none
+    drafter_flag = (
+        "--dflash" if drafter and any(k in Path(drafter).name.lower() for k in ("dflash", "dspark")) else "--mtp"
+    )
     server = [
         str(binary),
         arm.model or cfg.model,
-        *(["--mtp", drafter] if drafter else []),
+        *([drafter_flag, drafter] if drafter else []),
         "--port",
         str(cfg.port),
         "--ctx",

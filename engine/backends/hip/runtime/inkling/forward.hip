@@ -4,6 +4,7 @@
 #include "backends/hip/kernels/forward_util.h"
 #include "backends/hip/kernels/gemm/gemm.h"
 #include "backends/hip/kernels/matvec/matvec.h"
+#include "backends/hip/runtime/inkling/dspark.h"
 #include "backends/hip/runtime/inkling/forward.h"
 #include "backends/hip/runtime/inkling/kernels.h"
 #include "backends/hip/runtime/inkling/prof.h"
@@ -54,15 +55,17 @@ void Forward::alloc_buffers() {
     xh_ = reinterpret_cast<_Float16*>(alloc(T * kMaxIn / 2 + 1));
     xg_ = reinterpret_cast<_Float16*>(alloc(pairs * d / 2 + 1));
     pos_dev_ = reinterpret_cast<int64_t*>(alloc(2));
-    ident_dev_ = reinterpret_cast<int32_t*>(alloc(16));
-    xq_ = reinterpret_cast<int8_t*>(alloc(d / 4)), xm_ = reinterpret_cast<tona::gpu::Q8Meta*>(alloc(d / 16));
+    ident_dev_ = reinterpret_cast<int32_t*>(alloc(kVerify * h_.n_used));
+    exp_grp_ = reinterpret_cast<ExpertGroup*>(alloc((sizeof(ExpertGroup) + 3) / 4));
+    xq_ = reinterpret_cast<int8_t*>(alloc((size_t)kVerify * d / 4));
+    xm_ = reinterpret_cast<tona::gpu::Q8Meta*>(alloc((size_t)kVerify * d / 16));
     xq2_ = reinterpret_cast<int8_t*>(alloc(pairs * ff / 4));
     xm2_ = reinterpret_cast<tona::gpu::Q8Meta*>(alloc(pairs * ff / 16));
     for (int k = 0; k < 4; k++)
-        qa_q_[k] = reinterpret_cast<int8_t*>(alloc(qd / 4)),
-        qa_m_[k] = reinterpret_cast<tona::gpu::Q8Meta*>(alloc(qd / 16));
+        qa_q_[k] = reinterpret_cast<int8_t*>(alloc((size_t)kVerify * qd / 4)),
+        qa_m_[k] = reinterpret_cast<tona::gpu::Q8Meta*>(alloc((size_t)kVerify * qd / 16));
     gemm_scratch_ = alloc((size_t)kSplitK * kChunk * 128);
-    attn_scratch_ = alloc((size_t)h_.n_head * kAttnSplits * (h_.head_dim + 2));
+    attn_scratch_ = alloc((size_t)kVerify * h_.n_head * kAttnSplits * (h_.head_dim + 2));
     logits_.resize(kVerify * h_.vocab);
     embed_.resize(T * d);
     HIPCHECK(hipHostMalloc(reinterpret_cast<void**>(&embed_pin_), T * d * sizeof(float)));
@@ -82,6 +85,7 @@ void Forward::alloc_slots(int64_t max_ctx) {
     slots_.resize(h_.n_visits());
     hist_floats_ = per_slot * slots_.size();
     hist_ = alloc(hist_floats_), hist_snap_ = alloc(hist_floats_);
+    hist_steps_ = alloc((size_t)kVerify * hist_floats_);
     for (uint32_t slot = 0; slot < slots_.size(); slot++) {
         Slot& s = slots_[slot];
         float* base = hist_ + slot * per_slot;
@@ -93,7 +97,7 @@ void Forward::alloc_slots(int64_t max_ctx) {
     }
 }
 
-Forward::Forward(const Inkling2LoopModel& m, int64_t max_ctx)
+Forward::Forward(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafter)
     : m_(m),
       h_(m.hp()),
       w_(m),
@@ -105,15 +109,24 @@ Forward::Forward(const Inkling2LoopModel& m, int64_t max_ctx)
     fuse_ = fast_ ? (unsigned)env::integer("TONA_INKLING_FUSE", 185) : 0;
     alloc_buffers();
     alloc_slots(max_ctx);
+    if (drafter) {
+        dspark_ = std::make_unique<DSpark>(*drafter, max_ctx, (int64_t)h_.vocab_real, (int64_t)h_.vocab);
+        feat_buf_ = alloc((size_t)DSpark::kTargets * kChunk * h_.d);
+        anchor_emb_dev_ = alloc(h_.d);
+    }
     if (!fast_) return;
-    HIPCHECK(hipHostMalloc(reinterpret_cast<void**>(&logits_pin_), h_.vocab * sizeof(float)));
-    int32_t ident[16];
-    for (int i = 0; i < 16; i++) ident[i] = i;
-    HIPCHECK(hipMemcpy(ident_dev_, ident, sizeof ident, hipMemcpyHostToDevice));
+    HIPCHECK(hipHostMalloc(reinterpret_cast<void**>(&logits_pin_), (size_t)kVerify * h_.vocab * sizeof(float)));
+    std::vector<int32_t> ident((size_t)kVerify * h_.n_used);
+    for (size_t i = 0; i < ident.size(); i++) ident[i] = (int32_t)i;
+    HIPCHECK(hipMemcpy(ident_dev_, ident.data(), ident.size() * sizeof(int32_t), hipMemcpyHostToDevice));
 }
+
+size_t Forward::vram_bytes() const { return w_.vram + vram_ + (dspark_ ? dspark_->vram_bytes() : 0); }
 
 Forward::~Forward() {
     if (exec_) (void)hipGraphExecDestroy(exec_);
+    for (auto*& e : verify_exec_)
+        if (e) (void)hipGraphExecDestroy(e);
     if (cap_) (void)hipStreamDestroy(cap_);
     if (logits_pin_) (void)hipHostFree(logits_pin_);
     if (embed_pin_) (void)hipHostFree(embed_pin_);
@@ -148,6 +161,7 @@ int64_t Forward::bytes_per_position(const Inkling2LoopModel& m) {
 void Forward::reset() {
     pos_ = 0;
     HIPCHECK(hipMemset(hist_, 0, hist_floats_ * sizeof(float)));
+    if (dspark_) dspark_->reset();
 }
 
 void Forward::save() {
@@ -158,6 +172,29 @@ void Forward::save() {
 void Forward::restore() {
     HIPCHECK(hipMemcpy(hist_, hist_snap_, hist_floats_ * sizeof(float), hipMemcpyDeviceToDevice));
     pos_ = saved_pos_;
+}
+
+void Forward::rollback(int m) {
+    HIPCHECK(hipMemcpyAsync(hist_, hist_steps_ + (size_t)(m - 1) * hist_floats_, hist_floats_ * sizeof(float),
+                            hipMemcpyDeviceToDevice, st_));
+    pos_ = saved_pos_ + m;
+}
+
+void Forward::capture_feat(int visit, const float* src) {
+    const auto& tl = dspark_->target_layers();
+    for (size_t k = 0; k < tl.size(); k++) {
+        if (tl[k] != visit) continue;
+        copy_d2d(feat_buf_ + k * (size_t)T_ * h_.d, src, (size_t)T_ * h_.d);
+        return;
+    }
+}
+
+void Forward::draft(int m, int32_t last_tok, const float* anchor_emb, int nb, std::vector<int32_t>& tokens,
+                    std::vector<float>& probs) {
+    if (m > 0) dspark_->inject(feat_buf_, m, last_feat_stride_, pos_ - m, st_);
+    if (nb <= 1 || !anchor_emb) return;
+    HIPCHECK(hipMemcpyAsync(anchor_emb_dev_, anchor_emb, h_.d * sizeof(float), hipMemcpyHostToDevice, st_));
+    dspark_->draft({last_tok, anchor_emb_dev_, pos_, nb, &w_.output}, tokens, probs, st_);
 }
 
 // Matvec of the decode path (one token); IQ2_XXS, IQ2_XS and IQ1_S go through the GEMM at width 1
@@ -185,6 +222,8 @@ void Forward::qa_quantize(const float* x, int n, int slot) { quantize_q8(x, n, {
 void Forward::mmq(const DevMat& m, const float* x, float* y, int slot) {
     if (qa_ && T_ == 1 && decoding_ && matvec_q8_supported(m.type))
         matvec_q8({m.type, m.in, m.rows, m.w, x, y, {qa_q_[slot], qa_m_[slot]}}, st_);
+    else if (qa_ && T_ > 1 && T_ <= kVerify && verifying_ && matvec_q8_supported(m.type))
+        matvec_q8_batch({m.type, m.in, m.rows, m.w, qa_q_[slot], qa_m_[slot], y, T_}, st_);
     else
         mm(m, x, y);
 }
@@ -197,6 +236,11 @@ void Forward::mm(const DevMat& m, const float* x, float* y) {
         small_gemm({m.w, m.type, x, y, (int)m.in, (int)m.rows, T_, (int)m.in, (int)m.rows,
                     m.rows <= 128 ? gemm_scratch_ : nullptr},
                    st_);
+        return;
+    }
+    if (fast_ && T_ <= kVerify && matvec_q8_supported(m.type) && m.in <= (int64_t)h_.n_head * h_.head_dim) {
+        quantize_q8(x, (int64_t)T_ * m.in, {qa_q_[0], qa_m_[0]}, st_);
+        matvec_q8_batch({m.type, m.in, m.rows, m.w, qa_q_[0], qa_m_[0], y, T_}, st_);
         return;
     }
     to_f16(x, xh_, T_ * (int)m.in, st_);
@@ -230,11 +274,9 @@ void Forward::copy_d2d(float* dst, const float* src, size_t n) {
 // Depth mix, norm, LM head and soft cap of the last token of the call, or of every token
 void Forward::head(Logits which) { which == Logits::All ? head_rows(0, T_) : head_rows(T_ - 1, 1); }
 
-// The output head for the n rows of the pass from row `first`; the logits of the n rows land on the host
-void Forward::head_rows(int first, int n) {
+void Forward::head_mix_norm(int first, int n, bool fused) {
     const int d = (int)h_.d;
     const int64_t bs = (int64_t)kRingLimit * d;
-    const bool fused = decoding_ && n == 1 && (fuse_ & kFuseTurbo) && !tap_;
     DepthMix hmix{blocks_ + first * bs, cur_ + (size_t)first * d, w_.output_res_query, y_, (int)nb_, 1, d, n, bs};
     if (fused) {
         hmix.norm[0] = w_.output_norm, hmix.norm_eps = h_.rms_eps;
@@ -247,6 +289,14 @@ void Forward::head_rows(int first, int n) {
         rms_rows({y_, w_.output_norm, y_, n, d, h_.rms_eps}, st_);
         prof_->mark("h_rms");
     }
+    if (dspark_ && first == 0 && n == T_) capture_feat((int)h_.n_visits(), y_);
+}
+
+// The output head for the n rows of the pass from row `first`; the logits of the n rows land on the host
+void Forward::head_rows(int first, int n) {
+    const int d = (int)h_.d;
+    const bool fused = decoding_ && n == 1 && (fuse_ & kFuseTurbo) && !tap_;
+    head_mix_norm(first, n, fused);
     if (tap_ && n == 1) {
         std::vector<float> v(d);
         HIPCHECK(hipMemcpy(v.data(), y_, d * sizeof(float), hipMemcpyDeviceToHost));
@@ -254,14 +304,14 @@ void Forward::head_rows(int first, int n) {
     }
     const int saved = T_;
     T_ = n;  // mm takes the GEMM for several tokens, the matvec for one
-    if (qa_ && decoding_ && n == 1 && !fused) qa_quantize(y_, d, 0);
+    if (qa_ && (decoding_ || verifying_) && !fused) qa_quantize(y_, n * d, 0);
     mmq(w_.output, y_, logits_w_, 0);  // the head is 320 MB of weights: the int8 matvec reads them twice as fast
     T_ = saved;
     prof_->mark("h_out");
     for (int t = 0; t < n; t++)
         softcap(logits_w_ + (size_t)t * h_.vocab, (int)h_.vocab_real, (int)h_.vocab, h_.final_softcap, st_);
     prof_->mark("h_cap");
-    if (!decoding_)
+    if (!decoding_ && !verifying_)
         HIPCHECK(hipMemcpy(logits_.data(), logits_w_, (size_t)n * h_.vocab * sizeof(float), hipMemcpyDeviceToHost));
 }
 
@@ -326,18 +376,30 @@ void Forward::run(const int32_t* tokens, int n, Logits logits, bool keep_out) {
     prof_->begin(n == 1 ? "decode" : "prefill");
     embed(tokens, n);
     prof_->mark("embed");
-    nb_ = 0;
+    nb_ = 0, visit_idx_ = 0;
     for (uint32_t il = 0; il < h_.loop_start; il++) layer(il, il, false);
     loop_passes();
     for (uint32_t il = h_.loop_end; il < h_.n_layer; il++) {
-        skip_last_moe_ = (!keep_out && logits == Logits::None && !tap_ && il + 1 == h_.n_layer && n > (int)h_.conv - 1);
+        skip_last_moe_ =
+            (!keep_out && !dspark_ && logits == Logits::None && !tap_ && il + 1 == h_.n_layer && n > (int)h_.conv - 1);
         layer(il, il, false);
         skip_last_moe_ = false;
     }
     prof_->mark("layers");
-    if (logits != Logits::None) head(logits);
+    if (logits != Logits::None) {
+        head(logits);
+    } else if (dspark_) {
+        const int d = (int)h_.d;
+        const int64_t bs = (int64_t)kRingLimit * d;
+        DepthMix hmix{blocks_, cur_, w_.output_res_query, y_, (int)nb_, 1, d, n, bs};
+        hmix.norm[0] = w_.output_norm, hmix.norm_eps = h_.rms_eps;
+        depth_mix_batched(hmix, st_);
+        capture_feat((int)h_.n_visits(), y_);
+        dspark_->inject(feat_buf_, n, n, pos_, st_);
+    }
     prof_->mark("head");
     prof_->end();
+    last_feat_stride_ = n;
     pos_ += n;
 }
 
@@ -349,7 +411,15 @@ const std::vector<float>& Forward::step(int32_t token) {
 
 const std::vector<float>& Forward::verify(const int32_t* tokens, int n) {
     if (n > kVerify) throw std::runtime_error("inkling::Forward: verify width out of range");
-    run(tokens, n, Logits::All);
+    if (fast_ && !tap_ && n > 1) return verify_graph(tokens, n);
+    recording_steps_ = n > 1;
+    try {
+        run(tokens, n, Logits::All);
+    } catch (...) {
+        recording_steps_ = false;
+        throw;
+    }
+    recording_steps_ = false;
     return logits_;
 }
 

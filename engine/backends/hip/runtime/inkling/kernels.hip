@@ -249,6 +249,16 @@ __global__ void k_short_conv_hist(ShortConv a) {
     const int c = blockIdx.x * blockDim.x + threadIdx.x;
     if (c >= a.ch) return;
     const int h = a.taps - 1;
+    if (a.hist_steps) {
+        for (int t = 0; t < a.tokens; t++) {
+            float* dst = a.hist_steps + (int64_t)t * a.step_stride;
+            for (int i = 0; i < h; i++) {
+                const int st = t + 1 - h + i;
+                dst[(int64_t)i * a.ch + c] =
+                    st < 0 ? a.hist[(int64_t)(st + h) * a.ch + c] : a.x[(int64_t)st * a.ch + c];
+            }
+        }
+    }
     float nh[kMaxTaps];
     for (int i = 0; i < h; i++) {
         const int st = a.tokens - h + i;

@@ -25,7 +25,9 @@ struct Q8Meta;
 
 namespace tona::gpu::inkling {
 
+class DSpark;
 class Prof;
+struct ExpertGroup;
 
 class Forward {
 public:
@@ -36,8 +38,8 @@ public:
     // l_out, result_norm) and the visit slot, for the last token of a call; only when set
     using Tap = std::function<void(const char* name, uint32_t slot, const std::vector<float>& values)>;
 
-    // max_ctx: positions of the global layers' caches
-    Forward(const Inkling2LoopModel& m, int64_t max_ctx);
+    // max_ctx: positions of the global layers' caches; drafter: optional DSpark GGUF
+    Forward(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafter = nullptr);
     ~Forward();
     Forward(const Forward&) = delete;
     Forward& operator=(const Forward&) = delete;
@@ -53,9 +55,13 @@ public:
     const std::vector<float>& verify(const int32_t* tokens, int n);
     void save();
     void restore();
+    void rollback(int m);
     void reset();
+    bool has_dspark() const { return dspark_ != nullptr; }
+    void draft(int m, int32_t last_tok, const float* anchor_emb, int nb, std::vector<int32_t>& tokens,
+               std::vector<float>& probs);
     int64_t pos() const { return pos_; }
-    size_t vram_bytes() const { return w_.vram + vram_; }
+    size_t vram_bytes() const;
     void set_tap(Tap t) { tap_ = std::move(t); }
 
     // VRAM the caches and the weights take, for the choice of the context before the weights go up: the weights (all
@@ -91,6 +97,9 @@ private:
     const std::vector<float>& decode(int32_t token);
     void decode_body();
     void capture_decode();
+    const std::vector<float>& verify_graph(const int32_t* tokens, int n);
+    void verify_body();
+    void capture_verify(int n);
     void moe_fast(const DevLayer& L);
     void copy_d2d(float* dst, const float* src, size_t n);
     void norm_mixed(const DevLayer& L, uint32_t ip);
@@ -98,8 +107,10 @@ private:
     // TONA_INKLING_FUSE: bit mask of the fusions of the decode pass (each one measured on its own)
     static constexpr unsigned kFuseCopies = 1, kFuseCtrl = 2, kFuseCtl2 = 8, kFuseRows = 16, kFuseMix = 32,
                               kFuseTurbo = 128;
-    bool messages_ = false, qa_done_ = false, ffn_q8_done_ = false, skip_last_moe_ = false;
-    const int64_t* posp() const { return decoding_ ? pos_dev_ : nullptr; }
+    bool messages_ = false, qa_done_ = false, ffn_q8_done_ = false, skip_last_moe_ = false, recording_steps_ = false;
+    const int64_t* posp() const { return (decoding_ || verifying_) ? pos_dev_ : nullptr; }
+    float* hist_step_ptr(const float* h) const { return recording_steps_ ? hist_steps_ + (h - hist_) : nullptr; }
+    void capture_feat(int visit, const float* src);
     uint32_t begin_pass(uint32_t prelude_nb, int64_t bs);
     void loop_passes();
     void layer(uint32_t slot, uint32_t ip, bool messages);
@@ -110,6 +121,7 @@ private:
     void attention_inputs_slow(const DevLayer& L, int nq, bool messages);
     bool try_small_mv_batch(const DevLayer& L);
     void attention(uint32_t slot, uint32_t ip);
+    void attention_qkvr_fused(const DevLayer& L, Slot& S);
     void attention_qkvr(const DevLayer& L, Slot& S, uint32_t slot);
     void moe(const DevLayer& L, uint32_t slot);
     void moe_decode(const DevLayer& L);
@@ -117,6 +129,7 @@ private:
     void mixed_inputs(const DevLayer& L);
     void qkv_matvecs(const DevLayer& L);
     void head(Logits which);
+    void head_mix_norm(int first, int n, bool fused);
     void head_rows(int first, int n);
     void head_nll(const int32_t* tokens, int total, int base, int count, float* out);
 
@@ -126,12 +139,15 @@ private:
     int64_t pos_ = 0, max_ctx_;
     Tap tap_;
     std::unique_ptr<Prof> prof_;
+    std::unique_ptr<DSpark> dspark_;
     std::vector<Slot> slots_;
     std::vector<void*> allocs_;
     size_t vram_ = 0;
-    float *hist_, *hist_snap_;  // the convolution states of all slots, and the save point's copy
+    float *hist_, *hist_snap_, *hist_steps_ = nullptr;  // conv states, save point, and per-step verify snapshots
+    float *feat_buf_ = nullptr, *anchor_emb_dev_ = nullptr;
     size_t hist_floats_ = 0;
     int64_t saved_pos_ = 0;
+    int visit_idx_ = 0, last_feat_stride_ = 1;
 
     // Work buffers (device), [kChunk][...] per token
     float *cur_, *prelude_, *bank_out_, *blocks_, *bank_, *msgs_, *mixed_, *in_[3], *y_, *tmp_;
@@ -143,7 +159,7 @@ private:
     const float* in_ptr_[3] = {};
     ihipStream_t* st_ = nullptr;  // the stream of every launch: the default one, the capture stream during a capture
     unsigned fuse_ = 0;
-    bool fast_, graph_on_, decoding_ = false, warm_ = false;
+    bool fast_, graph_on_, decoding_ = false, verifying_ = false, warm_ = false;
     int64_t* pos_dev_ = nullptr;
     int8_t *xq_ = nullptr, *xq2_ = nullptr;
     // int8 inputs of the attention matvecs (TONA_INKLING_QA): Q, K, V, gate and the output projection take x rounded to
@@ -157,11 +173,14 @@ private:
     void mmq(const DevMat& m, const float* x, float* y, int slot);
     tona::gpu::Q8Meta *xm_ = nullptr, *xm2_ = nullptr;
     int32_t* ident_dev_ = nullptr;
+    ExpertGroup* exp_grp_ = nullptr;
     float *logits_pin_ = nullptr, *embed_pin_ = nullptr;
     int32_t *moe_idx_pin_ = nullptr, *moe_tok_pin_ = nullptr, *moe_pair_pin_ = nullptr;
     float *moe_wt_pin_ = nullptr, *moe_w_pin_ = nullptr;
     ihipStream_t* cap_ = nullptr;
     hipGraphExec* exec_ = nullptr;
+    hipGraphExec* verify_exec_[kVerify + 1] = {};
+    bool verify_warm_[kVerify + 1] = {};
     int T_ = 1;        // tokens of the current call
     uint32_t nb_ = 0;  // block states per token in blocks_
     std::vector<float> logits_, embed_;
