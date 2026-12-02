@@ -77,10 +77,16 @@ void test_module() {
     // decimal GB, as TONA_VRAM_GB: (97887 - 441) MiB minus a reserve of 0.64 GB
     EXPECT(s.vram_gb > 100 && s.vram_gb < 102 && s.ram_gb > 130 && !s.shell);
     for (const in::Note& n : m->check(h, s)) EXPECT(!n.warn);
-    // only the Windows release has the CUDA backend; an AMD or an old NVIDIA card is not this module's
+    // Linux also has a signed CUDA release (linux-x86_64-cuda), with shell profile setup enabled
     in::Hardware linux_box = h;
     linux_box.os = "linux";
-    EXPECT(!in::cuda_nvidia_module().pick(linux_box));
+    const in::Module* lm = in::find_module(linux_box);
+    EXPECT(lm && lm->name() == "cuda");
+    EXPECT(lm && lm->recommend(linux_box).shell);
+    // macOS or an older NVIDIA card is not this module's
+    in::Hardware mac_box = h;
+    mac_box.os = "macos";
+    EXPECT(!in::cuda_nvidia_module().pick(mac_box));
     in::Hardware old = h;
     old.gpus[0].arch = "sm75";
     EXPECT(!in::cuda_nvidia_module().pick(old));

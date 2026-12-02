@@ -1,9 +1,11 @@
 # CUDA backend (NVIDIA)
 
-Experimental backend (`engine/backends/cuda/`, `-DTONA_BACKEND_CUDA=ON`) for NVIDIA Ampere (`sm_80`), Ada
-(`sm_89`), and Blackwell (`sm_120`) on Linux and Windows. Runs Coder, Ornith, and Bolt (with MTP/DFlash/LiLiCorr
-drafters); every matrix runs in our own CUDA GEMM kernels (no `cuBLASLt` dependency). Default fatbinary:
-`-DTONA_CUDA_ARCHS="80;89;120"`. Build, checks, and safety rules: `engine/backends/cuda/AGENTS.md`.
+Experimental backend (`engine/backends/cuda/`, `-DTONA_BACKEND_CUDA=ON`) for NVIDIA RTX 30 / 40 / 50 series GPUs
+(Ampere `sm_80`, Ada `sm_89`, Blackwell `sm_120`; 16 GB+ VRAM and 32 GB+ RAM recommended) on Linux and Windows.
+Signed releases are built for both platforms (`linux-x86_64-cuda` and `windows-x86_64-cuda`, [install.md](../install.md#linux-nvidia)).
+Runs Coder, Ornith, and Bolt (with MTP/DFlash/LiLiCorr drafters); every matrix runs in our own CUDA GEMM kernels
+(no `cuBLASLt` dependency). Default fatbinary: `-DTONA_CUDA_ARCHS="80;89;120"`. Build, checks, and safety rules:
+`engine/backends/cuda/AGENTS.md`.
 
 Phase 0 was measured on an RTX 5060 Ti 16 GB (`sm_120`, CUDA 13.2, headless Linux, PCIe 4.0 x8) in
 [2026-11-28-cuda-phase0-rtx5060ti.md](../../research/measurements/2026-11-28-cuda-phase0-rtx5060ti.md); architecture

@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# Build the Linux (x86-64, NVIDIA CUDA) release assets from a clean copy of HEAD (git archive) and write them flat into
+# OUTDIR with a manifest part (manifest.json: the files of linux-x86_64-cuda only). The ROCm build (release-build.sh),
+# macOS build (release-build-macos.sh) and Windows build (release-build-windows.sh) write their own parts;
+# scripts/release-merge.sh joins them into one manifest that gets signed (docs/maintain/release.md).
+#
+#   scripts/release-build-linux-cuda.sh OUTDIR [--version X.Y.Z] [--seq N] [--expires-days D] [--changelog-file FILE]
+#                                              [--work DIR] [--cuda-archs "80;89;120"]
+#
+# What it ships (flat asset names, docs/maintain/release.md):
+#   linux-x86_64-cuda-tona-server       the server with the CUDA backend linked in (fatbinary for --cuda-archs)
+#   linux-x86_64-cuda-tona              setup, control centre, commands, agents and updater in one program
+#   linux-x86_64-cuda-tona-LICENSES.txt Tona, the vendored code, and the NVIDIA CUDA runtime notice
+# No CUDA shared library ships: cudart_static is linked in (Attachment A of the NVIDIA CUDA Toolkit EULA), every matrix
+# runs in our own CUDA GEMM kernels (no cuBLASLt dependency), and libcuda.so.1 comes from the user's NVIDIA driver.
+set -euo pipefail
+export LC_ALL=C TZ=UTC
+
+die() { printf 'release-build-linux-cuda: %s\n' "$*" >&2; exit 1; }
+
+[ "$(uname -s)" = Linux ] || die "this script builds on Linux"
+repo=$(cd "$(dirname "$0")/.." && pwd)
+[ $# -ge 1 ] || die "usage: release-build-linux-cuda.sh OUTDIR [--version X.Y.Z] [--seq N] [--expires-days D] [--changelog-file FILE] [--work DIR] [--cuda-archs LIST]"
+out=$1
+shift
+version="" seq=1 expires_days=180 changelog_file="" work="" cuda_archs="80;89;120"
+while [ $# -gt 0 ]; do
+    case $1 in
+    --version) version=${2:?}; shift 2 ;;
+    --seq) seq=${2:?}; shift 2 ;;
+    --expires-days) expires_days=${2:?}; shift 2 ;;
+    --changelog-file) changelog_file=${2:?}; shift 2 ;;
+    --work) work=${2:?}; shift 2 ;;
+    --cuda-archs) cuda_archs=${2:?}; shift 2 ;;
+    *) die "unknown option $1" ;;
+    esac
+done
+
+cd "$repo"
+git rev-parse --verify -q HEAD >/dev/null || die "not a git checkout"
+commit=$(git rev-parse HEAD)
+if [ -z "$version" ]; then
+    tag=$(git describe --tags --exact-match HEAD 2>/dev/null) || die "HEAD has no tag; pass --version"
+    version=${tag#v}
+fi
+if [ -n "$changelog_file" ]; then
+    notes=$(python3 -I "$repo/scripts/release_notes.py" "$version" --file "$changelog_file") || exit 1
+else
+    notes=$(git show HEAD:CHANGELOG.md | python3 -I "$repo/scripts/release_notes.py" "$version" --file -) || exit 1
+fi
+SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD)
+export SOURCE_DATE_EPOCH
+
+for tool in cmake ninja nvcc python3 sha256sum readelf tar; do
+    command -v "$tool" >/dev/null || die "$tool is required but not on PATH"
+done
+
+mkdir -p "$out"
+out=$(cd "$out" && pwd)
+[ -z "$(ls -A "$out")" ] || die "$out is not empty"
+work=${work:-$out.work}
+[ ! -e "$work" ] || die "$work exists; remove it or pass another --work"
+mkdir -p "$work"
+work=$(cd "$work" && pwd)
+src=$work/src engine_build=$work/engine
+mkdir -p "$src"
+if [ "${TONA_KEEP_WORK:-0}" != 1 ]; then trap 'rm -rf "$work"' EXIT; fi
+
+echo "== Source: git archive $commit"
+git archive --format=tar HEAD | tar -x -C "$src"
+
+jobs=${TONA_JOBS:-$(nproc)}
+cxx_flags=()
+if [ -n "${CXX:-}" ]; then
+    cxx_flags+=("-DCMAKE_CUDA_HOST_COMPILER=$CXX")
+fi
+echo "== Engine (TONA_RELEASE=ON, TONA_PORTABLE_X86=ON, TONA_BACKEND_CUDA=ON, archs=$cuda_archs, -j$jobs)"
+cmake -S "$src/engine" -B "$engine_build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DTONA_RELEASE=ON -DTONA_PORTABLE_X86=ON -DTONA_BACKEND_CUDA=ON "-DTONA_CUDA_ARCHS=$cuda_archs" \
+    -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent \
+    "${cxx_flags[@]}" >/dev/null
+cmake --build "$engine_build" -j"$jobs" --target tona-server tona
+
+echo "== Assets into $out"
+p=linux-x86_64-cuda
+declare -a specs=()
+declare -a binaries=()
+add_program() { # SOURCE ASSET PATH
+    install -m 0755 "$1" "$out/$2"
+    specs+=("--file" "$2:${3:-bin/$2}:0755:$p")
+    if [ "$(head -c4 "$1" | tail -c3)" = ELF ]; then binaries+=("$out/$2"); fi
+}
+add_program "$engine_build/tona-server" "$p-tona-server" bin/tona-server
+add_program "$engine_build/tona" "$p-tona" bin/tona
+
+[ "${#binaries[@]}" -gt 0 ] || die "no compiled program among the release assets"
+python3 -I "$src/tools/check_hardening.py" "${binaries[@]}" || die "a release program is not hardened (see above)"
+
+# tona-server links cudart_static; only base-system libraries and GCC's libgomp.so.1 may appear in DT_NEEDED.
+python3 "$src/scripts/release_needed.py" "$out/$p-tona-server" libgomp.so.1 ||
+    die "tona-server needs a library that the release does not ship (see above)"
+python3 "$src/scripts/release_needed.py" --runpath-only "$out/$p-tona" ||
+    die "a program has a RUNPATH entry that is not relative to \$ORIGIN (see above)"
+
+own=$p-tona-LICENSES.txt
+{
+    printf '==== LICENSE (Tona) ====\n\n'
+    cat "$src/LICENSE"
+    for f in "$src"/engine/third_party/LICENSE-*; do
+        printf '\n==== %s ====\n\n' "${f#"$src"/}"
+        cat "$f"
+    done
+    printf '\n==== NVIDIA CUDA runtime ====\n\n'
+    printf '%s\n' "tona-server links the CUDA runtime statically (libcudart_static.a), which Attachment A of the NVIDIA CUDA" \
+        "Toolkit EULA lists as distributable: https://docs.nvidia.com/cuda/eula/index.html. No cuBLASLt library is" \
+        "shipped or loaded. The NVIDIA driver on the system supplies libcuda.so.1."
+} >"$out/$own"
+chmod 0644 "$out/$own"
+specs+=("--file" "$own:bin/tona-LICENSES.txt:0644:$p")
+
+echo "== Manifest part and SHA256SUMS"
+lock_sha=$(sha256sum "$src/toolchain/rocm-10.1.lock" | cut -d' ' -f1)
+python3 -I "$repo/scripts/release_manifest.py" create --dir "$out" --output "$out/manifest.json" \
+    --version "$version" --seq "$seq" --expires-days "$expires_days" --source-date-epoch "$SOURCE_DATE_EPOCH" \
+    --commit "$commit" --lock-sha256 "$lock_sha" --changelog "$notes" "${specs[@]}"
+sums=$(cd "$out" && find . -maxdepth 1 -type f ! -name manifest.json -printf '%f\n' | sort | xargs sha256sum)
+printf '%s\n' "$sums" >"$out/SHA256SUMS"
+echo "done: $(find "$out" -maxdepth 1 -type f | wc -l) files, version $version, commit $commit"
