@@ -1,9 +1,20 @@
 // The Windows user path in the installer: the CUDA module on an invented RTX PRO 6000 machine (the one of
 // research/measurements/2026-11-30-cuda-windows-rtxpro6000.md), the class of a machine far above the classes, the plan
 // without a backend, the GPU line and the paths of the platform. Pure text and structs: no GPU, no network.
-#include <string>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
+#include <algorithm>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+#include "core/catalog.h"
 #include "core/cli_plan.h"
+#include "core/config.h"
 #include "core/describe.h"
 #include "core/flow.h"
 #include "core/hw.h"
@@ -16,6 +27,7 @@
 #include "offer/offer.h"
 #include "testing/test_support.h"
 
+namespace fs = std::filesystem;
 namespace in = tona::install;
 using namespace tona::test;
 
@@ -117,6 +129,86 @@ void test_platform_helpers() {
 #endif
 }
 
+// Checkout mode on Windows, simulated on every system: no g++ and no jq, the steps, the lookup of Git Bash
+in::Hardware simulated(const char* os) {
+    in::Hardware h = rtx_pro_6000();
+    h.os = os;
+    return h;
+}
+
+void test_checkout_packages() {
+    std::vector<std::string> ids;
+    for (const in::Package& p : in::check_packages(simulated("windows"), {}, false)) ids.push_back(p.id);
+    auto have = [&](const char* id) { return std::ranges::find(ids, id) != ids.end(); };
+    EXPECT(have("cl") && have("cmake") && have("ninja") && have("git") && have("bash") && have("just"));
+    EXPECT(!have("g++") && !have("jq") && !have("python3"));
+    for (const in::Package& p : in::check_packages(simulated("linux"), {}, false))
+        EXPECT(p.id != "cl" && p.id != "bash");
+    for (const in::Package& p : in::check_packages(simulated("windows"), {}, true)) EXPECT(!p.required);
+}
+
+void test_checkout_steps() {
+    for (const char* os : {"linux", "windows"}) {
+        const in::Hardware h = simulated(os);
+        in::Target t;
+        t.repo = "/nonexistent";
+        const in::Module* m = in::find_module(h);
+        const in::Settings s = m ? m->recommend(h) : in::Settings{};
+        std::string all;
+        for (const in::Step& st : in::plan_steps(h, s, t)) all += st.cmd + "\n";
+        EXPECT(!has(all, "jq") && has(all, "json.load"));
+        EXPECT(has(all, "just alive") && has(all, "just log"));  // the poll ends when the server is gone
+        EXPECT(has(all, std::string(os) == "windows" ? "python -I" : "python3 -I"));
+        EXPECT(std::string(os) != "windows" || !has(all, "python3"));
+    }
+}
+
+// The settings file is read by bash: no backslash in any path (C:\\tona\\work would become C:tonawork). The repository
+// and the home folder are folders whose names hold backslashes, as a Windows path does on Windows; a stub catalog gives
+// the model and drafter files, so no line is empty.
+#ifndef _WIN32  // a folder name with a backslash exists only elsewhere; on Windows the paths are the real ones
+void test_conf_paths_have_no_backslash() {
+    const fs::path tmp = fs::temp_directory_path() / ("tona-win-conf-" + std::to_string(::getpid()));
+    const fs::path repo = tmp / "C:\\tona";
+    fs::create_directories(repo / "tools");
+    const in::Settings s = in::apply_selection({}, in::default_selection("pc-16gb-vram-64gb-ram"));
+    // stands in for tools/get_model.py --list: a catalog with the model and its drafter
+    const std::string drafter = in::drafter_entry_id(s.drafter, s.model);
+    std::ofstream(repo / "tools/get_model.py")
+        << "import json\nprint(json.dumps([{'id': '" << s.model << "', 'first_file': 'm.gguf'}, {'id': '" << drafter
+        << "', 'first_file': 'd.gguf'}]))\n";
+    const std::string old_home = std::getenv("HOME") ? std::getenv("HOME") : "";
+    setenv("HOME", (tmp / "C:\\Users\\me").string().c_str(), 1);
+    const std::string text = in::render(s, repo.string());
+    setenv("HOME", old_home.c_str(), 1);
+    fs::remove_all(tmp);
+    for (const char* key : {"TONA_MODEL='", "TONA_DRAFTER='--mtp ", "TONA_PROFILE='", "TONA_API_KEY_FILE='"}) {
+        const size_t at = text.find(key);
+        EXPECT(at != std::string::npos);
+        const std::string line = at == std::string::npos ? "" : text.substr(at, text.find('\n', at) - at);
+        EXPECT(line.size() > std::string(key).size() + 5);  // a path follows
+        EXPECT(!line.contains('\\'));
+        EXPECT(has(line, "C:/tona/work/") || has(line, "C:/Users/me/"));
+    }
+}
+
+#endif
+
+void test_bash_lookup() {
+    auto env = [](const char* n) { return std::string(std::string(n) == "ProgramFiles" ? "C:\\Program Files" : ""); };
+    auto only = [](const std::string& want) { return [want](const std::string& p) { return p == want; }; };
+    const auto near_git = in::find_git_bash(R"(C:\Git\cmd\git.exe)", env, only("C:/Git/bin/bash.exe"));
+    EXPECT(near_git && *near_git == "C:/Git/bin/bash.exe");
+    const auto in_pf = in::find_git_bash("", env, only("C:/Program Files/Git/bin/bash.exe"));
+    EXPECT(in_pf && *in_pf == "C:/Program Files/Git/bin/bash.exe");
+    EXPECT(!in::find_git_bash(R"(C:\Git\cmd\git.exe)", env, [](const std::string&) { return false; }));
+    EXPECT(in::windows_step_script("C:\\tona", "just build") == "cd 'C:/tona' || exit 1\njust build\n");
+    EXPECT(in::bash_command_line("C:\\Git\\bin\\bash.exe", "C:\\tona\\s.sh") ==
+           "\"\"C:\\Git\\bin\\bash.exe\" \"C:\\tona\\s.sh\"\"");
+    EXPECT(in::with_separator("C:\\tona/work/x.bin", '\\') == "C:\\tona\\work\\x.bin");
+    EXPECT(in::with_separator("C:\\tona/work", '/') == "C:/tona/work");
+}
+
 }  // namespace
 
 int main() {
@@ -127,6 +219,12 @@ int main() {
             test_class_of_a_big_machine();
             test_text();
             test_platform_helpers();
+            test_checkout_packages();
+            test_checkout_steps();
+#ifndef _WIN32
+            test_conf_paths_have_no_backslash();
+#endif
+            test_bash_lookup();
         });
     });
 }

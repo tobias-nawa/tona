@@ -50,6 +50,7 @@ Pass::Pass(Device& dev, Weights& w, const NemotronHMoeModel& m, int64_t max_ctx,
     R_ = per_token(d), xn_ = per_token(d), y_ = per_token(d);
     zx_ = per_token(in_dim_), xbc_ = per_token(conv_dim_), ys_ = per_token(h.ssm_inner);
     q_ = per_token(nq), o_ = per_token(nq);
+    moe_group_fast_ = moe_group_fast_from_env();
     if (kv_max > 0) {
         k_tmp_ = dev.floats((uint64_t)BMAX * kv_max * h.head_dim);
         v_tmp_ = dev.floats((uint64_t)BMAX * kv_max * h.head_dim);

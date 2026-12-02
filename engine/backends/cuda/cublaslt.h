@@ -27,8 +27,8 @@
 #include <unordered_map>
 
 #include "backends/cuda/device.h"
-#include "backends/cuda/dll_search.h"
 #include "backends/cuda/kernels/gemm_rows.h"
+#include "backends/cuda/win/dll_search.h"
 
 // Runtime loading of the cuBLASLt library: dlopen on Linux, LoadLibrary on Windows (the library ships with the driver
 // package or the toolkit, so it is not linked at build time).

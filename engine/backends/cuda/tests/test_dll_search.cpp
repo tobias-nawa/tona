@@ -1,5 +1,5 @@
-// Search order and refusals of the cuBLASLt path choice on Windows (backend/cuda/dll_search.h).
-#include "backends/cuda/dll_search.h"
+// Search order and refusals of the cuBLASLt path choice on Windows (backends/cuda/win/dll_search.h).
+#include "backends/cuda/win/dll_search.h"
 #include "testing/test_support.h"
 
 namespace {

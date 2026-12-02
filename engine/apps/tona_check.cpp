@@ -341,7 +341,7 @@ int run(int argc, char** argv) {
     Tally t;
     Trace tr;
     TraceFile trace_out;
-    const size_t vocab = model.moe_shape().vocab;
+    const size_t vocab = model.dims().vocab;  // the rows the server reads (not the padded rows of the tensors)
     int32_t next = -1;
     for (size_t i = 0; i < ids.size() + (size_t)o.n_gen; i++) {
         const int32_t token = i < ids.size() ? ids[i] : next;
