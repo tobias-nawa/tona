@@ -6,7 +6,7 @@
 // runs after every pass as in the server (a fill with the pass's last argmax, then K chained steps), timed apart from
 // the pass: the costs the width choice of speculative decoding needs.
 // Usage: tona-bench MODEL.gguf [--backend NAME|auto] [-p PREFILL] [-d DECODE] [-b WIDTH] [-r ROUNDS] [--ctx N]
-//        [--mtp MTP.gguf] [-k STEPS]
+//        [--mtp MTP.gguf|embedded] [-k STEPS]
 #ifndef _WIN32
 #include <sys/resource.h>
 #endif
@@ -114,14 +114,18 @@ int run(int argc, char** argv) {
     const Options o = parse(argc, argv);
     if (o.width < 1 || o.decode < o.width || o.prefill < 1) throw std::invalid_argument("need 1 <= -b <= -d, -p >= 1");
     tona::backend::register_builtin();
-    const auto model_ptr = tona::load_model_as<tona::Qwen4ExpModel>(o.model);
-    const tona::Qwen4ExpModel& model = *model_ptr;
+    const auto model_ptr = tona::load_model(o.model);
+    const tona::ModelBase& model = *model_ptr;
     tona::backend::CreateOptions co;
     co.max_ctx = o.ctx;
+    // --mtp embedded: the MTP layer inside the model file (Ornith), which the backend loads by itself
     std::unique_ptr<tona::MtpHead> head;
-    if (!o.mtp.empty()) head = std::make_unique<tona::MtpHead>(o.mtp, model.hp()), co.mtp = head.get();
+    if (!o.mtp.empty() && o.mtp != "embedded")
+        head = std::make_unique<tona::MtpHead>(o.mtp, tona::model_as<tona::Qwen4ExpModel>(model).hp()),
+        co.mtp = head.get();
     auto be = tona::backend::registry::create(o.backend, model, co);
-    const size_t vocab = model.hp().vocab;
+    if (!o.mtp.empty() && !be->has_mtp()) throw std::invalid_argument("--mtp: the backend has no MTP head");
+    const size_t vocab = (size_t)model.lm_head()->dims[1];
     std::printf("Backend %s, prefill %d, decode %d in passes of %d, %d rounds\n", be->info().name.c_str(), o.prefill,
                 o.decode, o.width, o.rounds);
     std::vector<double> pre, dec, pms, fms, sms;

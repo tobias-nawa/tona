@@ -1,0 +1,6 @@
+Conversation A:
+  <repo>/work/worktrees/mac-bolt/research/measurements/2026-11-27-mac-attend-group-logs/quality/bolt-g0-g1.txt: 10000 tokens, together - alone -0.0000 [-0.0003, +0.0002], KL +0.00003 [+0.00003, +0.00004] (p99 0.0007), top-1 equal 99.91 %
+  Spread per token (reference, together - alone): 0.0104
+Conversation B:
+  <repo>/work/worktrees/mac-bolt/research/measurements/2026-11-27-mac-attend-group-logs/quality/bolt-g0-g1.txt: 10000 tokens, together - alone +0.0000 [-0.0002, +0.0003], KL +0.00004 [+0.00003, +0.00005] (p99 0.0008), top-1 equal 99.94 %
+  Spread per token (reference, together - alone): 0.0110

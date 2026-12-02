@@ -2,7 +2,6 @@
 
 #include <cmath>
 #include <cstring>
-#include <set>
 #include <stdexcept>
 #include <vector>
 
@@ -198,87 +197,13 @@ void Pass::encode(id<MTLComputeCommandEncoder> enc, SeqState& st, const PassIn& 
     finish(enc, st, in);
 }
 
-// Dense matrix over nb tokens: in a prefill one GEMM (tiles of 64 rows × 64 tokens), otherwise at most MV_BMAX tokens
-// per mat-vec dispatch (5 with TONA_METAL_MV5). Narrow matrices (< 2048 rows) split K over 8 simdgroups,
-// wider ones spread rows over 4 simdgroups (research/measurements/2026-11-11-mac-densek.md). The shape depends on the
-// matrix only, never on nb: that keeps every width bit-identical.
-void Pass::mv(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, int nb) {
-    if (gemm_) {
-        if (w.k % 32) throw std::runtime_error("Metal: GEMM needs K a multiple of 32");
-        if (w.rows < 16) {  // a simdgroup per row (kernels/gemm.metal, gemv_narrow)
-            d.run("gemv_narrow_" + w.kernel_type, {w.w, x, y}, GemmParams{w.rows, w.k, w.row_bytes, (uint32_t)nb, 0, 1},
-                  n1(nb), n1(32ull * w.rows));
-            return;
-        }
-        d.run("gemm_" + w.kernel_type, {w.w, x, y}, GemmParams{w.rows, w.k, w.row_bytes, (uint32_t)nb, 0, 1},
-              MTLSizeMake(ceil_div(w.rows, 64), ceil_div(nb, 64), 1), n1(256));
-        return;
-    }
-    const uint32_t R = w.rows % 4 == 0 ? 4 : 1;
-    MvParams p{w.rows, w.k, w.row_bytes, 0, 0, 0, 1, 0};
-    for (int t0 = 0, B = 0; t0 < nb; t0 += B) {
-        const Buf xt = x.at((uint64_t)t0 * w.k * 4), yt = y.at((uint64_t)t0 * w.rows * 4);
-        if (use_mma(w, nb - t0)) {
-            p.tokens = B = std::min(mma_tokens_, nb - t0);
-            d.run("mvm_" + w.kernel_type, {w.w, xt, yt, yt}, p, MTLSizeMake(w.rows / 8, 1, 1), n1(256));
-            continue;
-        }
-        B = mv_chunk(nb - t0);
-        const std::string name = "_" + w.kernel_type + "_r" + std::to_string(R) + "_b" + std::to_string(B);
-        if (w.rows < 2048)
-            d.run("mvs" + name, {w.w, xt, yt, yt}, p, MTLSizeMake(w.rows / R, 1, 1), n1(256));
-        else
-            d.run("mv" + name, {w.w, xt, yt, yt}, p, MTLSizeMake(ceil_div(w.rows, 4ull * R), 1, 1), n1(128));
-    }
-}
+// The products as matmul.h encodes them, with this pass's kind and switches
+MvConfig Pass::mv_config() const { return {gemm_, mma_, mma_tokens_, mv5_, mvg_split_, h_.vocab, h_.n_expert_used}; }
 
-// Tokens of the next f32 mat-vec dispatch with n left: chunks of 4, with TONA_METAL_MV5 as few chunks of at most 5 as
-// fit, evenly split (llama.cpp mul_mv_ext: 6 as 3+3, 7 as 4+3, 8 as 4+4)
-int Pass::mv_chunk(int n) const {
-    if (!mv5_) return std::min(MV_BMAX, n);
-    const int chunks = (n + 4) / 5;
-    return (n + chunks - 1) / chunks;
-}
-
-// The half MMA kernel: at least 4 tokens left, a wide matrix of whole 8-row tiles, a type it has an instance for
-bool Pass::use_mma(const Mat& w, int nb) const {
-    static const std::set<std::string> types = {"F16", "BF16", "Q80", "Q4K", "Q5K", "Q6K", "Q6KT", "IQ4XS", "IQ4NL"};
-    // not the LM head: its 151k rows ran 2.0 ms slower per pass (research/measurements/2026-11-12-mac-q6k-tile.md)
-    return mma_ && nb >= 4 && w.rows >= 2048 && w.rows < h_.vocab && w.rows % 8 == 0 && types.contains(w.kernel_type);
-}
+void Pass::mv(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, int nb) { metal::mv(d, mv_config(), w, x, y, nb); }
 
 void Pass::mv_experts(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, const Slots& sl) {
-    if (gemm_) {  // a tile column per expert; an expert has at most one slot per token
-        if (w.k % 32) throw std::runtime_error("Metal: GEMM needs K a multiple of 32");
-        const GemmParams p{w.rows, w.k, w.row_bytes, sl.n, (uint32_t)w.expert_bytes, sl.xdiv};
-        const MTLSize grid = MTLSizeMake(ceil_div(w.rows, 64), ceil_div(sl.n / h_.n_expert_used, 64), w.experts);
-        if (sl.tab.b)
-            d.run("gemmxt_" + w.kernel_type, {x, y, s_.goff, s_.perm, sl.tab}, p, grid, n1(256));
-        else
-            d.run("gemmx_" + w.kernel_type, {w.w, x, y, s_.goff, s_.perm}, p, grid, n1(256));
-        return;
-    }
-    // Grouped by expert: a threadgroup row per expert the pass uses, at most one per slot. One token: a row per slot
-    // with mv, the same arithmetic as mvg with one slot, so widths stay bit-identical
-    const uint32_t R = w.rows % 4 == 0 ? 4 : 1;
-    const MvParams p{w.rows, w.k, w.row_bytes, (uint32_t)w.expert_bytes, sl.xstride, 1, sl.xdiv, 0};
-    const MTLSize grid = MTLSizeMake(ceil_div(w.rows, 4ull * R), sl.n, 1);
-    const std::string tr = w.kernel_type + "_r" + std::to_string(R);
-    if (!sl.grouped) {
-        if (sl.tab.b)
-            d.run("mvt_" + tr, {x, y, sl.ids, sl.tab}, p, grid, n1(128));
-        else
-            d.run("mv_" + tr + "_b1", {w.w, x, y, sl.ids}, p, grid, n1(128));
-        return;
-    }
-    MvParams pg = p;
-    pg.tokens = mvg_split_;  // slots per glist entry
-    if (sl.tab.b) {          // one instance of at most 4 slots per weight pass (moe_table.metal)
-        d.run("mvgt_" + tr, {x, y, s_.goff, s_.perm, s_.glist, sl.tab}, pg, grid, n1(128));
-        return;
-    }
-    const std::string kind = mvg_split_ == 1 || mvg_split_ == 2 ? "mvg2_" : "mvg_";
-    d.run(kind + tr, {w.w, x, y, s_.goff, s_.perm, s_.glist}, pg, grid, n1(128));
+    metal::mv_experts(d, mv_config(), w, x, y, {sl, {s_.goff, s_.perm, s_.glist}});
 }
 
 // RMS norm of the rows of R into xn; row r uses weight row r % w_rows
