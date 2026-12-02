@@ -1,0 +1,58 @@
+Tona (tona-server) on http://127.0.0.1:8676 (Anthropic: /v1/messages, OpenAI: /v1/chat/completions), without key, loading ...
+loaded in 0.4 s: context 4096 (KV int8 2.34 GB in VRAM), VRAM 25.33 GB, 0 expert slots per layer, 0.0 GB pinned
+17:47:41 POST /v1/messages/count_tokens → 200
+17:47:41 POST /v1/messages/count_tokens → 200
+17:47:41 POST /v1/messages/count_tokens → 200
+17:47:41 POST /v1/messages/count_tokens → 200
+17:47:41 POST /v1/messages/count_tokens → 200
+17:47:41 POST /v1/messages/count_tokens → 200
+17:47:41 POST /v1/messages/count_tokens → 200
+17:47:41 POST /v1/messages/count_tokens → 200
+17:47:41 POST /v1/messages/count_tokens → 200
+17:47:41 POST /v1/messages/count_tokens → 200
+17:47:41 POST /v1/messages/count_tokens → 200
+17:47:41 POST /v1/messages/count_tokens → 200
+17:47:41 POST /v1/messages/count_tokens → 200
+17:47:41 POST /v1/messages/count_tokens → 200
+17:47:41 POST /v1/messages/count_tokens → 200
+17:47:42 POST /v1/messages/count_tokens → 200
+17:49:26 Request: 3114 prompt tokens (0 reused, 3114 computed in 18.9 s, new conversation (stashing 0 ms), slot 3), 128 tokens in 24.4 s = 5.2 tok/s, 1.04 tokens per pass, 6 of 122 passes from the history (1.83 per pass)
+17:49:26 POST /v1/chat/completions → 200
+17:49:26 Request: 3453 prompt tokens (0 reused, 3453 computed in 21.0 s, new conversation (stashing 0 ms), slot 0), 128 tokens in 83.9 s = 1.5 tok/s, 1.00 tokens per pass, 0 of 127 passes from the history (0.00 per pass)
+17:49:26 Request: 3377 prompt tokens (0 reused, 3377 computed in 20.3 s, new conversation (stashing 0 ms), slot 1), 128 tokens in 63.6 s = 2.0 tok/s, 1.00 tokens per pass, 0 of 127 passes from the history (0.00 per pass)
+17:49:26 Request: 3264 prompt tokens (0 reused, 3264 computed in 19.7 s, new conversation (stashing 0 ms), slot 2), 128 tokens in 43.9 s = 2.9 tok/s, 1.00 tokens per pass, 0 of 127 passes from the history (0.00 per pass)
+17:49:26 POST /v1/chat/completions → 200
+17:49:26 POST /v1/chat/completions → 200
+17:49:26 POST /v1/chat/completions → 200
+17:49:51 Request: 3114 prompt tokens (3114 reused, 0 computed in 0.0 s, slot 3), 128 tokens in 24.3 s = 5.3 tok/s, 1.04 tokens per pass, 6 of 122 passes from the history (1.83 per pass)
+17:49:51 POST /v1/chat/completions → 200
+17:49:51 Request: 3453 prompt tokens (3453 reused, 0 computed in 0.0 s, slot 0), 128 tokens in 24.9 s = 5.1 tok/s, 1.00 tokens per pass, 0 of 127 passes from the history (0.00 per pass)
+17:49:51 Request: 3377 prompt tokens (3377 reused, 0 computed in 0.0 s, slot 1), 128 tokens in 24.9 s = 5.1 tok/s, 1.00 tokens per pass, 0 of 127 passes from the history (0.00 per pass)
+17:49:51 Request: 3264 prompt tokens (3264 reused, 0 computed in 0.0 s, slot 2), 128 tokens in 24.9 s = 5.1 tok/s, 1.00 tokens per pass, 0 of 127 passes from the history (0.00 per pass)
+17:49:51 POST /v1/chat/completions → 200
+17:49:51 POST /v1/chat/completions → 200
+17:49:51 POST /v1/chat/completions → 200
+17:50:16 Request: 3114 prompt tokens (3114 reused, 0 computed in 0.0 s, slot 3), 128 tokens in 24.4 s = 5.2 tok/s, 1.04 tokens per pass, 6 of 122 passes from the history (1.83 per pass)
+17:50:16 POST /v1/chat/completions → 200
+17:50:16 Request: 3453 prompt tokens (3453 reused, 0 computed in 0.0 s, slot 0), 128 tokens in 25.0 s = 5.1 tok/s, 1.00 tokens per pass, 0 of 127 passes from the history (0.00 per pass)
+17:50:16 Request: 3264 prompt tokens (3264 reused, 0 computed in 0.0 s, slot 2), 128 tokens in 25.0 s = 5.1 tok/s, 1.00 tokens per pass, 0 of 127 passes from the history (0.00 per pass)
+17:50:16 Request: 3377 prompt tokens (3377 reused, 0 computed in 0.0 s, slot 1), 128 tokens in 25.0 s = 5.1 tok/s, 1.00 tokens per pass, 0 of 127 passes from the history (0.00 per pass)
+17:50:16 POST /v1/chat/completions → 200
+17:50:16 POST /v1/chat/completions → 200
+17:50:16 POST /v1/chat/completions → 200
+17:50:41 Request: 3114 prompt tokens (3114 reused, 0 computed in 0.0 s, slot 3), 128 tokens in 24.4 s = 5.2 tok/s, 1.04 tokens per pass, 6 of 122 passes from the history (1.83 per pass)
+17:50:41 POST /v1/chat/completions → 200
+17:50:41 Request: 3453 prompt tokens (3453 reused, 0 computed in 0.0 s, slot 0), 128 tokens in 25.1 s = 5.1 tok/s, 1.00 tokens per pass, 0 of 127 passes from the history (0.00 per pass)
+17:50:41 Request: 3264 prompt tokens (3264 reused, 0 computed in 0.0 s, slot 2), 128 tokens in 25.1 s = 5.1 tok/s, 1.00 tokens per pass, 0 of 127 passes from the history (0.00 per pass)
+17:50:41 Request: 3377 prompt tokens (3377 reused, 0 computed in 0.0 s, slot 1), 128 tokens in 25.0 s = 5.1 tok/s, 1.00 tokens per pass, 0 of 127 passes from the history (0.00 per pass)
+17:50:41 POST /v1/chat/completions → 200
+17:50:41 POST /v1/chat/completions → 200
+17:50:41 POST /v1/chat/completions → 200
+17:51:06 Request: 3114 prompt tokens (3114 reused, 0 computed in 0.0 s, slot 3), 128 tokens in 24.4 s = 5.3 tok/s, 1.04 tokens per pass, 6 of 122 passes from the history (1.83 per pass)
+17:51:06 POST /v1/chat/completions → 200
+17:51:06 Request: 3453 prompt tokens (3453 reused, 0 computed in 0.0 s, slot 0), 128 tokens in 25.0 s = 5.1 tok/s, 1.00 tokens per pass, 0 of 127 passes from the history (0.00 per pass)
+17:51:06 Request: 3377 prompt tokens (3377 reused, 0 computed in 0.0 s, slot 1), 128 tokens in 25.0 s = 5.1 tok/s, 1.00 tokens per pass, 0 of 127 passes from the history (0.00 per pass)
+17:51:06 Request: 3264 prompt tokens (3264 reused, 0 computed in 0.0 s, slot 2), 128 tokens in 24.9 s = 5.1 tok/s, 1.00 tokens per pass, 0 of 127 passes from the history (0.00 per pass)
+17:51:06 POST /v1/chat/completions → 200
+17:51:06 POST /v1/chat/completions → 200
+17:51:06 POST /v1/chat/completions → 200

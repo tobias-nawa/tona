@@ -58,6 +58,7 @@ def test_job_name_parser():
         "clang-tidy",
         "hardening",
         "mini-tokens",
+        "e2e-cpu",
         "ubuntu-no-gpu",
         "coverage",
         "engine-macos",
@@ -65,6 +66,7 @@ def test_job_name_parser():
         "engine-windows-cuda",
         "ui-app",
         "tests-ok",
+        "main-health",
     ]
     assert job_names(ROOT / ".github/workflows/check.yml") == [
         "changes",
@@ -73,6 +75,7 @@ def test_job_name_parser():
         "agent-config",
         "installer",
         "check-ok",
+        "main-health",
     ]
     assert job_names(ROOT / ".github/workflows/pr-meta.yml") == ["prior-art", "pr-text", "pr-meta-ok"]
 
@@ -93,4 +96,5 @@ def test_summary_jobs_need_every_other_job():
         assert m, f"{wf}-ok not found"
         needed = {n.strip() for n in m.group(1).split(",")}
         ids = set(re.findall(r"^  ([A-Za-z0-9_-]+):\s*$", text.split("\njobs:\n", 1)[1], re.MULTILINE))
-        assert needed == ids - {f"{wf}-ok"}, f"{wf}: needs {sorted(needed)} but jobs are {sorted(ids)}"
+        # main-health runs after the summary job, on a push to main only (scripts/ci-main-health.sh)
+        assert needed == ids - {f"{wf}-ok", "main-health"}, f"{wf}: needs {sorted(needed)} but jobs are {sorted(ids)}"

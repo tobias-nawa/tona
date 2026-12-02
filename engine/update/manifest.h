@@ -30,6 +30,11 @@ constexpr std::string_view kPlatform = kPlatformLinux;
 // The server of this platform's release, the file the switch starts
 constexpr std::string_view kServerPath = kPlatform == kPlatformWindows ? "bin/tona-server.exe" : "bin/tona-server";
 
+// The path of the server in a release of this platform: the Windows program has its extension
+inline std::string server_path_for(std::string_view platform) {
+    return platform == kPlatformWindows ? "bin/tona-server.exe" : "bin/tona-server";
+}
+
 struct ManifestFile {
     std::string asset;     // flat name of the release asset
     std::string platform;  // kPlatformLinux, kPlatformMacos, kPlatformWindows or kPlatformAny

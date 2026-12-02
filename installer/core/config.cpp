@@ -75,6 +75,7 @@ void read_page_choices(const Values& v, Settings& s) {
     if (v.contains("TONA_USE")) s.use = v.at("TONA_USE");
     if (v.contains("TONA_PRIORITY")) s.priority = v.at("TONA_PRIORITY");
     if (v.contains("TONA_CTX_AUTO")) s.ctx_auto = v.at("TONA_CTX_AUTO") != "0";
+    if (v.contains("TONA_BACKEND")) s.backend = v.at("TONA_BACKEND");
 }
 
 void read_choices(const Values& v, Settings& s) {
