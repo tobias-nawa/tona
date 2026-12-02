@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "models/inkling/inkling2_loop.h"
+#include "models/inkling/ref/ref_inkling2_loop.h"
 #include "models/model_registry.h"
 #include "models/ref/ref.h"
 #include "testing/test_support.h"
@@ -185,6 +186,35 @@ void test_visits(const tona::test::TempDir& dir) {
     for (uint32_t v = 0; v < 10; v++) EXPECT(h.layer_of_visit(v) == layer[v] && h.pass_of_visit(v) == pass[v]);
     // Global layers are 2 (three visits) and 5 (one)
     EXPECT(h.n_global_visits() == 4);
+    // The schedule: slots 0 1 for the prelude, 2 3 for the first core pass, 6 7 and 8 9 for the later passes, 4 5 for
+    // the tail; the messages and the restart of a pass belong to the later passes only; blocks of 2 start at layers 0 2
+    // 4
+    const auto list = h.schedule();
+    const uint32_t slot[] = {0, 1, 2, 3, 6, 7, 8, 9, 4, 5};
+    EXPECT(list.size() == 10);
+    for (uint32_t v = 0; v < 10; v++) {
+        EXPECT(list[v].index == v && list[v].layer == layer[v] && list[v].slot == slot[v] && list[v].pass == pass[v]);
+        EXPECT(list[v].in_core == (v >= 2 && v < 8) && list[v].messages == (v >= 4 && v < 8));
+        EXPECT(list[v].starts_pass == (v == 4 || v == 6) && list[v].pushes_block == (layer[v] % 2 == 0));
+    }
+}
+
+// The schedule against the visits the CPU oracle ran in one step (the oracle keeps its own plan inline, so a mistake in
+// either shows here): layer, slot, pass, messages, pass restart and the block that was really pushed
+void test_schedule_matches_oracle(const tona::test::TempDir& dir) {
+    const auto base = tona::load_model(write_model(dir, "ok.gguf", tiny_tensors()));
+    const auto& model = tona::model_as<tona::Inkling2LoopModel>(*base);
+    tona::ref::Inkling2Oracle oracle(model);
+    tona::ref::Trace trace;
+    oracle.step(1, &trace);
+    const auto list = model.hp().schedule();
+    EXPECT(trace.visits.size() == list.size());
+    for (size_t v = 0; v < list.size() && v < trace.visits.size(); v++) {
+        const auto& o = trace.visits[v];
+        const auto& s = list[v];
+        EXPECT(o.layer == s.layer && o.slot == s.slot && o.pass == s.pass && o.messages == s.messages);
+        EXPECT(o.starts_pass == s.starts_pass && o.pushed_block == s.pushes_block);
+    }
 }
 
 void test_plan(const tona::test::TempDir& dir) {
@@ -251,6 +281,7 @@ int main() {
         const tona::test::TempDir dir("inkling2_loop");
         test_binding(dir);
         test_visits(dir);
+        test_schedule_matches_oracle(dir);
         test_plan(dir);
         test_refusals(dir);
         test_oracle(dir);

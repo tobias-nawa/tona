@@ -24,6 +24,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/index"
+	"github.com/tobias-nawa/tona/app/internal/modelctl"
 	"github.com/tobias-nawa/tona/app/internal/notes"
 	"github.com/tobias-nawa/tona/app/internal/schedule"
 	"github.com/tobias-nawa/tona/app/internal/server"
@@ -160,8 +161,11 @@ func run(o options) error {
 	if err != nil {
 		return err
 	}
+	var models *modelctl.Controller
 	if ctl != nil {
 		defer ctl.Close()
+		models = modelctl.New(ctl.Bin())
+		defer models.Close()
 	}
 	sched, clk, stopSched, err := openSchedule(o.dataDir)
 	if err != nil {
@@ -169,7 +173,7 @@ func run(o options) error {
 	}
 	defer stopSched()
 	srv := server.NewHTTPServer(server.New(server.Config{Port: o.port, Token: token, Engine: eng, Chats: store, Notes: pages,
-		Schedule: sched, Clock: clk, Control: ctl, Agent: runner, Search: syncer, Web: ui}))
+		Schedule: sched, Clock: clk, Control: ctl, Models: models, Agent: runner, Search: syncer, Web: ui}))
 	announce(o, token)
 	return serve(srv, ln)
 }

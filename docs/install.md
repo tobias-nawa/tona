@@ -6,7 +6,7 @@ Two paths: **Use Tona** installs a signed release, **Build from source** builds 
 |---|---|
 | run Tona on Linux with an AMD RX 9060 XT | [Linux, AMD](#linux-amd-reference) |
 | run Tona on a Mac with Apple silicon | [macOS](#macos-apple-silicon) |
-| run Tona on Windows, NVIDIA or without a GPU | [not available yet](#windows-nvidia-and-cpu-only) |
+| run Tona on Windows with an NVIDIA GPU | [Windows, NVIDIA](#windows-nvidia) |
 | build and test on Linux without a GPU | [Linux, no GPU](#linux-without-a-gpu) |
 | build for the AMD reference GPU | [Linux, AMD](#linux-amd-rocm) |
 | build the CUDA backend on Linux | [Linux, NVIDIA](#linux-nvidia-cuda) |
@@ -23,7 +23,7 @@ Support tiers: [backends/README.md](backends/README.md#tiers). Platform status: 
 | Linux x86-64, AMD RX 9060 XT (gfx1200) | yes | 1, reference |
 | macOS 15+, Apple silicon | yes | 3, experimental |
 | Linux, NVIDIA | no | CUDA backend in development |
-| Windows, NVIDIA | not yet | from a release once Windows builds are published; until then build from source |
+| Windows 11 x64, NVIDIA (compute capability 8.0+) | yes | 3, experimental |
 | Windows, other GPUs | no | no GPU backend |
 | CPU only, other GPUs | no | `tona setup` finds no backend (exit code 3) |
 
@@ -86,12 +86,24 @@ The setup is the same as on Linux ([installer.md](use/installer.md)). The server
 | Update | `tona update` |
 | Uninstall | `tona uninstall` |
 
-### Windows, NVIDIA and CPU only
+### Windows, NVIDIA
 
-No release yet: no signed Windows build is published, so there is no one-line install. From a release once Windows
-builds are published; until then build from source ([Windows](#windows)). The CUDA backend is in development
-([cuda.md](backends/cuda.md)). Other hardware: tell your coding
-agent "optimize Tona for my hardware" ([guide](contribute/optimize-for-your-hardware.md)).
+Experimental: the CUDA backend is tier 3 ([windows.md](use/windows.md)).
+
+| Need | Value |
+|---|---|
+| GPU | NVIDIA, compute capability 8.0 or newer (RTX 30 series and newer), current display driver |
+| System | Windows 11 x64; no Git, no Visual Studio, no CUDA Toolkit |
+| Disk | Coder 58 GB |
+
+```powershell
+Invoke-WebRequest https://github.com/tobias-nawa/tona/releases/latest/download/windows-x86_64-cuda-tona.exe -OutFile tona.exe; .\tona.exe
+```
+
+`tona.exe` runs the guided setup ([installer.md](use/installer.md)): it checks the signed release, installs it into
+`%LOCALAPPDATA%\tona`, installs the Microsoft Visual C++ runtime if it is missing (Windows asks for administrator rights),
+downloads the model and, with "At login" on the room page, starts the server as a background process of your user now and at every login (else `tona start`). The program is not signed with a
+Windows certificate: SmartScreen asks once. Details: [windows.md](use/windows.md#install).
 
 ## Build from source
 
@@ -179,8 +191,9 @@ Blackwell. `just lint` and `just test` need `scripts/setup.sh --no-gpu` as above
 ### Windows
 
 Native Windows 11, no WSL. CI builds and tests the engine, `tona.exe` and the installer without a GPU (job
-`engine-windows`); the CUDA backend compiles and links in CI without a device (job `engine-windows-cuda`). Whether it
-runs on a Windows GPU is not checked yet ([windows.md](use/windows.md)).
+`engine-windows`); the CUDA backend compiles and links in CI without a device (job `engine-windows-cuda`), and the
+release build runs as a dry run (job `release-build-windows`). The backend runs on a Windows GPU
+([windows.md](use/windows.md)).
 
 Prerequisites:
 

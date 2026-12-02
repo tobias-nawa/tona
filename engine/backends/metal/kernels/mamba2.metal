@@ -15,15 +15,16 @@ kernel void relu_sq(device float* x [[buffer(0)]], constant uint& n [[buffer(1)]
 }
 
 // Causal depthwise conv of channel c over the nb tokens in order: the window holds the last conv - 1 inputs (oldest
-// first, win[k * ch + c]), weight (k, channel) at c * conv + k, then bias and SiLU into xbc[t][c]. conv <= 4.
-kernel void m2_conv(device const float* zx [[buffer(0)]], device float* win [[buffer(1)]],
-                    device const float* cw [[buffer(2)]], device const float* bias [[buffer(3)]],
-                    device float* xbc [[buffer(4)]], constant M2Params& P [[buffer(5)]],
-                    uint c [[thread_position_in_grid]]) {
+// first, win[k * ch + c]), weight (k, channel) at c * conv + k, then bias and SiLU into xbc[t][c]. Split win_in/win_out
+// allows zero-blit speculative passes (win_in == win_out runs in-place). conv <= 4.
+kernel void m2_conv(device const float* zx [[buffer(0)]], device const float* win_in [[buffer(1)]],
+                    device float* win_out [[buffer(2)]], device const float* cw [[buffer(3)]],
+                    device const float* bias [[buffer(4)]], device float* xbc [[buffer(5)]],
+                    constant M2Params& P [[buffer(6)]], uint c [[thread_position_in_grid]]) {
     if (c >= P.ch) return;
     const uint K = P.conv;
     float w[3];
-    for (uint k = 0; k + 1 < K; ++k) w[k] = win[k * P.ch + c];
+    for (uint k = 0; k + 1 < K; ++k) w[k] = win_in[k * P.ch + c];
     for (uint t = 0; t < P.nb; ++t) {
         const float v = zx[ulong(t) * P.in_dim + P.inner + c];
         float acc = 0.f;
@@ -33,22 +34,22 @@ kernel void m2_conv(device const float* zx [[buffer(0)]], device float* win [[bu
         for (uint k = 0; k + 2 < K; ++k) w[k] = w[k + 1];
         w[K - 2] = v;
     }
-    for (uint k = 0; k + 1 < K; ++k) win[k * P.ch + c] = w[k];
+    for (uint k = 0; k + 1 < K; ++k) win_out[k * P.ch + c] = w[k];
 }
 
-// SSM scan, one simdgroup per row i of head h, a lane holds 4 of the 128 state values (state 128). For each token in
-// order: dt' = softplus(dt + dt_bias), s = s * exp(dt' * a) + B * (x * dt'), y = s . C + x * d.
-kernel void m2_scan(device float* state [[buffer(0)]], device const float* xbc [[buffer(1)]],
-                    device const float* zx [[buffer(2)]], device const float* dt_bias [[buffer(3)]],
-                    device const float* a [[buffer(4)]], device const float* dskip [[buffer(5)]],
-                    device float* y [[buffer(6)]], constant M2Params& P [[buffer(7)]],
-                    uint2 tg [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]],
-                    uint lane [[thread_index_in_simdgroup]]) {
+// SSM scan, one simdgroup per row i of head h, a lane holds 4 of the 128 state values (state 128). Split
+// state_in/state_out allows zero-blit speculative passes (state_in == state_out runs in-place).
+kernel void m2_scan(device const float* state_in [[buffer(0)]], device float* state_out [[buffer(1)]],
+                    device const float* xbc [[buffer(2)]], device const float* zx [[buffer(3)]],
+                    device const float* dt_bias [[buffer(4)]], device const float* a [[buffer(5)]],
+                    device const float* dskip [[buffer(6)]], device float* y [[buffer(7)]],
+                    constant M2Params& P [[buffer(8)]], uint2 tg [[threadgroup_position_in_grid]],
+                    uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
     const uint h = tg.y, i = tg.x * 8 + sg;
     if (i >= P.head_dim) return;
     const uint at = h * P.head_dim + i, g = h / (P.heads / P.groups), n = lane * 4;
-    device float4* sp = (device float4*)(state + ulong(at) * P.state + n);
-    float4 s = *sp;
+    const ulong off = ulong(at) * P.state + n;
+    float4 s = *(device const float4*)(state_in + off);
     for (uint t = 0; t < P.nb; ++t) {
         device const float* row = xbc + ulong(t) * P.ch;
         const float dt = softplusf(zx[ulong(t) * P.in_dim + P.in_dim - P.heads + h] + dt_bias[h]);
@@ -60,7 +61,7 @@ kernel void m2_scan(device float* state [[buffer(0)]], device const float* xbc [
         const float acc = simd_sum(dot(s, C));
         if (lane == 0) y[ulong(t) * P.inner + at] = acc + x * dskip[h];
     }
-    *sp = s;
+    *(device float4*)(state_out + off) = s;
 }
 
 // y <- rmsnorm(y * silu(z)) per group of inner / groups values with the group's weights; threadgroup (group, token)

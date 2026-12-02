@@ -166,6 +166,7 @@ function phone() {
   $("scheduled-open-notes").addEventListener("click", () => scheduled.openView(""));
   $("settings-open-phone").addEventListener("click", openSettings);
   $("settings-open-notes").addEventListener("click", openSettings);
+  $("settings-open-sources").addEventListener("click", openSettings);
   $("canvas-open").addEventListener("click", () => $("canvas-sheet").showModal());
   $("more").addEventListener("click", () => $("chat-sheet").showModal());
   $("sheet-rename").addEventListener("click", () => {

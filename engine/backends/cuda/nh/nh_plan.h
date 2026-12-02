@@ -194,7 +194,7 @@ inline NhOffloadPlan plan_nh_offload_vram(const WeightPlan& wp, const NemotronHp
     p.prefill_chunk = choose_nh_prefill_chunk(lim.max_ctx, usable, lim.requested_prefill_chunk);
     p.prefill_pool_bytes = estimate_nh_prefill_pool_bytes(h, p.prefill_chunk, out.max_exp_bytes, out.max_expert_ff,
                                                           out.max_n_used, max_nkv);
-    const size_t static_pf = (p.prefill_chunk > 0) ? (kCublasLtWorkspaceBytes + p.prefill_pool_bytes) : 0;
+    const size_t static_pf = (p.prefill_chunk > 0) ? p.prefill_pool_bytes : 0;
     if (try_plan_resident(wp, state_kv, static_pf, 0, lim, p)) {
         for (auto& mp : out.moe) mp.slots = static_cast<int>(mp.n_expert);
         return out;
@@ -202,9 +202,8 @@ inline NhOffloadPlan plan_nh_offload_vram(const WeightPlan& wp, const NemotronHp
 
     plan_host_tier(wp, lim, p);
     const size_t emb_vram = p.host_embd ? 0 : wp.embedding;
-    const size_t min_pf = (p.prefill_chunk > 0) ? kCublasLtWorkspaceBytes : 0;
-    const size_t base_fixed = emb_vram + wp.dense + state_kv + (160ull * 1024 * 1024) + min_pf;
-    p.prefill_scratch_bytes = min_pf;
+    const size_t base_fixed = emb_vram + wp.dense + state_kv + (160ull * 1024 * 1024);
+    p.prefill_scratch_bytes = 0;
     p.fixed_vram_bytes = base_fixed;
     p.dense_fits = p.fixed_vram_bytes <= usable;
     if (!p.dense_fits) return out;

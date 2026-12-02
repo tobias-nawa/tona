@@ -14,6 +14,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/chats"
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/enginectl"
+	"github.com/tobias-nawa/tona/app/internal/modelctl"
 	"github.com/tobias-nawa/tona/app/internal/notes"
 	"github.com/tobias-nawa/tona/app/internal/schedule"
 )
@@ -37,6 +38,7 @@ type Config struct {
 	Search   Searcher              // nil: the search route answers that it is not available
 	Agent    *agent.Runner         // the chat about the notes
 	Control  *enginectl.Controller // nil: the app cannot start or stop the engine
+	Models   *modelctl.Controller  // nil: the app cannot install models
 	Web      fs.FS                 // the UI files, index.html at the root
 }
 
@@ -61,6 +63,7 @@ func New(cfg Config) http.Handler {
 	mux.HandleFunc("PATCH /api/chats/{id}", s.sessions.require(s.renameChat))
 	mux.HandleFunc("DELETE /api/chats/{id}", s.sessions.require(s.deleteChat))
 	mux.HandleFunc("POST /api/chats/{id}/messages", s.sessions.require(s.sendMessage))
+	s.modelRoutes(mux)
 	s.notesRoutes(mux)
 	s.searchRoutes(mux)
 	s.noteChatRoutes(mux)

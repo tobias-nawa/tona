@@ -10,6 +10,7 @@
 #include "backends/cuda/kernels/deltanet.h"
 #include "backends/cuda/kernels/dequant_elem.h"
 #include "backends/cuda/kernels/dequant_q8.h"
+#include "backends/cuda/kernels/dequant_q8_iq1.h"
 #include "backends/cuda/kernels/moe_ops.h"
 #include "backends/cuda/kernels/ops.h"
 #include "backends/cuda/kernels/prefill_fast.h"
@@ -53,8 +54,14 @@ inline bool launch_dequant_q8_f16(const DeqF16Args& a, cudaStream_t st) {
         case 16:
             k_dequant_q8_to_f16<16><<<blks, 128, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
             return true;
+        case 17:
+            k_dequant_q8_to_f16<17><<<blks, 128, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
+            return true;
         case 18:
             k_dequant_q8_to_f16<18><<<blks, 128, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
+            return true;
+        case 19:
+            k_dequant_q8_to_f16<19><<<blks, 128, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
             return true;
         case 20:
             k_dequant_q8_to_f16<20><<<blks, 128, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
@@ -150,11 +157,6 @@ static __global__ void k_rmsnorm_to_f16(const float* __restrict__ x, const float
 static __global__ void k_f32_to_f16(const float* __restrict__ x, __half* __restrict__ y, int n) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < n) y[i] = __float2half_rn(x[i]);
-}
-
-static __global__ void k_f16_to_f32(const __half* __restrict__ x, float* __restrict__ y, int n) {
-    const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < n) y[i] = __half2float(x[i]);
 }
 
 static __global__ void k_silu_mul_to_f16(const float* __restrict__ g, const float* __restrict__ u,

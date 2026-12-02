@@ -1,0 +1,11 @@
+16384x1 start 0 round 0: prompt 15179 computed 0 reused, prefill 312.3 tok/s together, decode 30.26 per agent 30.26 together
+16384x1 start 0 round 1: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 30.71 per agent 30.71 together
+16384x1 start 0 round 2: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 30.92 per agent 30.92 together
+16384x1 start 0 round 3: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 31.04 per agent 31.04 together
+16384x1 start 0 round 4: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 30.93 per agent 30.93 together
+16384x1 start 1 round 0: prompt 15179 computed 0 reused, prefill 359.8 tok/s together, decode 29.99 per agent 29.99 together
+16384x1 start 1 round 1: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 30.78 per agent 30.78 together
+16384x1 start 1 round 2: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 30.70 per agent 30.70 together
+16384x1 start 1 round 3: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 30.75 per agent 30.75 together
+16384x1 start 1 round 4: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 30.71 per agent 30.71 together
+OLD-DONE

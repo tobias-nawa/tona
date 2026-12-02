@@ -249,7 +249,7 @@ def test_only_skipped_files_is_ok_with_the_note(repo, monkeypatch, capsys):
     write(repo, "engine/backends/cuda/k.cu")
     commit_all(repo)
     install_fake_llvm(repo)
-    assert tidy.options_off("work/build/engine") == {"engine/backends/cuda/": "TONA_BACKEND_CUDA"}
+    assert tidy.options_off("work/build/engine") == tidy.OPTIONAL_BACKENDS
     assert run_main(monkeypatch, "engine/backends/cuda/k.cu") == 0
     assert "not linted here" in capsys.readouterr().err
 

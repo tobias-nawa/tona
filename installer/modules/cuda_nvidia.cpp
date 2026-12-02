@@ -1,4 +1,4 @@
-// Module of the CUDA backend (engine/backend/cuda/): NVIDIA GPUs with compute capability 8.0 or newer, built for
+// Module of the CUDA backend (engine/backends/cuda/): NVIDIA GPUs with compute capability 8.0 or newer, built for
 // sm_80, sm_89 and sm_120. Tier 3 (experimental): the backend runs the models, but no speed is measured on a machine
 // of the offer data's anchor, so the module gives no estimate (docs/backends/cuda.md).
 #include <algorithm>
@@ -19,7 +19,7 @@ namespace {
 constexpr double GB = 1e9;
 // The same models, the same int8 KV cache and the same expert pinning as the reference backend (the engine plans RAM
 // in backend/budget.h for every backend); unverified on CUDA beyond the bit-exact cross-check
-// (engine/backend/cuda/AGENTS.md): KV bytes per position and context (0.23 GB at 16K), the RAM at which all experts of
+// (engine/backends/cuda/AGENTS.md): KV bytes per position and context (0.23 GB at 16K), the RAM at which all experts of
 // the Coder stay pinned
 constexpr double KV_BYTES_PER_POS = 0.23e9 / 16384;
 constexpr double PIN_ALL_GB = 31.6;

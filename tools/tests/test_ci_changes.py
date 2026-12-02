@@ -75,6 +75,7 @@ CASES = [
     ("CMakeLists.txt", {"shared", "cpp", "py", "windows", "macos"}),
     ("tools/make_mini_model.py", {"py"}),
     ("scripts/ab.py", {"py"}),
+    ("scripts/ci-windows-toolchain.ps1", {"ci", "py"}),
     ("app/ui/index.html", {"app", "py"}),
     ("toolchain/go.toml", {"app", "shared", "cpp", "py"}),
     (".github/CODEOWNERS", {"py"}),
@@ -177,6 +178,7 @@ EXPECTED = {
     "engine-macos": {"metal", "macos"},
     "engine-windows": {"installer", "windows"},
     "engine-windows-cuda": {"cuda", "windows"},
+    "release-build-windows": {"cuda", "installer", "windows"},
 }
 LINUX_TIER = {"engine-cpu-tests", "clang-tidy", "mini-tokens", "e2e-cpu", "ubuntu-no-gpu", "coverage"}
 

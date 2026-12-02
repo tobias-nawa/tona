@@ -15,6 +15,7 @@ struct Package {
     bool required = true;
     // package names per package manager; empty: not packaged there (see hint)
     std::string dnf{}, apt{}, pacman{}, brew{};  // {}: lets designated initializers omit them without warnings
+    std::vector<std::string> alt{};              // other program names that count (py for python on Windows)
     std::string hint{};                          // other source (e.g. an install script)
     // found on this machine
     bool found = false;

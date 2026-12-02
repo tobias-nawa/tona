@@ -18,9 +18,14 @@ namespace tona::install {
 
 namespace {
 
+// bash (the scripts read work/tona.conf) takes a backslash as an escape: C:\tona\work becomes C:tonawork. Windows
+// accepts / everywhere, so the file holds the generic form.
+std::string generic(const std::string& path) { return with_separator(path, '/'); }
+
 std::string model_file(const std::string& repo, const std::string& id) {
     for (const ModelInfo& m : load_catalog(repo))
-        if (m.id == id) return (fs::path(repo) / "work" / "models" / id / m.first_file).lexically_normal().string();
+        if (m.id == id)
+            return generic((fs::path(repo) / "work" / "models" / id / m.first_file).lexically_normal().string());
     return {};
 }
 
@@ -102,7 +107,7 @@ std::string render(const Settings& s, const std::string& repo) {
     kv("TONA_MODEL", model_file(repo, s.model));
     const std::string drafter = drafter_entry_id(s.drafter, s.model);
     kv("TONA_DRAFTER", drafter.empty() ? "" : "--" + s.drafter + " " + model_file(repo, drafter));
-    kv("TONA_PROFILE", (fs::path(repo) / "work/profile" / (s.model + ".bin")).string());
+    kv("TONA_PROFILE", generic((fs::path(repo) / "work/profile" / (s.model + ".bin")).string()));
     kv("TONA_PORT", std::to_string(s.port));
     kv("TONA_CTX", std::to_string(s.ctx));
     kv("TONA_CTX_AUTO", s.ctx_auto ? "1" : "0");
@@ -113,7 +118,7 @@ std::string render(const Settings& s, const std::string& repo) {
     kv("TONA_OEA_K0", s.oea ? "7" : "0");
     if (!s.role_effort.empty()) kv("TONA_ROLE_EFFORT", s.role_effort);
     kv("TONA_CLOCK_HOLD", s.clock_hold ? "1" : "0");
-    kv("TONA_API_KEY_FILE", s.api_key ? config_dir() + "/api-key" : "none");  // where key_step writes it
+    kv("TONA_API_KEY_FILE", s.api_key ? generic(config_dir() + "/api-key") : "none");  // where key_step writes it
     kv("TONA_PROMPT_CACHE_GB", std::format("{:g}", s.prompt_cache_gb));
     kv("TONA_MODELS", join_list(models_of(s)));
     kv("TONA_LANGS", join_list(s.languages));
