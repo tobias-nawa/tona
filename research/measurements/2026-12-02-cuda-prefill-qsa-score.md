@@ -94,3 +94,25 @@ the selected block sets differ for only 0.015 % of the token-layer pairs: a diff
 tail decode slightly (the model is IQ1_M), but the mean cost per token is zero within the interval. Raw lines: not kept in the repository
 (20,000 and 8,192 lines); the run is `tona-prefill-ab` with `--env-a TONA_CUDA_QSA_SCORE=0 --env-b TONA_CUDA_QSA_SCORE=1`.
 Quiet check before 03:46 ok; after the long run (04:15) warning (load average 12.8 from other jobs on the host).
+
+### Step 3: the task benchmark (`bench/threshold`, long context, once per arm)
+
+`bench/threshold/run.py` against `tona-server` (CUDA, MTP drafter, `--ctx 69632`, greedy), pydash and boltons at their pinned commits, one shared ~62K-token
+context per repo, 600 family-A questions (exact answers, retrieval from the context) and 292 family-B functions (write the function, the repository's whole test
+suite must pass in the podman sandbox, scored on the PC with `score.py`). QSA selects blocks on every one of these tokens, so they exercise the scoring kernel
+(the short `bench-effort` tasks stay below 2,051 positions and would not). Runs in order: `qsadbl` (exact kernel, `TONA_CUDA_QSA_SCORE=0`), `qsatile` (default),
+`qsadbl2` (the exact kernel again, the noise floor). Paired against `qsadbl` with `analyze.py` (Newcombe 95 % interval, exact McNemar; equivalence margins
+A -3 pp, B -5 pp as in the benchmark's README):
+
+| run | family | n | accuracy % | lost (b) | gained (c) | flip rate f | McNemar p | difference [95 %] pp |
+|---|---|---|---|---|---|---|---|---|
+| qsadbl2 (exact again) | A | 600 | 93.5 | 0 | 0 | 0.000 | 1.000 | +0.0 [-0.6, +0.6] |
+| qsadbl2 (exact again) | B | 292 | 39.7 | 0 | 0 | 0.000 | 1.000 | +0.0 [-0.3, +0.3] |
+| qsatile | A | 600 | 93.7 | 0 | 1 | 0.002 | 1.000 | +0.2 [-0.5, +0.8] |
+| qsatile | B | 292 | 40.8 | 12 | 15 | 0.092 | 0.701 | +1.0 [-2.4, +4.5] |
+
+The exact kernel reproduces itself task for task (f = 0 in both families, 892 of 892 outcomes equal), so the noise floor of this setup is zero and every flip of
+`qsatile` is an effect of the changed numbers. They are small and symmetric: family A one task gained, none lost; family B 27 of 292 tasks flip (12 lost, 15 gained,
+net +3, exact McNemar p = 0.70). Both lower interval ends (-0.5 pp and -2.4 pp) are above the equivalence margins (-3 pp and -5 pp): safe by the benchmark's rule.
+Quality in the dose-response sense of that benchmark: no damage. Wall time per task 1.7 s (A) and 6.9 s (B) against 1.4 s and 6.8 s (the first run of the
+server started cold; not a speed measurement). Raw lines stay in the working directory of the run.
