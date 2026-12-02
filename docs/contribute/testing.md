@@ -22,6 +22,28 @@ pinned `fedora:44` container (GCC 16) with `-DTONA_MARCH=x86-64-v3`; the default
 into `work/diag` (no measurable cost; up to ~45 GB per fault; newest dump kept, traces 7 days). See
 [environment.md](../use/environment.md).
 
+## CI tiers
+
+| Change | Pull request runs | After the merge (push to `main`) |
+|---|---|---|
+| shared engine code (`core/`, `models/`, `server/`, ...) | Linux: `engine-cpu-tests`, `ubuntu-no-gpu`, `mini-tokens`, `coverage`, `clang-tidy` on the changed files | every job, `clang-tidy` on all files |
+| a Windows source (`*win32*`, `*windows*`) or a CMake file | the above plus `engine-windows`, `engine-windows-cuda` | every job |
+| a macOS source (`*macos*`, `*.mm`) or a CMake file | the above plus `engine-macos` | every job |
+| `installer/`, `engine/update/` | Linux jobs, `engine-windows`, `engine-openssl4` (update parsers: also sanitizers, fuzz) | every job |
+| a backend (`backends/cuda`, `metal`) | its build: `engine-windows-cuda`, `engine-macos` | every job |
+| workflows, gates (`ci`) | every job | every job |
+
+Per area and job: the table at the top of `.github/workflows/tests.yml`. `fuzz.yml` (also for shared code) and CodeQL
+keep their own triggers.
+
+- **Red main first.** A failed push run on `main` is fixed or reverted before anything else merges; the fix goes in as
+  its own pull request.
+- **The full matrix for a branch:** `gh workflow run tests.yml --ref <branch>` (every job, on the branch head), before
+  marking a risky change ready, e.g. one that touches `#ifdef _WIN32` code in a shared file.
+- **Less load per pull request:** run `just ready` before the first push; push fixes as one batch, every push starts a
+  new run; bring `main` into a branch only on a conflict or for a fix the branch needs (the ruleset does not require an
+  up-to-date branch).
+
 ## Writing a test
 
 - Add the file to `<module>/tests/`, register `tona_unit_test(<name> SOURCES ... LIBS ...)` in `<module>/module.cmake`.
