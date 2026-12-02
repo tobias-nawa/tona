@@ -289,18 +289,26 @@ void test_attend(const char* name, int64_t pos0, int tokens, int64_t window, int
     const int64_t last = pos0 + tokens - 1;
     const Vec q = random_vec(tokens * nh * hd, 3.0f), r = random_vec(tokens * nh * rel, 2.0f);
     const Vec sink = random_vec(tokens * nh, 1.0f), rb = random_vec(extent * rel, 0.3f);
-    const Vec K = random_vec((last + 1) * kv), V = random_vec((last + 1) * kv);
-    Vec Kc, Vc;
+    Vec K = random_vec((last + 1) * kv), V = random_vec((last + 1) * kv);
+    for (float& x : K) x = (float)(_Float16)x;
+    for (float& x : V) x = (float)(_Float16)x;
+    std::vector<_Float16> Kc, Vc;
     if (ring) {
-        Kc.assign(ring * kv, 0.0f), Vc.assign(ring * kv, 0.0f);
+        Kc.assign(ring * kv, (_Float16)0.0f), Vc.assign(ring * kv, (_Float16)0.0f);
         for (int64_t p = std::max<int64_t>(0, pos0 - window + 1); p <= last; p++)
-            std::copy_n(&K[p * kv], kv, &Kc[(p % ring) * kv]), std::copy_n(&V[p * kv], kv, &Vc[(p % ring) * kv]);
+            for (int i = 0; i < kv; i++)
+                Kc[(p % ring) * kv + i] = (_Float16)K[p * kv + i], Vc[(p % ring) * kv + i] = (_Float16)V[p * kv + i];
     } else {
-        Kc = K, Vc = V;
+        Kc.resize(K.size()), Vc.resize(V.size());
+        for (size_t i = 0; i < K.size(); i++) Kc[i] = (_Float16)K[i], Vc[i] = (_Float16)V[i];
     }
-    Dev dq(q), dr(r), dsink(sink), drb(rb), dK(Kc), dV(Vc), out(tokens * nh * hd);
-    gi::attend_rel({dq.f(), dr.f(), dsink.f(), drb.f(), dK.f(), dV.f(), out.f(), nh, nkv, hd, rel, extent, tokens, pos0,
-                    window, ring},
+    DeviceBuffer dK(std::max<size_t>(Kc.size(), 1) * sizeof(_Float16));
+    DeviceBuffer dV(std::max<size_t>(Vc.size(), 1) * sizeof(_Float16));
+    CHECK(hipMemcpy(dK.get(), Kc.data(), Kc.size() * sizeof(_Float16), hipMemcpyHostToDevice));
+    CHECK(hipMemcpy(dV.get(), Vc.data(), Vc.size() * sizeof(_Float16), hipMemcpyHostToDevice));
+    Dev dq(q), dr(r), dsink(sink), drb(rb), out(tokens * nh * hd);
+    gi::attend_rel({dq.f(), dr.f(), dsink.f(), drb.f(), dK.get<_Float16>(), dV.get<_Float16>(), out.f(), nh, nkv, hd,
+                    rel, extent, tokens, pos0, window, ring},
                    nullptr);
     Vec want;
     for (int t = 0; t < tokens; t++) {
