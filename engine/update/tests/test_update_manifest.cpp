@@ -266,7 +266,8 @@ up::ManifestResult parse_for(const json& m, const std::string& platform) {
 
 void test_windows_platform() {
     const std::string win = "windows-x86_64-cuda";
-    EXPECT(up::kPlatformWindows == win);
+    EXPECT(up::kPlatformWindows == "windows-x86_64");
+    EXPECT(up::kPlatformWindowsCuda == win);
     const auto r = parse_for(four_platform_manifest(), win);
     EXPECT(r.ok);
     EXPECT(r.manifest.files.size() == 3 && !r.manifest.has_runtime());
@@ -331,6 +332,52 @@ void test_manifest_written_by_the_release_script(const std::string& data_dir) {
     EXPECT(mac.manifest.files.size() == 3 && !mac.manifest.has_runtime());
 }
 
+// Both Windows releases (CPU-only and CUDA) name their server with the extension and coexist in one manifest
+void test_windows_cpu_and_cuda_coexist() {
+    const auto windows_manifest = [](const std::string& platform, const std::string& server_path) {
+        json m = base();
+        m["files"] = json::array({{{"asset", "win-server"},
+                                   {"path", server_path},
+                                   {"platform", platform},
+                                   {"size", 100},
+                                   {"sha256", std::string(64, 'e')},
+                                   {"mode", "0755"}}});
+        return m;
+    };
+    for (const std::string_view p : {up::kPlatformWindows, up::kPlatformWindowsCuda}) {
+        up::ManifestContext ctx;
+        ctx.now = kNow;
+        ctx.platform = std::string(p);
+        EXPECT(parse_with(windows_manifest(ctx.platform, "bin/tona-server.exe"), ctx).ok);
+        EXPECT(parse_with(windows_manifest(ctx.platform, "bin/tona-server"), ctx)
+                   .error.contains("bin/tona-server.exe is missing"));
+        EXPECT(up::server_path_for(p) == "bin/tona-server.exe");
+    }
+    // Both Windows platforms in one manifest: each client gets only its own server
+    json both = base();
+    both["files"] = json::array({{{"asset", "win-cpu-server"},
+                                  {"path", "bin/tona-server.exe"},
+                                  {"platform", std::string(up::kPlatformWindows)},
+                                  {"size", 100},
+                                  {"sha256", std::string(64, 'e')},
+                                  {"mode", "0755"}},
+                                 {{"asset", "win-cuda-server"},
+                                  {"path", "bin/tona-server.exe"},
+                                  {"platform", std::string(up::kPlatformWindowsCuda)},
+                                  {"size", 200},
+                                  {"sha256", std::string(64, 'f')},
+                                  {"mode", "0755"}}});
+    up::ManifestContext ctx;
+    ctx.now = kNow;
+    ctx.platform = std::string(up::kPlatformWindows);
+    const auto cpu = parse_with(both, ctx);
+    EXPECT(cpu.ok && cpu.manifest.files.size() == 1 && cpu.manifest.files[0].asset == "win-cpu-server");
+    ctx.platform = std::string(up::kPlatformWindowsCuda);
+    const auto cuda = parse_with(both, ctx);
+    EXPECT(cuda.ok && cuda.manifest.files.size() == 1 && cuda.manifest.files[0].asset == "win-cuda-server");
+    EXPECT(up::server_path_for("linux-x86_64-gfx1200") == "bin/tona-server");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -342,6 +389,7 @@ int main(int argc, char** argv) {
             test_paths();
             test_platforms();
             test_windows_platform();
+            test_windows_cpu_and_cuda_coexist();
             test_linux_cuda_platform();
             test_file_fields();
             test_top_level_fields();
