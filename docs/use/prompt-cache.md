@@ -31,7 +31,7 @@ plan was not (section 2 of the measurement). `split_run` (`engine/server/run_spl
 
 Because a state without logits cannot answer the prompt it ends, `Generator::find_source` never picks one for a prompt
 of exactly its length; the next candidate (or a cold run) takes over. Checkpoint files record whether they hold logits
-(`DISK_VERSION` 3; older files have the forward token and are ignored).
+(`DISK_VERSION` 4; files from before version 3 have the forward token and are ignored).
 
 Behind a checkpoint even a short rest (at most `TONA_PREFILL_MIN` = 32 tokens, which a cold start would send through
 `forward`) stays in the prefill, because the cold run of the whole prompt prefilled those tokens.
