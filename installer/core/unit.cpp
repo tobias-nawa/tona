@@ -2,6 +2,8 @@
 
 #include <format>
 
+#include "core/sys.h"
+
 namespace tona::install {
 
 std::string unit_quote(const std::string& s) {
@@ -29,13 +31,13 @@ std::string render_unit(const std::string& root) {
     return t;
 }
 
-ServerLaunch server_launch(const UnitSpec& u, bool macos) {
+ServerLaunch server_launch(const UnitSpec& u, bool macos, bool windows) {
     ServerLaunch l;
     l.workdir = u.root;
     // 6 threads: what `just start` gives the server on a Mac (justfile, `limited`); without it libomp takes every core
     if (macos)
         l.env.emplace_back("OMP_NUM_THREADS", "6");
-    else
+    else if (!windows)
         l.env.emplace_back("ROCR_VISIBLE_DEVICES", "0");
     const auto set = [&l](const std::string& name, const std::string& value) { l.env.emplace_back(name, value); };
     set("TONA_EXPERT_PROFILE", u.profile);
@@ -48,7 +50,7 @@ ServerLaunch server_launch(const UnitSpec& u, bool macos) {
     if (!u.role_effort.empty()) set("TONA_ROLE_EFFORT", u.role_effort);
     if (u.clock_hold) set("TONA_CLOCK_HOLD", "1");
     if (!u.priority.empty()) set("TONA_PRIORITY", u.priority);
-    l.argv = {u.root + "/current/bin/tona-server", u.model_file};
+    l.argv = {exe_name(u.root + "/current/bin/tona-server"), u.model_file};
     if (!u.drafter_flag.empty()) l.argv.insert(l.argv.end(), {u.drafter_flag, u.drafter_file});
     if (!u.host.empty()) l.argv.insert(l.argv.end(), {"--host", u.host});
     l.argv.insert(l.argv.end(), {"--port", std::to_string(u.port), "--ctx", std::to_string(u.ctx)});

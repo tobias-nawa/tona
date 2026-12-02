@@ -74,3 +74,35 @@ Expectation (from the ceiling above, with copies once per sweep): 4K window 1.95
 Size: 4K and 16K, `--prefill-rounds 2`, last round, 3 runs per arm; arms: S = 1 (ring on) and S = default. Identity: DET=1 generated-ids
 hash over three repeats and a byte-identical NLL file (16K prompt, 1,000 steps) for S = 1 and S = default. A 16 GB budget is checked
 with `TONA_VRAM_GB=16` (the plan, not the speed).
+
+## Results (RTX 4090 VM, Coder IQ1_M, prefill tok/s, `--prefill-rounds 2`, round 2, 3 runs per arm)
+
+Arms: old = `TONA_CUDA_PF_RING=0 TONA_CUDA_PF_SWEEP=1` (copies after the router, chunk by chunk); new = defaults (ring of three
+layers, mapped small lists, sweeps of four chunks on 24 GB).
+
+| Prompt | old | new | gain |
+|---|---|---|---|
+| 4,096 | 2,095 / 2,088 / 2,092 | 2,441 / 2,446 / 2,439 | +17 % |
+| 16,384 | 1,799 / 1,795 / 1,791 | 2,074 / 2,068 / 2,069 | +15 % |
+
+Spread under 0.4 % in every cell; the plan expected 3,100 (4K) and 2,550 (16K) at the compute ceiling, the result is 21 % and 19 %
+below it. Cause (nsys of the sweep, 4K): about 320 ms of the window is the host stalling at the end of every layer and chunk (routing
+result to the host, lists built, experts queued); the pipelining note (2026-12-02-cuda-prefill-pipeline.md) addresses it.
+Single runs of the steps: ring alone +6 % (4K 2,103 to 2,226) and +7 % (16K); sweeps of 1 and 4 chunks
+(ring on, single runs): 4K 2,228 and 2,467, 16K 1,894 and 2,075.
+
+Rule 3 (numbers identical): the 16,384-token prompt with 1,000 teacher-forced steps and `TONA_DETERMINISTIC=1` gives a
+byte-identical NLL file for old, new and `TONA_VRAM_GB=16` (mean nll 7.409363, 0 errors); the generated-ids hash of a 4K code
+prompt over two repeats is a432b7e1e2ec7d08 for old and new.
+
+16 GB budget: the residual streams of a sweep are 42 MB per 1,024-token chunk; the planner takes a 128th of the usable VRAM
+(about 3 chunks on 16 GB, 4 on 24 GB) and the prefill pool carries the ring (3 layer buffers at the 70th percentile of the
+host sets, about 0.4 GB). The `TONA_VRAM_GB=16` run planned and ran with the numbers unchanged; speed on a real 16 GB card is
+not measured (the 5060 Ti VM no longer exists).
+
+Chunk width after the sweeps (single runs earlier in this note: 2,048 gave 3,078, 4,096 gave 3,301 with the ring): the sweeps
+reach 2,441 at chunk 1,024, so a wider chunk still adds speed at 4K, but it needs 2x to 4x the chunk workspace and
+the planner takes 1,024 below 48 GB usable on purpose; that planner change is not part of this change.
+
+Test conditions: i7-14700KF (26 threads), RTX 4090 24 GiB, 49 GiB RAM, Ubuntu 22.04.5, kernel 6.8.0-59, CUDA 13.0, driver
+580.95.05, no `TONA_*` variables beyond the ones named per arm. Quiet check before (2026-12-02 00:09) and after (00:33): ok.

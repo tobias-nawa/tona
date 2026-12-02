@@ -3,7 +3,7 @@
 #include <chrono>
 #include <cstdio>
 
-#include "backends/cuda/gemm_diag.h"
+#include "backends/cuda/gemm/gemm_diag.h"
 #include "backends/cuda/moe_tc_weights.h"
 #include "backends/cuda/q4_prefill.h"
 #include "base/env.h"
