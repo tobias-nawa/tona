@@ -9,6 +9,7 @@
 #include "core/config.h"
 #include "core/context_plan.h"
 #include "core/module.h"
+#include "core/policy/use_policy.h"
 
 using namespace tona::client;
 using namespace tona::test;
@@ -277,6 +278,28 @@ void test_licence_command() {
     EXPECT(r.run({"licence"}) == kExitUsage);
 }
 
+// tona accept: nothing to accept without a use policy; an unknown model or no argument is a usage error
+void test_accept_command() {
+    Rig r("cmd-accept");
+    EXPECT(r.run({"accept", "coder-iq1_m"}) == kExitOk && has(r.out.str(), "has no use policy"));
+    EXPECT(r.run({"accept", "nope"}) == kExitUsage && has(r.err.str(), "unknown model 'nope'"));
+    EXPECT(r.run({"accept"}) == kExitUsage && is_command("accept"));
+}
+
+// With a policy: `licence` names it and `accept` reaches for the page; an address that refuses records nothing
+void test_policy_commands() {
+    tona::install::set_policy_source([](const tona::install::CatalogEntry& e) {
+        return e.id == "coder-iq1_m" ? tona::install::UsePolicy{"Test policy", "https://127.0.0.1:1/policy", "", ""}
+                                     : tona::install::UsePolicy{};
+    });
+    Rig r("cmd-policy");
+    EXPECT(r.run({"licence", "coder-iq1_m"}) == kExitOk && has(r.out.str(), "Use policy: Test policy"));
+    EXPECT(has(r.out.str(), "tona accept coder-iq1_m"));
+    EXPECT(r.run({"accept", "coder-iq1_m"}) == kExitFailed && has(r.err.str(), "tona: "));
+    EXPECT(!fs::exists(r.dir.path() / "work" / "models" / "coder-iq1_m" / tona::install::kPolicyFile));
+    tona::install::set_policy_source({});
+}
+
 void test_doctor_and_dispatch() {
     Rig r("cmd-doctor");
     EXPECT(r.run({"doctor"}) == kExitWarnings);
@@ -404,6 +427,8 @@ int main(int argc, char** argv) {
         test_config_agents_and_context();
         test_config_mac_limits();
         test_licence_command();
+        test_accept_command();
+        test_policy_commands();
         test_models_get();
         test_models_get_json();
         test_space_error();

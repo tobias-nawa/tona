@@ -164,9 +164,10 @@ inline FakeRelease make_release(const std::string& version, uint64_t seq,
                          {"mode", info.second}});
     }
     // A file of the other platform: a client must neither download nor count it
+    const std::string other = up::kPlatform == up::kPlatformLinux ? "macos-arm64" : "linux-x86_64-gfx1200";
     files.push_back({{"asset", "other-platform-tona-server"},
-                     {"path", "bin/tona-server"},
-                     {"platform", up::kPlatform == up::kPlatformLinux ? "macos-arm64" : "linux-x86_64-gfx1200"},
+                     {"path", up::server_path_for(other)},
+                     {"platform", other},
                      {"size", 100},
                      {"sha256", std::string(64, 'e')},
                      {"mode", "0755"}});

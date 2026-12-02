@@ -1,7 +1,7 @@
 #include <algorithm>
 #include <stdexcept>
 
-#include "backends/cuda/dense_gemm.h"
+#include "backends/cuda/gemm/dense_gemm.h"
 #include "backends/cuda/kernels/draft_ops.h"
 #include "backends/cuda/kernels/mamba2.h"
 #include "backends/cuda/kernels/nh_ops.h"

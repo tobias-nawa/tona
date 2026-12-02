@@ -63,12 +63,27 @@ const std::vector<Entry>& entries() { return list(); }
 
 void set_auto_order(std::vector<std::string> names) { auto_order() = std::move(names); }
 
+namespace {
+
+// Why pick found nothing: no backend built in, none taken by "auto", an unknown name, or every candidate refused
+std::runtime_error no_pick_error(std::string_view name, bool any, const std::string& tried) {
+    if (list().empty()) return std::runtime_error("this program was built without a backend");
+    if (!tried.empty()) return std::runtime_error("no usable backend:" + tried);
+    if (any) return std::runtime_error("no backend is taken automatically here; name one with --backend");
+    std::string names;
+    for (const Entry& e : list()) names += (names.empty() ? "" : ", ") + e.name;
+    return std::runtime_error("unknown backend \"" + std::string(name) + "\" (built in: " + names + ")");
+}
+
+}  // namespace
+
 const Entry& pick(std::string_view name, ArchId arch) {
     const bool any = name.empty() || name == "auto";
     std::string tried;
     const Entry* best = nullptr;
     for (const Entry& e : list()) {
         if (!any && e.name != name) continue;
+        if (any && !e.auto_pick) continue;
         std::string why;
         if (!e.support(arch))
             tried += std::format("\n  {}: no support for {}", e.name, arch_name(arch));
@@ -80,13 +95,7 @@ const Entry& pick(std::string_view name, ArchId arch) {
             best = &e;
     }
     if (best) return *best;
-    if (list().empty()) throw std::runtime_error("this program was built without a backend");
-    if (tried.empty()) {
-        std::string names;
-        for (const Entry& e : list()) names += (names.empty() ? "" : ", ") + e.name;
-        throw std::runtime_error("unknown backend \"" + std::string(name) + "\" (built in: " + names + ")");
-    }
-    throw std::runtime_error("no usable backend:" + tried);
+    throw no_pick_error(name, any, tried);
 }
 
 void check_weight_types(const Entry& e, const ModelBase& m) {

@@ -7,6 +7,7 @@
 #include "core/catalog.h"
 #include "core/config.h"
 #include "core/model_fetch.h"
+#include "core/policy/use_policy.h"
 #include "core/space.h"
 #include "core/sys.h"
 
@@ -36,6 +37,7 @@ public:
     explicit SystemControl(Env env) : env_(std::move(env)) {}
 
     std::string start() override {
+        if (const std::string err = policy_gate(); !err.empty()) return err;
         if (const std::string err = env_.refresh_unit(); !err.empty()) return err;
         return shell(env_.start_command(), "start");
     }
@@ -71,6 +73,13 @@ public:
     }
 
 private:
+    // The use policy of the model the server would load: accepted in its current form, from the stored record only
+    // (no network on the way to a start; a check at the last download or accept stored what it saw)
+    std::string policy_gate() const {
+        const install::CatalogEntry* e = install::find_entry(load_settings(env_).model);
+        return e ? install::policy_start_gate(*e, install::use_policy_of(*e), env_.models_dir) : "";
+    }
+
     std::string shell(const std::string& cmd, const char* what) const {
         const install::RunResult r = install::run(cmd);
         return r.status == 0 ? "" : std::format("{} failed ({}): {}", what, r.status, last_line(r.out));
@@ -124,6 +133,11 @@ std::string prepare_switch(const Env& env, const std::vector<install::ModelInfo>
     install::Settings s = load_settings(env);
     const std::string drafter = install::drafter_entry_id(s.drafter, model_id);
     if (!m->present) return model_id + " is not installed (verified) yet: download it first";
+    if (const install::CatalogEntry* e = install::find_entry(model_id)) {
+        if (const std::string err = install::policy_start_gate(*e, install::use_policy_of(*e), env.models_dir);
+            !err.empty())
+            return err;
+    }
     if (!drafter.empty()) {
         const install::ModelInfo* d = find_model(catalog, drafter);
         if (!d || !d->present)

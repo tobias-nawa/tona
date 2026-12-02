@@ -9,10 +9,10 @@
 namespace tona::install {
 
 struct Options {
-    std::string repo, conf, model_from, install_dir, models_dir, cache_dir, priority, use, updates, port;
+    std::string repo, conf, model_from, install_dir, models_dir, cache_dir, priority, use, updates, port, backend;
     NamedChoice named;  // --task, --lang, --models
     bool print = false, yes = false, dry = false, release = false, autostart = false, json = false, help = false,
-         help_dev = false, dump_pages = false, no_modify_path = false, modify_path = false;
+         help_dev = false, dump_pages = false, no_modify_path = false, modify_path = false, no_service = false;
 
     // Something is named, so the user wants this choice and no questions about it
     bool names_something() const { return !named.tasks.empty() || !named.languages.empty() || !named.models.empty(); }
