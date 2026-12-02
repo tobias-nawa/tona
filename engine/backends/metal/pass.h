@@ -40,6 +40,9 @@ inline bool fuse_add_from_env() { return env::integer("TONA_METAL_FUSE_ADD", 1) 
 // TONA_METAL_PREFILL_TILED=0: dense prefill attention through attend_t (Ornith) and attend_flat (Bolt) instead of the
 // tiled FlashAttention kernel (kernels/attend_prefill.metal); for A/B and quality checks
 inline bool prefill_tiled_from_env() { return env::integer("TONA_METAL_PREFILL_TILED", 1) != 0; }
+// TONA_METAL_KV_FP16=1: store Ornith and Bolt KV caches in IEEE FP16 (half4) instead of f32 (half the cache memory and
+// read bytes with hardware half4->float4 widening on Apple silicon; off by default pending Rule 3 and speed A/B)
+inline bool kv_fp16_from_env() { return env::integer("TONA_METAL_KV_FP16", 0) != 0; }
 // TONA_METAL_FAST_ROLLBACK=0: copy recurrent live<->backup buffers with blit encoders instead of split-buffer
 // read/write + pointer swap (for 100 % bit-exact A/B)
 inline bool fast_rollback_from_env() { return env::integer("TONA_METAL_FAST_ROLLBACK", 1) != 0; }

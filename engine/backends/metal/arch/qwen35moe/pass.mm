@@ -43,8 +43,10 @@ Pass::Pass(Device& dev, Weights& w, const Qwen35MoeModel& m, int64_t max_ctx, in
     qkv_ = per_token(ch), z_ = per_token(vd), alpha_ = per_token(h.dn_v_heads), beta_ = per_token(h.dn_v_heads);
     conv_ = per_token(ch), o_ = per_token(std::max(vd, nq)), qfull_ = per_token(2 * nq);
     moe_group_fast_ = moe_group_fast_from_env();
-    k_tmp_ = dev.floats((uint64_t)BMAX * h.n_head_kv * h.head_dim);
-    v_tmp_ = dev.floats((uint64_t)BMAX * h.n_head_kv * h.head_dim);
+    kv_fp16_ = kv_fp16_from_env();
+    const uint64_t kv_rows = kv_fp16_ ? (uint64_t)cap_ : (uint64_t)BMAX;
+    k_tmp_ = dev.floats(kv_rows * h.n_head_kv * h.head_dim);
+    v_tmp_ = dev.floats(kv_rows * h.n_head_kv * h.head_dim);
     rlogits_ = per_token(h.n_expert), ids_ = per_token(used), ew_ = per_token(used);
     g_ = per_token(used * h.expert_ff), u_ = per_token(used * h.expert_ff), eout_ = per_token(used * d);
     sg_ = per_token(h.shexp_ff), su_ = per_token(h.shexp_ff), so_ = per_token(d), gd_ = per_token(1);
@@ -72,12 +74,13 @@ State Pass::make_state() {
     const Qwen35Hparams& h = h_;
     const DeltaNetDims D = h.deltanet();
     const uint64_t ch = 2 * D.k_dim() + D.v_dim(), nkv = (uint64_t)h.n_head_kv * h.head_dim;
+    const uint64_t kv_elems = kv_fp16_ ? ((max_ctx_ + 8) * nkv + 1) / 2 : (max_ctx_ + 8) * nkv;
     State s;
     for (uint32_t l = 0; l < h.n_layer; l++) {
         if (h.is_attn(l)) {
             // Slack for the prefill tiles: attend_t reads K and V in windows of 8 cells (seq.mm)
-            s.kv_k.push_back(dev_.floats((max_ctx_ + 8) * nkv));
-            s.kv_v.push_back(dev_.floats((max_ctx_ + 8) * nkv));
+            s.kv_k.push_back(dev_.floats(kv_elems));
+            s.kv_v.push_back(dev_.floats(kv_elems));
             continue;
         }
         for (Recurrent* r : {&s.live, &s.backup, &s.saved}) {
@@ -89,8 +92,8 @@ State Pass::make_state() {
         s.keep_beta.push_back(dev_.floats((uint64_t)BMAX * h.dn_v_heads));
     }
     if (mtp_kv_ >= 0) {
-        s.kv_k.push_back(dev_.floats((max_ctx_ + 8) * nkv));
-        s.kv_v.push_back(dev_.floats((max_ctx_ + 8) * nkv));
+        s.kv_k.push_back(dev_.floats(kv_elems));
+        s.kv_v.push_back(dev_.floats(kv_elems));
     }
     return s;
 }
@@ -285,6 +288,22 @@ void Pass::attention(Dispatch& d, const Qwen35Layer& L, int i, State& st, const 
 
 void Pass::attention_kv(Dispatch& d, const GatedAttentionWeights& w, int i, State& st, const PassIn& in) {
     const uint32_t hd = h_.head_dim, nkv = h_.n_head_kv, row = nkv * hd, nb = in.nb;
+    if (kv_fp16_) {
+        mv(d, w_.mat(w.k), xn_, k_tmp_, nb);
+        d.run("norm_rope", {k_tmp_, w_.vec(w.k_norm), cs_pos_},
+              NormRopeParams{hd, hd, h_.rope_dims, nkv, row, h_.rms_eps}, n1((uint64_t)nkv * nb), n1(256));
+        mv(d, w_.mat(w.v), xn_, v_tmp_, nb);
+        auto pack = [&](State& dst, int64_t pos, int row0, int cnt) {
+            const uint32_t n4 = ((uint32_t)cnt * row) / 4;
+            d.run("f32_to_f16_v4", {k_tmp_.at((uint64_t)row0 * row * 4), dst.kv_k[i].at((uint64_t)pos * row * 2)}, n4,
+                  n1(ceil_div(n4, 256)), n1(256));
+            d.run("f32_to_f16_v4", {v_tmp_.at((uint64_t)row0 * row * 4), dst.kv_v[i].at((uint64_t)pos * row * 2)}, n4,
+                  n1(ceil_div(n4, 256)), n1(256));
+        };
+        if (in.n_batch == 0) return pack(st, in.pos, 0, nb);
+        for (int j = 0; j < in.n_batch; j++) pack(*in.batch[j].st, in.batch[j].pos, in.batch[j].row0, in.batch[j].nb);
+        return;
+    }
     if (in.n_batch == 0) {
         const uint64_t at = (uint64_t)in.pos * row * 4;
         mv(d, w_.mat(w.k), xn_, st.kv_k[i].at(at), nb);
@@ -308,9 +327,10 @@ void Pass::attention_kv(Dispatch& d, const GatedAttentionWeights& w, int i, Stat
 void Pass::attend_decode_one(Dispatch& d, int i, const AttnSlice& s) {
     const uint32_t hd = h_.head_dim, nq = h_.n_head * hd;
     const float scale = 1.0f / std::sqrt((float)hd);
-    if (attn_group_) {  // all tokens and Q heads of a KV head per part (kernels/attend_group.metal)
+    if (attn_group_ || kv_fp16_) {  // all tokens and Q heads of a KV head per part (kernels/attend_group.metal)
         const AttnGParams p{h_.n_head,   h_.n_head_kv,   hd,     (uint32_t)(s.pos + 1),
                             ATTN_GPARTS, (uint32_t)s.nb, 2 * nq, scale};
+        const std::string base = kv_fp16_ ? "attend_gpart_f16" : "attend_gpart";
         if (attn_multi_ && s.nb > 1) {
             const uint64_t p_stride = (uint64_t)h_.n_head * ATTN_GPARTS * (hd + 2) * 4;
             for (int t0 = 0, B = 1; t0 < s.nb; t0 += B) {
@@ -320,12 +340,12 @@ void Pass::attend_decode_one(Dispatch& d, int i, const AttnSlice& s) {
                 while (B < lim && attn_gpart_size(n0 + (uint32_t)B) == ps) B++;
                 const AttnGParams sub{h_.n_head, h_.n_head_kv, hd, n0, ATTN_GPARTS, (uint32_t)B, 2 * nq, scale};
                 const Buf qt = s.q.at((uint64_t)t0 * 2 * nq * 4), pt = attn_part_.at((uint64_t)t0 * p_stride);
-                const std::string kn = B == 1 ? "attend_gpart" : "attend_gpart_m" + std::to_string(B);
+                const std::string kn = B == 1 ? base : base + "_m" + std::to_string(B);
                 d.run(kn, {qt, s.st->kv_k[i], s.st->kv_v[i], pt}, sub,
                       MTLSizeMake(attn_gparts_of(sub), h_.n_head_kv, 1), n1(32ull * (h_.n_head / h_.n_head_kv)));
             }
         } else {
-            d.run("attend_gpart", {s.q, s.st->kv_k[i], s.st->kv_v[i], attn_part_}, p,
+            d.run(base, {s.q, s.st->kv_k[i], s.st->kv_v[i], attn_part_}, p,
                   MTLSizeMake(attn_gparts_of(p), h_.n_head_kv, s.nb), n1(32ull * (h_.n_head / h_.n_head_kv)));
         }
         d.run("attend_gjoin", {s.q, attn_part_, s.out}, p, MTLSizeMake(h_.n_head, s.nb, 1), n1(256));
@@ -354,13 +374,14 @@ void Pass::attend_decode(Dispatch& d, int i, State& st, const PassIn& in) {
 // Tiled dense causal prefill attention (attend_prefill_256_g), or fallback attend_t when TONA_METAL_PREFILL_TILED=0
 void Pass::attend_prefill(Dispatch& d, int i, State& st, const PassIn& in) {
     const uint32_t hd = h_.head_dim, nq = h_.n_head * hd, group = h_.n_head / h_.n_head_kv;
-    if (prefill_tiled_) {
+    if (prefill_tiled_ || kv_fp16_) {
         AttnPParams p{
             h_.n_head, h_.n_head_kv, hd, 2 * nq, nq, (uint32_t)in.pos, 0, (uint32_t)in.nb, 1.0f / std::sqrt((float)hd)};
+        const std::string kn = kv_fp16_ ? "attend_prefill_256_g_f16" : "attend_prefill_256_g";
         for (uint32_t t = 0; t < (uint32_t)in.nb; t += ATTN_SLICE) {
             if (t > 0) part(d, "attend");
             p.t_base = t;
-            d.run("attend_prefill_256_g", {qfull_, st.kv_k[i], st.kv_v[i], o_}, p,
+            d.run(kn, {qfull_, st.kv_k[i], st.kv_v[i], o_}, p,
                   MTLSizeMake(ceil_div(std::min<uint32_t>(ATTN_SLICE, in.nb - t), 8), h_.n_head_kv, ceil_div(group, 8)),
                   n1(512));
         }

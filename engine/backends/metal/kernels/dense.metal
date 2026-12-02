@@ -37,6 +37,16 @@ kernel void copy_f32_v4(device const float4* src [[buffer(0)]], device float4* d
     if (i < n4) dst[i] = src[i];
 }
 
+// Round f32 to IEEE FP16 (hardware half4) for the KV cache; clamp finite values to +-65504 so outliers stay finite
+// while NaN and +-inf pass through unchanged
+kernel void f32_to_f16_v4(device const float4* src [[buffer(0)]], device half4* dst [[buffer(1)]],
+                          constant uint& n4 [[buffer(2)]], uint i [[thread_position_in_grid]]) {
+    if (i < n4) {
+        const float4 v = src[i];
+        dst[i] = select(half4(v), half4(clamp(v, float4(-65504.f), float4(65504.f))), isfinite(v));
+    }
+}
+
 // dn_out with the silu gate of Qwen3.5 (z * sigmoid(z)) instead of the Coder's sigmoid(z) (cpu/ref_blocks.cpp, OutGate)
 kernel void dn_out_silu(device float* o [[buffer(0)]], device const float* z [[buffer(1)]],
                         device const float* w [[buffer(2)]], constant DnParams& P [[buffer(3)]],

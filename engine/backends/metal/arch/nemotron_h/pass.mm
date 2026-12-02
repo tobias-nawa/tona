@@ -51,9 +51,11 @@ Pass::Pass(Device& dev, Weights& w, const NemotronHMoeModel& m, int64_t max_ctx,
     zx_ = per_token(in_dim_), xbc_ = per_token(conv_dim_), ys_ = per_token(h.ssm_inner);
     q_ = per_token(nq), o_ = per_token(nq);
     moe_group_fast_ = moe_group_fast_from_env();
+    kv_fp16_ = kv_fp16_from_env();
     if (kv_max > 0) {
-        k_tmp_ = dev.floats((uint64_t)BMAX * kv_max * h.head_dim);
-        v_tmp_ = dev.floats((uint64_t)BMAX * kv_max * h.head_dim);
+        const uint64_t kv_rows = kv_fp16_ ? (uint64_t)cap_ : (uint64_t)BMAX;
+        k_tmp_ = dev.floats(kv_rows * kv_max * h.head_dim);
+        v_tmp_ = dev.floats(kv_rows * kv_max * h.head_dim);
     }
     rlogits_ = per_token(experts), ids_ = per_token(used), ew_ = per_token(used);
     lat_ = per_token(h.latent), u_ = per_token((uint64_t)used * ff_max_), eout_ = per_token((uint64_t)used * h.latent);
@@ -94,8 +96,9 @@ State Pass::make_state() {
     for (const NemotronLayer& L : m_.layers()) {
         if (L.kind == BoltBlockKind::Attention) {
             const uint64_t nkv = (uint64_t)L.n_kv * h.head_dim;
-            s.kv_k.push_back(dev_.floats(max_ctx_ * nkv));
-            s.kv_v.push_back(dev_.floats(max_ctx_ * nkv));
+            const uint64_t elems = kv_fp16_ ? (max_ctx_ * nkv + 1) / 2 : max_ctx_ * nkv;
+            s.kv_k.push_back(dev_.floats(elems));
+            s.kv_v.push_back(dev_.floats(elems));
             continue;
         }
         if (L.kind != BoltBlockKind::Mamba2) continue;

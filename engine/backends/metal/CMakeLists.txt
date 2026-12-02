@@ -52,3 +52,11 @@ target_link_libraries(test_dflash_metal PRIVATE tona_cpu tona_backend tona_backe
 set_target_properties(test_dflash_metal PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 add_test(NAME dflash_metal COMMAND test_dflash_metal)
 set_tests_properties(dflash_metal PROPERTIES LABELS gpu)
+
+add_executable(test_metal_fp16_audit ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_metal_fp16_audit.mm)
+target_include_directories(test_metal_fp16_audit PRIVATE ${PROJECT_SOURCE_DIR})
+target_compile_options(test_metal_fp16_audit PRIVATE -fobjc-arc)
+target_link_libraries(test_metal_fp16_audit PRIVATE tona_backend_metal "-framework Metal" "-framework Foundation")
+set_target_properties(test_metal_fp16_audit PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+add_test(NAME metal_fp16_audit COMMAND test_metal_fp16_audit)
+set_tests_properties(metal_fp16_audit PROPERTIES LABELS gpu)

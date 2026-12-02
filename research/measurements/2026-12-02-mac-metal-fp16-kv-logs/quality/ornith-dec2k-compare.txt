@@ -1,0 +1,6 @@
+Conversation A:
+  <repo>/work/worktrees/mac-metal-fp16-kv/research/measurements/2026-12-02-mac-metal-fp16-kv-logs/quality/ornith-dec2k.txt: 2048 tokens, together - alone -0.0044 [-0.0082, -0.0004], KL +0.00350 [+0.00282, +0.00434] (p99 0.0501), top-1 equal 98.39 %
+  Spread per token (reference, together - alone): 0.0932
+Conversation B:
+  <repo>/work/worktrees/mac-metal-fp16-kv/research/measurements/2026-12-02-mac-metal-fp16-kv-logs/quality/ornith-dec2k.txt: 2048 tokens, together - alone +0.0026 [-0.0007, +0.0060], KL +0.00191 [+0.00155, +0.00232] (p99 0.0248), top-1 equal 98.83 %
+  Spread per token (reference, together - alone): 0.0713

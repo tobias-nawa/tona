@@ -1,0 +1,7 @@
+Backend metal-apple-m1-max, prefill 64000, decode 32 in passes of 1, 1 rounds
+  warmup: prefill 173.21 tok/s, decode 21.26 tok/s (not counted)
+  round 1: prefill 173.96 tok/s, decode 20.99 tok/s, pass 47.64 ms, MTP fill 0.00 ms, step 0.00 ms
+prefill: median 173.96 tok/s, range 173.96 ... 173.96 (1 rounds)
+decode: median 20.99 tok/s, range 20.99 ... 20.99 (1 rounds)
+pass: median 47.64 ms, range 47.64 ... 47.64 (1 rounds)
+page-ins: 6534 major faults over the whole run
