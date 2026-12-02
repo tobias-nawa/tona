@@ -26,6 +26,7 @@ model's own licence. The installer shows it in the model details (key `i`); reco
   use, but a company running a model-as-a-service or "AI work assistant" business needs a separate Qwen licence. The
   quantized repositories label themselves differently (ISTA-DASLab: Apache-2.0 tag, text says the base licence is
   inherited; ggml-org: "other"; DFlash2 source: Apache-2.0): read the model cards before commercial use.
+  The optional vision tower (`coder-iq1_m-mmproj`, same repository and commit) falls under the same licence.
 - **Ornith.** MIT as declared by the publisher; the licence file is missing on Hugging Face
   ([evidence](../../research/2026-11-25-ornith-license.md)).
 - **Bolt.** OpenMDW-1.1.

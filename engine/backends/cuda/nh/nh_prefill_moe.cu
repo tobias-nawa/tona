@@ -6,6 +6,7 @@
 #include "backends/cuda/kernels/ops.h"
 #include "backends/cuda/kernels/prefill_ops.h"
 #include "backends/cuda/nh/nh_prefill.h"
+#include "base/env.h"
 #include "core/host_logits.h"
 
 namespace tona::cuda {
@@ -29,6 +30,19 @@ static __global__ void k_nh_add2(float* __restrict__ dst, const float* __restric
     if (i < n) dst[i] += a[i] + b[i];
 }
 
+// The up and down matrices of the experts of one layer for the grouped kernels (no gate: relu^2 experts)
+GxWeights gx_nh_weights(const NhDevMoe& dm, const uint8_t* up, const uint8_t* down, int64_t eb_up, int64_t eb_down) {
+    return {nullptr,          up, down, dm.up_exps.row_bytes, eb_up, dm.down_exps.row_bytes, eb_down, dm.up_exps.type,
+            dm.down_exps.type};
+}
+
+// (expert, stage slot) of the staged experts host_exps[base .. base + cnt)
+std::vector<std::pair<int, int>> staged_batch(const std::vector<int>& host_exps, size_t base, size_t cnt) {
+    std::vector<std::pair<int, int>> batch;
+    for (size_t i = 0; i < cnt; ++i) batch.emplace_back(host_exps[base + i], static_cast<int>(i));
+    return batch;
+}
+
 }  // namespace
 
 void NhPrefillEngine::run_one_expert(const NhDevMoe& dm, const ExpPtrs& ep, const ExpBucket& bk, cudaStream_t st) {
@@ -43,6 +57,17 @@ void NhPrefillEngine::run_one_expert(const NhDevMoe& dm, const ExpPtrs& ep, cons
     kern::k_relu_sq_to_f16<<<(nt * eff + 255) / 256, 256, 0, st>>>(m_.y0, m_.a_f16, nt * eff);
     gemm_raw({dm.down_exps.type, ep.d, dm.down_exps.row_bytes, lat, eff}, m_.a_f16, m_.y0, nt, st, kLtExpertCanonM);
     kern::k_moe_scatter_add<<<dim3((lat + 255) / 256, nt), 256, 0, st>>>(m_.y0, tidx, tw, m_.moe_acc, lat, nt);
+}
+
+// The experts of one call (VRAM slots or a staged batch) through the grouped kernels; false: not taken
+bool NhPrefillEngine::run_grouped(const NhDevMoe& dm, const GxWeights& gw,
+                                  const std::vector<std::pair<int, int>>& experts, cudaStream_t st) {
+    if (!own_moe_ || experts.empty()) return false;
+    std::vector<int> counts, offsets;
+    gx_counts(buckets_, counts, offsets);
+    const int lat = static_cast<int>(h_.latent ? h_.latent : h_.d);
+    const GxShape shape{lat, static_cast<int>(dm.expert_ff), lat};
+    return gx_.run({gw, shape, m_.xl16, m_.all_idx, m_.all_w, m_.moe_acc, &experts, &counts, &offsets}, st);
 }
 
 void NhPrefillEngine::enqueue_host_batch(const NhHostMoeExps& he, const std::vector<int>& host_exps, size_t start,
@@ -210,6 +235,9 @@ void NhPrefillEngine::run_moe_layer(uint32_t l, int n_tok, NhOffloadEngine* offl
     if (!host_exps.empty()) {
         enqueue_host_batch(he, host_exps, 0, std::min<size_t>(kNhStageBatch, host_exps.size()), 0);
     }
+    const auto res_w =
+        gx_nh_weights(dm, dm.up_exps.ptr(), dm.down_exps.ptr(), dm.up_exps.exp_bytes, dm.down_exps.exp_bytes);
+    if (run_grouped(dm, res_w, vram_exps, st)) vram_exps.clear();
     std::vector<ExpJob> jobs;
     jobs.reserve(vram_exps.size());
     for (const auto& [e, slot] : vram_exps) {
@@ -232,15 +260,27 @@ void NhPrefillEngine::run_moe_layer(uint32_t l, int n_tok, NhOffloadEngine* offl
         }
         cuda_check(cudaStreamWaitEvent(st, ev_stage_[cur], 0), "nh pf wait stage");
         const uint8_t* raw = m_.stage_raw[cur];
-        jobs.clear();
-        for (size_t i = 0; i < cnt; ++i) {
-            const uint8_t* ep_base = raw + i * stage_exp_stride_;
-            jobs.push_back({host_exps[base + i], {ep_base, ep_base + stage_down_off_}});
+        const auto batch = staged_batch(host_exps, base, cnt);
+        const int64_t sb = static_cast<int64_t>(stage_exp_stride_);
+        if (!run_grouped(dm, gx_nh_weights(dm, raw, raw + stage_down_off_, sb, sb), batch, st)) {
+            jobs.clear();
+            for (size_t i = 0; i < cnt; ++i) {
+                const uint8_t* ep_base = raw + i * stage_exp_stride_;
+                jobs.push_back({host_exps[base + i], {ep_base, ep_base + stage_down_off_}});
+            }
+            run_experts_parallel(dm, jobs, st);
         }
-        run_experts_parallel(dm, jobs, st);
         cuda_check(cudaEventRecord(ev_free_[cur], st), "nh pf ev_free");
     }
 
+    finish_moe_layer(dm, n_tok, st);
+}
+
+// The fixed-point sum of the experts back to F32 (through the latent up projection when there is one), added to the
+// residual with the shared expert
+void NhPrefillEngine::finish_moe_layer(const NhDevMoe& dm, int n_tok, cudaStream_t st) {
+    const int d = static_cast<int>(h_.d);
+    const int lat = static_cast<int>(h_.latent ? h_.latent : h_.d);
     if (dm.latent_up.ptr()) {
         k_nh_fix_to_f32_f16<<<(n_tok * lat + 255) / 256, 256, 0, st>>>(m_.moe_acc, nullptr, m_.xl16, n_tok * lat);
         gemm_mat(dm.latent_up, m_.xl16, m_.xn, n_tok, st);

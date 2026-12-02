@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "client/views/ui.h"
+#include "core/ui/theme.h"
 
 namespace tona::client {
 
@@ -41,6 +42,8 @@ Lines dialog_close(const UiState& s);
 using KeyHints = std::vector<std::pair<std::string, std::string>>;  // key, text (already translated)
 std::string hint_row(const KeyHints& hints);
 std::string section_row(const std::string& title);
+// A text in the style of a role (core/theme.h)
+std::string paint_role(install::Role r, const std::string& s);
 std::string dim(const std::string& s);
 std::string bold(const std::string& s);
 std::string paint_ok(const std::string& s);

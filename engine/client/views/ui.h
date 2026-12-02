@@ -12,12 +12,29 @@
 #include "client/views/languages.h"
 #include "client/views/server_view.h"
 #include "core/plan.h"
+#include "core/ui/model_list.h"
 
 namespace tona::client {
 
 enum class Tab { Start, Models, Agents, Settings };
 
-enum class KeyCode { None, Char, Up, Down, Left, Right, Enter, Esc, Backspace, Tab, BackTab };
+enum class KeyCode {
+    None,
+    Char,
+    Up,
+    Down,
+    Left,
+    Right,
+    PageUp,
+    PageDown,
+    Home,
+    End,
+    Enter,
+    Esc,
+    Backspace,
+    Tab,
+    BackTab
+};
 struct Key {
     KeyCode code = KeyCode::None;
     char ch = 0;  // KeyCode::Char: one byte (UTF-8 text arrives byte by byte and is put together by the text field)
@@ -112,7 +129,8 @@ struct PolicyView {
 };
 
 struct UiState {
-    // Largest members first: the layout has no padding holes (clang-analyzer-optin.performance.Padding)
+    // Largest members first: the distribution clang-tidy (clang-analyzer-optin.performance.Padding) rejects padding
+    // between a bool or int and a string
     double ram_total_gb = 0, vram_total_gb = 0;
     long long now = 0;  // epoch seconds of this frame (the views never read the clock)
 
@@ -137,7 +155,8 @@ struct UiState {
     std::string launch_command;  // shown on the Agents page; set by the reducer
     AgentForm agents;
     Offer offer;
-    PolicyView policy;  // what the dialog shows: the live text of the publisher's page
+    PolicyView policy;              // what the dialog shows: the live text of the publisher's page
+    install::list::ListState list;  // the Models page: sort, search, the cursor by model id
     UpdateInfo update;
     ServerView server;
     Config config;
@@ -150,7 +169,6 @@ struct UiState {
     int free_port = 0;      // a port nobody holds, for "start on a free port"
     int width = 80, height = 24;
     int start_cursor = 0;
-    int models_cursor = 0;
     bool remember_choice = false;  // Close dialog: do not ask again
     bool show_log = false;
     bool restarting = false;  // the job restarts the server (restart, switching the model): it is down on purpose
@@ -158,6 +176,15 @@ struct UiState {
 
 // The rows of the Models page for the current filter, in section order
 std::vector<ModelRow> model_rows(const UiState& s);
+// The models as items of the shared list, one per row, in the order of `rows`
+install::list::ListInput model_list_input(const UiState& s, const std::vector<ModelRow>& rows);
+// Columns from which the Models page shows the detail pane beside the list
+constexpr int kModelsPaneFrom = 110;
+// Columns and rows of the list for the size of the terminal (the keys need them to keep the cursor in view)
+int models_list_width(const UiState& s);
+int models_list_rows(const UiState& s);
+// The two lines under the detail line at 80 columns: weaker at and speed, licence (none for a model that is coming)
+std::vector<std::string> model_extra_lines(const ModelCard& c);
 // The card of the cursor row, or nullptr
 const ModelRow* selected_model(const UiState& s, const std::vector<ModelRow>& rows);
 // Names of the tasks and languages the filter cycles through

@@ -56,6 +56,7 @@ private:
     void encode_mamba(int slot_idx, uint32_t l, uint32_t m_idx, int nb);
     void encode_attn(int slot_idx, uint32_t l, uint32_t a_idx, int nb);
     void encode_moe_pre(uint32_t l, int nb, bool resident = false);
+    void encode_lookahead(int moe_idx, int nb);
     struct PrePlan {
         bool fused = false, lat_in_kernel = false, fork_latent = false, sh_now = false;
     };
@@ -68,6 +69,9 @@ private:
     void fork_moe_sh(uint32_t l, int nb);
     void encode_moe_resident(uint32_t l, int nb);
     void encode_moe_offload_gpu(uint32_t l, int nb, int count, int first = 0);
+    // The lookahead runs for the statistics (TONA_CUDA_LOOKAHEAD) or for the prefetch of the offload engine
+    bool lookahead_on(int nb) const { return offload_ && (lookahead_ || offload_->lookahead_wanted(nb)); }
+    bool lookahead_ = false;  // TONA_CUDA_LOOKAHEAD=1 or TONA_CUDA_PREFETCH > 0: router lookahead (lookahead.h)
     bool split_hits_ = true;  // TONA_CUDA_SPLIT_HITS=0: all GPU experts after the promoted copies (the old order)
     void launch_moe_finish(uint32_t l, int nb, bool offloaded, bool has_cpu);
     void encode_pass_resident(int slot_idx, int nb, uint32_t l0, uint32_t l1);

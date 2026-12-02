@@ -9,10 +9,15 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 # toolchain/models.toml and toolchain/profiles/
 file(GLOB TONA_PROFILES CONFIGURE_DEPENDS ${TONA_REPO_DIR}/toolchain/profiles/*.bin)
 set(CATALOG_DATA ${CMAKE_CURRENT_BINARY_DIR}/catalog_data.cpp)
+# The end-to-end test build names its own catalog (TONA_E2E_MODELS, engine/CMakeLists.txt); every other build the real one
+set(TONA_MODELS_TOML ${TONA_REPO_DIR}/toolchain/models.toml)
+if(TONA_E2E_MODELS)
+    set(TONA_MODELS_TOML ${TONA_E2E_MODELS})
+endif()
 add_custom_command(OUTPUT ${CATALOG_DATA}
-    COMMAND ${Python3_EXECUTABLE} -I ${TONA_REPO_DIR}/tools/gen_installer_data.py ${CATALOG_DATA}
+    COMMAND ${Python3_EXECUTABLE} -I ${TONA_REPO_DIR}/tools/gen_installer_data.py ${CATALOG_DATA} --models ${TONA_MODELS_TOML}
     DEPENDS ${TONA_REPO_DIR}/tools/gen_installer_data.py
-            ${TONA_REPO_DIR}/toolchain/models.toml ${TONA_PROFILES}
+            ${TONA_MODELS_TOML} ${TONA_PROFILES}
     COMMENT "Embedding the model catalog and the expert profiles")
 
 # Core without a UI: detection, packages, recommendation, estimate, steps, the flow of the pages and the plan on the
@@ -22,13 +27,16 @@ foreach(f sys hw speed disk pkgs plan config steps context_plan report catalog m
          autostart flow space room describe step_text cli_args cli_plan start port progress shell_path)
     list(APPEND TONA_CORE_SOURCES ${TONA_INSTALLER_DIR}/core/${f}.cpp)
 endforeach()
+foreach(f theme model_list model_list_view)
+    list(APPEND TONA_CORE_SOURCES ${TONA_INSTALLER_DIR}/core/ui/${f}.cpp)
+endforeach()
 foreach(f hw_nvidia hw_ram hw_macos)
     list(APPEND TONA_CORE_SOURCES ${TONA_INSTALLER_DIR}/core/hw/${f}.cpp)
 endforeach()
 if(WIN32)
     list(APPEND TONA_CORE_SOURCES ${TONA_INSTALLER_DIR}/core/hw/hw_win32.cpp)
 endif()
-foreach(f registry hip_gfx1200 metal_apple cuda_nvidia)
+foreach(f registry hip_gfx1200 metal_apple cuda_nvidia cpu)
     list(APPEND TONA_CORE_SOURCES ${TONA_INSTALLER_DIR}/modules/${f}.cpp)
 endforeach()
 add_library(tona_install_core STATIC ${TONA_CORE_SOURCES} ${CATALOG_DATA})

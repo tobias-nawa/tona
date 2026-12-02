@@ -115,31 +115,71 @@ bool models_filter_key(UiState& s, char ch) {
         s.filter.fits_only = !s.filter.fits_only;
     else
         return false;
-    s.models_cursor = 0;
+    s.list.cursor_id.clear(), s.list.scroll = 0;
+    return true;
+}
+
+install::list::Input list_input(Key key) {
+    using In = install::list::Input;
+    switch (key.code) {
+        case KeyCode::Up:
+            return {In::Up, ""};
+        case KeyCode::Down:
+            return {In::Down, ""};
+        case KeyCode::PageUp:
+            return {In::PageUp, ""};
+        case KeyCode::PageDown:
+            return {In::PageDown, ""};
+        case KeyCode::Home:
+            return {In::Home, ""};
+        case KeyCode::End:
+            return {In::End, ""};
+        case KeyCode::Enter:
+            return {In::Enter, ""};
+        case KeyCode::Esc:
+            return {In::Esc, ""};
+        case KeyCode::Backspace:
+            return {In::Backspace, ""};
+        case KeyCode::Char:
+            return {In::Text, std::string(1, key.ch)};
+        default:
+            return {In::Text, ""};
+    }
+}
+
+// The list takes a key (cursor, search, sort); the scroll follows the cursor for the size of the terminal
+bool models_list_key(UiState& s, Key key) {
+    const std::vector<ModelRow> rows = model_rows(s);
+    const install::list::ListInput in = model_list_input(s, rows);
+    if (key.code == KeyCode::Left || key.code == KeyCode::Right || key.code == KeyCode::Tab) return false;
+    if (!install::list::handle_key(in, s.list, list_input(key))) return false;
+    install::list::layout(in, s.list, models_list_width(s), models_list_rows(s));
     return true;
 }
 
 bool handle_models(UiState& s, Key key, Action& out) {
     const std::vector<ModelRow> rows = model_rows(s);
-    if (is_move(key)) return move_cursor(s.models_cursor, key, (int)rows.size()), true;
     const ModelRow* row = selected_model(s, rows);
     if (key.code == KeyCode::Enter) return row ? models_enter(s, *row, out) : true;
-    if (key.code != KeyCode::Char) return false;
-    if (models_filter_key(s, key.ch)) return true;
-    switch (key.ch) {
-        case 'd':
-            // the confirmation shows the licence before anything is fetched
-            if (row && row->section == ModelRow::Section::ToDownload) out = ask_for(s, Ask::Download, row->card->id);
-            return true;
-        case 'x':
-            if (row && row->section == ModelRow::Section::Installed && !row->loaded)
-                out = ask_for(s, Ask::Remove, row->card->id);
-            else if (row)
-                s.message = tr("msg_cannot_remove");
-            return true;
-        default:
-            return false;
+    if (key.code == KeyCode::Char) {
+        if (models_filter_key(s, key.ch)) return true;
+        switch (key.ch) {
+            case 'd':
+                // the confirmation shows the licence before anything is fetched
+                if (row && row->section == ModelRow::Section::ToDownload)
+                    out = ask_for(s, Ask::Download, row->card->id);
+                return true;
+            case 'x':
+                if (row && row->section == ModelRow::Section::Installed && !row->loaded)
+                    out = ask_for(s, Ask::Remove, row->card->id);
+                else if (row)
+                    s.message = tr("msg_cannot_remove");
+                return true;
+            default:
+                break;
+        }
     }
+    return models_list_key(s, key);
 }
 
 // Agents
@@ -215,6 +255,11 @@ bool handle_page(UiState& s, Key key, Action& out) {
             return handle_settings(s, key, out);
     }
     return false;
+}
+
+Action handle_models_search(UiState& s, Key key) {
+    models_list_key(s, key);
+    return {};
 }
 
 Action switch_key(UiState& s) {

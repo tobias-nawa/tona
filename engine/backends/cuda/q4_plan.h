@@ -61,7 +61,8 @@ inline size_t estimate_q4_mtp_vram(size_t mtp_weights_bytes, const WeightPlan& w
     return mtp_weights_bytes + trunc_head + mtp_kv + mtp_pool + (32ull * 1024 * 1024);
 }
 
-inline size_t estimate_q4_prefill_pool_bytes(const Hparams& h, int chunk, int64_t max_ctx, size_t expert_bytes) {
+inline size_t estimate_q4_prefill_pool_bytes(const Hparams& h, int chunk, int64_t max_ctx, size_t expert_bytes,
+                                             int sweep) {
     if (chunk <= 0) return 0;
     auto a256 = [](size_t v) { return (v + 255) & ~size_t{255}; };
     const size_t T = static_cast<size_t>(chunk);
@@ -75,8 +76,9 @@ inline size_t estimate_q4_prefill_pool_bytes(const Hparams& h, int chunk, int64_
     const size_t max_in =
         std::max({hcd, 2 * d, vd, aq, static_cast<size_t>(h.expert_ff), static_cast<size_t>(h.shexp_ff)});
     const size_t max_w = std::max({ch * d, 2 * aq * d, aq * d, vd * d, hcd * h.hc_rank, size_t{4096} * d});
-    const size_t base = a256(T * sizeof(int32_t)) + a256(64) + a256(sizeof(int)) + a256(T * hcd * 4) +
-                        a256(T * hcd * 4) + a256(T * d * 4) + a256(T * d * 2) + a256(max_w * 2) + a256(T * max_in * 2) +
+    const size_t base = a256(T * sizeof(int32_t)) + a256(64) + a256(sizeof(int)) +
+                        a256(T * hcd * 4 * static_cast<size_t>(std::max(1, sweep))) + a256(T * hcd * 4) +
+                        a256(T * d * 4) + a256(T * d * 2) + a256(max_w * 2) + a256(T * max_in * 2) +
                         a256(T * h.n_hc * 4);
     const size_t ph_dn = a256(std::max(T * ch, T * hcd) * 4) + a256(std::max(T * ch, T * hcd) * 4) +
                          a256(std::max(T * vd, T * hcd) * 4) + a256(T * 2 * h.dn_v_heads * 4);
@@ -91,6 +93,24 @@ inline size_t estimate_q4_prefill_pool_bytes(const Hparams& h, int chunk, int64_
                           a256(std::max(T * moe_out * 4, T * h.idx_dim * 4)) + a256(T * h.n_expert * 4) +
                           4 * a256(T * h.n_expert_used * 4) + a256(stage_b);
     return base + std::max({ph_dn, ph_qsa, ph_moe}) + (8ull * 1024 * 1024);
+}
+
+// One expert in a ring buffer: its three matrices, each aligned (q4_pf_align) in the engine
+inline size_t q4_ring_expert_bytes(size_t expert_bytes) { return expert_bytes + 1024; }
+
+// Chunks per sweep: the residual streams of a sweep (hc x d floats per token) stay in VRAM while the layers run over
+// all of its chunks; a hundred and twenty-eighth of the usable VRAM, at most the chunks of the longest context
+// Layer-major sweeps by the VRAM budget (TONA_CUDA_PF_SWEEP=N overrides, 1 = chunk by chunk); more than 4 chunks gave
+// no further gain on the RTX 4090 (research/measurements/2026-12-01-cuda-prefill-copies.md)
+constexpr bool kQ4SweepAuto = true;
+
+inline int choose_q4_sweep(const Hparams& h, int chunk, size_t usable, int64_t max_ctx, int override_chunks) {
+    if (chunk <= 0) return 1;
+    const int64_t need = (std::max<int64_t>(1, max_ctx) + chunk - 1) / chunk;
+    if (override_chunks > 0) return static_cast<int>(std::min<int64_t>(override_chunks, need));
+    if (!kQ4SweepAuto) return 1;
+    const size_t per = static_cast<size_t>(chunk) * h.n_hc * h.d * sizeof(float);
+    return static_cast<int>(std::clamp<int64_t>(static_cast<int64_t>(usable / 128 / per), 1, need));
 }
 
 inline int choose_q4_prefill_chunk(int64_t max_ctx, size_t usable, int req_ch) {
@@ -112,6 +132,14 @@ inline void try_plan_q4_borrow(const Hparams& h, size_t expert_bytes, int slots,
     }
 }
 
+// The ring holds the experts outside the slots of a layer (plus a margin: layers differ), inside the prefill pool
+inline void plan_q4_ring(const WeightPlan& wp, const OffloadLimits& lim, int slots, OffloadPlan& p) {
+    if (lim.ring_depth <= 0 || p.prefill_pool_bytes == 0 || slots >= p.n_expert) return;
+    p.ring_depth = lim.ring_depth;
+    p.ring_experts = std::min(p.n_expert, p.n_expert - slots + 8);
+    p.prefill_pool_bytes += static_cast<size_t>(p.ring_depth) * p.ring_experts * q4_ring_expert_bytes(wp.expert_bytes);
+}
+
 inline OffloadPlan plan_q4_offload_vram(const WeightPlan& wp, const Hparams& h, const Q4SeqLayout& sl,
                                         const OffloadLimits& lim, size_t mtp_weights_bytes) {
     OffloadPlan p;
@@ -125,7 +153,9 @@ inline OffloadPlan plan_q4_offload_vram(const WeightPlan& wp, const Hparams& h, 
     p.usable_vram_bytes = usable;
 
     p.prefill_chunk = choose_q4_prefill_chunk(lim.max_ctx, usable, lim.requested_prefill_chunk);
-    p.prefill_pool_bytes = estimate_q4_prefill_pool_bytes(h, p.prefill_chunk, lim.max_ctx, wp.expert_bytes);
+    p.sweep_chunks = choose_q4_sweep(h, p.prefill_chunk, usable, lim.max_ctx, lim.sweep_override);
+    p.prefill_pool_bytes =
+        estimate_q4_prefill_pool_bytes(h, p.prefill_chunk, lim.max_ctx, wp.expert_bytes, p.sweep_chunks);
     const size_t static_pf = (p.prefill_chunk > 0) ? (kCublasLtWorkspaceBytes + p.prefill_pool_bytes) : 0;
     const size_t mtp_b = lim.enable_mtp ? estimate_q4_mtp_vram(mtp_weights_bytes, wp, h, sl, lim.seqs, lim.max_ctx) : 0;
     if (try_plan_resident(wp, state_kv, static_pf, mtp_b, lim, p)) return p;
@@ -145,6 +175,7 @@ inline OffloadPlan plan_q4_offload_vram(const WeightPlan& wp, const Hparams& h, 
 
     const size_t per_slot = static_cast<size_t>(h.n_layer) * wp.expert_bytes;
     int slots = compute_vram_slots(usable, p.fixed_vram_bytes, per_slot, p.n_expert, lim.forced_slots);
+    plan_q4_ring(wp, lim, slots, p);
     try_plan_q4_borrow(h, wp.expert_bytes, slots, p);
     if (p.prefill_pool_bytes > 0 && !p.borrow_prefill_scratch) {
         p.prefill_scratch_bytes = static_pf;

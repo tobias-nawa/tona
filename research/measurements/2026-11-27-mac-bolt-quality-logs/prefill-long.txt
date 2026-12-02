@@ -1,0 +1,8 @@
+Backend metal-apple-m1-max, 3514 prompt tokens, 64 generated
+Check: 4 steps, top-1 equal in 4, worst relative deviation 2.79e-07
+Cut invariance (seed 5, round 0): 3 cuts, state byte-equal
+Cut invariance (seed 5, round 1): 2 cuts, state byte-equal
+Cut invariance (seed 5, round 2): 3 cuts, state byte-equal
+Against the oracle over 4 tokens: mean |d nll| prefill 3.134e-05, decode 1.896e-06
+Prefill -log p per token: mean 1.42324 (prefill) against 1.42362 (decode), mean |d| 3.64e-03; 198 tokens over 0.01, the first at position 769
+Prefill against decode: 2385 tokens prefilled, max |d nll| 2.69e-01; then 1193 steps, top-1 equal in 1192, worst relative deviation 6.01e-02

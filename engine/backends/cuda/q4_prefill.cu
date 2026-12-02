@@ -2,6 +2,8 @@
 #include <cstring>
 #include <stdexcept>
 
+#include "backends/cuda/gemm/dense_gemm.h"
+#include "backends/cuda/gemm/gemm_diag.h"
 #include "backends/cuda/kernels/attn.h"
 #include "backends/cuda/kernels/flash_attn_tc.h"
 #include "backends/cuda/kernels/ops.h"
@@ -15,7 +17,7 @@ namespace tona::cuda {
 
 namespace {
 
-constexpr int kQ4StageBatch = 8;
+const int kQ4StageBatch = q4_stage_batch();
 
 size_t q4_pf_align(size_t v) { return (v + 255) & ~size_t{255}; }
 
@@ -29,8 +31,8 @@ T* q4_bump(uint8_t* base, size_t& off, size_t bytes) {
 }  // namespace
 
 Q4PrefillEngine::Q4PrefillEngine(const Qwen4ExpModel& model, const Q4Weights& w, int chunk_size, int64_t max_ctx,
-                                 cudaStream_t st)
-    : model_(model), w_(w), h_(model.hp()), chunk_size_(chunk_size) {
+                                 cudaStream_t st, Q4PfPlan ring_plan)
+    : model_(model), w_(w), h_(model.hp()), chunk_size_(chunk_size), ring_plan_(ring_plan) {
     (void)st;
     kern::upload_quant_tables();
     lt_.set_canon_m(chunk_size_);
@@ -55,6 +57,17 @@ Q4PrefillEngine::Q4PrefillEngine(const Qwen4ExpModel& model, const Q4Weights& w,
     }
     alloc_buffers();
     buckets_.resize(h_.n_expert);
+    ring_configure();
+    own_moe_ = env::integer("TONA_CUDA_OWN_MOE", 1) != 0;
+    gx_.set_mapped(pf_mapped_);
+    // The activations of the grouped experts live in y0 and y1 (consecutive in the workspace, up to the router): the
+    // per-expert path that uses them is not taken when the grouped one is
+    if (own_moe_) {
+        const bool alias = env::integer("TONA_CUDA_MOE_ALIAS", 1) != 0;
+        gx_.init(static_cast<size_t>(chunk_size_) * h_.n_expert_used, h_.expert_ff, h_.n_expert,
+                 alias ? m_.y0 : nullptr,
+                 static_cast<size_t>(reinterpret_cast<uint8_t*>(m_.router) - reinterpret_cast<uint8_t*>(m_.y0)));
+    }
 }
 
 Q4PrefillEngine::~Q4PrefillEngine() {
@@ -83,7 +96,8 @@ size_t Q4PrefillEngine::bind_workspace(uint8_t* base) {
     m_.toks = q4_bump<int32_t>(base, off, T * sizeof(int32_t));
     m_.step = q4_bump<void>(base, off, sizeof(kern::StepParams));
     m_.nan = q4_bump<int>(base, off, sizeof(int));
-    m_.R = q4_bump<float>(base, off, T * hcd * sizeof(float));
+    m_.R0 = q4_bump<float>(base, off, T * hcd * sizeof(float) * static_cast<size_t>(sweep_chunks()));
+    m_.R = m_.R0;
     m_.xn = q4_bump<float>(base, off, T * hcd * sizeof(float));
     m_.mixed = q4_bump<float>(base, off, T * d * sizeof(float));
     m_.mixed16 = q4_bump<__half>(base, off, T * d * sizeof(__half));
@@ -128,7 +142,7 @@ size_t Q4PrefillEngine::bind_workspace(uint8_t* base) {
         m_.stage_raw[0] = q4_bump<uint8_t>(base, moe_off, kQ4StageBatch * stage_exp_stride_);
         m_.stage_raw[1] = q4_bump<uint8_t>(base, moe_off, kQ4StageBatch * stage_exp_stride_);
     }
-    return std::max({dn_off, at_off, moe_off});
+    return bind_ring(base, std::max({dn_off, at_off, moe_off}));
 }
 
 void Q4PrefillEngine::alloc_buffers() {
@@ -159,12 +173,25 @@ void Q4PrefillEngine::alloc_buffers() {
     h_ple_.alloc(T * h_.d * sizeof(float));
     h_exp_ids_.alloc(max_assign * sizeof(int));
     h_exp_w_.alloc(max_assign * sizeof(float));
-    h_all_idx_.alloc(max_assign * sizeof(int32_t));
-    h_all_w_.alloc(max_assign * sizeof(float));
+    alloc_assign_arrays(max_assign);
 }
 
 void Q4PrefillEngine::gemm_raw(const RawMat& mat, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st,
                                int canon_m) {
+    GemmDiag& diag = GemmDiag::get();
+    if (diag.on()) diag.begin(st);
+    gemm_raw_run(mat, x_f16, y_f32, n_tok, st, canon_m);
+    if (diag.on()) diag.end(st, canon_m == 0);
+}
+
+void Q4PrefillEngine::gemm_raw_run(const RawMat& mat, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st,
+                                   int canon_m) {
+    // Our own kernel for the dense matrices (the experts pass a canon_m: they stay on the library until the grouped
+    // path); TONA_CUDA_OWN_GEMM=0 keeps the F16 copy and the library for the A/B runs
+    static const bool own = env::integer("TONA_CUDA_OWN_GEMM", 1) != 0;
+    if (own && canon_m == 0 &&
+        dense_gemm({mat.type, mat.ptr, mat.rb, mat.out_rows, mat.k}, x_f16, y_f32, n_tok, st, m_.w_f16))
+        return;
     kern::launch_dequant_to_f16({mat.type, mat.ptr, m_.w_f16, mat.rb, mat.out_rows, mat.k}, st);
     lt_.gemm_nt(x_f16, m_.w_f16, y_f32, {n_tok, mat.out_rows, mat.k, false, -1, canon_m}, st);
 }
@@ -424,49 +451,6 @@ void Q4PrefillEngine::run_qsa_layer(Q4SeqState& seq, uint32_t l, uint32_t qsa_id
     gemm_mat(qsa.o, m_.a_f16, m_.at_q, n_tok, st);
     kern::k_hc_combine<<<dim3((h_.d + 255) / 256, n_tok), 256, 0, st>>>(
         m_.R, m_.at_q, m_.inject, static_cast<int>(h_.d), static_cast<int>(h_.n_hc), n_tok);
-}
-
-void Q4PrefillEngine::run(const Q4PrefillReq& req, cudaStream_t st) {
-    if (req.n <= 0) return;
-    Q4SeqState& seq = *req.seq;
-    if (seq.pending_nb != 0) throw std::logic_error("CUDA q4 prefill: uncommitted pass");
-    if (req.offload) {
-        if (borrowed_) {
-            req.offload->evict_tail_layers(w_.borrow_layers());
-        } else {
-            req.offload->sync_copies();
-        }
-    }
-    const int d = static_cast<int>(h_.d);
-    const int hc = static_cast<int>(h_.n_hc);
-    if (req.nll) req.nll->assign(req.n > 1 ? req.n - 1 : 0, 0.0f);
-
-    for (int off = 0; off < req.n; off += chunk_size_) {
-        const int nt = std::min(chunk_size_, req.n - off);
-        const int64_t pos0 = seq.pos;
-        cuda_check(cudaMemcpyAsync(m_.toks, req.tokens + off, static_cast<size_t>(nt) * sizeof(int32_t),
-                                   cudaMemcpyHostToDevice, st),
-                   "q4 pf toks");
-        kern::k_embed_batch<<<dim3((d + 255) / 256, nt), 256, 0, st>>>(
-            {w_.tok_embd().ptr(), w_.tok_embd().type, w_.tok_embd().row_bytes, d, m_.toks, nt, m_.mixed});
-        kern::k_bcast_hc<<<dim3((d + 255) / 256, nt), 256, 0, st>>>(m_.mixed, m_.R, d, hc, nt);
-        for (uint32_t l = 0; l < h_.n_layer; ++l) {
-            if (l == h_.ple_layer) run_ple_layer(seq, req.tokens + off, nt, st);
-            run_gr(w_.layers()[l].gr_attn, m_.R, m_.inject, nt, st);
-            if (w_.layers()[l].is_qsa) {
-                run_qsa_layer(seq, l, qsa_idx_map_[l], nt, pos0, st);
-            } else {
-                run_deltanet_layer(seq, l, dn_idx_map_[l], nt, st);
-            }
-            run_gr(w_.layers()[l].gr_ffn, m_.R, m_.inject, nt, st);
-            run_moe_layer(l, nt, req.offload, st);
-        }
-        if (req.mtp) run_mtp_kv_batch(req.slot, nt, pos0, *req.mtp, st);
-        if (req.nll) compute_chunk_nll(nt, off, req.n, req.tokens, *req.nll, st);
-        for (int i = 0; i < nt; ++i) seq.tokens.push_back(req.tokens[off + i]);
-        seq.pos += nt;
-    }
-    cuda_check(cudaStreamSynchronize(st), "q4 pf finish");
 }
 
 }  // namespace tona::cuda

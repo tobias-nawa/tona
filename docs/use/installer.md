@@ -12,13 +12,13 @@ command line (`installer/core/flow.h`). Release against checkout: [release.md](.
 | Machine | nothing: graphics card, processor, memory, free space, class | detected |
 | Tasks | what you want to do; unbuilt tasks are "coming" and cannot be switched on | coding and knowledge |
 | Languages | only with coding: your languages; strongest model per language | none |
-| Models | per task the recommendation (on) and at most one alternative (off), with size, decode range, strengths; total download | the recommendations |
+| Models | every model of your class in groups (recommended, also fits, coming, other purposes, too large) with size, decode range, fit; purposes `1`-`6` on top; total download | the recommendations |
 | Room | memory Tona may take, priority in a shortage, who may connect, start at login | balanced, this PC only, no autostart |
 | Go | steps, progress, next commands | |
 
 **Keys:** Enter main action, arrows or `j` `k` move, Space on/off, Esc or Backspace back, `?` help, `q` quit (not while a
-step runs), `i` model details, `e` advanced settings, `p` recheck free space, `l` log. Below 80 x 24 only a "too small"
-notice shows. `NO_COLOR` switches colours off.
+step runs), `/` search, `s` sort (recommended, size, speed, newest, name), `h` hide too large, `1`-`6` purposes, `i` model details, `e` advanced settings, `p` recheck free space, `l` log. Below 80 x 24 only a "too small"
+notice shows. From 110 columns the model page shows a detail pane beside the list. `NO_COLOR` switches colours off.
 
 A language without measurement says "still open". Download time assumes 100 Mbit/s. Speeds are ranges:
 [speed estimate](#speed-estimate).
@@ -146,6 +146,8 @@ tona setup --print                                  # detect and recommend only
 | `--priority P`, `--use U` | the answers of the page Room |
 | `--updates on\|off` | the question "Check for updates once a day?" on the last page (release; default on) |
 | `--json`, `--dry-run`, `--print` | change nothing; `--json` prints only the JSON |
+| `--backend NAME` | set up this backend instead of the one the hardware picks; `cpu` (processor only, for tests) has no model in a release |
+| `--no-service` | release: no service unit and no login agent (containers, CI; always so on Windows) |
 | `--yes` | no questions; downloads exactly what is named, else the coding recommendation or the existing configuration |
 | `--help-dev` | the options for developers: `--repo`, `--release`, `--model-from`, `--dump-pages` (every page as text at 80 x 24) |
 

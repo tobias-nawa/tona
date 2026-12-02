@@ -6,10 +6,14 @@
 #include <vector>
 
 #include "backends/cuda/device.h"
+#include "backends/cuda/lookahead.h"
 #include "backends/cuda/miss_promote.h"
 #include "backends/cuda/nh/nh_plan.h"
 #include "backends/cuda/nh/nh_weights.h"
 #include "backends/cuda/offload.h"
+#include "backends/cuda/prefetch_gate.h"
+#include "backends/cuda/price_track.h"
+#include "backends/cuda/route_wait.h"
 #include "core/backend.h"
 #include "cpu/experts/experts.h"
 
@@ -78,7 +82,21 @@ public:
     NhOffloadEngine(const NhWeights& w, const NemotronHparams& h);
     ~NhOffloadEngine();
 
-    void copy_route_d2h(int moe_idx, const NhRouteCopy& rc, int nb, cudaStream_t compute_st);
+    void copy_route_d2h(int moe_idx, const NhRouteCopy& rc, int nb, cudaStream_t compute_st, bool lookahead = false);
+    Lookahead& lookahead() { return la_; }
+    cudaEvent_t route_event() const { return ev_route_; }
+    // The calibrated prices at the load of the CPU measured while running
+    // The calibrated prices of the wait mode of the pool, hot ones where the layers are shorter than the team parks
+    ShareModel base_share() const { return share_.at(pool_spinning(), 1000.0 * pf_gate_.recent_layer_ms()); }
+    ShareModel live_share() const { return base_share().scaled(price_.scale()); }
+    // Whether the lookahead runs for the next layer of a pass of nb tokens: for the statistics, or while the prefetch
+    // is on and the rule (prefetch_gate.h) does not pause it
+    bool lookahead_wanted(int nb) const {
+        return la_.stats_on() || (prefetch_active() && pf_gate_.allow(share_.pcie_per, live_share().cpu_one(nb), nb));
+    }
+
+    // Prefetch is for the promotion path: with every miss on the CPU (a cheap CPU call) the copies would only compete
+    bool prefetch_active() const { return pf_max_ > 0 && !(cpu_keep_ == kKeepAuto && live_share().cheap_cpu_call()); }
     void plan_layer(int moe_idx, int nb, LayerWorkPlan& plan, cudaStream_t compute_st);
     // The compute stream waits for the copies of the experts promoted by plan_layer (their kernels come after this)
     void wait_promoted(int moe_idx, cudaStream_t compute_st);
@@ -100,6 +118,8 @@ private:
     // their work moves from the CPU list to the GPU list
     void promote_misses(int moe_idx, int nb, int nu, int keep, LayerWorkPlan& plan);
     void calibrate_share();
+    // Copies the experts that the lookahead predicts for the next MoE block into victim slots of its cache
+    void prefetch_next(int moe_idx, int nb);
 
     const NhWeights& w_;
     NemotronHparams h_;
@@ -107,6 +127,13 @@ private:
     int fill_k_ = 2;
     int cpu_keep_ = -1;  // TONA_CUDA_CPU_KEEP: -1 no promotion, k misses left to the CPU, kKeepAuto the share_ model
     ShareModel share_;
+    Lookahead la_;
+    RouteWait route_wait_;  // TONA_ROUTE_WAIT=1 (route_wait.h)
+    PriceTracker price_;    // the measured load of the CPU as a scale on its calibrated prices (price_track.h)
+    PrefetchGate pf_gate_;  // the prefetch pauses while a copy costs more than a third of a layer (prefetch_gate.h)
+    int pf_max_ = 0;        // TONA_CUDA_PREFETCH: experts copied ahead per block (0: off)
+    int pf_rank_ = 8;       // TONA_CUDA_PREFETCH_RANK: candidates per token that are looked at
+    std::vector<uint8_t> pf_mask_, pf_seen_;
     size_t work_cap_ = 0;
     CudaStream copy_stream_;
     cudaEvent_t ev_route_ = nullptr;

@@ -49,6 +49,9 @@ std::string usage_text() {
            "  tona models [--task ID] [--json]\n"
            "                               the models: installed, to download, coming; a task without a model\n"
            "                               is listed as coming with its note (exit 0, nothing is hidden)\n"
+           "  tona models get <model> [--yes] [--json]\n"
+           "                               download a model: shows its licence and size and asks; --json prints one\n"
+           "                               event per line (licence, progress, done, error, needs_confirm)\n"
            "  tona licence <model>         the licence of a model: name, link, condition and, once the model is\n"
            "                               downloaded, the licence text stored next to its files\n"
            "  tona accept <model>          show the use policy of a model with its licence and record that you\n"
@@ -186,7 +189,8 @@ void print_model_row(const ModelRow& r, std::ostream& out) {
         << "\n";
 }
 
-int cmd_models(std::vector<std::string> args, Services& svc, Io& io) {
+int cmd_models(std::vector<std::string> args, const Env& env, Services& svc, Io& io) {
+    if (!args.empty() && args[0] == "get") return run_models_get({args.begin() + 1, args.end()}, env, svc, io);
     const bool as_json = has_flag(args, "--json");
     const std::string task = take_option(args, "--task");
     if (!args.empty()) return *io.err << usage_text(), kExitUsage;
@@ -249,7 +253,7 @@ int run_command(const std::vector<std::string>& args, const Env& env, Services& 
     const std::string& word = args[0];
     const std::vector<std::string> rest(args.begin() + 1, args.end());
     if (word == "status") return cmd_status(rest, env, svc, io);
-    if (word == "models") return cmd_models(rest, svc, io);
+    if (word == "models") return cmd_models(rest, env, svc, io);
     if (word == "licence" || word == "license") return cmd_licence(rest, env, svc, io);
     if (word == "accept") return cmd_accept(rest, env, svc, io);
     if (word == "use") return run_use(rest, env, svc, io);

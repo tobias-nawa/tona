@@ -7,8 +7,10 @@
 
 #include "client/feed.h"
 #include "client/tests/client_testkit.h"
+#include "client/tests/client_viewkit.h"
 #include "client/views/screen.h"
 #include "client/views/term.h"
+#include "testing/list_testkit.h"
 
 using namespace tona::client;
 using namespace tona::test;
@@ -18,23 +20,7 @@ namespace {
 
 std::string g_data;
 
-// The text as a person sees it: every escape sequence removed
-std::string plain(const Lines& lines) {
-    static const std::regex escape("\x1b\\[[0-9;]*m");
-    std::string s;
-    for (const std::string& l : lines) s += std::regex_replace(l, escape, "") + "\n";
-    return s;
-}
-
-void dump(const char* title, const Lines& lines) {
-    if (std::getenv("TONA_DUMP_SCREENS")) std::cout << "=== " << title << " ===\n" << plain(lines) << "\n";
-}
-
-// Every line is exactly as wide as the terminal and there are as many lines as it has rows
-void expect_fits(const Lines& lines, int w, int h) {
-    EXPECT((int)lines.size() == h);
-    for (const std::string& l : lines) EXPECT(top::width(l) == w);
-}
+UiState state(const char* status) { return test_state(status, g_data); }
 
 // A text key that shows up raw means a missing translation (tr returns the key for an unknown key)
 void expect_no_raw_keys(const std::string& text) {
@@ -50,8 +36,6 @@ void expect_no_raw_keys(const std::string& text) {
         EXPECT(!prefixes.contains(w.substr(0, w.find('_') + 1)) || w == "ram_gb" || w == "vram_gb");
     }
 }
-
-UiState state(const char* status) { return test_state(status, g_data); }
 
 // Apple silicon: no graphics memory row, one shared row with the model's GPU share as Tona's; an unreadable graphics
 // memory elsewhere: no row rather than "-0.0 of -0 GB"
@@ -118,24 +102,24 @@ void test_coming_task_rows() {
         std::find_if(s.offer.tasks.begin(), s.offer.tasks.end(), [](const Task& t) { return t.id == "images"; });
     EXPECT(images != s.offer.tasks.end());
     s.filter.task = (size_t)(images - s.offer.tasks.begin()) + 1;
-    s.models_cursor = 0;
+    s.list.cursor_id.clear();
     const std::string t = plain(render(s));
-    EXPECT(has(t, "Coming to Tona") && has(t, "Generate images") && has(t, "coming"));
+    EXPECT(has(t, "Coming to Tona") && has(t, "Generate images"));
     EXPECT(!has(t, "no model built in"));  // the same long note on every row said nothing
 }
 
 void test_models_page() {
     UiState s = state("status-decode.json");
     s.tab = Tab::Models;
-    s.models_cursor = 1;  // Ornith
+    s.list.cursor_id = "ornith-1.5-35b-a3b";
     Lines lines = render(s);
     expect_fits(lines, 80, 24);
     const std::string t = plain(lines);
-    EXPECT(has(t, "Installed") && has(t, "To download") && has(t, "Coming to Tona"));
-    EXPECT(has(t, "Coder") && has(t, "running now") && !has(t, "measured"));  // section headers say the state
-    EXPECT(has(t, "Qwen3.8 27B"));                                            // the section header says "coming"
-    EXPECT(has(t, "Good for") && has(t, "Rust, Go") && has(t, "writes ≈ 120.0 tokens/s at 16K context"));
-    EXPECT(has(t, "licence text not checked yet"));
+    EXPECT(has(t, "Recommended for you · 3") && has(t, "Coming to Tona · 1") && has(t, "3 of 4"));
+    EXPECT(has(t, "running") && has(t, "installed") && has(t, "download") && !has(t, "measured"));  // the state word
+    EXPECT(has(t, "Qwen3.8 27B") && has(t, "vendor says strong, being built in") == false);
+    EXPECT(has(t, "Ornith  ✓ +RAM  Good for Rust, Go") && has(t, "Weaker at"));
+    EXPECT(has(t, "writes ≈ 120.0 tokens/s at 16K context") && has(t, "Licence MIT, licence text not checked yet"));
     EXPECT(has(t, "Enter switches to Ornith. Tona asks first, 2 conversations are running."));
     s.switching_from = "coder-iq1_m", s.switching_to = "ornith-1.5-35b-a3b";
     s.server = parse_status(nlohmann::json::parse(read_text(g_data + "/status-loading.json")), true, "");
@@ -151,7 +135,7 @@ void test_agents_and_settings_pages() {
     std::string t = plain(lines);
     EXPECT(has(t, "(•) Claude Code") && has(t, "found: Rust 81 %, Shell 12 %"));
     EXPECT(has(t, "Suggestion: Ornith suits Rust better.") && has(t, "key w"));
-    EXPECT(has(t, "Command: tona claude ~/projekte/sensor-daemon"));
+    EXPECT(has(t, "Command: tona claude ~/projects/sensor-daemon"));
     EXPECT(!has(t, "Tona never switches") && !has(t, "Enter starts."));
     EXPECT(has(t, "A switch would cut the 2 running conversations."));
     EXPECT(has(t, "Started recently") && has(t, "17 min ago"));
