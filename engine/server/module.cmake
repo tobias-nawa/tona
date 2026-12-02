@@ -23,7 +23,7 @@ add_library(tona_chat_lib ${PROJECT_SOURCE_DIR}/models/chat/chat.cpp ${PROJECT_S
     ${CMAKE_CURRENT_LIST_DIR}/api_anthropic.cpp ${CMAKE_CURRENT_LIST_DIR}/api_openai.cpp
     ${CMAKE_CURRENT_LIST_DIR}/api_image.cpp ${CMAKE_CURRENT_LIST_DIR}/prompt_images.cpp)
 target_include_directories(tona_chat_lib PUBLIC ${PROJECT_SOURCE_DIR})
-target_link_libraries(tona_chat_lib PUBLIC tona_vision)
+target_link_libraries(tona_chat_lib PUBLIC tona_vision tona_watermark)
 add_executable(test_chat ${CMAKE_CURRENT_LIST_DIR}/tests/test_chat.cpp)
 target_link_libraries(test_chat PRIVATE tona_chat_lib)
 add_test(NAME chat COMMAND test_chat)
@@ -44,6 +44,20 @@ tona_unit_test(preempt
                        ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp
                LIBS tona_cpu tona_chat_lib ${TONA_THREAD_LIB} ${TONA_NET_LIB})
 target_link_options(test_preempt PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
+tona_unit_test(watermark SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_watermark.cpp ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp
+               LIBS tona_watermark ARGS ${PROJECT_SOURCE_DIR}/testing/data/public_domain_prose.txt)
+tona_unit_test(watermark_gen
+               SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_watermark_gen.cpp ${CMAKE_CURRENT_LIST_DIR}/engine.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/image_rows.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/engine_report.cpp ${CMAKE_CURRENT_LIST_DIR}/hold_controller.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/http_util.cpp ${CMAKE_CURRENT_LIST_DIR}/job.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/generator.cpp ${CMAKE_CURRENT_LIST_DIR}/prefill.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/prefill_warm.cpp ${CMAKE_CURRENT_LIST_DIR}/prompt_cache.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp ${CMAKE_CURRENT_LIST_DIR}/draft.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/verify.cpp ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp
+               LIBS tona_cpu tona_chat_lib ${TONA_THREAD_LIB} ${TONA_NET_LIB})
+target_link_options(test_watermark_gen PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
 tona_unit_test(chat_inkling SOURCES ${PROJECT_SOURCE_DIR}/models/inkling/tests/test_chat_inkling.cpp LIBS tona_chat_lib)
 tona_unit_test(api_anthropic SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_api_anthropic.cpp LIBS tona_chat_lib)
 tona_unit_test(api_openai SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_api_openai.cpp LIBS tona_chat_lib)

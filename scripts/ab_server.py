@@ -243,11 +243,14 @@ def post(url: str, path: str, body: dict, timeout: float = 3600) -> dict:
 
 
 def chat_body(prompt: str, max_tokens: int) -> dict:
+    # AB_TEMPERATURE: sampled decode (the server's default for chat; the text mark rides on it), same for both arms
+    temperature = float(os.environ.get("AB_TEMPERATURE", "0"))
     return {
         "model": "x",
         "messages": [{"role": "user", "content": prompt}],
         "max_tokens": max_tokens,
-        "temperature": 0,
+        "temperature": temperature,
+        **({"seed": 1} if temperature > 0 else {}),
         "chat_template_kwargs": {"enable_thinking": False},
     }
 

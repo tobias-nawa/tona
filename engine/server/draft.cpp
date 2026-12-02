@@ -56,8 +56,14 @@ void Generator::catch_up_drafter() {
 // for several conversations; the chain ends before the pass exceeds BMAX. TONA_MTP_FIXED=1: always n_draft
 void Generator::chain_draw(Stream& s) {
     if (!s.qs) return;
-    s.qd.push_back(make_dist_rows(
-        backend_.mtp_logits(), backend_.mtp_rows(), [&](size_t r) { return backend_.mtp_token(r); }, s.smp));
+    Dist q = make_dist_rows(
+        backend_.mtp_logits(), backend_.mtp_rows(), [&](size_t r) { return backend_.mtp_token(r); }, s.smp);
+    if (s.wm) {  // the draft comes from the marked distribution too, so it keeps its chance of being accepted
+        watermark::Cursor c = s.wm_base;
+        for (const int32_t t : s.blk) c.advance(wm_tables_, t);
+        mark_dist(s, c, q, false);
+    }
+    s.qd.push_back(std::move(q));
     s.ch_pk.token = sample(s.qd.back(), s.rng), s.ch_pk.q = s.qd.back().prob(s.ch_pk.token);
 }
 

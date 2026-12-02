@@ -7,6 +7,7 @@
 #include "server/request_guard.h"
 #include "server/server_context.h"
 #include "server/system_status.h"
+#include "watermark/detect.h"
 
 namespace tona::server {
 
@@ -169,7 +170,44 @@ void register_gate(ServerContext& ctx) {
     });
 }
 
+// POST /v1/watermark/detect {"text": ...}: the same count as `tona detect`, with the tokenizer of the loaded model.
+// The text goes through the tokenizer only; nothing is stored or logged.
+namespace {
+
+void detect_route(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
+    static constexpr size_t kMaxBytes = 1 << 20;
+    const json body = json::parse(req.body, nullptr, false);
+    if (!ctx.ready || !ctx.tok || !body.is_object() || !body.contains("text") || !body["text"].is_string()) {
+        res.status = ctx.ready ? 400 : 503;
+        res.set_content(
+            anthropic_error("invalid_request_error", R"(POST {"text": "..."} when the model is loaded)").dump(),
+            "application/json");
+        return;
+    }
+    const std::string text = body["text"].get<std::string>();
+    if (text.size() > kMaxBytes) {
+        res.status = 413;
+        res.set_content(anthropic_error("invalid_request_error", "text over 1 MB").dump(), "application/json");
+        return;
+    }
+    static const tona::watermark::GateTables gates = tona::watermark::gate_tables(*ctx.tok);
+    const tona::watermark::Result r =
+        tona::watermark::detect(ctx.tok->encode(text, tona::Tokenizer::Special::none), gates);
+    res.set_content(json({{"score", r.mean},
+                          {"tokens", r.tokens},
+                          {"counted", r.scored},
+                          {"p_value", r.p_value},
+                          {"false_positive_rate", tona::watermark::kAlpha},
+                          {"verdict", tona::watermark::verdict_text(tona::watermark::verdict(r))}})
+                        .dump(),
+                    "application/json");
+}
+
+}  // namespace
+
 void register_status_routes(ServerContext& ctx) {
+    ctx.svr.Post("/v1/watermark/detect",
+                 [&ctx](const httplib::Request& req, httplib::Response& res) { detect_route(ctx, req, res); });
     ctx.svr.Get("/status", [&ctx](const httplib::Request&, httplib::Response& res) {
         res.set_content(status_body(ctx).dump(-1, ' ', false, json::error_handler_t::replace), "application/json");
     });
