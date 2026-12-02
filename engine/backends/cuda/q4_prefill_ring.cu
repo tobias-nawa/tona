@@ -125,10 +125,13 @@ void Q4PrefillEngine::run_ring_experts(const DevMoe& moe, const uint8_t* buf,
 
 void Q4PrefillEngine::diag_report(const PfDiag& diag, double wall_ms) const {
     double moe_phase = 0;
-    for (const auto& [a, b] : diag.ev) {
+    std::vector<double> per_layer(h_.n_layer, 0.0);
+    for (size_t i = 0; i < diag.ev.size(); ++i) {
+        const auto& [a, b] = diag.ev[i];
         float ms = 0;
         cudaEventElapsedTime(&ms, a, b);
         moe_phase += ms;
+        per_layer[diag.ev_layer[i]] += ms;
         cudaEventDestroy(a);
         cudaEventDestroy(b);
     }
@@ -138,6 +141,9 @@ void Q4PrefillEngine::diag_report(const PfDiag& diag, double wall_ms) const {
                  "%.0f ms | host experts %ld, resident experts %ld, non-resident %ld, ring %d\n",
                  wall_ms, diag.layers, diag.sync_ms, diag.bucket_ms, diag.issue_ms, moe_phase, diag.host_exps,
                  diag.vram_exps, diag.nonres, ring_on_ ? ring_.depth() : 0);
+    std::fprintf(stderr, "PFDIAG MoE phase per layer (ms):");
+    for (uint32_t l = 0; l < h_.n_layer; ++l) std::fprintf(stderr, " %u:%.0f", l, per_layer[l]);
+    std::fprintf(stderr, "\n");
 }
 
 void Q4PrefillEngine::diag_layer(uint32_t l, Q4OffloadEngine* offload, const PfLayerTimes& t, cudaStream_t st) {
@@ -154,6 +160,7 @@ void Q4PrefillEngine::diag_layer(uint32_t l, Q4OffloadEngine* offload, const PfL
     cudaEventCreate(&eb);
     cudaEventRecord(ea, st);
     pf_diag_->ev.emplace_back(ea, eb);
+    pf_diag_->ev_layer.push_back(l);
 }
 
 }  // namespace tona::cuda

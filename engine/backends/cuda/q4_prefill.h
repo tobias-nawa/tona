@@ -56,6 +56,7 @@ struct PfDiag {
     double sync_ms = 0, bucket_ms = 0, issue_ms = 0;
     long host_exps = 0, vram_exps = 0, layers = 0, nonres = 0;
     std::vector<std::pair<cudaEvent_t, cudaEvent_t>> ev;
+    std::vector<uint32_t> ev_layer;  // layer of each event pair
 };
 
 struct Q4PrefillReq {
