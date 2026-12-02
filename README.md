@@ -70,7 +70,7 @@ Tona speaks the OpenAI and the Anthropic API on `http://127.0.0.1:8662`, so othe
 
 Measured on the reference PC ([BENCHMARKS.md](BENCHMARKS.md)). Models come from Hugging Face and keep their own
 licences. **In development:** browser app and document parser ([app/README.md](app/README.md)). **Coming:** speech to
-text, text to speech.
+text (dictation and local audio files).
 
 ## Documentation
 
