@@ -1,0 +1,190 @@
+"""scripts/ci-changes.sh: which CI areas a pull request touches, and which jobs of the workflows read them."""
+
+import re
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = ROOT / "scripts/ci-changes.sh"
+AREAS = ["cpp", "shared", "hip", "cuda", "metal", "installer", "parsers", "py", "ci", "app"]
+EVENT_ALL = dict.fromkeys(AREAS, "true")
+
+
+def run(event: str, base: str = "", head: str = "", cwd: Path = ROOT) -> dict[str, str]:
+    out = subprocess.run(["bash", str(SCRIPT), event, base, head], cwd=cwd, capture_output=True, text=True, check=True)
+    return dict(line.split("=", 1) for line in out.stdout.split())
+
+
+def changed(tmp_path: Path, *paths: str) -> dict[str, str]:
+    """The areas of a pull request that adds `paths` to an empty base commit."""
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
+    subprocess.run([*git, "init", "-q", "-b", "main"], cwd=tmp_path, check=True)
+    (tmp_path / "keep").write_text("x")
+    subprocess.run([*git, "add", "keep"], cwd=tmp_path, check=True)
+    subprocess.run([*git, "commit", "-qm", "base"], cwd=tmp_path, check=True)
+    for p in paths:
+        (tmp_path / p).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / p).write_text("x")
+    subprocess.run([*git, "add", "-A"], cwd=tmp_path, check=True)
+    subprocess.run([*git, "commit", "-qm", "head"], cwd=tmp_path, check=True)
+    return run("pull_request", "HEAD~1", "HEAD", tmp_path)
+
+
+def on(areas: dict[str, str]) -> set[str]:
+    return {a for a, v in areas.items() if v == "true"}
+
+
+# path -> the areas it sets (cpp is derived: any of the C++ areas)
+CASES = [
+    ("docs/contribute/github.md", set()),
+    ("README.md", set()),
+    ("research/measurements/2026-12-01-x.md", set()),
+    ("engine/backends/metal/AGENTS.md", {"metal", "cpp"}),
+    ("engine/backends/metal/runner.mm", {"metal", "cpp"}),
+    ("engine/backends/metal/CMakeLists.txt", {"metal", "cpp"}),
+    ("engine/backends/cuda/runner.cu", {"cuda", "cpp"}),
+    ("engine/backends/cuda/tests/test_cuda_plan.cpp", {"cuda", "cpp"}),
+    ("engine/backends/hip/runtime/mega_init.cpp", {"hip", "cpp"}),
+    ("engine/backends/hip/unit_tests.cmake", {"hip", "cpp"}),
+    # The build files and registries of the backends are shared
+    ("engine/backends/module.cmake", {"shared", "cpp", "py"}),
+    ("engine/backends/builtin.h", {"shared", "cpp", "py"}),
+    ("engine/backends/auto_order.txt", {"shared", "cpp", "py"}),
+    ("engine/CMakeLists.txt", {"shared", "cpp", "py"}),
+    ("engine/core/generator.cpp", {"shared", "cpp", "py"}),
+    ("engine/apps/tona_server.cpp", {"shared", "cpp", "py"}),
+    ("engine/server/api.cpp", {"shared", "cpp", "py"}),
+    ("engine/third_party/httplib.h", {"shared", "cpp", "py"}),
+    ("engine/gguf/gguf.cpp", {"shared", "cpp", "py"}),
+    ("engine/update/minisig.cpp", {"installer", "parsers", "cpp", "py"}),
+    ("installer/setup.cpp", {"installer", "cpp", "py"}),
+    ("toolchain/rocm-10.1.lock", {"shared", "cpp", "py"}),
+    ("justfile", {"shared", "cpp", "py"}),
+    (".clang-tidy", {"shared", "cpp", "py"}),
+    ("data/mini-models/expected/cpu.json", {"shared", "cpp", "py"}),
+    ("release/main.pub", {"shared", "cpp", "py"}),
+    ("scripts/fuzz.sh", {"shared", "cpp", "py"}),
+    ("CMakeLists.txt", {"shared", "cpp", "py"}),
+    ("tools/make_mini_model.py", {"py"}),
+    ("scripts/ab.py", {"py"}),
+    ("scripts/ci-windows-toolchain.ps1", {"ci", "py"}),
+    ("app/ui/index.html", {"app", "py"}),
+    ("toolchain/go.toml", {"app", "shared", "cpp", "py"}),
+    (".github/CODEOWNERS", {"py"}),
+    (".github/workflows/tests.yml", {"ci", "py"}),
+    (".pre-commit-config.yaml", {"ci", "shared", "cpp", "py"}),
+    ("tools/gates/layers.py", {"ci", "py"}),
+    # A path no rule names is shared: a new directory never skips a job by accident
+    ("engine/newmodule/x.cpp", {"shared", "cpp", "py"}),
+    ("brand-new-dir/file.txt", {"shared", "cpp", "py"}),
+    ("Dockerfile", {"shared", "cpp", "py"}),
+]
+
+
+@pytest.mark.parametrize(("path", "expected"), CASES, ids=[c[0] for c in CASES])
+def test_areas_of_one_path(tmp_path, path, expected):
+    assert on(changed(tmp_path, path)) == expected
+
+
+def test_workflow_change_is_ci(tmp_path):
+    assert changed(tmp_path, ".github/workflows/fuzz.yml")["ci"] == "true"
+
+
+def test_mixed_change_is_the_union(tmp_path):
+    got = on(changed(tmp_path, "engine/backends/metal/runner.mm", "engine/backends/cuda/runner.cu", "docs/x.md"))
+    assert got == {"metal", "cuda", "cpp"}
+
+
+def test_shared_with_a_backend_stays_shared(tmp_path):
+    assert {"shared", "hip"} <= on(changed(tmp_path, "engine/core/a.cpp", "engine/backends/hip/b.cpp"))
+
+
+def test_rename_out_of_a_backend_counts_the_old_path(tmp_path):
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
+    subprocess.run([*git, "init", "-q", "-b", "main"], cwd=tmp_path, check=True)
+    (tmp_path / "engine/backends/hip").mkdir(parents=True)
+    (tmp_path / "engine/backends/hip/a.cpp").write_text("int a;\n" * 20)
+    subprocess.run([*git, "add", "-A"], cwd=tmp_path, check=True)
+    subprocess.run([*git, "commit", "-qm", "base"], cwd=tmp_path, check=True)
+    (tmp_path / "engine/core").mkdir(parents=True)
+    (tmp_path / "engine/backends/hip/a.cpp").rename(tmp_path / "engine/core/a.cpp")
+    subprocess.run([*git, "add", "-A"], cwd=tmp_path, check=True)
+    subprocess.run([*git, "commit", "-qm", "head"], cwd=tmp_path, check=True)
+    assert {"shared", "hip"} <= on(run("pull_request", "HEAD~1", "HEAD", tmp_path))
+
+
+@pytest.mark.parametrize("event", ["push", "schedule", "workflow_dispatch"])
+def test_other_events_turn_every_area_on(event):
+    assert run(event) == EVENT_ALL
+
+
+def test_usage_error():
+    assert subprocess.run(["bash", str(SCRIPT)], capture_output=True, check=False).returncode == 2
+
+
+# The jobs read what the script writes
+
+
+def job_conditions(workflow: str) -> dict[str, str]:
+    text = (ROOT / f".github/workflows/{workflow}.yml").read_text(encoding="utf-8")
+    jobs = text.split("\njobs:\n", 1)[1]
+    found = {}
+    for m in re.finditer(r"^  ([A-Za-z0-9_-]+):\n((?:(?!^  \S).*\n)*)", jobs, re.MULTILINE):
+        cond = re.search(r"^    if: (.*)$", m.group(2), re.MULTILINE)
+        if cond:
+            found[m.group(1)] = cond.group(1)
+    return found
+
+
+def areas_read(cond: str) -> set[str]:
+    return set(re.findall(r"needs\.changes\.outputs\.(\w+) == 'true'", cond))
+
+
+# What each job builds or tests (the table at the top of tests.yml)
+EXPECTED = {
+    "engine-cpu-tests": {"hip", "cuda", "installer"},
+    "engine-sanitizers": {"hip", "installer"},
+    "engine-openssl4": {"installer"},
+    "clang-tidy": {"hip", "cuda", "installer"},
+    "hardening": {"hip", "installer"},
+    "mini-tokens": {"py"},
+    "ubuntu-no-gpu": {"hip", "installer", "py"},
+    "coverage": {"hip", "cuda", "installer", "py"},
+    "engine-macos": {"hip", "metal", "installer"},
+    "engine-windows": {"hip", "installer"},
+    "engine-windows-cuda": {"hip", "cuda", "installer"},
+    "release-build-windows": {"cuda", "installer"},
+    "ui-app": {"app"},
+}
+
+
+def test_tests_jobs_read_the_areas_of_the_table():
+    conds = job_conditions("tests")
+    for job, areas in EXPECTED.items():
+        want = areas | {"ci"} | ({"shared"} if job != "ui-app" else set())
+        assert areas_read(conds[job]) == want, job
+    assert {j for j in conds if j not in EXPECTED and j != "tests-ok"} == set()
+
+
+def test_draft_guards_stay():
+    conds = job_conditions("tests")
+    quick = {"engine-cpu-tests", "clang-tidy", "mini-tokens", "ui-app"}
+    for job in EXPECTED:
+        assert ("!github.event.pull_request.draft" in conds[job]) == (job not in quick), job
+    assert "!github.event.pull_request.draft" in job_conditions("fuzz")["fuzz"]
+
+
+def test_fuzz_and_installer_jobs():
+    assert areas_read(job_conditions("fuzz")["fuzz"]) == {"shared", "parsers", "ci"}
+    assert areas_read(job_conditions("check")["installer"]) == {"shared", "installer", "ci"}
+
+
+def test_every_area_a_job_reads_is_an_output_of_its_changes_job():
+    for wf in ("tests", "fuzz", "check"):
+        text = (ROOT / f".github/workflows/{wf}.yml").read_text(encoding="utf-8")
+        outputs = set(re.findall(r"^      (\w+): \$\{\{ steps\.areas\.outputs\.\1 \}\}$", text, re.MULTILINE))
+        read = set().union(*(areas_read(c) for c in job_conditions(wf).values()))
+        assert read <= outputs, f"{wf}: {read - outputs}"
+        assert outputs <= set(AREAS), wf

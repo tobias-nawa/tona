@@ -70,13 +70,12 @@ def test_job_name_parser():
     assert job_names(ROOT / ".github/workflows/check.yml") == [
         "changes",
         "gates",
-        "prior-art",
-        "pr-text",
         "commits",
         "agent-config",
         "installer",
         "check-ok",
     ]
+    assert job_names(ROOT / ".github/workflows/pr-meta.yml") == ["prior-art", "pr-text", "pr-meta-ok"]
 
 
 def test_workflows_use_github_hosted_runners_only():
@@ -89,7 +88,7 @@ def test_workflows_use_github_hosted_runners_only():
 
 def test_summary_jobs_need_every_other_job():
     # A job missing from `needs` of its summary job could fail without blocking a merge
-    for wf in ("tests", "check", "fuzz"):
+    for wf in ("tests", "check", "fuzz", "pr-meta"):
         text = (ROOT / f".github/workflows/{wf}.yml").read_text(encoding="utf-8")
         m = re.search(rf"^  {wf}-ok:.*?needs: \[([^\]]*)\]", text, re.MULTILINE | re.DOTALL)
         assert m, f"{wf}-ok not found"

@@ -62,3 +62,23 @@ if(EXISTS ${TONA_ORNITH_MODEL})
     add_test(NAME chat_tokens_ornith COMMAND tona-chat --model ${TONA_ORNITH_MODEL} --tokens
              ${PROJECT_SOURCE_DIR}/testing/data/chat_cases.json ${TONA_ORNITH_MODEL})
 endif()
+
+# Inkling-2-Mini's file: the tokenizer against ids from the model's own tokenizer.json (gguf/tests/tokenizer_vs_hf.py)
+set(TONA_INKLING_MODEL ${PROJECT_SOURCE_DIR}/../work/models/inkling-2-mini/Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf
+    CACHE FILEPATH "Inkling-2-Mini GGUF for tests")
+if(EXISTS ${TONA_INKLING_MODEL})
+    add_executable(test_inkling_tokens ${PROJECT_SOURCE_DIR}/gguf/tests/test_inkling_tokens.cpp)
+    target_include_directories(test_inkling_tokens PRIVATE ${PROJECT_SOURCE_DIR})
+    target_link_libraries(test_inkling_tokens PRIVATE tona_model)
+    add_test(NAME inkling_tokens COMMAND test_inkling_tokens ${TONA_INKLING_MODEL}
+             ${PROJECT_SOURCE_DIR}/testing/data/inkling_tokens.json)
+    # The chat format against the GGUF's own template (byte for byte) and the pieces against the whole text
+    find_program(TONA_SYS_PYTHON python3 PATHS /usr/bin NO_DEFAULT_PATH)
+    if(TONA_SYS_PYTHON)
+        add_test(NAME chat_vs_jinja_inkling COMMAND ${TONA_SYS_PYTHON} -I
+            ${PROJECT_SOURCE_DIR}/server/tests/chat_vs_jinja.py
+                 $<TARGET_FILE:tona-chat> ${TONA_INKLING_MODEL} ${PROJECT_SOURCE_DIR}/testing/data/chat_cases_inkling.json)
+    endif()
+    add_test(NAME chat_tokens_inkling COMMAND tona-chat --model ${TONA_INKLING_MODEL} --tokens
+             ${PROJECT_SOURCE_DIR}/testing/data/chat_cases_inkling.json ${TONA_INKLING_MODEL})
+endif()
