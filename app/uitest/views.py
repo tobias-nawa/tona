@@ -339,6 +339,34 @@ def test_light_only(env: Env) -> None:
     env.shot(page, "dark-browser")
 
 
+def test_model_download_card(env: Env) -> None:
+    """Missing model shows an inline chat card with size, licence, rate and Download / Not now (#244)."""
+    env.fx.models("missing")
+    env.fx.engine("down")
+    page = env.open()
+    page.fill("#input", "Write a Rust parser")
+    page.click("#send")
+    page.wait_for_selector(".model-card", timeout=WAIT)
+    wait_text(page, ".model-card", "NVIDIA Open Model License")
+    card_text = page.inner_text(".model-card")
+    expect("41.2 GB" in card_text, f"size missing: {card_text!r}")
+    expect("55–72 tok/s" in card_text, f"rate missing: {card_text!r}")
+    no_hscroll(page, "model-card")
+    if env.phone:
+        found: list[str] = []
+        touch_targets(page, "model-card", found)
+        expect(not found, "; ".join(found))
+    page.click(".model-card .ghost")
+    wait_text(page, ".model-card", "Not now")
+    page.fill("#input", "Try again")
+    page.click("#send")
+    page.wait_for_selector(".model-card >> nth=1", timeout=WAIT)
+    second = page.locator(".model-card >> nth=1")
+    wait_until(lambda: second.locator(".send").is_enabled(), "Download enables after licence preview")
+    second.locator(".send").click()
+    wait_until(lambda: "Installed. Ready to use." in second.inner_text(), "model finishes installing")
+
+
 ALL = [
     test_signin,
     test_chats,
@@ -351,5 +379,6 @@ ALL = [
     test_phone_touch_targets,
     test_notes_chat_stays_on_screen,
     test_engine_banner,
+    test_model_download_card,
     test_light_only,
 ]
