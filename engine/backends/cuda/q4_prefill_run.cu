@@ -4,6 +4,7 @@
 
 #include "backends/cuda/kernels/ops.h"
 #include "backends/cuda/kernels/prefill_ops.h"
+#include "backends/cuda/kernels/q4_ops.h"
 #include "backends/cuda/q4_prefill.h"
 
 namespace tona::cuda {

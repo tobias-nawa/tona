@@ -99,9 +99,10 @@ inline size_t estimate_q4_prefill_pool_bytes(const Hparams& h, int chunk, int64_
 inline size_t q4_ring_expert_bytes(size_t expert_bytes) { return expert_bytes + 1024; }
 
 // Chunks per sweep: the residual streams of a sweep (hc x d floats per token) stay in VRAM while the layers run over
-// all of its chunks; a thirty-second of the usable VRAM, at most the chunks of the longest context
-// Layer-major sweeps by the VRAM budget are off until they are measured; TONA_CUDA_PF_SWEEP=N switches them on
-constexpr bool kQ4SweepAuto = false;
+// all of its chunks; a hundred and twenty-eighth of the usable VRAM, at most the chunks of the longest context
+// Layer-major sweeps by the VRAM budget (TONA_CUDA_PF_SWEEP=N overrides, 1 = chunk by chunk); more than 4 chunks gave
+// no further gain on the RTX 4090 (research/measurements/2026-12-01-cuda-prefill-copies.md)
+constexpr bool kQ4SweepAuto = true;
 
 inline int choose_q4_sweep(const Hparams& h, int chunk, size_t usable, int64_t max_ctx, int override_chunks) {
     if (chunk <= 0) return 1;
@@ -109,7 +110,7 @@ inline int choose_q4_sweep(const Hparams& h, int chunk, size_t usable, int64_t m
     if (override_chunks > 0) return static_cast<int>(std::min<int64_t>(override_chunks, need));
     if (!kQ4SweepAuto) return 1;
     const size_t per = static_cast<size_t>(chunk) * h.n_hc * h.d * sizeof(float);
-    return static_cast<int>(std::clamp<int64_t>(static_cast<int64_t>(usable / 32 / per), 1, need));
+    return static_cast<int>(std::clamp<int64_t>(static_cast<int64_t>(usable / 128 / per), 1, need));
 }
 
 inline int choose_q4_prefill_chunk(int64_t max_ctx, size_t usable, int req_ch) {
