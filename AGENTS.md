@@ -10,10 +10,10 @@ of the pull request text.**
 
 ## What this is
 
-Tona runs local AI models, the right one for each task (coding with agents, knowledge and research; documents,
-speech and images are coming), and sets up the tools to use them (OpenAI- and Anthropic-compatible API). Every backend is
-optimized for its own hardware inside its own module (`engine/backends/<name>/`); no platform has priority in shared
-code. Hardware classes and their numbers: [docs/hardware/](docs/hardware/README.md); backends and tiers:
+Tona runs local AI models, the right one for each task (coding with agents, knowledge and research, documents; speech to
+text is coming), and sets up the tools to use them (OpenAI- and Anthropic-compatible API). Every backend is optimized
+for its own hardware inside its own module (`engine/backends/<name>/`); no platform has priority in shared code.
+Hardware classes and their numbers: [docs/hardware/](docs/hardware/README.md); backends and support status:
 [docs/backends/README.md](docs/backends/README.md), status table in the [README](README.md#hardware).
 
 ## Approach
@@ -29,7 +29,7 @@ code. Hardware classes and their numbers: [docs/hardware/](docs/hardware/README.
 
 ## Rules that are never negotiable
 
-1. **No tier-1 backend gets worse.** A change to shared code (`core/`, `models/`, `cpu/`, `gguf/`, `base/`, `server/`)
+1. **No supported backend gets worse.** A change to shared code (`core/`, `models/`, `cpu/`, `gguf/`, `base/`, `server/`)
    carries before/after on a machine of each affected profile (`tools/select_checks.py` names them) and on one
    counter-candidate profile of another architecture. A backend takes no consideration for other backends.
 2. **Measure, do not guess.** Every claim about speed or quality needs several runs with their spread, one file per
