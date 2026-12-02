@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstdint>
+#include <cstdlib>
 #include <format>
 #include <sstream>
 #include <string>
@@ -66,19 +67,45 @@ inline std::string gfx_name(int64_t v) { return std::format("gfx{}{:x}{:x}", v /
 struct NvidiaRow {
     std::string name;
     int64_t total_mib = 0, used_mib = 0;
+    std::string arch;         // "sm120" from compute_cap "12.0"; empty when the driver does not report it
+    uint32_t pci_device = 0;  // from pci.device_id "0x2BB510DE" (device in the high half); 0 when not reported
 };
 
-// output of nvidia-smi --query-gpu=name,memory.total,memory.used --format=csv,noheader,nounits
+// "12.0" -> "sm120"
+inline std::string sm_name(const std::string& compute_cap) {
+    std::string digits;
+    for (const char c : compute_cap)
+        if (c >= '0' && c <= '9') digits += c;
+    return digits.size() >= 2 ? "sm" + digits : std::string();
+}
+
+// "0x2BB510DE" -> 0x2BB5 (the device id; the vendor id is the low half)
+inline uint32_t pci_device_of(const std::string& id) {
+    if (!id.starts_with("0x") && !id.starts_with("0X")) return 0;
+    const unsigned long long v = std::strtoull(id.c_str() + 2, nullptr, 16);
+    return v > 0xFFFFFFFFULL ? 0 : static_cast<uint32_t>(v >> 16);
+}
+
+// The query of nvidia-smi that nvidia_rows reads
+inline constexpr const char* kNvidiaQuery =
+    "nvidia-smi --query-gpu=name,memory.total,memory.used,compute_cap,pci.device_id --format=csv,noheader,nounits";
+// The same without the two fields that drivers before 2020 do not know
+inline constexpr const char* kNvidiaQueryOld =
+    "nvidia-smi --query-gpu=name,memory.total,memory.used --format=csv,noheader,nounits";
+
+// Output of nvidia-smi with kNvidiaQuery (the last two columns may be missing)
 inline std::vector<NvidiaRow> nvidia_rows(const std::string& csv) {
     std::vector<NvidiaRow> rows;
     std::istringstream in(csv);
     for (std::string line; std::getline(in, line);) {
         std::istringstream cols(line);
-        std::string name, total, used;
+        std::string name, total, used, cap, id;
         std::getline(cols, name, ',');
         std::getline(cols, total, ',');
         std::getline(cols, used, ',');
-        rows.push_back({trim(name), num(trim(total)), num(trim(used))});
+        std::getline(cols, cap, ',');
+        std::getline(cols, id, ',');
+        rows.push_back({trim(name), num(trim(total)), num(trim(used)), sm_name(trim(cap)), pci_device_of(trim(id))});
     }
     return rows;
 }

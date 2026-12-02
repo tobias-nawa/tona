@@ -8,8 +8,9 @@ name: check
 
 on:
   pull_request:
-    # edited: the prior-art job reads the pull request text, so fixing the text must run it again
-    types: [opened, synchronize, reopened, edited]
+    # No `edited`: the checks of the pull request text live in pr-meta.yml, so editing the text never reruns the code
+    # gates and builds. ready_for_review: a draft that turns ready gets a full run.
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
 
@@ -29,6 +30,12 @@ jobs:
       contents: read
     outputs:
       cpp: ${{ steps.areas.outputs.cpp }}
+      shared: ${{ steps.areas.outputs.shared }}
+      hip: ${{ steps.areas.outputs.hip }}
+      cuda: ${{ steps.areas.outputs.cuda }}
+      metal: ${{ steps.areas.outputs.metal }}
+      installer: ${{ steps.areas.outputs.installer }}
+      parsers: ${{ steps.areas.outputs.parsers }}
       py: ${{ steps.areas.outputs.py }}
       ci: ${{ steps.areas.outputs.ci }}
     steps:
@@ -83,57 +90,6 @@ jobs:
       - name: Gates on all files (strict)
         run: pre-commit run --all-files --color=always
 
-  prior-art:
-    # Engine code needs the section "Prior art" in the pull request text (tools/gates/prior_art.py). The text is
-    # attacker-controlled: it reaches the script only through env, never through the shell command line. No secrets.
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0 # the changed files are the diff against the merge base
-      - name: Prior art in the pull request text
-        env:
-          PR_BODY: ${{ github.event.pull_request.body }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
-        # --online asks arxiv.org and github.com whether the links exist; network errors are warnings, never findings
-        run: python3 tools/gates/prior_art.py --online
-
-  pr-text:
-    # The `AI use:` line of the template is filled in (tools/gates/pr_text.py), the title is a
-    # Conventional Commit (tools/gates/pr_title.py). The squash
-    # merge copies the pull request text into the commit message, so the statement stays in the history. Text through
-    # env only.
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      issues: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: AI use, trailer rules and the closed issue in the pull request text
-        env:
-          PR_BODY: ${{ github.event.pull_request.body }}
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
-          PR_AUTHOR_ASSOCIATION: ${{ github.event.pull_request.author_association }}
-          GH_TOKEN: ${{ github.token }}
-        # --online reads the labels of the issue (read-only API call) for `accepted`
-        run: python3 tools/gates/pr_text.py --online
-      - name: Conventional Commits title (the squash commit, so the version)
-        # The title becomes the subject of the one commit main gets; scripts/release-next.py computes the version from it.
-        env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PR_BODY: ${{ github.event.pull_request.body }}
-          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
-        run: python3 tools/gates/pr_title.py
-
   commits:
     # Trailer rules for every commit of the pull request (tools/gates/commit_trailers.py), for those who skipped the hook.
     if: github.event_name == 'pull_request'
@@ -173,7 +129,7 @@ jobs:
 
   installer:
     needs: changes
-    if: needs.changes.outputs.cpp == 'true' || needs.changes.outputs.ci == 'true'
+    if: needs.changes.outputs.shared == 'true' || needs.changes.outputs.installer == 'true' || needs.changes.outputs.ci == 'true'
     # Plain C++23, no ROCm: builds and tests on a stock runner. Ubuntu 24.04 ships GCC 14, the first with a complete
     # <format>, which the installer uses.
     runs-on: ubuntu-24.04
@@ -195,7 +151,7 @@ jobs:
     # The one check the ruleset requires for this workflow: skipped jobs count as fine, failed or cancelled ones do not.
     name: check-ok
     if: always()
-    needs: [changes, installer, gates, prior-art, pr-text, commits, agent-config]
+    needs: [changes, installer, gates, commits, agent-config]
     runs-on: ubuntu-24.04
     permissions: {}
     steps:
@@ -205,3 +161,31 @@ jobs:
         run: |
           echo "results: $RESULTS"
           case " $RESULTS " in *" failure "* | *" cancelled "*) exit 1 ;; esac
+
+  main-health:
+    # A push run on main opens one issue for this workflow when it fails and closes it when a later run passes, so a red
+    # main is seen at once (docs/contribute/testing.md#ci-tiers). A cancelled run says nothing. Pull requests skip it.
+    name: main-health
+    if: always() && github.event_name == 'push'
+    needs: [check-ok]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write # open, comment on and close the main-red issue
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Open or close the main-red issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          WORKFLOW: ${{ github.workflow }}
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RESULT: ${{ needs.check-ok.result }}
+        run: |
+          case "$RESULT" in
+            success) scripts/ci-main-health.sh green ;;
+            failure) scripts/ci-main-health.sh red ;;
+          esac

@@ -10,18 +10,31 @@ namespace tona::install {
 
 std::string gb(double bytes) { return std::format("{:.1f} GB", bytes / 1e9); }
 
+namespace {
+
+// "NVIDIA RTX PRO 6000 ..." already starts with the vendor; the PCI ids are shown as far as they are known
+std::string gpu_line(const Gpu& g) {
+    if (g.vendor == "Apple")
+        return std::format("GPU:     {} (shares the RAM), GPU working set {}\n", g.name,
+                           gb(static_cast<double>(g.vram_total)));
+    const std::string name = g.name.empty() ? "?" : g.name;
+    const std::string who = name.starts_with(g.vendor) ? name : g.vendor + " " + name;
+    const std::string ids = g.pci_device ? std::format(" [{:04x}:{:04x}]", g.pci_vendor, g.pci_device)
+                                         : std::format(" [{:04x}]", g.pci_vendor);
+    return std::format("GPU:     {}{}{}{}, VRAM {} ({} used){}\n", who, ids, g.arch.empty() ? "" : " ", g.arch,
+                       gb(static_cast<double>(g.vram_total)), gb(static_cast<double>(g.vram_used)),
+                       g.integrated ? ", integrated" : "");
+}
+
+}  // namespace
+
 std::string hardware_text(const Hardware& h, const Module* m) {
     std::string o = std::format("System:  {}\n", h.distro_name);
     const char* simd = h.avx512 ? ", AVX-512" : h.avx2 ? ", AVX2" : "";
     o += std::format("CPU:     {} ({} cores, {} threads{})\n", h.cpu, h.cores, h.threads, simd);
     o += std::format("RAM:     {} ({} free){}\n", gb(h.ram_total), gb(h.ram_avail),
                      h.ram_gbs > 0 ? std::format(", reads {:.0f} GB/s", h.ram_gbs) : "");
-    for (const Gpu& g : h.gpus)
-        o += g.vendor == "Apple"
-                 ? std::format("GPU:     {} (shares the RAM), GPU working set {}\n", g.name, gb(g.vram_total))
-                 : std::format("GPU:     {} {} [{:04x}:{:04x}]{}{}, VRAM {} ({} used){}\n", g.vendor,
-                               g.name.empty() ? "?" : g.name, g.pci_vendor, g.pci_device, g.arch.empty() ? "" : " ",
-                               g.arch, gb(g.vram_total), gb(g.vram_used), g.integrated ? ", integrated" : "");
+    for (const Gpu& g : h.gpus) o += gpu_line(g);
     const std::string drive =
         h.disk.kind.empty() ? h.disk.model : h.disk.kind + (h.disk.model.empty() ? "" : " " + h.disk.model);
     o += std::format("Space:   {} free under {}{}\n", gb(h.disk_free), h.disk_path.empty() ? "work/" : h.disk_path,

@@ -98,14 +98,57 @@ WSL2 runs through the Windows WDDM driver (`/dev/dxg`) and Hyper-V memory/I/O vi
 | Part | Linux (reference) | Windows (MSVC) |
 |---|---|---|
 | Compiler flags | `-march=${TONA_MARCH} -Wall -Wextra -Werror` | `/W4 /utf-8 /EHsc /bigobj /Zc:preprocessor` |
-| Row reads (`DirectRows`, PLE table) | io_uring, `io/uring.cpp` | `ReadFile` with `OVERLAPPED` and `FILE_FLAG_NO_BUFFERING`, `io/uring_win32.cpp` |
-| Model mapping (`model/gguf.cpp`) | `mmap` | `CreateFileMappingA` and `MapViewOfFile` |
-| CPU experts | AVX-512 (`cpu/experts.cpp`) | not built; `cpu/experts_unsupported.cpp` throws |
-| RAM accounting (`backend/budget.h`) | `/proc`, cgroups | `GlobalMemoryStatusEx` and `GetProcessMemoryInfo` (`backend/mem_win32.h`) |
-| Page prefetch (`backend/ple_prefetch.h`) | `madvise` | `PrefetchVirtualMemory` |
+| Row reads (`DirectRows`, PLE table) | io_uring, `engine/base/io/uring.cpp` | `ReadFile` with `OVERLAPPED` and `FILE_FLAG_NO_BUFFERING`, `engine/base/io/uring_win32.cpp` |
+| Model mapping (`engine/gguf/gguf.cpp`) | `mmap` | `CreateFileMappingA` and `MapViewOfFile` |
+| CPU experts | AVX-512 (`engine/cpu/experts/experts.cpp`) | not built; `engine/cpu/experts/experts_unsupported.cpp` throws |
+| RAM accounting (`engine/core/memory/budget.h`) | `/proc`, cgroups | `GlobalMemoryStatusEx` and `GetProcessMemoryInfo` (`engine/base/mem_win32.h`) |
+| Page prefetch (`engine/models/qwen4exp/ple_prefetch.h`) | `madvise` | `PrefetchVirtualMemory` |
 | Install root and config | `~/.local/share/tona`, `~/.config/tona` | `%LOCALAPPDATA%\tona` |
-| Updater `current` link (`update/fsutil_win32.cpp`) | symlink | unprivileged NTFS directory junction (`IO_REPARSE_TAG_MOUNT_POINT`) |
-| Control centre and process launch (`tona.exe`) | POSIX termios, `fork`/`exec` | Win32 console VT mode, `CreateProcess` (`client/term.cpp`, `client/agent_launch.cpp`, `update/proc_win32.cpp`) |
-| Installer hardware probe (`installer/core/hw_win32.cpp`) | `/proc`, `/sys`, `kfd` | CPUID, `GlobalMemoryStatusEx`, registry, `nvidia-smi` |
+| Updater `current` link (`engine/update/fsutil_win32.cpp`) | symlink | unprivileged NTFS directory junction (`IO_REPARSE_TAG_MOUNT_POINT`) |
+| Control centre and process launch (`tona.exe`) | POSIX termios, `fork`/`exec` | Win32 console VT mode, `CreateProcess` (`engine/client/views/term.cpp`, `engine/client/agents/agent_launch.cpp`, `engine/update/proc_win32.cpp`) |
+| Installer hardware probe (`installer/core/hw/hw_win32.cpp`) | `/proc`, `/sys`, `kfd` | CPUID, `GlobalMemoryStatusEx`, registry, `nvidia-smi` |
 | Hardware and quiet probes | `/proc`, `/sys`, `kfd` | `tools/hw_win32.py` (`winreg`, `GlobalMemoryStatusEx`, `GetSystemTimes`, `nvidia-smi`) |
 | Background runs (20+ min) | `nohup`, `systemd-run --user` | PowerShell `Start-Process` redirecting output into `work\` |
+
+## Install and run (user path)
+
+A Windows release is one zip per version, platform `windows-x86_64-cuda` (one build for NVIDIA GPUs of compute
+capability 8.0 and newer). `tona setup` installs it under `%LOCALAPPDATA%\tona`, the same layout as on Linux:
+
+| Path | Content |
+|---|---|
+| `versions\<v>\bin\` | `tona.exe`, `tona-server.exe` and the DLLs below |
+| `current` | directory junction to the active version (no administrator needed); `current\bin` is the folder of the command |
+| `models\`, `prompt-cache\`, `profiles\` | models, checkpoints, expert profiles |
+| `config\` | `tona.conf` and `api-key` |
+| `state\` | `server.pid`, `server.log`, launch history |
+
+Add `%LOCALAPPDATA%\tona\current\bin` to your `PATH` once (Settings, Environment variables); `tona setup` does not edit
+it. `TONA_INSTALL_DIR` moves the root.
+
+| Command | What it does on Windows |
+|---|---|
+| `tona setup` | detects the NVIDIA GPU (`nvidia-smi`: name, memory, compute capability), picks the CUDA module, installs the models |
+| `tona start` | runs `tona start --foreground` as a detached background process of your user, output in `state\server.log`; the server is its child in a job object, so ending it ends the server |
+| `tona stop` | ends the process named by `state\server.pid` if it is still a `tona` or `tona-server`, else says "not running" |
+| `tona autostart on` | a value `Tona` in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` starts `tona start` at login |
+| `tona update --check` | looks for a new release (signed manifest), installs nothing |
+| `tona uninstall --yes` | stops the server, removes the Run value, settings and the install folder except `models\`; the program files of the running `tona.exe` go a few seconds after it ends |
+
+Stopping ends the process at once (no graceful shutdown); checkpoints on the SSD are written during the session.
+
+### DLLs of the release zip
+
+`tona-server.exe` links `cudart` dynamically and loads `cublasLt` at run time (`engine/backend/cuda/cublaslt.h`); the
+NVIDIA display driver brings neither. The zip therefore carries `cudart64_13.dll` and `cublasLt64_13.dll` of the CUDA
+13.5 toolkit, and the OpenSSL 3 DLLs (`libssl-3-x64.dll`, `libcrypto-3-x64.dll`).
+
+| File | Terms |
+|---|---|
+| `cudart64_13.dll` | listed in Attachment A of the [CUDA Toolkit EULA](https://docs.nvidia.com/cuda/eula/index.html) (section 2.6, "cudart.dll"; names with version or architecture are covered): may be distributed with applications you develop |
+| `cublasLt64_13.dll` | same attachment ("cublasLt.dll") |
+| OpenSSL 3 DLLs | Apache-2.0, redistribution with the licence text and notices |
+
+Conditions of the EULA that apply: the application has material additional functionality beyond the files (section
+1.1.2), the files are used only by the application, and the NVIDIA EULA text goes into the zip next to the DLLs. The
+release workflow for Windows is not written yet; this table is the checklist for it.

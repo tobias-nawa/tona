@@ -160,7 +160,12 @@ void decode_forced(tona::backend::Backend& be, const std::vector<int32_t>& ids, 
             }
             const Counters c0 = counters(be);
             const auto t0 = Clock::now();
+            // TONA_BENCH_MARK=FILE: the file exists during the timed run (an external profiler starts and stops with
+            // it)
+            const char* mark = std::getenv("TONA_BENCH_MARK");
+            if (mark) std::ofstream(mark).put('1');
             forced_passes(be, ids, pos, w, passes);
+            if (mark) std::remove(mark);
             const double sec = since(t0);
             report_decode(c0, counters(be), passes * w, sec, w);
             std::printf("pass time: %.2f ms per pass of %d tokens\n", 1e3 * sec / passes, w);
