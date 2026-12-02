@@ -235,6 +235,8 @@ void stream_message(Job& job, const Request& q, const std::string& id, const Cha
 
 void handle_messages(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
     dump_request(req);
+    const auto lease = acquire_request_lease(ctx, res, false);
+    if (!lease) return;
     Request q;
     auto job = std::make_shared<Job>();
     if (!parse_request(ctx, req, res, q, *job)) return;
@@ -250,7 +252,7 @@ void handle_messages(ServerContext& ctx, const httplib::Request& req, httplib::R
     if (!q.stream) return respond_plain(*job, q, id, *ctx.chat, req, res);
     res.set_header("Cache-Control", "no-cache");
     res.set_chunked_content_provider("text/event-stream",
-                                     [job, q = q, id = id, fmt = ctx.chat](size_t, httplib::DataSink& sink) {
+                                     [job, lease, q = q, id = id, fmt = ctx.chat](size_t, httplib::DataSink& sink) {
                                          stream_message(*job, q, id, *fmt, sink);
                                          return true;
                                      });
@@ -260,6 +262,8 @@ void handle_messages(ServerContext& ctx, const httplib::Request& req, httplib::R
 
 void register_anthropic_routes(ServerContext& ctx) {
     ctx.svr.Post("/v1/messages/count_tokens", [&ctx](const httplib::Request& req, httplib::Response& res) {
+        const auto lease = acquire_request_lease(ctx, res, false);
+        if (!lease) return;
         try {
             const Request q = from_anthropic(json::parse(req.body), ctx.opt.think_default);
             res.set_content(json({{"input_tokens", prompt_of(ctx, q).size()}}).dump(), "application/json");
