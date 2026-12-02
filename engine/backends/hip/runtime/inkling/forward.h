@@ -30,7 +30,7 @@ class Prof;
 class Forward {
 public:
     // Tokens of one prompt chunk; also the cells a local layer's ring holds beyond its window
-    static constexpr int kChunk = 128;
+    static constexpr int kChunk = 1024;
 
     // Called with a named intermediate (the oracle's trace names: Qcur, Kcur, Vcur, Rcur, attn_out, ffn_inp, ffn_out,
     // l_out, result_norm) and the visit slot, for the last token of a call; only when set
@@ -69,7 +69,7 @@ private:
     using Ptr = const float*;
     struct Slot {
         float *hist_k, *hist_v, *hist_o, *hist_f;  // [taps-1][channels]
-        float *K, *V;                              // [ring or max_ctx][n_head_kv x head_dim]
+        _Float16 *K, *V;                           // [ring or max_ctx][n_head_kv x head_dim]
     };
 
     float* alloc(size_t floats);
@@ -82,7 +82,7 @@ private:
     void copy_rows(float* dst, int64_t dst_pitch, const float* src, int64_t src_pitch, int64_t width, int rows);
 
     enum class Logits { None, Last, All };
-    void run(const int32_t* tokens, int n, Logits logits);
+    void run(const int32_t* tokens, int n, Logits logits, bool keep_out = true);
     void embed_upload(const int32_t* tokens, int n);
     void embed(const int32_t* tokens, int n);
     // Decode of one token without a host synchronization inside the pass: the experts are chosen on the device and the
@@ -96,13 +96,19 @@ private:
     void norm_mixed(const DevLayer& L, uint32_t ip);
     void norm_inputs(const DevLayer& L, bool messages);
     // TONA_INKLING_FUSE: bit mask of the fusions of the decode pass (each one measured on its own)
-    static constexpr unsigned kFuseCopies = 1, kFuseCtrl = 2, kFuseCtl2 = 8, kFuseRows = 16, kFuseMix = 32;
-    bool messages_ = false;
+    static constexpr unsigned kFuseCopies = 1, kFuseCtrl = 2, kFuseCtl2 = 8, kFuseRows = 16, kFuseMix = 32,
+                              kFuseTurbo = 128;
+    bool messages_ = false, qa_done_ = false, ffn_q8_done_ = false, skip_last_moe_ = false;
     const int64_t* posp() const { return decoding_ ? pos_dev_ : nullptr; }
     uint32_t begin_pass(uint32_t prelude_nb, int64_t bs);
     void loop_passes();
     void layer(uint32_t slot, uint32_t ip, bool messages);
+    void layer_ffn_tail(uint32_t slot, const DevLayer& L);
+    void layer_ffn_prep(const DevLayer& L, bool messages, bool turbo);
     void attention_inputs(uint32_t ip, bool messages);
+    void attention_inputs_msg_fast(const DevLayer& L);
+    void attention_inputs_slow(const DevLayer& L, int nq, bool messages);
+    bool try_small_mv_batch(const DevLayer& L);
     void attention(uint32_t slot, uint32_t ip);
     void attention_qkvr(const DevLayer& L, Slot& S, uint32_t slot);
     void moe(const DevLayer& L, uint32_t slot);
@@ -143,6 +149,7 @@ private:
     // int8 inputs of the attention matvecs (TONA_INKLING_QA): Q, K, V, gate and the output projection take x rounded to
     // int8 like the experts do; slot 0..2 the three inputs of a visit, slot 3 the attention output
     float* gemm_scratch_ = nullptr;  // partial sums of the split small GEMM
+    float* attn_scratch_ = nullptr;  // split-K partials of decode GQA attention
     bool qa_ = false;
     int8_t* qa_q_[4] = {};
     tona::gpu::Q8Meta* qa_m_[4] = {};
@@ -150,7 +157,9 @@ private:
     void mmq(const DevMat& m, const float* x, float* y, int slot);
     tona::gpu::Q8Meta *xm_ = nullptr, *xm2_ = nullptr;
     int32_t* ident_dev_ = nullptr;
-    float* logits_pin_ = nullptr;
+    float *logits_pin_ = nullptr, *embed_pin_ = nullptr;
+    int32_t *moe_idx_pin_ = nullptr, *moe_tok_pin_ = nullptr, *moe_pair_pin_ = nullptr;
+    float *moe_wt_pin_ = nullptr, *moe_w_pin_ = nullptr;
     ihipStream_t* cap_ = nullptr;
     hipGraphExec* exec_ = nullptr;
     int T_ = 1;        // tokens of the current call

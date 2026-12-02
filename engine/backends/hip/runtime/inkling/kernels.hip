@@ -147,13 +147,31 @@ __device__ void mix_softmax(MixShared& sh, int ns, int d) {
     for (int s = 0; s < ns; s++) sh.prob[s] /= sum;
 }
 
+__device__ void mix_write_out(const DepthMix& a, const float (&v)[kMaxPer], float ss2, int t) {
+    const int d = a.d, wave = threadIdx.x / kWave, lane = threadIdx.x % kWave, nw = kMixThreads / kWave;
+    const float* w = a.norm[blockIdx.x];
+    const float f = w ? 1.0f / sqrtf(block_sum(ss2) / d + a.norm_eps) : 1.0f;
+    float* out = a.out + ((int64_t)t * a.nq + blockIdx.x) * d;
+    int8_t* q8_q = a.tokens == 1 ? a.q8_q[blockIdx.x] : nullptr;
+    tona::gpu::Q8Meta* q8_m = a.tokens == 1 ? a.q8_m[blockIdx.x] : nullptr;
+    for (int b = wave, k = 0; b * kWave < d; b += nw, k++) {
+        const int i = b * kWave + lane;
+        const float y = i < d ? (w ? v[k] * f * w[i] : v[k]) : 0.0f;
+        if (i < d) out[i] = y;
+        if (q8_q) quantize_q8_warp(y, i, d, q8_q, q8_m);
+    }
+}
+
 __global__ void __launch_bounds__(kMixThreads) k_depth_mix_batched(DepthMix a) {
     __shared__ MixShared sh;
     const int d = a.d, ns = a.nb + 1, t = blockIdx.y;
+    const int wave = threadIdx.x / kWave, lane = threadIdx.x % kWave, nw = kMixThreads / kWave;
     const float* q = a.queries + (int64_t)blockIdx.x * d;
     const MixStates state{a.blocks + t * a.block_stride, a.cur + (int64_t)t * d, a.nb, d};
     float ss[kMaxStates] = {}, dot[kMaxStates] = {};
-    for (int i = threadIdx.x; i < d; i += kMixThreads) {
+    for (int b = wave; b * kWave < d; b += nw) {
+        const int i = b * kWave + lane;
+        if (i >= d) continue;
         const float qi = q[i];
 #pragma unroll
         for (int s = 0; s < kMaxStates; s++)
@@ -166,15 +184,14 @@ __global__ void __launch_bounds__(kMixThreads) k_depth_mix_batched(DepthMix a) {
     if (threadIdx.x == 0) mix_softmax(sh, ns, d);
     __syncthreads();
     float v[kMaxPer], ss2 = 0;
-    for (int i = threadIdx.x, k = 0; i < d; i += kMixThreads, k++) {
+    for (int b = wave, k = 0; b * kWave < d; b += nw, k++) {
+        const int i = b * kWave + lane;
         float acc = 0;
-        for (int s = 0; s < ns; s++) acc += sh.prob[s] * (state(s)[i] * sh.inv[s]);
+        if (i < d)
+            for (int s = 0; s < ns; s++) acc += sh.prob[s] * (state(s)[i] * sh.inv[s]);
         v[k] = acc, ss2 += acc * acc;
     }
-    const float* w = a.norm[blockIdx.x];
-    const float f = w ? 1.0f / sqrtf(block_sum(ss2) / d + a.norm_eps) : 1.0f;
-    float* out = a.out + ((int64_t)t * a.nq + blockIdx.x) * d;
-    for (int i = threadIdx.x, k = 0; i < d; i += kMixThreads, k++) out[i] = w ? v[k] * f * w[i] : v[k];
+    mix_write_out(a, v, ss2, t);
 }
 
 // One thread per channel walks the tokens in order and keeps the last taps-1 inputs in registers
@@ -196,6 +213,48 @@ __device__ void short_conv_channel(const ShortConv& a, int c) {
         for (int i = 0; i < a.taps - 1; i++) in[i] = in[i + 1];
     }
     for (int i = 0; i < a.taps - 1; i++) a.hist[(int64_t)i * a.ch + c] = in[i];
+}
+
+__global__ void k_ctl_norm_rows(CtlNormRows a) {
+    const int t = blockIdx.y, half = blockIdx.x;
+    const float* x = half ? a.b + (int64_t)t * a.b_stride : a.a + (int64_t)t * a.d;
+    float* out = a.out + ((int64_t)t * 2 + half) * a.d;
+    float ss = 0.0f;
+    for (int i = threadIdx.x; i < a.d; i += blockDim.x) ss += x[i] * x[i];
+    const float f = 1.0f / sqrtf(block_sum(ss) / a.d + a.eps);
+    for (int i = threadIdx.x; i < a.d; i += blockDim.x) out[i] = x[i] * f;
+}
+
+__global__ void k_short_conv_2d(ShortConv a) {
+    const int c = blockIdx.x * blockDim.x + threadIdx.x, t = blockIdx.y;
+    if (c >= a.ch || t >= a.tokens) return;
+    const int heads = a.dyn ? a.ch / a.per_head : 0;
+    const float f = 1.0f / sqrtf((float)((a.dyn ? 2 : 1) * a.taps + 1));
+    float in[kMaxTaps];
+    for (int i = 0; i < a.taps; i++) {
+        const int st = t - (a.taps - 1) + i;
+        in[i] = st < 0 ? a.hist[(int64_t)(st + a.taps - 1) * a.ch + c] : a.x[(int64_t)st * a.ch + c];
+    }
+    const float x = in[a.taps - 1];
+    float acc = 0.0f;
+    for (int i = 0; i < a.taps; i++) acc += in[i] * a.w[(int64_t)c * a.taps + i];
+    if (a.dyn) {
+        const float* dyn = a.dyn + ((int64_t)t * heads + c / a.per_head) * a.taps;
+        for (int lag = 0; lag < a.taps; lag++) acc += in[a.taps - 1 - lag] * dyn[lag];
+    }
+    a.out[(int64_t)t * a.ch + c] = (x + acc) * f;
+}
+
+__global__ void k_short_conv_hist(ShortConv a) {
+    const int c = blockIdx.x * blockDim.x + threadIdx.x;
+    if (c >= a.ch) return;
+    const int h = a.taps - 1;
+    float nh[kMaxTaps];
+    for (int i = 0; i < h; i++) {
+        const int st = a.tokens - h + i;
+        nh[i] = st < 0 ? a.hist[(int64_t)(st + h) * a.ch + c] : a.x[(int64_t)st * a.ch + c];
+    }
+    for (int i = 0; i < h; i++) a.hist[(int64_t)i * a.ch + c] = nh[i];
 }
 
 __global__ void k_short_conv(ShortConv a) {
@@ -253,7 +312,8 @@ __global__ void k_kv_write_pair(KvWritePair p) {
     const KvWrite& a = blockIdx.y ? p.v : p.k;
     const int64_t pos = (a.pos_dev ? *a.pos_dev : a.pos0) + blockIdx.x;
     const int64_t cell = a.ring ? pos % a.ring : pos;
-    for (int i = threadIdx.x; i < a.n; i += blockDim.x) a.cache[cell * a.n + i] = a.rows[(int64_t)blockIdx.x * a.n + i];
+    for (int i = threadIdx.x; i < a.n; i += blockDim.x)
+        a.cache[cell * a.n + i] = (_Float16)a.rows[(int64_t)blockIdx.x * a.n + i];
 }
 
 __global__ void k_softcap(float* x, int n_real, int n, float cap) {
@@ -276,12 +336,15 @@ void rms_rows(const RmsRows& a, hipStream_t s) {
     hipLaunchKernelGGL(k_rms_rows, dim3(a.rows), dim3(kThreads), 0, s, a);
 }
 void ctl_norm(const CtlNorm& a, hipStream_t s) { hipLaunchKernelGGL(k_ctl_norm, dim3(2), dim3(kThreads), 0, s, a); }
+void ctl_norm_rows(const CtlNormRows& a, hipStream_t s) {
+    hipLaunchKernelGGL(k_ctl_norm_rows, dim3(2, a.tokens), dim3(kThreads), 0, s, a);
+}
 void clip_rows(const ClipRows& a, hipStream_t s) {
     hipLaunchKernelGGL(k_clip_rows, dim3(a.rows), dim3(kThreads), 0, s, a);
 }
 void depth_mix(const DepthMix& a, hipStream_t s) {
-    static const bool batched = tona::env::integer("TONA_INKLING_MIX", 0) == 2;
-    if (batched)
+    static const int mode = (int)tona::env::integer("TONA_INKLING_MIX", 2);
+    if (mode >= 2 && a.nb + 1 <= kMaxStates && a.d <= kMaxPer * kMixThreads && a.d % kWave == 0)
         depth_mix_batched(a, s);
     else
         hipLaunchKernelGGL(k_depth_mix, dim3(a.nq, a.tokens), dim3(kThreads), 0, s, a);
@@ -292,6 +355,11 @@ void depth_mix_batched(const DepthMix& a, hipStream_t s) {
     hipLaunchKernelGGL(k_depth_mix_batched, dim3(a.nq, a.tokens), dim3(kMixThreads), 0, s, a);
 }
 void short_conv(const ShortConv& a, hipStream_t s) {
+    if (a.tokens > 1) {
+        hipLaunchKernelGGL(k_short_conv_2d, dim3(blocks(a.ch), a.tokens), dim3(kThreads), 0, s, a);
+        hipLaunchKernelGGL(k_short_conv_hist, dim3(blocks(a.ch)), dim3(kThreads), 0, s, a);
+        return;
+    }
     hipLaunchKernelGGL(k_short_conv, dim3(blocks(a.ch)), dim3(kThreads), 0, s, a);
 }
 void controller_mix(const ControllerMix& a, hipStream_t s) {

@@ -66,6 +66,15 @@ __global__ void k_situ(const float* gu, float* act, int ff, int rows, float beta
     act[i] = a * (lb > 0.0f ? lb * tanhf(u / lb) : u);
 }
 
+__global__ void k_situ_f16(const float* gu, _Float16* act, int ff, int rows, float beta, float lb) {
+    const int64_t i = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= (int64_t)rows * ff) return;
+    const int64_t r = i / ff, j = i % ff;
+    const float g = gu[r * 2 * ff + j], u = gu[r * 2 * ff + ff + j];
+    const float a = beta * tanhf(g / beta) * sigmoid_f(g);
+    act[i] = (_Float16)(a * (lb > 0.0f ? lb * tanhf(u / lb) : u));
+}
+
 __global__ void k_gather_f16(const float* x, const int32_t* tok, _Float16* out, int d) {
     const float* src = x + (int64_t)tok[blockIdx.x] * d;
     for (int i = threadIdx.x; i < d; i += blockDim.x) out[(int64_t)blockIdx.x * d + i] = (_Float16)src[i];
@@ -165,6 +174,10 @@ void route(const Route& a, hipStream_t s) {
 }
 void situ(const Situ& a, hipStream_t s) {
     hipLaunchKernelGGL(k_situ, dim3(blocks((int64_t)a.rows * a.ff)), dim3(kThreads), 0, s, a.gu, a.act, a.ff, a.rows,
+                       a.beta, a.lb);
+}
+void situ_f16(const Situ& a, _Float16* out, hipStream_t s) {
+    hipLaunchKernelGGL(k_situ_f16, dim3(blocks((int64_t)a.rows * a.ff)), dim3(kThreads), 0, s, a.gu, out, a.ff, a.rows,
                        a.beta, a.lb);
 }
 void gather_f16(const float* x, const int32_t* tok, _Float16* out, int rows, int d, hipStream_t s) {
