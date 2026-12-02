@@ -38,10 +38,11 @@ Pass::Pass(Device& dev, Weights& w, const NemotronHMoeModel& m, int64_t max_ctx,
     const NemotronHparams& h = h_;
     const Mamba2Dims D = h.mamba2();
     in_dim_ = (uint32_t)D.in_proj_dim(), conv_dim_ = (uint32_t)D.conv_dim();
-    uint32_t used = 0, experts = 0;
+    uint32_t used = 0, experts = 0, kv_max = 0;
     for (const NemotronLayer& L : m.layers()) {
         used = std::max(used, L.n_used), experts = std::max(experts, L.n_expert);
         ff_max_ = std::max(ff_max_, L.expert_ff);
+        if (L.kind == BoltBlockKind::Attention) kv_max = std::max(kv_max, L.n_kv);
     }
     mvc_ = {false, mma_from_env(), mma_tokens_from_env(), mv5_from_env(), mvg_split_from_env(), h.vocab, used};
     const uint64_t d = h.d, nq = (uint64_t)h.n_head * h.head_dim;
@@ -49,6 +50,10 @@ Pass::Pass(Device& dev, Weights& w, const NemotronHMoeModel& m, int64_t max_ctx,
     R_ = per_token(d), xn_ = per_token(d), y_ = per_token(d);
     zx_ = per_token(in_dim_), xbc_ = per_token(conv_dim_), ys_ = per_token(h.ssm_inner);
     q_ = per_token(nq), o_ = per_token(nq);
+    if (kv_max > 0) {
+        k_tmp_ = dev.floats((uint64_t)BMAX * kv_max * h.head_dim);
+        v_tmp_ = dev.floats((uint64_t)BMAX * kv_max * h.head_dim);
+    }
     rlogits_ = per_token(experts), ids_ = per_token(used), ew_ = per_token(used);
     lat_ = per_token(h.latent), u_ = per_token((uint64_t)used * ff_max_), eout_ = per_token((uint64_t)used * h.latent);
     mixed_ = per_token(h.latent), su_ = per_token(h.shexp_ff), so_ = per_token(d);
@@ -89,7 +94,12 @@ State Pass::make_state() {
 
 void Pass::begin(id<MTLComputeCommandEncoder> enc, const PassIn& in) {
     if (in.nb < 1 || in.nb > (in.prefill ? cap_ : BMAX)) throw std::logic_error("Metal: pass width out of range");
-    if (in.pos + in.nb > max_ctx_) throw std::runtime_error("Metal: context full");
+    if (in.n_batch > 0) {
+        for (int j = 0; j < in.n_batch; j++)
+            if (in.batch[j].pos + in.batch[j].nb > max_ctx_) throw std::runtime_error("Metal: context full");
+    } else if (in.pos + in.nb > max_ctx_) {
+        throw std::runtime_error("Metal: context full");
+    }
     gemm_ = in.prefill;
     for (int t = 0; t < in.nb; t++) tok_.i32()[t] = in.tokens[t];
     nan_.i32()[0] = 0;
@@ -105,7 +115,7 @@ void Pass::layer(id<MTLComputeCommandEncoder> enc, State& st, const PassIn& in, 
     norm(d, L.attn_norm, in.nb);
     switch (L.kind) {
         case BoltBlockKind::Mamba2:
-            mamba2(d, L, slot_of_layer_[l], st, in.nb);
+            mamba2(d, L, slot_of_layer_[l], st, in);
             break;
         case BoltBlockKind::Attention:
             attention(d, L, slot_of_layer_[l], st, in);
@@ -149,6 +159,10 @@ void Pass::norm(Dispatch& d, T w, int nb) {
 
 void Pass::add(Dispatch& d, const Buf& to, const Buf& from, uint32_t n) {
     d.run("add_rows", {to, from}, n, n1(ceil_div(n, 256)), n1(256));
+}
+
+void Pass::copy_f32(Dispatch& d, const Buf& src, const Buf& dst, uint32_t n) {
+    d.run("copy_f32", {src, dst}, n, n1(ceil_div(n, 256)), n1(256));
 }
 
 }  // namespace tona::metal::nh

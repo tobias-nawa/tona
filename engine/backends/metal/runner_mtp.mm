@@ -17,6 +17,12 @@ namespace tona::metal {
 
 const float* Runner::trunk_h(const Slot& s, int64_t q, bool& stale) const {
     const uint64_t hcd = (uint64_t)m_.hp().n_hc * m_.hp().d;
+    if (hpass_per_slot_) {
+        const backend::HLoc at = s.mtp.h_of(q, {s.hpass_n > 0, s.hpass_pos, s.hpass_n});
+        stale = at.src == backend::HSource::Unknown;
+        if (at.src == backend::HSource::Pass) return s.hpass.data() + (uint64_t)at.row * hcd;
+        return at.src == backend::HSource::Saved ? s.hlast.data() : nullptr;
+    }
     const backend::HLoc at = s.mtp.h_of(q, {fw_.s == &s, fw_.pos, fw_.n});
     stale = at.src == backend::HSource::Unknown;
     if (at.src == backend::HSource::Pass) return pass_.residual().f32() + (uint64_t)at.row * hcd;

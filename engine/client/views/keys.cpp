@@ -4,6 +4,7 @@
 
 #include "client/views/keys_internal.h"
 #include "client/views/text.h"
+#include "client/views/view.h"
 
 namespace tona::client {
 
@@ -99,8 +100,15 @@ Action confirmed(UiState& s) {
             return act(ActionKind::Remove, arg);
         case Ask::StopServer:
             return act(ActionKind::StopServer);
-        case Ask::Download:
+        case Ask::Download: {
+            const ModelCard* c = s.offer.find(arg);
+            if (c && !c->policy_url.empty() && !c->policy_accepted) {  // the policy is read and accepted first
+                s.modal = Modal::Policy, s.ask = Ask::Download, s.ask_arg = arg, s.policy_scroll = 0;
+                s.policy = {};
+                return act(ActionKind::FetchPolicy, arg);
+            }
             return act(ActionKind::Download, arg);
+        }
         case Ask::None:
             break;
     }
@@ -134,6 +142,33 @@ Action handle_close(UiState& s, Key key) {
     return {};
 }
 
+// The use-policy dialog: arrows and Space scroll, Enter or a accepts, Esc or n declines (nothing is recorded)
+void policy_scroll_key(UiState& s, Key key) {
+    const int last = std::max(0, (int)policy_lines(s).size() - kPolicyRows);
+    const bool ch = key.code == KeyCode::Char;
+    if (key.code == KeyCode::Up || (ch && key.ch == 'k')) s.policy_scroll--;
+    if (key.code == KeyCode::Down || (ch && key.ch == 'j')) s.policy_scroll++;
+    if (ch && key.ch == ' ') s.policy_scroll += kPolicyRows - 1;
+    if (ch && key.ch == 'b') s.policy_scroll -= kPolicyRows - 1;
+    if (ch && key.ch == 'g') s.policy_scroll = 0;
+    if (ch && key.ch == 'G') s.policy_scroll = last;
+    s.policy_scroll = std::clamp(s.policy_scroll, 0, last);
+}
+
+Action handle_policy(UiState& s, Key key) {
+    policy_scroll_key(s, key);
+    const bool ch = key.code == KeyCode::Char;
+    const bool ready = s.policy.state == PolicyView::State::Ready;  // nothing to accept before the text is here
+    if (ready && (key.code == KeyCode::Enter || (ch && key.ch == 'a'))) {
+        const std::string arg = s.ask_arg;
+        s.modal = Modal::None, s.ask = Ask::None;
+        return act(ActionKind::AcceptPolicy, arg);
+    }
+    if (key.code == KeyCode::Esc || key.code == KeyCode::Backspace || (ch && key.ch == 'n'))
+        s.modal = Modal::None, s.ask = Ask::None;
+    return {};
+}
+
 Action handle_modal(UiState& s, Key key) {
     switch (s.modal) {
         case Modal::Help:
@@ -145,6 +180,8 @@ Action handle_modal(UiState& s, Key key) {
             return handle_close(s, key);
         case Modal::Confirm:
             return handle_confirm(s, key);
+        case Modal::Policy:
+            return handle_policy(s, key);
         case Modal::None:
             break;
     }

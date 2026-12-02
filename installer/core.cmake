@@ -23,7 +23,7 @@ add_custom_command(OUTPUT ${CATALOG_DATA}
 # Core without a UI: detection, packages, recommendation, estimate, steps, the flow of the pages and the plan on the
 # command line, backend modules
 set(TONA_CORE_SOURCES)
-foreach(f sys hw speed disk pkgs plan config steps context_plan report catalog model_fetch licence unit release_steps
+foreach(f sys hw speed disk pkgs plan config steps context_plan report catalog model_fetch licence policy/use_policy unit release_steps
          autostart flow space room describe step_text cli_args cli_plan start port progress shell_path)
     list(APPEND TONA_CORE_SOURCES ${TONA_INSTALLER_DIR}/core/${f}.cpp)
 endforeach()

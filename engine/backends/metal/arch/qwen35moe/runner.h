@@ -16,9 +16,12 @@ struct Slot {
     std::vector<int32_t> tokens, pass, snap_tokens;  // accepted, of the pass awaiting commit, of the save point
     int64_t pos = 0, snap_pos = 0;
     bool snap = false;
-    // MTP layer (backend/mtp_track.h, as the Coder's Slot): its last h (hout) and the target's h at mtp.hlast_pos
+    // MTP layer (backend/mtp_track.h, as the Coder's Slot): its last h (hout), the target's h at mtp.hlast_pos, and
+    // this slot's residual rows [hpass_pos, hpass_pos + hpass_n) kept across other slots' passes in forward_multi (#5)
     backend::MtpTrack mtp;
-    std::vector<float> hout, hlast;
+    std::vector<float> hout, hlast, hpass;
+    int64_t hpass_pos = 0;
+    int hpass_n = 0;
 };
 
 // Bytes of one slot's layout, for stashes
@@ -26,7 +29,7 @@ struct Layout {
     uint64_t recurrent = 0;  // all buffers of one Recurrent
     uint64_t kv = 0;         // one position of K (or V) in one attention layer
     uint32_t n_attn = 0;
-    uint64_t kv_row() const { return n_attn * 2 * kv; }
+    uint64_t kv_row() const { return (uint64_t)n_attn * 2 * kv; }
 };
 
 class Runner {
@@ -64,6 +67,7 @@ public:
 
 private:
     void run(Slot& s, const int32_t* tok, int nb, const Buf& logits, bool backup);
+    void run_batch(const int* slots, const int* n, int k, const int32_t* tok, bool backup);
     void prefill_chunk(Slot& s, const int32_t* tok, int nb, std::vector<float>* nll, size_t at, int64_t total);
     void by_layer(State& st, const PassIn& in);
     void nll_of(const int32_t* next, int t0, int n, float* out);
@@ -94,6 +98,9 @@ private:
         int64_t pos = 0;
         int n = 0;
     } fw_;  // the rows of the target's residual after the last pass: its h at [pos, pos + n) of slot s
+    // TONA_METAL_HPASS_PER_SLOT=0 restores the single shared fw_ (stale h on slots 0..k-2 in multi-slot decode) for A/B
+    bool hpass_per_slot_ = env::integer("TONA_METAL_HPASS_PER_SLOT", 1) != 0;
+    bool batch_multi_ = env::integer("TONA_METAL_BATCH_MULTI", 1) != 0;
     int64_t mtp_passes_ = 0, mtp_stale_ = 0;
 };
 

@@ -30,10 +30,11 @@ jobs:
       - name: Prior art in the pull request text
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         # --online asks arxiv.org and github.com whether the links exist; network errors are warnings, never findings
-        run: python3 tools/gates/prior_art.py --online
+        run: PR_BASE="$(scripts/pr-base.sh "$EVENT" "$BASE_REF")" python3 tools/gates/prior_art.py --online
 
   pr-text:
     # The `AI use:` line of the template is filled in (tools/gates/pr_text.py), the title is a

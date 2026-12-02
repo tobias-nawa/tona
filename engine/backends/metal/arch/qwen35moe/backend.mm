@@ -2,11 +2,13 @@
 // prefill in chunks, the MTP layer inside the model file (TONA_NO_MTP=1 leaves it out). Not yet: DFlash (throws, as the
 // interface allows, docs/backends/README.md#interface-contract).
 #include <algorithm>
+#include <cstring>
 #include <stdexcept>
 #include <string>
 
 #include "backends/metal/arch/qwen35moe/runner.h"
 #include "backends/metal/metal.h"
+#include "backends/metal/pass.h"
 #include "base/env.h"
 #include "core/host_logits.h"
 
@@ -31,8 +33,8 @@ int chunk_from_env() { return (int)std::clamp<int64_t>(env::integer("TONA_PREFIL
 
 // Pass costs of Ornith Q4_K_M on the M1 Max at a 3,500-token depth with grouped decode attention, medians of 3 rounds
 // (tona-bench --mtp embedded, research/measurements/2026-11-27-mac-attend-group.md); the fill is its value at width 3
-// (2.0 to 4.4 ms over the widths), as the Coder's table takes it. Across conversations the slots run one after the
-// other, so the pass of N tokens is taken as one of width N, as on the Coder's path.
+// (2.0 to 4.4 ms over the widths), as the Coder's table takes it. forward_multi runs each slot in its own pass, so
+// serial_multi lets each slot plan its draft width independently up to BMAX (#5; TONA_METAL_SERIAL_MULTI=0 for A/B).
 const backend::PassCosts& ornith_pass_costs() {
     static const backend::PassCosts c = [] {
         const double ms[backend::BMAX + 1] = {0, 26.1, 39.3, 48.8, 57.6, 68.3, 80.0, 90.0, 97.6};
@@ -40,6 +42,11 @@ const backend::PassCosts& ornith_pass_costs() {
         std::copy(ms, ms + backend::BMAX + 1, p.pass);
         std::copy(ms, ms + backend::BMAX + 1, p.multi);
         p.step = 1.56, p.fill = 2.7;
+        const char* v = env::text("TONA_METAL_SERIAL_MULTI");
+        // With batched multi-sequence passes on, slots share one BMAX pass (serial_multi = false); when off, resident
+        // weights run per-slot passes up to BMAX. Explicit TONA_METAL_SERIAL_MULTI=0/1 overrides for A/B.
+        p.serial_multi = (!v || !*v || std::strcmp(v, "auto") == 0) ? !batch_multi_from_env()
+                                                                    : env::integer("TONA_METAL_SERIAL_MULTI", 1) != 0;
         return p;
     }();
     return c;

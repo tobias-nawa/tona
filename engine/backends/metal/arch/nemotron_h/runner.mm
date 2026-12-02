@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "backends/metal/pass.h"
 #include "base/nan_guard.h"
 #include "core/host_logits.h"
 #include "core/memory/snap_layout.h"
@@ -61,7 +62,8 @@ Runner::Runner(Device& dev, Weights& w, const NemotronHMoeModel& m, int64_t max_
       layout_(layout_of(m)),
       max_ctx_(max_ctx),
       vocab_(m.hp().vocab),
-      chunk_(chunk) {
+      chunk_(chunk),
+      batch_multi_(batch_multi_from_env()) {
     logits_ = dev.floats((uint64_t)BMAX * backend::SMAX * vocab_);
     for (int i = 0; i < seqs; i++) {
         slots_.push_back(std::make_unique<Slot>());
@@ -96,12 +98,44 @@ void Runner::run(Slot& s, const int32_t* tok, int nb, const Buf& logits, bool ba
     nan::report("router logits", n, "position " + std::to_string(s.pos));
 }
 
+void Runner::run_batch(const int* slots, const int* n, int k, const int32_t* tok, bool backup) {
+    BatchSlot batch[backend::SMAX];
+    int total = 0;
+    for (int i = 0; i < k; i++) {
+        Slot& s = *slots_[slots[i]];
+        batch[i] = {&s.st, s.pos, total, n[i]};
+        total += n[i];
+    }
+    @autoreleasepool {
+        id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
+        for (int i = 0; i < k; i++)
+            if (backup && n[i] > 1) blit_all(cb, batch[i].st->live, batch[i].st->backup);
+        id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+        const PassIn in{tok, total, 0, logits_, false, batch, k};
+        pass_.begin(enc, in);
+        for (uint32_t l = 0; l < pass_.layers(); l++) pass_.layer(enc, *batch[0].st, in, l);
+        pass_.finish(enc, in);
+        [enc endEncoding];
+        finish(cb);
+    }
+    for (int i = 0; i < k; i++) slots_[slots[i]]->pass.assign(tok + batch[i].row0, tok + batch[i].row0 + n[i]);
+    const uint32_t nr = pass_.router_nans();
+    nans_ += nr;
+    nan::report("router logits", nr, "position " + std::to_string(batch[0].pos));
+}
+
 const float* Runner::forward(const int* slots, const int* n, int k, const int32_t* tok, bool backup) {
     dev_.touch();
     if (k < 1 || k > seqs()) throw std::logic_error("Metal backend: forward over no or too many slots");
+    int total = 0;
     for (int i = 0; i < k; i++) {
         if (!at(slots[i]).pass.empty()) throw std::logic_error("Metal backend: forward without commit");
         if (n[i] < 1 || n[i] > BMAX) throw std::logic_error("Metal backend: pass width outside 1..8");
+        total += n[i];
+    }
+    if (batch_multi_ && k > 1 && total <= BMAX) {
+        run_batch(slots, n, k, tok, backup);
+        return logits_.f32();
     }
     uint64_t row = 0;
     for (int i = 0; i < k; i++) {
@@ -245,7 +279,7 @@ void Runner::stash(backend::HostSnap& out) const {
     for (const Buf& b : buffers(s.st.saved)) std::memcpy(p, b.b.contents, b.b.length), p += b.b.length;
     std::memset(p, 0, 4);
     const uint64_t kvb = s.snap_pos * layout_.kv;
-    out.kv.resize(layout_.n_attn * 2 * kvb);
+    out.kv.resize((uint64_t)layout_.n_attn * 2 * kvb);
     uint8_t* k = out.kv.data();
     for (uint32_t i = 0; i < layout_.n_attn; i++) {
         std::memcpy(k, s.st.kv_k[i].b.contents, kvb), k += kvb;

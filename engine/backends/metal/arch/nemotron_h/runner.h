@@ -21,7 +21,7 @@ struct Layout {
     uint64_t recurrent = 0;  // all buffers of one Recurrent
     uint64_t kv = 0;         // one position of K (or V) in one attention layer
     uint32_t n_attn = 0;
-    uint64_t kv_row() const { return n_attn * 2 * kv; }
+    uint64_t kv_row() const { return (uint64_t)n_attn * 2 * kv; }
 };
 
 class Runner {
@@ -50,6 +50,7 @@ public:
 
 private:
     void run(Slot& s, const int32_t* tok, int nb, const Buf& logits, bool backup);
+    void run_batch(const int* slots, const int* n, int k, const int32_t* tok, bool backup);
     void prefill_chunk(Slot& s, const int32_t* tok, int nb, std::vector<float>* nll, size_t at, int64_t total);
     void by_layer(State& st, const PassIn& in);
     void nll_of(const int32_t* next, int t0, int n, float* out);
@@ -66,6 +67,7 @@ private:
     std::vector<std::unique_ptr<Slot>> slots_;
     int cur_ = 0;
     uint64_t nans_ = 0;
+    bool batch_multi_ = true;  // TONA_METAL_BATCH_MULTI (backend/metal/pass.h)
 };
 
 }  // namespace tona::metal::nh
