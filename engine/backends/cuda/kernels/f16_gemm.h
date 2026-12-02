@@ -105,9 +105,13 @@ __device__ __forceinline__ void f16_store(const IkGemmArgs& a, const IkGemmTask&
 #pragma unroll
             for (int nt = 0; nt < NT; ++nt) {
                 const int col = n0 + (wn * NT + nt) * 8 + (lane & 3) * 2;
-                if (col + 1 < a.out_rows)
-                    *reinterpret_cast<float2*>(&a.y[pair * a.out_rows + col]) = {acc[mt][nt][r * 2],
-                                                                                 acc[mt][nt][r * 2 + 1]};
+                float* dst = &a.y[pair * a.out_rows + col];
+                if (col + 1 < a.out_rows && (a.out_rows & 1) == 0) {
+                    *reinterpret_cast<float2*>(dst) = {acc[mt][nt][r * 2], acc[mt][nt][r * 2 + 1]};
+                } else {  // an odd number of rows: a row starts at an odd float, so no 8-byte store
+                    if (col < a.out_rows) dst[0] = acc[mt][nt][r * 2];
+                    if (col + 1 < a.out_rows) dst[1] = acc[mt][nt][r * 2 + 1];
+                }
             }
         }
 }
@@ -131,6 +135,7 @@ struct F16Copy {
     const uint8_t* src[N];
     int dst[N];    // element offset in the swizzled tile
     int bytes[N];  // 16, or 0 for a row past the matrix (zero fill)
+    int col[N];    // element column of the piece in a chunk, for the k tail
     // rows: first row of the tile in the source, row_elems: elements per source row, n_rows: rows the source has
     __device__ __forceinline__ void init(const __half* base, int64_t row_bytes, int row0, int n_rows) {
 #pragma unroll
@@ -139,15 +144,16 @@ struct F16Copy {
             const bool valid = row0 + r < n_rows;
             src[j] =
                 reinterpret_cast<const uint8_t*>(base) + (valid ? (int64_t)(row0 + r) * row_bytes : 0) + (int64_t)c * 2;
-            dst[j] = ik_h_swz(r, c), bytes[j] = valid ? 16 : 0;
+            dst[j] = ik_h_swz(r, c), bytes[j] = valid ? 16 : 0, col[j] = c;
         }
     }
-    __device__ __forceinline__ void issue(__half* tile, int k0) const {
+    // k: elements per source row; a piece past it (the last chunk of a k that is no multiple of 64) is zero filled
+    __device__ __forceinline__ void issue(__half* tile, int k0, int k) const {
 #pragma unroll
         for (int j = 0; j < N; ++j) {
             const uint32_t d = kern::tc_smem_u32(tile + dst[j]);
             asm volatile("cp.async.cg.shared.global [%0], [%1], 16, %2;\n" ::"r"(d), "l"(src[j] + (int64_t)k0 * 2),
-                         "r"(bytes[j]));
+                         "r"(k0 + col[j] < k ? bytes[j] : 0));
         }
     }
 };
@@ -169,7 +175,7 @@ static __global__ void __launch_bounds__(F16Shape<BM, BN, MTW, NTW>::THREADS) k_
     const IkGemmTask tk{0, 0, m0, min(BM, a.dense_n - m0)};
     const int n0 = blockIdx.y * BN;
     float acc[MT][NT][4] = {};
-    const int n_chunks = a.k / kIkGemmBk;
+    const int n_chunks = (a.k + kIkGemmBk - 1) / kIkGemmBk;  // a k tail is zero filled (k % 8 == 0)
     constexpr int THREADS = F16Shape<BM, BN, MTW, NTW>::THREADS;
     F16Copy<BM, THREADS> ca;
     F16Copy<BN, THREADS> cw;
@@ -177,8 +183,8 @@ static __global__ void __launch_bounds__(F16Shape<BM, BN, MTW, NTW>::THREADS) k_
     cw.init(reinterpret_cast<const __half*>(a.w), a.row_bytes, n0, a.out_rows);
     for (int c = 0; c < ST - 1; ++c) {  // the first ST - 1 chunks (an empty group when the matrix is shorter)
         if (c < n_chunks) {
-            ca.issue(s.a[c], c * kIkGemmBk);
-            cw.issue(s.w[c], c * kIkGemmBk);
+            ca.issue(s.a[c], c * kIkGemmBk, a.k);
+            cw.issue(s.w[c], c * kIkGemmBk, a.k);
         }
         asm volatile("cp.async.commit_group;\n");
     }
@@ -187,8 +193,8 @@ static __global__ void __launch_bounds__(F16Shape<BM, BN, MTW, NTW>::THREADS) k_
         __syncthreads();  // and every warp is done with chunk i - 1, whose buffer the next load takes
         const int nxt = i + ST - 1;
         if (nxt < n_chunks) {
-            ca.issue(s.a[nxt % ST], nxt * kIkGemmBk);
-            cw.issue(s.w[nxt % ST], nxt * kIkGemmBk);
+            ca.issue(s.a[nxt % ST], nxt * kIkGemmBk, a.k);
+            cw.issue(s.w[nxt % ST], nxt * kIkGemmBk, a.k);
         }
         asm volatile("cp.async.commit_group;\n");
         if constexpr (ACC16)

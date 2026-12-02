@@ -1,0 +1,96 @@
+// dense_gemm (the batched prefill's matrix product, F16 tensor cores with F32 accumulate) against a
+// double dot product, for F16 and F32 matrices over odd shapes (rows or k no multiple of the tile, k no multiple of 8),
+// and the property the prompt cache needs: a token's row is the same bits whatever number of tokens the call has. Needs
+// the GPU, no model file.
+#include <cuda_fp16.h>
+#include <cuda_runtime.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <random>
+#include <vector>
+
+#include "backends/cuda/device.h"
+#include "backends/cuda/gemm/dense_gemm.h"
+
+namespace {
+
+using namespace tona::cuda;
+std::mt19937 rng(11);
+
+template <class T>
+DevBuf upload(const std::vector<T>& v) {
+    DevBuf b(std::max<size_t>(v.size() * sizeof(T), 4));
+    cuda_check(cudaMemcpy(b.raw(), v.data(), v.size() * sizeof(T), cudaMemcpyHostToDevice), "upload");
+    return b;
+}
+
+struct Case {
+    uint32_t type;  // 1: F16 matrix, 0: F32 matrix (decoded to the scratch first)
+    int n_tok, rows, k;
+};
+
+std::vector<float> run(const Case& c, const std::vector<float>& w, const std::vector<__half>& xh, int n_tok) {
+    const size_t wn = static_cast<size_t>(c.rows) * c.k;
+    DevBuf dw = c.type == 1 ? [&] {
+        std::vector<__half> h(wn);
+        for (size_t i = 0; i < wn; ++i) h[i] = __float2half(w[i]);
+        return upload(h);
+    }()
+                            : upload(w);
+    DevBuf dx = upload(xh), dy(std::max<size_t>(static_cast<size_t>(n_tok) * c.rows * 4, 4)), scratch(wn * 2 + 16);
+    cuda_check(cudaMemset(dy.raw(), 0xFF, dy.bytes()), "poison");
+    dense_gemm({c.type, dw.as<uint8_t>(), static_cast<int64_t>(c.k) * (c.type == 1 ? 2 : 4), c.rows, c.k},
+               dx.as<__half>(), dy.as<float>(), n_tok, nullptr, scratch.as<__half>());
+    cuda_check(cudaDeviceSynchronize(), "dense_gemm");
+    std::vector<float> y(static_cast<size_t>(n_tok) * c.rows);
+    cuda_check(cudaMemcpy(y.data(), dy.raw(), y.size() * 4, cudaMemcpyDeviceToHost), "download");
+    return y;
+}
+
+int check(const Case& c) {
+    std::normal_distribution<float> nd(0.f, 1.f);
+    std::vector<float> w(static_cast<size_t>(c.rows) * c.k);
+    for (float& v : w) v = __half2float(__float2half(nd(rng)));  // exact in F16: the decode to F16 loses nothing
+    std::vector<__half> xh(static_cast<size_t>(c.n_tok) * c.k);
+    for (__half& v : xh) v = __float2half(nd(rng));
+    const std::vector<float> y = run(c, w, xh, c.n_tok);
+    double worst = 0;
+    for (int t = 0; t < c.n_tok; ++t)
+        for (int r = 0; r < c.rows; ++r) {
+            double acc = 0, mag = 0;
+            for (int i = 0; i < c.k; ++i) {
+                const double p = static_cast<double>(w[static_cast<size_t>(r) * c.k + i]) *
+                                 __half2float(xh[static_cast<size_t>(t) * c.k + i]);
+                acc += p, mag += std::fabs(p);
+            }
+            worst = std::max(worst, std::fabs(y[static_cast<size_t>(t) * c.rows + r] - acc) / (mag + 1e-30));
+        }
+    // The first token alone (one tile of 32) must give the bits it has inside the call of n_tok tokens (cut invariance)
+    int moved = 0;
+    for (const int n2 : {1, 33, 100}) {
+        if (n2 > c.n_tok) continue;
+        const std::vector<__half> head(xh.begin(), xh.begin() + static_cast<size_t>(n2) * c.k);
+        const std::vector<float> y2 = run(c, w, head, n2);
+        moved += std::memcmp(y2.data(), y.data(), y2.size() * 4) != 0;
+    }
+    const bool ok = worst < 1e-5 && moved == 0;
+    std::printf("type %u tokens %3d rows %3d k %3d: worst relative error %.2e, cut %s%s\n", c.type, c.n_tok, c.rows,
+                c.k, worst, moved ? "CHANGES BITS" : "identical", ok ? "" : "  FAILED");
+    return !ok;
+}
+
+}  // namespace
+
+int main() {
+    int fails = 0;
+    for (const uint32_t type : {1u, 0u})
+        for (const Case c : {Case{type, 1, 64, 64}, Case{type, 5, 33, 96}, Case{type, 32, 7, 200},
+                             Case{type, 33, 130, 64}, Case{type, 64, 96, 1024}, Case{type, 65, 65, 192},
+                             Case{type, 130, 257, 320}, Case{type, 300, 96, 1000}, Case{type, 19, 41, 100}})
+            fails += check(c);
+    std::printf(fails ? "test_cuda_dense_gemm: %d FAILED\n" : "test_cuda_dense_gemm: ok\n", fails);
+    return fails ? 1 : 0;
+}

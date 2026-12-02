@@ -152,11 +152,6 @@ static __global__ void k_f32_to_f16(const float* __restrict__ x, __half* __restr
     if (i < n) y[i] = __float2half_rn(x[i]);
 }
 
-static __global__ void k_f16_to_f32(const __half* __restrict__ x, float* __restrict__ y, int n) {
-    const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < n) y[i] = __half2float(x[i]);
-}
-
 static __global__ void k_silu_mul_to_f16(const float* __restrict__ g, const float* __restrict__ u,
                                          __half* __restrict__ out, int n) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;

@@ -1,7 +1,7 @@
 # Replacing cuBLASLt in the CUDA backend by our own kernels (#193 follow-up)
 
 Decision rule (project rule): cuBLASLt goes if it brings no value over our own kernels. Measured value today (RTX 4090, `LD_PRELOAD` shim whose `dlopen` returns
-null for cublasLt, 3 rounds AB/BA, Inkling measurement file):
+null for cublasLt, 3 rounds AB/BA, the Inkling measurement file `2026-11-30-inkling-cuda-forward.md`, section "Prefill with and without cuBLASLt on CUDA"):
 Coder prefill 1,386 to 1,524 tok/s (4K) and 1,330 tok/s (16K) with the library, 324 to 333 and 275 without it; Inkling does not use it. Without the library
 `available()` is false and `prefill_chunk()` returns 0, so the whole batched prefill is off, not one GEMM.
 
@@ -90,8 +90,56 @@ Segment-level 95 % bounds (t distribution, 14 segments): O-L +0.0048, A-L +0.002
 that is the sampling noise of 2,560 tokens, it shrank with the sample and the means stayed near zero. The bench does not write per-step logits together with the NLL, so top-1
 agreement is only the first decode token (same in all cells above), not a per-step rate.
 
-Decision: F16 accumulate is on by default for the dense matrices (`TONA_CUDA_DENSE_ACC16=0` for F32). A beats the library by about 2 % on the 5060 Ti and passes rule 3 on the real path.
-F32 accumulate stays 1 to 2 % below the library: the library's F32-accumulate rate is not reached by our tile (50.7 against 52.9 TFLOPS), and the wave and tile order are not tuned.
-Open: 4090 A/B, cut-invariance and DET identity of the F16-acc path, per-step top-1 rate.
+Decision (superseded below by the Nemotron-H result): F16 accumulate passes rule 3 on the Coder and beats the library by about 2 % on the 5060 Ti; F32 accumulate stays 1 to 2 % below the library.
 
-Update: F16 accumulate is off by default on every engine. On Nemotron-H the 64-wide chunk sums leave the F16 range (above 65,504) and the prefill produces NaN; `TONA_CUDA_DENSE_ACC16=1` stays as an opt-in for models whose sums stay in range. The F32 path ships; its cost against the library is in [the branch run](2026-12-01-cuda-own-gemm-branch.md).
+### Finding: F16 accumulate gives NaN on Nemotron-H
+
+RTX 5060 Ti, Nemotron-H Bolt 74B, own dense path with F16 chunk sums: every teacher-forced NLL step is NaN (a 4,096-token prompt and a 512-token prompt alike); the same runs with F32 accumulation
+(`TONA_CUDA_DENSE_ACC16=0`) give a finite NLL (0.363 against 0.371 for the library over 16 steps). The chunk sum of 64 products exceeds the F16 maximum of 65,504 on this model's matrices, so the
+apparent prefill gain on Bolt (2,127 against 1,250 tok/s) was garbage. An overflow to NaN is a stability failure on inputs not tested, and the gain on the Coder and Ornith is about 2 %, so
+F32 accumulation is the shipped path in every engine and `TONA_CUDA_DENSE_ACC16=1` is an opt-in for experiments. Ornith, own F16 accumulate against the library, 4 segments of 4K (2,048 pairs):
+mean -0.0014, 95 % upper +0.0061 nat; 16K, 1 segment (512 pairs): +0.0010, upper +0.0028 (the F16 variant, kept as a record).
+
+### Finding: no arm is bit-exact cut-invariant on CUDA, the library included
+
+Coder, 4,096 prompt, `TONA_DETERMINISTIC=1`, md5 of the logits file, 5060 Ti: every arm is repeat-identical (library 013f89c2, own F32 4437d81b, own F16-acc 7a487c4c, two runs each); with the prefill chunk
+width forced to 256 the hash differs for the library (eb44d5f0), for own F32 (19dcd43c) and for own F16-acc (91763f6b; also at 2,048: 4a04c33a, equal at 1,024 and at the default). So the equality of the
+cut does not hold at any of them. The dependence is not in the dense GEMM (a token's row sums in one order whatever the number of tokens: test_cuda_dense_gemm), the cause lies in attention, DeltaNet or
+the experts and is not isolated (pre-existing).
+
+### Finding: the F32 arm stays 1 to 2 % below the library
+
+Prefill, Coder, RTX 5060 Ti, warm round, 3 rounds, spread under 1 tok/s: 4,096 tokens library 663.5, own F32 653 (-1.6 %); 16,384 tokens 566, 558.5 (-1.3 %). The dense calls take 874 ms against
+845 ms for the library over 2,936 calls (the experts run the same code in both arms); the microbenchmark on the dense shape gives 50.7 against 52.9 TFLOPS. In the ablation of the copy loop the gap is
+the cost of the copy addresses and loop overhead of the weight tile, not the tensor-core instruction mix; a fix (tile order, wave quantisation, a persistent kernel) is later work.
+
+### Result: the library removed, every matrix through the own GEMM
+
+`dense_gemm` takes every shape and type: the fused kernel for up to 64 tokens when k is a multiple of 64 and the rows are even, else the weights decode once to F16 and the tile kernel runs with masked row and
+k tails; a plain kernel for k % 8 != 0. The thin shapes (DeltaNet beta and alpha, routers), the F16 expert slices of the per-expert path and the Nemotron-H slices call the same function. Removed: the dlopen
+wrapper, its algorithm cache and `TONA_CUDA_LT_CANON`, the thin-shape kernel `gemm_rows` and its test, the call timing `gemm_diag`, the 32 MiB workspace term in the three plans. No binary links or names cuBLASLt (see
+the check below).
+
+### Result: rule 3 of the library-free path (RTX 5060 Ti, F32 accumulate, own dense and own experts), against the library
+
+Plan (written before the run): the shipped path of `perf/cuda-no-cublaslt` (every matrix and the experts through our kernels, F32 accumulate, grouped experts) against the library arm of main,
+paired teacher-forced NLL of 512 steps after the prompt, `TONA_DETERMINISTIC=0`, pass when the 95 % upper bound is below 0.01 nat. The library arm reuses the NLL files of the earlier runs on the same
+segments (same prompts, same GPU). Coder: 6 segments of 4K (3,072 pairs) and 1 of 16K; Ornith: 4 and 1; Bolt: 4 and 1. Size: the earlier 4K bounds with 2,000 to 7,000 pairs were 0.004 to 0.011, so 2,000+ pairs decide
+near the threshold; the run costs about 30 minutes. Not an A/B of speed (single round, cold expert tiers).
+
+| Model | Prompt | Segments / pairs | Mean | 95 % upper | NaN |
+|---|---|---|---|---|---|
+| Coder IQ1_M | 4,096 | 6 / 3,072 | -0.0021 | +0.0050 | 0 |
+| Coder IQ1_M | 16,384 | 1 / 512 | -0.0003 | +0.0002 | 0 |
+| Ornith Q4_K_M | 4,096 | 8 / 4,096 | +0.0018 | +0.0073 | 0 |
+| Ornith Q4_K_M | 16,384 | 1 / 512 | +0.0006 | +0.0018 | 0 |
+| Nemotron-H Bolt | 4,096 | 4 / 2,048 | -0.0008 | +0.0019 | 0 |
+| Nemotron-H Bolt | 16,384 | 1 / 512 | -0.0001 | +0.0001 | 0 |
+
+All inside 0.01 nat; the Ornith 4K bound is the closest (0.0094, 2,048 pairs). Prefill of the first (cold) round, tok/s, for orientation: Coder 691 to 704 (4K), 594 (16K); Ornith 2,287 to 2,317 (4K), 2,150 (16K);
+Bolt 1,329 to 1,335 (4K), 1,298 (16K); the library arm measured 663 (Coder 4K), 566 (Coder 16K) and about 1,250 (Bolt) on the same card.
+
+Ornith 4K extension (the first four segments gave +0.0094, too close to 0.01 to call): four more segments at offsets 8000, 24000, 40000 and 56000, library arm from a build of the base commit with `TONA_CUDA_OWN_GEMM=0 TONA_CUDA_OWN_MOE=0`,
+quiet check ok before (20:59:53) and after (21:04:32). The four new segments alone: mean +0.0017, upper +0.0097; all eight (4,096 pairs): mean +0.0018, upper +0.0073 over tokens. The eight segment means spread from -0.0134 to +0.0159,
+so the bound over segments (t distribution, 8 segments) is +0.0098: below 0.01, with little margin. Cold-round prefill, library against own: 2,201 to 2,223 against 2,289 to 2,312 tok/s on the four new segments. Repeat identity of the final binary
+(`TONA_DETERMINISTIC=1`, Coder, 4,096-token prompt, 32 generated tokens, two runs): logits hash 24a43ee6a187 both times.
