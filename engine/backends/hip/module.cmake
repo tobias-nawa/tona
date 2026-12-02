@@ -129,9 +129,19 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
         ${CMAKE_CURRENT_LIST_DIR}/runtime/lilicorr_gpu.cpp PROPERTIES LANGUAGE HIP)
     set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/models/nemotron_h/moe_prefill.cpp
         ${CMAKE_CURRENT_LIST_DIR}/models/nemotron_h/moe.cpp PROPERTIES LANGUAGE HIP)
+    # Kolibri 1.1 (kolibri1): sandwich norms, sliding-window ring, NVFP4 sparse attention, raw-logit sigmoid MoE
+    target_sources(tona_gpu PRIVATE ${CMAKE_CURRENT_LIST_DIR}/models/kolibri1/kernel.hip
+        ${CMAKE_CURRENT_LIST_DIR}/models/kolibri1/prefill_kernels.hip
+        ${CMAKE_CURRENT_LIST_DIR}/models/kolibri1/program.cpp ${CMAKE_CURRENT_LIST_DIR}/models/kolibri1/buffers.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/models/kolibri1/layers.cpp ${CMAKE_CURRENT_LIST_DIR}/models/kolibri1/moe.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/models/kolibri1/prefill_layer.cpp)
+    set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/models/kolibri1/program.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/models/kolibri1/buffers.cpp ${CMAKE_CURRENT_LIST_DIR}/models/kolibri1/layers.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/models/kolibri1/moe.cpp ${CMAKE_CURRENT_LIST_DIR}/models/kolibri1/prefill_layer.cpp
+        PROPERTIES LANGUAGE HIP)
     # The architectures this backend serves: one register.cpp per model module, called by the generated
     # register_models() (runtime/arch_registry.h)
-    set(TONA_HIP_MODELS qwen4exp qwen35moe nemotron_h)
+    set(TONA_HIP_MODELS qwen4exp qwen35moe nemotron_h kolibri1)
     set(TONA_HIP_MODEL_DECLS "")
     set(TONA_HIP_MODEL_CALLS "")
     foreach(m IN LISTS TONA_HIP_MODELS)

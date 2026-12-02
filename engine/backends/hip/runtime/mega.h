@@ -200,11 +200,11 @@ private:
     friend class NemotronHState;    // gpu/arch/nemotron_h/state.cpp: the state of the Mamba-2 layers
     friend class LatentMoe;         // gpu/arch/nemotron_h/moe.cpp: Bolt's latent MoE block
     friend class NemotronHProgram;  // gpu/arch/nemotron_h: Bolt's
+    friend class Kolibri1Program;   // backends/hip/models/kolibri1: Kolibri 1.1's
     friend class ProgramDump;
     friend class ProgramUploader;
     friend class ExpertSelect;
     friend class PrefillRun;  // prefill_*.cpp: the prefill driver reads weights, caches and buffers
-
     // --- allocation and uploads (mega_alloc.cpp)
     const void* upload(const TensorInfo& t);
     const float* upload_f32(const TensorInfo& t);
