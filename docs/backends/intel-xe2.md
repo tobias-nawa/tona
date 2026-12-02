@@ -95,7 +95,7 @@ Follow [blueprint.md](blueprint.md). Specific here:
 
 ## The tier it would start at, and what hardware it needs
 
-Tier 3: named owner, off by default (`-DTONA_BACKEND_XE2=ON`), no CI until the owner's machine runs it. Tier 2 needs three stable
+Experimental: named owner, off by default (`-DTONA_BACKEND_XE2=ON`), no CI until the owner's machine runs it. Supported status needs three stable
 months, public CI on a runner with the card and a second person who can build it ([backends/README.md](README.md#time-limits)). The
 maintainers own no Intel hardware: the owner provides card, logs and measurements ([AGENTS.md](../../AGENTS.md#contributing)).
 
