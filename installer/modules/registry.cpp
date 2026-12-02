@@ -3,7 +3,8 @@
 namespace tona::install {
 
 const std::vector<const Module*>& modules() {
-    static const std::vector<const Module*> all = {&hip_gfx1200_module(), &metal_apple_module(), &cpu_module()};
+    static const std::vector<const Module*> all = {&hip_gfx1200_module(), &metal_apple_module(), &cuda_nvidia_module(),
+                                                   &cpu_module()};
     return all;
 }
 

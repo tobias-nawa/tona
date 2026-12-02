@@ -44,9 +44,6 @@ void apply_options(const Options& o, bool interactive, Settings& s) {
     // the settings of a backend named on the command line are its own, not those of a configuration of another one
     if (!o.backend.empty()) s.backend = o.backend;
     s.unit = !o.no_service;
-#ifdef _WIN32
-    s.unit = false;  // no systemd and no login agent here: tona start --foreground runs the server
-#endif
     s.model_from = o.model_from;
     if (!o.port.empty()) s.port = std::stoi(o.port);
     if (o.autostart) s.service = true;

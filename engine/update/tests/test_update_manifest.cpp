@@ -79,7 +79,7 @@ void test_paths() {
             m["files"][0]["path"] = "bin/other";
             m["files"][1]["path"] = "bin/other2";
         },
-        up::server_path_for(up::kPlatform) + " is missing");
+        std::string(up::kServerPath) + " is missing");
 }
 
 void test_platforms() {
@@ -90,8 +90,8 @@ void test_platforms() {
     rejects(
         "any and single platform share a path",
         [](json& m) {
-            m["files"][3]["path"] = m["files"][0]["path"];  // the server of this platform
             m["files"][3]["platform"] = "any";
+            m["files"][3]["path"] = std::string(up::kServerPath);
         },
         "both for any platform");
     rejects(
@@ -113,7 +113,7 @@ void test_platforms() {
     EXPECT(other.ok);
     EXPECT(other.manifest.files.size() == 1 && other.manifest.files[0].asset == "other-platform-tona-server");
     ctx.platform = "linux-x86_64-gfx1100";
-    EXPECT(parse_with(base(), ctx).error.contains("bin/tona-server is missing"));
+    EXPECT(parse_with(base(), ctx).error.contains("bin/tona-server is missing"));  // a Linux-style platform
 }
 
 void test_file_fields() {
@@ -260,7 +260,7 @@ void test_windows_platform() {
         json m = base();
         m["files"] = json::array({{{"asset", "win-server"},
                                    {"path", server_path},
-                                   {"platform", "windows-x86_64"},
+                                   {"platform", std::string(up::kPlatformWindows)},
                                    {"size", 100},
                                    {"sha256", std::string(64, 'e')},
                                    {"mode", "0755"}}});
@@ -268,7 +268,7 @@ void test_windows_platform() {
     };
     up::ManifestContext ctx;
     ctx.now = kNow;
-    ctx.platform = "windows-x86_64";
+    ctx.platform = std::string(up::kPlatformWindows);
     EXPECT(parse_with(windows_manifest("bin/tona-server.exe"), ctx).ok);
     EXPECT(parse_with(windows_manifest("bin/tona-server"), ctx).error.contains("bin/tona-server.exe is missing"));
     EXPECT(up::server_path_for("linux-x86_64-gfx1200") == "bin/tona-server");

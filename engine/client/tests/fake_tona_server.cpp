@@ -19,8 +19,8 @@ int main(int argc, char** argv) try {
             std::from_chars(v.data(), v.data() + v.size(), port);
         }
 #ifdef _WIN32
-    // On Windows test_update_script_service installs fake_tona_server as bin/tona as well; verify the sibling
-    // tona-server.exe (the server of a Windows release has its extension)
+    // On Windows test_update_script_service installs fake_tona_server as bin/tona as well; verify sibling
+    // tona-server.exe
     if (port <= 0 && argc >= 3 && std::string(argv[1]) == "start" && std::string(argv[2]) == "--foreground") {
         std::ifstream srv(std::filesystem::path(argv[0]).parent_path() / "tona-server.exe", std::ios::binary);
         char magic[2] = {};

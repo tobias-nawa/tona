@@ -126,7 +126,7 @@ inline FakeRelease make_release(const std::string& version, uint64_t seq,
     const std::string lock12 = lock.substr(0, 12);
     // In this order: the manifest tests edit the first file (the server) by position
     const std::vector<std::pair<std::string, std::pair<std::string, std::string>>> parts = {
-        {"tona-server", {up::server_path_for(up::kPlatform), "0755"}},
+        {"tona-server", {std::string(up::kServerPath), "0755"}},
         {"tona", {"bin/tona", "0755"}},
         {"rocm-" + lock12 + "-libhip.so.7", {"runtime/libhip.so.7", "0644"}}};
     json files = json::array();

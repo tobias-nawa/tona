@@ -2,11 +2,7 @@
 
 #include <filesystem>
 #include <ostream>
-#include <string>
-
-#ifdef _WIN32
-#include <process.h>  // _getpid
-#endif
+#include <vector>
 
 #include "core/autostart.h"
 #include "core/hw.h"
@@ -50,7 +46,7 @@ void remove_command_link(const fs::path& root, std::ostream& out) {
 }
 
 void remove_unit(bool macos, std::ostream& out) {
-    if (macos) return;  // the LaunchAgent went with set_autostart(off)
+    if (macos) return;  // the LaunchAgent (macOS) or the Run key (Windows) went with set_autostart(off)
     const fs::path unit =
         fs::path(install::home()) / ".config/systemd/user" / (std::string(install::kUnitName) + ".service");
     std::error_code ec;
@@ -60,41 +56,47 @@ void remove_unit(bool macos, std::ostream& out) {
     out << "removed " << unit.string() << "\n";
 }
 
-// Windows deletes no running program but renames it: a program of this installation that is running (this one) goes
-// next to the installation (the same volume, which a rename needs), so that the folder below can be removed. The moved
-// file stays until the next clean-up of that folder. Elsewhere a running file may be removed as any other.
-void move_running_program_away(const fs::path& root, std::ostream& out) {
 #ifdef _WIN32
-    std::error_code ec;
-    const fs::path self = fs::weakly_canonical(install::self_exe(), ec);
-    const fs::path inside = fs::weakly_canonical(root, ec);
-    if (ec || self.empty() || !self.string().starts_with(inside.string())) return;
-    const fs::path away = inside.parent_path() / (".tona-removed-" + std::to_string(_getpid()) + ".exe");
-    fs::rename(self, away, ec);
-    if (!ec) out << "moved the running program to " << away.string() << " (delete it when convenient)\n";
-#else
-    (void)root, (void)out;
-#endif
+// Windows does not delete a program that runs: the files tona.exe of this very run sits in stay, and a detached cmd
+// removes them a few seconds after this process has ended (the ping is the portable sleep of cmd)
+void remove_later(const std::vector<fs::path>& paths, const fs::path& root, bool models, std::ostream& out) {
+    std::string script = "ping -n 4 127.0.0.1 >NUL";
+    for (const fs::path& p : paths) script += " & rmdir /s /q \"" + install::native_path(p.string()) + "\"";
+    if (models) script += " & rmdir \"" + install::native_path(root.string()) + "\"";
+    if (!install::spawn_detached({"cmd.exe", "/S", "/C", script}, {}, "NUL")) {
+        out << "could not schedule the removal of " << install::native_path(root.string()) << "; delete it by hand\n";
+        return;
+    }
+    out << "the program files of this run are removed a few seconds after it ends\n";
 }
+#endif
 
 // Everything in the install directory except the models; with `models` also those and then the directory itself
-std::string remove_installation(const fs::path& root, bool models, std::ostream& out) {
-    move_running_program_away(root, out);
+std::string remove_installation(const fs::path& root, bool models, [[maybe_unused]] std::ostream& out) {
     std::error_code ec;
+    [[maybe_unused]] std::vector<fs::path> locked;
     for (const fs::directory_entry& e : fs::directory_iterator(root, ec)) {
         if (e.path().filename() == "models" && !models) continue;
         fs::remove_all(e.path(), ec);
+#ifdef _WIN32
+        if (ec) locked.push_back(e.path());  // the running program is in there
+        ec.clear();
+#else
         if (ec) return e.path().string() + ": " + ec.message();
+#endif
     }
+#ifdef _WIN32
+    if (!locked.empty()) return remove_later(locked, root, models, out), std::string();
+#endif
     if (models) fs::remove(root, ec);  // only when empty
     return {};
 }
 
 void remove_settings(const Env& env, std::ostream& out) {
     std::error_code ec;
-    const fs::path dir = fs::path(env.conf).parent_path();  // ~/.config/tona: tona.conf and the API key
+    const fs::path dir = fs::path(env.conf).parent_path();  // the settings folder: tona.conf and the API key
     for (const fs::path& p : {dir, fs::path(env.state_dir)})
-        if (fs::exists(p, ec)) fs::remove_all(p, ec), out << "removed " << p.string() << "\n";
+        if (fs::exists(p, ec)) fs::remove_all(p, ec), out << "removed " << install::native_path(p.string()) << "\n";
 }
 
 bool take_flag(std::vector<std::string>& args, const std::string& flag) {
@@ -128,20 +130,20 @@ int run_uninstall(const Env& env, Control& control, const std::vector<std::strin
         *io.out << "server: " << err << "\n";  // nothing to stop is fine
     const std::string off = install::set_autostart(env.macos, env.root, false, false, [&](const std::string&) {});
     if (!off.empty()) *io.out << "autostart: " << off << "\n";
-    remove_unit(env.macos, *io.out);
+    remove_unit(env.background(), *io.out);
     remove_command_link(root, *io.out);
     install::remove_from_path(install::current_path_env(), [&](const std::string& l) { *io.out << l << "\n"; });
     remove_settings(env, *io.out);
     if (const std::string err = remove_installation(root, models, *io.out); !err.empty())
         return *io.err << "tona: " << err << "\n", kExitFailed;
-    *io.out << "removed " << env.root << (models ? " with the models" : ", the models stay in " + env.models_dir)
-            << "\n";
+    *io.out << "removed " << install::native_path(env.root)
+            << (models ? " with the models" : ", the models stay in " + install::native_path(env.models_dir)) << "\n";
     return kExitOk;
 }
 
 std::string version_of_exe(const std::string& exe) {
     const std::string g = fs::path(exe).generic_string();
-    const std::string marker = "/versions/";
+    const std::string marker = "/versions/";  // generic_string: the same on every platform
     const size_t at = g.rfind(marker);
     if (at == std::string::npos) return "dev";
     const size_t start = at + marker.size(), end = g.find('/', start);

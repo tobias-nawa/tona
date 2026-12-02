@@ -739,7 +739,8 @@ jobs:
           Write-Host "plan ok: class $($plan.hardware.class), ram $($plan.hardware.ram_bytes) bytes, no backend"
           exit 0  # the expected exit code 3 of tona setup would otherwise end the step
       - name: Server without a backend
-        # tona-server has no backend on Windows yet: it must open the model, say so and exit 1, not hang or crash.
+        # On Windows tona-server has only the cpu backend, which "auto" never takes: it must open the model, say so
+        # and exit 1, not hang or crash.
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -752,7 +753,7 @@ jobs:
           if (-not $p.WaitForExit(120000)) { Stop-Process -Id $p.Id -Force; throw 'tona-server did not exit within 120 s' }
           Get-Content build/server.err
           if ($p.ExitCode -ne 1) { throw "tona-server exited $($p.ExitCode), expected 1" }
-          if (-not (Select-String -Path build/server.err -Pattern 'built without a backend' -Quiet)) { throw 'the error does not name the missing backend' }
+          if (-not (Select-String -Path build/server.err -Pattern 'no backend is taken automatically' -Quiet)) { throw 'the error does not name the missing backend' }
       - name: Installer
         shell: pwsh
         run: |

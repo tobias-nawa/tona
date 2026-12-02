@@ -62,6 +62,23 @@ compared with a committed screenshot in `app/uitest/baselines/`. CI runs it as t
 | packages: playwright 1.65.2 and greenlet, hash-pinned (`pip --require-hashes`) | `app/uitest/requirements.txt` |
 | browser: Chrome for Testing headless shell 159.0.8154.6, one file with its SHA-256 | `app/uitest/browser.lock.toml`, `setup_browser.py` (into `work/browsers`) |
 
+### Screenshots for a pull request: `just app-shots`
+
+Every change to the UI of tona-app attaches these pictures. One command starts the same fixture and takes every view
+at 1280 and 400 px into `work/app-shots/<view>-<desktop|phone>.png`. It works on any Linux without a GPU and does not
+compare anything: the pictures are for your eyes and the pull request. The views are those of `views.py` plus the ones
+of `shots_views.py` (Sources, canvas, engine loading, note editor, page history, new page, chat about the notes). A
+new view goes into one of the two files.
+
+```sh
+just app-shots                     # work/app-shots/
+DRAFT=<folder> just app-shots      # also <view>-<size>-compare.png: ours left, the design draft's picture right
+```
+
+`DRAFT` is a folder with the draft's pictures named like ours (`chat-open-phone.png`); a view without one is listed and
+skipped. Look at the pictures, fix every deviation from the draft (colours and type are in `app/web/app.css`) or name
+it in the pull request, and list the files there.
+
 - The baselines belong to the CI image (`app/uitest/baselines/PLATFORM`, now ubuntu-24.04): text is drawn a little
   differently on every distribution. On another system `just test-ui` runs the content checks, says so, and takes no
   pictures; `--update` is refused there.

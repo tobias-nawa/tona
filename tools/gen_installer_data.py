@@ -16,7 +16,7 @@ import tomllib
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-KEYS = ("title", "kind", "license", "quality", "repo", "revision", "mtp")
+KEYS = ("title", "kind", "license", "quality", "repo", "revision", "mtp", "dflash")
 SAFE_NAME = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*")
 FILE_KEYS = ("repo", "revision", "save_as")  # optional per file: a byte-equal file pinned in another repository
 

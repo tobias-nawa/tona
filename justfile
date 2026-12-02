@@ -283,6 +283,21 @@ test-ui *args:
     python3 app/uitest/setup_browser.py
     "$venv/bin/python" app/uitest/run.py {{args}}
 
+# Screenshots of every tona-app view at 1280 and 400 px into work/app-shots/ (the browser tests' fixture, any Linux, no GPU); DRAFT=<folder> puts the design draft's pictures beside them (docs/contribute/testing.md)
+[group('app')]
+app-shots *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    venv=work/venv-ui
+    [ -x "$venv/bin/python" ] || python3 -m venv "$venv"
+    "$venv/bin/pip" install -q --require-hashes -r app/uitest/requirements.txt
+    scripts/go.sh -C app build -o ../work/uifixture ./cmd/uifixture
+    python3 app/uitest/setup_browser.py
+    draft=()
+    [ -z "${DRAFT:-}" ] || draft=(--draft "$DRAFT")
+    "$venv/bin/python" app/uitest/run.py --shots work/app-shots "${draft[@]}" {{args}}
+    echo "pictures: work/app-shots/ ($(ls work/app-shots/*.png | wc -l) files)"
+
 # Go tests of tona-app with the race detector, then the cross-compile check for every target system (CI job ubuntu-no-gpu runs it through just test)
 [private]
 _test-app:

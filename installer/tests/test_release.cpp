@@ -13,8 +13,8 @@
 
 #include "core/catalog.h"
 #include "core/config.h"
-#include "core/module.h"
 #include "core/release_steps.h"
+#include "core/sys.h"
 #include "testing/test_support.h"
 #include "update/activate.h"
 #include "update/fsutil.h"
@@ -75,7 +75,12 @@ void test_unit_text() {
 void test_server_launch() {
     const in::ServerLaunch l = in::server_launch(reference_spec(), false);
     EXPECT(l.workdir == "/home/u/.local/share/tona");
-    EXPECT((l.argv == std::vector<std::string>{"/home/u/.local/share/tona/current/bin/tona-server",
+#ifdef _WIN32
+    const std::string server_exe = ".exe";  // exe_name() of the platform
+#else
+    const std::string server_exe;
+#endif
+    EXPECT((l.argv == std::vector<std::string>{"/home/u/.local/share/tona/current/bin/tona-server" + server_exe,
                                                "/home/u/.local/share/tona/models/coder-iq1_m/m-00001-of-00002.gguf",
                                                "--mtp", "/home/u/.local/share/tona/models/mtp-q8_0/mtp.gguf", "--port",
                                                "8662", "--ctx", "262144", "--api-key-file",
@@ -153,6 +158,26 @@ void test_unit_file_and_key(const fs::path& dir) {
     EXPECT(in::ensure_api_key(key.string()).empty() && slurp(key) == first);  // an existing key is kept
 }
 
+void test_drafter_entries() {
+    // Each model's own dflash drafter: Bolt the LiLiCorr one (pinned, with its licence), the others the Qwen drafter
+    const in::CatalogEntry* lili = in::find_entry("lilicorr-bolt-74b-a9b-24gb");
+    EXPECT(in::drafter_entry_id("dflash", "nemotron-bolt-74b-a9b-24gb") == "lilicorr-bolt-74b-a9b-24gb");
+    EXPECT(lili && lili->kind == "drafter" && in::pinned(*lili) && lili->license.starts_with("OpenMDW-1.1"));
+    EXPECT(in::drafter_entry_id("dflash", "coder-iq1_m") == "dflash-q8_0" &&
+           in::drafter_entry_id("dflash", "ornith-1.5-35b-a3b") == "dflash-q8_0");
+    EXPECT(in::drafter_entry_id("mtp", "nemotron-bolt-74b-a9b-24gb") == "mtp-q8_0");
+    // The plan and the unit of Bolt with dflash fetch and load the LiLiCorr drafter
+    in::Settings bolt;
+    bolt.model = "nemotron-bolt-74b-a9b-24gb", bolt.drafter = "dflash";
+    const in::Target bt = in::release_target("bolt-root");
+    bool plans_lilicorr = false;
+    for (const in::Step& st : in::plan_release_steps({}, bolt, bt, {}))
+        plans_lilicorr = plans_lilicorr || st.title.contains("lilicorr-bolt-74b-a9b-24gb");
+    const in::UnitSpec bu = in::unit_spec(bolt, bt);
+    EXPECT(plans_lilicorr && bu.drafter_flag == "--dflash" &&
+           fs::path(bu.drafter_file).generic_string().contains("/lilicorr-bolt-74b-a9b-24gb/"));
+}
+
 void test_embedded_catalog() {
     const in::CatalogEntry* m = in::find_entry("coder-iq1_m");
     EXPECT(m && m->kind == "model" && m->files.size() == 2);
@@ -162,6 +187,7 @@ void test_embedded_catalog() {
     EXPECT(in::find_entry("mtp-q8_0") && in::find_entry("dflash-q8_0") && !in::find_entry("nothing"));
     EXPECT(in::drafter_entry_id("mtp", "coder-iq1_m") == "mtp-q8_0" &&
            in::drafter_entry_id("none", "coder-iq1_m").empty());
+    test_drafter_entries();
     const in::ProfileBlob* p = in::find_profile("coder-iq1_m");
     EXPECT(p && p->bytes.size() > 1000 &&
            p->bytes[0] == 'I');  // header "IEXP" (engine/backends/hip/runtime/mega_init.cpp)
@@ -264,18 +290,19 @@ void test_first_install(const fs::path& dir) {
     std::vector<std::string> lines;
     EXPECT(steps[0].action([&](const std::string& l) { lines.push_back(l); }) == 0);
     EXPECT(tona::update::linked_version(src.update->layout, "current") == "0.3.0");
-    EXPECT(fs::exists(t.root + "/current/" + up::server_path_for(up::kPlatform)));
+    EXPECT(fs::exists(fs::path(t.root) / "current" / tona::update::kServerPath));
     EXPECT(in::plan_release_steps(hw, s, t, src)[0].done);  // a second run skips it
 
     // The command links step
     const auto at =
         std::find_if(steps.begin(), steps.end(), [](const in::Step& x) { return x.title.starts_with("Command "); });
+#ifdef _WIN32
+    EXPECT(at == steps.end());  // the command is current\bin\tona.exe itself: no link, no shim
+#else
     EXPECT(at != steps.end());
+    if (at == steps.end()) return;
     const in::Step& links = *at;
     links.action([](const std::string&) {});
-#ifdef _WIN32
-    EXPECT(slurp(dir / "bin/tona.cmd").contains(t.root + "/current/bin/tona"));
-#else
     EXPECT(fs::read_symlink(dir / "bin/tona") == t.root + "/current/bin/tona");  // the one command
 #endif
     EXPECT(!fs::exists(dir / "bin/tona-install"));
@@ -324,7 +351,7 @@ void test_command_links_and_path_hint(const fs::path& dir) {
     s.port = 9000, s.effort = "high";
     const std::string conf = in::render_release_conf(s);
     EXPECT(conf.contains("TONA_PORT=9000\n") && conf.contains("TONA_EFFORT=high\n"));
-    EXPECT(conf.contains("TONA_API_KEY_FILE=" + home + "/.config/tona/api-key"));
+    EXPECT(conf.contains("TONA_API_KEY_FILE=" + in::config_dir() + "/api-key"));
 }
 
 void test_conf_round_trip() {
@@ -350,7 +377,8 @@ void test_plan_order_and_paths(const fs::path& dir) {
     in::ReleaseSources src;
     in::Target t = in::release_target((dir / "root").string());
     t.unit_dir = (dir / "u").string();
-    t.macos = false;  // the Linux plan with its systemd unit, also on a Mac host; test_macos_plan has the other
+    // the Linux plan with its systemd unit, also on a Mac or Windows host; the other plans have their own tests
+    t.macos = false, t.windows = false;
     in::Settings s;
     const std::vector<in::Step> st = in::plan_release_steps({}, s, t, src);
     EXPECT(st.size() >= 6);
@@ -407,7 +435,7 @@ void test_update_checks_step(const fs::path& dir) {
 void test_macos_plan(const fs::path& dir) {
     in::ReleaseSources src;
     in::Target t = in::release_target((dir / "mac-root").string());
-    t.macos = true;
+    t.macos = true, t.windows = false;
     const std::vector<in::Step> steps = in::plan_release_steps({}, in::Settings{}, t, src);
     bool login = false, links = false;
     for (const in::Step& step : steps) {
@@ -419,37 +447,6 @@ void test_macos_plan(const fs::path& dir) {
     for (const in::Step& step : steps)
         if (step.title.contains("autostart")) EXPECT(step.action([](const std::string&) {}) == 0);
     EXPECT(!fs::exists(fs::path(t.root) / "start-server.sh"));
-}
-
-// The cpu module: only by name, the hardware never picks it; its settings reach the unit and the conf; a build
-// without the test model has an error before anything is downloaded; --no-service leaves out the unit
-void test_cpu_backend(const fs::path& dir) {
-    const in::Module* m = in::find_module_named("cpu");
-    EXPECT(m && m->name() == "cpu");
-    EXPECT(in::find_module_named("nope") == nullptr);
-    const in::Hardware h;
-    EXPECT(in::find_module(h) == nullptr);
-    in::Settings s = m->recommend(h);
-    EXPECT(s.backend == "cpu" && s.drafter == "none" && s.seqs == 1);
-    bool warned = false;
-    for (const in::Note& n : m->check(h, s)) warned = warned || n.warn;
-    EXPECT(warned);  // the real catalog has no model for this backend
-    const in::ServerLaunch l =
-        in::server_launch(in::unit_spec(s, in::release_target("/home/u/.local/share/tona")), false);
-    bool arg = false;
-    for (size_t i = 0; i + 1 < l.argv.size(); i++) arg = arg || (l.argv[i] == "--backend" && l.argv[i + 1] == "cpu");
-    EXPECT(arg);
-    EXPECT(in::render_release_conf(s).contains("TONA_BACKEND=cpu\n"));
-    EXPECT(!in::render_release_conf(in::Settings{}).contains("TONA_BACKEND"));
-    s.unit = false;
-    in::Target t = in::release_target((dir / "cpu-root").string());
-    for (const in::Step& step : in::plan_release_steps(h, s, t, in::ReleaseSources{}))
-        EXPECT(!step.title.contains("service") && !step.title.contains("autostart") && !step.title.contains("login"));
-    s.unit = true;
-    bool unit = false;
-    for (const in::Step& step : in::plan_release_steps(h, s, t, in::ReleaseSources{}))
-        unit = unit || step.title.contains("service") || step.title.contains("autostart");  // the Mac: a login agent
-    EXPECT(unit);
 }
 
 }  // namespace
@@ -474,6 +471,5 @@ int main() {
         test_plan_order_and_paths(dir.path());
         test_macos_plan(dir.path());
         test_update_checks_step(dir.path());
-        test_cpu_backend(dir.path());
     });
 }

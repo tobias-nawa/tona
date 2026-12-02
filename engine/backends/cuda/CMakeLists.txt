@@ -18,6 +18,7 @@ add_library(tona_backend_cuda STATIC
     prefill_moe.cu
     runner.cu
     runner_state.cu
+    attn_calib.cu
     backend.cu
     q4_weights.cu
     q4_seq.cu
@@ -67,6 +68,10 @@ else()
 endif()
 
 # GPU test (not in the unit label: needs a device): rows of the thin GEMM are independent of M
+# Time of the decode attention over split count, context and width (the data of the split model)
+add_executable(tona-attn-sweep attn_sweep.cu)
+target_link_libraries(tona-attn-sweep PRIVATE tona_backend_cuda)
+
 add_executable(test_cuda_gemm_rows tests/test_gemm_rows.cu)
 target_include_directories(test_cuda_gemm_rows PRIVATE ${PROJECT_SOURCE_DIR})
 set_target_properties(test_cuda_gemm_rows PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
@@ -87,6 +92,10 @@ add_executable(test_cuda_matvec tests/test_cuda_matvec.cu)
 target_link_libraries(test_cuda_matvec PRIVATE tona_backend_cuda)
 set_target_properties(test_cuda_matvec PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
 add_test(NAME cuda_matvec COMMAND test_cuda_matvec)
+add_executable(test_cuda_deltanet tests/test_cuda_deltanet.cu)
+target_link_libraries(test_cuda_deltanet PRIVATE tona_backend_cuda)
+set_target_properties(test_cuda_deltanet PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+add_test(NAME cuda_deltanet COMMAND test_cuda_deltanet)
 
 # Types of the grouped expert call follow the layer they belong to (no device needed)
 add_executable(test_cuda_moe_tc_types tests/test_cuda_moe_tc_types.cu)

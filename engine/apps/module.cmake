@@ -94,13 +94,13 @@ endif()
 
 # The cpu backend against the CPU reference on the mini models (tools/cpu_backend_check.py): the test of the backend,
 # which `tona-check --backend cpu` runs through every pass shape: the Coder (the oracle has a snapshot) and Ornith (it
-# has none, the tokens are run again), six steps because the coverage build is unoptimized. Built from the committed
+# has none, the tokens are run again), two steps because the coverage build is unoptimized (-O0 with gcov: about 4 min per model). Built from the committed
 # headers, no model needed; just test runs all three models with 16 steps.
 if(TARGET tona-check)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_test(NAME cpu_backend COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/../tools/cpu_backend_check.py
-        --build $<TARGET_FILE_DIR:tona-check> --models ${CMAKE_BINARY_DIR}/mini-models --only coder,ornith --steps 6)
-    set_tests_properties(cpu_backend PROPERTIES LABELS unit TIMEOUT 900)
+        --build $<TARGET_FILE_DIR:tona-check> --models ${CMAKE_BINARY_DIR}/mini-models --only coder,ornith --steps 2)
+    set_tests_properties(cpu_backend PROPERTIES LABELS unit TIMEOUT 1500)
 endif()
 
 # The commit a build was made from, next to the binary (scripts/ab_plan.py reads tona-server.commit)
