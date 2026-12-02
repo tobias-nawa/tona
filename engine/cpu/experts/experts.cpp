@@ -1,7 +1,6 @@
 #include "cpu/experts/experts.h"
 
 #include <immintrin.h>
-#include <omp.h>
 
 #include <algorithm>
 #include <cmath>
@@ -12,6 +11,7 @@
 #include "cpu/experts/experts_act.h"
 #include "cpu/experts/experts_decode.h"
 #include "cpu/experts/experts_internal.h"
+#include "cpu/team_pool.h"
 
 namespace tona::cpu::detail::avx512 {
 
@@ -216,11 +216,10 @@ void matvec_x(const MatvecJob& a) {
 }
 
 // gate and up (an ungated expert has up only): chunk (expert, 16 rows), y per expert [nb][ff]
-void stage_gate_up(const FfnCtx& c) {
+void stage_gate_up(const FfnCtx& c, Team& team) {
     const FfnArgs& a = c.a;
     const int64_t gchunks = (a.ff + kChunk - 1) / kChunk;
-#pragma omp for schedule(dynamic, 2)
-    for (int64_t k = 0; k < c.ne * gchunks; k++) {
+    team.dynamic(c.ne * gchunks, 2, [&](int64_t k) {
         const int e = (int)(k / gchunks);
         const int64_t r0 = (k % gchunks) * kChunk, r1 = std::min(a.ff, r0 + kChunk);
         const ExpertW& X = a.E[e];
@@ -229,17 +228,16 @@ void stage_gate_up(const FfnCtx& c) {
                       c.s.g.data() + (size_t)e * a.nb * a.ff, a.ff});
         matvec_x({X.t_up, X.up, row_bytes_of(X.t_up, a.d), a.d, r0, r1, a.xq, c.xx, a.d, a.nb, c.mask[e],
                   c.s.u.data() + (size_t)e * a.nb * a.ff, a.ff});
-    }
+    });
 }
 
 // silu(g) * u (ungated: relu(u)^2) -> int8 per (expert, token)
-void stage_activate(const FfnCtx& c) {
+void stage_activate(const FfnCtx& c, Team& team) {
     const FfnArgs& a = c.a;
     const int64_t ff = a.ff;
-#pragma omp for schedule(static)
-    for (int64_t k = 0; k < (int64_t)c.ne * a.nb; k++) {
+    team.blocks((int64_t)c.ne * a.nb, [&](int64_t k) {
         const int e = (int)(k / a.nb), b = (int)(k % a.nb);
-        if (!(c.mask[e] >> b & 1)) continue;
+        if (!(c.mask[e] >> b & 1)) return;
         float* g = a.E[e].gate ? c.s.g.data() + ((size_t)e * a.nb + b) * ff : nullptr;
         const float* u = c.s.u.data() + ((size_t)e * a.nb + b) * ff;
         int8_t* aq = c.s.aq.data() + ((size_t)e * a.nb + b) * ff;
@@ -249,7 +247,7 @@ void stage_activate(const FfnCtx& c) {
         else
             relu2_quant(u, ff, aq, am);
         build_xmeta(c.s.am.data() + ((size_t)e * a.nb + b) * ff / 32, ff / 32, c.xa[(size_t)e * a.nb + b]);
-    }
+    });
 }
 
 // y[0..n) += to_fix(wgt * t[0..n)); the vector path (n = 16) does the same steps as det::to_fix
@@ -267,10 +265,9 @@ void add_weighted_fix(int64_t* y, const float* t, float wgt, int64_t n) {
 }
 
 // down: chunk of 16 rows of y, summed over all experts (no race)
-void stage_down(const FfnCtx& c) {
+void stage_down(const FfnCtx& c, Team& team) {
     const FfnArgs& a = c.a;
-#pragma omp for schedule(dynamic, 4)
-    for (int64_t k = 0; k < (a.d + kChunk - 1) / kChunk; k++) {
+    team.dynamic((a.d + kChunk - 1) / kChunk, 4, [&](int64_t k) {
         const int64_t r0 = k * kChunk, r1 = std::min(a.d, r0 + kChunk);
         float t[8 * kChunk];  // up to 8 tokens per pass
         for (int e = 0; e < c.ne; e++) {
@@ -282,7 +279,7 @@ void stage_down(const FfnCtx& c) {
                 if (c.mask[e] >> b & 1)
                     add_weighted_fix(c.y + b * a.d + r0, t + b * kChunk, a.w[b * c.ne + e], r1 - r0);
         }
-    }
+    });
 }
 
 }  // namespace
@@ -310,12 +307,11 @@ void experts_ffn_fix(const FfnArgs& a, int64_t* y, ExpertScratch& s) {
     for (int e = 0; e < ne; e++)
         for (int b = 0; b < a.nb; b++)
             if (a.w[b * ne + e] != 0.0f) c.mask[e] |= 1u << b;
-#pragma omp parallel num_threads(expert_threads())
-    {
-        stage_gate_up(c);
-        stage_activate(c);
-        stage_down(c);
-    }
+    TeamPool::instance().run(expert_threads(), [&](Team& team) {
+        stage_gate_up(c, team);
+        stage_activate(c, team);
+        stage_down(c, team);
+    });
 }
 
 }  // namespace tona::cpu::detail::avx512
