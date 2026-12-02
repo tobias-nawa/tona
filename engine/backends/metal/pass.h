@@ -192,7 +192,7 @@ private:
     void append_positions(int slot, int64_t pos, int nb, int row0);
     void write_positions(int64_t pos, int nb);  // RoPE tables, completed blocks, tails of the indexer cells
     void mtp_init(const MtpHead& mtp);
-    void part(Dispatch& d, const char* name) {
+    void part(Dispatch& d, const char* name) const {
         if (split) d.enc = split(name);
     }
 

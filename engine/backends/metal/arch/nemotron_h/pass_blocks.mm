@@ -129,7 +129,7 @@ void Pass::attention(Dispatch& d, const NemotronLayer& L, int i, State& st, cons
             if (t > 0) part(d, "attend");
             const AttnFParams p{nh, nkv, hd, (uint32_t)in.pos, t, nb, scale};
             d.run("attend_flat", {q_, st.kv_k[i], st.kv_v[i], o_}, p, MTLSizeMake(std::min(ATTN_SLICE, nb - t), nkv, 1),
-                  n1(32 * (nh / nkv)));
+                  n1(uint64_t{32} * (nh / nkv)));
         }
     } else {
         attend_decode(d, nkv, i, st, in);

@@ -29,7 +29,7 @@ struct Layout {
     uint64_t recurrent = 0;  // all buffers of one Recurrent
     uint64_t kv = 0;         // one position of K (or V) in one attention layer
     uint32_t n_attn = 0;
-    uint64_t kv_row() const { return n_attn * 2 * kv; }
+    uint64_t kv_row() const { return (uint64_t)n_attn * 2 * kv; }
 };
 
 class Runner {
