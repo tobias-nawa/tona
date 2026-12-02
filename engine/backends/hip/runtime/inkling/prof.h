@@ -18,8 +18,9 @@ namespace tona::gpu::inkling {
 class Prof {
 public:
     Prof() : on_(std::getenv("TONA_INKLING_PROF") != nullptr) {}
-    ~Prof() {
-        if (!on_) return;
+    ~Prof() { dump(); }
+    void dump() {
+        if (!on_ || calls_.empty()) return;
         for (const auto& [kind, calls] : calls_) {
             double sum = 0;
             for (const auto& [n, ms] : total_[kind]) sum += ms;
@@ -27,6 +28,7 @@ public:
             for (const auto& [n, ms] : total_[kind])
                 std::fprintf(stderr, "  %-14s %9.3f ms/call %5.1f %%\n", n.c_str(), ms / calls, 100 * ms / sum);
         }
+        calls_.clear(), total_.clear();
     }
     bool on() const { return on_; }
     // kind: "decode" (one token) or "prefill" (a chunk or a verify pass); the tables are kept apart

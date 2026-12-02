@@ -192,7 +192,7 @@ __global__ void __launch_bounds__(kThreads) k_attend_tile(AttendRel a) {
 }  // namespace
 
 bool attend_tile_supported(const AttendRel& a) {
-    return a.nh == kGroup * a.nkv && a.hd == kD && a.rel == kRel && a.tokens > 1;
+    return a.nh == kGroup * a.nkv && a.hd == kD && a.rel == kRel && a.tokens > 8;
 }
 
 void attend_tile(const AttendRel& a, hipStream_t s) {

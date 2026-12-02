@@ -29,10 +29,10 @@ bool can_batch_ctrls(const DevLayer& L, int rank) {
 // cur <- cur - tanh(forget) cur + tanh(gain) msg, gates from down(rmsnorm([cur; msg])); msg of token t at t * 4 d
 void Forward::control(const Ctrl& c, float* cur, const float* msg) {
     const int d = (int)h_.d;
-    if (decoding_ && (fuse_ & kFuseCtl2) && c.down.type == 30 && c.gain.type == 30 && c.forget.type == 30 &&
-        ctl_fused_supported((int)h_.gate_rank)) {  // five launches become two
+    if ((decoding_ || verifying_) && (fuse_ & kFuseCtl2) && c.down.type == 30 && c.gain.type == 30 &&
+        c.forget.type == 30 && ctl_fused_supported((int)h_.gate_rank)) {  // five launches become two
         ctl_fused({cur, ctl_gate_, msg, (const uint16_t*)c.down.w, (const uint16_t*)c.gain.w,
-                   (const uint16_t*)c.forget.w, d, (int)h_.gate_rank, kCtrlEps},
+                   (const uint16_t*)c.forget.w, d, (int)h_.gate_rank, kCtrlEps, T_, 4 * d},
                   st_);
         prof_->mark("c_fused");
         return;
@@ -100,7 +100,7 @@ void Forward::mixed_inputs(const DevLayer& L) {
         mix.norm[0] = L.attn_norm;
     else
         mix.norm[0] = L.q_inp_norm, mix.norm[1] = L.k_inp_norm, mix.norm[2] = L.v_inp_norm;
-    if (qa_ && (fuse_ & kFuseTurbo)) {
+    if (qa_ && decoding_ && (fuse_ & kFuseTurbo)) {
         for (int j = 0; j < nq; j++) mix.q8_q[j] = qa_q_[j], mix.q8_m[j] = qa_m_[j];
         qa_done_ = true;
     }
@@ -195,16 +195,50 @@ bool Forward::try_small_mv_batch(const DevLayer& L) {
 // The matvecs of Q, K, V, R, sink and gate from the inputs (decode: the attention inputs rounded to int8 once)
 void Forward::qkv_matvecs(const DevLayer& L) {
     const int sk = in_ptr_[1] == in_ptr_[0] ? 0 : 1, sv = in_ptr_[2] == in_ptr_[0] ? 0 : 2;
-    if (qa_ && decoding_ && !qa_done_) {
-        qa_quantize(in_ptr_[0], (int)h_.d, 0);
-        if (sk) qa_quantize(in_ptr_[1], (int)h_.d, 1);
-        if (sv) qa_quantize(in_ptr_[2], (int)h_.d, 2);
+    if (qa_ && (decoding_ || verifying_) && !qa_done_) {
+        qa_quantize(in_ptr_[0], T_ * (int)h_.d, 0);
+        if (sk) qa_quantize(in_ptr_[1], T_ * (int)h_.d, 1);
+        if (sv) qa_quantize(in_ptr_[2], T_ * (int)h_.d, 2);
     }
     mmq(L.k, in_ptr_[1], k_, sk), mmq(L.v, in_ptr_[2], v_, sv);
     mmq(L.q, in_ptr_[0], q_, 0);
     if (try_small_mv_batch(L)) return;
     if (!L.local) mm(L.k_conv_proj, in_ptr_[1], kd_), mm(L.v_conv_proj, in_ptr_[2], vd_);
     mm(L.rel, in_ptr_[0], r_), mm(L.sink, in_ptr_[0], sink_);
+}
+
+void Forward::attention_qkvr_fused(const DevLayer& L, Slot& S) {
+    const int64_t ring = L.local ? h_.window + kChunk : 0;
+    qkvr_fused({q_,
+                r_,
+                S.hist_k,
+                S.hist_v,
+                S.K,
+                S.V,
+                k_,
+                v_,
+                L.k_conv,
+                L.v_conv,
+                L.local ? nullptr : kd_,
+                L.local ? nullptr : vd_,
+                L.q_clip,
+                L.rel_clip,
+                posp(),
+                pos_,
+                ring,
+                (int)h_.n_head,
+                (int)h_.n_head_kv,
+                (int)h_.head_dim,
+                (int)h_.rel,
+                (int)h_.conv,
+                h_.qk_clip,
+                h_.rel_clip,
+                h_.rms_eps,
+                h_.log_alpha,
+                (float)h_.log_floor,
+                L.local},
+               st_);
+    prof_->mark("conv_kv");
 }
 
 // Q, K, V and R from the inputs, the short convolutions of K and V, the clips; K and V into the cache of the slot
@@ -214,42 +248,30 @@ void Forward::attention_qkvr(const DevLayer& L, Slot& S, uint32_t slot) {
     qkv_matvecs(L);
     prof_->mark("mv_qkv");
     const int64_t ring = L.local ? h_.window + kChunk : 0;
-    if (decoding_ && (fuse_ & kFuseTurbo) && !tap_ && hd == 128) {
-        qkvr_fused({q_,
-                    r_,
-                    S.hist_k,
-                    S.hist_v,
-                    S.K,
-                    S.V,
-                    k_,
-                    v_,
-                    L.k_conv,
-                    L.v_conv,
-                    L.local ? nullptr : kd_,
-                    L.local ? nullptr : vd_,
-                    L.q_clip,
-                    L.rel_clip,
-                    posp(),
-                    pos_,
-                    ring,
-                    nh,
-                    nkv,
-                    hd,
-                    rel,
-                    taps,
-                    h_.qk_clip,
-                    h_.rel_clip,
-                    h_.rms_eps,
-                    h_.log_alpha,
-                    (float)h_.log_floor,
-                    L.local},
-                   st_);
-        prof_->mark("conv_kv");
-        return;
-    }
+    if (decoding_ && (fuse_ & kFuseTurbo) && !tap_ && hd == 128) return attention_qkvr_fused(L, S);
     const bool rows = decoding_ && (fuse_ & kFuseRows);  // fewer launches, the same arithmetic per element
-    const ShortConv conv_k{S.hist_k, k_, L.k_conv, L.local ? nullptr : kd_, kc_, kv, taps, hd, T};
-    const ShortConv conv_v{S.hist_v, v_, L.v_conv, L.local ? nullptr : vd_, vc_, kv, taps, hd, T};
+    const ShortConv conv_k{S.hist_k,
+                           k_,
+                           L.k_conv,
+                           L.local ? nullptr : kd_,
+                           kc_,
+                           kv,
+                           taps,
+                           hd,
+                           T,
+                           hist_step_ptr(S.hist_k),
+                           (int64_t)hist_floats_};
+    const ShortConv conv_v{S.hist_v,
+                           v_,
+                           L.v_conv,
+                           L.local ? nullptr : vd_,
+                           vc_,
+                           kv,
+                           taps,
+                           hd,
+                           T,
+                           hist_step_ptr(S.hist_v),
+                           (int64_t)hist_floats_};
     if (rows)
         short_conv(conv_k, conv_v, st_);
     else
@@ -299,13 +321,15 @@ void Forward::attention(uint32_t slot, uint32_t ip) {
         mulsig_q8(o_, g_, nh * hd, qa_ ? qa_q_[3] : nullptr, qa_ ? qa_m_[3] : nullptr, st_);
     } else {
         mul_sigmoid(o_, g_, T * nh * hd, st_);
-        if (qa_ && decoding_) qa_quantize(o_, nh * hd, 3);
+        if (qa_ && (decoding_ || verifying_)) qa_quantize(o_, T * nh * hd, 3);
     }
     prof_->mark("mulsig");
     mmq(L.o, o_, oproj_, 3);
     prof_->mark("mv_o");
     if (!turbo) {
-        short_conv({S.hist_o, oproj_, L.post_conv, nullptr, attn_, (int)h_.d, (int)h_.conv, 1, T}, st_);
+        short_conv({S.hist_o, oproj_, L.post_conv, nullptr, attn_, (int)h_.d, (int)h_.conv, 1, T,
+                    hist_step_ptr(S.hist_o), (int64_t)hist_floats_},
+                   st_);
         prof_->mark("conv_o");
         note("attn_out", slot, attn_, h_.d);
     }
@@ -360,6 +384,8 @@ void Forward::layer(uint32_t slot, uint32_t ip, bool messages) {
     const DevLayer& L = w_.layers[ip];
     const int d = (int)h_.d;
     const bool turbo = decoding_ && (fuse_ & kFuseTurbo) && !tap_;
+    if (dspark_) capture_feat(visit_idx_, cur_);
+    visit_idx_++;
     messages_ = messages;
     attention_inputs(ip, messages);
     attention(slot, ip);
@@ -388,7 +414,9 @@ void Forward::layer(uint32_t slot, uint32_t ip, bool messages) {
         prof_->mark("resid2");
         return;
     }
-    short_conv({slots_[slot].hist_f, acc_, L.ffn_post_conv, nullptr, f_, d, (int)h_.conv, 1, T_}, st_);
+    short_conv({slots_[slot].hist_f, acc_, L.ffn_post_conv, nullptr, f_, d, (int)h_.conv, 1, T_,
+                hist_step_ptr(slots_[slot].hist_f), (int64_t)hist_floats_},
+               st_);
     prof_->mark("conv_f");
     note("ffn_out", slot, f_, d);
     ops::axpy(f_, ffn_inp_, 1.0f, T_ * d, st_);

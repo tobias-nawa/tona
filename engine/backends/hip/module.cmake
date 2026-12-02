@@ -22,6 +22,8 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
         ${CMAKE_CURRENT_LIST_DIR}/runtime/inkling/attend_tile.hip
         ${CMAKE_CURRENT_LIST_DIR}/runtime/inkling/ctl_fused.hip
         ${CMAKE_CURRENT_LIST_DIR}/runtime/inkling/decode_fused.hip
+        ${CMAKE_CURRENT_LIST_DIR}/runtime/inkling/dspark_kernels.hip
+        ${CMAKE_CURRENT_LIST_DIR}/runtime/inkling/dspark.hip
         ${CMAKE_CURRENT_LIST_DIR}/runtime/inkling/moe_kernels.hip
         ${CMAKE_CURRENT_LIST_DIR}/runtime/inkling/moe.hip
         ${CMAKE_CURRENT_LIST_DIR}/runtime/inkling/weights.hip
