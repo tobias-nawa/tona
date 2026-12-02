@@ -43,18 +43,20 @@ struct Key {
 // Bytes read from the terminal to keys (escape sequences for arrows, \r and \n as Enter, DEL and ^H as Backspace)
 std::vector<Key> parse_keys(const std::string& bytes);
 
-enum class Modal { None, Help, Close, Confirm };
+enum class Modal { None, Help, Close, Confirm, Policy };
 
 // What a Confirm dialog asks for
 enum class Ask { None, SwitchModel, Restart, Update, Remove, StopServer, Download };
 
 enum class ActionKind {
     None,
-    Quit,         // leave the centre, the server keeps running
-    QuitAndStop,  // leave and stop the server
-    SwitchModel,  // arg: model id (also "back to the previous one" while loading)
-    Download,     // arg: model id
-    Remove,       // arg: model id
+    Quit,          // leave the centre, the server keeps running
+    QuitAndStop,   // leave and stop the server
+    SwitchModel,   // arg: model id (also "back to the previous one" while loading)
+    Download,      // arg: model id
+    FetchPolicy,   // arg: model id; fetch the live use-policy text for the dialog
+    AcceptPolicy,  // arg: model id; the user read the use policy and accepted it: record, then download
+    Remove,        // arg: model id
     StartServer,
     StartOnFreePort,
     RestartServer,
@@ -119,6 +121,13 @@ struct LaunchEntry {
     long long time = 0;
 };
 
+// The live text of a use policy for its dialog, fetched in the background when the dialog opens
+struct PolicyView {
+    enum class State { Loading, Ready, Failed } state = State::Loading;
+    std::string text, sha256;  // normalized live text and its hash
+    bool changed = false;      // the hash differs from the one in the offer data (read on ModelCard::policy_read)
+};
+
 struct UiState {
     // Largest members first: the distribution clang-tidy (clang-analyzer-optin.performance.Padding) rejects padding
     // between a bool or int and a string
@@ -133,6 +142,8 @@ struct UiState {
     std::vector<LanguageShare> languages;  // of the project of the Agents page
     std::vector<LaunchEntry> launches;
     std::vector<Check> checks;  // what tona doctor found, for the "server not running" page
+
+    // Cursors and forms
     ModelFilter filter;
     SettingsForm settings;
     std::string ask_arg;         // model id of a switch or removal
@@ -144,17 +155,18 @@ struct UiState {
     std::string launch_command;  // shown on the Agents page; set by the reducer
     AgentForm agents;
     Offer offer;
+    PolicyView policy;              // what the dialog shows: the live text of the publisher's page
     install::list::ListState list;  // the Models page: sort, search, the cursor by model id
     UpdateInfo update;
     ServerView server;
     Config config;
-
     Tab tab = Tab::Start;
     Modal modal = Modal::None;
     Ask ask = Ask::None;
     int modal_cursor = 0;
-    int project_view = 0;  // 0 all, else projects[project_view - 1]
-    int free_port = 0;     // a port nobody holds, for "start on a free port"
+    int policy_scroll = 0;  // first line shown in the use-policy dialog
+    int project_view = 0;   // 0 all, else projects[project_view - 1]
+    int free_port = 0;      // a port nobody holds, for "start on a free port"
     int width = 80, height = 24;
     int start_cursor = 0;
     bool remember_choice = false;  // Close dialog: do not ask again

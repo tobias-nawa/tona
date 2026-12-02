@@ -31,6 +31,11 @@ Lines view_too_small(const UiState& s);
 
 // Dialog boxes drawn over the content (view_modal.cpp)
 Lines dialog_confirm(const UiState& s);
+// The use-policy step of a download: the statements, the limitations and the full text, scrolled by s.policy_scroll
+Lines dialog_policy(const UiState& s);
+// All lines of that text at the width of the dialog; the dialog shows kPolicyRows of them
+Lines policy_lines(const UiState& s);
+inline constexpr int kPolicyRows = 14;
 Lines dialog_close(const UiState& s);
 
 // Pieces shared by the pages (view_util.cpp)

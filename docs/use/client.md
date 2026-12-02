@@ -55,6 +55,7 @@ Plain text without a terminal, `--json` for data. `tona` without a terminal prin
 | `tona status [--json]` | server state, model, conversations, decode rate, memory |
 | `tona models get <model> [--yes] [--json]` | download one model (and its drafter) without a screen: shows size and licence, asks (`--yes` skips the question; without a terminal and without `--yes` nothing is fetched, exit 4). `--json` prints one JSON object per line: `licence`, `progress` (`line`), then `done`, `error` or `needs_confirm`; a program shows the licence to its user and calls again with `--yes`. A model that is installed already answers `done` with `already_installed` |
 | `tona licence <model>` | the licence of a model: name, link, condition, and the licence text stored next to its files after the download (`TONA-LICENCE.txt`) |
+| `tona accept <model>` | the use policy of a model in full, with the licence and the known limitations; asks, then records the acceptance. The control centre asks the same in its download dialog. Neither the download nor a start of the server goes ahead before the current text is accepted |
 | `tona models [--task ID] [--json]` | the offer with its state: `loaded`, `installed`, `to_download`, `coming` (a task without a model is one `coming` row, exit 0; `--json` has `status` and `coming_note`) |
 | `tona use <model> [--yes] [--no-restart]` | write the model into the settings and restart; with running conversations it asks (or needs `--yes`) |
 | `tona config get <key>`, `set <key> <value>`, `list` | the settings table; values are checked |
