@@ -118,11 +118,19 @@ void IkForward::Impl::attention_core(const Inkling2Visit& v, float* in[3]) {
     st = side[kSideK];
     mv(*L.k, qx_in, vi[1], in[1], kp);
     if (!L.local) mv(*L.k_conv_proj, qx_in, vi[1], in[1], kd);
-    conv(S.hist_k, kp, w32(*L.k_conv), kk, L.local ? nullptr : kd, kvn);
+    {
+        IkConvArgs ca = conv_args(S.hist_k, kp, w32(*L.k_conv), kk, L.local ? nullptr : kd, kvn);
+        if (!wide_pass) ca.trail = S.trail_k.as<float>();
+        run_conv(ca);
+    }
     st = side[kSideV];
     mv(*L.v, qx_in, vi[2], in[2], vp);
     if (!L.local) mv(*L.v_conv_proj, qx_in, vi[2], in[2], vd);
-    conv(S.hist_v, vp, w32(*L.v_conv), vv, L.local ? nullptr : vd, kvn);
+    {
+        IkConvArgs ca = conv_args(S.hist_v, vp, w32(*L.v_conv), vv, L.local ? nullptr : vd, kvn);
+        if (!wide_pass) ca.trail = S.trail_v.as<float>();
+        run_conv(ca);
+    }
     st = side[kSideG];
     mv(*L.gate, qx_in, 0, in[0], sc("g", T * nh * hd));
     st = main_st;
@@ -193,6 +201,7 @@ void IkForward::Impl::attention(const Inkling2Visit& v, float* in[3], float* out
     mv(*L.o, qx_o, 0, o, proj);
     IkConvArgs ca = conv_args(S.hist_o, proj, w32(*L.post_conv), out, nullptr, (int)h.d);
     if (!trace && !v.pushes_block) ca.add = sc("cur", T * h.d);  // the residual add rides in the convolution
+    if (!wide_pass) ca.trail = S.trail_o.as<float>();
     run_conv(ca);
     prof.mark(kPartOproj);
 }
@@ -258,6 +267,7 @@ void IkForward::Impl::run_visit(const Inkling2Visit& v) {
     const size_t d = nt * h.d;
     begin_visit(v);
     float* cur = sc("cur", d);
+    capture_tap((int64_t)v.index, cur);
     float* in[3];
     attention_inputs(v, in);
     prof.mark(kPartInputs);
@@ -274,7 +284,7 @@ void IkForward::Impl::run_visit(const Inkling2Visit& v) {
     note("ffn_inp", v.slot, x, d);
     // Last visit with no logits (prefill chunk): cur is discarded; only the last conv-1 tokens are needed to update
     // hist_f for the next pass (research/77-inkling-speed.md lever 6).
-    const bool tail_only = v.slot == h.n_visits() - 1 && !trace && n_logits == 0 && nt > (int)h.conv;
+    const bool tail_only = can_tail_only(v);
     const int n_all = nt;
     if (tail_only) {
         const int tail = (int)h.conv - 1;
@@ -298,6 +308,7 @@ void IkForward::Impl::run_visit(const Inkling2Visit& v) {
         IkConvArgs ca = conv_args(slots[v.slot].hist_f, nullptr, w32(*L.ffn_post_conv), cur, nullptr, (int)h.d);
         ca.ey = sc("ey", 0), ca.wts = sc("wts", 0), ca.n_used = (int)h.n_used;
         ca.add = x + (size_t)tok_off * h.d;
+        if (!wide_pass) ca.trail = slots[v.slot].trail_f.as<float>();
         run_conv(ca);
         if (tail_only) nt = n_all, tok_off = 0, wide_pass = n_all > 8;
         prof.mark(kPartFfnConv);

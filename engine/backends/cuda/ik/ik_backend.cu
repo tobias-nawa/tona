@@ -127,10 +127,9 @@ public:
     void commit(int m) override {
         const int nb = (int)pending_.size();
         if (m < 1 || m > nb) throw std::logic_error("CUDA inkling2_loop: commit out of range");
-        if (m < nb) {  // roll the histories back to before the pass and run the accepted tokens again
-            fw_->rewind_hist();
-            fw_->set_pos(pos());
-            fw_->forward(pending_.data(), m, 0, nullptr);
+        if (m < nb) {  // zero-replay GPU rollback of convolution histories + position rewind
+            fw_->commit_hist(m);
+            fw_->set_pos(pos() + m);
         }
         tokens_.insert(tokens_.end(), pending_.begin(), pending_.begin() + m);
         pending_.clear();

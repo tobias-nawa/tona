@@ -11,6 +11,7 @@
 #include "backends/cuda/ik/ik_prof.h"
 #include "backends/cuda/kernels/ik_attn.h"
 #include "backends/cuda/kernels/ik_conv.h"
+#include "backends/cuda/kernels/ik_draft_ops.h"
 #include "backends/cuda/kernels/ik_head.h"
 #include "backends/cuda/kernels/ik_mix.h"
 #include "backends/cuda/kernels/ik_moe.h"
@@ -36,6 +37,7 @@ struct IkQuantX {
 // The state of one visit: convolution histories of K, V, the attention output and the MoE output, and the KV cache
 struct IkSlot {
     DevBuf hist_k, hist_v, hist_o, hist_f, kc, vc;
+    DevBuf trail_k, trail_v, trail_o, trail_f;  // [taps - 1 + 8][channels] for zero-replay partial commit
     bool local = false;
 };
 
@@ -109,6 +111,9 @@ struct IkForward::Impl {
     void attention_core(const Inkling2Visit& v, float* in[3]);
     void moe(const Inkling2Layer& L, float* y, float* out);
     void head(int n_logits);
+    int tap_slot(int64_t visit_idx) const;
+    void capture_tap(int64_t visit_idx, const float* src);
+    void capture_final_tap();
     std::vector<const float*> block_ptrs() const;
 
     const Inkling2LoopModel& m;
@@ -140,6 +145,11 @@ struct IkForward::Impl {
     DevBuf row_part_buf;  // 4 regions of kIkRowPartFloats floats (ik_forward.cu)
     float* row_part(cudaStream_t s);
     DevBuf gpairs, gtasks, gcount;  // the GEMM work lists (ik_prefill.cu)
+    std::vector<int64_t> feat_taps;
+    DevBuf feat_buf;  // [max_pass][feat_taps.size()][d] floats on device
+    bool can_tail_only(const Inkling2Visit& v) const {
+        return v.slot == h.n_visits() - 1 && !trace && n_logits == 0 && feat_taps.empty() && nt > (int)h.conv;
+    }
     IkProf prof;
     IkQuantX qx_in, qx_o, qx_y, qx_act, qx_head;
 };

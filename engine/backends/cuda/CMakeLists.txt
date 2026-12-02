@@ -54,6 +54,7 @@ add_library(tona_backend_cuda STATIC
     ik/ik_visit.cu
     ik/ik_state.cu
     ik/ik_prefill.cu
+    ik/ik_draft.cu
     ik/ik_backend.cu
     register.cpp)
 target_include_directories(tona_backend_cuda PUBLIC ${PROJECT_SOURCE_DIR})
