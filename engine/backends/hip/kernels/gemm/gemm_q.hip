@@ -1,6 +1,7 @@
 // GEMM with the weights in GGUF format, formats of the Coder and Ornith (kernels: gpu/gemm_q_dev.h).
 #include "backends/hip/kernels/gemm/gemm_q_bolt.h"
 #include "backends/hip/kernels/gemm/gemm_q_dev.h"
+#include "backends/hip/kernels/gemm/gemm_q_inkling.h"
 
 namespace tona::gpu {
 
@@ -18,6 +19,7 @@ constexpr QFormat FORMATS[] = {
 void gemm_q(uint32_t type, const GemmQSeg* segs, int nseg, hipStream_t stream) {
     upload_tables();
     if (gemm_q_bolt_type(type)) return gemm_q_bolt(type, segs, nseg, stream);
+    if (gemm_q_inkling_type(type)) return gemm_q_inkling(type, segs, nseg, stream);
     if (!run_gemm_q(FORMATS, std::size(FORMATS), type, segs, nseg, stream))
         throw std::runtime_error(std::format("gemm_q: no kernel for type {}", type));
 }

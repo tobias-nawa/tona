@@ -224,6 +224,18 @@ void test_pixtral_split() {
     EXPECT(split(U"\u00c9a") == (Lens{2}) && split(U"a\u00c9b") == (Lens{1, 2}));  // HF classes: Lu, Ll exact
 }
 
+// The GPT-4o word split ('inkling2'): Tekken's, with digit groups of three and contractions after a word
+void test_gpt4o_split() {
+    using Lens = std::vector<size_t>;
+    auto split = [](const std::u32string& s) { return tona::split_gpt4o(std::vector<uint32_t>(s.begin(), s.end())); };
+    EXPECT(split(U"1234") == (Lens{3, 1}) && split(U"12345678") == (Lens{3, 3, 2}) && split(U"12") == (Lens{2}));
+    EXPECT(split(U"don't") == (Lens{5}) && split(U"I'm") == (Lens{3}) && split(U"WE'VE") == (Lens{5}));
+    EXPECT(split(U"Hello's") == (Lens{7}) && split(U"x'ReY") == (Lens{4, 1}) && split(U"it'ſ") == (Lens{4}));
+    EXPECT(split(U"'s") == (Lens{2}) && split(U"a'b") == (Lens{1, 2}) && split(U"don'") == (Lens{3, 1}));
+    EXPECT(split(U"I'll'd") == (Lens{4, 2}) && split(U"they're") == (Lens{7}) && split(U"a'r") == (Lens{1, 2}));
+    EXPECT(split(U"Hello world") == (Lens{5, 6}) && split(U"a // b") == (Lens{1, 3, 2}));
+}
+
 // ignore_merges: a word that is a token of its own is emitted as that token even when no merge builds it
 void test_pixtral_vocabulary(const Fixture& f) {
     Vocab v = f.vocab;
@@ -253,6 +265,7 @@ int main() {
         test_decode_edges(f);
         test_unsupported_vocabularies(f);
         test_pixtral_split();
+        test_gpt4o_split();
         test_pixtral_vocabulary(f);
     });
 }
