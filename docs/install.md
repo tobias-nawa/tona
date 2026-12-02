@@ -14,18 +14,18 @@ Two paths: **Use Tona** installs a signed release, **Build from source** builds 
 | build the Metal backend | [macOS](#macos-metal) |
 | fix a build error | [Common errors](#common-errors) |
 
-Support tiers: [backends/README.md](backends/README.md#tiers). Platform status: [README](../README.md#hardware).
+Support levels: [backends/README.md](backends/README.md#tiers). Platform status: [README](../README.md#hardware).
 
 ## Use Tona
 
-| Platform | Release | Tier |
+| Platform | Release | Status |
 |---|---|---|
-| Linux x86-64, AMD RX 9060 XT (gfx1200) | yes | 1, reference |
-| macOS 15+, Apple silicon | yes | 3, experimental |
-| Linux, NVIDIA | no | 3, experimental (build from source) |
-| Windows, NVIDIA | not yet | 3, experimental (build from source until Windows releases publish) |
-| Windows, other GPUs | no | no GPU backend |
-| CPU only, other GPUs | no | `tona setup` finds no backend (exit code 3); `--backend cpu` is for tests |
+| Linux x86-64, AMD RX 9060 XT (gfx1200) | yes | supported (reference) |
+| macOS 15+, Apple silicon | yes | experimental |
+| Linux, NVIDIA | no | experimental (build from source) |
+| Windows, NVIDIA | not yet | experimental (build from source until Windows releases publish) |
+| Windows, other GPUs | no | not supported |
+| CPU only, other GPUs | no | not supported (`tona setup` exits 3; `--backend cpu` is for tests) |
 
 Every release program checks the maintainer's signature and the SHA-256 of every file before it installs
 ([update.md](use/update.md#checking-a-release-by-hand)). Nothing is installed as root.
@@ -61,7 +61,7 @@ Setup again: `tona setup`. Without a screen: `tona setup --models coder --yes`. 
 
 ### macOS, Apple silicon
 
-Experimental: the Metal backend is tier 3 ([macos.md](use/macos.md)).
+Experimental: the Metal backend is experimental ([macos.md](use/macos.md)).
 
 | Need | Value |
 |---|---|
@@ -89,7 +89,7 @@ The setup is the same as on Linux ([installer.md](use/installer.md)). The server
 ### Windows, NVIDIA and CPU only
 
 No release yet: no signed Windows build is published, so there is no one-line install. Until Windows releases are
-published, build from source ([Windows](#windows)). The CUDA backend is tier 3 experimental
+published, build from source ([Windows](#windows)). The CUDA backend is experimental
 ([cuda.md](backends/cuda.md)). Other hardware: tell your coding
 agent "optimize Tona for my hardware" ([guide](contribute/optimize-for-your-hardware.md)).
 
@@ -100,11 +100,11 @@ build runs the gates with `just lint` and the tests with `just test`; neither ne
 
 | Platform | Needs | Backend | CI job |
 |---|---|---|---|
-| Linux, AMD | ROCm toolchain from `scripts/setup.sh` | `hip-gfx1200`, runs on the reference GPU | `engine-cpu-tests`, `ubuntu-no-gpu` |
+| Linux, AMD | ROCm toolchain from `scripts/setup.sh` | `hip-gfx1200` (supported, reference GPU) | `engine-cpu-tests`, `ubuntu-no-gpu` |
 | Linux, no GPU | the same, `--no-gpu` | `cpu` (tests only) | `ubuntu-no-gpu`, `e2e-cpu` |
-| Linux, NVIDIA | CUDA Toolkit 13.0 or newer | CUDA, tier 3 | none |
-| Windows | Visual Studio, CMake, Ninja, OpenSSL | `cpu` (tests), or CUDA (tier 3) | `engine-windows`, `engine-windows-cuda` |
-| macOS | Xcode tools, Homebrew packages | Metal, tier 3 | `engine-macos` |
+| Linux, NVIDIA | CUDA Toolkit 13.0 or newer | CUDA (experimental) | none |
+| Windows | Visual Studio, CMake, Ninja, OpenSSL | `cpu` (tests), or CUDA (experimental) | `engine-windows`, `engine-windows-cuda` |
+| macOS | Xcode tools, Homebrew packages | Metal (experimental) | `engine-macos` |
 
 ### Linux, AMD (ROCm)
 
@@ -159,7 +159,7 @@ its tests run; the server cannot load a model without a backend.
 
 ### Linux, NVIDIA (CUDA)
 
-Tier 3, experimental ([engine/backends/cuda/AGENTS.md](../engine/backends/cuda/AGENTS.md)). Built and tested with CUDA
+Experimental ([engine/backends/cuda/AGENTS.md](../engine/backends/cuda/AGENTS.md)). Built and tested with CUDA
 13.0.88, 13.2, 13.4 and 13.5; 13.0 is the minimum.
 
 | Tool | Version |
@@ -260,7 +260,7 @@ measurement: `python tools\hw_report.py` and `python tools\quiet_check.py`.
 
 ### macOS (Metal)
 
-Tier 3, experimental. CI job `engine-macos` runs these steps on `macos-15` without a model.
+Experimental. CI job `engine-macos` runs these steps on `macos-15` without a model.
 
 | Tool | Version |
 |---|---|

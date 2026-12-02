@@ -29,7 +29,7 @@ A language without measurement says "still open". Download time assumes 100 Mbit
 |---|---|---|
 | PC, 16 GB VRAM, 64 GB RAM | `pc-16gb-vram-64gb-ram` | Coder, Ornith, Bolt |
 | PC, 16 GB VRAM, 32 GB RAM | `pc-16gb-vram-32gb-ram` | Coder, Ornith, Bolt |
-| Mac, 32 GB or more (chip sets the speed) | `mac-32gb`, `mac-64gb` from 64 GB | Coder, Ornith, Bolt (Metal backend, tier 3) |
+| Mac, 32 GB or more (chip sets the speed) | `mac-32gb`, `mac-64gb` from 64 GB | Coder, Ornith, Bolt (Metal backend, experimental) |
 
 A Mac below 32 GB shows the nearest Mac class and the memory it has.
 

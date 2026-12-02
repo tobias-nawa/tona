@@ -77,5 +77,5 @@ Phase 0 reads your kernel's driver parameters and tests a wait in a throwaway pr
    of the port.
 3. Phase 0 with `research/measurements/2026-10-22-micro.md`: bandwidth, WMMA throughput (f16, int8), `grid.sync`, host flag
    latency, PCIe.
-4. Write the proposal: reuse the gfx1200 megakernel with a second ISA path (shared code, tier 3) or a separate backend
+4. Write the proposal: reuse the gfx1200 megakernel with a second ISA path (shared code, experimental) or a separate backend
    directory; the human decides, because shared device code touches rule 1.

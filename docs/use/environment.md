@@ -226,7 +226,7 @@ prompt, stores its checkpoints and samples nothing; the next request starting wi
 
 ### CUDA backend
 
-Read by `engine/backends/cuda/` (tier 3 experimental, [cuda.md](../backends/cuda.md)).
+Read by `engine/backends/cuda/` (experimental, [cuda.md](../backends/cuda.md)).
 
 | Variable | Type | Default | Meaning |
 |---|---|---|---|

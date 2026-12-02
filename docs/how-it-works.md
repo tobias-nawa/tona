@@ -9,9 +9,8 @@ hits: [prompt-cache.md](use/prompt-cache.md).
 - Own HIP kernels in C++23, no ggml at run time; GGUF files; llama.cpp is the oracle for parity tests.
 - One model module (`engine/models/`), kernel unit (`engine/backends/hip/models/`) and CPU oracle (`engine/models/<arch>/ref/`) per
   architecture; a `general.architecture` that no backend lists is rejected at load ([model-architectures.md](architecture/model-architectures.md)).
-- The HIP backend `hip-gfx1200` (megakernel) serves the three models of the table below (Coder tier 1, Ornith and Bolt
-  tier 2); Metal ([macos.md](use/macos.md)) and CUDA ([cuda.md](backends/cuda.md)) serve all three at tier 3
-  experimental.
+- The HIP backend `hip-gfx1200` (megakernel) serves the three models of the table below (supported); Metal
+  ([macos.md](use/macos.md)) and CUDA ([cuda.md](backends/cuda.md)) serve all three as experimental backends.
   ([CUDA backend](#cuda-backend)). A fourth architecture, Inkling-2-Mini, has a model module and a CPU oracle and no backend
   yet ([Inkling-2-Mini](#inkling-2-mini)). `tona-server --list-backends` prints the matrix.
 - Experts live in VRAM slots and pinned RAM; the CPU computes misses with AVX-512. A persistent megakernel computes
@@ -161,7 +160,7 @@ the Pixtral pre-tokenizer. The layer-by-layer prefill is bit-equal to the chunke
 
 ## CUDA backend
 
-`engine/backends/cuda/`, registered as `cuda`, tier 3 (experimental), off in the default build (`-DTONA_BACKEND_CUDA=ON`,
+`engine/backends/cuda/`, registered as `cuda`, experimental, off in the default build (`-DTONA_BACKEND_CUDA=ON`,
 `sm_80`, `sm_89`, `sm_120`, CUDA Toolkit 13.0 or newer; details and rules: `engine/backends/cuda/AGENTS.md`,
 [cuda.md](backends/cuda.md)). `auto` takes it only where no better tier serves the architecture ([backends/README.md](backends/README.md)).
 

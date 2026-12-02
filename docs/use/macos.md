@@ -1,6 +1,6 @@
 # Building on macOS
 
-The shared part builds on Apple silicon and its unit tests pass. The Metal backend is experimental (tier 3, off by
+The shared part builds on Apple silicon and its unit tests pass. The Metal backend is experimental (off by
 default): `engine/backends/metal/AGENTS.md`.
 
 ## Install from a release

@@ -20,6 +20,15 @@ macOS (Apple silicon, macOS 15 or newer, experimental):
 curl -fL -o tona https://github.com/tobias-nawa/tona/releases/latest/download/macos-arm64-tona && chmod +x tona && ./tona
 ```
 
+Windows 11 (NVIDIA GPU, experimental; build from source until releases publish):
+
+```bat
+cmake -S engine -B work\build\cuda -G Ninja -DCMAKE_BUILD_TYPE=Release -DTONA_BACKEND_CUDA=ON -DOPENSSL_ROOT_DIR=C:\vcpkg\installed\x64-windows
+cmake --build work\build\cuda
+```
+
+Full Windows guide: [docs/install.md#windows](docs/install.md#windows) and [docs/use/windows.md](docs/use/windows.md).
+
 `tona` asks what you want to do, recommends one model per task and downloads it. It checks the signature of the
 release before it installs anything. Every platform, update, uninstall and building from source: [docs/install.md](docs/install.md). Setup details: [docs/use/installer.md](docs/use/installer.md).
 
@@ -32,7 +41,7 @@ release before it installs anything. Every platform, update, uninstall and build
 | `tona` | control centre; the guided setup when nothing is installed yet |
 | `tona setup` | the guided setup again: models, tasks, room |
 | `tona start` / `stop` / `restart` | server on, off, stop then start |
-| `tona status`, `models`, `use`, `config`, `doctor` | server, model offer, switch model, settings, checks |
+| `tona status`, `models`, `models get`, `use`, `config`, `licence`, `accept`, `doctor` | server, model offer/download, switch model, settings, licences, checks |
 | `tona claude` / `opencode` / `junie` / `pi` | a coding agent against the local server, in this folder |
 | `tona update` | check for a new release, install it, restart, roll back |
 | `tona autostart on` / `off` / `status` | start the server at login |
@@ -47,7 +56,7 @@ Tona speaks the OpenAI and the Anthropic API on `http://127.0.0.1:8662`, so othe
 |---|---|---|
 | Coder (Qwen3.8-Flash-Next, IQ1_M) | coding with agents | 71 / 74 tok/s |
 | Ornith 1.5 35B-A3B (Q4_K_M) | coding, Rust, images | 114 / 65 tok/s |
-| Nemotron 3.5 Bolt 74B-A9B (2-bit, LiLiCorr) | knowledge and research | 40 / 36 tok/s |
+| Nemotron 3.5 Bolt 74B-A9B (2-bit, no drafter) | knowledge and research | 40 / 36 tok/s |
 
 Measured on the reference PC ([BENCHMARKS.md](BENCHMARKS.md)). Models come from Hugging Face and keep their own
 licences. **In development:** browser app and document parser ([app/README.md](app/README.md)). **Coming:** speech to
@@ -57,11 +66,11 @@ text, text to speech.
 
 | Platform | Status |
 |---|---|
-| AMD RX 9060 XT (gfx1200), Linux | supported, tier 1 ([numbers](docs/backends/reference-platform.md)) |
-| Apple silicon, macOS 15+ | tier 3 experimental: Coder, Ornith, Bolt ([docs/use/macos.md](docs/use/macos.md)) |
-| NVIDIA (CUDA, Linux and Windows) | tier 3 experimental, own GEMM, no cuBLASLt ([docs/backends/cuda.md](docs/backends/cuda.md)) |
-| Windows 11 (MSVC) | tier 3 experimental: CUDA backend, `tona`, installer, `tona-app` ([docs/use/windows.md](docs/use/windows.md)) |
-| Other GPUs, CPU only | CPU backend for tests only (`--backend cpu`) |
+| AMD RX 9060 XT (gfx1200), Linux | supported ([numbers](docs/backends/reference-platform.md)) |
+| Apple silicon, macOS 15+ | experimental: Coder, Ornith, Bolt ([docs/use/macos.md](docs/use/macos.md)) |
+| NVIDIA (CUDA, Linux and Windows) | experimental, own GEMM, no cuBLASLt ([docs/backends/cuda.md](docs/backends/cuda.md)) |
+| Windows 11 (MSVC) | experimental: CUDA backend, `tona`, installer, `tona-app` ([docs/use/windows.md](docs/use/windows.md)) |
+| Other GPUs, CPU only | not supported (CPU backend is for tests only: `--backend cpu`) |
 
 Other hardware: tell your coding agent "optimize Tona for my hardware"
 ([docs/contribute/optimize-for-your-hardware.md](docs/contribute/optimize-for-your-hardware.md)).

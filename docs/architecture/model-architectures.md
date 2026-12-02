@@ -11,11 +11,11 @@ The plan and its tickets are in the git history of this page.
 | HIP builder split, one kernel translation unit per architecture | built: `engine/backends/hip/models/{qwen4exp,qwen35moe,nemotron_h}/` |
 | CPU reference per architecture | built: `engine/cpu/ref_{qwen4exp,qwen35moe,nemotron_h}.cpp`, `engine/models/inkling/ref/ref_inkling2_loop.cpp` |
 | Isolation gate | built: `tools/gates/arch_isolation.py` |
-| Ornith, Bolt (NVFP4, IQ2_XXS, Mamba-2 with replay commit, latent MoE, tokenizer, chat) | built, tier Maintained, catalogued as tested (`toolchain/models.toml`) |
+| Ornith, Bolt (NVFP4, IQ2_XXS, Mamba-2 with replay commit, latent MoE, tokenizer, chat) | built, supported, catalogued as tested (`toolchain/models.toml`) |
 | Bolt DFlash drafter with LiLiCorr | built on HIP, CUDA, and Metal (separate GGUF, arch `dflash`) |
-| Inkling-2-Mini (`inkling2_loop`, IQ3_S file) | built as `gpu::inkling::Forward` (`engine/gpu/inkling/`): one kernel per step on the reference GPU, no megakernel, tier Experimental; checked against `ref::Inkling2Oracle`; chat, history drafts and prefill in chunks work, no drafter, no stash (a prompt that does not continue the conversation is computed again) |
-| Metal | tier 3 experimental: Coder, Ornith, Bolt (with LiLiCorr) |
-| CUDA | tier 3 experimental: Coder, Ornith, Bolt (own GEMM, no cuBLASLt) |
+| Inkling-2-Mini (`inkling2_loop`, IQ3_S file) | built as `gpu::inkling::Forward` (`engine/gpu/inkling/`): one kernel per step on the reference GPU, no megakernel, experimental; checked against `ref::Inkling2Oracle`; chat, history drafts and prefill in chunks work, no drafter, no stash (a prompt that does not continue the conversation is computed again) |
+| Metal | experimental: Coder, Ornith, Bolt (with LiLiCorr) |
+| CUDA | experimental: Coder, Ornith, Bolt (own GEMM, no cuBLASLt) |
 | Rates and quality | [BENCHMARKS.md](../../BENCHMARKS.md) (rows of 2026-11-19 and 2026-11-20); promotion not decided here |
 
 ## 1. Context
@@ -122,7 +122,7 @@ of Mamba. The prompt-cache key adds `ModelBase::fingerprint`.
   checked against llama.cpp-hip (N7; `scripts/build-llamacpp.sh`). CPU experts (`cpu/experts.cpp`) are a table of row functions per
   quant type with `expert_type_supported`.
 - **Metal.** Unchanged view (`model/qwen4exp.h`, old registry `Entry`). Mac step: register with the new `Entry`, declare
-  `ArchSupport{Qwen4Exp, types, tier 3}`, run the checks of `engine/backends/metal/AGENTS.md`. Ornith and Bolt are refused with a
+  `ArchSupport{Qwen4Exp, types, Experimental}`, run the checks of `engine/backends/metal/AGENTS.md`. Ornith and Bolt are refused with a
   message.
 - **Server.** `ServerContext::model` is `std::unique_ptr<ModelBase>`; tools needing Coder specifics (`tona-check`, `tona`) use
   `model_as<Model>`. `ChatFamily` (`Qwen3Coder`, `Nemotron`) selects a `ChatFormat` (renderer, parser, thinking close text, sampling
@@ -188,7 +188,7 @@ op headers only the new translation unit includes cannot change the Coder, so C1
 | N5 Quant kernel against the dequant oracle | Same numbers? | Within the int8 activation error; one layer's real tensors per type |
 | N6 Tokenizer and chat | Same token stream and rendered prompt as the reference? | `tests/tokenizer_vs_llamacpp.py`, `tests/chat_vs_jinja.py` |
 | N7 llama.cpp-hip cross-check, once per model | Same function as an independent implementation? | Top-1 equal except near-ties, logit deviation at the level between llama.cpp's own CPU and HIP runs; one code and one prose prompt, 64 teacher-forced steps, plus one 32K prompt. Larger: localize layer by layer with the oracle |
-| N8 Tier-2 measurement, once per model | How fast and good is the model in Tona? | AGENTS.md rule 2; numbers go to BENCHMARKS.md and decide promotion |
+| N8 Measurement, once per model | How fast and good is the model in Tona? | AGENTS.md rule 2; numbers go to BENCHMARKS.md and decide promotion |
 
 ## 7. Implementation plan
 
@@ -200,7 +200,7 @@ and IQ2_XXS), `toolchain/models.toml`, `BENCHMARKS.md` and the registries.
 
 ## 8. Decisions of the maintainers (2026-11-15)
 
-1. Ornith and Bolt start as tier 2 (maintained); promotion after N8.
+1. Ornith and Bolt are supported on the reference backend.
 2. Whether to offer Bolt through the installer is decided after the Bolt line shows it is worth it; its license (OpenMDW-1.1 per the
    research notes) is checked per `research/42-model-licenses.md` before any entry exists.
 3. Kernels of all architectures in every binary, with a CMake option to drop some if size or build time matters.

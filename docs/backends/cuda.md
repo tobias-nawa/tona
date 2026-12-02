@@ -1,6 +1,6 @@
 # CUDA backend (NVIDIA)
 
-Tier 3 experimental backend (`engine/backends/cuda/`, `-DTONA_BACKEND_CUDA=ON`) for NVIDIA Ampere (`sm_80`), Ada
+Experimental backend (`engine/backends/cuda/`, `-DTONA_BACKEND_CUDA=ON`) for NVIDIA Ampere (`sm_80`), Ada
 (`sm_89`), and Blackwell (`sm_120`) on Linux and Windows. Runs Coder, Ornith, and Bolt (with MTP/DFlash/LiLiCorr
 drafters); every matrix runs in our own CUDA GEMM kernels (no `cuBLASLt` dependency). Default fatbinary:
 `-DTONA_CUDA_ARCHS="80;89;120"`. Build, checks, and safety rules: `engine/backends/cuda/AGENTS.md`.

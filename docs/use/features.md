@@ -105,7 +105,7 @@ Details in [how-it-works](../how-it-works.md#how-the-engine-computes).
   ([measurement.md](../contribute/measurement.md), [testing.md](../contribute/testing.md)); unit tests without model and GPU (`just test`),
   sanitizers, coverage floor and fuzzers.
 - Backend blueprint and one page per candidate platform ([blueprint.md](../backends/blueprint.md), [backends/](../backends/)).
-- macOS (Metal) and NVIDIA (CUDA, Linux and Windows): tier 3 experimental backends running Coder, Ornith, and Bolt
+- macOS (Metal) and NVIDIA (CUDA, Linux and Windows): experimental backends running Coder, Ornith, and Bolt
   ([macos.md](macos.md), [windows.md](windows.md), [cuda.md](../backends/cuda.md)).
 - Browser app (`tona-app`) and document parser (`tona-parse`, PDFium): in development ([app/README.md](../../app/README.md)).
 - Weekly paper scan with a coverage ledger ([research/papers.md](../../research/papers.md)).
