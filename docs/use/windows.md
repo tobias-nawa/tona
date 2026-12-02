@@ -98,14 +98,14 @@ WSL2 runs through the Windows WDDM driver (`/dev/dxg`) and Hyper-V memory/I/O vi
 | Part | Linux (reference) | Windows (MSVC) |
 |---|---|---|
 | Compiler flags | `-march=${TONA_MARCH} -Wall -Wextra -Werror` | `/W4 /utf-8 /EHsc /bigobj /Zc:preprocessor` |
-| Row reads (`DirectRows`, PLE table) | io_uring, `io/uring.cpp` | `ReadFile` with `OVERLAPPED` and `FILE_FLAG_NO_BUFFERING`, `io/uring_win32.cpp` |
-| Model mapping (`model/gguf.cpp`) | `mmap` | `CreateFileMappingA` and `MapViewOfFile` |
-| CPU experts | AVX-512 (`cpu/experts.cpp`) | not built; `cpu/experts_unsupported.cpp` throws |
-| RAM accounting (`backend/budget.h`) | `/proc`, cgroups | `GlobalMemoryStatusEx` and `GetProcessMemoryInfo` (`backend/mem_win32.h`) |
-| Page prefetch (`backend/ple_prefetch.h`) | `madvise` | `PrefetchVirtualMemory` |
+| Row reads (`DirectRows`, PLE table) | io_uring, `engine/base/io/uring.cpp` | `ReadFile` with `OVERLAPPED` and `FILE_FLAG_NO_BUFFERING`, `engine/base/io/uring_win32.cpp` |
+| Model mapping (`engine/gguf/gguf.cpp`) | `mmap` | `CreateFileMappingA` and `MapViewOfFile` |
+| CPU experts | AVX-512 (`engine/cpu/experts/experts.cpp`) | not built; `engine/cpu/experts/experts_unsupported.cpp` throws |
+| RAM accounting (`engine/core/memory/budget.h`) | `/proc`, cgroups | `GlobalMemoryStatusEx` and `GetProcessMemoryInfo` (`engine/base/mem_win32.h`) |
+| Page prefetch (`engine/models/qwen4exp/ple_prefetch.h`) | `madvise` | `PrefetchVirtualMemory` |
 | Install root and config | `~/.local/share/tona`, `~/.config/tona` | `%LOCALAPPDATA%\tona` |
-| Updater `current` link (`update/fsutil_win32.cpp`) | symlink | unprivileged NTFS directory junction (`IO_REPARSE_TAG_MOUNT_POINT`) |
-| Control centre and process launch (`tona.exe`) | POSIX termios, `fork`/`exec` | Win32 console VT mode, `CreateProcess` (`client/term.cpp`, `client/agent_launch.cpp`, `update/proc_win32.cpp`) |
+| Updater `current` link (`engine/update/fsutil_win32.cpp`) | symlink | unprivileged NTFS directory junction (`IO_REPARSE_TAG_MOUNT_POINT`) |
+| Control centre and process launch (`tona.exe`) | POSIX termios, `fork`/`exec` | Win32 console VT mode, `CreateProcess` (`engine/client/views/term.cpp`, `engine/client/agents/agent_launch.cpp`, `engine/update/proc_win32.cpp`) |
 | Installer hardware probe (`installer/core/hw/hw_win32.cpp`) | `/proc`, `/sys`, `kfd` | CPUID, `GlobalMemoryStatusEx`, registry, `nvidia-smi` |
 | Hardware and quiet probes | `/proc`, `/sys`, `kfd` | `tools/hw_win32.py` (`winreg`, `GlobalMemoryStatusEx`, `GetSystemTimes`, `nvidia-smi`) |
 | Background runs (20+ min) | `nohup`, `systemd-run --user` | PowerShell `Start-Process` redirecting output into `work\` |

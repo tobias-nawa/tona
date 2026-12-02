@@ -19,7 +19,14 @@ using unicode::F_WS;
 // order of the alternatives, so the first one that matches wins.
 class PixtralSplitter {
 public:
-    explicit PixtralSplitter(const std::vector<uint32_t>& cpts) : cpts_(cpts), end_(cpts.size()) {}
+    // GPT-4o family: up to three digits per word and an optional contraction after a word. Tekken: single digits, no
+    // contractions.
+    struct Options {
+        size_t max_digits;
+        bool contractions;
+    };
+
+    PixtralSplitter(const std::vector<uint32_t>& cpts, Options opt) : cpts_(cpts), end_(cpts.size()), opt_(opt) {}
 
     // Word lengths in code points
     std::vector<size_t> run() {
@@ -71,19 +78,34 @@ private:
         return u == 0 ? 0 : j + u + run_of(j + u, &PixtralSplitter::lower);
     }
 
+    // (?i:'s|'t|'re|'ve|'m|'ll|'d)? at p: the length of the contraction, 0 if there is none. The case-insensitive
+    // match of the Hugging Face regex engine also takes U+017F (long s) for s.
+    size_t contraction(size_t p) const {
+        if (!opt_.contractions || cpt(p) != '\'') return 0;
+        auto low = [&](size_t q) { return cpt(q) == 0x17F ? (uint32_t)'s' : cpt(q) | 0x20; };
+        const uint32_t a = low(p + 1), b = low(p + 2);
+        if (cpt(p + 1) == OUT) return 0;
+        if (a == 's' || a == 't' || a == 'm' || a == 'd') return 2;
+        if (cpt(p + 2) == OUT) return 0;
+        return ((a == 'r' || a == 'v') && b == 'e') || (a == 'l' && b == 'l') ? 3 : 0;
+    }
+
     // The first two alternatives, each with the optional prefix character taken first, then left out
     bool cased_word() {
         for (auto form : {&PixtralSplitter::upper_star_lower_plus, &PixtralSplitter::upper_plus_lower_star}) {
             if (prefix(pos_))
-                if (const size_t e = (this->*form)(pos_ + 1)) return emit(e), true;
-            if (const size_t e = (this->*form)(pos_)) return emit(e), true;
+                if (const size_t e = (this->*form)(pos_ + 1)) return emit(e + contraction(e)), true;
+            if (const size_t e = (this->*form)(pos_)) return emit(e + contraction(e)), true;
         }
         return false;
     }
 
+    // \p{N}{1,3}, or \p{N}
     bool number() {
-        if (!(flags(pos_) & F_NUMBER)) return false;
-        emit(pos_ + 1);
+        size_t n = 0;
+        while (n < opt_.max_digits && (flags(pos_ + n) & F_NUMBER)) n++;
+        if (n == 0) return false;
+        emit(pos_ + n);
         return true;
     }
 
@@ -115,12 +137,15 @@ private:
 
     const std::vector<uint32_t>& cpts_;
     const size_t end_;
+    const Options opt_;
     size_t pos_ = 0, prev_ = 0;
     std::vector<size_t> lens_;
 };
 
 }  // namespace
 
-std::vector<size_t> split_pixtral(const std::vector<uint32_t>& cpts) { return PixtralSplitter(cpts).run(); }
+std::vector<size_t> split_pixtral(const std::vector<uint32_t>& cpts) { return PixtralSplitter(cpts, {1, false}).run(); }
+
+std::vector<size_t> split_gpt4o(const std::vector<uint32_t>& cpts) { return PixtralSplitter(cpts, {3, true}).run(); }
 
 }  // namespace tona

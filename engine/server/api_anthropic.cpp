@@ -13,7 +13,7 @@ void add_block(Request& q, Message& cur, const json& b) {
         ImageSink sink{&q.images};
         std::string s = b.contains("content") ? text_of(b["content"], &sink) : "";
         if (b.value("is_error", false)) s = "Error: " + s;
-        q.msgs.push_back({"tool", s, "", {}});
+        q.msgs.push_back({"tool", s, "", {}, b.value("tool_use_id", "")});
     } else if (t == "text") {
         // No line break after an image mark: the chat template joins an image and the text after it directly
         cur.content += (cur.content.empty() || cur.content.back() == '\x1f' ? "" : "\n") + b.value("text", "");
