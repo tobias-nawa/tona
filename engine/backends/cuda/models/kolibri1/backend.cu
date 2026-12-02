@@ -5,6 +5,7 @@
 
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
+#include "backends/cuda/models/kolibri1/kernels_sparse.h"
 #include "backends/cuda/models/kolibri1/plan.h"
 #include "backends/cuda/models/kolibri1/runner.h"
 #include "backends/cuda/models/kolibri1/weights.h"
