@@ -167,6 +167,7 @@ EXPECTED = {
     "engine-cpu-tests": {"shared", "hip", "cuda", "installer"},
     "clang-tidy": {"shared", "hip", "cuda", "installer"},
     "mini-tokens": {"shared", "py"},
+    "e2e-cpu": {"shared", "installer", "py"},
     "ubuntu-no-gpu": {"shared", "hip", "installer", "py"},
     "coverage": {"shared", "hip", "cuda", "installer", "py"},
     "ui-app": {"app"},
@@ -177,7 +178,7 @@ EXPECTED = {
     "engine-windows": {"installer", "windows"},
     "engine-windows-cuda": {"cuda", "windows"},
 }
-LINUX_TIER = {"engine-cpu-tests", "clang-tidy", "mini-tokens", "ubuntu-no-gpu", "coverage"}
+LINUX_TIER = {"engine-cpu-tests", "clang-tidy", "mini-tokens", "e2e-cpu", "ubuntu-no-gpu", "coverage"}
 
 
 def test_tests_jobs_read_the_areas_of_the_table():

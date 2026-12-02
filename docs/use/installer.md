@@ -146,6 +146,8 @@ tona setup --print                                  # detect and recommend only
 | `--priority P`, `--use U` | the answers of the page Room |
 | `--updates on\|off` | the question "Check for updates once a day?" on the last page (release; default on) |
 | `--json`, `--dry-run`, `--print` | change nothing; `--json` prints only the JSON |
+| `--backend NAME` | set up this backend instead of the one the hardware picks; `cpu` (processor only, for tests) has no model in a release |
+| `--no-service` | release: no service unit and no login agent (containers, CI; always so on Windows) |
 | `--yes` | no questions; downloads exactly what is named, else the coding recommendation or the existing configuration |
 | `--help-dev` | the options for developers: `--repo`, `--release`, `--model-from`, `--dump-pages` (every page as text at 80 x 24) |
 

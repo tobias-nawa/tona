@@ -180,6 +180,21 @@ std::string hf_token_from_env() {
     return t ? t : "";
 }
 
+std::string default_model_base() {
+#ifdef TONA_E2E_PUBLIC_KEY
+    if (const char* b = std::getenv("TONA_E2E_MODEL_BASE"); b && *b) return b;
+#endif
+    return "https://huggingface.co";
+}
+
+update::FetchConfig default_model_fetch() {
+    update::FetchConfig c;
+#ifdef TONA_E2E_PUBLIC_KEY
+    c.allow_http_loopback = default_model_base().starts_with("http://127.0.0.1");
+#endif
+    return c;
+}
+
 std::string model_url(const ModelSource& src, const CatalogEntry& e, const ModelFile& f) {
     return src.base + "/" + e.repo_of(f) + "/resolve/" + e.revision_of(f) + "/" + f.path;
 }
