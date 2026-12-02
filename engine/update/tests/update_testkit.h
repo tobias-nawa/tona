@@ -27,6 +27,22 @@ namespace tona::test {
 using nlohmann::json;
 namespace up = tona::update;
 
+// The updater refuses to install as root on purpose (update/install.cpp, refuse_root): a root-owned installation would
+// break the private-root check. Tests that install skip as root and say so; test_update_install checks the refusal.
+inline bool running_as_root() {
+#ifdef _WIN32
+    return false;
+#else
+    return ::geteuid() == 0;
+#endif
+}
+
+inline bool skip_as_root(const char* name) {
+    if (!running_as_root()) return false;
+    std::printf("%s: skipped, the updater refuses to install as root\n", name);
+    return true;
+}
+
 inline std::string read_file(const std::string& path) {
     std::ifstream in(path, std::ios::binary);
     std::stringstream ss;

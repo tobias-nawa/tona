@@ -112,11 +112,10 @@ const float* Mega::mtp_h_of(int64_t q) const {
 // by row into mtp_hin_. Returns the device pointer of h.
 const float* Mega::mtp_stage_inputs(const int32_t* toks, int nb, const float* const* hs) {
     const int64_t d = h_.d, hcd = (int64_t)h_.n_hc * d;
-    const TensorInfo& et = *m_.embedding_table();
-    const int64_t erb = row_bytes_of(et.type, d);
     for (int b = 0; b < nb; b++) {
-        if (toks[b] < 0 || toks[b] >= (int32_t)h_.vocab) throw std::runtime_error("gpu::Mega: mtp token outside");
-        dequantize_row(et.type, et.data + (int64_t)toks[b] * erb, mtp_in_host_ + b * d, d);
+        if (toks[b] < 0 || (toks[b] >= (int32_t)h_.vocab && !backend::is_virtual_token(toks[b])))
+            throw std::runtime_error("gpu::Mega: mtp token outside");
+        embed_row(toks[b], mtp_in_host_ + b * d);  // an image row of the prompt is its encoder row
     }
     HIPCHECK(hipMemcpyAsync(me_, mtp_in_host_, (size_t)nb * d * sizeof(float), hipMemcpyHostToDevice, nullptr));
     bool run = hs[0] != nullptr;

@@ -26,6 +26,11 @@ public:
     virtual std::string remove(const std::string& model_id) = 0;
 };
 
+// The refusal when a download would leave the drive too full, empty when it fits: `need` bytes are still to be fetched,
+// `free_bytes` are free, and install::kBufferBytes stay free besides (checkpoints of conversations, the system). A
+// full drive must never happen on the user's machine, so every download path asks this before the first byte.
+std::string space_error(const std::string& what, uint64_t need, uint64_t free_bytes);
+
 std::unique_ptr<Control> system_control(const Env& env);
 
 // Models of the installation: every catalog entry of kind "model" with `present`
