@@ -117,7 +117,10 @@ OTHER_PLATFORM = other_platform(SYSTEM)
 
 # Backends that build only with their option on (and their toolkit installed): a database configured without one
 # does not compile its sources, so they are linted by the `just lint` of a machine that has it on.
-OPTIONAL_BACKENDS = {"engine/backends/cuda/": "TONA_BACKEND_CUDA"}
+OPTIONAL_BACKENDS = {
+    "engine/backends/cuda/": "TONA_BACKEND_CUDA",
+    "engine/apps/tona_prefill_ab.cpp": "TONA_BACKEND_CUDA",
+}
 
 # Test sources whose target engine/CMakeLists.txt configures only when an external file exists (the pinned llama.cpp
 # build, a model): a database configured without it does not list them, so they are linted where it does.
