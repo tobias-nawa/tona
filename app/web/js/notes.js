@@ -67,7 +67,7 @@ export class Notes {
       return;
     }
     if (flatten(this.tree).some((n) => n.path === path)) {
-      await this.load(path, this.editing);
+      await this.load(path, this.editing, false);
     } else {
       this.clear();
     }
@@ -145,14 +145,17 @@ export class Notes {
     await this.load(path);
   }
 
-  async load(path, editing = false) {
+  // show false redraws the page without taking the phone to it (the chat about the notes stays on screen)
+  async load(path, editing = false, show = true) {
     try {
       this.page = await api.page(path);
       this.dirty = false;
       this.editing = editing;
       this.notice("");
       this.render();
-      this.screen("note");
+      if (show) {
+        this.screen("note");
+      }
       this.drawTree();
       this.versions();
       if (editing) {
