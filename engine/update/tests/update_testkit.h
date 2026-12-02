@@ -27,6 +27,22 @@ namespace tona::test {
 using nlohmann::json;
 namespace up = tona::update;
 
+// The updater refuses to install as root on purpose (update/install.cpp, refuse_root): a root-owned installation would
+// break the private-root check. Tests that install skip as root and say so; test_update_install checks the refusal.
+inline bool running_as_root() {
+#ifdef _WIN32
+    return false;
+#else
+    return ::geteuid() == 0;
+#endif
+}
+
+inline bool skip_as_root(const char* name) {
+    if (!running_as_root()) return false;
+    std::printf("%s: skipped, the updater refuses to install as root\n", name);
+    return true;
+}
+
 inline std::string read_file(const std::string& path) {
     std::ifstream in(path, std::ios::binary);
     std::stringstream ss;
@@ -126,7 +142,7 @@ inline FakeRelease make_release(const std::string& version, uint64_t seq,
     const std::string lock12 = lock.substr(0, 12);
     // In this order: the manifest tests edit the first file (the server) by position
     const std::vector<std::pair<std::string, std::pair<std::string, std::string>>> parts = {
-        {"tona-server", {"bin/tona-server", "0755"}},
+        {"tona-server", {std::string(up::kServerPath), "0755"}},
         {"tona", {"bin/tona", "0755"}},
         {"rocm-" + lock12 + "-libhip.so.7", {"runtime/libhip.so.7", "0644"}}};
     json files = json::array();

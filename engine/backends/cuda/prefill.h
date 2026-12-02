@@ -10,6 +10,7 @@
 
 #include "backends/cuda/cublaslt.h"
 #include "backends/cuda/device.h"
+#include "backends/cuda/grouped_experts.h"
 #include "backends/cuda/kernels/moe_tc_gemm.h"
 #include "backends/cuda/moe_tc_weights.h"
 #include "backends/cuda/mtp.h"
@@ -103,6 +104,7 @@ private:
     void alloc_buffers();
     void gemm_mat(const DevMat& mat, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st);
     void gemm_raw(const RawMat& mat, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st, int canon_m = 0);
+    void gemm_raw_run(const RawMat& mat, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st, int canon_m);
     void run_deltanet_layer(SeqState& seq, uint32_t l, uint32_t dn_idx, int n_tok, cudaStream_t st);
     void run_attn_layer(SeqState& seq, uint32_t l, uint32_t attn_idx, int n_tok, int64_t pos0, cudaStream_t st);
     void run_one_expert(const DevMoe& moe, const ExpPtrs& ep, const ExpBucket& bk, cudaStream_t st);
@@ -129,6 +131,9 @@ private:
     bool fp16_acc_ = false;
     bool flash_tc_ = true;
     bool moe_tc_ = true;
+    GroupedExperts gx_;
+    bool own_moe_ = true;
+    bool run_grouped(const TcWeights& tw, const std::vector<std::pair<int, int>>& experts, cudaStream_t st);
     bool borrowed_ = false;
     size_t w_f16_elems_ = 0;
     size_t a_f16_elems_ = 0;

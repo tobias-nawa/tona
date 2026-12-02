@@ -104,6 +104,11 @@ void test_nvidia_rows() {
     expect(nvidia_rows("").empty(), "no output");
     const auto odd = nvidia_rows("only a name\n");
     expect(odd.size() == 1 && odd[0].total_mib == 0, "a short line gives zeros, not a crash");
+    expect(rows[0].arch.empty() && rows[0].pci_device == 0, "a driver without compute_cap and pci.device_id");
+    const auto full = nvidia_rows("NVIDIA RTX PRO 6000 Blackwell Server Edition, 97887, 441, 12.0, 0x2BB510DE\n");
+    expect(full.size() == 1 && full[0].arch == "sm120" && full[0].pci_device == 0x2BB5, "compute_cap and device id");
+    expect(sm_name("8.9") == "sm89" && sm_name("").empty() && sm_name("[N/A]").empty(), "sm_name");
+    expect(pci_device_of("0x1F9510DE") == 0x1F95 && pci_device_of("[N/A]") == 0, "pci_device_of");
 }
 
 }  // namespace

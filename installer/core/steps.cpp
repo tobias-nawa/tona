@@ -93,7 +93,7 @@ std::vector<Step> plan_steps(const Hardware& h, const Settings& s, const Target&
              "{0}/status | jq -e .ready >/dev/null; do if [ $(date +%s) -ge $end ]; then echo 'server not ready "
              "after 10 min, trial run aborted (log: just start printed it)'; just stop; exit 1; fi; sleep 1; done && "
              "TONA_API_KEY_FILE={2} python3 -I scripts/bench-set.py {0}; r=$?; just stop; exit $r",
-             url, s.port, s.api_key ? quote(home() + "/.config/tona/api-key") : "none"),
+             url, s.port, s.api_key ? quote(config_dir() + "/api-key") : "none"),
          false,
          {}});
     if (s.service) st.push_back({"Set up the service (starts at login)", "just install-service", false, {}});
