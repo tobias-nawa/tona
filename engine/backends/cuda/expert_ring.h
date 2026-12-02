@@ -37,6 +37,8 @@ public:
     // Copies for every step up to and including `last_step` that has not been issued
     void issue(size_t last_step, const std::function<const HostLayerExps&(size_t)>& he_of_layer, size_t n_layer);
     int depth() const { return n_ring_; }
+    // The host set of `layer` does not fit a buffer: the layer is staged on demand
+    bool oversize(size_t layer) const { return layer < lists_.size() && lists_[layer].size() > cap_; }
     // The buffer of `step`, with the index of every expert in it; null: step has no ring data
     const uint8_t* buffer(size_t step) const;
     const std::vector<int16_t>& index(size_t step) const { return slots_[step % n_ring_].idx; }

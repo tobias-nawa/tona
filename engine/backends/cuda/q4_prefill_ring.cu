@@ -18,8 +18,7 @@ void Q4PrefillEngine::alloc_lanes(size_t max_assign) {
     pipelined_ = pf_mapped_ && sweep_chunks() > 1 && !env::integer("TONA_CUDA_PF_NOPIPE", 0);
     h_toks_.alloc_mapped(sweep_chunks() * static_cast<size_t>(chunk_size_) * sizeof(int32_t));
     m_.toks = h_toks_.dev_as<int32_t>();
-    for (int i = 0; i < (pipelined_ ? 2 : 1); ++i) {
-        PfLane& ln = lane_[i];
+    for (PfLane& ln : lane_) {
         ln.h_ids.alloc(max_assign * sizeof(int));
         ln.h_w.alloc(max_assign * sizeof(float));
         if (pf_mapped_) {
@@ -42,13 +41,15 @@ void Q4PrefillEngine::bind_lane(int c) {
     if (!pipelined_) return;
     if (c < 0) {
         m_.mixed = m_def_.mixed, m_.mixed16 = m_def_.mixed16, m_.inject = m_def_.inject, m_.sh_down = m_def_.sh_down;
+        m_.moe_acc = m_def_.moe_acc;
         m_.all_idx = m_def_.all_idx, m_.all_w = m_def_.all_w;
         cur_ = 0;
         return;
     }
-    cur_ = c & 1;
+    cur_ = c % static_cast<int>(lane_.size());
     const PfLane& ln = lane_[cur_];
     m_.mixed = ln.mixed, m_.mixed16 = ln.mixed16, m_.inject = ln.inject, m_.sh_down = ln.sh_down;
+    m_.moe_acc = ln.moe_acc;
     m_.all_idx = ln.h_all_idx.dev_as<int32_t>(), m_.all_w = ln.h_all_w.dev_as<float>();
 }
 

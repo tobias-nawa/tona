@@ -57,20 +57,7 @@ void Q4PrefillEngine::run_sweep(const Q4PrefillReq& req, int s0, cudaStream_t st
     }
     sweep_end_step_ = step_ + h_.n_layer - 1;
     const bool pipe = pipelined_ && sw_.n_chunks > 1 && !env::integer("TONA_PF_DEBUG_SEQ", 0);
-    for (uint32_t l = 0; l < h_.n_layer; ++l, ++step_) {
-        ring_step(st);
-        // A(c) is a chunk's attention half and routing, B(c) its experts: A(c+1) is queued before the host waits for
-        // the routing of c, so the GPU does not idle while the host builds the expert lists
-        for (int c = 0; c < sw_.n_chunks; ++c) {
-            sweep_attn(req, l, c, st);
-            if (env::integer("TONA_PF_DEBUG_SYNC", 0)) cuda_check(cudaStreamSynchronize(st), "dbg");
-            if (!pipe)
-                moe_chunk(req, l, c, st);
-            else if (c > 0)
-                moe_chunk(req, l, c - 1, st);
-        }
-        if (pipe) moe_chunk(req, l, sw_.n_chunks - 1, st);
-    }
+    for (uint32_t l = 0; l < h_.n_layer; ++l, ++step_) sweep_layer(req, l, pipe, st);
     bind_lane(-1);
     for (int c = 0; c < sw_.n_chunks; ++c) {
         if (sw_.ple_done[static_cast<size_t>(c)]) continue;
@@ -78,6 +65,27 @@ void Q4PrefillEngine::run_sweep(const Q4PrefillReq& req, int s0, cudaStream_t st
         seq.tokens.insert(seq.tokens.end(), req.tokens + s0 + c * T, req.tokens + s0 + c * T + nt);
     }
     sweep_tail(req, s0, sw_.n_chunks, sw_.base_pos, st);
+}
+
+// Layer l over all chunks of the sweep. A(c) is a chunk's attention half and routing, B(c) its experts: A(c+1) is
+// queued before the host waits for the routing of c, so the GPU does not idle while the host builds the expert lists. A
+// layer whose host experts exceed a ring buffer stages them once for all chunks (moe_tail)
+void Q4PrefillEngine::sweep_layer(const Q4PrefillReq& req, uint32_t l, bool pipe, cudaStream_t st) {
+    ring_step(st);
+    const bool tail = pipe && ring_on_ && ring_.oversize(l) && !env::integer("TONA_CUDA_PF_NOTAIL", 0);
+    for (int c = 0; c < sw_.n_chunks; ++c) {
+        sweep_attn(req, l, c, st);
+        if (env::integer("TONA_PF_DEBUG_SYNC", 0)) cuda_check(cudaStreamSynchronize(st), "dbg");
+        if (tail) continue;
+        if (!pipe)
+            moe_chunk(req, l, c, st);
+        else if (c > 0)
+            moe_chunk(req, l, c - 1, st);
+    }
+    if (tail)
+        moe_tail(req, l, st);
+    else if (pipe)
+        moe_chunk(req, l, sw_.n_chunks - 1, st);
 }
 
 // Chunk c of a sweep, layer l: the attention half and the routing

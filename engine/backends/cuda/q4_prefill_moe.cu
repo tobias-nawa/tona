@@ -303,9 +303,14 @@ void Q4PrefillEngine::moe_experts(uint32_t l, int n_tok, Q4OffloadEngine* offloa
     }
     if (ring_on_ && ring_last_chunk_) ring_.release(step_, st);
     run_staged_experts(moe, he, host_exps, st);
-    k_q4_moe_finish<<<n_tok, 256, 0, st>>>({m_.R, m_.moe_acc, m_.sh_down, moe.shexp_gate_inp.as<float>(), m_.mixed,
-                                            m_.inject, d, static_cast<int>(h_.n_hc)});
+    moe_finish(moe, n_tok, st);
     if (pf_diag_) cudaEventRecord(pf_diag_->ev.back().second, st);
+}
+
+// The residual streams of the chunk in m_.R plus the experts' and the shared expert's output
+void Q4PrefillEngine::moe_finish(const DevMoe& moe, int n_tok, cudaStream_t st) {
+    k_q4_moe_finish<<<n_tok, 256, 0, st>>>({m_.R, m_.moe_acc, m_.sh_down, moe.shexp_gate_inp.as<float>(), m_.mixed,
+                                            m_.inject, static_cast<int>(h_.d), static_cast<int>(h_.n_hc)});
 }
 
 void Q4PrefillEngine::run_mtp_kv_batch(int slot, int n_tok, int64_t pos0, Q4MtpEngine& mtp, cudaStream_t st) {

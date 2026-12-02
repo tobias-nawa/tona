@@ -43,6 +43,7 @@ struct PfLane {
     __half* mixed16 = nullptr;
     float* inject = nullptr;
     float* sh_down = nullptr;
+    int64_t* moe_acc = nullptr;
     cudaEvent_t routed = nullptr;
 };
 
@@ -145,6 +146,11 @@ private:
     bool run_grouped(const DevMoe& moe, const GxWeights& gw, const std::vector<std::pair<int, int>>& experts,
                      cudaStream_t st);
     void moe_experts(uint32_t l, int n_tok, Q4OffloadEngine* offload, cudaStream_t st);
+    void moe_finish(const DevMoe& moe, int n_tok, cudaStream_t st);
+    void moe_tail(const Q4PrefillReq& req, uint32_t l, cudaStream_t st);
+    void run_staged_tail(const DevMoe& moe, const HostLayerExps& he, const std::vector<int>& host_union, int n_chunks,
+                         cudaStream_t st);
+    void sweep_layer(const Q4PrefillReq& req, uint32_t l, bool pipe, cudaStream_t st);
     void sweep_attn(const Q4PrefillReq& req, uint32_t l, int c, cudaStream_t st);
     void moe_chunk(const Q4PrefillReq& req, uint32_t l, int c, cudaStream_t st);
     void debug_hash(uint32_t l, int c, int nt, cudaStream_t st);
@@ -209,7 +215,9 @@ private:
     DevBuf pool_buf_;
     Q4PfMem m_;
     PinnedBuf h_ple_;
-    PfLane lane_[2];
+    std::vector<PfLane> lane_;  // one per chunk of a sweep (at least two)
+    std::vector<std::vector<ExpBucket>>
+        tail_buckets_;        // per chunk, for a layer whose experts are staged once per sweep
     int cur_ = 0;             // lane of the chunk being handled
     bool pipelined_ = false;  // two lanes: the attention half of a chunk overlaps the routing of the one before
     Q4PfMem m_def_;           // the pool's own pointers, which the lanes replace while a layer runs
