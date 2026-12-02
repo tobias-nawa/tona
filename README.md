@@ -20,7 +20,7 @@ macOS (Apple silicon, macOS 15 or newer, experimental):
 curl -fL -o tona https://github.com/tobias-nawa/tona/releases/latest/download/macos-arm64-tona && chmod +x tona && ./tona
 ```
 
-Windows 11 (NVIDIA GPU, compute capability 8.0+, experimental):
+Windows 11 (NVIDIA RTX 30 series or newer, experimental):
 
 ```powershell
 Invoke-WebRequest https://github.com/tobias-nawa/tona/releases/latest/download/windows-x86_64-cuda-tona.exe -OutFile tona.exe; .\tona.exe
@@ -67,7 +67,7 @@ text, text to speech.
 |---|---|
 | AMD RX 9060 XT (gfx1200), Linux | supported ([numbers](docs/backends/reference-platform.md)) |
 | Apple silicon, macOS 15+ | experimental: Coder, Ornith, Bolt ([docs/use/macos.md](docs/use/macos.md)) |
-| Windows 11, NVIDIA (CUDA, compute capability 8.0+) | experimental: release `tona.exe`, own GEMM, `tona-app` ([docs/use/windows.md](docs/use/windows.md)) |
+| Windows 11, NVIDIA RTX 30 series or newer (CUDA) | experimental: release `tona.exe`, own GEMM, `tona-app` ([docs/use/windows.md](docs/use/windows.md)) |
 | NVIDIA (CUDA), Linux | experimental: build from source, own GEMM, no cuBLASLt ([docs/backends/cuda.md](docs/backends/cuda.md)) |
 | Other GPUs, CPU only | not supported (CPU backend is for tests only: `--backend cpu`) |
 

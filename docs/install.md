@@ -22,7 +22,7 @@ Support levels: [backends/README.md](backends/README.md#tiers). Platform status:
 |---|---|---|
 | Linux x86-64, AMD RX 9060 XT (gfx1200) | yes | supported (reference) |
 | macOS 15+, Apple silicon | yes | experimental |
-| Windows 11 x64, NVIDIA (compute capability 8.0+) | yes | experimental |
+| Windows 11 x64, NVIDIA RTX 30 series or newer | yes | experimental |
 | Linux, NVIDIA | no | experimental (build from source) |
 | Windows, other GPUs | no | not supported |
 | CPU only, other GPUs | no | not supported (`tona setup` exits 3; `--backend cpu` is for tests) |
@@ -92,7 +92,7 @@ Experimental: the CUDA backend is experimental ([windows.md](use/windows.md)).
 
 | Need | Value |
 |---|---|
-| GPU | NVIDIA, compute capability 8.0 or newer (RTX 30 series and newer), current display driver |
+| GPU | NVIDIA RTX 30 series or newer, current display driver |
 | System | Windows 11 x64; no Git, no Visual Studio, no CUDA Toolkit |
 | Disk | Coder 58 GB, Ornith 22 GB, Bolt 22 GB |
 
