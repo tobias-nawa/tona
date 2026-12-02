@@ -35,6 +35,17 @@ struct Q4PfPlan {
     int sweep = 1;  // chunks per sweep: the layers run over all of them, one copy of a layer's experts serves them
 };
 
+// State that lives from a chunk's attention half to its expert half: with two lanes the attention half of the next
+// chunk of a sweep runs while the host handles the routing of the previous one
+struct PfLane {
+    PinnedBuf h_ids, h_w, h_all_idx, h_all_w;
+    float* mixed = nullptr;
+    __half* mixed16 = nullptr;
+    float* inject = nullptr;
+    float* sh_down = nullptr;
+    cudaEvent_t routed = nullptr;
+};
+
 // One layer of a prefill as the diagnostic sees it
 struct PfLayerTimes {
     size_t n_host = 0, n_vram = 0;
@@ -132,7 +143,10 @@ private:
                        std::vector<int>& host_exps, cudaStream_t st);
     bool run_grouped(const DevMoe& moe, const GxWeights& gw, const std::vector<std::pair<int, int>>& experts,
                      cudaStream_t st);
-    void run_moe_layer(uint32_t l, int n_tok, Q4OffloadEngine* offload, cudaStream_t st);
+    void moe_experts(uint32_t l, int n_tok, Q4OffloadEngine* offload, cudaStream_t st);
+    void sweep_attn(const Q4PrefillReq& req, uint32_t l, int c, cudaStream_t st);
+    void moe_chunk(const Q4PrefillReq& req, uint32_t l, int c, cudaStream_t st);
+    void debug_hash(uint32_t l, int c, int nt, cudaStream_t st);
     size_t sweep_chunks() const { return static_cast<size_t>(std::max(1, ring_plan_.sweep)); }
     void run_sweep(const Q4PrefillReq& req, int s0, cudaStream_t st);
     void sweep_tail(const Q4PrefillReq& req, int s0, int n_chunks, int64_t base_pos, cudaStream_t st);
@@ -146,7 +160,8 @@ private:
     void ring_begin(const Q4PrefillReq& req);
     void ring_end(cudaStream_t st);
     void ring_configure();
-    void alloc_assign_arrays(size_t max_assign);
+    void alloc_lanes(size_t max_assign);
+    void bind_lane(int c);
     void run_ring_experts(const DevMoe& moe, const uint8_t* buf, const std::vector<std::pair<int, int>>& batch,
                           cudaStream_t st);
     void ring_step(cudaStream_t st);
@@ -174,7 +189,13 @@ private:
     ExpertRing ring_;
     bool ring_on_ = false;
     bool pf_mapped_ = false;  // small per-layer arrays read by the kernels from mapped host memory, no DMA copy
-    PinnedBuf h_toks_;        // tokens of a sweep, read by the kernels from mapped memory
+    struct Sweep {
+        int s0 = 0, span = 0, n_chunks = 0;
+        int64_t base_pos = 0;
+        size_t r_stride = 0;
+        std::vector<char> ple_done;
+    } sw_;
+    PinnedBuf h_toks_;  // tokens of a sweep, read by the kernels from mapped memory
     bool ring_last_chunk_ = true;
     size_t sweep_end_step_ = 0;
     size_t step_ = 0;  // layer step of the prefill (chunk * layers + layer), the key of the ring
@@ -186,7 +207,11 @@ private:
 
     DevBuf pool_buf_;
     Q4PfMem m_;
-    PinnedBuf h_ple_, h_exp_ids_, h_exp_w_, h_all_idx_, h_all_w_;
+    PinnedBuf h_ple_;
+    PfLane lane_[2];
+    int cur_ = 0;             // lane of the chunk being handled
+    bool pipelined_ = false;  // two lanes: the attention half of a chunk overlaps the routing of the one before
+    Q4PfMem m_def_;           // the pool's own pointers, which the lanes replace while a layer runs
     std::vector<ExpBucket> buckets_;
     std::vector<uint32_t> dn_idx_map_;
     std::vector<uint32_t> qsa_idx_map_;

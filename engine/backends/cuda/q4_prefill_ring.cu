@@ -11,20 +11,45 @@
 namespace tona::cuda {
 
 // The expert/token lists of a layer are small (about 40 KB) but a DMA copy of them queues behind the ring's large
-// copies in the one host-to-device engine, so with the ring they are read by the kernels from mapped pinned memory
-void Q4PrefillEngine::alloc_assign_arrays(size_t max_assign) {
+// copies in the one host-to-device engine, so with the ring they are read by the kernels from mapped pinned memory. Two
+// lanes when the sweep pipelines the attention half of a chunk with the expert half of the one before.
+void Q4PrefillEngine::alloc_lanes(size_t max_assign) {
+    pf_mapped_ = ring_plan_.depth > 0 && stage_exp_stride_ > 0;
+    pipelined_ = pf_mapped_ && sweep_chunks() > 1 && !env::integer("TONA_CUDA_PF_NOPIPE", 0);
     h_toks_.alloc_mapped(sweep_chunks() * static_cast<size_t>(chunk_size_) * sizeof(int32_t));
     m_.toks = h_toks_.dev_as<int32_t>();
-    pf_mapped_ = ring_plan_.depth > 0 && stage_exp_stride_ > 0;
-    if (pf_mapped_) {
-        h_all_idx_.alloc_mapped(max_assign * sizeof(int32_t));
-        h_all_w_.alloc_mapped(max_assign * sizeof(float));
-        m_.all_idx = h_all_idx_.dev_as<int32_t>();
-        m_.all_w = h_all_w_.dev_as<float>();
-    } else {
-        h_all_idx_.alloc(max_assign * sizeof(int32_t));
-        h_all_w_.alloc(max_assign * sizeof(float));
+    for (int i = 0; i < (pipelined_ ? 2 : 1); ++i) {
+        PfLane& ln = lane_[i];
+        ln.h_ids.alloc(max_assign * sizeof(int));
+        ln.h_w.alloc(max_assign * sizeof(float));
+        if (pf_mapped_) {
+            ln.h_all_idx.alloc_mapped(max_assign * sizeof(int32_t));
+            ln.h_all_w.alloc_mapped(max_assign * sizeof(float));
+        } else {
+            ln.h_all_idx.alloc(max_assign * sizeof(int32_t));
+            ln.h_all_w.alloc(max_assign * sizeof(float));
+        }
+        cuda_check(cudaEventCreateWithFlags(&ln.routed, cudaEventDisableTiming), "q4 pf routed");
     }
+    if (pf_mapped_) {
+        m_.all_idx = lane_[0].h_all_idx.dev_as<int32_t>();
+        m_.all_w = lane_[0].h_all_w.dev_as<float>();
+    }
+}
+
+// Lane c of a sweep: its buffers replace the pool's for the layer; -1 restores the pool's
+void Q4PrefillEngine::bind_lane(int c) {
+    if (!pipelined_) return;
+    if (c < 0) {
+        m_.mixed = m_def_.mixed, m_.mixed16 = m_def_.mixed16, m_.inject = m_def_.inject, m_.sh_down = m_def_.sh_down;
+        m_.all_idx = m_def_.all_idx, m_.all_w = m_def_.all_w;
+        cur_ = 0;
+        return;
+    }
+    cur_ = c & 1;
+    const PfLane& ln = lane_[cur_];
+    m_.mixed = ln.mixed, m_.mixed16 = ln.mixed16, m_.inject = ln.inject, m_.sh_down = ln.sh_down;
+    m_.all_idx = ln.h_all_idx.dev_as<int32_t>(), m_.all_w = ln.h_all_w.dev_as<float>();
 }
 
 size_t Q4PrefillEngine::ring_bytes() const {
