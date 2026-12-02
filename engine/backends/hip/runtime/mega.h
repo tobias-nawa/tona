@@ -257,6 +257,7 @@ private:
         const void *ops = nullptr, *tasks = nullptr;
         MegaParams* dparams = nullptr;
         unsigned long long* prof = nullptr;
+        bool mrope = false;  // a sequence of the pass has an image in its context (M-RoPE kernel instantiation)
     } last_launch_;
     void launch_program(const LaunchArgs& a, int o0, const MegaParams* hparams);
     void start_kernel(const LaunchArgs& a, int o0);
@@ -351,8 +352,8 @@ private:
     uint8_t* snap_ = nullptr;
     bool snap_valid_ = false;
     int64_t snap_pos_ = 0;
-    RopeState rope_;       // M-RoPE of the slot: RoPE position minus cache index (gpu/mega_rope.h), 0 without images
-    RopeAxesBuf rope_ax_;  // positions of the chunk of an image prefill
+    RopeState rope_;  // M-RoPE of the slot: RoPE position minus cache index (gpu/mega_rope.h), 0 without images
+    RopeAxesBuf rope_ax_, rope_pax_;  // M-RoPE (t, h, w) of a prefill chunk; of its pool blocks' first members
     std::vector<int32_t> snap_tokens_;
     int snap_commit_ = 0, snap_parity_ = 0;
     unsigned long long *d_prof_ = nullptr, *d_arr_ = nullptr;
@@ -483,8 +484,7 @@ private:
     // Embedding (and PLE vector) per token on the CPU, for prefill and decode. seq: history (at least the last
     // ple_ngram tokens, otherwise up to the start), from off the n tokens; out [n][h_.in_row()]
     void embed_tokens(const int32_t* seq, size_t off, int n, float* out) const;
-    // One token's embedding: the table row, or for a virtual id the row of the encoder. Throws for an id outside the
-    // vocabulary that is not virtual, and for a virtual id without a row
+    // One token's embedding: the table row, or the encoder's row for a virtual id; throws for any other id
     void embed_row(int32_t id, float* out) const;
     const backend::ImageRows* image_rows_ = nullptr;
     // n-gram table of the Coder (null: none), its rows through io_uring (TONA_PLE_IO=mmap: through the mapping)

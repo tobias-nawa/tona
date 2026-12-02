@@ -18,6 +18,21 @@ files = [
   { path = "IQ1_M/Qwen3.8-Flash-Next-GSQ-RCO-IQ1_M-00002-of-00002.gguf", size = 28800138432, sha256 = "316b46f3a2dbd68c900f43136ab9449f9dcc3725dfd8c794847c204bc161e113" },
 ]
 
+# Vision tower of the Coder (same repository and commit as the weights, BF16, 907,543,008 bytes). Optional: the server
+# loads it with --mmproj and streams it layer by layer from host memory; without it the Coder takes text only.
+# The repository card tags it apache-2.0, the weights inherit the Qwen Community License 1.0 (see coder-iq1_m).
+[coder-iq1_m-mmproj]
+title = "Qwen3.8-Flash-Next Coder vision tower, BF16 (ISTA-DASLab)"
+kind = "model"
+tested = true      # runs in our engine (research/measurements/2026-11-30-coder-vision.md)
+license = "Qwen Community License 1.0 (as coder-iq1_m; the card YAML says apache-2.0)"
+quality = "20 of 20 on the image set of bench/vision"
+repo = "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-Coder-GGUF"
+revision = "bba88856f8c3c0c9e40e45f82d05e228b814ac43"   # 2026-10-19
+files = [
+  { path = "mmproj-Qwen3.8-Flash-Next-BF16.gguf", size = 907543008, sha256 = "b1a82259702816a5330d7bd7607cd9676b11780e79ff7348c21103ff3ce49bd0" },
+]
+
 # Ornith 1.5 35B-A3B, Q4_K_M, the file Tona runs (official GGUF repository of the publisher, commit of 2026-08-24, read
 # from the Hugging Face API on 2026-11-24). No mmproj (vision is not in Tona), no other quantization. The repository has
 # no LICENSE file; the publisher declares MIT elsewhere (research/2026-11-25-ornith-license.md).
@@ -43,6 +58,7 @@ license = "OpenMDW-1.1 (license text read, data/modeldb/models/nemotron-3.5-bolt
 quality = "Terminal-Bench 2.1 50.98 (vendor); no coding accuracy published, 2-bit experts"
 repo = "nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-GGUF"
 revision = "e0fecb69cb3e5e4c5e8a056fa2aec98c78e91246"   # 2026-10-15
+dflash = "lilicorr-bolt-74b-a9b-24gb"    # the drafter trained for Bolt, not the Qwen one
 files = [
   { path = "NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB.gguf", size = 22018326528, sha256 = "91d63363e782c8a3d5f4be42816eba8e0d42dd2530bd07a7d0d2dc440599af75" },
 ]

@@ -177,64 +177,64 @@ private:
     bool key_finish(const ftxui::Event& e);
     void apply_finish();
 
-    Target target_;
-    Options opts_;
-    Start st_;
-    Settings& s() { return st_.settings; }
-    const Settings& s() const { return st_.settings; }
-    std::vector<Package> pk_;
-
-    ftxui::ScreenInteractive screen_ = ftxui::ScreenInteractive::Fullscreen();
-    Page page_ = Page::Machine;
-    View view_ = View::Pages;
-    View before_help_ = View::Pages;
-    int cols_ = ui::kWidth, rows_ = ui::kHeight;  // the terminal, at least 80 x 24
-    std::optional<list::ListInput> models_override_;
-    list::ListState list_;  // the model page: sort, search, cursor
-    int cursor_ = 0;        // row on the current page or state
-    int adv_cursor_ = 0;    // row in the advanced settings
-    bool report_ = false;   // the hardware report on the page without a graphics card
-    bool show_log_ = false;
-    std::atomic<bool> fetch_failed_ = false;  // the installation stopped at a download
-    bool server_only_ = false;
-    Priority priority_ = Priority::Balanced;
-    bool editing_ = false;  // a number is being typed in the advanced settings
-    std::string edit_;
-    std::vector<SpaceOption> space_opts_;
-    std::vector<Place> places_;
-    std::vector<std::string> seen_languages_;  // languages whose proposal is already on the model page
-    std::vector<std::string> unfit_;           // proposed models that stay off because the drive is too small
-    std::string message_;                      // one line below the page: why Enter did nothing
-
     struct FinishRow {
         std::string label, note;
         bool on = true;
         bool path = false;  // the PATH row, else the update checks
     };
-    std::vector<FinishRow> finish_;
-    bool finish_built_ = false, finish_applied_ = false;
-    std::vector<std::string> finish_errors_;  // what a failed Finish task said; the page stays until Enter succeeds
-    PathEnv path_env_ = current_path_env();
 
-    std::vector<Step> plan_;  // the steps, computed when the last page is entered
-    std::vector<StepState> state_;
-    bool installing_ = false;
-    std::atomic<bool> finished_ = false;
-    std::atomic<int> result_ = 0;
-    std::mutex log_mu_;
-    std::deque<std::string> log_;
-    std::vector<std::string> step_out_;  // what the running step said (guarded by log_mu_): shown if it fails
-    std::string current_;
-    bool has_progress_ = false;  // a step reports numbers (guarded by log_mu_, like the rest below)
-    Progress progress_;
-    RateMeter meters_[2];  // one per phase: the download rate survives a hash pass in between
+    // Largest members first: no padding holes (clang-analyzer-optin.performance.Padding)
     // The bar over all downloads: bytes to fetch in all, bytes of the finished steps, the total of the running step
     uint64_t dl_total_ = 0, dl_base_ = 0, dl_step_total_ = 0;
-    RateMeter total_meter_;
     std::chrono::steady_clock::time_point started_ = std::chrono::steady_clock::now(), last_progress_ = started_;
     std::thread worker_;
+    std::vector<Package> pk_;
+    std::vector<SpaceOption> space_opts_;
+    std::vector<Place> places_;
+    std::vector<std::string> seen_languages_;  // languages whose proposal is already on the model page
+    std::vector<std::string> unfit_;           // proposed models that stay off because the drive is too small
+    std::vector<FinishRow> finish_;
+    std::vector<std::string> finish_errors_;  // what a failed Finish task said; the page stays until Enter succeeds
+    std::vector<Step> plan_;                  // the steps, computed when the last page is entered
+    std::vector<StepState> state_;
+    std::vector<std::string> step_out_;  // what the running step said (guarded by log_mu_): shown if it fails
+    Progress progress_;
+    std::string edit_;
+    std::string message_;  // one line below the page: why Enter did nothing
+    std::string current_;
     StepRunner runner_ = [](const Step& st, const std::string& repo, const LineFn& l) { return run_step(st, repo, l); };
-    bool exited_ = false;  // screen_.Exit() was asked (a screen that never ran cannot say so)
+    std::mutex log_mu_;
+    std::deque<std::string> log_;
+    RateMeter total_meter_;
+    list::ListState list_;  // the model page: sort, search, cursor
+    std::optional<list::ListInput> models_override_;
+    ftxui::ScreenInteractive screen_ = ftxui::ScreenInteractive::Fullscreen();
+    RateMeter meters_[2];  // one per phase: the download rate survives a hash pass in between
+    PathEnv path_env_ = current_path_env();
+    Target target_;
+    Options opts_;
+    Start st_;
+    Page page_ = Page::Machine;
+    View view_ = View::Pages;
+    View before_help_ = View::Pages;
+    int cols_ = ui::kWidth, rows_ = ui::kHeight;  // the terminal, at least 80 x 24
+    int cursor_ = 0;                              // row on the current page or state
+    int adv_cursor_ = 0;                          // row in the advanced settings
+    Priority priority_ = Priority::Balanced;
+    std::atomic<int> result_ = 0;
+    bool report_ = false;  // the hardware report on the page without a graphics card
+    bool show_log_ = false;
+    std::atomic<bool> fetch_failed_ = false;  // the installation stopped at a download
+    bool server_only_ = false;
+    bool editing_ = false;  // a number is being typed in the advanced settings
+    bool finish_built_ = false, finish_applied_ = false;
+    bool installing_ = false;
+    std::atomic<bool> finished_ = false;
+    bool has_progress_ = false;  // a step reports numbers (guarded by log_mu_)
+    bool exited_ = false;        // screen_.Exit() was asked (a screen that never ran cannot say so)
+
+    Settings& s() { return st_.settings; }
+    const Settings& s() const { return st_.settings; }
 };
 
 }  // namespace tona::install

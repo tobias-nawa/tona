@@ -138,14 +138,14 @@ struct Rig {
     explicit Rig(const std::string& name) : dir(name) {
         home = dir.path() / "home", bin = dir.path() / "fakebin", repo = dir.path() / "repo";
         project = dir.path() / "my project";  // a folder with a space: the arguments must arrive unsplit
-        for (const fs::path& p : {home / ".config/tona", bin, repo / "work", project}) fs::create_directories(p);
-        std::ofstream(home / ".config/tona/api-key") << "secretkey\n";
+        for (const fs::path& p : {config_dir_of(home), bin, repo / "work", project}) fs::create_directories(p);
+        std::ofstream(config_dir_of(home) / "api-key") << "secretkey\n";
         for (const char* agent : {"claude", "opencode", "junie", "pi"}) fake_agent(agent);
         const char* path = std::getenv("PATH");  // may be unset in a bare environment
         had_path = path != nullptr;
         old_path = had_path ? path : "";
         old_cwd = fs::current_path();
-        set_env("HOME", home.string().c_str());
+        set_home(home);
 #ifdef _WIN32
         set_env("PATH", (bin.string() + ";" + old_path).c_str());
         set_env("TONA_FAKE_AGENT_OUT", (dir.path() / "out").string().c_str());
