@@ -1,0 +1,18 @@
+Tona (tona-server) on http://127.0.0.1:8676 (Anthropic: /v1/messages, OpenAI: /v1/chat/completions), without key, loading ...
+Metal arena: budget 14.57 GB, at start 15.68 GB (RAM 34.4 GB, held by all processes 8.4, our weights mapped 7.2, kept 3.0; working set 26.8, our buffers 10.1)
+Metal arena: 5108 of 12288 experts (83.2 % of the profile's uses) in 10.88 GB, cache 32 per layer (3.27 GB), staging 416 MB, blocks of 32 MB
+Metal arena: resident experts read in 1.6 s
+loaded in 2.3 s: context 16384 (KV int8 1.26 GB in VRAM), VRAM 24.62 GB, 0 expert slots per layer, 0.0 GB pinned
+04:50:34 POST /v1/messages/count_tokens → 200
+04:50:34 POST /v1/messages/count_tokens → 200
+04:50:34 POST /v1/messages/count_tokens → 200
+04:50:34 POST /v1/messages/count_tokens → 200
+04:50:34 POST /v1/messages/count_tokens → 200
+04:50:34 POST /v1/messages/count_tokens → 200
+04:52:33 Request: 15179 prompt tokens (0 reused, 15179 computed in 112.7 s, new conversation (stashing 0 ms)), 128 tokens in 6.7 s = 19.0 tok/s, 2.82 tokens per pass, 0 of 45 passes from the history (0.00 per pass)
+04:52:33 POST /v1/chat/completions → 200
+04:52:40 Request: 15179 prompt tokens (15179 reused, 0 computed in 0.0 s), 128 tokens in 6.3 s = 20.2 tok/s, 2.82 tokens per pass, 0 of 45 passes from the history (0.00 per pass)
+04:52:40 POST /v1/chat/completions → 200
+Metal: stop sleeps 5000, planned 0.519 ms, slept 0.783 ms, flag there on waking 1.3 %
+04:52:46 Request: 15179 prompt tokens (15179 reused, 0 computed in 0.0 s), 128 tokens in 6.3 s = 20.3 tok/s, 2.82 tokens per pass, 0 of 45 passes from the history (0.00 per pass)
+04:52:46 POST /v1/chat/completions → 200

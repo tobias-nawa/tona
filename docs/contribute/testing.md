@@ -36,8 +36,11 @@ into `work/diag` (no measurable cost; up to ~45 GB per fault; newest dump kept, 
 Per area and job: the table at the top of `.github/workflows/tests.yml`. `fuzz.yml` (also for shared code) and CodeQL
 keep their own triggers.
 
-- **Red main first.** A failed push run on `main` is fixed or reverted before anything else merges; the fix goes in as
-  its own pull request.
+- **Red main first.** A failed push run on `main` opens an issue labelled `main-red` (`scripts/ci-main-health.sh`, one
+  per workflow; the next passing run closes it). It is fixed or reverted before anything else merges; the fix goes in
+  as its own pull request.
+- **Decision: more than two red push runs on `main` in a week moves the heavy jobs into a merge queue**, because then
+  testing after the merge costs more than it saves (#263).
 - **The full matrix for a branch:** `gh workflow run tests.yml --ref <branch>` (every job, on the branch head), before
   marking a risky change ready, e.g. one that touches `#ifdef _WIN32` code in a shared file.
 - **Less load per pull request:** run `just ready` before the first push; push fixes as one batch, every push starts a
@@ -233,6 +236,18 @@ the same seed gives the same bytes.
 logits of every step of two prompts (128 tokens each) with `data/mini-models/expected/cpu.json`. It takes about 26 s on
 4 threads plus 28 s for a cold build. CI runs it as `mini-tokens`. The result does not depend on the thread count or on
 `-march` (tested: 1, 2, 4, 16 threads; `x86-64-v3` and `znver5`).
+
+**The `cpu` backend.** `tools/cpu_backend_check.py` runs `tona-check --backend cpu` on the same three mini models: every
+step's top-1 equals the reference's, and the same tokens in passes of random width, with partial commits, a save point
+and a stash round trip on two slots, give bit-identical rows. `just test` and CI (`mini-tokens`) run it.
+
+**End to end without a GPU.** `tools/e2e_cpu.py` builds `tona` and `tona-server` with a throw-away signing key
+(`-DTONA_E2E_PUBLIC_KEY`) and a catalog that holds the mini Ornith model (`-DTONA_E2E_MODELS`), signs a release with that
+key, serves it and the model on 127.0.0.1 and runs `tona setup --backend cpu --yes --release`, `tona start
+--foreground`, one chat request, the stop and `tona uninstall --yes --models`. CMake refuses both options together with
+`TONA_RELEASE`, so no release trusts the key (`tools/tests/test_e2e_guard.py`); the unit tests check that an ordinary
+build trusts only the two keys of `engine/update/keys.h`. CI runs it as `e2e-cpu` (Linux), in `engine-macos` and in
+`engine-windows`.
 
 **Changing a header or the expected tokens.** Both change in a reviewed pull request only.
 

@@ -257,6 +257,7 @@ UnitSpec unit_spec(const Settings& s, const Target& t) {
     u.ram_gb = s.ram_gb, u.vram_gb = s.vram_gb, u.prompt_cache_gb = s.prompt_cache_gb;
     u.oea = s.oea, u.role_effort = s.role_effort, u.clock_hold = s.clock_hold;
     u.priority = s.priority;
+    u.backend = s.backend;
     return u;
 }
 
@@ -277,7 +278,8 @@ std::string render_release_conf(const Settings& s) {
         s.port, s.effort, s.api_key ? key_path() : "none", s.model, s.drafter, s.ctx, s.ctx_auto ? 1 : 0, s.seqs,
         s.ram_gb, s.vram_gb, s.oea ? 7 : 0, s.clock_hold ? 1 : 0, s.prompt_cache_gb, join_list(models_of(s)),
         join_list(s.languages), s.use, s.priority,
-        s.role_effort.empty() ? "" : "TONA_ROLE_EFFORT=" + s.role_effort + "\n");
+        (s.role_effort.empty() ? "" : "TONA_ROLE_EFFORT=" + s.role_effort + "\n") +
+            (s.backend.empty() ? "" : "TONA_BACKEND=" + s.backend + "\n"));
 }
 
 void link_commands(const std::string& bin_dir, const std::vector<CommandLink>& links, const LineFn& out) {
@@ -353,7 +355,7 @@ std::vector<Step> plan_release_steps(const Hardware&, const Settings& s, const T
     st.push_back(conf_step(s));
     // The server needs vcomp140.dll; without the Visual C++ runtime the step comes before the first start
     if (t.windows && !vc_runtime_present()) st.push_back(vcredist_step(t));
-    st.push_back(t.windows ? run_key_step(s, t) : t.macos ? login_agent_step(s, t) : unit_step(s, t));
+    if (s.unit) st.push_back(t.windows ? run_key_step(s, t) : t.macos ? login_agent_step(s, t) : unit_step(s, t));
     if (s.shell && !t.windows) st.push_back(links_step(t));
     return st;
 }

@@ -193,6 +193,19 @@ void Runner::encode_layer_pre(int slot_idx, uint32_t l, int nb, bool resident) {
     kern::k_router_topk<<<nb, 32, 0, st>>>(ra);
 }
 
+// The router of layer l + 1 on the input of layer l, the top Lookahead::kK experts per token, on the stream of the
+// lookahead beside the layer (the logits go into the buffer of the lookahead, not into sc_.router)
+void Runner::encode_lookahead(uint32_t l, int nb) {
+    Lookahead& la = offload_->lookahead();
+    cudaStream_t st = la.begin(offload_->route_event());
+    const DevMat& next = w_.layers()[l + 1].moe.router;
+    require_float_router(next.type);
+    kern::launch_matvec(next.type, dense_mv(next, sc_, sc_.xnorm.as<float>(), la.d_logits(), nb), st);
+    kern::RouterArgs ra{la.d_logits(), la.d_ids(), la.d_w(), nullptr, static_cast<int>(h_.n_expert), Lookahead::kK};
+    kern::k_router_topk<<<nb, 32, 0, st>>>(ra);
+    la.finish(nb);
+}
+
 void Runner::fork_layer_sh(uint32_t l, int nb) {
     cudaStream_t st = stream_.get(), side = side_stream_.get();
     cuda_check(cudaEventRecord(ev_fork_.get(), st), "rec fork");
@@ -381,9 +394,11 @@ void Runner::run_pass_offload(int slot_idx, int nb) {
     kern::k_embed<<<dim3((d + 255) / 256, nb), 256, 0, st>>>(emb.ptr(), emb.type, emb.row_bytes, d,
                                                              sc_.step.as<kern::StepParams>(), sc_.r.as<float>());
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
+        offload_->lookahead().fence(st);
         exec_layer_pre(slot_idx, l, nb);
         offload_->copy_route_d2h(sc_.exp_ids.as<int>(), sc_.exp_w.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.raw(), nb,
                                  st);
+        if (l + 1 < h_.n_layer && lookahead_on(nb)) encode_lookahead(l, nb);
         // Overlap shared-expert graph on GPU with host ev_route sync + LRU lookup + worklist H2D.
         exec_layer_sh(l, nb);
         offload_->plan_layer(l, nb, work_plan_, st);

@@ -168,6 +168,7 @@ EXPECTED = {
     "engine-cpu-tests": {"shared", "hip", "cuda", "installer"},
     "clang-tidy": {"shared", "hip", "cuda", "installer"},
     "mini-tokens": {"shared", "py"},
+    "e2e-cpu": {"shared", "installer", "py"},
     "ubuntu-no-gpu": {"shared", "hip", "installer", "py"},
     "coverage": {"shared", "hip", "cuda", "installer", "py"},
     "ui-app": {"app"},
@@ -179,14 +180,14 @@ EXPECTED = {
     "engine-windows-cuda": {"cuda", "windows"},
     "release-build-windows": {"cuda", "installer", "windows"},
 }
-LINUX_TIER = {"engine-cpu-tests", "clang-tidy", "mini-tokens", "ubuntu-no-gpu", "coverage"}
+LINUX_TIER = {"engine-cpu-tests", "clang-tidy", "mini-tokens", "e2e-cpu", "ubuntu-no-gpu", "coverage"}
 
 
 def test_tests_jobs_read_the_areas_of_the_table():
     conds = job_conditions("tests")
     for job, areas in EXPECTED.items():
         assert areas_read(conds[job]) == areas | {"ci"}, job
-    assert {j for j in conds if j not in EXPECTED and j != "tests-ok"} == set()
+    assert {j for j in conds if j not in EXPECTED and j not in {"tests-ok", "main-health"}} == set()
 
 
 def test_shared_code_starts_only_the_linux_tier_on_a_pull_request():
@@ -196,12 +197,14 @@ def test_shared_code_starts_only_the_linux_tier_on_a_pull_request():
 
 def test_every_job_runs_on_main():
     # A push turns every area on (test_other_events_turn_every_area_on), and every job reads `ci`
-    assert all("ci" in areas_read(c) for j, c in job_conditions("tests").items() if j != "tests-ok")
+    summary = {"tests-ok", "main-health"}
+    assert all("ci" in areas_read(c) for j, c in job_conditions("tests").items() if j not in summary)
 
 
 def test_clang_tidy_lints_the_change_on_a_pull_request_and_everything_on_main():
     text = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
-    assert 'if [ "$EVENT" = pull_request ]; then scope=(--base "$PR_BASE"); else scope=(--all); fi' in text
+    assert 'if [ "$EVENT" = pull_request ]; then scope=(--base "$(scripts/pr-base.sh' in text
+    assert "else scope=(--all); fi" in text
     assert "workflow_dispatch:" in text.split("\njobs:\n", 1)[0]
 
 

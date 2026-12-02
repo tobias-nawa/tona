@@ -116,7 +116,7 @@ def test_whole_run(program: str) -> None:
     for t, home in run(program, "amd"):
         t.wait_for("Your machine")
         t.send("enter", "enter", "enter")
-        t.wait_for("Your models")
+        t.wait_for("Recommended for you")
         t.send("enter", "enter")
         t.wait_for("Ready to set up")
         t.send("enter")

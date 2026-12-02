@@ -1,18 +1,26 @@
-// The Metal backend's entry in the backend registry (backend/registry.h); register_builtin() (generated from
+// The Metal backend's entry in the backend registry (core/registry.h); register_builtin() (generated from
 // backend/register_all.cpp.in) calls it when the build links this backend
 #include "backends/metal/metal.h"
 #include "core/registry.h"
+#include "models/nemotron_h/nemotron_h_moe.h"
+#include "models/qwen35moe/qwen35moe.h"
 #include "models/qwen4exp/qwen4exp.h"
 
 namespace tona::metal {
 
 void register_backend() {
     namespace reg = backend::registry;
-    reg::add(
-        {"metal",
-         probe,
-         {{ArchId::Qwen4Exp, reg::QuantSet(weight_types()), reg::Tier::Three}},
-         [](const ModelBase& m, const backend::CreateOptions& o) { return create(model_as<Qwen4ExpModel>(m), o); }});
+    const auto types = [] { return reg::QuantSet(weight_types()); };
+    reg::add({"metal",
+              probe,
+              {{ArchId::Qwen4Exp, types(), reg::Tier::Three},
+               {ArchId::Qwen35Moe, types(), reg::Tier::Three},
+               {ArchId::NemotronHMoe, types(), reg::Tier::Three}},
+              [](const ModelBase& m, const backend::CreateOptions& o) -> std::unique_ptr<backend::Backend> {
+                  if (m.arch() == ArchId::Qwen35Moe) return create(model_as<Qwen35MoeModel>(m), o);
+                  if (m.arch() == ArchId::NemotronHMoe) return create(model_as<NemotronHMoeModel>(m), o);
+                  return create(model_as<Qwen4ExpModel>(m), o);
+              }});
 }
 
 }  // namespace tona::metal
