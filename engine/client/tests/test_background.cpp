@@ -1,7 +1,9 @@
 // The server as a background process of the user (client/background.h, the Windows way): start, a second start, stop,
 // a pid file that names another program, and the process helpers it stands on (installer/core/sys.h). The fake tona is
-// a script that becomes a copy of sleep named tona-server, so the process carries the name the stop insists on.
+// a script that becomes a copy of a fake server of ours (tests/fake_server.cpp) named tona-server, so the process
+// carries the name the stop insists on.
 #include <chrono>
+#include <cstdio>
 #include <thread>
 
 #include "client/background.h"
@@ -17,6 +19,9 @@ namespace ins = tona::install;
 namespace {
 
 #ifndef _WIN32
+// The program that stands for the server, the first argument of the test
+fs::path g_fake_server;
+
 struct Rig {
     TempDir dir{"background"};
     Env env;
@@ -28,7 +33,7 @@ struct Rig {
         const fs::path root = dir.path() / "root";
         fs::create_directories(root / "current/bin");
         // a copy, not a link: macOS reports the file of the executable, Linux the name it was started under
-        fs::copy_file("/bin/sleep", root / "current/bin/tona-server");
+        fs::copy_file(g_fake_server, root / "current/bin/tona-server");
         std::ofstream(root / "current/bin/tona") << "#!/bin/sh\n[ \"$1 $2\" = \"start --foreground\" ] || exit 2\n"
                                                     "echo $$ > "
                                                  << (dir.path() / "state/server.pid").string() << "\nexec "
@@ -92,7 +97,11 @@ void test_names() {
 
 }  // namespace
 
-int main() {
+int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv) {
+#ifndef _WIN32
+    if (argc < 2) return std::fprintf(stderr, "usage: test_background FAKE_SERVER\n"), 2;
+    g_fake_server = argv[1];
+#endif
     return run("background", [] {
 #ifndef _WIN32
         test_start_stop();
