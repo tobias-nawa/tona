@@ -58,6 +58,28 @@ def no_hscroll(page, view: str) -> None:
     expect(not inner, f"{view}: scrolls sideways inside: {inner}")
 
 
+# Controls a thumb has to hit, visible now: at least 44 x 44 px.
+# Links inside running text (page text, answers) are exempt.
+SMALL_TARGETS_JS = """
+() => [...document.querySelectorAll("button, a[href], summary, select, input, textarea")]
+  .filter((e) => !e.closest("[hidden], .sr, .md, .msg") && getComputedStyle(e).visibility !== "hidden")
+  .map((e) => [e, e.getBoundingClientRect()])
+  .filter(([e, r]) => r.width > 0 && r.height > 0 && (r.width < 43.5 || r.height < 43.5))
+  .map(([e, r]) => `${e.tagName.toLowerCase()}${e.id ? "#" + e.id : ""}.${e.className}`
+    + ` ${Math.round(r.width)}x${Math.round(r.height)}`)
+"""
+
+# Phone widths from a small Android to a large iPhone; every screen fits without sideways scroll.
+PHONE_WIDTHS = (360, 375, 412, 430)
+
+
+def touch_targets(page, view: str, found: list[str]) -> None:
+    """Adds the too small controls of the screen shown to `found` (a test reports every screen at once)."""
+    small = page.evaluate(SMALL_TARGETS_JS)
+    if small:
+        found.append(f"{view}: controls under 44 px: {small}")
+
+
 def titles(page) -> list[str]:
     return page.locator("#chat-list .item").all_text_contents()
 
@@ -243,6 +265,70 @@ def test_engine_banner(env: Env) -> None:
     wait_text(page, "#messages", "Western Australia")
 
 
+def test_phone_touch_targets(env: Env) -> None:
+    """On a phone every screen has controls of at least 44 px and fits 360 to 430 px without sideways scroll."""
+    if not env.phone:
+        return
+    page = env.open()
+    found: list[str] = []
+    for width in PHONE_WIDTHS:
+        page.set_viewport_size({"width": width, "height": 800})
+        env.to_list(page)
+        page.click("#tab-chats")
+        touch_targets(page, f"chat list at {width}", found)
+        no_hscroll(page, f"chat list at {width}")
+        page.click("#chat-list .item >> text=Rust lifetimes")
+        page.wait_for_selector("#messages li >> nth=1", timeout=WAIT)
+        touch_targets(page, f"chat at {width}", found)
+        no_hscroll(page, f"chat at {width}")
+        page.click("#back")
+        page.click("#tab-sources")
+        touch_targets(page, f"sources at {width}", found)
+        no_hscroll(page, f"sources at {width}")
+        page.click("#tab-notes")
+        page.wait_for_selector("#note-tree >> text=Reading list", timeout=WAIT)
+        touch_targets(page, f"note tree at {width}", found)
+        no_hscroll(page, f"note tree at {width}")
+        page.click("#note-tree >> text=Reading list")
+        page.wait_for_selector("#note-body:not([hidden])", timeout=WAIT)
+        touch_targets(page, f"note at {width}", found)
+        no_hscroll(page, f"note at {width}")
+        page.click("#note-ask")
+        touch_targets(page, f"chat about the notes at {width}", found)
+        no_hscroll(page, f"chat about the notes at {width}")
+        page.click("#note-chat-back")
+        page.click("#note-back")
+        page.click("#settings-open-notes")
+        page.wait_for_selector("#settings[open]", timeout=WAIT)
+        touch_targets(page, f"settings at {width}", found)
+        no_hscroll(page, f"settings at {width}")
+        page.click("#settings-close")
+    expect(not found, "; ".join(found))
+
+
+def test_notes_chat_stays_on_screen(env: Env) -> None:
+    """On a phone the chat about the notes shows Send once there is text, and the answer does not take the phone away
+    from the chat to the page."""
+    if not env.phone:
+        return
+    page = env.open()
+    env.to_list(page)
+    page.click("#tab-notes")
+    page.wait_for_selector("#note-tree >> text=Reading list", timeout=WAIT)
+    page.click("#note-tree >> text=Reading list")
+    page.wait_for_selector("#note-body:not([hidden])", timeout=WAIT)
+    page.click("#note-ask")
+    expect(page.locator("#note-chat-send").is_hidden(), "Send waits for text")
+    page.fill("#note-chat-input", "Summarize this page.")
+    expect(page.locator("#note-chat-send").is_visible(), "Send shows once there is text")
+    page.click("#note-chat-send")
+    wait_text(page, "#note-chat-msgs", "Western Australia")
+    wait_until(lambda: page.locator("#note-chat-stop").is_hidden(), "the answer has ended")
+    settle()
+    expect(page.get_attribute("#app", "data-screen") == "notechat", "the answer leaves the chat where it is")
+    expect(page.locator("#note-chat-input").is_visible(), "the message field stays on screen")
+
+
 def test_light_only(env: Env) -> None:
     """The app has one theme. A browser set to dark must not turn it into an unreadable page."""
     page = env.open()
@@ -262,6 +348,8 @@ ALL = [
     test_notes,
     test_search,
     test_settings,
+    test_phone_touch_targets,
+    test_notes_chat_stays_on_screen,
     test_engine_banner,
     test_light_only,
 ]

@@ -16,12 +16,14 @@ add_library(tona_backend_cuda STATIC
     mtp.cu
     prefill.cu
     prefill_moe.cu
-    grouped_experts.cu
-    ikx_gate_up.cu
-    ikx_relu2.cu
-    ikx_down.cu
+    gemm/grouped_experts.cu
+    gemm/expert_ring.cu
+    gemm/ikx_gate_up.cu
+    gemm/ikx_relu2.cu
+    gemm/ikx_down.cu
     runner.cu
     runner_state.cu
+    attn_calib.cu
     backend.cu
     q4_weights.cu
     q4_seq.cu
@@ -29,12 +31,17 @@ add_library(tona_backend_cuda STATIC
     q4_mtp.cu
     q4_prefill.cu
     q4_prefill_moe.cu
+    q4_prefill_ring.cu
+    q4_prefill_run.cu
+    q4_prefill_tail.cu
+    q4_prefill_qsa.cu
     q4_runner.cu
     q4_runner_state.cu
     q4_runner_moe.cu
     q4_backend.cu
     nh/nh_weights.cu
     nh/nh_seq.cu
+    nh/nh_seq_prefetch.cu
     nh/nh_prefill.cu
     nh/nh_prefill_moe.cu
     nh/nh_runner.cu
@@ -70,6 +77,10 @@ else()
     target_compile_options(tona_backend_cuda PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall;-Wextra;-Werror>)
 endif()
 
+# Time of the decode attention over split count, context and width (the data of the split model)
+add_executable(tona-attn-sweep attn_sweep.cu)
+target_link_libraries(tona-attn-sweep PRIVATE tona_backend_cuda)
+
 # LiLiCorr scorer against ref::LiLiCorr (F32 + NVFP4 weights, ties, NaN logits); needs the GPU, no model file
 add_executable(test_cuda_lilicorr tests/test_cuda_lilicorr.cu)
 target_include_directories(test_cuda_lilicorr PRIVATE ${PROJECT_SOURCE_DIR})
@@ -83,6 +94,10 @@ add_executable(test_cuda_matvec tests/test_cuda_matvec.cu)
 target_link_libraries(test_cuda_matvec PRIVATE tona_backend_cuda)
 set_target_properties(test_cuda_matvec PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
 add_test(NAME cuda_matvec COMMAND test_cuda_matvec)
+add_executable(test_cuda_deltanet tests/test_cuda_deltanet.cu)
+target_link_libraries(test_cuda_deltanet PRIVATE tona_backend_cuda)
+set_target_properties(test_cuda_deltanet PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+add_test(NAME cuda_deltanet COMMAND test_cuda_deltanet)
 
 # Types of the grouped expert call follow the layer they belong to (no device needed)
 add_executable(test_cuda_moe_tc_types tests/test_cuda_moe_tc_types.cu)

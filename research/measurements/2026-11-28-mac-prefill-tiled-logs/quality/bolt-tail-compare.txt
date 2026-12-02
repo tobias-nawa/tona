@@ -1,0 +1,6 @@
+Conversation A:
+  <repo>/work/worktrees/mac-bolt/research/measurements/2026-11-28-mac-prefill-tiled-logs/quality/bolt-tail.txt: 256 tokens, together - alone +0.0002 [-0.0021, +0.0022], KL +0.00025 [+0.00007, +0.00052] (p99 0.0025), top-1 equal 99.61 %
+  Spread per token (reference, together - alone): 0.0259
+Conversation B:
+  <repo>/work/worktrees/mac-bolt/research/measurements/2026-11-28-mac-prefill-tiled-logs/quality/bolt-tail.txt: 256 tokens, together - alone -0.0012 [-0.0029, +0.0000], KL +0.00012 [+0.00007, +0.00017] (p99 0.0015), top-1 equal 99.61 %
+  Spread per token (reference, together - alone): 0.0176

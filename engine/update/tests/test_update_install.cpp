@@ -66,9 +66,9 @@ void test_fresh_install() {
     EXPECT(s.previous().empty());
     EXPECT(s.seq() == 3);
     const fs::path v = s.env.layout.version("0.3.0");
-    EXPECT(read_file((v / "bin/tona-server").string()) == r.assets.at("tona-server"));
+    EXPECT(read_file((v / up::kServerPath).string()) == r.assets.at("tona-server"));
 #ifndef _WIN32
-    EXPECT(mode_of(v / "bin/tona-server") == 0755);
+    EXPECT(mode_of(v / up::kServerPath) == 0755);
     EXPECT(mode_of(s.root()) == 0700);
 #endif
     EXPECT(read_file((v / "manifest.json").string()) == r.manifest_text);
@@ -226,7 +226,7 @@ void test_release_without_runtime() {
     if (!out.ok) std::fprintf(stderr, "%s\n", out.error.c_str());
     EXPECT(s.current() == "0.3.0");
     const fs::path v = s.env.layout.version("0.3.0");
-    EXPECT(fs::exists(v / "bin" / "tona-server"));
+    EXPECT(fs::exists(v / up::kServerPath));
     EXPECT(!fs::exists(v / "bin" / "other-platform-tona-server"));
     EXPECT(!fs::is_symlink(v / "lib"));
     EXPECT(!fs::exists(s.env.layout.runtime("888888888888")));
@@ -375,9 +375,18 @@ void test_fs_primitives() {
     EXPECT(throws([&] { up::rename_noreplace((dir.path() / "f").string(), (dir.path() / "sub").string()); }));
 }
 
+// As root the refusal is the behaviour: nothing is installed and the error names the reason
+void test_root_is_refused() {
+    Setup s("install-root");
+    const auto out = s.install(make_release("0.3.0", 3));
+    EXPECT(!out.ok && out.error.contains("as root"));
+    EXPECT(s.current().empty());
+}
+
 }  // namespace
 
 int main() {
+    if (running_as_root()) return run("update_install (root)", [] { test_root_is_refused(); });
     return run("update_install", [] {
         test_fresh_install();
         test_second_release_reuses_runtime();

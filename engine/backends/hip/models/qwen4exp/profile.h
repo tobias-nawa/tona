@@ -15,9 +15,12 @@
 namespace tona::gpu {
 namespace {
 
-template <Q6Layout L>
+// M: the instantiation for passes of a sequence with an image in its context (the RoPE position of the QSA prep op
+// is the cache index + the M-RoPE delta); the text instantiation (M = false) has none of that code
+template <Q6Layout L, bool M = false>
 struct Qwen4ExpProfile {
     static constexpr Q6Layout q6 = L;
+    static constexpr bool vision = true;  // has the instantiation M
     static constexpr int max_experts = MEGA_MAX_EXPERTS;
     static constexpr const char* unit = "gpu/arch/qwen4exp/kernel.hip";
 
@@ -25,15 +28,16 @@ struct Qwen4ExpProfile {
     // first family that knows the step kind runs it.
     template <int NB>
     static __device__ __forceinline__ bool dispatch(const MegaOp& op, const Ctx& c) {
-        return dispatch_norm(op, c) || dispatch_dn<NB>(op, c) || dispatch_qsa(op, c) || dispatch_draft(op, c) ||
+        return dispatch_norm(op, c) || dispatch_dn<NB>(op, c) || dispatch_qsa_m<M>(op, c) || dispatch_draft(op, c) ||
                dispatch_moe(op, c) || dispatch_ple(op, c) || dispatch_mtp(op, c);
     }
 };
 
 // The profile of the 512-expert Flash-Next (same architecture, same op families): only the size class of the router
 // rows differs. A struct of its own, so that the Coder's profile keeps its name and its kernel its machine code.
-template <Q6Layout L>
-struct Qwen4Exp512Profile : Qwen4ExpProfile<L> {
+template <Q6Layout L, bool M = false>
+struct Qwen4Exp512Profile : Qwen4ExpProfile<L, M> {
+    static constexpr bool vision = false;
     static constexpr int max_experts = MEGA_MAX_EXPERTS_WIDE;
     static constexpr const char* unit = "gpu/arch/qwen4exp/kernel_512.hip";
 };

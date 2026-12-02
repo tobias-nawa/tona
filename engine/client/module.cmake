@@ -14,11 +14,11 @@ set(TONA_CLIENT_SOURCES ${CMAKE_CURRENT_LIST_DIR}/views/text.cpp ${CMAKE_CURRENT
     ${CMAKE_CURRENT_LIST_DIR}/views/keys_pages.cpp ${CMAKE_CURRENT_LIST_DIR}/views/view.cpp
     ${CMAKE_CURRENT_LIST_DIR}/views/view_util.cpp ${CMAKE_CURRENT_LIST_DIR}/views/view_start.cpp
     ${CMAKE_CURRENT_LIST_DIR}/views/view_states.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/views/view_models.cpp ${CMAKE_CURRENT_LIST_DIR}/views/view_agents.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/views/view_models.cpp ${CMAKE_CURRENT_LIST_DIR}/views/view_models_data.cpp ${CMAKE_CURRENT_LIST_DIR}/views/view_agents.cpp
     ${CMAKE_CURRENT_LIST_DIR}/views/view_settings.cpp ${CMAKE_CURRENT_LIST_DIR}/views/view_modal.cpp
     ${CMAKE_CURRENT_LIST_DIR}/views/screen.cpp
     ${CMAKE_CURRENT_LIST_DIR}/history.cpp ${CMAKE_CURRENT_LIST_DIR}/commands/commands.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/commands/commands_more.cpp ${CMAKE_CURRENT_LIST_DIR}/feed.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/commands/commands_more.cpp ${CMAKE_CURRENT_LIST_DIR}/commands/models_get.cpp ${CMAKE_CURRENT_LIST_DIR}/feed.cpp
     ${CMAKE_CURRENT_LIST_DIR}/app.cpp
     ${CMAKE_CURRENT_LIST_DIR}/app_actions.cpp ${CMAKE_CURRENT_LIST_DIR}/views/term.cpp
     ${CMAKE_CURRENT_LIST_DIR}/poller.cpp ${CMAKE_CURRENT_LIST_DIR}/agents/agent.cpp
@@ -26,7 +26,8 @@ set(TONA_CLIENT_SOURCES ${CMAKE_CURRENT_LIST_DIR}/views/text.cpp ${CMAKE_CURRENT
     ${CMAKE_CURRENT_LIST_DIR}/agents/agent_opencode.cpp ${CMAKE_CURRENT_LIST_DIR}/agents/agent_junie.cpp
     ${CMAKE_CURRENT_LIST_DIR}/agents/agent_pi.cpp ${CMAKE_CURRENT_LIST_DIR}/agents/agent_server.cpp
     ${CMAKE_CURRENT_LIST_DIR}/agents/agent_launch.cpp ${CMAKE_CURRENT_LIST_DIR}/commands/service_cmd.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/foreground.cpp ${CMAKE_CURRENT_LIST_DIR}/commands/update_cmd.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/foreground.cpp ${CMAKE_CURRENT_LIST_DIR}/background.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/commands/update_cmd.cpp
     ${CMAKE_CURRENT_LIST_DIR}/commands/manage_cmd.cpp)
 add_library(tona_client STATIC ${TONA_CLIENT_SOURCES})
 target_include_directories(tona_client PUBLIC ${PROJECT_SOURCE_DIR})
@@ -37,6 +38,11 @@ tona_unit_test(client_update SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client
 tona_unit_test(agent_commands SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_agent_commands.cpp LIBS tona_client)
 tona_unit_test(agent_launch SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_agent_launch.cpp LIBS tona_client)
 tona_unit_test(service_cmd SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_service_cmd.cpp LIBS tona_client)
+# The server that test_background starts is a program of ours (tests/fake_server.cpp), copied as tona-server
+add_executable(fake_server ${CMAKE_CURRENT_LIST_DIR}/tests/fake_server.cpp)
+tona_unit_test(background SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_background.cpp LIBS tona_client ARGS
+    $<TARGET_FILE:fake_server>)
+add_dependencies(test_background fake_server)
 tona_unit_test(update_cmd SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_update_cmd.cpp LIBS tona_client)
 tona_unit_test(tona_main SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_tona_main.cpp LIBS tona_client ARGS
     $<TARGET_FILE:tona>)
@@ -45,6 +51,8 @@ tona_unit_test(client_text SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_t
 tona_unit_test(client_state SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_state.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
 tona_unit_test(client_views SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_views.cpp LIBS tona_client
+               ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
+tona_unit_test(client_models_view SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_models_view.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
 tona_unit_test(client_commands SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_commands.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)

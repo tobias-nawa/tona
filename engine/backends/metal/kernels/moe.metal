@@ -96,6 +96,38 @@ kernel void moe_group(device const int* ids [[buffer(0)]], device int* off [[buf
         if (ids[s] == int(e)) perm[at++] = int(s);
 }
 
+// Parallel 32-simdgroup exclusive scan replacement for moe_group's serial e==0 loop (100 % bit-exact)
+kernel void moe_group_fast(device const int* ids [[buffer(0)]], device int* off [[buffer(1)]],
+                           device int* perm [[buffer(2)]], device int* glist [[buffer(3)]],
+                           constant GroupParams& P [[buffer(4)]], uint e [[thread_index_in_threadgroup]],
+                           uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
+    threadgroup int sg_c[32], sg_g[32], total_g;
+    int c = 0;
+    if (e < P.n_expert)
+        for (uint s = 0; s < P.slots; ++s) c += ids[s] == int(e);
+    const int ch = P.split ? (c + int(P.split) - 1) / int(P.split) : min(c, 1);
+    const int ex_c = simd_prefix_exclusive_sum(c), ex_g = simd_prefix_exclusive_sum(ch);
+    if (lane == 31u) sg_c[sg] = ex_c + c, sg_g[sg] = ex_g + ch;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if (sg == 0u) {
+        const int vc = sg_c[lane], vg = sg_g[lane];
+        const int pc = simd_prefix_exclusive_sum(vc), pg = simd_prefix_exclusive_sum(vg);
+        sg_c[lane] = pc, sg_g[lane] = pg;
+        if (lane == 31u) off[P.n_expert] = pc + vc, total_g = pg + vg;
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if (e < P.n_expert) {
+        int at = sg_c[sg] + ex_c;
+        off[e] = at;
+        const int g0 = sg_g[sg] + ex_g;
+        for (int k = 0; k < ch; ++k) glist[g0 + k] = int(e) + (k << 16);
+        for (uint s = 0; s < P.slots; ++s)
+            if (ids[s] == int(e)) perm[at++] = int(s);
+    }
+    const int tg_end = total_g;
+    for (uint g = uint(tg_end) + e; g < P.slots; g += 1024u) glist[g] = -1;
+}
+
 // y[t] = sum over the chosen of weight * expert output, plus the shared expert times sigmoid of its gate
 kernel void moe_sum(device const float* out [[buffer(0)]], device const float* weights [[buffer(1)]],
                     device const float* shared_out [[buffer(2)]], device const float* shared_gate [[buffer(3)]],

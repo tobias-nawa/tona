@@ -45,11 +45,15 @@ public:
 
 const Module& hip_gfx1200_module();  // modules/hip_gfx1200.cpp
 const Module& metal_apple_module();  // modules/metal_apple.cpp
+const Module& cpu_module();          // modules/cpu.cpp: only by name (--backend cpu), never picked by the hardware
+const Module& cuda_nvidia_module();  // modules/cuda_nvidia.cpp
 // The model the Mac recommends: the pre-tiled coder-dmt-164 while it and its MTP head can be installed (`installable`
 // says whether an entry id has a pinned repository and revision), else the model that is published (coder-iq1_m)
 std::string metal_apple_model(const std::function<bool(const std::string&)>& installable);
 const std::vector<const Module*>& modules();
 // first module whose GPU is present, else nullptr
 const Module* find_module(const Hardware& h);
+// the module of this name (name()), else nullptr; the way to a module the hardware never picks
+const Module* find_module_named(const std::string& name);
 
 }  // namespace tona::install

@@ -1,0 +1,191 @@
+#include "backends/metal/arch/nemotron_h/pass.h"
+
+#include <algorithm>
+#include <stdexcept>
+
+#include "backends/metal/kernels/params.h"
+#include "backends/metal/pass.h"
+
+namespace tona::metal::nh {
+
+namespace {
+
+MTLSize n1(uint64_t n) { return MTLSizeMake(n, 1, 1); }
+uint64_t ceil_div(uint64_t a, uint64_t b) { return (a + b - 1) / b; }
+
+// The shapes the kernels of mamba2.metal hold: a lane per 4 of 128 state values and of 128 head dimensions, a conv
+// window of at most 3 inputs, a router of at most 1024 experts
+void check_shapes(const NemotronHMoeModel& m) {
+    const NemotronHparams& h = m.hp();
+    if (h.ssm_state != 128) throw std::runtime_error("Metal: Mamba-2 state size must be 128");
+    if (h.ssm_conv < 2 || h.ssm_conv > 4) throw std::runtime_error("Metal: Mamba-2 conv kernel must be 2 to 4");
+    if (h.ssm_head_dim() % 8 || h.ssm_heads % h.ssm_groups) throw std::runtime_error("Metal: Mamba-2 head shape");
+    if (h.head_dim != 128) throw std::runtime_error("Metal: nemotron_h attention needs head dim 128");
+    if (h.latent == 0) throw std::runtime_error("Metal: nemotron_h without a latent MoE");
+    for (const NemotronLayer& L : m.layers()) {
+        if (L.kind == BoltBlockKind::Attention && (L.n_kv == 0 || h.n_head % L.n_kv))
+            throw std::runtime_error("Metal: Q heads not a multiple of the KV heads");
+        if (L.kind == BoltBlockKind::Moe && L.n_expert > 1024)
+            throw std::runtime_error("Metal: more than 1024 experts");
+    }
+}
+
+}  // namespace
+
+Pass::Pass(Device& dev, Weights& w, const NemotronHMoeModel& m, int64_t max_ctx, int cap)
+    : dev_(dev), w_(w), m_(m), h_(m.hp()), max_ctx_(max_ctx), cap_(std::max(cap, BMAX)) {
+    check_shapes(m);
+    const NemotronHparams& h = h_;
+    const Mamba2Dims D = h.mamba2();
+    in_dim_ = (uint32_t)D.in_proj_dim(), conv_dim_ = (uint32_t)D.conv_dim();
+    uint32_t used = 0, experts = 0, kv_max = 0;
+    for (const NemotronLayer& L : m.layers()) {
+        used = std::max(used, L.n_used), experts = std::max(experts, L.n_expert);
+        ff_max_ = std::max(ff_max_, L.expert_ff);
+        if (L.kind == BoltBlockKind::Attention) kv_max = std::max(kv_max, L.n_kv);
+    }
+    mvc_ = {false, mma_from_env(), mma_tokens_from_env(), mv5_from_env(), mvg_split_from_env(), h.vocab, used};
+    const uint64_t d = h.d, nq = (uint64_t)h.n_head * h.head_dim;
+    auto per_token = [&](uint64_t n) { return dev.floats(n * cap_); };
+    R_ = per_token(d), xn_ = per_token(d), y_ = per_token(d);
+    zx_ = per_token(in_dim_), xbc_ = per_token(conv_dim_), ys_ = per_token(h.ssm_inner);
+    q_ = per_token(nq), o_ = per_token(nq);
+    moe_group_fast_ = moe_group_fast_from_env();
+    if (kv_max > 0) {
+        k_tmp_ = dev.floats((uint64_t)BMAX * kv_max * h.head_dim);
+        v_tmp_ = dev.floats((uint64_t)BMAX * kv_max * h.head_dim);
+    }
+    rlogits_ = per_token(experts), ids_ = per_token(used), ew_ = per_token(used);
+    lat_ = per_token(h.latent), u_ = per_token((uint64_t)used * ff_max_), eout_ = per_token((uint64_t)used * h.latent);
+    mixed_ = per_token(h.latent), su_ = per_token(h.shexp_ff), so_ = per_token(d);
+    tok_ = per_token(1), nan_ = dev.floats(1);
+    goff_ = dev.floats(experts + 1), perm_ = per_token(used), glist_ = per_token(used);
+    attn_group_ = attn_group_from_env();
+    prefill_tiled_ = prefill_tiled_from_env();
+    parts_cap_ = (uint32_t)ceil_div(max_ctx, ATTN_PART);
+    // The old kernel's parts of one token, or ATTN_GPARTS per token of a pass for attend_gpart
+    attn_part_ = dev.floats((uint64_t)h.n_head * std::max<uint64_t>(parts_cap_, (uint64_t)BMAX * ATTN_GPARTS) *
+                            (h.head_dim + 2));
+    int n_ssm = 0, n_attn = 0;
+    for (const NemotronLayer& L : m.layers())
+        slot_of_layer_.push_back(L.kind == BoltBlockKind::Attention ? n_attn++
+                                 : L.kind == BoltBlockKind::Mamba2  ? n_ssm++
+                                                                    : -1);
+    feat_idx_.assign(h_.n_layer, -1);
+}
+
+void Pass::enable_feat_tap(const std::vector<int64_t>& feat_layers, int max_tap_rows) {
+    feat_idx_.assign(h_.n_layer, -1);
+    for (size_t i = 0; i < feat_layers.size(); i++) {
+        const int64_t l = feat_layers[i];
+        if (l < 0 || l >= (int64_t)h_.n_layer) throw std::runtime_error("Metal: DFlash target_layer out of range");
+        feat_idx_[(size_t)l] = (int)i;
+    }
+    n_feat_ = (uint32_t)feat_layers.size();
+    if (n_feat_ > 0) feat_ = dev_.floats((uint64_t)std::max(max_tap_rows, BMAX) * n_feat_ * h_.d);
+}
+
+State Pass::make_state() {
+    const NemotronHparams& h = h_;
+    State s;
+    for (const NemotronLayer& L : m_.layers()) {
+        if (L.kind == BoltBlockKind::Attention) {
+            const uint64_t nkv = (uint64_t)L.n_kv * h.head_dim;
+            s.kv_k.push_back(dev_.floats(max_ctx_ * nkv));
+            s.kv_v.push_back(dev_.floats(max_ctx_ * nkv));
+            continue;
+        }
+        if (L.kind != BoltBlockKind::Mamba2) continue;
+        for (Recurrent* r : {&s.live, &s.backup, &s.saved}) {
+            r->state.push_back(dev_.floats((uint64_t)h.ssm_inner * h.ssm_state));
+            r->win.push_back(dev_.floats((uint64_t)(h.ssm_conv - 1) * conv_dim_));
+        }
+        s.keep_zx.push_back(dev_.floats((uint64_t)BMAX * in_dim_));
+    }
+    return s;
+}
+
+void Pass::begin(id<MTLComputeCommandEncoder> enc, const PassIn& in) {
+    if (in.nb < 1 || in.nb > (in.prefill ? cap_ : BMAX)) throw std::logic_error("Metal: pass width out of range");
+    if (in.n_batch > 0) {
+        for (int j = 0; j < in.n_batch; j++)
+            if (in.batch[j].pos + in.batch[j].nb > max_ctx_) throw std::runtime_error("Metal: context full");
+    } else if (in.pos + in.nb > max_ctx_) {
+        throw std::runtime_error("Metal: context full");
+    }
+    gemm_ = in.prefill;
+    for (int t = 0; t < in.nb; t++) tok_.i32()[t] = in.tokens[t];
+    nan_.i32()[0] = 0;
+    Dispatch d{enc, dev_};
+    const Mat te = w_.mat(m_.tok_embd());
+    d.run("gather_" + te.kernel_type, {te.w, tok_, R_}, GatherParams{h_.d, te.row_bytes, 1},
+          MTLSizeMake(ceil_div(h_.d / 8, 64), in.nb, 1), MTLSizeMake(64, 1, 1));
+}
+
+void Pass::layer(id<MTLComputeCommandEncoder> enc, State& st, const PassIn& in, uint32_t l) {
+    Dispatch d{enc, dev_};
+    if (in.feat_n > 0 && feat_idx_[l] >= 0) {
+        const Buf dst = in.feat_out.b ? in.feat_out : feat_;
+        const DFlashTapParams tp{h_.d, n_feat_, (uint32_t)feat_idx_[l], (uint32_t)in.feat_n, (uint32_t)in.feat_t0};
+        d.run("dflash_tap", {R_, dst}, tp, MTLSizeMake(ceil_div(h_.d, 256), in.feat_n, 1), n1(256));
+    }
+    const NemotronLayer& L = m_.layers()[l];
+    norm(d, L.attn_norm, in.nb);
+    switch (L.kind) {
+        case BoltBlockKind::Mamba2:
+            mamba2(d, L, slot_of_layer_[l], st, in);
+            break;
+        case BoltBlockKind::Attention:
+            attention(d, L, slot_of_layer_[l], st, in);
+            break;
+        case BoltBlockKind::Moe:
+            moe(d, L, in.nb);
+            break;
+    }
+    add(d, R_, y_, h_.d * in.nb);
+}
+
+// The final norm always runs, so that head() can read it after a prefill without logits
+void Pass::finish(id<MTLComputeCommandEncoder> enc, const PassIn& in) {
+    Dispatch d{enc, dev_};
+    norm(d, m_.output_norm(), in.nb);
+    if (in.logits.b) mv(d, w_.mat(m_.output()), xn_, in.logits, in.nb);
+}
+
+void Pass::head(id<MTLComputeCommandEncoder> enc, int t0, int n, const Buf& logits) {
+    Dispatch d{enc, dev_};
+    mv(d, w_.mat(m_.output()), xn_.at((uint64_t)t0 * h_.d * 4), logits, n);
+}
+
+MvConfig Pass::mv_config() const {
+    MvConfig c = mvc_;
+    c.gemm = gemm_;
+    return c;
+}
+
+void Pass::mv(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, int nb) { metal::mv(d, mv_config(), w, x, y, nb); }
+
+// An NVFP4 projection's F32 scale on its output; a projection of another type has none
+void Pass::scaled(Dispatch& d, T scale, const Buf& y, uint32_t n) {
+    if (scale) d.run("mul_scalar", {y, w_.vec(scale)}, n, n1(ceil_div(n, 256)), n1(256));
+}
+
+void Pass::norm(Dispatch& d, T w, int nb) {
+    const uint32_t n = h_.d;
+    d.run("rms_rows", {R_, xn_, w_.vec(w)}, NormParams{n, n, n, n, 1, 1, h_.rms_eps, 1.0f}, n1(nb), n1(256));
+}
+
+void Pass::add(Dispatch& d, const Buf& to, const Buf& from, uint32_t n) {
+    d.run("add_rows", {to, from}, n, n1(ceil_div(n, 256)), n1(256));
+}
+
+void Pass::copy_f32(Dispatch& d, const Buf& src, const Buf& dst, uint32_t n) {
+    d.run("copy_f32", {src, dst}, n, n1(ceil_div(n, 256)), n1(256));
+}
+
+void Pass::copy_floats(id<MTLComputeCommandEncoder> enc, const Buf& src, const Buf& dst, uint32_t n) {
+    Dispatch d{enc, dev_};
+    copy_f32(d, src, dst, n);
+}
+
+}  // namespace tona::metal::nh

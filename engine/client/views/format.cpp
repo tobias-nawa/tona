@@ -8,6 +8,7 @@
 #include <format>
 
 #include "client/views/term.h"
+#include "client/views/view.h"
 
 namespace tona::client {
 
@@ -32,9 +33,9 @@ std::string meter2(double a, double b, int w) {
     const int fb = std::clamp((int)std::lround(std::clamp(b, 0.0, 1.0) * w), 0, w - fa);
     const int fc = w - fa - fb;
     std::string out;
-    if (fa > 0) out += top::paint(top::kBlue, top::repeat("█", fa));
-    if (fb > 0) out += top::paint(top::kDim, top::repeat("▒", fb));
-    if (fc > 0) out += top::paint(top::kDim, top::repeat("░", fc));
+    if (fa > 0) out += paint_role(install::Role::Accent, top::repeat("█", fa));
+    if (fb > 0) out += dim(top::repeat("▒", fb));
+    if (fc > 0) out += dim(top::repeat("░", fc));
     return out;
 }
 

@@ -12,8 +12,8 @@
 #include <random>
 #include <vector>
 
-#include "backends/cuda/dense_gemm.h"
 #include "backends/cuda/device.h"
+#include "backends/cuda/gemm/dense_gemm.h"
 
 namespace {
 

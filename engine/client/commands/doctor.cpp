@@ -33,7 +33,8 @@ std::string unit_state() {
 Facts gather_facts(const Env& env, const install::Settings& s) {
     Facts f;
     f.release = env.release;
-    f.server_binary = env.release ? env.root + "/current/bin/tona-server" : env.repo + "/work/build/engine/tona-server";
+    f.server_binary = install::native_path(install::exe_name(
+        env.release ? env.root + "/current/bin/tona-server" : env.repo + "/work/build/engine/tona-server"));
     f.server_binary_exists = fs::exists(f.server_binary);
     f.toolchain_needed = !env.release;
     f.toolchain_path = env.repo + "/work/rocm-10.1/bin/hipconfig";
@@ -54,7 +55,10 @@ Facts gather_facts(const Env& env, const install::Settings& s) {
         if (!g.integrated) f.vram_total_gb = std::max(f.vram_total_gb, (double)g.vram_total / 1e9);
     f.ram_limit_gb = s.ram_gb, f.vram_limit_gb = s.vram_gb;
     f.key_needed = s.api_key;
-    f.key_exists = fs::exists(install::home() + "/.config/tona/api-key");
+    f.key_path = install::config_dir() + "/api-key";
+    f.key_exists = fs::exists(f.key_path);
+    f.key_path = install::native_path(f.key_path);
+    f.background = env.background();
     return f;
 }
 
@@ -73,8 +77,8 @@ std::vector<Check> file_checks(const Facts& f) {
     out.push_back(check("models", f.model_present && f.drafter_present, models,
                         "tona models (then d on the model), or tona setup --models " + f.model_id));
     if (f.profile_needed) out.push_back(check("profile", f.profile_exists, f.profile_path, "tona setup"));
-    out.push_back(check("key", !f.key_needed || f.key_exists, f.key_needed ? "~/.config/tona/api-key" : "no key set",
-                        "just start creates it, or tona setup"));
+    out.push_back(check("key", !f.key_needed || f.key_exists, f.key_needed ? f.key_path : "no key set",
+                        f.release ? "tona setup" : "just start creates it, or tona setup"));
     return out;
 }
 
@@ -85,7 +89,8 @@ std::vector<Check> state_checks(const Facts& f) {
                                                               : "busy";
     out.push_back(check("port", f.port_state != PortState::Busy, std::format("{} {}", f.port, port_word),
                         std::format("another program holds port {}: tona config set port {}", f.port, f.port + 1)));
-    out.push_back(check("unit", f.unit_state != "failed", f.unit_state.empty() ? "no systemd" : f.unit_state,
+    out.push_back(check("unit", f.unit_state != "failed",
+                        f.unit_state.empty() ? (f.background ? "background process" : "no systemd") : f.unit_state,
                         "systemctl --user reset-failed tona-server; journalctl --user -u tona-server -n 30"));
     const bool ram_ok = f.ram_limit_gb <= 0 || f.ram_total_gb <= 0 || f.ram_limit_gb <= f.ram_total_gb - 4;
     out.push_back(check("ram", ram_ok, std::format("limit {:g} of {:.0f} GB", f.ram_limit_gb, f.ram_total_gb),

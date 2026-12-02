@@ -1,0 +1,7 @@
+# The cpu backend: plain C++ on top of the CPU reference, linked into the programs on every platform through
+# tona_backends (backends/module.cmake); "auto" never takes it
+add_library(tona_backend_cpu STATIC cpu_backend.cpp register.cpp)
+target_include_directories(tona_backend_cpu PUBLIC ${PROJECT_SOURCE_DIR})
+target_link_libraries(tona_backend_cpu PUBLIC tona_backend tona_cpu)
+set_property(GLOBAL APPEND PROPERTY TONA_REGISTERED_BACKENDS tona::backend::cpu)
+set_property(GLOBAL APPEND PROPERTY TONA_BACKEND_LIBS tona_backend_cpu)

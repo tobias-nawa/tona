@@ -79,6 +79,18 @@ tona-app runs the `tona` program of the installation with one fixed argument, `s
 | Failure | the output of `tona start` and the last 20 log lines (`--engine-log FILE`, else on Linux the journal of the user service since the start) |
 | One at a time | a second start or stop answers 409 until the first has ended |
 
+## Model install
+
+The routes behind "install a model from the chat" (the chat card follows). tona-app runs the `tona` program of the installation with fixed arguments: `models --json` and `models get <id> --json [--yes]`.
+
+| Route | Rule |
+|---|---|
+| `GET /api/models` | the offer without announced models, with the state of each (`installed`, `to_download`), and the last job |
+| `POST /api/models/install` | `{"id": "...", "confirm": false}` runs `tona models get <id> --json`: it shows the licence and size and ends in `needs_confirm`; `{"id": "...", "confirm": true}` adds `--yes` and downloads, but only when the last job for that id ended in `needs_confirm` within 15 minutes (else 409 `licence_first`) and a fresh preview still shows the same licence and size (else 409 `licence_changed`): no client can skip the licence. Unknown fields are refused |
+| `GET /api/models/install` | the last job: `running`, `needs_confirm` (with `licence` and `size_gb`), `ok` or `failed` (with `message`), the last progress line |
+| Id | the id must match `[a-z0-9][a-z0-9._-]{0,79}` and be a model that `tona models --json` lists as `to_download`; never text from the browser reaches a command line |
+| One job | a second request answers 409 until the first has ended; no program, no control (`--engine-control off`, remote engine): 404 `control_off` |
+
 ## Options
 
 | Flag | Default |
@@ -108,6 +120,7 @@ tona-app runs the `tona` program of the installation with one fixed argument, `s
 | Note text | drawn by an own renderer into DOM nodes; links only to other notes or `https:` (shown as text plus an "open" link for a new tab, no credentials in the address); images are text |
 | Model functions | arguments are checked in tona-app and every path goes through the same name and path checks as the notes routes; page text reaches the model only as function results, and the instruction calls it data; no function reaches the network or runs a command; big deletes ask the user |
 | Engine control | the browser sends no command, argument, path or environment: the routes take `{}` or `{"confirm":true}` and unknown fields are refused; the program is fixed at start; the same Host, Origin, Fetch Metadata, header and session checks as every route |
+| Model install | the same Host, Origin, Fetch Metadata, header and session checks as every route; the program is the one enginectl checked; the id is a pattern-checked model that tona itself listed, the arguments are fixed; the download needs a second, explicit request, and the server itself requires that the licence of that model was shown (preview) shortly before and has not changed; output shown to the user is stripped of control characters and cut |
 | Engine key | read from its file, sent only to the engine, never to the browser; never through a proxy |
 
 ## Code
@@ -118,6 +131,7 @@ tona-app runs the `tona` program of the installation with one fixed argument, `s
 | `internal/server` | HTTP routes, Host/Origin/Fetch Metadata checks, CSP, token and sessions, SSE to the browser |
 | `internal/engine` | client of the engine API: health, streamed chat |
 | `internal/enginectl` | runs `tona start` and `tona stop` in the background, one job at a time |
+| `internal/modelctl` | runs `tona models --json` and `tona models get` in the background, one job at a time; two steps (licence, then download) |
 | `internal/chats` | the chat files |
 | `internal/notes` | the note files: name and path checks, link scanner and rewriter, versions, journal |
 | `web/` | HTML, CSS and JavaScript without a build tool, embedded into the program; fonts under the SIL OFL 1.1 |

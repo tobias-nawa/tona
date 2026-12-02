@@ -24,7 +24,13 @@ std::string claude_command(const AgentContext& c, const std::vector<std::string>
     set("ANTHROPIC_BASE_URL", "http://127.0.0.1:" + std::to_string(c.port));
     set("ANTHROPIC_AUTH_TOKEN", c.key);
     set("ANTHROPIC_MODEL", c.model_id);
+    // Map every tier and register the local id as a custom option so subagents and /model stay on the local server;
+    // the id stays non-claude-* so CLAUDE_CODE_MAX_CONTEXT_TOKENS applies (research/07-harnesses.md).
     set("ANTHROPIC_DEFAULT_HAIKU_MODEL", c.model_id);
+    set("ANTHROPIC_DEFAULT_SONNET_MODEL", c.model_id);
+    set("ANTHROPIC_DEFAULT_OPUS_MODEL", c.model_id);
+    set("ANTHROPIC_CUSTOM_MODEL_OPTION", c.model_id);
+    if (!c.model_name.empty()) set("ANTHROPIC_CUSTOM_MODEL_OPTION_NAME", c.model_name);
     set("CLAUDE_CODE_MAX_CONTEXT_TOKENS", std::to_string(c.n_ctx));
     set("CLAUDE_CODE_MAX_OUTPUT_TOKENS", "8192");
     set("CLAUDE_STREAM_IDLE_TIMEOUT_MS", "1800000");  // a long prefill sends nothing for minutes

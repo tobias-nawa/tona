@@ -1,4 +1,5 @@
 // Host-side unit tests for CUDA backend planning, offload budgeting, LRU slot cache, and watchdog stall rules.
+#include <cmath>
 #include <cstdint>
 #include <set>
 #include <string>
@@ -6,8 +7,10 @@
 
 #include "backends/cuda/nh/nh_plan.h"
 #include "backends/cuda/plan.h"
+#include "backends/cuda/prefetch_gate.h"
 #include "backends/cuda/q4_plan.h"
 #include "backends/cuda/share_model.h"
+#include "backends/cuda/split_pick.h"
 #include "testing/test_support.h"
 
 namespace {
@@ -87,8 +90,33 @@ void test_share_model() {
     EXPECT(fast_cpu.keep_for(8) >= fast_cpu.keep_for(4));
     // A fixed setting wins over the model; an unusable calibration promotes everything
     EXPECT(choose_keep(2, fast_cpu, 8) == 2 && choose_keep(-1, fast_cpu, 8) == -1);
-    EXPECT(choose_keep(kKeepAuto, fast_cpu, 8) == fast_cpu.keep_for(8));
+    EXPECT(choose_keep(kKeepAuto, fast_cpu, 8) == -1);  // 0.02 ms call against a 0.2 ms copy: all on the CPU
     EXPECT(choose_keep(kKeepAuto, ShareModel{}, 8) == 0);
+    // more tokens per pass make a CPU call dearer: the share of the CPU never grows with nb
+    ShareModel tok = fast_cpu;
+    tok.cpu_tok = 0.04;
+    for (int n = 1; n <= 8; ++n) EXPECT(tok.keep_for(n, 6) <= tok.keep_for(n, 1));
+    EXPECT(tok.keep_for(1, 1) == 1 && tok.keep_for(1, 6) == 0);
+    // a CPU call cheaper than one copy: all misses on the CPU, for every engine
+    EXPECT(tok.cheap_cpu_call() && choose_keep(kKeepAuto, tok, 4, 6) == -1);
+    EXPECT(!slow_cpu.cheap_cpu_call() && choose_keep(kKeepAuto, slow_cpu, 4, 6) == slow_cpu.keep_for(4, 6));
+    // The per-token price applies to the tokens that route to a missed expert, not to the width of the pass: 8 misses
+    // of 8 tokens that share 1.5 tokens per expert are priced like a pass of 1.5 tokens, so the CPU keeps more
+    EXPECT(pairs_of({1.0f, 0.0f, 0.5f, 0.0f, 2.0f}) == 3 && pairs_of({}) == 0);
+    EXPECT(tokens_per_miss(12, 8) == 1.5 && tokens_per_miss(0, 0) == 1.0 && tokens_per_miss(3, 8) == 1.0);
+    ShareModel wide = fast_cpu;
+    wide.cpu0 = 0.2, wide.cpu_per = 0.01, wide.cpu_tok = 0.04, wide.pcie_per = 0.1;
+    EXPECT(wide.keep_for(8, tokens_per_miss(12, 8)) > wide.keep_for(8, 8));
+    // A call also pays for every token of the pass that no expert uses (cpu_nb): the same misses cost more in a wide
+    // pass
+    ShareModel wide_pass = wide;
+    wide_pass.cpu_nb = 0.05;
+    EXPECT(wide_pass.cpu_call(4, 1.0, 8) > wide_pass.cpu_call(4, 1.0, 1) &&
+           wide_pass.cost(8, 8, 1.0, 8) > wide.cost(8, 8, 1.0, 8));
+    EXPECT(wide_pass.keep_for(8, 1.0, 8) <= wide.keep_for(8, 1.0, 8) && wide_pass.scaled(2.0).cpu_nb == 0.1);
+}
+
+void test_calibration_timing() {
     // Calibration timing: the first sample is dropped, a stall sample is taken again, the median is the result
     int calls = 0;
     const double cold = tona::cuda::robust_median([&] { return ++calls == 1 ? 9.0 : 0.04; });
@@ -357,7 +385,51 @@ void test_nh_plan() {
     EXPECT(cuda_pass_costs_nemotron_h(427.0, false, false).dflash_gate);
 }
 
+// The prefetch pauses where a copy costs more than 0.3 layers (copy / layer 0.49 on the 5060 Ti loses 6 to 8 %, 0.07 to
+// 0.24 on the 4090 wins 5 to 12 %)
+void test_prefetch_gate() {
+    PrefetchGate g;
+    EXPECT(g.allow(0.146, 0.0, 4));  // nothing measured yet
+    double t = 100.0;
+    for (int pass = 0; pass < 200; ++pass)
+        for (uint32_t l = 0; l < 40; ++l) g.tick(l, 4, t += 0.36);  // 5060 Ti, Ornith, width 4
+    EXPECT(std::fabs(g.layer_ms(4) - 0.36) < 0.01);
+    EXPECT(!g.allow(0.146, 0.0, 4));  // 0.41 of a layer
+    EXPECT(g.allow(0.095, 0.28, 4));  // the 4090 copy: 0.26
+    EXPECT(g.allow(0.146, 0.0, 3));   // another width: unmeasured
+    EXPECT(g.allow(0.0, 0.2, 4));     // no calibrated copy price
+    // the CPU test: Coder 5060 Ti on (0.156 against 0.149 + 0.498), Ornith 5060 Ti off (0.146 against 0.17 + 0.034)
+    PrefetchGate fresh;
+    EXPECT(fresh.allow(0.156, 0.647, 4));
+    EXPECT(!fresh.allow(0.146, 0.204, 4));
+    // a stall is no sample; a pass of another width restarts the sequence
+    const double before = g.layer_ms(4);
+    g.tick(0, 4, t += 1.0);
+    g.tick(1, 4, t += 500.0);
+    EXPECT(g.layer_ms(4) == before);
+    g.tick(0, 4, t += 0.1);
+    g.tick(1, 2, t += 5.0);
+    EXPECT(g.layer_ms(2) == 0.0 && g.layer_ms(4) == before);
+}
+
 }  // namespace
+
+void test_split_pick() {
+    const int c[] = {32, 64, 128};
+    const double flat[] = {10.0, 9.95, 10.0};  // within 1 % of the best: the default stays
+    EXPECT(pick_split(c, flat, 3, 128) == 128);
+    const double fast64[] = {10.0, 8.0, 10.0};
+    EXPECT(pick_split(c, fast64, 3, 128) == 64);
+    const double fast32[] = {7.0, 8.0, 10.0};
+    EXPECT(pick_split(c, fast32, 3, 128) == 32 && pick_split(c, fast32, 3, 16) == 32);
+    // the model on the GPUs it was fitted and checked on (measured best of the sweep in the comment)
+    const int c4[] = {32, 64, 128, 256};
+    EXPECT(split_formula(AttnModel{128, 1008.0, 16, 2, 256}, c4, 3) == 128);  // RTX 4090, Ornith: 128
+    EXPECT(split_formula(AttnModel{128, 1008.0, 32, 4, 256}, c4, 3) == 64);   // RTX 4090, four KV heads: 64
+    // RTX 5060 Ti, Ornith: the best is 64, the model says 128 (9 % off); the timing at start corrects it
+    EXPECT(split_formula(AttnModel{36, 448.0, 16, 2, 256}, c4, 3) == 128);
+    EXPECT(split_formula(AttnModel{36, 448.0, 32, 4, 256}, c4, 3) == 64);  // four KV heads: the best is 32 (5 % off)
+}
 
 int main() {
     return tona::test::run("cuda plan", [] {
@@ -365,6 +437,9 @@ int main() {
         test_wait_and_watchdog();
         test_default_reserve();
         test_share_model();
+        test_prefetch_gate();
+        test_calibration_timing();
+        test_split_pick();
         test_resident_and_offload_plan();
         test_lru_cache();
         test_mtp_and_prefill_plan();
