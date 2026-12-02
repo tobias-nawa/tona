@@ -101,6 +101,51 @@ void test_first_start_download_asks_first() {
     EXPECT(handle_key(s, code(KeyCode::Enter)).kind == ActionKind::RunInstaller);
 }
 
+// A model with a use policy: the confirmation of the download opens the policy dialog and asks the program for the live
+// text; nothing can be accepted before the text is here; Enter then accepts and only then the program records and
+// downloads, Esc declines and nothing happens; an accepted policy asks nothing more
+static void test_policy_scroll_and_answer(UiState& s);
+
+void test_download_policy_step() {
+    UiState s = running_state();
+    s.tab = Tab::Models;
+    for (ModelCard& c : s.offer.cards)
+        if (c.id == "nemotron-bolt-74b-a9b-24gb") {
+            c.policy_name = "Model Acceptable Use Policy", c.policy_url = "https://example.org/policy";
+            c.policy_read = "2026-11-30";
+        }
+    s.list.cursor_id = "nemotron-bolt-74b-a9b-24gb";
+    EXPECT(handle_key(s, ch('d')).kind == ActionKind::None && s.modal == Modal::Confirm);
+    const Action fetch = handle_key(s, code(KeyCode::Enter));
+    EXPECT(fetch.kind == ActionKind::FetchPolicy && fetch.arg == "nemotron-bolt-74b-a9b-24gb");
+    EXPECT(s.modal == Modal::Policy && s.policy.state == PolicyView::State::Loading && s.policy_scroll == 0);
+    EXPECT(handle_key(s, code(KeyCode::Enter)).kind == ActionKind::None && s.modal == Modal::Policy);  // not here yet
+    s.policy.state = PolicyView::State::Failed;
+    EXPECT(handle_key(s, code(KeyCode::Enter)).kind == ActionKind::None && s.modal == Modal::Policy);  // cannot accept
+    test_policy_scroll_and_answer(s);
+}
+
+// The text is here: scrolling stops at the ends, Esc declines, Enter accepts, and a recorded acceptance asks no more
+void test_policy_scroll_and_answer(UiState& s) {
+    s.policy = {PolicyView::State::Ready, std::string(), "", false};
+    for (int i = 0; i < 60; i++) s.policy.text += "Rule " + std::to_string(i) + ": do not misuse the model. ";
+    EXPECT(handle_key(s, code(KeyCode::Down)).kind == ActionKind::None && s.policy_scroll == 1);
+    handle_key(s, ch('G'));
+    EXPECT(s.policy_scroll == (int)policy_lines(s).size() - kPolicyRows && s.policy_scroll > 10);
+    handle_key(s, code(KeyCode::Down));
+    EXPECT(s.policy_scroll == (int)policy_lines(s).size() - kPolicyRows);                          // never past the end
+    EXPECT(handle_key(s, code(KeyCode::Esc)).kind == ActionKind::None && s.modal == Modal::None);  // declined
+    handle_key(s, ch('d'));
+    EXPECT(handle_key(s, code(KeyCode::Enter)).kind == ActionKind::FetchPolicy && s.policy_scroll == 0);
+    s.policy = {PolicyView::State::Ready, "Text.", "ab", false};
+    const Action accept = handle_key(s, code(KeyCode::Enter));
+    EXPECT(accept.kind == ActionKind::AcceptPolicy && accept.arg == "nemotron-bolt-74b-a9b-24gb" &&
+           s.modal == Modal::None);
+    for (ModelCard& c : s.offer.cards) c.policy_accepted = true;  // recorded: the plain confirmation downloads
+    handle_key(s, ch('d'));
+    EXPECT(handle_key(s, code(KeyCode::Enter)).kind == ActionKind::Download && s.modal == Modal::None);
+}
+
 void test_models_page_keys() {
     UiState s = running_state();
     s.tab = Tab::Models;
@@ -361,6 +406,7 @@ int main(int argc, char** argv) {
         test_tabs_and_help();
         test_close_dialog();
         test_models_page_keys();
+        test_download_policy_step();
         test_models_search();
         test_first_start_download_asks_first();
         test_models_filters();

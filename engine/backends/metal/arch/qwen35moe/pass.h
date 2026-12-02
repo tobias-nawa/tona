@@ -32,12 +32,20 @@ struct State {
     std::vector<Buf> kv_k, kv_v;  // [max_ctx + 8][kv heads][head dim]
 };
 
+struct BatchSlot {
+    State* st = nullptr;
+    int64_t pos = 0;
+    int row0 = 0, nb = 0;
+};
+
 struct PassIn {
     const int32_t* tokens = nullptr;
     int nb = 1;
     int64_t pos = 0;       // position of tokens[0]
     Buf logits;            // [nb][vocab]; no buffer: the LM head is skipped
     bool prefill = false;  // GEMMs and tiled attention; nb up to the chunk
+    const BatchSlot* batch = nullptr;
+    int n_batch = 0;  // > 0: batched multi-sequence decode over batch[0..n_batch), sum(nb) == in.nb
 };
 
 // One pass of the MTP layer (blk.<n_layer>, engine/backends/hip/models/qwen35moe/mtp.cpp): entries [pos, pos + nb). The
@@ -91,16 +99,24 @@ private:
     void mv(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, int nb);
     void norm(Dispatch& d, T w, const Buf& out, int nb);
     void add(Dispatch& d, int nb);
-    void deltanet(Dispatch& d, const Qwen35Layer& L, int i, State& st, int nb);
-    void dn_recur(Dispatch& d, const DeltaNetWeights& w, int i, Recurrent& r, const DnIn& in);
+    void copy_f32(Dispatch& d, const Buf& src, const Buf& dst, uint32_t n);
+    void deltanet(Dispatch& d, const Qwen35Layer& L, int i, State& st, const PassIn& in);
+    void dn_recur(Dispatch& d, const DeltaNetWeights& w, int i, Recurrent& r, const DnIn& in, const Buf& out);
     void attention(Dispatch& d, const Qwen35Layer& L, int i, State& st, const PassIn& in);
     // K (normed, roped) and V of the pass's tokens into the cache of attention slot i
     void attention_kv(Dispatch& d, const GatedAttentionWeights& w, int i, State& st, const PassIn& in);
+    struct AttnSlice {
+        State* st = nullptr;
+        int64_t pos = 0;
+        int nb = 0;
+        Buf q, out;
+    };
     void attend_decode(Dispatch& d, int i, State& st, const PassIn& in);
+    void attend_decode_one(Dispatch& d, int i, const AttnSlice& s);
     void attend_prefill(Dispatch& d, int i, State& st, const PassIn& in);
     void moe(Dispatch& d, const MoeWeights& w, int nb);
     void shared_expert(Dispatch& d, const MoeWeights& w, int nb);
-    void write_positions(int64_t pos, int nb);
+    void write_positions(int64_t pos, int nb, int row0 = 0);
     void part(Dispatch& d, const char* name) const {
         if (split) d.enc = split(name);
     }
@@ -115,7 +131,7 @@ private:
     MvConfig mvc_;                    // the switches of the Coder's path (pass.h), read once
     std::vector<int> slot_of_layer_;  // index into the DeltaNet or the attention buffers of a State
     // Scratch [cap][...] per token
-    Buf R_, xn_, y_, qkv_, z_, alpha_, beta_, conv_, o_, qfull_;
+    Buf R_, xn_, y_, qkv_, z_, alpha_, beta_, conv_, o_, qfull_, k_tmp_, v_tmp_;
     Buf rlogits_, ids_, ew_, g_, u_, eout_, sg_, su_, so_, gd_;
     Buf tok_, cs_pos_, nan_, goff_, perm_, glist_;
     // Decode attention: [token][head][part][hd | max | sum]; TONA_METAL_ATTN_GROUP (backend/metal/pass.h)

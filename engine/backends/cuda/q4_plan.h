@@ -61,6 +61,13 @@ inline size_t estimate_q4_mtp_vram(size_t mtp_weights_bytes, const WeightPlan& w
     return mtp_weights_bytes + trunc_head + mtp_kv + mtp_pool + (32ull * 1024 * 1024);
 }
 
+// The staging buffers of the host experts that miss the ring. With sweeps they sit outside the phase memory: the
+// attention half of the next chunk runs over the phases while the experts of the one before are staged.
+inline size_t stage_b_of(size_t expert_bytes) { return 2 * 8 * (((2 * expert_bytes + 255) & ~size_t{255}) + 768); }
+
+// The same buffers as the engine carves them (kQ4StageBatch experts of the stage stride, twice)
+inline size_t stage_apart_bytes(size_t expert_bytes) { return 2 * 16 * (expert_bytes + expert_bytes / 3 + 4096); }
+
 inline size_t estimate_q4_prefill_pool_bytes(const Hparams& h, int chunk, int64_t max_ctx, size_t expert_bytes,
                                              int sweep) {
     if (chunk <= 0) return 0;
@@ -76,10 +83,12 @@ inline size_t estimate_q4_prefill_pool_bytes(const Hparams& h, int chunk, int64_
     const size_t max_in =
         std::max({hcd, 2 * d, vd, aq, static_cast<size_t>(h.expert_ff), static_cast<size_t>(h.shexp_ff)});
     const size_t max_w = std::max({ch * d, 2 * aq * d, aq * d, vd * d, hcd * h.hc_rank, size_t{4096} * d});
+    // two lanes of buffers that live from a chunk's attention half to its experts (layer-major sweeps)
+    const size_t lanes = sweep > 1 ? 2 * (2 * a256(T * d * 4) + a256(T * d * 2) + a256(T * h.n_hc * 4)) : 0;
     const size_t base = a256(T * sizeof(int32_t)) + a256(64) + a256(sizeof(int)) +
                         a256(T * hcd * 4 * static_cast<size_t>(std::max(1, sweep))) + a256(T * hcd * 4) +
                         a256(T * d * 4) + a256(T * d * 2) + a256(max_w * 2) + a256(T * max_in * 2) +
-                        a256(T * h.n_hc * 4);
+                        a256(T * h.n_hc * 4) + lanes + (sweep > 1 ? a256(stage_apart_bytes(expert_bytes)) : 0);
     const size_t ph_dn = a256(std::max(T * ch, T * hcd) * 4) + a256(std::max(T * ch, T * hcd) * 4) +
                          a256(std::max(T * vd, T * hcd) * 4) + a256(T * 2 * h.dn_v_heads * 4);
     const size_t stride = static_cast<size_t>(std::max<int64_t>(1, max_ctx) / std::max<uint32_t>(1, h.idx_block) + 1);
@@ -87,11 +96,11 @@ inline size_t estimate_q4_prefill_pool_bytes(const Hparams& h, int chunk, int64_
     const size_t ph_qsa = a256(T * 2 * aq * 4) + a256(T * aq * 4) + a256(T * aq * 4) + a256(T * akv * 4) +
                           a256(T * akv * 4) + a256(T * h.idx_dim * 4) + a256(T * h.idx_heads * h.idx_dim * 4) +
                           a256(T * stride * 4) + a256(T * max_cells * 4) + a256(T * 4);
-    const size_t stage_b = 2 * 8 * (a256(2 * expert_bytes) + 768);
+    const size_t stage_b = stage_b_of(expert_bytes);
     const size_t ph_moe = a256(T * d * 4) + a256(std::max({T * d * 8, 2 * T * akv * 4, T * hcd * 4})) +
                           a256(std::max({T * moe_out * 4, T * hcd * 4, size_t{32} * 4096 * 4})) +
                           a256(std::max(T * moe_out * 4, T * h.idx_dim * 4)) + a256(T * h.n_expert * 4) +
-                          4 * a256(T * h.n_expert_used * 4) + a256(stage_b);
+                          4 * a256(T * h.n_expert_used * 4) + (sweep > 1 ? 0 : a256(stage_b));
     return base + std::max({ph_dn, ph_qsa, ph_moe}) + (8ull * 1024 * 1024);
 }
 

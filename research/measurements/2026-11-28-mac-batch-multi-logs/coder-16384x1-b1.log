@@ -1,0 +1,23 @@
+Tona (tona-server) on http://127.0.0.1:8676 (Anthropic: /v1/messages, OpenAI: /v1/chat/completions), without key, loading ...
+Metal arena: budget 14.57 GB, at start 15.79 GB (RAM 34.4 GB, held by all processes 8.3, our weights mapped 7.2, kept 3.0; working set 26.8, our buffers 10.1)
+Metal arena: 5108 of 12288 experts (83.2 % of the profile's uses) in 10.88 GB, cache 32 per layer (3.27 GB), staging 416 MB, blocks of 32 MB
+Metal arena: resident experts read in 1.6 s
+loaded in 2.3 s: context 16384 (KV int8 1.26 GB in VRAM), VRAM 24.62 GB, 0 expert slots per layer, 0.0 GB pinned
+17:56:25 POST /v1/messages/count_tokens → 200
+17:56:25 POST /v1/messages/count_tokens → 200
+17:56:25 POST /v1/messages/count_tokens → 200
+17:56:25 POST /v1/messages/count_tokens → 200
+17:56:25 POST /v1/messages/count_tokens → 200
+17:56:25 POST /v1/messages/count_tokens → 200
+17:58:25 Request: 15179 prompt tokens (0 reused, 15179 computed in 113.3 s, new conversation (stashing 0 ms)), 128 tokens in 6.4 s = 20.0 tok/s, 2.82 tokens per pass, 0 of 45 passes from the history (0.00 per pass)
+17:58:25 POST /v1/chat/completions → 200
+17:58:31 Request: 15179 prompt tokens (15179 reused, 0 computed in 0.0 s), 128 tokens in 6.2 s = 20.7 tok/s, 2.82 tokens per pass, 0 of 45 passes from the history (0.00 per pass)
+17:58:31 POST /v1/chat/completions → 200
+Metal: stop sleeps 5000, planned 0.455 ms, slept 0.688 ms, flag there on waking 0.4 %
+17:58:37 Request: 15179 prompt tokens (15179 reused, 0 computed in 0.0 s), 128 tokens in 6.2 s = 20.7 tok/s, 2.82 tokens per pass, 0 of 45 passes from the history (0.00 per pass)
+17:58:37 POST /v1/chat/completions → 200
+17:58:43 Request: 15179 prompt tokens (15179 reused, 0 computed in 0.0 s), 128 tokens in 6.2 s = 20.7 tok/s, 2.82 tokens per pass, 0 of 45 passes from the history (0.00 per pass)
+17:58:43 POST /v1/chat/completions → 200
+Metal: stop sleeps 10000, planned 0.448 ms, slept 0.678 ms, flag there on waking 0.2 %
+17:58:49 Request: 15179 prompt tokens (15179 reused, 0 computed in 0.0 s), 128 tokens in 6.2 s = 20.7 tok/s, 2.82 tokens per pass, 0 of 45 passes from the history (0.00 per pass)
+17:58:49 POST /v1/chat/completions → 200
