@@ -7,6 +7,7 @@ What protects the repository on GitHub and what to check by hand.
 | File | What it does |
 |---|---|
 | `.github/workflows/check.yml` | code gates (pre-commit incl. actionlint, zizmor) on changes and all files, installer build |
+| `.github/workflows/pr-meta.yml` | checks of the pull request text and title (prior art, AI use, Conventional Commit title); the only workflow an edit of the text starts |
 | `.github/workflows/pr-bot.yml`, `tools/pr_bot.py` | one comment per pull request, updated in place: how to fix the failed text gates, which checks the change needs, a welcome for first contributions. Fixed text, no model |
 | `.github/workflows/codeql.yml`, `.github/codeql/codeql-config.yml` | CodeQL for C/C++, Python, workflows; every PR, `main`, weekly; `engine/third_party/` ignored |
 | `.github/workflows/scorecard.yml` | OpenSSF Scorecard (SARIF, public score) |
@@ -35,7 +36,7 @@ Each gate is a hook (so also in `just lint` and `gates`) or a job of `check.yml`
 | `tools/gates/agent_config.py` | job `agent-config` | changes to `.mcp.json`, `.claude/`, `.cursor/`, `.vscode/`, `.devcontainer/`, hooks, workflows, `AGENTS.md`, skills by anyone whose `author_association` is not `OWNER` (Dependabot may bump pins) |
 | `tools/gates/codeowners.py` | hook | a protected path not owned by the maintainer alone |
 | `tools/gates/commit_trailers.py` | hook `commit-msg`, job `commits` | `Assisted-by:` not `<agent>:<model>`; `Co-Authored-By`/`Signed-off-by` naming a tool; `Claude-Session:`, "Generated with", `Generated-by:` |
-| `tools/gates/pr_text.py` | job `pr-text` | a PR text without exactly one `AI use:` line (`none`, or tools with an `Assisted-by:` line each) |
+| `tools/gates/pr_text.py` | job `pr-text` (`pr-meta.yml`) | a PR text without exactly one `AI use:` line (`none`, or tools with an `Assisted-by:` line each) |
 | `tools/gates/dependencies.py` | hook | unpinned requirement (no `==` and hash), hook `rev` that is a branch, action without SHA, `FetchContent` without SHA or hash, model without revision and `sha256`, any name missing from [licenses.md](licenses.md) |
 | `tools/gates/prior_art.py --online` | job `prior-art` | impossible arXiv numbers and GitHub links; 404/410 links in CI |
 | `tools/gates/workflows.py` | hook | also: actions, API hosts, key variables and tools that send repository or PR text to an LLM service |
@@ -64,20 +65,31 @@ Prints the calls; `--apply` needs `gh auth login` as admin and can rerun any tim
 maintainer. Required checks are listed at the top of the script (`tools/tests/test_required_checks.py` fails on a name
 that is no workflow job).
 
-Required checks: `check-ok` and `tests-ok`, green when every job of their workflow passed or was skipped. Heavy jobs
-run only when `scripts/ci-changes.sh` finds C++, Python or CI files; a README change runs the gates only. Push to
-`main`, nightly and manual runs run everything.
+Required checks: `check-ok`, `tests-ok` and `pr-meta-ok`, green when every job of their workflow passed or was skipped.
+Heavy jobs run only for the areas a change reaches (`scripts/ci-changes.sh`; the table is at the top of `tests.yml`):
+a README change runs the gates only; a Metal-only change adds `engine-macos`; a CUDA-only change adds `engine-cpu-tests`,
+`clang-tidy`, `coverage` and `engine-windows-cuda`; a HIP-only change skips `engine-openssl4` and `mini-tokens`; `app/`
+adds `ui-app`; `installer/` and `engine/update/` skip `fuzz` (the update parsers start it); anything else in the engine,
+the build files, `toolchain/`, `data/`, `release/` or `scripts/*.sh` runs every job, and so does a path no rule names
+(`shared`) or a change of workflows and gates (`ci`). An edit of the pull request text or title starts only `pr-meta.yml` (seconds). A draft runs the quick tier (gates,
+installer, CPU unit tests, clang-tidy, mini tokens, tona-app); sanitizers, coverage, hardening, macOS, Windows,
+Windows CUDA, fuzzing and CodeQL start when the pull request is marked ready, which starts a new run. Push to `main`,
+nightly and manual runs run everything.
+
+**Compiler cache:** the compile jobs of `tests.yml` build through ccache (one GitHub cache per job, up to 500 MB). Pull
+requests only restore the newest cache of `main`; a push to `main` saves it, so pull requests never evict it from the
+10 GB limit. The step "ccache statistics" in each job log shows the hit rate; `clang-tidy`, fuzzing and nvcc are not cached.
 
 | Setting | Value |
 |---|---|
-| Ruleset `main` | PR only, squash only, linear history, no force push or deletion, threads resolved, checks `check-ok`, `tests-ok`, status `gpu-golden`, no CodeQL alerts of severity high or above (rule `code_scanning`) |
+| Ruleset `main` | PR only, squash only, linear history, no force push or deletion, threads resolved, checks `check-ok`, `tests-ok`, `pr-meta-ok`, status `gpu-golden`, no CodeQL alerts of severity high or above (rule `code_scanning`) |
 | Ruleset `release tags` | `v*`: only admins create, nobody moves or deletes |
 | Secret scanning, push protection, Dependabot alerts and security updates, private vulnerability reporting | on |
 | Immutable releases | on (draft, attach assets, publish) |
 | Actions | only SHA-pinned actions; read-only token; workflows cannot approve PRs; maintainer approves every outside contributor's runs |
 
-`gpu-golden` is a status a maintainer posts after `scripts/golden.sh compare`. Branches must be up to date, so after
-every rebase the new head needs it again.
+`gpu-golden` is a status a maintainer posts after `scripts/golden.sh compare`; every new head needs it again. Branches
+need not be up to date with `main` (the push run on `main` checks each merged combination).
 
 ## First day
 

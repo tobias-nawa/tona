@@ -4,7 +4,7 @@
 #include <cstdio>
 #include <cstring>
 
-#include "backends/cuda/gemm_diag.h"
+#include "backends/cuda/gemm/gemm_diag.h"
 #include "backends/cuda/kernels/ops.h"
 #include "backends/cuda/kernels/prefill_ops.h"
 #include "backends/cuda/kernels/q4_ops.h"

@@ -56,7 +56,7 @@ Cheapest check first; stop at the first failure and say which.
 1. An accepted issue (`accepted`) and the author's only open PR? No: close with S3.
 2. Template complete, with the AI disclosure and the rights checkbox? No: ask once, then close.
 3. One topic, a diff you can read. Unrelated changes: ask to split.
-4. Public CI green (`check-ok`, `tests-ok`, code scanning). Workflows of a first-time contributor wait for your
+4. Public CI green (`check-ok`, `tests-ok`, `pr-meta-ok`, code scanning). Workflows of a first-time contributor wait for your
    approval: read the diff for `.github/` changes first.
 5. Read everything that executes at build or test time (list in
    [verification.md](../contribute/verification.md#gpu-check-for-a-pull-request-from-someone-else)).

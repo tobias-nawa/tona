@@ -54,7 +54,7 @@ void test_fetch_and_commands_against_the_stub() {
     EXPECT(v.up && v.ready && v.conversation_count() == 2);
     stub.stop();
     const ServerView gone = fetch_server_view("http://127.0.0.1:" + std::to_string(kPort));
-    EXPECT(!gone.up && !gone.error.empty());
+    EXPECT(!gone.up && gone.error.empty());  // nothing listens: "not running", no error line
 }
 
 void test_poller_feeds_the_start_page() {
