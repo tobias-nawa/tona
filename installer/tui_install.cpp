@@ -217,8 +217,10 @@ Elements Wizard::finish_rows() {
             l.push_back(hbox({ui::good("✓"), ui::plain(line.substr(3))}));
         else if (line.starts_with("tona") && line.size() > kCommandWidth)
             l.push_back(hbox({ui::title(line.substr(0, kCommandWidth)), ui::plain(line.substr(kCommandWidth))}));
-        else
+        else if (line.size() <= 78)
             l.push_back(ui::plain(line));
+        else
+            for (const std::string& w : ui::wrap_lines(line, 78)) l.push_back(ui::plain(w));
     }
     return l;
 }

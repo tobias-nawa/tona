@@ -192,6 +192,29 @@ void test_hidden_rows() {
     EXPECT(!screen.contains("Last two things") && screen.contains("What next"));
 }
 
+// A long Windows bin_dir (no ~ shortening) wraps across lines on What next instead of clipping at column 80
+void test_windows_long_path_hint_wraps() {
+    TempDir dir("finish-win-wrap");
+    const fs::path home = dir.path() / std::string(70, 'h');
+    fs::create_directories(home);
+    in::Start st;
+    st.h = ref_pc(), st.module = in::find_module(st.h), st.match = in::match_hw_class(st.h);
+    st.recommended = st.module->recommend(st.h), st.selection = in::default_selection(st.match.cls);
+    st.settings = in::apply_selection(st.recommended, st.selection);
+    in::Target t = in::release_target((home / "root").string());
+    t.windows = true, t.repo = (home / "repo").string(), t.bin_dir = (home / ".local/bin").string();
+    auto w = std::make_unique<in::Wizard>(std::move(st), in::Options{}, t);
+    in::PathEnv env;
+    env.home = home.string(), env.path = "/usr/bin";
+    w->set_path_env(env);
+    w->stage_finished();
+    w->press(Event::Character(' '));
+    w->press(Event::Return);
+    const std::string screen = w->screen_text();
+    EXPECT(unwrapped(screen).contains("isnotinyourPATH."));
+    EXPECT(unwrapped(screen).contains("EnvironmentVariables") && !screen.contains("fish_add_path"));
+}
+
 }  // namespace
 
 int main() {
@@ -202,6 +225,7 @@ int main() {
     return run("finish", [] {
         test_rows_toggle_and_apply();
         test_unticked_path_writes_nothing_and_shows_the_hint();
+        test_windows_long_path_hint_wraps();
         test_failed_step_shows_the_whole_error();
         test_hidden_rows();
         return 0;
