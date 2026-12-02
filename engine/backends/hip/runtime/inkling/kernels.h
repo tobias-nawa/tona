@@ -62,6 +62,8 @@ struct ShortConv {
     const float *x, *w, *dyn;
     float* out;
     int ch, taps, per_head, tokens;  // per_head: channels per head of dyn
+    float* hist_steps = nullptr;     // optional [tokens][step_stride]: per-step hist snapshots for fast rollback
+    int64_t step_stride = 0;
 };
 void short_conv(const ShortConv& a, hipStream_t s);
 struct ShortConvPair {
@@ -108,6 +110,8 @@ struct CtlFused {
     const uint16_t *down, *gain, *forget;
     int d, rank;
     float eps;
+    int tokens = 1;
+    int msg_stride = 0;
 };
 void ctl_fused(const CtlFused& a, hipStream_t s);
 bool ctl_fused_supported(int rank);
@@ -310,7 +314,48 @@ struct ExpertMv {
     int64_t x_stride;
     float* y;
     int64_t y_stride;
+    int x_div = 1;
 };
 void expert_mv(const ExpertMv& a, hipStream_t s);
+
+// Device-side expert deduplication for verify (T = 2..8): groups (token, expert) pairs by unique expert so each
+// expert's gate_up and down weights are read once via row_q8<T, NB> with zero host synchronization.
+struct ExpertGroup {
+    int32_t n_uniq;
+    int32_t uniq_e[128];
+    uint32_t uniq_mask[128];
+    int32_t uniq_off[128];
+    int32_t uniq_cnt[128];
+    int32_t packed_slot[128 * 8];
+};
+void group_experts(const int32_t* idx, int tokens, int n_used, int n_expert, ExpertGroup* grp, hipStream_t s);
+
+struct ExpertMvUniq {
+    uint32_t type;
+    const uint8_t* base;
+    size_t expert_bytes;
+    const ExpertGroup* grp;
+    int max_slots;
+    int64_t in, rows;
+    const int8_t* xq;
+    const tona::gpu::Q8Meta* meta;
+    float* y;
+    int64_t y_stride;
+    int nb;
+    bool is_down;
+};
+void expert_mv_uniq(const ExpertMvUniq& a, hipStream_t s);
+
+// Multi-token int8 matvec (2..8 tokens in one pass over the weights): y[b * rows + r] = W[r] . x[b]
+struct BatchMv {
+    uint32_t type;
+    int64_t in, rows;
+    const void* w;
+    const int8_t* xq;
+    const tona::gpu::Q8Meta* meta;
+    float* y;
+    int nb;
+};
+void matvec_q8_batch(const BatchMv& a, hipStream_t s);
 
 }  // namespace tona::gpu::inkling

@@ -5,6 +5,7 @@
 
 #include "backends/hip/kernels/forward_util.h"
 #include "backends/hip/runtime/inkling/backend.h"
+#include "backends/hip/runtime/inkling/dspark.h"
 
 namespace tona::gpu::inkling {
 
@@ -13,11 +14,12 @@ namespace {
 constexpr int64_t kReserve = 2LL << 30;  // desktop growth and the program's buffers (docs/hardware/README.md)
 
 // The most positions the caches can hold in the VRAM that is free before the weights go up
-int64_t fit_context(const Inkling2LoopModel& m, int64_t wanted) {
+int64_t fit_context(const Inkling2LoopModel& m, int64_t wanted, const Gguf* drafter) {
     size_t free_b = 0, total = 0;
     HIPCHECK(hipMemGetInfo(&free_b, &total));
     const int64_t weights = (int64_t)Forward::weight_bytes(m);
-    const int64_t avail = (int64_t)free_b - weights - Forward::fixed_bytes(m) - kReserve;
+    const int64_t drf = drafter ? (int64_t)DSpark::estimate_bytes(*drafter, wanted) : 0;
+    const int64_t avail = (int64_t)free_b - weights - Forward::fixed_bytes(m) - drf - kReserve;
     const int64_t fit = avail / Forward::bytes_per_position(m);
     if (fit < 256)
         throw std::runtime_error(
@@ -27,8 +29,9 @@ int64_t fit_context(const Inkling2LoopModel& m, int64_t wanted) {
 
 }  // namespace
 
-Backend::Backend(const Inkling2LoopModel& m, int64_t max_ctx) : m_(m), max_ctx_(fit_context(m, max_ctx)) {
-    fwd_ = std::make_unique<Forward>(m, max_ctx_);
+Backend::Backend(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafter)
+    : m_(m), max_ctx_(fit_context(m, max_ctx, drafter)) {
+    fwd_ = std::make_unique<Forward>(m, max_ctx_, drafter);
     logits_.resize((size_t)backend::BMAX * m.hp().vocab_real);
     kv_row_ = Forward::bytes_per_position(m);
 }
@@ -73,16 +76,39 @@ const float* Backend::forward_multi(const int* slots, const int* n, int k, const
     return forward(tok, n[0]);
 }
 
-// The first m tokens of the pass stay: a shorter commit takes the state back to before the pass and computes them again
+// The first m tokens of the pass stay: a shorter commit rolls back the conv state in O(1)
 void Backend::commit(int m) {
     if (m < 1 || m > pending_) throw std::logic_error("Inkling backend: commit(m) outside the last pass");
-    if (m < pending_) {
-        fwd_->restore();
-        fwd_->prefill(last_tokens_.data(), m);
-    }
+    if (m < pending_) fwd_->rollback(m);
     tokens_.insert(tokens_.end(), last_tokens_.begin(), last_tokens_.begin() + m);
     last_tokens_.clear();
     pending_ = 0;
+}
+
+const backend::PassCosts* Backend::pass_costs() const {
+    if (!fwd_->has_dspark()) return nullptr;
+    static const backend::PassCosts kCosts = [] {
+        backend::PassCosts c;
+        // Measured on gfx1200 with DSpark Q8_0: decode(1) ~16 ms, verify(4) ~34 ms, verify(8) ~50 ms, draft(4) ~4.2 ms
+        const double dp[] = {0.0, 16.0, 24.0, 29.0, 34.0, 38.0, 42.0, 46.0, 50.0};
+        for (int i = 0; i <= std::min(backend::BMAX, 8); i++) c.dflash_pass[i] = dp[i];
+        c.dflash_drf = 4.2;
+        c.dflash_gate = false;
+        return c;
+    }();
+    return &kCosts;
+}
+
+void Backend::draft(int m, const float* emb, int nb) {
+    if (!fwd_->has_dspark()) unsupported("draft");
+    fwd_->draft(m, draft_anchor_, emb, nb, draft_toks_, draft_probs_);
+}
+
+bool Backend::draft_lilicorr_result(std::vector<int32_t>& tokens, std::vector<float>& probs) const {
+    if (!fwd_->has_dspark() || draft_toks_.empty()) return false;
+    tokens = draft_toks_;
+    probs = draft_probs_;
+    return true;
 }
 
 void Backend::prefill(const int32_t* tokens, int n, std::vector<float>* nll) {

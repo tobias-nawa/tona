@@ -12,29 +12,44 @@
 
 namespace tona::gpu::inkling {
 
-// The experts of a decode visit, chosen on the device: int8 inputs, one launch per tensor for all picked experts
+// The experts of a decode or verify visit, chosen on the device: int8 inputs, one launch per tensor for all pairs
 void Forward::moe_fast(const DevLayer& L) {
-    const int d = (int)h_.d, ff = (int)h_.expert_ff, n = (int)h_.n_used;
+    const int d = (int)h_.d, ff = (int)h_.expert_ff, n = (int)h_.n_used, pairs = T_ * n;
     const DevExperts &gu = L.gate_up, &dn = L.down;
-    const bool turbo = (fuse_ & kFuseTurbo) && !tap_;
+    const bool turbo = decoding_ && (fuse_ & kFuseTurbo) && !tap_;
     prof_->mark("route");
-    if (!ffn_q8_done_) quantize_q8(y_, d, {xq_, xm_}, st_);
+    if (!ffn_q8_done_ || T_ > 1) quantize_q8(y_, (int64_t)T_ * d, {xq_, xm_}, st_);
     prof_->mark("quant1");
-    expert_mv({gu.type, gu.base, gu.bytes, idx_dev_, n, gu.in, gu.rows, xq_, xm_, 0, gu_, 2 * ff}, st_);
+    if (T_ > 1) {
+        group_experts(idx_dev_, T_, n, (int)h_.n_expert, exp_grp_, st_);
+        prof_->mark("exp_grp");
+        expert_mv_uniq({gu.type, gu.base, gu.bytes, exp_grp_, pairs, gu.in, gu.rows, xq_, xm_, gu_, 2 * ff, T_, false},
+                       st_);
+        prof_->mark("exp_gu");
+        situ_q8({gu_, act_, ff, pairs, h_.situ_gate, h_.situ_up}, xq2_, xm2_, st_);
+        prof_->mark("situ");
+        expert_mv_uniq({dn.type, dn.base, dn.bytes, exp_grp_, pairs, dn.in, dn.rows, xq2_, xm2_, eout_, d, T_, true},
+                       st_);
+        prof_->mark("exp_dn");
+        combine_rows({acc_, eout_, ident_dev_, w_dev_, T_, n, d}, st_);
+        prof_->mark("combine");
+        return;
+    }
+    expert_mv({gu.type, gu.base, gu.bytes, idx_dev_, pairs, gu.in, gu.rows, xq_, xm_, 0, gu_, 2 * ff, 1}, st_);
     prof_->mark("exp_gu");
-    if (turbo) {
-        situ_q8({gu_, act_, ff, n, h_.situ_gate, h_.situ_up}, xq2_, xm2_, st_);
+    if (turbo || T_ > 1) {
+        situ_q8({gu_, act_, ff, pairs, h_.situ_gate, h_.situ_up}, xq2_, xm2_, st_);
         prof_->mark("situ");
     } else {
-        situ({gu_, act_, ff, n, h_.situ_gate, h_.situ_up}, st_);
+        situ({gu_, act_, ff, pairs, h_.situ_gate, h_.situ_up}, st_);
         prof_->mark("situ");
-        quantize_q8(act_, (int64_t)n * ff, {xq2_, xm2_}, st_);
+        quantize_q8(act_, (int64_t)pairs * ff, {xq2_, xm2_}, st_);
         prof_->mark("quant2");
     }
-    expert_mv({dn.type, dn.base, dn.bytes, idx_dev_, n, dn.in, dn.rows, xq2_, xm2_, ff, eout_, d}, st_);
+    expert_mv({dn.type, dn.base, dn.bytes, idx_dev_, pairs, dn.in, dn.rows, xq2_, xm2_, ff, eout_, d, 1}, st_);
     prof_->mark("exp_dn");
     if (!turbo) {
-        combine_rows({acc_, eout_, ident_dev_, w_dev_, 1, n, d}, st_);
+        combine_rows({acc_, eout_, ident_dev_, w_dev_, T_, n, d}, st_);
         prof_->mark("combine");
     }
 }
@@ -137,7 +152,7 @@ void Forward::moe(const DevLayer& L, uint32_t slot) {
         HIPCHECK(hipMemcpy(idx.data(), idx_dev_, idx.size() * sizeof(int32_t), hipMemcpyDeviceToHost));
         tap_("experts", slot, std::vector<float>(idx.end() - n, idx.end()));
     }
-    if (decoding_)
+    if (decoding_ || (fast_ && T_ <= kVerify && !tap_))
         moe_fast(L);
     else if (T_ == 1)
         moe_decode(L);
