@@ -10,6 +10,7 @@
 #include <sstream>
 #include <thread>
 
+#include "core/hw/hw_nvidia.h"
 #include "core/parse.h"
 #include "core/sys.h"
 
@@ -104,19 +105,6 @@ void detect_amd_arch(std::vector<Gpu>& gpus, const std::vector<int>& minors) {
     }
 }
 
-// NVIDIA does not report VRAM through sysfs
-void detect_nvidia_vram(std::vector<Gpu>& gpus) {
-    if (!which("nvidia-smi")) return;
-    const RunResult r = run("nvidia-smi --query-gpu=name,memory.total,memory.used --format=csv,noheader,nounits");
-    for (const parse::NvidiaRow& row : parse::nvidia_rows(r.status == 0 ? r.out : "")) {
-        for (Gpu& g : gpus) {
-            if (g.vendor != "NVIDIA" || g.vram_total) continue;
-            g.name = row.name, g.vram_total = row.total_mib << 20, g.vram_used = row.used_mib << 20;
-            break;
-        }
-    }
-}
-
 void detect_gpus(Hardware& h) {
     std::error_code ec;
     std::set<std::string> cards;
@@ -133,7 +121,7 @@ void detect_gpus(Hardware& h) {
         minors.push_back(render_minor(dev));
     }
     detect_amd_arch(h.gpus, minors);
-    detect_nvidia_vram(h.gpus);
+    detect_nvidia(h, false);  // NVIDIA does not report VRAM through sysfs
 }
 
 #endif

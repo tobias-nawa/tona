@@ -78,14 +78,16 @@ int roll_back(update::Updater& u, bool yes, Io& io, std::chrono::milliseconds po
 }  // namespace
 
 int run_update(update::Updater& u, const std::vector<std::string>& args, Io& io, std::chrono::milliseconds poll) {
-    bool yes = false, rollback = false;
+    bool yes = false, rollback = false, check_only = false;
     for (const std::string& a : args) {
         if (a == "--yes")
             yes = true;
+        else if (a == "--check")
+            check_only = true;
         else if (a == "--rollback")
             rollback = true;
         else
-            return *io.err << "usage: tona update [--yes] [--rollback]\n", kExitUsage;
+            return *io.err << "usage: tona update [--check] [--yes] [--rollback]\n", kExitUsage;
     }
     if (!u.view().enabled) {
         *io.err << "tona: updates are for a release installation; a checkout updates with git pull and just build\n";
@@ -101,6 +103,7 @@ int run_update(update::Updater& u, const std::vector<std::string>& args, Io& io,
     *io.out << std::format("Version {} is available, {} MB{}\n", v.version, v.download_bytes / 1000000,
                            v.security ? " (security update)" : "")
             << first_lines(v.changelog, 12);
+    if (check_only) return *io.out << "Run tona update to install it\n", kExitOk;
     int code = kExitOk;
     if (!confirmed(io, yes, "Install it and restart the server?", code)) return code;
     u.install();

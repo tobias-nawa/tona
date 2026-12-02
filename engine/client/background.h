@@ -1,0 +1,23 @@
+// The server as a background process of the user, for platforms without a service manager: Windows (the same design as
+// macOS, which does it through sh). `tona start` runs `tona start --foreground` detached, with its output in
+// server.log; that process writes the pid file and the server is its child, so ending it ends the server.
+#pragma once
+
+#include <iosfwd>
+
+#include "client/env.h"
+
+namespace tona::client {
+
+// Starts the background server. Prints "already running" when the pid file names a live tona or tona-server, else
+// starts one and prints nothing; 0 on success, 1 when it did not start (the reason on `out`).
+int start_background(const Env& env, std::ostream& out);
+
+// Ends the background server named by the pid file and waits for it (at most 30 s). Prints "not running" when there is
+// none (and removes a stale pid file), else nothing; 0 on success, 1 when it could not be ended.
+int stop_background(const Env& env, std::ostream& out);
+
+// The program names a pid file may name: a pid that now belongs to another program is never ended
+bool is_our_process_name(const std::string& name);
+
+}  // namespace tona::client

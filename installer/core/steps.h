@@ -27,9 +27,10 @@ struct Step {
 // it.
 struct Target {
     bool release = false;
-    bool macos = false;                 // release on macOS: no systemd unit (docs/use/macos.md)
-    std::string repo;                   // checkout: the engine repository (steps run in it)
-    std::string root;                   // release: install root, default ~/.local/share/tona
+    bool macos = false;    // release on macOS: no systemd unit (docs/use/macos.md)
+    bool windows = false;  // release on Windows: no systemd unit, the Run key starts it (docs/use/windows.md)
+    std::string repo;      // checkout: the engine repository (steps run in it)
+    std::string root;      // release: install root, default ~/.local/share/tona
     std::string models_dir, cache_dir;  // release: default <root>/models and <root>/prompt-cache
     std::string unit_dir, bin_dir;      // release: ~/.config/systemd/user and ~/.local/bin
     // Base for hardware detection (free space, drive): the repository or the install root
