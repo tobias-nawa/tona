@@ -42,6 +42,8 @@ Pass::Pass(Device& dev, Weights& w, const Qwen35MoeModel& m, int64_t max_ctx, in
     R_ = per_token(d), xn_ = per_token(d), y_ = per_token(d);
     qkv_ = per_token(ch), z_ = per_token(vd), alpha_ = per_token(h.dn_v_heads), beta_ = per_token(h.dn_v_heads);
     conv_ = per_token(ch), o_ = per_token(std::max(vd, nq)), qfull_ = per_token(2 * nq);
+    k_tmp_ = dev.floats((uint64_t)BMAX * h.n_head_kv * h.head_dim);
+    v_tmp_ = dev.floats((uint64_t)BMAX * h.n_head_kv * h.head_dim);
     rlogits_ = per_token(h.n_expert), ids_ = per_token(used), ew_ = per_token(used);
     g_ = per_token(used * h.expert_ff), u_ = per_token(used * h.expert_ff), eout_ = per_token(used * d);
     sg_ = per_token(h.shexp_ff), su_ = per_token(h.shexp_ff), so_ = per_token(d), gd_ = per_token(1);
@@ -89,20 +91,27 @@ State Pass::make_state() {
     return s;
 }
 
-void Pass::write_positions(int64_t pos, int nb) {
+void Pass::write_positions(int64_t pos, int nb, int row0) {
     for (int t = 0; t < nb; t++) {
         const auto cs = rope_table(h_.rope_dims, pos + t, h_.rope_base);
-        std::copy(cs.begin(), cs.end(), cs_pos_.f32() + (size_t)t * h_.rope_dims);
+        std::copy(cs.begin(), cs.end(), cs_pos_.f32() + (size_t)(row0 + t) * h_.rope_dims);
     }
-    nan_.i32()[0] = 0;
 }
 
 void Pass::begin(id<MTLComputeCommandEncoder> enc, const PassIn& in) {
     if (in.nb < 1 || in.nb > (in.prefill ? cap_ : BMAX)) throw std::logic_error("Metal: pass width out of range");
-    if (in.pos + in.nb > max_ctx_) throw std::runtime_error("Metal: context full");
     gemm_ = in.prefill;
     for (int t = 0; t < in.nb; t++) tok_.i32()[t] = in.tokens[t];
-    write_positions(in.pos, in.nb);
+    if (in.n_batch > 0) {
+        for (int j = 0; j < in.n_batch; j++) {
+            if (in.batch[j].pos + in.batch[j].nb > max_ctx_) throw std::runtime_error("Metal: context full");
+            write_positions(in.batch[j].pos, in.batch[j].nb, in.batch[j].row0);
+        }
+    } else {
+        if (in.pos + in.nb > max_ctx_) throw std::runtime_error("Metal: context full");
+        write_positions(in.pos, in.nb);
+    }
+    nan_.i32()[0] = 0;
     Dispatch d{enc, dev_};
     const Mat te = w_.mat(m_.tok_embd());
     d.run("gather_" + te.kernel_type, {te.w, tok_, R_}, GatherParams{h_.d, te.row_bytes, 1},
@@ -116,7 +125,7 @@ void Pass::layer(id<MTLComputeCommandEncoder> enc, State& st, const PassIn& in, 
     if (h_.is_attn(l))
         attention(d, L, slot_of_layer_[l], st, in);
     else
-        deltanet(d, L, slot_of_layer_[l], st, in.nb);
+        deltanet(d, L, slot_of_layer_[l], st, in);
     add(d, in.nb);
     norm(d, L.post_attn_norm, xn_, in.nb);
     moe(d, L.moe, in.nb);
@@ -153,29 +162,48 @@ void Pass::add(Dispatch& d, int nb) {
     d.run("add_rows", {R_, y_}, n, n1(ceil_div(n, 256)), n1(256));
 }
 
+void Pass::copy_f32(Dispatch& d, const Buf& src, const Buf& dst, uint32_t n) {
+    d.run("copy_f32", {src, dst}, n, n1(ceil_div(n, 256)), n1(256));
+}
+
 // A decode pass keeps the recurrence's inputs per layer (st.keep_*), so commit(m < nb) can replay it (replay_dn)
-void Pass::deltanet(Dispatch& d, const Qwen35Layer& L, int i, State& st, int nb) {
+void Pass::deltanet(Dispatch& d, const Qwen35Layer& L, int i, State& st, const PassIn& in) {
     const DeltaNetDims D = h_.deltanet();
-    const uint32_t nv = h_.dn_v_heads;
-    const bool keep = !gemm_ && nb <= BMAX;
-    const DnIn in{keep ? st.keep_qkv[i] : qkv_, keep ? st.keep_alpha[i] : alpha_, keep ? st.keep_beta[i] : beta_, nb};
-    const DnParams p{(uint32_t)(2 * D.k_dim() + D.v_dim()), h_.dn_conv, h_.dn_k_heads, nv, (uint32_t)nb, h_.rms_eps};
-    mv(d, w_.mat(L.dn.qkv), xn_, in.qkv, nb);
+    const uint32_t nv = h_.dn_v_heads, vd = (uint32_t)D.v_dim(), ch = (uint32_t)(2 * D.k_dim() + vd);
+    const int nb = in.nb;
+    const bool keep = !gemm_ && nb <= BMAX && in.n_batch == 0;
+    const DnIn dn{keep ? st.keep_qkv[i] : qkv_, keep ? st.keep_alpha[i] : alpha_, keep ? st.keep_beta[i] : beta_, nb};
+    const DnParams p{ch, h_.dn_conv, h_.dn_k_heads, nv, (uint32_t)nb, h_.rms_eps};
+    mv(d, w_.mat(L.dn.qkv), xn_, dn.qkv, nb);
     mv(d, w_.mat(L.dn.gate), xn_, z_, nb);
-    mv(d, w_.mat(L.dn.beta), xn_, in.beta, nb);
-    mv(d, w_.mat(L.dn.alpha), xn_, in.alpha, nb);
-    dn_recur(d, L.dn, i, st.live, in);
+    mv(d, w_.mat(L.dn.beta), xn_, dn.beta, nb);
+    mv(d, w_.mat(L.dn.alpha), xn_, dn.alpha, nb);
+    if (in.n_batch == 0) {
+        dn_recur(d, L.dn, i, st.live, dn, o_);
+    } else {
+        for (int j = 0; j < in.n_batch; j++) {
+            const BatchSlot& b = in.batch[j];
+            const Buf sq = qkv_.at((uint64_t)b.row0 * ch * 4), sa = alpha_.at((uint64_t)b.row0 * nv * 4);
+            const Buf sb = beta_.at((uint64_t)b.row0 * nv * 4);
+            if (b.nb > 1) {
+                copy_f32(d, sq, b.st->keep_qkv[i], (uint32_t)b.nb * ch);
+                copy_f32(d, sa, b.st->keep_alpha[i], (uint32_t)b.nb * nv);
+                copy_f32(d, sb, b.st->keep_beta[i], (uint32_t)b.nb * nv);
+            }
+            dn_recur(d, L.dn, i, b.st->live, {sq, sa, sb, b.nb}, o_.at((uint64_t)b.row0 * vd * 4));
+        }
+    }
     d.run("dn_out_silu", {o_, z_, w_.vec(L.dn.ssm_norm)}, p, n1((uint64_t)nv * nb), n1(256));
     mv(d, w_.mat(L.dn.ssm_out), o_, y_, nb);
 }
 
-void Pass::dn_recur(Dispatch& d, const DeltaNetWeights& w, int i, Recurrent& r, const DnIn& in) {
+void Pass::dn_recur(Dispatch& d, const DeltaNetWeights& w, int i, Recurrent& r, const DnIn& in, const Buf& out) {
     const DeltaNetDims D = h_.deltanet();
     const uint32_t nv = h_.dn_v_heads;
     const DnParams p{(uint32_t)(2 * D.k_dim() + D.v_dim()), h_.dn_conv, h_.dn_k_heads, nv, (uint32_t)in.nb, h_.rms_eps};
     d.run("dn_conv", {in.qkv, r.win[i], w_.vec(w.conv1d), conv_}, p, n1(ceil_div(p.ch, 256)), n1(256));
     d.run("dn_l2", {conv_}, p, n1(2ull * h_.dn_k_heads * in.nb), n1(256));
-    d.run("dn_step", {r.state[i], conv_, in.alpha, in.beta, w_.vec(w.dt_bias), w_.vec(w.a), o_}, p,
+    d.run("dn_step", {r.state[i], conv_, in.alpha, in.beta, w_.vec(w.dt_bias), w_.vec(w.a), out}, p,
           MTLSizeMake(4, nv, 1), n1(128));
 }
 
@@ -185,7 +213,7 @@ void Pass::replay_dn(id<MTLComputeCommandEncoder> enc, State& st, int m) {
     for (uint32_t l = 0; l < h_.n_layer; l++) {
         if (h_.is_attn(l)) continue;
         const int i = slot_of_layer_[l];
-        dn_recur(d, m_.layers()[l].dn, i, st.live, DnIn{st.keep_qkv[i], st.keep_alpha[i], st.keep_beta[i], m});
+        dn_recur(d, m_.layers()[l].dn, i, st.live, DnIn{st.keep_qkv[i], st.keep_alpha[i], st.keep_beta[i], m}, o_);
     }
 }
 
@@ -207,32 +235,55 @@ void Pass::attention(Dispatch& d, const Qwen35Layer& L, int i, State& st, const 
 }
 
 void Pass::attention_kv(Dispatch& d, const GatedAttentionWeights& w, int i, State& st, const PassIn& in) {
-    const uint32_t hd = h_.head_dim, nkv = h_.n_head_kv, nb = in.nb;
-    const uint64_t at = (uint64_t)in.pos * nkv * hd * 4;
-    mv(d, w_.mat(w.k), xn_, st.kv_k[i].at(at), nb);
-    d.run("norm_rope", {st.kv_k[i].at(at), w_.vec(w.k_norm), cs_pos_},
-          NormRopeParams{hd, hd, h_.rope_dims, nkv, nkv * hd, h_.rms_eps}, n1((uint64_t)nkv * nb), n1(256));
-    mv(d, w_.mat(w.v), xn_, st.kv_v[i].at(at), nb);
+    const uint32_t hd = h_.head_dim, nkv = h_.n_head_kv, row = nkv * hd, nb = in.nb;
+    if (in.n_batch == 0) {
+        const uint64_t at = (uint64_t)in.pos * row * 4;
+        mv(d, w_.mat(w.k), xn_, st.kv_k[i].at(at), nb);
+        d.run("norm_rope", {st.kv_k[i].at(at), w_.vec(w.k_norm), cs_pos_},
+              NormRopeParams{hd, hd, h_.rope_dims, nkv, row, h_.rms_eps}, n1((uint64_t)nkv * nb), n1(256));
+        mv(d, w_.mat(w.v), xn_, st.kv_v[i].at(at), nb);
+        return;
+    }
+    mv(d, w_.mat(w.k), xn_, k_tmp_, nb);
+    d.run("norm_rope", {k_tmp_, w_.vec(w.k_norm), cs_pos_}, NormRopeParams{hd, hd, h_.rope_dims, nkv, row, h_.rms_eps},
+          n1((uint64_t)nkv * nb), n1(256));
+    mv(d, w_.mat(w.v), xn_, v_tmp_, nb);
+    for (int j = 0; j < in.n_batch; j++) {
+        const BatchSlot& b = in.batch[j];
+        const uint32_t n = (uint32_t)b.nb * row;
+        copy_f32(d, k_tmp_.at((uint64_t)b.row0 * row * 4), b.st->kv_k[i].at((uint64_t)b.pos * row * 4), n);
+        copy_f32(d, v_tmp_.at((uint64_t)b.row0 * row * 4), b.st->kv_v[i].at((uint64_t)b.pos * row * 4), n);
+    }
+}
+
+void Pass::attend_decode_one(Dispatch& d, int i, const AttnSlice& s) {
+    const uint32_t hd = h_.head_dim, nq = h_.n_head * hd;
+    if (attn_group_) {  // all tokens and Q heads of a KV head per part (kernels/attend_group.metal)
+        const AttnGParams p{h_.n_head,   h_.n_head_kv,   hd,     (uint32_t)(s.pos + 1),
+                            ATTN_GPARTS, (uint32_t)s.nb, 2 * nq, 1.0f / std::sqrt((float)hd)};
+        d.run("attend_gpart", {s.q, s.st->kv_k[i], s.st->kv_v[i], attn_part_}, p,
+              MTLSizeMake(attn_gparts_of(p), h_.n_head_kv, s.nb), n1(32ull * (h_.n_head / h_.n_head_kv)));
+        d.run("attend_gjoin", {s.q, attn_part_, s.out}, p, MTLSizeMake(h_.n_head, s.nb, 1), n1(256));
+        return;
+    }
+    for (int t = 0; t < s.nb; t++) {
+        const AttnDParams p{
+            h_.n_head, h_.n_head_kv, hd, (uint32_t)(s.pos + t + 1), parts_cap_, 1.0f / std::sqrt((float)hd)};
+        const Buf qt = s.q.at((uint64_t)t * 2 * nq * 4);
+        d.run("attend_dpart", {qt, s.st->kv_k[i], s.st->kv_v[i], attn_part_}, p,
+              MTLSizeMake(ceil_div(p.ncells, ATTN_PART), h_.n_head, 1), n1(256));
+        d.run("attend_djoin", {qt, attn_part_, s.out.at((uint64_t)t * nq * 4)}, p, n1(h_.n_head), n1(256));
+    }
 }
 
 // Per token over its positions 0 .. pos + t, split into parts of ATTN_PART (flash-decoding, as attend_part)
 void Pass::attend_decode(Dispatch& d, int i, State& st, const PassIn& in) {
-    const uint32_t hd = h_.head_dim, nq = h_.n_head * hd;
-    if (attn_group_) {  // all tokens and Q heads of a KV head per part (kernels/attend_group.metal)
-        const uint32_t c0 = (uint32_t)(in.pos + 1), nb = (uint32_t)in.nb;
-        const AttnGParams p{h_.n_head, h_.n_head_kv, hd, c0, ATTN_GPARTS, nb, 2 * nq, 1.0f / std::sqrt((float)hd)};
-        d.run("attend_gpart", {qfull_, st.kv_k[i], st.kv_v[i], attn_part_}, p,
-              MTLSizeMake(attn_gparts_of(p), h_.n_head_kv, in.nb), n1(32ull * (h_.n_head / h_.n_head_kv)));
-        d.run("attend_gjoin", {qfull_, attn_part_, o_}, p, MTLSizeMake(h_.n_head, in.nb, 1), n1(256));
-        return;
-    }
-    for (int t = 0; t < in.nb; t++) {
-        const AttnDParams p{
-            h_.n_head, h_.n_head_kv, hd, (uint32_t)(in.pos + t + 1), parts_cap_, 1.0f / std::sqrt((float)hd)};
-        const Buf qt = qfull_.at((uint64_t)t * 2 * nq * 4);
-        d.run("attend_dpart", {qt, st.kv_k[i], st.kv_v[i], attn_part_}, p,
-              MTLSizeMake(ceil_div(p.ncells, ATTN_PART), h_.n_head, 1), n1(256));
-        d.run("attend_djoin", {qt, attn_part_, o_.at((uint64_t)t * nq * 4)}, p, n1(h_.n_head), n1(256));
+    if (in.n_batch == 0) return attend_decode_one(d, i, {&st, in.pos, in.nb, qfull_, o_});
+    const uint64_t nq = (uint64_t)h_.n_head * h_.head_dim;
+    for (int j = 0; j < in.n_batch; j++) {
+        const BatchSlot& b = in.batch[j];
+        attend_decode_one(
+            d, i, {b.st, b.pos, b.nb, qfull_.at((uint64_t)b.row0 * 2 * nq * 4), o_.at((uint64_t)b.row0 * nq * 4)});
     }
 }
 

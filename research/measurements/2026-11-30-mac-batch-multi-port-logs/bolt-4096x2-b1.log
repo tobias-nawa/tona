@@ -1,0 +1,22 @@
+Tona (tona-server) on http://127.0.0.1:8676 (Anthropic: /v1/messages, OpenAI: /v1/chat/completions), without key, loading ...
+loaded in 0.3 s: context 4096 (KV int8 1.17 GB in VRAM), VRAM 24.11 GB, 0 expert slots per layer, 0.0 GB pinned
+04:42:16 POST /v1/messages/count_tokens → 200
+04:42:16 POST /v1/messages/count_tokens → 200
+04:42:16 POST /v1/messages/count_tokens → 200
+04:42:16 POST /v1/messages/count_tokens → 200
+04:42:16 POST /v1/messages/count_tokens → 200
+04:42:16 POST /v1/messages/count_tokens → 200
+04:42:16 POST /v1/messages/count_tokens → 200
+04:42:16 POST /v1/messages/count_tokens → 200
+04:43:06 Request: 3453 prompt tokens (0 reused, 3453 computed in 21.1 s, new conversation (stashing 0 ms), slot 0), 128 tokens in 29.4 s = 4.4 tok/s, 1.00 tokens per pass, 0 of 127 passes from the history (0.00 per pass)
+04:43:06 Request: 3377 prompt tokens (0 reused, 3377 computed in 20.6 s, new conversation (stashing 0 ms), slot 1), 128 tokens in 8.8 s = 14.6 tok/s, 1.00 tokens per pass, 0 of 127 passes from the history (0.00 per pass)
+04:43:06 POST /v1/chat/completions → 200
+04:43:06 POST /v1/chat/completions → 200
+04:43:15 Request: 3453 prompt tokens (3453 reused, 0 computed in 0.0 s, slot 0), 128 tokens in 8.8 s = 14.6 tok/s, 1.00 tokens per pass, 0 of 127 passes from the history (0.00 per pass)
+04:43:15 Request: 3377 prompt tokens (3377 reused, 0 computed in 0.0 s, slot 1), 128 tokens in 8.8 s = 14.6 tok/s, 1.00 tokens per pass, 0 of 127 passes from the history (0.00 per pass)
+04:43:15 POST /v1/chat/completions → 200
+04:43:15 POST /v1/chat/completions → 200
+04:43:24 Request: 3453 prompt tokens (3453 reused, 0 computed in 0.0 s, slot 0), 128 tokens in 8.8 s = 14.5 tok/s, 1.00 tokens per pass, 0 of 127 passes from the history (0.00 per pass)
+04:43:24 Request: 3377 prompt tokens (3377 reused, 0 computed in 0.0 s, slot 1), 128 tokens in 8.8 s = 14.5 tok/s, 1.00 tokens per pass, 0 of 127 passes from the history (0.00 per pass)
+04:43:24 POST /v1/chat/completions → 200
+04:43:24 POST /v1/chat/completions → 200

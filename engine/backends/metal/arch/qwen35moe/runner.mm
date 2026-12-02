@@ -92,17 +92,66 @@ void Runner::run(Slot& s, const int32_t* tok, int nb, const Buf& logits, bool ba
         [enc endEncoding];
         finish(cb);
     }
+    if (hpass_per_slot_ && has_mtp()) {
+        const uint64_t n = (uint64_t)nb * m_.hp().d;
+        const float* R = pass_.residual().f32();
+        s.hpass.assign(R, R + n);
+        s.hpass_pos = s.pos, s.hpass_n = nb;
+    }
     const uint32_t n = pass_.router_nans();
     nans_ += n;
     nan::report("router logits", n, "position " + std::to_string(s.pos));
 }
 
+void Runner::run_batch(const int* slots, const int* n, int k, const int32_t* tok, bool backup) {
+    BatchSlot batch[backend::SMAX];
+    int total = 0;
+    for (int i = 0; i < k; i++) {
+        Slot& s = *slots_[slots[i]];
+        batch[i] = {&s.st, s.pos, total, n[i]};
+        total += n[i];
+    }
+    fw_ = {slots_[slots[0]].get(), batch[0].pos, n[0]};
+    @autoreleasepool {
+        id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
+        for (int i = 0; i < k; i++)
+            if (backup && n[i] > 1) blit_all(cb, batch[i].st->live, batch[i].st->backup);
+        id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+        const PassIn in{tok, total, 0, logits_, false, batch, k};
+        pass_.begin(enc, in);
+        for (uint32_t l = 0; l < pass_.layers(); l++) pass_.layer(enc, *batch[0].st, in, l);
+        pass_.finish(enc, in);
+        [enc endEncoding];
+        finish(cb);
+    }
+    const uint64_t d = m_.hp().d;
+    const float* R = pass_.residual().f32();
+    for (int i = 0; i < k; i++) {
+        Slot& s = *slots_[slots[i]];
+        if (hpass_per_slot_ && has_mtp()) {
+            const float* src = R + (uint64_t)batch[i].row0 * d;
+            s.hpass.assign(src, src + (uint64_t)n[i] * d);
+            s.hpass_pos = s.pos, s.hpass_n = n[i];
+        }
+        s.pass.assign(tok + batch[i].row0, tok + batch[i].row0 + n[i]);
+    }
+    const uint32_t nr = pass_.router_nans();
+    nans_ += nr;
+    nan::report("router logits", nr, "position " + std::to_string(batch[0].pos));
+}
+
 const float* Runner::forward(const int* slots, const int* n, int k, const int32_t* tok, bool backup) {
     dev_.touch();
     if (k < 1 || k > seqs()) throw std::logic_error("Metal backend: forward over no or too many slots");
+    int total = 0;
     for (int i = 0; i < k; i++) {
         if (!at(slots[i]).pass.empty()) throw std::logic_error("Metal backend: forward without commit");
         if (n[i] < 1 || n[i] > BMAX) throw std::logic_error("Metal backend: pass width outside 1..8");
+        total += n[i];
+    }
+    if (batch_multi_ && k > 1 && total <= BMAX) {
+        run_batch(slots, n, k, tok, backup);
+        return logits_.f32();
     }
     uint64_t row = 0;
     for (int i = 0; i < k; i++) {
@@ -130,6 +179,7 @@ void Runner::commit(int m) {
             finish(cb);
         }
         if (fw_.s == &s) fw_.n = m;
+        if (s.hpass_n > 0) s.hpass_n = m;
     }
     s.tokens.insert(s.tokens.end(), s.pass.begin(), s.pass.begin() + m);
     s.pos += m;
@@ -188,6 +238,7 @@ void Runner::prefill_chunk(Slot& s, const int32_t* tok, int nb, std::vector<floa
         nll_of(tok + t0 + 1, t0, k, nll->data() + at + t0);  // tok runs on past the chunk to the end of the prompt
     }
     if (has_mtp()) mtp_prefill(s, tok, nb, h0.empty() ? nullptr : h0.data());  // after nll_of: both use xn_
+    s.hpass_n = 0;
 }
 
 void Runner::nll_of(const int32_t* next, int t0, int n, float* out) {
@@ -225,7 +276,7 @@ void Runner::reset() {
     s.tokens.clear(), s.pass.clear(), s.snap_tokens.clear();
     s.pos = s.snap_pos = 0;
     s.snap = false;
-    s.mtp.on_reset(), s.mtp.nb = 0, fw_.n = 0;
+    s.mtp.on_reset(), s.mtp.nb = 0, fw_.n = 0, s.hpass_n = 0;
 }
 
 // The save point keeps only the recurrent part: K and V rows before the position are never written again
@@ -242,7 +293,7 @@ void Runner::load_state() {
         throw std::runtime_error("Metal backend: load_state without a save point or before commit");
     copy(s.st.saved, s.st.live);
     s.pos = s.snap_pos, s.tokens = s.snap_tokens;
-    s.mtp.valid = std::min(s.mtp.valid, s.pos), s.mtp.nb = 0, s.mtp.scan = 0, fw_.n = 0;
+    s.mtp.valid = std::min(s.mtp.valid, s.pos), s.mtp.nb = 0, s.mtp.scan = 0, fw_.n = 0, s.hpass_n = 0;
 }
 
 // The save point's recurrent part and the first pos rows of K and V of every attention layer into RAM
