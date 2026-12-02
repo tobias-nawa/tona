@@ -361,8 +361,8 @@ static void test_card_rates_are_the_models_own(const Offer& o) {
 
 static void test_offer_languages_and_tasks(const Offer& o);
 
-// A Mac lists the models of its class with the range of the Mac estimate, never the PC rates (same class choice as
-// `tona setup`)
+// A Mac lists the models of its class (the Coder, Ornith and Bolt run on Metal) with the range of the Mac estimate,
+// never the PC rates (same class choice as `tona setup`)
 static void test_offer_on_a_mac() {
     tona::install::Hardware h;
     h.os = "macos", h.cpu = "Apple M1 Max", h.cpu_vendor = "Apple", h.ram_total = 32LL << 30;
@@ -371,10 +371,10 @@ static void test_offer_on_a_mac() {
     h.gpus = {g};
     const Offer o = build_offer(&h);
     const ModelCard* coder = o.find("coder-iq1_m");
-    EXPECT(coder && !o.find("ornith-1.5-35b-a3b") && !o.find("nemotron-bolt-74b-a9b-24gb"));
+    EXPECT(coder && o.find("ornith-1.5-35b-a3b") && o.find("nemotron-bolt-74b-a9b-24gb"));
     EXPECT(coder && coder->decode_tok_s > 0 && coder->decode_tok_s < 17.9 && coder->decode_tok_s_hi > 17.9);
     EXPECT(coder && coder->speed_basis == Basis::Provisional && coder->decode_tok_s_hi < 67.8);
-    EXPECT(build_offer(nullptr).cards.size() > o.cards.size());
+    EXPECT(build_offer(nullptr).cards.size() >= o.cards.size());
 }
 
 static void test_offer_from_data() {
