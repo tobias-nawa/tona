@@ -114,5 +114,5 @@ A -3 pp, B -5 pp as in the benchmark's README):
 The exact kernel reproduces itself task for task (f = 0 in both families, 892 of 892 outcomes equal), so the noise floor of this setup is zero and every flip of
 `qsatile` is an effect of the changed numbers. They are small and symmetric: family A one task gained, none lost; family B 27 of 292 tasks flip (12 lost, 15 gained,
 net +3, exact McNemar p = 0.70). Both lower interval ends (-0.5 pp and -2.4 pp) are above the equivalence margins (-3 pp and -5 pp): safe by the benchmark's rule.
-Quality in the dose-response sense of that benchmark: no damage. Wall time per task 1.7 s (A) and 6.9 s (B) against 1.4 s and 6.8 s (the first run of the
-server started cold; not a speed measurement). Raw lines stay in the working directory of the run.
+Quality in the dose-response sense of that benchmark: no damage. Wall time per task: 1.7 s (A) and 6.9 s (B) for `qsatile`, 1.4 s and 6.8 s for `qsadbl2` (the A figure includes the task prompt prefill; this
+is not a speed measurement, the decode of a task depends on its reply length). Raw lines stay in the working directory of the run.
