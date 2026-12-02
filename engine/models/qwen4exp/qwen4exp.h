@@ -109,6 +109,11 @@ inline QsaCells qsa_cells(int64_t pos, int64_t blk, int64_t top_k) {
     return c;
 }
 
+// Reads and checks the hyperparameters from the metadata of a qwen4exp file (no tensors needed); throws on a mismatch.
+Hparams read_hparams(const Binder& b);
+// The shape the backends plan with, from the hyperparameters.
+MoeShape moe_shape_of(const Hparams& hp);
+
 class Qwen4ExpModel final : public ModelBase, private NgramInput {
 public:
     static constexpr ArchId ARCH = ArchId::Qwen4Exp;

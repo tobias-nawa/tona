@@ -111,6 +111,8 @@ void read_ple_tables(const Binder& b, Hparams& h) {
                 "PLE offsets are not cumulative");
 }
 
+}  // namespace
+
 Hparams read_hparams(const Binder& b) {
     Hparams h;
     read_scalars(b, h);
@@ -119,6 +121,8 @@ Hparams read_hparams(const Binder& b) {
     read_ple_tables(b, h);
     return h;
 }
+
+namespace {
 
 // Sizes shared by the tensor shapes of one layer
 struct Dims {
@@ -281,15 +285,16 @@ WeightPlan Qwen4ExpModel::plan() const {
     return w;
 }
 
-MoeShape Qwen4ExpModel::moe_shape() const {
-    MoeShape s{hp_.n_layer,       hp_.d,         hp_.vocab,    hp_.n_expert,
-               hp_.n_expert_used, hp_.expert_ff, hp_.shexp_ff, hp_.rope_base};
-    s.n_hc = hp_.n_hc;
-    s.ple_ngram = hp_.ple_ngram, s.ple_heads = hp_.ple_heads, s.ple_dim = hp_.ple_dim;
-    s.ple_image_token = hp_.ple_image_token;
-    s.qsa_interval = hp_.full_attn_interval, s.idx_block = hp_.idx_block, s.idx_dim = hp_.idx_dim;
+MoeShape moe_shape_of(const Hparams& hp) {
+    MoeShape s{hp.n_layer, hp.d, hp.vocab, hp.n_expert, hp.n_expert_used, hp.expert_ff, hp.shexp_ff, hp.rope_base};
+    s.n_hc = hp.n_hc;
+    s.ple_ngram = hp.ple_ngram, s.ple_heads = hp.ple_heads, s.ple_dim = hp.ple_dim;
+    s.ple_image_token = hp.ple_image_token;
+    s.qsa_interval = hp.full_attn_interval, s.idx_block = hp.idx_block, s.idx_dim = hp.idx_dim;
     return s;
 }
+
+MoeShape Qwen4ExpModel::moe_shape() const { return moe_shape_of(hp_); }
 
 // The same bytes in the same order as the fingerprint of the prompt cache hashed them before the model layer was split
 void Qwen4ExpModel::fingerprint(Hasher& h) const {
