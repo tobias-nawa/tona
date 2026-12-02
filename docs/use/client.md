@@ -53,6 +53,7 @@ Plain text without a terminal, `--json` for data. `tona` without a terminal prin
 | Command | What it does |
 |---|---|
 | `tona status [--json]` | server state, model, conversations, decode rate, memory |
+| `tona models get <model> [--yes] [--json]` | download one model (and its drafter) without a screen: shows size and licence, asks (`--yes` skips the question; without a terminal and without `--yes` nothing is fetched, exit 4). `--json` prints one JSON object per line: `licence`, `progress` (`line`), then `done`, `error` or `needs_confirm`; a program shows the licence to its user and calls again with `--yes`. A model that is installed already answers `done` with `already_installed` |
 | `tona licence <model>` | the licence of a model: name, link, condition, and the licence text stored next to its files after the download (`TONA-LICENCE.txt`) |
 | `tona models [--task ID] [--json]` | the offer with its state: `loaded`, `installed`, `to_download`, `coming` (a task without a model is one `coming` row, exit 0; `--json` has `status` and `coming_note`) |
 | `tona use <model> [--yes] [--no-restart]` | write the model into the settings and restart; with running conversations it asks (or needs `--yes`) |
@@ -73,7 +74,7 @@ Plain text without a terminal, `--json` for data. `tona` without a terminal prin
 | 1 | the action failed (message on stderr) |
 | 2 | unknown command, option, key or value |
 | 3 | `status`: the server does not answer |
-| 4 | `use`, `config set agents\|context`, `update`, `uninstall`: a question and neither `--yes` nor a terminal or "yes" to answer it |
+| 4 | `use`, `models get`, `config set agents\|context`, `update`, `uninstall`: a question and neither `--yes` nor a terminal or "yes" to answer it |
 | 5 | `doctor`: at least one check is `warn` |
 
 ## Where things are
@@ -87,6 +88,8 @@ Plain text without a terminal, `--json` for data. `tona` without a terminal prin
 
 ## Code
 
-`engine/client/`: `feed`/`poller.cpp` (data), `server_view`/`ui` (state), `keys*.cpp`, `view*.cpp`, `commands*.cpp`,
-`agent*.cpp` (one per agent, shared `agent_launch.cpp`), `service_cmd.cpp`, `foreground.cpp` (`start --foreground`), `update_cmd.cpp`, `manage_cmd.cpp` (`uninstall`, `--version`), `control`, `app*.cpp` (terminal loop). All but
+`engine/client/`: `feed.cpp` and `poller.cpp` (data), `views/server_view.*` and `views/ui.*` (state), `views/keys*.cpp`,
+`views/view*.cpp`, `commands/commands*.cpp`, `agents/agent*.cpp` (one per agent, shared `agent_launch.cpp`),
+`commands/service_cmd.cpp`, `foreground.cpp` (`start --foreground`), `commands/update_cmd.cpp`, `commands/manage_cmd.cpp`
+(`uninstall`, `--version`), `control.*`, `app*.cpp` (terminal loop). All but
 `app*.cpp` and the poller are tested without a terminal (`client_*`, `agent_commands`, `agent_launch`). No UI library.
