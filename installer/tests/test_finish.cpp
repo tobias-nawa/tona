@@ -54,6 +54,14 @@ std::unique_ptr<in::Wizard> finished(const fs::path& home, bool release, const s
 
 std::string slurp(const fs::path& p) { return read_file(p.string()); }
 
+// The screen without whitespace: a long native path (Windows has no ~) wraps the hint across lines
+std::string unwrapped(const std::string& screen) {
+    std::string out;
+    for (const char c : screen)
+        if (c != ' ' && c != '\n') out += c;
+    return out;
+}
+
 void test_rows_toggle_and_apply() {
     TempDir dir("finish-apply");
     const fs::path& home = dir.path();
@@ -106,9 +114,9 @@ void test_unticked_path_writes_nothing_and_shows_the_hint() {
     w->press(Event::Return);
     EXPECT(!fs::exists(home / ".zshrc"));
     const std::string screen = w->screen_text();
-    EXPECT(screen.contains("is not in your PATH."));
+    EXPECT(unwrapped(screen).contains("isnotinyourPATH."));
 #ifdef _WIN32
-    EXPECT(screen.contains("Environment Variables") && !screen.contains("fish_add_path"));
+    EXPECT(unwrapped(screen).contains("EnvironmentVariables") && !screen.contains("fish_add_path"));
 #else
     EXPECT(screen.contains("fish_add_path ~/.local/bin"));
 #endif
