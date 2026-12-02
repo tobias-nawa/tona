@@ -37,7 +37,9 @@ public:
             const int step = static_cast<int>(10 * v.done_bytes / v.download_bytes);
             if (step != step_) out_ << "downloaded " << 10 * step << " %\n", step_ = step;
         }
-        if (!v.message.empty() && v.message != last_) out_ << v.message << "\n", last_ = v.message;
+        // Idle holds the terminal result that finish() prints once (to stdout on success, stderr on failure)
+        if (v.phase != UpdateView::Phase::Idle && !v.message.empty() && v.message != last_)
+            out_ << v.message << "\n", last_ = v.message;
     }
 
 private:
@@ -70,7 +72,6 @@ int roll_back(update::Updater& u, bool yes, Io& io, std::chrono::milliseconds po
     u.roll_back();
     Progress progress(u, *io.out);
     wait_idle(u, poll, std::ref(progress));
-    progress();
     return finish(u, io);
 }
 
@@ -105,7 +106,6 @@ int run_update(update::Updater& u, const std::vector<std::string>& args, Io& io,
     u.install();
     Progress progress(u, *io.out);
     wait_idle(u, poll, std::ref(progress));
-    progress();
     return finish(u, io);
 }
 
