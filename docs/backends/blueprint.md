@@ -11,7 +11,7 @@ and your class file, [measurement.md](../contribute/measurement.md), [verificati
 
 A backend implements `tona::backend::Backend`: one call computes a whole forward pass; the backend owns forward pass, prefill,
 state, slots, drafts, memory plan and expert strategy. Everything else is shared. The HIP backend (`engine/backends/hip/`, megakernel) is
-the yardstick, not a template. A backend starts at **tier 3** ([backends/README.md](README.md#tiers)): experimental, named owner, off by
+the yardstick, not a template. A backend starts as **experimental** ([backends/README.md](README.md#tiers)): named owner, off by
 default.
 
 ## Phases
@@ -125,7 +125,7 @@ If shared code must change (a new quant type, a generator hook, a field in `Stat
 2. Measure the affected profiles before and after: `scripts/isa-diff.py` prints `all kernels identical`; `scripts/bench-set.py` with
    alternating builds (`scripts/ab.py`), same tokens, speed within the spread; the goldens `python3 tools/select_checks.py` names
    ([verification.md](../contribute/verification.md#which-checks-a-change-needs)).
-3. State the profiles affected with numbers; a slower tier-1 backend is refused (rule 1).
+3. State the profiles affected with numbers; a slower supported backend is refused (rule 1).
 4. `backend.h` keeps every existing method (add, do not reshape); a method your backend cannot serve throws.
 
 ## What to watch out for

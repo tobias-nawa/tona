@@ -96,6 +96,8 @@ private:
     // pages (tui_pages.cpp)
     ftxui::Element machine_body();
     ftxui::Elements machine_rows();
+    ftxui::Element support_row() const;
+    ftxui::Elements preflight_rows() const;
     ftxui::Element tasks_body();
     ftxui::Element languages_body() const;
     ftxui::Elements plan_rows() const;

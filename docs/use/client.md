@@ -81,9 +81,10 @@ Plain text without a terminal, `--json` for data. `tona` without a terminal prin
 ## Where things are
 
 - Settings: `work/tona.conf` (checkout) or `~/.config/tona/tona.conf` (release); the release file holds all settings;
-  `tona start` reads it and starts the server with them, so the unit and the LaunchAgent hold none. `TONA_USE`, `TONA_PRIORITY`, `TONA_CLOSE` belong to the
-  client. **The engine does not read `TONA_USE` and `TONA_PRIORITY` in an installed setup**; only a developer start on the
-  Mac without `TONA_RAM_GB` reads `TONA_PRIORITY` ([environment.md](environment.md#tools)).
+  `tona start` reads it and starts the server with them, so the unit and the LaunchAgent hold none. `TONA_USE` and
+  `TONA_CLOSE` belong to the client. `TONA_PRIORITY` sets the stash RAM reserve and idle-slot parking under `work` on
+  the HIP reference backend, and the arena reserve on Metal when `TONA_RAM_GB` is unset
+  ([environment.md](environment.md#tools)).
 - Recently started agents: `launches.json` in `work/tona/` (checkout) or `~/.local/state/tona/` (release).
 - The offer comes from `data/modeldb/offer.json` (generated into `engine/offer/` by `tools/gen_offer_data.py`).
 
