@@ -87,6 +87,8 @@ Plain text without a terminal, `--json` for data. `tona` without a terminal prin
 
 ## Code
 
-`engine/client/`: `feed`/`poller.cpp` (data), `server_view`/`ui` (state), `keys*.cpp`, `view*.cpp`, `commands*.cpp`,
-`agent*.cpp` (one per agent, shared `agent_launch.cpp`), `service_cmd.cpp`, `foreground.cpp` (`start --foreground`), `update_cmd.cpp`, `manage_cmd.cpp` (`uninstall`, `--version`), `control`, `app*.cpp` (terminal loop). All but
+`engine/client/`: `feed.cpp` and `poller.cpp` (data), `views/server_view.*` and `views/ui.*` (state), `views/keys*.cpp`,
+`views/view*.cpp`, `commands/commands*.cpp`, `agents/agent*.cpp` (one per agent, shared `agent_launch.cpp`),
+`commands/service_cmd.cpp`, `foreground.cpp` (`start --foreground`), `commands/update_cmd.cpp`, `commands/manage_cmd.cpp`
+(`uninstall`, `--version`), `control.*`, `app*.cpp` (terminal loop). All but
 `app*.cpp` and the poller are tested without a terminal (`client_*`, `agent_commands`, `agent_launch`). No UI library.
