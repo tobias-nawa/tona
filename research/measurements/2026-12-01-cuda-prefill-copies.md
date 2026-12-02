@@ -88,8 +88,8 @@ layers, mapped small lists, sweeps of four chunks on 24 GB).
 Spread under 0.4 % in every cell; the plan expected 3,100 (4K) and 2,550 (16K) at the compute ceiling, the result is 21 % and 19 %
 below it. Cause (nsys of the sweep, 4K): about 320 ms of the window is the host stalling at the end of every layer and chunk (routing
 result to the host, lists built, experts queued); the pipelining note (2026-12-02-cuda-prefill-pipeline.md) addresses it.
-Single runs of the steps: ring alone +6 % (4K 2,103 to 2,226) and +7 % (16K); sweeps of 1, 4, 8 chunks:
-4K 2,228 / 2,467 / 2,467, 16K 1,894 / 2,075 / 2,075.
+Single runs of the steps: ring alone +6 % (4K 2,103 to 2,226) and +7 % (16K); sweeps of 1 and 4 chunks
+(ring on, single runs): 4K 2,228 and 2,467, 16K 1,894 and 2,075.
 
 Rule 3 (numbers identical): the 16,384-token prompt with 1,000 teacher-forced steps and `TONA_DETERMINISTIC=1` gives a
 byte-identical NLL file for old, new and `TONA_VRAM_GB=16` (mean nll 7.409363, 0 errors); the generated-ids hash of a 4K code
