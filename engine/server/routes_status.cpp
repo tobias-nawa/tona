@@ -95,7 +95,8 @@ void handle_health(ServerContext& ctx, httplib::Response& res) {
         res.set_content(json({{"status", model_state_name(st)}}).dump(), "application/json");
         return;
     }
-    res.set_content(json({{"status", "ok"}, {"n_ctx", ctx.engine->max_ctx()}}).dump(), "application/json");
+    const int64_t n_ctx = ctx.engine ? ctx.engine->max_ctx() : ctx.opt.ctx;
+    res.set_content(json({{"status", "ok"}, {"n_ctx", n_ctx}}).dump(), "application/json");
 }
 
 void handle_models(ServerContext& ctx, httplib::Response& res) {

@@ -1,0 +1,195 @@
+// Unit tests for lifecycle HTTP routes (/status, /health, /v1/models, /admin/load, /admin/unload) and
+// acquire_request_lease() in routes_common.cpp.
+#include <atomic>
+#include <condition_variable>
+#include <cstdio>
+#include <mutex>
+#include <stdexcept>
+#include <string>
+#include <thread>
+
+#include "server/server_context.h"
+
+using namespace tona::server;
+
+namespace {
+
+int fails = 0;
+
+void check(bool ok, const char* what) {
+    if (!ok) {
+        std::printf("failed: %s\n", what);
+        fails++;
+    }
+}
+
+struct Gate {
+    std::mutex mu;
+    std::condition_variable cv;
+    bool entered = false;
+    bool open = false;
+
+    void enter_and_wait() {
+        std::unique_lock lk(mu);
+        entered = true;
+        cv.notify_all();
+        cv.wait(lk, [&] { return open; });
+    }
+    void wait_entered() {
+        std::unique_lock lk(mu);
+        cv.wait(lk, [&] { return entered; });
+    }
+    void release() {
+        {
+            std::lock_guard lk(mu);
+            open = true;
+        }
+        cv.notify_all();
+    }
+};
+
+struct TestServer {
+    ServerContext ctx;
+    int port = 0;
+    std::thread th;
+
+    void start() {
+        ctx.opt.host = "127.0.0.1";
+        port = ctx.svr.bind_to_any_port("127.0.0.1");
+        ctx.opt.port = port;
+        register_gate(ctx);
+        register_status_routes(ctx);
+        th = std::thread([this] { ctx.svr.listen_after_bind(); });
+        ctx.svr.wait_until_ready();
+    }
+
+    ~TestServer() {
+        ctx.svr.stop();
+        if (th.joinable()) th.join();
+    }
+};
+
+void test_disabled_lifecycle_routes() {
+    TestServer ts;
+    ts.start();
+    httplib::Client cli("127.0.0.1", ts.port);
+
+    auto r1 = cli.Post("/admin/load", "", "application/json");
+    check(r1 && r1->status == 501, "admin/load returns 501 when lifecycle disabled");
+    auto r2 = cli.Post("/admin/unload", "", "application/json");
+    check(r2 && r2->status == 501, "admin/unload returns 501 when lifecycle disabled");
+
+    httplib::Response res;
+    auto lease = acquire_request_lease(ts.ctx, res, true);
+    check(lease != nullptr, "acquire_request_lease succeeds when lifecycle disabled");
+}
+
+void check_unloaded_routes(httplib::Client& cli, const httplib::Headers& auth) {
+    auto unauth = cli.Post("/admin/load", "", "application/json");
+    check(unauth && unauth->status == 401, "admin/load requires API key");
+    auto st0 = cli.Get("/status");
+    check(st0 && st0->status == 200 && json::parse(st0->body)["state"] == "unloaded", "status shows unloaded");
+    auto h0 = cli.Get("/health");
+    check(h0 && h0->status == 200 && json::parse(h0->body)["status"] == "idle", "health shows idle when unloaded");
+    auto m0 = cli.Get("/v1/models", auth);
+    check(m0 && m0->status == 200 && !json::parse(m0->body)["data"][0]["vision"]["loaded"].get<bool>(),
+          "models answers while unloaded");
+}
+
+void test_on_demand_status_health_models_and_admin() {
+    std::atomic<bool> fail_load{true};
+    TestServer ts;
+    ts.ctx.opt.api_key = "secret";
+    ts.ctx.opt.ctx = 32768;
+    ts.ctx.opt.lazy_load = true;
+    LifecycleConfig cfg;
+    cfg.lazy_load = true;
+    ts.ctx.lifecycle = std::make_unique<ModelLifecycle>(
+        cfg,
+        [&] {
+            if (fail_load) throw std::runtime_error("load boom");
+        },
+        [] {});
+    ts.start();
+
+    httplib::Client cli("127.0.0.1", ts.port);
+    const httplib::Headers auth = {{"x-api-key", "secret"}};
+    check_unloaded_routes(cli, auth);
+
+    auto lf = cli.Post("/admin/load", auth, "", "application/json");
+    check(lf && lf->status == 503, "admin/load returns 503 on load failure");
+
+    fail_load = false;
+    auto lok = cli.Post("/admin/load", auth, "", "application/json");
+    check(lok && lok->status == 200 && json::parse(lok->body)["status"] == "loaded", "admin/load succeeds");
+    auto h1 = cli.Get("/health");
+    check(h1 && h1->status == 200 && json::parse(h1->body)["status"] == "ok", "health shows ok when loaded");
+    auto st1 = cli.Get("/status");
+    check(st1 && st1->status == 200 && json::parse(st1->body)["ready"].get<bool>(), "status shows ready");
+
+    {
+        auto lease = ts.ctx.lifecycle->try_lease();
+        auto u_busy = cli.Post("/admin/unload", auth, "", "application/json");
+        check(u_busy && u_busy->status == 202 && json::parse(u_busy->body)["status"] == "unloading_when_idle",
+              "admin/unload returns 202 while busy");
+    }
+    auto u_idle = cli.Post("/admin/unload", auth, "", "application/json");
+    check(u_idle && u_idle->status == 200 && json::parse(u_idle->body)["status"] == "unloaded",
+          "admin/unload returns 200 when idle");
+}
+
+void test_loading_503_and_acquire_request_lease() {
+    Gate gate;
+    std::atomic<bool> fail_load{false};
+    TestServer ts;
+    ts.ctx.opt.lazy_load = true;
+    LifecycleConfig cfg;
+    cfg.lazy_load = true;
+    ts.ctx.lifecycle = std::make_unique<ModelLifecycle>(
+        cfg,
+        [&] {
+            if (fail_load) throw std::runtime_error("no vram");
+            gate.enter_and_wait();
+        },
+        [] {});
+    ts.start();
+
+    httplib::Client cli("127.0.0.1", ts.port);
+    std::thread loader([&] { ts.ctx.lifecycle->load_now(); });
+    gate.wait_entered();
+    auto h_load = cli.Get("/health");
+    check(h_load && h_load->status == 503, "health returns 503 while loading");
+    auto m_load = cli.Get("/v1/models");
+    check(m_load && m_load->status == 503, "models returns 503 while loading");
+    gate.release();
+    loader.join();
+
+    // acquire_request_lease succeeds when loaded
+    httplib::Response ok_res;
+    auto ok_lease = acquire_request_lease(ts.ctx, ok_res, true);
+    check(ok_lease != nullptr, "acquire_request_lease returns lease when loaded");
+    ok_lease.reset();
+
+    // Unload, then fail next load -> 503 in both OpenAI and Anthropic formats
+    ts.ctx.lifecycle->request_unload();
+    fail_load = true;
+    httplib::Response oai_res, ant_res;
+    check(acquire_request_lease(ts.ctx, oai_res, true) == nullptr && oai_res.status == 503,
+          "acquire_request_lease OpenAI 503");
+    check(acquire_request_lease(ts.ctx, ant_res, false) == nullptr && ant_res.status == 503,
+          "acquire_request_lease Anthropic 503");
+}
+
+}  // namespace
+
+int main() {
+    try {
+        test_disabled_lifecycle_routes();
+        test_on_demand_status_health_models_and_admin();
+        test_loading_503_and_acquire_request_lease();
+        return fails ? 1 : 0;
+    } catch (const std::exception& e) {
+        std::printf("exception: %s\n", e.what());
+        return 1;
+    }
+}

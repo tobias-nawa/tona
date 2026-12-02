@@ -220,15 +220,19 @@ void test_load_failure_shared_and_recoverable() {
         [] {});
 
     constexpr int kThreads = 3;
+    std::atomic<int> started{0};
     std::vector<std::thread> threads;
     threads.reserve(kThreads);
     for (int i = 0; i < kThreads; i++) {
         threads.emplace_back([&] {
+            started++;
             auto res = lc.acquire_lease(true, true);
             if (!res && res.error == "disk read failed") failed++;
         });
     }
     gate.wait_entered();
+    wait_for([&] { return started == kThreads; });
+    std::this_thread::sleep_for(Ms(20));
     gate.release();
     for (auto& t : threads) t.join();
 
@@ -238,6 +242,60 @@ void test_load_failure_shared_and_recoverable() {
     should_fail = false;
     auto retry = lc.acquire_lease();
     check(static_cast<bool>(retry) && loads == 2, "subsequent load succeeds");
+}
+
+void test_state_names_leases_and_edge_cases() {
+    check(std::string(model_state_name(ModelState::Unloaded)) == "unloaded", "name unloaded");
+    check(std::string(model_state_name(ModelState::Loading)) == "loading", "name loading");
+    check(std::string(model_state_name(ModelState::Loaded)) == "loaded", "name loaded");
+    check(std::string(model_state_name(ModelState::Unloading)) == "unloading", "name unloading");
+    check(std::string(model_state_name(ModelState::Exiting)) == "exiting", "name exiting");
+    check(std::string(model_state_name(static_cast<ModelState>(99))) == "unknown", "name unknown");
+
+    LifecycleConfig off_cfg;
+    ModelLifecycle off_lc(off_cfg, [] {}, [] {});
+    check(!off_lc.on_demand_enabled(), "default config disables on-demand");
+
+    LifecycleConfig cfg;
+    cfg.lazy_load = true;
+    std::atomic<bool> throw_int{true};
+    ModelLifecycle lc(
+        cfg,
+        [&] {
+            if (throw_int) throw 42;
+        },
+        [] { throw std::runtime_error("best-effort unload error"); });
+    check(lc.on_demand_enabled(), "lazy_load enables on-demand");
+    check(lc.load_now() == "unknown load error", "non-std::exception load error captured");
+
+    throw_int = false;
+    check(lc.load_now().empty(), "load_now succeeds");
+    auto l1 = lc.try_lease();
+    check(static_cast<bool>(l1), "try_lease succeeds when loaded");
+    ModelLifecycle::Lease l2(std::move(l1));
+    check(static_cast<bool>(l2), "lease move ctor transfers ownership");
+    ModelLifecycle::Lease l3;
+    l3 = std::move(l2);
+    check(static_cast<bool>(l3), "lease move assign transfers ownership");
+    l3.release();
+    check(!l3, "explicit release clears lease");
+
+    // Concurrent request_unload while already Unloading waits and returns true
+    Gate unload_gate;
+    ModelLifecycle lc2(cfg, [] {}, [&] { unload_gate.enter_and_wait(); });
+    check(lc2.load_now().empty(), "lc2 loaded");
+    std::thread u1([&] { lc2.request_unload(); });
+    unload_gate.wait_entered();
+    std::atomic<bool> u2_ok{false};
+    std::thread u2([&] { u2_ok = lc2.request_unload(); });
+    std::this_thread::sleep_for(Ms(15));
+    unload_gate.release();
+    u1.join();
+    u2.join();
+    check(u2_ok && lc2.state() == ModelState::Unloaded, "second request_unload waits for unloading");
+
+    lc2.shutdown();
+    check(!lc2.load_now().empty(), "load_now fails after shutdown");
 }
 
 }  // namespace
@@ -250,5 +308,6 @@ int main() {
     test_request_during_unload_reloads();
     test_deferred_unload_while_busy();
     test_load_failure_shared_and_recoverable();
+    test_state_names_leases_and_edge_cases();
     return fails ? 1 : 0;
 }
