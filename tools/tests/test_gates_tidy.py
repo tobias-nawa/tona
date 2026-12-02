@@ -99,13 +99,13 @@ def test_a_source_that_needs_a_llamacpp_build_is_left_out_when_not_configured(re
 
 
 def test_gpu_inkling_forward_test_is_optional_and_a_missing_normal_file_still_fails(repo, capsys):
-    gpu_test = "engine/tests/test_gpu_inkling_forward.cpp"
+    gpu_test = "engine/backends/hip/tests/test_gpu_inkling_forward.cpp"
     for f in (gpu_test, "engine/a.cpp", "engine/b.cpp"):
         write(repo, f)
     write_database(repo, ["engine/a.cpp"])  # configured without HIP and the model: neither the test nor b.cpp is listed
     kept = tidy.without_unlisted_optional("work/build/engine", [gpu_test, "engine/a.cpp", "engine/b.cpp"])
     assert kept == ["engine/a.cpp", "engine/b.cpp"]
-    assert "HIP toolchain" in capsys.readouterr().err
+    assert "configured without HIP and the Inkling model" in capsys.readouterr().err
     with pytest.raises(SystemExit):  # a file that should be in the database still fails
         tidy.check_database("work/build/engine", kept)
 
