@@ -2,8 +2,11 @@
 # default). One static library; tona-server and tona-check link it. The kernels are compiled at build time into
 # tona.metallib next to the programs (xcrun metal; needs `xcodebuild -downloadComponent MetalToolchain`).
 enable_language(OBJCXX)
-add_library(tona_backend_metal STATIC arena.mm arena_cold.mm arena_govern.mm arena_purge.mm backend.mm device.mm keepalive.mm mtp_vocab.mm pass.mm pass_layers.mm pass_mtp.mm profile.mm register.mm runner_cold.mm
-    runner.mm runner_mtp.mm seq.mm weights.mm)
+add_library(tona_backend_metal STATIC arena.mm arena_cold.mm arena_govern.mm arena_purge.mm backend.mm device.mm keepalive.mm matmul.mm mtp_vocab.mm pass.mm pass_layers.mm pass_mtp.mm profile.mm register.mm runner_cold.mm
+    runner.mm runner_mtp.mm seq.mm weights.mm
+    arch/qwen35moe/backend.mm arch/qwen35moe/pass.mm arch/qwen35moe/pass_mtp.mm arch/qwen35moe/runner.mm
+    arch/qwen35moe/runner_mtp.mm
+    arch/nemotron_h/backend.mm arch/nemotron_h/pass.mm arch/nemotron_h/pass_blocks.mm arch/nemotron_h/runner.mm)
 target_include_directories(tona_backend_metal PUBLIC ${PROJECT_SOURCE_DIR})
 target_compile_options(tona_backend_metal PRIVATE -fobjc-arc)
 target_link_libraries(tona_backend_metal PUBLIC tona_model "-framework Metal" "-framework Foundation")
@@ -11,7 +14,7 @@ set_property(GLOBAL APPEND PROPERTY TONA_REGISTERED_BACKENDS tona::metal)
 set_property(GLOBAL APPEND PROPERTY TONA_BACKEND_LIBS tona_backend_metal)
 
 set(TONA_METAL_KERNELS all.metal params.h decode.metal matvec.metal matvec_mma.metal gemm.metal moe_table.metal ops.metal deltanet.metal qsa.metal qsa_prefill.metal moe.metal
-    ple.metal mtp_pick.metal)
+    ple.metal mtp_pick.metal dense.metal attend_group.metal attend_prefill.metal mamba2.metal)
 list(TRANSFORM TONA_METAL_KERNELS PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/kernels/)
 set(TONA_METAL_GEN ${CMAKE_CURRENT_BINARY_DIR}/metal-gen)
 add_custom_command(

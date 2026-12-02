@@ -1,0 +1,11 @@
+Tona (tona-server) on http://127.0.0.1:8675 (Anthropic: /v1/messages, OpenAI: /v1/chat/completions), without key, loading ...
+loaded in 0.4 s: context 131072 (KV int8 2.67 GB in VRAM), VRAM 25.57 GB, 0 expert slots per layer, 0.0 GB pinned
+08:19:12 POST /v1/messages/count_tokens → 200
+08:19:12 POST /v1/messages/count_tokens → 200
+08:19:12 POST /v1/messages/count_tokens → 200
+08:19:12 POST /v1/messages/count_tokens → 200
+08:19:12 POST /v1/messages/count_tokens → 200
+08:19:12 POST /v1/messages/count_tokens → 200
+08:19:12 POST /v1/messages/count_tokens → 200
+08:19:12 POST /v1/messages/count_tokens → 200
+08:19:12 POST /v1/messages/count_tokens → 200
