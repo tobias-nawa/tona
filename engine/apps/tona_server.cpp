@@ -28,6 +28,7 @@
 #include "server/drafter_options.h"
 #include "server/http_util.h"
 #include "server/server_context.h"
+#include "server/warm_up.h"
 #ifdef TONA_HAVE_VISION_HIP
 #include "backends/hip/vision/encoder_hip.h"
 #endif
@@ -193,9 +194,12 @@ void load_all(ServerContext& c, const char* model_path) {
     bo.mtp = c.mtp.get();
     c.backend = tona::backend::registry::create(opt.backend, *c.model, bo);
     c.gen = std::make_unique<tona::server::Generator>(*c.model, *c.backend, c.dfl.get(), *c.tok, *c.chat);
+    const double warm_s = tona::server::warm_up(
+        *c.gen, *c.tok, c.backend->info().name);  // before the engine thread: nothing else uses the generator
     c.engine = std::make_unique<tona::server::Engine>(*c.gen, *c.tok);
     attach_encoder(c);
     tona::progress::finish();
+    fprintf(stderr, "warm-up: %.2f s, stashed conversations %d\n", warm_s, c.gen->stashed());
     const auto& info = c.backend->info();
     const double load_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     {
@@ -206,6 +210,8 @@ void load_all(ServerContext& c, const char* model_path) {
         c.config["pinned_gb"] = info.pinned_bytes / 1e9;
         c.config["slots"] = info.expert_slots;
         c.config["load_s"] = load_s;
+        c.config["warmup_s"] = warm_s;
+        c.config["warmup_stashed"] = c.gen->stashed();  // 0: the warm-up leaves nothing in the prompt cache
     }
     c.ready = true;
     fprintf(stderr,
