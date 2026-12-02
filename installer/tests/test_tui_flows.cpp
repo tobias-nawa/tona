@@ -22,6 +22,10 @@ std::string cursor_row(Session& s) {
 void test_first_page_and_back() {
     Session s(amd_pc());
     SEE(s, "Your machine");
+    SEE(s, "Support         supported");
+    SEE(s, "Preflight");
+    SEE(s, "✓");
+    NOT_SEE(s, "Tier");
     SEE(s, "Graphics card   AMD gfx1200 · 16 GB");
     SEE(s, "1/6");
     s.keys("esc backspace");  // nothing is before the first page
@@ -196,14 +200,30 @@ void test_failed_step_offers_resume() {
 }
 
 void test_no_gpu() {
-    Session s(nvidia_pc());
-    SEE(s, "Tona has no backend for this graphics card yet.");
-    SEE(s, "Quit, nothing is installed");
-    SEE(s, "not supported");
-    s.keys("b");
-    SEE(s, "Report for developers");
-    s.keys("enter");
-    EXPECT(s.wizard().done());
+    {
+        Session s(nvidia_pc());
+        SEE(s, "Tona has no backend for this graphics card yet.");
+        SEE(s, "Support         not supported");
+        SEE(s, "Preflight");
+        SEE(s, "✗");
+        SEE(s, "Quit, nothing is installed");
+        SEE(s, "Continue anyway (unsupported hardware)");
+        s.keys("b");
+        SEE(s, "Report for developers");
+        s.keys("enter");
+        EXPECT(s.wizard().done());
+    }
+    {  // Non-blocking: user can continue past the unsupported hardware notice into setup
+        Session s(nvidia_pc());
+        SEE(s, "Continue anyway (unsupported hardware)");
+        s.keys("down enter");
+        EXPECT(!s.wizard().done());
+        SEE(s, "What do you want to do?");
+        SEE(s, "2/6");
+        s.keys("esc");
+        SEE(s, "Your machine");
+        SEE(s, "Support         not supported");
+    }
 }
 
 void test_not_enough_space() {
@@ -251,6 +271,8 @@ void test_windows_machine() {
 
 void test_mac_machine() {
     Session s(mac_pc());
+    SEE(s, "Support         experimental");
+    SEE(s, "Preflight");
     SEE(s, "Mac, 64 GB");
     s.keys(kToModels);
     SEE(s, "Ornith");
