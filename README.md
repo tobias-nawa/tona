@@ -8,13 +8,13 @@ No home PC runs one model that does everything. Pick a task — coding, research
 
 ## Install
 
-Linux (AMD Radeon RX 9060 XT, 32 GB RAM or more, 64 GB recommended):
+Linux (AMD Radeon RX 9060 XT; NVIDIA RTX 30 series or newer via source build, see [docs/install.md](docs/install.md)):
 
 ```sh
 curl -fL -o tona https://github.com/tobias-nawa/tona/releases/latest/download/linux-x86_64-gfx1200-tona && chmod +x tona && ./tona
 ```
 
-macOS (Apple silicon, macOS 15 or newer, experimental):
+macOS (Apple silicon, macOS 15+, experimental):
 
 ```sh
 curl -fL -o tona https://github.com/tobias-nawa/tona/releases/latest/download/macos-arm64-tona && chmod +x tona && ./tona
