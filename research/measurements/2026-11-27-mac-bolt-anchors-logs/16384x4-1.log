@@ -1,0 +1,66 @@
+Tona (tona-server) on http://127.0.0.1:8675 (Anthropic: /v1/messages, OpenAI: /v1/chat/completions), without key, loading ...
+loaded in 0.4 s: context 16384 (KV int8 3.15 GB in VRAM), VRAM 26.10 GB, 0 expert slots per layer, 0.0 GB pinned
+06:48:15 POST /v1/messages/count_tokens → 200
+06:48:15 POST /v1/messages/count_tokens → 200
+06:48:15 POST /v1/messages/count_tokens → 200
+06:48:15 POST /v1/messages/count_tokens → 200
+06:48:15 POST /v1/messages/count_tokens → 200
+06:48:15 POST /v1/messages/count_tokens → 200
+06:48:15 POST /v1/messages/count_tokens → 200
+06:48:15 POST /v1/messages/count_tokens → 200
+06:48:15 POST /v1/messages/count_tokens → 200
+06:48:15 POST /v1/messages/count_tokens → 200
+06:48:15 POST /v1/messages/count_tokens → 200
+06:48:15 POST /v1/messages/count_tokens → 200
+06:48:15 POST /v1/messages/count_tokens → 200
+06:48:15 POST /v1/messages/count_tokens → 200
+06:48:15 POST /v1/messages/count_tokens → 200
+06:48:15 POST /v1/messages/count_tokens → 200
+06:48:15 POST /v1/messages/count_tokens → 200
+06:48:15 POST /v1/messages/count_tokens → 200
+06:48:15 POST /v1/messages/count_tokens → 200
+06:48:15 POST /v1/messages/count_tokens → 200
+06:48:15 POST /v1/messages/count_tokens → 200
+06:48:15 POST /v1/messages/count_tokens → 200
+06:48:15 POST /v1/messages/count_tokens → 200
+06:48:15 POST /v1/messages/count_tokens → 200
+06:57:23 Request: 14866 prompt tokens (0 reused, 14866 computed in 126.0 s, new conversation (stashing 0 ms), slot 0), 128 tokens in 421.8 s = 0.3 tok/s, 1.00 tokens per pass, 0 of 127 passes from the history (0.00 per pass)
+06:57:23 POST /v1/chat/completions → 200
+06:57:32 Request: 15546 prompt tokens (0 reused, 15546 computed in 138.1 s, new conversation (stashing 0 ms), slot 1), 128 tokens in 292.9 s = 0.4 tok/s, 1.00 tokens per pass, 0 of 127 passes from the history (0.00 per pass)
+06:57:32 POST /v1/chat/completions → 200
+06:57:35 Request: 15430 prompt tokens (0 reused, 15430 computed in 137.0 s, new conversation (stashing 0 ms), slot 2), 128 tokens in 159.0 s = 0.8 tok/s, 1.00 tokens per pass, 0 of 127 passes from the history (0.00 per pass)
+06:57:35 POST /v1/chat/completions → 200
+06:57:36 Request: 15653 prompt tokens (0 reused, 15653 computed in 139.1 s, new conversation (stashing 0 ms), slot 3), 128 tokens in 20.9 s = 6.1 tok/s, 1.00 tokens per pass, 1 of 127 passes from the history (1.00 per pass)
+06:57:36 POST /v1/chat/completions → 200
+06:58:06 Request: 14866 prompt tokens (14866 reused, 0 computed in 0.0 s, slot 0), 128 tokens in 30.0 s = 4.3 tok/s, 1.00 tokens per pass, 0 of 127 passes from the history (0.00 per pass)
+06:58:06 Request: 15546 prompt tokens (15546 reused, 0 computed in 0.0 s, slot 1), 128 tokens in 30.0 s = 4.3 tok/s, 1.00 tokens per pass, 0 of 127 passes from the history (0.00 per pass)
+06:58:06 Request: 15430 prompt tokens (15430 reused, 0 computed in 0.1 s, slot 2), 128 tokens in 30.0 s = 4.3 tok/s, 1.00 tokens per pass, 0 of 127 passes from the history (0.00 per pass)
+06:58:06 Request: 15653 prompt tokens (15653 reused, 0 computed in 0.0 s, slot 3), 128 tokens in 30.0 s = 4.3 tok/s, 1.00 tokens per pass, 1 of 127 passes from the history (1.00 per pass)
+06:58:06 POST /v1/chat/completions → 200
+06:58:06 POST /v1/chat/completions → 200
+06:58:06 POST /v1/chat/completions → 200
+06:58:06 POST /v1/chat/completions → 200
+06:58:36 Request: 14866 prompt tokens (14866 reused, 0 computed in 0.0 s, slot 0), 128 tokens in 30.0 s = 4.3 tok/s, 1.00 tokens per pass, 0 of 127 passes from the history (0.00 per pass)
+06:58:36 Request: 15546 prompt tokens (15546 reused, 0 computed in 0.1 s, slot 1), 128 tokens in 30.0 s = 4.3 tok/s, 1.00 tokens per pass, 0 of 127 passes from the history (0.00 per pass)
+06:58:36 Request: 15430 prompt tokens (15430 reused, 0 computed in 0.0 s, slot 2), 128 tokens in 30.0 s = 4.3 tok/s, 1.00 tokens per pass, 0 of 127 passes from the history (0.00 per pass)
+06:58:36 Request: 15653 prompt tokens (15653 reused, 0 computed in 0.0 s, slot 3), 128 tokens in 30.0 s = 4.3 tok/s, 1.00 tokens per pass, 1 of 127 passes from the history (1.00 per pass)
+06:58:36 POST /v1/chat/completions → 200
+06:58:36 POST /v1/chat/completions → 200
+06:58:36 POST /v1/chat/completions → 200
+06:58:36 POST /v1/chat/completions → 200
+06:59:07 Request: 14866 prompt tokens (14866 reused, 0 computed in 0.1 s, slot 0), 128 tokens in 30.1 s = 4.2 tok/s, 1.00 tokens per pass, 0 of 127 passes from the history (0.00 per pass)
+06:59:07 Request: 15546 prompt tokens (15546 reused, 0 computed in 0.1 s, slot 1), 128 tokens in 30.1 s = 4.3 tok/s, 1.00 tokens per pass, 0 of 127 passes from the history (0.00 per pass)
+06:59:07 Request: 15430 prompt tokens (15430 reused, 0 computed in 0.1 s, slot 2), 128 tokens in 30.0 s = 4.3 tok/s, 1.00 tokens per pass, 0 of 127 passes from the history (0.00 per pass)
+06:59:07 Request: 15653 prompt tokens (15653 reused, 0 computed in 0.1 s, slot 3), 128 tokens in 30.0 s = 4.3 tok/s, 1.00 tokens per pass, 1 of 127 passes from the history (1.00 per pass)
+06:59:07 POST /v1/chat/completions → 200
+06:59:07 POST /v1/chat/completions → 200
+06:59:07 POST /v1/chat/completions → 200
+06:59:07 POST /v1/chat/completions → 200
+06:59:36 Request: 14866 prompt tokens (14866 reused, 0 computed in 0.0 s, slot 0), 128 tokens in 29.9 s = 4.3 tok/s, 1.00 tokens per pass, 0 of 127 passes from the history (0.00 per pass)
+06:59:36 Request: 15546 prompt tokens (15546 reused, 0 computed in 0.0 s, slot 1), 128 tokens in 29.9 s = 4.3 tok/s, 1.00 tokens per pass, 0 of 127 passes from the history (0.00 per pass)
+06:59:36 Request: 15430 prompt tokens (15430 reused, 0 computed in 0.0 s, slot 2), 128 tokens in 29.9 s = 4.3 tok/s, 1.00 tokens per pass, 0 of 127 passes from the history (0.00 per pass)
+06:59:36 Request: 15653 prompt tokens (15653 reused, 0 computed in 0.0 s, slot 3), 128 tokens in 29.9 s = 4.3 tok/s, 1.00 tokens per pass, 1 of 127 passes from the history (1.00 per pass)
+06:59:36 POST /v1/chat/completions → 200
+06:59:36 POST /v1/chat/completions → 200
+06:59:36 POST /v1/chat/completions → 200
+06:59:36 POST /v1/chat/completions → 200

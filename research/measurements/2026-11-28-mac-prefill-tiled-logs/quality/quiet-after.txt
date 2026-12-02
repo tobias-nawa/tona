@@ -1,0 +1,2 @@
+- Quiet check (2026-11-28 14:26:43): warning
+  - warning: other programs use 11.8 % of all CPU threads

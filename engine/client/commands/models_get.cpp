@@ -27,8 +27,9 @@ bool installed(const std::vector<install::ModelInfo>& catalog, const std::string
                        [&](const install::ModelInfo& m) { return m.id == id && m.kind == "model" && m.present; });
 }
 
-// One event per line (NDJSON) so that a program reads the progress as it comes
-void emit(Io& io, const json& event) { *io.out << event.dump() << std::endl; }
+// One event per line (NDJSON); the flush is explicit because a program reads the progress through a pipe while the
+// download is still blocking, and a buffered stream would hold the lines back
+void emit(Io& io, const json& event) { *io.out << event.dump() << '\n' << std::flush; }
 
 json licence_json(const ModelCard& c) {
     return {{"name", c.license_name}, {"url", c.license_url}, {"condition", c.license_note}};
@@ -83,7 +84,8 @@ int run_models_get(std::vector<std::string> args, const Env& env, Services& svc,
         if (as_json)
             emit(io, {{"event", "progress"}, {"line", install::printable(line)}});
         else
-            *io.out << install::printable(line) << std::endl;
+            // Flush: the download blocks, the lines must show while it runs
+            *io.out << install::printable(line) << '\n' << std::flush;
     });
     if (!err.empty()) {
         if (as_json)

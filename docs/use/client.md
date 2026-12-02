@@ -8,7 +8,7 @@ coding agents, background server, updater. Everything a page does is also a comm
 | Page | Key | What it does |
 |---|---|---|
 | Start | `1` | one row per conversation (`writes` = decode rate, `reads in` = prefill rate), graphics and memory, last requests, hints; load phases; if the server is down, what `tona doctor` found |
-| Models | `2` | the offer (installed, to download, coming), filters, model card. `Enter` switches (asks), `d` downloads, `x` removes (asks) |
+| Models | `2` | the offer in groups with state (running, installed, download), filters `f` `t` `m`, `/` search, `s` sort, detail lines (pane from 110 columns). `Enter` switches (asks), `d` downloads, `x` removes (asks) |
 | Agents | `3` | agent, project folder, languages found, loaded model and a suggestion if another installed model suits the languages better, tools, thinking effort. `Enter` runs the command shown |
 | Settings | `4` | rows of [engine/client/settings.cpp](../../engine/client/settings.cpp); `s` writes `tona.conf`, `z` fills in the installer's recommendation |
 
@@ -55,6 +55,7 @@ Plain text without a terminal, `--json` for data. `tona` without a terminal prin
 | `tona status [--json]` | server state, model, conversations, decode rate, memory |
 | `tona models get <model> [--yes] [--json]` | download one model (and its drafter) without a screen: shows size and licence, asks (`--yes` skips the question; without a terminal and without `--yes` nothing is fetched, exit 4). `--json` prints one JSON object per line: `licence`, `progress` (`line`), then `done`, `error` or `needs_confirm`; a program shows the licence to its user and calls again with `--yes`. A model that is installed already answers `done` with `already_installed` |
 | `tona licence <model>` | the licence of a model: name, link, condition, and the licence text stored next to its files after the download (`TONA-LICENCE.txt`) |
+| `tona accept <model>` | the use policy of a model in full, with the licence and the known limitations; asks, then records the acceptance. The control centre asks the same in its download dialog. Neither the download nor a start of the server goes ahead before the current text is accepted |
 | `tona models [--task ID] [--json]` | the offer with its state: `loaded`, `installed`, `to_download`, `coming` (a task without a model is one `coming` row, exit 0; `--json` has `status` and `coming_note`) |
 | `tona use <model> [--yes] [--no-restart]` | write the model into the settings and restart; with running conversations it asks (or needs `--yes`) |
 | `tona config get <key>`, `set <key> <value>`, `list` | the settings table; values are checked |
@@ -88,6 +89,8 @@ Plain text without a terminal, `--json` for data. `tona` without a terminal prin
 
 ## Code
 
-`engine/client/`: `feed`/`poller.cpp` (data), `server_view`/`ui` (state), `keys*.cpp`, `view*.cpp`, `commands*.cpp`,
-`agent*.cpp` (one per agent, shared `agent_launch.cpp`), `service_cmd.cpp`, `foreground.cpp` (`start --foreground`), `update_cmd.cpp`, `manage_cmd.cpp` (`uninstall`, `--version`), `control`, `app*.cpp` (terminal loop). All but
+`engine/client/`: `feed.cpp` and `poller.cpp` (data), `views/server_view.*` and `views/ui.*` (state), `views/keys*.cpp`,
+`views/view*.cpp`, `commands/commands*.cpp`, `agents/agent*.cpp` (one per agent, shared `agent_launch.cpp`),
+`commands/service_cmd.cpp`, `foreground.cpp` (`start --foreground`), `commands/update_cmd.cpp`, `commands/manage_cmd.cpp`
+(`uninstall`, `--version`), `control.*`, `app*.cpp` (terminal loop). All but
 `app*.cpp` and the poller are tested without a terminal (`client_*`, `agent_commands`, `agent_launch`). No UI library.

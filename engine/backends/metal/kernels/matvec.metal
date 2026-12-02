@@ -169,6 +169,7 @@ MV_TYPE(IQ3XXSR)
 MV_DENSE(Q6KT)  // tile type: dense matrices only (rows a multiple of 8, so R = 4)
 MV_TYPE(IQ3S)
 MV_TYPE(Q20)
+MV_TYPE(NVFP4)
 
 // Rows of a weight table into f32 (embedding row, n-gram rows): row r of the output is table row idx[r], written
 // `copies` times one after the other (output row r * copies + c). One thread per group of 8.

@@ -2,7 +2,10 @@
 // the host unit test covers it.
 #pragma once
 #include <algorithm>
+#include <cstdint>
 #include <vector>
+
+#include "cpu/team_pool.h"
 
 namespace tona::cuda {
 
@@ -13,23 +16,79 @@ constexpr int kKeepAuto =
 // after a fixed `cpu0` for the call, the copy engine moves one expert in `pcie_per` ms. The two overlap only partly
 // (the GPU waits for the copies, the CPU shares the memory controller with them): a pass is charged the longer side
 // plus kOverlapLoss of the shorter one.
+// Whether the CPU team spins between calls right now (a relaxed load)
+inline bool pool_spinning() { return cpu::TeamPool::instance().spinning(); }
+
 struct ShareModel {
-    double cpu0 = 0, cpu_per = 0, pcie_per = 0;
+    // cpu_tok: ms per expert for the second token that routes to it, measured between 1 and 2 tokens per expert (the
+    // experts of a pass share its misses, one call computes all of its tokens); the model applies it to the tokens
+    // per missed expert of the pass (tokens_per_miss), which is 1 to 2 for a verify pass, not to its width
+    // cpu_nb: ms of a call for every token of the pass beyond the first that no expert uses (the call zeroes and sums
+    // the output of every token of the pass), measured with 4 experts of 1 pair each in a pass of 8 tokens
+    double cpu0 = 0, cpu_per = 0, pcie_per = 0, cpu_tok = 0, cpu_nb = 0;
+    // The same prices while the CPU team spins between the calls (cpu::TeamPool::spinning()); the team changes its wait
+    // mode at run time, so a decision uses the prices of the mode it runs in
+    double spin_cpu0 = 0, spin_cpu_per = 0, spin_cpu_tok = 0, spin_cpu_nb = 0;
+    // The prices of a passive team that has not parked (called again within park_us): the calls of a model with short
+    // layers; park_us is 0 where the parked prices are the only ones
+    double hot_cpu0 = 0, hot_cpu_per = 0, hot_cpu_tok = 0, hot_cpu_nb = 0, park_us = 0;
+    // A promoted miss stays in its slot and can be a hit next time: the CPU call it saves later, as a fraction of the
+    // call of one expert (cpu0 + cpu_per), is taken off the price of its copy. 0: the copy is priced as its transfer
+    // only
+    double promote_reuse = 0;
+    bool has_spin = false;
     bool valid = false;
     static constexpr double kOverlapLoss = 0.5;
 
-    double cost(int n, int keep) const {
-        const double cpu = keep > 0 ? cpu0 + cpu_per * keep : 0.0;
-        const double gpu = pcie_per * (n - keep);
+    // The prices with every CPU time multiplied by `s` (the measured load of the CPU, price_track.h)
+    ShareModel scaled(double s) const {
+        ShareModel m = *this;
+        m.cpu0 *= s, m.cpu_per *= s, m.cpu_tok *= s, m.cpu_nb *= s;
+        return m;
+    }
+    // The calibrated time of one CPU call with n experts that get t tokens each, in a pass of nb tokens
+    double cpu_call(int n, double t, int nb = 1) const {
+        return cpu0 + cpu_nb * (nb - 1) + (cpu_per + cpu_tok * (t - 1)) * n;
+    }
+
+    // The CPU price of one expert in a pass of nb tokens (0 when not calibrated)
+    double cpu_one(double nb) const { return valid ? cpu0 + cpu_per + cpu_tok * (nb - 1) : 0.0; }
+
+    // layer_us: the time between two CPU calls as the engine measures it (0: not known yet)
+    ShareModel at(bool spinning, double layer_us = 0.0) const {
+        ShareModel m = *this;
+        if (!spinning && park_us > 0.0 && layer_us > 0.0 && layer_us < park_us) {
+            m.cpu0 = hot_cpu0;
+            m.cpu_per = hot_cpu_per;
+            m.cpu_tok = hot_cpu_tok;
+            m.cpu_nb = hot_cpu_nb;
+        } else if (spinning && has_spin) {
+            m.cpu0 = spin_cpu0;
+            m.cpu_per = spin_cpu_per;
+            m.cpu_tok = spin_cpu_tok;
+            m.cpu_nb = spin_cpu_nb;
+        }
+        return m;
+    }
+
+    double cost(int n, int keep, double t = 1, int nb = 1) const {
+        const double cpu = keep > 0 ? cpu_call(keep, t, nb) : 0.0;
+        const double gpu = std::max(0.0, pcie_per - promote_reuse * (cpu0 + cpu_per)) * (n - keep);
         return std::max(cpu, gpu) + kOverlapLoss * std::min(cpu, gpu);
     }
 
+    // The fixed price of a CPU call is below the copy of one expert (a spinning wait policy: 0.015 against 0.100 ms
+    // on the 4090 VM; the passive default measures 0.2 ms): every miss goes to the CPU, behind the hit kernels. The
+    // split model mixes CPU and promotion there and loses against all-CPU (research/measurements/
+    // 2026-11-30-cuda-coder-offload-4090.md, lever 2).
+    bool cheap_cpu_call() const { return valid && cpu0 < pcie_per; }
+
     // Misses left to the CPU out of n: the cheapest split, the smallest keep on a tie
-    int keep_for(int n) const {
+    int keep_for(int n, double t = 1, int nb = 1) const {
         int best = 0;
-        double best_cost = cost(n, 0);
+        double best_cost = cost(n, 0, t, nb);
         for (int k = 1; k <= n; ++k) {
-            const double c = cost(n, k);
+            const double c = cost(n, k, t, nb);
             if (c < best_cost) best = k, best_cost = c;
         }
         return best;
@@ -71,10 +130,23 @@ double robust_min(Sample&& sample, int k = 9) {
     return best;
 }
 
+// How many tokens of a pass route to one missed expert on average: the call computes every (token, expert) pair of the
+// misses, not every token for every expert, so the per-token price of the model applies to this count (pairs of
+// the misses over the distinct missed experts), not to the width of the pass
+inline double tokens_per_miss(int64_t pairs, int n_miss) {
+    return n_miss > 0 ? std::max(1.0, static_cast<double>(pairs) / n_miss) : 1.0;
+}
+
+// The (token, expert) pairs of a CPU call: the weights that are not 0 (cpu_w[b * n + e], 0 = token b does not use e)
+inline int64_t pairs_of(const std::vector<float>& w) {
+    return std::count_if(w.begin(), w.end(), [](float x) { return x != 0.0f; });
+}
+
 // Misses to leave to the CPU out of n (< 0: promote none)
-inline int choose_keep(int setting, const ShareModel& m, int n) {
+inline int choose_keep(int setting, const ShareModel& m, int n, double t = 1, int nb = 1) {
     if (setting >= 0 || setting == -1) return setting;
-    return m.valid ? m.keep_for(n) : 0;
+    if (m.cheap_cpu_call()) return -1;
+    return m.valid ? m.keep_for(n, t, nb) : 0;
 }
 
 }  // namespace tona::cuda

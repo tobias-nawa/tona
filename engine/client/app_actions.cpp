@@ -8,6 +8,7 @@
 #include "core/catalog.h"
 #include "core/hw.h"
 #include "core/module.h"
+#include "core/policy/use_policy.h"
 #include "core/sys.h"
 
 namespace fs = std::filesystem;
@@ -54,6 +55,37 @@ void Center::do_download(const std::string& id) {
         return control_->download(
             id, drafter, [this](const std::string& line) { post([line = line](UiState& ui) { ui.job = line; }); });
     });
+}
+
+// The dialog of a use policy opened: fetch the live text of the publisher's page
+void Center::do_fetch_policy(const std::string& id) {
+    workers_.emplace_back([this, id] {
+        PolicyView view;
+        const install::CatalogEntry* e = install::find_entry(id);
+        const install::UsePolicy p = e ? install::use_policy_of(*e) : install::UsePolicy{};
+        const install::PolicyText live = p.url.empty() ? install::PolicyText{} : install::fetch_policy({}, p);
+        if (live.ok)
+            view = {PolicyView::State::Ready, live.text, live.sha256, !p.sha256.empty() && live.sha256 != p.sha256};
+        else
+            view.state = PolicyView::State::Failed;
+        post([id, view](UiState& ui) {
+            if (ui.modal == Modal::Policy && ui.ask_arg == id) ui.policy = view;  // the dialog may be closed by now
+        });
+    });
+}
+
+// The user read the live text in the dialog and accepted it: record that text, then download
+void Center::do_accept_policy(const std::string& id) {
+    const install::CatalogEntry* e = install::find_entry(id);
+    if (!e || ui_.policy.state != PolicyView::State::Ready) return;
+    const install::UsePolicy p = install::use_policy_of(*e);
+    const install::PolicyText text{true, ui_.policy.text, ui_.policy.sha256};
+    if (const std::string err = install::record_acceptance(*e, p, text, env_.models_dir, install::now_utc());
+        !err.empty()) {
+        ui_.message = err;
+        return;
+    }
+    do_download(id);
 }
 
 void Center::do_start(bool free_port) {
