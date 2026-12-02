@@ -26,9 +26,9 @@ int expert_bn() {
 void IkForward::Impl::gemm_dense(const TensorInfo& w, IkQuantX& q, int vec, float* y) {
     const int in = (int)w.dims[0], out = (int)w.dims[1];
     IkGemmArgs a{};
-    a.w = raw(w).as<uint8_t>(), a.xh = q.xh.as<__half>() + (size_t)vec * nt * in, a.tasks = dense_task.as<IkGemmTask>();
+    a.w = raw(w).as<uint8_t>(), a.xh = q.xh.as<__half>() + (size_t)vec * nt * in;
     a.y = y, a.row_bytes = type_row_bytes(w.type, in), a.exp_bytes = 0, a.k = in, a.out_rows = out, a.x_div = 1;
-    a.n_tasks = (nt + 127) / 128;
+    a.n_tasks = (nt + 127) / 128, a.dense_n = nt;
     if (!ik_gemm_launch<128>(w.type, a, a.n_tasks, st)) throw std::runtime_error("IkForward: GEMM type");
     prof.mark(kKindMv);
 }

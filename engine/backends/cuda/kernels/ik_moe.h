@@ -17,28 +17,34 @@ constexpr int kIkMaxUsed = 8;
 
 struct IkRouteArgs {
     const float* x;       // [n_tok][d] the normed MoE input
-    const float* router;  // [n_expert][d] F32
+    const float* router;  // [n_expert][d] F32 (null when router_bf16 is set)
     const float* bias;    // [n_expert], for the choice only
     int* experts;         // [n_tok][n_used]
     float* weights;       // [n_tok][n_used]
     int d, n_expert, n_used, n_tok;
     float eps, scale;
+    const __nv_bfloat16* router_bf16 = nullptr;  // exact BF16 storage when set (half the bytes, bit-identical)
 };
 
 // grid (n_expert, n_tok), 128 threads: the logit of one expert as a double sum (the double units of one SM are few, so
 // the experts spread over all SMs), then sigmoid and the choice key
+template <bool Bf16>
 static __global__ void k_ik_route_logit(IkRouteArgs a, float* score, float* key) {
     __shared__ double red[4];
     const int e = blockIdx.x, t = blockIdx.y;
     const float* x = a.x + (int64_t)t * a.d;
     float part = 0.0f;  // float over a thread's few values, double across the block
-    const float* wr = a.router + (int64_t)e * a.d;
+    const int64_t row_off = (int64_t)e * a.d;
     for (int i0 = threadIdx.x; i0 < a.d; i0 += (int)blockDim.x * 9) {  // 9 loads of each in flight
         float wv[9], xv[9];
 #pragma unroll
         for (int u = 0; u < 9; ++u) {
             const int i = i0 + u * (int)blockDim.x;
-            wv[u] = i < a.d ? wr[i] : 0.0f, xv[u] = i < a.d ? x[i] : 0.0f;
+            if constexpr (Bf16)
+                wv[u] = i < a.d ? __bfloat162float(a.router_bf16[row_off + i]) : 0.0f;
+            else
+                wv[u] = i < a.d ? a.router[row_off + i] : 0.0f;
+            xv[u] = i < a.d ? x[i] : 0.0f;
         }
 #pragma unroll
         for (int u = 0; u < 9; ++u)
@@ -121,10 +127,15 @@ static __global__ void k_ik_route_score(IkRouteArgs a, float* score, float* key)
 // score and key: [n_tok][n_expert] scratch
 inline void launch_ik_route(const IkRouteArgs& a, float* score, float* key, float* part, cudaStream_t s) {
     if (a.n_tok > 8 && ik_rowgemm_supported(a.d)) {
-        launch_ik_rowgemm<false>(a.router, a.x, score, {a.d, a.n_expert, a.n_tok, part}, s);
+        if (a.router_bf16)
+            launch_ik_rowgemm<true>(a.router_bf16, a.x, score, {a.d, a.n_expert, a.n_tok, part}, s);
+        else
+            launch_ik_rowgemm<false>(a.router, a.x, score, {a.d, a.n_expert, a.n_tok, part}, s);
         k_ik_route_score<<<(a.n_tok * a.n_expert + 255) / 256, 256, 0, s>>>(a, score, key);
+    } else if (a.router_bf16) {
+        k_ik_route_logit<true><<<dim3(a.n_expert, a.n_tok), 128, 0, s>>>(a, score, key);
     } else {
-        k_ik_route_logit<<<dim3(a.n_expert, a.n_tok), 128, 0, s>>>(a, score, key);
+        k_ik_route_logit<false><<<dim3(a.n_expert, a.n_tok), 128, 0, s>>>(a, score, key);
     }
     k_ik_route_pick<<<a.n_tok, 32, 0, s>>>(a, score, key);
 }
