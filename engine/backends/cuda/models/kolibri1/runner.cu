@@ -391,7 +391,7 @@ void KolibriRunner::run_slot(int slot_idx, const int32_t* tokens, int nb, float*
     launch_dense_mv(w_.output(), sc_.xn.as<float>(), sc_.xq.as<int8_t>(), sc_.xm.raw(), sc_.logits.as<float>(), nb);
     const size_t lg_bytes = static_cast<size_t>(nb) * h_.vocab * sizeof(float);
     cuda_check(cudaMemcpyAsync(host_logits, sc_.logits.raw(), lg_bytes, cudaMemcpyDeviceToHost, s), "kolibri lg d2h");
-    cuda_check(cudaMemcpyAsync(h_nan_.raw(), sc_.nan_rows.raw(), sizeof(int), cudaMemcpyDeviceToHost, s),
+    cuda_check(cudaMemcpyAsync(h_nan_.as<void>(), sc_.nan_rows.raw(), sizeof(int), cudaMemcpyDeviceToHost, s),
                "kolibri nan d2h");
     stream_.sync();
     const int nans = *h_nan_.as<int>();
