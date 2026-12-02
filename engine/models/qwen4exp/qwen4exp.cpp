@@ -34,6 +34,10 @@ void read_scalars(const Binder& b, Hparams& h) {
     h.n_head_kv = b.u32(p + "attention.head_count_kv");
     h.head_dim = b.u32(p + "attention.key_length");
     h.rope_dims = b.u32(p + "rope.dimension_count");
+    if (b.gguf().has(p + "rope.dimension_sections")) {
+        const auto sec = b.gguf().get_int_array(p + "rope.dimension_sections");
+        for (size_t i = 0; i < sec.size() && i < h.rope_sections.size(); i++) h.rope_sections[i] = (uint32_t)sec[i];
+    }
     h.rope_base = (float)b.gguf().get_float(p + "rope.freq_base");
     h.idx_heads = b.u32(p + "attention.indexer.head_count");
     h.idx_dim = b.u32(p + "attention.indexer.key_length");
@@ -107,6 +111,8 @@ void read_ple_tables(const Binder& b, Hparams& h) {
                 "PLE offsets are not cumulative");
 }
 
+}  // namespace
+
 Hparams read_hparams(const Binder& b) {
     Hparams h;
     read_scalars(b, h);
@@ -115,6 +121,8 @@ Hparams read_hparams(const Binder& b) {
     read_ple_tables(b, h);
     return h;
 }
+
+namespace {
 
 // Sizes shared by the tensor shapes of one layer
 struct Dims {
@@ -277,14 +285,16 @@ WeightPlan Qwen4ExpModel::plan() const {
     return w;
 }
 
-MoeShape Qwen4ExpModel::moe_shape() const {
-    MoeShape s{hp_.n_layer,       hp_.d,         hp_.vocab,    hp_.n_expert,
-               hp_.n_expert_used, hp_.expert_ff, hp_.shexp_ff, hp_.rope_base};
-    s.n_hc = hp_.n_hc;
-    s.ple_ngram = hp_.ple_ngram, s.ple_heads = hp_.ple_heads, s.ple_dim = hp_.ple_dim;
-    s.qsa_interval = hp_.full_attn_interval, s.idx_block = hp_.idx_block, s.idx_dim = hp_.idx_dim;
+MoeShape moe_shape_of(const Hparams& hp) {
+    MoeShape s{hp.n_layer, hp.d, hp.vocab, hp.n_expert, hp.n_expert_used, hp.expert_ff, hp.shexp_ff, hp.rope_base};
+    s.n_hc = hp.n_hc;
+    s.ple_ngram = hp.ple_ngram, s.ple_heads = hp.ple_heads, s.ple_dim = hp.ple_dim;
+    s.ple_image_token = hp.ple_image_token;
+    s.qsa_interval = hp.full_attn_interval, s.idx_block = hp.idx_block, s.idx_dim = hp.idx_dim;
     return s;
 }
+
+MoeShape Qwen4ExpModel::moe_shape() const { return moe_shape_of(hp_); }
 
 // The same bytes in the same order as the fingerprint of the prompt cache hashed them before the model layer was split
 void Qwen4ExpModel::fingerprint(Hasher& h) const {
