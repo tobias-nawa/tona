@@ -7,8 +7,8 @@ these types are made by Tona's tools for Tona's own backends and are not publish
 
 | Id | Name | Block | Made from | Read by |
 |---|---|---|---|---|
-| 1018 | `TONA_IQ3_XXS_R` | 512 weights, 196 bytes | IQ3_XXS (18), rows of a multiple of 512 weights | `model/quant.cpp` (CPU, `tona-check`'s reference), Metal (`kernels/decode.metal`, `IQ3XXSR`) |
-| 1019 | `TONA_Q6_K_T` | tiles of 8 rows; per row 256 weights in 210 bytes, as Q6_K | Q6_K (14), 2-D layer matrices with rows a multiple of 8 | `model/quant_tile.cpp` (`dequantize_rows`), Metal, the HIP backend (`gpu/matvec_q8_tile.h`: int8 row kernel, WMMA kernel, prefill GEMM and dequantization; no float path) |
+| 1018 | `TONA_IQ3_XXS_R` | 512 weights, 196 bytes | IQ3_XXS (18), rows of a multiple of 512 weights | `engine/gguf/quant.cpp` (CPU, `tona-check`'s reference), Metal (`engine/backends/metal/kernels/decode.metal`, `IQ3XXSR`) |
+| 1019 | `TONA_Q6_K_T` | tiles of 8 rows; per row 256 weights in 210 bytes, as Q6_K | Q6_K (14), 2-D layer matrices with rows a multiple of 8 | `engine/gguf/quant_tile.cpp` (`dequantize_rows`), Metal, the HIP backend (`engine/backends/hip/kernels/matvec/matvec_q8_tile.h`: int8 row kernel, WMMA kernel, prefill GEMM and dequantization; no float path) |
 
 ## TONA_IQ3_XXS_R
 
@@ -28,15 +28,15 @@ and addressing, not by bytes (`research/measurements/2026-11-12-mac-expert-decod
 Made by `tools/coder_requant/pipeline.py repack --input FILE --out NEW` (the gate and up experts by default,
 `--pattern` for other tensors): a copy of the file (an APFS clone on macOS) with the chosen tensors repacked in place
 and their type fields set to 1018; sizes and offsets stay. Only the Metal backend and the CPU reference read the
-type; the reference backend (HIP) and the CPU expert path do not.
+type; the HIP backend and the CPU expert path do not.
 
 ## TONA_Q6_K_T
 
 **A row is not contiguous.** 8 consecutive rows of k weights form one tile of 8 × k / 256 × 210 bytes (the size of
 the 8 Q6_K rows, so the tensor keeps its size), and the weights of the 8 rows are interleaved in the order of an
-8 × 8 simdgroup MMA fragment. Read such a tensor only with `dequantize_rows` (`model/quant.h`); `dequantize_row`
+8 × 8 simdgroup MMA fragment. Read such a tensor only with `dequantize_rows` (`engine/gguf/quant.h`); `dequantize_row`
 refuses the type, and any code that computes a row's address as `data + row * row_bytes` misreads it. The loader
-(`model/gguf.cpp`) and the repack tool allow the type only for 2-D matrices of a layer (`blk.*`) with rows a multiple
+(`engine/gguf/gguf.cpp`) and the repack tool allow the type only for 2-D matrices of a layer (`blk.*`) with rows a multiple
 of 8 and k a multiple of 256, never for the tables read by row (`token_embd`, `output`, `per_layer_token_embd`, the
 MTP head's tables) or for experts.
 

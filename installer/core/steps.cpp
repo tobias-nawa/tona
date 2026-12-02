@@ -2,6 +2,8 @@
 
 #include <filesystem>
 #include <format>
+#include <fstream>
+#include <optional>
 
 #include "core/catalog.h"
 #include "core/config.h"
@@ -22,8 +24,14 @@ bool model_present(const std::vector<ModelInfo>& cat, const std::string& id) {
     return false;
 }
 
-std::string get_model(const std::string& id, const std::string& from) {
-    std::string c = "python3 -I tools/get_model.py " + id;
+// the interpreter's name: python3 does not exist on Windows
+std::string python_of(const Hardware& h) { return h.os == "windows" ? "python" : "python3"; }
+
+// exit 0 when the JSON on stdin says ready (no jq: Windows has none)
+const char* const kReadyCheck = "'import json,sys; sys.exit(0 if json.load(sys.stdin).get(\"ready\") else 1)'";
+
+std::string get_model(const std::string& py, const std::string& id, const std::string& from) {
+    std::string c = py + " -I tools/get_model.py " + id;
     if (!from.empty()) c += " --from " + quote(from);
     return c;
 }
@@ -55,18 +63,18 @@ std::vector<Step> plan_steps(const Hardware& h, const Settings& s, const Target&
     // The model the server starts with comes first; the drafter belongs to it.
     for (const std::string& id : models_of(s))
         st.push_back({"Fetch and verify model " + id + " (SHA-256)",
-                      get_model(id, id == s.model ? s.model_from : ""),
+                      get_model(python_of(h), id, id == s.model ? s.model_from : ""),
                       model_present(cat, id),
                       {}});
     if (s.drafter != "none") {
         const std::string id = drafter_entry_id(s.drafter, s.model);
-        st.push_back(
-            {"Fetch and verify drafter " + id,
-             get_model(id, fs::exists(fs::path(repo) / "work/models/draft") ? repo + "/work/models/draft" : ""),
-             model_present(cat, id),
-             {}});
+        st.push_back({"Fetch and verify drafter " + id,
+                      get_model(python_of(h), id,
+                                fs::exists(fs::path(repo) / "work/models/draft") ? repo + "/work/models/draft" : ""),
+                      model_present(cat, id),
+                      {}});
     }
-    // Only the reference backend's models have an expert profile (Metal keeps every expert in the mapping)
+    // Only the HIP backend's models have an expert profile (Metal keeps every expert in the mapping)
     for (const std::string& id : models_of(s)) {
         const std::string prof = "work/profile/" + id + ".bin";
         if (fs::exists(fs::path(repo) / "toolchain/profiles" / (id + ".bin")))
@@ -90,10 +98,12 @@ std::vector<Step> plan_steps(const Hardware& h, const Settings& s, const Target&
          std::format(
              "if curl -sf -m 1 {0}/status >/dev/null; then echo 'a server is already running on port {1}, "
              "trial run skipped'; exit 0; fi; just start && end=$(($(date +%s) + 600)) && until curl -sf -m 1 "
-             "{0}/status | jq -e .ready >/dev/null; do if [ $(date +%s) -ge $end ]; then echo 'server not ready "
+             "{0}/status | {3} -I -c {4} >/dev/null 2>&1; do if ! just alive >/dev/null 2>&1; then echo 'the server "
+             "stopped while loading; its log:'; just log; just stop; exit 1; fi; if [ $(date +%s) -ge $end ]; then "
+             "echo 'server not ready "
              "after 10 min, trial run aborted (log: just start printed it)'; just stop; exit 1; fi; sleep 1; done && "
-             "TONA_API_KEY_FILE={2} python3 -I scripts/bench-set.py {0}; r=$?; just stop; exit $r",
-             url, s.port, s.api_key ? quote(home() + "/.config/tona/api-key") : "none"),
+             "TONA_API_KEY_FILE={2} {3} -I scripts/bench-set.py {0}; r=$?; just stop; exit $r",
+             url, s.port, s.api_key ? quote(config_dir() + "/api-key") : "none", python_of(h), kReadyCheck),
          false,
          {}});
     if (s.service) st.push_back({"Set up the service (starts at login)", "just install-service", false, {}});
@@ -105,7 +115,23 @@ std::vector<Step> plan_steps(const Hardware& h, const Settings& s, const Target&
 
 int run_step(const Step& st, const std::string& repo, const LineFn& on_line) {
     if (st.action) return st.action(on_line);
+#ifdef _WIN32
+    // the steps are shell: Git Bash runs them, from a script file (no quoting between cmd.exe and bash)
+    const std::optional<std::string> bash = git_bash();
+    if (!bash) {
+        on_line("Git for Windows not found (bash.exe): install it from https://gitforwindows.org");
+        return 1;
+    }
+    const fs::path script = fs::path(repo) / "work" / "tona-step.sh";
+    std::error_code ec;
+    fs::create_directories(script.parent_path(), ec);
+    std::ofstream(script, std::ios::binary) << windows_step_script(repo, st.cmd);
+    const int status = run(bash_command_line(with_separator(*bash, '\\'), script.string()), on_line).status;
+    fs::remove(script, ec);
+    return status;
+#else
     return run("cd " + quote(repo) + " && " + st.cmd, on_line).status;
+#endif
 }
 
 }  // namespace tona::install

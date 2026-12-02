@@ -1,6 +1,6 @@
 # The control centre: `tona`
 
-One program (`engine/tools/tona.cpp`): the guided setup, control centre (four pages, 80 x 24), commands without a screen,
+One program (`engine/apps/tona.cpp`): the guided setup, control centre (four pages, 80 x 24), commands without a screen,
 coding agents, background server, updater. Everything a page does is also a command.
 
 ## Pages
@@ -8,7 +8,7 @@ coding agents, background server, updater. Everything a page does is also a comm
 | Page | Key | What it does |
 |---|---|---|
 | Start | `1` | one row per conversation (`writes` = decode rate, `reads in` = prefill rate), graphics and memory, last requests, hints; load phases; if the server is down, what `tona doctor` found |
-| Models | `2` | the offer (installed, to download, coming), filters, model card. `Enter` switches (asks), `d` downloads, `x` removes (asks) |
+| Models | `2` | the offer in groups with state (running, installed, download), filters `f` `t` `m`, `/` search, `s` sort, detail lines (pane from 110 columns). `Enter` switches (asks), `d` downloads, `x` removes (asks) |
 | Agents | `3` | agent, project folder, languages found, loaded model and a suggestion if another installed model suits the languages better, tools, thinking effort. `Enter` runs the command shown |
 | Settings | `4` | rows of [engine/client/settings.cpp](../../engine/client/settings.cpp); `s` writes `tona.conf`, `z` fills in the installer's recommendation |
 
@@ -53,7 +53,9 @@ Plain text without a terminal, `--json` for data. `tona` without a terminal prin
 | Command | What it does |
 |---|---|
 | `tona status [--json]` | server state, model, conversations, decode rate, memory |
+| `tona models get <model> [--yes] [--json]` | download one model (and its drafter) without a screen: shows size and licence, asks (`--yes` skips the question; without a terminal and without `--yes` nothing is fetched, exit 4). `--json` prints one JSON object per line: `licence`, `progress` (`line`), then `done`, `error` or `needs_confirm`; a program shows the licence to its user and calls again with `--yes`. A model that is installed already answers `done` with `already_installed` |
 | `tona licence <model>` | the licence of a model: name, link, condition, and the licence text stored next to its files after the download (`TONA-LICENCE.txt`) |
+| `tona accept <model>` | the use policy of a model in full, with the licence and the known limitations; asks, then records the acceptance. The control centre asks the same in its download dialog. Neither the download nor a start of the server goes ahead before the current text is accepted |
 | `tona models [--task ID] [--json]` | the offer with its state: `loaded`, `installed`, `to_download`, `coming` (a task without a model is one `coming` row, exit 0; `--json` has `status` and `coming_note`) |
 | `tona use <model> [--yes] [--no-restart]` | write the model into the settings and restart; with running conversations it asks (or needs `--yes`) |
 | `tona config get <key>`, `set <key> <value>`, `list` | the settings table; values are checked |
@@ -73,20 +75,23 @@ Plain text without a terminal, `--json` for data. `tona` without a terminal prin
 | 1 | the action failed (message on stderr) |
 | 2 | unknown command, option, key or value |
 | 3 | `status`: the server does not answer |
-| 4 | `use`, `config set agents\|context`, `update`, `uninstall`: a question and neither `--yes` nor a terminal or "yes" to answer it |
+| 4 | `use`, `models get`, `config set agents\|context`, `update`, `uninstall`: a question and neither `--yes` nor a terminal or "yes" to answer it |
 | 5 | `doctor`: at least one check is `warn` |
 
 ## Where things are
 
 - Settings: `work/tona.conf` (checkout) or `~/.config/tona/tona.conf` (release); the release file holds all settings;
-  `tona start` reads it and starts the server with them, so the unit and the LaunchAgent hold none. `TONA_USE`, `TONA_PRIORITY`, `TONA_CLOSE` belong to the
-  client. **The engine does not read `TONA_USE` and `TONA_PRIORITY` in an installed setup**; only a developer start on the
-  Mac without `TONA_RAM_GB` reads `TONA_PRIORITY` ([environment.md](environment.md#tools)).
+  `tona start` reads it and starts the server with them, so the unit and the LaunchAgent hold none. `TONA_USE` and
+  `TONA_CLOSE` belong to the client. `TONA_PRIORITY` sets the stash RAM reserve and idle-slot parking under `work` on
+  the HIP reference backend, and the arena reserve on Metal when `TONA_RAM_GB` is unset
+  ([environment.md](environment.md#tools)).
 - Recently started agents: `launches.json` in `work/tona/` (checkout) or `~/.local/state/tona/` (release).
 - The offer comes from `data/modeldb/offer.json` (generated into `engine/offer/` by `tools/gen_offer_data.py`).
 
 ## Code
 
-`engine/client/`: `feed`/`poller.cpp` (data), `server_view`/`ui` (state), `keys*.cpp`, `view*.cpp`, `commands*.cpp`,
-`agent*.cpp` (one per agent, shared `agent_launch.cpp`), `service_cmd.cpp`, `foreground.cpp` (`start --foreground`), `update_cmd.cpp`, `manage_cmd.cpp` (`uninstall`, `--version`), `control`, `app*.cpp` (terminal loop). All but
+`engine/client/`: `feed.cpp` and `poller.cpp` (data), `views/server_view.*` and `views/ui.*` (state), `views/keys*.cpp`,
+`views/view*.cpp`, `commands/commands*.cpp`, `agents/agent*.cpp` (one per agent, shared `agent_launch.cpp`),
+`commands/service_cmd.cpp`, `foreground.cpp` (`start --foreground`), `commands/update_cmd.cpp`, `commands/manage_cmd.cpp`
+(`uninstall`, `--version`), `control.*`, `app*.cpp` (terminal loop). All but
 `app*.cpp` and the poller are tested without a terminal (`client_*`, `agent_commands`, `agent_launch`). No UI library.

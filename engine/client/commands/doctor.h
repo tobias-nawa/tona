@@ -1,0 +1,54 @@
+// tona doctor: what is wrong, with the fix for each line. `gather_facts` looks at the machine, `run_checks` is a pure
+// function of the facts (unit-tested); the screen "server not running" shows the same lines.
+#pragma once
+
+#include <string>
+#include <vector>
+
+#include "client/env.h"
+#include "core/module.h"
+#include "core/plan.h"
+#include "core/port.h"
+
+namespace tona::client {
+
+using install::PortState;  // core/port.h: the setup asks the same question
+
+struct Facts {
+    // Ordered by size (clang-analyzer padding check): doubles, strings, then the small fields
+    double ram_total_gb = 0, vram_total_gb = 0;
+    double ram_limit_gb = 0, vram_limit_gb = 0;  // from the settings, 0 = unset
+    std::string server_binary;
+    std::string toolchain_path;
+    std::string model_id, drafter_id;
+    std::string profile_path;
+    std::string unit_state;  // "active", "inactive", "failed", "" (no systemd)
+    std::string key_path;    // where the key file is, as the user reads it
+    int port = 8662;
+    PortState port_state = PortState::Free;
+    bool release = false;
+    bool server_binary_exists = false;
+    bool toolchain_needed = false, toolchain_exists = false;
+    bool model_present = false, drafter_present = false;
+    bool profile_needed = false, profile_exists = false;
+    // no service manager on this platform: the server is a process of the user (macOS, Windows)
+    bool background = false;
+    bool key_needed = false, key_exists = false;
+};
+
+struct Check {
+    std::string name;    // "binaries", "models", ...
+    bool ok = true;      // false = warn
+    std::string detail;  // what was found
+    std::string fix;     // what to do (only when not ok)
+};
+
+// The ROCm toolchain in work/ belongs to the HIP backend only: a source install on another backend (CUDA, Metal) or on
+// a machine without a module has none to check
+bool toolchain_needed(bool release, const install::Module* module);
+
+Facts gather_facts(const Env& env, const install::Settings& s);
+std::vector<Check> run_checks(const Facts& f);
+using install::probe_port;
+
+}  // namespace tona::client

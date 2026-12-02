@@ -8,7 +8,7 @@
     "family": "Qwen3.8-Flash-Next (qwen4_exp architecture)",
     "how_derived": "50 % of the routed experts removed (RCO selection by KL divergence on code, agentic and vision calibration data), remaining weights quantized with GSQ; shard 1 replaced on 2026-10-17 (pinned by us: 2026-10-19)"
   },
-  "purpose": "ISTA's stated goal: a compressed Flash-Next for code, agentic tool use, vision and spatial reasoning, small enough for a single GPU (58.4 GB instead of 354 GB BF16). The card recommends the unpruned GSQ-RCO releases for general-purpose use. For Tona it is the production model of the reference platform (16 GB VRAM, 64 GB RAM).",
+  "purpose": "ISTA's stated goal: a compressed Flash-Next for code, agentic tool use, vision and spatial reasoning, small enough for a single GPU (58.4 GB instead of 354 GB BF16). The card recommends the unpruned GSQ-RCO releases for general-purpose use. For Tona it is the production model of the RX 9060 XT profile (16 GB VRAM, 64 GB RAM).",
   "tasks": [
     "coding",
     "general",
@@ -145,7 +145,7 @@
       "fits": "yes",
       "basis": "measured",
       "variant": "IQ1_M",
-      "notes": "reference platform with 64 GB RAM: 76 expert slots per layer in VRAM (13.37 GB VRAM in the 2026-11-19 run), decode 64 tok/s in the agent run and up to 107 tok/s with MTP on a 2.1k-token reply (research/measurements/2026-11-19-rust-go-ornith-bolt.md); 32 GB RAM emulated and measured, 16 GB RAM not measured"
+      "notes": "RX 9060 XT profile with 64 GB RAM: 76 expert slots per layer in VRAM (13.37 GB VRAM in the 2026-11-19 run), decode 64 tok/s in the agent run and up to 107 tok/s with MTP on a 2.1k-token reply (research/measurements/2026-11-19-rust-go-ornith-bolt.md); 32 GB RAM emulated and measured, 16 GB RAM not measured"
     },
     "pc-24gb": {
       "fits": "yes",
@@ -180,7 +180,7 @@
     "other": [
       "agentionai llama.cpp fork for the Gyro variants only"
     ],
-    "notes": "llama.cpp loads both shards when given the first; Tona has a dedicated megakernel backend with MTP, expert cache and kernel prefill"
+    "notes": "llama.cpp loads both shards when given the first; Tona has a dedicated megakernel backend with MTP, expert cache and kernel prefill; image input with the BF16 vision tower (--mmproj, pin coder-iq1_m-mmproj in toolchain/models.toml): 20 of 20 on the image set, text path unchanged (research/measurements/2026-11-30-coder-vision.md)"
   },
   "benchmarks": [
     {
@@ -290,7 +290,7 @@
   "soft": {
     "strengths": [
       "Strong on C# (82 % of exercises within 4 attempts), good on JavaScript and Python in our evals",
-      "Fast decode on the reference platform because only 6 B parameters are active and MTP drafts several tokens per pass",
+      "Fast decode on the RX 9060 XT profile because only 6 B parameters are active and MTP drafts several tokens per pass",
       "Well-formed tool calls: 32 of 32 JSON cases, 100 % in our suite",
       "Keeps vision capability (calibration included vision data)"
     ],
@@ -333,7 +333,7 @@
   },
   "tona_fit": {
     "verdict": "offer",
-    "reason": "Production model of the reference platform: best measured coding agent quality that fits 16 GB VRAM plus 64 GB RAM, with our own backend. Installer text per language: C#, JavaScript, Python recommended; Rust and Go not recommended.",
+    "reason": "Production model of the RX 9060 XT profile: best measured coding agent quality that fits 16 GB VRAM plus 64 GB RAM, with our own backend. Installer text per language: C#, JavaScript, Python recommended; Rust and Go not recommended.",
     "blockers": [
       "Rust and Go weak"
     ]

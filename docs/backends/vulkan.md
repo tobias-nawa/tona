@@ -21,7 +21,7 @@ take it on. Nothing here has been run by us. Marks: [V] read, [S] search result 
 - **No forward-progress guarantee between workgroups:** a grid barrier or a spin on another workgroup's flag can deadlock
   when not all workgroups are resident (OOPSLA 2021, "Specifying and Testing GPU Workgroup Progress Models", 8 GPUs, 5
   vendors [S]). Grid barrier, megakernel and CPU flag in host memory cannot be assumed; the pass becomes many dispatches
-  with a launch cost to measure (the reference's 2.1 us per kernel is a HIP figure).
+  with a launch cost to measure (the HIP backend's 2.1 us per kernel is a HIP figure).
 - **Slower on the hot path by design:** about 1,000 dependent steps per token as dispatch boundaries; the Mac plan
   estimated 13 % of a resident pass at 2 us each (`research/40-mac-backend-proposal.md`).
 - **Quant formats:** int8/fp8 dot paths and bit-exact dequant need vendor-dependent extensions
@@ -36,7 +36,7 @@ take it on. Nothing here has been run by us. Marks: [V] read, [S] search result 
 
 Yes as a **reach** backend, no as first choice for a card with a vendor toolkit. Proposal for the human: NVIDIA gets CUDA
 first, RDNA3 the HIP route; Vulkan covers what they leave out: RDNA2, Intel Arc (native SYCL route:
-[intel-xe2.md](intel-xe2.md)), older NVIDIA. Tier 3. Vulkan earns more than it costs only as a **second route that an owner
+[intel-xe2.md](intel-xe2.md)), older NVIDIA. Experimental. Vulkan earns more than it costs only as a **second route that an owner
 of one card can test for everyone**, and only if the maintainers or a named owner can run the CI.
 
 ## Open questions

@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass, field
 
 GOLDEN_BINARIES = {
-    "tona-gpu-gen": ["gpu", "cpu plan", "prefill", "prefill dflash"],
+    "tona-hip-gen": ["gpu", "cpu plan", "prefill", "prefill dflash"],
     "tona-server": ["server"],
 }
 ALL_GOLDENS = ["gpu", "cpu plan", "prefill", "prefill dflash", "server"]
@@ -17,13 +17,14 @@ TRIGGER_FILES = {
     "scripts/golden.sh",
     "scripts/golden-server.sh",
     "scripts/bench-long-code.txt",  # prompt of the prefill variants and of the server golden
-    "scripts/build-mtp-vocab.py",  # generates engine/model/mtp_vocab.inc
-    "tools/gen_tables.py",  # generates engine/model/quant_tables.h and unicode_tables.h
+    "scripts/build-mtp-vocab.py",  # generates engine/models/qwen4exp/data/mtp_vocab.inc
+    "tools/gen_tables.py",  # generates engine/gguf/quant_tables.h and unicode_tables.h
 }
 TRIGGER_PREFIXES = ("toolchain/",)
 # tona-app is a separate program that talks to the engine over HTTP; nothing of it goes into an engine build
 APP_PREFIXES = ("app/",)
-APP_FILES = {"toolchain/go.toml", "scripts/go.sh"}  # CMake files are compared by tools/select_cmake.py
+# CMake files are compared by tools/select_cmake.py
+APP_FILES = {"toolchain/go.toml", "scripts/go.sh", "toolchain/pdfium.toml", "scripts/pdfium.sh"}
 DOC_PREFIXES = ("docs/", "research/", "licenses/", ".github/")
 DOC_FILES = {"LICENSE", ".gitignore"}
 CONFIG_FILES = {
@@ -32,13 +33,18 @@ CONFIG_FILES = {
 SCRIPT_PREFIXES = ("scripts/", "tools/", "bench/")
 # Headers and expected tokens of the mini models: read only by tools/mini_token_check.py, never by an engine build
 TEST_DATA_PREFIXES = ("data/mini-models/",)
+# Model records and the offer data: embedded by tools/gen_offer_data.py into tona_offer (the installer and the client),
+# checked by the offer gate; no engine binary with a golden check reads them
+MODELDB_PREFIX = "data/modeldb/"
 
 # Engine files off the hot path (C2): everything else in the engine counts as hot path (C3), the higher class
 OFF_HOT_PATH = re.compile(
-    r"engine/(update/|tools/tona_(top|chat|gguf|model|tokenize|ref|ple|sfx|spec|wide|expert|gemm)"
-    r"|server/(api|routes_|chat|http_util|request_options|system_status|server_main))"
+    r"engine/(update/|apps/tona_(top|chat|gguf|model|tokenize|ref|ple|sfx|spec)|backends/hip/tools/tona_(wide|expert|gemm)"
+    r"|server/(api|routes_|http_util|request_options|system_status)|apps/tona_server\.|models/(?:[^/]+/)?chat/)"
 )
-COMPUTE_PATHS = re.compile(r"engine/(gpu/|cpu/|model/quant)")  # code whose numbers decide the output
+COMPUTE_PATHS = re.compile(
+    r"engine/(backends/hip/|cpu/|gguf/quant|models/(?:[^/]+/)?ref/|models/nemotron_h/dflash)"
+)  # code whose numbers decide the output
 # File name parts that mark long-context state and memory pressure paths; a name part, so that `mapping` is no `pin`
 LONG_CONTEXT = {
     "rope", "yarn", "idx", "topk", "kv", "cache", "seq", "stash", "checkpoint", "ctx", "context", "budget", "plan",
@@ -106,12 +112,22 @@ def everything(path: str, why: str) -> Verdict:
     return Verdict(path, why, cls="C5", everything=True, goldens=list(ALL_GOLDENS), unit_all=True, compute=True)
 
 
-def outside_engine(path: str) -> Verdict | None:
-    """Rules for files that are not engine sources; None when the path belongs to the engine."""
+def separate_program(path: str) -> Verdict | None:
+    """tona-app and the model data: no engine binary with a golden check reads them."""
     if path.startswith(APP_PREFIXES) or path in APP_FILES:
         return Verdict(
             path, "tona-app or its Go pins: no engine output, its Go tests run in just test", cls="C1", python=True
         )
+    if path.startswith(MODELDB_PREFIX):
+        why = "model records and offer data: the offer gate, the unit tests and the installer tests, no golden"
+        return Verdict(path, why, cls="C1", unit_all=True, python=True, installer=True)
+    return None
+
+
+def outside_engine(path: str) -> Verdict | None:
+    """Rules for files that are not engine sources; None when the path belongs to the engine."""
+    if (separate := separate_program(path)) is not None:
+        return separate
     if path in TRIGGER_FILES or path.startswith(TRIGGER_PREFIXES):
         return everything(path, "steers the build or feeds the golden runs")
     name = path.rsplit("/", 1)[-1]
@@ -137,8 +153,15 @@ def extras(verdict: Verdict, path: str) -> Verdict:
     return verdict
 
 
+TEST_DIR = re.compile(r"^engine/(?:testing/|(?:.+/)?tests/)")  # shared test helpers and every module's tests
+
+
+def is_test_path(path: str) -> bool:
+    return bool(TEST_DIR.match(path))
+
+
 def engine_class(path: str, device: bool) -> str:
-    if path.startswith("engine/tests/"):
+    if is_test_path(path):
         return "C1"
     if device:
         return "C5"

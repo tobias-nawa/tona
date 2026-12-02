@@ -11,8 +11,8 @@
 #include <set>
 #include <sstream>
 
-#include "model/gguf.h"
-#include "model/tokenizer.h"
+#include "gguf/gguf.h"
+#include "gguf/tokenizer.h"
 #include "nlohmann/json.hpp"
 #include "watermark/detect.h"
 

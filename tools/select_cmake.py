@@ -1,6 +1,6 @@
 """What a change of the CMake files does to the golden binaries. A new test target must not trigger the golden
 checks, a changed compiler flag of the server must trigger the server golden only. So base and head are configured
-(not built) in scratch directories and the commands that build `tona-gpu-gen` and `tona-server` are compared, with the
+(not built) in scratch directories and the commands that build `tona-hip-gen` and `tona-server` are compared, with the
 source and build directories replaced by placeholders. The golden scripts use no other file of the build than these two
 binaries (scripts/golden.sh, scripts/golden-server.sh); everything else they read is under work/ or in toolchain/,
 which triggers everything on its own."""
@@ -13,7 +13,7 @@ from pathlib import Path
 
 from select_graph import GraphError
 
-GOLDEN_TARGETS = ("tona-gpu-gen", "tona-server")
+GOLDEN_TARGETS = ("tona-hip-gen", "tona-server")
 SCRATCH = Path(
     os.environ.get("TONA_SELECT_SCRATCH", str(Path(__file__).resolve().parent.parent / "work/tmp/select-checks"))
 )  # not /tmp: that can be RAM

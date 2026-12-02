@@ -1,0 +1,6 @@
+Conversation A:
+  <repo>/work/worktrees/mac-lilicorr/research/measurements/2026-11-28-mac-bolt-lilicorr-logs/quality/bolt-mma0-mma1.txt: 10000 tokens, together - alone -0.0001 [-0.0010, +0.0006], KL +0.00050 [+0.00043, +0.00058] (p99 0.0060), top-1 equal 99.30 %
+  Spread per token (reference, together - alone): 0.0395
+Conversation B:
+  <repo>/work/worktrees/mac-lilicorr/research/measurements/2026-11-28-mac-bolt-lilicorr-logs/quality/bolt-mma0-mma1.txt: 10000 tokens, together - alone +0.0004 [-0.0006, +0.0013], KL +0.00074 [+0.00064, +0.00084] (p99 0.0097), top-1 equal 99.21 %
+  Spread per token (reference, together - alone): 0.0471

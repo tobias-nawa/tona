@@ -1,0 +1,31 @@
+// Prompt token ids of a request with images: scaffold and text as encode_chat, an image piece as <|vision_start|>, its
+// rows (virtual ids, vision/image_tokens.h) and <|vision_end|>.
+#pragma once
+
+#include <vector>
+
+#include "gguf/tokenizer.h"
+#include "media/image/image_tokens.h"
+#include "models/chat/chat.h"
+#include "server/api.h"
+
+namespace tona::server {
+
+// What the server knows about the vision tower of the loaded model; nullptr tower dims: the model has none
+struct VisionSetup {
+    const vision::TowerDims* dims = nullptr;
+    vision::Budget budget;       // default per image
+    int hard_max_tokens = 4096;  // what a request's detail may raise it to
+    int32_t start_id = -1, end_id = -1;
+};
+
+struct PromptIds {
+    std::vector<int32_t> ids;
+    std::vector<vision::ImageSpan> spans;
+};
+
+// Throws std::invalid_argument when the pieces name an image and the model has no tower (HTTP 400)
+PromptIds encode_prompt(const Tokenizer& tok, const std::vector<ChatPiece>& pieces, const Request& q,
+                        const VisionSetup* vision);
+
+}  // namespace tona::server

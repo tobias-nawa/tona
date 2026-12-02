@@ -1,0 +1,237 @@
+// Parameter structs of the Metal kernels, shared by the kernels (MSL) and the host encoders (C++), so both sides
+// always agree on the layout.
+#pragma once
+#ifdef __METAL_VERSION__
+#define TONA_METAL_BEGIN
+#define TONA_METAL_END
+#define TONA_CONST constant
+#else
+#include <cstdint>
+#define TONA_METAL_BEGIN namespace tona::metal {
+#define TONA_METAL_END }
+#define TONA_CONST constexpr
+#endif
+
+TONA_METAL_BEGIN
+#ifndef __METAL_VERSION__
+using uint = uint32_t;
+#endif
+
+// Decode attention in parts of ATTN_PART cells (attend_part), at most ATTN_PARTS per head, then attend_join
+TONA_CONST uint ATTN_PART = 128;
+TONA_CONST uint ATTN_PARTS = 32;
+TONA_CONST uint ATTN_MAX_CELLS = ATTN_PART * ATTN_PARTS;
+
+struct MvParams {
+    uint rows, k, row_bytes;
+    uint ebytes;   // bytes per expert; 0 for dense matrices
+    uint xstride;  // floats between the inputs of two slots; 0: all slots read the same x
+    uint use_ids;  // 1: slot s reads expert ids[s]
+    uint xdiv;     // slot s reads input s / xdiv (experts of token b: xdiv = experts per token)
+    uint tokens;   // mvm only: tokens of the dispatch, 1 to 8 (columns of its 8x8 tile)
+};
+
+struct GemmParams {
+    uint rows, k, row_bytes, tokens;
+    uint ebytes;  // routed experts: bytes per expert
+    uint xdiv;    // routed experts: slot s reads x row s / xdiv
+};
+
+struct GroupParams {
+    uint n_expert, slots;
+    uint split;  // slots per glist entry (mvg threadgroup row); 0: all slots of an expert in one entry
+};
+
+struct GatherParams {
+    uint n, row_bytes, copies;
+};
+
+struct NormParams {
+    uint n, in_stride, out_stride, w_stride, use_w;
+    uint w_rows;  // weight row of row r: r % w_rows
+    float eps, post;
+};
+
+struct ScaleParams {
+    uint n;
+    float s;
+};
+
+struct HcParams {
+    uint d, hc, nb;
+};
+
+struct NormRopeParams {
+    uint dim, head_stride, rope_dims;
+    uint heads;         // heads per token; token t has its own cos/sin (cs + t * rope_dims)
+    uint token_stride;  // floats between the first heads of two tokens
+    float eps;
+};
+
+struct DnParams {
+    uint ch;     // conv channels: q, k (nk heads each) and v (nv heads)
+    uint kconv;  // conv taps (4)
+    uint nk, nv;
+    uint nb;  // tokens of the pass, in order
+    float eps;
+};
+
+struct PoolParams {
+    uint idim, blk, b0, rope_dims;
+    float eps;
+};
+
+struct ScoreParams {
+    uint idim, heads, n_pool;
+};
+
+struct TopParams {
+    uint n_pool, n_top, blk;
+};
+
+struct ScoreTParams {
+    uint idim, heads, q_row, score_row, pos0, nb, blk;
+};
+
+struct SelectParams {
+    uint pos0, blk, n_top, score_row, bm_row;
+};
+
+struct AttnTParams {
+    uint nh, nkv, hd, q_row, o_row, blk, pos0, nb, bm_row;
+    uint t_base;  // first token of this dispatch (attention runs in slices, each its own command buffer)
+    float scale;
+};
+
+struct AttnParams {
+    uint nh, nkv, hd, ncells;
+    float scale;
+};
+
+// Decode attention over all cached positions (kernels/dense.metal): parts per head in the part buffer
+struct AttnDParams {
+    uint nh, nkv, hd, ncells, parts;
+    float scale;
+};
+
+// Decode attention per (part, KV head, token) with a simdgroup per Q head (kernels/attend_group.metal): ncells of
+// token 0 (token t sees ncells + t), parts the stride of the part buffer per (token, head) = ATTN_GPARTS, qstride the
+// floats of q per token. The part size of a token with n cells: at least 32 cells, at most ATTN_GPARTS parts
+TONA_CONST uint ATTN_GPARTS = 256;
+static inline uint attn_gpart_size(uint n) {
+    const uint s = ((n + ATTN_GPARTS - 1) / ATTN_GPARTS + 31) / 32 * 32;
+    return s > 32 ? s : 32;
+}
+struct AttnGParams {
+    uint nh, nkv, hd, ncells, parts, nb, qstride;
+    float scale;
+};
+// Parts of the pass's last token, the one with the most cells: the grid's width for attend_gpart
+static inline uint attn_gparts_of(AttnGParams p) {
+    const uint n = p.ncells + p.nb - 1, s = attn_gpart_size(n);
+    return (n + s - 1) / s;
+}
+
+// Mamba-2 block of nb tokens (kernels/mamba2.metal): in_proj rows [z | x B C | dt] of in_dim, conv channels ch
+struct M2Params {
+    uint in_dim, inner, ch, heads, head_dim, state, groups, conv, nb;
+    float eps;
+};
+
+// Prefill attention without gate, one simdgroup per Q head over every position up to its token (kernels/mamba2.metal)
+struct AttnFParams {
+    uint nh, nkv, hd, pos0, t_base, nb;
+    float scale;
+};
+
+// Tiled dense causal prefill attention (kernels/attend_prefill.metal): 8 tokens × 8 Q heads per threadgroup
+struct AttnPParams {
+    uint nh, nkv, hd, q_row, o_row, pos0, t_base, nb;
+    float scale;
+};
+
+// Sigmoid routing with a selection bias (backend/route_policy.h sigmoid_route)
+struct RouteSParams {
+    uint n_expert, n_used;
+    float scale;
+};
+
+struct RouteParams {
+    uint n_expert, n_used;
+};
+
+struct SumParams {
+    uint d, n_used, nb;
+};
+
+struct PickParams {
+    uint rows, per, groups;  // rows of the head, rows per threadgroup, threadgroups (at most 256)
+};
+
+struct PleParams {
+    uint d, hc, kconv, dil;  // stream width, streams, conv taps, dilation (n-gram order)
+    uint hist, start;        // ring of the last (kconv - 1) * dil normalized inputs; start = oldest
+    uint nb;                 // tokens of the pass, in order
+    float eps;
+};
+
+// DFlash drafter kernels (kernels/dflash.metal)
+TONA_CONST uint DF_ATTN_PARTS = 64;
+static inline uint dflash_part_size(uint n) {
+    const uint s = ((n + DF_ATTN_PARTS - 1) / DF_ATTN_PARTS + 63) / 64 * 64;
+    return s > 64 ? s : 64;
+}
+
+struct DFlashTapParams {
+    uint d, n_feat, fi, nb, t0;
+};
+
+struct DFlashKvParams {
+    uint nkv, hd, ring, nb, pos0;
+};
+
+struct DFlashConvParams {
+    uint d, group, side, add_res, nb;
+};
+
+struct DFlashAttnParams {
+    uint nh, nkv, hd, pos, nb, swa, ring, parts, has_sinks;
+    float scale;
+};
+
+// LiLiCorr GPU scorer kernels (kernels/lilicorr.metal)
+TONA_CONST uint LC_TOPK_MAX = 16;
+
+struct LcBiasParams {
+    uint rows, nb, has_scale;
+};
+
+struct LcTopkParams {
+    uint vocab, slots, k, groups, per;
+};
+
+struct LcFeatParams {
+    uint n, h;
+    float eps;
+};
+
+struct LcSumParams {
+    uint s, k, h;
+};
+
+struct LcAttnParams {
+    uint n, h, heads, hd;
+    float scale;
+};
+
+struct LcL2Params {
+    uint n, f;
+    float eps;
+};
+
+struct LcScoreParams {
+    uint s, k, f;
+    float scale;
+};
+
+TONA_METAL_END

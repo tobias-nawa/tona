@@ -1,0 +1,92 @@
+"""Views that only the screenshot recipe (`just app-shots`) takes: the views that have no baseline in CI yet. A view
+that is built gets a content test in views.py and a baseline; a view that is only "coming" shows up here."""
+
+from __future__ import annotations
+
+from harness import expect, settle, wait_until
+from views import WAIT, Env, wait_text
+
+
+def test_sources(env: Env) -> None:
+    page = env.open()
+    env.to_list(page)
+    page.click("#tab-sources")
+    page.wait_for_selector("#panel-sources:not([hidden])", timeout=WAIT)
+    expect("Coming" in page.inner_text("#panel-sources"), "Sources says it is coming")
+    env.shot(page, "sources")
+
+
+def test_canvas(env: Env) -> None:
+    page = env.open()
+    if env.phone:
+        page.click("#canvas-open")
+        page.wait_for_selector("#canvas-sheet[open]", timeout=WAIT)
+    else:
+        expect(page.locator(".canvas").is_visible(), "the canvas column shows at 1280 px")
+    env.shot(page, "canvas")
+
+
+def test_engine_loading(env: Env) -> None:
+    env.fx.engine("loading")
+    page = env.open()
+    page.wait_for_selector("#engine-banner:not([hidden])", timeout=WAIT)
+    expect("loading" in page.inner_text("#engine-banner-text").lower(), "the banner says the model is loading")
+    env.shot(page, "banner-loading")
+
+
+def open_reading_list(env: Env):
+    page = env.open()
+    env.to_list(page)
+    page.click("#tab-notes")
+    page.wait_for_selector("#note-tree >> text=Reading list", timeout=WAIT)
+    page.click("#note-tree >> text=Reading list")
+    page.wait_for_selector("#note-body:not([hidden])", timeout=WAIT)
+    return page
+
+
+def test_note_edit(env: Env) -> None:
+    page = open_reading_list(env)
+    page.click("#note-edit")
+    page.wait_for_selector("#note-editor:not([hidden])", timeout=WAIT)
+    env.shot(page, "note-edit")
+
+
+def test_note_history(env: Env) -> None:
+    page = open_reading_list(env)
+    page.click("#note-versions-open")
+    page.wait_for_selector("#note-versions-dialog[open]", timeout=WAIT)
+    settle()
+    env.shot(page, "note-history")
+
+
+def test_note_new(env: Env) -> None:
+    page = env.open()
+    env.to_list(page)
+    page.click("#tab-notes")
+    page.wait_for_selector("#note-tree >> text=Reading list", timeout=WAIT)
+    page.click("#note-new")
+    page.wait_for_selector("#note-name-dialog[open]", timeout=WAIT)
+    env.shot(page, "note-new")
+
+
+def test_notes_chat(env: Env) -> None:
+    page = open_reading_list(env)
+    if env.phone:
+        page.click("#note-ask")
+    page.wait_for_selector("#note-chat-input", state="visible", timeout=WAIT)
+    page.fill("#note-chat-input", "Summarize this page.")
+    page.click("#note-chat-send")  # a phone shows Send once there is text
+    wait_text(page, "#note-chat-msgs", "Western Australia")
+    wait_until(lambda: page.locator("#note-chat-stop").is_hidden(), "the answer has ended")
+    env.shot(page, "notes-chat")
+
+
+ALL = [
+    test_sources,
+    test_canvas,
+    test_engine_loading,
+    test_note_edit,
+    test_note_history,
+    test_note_new,
+    test_notes_chat,
+]

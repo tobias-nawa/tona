@@ -21,7 +21,7 @@ namespace {
 
 constexpr double GB = 1e9;
 // The Mac model: 20.5 GB of matrices in the GPU working set, the 28.8 GB n-gram table read through the page cache
-// (engine/backend/metal/AGENTS.md, Memory). Below 32 GB of RAM it has not run.
+// (engine/backends/metal/AGENTS.md, Memory). Below 32 GB of RAM it has not run.
 constexpr double MIN_RAM_GB = 32 * 1.073741824;  // 32 GiB as sold, in GB
 constexpr double MODEL_GPU_GB = 20.5;
 // Measured on the M1 Max 32 GB, server with --ctx 32768. coder-dmt-164 with the MTP-164 drafter: bench-set decode
@@ -31,9 +31,21 @@ constexpr double MODEL_GPU_GB = 20.5;
 // set the experts do not get (dense weights, KV, buffers): coder-iq1_m 26.8 GB working set less the 10.8 GB expert
 // budget of that start (same file); coder-dmt-164 keeps its 17 GB of experts resident (ungeprueft: no start log of
 // the split). Bytes per token as the Coder's (docs/backends/reference-platform.md), dmt-164 with its 17 GB of experts.
-// int8 KV cache per conversation and position: the Coder's 0.23 GB at 16K, the same model as on the PC
-// (modules/hip_gfx1200.cpp)
-constexpr double KV_BYTES_PER_POS = 0.23e9 / 16384;
+// Metal QSA KV cache and indexer per conversation and position (engine/backends/metal/seq.mm): 13 QSA layers
+// (12 target + 1 MTP), f32 K and V (2 * 2 * 256) + raw indexer keys (128) + pooled blocks (128 / 4) = 61,568 B/pos
+// (~1.01 GB at 16K, ~4.03 GB at 64K).
+constexpr double KV_BYTES_PER_POS = 61568.0;
+// Read traffic per position of Ornith and Bolt (f32 KV on Metal): Ornith 45 KB/pos (10 attention + 1 MTP layer,
+// matching the 3.5K -> 15K MTP decode slope 43.0 -> 33.7 tok/s, research/measurements/2026-11-27-mac-attend-group.md,
+// a slope not measured again on the current code);
+// Bolt 60 KB/pos effective in the uniform-bandwidth model (fitted to 3.5K -> 15K grouped decode 20.3 -> 17.9 tok/s in
+// the same file). Ornith (32.4 tok/s decode with embedded MTP at 16K, 370.9 tok/s prefill at 15K) and Bolt (17.9 tok/s
+// decode at 16K, 156.3 tok/s prefill at 15K) keep all experts resident in the 26.8 GB working set
+// (2026-11-27-mac-ornith-anchors.md, 2026-11-27-mac-bolt-anchors.md, 2026-11-28-mac-prefill-tiled.md). The Ornith
+// decode rate was measured again on the merged branch with 256-token answers, the length of the first anchor run (32.4
+// tok/s, 2.0 tokens per pass; 128-token answers give 30.8 and 1.78 because the first tokens of a summary are accepted
+// less often; 2026-12-01-mac-offers-port.md).
+constexpr double KV_READ_ORNITH = 45056.0, KV_READ_BOLT = 60e3;
 struct MacAnchor {
     const char* model;
     double decode, prefill;
@@ -44,6 +56,8 @@ struct MacAnchor {
 constexpr MacAnchor ANCHORS[] = {
     {"coder-dmt-164", 35.1, 224.8, 32768, 9.8, {3.52, 0.98, 17.0, 0}},
     {"coder-iq1_m", 17.9, 136.2, 16000, 16.0, {3.52, 0.98, 25.2, 0}},
+    {"ornith-1.5-35b-a3b", 32.4, 370.9, 16000, 2.6, {1.17, 0.64, 20.5, KV_READ_ORNITH}},
+    {"nemotron-bolt-74b-a9b-24gb", 17.9, 156.3, 16000, 6.6, {4.97, 0.30, 17.05, KV_READ_BOLT}},
 };
 constexpr double ANCHOR_VRAM_GB = 26.8;  // the working set of the 32 GB M1 Max, as recommend() sets it
 
@@ -131,7 +145,7 @@ public:
         s.seqs = 1;          // the one setup measured on the Mac (limits() below holds what the pages offer)
         s.ctx = 32768;       // the context of every server measurement on the Mac
         s.ctx_auto = false;  // "auto" has no Mac plan: the measured size stays
-        s.oea = false;       // shared experts of parallel conversations: reference backend only
+        s.oea = false;       // shared experts of parallel conversations: HIP backend only
         s.prompt_cache_gb = h.disk_free > 150 * GB ? 16 : 4;
         return s;
     }

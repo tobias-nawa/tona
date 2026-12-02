@@ -19,26 +19,37 @@ expert strategy; the rest is shared.
 | `cpu/ref_*.cpp`: f32 reference | state, slots, checkpoints |
 | `tools/`, `scripts/`, benchmarks | memory plan, expert cache, kernels |
 
-Interface: `engine/backend/backend.h` (`tona::backend::Backend`). Reference backend: `engine/gpu/` (`gpu::Mega`). New
-backends: `engine/backend/<name>/`, one library each.
+Interface: `engine/core/backend.h` (`tona::backend::Backend`). Reference backend: `engine/backends/hip/` (`gpu::Mega`). New
+backends: `engine/backends/<name>/`, one library each.
 
 ## Selection
 
 One binary, backend chosen at start.
 
-- **Registry** (`engine/backend/registry.h`): `main` registers every linked backend explicitly, in the order `auto` tries
-  them. `tona-server --backend NAME|auto` (or `TONA_BACKEND`); each backend has a probe saying whether the machine can
-  run it and why not. Options: `backend::CreateOptions` (`engine/backend/options.h`).
+- **Registry** (`engine/core/registry.h`): `main` calls `register_builtin()`, which CMake generates from the backends
+  the build links (`engine/backends/register_all.cpp.in`); each backend registers its own entry. `tona-server --backend
+  NAME|auto` (or `TONA_BACKEND`); each backend has a probe saying whether the machine can run it and why not (HIP: access
+  to `/dev/kfd` and a GPU of the build's targets in the KFD topology). Options: `backend::CreateOptions` (`engine/core/options.h`).
 - **Architectures and weight types:** an entry declares its architectures, per architecture the ggml weight types it has
-  kernels for, and its tier (`ArchSupport`). `auto` takes the first backend whose probe passes and which lists the
-  architecture. Before `create` the registry names the first tensor without a kernel ("blk.1.ffn_up_exps.weight is
+  kernels for, and its tier (`ArchSupport`). `auto` takes, of the backends whose probe passes and which list the
+  architecture, the one with the best tier for it, then the first in `engine/backends/auto_order.txt`; the registration
+  order never decides. Before `create` the registry names the first tensor without a kernel ("blk.1.ffn_up_exps.weight is
   IQ2_XXS; hip-gfx1200 has no kernel for it for nemotron_h_moe"); embedding tables are not checked. `tona-server
   --list-backends` prints the matrix. A new quant type is declared in the same change as its kernel.
-- **Linked statically:** `hip-gfx1200` on Linux (ROCm toolchain), `metal` on macOS (`-DTONA_BACKEND_METAL=ON`). `dlopen`
-  comes with the first optional backend (planned: one exported C symbol per library, an exactly matching build id,
+- **Linked statically:** `hip-gfx1200` on Linux (ROCm toolchain), `metal` on macOS (`-DTONA_BACKEND_METAL=ON`), `cuda`
+  on Linux and Windows (`-DTONA_BACKEND_CUDA=ON`), and `cpu` on every platform (tests only). `dlopen` comes with the
+  first optional backend (planned: one exported C symbol per library, an exactly matching build id,
   `tona_model`/`tona_cpu` shared).
 
 Virtual calls cost about 30 per pass of 20-60 ms: not measurable.
+
+## The `cpu` backend
+
+`engine/backends/cpu/`: the interface on top of the CPU reference (`cpu/ref.h`), registered on every platform, never taken
+by `auto` (`--backend cpu`). It computes every architecture the reference does, one token after the other, without a
+drafter. Its purpose is the whole path without a GPU: `tools/cpu_backend_check.py` (tokens and logits against the
+reference, bit-identical passes of any width) and `tools/e2e_cpu.py` (install, start, chat, stop, uninstall on Linux,
+macOS and Windows; CI jobs `e2e-cpu`, `engine-macos`, `engine-windows`). Speed is not a goal.
 
 ## Interface contract
 
@@ -84,8 +95,8 @@ conversation). Without it a backend may round wide passes differently; quality i
 
 ## Checks
 
-1. **Correctness:** `tona-gpu-gen MODEL.gguf "PROMPT" --check N` compares the first N steps' logits with `cpu/ref_*.cpp`.
-2. **Quality over long texts:** `tona-gpu-gen --multi-check` with `TONA_MULTI_DUMP=FILE`, 10,000 tokens each of code and
+1. **Correctness:** `tona-hip-gen MODEL.gguf "PROMPT" --check N` compares the first N steps' logits with `cpu/ref_*.cpp`.
+2. **Quality over long texts:** `tona-hip-gen --multi-check` with `TONA_MULTI_DUMP=FILE`, 10,000 tokens each of code and
    shell, then `scripts/nll-compare.py REFERENCE.txt VARIANT.txt` (method `research/measurements/2026-10-26-oea.md`;
    for long-context changes also the teacher-forced tail at 32K, `2026-10-29-indexcache.md`). Report KL and top-1.
    Rule on the 95 % interval of the mean Δ(-log p), per text:
@@ -98,22 +109,22 @@ conversation). Without it a backend may round wide passes differently; quality i
 3. **Tasks:** `scripts/bench-effort.py medium` (23 tasks; finds gross failures only, the reference varies by 1-2 of 46).
 4. **Speed:** `scripts/bench-set.py` (one conversation) and `scripts/bench-parallel.py URL 2`, several runs, alternating
    with the comparison version; name every rate (decode or prefill).
-5. **Reference unchanged:** `bench-set` on the reference before and after any shared change: same tokens, speed within
+5. **Supported backends unchanged:** `bench-set` on each affected profile before and after any shared change: same tokens, speed within
    spread.
 
-`tona-server` and `tona-check` (any backend against `cpu/ref_*.cpp`) select through the registry; `tona-gpu-gen` knows
-only the reference.
+`tona-server`, `tona-gen` (greedy generation) and `tona-check` (any backend against `cpu/ref_*.cpp`) select through the
+registry; `tona-hip-gen` and the other `tona-hip-*` tools run the HIP backend only.
 
 ## Tiers
 
 Evidence (goldens, quality check, benchmarks) is per model: a pull request names the model(s) it measured, the rest are
 "not measured" and can be taken over in the issue.
 
-- **Tier 1, reference:** maintainers own the hardware; release-blocking; all gates, goldens and benchmarks per change.
-- **Tier 2, maintained:** a named maintainer with the hardware; CI on their hardware or a runner they provide; checks
-  pass. A regression blocks that backend's release notes, not the reference.
-- **Tier 3, experimental:** a named maintainer and docs, no CI, no guarantee; off by default (build option); removed
-  without a maintainer.
+- **Supported (reference / maintained):** maintainers own the hardware (or a named maintainer provides public CI on their
+  hardware); release-blocking for the reference platform; all gates, goldens and benchmarks pass.
+- **Experimental:** a named maintainer and docs, off by default (build option), no release guarantee; removed without a
+  maintainer.
+- **Not supported:** no GPU backend for this hardware yet.
 
 ### Time limits
 
@@ -121,7 +132,7 @@ Procedure: [maintainer.md](../maintain/maintainer.md#4-backend-contribution). A 
 
 | Step | Limit |
 |---|---|
-| Tier 3 to tier 2 | 3 weeks stable, public CI on the owner's hardware, checks above passed, and a second person who can build it or a public CI job that builds and tests the documented steps on a GitHub-hosted runner of that platform |
+| Experimental to supported | 3 weeks stable, public CI on the owner's hardware, checks above passed, and a second person who can build it or a public CI job that builds and tests the documented steps on a GitHub-hosted runner of that platform |
 | Owner counts as active | a commit, review or reply in the last 90 days, and CI green |
 | Reply to a mention | 14 days |
 | No reply in 14 days and no activity for 90 days | marked `orphaned` and announced |

@@ -1,0 +1,33 @@
+started Di.  1 Dez. 2026 05:37:58 CET
+bolt-4096-base r0: computed=3377 reused=0 prefill=124.1 dec/ag=21.07 dec_tot=21.07
+bolt-4096-base r1: computed=0 reused=3377 prefill=0.0 dec/ag=20.91 dec_tot=20.91
+bolt-4096-base r2: computed=0 reused=3377 prefill=0.0 dec/ag=20.89 dec_tot=20.89
+bolt-4096-base r3: computed=0 reused=3377 prefill=0.0 dec/ag=20.94 dec_tot=20.94
+bolt-4096-base done: reuse mean tok/pass=1.00 (n=3)
+bolt-4096-lilicorr r0: computed=3377 reused=0 prefill=163.7 dec/ag=24.97 dec_tot=24.97
+bolt-4096-lilicorr r1: computed=0 reused=3377 prefill=0.0 dec/ag=25.00 dec_tot=25.00
+bolt-4096-lilicorr r2: computed=0 reused=3377 prefill=0.0 dec/ag=25.00 dec_tot=25.00
+bolt-4096-lilicorr r3: computed=0 reused=3377 prefill=0.0 dec/ag=25.00 dec_tot=25.00
+bolt-4096-lilicorr done: reuse mean tok/pass=2.84 (n=3)
+bolt-16384-base r0: computed=15546 reused=0 prefill=156.0 dec/ag=18.23 dec_tot=18.23
+bolt-16384-base r1: computed=0 reused=15546 prefill=0.0 dec/ag=18.32 dec_tot=18.32
+bolt-16384-base r2: computed=0 reused=15546 prefill=0.0 dec/ag=18.31 dec_tot=18.31
+bolt-16384-base r3: computed=0 reused=15546 prefill=0.0 dec/ag=18.26 dec_tot=18.26
+bolt-16384-base done: reuse mean tok/pass=1.00 (n=3)
+bolt-16384-lilicorr r0: computed=15546 reused=0 prefill=155.7 dec/ag=22.29 dec_tot=22.29
+bolt-16384-lilicorr r1: computed=0 reused=15546 prefill=0.0 dec/ag=22.36 dec_tot=22.36
+bolt-16384-lilicorr r2: computed=0 reused=15546 prefill=0.0 dec/ag=22.32 dec_tot=22.32
+bolt-16384-lilicorr r3: computed=0 reused=15546 prefill=0.0 dec/ag=22.31 dec_tot=22.31
+bolt-16384-lilicorr done: reuse mean tok/pass=3.04 (n=3)
+bolt-4096-base-det r0: computed=3377 reused=0 prefill=164.9 dec/ag=20.83 dec_tot=20.83
+bolt-4096-base-det r1: computed=0 reused=3377 prefill=0.0 dec/ag=20.79 dec_tot=20.79
+bolt-4096-base-det r2: computed=0 reused=3377 prefill=0.0 dec/ag=20.87 dec_tot=20.87
+bolt-4096-base-det r3: computed=0 reused=3377 prefill=0.0 dec/ag=20.92 dec_tot=20.92
+bolt-4096-base-det done: reuse mean tok/pass=1.00 (n=3)
+bolt-4096-lilicorr-det r0: computed=3377 reused=0 prefill=164.0 dec/ag=21.56 dec_tot=21.56
+bolt-4096-lilicorr-det r1: computed=0 reused=3377 prefill=0.0 dec/ag=22.00 dec_tot=22.00
+bolt-4096-lilicorr-det r2: computed=0 reused=3377 prefill=0.0 dec/ag=21.95 dec_tot=21.95
+bolt-4096-lilicorr-det r3: computed=0 reused=3377 prefill=0.0 dec/ag=21.97 dec_tot=21.97
+bolt-4096-lilicorr-det done: reuse mean tok/pass=3.00 (n=3)
+ALL_BATCH_MULTI_BENCH_DONE
+SPEED-C-DONE

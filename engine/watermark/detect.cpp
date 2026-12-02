@@ -4,7 +4,7 @@
 #include <cmath>
 #include <unordered_set>
 
-#include "model/tokenizer.h"
+#include "gguf/tokenizer.h"
 
 namespace tona::watermark {
 

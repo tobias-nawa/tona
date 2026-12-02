@@ -68,6 +68,32 @@ def test_a_source_header_or_cmake_file_newer_than_the_binary_is_exit_2(project, 
 
 
 @needs_toolchain
+def test_a_cmake_file_the_build_does_not_read_does_not_make_it_stale(project):
+    src, build = project
+    (src / "off").mkdir()
+    (src / "off/CMakeLists.txt").write_text("add_executable(never never.cpp)\n")  # no add_subdirectory reads it
+    (src / "off/other.cmake").write_text("\n")
+    bump(src / "off/CMakeLists.txt")
+    bump(src / "off/other.cmake")
+    assert run(build, "tool").returncode == 0
+
+
+@needs_toolchain
+def test_a_cmake_module_the_build_includes_is_exit_2_when_newer(project):
+    src, build = project
+    (src / "CMakeLists.txt").write_text((src / "CMakeLists.txt").read_text() + "include(extra.cmake)\n")
+    (src / "extra.cmake").write_text("\n")
+    subprocess.run(["cmake", "-S", str(src), "-B", str(build)], check=True, capture_output=True)
+    subprocess.run(["ninja", "-C", str(build)], check=True, capture_output=True)
+    bump(build / "tool")  # the CMakeLists.txt edit above did not change the program: count it as built after it
+    assert run(build, "tool").returncode == 0
+    later = (build / "tool").stat().st_mtime + 10
+    os.utime(src / "extra.cmake", (later, later))
+    result = run(build, "tool")
+    assert result.returncode == 2 and "extra.cmake" in result.stderr
+
+
+@needs_toolchain
 def test_a_binary_ninja_does_not_know_is_exit_2(project):
     _src, build = project
     shutil.copy(build / "tool", build / "other")

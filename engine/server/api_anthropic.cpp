@@ -10,16 +10,21 @@ namespace {
 void add_block(Request& q, Message& cur, const json& b) {
     const std::string t = b.value("type", "");
     if (t == "tool_result") {
-        std::string s = b.contains("content") ? text_of(b["content"]) : "";
+        ImageSink sink{&q.images};
+        std::string s = b.contains("content") ? text_of(b["content"], &sink) : "";
         if (b.value("is_error", false)) s = "Error: " + s;
-        q.msgs.push_back({"tool", s, "", {}});
+        q.msgs.push_back({"tool", s, "", {}, b.value("tool_use_id", "")});
     } else if (t == "text") {
-        cur.content += (cur.content.empty() ? "" : "\n") + b.value("text", "");
+        // No line break after an image mark: the chat template joins an image and the text after it directly
+        cur.content += (cur.content.empty() || cur.content.back() == '\x1f' ? "" : "\n") + b.value("text", "");
     } else if (t == "thinking") {
         cur.reasoning += b.value("thinking", "");
     } else if (t == "tool_use") {
         cur.calls.push_back({b.value("id", ""), b.value("name", ""), b.value("input", json::object())});
-    } else if (t == "image" || t == "document") {
+    } else if (t == "image") {
+        ImageSink sink{&q.images};
+        cur.content += add_image(sink, b);
+    } else if (t == "document") {
         cur.content += (cur.content.empty() ? "" : "\n") + std::string("[attachment omitted]");
     }
 }

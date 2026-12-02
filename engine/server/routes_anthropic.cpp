@@ -3,8 +3,8 @@
 #include <format>
 #include <fstream>
 
-#include "backend/env.h"
-#include "server/chat_tokens.h"
+#include "base/env.h"
+#include "models/chat/chat_tokens.h"
 #include "server/http_util.h"
 #include "server/request_options.h"
 #include "server/server_context.h"
@@ -41,8 +41,11 @@ bool parse_request(const ServerContext& ctx, const httplib::Request& req, httpli
         q = from_anthropic(body, ctx.opt.think_default);
         tag_origin(job, req, body);
         q.effort = role_effort(job.role, q.effort);
-        job.prompt = prompt_of(ctx, q);
+        fill_prompt(ctx, q, job);
         return true;
+    } catch (const ImageEncoderMissing& e) {
+        send_error(res, 501, anthropic_error("api_error", e.what()));
+        return false;
     } catch (const std::exception& e) {
         send_error(res, 400, anthropic_error("invalid_request_error", e.what()));
         return false;
@@ -56,7 +59,7 @@ struct Collector {
     std::string thinking, text;
 
     Collector(const ChatFormat& fmt, const Request& q) : parser(fmt.make_parser(q.thinking, q.tools)) {
-        prime(*parser, q);
+        prime(*parser, q, &fmt);
     }
 
     void take(const std::vector<OutputParser::Event>& ev) {
@@ -208,7 +211,7 @@ void stream_message(Job& job, const Request& q, const std::string& id, const Cha
     }
     const auto parser = fmt.make_parser(q.thinking, q.tools);
     OutputParser& p = *parser;
-    prime(p, q);
+    prime(p, q, &fmt);
     drain(
         job,
         [&](const std::string& s) {

@@ -4,6 +4,7 @@ import { ChatView } from "./chat.js";
 import { ChatList } from "./list.js";
 import { EngineControl } from "./engine.js";
 import { Notes } from "./notes.js";
+import { Search } from "./search.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -87,6 +88,18 @@ function checkEngine() {
   return engine.refresh();
 }
 
+// openHit shows a search hit in its own area.
+async function openHit(hit, pick) {
+  if (hit.kind === "note") {
+    pick("notes");
+    await notes.show();
+    await notes.open(hit.src);
+  } else if (hit.kind === "chat") {
+    pick("chats");
+    await open(hit.src);
+  }
+}
+
 function tabs() {
   const all = ["chats", "notes", "sources"];
   const pick = (name) => {
@@ -102,6 +115,7 @@ function tabs() {
       $(`panel-${t}`).hidden = !on;
     }
   };
+  new Search((hit) => openHit(hit, pick));
   all.forEach((t, i) => {
     const tab = $(`tab-${t}`);
     tab.addEventListener("click", () => pick(t));
@@ -126,6 +140,7 @@ function phone() {
   $("back").addEventListener("click", () => screen("list"));
   $("settings-open-phone").addEventListener("click", openSettings);
   $("settings-open-notes").addEventListener("click", openSettings);
+  $("settings-open-sources").addEventListener("click", openSettings);
   $("canvas-open").addEventListener("click", () => $("canvas-sheet").showModal());
   $("more").addEventListener("click", () => $("chat-sheet").showModal());
   $("sheet-rename").addEventListener("click", () => {
@@ -182,6 +197,8 @@ async function start() {
     return;
   }
   $("app").hidden = false;
+  $("search-open").hidden = false;
+  $("settings-open").hidden = false;
   tabs();
   dialogs();
   phone();

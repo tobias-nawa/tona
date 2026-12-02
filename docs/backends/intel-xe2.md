@@ -30,7 +30,7 @@ read, [S] search result only, [K] general knowledge, [D] derived (2026-11-14). C
 Proposal: start with A; keep kernels compilable as SPIR-V so B is a host-side change; choose between persistent kernel, chained
 short kernels in one command list and events per layer from the phase 0 numbers.
 
-## What carries over from the reference
+## What carries over from the HIP backend
 
 | Reference technique | On Xe2 |
 |---|---|
@@ -38,7 +38,7 @@ short kernels in one command list and events per layer from the phase 0 numbers.
 | One launch per pass, grid barrier 0.75 us | maybe (test 3); fallback a few chained kernels |
 | CPU to GPU flag in host memory (0.73 us) | **unknown**, not needed on 32 GB; `zeEventHostSignal` and device-side waits are the alternative |
 | Expert pinning, slots, AVX-512 miss path | only 12 and 24 GB cards; on 32 GB all experts are resident |
-| int8 mat-vec; f16 WMMA | rewrite (DP4A-class and XMX int8 [K]; XMX fp16 peak about 183 TFLOPS [D] against 93 measured on the reference) |
+| int8 mat-vec; f16 WMMA | rewrite (DP4A-class and XMX int8 [K]; XMX fp16 peak about 183 TFLOPS [D] against 93 measured on the RX 9060 XT) |
 | fp8 prefill, int4 matrix path | **no counterpart known** (Xe2 XMX has no fp8 [K]) |
 | HIP kernels | none carry over: other ISA, registers (128 or 256 per thread, sub-group 16 or 32 [V]), memory system |
 | `TONA_DETERMINISTIC` | yes, fix the reduction order; sub-group size changes it if left to the compiler |
@@ -50,7 +50,7 @@ short kernels in one command list and events per layer from the phase 0 numbers.
 | Memory bandwidth | 608 GB/s spec; **no raw measurement found**; best public engine reaches 53 to 67 % in decode | [V], [D] |
 | Usable VRAM | about 29.2 GiB on a headless B70 | [V] one report |
 | Xe core | 8 vector engines, 8 XMX engines, 8 threads per vector engine; 128 KB SLM; 64 KB registers per vector engine; sub-group 16 or 32; work-group up to 1024 | [V] |
-| Resident grid | 32 cores x 8 x 8 = 2,048 hardware threads; one work-group per core mirrors the reference's one block per CU | [D] |
+| Resident grid | 32 cores x 8 x 8 = 2,048 hardware threads; one work-group per core mirrors the HIP backend's one block per CU | [D] |
 | Job timeout on `xe` | 5 s default, 10 s maximum, **not applied to long-running (compute) VMs**; preemption timeout 640 ms, then an engine reset | [V] kernel source |
 | Idle power | 38 to 51 W reported; one review says 12 to 15 W at the wall | [S] disagreeing |
 | Driver | `xe`, kernel 6.12 or later; GuC firmware 70.60.0 may need a manual install; Resizable BAR required | [V], [K] |
@@ -62,7 +62,7 @@ with an unlimited GuC timeout [V]. The engine can reset on the 640 ms preemption
 compositor becomes runnable while the kernel reaches no arbitration point) and on firmware or runtime bugs (compute-runtime 25.44
 hotfix "for potential hang issues ... in very long (multi-day) running workloads" [V]). **Not measured:** whether a spinning kernel
 is preempted cleanly, and what a reset does to a desktop on the same GPU. The B70 drives no display; next to the maintainers'
-RX 9060 XT desktop it is a headless second GPU. Keep the reference rules anyway: wait cap 100 ms (`TONA_XE_WAIT_MS`), no blocking
+RX 9060 XT desktop it is a headless second GPU. Keep the HIP rules anyway: wait cap 100 ms (`TONA_XE_WAIT_MS`), no blocking
 runtime call while a kernel waits on the CPU, a recovery path that repeats the pass. Windows: TDR 2 s [V]; not the first target.
 
 ## Phases and gates
@@ -95,7 +95,7 @@ Follow [blueprint.md](blueprint.md). Specific here:
 
 ## The tier it would start at, and what hardware it needs
 
-Tier 3: named owner, off by default (`-DTONA_BACKEND_XE2=ON`), no CI until the owner's machine runs it. Tier 2 needs three stable
+Experimental: named owner, off by default (`-DTONA_BACKEND_XE2=ON`), no CI until the owner's machine runs it. Supported status needs three stable
 months, public CI on a runner with the card and a second person who can build it ([backends/README.md](README.md#time-limits)). The
 maintainers own no Intel hardware: the owner provides card, logs and measurements ([AGENTS.md](../../AGENTS.md#contributing)).
 

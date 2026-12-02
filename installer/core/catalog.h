@@ -18,7 +18,7 @@ struct ModelFile {
     uint64_t size = 0;
     std::string sha256;  // 64 lowercase hex
     // Optional: a file that already is pinned in another repository (byte-equal) comes from there instead of being
-    // uploaded twice; save_as renames it so the split loader finds it next to part 1 (engine/model/gguf.cpp).
+    // uploaded twice; save_as renames it so the split loader finds it next to part 1 (engine/gguf/gguf.cpp).
     std::string repo, revision, save_as;
     std::string source_name() const { return std::filesystem::path(path).filename().string(); }
     std::string name() const { return save_as.empty() ? source_name() : save_as; }  // name on disk
@@ -26,7 +26,8 @@ struct ModelFile {
 
 struct CatalogEntry {
     std::string id, title, kind, license, quality, repo, revision;
-    std::string mtp;  // drafter entry for --mtp: the MTP head must have the model's experts; empty: mtp-q8_0
+    std::string mtp;     // drafter entry for --mtp: the MTP head must have the model's experts; empty: mtp-q8_0
+    std::string dflash;  // drafter entry for --dflash: the drafter is trained for this model; empty: dflash-q8_0
     bool tested = false;
     std::vector<ModelFile> files;
     double size_gb() const;

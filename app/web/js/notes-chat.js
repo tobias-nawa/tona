@@ -1,0 +1,211 @@
+// The chat about the notes, in the right column of the notes view. The model works on the notes through functions that
+// tona-app runs; this file only shows the conversation, the questions before big deletes and the undo of a task. All
+// text goes in with textContent.
+import { notesApi as api, stream } from "./api.js";
+
+const $ = (id) => document.getElementById(id);
+
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) {
+    node.className = cls;
+  }
+  if (text !== undefined) {
+    node.textContent = text;
+  }
+  return node;
+}
+
+// ran builds the line for a function call: the first word in bold, as in "Created page X".
+function ran(summary, failed) {
+  const line = el("li", failed ? "ran failed" : "ran");
+  const [verb, ...rest] = summary.split(" ");
+  line.append(el("b", "", verb), ` ${rest.join(" ")}`);
+  return line;
+}
+
+export class NotesChat {
+  // cb: page() the open page path or "", changed() after the notes changed, screen(name) for the phone
+  constructor(cb) {
+    this.cb = cb;
+    this.list = $("note-chat-msgs");
+    this.input = $("note-chat-input");
+    this.controller = null;
+    this.bubble = null;
+    $("note-chat-form").addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      this.submit(this.input.value);
+    });
+    this.input.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) {
+        ev.preventDefault();
+        this.submit(this.input.value);
+      }
+    });
+    // A phone shows Send only once there is text (as in the chat)
+    this.input.addEventListener("input", () => this.hasText());
+    $("note-chat-stop").addEventListener("click", () => this.controller?.abort());
+    $("note-chat-reset").addEventListener("click", () => this.reset());
+    for (const b of document.querySelectorAll("[data-prompt]")) {
+      b.addEventListener("click", () => this.submit(b.dataset.prompt));
+    }
+    $("note-chat-back").addEventListener("click", () => this.cb.screen("note"));
+  }
+
+  async load() {
+    try {
+      const { messages } = await api.chat();
+      this.list.replaceChildren(...messages.map((m) => this.node(m)).filter(Boolean));
+      this.scroll();
+    } catch (err) {
+      this.notice(err.message);
+    }
+  }
+
+  notice(text) {
+    const n = $("note-chat-notice");
+    n.textContent = text;
+    n.hidden = !text;
+  }
+
+  scroll() {
+    this.list.scrollTop = this.list.scrollHeight;
+  }
+
+  // node builds one stored message.
+  node(m) {
+    if (m.role === "user") {
+      return el("li", "you", m.content);
+    }
+    if (m.role === "tool") {
+      return m.summary ? ran(m.summary, m.failed) : null;
+    }
+    const li = el("li", "bot");
+    li.append(el("span", "", m.content));
+    if (m.stopped) {
+      li.append(el("span", "cut", "Stopped before the end."));
+    }
+    if (m.changed && m.task) {
+      li.append(this.undoButton(m.task));
+    }
+    return li;
+  }
+
+  undoButton(task) {
+    const b = el("button", "textlink undo", "Undo this task");
+    b.type = "button";
+    b.addEventListener("click", async () => {
+      try {
+        await api.undoTask(task);
+        b.remove();
+        await this.cb.changed();
+      } catch (err) {
+        this.notice(err.message);
+      }
+    });
+    return b;
+  }
+
+  async reset() {
+    try {
+      await api.chatReset();
+      this.list.replaceChildren();
+      this.notice("");
+    } catch (err) {
+      this.notice(err.message);
+    }
+  }
+
+  busy(on) {
+    $("note-chat-stop").hidden = !on;
+    $("note-chat-send").hidden = on;
+    this.input.disabled = on;
+  }
+
+  hasText() {
+    $("note-chat-form").classList.toggle("has-text", this.input.value !== "");
+  }
+
+  async submit(text) {
+    text = text.trim();
+    if (!text || this.controller) {
+      return;
+    }
+    this.input.value = "";
+    this.hasText();
+    this.notice("");
+    this.list.append(el("li", "you", text));
+    this.bubble = null;
+    this.controller = new AbortController();
+    this.busy(true);
+    this.scroll();
+    try {
+      await stream("/api/notes/chat", { page: this.cb.page(), content: text }, this.controller.signal, (name, data) => this.event(name, data));
+    } catch (err) {
+      if (err.name !== "AbortError") {
+        this.notice(err.message);
+      }
+    } finally {
+      this.controller = null;
+      this.busy(false);
+      this.input.focus();
+      await this.cb.changed();
+    }
+  }
+
+  event(name, data) {
+    if (name === "delta") {
+      this.delta(data.text);
+    } else if (name === "tool") {
+      this.bubble = null;
+      this.list.append(ran(data.summary, data.failed));
+    } else if (name === "confirm") {
+      this.list.append(this.question(data));
+    } else if (name === "done" && data.changes > 0) {
+      (this.bubble || this.fresh()).append(this.undoButton(data.task));
+    } else if (name === "error") {
+      this.notice(data.message);
+    }
+    this.scroll();
+  }
+
+  fresh() {
+    this.bubble = el("li", "bot");
+    this.list.append(this.bubble);
+    return this.bubble;
+  }
+
+  delta(text) {
+    if (!text) {
+      return;
+    }
+    const bubble = this.bubble || this.fresh();
+    if (!bubble.firstChild || bubble.firstChild.nodeName !== "SPAN") {
+      bubble.prepend(el("span"));
+    }
+    bubble.firstChild.textContent += text;
+  }
+
+  // question shows what the model wants to do and asks; the page answers through the server.
+  question(data) {
+    const card = el("li", "approve");
+    card.append(el("h4", "", "Allow this?"), el("p", "", data.text));
+    const buttons = el("div", "btns");
+    for (const [label, allow, cls] of [["Don't allow", false, "ghost"], ["Allow", true, "send"]]) {
+      const b = el("button", cls, label);
+      b.type = "button";
+      b.addEventListener("click", async () => {
+        buttons.remove();
+        card.append(el("p", "muted small", allow ? "Allowed." : "Not allowed."));
+        try {
+          await api.chatAnswer(data.id, allow);
+        } catch (err) {
+          this.notice(err.message);
+        }
+      });
+      buttons.append(b);
+    }
+    card.append(buttons);
+    return card;
+  }
+}

@@ -1,0 +1,230 @@
+// The Windows user path in the installer: the CUDA module on an invented RTX PRO 6000 machine (the one of
+// research/measurements/2026-11-30-cuda-windows-rtxpro6000.md), the class of a machine far above the classes, the plan
+// without a backend, the GPU line and the paths of the platform. Pure text and structs: no GPU, no network.
+#ifndef _WIN32
+#include <unistd.h>
+#endif
+
+#include <algorithm>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+#include "core/catalog.h"
+#include "core/cli_plan.h"
+#include "core/config.h"
+#include "core/describe.h"
+#include "core/flow.h"
+#include "core/hw.h"
+#include "core/hw/hw_nvidia.h"
+#include "core/module.h"
+#include "core/parse.h"
+#include "core/pkgs.h"
+#include "core/report.h"
+#include "core/sys.h"
+#include "offer/offer.h"
+#include "testing/test_support.h"
+
+namespace fs = std::filesystem;
+namespace in = tona::install;
+using namespace tona::test;
+
+namespace {
+bool has(const std::string& text, const std::string& part) { return text.contains(part); }
+}  // namespace
+
+namespace {
+
+constexpr double kGiB = 1073741824.0;
+
+in::Hardware rtx_pro_6000() {
+    in::Hardware h;
+    h.os = "windows", h.distro = "windows", h.distro_name = "Windows 10 Pro (build 19045)";
+    h.cpu = "AMD EPYC 9354 32-Core Processor", h.cpu_vendor = "AuthenticAMD", h.cores = 8, h.threads = 16;
+    h.avx2 = true, h.avx512 = true, h.avx512_vnni = true;
+    h.ram_total = static_cast<int64_t>(146.9 * kGiB), h.ram_avail = static_cast<int64_t>(128.6 * kGiB);
+    h.disk_free = static_cast<int64_t>(270e9);
+    const auto rows =
+        in::parse::nvidia_rows("NVIDIA RTX PRO 6000 Blackwell Server Edition, 97887, 441, 12.0, 0x2BB510DE\n");
+    in::apply_nvidia_rows(h.gpus, rows, true);
+    return h;
+}
+
+void test_detection_rows() {
+    const in::Hardware h = rtx_pro_6000();
+    EXPECT(h.gpus.size() == 1);
+    const in::Gpu& g = h.gpus[0];
+    EXPECT(g.vendor == "NVIDIA" && g.pci_vendor == 0x10de && g.pci_device == 0x2BB5 && g.arch == "sm120");
+    EXPECT(g.vram_total == (97887LL << 20) && g.vram_used == (441LL << 20) && !g.integrated);
+    // Linux: the card of sysfs has no memory yet and gets the row; no second card appears
+    std::vector<in::Gpu> sysfs(1);
+    sysfs[0].vendor = "NVIDIA", sysfs[0].pci_vendor = 0x10de;
+    in::apply_nvidia_rows(sysfs, in::parse::nvidia_rows("GeForce RTX 4090, 24564, 1021, 8.9, 0x268410DE\n"), false);
+    EXPECT(sysfs.size() == 1 && sysfs[0].arch == "sm89" && sysfs[0].vram_total == (24564LL << 20));
+    // a row without a card is dropped when sysfs is the source of the cards
+    in::apply_nvidia_rows(sysfs, in::parse::nvidia_rows("A, 1, 0\nB, 2, 0\n"), false);
+    EXPECT(sysfs.size() == 1);
+}
+
+void test_module() {
+    const in::Hardware h = rtx_pro_6000();
+    const in::Module* m = in::find_module(h);
+    EXPECT(m && m->name() == "cuda");
+    if (!m) return;
+    const in::Settings s = m->recommend(h);
+    // decimal GB, as TONA_VRAM_GB: (97887 - 441) MiB minus a reserve of 0.64 GB
+    EXPECT(s.vram_gb > 100 && s.vram_gb < 102 && s.ram_gb > 130 && !s.shell);
+    for (const in::Note& n : m->check(h, s)) EXPECT(!n.warn);
+    // only the Windows release has the CUDA backend; an AMD or an old NVIDIA card is not this module's
+    in::Hardware linux_box = h;
+    linux_box.os = "linux";
+    EXPECT(!in::cuda_nvidia_module().pick(linux_box));
+    in::Hardware old = h;
+    old.gpus[0].arch = "sm75";
+    EXPECT(!in::cuda_nvidia_module().pick(old));
+    EXPECT(in::cuda_nvidia_module().estimate(h, s, "coder-iq1_m").decode.hi <= 0);
+}
+
+void test_class_of_a_big_machine() {
+    const in::HwMatch big = in::match_hw_class(rtx_pro_6000());
+    EXPECT(!big.exact && big.cls == "pc-16gb-vram-64gb-ram");
+    const tona::offer::HwClass* c = tona::offer::find_hw_class(big.cls);
+    EXPECT(c != nullptr);
+    if (!c) return;
+    const std::string text = in::class_text(*c, big.exact, rtx_pro_6000());
+    EXPECT(has(text, "nearest class") && has(text, "103 GB VRAM") && has(text, "158 GB RAM"));
+    // the reference PC and a 128 GB PC with the same card stay in their class
+    in::Hardware pc = rtx_pro_6000();
+    pc.gpus[0].vram_total = static_cast<int64_t>(15.9 * kGiB), pc.ram_total = static_cast<int64_t>(125 * kGiB);
+    EXPECT(in::match_hw_class(pc).exact);
+}
+
+void test_text() {
+    const in::Hardware h = rtx_pro_6000();
+    const std::string hw = in::hardware_text(h, in::find_module(h));
+    EXPECT(has(hw, "GPU:     NVIDIA RTX PRO 6000 Blackwell Server Edition [10de:2bb5] sm120"));
+    EXPECT(!has(hw, "NVIDIA NVIDIA") && has(hw, "Backend: NVIDIA CUDA"));
+    // no card of a backend: the error comes first, no model and no download size follow
+    in::Hardware none = h;
+    none.gpus.clear();
+    const in::PlanDoc plan = in::make_plan(none, nullptr, {}, {}, true, "models");
+    const std::string text = in::plan_text(plan);
+    EXPECT(has(text, "ERROR: no backend runs on this hardware") && !has(text, "Download:") && !has(text, "Models:"));
+    // the hint of the optional Claude Code is the Windows one
+    const std::vector<in::Package> pk = in::check_packages(h, {}, false);
+    bool hint = false;
+    for (const in::Package& p : pk)
+        if (p.id == "claude") hint = has(p.hint, "install.ps1") && !has(p.hint, "| bash");
+    EXPECT(hint);
+}
+
+void test_platform_helpers() {
+#ifdef _WIN32
+    EXPECT(in::exe_name("a/tona") == "a/tona.exe" && in::native_path("C:/a/b/c") == "C:\\a\\b\\c");
+    EXPECT(in::shell_arg("C:\\a b\\c") == "\"C:\\a b\\c\"" && in::quote("a b") == "'a b'");
+#else
+    EXPECT(in::exe_name("a/tona") == "a/tona" && in::native_path("/a/b") == "/a/b" && in::shell_arg("a b") == "'a b'");
+#endif
+}
+
+// Checkout mode on Windows, simulated on every system: no g++ and no jq, the steps, the lookup of Git Bash
+in::Hardware simulated(const char* os) {
+    in::Hardware h = rtx_pro_6000();
+    h.os = os;
+    return h;
+}
+
+void test_checkout_packages() {
+    std::vector<std::string> ids;
+    for (const in::Package& p : in::check_packages(simulated("windows"), {}, false)) ids.push_back(p.id);
+    auto have = [&](const char* id) { return std::ranges::find(ids, id) != ids.end(); };
+    EXPECT(have("cl") && have("cmake") && have("ninja") && have("git") && have("bash") && have("just"));
+    EXPECT(!have("g++") && !have("jq") && !have("python3"));
+    for (const in::Package& p : in::check_packages(simulated("linux"), {}, false))
+        EXPECT(p.id != "cl" && p.id != "bash");
+    for (const in::Package& p : in::check_packages(simulated("windows"), {}, true)) EXPECT(!p.required);
+}
+
+void test_checkout_steps() {
+    for (const char* os : {"linux", "windows"}) {
+        const in::Hardware h = simulated(os);
+        in::Target t;
+        t.repo = "/nonexistent";
+        const in::Module* m = in::find_module(h);
+        const in::Settings s = m ? m->recommend(h) : in::Settings{};
+        std::string all;
+        for (const in::Step& st : in::plan_steps(h, s, t)) all += st.cmd + "\n";
+        EXPECT(!has(all, "jq") && has(all, "json.load"));
+        EXPECT(has(all, "just alive") && has(all, "just log"));  // the poll ends when the server is gone
+        EXPECT(has(all, std::string(os) == "windows" ? "python -I" : "python3 -I"));
+        EXPECT(std::string(os) != "windows" || !has(all, "python3"));
+    }
+}
+
+// The settings file is read by bash: no backslash in any path (C:\\tona\\work would become C:tonawork). The repository
+// and the home folder are folders whose names hold backslashes, as a Windows path does on Windows; a stub catalog gives
+// the model and drafter files, so no line is empty.
+#ifndef _WIN32  // a folder name with a backslash exists only elsewhere; on Windows the paths are the real ones
+void test_conf_paths_have_no_backslash() {
+    const fs::path tmp = fs::temp_directory_path() / ("tona-win-conf-" + std::to_string(::getpid()));
+    const fs::path repo = tmp / "C:\\tona";
+    fs::create_directories(repo / "tools");
+    const in::Settings s = in::apply_selection({}, in::default_selection("pc-16gb-vram-64gb-ram"));
+    // stands in for tools/get_model.py --list: a catalog with the model and its drafter
+    const std::string drafter = in::drafter_entry_id(s.drafter, s.model);
+    std::ofstream(repo / "tools/get_model.py")
+        << "import json\nprint(json.dumps([{'id': '" << s.model << "', 'first_file': 'm.gguf'}, {'id': '" << drafter
+        << "', 'first_file': 'd.gguf'}]))\n";
+    const std::string old_home = std::getenv("HOME") ? std::getenv("HOME") : "";
+    setenv("HOME", (tmp / "C:\\Users\\me").string().c_str(), 1);
+    const std::string text = in::render(s, repo.string());
+    setenv("HOME", old_home.c_str(), 1);
+    fs::remove_all(tmp);
+    for (const char* key : {"TONA_MODEL='", "TONA_DRAFTER='--mtp ", "TONA_PROFILE='", "TONA_API_KEY_FILE='"}) {
+        const size_t at = text.find(key);
+        EXPECT(at != std::string::npos);
+        const std::string line = at == std::string::npos ? "" : text.substr(at, text.find('\n', at) - at);
+        EXPECT(line.size() > std::string(key).size() + 5);  // a path follows
+        EXPECT(!line.contains('\\'));
+        EXPECT(has(line, "C:/tona/work/") || has(line, "C:/Users/me/"));
+    }
+}
+
+#endif
+
+void test_bash_lookup() {
+    auto env = [](const char* n) { return std::string(std::string(n) == "ProgramFiles" ? "C:\\Program Files" : ""); };
+    auto only = [](const std::string& want) { return [want](const std::string& p) { return p == want; }; };
+    const auto near_git = in::find_git_bash(R"(C:\Git\cmd\git.exe)", env, only("C:/Git/bin/bash.exe"));
+    EXPECT(near_git && *near_git == "C:/Git/bin/bash.exe");
+    const auto in_pf = in::find_git_bash("", env, only("C:/Program Files/Git/bin/bash.exe"));
+    EXPECT(in_pf && *in_pf == "C:/Program Files/Git/bin/bash.exe");
+    EXPECT(!in::find_git_bash(R"(C:\Git\cmd\git.exe)", env, [](const std::string&) { return false; }));
+    EXPECT(in::windows_step_script("C:\\tona", "just build") == "cd 'C:/tona' || exit 1\njust build\n");
+    EXPECT(in::bash_command_line("C:\\Git\\bin\\bash.exe", "C:\\tona\\s.sh") ==
+           "\"\"C:\\Git\\bin\\bash.exe\" \"C:\\tona\\s.sh\"\"");
+    EXPECT(in::with_separator("C:\\tona/work/x.bin", '\\') == "C:\\tona\\work\\x.bin");
+    EXPECT(in::with_separator("C:\\tona/work", '/') == "C:/tona/work");
+}
+
+}  // namespace
+
+int main() {
+    return tona::test::guard("windows", [&] {
+        return run("windows", [&] {
+            test_detection_rows();
+            test_module();
+            test_class_of_a_big_machine();
+            test_text();
+            test_platform_helpers();
+            test_checkout_packages();
+            test_checkout_steps();
+#ifndef _WIN32
+            test_conf_paths_have_no_backslash();
+#endif
+            test_bash_lookup();
+        });
+    });
+}

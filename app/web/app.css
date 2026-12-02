@@ -74,7 +74,10 @@ code { font-family: var(--mono); font-size: 0.92em; }
   box-shadow: inset 0 0 0 1.5px var(--line); font-weight: 700; font-size: 14px; text-align: left;
 }
 .newbtn:hover { box-shadow: inset 0 0 0 1.5px var(--muted); }
-.list { list-style: none; margin: 0; padding: 0; overflow-y: auto; display: grid; gap: 2px; align-content: start; }
+.list {
+  list-style: none; margin: 0; padding: 0; overflow-y: auto; display: grid; gap: 2px; align-content: start;
+  grid-template-columns: minmax(0, 1fr); /* else the nowrap items widen the track and the ellipsis never applies */
+}
 .item {
   width: 100%; padding: 7px 10px; border-radius: 8px; border: 0; background: none; text-align: left;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -152,6 +155,29 @@ dialog input {
 .facts dd { margin: 0; font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; }
 
 
+/* The chat about the notes (right column of the notes view): the chat styles, with the draft's quiet tool lines. */
+.side-chat { display: none; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--line); }
+.side-chat .msgs { padding: 14px 20px 10px; }
+.chat-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 14px 20px 0; }
+.ran { font-size: 13.5px; color: var(--muted); list-style: none; }
+.ran b { color: var(--link); font-weight: 600; }
+.ran.failed b { color: var(--danger); }
+.bot { max-width: 95%; color: var(--ink-soft); white-space: pre-wrap; overflow-wrap: anywhere; }
+.bot .undo { display: block; margin-top: 4px; font-size: 13px; }
+.you { align-self: flex-end; max-width: 85%; background: var(--warm); padding: 10px 14px; border-radius: 16px; white-space: pre-wrap; overflow-wrap: anywhere; list-style: none; }
+.try { margin: 0 20px 10px; font-size: 13px; color: var(--muted); }
+.try .textlink { font-size: 13px; }
+.side-chat .compose { margin: 0 20px 20px; }
+.side-chat .notice { margin: 0 20px 8px; }
+.approve { list-style: none; border-radius: 14px; box-shadow: inset 0 0 0 1.5px var(--line); padding: 14px 16px; display: grid; gap: 8px; }
+.approve h4 { margin: 0; font-size: 16px; }
+.approve p { margin: 0; overflow-wrap: anywhere; }
+.added { margin: 0; background: var(--warm); border-radius: 10px; padding: 8px 14px; font-size: 13.5px; color: var(--amber-ink); display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+.askbtn { align-self: flex-start; font-size: 14px; }
+.md table { border-collapse: collapse; margin: 0 0 0.8em; font-size: 14px; max-width: 100%; display: block; overflow-x: auto; }
+.md th { text-align: left; font-weight: 700; padding: 6px 16px 6px 0; border-bottom: 1.5px solid var(--ink); }
+.md td { padding: 6px 16px 6px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+
 /* Notes: the tree in the side panel, the page in the middle column in place of chat and canvas. */
 .small { font-size: 13px; }
 .search {
@@ -171,7 +197,7 @@ dialog input {
 .pg:hover { background: var(--warm); }
 .pg.newpg { width: 100%; margin-top: 6px; border: 0; background: none; color: var(--muted); font-size: 14px; text-align: left; }
 .tree-foot { margin-top: auto; display: flex; gap: 16px; padding: 10px 4px 0; border-top: 1px solid var(--line); }
-.notes-main { display: none; min-width: 0; min-height: 0; grid-column: 2 / -1; overflow-y: auto; }
+.notes-main { display: none; min-width: 0; min-height: 0; overflow-y: auto; }
 .notes-main .welcome { margin: 18vh auto auto; padding: 0 24px; }
 .note { padding: 26px 30px 28px; display: flex; flex-direction: column; gap: 12px; min-height: 100%; max-width: 860px; }
 .note-bar { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 16px; }
@@ -218,11 +244,27 @@ dialog select {
   margin-bottom: 16px; background: var(--surface);
 }
 dialog .lbl { display: block; margin-bottom: 4px; color: var(--muted); font-size: 14px; }
+kbd { font-family: var(--mono); font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 5px; padding: 0 5px; margin-left: 4px; }
+@media (min-width: 701px) { dialog.search { margin: 10vh auto auto; } }
+dialog.search { padding: 16px 18px; max-height: min(78vh, 640px); }
+dialog.search[open] { display: flex; flex-direction: column; }
+dialog.search input { margin-bottom: 10px; padding: 10px 14px; font-size: 16px; }
+.results { overflow-y: auto; min-height: 0; margin-bottom: 12px; }
+.results h3 { margin: 12px 0 4px; font-size: 12px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.hits { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.hit { display: grid; gap: 2px; width: 100%; text-align: left; background: none; border: 0; border-radius: 9px; padding: 8px 10px; }
+.hit:hover, .hit:focus-visible { background: var(--warm); }
+.hit-title { font-weight: 600; overflow-wrap: anywhere; }
+.hit-loc { margin-left: 8px; font-weight: 400; color: var(--muted); font-size: 13px; }
+.hit-snip { color: var(--ink-soft); font-size: 14px; overflow-wrap: anywhere; }
+.results mark { background: rgb(233 162 59 / 0.35); color: inherit; border-radius: 3px; padding: 0 1px; }
 dialog.wide { max-width: min(640px, calc(100vw - 32px)); }
 dialog.wide .plainlist { max-height: 55vh; overflow-y: auto; margin-bottom: 16px; }
 @media (min-width: 701px) {
   #app[data-section="notes"] .chat, #app[data-section="notes"] .canvas { display: none; }
-  #app[data-section="notes"] .notes-main { display: flex; }
+  #app[data-section="notes"] .notes-main { display: flex; grid-column: 2; }
+  #app[data-section="notes"] .side-chat { display: flex; grid-column: 3; }
+  #app[data-section="notes"] { grid-template-columns: 230px minmax(0, 1.25fr) minmax(0, 0.9fr); }
 }
 
 @media (max-width: 1100px) {
@@ -260,6 +302,13 @@ dialog.wide .plainlist { max-height: 55vh; overflow-y: auto; margin-bottom: 16px
   .chat { flex: 1; border-right: 0; }
   #app[data-screen="chat"] .panel, #app[data-screen="note"] .panel, #app:not([data-screen="chat"]) .chat { display: none; }
   #app[data-screen="note"] .notes-main { display: flex; flex: 1; }
+  #app[data-screen="notechat"] .panel { display: none; }
+  #app[data-screen="notechat"] .side-chat { display: flex; flex: 1; border-left: 0; }
+  .chat-top { padding: 10px 16px; border-bottom: 1px solid var(--line); }
+  .side-chat .msgs { padding: 14px 16px 10px; }
+  .side-chat .compose { margin: 0 12px 8px; }
+  .try { margin: 0 16px 10px; }
+  .side-chat .notice { margin: 0 16px 8px; }
   .note { padding: 8px 16px 20px; max-width: none; }
   .note-actions { width: 100%; flex-wrap: wrap; gap: 8px 16px; }
   .editor { min-height: 50vh; font-size: 16px; }
@@ -279,6 +328,7 @@ dialog.wide .plainlist { max-height: 55vh; overflow-y: auto; margin-bottom: 16px
     padding: 18px 16px max(18px, env(safe-area-inset-bottom));
   }
   dialog::backdrop { background: rgb(15 59 62 / 0.35); }
+  dialog.search { width: calc(100vw - 32px); max-width: calc(100vw - 32px); margin: 16px auto auto; border-radius: 16px; padding: 14px; }
   dialog .btns { flex-direction: column-reverse; }
   dialog .btns button { width: 100%; padding: 12px; }
 }
@@ -286,4 +336,53 @@ dialog.sheet { display: none; }
 dialog.sheet[open] { display: grid; gap: 10px; }
 @media (prefers-reduced-motion: reduce) {
   * { scroll-behavior: auto !important; }
+}
+
+/* Phone, second part: the thumb. Every control is at least 44 x 44 px (Apple's and Material's minimum), text fields are
+   16 px so that iOS does not zoom into them, the screen keeps clear of notches and the home bar, a scroll does not
+   chain into the page behind it. 360 px (small Android) to 430 px (large iPhone) are the widths checked. */
+@media (max-width: 700px) {
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+    padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right);
+  }
+  .msgs, .panel, .notes-main, .results, .treebox { overscroll-behavior: contain; }
+  button, summary, select, input[type="search"] { min-height: 44px; }
+  .plain, .textlink, .pback, .cv { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; padding: 0 8px; }
+  .textlink { padding: 0 4px; }
+  .path, .added, .try { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }
+  .send, .ghost, .danger, .newbtn, .bigbtn { min-height: 44px; }
+  .send.sm { padding: 0 14px; font-size: 14px; }
+  .tab { min-height: 44px; min-width: 44px; padding: 0 20px; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; }
+  .tabs { padding-top: 0; padding-bottom: env(safe-area-inset-bottom); }
+  .newbtn { display: flex; align-items: center; }
+  .mic { width: 44px; height: 44px; }
+  .mic::after { left: 18px; top: 12px; }
+  .compose textarea { min-height: 44px; padding: 10px 0; }
+  .pg { min-height: 44px; align-items: center; padding: 0 8px; }
+  .pg .tw { width: 44px; height: 44px; font-size: 14px; text-align: center; }
+  .pgname { flex: 1 1 auto; min-height: 44px; }
+  .pg.newpg { font-size: 15px; }
+  .tree-foot { padding-bottom: 4px; }
+  .tree .tree { padding-left: 12px; }
+  .search, dialog select, dialog.search input { font-size: 16px; }
+  .search { min-height: 44px; }
+  .kids .notelink, .back .notelink, .linkrow .notelink { min-height: 44px; display: inline-flex; align-items: center; }
+  .md .notelink, .md a { min-height: 0; display: inline; }
+  dialog .btns button, dialog .bigbtn { min-height: 48px; }
+  .hit { min-height: 44px; }
+  .note-actions { gap: 0 8px; }
+  .note-actions .plain { font-size: 14px; }
+  .msg, .bot, .you { font-size: 16px; }
+  .thinking summary { display: flex; align-items: center; }
+  .chat-head, .chat-top { padding-top: max(6px, env(safe-area-inset-top)); }
+  .panel-head { padding-top: max(8px, env(safe-area-inset-top)); }
+  .signin { margin-top: max(8vh, env(safe-area-inset-top)); }
+  .chat-top .muted { display: none; }
+  #note-chat-reset { margin-left: auto; white-space: nowrap; }
+  .try { gap: 0 2px; }
+  .try .textlink { padding: 0 2px; }
+  dialog.wide:not(.search) { max-width: 100vw; width: 100vw; }
+  .bar, .desk, .canvas { display: none; } /* after the rules above, which would show them again */
 }

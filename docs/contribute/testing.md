@@ -22,15 +22,97 @@ pinned `fedora:44` container (GCC 16) with `-DTONA_MARCH=x86-64-v3`; the default
 into `work/diag` (no measurable cost; up to ~45 GB per fault; newest dump kept, traces 7 days). See
 [environment.md](../use/environment.md).
 
+## CI tiers
+
+| Change | Pull request runs | After the merge (push to `main`) |
+|---|---|---|
+| shared engine code (`core/`, `models/`, `server/`, ...) | Linux: `engine-cpu-tests`, `ubuntu-no-gpu`, `mini-tokens`, `coverage`, `clang-tidy` on the changed files | every job, `clang-tidy` on all files |
+| a Windows source (`*win32*`, `*windows*`) or a CMake file | the above plus `engine-windows`, `engine-windows-cuda`, `release-build-windows` | every job |
+| a macOS source (`*macos*`, `*.mm`) or a CMake file | the above plus `engine-macos` | every job |
+| `installer/`, `engine/update/` | Linux jobs, `engine-windows`, `engine-openssl4` (update parsers: also sanitizers, fuzz) | every job |
+| a backend (`backends/cuda`, `metal`) | its build: `engine-windows-cuda`, `engine-macos` | every job |
+| workflows, gates (`ci`) | every job | every job |
+
+Per area and job: the table at the top of `.github/workflows/tests.yml`. `fuzz.yml` (also for shared code) and CodeQL
+keep their own triggers.
+
+- **Red main first.** A failed push run on `main` opens an issue labelled `main-red` (`scripts/ci-main-health.sh`, one
+  per workflow; the next passing run closes it). It is fixed or reverted before anything else merges; the fix goes in
+  as its own pull request.
+- **Decision: more than two red push runs on `main` in a week moves the heavy jobs into a merge queue**, because then
+  testing after the merge costs more than it saves (#263).
+- **The full matrix for a branch:** `gh workflow run tests.yml --ref <branch>` (every job, on the branch head), before
+  marking a risky change ready, e.g. one that touches `#ifdef _WIN32` code in a shared file.
+- **Less load per pull request:** run `just ready` before the first push; push fixes as one batch, every push starts a
+  new run; bring `main` into a branch only on a conflict or for a fix the branch needs (the ruleset does not require an
+  up-to-date branch).
+
 ## Writing a test
 
-- Add the file to `engine/tests/`, register `tona_unit_test(<name> SOURCES ... LIBS ...)` in `engine/CMakeLists.txt`.
+- Add the file to `<module>/tests/`, register `tona_unit_test(<name> SOURCES ... LIBS ...)` in `<module>/module.cmake`.
   `tests/test_support.h` has `EXPECT`, `TempDir` and a GGUF writer.
 - Test behavior, not implementation.
+- Show every new test red once: undo the change in a copy of the file, run the test, see it fail, restore the file.
 - A value read once per process (`static`) needs one process per setting (see `request_options`, `env_budget`).
 - Skipped on some machines: exit 77 and `SKIP_RETURN_CODE 77` (see `uring`).
 - A bug you find: write the test, mark it `DISABLED` (ctest) or `xfail` (pytest), report it.
+- tona-app UI without a browser: `app/internal/server/flows_test.go` serves the real UI files with the real handler and a fake engine (`just test`). It checks that every file the page names is served, every element the scripts look up is in the page, every route the scripts call exists, and runs the flows sign in/out, chat to delete with search, and the engine banner from down to an answer. A new view or route that a script uses is covered by the first three tests as it is; a new flow gets a test there.
 - Python: `tools/tests/test_*.py`; scripts with a hyphen are imported with `load_script` (conftest.py).
+
+## UI tests
+
+The wizard of `tona setup` is tested by keys, as a person uses it. Both run in CI on Linux, macOS and Windows (the
+installer job, `ctest --test-dir build/installer`).
+
+| Test | What it drives | Where |
+|---|---|---|
+| `tui_flows` | the `Wizard` in the process: a key list per flow, the screen as text after each key (model list, tasks, settings, help, confirm and Finish, cancel, failed download, not enough space, no GPU, Windows and Mac machines); no download, steps are stubbed | `installer/tests/test_tui_flows.cpp`, harness `tui_driver.h` |
+| `tui_pty` | the same wizard in a real pseudo-terminal: raw key bytes and escape sequences, the event loop, the exit code (Linux and macOS; standard library only) | `installer/tests/test_tui_pty.py`, program `tui_main.cpp` |
+
+Keys in `Session::keys("down space enter text:abc esc")` are those of `scripts/screenshot-tui.py`. A new page or state
+gets a flow in `test_tui_flows.cpp`: invented hardware (`amd_pc`, `mac_pc`, `nvidia_pc`), keys, `SEE(session, "text")`.
+A failed `SEE` prints the whole screen. The install root and HOME are in a temporary folder.
+
+## Browser tests of tona-app
+
+`just test-ui` runs the real tona-app (server and embedded UI) in a headless Chromium against a fake engine, at 1280 and
+400 px: sign-in, chats (list, open, ask and answer, rename, delete), notes, search (Ctrl+K), settings, the engine banner
+from down to an answer, no sideways scroll, and a browser set to dark (the app has one light theme). Each view is also
+compared with a committed screenshot in `app/uitest/baselines/`. CI runs it as the job `ui-app`.
+
+| Part | Where |
+|---|---|
+| fixture: the real server with seeded chats and notes, a fake engine switched over a second port, a fake `tona` that starts it | `app/cmd/uifixture/` |
+| tests and screenshot comparison (in the browser, canvas: a pixel counts when a channel differs by more than 24, a picture passes at 0.1 % differing pixels) | `app/uitest/views.py`, `harness.py`, `run.py` |
+| packages: playwright 1.65.2 and greenlet, hash-pinned (`pip --require-hashes`) | `app/uitest/requirements.txt` |
+| browser: Chrome for Testing headless shell 159.0.8154.6, one file with its SHA-256 | `app/uitest/browser.lock.toml`, `setup_browser.py` (into `work/browsers`) |
+
+### Screenshots for a pull request: `just app-shots`
+
+Every change to the UI of tona-app attaches these pictures. One command starts the same fixture and takes every view
+at 1280 and 400 px into `work/app-shots/<view>-<desktop|phone>.png`. It works on any Linux without a GPU and does not
+compare anything: the pictures are for your eyes and the pull request. The views are those of `views.py` plus the ones
+of `shots_views.py` (Sources, canvas, engine loading, note editor, page history, new page, chat about the notes). A
+new view goes into one of the two files.
+
+```sh
+just app-shots                     # work/app-shots/
+DRAFT=<folder> just app-shots      # also <view>-<size>-compare.png: ours left, the design draft's picture right
+```
+
+`DRAFT` is a folder with the draft's pictures named like ours (`chat-open-phone.png`); a view without one is listed and
+skipped. Look at the pictures, fix every deviation from the draft (colours and type are in `app/web/app.css`) or name
+it in the pull request, and list the files there.
+
+- The baselines belong to the CI image (`app/uitest/baselines/PLATFORM`, now ubuntu-24.04): text is drawn a little
+  differently on every distribution. On another system `just test-ui` runs the content checks, says so, and takes no
+  pictures; `--update` is refused there.
+- A deliberate UI change changes pictures: let CI run, download the pictures of the failure (`gh run download -n ui-failures
+  <run id>`), look at every file, rename `<name>.actual.png` to `baselines/<name>.png` and commit them with the change.
+  A failed comparison writes the picture and a red diff to `work/ui-failures/` (CI uploads both).
+- A new Chromium pin (playwright update) makes new baselines the same way.
+- The page's CSP forbids script evaluation: wait with `wait_until` (Python polling), not `wait_for_function`.
+- Linux only so far.
 
 ## Coverage
 
@@ -40,7 +122,7 @@ just coverage origin/main      # also the changed lines against that base, as in
 ```
 
 `tools/gates/coverage_gate.py` (CI too). Reports in `work/build/coverage/` (`cpp.xml`, `python.xml`, HTML). C++: line
-coverage of `engine/` host code from the `unit` tests, without `engine/tests/`, `engine/third_party/`, `engine/gpu/`
+coverage of `engine/` host code from the `unit` tests, without the tests (`<module>/tests/`, `engine/testing/`), `engine/third_party/`, `engine/backends/hip/`
 and server code that needs ROCm. Python: `tools/` and `scripts/`.
 
 | Gate | Rule |
@@ -118,9 +200,18 @@ deviations from the median and outside the range is marked "outlier" and cannot 
 ## Determinism of the prefill plans: `scripts/bolt-determinism.sh`
 
 With `TONA_DETERMINISTIC=1` one prompt must give the same logits and tokens in every prefill plan and repeat. The script
-runs `tona-bolt-bench` (Bolt, or Ornith with `BOLT_MODEL`, `BOLT_IDS`, `BOLT_PROFILE`) through the plans, prints the
+runs `tona-hip-bench` (Bolt, or Ornith with `BOLT_MODEL`, `BOLT_IDS`, `BOLT_PROFILE`) through the plans, prints the
 hashes and exits 1 on any difference; needs model and GPU (queue). To find where two plans or builds part, run both with
 `TONA_PF_HASH=1` and compare the `pfhash` lines.
+
+## Cut invariance of the prefill: `scripts/cut-invariance.sh`
+
+A prompt prefilled in one call and in random pieces must leave byte-equal states, because a prompt-cache hit continues from a state
+made with another cut ([prompt cache](../use/prompt-cache.md)). `scripts/cut-invariance.sh MODEL.gguf [build dir]` runs
+`tona-check --prefill` with `TONA_DETERMINISTIC=1` and `TONA_CUDA_PREFILL_MIN=1` on the first 8,000 characters of
+`scripts/bench-long-code.txt` and exits 1 on any "state DIFFERS". Without `TONA_CUDA_PREFILL_MIN=1` the first piece
+(under 64 tokens) takes the decode path and every cut run differs; the script sets it. Needs model and GPU (queue).
+Checked: Bolt and Ornith on the RTX 3090 Ti, byte-equal with the defaults.
 
 ## The mini model
 
@@ -129,7 +220,7 @@ MB, loads in 0.1 s.
 
 ```sh
 python3 tools/get_model.py mini                   # work/models/mini/mini.gguf and mini-mtp.gguf; also mini-ornith, mini-bolt
-tona-gpu-gen work/models/mini/mini.gguf "Write a function" -n 32 --mega --check 4
+tona-hip-gen work/models/mini/mini.gguf "Write a function" -n 32 --mega --check 4
 GOLDEN_MODEL=mini scripts/golden.sh record        # references in work/golden/mini/
 GOLDEN_MODEL=mini scripts/golden.sh compare       # also GOLDEN_PLAN=cpu and GOLDEN_MODE=prefill
 GOLDEN_MODEL=mini scripts/golden-server.sh compare   # both APIs, MTP head of the mini model
@@ -145,6 +236,18 @@ the same seed gives the same bytes.
 logits of every step of two prompts (128 tokens each) with `data/mini-models/expected/cpu.json`. It takes about 26 s on
 4 threads plus 28 s for a cold build. CI runs it as `mini-tokens`. The result does not depend on the thread count or on
 `-march` (tested: 1, 2, 4, 16 threads; `x86-64-v3` and `znver5`).
+
+**The `cpu` backend.** `tools/cpu_backend_check.py` runs `tona-check --backend cpu` on the same three mini models: every
+step's top-1 equals the reference's, and the same tokens in passes of random width, with partial commits, a save point
+and a stash round trip on two slots, give bit-identical rows. `just test` and CI (`mini-tokens`) run it.
+
+**End to end without a GPU.** `tools/e2e_cpu.py` builds `tona` and `tona-server` with a throw-away signing key
+(`-DTONA_E2E_PUBLIC_KEY`) and a catalog that holds the mini Ornith model (`-DTONA_E2E_MODELS`), signs a release with that
+key, serves it and the model on 127.0.0.1 and runs `tona setup --backend cpu --yes --release`, `tona start
+--foreground`, one chat request, the stop and `tona uninstall --yes --models`. CMake refuses both options together with
+`TONA_RELEASE`, so no release trusts the key (`tools/tests/test_e2e_guard.py`); the unit tests check that an ordinary
+build trusts only the two keys of `engine/update/keys.h`. CI runs it as `e2e-cpu` (Linux), in `engine-macos` and in
+`engine-windows`.
 
 **Changing a header or the expected tokens.** Both change in a reviewed pull request only.
 
@@ -168,7 +271,7 @@ llama.cpp and the CPU reference compare logit by logit (`research/measurements/2
 variant (`--variant a`; `--experts` default 128, 12.4 GB; about a minute). For speed and shape-dependent kernel paths
 before a real file exists, not for quality or expert reuse. On macOS `tona-bench` measures it.
 
-**Forcing expert misses:** `tona-gpu-gen --slots N` (N at least 10) or `TONA_VRAM_GB` limits the slots per layer (10
+**Forcing expert misses:** `tona-hip-gen --slots N` (N at least 10) or `TONA_VRAM_GB` limits the slots per layer (10
 slots: 71 % hits); `TONA_PLAN=cpu` runs pinned experts on the CPU; tokens stay equal. For the server the limit is the
 VRAM in use plus 0.5 MB per slot plus about 3 MB; `TONA_VRAM_LOG=1` prints the slots. Stash and restore need one slot
 (`TONA_SEQS=1`).

@@ -4,7 +4,7 @@
 #include <memory>
 #include <optional>
 
-#include "third_party/httplib.h"
+#include "base/io/httplib_include.h"
 #include "update/crypto.h"
 #include "update/url.h"
 

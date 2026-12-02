@@ -1,6 +1,6 @@
 # PC with 12 GB VRAM
 
-12 GB cards with 16, 32 and 64 GB of RAM. Status: **budget emulated** on the reference machine (`TONA_VRAM_GB=12`), not
+12 GB cards with 16, 32 and 64 GB of RAM. Status: **budget emulated** on the RX 9060 XT machine (`TONA_VRAM_GB=12`), not
 bandwidth or ISA; **concept only** for every card other than the RX 9060 XT. Method and source marks:
 [README.md](README.md#how-the-files-estimate).
 
@@ -60,13 +60,13 @@ Method: hit rate at 18 % of experts cached extrapolated to about 70 % (curve anc
 | 16 GB RAM, 9060 XT limit | 13.4 ms | CPU 5 ms plus SSD about 66 ms | 12 | **about 12 to 20** |
 
 SSD terms: at 32 GB RAM about 20 of 25 GB of experts stay cached, so 20 % of the 0.29 GB missed per token (0.06 GB) is
-read at 2.65 GB/s; at 16 GB about 10 GB stay cached and 60 % (0.17 GB) is read. The reference measured 39.7 and 50.3 tok/s
+read at 2.65 GB/s; at 16 GB about 10 GB stay cached and 60 % (0.17 GB) is read. The RX 9060 XT machine measured 39.7 and 50.3 tok/s
 at 20 and 26 GB limits with 16 GB VRAM ([M] 2026-10-27-ram-limit), which anchors the 32 GB row; the 16 GB row is below
 every measurement.
 
 Prefill (estimate): a chunk of a few thousand tokens touches all 25 GB, which pass through the VRAM window over PCIe: 25 GB
 at 55 GB/s (5.0 x16) is 0.46 s, at 25 GB/s (4.0 x16) 1.0 s per chunk. With 64 GB RAM expect **about 1,000 to 1,500 tok/s**
-on the 9060 XT (the reference with a third of the experts in VRAM measured 1,741), lower on PCIe 4.0. With 32 or 16 GB RAM
+on the 9060 XT (the RX 9060 XT machine with a third of the experts in VRAM measured 1,741), lower on PCIe 4.0. With 32 or 16 GB RAM
 the NVMe term of 3 to 9 s per chunk dominates: **about 200 to 700 tok/s**.
 
 Third-party numbers (llama.cpp, their setups): RTX 3060 12 GB, Xeon E5-2650 v4, 31 GB DDR4, Qwen3.6-35B-A3B IQ3_XXS
@@ -90,5 +90,5 @@ Third-party numbers (llama.cpp, their setups): RTX 3060 12 GB, Xeon E5-2650 v4, 
 1. Emulation: run `bench-set.py` on a 16 GB card with `TONA_VRAM_GB=12`, RAM 64 GB, then 32 GB and 16 GB (`MemoryMax`);
    three rounds, plan first. Fill the table above.
 2. Own a 12 GB card: run the micro-benchmarks of `research/measurements/2026-10-22-micro.md` (bandwidth, WMMA throughput,
-   PCIe, in-kernel sync), then follow [backends/README.md](../backends/README.md) for a tier 3 backend.
+   PCIe, in-kernel sync), then follow [backends/README.md](../backends/README.md) for an experimental backend.
 3. 12 GB with 16 GB RAM: start with the small tier (qwen35moe path), the only tier without SSD in the decode loop.

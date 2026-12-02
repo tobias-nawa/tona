@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-#include "client/text.h"
+#include "client/views/text.h"
 #include "core/flow.h"
 #include "core/hw.h"
 #include "core/module.h"
@@ -44,6 +44,12 @@ std::vector<std::string> tasks_of(const std::string& model_id) {
 ModelCard card_from(const offer::ModelCard& m) {
     ModelCard c;
     c.id = m.id, c.name = m.name, c.size_gb = m.size_gb(), c.tasks = tasks_of(m.id);
+    for (const offer::Offer& o : offer::offers()) {
+        auto& list = o.recommended == m.id ? c.recommended_for : c.alternative_for;
+        if ((o.recommended == m.id || o.alternative == m.id) &&
+            std::find(list.begin(), list.end(), o.task) == list.end())
+            list.push_back(o.task);
+    }
     bool any_open = false;
     for (const offer::LanguageVerdict& v : m.languages) {
         if (v.level == offer::Level::Strong) c.strong.push_back(language_label(v.language));
@@ -60,6 +66,8 @@ ModelCard card_from(const offer::ModelCard& m) {
     }
     c.license = m.license.text, c.license_checked = m.license.verified;
     c.license_name = m.license.name, c.license_url = m.license.url, c.license_note = m.license.licence_note;
+    c.policy_name = m.license.policy_name, c.policy_url = m.license.policy_url;
+    c.policy_sha256 = m.license.policy_sha256, c.policy_read = m.license.policy_read;
     return c;
 }
 

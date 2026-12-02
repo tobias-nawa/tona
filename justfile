@@ -24,13 +24,15 @@ run_port := env("TONA_RUN_PORT", "")
 # Server context (256K, the most the model supports; KV cache from 1 GiB in RAM). Otherwise: just ctx=65536 run
 ctx := env("TONA_CTX", "262144")
 # The ROCm toolchain on Linux; macOS builds the Metal backend with Xcode's toolchain (docs/use/macos.md)
-env := if os() == "macos" { "" } else { "source toolchain/env.sh &&" }
-engine_flags := if os() == "macos" { "-DTONA_BACKEND_METAL=ON" } else { "" }
+# Windows (Git Bash) builds the CUDA backend with MSVC from the environment of vcvars64.bat, as CI and docs/use/windows.md
+env := if os() == "macos" { "" } else if os() == "windows" { "" } else { "source toolchain/env.sh &&" }
+engine_flags := if os() == "macos" { "-DTONA_BACKEND_METAL=ON" } else if os() == "windows" { "-DCMAKE_BUILD_TYPE=Release -DTONA_MODEL=NUL -DTONA_LLAMACPP_BUILD=NUL -DTONA_BACKEND_CUDA=ON -DTONA_CUDA_ARCHS='89;120'" } else { "" }
+msvc_check := if os() == "windows" { "command -v cl >/dev/null || { echo 'cl.exe not found: run just from a Developer PowerShell for VS or after vcvars64.bat (docs/use/windows.md)' >&2; exit 1; } &&" } else { "" }
 # Memory limit for runs with the model: TONA_RAM_GB (page cache included), else RAM minus 6 GB for the rest
-limit := `if [ -n "${TONA_RAM_GB:-}" ]; then awk "BEGIN {printf \"%d\", $TONA_RAM_GB * 1e9}"; elif [ "$(uname -s)" = Darwin ]; then echo $(( $(sysctl -n hw.memsize) / 1073741824 - 6 ))G; else echo $(( $(awk '/^MemTotal:/ {print $2}' /proc/meminfo) / 1048576 - 6 ))G; fi`
+limit := if os() == "windows" { "0" } else { `if [ -n "${TONA_RAM_GB:-}" ]; then awk "BEGIN {printf \"%d\", $TONA_RAM_GB * 1e9}"; elif [ "$(uname -s)" = Darwin ]; then echo $(( $(sysctl -n hw.memsize) / 1073741824 - 6 ))G; else echo $(( $(awk '/^MemTotal:/ {print $2}' /proc/meminfo) / 1048576 - 6 ))G; fi` }
 # macOS has no systemd: no memory limit there (the Metal backend maps the model, the kernel pages it)
 # macOS keeps 6 threads: the engine sets the thread count only on Linux (backend/runtime_env.h), where it picks the physical cores
-limited := if os() == "macos" { "env OMP_NUM_THREADS=6" } else { "systemd-run --user --scope -q -p MemoryMax=" + limit + " -p MemorySwapMax=0 env" }
+limited := if os() == "macos" { "env OMP_NUM_THREADS=6" } else if os() == "windows" { "env" } else { "systemd-run --user --scope -q -p MemoryMax=" + limit + " -p MemorySwapMax=0 env" }
 
 
 # List recipes, in the order of the groups
@@ -51,7 +53,7 @@ setup-tona *args: build
 # Configure and build the engine
 [group('every day')]
 build:
-    {{env}} cmake -S engine -B {{build_dir}} -G Ninja {{engine_flags}} >/dev/null && cmake --build {{build_dir}}
+    {{msvc_check}} {{env}} scripts/build-lock.sh {{build_dir}} cmake -S engine -B {{build_dir}} -G Ninja {{engine_flags}} >/dev/null && scripts/build-lock.sh {{build_dir}} cmake --build {{build_dir}}
 
 # Format the files changed since the base branch (clang-format, ruff format; same pinned versions as the gates)
 [group('every day')]
@@ -76,7 +78,7 @@ lint: _configure _tidy_venv
 
 # Everything without GPU and model, on any x86-64 CPU: what CI runs (unit tests, mini-model token check, pytest, installer tests, tona-app tests)
 [group('every day')]
-test: _test-cpu _mini-check _test-py _test-installer _test-app
+test: _test-cpu _mini-check _test-py _test-installer _test-app _test-parse
 
 # Tests with GPU and model (ctest incl. the model tests), then the API test against a server of its own on a free port
 [group('every day')]
@@ -117,7 +119,7 @@ tona *args: build
 # One answer without a server (prompt in chat format, thinking off)
 [group('run')]
 ask prompt n="200": build
-    {{env}} {{limited}} TONA_EXPERT_PROFILE={{profile}} {{build_dir}}/tona-gpu-gen {{model}} \
+    {{env}} {{limited}} TONA_EXPERT_PROFILE={{profile}} {{build_dir}}/tona-hip-gen {{model}} \
         "$(printf '<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n' {{quote(prompt)}})" \
         -n {{n}} --mega --dflash {{drafter}}
 
@@ -125,6 +127,16 @@ ask prompt n="200": build
 [group('app')]
 app:
     scripts/go.sh -C app build -trimpath -buildmode=pie -o {{quote(justfile_directory() / app_bin)}} ./cmd/tona-app
+
+# Build tona-parse (app/parse/, Go with cgo) into work/build/parse with the pinned native PDFium (toolchain/pdfium.toml) next to it
+[group('app')]
+parse:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    eval "$(scripts/pdfium.sh env)"
+    mkdir -p work/build/parse
+    scripts/go.sh -C app/parse build -trimpath -buildmode=pie -o {{quote(justfile_directory() / "work/build/parse/tona-parse")}} ./cmd/tona-parse
+    cp "$(scripts/pdfium.sh)/lib/libpdfium.so" work/build/parse/
 
 # Build and start tona-app on 127.0.0.1:8667 against the engine on 8662 (options: just app-run --help), e.g. just app-run --open
 [group('app')]
@@ -139,7 +151,7 @@ bench runs="3" *env_vars: build
 # Verify pass without reloading (time per pass with 1 to 4 tokens, profile of the steps)
 [group('measure')]
 bench-pass: build
-    {{env}} for nb in 1 2 3 4; do {{limited}} TONA_FAKE_EXPERTS=1 TONA_BENCH_NB=$nb {{build_dir}}/tona-gpu-gen {{model}} "def fib(n):" --mega --batch-bench 200 | grep '^B ='; done
+    {{env}} for nb in 1 2 3 4; do {{limited}} TONA_FAKE_EXPERTS=1 TONA_BENCH_NB=$nb {{build_dir}}/tona-hip-gen {{model}} "def fib(n):" --mega --batch-bench 200 | grep '^B ='; done
 
 # A/B speed comparison of two server variants, stops when the result is clear (options: scripts/ab.py --help, docs/contribute/testing.md)
 [group('measure')]
@@ -154,8 +166,8 @@ baseline target="llamacpp-hip":
 # The unit tests with AddressSanitizer and UndefinedBehaviorSanitizer (CI job `engine-sanitizers`)
 [group('deep')]
 sanitize:
-    cmake -S engine -B work/build/sanitize -G Ninja -DCMAKE_BUILD_TYPE=Debug -DTONA_SANITIZE=ON -DTONA_MARCH=x86-64-v3 -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent >/dev/null
-    cmake --build work/build/sanitize
+    scripts/build-lock.sh work/build/sanitize cmake -S engine -B work/build/sanitize -G Ninja -DCMAKE_BUILD_TYPE=Debug -DTONA_SANITIZE=ON -DTONA_MARCH=x86-64-v3 -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent >/dev/null
+    scripts/build-lock.sh work/build/sanitize cmake --build work/build/sanitize
     ctest --test-dir work/build/sanitize -L unit --output-on-failure
 
 # Fuzz the parsers (api, gguf, minisig; libFuzzer, ASan, UBSan): seconds per target, optionally the targets; one folder per target in work/fuzz, crashes in <target>/findings
@@ -181,7 +193,7 @@ coverage base="":
 # Cross-check against the CPU reference (top-1 and logit deviation)
 [group('deep')]
 cross-check steps="6": build
-    {{env}} {{limited}} {{build_dir}}/tona-gpu-gen {{model}} "The capital of France is" -n 4 --check {{steps}} --mega 2>&1 | grep -E '^(Check|Error):'
+    {{env}} {{limited}} {{build_dir}}/tona-hip-gen {{model}} "The capital of France is" -n 4 --check {{steps}} --mega 2>&1 | grep -E '^(Check|Error):'
 
 # The same gates on every file and the whole git history; may be red until the clean-up is done
 [group('deep')]
@@ -219,6 +231,15 @@ svc := "TONA_MODEL=" + model + " TONA_DRAFTER='" + drafter + "' TONA_PORT=" + po
 start *args: build
     TONA_ARGS={{quote(args)}} {{svc}} start
 
+# Exit 0 while the server that start made is running; its last log lines: log (the trial run of tona setup polls these)
+[private]
+alive:
+    {{svc}} alive
+
+[private]
+log:
+    {{svc}} log
+
 # Stop that service (or a server of `just run`, by its port)
 [private]
 stop:
@@ -242,23 +263,51 @@ _free-port:
 # Unit tests without model and GPU (no toolchain): the tests CI runs in `engine-cpu-tests`
 [private]
 _test-cpu:
-    cmake -S engine -B work/build/cpu -G Ninja -DTONA_MARCH=x86-64-v3 -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent >/dev/null
-    cmake --build work/build/cpu
+    scripts/build-lock.sh work/build/cpu cmake -S engine -B work/build/cpu -G Ninja -DTONA_MARCH=x86-64-v3 -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent >/dev/null
+    scripts/build-lock.sh work/build/cpu cmake --build work/build/cpu
     ctest --test-dir work/build/cpu -L unit --output-on-failure
 
 # CPU token check on the mini models, built from the committed headers (exact logits run in CI job `mini-tokens`; local `just test` checks tokens only so other GCC/libm versions pass). 4 threads as on the CI runner: with every thread of a busy 32-thread machine the spinning OpenMP team takes minutes instead of 26 s
 [private]
 _mini-check:
-    cmake -S engine -B work/build/cpu -G Ninja -DTONA_MARCH=x86-64-v3 -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent >/dev/null
-    cmake --build work/build/cpu --target tona-ref
+    scripts/build-lock.sh work/build/cpu cmake -S engine -B work/build/cpu -G Ninja -DTONA_MARCH=x86-64-v3 -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent >/dev/null
+    scripts/build-lock.sh work/build/cpu cmake --build work/build/cpu --target tona-ref tona-check
     OMP_NUM_THREADS=${OMP_NUM_THREADS:-4} python3 tools/mini_token_check.py compare --tokens-only --build work/build/cpu
+    python3 tools/cpu_backend_check.py --build work/build/cpu
 
 # Installer build and tests (CI job `installer`; no toolchain)
 [private]
 _test-installer:
-    cmake -S installer -B work/build/installer-test -G Ninja >/dev/null
-    cmake --build work/build/installer-test
+    scripts/build-lock.sh work/build/installer-test cmake -S installer -B work/build/installer-test -G Ninja >/dev/null
+    scripts/build-lock.sh work/build/installer-test cmake --build work/build/installer-test
     ctest --test-dir work/build/installer-test --output-on-failure
+
+# Browser tests of tona-app (app/uitest): pinned Chromium, screenshots against the baselines; `just test-ui --update` rewrites them (not part of `just test`: it downloads a browser)
+[group('every day')]
+test-ui *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    venv=work/venv-ui
+    [ -x "$venv/bin/python" ] || python3 -m venv "$venv"
+    "$venv/bin/pip" install -q --require-hashes -r app/uitest/requirements.txt
+    scripts/go.sh -C app build -o ../work/uifixture ./cmd/uifixture
+    python3 app/uitest/setup_browser.py
+    "$venv/bin/python" app/uitest/run.py {{args}}
+
+# Screenshots of every tona-app view at 1280 and 400 px into work/app-shots/ (the browser tests' fixture, any Linux, no GPU); DRAFT=<folder> puts the design draft's pictures beside them (docs/contribute/testing.md)
+[group('app')]
+app-shots *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    venv=work/venv-ui
+    [ -x "$venv/bin/python" ] || python3 -m venv "$venv"
+    "$venv/bin/pip" install -q --require-hashes -r app/uitest/requirements.txt
+    scripts/go.sh -C app build -o ../work/uifixture ./cmd/uifixture
+    python3 app/uitest/setup_browser.py
+    draft=()
+    [ -z "${DRAFT:-}" ] || draft=(--draft "$DRAFT")
+    "$venv/bin/python" app/uitest/run.py --shots work/app-shots "${draft[@]}" {{args}}
+    echo "pictures: work/app-shots/ ($(ls work/app-shots/*.png | wc -l) files)"
 
 # Go tests of tona-app with the race detector, then the cross-compile check for every target system (CI job ubuntu-no-gpu runs it through just test)
 [private]
@@ -270,6 +319,21 @@ _test-app:
         GOOS=${t%/*} GOARCH=${t#*/} CGO_ENABLED=0 scripts/go.sh -C app build -trimpath -o /dev/null ./cmd/tona-app
     done
     echo "tona-app: tests and cross-compile check ok"
+
+# Go tests of tona-parse (its own module, cgo, native PDFium): vet, tests with the race detector, the sandbox tests against the built program, and the build of the systems without a sandbox
+[private]
+_test-parse:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    eval "$(scripts/pdfium.sh env)"
+    lib=$(scripts/pdfium.sh)/lib
+    export LD_LIBRARY_PATH="$lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    scripts/go.sh -C app/parse vet ./...
+    scripts/go.sh -C app/parse test -race -count=1 ./...
+    for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+        GOOS=${t%/*} GOARCH=${t#*/} CGO_ENABLED=0 scripts/go.sh -C app/parse build -trimpath -o /dev/null ./cmd/tona-parse
+    done
+    echo "tona-parse: tests and cross-compile check ok"
 
 # Agent round through both APIs against a server of its own on a free port (never 8662, never the tona-server unit); stops it at the end
 [private]
@@ -296,8 +360,8 @@ _api-test:
 # Compile databases for clang-tidy (configure only, no build)
 [private]
 _configure:
-    {{env}} cmake -S engine -B {{build_dir}} -G Ninja {{engine_flags}} >/dev/null
-    {{env}} cmake -S installer -B {{installer_dir}} -G Ninja >/dev/null
+    {{env}} scripts/build-lock.sh {{build_dir}} cmake -S engine -B {{build_dir}} -G Ninja {{engine_flags}} >/dev/null
+    {{env}} scripts/build-lock.sh {{installer_dir}} cmake -S installer -B {{installer_dir}} -G Ninja >/dev/null
 
 # macOS: clang-tidy wheel for tools/gates/tidy.py in work/venv-tidy (Linux uses the ROCm toolchain's)
 [private]

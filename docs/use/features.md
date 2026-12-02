@@ -1,7 +1,7 @@
 # What Tona can do today
 
 What is on `main`, one line per feature. `partial`: some of it works; `planned`: not built. Rates are **decode** or
-**prefill**, measured on the reference PC ([reference-platform.md](../backends/reference-platform.md)); speeds per model and context:
+**prefill**, measured on the RX 9060 XT PC ([reference-platform.md](../backends/reference-platform.md)); speeds per model and context:
 [BENCHMARKS.md](../../BENCHMARKS.md). Other hardware has no backend yet ([backends/README.md](../backends/README.md#tiers)).
 
 ## Models and tasks
@@ -39,8 +39,9 @@ What is on `main`, one line per feature. `partial`: some of it works; `planned`:
 - `tona use <model>` restarts the server on another model; it asks first. Switching without cutting running answers is
   `planned` ([client.md](client.md#switching-the-model-restarts-and-updates)).
 - Suggests another installed model when the project's languages fit it better; never switches by itself.
-- `TONA_USE` and `TONA_PRIORITY` are stored; the engine reads only `TONA_PRIORITY`, in a developer start on the Mac
-  (`partial`, [client.md](client.md#where-things-are)).
+- `TONA_USE` is stored for the client; `TONA_PRIORITY` sets the stash RAM reserve and idle-slot parking on the HIP
+  reference backend, and the arena reserve on Metal when `TONA_RAM_GB` is unset
+  ([environment.md](environment.md#tools)).
 
 ## Agents
 
@@ -59,6 +60,8 @@ What is on `main`, one line per feature. `partial`: some of it works; `planned`:
   `TONA_DETERMINISTIC=1` ([prompt-cache.md](prompt-cache.md)); warm-up requests with `max_tokens: 0`
   ([environment.md](environment.md#warm-up-requests)).
 - Context up to 262,144 tokens at the service default; the server default is 16,384 ([how-it-works](../how-it-works.md#assumptions)).
+- A model with a use policy (see [installer](installer.md#use-policies)) binds you to it when you open the API to other
+  people: you pass the policy on to them.
 - Binds to `127.0.0.1`; an optional API key protects `/v1/*`; foreign `Host` or `Origin` headers are refused on a
   loopback bind ([SECURITY.md](../../SECURITY.md)).
 
@@ -77,7 +80,7 @@ Details in [how-it-works](../how-it-works.md#how-the-engine-computes).
 ## Safety and desktop friendliness
 
 - No blocking GPU call while the megakernel waits on the CPU; waits pause the kernel after 100 ms
-  (`TONA_MEGA_YIELD_MS`) ([AGENTS.md](../../AGENTS.md#gpu-safety-reference-backend)).
+  (`TONA_MEGA_YIELD_MS`) ([AGENTS.md](../../engine/backends/hip/AGENTS.md#safety)).
 - VRAM for the desktop stays free (default 1,024 MB reserve) ([environment.md](environment.md#backend)). Giving VRAM back
   while running is a design only (`planned`, [vram-giveback.md](../architecture/vram-giveback.md)).
 - `TONA_FREE_CUS` leaves compute units to the desktop at a cost in speed; `TONA_CLOCK_HOLD` keeps the GPU clock up between
@@ -90,10 +93,10 @@ Details in [how-it-works](../how-it-works.md#how-the-engine-computes).
 
 - `tona` checks for a release, installs it, restarts the server and goes back if it does not start; checks are off until
   switched on ([update.md](update.md)).
-- Only releases with a minisign signature of one of two keys compiled into the program are accepted. The public keys are
-  not set yet, so a build trusts no release today (`partial`, [engine/update/keys.h](../../engine/update/keys.h)).
+- Only releases with a minisign signature of the two maintainer keys compiled into the program are accepted
+  ([engine/update/keys.h](../../engine/update/keys.h), main and spare keys set).
 - Releases are built reproducibly in a pinned container, attested, and published after the maintainer signs them locally
-  ([release.md](../maintain/release.md)). The workflow has not run on GitHub yet (`partial`).
+  ([release.md](../maintain/release.md)).
 
 ## Contributing and gates
 
@@ -102,7 +105,8 @@ Details in [how-it-works](../how-it-works.md#how-the-engine-computes).
   ([measurement.md](../contribute/measurement.md), [testing.md](../contribute/testing.md)); unit tests without model and GPU (`just test`),
   sanitizers, coverage floor and fuzzers.
 - Backend blueprint and one page per candidate platform ([blueprint.md](../backends/blueprint.md), [backends/](../backends/)).
-- macOS: the shared part builds and its tests pass; the Metal backend is in development and off by default (`partial`,
-  [macos.md](macos.md)).
+- macOS (Metal) and NVIDIA (CUDA, Linux and Windows): experimental backends running Coder, Ornith, and Bolt
+  ([macos.md](macos.md), [windows.md](windows.md), [cuda.md](../backends/cuda.md)).
+- Browser app (`tona-app`) and document parser (`tona-parse`, PDFium): in development ([app/README.md](../../app/README.md)).
 - Weekly paper scan with a coverage ledger ([research/papers.md](../../research/papers.md)).
 - [CONTRIBUTING.md](../../CONTRIBUTING.md), [SECURITY.md](../../SECURITY.md).

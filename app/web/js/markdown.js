@@ -2,8 +2,8 @@
 // note text cannot become HTML. Links go only to other notes (a button that opens the page) or to https: addresses
 // (shown as text, with a separate "open" link that opens a new tab). Nothing else becomes a link; images show as text.
 //
-// Supported: headings, paragraphs, lists (nested, numbered), quotes, fenced code, rules, code spans, bold, italic,
-// links. The link rules match internal/notes/links.go: the link text holds no brackets, and fenced code and code
+// Supported: headings, paragraphs, lists (nested, numbered), tables, quotes, fenced code, rules, code spans, bold,
+// italic, links. The link rules match internal/notes/links.go: the link text holds no brackets, and fenced code and code
 // spans hide their content.
 
 const MAX_LABEL = 800;
@@ -360,6 +360,48 @@ function blocks(lines, ctx, depth) {
   return out;
 }
 
+const TABLE_RULE = /^ {0,3}\|?[ \t]*:?-{3,}:?[ \t]*(\|[ \t]*:?-{3,}:?[ \t]*)*\|?[ \t]*$/;
+const MAX_ROWS = 200;
+const MAX_COLS = 12;
+
+// cells splits a table row at the pipes that are not escaped.
+function cells(line) {
+  const t = line.trim().replace(/^\|/, "").replace(/\|$/, "");
+  return t.split(/(?<!\\)\|/).slice(0, MAX_COLS).map((c) => c.replace(/\\\|/g, "|").trim());
+}
+
+function isTable(lines, i) {
+  return lines[i].includes("|") && i + 1 < lines.length && lines[i + 1].includes("-") && TABLE_RULE.test(lines[i + 1]);
+}
+
+// table renders a header row, a rule row and the rows below as a table; the cells are inline text.
+function table(lines, i, ctx, depth) {
+  const node = el("table");
+  const head = el("tr");
+  for (const c of cells(lines[i])) {
+    const th = el("th");
+    th.append(...inline(c, ctx, depth));
+    head.append(th);
+  }
+  const thead = el("thead");
+  thead.append(head);
+  node.append(thead);
+  const body = el("tbody");
+  let j = i + 2;
+  while (j < lines.length && lines[j].includes("|") && lines[j].trim() !== "" && j - i < MAX_ROWS) {
+    const tr = el("tr");
+    for (const c of cells(lines[j])) {
+      const td = el("td");
+      td.append(...inline(c, ctx, depth));
+      tr.append(td);
+    }
+    body.append(tr);
+    j++;
+  }
+  node.append(body);
+  return { node, next: j };
+}
+
 function blockAt(lines, i, ctx, depth) {
   const line = lines[i];
   if (line.trim() === "") {
@@ -376,6 +418,9 @@ function blockAt(lines, i, ctx, depth) {
   }
   if (isHr(line)) {
     return { node: el("hr"), next: i + 1 };
+  }
+  if (isTable(lines, i)) {
+    return table(lines, i, ctx, depth);
   }
   if (line.startsWith(">")) {
     return quote(lines, i, ctx, depth);

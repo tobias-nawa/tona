@@ -131,3 +131,47 @@ ggml-org/ggml#1704	hip : enable AMD WMMA FlashAttention for ncols2=1 (MHA, unmas
 ggml-org/llama.cpp#33217	metal : keep ADD chain fusion independent of batch size	open	2026-11-27	2026-11-28
 ggml-org/llama.cpp#33207	hip: pure-register SWAR carry-free IQ2/IQ3 sign negation	open	2026-11-27	2026-11-28
 ROCm/rocm-systems#16931	fix(clr): keep kernel arguments on host for gfx120x	open	2026-11-27	2026-11-28
+vllm-project/vllm#70530	[Perf][Inkling2] Fuse the loop message controllers for small batches on SM8x and SM90	open	2026-11-28	2026-12-01
+vllm-project/vllm#70473	[Bugfix][Inkling2] Defer same-step prefix hits on short-conv state	open	2026-11-28	2026-12-01
+vllm-project/vllm#70466	[Perf][Inkling2] Fuse the SM120 prefill controller up projection and blend	open	2026-11-28	2026-12-01
+sgl-project/sglang#53790	[Feat] [NVIDIA] inkling2: Run Inkling-2-Mini on SM86 (RTX 3090) with Marlin experts and Triton attention	open	2026-11-28	2026-12-01
+ggml-org/llama.cpp#33331	ggml-cpu : add AVX-512 VBMI/VNNI vec_dot for IQ2 and IQ3 types	open	2026-11-29	2026-12-01
+ggml-org/llama.cpp#33303	cuda : use AMDGPU fdot2 builtin for FP16 dot product	open	2026-11-29	2026-12-01
+ggml-org/llama.cpp#33298	model : add bailingmoe2_loop architecture for looped BailingMoeV2 models	open	2026-11-29	2026-12-01
+vllm-project/vllm#70678	[Perf][Inkling2] Fuse greedy DSpark Markov argmax and avoid full-vocab TP all-gather	open	2026-11-29	2026-12-01
+vllm-project/vllm#70647	[Core][Spec Decode] Sub-block prefix-cache hits below a DFlash/DSpark drafter window	open	2026-11-29	2026-12-01
+vllm-project/vllm#70644	[Perf][Inkling2-mini] Fuse the DSpark greedy Markov head on SM12x	open	2026-11-29	2026-12-01
+vllm-project/vllm#70584	[Spec Decode] Add DFlash2 best-first tree builder	open	2026-11-29	2026-12-01
+vllm-project/vllm#70582	[Model][Hardware] Inkling 2: optimize Triton relative attention and split-KV prefill on Ampere and Ada (SM80/SM86/SM89)	open	2026-11-29	2026-12-01
+sgl-project/sglang#53804	[Fix] inkling2: allow --inkling2-loop-share-cache on a fixed-loop checkpoint	open	2026-11-29	2026-12-01
+ggml-org/llama.cpp#33376	ggml-cuda: hip: fattn reuse exponential scaling factors and prefetch 8 partial results	open	2026-11-30	2026-12-01
+ggml-org/llama.cpp#33352	speculative : add adaptive ngram-suffix drafting from token history	open	2026-11-30	2026-12-01
+ggml-org/llama.cpp#33351	cuda: enable native tiling (force_tiling) for MMQ MoE when tiles saturate SMs	open	2026-11-30	2026-12-01
+vllm-project/vllm#70848	[ROCm][Model] Inkling 2 mini on RDNA	open	2026-11-30	2026-12-01
+vllm-project/vllm#70771	[Perf][Spec Decode] Sample DSpark in the reduced draft vocabulary	open	2026-11-30	2026-12-01
+sgl-project/sglang#54222	[Feat] models: training-free looped transformer via decoder-layer hooks	open	2026-11-30	2026-12-01
+ggml-org/llama.cpp#33490	moe-cache : read the uploaded experts with direct I/O (--moe-cache-io-threads)	open	2026-12-01	2026-12-02
+ggml-org/llama.cpp#33482	HIP: staged uploads for mmapped weights	open	2026-12-01	2026-12-02
+ggml-org/llama.cpp#33473	Use large scratch space used during prefill as MOE cache during decode	open	2026-12-01	2026-12-02
+ggml-org/llama.cpp#33472	llama : add a fitted-step q4_0 KV writer (q4u32)	open	2026-12-01	2026-12-02
+ggml-org/llama.cpp#33434	hip : add token-chunked MMVQ for RDNA2 64+ expert MUL_MAT_ID	open	2026-12-01	2026-12-02
+ggml-org/llama.cpp#33429	spec : implement adaptive node selection	open	2026-12-01	2026-12-02
+ggml-org/llama.cpp#33426	cuda : prequantize RMSNorm and SwiGLU activations into scheduler scratch	open	2026-12-01	2026-12-02
+vllm-project/vllm#71166	[Qwen][GDN] Keep fp32 precision in GDN ReplaySSM with an fp32 SSM state	open	2026-12-01	2026-12-02
+vllm-project/vllm#71151	[Perf][ROCm] Skip KV tiles before the sliding window in paged decode	open	2026-12-01	2026-12-02
+vllm-project/vllm#71131	[ROCm][RDNA][MoE] Skip the 2880 -> 3072 MXFP4 padding for the Triton MoE on RDNA	open	2026-12-01	2026-12-02
+vllm-project/vllm#71104	[ROCm][RDNA4] Skip wvSplitK on small Infinity-Cache-resident matrices (m*k <= 4096*4096) on gfx1201	open	2026-12-01	2026-12-02
+vllm-project/vllm#71103	[ROCm][RDNA4] Enable RDNA4 per-tensor FP8 AITER Triton kernel and shape/M-aware hybrid dispatch	open	2026-12-01	2026-12-02
+vllm-project/vllm#71102	[ROCm][RDNA4] Decouple RDNA4 GDN decode from CDNA fused_reshape_causal_conv1d	open	2026-12-01	2026-12-02
+vllm-project/vllm#71101	[ROCm][RDNA4] Guard AITER RMSNorm priority with on_cdna() and honor VLLM_ROCM_USE_AITER_UNIFIED_ATTENTION on gfx1201	open	2026-12-01	2026-12-02
+vllm-project/vllm#71093	[Perf][MoE] Prefer Humming over Marlin for gpt-oss MXFP4 MoE on SM12x	open	2026-12-01	2026-12-02
+vllm-project/vllm#71075	[Perf][GDN] Slice spec-prefix mixed batches to enable fused MTP decode	open	2026-12-01	2026-12-02
+vllm-project/vllm#71067	[Spec Decode][Model] Inkling 2: DFlash2 drafts read the reference's layers and soft cap	open	2026-12-01	2026-12-02
+vllm-project/vllm#71059	[Perf][Spec Decode] Run DSpark drafts at the scheduled width	open	2026-12-01	2026-12-02
+vllm-project/vllm#70988	[Perf][Model] Inkling 2: detach ShortConv state into dedicated BF16 ring pool	open	2026-12-01	2026-12-02
+sgl-project/sglang#54533	[Perf] dflash: Optimize the DFlash draft step by fusing small kernels	open	2026-12-01	2026-12-02
+sgl-project/sglang#54526	[Feat] [AMD] gguf: Enable GGUF quantization on ROCm	open	2026-12-01	2026-12-02
+sgl-project/sglang#54520	[Fix] gdn: Reserve the maximum adaptive verify width for immediate ReplaySSM folds	open	2026-12-01	2026-12-02
+sgl-project/sglang#54383	[Perf] gdn: Run steps=0 target verify through the GDN decode kernels	open	2026-12-01	2026-12-02
+sgl-project/sglang#54377	[Perf] hunyuan_v4_flash: Overlap the MoE shared expert with the routed experts in decode CUDA graphs	open	2026-12-01	2026-12-02
+ROCm/rocm-systems#17180	fix(clr): stage pinned host sources for DuringApiCall batch copies	open	2026-12-01	2026-12-02

@@ -31,7 +31,7 @@ plan was not (section 2 of the measurement). `split_run` (`engine/server/run_spl
 
 Because a state without logits cannot answer the prompt it ends, `Generator::find_source` never picks one for a prompt
 of exactly its length; the next candidate (or a cold run) takes over. Checkpoint files record whether they hold logits
-(`DISK_VERSION` 3; older files have the forward token and are ignored).
+(`DISK_VERSION` 4; files from before version 3 have the forward token and are ignored).
 
 Behind a checkpoint even a short rest (at most `TONA_PREFILL_MIN` = 32 tokens, which a cold start would send through
 `forward`) stays in the prefill, because the cold run of the whole prompt prefilled those tokens.
@@ -42,7 +42,7 @@ Behind a checkpoint even a short rest (at most `TONA_PREFILL_MIN` = 32 tokens, w
 - `scripts/golden-server.sh` case `hit` (`GOLDEN_MODEL=mini` takes seconds): the start of the last message, the fork, a
   warm-up head, a warm-up of exactly the prompt, and the same prompt again, each answered by a server with checkpoints
   and by a server with `TONA_PROMPT_SLOTS=1` (none written); the pairs must be byte-equal. On main every pair differs.
-- `tona-gpu-gen --teacher TEXT --mega` with `TONA_TEACHER_TAIL` and `TONA_TEACHER_CUTS`: logits of the tail after a prefill
+- `tona-hip-gen --teacher TEXT --mega` with `TONA_TEACHER_TAIL` and `TONA_TEACHER_CUTS`: logits of the tail after a prefill
   cut at chosen tokens against the unsplit prefill, for a quality or invariance check of a kernel change.
 
 ## Known limits
@@ -56,5 +56,12 @@ Behind a checkpoint even a short rest (at most `TONA_PREFILL_MIN` = 32 tokens, w
   turn.
 - **An exact repeat of a prompt whose only stored state is a checkpoint inside it** (no end state) is computed from the
   next shorter state or from scratch: the checkpoint has no logits.
+- **CUDA, Coder (Qwen3.8 MoE, `qwen4exp`): the equality of the cut is not guaranteed.** The dense matrices and the
+  experts of the prefill run in our own GEMM kernels, which sum a row in one order whatever the number of tokens, but a
+  prompt cut at another token still leaves a state that differs in the last bits (`tona-check --prefill` reports "state
+  DIFFERS"; the logits of one prompt at chunk widths 256, 1,024 and 2,048 differ in the hash, with the previous GEMM
+  library as well; the cause is not isolated, see
+  [measurement](../../research/measurements/2026-12-01-cublaslt-replacement.md)). Ornith (tensor-core MoE kernel) and
+  Bolt were invariant with the previous library at its settings; their state with the own kernels is not re-measured.
 - **Without `TONA_DETERMINISTIC=1`** the prefill and `forward` for one token are the same code, but wide passes of the
   decode path round differently; the equality above is tested with the switch.

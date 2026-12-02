@@ -1,0 +1,346 @@
+{
+ "run": {
+  "commit": "3bbd2a909863737977ce1c54ba15572c45f6be3c",
+  "files": 2709,
+  "queries": 945,
+  "split": "dev",
+  "chunk_tokens": 256,
+  "overlap": 32
+ },
+ "arms": {
+  "grep": {
+   "build_s": 0.94,
+   "classes": {
+    "behaviour": {
+     "hit5": 0.0706,
+     "hit10": 0.1118,
+     "mrr10": 0.0377,
+     "ndcg10": 0.0536,
+     "n": 340,
+     "p50_ms": 12.66,
+     "p95_ms": 34.89,
+     "hit10_vs_fts5-trigram": {
+      "diff": -0.2588,
+      "ci95": [
+       -0.3118,
+       -0.2088
+      ],
+      "only_base": 95,
+      "only_arm": 7
+     }
+    },
+    "heading-para": {
+     "hit5": 0.5569,
+     "hit10": 0.6941,
+     "mrr10": 0.4307,
+     "ndcg10": 0.4929,
+     "n": 255,
+     "p50_ms": 10.0,
+     "p95_ms": 23.98,
+     "hit10_vs_fts5-trigram": {
+      "diff": -0.0863,
+      "ci95": [
+       -0.149,
+       -0.0275
+      ],
+      "only_base": 42,
+      "only_arm": 20
+     }
+    },
+    "symbol-doc-para": {
+     "hit5": 0.1371,
+     "hit10": 0.2171,
+     "mrr10": 0.0738,
+     "ndcg10": 0.1014,
+     "n": 350,
+     "p50_ms": 4.51,
+     "p95_ms": 14.24,
+     "hit10_vs_fts5-trigram": {
+      "diff": -0.4143,
+      "ci95": [
+       -0.4714,
+       -0.3629
+      ],
+      "only_base": 150,
+      "only_arm": 5
+     }
+    }
+   }
+  },
+  "grep-rare": {
+   "build_s": 0.94,
+   "classes": {
+    "behaviour": {
+     "hit5": 0.0912,
+     "hit10": 0.1324,
+     "mrr10": 0.0518,
+     "ndcg10": 0.0689,
+     "n": 340,
+     "p50_ms": 0.06,
+     "p95_ms": 0.21,
+     "hit10_vs_fts5-trigram": {
+      "diff": -0.2382,
+      "ci95": [
+       -0.2912,
+       -0.1853
+      ],
+      "only_base": 94,
+      "only_arm": 13
+     }
+    },
+    "heading-para": {
+     "hit5": 0.5137,
+     "hit10": 0.6118,
+     "mrr10": 0.3923,
+     "ndcg10": 0.444,
+     "n": 255,
+     "p50_ms": 0.06,
+     "p95_ms": 0.22,
+     "hit10_vs_fts5-trigram": {
+      "diff": -0.1686,
+      "ci95": [
+       -0.2314,
+       -0.1098
+      ],
+      "only_base": 58,
+      "only_arm": 15
+     }
+    },
+    "symbol-doc-para": {
+     "hit5": 0.1743,
+     "hit10": 0.26,
+     "mrr10": 0.1127,
+     "ndcg10": 0.1399,
+     "n": 350,
+     "p50_ms": 0.08,
+     "p95_ms": 0.24,
+     "hit10_vs_fts5-trigram": {
+      "diff": -0.3714,
+      "ci95": [
+       -0.4314,
+       -0.3114
+      ],
+      "only_base": 147,
+      "only_arm": 17
+     }
+    }
+   }
+  },
+  "bm25": {
+   "build_s": 2.73,
+   "classes": {
+    "behaviour": {
+     "hit5": 0.2088,
+     "hit10": 0.3265,
+     "mrr10": 0.1406,
+     "ndcg10": 0.1785,
+     "n": 340,
+     "p50_ms": 35.9,
+     "p95_ms": 61.99,
+     "hit10_vs_fts5-trigram": {
+      "diff": -0.0441,
+      "ci95": [
+       -0.0882,
+       0.0
+      ],
+      "only_base": 40,
+      "only_arm": 25
+     }
+    },
+    "heading-para": {
+     "hit5": 0.6627,
+     "hit10": 0.749,
+     "mrr10": 0.5269,
+     "ndcg10": 0.5778,
+     "n": 255,
+     "p50_ms": 44.17,
+     "p95_ms": 69.93,
+     "hit10_vs_fts5-trigram": {
+      "diff": -0.0314,
+      "ci95": [
+       -0.0745,
+       0.0118
+      ],
+      "only_base": 21,
+      "only_arm": 13
+     }
+    },
+    "symbol-doc-para": {
+     "hit5": 0.46,
+     "hit10": 0.5486,
+     "mrr10": 0.3463,
+     "ndcg10": 0.3736,
+     "n": 350,
+     "p50_ms": 26.1,
+     "p95_ms": 65.15,
+     "hit10_vs_fts5-trigram": {
+      "diff": -0.0829,
+      "ci95": [
+       -0.1257,
+       -0.04
+      ],
+      "only_base": 43,
+      "only_arm": 14
+     }
+    }
+   },
+   "chunks": 26341
+  },
+  "fts5-trigram": {
+   "build_s": 3.22,
+   "classes": {
+    "behaviour": {
+     "hit5": 0.2971,
+     "hit10": 0.3706,
+     "mrr10": 0.1835,
+     "ndcg10": 0.222,
+     "n": 340,
+     "p50_ms": 12.34,
+     "p95_ms": 19.54
+    },
+    "heading-para": {
+     "hit5": 0.6784,
+     "hit10": 0.7804,
+     "mrr10": 0.5415,
+     "ndcg10": 0.597,
+     "n": 255,
+     "p50_ms": 12.26,
+     "p95_ms": 19.4
+    },
+    "symbol-doc-para": {
+     "hit5": 0.5457,
+     "hit10": 0.6314,
+     "mrr10": 0.3896,
+     "ndcg10": 0.4255,
+     "n": 350,
+     "p50_ms": 13.39,
+     "p95_ms": 21.47
+    }
+   },
+   "chunks": 26341,
+   "bytes": 62033920
+  },
+  "fts5-trigram-and": {
+   "build_s": 3.22,
+   "classes": {
+    "behaviour": {
+     "hit5": 0.0,
+     "hit10": 0.0,
+     "mrr10": 0.0,
+     "ndcg10": 0.0,
+     "n": 340,
+     "p50_ms": 0.59,
+     "p95_ms": 0.98,
+     "hit10_vs_fts5-trigram": {
+      "diff": -0.3706,
+      "ci95": [
+       -0.4235,
+       -0.3206
+      ],
+      "only_base": 126,
+      "only_arm": 0
+     }
+    },
+    "heading-para": {
+     "hit5": 0.0,
+     "hit10": 0.0,
+     "mrr10": 0.0,
+     "ndcg10": 0.0,
+     "n": 255,
+     "p50_ms": 0.57,
+     "p95_ms": 0.97,
+     "hit10_vs_fts5-trigram": {
+      "diff": -0.7804,
+      "ci95": [
+       -0.8314,
+       -0.7294
+      ],
+      "only_base": 199,
+      "only_arm": 0
+     }
+    },
+    "symbol-doc-para": {
+     "hit5": 0.0,
+     "hit10": 0.0,
+     "mrr10": 0.0,
+     "ndcg10": 0.0,
+     "n": 350,
+     "p50_ms": 0.57,
+     "p95_ms": 0.96,
+     "hit10_vs_fts5-trigram": {
+      "diff": -0.6314,
+      "ci95": [
+       -0.6829,
+       -0.58
+      ],
+      "only_base": 221,
+      "only_arm": 0
+     }
+    }
+   },
+   "chunks": 26341,
+   "bytes": 62033920
+  },
+  "fts5-unicode61": {
+   "build_s": 0.68,
+   "classes": {
+    "behaviour": {
+     "hit5": 0.3235,
+     "hit10": 0.4147,
+     "mrr10": 0.2094,
+     "ndcg10": 0.2501,
+     "n": 340,
+     "p50_ms": 7.7,
+     "p95_ms": 12.3,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.0441,
+      "ci95": [
+       0.0,
+       0.0882
+      ],
+      "only_base": 24,
+      "only_arm": 39
+     }
+    },
+    "heading-para": {
+     "hit5": 0.6902,
+     "hit10": 0.7961,
+     "mrr10": 0.5765,
+     "ndcg10": 0.626,
+     "n": 255,
+     "p50_ms": 7.59,
+     "p95_ms": 11.9,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.0157,
+      "ci95": [
+       -0.0314,
+       0.0627
+      ],
+      "only_base": 17,
+      "only_arm": 21
+     }
+    },
+    "symbol-doc-para": {
+     "hit5": 0.5771,
+     "hit10": 0.6714,
+     "mrr10": 0.4219,
+     "ndcg10": 0.4572,
+     "n": 350,
+     "p50_ms": 8.29,
+     "p95_ms": 13.44,
+     "hit10_vs_fts5-trigram": {
+      "diff": 0.04,
+      "ci95": [
+       0.0,
+       0.08
+      ],
+      "only_base": 18,
+      "only_arm": 32
+     }
+    }
+   },
+   "chunks": 26341,
+   "bytes": 12554240
+  }
+ }
+}

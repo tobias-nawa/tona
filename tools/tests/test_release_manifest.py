@@ -8,7 +8,7 @@ import pytest
 from conftest import ROOT, load_script
 
 rm = load_script("scripts/release_manifest.py")
-GOLDEN = ROOT / "engine/tests/data/update/created-manifest.json"
+GOLDEN = ROOT / "engine/update/tests/data/created-manifest.json"
 LINUX, MACOS = "linux-x86_64-gfx1200", "macos-arm64"
 ASSETS = {
     "tona-server": (b"server binary\n", "bin/tona-server", "0755", LINUX),
@@ -75,7 +75,7 @@ def test_create_writes_schema_one(created):
 
 
 def test_matches_the_file_the_cpp_parser_reads(created):
-    # engine/tests/test_update_manifest.cpp parses this very file; if the writer changes, regenerate it
+    # engine/update/tests/test_update_manifest.cpp parses this very file; if the writer changes, regenerate it
     assert created[1].read_text() == GOLDEN.read_text()
 
 
@@ -217,3 +217,53 @@ def test_merge_refuses_builds_that_disagree(tmp_path):
     with pytest.raises(rm.ManifestError, match="version"):
         run(["merge", "--output", str(tmp_path / "m.json"), "--manifest", str(linux), "--manifest", str(mac)])
     assert not (tmp_path / "m.json").exists()
+
+
+WINDOWS = "windows-x86_64-cuda"
+
+
+def windows_part(root: Path, server_path: str = "bin/tona-server.exe") -> Path:
+    assets = root / "win"
+    assets.mkdir()
+    files = {"win-tona-server.exe": server_path, "win-tona.exe": "bin/tona.exe"}
+    specs = []
+    for asset, path in files.items():
+        (assets / asset).write_bytes(asset.encode())
+        specs += ["--file", f"{asset}:{path}:0755:{WINDOWS}"]
+    out = root / "win.json"
+    run(create_args(assets, out, specs))
+    return out
+
+
+def test_windows_build_is_a_platform_with_an_exe_server(tmp_path):
+    manifest = json.loads(windows_part(tmp_path).read_text())
+    assert {f["platform"] for f in manifest["files"]} == {WINDOWS}
+
+
+def test_windows_build_without_the_exe_server_is_refused(tmp_path):
+    with pytest.raises(rm.ManifestError, match=r"has no bin/tona-server\.exe"):
+        windows_part(tmp_path, server_path="bin/tona-server")
+
+
+def test_merge_joins_windows_with_the_other_platforms(tmp_path):
+    parts = [part(tmp_path, "linux", LINUX), part(tmp_path, "mac", MACOS), windows_part(tmp_path)]
+    merged = tmp_path / "merged.json"
+    run(["merge", "--output", str(merged), *[a for p in parts for a in ("--manifest", str(p))]])
+    manifest = json.loads(merged.read_text())
+    assert {f["platform"] for f in manifest["files"]} == {LINUX, MACOS, WINDOWS}
+    rm.validate(manifest)
+
+
+def test_windows_release_names_its_server_with_the_extension(tmp_path):
+    assets = tmp_path / "assets"
+    assets.mkdir()
+    (assets / "tona-server.exe").write_bytes(b"windows server\n")
+    (assets / "tona.exe").write_bytes(b"windows client\n")
+    ok = ["--file", "tona-server.exe:bin/tona-server.exe:0755:windows-x86_64-cuda"]
+    ok += ["--file", "tona.exe:bin/tona.exe:0755:windows-x86_64-cuda"]
+    out = tmp_path / "manifest.json"
+    run(create_args(assets, out, ok))
+    assert {f["platform"] for f in json.loads(out.read_text())["files"]} == {"windows-x86_64-cuda"}
+    wrong = ["--file", "tona-server.exe:bin/tona-server:0755:windows-x86_64-cuda"]
+    with pytest.raises(rm.ManifestError, match=r"bin/tona-server\.exe"):
+        run(create_args(assets, out, wrong))

@@ -5,8 +5,8 @@
 #include <cstdlib>
 #include <vector>
 
-#include "backend/env.h"
-#include "backend/host_trace.h"
+#include "base/env.h"
+#include "core/host_trace.h"
 #include "server/generator.h"
 #include "server/generator_env.h"
 
@@ -206,7 +206,11 @@ void Generator::post(Stream& s, const float* lg, double ms_fw) {
     if (s.wm)
         for (int i = 0; i <= a; i++) s.wm_base.advance(wm_tables_, s.blk[i]);
     if (!s.from_sfx && !s.forcing) (dfl_ ? s.calib : s.mcal)[s.greedy ? 0 : 1].observe(s.raw_q.data(), drafted, a);
-    mg_.commit(a + 1);
+    backend_.commit(a + 1);
+    if (s.gate_on)
+        s.gate.observe(a + 1,
+                       std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - s.gate_t0).count());
+    s.gate_on = false;
     s.prev_n = (int)s.blk.size(), s.prev_e = a + 1;
     // TONA_TOKEN_LOG=<file>: accepted tokens per pass (coverage of shortened heads)
     static FILE* tl = tona::env::text("TONA_TOKEN_LOG") ? std::fopen(tona::env::text("TONA_TOKEN_LOG"), "a")

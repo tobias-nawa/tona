@@ -14,8 +14,8 @@
 #include "core/model_fetch.h"
 #include "core/module.h"
 #include "core/release_steps.h"
-#include "tests/test_support.h"
-#include "tests/update_testkit.h"
+#include "testing/test_support.h"
+#include "update/tests/update_testkit.h"
 
 namespace fs = std::filesystem;
 namespace in = tona::install;
@@ -108,6 +108,15 @@ void test_estimates() {
     slow_seq.disk_speed = {true, 0, 0, 3000, ""};
     EXPECT(holds(m->estimate(slow_seq, s, "coder-iq1_m").decode, 17.9));
     EXPECT(holds(m->estimate(h, m->recommend(h), "coder-iq1_m").decode, 17.9) && iq1.width < 0.151);
+    // Longer contexts shrink the Metal expert arena at ~4.03 GB per 64K (f32 QSA KV + indexer): the load curve must
+    // drop accordingly and cover the measured M1 Max 32 GB Coder anchors (16K 19.0, 64K 13.2, 128K 7.3 tok/s)
+    in::Settings s16 = s, s64 = s, s128 = s;
+    s16.ctx = 16384, s64.ctx = 65536, s128.ctx = 131072;
+    const in::Estimate e16 = m->estimate(h, s16, "coder-iq1_m");
+    const in::Estimate e64 = m->estimate(h, s64, "coder-iq1_m");
+    const in::Estimate e128 = m->estimate(h, s128, "coder-iq1_m");
+    EXPECT(holds(e16.per_agent, 19.0) && holds(e64.per_agent, 13.2) && holds(e128.per_agent, 7.3));
+    EXPECT(e16.per_agent.hi > e64.per_agent.hi && e64.per_agent.lo > e128.per_agent.hi);
     // another chip of the backend: plus or minus 30 %, and a lower centre with less memory bandwidth
     in::Hardware pro = h;
     pro.cpu = "Apple M4 Pro";
@@ -121,10 +130,28 @@ void test_estimates() {
     future.cpu = "Apple M9";
     EXPECT(m->estimate(future, s, "coder-iq1_m").decode.hi == 0 &&
            !m->estimate(future, s, "coder-iq1_m").setup.empty());
-    EXPECT(m->estimate(h, s, "ornith-1.5-35b-a3b").decode.hi == 0);
+    EXPECT(m->estimate(h, s, "unknown-model").decode.hi == 0);
 }
 
-// engine/model/gguf.cpp opens part i of a split as <prefix of part 1>-<i>-of-<n>.gguf (tests/test_gguf.cpp)
+// Ornith and Bolt have M1 Max 32 GB anchors and scale down with longer context
+void test_ornith_bolt_estimates() {
+    in::Hardware h = mac(32);
+    h.disk_speed = {true, 0, 0, 7550, "", 6700};
+    const in::Module* m = in::find_module(h);
+    EXPECT(m != nullptr);
+    if (!m) return;
+    const in::Settings s = m->recommend(h);
+    const in::Estimate orn = m->estimate(h, s, "ornith-1.5-35b-a3b");
+    const in::Estimate bolt = m->estimate(h, s, "nemotron-bolt-74b-a9b-24gb");
+    EXPECT(holds(orn.decode, 32.4) && holds(orn.prefill, 370.9) && orn.context_tokens == 16000);
+    EXPECT(holds(bolt.decode, 17.9) && holds(bolt.prefill, 156.3) && bolt.context_tokens == 16000);
+    in::Settings s64 = s;
+    s64.ctx = 65536;
+    EXPECT(m->estimate(h, s64, "ornith-1.5-35b-a3b").per_agent.hi < orn.per_agent.hi);
+    EXPECT(m->estimate(h, s64, "nemotron-bolt-74b-a9b-24gb").per_agent.hi < bolt.per_agent.hi);
+}
+
+// engine/gguf/gguf.cpp opens part i of a split as <prefix of part 1>-<i>-of-<n>.gguf (tests/test_gguf.cpp)
 void test_split_names() {
     static const std::regex re(R"((.*)-(\d{5})-of-(\d{5})\.gguf$)");
     for (const in::CatalogEntry& e : in::embedded_catalog()) {
@@ -219,6 +246,7 @@ int main(int argc, char** argv) {
             TempDir dir("mac");
             test_module();
             test_estimates();
+            test_ornith_bolt_estimates();
             test_limits();
             test_split_names();
             test_mac_entries();

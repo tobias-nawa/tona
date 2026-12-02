@@ -1,0 +1,15 @@
+"""data/modeldb (model records, offer data and schemas) feeds tona_offer and the offer gate, not an engine binary with a
+golden check: unit and installer tests, no GPU golden."""
+
+import select_rules
+
+
+def test_modeldb_files_need_no_golden_but_the_unit_and_installer_tests():
+    for path in ("data/modeldb/offer.json", "data/modeldb/models/ornith-1.5-35b-a3b.json", "data/modeldb/schema.json"):
+        verdict = select_rules.outside_engine(path)
+        assert verdict is not None and verdict.cls == "C1" and not verdict.everything
+        assert verdict.goldens == [] and verdict.unit_all and verdict.installer and verdict.python
+
+
+def test_other_data_still_triggers_everything():
+    assert select_rules.outside_engine("data/unknown/file.bin").everything
