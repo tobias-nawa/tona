@@ -1,5 +1,7 @@
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <stdexcept>
 
@@ -8,13 +10,13 @@
 #include "backends/cuda/miss_promote.h"
 #include "backends/cuda/offload_split.h"
 #include "backends/cuda/q4_seq.h"
+#include "backends/cuda/route_trace.h"
 #include "base/env.h"
 #include "core/memory/snap_layout.h"
 #include "gguf/quant.h"
 #include "models/qwen4exp/ple.h"
 
 namespace tona::cuda {
-
 namespace {
 
 using Clock = std::chrono::steady_clock;
@@ -321,6 +323,12 @@ Q4OffloadEngine::Q4OffloadEngine(const Q4Weights& w, const Hparams& h) : w_(w), 
     h_xmeta_.alloc(B * (h_.d / 32) * sizeof(cpu::Q8Meta));
     h_work_.alloc(3 * work_cap_ * sizeof(int));
     h_cpu_fix_.alloc(B * h_.d * sizeof(int64_t));
+    la_.init(B, h_.n_expert);
+    pf_max_ = static_cast<int>(env::integer("TONA_CUDA_PREFETCH", kPrefetchCoder));
+    if (env::integer("TONA_CUDA_PREFETCH_GATE", 1) == 0) pf_gate_.disable();
+    pf_rank_ = static_cast<int>(env::integer("TONA_CUDA_PREFETCH_RANK", 8));
+    pf_mask_.assign(h_.n_expert, 0);
+    pf_seen_.assign(h_.n_expert, 0);
     d_work_.alloc(3 * work_cap_ * sizeof(int));
     d_cpu_fix_.alloc(B * h_.d * sizeof(int64_t));
     dev_bytes_ = d_work_.bytes() + d_cpu_fix_.bytes();
@@ -357,7 +365,8 @@ void Q4OffloadEngine::copy_route_d2h(const int* d_exp_ids, const float* d_exp_w,
 }
 
 void Q4OffloadEngine::plan_layer(uint32_t l, int nb, LayerWorkPlan& plan, cudaStream_t compute_st) {
-    cuda_check(cudaEventSynchronize(ev_route_), "q4 sync ev_route");
+    route_wait_.measure([&] { cuda_check(cudaEventSynchronize(ev_route_), "q4 sync ev_route"); });
+    pf_gate_.tick(l, nb, steady_ms());
     const int nu = static_cast<int>(h_.n_expert_used);
     const int* ids = h_exp_ids_.as<int>();
     const float* ew = h_exp_w_.as<float>();
@@ -365,6 +374,8 @@ void Q4OffloadEngine::plan_layer(uint32_t l, int nb, LayerWorkPlan& plan, cudaSt
     int* g_slots = tmap + work_cap_;
     int* g_xidx = tmap + 2 * work_cap_;
     LruCache& cache = caches_[l];
+    trace_route(l, nb, nu, ids, cache, la_.candidates(l, nb));
+    la_.observe(l, nb, nu, ids, cache);
 
     std::fill(pinned_mask_.begin(), pinned_mask_.end(), 0);
     std::fill(miss_pos_.begin(), miss_pos_.end(), -1);
@@ -372,6 +383,7 @@ void Q4OffloadEngine::plan_layer(uint32_t l, int nb, LayerWorkPlan& plan, cudaSt
     plan.cpu_exps.clear();
     plan.fill_exps.clear();
     plan.fill_slots.clear();
+    const auto miss0 = stats_.misses;
     for (int b = 0; b < nb; ++b) {
         for (int k = 0; k < nu; ++k) {
             const int e = ids[b * nu + k];
@@ -396,12 +408,18 @@ void Q4OffloadEngine::plan_layer(uint32_t l, int nb, LayerWorkPlan& plan, cudaSt
     }
     mark_hit_work(plan, compute_st, ev_fill_done_[l]);
     const int n_miss = static_cast<int>(plan.cpu_exps.size());
-    const int keep = choose_keep(cpu_keep_, share_, n_miss);
+    price_.plan();
+    int keep = choose_keep(cpu_keep_, live_share(), n_miss, tokens_per_miss(stats_.misses - miss0, n_miss), nb);
+    if (cpu_keep_ == kKeepAuto && keep == 0 && n_miss > 0 && price_.probe_due()) {
+        keep = 1;
+        price_.probed();
+    }  // measure the CPU again
     if (keep >= 0 && n_miss > keep) promote_misses(l, nb, nu, keep, plan);
     q4_fill_cpu_w(ids, ew, miss_pos_, nb, nu, plan);
     stats_.cpu_experts += plan.n_cpu_exps;
     const int eff_fill_k = cache.has_empty() ? std::max(fill_k_, 8) : fill_k_;
     q4_choose_fills(cache, eff_fill_k, plan.cpu_exps, pinned_mask_, plan);
+    prefetch_next(l, nb);
     cuda_check(cudaMemcpyAsync(d_work_.raw(), h_work_.as<int>(), 3 * work_cap_ * sizeof(int), cudaMemcpyHostToDevice,
                                compute_st),
                "q4 h2d work");
@@ -432,6 +450,8 @@ void Q4OffloadEngine::run_cpu_misses(uint32_t l, int nb, const LayerWorkPlan& pl
                             plan.cpu_w.data()};
     cpu::experts_ffn_fix(args, h_cpu_fix_.as<int64_t>(), cpu_scratch_);
     stats_.cpu_s += std::chrono::duration<double>(Clock::now() - t0).count();
+    price_.observe(1000.0 * std::chrono::duration<double>(Clock::now() - t0).count(),
+                   base_share().cpu_call(plan.n_cpu_exps, tokens_per_miss(pairs_of(plan.cpu_w), plan.n_cpu_exps), nb));
 }
 
 void Q4OffloadEngine::finish_layer(uint32_t l, int nb, const LayerWorkPlan& plan, cudaStream_t compute_st) {

@@ -8,8 +8,11 @@
 
 #include "backends/cuda/device.h"
 #include "backends/cuda/offload.h"
+#include "backends/cuda/prefetch_gate.h"
+#include "backends/cuda/price_track.h"
 #include "backends/cuda/q4_plan.h"
 #include "backends/cuda/q4_weights.h"
+#include "backends/cuda/route_wait.h"
 #include "core/backend.h"
 #include "cpu/experts/experts.h"
 #include "models/qwen4exp/qwen4exp.h"
@@ -102,10 +105,27 @@ public:
     const int64_t* d_cpu_fix() const { return d_cpu_fix_.as<int64_t>(); }
     size_t allocated_bytes() const { return dev_bytes_; }
     const OffloadStats& stats() const { return stats_; }
+    Lookahead& lookahead() { return la_; }
+    cudaEvent_t route_event() const { return ev_route_; }
+    // The calibrated prices at the load of the CPU measured while running
+    // The calibrated prices of the wait mode of the pool, hot ones where the layers are shorter than the team parks
+    ShareModel base_share() const { return share_.at(pool_spinning(), 1000.0 * pf_gate_.recent_layer_ms()); }
+    ShareModel live_share() const { return base_share().scaled(price_.scale()); }
+    // Whether the lookahead runs for the next layer of a pass of nb tokens: for the statistics, or while the prefetch
+    // is on and the rule (prefetch_gate.h) does not pause it
+    bool lookahead_wanted(int nb) const {
+        return la_.stats_on() || (prefetch_active() && pf_gate_.allow(share_.pcie_per, live_share().cpu_one(nb), nb));
+    }
+
+    // Prefetch is for the promotion path: with every miss on the CPU (a cheap CPU call) the copies would only compete
+    bool prefetch_active() const { return pf_max_ > 0 && !(cpu_keep_ == kKeepAuto && live_share().cheap_cpu_call()); }
+    // Before copy_route_d2h: the candidates of the next layer were computed for this one
 
 private:
     // Misses beyond cpu_keep_ are copied into victim slots before the layer's kernel and computed by the GPU
     void promote_misses(uint32_t l, int nb, int nu, int keep, LayerWorkPlan& plan);
+    // Copies the experts that the lookahead predicts for layer l + 1 into victim slots of its cache (copy stream)
+    void prefetch_next(uint32_t l, int nb);
     void calibrate_share();
 
     const Q4Weights& w_;
@@ -113,6 +133,13 @@ private:
     int fill_k_ = 2;
     int cpu_keep_ = -1;  // TONA_CUDA_CPU_KEEP: -1 no promotion, k misses left to the CPU, kKeepAuto the share_ model
     ShareModel share_;
+    Lookahead la_;
+    RouteWait route_wait_;  // TONA_ROUTE_WAIT=1 (route_wait.h)
+    PriceTracker price_;    // the measured load of the CPU as a scale on its calibrated prices (price_track.h)
+    PrefetchGate pf_gate_;  // the prefetch pauses while a copy costs more than a third of a layer (prefetch_gate.h)
+    int pf_max_ = 0;        // TONA_CUDA_PREFETCH: experts copied ahead per layer (0: off)
+    int pf_rank_ = 8;       // TONA_CUDA_PREFETCH_RANK: candidates per token that are looked at
+    std::vector<uint8_t> pf_mask_, pf_seen_;
     size_t work_cap_ = 0;
     CudaStream copy_stream_;
     cudaEvent_t ev_route_ = nullptr;
