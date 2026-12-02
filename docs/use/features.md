@@ -92,10 +92,10 @@ Details in [how-it-works](../how-it-works.md#how-the-engine-computes).
 
 - `tona` checks for a release, installs it, restarts the server and goes back if it does not start; checks are off until
   switched on ([update.md](update.md)).
-- Only releases with a minisign signature of one of two keys compiled into the program are accepted. The public keys are
-  not set yet, so a build trusts no release today (`partial`, [engine/update/keys.h](../../engine/update/keys.h)).
+- Only releases with a minisign signature of one of two keys compiled into the program are accepted
+  ([engine/update/keys.h](../../engine/update/keys.h)).
 - Releases are built reproducibly in a pinned container, attested, and published after the maintainer signs them locally
-  ([release.md](../maintain/release.md)). The workflow has not run on GitHub yet (`partial`).
+  ([release.md](../maintain/release.md)).
 
 ## Contributing and gates
 
