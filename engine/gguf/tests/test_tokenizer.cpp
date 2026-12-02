@@ -250,6 +250,12 @@ void test_pixtral_vocabulary(const Fixture& f) {
     v.write(f.dir.path() / "qw.gguf");
     const tona::Gguf g2((f.dir.path() / "qw.gguf").string());
     EXPECT((Tokenizer(g2).encode("xyz") == Ids_t{'x', 'y', 'z'}));
+    // Kolibri's "qwen2": same split without marks as letters; a plain word gives the same ids
+    v.pre = "qwen2";
+    v.write(f.dir.path() / "qw2.gguf");
+    const tona::Gguf g3((f.dir.path() / "qw2.gguf").string());
+    EXPECT((Tokenizer(g3).encode("xyz") == Ids_t{'x', 'y', 'z'}));
+    EXPECT((Tokenizer(g3).encode("hello world") == Ids_t{f.id.hello, f.id.space_world}));
 }
 
 }  // namespace

@@ -3,6 +3,7 @@
 #include <stdexcept>
 
 #include "models/inkling/inkling2_loop.h"
+#include "models/kolibri1/kolibri1.h"
 #include "models/nemotron_h/nemotron_h_moe.h"
 #include "models/qwen35moe/qwen35moe.h"
 #include "models/qwen4exp/qwen4exp.h"
@@ -22,6 +23,8 @@ std::unique_ptr<ModelBase> load_model(const std::string& path) {
             return std::make_unique<NemotronHMoeModel>(path);
         case ArchId::Inkling2Loop:
             return std::make_unique<Inkling2LoopModel>(path);
+        case ArchId::Kolibri1:
+            return std::make_unique<Kolibri1Model>(path);
     }
     throw std::logic_error("unhandled ArchId");
 }

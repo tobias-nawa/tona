@@ -104,6 +104,7 @@ public:
     double get_float(const std::string& key) const;
     std::string get_string(const std::string& key) const;
     std::vector<int64_t> get_int_array(const std::string& key) const;
+    std::vector<bool> get_bool_array(const std::string& key) const;
     bool has(const std::string& key) const { return kv_.contains(key); }
 
 private:

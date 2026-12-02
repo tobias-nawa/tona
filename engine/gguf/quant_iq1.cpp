@@ -24,7 +24,13 @@ struct BlockIQ1S {
     uint8_t qs[QK_K / 8];
     uint16_t qh[QK_K / 32];
 };
-static_assert(sizeof(BlockIQ2XS) == 74 && sizeof(BlockIQ1S) == 50);
+// IQ1_M has no d of its own: the four high nibbles of the 16-bit scale words hold the f16 super-scale
+struct BlockIQ1M {
+    uint8_t qs[QK_K / 8];
+    uint8_t qh[QK_K / 16];
+    uint16_t scales[QK_K / 64];
+};
+static_assert(sizeof(BlockIQ2XS) == 74 && sizeof(BlockIQ1S) == 50 && sizeof(BlockIQ1M) == 56);
 
 void deq_iq2_xs(const BlockIQ2XS* x, float* y, int64_t k) {
     for (int64_t i = 0; i < k / QK_K; i++) {
@@ -62,11 +68,39 @@ void deq_iq1_s(const BlockIQ1S* x, float* y, int64_t k) {
     }
 }
 
+void deq_iq1_m(const BlockIQ1M* x, float* y, int64_t k) {
+    for (int64_t i = 0; i < k / QK_K; i++) {
+        const uint16_t* sc = x[i].scales;
+        const uint16_t scale16 =
+            (uint16_t)((sc[0] >> 12) | ((sc[1] >> 8) & 0x00f0) | ((sc[2] >> 4) & 0x0f00) | (sc[3] & 0xf000));
+        const float d = fp16_to_fp32(scale16);
+        const uint8_t* qs = x[i].qs;
+        const uint8_t* qh = x[i].qh;
+        for (int ib = 0; ib < QK_K / 32; ++ib) {
+            const float dl[2] = {d * (float)(2 * ((sc[ib / 2] >> (6 * (ib % 2) + 0)) & 0x7) + 1),
+                                 d * (float)(2 * ((sc[ib / 2] >> (6 * (ib % 2) + 3)) & 0x7) + 1)};
+            const uint16_t idx[4] = {
+                (uint16_t)(qs[0] | ((qh[0] << 8) & 0x700)), (uint16_t)(qs[1] | ((qh[0] << 4) & 0x700)),
+                (uint16_t)(qs[2] | ((qh[1] << 8) & 0x700)), (uint16_t)(qs[3] | ((qh[1] << 4) & 0x700))};
+            const float delta[4] = {qh[0] & 0x08 ? -IQ1S_DELTA : IQ1S_DELTA, qh[0] & 0x80 ? -IQ1S_DELTA : IQ1S_DELTA,
+                                    qh[1] & 0x08 ? -IQ1S_DELTA : IQ1S_DELTA, qh[1] & 0x80 ? -IQ1S_DELTA : IQ1S_DELTA};
+            for (int l = 0; l < 4; ++l) {
+                const auto* grid = reinterpret_cast<const int8_t*>(tables::iq1s_grid + idx[l]);
+                for (int j = 0; j < 8; ++j) y[j] = dl[l / 2] * ((float)grid[j] + delta[l]);
+                y += 8;
+            }
+            qs += 4;
+            qh += 2;
+        }
+    }
+}
+
 }  // namespace
 
 bool dequantize_iq1_xs(uint32_t type, const void* src, float* dst, int64_t n) {
     if (type == kTypeIq2Xs) return deq_iq2_xs(static_cast<const BlockIQ2XS*>(src), dst, n), true;
     if (type == kTypeIq1S) return deq_iq1_s(static_cast<const BlockIQ1S*>(src), dst, n), true;
+    if (type == kTypeIq1M) return deq_iq1_m(static_cast<const BlockIQ1M*>(src), dst, n), true;
     return false;
 }
 
