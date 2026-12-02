@@ -33,6 +33,7 @@ media = ["base", "gguf", "models", "core"]
 "backends/hip/tools" = [
     "base", "gguf", "cpu", "models", "models/*", "core", "server", "backends", "backends/hip", "backends/hip/models/*",
 ]
+"backends/cpu" = ["base", "gguf", "cpu", "models", "models/*", "core"]
 "backends/metal" = ["base", "gguf", "cpu", "models", "models/*", "core"]
 "backends/cuda" = ["base", "gguf", "cpu", "models", "models/*", "core"]
 # The generated registration of every backend of the build (register_all.cpp), linked by the programs only

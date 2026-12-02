@@ -51,6 +51,8 @@ const char* const kUsageDev =
     "  --repo DIR         engine repository (default: the one above the program, or the current one);\n"
     "                     without one, tona setup installs the signed release\n"
     "  --release          install the signed release even inside a checkout\n"
+    "  --backend NAME     set up this backend instead of the one the hardware picks (cpu: processor only, for tests)\n"
+    "  --no-service       release: write no service unit and no login agent (containers, CI)\n"
     "  --model-from DIR   verify and link an existing model download instead of fetching it again\n"
     "  --dump-pages       print every page and state of the guided setup as text at 80 x 24 (documentation)\n";
 
@@ -69,7 +71,8 @@ std::string* value_slot(Options& o, const std::string& a) {
         {"--model-from", &o.model_from}, {"--install-dir", &o.install_dir},
         {"--models-dir", &o.models_dir}, {"--cache-dir", &o.cache_dir},
         {"--priority", &o.priority},     {"--use", &o.use},
-        {"--updates", &o.updates},       {"--port", &o.port}};
+        {"--updates", &o.updates},       {"--port", &o.port},
+        {"--backend", &o.backend}};
     for (const auto& [name, slot] : values)
         if (a == name) return slot;
     return nullptr;
@@ -94,7 +97,8 @@ bool* flag_slot(Options& o, const std::string& a) {
                                                    {"--help-dev", &o.help_dev},
                                                    {"--dump-pages", &o.dump_pages},
                                                    {"--no-modify-path", &o.no_modify_path},
-                                                   {"--modify-path", &o.modify_path}};
+                                                   {"--modify-path", &o.modify_path},
+                                                   {"--no-service", &o.no_service}};
     for (const auto& [name, slot] : flags)
         if (a == name) return slot;
     return nullptr;
