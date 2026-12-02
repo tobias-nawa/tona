@@ -27,7 +27,7 @@ into `work/diag` (no measurable cost; up to ~45 GB per fault; newest dump kept, 
 | Change | Pull request runs | After the merge (push to `main`) |
 |---|---|---|
 | shared engine code (`core/`, `models/`, `server/`, ...) | Linux: `engine-cpu-tests`, `ubuntu-no-gpu`, `mini-tokens`, `coverage`, `clang-tidy` on the changed files | every job, `clang-tidy` on all files |
-| a Windows source (`*win32*`, `*windows*`) or a CMake file | the above plus `engine-windows`, `engine-windows-cuda` | every job |
+| a Windows source (`*win32*`, `*windows*`) or a CMake file | the above plus `engine-windows`, `engine-windows-cuda`, `release-build-windows` | every job |
 | a macOS source (`*macos*`, `*.mm`) or a CMake file | the above plus `engine-macos` | every job |
 | `installer/`, `engine/update/` | Linux jobs, `engine-windows`, `engine-openssl4` (update parsers: also sanitizers, fuzz) | every job |
 | a backend (`backends/cuda`, `metal`) | its build: `engine-windows-cuda`, `engine-macos` | every job |

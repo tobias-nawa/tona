@@ -7,6 +7,7 @@
 
 #include "core/module.h"
 #include "core/shell_path.h"
+#include "core/win/user_path.h"
 #include "testing/test_support.h"
 #include "tui.h"
 #include "update/tests/update_testkit.h"
@@ -53,29 +54,54 @@ std::unique_ptr<in::Wizard> finished(const fs::path& home, bool release, const s
 
 std::string slurp(const fs::path& p) { return read_file(p.string()); }
 
+// The screen without whitespace: a long native path (Windows has no ~) wraps the hint across lines
+std::string unwrapped(const std::string& screen) {
+    std::string out;
+    for (const char c : screen)
+        if (c != ' ' && c != '\n') out += c;
+    return out;
+}
+
 void test_rows_toggle_and_apply() {
     TempDir dir("finish-apply");
     const fs::path& home = dir.path();
+    // Windows: the "user PATH" is a file here; no test reads or writes the registry of the machine it runs on
+    const fs::path user_path = home / "user-path.txt";
+    set_env("TONA_USER_PATH_FILE", user_path.string().c_str());
     auto w = finished(home, true, "/usr/bin");
     std::string screen = w->screen_text();
     EXPECT(screen.starts_with("Tona is installed") && screen.contains("all ") && screen.contains(" steps done"));
+#ifdef _WIN32
+    EXPECT(screen.contains("Last two things") && screen.contains("[x] Add"));
+    EXPECT(screen.contains("your user PATH") && !screen.contains("~/.zshrc"));
+    EXPECT(screen.contains(in::user_path_note()));
+#else
     EXPECT(screen.contains("Last two things") && screen.contains("[x] Add ~/.local/bin to PATH in ~/.zshrc"));
     EXPECT(screen.contains("adds a marked block; tona uninstall removes it"));
+#endif
     EXPECT(screen.contains("[x] Check for updates once a day") && screen.contains("nothing installs without your ok"));
-    EXPECT(!fs::exists(home / ".zshrc"));  // nothing is written before Enter
-    w->press(Event::Character(' '));       // switch the PATH row off, then on again
-    EXPECT(w->screen_text().contains("[ ] Add ~/.local/bin"));
+    EXPECT(!fs::exists(home / ".zshrc") && !fs::exists(user_path));  // nothing is written before Enter
+    w->press(Event::Character(' '));                                 // switch the PATH row off, then on again
+    EXPECT(w->screen_text().contains("[ ] Add"));
     w->press(Event::Character(' '));
-    EXPECT(w->screen_text().contains("[x] Add ~/.local/bin"));
+    EXPECT(w->screen_text().contains("[x] Add"));
     w->press(Event::ArrowDown);
     w->press(Event::Character(' '));  // the update checks off
     EXPECT(w->screen_text().contains("[ ] Check for updates"));
     w->press(Event::Return);
-    EXPECT(slurp(home / ".zshrc").contains("# >>> tona >>>"));
     screen = w->screen_text();
+#ifdef _WIN32
+    // The step wrote the planned change to the user PATH (here: the file), and no shell profile
+    EXPECT(!fs::exists(home / ".zshrc") && slurp(user_path).contains(".local"));
+    EXPECT(screen.starts_with("Tona is ready") && !screen.contains("tona setup") && screen.contains("What next"));
+    EXPECT(screen.contains("✓ added to your user PATH, open a new terminal"));
+#else
+    EXPECT(slurp(home / ".zshrc").contains("# >>> tona >>>"));
     EXPECT(screen.starts_with("Tona is ready") && !screen.contains("tona setup"));
     EXPECT(screen.contains("What next") && screen.contains("✓ added to PATH in ~/.zshrc, open a new terminal"));
+#endif
     EXPECT(slurp(home / "root/state.json").contains("\"checks\":false"));
+    unset_env("TONA_USER_PATH_FILE");
 }
 
 void test_unticked_path_writes_nothing_and_shows_the_hint() {
@@ -88,7 +114,12 @@ void test_unticked_path_writes_nothing_and_shows_the_hint() {
     w->press(Event::Return);
     EXPECT(!fs::exists(home / ".zshrc"));
     const std::string screen = w->screen_text();
-    EXPECT(screen.contains("is not in your PATH. Add it:") && screen.contains("fish_add_path ~/.local/bin"));
+    EXPECT(unwrapped(screen).contains("isnotinyourPATH."));
+#ifdef _WIN32
+    EXPECT(unwrapped(screen).contains("EnvironmentVariables") && !screen.contains("fish_add_path"));
+#else
+    EXPECT(screen.contains("fish_add_path ~/.local/bin"));
+#endif
 }
 
 // The error of a root open to others: the chmod command is on the screen in full width, however long the path is
@@ -161,13 +192,40 @@ void test_hidden_rows() {
     EXPECT(!screen.contains("Last two things") && screen.contains("What next"));
 }
 
+// A long Windows bin_dir (no ~ shortening) wraps across lines on What next instead of clipping at column 80
+void test_windows_long_path_hint_wraps() {
+    TempDir dir("finish-win-wrap");
+    const fs::path home = dir.path() / std::string(70, 'h');
+    fs::create_directories(home);
+    in::Start st;
+    st.h = ref_pc(), st.module = in::find_module(st.h), st.match = in::match_hw_class(st.h);
+    st.recommended = st.module->recommend(st.h), st.selection = in::default_selection(st.match.cls);
+    st.settings = in::apply_selection(st.recommended, st.selection);
+    in::Target t = in::release_target((home / "root").string());
+    t.windows = true, t.repo = (home / "repo").string(), t.bin_dir = (home / ".local/bin").string();
+    auto w = std::make_unique<in::Wizard>(std::move(st), in::Options{}, t);
+    in::PathEnv env;
+    env.home = home.string(), env.path = "/usr/bin";
+    w->set_path_env(env);
+    w->stage_finished();
+    w->press(Event::Character(' '));
+    w->press(Event::Return);
+    const std::string screen = w->screen_text();
+    EXPECT(unwrapped(screen).contains("isnotinyourPATH."));
+    EXPECT(unwrapped(screen).contains("EnvironmentVariables") && !screen.contains("fish_add_path"));
+}
+
 }  // namespace
 
 int main() {
+    // Every test of this file runs with a file as the user PATH of Windows, never the registry
+    TempDir user_path_dir("finish-user-path");
+    set_env("TONA_USER_PATH_FILE", (user_path_dir.path() / "user-path.txt").string().c_str());
     test_failed_finish_task_shows_its_cause();
     return run("finish", [] {
         test_rows_toggle_and_apply();
         test_unticked_path_writes_nothing_and_shows_the_hint();
+        test_windows_long_path_hint_wraps();
         test_failed_step_shows_the_whole_error();
         test_hidden_rows();
         return 0;

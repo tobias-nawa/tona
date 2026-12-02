@@ -1,6 +1,37 @@
-# Building on Windows
+# Windows
 
-The core engine (`tona-server.exe`, `tona-check.exe`, `tona-bench.exe`, CPU reference), updater (`tona_update`), guided setup (`tona setup`), and control centre (`tona.exe`) build natively on Windows 11 with MSVC and pass their unit tests (CI job `engine-windows` in `.github/workflows/tests.yml`). No GPU backend exists on Windows yet; see [cuda.md](../backends/cuda.md) and [blueprint.md](../backends/blueprint.md) to start one.
+Tona runs on Windows 11 x64 with an NVIDIA GPU of compute capability 8.0 or newer through the CUDA backend (tier 3,
+experimental: [backends/README.md](../backends/README.md#tiers)). The core engine (`tona-server.exe`, `tona-check.exe`,
+`tona-bench.exe`, CPU reference), updater, guided setup and control centre (`tona.exe`) build natively with MSVC and pass
+their unit tests (CI job `engine-windows` in `.github/workflows/tests.yml`); the CUDA backend is built by `engine-windows-cuda`.
+
+## Install
+
+Needs a Windows 11 x64 PC with an NVIDIA GPU of compute capability 8.0 or newer and a current display driver. No Git,
+no Visual Studio, no CUDA Toolkit.
+
+```powershell
+Invoke-WebRequest https://github.com/tobias-nawa/tona/releases/latest/download/windows-x86_64-cuda-tona.exe -OutFile tona.exe
+.\tona.exe
+```
+
+`tona.exe` is the installer and the program in one (`tona setup`; [installer.md](installer.md)). It is not signed with a
+Windows certificate, so SmartScreen asks once ("More info", "Run anyway"); the proof is the signature of the release
+manifest, which `tona.exe` checks before it installs anything ([update.md](update.md#checking-a-release-by-hand)). What it does:
+
+1. Detects the GPU (`nvidia-smi`), recommends models, shows the plan, and asks.
+2. Fetches the signed release, checks the minisign signature of `manifest.json` and the SHA-256 of every file, installs
+   `tona.exe` and `tona-server.exe` into `%LOCALAPPDATA%\tona\versions\<version>\bin` and points the junction `current` at it.
+   Nothing is installed as administrator.
+3. Installs the Microsoft Visual C++ runtime (OpenMP, `vcomp140.dll`) if it is missing: downloads `vc_redist.x64.exe`
+   from Microsoft, runs it only if its Authenticode signature is valid and Microsoft's, and Windows asks for
+   administrator rights.
+4. Downloads and verifies the models, writes the settings and the API key.
+5. With "At login": registers `tona start` in the `Run` key of your user and starts the server in the background now
+   (`tona start` otherwise).
+
+Then `tona status`, `tona start`, `tona stop`, `tona update`, `tona uninstall` ([commands below](#install-and-run-user-path)).
+Open a new terminal afterwards: `tona` is then on your `PATH`.
 
 ## Build from source
 
@@ -116,19 +147,19 @@ WSL2 runs through the Windows WDDM driver (`/dev/dxg`) and Hyper-V memory/I/O vi
 
 ## Install and run (user path)
 
-A Windows release is one zip per version, platform `windows-x86_64-cuda` (one build for NVIDIA GPUs of compute
-capability 8.0 and newer). `tona setup` installs it under `%LOCALAPPDATA%\tona`, the same layout as on Linux:
+The Windows release has the platform `windows-x86_64-cuda` (one build for NVIDIA GPUs of compute capability 8.0 and
+newer). `tona setup` installs it under `%LOCALAPPDATA%\tona`, the same layout as on Linux:
 
 | Path | Content |
 |---|---|
-| `versions\<v>\bin\` | `tona.exe`, `tona-server.exe` and the DLLs below |
+| `versions\<v>\bin\` | `tona.exe`, `tona-server.exe`, the licence texts |
 | `current` | directory junction to the active version (no administrator needed); `current\bin` is the folder of the command |
 | `models\`, `prompt-cache\`, `profiles\` | models, checkpoints, expert profiles |
 | `config\` | `tona.conf` and `api-key` |
 | `state\` | `server.pid`, `server.log`, launch history |
 
-Add `%LOCALAPPDATA%\tona\current\bin` to your `PATH` once (Settings, Environment variables); `tona setup` does not edit
-it. `TONA_INSTALL_DIR` moves the root.
+`tona setup` adds `%LOCALAPPDATA%\tona\current\bin` to your user `PATH` (value `Path` of `HKCU\Environment`, once, if you
+keep "command tona" ticked on the last page); `tona uninstall` removes the entry. `TONA_INSTALL_DIR` moves the root.
 
 | Command | What it does on Windows |
 |---|---|
@@ -141,18 +172,13 @@ it. `TONA_INSTALL_DIR` moves the root.
 
 Stopping ends the process at once (no graceful shutdown); checkpoints on the SSD are written during the session.
 
-### DLLs of the release zip
+### Runtime files
 
-`tona-server.exe` links `cudart` dynamically and loads `cublasLt` at run time (`engine/backend/cuda/cublaslt.h`); the
-NVIDIA display driver brings neither. The zip therefore carries `cudart64_13.dll` and `cublasLt64_13.dll` of the CUDA
-13.5 toolkit, and the OpenSSL 3 DLLs (`libssl-3-x64.dll`, `libcrypto-3-x64.dll`).
+The release ships two programs and no DLL. The C runtime (`/MT`), the CUDA runtime (`cudart_static`) and OpenSSL are
+linked in. The programs import only Windows system DLLs, `nvcuda.dll` (the NVIDIA display driver) and `vcomp140.dll`
+(OpenMP of the Visual C++ Redistributable, which the setup installs when it is missing); the release build checks this
+with `dumpbin /dependents` ([release.md](../maintain/release.md#windows-runtime-files)).
 
-| File | Terms |
-|---|---|
-| `cudart64_13.dll` | listed in Attachment A of the [CUDA Toolkit EULA](https://docs.nvidia.com/cuda/eula/index.html) (section 2.6, "cudart.dll"; names with version or architecture are covered): may be distributed with applications you develop |
-| `cublasLt64_13.dll` | same attachment ("cublasLt.dll") |
-| OpenSSL 3 DLLs | Apache-2.0, redistribution with the licence text and notices |
-
-Conditions of the EULA that apply: the application has material additional functionality beyond the files (section
-1.1.2), the files are used only by the application, and the NVIDIA EULA text goes into the zip next to the DLLs. The
-release workflow for Windows is not written yet; this table is the checklist for it.
+cuBLASLt is not shipped. `tona-server.exe` loads `cublasLt64_13.dll` (or `_12`) from its own folder or from
+`%CUDA_PATH%\bin` by absolute path only, never through `PATH`, and prints which file it loaded; without one it runs its
+own kernels. A CUDA Toolkit on the PC gives it the library.
