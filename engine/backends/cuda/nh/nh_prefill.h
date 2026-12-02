@@ -9,6 +9,7 @@
 
 #include "backends/cuda/cublaslt.h"
 #include "backends/cuda/device.h"
+#include "backends/cuda/grouped_experts.h"
 #include "backends/cuda/nh/nh_seq.h"
 #include "backends/cuda/nh/nh_weights.h"
 #include "backends/cuda/prefill.h"
@@ -97,6 +98,9 @@ private:
     };
     void run_one_expert(const NhDevMoe& dm, const ExpPtrs& ep, const ExpBucket& bk, cudaStream_t st);
     void run_one_expert_slice(const NhDevMoe& dm, const ExpJob& job, int s_idx, size_t max_slice_a);
+    void finish_moe_layer(const NhDevMoe& dm, int n_tok, cudaStream_t st);
+    bool run_grouped(const NhDevMoe& dm, const GxWeights& gw, const std::vector<std::pair<int, int>>& experts,
+                     cudaStream_t st);
     void run_experts_parallel(const NhDevMoe& dm, const std::vector<ExpJob>& jobs, cudaStream_t st);
     void enqueue_host_batch(const NhHostMoeExps& he, const std::vector<int>& host_exps, size_t start, size_t cnt,
                             int buf_idx);
@@ -117,6 +121,8 @@ private:
     std::vector<uint32_t> mamba_idx_map_;
     std::vector<uint32_t> attn_idx_map_;
     CublasLt lt_;
+    GroupedExperts gx_;
+    bool own_moe_ = true;
     DevBuf pool_;
     Workspace m_{};
     size_t stage_exp_stride_ = 0;

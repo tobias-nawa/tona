@@ -37,7 +37,7 @@ ForegroundPlan plan_foreground(const Env& env) {
                   "; run tona setup";
         return p;
     }
-    p.launch = install::server_launch(spec, env.macos);
+    p.launch = install::server_launch(spec, env.macos, env.windows);
     p.ram_gb = spec.ram_gb;
     return p;
 }
@@ -69,7 +69,8 @@ void limit_memory(double ram_gb, std::ostream& err) {
         err << "tona: could not set the memory limit of " << unit << ": " << install::trim(r.out) << "\n";
 }
 
-// macOS: the pid file that `tona stop` reads; the server keeps this pid through the exec
+// macOS and Windows: the pid file that `tona stop` reads. macOS: the server keeps this pid through the exec; Windows:
+// this process stays, the server is its child in a job that ends with it
 void write_pid_file(const Env& env) {
     std::error_code ec;
     fs::create_directories(env.state_dir, ec);
@@ -82,34 +83,61 @@ void write_pid_file(const Env& env) {
 
 }  // namespace
 
+namespace {
+
+#ifdef _WIN32
+// The server as a child that dies with this process: `tona stop` ends this process, and the job takes the server along
+// (a child of a terminated process would otherwise run on). The server gets this process's standard handles, which
+// `tona start` pointed at server.log.
+int run_in_job(const std::vector<std::string>& argv, std::ostream& err) {
+    std::string cmd;
+    for (size_t i = 0; i < argv.size(); i++) cmd += (i ? " \"" : "\"") + argv[i] + "\"";
+    HANDLE job = CreateJobObjectA(nullptr, nullptr);
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if (!job || !SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof limits))
+        return err << "tona: cannot create the job of the server: error " << GetLastError() << "\n", 1;
+    STARTUPINFOA si{};
+    si.cb = sizeof si;
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdInput = GetStdHandle(STD_INPUT_HANDLE), si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+    si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+    PROCESS_INFORMATION pi{};
+    // suspended, so that the server is in the job before it can start a child of its own
+    if (!CreateProcessA(nullptr, cmd.data(), nullptr, nullptr, TRUE, CREATE_SUSPENDED | CREATE_NO_WINDOW, nullptr,
+                        nullptr, &si, &pi)) {
+        err << "tona: cannot start " << argv[0] << ": error " << GetLastError() << "\n";
+        return 1;
+    }
+    if (!AssignProcessToJobObject(job, pi.hProcess))
+        err << "tona: the server is not in a job: error " << GetLastError() << "\n";
+    ResumeThread(pi.hThread);
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    DWORD code = 1;
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    CloseHandle(job);
+    return static_cast<int>(code);
+}
+#endif
+
+}  // namespace
+
 int run_foreground(const Env& env, std::ostream& err) {
     const ForegroundPlan p = plan_foreground(env);
     if (!p.error.empty()) return err << "tona: " << p.error << "\n", 1;
-    if (env.macos)
+    if (env.background())
         write_pid_file(env);
     else
         limit_memory(p.ram_gb, err);
 #ifdef _WIN32
     for (const auto& [name, value] : p.launch.env) _putenv_s(name.c_str(), value.c_str());
     if (_chdir(p.launch.workdir.c_str()) != 0) return err << "tona: cannot enter " << p.launch.workdir << "\n", 1;
-    std::string cmd;
-    for (size_t i = 0; i < p.launch.argv.size(); i++) {
-        if (i > 0) cmd.push_back(' ');
-        cmd += "\"" + p.launch.argv[i] + "\"";
-    }
-    STARTUPINFOA si{};
-    si.cb = sizeof si;
-    PROCESS_INFORMATION pi{};
-    if (!CreateProcessA(nullptr, cmd.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &si, &pi)) {
-        err << "tona: cannot start " << p.launch.argv[0] << ": error " << GetLastError() << "\n";
-        return 1;
-    }
-    WaitForSingleObject(pi.hProcess, INFINITE);
-    DWORD code = 1;
-    GetExitCodeProcess(pi.hProcess, &code);
-    CloseHandle(pi.hThread);
-    CloseHandle(pi.hProcess);
-    return static_cast<int>(code);
+    const int code = run_in_job(p.launch.argv, err);
+    std::error_code ec;
+    fs::remove(env.server_pid(), ec);
+    return code;
 #else
     for (const auto& [name, value] : p.launch.env) ::setenv(name.c_str(), value.c_str(), 1);
     if (::chdir(p.launch.workdir.c_str()) != 0) return err << "tona: cannot enter " << p.launch.workdir << "\n", 1;

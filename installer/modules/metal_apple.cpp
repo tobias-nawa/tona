@@ -31,8 +31,11 @@ constexpr double MODEL_GPU_GB = 20.5;
 // set the experts do not get (dense weights, KV, buffers): coder-iq1_m 26.8 GB working set less the 10.8 GB expert
 // budget of that start (same file); coder-dmt-164 keeps its 17 GB of experts resident (ungeprueft: no start log of
 // the split). Bytes per token as the Coder's (docs/backends/reference-platform.md), dmt-164 with its 17 GB of experts.
-// int8 KV cache per conversation and position: the Coder's 0.23 GB at 16K, the same model as on the PC
-// (modules/hip_gfx1200.cpp). Ornith and Bolt keep f32 KV on Metal: Ornith 45 KB/pos (10 attention + 1 MTP layer,
+// Metal QSA KV cache and indexer per conversation and position (engine/backends/metal/seq.mm): 13 QSA layers
+// (12 target + 1 MTP), f32 K and V (2 * 2 * 256) + raw indexer keys (128) + pooled blocks (128 / 4) = 61,568 B/pos
+// (~1.01 GB at 16K, ~4.03 GB at 64K).
+constexpr double KV_BYTES_PER_POS = 61568.0;
+// Read traffic per position of Ornith and Bolt (f32 KV on Metal): Ornith 45 KB/pos (10 attention + 1 MTP layer,
 // matching the 3.5K -> 15K MTP decode slope 43.0 -> 33.7 tok/s, research/measurements/2026-11-27-mac-attend-group.md,
 // a slope not measured again on the current code);
 // Bolt 60 KB/pos effective in the uniform-bandwidth model (fitted to 3.5K -> 15K grouped decode 20.3 -> 17.9 tok/s in
@@ -42,7 +45,6 @@ constexpr double MODEL_GPU_GB = 20.5;
 // decode rate was measured again on the merged branch with 256-token answers, the length of the first anchor run (32.4
 // tok/s, 2.0 tokens per pass; 128-token answers give 30.8 and 1.78 because the first tokens of a summary are accepted
 // less often; 2026-12-01-mac-offers-port.md).
-constexpr double KV_BYTES_PER_POS = 0.23e9 / 16384;
 constexpr double KV_READ_ORNITH = 45056.0, KV_READ_BOLT = 60e3;
 struct MacAnchor {
     const char* model;
