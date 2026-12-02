@@ -22,7 +22,7 @@ endif()
 
 add_library(tona_setup STATIC
     ${TONA_INSTALLER_DIR}/setup.cpp ${TONA_INSTALLER_DIR}/headless.cpp ${TONA_INSTALLER_DIR}/tui.cpp
-    ${TONA_INSTALLER_DIR}/tui_pages.cpp ${TONA_INSTALLER_DIR}/tui_room.cpp ${TONA_INSTALLER_DIR}/tui_states.cpp
+    ${TONA_INSTALLER_DIR}/tui_pages.cpp ${TONA_INSTALLER_DIR}/tui_models.cpp ${TONA_INSTALLER_DIR}/tui_room.cpp ${TONA_INSTALLER_DIR}/tui_states.cpp
     ${TONA_INSTALLER_DIR}/tui_install.cpp ${TONA_INSTALLER_DIR}/tui_finish.cpp ${TONA_INSTALLER_DIR}/tui_dump.cpp ${TONA_INSTALLER_DIR}/tui_widgets.cpp)
 target_include_directories(tona_setup PUBLIC ${TONA_INSTALLER_DIR})
 target_link_libraries(tona_setup PUBLIC tona_install_core ftxui::screen ftxui::dom ftxui::component)

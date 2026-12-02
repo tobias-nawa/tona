@@ -9,6 +9,7 @@
 #include "client/views/text.h"
 #include "client/views/ui.h"
 #include "core/licence.h"
+#include "core/policy/use_policy.h"
 
 namespace tona::client {
 
@@ -19,7 +20,13 @@ ServerView fetch_server_view(const std::string& url) {
     c.set_connection_timeout(1, 0);
     c.set_read_timeout(2, 0);
     auto res = c.Get("/status");
-    if (!res) return parse_status({}, false, httplib::to_string(res.error()));
+    if (!res) {
+        // Nothing listens: Linux refuses at once, Windows lets the loopback connect time out after a second. Either is
+        // "not running", which the state line says; an error line next to it only confuses.
+        const bool absent =
+            res.error() == httplib::Error::Connection || res.error() == httplib::Error::ConnectionTimeout;
+        return parse_status({}, false, absent ? "" : httplib::to_string(res.error()));
+    }
     if (res->status != 200) return parse_status({}, false, "HTTP " + std::to_string(res->status));
     const json status = json::parse(res->body, nullptr, false);
     if (status.is_discarded()) return parse_status({}, false, "answer is not JSON");
@@ -27,8 +34,8 @@ ServerView fetch_server_view(const std::string& url) {
 }
 
 bool is_command(const std::string& word) {
-    return word == "status" || word == "models" || word == "licence" || word == "license" || word == "use" ||
-           word == "config" || word == "doctor" || word == "help" || word == "--help" || word == "-h";
+    return word == "status" || word == "models" || word == "licence" || word == "license" || word == "accept" ||
+           word == "use" || word == "config" || word == "doctor" || word == "help" || word == "--help" || word == "-h";
 }
 
 std::string usage_text() {
@@ -42,8 +49,13 @@ std::string usage_text() {
            "  tona models [--task ID] [--json]\n"
            "                               the models: installed, to download, coming; a task without a model\n"
            "                               is listed as coming with its note (exit 0, nothing is hidden)\n"
+           "  tona models get <model> [--yes] [--json]\n"
+           "                               download a model: shows its licence and size and asks; --json prints one\n"
+           "                               event per line (licence, progress, done, error, needs_confirm)\n"
            "  tona licence <model>         the licence of a model: name, link, condition and, once the model is\n"
            "                               downloaded, the licence text stored next to its files\n"
+           "  tona accept <model>          show the use policy of a model with its licence and record that you\n"
+           "                               accept it; the download of such a model does not start before\n"
            "  tona use <model> [--yes] [--no-restart]\n"
            "                               switch the model and restart the server; --yes cuts running conversations\n"
            "  tona config get|set <key> [value] [--yes] [--no-restart] | tona config list\n"
@@ -177,7 +189,8 @@ void print_model_row(const ModelRow& r, std::ostream& out) {
         << "\n";
 }
 
-int cmd_models(std::vector<std::string> args, Services& svc, Io& io) {
+int cmd_models(std::vector<std::string> args, const Env& env, Services& svc, Io& io) {
+    if (!args.empty() && args[0] == "get") return run_models_get({args.begin() + 1, args.end()}, env, svc, io);
     const bool as_json = has_flag(args, "--json");
     const std::string task = take_option(args, "--task");
     if (!args.empty()) return *io.err << usage_text(), kExitUsage;
@@ -207,6 +220,28 @@ int cmd_licence(const std::vector<std::string>& args, const Env& env, Services& 
     const install::CatalogEntry* e = install::find_entry(model_id_arg(svc.offer(), args[0]));
     if (!e) return *io.err << "tona: unknown model '" << args[0] << "' (tona models lists them)\n", kExitUsage;
     *io.out << install::licence_text(env.models_dir, *e);
+    if (const install::UsePolicy p = install::use_policy_of(*e); !p.url.empty())
+        *io.out << "\nUse policy: " << p.name << "\n  " << p.url << "\n  tona accept " << e->id
+                << " shows it in full and records your acceptance\n";
+    return kExitOk;
+}
+
+// tona accept: the use policy of a model, shown in full and recorded on a "yes"; without a terminal nothing is accepted
+int cmd_accept(const std::vector<std::string>& args, const Env& env, Services& svc, Io& io) {
+    if (args.size() != 1) return *io.err << usage_text(), kExitUsage;
+    const std::string id = model_id_arg(svc.offer(), args[0]);
+    const install::CatalogEntry* e = install::find_entry(id);
+    if (!e) return *io.err << "tona: unknown model '" << args[0] << "' (tona models lists them)\n", kExitUsage;
+    const install::UsePolicy policy = install::use_policy_of(*e);
+    if (policy.url.empty()) return *io.out << e->id << " has no use policy: nothing to accept\n", kExitOk;
+    std::vector<std::string> limitations;
+    const Offer offer = svc.offer();  // a copy that outlives the pointer find() returns
+    if (const ModelCard* c = offer.find(id))
+        for (const std::string& w : c->weak) limitations.push_back("weaker at " + w);
+    const install::AcceptIo ui{[&](const std::string& text) { *io.out << text; }, io.ask};
+    const std::string err = install::accept_policy(*e, policy, env.models_dir, install::ModelSource{}, limitations, ui);
+    if (!err.empty()) return *io.err << "tona: " << err << "\n", kExitFailed;
+    *io.out << "recorded: " << e->id << " accepted " << policy.name << "\n";
     return kExitOk;
 }
 
@@ -218,8 +253,9 @@ int run_command(const std::vector<std::string>& args, const Env& env, Services& 
     const std::string& word = args[0];
     const std::vector<std::string> rest(args.begin() + 1, args.end());
     if (word == "status") return cmd_status(rest, env, svc, io);
-    if (word == "models") return cmd_models(rest, svc, io);
+    if (word == "models") return cmd_models(rest, env, svc, io);
     if (word == "licence" || word == "license") return cmd_licence(rest, env, svc, io);
+    if (word == "accept") return cmd_accept(rest, env, svc, io);
     if (word == "use") return run_use(rest, env, svc, io);
     if (word == "config") return run_config(rest, env, svc, io);
     if (word == "doctor") return run_doctor(rest, env, svc, io);

@@ -59,6 +59,8 @@ What is on `main`, one line per feature. `partial`: some of it works; `planned`:
   `TONA_DETERMINISTIC=1` ([prompt-cache.md](prompt-cache.md)); warm-up requests with `max_tokens: 0`
   ([environment.md](environment.md#warm-up-requests)).
 - Context up to 262,144 tokens at the service default; the server default is 16,384 ([how-it-works](../how-it-works.md#assumptions)).
+- A model with a use policy (see [installer](installer.md#use-policies)) binds you to it when you open the API to other
+  people: you pass the policy on to them.
 - Binds to `127.0.0.1`; an optional API key protects `/v1/*`; foreign `Host` or `Origin` headers are refused on a
   loopback bind ([SECURITY.md](../../SECURITY.md)).
 
@@ -90,10 +92,10 @@ Details in [how-it-works](../how-it-works.md#how-the-engine-computes).
 
 - `tona` checks for a release, installs it, restarts the server and goes back if it does not start; checks are off until
   switched on ([update.md](update.md)).
-- Only releases with a minisign signature of one of two keys compiled into the program are accepted. The public keys are
-  not set yet, so a build trusts no release today (`partial`, [engine/update/keys.h](../../engine/update/keys.h)).
+- Only releases with a minisign signature of one of two keys compiled into the program are accepted
+  ([engine/update/keys.h](../../engine/update/keys.h)).
 - Releases are built reproducibly in a pinned container, attested, and published after the maintainer signs them locally
-  ([release.md](../maintain/release.md)). The workflow has not run on GitHub yet (`partial`).
+  ([release.md](../maintain/release.md)).
 
 ## Contributing and gates
 

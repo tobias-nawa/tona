@@ -1,7 +1,7 @@
 // Where this installation lives: a checkout (the program built in work/build/engine/, a justfile and engine/ above it,
 // settings in work/tona.conf, server through `just`) or a release installation (<root>/versions/<v>/bin/, settings in
-// ~/.config/tona/tona.conf, server is the systemd user unit that runs `tona start --foreground`). This is the one place
-// of the client that knows the difference.
+// ~/.config/tona/tona.conf (Windows: %LOCALAPPDATA%\\tona\\config), server is the systemd user unit that runs `tona
+// start --foreground`). This is the one place of the client that knows the difference.
 #pragma once
 
 #include <string>
@@ -14,7 +14,9 @@ namespace tona::client {
 struct Env {
     bool release = false;
     bool macos =
-        false;         // release on macOS: no systemd; the server is a background process of `tona start --foreground`
+        false;  // release on macOS: no systemd; the server is a background process of `tona start --foreground`
+    bool windows =
+        false;         // release on Windows: the same background process as on macOS, started natively (background.h)
     std::string repo;  // checkout
     std::string root;  // release install root
     std::string conf;  // tona.conf
@@ -22,6 +24,8 @@ struct Env {
     std::string state_dir;  // launch history and the client's own preferences
     int port = 8662;
 
+    // No service manager: the server is a background process of the user (macOS: through sh, Windows: natively)
+    bool background() const { return macos || windows; }
     std::string url() const;  // http://127.0.0.1:<port>
     install::Target target() const;
     // The program the Agents page runs for an agent: this program, in a release by the link that follows updates

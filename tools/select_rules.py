@@ -33,6 +33,9 @@ CONFIG_FILES = {
 SCRIPT_PREFIXES = ("scripts/", "tools/", "bench/")
 # Headers and expected tokens of the mini models: read only by tools/mini_token_check.py, never by an engine build
 TEST_DATA_PREFIXES = ("data/mini-models/",)
+# Model records and the offer data: embedded by tools/gen_offer_data.py into tona_offer (the installer and the client),
+# checked by the offer gate; no engine binary with a golden check reads them
+MODELDB_PREFIX = "data/modeldb/"
 
 # Engine files off the hot path (C2): everything else in the engine counts as hot path (C3), the higher class
 OFF_HOT_PATH = re.compile(
@@ -109,12 +112,22 @@ def everything(path: str, why: str) -> Verdict:
     return Verdict(path, why, cls="C5", everything=True, goldens=list(ALL_GOLDENS), unit_all=True, compute=True)
 
 
-def outside_engine(path: str) -> Verdict | None:
-    """Rules for files that are not engine sources; None when the path belongs to the engine."""
+def separate_program(path: str) -> Verdict | None:
+    """tona-app and the model data: no engine binary with a golden check reads them."""
     if path.startswith(APP_PREFIXES) or path in APP_FILES:
         return Verdict(
             path, "tona-app or its Go pins: no engine output, its Go tests run in just test", cls="C1", python=True
         )
+    if path.startswith(MODELDB_PREFIX):
+        why = "model records and offer data: the offer gate, the unit tests and the installer tests, no golden"
+        return Verdict(path, why, cls="C1", unit_all=True, python=True, installer=True)
+    return None
+
+
+def outside_engine(path: str) -> Verdict | None:
+    """Rules for files that are not engine sources; None when the path belongs to the engine."""
+    if (separate := separate_program(path)) is not None:
+        return separate
     if path in TRIGGER_FILES or path.startswith(TRIGGER_PREFIXES):
         return everything(path, "steers the build or feeds the golden runs")
     name = path.rsplit("/", 1)[-1]

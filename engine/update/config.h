@@ -29,11 +29,13 @@ std::optional<UpdateBase> parse_base(std::string_view text);
 // `error` receives the reason when the variable is set but unusable.
 std::optional<UpdateBase> resolve_base(std::string& error);
 
-// Install root: TONA_INSTALL_DIR, else $XDG_DATA_HOME/tona, else ~/.local/share/tona. Empty if none can be determined.
-// The one definition: tona uses it to find out whether it runs from a release installation.
+// Install root: TONA_INSTALL_DIR, else (Windows) %LOCALAPPDATA%/tona, else $XDG_DATA_HOME/tona, else
+// ~/.local/share/tona. Empty if none can be determined. The one definition: tona uses it to find out whether it runs
+// from a release installation.
 std::string install_root();
 
-// State directory of tona (server.pid, server.log): $XDG_STATE_HOME/tona, else ~/.local/state/tona
+// State directory of tona (server.pid, server.log): (Windows) %LOCALAPPDATA%/tona/state, else $XDG_STATE_HOME/tona,
+// else ~/.local/state/tona
 std::string state_dir();
 
 }  // namespace tona::update

@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "core/licence.h"
+#include "core/policy/use_policy.h"
 #include "core/progress.h"
 #include "core/space.h"
 #include "nlohmann/json.hpp"
@@ -180,6 +181,21 @@ std::string hf_token_from_env() {
     return t ? t : "";
 }
 
+std::string default_model_base() {
+#ifdef TONA_E2E_PUBLIC_KEY
+    if (const char* b = std::getenv("TONA_E2E_MODEL_BASE"); b && *b) return b;
+#endif
+    return "https://huggingface.co";
+}
+
+update::FetchConfig default_model_fetch() {
+    update::FetchConfig c;
+#ifdef TONA_E2E_PUBLIC_KEY
+    c.allow_http_loopback = default_model_base().starts_with("http://127.0.0.1");
+#endif
+    return c;
+}
+
 std::string model_url(const ModelSource& src, const CatalogEntry& e, const ModelFile& f) {
     return src.base + "/" + e.repo_of(f) + "/resolve/" + e.revision_of(f) + "/" + f.path;
 }
@@ -212,15 +228,16 @@ bool file_marked_verified(const fs::path& file, const ModelFile& want) {
 std::string fetch_model(const CatalogEntry& e, const std::string& models_dir, const ModelSource& src,
                         const std::string& from_dir, const LineFn& out) {
     if (!pinned(e)) return e.id + ": not published yet (no pinned repository and revision in this installer)";
+    if (const std::string refused = policy_gate(e, use_policy_of(e), models_dir, src); !refused.empty()) return refused;
     const fs::path dir = model_dir(models_dir, e);
     std::error_code ec;
     fs::create_directories(dir, ec);
     if (ec) return dir.string() + ": " + ec.message();
     const uint64_t need = missing_bytes(e, dir);
     const fs::space_info sp = fs::space(dir, ec);
-    if (!ec && sp.available < need)
-        return std::format("not enough free space in {}: {} needed", dir.string(),
-                           size_text(static_cast<double>(need)));
+    if (!ec && sp.available < need + kBufferBytes)  // the buffer stays free: a full drive must never happen
+        return std::format("not enough free space in {}: {} needed, and {} must stay free", dir.string(),
+                           size_text(static_cast<double>(need)), size_text(static_cast<double>(kBufferBytes)));
     store_licence(e, dir, src, licence_of(e), out);  // first: the licence is on disk before the first byte of a model
     Totals tot = totals_of(e, dir, from_dir);
     for (const ModelFile& f : e.files) {

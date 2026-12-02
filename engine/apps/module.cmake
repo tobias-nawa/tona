@@ -44,9 +44,8 @@ endif()
 # macOS: the same server as plain C++; its backends link in below (docs/use/macos.md)
 if(APPLE)
     add_executable(tona-server ${TONA_SERVER_SOURCES} ${PROJECT_SOURCE_DIR}/server/suffix.cpp)
-    target_link_libraries(tona-server PRIVATE tona_cpu tona_chat_lib tona_backend)
+    target_link_libraries(tona-server PRIVATE tona_cpu tona_chat_lib tona_backend tona_backends)
     if(TONA_BACKEND_METAL)
-        target_link_libraries(tona-server PRIVATE tona_backends)
         # Any backend against the CPU reference, step by step (docs/backends/README.md#checks)
         add_executable(tona-check ${CMAKE_CURRENT_LIST_DIR}/tona_check.cpp ${CMAKE_CURRENT_LIST_DIR}/tona_check_mtp.cpp)
         target_link_libraries(tona-check PRIVATE tona_cpu tona_backends)
@@ -83,6 +82,25 @@ if(TONA_BACKEND_CUDA AND NOT TARGET tona-server)
     # Speed of prefill and decode through the Backend interface alone: the source of tona-hip-bench without its HIP part
     add_executable(tona-cuda-bench ${PROJECT_SOURCE_DIR}/backends/hip/tools/tona_hip_bench.cpp)
     target_link_libraries(tona-cuda-bench PRIVATE tona_cpu tona_backends)
+endif()
+
+# Linux without the ROCm toolchain: the same server with the cpu backend (and CUDA, when built) only
+if(NOT APPLE AND NOT WIN32 AND NOT TARGET tona-server)
+    add_executable(tona-server ${TONA_SERVER_SOURCES} ${PROJECT_SOURCE_DIR}/server/suffix.cpp)
+    target_link_libraries(tona-server PRIVATE tona_cpu tona_chat_lib tona_backend tona_backends)
+    add_executable(tona-check ${CMAKE_CURRENT_LIST_DIR}/tona_check.cpp ${CMAKE_CURRENT_LIST_DIR}/tona_check_mtp.cpp)
+    target_link_libraries(tona-check PRIVATE tona_cpu tona_backend tona_backends)
+endif()
+
+# The cpu backend against the CPU reference on the mini models (tools/cpu_backend_check.py): the test of the backend,
+# which `tona-check --backend cpu` runs through every pass shape: the Coder (the oracle has a snapshot) and Ornith (it
+# has none, the tokens are run again), two steps because the coverage build is unoptimized (-O0 with gcov: about 4 min per model). Built from the committed
+# headers, no model needed; just test runs all three models with 16 steps.
+if(TARGET tona-check)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME cpu_backend COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/../tools/cpu_backend_check.py
+        --build $<TARGET_FILE_DIR:tona-check> --models ${CMAKE_BINARY_DIR}/mini-models --only coder,ornith --steps 2)
+    set_tests_properties(cpu_backend PROPERTIES LABELS unit TIMEOUT 1500)
 endif()
 
 # The commit a build was made from, next to the binary (scripts/ab_plan.py reads tona-server.commit)

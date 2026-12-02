@@ -5,6 +5,7 @@
 #include <charconv>
 #include <ctime>
 #include <format>
+#include <map>
 #include <set>
 #include <stdexcept>
 
@@ -111,7 +112,8 @@ ManifestFile file_of(const json& entry) {
     ManifestFile f;
     f.asset = text_of(entry, "asset");
     f.platform = text_of(entry, "platform");
-    if (f.platform != kPlatformLinux && f.platform != kPlatformMacos && f.platform != kPlatformAny)
+    if (f.platform != kPlatformLinux && f.platform != kPlatformMacos && f.platform != kPlatformWindows &&
+        f.platform != kPlatformAny)
         throw Invalid("unknown platform \"" + f.platform + "\" of " + f.asset);
     if (!valid_name(f.asset)) throw Invalid("bad asset name \"" + f.asset + "\"");
     const std::string& path = text_of(entry, "path");
@@ -133,17 +135,16 @@ ManifestFile file_of(const json& entry) {
 // A path is unique within a platform; a file of "any" takes the path on every platform. All platforms are checked,
 // not only the client's own, so that the manifest means the same to every client.
 void check_paths(const std::vector<ManifestFile>& files) {
-    std::set<std::string> linux_paths, macos_paths, any_paths;
+    std::map<std::string, std::set<std::string>> by_platform;
     for (const ManifestFile& f : files) {
         const std::string path = f.area + "/" + f.name;
-        std::set<std::string>& own = f.platform == kPlatformLinux   ? linux_paths
-                                     : f.platform == kPlatformMacos ? macos_paths
-                                                                    : any_paths;
-        if (!own.insert(path).second) throw Invalid("duplicate path " + path + " for " + f.platform);
+        if (!by_platform[f.platform].insert(path).second)
+            throw Invalid("duplicate path " + path + " for " + f.platform);
     }
-    for (const std::string& path : any_paths)
-        if (linux_paths.contains(path) || macos_paths.contains(path))
-            throw Invalid("path " + path + " is both for any platform and for a single one");
+    for (const std::string& path : by_platform[std::string(kPlatformAny)])
+        for (const auto& [platform, paths] : by_platform)
+            if (platform != kPlatformAny && paths.contains(path))
+                throw Invalid("path " + path + " is both for any platform and for a single one");
 }
 
 void check_files(const json& list, Manifest& m, const ManifestContext& ctx) {
@@ -167,7 +168,8 @@ void check_files(const json& list, Manifest& m, const ManifestContext& ctx) {
         m.files.push_back(std::move(f));
     }
     // The switch starts bin/tona-server; a release without it for this platform cannot be right
-    if (!paths.contains("bin/tona-server")) throw Invalid("bin/tona-server is missing for " + ctx.platform);
+    const std::string server = server_path_for(ctx.platform);
+    if (!paths.contains(server)) throw Invalid(server + " is missing for " + ctx.platform);
 }
 
 void check_text_fields(const json& j, Manifest& m) {

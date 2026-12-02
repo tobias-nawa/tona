@@ -15,7 +15,7 @@ and not `0`. Measurement switches and test hooks are listed at the end ([Diagnos
 | `TONA_VRAM_GB` | number | unset | VRAM the engine may use instead of "all except the reserve". |
 | `TONA_PROMPT_RAM_GB` | number | 12, or derived from `TONA_RAM_GB` | Upper bound of RAM for stored conversations; `0` stores none. |
 
-**Stored conversations (`backend/priority.h`, `server/prompt_cache.cpp`).** A conversation is stored only if its copy
+**Stored conversations (`engine/core/memory/priority.h`, `engine/server/prompt_cache.cpp`).** A conversation is stored only if its copy
 (`stash_bytes`) is at most `TONA_PROMPT_RAM_GB` and, plus a reserve of 8 GB (`TONA_PRIORITY` balanced; work 10, tona 6), fits the free RAM: the
 smaller of MemAvailable and, per cgroup up to the root, `memory.max` minus anonymous, shared and kernel memory (page cache
 does not count; a `systemd-run -p MemoryMax=...` scope is honoured). Older conversations are dropped first. Otherwise the
@@ -23,7 +23,7 @@ log says "not stashed: needs ... GB, budget ... GB, free RAM ... GB" and the nex
 to the SSD either. So **a 1M conversation (16.8 GB) is never stored with the default budget**. The reserve exists because
 of a 48-minute stash hang ([measurement](../../research/measurements/2026-11-01-stash-hang.md)).
 
-**Copy time limits (`backend/stall.h`, `gpu/guarded_copy.cpp`).** Stash and restore copies run through pinned bounce
+**Copy time limits (`engine/base/stall.h`, `engine/backends/hip/platform/guarded_copy.cpp`).** Stash and restore copies run through pinned bounce
 buffers (4 x 16 MB); the engine thread waits at most `2 s + chunk / 250 MB/s` per chunk. On a stall the stash gives its
 memory back and waits up to 60 s (`STALL_GRACE_S`); if the copy ends, the stash is dropped (restore: the prompt is computed
 anew); otherwise the server logs `FATAL: stalled ...` and exits with code 75, and `Restart=on-failure` restarts it.
@@ -49,9 +49,9 @@ anew); otherwise the server logs `FATAL: stalled ...` and exits with code 75, an
 | `TONA_USERPTR_THP` | integer | 1 | Align userptr pins to 2 MB and madvise huge pages, so page migration stops fewer queues ([measurement](../../research/measurements/2026-11-11-evict.md)); 0: 4 KB pages. Needs THP `madvise` or `always`; the start log warns below 90 % on huge pages. |
 | `TONA_KEEP_CACHE` | flag | off | Keep the page cache and file mappings of the dense weights after upload. |
 | `TONA_CTX_AUTO` | flag | 1 | Written and read by the installer and `tona config` only: 1 means `TONA_CTX` was chosen by "auto" and is recomputed when agents or the RAM limit change. The server reads `--ctx`. |
-| `TONA_SEQS` | integer | 2 | Sequence slots (1 to the compile-time maximum); forced to 1 with a drafter or `TONA_STATE_HOST`. Metal: default 1, at most 4. |
+| `TONA_SEQS` | integer | 2 | Sequence slots (1 to the compile-time maximum); forced to 1 with a drafter or `TONA_STATE_HOST`. Metal and CUDA: default 1, at most 4. |
 | `TONA_PREFILL_CHUNK` | integer | 2048 | Prefill chunk in tokens, multiple of 128, 0 to 8192. Metal: multiple of 32, at most 4096; 0 prefills through decode passes of 8. |
-| `TONA_ROPE_YARN` | text | off | `off` or a YaRN factor above 1 (e.g. `4`) for the RoPE of the QSA and MTP layers (`backend/rope_yarn.h`); `off` is bit-identical to no switch; anything else is a start error. |
+| `TONA_ROPE_YARN` | text | off | `off` or a YaRN factor above 1 (e.g. `4`) for the RoPE of the QSA and MTP layers (`engine/models/rope_yarn.h`); `off` is bit-identical to no switch; anything else is a start error. |
 | `TONA_YARN_MSCALE` | number | 0.1 ln(factor) + 1 | Factor on cos and sin of the YaRN rotation; `1.0` switches scaling off. |
 | `TONA_IDX_TOPK` | integer | 2048 | Tokens each query attends to through the indexer, rounded down to blocks of 4, at most 4,092; changes the numbers and invalidates stored conversations. |
 | `TONA_IDX_SHARE` | text | `0,2,4,6,8,10` | IndexCache (arXiv 2603.12201), decode only: QSA layers (0-11) that run their own indexer; `all` is bit-identical to the engine without it. |
@@ -81,13 +81,13 @@ anew); otherwise the server logs `FATAL: stalled ...` and exits with code 75, an
 | `TONA_CPU_EXPERTS` | integer | 1 | 0: misses are read into VRAM slots instead of computed on the CPU. |
 | `TONA_CPU_US` | number | 60 | Planner cost of one CPU expert in µs. |
 | `TONA_GD_US` | number | 15 | Planner cost of one expert read directly from pinned RAM by the GPU. |
-| `TONA_CPU_ADAPT` | integer | 1 | The CPU expert cost follows the measured time when other processes load the CPU (`gpu/cpu_cost.h`): above 2 x the base, misses go to the GPU (bit-identical), the CPU is re-probed about every 17 layers. 0: fixed; 2: adapts under `TONA_DETERMINISTIC`/`TONA_PLAN` too (test). |
+| `TONA_CPU_ADAPT` | integer | 1 | The CPU expert cost follows the measured time when other processes load the CPU (`engine/core/experts/cpu_cost.h`): above 2 x the base, misses go to the GPU (bit-identical), the CPU is re-probed about every 17 layers. 0: fixed; 2: adapts under `TONA_DETERMINISTIC`/`TONA_PLAN` too (test). |
 | `TONA_PLAN` | text | unset | `gpu` sends all pinned misses to the GPU, `cpu` to the CPU; otherwise the planner decides. |
 | `TONA_FILL` | integer | 0 | Misses per layer refilled into the cache after a pass. |
 | `TONA_PREFETCH` | integer | 8 | Experts prefetched per layer from the next layer's predicted router; 0 disables. |
 | `TONA_PRE_KEEP` | integer | 1 | 0 lets prefetching evict predicted experts already cached. |
 | `TONA_PRE_BACK` | integer | 1 | 0 puts prefetched experts at the front of the LRU list. |
-| `TONA_EXPERT_POLICY` | text | `lru` | VRAM cache eviction: `lru` or `classlru` (4 classes by recency and frequency, half-life 128 tokens; `gpu/class_lru.h`). Megakernel only. |
+| `TONA_EXPERT_POLICY` | text | `lru` | VRAM cache eviction: `lru` or `classlru` (4 classes by recency and frequency, half-life 128 tokens; `engine/core/experts/class_lru.h`). Megakernel only. |
 | `TONA_SHARE_WAIT` | integer | 1 | 0 computes the shared expert in moe.gate_up instead of during the host wait. |
 | `TONA_EXPERT_PROFILE` | text | unset | File with per-expert use counts; seeds the VRAM cache and pinned set. |
 | `TONA_EXPERT_PROFILE_OUT` | text | unset | File for the accumulated counts at exit. Metal: arena only (`TONA_METAL_ARENA_GB=auto`); SIGINT/SIGTERM write it and end the server. |
@@ -103,7 +103,7 @@ anew); otherwise the server logs `FATAL: stalled ...` and exits with code 75, an
 | `TONA_MTP_SCORER_IDS` | integer | 98304 | The scorer ranks only ids below this. |
 | `TONA_MTP_SCORER_FILE` | text | `<model>.mtp-scorer-r<rank>`, else `~/.cache/tona/mtp-scorer-r<rank>-<fingerprint>.bin` (`$XDG_CACHE_HOME`) | Scorer file; one made for another head is replaced with a log line. |
 | `TONA_MTP_EXP` | text | unset | `q8`: keep MTP experts as Q8_0; else converted to Q2_0 on the GPU. |
-| `TONA_CLOCK_HOLD` | integer | 0 | Keep the GPU clock up between requests (a one-wave spin for as long as this server's pauses suggest, `server/hold_policy.h`; first prefill about 0.1 s earlier, +27 W while holding). 1: first spare queue (`TONA_QUEUE_SPACERS`); 2: own stream. Needs CPU experts with prefetch. The user's choice: `tona setup` asks, default no ([research/60](../../research/60-gpu-clock-ramp.md)). |
+| `TONA_CLOCK_HOLD` | integer | 0 | Keep the GPU clock up between requests (a one-wave spin for as long as this server's pauses suggest, `engine/server/hold_policy.h`; first prefill about 0.1 s earlier, +27 W while holding). 1: first spare queue (`TONA_QUEUE_SPACERS`); 2: own stream. Needs CPU experts with prefetch. The user's choice: `tona setup` asks, default no ([research/60](../../research/60-gpu-clock-ramp.md)). |
 | `TONA_CLOCK_HOLD_S_PER_SAVE` | number | 20 | Seconds of hold the engine may spend per ramp it saves. |
 | `TONA_OEA_K0` | integer | 7 | Own experts per token kept by OEA in multi-sequence passes; 0 disables. |
 | `TONA_OEA_TAU` | number | 0 | Also keep own experts with router probability at least this. |
@@ -119,7 +119,7 @@ anew); otherwise the server logs `FATAL: stalled ...` and exits with code 75, an
 | `TONA_METAL_MMA` | integer | 1 | Dense mat-vecs of 4-token chunks on simdgroup matrix units in half precision; changes the numbers of passes of 4+ tokens; 0 or `TONA_DETERMINISTIC=1`: f32 ([quality](../../research/measurements/2026-11-12-mac-mma-quality.md)). |
 | `TONA_METAL_MMA_WIDE` | integer | 1 | With MMA: one dispatch for up to 8 tokens; bit-equal to 4-token chunks. 0: chunks. |
 | `TONA_METAL_MV5` | integer | 1 | f32 mat-vecs with up to 5 tokens per dispatch; bit-identical per token. 0: 4. |
-| `TONA_METAL_GPU_PICK` | integer | 1 | MTP pick on the GPU (`kernels/mtp_pick.metal`); same tokens, q within 1e-6. 0: host scan. |
+| `TONA_METAL_GPU_PICK` | integer | 1 | MTP pick on the GPU (`engine/backends/metal/kernels/mtp_pick.metal`); same tokens, q within 1e-6. 0: host scan. |
 | `TONA_METAL_EARLY_COMMIT` | integer | 2 | Commit a pass's inputs and first k layers at once, encode the rest while the GPU runs; bit-identical. 0: one command buffer per pass. |
 | `TONA_METAL_KEEPALIVE_MS` | integer | 500 | After each pass, for `TONA_METAL_KEEPALIVE_S`, a command buffer every N ms that reads 16 bytes of every weight buffer (avoids a 330-380 ms wake wait); 0: off. |
 | `TONA_METAL_KEEPALIVE_S` | integer | 180 | Window after a pass in which the keepalive sends. |
@@ -166,7 +166,7 @@ Single-kernel path (`engine/backends/hip/kernels/matvec/matvec.hip`, `forward*.h
 
 | Variable | Type | Default | Meaning |
 |---|---|---|---|
-| `OMP_NUM_THREADS` | text (OpenMP) | physical cores | Threads of every OpenMP team. `tona-server` and `tona-hip-gen` set it at start (6 on the 9600X, 16 on the 9950X) via the one-time restart below (`backend/runtime_env.h`); your value stays. Not set on macOS. |
+| `OMP_NUM_THREADS` | text (OpenMP) | physical cores | Threads of every OpenMP team. `tona-server` and `tona-hip-gen` set it at start (6 on the 9600X, 16 on the 9950X) via the one-time restart below (`engine/base/runtime_env.h`); your value stays. Not set on macOS. |
 | `OMP_WAIT_POLICY` | text (OpenMP) | `passive` | Set by the same restart if neither this nor `GOMP_SPINCOUNT` is set; waiting threads sleep, so a pre-empted team member gets its slice (decode at 130K with 8 busy threads 62 instead of 38 tok/s). `active`: old behavior. |
 | `HSA_USERPTR_FOR_PAGED_MEM` | text (ROCm) | `0` | Set to `0` by the same restart if unset: `hipHostMalloc` memory becomes a kernel GTT buffer that page migration cannot invalidate, so the driver stops evicting queues under page-cache pressure ([measurement](../../research/measurements/2026-11-01-slow-decode.md)). The GTT is half the RAM (`mem_info_gtt_total`): pins are capped to what is left (log `host memory: pinned experts limited ...`); if the fixed buffers alone do not fit, the start fails naming this variable. `1`: userptr. The start log says `host memory: GTT` or `userptr`. |
 
@@ -237,7 +237,7 @@ Read by the programs in `engine/apps/`.
 | Variable | Type | Default | Meaning |
 |---|---|---|---|
 | `TONA_PORT` | text | 8662 | `tona`: server port (also a settings key; this variable wins), unless `--url` is given. |
-| `TONA_USE`, `TONA_PRIORITY`, `TONA_CLOSE` | text | desktop, balanced, ask | Control-centre keys of `tona.conf` ([client.md](client.md)): `tona config set use\|priority\|close`. The engine does not read `TONA_USE`. `TONA_PRIORITY` is read only by the Metal backend in a start without `TONA_RAM_GB`: `tona` (server first) leaves the 1.5 GB `TIERED_CACHE_MIN_GB` out of the arena's reserve (`backend/priority.h`); `work`, `balanced`, unknown text and any start with `TONA_RAM_GB` keep it. On the HIP backend the priority also sets the RAM reserve of stashes (work 10, balanced 8, tona 6 GB) and, under `work`, short VRAM (below half the VRAM reserve) parks the least recently used idle conversation to RAM, never a running stream (`/status` `kv_pool.idle_parked`; `TONA_DIAG` logs it). `TONA_CLOSE` (ask, keep, stop) is what `q` does with the server. |
+| `TONA_USE`, `TONA_PRIORITY`, `TONA_CLOSE` | text | desktop, balanced, ask | Control-centre keys of `tona.conf` ([client.md](client.md)): `tona config set use\|priority\|close`. The engine does not read `TONA_USE`. `TONA_PRIORITY` is read only by the Metal backend in a start without `TONA_RAM_GB`: `tona` (server first) leaves the 1.5 GB `TIERED_CACHE_MIN_GB` out of the arena's reserve (`engine/core/memory/priority.h`); `work`, `balanced`, unknown text and any start with `TONA_RAM_GB` keep it. On the HIP backend the priority also sets the RAM reserve of stashes (work 10, balanced 8, tona 6 GB) and, under `work`, short VRAM (below half the VRAM reserve) parks the least recently used idle conversation to RAM, never a running stream (`/status` `kv_pool.idle_parked`; `TONA_DIAG` logs it). `TONA_CLOSE` (ask, keep, stop) is what `q` does with the server. |
 | `TONA_START_CMD` | text | `just start` in a checkout, else `systemctl --user start tona-server` | Command `tona` uses to start the server (`s` key, `--start`, agent commands). |
 
 ## release scripts
