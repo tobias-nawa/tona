@@ -7,6 +7,7 @@
 
 #include "core/registry.h"
 #include "models/inkling/inkling2_loop.h"
+#include "models/kolibri1/kolibri1.h"
 #include "models/nemotron_h/nemotron_h_moe.h"
 #include "models/qwen35moe/qwen35moe.h"
 #include "models/qwen4exp/qwen4exp.h"
@@ -19,6 +20,7 @@ std::unique_ptr<backend::Backend> create(const Qwen35MoeModel& m, const backend:
 std::unique_ptr<backend::Backend> create(const Qwen4ExpModel& m, const backend::CreateOptions& o);
 std::unique_ptr<backend::Backend> create(const NemotronHMoeModel& m, const backend::CreateOptions& o);
 std::unique_ptr<backend::Backend> create(const Inkling2LoopModel& m, const backend::CreateOptions& o);
+std::unique_ptr<backend::Backend> create(const Kolibri1Model& m, const backend::CreateOptions& o);
 std::unique_ptr<backend::Backend> create_any(const ModelBase& m, const backend::CreateOptions& o);
 
 }  // namespace tona::cuda

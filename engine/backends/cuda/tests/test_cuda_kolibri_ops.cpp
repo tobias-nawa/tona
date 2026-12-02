@@ -1,0 +1,176 @@
+// Host-side unit tests for Kolibri 1.1 CUDA primitives (run in ctest -L unit even with -DTONA_BACKEND_CUDA=OFF):
+//   1. kolibri::nvfp4_pack_head / nvfp4_read_val / nvfp4_dot128 against tona::ref::nvfp4_round (bit-exact)
+//   2. kolibri::compute_kolibri_seq_layout and kolibri::plan_kolibri_offload_vram (16 GB, 24 GB, 128 GB UMA, caps)
+//   3. kolibri::cuda_pass_costs_kolibri1 and Gate::SigmoidRaw routing consistency
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <random>
+#include <vector>
+
+#include "backends/cuda/models/kolibri1/nvfp4_dev.h"
+#include "backends/cuda/models/kolibri1/plan.h"
+#include "core/experts/expert_route.h"
+#include "models/ref/ref_ops.h"
+#include "testing/test_support.h"
+
+namespace {
+
+using tona::Kolibri1Hparams;
+using tona::WeightPlan;
+using namespace tona::cuda;
+using namespace tona::cuda::kolibri;
+
+Kolibri1Hparams kolibri_hp() {
+    Kolibri1Hparams h{};
+    h.n_layer = 50;
+    h.d = 2560;
+    h.vocab = 128000;
+    h.rms_eps = 1e-6f;
+    h.native_context = 262144;
+    h.n_head = 48;
+    h.n_head_kv = 4;
+    h.head_dim = 128;
+    h.rope_base = 10000.0f;
+    h.window = 513;
+    h.n_dense = 2;
+    h.dense_ff = 3584;
+    h.n_expert = 384;
+    h.n_expert_used = 6;
+    h.expert_ff = 512;
+    h.shexp_ff = 512;
+    h.index_topk = 2048;
+    h.pool_block = 16;
+    h.pool_blocks = 1024;
+    h.is_window.assign(50, 1);
+    h.is_pool_source.assign(50, 0);
+    h.kv_source.resize(50);
+    for (uint32_t l = 0; l < 50; ++l) h.kv_source[l] = l;
+    for (uint32_t l : {4u, 9u, 14u, 19u, 24u, 29u, 34u, 39u, 44u, 49u}) h.is_window[l] = 0;
+    for (uint32_t l : {4u, 14u, 19u, 29u}) h.is_pool_source[l] = 1;
+    h.kv_source[9] = 4;
+    h.kv_source[14] = 4;
+    h.kv_source[49] = 4;
+    h.kv_source[34] = 29;
+    h.kv_source[39] = 29;
+    h.kv_source[44] = 29;
+    return h;
+}
+
+void test_nvfp4_pack_matches_ref() {
+    std::mt19937 rng(42);
+    std::normal_distribution<float> dist(0.0f, 3.0f);
+    std::vector<float> a(128), b(128);
+    const float edge[16] = {0.0f, -0.0f, 0.25f,  0.75f,  1.25f, 1.75f, 2.5f,   3.5f,
+                            5.0f, 6.0f,  -0.25f, -1.75f, -3.5f, -6.0f, 100.0f, -100.0f};
+    for (int i = 0; i < 16; ++i) a[i] = edge[i];
+    for (int i = 16; i < 128; ++i) a[i] = dist(rng);
+    for (int i = 0; i < 128; ++i) b[i] = dist(rng);
+
+    std::vector<float> ra = a, rb = b;
+    tona::ref::nvfp4_round(ra.data(), 128);
+    tona::ref::nvfp4_round(rb.data(), 128);
+
+    uint8_t pa[kNvfp4HeadBytes]{};
+    uint8_t pb[kNvfp4HeadBytes]{};
+    nvfp4_pack_head(a.data(), pa);
+    nvfp4_pack_head(b.data(), pb);
+
+    for (int i = 0; i < 128; ++i) {
+        EXPECT(std::fabs(nvfp4_read_val(pa, i) - ra[i]) <= 1e-6f);
+    }
+
+    double ref_dot = 0.0;
+    for (int i = 0; i < 128; ++i) ref_dot += static_cast<double>(ra[i]) * rb[i];
+    const float got_dot = nvfp4_dot128(pa, pb);
+    EXPECT(std::fabs(got_dot - static_cast<float>(ref_dot)) <=
+           1e-4f * std::max(1.0f, std::fabs(static_cast<float>(ref_dot))));
+}
+
+void test_kolibri_layout_and_plan() {
+    const Kolibri1Hparams h = kolibri_hp();
+    const KolibriSeqLayout sl = compute_kolibri_seq_layout(h, 32768);
+    EXPECT(sl.n_window == 40 && sl.n_sparse == 10 && sl.n_kv_own == 4 && sl.n_moe == 48);
+    EXPECT(sl.ring_cap == 513 + tona::backend::BMAX);
+    EXPECT(sl.raw_cap == 16 + tona::backend::BMAX);
+    EXPECT(sl.kv_own_row == 2ull * 4 * kNvfp4HeadBytes);
+    EXPECT(sl.kv_row_bytes == 4ull * sl.kv_own_row);
+    EXPECT(sl.kv_total_bytes == 32768ull * sl.kv_row_bytes);
+
+    WeightPlan wp{};
+    wp.embedding = 350ull * 1024 * 1024;
+    wp.dense = 2200ull * 1024 * 1024;
+    wp.expert_bytes = 2200000ull;  // ~2.2 MB per expert at Q4_K_M
+    wp.experts = wp.expert_bytes * 48 * 384;
+
+    OffloadLimits lim{};
+    lim.max_ctx = 32768;
+    lim.seqs = 1;
+    lim.free_vram = 15850ull * 1024 * 1024;
+    lim.free_ram_bytes = 96ull * 1024 * 1024 * 1024;
+
+    const KolibriOffloadPlan op16 = plan_kolibri_offload_vram(wp, h, sl, lim);
+    EXPECT(op16.base.dense_fits && !op16.base.resident);
+    EXPECT(op16.base.pin_experts && op16.base.host_embd);
+    EXPECT(op16.base.slots_per_layer > 80 && op16.base.slots_per_layer < 384);
+
+    lim.free_vram = 24000ull * 1024 * 1024;
+    const KolibriOffloadPlan op24 = plan_kolibri_offload_vram(wp, h, sl, lim);
+    EXPECT(op24.base.dense_fits && !op24.base.resident);
+    EXPECT(op24.base.slots_per_layer > op16.base.slots_per_layer);
+
+    lim.free_vram = 116ull * 1024 * 1024 * 1024;
+    lim.free_ram_bytes = 116ull * 1024 * 1024 * 1024;
+    const KolibriOffloadPlan uma = plan_kolibri_offload_vram(wp, h, sl, lim);
+    EXPECT(uma.base.dense_fits && uma.base.resident && uma.base.slots_per_layer == 384);
+    EXPECT(!uma.base.pin_experts && !uma.base.host_embd);
+
+    lim.free_vram = 15850ull * 1024 * 1024;
+    lim.ram_cap_bytes = 16ull * 1024 * 1024 * 1024;
+    const KolibriOffloadPlan no_pin = plan_kolibri_offload_vram(wp, h, sl, lim);
+    EXPECT(no_pin.base.dense_fits && !no_pin.base.pin_experts && !no_pin.base.host_embd);
+
+    lim.forced_slots = 32;
+    const KolibriOffloadPlan forced = plan_kolibri_offload_vram(wp, h, sl, lim);
+    EXPECT(forced.base.dense_fits && forced.base.slots_per_layer == 32);
+
+    const tona::backend::PassCosts pc_res = cuda_pass_costs_kolibri1(448.0, true);
+    const tona::backend::PassCosts pc_off = cuda_pass_costs_kolibri1(448.0, false);
+    for (int i = 1; i < tona::backend::BMAX; ++i) {
+        EXPECT(pc_res.pass[i + 1] > pc_res.pass[i]);
+        EXPECT(pc_off.pass[i + 1] > pc_off.pass[i]);
+        EXPECT(pc_res.pass[i] < pc_off.pass[i]);
+    }
+}
+
+void test_sigmoid_raw_routing() {
+    using namespace tona::backend;
+    constexpr int E = 16, K = 6, U = 16;
+    const float logits[E] = {-2.0f, 0.5f, 1.2f, -0.3f, 0.5f, 2.0f, -1.0f, 0.1f,
+                             0.0f,  0.8f, 0.8f, -0.5f, 1.5f, 0.2f, -3.0f, 0.9f};
+    const float bias[E] = {5.0f, 0.0f, 0.0f, 0.0f, 0.0f, -1.0f, 0.0f, 0.0f,
+                           0.0f, 0.1f, 0.1f, 0.0f, 0.0f, 0.0f,  0.0f, 0.0f};
+    const RoutePolicy pol{Gate::SigmoidRaw, 1.0f, bias};
+    ExpertRoute route({E, K, 1, U, pol});
+    EXPECT(route.rank_token(0, logits, [](int) { return true; }) == 0);
+    float ew[U] = {};
+    uint32_t umask[U] = {};
+    route.build_union(ew, umask);
+    const auto& uni = route.uni();
+    EXPECT(uni.size() == static_cast<size_t>(K));
+    EXPECT(uni[0] == 0 && uni[1] == 12 && uni[2] == 2 && uni[3] == 5);
+    for (int k = 0; k < K; ++k) {
+        const float expected = sigmoid_route::score(logits[uni[k]]);
+        EXPECT(std::fabs(ew[k] - expected) <= 1e-6f);
+    }
+}
+
+}  // namespace
+
+int main() {
+    return tona::test::run("cuda kolibri ops", [] {
+        test_nvfp4_pack_matches_ref();
+        test_kolibri_layout_and_plan();
+        test_sigmoid_raw_routing();
+    });
+}

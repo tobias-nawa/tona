@@ -12,7 +12,8 @@ void register_backend() {
               {{ArchId::Qwen35Moe, reg::QuantSet(weight_types()), reg::Tier::Three},
                {ArchId::Qwen4Exp, reg::QuantSet(weight_types()), reg::Tier::Three},
                {ArchId::NemotronHMoe, reg::QuantSet(weight_types()), reg::Tier::Three},
-               {ArchId::Inkling2Loop, reg::QuantSet(weight_types()), reg::Tier::Three}},
+               {ArchId::Inkling2Loop, reg::QuantSet(weight_types()), reg::Tier::Three},
+               {ArchId::Kolibri1, reg::QuantSet(weight_types()), reg::Tier::Three}},
               create_any});
 }
 

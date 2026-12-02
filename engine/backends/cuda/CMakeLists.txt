@@ -55,6 +55,11 @@ add_library(tona_backend_cuda STATIC
     ik/ik_state.cu
     ik/ik_prefill.cu
     ik/ik_backend.cu
+    models/kolibri1/weights.cu
+    models/kolibri1/offload.cu
+    models/kolibri1/state.cu
+    models/kolibri1/runner.cu
+    models/kolibri1/backend.cu
     register.cpp)
 target_include_directories(tona_backend_cuda PUBLIC ${PROJECT_SOURCE_DIR})
 # The Windows release links the CUDA runtime statically (no cudart DLL to ship; EULA Attachment A lists cudart_static.lib)
