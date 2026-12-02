@@ -289,3 +289,129 @@ cell, tok/s median (min-max), on against off:
 Token SHA with `TONA_DETERMINISTIC=1` (MTP, code): Coder `0b6b8c2f4130b742` and Ornith `223a8a6908175409`, equal with the
 switch on and off. The gain is larger here than the +5.3 % Coder MTP of the 4090: the promoted copies are longer on this card,
 so more work hides behind them. Default stays on.
+
+### Levers of the 4090 Coder profile on the 5060 Ti (36 SMs, no nsys on the VM)
+
+`nsys` is not installed on the VM (and counters are locked), so no timeline: the test is the pass time of a change.
+
+**More blocks for the small dense f16 matvecs** (`k_matvec_f16_v8_rows`, 80 blocks with 4 rows per block; 160 and 320 blocks with 2 and 1
+rows, bit-identical by construction, check-widths 0 positions differ): bench pass ms at widths 2/4/6/8 over 2 rounds, 4 / 2 / 1 rows:
+Coder 35.51 54.25 71.55 89.89 / 35.47 54.14 71.29 89.92 / 35.45 54.14 72.57 93.12, Ornith 10.60 14.75 18.86 23.04 / 10.60 14.73 18.86 22.98
+/ 10.61 14.74 18.90 23.07. No gain: 80 blocks are 2.2 per SM here (the 4090 has 128 SMs, 0.6 per SM); code not kept.
+
+**DeltaNet state update over several blocks per V head** (`430be8cc`): rows of the state are independent; the update runs on SPLIT blocks
+per head (the smallest of 1, 2, 4 that gives two blocks per SM: Ornith 32 heads -> 4, Coder 48 heads -> 2 on this card) and a second small
+kernel normalizes and gates with the arithmetic of `dn_norm_gate_128`. `TONA_DN_SPLIT=1` gives the one-block kernel. Bit identity:
+check-widths (2,3,4,8) 0 positions differ for splits 1, 4, 8; `--repeat 2` hashes equal splits 1/4/8 (Ornith `83e584249555e930` /
+`5ab8ef49f0470b76`, Coder `342018eabbdc922b` / `ce45b245fd7d8fe2`); det=1 server SHA equal with and without the split (Ornith
+`223a8a6908175409`, Coder `0b6b8c2f4130b742`). Bench pass ms, 2 rounds reversed, split 1 / 2 / 4 / 8: Ornith w2 10.61 / 10.48 / 10.46 /
+10.47, w4 14.75 / 14.50 / 14.48 / 14.48, w8 23.02 / 22.68 / 22.63 / 22.77, w1 8.11 unchanged; Coder w8 91.68 / 91.28 / 91.30 / 91.36, w1 unchanged.
+Server decode, code, det=0, 3 rounds interleaved, 15 samples per cell, tok/s median (min-max), split off (`TONA_DN_SPLIT=1`) against auto:
+
+| Model | Mode | off | auto | Change |
+|---|---|---|---|---|
+| Ornith | MTP | 170.2 (168.8-172.9) | 174.6 (171.4-175.5) | +2.6 % |
+| Ornith | plain | 123.8 (123.1-124.7) | 123.8 (123.2-124.5) | 0 % |
+| Coder | MTP | 78.6 (78.6-78.8) | 79.1 (79.0-79.2) | +0.6 % |
+| Coder | plain | 42.8 (42.8-42.8) | 42.7 (42.7-42.8) | -0.2 % |
+
+The gain is smaller than the 1.5 ms per pass estimated for the 4090 because the old kernel already ran 1 to 1.3 blocks per SM here; width 1
+passes do not gain. The default stays on (bit-identical, no cell loses more than its spread).
+
+### Ornith MTP pass on the 5060 Ti: where the kernel time goes (widths 4 and 8)
+
+Method (no nsys, no CUPTI on the VM): an LD_PRELOAD shim puts a CUDA event pair around every `__cudaLaunchKernel` while a mark file
+exists; `tona-cuda-bench` creates the mark file during the timed run (`TONA_BENCH_MARK=FILE`), graphs are off (`TONA_CUDA_GRAPH=0`, the
+launches must be visible), prompt 2048, `--widths 4` and `--widths 8`, gen 120 (30 and 15 passes). The shim is a one-time tool and not in the
+repository. The events add about 1.5 us per launch and the pass is launch bound without graphs (18.7 and 28.3 ms against 14.8 and 22.6 ms
+with graphs), so kernel times are the in-stream durations, not the pass wall time. 783 launches per pass at both widths. Kernel ms per
+pass 13.27 (width 4) and 19.90 (width 8):
+
+| Kernel (per pass) | w4 ms | w4 us/launch | w8 ms | w8 us/launch | Reading |
+|---|---|---|---|---|---|
+| `k_matvec_q8_exp_pair<12>` (gate+up of the Q4_K experts, 40 layers) | 2.76 | 69 | 4.63 | 116 | DRAM bound: ~25 / 45 distinct experts x 1.18 MB = 30 / 53 MB at 448 GB/s is 66 / 118 us |
+| `k_q6k_exp_smem` (down of the Q6_K experts, 20 layers) | 1.52 | 76 | 2.87 | 144 | 21 / 38 MB would be 48 / 85 us: about 63 % of the bandwidth |
+| `k_q6k_dense_smem` (dense projections and head, 41) | 1.73 | 42 | 2.15 | 52 | one launch is the output head |
+| `k_q4k_dense_coal` (70) and `_pair` (90) | 1.30 + 1.29 | 19 / 14 | 1.97 + 1.89 | 28 / 21 | dense weights of the attention and DeltaNet layers |
+| `k_gqa_split_256_multi` (10 attention layers, context 2048) | 0.94 | 94 | 1.67 | 167 | grows with width: per-token work, 256 and 512 blocks |
+| `k_q4k_exp_l8_coal` (20 layers) | 0.70 | 35 | 1.13 | 56 | the other expert kernel type |
+| DeltaNet (split 4), f32 matvec, combine, rmsnorm x 2, router, conv | 0.39 .. 0.17 each | 5 to 12 | | | launch bound (grid 4 to 128 blocks): sum 2.4 ms at w4 |
+
+Ranking of levers that fit 36 SMs (gain per pass of 14.8 ms at width 4):
+1. The experts are 37 % (w4) to 43 % (w8) of the kernel time and the gate+up kernel is at the DRAM limit: fewer bytes per pass is the only way
+   (no kernel work). A routing-aware choice of the drafted tokens (same experts for several tokens) or caching the two most used experts' lines
+   does not apply here; the lever is the Q6_K down kernel at 63 % of the bandwidth: up to 0.5 ms (3.5 %).
+2. Launch-bound small kernels (rmsnorm_q8 x2, combine, router, f32 matvec, DeltaNet, conv: 2.4 ms in 400 launches of 5 to 12 us): fusing
+   rmsnorm into the following matvec and combine into the next rmsnorm saves about 0.6 ms (4 %) with graphs; bit-identical only if the
+   reductions keep their order.
+3. Attention at 94 us per launch for context 2048 (0.94 ms, 6 %): the work per block at 256 blocks is small, so latency; the cost grows with
+   the context in the server, an A/B at 16K would show whether more blocks or a better split matter there.
+4. The dense Q4_K matvecs (2.6 ms, 20 %): 14 to 19 us per launch with 256 to 512 blocks, no sign of a block-count problem (checked for the f16
+   kernel above); not ranked.
+Not built here; this section is the profile the task asked for.
+
+### Q6_K expert down kernel with 2 or 4 rows per warp (dropped)
+
+Question from the profile: `k_q6k_exp_smem` runs at about 63 % of the DRAM bandwidth; does R rows per warp (R row reads in flight, each row
+with its own staging buffer, lane map, fmaf chain and butterfly) close the gap? Built on top of `ac69d2ca`, switch `TONA_Q6K_EXP_ROWS`.
+Bit identity: check-widths (2,3,4,8) 0 positions differ and `--repeat 2` hashes equal for R = 1, 2, 4 (`83e584249555e930` / `5ab8ef49f0470b76`).
+Ornith bench pass ms (2 rounds reversed, spread in brackets), R = 1 / 2 / 4: w1 8.09 / 8.11 / 8.16, w2 10.46 / 10.46 / 10.50, w4 14.45 (0.08)
+/ 14.39 (0.01) / 14.45 (0.01), w8 22.59 (0.03) / 22.46 (0.12) / 22.48 (0.05).
+Result: R = 2 gains 0.06 ms at width 4 and 0.13 ms at width 8 (0.6 %), inside the spread of that cell; R = 4 gains nothing and loses 0.07 ms at
+width 1. Cause: more reads in flight per warp do not raise the bandwidth, so the kernel is not limited by the one-chain latency per warp. The
+remaining candidates are the decode ALU work and the shared-memory staging of the Q6_K sub-blocks; a variant that keeps the weights in
+registers (no staging) would change the lane map and is a rewrite, not tried here. Dropped, code removed (no switch left in shared code).
+
+### Size of the launch-latency fusion and the Q6_K staging test (Ornith, throwaway builds, timing only)
+
+Upper bound of any fusion: a duplicate of an idempotent kernel inside every layer graph shows what one launch costs in the graph. Ornith bench
+pass ms, 2 rounds reversed (spread in brackets), widths 1 / 4 / 8: base 8.105 (0.01) / 14.525 (0.05) / 22.725 (0.15); `k_router_topk` twice 8.250 /
+14.740 / 22.830; attention-input RMSNorm+quantize twice 8.235 / 14.695 / 22.765. One removed small kernel is worth 3.3 to 3.6 us per layer at
+width 1 (0.13 to 0.15 ms per pass), up to 5.4 us at width 4 and 1 to 3 us at width 8. Four fusions (norm into matvec, topk into the router matvec, combine
+into the next norm, add-norm) are therefore worth at most 0.4 to 0.6 ms per pass (3 % at width 1, 2 % at width 8) before the cost of the
+added work, and the offload path cannot fuse across its graph segments (combine runs in the hit graph or after the host wait, the next layer's norm in
+the next layer's graph). Estimated gain per fusion about 1 %: not built.
+
+Staging test for `k_q6k_exp_smem` (bytes read directly from global memory instead of through the warp's shared buffer, same bytes, token
+hash equal `83e584249555e930`): pass ms, widths 1 / 4 / 8, staged 8.100 / 14.525 / 22.610, direct 8.095 / 14.575 / 22.600. No difference, so the
+staging is not the limiter either; with k = 512 the loop runs once per row, so the kernel is one load, one decode, one shuffle chain and a
+store per warp. A register-based rewrite would not change that chain: not built. Code of both tests removed.
+
+### Spinning OpenMP wait on the 5060 Ti (merge of `feat/cuda-w60`, `ee62aa9f`)
+
+Server decode, code workload, det=0, MTP, tok/s median (min-max), `GOMP_SPINCOUNT=100000` (spin) against the engine's passive default, both with
+`TONA_CUDA_CPU_KEEP` auto. Part 1: 3 rounds interleaved (round 2 reversed), 1 cold + 5 warm requests per server = 15 samples per cell, host
+otherwise idle, one token SHA per model across all servers (Ornith `223a8a6908175409`, Coder `0b6b8c2f4130b742`).
+
+| Model | passive | spin | Change |
+|---|---|---|---|
+| Ornith MTP | 173.5 (171.7-175.8) | 180.6 (179.1-181.0) | +4.1 % |
+| Coder MTP | 79.1 (79.0-79.2) | 79.1 (76.7-79.2) | 0 % |
+
+Why Coder does not gain (the line `miss share model` of every start, `log_share`, ms per expert; spin / passive): Ornith cpu0 0.040 to 0.049 / 0.147 to
+0.174, per expert 0.024 to 0.028 / 0.027 to 0.042, copy 0.147: with spin `cpu0 < copy`, so `cheap_cpu_call` fires and every miss goes to the CPU;
+passive does not. Coder cpu0 0.214 to 0.275 / 0.226 to 0.435, per expert 0.30 to 0.49, copy 0.156: `cpu0` stays above the copy with spin too, and one
+expert on the CPU costs twice a copy, so the rule does not fire. Probe (spin, 3 rounds interleaved, 15 samples): `TONA_CUDA_CPU_KEEP=-1` (all
+misses on the CPU) 76.9 (76.8-77.1) against auto 79.2 (79.1-79.4), SHA equal: all-CPU loses 2.9 %, the rule is right on this card (copy-cheap for
+Coder), its inputs are not wrong.
+
+Correctness with spin (GPU 1, after part 1, det=1): check-widths (2,3,4,8) 0 positions differ and `--repeat 2` hashes equal between passive and spin
+for Coder (`342018eabbdc922b` / `ce45b245fd7d8fe2`) and Ornith (`83e584249555e930` / `5ab8ef49f0470b76`).
+
+Foreign load (busy shell loops in `timeout` scopes, 128 cores), one round per arm, server decode tok/s median (3 to 5 warm samples; an unloaded
+server starts in 26 s, a loaded one in 170 s):
+
+| Model | Busy loops | passive | spin | Change |
+|---|---|---|---|---|
+| Ornith MTP | 0 | 173.5 | 180.6 | +4.1 % |
+| Ornith MTP | 64 | 82.8 (80.8-83.1) | 64.6 (64.5-64.7) | -22 % |
+| Ornith MTP | 128 | 22.4 (21.8-23.0) | 13.7 (12.6-15.0) | -39 % |
+| Coder MTP | 0 | 79.1 | 79.1 | 0 % |
+| Coder MTP | 64 | 38.3 (38.0-38.5) | 22.7 (22.2-23.3) | -41 % |
+| Coder MTP | 128 | not run | 10.3 (3 samples) | |
+
+Token SHA equal in every cell. Decision reached: spin is worse than passive under load on this card (all cells, one round each); the 128-loop arm
+for passive Coder and rounds 2 and 3 were cut by the coordinator (6 min per set at 128 busy loops, decision reached after round 1). The 128-loop
+Coder sample count is low because that server hit the 380 s limit; an earlier script left the servers of the 128 arm behind and the first 64-loop servers
+failed to start (VRAM held), they are discarded and the 64-loop arm was rerun with explicit cleanup. Switch point for an adaptive spin: already
+64 busy loops (half of the cores) cost passive 52 % and spin 64 % of the unloaded decode.

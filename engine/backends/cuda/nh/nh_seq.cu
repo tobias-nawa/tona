@@ -3,6 +3,7 @@
 #include <cstring>
 #include <stdexcept>
 
+#include "backends/cuda/attn_calib.h"
 #include "backends/cuda/kernels/attn.h"
 #include "backends/cuda/miss_promote.h"
 #include "backends/cuda/nh/nh_seq.h"
@@ -155,6 +156,8 @@ bool snap_fits_nh_seq(const NemotronHparams&, const NhSeqLayout& layout, const b
 
 NhScratch alloc_nh_scratch(const NemotronHparams& h, const NhScratchSizes& sz, cudaStream_t st) {
     NhScratch s;
+    const auto kv = std::find_if(h.n_head_kv.begin(), h.n_head_kv.end(), [](uint32_t n) { return n > 0; });
+    if (kv != h.n_head_kv.end()) calibrate_dense_splits(h.n_head, *kv, h.head_dim);  // before the scratch is sized
     const size_t B = backend::BMAX;
     const size_t d = h.d;
     const size_t lat = h.latent ? h.latent : d;
