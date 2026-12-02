@@ -9,6 +9,25 @@ namespace tona::client {
 
 namespace {
 
+// ESC [ 1 ~ and 7 ~ Home, 4 ~ and 8 ~ End, 5 ~ and 6 ~ Page Up and Down
+int tilde_key(const std::string& bytes, size_t i, Key& out) {
+    if (i + 3 >= bytes.size() || bytes[i + 3] != '~') return -1;
+    switch (bytes[i + 2]) {
+        case '1':
+        case '7':
+            return (out = {KeyCode::Home, 0}, 3);
+        case '4':
+        case '8':
+            return (out = {KeyCode::End, 0}, 3);
+        case '5':
+            return (out = {KeyCode::PageUp, 0}, 3);
+        case '6':
+            return (out = {KeyCode::PageDown, 0}, 3);
+        default:
+            return -1;
+    }
+}
+
 // ESC [ A..D arrows, ESC [ Z shift+tab, ESC O A..D the same in application mode; a lone ESC is Esc.
 // Returns how many bytes after the ESC belong to the key, or -1 for a sequence we do not know.
 int escape_key(const std::string& bytes, size_t i, Key& out) {
@@ -25,8 +44,12 @@ int escape_key(const std::string& bytes, size_t i, Key& out) {
             return (out = {KeyCode::Left, 0}, 2);
         case 'Z':
             return (out = {KeyCode::BackTab, 0}, 2);
+        case 'H':
+            return (out = {KeyCode::Home, 0}, 2);
+        case 'F':
+            return (out = {KeyCode::End, 0}, 2);
         default:
-            return -1;
+            return tilde_key(bytes, i, out);
     }
 }
 
@@ -145,6 +168,7 @@ bool leaves_field(Key key) {
 }
 
 Action handle_text_field(UiState& s, Key key) {
+    if (s.tab == Tab::Models) return handle_models_search(s, key);
     AgentForm& f = s.agents;
     if (!leaves_field(key)) {
         edit_text(f.project, key);
