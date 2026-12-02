@@ -70,17 +70,21 @@ public:
     // for the activations; nullptr or too small: an own allocation
     void init(size_t max_entries, size_t max_eff, size_t n_expert, void* scratch = nullptr, size_t scratch_bytes = 0);
     bool ready() const { return act_.bytes() > 0; }
+    // Before init(): the task lists are read by the kernels from mapped host memory (no copy engine use)
+    void set_mapped(bool on) { mapped_ = on; }
     static bool supported(const GxWeights& w, const GxShape& s);
     // False: not taken (types, shapes or capacity); the caller keeps its other path
     bool run(const GxCall& c, cudaStream_t st);
 
 private:
+    bool build_tasks(const GxCall& c, int bm, IkGemmTask* tasks, size_t& n) const;
     static constexpr int kRegions = 4;
     DevBuf act_, tasks_dev_;
     PinnedBuf tasks_host_;
     cudaEvent_t ev_[kRegions] = {};
     size_t tasks_cap_ = 0;
     int next_region_ = 0;
+    bool mapped_ = false;
 
 public:
     GroupedExperts() = default;

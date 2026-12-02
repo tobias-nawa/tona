@@ -9,7 +9,7 @@
 
 #include "backends/cuda/cublaslt.h"
 #include "backends/cuda/device.h"
-#include "backends/cuda/grouped_experts.h"
+#include "backends/cuda/gemm/grouped_experts.h"
 #include "backends/cuda/nh/nh_seq.h"
 #include "backends/cuda/nh/nh_weights.h"
 #include "backends/cuda/prefill.h"
