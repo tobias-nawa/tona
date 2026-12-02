@@ -344,6 +344,14 @@ void test_doctor_windows_facts() {
     Facts f;
     f.server_binary_exists = true, f.toolchain_needed = false, f.model_present = true, f.drafter_present = true;
     for (const Check& c : run_checks(f)) EXPECT(c.name != "toolchain");
+    TempDir dir("cmd-doctor-facts");
+    tona::install::Settings s;
+    s.model = "coder-iq1_m", s.port = 1;  // closed port: avoids probing a running local server
+    const Facts co = gather_facts(Env::for_checkout(dir.path().string()), s);
+    EXPECT(!co.release && has(co.toolchain_path, "hipconfig") && has(co.profile_path, "coder-iq1_m.bin"));
+    const Facts rel = gather_facts(Env::for_release(dir.path().string()), s);
+    EXPECT(rel.release && !rel.toolchain_needed && has(rel.profile_path, "profiles") &&
+           has(rel.profile_path, "coder-iq1_m.bin"));
 }
 
 // The offer of the test with a licence on Bolt, the model that is not on the disk
