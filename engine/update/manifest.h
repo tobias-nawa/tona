@@ -16,16 +16,28 @@ constexpr uint64_t kMaxTotalBytes = 4ull << 30;
 constexpr std::string_view kProduct = "tona";
 constexpr std::string_view kPlatformLinux = "linux-x86_64-gfx1200";
 constexpr std::string_view kPlatformMacos = "macos-arm64";
+// One Windows build for all NVIDIA GPUs of compute capability 8.0 and newer (the CUDA fatbinary); its server is
+// bin/tona-server.exe
+constexpr std::string_view kPlatformWindows = "windows-x86_64-cuda";
 constexpr std::string_view kPlatformAny = "any";  // a file that is the same on every platform (the `tona` script)
 #if defined(__APPLE__)
 constexpr std::string_view kPlatform = kPlatformMacos;
+#elif defined(_WIN32)
+constexpr std::string_view kPlatform = kPlatformWindows;
 #else
 constexpr std::string_view kPlatform = kPlatformLinux;
 #endif
+// The server of this platform's release, the file the switch starts
+constexpr std::string_view kServerPath = kPlatform == kPlatformWindows ? "bin/tona-server.exe" : "bin/tona-server";
+
+// The path of the server in a release of this platform: the Windows program has its extension
+inline std::string server_path_for(std::string_view platform) {
+    return platform == kPlatformWindows ? "bin/tona-server.exe" : "bin/tona-server";
+}
 
 struct ManifestFile {
     std::string asset;     // flat name of the release asset
-    std::string platform;  // kPlatformLinux, kPlatformMacos or kPlatformAny
+    std::string platform;  // kPlatformLinux, kPlatformMacos, kPlatformWindows or kPlatformAny
     std::string area;      // "bin" or "runtime"
     std::string name;      // file name inside the area
     uint64_t size = 0;

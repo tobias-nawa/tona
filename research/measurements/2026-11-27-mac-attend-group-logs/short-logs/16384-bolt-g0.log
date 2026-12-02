@@ -1,0 +1,14 @@
+Tona (tona-server) on http://127.0.0.1:8676 (Anthropic: /v1/messages, OpenAI: /v1/chat/completions), without key, loading ...
+loaded in 0.2 s: context 16384 (KV int8 0.79 GB in VRAM), VRAM 23.71 GB, 0 expert slots per layer, 0.0 GB pinned
+11:50:49 POST /v1/messages/count_tokens → 200
+11:50:49 POST /v1/messages/count_tokens → 200
+11:50:49 POST /v1/messages/count_tokens → 200
+11:50:49 POST /v1/messages/count_tokens → 200
+11:50:49 POST /v1/messages/count_tokens → 200
+11:50:49 POST /v1/messages/count_tokens → 200
+11:53:24 Request: 15546 prompt tokens (0 reused, 15546 computed in 140.7 s, new conversation (stashing 0 ms)), 256 tokens in 15.1 s = 17.0 tok/s, 1.00 tokens per pass, 0 of 255 passes from the history (0.00 per pass)
+11:53:24 POST /v1/chat/completions → 200
+11:53:40 Request: 15546 prompt tokens (15546 reused, 0 computed in 0.0 s), 256 tokens in 15.0 s = 17.0 tok/s, 1.00 tokens per pass, 0 of 255 passes from the history (0.00 per pass)
+11:53:40 POST /v1/chat/completions → 200
+11:53:55 Request: 15546 prompt tokens (15546 reused, 0 computed in 0.0 s), 256 tokens in 15.0 s = 17.0 tok/s, 1.00 tokens per pass, 0 of 255 passes from the history (0.00 per pass)
+11:53:55 POST /v1/chat/completions → 200

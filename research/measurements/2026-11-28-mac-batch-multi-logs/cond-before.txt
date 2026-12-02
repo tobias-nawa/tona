@@ -1,0 +1,14 @@
+### Test conditions
+
+- CPU: Apple M1 Max, 10 cores / 10 threads
+- GPU: Apple M1 Max, 32.0 GiB unified memory
+- RAM: 32.0 GiB
+- OS: macOS 27.0.1, kernel 27.0.0 (arm64)
+- Driver and toolkit: no toolkit found
+- TONA_* variables: none set
+- cgroup limits of this shell: none set
+- Load average (1, 5, 15 min): 1.26, 1.84, 2.15
+- CPU use by other programs over 0.5 s: 4.3 % of all threads
+- sandbox: no
+- Commit: `6b8ed06c` (dirty tree)
+- Quiet check (2026-11-28 17:34:26): ok

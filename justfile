@@ -260,8 +260,9 @@ _test-cpu:
 [private]
 _mini-check:
     scripts/build-lock.sh work/build/cpu cmake -S engine -B work/build/cpu -G Ninja -DTONA_MARCH=x86-64-v3 -DTONA_MODEL=/nonexistent/model.gguf -DTONA_LLAMACPP_BUILD=/nonexistent >/dev/null
-    scripts/build-lock.sh work/build/cpu cmake --build work/build/cpu --target tona-ref
+    scripts/build-lock.sh work/build/cpu cmake --build work/build/cpu --target tona-ref tona-check
     OMP_NUM_THREADS=${OMP_NUM_THREADS:-4} python3 tools/mini_token_check.py compare --tokens-only --build work/build/cpu
+    python3 tools/cpu_backend_check.py --build work/build/cpu
 
 # Installer build and tests (CI job `installer`; no toolchain)
 [private]
@@ -269,6 +270,33 @@ _test-installer:
     scripts/build-lock.sh work/build/installer-test cmake -S installer -B work/build/installer-test -G Ninja >/dev/null
     scripts/build-lock.sh work/build/installer-test cmake --build work/build/installer-test
     ctest --test-dir work/build/installer-test --output-on-failure
+
+# Browser tests of tona-app (app/uitest): pinned Chromium, screenshots against the baselines; `just test-ui --update` rewrites them (not part of `just test`: it downloads a browser)
+[group('every day')]
+test-ui *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    venv=work/venv-ui
+    [ -x "$venv/bin/python" ] || python3 -m venv "$venv"
+    "$venv/bin/pip" install -q --require-hashes -r app/uitest/requirements.txt
+    scripts/go.sh -C app build -o ../work/uifixture ./cmd/uifixture
+    python3 app/uitest/setup_browser.py
+    "$venv/bin/python" app/uitest/run.py {{args}}
+
+# Screenshots of every tona-app view at 1280 and 400 px into work/app-shots/ (the browser tests' fixture, any Linux, no GPU); DRAFT=<folder> puts the design draft's pictures beside them (docs/contribute/testing.md)
+[group('app')]
+app-shots *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    venv=work/venv-ui
+    [ -x "$venv/bin/python" ] || python3 -m venv "$venv"
+    "$venv/bin/pip" install -q --require-hashes -r app/uitest/requirements.txt
+    scripts/go.sh -C app build -o ../work/uifixture ./cmd/uifixture
+    python3 app/uitest/setup_browser.py
+    draft=()
+    [ -z "${DRAFT:-}" ] || draft=(--draft "$DRAFT")
+    "$venv/bin/python" app/uitest/run.py --shots work/app-shots "${draft[@]}" {{args}}
+    echo "pictures: work/app-shots/ ($(ls work/app-shots/*.png | wc -l) files)"
 
 # Go tests of tona-app with the race detector, then the cross-compile check for every target system (CI job ubuntu-no-gpu runs it through just test)
 [private]

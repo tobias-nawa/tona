@@ -59,7 +59,7 @@ struct Collector {
     std::string thinking, text;
 
     Collector(const ChatFormat& fmt, const Request& q) : parser(fmt.make_parser(q.thinking, q.tools)) {
-        prime(*parser, q);
+        prime(*parser, q, &fmt);
     }
 
     void take(const std::vector<OutputParser::Event>& ev) {
@@ -211,7 +211,7 @@ void stream_message(Job& job, const Request& q, const std::string& id, const Cha
     }
     const auto parser = fmt.make_parser(q.thinking, q.tools);
     OutputParser& p = *parser;
-    prime(p, q);
+    prime(p, q, &fmt);
     drain(
         job,
         [&](const std::string& s) {

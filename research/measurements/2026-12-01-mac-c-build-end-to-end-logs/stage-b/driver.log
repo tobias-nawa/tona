@@ -1,0 +1,218 @@
+started Di.  1 Dez. 2026 16:44:04 CET
+bolt-4096x1-old-s0 r0: computed=3377 reused=0 prefill=151.5 dec/ag=20.65 dec_tot=20.65
+bolt-4096x1-old-s0 r1: computed=0 reused=3377 prefill=0.0 dec/ag=20.60 dec_tot=20.60
+bolt-4096x1-old-s0 r2: computed=0 reused=3377 prefill=0.0 dec/ag=20.63 dec_tot=20.63
+bolt-4096x1-old-s0 r3: computed=0 reused=3377 prefill=0.0 dec/ag=20.73 dec_tot=20.73
+bolt-4096x1-old-s0 done: reuse mean tok/pass=1.00 (n=3)
+bolt-4096x1-c-s0 r0: computed=3377 reused=0 prefill=163.1 dec/ag=21.09 dec_tot=21.09
+bolt-4096x1-c-s0 r1: computed=0 reused=3377 prefill=0.0 dec/ag=21.19 dec_tot=21.19
+bolt-4096x1-c-s0 r2: computed=0 reused=3377 prefill=0.0 dec/ag=21.06 dec_tot=21.06
+bolt-4096x1-c-s0 r3: computed=0 reused=3377 prefill=0.0 dec/ag=21.12 dec_tot=21.12
+bolt-4096x1-c-s0 done: reuse mean tok/pass=1.00 (n=3)
+bolt-4096x1-cd-s0 r0: computed=3377 reused=0 prefill=159.5 dec/ag=23.99 dec_tot=23.99
+bolt-4096x1-cd-s0 r1: computed=0 reused=3377 prefill=0.0 dec/ag=23.76 dec_tot=23.76
+bolt-4096x1-cd-s0 r2: computed=0 reused=3377 prefill=0.0 dec/ag=24.70 dec_tot=24.70
+bolt-4096x1-cd-s0 r3: computed=0 reused=3377 prefill=0.0 dec/ag=24.58 dec_tot=24.58
+bolt-4096x1-cd-s0 done: reuse mean tok/pass=2.78 (n=3)
+bolt-4096x1-c-s1 r0: computed=3377 reused=0 prefill=163.7 dec/ag=21.14 dec_tot=21.14
+bolt-4096x1-c-s1 r1: computed=0 reused=3377 prefill=0.0 dec/ag=21.25 dec_tot=21.25
+bolt-4096x1-c-s1 r2: computed=0 reused=3377 prefill=0.0 dec/ag=19.68 dec_tot=19.68
+bolt-4096x1-c-s1 r3: computed=0 reused=3377 prefill=0.0 dec/ag=19.77 dec_tot=19.77
+bolt-4096x1-c-s1 done: reuse mean tok/pass=1.00 (n=3)
+bolt-4096x1-cd-s1 r0: computed=3377 reused=0 prefill=163.1 dec/ag=24.55 dec_tot=24.55
+bolt-4096x1-cd-s1 r1: computed=0 reused=3377 prefill=0.0 dec/ag=25.15 dec_tot=25.15
+bolt-4096x1-cd-s1 r2: computed=0 reused=3377 prefill=0.0 dec/ag=25.47 dec_tot=25.47
+bolt-4096x1-cd-s1 r3: computed=0 reused=3377 prefill=0.0 dec/ag=25.46 dec_tot=25.46
+bolt-4096x1-cd-s1 done: reuse mean tok/pass=2.78 (n=3)
+bolt-4096x1-old-s1 r0: computed=3377 reused=0 prefill=163.0 dec/ag=20.94 dec_tot=20.94
+bolt-4096x1-old-s1 r1: computed=0 reused=3377 prefill=0.0 dec/ag=20.83 dec_tot=20.83
+bolt-4096x1-old-s1 r2: computed=0 reused=3377 prefill=0.0 dec/ag=20.94 dec_tot=20.94
+bolt-4096x1-old-s1 r3: computed=0 reused=3377 prefill=0.0 dec/ag=20.97 dec_tot=20.97
+bolt-4096x1-old-s1 done: reuse mean tok/pass=1.00 (n=3)
+bolt-4096x1-cd-s2 r0: computed=3377 reused=0 prefill=162.8 dec/ag=25.31 dec_tot=25.31
+bolt-4096x1-cd-s2 r1: computed=0 reused=3377 prefill=0.0 dec/ag=25.47 dec_tot=25.47
+bolt-4096x1-cd-s2 r2: computed=0 reused=3377 prefill=0.0 dec/ag=25.46 dec_tot=25.46
+bolt-4096x1-cd-s2 r3: computed=0 reused=3377 prefill=0.0 dec/ag=25.50 dec_tot=25.50
+bolt-4096x1-cd-s2 done: reuse mean tok/pass=2.78 (n=3)
+bolt-4096x1-old-s2 r0: computed=3377 reused=0 prefill=162.8 dec/ag=20.86 dec_tot=20.86
+bolt-4096x1-old-s2 r1: computed=0 reused=3377 prefill=0.0 dec/ag=20.87 dec_tot=20.87
+bolt-4096x1-old-s2 r2: computed=0 reused=3377 prefill=0.0 dec/ag=20.88 dec_tot=20.88
+bolt-4096x1-old-s2 r3: computed=0 reused=3377 prefill=0.0 dec/ag=20.85 dec_tot=20.85
+bolt-4096x1-old-s2 done: reuse mean tok/pass=1.00 (n=3)
+bolt-4096x1-c-s2 r0: computed=3377 reused=0 prefill=163.8 dec/ag=21.24 dec_tot=21.24
+bolt-4096x1-c-s2 r1: computed=0 reused=3377 prefill=0.0 dec/ag=21.17 dec_tot=21.17
+bolt-4096x1-c-s2 r2: computed=0 reused=3377 prefill=0.0 dec/ag=21.18 dec_tot=21.18
+bolt-4096x1-c-s2 r3: computed=0 reused=3377 prefill=0.0 dec/ag=21.13 dec_tot=21.13
+bolt-4096x1-c-s2 done: reuse mean tok/pass=1.00 (n=3)
+bolt-4096x2-old-s0 r0: computed=6830 reused=0 prefill=162.4 dec/ag=9.58 dec_tot=8.73
+bolt-4096x2-old-s0 r1: computed=0 reused=6830 prefill=0.0 dec/ag=14.76 dec_tot=29.52
+bolt-4096x2-old-s0 r2: computed=0 reused=6830 prefill=0.0 dec/ag=14.75 dec_tot=29.49
+bolt-4096x2-old-s0 r3: computed=0 reused=6830 prefill=0.0 dec/ag=14.77 dec_tot=29.53
+bolt-4096x2-old-s0 done: reuse mean tok/pass=1.00 (n=6)
+bolt-4096x2-c-s0 r0: computed=6830 reused=0 prefill=165.2 dec/ag=9.78 dec_tot=8.91
+bolt-4096x2-c-s0 r1: computed=0 reused=6830 prefill=0.0 dec/ag=15.25 dec_tot=30.49
+bolt-4096x2-c-s0 r2: computed=0 reused=6830 prefill=0.0 dec/ag=15.27 dec_tot=30.52
+bolt-4096x2-c-s0 r3: computed=0 reused=6830 prefill=0.0 dec/ag=15.24 dec_tot=30.46
+bolt-4096x2-c-s0 done: reuse mean tok/pass=1.00 (n=6)
+bolt-4096x2-c-s1 r0: computed=6830 reused=0 prefill=164.1 dec/ag=9.76 dec_tot=8.82
+bolt-4096x2-c-s1 r1: computed=0 reused=6830 prefill=0.0 dec/ag=15.29 dec_tot=30.56
+bolt-4096x2-c-s1 r2: computed=0 reused=6830 prefill=0.0 dec/ag=15.17 dec_tot=30.34
+bolt-4096x2-c-s1 r3: computed=0 reused=6830 prefill=0.0 dec/ag=15.22 dec_tot=30.43
+bolt-4096x2-c-s1 done: reuse mean tok/pass=1.00 (n=6)
+bolt-4096x2-old-s1 r0: computed=6830 reused=0 prefill=162.1 dec/ag=9.54 dec_tot=8.71
+bolt-4096x2-old-s1 r1: computed=0 reused=6830 prefill=0.0 dec/ag=14.76 dec_tot=29.51
+bolt-4096x2-old-s1 r2: computed=0 reused=6830 prefill=0.0 dec/ag=14.74 dec_tot=29.47
+bolt-4096x2-old-s1 r3: computed=0 reused=6830 prefill=0.0 dec/ag=14.68 dec_tot=29.34
+bolt-4096x2-old-s1 done: reuse mean tok/pass=1.00 (n=6)
+bolt-4096x2-old-s2 r0: computed=6830 reused=0 prefill=163.0 dec/ag=9.49 dec_tot=8.70
+bolt-4096x2-old-s2 r1: computed=0 reused=6830 prefill=0.0 dec/ag=14.68 dec_tot=29.35
+bolt-4096x2-old-s2 r2: computed=0 reused=6830 prefill=0.0 dec/ag=14.75 dec_tot=29.50
+bolt-4096x2-old-s2 r3: computed=0 reused=6830 prefill=0.0 dec/ag=14.75 dec_tot=29.48
+bolt-4096x2-old-s2 done: reuse mean tok/pass=1.00 (n=6)
+bolt-4096x2-c-s2 r0: computed=6830 reused=0 prefill=164.5 dec/ag=9.85 dec_tot=8.86
+bolt-4096x2-c-s2 r1: computed=0 reused=6830 prefill=0.0 dec/ag=15.24 dec_tot=30.47
+bolt-4096x2-c-s2 r2: computed=0 reused=6830 prefill=0.0 dec/ag=15.26 dec_tot=30.50
+bolt-4096x2-c-s2 r3: computed=0 reused=6830 prefill=0.0 dec/ag=15.24 dec_tot=30.47
+bolt-4096x2-c-s2 done: reuse mean tok/pass=1.00 (n=6)
+bolt-4096x4-old-s0 r0: computed=13208 reused=0 prefill=162.1 dec/ag=4.06 dec_tot=6.76
+bolt-4096x4-old-s0 r1: computed=0 reused=13208 prefill=0.0 dec/ag=8.42 dec_tot=33.26
+bolt-4096x4-old-s0 r2: computed=0 reused=13208 prefill=0.0 dec/ag=8.46 dec_tot=33.48
+bolt-4096x4-old-s0 r3: computed=0 reused=13208 prefill=0.0 dec/ag=8.34 dec_tot=32.96
+bolt-4096x4-old-s0 done: reuse mean tok/pass=1.01 (n=12)
+bolt-4096x4-c-s0 r0: computed=13208 reused=0 prefill=163.9 dec/ag=4.54 dec_tot=7.10
+bolt-4096x4-c-s0 r1: computed=0 reused=13208 prefill=0.0 dec/ag=9.93 dec_tot=39.47
+bolt-4096x4-c-s0 r2: computed=0 reused=13208 prefill=0.0 dec/ag=9.97 dec_tot=39.85
+bolt-4096x4-c-s0 r3: computed=0 reused=13208 prefill=0.0 dec/ag=9.98 dec_tot=39.88
+bolt-4096x4-c-s0 done: reuse mean tok/pass=1.00 (n=12)
+bolt-4096x4-c-s1 r0: computed=13208 reused=0 prefill=163.9 dec/ag=4.53 dec_tot=7.05
+bolt-4096x4-c-s1 r1: computed=0 reused=13208 prefill=0.0 dec/ag=9.94 dec_tot=39.65
+bolt-4096x4-c-s1 r2: computed=0 reused=13208 prefill=0.0 dec/ag=9.97 dec_tot=39.87
+bolt-4096x4-c-s1 r3: computed=0 reused=13208 prefill=0.0 dec/ag=9.96 dec_tot=39.67
+bolt-4096x4-c-s1 done: reuse mean tok/pass=1.00 (n=12)
+bolt-4096x4-old-s1 r0: computed=13208 reused=0 prefill=161.9 dec/ag=4.01 dec_tot=6.67
+bolt-4096x4-old-s1 r1: computed=0 reused=13208 prefill=0.0 dec/ag=8.42 dec_tot=33.29
+bolt-4096x4-old-s1 r2: computed=0 reused=13208 prefill=0.0 dec/ag=8.44 dec_tot=33.50
+bolt-4096x4-old-s1 r3: computed=0 reused=13208 prefill=0.0 dec/ag=8.38 dec_tot=33.13
+bolt-4096x4-old-s1 done: reuse mean tok/pass=1.01 (n=12)
+bolt-4096x4-old-s2 r0: computed=13208 reused=0 prefill=162.3 dec/ag=4.09 dec_tot=6.81
+bolt-4096x4-old-s2 r1: computed=0 reused=13208 prefill=0.0 dec/ag=8.42 dec_tot=33.28
+bolt-4096x4-old-s2 r2: computed=0 reused=13208 prefill=0.0 dec/ag=8.46 dec_tot=33.60
+bolt-4096x4-old-s2 r3: computed=0 reused=13208 prefill=0.0 dec/ag=8.46 dec_tot=33.60
+bolt-4096x4-old-s2 done: reuse mean tok/pass=1.01 (n=12)
+bolt-4096x4-c-s2 r0: computed=13208 reused=0 prefill=163.3 dec/ag=4.51 dec_tot=7.06
+bolt-4096x4-c-s2 r1: computed=0 reused=13208 prefill=0.0 dec/ag=9.96 dec_tot=39.61
+bolt-4096x4-c-s2 r2: computed=0 reused=13208 prefill=0.0 dec/ag=9.98 dec_tot=39.91
+bolt-4096x4-c-s2 r3: computed=0 reused=13208 prefill=0.0 dec/ag=9.96 dec_tot=39.67
+bolt-4096x4-c-s2 done: reuse mean tok/pass=1.00 (n=12)
+bolt-16384x1-old-s0 r0: computed=15546 reused=0 prefill=154.3 dec/ag=18.31 dec_tot=18.31
+bolt-16384x1-old-s0 r1: computed=0 reused=15546 prefill=0.0 dec/ag=18.34 dec_tot=18.34
+bolt-16384x1-old-s0 r2: computed=0 reused=15546 prefill=0.0 dec/ag=18.22 dec_tot=18.22
+bolt-16384x1-old-s0 r3: computed=0 reused=15546 prefill=0.0 dec/ag=18.09 dec_tot=18.09
+bolt-16384x1-old-s0 done: reuse mean tok/pass=1.00 (n=3)
+bolt-16384x1-c-s0 r0: computed=15546 reused=0 prefill=155.3 dec/ag=18.55 dec_tot=18.55
+bolt-16384x1-c-s0 r1: computed=0 reused=15546 prefill=0.0 dec/ag=18.57 dec_tot=18.57
+bolt-16384x1-c-s0 r2: computed=0 reused=15546 prefill=0.0 dec/ag=18.62 dec_tot=18.62
+bolt-16384x1-c-s0 r3: computed=0 reused=15546 prefill=0.0 dec/ag=18.62 dec_tot=18.62
+bolt-16384x1-c-s0 done: reuse mean tok/pass=1.00 (n=3)
+bolt-16384x1-cd-s0 r0: computed=15546 reused=0 prefill=155.2 dec/ag=21.48 dec_tot=21.48
+bolt-16384x1-cd-s0 r1: computed=0 reused=15546 prefill=0.0 dec/ag=21.62 dec_tot=21.62
+bolt-16384x1-cd-s0 r2: computed=0 reused=15546 prefill=0.0 dec/ag=21.62 dec_tot=21.62
+bolt-16384x1-cd-s0 r3: computed=0 reused=15546 prefill=0.0 dec/ag=21.63 dec_tot=21.63
+bolt-16384x1-cd-s0 done: reuse mean tok/pass=2.91 (n=3)
+bolt-16384x1-c-s1 r0: computed=15546 reused=0 prefill=154.9 dec/ag=18.51 dec_tot=18.51
+bolt-16384x1-c-s1 r1: computed=0 reused=15546 prefill=0.0 dec/ag=18.54 dec_tot=18.54
+bolt-16384x1-c-s1 r2: computed=0 reused=15546 prefill=0.0 dec/ag=18.54 dec_tot=18.54
+bolt-16384x1-c-s1 r3: computed=0 reused=15546 prefill=0.0 dec/ag=18.55 dec_tot=18.55
+bolt-16384x1-c-s1 done: reuse mean tok/pass=1.00 (n=3)
+bolt-16384x1-cd-s1 r0: computed=15546 reused=0 prefill=154.2 dec/ag=21.33 dec_tot=21.33
+bolt-16384x1-cd-s1 r1: computed=0 reused=15546 prefill=0.0 dec/ag=21.59 dec_tot=21.59
+bolt-16384x1-cd-s1 r2: computed=0 reused=15546 prefill=0.0 dec/ag=21.58 dec_tot=21.58
+bolt-16384x1-cd-s1 r3: computed=0 reused=15546 prefill=0.0 dec/ag=21.58 dec_tot=21.58
+bolt-16384x1-cd-s1 done: reuse mean tok/pass=2.91 (n=3)
+bolt-16384x1-old-s1 r0: computed=15546 reused=0 prefill=153.9 dec/ag=18.19 dec_tot=18.19
+bolt-16384x1-old-s1 r1: computed=0 reused=15546 prefill=0.0 dec/ag=18.20 dec_tot=18.20
+bolt-16384x1-old-s1 r2: computed=0 reused=15546 prefill=0.0 dec/ag=18.21 dec_tot=18.21
+bolt-16384x1-old-s1 r3: computed=0 reused=15546 prefill=0.0 dec/ag=18.16 dec_tot=18.16
+bolt-16384x1-old-s1 done: reuse mean tok/pass=1.00 (n=3)
+bolt-16384x1-cd-s2 r0: computed=15546 reused=0 prefill=154.3 dec/ag=21.34 dec_tot=21.34
+bolt-16384x1-cd-s2 r1: computed=0 reused=15546 prefill=0.0 dec/ag=21.57 dec_tot=21.57
+bolt-16384x1-cd-s2 r2: computed=0 reused=15546 prefill=0.0 dec/ag=21.57 dec_tot=21.57
+bolt-16384x1-cd-s2 r3: computed=0 reused=15546 prefill=0.0 dec/ag=21.58 dec_tot=21.58
+bolt-16384x1-cd-s2 done: reuse mean tok/pass=2.91 (n=3)
+bolt-16384x1-old-s2 r0: computed=15546 reused=0 prefill=154.0 dec/ag=18.13 dec_tot=18.13
+bolt-16384x1-old-s2 r1: computed=0 reused=15546 prefill=0.0 dec/ag=18.24 dec_tot=18.24
+bolt-16384x1-old-s2 r2: computed=0 reused=15546 prefill=0.0 dec/ag=18.23 dec_tot=18.23
+bolt-16384x1-old-s2 r3: computed=0 reused=15546 prefill=0.0 dec/ag=18.16 dec_tot=18.16
+bolt-16384x1-old-s2 done: reuse mean tok/pass=1.00 (n=3)
+bolt-16384x1-c-s2 r0: computed=15546 reused=0 prefill=155.0 dec/ag=18.48 dec_tot=18.48
+bolt-16384x1-c-s2 r1: computed=0 reused=15546 prefill=0.0 dec/ag=18.54 dec_tot=18.54
+bolt-16384x1-c-s2 r2: computed=0 reused=15546 prefill=0.0 dec/ag=18.48 dec_tot=18.48
+bolt-16384x1-c-s2 r3: computed=0 reused=15546 prefill=0.0 dec/ag=18.57 dec_tot=18.57
+bolt-16384x1-c-s2 done: reuse mean tok/pass=1.00 (n=3)
+ornith-4096x4-old-s0 r0: computed=13144 reused=0 prefill=374.6 dec/ag=8.58 dec_tot=17.48
+ornith-4096x4-old-s0 r1: computed=0 reused=13144 prefill=0.0 dec/ag=16.47 dec_tot=63.39
+ornith-4096x4-old-s0 r2: computed=0 reused=13144 prefill=0.0 dec/ag=16.47 dec_tot=63.49
+ornith-4096x4-old-s0 r3: computed=0 reused=13144 prefill=0.0 dec/ag=16.43 dec_tot=63.23
+ornith-4096x4-old-s0 done: reuse mean tok/pass=1.50 (n=12)
+ornith-4096x4-c-s0 r0: computed=13144 reused=0 prefill=467.8 dec/ag=8.59 dec_tot=17.49
+ornith-4096x4-c-s0 r1: computed=0 reused=13144 prefill=0.0 dec/ag=16.45 dec_tot=63.29
+ornith-4096x4-c-s0 r2: computed=0 reused=13144 prefill=0.0 dec/ag=16.36 dec_tot=63.20
+ornith-4096x4-c-s0 r3: computed=0 reused=13144 prefill=0.0 dec/ag=16.46 dec_tot=63.33
+ornith-4096x4-c-s0 done: reuse mean tok/pass=1.50 (n=12)
+ornith-4096x4-c-s1 r0: computed=13144 reused=0 prefill=469.1 dec/ag=8.61 dec_tot=17.53
+ornith-4096x4-c-s1 r1: computed=0 reused=13144 prefill=0.0 dec/ag=16.45 dec_tot=63.30
+ornith-4096x4-c-s1 r2: computed=0 reused=13144 prefill=0.0 dec/ag=16.51 dec_tot=63.73
+ornith-4096x4-c-s1 r3: computed=0 reused=13144 prefill=0.0 dec/ag=16.43 dec_tot=63.17
+ornith-4096x4-c-s1 done: reuse mean tok/pass=1.50 (n=12)
+ornith-4096x4-old-s1 r0: computed=13144 reused=0 prefill=467.1 dec/ag=8.47 dec_tot=17.31
+ornith-4096x4-old-s1 r1: computed=0 reused=13144 prefill=0.0 dec/ag=16.07 dec_tot=61.38
+ornith-4096x4-old-s1 r2: computed=0 reused=13144 prefill=0.0 dec/ag=15.26 dec_tot=58.38
+ornith-4096x4-old-s1 r3: computed=0 reused=13144 prefill=0.0 dec/ag=15.62 dec_tot=60.04
+ornith-4096x4-old-s1 done: reuse mean tok/pass=1.48 (n=12)
+ornith-16384x1-old-s0 r0: computed=15179 reused=0 prefill=352.2 dec/ag=30.46 dec_tot=30.46
+ornith-16384x1-old-s0 r1: computed=0 reused=15179 prefill=0.0 dec/ag=31.36 dec_tot=31.36
+ornith-16384x1-old-s0 r2: computed=0 reused=15179 prefill=0.0 dec/ag=31.08 dec_tot=31.08
+ornith-16384x1-old-s0 r3: computed=0 reused=15179 prefill=0.0 dec/ag=31.45 dec_tot=31.45
+ornith-16384x1-old-s0 done: reuse mean tok/pass=1.78 (n=3)
+ornith-16384x1-c-s0 r0: computed=15179 reused=0 prefill=351.1 dec/ag=30.13 dec_tot=30.13
+ornith-16384x1-c-s0 r1: computed=0 reused=15179 prefill=0.0 dec/ag=31.21 dec_tot=31.21
+ornith-16384x1-c-s0 r2: computed=0 reused=15179 prefill=0.0 dec/ag=31.03 dec_tot=31.03
+ornith-16384x1-c-s0 r3: computed=0 reused=15179 prefill=0.0 dec/ag=31.06 dec_tot=31.06
+ornith-16384x1-c-s0 done: reuse mean tok/pass=1.78 (n=3)
+ornith-16384x1-c-s1 r0: computed=15179 reused=0 prefill=352.6 dec/ag=30.33 dec_tot=30.33
+ornith-16384x1-c-s1 r1: computed=0 reused=15179 prefill=0.0 dec/ag=31.23 dec_tot=31.23
+ornith-16384x1-c-s1 r2: computed=0 reused=15179 prefill=0.0 dec/ag=31.44 dec_tot=31.44
+ornith-16384x1-c-s1 r3: computed=0 reused=15179 prefill=0.0 dec/ag=30.69 dec_tot=30.69
+ornith-16384x1-c-s1 done: reuse mean tok/pass=1.78 (n=3)
+ornith-16384x1-old-s1 r0: computed=15179 reused=0 prefill=352.8 dec/ag=30.73 dec_tot=30.73
+ornith-16384x1-old-s1 r1: computed=0 reused=15179 prefill=0.0 dec/ag=31.60 dec_tot=31.60
+ornith-16384x1-old-s1 r2: computed=0 reused=15179 prefill=0.0 dec/ag=31.16 dec_tot=31.16
+ornith-16384x1-old-s1 r3: computed=0 reused=15179 prefill=0.0 dec/ag=31.52 dec_tot=31.52
+ornith-16384x1-old-s1 done: reuse mean tok/pass=1.78 (n=3)
+bolt-4096x1-old-det-s0 r0: computed=3377 reused=0 prefill=117.0 dec/ag=20.89 dec_tot=20.89
+bolt-4096x1-old-det-s0 r1: computed=0 reused=3377 prefill=0.0 dec/ag=20.78 dec_tot=20.78
+bolt-4096x1-old-det-s0 r2: computed=0 reused=3377 prefill=0.0 dec/ag=20.72 dec_tot=20.72
+bolt-4096x1-old-det-s0 r3: computed=0 reused=3377 prefill=0.0 dec/ag=20.94 dec_tot=20.94
+bolt-4096x1-old-det-s0 done: reuse mean tok/pass=1.00 (n=3)
+bolt-4096x1-c-det-s0 r0: computed=3377 reused=0 prefill=164.1 dec/ag=21.16 dec_tot=21.16
+bolt-4096x1-c-det-s0 r1: computed=0 reused=3377 prefill=0.0 dec/ag=21.28 dec_tot=21.28
+bolt-4096x1-c-det-s0 r2: computed=0 reused=3377 prefill=0.0 dec/ag=21.36 dec_tot=21.36
+bolt-4096x1-c-det-s0 r3: computed=0 reused=3377 prefill=0.0 dec/ag=21.13 dec_tot=21.13
+bolt-4096x1-c-det-s0 done: reuse mean tok/pass=1.00 (n=3)
+bolt-4096x1-cd-det-s0 r0: computed=3377 reused=0 prefill=162.6 dec/ag=21.33 dec_tot=21.33
+bolt-4096x1-cd-det-s0 r1: computed=0 reused=3377 prefill=0.0 dec/ag=21.91 dec_tot=21.91
+bolt-4096x1-cd-det-s0 r2: computed=0 reused=3377 prefill=0.0 dec/ag=22.12 dec_tot=22.12
+bolt-4096x1-cd-det-s0 r3: computed=0 reused=3377 prefill=0.0 dec/ag=22.13 dec_tot=22.13
+bolt-4096x1-cd-det-s0 done: reuse mean tok/pass=3.07 (n=3)
+ornith-4096x4-old-det-s0 r0: computed=13144 reused=0 prefill=375.2 dec/ag=7.89 dec_tot=16.91
+ornith-4096x4-old-det-s0 r1: computed=0 reused=13144 prefill=0.0 dec/ag=14.54 dec_tot=56.62
+ornith-4096x4-old-det-s0 r2: computed=0 reused=13144 prefill=0.0 dec/ag=14.47 dec_tot=56.47
+ornith-4096x4-old-det-s0 r3: computed=0 reused=13144 prefill=0.0 dec/ag=14.66 dec_tot=56.85
+ornith-4096x4-old-det-s0 done: reuse mean tok/pass=1.49 (n=12)
+ornith-4096x4-c-det-s0 r0: computed=13144 reused=0 prefill=468.1 dec/ag=7.90 dec_tot=16.89
+ornith-4096x4-c-det-s0 r1: computed=0 reused=13144 prefill=0.0 dec/ag=14.96 dec_tot=56.90
+ornith-4096x4-c-det-s0 r2: computed=0 reused=13144 prefill=0.0 dec/ag=15.04 dec_tot=56.78
+ornith-4096x4-c-det-s0 r3: computed=0 reused=13144 prefill=0.0 dec/ag=15.14 dec_tot=57.20
+ornith-4096x4-c-det-s0 done: reuse mean tok/pass=1.55 (n=12)
+ALL_BATCH_MULTI_BENCH_DONE
+AB-DONE

@@ -1,6 +1,7 @@
 // Sequence lifecycle, Runner constructor, checkpoint/stash, and MTP forwarding methods of Runner.
 #include <stdexcept>
 
+#include "backends/cuda/attn_calib.h"
 #include "backends/cuda/kernels/attn.h"
 #include "backends/cuda/kernels/deltanet.h"
 #include "backends/cuda/kernels/dequant_q8.h"
@@ -19,6 +20,7 @@ Runner::Runner(const DeviceInfo& dev, const Weights& w, const Qwen35MoeModel& m,
     kern::upload_quant_tables();
     use_graphs_ = (env::integer("TONA_CUDA_GRAPH", 1) != 0);
     split_hits_ = (env::integer("TONA_CUDA_SPLIT_HITS", 1) != 0);
+    lookahead_ = (env::integer("TONA_CUDA_LOOKAHEAD", 0) != 0);
     sh_fork_ = (env::integer("TONA_CUDA_SH_FORK", 1) != 0);
 
     dn_idx_map_.assign(h_.n_layer, 0);
@@ -32,7 +34,8 @@ Runner::Runner(const DeviceInfo& dev, const Weights& w, const Qwen35MoeModel& m,
         }
     }
 
-    sc_ = alloc_scratch(h_, kern::kAttnSplits, sizeof(kern::StepParams), sizeof(kern::Q8Meta), stream_.get());
+    calibrate_dense_splits(h_.n_head, h_.n_head_kv, h_.head_dim);  // before the scratch is sized for the count
+    sc_ = alloc_scratch(h_, kern::attn_splits(), sizeof(kern::StepParams), sizeof(kern::Q8Meta), stream_.get());
     slots_.reserve(seqs);
     for (int s = 0; s < seqs; ++s) slots_.push_back(make_seq(h_, layout_, max_ctx_, stream_.get()));
     if (w_.resident()) {

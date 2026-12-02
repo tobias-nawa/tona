@@ -65,6 +65,7 @@ void Generator::read_env() {
         if (c->fill > 0) t_fill_ = c->fill;
         if (c->dflash_pass[1] > 0) std::copy(c->dflash_pass, c->dflash_pass + backend::BMAX + 1, t_pass_);
         if (c->dflash_drf > 0) t_drf_ = c->dflash_drf;
+        serial_multi_ = c->serial_multi;
         gate_ = c->dflash_gate;
     }
     gate_ = tona::env::integer("TONA_DRAFT_GATE", gate_ ? 1 : 0) != 0;
@@ -251,22 +252,23 @@ std::vector<Stream*> Generator::begin_pass(const std::vector<Stream*>& live) {
     return go;
 }
 
-// Drafts the block of every stream; streams that only began an MTP chain are returned
-std::vector<Stream*> Generator::draft_all(const std::vector<Stream*>& go, int cap) {
-    const bool multi = go.size() > 1;
+// Drafts the block of every stream; streams that only began an MTP chain are returned. share: slots share one BMAX
+// pass (reference megakernel); when false (one stream or serial_multi_), each slot plans its own width up to BMAX.
+std::vector<Stream*> Generator::draft_all(const std::vector<Stream*>& go, int cap, bool share) {
     std::vector<Stream*> chains;
     for (size_t i = 0; i < go.size(); i++) {
         Stream* s = go[i];
         int n_o = 0;
         double e_o = 0;
-        others_expectation(go, i, n_o, e_o);
+        if (share) others_expectation(go, i, n_o, e_o);
         backend_.use_slot(s->slot);
-        // Several conversations with MTP: begin the chains first, take the steps together later
-        if (!draft(*s, n_draft_max() + 1, multi, std::min(n_o, backend::BMAX - 1), e_o, multi && mtp_multi_ && !dfl_)) {
+        // Several conversations with MTP in a shared pass: begin the chains first, take the steps together later
+        if (!draft(*s, n_draft_max() + 1, share, share ? std::min(n_o, backend::BMAX - 1) : 0, e_o,
+                   share && mtp_multi_ && !dfl_)) {
             chains.push_back(s);
             continue;
         }
-        if (multi && s->fixed && (int)s->blk.size() > cap) trim_fixed_block(*s, cap);
+        if (share && s->fixed && (int)s->blk.size() > cap) trim_fixed_block(*s, cap);
     }
     return chains;
 }
@@ -275,14 +277,14 @@ void Generator::advance(const std::vector<Stream*>& live) {
     backend::HostTrace::mark("cycle_begin");
     const std::vector<Stream*> go = begin_pass(live);
     if (go.empty()) return;
-    const bool multi = go.size() > 1;
+    const bool share = go.size() > 1 && !serial_multi_;
     // Fixed blocks get at most an equal share per conversation; allocate shares out the MTP chains
-    const int cap = multi ? std::max(1, backend::BMAX / (int)go.size()) : n_draft_max() + 1;
+    const int cap = share ? std::max(1, backend::BMAX / (int)go.size()) : n_draft_max() + 1;
     const auto t_chain = std::chrono::steady_clock::now();
-    const std::vector<Stream*> chains = draft_all(go, cap);
+    const std::vector<Stream*> chains = draft_all(go, cap, share);
     if (!chains.empty()) run_chains(chains, go.size(), cap, t_chain);
     backend::HostTrace::mark("drafted");
-    if (multi) allocate(go);
+    if (share) allocate(go);
     forward_and_verify(go);
     backend::HostTrace::mark("verified");
     for (Stream* s : go)

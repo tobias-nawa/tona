@@ -24,7 +24,10 @@ endif()
 # Apple silicon (docs/use/macos.md): clang takes the CPU there through -mcpu, and x86 target names do not exist. The x86 branch is
 # the reference line unchanged.
 if(MSVC)
-    add_compile_options(/W4 /utf-8 /EHsc /bigobj /Zc:preprocessor /D_CRT_SECURE_NO_WARNINGS /DNOMINMAX /DWIN32_LEAN_AND_MEAN /D_WIN32_WINNT=0x0A00)
+    add_compile_options(/W4 /utf-8 /EHsc /bigobj /Zc:preprocessor /D_CRT_SECURE_NO_WARNINGS /D_WIN32_WINNT=0x0A00)
+    # Definitions, not options: a directory that clears COMPILE_OPTIONS (backends/cuda, for nvcc) keeps them, so no
+    # windows.h min/max macro reaches std::min or std::max in any target, whatever the include order
+    add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN)
 elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
     if(APPLE)
         set(TONA_MCPU apple-m1 CACHE STRING "CPU target of the host code on arm64 (-mcpu)")
@@ -54,6 +57,19 @@ endif()
 # bit-identical programs in any checkout directory, and they find the ROCm runtime in ../lib next to bin/ (the install
 # layout of docs/maintain/release.md). Without the option nothing below changes a compiler or linker command.
 option(TONA_RELEASE "Release build: no absolute paths in the programs, ROCm runtime found through $ORIGIN/../lib" OFF)
+# End-to-end test build (tools/e2e_cpu.py): trusts one more release key, a throw-away key of the test run, may read the
+# model catalog from another file and the model download address from TONA_E2E_MODEL_BASE. Never in a release.
+set(TONA_E2E_PUBLIC_KEY "" CACHE STRING "Minisign public key (base64) of the end-to-end test; refused with TONA_RELEASE")
+set(TONA_E2E_MODELS "" CACHE FILEPATH "Model catalog (models.toml format) for the end-to-end test; refused with TONA_RELEASE")
+if((TONA_E2E_PUBLIC_KEY OR TONA_E2E_MODELS) AND TONA_RELEASE)
+    message(FATAL_ERROR "TONA_E2E_PUBLIC_KEY and TONA_E2E_MODELS are for the end-to-end test builds, never for TONA_RELEASE")
+endif()
+if(TONA_E2E_PUBLIC_KEY)
+    add_compile_definitions(TONA_E2E_PUBLIC_KEY="${TONA_E2E_PUBLIC_KEY}")
+endif()
+if(TONA_RELEASE)
+    add_compile_definitions(TONA_RELEASE_BUILD=1)  # engine/update/keys.cpp stops the compilation if the test key is in it
+endif()
 if(TONA_RELEASE)
     get_filename_component(TONA_SOURCE_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/.. ABSOLUTE)
     if(MSVC)

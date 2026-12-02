@@ -132,6 +132,8 @@ class Generator {
 public:
     // dfl: DFlash2 drafter; nullptr: drafts come from the MTP head in the backend
     Generator(const ModelBase& m, backend::Backend& be, ref::DFlash* dfl, const Tokenizer& tok, const ChatFormat& chat);
+    // The token that closes a thinking block in this model family (-1: none in the vocabulary)
+    int32_t think_end_token() const { return think_end_; }
 
     // Compute the prompt to the end; afterwards the logits of the last token are ready
     PrefillInfo prefill(const std::vector<int32_t>& prompt);
@@ -295,7 +297,7 @@ private:
     void forward_and_verify(const std::vector<Stream*>& go);
     void trim_fixed_block(Stream& s, int cap);
     std::vector<Stream*> begin_pass(const std::vector<Stream*>& live);
-    std::vector<Stream*> draft_all(const std::vector<Stream*>& go, int cap);
+    std::vector<Stream*> draft_all(const std::vector<Stream*>& go, int cap, bool share);
     void count_think(Stream& s, int32_t token);
 
     const ModelBase& m_;
@@ -338,7 +340,7 @@ private:
     std::function<double()> slice_clock_;
     double slice_budget_ms_ = kPrefillYieldMs;
     // The 4-byte and 1-byte members last, so the class has no padding between members (clang-analyzer Padding)
-    int32_t think_end_ = -1;  // </think>
+    int32_t think_end_ = -1;  // the format's think_end() as a token
     int pending_ = 0;         // tokens of the last pass the drafter has not been fed yet
     // Slots including the running one (TONA_PROMPT_SLOTS; 1: only the running one). 4 were too few: 6 conversations in
     // turn took 97 s instead of 4.7 s of prefill (research/measurements/2026-10-26-conversations-16.md)
@@ -355,6 +357,7 @@ private:
     std::atomic<int> idle_parks_{0};
     bool stash_skip_logged_ = false;  // the "not stashed" reason is logged once
     bool aborted_ = false;
+    bool serial_multi_ = false;  // forward_multi runs one pass per slot (PassCosts::serial_multi)
 };
 
 }  // namespace tona::server

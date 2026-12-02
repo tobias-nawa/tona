@@ -17,7 +17,11 @@ std::string drafter_entry_id(const std::string& drafter, const std::string& mode
         const CatalogEntry* m = find_entry(model);
         return m && !m->mtp.empty() ? m->mtp : "mtp-q8_0";
     }
-    return drafter == "dflash" ? "dflash-q8_0" : "";
+    if (drafter == "dflash") {
+        const CatalogEntry* m = find_entry(model);
+        return m && !m->dflash.empty() ? m->dflash : "dflash-q8_0";
+    }
+    return "";
 }
 
 bool pinned(const CatalogEntry& e) {

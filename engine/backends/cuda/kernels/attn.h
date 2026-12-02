@@ -4,28 +4,83 @@
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
 
+#include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 
 #include "backends/cuda/kernels/ops.h"
+#include "base/env.h"
 
 namespace tona::cuda::kern {
 
-// 128 splits * n_kv(2) = 256 blocks (2 blocks/SM on 128-SM RTX 4090, 7.1/SM on RTX 5060 Ti); fixed across B = 1..8.
-constexpr int kAttnSplits = 128;
+// Split counts of the decode attention, the same for every pass width B = 1..8 so that the attention output of a
+// position does not depend on the width. Each count is one value per process: TONA_CUDA_ATTN_SPLITS /
+// TONA_CUDA_QSA_SPLITS pin it, otherwise the engine times the kernel at start (attn_calib.h) and sets it once before
+// the scratch is sized; a read before that freezes the default, so a count never changes under a buffer sized for
+// another. Defaults, measured on the RTX 4090 (128 SMs): dense 128 splits * n_kv(2) = 256 blocks, best or tied at 2K
+// and 20K context for Bolt and Ornith (research/measurements/2026-12-01-cuda-attn-splits-4090.md); sparse-cell
+// attention of the Coder 32: it reads at most about 2,000 cells per token, 3.5 % less per pass at 256 tokens and 2.1 %
+// less at 20K than with 128.
+constexpr int kAttnSplitsMax = 256;
+constexpr int kAttnSplitsDefault = 128;
+constexpr int kQsaSplitsDefault = 32;
+
+// 0: not decided, > 0: calibrated, -1: the default was read before a calibration and stays
+inline std::atomic<int>& dense_splits_state() {
+    static std::atomic<int> v{0};
+    return v;
+}
+inline std::atomic<int>& qsa_splits_state() {
+    static std::atomic<int> v{0};
+    return v;
+}
+// Sets a calibrated count once; false when a count was already read or set
+inline bool set_calibrated_splits(std::atomic<int>& state, int n) {
+    int expect = 0;
+    return state.compare_exchange_strong(expect, n);
+}
+inline int pinned_splits(const char* name) {
+    const int pinned = static_cast<int>(env::integer(name, 0));
+    return pinned < 1 ? 0 : std::min(pinned, kAttnSplitsMax);
+}
+inline int attn_splits() {
+    static const int pinned = pinned_splits("TONA_CUDA_ATTN_SPLITS");
+    if (pinned > 0) return pinned;
+    int v = dense_splits_state().load(std::memory_order_acquire);
+    if (v == 0) {
+        dense_splits_state().compare_exchange_strong(v, -1);
+        v = dense_splits_state().load(std::memory_order_acquire);
+    }
+    return v > 0 ? v : kAttnSplitsDefault;
+}
+inline int qsa_splits() {
+    static const int pinned = pinned_splits("TONA_CUDA_QSA_SPLITS");
+    int v = pinned;
+    if (v == 0) {
+        int s = qsa_splits_state().load(std::memory_order_acquire);
+        if (s == 0) {
+            qsa_splits_state().compare_exchange_strong(s, -1);
+            s = qsa_splits_state().load(std::memory_order_acquire);
+        }
+        v = s > 0 ? s : kQsaSplitsDefault;
+    }
+    return std::min(v, attn_splits());
+}
 
 struct AttnDecodeArgs {
     const float* q;      // [nb, n_head, head_dim]
     const __half* kv_k;  // [max_ctx, n_kv, head_dim]
     const __half* kv_v;  // [max_ctx, n_kv, head_dim]
     const StepParams* step;
-    float* part_o;   // [nb, n_head, kAttnSplits, head_dim]
-    float* part_ml;  // [nb, n_head, kAttnSplits, 2]
+    float* part_o;   // [nb, n_head, splits, head_dim]
+    float* part_ml;  // [nb, n_head, splits, 2]
     float* out;      // [nb, n_head, head_dim]
     int n_head;
     int n_kv;
     int head_dim;
     int nb;
+    int splits = attn_splits();
 };
 
 template <int HD, int TileC>
@@ -86,7 +141,7 @@ static __device__ __forceinline__ void gqa_multi_store_empty(const AttnDecodeArg
 #pragma unroll
     for (int j = 0; j < KB; ++j) {
         if (j >= p.b_cnt) break;
-        const int64_t slot = (static_cast<int64_t>(p.b0 + j) * a.n_head + p.qh) * kAttnSplits + p.split;
+        const int64_t slot = (static_cast<int64_t>(p.b0 + j) * a.n_head + p.qh) * a.splits + p.split;
         a.part_ml[slot * 2] = -INFINITY;
         a.part_ml[slot * 2 + 1] = 0.0f;
     }
@@ -101,7 +156,7 @@ static __device__ __forceinline__ void gqa_multi_store(const AttnDecodeArgs& a, 
 #pragma unroll
     for (int j = 0; j < KB; ++j) {
         if (j >= p.b_cnt) break;
-        const int64_t slot = (static_cast<int64_t>(p.b0 + j) * a.n_head + p.qh) * kAttnSplits + p.split;
+        const int64_t slot = (static_cast<int64_t>(p.b0 + j) * a.n_head + p.qh) * a.splits + p.split;
         float* po = a.part_o + slot * HD + lane * kElems;
 #pragma unroll
         for (int i = 0; i < kElems; ++i) po[i] = acc[j][i];
@@ -113,7 +168,7 @@ static __device__ __forceinline__ void gqa_multi_store(const AttnDecodeArgs& a, 
 }
 
 // Shared-KV cyclic split-K FlashDecoding for HD = 256 (KB = 1..4 queries share each TileC=16 KV tile read once from
-// DRAM). Cyclic tile-to-split mapping (tile % kAttnSplits == split) visits the exact same KV positions in identical
+// DRAM). Cyclic tile-to-split mapping (tile % splits == split) visits the exact same KV positions in identical
 // order for every position p regardless of pass width nb = 1..8 -> 100 % bit-exact width determinism with up to 4x
 // lower KV cache bandwidth during speculative MTP verification.
 template <int HD, int TileC, int KB>
@@ -158,7 +213,7 @@ __global__ void k_gqa_split_256_multi(AttnDecodeArgs a) {
 
     __shared__ __half s_k[TileC][HD];
     __shared__ __half s_v[TileC][HD];
-    for (int tile = split; tile < n_tiles; tile += kAttnSplits) {
+    for (int tile = split; tile < n_tiles; tile += a.splits) {
         const int base = tile * TileC;
         const int cnt = min(TileC, max_ctx_blk - base);
         stage_f16_tile<HD, TileC>(a, kvh, base, cnt, s_k, s_v);
@@ -184,12 +239,12 @@ static __global__ void k_gqa_combine_256(AttnDecodeArgs a) {
     const int b = blockIdx.y;
     const int d = threadIdx.x;
     if (qh >= a.n_head || d >= 256) return;
-    const int64_t base = (static_cast<int64_t>(b) * a.n_head + qh) * kAttnSplits;
+    const int64_t base = (static_cast<int64_t>(b) * a.n_head + qh) * a.splits;
     float m_max = -INFINITY;
-    for (int s = 0; s < kAttnSplits; ++s) m_max = fmaxf(m_max, a.part_ml[(base + s) * 2]);
+    for (int s = 0; s < a.splits; ++s) m_max = fmaxf(m_max, a.part_ml[(base + s) * 2]);
     float l_sum = 0.0f;
     float out_v = 0.0f;
-    for (int s = 0; s < kAttnSplits; ++s) {
+    for (int s = 0; s < a.splits; ++s) {
         const float ls = a.part_ml[(base + s) * 2 + 1];
         if (ls == 0.0f) continue;
         const float w = expf(a.part_ml[(base + s) * 2] - m_max);
@@ -240,13 +295,13 @@ inline void launch_gqa_decode(const AttnDecodeArgs& a, cudaStream_t st) {
     if (a.head_dim == 256 && group <= 32) {
         const int thr = group * 32;
         if (a.nb == 1) {
-            k_gqa_split_256_multi<256, 16, 1><<<dim3(kAttnSplits, a.n_kv, 1), thr, 0, st>>>(a);
+            k_gqa_split_256_multi<256, 16, 1><<<dim3(a.splits, a.n_kv, 1), thr, 0, st>>>(a);
         } else if (a.nb == 2) {
-            k_gqa_split_256_multi<256, 16, 2><<<dim3(kAttnSplits, a.n_kv, 1), thr, 0, st>>>(a);
+            k_gqa_split_256_multi<256, 16, 2><<<dim3(a.splits, a.n_kv, 1), thr, 0, st>>>(a);
         } else if (a.nb == 3) {
-            k_gqa_split_256_multi<256, 16, 3><<<dim3(kAttnSplits, a.n_kv, 1), thr, 0, st>>>(a);
+            k_gqa_split_256_multi<256, 16, 3><<<dim3(a.splits, a.n_kv, 1), thr, 0, st>>>(a);
         } else {
-            k_gqa_split_256_multi<256, 16, 4><<<dim3(kAttnSplits, a.n_kv, (a.nb + 3) / 4), thr, 0, st>>>(a);
+            k_gqa_split_256_multi<256, 16, 4><<<dim3(a.splits, a.n_kv, (a.nb + 3) / 4), thr, 0, st>>>(a);
         }
         dim3 g2(a.n_head, a.nb);
         k_gqa_combine_256<<<g2, 256, 0, st>>>(a);

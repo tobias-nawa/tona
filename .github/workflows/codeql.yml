@@ -6,6 +6,8 @@ name: CodeQL
 
 on:
   pull_request:
+    # Drafts are not analysed; turning a draft ready starts the analysis (ready_for_review)
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
   schedule:
@@ -21,6 +23,7 @@ jobs:
   analyze:
     # The ruleset requires the check "CodeQL" (the code scanning results); the job names show per language.
     name: Analyze (${{ matrix.language }})
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read

@@ -17,6 +17,20 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
         ${CMAKE_CURRENT_LIST_DIR}/models/qwen35moe/kernel.hip ${CMAKE_CURRENT_LIST_DIR}/kernels/mega_weight_kernels.hip
         ${CMAKE_CURRENT_LIST_DIR}/kernels/gemm/gemm_f16.hip ${CMAKE_CURRENT_LIST_DIR}/kernels/gemm/gemm_q.hip
         ${CMAKE_CURRENT_LIST_DIR}/kernels/gemm/gemm_fp8.hip ${CMAKE_CURRENT_LIST_DIR}/kernels/gemm/gemm_dequant.hip
+        ${CMAKE_CURRENT_LIST_DIR}/runtime/inkling/kernels.hip
+        ${CMAKE_CURRENT_LIST_DIR}/runtime/inkling/attend.hip
+        ${CMAKE_CURRENT_LIST_DIR}/runtime/inkling/attend_tile.hip
+        ${CMAKE_CURRENT_LIST_DIR}/runtime/inkling/ctl_fused.hip
+        ${CMAKE_CURRENT_LIST_DIR}/runtime/inkling/moe_kernels.hip
+        ${CMAKE_CURRENT_LIST_DIR}/runtime/inkling/moe.hip
+        ${CMAKE_CURRENT_LIST_DIR}/runtime/inkling/weights.hip
+        ${CMAKE_CURRENT_LIST_DIR}/runtime/inkling/forward.hip
+        ${CMAKE_CURRENT_LIST_DIR}/runtime/inkling/decode.hip
+        ${CMAKE_CURRENT_LIST_DIR}/runtime/inkling/expert_mv.hip
+        ${CMAKE_CURRENT_LIST_DIR}/runtime/inkling/visit.hip
+        ${CMAKE_CURRENT_LIST_DIR}/runtime/inkling/backend.hip
+        ${CMAKE_CURRENT_LIST_DIR}/models/inkling/gemm_dequant_inkling.hip
+        ${CMAKE_CURRENT_LIST_DIR}/models/inkling/gemm_q_inkling.hip
         ${CMAKE_CURRENT_LIST_DIR}/models/nemotron_h/gemm_dequant_bolt.hip
         ${CMAKE_CURRENT_LIST_DIR}/models/nemotron_h/gemm_q_bolt.hip
         ${CMAKE_CURRENT_LIST_DIR}/models/qwen4exp/prefill_hc.hip ${CMAKE_CURRENT_LIST_DIR}/kernels/prefill_res.hip
@@ -258,6 +272,7 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
     # The real k_mega with test-only profiles (backends/hip/probe/), as KernelSets; only tests link this
     add_library(tona_gpu_probes STATIC ${CMAKE_CURRENT_LIST_DIR}/probe/fattn_kernels.hip
         ${CMAKE_CURRENT_LIST_DIR}/probe/resnorm_kernels.hip ${CMAKE_CURRENT_LIST_DIR}/probe/quant_matvec_kernels.hip
+        ${CMAKE_CURRENT_LIST_DIR}/probe/inkling_quant_kernels.hip
         ${CMAKE_CURRENT_LIST_DIR}/probe/mamba_kernels.hip ${CMAKE_CURRENT_LIST_DIR}/probe/latent_moe_kernels.hip)
     target_include_directories(tona_gpu_probes PUBLIC ${PROJECT_SOURCE_DIR})
     target_compile_options(tona_gpu_probes PUBLIC $<$<COMPILE_LANGUAGE:HIP>:${TONA_HIP_ISYSTEM}>)
@@ -283,6 +298,40 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
     target_link_libraries(test_gpu_bolt_quant PRIVATE tona_gpu_probes tona_cpu tona_model)
     add_test(NAME gpu_bolt_quant COMMAND test_gpu_bolt_quant)
     set_tests_properties(gpu_bolt_quant PROPERTIES LABELS gpu)
+    # The same test for IQ2_XXS, IQ2_XS and IQ1_S (Inkling); with TONA_MODEL also the Inkling file's own tensors
+    add_executable(test_gpu_inkling_quant ${CMAKE_CURRENT_LIST_DIR}/tests/test_gpu_bolt_quant.hip)
+    target_compile_definitions(test_gpu_inkling_quant PRIVATE TONA_INKLING_QUANT=1)
+    target_include_directories(test_gpu_inkling_quant PRIVATE ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/testing)
+    target_link_libraries(test_gpu_inkling_quant PRIVATE tona_gpu_probes tona_cpu tona_model)
+    add_test(NAME gpu_inkling_quant COMMAND test_gpu_inkling_quant)
+    set_tests_properties(gpu_inkling_quant PROPERTIES LABELS gpu)
+    # The small kernels of the Inkling forward pass (runtime/inkling/kernels.h) against the oracle's primitives; needs the GPU, no model
+    add_executable(test_gpu_inkling_ops ${CMAKE_CURRENT_LIST_DIR}/tests/test_gpu_inkling_ops.hip)
+    target_include_directories(test_gpu_inkling_ops PRIVATE ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/testing)
+    target_link_libraries(test_gpu_inkling_ops PRIVATE tona_gpu tona_cpu)
+    add_test(NAME gpu_inkling_ops COMMAND test_gpu_inkling_ops)
+    set_tests_properties(gpu_inkling_ops PROPERTIES LABELS gpu)
+    # gpu::inkling::Forward against the CPU oracle on the real Inkling file; needs the GPU and the model
+    if(EXISTS ${TONA_INKLING_MODEL})
+        add_executable(test_gpu_inkling_forward ${CMAKE_CURRENT_LIST_DIR}/tests/test_gpu_inkling_forward.cpp)
+        target_include_directories(test_gpu_inkling_forward PRIVATE ${PROJECT_SOURCE_DIR})
+        target_link_libraries(test_gpu_inkling_forward PRIVATE tona_gpu tona_cpu tona_model)
+        add_test(NAME gpu_inkling_forward COMMAND test_gpu_inkling_forward ${TONA_INKLING_MODEL})
+        # The prompt in chunks of 16 (and 128), and passes of 5 tokens with rollback
+        add_test(NAME gpu_inkling_forward_chunk COMMAND test_gpu_inkling_forward ${TONA_INKLING_MODEL} 33 16)
+        add_test(NAME gpu_inkling_forward_verify COMMAND test_gpu_inkling_forward ${TONA_INKLING_MODEL} 60 0 5)
+        # The decode pass without host synchronization (graph), logits only; 130 tokens: past the first replay
+        add_test(NAME gpu_inkling_forward_graph COMMAND test_gpu_inkling_forward ${TONA_INKLING_MODEL} 130 0 0 1)
+        set_tests_properties(gpu_inkling_forward gpu_inkling_forward_chunk gpu_inkling_forward_verify
+                             gpu_inkling_forward_graph PROPERTIES LABELS "gpu;model")
+        # Chat through tona-server on a free port
+        find_program(TONA_SYS_PYTHON python3 PATHS /usr/bin NO_DEFAULT_PATH)
+        if(TONA_SYS_PYTHON)
+            add_test(NAME gpu_inkling_api COMMAND ${TONA_SYS_PYTHON} -I ${CMAKE_CURRENT_LIST_DIR}/tests/api_inkling.py
+                     $<TARGET_FILE:tona-server> ${TONA_INKLING_MODEL})
+            set_tests_properties(gpu_inkling_api PROPERTIES LABELS "gpu;model" TIMEOUT 900)
+        endif()
+    endif()
     # The Mamba-2 steps (mega_op_mamba.h, prefill_mamba.hip) against the oracle's state-space step, the replay commit
     add_executable(test_gpu_mamba ${CMAKE_CURRENT_LIST_DIR}/tests/test_gpu_mamba.hip)
     target_include_directories(test_gpu_mamba PRIVATE ${PROJECT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/testing)

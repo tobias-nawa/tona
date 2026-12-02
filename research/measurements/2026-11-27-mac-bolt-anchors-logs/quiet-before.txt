@@ -1,0 +1,3 @@
+- Quiet check (2026-11-27 06:16:11): do not measure
+  - do not measure: other programs use 25.3 % of all CPU threads
+  - warning: load average 7.12 is high (it lags a minute)

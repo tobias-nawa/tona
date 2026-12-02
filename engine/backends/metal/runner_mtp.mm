@@ -17,6 +17,12 @@ namespace tona::metal {
 
 const float* Runner::trunk_h(const Slot& s, int64_t q, bool& stale) const {
     const uint64_t hcd = (uint64_t)m_.hp().n_hc * m_.hp().d;
+    if (hpass_per_slot_) {
+        const backend::HLoc at = s.mtp.h_of(q, {s.hpass_n > 0, s.hpass_pos, s.hpass_n});
+        stale = at.src == backend::HSource::Unknown;
+        if (at.src == backend::HSource::Pass) return s.hpass.data() + (uint64_t)at.row * hcd;
+        return at.src == backend::HSource::Saved ? s.hlast.data() : nullptr;
+    }
     const backend::HLoc at = s.mtp.h_of(q, {fw_.s == &s, fw_.pos, fw_.n});
     stale = at.src == backend::HSource::Unknown;
     if (at.src == backend::HSource::Pass) return pass_.residual().f32() + (uint64_t)at.row * hcd;
@@ -78,11 +84,7 @@ void Runner::log_routes(int nb) {
 // The head's pick: from the GPU's reduction or the host's scan, both with the semantics of host_pick
 backend::MtpPick Runner::mtp_pick() const {
     if (!gpu_pick_) return host_pick();
-    const float* o = pass_.mtp_pick_out();
-    uint32_t row = 0;
-    std::memcpy(&row, o, sizeof row);
-    const backend::MtpPick g =
-        row < mvocab_->rows() ? backend::MtpPick{mvocab_->token(row), o[2] > 0 ? 1.0 / o[2] : 1.0} : backend::MtpPick{};
+    const backend::MtpPick g = gpu_pick(pass_.mtp_pick_out(), *mvocab_);
     if (!pick_check_) return g;
     const backend::MtpPick h = host_pick();
     checked_.picks++, checked_.mismatches += g.token != h.token;
@@ -103,22 +105,7 @@ backend::MtpPick Runner::mtp_pick() const {
     return g;
 }
 
-// Argmax of the head's rows (NaN as -FLT_MAX, ties to the smaller row, free rows skipped) and its probability
-backend::MtpPick Runner::host_pick() const {
-    const float* lg = pass_.mtp_logits();
-    const MtpVocab& v = *mvocab_;
-    size_t best = v.rows();
-    float mx = -FLT_MAX;
-    for (size_t r = 0; r < v.rows(); r++) {
-        const float l = std::isnan(lg[r]) ? -FLT_MAX : std::clamp(lg[r], -FLT_MAX, FLT_MAX);
-        if (v.token(r) >= 0 && (best == v.rows() || l > mx)) best = r, mx = l;
-    }
-    if (best == v.rows()) return {};
-    double sum = 0;
-    for (size_t r = 0; r < v.rows(); r++)
-        if (v.token(r) >= 0 && !std::isnan(lg[r])) sum += std::exp((double)lg[r] - mx);
-    return {v.token(best), sum > 0 ? 1.0 / sum : 1.0};
-}
+backend::MtpPick Runner::host_pick() const { return metal::host_pick(pass_.mtp_logits(), *mvocab_); }
 
 // Decode passes over the entries from min(valid, end_pos) to end_pos (+ 1 with next >= 0); the one at s.pos takes
 // next, the last one runs the head if next >= 0
