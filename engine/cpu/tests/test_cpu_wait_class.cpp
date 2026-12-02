@@ -31,6 +31,11 @@ int main() {
     vendor.vendor = "GenuineIntel";
     expect(!adaptive_wait_allowed(vendor, false), "another vendor parks");
     expect(!adaptive_wait_allowed(CpuId{}, false), "an unknown CPU parks");
+    // The probes of this machine answer without failing; a vendor string has 12 characters or is empty
+    const CpuId here = tona::cpu::detect_cpu_id();
+    expect(here.vendor.empty() || here.vendor.size() == 12, "the CPUID vendor is a 12 character string or unknown");
+    expect(here.family >= 0 && here.model >= 0 && here.cores >= 0, "the CPU id has no negative fields");
+    (void)tona::cpu::on_battery();
     for (const auto& c : kWaitClasses) expect(c.measurement && c.measurement[0], "every row names its measurement");
     if (fails == 0) std::puts("cpu_wait_class: all passed");
     return fails == 0 ? 0 : 1;

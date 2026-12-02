@@ -46,10 +46,14 @@ add_executable(test_cpu_experts ${CMAKE_CURRENT_LIST_DIR}/tests/test_cpu_experts
 target_link_libraries(test_cpu_experts PRIVATE tona_cpu)
 tona_unit_test(stall_guard SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_stall_guard.cpp)
 tona_unit_test(cpu_wait_budget SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_cpu_wait_budget.cpp)
-tona_unit_test(cpu_wait_class SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_cpu_wait_class.cpp)
+tona_unit_test(cpu_wait_class SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_cpu_wait_class.cpp LIBS tona_cpu)
 if(NOT MSVC AND NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
     tona_unit_test(cpu_team_pool SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_cpu_team_pool.cpp LIBS tona_cpu)
     add_executable(bench_team_pool ${CMAKE_CURRENT_LIST_DIR}/tests/bench_team_pool.cpp)
     target_include_directories(bench_team_pool PRIVATE ${PROJECT_SOURCE_DIR})
     target_link_libraries(bench_team_pool PRIVATE tona_cpu)
+    # A short run as a unit test: the bench instantiates the loops of team_pool.h too, and without a run its instances
+    # count as uncovered lines
+    add_test(NAME cpu_team_pool_bench COMMAND bench_team_pool 0 20 pool)
+    set_tests_properties(cpu_team_pool_bench PROPERTIES LABELS unit)
 endif()
