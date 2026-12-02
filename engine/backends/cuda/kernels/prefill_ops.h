@@ -10,6 +10,7 @@
 #include "backends/cuda/kernels/deltanet.h"
 #include "backends/cuda/kernels/dequant_elem.h"
 #include "backends/cuda/kernels/dequant_q8.h"
+#include "backends/cuda/kernels/dequant_q8_iq1.h"
 #include "backends/cuda/kernels/moe_ops.h"
 #include "backends/cuda/kernels/ops.h"
 #include "backends/cuda/kernels/prefill_fast.h"
@@ -53,8 +54,14 @@ inline bool launch_dequant_q8_f16(const DeqF16Args& a, cudaStream_t st) {
         case 16:
             k_dequant_q8_to_f16<16><<<blks, 128, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
             return true;
+        case 17:
+            k_dequant_q8_to_f16<17><<<blks, 128, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
+            return true;
         case 18:
             k_dequant_q8_to_f16<18><<<blks, 128, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
+            return true;
+        case 19:
+            k_dequant_q8_to_f16<19><<<blks, 128, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
             return true;
         case 20:
             k_dequant_q8_to_f16<20><<<blks, 128, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);

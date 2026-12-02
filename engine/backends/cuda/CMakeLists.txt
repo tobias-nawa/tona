@@ -50,6 +50,11 @@ add_library(tona_backend_cuda STATIC
     nh/nh_draft.cu
     nh/nh_draft_pass.cu
     lilicorr.cu
+    ik/ik_forward.cu
+    ik/ik_visit.cu
+    ik/ik_state.cu
+    ik/ik_prefill.cu
+    ik/ik_backend.cu
     register.cpp)
 target_include_directories(tona_backend_cuda PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(tona_backend_cuda PUBLIC tona_model tona_cpu CUDA::cudart)
@@ -116,3 +121,55 @@ foreach(t ik_gemm ik_expert_gemm dense_gemm)
     add_test(NAME cuda_${t} COMMAND test_cuda_${t})
     set_tests_properties(cuda_${t} PROPERTIES LABELS gpu)
 endforeach()
+
+# Inkling short convolution against the CPU reference and across call widths; needs the GPU, no model file
+add_executable(test_cuda_ik_conv tests/test_cuda_ik_conv.cu)
+target_link_libraries(test_cuda_ik_conv PRIVATE tona_backend_cuda)
+set_target_properties(test_cuda_ik_conv PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+add_test(NAME cuda_ik_conv COMMAND test_cuda_ik_conv)
+set_tests_properties(cuda_ik_conv PROPERTIES LABELS gpu)
+
+# Inkling attention kernels (clips, windowed and global attention with sink) against the CPU reference; needs the GPU
+add_executable(test_cuda_ik_attn tests/test_cuda_ik_attn.cu)
+target_include_directories(test_cuda_ik_attn PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+target_link_libraries(test_cuda_ik_attn PRIVATE tona_backend_cuda)
+set_target_properties(test_cuda_ik_attn PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+add_test(NAME cuda_ik_attn COMMAND test_cuda_ik_attn)
+set_tests_properties(cuda_ik_attn PROPERTIES LABELS gpu)
+
+# Inkling depth attention and loop controller against the CPU reference; needs the GPU, no model file
+add_executable(test_cuda_ik_mix tests/test_cuda_ik_mix.cu)
+target_link_libraries(test_cuda_ik_mix PRIVATE tona_backend_cuda)
+set_target_properties(test_cuda_ik_mix PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+add_test(NAME cuda_ik_mix COMMAND test_cuda_ik_mix)
+set_tests_properties(cuda_ik_mix PROPERTIES LABELS gpu)
+
+# Weight types of the Inkling file on the GPU against the CPU dequantization; needs the GPU, no model file
+add_executable(test_cuda_ik_quant tests/test_cuda_ik_quant.cu)
+target_include_directories(test_cuda_ik_quant PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_cuda_ik_quant PRIVATE tona_backend_cuda)
+set_target_properties(test_cuda_ik_quant PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+add_test(NAME cuda_ik_quant COMMAND test_cuda_ik_quant)
+set_tests_properties(cuda_ik_quant PROPERTIES LABELS gpu)
+
+# Inkling MoE: router, SITU and the expert block with the weight types of the file; needs the GPU, no model file
+add_executable(test_cuda_ik_moe tests/test_cuda_ik_moe.cu)
+target_include_directories(test_cuda_ik_moe PRIVATE ${PROJECT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+target_link_libraries(test_cuda_ik_moe PRIVATE tona_backend_cuda)
+set_target_properties(test_cuda_ik_moe PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+add_test(NAME cuda_ik_moe COMMAND test_cuda_ik_moe)
+set_tests_properties(cuda_ik_moe PROPERTIES LABELS gpu)
+
+# Inkling RMS norm and LM head with soft cap against the CPU reference; needs the GPU, no model file
+add_executable(test_cuda_ik_head tests/test_cuda_ik_head.cu)
+target_include_directories(test_cuda_ik_head PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_cuda_ik_head PRIVATE tona_backend_cuda)
+set_target_properties(test_cuda_ik_head PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
+add_test(NAME cuda_ik_head COMMAND test_cuda_ik_head)
+set_tests_properties(cuda_ik_head PROPERTIES LABELS gpu)
+
+# Inkling forward on CUDA: logits and traces in the formats of tona-logits-dump, for the comparison with the oracle
+add_executable(tona-ik-dump tools/tona_ik_dump.cu)
+target_include_directories(tona-ik-dump PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(tona-ik-dump PRIVATE tona_backend_cuda)
+set_target_properties(tona-ik-dump PROPERTIES CUDA_ARCHITECTURES "${TONA_CUDA_ARCHS}")
