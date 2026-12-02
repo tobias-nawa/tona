@@ -55,6 +55,39 @@ GemmQSeg segment(const _Float16* x, const DevExperts& w, int e, float* y, int ro
             type_row_bytes(w.type, w.in)};
 }
 
+struct PairPins {
+    const int32_t* idx;
+    const float* wt;
+    int32_t* tok;
+    float* w;
+    int32_t* pair;
+};
+
+std::vector<int> group_expert_pairs(PairPins p, int T, int n, int E) {
+    const int pairs = T * n;
+    std::vector<int> first(E + 1, 0), fill(E, 0);
+    for (int i = 0; i < pairs; i++) first[p.idx[i] + 1]++;
+    for (int e = 0; e < E; e++) first[e + 1] += first[e];
+    for (int t = 0; t < T; t++)
+        for (int i = 0; i < n; i++) {
+            const int e = p.idx[t * n + i], at = first[e] + fill[e]++;
+            p.tok[at] = t, p.w[at] = p.wt[t * n + i], p.pair[t * n + i] = at;
+        }
+    return first;
+}
+
+std::vector<GemmQSeg> build_segments(const std::vector<int>& first, const _Float16* x, int x_stride,
+                                     const DevExperts& w, float* y, int y_stride) {
+    std::vector<GemmQSeg> segs;
+    const int E = (int)first.size() - 1;
+    for (int e = 0; e < E; e++) {
+        const int rows = first[e + 1] - first[e];
+        if (rows == 0) continue;
+        segs.push_back(segment(x + (size_t)first[e] * x_stride, w, e, y + (size_t)first[e] * y_stride, rows));
+    }
+    return segs;
+}
+
 }  // namespace
 
 void Forward::moe_decode(const DevLayer& L) {
@@ -79,31 +112,16 @@ void Forward::moe_batch(const DevLayer& L) {
     HIPCHECK(hipMemcpyAsync(moe_idx_pin_, idx_dev_, pairs * sizeof(int32_t), hipMemcpyDeviceToHost, st_));
     HIPCHECK(hipMemcpyAsync(moe_wt_pin_, w_dev_, pairs * sizeof(float), hipMemcpyDeviceToHost, st_));
     HIPCHECK(hipStreamSynchronize(st_));
-    std::vector<int> first(E + 1, 0), fill(E, 0);
-    for (int i = 0; i < pairs; i++) first[moe_idx_pin_[i] + 1]++;
-    for (int e = 0; e < E; e++) first[e + 1] += first[e];
-    for (int t = 0; t < T; t++)
-        for (int i = 0; i < n; i++) {
-            const int e = moe_idx_pin_[t * n + i], at = first[e] + fill[e]++;
-            moe_tok_pin_[at] = t, moe_w_pin_[at] = moe_wt_pin_[t * n + i], moe_pair_pin_[t * n + i] = at;
-        }
+    const std::vector<int> first =
+        group_expert_pairs({moe_idx_pin_, moe_wt_pin_, moe_tok_pin_, moe_w_pin_, moe_pair_pin_}, T, n, E);
     HIPCHECK(hipMemcpyAsync(tok_dev_, moe_tok_pin_, pairs * sizeof(int32_t), hipMemcpyHostToDevice, st_));
     HIPCHECK(hipMemcpyAsync(pair_dev_, moe_pair_pin_, pairs * sizeof(int32_t), hipMemcpyHostToDevice, st_));
     HIPCHECK(hipMemcpyAsync(wt_dev_, moe_w_pin_, pairs * sizeof(float), hipMemcpyHostToDevice, st_));
     gather_f16(y_, tok_dev_, xg_, pairs, d, st_);
-    std::vector<GemmQSeg> gate, down;
-    for (int e = 0; e < E; e++) {
-        const int rows = first[e + 1] - first[e];
-        if (rows == 0) continue;
-        gate.push_back(segment(xg_ + (size_t)first[e] * d, L.gate_up, e, gu_ + (size_t)first[e] * 2 * ff, rows));
-    }
+    const std::vector<GemmQSeg> gate = build_segments(first, xg_, d, L.gate_up, gu_, 2 * ff);
     gemm_q(L.gate_up.type, gate.data(), (int)gate.size(), st_);
     situ_f16({gu_, nullptr, ff, pairs, h_.situ_gate, h_.situ_up}, xg_, st_);
-    for (int e = 0; e < E; e++) {
-        const int rows = first[e + 1] - first[e];
-        if (rows == 0) continue;
-        down.push_back(segment(xg_ + (size_t)first[e] * ff, L.down, e, eout_ + (size_t)first[e] * d, rows));
-    }
+    const std::vector<GemmQSeg> down = build_segments(first, xg_, ff, L.down, eout_, d);
     gemm_q(L.down.type, down.data(), (int)down.size(), st_);
     combine_rows({acc_, eout_, pair_dev_, wt_dev_, T, n, d}, st_);
 }
