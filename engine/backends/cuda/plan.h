@@ -14,9 +14,8 @@
 
 namespace tona::cuda {
 
-constexpr size_t kVramReserveBytes = 768ull * 1024 * 1024;          // headless reserve for CUDA graphs + cuBLASLt
+constexpr size_t kVramReserveBytes = 768ull * 1024 * 1024;          // headless reserve for CUDA graphs
 constexpr size_t kVramDisplayReserveBytes = 1024ull * 1024 * 1024;  // display GPU reserve
-constexpr size_t kCublasLtWorkspaceBytes = 32ull * 1024 * 1024;     // permanent cuBLASLt workspace
 constexpr size_t kDecodeScratchBytes = 32ull * 1024 * 1024;         // Runner Scratch + OffloadEngine (~20 MiB actual)
 constexpr int64_t kDefaultWaitMs = 100;                             // 20x below 2 s Windows WDDM TDR
 constexpr double kStallWindowSec = 60.0;
@@ -97,9 +96,8 @@ inline VramPlan plan_resident_vram(const WeightPlan& wp, const SeqLayout& sl, in
 }
 
 // VRAM left free when slots are sized automatically (TONA_VRAM_RESERVE_MB). A headless card (no display watchdog)
-// keeps kVramReserveBytes: after a run of every pass width the CUDA graphs hold ~100 MiB, and cuBLASLt loads the
-// kernels of a new GEMM shape lazily when a prefill needs them. With 512 MiB the 16 GB card had 2 MiB left and that
-// load failed (cublasLtMatmul error 14 in `tona-check --widths 42 --prefill 42`; 640 MiB passed,
+// keeps kVramReserveBytes: after a run of every pass width the CUDA graphs hold ~100 MiB. With 512 MiB the 16 GB card
+// had 2 MiB left and a kernel load failed (`tona-check --widths 42 --prefill 42`; 640 MiB passed,
 // research/measurements/2026-11-29-cuda-5060ti-bolt-dflash.md)
 constexpr int64_t cuda_default_reserve_mb(bool has_watchdog) {
     return has_watchdog ? 1024 : static_cast<int64_t>(kVramReserveBytes >> 20);
@@ -279,7 +277,7 @@ inline void resolve_borrow_and_slots(const WeightPlan& wp, const Qwen35Hparams& 
         }
     }
     if (p.prefill_pool_bytes > 0 && !p.borrow_prefill_scratch) {
-        p.prefill_scratch_bytes = kCublasLtWorkspaceBytes + p.prefill_pool_bytes;
+        p.prefill_scratch_bytes = p.prefill_pool_bytes;
         p.fixed_vram_bytes = base_fixed + p.prefill_pool_bytes + p.mtp_vram_bytes;
         p.dense_fits = p.fixed_vram_bytes <= p.usable_vram_bytes;
         if (!p.dense_fits) return;
@@ -303,19 +301,18 @@ inline OffloadPlan plan_offload_vram(const WeightPlan& wp, const Qwen35Hparams& 
 
     p.prefill_chunk = choose_prefill_chunk(lim.max_ctx, usable, lim.requested_prefill_chunk);
     p.prefill_pool_bytes = estimate_prefill_pool_bytes(h, p.prefill_chunk, wp.expert_bytes);
-    const size_t static_pf = (p.prefill_chunk > 0) ? (kCublasLtWorkspaceBytes + p.prefill_pool_bytes) : 0;
+    const size_t static_pf = (p.prefill_chunk > 0) ? p.prefill_pool_bytes : 0;
     const size_t mtp_b = lim.enable_mtp ? estimate_mtp_vram(wp, h, sl, lim.seqs, lim.max_ctx) : 0;
     if (try_plan_resident(wp, state_kv, static_pf, mtp_b, lim, p)) return p;
 
     plan_host_tier(wp, lim, p);
     const size_t emb_vram = p.host_embd ? 0 : wp.embedding;
-    const size_t min_pf = (p.prefill_chunk > 0) ? kCublasLtWorkspaceBytes : 0;
-    const size_t base_fixed = emb_vram + wp.dense + state_kv + kDecodeScratchBytes + min_pf;
+    const size_t base_fixed = emb_vram + wp.dense + state_kv + kDecodeScratchBytes;
     if (mtp_b > 0 && base_fixed + mtp_b <= usable) {
         p.mtp_enabled = true;
         p.mtp_vram_bytes = mtp_b;
     }
-    p.prefill_scratch_bytes = min_pf;
+    p.prefill_scratch_bytes = 0;
     p.fixed_vram_bytes = base_fixed + p.mtp_vram_bytes;
     p.dense_fits = p.fixed_vram_bytes <= usable;
     if (!p.dense_fits) return p;

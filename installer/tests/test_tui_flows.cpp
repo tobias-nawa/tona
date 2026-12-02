@@ -137,7 +137,9 @@ void test_confirm_runs_the_steps() {
     EXPECT(!std::filesystem::exists(s.home() / ".zshrc"));  // nothing is written before Enter
     s.keys("enter");
     SEE(s, "What next");
-    EXPECT(std::filesystem::exists(s.home() / ".zshrc"));
+#ifndef _WIN32
+    EXPECT(std::filesystem::exists(s.home() / ".zshrc"));  // Windows edits the user PATH instead of a profile
+#endif
     s.keys("enter");
     EXPECT(s.wizard().done());
 }
@@ -251,7 +253,8 @@ void test_mac_machine() {
     Session s(mac_pc());
     SEE(s, "Mac, 64 GB");
     s.keys(kToModels);
-    NOT_SEE(s, "Ornith");
+    SEE(s, "Ornith");
+    SEE(s, "Bolt");
     s.keys("enter");
     SEE(s, "Decode on this Mac");
     NOT_SEE(s, "this PC");

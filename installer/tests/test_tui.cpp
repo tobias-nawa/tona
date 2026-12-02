@@ -294,7 +294,7 @@ void test_mac_machine() {
     EXPECT(machine.contains("Apple M1 Max") && !machine.contains("Apple Apple"));
     EXPECT(machine.contains("Your class") && machine.contains("Mac, 64 GB") && !machine.contains("none of Tona's"));
     EXPECT(!dump.contains("this PC") && !dump.contains("other PCs"));
-    EXPECT(!dump.contains("Ornith") && !dump.contains("Bolt"));  // models the Metal backend cannot run are not offered
+    EXPECT(dump.contains("Ornith") && dump.contains("Bolt"));  // Metal runs Ornith and Bolt, both are offered
     const std::string room = page(dump, "Room");
     EXPECT(room.contains("Decode on this Mac") && room.contains("I work on this Mac"));
     EXPECT(!room.contains("Parallel agents") && !room.contains("Context per agent"));

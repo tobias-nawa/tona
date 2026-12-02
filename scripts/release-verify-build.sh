@@ -49,7 +49,7 @@ TONA_JOBS=${TONA_JOBS:-4} "$here/release-build.sh" "$work/local" --version "${ta
     { tail -20 "$work/build.log" >&2; die "local build failed, log: $work/build.log"; }
 
 echo "== Compare SHA256SUMS"
-# The draft also holds the macOS assets, built on a macOS runner from Homebrew packages that are not pinned: they
+# The draft also holds the macOS and Windows assets, built on runners from packages that are not pinned: they
 # cannot be rebuilt here and are proved by their build attestation (release-sign.sh checks it). Everything this build
 # makes must match the draft exactly.
 missing=$(sort "$work/local/SHA256SUMS" | comm -23 - <(sort "$reference/SHA256SUMS")) || true

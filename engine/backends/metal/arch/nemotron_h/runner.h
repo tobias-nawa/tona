@@ -96,6 +96,7 @@ private:
     int cur_ = 0;
     uint64_t nans_ = 0;
     bool batch_multi_ = true;    // TONA_METAL_BATCH_MULTI (backend/metal/pass.h)
+    bool fast_rollback_ = true;  // TONA_METAL_FAST_ROLLBACK (zero-blit split-buffer recurrent pass + swap)
     bool lilicorr_cpu_ = false;  // TONA_LILICORR_CPU=1: fall back to CPU LiLiCorr scorer
     bool lc_valid_ = false;
 };

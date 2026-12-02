@@ -351,7 +351,7 @@ void test_command_links_and_path_hint(const fs::path& dir) {
     s.port = 9000, s.effort = "high";
     const std::string conf = in::render_release_conf(s);
     EXPECT(conf.contains("TONA_PORT=9000\n") && conf.contains("TONA_EFFORT=high\n"));
-    EXPECT(conf.contains("TONA_API_KEY_FILE=" + in::config_dir() + "/api-key"));
+    EXPECT(conf.contains("TONA_API_KEY_FILE=" + in::native_path(in::config_dir() + "/api-key")));
 }
 
 void test_conf_round_trip() {

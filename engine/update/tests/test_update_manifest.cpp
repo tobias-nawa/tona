@@ -234,6 +234,61 @@ void test_time_parser() {
         EXPECT(!up::parse_utc_time(s, t));
 }
 
+// A release for three platforms; the Windows files are .exe programs without DLLs (the C runtime is linked in)
+json file_entry(const std::string& asset, const std::string& path, const std::string& platform, char hash = 'a') {
+    return {{"asset", asset},
+            {"path", path},
+            {"platform", platform},
+            {"size", 100},
+            {"sha256", std::string(64, hash)},
+            {"mode", path.ends_with(".exe") ? "0755" : "0644"}};
+}
+
+json three_platform_manifest() {
+    json m = base();
+    m["files"] = json::array({file_entry("linux-tona-server", "bin/tona-server", "linux-x86_64-gfx1200"),
+                              file_entry("macos-tona-server", "bin/tona-server", "macos-arm64"),
+                              file_entry("win-tona-server.exe", "bin/tona-server.exe", "windows-x86_64-cuda"),
+                              file_entry("win-tona.exe", "bin/tona.exe", "windows-x86_64-cuda"),
+                              file_entry("win-LICENSES.txt", "bin/tona-LICENSES.txt", "windows-x86_64-cuda")});
+    return m;
+}
+
+up::ManifestResult parse_for(const json& m, const std::string& platform) {
+    up::ManifestContext ctx;
+    ctx.now = kNow;
+    ctx.platform = platform;
+    return parse_with(m, ctx);
+}
+
+void test_windows_platform() {
+    const std::string win = "windows-x86_64-cuda";
+    EXPECT(up::kPlatformWindows == "windows-x86_64");
+    EXPECT(up::kPlatformWindowsCuda == win);
+    const auto r = parse_for(three_platform_manifest(), win);
+    EXPECT(r.ok);
+    EXPECT(r.manifest.files.size() == 3 && !r.manifest.has_runtime());
+    for (const auto& f : r.manifest.files) EXPECT(f.platform == win);
+    // The other platforms see no Windows file, and a same path on two platforms is fine
+    const auto linux_view = parse_for(three_platform_manifest(), "linux-x86_64-gfx1200");
+    EXPECT(linux_view.ok && linux_view.manifest.files.size() == 1);
+    // The Windows server is bin/tona-server.exe: the Unix name does not count
+    json no_exe = three_platform_manifest();
+    no_exe["files"][2]["path"] = "bin/tona-server";
+    const auto missing = parse_for(no_exe, win);
+    EXPECT(!missing.ok && missing.error.contains("bin/tona-server.exe is missing for windows-x86_64-cuda"));
+    // Paths are unique per platform, and a file for any platform cannot share a path with a Windows file
+    json twice = three_platform_manifest();
+    twice["files"][4]["path"] = "bin/tona.exe";
+    const auto dup = parse_for(twice, win);
+    EXPECT(!dup.ok && dup.error.contains("duplicate path bin/tona.exe for windows-x86_64-cuda"));
+    json any = three_platform_manifest();
+    any["files"].push_back(file_entry("shared-tona.exe", "bin/tona.exe", "any", 'b'));
+    const auto both = parse_for(any, win);
+    EXPECT(!both.ok && both.error.contains("both for any platform"));
+    EXPECT(up::server_path_for("linux-x86_64-gfx1200") == "bin/tona-server");
+}
+
 // scripts/release_manifest.py wrote this file (tools/tests/test_release_manifest.py checks it is current)
 void test_manifest_written_by_the_release_script(const std::string& data_dir) {
     up::ManifestContext ctx;
@@ -255,7 +310,7 @@ void test_manifest_written_by_the_release_script(const std::string& data_dir) {
 }
 
 // Both Windows releases (CPU-only and CUDA) name their server with the extension and coexist in one manifest
-void test_windows_platform() {
+void test_windows_cpu_and_cuda_coexist() {
     const auto windows_manifest = [](const std::string& platform, const std::string& server_path) {
         json m = base();
         m["files"] = json::array({{{"asset", "win-server"},
@@ -311,6 +366,7 @@ int main(int argc, char** argv) {
             test_paths();
             test_platforms();
             test_windows_platform();
+            test_windows_cpu_and_cuda_coexist();
             test_file_fields();
             test_top_level_fields();
             test_freshness_and_context();

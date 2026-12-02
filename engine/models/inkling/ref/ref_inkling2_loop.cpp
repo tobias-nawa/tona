@@ -4,7 +4,32 @@
 #include <cmath>
 #include <stdexcept>
 
+#include "base/env.h"
+
 namespace tona::ref {
+
+namespace {
+
+// TONA_REF_F16KV: the CUDA forward keeps K and V in F16
+void round_kv_f16(std::vector<float>& k, std::vector<float>& v) {
+    static const bool on = env::flag("TONA_REF_F16KV");
+    if (!on) return;
+    for (auto* vec : {&k, &v})
+        for (auto& x : *vec) x = round_f16(x);
+}
+
+// TONA_REF_JITTER=eps: sensitivity probe, relative noise of the size of one float rounding on the embedding row
+void jitter(std::vector<float>& row, int32_t token) {
+    static const double eps = env::number("TONA_REF_JITTER", 0.0);
+    if (eps <= 0.0) return;
+    uint32_t s = 2463534242u ^ (uint32_t)token;
+    for (auto& x : row) {
+        s ^= s << 13, s ^= s >> 17, s ^= s << 5;
+        x *= (float)(1.0 + eps * ((double)s / 4294967296.0 - 0.5));
+    }
+}
+
+}  // namespace
 
 Inkling2Oracle::Inkling2Oracle(const Inkling2LoopModel& m) : m_(m), h_(m.hp()) { reset(); }
 
@@ -118,6 +143,7 @@ std::vector<float> Inkling2Oracle::attention(uint32_t slot, uint32_t ip, const s
     if (emu)
         for (auto* vec : {&q, &k, &v})
             for (auto& x : *vec) x = round_f16(x);  // llama.cpp's flash attention takes Q, and keeps K and V, in F16
+    if (!emu) round_kv_f16(k, v);
     S.k.insert(S.k.end(), k.begin(), k.end());
     S.v.insert(S.v.end(), v.begin(), v.end());
 
@@ -178,12 +204,19 @@ std::vector<float> Inkling2Oracle::step(int32_t token, Trace* trace) {
         throw std::runtime_error("ref::step: token outside the vocabulary");
     trace_ = trace;
     Vec cur = dequant(*m_.tok_embd(), token, h_.d);
+    jitter(cur, token);
     rms_norm(cur.data(), h_.d, h_.rms_eps, weights(*m_.tok_embd_norm()).data());
     tau_ = 1.0f + h_.log_alpha * std::log(std::max(1.0f, (float)(pos_ + 1) / (float)h_.log_floor));
 
     std::vector<Vec> blocks;
     const uint32_t start = h_.loop_start, end = h_.loop_end, n_core = end - start;
-    for (uint32_t il = 0; il < start; il++) cur = layer(il, il, cur, blocks, nullptr);
+    // Runs one visit and records what it did (the pushed block is seen in the block list, not assumed)
+    auto visit = [&](uint32_t ip, uint32_t slot, uint32_t pass, const std::vector<Vec>* msgs, bool starts) {
+        const size_t before = blocks.size();
+        cur = layer(slot, ip, cur, blocks, msgs);
+        if (trace) trace->visits.push_back({ip, slot, pass, msgs != nullptr, starts, blocks.size() > before});
+    };
+    for (uint32_t il = 0; il < start; il++) visit(il, il, 0, nullptr, false);
     const Vec prelude = cur;
     const std::vector<Vec> prelude_blocks = blocks;
     for (uint32_t pass = 0; pass < h_.loop_count; pass++) {
@@ -198,14 +231,14 @@ std::vector<float> Inkling2Oracle::step(int32_t token, Trace* trace) {
         for (uint32_t ip = start; ip < end; ip++) {
             const uint32_t slot = pass == 0 ? ip : h_.n_layer + (pass - 1) * n_core + (ip - start);
             if (pass == 0) {
-                cur = layer(slot, ip, cur, blocks, nullptr);
+                visit(ip, slot, 0, nullptr, false);
                 continue;
             }
             messages = depth_mix(bank, bank_out, weights(*m_.layers()[ip].loop.msg_query), 4);
-            cur = layer(slot, ip, cur, blocks, &messages);
+            visit(ip, slot, pass, &messages, ip == start);
         }
     }
-    for (uint32_t il = end; il < h_.n_layer; il++) cur = layer(il, il, cur, blocks, nullptr);
+    for (uint32_t il = end; il < h_.n_layer; il++) visit(il, il, 0, nullptr, false);
 
     Vec x = depth_mix(blocks, cur, weights(*m_.output_res_query()), 1)[0];
     rms_norm(x.data(), h_.d, h_.rms_eps, weights(*m_.output_norm()).data());

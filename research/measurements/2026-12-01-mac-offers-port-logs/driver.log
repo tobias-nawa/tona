@@ -1,0 +1,68 @@
+started Di.  1 Dez. 2026 06:05:09 CET
+16384x1 start 0 round 0: prompt 15179 computed 0 reused, prefill 308.0 tok/s together, decode 30.19 per agent 30.19 together
+16384x1 start 0 round 1: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 30.95 per agent 30.95 together
+16384x1 start 0 round 2: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 30.91 per agent 30.91 together
+16384x1 start 0 round 3: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 30.90 per agent 30.90 together
+16384x1 start 0 round 4: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 30.94 per agent 30.94 together
+16384x1 start 1 round 0: prompt 15179 computed 0 reused, prefill 359.8 tok/s together, decode 30.22 per agent 30.22 together
+16384x1 start 1 round 1: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 30.73 per agent 30.73 together
+16384x1 start 1 round 2: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 30.73 per agent 30.73 together
+16384x1 start 1 round 3: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 30.74 per agent 30.74 together
+16384x1 start 1 round 4: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 30.78 per agent 30.78 together
+done ornith a 06:07
+16384x1 start 0 round 0: prompt 15546 computed 0 reused, prefill 144.0 tok/s together, decode 17.92 per agent 17.92 together
+16384x1 start 0 round 1: prompt 0 computed 15546 reused, prefill 0.0 tok/s together, decode 17.96 per agent 17.96 together
+16384x1 start 0 round 2: prompt 0 computed 15546 reused, prefill 0.0 tok/s together, decode 18.03 per agent 18.03 together
+16384x1 start 0 round 3: prompt 0 computed 15546 reused, prefill 0.0 tok/s together, decode 17.88 per agent 17.88 together
+16384x1 start 0 round 4: prompt 0 computed 15546 reused, prefill 0.0 tok/s together, decode 17.90 per agent 17.90 together
+16384x1 start 1 round 0: prompt 15546 computed 0 reused, prefill 155.1 tok/s together, decode 17.95 per agent 17.95 together
+16384x1 start 1 round 1: prompt 0 computed 15546 reused, prefill 0.0 tok/s together, decode 17.89 per agent 17.89 together
+16384x1 start 1 round 2: prompt 0 computed 15546 reused, prefill 0.0 tok/s together, decode 17.87 per agent 17.87 together
+16384x1 start 1 round 3: prompt 0 computed 15546 reused, prefill 0.0 tok/s together, decode 17.92 per agent 17.92 together
+16384x1 start 1 round 4: prompt 0 computed 15546 reused, prefill 0.0 tok/s together, decode 17.98 per agent 17.98 together
+done bolt a 06:12
+16384x1 start 0 round 0: prompt 15179 computed 0 reused, prefill 309.0 tok/s together, decode 30.20 per agent 30.20 together
+16384x1 start 0 round 1: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 30.74 per agent 30.74 together
+16384x1 start 0 round 2: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 30.73 per agent 30.73 together
+16384x1 start 0 round 3: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 30.85 per agent 30.85 together
+16384x1 start 0 round 4: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 30.78 per agent 30.78 together
+16384x1 start 1 round 0: prompt 15179 computed 0 reused, prefill 361.0 tok/s together, decode 30.26 per agent 30.26 together
+16384x1 start 1 round 1: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 30.70 per agent 30.70 together
+16384x1 start 1 round 2: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 30.78 per agent 30.78 together
+16384x1 start 1 round 3: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 30.66 per agent 30.66 together
+16384x1 start 1 round 4: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 30.78 per agent 30.78 together
+done ornith b 06:14
+16384x1 start 0 round 0: prompt 15546 computed 0 reused, prefill 144.5 tok/s together, decode 17.90 per agent 17.90 together
+16384x1 start 0 round 1: prompt 0 computed 15546 reused, prefill 0.0 tok/s together, decode 17.90 per agent 17.90 together
+16384x1 start 0 round 2: prompt 0 computed 15546 reused, prefill 0.0 tok/s together, decode 18.05 per agent 18.05 together
+16384x1 start 0 round 3: prompt 0 computed 15546 reused, prefill 0.0 tok/s together, decode 17.98 per agent 17.98 together
+16384x1 start 0 round 4: prompt 0 computed 15546 reused, prefill 0.0 tok/s together, decode 17.87 per agent 17.87 together
+16384x1 start 1 round 0: prompt 15546 computed 0 reused, prefill 155.1 tok/s together, decode 17.98 per agent 17.98 together
+16384x1 start 1 round 1: prompt 0 computed 15546 reused, prefill 0.0 tok/s together, decode 17.93 per agent 17.93 together
+16384x1 start 1 round 2: prompt 0 computed 15546 reused, prefill 0.0 tok/s together, decode 17.93 per agent 17.93 together
+16384x1 start 1 round 3: prompt 0 computed 15546 reused, prefill 0.0 tok/s together, decode 17.89 per agent 17.89 together
+16384x1 start 1 round 4: prompt 0 computed 15546 reused, prefill 0.0 tok/s together, decode 17.94 per agent 17.94 together
+done bolt b 06:19
+16384x1 start 0 round 0: prompt 15179 computed 0 reused, prefill 311.9 tok/s together, decode 30.92 per agent 30.92 together
+16384x1 start 0 round 1: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 31.68 per agent 31.68 together
+16384x1 start 0 round 2: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 31.63 per agent 31.63 together
+16384x1 start 0 round 3: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 31.51 per agent 31.51 together
+16384x1 start 0 round 4: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 31.54 per agent 31.54 together
+16384x1 start 1 round 0: prompt 15179 computed 0 reused, prefill 364.2 tok/s together, decode 31.15 per agent 31.15 together
+16384x1 start 1 round 1: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 31.68 per agent 31.68 together
+16384x1 start 1 round 2: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 31.74 per agent 31.74 together
+16384x1 start 1 round 3: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 31.71 per agent 31.71 together
+16384x1 start 1 round 4: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 31.64 per agent 31.64 together
+done ornith d 06:21
+16384x1 start 0 round 0: prompt 15546 computed 0 reused, prefill 145.7 tok/s together, decode 18.29 per agent 18.29 together
+16384x1 start 0 round 1: prompt 0 computed 15546 reused, prefill 0.0 tok/s together, decode 18.29 per agent 18.29 together
+16384x1 start 0 round 2: prompt 0 computed 15546 reused, prefill 0.0 tok/s together, decode 18.31 per agent 18.31 together
+16384x1 start 0 round 3: prompt 0 computed 15546 reused, prefill 0.0 tok/s together, decode 18.24 per agent 18.24 together
+16384x1 start 0 round 4: prompt 0 computed 15546 reused, prefill 0.0 tok/s together, decode 18.19 per agent 18.19 together
+16384x1 start 1 round 0: prompt 15546 computed 0 reused, prefill 156.6 tok/s together, decode 18.25 per agent 18.25 together
+16384x1 start 1 round 1: prompt 0 computed 15546 reused, prefill 0.0 tok/s together, decode 18.20 per agent 18.20 together
+16384x1 start 1 round 2: prompt 0 computed 15546 reused, prefill 0.0 tok/s together, decode 18.20 per agent 18.20 together
+16384x1 start 1 round 3: prompt 0 computed 15546 reused, prefill 0.0 tok/s together, decode 18.23 per agent 18.23 together
+16384x1 start 1 round 4: prompt 0 computed 15546 reused, prefill 0.0 tok/s together, decode 18.25 per agent 18.25 together
+done bolt d 06:25
+SPEED-E-DONE

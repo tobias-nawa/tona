@@ -1,29 +1,43 @@
 #!/usr/bin/env bash
 # Build the Windows release assets from a clean copy of HEAD (git archive) and write them flat into OUTDIR with a
-# manifest part (manifest.json) for windows-x86_64 (CPU backend), windows-x86_64-cuda (CUDA fatbinary), or both.
-# Run in Git Bash on Windows with the MSVC x64 developer environment, cmake, ninja, python3, OpenSSL 3
-# (OPENSSL_ROOT_DIR), and for the CUDA package the CUDA 13.5+ toolkit (CUDA_PATH).
+# manifest part (manifest.json) for windows-x86_64 (CPU backend), windows-x86_64-cuda (CUDA fatbinary), or both. The
+# Linux build (release-build.sh) and the macOS build (release-build-macos.sh) write their own parts; scripts/release-merge.sh
+# joins them into the manifest that gets signed (docs/maintain/release.md). Runs in Git Bash, as the other scripts do on
+# Windows (docs/use/windows.md), in CI (.github/workflows/release.yml) and on a Windows machine.
 #
 #   scripts/release-build-windows.sh OUTDIR [--variant both|cpu|cuda] [--version X.Y.Z] [--seq N]
-#                                    [--expires-days D] [--changelog-file FILE] [--work DIR]
+#                                    [--expires-days D] [--changelog-file FILE] [--work DIR] [--cuda-archs "80;89;120"]
 #
-# What each platform ships (flat asset names, docs/use/windows.md):
-#   windows-x86_64:      tona-server.exe, tona.exe, OpenSSL 3 DLLs (if dynamic), tona-LICENSES.txt
-#   windows-x86_64-cuda: same plus cudart64_13.dll and cublasLt64_13.dll (CUDA Toolkit EULA, Attachment A)
+# Options as in release-build.sh. Needs, on PATH, from a Visual Studio x64 environment (vcvars64): cl, dumpbin, cmake, ninja;
+# nvcc of the CUDA Toolkit (CUDA_PATH) for the cuda/both variants; OpenSSL 3 as static /MT libraries (OPENSSL_ROOT_DIR;
+# scripts/ci-openssl-windows.sh builds them from the pinned tarball); python3, git.
+#
+# What each platform ships (flat asset names, docs/maintain/release.md):
+#   <platform>-tona-server.exe   the server (CPU backend for windows-x86_64; CUDA fatbinary for windows-x86_64-cuda)
+#   <platform>-tona.exe          setup, control centre, commands, agents and updater in one program
+#   <platform>-tona-LICENSES.txt Tona, the vendored code, OpenSSL, the CUDA runtime (CUDA variant) and MSVC runtime note
+# No DLL ships. The C runtime (/MT), the CUDA runtime (cudart_static) and OpenSSL are linked in. What the programs still
+# import is checked with dumpbin and scripts/release_imports.py: Windows system DLLs, nvcuda.dll (the display driver) and
+# vcomp140.dll (OpenMP; `tona.exe` installs the Visual C++ Redistributable from Microsoft when it is missing). A DLL that may
+# ship goes into scripts/release_imports.py (RELEASE_DLLS) and into WINDOWS_RUNTIME_FILES below: the one hook.
+#
+# Not reproducible bit for bit by this repository's rebuild (docs/maintain/release.md): the Visual Studio of the runner
+# image is not pinned here, so the attestation of the CI build is the proof for these assets, as for macOS.
 set -euo pipefail
 export LC_ALL=C TZ=UTC
 
 die() { printf 'release-build-windows: %s\n' "$*" >&2; exit 1; }
 
-case "$(uname -s)" in
-MINGW* | MSYS* | CYGWIN*) ;;
-*) die "this script builds on Windows (Git Bash)" ;;
-esac
+# The hook for runtime files: "ASSET_NAME|SOURCE_FILE" per entry; each ships as bin/<name> next to the programs. Empty:
+# nothing from NVIDIA or Microsoft ships (docs/maintain/release.md, "Windows runtime files").
+WINDOWS_RUNTIME_FILES=()
+
+case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) ;; *) die "this script builds on Windows, in Git Bash" ;; esac
 repo=$(cd "$(dirname "$0")/.." && pwd)
-[ $# -ge 1 ] || die "usage: release-build-windows.sh OUTDIR [--variant both|cpu|cuda] [--version X.Y.Z] [--seq N] [--expires-days D] [--changelog-file FILE] [--work DIR]"
+[ $# -ge 1 ] || die "usage: release-build-windows.sh OUTDIR [--variant both|cpu|cuda] [--version X.Y.Z] [--seq N] [--expires-days D] [--changelog-file FILE] [--work DIR] [--cuda-archs LIST]"
 out=$1
 shift
-variant=both version="" seq=1 expires_days=180 changelog_file="" work=""
+variant=both version="" seq=1 expires_days=180 changelog_file="" work="" cuda_archs="80;89;120"
 while [ $# -gt 0 ]; do
     case $1 in
     --variant) variant=${2:?}; shift 2 ;;
@@ -32,6 +46,7 @@ while [ $# -gt 0 ]; do
     --expires-days) expires_days=${2:?}; shift 2 ;;
     --changelog-file) changelog_file=${2:?}; shift 2 ;;
     --work) work=${2:?}; shift 2 ;;
+    --cuda-archs) cuda_archs=${2:?}; shift 2 ;;
     *) die "unknown option $1" ;;
     esac
 done
@@ -47,23 +62,23 @@ if [ -z "$version" ]; then
     tag=$(git describe --tags --exact-match HEAD 2>/dev/null) || die "HEAD has no tag; pass --version"
     version=${tag#v}
 fi
-python_bin=$(command -v python3 || command -v python || true)
-[ -n "$python_bin" ] || die "python3 (or python) is required"
 if [ -n "$changelog_file" ]; then
-    notes=$("$python_bin" -I "$repo/scripts/release_notes.py" "$version" --file "$changelog_file") || exit 1
+    notes=$(python3 -I "$repo/scripts/release_notes.py" "$version" --file "$changelog_file") || exit 1
 else
-    notes=$(git show HEAD:CHANGELOG.md | "$python_bin" -I "$repo/scripts/release_notes.py" "$version" --file -) || exit 1
+    notes=$(git show HEAD:CHANGELOG.md | python3 -I "$repo/scripts/release_notes.py" "$version" --file -) || exit 1
 fi
 SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD)
 export SOURCE_DATE_EPOCH
 
-for tool in cmake ninja cl sha256sum; do
-    command -v "$tool" >/dev/null || die "$tool is required (run from a Visual Studio x64 Developer prompt)"
+# Git Bash has a `link` (coreutils) that would hide the linker of Visual Studio: the folder of cl first
+command -v cl >/dev/null && PATH="$(dirname "$(command -v cl)"):$PATH"
+for tool in cl dumpbin cmake ninja python3 sha256sum tar cygpath; do
+    command -v "$tool" >/dev/null || die "$tool is required but not on PATH (Visual Studio x64 environment)"
 done
-[ -n "${OPENSSL_ROOT_DIR:-}" ] || die "OPENSSL_ROOT_DIR must point to OpenSSL 3"
+[ -n "${OPENSSL_ROOT_DIR:-}" ] || die "OPENSSL_ROOT_DIR is not set (OpenSSL 3 with static libraries)"
 if [ "$variant" = both ] || [ "$variant" = cuda ]; then
-    [ -n "${CUDA_PATH:-}" ] || die "CUDA_PATH must point to the CUDA toolkit for the cuda variant"
-    command -v nvcc >/dev/null || [ -x "$CUDA_PATH/bin/nvcc.exe" ] || die "nvcc not found under CUDA_PATH"
+    [ -n "${CUDA_PATH:-}" ] || die "CUDA_PATH is not set (required for the cuda variant)"
+    command -v nvcc >/dev/null || [ -x "$CUDA_PATH/bin/nvcc.exe" ] || die "nvcc is required for the cuda variant"
 fi
 
 mkdir -p "$out"
@@ -80,16 +95,17 @@ if [ "${TONA_KEEP_WORK:-0}" != 1 ]; then trap 'rm -rf "$work"' EXIT; fi
 echo "== Source: git archive $commit"
 git archive --format=tar HEAD | tar -x -C "$src"
 
-jobs=${TONA_JOBS:-${NUMBER_OF_PROCESSORS:-4}}
+jobs=${TONA_JOBS:-$(nproc)}
+ossl=$(cygpath -m "$OPENSSL_ROOT_DIR")  # static libraries from scripts/ci-openssl-windows.sh
 declare -a specs=()
 
 add_file() { # PLATFORM SOURCE ASSET PATH MODE
-    cp -f "$2" "$out/$3"
-    chmod "$5" "$out/$3"
+    install -m "$5" "$2" "$out/$3"
     specs+=("--file" "$3:$4:$5:$1")
 }
 
 write_licenses() { # PLATFORM OUTFILE
+    local p=$1 dst=$2
     {
         printf '==== LICENSE (Tona) ====\n\n'
         cat "$src/LICENSE"
@@ -97,64 +113,69 @@ write_licenses() { # PLATFORM OUTFILE
             printf '\n==== %s ====\n\n' "${f#"$src"/}"
             cat "$f"
         done
-        printf '\n==== OpenSSL 3: licenses/openssl-LICENSE.txt ====\n\n'
+        printf '\n==== OpenSSL 3 (statically linked into tona.exe): licenses/openssl-LICENSE.txt ====\n\n'
         cat "$src/licenses/openssl-LICENSE.txt"
-    } >"$2"
-}
-
-find_dll() { # DIR NAME
-    for sub in bin bin/x64 .; do
-        if [ -f "$1/$sub/$2" ]; then
-            printf '%s\n' "$1/$sub/$2"
-            return 0
+        if [ "$p" = windows-x86_64-cuda ]; then
+            printf '\n==== NVIDIA CUDA runtime ====\n\n'
+            printf '%s\n' "tona-server.exe links the CUDA runtime statically (cudart_static.lib), which Attachment A of the NVIDIA CUDA" \
+                "Toolkit EULA lists as distributable: https://docs.nvidia.com/cuda/eula/index.html. The NVIDIA display driver" \
+                "supplies nvcuda.dll."
         fi
-    done
-    return 1
+        printf '\n==== Microsoft Visual C++ runtime ====\n\n'
+        printf '%s\n' "The C runtime is linked statically. OpenMP (vcomp140.dll) comes from the Microsoft Visual C++ Redistributable," \
+            "which tona.exe installs from Microsoft's download when it is missing; it is not part of Tona."
+    } >"$dst"
 }
 
 build_variant() { # PLATFORM BUILD_DIR EXTRA_CMAKE...
     local p=$1 bdir=$2
     shift 2
-    echo "== Engine ($p, -j$jobs)"
-    cmake -S "$src/engine" -B "$bdir" -G Ninja -DCMAKE_BUILD_TYPE=Release -DTONA_RELEASE=ON \
-        -DTONA_MODEL=NUL -DTONA_LLAMACPP_BUILD=NUL "-DOPENSSL_ROOT_DIR=$OPENSSL_ROOT_DIR" "$@" >/dev/null
-    cmake --build "$bdir" -j"$jobs" --target tona-server tona
+    echo "== Engine ($p, static runtimes, -j$jobs)"
+    # TONA_RELEASE: no absolute paths in the programs, deterministic PE and PDB, static C runtime (engine/CMakeLists.txt)
+    # and static CUDA runtime for the CUDA build (engine/backends/cuda/CMakeLists.txt). OpenSSL from static /MT libraries.
+    cmake -S "$(cygpath -m "$src/engine")" -B "$(cygpath -m "$bdir")" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+        -DTONA_RELEASE=ON -DTONA_MODEL=NUL -DTONA_LLAMACPP_BUILD=NUL \
+        "-DOPENSSL_ROOT_DIR=$ossl" "-DOPENSSL_INCLUDE_DIR=$ossl/include" "-DOPENSSL_SSL_LIBRARY=$ossl/lib/libssl.lib" \
+        "-DOPENSSL_CRYPTO_LIBRARY=$ossl/lib/libcrypto.lib" -DOPENSSL_USE_STATIC_LIBS=TRUE -DOPENSSL_MSVC_STATIC_RT=TRUE \
+        "-DCMAKE_EXE_LINKER_FLAGS=ws2_32.lib crypt32.lib advapi32.lib user32.lib" "$@" >/dev/null
+    cmake --build "$(cygpath -m "$bdir")" -j"$jobs" --target tona-server tona
 
+    echo "== Assets ($p) into $out"
     add_file "$p" "$bdir/tona-server.exe" "$p-tona-server.exe" bin/tona-server.exe 0755
     add_file "$p" "$bdir/tona.exe" "$p-tona.exe" bin/tona.exe 0755
-
-    for dll in libssl-3-x64.dll libcrypto-3-x64.dll; do
-        if dll_path=$(find_dll "$OPENSSL_ROOT_DIR" "$dll"); then
-            add_file "$p" "$dll_path" "$p-$dll" "bin/$dll" 0644
-        fi
+    for entry in ${WINDOWS_RUNTIME_FILES[@]+"${WINDOWS_RUNTIME_FILES[@]}"}; do
+        local name=${entry%%|*}
+        add_file "$p" "${entry#*|}" "$p-$name" "bin/$name" 0644
     done
 
-    if [ "$p" = windows-x86_64-cuda ]; then
-        for dll in cudart64_13.dll cublasLt64_13.dll; do
-            dll_path=$(find_dll "$CUDA_PATH" "$dll") || die "$dll missing under CUDA_PATH ($CUDA_PATH)"
-            add_file "$p" "$dll_path" "$p-$dll" "bin/$dll" 0644
-        done
-    fi
+    # A program may import Windows system DLLs, nvcuda.dll and vcomp140.dll only (scripts/release_imports.py): anything else
+    # is a file that is not shipped, and the program would not start on a clean Windows
+    for f in tona-server.exe tona.exe; do
+        MSYS_NO_PATHCONV=1 dumpbin /dependents "$(cygpath -w "$out/$p-$f")" | python3 -I "$repo/scripts/release_imports.py" "$f" ||
+            die "$p/$f imports a file the release does not ship"
+    done
 
-    local lic=$p-tona-LICENSES.txt
-    write_licenses "$p" "$out/$lic"
-    chmod 0644 "$out/$lic"
-    specs+=("--file" "$lic:bin/tona-LICENSES.txt:0644:$p")
+    local own=$p-tona-LICENSES.txt
+    write_licenses "$p" "$out/$own"
+    chmod 0644 "$out/$own"
+    specs+=("--file" "$own:bin/tona-LICENSES.txt:0644:$p")
 }
 
 if [ "$variant" = both ] || [ "$variant" = cpu ]; then
     build_variant windows-x86_64 "$work/engine-cpu" -DTONA_BACKEND_CUDA=OFF
 fi
 if [ "$variant" = both ] || [ "$variant" = cuda ]; then
-    build_variant windows-x86_64-cuda "$work/engine-cuda" -DTONA_BACKEND_CUDA=ON \
-        "-DCMAKE_CUDA_COMPILER=$CUDA_PATH/bin/nvcc.exe"
+    build_variant windows-x86_64-cuda "$work/engine-cuda" -DTONA_BACKEND_CUDA=ON "-DTONA_CUDA_ARCHS=$cuda_archs" \
+        "-DCMAKE_CUDA_COMPILER=$(cygpath -m "$CUDA_PATH")/bin/nvcc.exe"
 fi
 
 echo "== Manifest part and SHA256SUMS"
+# The ROCm lock hash is a header field of every manifest; the Windows build has no ROCm but reads the same file
 lock_sha=$(sha256sum "$src/toolchain/rocm-10.1.lock" | cut -d' ' -f1)
-"$python_bin" -I "$repo/scripts/release_manifest.py" create --dir "$out" --output "$out/manifest.json" \
+python3 -I "$repo/scripts/release_manifest.py" create --dir "$out" --output "$out/manifest.json" \
     --version "$version" --seq "$seq" --expires-days "$expires_days" --source-date-epoch "$SOURCE_DATE_EPOCH" \
     --commit "$commit" --lock-sha256 "$lock_sha" --changelog "$notes" "${specs[@]}"
+# computed before the file exists, so that it does not list itself (as release-merge.sh does)
 sums=$(cd "$out" && find . -maxdepth 1 -type f ! -name manifest.json | sed 's|^\./||' | sort | xargs sha256sum)
 printf '%s\n' "$sums" >"$out/SHA256SUMS"
 echo "done: $(find "$out" -maxdepth 1 -type f | wc -l | tr -d ' ') files, version $version, commit $commit"

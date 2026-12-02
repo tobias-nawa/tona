@@ -17,6 +17,23 @@
 
 namespace tona {
 
+// One visit of a token through the layers, in execution order. Every backend runs this list; nothing about the loop is
+// coded in a forward pass. State (KV cache, convolution histories) is per slot: the layer index for the layers before
+// the core and its first pass and for the layers after it, n_layer + (pass - 1) * core + (layer - loop_start) for the
+// later passes of the core.
+struct Inkling2Visit {
+    uint32_t index = 0;         // position in the list
+    uint32_t layer = 0;         // physical layer (weights)
+    uint32_t slot = 0;          // state slot
+    uint32_t pass = 0;          // core pass (0 outside the core)
+    bool in_core = false;       // layer in [loop_start, loop_end)
+    bool messages = false;      // later pass of the core: the loop controllers blend in the messages of the bank
+    bool starts_pass = false;   // first visit of a later pass: the stream restarts from the prelude output, the block
+                                // states after the prelude and the output of the previous pass become the bank
+    bool pushes_block = false;  // layer % res_block == 0: the input starts a new residual block (it is pushed to the
+                                // block list and the attention output stands alone)
+};
+
 struct Inkling2Hparams {
     uint32_t n_layer = 0;     // physical layers (24)
     uint32_t d = 0;           // 2304
@@ -50,6 +67,8 @@ struct Inkling2Hparams {
     uint32_t layer_of_visit(uint32_t v) const;
     // Pass of visit v: the index of the core pass, 0 for the layers before and after the core
     uint32_t pass_of_visit(uint32_t v) const;
+    // The visits of one token in execution order (n_visits entries)
+    std::vector<Inkling2Visit> schedule() const;
     // Visits of global layers: the layers that keep a KV cache over the whole context
     uint32_t n_global_visits() const;
 };
