@@ -132,13 +132,18 @@ class Checker:
     """Compares pictures with the baselines, which belong to one system (baselines/PLATFORM, the image of CI). Anywhere
     else the content checks run and the pictures are not taken: they would differ in the text rendering alone."""
 
-    def __init__(self, blank_page, update: bool):
+    def __init__(self, blank_page, update: bool, shots: Path | None = None):
         self.blank, self.update, self.failures = blank_page, update, []
+        self.shots = shots  # recipe mode (just app-shots): write every picture here, compare nothing, on any system
         self.here, self.there = platform(), baseline_platform()
-        self.compared = self.here == self.there
+        self.compared = shots is not None or self.here == self.there
 
     def compare(self, name: str, png: bytes) -> None:
         if not self.compared:
+            return
+        if self.shots is not None:
+            self.shots.mkdir(parents=True, exist_ok=True)
+            (self.shots / f"{name}.png").write_bytes(png)
             return
         base = BASELINES / f"{name}.png"
         if self.update:
