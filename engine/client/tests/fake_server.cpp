@@ -6,7 +6,7 @@
 #include <thread>
 
 int main(int argc, char** argv) {
-    const long seconds = argc > 1 ? std::atol(argv[1]) : 30;
+    const long seconds = argc > 1 ? std::strtol(argv[1], nullptr, 10) : 30;
     std::this_thread::sleep_for(std::chrono::seconds(seconds));
     return 0;
 }

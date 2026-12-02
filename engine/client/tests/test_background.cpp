@@ -20,7 +20,7 @@ namespace {
 
 #ifndef _WIN32
 // The program that stands for the server, the first argument of the test
-fs::path g_fake_server;
+const char* g_fake_server = nullptr;
 
 struct Rig {
     TempDir dir{"background"};
