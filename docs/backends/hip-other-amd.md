@@ -1,8 +1,8 @@
 # HIP on other AMD GPUs (RDNA3, RDNA2)
 
 Candidate backend for AMD cards with another ISA than gfx1200: RDNA3 (gfx1100, gfx1101, gfx1102) and RDNA2
-(gfx1030 and relatives). RDNA4 gfx1201 is probably the gfx1200 code with a second build target, not a new backend
-([pc-16gb-vram.md](../hardware/pc-16gb-vram.md#other-16-gb-cards)). Follow [blueprint.md](blueprint.md).
+(gfx1030 and relatives). RDNA4 gfx1201 uses the gfx1200 code via `-DTONA_HIP_ARCHS="gfx1200;gfx1201"`, not a new
+backend ([pc-16gb-vram.md](../hardware/pc-16gb-vram.md#other-16-gb-cards)). Follow [blueprint.md](blueprint.md).
 Nothing here has been run by us on these cards. Marks: [V] read, [S] search result only, [M] measured, [K] general
 knowledge (2026-11-11).
 
@@ -77,5 +77,5 @@ Phase 0 reads your kernel's driver parameters and tests a wait in a throwaway pr
    of the port.
 3. Phase 0 with `research/measurements/2026-10-22-micro.md`: bandwidth, WMMA throughput (f16, int8), `grid.sync`, host flag
    latency, PCIe.
-4. Write the proposal: reuse the gfx1200 megakernel with a second ISA path (shared code, tier 3) or a separate backend
+4. Write the proposal: reuse the gfx1200 megakernel with a second ISA path (shared code, experimental) or a separate backend
    directory; the human decides, because shared device code touches rule 1.

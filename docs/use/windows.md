@@ -1,13 +1,13 @@
 # Windows
 
-Tona runs on Windows 11 x64 with an NVIDIA GPU of compute capability 8.0 or newer through the CUDA backend (tier 3,
-experimental: [backends/README.md](../backends/README.md#tiers)). The core engine (`tona-server.exe`, `tona-check.exe`,
+Tona runs on Windows 11 x64 with an NVIDIA RTX 30 series or newer GPU through the CUDA backend
+(experimental: [backends/README.md](../backends/README.md#tiers)). The core engine (`tona-server.exe`, `tona-check.exe`,
 `tona-bench.exe`, CPU reference), updater, guided setup and control centre (`tona.exe`) build natively with MSVC and pass
 their unit tests (CI job `engine-windows` in `.github/workflows/tests.yml`); the CUDA backend is built by `engine-windows-cuda`.
 
 ## Install
 
-Needs a Windows 11 x64 PC with an NVIDIA GPU of compute capability 8.0 or newer and a current display driver. No Git,
+Needs a Windows 11 x64 PC with an NVIDIA RTX 30 series or newer GPU and a current display driver. No Git,
 no Visual Studio, no CUDA Toolkit.
 
 ```powershell
@@ -148,9 +148,9 @@ WSL2 runs through the Windows WDDM driver (`/dev/dxg`) and Hyper-V memory/I/O vi
 ## Install and run (user path)
 
 A Windows release ships two platforms per version (built by `scripts/release-build-windows.sh`): `windows-x86_64-cuda`
-(one CUDA fatbinary build for NVIDIA GPUs of compute capability 8.0 and newer) and `windows-x86_64` (CPU backend, for
-Windows PCs without a supported NVIDIA GPU). `tona setup` picks by the detected GPU and installs under
-`%LOCALAPPDATA%\tona`, the same layout as on Linux:
+(one build for NVIDIA RTX 30 series or newer GPUs) and `windows-x86_64` (CPU backend, for Windows PCs without a
+supported NVIDIA GPU). `tona setup` picks by the detected GPU and installs under `%LOCALAPPDATA%\tona`, the same layout
+as on Linux:
 
 | Path | Content |
 |---|---|
@@ -181,6 +181,4 @@ linked in. The programs import only Windows system DLLs, `nvcuda.dll` (the NVIDI
 (OpenMP of the Visual C++ Redistributable, which the setup installs when it is missing); the release build checks this
 with `dumpbin /dependents` ([release.md](../maintain/release.md#windows-runtime-files)).
 
-cuBLASLt is not shipped. `tona-server.exe` loads `cublasLt64_13.dll` (or `_12`) from its own folder or from
-`%CUDA_PATH%\bin` by absolute path only, never through `PATH`, and prints which file it loaded; without one it runs its
-own kernels. A CUDA Toolkit on the PC gives it the library.
+`tona-server.exe` computes every matrix in its own CUDA GEMM kernels and has no `cuBLASLt` dependency.

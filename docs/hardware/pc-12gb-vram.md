@@ -90,5 +90,5 @@ Third-party numbers (llama.cpp, their setups): RTX 3060 12 GB, Xeon E5-2650 v4, 
 1. Emulation: run `bench-set.py` on a 16 GB card with `TONA_VRAM_GB=12`, RAM 64 GB, then 32 GB and 16 GB (`MemoryMax`);
    three rounds, plan first. Fill the table above.
 2. Own a 12 GB card: run the micro-benchmarks of `research/measurements/2026-10-22-micro.md` (bandwidth, WMMA throughput,
-   PCIe, in-kernel sync), then follow [backends/README.md](../backends/README.md) for a tier 3 backend.
+   PCIe, in-kernel sync), then follow [backends/README.md](../backends/README.md) for an experimental backend.
 3. 12 GB with 16 GB RAM: start with the small tier (qwen35moe path), the only tier without SSD in the decode loop.
