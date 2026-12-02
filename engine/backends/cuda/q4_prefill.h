@@ -137,6 +137,7 @@ private:
     void run_deltanet_layer(Q4SeqState& seq, uint32_t l, uint32_t dn_idx, int n_tok, cudaStream_t st);
     void run_qsa_sparse_attn(Q4SeqState& seq, const DevQsa& qsa, uint32_t qsa_idx, int n_tok, int64_t pos0,
                              cudaStream_t st);
+    void qsa_score_topk(const kern::QsaScoreArgs& sa, int n_tok, int n_pool_max, cudaStream_t st);
     void run_qsa_layer(Q4SeqState& seq, uint32_t l, uint32_t qsa_idx, int n_tok, int64_t pos0, cudaStream_t st);
     void run_one_expert(const DevMoe& moe, const ExpPtrs& ep, const ExpBucket& bk, cudaStream_t st);
     void enqueue_host_batch(const HostLayerExps& he, const std::vector<int>& host_exps, size_t start, size_t cnt,

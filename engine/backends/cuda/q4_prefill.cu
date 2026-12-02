@@ -364,8 +364,7 @@ void Q4PrefillEngine::run_qsa_sparse_attn(Q4SeqState& seq, const DevQsa& qsa, ui
                               static_cast<int>(h_.idx_top_k),
                               score_stride_,
                               max_cells_};
-        kern::k_qsa_score_blocks<<<dim3((n_pool_max + 255) / 256, n_tok), 256, 0, st>>>(sa);
-        kern::k_qsa_topk_blocks<<<n_tok, 256, 0, st>>>(sa);
+        qsa_score_topk(sa, n_tok, n_pool_max, st);
     }
     kern::QsaSparseAttnArgs da{m_.at_q,
                                seq.kv_k[qsa_idx].as<__half>(),

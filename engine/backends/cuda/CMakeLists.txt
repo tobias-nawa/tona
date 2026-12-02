@@ -33,6 +33,7 @@ add_library(tona_backend_cuda STATIC
     q4_prefill_ring.cu
     q4_prefill_run.cu
     q4_prefill_tail.cu
+    q4_prefill_qsa.cu
     q4_runner.cu
     q4_runner_state.cu
     q4_runner_moe.cu
