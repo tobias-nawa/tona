@@ -32,6 +32,7 @@ Message read_message(const json& m, std::vector<ImagePart>& images) {
         x.reasoning = m["reasoning"];
     if (m.contains("tool_calls") && m["tool_calls"].is_array())
         for (const auto& t : m["tool_calls"]) x.calls.push_back(read_call(t));
+    if (x.role == "tool" && m.contains("tool_call_id") && m["tool_call_id"].is_string()) x.call_id = m["tool_call_id"];
     return x;
 }
 

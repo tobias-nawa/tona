@@ -38,11 +38,27 @@ inline void set_env(const char* name, const char* value) {
 #endif
 }
 
+// Where the settings of a release installation are when HOME (and on Windows LOCALAPPDATA) point at `home`
+inline std::filesystem::path config_dir_of(const std::filesystem::path& home) {
+#ifdef _WIN32
+    return home / "AppData/Local/tona/config";
+#else
+    return home / ".config/tona";
+#endif
+}
+
 inline void unset_env(const char* name) {
 #ifdef _WIN32
     _putenv_s(name, "");
 #else
     unsetenv(name);
+#endif
+}
+
+inline void set_home(const std::filesystem::path& home) {
+    set_env("HOME", home.string().c_str());
+#ifdef _WIN32
+    set_env("LOCALAPPDATA", (home / "AppData/Local").string().c_str());
 #endif
 }
 

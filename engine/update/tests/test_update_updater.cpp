@@ -1,5 +1,6 @@
 // The updater as tona drives it: checks only when switched on, once per start, in the background, install and
 // switch, failures reported without touching the installed version.
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -223,16 +224,21 @@ void test_environment() {
     set_env("TONA_INSTALL_DIR", "/some/where");
     EXPECT(up::install_root() == "/some/where");
     unset_env("TONA_INSTALL_DIR");
+#ifdef _WIN32
+    const char* app = std::getenv("LOCALAPPDATA");  // a Windows user has it; the Unix rules below need it away
+    const std::string saved_app = app ? app : "";
+    unset_env("LOCALAPPDATA");
+#endif
     set_env("XDG_DATA_HOME", "/data");
     EXPECT(up::install_root() == "/data/tona");
     unset_env("XDG_DATA_HOME");
     set_env("HOME", "/home/x");
     EXPECT(up::install_root() == "/home/x/.local/share/tona");
 #ifdef _WIN32
-    unset_env("HOME");
-    set_env("LOCALAPPDATA", "C:/AppData/Local");
+    set_env("LOCALAPPDATA", "C:/AppData/Local");  // wins over HOME of a Unix shell
     EXPECT(up::install_root() == "C:/AppData/Local/tona");
     EXPECT(up::state_dir() == "C:/AppData/Local/tona/state");
+    if (!saved_app.empty()) set_env("LOCALAPPDATA", saved_app.c_str());
 #endif
 }
 

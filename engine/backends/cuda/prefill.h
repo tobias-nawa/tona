@@ -10,7 +10,7 @@
 
 #include "backends/cuda/cublaslt.h"
 #include "backends/cuda/device.h"
-#include "backends/cuda/grouped_experts.h"
+#include "backends/cuda/gemm/grouped_experts.h"
 #include "backends/cuda/kernels/moe_tc_gemm.h"
 #include "backends/cuda/moe_tc_weights.h"
 #include "backends/cuda/mtp.h"

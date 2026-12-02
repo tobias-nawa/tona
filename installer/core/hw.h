@@ -1,5 +1,5 @@
-// Hardware detection for the installer, without root and without ROCm: Linux and macOS (hw_macos.cpp); other
-// platforms come with their backends (docs/backends/README.md).
+// Hardware detection for the installer, without root and without ROCm: Linux, macOS (hw_macos.cpp) and Windows
+// (hw_win32.cpp); other platforms come with their backends (docs/backends/README.md).
 #pragma once
 
 #include <cstdint>
@@ -14,7 +14,7 @@ struct Gpu {
     uint32_t pci_vendor = 0, pci_device = 0;
     std::string vendor;                     // "AMD", "NVIDIA", "Intel", "Apple"
     std::string name;                       // marketing name, if known
-    std::string arch;                       // e.g. "gfx1200" (AMD, from the KFD topology), "apple-m1-max"
+    std::string arch;                       // e.g. "gfx1200" (AMD, KFD topology), "sm120" (NVIDIA), "apple-m1-max"
     int64_t vram_total = 0, vram_used = 0;  // bytes; used includes the desktop; Apple: the GPU working set
     bool integrated = false;
 };

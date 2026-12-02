@@ -76,6 +76,10 @@ inline int64_t row_bytes_of(uint32_t type, int64_t n) {
     switch (type) {
         case 16:
             return k_quant_row_bytes(n, 66);
+        case 17:
+            return n / 256 * 74;
+        case 19:
+            return n / 256 * 50;
         case 22:
             return n / 256 * 82;
         case 18:

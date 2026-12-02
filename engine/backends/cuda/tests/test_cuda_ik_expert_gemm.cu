@@ -13,7 +13,7 @@
 #include <vector>
 
 #include "backends/cuda/device.h"
-#include "backends/cuda/grouped_experts.h"
+#include "backends/cuda/gemm/grouped_experts.h"
 #include "gguf/quant.h"
 
 namespace {

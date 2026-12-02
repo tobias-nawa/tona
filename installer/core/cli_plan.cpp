@@ -91,6 +91,11 @@ std::string plan_text(const PlanDoc& p) {
         t += "Class:   " + class_text(*c, p.match.exact, p.hw) + "\n";
     else if (p.match.no_gpu)
         t += "Class:   none (no GPU with a known memory size was found; a class needs one)\n";
+    if (!p.module) {  // nothing to offer, no download to size: the error is the plan
+        t += "ERROR: no backend runs on this hardware (AMD RX 9060 XT, Apple silicon, NVIDIA with compute capability "
+             "8.0 or newer on Windows)\n";
+        return t;
+    }
     t += "Tasks:   " + join_list(p.selection.tasks) + "\n";
     if (!p.selection.languages.empty()) t += "Langs:   " + join_list(p.selection.languages) + "\n";
     t += "Models:\n";

@@ -2,8 +2,8 @@
 #include <cstring>
 #include <stdexcept>
 
-#include "backends/cuda/dense_gemm.h"
-#include "backends/cuda/gemm_diag.h"
+#include "backends/cuda/gemm/dense_gemm.h"
+#include "backends/cuda/gemm/gemm_diag.h"
 #include "backends/cuda/kernels/attn.h"
 #include "backends/cuda/kernels/flash_attn_tc.h"
 #include "backends/cuda/kernels/ops.h"

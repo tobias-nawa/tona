@@ -1,6 +1,6 @@
 #include <algorithm>
 
-#include "backends/cuda/grouped_experts.h"
+#include "backends/cuda/gemm/grouped_experts.h"
 #include "base/env.h"
 
 namespace tona::cuda {

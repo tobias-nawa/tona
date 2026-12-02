@@ -1,6 +1,6 @@
 #include <algorithm>
 
-#include "backends/cuda/expert_ring.h"
+#include "backends/cuda/gemm/expert_ring.h"
 
 namespace tona::cuda {
 
