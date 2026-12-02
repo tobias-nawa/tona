@@ -53,7 +53,7 @@ __device__ void qkvr_k(const QkvrFused& a, int h, int tid) {
     const float f = a.qk_clip / fmaxf(sqrtf(block_sum(v * v)), a.qk_clip);
     const int64_t pos = a.pos_dev ? *a.pos_dev : a.pos0;
     const int64_t cell = a.ring ? pos % a.ring : pos;
-    a.K_cache[cell * kv + c] = v * f;
+    a.K_cache[cell * kv + c] = (_Float16)(v * f);
 }
 
 __device__ void qkvr_v(const QkvrFused& a, int h, int tid) {
@@ -63,7 +63,7 @@ __device__ void qkvr_v(const QkvrFused& a, int h, int tid) {
     const float f = 1.0f / sqrtf(block_sum(v * v) / a.hd + a.rms_eps);
     const int64_t pos = a.pos_dev ? *a.pos_dev : a.pos0;
     const int64_t cell = a.ring ? pos % a.ring : pos;
-    a.V_cache[cell * kv + c] = v * f;
+    a.V_cache[cell * kv + c] = (_Float16)(v * f);
 }
 
 __device__ void qkvr_r(const QkvrFused& a, int h, int tid) {

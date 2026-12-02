@@ -13,6 +13,15 @@ constexpr int kHeadDim = 128;  // two groups of 128 threads share the value sum
 constexpr int kMaxRel = 32;
 constexpr int kTile = 512;  // keys per step of the running softmax
 
+struct Half4 {
+    _Float16 x, y, z, w;
+};
+
+__device__ inline float4 load_f16x4(const _Float16* p) {
+    const Half4 h = *reinterpret_cast<const Half4*>(p);
+    return make_float4((float)h.x, (float)h.y, (float)h.z, (float)h.w);
+}
+
 // Block (h, t): query head h of token t. Keys in tiles of kTile with a running maximum and sum (the sink's zero logit
 // starts them); version 1 has one block per (head, token), a split over the context comes with the speed work.
 __global__ void k_attend_rel(AttendRel a) {
@@ -34,9 +43,9 @@ __global__ void k_attend_rel(AttendRel a) {
         float tile_max = -INFINITY;
         for (int j = t; j < cnt; j += kThreads) {
             const int64_t p = first + j0 + j;
-            const float* k = a.K + (a.ring ? p % a.ring : p) * a.nkv * a.hd + (int64_t)kvh * a.hd;
+            const _Float16* k = a.K + (a.ring ? p % a.ring : p) * a.nkv * a.hd + (int64_t)kvh * a.hd;
             float dot = 0;
-            for (int e = 0; e < a.hd; e++) dot += q[e] * k[e];
+            for (int e = 0; e < a.hd; e++) dot += q[e] * (float)k[e];
             const int64_t dist = pos - p;
             float bias = 0;
             if (dist < a.extent)
@@ -53,7 +62,7 @@ __global__ void k_attend_rel(AttendRel a) {
         acc *= corr;
         for (int j = g; j < cnt; j += 2) {
             const int64_t p = first + j0 + j;
-            acc += lg[j] * a.V[(a.ring ? p % a.ring : p) * a.nkv * a.hd + (int64_t)kvh * a.hd + i];
+            acc += lg[j] * (float)a.V[(a.ring ? p % a.ring : p) * a.nkv * a.hd + (int64_t)kvh * a.hd + i];
         }
         m = new_m;
         __syncthreads();
@@ -84,8 +93,7 @@ __device__ void wave_logits(const AttendRel& a, const WaveJob& w, const float* r
         for (int u = 0; u < kKeysAhead; u++) {
             const int64_t p = w.first + w.j0 + j + u * kWaves;
             if (j + u * kWaves < w.cnt)
-                kk[u] = reinterpret_cast<const float4*>(a.K + (a.ring ? p % a.ring : p) * w.row +
-                                                        (int64_t)w.kvh * a.hd)[lane];
+                kk[u] = load_f16x4(a.K + (a.ring ? p % a.ring : p) * w.row + (int64_t)w.kvh * a.hd + 4 * lane);
         }
 #pragma unroll
         for (int u = 0; u < kKeysAhead; u++) {
@@ -119,7 +127,7 @@ __device__ void wave_accumulate(const AttendRel& a, const WaveJob& w, float* lg,
     r.acc *= corr;
     for (int j = g; j < w.cnt; j += 4) {
         const int64_t p = w.first + w.j0 + j;
-        r.acc += lg[j] * a.V[(a.ring ? p % a.ring : p) * w.row + (int64_t)w.kvh * a.hd + i];
+        r.acc += lg[j] * (float)a.V[(a.ring ? p % a.ring : p) * w.row + (int64_t)w.kvh * a.hd + i];
     }
     r.m = new_m;
 }
@@ -173,8 +181,7 @@ __device__ void gqa_logits(const AttendRel& a, const GqaJob& w, const float (&rs
     const int wave = threadIdx.x / kWave, lane = threadIdx.x % kWave;
     for (int j = wave; j < w.cnt; j += kGqaWaves) {
         const int64_t p = w.first + w.j0 + j;
-        const float4 kk =
-            reinterpret_cast<const float4*>(a.K + (a.ring ? p % a.ring : p) * w.row + (int64_t)w.kvh * kHeadDim)[lane];
+        const float4 kk = load_f16x4(a.K + (a.ring ? p % a.ring : p) * w.row + (int64_t)w.kvh * kHeadDim + 4 * lane);
         const int64_t dist = w.pos - p;
         const float rb = (lane < a.rel && dist < a.extent) ? a.rel_bias[dist * a.rel + lane] : 0.0f;
 #pragma unroll
@@ -211,7 +218,7 @@ __device__ void gqa_accum(const AttendRel& a, const GqaJob& w, float (&lg)[kGqaG
     }
     for (int j = half; j < w.cnt; j += 2) {
         const int64_t p = w.first + w.j0 + j;
-        const float v = a.V[(a.ring ? p % a.ring : p) * w.row + (int64_t)w.kvh * kHeadDim + i];
+        const float v = (float)a.V[(a.ring ? p % a.ring : p) * w.row + (int64_t)w.kvh * kHeadDim + i];
 #pragma unroll
         for (int g = 0; g < kGqaGroup; g++) acc[g] += lg[g][j] * v;
     }

@@ -61,6 +61,15 @@ __device__ void load_queries(const AttendRel& a, const TileJob& j, TileShared& s
     }
 }
 
+struct Half4 {
+    _Float16 x, y, z, w;
+};
+
+__device__ inline float4 load_f16x4(const _Float16* p) {
+    const Half4 h = *reinterpret_cast<const Half4*>(p);
+    return make_float4((float)h.x, (float)h.y, (float)h.z, (float)h.w);
+}
+
 // The keys k0 .. k0 + 31 into the shared kv tile (zeros beyond the last key of the block)
 __device__ void load_keys(const AttendRel& a, const TileJob& j, int64_t k0, TileShared& s) {
     for (int idx = threadIdx.x; idx < kKeys * (kD / 4); idx += kThreads) {
@@ -70,7 +79,7 @@ __device__ void load_keys(const AttendRel& a, const TileJob& j, int64_t k0, Tile
         if (pk <= j.key_hi) {
             const int64_t cell = a.ring ? pk % a.ring : pk;
             const int64_t at = cell * a.nkv * kD + (int64_t)j.kvh * kD + 4 * d4;
-            kk = *reinterpret_cast<const float4*>(a.K + at);
+            kk = load_f16x4(a.K + at);
         }
         *reinterpret_cast<float4*>(&s.kv.k[key][4 * d4]) = kk;
     }
@@ -85,7 +94,7 @@ __device__ void load_values(const AttendRel& a, const TileJob& j, int64_t k0, Ti
         if (pk <= j.key_hi) {
             const int64_t cell = a.ring ? pk % a.ring : pk;
             const int64_t at = cell * a.nkv * kD + (int64_t)j.kvh * kD + 4 * d4;
-            vv = *reinterpret_cast<const float4*>(a.V + at);
+            vv = load_f16x4(a.V + at);
         }
         *reinterpret_cast<float4*>(&s.kv.v[key][4 * d4]) = vv;
     }

@@ -312,7 +312,8 @@ __global__ void k_kv_write_pair(KvWritePair p) {
     const KvWrite& a = blockIdx.y ? p.v : p.k;
     const int64_t pos = (a.pos_dev ? *a.pos_dev : a.pos0) + blockIdx.x;
     const int64_t cell = a.ring ? pos % a.ring : pos;
-    for (int i = threadIdx.x; i < a.n; i += blockDim.x) a.cache[cell * a.n + i] = a.rows[(int64_t)blockIdx.x * a.n + i];
+    for (int i = threadIdx.x; i < a.n; i += blockDim.x)
+        a.cache[cell * a.n + i] = (_Float16)a.rows[(int64_t)blockIdx.x * a.n + i];
 }
 
 __global__ void k_softcap(float* x, int n_real, int n, float cap) {

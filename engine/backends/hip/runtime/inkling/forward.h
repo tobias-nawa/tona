@@ -30,7 +30,7 @@ class Prof;
 class Forward {
 public:
     // Tokens of one prompt chunk; also the cells a local layer's ring holds beyond its window
-    static constexpr int kChunk = 512;
+    static constexpr int kChunk = 1024;
 
     // Called with a named intermediate (the oracle's trace names: Qcur, Kcur, Vcur, Rcur, attn_out, ffn_inp, ffn_out,
     // l_out, result_norm) and the visit slot, for the last token of a call; only when set
@@ -69,7 +69,7 @@ private:
     using Ptr = const float*;
     struct Slot {
         float *hist_k, *hist_v, *hist_o, *hist_f;  // [taps-1][channels]
-        float *K, *V;                              // [ring or max_ctx][n_head_kv x head_dim]
+        _Float16 *K, *V;                           // [ring or max_ctx][n_head_kv x head_dim]
     };
 
     float* alloc(size_t floats);

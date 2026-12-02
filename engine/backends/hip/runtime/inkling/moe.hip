@@ -98,8 +98,7 @@ void Forward::moe_batch(const DevLayer& L) {
         gate.push_back(segment(xg_ + (size_t)first[e] * d, L.gate_up, e, gu_ + (size_t)first[e] * 2 * ff, rows));
     }
     gemm_q(L.gate_up.type, gate.data(), (int)gate.size(), st_);
-    situ({gu_, act_, ff, pairs, h_.situ_gate, h_.situ_up}, st_);
-    to_f16(act_, xg_, pairs * ff, st_);
+    situ_f16({gu_, nullptr, ff, pairs, h_.situ_gate, h_.situ_up}, xg_, st_);
     for (int e = 0; e < E; e++) {
         const int rows = first[e + 1] - first[e];
         if (rows == 0) continue;

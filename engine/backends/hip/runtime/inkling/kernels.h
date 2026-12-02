@@ -135,7 +135,8 @@ void rms_q8_batch(const RmsQ8Batch& a, hipStream_t s);
 
 // Fused decode QKVR prep: K/V short conv + Q/K/R clip + V RMS norm + Q/R tau scale + K/V cache write in one launch
 struct QkvrFused {
-    float *q, *r, *hist_k, *hist_v, *K_cache, *V_cache;
+    float *q, *r, *hist_k, *hist_v;
+    _Float16 *K_cache, *V_cache;
     const float *k_in, *v_in, *k_conv, *v_conv, *k_dyn, *v_dyn, *q_clip, *rel_clip;
     const int64_t* pos_dev;
     int64_t pos0, ring;
@@ -200,7 +201,7 @@ void tau_scale(const TauScale& a, const TauScale& b, hipStream_t s);  // both in
 void to_f16(const float* x, _Float16* out, int n, hipStream_t s);
 // Positions pos0 + t of K and V rows [tokens][n] into the cache cell (pos % ring, ring 0: the position itself)
 struct KvWrite {
-    float* cache;
+    _Float16* cache;
     const float* rows;
     int n, tokens;
     int64_t pos0, ring;
@@ -219,6 +220,7 @@ struct Situ {
     float beta, lb;
 };
 void situ(const Situ& a, hipStream_t s);
+void situ_f16(const Situ& a, _Float16* out, hipStream_t s);
 void situ_q8(const Situ& a, int8_t* q, tona::gpu::Q8Meta* m, hipStream_t s);
 
 // Sigmoid router (ref::route_sigmoid_eps) per token: top n_used of sigmoid(logit) + bias, ties to the lower index,
@@ -270,7 +272,7 @@ void softcap(float* x, int n_real, int n, float cap, hipStream_t s);
 // [t][nh][hd].
 struct AttendRel {
     const float *q, *r, *sink, *rel_bias;  // rel_bias [extent][rel]
-    const float *K, *V;
+    const _Float16 *K, *V;
     float* out;
     int nh, nkv, hd, rel, extent, tokens;
     int64_t pos0, window, ring;

@@ -88,7 +88,8 @@ void Forward::alloc_slots(int64_t max_ctx) {
         s.hist_k = base, s.hist_v = base + hist * kv, s.hist_o = base + 2 * hist * kv, s.hist_f = s.hist_o + hist * d;
         const uint32_t il = slot < h_.n_layer ? slot : h_.loop_start + (slot - h_.n_layer) % n_core;
         const size_t cells = h_.is_local(il) ? h_.window + kChunk : (size_t)max_ctx;
-        s.K = alloc(cells * kv), s.V = alloc(cells * kv);
+        s.K = reinterpret_cast<_Float16*>(alloc(cells * kv / 2));
+        s.V = reinterpret_cast<_Float16*>(alloc(cells * kv / 2));
     }
 }
 
@@ -135,13 +136,13 @@ int64_t Forward::fixed_bytes(const Inkling2LoopModel& m) {
     const int64_t kv = (int64_t)h.n_head_kv * h.head_dim, d = h.d, T = kChunk;
     const int64_t local = h.n_visits() - h.n_global_visits();
     const int64_t chunk = T * 4 * (60 * d + h.n_used * (2 * d + 3 * h.expert_ff) + 3 * kMaxIn / 2);  // work buffers
-    return local * (h.window + kChunk) * kv * 8 + (int64_t)h.n_visits() * (h.conv - 1) * (2 * kv + 2 * d) * 8 + chunk +
+    return local * (h.window + kChunk) * kv * 4 + (int64_t)h.n_visits() * (h.conv - 1) * (2 * kv + 2 * d) * 8 + chunk +
            (int64_t)h.vocab * 4;
 }
 
 int64_t Forward::bytes_per_position(const Inkling2LoopModel& m) {
     const Inkling2Hparams& h = m.hp();
-    return (int64_t)h.n_global_visits() * h.n_head_kv * h.head_dim * 8;
+    return (int64_t)h.n_global_visits() * h.n_head_kv * h.head_dim * 4;
 }
 
 void Forward::reset() {
