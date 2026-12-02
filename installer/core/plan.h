@@ -16,28 +16,30 @@ namespace tona::install {
 struct Settings {
     double ram_gb = 0;                  // RAM the engine may use, page cache included (TONA_RAM_GB, MemoryMax)
     double vram_gb = 0;                 // VRAM the engine may use (TONA_VRAM_GB)
+    double prompt_cache_gb = 16;        // checkpoints on the SSD (TONA_PROMPT_CACHE_GB)
     std::string model = "coder-iq1_m";  // entry of toolchain/models.toml
     std::string drafter = "mtp";        // mtp, dflash or none
-    int ctx = 262144;                   // context per agent; with ctx_auto the module's plan (TONA_CTX)
-    bool ctx_auto = true;               // "auto": experts pinned first, then the largest context (TONA_CTX_AUTO)
-    int seqs = 2;                       // parallel agents, 1 to 4 (TONA_SEQS)
-    int port = 8662;
-    std::string effort = "medium";  // thinking effort tona starts Claude Code with
-    bool oea = true;                // shared experts of parallel conversations (TONA_OEA_K0=0: off)
-    std::string role_effort;        // effort per role (TONA_ROLE_EFFORT), empty: off
-    bool clock_hold = false;        // keep the GPU clock up between requests (TONA_CLOCK_HOLD): the user's choice, off
-    bool api_key = true;            // key for the API (~/.config/tona/api-key)
-    double prompt_cache_gb = 16;    // checkpoints on the SSD (TONA_PROMPT_CACHE_GB)
-    bool service = false;           // service that starts with the login
-    bool shell = true;              // the command tona in ~/.local/bin
-    bool modify_path = true;        // with it: put ~/.local/bin on PATH in the shell profiles (shell_path.h)
-    std::string model_from;         // existing download to verify and link instead of downloading (not saved)
+    std::string backend;                // backend the server starts with (--backend); empty: the one it picks itself
+    std::string effort = "medium";      // thinking effort tona starts Claude Code with
+    std::string role_effort;            // effort per role (TONA_ROLE_EFFORT), empty: off
+    std::string model_from;             // existing download to verify and link instead of downloading (not saved)
     // What the user chose on the pages (flow.h). `model` stays the one the server starts with; `models` are all that
     // are downloaded (empty: only `model`).
     std::vector<std::string> models, languages;
     std::string use = "desktop";        // "desktop": the user works on this PC, "server": only for Tona (room.h)
     std::string priority = "balanced";  // "work", "balanced", "tona": who has priority in a shortage (room.h)
-    bool network = false;               // listen for other PCs (with the key), release installation only
+    int ctx = 262144;                   // context per agent; with ctx_auto the module's plan (TONA_CTX)
+    int seqs = 2;                       // parallel agents, 1 to 4 (TONA_SEQS)
+    int port = 8662;
+    bool ctx_auto = true;     // "auto": experts pinned first, then the largest context (TONA_CTX_AUTO)
+    bool oea = true;          // shared experts of parallel conversations (TONA_OEA_K0=0: off)
+    bool clock_hold = false;  // keep the GPU clock up between requests (TONA_CLOCK_HOLD): the user's choice, off
+    bool api_key = true;      // key for the API (~/.config/tona/api-key)
+    bool service = false;     // service that starts with the login
+    bool unit = true;         // release: write the service unit or login agent (false: --no-service)
+    bool shell = true;        // the command tona in ~/.local/bin
+    bool modify_path = true;  // with it: put ~/.local/bin on PATH in the shell profiles (shell_path.h)
+    bool network = false;     // listen for other PCs (with the key), release installation only
     // Daily check for a new release (state.json of the install root, the same switch as key c in tona); on unless the
     // user says no: one line on the last page asks once. Not saved in tona.conf: state.json holds it.
     bool update_checks = true;

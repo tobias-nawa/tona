@@ -1,0 +1,41 @@
+Tona (tona-server) on http://127.0.0.1:8675 (Anthropic: /v1/messages, OpenAI: /v1/chat/completions), without key, loading ...
+Metal arena: budget 13.19 GB, at start 14.38 GB (RAM 34.4 GB, held by all processes 9.7, our weights mapped 7.2, kept 3.0; working set 26.8, our buffers 11.4)
+Metal arena: 4453 of 12288 experts (78.9 % of the profile's uses) in 9.49 GB, cache 32 per layer (3.27 GB), staging 427 MB, blocks of 32 MB
+Metal arena: resident experts read in 1.4 s
+loaded in 2.2 s: context 16384 (KV int8 2.52 GB in VRAM), VRAM 24.62 GB, 0 expert slots per layer, 0.0 GB pinned
+15:35:29 POST /v1/messages/count_tokens → 200
+15:35:29 POST /v1/messages/count_tokens → 200
+15:35:29 POST /v1/messages/count_tokens → 200
+15:35:29 POST /v1/messages/count_tokens → 200
+15:35:29 POST /v1/messages/count_tokens → 200
+15:35:29 POST /v1/messages/count_tokens → 200
+15:35:29 POST /v1/messages/count_tokens → 200
+15:35:29 POST /v1/messages/count_tokens → 200
+15:35:29 POST /v1/messages/count_tokens → 200
+15:35:29 POST /v1/messages/count_tokens → 200
+15:35:29 POST /v1/messages/count_tokens → 200
+15:35:29 POST /v1/messages/count_tokens → 200
+15:39:34 Request: 15346 prompt tokens (0 reused, 15346 computed in 115.4 s, new conversation (stashing 0 ms), slot 0), 128 tokens in 129.3 s = 1.0 tok/s, 3.56 tokens per pass, 1 of 36 passes from the history (3.00 per pass)
+15:39:34 POST /v1/chat/completions → 200
+15:39:37 Request: 15179 prompt tokens (0 reused, 15179 computed in 118.6 s, new conversation (stashing 0 ms), slot 1), 128 tokens in 13.7 s = 9.3 tok/s, 2.82 tokens per pass, 0 of 45 passes from the history (0.00 per pass)
+15:39:37 POST /v1/chat/completions → 200
+Metal: stop sleeps 5000, planned 0.609 ms, slept 0.917 ms, flag there on waking 2.7 %
+15:39:51 Request: 15346 prompt tokens (15346 reused, 0 computed in 0.0 s, slot 0), 128 tokens in 13.8 s = 9.3 tok/s, 3.28 tokens per pass, 1 of 39 passes from the history (3.00 per pass)
+15:39:51 POST /v1/chat/completions → 200
+15:39:52 Request: 15179 prompt tokens (15179 reused, 0 computed in 0.0 s, slot 1), 128 tokens in 14.5 s = 8.8 tok/s, 2.82 tokens per pass, 0 of 45 passes from the history (0.00 per pass)
+15:39:52 POST /v1/chat/completions → 200
+Metal: stop sleeps 10000, planned 0.557 ms, slept 0.841 ms, flag there on waking 1.6 %
+15:40:06 Request: 15346 prompt tokens (15346 reused, 0 computed in 0.0 s, slot 0), 128 tokens in 13.8 s = 9.3 tok/s, 3.28 tokens per pass, 1 of 39 passes from the history (3.00 per pass)
+15:40:06 POST /v1/chat/completions → 200
+15:40:07 Request: 15179 prompt tokens (15179 reused, 0 computed in 0.0 s, slot 1), 128 tokens in 14.6 s = 8.8 tok/s, 2.82 tokens per pass, 0 of 45 passes from the history (0.00 per pass)
+15:40:07 POST /v1/chat/completions → 200
+Metal: stop sleeps 15000, planned 0.544 ms, slept 0.821 ms, flag there on waking 1.2 %
+15:40:20 Request: 15346 prompt tokens (15346 reused, 0 computed in 0.0 s, slot 0), 128 tokens in 13.6 s = 9.4 tok/s, 3.28 tokens per pass, 1 of 39 passes from the history (3.00 per pass)
+15:40:20 POST /v1/chat/completions → 200
+15:40:21 Request: 15179 prompt tokens (15179 reused, 0 computed in 0.0 s, slot 1), 128 tokens in 14.5 s = 8.8 tok/s, 2.82 tokens per pass, 0 of 45 passes from the history (0.00 per pass)
+15:40:21 POST /v1/chat/completions → 200
+15:40:36 Request: 15346 prompt tokens (15346 reused, 0 computed in 0.0 s, slot 0), 128 tokens in 14.5 s = 8.8 tok/s, 3.28 tokens per pass, 1 of 39 passes from the history (3.00 per pass)
+15:40:36 POST /v1/chat/completions → 200
+Metal: stop sleeps 20000, planned 0.544 ms, slept 0.821 ms, flag there on waking 1.1 %
+15:40:37 Request: 15179 prompt tokens (15179 reused, 0 computed in 0.0 s, slot 1), 128 tokens in 15.4 s = 8.3 tok/s, 2.82 tokens per pass, 0 of 45 passes from the history (0.00 per pass)
+15:40:37 POST /v1/chat/completions → 200

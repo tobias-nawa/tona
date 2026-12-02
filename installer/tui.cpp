@@ -58,15 +58,15 @@ Element Wizard::frame(const Element& content, Element keys) {
     // while the steps run and after them the pages are behind us: no step count of the pages, no crumbs
     if (installing_ && page_ == Page::Go && view_ == View::Pages) {
         const auto [head, tail] = run_header();
-        Element top = finishing_now() ? ui::spread_good(head, tail) : ui::spread(head, tail);
+        Element top = finishing_now() ? ui::spread_good(head, tail, cols_) : ui::spread(head, tail, cols_);
         return vbox(
-            {std::move(top), ui::rule(), content | size(HEIGHT, EQUAL, ui::kBody + 1), ui::rule(), std::move(keys)});
+            {std::move(top), ui::rule(), content | size(HEIGHT, EQUAL, rows_ - 4), ui::rule(), std::move(keys)});
     }
     const std::vector<Page> order = page_order(st_.selection);
     const auto at = std::find(order.begin(), order.end(), page_);
     const std::string step = std::format("{}/{}", at - order.begin() + 1, order.size());
-    return vbox({ui::spread("Set up Tona", "tona setup  " + step), crumbs(), ui::rule(),
-                 content | size(HEIGHT, EQUAL, ui::kBody), ui::rule(), std::move(keys)});
+    return vbox({ui::spread("Set up Tona", "tona setup  " + step, cols_), crumbs(), ui::rule(),
+                 content | size(HEIGHT, EQUAL, rows_ - 5), ui::rule(), std::move(keys)});
 }
 
 Element Wizard::too_small(int w, int h) {
@@ -123,6 +123,7 @@ enum KeyLine {
     kTasks,
     kLanguages,
     kModels,
+    kSearch,
     kRoom,
     kGoReady,
     kGoRunning,
@@ -141,7 +142,15 @@ const std::vector<ui::KeyHint>& hints_for(int k) {
         {{"Enter", "next"}, {"?", "help"}, {"q", "quit"}},
         {{"↑↓", "choose"}, {"Space", "on/off"}, {"Enter", "next"}, {"Esc", "back"}, {"?", "help"}},
         {{"←↑↓→", "choose"}, {"Space", "on/off"}, {"Enter", "next"}, {"Esc", "back"}, {"?", "help"}},
-        {{"↑↓", "choose"}, {"Space", "on/off"}, {"i", "details"}, {"Enter", "next"}, {"Esc", "back"}, {"?", "help"}},
+        {{"↑↓", "move"},
+         {"Space", "on/off"},
+         {"/", "search"},
+         {"s", "sort"},
+         {"i", "details"},
+         {"Enter", "next"},
+         {"Esc", "back"},
+         {"?", "help"}},
+        {{"", "type to search"}, {"↑↓", "choose"}, {"Enter", "keep"}, {"Esc", "clear"}},
         {{"↑↓", "row"}, {"←→", "choice"}, {"e", "more"}, {"Enter", "next"}, {"Esc", "back"}, {"?", "help"}},
         {{"Enter", "start"}, {"e", "more"}, {"Esc", "back"}, {"?", "help"}},
         {{"l", "log"}, {"Ctrl+C", "ends after the step; a download resumes where it left off"}},
@@ -193,7 +202,7 @@ Element Wizard::keys_element() {
             k = kFailed;
             break;
         case View::Pages:
-            k = page_keys();
+            k = searching() ? kSearch : page_keys();
             break;
     }
     return ui::key_hints(hints_for(k));
@@ -208,6 +217,7 @@ Element Wizard::render() {
     sync_view();
     const Dimensions d = Terminal::Size();
     if (d.dimx < ui::kWidth || d.dimy < ui::kHeight) return too_small(d.dimx, d.dimy);
+    cols_ = d.dimx, rows_ = d.dimy;
     return frame(body(), keys_element());
 }
 
@@ -221,6 +231,7 @@ std::vector<int> Wizard::task_rows() const {
 
 void Wizard::enter_page(Page p) {
     page_ = p, cursor_ = 0, message_.clear(), view_ = View::Pages;
+    if (p == Page::Models) list_ = list::ListState{};
     if (p == Page::Room) room_changed();
     if (p == Page::Go) plan_ = plan_steps(st_.h, s(), target_);
 }
@@ -317,6 +328,7 @@ bool Wizard::on_event(const Event& e) {
     const Dimensions d = Terminal::Size();
     if (d.dimx < ui::kWidth || d.dimy < ui::kHeight) return e == Event::Character('q') ? (leave(), true) : true;
     if (editing_) return key_advanced(e);
+    if (searching()) return key_models(e);  // q and ? are text in the search field
     if (key_common(e)) return true;
     if (view_ != View::Pages) return on_view_event(e);
     switch (page_) {

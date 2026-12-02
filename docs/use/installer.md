@@ -12,13 +12,13 @@ command line (`installer/core/flow.h`). Release against checkout: [release.md](.
 | Machine | nothing: graphics card, processor, memory, free space, class | detected |
 | Tasks | what you want to do; unbuilt tasks are "coming" and cannot be switched on | coding and knowledge |
 | Languages | only with coding: your languages; strongest model per language | none |
-| Models | per task the recommendation (on) and at most one alternative (off), with size, decode range, strengths; total download | the recommendations |
+| Models | every model of your class in groups (recommended, also fits, coming, other purposes, too large) with size, decode range, fit; purposes `1`-`6` on top; total download | the recommendations |
 | Room | memory Tona may take, priority in a shortage, who may connect, start at login | balanced, this PC only, no autostart |
 | Go | steps, progress, next commands | |
 
 **Keys:** Enter main action, arrows or `j` `k` move, Space on/off, Esc or Backspace back, `?` help, `q` quit (not while a
-step runs), `i` model details, `e` advanced settings, `p` recheck free space, `l` log. Below 80 x 24 only a "too small"
-notice shows. `NO_COLOR` switches colours off.
+step runs), `/` search, `s` sort (recommended, size, speed, newest, name), `h` hide too large, `1`-`6` purposes, `i` model details, `e` advanced settings, `p` recheck free space, `l` log. Below 80 x 24 only a "too small"
+notice shows. From 110 columns the model page shows a detail pane beside the list. `NO_COLOR` switches colours off.
 
 A language without measurement says "still open". Download time assumes 100 Mbit/s. Speeds are ranges:
 [speed estimate](#speed-estimate).
@@ -28,6 +28,7 @@ A language without measurement says "still open". Download time assumes 100 Mbit
 | Machine | Class | Offer |
 |---|---|---|
 | PC, 16 GB VRAM, 64 GB RAM | `pc-16gb-vram-64gb-ram` | Coder, Ornith, Bolt |
+| PC, 16 GB VRAM, 32 GB RAM | `pc-16gb-vram-32gb-ram` | Coder, Ornith, Bolt |
 | Mac, 32 GB or more (chip sets the speed) | `mac-32gb`, `mac-64gb` from 64 GB | Coder only (the Metal backend runs no other model) |
 
 A Mac below 32 GB shows the nearest Mac class and the memory it has.
@@ -145,6 +146,8 @@ tona setup --print                                  # detect and recommend only
 | `--priority P`, `--use U` | the answers of the page Room |
 | `--updates on\|off` | the question "Check for updates once a day?" on the last page (release; default on) |
 | `--json`, `--dry-run`, `--print` | change nothing; `--json` prints only the JSON |
+| `--backend NAME` | set up this backend instead of the one the hardware picks; `cpu` (processor only, for tests) has no model in a release |
+| `--no-service` | release: no service unit and no login agent (containers, CI; always so on Windows) |
 | `--yes` | no questions; downloads exactly what is named, else the coding recommendation or the existing configuration |
 | `--help-dev` | the options for developers: `--repo`, `--release`, `--model-from`, `--dump-pages` (every page as text at 80 x 24) |
 
@@ -193,6 +196,24 @@ and `--json` print the same (`licences`). The control centre asks before a downl
 
 After the download, the hub's LICENSE file (or the link) is stored as `TONA-LICENCE.txt` next to the model files;
 `tona licence <model>` prints it.
+
+## Use policies
+
+Some publishers set a use policy beside the licence (Inkling: the Model Acceptable Use Policy). It binds you directly;
+Tona does not host the weights and is not a party. A model with a policy is not downloaded before you have read its
+current text and accepted it. In the control centre, Enter on the download dialog opens the policy step: Tona fetches the
+publisher's page and shows the statements (the weights come from the publisher via Hugging Face, you pass the policy on
+when you open the API to others), the known limitations and the live text. Arrow keys and Space scroll, Enter accepts,
+Esc declines and records nothing. If the page cannot be fetched there is nothing to accept and no download.
+`tona accept <model>` does the same on the command line (it needs a terminal to answer).
+
+Tona keeps no copy of the text. The offer data holds the link, the SHA-256 of the normalized text a reviewer read and the
+day; a live text with another hash is shown anyway, with the line "changed since <day>". The acceptance is stored as
+`TONA-POLICY-ACCEPTED.json` next to the model files (time, policy URL, SHA-256 of the accepted text, model, repository,
+revision). The text is compared normalized (scripts, styles, head, navigation, footer, tags, entities and white space
+removed), so a changed page layout asks nothing and a changed text does. A server start never waits for the network: it
+compares the acceptance with the hash the last check saw and refuses with `tona accept <model>` when the policy changed
+since. `tona licence <model>` and the download dialog show the policy link.
 
 A gated repository answers 401 or 403. Tona never accepts terms for you: open the model page, accept the terms there,
 create an access token and set `HF_TOKEN`, then start again. The token goes to the hub only, never to the servers it

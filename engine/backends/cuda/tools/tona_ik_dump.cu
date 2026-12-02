@@ -22,7 +22,7 @@
 #include <string>
 #include <vector>
 
-#include "backends/cuda/ik_forward.h"
+#include "backends/cuda/ik/ik_forward.h"
 #include "models/inkling/ref/ref_inkling2_loop.h"
 #include "models/model_registry.h"
 

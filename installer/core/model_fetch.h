@@ -18,11 +18,16 @@ namespace tona::install {
 // gated repository needs the user's own acceptance on the hub (licence.h, gated_message).
 std::string hf_token_from_env();
 
+// The hub address; a build for the end-to-end test (TONA_E2E_PUBLIC_KEY) reads TONA_E2E_MODEL_BASE instead
+std::string default_model_base();
+// Plain http to 127.0.0.1 only for such a base, never otherwise
+update::FetchConfig default_model_fetch();
+
 struct ModelSource {
-    std::string base = "https://huggingface.co";
-    std::string token = hf_token_from_env();  // sent to the first address only (update/fetch.h)
-    update::FetchConfig fetch;                // tests allow loopback http here
-    int attempts = 5;                         // each continues where the last one stopped
+    std::string base = default_model_base();
+    std::string token = hf_token_from_env();            // sent to the first address only (update/fetch.h)
+    update::FetchConfig fetch = default_model_fetch();  // tests allow loopback http here
+    int attempts = 5;                                   // each continues where the last one stopped
 };
 
 std::string model_url(const ModelSource& src, const CatalogEntry& e, const ModelFile& f);

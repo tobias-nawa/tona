@@ -8,9 +8,9 @@
 #include <cstdint>
 #include <vector>
 
-#include "backends/cuda/dense_gemm.h"
 #include "backends/cuda/device.h"
-#include "backends/cuda/grouped_experts.h"
+#include "backends/cuda/gemm/dense_gemm.h"
+#include "backends/cuda/gemm/grouped_experts.h"
 #include "backends/cuda/kernels/moe_tc_gemm.h"
 #include "backends/cuda/moe_tc_weights.h"
 #include "backends/cuda/mtp.h"

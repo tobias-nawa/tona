@@ -27,16 +27,12 @@ void PrefillRun::Step<Qwen4ExpPrefillTag>::mtp_host_buffer(int rows) {
 // preparation into the MTP caches
 void PrefillRun::Step<Qwen4ExpPrefillTag>::mtp_part(const MtpBufs& mb, int j, int t0, int S, const float* hfirst) {
     const PfMtp& Q = Qwen4ExpPfRes::of(M.pf_arch_).mtp;
-    const TensorInfo& et = *M.m_.embedding_table();
-    const int64_t erb = row_bytes_of(et.type, D.d);
     const int32_t* ids = r_.job_.tokens + (size_t)j * C + t0;
     HIPCHECK(hipStreamSynchronize(st));  // the pinned buffer of the previous part is transferred
     backend::OmpErrors err;              // dequantize_row throws for a type it does not know
 #pragma omp parallel for schedule(static)
     for (int i = 0; i < S; i++)
-        err.run([&] {
-            dequantize_row(et.type, et.data + (int64_t)ids[i] * erb, M.mtp_pf_e_host_ + (int64_t)i * D.d, D.d);
-        });
+        err.run([&] { M.embed_row(ids[i], M.mtp_pf_e_host_ + (int64_t)i * D.d); });  // a virtual id: the image row
     err.rethrow();
     HIPCHECK(hipMemcpyAsync(mb.e, M.mtp_pf_e_host_, (size_t)S * D.d * sizeof(float), hipMemcpyHostToDevice, st));
     launch_mtp_in16({mb.e, r_.Rp[j], hfirst, Q.enorm, Q.hnorm, mb.x16, t0, hc_, D.d, D.eps}, S * hc_, st);
@@ -47,11 +43,14 @@ void PrefillRun::Step<Qwen4ExpPrefillTag>::mtp_part(const MtpBufs& mb, int j, in
     r_.gemmq_f16(Q.k, B.mixed16, D.d, mb.tk, D.nkv * D.hd, S);
     r_.gemmq_f16(Q.v, B.mixed16, D.d, mb.tv, D.nkv * D.hd, S);
     const int64_t p0 = r_.pos_all + (int64_t)j * C + t0;
+    // The same RoPE positions as the trunk: the (t, h, w) of an image prompt, else cache index + delta
+    const int32_t* axes = M.rope_ax_.upload(M.image_rows_, p0, S, st);
+    const int32_t* pool_axes = M.rope_pax_.upload_pool(M.image_rows_, p0, S, D.blk, st);
     launch_qsa_prep(
         {nullptr, nullptr,     nullptr,      nullptr, mb.tk,      Q.k_norm, mb.tv, M.mtp_kv_, M.kv_row_, mb.rk,
          Q.ring,  M.mtp_pool_, Q.idx_k_norm, nullptr, nullptr,    S,        p0,    0,         D.nkv,     D.hd,
          D.idim,  0,           D.blk,        D.eps,   Q.rope_base},
-        st);
+        st, {M.rope_.delta, axes, pool_axes});
     launch_ring_store({mb.rk, Q.ring, S, p0, D.idim, MEGA_RAW_RING}, st);
 }
 

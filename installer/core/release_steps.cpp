@@ -59,7 +59,7 @@ std::string write_atomic(const fs::path& path, const std::string& text, unsigned
 
 namespace {
 
-std::string key_path() { return home() + "/.config/tona/api-key"; }
+std::string key_path() { return config_dir() + "/api-key"; }
 
 std::optional<update::UpdateEnv> default_update_env(const Target& t, std::string& error) {
     update::UpdateEnv env;
@@ -162,6 +162,18 @@ Step unit_step(const Settings& s, const Target& t) {
             }};
 }
 
+// Windows: no service manager. With "At login" a value of the Run key starts `tona start` at every login
+// (autostart.h); without it an entry of an earlier installation is removed.
+Step run_key_step(const Settings& s, const Target& t) {
+    const std::string title =
+        s.service ? "Start the server at every login (and now)" : "No autostart: start the server with tona start";
+    return {title, "(HKCU Run key Tona)", false, [s = s, t = t](const LineFn& out) {
+                const std::string err = set_autostart(false, t.root, s.service, s.service, out);
+                if (!err.empty()) out("Failed: " + err);
+                return err.empty() ? 0 : 1;
+            }};
+}
+
 // macOS: no systemd. With "At login" a LaunchAgent runs `tona start --foreground` at every login (autostart.h);
 // without it an agent of an earlier installation is removed.
 Step login_agent_step(const Settings& s, const Target& t) {
@@ -186,7 +198,7 @@ Step links_step(const Target& t) {
 }
 
 Step conf_step(const Settings& s) {
-    const std::string path = home() + "/.config/tona/tona.conf";
+    const std::string path = config_dir() + "/tona.conf";
     return {"Settings for the command tona", "(" + path + ")", false, [s = s, path = path](const LineFn& out) {
                 const std::string err = write_atomic(path, render_release_conf(s), 0644);
                 out(err.empty() ? "written: " + path : "Failed: " + err);
@@ -237,6 +249,7 @@ UnitSpec unit_spec(const Settings& s, const Target& t) {
     u.ram_gb = s.ram_gb, u.vram_gb = s.vram_gb, u.prompt_cache_gb = s.prompt_cache_gb;
     u.oea = s.oea, u.role_effort = s.role_effort, u.clock_hold = s.clock_hold;
     u.priority = s.priority;
+    u.backend = s.backend;
     return u;
 }
 
@@ -257,7 +270,8 @@ std::string render_release_conf(const Settings& s) {
         s.port, s.effort, s.api_key ? key_path() : "none", s.model, s.drafter, s.ctx, s.ctx_auto ? 1 : 0, s.seqs,
         s.ram_gb, s.vram_gb, s.oea ? 7 : 0, s.clock_hold ? 1 : 0, s.prompt_cache_gb, join_list(models_of(s)),
         join_list(s.languages), s.use, s.priority,
-        s.role_effort.empty() ? "" : "TONA_ROLE_EFFORT=" + s.role_effort + "\n");
+        (s.role_effort.empty() ? "" : "TONA_ROLE_EFFORT=" + s.role_effort + "\n") +
+            (s.backend.empty() ? "" : "TONA_BACKEND=" + s.backend + "\n"));
 }
 
 void link_commands(const std::string& bin_dir, const std::vector<CommandLink>& links, const LineFn& out) {
@@ -310,7 +324,12 @@ Target release_target(const std::string& root) {
 #ifdef __APPLE__
     t.macos = true;
 #endif
+#ifdef _WIN32
+    t.windows = true;
+    t.bin_dir = t.root + "/current/bin";  // the folder of the command: no link, it is the same on every update
+#else
     t.bin_dir = home() + "/.local/bin";
+#endif
     return t;
 }
 
@@ -326,8 +345,8 @@ std::vector<Step> plan_release_steps(const Hardware&, const Settings& s, const T
     for (const std::string& id : models_of(s)) st.push_back(profile_step(t, id));
     st.push_back(key_step(s));
     st.push_back(conf_step(s));
-    st.push_back(t.macos ? login_agent_step(s, t) : unit_step(s, t));
-    if (s.shell) st.push_back(links_step(t));
+    if (s.unit) st.push_back(t.windows ? run_key_step(s, t) : t.macos ? login_agent_step(s, t) : unit_step(s, t));
+    if (s.shell && !t.windows) st.push_back(links_step(t));
     return st;
 }
 

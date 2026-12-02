@@ -1,0 +1,6 @@
+Conversation A:
+  <repo>/work/worktrees/mac-bolt/research/measurements/2026-11-28-mac-prefill-tiled-logs/quality/ornith-tail.txt: 256 tokens, together - alone -0.0005 [-0.0023, +0.0012], KL +0.00178 [+0.00130, +0.00243] (p99 0.0246), top-1 equal 98.44 %
+  Spread per token (reference, together - alone): 0.0575
+Conversation B:
+  <repo>/work/worktrees/mac-bolt/research/measurements/2026-11-28-mac-prefill-tiled-logs/quality/ornith-tail.txt: 256 tokens, together - alone +0.0006 [-0.0009, +0.0021], KL +0.00030 [+0.00013, +0.00054] (p99 0.0051), top-1 equal 99.61 %
+  Spread per token (reference, together - alone): 0.0196

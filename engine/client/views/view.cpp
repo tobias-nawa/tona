@@ -59,8 +59,11 @@ KeyHints page_hints(const UiState& s) {
             return {{"a", tr("k_agent")},   {"w", tr("k_switch")}, {"u", tr("k_update")},
                     {"r", tr("k_restart")}, {"q", tr("k_close")},  {"?", tr("k_help")}};
         case Tab::Models:
-            return {{"↑↓", tr("k_choose")}, {"Enter", tr("k_switch_to")}, {"d", tr("k_download")},
-                    {"x", tr("k_remove")},  {"f", tr("k_filter")},        {"?", tr("k_help")}};
+            if (s.list.typing)
+                return {
+                    {"", tr("k_type_search")}, {"↑↓", tr("k_choose")}, {"Enter", tr("k_keep")}, {"Esc", tr("k_clear")}};
+            return {{"↑↓", tr("k_move")},  {"Enter", tr("k_switch_to")}, {"d", tr("k_download")}, {"x", tr("k_remove")},
+                    {"f", tr("k_filter")}, {"/", tr("k_search")},        {"s", tr("k_sort")},     {"?", tr("k_help")}};
         case Tab::Agents:
             return {{"Tab", tr("k_field")},   {"←→", tr("k_pick")},  {"w", tr("k_take_suggestion")},
                     {"Enter", tr("k_start")}, {"Esc", tr("k_back")}, {"?", tr("k_help")}};
@@ -74,6 +77,8 @@ KeyHints page_hints(const UiState& s) {
 KeyHints footer_hints(const UiState& s) {
     if (s.modal == Modal::Help) return {{"Esc", tr("k_back")}};
     if (s.modal == Modal::Confirm) return {{"Enter", tr("k_do")}, {"Esc", tr("k_cancel")}};
+    if (s.modal == Modal::Policy)
+        return {{"↑↓", tr("k_row")}, {"Space", tr("k_page")}, {"Enter", tr("k_accept")}, {"Esc", tr("k_decline")}};
     if (s.modal == Modal::Close)
         return {{"↑↓", tr("k_choose")}, {"Enter", tr("k_run")}, {"s", tr("k_stop_server")}, {"Esc", tr("k_cancel")}};
     return page_hints(s);
@@ -98,6 +103,7 @@ Lines content(const UiState& s, int rows) {
 void draw_dialog(const UiState& s, Lines& screen) {
     if (s.modal == Modal::Confirm) overlay(screen, dialog_confirm(s), 4, 6);
     if (s.modal == Modal::Close) overlay(screen, dialog_close(s), 4, 3);
+    if (s.modal == Modal::Policy) overlay(screen, dialog_policy(s), 1, 4);
 }
 
 }  // namespace

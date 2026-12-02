@@ -139,6 +139,35 @@ struct IQ2XXS {
     }
 };
 
+// NVFP4 (ggml type 40): blocks of 64 weights in 36 bytes, a UE4M3 scale per sub-block of 16, then 32 bytes of E2M1
+// codes; byte j of a sub-block holds weight j in its low and weight j + 8 in its high nibble (model/quant.cpp
+// deq_nvfp4). The codes are doubled and the scale halved, as there; the tensor's own scale is applied after the
+// product.
+constant float kfp4_doubled[16] = {0, 1, 2, 3, 4, 6, 8, 12, 0, -1, -2, -3, -4, -6, -8, -12};
+static inline float ue4m3_half(uchar x) {
+    if (x == 0 || x == 0x7F) return 0.f;
+    const uint e = (x >> 3) & 0xFu, m = x & 0x7u;
+    return e == 0 ? float(m) * (1.0f / 1024.0f) : as_type<float>(((e + 119u) << 23) | (m << 20));
+}
+
+struct NVFP4 {
+    static void dec(device const uchar* p, uint g, thread float* w) {
+        device const uchar* b = p + (g / 8) * 36;
+        const uint s = (g % 8) / 2, hi = (g % 2) * 4;
+        const float d = ue4m3_half(b[s]);
+        const uint2 q = *(device const uint2*)(b + 4 + 8 * s);
+        const uint q0 = q.x >> hi, q1 = q.y >> hi;
+        w[0] = kfp4_doubled[q0 & 0xFu] * d;
+        w[1] = kfp4_doubled[(q0 >> 8) & 0xFu] * d;
+        w[2] = kfp4_doubled[(q0 >> 16) & 0xFu] * d;
+        w[3] = kfp4_doubled[(q0 >> 24) & 0xFu] * d;
+        w[4] = kfp4_doubled[q1 & 0xFu] * d;
+        w[5] = kfp4_doubled[(q1 >> 8) & 0xFu] * d;
+        w[6] = kfp4_doubled[(q1 >> 16) & 0xFu] * d;
+        w[7] = kfp4_doubled[(q1 >> 24) & 0xFu] * d;
+    }
+};
+
 struct Q80 {
     static void dec(device const uchar* p, uint g, thread float* w) {
         device const uchar* b = p + (g / 4) * 34;

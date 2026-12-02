@@ -66,7 +66,11 @@ std::vector<ModelRow> model_rows(const UiState& s) {
 
 const ModelRow* selected_model(const UiState& s, const std::vector<ModelRow>& rows) {
     if (rows.empty()) return nullptr;
-    return &rows[(size_t)std::clamp(s.models_cursor, 0, (int)rows.size() - 1)];
+    const install::list::ListInput in = model_list_input(s, rows);
+    for (size_t i = 0; i < rows.size(); i++)
+        if (in.items[i].id == s.list.cursor_id) return &rows[i];
+    const std::vector<int> shown = install::list::order(in, s.list);
+    return shown.empty() ? nullptr : &rows[(size_t)shown.front()];
 }
 
 const ModelCard* suggest_model(const UiState& s) {
@@ -119,7 +123,9 @@ std::string agent_command(const UiState& s) {
     return cmd;
 }
 
-bool in_text_field(const UiState& s) { return s.tab == Tab::Agents && s.agents.field == AgentForm::Project; }
+bool in_text_field(const UiState& s) {
+    return (s.tab == Tab::Agents && s.agents.field == AgentForm::Project) || (s.tab == Tab::Models && s.list.typing);
+}
 
 bool nothing_installed(const UiState& s) {
     if (s.catalog.empty() || !s.loaded_id.empty()) return false;  // unread catalog, or a model runs

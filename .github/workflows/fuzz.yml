@@ -8,6 +8,8 @@ name: fuzz
 
 on:
   pull_request:
+    # Drafts are not fuzzed; turning a draft ready starts the short run (ready_for_review)
+    types: [opened, synchronize, reopened, ready_for_review]
   schedule:
     - cron: "17 2 * * *"
   workflow_dispatch:
@@ -27,6 +29,12 @@ jobs:
       contents: read
     outputs:
       cpp: ${{ steps.areas.outputs.cpp }}
+      shared: ${{ steps.areas.outputs.shared }}
+      hip: ${{ steps.areas.outputs.hip }}
+      cuda: ${{ steps.areas.outputs.cuda }}
+      metal: ${{ steps.areas.outputs.metal }}
+      installer: ${{ steps.areas.outputs.installer }}
+      parsers: ${{ steps.areas.outputs.parsers }}
       py: ${{ steps.areas.outputs.py }}
       ci: ${{ steps.areas.outputs.ci }}
     steps:
@@ -38,13 +46,13 @@ jobs:
         id: areas
         env:
           EVENT: ${{ github.event_name }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          BASE_REF: ${{ github.base_ref }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
-        run: scripts/ci-changes.sh "$EVENT" "$PR_BASE" "$PR_HEAD"
+        run: scripts/ci-changes.sh "$EVENT" "$(scripts/pr-base.sh "$EVENT" "$BASE_REF")" "$PR_HEAD"
 
   fuzz:
     needs: changes
-    if: needs.changes.outputs.cpp == 'true' || needs.changes.outputs.ci == 'true'
+    if: (needs.changes.outputs.shared == 'true' || needs.changes.outputs.parsers == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
     name: fuzz
     permissions:
       contents: read

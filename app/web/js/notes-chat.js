@@ -42,6 +42,8 @@ export class NotesChat {
         this.submit(this.input.value);
       }
     });
+    // A phone shows Send only once there is text (as in the chat)
+    this.input.addEventListener("input", () => this.hasText());
     $("note-chat-stop").addEventListener("click", () => this.controller?.abort());
     $("note-chat-reset").addEventListener("click", () => this.reset());
     for (const b of document.querySelectorAll("[data-prompt]")) {
@@ -120,12 +122,17 @@ export class NotesChat {
     this.input.disabled = on;
   }
 
+  hasText() {
+    $("note-chat-form").classList.toggle("has-text", this.input.value !== "");
+  }
+
   async submit(text) {
     text = text.trim();
     if (!text || this.controller) {
       return;
     }
     this.input.value = "";
+    this.hasText();
     this.notice("");
     this.list.append(el("li", "you", text));
     this.bubble = null;
