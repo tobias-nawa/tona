@@ -346,10 +346,11 @@ __device__ __noinline__ void op_attn_merge(const MegaOp& op, const Ctx& c) {
 }
 
 // Runs the step if it is a QSA step; false for the other groups.
-__device__ __forceinline__ bool dispatch_qsa(const MegaOp& op, const Ctx& c) {
+template <bool M>
+__device__ __forceinline__ bool dispatch_qsa_m(const MegaOp& op, const Ctx& c) {
     switch (op.kind) {
         case OP_QSA_PREP:
-            op_qsa_prep(op, c);
+            op_qsa_prep<M>(op, c);
             return true;
         case OP_IDX_SCORE:
             op_idx_score(op, c);
@@ -373,6 +374,9 @@ __device__ __forceinline__ bool dispatch_qsa(const MegaOp& op, const Ctx& c) {
             return false;
     }
 }
+
+// The text instantiation, for the units that do not choose (probes, other architectures)
+__device__ __forceinline__ bool dispatch_qsa(const MegaOp& op, const Ctx& c) { return dispatch_qsa_m<false>(op, c); }
 
 }  // namespace
 }  // namespace tona::gpu
