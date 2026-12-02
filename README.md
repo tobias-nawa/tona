@@ -20,14 +20,13 @@ macOS (Apple silicon, macOS 15 or newer, experimental):
 curl -fL -o tona https://github.com/tobias-nawa/tona/releases/latest/download/macos-arm64-tona && chmod +x tona && ./tona
 ```
 
-Windows 11 (NVIDIA GPU, experimental; build from source until releases publish):
+Windows 11 (NVIDIA GPU, compute capability 8.0+, experimental):
 
-```bat
-cmake -S engine -B work\build\cuda -G Ninja -DCMAKE_BUILD_TYPE=Release -DTONA_BACKEND_CUDA=ON -DOPENSSL_ROOT_DIR=C:\vcpkg\installed\x64-windows
-cmake --build work\build\cuda
+```powershell
+Invoke-WebRequest https://github.com/tobias-nawa/tona/releases/latest/download/windows-x86_64-cuda-tona.exe -OutFile tona.exe; .\tona.exe
 ```
 
-Full Windows guide: [docs/install.md#windows](docs/install.md#windows) and [docs/use/windows.md](docs/use/windows.md).
+Full Windows guide: [docs/install.md#windows-nvidia](docs/install.md#windows-nvidia) and [docs/use/windows.md](docs/use/windows.md).
 
 `tona` asks what you want to do, recommends one model per task and downloads it. It checks the signature of the
 release before it installs anything. Every platform, update, uninstall and building from source: [docs/install.md](docs/install.md). Setup details: [docs/use/installer.md](docs/use/installer.md).
@@ -68,8 +67,8 @@ text, text to speech.
 |---|---|
 | AMD RX 9060 XT (gfx1200), Linux | supported ([numbers](docs/backends/reference-platform.md)) |
 | Apple silicon, macOS 15+ | experimental: Coder, Ornith, Bolt ([docs/use/macos.md](docs/use/macos.md)) |
-| NVIDIA (CUDA, Linux and Windows) | experimental, own GEMM, no cuBLASLt ([docs/backends/cuda.md](docs/backends/cuda.md)) |
-| Windows 11 (MSVC) | experimental: CUDA backend, `tona`, installer, `tona-app` ([docs/use/windows.md](docs/use/windows.md)) |
+| Windows 11, NVIDIA (CUDA, compute capability 8.0+) | experimental: release `tona.exe`, own GEMM, `tona-app` ([docs/use/windows.md](docs/use/windows.md)) |
+| NVIDIA (CUDA), Linux | experimental: build from source, own GEMM, no cuBLASLt ([docs/backends/cuda.md](docs/backends/cuda.md)) |
 | Other GPUs, CPU only | not supported (CPU backend is for tests only: `--backend cpu`) |
 
 Other hardware: tell your coding agent "optimize Tona for my hardware"

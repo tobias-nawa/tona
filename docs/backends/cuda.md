@@ -69,6 +69,22 @@ The split of the misses between CPU and copies follows the load of the CPU while
 
 Measurements: `research/measurements/2026-11-30-cuda-expert-cache-4090.md`.
 
+## Inkling-2-Mini
+
+`inkling2_loop` runs resident (all weights in VRAM, 11.4 GB for the IQ3_S file; the context is what the card leaves,
+about 40K tokens on 16 GB). One sequence, no drafter; a token is one replayed CUDA graph. Passes of 2 to 8 tokens
+(verification) run the same kernels with a token axis and are bit-identical to single steps. Wider passes (prefill,
+chunks of 512, 1,024 or 2,048 tokens by the context that fits, one replayed graph per chunk size; `TONA_IK_PREFILL_CHUNK` forces one) take another path: the dense matrices and the experts run as
+F16 tensor-core GEMMs (`kernels/ik_gemm.h`; weights decoded with the matvec decoders, activations F16, sums F32, experts
+grouped so that each is read once per chunk), the controllers and the convolutions have tiled variants, and the attention runs on tensor cores (`k_ik_attn_tc`, FlashAttention-2 style with the rank-16 bias as a second small GEMM, the 3 query heads of a KV head in one block, K and V tiles copied asynchronously; `TONA_IK_ATTN_SIMT=1` selects the SIMT kernel; `TONA_IK_BM` sets the rows of an expert tile).
+The activations of a wide pass are F16 instead of int8 per 32 values, so its numbers differ from the narrow passes in
+the rounding of the activations; the check is the prefill-against-decode and against-oracle NLL of `tona-check
+--prefill`. Test switches (not for
+production): `TONA_IK_PROF=1` prints GPU time per part of a visit, `=2` per kind of kernel (events; the table is
+written when the program ends); `TONA_IK_GRAPH_OFF=1` runs the kernels one by one instead of the graph.
+`tona-ik-dump` (`engine/backends/cuda/tools/`) writes logits and per-visit traces for `tools/logits_compare.py` and
+`tools/trace_compare.py`, and times decode (`--time N`).
+
 ## Open questions
 
 1. Grid barrier cost and launch overhead per SM count: measured on RTX 5060 Ti (36 SMs, `sm_120`): `grid.sync()` **0.534-0.780 us/barrier**, CUDA Graph dependent **0.603 us/node** [M]. Still open on Ada 46-84 SMs (RTX 4070 / 4090).

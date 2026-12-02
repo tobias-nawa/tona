@@ -137,7 +137,9 @@ void test_confirm_runs_the_steps() {
     EXPECT(!std::filesystem::exists(s.home() / ".zshrc"));  // nothing is written before Enter
     s.keys("enter");
     SEE(s, "What next");
-    EXPECT(std::filesystem::exists(s.home() / ".zshrc"));
+#ifndef _WIN32
+    EXPECT(std::filesystem::exists(s.home() / ".zshrc"));  // Windows edits the user PATH instead of a profile
+#endif
     s.keys("enter");
     EXPECT(s.wizard().done());
 }

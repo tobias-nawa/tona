@@ -2,8 +2,8 @@
 
 How a release is built, checked, signed and published, and how the signing keys are kept.
 
-A tag `vX.Y.Z` starts `.github/workflows/release.yml`: it builds Linux assets in the pinned Fedora 44 container and macOS
-assets on a macOS runner (`build`, `build-macos`), joins the manifests (`manifest`, `scripts/release-merge.sh`), attests
+A tag `vX.Y.Z` starts `.github/workflows/release.yml`: it builds Linux assets in the pinned Fedora 44 container, macOS
+assets on a macOS runner and Windows assets on a Windows runner (`build`, `build-macos`, `build-windows`), joins the manifests (`manifest`, `scripts/release-merge.sh`), attests
 every asset and creates a **draft** release. The workflow has no secrets and cannot sign or publish. The maintainer
 checks the draft locally, signs `manifest.json` with minisign and publishes (`scripts/release-sign.sh`); `tona` trusts
 that signature, the attestation is the second proof.
@@ -33,9 +33,38 @@ macOS (Apple silicon, macOS 15+, experimental): prefix `macos-arm64-`, built by 
 | `macos-arm64-tona` | `bin/tona` | OpenSSL linked statically |
 | `macos-arm64-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, libomp, OpenSSL |
 
-The Mac has no `runtime/`. Programs are not notarized; browser downloads need the
+Windows (x86-64, NVIDIA CUDA, compute capability 8.0+, experimental): prefix `windows-x86_64-cuda-`, platform
+`windows-x86_64-cuda`, built by `scripts/release-build-windows.sh` (Git Bash on a Windows runner).
+
+| Asset | Path | Notes |
+|---|---|---|
+| `windows-x86_64-cuda-tona-server.exe` | `bin/tona-server.exe` | CUDA backend, fatbinary for sm_80, sm_89, sm_120; the manifest check requires this name |
+| `windows-x86_64-cuda-tona.exe` | `bin/tona.exe` | setup, control centre, updater; OpenSSL linked statically |
+| `windows-x86_64-cuda-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, OpenSSL, notes on the CUDA runtime, cuBLASLt and the Visual C++ runtime |
+
+The Mac has no `runtime/`, and neither has Windows. Programs are not notarized; browser downloads need the
 `xattr` command of `docs/use/macos.md`. Homebrew packages are unpinned, so the attestation is the proof there
-(`release-verify-build.sh` rebuilds Linux only).
+(`release-verify-build.sh` rebuilds Linux only). The same holds for Windows: the Visual Studio of the runner image is not
+pinned by this repository (OpenSSL, the CUDA archives and the toolkit are, with hashes), so the attestation is the proof
+there; `TONA_RELEASE` still makes the PE files deterministic (`/Brepro`, `/pathmap`).
+
+### Windows runtime files
+
+No DLL ships. Linked in: the C runtime (`/MT`, `CMAKE_MSVC_RUNTIME_LIBRARY` in the `TONA_RELEASE` block of
+`engine/CMakeLists.txt`), the CUDA runtime (`CUDA::cudart_static`, listed in Attachment A of the CUDA Toolkit EULA) and
+OpenSSL 3.5.10 (static libraries from the pinned tarball, `scripts/ci-openssl-windows.sh`; `licenses/openssl-LICENSE.txt` goes into the licence asset). Still imported, and not shipped:
+
+| Import | From | What happens without it |
+|---|---|---|
+| Windows system DLLs | Windows | n/a |
+| `nvcuda.dll` | NVIDIA display driver | no GPU, `tona setup` finds no backend |
+| `vcomp140.dll` (OpenMP) | Visual C++ Redistributable | `tona.exe` installs it from Microsoft (`installer/core/vcredist.cpp`: signature check, then run, administrator rights asked by Windows) |
+| `cublasLt64_13.dll` (loaded at run time, not imported) | the user's CUDA Toolkit | `tona-server.exe` runs its own kernels (`engine/backends/cuda/dll_search.h`: absolute paths only) |
+
+The build runs `dumpbin /dependents` on both programs through `scripts/release_imports.py` and fails on any other DLL.
+A file that may ship later (after its licence is cleared) is added in two places: `RELEASE_DLLS` in
+`scripts/release_imports.py` and `WINDOWS_RUNTIME_FILES` in `scripts/release-build-windows.sh`; it then ships as
+`bin/<name>` next to the programs. Programs are not signed with a Windows certificate (SmartScreen asks once).
 
 ```
 ~/.local/share/tona/
@@ -131,11 +160,13 @@ computed from the log since the last `vX.Y.Z` tag.
 3. **Wait** for workflow `release` (15 to 30 min): draft with assets and attestations.
 4. **Rebuild locally (required):** `scripts/release-verify-build.sh vX.Y.Z` compares SHA-256 of every Linux asset and
    writes a proof into `~/.local/state/tona/release/`. `release-sign.sh` refuses without it. A mismatch: do not sign
-   (`diffoscope`, `readelf`). macOS assets cannot be rebuilt and keep the attestation check only.
+   (`diffoscope`, `readelf`). macOS and Windows assets cannot be rebuilt here and keep the attestation check only.
    Before signing, read the changes to `scripts/release-*`, `engine/update/keys.h` and `release/*.pub` since the last tag in
    your editor. Anything you did not make yourself: do not sign.
 5. **Test.** Install the draft into a scratch `~/.local/share/tona`, start `tona-server`, run `scripts/golden.sh compare`.
-   On a Mac: `macos-arm64-tona`, `tona start`, one request (Metal library found, no Homebrew path left).
+   On a Mac: `macos-arm64-tona`, `tona start`, one request (Metal library found, no Homebrew path left). On Windows (clean
+user, no CUDA Toolkit): `windows-x86_64-cuda-tona.exe`, setup, `tona start`, one request, `tona status`; then with a CUDA
+Toolkit that has cuBLASLt: the log line "cuBLASLt: loaded".
 6. **Sign and publish:** `scripts/release-sign.sh vX.Y.Z --seq N` (`--expires-days D` default 180, `--severity
    security`). It checks attestations, hashes and `seq`, writes `manifest.json`, asks for the key password, verifies
    against the key compiled into `tona`, uploads, asks again, publishes and verifies the published files.
@@ -159,7 +190,10 @@ gh attestation verify tona --repo tobias-nawa/tona \
 
 ### Dry run without GitHub
 
-`release-build.sh` (Linux), `release-build-macos.sh` (Mac), `release-merge.sh` joins them. On a Mac newer than macOS 15
+`release-build.sh` (Linux), `release-build-macos.sh` (Mac), `release-build-windows.sh` (Git Bash, Visual Studio x64
+environment, CUDA toolkit), `release-merge.sh` joins them. The release workflow itself cannot run on a pull request; the
+job `release-build-windows` of `tests.yml` runs the Windows script on every pull request that changes the release
+scripts, the updater or the build files, with version 0.0.1 and without publishing. On a Mac newer than macOS 15
 `release-build-macos.sh` refuses; `--allow-newer-deps` builds a dry run that is never released. A dry-run version needs a
 changelog copy with a `## [0.0.1]` section:
 
@@ -169,7 +203,7 @@ minisign -G -W -p /var/tmp/test.pub -s /var/tmp/test.key          # test key wit
 scripts/release-sign.sh v0.0.1 --seq 1 --local /var/tmp/tona-dry --key /var/tmp/test.key --pubkey /var/tmp/test.pub --no-builtin-check
 ```
 
-Both platforms: `scripts/release-merge.sh /var/tmp/tona-dry-all /var/tmp/tona-dry /var/tmp/tona-dry-macos`, then
+All platforms: `scripts/release-merge.sh /var/tmp/tona-dry-all /var/tmp/tona-dry /var/tmp/tona-dry-macos /var/tmp/tona-dry-windows`, then
 `release-sign.sh --local /var/tmp/tona-dry-all`. Notes: `scripts/release_manifest.py get --manifest manifest.json
 changelog`. Test keys never go into `engine/update/keys.h`.
 
@@ -223,6 +257,7 @@ since the theft as suspect (`research/27-updates-signing.md`, "Decision").
 
 ## When something goes wrong
 
+- **`build-windows` fails on `release_imports`:** a program imports a DLL that does not ship; link it statically or clear its licence and use the hook above.
 - **Workflow fails on disk space:** the runner needs about 20 GB ("Free disk space" prints `df`).
 - **`release-verify-build.sh` differs:** do not sign; build twice locally with two `--work` directories; if those differ,
   a path or time slipped into `engine/CMakeLists.txt`.

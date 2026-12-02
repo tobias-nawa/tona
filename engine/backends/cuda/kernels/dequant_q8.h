@@ -28,6 +28,13 @@ __host__ __device__ constexpr bool is_u8_weight() {
     return T == 12 || T == 13 || T == 14 || T == 42;
 }
 
+// Types whose value is s q + b with a per-half offset b: the unsigned 8-bit formats (Q4_K and kin, Q2_0) and IQ1_S,
+// whose signed ternary grid carries a delta of +-0.125 scale
+template <uint32_t T>
+__host__ __device__ constexpr bool has_offset() {
+    return is_u8_weight<T>() || T == 19;
+}
+
 __device__ __forceinline__ int32_t dp4a_s8(int32_t a, int32_t b, int32_t c) { return __dp4a(a, b, c); }
 
 __device__ __forceinline__ int32_t dp4a_u8s8(int32_t a_u8, int32_t b_s8, int32_t c) {
@@ -328,7 +335,7 @@ __device__ __forceinline__ float sub_dot_r(const Dec32& o, const int32_t* xi, co
         }
     }
     float r = fmaf(o.s_hi, static_cast<float>(hi), __fmul_rn(o.s_lo, static_cast<float>(lo)));
-    if constexpr (is_u8_weight<T>()) {
+    if constexpr (has_offset<T>()) {
         r = fmaf(o.b_hi, static_cast<float>(m.s1), fmaf(o.b_lo, static_cast<float>(m.s0), r));
     }
     return r;

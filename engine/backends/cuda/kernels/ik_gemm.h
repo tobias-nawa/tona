@@ -13,6 +13,7 @@
 #include <cstdint>
 
 #include "backends/cuda/kernels/dequant_q8.h"
+#include "backends/cuda/kernels/dequant_q8_iq1.h"
 #include "backends/cuda/kernels/flash_attn_tc.h"
 
 namespace tona::cuda {
@@ -30,7 +31,9 @@ inline bool ik_gemm_supported(uint32_t type) {
         case 13:
         case 14:
         case 16:
+        case 17:
         case 18:
+        case 19:
         case 20:
         case 21:
         case 22:
@@ -149,7 +152,7 @@ __device__ __forceinline__ void ik_h_store_offset(const kern::Dec32& dec, __half
 // byte permute per two weights, one rounding of scale * q
 template <uint32_t T>
 __device__ __forceinline__ void ik_h_store_scaled(const kern::Dec32& dec, __half* s_w, int r, int sb) {
-    static_assert(!kern::is_u8_weight<T>(), "signed bytes without an offset only");
+    static_assert(!kern::has_offset<T>(), "signed bytes without an offset only");
     const uint32_t flip = 0x80808080u;                            // q + 128 as an unsigned byte
     const __half2 base = __half2half2(__ushort_as_half(0x6480));  // 1152
     const __half2 s_lo = __half2half2(__float2half(dec.s_lo)), s_hi = __half2half2(__float2half(dec.s_hi));
@@ -192,7 +195,7 @@ __device__ __forceinline__ kern::Dec32 ik_h_fetch(const IkGemmArgs& a, const IkG
 template <uint32_t T>
 __device__ __forceinline__ void ik_h_put(const kern::Dec32& dec, __half* s_w) {
     const int r = threadIdx.x >> 1, sb = threadIdx.x & 1;
-    if constexpr (kern::is_u8_weight<T>())
+    if constexpr (kern::has_offset<T>())
         ik_h_store_offset<T>(dec, s_w, r, sb);
     else
         ik_h_store_scaled<T>(dec, s_w, r, sb);
@@ -414,7 +417,7 @@ inline bool ik_gemm_launch_any(uint32_t type, const IkGemmArgs& a, int grid_task
 
 template <int BM, int BN = kIkGemmBn>
 inline bool ik_gemm_launch(uint32_t type, const IkGemmArgs& a, int grid_tasks, cudaStream_t s) {
-    return ik_gemm_launch_any<BM, BN, 8, 12, 13, 14, 16, 18, 20, 21, 22, 23, 40, 42>(type, a, grid_tasks, s);
+    return ik_gemm_launch_any<BM, BN, 8, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 40, 42>(type, a, grid_tasks, s);
 }
 
 }  // namespace tona::cuda

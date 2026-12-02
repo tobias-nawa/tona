@@ -1,0 +1,120 @@
+// State of an IkForward sequence outside a pass: save point, host export and import, rollback of the convolution
+// histories, warm-up. The state is the convolution histories of every visit slot and the rings of the local layers;
+// the global caches hold one row per position and are only ever appended, so going back is a position.
+#include <cstring>
+
+#include "backends/cuda/ik/ik_impl.h"
+
+namespace tona::cuda {
+
+std::vector<DevBuf*> IkForward::Impl::hist_bufs() {
+    std::vector<DevBuf*> v;
+    for (IkSlot& s : slots)
+        for (DevBuf* b : {&s.hist_k, &s.hist_v, &s.hist_o, &s.hist_f}) v.push_back(b);
+    return v;
+}
+
+std::vector<DevBuf*> IkForward::Impl::state_bufs() {
+    std::vector<DevBuf*> v = hist_bufs();
+    for (IkSlot& s : slots)
+        if (s.local) v.push_back(&s.kc), v.push_back(&s.vc);
+    return v;
+}
+
+std::vector<IkSlot*> IkForward::Impl::global_slots() {
+    std::vector<IkSlot*> v;
+    for (IkSlot& s : slots)
+        if (!s.local) v.push_back(&s);
+    return v;
+}
+
+namespace {
+
+size_t total_bytes(const std::vector<DevBuf*>& bufs) {
+    size_t n = 0;
+    for (const DevBuf* b : bufs) n += b->bytes();
+    return n;
+}
+
+// Every buffer to or from one contiguous device block
+void gather(const std::vector<DevBuf*>& bufs, DevBuf& block, cudaStream_t st) {
+    if (block.bytes() < total_bytes(bufs)) block.alloc(total_bytes(bufs));
+    size_t off = 0;
+    for (const DevBuf* b : bufs) {
+        cuda_check(cudaMemcpyAsync(block.as<uint8_t>() + off, b->raw(), b->bytes(), cudaMemcpyDeviceToDevice, st),
+                   "save state");
+        off += b->bytes();
+    }
+}
+
+void scatter(const DevBuf& block, const std::vector<DevBuf*>& bufs, cudaStream_t st) {
+    size_t off = 0;
+    for (DevBuf* b : bufs) {
+        cuda_check(cudaMemcpyAsync(b->raw(), block.as<uint8_t>() + off, b->bytes(), cudaMemcpyDeviceToDevice, st),
+                   "restore state");
+        off += b->bytes();
+    }
+}
+
+}  // namespace
+
+size_t IkForward::state_bytes() const { return total_bytes(p_->state_bufs()); }
+
+size_t IkForward::kv_row_bytes() const {
+    return p_->global_slots().size() * 2 * p_->h.n_head_kv * p_->h.head_dim * sizeof(uint16_t);
+}
+
+int64_t IkForward::max_ctx() const { return p_->max_ctx; }
+
+void IkForward::set_pos(int64_t pos) { p_->pos = pos; }
+
+void IkForward::warm() { p_->warm_up(); }
+
+void IkForward::save() {
+    gather(p_->state_bufs(), p_->saved, p_->st);
+    cuda_check(cudaStreamSynchronize(p_->st), "save");
+}
+
+void IkForward::restore() {
+    scatter(p_->saved, p_->state_bufs(), p_->st);
+    cuda_check(cudaStreamSynchronize(p_->st), "restore");
+}
+
+void IkForward::export_saved(uint8_t* host) const {
+    cuda_check(cudaMemcpy(host, p_->saved.raw(), state_bytes(), cudaMemcpyDeviceToHost), "export state");
+}
+
+void IkForward::import_saved(const uint8_t* host) {
+    if (p_->saved.bytes() < state_bytes()) p_->saved.alloc(state_bytes());
+    cuda_check(cudaMemcpy(p_->saved.raw(), host, state_bytes(), cudaMemcpyHostToDevice), "import state");
+}
+
+void IkForward::export_kv(uint8_t* host, int64_t n_pos) const {
+    const size_t row = (size_t)p_->h.n_head_kv * p_->h.head_dim * sizeof(uint16_t), n = (size_t)n_pos * row;
+    for (IkSlot* s : p_->global_slots())
+        for (const DevBuf* b : {&s->kc, &s->vc}) {
+            cuda_check(cudaMemcpy(host, b->raw(), n, cudaMemcpyDeviceToHost), "export kv");
+            host += n;
+        }
+}
+
+void IkForward::import_kv(const uint8_t* host, int64_t n_pos) {
+    const size_t row = (size_t)p_->h.n_head_kv * p_->h.head_dim * sizeof(uint16_t), n = (size_t)n_pos * row;
+    for (IkSlot* s : p_->global_slots())
+        for (const DevBuf* b : {&s->kc, &s->vc}) {
+            cuda_check(cudaMemcpy(b->raw(), host, n, cudaMemcpyHostToDevice), "import kv");
+            host += n;
+        }
+}
+
+void IkForward::mark_hist() {
+    gather(p_->hist_bufs(), p_->hist_mark, p_->st);
+    cuda_check(cudaStreamSynchronize(p_->st), "mark");
+}
+
+void IkForward::rewind_hist() {
+    scatter(p_->hist_mark, p_->hist_bufs(), p_->st);
+    cuda_check(cudaStreamSynchronize(p_->st), "rewind");
+}
+
+}  // namespace tona::cuda
