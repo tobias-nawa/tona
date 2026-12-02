@@ -105,7 +105,8 @@ void IkForward::Impl::attention_core(const Inkling2Visit& v, float* in[3]) {
     IkSlot& S = slots[v.slot];
     const int nh = (int)h.n_head, nkv = (int)h.n_head_kv, hd = (int)h.head_dim, rel = (int)h.rel, kvn = nkv * hd;
     const bool shared = in[1] == in[0];
-    // qx_in is already quantized by the fused RMSNorm inside attention_inputs (k_ik_depth_mix or k_ik_rmsnorm3)
+    // Wide passes fused F16 conversion into attention_inputs; narrow passes run parallel 72-SM Q8 quantize here
+    if (!wide_pass) quantize_q8(qx_in, in[0], (int)h.d, (shared ? 1 : 3) * nt);
     const int vi[3] = {0, shared ? 0 : 1, shared ? 0 : 2};
     const size_t T = (size_t)nt;
     float *q = sc("q", T * nh * hd), *r = sc("r", T * nh * rel), *kp = sc("kp", T * kvn), *vp = sc("vp", T * kvn);
@@ -199,7 +200,8 @@ void IkForward::Impl::attention(const Inkling2Visit& v, float* in[3], float* out
 void IkForward::Impl::moe(const Inkling2Layer& L, float* y, float* out) {
     const int d = (int)h.d, ff = (int)h.expert_ff, nu = (int)h.n_used, nw = nt * nu;  // nw: (token, expert) pairs
     const MoeWeights& w = L.moe;
-    // qx_y is already quantized by the fused RMSNorm in run_visit (k_ik_depth_mix or k_ik_rmsnorm)
+    // Wide passes fused F16 conversion into run_visit; narrow passes run parallel 72-SM Q8 quantize here
+    if (!wide_pass) quantize_q8(qx_y, y, d, nt);
     prof.mark(kPartQuantY);
     int* ids = reinterpret_cast<int*>(sc("ids", (size_t)nw));
     float* wts = sc("wts", (size_t)nw);

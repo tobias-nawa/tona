@@ -118,14 +118,10 @@ const __nv_bfloat16* IkForward::Impl::w16(const TensorInfo& t) {
 }
 
 void IkForward::Impl::bind_quant(IkQuantX& q, int n_vecs, int8_t*& xq, kern::Q8Meta*& meta, __half*& xh) {
-    const size_t n = (size_t)n_vecs * h.d;
-    if (wide_pass) {
-        q.ensure_half(n);
-        xh = q.xh.as<__half>(), xq = nullptr, meta = nullptr;
-    } else {
-        q.ensure(n);
-        xq = q.xq.as<int8_t>(), meta = q.meta.as<kern::Q8Meta>(), xh = nullptr;
-    }
+    xq = nullptr, meta = nullptr, xh = nullptr;
+    if (!wide_pass) return;  // narrow Q8 quant runs across 72 SMs in launch_quantize_q8 (faster than 1-block fusion)
+    q.ensure_half((size_t)n_vecs * h.d);
+    xh = q.xh.as<__half>();
 }
 
 void IkForward::Impl::attach_mix_quant(IkMixArgs& a, IkQuantX& q) {
@@ -295,20 +291,9 @@ void IkForward::Impl::head(int nl) {
     nt = nl;
     mix(block_ptrs(), cur, w32(*m.output_res_query()), 1, x);
     nt = n_all, tok_off = 0;
-    // Output head always uses Q8 matvec (even in wide passes), so fuse Q8 quantize into output RMS norm
-    qx_head.ensure((size_t)nl * d);
-    IkNormArgs na{x,
-                  m.output_norm() ? w32(*m.output_norm()) : nullptr,
-                  x,
-                  (int)d,
-                  nl,
-                  h.rms_eps,
-                  qx_head.xq.as<int8_t>(),
-                  qx_head.meta.as<kern::Q8Meta>(),
-                  nullptr};
-    launch_ik_rmsnorm(na, st);
-    prof.mark(kKindRms);
+    rms(x, m.output_norm(), nl);
     note("result_norm", 0, x, d);
+    quantize_q8(qx_head, x, (int)d, nl);
     // the graph owns the buffers of up to 8 rows; a wider pass (the NLL of a prefill) uses its own, they may grow
     float* lg = sc(nl > 8 ? "logits_wide" : "logits", (size_t)nl * h.vocab);
     float* rows = sc(nl > 8 ? "logits_wide_raw" : "logits_raw", (size_t)nl * h.vocab_real);
