@@ -36,3 +36,21 @@ Size: the decision is whether a new code path of about 150 lines stays; the expe
 below 0.5 %, so three runs per arm and cell decide (4K and 16K, about 15 min of GPU time). Identity: byte-identical NLL file
 (16K prompt, 1,000 steps, `TONA_DETERMINISTIC=1`) and the generated-ids hash against the pipelined sweep, plus a per-layer residual hash
 equal (`TONA_PF_DEBUG_HASH=1`) at 4K.
+
+## Result (RTX 4090 VM, Coder IQ1_M, prefill tok/s, `--prefill-rounds 2`, round 2, 3 runs per arm)
+
+Arms: without (`TONA_CUDA_PF_NOTAIL=1`, the pipelined sweep of #257) against with the batch-major tail path (default).
+
+| Prompt | without | with | gain |
+|---|---|---|---|
+| 4,096 | 2,585 / 2,610 / 2,579 | 2,950 / 2,940 / 2,942 | +13.6 % |
+| 16,384 | 2,165 / 2,155 / 2,155 | 2,407 / 2,410 / 2,416 | +11.7 % |
+
+The plan expected +12 % and +11 %: met. Against main before the whole chain (#232 own GEMM, 1,444 and 1,297 tok/s) the 4K rate is 2.0x and the 16K rate 1.9x.
+Rule 3: byte-identical NLL file (16K prompt, 1,000 steps, `TONA_DETERMINISTIC=1`) against the file of the old order, also with
+`TONA_VRAM_GB=16` (mean nll 7.409363); generated-ids hash of a 4K code prompt equal (a432b7e1e2ec7d08); per-layer residual hash of
+all four chunks equal to the path without the tail at 4K (192 of 192). Quiet check before (02:23) and after (02:44): ok.
+Test conditions as in 2026-12-01-cuda-prefill-copies.md.
+
+Ceiling: the kernel busy time at 4K is 1.33 s (3,080 tok/s); the rate is now 2,945, so the schedule is within 5 % of the compute bound
+of the current kernels. The next lever is therefore in the kernels, not in the copies.
