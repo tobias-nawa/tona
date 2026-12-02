@@ -227,9 +227,9 @@ void Q4PrefillEngine::run_staged_experts(const DevMoe& moe, const HostLayerExps&
         const size_t cnt = std::min<size_t>(kQ4StageBatch, host_exps.size() - base);
         const size_t next_base = base + kQ4StageBatch;
         if (next_base < host_exps.size()) {
-            if (base >= kQ4StageBatch) {
-                cuda_check(cudaStreamWaitEvent(copy_stream_.get(), ev_free_[nxt], 0), "q4 pf wait free");
-            }
+            // always: with sweeps the kernels of the call before may still read this buffer (a wait on an event that
+            // was never recorded returns at once)
+            cuda_check(cudaStreamWaitEvent(copy_stream_.get(), ev_free_[nxt], 0), "q4 pf wait free");
             enqueue_host_batch(he, host_exps, next_base, std::min<size_t>(kQ4StageBatch, host_exps.size() - next_base),
                                nxt);
         }
@@ -286,6 +286,7 @@ void Q4PrefillEngine::moe_experts(uint32_t l, int n_tok, Q4OffloadEngine* offloa
     std::vector<std::pair<int, int>> ring_batch;
     const uint8_t* ring_buf = ring_batch_of(host_exps, ring_batch);
     if (!host_exps.empty() && !ring_buf) {
+        cuda_check(cudaStreamWaitEvent(copy_stream_.get(), ev_free_[0], 0), "q4 pf wait free");
         enqueue_host_batch(he, host_exps, 0, std::min<size_t>(kQ4StageBatch, host_exps.size()), 0);
     }
     GxWeights gw{};
