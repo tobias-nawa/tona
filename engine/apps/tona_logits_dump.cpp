@@ -1,12 +1,15 @@
 // Dumps the logits of a model for a fixed token sequence, teacher-forced, so another engine's logits on the same ids
 // can be compared with them (tools/logits_compare.py). Works for every architecture with a backend or an oracle. Usage:
 // tona-logits-dump MODEL.gguf IDS.txt OUT.bin [--last K] [--width W] [--ctx N] [--oracle] [--max N] [--prefill]
+// [--nll-out FILE]
 //   IDS.txt: token ids separated by white space (tona-tokenize prints them one per line). The ids are fed in passes of
 //   W tokens (default 1, at most 8); the logits of the last K positions (default 64) are written. --oracle runs the CPU
 //   oracle instead of the backend; --max N cuts the sequence to its first N ids; --prefill runs the ids before the last
 //   K through the backend's prefill (one call) and only the last K in passes, so those rows are the decode after a
 //   kernel-prefilled prompt. --trace OUT.bin --trace-pos P[,P...] (oracle only): also writes the named intermediate
 //   tensors at those positions, in the record format of tools/llama_logits_dump.cpp.
+//   --nll-out FILE: also (with --prefill: instead) writes "position -log p of the next id" per line; with --prefill the
+//   whole text goes through the backend's prefill and every row's -log p comes from it.
 // OUT.bin: uint32 vocab, uint32 count, then per position int32 index and vocab float32 (the logits that predict the id
 //   at index + 1).
 #include <algorithm>
@@ -23,6 +26,7 @@
 
 #include "backends/builtin.h"
 #include "base/tona_args.h"
+#include "core/host_logits.h"
 #include "core/registry.h"
 #include "models/model_registry.h"
 #include "models/ref/ref.h"
@@ -34,6 +38,7 @@ struct Options {
     int last = 64, width = 1, max_ids = 1 << 30;
     int64_t ctx = 0;
     bool oracle = false, prefill = false;
+    std::string nll_out = {};
     std::string trace = {};
     std::set<size_t> trace_pos = {};
 };
@@ -51,6 +56,7 @@ bool parse_value(Options& o, const char* name, char* value) {
     if (!std::strcmp(name, "--width")) return o.width = tona::tools::parse_int(value), true;
     if (!std::strcmp(name, "--max")) return o.max_ids = tona::tools::parse_int(value), true;
     if (!std::strcmp(name, "--ctx")) return o.ctx = tona::tools::parse_int64(value), true;
+    if (!std::strcmp(name, "--nll-out")) return o.nll_out = value, true;
     if (!std::strcmp(name, "--trace")) return o.trace = value, true;
     if (!std::strcmp(name, "--trace-pos")) return o.trace_pos = parse_positions(value), true;
     return false;
@@ -71,6 +77,13 @@ Options parse(int argc, char** argv) {
     }
     if (o.width < 1 || o.width > 8) throw std::invalid_argument("--width: 1 to 8");
     return o;
+}
+
+// "position -log p(ids[position + 1])" per line, the input of scripts/nll-pair.py
+void write_nll(const std::string& path, const std::vector<float>& nll, size_t n) {
+    std::ofstream f(path);
+    if (!f) throw std::runtime_error(path + ": cannot write");
+    for (size_t i = 0; i + 1 < n; i++) f << i << ' ' << nll[i] << '\n';
 }
 
 std::vector<int32_t> read_ids(const std::string& path, int max_ids) {
@@ -136,6 +149,13 @@ void run_backend(const tona::ModelBase& model, const Options& o, const std::vect
     std::fprintf(stderr, "backend %s, %zu ids, passes of %d\n", be->info().name.c_str(), ids.size(), o.width);
     const size_t vocab = model.moe_shape().vocab;
     size_t start = 0;
+    if (o.prefill && !o.nll_out.empty()) {  // the whole text through the prefill, -log p of every token
+        std::vector<float> nll;
+        be->prefill(ids.data(), (int)ids.size(), &nll);
+        write_nll(o.nll_out, nll, ids.size());
+        return;
+    }
+    std::vector<float> nll(ids.size(), 0.0f);
     if (o.prefill) {
         start = ids.size() > (size_t)o.last ? ids.size() - (size_t)o.last : 0;
         const auto t0 = std::chrono::steady_clock::now();
@@ -146,10 +166,15 @@ void run_backend(const tona::ModelBase& model, const Options& o, const std::vect
     for (size_t i = start; i < ids.size(); i += (size_t)o.width) {
         const int nb = (int)std::min<size_t>((size_t)o.width, ids.size() - i);
         const float* lg = be->forward(&ids[i], nb);
-        for (int j = 0; j < nb; j++) dump.row(i + (size_t)j, lg + (size_t)j * vocab);
+        for (int j = 0; j < nb; j++) {
+            dump.row(i + (size_t)j, lg + (size_t)j * vocab);
+            if (!o.nll_out.empty() && i + (size_t)j + 1 < ids.size())
+                nll[i + (size_t)j] = (float)tona::backend::neg_log_p(lg + (size_t)j * vocab, vocab, ids[i + j + 1]);
+        }
         be->commit(nb);
         if ((i / o.width + 1) % 256 == 0) std::fprintf(stderr, "%zu/%zu\n", i + (size_t)nb, ids.size());
     }
+    if (!o.nll_out.empty()) write_nll(o.nll_out, nll, ids.size());
 }
 
 int run(int argc, char** argv) {

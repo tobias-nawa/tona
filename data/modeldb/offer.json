@@ -104,15 +104,17 @@
       "task": "coding",
       "hw_class": "mac-32gb",
       "recommended": "coder-iq1_m",
-      "reason": "Coder: the model the Metal backend runs today; the speed is estimated from the M1 Max 32 GB measurement.",
-      "source": "data/modeldb/models/qwen3.8-flash-next-gsq-rco-coder-iq1_m.json"
+      "alternative": "ornith-1.5-35b-a3b",
+      "reason": "Coder: best measured agent for C#, JavaScript and Python. Ornith: better at Rust and faster on Metal; speeds estimated from the M1 Max 32 GB measurements.",
+      "source": "research/measurements/2026-11-27-mac-attend-group.md"
     },
     {
       "task": "coding",
       "hw_class": "mac-64gb",
       "recommended": "coder-iq1_m",
-      "reason": "Coder: the model the Metal backend runs today; the speed is estimated from the M1 Max 32 GB measurement.",
-      "source": "data/modeldb/models/qwen3.8-flash-next-gsq-rco-coder-iq1_m.json"
+      "alternative": "ornith-1.5-35b-a3b",
+      "reason": "Coder: best measured agent for C#, JavaScript and Python. Ornith: better at Rust and faster on Metal; speeds estimated from the M1 Max 32 GB measurements.",
+      "source": "research/measurements/2026-11-27-mac-attend-group.md"
     },
     {
       "task": "knowledge",
@@ -127,6 +129,20 @@
       "recommended": "nemotron-bolt-74b-a9b-24gb",
       "reason": "Bolt: fits 16 GB VRAM and 32 GB RAM (experts via page cache or tiered pins; emulated on the reference). There is no alternative yet.",
       "source": "research/measurements/2026-10-27-ram-limit.md"
+    },
+    {
+      "task": "knowledge",
+      "hw_class": "mac-32gb",
+      "recommended": "nemotron-bolt-74b-a9b-24gb",
+      "reason": "Bolt: the largest model that fits 32 GB unified memory; coding is not shown. Speed estimated from the M1 Max 32 GB measurements.",
+      "source": "research/measurements/2026-11-27-mac-bolt-anchors.md"
+    },
+    {
+      "task": "knowledge",
+      "hw_class": "mac-64gb",
+      "recommended": "nemotron-bolt-74b-a9b-24gb",
+      "reason": "Bolt: the largest model that fits the Metal backend today; coding is not shown. Speed estimated from the M1 Max 32 GB measurements.",
+      "source": "research/measurements/2026-11-27-mac-bolt-anchors.md"
     }
   ],
   "models": {

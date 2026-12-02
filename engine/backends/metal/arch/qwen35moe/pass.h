@@ -45,7 +45,8 @@ struct PassIn {
     Buf logits;            // [nb][vocab]; no buffer: the LM head is skipped
     bool prefill = false;  // GEMMs and tiled attention; nb up to the chunk
     const BatchSlot* batch = nullptr;
-    int n_batch = 0;  // > 0: batched multi-sequence decode over batch[0..n_batch), sum(nb) == in.nb
+    int n_batch = 0;            // > 0: batched multi-sequence decode over batch[0..n_batch), sum(nb) == in.nb
+    bool split_backup = false;  // read recurrent state from live and write to backup (zero-blit speculative pass)
 };
 
 // One pass of the MTP layer (blk.<n_layer>, engine/backends/hip/models/qwen35moe/mtp.cpp): entries [pos, pos + nb). The
@@ -94,6 +95,7 @@ private:
     struct DnIn {
         Buf qkv, alpha, beta;
         int nb = 0;
+        Buf out;
     };
     MvConfig mv_config() const;
     void mv(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, int nb);
@@ -101,7 +103,8 @@ private:
     void add(Dispatch& d, int nb);
     void copy_f32(Dispatch& d, const Buf& src, const Buf& dst, uint32_t n);
     void deltanet(Dispatch& d, const Qwen35Layer& L, int i, State& st, const PassIn& in);
-    void dn_recur(Dispatch& d, const DeltaNetWeights& w, int i, Recurrent& r, const DnIn& in, const Buf& out);
+    void dn_recur(Dispatch& d, const DeltaNetWeights& w, int i, const Recurrent& r_in, Recurrent& r_out,
+                  const DnIn& in);
     void attention(Dispatch& d, const Qwen35Layer& L, int i, State& st, const PassIn& in);
     // K (normed, roped) and V of the pass's tokens into the cache of attention slot i
     void attention_kv(Dispatch& d, const GatedAttentionWeights& w, int i, State& st, const PassIn& in);
@@ -117,7 +120,7 @@ private:
     void moe(Dispatch& d, const MoeWeights& w, int nb);
     void shared_expert(Dispatch& d, const MoeWeights& w, int nb);
     void write_positions(int64_t pos, int nb, int row0 = 0);
-    void part(Dispatch& d, const char* name) {
+    void part(Dispatch& d, const char* name) const {
         if (split) d.enc = split(name);
     }
 
@@ -137,8 +140,9 @@ private:
     // Decode attention: [token][head][part][hd | max | sum]; TONA_METAL_ATTN_GROUP (backend/metal/pass.h)
     Buf attn_part_;
     bool attn_group_ = true;
-    bool prefill_tiled_ = true;  // TONA_METAL_PREFILL_TILED (backend/metal/pass.h)
-    Buf bits_;                   // prefill attention fallback: every block selected (attend_t)
+    bool prefill_tiled_ = true;   // TONA_METAL_PREFILL_TILED (backend/metal/pass.h)
+    bool moe_group_fast_ = true;  // TONA_METAL_MOE_GROUP_FAST (parallel simdgroup prefix scan)
+    Buf bits_;                    // prefill attention fallback: every block selected (attend_t)
     uint32_t parts_cap_ = 0;
     int mtp_kv_ = -1;  // attention slot of the MTP layer; -1: none
     MtpBufs mb_;

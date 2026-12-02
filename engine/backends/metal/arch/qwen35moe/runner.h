@@ -29,7 +29,7 @@ struct Layout {
     uint64_t recurrent = 0;  // all buffers of one Recurrent
     uint64_t kv = 0;         // one position of K (or V) in one attention layer
     uint32_t n_attn = 0;
-    uint64_t kv_row() const { return n_attn * 2 * kv; }
+    uint64_t kv_row() const { return (uint64_t)n_attn * 2 * kv; }
 };
 
 class Runner {
@@ -101,6 +101,7 @@ private:
     // TONA_METAL_HPASS_PER_SLOT=0 restores the single shared fw_ (stale h on slots 0..k-2 in multi-slot decode) for A/B
     bool hpass_per_slot_ = env::integer("TONA_METAL_HPASS_PER_SLOT", 1) != 0;
     bool batch_multi_ = env::integer("TONA_METAL_BATCH_MULTI", 1) != 0;
+    bool fast_rollback_ = env::integer("TONA_METAL_FAST_ROLLBACK", 1) != 0;
     int64_t mtp_passes_ = 0, mtp_stale_ = 0;
 };
 

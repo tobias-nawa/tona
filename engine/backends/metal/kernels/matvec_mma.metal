@@ -63,4 +63,5 @@ MVM(Q6K)
 MVM(Q6KT)
 MVM(IQ4XS)
 MVM(IQ4NL)
+MVM(NVFP4)
 // clang-format on

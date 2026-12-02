@@ -2,21 +2,25 @@
 // per token, in order. Needs ops.metal (sigmoidf, siluf, softplusf, tg_sum). Head dim 128 (checked on the host).
 
 // Causal depthwise conv over [kconv - 1 old inputs; current] with SiLU; then the window moves by one; token by token.
-// Weight (k, c) at c * kconv + k; window [kconv - 1][ch], oldest first; qkv and out [nb][ch].
-kernel void dn_conv(device const float* qkv [[buffer(0)]], device float* win [[buffer(1)]],
-                    device const float* w [[buffer(2)]], device float* out [[buffer(3)]],
-                    constant DnParams& P [[buffer(4)]], uint c [[thread_position_in_grid]]) {
+// Split win_in/win_out allows zero-blit speculative passes (win_in == win_out runs in-place).
+kernel void dn_conv(device const float* qkv [[buffer(0)]], device const float* win_in [[buffer(1)]],
+                    device float* win_out [[buffer(2)]], device const float* w [[buffer(3)]],
+                    device float* out [[buffer(4)]], constant DnParams& P [[buffer(5)]],
+                    uint c [[thread_position_in_grid]]) {
     if (c >= P.ch) return;
     const uint K = P.kconv;
+    float wr[3];
+    for (uint k = 0; k + 1 < K; ++k) wr[k] = win_in[k * P.ch + c];
     for (uint t = 0; t < P.nb; ++t) {
         const float in = qkv[t * P.ch + c];
         float acc = 0.f;
-        for (uint k = 0; k + 1 < K; ++k) acc += w[c * K + k] * win[k * P.ch + c];
+        for (uint k = 0; k + 1 < K; ++k) acc += w[c * K + k] * wr[k];
         acc += w[c * K + K - 1] * in;
         out[t * P.ch + c] = siluf(acc);
-        for (uint k = 0; k + 2 < K; ++k) win[k * P.ch + c] = win[(k + 1) * P.ch + c];
-        win[(K - 2) * P.ch + c] = in;
+        for (uint k = 0; k + 2 < K; ++k) wr[k] = wr[k + 1];
+        wr[K - 2] = in;
     }
+    for (uint k = 0; k + 1 < K; ++k) win_out[k * P.ch + c] = wr[k];
 }
 
 // L2 norm per head of q and k (the first 2 nk heads of each token's conv output): rms_norm(eps / 128) / sqrt(128)
@@ -36,17 +40,20 @@ kernel void dn_l2(device float* x [[buffer(0)]], constant DnParams& P [[buffer(1
 // The 8 rows go through each token together: they share k, q, alpha and beta, and their independent sums hide each
 // other's latency; every row's operations keep their order, so the result is the same as row by row.
 // alpha = exp(softplus(a + dt) * A), beta = sigmoid(b); a, b [nb][nv], o [nb][nv][128].
-kernel void dn_step(device float* state [[buffer(0)]], device const float* conv [[buffer(1)]],
-                    device const float* a [[buffer(2)]], device const float* b [[buffer(3)]],
-                    device const float* dt [[buffer(4)]], device const float* A [[buffer(5)]],
-                    device float* o [[buffer(6)]], constant DnParams& P [[buffer(7)]],
-                    uint2 tg [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]],
-                    uint nsg [[simdgroups_per_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
+kernel void dn_step(device const float* state_in [[buffer(0)]], device float* state_out [[buffer(1)]],
+                    device const float* conv [[buffer(2)]], device const float* a [[buffer(3)]],
+                    device const float* b [[buffer(4)]], device const float* dt [[buffer(5)]],
+                    device const float* A [[buffer(6)]], device float* o [[buffer(7)]],
+                    constant DnParams& P [[buffer(8)]], uint2 tg [[threadgroup_position_in_grid]],
+                    uint sg [[simdgroup_index_in_threadgroup]], uint nsg [[simdgroups_per_threadgroup]],
+                    uint lane [[thread_index_in_simdgroup]]) {
     const uint j = tg.y, kh = j % P.nk;
     const uint v0 = (tg.x * nsg + sg) * 8;
-    device float4* rows = (device float4*)(state + (ulong(j) * 128 + v0) * 128) + lane;
+    const ulong off = (ulong(j) * 128 + v0) * 128;
+    device const float4* rows_in = (device const float4*)(state_in + off) + lane;
+    device float4* rows_out = (device float4*)(state_out + off) + lane;
     float4 s[8];
-    for (uint r = 0; r < 8; ++r) s[r] = rows[r * 32];
+    for (uint r = 0; r < 8; ++r) s[r] = rows_in[r * 32];
     for (uint t = 0; t < P.nb; ++t) {
         device const float* ct = conv + t * P.ch;
         const float alpha = exp(softplusf(a[t * P.nv + j] + dt[j]) * A[j]);
@@ -63,7 +70,7 @@ kernel void dn_step(device float* state [[buffer(0)]], device const float* conv 
         }
         if (lane < 8) o[(t * P.nv + j) * 128 + v0 + lane] = ov[lane] * (1.0f / sqrt(128.0f));
     }
-    for (uint r = 0; r < 8; ++r) rows[r * 32] = s[r];
+    for (uint r = 0; r < 8; ++r) rows_out[r * 32] = s[r];
 }
 
 // Per V head of every token (o and z [nb][nv][128]): RMS norm with the weight as it is (not 1 + w), then the sigmoid

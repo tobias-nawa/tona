@@ -23,13 +23,14 @@ void Pass::mamba2(Dispatch& d, const NemotronLayer& L, int i, State& st, const P
     mv(d, w_.mat(w.in_proj), xn_, zx, nb);
     scaled(d, w.in_scale, zx, in_dim_ * nb);
     if (in.n_batch == 0) {
-        ssm_recur(d, w, i, st.live, {zx, ys_, nb});
+        ssm_recur(d, w, i, st.live, in.split_backup ? st.backup : st.live, {zx, ys_, nb});
     } else {
         for (int j = 0; j < in.n_batch; j++) {
             const BatchSlot& b = in.batch[j];
             const Buf sz = zx_.at((uint64_t)b.row0 * in_dim_ * 4);
             if (b.nb > 1) copy_f32(d, sz, b.st->keep_zx[i], (uint32_t)b.nb * in_dim_);
-            ssm_recur(d, w, i, b.st->live, {sz, ys_.at((uint64_t)b.row0 * h_.ssm_inner * 4), b.nb});
+            Recurrent& dst = (in.split_backup && b.nb > 1) ? b.st->backup : b.st->live;
+            ssm_recur(d, w, i, b.st->live, dst, {sz, ys_.at((uint64_t)b.row0 * h_.ssm_inner * 4), b.nb});
         }
     }
     const M2Params p{in_dim_,      h_.ssm_inner,  conv_dim_,   h_.ssm_heads, h_.ssm_head_dim(),
@@ -39,12 +40,14 @@ void Pass::mamba2(Dispatch& d, const NemotronLayer& L, int i, State& st, const P
     scaled(d, w.out_scale, y_, h_.d * nb);
 }
 
-void Pass::ssm_recur(Dispatch& d, const Mamba2Weights& w, int i, Recurrent& r, const SsmIn& in) {
+void Pass::ssm_recur(Dispatch& d, const Mamba2Weights& w, int i, const Recurrent& r_in, Recurrent& r_out,
+                     const SsmIn& in) {
     const M2Params p{in_dim_,      h_.ssm_inner,  conv_dim_,   h_.ssm_heads,    h_.ssm_head_dim(),
                      h_.ssm_state, h_.ssm_groups, h_.ssm_conv, (uint32_t)in.nb, h_.rms_eps};
-    d.run("m2_conv", {in.zx, r.win[i], w_.vec(w.conv1d), w_.vec(w.conv1d_bias), xbc_}, p, n1(ceil_div(conv_dim_, 256)),
-          n1(256));
-    d.run("m2_scan", {r.state[i], xbc_, in.zx, w_.vec(w.dt_bias), w_.vec(w.a), w_.vec(w.dskip), in.out}, p,
+    d.run("m2_conv", {in.zx, r_in.win[i], r_out.win[i], w_.vec(w.conv1d), w_.vec(w.conv1d_bias), xbc_}, p,
+          n1(ceil_div(conv_dim_, 256)), n1(256));
+    d.run("m2_scan",
+          {r_in.state[i], r_out.state[i], xbc_, in.zx, w_.vec(w.dt_bias), w_.vec(w.a), w_.vec(w.dskip), in.out}, p,
           MTLSizeMake(h_.ssm_head_dim() / 8, h_.ssm_heads, 1), n1(256));
 }
 
@@ -55,7 +58,7 @@ void Pass::replay_ssm(id<MTLComputeCommandEncoder> enc, State& st, int m) {
         const NemotronLayer& L = m_.layers()[l];
         if (L.kind != BoltBlockKind::Mamba2) continue;
         const int i = slot_of_layer_[l];
-        ssm_recur(d, L.ssm, i, st.live, {st.keep_zx[i], ys_, m});
+        ssm_recur(d, L.ssm, i, st.live, st.live, {st.keep_zx[i], ys_, m});
     }
 }
 
@@ -129,7 +132,7 @@ void Pass::attention(Dispatch& d, const NemotronLayer& L, int i, State& st, cons
             if (t > 0) part(d, "attend");
             const AttnFParams p{nh, nkv, hd, (uint32_t)in.pos, t, nb, scale};
             d.run("attend_flat", {q_, st.kv_k[i], st.kv_v[i], o_}, p, MTLSizeMake(std::min(ATTN_SLICE, nb - t), nkv, 1),
-                  n1(32 * (nh / nkv)));
+                  n1(uint64_t{32} * (nh / nkv)));
         }
     } else {
         attend_decode(d, nkv, i, st, in);
@@ -161,8 +164,8 @@ void Pass::experts(Dispatch& d, const NemotronLayer& L, int nb) {
     const uint32_t used = L.n_used, slots = used * nb, lat = h_.latent;
     const bool grouped = gemm_ || nb > 1;  // a single token has one slot per expert
     if (grouped)
-        d.run("moe_group", {ids_, goff_, perm_, glist_}, GroupParams{L.n_expert, slots, gemm_ ? 0u : mvc_.mvg_split},
-              n1(1), n1(1024));
+        d.run(moe_group_fast_ ? "moe_group_fast" : "moe_group", {ids_, goff_, perm_, glist_},
+              GroupParams{L.n_expert, slots, gemm_ ? 0u : mvc_.mvg_split}, n1(1), n1(1024));
     const Groups g{goff_, perm_, glist_};
     MvConfig c = mv_config();
     c.n_used = used;

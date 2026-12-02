@@ -1,5 +1,5 @@
 // The Backend of nemotron_h_moe (Bolt) on Metal: passes of up to BMAX tokens, TONA_SEQS slots, save points and
-// stashes, prefill in chunks. Bolt has no MTP layer; DFlash is not supported (both throw or report none, as the
+// stashes, prefill in chunks, and DFlash + LiLiCorr speculative drafting. Bolt has no MTP layer (throws, as the
 // interface allows, docs/backends/README.md#interface-contract). The structure follows arch/qwen35moe/backend.mm.
 #include <crt_externs.h>
 
@@ -41,19 +41,39 @@ int chunk_from_env() { return (int)std::clamp<int64_t>(env::integer("TONA_PREFIL
 
 constexpr int REST_TICKS = 8;  // 2 s of idle time (a tick every 250 ms) before the idle fit starts
 
+nh::RunnerCfg runner_cfg(const backend::CreateOptions& o) {
+    return {o.max_ctx, seqs_from_env(), chunk_from_env(), o.drafter, o.feat_layers};
+}
+
+// Pass costs of Bolt 74B-A9B on the M1 Max at 3,500-token depth with mvm_NVFP4, medians of 3 rounds
+// (tona-bench, research/measurements/2026-11-28-mac-bolt-lilicorr.md); dflash_drf is the single-CB DFlash + GPU
+// LiLiCorr time (14.5 ms, or 235 ms with TONA_LILICORR_CPU=1).
+const backend::PassCosts& bolt_pass_costs() {
+    static const backend::PassCosts c = [] {
+        const double ms[backend::BMAX + 1] = {0, 48.3, 63.2, 86.2, 89.3, 102.1, 117.4, 130.6, 142.6};
+        backend::PassCosts p;
+        std::copy(ms, ms + backend::BMAX + 1, p.pass);
+        std::copy(ms, ms + backend::BMAX + 1, p.multi);
+        std::copy(ms, ms + backend::BMAX + 1, p.dflash_pass);
+        p.dflash_drf = env::flag("TONA_LILICORR_CPU") ? 235.0 : 14.5;
+        const char* v = env::text("TONA_METAL_SERIAL_MULTI");
+        p.serial_multi = (!v || !*v || std::strcmp(v, "auto") == 0) ? !batch_multi_from_env()
+                                                                    : env::integer("TONA_METAL_SERIAL_MULTI", 1) != 0;
+        return p;
+    }();
+    return c;
+}
+
 class NemotronHBackend final : public backend::Backend {
 public:
     NemotronHBackend(const NemotronHMoeModel& m, const backend::CreateOptions& o)
-        : w_(dev_, m.gguf()),
-          run_(dev_, w_, m, o.max_ctx, seqs_from_env(), chunk_from_env()),
-          max_ctx_(o.max_ctx),
-          vocab_(m.hp().vocab) {
-        if (o.drafter || !o.feat_layers.empty()) unsupported("the DFlash drafter");
+        : w_(dev_, m.gguf()), run_(dev_, w_, m, runner_cfg(o)), max_ctx_(o.max_ctx), vocab_(m.hp().vocab) {
         if (o.mtp) unsupported("an MTP head file");
         dev_.keepalive_reads(w_.buffers());
         info_.name = device_name(dev_.dev());
         info_.vram_bytes = w_.mapped_bytes() + dev_.allocated();
-        info_.kv_bytes = run_.seqs() * (3 * run_.layout().recurrent + max_ctx_ * run_.layout().kv_row());
+        info_.kv_bytes =
+            run_.seqs() * (3 * run_.layout().recurrent + max_ctx_ * run_.layout().kv_row() + 2 * run_.dring_bytes());
         // TONA_METAL_COSTS: 0 (default for Bolt until its A/B is measured) the table of the reference; 1 the costs
         // derived from timed passes (backend/calibrate_costs.h), from the cache of an earlier start, else in the idle
         // time while the table stands; 2 derived at the start. Not under TONA_DETERMINISTIC=1: its numbers are timings
@@ -141,16 +161,27 @@ public:
     }
     bool snap_fits(const backend::HostSnap& s) const override { return run_.snap_fits(s); }
     size_t state_bytes() const override { return run_.layout().recurrent + 4; }
-    size_t dring_bytes() const override { return 0; }
+    size_t dring_bytes() const override { return run_.dring_bytes(); }
     size_t kv_row_bytes() const override { return run_.layout().kv_row(); }
 
     int seqs() const override { return run_.seqs(); }
     int slot() const override { return run_.slot(); }
     void use_slot(int s) override { run_.use(s); }
 
-    void draft(int, const float*, int) override { unsupported("the DFlash drafter"); }
-    const float* draft_logits() const override { return nullptr; }
-    const float* draft_gate() const override { return nullptr; }
+    void draft(int m, const float* emb, int nb) override { run_.draft(m, emb, nb); }
+    const float* draft_logits() const override { return run_.draft_logits(); }
+    const float* draft_gate() const override { return run_.draft_gate(); }
+    const float* draft_hidden() const override { return run_.draft_hidden(); }
+    const float* draft_anchor() const override { return run_.draft_anchor(); }
+    bool draft_lilicorr_result(std::vector<int32_t>& tokens, std::vector<float>& probs) const override {
+        const int32_t* t = run_.draft_tokens();
+        const float* p = run_.draft_probs();
+        if (!t || !p) return false;
+        tokens.assign(t, t + run_.draft_picks());
+        probs.assign(p, p + run_.draft_picks());
+        return true;
+    }
+    const backend::PassCosts* pass_costs() const override { return derived_ ? &costs_ : &bolt_pass_costs(); }
     bool has_mtp() const override { return false; }
     backend::MtpPick mtp_fill(int32_t) override { unsupported("the MTP layer"); }
     backend::MtpPick mtp_step(int32_t) override { unsupported("the MTP layer"); }
@@ -159,8 +190,6 @@ public:
     const float* mtp_logits() const override { return nullptr; }
     size_t mtp_rows() const override { return 0; }
     int32_t mtp_token(size_t) const override { return -1; }
-    // nullptr until costs are derived: the server keeps the reference's table
-    const backend::PassCosts* pass_costs() const override { return derived_ ? &costs_ : nullptr; }
 
 private:
     // From the cache of an earlier start, else at the start (`now`) or in the idle time. The scan prior is the bytes of
@@ -185,12 +214,15 @@ private:
                      std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
     }
 
-    // Bolt has no MTP step or fill and no table of its own: the derived terms are the whole table, and the batched pass
-    // is on or off as the runner says
+    // The derived numbers replace those of the table; the DFlash drafter time and the mode of the batched pass stay
     void adopt(const backend::PassCosts& c, const char* from) {
         const unsigned revision = costs_.revision + 1;
-        costs_ = c;
-        costs_.serial_multi = !batch_multi_from_env();
+        costs_ = bolt_pass_costs();
+        std::copy(c.pass, c.pass + backend::BMAX + 1, costs_.pass);
+        std::copy(c.multi, c.multi + backend::BMAX + 1, costs_.multi);
+        std::copy(c.pass, c.pass + backend::BMAX + 1, costs_.dflash_pass);
+        costs_.multi_slot = c.multi_slot, costs_.depth_ms = c.depth_ms, costs_.scan_ms = c.scan_ms;
+        costs_.reject_ms = c.reject_ms, costs_.reject_token_ms = c.reject_token_ms;
         costs_.revision = revision;
         derived_ = true;
         std::fprintf(stderr,

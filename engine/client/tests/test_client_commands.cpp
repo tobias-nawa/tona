@@ -10,6 +10,7 @@
 #include "core/context_plan.h"
 #include "core/module.h"
 #include "core/policy/use_policy.h"
+#include "core/sys.h"
 
 using namespace tona::client;
 using namespace tona::test;
@@ -332,6 +333,27 @@ void test_doctor_checks_pure() {
     EXPECT(bad == 5);  // binaries, models, port, unit, ram
 }
 
+// The ROCm toolchain check belongs to the HIP backend; paths print with one separator
+void test_doctor_windows_facts() {
+    EXPECT(toolchain_needed(false, &tona::install::hip_gfx1200_module()));
+    EXPECT(!toolchain_needed(true, &tona::install::hip_gfx1200_module()));
+    EXPECT(!toolchain_needed(false, &tona::install::metal_apple_module()));
+    EXPECT(!toolchain_needed(false, nullptr));  // an NVIDIA machine has no module yet
+    EXPECT(tona::install::with_separator("C:\\tona/work/profile/x.bin", '\\') == "C:\\tona\\work\\profile\\x.bin");
+    EXPECT(tona::install::with_separator("C:\\tona/work", '/') == "C:/tona/work");
+    Facts f;
+    f.server_binary_exists = true, f.toolchain_needed = false, f.model_present = true, f.drafter_present = true;
+    for (const Check& c : run_checks(f)) EXPECT(c.name != "toolchain");
+    TempDir dir("cmd-doctor-facts");
+    tona::install::Settings s;
+    s.model = "coder-iq1_m", s.port = 1;  // closed port: avoids probing a running local server
+    const Facts co = gather_facts(Env::for_checkout(dir.path().string()), s);
+    EXPECT(!co.release && has(co.toolchain_path, "hipconfig") && has(co.profile_path, "coder-iq1_m.bin"));
+    const Facts rel = gather_facts(Env::for_release(dir.path().string()), s);
+    EXPECT(rel.release && !rel.toolchain_needed && has(rel.profile_path, "profiles") &&
+           has(rel.profile_path, "coder-iq1_m.bin"));
+}
+
 // The offer of the test with a licence on Bolt, the model that is not on the disk
 void licence_on_bolt(Rig& r) {
     r.svc.offer = [] {
@@ -418,6 +440,7 @@ void test_models_get_json() {
 int main(int argc, char** argv) {
     g_data = argc > 1 ? argv[1] : ".";
     return run("client_commands", [] {
+        test_doctor_windows_facts();
         test_status();
         test_status_unified_memory();
         test_models();

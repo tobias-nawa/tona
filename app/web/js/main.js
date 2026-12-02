@@ -140,6 +140,7 @@ function phone() {
   $("back").addEventListener("click", () => screen("list"));
   $("settings-open-phone").addEventListener("click", openSettings);
   $("settings-open-notes").addEventListener("click", openSettings);
+  $("settings-open-sources").addEventListener("click", openSettings);
   $("canvas-open").addEventListener("click", () => $("canvas-sheet").showModal());
   $("more").addEventListener("click", () => $("chat-sheet").showModal());
   $("sheet-rename").addEventListener("click", () => {

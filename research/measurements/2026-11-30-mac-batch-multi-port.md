@@ -99,13 +99,11 @@ Per slot, production numerics, `4K x 4`, round 1 (from `ornith-4096x4-b*.log`): 
 slot with the 3457-token prompt differs).
 
 Finding: the drop is not rounding and not a wrongly fed draft state. It appears with equal text under
-`TONA_DETERMINISTIC=1`, in every slot. Cause is the budget of the batched pass: it holds at most `BMAX = 8` tokens
-across all slots. `Generator::allocate` shares them by expected acceptance and the cost table (`PassCosts::multi`; the
-Metal table is the single-slot pass cost), and `cap = BMAX / slots` trims only fixed blocks (history, thinking close,
-probe) to their equal share (`generator.cpp`, `share = go.size() > 1 && !serial_multi_`). At 4 slots the pass has 8
-tokens, 2 per slot, one draft each; with 2 slots the budget is 4 per slot and tokens per pass is unchanged (1.92 against
-1.90). The serial path plans each slot up to the full width on its own and pays one pass per slot. The +50 % is
-therefore net of the shared budget; whether a different allocation gains more is the question of #165.
+`TONA_DETERMINISTIC=1`, in every slot. Cause is the scheduling of the batched path: `Generator` plans
+`cap = BMAX / slots` tokens per slot when slots share one pass (`generator.cpp`, `share = go.size() > 1 &&
+!serial_multi_`), so 4 slots get 2 tokens (one draft) each, while b0 plans each slot up to the full draft width.
+With 2 slots the cap is 4 and tokens per pass is unchanged (1.92 against 1.90). The +50 % is therefore net of a width
+cap; a cap that gives unused budget to slots with high acceptance is a possible gain, not done here.
 
 The text difference of production numerics (`16K x 2`, `4K x 4`: one slot) is the verify pass at another batch width
 taking another float path at a near tie; under `TONA_DETERMINISTIC=1` it is gone. The rule-3 teacher-forced Delta NLL
@@ -115,8 +113,8 @@ class as the existing width-boundary effect of `forward` at other widths.
 Decision: no Ornith quality gate is added, because the outputs are bit-identical under `TONA_DETERMINISTIC=1` in both
 shapes and the production difference is a verify-width rounding, not a state error.
 
-Decision: the allocation stays as it is in this PR, because changing the draft planning alters acceptance and needs its
-own plan and measurement (#165).
+Decision: the width cap stays as it is in this PR, because changing the draft planning alters acceptance and needs its
+own plan and measurement; listed as an idea.
 
 ### Test conditions
 

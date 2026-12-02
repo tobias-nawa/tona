@@ -97,9 +97,9 @@ jobs:
         id: areas
         env:
           EVENT: ${{ github.event_name }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          BASE_REF: ${{ github.base_ref }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
-        run: scripts/ci-changes.sh "$EVENT" "$PR_BASE" "$PR_HEAD"
+        run: scripts/ci-changes.sh "$EVENT" "$(scripts/pr-base.sh "$EVENT" "$BASE_REF")" "$PR_HEAD"
 
   engine-cpu-tests:
     needs: changes
@@ -287,12 +287,12 @@ jobs:
       - name: clang-tidy on the changed host sources (pull request) or on every one (main)
         env:
           EVENT: ${{ github.event_name }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          BASE_REF: ${{ github.base_ref }}
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           # A pull request lints what it changed (a changed header through the sources that include it), as `just lint`
           # does; main is linted in full after every merge, so a finding outside the change still surfaces there.
-          if [ "$EVENT" = pull_request ]; then scope=(--base "$PR_BASE"); else scope=(--all); fi
+          if [ "$EVENT" = pull_request ]; then scope=(--base "$(scripts/pr-base.sh "$EVENT" "$BASE_REF")"); else scope=(--all); fi
           python3 tools/gates/tidy.py --system "${scope[@]}" -j4 --engine-db build/engine --installer-db build/installer
 
   hardening:
@@ -528,9 +528,12 @@ jobs:
           /opt/venv/bin/pip install --require-hashes -r tools/tests/requirements.txt
       - name: Coverage and gates
         env:
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
         run: |
           base=()
+          git config --global --add safe.directory "$GITHUB_WORKSPACE" # the container user does not own the checkout
+          PR_BASE="$(scripts/pr-base.sh "$EVENT" "$BASE_REF")"
           if [ -n "$PR_BASE" ]; then base=(--base "$PR_BASE"); fi
           useradd --create-home ci
           chown -R ci "$GITHUB_WORKSPACE" /opt/ccache # ci builds, so it writes the cache too

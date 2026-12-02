@@ -81,17 +81,19 @@ void Runner::use(int s) {
 // A decode pass is short (tens of ms): one command buffer
 void Runner::run(Slot& s, const int32_t* tok, int nb, const Buf& logits, bool backup) {
     fw_ = {&s, s.pos, nb};
+    const bool split = backup && fast_rollback_;
     @autoreleasepool {
         id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
-        if (backup) blit_all(cb, s.st.live, s.st.backup);
+        if (backup && !split) blit_all(cb, s.st.live, s.st.backup);
         id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
-        const PassIn in{tok, nb, s.pos, logits, false};
+        const PassIn in{tok, nb, s.pos, logits, false, nullptr, 0, split};
         pass_.begin(enc, in);
         for (uint32_t l = 0; l < pass_.layers(); l++) pass_.layer(enc, s.st, in, l);
         pass_.finish(enc, in);
         [enc endEncoding];
         finish(cb);
     }
+    if (split) std::swap(s.st.live, s.st.backup);
     if (hpass_per_slot_ && has_mtp()) {
         const uint64_t n = (uint64_t)nb * m_.hp().d;
         const float* R = pass_.residual().f32();
@@ -112,18 +114,23 @@ void Runner::run_batch(const int* slots, const int* n, int k, const int32_t* tok
         total += n[i];
     }
     fw_ = {slots_[slots[0]].get(), batch[0].pos, n[0]};
+    const bool split = backup && fast_rollback_;
     @autoreleasepool {
         id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
-        for (int i = 0; i < k; i++)
-            if (backup && n[i] > 1) blit_all(cb, batch[i].st->live, batch[i].st->backup);
+        if (backup && !split)
+            for (int i = 0; i < k; i++)
+                if (n[i] > 1) blit_all(cb, batch[i].st->live, batch[i].st->backup);
         id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
-        const PassIn in{tok, total, 0, logits_, false, batch, k};
+        const PassIn in{tok, total, 0, logits_, false, batch, k, split};
         pass_.begin(enc, in);
         for (uint32_t l = 0; l < pass_.layers(); l++) pass_.layer(enc, *batch[0].st, in, l);
         pass_.finish(enc, in);
         [enc endEncoding];
         finish(cb);
     }
+    if (split)
+        for (int i = 0; i < k; i++)
+            if (n[i] > 1) std::swap(batch[i].st->live, batch[i].st->backup);
     const uint64_t d = m_.hp().d;
     const float* R = pass_.residual().f32();
     for (int i = 0; i < k; i++) {
@@ -170,9 +177,10 @@ void Runner::commit(int m) {
     const int nb = (int)s.pass.size();
     if (m < 1 || m > nb) throw std::logic_error("Metal backend: commit outside 1..nb of the pass");
     if (m < nb) {
+        if (fast_rollback_) std::swap(s.st.live, s.st.backup);
         @autoreleasepool {
             id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
-            blit_all(cb, s.st.backup, s.st.live);
+            if (!fast_rollback_) blit_all(cb, s.st.backup, s.st.live);
             id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
             pass_.replay_dn(enc, s.st, m);
             [enc endEncoding];
@@ -305,7 +313,7 @@ void Runner::stash(backend::HostSnap& out) const {
     for (const Buf& b : buffers(s.st.saved)) std::memcpy(p, b.b.contents, b.b.length), p += b.b.length;
     std::memset(p, 0, 4);
     const uint64_t kvb = s.snap_pos * layout_.kv;
-    out.kv.resize(layout_.n_attn * 2 * kvb);
+    out.kv.resize((uint64_t)layout_.n_attn * 2 * kvb);
     uint8_t* k = out.kv.data();
     for (uint32_t i = 0; i < layout_.n_attn; i++) {
         std::memcpy(k, s.st.kv_k[i].b.contents, kvb), k += kvb;

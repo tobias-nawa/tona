@@ -82,6 +82,9 @@ if(TONA_BACKEND_CUDA AND NOT TARGET tona-server)
     # Speed of prefill and decode through the Backend interface alone: the source of tona-hip-bench without its HIP part
     add_executable(tona-cuda-bench ${PROJECT_SOURCE_DIR}/backends/hip/tools/tona_hip_bench.cpp)
     target_link_libraries(tona-cuda-bench PRIVATE tona_cpu tona_backends)
+    # Quality of a prefill variant: the same text prefilled and teacher-forced under two environments
+    add_executable(tona-prefill-ab ${CMAKE_CURRENT_LIST_DIR}/tona_prefill_ab.cpp)
+    target_link_libraries(tona-prefill-ab PRIVATE tona_cpu tona_backends)
 endif()
 
 # Linux without the ROCm toolchain: the same server with the cpu backend (and CUDA, when built) only
