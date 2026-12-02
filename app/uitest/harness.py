@@ -94,6 +94,10 @@ class Fixture:
         req = urllib.request.Request(f"http://127.0.0.1:{self.control}/engine?state={state}", method="POST")
         urllib.request.urlopen(req, timeout=10).read()
 
+    def models(self, state: str) -> None:
+        req = urllib.request.Request(f"http://127.0.0.1:{self.control}/models?state={state}", method="POST")
+        urllib.request.urlopen(req, timeout=10).read()
+
     def close(self) -> None:
         self.proc.terminate()
         self.proc.wait(10)

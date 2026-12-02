@@ -22,7 +22,7 @@ func fakeModels(t *testing.T) (*modelctl.Controller, string) {
 	script := `#!/bin/sh
 echo "$@" >> ` + rec + `
 case "$1 $2" in
-"models --json") echo '[{"id":"bolt","name":"Bolt","state":"to_download","size_gb":41}]';;
+"models --json") echo '[{"id":"bolt","name":"Bolt","state":"to_download","size_gb":41,"tasks":["coding"],"decode_tok_s":55,"decode_tok_s_high":72,"speed_basis":"measured"}]';;
 "models get") case "$*" in
   *--yes*) echo '{"event":"progress","line":"50 %"}'; echo '{"event":"done"}';;
   *) echo '{"event":"licence","size_gb":41,"licence":{"name":"MIT","url":"https://example.org"}}'; echo '{"event":"needs_confirm"}';;
@@ -136,5 +136,36 @@ func TestModelRoutesNeedEveryCheck(t *testing.T) {
 	}
 	if _, err := os.Stat(rec); err == nil {
 		t.Error("tona ran for a refused request")
+	}
+}
+
+func TestModelRecommendAndChatMissing(t *testing.T) {
+	m, _ := fakeModels(t)
+	defer m.Close()
+	f := newFixtureModels(t, m)
+
+	rec := noteCall(t, f, "GET", "/api/models/recommend?task=coding", "", http.StatusOK)
+	if missing, _ := rec["missing"].(bool); !missing {
+		t.Fatalf("expected missing=true: %v", rec)
+	}
+	model, _ := rec["model"].(map[string]any)
+	if model["id"] != "bolt" || model["decode_tok_s"] != float64(55) {
+		t.Fatalf("unexpected recommended model: %v", model)
+	}
+	if e := noteCall(t, f, "GET", "/api/models/recommend?task=BAD!TASK", "", http.StatusBadRequest); e["error"] != "bad_task" {
+		t.Fatalf("bad task: %v", e)
+	}
+
+	// When the engine is not running and no model is installed, sending a chat message answers model_missing.
+	chat, err := f.store.Create("Test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := noteCall(t, f, "POST", "/api/chats/"+chat.ID+"/messages", `{"content":"Hello"}`, http.StatusServiceUnavailable)
+	if res["error"] != "model_missing" {
+		t.Fatalf("expected model_missing, got: %v", res)
+	}
+	if rm, _ := res["model"].(map[string]any); rm == nil || rm["id"] != "bolt" {
+		t.Fatalf("expected model payload in model_missing: %v", res)
 	}
 }

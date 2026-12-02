@@ -1,6 +1,7 @@
 // The chat in the middle: messages, the streaming answer, the compose box. Text is set with textContent only, so model
 // output can never become markup.
 import { send } from "./api.js";
+import { buildModelCard } from "./model-card.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -127,7 +128,7 @@ export class ChatView {
     this.scroll();
     this.controller = new AbortController();
     this.busy(true);
-    const state = { answer, text: "", reasoning: "" };
+    const state = { answer, text: "", reasoning: "", keepCard: false };
     try {
       await send(id, content, this.controller.signal, (name, data) => this.event(state, name, data));
     } catch (err) {
@@ -140,7 +141,9 @@ export class ChatView {
       $("status").textContent = "Answer complete.";
       this.controller = null;
       this.busy(false);
-      this.cb.reload(id);
+      if (!state.keepCard) {
+        this.cb.reload(id);
+      }
     }
   }
 
@@ -149,9 +152,22 @@ export class ChatView {
       this.cb.updated(data);
     } else if (name === "delta") {
       this.delta(state, data);
+    } else if (name === "model_missing" && data?.model) {
+      this.showModelCard(state, data.model, data.task || "");
     } else if (name === "error") {
       this.notice(data.message);
     }
+  }
+
+  showModelCard(state, model, task) {
+    state.keepCard = true;
+    const card = buildModelCard({
+      model,
+      task,
+      onInstalled: () => this.cb.engineDown(),
+    });
+    this.list.append(card);
+    this.scroll();
   }
 
   delta(state, data) {
@@ -172,6 +188,10 @@ export class ChatView {
 
   failed(state, err) {
     if (err.name === "AbortError") {
+      return;
+    }
+    if (err.code === "model_missing" && err.data?.model) {
+      this.showModelCard(state, err.data.model, err.data.task || "");
       return;
     }
     if (err.code === "engine_down" || err.code === "engine_loading") {
