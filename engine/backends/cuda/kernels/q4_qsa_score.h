@@ -94,4 +94,51 @@ static __global__ void __launch_bounds__(256) k_qsa_score_tiled(QsaScoreArgs a, 
     qsa_store_scores(a, sum, pos);
 }
 
+// 1 warp (32 threads) scores 8 pooled blocks x 4 heads (idim = 128) in exact FP64 order.
+// Coalesced float4 loads into shared memory; fills all SMs instead of ~4 blocks at 4K ctx.
+static __global__ void k_qsa_score_blocks_h4(QsaScoreArgs a) {
+    const int blk0 = static_cast<int>(blockIdx.x) * 8;
+    const int b = static_cast<int>(blockIdx.y);
+    const int pos = a.step->pos + b;
+    const int n_pool = (pos + 1) / a.blk;
+    if (n_pool <= a.top_k / a.blk || blk0 >= n_pool) return;
+    const int tid = threadIdx.x;
+    __shared__ float s_q[4][128];
+    __shared__ float s_p[8][128];
+    const float4* q4 = reinterpret_cast<const float4*>(a.idx_q + static_cast<int64_t>(b) * 4 * 128);
+    float4* sq4 = reinterpret_cast<float4*>(&s_q[0][0]);
+#pragma unroll
+    for (int k = 0; k < 4; ++k) sq4[k * 32 + tid] = q4[k * 32 + tid];
+    const int cnt = min(8, n_pool - blk0);
+    const float4* p4 = reinterpret_cast<const float4*>(a.idx_pool + static_cast<int64_t>(blk0) * 128);
+    float4* sp4 = reinterpret_cast<float4*>(&s_p[0][0]);
+    for (int k = 0; k < cnt; ++k) sp4[k * 32 + tid] = p4[k * 32 + tid];
+    __syncwarp();
+    const int lb = tid >> 2;
+    const int hh = tid & 3;
+    double v = 0.0;
+    if (lb < cnt) {
+        double dot = 0.0;
+        for (int i = 0; i < 128; ++i) dot += static_cast<double>(s_q[hh][i]) * static_cast<double>(s_p[lb][i]);
+        if (dot > 0.0) v = dot;
+    }
+    __shared__ double s_dot[8][4];
+    s_dot[lb][hh] = v;
+    __syncwarp();
+    if (hh == 0 && lb < cnt) {
+        const double sum = ((s_dot[lb][0] + s_dot[lb][1]) + s_dot[lb][2]) + s_dot[lb][3];
+        float sc = static_cast<float>(sum * rsqrt(128.0));
+        if (!isfinite(sc)) sc = -INFINITY;
+        a.scores[static_cast<int64_t>(b) * a.score_stride + blk0 + lb] = sc;
+    }
+}
+
+inline void launch_qsa_score_blocks(const QsaScoreArgs& sa, int n_pool_max, int nb, cudaStream_t st) {
+    if (sa.idx_heads == 4 && sa.idim == 128) {
+        k_qsa_score_blocks_h4<<<dim3((n_pool_max + 7) / 8, nb), 32, 0, st>>>(sa);
+    } else {
+        k_qsa_score_blocks<<<dim3((n_pool_max + 255) / 256, nb), 256, 0, st>>>(sa);
+    }
+}
+
 }  // namespace tona::cuda::kern

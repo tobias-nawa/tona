@@ -16,7 +16,7 @@ namespace {
 int qsa_score_mode() { return env::integer("TONA_CUDA_QSA_SCORE", 1); }
 
 void score_double(const kern::QsaScoreArgs& sa, int n_tok, int n_pool_max, cudaStream_t st) {
-    kern::k_qsa_score_blocks<<<dim3((n_pool_max + 255) / 256, n_tok), 256, 0, st>>>(sa);
+    kern::launch_qsa_score_blocks(sa, n_pool_max, n_tok, st);
     kern::k_qsa_topk_blocks<<<n_tok, 256, 0, st>>>(sa);
 }
 

@@ -10,6 +10,7 @@
 #include "backends/cuda/kernels/moe_ops.h"
 #include "backends/cuda/kernels/ops.h"
 #include "backends/cuda/kernels/q4_ops.h"
+#include "backends/cuda/kernels/q4_qsa_score.h"
 #include "backends/cuda/offload_split.h"
 #include "backends/cuda/q4_dense_mv.h"
 #include "backends/cuda/q4_ple.h"
@@ -37,9 +38,12 @@ void Q4Runner::encode_gr(const DevGR& gr, float* inj_out, int nb) {
     if (!q4_is_float_mat(gr.down.type) || (inj_out && gr.inject.ptr() && !q4_is_float_mat(gr.inject.type))) {
         kern::launch_quantize_q8(sc_.xn.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.as<kern::Q8Meta>(), hcd, nb, st);
     }
-    kern::launch_matvec(gr.down.type, q4_dense_mv(gr.down, sc_, sc_.xn.as<float>(), sc_.hc_lo.as<float>(), nb), st);
     if (inj_out && gr.inject.ptr()) {
-        kern::launch_matvec(gr.inject.type, q4_dense_mv(gr.inject, sc_, sc_.xn.as<float>(), inj_out, nb), st);
+        kern::launch_f16_matvec_pair(gr.down.type,
+                                     q4_dense_mv(gr.down, sc_, sc_.xn.as<float>(), sc_.hc_lo.as<float>(), nb),
+                                     gr.inject.type, q4_dense_mv(gr.inject, sc_, sc_.xn.as<float>(), inj_out, nb), st);
+    } else {
+        kern::launch_matvec(gr.down.type, q4_dense_mv(gr.down, sc_, sc_.xn.as<float>(), sc_.hc_lo.as<float>(), nb), st);
     }
     kern::k_hc_silu_div<<<(nb * rank + 255) / 256, 256, 0, st>>>(sc_.hc_lo.as<float>(), nullptr, nb * rank,
                                                                  1.0f / static_cast<float>(hc));
@@ -101,8 +105,8 @@ void Q4Runner::encode_deltanet(int slot_idx, uint32_t l, uint32_t dn_idx, int nb
     const float* mx = sc_.mixed.as<float>();
     kern::launch_matvec(dn.qkv.type, q4_dense_mv(dn.qkv, sc_, mx, sc_.qkv.as<float>(), nb), st);
     kern::launch_matvec(dn.gate.type, q4_dense_mv(dn.gate, sc_, mx, sc_.dn_z.as<float>(), nb), st);
-    kern::launch_matvec(dn.beta.type, q4_dense_mv(dn.beta, sc_, mx, sc_.dn_beta.as<float>(), nb), st);
-    kern::launch_matvec(dn.alpha.type, q4_dense_mv(dn.alpha, sc_, mx, sc_.dn_alpha.as<float>(), nb), st);
+    kern::launch_f16_matvec_pair(dn.beta.type, q4_dense_mv(dn.beta, sc_, mx, sc_.dn_beta.as<float>(), nb),
+                                 dn.alpha.type, q4_dense_mv(dn.alpha, sc_, mx, sc_.dn_alpha.as<float>(), nb), st);
 
     const int kd = static_cast<int>(h_.dn_k_dim());
     const int vd = static_cast<int>(h_.dn_v_dim());
@@ -171,11 +175,11 @@ void Q4Runner::encode_qsa_proj(int slot_idx, uint32_t l, uint32_t qsa_idx, int n
     const int nkv = static_cast<int>(h_.n_head_kv);
     const int hd = static_cast<int>(h_.head_dim);
     const float* mx = sc_.mixed.as<float>();
-    kern::launch_matvec(qsa.idx_k.type, q4_dense_mv(qsa.idx_k, sc_, mx, sc_.idx_k_raw.as<float>(), nb), st);
+    kern::launch_f16_matvec_pair(qsa.idx_k.type, q4_dense_mv(qsa.idx_k, sc_, mx, sc_.idx_k_raw.as<float>(), nb),
+                                 qsa.idx_q.type, q4_dense_mv(qsa.idx_q, sc_, mx, sc_.idx_q.as<float>(), nb), st);
     kern::launch_matvec(qsa.q.type, q4_dense_mv(qsa.q, sc_, mx, sc_.qfull.as<float>(), nb), st);
     kern::launch_matvec(qsa.k.type, q4_dense_mv(qsa.k, sc_, mx, sc_.k.as<float>(), nb), st);
     kern::launch_matvec(qsa.v.type, q4_dense_mv(qsa.v, sc_, mx, sc_.v.as<float>(), nb), st);
-    kern::launch_matvec(qsa.idx_q.type, q4_dense_mv(qsa.idx_q, sc_, mx, sc_.idx_q.as<float>(), nb), st);
     if (nb > 1) {
         const int64_t sl_off = static_cast<int64_t>(slot_idx) * layout_.n_qsa + qsa_idx;
         float* di = pend_idx_k_.as<float>() + sl_off * backend::BMAX * h_.idx_dim;
@@ -249,7 +253,7 @@ void Q4Runner::encode_qsa(int slot_idx, uint32_t l, uint32_t qsa_idx, int nb) {
                           static_cast<int>(h_.idx_top_k),
                           sc_.score_stride,
                           sc_.max_cells};
-    kern::k_qsa_score_blocks<<<dim3((sc_.score_stride + 255) / 256, nb), 256, 0, st>>>(sa);
+    kern::launch_qsa_score_blocks(sa, sc_.score_stride, nb, st);
     kern::k_qsa_topk_blocks<<<nb, 256, 0, st>>>(sa);
 
     kern::QsaSparseAttnArgs da{sc_.q.as<float>(),
