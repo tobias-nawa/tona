@@ -47,9 +47,9 @@ jobs:
         id: areas
         env:
           EVENT: ${{ github.event_name }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          BASE_REF: ${{ github.base_ref }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
-        run: scripts/ci-changes.sh "$EVENT" "$PR_BASE" "$PR_HEAD"
+        run: scripts/ci-changes.sh "$EVENT" "$(scripts/pr-base.sh "$EVENT" "$BASE_REF")" "$PR_HEAD"
 
   gates:
     runs-on: ubuntu-24.04
@@ -70,11 +70,14 @@ jobs:
           key: pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
       - name: Gates on the changes (strict)
         env:
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
           PUSH_BEFORE: ${{ github.event.before }}
         run: |
-          # Pull request: its base. Push: the previous head; a new branch or a force push has none, then only the last commit.
-          from="${PR_BASE:-$PUSH_BEFORE}"
+          # Pull request: its base (the merged base tip, not the event SHA, #293). Push: the previous head; a new branch
+          # or a force push has none, then only the last commit.
+          from="$(scripts/pr-base.sh "$EVENT" "$BASE_REF")"
+          from="${from:-$PUSH_BEFORE}"
           if [ -z "$from" ] || [ "$from" = 0000000000000000000000000000000000000000 ] || ! git cat-file -e "$from^{commit}"; then
             from=HEAD~1
           fi
@@ -103,10 +106,11 @@ jobs:
           fetch-depth: 0
       - name: Commit messages
         env:
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
-        run: python3 tools/gates/commit_trailers.py --range "$PR_BASE..$PR_HEAD"
+        run: python3 tools/gates/commit_trailers.py --range "$(scripts/pr-base.sh "$EVENT" "$BASE_REF")..$PR_HEAD"
 
   agent-config:
     # Agent configuration, hooks and instruction files change only through the maintainer (tools/gates/agent_config.py,
@@ -122,10 +126,11 @@ jobs:
           fetch-depth: 0
       - name: Files that run code or instruct agents
         env:
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
           PR_AUTHOR_ASSOCIATION: ${{ github.event.pull_request.author_association }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
-        run: python3 tools/gates/agent_config.py
+        run: PR_BASE="$(scripts/pr-base.sh "$EVENT" "$BASE_REF")" python3 tools/gates/agent_config.py
 
   installer:
     needs: changes
