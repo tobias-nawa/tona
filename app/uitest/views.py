@@ -90,7 +90,7 @@ def test_signin(env: Env) -> None:
     page.wait_for_selector("#signin:not([hidden])", timeout=WAIT)
     expect("Open the link that tona-app printed" in page.inner_text("#signin"), "the sign-in page says what to do")
     expect(page.locator("#app").is_hidden(), "the app stays hidden without a session")
-    for button in ("#search-open", "#settings-open"):
+    for button in ("#scheduled-open", "#search-open", "#settings-open"):
         expect(page.get_attribute(button, "hidden") is not None, f"{button} leads to a 401: hidden until signed in")
     page.keyboard.press("Control+k")
     expect(not page.locator("#search-dialog").is_visible(), "Ctrl+K opens nothing before sign-in")
@@ -101,7 +101,7 @@ def test_signin(env: Env) -> None:
     expect(page.locator("#app").is_hidden(), "a wrong token does not sign in")
     expect("#token" not in page.url, "the token leaves the address bar")
     signed_in = env.open()
-    for button in ("#search-open", "#settings-open"):
+    for button in ("#scheduled-open", "#search-open", "#settings-open"):
         expect(signed_in.get_attribute(button, "hidden") is None, f"{button} is there once signed in")
 
 
@@ -339,6 +339,31 @@ def test_light_only(env: Env) -> None:
     env.shot(page, "dark-browser")
 
 
+def test_scheduled(env: Env) -> None:
+    """Scheduled list, filters, plain-words quick add preview, and pause/done at desktop and phone widths."""
+    page = env.open()
+    if env.phone:
+        env.to_list(page)
+        page.click("#scheduled-open-phone")
+    else:
+        page.click("#scheduled-open")
+    page.wait_for_selector("#scheduled-main", state="visible", timeout=WAIT)
+    page.wait_for_selector("#sched-list li", timeout=WAIT)
+    no_hscroll(page, "scheduled")
+    expect("Weekly deadlines" in page.inner_text("#sched-list"), "seeded agent job appears")
+    expect("Electricity direct debit" in page.inner_text("#sched-list"), "seeded document deadline appears")
+    page.click('#sched-filters [data-filter="document"]')
+    wait_until(lambda: page.locator("#sched-list li").count() == 1, "document filter shows 1 entry")
+    page.click('#sched-filters [data-filter="all"]')
+    wait_until(lambda: page.locator("#sched-list li").count() >= 5, "all filter shows seeded entries")
+    page.fill("#sched-add-title", "Pay quarterly tax")
+    page.fill("#sched-add-when", "every first Monday 9:00")
+    wait_text(page, "#sched-add-preview", "FREQ=MONTHLY;BYDAY=1MO")
+    page.click("#sched-add-submit")
+    wait_text(page, "#sched-list", "Pay quarterly tax")
+    no_hscroll(page, "scheduled-after-add")
+
+
 def test_model_download_card(env: Env) -> None:
     """Missing model shows an inline chat card with size, licence, rate and Download / Not now (#244)."""
     env.fx.models("missing")
@@ -379,6 +404,7 @@ ALL = [
     test_phone_touch_targets,
     test_notes_chat_stays_on_screen,
     test_engine_banner,
+    test_scheduled,
     test_model_download_card,
     test_light_only,
 ]

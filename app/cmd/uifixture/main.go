@@ -29,6 +29,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/index"
 	"github.com/tobias-nawa/tona/app/internal/modelctl"
 	"github.com/tobias-nawa/tona/app/internal/notes"
+	"github.com/tobias-nawa/tona/app/internal/schedule"
 	"github.com/tobias-nawa/tona/app/internal/server"
 	"github.com/tobias-nawa/tona/app/web"
 )
@@ -131,9 +132,16 @@ func run(dir, port, ctlPort, enginePort string) error {
 	}
 	defer ctl.Close()
 	defer models.Close()
+	sched, err := seedSchedule(dir)
+	if err != nil {
+		return err
+	}
+	defer sched.Close()
+	clk := schedule.NewClock(sched, nil)
+	_, _ = clk.CatchUp(ctx)
 	runner := &agent.Runner{Engine: client, Notes: pages, Find: syncer.FindNotes, History: hist, Confirms: &agent.Confirms{}}
 	app := server.NewHTTPServer(server.New(server.Config{Port: port, Token: token, Engine: client, Chats: store, Notes: pages,
-		Search: syncer, Control: ctl, Models: models, Agent: runner, Web: web.Files}))
+		Schedule: sched, Clock: clk, Search: syncer, Control: ctl, Models: models, Agent: runner, Web: web.Files}))
 	app.Addr = "127.0.0.1:" + port
 	control := &http.Server{Addr: "127.0.0.1:" + ctlPort, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/models" {
@@ -226,4 +234,47 @@ func seed(dir string) (*chats.Store, *notes.Store, error) {
 		}
 	}
 	return store, pages, nil
+}
+
+// seedSchedule fills the Scheduled list with upcoming entries matching the design draft (none overdue at startup).
+func seedSchedule(dir string) (*schedule.Store, error) {
+	s, err := schedule.Open(filepath.Join(dir, "scheduled.db"))
+	if err != nil {
+		return nil, err
+	}
+	base := time.Now().Add(48 * time.Hour).Truncate(time.Hour)
+	weekly, err := s.Create(schedule.CreateInput{
+		Title: "Weekly deadlines", Details: "Coder small · reads Documents, writes the note Home",
+		Kind: schedule.KindAgent, Creator: schedule.CreatorAgent,
+		RRule: "FREQ=WEEKLY;BYDAY=FR", DTStart: base, DueAt: base,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.RecordRun(weekly.ID, schedule.RunResult{
+		At: time.Now().Add(-7 * 24 * time.Hour), Summary: "3 deadlines found, 41 s, model unloaded after",
+		DurationMS: 41000, ResultRef: "Home.md", Status: "ok",
+	}); err != nil {
+		return nil, err
+	}
+	if _, err := s.UpsertDocumentDeadline(schedule.DocumentDeadline{
+		SourceRef: "doc:electricity-dec-2025:debit",
+		Title:     "Electricity direct debit 87.40 EUR",
+		Details:   "From the document Electricity bill December 2025",
+		DueAt:     base.Add(5 * 24 * time.Hour),
+	}); err != nil {
+		return nil, err
+	}
+	for _, in := range []schedule.CreateInput{
+		{Title: "Tax objection: decide", Details: "deadline 2 Jan 2027", DueAt: base.Add(10 * 24 * time.Hour)},
+		{Title: "Send invoices", RRule: "FREQ=MONTHLY;BYDAY=1MO", DTStart: base.Add(14 * 24 * time.Hour), DueAt: base.Add(14 * 24 * time.Hour)},
+		{Title: "AWS bill: add to costs", Details: "waits for the invoice in Documents, then updates the chart",
+			Kind: schedule.KindAgent, Creator: schedule.CreatorAgent,
+			RRule: "FREQ=MONTHLY;BYMONTHDAY=1", DTStart: base.Add(20 * 24 * time.Hour), DueAt: base.Add(20 * 24 * time.Hour)},
+	} {
+		if _, err := s.Create(in); err != nil {
+			return nil, err
+		}
+	}
+	return s, nil
 }
