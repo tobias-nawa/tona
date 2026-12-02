@@ -82,6 +82,7 @@ tona_unit_test(generator_serial
                ${CMAKE_CURRENT_LIST_DIR}/draft.cpp ${CMAKE_CURRENT_LIST_DIR}/verify.cpp
                ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp
                ${PROJECT_SOURCE_DIR}/base/progress.cpp LIBS tona_cpu tona_chat_lib OpenMP::OpenMP_CXX)
+target_link_options(test_generator_serial PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
 tona_unit_test(job SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_job.cpp ${CMAKE_CURRENT_LIST_DIR}/job.cpp LIBS
     ${TONA_THREAD_LIB} ${TONA_NET_LIB})
 # Environment read once per process: two scenarios as two processes
