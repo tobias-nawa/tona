@@ -46,8 +46,8 @@ Tona speaks the OpenAI and the Anthropic API on `http://127.0.0.1:8662`, so othe
 | Model | For | Decode, 2K / 64K context |
 |---|---|---|
 | Coder (Qwen3.8-Flash-Next, IQ1_M) | coding with agents | 71 / 74 tok/s |
-| Ornith 1.5 35B-A3B (Q4_K_M) | coding, Rust | 117 / 66 tok/s |
-| Nemotron 3.5 Bolt 74B-A9B (2-bit) | knowledge and research | 41 / 37 tok/s |
+| Ornith 1.5 35B-A3B (Q4_K_M) | coding, Rust | 114 / 65 tok/s |
+| Nemotron 3.5 Bolt 74B-A9B (2-bit) | knowledge and research | 40 / 36 tok/s |
 
 Measured on the reference PC ([BENCHMARKS.md](BENCHMARKS.md)). Models come from Hugging Face and keep their own
 licences. **Coming:** documents and images, speech to text, text to speech.
