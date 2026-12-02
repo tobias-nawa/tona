@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <memory>
 #include <stdexcept>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include "models/model_base.h"
@@ -21,6 +23,13 @@ struct Trace {
     // want_moe is set: the data a draft-side helper is distilled from
     bool want_moe = false;
     std::vector<std::vector<float>> moe_x, moe_routed, moe_shared;
+    // Named intermediate tensors ("l_out-<slot>", llama.cpp's cb names), filled only if want_named is set: the data of
+    // the block-wise comparison against another engine (Inkling oracle)
+    bool want_named = false;
+    std::vector<std::pair<std::string, std::vector<float>>> named;
+    void note(const char* name, uint32_t slot, const std::vector<float>& v) {
+        if (want_named) named.emplace_back(std::string(name) + "-" + std::to_string(slot), v);
+    }
 };
 
 // Cheaper pass of the same model for self-speculative drafting: only the layers with keep[l] set run (the others
