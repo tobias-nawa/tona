@@ -13,6 +13,7 @@ option(TONA_BACKEND_CUDA "CUDA backend for NVIDIA GPUs (tier 3, engine/backends/
 tona_unit_test(cuda_plan SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_plan.cpp LIBS tona_model)
 tona_unit_test(cuda_prices SOURCES ${CMAKE_CURRENT_LIST_DIR}/cuda/tests/test_cuda_prices.cpp LIBS tona_model)
 if(TONA_BACKEND_CUDA)
+    add_compile_definitions(TONA_HAVE_CUDA=1)
     add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/cuda)
 endif()
 

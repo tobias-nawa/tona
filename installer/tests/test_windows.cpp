@@ -11,6 +11,7 @@
 #include "core/module.h"
 #include "core/parse.h"
 #include "core/pkgs.h"
+#include "core/release_steps.h"
 #include "core/report.h"
 #include "core/sys.h"
 #include "offer/offer.h"
@@ -108,6 +109,27 @@ void test_text() {
     EXPECT(hint);
 }
 
+void test_release_platform_selection() {
+    const in::Hardware gpu_box = rtx_pro_6000();
+    in::Settings s;
+    EXPECT(in::release_platform(gpu_box, s) == "windows-x86_64-cuda");
+    s.backend = "cpu";
+    EXPECT(in::release_platform(gpu_box, s) == "windows-x86_64");
+    s.backend.clear();
+    in::Hardware no_gpu = gpu_box;
+    no_gpu.gpus.clear();
+    EXPECT(in::release_platform(no_gpu, s) == "windows-x86_64");
+    in::Hardware old_gpu = gpu_box;
+    old_gpu.gpus[0].arch = "sm75";
+    EXPECT(in::release_platform(old_gpu, s) == "windows-x86_64");
+    in::Hardware linux_box = gpu_box;
+    linux_box.os = "linux";
+    EXPECT(in::release_platform(linux_box, s) == "linux-x86_64-gfx1200");
+    in::Hardware mac_box = gpu_box;
+    mac_box.os = "macos";
+    EXPECT(in::release_platform(mac_box, s) == "macos-arm64");
+}
+
 void test_platform_helpers() {
 #ifdef _WIN32
     EXPECT(in::exe_name("a/tona") == "a/tona.exe" && in::native_path("C:/a/b/c") == "C:\\a\\b\\c");
@@ -126,6 +148,7 @@ int main() {
             test_module();
             test_class_of_a_big_machine();
             test_text();
+            test_release_platform_selection();
             test_platform_helpers();
         });
     });

@@ -112,8 +112,10 @@ WSL2 runs through the Windows WDDM driver (`/dev/dxg`) and Hyper-V memory/I/O vi
 
 ## Install and run (user path)
 
-A Windows release is one zip per version, platform `windows-x86_64-cuda` (one build for NVIDIA GPUs of compute
-capability 8.0 and newer). `tona setup` installs it under `%LOCALAPPDATA%\tona`, the same layout as on Linux:
+A Windows release ships two platforms per version (built by `scripts/release-build-windows.sh`): `windows-x86_64-cuda`
+(one CUDA fatbinary build for NVIDIA GPUs of compute capability 8.0 and newer) and `windows-x86_64` (CPU backend, for
+Windows PCs without a supported NVIDIA GPU). `tona setup` picks by the detected GPU and installs under
+`%LOCALAPPDATA%\tona`, the same layout as on Linux:
 
 | Path | Content |
 |---|---|

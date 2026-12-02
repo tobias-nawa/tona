@@ -222,13 +222,22 @@ def test_merge_refuses_builds_that_disagree(tmp_path):
 def test_windows_release_names_its_server_with_the_extension(tmp_path):
     assets = tmp_path / "assets"
     assets.mkdir()
-    (assets / "tona-server.exe").write_bytes(b"windows server\n")
-    (assets / "tona.exe").write_bytes(b"windows client\n")
-    ok = ["--file", "tona-server.exe:bin/tona-server.exe:0755:windows-x86_64-cuda"]
-    ok += ["--file", "tona.exe:bin/tona.exe:0755:windows-x86_64-cuda"]
+    for name in ("cpu-server.exe", "cpu-tona.exe", "cuda-server.exe", "cuda-tona.exe"):
+        (assets / name).write_bytes(f"windows {name}\n".encode())
+    ok = [
+        "--file",
+        "cpu-server.exe:bin/tona-server.exe:0755:windows-x86_64",
+        "--file",
+        "cpu-tona.exe:bin/tona.exe:0755:windows-x86_64",
+        "--file",
+        "cuda-server.exe:bin/tona-server.exe:0755:windows-x86_64-cuda",
+        "--file",
+        "cuda-tona.exe:bin/tona.exe:0755:windows-x86_64-cuda",
+    ]
     out = tmp_path / "manifest.json"
     run(create_args(assets, out, ok))
-    assert {f["platform"] for f in json.loads(out.read_text())["files"]} == {"windows-x86_64-cuda"}
-    wrong = ["--file", "tona-server.exe:bin/tona-server:0755:windows-x86_64-cuda"]
-    with pytest.raises(rm.ManifestError, match=r"bin/tona-server\.exe"):
-        run(create_args(assets, out, wrong))
+    assert {f["platform"] for f in json.loads(out.read_text())["files"]} == {"windows-x86_64", "windows-x86_64-cuda"}
+    for platform in ("windows-x86_64", "windows-x86_64-cuda"):
+        wrong = ["--file", f"cpu-server.exe:bin/tona-server:0755:{platform}"]
+        with pytest.raises(rm.ManifestError, match=r"bin/tona-server\.exe"):
+            run(create_args(assets, out, wrong))

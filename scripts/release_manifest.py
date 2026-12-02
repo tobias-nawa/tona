@@ -20,7 +20,7 @@ from pathlib import Path
 PRODUCT = "tona"
 # One manifest lists the files of every platform; each file names its platform, "any" for the files that are the same
 # on all of them (the `tona` script). A client installs the files of its own platform and of "any" and ignores the rest.
-PLATFORMS = ("linux-x86_64-gfx1200", "macos-arm64", "windows-x86_64-cuda", "any")
+PLATFORMS = ("linux-x86_64-gfx1200", "macos-arm64", "windows-x86_64", "windows-x86_64-cuda", "any")
 # Fields that one release has once: the per-platform builds of one tag must agree on them before they are merged
 HEADER_FIELDS = (
     "schema",
