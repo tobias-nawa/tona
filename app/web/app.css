@@ -24,6 +24,9 @@
   --amber: #e9a23b;
   --amber-ink: #8a5a12;
   --link: #1c6d71;
+  --teal-ink: #145a5e;
+  --teal-soft: #e4efee;
+  --ok: #2f7a4f;
   --danger: #9b2c1f;
   --surface: #ffffff;
   --font: "Schibsted Grotesk", system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
@@ -265,7 +268,66 @@ dialog.wide .plainlist { max-height: 55vh; overflow-y: auto; margin-bottom: 16px
   #app[data-section="notes"] .notes-main { display: flex; grid-column: 2; }
   #app[data-section="notes"] .side-chat { display: flex; grid-column: 3; }
   #app[data-section="notes"] { grid-template-columns: 230px minmax(0, 1.25fr) minmax(0, 0.9fr); }
+  #app[data-section="scheduled"] .chat,
+  #app[data-section="scheduled"] .canvas,
+  #app[data-section="scheduled"] .notes-main,
+  #app[data-section="scheduled"] .side-chat { display: none; }
+  #app[data-section="scheduled"] .sched-main { display: flex; grid-column: 2 / -1; }
 }
+
+/* Scheduled view & in-app reminder banners (#290): petrol, teal, warm grey, white; no orange tones. */
+.sched-count, .sched-count-phone {
+  margin-left: 4px; font-variant-numeric: tabular-nums; font-weight: 700; color: var(--muted);
+}
+.sched-count.has-due, .sched-count-phone.has-due { color: var(--teal-ink); }
+.panel-head-acts { display: flex; align-items: center; gap: 12px; }
+.rbanners { display: flex; flex-direction: column; border-bottom: 1px solid var(--line); background: var(--surface); }
+.rbanner {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px;
+  padding: 10px 22px; background: var(--teal-soft); border-left: 3px solid var(--petrol); color: var(--ink);
+}
+.rbanner.catchup { border-left-color: var(--link); }
+.rbanner-body { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; min-width: 0; }
+.rbanner-body b { font-weight: 700; color: var(--petrol); }
+.rbanner-acts { display: flex; gap: 8px; flex: none; }
+.ghost.sm { padding: 4px 12px; font-size: 13px; border-radius: 8px; }
+.sched-main { display: none; flex-direction: column; min-width: 0; min-height: 0; overflow-y: auto; }
+.sched-inner { padding: 24px 30px 32px; display: flex; flex-direction: column; gap: 14px; max-width: 960px; width: 100%; }
+.sched-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; }
+.sched-head h2 { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -0.015em; }
+.sched-add { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 12px; background: var(--warm); }
+.sched-add-row { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.1fr) auto auto; gap: 8px; align-items: center; }
+.sched-input, .sched-select {
+  min-width: 0; padding: 7px 11px; border: 0; border-radius: 9px; background: var(--surface);
+  box-shadow: inset 0 0 0 1.5px var(--line); font-size: 14px;
+}
+.sched-input:focus, .sched-select:focus { outline: none; box-shadow: inset 0 0 0 1.5px var(--link); }
+.sched-preview { margin: 0; padding-left: 2px; }
+.sched-preview.ok { color: var(--teal-ink); font-weight: 500; }
+.sched-seg { display: flex; flex-wrap: wrap; gap: 4px 16px; padding-bottom: 6px; }
+.sched-tab { background: none; border: 0; padding: 4px 0; font-size: 13.5px; color: var(--muted); }
+.sched-tab[aria-selected="true"] { color: var(--ink); font-weight: 700; text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 2px; }
+.sched-notice { margin: 0; border-left-color: var(--link); }
+.sched-list { list-style: none; margin: 0; padding: 0; }
+.sched-job {
+  display: grid; grid-template-columns: 118px minmax(0, 1fr) auto; gap: 10px 16px; align-items: start;
+  padding: 13px 0; border-top: 1px solid var(--line);
+}
+.sched-job.paused { opacity: 0.68; }
+.sched-job.highlight { background: var(--teal-soft); margin: 0 -10px; padding: 13px 10px; border-radius: 10px; }
+.sched-when { font-weight: 700; font-variant-numeric: tabular-nums; }
+.sched-when.due { color: var(--teal-ink); }
+.sched-when small { display: block; font-weight: 500; font-size: 12.5px; color: var(--muted); }
+.sched-what { min-width: 0; }
+.sched-what b { display: block; overflow-wrap: anywhere; }
+.sched-what .sched-sub { display: block; font-size: 13.5px; color: var(--muted); overflow-wrap: anywhere; }
+.sched-last { font-size: 12.5px; color: var(--muted); margin-top: 3px; overflow-wrap: anywhere; }
+.sched-acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; }
+.sched-who {
+  font-size: 12px; padding: 2px 9px; border-radius: 999px; background: var(--warm); color: var(--ink-soft); white-space: nowrap;
+}
+.sched-who.agent { background: var(--teal-soft); color: var(--teal-ink); font-weight: 600; }
+#sched-edit-preview { margin: -8px 0 12px; }
 
 @media (max-width: 1100px) {
   .cols { grid-template-columns: 230px minmax(0, 1fr); }
@@ -300,10 +362,16 @@ dialog.wide .plainlist { max-height: 55vh; overflow-y: auto; margin-bottom: 16px
   .panel-head h2 { margin: 0; font-size: 22px; letter-spacing: -0.015em; }
   .item { padding: 11px 10px; }
   .chat { flex: 1; border-right: 0; }
-  #app[data-screen="chat"] .panel, #app[data-screen="note"] .panel, #app:not([data-screen="chat"]) .chat { display: none; }
+  #app[data-screen="chat"] .panel, #app[data-screen="note"] .panel, #app[data-screen="scheduled"] .panel, #app:not([data-screen="chat"]) .chat { display: none; }
   #app[data-screen="note"] .notes-main { display: flex; flex: 1; }
+  #app[data-screen="scheduled"] .sched-main { display: flex; flex: 1; }
   #app[data-screen="notechat"] .panel { display: none; }
   #app[data-screen="notechat"] .side-chat { display: flex; flex: 1; border-left: 0; }
+  .rbanner { padding: 10px 14px; }
+  .sched-inner { padding: 10px 16px 24px; max-width: none; }
+  .sched-add-row { grid-template-columns: minmax(0, 1fr); }
+  .sched-job { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .sched-acts { justify-content: flex-start; }
   .chat-top { padding: 10px 16px; border-bottom: 1px solid var(--line); }
   .side-chat .msgs { padding: 14px 16px 10px; }
   .side-chat .compose { margin: 0 12px 8px; }

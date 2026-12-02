@@ -15,6 +15,7 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/enginectl"
 	"github.com/tobias-nawa/tona/app/internal/notes"
+	"github.com/tobias-nawa/tona/app/internal/schedule"
 )
 
 // DefaultPort of tona-app: next to the engine's 8662, clear of 8663 (the engine's fallback port) and of the test
@@ -26,15 +27,17 @@ const maxBody = chats.MaxContent + 4<<10
 
 // Config is everything the server needs; the caller opens the stores and reads the secrets.
 type Config struct {
-	Port    string // the port it listens on; the Host and Origin checks are built from it
-	Token   string // the app token from LoadToken
-	Engine  *engine.Client
-	Chats   *chats.Store
-	Notes   *notes.Store
-	Search  Searcher              // nil: the search route answers that it is not available
-	Agent   *agent.Runner         // the chat about the notes
-	Control *enginectl.Controller // nil: the app cannot start or stop the engine
-	Web     fs.FS                 // the UI files, index.html at the root
+	Port     string // the port it listens on; the Host and Origin checks are built from it
+	Token    string // the app token from LoadToken
+	Engine   *engine.Client
+	Chats    *chats.Store
+	Notes    *notes.Store
+	Schedule *schedule.Store       // nil: scheduled routes answer unavailable
+	Clock    *schedule.Clock       // nil: no startup catch-up summary
+	Search   Searcher              // nil: the search route answers that it is not available
+	Agent    *agent.Runner         // the chat about the notes
+	Control  *enginectl.Controller // nil: the app cannot start or stop the engine
+	Web      fs.FS                 // the UI files, index.html at the root
 }
 
 // New returns the handler with every check in front of every route.
@@ -61,6 +64,7 @@ func New(cfg Config) http.Handler {
 	s.notesRoutes(mux)
 	s.searchRoutes(mux)
 	s.noteChatRoutes(mux)
+	s.scheduledRoutes(mux)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "No such API route.")
 	})

@@ -76,6 +76,19 @@ export const notesApi = {
   undoTask: (task) => json("POST", "/api/notes/undo-task", { task }),
 };
 
+// Scheduled reminders, agent jobs and document deadlines (#290).
+export const scheduledApi = {
+  list: () => json("GET", "/api/scheduled"),
+  parse: (text) => json("POST", "/api/scheduled/parse", { text }),
+  create: (body) => json("POST", "/api/scheduled", body),
+  update: (id, body) => json("PATCH", `/api/scheduled/${encodeURIComponent(id)}`, body),
+  remove: (id) => json("DELETE", `/api/scheduled/${encodeURIComponent(id)}`),
+  done: (id) => json("POST", `/api/scheduled/${encodeURIComponent(id)}/done`, {}),
+  later: (id, minutes = 60) => json("POST", `/api/scheduled/${encodeURIComponent(id)}/later`, { minutes }),
+  pause: (id, paused) => json("POST", `/api/scheduled/${encodeURIComponent(id)}/pause`, { paused }),
+  dismissCatchUp: () => json("POST", "/api/scheduled/catch-up/dismiss", {}),
+};
+
 // send posts a message and calls onEvent(name, data) for each server-sent event of the answer.
 export async function send(id, content, signal, onEvent) {
   return stream(`/api/chats/${encodeURIComponent(id)}/messages`, { content }, signal, onEvent);
