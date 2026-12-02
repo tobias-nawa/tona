@@ -201,7 +201,8 @@ def test_every_job_runs_on_main():
 
 def test_clang_tidy_lints_the_change_on_a_pull_request_and_everything_on_main():
     text = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
-    assert 'if [ "$EVENT" = pull_request ]; then scope=(--base "$PR_BASE"); else scope=(--all); fi' in text
+    assert 'if [ "$EVENT" = pull_request ]; then scope=(--base "$(scripts/pr-base.sh' in text
+    assert "else scope=(--all); fi" in text
     assert "workflow_dispatch:" in text.split("\njobs:\n", 1)[0]
 
 
