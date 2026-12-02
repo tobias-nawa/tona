@@ -10,7 +10,8 @@ hits: [prompt-cache.md](use/prompt-cache.md).
 - One model module (`engine/models/`), kernel unit (`engine/backends/hip/models/`) and CPU oracle (`engine/models/<arch>/ref/`) per
   architecture; a `general.architecture` that no backend lists is rejected at load ([model-architectures.md](architecture/model-architectures.md)).
 - The HIP backend `hip-gfx1200` (megakernel) serves the three models of the table below (Coder tier 1, Ornith and Bolt
-  tier 2); Metal serves the Coder only and is experimental ([macos.md](use/macos.md)); CUDA serves all three at tier 3
+  tier 2); Metal ([macos.md](use/macos.md)) and CUDA ([cuda.md](backends/cuda.md)) serve all three at tier 3
+  experimental.
   ([CUDA backend](#cuda-backend)). A fourth architecture, Inkling-2-Mini, has a model module and a CPU oracle and no backend
   yet ([Inkling-2-Mini](#inkling-2-mini)). `tona-server --list-backends` prints the matrix.
 - Experts live in VRAM slots and pinned RAM; the CPU computes misses with AVX-512. A persistent megakernel computes
@@ -138,7 +139,7 @@ experts 25.15 GB (2.05 MB per expert and layer), dense weights 4.11 GB ([referen
   continues generated tokens is repeatable but not the cold answer ([prompt-cache.md](use/prompt-cache.md)). With
   `TONA_PROMPT_CACHE` (`just run`: `work/prompt-cache`) checkpoints also go to the SSD (`TONA_PROMPT_CACHE_GB` 16), one
   model per file, dir 0700, files 0600.
-- **Images (Coder):** `--mmproj` loads the vision tower (streamed layer by layer from host memory, about 100 MB VRAM workspace, no permanent VRAM). Image rows use M-RoPE positions (t, row, column); the indexer and the pooled keys rotate at the same positions, and the n-gram embeddings hash an image token id. A pass with an image runs its own `k_mega` instantiation, so text passes run the unchanged kernel. Limits: the 512-expert variant refuses images; MTP drafts use the trunk's positions.
+- **Images (Coder and Ornith):** `--mmproj` loads the vision tower (streamed layer by layer from host memory, about 100 MB VRAM workspace, no permanent VRAM). Image rows use M-RoPE positions (t, row, column); the indexer and the pooled keys rotate at the same positions, and the n-gram embeddings hash an image token id. A pass with an image runs its own `k_mega` instantiation, so text passes run the unchanged kernel. Limits: the 512-expert variant refuses images; MTP drafts use the trunk's positions.
 - **Context:** int8 KV cache, in pinned RAM from 0.4 GiB (`TONA_KV_HOST`); `just run` uses 256K positions. Ornith and Bolt
   keep the first 128,000 cells per attention layer in VRAM (`TONA_KV_VRAM_GB`, at most 13.5 % of free VRAM): decode at 256K
   context +52 % (Ornith after 16K) to +187 % (after 128K), Bolt +22 % after 64K. Up to 1M positions run with `TONA_SEQS=1`

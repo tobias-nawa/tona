@@ -12,9 +12,10 @@ The plan and its tickets are in the git history of this page.
 | CPU reference per architecture | built: `engine/cpu/ref_{qwen4exp,qwen35moe,nemotron_h}.cpp`, `engine/models/inkling/ref/ref_inkling2_loop.cpp` |
 | Isolation gate | built: `tools/gates/arch_isolation.py` |
 | Ornith, Bolt (NVFP4, IQ2_XXS, Mamba-2 with replay commit, latent MoE, tokenizer, chat) | built, tier Maintained, catalogued as tested (`toolchain/models.toml`) |
-| Bolt DFlash drafter with LiLiCorr | **not built**; Bolt drafts from the history only |
+| Bolt DFlash drafter with LiLiCorr | built on HIP, CUDA, and Metal (separate GGUF, arch `dflash`) |
 | Inkling-2-Mini (`inkling2_loop`, IQ3_S file) | built as `gpu::inkling::Forward` (`engine/gpu/inkling/`): one kernel per step on the reference GPU, no megakernel, tier Experimental; checked against `ref::Inkling2Oracle`; chat, history drafts and prefill in chunks work, no drafter, no stash (a prompt that does not continue the conversation is computed again) |
-| Metal | tier Experimental, Coder only |
+| Metal | tier 3 experimental: Coder, Ornith, Bolt (with LiLiCorr) |
+| CUDA | tier 3 experimental: Coder, Ornith, Bolt (own GEMM, no cuBLASLt) |
 | Rates and quality | [BENCHMARKS.md](../../BENCHMARKS.md) (rows of 2026-11-19 and 2026-11-20); promotion not decided here |
 
 ## 1. Context
@@ -146,7 +147,7 @@ Each ticket starts with the skill `research-before-building` and measures its bl
 | IQ2_XXS | Bolt | 256 weights in 66 bytes (grid index, sign bits, 4-bit block scale) | the Metal decoder; int8 loops of types 18 and 22 |
 | Latent MoE | Bolt | latent down and up are Q8_0 matvecs; experts have up and down only, activation `relu(x)^2` (confirm against llama.cpp) | activation as a policy of the MoE op |
 | Pixtral pre-tokenizer | Bolt | other regex split than `qwen35` | llama.cpp's pixtral split |
-| DFlash with LiLiCorr | Bolt, later | block drafter, window 1024, conv kernel 2, NVFP4 and BF16, correction head over the top 8; the server's suffix speculation works without it | the Coder's drafter program |
+| DFlash with LiLiCorr | Bolt | block drafter, window 1024, conv kernel 2, NVFP4 and BF16, correction head over the top 8; the server's suffix speculation works without it | the Coder's drafter program |
 
 ## 5. Prior art
 

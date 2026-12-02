@@ -2,7 +2,7 @@
 
 **Status: concept only** (the maintainers' Mac has 32 GB). Reproducible: the all-resident pass time, since the Phase 0
 kernel benchmarks run on synthetic weights of the real shapes. Method: [README.md](README.md#how-the-files-estimate);
-chips: [mac-chips.md](mac-chips.md). Backend: `metal`, in development.
+chips: [mac-chips.md](mac-chips.md). Backend: `metal` (tier 3 experimental).
 
 Typical machines: 64 GB: M1 Max, M4 Pro, M4 Max, M5 Pro, M1 Ultra; 96 GB: M2 Max, M3 Max; 128 GB: M4 Max, M5 Max, M1 Ultra;
 larger: M2 Ultra 192 GB, M3 Ultra 256 or 512 GB (maximum RAM [V] Wikipedia; sold sizes [K]).

@@ -23,7 +23,8 @@ A file downloaded with a browser is quarantined ("cannot be verified"); after ch
 xattr -d com.apple.quarantine tona
 ```
 
-The setup names the Mac's class by memory (32 GB, 64 GB and more) and offers the Coder; [classes](installer.md#classes).
+The setup names the Mac's class by memory (`mac-32gb`, `mac-64gb`) and offers Coder, Ornith, and Bolt;
+[classes](installer.md#classes).
 
 The setup verifies the maintainer's signature and every SHA-256 first, then:
 

@@ -2,7 +2,7 @@
 
 **Status: emulated.** The maintainers own a MacBook Pro with an M1 Max, 32 GB, 32 GPU cores; every measured number comes
 from it. Method: [README.md](README.md#how-the-files-estimate); chip data: [mac-chips.md](mac-chips.md). The backend
-(`metal`) is in development; [M] rates are of its test kernels, not of a running server.
+(`metal`) is tier 3 experimental; [M] rates below include early kernel measurements, see [offer.json](../../data/modeldb/offer.json) for current server rates.
 
 Other 32 GB chips (M1 Pro, M2 Pro, M2 Max, M4 and M5 base) have the same budget; rates scale as in "Other chips with 32 GB".
 

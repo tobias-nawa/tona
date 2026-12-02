@@ -224,6 +224,23 @@ prompt, stores its checkpoints and samples nothing; the next request starting wi
 - **Same output:** nothing is generated or drafted; the follow-up answer equals the cold one byte for byte with
   `TONA_DETERMINISTIC=1` ([prompt-cache.md](prompt-cache.md)).
 
+### CUDA backend
+
+Read by `engine/backends/cuda/` (tier 3 experimental, [cuda.md](../backends/cuda.md)).
+
+| Variable | Type | Default | Meaning |
+|---|---|---|---|
+| `TONA_CUDA_DEVICE` | integer | 0 | CUDA device index (clamped to `[0, count - 1]`). |
+| `TONA_CUDA_WAIT_MS` | integer | 100 | Device polling wait cap in ms (clamped to `[10, 500]` under a display watchdog). |
+| `TONA_CUDA_MTP` | flag | 1 | Enable embedded MTP speculative decoding (`0` disables). |
+| `TONA_CUDA_GRAPH` | flag | 1 | Enable CUDA graph capture for decode (`0` disables). |
+| `TONA_CUDA_HOST_EMBD` | flag | 1 | Map token embeddings in pinned host memory (`cudaHostAllocMapped`) when supported. |
+| `TONA_CUDA_PREFILL_MIN` | integer | 64 | Minimum prompt length for chunked prefill. |
+| `TONA_CUDA_PREFILL_CHUNK` | integer | auto | Prefill chunk size (`2048` when usable VRAM >= 12 GiB, else `512`). |
+| `TONA_CUDA_FILL_K` | integer | 2 | Max missed experts asynchronously promoted per layer (`0`..`8`). |
+| `TONA_CUDA_PREFETCH` | integer | model default | Experts prefetched ahead per layer (`0` disables). |
+| `TONA_CUDA_ATTN_CAL` | flag | 1 | Calibrate decode attention splits at startup (`0` disables; `TONA_CUDA_ATTN_SPLITS` and `TONA_CUDA_QSA_SPLITS` pin them). |
+
 ## tests
 
 | Variable | Type | Default | Meaning |
@@ -237,7 +254,7 @@ Read by the programs in `engine/apps/`.
 | Variable | Type | Default | Meaning |
 |---|---|---|---|
 | `TONA_PORT` | text | 8662 | `tona`: server port (also a settings key; this variable wins), unless `--url` is given. |
-| `TONA_USE`, `TONA_PRIORITY`, `TONA_CLOSE` | text | desktop, balanced, ask | Control-centre keys of `tona.conf` ([client.md](client.md)): `tona config set use\|priority\|close`. The engine does not read `TONA_USE`. `TONA_PRIORITY` is read only by the Metal backend in a start without `TONA_RAM_GB`: `tona` (server first) leaves the 1.5 GB `TIERED_CACHE_MIN_GB` out of the arena's reserve (`engine/core/memory/priority.h`); `work`, `balanced`, unknown text and any start with `TONA_RAM_GB` keep it. On the HIP backend the priority also sets the RAM reserve of stashes (work 10, balanced 8, tona 6 GB) and, under `work`, short VRAM (below half the VRAM reserve) parks the least recently used idle conversation to RAM, never a running stream (`/status` `kv_pool.idle_parked`; `TONA_DIAG` logs it). `TONA_CLOSE` (ask, keep, stop) is what `q` does with the server. |
+| `TONA_USE`, `TONA_PRIORITY`, `TONA_CLOSE` | text | desktop, balanced, ask | Control-centre keys of `tona.conf` ([client.md](client.md)): `tona config set use\|priority\|close`. The engine does not read `TONA_USE`. On the HIP reference backend, `TONA_PRIORITY` sets the RAM reserve of stashes (work 10, balanced 8, tona 6 GB) and, under `work`, short VRAM (below half the VRAM reserve) parks the least recently used idle conversation to RAM, never a running stream (`/status` `kv_pool.idle_parked`; `TONA_DIAG` logs it). On the Metal backend without `TONA_RAM_GB`, `tona` leaves the 1.5 GB `TIERED_CACHE_MIN_GB` out of the arena reserve (`engine/core/memory/priority.h`). `TONA_CLOSE` (ask, keep, stop) is what `q` does with the server. |
 | `TONA_START_CMD` | text | `just start` in a checkout, else `systemctl --user start tona-server` | Command `tona` uses to start the server (`s` key, `--start`, agent commands). |
 
 ## release scripts

@@ -14,13 +14,13 @@ reproduces the memory budget (not the bandwidth). **concept only** = needs other
 | PC, 16 GB VRAM, 64 GB RAM (RX 9060 XT) | [pc-16gb-vram.md](pc-16gb-vram.md#64-gb-ram) | **measured** | `hip-gfx1200` (exists) |
 | PC, 16 GB VRAM, 32 GB RAM | [pc-16gb-vram.md](pc-16gb-vram.md#32-gb-ram) | emulated (`MemoryMax`), measured on the RX 9060 XT machine | `hip-gfx1200` |
 | PC, 16 GB VRAM, 16 GB RAM | [pc-16gb-vram.md](pc-16gb-vram.md#16-gb-ram) | emulated, not yet measured | `hip-gfx1200` |
-| PC, 16 GB VRAM, other cards (RDNA3/RDNA4 gfx1201, NVIDIA) | [pc-16gb-vram.md](pc-16gb-vram.md#other-16-gb-cards) | concept only | gfx1201 probably the same code; gfx110x, CUDA new |
-| PC, 12 GB VRAM, 16 / 32 / 64 GB RAM | [pc-12gb-vram.md](pc-12gb-vram.md) | budget emulated (`TONA_VRAM_GB=12`), bandwidth not | gfx1101 / CUDA / Arc: new |
-| PC, 24 / 32 GB VRAM, 96 / 128 GB RAM | [pc-24gb-and-larger.md](pc-24gb-and-larger.md) | concept only (24 GB: budget partly emulated) | gfx1100 / gfx1201 / CUDA |
+| PC, 16 GB VRAM, other cards (RDNA3/RDNA4 gfx1201, NVIDIA) | [pc-16gb-vram.md](pc-16gb-vram.md#other-16-gb-cards) | CUDA tier 3; other AMD concept | gfx1201 via `TONA_HIP_ARCHS`; gfx110x new; `cuda` tier 3 |
+| PC, 12 GB VRAM, 16 / 32 / 64 GB RAM | [pc-12gb-vram.md](pc-12gb-vram.md) | budget emulated (`TONA_VRAM_GB=12`), bandwidth not | `cuda` tier 3; gfx1101 / Arc new |
+| PC, 24 / 32 GB VRAM, 96 / 128 GB RAM | [pc-24gb-and-larger.md](pc-24gb-and-larger.md) | CUDA tier 3 (24 GB budget partly emulated) | `cuda` tier 3; gfx1100 / gfx1201 |
 | Apple silicon, M1 to M6 | [mac-chips.md](mac-chips.md) | reference data for the Mac files | |
-| Mac, 32 GB (M1 Max) | [mac-32gb.md](mac-32gb.md) | **emulated**: maintainers own an M1 Max 32 GB | `metal` (in development) |
-| Mac, 16 / 24 GB | [mac-16-24gb.md](mac-16-24gb.md) | emulated by a hard budget on the M1 Max, bandwidth not | `metal` |
-| Mac, 64 GB and larger | [mac-64gb-and-larger.md](mac-64gb-and-larger.md) | concept only | `metal` |
+| Mac, 32 GB (M1 Max) | [mac-32gb.md](mac-32gb.md) | **measured**: maintainers own an M1 Max 32 GB (`mac-32gb`) | `metal` (tier 3 experimental) |
+| Mac, 16 / 24 GB | [mac-16-24gb.md](mac-16-24gb.md) | emulated by a hard budget on the M1 Max, bandwidth not | `metal` (tier 3 experimental) |
+| Mac, 64 GB and larger | [mac-64gb-and-larger.md](mac-64gb-and-larger.md) | offer class `mac-64gb` | `metal` (tier 3 experimental) |
 
 A class that needs a new backend: start with [blueprint.md](../backends/blueprint.md) and the page of your
 platform ([CUDA](../backends/cuda.md), [other AMD](../backends/hip-other-amd.md), [Metal](../backends/metal.md),

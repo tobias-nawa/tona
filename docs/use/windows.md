@@ -143,14 +143,13 @@ Stopping ends the process at once (no graceful shutdown); checkpoints on the SSD
 
 ### DLLs of the release zip
 
-`tona-server.exe` links `cudart` dynamically and loads `cublasLt` at run time (`engine/backend/cuda/cublaslt.h`); the
-NVIDIA display driver brings neither. The zip therefore carries `cudart64_13.dll` and `cublasLt64_13.dll` of the CUDA
-13.5 toolkit, and the OpenSSL 3 DLLs (`libssl-3-x64.dll`, `libcrypto-3-x64.dll`).
+`tona-server.exe` links `cudart` dynamically and computes every matrix in its own CUDA GEMM kernels (no `cublasLt`
+dependency). The NVIDIA display driver does not ship `cudart`, so a CUDA zip carries `cudart64_13.dll` from the CUDA
+13.5 toolkit plus the OpenSSL 3 DLLs (`libssl-3-x64.dll`, `libcrypto-3-x64.dll`).
 
 | File | Terms |
 |---|---|
 | `cudart64_13.dll` | listed in Attachment A of the [CUDA Toolkit EULA](https://docs.nvidia.com/cuda/eula/index.html) (section 2.6, "cudart.dll"; names with version or architecture are covered): may be distributed with applications you develop |
-| `cublasLt64_13.dll` | same attachment ("cublasLt.dll") |
 | OpenSSL 3 DLLs | Apache-2.0, redistribution with the licence text and notices |
 
 Conditions of the EULA that apply: the application has material additional functionality beyond the files (section

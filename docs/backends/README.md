@@ -36,15 +36,16 @@ One binary, backend chosen at start.
   order never decides. Before `create` the registry names the first tensor without a kernel ("blk.1.ffn_up_exps.weight is
   IQ2_XXS; hip-gfx1200 has no kernel for it for nemotron_h_moe"); embedding tables are not checked. `tona-server
   --list-backends` prints the matrix. A new quant type is declared in the same change as its kernel.
-- **Linked statically:** `hip-gfx1200` on Linux (ROCm toolchain), `metal` on macOS (`-DTONA_BACKEND_METAL=ON`). `dlopen`
-  comes with the first optional backend (planned: one exported C symbol per library, an exactly matching build id,
+- **Linked statically:** `hip-gfx1200` on Linux (ROCm toolchain), `metal` on macOS (`-DTONA_BACKEND_METAL=ON`), `cuda`
+  on Linux and Windows (`-DTONA_BACKEND_CUDA=ON`), and `cpu` on every platform (tests only). `dlopen` comes with the
+  first optional backend (planned: one exported C symbol per library, an exactly matching build id,
   `tona_model`/`tona_cpu` shared).
 
 Virtual calls cost about 30 per pass of 20-60 ms: not measurable.
 
 ## The `cpu` backend
 
-`engine/backend/cpu/`: the interface on top of the CPU reference (`cpu/ref.h`), registered on every platform, never taken
+`engine/backends/cpu/`: the interface on top of the CPU reference (`cpu/ref.h`), registered on every platform, never taken
 by `auto` (`--backend cpu`). It computes every architecture the reference does, one token after the other, without a
 drafter. Its purpose is the whole path without a GPU: `tools/cpu_backend_check.py` (tokens and logits against the
 reference, bit-identical passes of any width) and `tools/e2e_cpu.py` (install, start, chat, stop, uninstall on Linux,

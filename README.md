@@ -46,21 +46,22 @@ Tona speaks the OpenAI and the Anthropic API on `http://127.0.0.1:8662`, so othe
 | Model | For | Decode, 2K / 64K context |
 |---|---|---|
 | Coder (Qwen3.8-Flash-Next, IQ1_M) | coding with agents | 71 / 74 tok/s |
-| Ornith 1.5 35B-A3B (Q4_K_M) | coding, Rust | 114 / 65 tok/s |
-| Nemotron 3.5 Bolt 74B-A9B (2-bit) | knowledge and research | 40 / 36 tok/s |
+| Ornith 1.5 35B-A3B (Q4_K_M) | coding, Rust, images | 114 / 65 tok/s |
+| Nemotron 3.5 Bolt 74B-A9B (2-bit, LiLiCorr) | knowledge and research | 40 / 36 tok/s |
 
 Measured on the reference PC ([BENCHMARKS.md](BENCHMARKS.md)). Models come from Hugging Face and keep their own
-licences. **Coming:** documents and images, speech to text, text to speech.
+licences. **In development:** browser app and document parser ([app/README.md](app/README.md)). **Coming:** speech to
+text, text to speech.
 
 ## Hardware
 
 | Platform | Status |
 |---|---|
 | AMD RX 9060 XT (gfx1200), Linux | supported, tier 1 ([numbers](docs/backends/reference-platform.md)) |
-| Apple silicon, macOS 15+ | experimental ([docs/use/macos.md](docs/use/macos.md)) |
-| Windows 11 (MSVC) | early dev, engine and tona client build, no GPU backend yet ([docs/use/windows.md](docs/use/windows.md)) |
-| NVIDIA (CUDA, Linux and Windows) | early dev, blueprint ready ([docs/backends/cuda.md](docs/backends/cuda.md)) |
-| Other GPUs, CPU only | not yet |
+| Apple silicon, macOS 15+ | tier 3 experimental: Coder, Ornith, Bolt ([docs/use/macos.md](docs/use/macos.md)) |
+| NVIDIA (CUDA, Linux and Windows) | tier 3 experimental, own GEMM, no cuBLASLt ([docs/backends/cuda.md](docs/backends/cuda.md)) |
+| Windows 11 (MSVC) | tier 3 experimental: CUDA backend, `tona`, installer, `tona-app` ([docs/use/windows.md](docs/use/windows.md)) |
+| Other GPUs, CPU only | CPU backend for tests only (`--backend cpu`) |
 
 Other hardware: tell your coding agent "optimize Tona for my hardware"
 ([docs/contribute/optimize-for-your-hardware.md](docs/contribute/optimize-for-your-hardware.md)).
@@ -68,7 +69,7 @@ Other hardware: tell your coding agent "optimize Tona for my hardware"
 ## Documentation
 
 - [How it works](docs/how-it-works.md) and [all features](docs/use/features.md)
-- [The control centre](docs/use/client.md) and [settings](docs/use/environment.md)
+- [The control centre](docs/use/client.md), [browser app](app/README.md), and [settings](docs/use/environment.md)
 - [Install and build from source](docs/install.md), [development setup](docs/contribute/development.md)
 - [Contributing](CONTRIBUTING.md), [security](SECURITY.md)
 - [Full index](docs/README.md)
