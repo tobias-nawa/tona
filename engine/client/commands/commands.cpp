@@ -20,7 +20,13 @@ ServerView fetch_server_view(const std::string& url) {
     c.set_connection_timeout(1, 0);
     c.set_read_timeout(2, 0);
     auto res = c.Get("/status");
-    if (!res) return parse_status({}, false, httplib::to_string(res.error()));
+    if (!res) {
+        // Nothing listens: Linux refuses at once, Windows lets the loopback connect time out after a second. Either is
+        // "not running", which the state line says; an error line next to it only confuses.
+        const bool absent =
+            res.error() == httplib::Error::Connection || res.error() == httplib::Error::ConnectionTimeout;
+        return parse_status({}, false, absent ? "" : httplib::to_string(res.error()));
+    }
     if (res->status != 200) return parse_status({}, false, "HTTP " + std::to_string(res->status));
     const json status = json::parse(res->body, nullptr, false);
     if (status.is_discarded()) return parse_status({}, false, "answer is not JSON");
@@ -225,7 +231,8 @@ int cmd_accept(const std::vector<std::string>& args, const Env& env, Services& s
     const install::UsePolicy policy = install::use_policy_of(*e);
     if (policy.url.empty()) return *io.out << e->id << " has no use policy: nothing to accept\n", kExitOk;
     std::vector<std::string> limitations;
-    if (const ModelCard* c = svc.offer().find(id))
+    const Offer offer = svc.offer();  // a copy that outlives the pointer find() returns
+    if (const ModelCard* c = offer.find(id))
         for (const std::string& w : c->weak) limitations.push_back("weaker at " + w);
     const install::AcceptIo ui{[&](const std::string& text) { *io.out << text; }, io.ask};
     const std::string err = install::accept_policy(*e, policy, env.models_dir, install::ModelSource{}, limitations, ui);

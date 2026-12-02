@@ -18,14 +18,17 @@ add_custom_command(OUTPUT ${CATALOG_DATA}
 # Core without a UI: detection, packages, recommendation, estimate, steps, the flow of the pages and the plan on the
 # command line, backend modules
 set(TONA_CORE_SOURCES)
-foreach(f sys hw hw_ram speed disk pkgs plan config steps context_plan report hw_macos catalog model_fetch licence policy/use_policy unit release_steps
+foreach(f sys hw speed disk pkgs plan config steps context_plan report catalog model_fetch licence policy/use_policy unit release_steps
          autostart flow space room describe step_text cli_args cli_plan start port progress shell_path)
     list(APPEND TONA_CORE_SOURCES ${TONA_INSTALLER_DIR}/core/${f}.cpp)
 endforeach()
+foreach(f hw_nvidia hw_ram hw_macos)
+    list(APPEND TONA_CORE_SOURCES ${TONA_INSTALLER_DIR}/core/hw/${f}.cpp)
+endforeach()
 if(WIN32)
-    list(APPEND TONA_CORE_SOURCES ${TONA_INSTALLER_DIR}/core/hw_win32.cpp)
+    list(APPEND TONA_CORE_SOURCES ${TONA_INSTALLER_DIR}/core/hw/hw_win32.cpp)
 endif()
-foreach(f registry hip_gfx1200 metal_apple)
+foreach(f registry hip_gfx1200 metal_apple cuda_nvidia)
     list(APPEND TONA_CORE_SOURCES ${TONA_INSTALLER_DIR}/modules/${f}.cpp)
 endforeach()
 add_library(tona_install_core STATIC ${TONA_CORE_SOURCES} ${CATALOG_DATA})

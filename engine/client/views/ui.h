@@ -112,47 +112,48 @@ struct PolicyView {
 };
 
 struct UiState {
-    Tab tab = Tab::Start;
-    Modal modal = Modal::None;
-    Ask ask = Ask::None;
-    std::string ask_arg;  // model id of a switch or removal
-    int modal_cursor = 0;
-    int policy_scroll = 0;         // first line shown in the use-policy dialog
-    PolicyView policy;             // what the dialog shows: the live text of the publisher's page
-    bool remember_choice = false;  // Close dialog: do not ask again
+    // Largest members first: the layout has no padding holes (clang-analyzer-optin.performance.Padding)
+    double ram_total_gb = 0, vram_total_gb = 0;
+    long long now = 0;  // epoch seconds of this frame (the views never read the clock)
 
     // Data, replaced by the program on every frame
-    ServerView server;
     std::vector<double> rates;          // decode rate per poll, newest last
     std::vector<std::string> projects;  // project names seen, for the per-project view of Start
-    int project_view = 0;               // 0 all, else projects[project_view - 1]
     std::vector<std::string> log;
-    bool show_log = false;
-    UpdateInfo update;
-    std::string message;  // the line above the keys
-    Config config;
-    Offer offer;
     std::vector<install::ModelInfo> catalog;
     std::vector<LanguageShare> languages;  // of the project of the Agents page
     std::vector<LaunchEntry> launches;
-    std::string loaded_id;       // catalog id of the model the server runs ("" if unknown)
-    std::vector<Check> checks;   // what tona doctor found, for the "server not running" page
-    int free_port = 0;           // a port nobody holds, for "start on a free port"
-    std::string job;             // a long action runs ("download ...")
-    bool restarting = false;     // the job restarts the server (restart, switching the model): it is down on purpose
-    std::string switching_from;  // model id before a switch that is still loading ("" when none)
-    std::string switching_to;
-    double ram_total_gb = 0, vram_total_gb = 0;
-    std::string launch_command;  // shown on the Agents page; set by the reducer
-    int width = 80, height = 24;
-    long long now = 0;  // epoch seconds of this frame (the views never read the clock)
+    std::vector<Check> checks;  // what tona doctor found, for the "server not running" page
 
     // Cursors and forms
+    ModelFilter filter;
+    SettingsForm settings;
+    std::string ask_arg;         // model id of a switch or removal
+    std::string message;         // the line above the keys
+    std::string loaded_id;       // catalog id of the model the server runs ("" if unknown)
+    std::string job;             // a long action runs ("download ...")
+    std::string switching_from;  // model id before a switch that is still loading ("" when none)
+    std::string switching_to;
+    std::string launch_command;  // shown on the Agents page; set by the reducer
+    AgentForm agents;
+    Offer offer;
+    PolicyView policy;  // what the dialog shows: the live text of the publisher's page
+    UpdateInfo update;
+    ServerView server;
+    Config config;
+    Tab tab = Tab::Start;
+    Modal modal = Modal::None;
+    Ask ask = Ask::None;
+    int modal_cursor = 0;
+    int policy_scroll = 0;  // first line shown in the use-policy dialog
+    int project_view = 0;   // 0 all, else projects[project_view - 1]
+    int free_port = 0;      // a port nobody holds, for "start on a free port"
+    int width = 80, height = 24;
     int start_cursor = 0;
     int models_cursor = 0;
-    ModelFilter filter;
-    AgentForm agents;
-    SettingsForm settings;
+    bool remember_choice = false;  // Close dialog: do not ask again
+    bool show_log = false;
+    bool restarting = false;  // the job restarts the server (restart, switching the model): it is down on purpose
 };
 
 // The rows of the Models page for the current filter, in section order
