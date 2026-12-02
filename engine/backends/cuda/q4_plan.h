@@ -84,7 +84,9 @@ inline size_t estimate_q4_prefill_pool_bytes(const Hparams& h, int chunk, int64_
         std::max({hcd, 2 * d, vd, aq, static_cast<size_t>(h.expert_ff), static_cast<size_t>(h.shexp_ff)});
     const size_t max_w = std::max({ch * d, 2 * aq * d, aq * d, vd * d, hcd * h.hc_rank, size_t{4096} * d});
     // two lanes of buffers that live from a chunk's attention half to its experts (layer-major sweeps)
-    const size_t lanes = sweep > 1 ? 2 * (2 * a256(T * d * 4) + a256(T * d * 2) + a256(T * h.n_hc * 4)) : 0;
+    const size_t lanes = sweep > 1 ? static_cast<size_t>(std::max(2, sweep)) * (2 * a256(T * d * 4) + a256(T * d * 2) +
+                                                                                a256(T * h.n_hc * 4) + a256(T * d * 8))
+                                   : 0;
     const size_t base = a256(T * sizeof(int32_t)) + a256(64) + a256(sizeof(int)) +
                         a256(T * hcd * 4 * static_cast<size_t>(std::max(1, sweep))) + a256(T * hcd * 4) +
                         a256(T * d * 4) + a256(T * d * 2) + a256(max_w * 2) + a256(T * max_in * 2) +
