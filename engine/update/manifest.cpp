@@ -108,8 +108,8 @@ std::time_t time_of(const json& obj, const char* key) {
 }
 
 bool known_platform(std::string_view p) {
-    return p == kPlatformLinux || p == kPlatformMacos || p == kPlatformWindows || p == kPlatformWindowsCuda ||
-           p == kPlatformAny;
+    return p == kPlatformLinux || p == kPlatformLinuxCuda || p == kPlatformMacos || p == kPlatformWindows ||
+           p == kPlatformWindowsCuda || p == kPlatformAny;
 }
 
 ManifestFile file_of(const json& entry) {

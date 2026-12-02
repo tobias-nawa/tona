@@ -15,8 +15,10 @@ constexpr size_t kMaxFiles = 256;
 constexpr uint64_t kMaxTotalBytes = 4ull << 30;
 constexpr std::string_view kProduct = "tona";
 constexpr std::string_view kPlatformLinux = "linux-x86_64-gfx1200";
+// One Linux CUDA build for NVIDIA RTX 30 / 40 / 50 series GPUs (the CUDA fatbinary); its server is bin/tona-server
+constexpr std::string_view kPlatformLinuxCuda = "linux-x86_64-cuda";
 constexpr std::string_view kPlatformMacos = "macos-arm64";
-// Plain Windows (CPU backend) and Windows with the CUDA fatbinary (NVIDIA compute capability 8.0+); both ship
+// Plain Windows (CPU backend) and Windows with the CUDA fatbinary (NVIDIA RTX 30 / 40 / 50 series GPUs); both ship
 // bin/tona-server.exe
 constexpr std::string_view kPlatformWindows = "windows-x86_64";
 constexpr std::string_view kPlatformWindowsCuda = "windows-x86_64-cuda";
@@ -29,6 +31,8 @@ constexpr std::string_view kPlatform = kPlatformWindowsCuda;
 #else
 constexpr std::string_view kPlatform = kPlatformWindows;
 #endif
+#elif defined(TONA_PLATFORM_CUDA)
+constexpr std::string_view kPlatform = kPlatformLinuxCuda;
 #else
 constexpr std::string_view kPlatform = kPlatformLinux;
 #endif

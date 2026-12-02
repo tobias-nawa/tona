@@ -1,0 +1,119 @@
+#include "core/preflight.h"
+
+#include <format>
+
+#include "core/describe.h"
+#include "core/report.h"
+#include "core/room.h"
+#include "core/space.h"
+#include "core/win/vcredist.h"
+
+namespace tona::install {
+
+namespace {
+
+constexpr double kMinRamGb = 16.0;
+constexpr int64_t kMinDiskBytes = 25'000'000'000LL;
+
+const Gpu* primary_gpu(const Hardware& h) {
+    for (const Gpu& g : h.gpus)
+        if (!g.integrated) return &g;
+    return h.gpus.empty() ? nullptr : &h.gpus.front();
+}
+
+std::string short_gpu_name(const Gpu* g) {
+    if (!g) return "no GPU detected";
+    const std::string name = g->name.empty() ? g->arch : g->name;
+    return name.starts_with(g->vendor) ? name : g->vendor + " " + name;
+}
+
+bool has_amd_gpu(const Hardware& h) {
+    for (const Gpu& g : h.gpus)
+        if (g.vendor == "AMD") return true;
+    return false;
+}
+
+PreflightItem gpu_item(const Hardware& h, const Module* module, const SupportNotice& sup) {
+    const Gpu* g = primary_gpu(h);
+    if (module && module->name() == "cpu") return {"GPU & driver", "CPU mode (" + sup.label + ")", true};
+    if (module) return {"GPU & driver", short_gpu_name(g) + " (" + sup.label + ")", true};
+    return {"GPU & driver", short_gpu_name(g) + " (" + sup.label + ")", false};
+}
+
+PreflightItem runtime_item(const Hardware& h, const Module* module, bool vc_runtime_ok) {
+    if (h.os == "windows") {
+        const std::string detail = vc_runtime_ok ? "Visual C++ Redistributable installed"
+                                                 : "Visual C++ Redistributable missing (setup installs it)";
+        return {"VC++ runtime", detail, vc_runtime_ok};
+    }
+    if (h.os == "macos") return {"Runtime", "Metal runtime ready", true};
+    const bool needs_kfd = (module && module->name().starts_with("hip")) || has_amd_gpu(h);
+    if (needs_kfd) {
+        const std::string detail = h.kfd_access ? "/dev/kfd readable" : "/dev/kfd not readable (join render group)";
+        return {"GPU access", detail, h.kfd_access};
+    }
+    return {"Runtime", "system runtime ready", true};
+}
+
+PreflightItem port_item(int port, PortState state) {
+    if (state == PortState::Busy) return {"Local port", std::format("port {} in use", port), false};
+    if (state == PortState::Ours) return {"Local port", std::format("port {} (Tona running)", port), true};
+    return {"Local port", std::format("port {} free", port), true};
+}
+
+}  // namespace
+
+SupportNotice hardware_support(const Hardware& h, const Module* module, const HwMatch& match) {
+    if (!module)
+        return {SupportLevel::NotSupported, "not supported", "No tested GPU backend matches this machine yet."};
+    const std::string& name = module->name();
+    if (name == "hip-gfx1200") {
+        if (match.exact && h.os == "linux")
+            return {SupportLevel::Supported, "supported", "Tested platform (AMD RX 9060 XT on Linux)."};
+        return {SupportLevel::Untested, "untested", "Backend matches, but this configuration has not been measured."};
+    }
+    if (name == "metal") {
+        if (match.exact) return {SupportLevel::Experimental, "experimental", "Apple silicon support is experimental."};
+        return {SupportLevel::Untested, "untested", "Apple silicon backend matches, below tested memory classes."};
+    }
+    if (name == "cuda") {
+        if (match.exact)
+            return {SupportLevel::Experimental, "experimental",
+                    "NVIDIA RTX 30 series or newer support is experimental."};
+        return {SupportLevel::Untested, "untested", "NVIDIA backend matches, but this configuration is unmeasured."};
+    }
+    if (name == "cpu")
+        return {SupportLevel::Experimental, "experimental", "CPU-only backend is experimental and slower than GPU."};
+    return {SupportLevel::Untested, "untested", "This hardware backend is untested."};
+}
+
+std::vector<PreflightItem> preflight_checks(const PreflightInput& in) {
+    if (!in.hw) return {};
+    const Hardware& h = *in.hw;
+    const SupportNotice sup = hardware_support(h, in.module, in.match);
+    const double ram_gb = nominal_ram_gb(h);
+    const bool ram_ok = ram_gb >= kMinRamGb;
+    const bool disk_ok = h.disk_free >= kMinDiskBytes;
+    return {
+        gpu_item(h, in.module, sup),
+        {"Memory", ram_ok ? std::format("{:.0f} GB RAM", ram_gb) : std::format("{:.0f} GB RAM (16 GB+ needed)", ram_gb),
+         ram_ok},
+        {"Free disk", size_text(static_cast<double>(h.disk_free)) + (disk_ok ? " free" : " free (25 GB+ needed)"),
+         disk_ok},
+        runtime_item(h, in.module, in.vc_runtime_ok),
+        port_item(in.port, in.port_state),
+    };
+}
+
+std::vector<PreflightItem> preflight_checks(const Hardware& h, const Module* module, const HwMatch& match, int port) {
+    PreflightInput in;
+    in.hw = &h;
+    in.module = module;
+    in.match = match;
+    in.port = port;
+    in.port_state = probe_port(port);
+    in.vc_runtime_ok = vc_runtime_present();
+    return preflight_checks(in);
+}
+
+}  // namespace tona::install
