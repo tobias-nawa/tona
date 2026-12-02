@@ -1,6 +1,8 @@
 #include "backends/hip/platform/guarded_copy.h"
 
+#ifndef _WIN32
 #include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -179,7 +181,7 @@ bool GuardedCopy::ready_within(const std::function<bool()>& ready, double limit_
     const auto t0 = Clock::now();
     for (int spin = 0; !ready(); spin++) {
         if (since(t0) >= limit_s) return false;
-        if (spin > 2000) usleep(100);
+        if (spin > 2000) std::this_thread::sleep_for(std::chrono::microseconds(100));
     }
     return true;
 }

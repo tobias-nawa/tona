@@ -11,13 +11,13 @@
 #include "gguf/gguf.h"
 #include "gguf/quant.h"
 
-#if defined(__x86_64__) && !defined(_MSC_VER)
+#if defined(__x86_64__) && (!defined(_MSC_VER) || defined(__clang__))
 #include "cpu/experts/experts_internal.h"
 #endif
 
 namespace {
 
-#if defined(__x86_64__) && !defined(_MSC_VER)
+#if defined(__x86_64__) && (!defined(_MSC_VER) || defined(__clang__))
 
 int fails = 0;
 void expect(bool ok, const char* what) {
@@ -135,7 +135,7 @@ void check_ffn_bitexact(std::mt19937& gen, bool gated) {
 
 int main() {
     try {
-#if defined(__x86_64__) && !defined(_MSC_VER)
+#if defined(__x86_64__) && (!defined(_MSC_VER) || defined(__clang__))
         std::mt19937 gen(42);
         for (uint32_t type : {16u, 17u, 19u, 22u, 18u, 21u, 23u, 20u, 42u, 12u, 14u}) {
             expect(tona::cpu::expert_type_supported(type), "type supported");

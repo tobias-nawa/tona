@@ -89,7 +89,11 @@ double deviation(const std::vector<float>& got, const std::vector<float>& want) 
 
 int run(int argc, char** argv) {
     const Options o = parse(argc, argv);
+#ifdef _WIN32
+    _putenv_s("TONA_BOLT_TAP", "1");
+#else
     setenv("TONA_BOLT_TAP", "1", 1);
+#endif
     const std::unique_ptr<tona::ModelBase> model = tona::load_model(o.model);
     const tona::NemotronHMoeModel& bolt = tona::model_as<tona::NemotronHMoeModel>(*model);
     const std::vector<int32_t> ids = read_ids(o.ids, o.n);

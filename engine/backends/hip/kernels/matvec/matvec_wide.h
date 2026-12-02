@@ -1,3 +1,4 @@
+#include "backends/hip/kernels/wmma_f16.h"
 // Wide passes: a wave computes 16 rows at once with f16 WMMA 16x16x16. B = weights, unpacked straight into registers
 // (decode_q8; 4 bytes at a time by v_perm into the mantissa of 1024, packed -1024 and fma with scale/offset in f16),
 // A = x of the tokens as f16 (row = token l % 16, the last one repeated from nb on), D: lane l holds row l % 16 for
@@ -61,7 +62,9 @@ __device__ __forceinline__ void wide_loop(const DevTask& t, int64_t u0, int64_t 
         const int64_t row = u0 * 16 + r;
         const uint8_t* wr = row_at<T>(t.w, min<int64_t>(row, t.rows - 1), t.row_bytes);
         wf8 acc = {};
+#if !defined(TONA_HIP_RDNA3) && !defined(_WIN32)
 #pragma unroll 2
+#endif
         for (int sub = 0; sub < subs; sub += 2) {
             Dec o;
             decode_row<T>(wr, t.in, sub + g, tb, o);
@@ -97,8 +100,8 @@ __device__ __forceinline__ void wide_loop(const DevTask& t, int64_t u0, int64_t 
 #pragma unroll
                 for (int j = 0; j < 8; j++) b0[j] = v[j], b1[j] = v[8 + j];
                 const wh8 a0 = wide_x8(xr + (sub + q) * 32), a1 = wide_x8(xr + (sub + q) * 32 + 16);
-                acc = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32_gfx12(a0, b0, acc);
-                acc = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32_gfx12(a1, b1, acc);
+                acc = tona::gpu::wmma_f16_w32(a0, b0, acc);
+                acc = tona::gpu::wmma_f16_w32(a1, b1, acc);
             }
         }
         wide_store(t, acc, row, g, nb);

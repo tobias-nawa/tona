@@ -17,10 +17,13 @@ namespace {
 // What an architecture gives k_mega: the Q6_K layouts its kernel has loops for (matvec_phase.h) and the dispatch of
 // its op families, tried in the order of its profile. A family the model does not run is not named by its profile, so
 // its code does not exist in the kernel (the unused Q6_K tile cases alone cost every pass 9 %, see Q6Layout).
+template <class From, class To>
+concept tona_convertible_to = std::is_convertible_v<From, To>;
+
 template <class P>
 concept KernelProfile = requires(const MegaOp& op, const Ctx& c) {
-    { P::q6 } -> std::convertible_to<Q6Layout>;
-    { P::max_experts } -> std::convertible_to<int>;  // experts per layer of the router rows the kernel copies
+    { P::q6 } -> tona_convertible_to<Q6Layout>;
+    { P::max_experts } -> tona_convertible_to<int>;  // experts per layer of the router rows the kernel copies
     { P::template dispatch<1>(op, c) } -> std::same_as<bool>;
 };
 

@@ -1,8 +1,5 @@
 // Running passes: forward and forward_multi, serving the mailbox while the kernel waits at the routers, yields, aborts
 // and their diagnostics.
-#include <fcntl.h>
-#include <unistd.h>
-
 #include <algorithm>
 #include <chrono>
 #include <cstring>
@@ -47,21 +44,6 @@ ChainDiag Mega::diag() {
     HIPCHECK(hipMemcpy(acc, static_cast<uint8_t*>(d_bar_) + 32, sizeof acc, hipMemcpyDeviceToHost));
     const double us = 1e3 / wall_khz_;
     return {(int64_t)acc[0], (double)acc[1] * us, (double)acc[2] * us};
-}
-
-// Heartbeat for scripts/gpu-watch.sh: TONA_HEARTBEAT=file, one line per layer (phase, position, layer)
-void Mega::beat(const char* phase, int layer) {
-    static const char* path = env::text("TONA_HEARTBEAT");
-    if (!path) return;
-    if (hb_fd_ < 0) hb_fd_ = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    if (hb_fd_ < 0) return;
-    const long ms =
-        (long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
-            .count();
-    char buf[96];
-    const int n =
-        std::snprintf(buf, sizeof buf, "%ld %s pos=%lld layer=%d%40s\n", ms, phase, (long long)pos_, layer, "");
-    (void)!pwrite(hb_fd_, buf, (size_t)std::min<int>(n, 95), 0);
 }
 
 // Without CPU mode the union must fit into the slots; with it the CPU or the GPU direct computes the rest

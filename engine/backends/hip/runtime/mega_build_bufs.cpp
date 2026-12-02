@@ -143,13 +143,14 @@ void* ProgramBuilder::dev_buf(const void* src, size_t bytes) {
 void ProgramBuilder::alloc_io() {
     const int nfeat = (int)g_.feat_layers_.size() * d_;
     if (nfeat) g_.feat_ = g_.alloc_b(nfeat), g_.feat_host_.resize((size_t)MEGA_BMAX * nfeat);
-    HIPCHECK(trace::host_malloc(reinterpret_cast<void**>(&g_.mbox_host_), mailbox_bytes(expert_cap(g_.h_.n_expert)),
+    const bool wide_mb = g_.h_.n_expert > MEGA_MAX_EXPERTS || g_.m_.arch() == ArchId::NemotronHMoe;
+    const int mb_cap = wide_mb ? MEGA_MAX_EXPERTS_WIDE : MEGA_MAX_EXPERTS;
+    HIPCHECK(trace::host_malloc(reinterpret_cast<void**>(&g_.mbox_host_), mailbox_bytes(mb_cap),
                                 hipHostMallocMapped | hipHostMallocCoherent));
-    std::memset(g_.mbox_host_, 0, mailbox_bytes(expert_cap(g_.h_.n_expert)));
-    g_.mrows_ = (g_.h_.n_expert > MEGA_MAX_EXPERTS)
-                    ? MailboxRows{mailbox_router<MEGA_MAX_EXPERTS_WIDE>(g_.mbox_host_),
-                                  mailbox_pred<MEGA_MAX_EXPERTS_WIDE>(g_.mbox_host_), MEGA_MAX_EXPERTS_WIDE}
-                    : MailboxRows{g_.mbox_host_->router, g_.mbox_host_->pred, MEGA_MAX_EXPERTS};
+    std::memset(g_.mbox_host_, 0, mailbox_bytes(mb_cap));
+    g_.mrows_ = wide_mb ? MailboxRows{mailbox_router<MEGA_MAX_EXPERTS_WIDE>(g_.mbox_host_),
+                                      mailbox_pred<MEGA_MAX_EXPERTS_WIDE>(g_.mbox_host_), MEGA_MAX_EXPERTS_WIDE}
+                        : MailboxRows{g_.mbox_host_->router, g_.mbox_host_->pred, MEGA_MAX_EXPERTS};
     HIPCHECK(hipHostGetDevicePointer(reinterpret_cast<void**>(&g_.mbox_dev_), g_.mbox_host_, 0));
     HIPCHECK(trace::host_malloc(reinterpret_cast<void**>(&g_.in_host_), (size_t)MEGA_BMAX * h_.in_row() * sizeof(float),
                                 hipHostMallocDefault));

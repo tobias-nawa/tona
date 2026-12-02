@@ -1,3 +1,4 @@
+#include <string_view>
 // Memory that is sized last: the per-sequence buffers, the prefill workspace, the restore point and the expert slots
 // (they get all VRAM that is left), and the optional diagnostics of the programs.
 #include <algorithm>
@@ -12,6 +13,12 @@
 #include "backends/hip/runtime/mega_util.h"
 #include "base/env.h"
 #include "core/memory/budget.h"
+
+#if __cplusplus >= 202302L
+static inline bool has_sub(std::string_view s, std::string_view sub) { return s.contains(sub); }
+#else
+static inline bool has_sub(std::string_view s, std::string_view sub) { return s.find(sub) != std::string_view::npos; }
+#endif
 
 namespace tona::gpu {
 
@@ -257,7 +264,7 @@ void ProgramBuilder::setup_diagnostics() {
         const std::string list = std::string(",") + ns + ",";
         int count = 0;
         for (size_t o = 0; o + 1 < n; o++)
-            if (list.contains("," + g_.labels_[o] + ",")) g_.ops_[o].nobar = 1, count++;
+            if (has_sub(list, "," + g_.labels_[o] + ",")) g_.ops_[o].nobar = 1, count++;
         std::fprintf(stderr, "TONA_MEGA_NOBAR_STEPS: %d steps without a barrier\n", count);
     }
     setup_arrival_stamps();

@@ -1,3 +1,4 @@
+#include "backends/hip/kernels/wmma_f16.h"
 // Prefill kernels of the quantized self-attention (QSA) layers before the attention itself: preparation of q/K/V and
 // the indexer, scoring of the pool blocks and the top-k selection.
 #include <stdexcept>
@@ -245,8 +246,7 @@ __global__ void __launch_bounds__(TPB) k_idx_score_wmma(IdxScoreWmmaArgs a) {
 #pragma unroll
             for (int i = 0; i < 4; i++)
 #pragma unroll
-                for (int j = 0; j < 2; j++)
-                    acc[i][j] = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32_gfx12(av[i], bv[j], acc[i][j]);
+                for (int j = 0; j < 2; j++) acc[i][j] = tona::gpu::wmma_f16_w32(av[i], bv[j], acc[i][j]);
         }
         __syncthreads();
     }

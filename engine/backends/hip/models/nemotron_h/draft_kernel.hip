@@ -1,5 +1,6 @@
 // Separate megakernel translation unit for Bolt's DFlash / LiLiCorr drafter (NemotronHDraftProfile).
-// Isolated from arch/nemotron_h/kernel.hip so k_mega<NemotronHProfile> compiles with identical ISA and VGPR budget.
+// Isolated from arch/nemotron_h/kernel.hip so MegaKernel(&k_mega<NemotronHProfile>) compiles with identical ISA and
+// VGPR budget.
 #include "backends/hip/kernels/matvec/matvec_dev.h"
 #include "backends/hip/kernels/mega_dev.h"
 #include "backends/hip/kernels/mega_kernel.h"
@@ -26,9 +27,9 @@ struct NemotronHDraftProfile {
 using MegaKernel = void (*)(const MegaOp*, const DevTask*, MegaParams*, unsigned*, unsigned long long*, MegaScalars);
 
 MegaKernel draft_kernel_ptr(int width_class) {
-    return width_class == 0   ? k_mega<1, NemotronHDraftProfile>
-           : width_class == 1 ? k_mega<4, NemotronHDraftProfile>
-                              : k_mega<8, NemotronHDraftProfile>;
+    return width_class == 0   ? MegaKernel(&k_mega<1, NemotronHDraftProfile>)
+           : width_class == 1 ? MegaKernel(&k_mega<4, NemotronHDraftProfile>)
+                              : MegaKernel(&k_mega<8, NemotronHDraftProfile>);
 }
 
 }  // namespace
