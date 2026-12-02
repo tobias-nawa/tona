@@ -285,6 +285,7 @@ void test_windows_platform() {
     any["files"].push_back(file_entry("shared-tona.exe", "bin/tona.exe", "any", 'b'));
     const auto both = parse_for(any, win);
     EXPECT(!both.ok && both.error.contains("both for any platform"));
+    EXPECT(up::server_path_for("linux-x86_64-gfx1200") == "bin/tona-server");
 }
 
 // scripts/release_manifest.py wrote this file (tools/tests/test_release_manifest.py checks it is current)
@@ -305,26 +306,6 @@ void test_manifest_written_by_the_release_script(const std::string& data_dir) {
     const auto mac = up::parse_manifest(text, comment_for(3, "0.3.0"), ctx);
     EXPECT(mac.ok);
     EXPECT(mac.manifest.files.size() == 3 && !mac.manifest.has_runtime());
-}
-
-// A Windows release names its server with the extension; the same file without it is not a server there
-void test_windows_platform() {
-    const auto windows_manifest = [](const std::string& server_path) {
-        json m = base();
-        m["files"] = json::array({{{"asset", "win-server"},
-                                   {"path", server_path},
-                                   {"platform", std::string(up::kPlatformWindows)},
-                                   {"size", 100},
-                                   {"sha256", std::string(64, 'e')},
-                                   {"mode", "0755"}}});
-        return m;
-    };
-    up::ManifestContext ctx;
-    ctx.now = kNow;
-    ctx.platform = std::string(up::kPlatformWindows);
-    EXPECT(parse_with(windows_manifest("bin/tona-server.exe"), ctx).ok);
-    EXPECT(parse_with(windows_manifest("bin/tona-server"), ctx).error.contains("bin/tona-server.exe is missing"));
-    EXPECT(up::server_path_for("linux-x86_64-gfx1200") == "bin/tona-server");
 }
 
 }  // namespace
