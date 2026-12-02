@@ -40,6 +40,7 @@ add_library(tona_backend_cuda STATIC
     q4_backend.cu
     nh/nh_weights.cu
     nh/nh_seq.cu
+    nh/nh_seq_prefetch.cu
     nh/nh_prefill.cu
     nh/nh_prefill_moe.cu
     nh/nh_runner.cu
