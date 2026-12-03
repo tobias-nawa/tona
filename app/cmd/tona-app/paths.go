@@ -17,11 +17,61 @@ func configPath(name string) string {
 }
 
 // defaultKeyFile is the engine key that `tona setup` writes; TONA_API_KEY_FILE moves it, as for the client.
+// On macOS, `tona setup` writes ~/.config/tona/api-key (not ~/Library/Application Support), so check XDG / ~/.config
+// before falling back to os.UserConfigDir().
 func defaultKeyFile() string {
-	if f := os.Getenv("TONA_API_KEY_FILE"); f != "" {
-		return f
+	userCfg, _ := os.UserConfigDir()
+	home, _ := os.UserHomeDir()
+	return resolveKeyFile(
+		runtime.GOOS,
+		os.Getenv("TONA_API_KEY_FILE"),
+		os.Getenv("XDG_CONFIG_HOME"),
+		home,
+		userCfg,
+		os.Getenv("LocalAppData"),
+	)
+}
+
+func fileExists(path string) bool {
+	if path == "" {
+		return false
 	}
-	return configPath("api-key")
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
+}
+
+func resolveKeyFile(goos, envKey, xdgConfig, home, userCfg, localAppData string) string {
+	if envKey != "" {
+		return envKey
+	}
+	var candidates []string
+	if goos == "windows" {
+		if localAppData != "" {
+			candidates = append(candidates, filepath.Join(localAppData, "tona", "config", "api-key"))
+		}
+		if userCfg != "" {
+			candidates = append(candidates, filepath.Join(userCfg, "tona", "api-key"))
+		}
+	} else {
+		if xdgConfig != "" {
+			candidates = append(candidates, filepath.Join(xdgConfig, "tona", "api-key"))
+		}
+		if home != "" {
+			candidates = append(candidates, filepath.Join(home, ".config", "tona", "api-key"))
+		}
+		if userCfg != "" {
+			candidates = append(candidates, filepath.Join(userCfg, "tona", "api-key"))
+		}
+	}
+	for _, p := range candidates {
+		if fileExists(p) {
+			return p
+		}
+	}
+	if len(candidates) > 0 {
+		return candidates[0]
+	}
+	return filepath.Join(".", "tona", "api-key")
 }
 
 // defaultDataDir is tona/app in the user's data folder: ~/.local/share (or XDG_DATA_HOME) on Linux, Application
