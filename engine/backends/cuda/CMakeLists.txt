@@ -61,6 +61,8 @@ add_library(tona_backend_cuda STATIC
     models/kolibri1/state.cu
     models/kolibri1/runner.cu
     models/kolibri1/backend.cu
+    models/ministral3/forward.cu
+    models/ministral3/backend.cu
     register.cpp)
 target_include_directories(tona_backend_cuda PUBLIC ${PROJECT_SOURCE_DIR})
 # Release builds link the CUDA runtime statically (no cudart shared library or DLL to ship; EULA Attachment A lists
