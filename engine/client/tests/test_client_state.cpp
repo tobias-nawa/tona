@@ -217,18 +217,17 @@ void test_models_filters() {
     EXPECT(model_rows(s).size() == 4);
 }
 
-// A Mac (unified memory, 58 GB Coder, 32 GB RAM): the loaded Coder is listed under Installed with its range; the PC
-// rule of thumb (RAM plus graphics memory minus 8 GB) would hide it
+// A 96 GB Mac (unified memory): the loaded 58 GB Coder fits and is listed under Installed with its Mac speed range.
 void test_models_on_a_mac() {
     tona::install::Hardware h;
-    h.os = "macos", h.cpu = "Apple M1 Max", h.cpu_vendor = "Apple", h.ram_total = 32LL << 30;
+    h.os = "macos", h.cpu = "Apple M1 Max", h.cpu_vendor = "Apple", h.ram_total = 96LL << 30;
     tona::install::Gpu g;
     g.vendor = "Apple", g.arch = "apple-m1-max", g.vram_total = h.ram_total / 100 * 78;
     h.gpus = {g};
     UiState s = running_state();
     s.tab = Tab::Models;
     s.offer = build_offer(&h);
-    s.ram_total_gb = 34.4, s.vram_total_gb = 26.8;
+    s.ram_total_gb = 96.0, s.vram_total_gb = 74.9;
     const std::vector<ModelRow> rows = model_rows(s);
     EXPECT(!rows.empty() && rows[0].card->id == "coder-iq1_m" && rows[0].section == ModelRow::Section::Installed);
     EXPECT(!rows.empty() && rows[0].loaded && rows[0].card->decode_tok_s_hi > rows[0].card->decode_tok_s);
@@ -366,8 +365,7 @@ static void test_card_rates_are_the_models_own(const Offer& o) {
 
 static void test_offer_languages_and_tasks(const Offer& o);
 
-// A Mac lists the models of its class (the Coder, Ornith and Bolt run on Metal) with the range of the Mac estimate,
-// never the PC rates (same class choice as `tona setup`)
+// A Mac lists only models that fit its unified memory continuously, with the Mac estimate range (never PC rates).
 static void test_offer_on_a_mac() {
     tona::install::Hardware h;
     h.os = "macos", h.cpu = "Apple M1 Max", h.cpu_vendor = "Apple", h.ram_total = 32LL << 30;
@@ -375,10 +373,11 @@ static void test_offer_on_a_mac() {
     g.vendor = "Apple", g.arch = "apple-m1-max", g.vram_total = h.ram_total / 100 * 78;
     h.gpus = {g};
     const Offer o = build_offer(&h);
-    const ModelCard* coder = o.find("coder-iq1_m");
-    EXPECT(coder && o.find("ornith-1.5-35b-a3b") && o.find("nemotron-bolt-74b-a9b-24gb"));
-    EXPECT(coder && coder->decode_tok_s > 0 && coder->decode_tok_s < 17.9 && coder->decode_tok_s_hi > 17.9);
-    EXPECT(coder && coder->speed_basis == Basis::Provisional && coder->decode_tok_s_hi < 67.8);
+    EXPECT(!o.find("coder-iq1_m") && !o.find("kolibri-1.1-q4_k_m"));
+    const ModelCard* ornith = o.find("ornith-1.5-35b-a3b");
+    EXPECT(ornith && o.find("nemotron-bolt-74b-a9b-24gb") && o.find("inkling-2-mini-iq3_s"));
+    EXPECT(ornith && ornith->decode_tok_s > 0 && ornith->decode_tok_s_hi > ornith->decode_tok_s);
+    EXPECT(ornith && ornith->speed_basis == Basis::Provisional && ornith->decode_tok_s_hi < 95.5);
     EXPECT(build_offer(nullptr).cards.size() >= o.cards.size());
 }
 

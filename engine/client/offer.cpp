@@ -31,19 +31,19 @@ std::string language_label(const std::string& id) {
     return id;
 }
 
-// The tasks a model is recommended for (as recommendation or alternative on any hardware class)
-std::vector<std::string> tasks_of(const std::string& model_id) {
+// The tasks a model serves (from its card, falling back to reference-class offers)
+std::vector<std::string> tasks_of(const offer::ModelCard& m) {
+    if (!m.tasks.empty()) return m.tasks;
     std::vector<std::string> out;
     for (const offer::Offer& o : offer::offers())
-        if ((o.recommended == model_id || o.alternative == model_id) &&
-            std::find(out.begin(), out.end(), o.task) == out.end())
+        if ((o.recommended == m.id || o.alternative == m.id) && std::find(out.begin(), out.end(), o.task) == out.end())
             out.push_back(o.task);
     return out;
 }
 
 ModelCard card_from(const offer::ModelCard& m) {
     ModelCard c;
-    c.id = m.id, c.name = m.name, c.size_gb = m.size_gb(), c.tasks = tasks_of(m.id);
+    c.id = m.id, c.name = m.name, c.size_gb = m.size_gb(), c.tasks = tasks_of(m);
     for (const offer::Offer& o : offer::offers()) {
         auto& list = o.recommended == m.id ? c.recommended_for : c.alternative_for;
         if ((o.recommended == m.id || o.alternative == m.id) &&
@@ -71,22 +71,33 @@ ModelCard card_from(const offer::ModelCard& m) {
     return c;
 }
 
-// The models the class of this Mac offers, with the range of the Mac estimate instead of the PC rates
+void update_card_ranks(ModelCard& c, const install::HwBudget& budget) {
+    c.recommended_for.clear(), c.alternative_for.clear();
+    for (const offer::Task& t : offer::tasks()) {
+        const std::vector<std::string> fit = install::fitting_models(t.id, budget);
+        if (!fit.empty() && fit.front() == c.id)
+            c.recommended_for.push_back(t.id);
+        else if (fit.size() > 1 && fit[1] == c.id)
+            c.alternative_for.push_back(t.id);
+    }
+}
+
+// The models that fit this Mac continuously, with the range of the Mac estimate instead of the PC rates
 void apply_mac_class(const install::Hardware& h, Offer& o) {
-    const install::HwMatch match = install::match_hw_class(h);
+    const install::HwBudget budget = install::budget_of(h);
     const install::Module* module = install::find_module(h);
     const install::Settings settings = module ? module->recommend(h) : install::Settings{};
     std::vector<std::string> allowed;
     for (const offer::Task& t : offer::tasks())
-        if (const offer::Offer* of = offer::offer_for(t.id, match.cls))
-            for (const std::string& id : {of->recommended, of->alternative})
-                if (!id.empty()) allowed.push_back(id);
+        for (const std::string& id : install::fitting_models(t.id, budget))
+            if (std::find(allowed.begin(), allowed.end(), id) == allowed.end()) allowed.push_back(id);
     std::erase_if(o.cards, [&](const ModelCard& c) {
         return !c.coming && std::find(allowed.begin(), allowed.end(), c.id) == allowed.end();
     });
     o.fits_by_class = true;
     for (ModelCard& c : o.cards) {
         if (c.coming) continue;
+        update_card_ranks(c, budget);
         const install::Estimate e = module ? module->estimate(h, settings, c.id) : install::Estimate{};
         c.decode_tok_s = e.decode.lo, c.decode_tok_s_hi = e.decode.hi;
         c.speed_context = e.context_tokens, c.speed_basis = e.decode.hi > 0 ? Basis::Provisional : Basis::None;

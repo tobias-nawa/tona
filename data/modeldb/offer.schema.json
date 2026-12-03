@@ -124,6 +124,7 @@
         "required": ["name", "modeldb", "languages", "strengths", "weaknesses", "rates", "license"],
         "properties": {
           "name": {"type": "string", "minLength": 1},
+          "tasks": {"type": "array", "items": {"$ref": "#/$defs/id"}, "description": "available tasks this model serves for continuous hardware-fit selection"},
           "listed": {"type": "boolean", "description": "false: the card is not shown in the model lists and not chosen by name in the setup, but its licence, use policy and files are known (a model whose engine path is not done); default true"},
           "modeldb": {"$ref": "#/$defs/id", "description": "file stem of the record in data/modeldb/models/"},
           "languages": {

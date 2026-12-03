@@ -63,6 +63,16 @@ nlohmann::json speed_json(const Estimate& e) {
     return j;
 }
 
+std::string class_line(const PlanDoc& p) {
+    if (const offer::HwClass* c = offer::find_hw_class(p.match.cls))
+        return "Class:   " + class_text(*c, p.match.exact, p.hw) + "\n";
+    if (p.match.no_gpu) return "Class:   none (no GPU with a known memory size was found; a class needs one)\n";
+    if (p.match.budget.one_memory)
+        return std::format("Class:   continuous fit ({:.0f} GB unified memory)\n", p.match.budget.ram_gb);
+    return std::format("Class:   continuous fit ({:.0f} GB VRAM, {:.0f} GB RAM)\n", p.match.budget.vram_gb,
+                       p.match.budget.ram_gb);
+}
+
 }  // namespace
 
 PlanDoc make_plan(const Hardware& h, const Module* m, const Selection& sel, const Settings& s, bool release,
@@ -87,11 +97,7 @@ int plan_exit_code(const PlanDoc& p) {
 
 std::string plan_text(const PlanDoc& p) {
     const Settings& s = p.settings;
-    std::string t = hardware_text(p.hw, p.module);
-    if (const offer::HwClass* c = offer::find_hw_class(p.match.cls))
-        t += "Class:   " + class_text(*c, p.match.exact, p.hw) + "\n";
-    else if (p.match.no_gpu)
-        t += "Class:   none (no GPU with a known memory size was found; a class needs one)\n";
+    std::string t = hardware_text(p.hw, p.module) + class_line(p);
     const SupportNotice sup = hardware_support(p.hw, p.module, p.match);
     t += std::format("Support: {} ({})\n", sup.label, sup.detail);
     if (!p.module) {  // nothing to offer, no download to size: the error is the plan

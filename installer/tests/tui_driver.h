@@ -85,7 +85,7 @@ inline std::unique_ptr<in::Wizard> make_wizard(in::Hardware h, const std::filesy
     st.module = in::find_module(st.h);
     st.match = in::match_hw_class(st.h);
     if (st.module) st.recommended = st.module->recommend(st.h);
-    st.selection = in::default_selection(st.match.cls);
+    st.selection = in::default_selection(st.match.budget);
     st.settings = in::apply_selection(st.recommended, st.selection);
     auto w = std::make_unique<in::Wizard>(std::move(st), in::Options{}, in::release_target((dir / "root").string()));
     in::PathEnv env;

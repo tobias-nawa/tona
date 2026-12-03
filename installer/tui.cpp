@@ -225,7 +225,7 @@ Element Wizard::render() {
 std::vector<int> Wizard::task_rows() const {
     std::vector<int> rows;
     for (size_t i = 0; i < offer::tasks().size(); i++)
-        if (offer::tasks()[i].available && offer::offer_for(offer::tasks()[i].id, st_.match.cls))
+        if (offer::tasks()[i].available && !fitting_models(offer::tasks()[i].id, st_.match.budget).empty())
             rows.push_back(static_cast<int>(i));
     return rows;
 }
@@ -249,10 +249,10 @@ void Wizard::adopt_language_models() {
     seen_languages_ = st_.selection.languages;
     seen_knowledge_languages_ = st_.selection.knowledge_languages;
     const std::string dir = models_dir_of(target_);
-    for (const std::string& id : proposed_models(fresh, st_.match.cls)) {
+    for (const std::string& id : proposed_models(fresh, st_.match.budget)) {
         if (contains(st_.selection.models, id)) continue;
         Selection trial = st_.selection;
-        toggle_model(trial, id, st_.match.cls);
+        toggle_model(trial, id, st_.match.budget);
         if (fits(apply_selection(s(), trial), dir, static_cast<uint64_t>(st_.h.disk_free)))
             st_.selection = trial;
         else if (!contains(unfit_, id))

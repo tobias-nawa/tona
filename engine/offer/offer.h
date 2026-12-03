@@ -104,6 +104,7 @@ struct ModelCard {
     License license;
     bool listed =
         true;  // false: not shown in the lists and not picked by name; the card still names licence and policy
+    std::vector<std::string> tasks;  // available tasks this model serves for continuous hardware-fit selection
 
     const LanguageVerdict* verdict(const std::string& language) const;
     // The rate measured at the largest context not above `context_tokens`; the smallest one if all are above.
