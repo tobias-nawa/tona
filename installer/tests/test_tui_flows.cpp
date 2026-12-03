@@ -58,11 +58,11 @@ void test_model_list_moves_and_toggles() {
     s.keys("down");
     EXPECT(cursor_row(s).contains("Bolt"));
     s.keys("down down down down");  // the list ends at the last row
-    EXPECT(cursor_row(s).contains("Ornith"));
+    EXPECT(cursor_row(s).contains("Kolibri 1.1"));
     s.keys("k");
-    EXPECT(cursor_row(s).contains("Bolt"));
-    s.keys("j");
     EXPECT(cursor_row(s).contains("Ornith"));
+    s.keys("j");
+    EXPECT(cursor_row(s).contains("Kolibri 1.1"));
     s.keys("up up up up");  // and starts at the first
     EXPECT(cursor_row(s).contains("Coder"));
     SEE(s, "To download 84.6 GB");

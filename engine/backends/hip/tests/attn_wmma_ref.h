@@ -1,3 +1,4 @@
+#include "backends/hip/kernels/wmma_f16.h"
 // Frozen copy of k_attn_wmma as it was before the gather pipeline (commit 75f85ac). test_gpu_attn_wmma compares
 // the production kernel with it byte for byte; do not change this file when the kernel changes.
 #pragma once
@@ -81,7 +82,7 @@ __device__ __forceinline__ void fa_scores(const FaCtx c, const FaLds m, const ha
 #pragma unroll
     for (int kk = 0; kk < 64; kk += 16) {
         const half8 b = *reinterpret_cast<const half8*>(&m.kvbuf[(ct * 16 + c.r16) * LQ + d0 + kk + c.kh]);
-        s = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32_gfx12(qa[kk / 16], b, s);
+        s = tona::gpu::wmma_f16_w32(qa[kk / 16], b, s);
     }
 #pragma unroll
     for (int e = 0; e < 8; e++) m.part[c.w >> 1][c.kh + e][ct * 16 + c.r16] = s[e];
@@ -145,7 +146,7 @@ __device__ __forceinline__ void fa_accumulate(const FaCtx c, const FaLds m, floa
 #pragma unroll
         for (int j = 0; j < 2; j++) {
             const half8 b = *reinterpret_cast<const half8*>(&m.kvbuf[(c.w * 32 + j * 16 + c.r16) * LV + kk + c.kh]);
-            acc[j] = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32_gfx12(a, b, acc[j]);
+            acc[j] = tona::gpu::wmma_f16_w32(a, b, acc[j]);
         }
     }
 }

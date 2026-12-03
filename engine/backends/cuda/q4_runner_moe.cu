@@ -1,4 +1,5 @@
 // The expert part of a layer of the offloaded Coder: GPU experts of a range of the work list, combine
+#include "backends/cuda/kernels/decode_fast.h"
 #include "backends/cuda/kernels/matvec.h"
 #include "backends/cuda/kernels/moe_ops.h"
 #include "backends/cuda/kernels/ops.h"
@@ -24,18 +25,23 @@ void Q4Runner::encode_moe_offload_gpu(uint32_t l, int nb, int count, int first) 
     ga.work_x_idx = offload_->d_gpu_xidx() + first;
     ga.exp_bytes = moe.gate_exps.exp_bytes;
     ga.n_work = count;
-    kern::launch_matvec(moe.gate_exps.type, ga, st);
-    kern::MatvecArgs ua = q4_dense_mv(moe.up_exps, sc_, mx, sc_.exp_u.as<float>() + fe, nb);
-    ua.exp_ids = offload_->d_gpu_slots() + first;
-    ua.work_x_idx = offload_->d_gpu_xidx() + first;
-    ua.exp_bytes = moe.up_exps.exp_bytes;
-    ua.n_work = count;
-    kern::launch_matvec(moe.up_exps.type, ua, st);
-    kern::k_silu_mul_det<<<(count * eff + 255) / 256, 256, 0, st>>>(
-        sc_.exp_g.as<float>() + fe, sc_.exp_u.as<float>() + fe, sc_.exp_act.as<float>() + fe, count * eff);
+    const kern::ExpPairArgs ep{ga,
+                               moe.up_exps.ptr(),
+                               sc_.exp_u.as<float>() + fe,
+                               moe.up_exps.row_bytes,
+                               moe.up_exps.exp_bytes,
+                               static_cast<int>(moe.up_exps.out_rows)};
+    if (!kern::launch_sb256_exp_w32_pair(moe.gate_exps.type, moe.up_exps.type, ep, st)) {
+        kern::launch_matvec_pair(moe.gate_exps.type, moe.up_exps.type,
+                                 {ga, moe.up_exps.ptr(), sc_.exp_u.as<float>() + fe, moe.up_exps.row_bytes,
+                                  moe.up_exps.exp_bytes, static_cast<int>(moe.up_exps.out_rows)},
+                                 st);
+    }
     int8_t* xq = sc_.exp_aq.as<int8_t>() + fe;
     kern::Q8Meta* xm = sc_.exp_am.as<kern::Q8Meta>() + fe / 32;
-    kern::launch_quantize_q8(sc_.exp_act.as<float>() + fe, xq, xm, eff, count, st);
+    kern::launch_silu_mul_q8(
+        true,
+        {sc_.exp_g.as<float>() + fe, sc_.exp_u.as<float>() + fe, sc_.exp_act.as<float>() + fe, xq, xm, eff, count}, st);
     kern::MatvecArgs da = q4_dense_mv(moe.down_exps, sc_, sc_.exp_act.as<float>() + fe,
                                       sc_.exp_down.as<float>() + static_cast<int64_t>(first) * d, nb);
     da.xq = xq;

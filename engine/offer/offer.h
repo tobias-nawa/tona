@@ -43,7 +43,7 @@ struct Language {
 };
 
 struct Task {
-    std::string id;  // "coding", "knowledge", "documents", "transcription", "speech", "images"
+    std::string id;  // "coding", "knowledge", "documents", "transcription"
     Text label, help;
     bool available = false;  // false: "coming", coming_note says why
     Text coming_note;

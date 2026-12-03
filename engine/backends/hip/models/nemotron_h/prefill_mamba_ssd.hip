@@ -1,3 +1,4 @@
+#include "backends/hip/kernels/wmma_f16.h"
 // Chunked state-space duality (SSD, Dao and Gu, arXiv 2405.21060) form of the Mamba-2 prefill scan on the matrix units
 // (prefill_mamba.h, launch_mamba_ssd). The prompt is cut into chunks of SQ = 64 tokens on a grid of absolute positions
 // (a chunk never straddles a multiple of 64, so a prompt cut at a multiple of 64 gives the same bits as the whole).
@@ -95,7 +96,7 @@ __device__ void prep_scores(const _Float16* Bs, const _Float16* Cs, float* cb) {
 #pragma unroll
         for (int j = 0; j < SQ / 16; j++) {
             const half8 bv = *reinterpret_cast<const half8*>(&Bs[(16 * j + r16) * LDP + 16 * k + kh]);
-            acc[j] = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32_gfx12(av, bv, acc[j]);
+            acc[j] = tona::gpu::wmma_f16_w32(av, bv, acc[j]);
         }
     }
 #pragma unroll
@@ -217,12 +218,12 @@ __device__ void chunk_products(const SsdLds& L, const _Float16* c16, const half8
     for (int ks = 0; ks <= ti; ks++) {
         const half8 am = *reinterpret_cast<const half8*>(&L.Ms[(16 * ti + r16) * LDB + 16 * ks + kh]);
         const half8 bx = *reinterpret_cast<const half8*>(&L.xT[p * LDB + 16 * ks + kh]);
-        yi = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32_gfx12(am, bx, yi);
+        yi = tona::gpu::wmma_f16_w32(am, bx, yi);
     }
 #pragma unroll
     for (int j = 0; j < SN / 16; j++) {
         const half8 ac = *reinterpret_cast<const half8*>(&c16[(16 * ti + r16) * SN + 16 * j + kh]);
-        yo = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32_gfx12(ac, sf[j], yo);
+        yo = tona::gpu::wmma_f16_w32(ac, sf[j], yo);
     }
 }
 
@@ -270,7 +271,7 @@ __device__ void chunk_state(const SsdLds& L, const _Float16* bt16, float scale, 
 #pragma unroll
         for (int j = 0; j < SN / 16; j++) {
             const half8 ab = *reinterpret_cast<const half8*>(&bt16[(16 * j + r16) * SQ + 16 * ks + kh]);
-            st[j] = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32_gfx12(ab, bw, st[j]);
+            st[j] = tona::gpu::wmma_f16_w32(ab, bw, st[j]);
         }
     }
 }

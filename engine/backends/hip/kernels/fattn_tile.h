@@ -1,3 +1,4 @@
+#include "backends/hip/kernels/wmma_f16.h"
 // One 16-row tile of full-context attention on WMMA, shared by the decode step (mega_op_fattn.h) and the prefill kernel
 // (prefill_fattn.hip): both read the same int8 KV cache and must round the same way, so they share the tile code. A
 // tile is 16 query rows against 16 cells at a time: K and V^T go to the LDS as f16, S = Q K^T per wave over a slice of
@@ -127,7 +128,7 @@ __device__ __forceinline__ void scores(const half8 (&qa)[Geo<HD>::STEPS], const 
 #pragma unroll
         for (int k2 = 0; k2 < G::STEPS; k2++) {
             const half8 bb = *reinterpret_cast<const half8*>(&l.Ks[r16 * G::LQ + w * G::DW + 16 * k2 + kh]);
-            sv = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32_gfx12(qa[k2], bb, sv);
+            sv = tona::gpu::wmma_f16_w32(qa[k2], bb, sv);
         }
     }
     if (G::PT_OVER_KS) lds_sync();  // Ks read, pt overwrites it
@@ -166,7 +167,7 @@ __device__ __forceinline__ void accumulate(float8& acc, const Lds<HD> l, int lan
     for (int e = 0; e < 8; e++) acc[e] *= l.arow[kh + e];
     const half8 a = *reinterpret_cast<const half8*>(&l.Ps[r16 * CC + kh]);
     const half8 bb = *reinterpret_cast<const half8*>(&l.Vt[(w * 16 + r16) * CC + kh]);
-    acc = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32_gfx12(a, bb, acc);
+    acc = tona::gpu::wmma_f16_w32(a, bb, acc);
 }
 
 // Sets the running state of the 16 rows to "nothing seen"

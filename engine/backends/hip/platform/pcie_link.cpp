@@ -4,9 +4,16 @@
 #include <charconv>
 #include <filesystem>
 #include <fstream>
+#include <string_view>
 #include <system_error>
 
 #include "base/env.h"
+
+#if __cplusplus >= 202302L
+static inline bool has_sub(std::string_view s, std::string_view sub) { return s.contains(sub); }
+#else
+static inline bool has_sub(std::string_view s, std::string_view sub) { return s.find(sub) != std::string_view::npos; }
+#endif
 
 namespace tona::gpu {
 
@@ -41,7 +48,7 @@ PcieLink read_one(const std::filesystem::path& dir) {
 double parse_link_speed(std::string_view text) {
     double v = 0;
     if (!env::read_double(text.data(), text.data() + text.size(), v)) return 0;  // from_chars, also on macOS 15
-    return text.contains("GT/s") ? v : 0;
+    return has_sub(text, "GT/s") ? v : 0;
 }
 
 PcieLink read_pcie_link(const std::string& device_dir) {

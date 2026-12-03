@@ -159,8 +159,49 @@ __device__ __forceinline__ uint32_t f32_to_ord(float v) {
     return (u & 0x80000000u) ? ~u : (u | 0x80000000u);
 }
 
-__device__ __forceinline__ uint32_t q4_radix_kth_ord(const float* sc, int n_pool, int top_blks) {
+struct QsaThresh {
+    uint32_t thresh;
+    int need_eq;
+};
+
+constexpr int kQsaSmemOrdCap = 4096;
+
+__device__ __forceinline__ uint32_t q4_ord_at(const float* sc, const uint32_t* s_ord, int i, bool use_smem) {
+    return use_smem ? s_ord[i] : f32_to_ord(sc[i]);
+}
+
+// Parallel descending scan of 256 histogram bins; updates s_prefix and s_need for the bin containing s_need.
+__device__ __forceinline__ void q4_radix_pick_bin(const uint32_t* hist, int shift, uint32_t& s_prefix, int& s_need) {
     const int tid = threadIdx.x;
+    const int lane = tid & 31;
+    const int warp = tid >> 5;
+    const int bin = 255 - tid;
+    const uint32_t c = hist[bin];
+    uint32_t v = c;
+#pragma unroll
+    for (int off = 1; off < 32; off <<= 1) {
+        const uint32_t up = __shfl_up_sync(0xFFFFFFFFu, v, off);
+        if (lane >= off) v += up;
+    }
+    const uint32_t need = static_cast<uint32_t>(s_need);
+    __shared__ uint32_t w_sum[8];
+    if (lane == 31) w_sum[warp] = v;
+    __syncthreads();
+    uint32_t w_off = 0;
+    for (int w = 0; w < warp; ++w) w_off += w_sum[w];
+    const uint32_t inc_after = w_off + v;
+    const uint32_t inc_before = inc_after - c;
+    if (inc_before < need && inc_after >= need) {
+        s_prefix |= (static_cast<uint32_t>(bin) << shift);
+        s_need = static_cast<int>(need - inc_before);
+    }
+    __syncthreads();
+}
+
+__device__ __forceinline__ QsaThresh q4_radix_kth_ord(const float* sc, const uint32_t* s_ord, int n_pool, int top_blks,
+                                                      bool use_smem) {
+    const int tid = threadIdx.x;
+    const int lane = tid & 31;
     __shared__ uint32_t hist[256];
     __shared__ uint32_t s_prefix;
     __shared__ int s_need;
@@ -169,66 +210,79 @@ __device__ __forceinline__ uint32_t q4_radix_kth_ord(const float* sc, int n_pool
         s_need = top_blks;
     }
     __syncthreads();
+    const int n_round = (n_pool + 255) & ~255;
     for (int shift = 24; shift >= 0; shift -= 8) {
         hist[tid] = 0;
         __syncthreads();
         const uint32_t mask = (shift == 24) ? 0u : (~0u << (shift + 8));
         const uint32_t pref = s_prefix;
-        for (int i = tid; i < n_pool; i += 256) {
-            const uint32_t k = f32_to_ord(sc[i]);
-            if ((k & mask) == pref) atomicAdd(&hist[(k >> shift) & 0xFFu], 1u);
-        }
-        __syncthreads();
-        if (tid == 0) {
-            int rem = s_need;
-            for (int bin = 255; bin >= 0; --bin) {
-                const int c = static_cast<int>(hist[bin]);
-                if (rem <= c) {
-                    s_prefix |= (static_cast<uint32_t>(bin) << shift);
-                    s_need = rem;
-                    break;
-                }
-                rem -= c;
+        for (int i = tid; i < n_round; i += 256) {
+            const bool valid = (i < n_pool);
+            const uint32_t k = valid ? q4_ord_at(sc, s_ord, i, use_smem) : 0u;
+            const bool match = valid && ((k & mask) == pref);
+            const uint32_t active = __ballot_sync(0xFFFFFFFFu, match);
+            if (match) {
+                const uint32_t bin = (k >> shift) & 0xFFu;
+                const uint32_t same = __match_any_sync(active, bin);
+                if (lane == __ffs(same) - 1) atomicAdd(&hist[bin], static_cast<uint32_t>(__popc(same)));
             }
         }
         __syncthreads();
+        q4_radix_pick_bin(hist, shift, s_prefix, s_need);
     }
-    return s_prefix;
+    return {s_prefix, s_need};
 }
 
-__device__ __forceinline__ int q4_collect_topk_blocks(const float* sc, int n_pool, int top_blks, uint32_t thresh,
-                                                      int* s_blks, int cap) {
-    int dst = 0;
-    for (int i = 0; i < n_pool && dst < top_blks; ++i) {
-        if (f32_to_ord(sc[i]) > thresh) {
-            if (dst < cap) s_blks[dst] = i;
-            ++dst;
-        }
-    }
-    for (int i = 0; i < n_pool && dst < top_blks; ++i) {
-        if (f32_to_ord(sc[i]) == thresh) {
-            if (dst < cap) s_blks[dst] = i;
-            ++dst;
-        }
-    }
-    return dst;
-}
-
-__device__ __forceinline__ void q4_emit_topk_fallback(const float* sc, int n_pool, int top_blks, uint32_t thresh,
-                                                      int blk, int32_t* out) {
-    int dst = 0;
-    for (int pass = 0; pass < 2; ++pass) {
-        for (int i = 0; i < n_pool && dst < top_blks; ++i) {
-            const uint32_t o = f32_to_ord(sc[i]);
-            if ((pass == 0 && o > thresh) || (pass == 1 && o == thresh)) {
-                for (int m = 0; m < blk; ++m) out[dst * blk + m] = i * blk + m;
-                ++dst;
-            }
-        }
+__device__ __forceinline__ void q4_write_blk(int32_t* out, int dst, int i, int blk, bool vec4) {
+    if (vec4) {
+        const int c0 = i * 4;
+        *reinterpret_cast<int4*>(out + dst * 4) = make_int4(c0, c0 + 1, c0 + 2, c0 + 3);
+    } else {
+        for (int m = 0; m < blk; ++m) out[dst * blk + m] = i * blk + m;
     }
 }
 
-// Exact O(n_pool) 4-pass 8-bit radix top-K block selector (deterministic ascending emission, tie-break smaller index) +
+__device__ __forceinline__ void q4_emit_topk_parallel(const float* sc, const uint32_t* s_ord, const QsaScoreArgs& a,
+                                                      int n_pool, QsaThresh th, int32_t* out) {
+    const int tid = threadIdx.x, lane = tid & 31, warp = tid >> 5;
+    const int n_gt = a.top_k / a.blk - th.need_eq;
+    const bool use_smem = (n_pool <= kQsaSmemOrdCap);
+    const bool vec4 = (a.blk == 4) && ((reinterpret_cast<uintptr_t>(out) & 15u) == 0u);
+    __shared__ int w_gt[8], w_eq[8];
+    int gt_base = 0, eq_base = 0;
+    for (int base = 0; base < n_pool; base += 256) {
+        const int i = base + tid;
+        const bool valid = (i < n_pool);
+        const uint32_t o = valid ? q4_ord_at(sc, s_ord, i, use_smem) : 0u;
+        const bool is_gt = valid && (o > th.thresh), is_eq = valid && (o == th.thresh);
+        const uint32_t gt_m = __ballot_sync(0xFFFFFFFFu, is_gt), eq_m = __ballot_sync(0xFFFFFFFFu, is_eq);
+        const uint32_t lmask = (1u << lane) - 1u;
+        if (lane == 0) {
+            w_gt[warp] = __popc(gt_m);
+            w_eq[warp] = __popc(eq_m);
+        }
+        __syncthreads();
+        int gt_off = 0, eq_off = 0, chunk_gt = 0, chunk_eq = 0;
+        for (int w = 0; w < 8; ++w) {
+            if (w < warp) gt_off += w_gt[w], eq_off += w_eq[w];
+            chunk_gt += w_gt[w];
+            chunk_eq += w_eq[w];
+        }
+        int dst = -1;
+        if (is_gt)
+            dst = gt_base + gt_off + __popc(gt_m & lmask);
+        else if (is_eq) {
+            const int eq_rank = eq_base + eq_off + __popc(eq_m & lmask);
+            if (eq_rank < th.need_eq) dst = n_gt + eq_rank;
+        }
+        if (dst >= 0) q4_write_blk(out, dst, i, a.blk, vec4);
+        gt_base += chunk_gt;
+        eq_base += chunk_eq;
+        __syncthreads();
+    }
+}
+
+// Exact O(n_pool) parallel radix top-K block selector (deterministic ascending emission, tie-break smaller index) +
 // tail cells. Grid: (nb), block=256.
 static __global__ void k_qsa_topk_blocks(QsaScoreArgs a) {
     const int b = blockIdx.x;
@@ -242,23 +296,18 @@ static __global__ void k_qsa_topk_blocks(QsaScoreArgs a) {
         return;
     }
     const float* sc = a.scores + static_cast<int64_t>(b) * a.score_stride;
-    const uint32_t thresh = q4_radix_kth_ord(sc, n_pool, top_blks);
-    __shared__ int s_blks[256];
-    __shared__ int s_nblk;
-    if (tid == 0) s_nblk = q4_collect_topk_blocks(sc, n_pool, top_blks, thresh, s_blks, 256);
-    __syncthreads();
-    const int nblk = s_nblk;
-    if (nblk <= 256) {
-        const int total_sel = nblk * a.blk;
-        for (int idx = tid; idx < total_sel; idx += 256) out[idx] = s_blks[idx / a.blk] * a.blk + (idx % a.blk);
-    } else if (tid == 0) {
-        q4_emit_topk_fallback(sc, n_pool, top_blks, thresh, a.blk, out);
+    __shared__ uint32_t s_ord[kQsaSmemOrdCap];
+    const bool use_smem = (n_pool <= kQsaSmemOrdCap);
+    if (use_smem) {
+        for (int i = tid; i < n_pool; i += 256) s_ord[i] = f32_to_ord(sc[i]);
+        __syncthreads();
     }
-    if (tid == 0) {
-        int cidx = nblk * a.blk;
-        for (int p = n_pool * a.blk; p <= pos; ++p) out[cidx++] = p;
-        a.n_cells[b] = cidx;
-    }
+    const QsaThresh th = q4_radix_kth_ord(sc, s_ord, n_pool, top_blks, use_smem);
+    q4_emit_topk_parallel(sc, s_ord, a, n_pool, th, out);
+    const int tail_start = n_pool * a.blk;
+    const int tail_cnt = pos + 1 - tail_start;
+    if (tid < tail_cnt) out[top_blks * a.blk + tid] = tail_start + tid;
+    if (tid == 0) a.n_cells[b] = top_blks * a.blk + tail_cnt;
 }
 
 struct QsaSparseAttnArgs {
