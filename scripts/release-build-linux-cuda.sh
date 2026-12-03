@@ -10,6 +10,8 @@
 # What it ships (flat asset names, docs/maintain/release.md):
 #   linux-x86_64-cuda-tona-server       the server with the CUDA backend linked in (fatbinary for --cuda-archs)
 #   linux-x86_64-cuda-tona              setup, control centre, commands, agents and updater in one program
+#   linux-x86_64-tona                   unified Linux entry-point download (byte-identical copy of linux-x86_64-cuda-tona,
+#                                       built on Ubuntu 24.04 glibc 2.39; links neither ROCm nor CUDA; not in manifest.json)
 #   linux-x86_64-cuda-tona-LICENSES.txt Tona, the vendored code, and the NVIDIA CUDA runtime notice
 # No CUDA shared library ships: cudart_static is linked in (Attachment A of the NVIDIA CUDA Toolkit EULA), every matrix
 # runs in our own CUDA GEMM kernels (no cuBLASLt dependency), and libcuda.so.1 comes from the user's NVIDIA driver.
@@ -92,6 +94,10 @@ add_program() { # SOURCE ASSET PATH
 }
 add_program "$engine_build/tona-server" "$p-tona-server" bin/tona-server
 add_program "$engine_build/tona" "$p-tona" bin/tona
+# Unified Linux entry-point download (Ubuntu 24.04, glibc 2.39): byte-identical to linux-x86_64-cuda-tona; links
+# neither ROCm nor CUDA. Omitted from manifest.json so each Linux platform keeps its own bin/tona for `tona update`,
+# included in SHA256SUMS, attested by the workflow, and checked byte-equal in release-sign.sh.
+install -m 0755 "$engine_build/tona" "$out/linux-x86_64-tona"
 
 [ "${#binaries[@]}" -gt 0 ] || die "no compiled program among the release assets"
 python3 -I "$src/tools/check_hardening.py" "${binaries[@]}" || die "a release program is not hardened (see above)"

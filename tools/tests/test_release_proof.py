@@ -182,3 +182,50 @@ def test_sign_accepts_matching_proof(proof_env) -> None:
     r = sign(proof_env)
     assert "ok: rebuilt locally" in r.stdout
     assert "FAKE-GH-REACHED-ATTESTATION" in r.stderr
+
+
+def add_cuda_tona_alias(p: dict, alias_bytes: bytes | None) -> None:
+    """Adds linux-x86_64-cuda-tona to the draft manifest and optionally writes linux-x86_64-tona."""
+    cuda_bytes = b"ubuntu-24.04-tona\n"
+    (p["draft"] / "linux-x86_64-cuda-tona").write_bytes(cuda_bytes)
+    lines = [
+        SUMS,
+        f"{hashlib.sha256(cuda_bytes).hexdigest()}  linux-x86_64-cuda-tona\n",
+    ]
+    if alias_bytes is not None:
+        (p["draft"] / "linux-x86_64-tona").write_bytes(alias_bytes)
+        lines.append(f"{hashlib.sha256(alias_bytes).hexdigest()}  linux-x86_64-tona\n")
+    (p["draft"] / "SHA256SUMS").write_text("".join(sorted(lines, key=lambda s: s.split()[1])))
+    (p["draft"] / "manifest.json").write_text(
+        json.dumps(
+            {
+                "version": "0.0.1",
+                "commit": p["commit"],
+                "files": [{"asset": "tona-server"}, {"asset": "linux-x86_64-cuda-tona"}],
+            }
+        )
+    )
+
+
+def test_sign_accepts_matching_unified_linux_alias(proof_env) -> None:
+    add_cuda_tona_alias(proof_env, b"ubuntu-24.04-tona\n")
+    assert verify(proof_env).returncode == 0
+    r = sign(proof_env)
+    assert "ok: rebuilt locally" in r.stdout
+    assert "FAKE-GH-REACHED-ATTESTATION" in r.stderr
+
+
+def test_sign_refuses_tampered_unified_linux_alias(proof_env) -> None:
+    add_cuda_tona_alias(proof_env, b"tampered-tona\n")
+    assert verify(proof_env).returncode == 0
+    r = sign(proof_env)
+    assert r.returncode != 0
+    assert "linux-x86_64-tona differs from linux-x86_64-cuda-tona" in r.stderr
+
+
+def test_sign_refuses_missing_unified_linux_alias(proof_env) -> None:
+    add_cuda_tona_alias(proof_env, None)
+    assert verify(proof_env).returncode == 0
+    r = sign(proof_env)
+    assert r.returncode != 0
+    assert "linux-x86_64-tona" in r.stderr
