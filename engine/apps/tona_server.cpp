@@ -23,14 +23,12 @@
 #include "base/progress.h"
 #include "base/runtime_env.h"
 #include "core/registry.h"
+#include "media/image/image_encoder.h"
 #include "models/model_registry.h"
 #include "server/drafter_factory.h"
 #include "server/drafter_options.h"
 #include "server/http_util.h"
 #include "server/server_context.h"
-#ifdef TONA_HAVE_VISION_HIP
-#include "backends/hip/vision/encoder_hip.h"
-#endif
 
 using tona::server::ServerContext;
 using tona::server::ServerOptions;
@@ -128,7 +126,7 @@ int parse_options(int argc, char** argv, ServerOptions& opt) {
 
 // The tower of the model: --mmproj, else the one mmproj*.gguf next to the model file. A tower that fails to load turns
 // vision off with a warning, except when the user named it (then the error stops the start).
-void load_tower(ServerContext& c, const char* model_path) {
+void load_tower(ServerContext& c, tona::server::ModelSlot& slot, const char* model_path) {
     const ServerOptions& opt = c.opt;
     if (!opt.vision) return;
     std::string path = opt.mmproj_path;
@@ -146,70 +144,71 @@ void load_tower(ServerContext& c, const char* model_path) {
     try {
         auto tower = std::make_unique<tona::vision::Mmproj>(path);
         const auto& d = tower->dims();
-        if (d.proj_dim != int(c.model->dims().d_model))
+        if (d.proj_dim != int(slot.model->dims().d_model))
             throw std::runtime_error("the tower is made for a model of width " + std::to_string(d.proj_dim));
-        const int32_t start = c.tok->find("<|vision_start|>"), end = c.tok->find("<|vision_end|>");
+        const int32_t start = slot.tok->find("<|vision_start|>"), end = slot.tok->find("<|vision_end|>");
         if (start < 0 || end < 0)
             throw std::runtime_error("the model has no <|vision_start|> and <|vision_end|> tokens");
-        c.vision_setup.dims = &tower->dims();
-        c.vision_setup.start_id = start, c.vision_setup.end_id = end;
-        c.tower = std::move(tower);
-        fprintf(stderr, "Vision tower: %s (%.0f MB, patch %d)\n", path.c_str(), c.tower->weight_bytes() / 1e6, d.patch);
+        slot.vision_setup.dims = &tower->dims();
+        slot.vision_setup.start_id = start, slot.vision_setup.end_id = end;
+        slot.tower = std::move(tower);
+        fprintf(stderr, "Vision tower: %s (%.0f MB, patch %d)\n", path.c_str(), slot.tower->weight_bytes() / 1e6,
+                d.patch);
     } catch (const std::exception& e) {
         if (!opt.mmproj_path.empty()) throw;
         fprintf(stderr, "Warning: vision off: %s: %s\n", path.c_str(), e.what());
     }
 }
 
-// The HIP encoder for the tower. The weights are streamed layer by layer from host memory by default, so the VRAM the
-// text path planned for stays free between images; TONA_VISION_TOWER=resident keeps the tower in VRAM instead.
-void attach_encoder(ServerContext& c) {
-#ifdef TONA_HAVE_VISION_HIP
-    if (!c.tower) return;
+// Attaches the backend-registered GPU image encoder (if any). Weights stream layer by layer by default so the text
+// path's VRAM budget stays free between images; TONA_VISION_TOWER=resident keeps the tower in VRAM instead.
+void attach_encoder(tona::server::ModelSlot& slot) {
+    if (!slot.tower) return;
     try {
         const char* where = std::getenv("TONA_VISION_TOWER");
         const bool resident = where && std::string(where) == "resident";
-        auto enc = std::make_shared<tona::vision::HipEncoder>(
-            *c.tower, resident ? tona::vision::TowerPlacement::Resident : tona::vision::TowerPlacement::Streamed);
-        c.engine->set_image_encoder(std::move(enc), c.tower->dims().proj_dim);
-        c.vision_encoder = true;
+        auto enc = tona::vision::create_registered_encoder(*slot.tower, resident);
+        if (!enc) return;
+        slot.engine->set_image_encoder(std::move(enc), slot.tower->dims().proj_dim);
+        slot.vision_encoder = true;
     } catch (const std::exception& e) {
         fprintf(stderr, "Warning: image encoder off: %s\n", e.what());
     }
-#else
-    (void)c;
-#endif
 }
 
 // Loads the model, drafter, backend, generator and engine, then publishes the numbers for /status
 void load_all(ServerContext& c, const char* model_path) {
     const ServerOptions& opt = c.opt;
+    tona::server::ModelSlot& slot = c.active();
     const auto t0 = std::chrono::steady_clock::now();
     tona::progress::begin("Open model");
-    c.model = tona::load_model(model_path);
+    slot.model = tona::load_model(model_path);
     // The model declares which drafter files it takes (ModelBase::drafters); make_drafters builds them after this check
     const std::string drafter_err =
-        tona::server::drafter_error(c.model->drafters(), std::string(tona::arch_name(c.model->arch())),
+        tona::server::drafter_error(slot.model->drafters(), std::string(tona::arch_name(slot.model->arch())),
                                     !opt.dflash_path.empty(), !opt.mtp_path.empty());
     if (!drafter_err.empty()) throw std::runtime_error(drafter_err);
-    tona::server::set_model_identity(tona::server::identity_of(
-        c.model->gguf().has("general.name") ? c.model->gguf().get_string("general.name") : std::string()));
-    c.chat = &tona::server::chat_format(c.model->chat_family());
-    c.tok = std::make_unique<tona::Tokenizer>(c.model->gguf());
-    load_tower(c, model_path);
-    tona::server::Drafters dr = tona::server::make_drafters(*c.model, opt.dflash_path, opt.mtp_path);
-    c.dg = std::move(dr.dflash_file), c.dfl = std::move(dr.dflash), c.mtp = std::move(dr.mtp);
+    const auto ident = tona::server::identity_of(
+        slot.model->gguf().has("general.name") ? slot.model->gguf().get_string("general.name") : std::string());
+    tona::server::set_model_identity(ident);
+    c.pool.set_default_identity(ident.id, ident.display_name);
+    slot.chat = &tona::server::chat_format(slot.model->chat_family());
+    slot.tok = std::make_unique<tona::Tokenizer>(slot.model->gguf());
+    load_tower(c, slot, model_path);
+    tona::server::Drafters dr = tona::server::make_drafters(*slot.model, opt.dflash_path, opt.mtp_path);
+    slot.dg = std::move(dr.dflash_file), slot.dfl = std::move(dr.dflash), slot.mtp = std::move(dr.mtp);
     tona::backend::CreateOptions bo;
     bo.max_ctx = opt.ctx;
-    bo.feat_layers = c.dfl ? c.dfl->target_layers() : std::vector<int64_t>{};
-    bo.drafter = c.dg.get();
-    bo.mtp = c.mtp.get();
-    c.backend = tona::backend::registry::create(opt.backend, *c.model, bo);
-    c.gen = std::make_unique<tona::server::Generator>(*c.model, *c.backend, c.dfl.get(), *c.tok, *c.chat);
-    c.engine = std::make_unique<tona::server::Engine>(*c.gen, *c.tok);
-    attach_encoder(c);
+    bo.feat_layers = slot.dfl ? slot.dfl->target_layers() : std::vector<int64_t>{};
+    bo.drafter = slot.dg.get();
+    bo.mtp = slot.mtp.get();
+    slot.backend = tona::backend::registry::create(opt.backend, *slot.model, bo);
+    slot.gen =
+        std::make_unique<tona::server::Generator>(*slot.model, *slot.backend, slot.dfl.get(), *slot.tok, *slot.chat);
+    slot.engine = std::make_unique<tona::server::Engine>(*slot.gen, *slot.tok);
+    attach_encoder(slot);
     tona::progress::finish();
-    const auto& info = c.backend->info();
+    const auto& info = slot.backend->info();
     const double load_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     {
         std::lock_guard lk(c.load_mu);
@@ -231,18 +230,7 @@ void load_all(ServerContext& c, const char* model_path) {
 // Tears down the engine, backend and model in reverse order so VRAM and pinned host memory drop to zero (#291)
 void unload_all(ServerContext& c) {
     c.ready = false;
-    c.engine = nullptr;
-    c.gen = nullptr;
-    c.backend = nullptr;
-    c.mtp = nullptr;
-    c.dfl = nullptr;
-    c.dg = nullptr;
-    c.vision_encoder = false;
-    c.vision_setup = {};
-    c.tower = nullptr;
-    c.tok = nullptr;
-    c.chat = nullptr;
-    c.model = nullptr;
+    c.active().reset_runtime();
     {
         std::lock_guard lk(c.load_mu);
         c.config["kv_gb"] = 0.0;
@@ -289,7 +277,7 @@ static int run(int argc, char** argv) {
     lcfg.idle_exit = opt.idle_exit_s < 0 ? std::chrono::milliseconds(-1) : std::chrono::seconds(opt.idle_exit_s);
     lcfg.lazy_load = opt.lazy_load;
     const std::string model_path = argv[1];
-    ctx.lifecycle = std::make_unique<tona::server::ModelLifecycle>(
+    ctx.active().lifecycle = std::make_unique<tona::server::ModelLifecycle>(
         lcfg, [&ctx, model_path] { load_all(ctx, model_path.c_str()); }, [&ctx] { unload_all(ctx); },
         [&ctx] {
             fprintf(stderr, "idle exit: stopping tona-server\n");
@@ -311,7 +299,7 @@ static int run(int argc, char** argv) {
     if (opt.api_key.empty() && opt.host != "127.0.0.1" && opt.host != "localhost")
         fprintf(stderr, "Warning: %s is reachable from outside and has no key (--api-key-file)\n", opt.host.c_str());
     if (!opt.lazy_load) {
-        if (const std::string err = ctx.lifecycle->load_now(); !err.empty()) {
+        if (const std::string err = ctx.active().lifecycle->load_now(); !err.empty()) {
             fprintf(stderr, "Error: %s\n", err.c_str());
             {
                 std::lock_guard lk(ctx.load_mu);
@@ -319,14 +307,14 @@ static int run(int argc, char** argv) {
             }
             // Give tona time to pick up the error
             std::this_thread::sleep_for(std::chrono::seconds(tona::env::integer("TONA_ERROR_LINGER_S", 3)));
-            ctx.lifecycle->shutdown();
+            ctx.active().lifecycle->shutdown();
             ctx.svr.stop();
             http.join();
             return 1;
         }
     }
     http.join();
-    ctx.lifecycle->shutdown();
+    ctx.active().lifecycle->shutdown();
     return 0;
 }
 

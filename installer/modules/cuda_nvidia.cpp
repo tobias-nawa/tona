@@ -7,6 +7,7 @@
 #include <format>
 
 #include "core/context_plan.h"
+#include "core/model_memory.h"
 #include "core/module.h"
 #include "core/pkgs.h"
 #include "core/speed.h"
@@ -22,10 +23,6 @@ constexpr double GB = 1e9;
 // (engine/backends/cuda/AGENTS.md): KV bytes per position and context (0.23 GB at 16K), the RAM at which all experts of
 // the Coder stay pinned
 constexpr double KV_BYTES_PER_POS = 0.23e9 / 16384;
-constexpr double PIN_ALL_GB = 31.6;
-// VRAM before the expert slots: dense weights, KV, buffers and prefill workspace of the Coder (research of the backend:
-// 16 GB card, 113 slots without MTP); 10 slots are the least (experts per token)
-constexpr double VRAM_BASE_GB = 6.3, VRAM_SLOT_GB = 0.0982, VRAM_SEQ_GB = 0.422;
 // Lowest compute capability the build targets (TONA_CUDA_ARCHS default "80;89;120")
 constexpr int kMinSm = 80;
 
@@ -67,7 +64,8 @@ public:
     }
 
     int auto_context(const Settings& s) const override {
-        return plan_context({s.ram_gb, PIN_ALL_GB, KV_BYTES_PER_POS, s.seqs});
+        const auto& mem = model_memory_of(s.model);
+        return plan_context({s.ram_gb, mem.pin_all_gb(), KV_BYTES_PER_POS, s.seqs});
     }
 
     Estimate estimate(const Hardware&, const Settings&, const std::string& model) const override {
@@ -82,14 +80,17 @@ public:
         const Gpu* g = pick(h);
         if (!g) n.push_back({true, "no supported NVIDIA GPU (RTX 30 / 40 / 50 series) found"});
         if (!h.avx2) n.push_back({true, "this CPU has no AVX2 (x86-64-v3 required): " + h.cpu});
-        const double need = VRAM_BASE_GB + 10 * VRAM_SLOT_GB + (s.seqs - 1) * VRAM_SEQ_GB;
+        const auto& mem = model_memory_of(s.model);
+        const double need = mem.vram_min_gb(s.seqs);
         if (g && s.vram_gb < need)
             n.push_back(
                 {true, std::format("VRAM limit {:.1f} GB too small, at least {:.1f} GB needed", s.vram_gb, need)});
         if (s.ram_gb < 20)
             n.push_back({false, "below 20 GB RAM most experts come from the drive: much slower"});
-        else if (s.ram_gb < PIN_ALL_GB)
-            n.push_back({false, "below a RAM limit of ~32 GB the experts do not fit pinned in RAM: slower"});
+        else if (s.ram_gb < mem.pin_all_gb())
+            n.push_back({false, std::format("below a RAM limit of ~{:.0f} GB the experts do not fit pinned in RAM: "
+                                            "slower",
+                                            mem.pin_all_gb())});
         if (s.ram_gb * GB > h.ram_total - 2 * GB)
             n.push_back({true, "RAM limit above installed RAM minus 2 GB: the system gets no room"});
         return n;

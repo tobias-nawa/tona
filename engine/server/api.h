@@ -17,6 +17,7 @@ struct ImagePart {
 };
 
 struct Request {
+    std::string model;  // requested model id (empty or "default" -> active default slot in ModelPool)
     std::vector<Message> msgs;
     // Images in the order they appear; a message's content refers to image i by the mark image_mark(i)
     std::vector<ImagePart> images;

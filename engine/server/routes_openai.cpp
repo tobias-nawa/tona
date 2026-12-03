@@ -40,14 +40,14 @@ json call_json(const ToolCall& c, int index, bool with_index) {
     return t;
 }
 
-bool parse_request(const ServerContext& ctx, const httplib::Request& req, httplib::Response& res, Request& q,
-                   Job& job) {
+bool parse_request(const ServerContext& ctx, const ModelSlot& slot, const httplib::Request& req, httplib::Response& res,
+                   Request& q, Job& job) {
     try {
         const json body = json::parse(req.body);
         q = from_openai(body, ctx.opt.think_default);
         tag_origin(job, req, body);
         q.effort = role_effort(job.role, q.effort);
-        fill_prompt(ctx, q, job);
+        fill_prompt(slot, q, job);
         return true;
     } catch (const ImageEncoderMissing& e) {
         openai_error(res, 501, e.what());
@@ -170,26 +170,28 @@ void stream_completion(Job& job, const Request& q, const Identity& who, const Ch
 }
 
 void handle_completions(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
-    const auto lease = acquire_request_lease(ctx, res, true);
+    ModelSlot* slot = resolve_request_slot(ctx, req.body, res, true);
+    if (!slot) return;
+    const auto lease = acquire_request_lease(*slot, res, true);
     if (!lease) return;
     Request q;
     auto job = std::make_shared<Job>();
-    if (!parse_request(ctx, req, res, q, *job)) return;
-    if ((int64_t)job->prompt.size() + 8 > ctx.engine->max_ctx())
+    if (!parse_request(ctx, *slot, req, res, q, *job)) return;
+    if ((int64_t)job->prompt.size() + 8 > slot->engine->max_ctx())
         // OpenAI's wording (context_length_exceeded)
         return openai_error(res, 400,
                             std::format("This model's maximum context length is {} tokens. However, your "
                                         "messages resulted in {} tokens.",
-                                        ctx.engine->max_ctx(), job->prompt.size() + 8));
+                                        slot->engine->max_ctx(), job->prompt.size() + 8));
     configure_job(*job, q);
-    ctx.engine->submit(job);
+    slot->engine->submit(job);
     const Identity who{
         rand_id("chatcmpl-"),
         std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count()};
-    if (!q.stream) return respond_plain(*job, q, who, *ctx.chat, req, res);
+    if (!q.stream) return respond_plain(*job, q, who, *slot->chat, req, res);
     res.set_header("Cache-Control", "no-cache");
     res.set_chunked_content_provider("text/event-stream",
-                                     [job, lease, q = q, who = who, fmt = ctx.chat](size_t, httplib::DataSink& sink) {
+                                     [job, lease, q = q, who = who, fmt = slot->chat](size_t, httplib::DataSink& sink) {
                                          stream_completion(*job, q, who, *fmt, sink);
                                          return true;
                                      });

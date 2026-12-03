@@ -8,6 +8,7 @@
 
 #include "core/context_plan.h"
 #include "core/describe.h"
+#include "core/model_memory.h"
 #include "core/module.h"
 #include "core/pkgs.h"
 #include "core/speed.h"
@@ -238,7 +239,9 @@ public:
         }
         check_cpu(h, n);
         if (!h.kfd_access) n.push_back({true, "no access to /dev/kfd: add the user to the group render"});
-        const double need = VRAM_BASE_GB + 10 * VRAM_SLOT_GB + (s.seqs - 1) * VRAM_SEQ_GB;
+        const auto& mem = model_memory_of(s.model);
+        const double need = mem.vram_min_gb(s.seqs);
+        const double pin_gb = mem.pin_all_gb();
         if (s.vram_gb < need)
             n.push_back(
                 {true, std::format("VRAM limit {:.1f} GB too small, at least {:.1f} GB needed", s.vram_gb, need)});
@@ -246,21 +249,21 @@ public:
             n.push_back({false,
                          "below 20 GB RAM most experts come from the NVMe: much slower (measured "
                          "from 20 GB)"});
-        else if (s.ram_gb < 31.6)
-            n.push_back({false,
-                         "below a RAM limit of ~32 GB the experts do not fit pinned in RAM: about 40 % "
-                         "slower than from 32 GB"});
+        else if (s.ram_gb < pin_gb)
+            n.push_back({false, std::format("below a RAM limit of ~{:.0f} GB the experts do not fit pinned in RAM: "
+                                            "about 40 % slower than from {:.0f} GB",
+                                            pin_gb, pin_gb)});
         if (kv_gb(s) > 0.25 * s.ram_gb)
             n.push_back(
                 {false, std::format("KV cache {:.1f} GB for {} agents with {}K context takes much RAM from the experts",
                                     kv_gb(s), s.seqs, s.ctx / 1024)});
         const double mb_s = disk_mb_s(h);
-        if (s.ram_gb < PIN_ALL_GB && mb_s < HDD_MAX_MB_S)
-            n.push_back({true, std::format("drive too slow ({:.0f} MB/s): below a RAM limit of ~32 GB the experts "
+        if (s.ram_gb < pin_gb && mb_s < HDD_MAX_MB_S)
+            n.push_back({true, std::format("drive too slow ({:.0f} MB/s): below a RAM limit of ~{:.0f} GB the experts "
                                            "come from the drive, measured below 0.1 tok/s. Put the model on an SSD "
                                            "or add RAM",
-                                           mb_s)});
-        else if (s.ram_gb >= PIN_ALL_GB && mb_s < HDD_MAX_MB_S)
+                                           mb_s, pin_gb)});
+        else if (s.ram_gb >= pin_gb && mb_s < HDD_MAX_MB_S)
             n.push_back({false,
                          "slow drive: the start takes ~14 minutes (all experts are read), then full "
                          "speed"});

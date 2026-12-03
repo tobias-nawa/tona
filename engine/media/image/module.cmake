@@ -2,7 +2,8 @@
 # identifiers; the HIP encoder lives in backends/hip/vision/
 add_library(tona_vision ${CMAKE_CURRENT_LIST_DIR}/sha256.cpp ${CMAKE_CURRENT_LIST_DIR}/image_decode.cpp
     ${CMAKE_CURRENT_LIST_DIR}/mmproj.cpp ${CMAKE_CURRENT_LIST_DIR}/preprocess.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/image_tokens.cpp ${CMAKE_CURRENT_LIST_DIR}/encoder_ref.cpp)
+    ${CMAKE_CURRENT_LIST_DIR}/image_tokens.cpp ${CMAKE_CURRENT_LIST_DIR}/encoder_ref.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/image_encoder.cpp)
 target_include_directories(tona_vision PUBLIC ${PROJECT_SOURCE_DIR})
 target_link_libraries(tona_vision PUBLIC tona_model OpenMP::OpenMP_CXX)
 add_executable(tona-vision-ref ${CMAKE_CURRENT_LIST_DIR}/tools/tona_vision_ref.cpp)

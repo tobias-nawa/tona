@@ -75,6 +75,7 @@ public:
     ModelBase& operator=(const ModelBase&) = delete;
 
     ArchId arch() const { return arch_; }
+    const ArchNeeds& needs() const { return arch_needs(arch_); }
     const Gguf& gguf() const { return gguf_; }
     const CommonDims& dims() const { return dims_; }
 

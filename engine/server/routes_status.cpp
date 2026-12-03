@@ -46,11 +46,12 @@ json status_body(ServerContext& ctx) {
                       {"total", p.total},
                       {"t0", p.t0},
                       {"t1", p.t1 < 0 ? json(nullptr) : json(p.t1)}});
-    const auto lease = ctx.lifecycle ? ctx.lifecycle->try_lease() : ModelLifecycle::Lease{};
-    const bool loaded = ctx.lifecycle ? static_cast<bool>(lease) : ctx.ready.load();
+    ModelSlot& slot = ctx.active();
+    const auto lease = slot.lifecycle ? slot.lifecycle->try_lease() : ModelLifecycle::Lease{};
+    const bool loaded = slot.lifecycle ? static_cast<bool>(lease) : ctx.ready.load();
     json out = {{"ready", loaded}, {"uptime", tona::progress::now()}, {"phases", ph}, {"system", system_status()}};
-    if (ctx.lifecycle) {
-        const LifecycleSnapshot snap = ctx.lifecycle->snapshot();
+    if (slot.lifecycle) {
+        const LifecycleSnapshot snap = slot.lifecycle->snapshot();
         out["state"] = model_state_name(snap.state);
         out["lifecycle"] = lifecycle_json(ctx, snap);
     }
@@ -59,8 +60,8 @@ json status_body(ServerContext& ctx) {
         out["config"] = ctx.config;
         if (!ctx.load_error.empty()) out["error"] = ctx.load_error;
     }
-    if (loaded && ctx.engine) out.update(ctx.engine->status());
-    out["vision"] = loaded ? vision_json(ctx) : json{{"loaded", false}};
+    if (loaded && slot.engine) out.update(slot.engine->status());
+    out["vision"] = loaded ? vision_json(slot) : json{{"loaded", false}};
     return out;
 }
 
@@ -83,9 +84,10 @@ bool browser_guard(const ServerContext& ctx, const httplib::Request& req, httpli
 }
 
 void handle_health(ServerContext& ctx, httplib::Response& res) {
-    const auto lease = ctx.lifecycle ? ctx.lifecycle->try_lease() : ModelLifecycle::Lease{};
-    if (ctx.lifecycle && !lease) {
-        const ModelState st = ctx.lifecycle->state();
+    ModelSlot& slot = ctx.active();
+    const auto lease = slot.lifecycle ? slot.lifecycle->try_lease() : ModelLifecycle::Lease{};
+    if (slot.lifecycle && !lease) {
+        const ModelState st = slot.lifecycle->state();
         if (st == ModelState::Unloaded) {
             res.set_content(json({{"status", "idle"}, {"state", "unloaded"}, {"n_ctx", ctx.opt.ctx}}).dump(),
                             "application/json");
@@ -96,47 +98,58 @@ void handle_health(ServerContext& ctx, httplib::Response& res) {
         res.set_content(json({{"status", model_state_name(st)}}).dump(), "application/json");
         return;
     }
-    const int64_t n_ctx = ctx.engine ? ctx.engine->max_ctx() : ctx.opt.ctx;
+    const int64_t n_ctx = slot.engine ? slot.engine->max_ctx() : ctx.opt.ctx;
     res.set_content(json({{"status", "ok"}, {"n_ctx", n_ctx}}).dump(), "application/json");
 }
 
-void handle_models(ServerContext& ctx, httplib::Response& res) {
-    const auto lease = ctx.lifecycle ? ctx.lifecycle->try_lease() : ModelLifecycle::Lease{};
-    if (ctx.lifecycle && !lease && ctx.lifecycle->state() != ModelState::Unloaded) {
-        res.status = 503;
-        res.set_header("Retry-After", "5");
-        res.set_content(json({{"status", model_state_name(ctx.lifecycle->state())}}).dump(), "application/json");
-        return;
-    }
-    const bool loaded = !ctx.lifecycle || static_cast<bool>(lease);
-    const int64_t n_ctx = loaded && ctx.engine ? ctx.engine->max_ctx() : ctx.opt.ctx;
-    const bool has_vision = loaded && ctx.tower && ctx.vision_encoder;
+json model_entry_json(const ServerContext& ctx, const ModelSlot& slot, bool loaded) {
+    const int64_t n_ctx = loaded && slot.engine ? slot.engine->max_ctx() : ctx.opt.ctx;
+    const bool has_vision = loaded && slot.tower && slot.vision_encoder;
+    const std::string id = (slot.id.empty() || slot.id == "default") ? model_id() : slot.id;
+    const std::string display = slot.display_name.empty() ? model_display_name() : slot.display_name;
     // Both shapes in one: OpenAI (object) and Anthropic (type, display_name)
-    const json mdl = {{"id", model_id()},
-                      {"object", "model"},
-                      {"type", "model"},
-                      {"owned_by", "local"},
-                      {"display_name", model_display_name()},
-                      {"created_at", "2026-10-23T00:00:00Z"},
-                      {"meta", {{"n_ctx", n_ctx}}},
-                      // llama.cpp's and OpenRouter's way of saying what a model reads, for clients that detect it
-                      {"architecture",
-                       {{"input_modalities", has_vision ? json::array({"text", "image"}) : json::array({"text"})},
-                        {"output_modalities", json::array({"text"})}}},
-                      {"vision", loaded ? vision_json(ctx) : json{{"loaded", false}}}};
-    res.set_content(json({{"object", "list"}, {"data", {mdl}}, {"has_more", false}}).dump(), "application/json");
+    return {{"id", id},
+            {"object", "model"},
+            {"type", "model"},
+            {"owned_by", "local"},
+            {"display_name", display},
+            {"created_at", "2026-10-23T00:00:00Z"},
+            {"meta", {{"n_ctx", n_ctx}}},
+            // llama.cpp's and OpenRouter's way of saying what a model reads, for clients that detect it
+            {"architecture",
+             {{"input_modalities", has_vision ? json::array({"text", "image"}) : json::array({"text"})},
+              {"output_modalities", json::array({"text"})}}},
+            {"vision", loaded ? vision_json(slot) : json{{"loaded", false}}}};
+}
+
+void handle_models(ServerContext& ctx, httplib::Response& res) {
+    json list = json::array();
+    for (ModelSlot* slot : ctx.pool.all()) {
+        const auto lease = slot->lifecycle ? slot->lifecycle->try_lease() : ModelLifecycle::Lease{};
+        if (slot->lifecycle && !lease && slot->lifecycle->state() != ModelState::Unloaded) {
+            res.status = 503;
+            res.set_header("Retry-After", "5");
+            res.set_content(json({{"status", model_state_name(slot->lifecycle->state())}}).dump(), "application/json");
+            return;
+        }
+        const bool loaded = !slot->lifecycle || static_cast<bool>(lease);
+        list.push_back(model_entry_json(ctx, *slot, loaded));
+    }
+    res.set_content(json({{"object", "list"}, {"data", list}, {"has_more", false}}).dump(), "application/json");
 }
 
 void handle_admin_load(ServerContext& ctx, httplib::Response& res) {
-    if (!ctx.lifecycle) return send_error(res, 501, {{"error", "lifecycle disabled"}});
-    if (const std::string err = ctx.lifecycle->load_now(); !err.empty())
+    ModelSlot& slot = ctx.active();
+    if (!slot.lifecycle) return send_error(res, 501, {{"error", "lifecycle disabled"}});
+    if (const std::string err = slot.lifecycle->load_now(); !err.empty())
         return send_error(res, 503, {{"status", "error"}, {"error", err}});
     res.set_content(json({{"status", "loaded"}}).dump(), "application/json");
 }
 
 void handle_admin_unload(ServerContext& ctx, httplib::Response& res) {
-    if (!ctx.lifecycle) return send_error(res, 501, {{"error", "lifecycle disabled"}});
-    const bool done = ctx.lifecycle->request_unload();
+    ModelSlot& slot = ctx.active();
+    if (!slot.lifecycle) return send_error(res, 501, {{"error", "lifecycle disabled"}});
+    const bool done = slot.lifecycle->request_unload();
     res.status = done ? 200 : 202;
     res.set_content(json({{"status", done ? "unloaded" : "unloading_when_idle"}}).dump(), "application/json");
 }
@@ -155,8 +168,9 @@ void register_gate(ServerContext& ctx) {
                             "application/json");
             return httplib::Server::HandlerResponse::Handled;
         }
+        ModelSlot& slot = ctx.active();
         const bool bypass = req.path == "/status" || req.path.starts_with("/admin/") ||
-                            (ctx.lifecycle && ctx.lifecycle->on_demand_enabled() &&
+                            (slot.lifecycle && slot.lifecycle->on_demand_enabled() &&
                              (req.path == "/health" || req.path.starts_with("/v1/")));
         if (ctx.ready || bypass) return httplib::Server::HandlerResponse::Unhandled;
         res.status = 503;
@@ -177,7 +191,8 @@ namespace {
 void detect_route(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
     static constexpr size_t kMaxBytes = 1 << 20;
     const json body = json::parse(req.body, nullptr, false);
-    if (!ctx.ready || !ctx.tok || !body.is_object() || !body.contains("text") || !body["text"].is_string()) {
+    const ModelSlot& slot = ctx.active();
+    if (!ctx.ready || !slot.tok || !body.is_object() || !body.contains("text") || !body["text"].is_string()) {
         res.status = ctx.ready ? 400 : 503;
         res.set_content(
             anthropic_error("invalid_request_error", R"(POST {"text": "..."} when the model is loaded)").dump(),
@@ -190,9 +205,9 @@ void detect_route(ServerContext& ctx, const httplib::Request& req, httplib::Resp
         res.set_content(anthropic_error("invalid_request_error", "text over 1 MB").dump(), "application/json");
         return;
     }
-    static const tona::watermark::GateTables gates = tona::watermark::gate_tables(*ctx.tok);
+    static const tona::watermark::GateTables gates = tona::watermark::gate_tables(*slot.tok);
     const tona::watermark::Result r =
-        tona::watermark::detect(ctx.tok->encode(text, tona::Tokenizer::Special::none), gates);
+        tona::watermark::detect(slot.tok->encode(text, tona::Tokenizer::Special::none), gates);
     res.set_content(json({{"score", r.mean},
                           {"tokens", r.tokens},
                           {"counted", r.scored},

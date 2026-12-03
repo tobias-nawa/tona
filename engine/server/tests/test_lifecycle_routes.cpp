@@ -82,7 +82,7 @@ void test_disabled_lifecycle_routes() {
     check(r2 && r2->status == 501, "admin/unload returns 501 when lifecycle disabled");
 
     httplib::Response res;
-    auto lease = acquire_request_lease(ts.ctx, res, true);
+    auto lease = acquire_request_lease(ts.ctx.active(), res, true);
     check(lease != nullptr, "acquire_request_lease succeeds when lifecycle disabled");
 }
 
@@ -106,7 +106,7 @@ void test_on_demand_status_health_models_and_admin() {
     ts.ctx.opt.lazy_load = true;
     LifecycleConfig cfg;
     cfg.lazy_load = true;
-    ts.ctx.lifecycle = std::make_unique<ModelLifecycle>(
+    ts.ctx.active().lifecycle = std::make_unique<ModelLifecycle>(
         cfg,
         [&] {
             if (fail_load) throw std::runtime_error("load boom");
@@ -130,7 +130,7 @@ void test_on_demand_status_health_models_and_admin() {
     check(st1 && st1->status == 200 && json::parse(st1->body)["ready"].get<bool>(), "status shows ready");
 
     {
-        auto lease = ts.ctx.lifecycle->try_lease();
+        auto lease = ts.ctx.active().lifecycle->try_lease();
         auto u_busy = cli.Post("/admin/unload", auth, "", "application/json");
         check(u_busy && u_busy->status == 202 && json::parse(u_busy->body)["status"] == "unloading_when_idle",
               "admin/unload returns 202 while busy");
@@ -147,7 +147,7 @@ void test_loading_503_and_acquire_request_lease() {
     ts.ctx.opt.lazy_load = true;
     LifecycleConfig cfg;
     cfg.lazy_load = true;
-    ts.ctx.lifecycle = std::make_unique<ModelLifecycle>(
+    ts.ctx.active().lifecycle = std::make_unique<ModelLifecycle>(
         cfg,
         [&] {
             if (fail_load) throw std::runtime_error("no vram");
@@ -157,7 +157,7 @@ void test_loading_503_and_acquire_request_lease() {
     ts.start();
 
     httplib::Client cli("127.0.0.1", ts.port);
-    std::thread loader([&] { ts.ctx.lifecycle->load_now(); });
+    std::thread loader([&] { ts.ctx.active().lifecycle->load_now(); });
     gate.wait_entered();
     auto h_load = cli.Get("/health");
     check(h_load && h_load->status == 503, "health returns 503 while loading");
@@ -168,17 +168,17 @@ void test_loading_503_and_acquire_request_lease() {
 
     // acquire_request_lease succeeds when loaded
     httplib::Response ok_res;
-    auto ok_lease = acquire_request_lease(ts.ctx, ok_res, true);
+    auto ok_lease = acquire_request_lease(ts.ctx.active(), ok_res, true);
     check(ok_lease != nullptr, "acquire_request_lease returns lease when loaded");
     ok_lease.reset();
 
     // Unload, then fail next load -> 503 in both OpenAI and Anthropic formats and via HTTP routes
-    ts.ctx.lifecycle->request_unload();
+    ts.ctx.active().lifecycle->request_unload();
     fail_load = true;
     httplib::Response oai_res, ant_res;
-    check(acquire_request_lease(ts.ctx, oai_res, true) == nullptr && oai_res.status == 503,
+    check(acquire_request_lease(ts.ctx.active(), oai_res, true) == nullptr && oai_res.status == 503,
           "acquire_request_lease OpenAI 503");
-    check(acquire_request_lease(ts.ctx, ant_res, false) == nullptr && ant_res.status == 503,
+    check(acquire_request_lease(ts.ctx.active(), ant_res, false) == nullptr && ant_res.status == 503,
           "acquire_request_lease Anthropic 503");
     auto r_msg = cli.Post("/v1/messages", "{}", "application/json");
     check(r_msg && r_msg->status == 503, "/v1/messages returns 503 when on-demand load fails");

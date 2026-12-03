@@ -106,6 +106,7 @@ void read_thinking(Request& q, const json& r, bool think_default) {
 
 Request from_anthropic(const json& r, bool think_default) {
     Request q;
+    if (r.contains("model") && r["model"].is_string()) q.model = r["model"].get<std::string>();
     read_messages(q, r);
     read_tools(q, r);
     read_thinking(q, r, think_default);

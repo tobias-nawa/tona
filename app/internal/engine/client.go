@@ -71,9 +71,10 @@ type ToolDef struct {
 
 // Client is safe for concurrent use.
 type Client struct {
-	base *url.URL
-	key  string
-	http *http.Client
+	base  *url.URL
+	key   string
+	model string
+	http  *http.Client
 }
 
 // New checks the address and returns a client. Plain HTTP is allowed only to a loopback address, so the engine key
@@ -115,6 +116,13 @@ func isLoopback(host string) bool {
 
 // URL is the engine address the client uses.
 func (c *Client) URL() string { return c.base.String() }
+
+// WithModel returns a shallow copy of c that requests the named model ID on every chat call.
+func (c *Client) WithModel(model string) *Client {
+	cp := *c
+	cp.model = model
+	return &cp
+}
 
 // ReadKeyFile returns the engine key from a key file, or "" when there is none (the engine then asks for none).
 func ReadKeyFile(path string) (string, error) {
@@ -176,7 +184,15 @@ func (c *Client) Chat(ctx context.Context, msgs []Message) (*Stream, error) {
 
 // ChatTools is Chat with functions the model may call. The calls come out of the stream with Stream.Calls.
 func (c *Client) ChatTools(ctx context.Context, msgs []Message, tools []Tool) (*Stream, error) {
+	return c.ChatModel(ctx, c.model, msgs, tools)
+}
+
+// ChatModel is ChatTools targeting a specific model ID in the engine's ModelPool (empty uses the server's default).
+func (c *Client) ChatModel(ctx context.Context, model string, msgs []Message, tools []Tool) (*Stream, error) {
 	req := map[string]any{"messages": msgs, "stream": true}
+	if model != "" {
+		req["model"] = model
+	}
 	if len(tools) > 0 {
 		req["tools"] = tools
 	}
