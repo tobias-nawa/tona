@@ -6,9 +6,9 @@ Architecture proposal and decisions: `research/43-cuda-backend-proposal.md` (D1 
 
 ## Platform
 
-NVIDIA GPUs through CUDA (`sm_80`, `sm_89`, `sm_120`). Developed and measured on an NVIDIA GeForce RTX 5060 Ti 16 GB
-(`sm_120`, CUDA 13.2, PCIe 4.0 x8, Linux). Tier 3 (experimental). `info().name` reports `cuda-sm<major><minor>`, e.g.
-`cuda-sm120` or `cuda-sm89`.
+NVIDIA GPUs through CUDA (`sm_80;sm_86;sm_89;sm_120`: Ampere, Ada, Blackwell; Linux and Windows; requires `CUDAToolkit
+12.6+`, `#360`). Developed and measured across RTX 4060 Ti 8 GB, RTX 4070 12 GB, RTX 5060 Ti 16 GB, and RTX 4090 24 GB.
+`info().name` reports `cuda-sm<major><minor>`, e.g. `cuda-sm120` or `cuda-sm89`.
 
 ## Build
 
@@ -18,11 +18,11 @@ ninja -C work/build/cuda tona-check tona-server tona-bolt-bench
 ```
 
 - Off by default (`-DTONA_BACKEND_CUDA=OFF`); the reference AMD/HIP build and CI CPU builds are untouched.
-- `TONA_CUDA_ARCHS` defaults to `"80;89;120"` for a single multi-arch fatbinary; pass `-DTONA_CUDA_ARCHS=120` for
-  faster local iteration on Blackwell.
-- Statically linked into `tona-server`, `tona-check`, and `tona-bolt-bench` as `tona_backend_cuda`, registered in
-  `engine/backend/builtin.h` under `"cuda"`.
-- Host planning tests without GPU or CUDA toolkit: `ctest -L unit` (includes `cuda_plan`).
+- `TONA_CUDA_ARCHS` defaults to `"80;89;120"` in CMake (release fatbinaries add `sm_86`: `"80;86;89;120"`); pass a single
+  SM such as `-DTONA_CUDA_ARCHS=120` for faster local iteration.
+- Statically linked into `tona-server`, `tona-check`, and `tona-bolt-bench` as `tona_backend_cuda`, registered via
+  `register.cpp` into `engine/core/registry.h` (invoked by `register_builtin()` in `engine/backends/builtin.h`) under `"cuda"`.
+- Host planning tests without GPU or CUDA toolkit: `ctest -L unit` (includes `cuda_plan` and `test_inkling_cuda_plan`).
 
 ## Safety
 
@@ -43,11 +43,13 @@ ninja -C work/build/cuda tona-check tona-server tona-bolt-bench
 - Offload path (`slots_per_layer < n_expert`, planned by `plan.h` / `q4_plan.h` honoring `TONA_VRAM_GB`, `TONA_RAM_GB`,
   `TONA_VRAM_RESERVE_MB`, and optional `TONA_EXPERT_SLOTS`) holds dense weights, KV cache, and an LRU expert slot
   arena in VRAM, pins all experts (plus zero-copy `cudaHostAllocMapped` `tok_embd_` when `TONA_CUDA_HOST_EMBD=1`,
-  default on) in host RAM when budget allows (`backend/budget.h`), computes cache misses on the CPU with
+  default on) in host RAM when budget allows (`engine/core/memory/budget.h`), computes cache misses on the CPU with
   `tona::cpu::experts_ffn_fix` (bit-exact AVX2 / AVX-512) overlapped with GPU hits and shared experts, combines both
   sides in fixed-point `int64_t` (`det::to_fix` / `det::from_fix`) for placement-invariant bit-identity, and promotes
   up to `TONA_CUDA_FILL_K` (default `2`, boosted to `8` for empty slots) missed experts per layer asynchronously on a
   non-blocking copy stream.
+- **Stepped Dynamic `KvPool` (`engine/core/memory/kv_pool.h`, `backend.cu`, `#353`):** sizes KV cache dynamically to
+  the active sequence budget instead of pinning a fixed maximum context up front.
 - **Contiguous VRAM arenas (`q4_weights.cu`, `DevBuf::bind`):** NVIDIA's driver rounds small `cudaMalloc` allocations to
   2 MiB slabs (~725 MiB lost across ~850 tensors on 48-layer `qwen4exp`). Pack layer weights into one contiguous
   `weight_arena_` and tail-layer borrowable experts into `borrow_arena_`, binding non-owning `DevBuf` views into them.
@@ -72,6 +74,15 @@ ninja -C work/build/cuda tona-check tona-server tona-bolt-bench
   vs `llama.cpp -ncmoe 38`), warm `tona-bolt-bench` decode **`40.72 tok/s`** (`B = 2/4/8`: `69.7 / 113.3 / 162.8 tok/s`),
   `tona-server` plain `24.28–28.40 tok/s` (100 % bit-exact `Plain == History-Drafts`), Rule 3 prefill `mean |d nll|`
   **`4.617e-04 nats`**, 100 % placement-invariant across GPU/CPU expert splits.
+- **`inkling` (Inkling 2 Mini IQ3_S + DSpark `dflash`, `ik/ik_*.{h,cu}`, `ik/ik_vram_plan.h`):**
+  preserves the 100 % VRAM fast path (`exp_ptrs == nullptr`) on 16/24 GB GPUs and spills cold routed MoE experts to
+  zero-copy mapped host RAM via per-layer device pointer tables on 8/12 GB GPUs (`#369`), keeping CUDA Graphs active
+  for decode and DSpark verify with placement-invariant bit-identity.
+- **`ministral3` (Ministral 3 14B Instruct `Q4_K_M`, `models/ministral3/`, `#359`):**
+  dense GQA with YaRN RoPE and Llama-4 query temperature scaling; fits 100 % in 12 GB VRAM (`~9.0 GiB` peak).
+- **`kolibri1` (Kolibri 1.1 `Q4_K_M`, `models/kolibri1/`, `#326`):**
+  sliding-window + sparse attention and NVFP4/quantized MoE (`kernels_sliding.h`, `kernels_sparse.h`,
+  `kernels_norm_moe.h`, `offload.cu`).
 - **Coalesced prefill dequant & cached `CublasLt::LtPlan` (`kernels/prefill_ops.h`, `cublaslt.h`):**
   `k_dequant_q8_to_f16` stages 4 warps in 8 KiB `__shared__` for coalesced 128-byte `uint4` global stores (0 bit diffs,
   all 12 block-quant formats including NVFP4 `type 40`), and `CublasLt` caches matmul descriptors + layouts alongside
@@ -104,7 +115,8 @@ ninja -C work/build/cuda tona-check tona-server tona-bolt-bench
 
 ## Checks that must pass before a change here
 
-1. `tona-check MODEL.gguf "PROMPT" -n 16 --backend cuda` against `cpu/ref_qwen35moe.cpp`: top-1 equal in every step.
+1. `tona-check MODEL.gguf "PROMPT" -n 16 --backend cuda` against the model's FP32 CPU reference (e.g.
+   `engine/models/qwen35moe/ref/ref_qwen35moe.cpp`): top-1 equal in every step.
 2. Bit-identity across pass widths, slots, rollback, save points, stash, and plain vs speculative MTP:
    `TONA_DETERMINISTIC=1 tona-check MODEL.gguf "PROMPT" -n 24 --backend cuda --widths 42 --ref 8` (and with
    `TONA_SEQS=2`): zero rows differing from width-1; `tona-server` with `TONA_SPEC_OFF=1` vs default (`TONA_SPEC_OFF=0`)
@@ -114,10 +126,11 @@ ninja -C work/build/cuda tona-check tona-server tona-bolt-bench
    `mean |d nll| < 0.01 nats` against the FP32 oracle and 16/16 post-prefill decode top-1 matches.
 4. Speed with spread (5-7 runs, quiet machine before and after, `tools/hw_report.py`): decode tok/s (plain and
    speculative MTP), prefill tok/s (2K/8K/16K), and % of measured VRAM bandwidth (`427.2 GB/s` on RTX 5060 Ti).
-5. Host unit tests and gates: `ctest -L unit` (`cuda_plan`) and all pre-commit gates green.
+5. Host unit tests and gates: `ctest -L unit` (`cuda_plan`, `test_inkling_cuda_plan`) and all pre-commit gates green.
 
 ## Do not
 
-- change `engine/gpu/` or shared code without a before/after measurement on the reference platform;
+- change `engine/core/`, `engine/backends/` shared code, or other shared modules without a before/after measurement on
+  the reference platform;
 - copy third-party code without license check and origin note;
 - write hostnames, IP addresses, ports, home paths, or running program names into repository files.

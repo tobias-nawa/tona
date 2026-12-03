@@ -6,9 +6,18 @@ measurements behind them: [docs/backends/metal.md](../../../docs/backends/metal.
 
 ## Platform
 
-Apple silicon GPUs through Metal (MSL 3.2, macOS 15 or newer), arm64 host code. Developed and measured on an M1 Max
-32 GB, macOS 27. Tier 3 (experimental), maintainers: the project maintainers. Info name `metal-<device>`, e.g.
-`metal-apple-m1-max`.
+Apple Silicon GPUs through Metal (MSL 3.2, macOS 15 or newer, 16 GB+ unified memory, M1 to M5), arm64 host code.
+Developed and measured on an M1 Max 32 GB. Info name `metal-<device>`, e.g. `metal-apple-m1-max`.
+
+## Models
+
+All six launch models run on Metal:
+- `qwen4exp` (Coder IQ1_M + external MTP): top-level `pass*.mm`, `runner*.mm`, `arena*.mm`.
+- `qwen35moe` (Ornith 1.5 35B-A3B + embedded MTP): `arch/qwen35moe/`.
+- `nemotron_h` (Nemotron 3.5 Bolt 74B-A9B + LiLiCorr): `arch/nemotron_h/`.
+- `kolibri1` (Kolibri 1.1): `arch/kolibri1/` (`#338`).
+- `inkling2` (Inkling 2 Mini IQ3_S + DSpark `dflash`): `arch/inkling2/` (`#339`, `#342`).
+- `ministral3` (Ministral 3 14B Instruct): `arch/ministral3/` (`#367`).
 
 ## Build
 
@@ -60,15 +69,21 @@ ninja -C work/build/mtl tona-check tona-server
 Matrices stay in the GGUF mapping (no-copy buffers over the whole file); small tensors are dequantized to f32 once.
 The n-gram table (`per_layer_token_embd`, 28.8 GB in the Coder) gets no GPU buffer: each pass copies its tokens' 16
 rows from the mapping into a staging buffer, so the table costs page cache, not Metal working set.
-State per sequence (`TONA_SEQS` slots, default 1): DeltaNet state and conv window and the PLE ring three times (live,
-backup for `commit(m < nb)`, save point), f32 KV cache and indexer keys for `max_ctx` positions once. The Metal
-working set of the machine is the limit (`MTLDevice.recommendedMaxWorkingSetSize`; 26.8 GB on the M1 Max 32 GB).
+State per sequence (`TONA_SEQS` slots, default 1) is managed through Stepped Dynamic `KvPool`
+(`engine/core/memory/kv_pool.h`, `backend.mm`, `#353`), lifting the old 1-seq / 32K static clamp: DeltaNet state, conv
+window, and PLE ring are kept three times (live, backup for `commit(m < nb)`, save point), with KV cache and indexer
+keys sized dynamically to the active sequence budget.
+Decode attention uses `BK=4` blocked softmax with lazy max-rescaling and hardware `fast::exp2`
+(`TONA_METAL_ATTN_LAZY=1`, default on, `#336`, `kernels/attend_group.metal`). IEEE FP16 (`half4`) KV cache
+(`TONA_METAL_KV_FP16`, default on in `arch/ministral3/`, opt-in for `qwen35moe` and `nemotron_h`) halves KV memory and
+stash size; verify kernel bit-identity with `tests/test_metal_fp16_audit.mm`.
+The Metal working set of the machine is the limit (`MTLDevice.recommendedMaxWorkingSetSize`; 26.8 GB on the M1 Max 32 GB).
 A model whose weights exceed the working set gets the expert arena (`arena.h`) by default: the most used experts by
 `TONA_EXPERT_PROFILE` (`--profile`) in a buffer of the budget that other programs and the rest of the engine leave
 (`TONA_RAM_GB` caps it), a cache of recently read experts and a lookahead; the rest is read from the SSD at each
 layer's stop. `TONA_METAL_ARENA_GB=n` sets the budget, `0` turns the arena off. The arena is in blocks of at most 32 MB, the expert
 kernels read through a table of GPU addresses; `TONA_METAL_ARENA_GOVERN=1` (off until measured) frees blocks under
-memory pressure and reads them again later (`backend/ram_governor.h`), only between passes (`Arena::PassScope`); its
+memory pressure and reads them again later (`engine/core/memory/ram_governor.h`), only between passes (`Arena::PassScope`); its
 thresholds follow the reserve the budget leaves (`RamGovernorConfig::from_reserve`), free RAM is calibrated at start.
 With it the arena also fills in growth steps at start (`backend::fill_step`: each step leaves the growth floor free,
 a step that made the OS compress stops the fill) after dropping the page cache of the experts' file ranges
@@ -92,7 +107,8 @@ but its own count matched held-out prompts better (85.2 against 75.6 % of uses i
 
 ## Checks that must pass before a change here
 
-1. `tona-check MODEL.gguf "PROMPT" -n 200 --ctx 1024` against `cpu/ref_qwen4exp.cpp`: top-1 equal in every step. For kernel
+1. `tona-check MODEL.gguf "PROMPT" -n 200 --ctx 1024` against the model's FP32 CPU reference (e.g.
+   `engine/models/qwen4exp/ref/ref_qwen4exp.cpp`): top-1 equal in every step. For kernel
    changes run it on the mini model (`tools/make_mini_model.py`, all decoders of the Coder's types) and on a real model.
    First cut on the mini model: 206 of 206 steps, worst relative deviation 1.08e-6.
 2. Bit-identity of the pass widths: `TONA_DETERMINISTIC=1 tona-check ... --widths SEED`, also with `TONA_SEQS=2`
