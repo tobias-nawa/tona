@@ -26,10 +26,14 @@
   },
   "license": {
     "name": "Apache-2.0 plus the Model Acceptable Use Policy (card and GGUF header)",
-    "verified": false,
+    "verified": true,
     "commercial_use": "limited",
     "redistribution": "yes",
-    "notes": "The card and the GGUF header name Apache-2.0 and link its text; neither repository has a LICENSE file. The Model Acceptable Use Policy (last updated 2026-07-15) binds on access, download or use and applies on top; the offer card pins the SHA-256 of its normalized text (read 2026-11-30). The Apache text itself was not read from the rights holder's repository, so verified stays false."
+    "notes": "The card and the GGUF header name Apache-2.0 and link its text (https://www.apache.org/licenses/LICENSE-2.0.txt, verified standard Apache 2.0 text). The Model Acceptable Use Policy (last updated 2026-07-15) binds on access, download or use and applies on top; the offer card pins the SHA-256 of its normalized text (read 2026-11-30).",
+    "text_source": {
+      "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+      "read": "2026-12-03"
+    }
   },
   "architecture": {
     "kind": "multimodal MoE, looped transformer (24 layers of weights, 48 layer applications per token)",

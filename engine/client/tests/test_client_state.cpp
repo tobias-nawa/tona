@@ -386,7 +386,8 @@ static void test_offer_from_data() {
     if (!coder || !ornith) return;  // EXPECT records and goes on; the checks below dereference both
     EXPECT(coder->decode_tok_s == 67.8 && coder->speed_context == 16000 && coder->speed_basis == Basis::Measured);
     test_card_rates_are_the_models_own(o);
-    EXPECT(o.find("inkling-2-mini-iq3_s") == nullptr);  // a card that is not listed stays out of the client's offer
+    EXPECT(o.find("inkling-2-mini-iq3_s") != nullptr);  // Inkling Mini is listed in v1.0
+    EXPECT(o.find("kolibri-1.1-q4_k_m") != nullptr);    // Kolibri 1.1 is listed in v1.0
     EXPECT(card_strong_in(*coder, "Python") && !card_strong_in(*coder, "Rust"));
     EXPECT(!coder->weak_note.empty() && !coder->open.empty());  // languages without a measurement stay open
     EXPECT(coder->size_gb > 40 && !coder->license.empty());

@@ -129,12 +129,12 @@ void test_coming_tasks() {
     {
         Rig r("cmd-coming");
         r.svc.offer = [] { return build_offer(nullptr); };
-        EXPECT(r.run({"models", "--task", "images"}) == kExitOk);
+        EXPECT(r.run({"models", "--task", "documents"}) == kExitOk);
         EXPECT(has(r.out.str(), "coming"));
-        EXPECT(r.run({"models", "--task", "images", "--json"}) == kExitOk);
+        EXPECT(r.run({"models", "--task", "documents", "--json"}) == kExitOk);
         const nlohmann::json j = nlohmann::json::parse(r.out.str());
         EXPECT(j.size() == 1 && j[0]["status"] == "coming" && j[0]["state"] == "coming" &&
-               j[0]["tasks"][0] == "images");
+               j[0]["tasks"][0] == "documents");
         EXPECT(!j[0]["coming_note"].get<std::string>().empty());
         EXPECT(has(j[0]["coming_note"].get<std::string>(), "coming"));
     }

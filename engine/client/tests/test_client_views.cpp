@@ -98,13 +98,13 @@ void test_coming_task_rows() {
     UiState s = state("status-decode.json");
     s.offer = build_offer(nullptr);
     s.tab = Tab::Models;
-    const auto images =
-        std::find_if(s.offer.tasks.begin(), s.offer.tasks.end(), [](const Task& t) { return t.id == "images"; });
-    EXPECT(images != s.offer.tasks.end());
-    s.filter.task = (size_t)(images - s.offer.tasks.begin()) + 1;
+    const auto docs =
+        std::find_if(s.offer.tasks.begin(), s.offer.tasks.end(), [](const Task& t) { return t.id == "documents"; });
+    EXPECT(docs != s.offer.tasks.end());
+    s.filter.task = (size_t)(docs - s.offer.tasks.begin()) + 1;
     s.list.cursor_id.clear();
     const std::string t = plain(render(s));
-    EXPECT(has(t, "Coming to Tona") && has(t, "Generate images"));
+    EXPECT(has(t, "Coming to Tona") && has(t, "Documents and images"));
     EXPECT(!has(t, "no model built in"));  // the same long note on every row said nothing
 }
 

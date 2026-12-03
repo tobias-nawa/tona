@@ -262,6 +262,7 @@ def test_listing_rules(data, tmp_path):
     # a listed card needs a rate
     broken = copy.deepcopy(data)
     broken["models"]["inkling-2-mini-iq3_s"]["listed"] = True
+    broken["models"]["inkling-2-mini-iq3_s"]["rates"] = []
     assert any("needs at least one rate" in p for p in offer.check_listing(root, broken))
     # an offered model cannot be unlisted
     broken = copy.deepcopy(data)
