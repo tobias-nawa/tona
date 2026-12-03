@@ -125,7 +125,7 @@ std::vector<float> Kolibri1Oracle::moe(uint32_t l, const std::vector<float>& x, 
     }
     const auto shared = swiglu_expert(*w.shexp_gate, *w.shexp_up, *w.shexp_down, x.data(), 0);
     for (size_t j = 0; j < y.size(); j++) y[j] += shared[j];
-    if (chosen) *chosen = idx;
+    if (chosen) *chosen = std::move(idx);
     return y;
 }
 
