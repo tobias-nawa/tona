@@ -62,10 +62,10 @@ void test_encoder_registry_hook() {
 }  // namespace
 
 int main() {
-    test_single_slot_pool();
-    test_multi_slot_routing();
-    test_request_model_field();
-    test_encoder_registry_hook();
-    std::printf("model_pool tests passed\n");
-    return 0;
+    return tona::test::run("model_pool", [] {
+        test_single_slot_pool();
+        test_multi_slot_routing();
+        test_request_model_field();
+        test_encoder_registry_hook();
+    });
 }

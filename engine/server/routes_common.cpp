@@ -48,11 +48,8 @@ void send_error(httplib::Response& res, int status, const json& body) {
 }
 
 std::string peek_request_model(const std::string& body) {
-    try {
-        const json j = json::parse(body);
-        if (j.is_object() && j.contains("model") && j["model"].is_string()) return j["model"].get<std::string>();
-    } catch (const std::exception&) {
-    }
+    const json j = json::parse(body, nullptr, false);
+    if (j.is_object() && j.contains("model") && j["model"].is_string()) return j["model"].get<std::string>();
     return {};
 }
 
