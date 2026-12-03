@@ -109,7 +109,7 @@ Kolibri1Layer bind_layer(Binder& b, const Kolibri1Hparams& h, uint32_t l) {
 
 }  // namespace
 
-Kolibri1Model::Kolibri1Model(const std::string& path) : ModelBase(ARCH, path) {
+Kolibri1Model::Kolibri1Model(Gguf&& file) : ModelBase(ARCH, std::move(file)) {
     const Gguf& g = gguf();
     Binder b(g, ARCH_NAME);
     b.check(detect_arch(g) == ARCH,

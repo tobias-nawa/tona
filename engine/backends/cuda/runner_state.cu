@@ -64,10 +64,11 @@ Runner::Runner(const DeviceInfo& dev, const Weights& w, const Qwen35MoeModel& m,
         mtp_ = std::make_unique<MtpEngine>(m, w_, sc_, MtpConfig{max_ctx_, seqs, use_graphs_}, stream_.get());
         trunk_h_.alloc(static_cast<size_t>(seqs) * backend::BMAX * h_.d * sizeof(float));
     }
-    alloc_bytes_ =
-        sc_.total_bytes + pend_dn_qkv_.bytes() + pend_dn_ba_.bytes() + (offload_ ? offload_->allocated_bytes() : 0) +
-        (mtp_ ? mtp_->allocated_bytes() : 0) + trunk_h_.bytes() +
-        static_cast<size_t>(seqs) * (3 * layout_.recurrent + static_cast<size_t>(max_ctx_) * layout_.kv_row());
+    size_t init_kv_bytes = 0;
+    for (int s = 0; s < seqs; ++s) init_kv_bytes += slot_kv_bytes(s);
+    alloc_bytes_ = sc_.total_bytes + pend_dn_qkv_.bytes() + pend_dn_ba_.bytes() +
+                   (offload_ ? offload_->allocated_bytes() : 0) + (mtp_ ? mtp_->allocated_bytes() : 0) +
+                   trunk_h_.bytes() + static_cast<size_t>(seqs) * (3 * layout_.recurrent) + init_kv_bytes;
     stream_.sync();
 }
 
@@ -127,8 +128,26 @@ void Runner::commit(int m) {
     if (mtp_) mtp_->on_target_commit(cur_slot_, old_pos, tok0);
 }
 
+void Runner::invalidate_slot_graphs(int slot_idx) {
+    const size_t base = static_cast<size_t>(slot_idx) * backend::BMAX;
+    if (!graphs_.empty()) {
+        for (size_t i = 0; i < backend::BMAX; ++i) graphs_[base + i].reset();
+    }
+    if (!graphs_pre_.empty()) {
+        const size_t pre_base = base * h_.n_layer;
+        for (size_t i = 0; i < static_cast<size_t>(backend::BMAX) * h_.n_layer; ++i) graphs_pre_[pre_base + i].reset();
+    }
+}
+
+bool Runner::ensure_kv_capacity(int slot_idx, int64_t needed_pos) {
+    if (!ensure_seq_kv(slots_[slot_idx], layout_, needed_pos, max_ctx_, stream_.get())) return false;
+    invalidate_slot_graphs(slot_idx);
+    return true;
+}
+
 void Runner::reset() {
     clear_seq(slots_[cur_slot_], stream_.get());
+    if (shrink_seq_kv(slots_[cur_slot_], layout_, max_ctx_, stream_.get())) invalidate_slot_graphs(cur_slot_);
     fw_nb_[cur_slot_] = 0;
     if (mtp_) mtp_->on_reset(cur_slot_, stream_.get());
     stream_.sync();
@@ -178,6 +197,7 @@ size_t Runner::stash_bytes() const {
 }
 
 void Runner::unstash(const backend::HostSnap& in) {
+    if (snap_fits(in)) ensure_kv_capacity(cur_slot_, in.pos);
     unstash_seq(slots_[cur_slot_], layout_, in, max_ctx_, stream_.get());
     if (mtp_) mtp_->on_unstash(cur_slot_, slots_[cur_slot_].snap_pos);
 }

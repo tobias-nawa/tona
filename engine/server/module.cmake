@@ -12,6 +12,7 @@ set(TONA_SERVER_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/model_pool.cpp ${CMAKE_CURRENT_LIST_DIR}/engine_report.cpp
     ${CMAKE_CURRENT_LIST_DIR}/generator.cpp ${CMAKE_CURRENT_LIST_DIR}/prefill.cpp
     ${CMAKE_CURRENT_LIST_DIR}/prefill_warm.cpp ${CMAKE_CURRENT_LIST_DIR}/prompt_cache.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/disk_writer.cpp
     ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp ${CMAKE_CURRENT_LIST_DIR}/draft.cpp
     ${CMAKE_CURRENT_LIST_DIR}/verify.cpp
     ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp)
@@ -40,6 +41,7 @@ tona_unit_test(preempt
                        ${CMAKE_CURRENT_LIST_DIR}/http_util.cpp ${CMAKE_CURRENT_LIST_DIR}/job.cpp
                        ${CMAKE_CURRENT_LIST_DIR}/generator.cpp ${CMAKE_CURRENT_LIST_DIR}/prefill.cpp
                        ${CMAKE_CURRENT_LIST_DIR}/prefill_warm.cpp ${CMAKE_CURRENT_LIST_DIR}/prompt_cache.cpp
+                       ${CMAKE_CURRENT_LIST_DIR}/disk_writer.cpp
                        ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp ${CMAKE_CURRENT_LIST_DIR}/draft.cpp
                        ${CMAKE_CURRENT_LIST_DIR}/verify.cpp ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp
                        ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp
@@ -54,6 +56,7 @@ tona_unit_test(watermark_gen
                ${CMAKE_CURRENT_LIST_DIR}/http_util.cpp ${CMAKE_CURRENT_LIST_DIR}/job.cpp
                ${CMAKE_CURRENT_LIST_DIR}/generator.cpp ${CMAKE_CURRENT_LIST_DIR}/prefill.cpp
                ${CMAKE_CURRENT_LIST_DIR}/prefill_warm.cpp ${CMAKE_CURRENT_LIST_DIR}/prompt_cache.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/disk_writer.cpp
                ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp ${CMAKE_CURRENT_LIST_DIR}/draft.cpp
                ${CMAKE_CURRENT_LIST_DIR}/verify.cpp ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp
                ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp
@@ -75,6 +78,7 @@ tona_unit_test(kv_pool
                        ${CMAKE_CURRENT_LIST_DIR}/http_util.cpp ${CMAKE_CURRENT_LIST_DIR}/job.cpp
                        ${CMAKE_CURRENT_LIST_DIR}/generator.cpp ${CMAKE_CURRENT_LIST_DIR}/prefill.cpp
                        ${CMAKE_CURRENT_LIST_DIR}/prefill_warm.cpp ${CMAKE_CURRENT_LIST_DIR}/prompt_cache.cpp
+                       ${CMAKE_CURRENT_LIST_DIR}/disk_writer.cpp
                        ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp ${CMAKE_CURRENT_LIST_DIR}/draft.cpp
                        ${CMAKE_CURRENT_LIST_DIR}/verify.cpp ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp
                        ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp
@@ -113,7 +117,8 @@ tona_unit_test(lifecycle_routes
                ${CMAKE_CURRENT_LIST_DIR}/engine_report.cpp ${CMAKE_CURRENT_LIST_DIR}/hold_controller.cpp
                ${CMAKE_CURRENT_LIST_DIR}/job.cpp ${CMAKE_CURRENT_LIST_DIR}/generator.cpp
                ${CMAKE_CURRENT_LIST_DIR}/prefill.cpp ${CMAKE_CURRENT_LIST_DIR}/prefill_warm.cpp
-               ${CMAKE_CURRENT_LIST_DIR}/prompt_cache.cpp ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/prompt_cache.cpp ${CMAKE_CURRENT_LIST_DIR}/disk_writer.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp
                ${CMAKE_CURRENT_LIST_DIR}/draft.cpp ${CMAKE_CURRENT_LIST_DIR}/verify.cpp
                ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp
                ${PROJECT_SOURCE_DIR}/base/progress.cpp
@@ -122,15 +127,19 @@ target_link_options(test_lifecycle_routes PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenm
 tona_unit_test(pyjson SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_pyjson.cpp LIBS tona_chat_lib)
 tona_unit_test(checkpoint_file SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_checkpoint_file.cpp
     ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp)
+tona_unit_test(disk_writer SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_disk_writer.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/disk_writer.cpp ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp LIBS ${TONA_THREAD_LIB})
 tona_unit_test(run_split SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_run_split.cpp)
 tona_unit_test(drafter_options SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_drafter_options.cpp LIBS tona_model)
 tona_unit_test(generator_serial
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_generator_serial.cpp ${CMAKE_CURRENT_LIST_DIR}/generator.cpp
                ${CMAKE_CURRENT_LIST_DIR}/prefill.cpp ${CMAKE_CURRENT_LIST_DIR}/prefill_warm.cpp
-               ${CMAKE_CURRENT_LIST_DIR}/prompt_cache.cpp ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/prompt_cache.cpp ${CMAKE_CURRENT_LIST_DIR}/disk_writer.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp
                ${CMAKE_CURRENT_LIST_DIR}/draft.cpp ${CMAKE_CURRENT_LIST_DIR}/verify.cpp
                ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp
-               ${PROJECT_SOURCE_DIR}/base/progress.cpp LIBS tona_cpu tona_chat_lib OpenMP::OpenMP_CXX)
+               ${PROJECT_SOURCE_DIR}/base/progress.cpp LIBS tona_cpu tona_chat_lib ${TONA_THREAD_LIB}
+               OpenMP::OpenMP_CXX)
 target_link_options(test_generator_serial PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
 tona_unit_test(job SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_job.cpp ${CMAKE_CURRENT_LIST_DIR}/job.cpp LIBS
     ${TONA_THREAD_LIB} ${TONA_NET_LIB})
@@ -147,9 +156,10 @@ tona_unit_test(lilicorr
                ${CMAKE_CURRENT_LIST_DIR}/drafter_factory.cpp ${CMAKE_CURRENT_LIST_DIR}/generator.cpp
                ${CMAKE_CURRENT_LIST_DIR}/prefill.cpp
                        ${CMAKE_CURRENT_LIST_DIR}/prefill_warm.cpp ${CMAKE_CURRENT_LIST_DIR}/prompt_cache.cpp
+                       ${CMAKE_CURRENT_LIST_DIR}/disk_writer.cpp
                        ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp ${CMAKE_CURRENT_LIST_DIR}/draft.cpp
                        ${CMAKE_CURRENT_LIST_DIR}/verify.cpp ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp
                        ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp
-               LIBS tona_cpu tona_chat_lib)
+               LIBS tona_cpu tona_chat_lib ${TONA_THREAD_LIB})
 # When ROCm is active, TONA_SERVER_SOURCES (including server/verify.cpp with #pragma omp) are compiled as HIP
 target_link_options(test_lilicorr PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)

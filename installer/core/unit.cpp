@@ -50,10 +50,12 @@ ServerLaunch server_launch(const UnitSpec& u, bool macos, bool windows) {
     if (!u.role_effort.empty()) set("TONA_ROLE_EFFORT", u.role_effort);
     if (u.clock_hold) set("TONA_CLOCK_HOLD", "1");
     if (!u.priority.empty()) set("TONA_PRIORITY", u.priority);
+    set("TONA_IDLE_UNLOAD_S", std::to_string(u.idle_unload_s));
     l.argv = {exe_name(u.root + "/current/bin/tona-server"), u.model_file};
     if (!u.drafter_flag.empty()) l.argv.insert(l.argv.end(), {u.drafter_flag, u.drafter_file});
     if (!u.host.empty()) l.argv.insert(l.argv.end(), {"--host", u.host});
     l.argv.insert(l.argv.end(), {"--port", std::to_string(u.port), "--ctx", std::to_string(u.ctx)});
+    if (u.idle_unload_s > 0) l.argv.insert(l.argv.end(), {"--idle-unload", std::to_string(u.idle_unload_s)});
     if (!u.api_key_file.empty()) l.argv.insert(l.argv.end(), {"--api-key-file", u.api_key_file});
     if (!u.backend.empty()) l.argv.insert(l.argv.end(), {"--backend", u.backend});
     return l;

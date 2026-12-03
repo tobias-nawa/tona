@@ -277,6 +277,79 @@
       "harness": "exclusive job, two runs, spread below 0.1 %",
       "unit": "tok/s (prefill)",
       "date": "2026-11-19"
+    },
+    {
+      "name": "Tool-call JSON (32 prompts)",
+      "score": "32/32",
+      "kind": "ours",
+      "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md",
+      "variant": "Q4_K_M on Tona with MTP, greedy",
+      "harness": "bench/agent/toolcall32.py",
+      "date": "2026-12-03"
+    },
+    {
+      "name": "Exercism Python (4 attempts)",
+      "score": "5/18",
+      "kind": "ours",
+      "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md",
+      "variant": "Q4_K_M on Tona with MTP, thinking off",
+      "harness": "bench/polyglot",
+      "date": "2026-12-03"
+    },
+    {
+      "name": "Exercism JavaScript (4 attempts)",
+      "score": "8/20",
+      "kind": "ours",
+      "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md",
+      "variant": "Q4_K_M on Tona with MTP, thinking off",
+      "harness": "bench/polyglot",
+      "date": "2026-12-03"
+    },
+    {
+      "name": "Exercism TypeScript (4 attempts)",
+      "score": "7/10",
+      "kind": "ours",
+      "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md",
+      "variant": "Q4_K_M on Tona with MTP, thinking off",
+      "harness": "bench/polyglot",
+      "date": "2026-12-03"
+    },
+    {
+      "name": "Exercism Rust (4 attempts, 10-task prefix)",
+      "score": "5/10",
+      "kind": "ours",
+      "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md",
+      "variant": "Q4_K_M on Tona with MTP, thinking off",
+      "harness": "bench/polyglot",
+      "date": "2026-12-03"
+    },
+    {
+      "name": "Exercism Go (4 attempts, 10-task prefix)",
+      "score": "2/10",
+      "kind": "ours",
+      "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md",
+      "variant": "Q4_K_M on Tona with MTP, thinking off",
+      "harness": "bench/polyglot",
+      "date": "2026-12-03"
+    },
+    {
+      "name": "Exercism C# (4 attempts, 10-task prefix)",
+      "score": "8/10",
+      "kind": "ours",
+      "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md",
+      "variant": "Q4_K_M on Tona with MTP, thinking off",
+      "harness": "bench/polyglot",
+      "date": "2026-12-03"
+    },
+    {
+      "name": "Decode speed on Tona (median per request, 7-suite matrix)",
+      "score": 147.2,
+      "kind": "ours",
+      "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md",
+      "variant": "Q4_K_M with MTP, KV int8, ctx 65536",
+      "harness": "273 requests of the 7-suite coding and tool-call matrix, decode",
+      "unit": "tok/s",
+      "date": "2026-12-03"
     }
   ],
   "soft": {

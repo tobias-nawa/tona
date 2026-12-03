@@ -48,12 +48,6 @@ std::string model_names_of(const std::string& cls) {
     return out;
 }
 
-Element basis_element_for(const std::string& word, offer::Basis b) {
-    return b == offer::Basis::Measured      ? ui::good(word)
-           : b == offer::Basis::Provisional ? ui::warn(word)
-                                            : ui::plain(word);
-}
-
 }  // namespace
 
 Elements Wizard::machine_rows() {
@@ -93,6 +87,19 @@ Elements Wizard::preflight_rows() const {
     return l;
 }
 
+Element Wizard::hardware_strip() const {
+    const Hardware& h = st_.h;
+    const Gpu* g = shown_gpu(h);
+    const std::string summary = h.os == "macos"
+                                    ? std::format("{} · {} free · Port {} free", gpu_text(g),
+                                                  size_text(static_cast<double>(h.disk_free)), s().port)
+                                    : std::format("{} · {:.0f} GB RAM · {} free", gpu_text(g), nominal_ram_gb(h),
+                                                  size_text(static_cast<double>(h.disk_free)));
+    const std::string right = show_machine_ ? "Hardware check" : "Hardware ok";
+    const int max_left = std::max(10, cols_ - 4 - static_cast<int>(right.size()) - 2);
+    return hbox({ui::good("✓ "), ui::plain(ui::fit(summary, max_left)), filler(), ui::dim(right)});
+}
+
 Element Wizard::machine_body() {
     Elements l = {ui::title("Your machine"), support_row()};
     for (Element& r : machine_rows()) l.push_back(std::move(r));
@@ -112,8 +119,9 @@ Element Wizard::machine_body() {
 }
 
 Element Wizard::tasks_body() {
-    Elements l = {ui::spread("What do you want to do?", "several possible"), ui::blank()};
+    Elements l = {hardware_strip(), ui::blank(), ui::spread("What do you want to do?", "several possible")};
     const std::vector<int> rows = task_rows();
+    const int n_tasks = static_cast<int>(rows.size());
     for (size_t i = 0; i < offer::tasks().size(); i++) {
         const offer::Task& t = offer::tasks()[i];
         const auto at = std::find(rows.begin(), rows.end(), static_cast<int>(i));
@@ -131,76 +139,73 @@ Element Wizard::tasks_body() {
             l.push_back(ui::dim(head + ui::fit(t.coming_note, 79 - 31)));
         }
     }
-    if (!message_.empty()) l.push_back(ui::warn(message_));
-    return vbox(l);
-}
-
-bool Wizard::key_tasks(const Event& e) {
-    const std::vector<int> rows = task_rows();
-    if (ui::is_down(e) && cursor_ + 1 < static_cast<int>(rows.size())) return ++cursor_, true;
-    if (ui::is_up(e) && cursor_ > 0) return --cursor_, true;
-    if (ui::is_space(e) && cursor_ < static_cast<int>(rows.size())) {
-        toggle_task(st_.selection, offer::tasks()[rows[cursor_]].id, st_.match.cls);
-        s() = apply_selection(s(), st_.selection);
-        message_.clear();
-        return true;
-    }
-    if (e == Event::Return) return forward(), true;
-    if (ui::is_back(e)) return back(), true;
-    return true;
-}
-
-Element Wizard::languages_body() const {
-    Elements l = {ui::title("Which languages do you program in?"), ui::blank()};
+    l.push_back(ui::blank());
+    l.push_back(ui::title("Coding languages"));
     const auto& langs = offer::languages();
     for (size_t row = 0; row * 4 < langs.size(); row++) {
         Elements cols;
         for (size_t col = 0; col < 4 && row * 4 + col < langs.size(); col++) {
             const size_t i = row * 4 + col;
-            const bool here = static_cast<int>(i) == cursor_;
+            const bool here = n_tasks + static_cast<int>(i) == cursor_;
             const std::string cell = ui::cursor(here) + ui::box(contains(st_.selection.languages, langs[i].id)) + " " +
                                      ui::pad(langs[i].label, 12);
             cols.push_back(ui::highlight_cell(cell, here));
         }
         l.push_back(hbox(std::move(cols)));
     }
-    const std::vector<LanguageProposal> props = language_proposals(st_.selection, st_.match.cls);
-    if (!props.empty()) {
-        l.push_back(ui::blank());
-        l.push_back(ui::title("Proposal for your choice"));
+    l.push_back(ui::blank());
+    l.push_back(ui::title("Knowledge languages"));
+    const auto& klangs = knowledge_languages();
+    const int k_base = n_tasks + static_cast<int>(langs.size());
+    Elements kcols;
+    for (size_t i = 0; i < klangs.size(); i++) {
+        const bool here = k_base + static_cast<int>(i) == cursor_;
+        const std::string cell = ui::cursor(here) + ui::box(contains(st_.selection.knowledge_languages, klangs[i].id)) +
+                                 " " + ui::pad(klangs[i].label, 12);
+        kcols.push_back(ui::highlight_cell(cell, here));
     }
-    for (size_t i = 0; i < props.size() && i < 7; i++) {
-        const offer::ModelCard* c = offer::model_card(props[i].model);
-        std::string label;
-        for (const offer::Language& lg : langs)
-            if (lg.id == props[i].language) label = lg.label;
-        const std::string word = level_text(props[i].level, props[i].basis);
-        // weak is never the green of strong: the basis colours only a strong verdict
-        const Element verdict = props[i].level == offer::Level::Open   ? ui::dim(word)
-                                : props[i].level == offer::Level::Weak ? ui::warn(word)
-                                                                       : basis_element_for(word, props[i].basis);
-        l.push_back(hbox({ui::plain(ui::pad(label, 14) + "→  " + ui::pad(c ? c->name : props[i].model, 9)), verdict}));
-    }
-    if (props.size() > 7) l.push_back(ui::dim(std::format("… +{}", props.size() - 7)));
+    l.push_back(hbox(std::move(kcols)));
+    if (!message_.empty()) l.push_back(ui::warn(message_));
     return vbox(l);
 }
 
-bool Wizard::key_languages(const Event& e) {
-    const int n = static_cast<int>(offer::languages().size());
-    if (ui::is_right(e))
-        cursor_ = std::min(cursor_ + 1, n - 1);
-    else if (ui::is_left(e))
-        cursor_ = std::max(cursor_ - 1, 0);
-    else if (ui::is_down(e))
-        cursor_ = std::min(cursor_ + 4, n - 1);
-    else if (ui::is_up(e))
-        cursor_ = std::max(cursor_ - 4, 0);
-    else if (ui::is_space(e))
-        toggle_language(st_.selection, offer::languages()[cursor_].id), s() = apply_selection(s(), st_.selection);
-    else if (e == Event::Return)
-        forward();
-    else if (ui::is_back(e))
-        back();
+namespace {
+
+void toggle_tasks_cursor(Selection& sel, const std::vector<int>& rows, int cursor, const std::string& cls) {
+    const int n_tasks = static_cast<int>(rows.size());
+    const int n_langs = static_cast<int>(offer::languages().size());
+    if (cursor < n_tasks)
+        toggle_task(sel, offer::tasks()[rows[cursor]].id, cls);
+    else if (cursor < n_tasks + n_langs)
+        toggle_language(sel, offer::languages()[static_cast<size_t>(cursor - n_tasks)].id);
+    else
+        toggle_knowledge_language(sel, knowledge_languages()[static_cast<size_t>(cursor - n_tasks - n_langs)].id);
+}
+
+}  // namespace
+
+bool Wizard::key_tasks(const Event& e) {
+    const std::vector<int> rows = task_rows();
+    const int n_tasks = static_cast<int>(rows.size());
+    const int n_langs = static_cast<int>(offer::languages().size());
+    const int total = n_tasks + n_langs + static_cast<int>(knowledge_languages().size());
+    if (ui::is_right(e) && cursor_ + 1 < total) return ++cursor_, true;
+    if (ui::is_left(e) && cursor_ > 0) return --cursor_, true;
+    if (ui::is_down(e)) {
+        const int step = cursor_ >= n_tasks && cursor_ < n_tasks + n_langs ? 4 : 1;
+        return cursor_ = std::min(total - 1, cursor_ + step), true;
+    }
+    if (ui::is_up(e)) {
+        const int step = cursor_ >= n_tasks + 4 && cursor_ < n_tasks + n_langs ? 4 : 1;
+        return cursor_ = std::max(0, cursor_ - step), true;
+    }
+    if (ui::is_space(e)) {
+        toggle_tasks_cursor(st_.selection, rows, cursor_, st_.match.cls);
+        s() = apply_selection(s(), st_.selection);
+        return message_.clear(), true;
+    }
+    if (e == Event::Return) return forward(), true;
+    if (ui::is_back(e)) return back(), true;
     return true;
 }
 

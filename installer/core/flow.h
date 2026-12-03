@@ -12,7 +12,13 @@
 
 namespace tona::install {
 
-enum class Page { Machine, Tasks, Languages, Models, Room, Go };
+enum class Page { Machine, Tasks, Models, Options, Review };
+
+struct KnowledgeLanguage {
+    const char* id;
+    const char* label;
+};
+const std::vector<KnowledgeLanguage>& knowledge_languages();
 
 struct HwMatch {
     std::string cls;      // id of a class of the offer data; empty for a machine without a usable GPU
@@ -27,7 +33,7 @@ HwMatch match_hw_class(const Hardware& h);
 // What the user chose. All ids are ids of the offer data; `models` is in the order of the offer (task order, the
 // recommendation before the alternative), so the first one is the model the server starts with.
 struct Selection {
-    std::vector<std::string> tasks, languages, models;
+    std::vector<std::string> tasks, languages, knowledge_languages, models;
 };
 
 bool contains(const std::vector<std::string>& v, const std::string& id);
@@ -39,7 +45,8 @@ Selection default_selection(const std::string& cls);
 // recommendation, switching it off removes the models only that task offered.
 bool toggle_task(Selection& sel, const std::string& task, const std::string& cls);
 void toggle_language(Selection& sel, const std::string& language);
-// Only a model that a chosen task offers can be switched
+void toggle_knowledge_language(Selection& sel, const std::string& language);
+// Any listed catalog model can be switched on or off
 bool toggle_model(Selection& sel, const std::string& model, const std::string& cls);
 
 struct TaskModels {
@@ -51,12 +58,12 @@ struct TaskModels {
 // One entry per chosen task that has an offer on this class
 std::vector<TaskModels> task_models(const Selection& sel, const std::string& cls);
 
-// The page with languages exists only for coding (documents and audio come with their models)
+// Coding languages apply when coding is chosen
 bool needs_languages(const Selection& sel);
-Page next_page(Page from, const Selection& sel);
-Page prev_page(Page from, const Selection& sel);
-// The pages of this selection, in order (the breadcrumb of the design)
-std::vector<Page> page_order(const Selection& sel);
+Page next_page(Page from, const Selection& sel, bool show_machine = false);
+Page prev_page(Page from, const Selection& sel, bool show_machine = false);
+// The 4 setup pages in order (Machine is prepended only when a hardware warning exists)
+std::vector<Page> page_order(const Selection& sel, bool show_machine = false);
 
 // The model the server starts with: the first chosen one; empty if none is chosen
 std::string primary_model(const Selection& sel);

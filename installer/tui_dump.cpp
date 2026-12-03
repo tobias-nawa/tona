@@ -15,15 +15,14 @@ std::string Wizard::dump_all() {
     for (Page p : {Page::Machine, Page::Tasks}) enter_page(p), shot(page_name(p));
     for (const char* l : {"python", "typescript", "rust"}) toggle_language(st_.selection, l);
     s() = apply_selection(s(), st_.selection);
-    enter_page(Page::Languages), shot(page_name(Page::Languages));
-    adopt_language_models();  // what Enter on the language page does
+    adopt_language_models();
     enter_page(Page::Models), shot(page_name(Page::Models));
     view_ = View::Details, shot(page_name(Page::Models) + " (i)");
     view_ = View::Pages, cols_ = 132, rows_ = 32, shot(page_name(Page::Models) + " (132 x 32)");
     cols_ = ui::kWidth, rows_ = ui::kHeight;
-    enter_page(Page::Room), shot(page_name(Page::Room));
-    view_ = View::Advanced, shot(page_name(Page::Room) + " (e)");
-    enter_page(Page::Go), shot(page_name(Page::Go));
+    enter_page(Page::Options), shot(page_name(Page::Options));
+    view_ = View::Advanced, shot(page_name(Page::Options) + " (e)");
+    enter_page(Page::Review), shot(page_name(Page::Review));
     // the second model is downloading: the release and the first model are done, the rest waits
     constexpr size_t kRunning = 2;
     state_.assign(plan_.size(), StepState::Waiting);
@@ -36,7 +35,7 @@ std::string Wizard::dump_all() {
         meters_[0].add(t, static_cast<uint64_t>(t) * 45'200'000);  // 45.2 MB/s
         total_meter_.add(t, dl_base_ + 12'300'000'000 - static_cast<uint64_t>(4 - t) * 45'200'000);
     }
-    shot(page_name(Page::Go) + " (running)");
+    shot(page_name(Page::Review) + " (running)");
     state_.back() = StepState::Failed, fetch_failed_ = true, has_progress_ = false;
     installing_ = false;
     enter_page(Page::Models);

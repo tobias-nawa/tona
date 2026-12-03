@@ -46,6 +46,8 @@ public:
     cudaStream_t stream() const { return stream_.get(); }
     SeqState& cur_mut() { return slots_[cur_slot_]; }
     void invalidate_pass_window(int slot);
+    bool ensure_kv_capacity(int slot_idx, int64_t needed_pos);
+    size_t slot_kv_bytes(int s) const { return static_cast<size_t>(slots_[s].kv_cap) * layout_.kv_row(); }
 
     int seqs() const { return static_cast<int>(slots_.size()); }
     int slot() const { return cur_slot_; }
@@ -80,6 +82,7 @@ private:
     void exec_layer_sh(uint32_t l, int nb);
     void exec_layer_hit(uint32_t l, int nb);
     void replay_deltanet(int slot_idx, int m);
+    void invalidate_slot_graphs(int slot_idx);
     void check_sync_timeout(cudaError_t err);
 
     DeviceInfo dev_;

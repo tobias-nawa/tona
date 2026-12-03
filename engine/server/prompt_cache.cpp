@@ -55,54 +55,25 @@ void Generator::disk_scan() {
         disk_dir_.clear();
         return;
     }
+    std::vector<OnDisk> initial;
     for (const auto& f : std::filesystem::directory_iterator(disk_dir_, ec)) {
         if (f.path().extension() != ".bin" || f.is_symlink()) continue;
         OnDisk d{f.path().string(), {}, true};
         if (read_checkpoint_tokens(d.path, fingerprint_, d.tokens, d.logits))
-            protect_file(d.path), disk_.push_back(std::move(d));
+            protect_file(d.path), initial.push_back(std::move(d));
     }
-    fprintf(stderr, "Checkpoints on the SSD (%s): %zu matching\n", disk_dir_.c_str(), disk_.size());
-}
-
-// Makes room: deletes the longest unused files (modification time, renewed on read) until the limit holds
-void Generator::disk_prune(const std::string& keep_path) {
-    std::vector<std::pair<std::filesystem::file_time_type, std::string>> files;
-    uintmax_t total = 0;
-    std::error_code ec;
-    for (const auto& f : std::filesystem::directory_iterator(disk_dir_, ec))
-        if (f.path().extension() == ".bin")
-            files.emplace_back(f.last_write_time(), f.path().string()), total += f.file_size();
-    std::sort(files.begin(), files.end());
-    for (const auto& [t, p] : files) {
-        if (total <= disk_gb_ * 1e9 || p == keep_path) break;
-        total -= std::filesystem::file_size(p, ec);
-        std::filesystem::remove(p, ec);
-        std::erase_if(disk_, [&](const OnDisk& d) { return d.path == p; });
-    }
+    fprintf(stderr, "Checkpoints on the SSD (%s): %zu matching\n", disk_dir_.c_str(), initial.size());
+    disk_writer_.start(disk_dir_, fingerprint_, disk_gb_, std::move(initial));
 }
 
 void Generator::disk_write(const Stashed& s) {
+    if (disk_dir_.empty() || disk_writer_.has_or_pending(s.snap.tokens)) return;
+    disk_writer_.enqueue(s.snap, s.logits);
+}
+
+void Generator::disk_write(backend::HostSnap snap, std::vector<float> logits) {
     if (disk_dir_.empty()) return;
-    const auto& h = s.snap;
-    const std::string path = checkpoint_path(disk_dir_, fingerprint_, h.tokens);
-    // The name is a 64-bit hash of the tokens: an existing valid file under it is the same prompt (nothing to do) or a
-    // collision (must not be overwritten, a client could aim at another prompt's checkpoint)
-    for (const OnDisk& d : disk_)
-        if (d.path == path || d.tokens == h.tokens) return;
-    if (!write_checkpoint(path + ".tmp", fingerprint_, s.logits, h)) {
-        fprintf(stderr, "Checkpoint not written: %s\n", path.c_str());
-        std::filesystem::remove(path + ".tmp");
-        return;
-    }
-    std::error_code rc;
-    std::filesystem::rename(path + ".tmp", path, rc);
-    if (rc) {
-        fprintf(stderr, "Checkpoint not renamed: %s (%s)\n", path.c_str(), rc.message().c_str());
-        std::filesystem::remove(path + ".tmp", rc);
-        return;
-    }
-    disk_.push_back({path, h.tokens, !s.logits.empty()});
-    disk_prune(path);
+    disk_writer_.enqueue(std::move(snap), std::move(logits));
 }
 
 // Checks the head and all sizes before anything is allocated (broken or foreign file: false, the caller deletes it)

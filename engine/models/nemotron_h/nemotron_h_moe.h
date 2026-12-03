@@ -60,7 +60,8 @@ public:
 
     // Checks the architecture, the hyperparameters and the shape of every tensor; throws on a mismatch or a tensor the
     // description does not know.
-    explicit NemotronHMoeModel(const std::string& path);
+    explicit NemotronHMoeModel(const std::string& path) : NemotronHMoeModel(Gguf(path)) {}
+    explicit NemotronHMoeModel(Gguf&& gguf);
 
     const NemotronHparams& hp() const { return hp_; }
     const std::vector<NemotronLayer>& layers() const { return layers_; }

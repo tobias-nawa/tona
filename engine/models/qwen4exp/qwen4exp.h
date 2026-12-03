@@ -119,7 +119,8 @@ public:
     static constexpr ArchId ARCH = ArchId::Qwen4Exp;
 
     // Checks the architecture, the hyperparameters and the shape of every expected tensor; throws on a mismatch.
-    explicit Qwen4ExpModel(const std::string& path);
+    explicit Qwen4ExpModel(const std::string& path) : Qwen4ExpModel(Gguf(path)) {}
+    explicit Qwen4ExpModel(Gguf&& gguf);
 
     const Hparams& hp() const { return hp_; }
     const std::vector<Layer>& layers() const { return layers_; }

@@ -93,32 +93,36 @@ def run(program: str, machine: str):
 
 def test_walk_and_quit(program: str) -> None:
     for t, _ in run(program, "amd"):
-        t.wait_for("Your machine")
-        t.send("enter")
         t.wait_for("What do you want to do?")
+        t.wait_for("Hardware ok")
         t.send("space")  # the first task off, as a space byte
         assert "[ ] Coding with agents" in t.wait_for("Coding with agents")
         t.send("down")  # an arrow, as the escape sequence of the terminal
         assert "▸ [x] Knowledge and research" in t.wait_for("Knowledge and research")
         t.send("up")
         assert "▸ [ ] Coding with agents" in t.wait_for("Coding with agents")
+        t.send("space")  # switch Coding back on, then move to Models and back with Esc
+        t.send("enter")
+        t.wait_for("Models — recommended pre-selected on top")
         t.send("esc")  # a lone Esc is "back"
-        t.wait_for("Your machine")
+        t.wait_for("What do you want to do?")
         t.send("?")
         t.wait_for("back, leave a field")
         t.send("esc")
-        t.wait_for("Your machine")
+        t.wait_for("What do you want to do?")
         t.send("q")
         assert t.exit_code() == 0
 
 
 def test_whole_run(program: str) -> None:
     for t, home in run(program, "amd"):
-        t.wait_for("Your machine")
-        t.send("enter", "enter", "enter")
-        t.wait_for("Recommended for you")
-        t.send("enter", "enter")
-        t.wait_for("Ready to set up")
+        t.wait_for("What do you want to do?")
+        t.send("enter")
+        t.wait_for("Models — recommended pre-selected on top")
+        t.send("enter")
+        t.wait_for("Start at login")
+        t.send("enter")
+        t.wait_for("Ready to install")
         t.send("enter")
         t.wait_for("Tona is installed")
         t.send("enter")

@@ -277,6 +277,42 @@
       "date": "2026-11-18"
     },
     {
+      "name": "Exercism TypeScript (4 attempts, 10-task prefix)",
+      "score": "7/10",
+      "kind": "ours",
+      "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md",
+      "variant": "pinned shard on Tona with MTP, thinking off",
+      "harness": "bench/polyglot",
+      "date": "2026-12-03"
+    },
+    {
+      "name": "Exercism JavaScript (4 attempts, 20-task prefix)",
+      "score": "12/20",
+      "kind": "ours",
+      "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md",
+      "variant": "pinned shard on Tona with MTP, thinking off",
+      "harness": "bench/polyglot",
+      "date": "2026-12-03"
+    },
+    {
+      "name": "Exercism Go (4 attempts, 10-task prefix)",
+      "score": "5/10",
+      "kind": "ours",
+      "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md",
+      "variant": "pinned shard on Tona with MTP, thinking off",
+      "harness": "bench/polyglot",
+      "date": "2026-12-03"
+    },
+    {
+      "name": "Exercism C# (4 attempts, 10-task prefix)",
+      "score": "10/10",
+      "kind": "ours",
+      "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md",
+      "variant": "pinned shard on Tona with MTP, thinking off",
+      "harness": "bench/polyglot",
+      "date": "2026-12-03"
+    },
+    {
       "name": "AA Coding Index (aggregator mirror), Qwen3.8-Flash-Next full precision",
       "score": 73.0,
       "kind": "independent",

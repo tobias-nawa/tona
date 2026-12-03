@@ -402,6 +402,8 @@ void test_prefetch_gate() {
     PrefetchGate fresh;
     EXPECT(fresh.allow(0.156, 0.647, 4));
     EXPECT(!fresh.allow(0.146, 0.204, 4));
+    // With cpu_keep == 0 misses are never sent to the CPU, so the CPU-price gate is skipped
+    EXPECT(fresh.allow(0.146, 0.204, 4, 0));
     // a stall is no sample; a pass of another width restarts the sequence
     const double before = g.layer_ms(4);
     g.tick(0, 4, t += 1.0);

@@ -40,6 +40,47 @@ std::string state_word(const ModelRow& r) {
     return r.section == ModelRow::Section::Installed ? "installed" : "download";
 }
 
+std::string needs_gb_text(double size_gb) {
+    if (size_gb > 32.0) return "needs 64 GB";
+    if (size_gb > 16.0) return "needs 32 GB";
+    return "needs 16 GB";
+}
+
+void fill_quality(li::Item& m, const ModelCard& c) {
+    const bool is_knowledge = std::find(c.tasks.begin(), c.tasks.end(), "knowledge") != c.tasks.end() &&
+                              std::find(c.tasks.begin(), c.tasks.end(), "coding") == c.tasks.end();
+    if (is_knowledge) {
+        m.quality_bars = c.id.contains("kolibri") ? 5 : 4;
+        m.quality_text = c.id.contains("kolibri") ? "DE·EN" : c.id.contains("ministral") ? "FR·ES" : "EN";
+        return;
+    }
+    if (!c.strong.empty()) {
+        const size_t total = c.strong.size() + c.weak.size();
+        const int pct = total > 0 ? static_cast<int>((c.strong.size() * 100) / total) : 80;
+        m.quality_bars = pct >= 85 ? 5 : pct >= 70 ? 4 : pct >= 55 ? 3 : 2;
+        m.quality_text = std::to_string(pct) + " %";
+        return;
+    }
+    m.quality_bars = !c.recommended_for.empty() ? 5 : 4;
+    m.quality_text = "open";
+}
+
+void fill_details(li::Item& m, const ModelCard& c) {
+    if (c.coming) {
+        m.why = c.note;
+        m.detail_summary = c.note;
+        return;
+    }
+    m.why = c.strong.empty() ? "" : tr("card_good") + " " + join(c.strong);
+    m.detail_summary = !c.strong.empty() ? tr("card_good") + " " + join(c.strong) : speed_sentence(c);
+    const std::string weak = !c.weak.empty() ? join(c.weak) : c.weak_note;
+    m.detail_note = weak.empty() ? m.license : tr("card_weak") + " " + weak + " · " + m.license;
+    m.facts.push_back({tr("card_good"), c.strong.empty() ? tr("card_open") : join(c.strong), install::Role::Ok});
+    m.facts.push_back({tr("card_weak"), weak.empty() ? tr("card_open") : weak, install::Role::Tight});
+    if (!c.open.empty()) m.facts.push_back({tr("card_open_langs"), join(c.open), install::Role::Dim});
+    m.facts.push_back({tr("card_speed"), speed_sentence(c), install::Role::Plain});
+}
+
 li::Item item_of(const UiState& s, const ModelRow& r, size_t index) {
     const ModelCard& c = *r.card;
     li::Item m;
@@ -51,21 +92,11 @@ li::Item item_of(const UiState& s, const ModelRow& r, size_t index) {
     m.fit = c.coming
                 ? li::Fit::Vram
                 : li::fit_for(c.size_gb, s.ram_total_gb, s.vram_total_gb, s.offer.fits_by_class, s.offer.fits_by_class);
+    if (m.fit == li::Fit::TooLarge) m.unfit_text = needs_gb_text(c.size_gb);
+    fill_quality(m, c);
     m.added = static_cast<int>(index), m.state = state_word(r);
     m.license = c.license.empty() ? "" : c.license + (c.license_checked ? "" : ", " + tr("card_license_unchecked"));
-    if (c.coming) {
-        m.why = c.note;
-        return m;
-    }
-    m.why = c.strong.empty() ? "" : tr("card_good") + " " + join(c.strong);
-    m.facts.push_back({tr("card_good"), c.strong.empty() ? tr("card_open") : join(c.strong), install::Role::Ok});
-    m.facts.push_back({tr("card_weak"),
-                       !c.weak.empty()       ? join(c.weak)
-                       : c.weak_note.empty() ? tr("card_open")
-                                             : c.weak_note,
-                       install::Role::Tight});
-    if (!c.open.empty()) m.facts.push_back({tr("card_open_langs"), join(c.open), install::Role::Dim});
-    m.facts.push_back({tr("card_speed"), speed_sentence(c), install::Role::Plain});
+    fill_details(m, c);
     return m;
 }
 
@@ -74,6 +105,8 @@ li::Item item_of(const UiState& s, const ModelRow& r, size_t index) {
 li::ListInput model_list_input(const UiState& s, const std::vector<ModelRow>& rows) {
     li::ListInput in;
     in.boxes = false;
+    in.calm = true;
+    in.status_col = "Status";
     for (size_t i = 0; i < s.offer.tasks.size(); i++) {
         const Task& t = s.offer.tasks[i];
         in.purposes.push_back({t.id, t.label, "", s.filter.task == 0 || s.filter.task == i + 1});
@@ -87,8 +120,8 @@ int models_list_width(const UiState& s) {
 }
 
 int models_list_rows(const UiState& s) {
-    // the filter line, the head of the list, the action line, and at 80 columns the rule with three detail lines
-    return std::max(3, s.height - 5 - 3 - (s.width >= kModelsPaneFrom ? 0 : 4));
+    // the filter line, the head of the list, the action line, and at 80 columns the rule with two detail lines
+    return std::max(3, s.height - 5 - 3 - (s.width >= kModelsPaneFrom ? 0 : 3));
 }
 
 std::vector<std::string> model_extra_lines(const ModelCard& c) {

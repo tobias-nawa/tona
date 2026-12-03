@@ -94,7 +94,7 @@ Qwen35Mtp bind_mtp(Binder& b, const Qwen35Hparams& h) {
 
 }  // namespace
 
-Qwen35MoeModel::Qwen35MoeModel(const std::string& path) : ModelBase(ARCH, path) {
+Qwen35MoeModel::Qwen35MoeModel(Gguf&& file) : ModelBase(ARCH, std::move(file)) {
     const Gguf& g = gguf();
     Binder b(g, ARCH_NAME);
     b.check(detect_arch(g) == ARCH,
