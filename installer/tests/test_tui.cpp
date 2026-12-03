@@ -287,6 +287,7 @@ void test_mac_machine() {
     st.h = h;
     st.module = in::find_module(h);
     st.match = in::match_hw_class(h);
+    st.recommended = st.module->recommend(h);
     st.selection = in::default_selection(st.match.cls);
     in::Wizard w(std::move(st), in::Options{}, in::release_target("/Users/x/.local/share/tona"));
     const std::string dump = w.dump_all();
@@ -301,10 +302,10 @@ void test_mac_machine() {
     EXPECT(room.contains("More agents work automatically; idle ones park in RAM/SSD (press e to tune)."));
     EXPECT(room.contains("When it gets tight") && !room.contains("(coming)") &&
            std::regex_search(room, std::regex("Coder +1 x 32K")));
-    // the Mac runs one agent at 32K: both are marked under Advanced (e), nothing else is offered
+    // the Mac recommends 1 agent at 32K, and stepped dynamic KV offers multi-agent and up to 256K under Advanced (e)
     const std::string advanced = page(dump, "Room (e)");
     EXPECT(advanced.contains("Parallel agents") && advanced.contains("(•) 1"));
-    EXPECT(advanced.contains("Context per agent") && advanced.contains("(•) 32K") && !advanced.contains("256K") &&
+    EXPECT(advanced.contains("Context per agent") && advanced.contains("(•) 32K") && advanced.contains("256K") &&
            !advanced.contains("auto"));
     const std::string text = in::hardware_text(h, nullptr);
     EXPECT(text.contains("free under /Users/x/.local/share/tona") && !text.contains("(?"));
