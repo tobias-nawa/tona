@@ -1,0 +1,83 @@
+// GPU and host expert weight storage for Kolibri 1.1 (kolibri1) on CUDA using a contiguous VRAM arena.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+#include "backends/cuda/device.h"
+#include "backends/cuda/models/kolibri1/plan.h"
+#include "backends/cuda/weights.h"
+#include "models/kolibri1/kolibri1.h"
+
+namespace tona::cuda::kolibri {
+
+struct KolibriDevAttn {
+    DevMat q, k, v, o;
+    DevBuf q_norm, k_norm;
+    bool owns_kv = true;
+};
+
+struct KolibriHostMoeExps {
+    uint32_t t_gate = 0, t_up = 0, t_down = 0;
+    int64_t gate_eb = 0, up_eb = 0, down_eb = 0;
+    const uint8_t* gate = nullptr;
+    const uint8_t* up = nullptr;
+    const uint8_t* down = nullptr;
+};
+
+struct KolibriDevMoe {
+    DevMat router;
+    DevBuf router_bias;
+    DevMat gate_exps, up_exps, down_exps;
+    DevMat shexp_gate, shexp_up, shexp_down;
+    KolibriHostMoeExps host_exps;
+    int slots = 0;
+};
+
+struct KolibriDevLayer {
+    DevBuf attn_norm, post_attn_norm, ffn_norm, post_ffn_norm;
+    KolibriDevAttn attn;
+    DevMat dense_gate, dense_up, dense_down;
+    KolibriDevMoe moe;
+    bool is_window = false;
+    bool is_moe = false;
+    int moe_ord = -1;
+};
+
+class KolibriWeights {
+public:
+    KolibriWeights(const Kolibri1Model& m, const KolibriOffloadPlan& plan);
+
+    const DevMat& tok_embd() const { return tok_embd_; }
+    const DevBuf& output_norm() const { return output_norm_; }
+    const DevMat& output() const { return output_; }
+    const std::vector<KolibriDevLayer>& layers() const { return layers_; }
+    const KolibriOffloadPlan& plan() const { return plan_; }
+    bool resident() const { return plan_.base.resident; }
+    int slots_per_layer() const { return plan_.base.slots_per_layer; }
+    size_t total_bytes() const { return vram_bytes_; }
+    size_t pinned_bytes() const { return pinned_bytes_; }
+
+private:
+    size_t measure_arena(const Kolibri1Model& m) const;
+    void upload_mat(const TensorInfo& t, size_t& off, DevMat& out);
+    void upload_f32(const TensorInfo& t, size_t& off, DevBuf& out);
+    void upload_exps(const TensorInfo& t, int slots, size_t& off, DevMat& out);
+    void upload_layer(const Kolibri1Model& m, uint32_t l, size_t& off);
+    void setup_host_experts(const Kolibri1Model& m);
+
+    KolibriOffloadPlan plan_;
+    DevBuf arena_;
+    PinnedBuf stage_buf_;
+    PinnedBuf tok_embd_host_;
+    PinnedBuf host_exps_buf_;
+    DevMat tok_embd_;
+    DevBuf output_norm_;
+    DevMat output_;
+    std::vector<KolibriDevLayer> layers_;
+    size_t vram_bytes_ = 0;
+    size_t pinned_bytes_ = 0;
+};
+
+}  // namespace tona::cuda::kolibri

@@ -1,0 +1,128 @@
+// NVFP4 (E2M1 + UE4M3 block-16) pack, unpack and 128-dim dot product for Kolibri 1.1 CUDA kernels and host tests.
+// Matches tona::ref::nvfp4_round bit-for-bit: max(|x|) / 6 -> nearest E4M3 scale (ties to even), then each element
+// x / scale -> nearest E2M1 value (ties to even). Layout per 128-dim head (72 bytes): 64 nibble bytes + 8 E4M3 scales.
+#pragma once
+
+#include <cmath>
+#include <cstdint>
+
+namespace tona::cuda::kolibri {
+
+#ifdef __CUDACC__
+#define TONA_CUDA_HD __host__ __device__ __forceinline__
+#else
+#define TONA_CUDA_HD inline
+#endif
+
+constexpr int kNvfp4HeadBytes = 72;  // 64 nibble bytes (128 * 4 bits) + 8 UE4M3 scale bytes
+
+// 16-entry signed E2M1 table indexed by nibble: bit 3 = sign, bits 2..0 = magnitude index
+TONA_CUDA_HD float e2m1_lut(uint8_t nib) {
+    constexpr float kMag[8] = {0.0f, 0.5f, 1.0f, 1.5f, 2.0f, 3.0f, 4.0f, 6.0f};
+    const float v = kMag[nib & 7u];
+    return (nib & 8u) ? -v : v;
+}
+
+// Decode unsigned E4M3 (0..255): 0 -> 0, subnormals exp==0 -> m * 2^-9, normals -> (1 + m/8) * 2^(e - 7), 0x7f -> 448
+TONA_CUDA_HD float e4m3_decode(uint8_t b) {
+    const uint32_t u = b & 0x7Fu;
+    if (u == 0) return 0.0f;
+    const uint32_t exp = u >> 3;
+    const uint32_t mant = u & 7u;
+    if (exp == 0) return static_cast<float>(mant) * (1.0f / 512.0f);
+    if (u == 0x7Fu) return 448.0f;
+    return (1.0f + static_cast<float>(mant) * 0.125f) * ldexpf(1.0f, static_cast<int>(exp) - 7);
+}
+
+// Encode positive float x to nearest unsigned E4M3 (ties to even, clamped to [0, 448]); matches ref::e4m3_round
+TONA_CUDA_HD uint8_t e4m3_encode(float x) {
+    if (!(x > 0.0f)) return 0u;
+    if (x >= 448.0f) return 0x7Eu;  // 0x7E = 448.0 (largest finite E4M3; 0x7F is NaN in FP8 E4M3)
+    const float sub_scale = 512.0f;
+    if (x < (1.0f / 64.0f)) {
+        const int q = static_cast<int>(nearbyintf(x * sub_scale));
+        return static_cast<uint8_t>(q > 7 ? 8 : q);
+    }
+    int e = 0;
+    const float m = frexpf(x, &e);  // x = m * 2^e, m in [0.5, 1)
+    int exp = e + 6;
+    const float scaled = (m * 2.0f - 1.0f) * 8.0f;
+    int mant = static_cast<int>(nearbyintf(scaled));
+    if (mant == 8) {
+        mant = 0;
+        exp++;
+    }
+    if (exp >= 15 && mant >= 7) return 0x7Eu;
+    return static_cast<uint8_t>((exp << 3) | mant);
+}
+
+// Quantize a float value to signed E2M1 nibble (ties to even, clamped to [-6, 6]); matches ref::e2m1_round
+TONA_CUDA_HD uint8_t e2m1_encode(float v) {
+    const uint8_t sign = (v < 0.0f) ? 8u : 0u;
+    const float a = fabsf(v);
+    uint8_t idx = 7;
+    if (a <= 0.25f)
+        idx = 0;  // tie to even (0.0)
+    else if (a < 0.75f)
+        idx = 1;
+    else if (a <= 1.25f)
+        idx = 2;  // ties at 0.75 and 1.25 both round to even (1.0)
+    else if (a < 1.75f)
+        idx = 3;
+    else if (a <= 2.5f)
+        idx = 4;  // ties at 1.75 and 2.5 both round to even (2.0)
+    else if (a < 3.5f)
+        idx = 5;
+    else if (a <= 5.0f)
+        idx = 6;  // ties at 3.5 and 5.0 both round to even (4.0)
+    return static_cast<uint8_t>(sign | idx);
+}
+
+// Pack 128 floats into 72-byte NVFP4 head (8 blocks of 16 values: 64 nibble bytes + 8 UE4M3 scale bytes)
+TONA_CUDA_HD void nvfp4_pack_head(const float* src, uint8_t* dst) {
+    for (int blk = 0; blk < 8; blk++) {
+        const float* b = src + blk * 16;
+        float mx = 0.0f;
+        for (int i = 0; i < 16; i++) mx = fmaxf(mx, fabsf(b[i]));
+        const uint8_t sb = e4m3_encode(mx / 6.0f);
+        dst[64 + blk] = sb;
+        const float sc = e4m3_decode(sb);
+        const float inv = (sc > 0.0f) ? (1.0f / sc) : 0.0f;
+        for (int i = 0; i < 8; i++) {
+            const uint8_t n0 = e2m1_encode(b[2 * i] * inv);
+            const uint8_t n1 = e2m1_encode(b[2 * i + 1] * inv);
+            dst[blk * 8 + i] = static_cast<uint8_t>(n0 | (n1 << 4));
+        }
+    }
+}
+
+// Read one dequantized element i in [0, 128) from a 72-byte NVFP4 head
+TONA_CUDA_HD float nvfp4_read_val(const uint8_t* p, int i) {
+    const uint8_t byte = p[i >> 1];
+    const uint8_t nib = (i & 1) ? static_cast<uint8_t>(byte >> 4) : static_cast<uint8_t>(byte & 0xFu);
+    return e2m1_lut(nib) * e4m3_decode(p[64 + (i >> 4)]);
+}
+
+// Dot product of two 72-byte NVFP4 heads (128 dims)
+TONA_CUDA_HD float nvfp4_dot128(const uint8_t* a, const uint8_t* b) {
+    float acc = 0.0f;
+    for (int blk = 0; blk < 8; blk++) {
+        const float sc = e4m3_decode(a[64 + blk]) * e4m3_decode(b[64 + blk]);
+        if (sc == 0.0f) continue;
+        float sum = 0.0f;
+        const uint8_t* pa = a + blk * 8;
+        const uint8_t* pb = b + blk * 8;
+        for (int i = 0; i < 8; i++) {
+            const uint8_t ba = pa[i];
+            const uint8_t bb = pb[i];
+            sum = fmaf(e2m1_lut(ba & 0xFu), e2m1_lut(bb & 0xFu), sum);
+            sum = fmaf(e2m1_lut(ba >> 4), e2m1_lut(bb >> 4), sum);
+        }
+        acc = fmaf(sc, sum, acc);
+    }
+    return acc;
+}
+
+#undef TONA_CUDA_HD
+
+}  // namespace tona::cuda::kolibri
