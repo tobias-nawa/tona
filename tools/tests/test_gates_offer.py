@@ -254,3 +254,16 @@ def test_check_stops_at_schema_problems(small, monkeypatch):
     (small / "data/modeldb/offer.json").write_text(json.dumps(small_offer()))
     monkeypatch.setattr(offer, "check_schema", lambda root, data: ["schema: broken"])
     assert offer.check(small) == ["schema: broken"]
+
+
+def test_listing_rules(data, tmp_path):
+    root = ROOT
+    assert offer.check_listing(root, data) == []
+    # a listed card needs a rate
+    broken = copy.deepcopy(data)
+    broken["models"]["inkling-2-mini-iq3_s"]["listed"] = True
+    assert any("needs at least one rate" in p for p in offer.check_listing(root, broken))
+    # an offered model cannot be unlisted
+    broken = copy.deepcopy(data)
+    broken["models"]["ornith-1.5-35b-a3b"]["listed"] = False
+    assert any("cannot be `listed: false`" in p for p in offer.check_listing(root, broken))

@@ -1,0 +1,411 @@
+// Scheduled view, quick-add plain-words preview, edit dialog and in-app due/catch-up banners (#290).
+import { scheduledApi } from "./api.js";
+
+const $ = (id) => document.getElementById(id);
+
+const KIND_LABELS = { reminder: "Reminder", agent: "Agent job", document: "Document deadline" };
+
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) {
+    node.className = cls;
+  }
+  if (text !== undefined) {
+    node.textContent = text;
+  }
+  return node;
+}
+
+function formatDuration(ms) {
+  if (!ms || ms <= 0) {
+    return "";
+  }
+  const sec = Math.round(ms / 1000);
+  return sec < 60 ? `${sec} s` : `${Math.floor(sec / 60)} min ${sec % 60} s`;
+}
+
+export class Scheduled {
+  constructor({ onOpenView, onOpenNote, onBack }) {
+    this.onOpenView = onOpenView;
+    this.onOpenNote = onOpenNote;
+    this.onBack = onBack;
+    this.items = [];
+    this.due = [];
+    this.catchUp = null;
+    this.activeCount = 0;
+    this.filter = "all";
+    this.highlightID = "";
+    this.addValid = false;
+    this.editID = "";
+    this.addTimer = null;
+    this.editTimer = null;
+    this.wire();
+  }
+
+  wire() {
+    this.wireBanners();
+    this.wireFilters();
+    this.wireQuickAdd();
+    this.wireEditDialog();
+    $("sched-back").addEventListener("click", () => this.onBack());
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        this.refresh();
+      }
+    });
+  }
+
+  wireBanners() {
+    $("catchup-open").addEventListener("click", () => this.openView(""));
+    $("catchup-dismiss").addEventListener("click", async () => {
+      await scheduledApi.dismissCatchUp().catch(() => null);
+      this.catchUp = null;
+      this.renderBanners();
+    });
+    $("due-done").addEventListener("click", () => this.actFirstDue("done"));
+    $("due-later").addEventListener("click", () => this.actFirstDue("later"));
+    $("due-open").addEventListener("click", () => {
+      const first = this.due[0];
+      this.openView(first ? first.id : "");
+    });
+  }
+
+  wireFilters() {
+    for (const btn of document.querySelectorAll("#sched-filters .sched-tab")) {
+      btn.addEventListener("click", () => {
+        this.filter = btn.dataset.filter;
+        for (const b of document.querySelectorAll("#sched-filters .sched-tab")) {
+          b.setAttribute("aria-selected", String(b === btn));
+        }
+        this.renderList();
+      });
+    }
+  }
+
+  wireQuickAdd() {
+    const title = $("sched-add-title");
+    const when = $("sched-add-when");
+    const updateBtn = () => {
+      $("sched-add-submit").disabled = !this.addValid || !title.value.trim();
+    };
+    title.addEventListener("input", updateBtn);
+    when.addEventListener("input", () => {
+      clearTimeout(this.addTimer);
+      const val = when.value.trim();
+      if (!val) {
+        this.addValid = false;
+        this.showPreview($("sched-add-preview"), "", false);
+        updateBtn();
+        return;
+      }
+      this.addTimer = setTimeout(() => this.parseInto(val, $("sched-add-preview"), (ok) => {
+        this.addValid = ok;
+        updateBtn();
+      }), 180);
+    });
+    $("sched-add-form").addEventListener("submit", (ev) => this.submitQuickAdd(ev));
+  }
+
+  wireEditDialog() {
+    const when = $("sched-edit-when");
+    when.addEventListener("input", () => {
+      clearTimeout(this.editTimer);
+      const val = when.value.trim();
+      if (!val) {
+        this.showPreview($("sched-edit-preview"), "", false);
+        return;
+      }
+      this.editTimer = setTimeout(() => this.parseInto(val, $("sched-edit-preview"), () => {}), 180);
+    });
+    $("sched-edit-cancel").addEventListener("click", () => $("sched-edit-dialog").close());
+    $("sched-edit-delete").addEventListener("click", () => this.deleteEditing());
+    $("sched-edit-form").addEventListener("submit", (ev) => this.submitEdit(ev));
+  }
+
+  start() {
+    this.refresh();
+    setInterval(() => this.refresh(), 15000);
+  }
+
+  async refresh() {
+    try {
+      const data = await scheduledApi.list();
+      this.items = data.items || [];
+      this.due = data.due || [];
+      this.activeCount = data.active_count || 0;
+      this.catchUp = data.catch_up || null;
+      this.renderCounts();
+      this.renderBanners();
+      this.renderList();
+    } catch {
+      // Ignore transient refresh errors when signed out or restarting.
+    }
+  }
+
+  openView(highlightID) {
+    this.highlightID = highlightID || "";
+    this.onOpenView();
+    this.refresh();
+  }
+
+  notice(msg) {
+    const n = $("sched-notice");
+    n.textContent = msg;
+    n.hidden = !msg;
+  }
+
+  async parseInto(text, target, onState) {
+    try {
+      const res = await scheduledApi.parse(text);
+      if (res.ok) {
+        const rule = res.rrule ? ` · RRULE:${res.rrule}` : "";
+        this.showPreview(target, `${res.summary} · next: ${res.next_label}${rule}`, true);
+        onState(true);
+      } else {
+        this.showPreview(target, res.hint || "Could not understand that schedule.", false);
+        onState(false);
+      }
+    } catch {
+      onState(false);
+    }
+  }
+
+  showPreview(node, text, ok) {
+    node.textContent = text;
+    node.hidden = !text;
+    node.classList.toggle("ok", ok);
+  }
+
+  async submitQuickAdd(ev) {
+    ev.preventDefault();
+    this.notice("");
+    try {
+      await scheduledApi.create({
+        title: $("sched-add-title").value.trim(),
+        when: $("sched-add-when").value.trim(),
+        missed_policy: $("sched-add-policy").value,
+      });
+      $("sched-add-title").value = "";
+      $("sched-add-when").value = "";
+      this.addValid = false;
+      $("sched-add-submit").disabled = true;
+      this.showPreview($("sched-add-preview"), "", false);
+      await this.refresh();
+    } catch (err) {
+      this.notice(err.message);
+    }
+  }
+
+  async actFirstDue(action) {
+    const first = this.due[0];
+    if (!first) {
+      return;
+    }
+    try {
+      if (action === "done") {
+        await scheduledApi.done(first.id);
+      } else {
+        await scheduledApi.later(first.id, 60);
+      }
+      await this.refresh();
+    } catch (err) {
+      this.notice(err.message);
+    }
+  }
+
+  renderCounts() {
+    const count = this.due.length > 0 ? this.due.length : this.activeCount;
+    const text = count > 0 ? String(count) : "";
+    const hasDue = this.due.length > 0;
+    const desk = $("scheduled-count");
+    desk.textContent = text;
+    desk.hidden = !text;
+    desk.classList.toggle("has-due", hasDue);
+    for (const badge of document.querySelectorAll(".sched-count-phone")) {
+      badge.textContent = text;
+      badge.hidden = !text;
+      badge.classList.toggle("has-due", hasDue);
+    }
+  }
+
+  renderBanners() {
+    const showCatchUp = Boolean(this.catchUp && !this.catchUp.dismissed);
+    const showDue = this.due.length > 0;
+    $("catchup-banner").hidden = !showCatchUp;
+    if (showCatchUp) {
+      $("catchup-text").textContent = this.catchUp.text;
+    }
+    $("due-banner").hidden = !showDue;
+    if (showDue) {
+      const first = this.due[0];
+      $("due-title").textContent = first.title;
+      const more = this.due.length > 1 ? ` · +${this.due.length - 1} more due` : "";
+      $("due-meta").textContent = `${first.when_label}, ${first.when_sub}${more}`;
+    }
+    $("reminder-banners").hidden = !showCatchUp && !showDue;
+  }
+
+  renderList() {
+    const list = $("sched-list");
+    list.replaceChildren();
+    const visible = this.filteredItems();
+    this.renderSummary();
+    $("sched-empty").hidden = visible.length > 0;
+    for (const item of visible) {
+      list.append(this.buildRow(item));
+    }
+  }
+
+  renderSummary() {
+    const active = this.items.filter((x) => !x.paused);
+    const byYou = active.filter((x) => x.creator === "you").length;
+    const byAgent = active.filter((x) => x.creator === "agent").length;
+    const byDoc = active.filter((x) => x.creator === "document").length;
+    const parts = [];
+    if (byYou > 0) {
+      parts.push(`${byYou} created by you`);
+    }
+    if (byAgent > 0) {
+      parts.push(`${byAgent} by the agent`);
+    }
+    if (byDoc > 0) {
+      parts.push(`${byDoc} from documents`);
+    }
+    $("sched-summary").textContent = parts.length > 0 ? parts.join(" · ") : "No active entries";
+  }
+
+  filteredItems() {
+    if (this.filter === "paused") {
+      return this.items.filter((x) => x.paused);
+    }
+    const active = this.items.filter((x) => !x.paused);
+    if (this.filter === "all") {
+      return active;
+    }
+    return active.filter((x) => x.kind === this.filter);
+  }
+
+  buildRow(item) {
+    const li = el("li", "sched-job");
+    li.classList.toggle("paused", item.paused);
+    li.classList.toggle("highlight", item.id === this.highlightID);
+    li.append(this.buildWhen(item), this.buildWhat(item), this.buildActions(item));
+    return li;
+  }
+
+  buildWhen(item) {
+    const col = el("div", item.due_now ? "sched-when due" : "sched-when");
+    col.append(document.createTextNode(item.due_now ? "Due now" : item.when_label));
+    col.append(el("small", "", item.when_sub));
+    return col;
+  }
+
+  buildWhat(item) {
+    const col = el("div", "sched-what");
+    col.append(el("b", "", item.title));
+    const kindWord = KIND_LABELS[item.kind] || "Reminder";
+    const sub = item.details ? `${kindWord} · ${item.details}` : kindWord;
+    col.append(el("span", "sched-sub", sub));
+    if (item.last_run_at) {
+      col.append(this.buildLastRun(item));
+    } else if (item.kind === "agent") {
+      const pol = item.missed_policy === "skip"
+        ? "Missed while the PC was off: skips."
+        : "Missed while the PC was off: runs at next start.";
+      col.append(el("div", "sched-last", pol));
+    }
+    return col;
+  }
+
+  buildLastRun(item) {
+    const row = el("div", "sched-last");
+    const dur = formatDuration(item.last_run_duration_ms);
+    const body = item.last_run_summary || (dur ? `ran in ${dur}` : item.last_run_status);
+    row.append(document.createTextNode(`Last run ${item.last_run_label}: ${body}`));
+    if (item.last_run_result_ref) {
+      row.append(document.createTextNode(" · "));
+      const link = el("button", "textlink", "result");
+      link.type = "button";
+      link.addEventListener("click", () => this.onOpenNote(item.last_run_result_ref));
+      row.append(link);
+    }
+    return row;
+  }
+
+  buildActions(item) {
+    const acts = el("div", "sched-acts");
+    const who = el("span", item.creator === "agent" ? "sched-who agent" : "sched-who", item.creator_label);
+    acts.append(who);
+    const pauseBtn = el("button", "ghost sm", item.paused ? "Resume" : "Pause");
+    pauseBtn.type = "button";
+    pauseBtn.addEventListener("click", () => this.togglePause(item));
+    const editBtn = el("button", "ghost sm", "Edit");
+    editBtn.type = "button";
+    editBtn.addEventListener("click", () => this.openEdit(item));
+    const doneBtn = el("button", "ghost sm", "Done");
+    doneBtn.type = "button";
+    doneBtn.addEventListener("click", () => this.markDone(item));
+    acts.append(pauseBtn, editBtn, doneBtn);
+    return acts;
+  }
+
+  async togglePause(item) {
+    this.notice("");
+    try {
+      await scheduledApi.pause(item.id, !item.paused);
+      await this.refresh();
+    } catch (err) {
+      this.notice(err.message);
+    }
+  }
+
+  async markDone(item) {
+    this.notice("");
+    try {
+      await scheduledApi.done(item.id);
+      await this.refresh();
+    } catch (err) {
+      this.notice(err.message);
+    }
+  }
+
+  openEdit(item) {
+    this.editID = item.id;
+    $("sched-edit-name").value = item.title;
+    $("sched-edit-details").value = item.details || "";
+    $("sched-edit-when").value = "";
+    $("sched-edit-policy").value = item.missed_policy || "catch_up";
+    this.showPreview($("sched-edit-preview"), "", false);
+    $("sched-edit-dialog").showModal();
+  }
+
+  async submitEdit(ev) {
+    ev.preventDefault();
+    const body = {
+      title: $("sched-edit-name").value.trim(),
+      details: $("sched-edit-details").value.trim(),
+      missed_policy: $("sched-edit-policy").value,
+    };
+    const when = $("sched-edit-when").value.trim();
+    if (when) {
+      body.when = when;
+    }
+    $("sched-edit-dialog").close();
+    try {
+      await scheduledApi.update(this.editID, body);
+      await this.refresh();
+    } catch (err) {
+      this.notice(err.message);
+    }
+  }
+
+  async deleteEditing() {
+    $("sched-edit-dialog").close();
+    try {
+      await scheduledApi.remove(this.editID);
+      await this.refresh();
+    } catch (err) {
+      this.notice(err.message);
+    }
+  }
+}

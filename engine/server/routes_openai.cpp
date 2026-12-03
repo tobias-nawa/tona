@@ -170,6 +170,8 @@ void stream_completion(Job& job, const Request& q, const Identity& who, const Ch
 }
 
 void handle_completions(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
+    const auto lease = acquire_request_lease(ctx, res, true);
+    if (!lease) return;
     Request q;
     auto job = std::make_shared<Job>();
     if (!parse_request(ctx, req, res, q, *job)) return;
@@ -187,7 +189,7 @@ void handle_completions(ServerContext& ctx, const httplib::Request& req, httplib
     if (!q.stream) return respond_plain(*job, q, who, *ctx.chat, req, res);
     res.set_header("Cache-Control", "no-cache");
     res.set_chunked_content_provider("text/event-stream",
-                                     [job, q = q, who = who, fmt = ctx.chat](size_t, httplib::DataSink& sink) {
+                                     [job, lease, q = q, who = who, fmt = ctx.chat](size_t, httplib::DataSink& sink) {
                                          stream_completion(*job, q, who, *fmt, sink);
                                          return true;
                                      });

@@ -58,6 +58,28 @@ def no_hscroll(page, view: str) -> None:
     expect(not inner, f"{view}: scrolls sideways inside: {inner}")
 
 
+# Controls a thumb has to hit, visible now: at least 44 x 44 px.
+# Links inside running text (page text, answers) are exempt.
+SMALL_TARGETS_JS = """
+() => [...document.querySelectorAll("button, a[href], summary, select, input, textarea")]
+  .filter((e) => !e.closest("[hidden], .sr, .md, .msg") && getComputedStyle(e).visibility !== "hidden")
+  .map((e) => [e, e.getBoundingClientRect()])
+  .filter(([e, r]) => r.width > 0 && r.height > 0 && (r.width < 43.5 || r.height < 43.5))
+  .map(([e, r]) => `${e.tagName.toLowerCase()}${e.id ? "#" + e.id : ""}.${e.className}`
+    + ` ${Math.round(r.width)}x${Math.round(r.height)}`)
+"""
+
+# Phone widths from a small Android to a large iPhone; every screen fits without sideways scroll.
+PHONE_WIDTHS = (360, 375, 412, 430)
+
+
+def touch_targets(page, view: str, found: list[str]) -> None:
+    """Adds the too small controls of the screen shown to `found` (a test reports every screen at once)."""
+    small = page.evaluate(SMALL_TARGETS_JS)
+    if small:
+        found.append(f"{view}: controls under 44 px: {small}")
+
+
 def titles(page) -> list[str]:
     return page.locator("#chat-list .item").all_text_contents()
 
@@ -68,7 +90,7 @@ def test_signin(env: Env) -> None:
     page.wait_for_selector("#signin:not([hidden])", timeout=WAIT)
     expect("Open the link that tona-app printed" in page.inner_text("#signin"), "the sign-in page says what to do")
     expect(page.locator("#app").is_hidden(), "the app stays hidden without a session")
-    for button in ("#search-open", "#settings-open"):
+    for button in ("#scheduled-open", "#search-open", "#settings-open"):
         expect(page.get_attribute(button, "hidden") is not None, f"{button} leads to a 401: hidden until signed in")
     page.keyboard.press("Control+k")
     expect(not page.locator("#search-dialog").is_visible(), "Ctrl+K opens nothing before sign-in")
@@ -79,7 +101,7 @@ def test_signin(env: Env) -> None:
     expect(page.locator("#app").is_hidden(), "a wrong token does not sign in")
     expect("#token" not in page.url, "the token leaves the address bar")
     signed_in = env.open()
-    for button in ("#search-open", "#settings-open"):
+    for button in ("#scheduled-open", "#search-open", "#settings-open"):
         expect(signed_in.get_attribute(button, "hidden") is None, f"{button} is there once signed in")
 
 
@@ -243,6 +265,70 @@ def test_engine_banner(env: Env) -> None:
     wait_text(page, "#messages", "Western Australia")
 
 
+def test_phone_touch_targets(env: Env) -> None:
+    """On a phone every screen has controls of at least 44 px and fits 360 to 430 px without sideways scroll."""
+    if not env.phone:
+        return
+    page = env.open()
+    found: list[str] = []
+    for width in PHONE_WIDTHS:
+        page.set_viewport_size({"width": width, "height": 800})
+        env.to_list(page)
+        page.click("#tab-chats")
+        touch_targets(page, f"chat list at {width}", found)
+        no_hscroll(page, f"chat list at {width}")
+        page.click("#chat-list .item >> text=Rust lifetimes")
+        page.wait_for_selector("#messages li >> nth=1", timeout=WAIT)
+        touch_targets(page, f"chat at {width}", found)
+        no_hscroll(page, f"chat at {width}")
+        page.click("#back")
+        page.click("#tab-sources")
+        touch_targets(page, f"sources at {width}", found)
+        no_hscroll(page, f"sources at {width}")
+        page.click("#tab-notes")
+        page.wait_for_selector("#note-tree >> text=Reading list", timeout=WAIT)
+        touch_targets(page, f"note tree at {width}", found)
+        no_hscroll(page, f"note tree at {width}")
+        page.click("#note-tree >> text=Reading list")
+        page.wait_for_selector("#note-body:not([hidden])", timeout=WAIT)
+        touch_targets(page, f"note at {width}", found)
+        no_hscroll(page, f"note at {width}")
+        page.click("#note-ask")
+        touch_targets(page, f"chat about the notes at {width}", found)
+        no_hscroll(page, f"chat about the notes at {width}")
+        page.click("#note-chat-back")
+        page.click("#note-back")
+        page.click("#settings-open-notes")
+        page.wait_for_selector("#settings[open]", timeout=WAIT)
+        touch_targets(page, f"settings at {width}", found)
+        no_hscroll(page, f"settings at {width}")
+        page.click("#settings-close")
+    expect(not found, "; ".join(found))
+
+
+def test_notes_chat_stays_on_screen(env: Env) -> None:
+    """On a phone the chat about the notes shows Send once there is text, and the answer does not take the phone away
+    from the chat to the page."""
+    if not env.phone:
+        return
+    page = env.open()
+    env.to_list(page)
+    page.click("#tab-notes")
+    page.wait_for_selector("#note-tree >> text=Reading list", timeout=WAIT)
+    page.click("#note-tree >> text=Reading list")
+    page.wait_for_selector("#note-body:not([hidden])", timeout=WAIT)
+    page.click("#note-ask")
+    expect(page.locator("#note-chat-send").is_hidden(), "Send waits for text")
+    page.fill("#note-chat-input", "Summarize this page.")
+    expect(page.locator("#note-chat-send").is_visible(), "Send shows once there is text")
+    page.click("#note-chat-send")
+    wait_text(page, "#note-chat-msgs", "Western Australia")
+    wait_until(lambda: page.locator("#note-chat-stop").is_hidden(), "the answer has ended")
+    settle()
+    expect(page.get_attribute("#app", "data-screen") == "notechat", "the answer leaves the chat where it is")
+    expect(page.locator("#note-chat-input").is_visible(), "the message field stays on screen")
+
+
 def test_light_only(env: Env) -> None:
     """The app has one theme. A browser set to dark must not turn it into an unreadable page."""
     page = env.open()
@@ -251,6 +337,59 @@ def test_light_only(env: Env) -> None:
     dark = page.evaluate("getComputedStyle(document.body).backgroundColor + getComputedStyle(document.body).color")
     expect(light == dark, f"colours change with the browser theme: {light} vs {dark}")
     env.shot(page, "dark-browser")
+
+
+def test_scheduled(env: Env) -> None:
+    """Scheduled list, filters, plain-words quick add preview, and pause/done at desktop and phone widths."""
+    page = env.open()
+    if env.phone:
+        env.to_list(page)
+        page.click("#scheduled-open-phone")
+    else:
+        page.click("#scheduled-open")
+    page.wait_for_selector("#scheduled-main", state="visible", timeout=WAIT)
+    page.wait_for_selector("#sched-list li", timeout=WAIT)
+    no_hscroll(page, "scheduled")
+    expect("Weekly deadlines" in page.inner_text("#sched-list"), "seeded agent job appears")
+    expect("Electricity direct debit" in page.inner_text("#sched-list"), "seeded document deadline appears")
+    page.click('#sched-filters [data-filter="document"]')
+    wait_until(lambda: page.locator("#sched-list li").count() == 1, "document filter shows 1 entry")
+    page.click('#sched-filters [data-filter="all"]')
+    wait_until(lambda: page.locator("#sched-list li").count() >= 5, "all filter shows seeded entries")
+    page.fill("#sched-add-title", "Pay quarterly tax")
+    page.fill("#sched-add-when", "every first Monday 9:00")
+    wait_text(page, "#sched-add-preview", "FREQ=MONTHLY;BYDAY=1MO")
+    page.click("#sched-add-submit")
+    wait_text(page, "#sched-list", "Pay quarterly tax")
+    no_hscroll(page, "scheduled-after-add")
+
+
+def test_model_download_card(env: Env) -> None:
+    """Missing model shows an inline chat card with size, licence, rate and Download / Not now (#244)."""
+    env.fx.models("missing")
+    env.fx.engine("down")
+    page = env.open()
+    page.fill("#input", "Write a Rust parser")
+    page.click("#send")
+    page.wait_for_selector(".model-card", timeout=WAIT)
+    wait_text(page, ".model-card", "NVIDIA Open Model License")
+    card_text = page.inner_text(".model-card")
+    expect("41.2 GB" in card_text, f"size missing: {card_text!r}")
+    expect("55–72 tok/s" in card_text, f"rate missing: {card_text!r}")
+    no_hscroll(page, "model-card")
+    if env.phone:
+        found: list[str] = []
+        touch_targets(page, "model-card", found)
+        expect(not found, "; ".join(found))
+    page.click(".model-card .ghost")
+    wait_text(page, ".model-card", "Not now")
+    page.fill("#input", "Try again")
+    page.click("#send")
+    page.wait_for_selector(".model-card >> nth=1", timeout=WAIT)
+    second = page.locator(".model-card >> nth=1")
+    wait_until(lambda: second.locator(".send").is_enabled(), "Download enables after licence preview")
+    second.locator(".send").click()
+    wait_until(lambda: "Installed. Ready to use." in second.inner_text(), "model finishes installing")
 
 
 ALL = [
@@ -262,6 +401,10 @@ ALL = [
     test_notes,
     test_search,
     test_settings,
+    test_phone_touch_targets,
+    test_notes_chat_stays_on_screen,
     test_engine_banner,
+    test_scheduled,
+    test_model_download_card,
     test_light_only,
 ]

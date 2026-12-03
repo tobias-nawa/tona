@@ -124,6 +124,7 @@
         "required": ["name", "modeldb", "languages", "strengths", "weaknesses", "rates", "license"],
         "properties": {
           "name": {"type": "string", "minLength": 1},
+          "listed": {"type": "boolean", "description": "false: the card is not shown in the model lists and not chosen by name in the setup, but its licence, use policy and files are known (a model whose engine path is not done); default true"},
           "modeldb": {"$ref": "#/$defs/id", "description": "file stem of the record in data/modeldb/models/"},
           "languages": {
             "type": "object",
@@ -133,7 +134,7 @@
           },
           "strengths": {"type": "array", "items": {"$ref": "#/$defs/remark"}},
           "weaknesses": {"type": "array", "items": {"$ref": "#/$defs/remark"}},
-          "rates": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/rate"}},
+          "rates": {"type": "array", "items": {"$ref": "#/$defs/rate"}, "description": "measured or stated rates; empty only for a card that is not listed (a model without an engine path)"},
           "license": {
             "type": "object",
             "additionalProperties": false,

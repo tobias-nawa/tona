@@ -53,7 +53,7 @@ platform() {
 classify() {
     local f=$1
     case "$f" in
-        .github/workflows/* | .github/codeql/* | .pre-commit-config.yaml | scripts/ci-changes.sh | scripts/github-setup.sh | tools/gates/*)
+        .github/workflows/* | .github/codeql/* | .pre-commit-config.yaml | scripts/ci-changes.sh | scripts/github-setup.sh | scripts/ci-windows-toolchain.ps1 | tools/gates/*)
             on[ci]=true ;;
     esac
     case "$f" in

@@ -22,6 +22,10 @@ struct ReleaseSources {
     ModelSource models;
 };
 
+// Release manifest platform for this machine and settings: on Windows, picks windows-x86_64-cuda when a supported
+// NVIDIA GPU is present (unless the CPU backend was asked for) and windows-x86_64 otherwise.
+std::string release_platform(const Hardware& h, const Settings& s);
+
 std::vector<Step> plan_release_steps(const Hardware& h, const Settings& s, const Target& t, const ReleaseSources& src);
 
 // The unit for these settings: paths below the target, key in ~/.config/tona/api-key

@@ -93,8 +93,9 @@ void DFlash::read_hparams(const Gguf& g) {
     ff_ = (int64_t)g.get_uint("dflash.feed_forward_length");
     n_swa_ = g.has("dflash.attention.sliding_window") ? (int64_t)g.get_uint("dflash.attention.sliding_window") : 0;
     block_size_ = g.has("dflash.block_size") ? (int)g.get_uint("dflash.block_size") : 16;
-    block_kernel_ = (int64_t)g.get_uint("dflash.conv_kernel_size");
-    group_ = (int64_t)g.get_uint("dflash.conv_group_size");
+    is_dspark_ = g.has("dflash.has_markov_context") && std::get<bool>(g.kv().at("dflash.has_markov_context").v);
+    block_kernel_ = g.has("dflash.conv_kernel_size") ? (int64_t)g.get_uint("dflash.conv_kernel_size") : 0;
+    group_ = g.has("dflash.conv_group_size") ? (int64_t)g.get_uint("dflash.conv_group_size") : 0;
     rank_ = g.has("dflash.selector_rank") ? (int64_t)g.get_uint("dflash.selector_rank") : 0;
     top_k_ = g.has("dflash.selector_top_k") ? (int64_t)g.get_uint("dflash.selector_top_k") : 0;
     eps_ = (float)g.get_float("dflash.attention.layer_norm_rms_epsilon");
@@ -119,13 +120,16 @@ void DFlash::bind_head(Binder& b, const Gguf& g, int64_t n_layer, bool has_lc) {
 
 void DFlash::check_target_shapes() const {
     if (!target_.embedding_table() || !target_.lm_head() || d_ != (int64_t)target_.dims().d_model ||
-        block_kernel_ != 2 || target_layers_.empty() || group_ <= 0 || d_ % group_ != 0)
+        target_layers_.empty())
+        throw std::runtime_error("DFlash: shapes do not match the target model");
+    if (!is_dspark_ && (block_kernel_ != 2 || group_ <= 0 || d_ % group_ != 0))
         throw std::runtime_error("DFlash: shapes do not match the target model");
 }
 
 bool DFlash::validate_head_kind(const Gguf& g) const {
     if (g.has("dflash.attention.causal") && std::get<bool>(g.kv().at("dflash.attention.causal").v))
         throw std::runtime_error("DFlash: causal drafters are not supported");
+    if (is_dspark_) return false;
     const bool has_lc = g.has("lilicorr.candidate_topk") && g.get_uint("lilicorr.candidate_topk") > 0;
     if (has_lc && top_k_ > 0) throw std::runtime_error("DFlash: file declares both DFlash2 selector and LiLiCorr");
     if (!has_lc && (rank_ <= 0 || top_k_ <= 0))
@@ -137,6 +141,7 @@ DFlash::DFlash(const Gguf& g, const ModelBase& target) : target_(target) {
     read_hparams(g);
     check_target_shapes();
     const bool has_lc = validate_head_kind(g);
+    if (is_dspark_) return;  // GPU backend binds and executes DSpark tensors directly
     Binder b(g, "DFlash");
     const uint64_t d_in = (uint64_t)target_layers_.size() * (uint64_t)d_;
     fc_ = b.need("fc.weight", {d_in, (uint64_t)d_});

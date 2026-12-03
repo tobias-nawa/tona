@@ -18,7 +18,8 @@ The hooks (`pre-commit install`, done by `scripts/setup.sh`) run on every commit
 lists.
 
 A reviewer also checks what no gate can: comments say why; a number names its source; no duplicate function; errors
-handled, not swallowed; a suppression (`NOLINT`, `noqa`) names one rule and the reason.
+handled, not swallowed; a suppression (`NOLINT`, `noqa`) names one rule and the reason; and **Definition of Done**:
+`README.md`, `docs/install.md`, and any affected user/backend docs or screenshots are kept up to date in the same PR.
 
 ### What CI runs
 
@@ -26,9 +27,13 @@ handled, not swallowed; a suppression (`NOLINT`, `noqa`) names one rule and the 
 |---|---|
 | `check.yml` | hooks on the PR's changes and on all files; installer build and tests |
 | `tests.yml`: `engine-cpu-tests`, `engine-sanitizers`, `coverage` | unit tests, sanitizers, coverage ([testing.md](testing.md)) |
+| `engine-openssl4` | OpenSSL 4 compatibility build and updater tests |
 | `ubuntu-no-gpu` | `scripts/setup.sh --no-gpu`, `just lint`, `just test` on Ubuntu 24.04 |
 | `clang-tidy` | `tools/gates/tidy.py --system --all` with the distribution's clang-tidy (`just lint` decides in a disagreement) |
 | `mini-tokens` | CPU token check on the mini models built from `data/mini-models/` (`just test`, [testing.md](testing.md#the-mini-model)) |
+| `e2e-cpu` | end-to-end install, start, chat, stop, uninstall with `--backend cpu` (`tools/e2e_cpu.py`) |
+| `engine-macos`, `engine-windows`, `engine-windows-cuda` | Metal build + tests on macOS 15; MSVC host + installer + e2e-cpu on Windows; CUDA build on Windows |
+| `ui-app` | browser tests and screenshot baselines of `tona-app` (`app/uitest/`) |
 | `hardening` | FORTIFY_SOURCE=3, stack protector, CET, PIE, full RELRO (`tools/check_hardening.py`) |
 | `fuzz.yml` | libFuzzer on API, GGUF and signature parsers: 60 s per target per PR, 30 min nightly |
 

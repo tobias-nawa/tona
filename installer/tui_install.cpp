@@ -8,6 +8,7 @@
 #include "core/release_steps.h"
 #include "core/shell_path.h"
 #include "core/sys.h"
+#include "core/win/user_path.h"
 #include "tui.h"
 #include "tui_widgets.h"
 
@@ -206,8 +207,9 @@ Elements Wizard::finish_rows() {
     l.push_back(ui::blank());
     l.push_back(ui::title("What next"));
     const std::string bin = target_.bin_dir.empty() ? home() + "/.local/bin" : target_.bin_dir;
-    const std::vector<std::string> hint =
-        s().shell ? path_advice(path_env_, bin, s().modify_path) : std::vector<std::string>{};
+    const std::vector<std::string> hint = !s().shell        ? std::vector<std::string>{}
+                                          : target_.windows ? user_path_advice(bin, path_env_.path, s().modify_path)
+                                                            : path_advice(path_env_, bin, s().modify_path);
     for (const std::string& line : what_next_lines(hint, installed_agents())) {
         if (line == kAgentsTitle || line.contains("(not installed)") || line.starts_with("No coding agent"))
             l.push_back(ui::dim(line));
@@ -215,8 +217,10 @@ Elements Wizard::finish_rows() {
             l.push_back(hbox({ui::good("✓"), ui::plain(line.substr(3))}));
         else if (line.starts_with("tona") && line.size() > kCommandWidth)
             l.push_back(hbox({ui::title(line.substr(0, kCommandWidth)), ui::plain(line.substr(kCommandWidth))}));
-        else
+        else if (line.size() <= 78)
             l.push_back(ui::plain(line));
+        else
+            for (const std::string& w : ui::wrap_lines(line, 78)) l.push_back(ui::plain(w));
     }
     return l;
 }

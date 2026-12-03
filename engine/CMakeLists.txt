@@ -75,6 +75,8 @@ if(TONA_RELEASE)
     if(MSVC)
         # Reproducible PE/PDB builds: strip absolute source roots and build timestamps
         add_compile_options(/experimental:deterministic /pathmap:${TONA_SOURCE_ROOT}=.)
+        # Static C runtime: the release ships no MSVC runtime DLL (docs/maintain/release.md); CUDA's host compile follows
+        set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreaded)
         add_link_options(/Brepro /PDBALTPATH:%_PDB%)
     else()
         # When prefixes overlap, the last matching map wins (GCC and Clang): the build directory therefore comes after
@@ -148,6 +150,7 @@ include(models/module.cmake)
 include(cpu/module.cmake)
 include(offer/module.cmake)
 include(gguf/module.cmake)
+include(watermark/module.cmake)
 include(base/module.cmake)
 include(core/module.cmake)
 include(media/image/module.cmake)

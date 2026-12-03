@@ -1,0 +1,71 @@
+// The wide passes of the Inkling forward (IkForward::Impl): dense matrices and the experts through the F16 tensor-core
+// GEMM of kernels/ik_gemm.h, with the experts grouped so that each one is read once per pass.
+#include "backends/cuda/ik/ik_impl.h"
+#include "backends/cuda/kernels/ik_gemm.h"
+
+namespace tona::cuda {
+
+namespace {
+// Tokens per expert tile: the weights of an expert are decoded once per tile, so a wide pass wants fewer, taller tiles
+int expert_bm(int nt) {
+    static const int forced = (int)env::integer("TONA_IK_BM", 0);  // test switch: 32, 64 or 128 for every width
+    // Measured on a 4,096-token prompt (research/measurements/2026-11-30-inkling-cuda-forward.md, run 4): 32 rows at
+    // 512 tokens, 64 rows (with 128 weight rows per block) from 1,024; a tile taller than the tokens an expert gets
+    // (nt / 16 on average) wastes its rows
+    return forced ? forced : (nt >= 768 ? 64 : 32);
+}
+// Weight rows per block of the 64-row expert tile: the activation tile is read once for twice the rows (test switch
+// TONA_IK_BN)
+int expert_bn() {
+    static const int bn = (int)env::integer("TONA_IK_BN", 128);
+    return bn;
+}
+}  // namespace
+
+// Dense: 128 tokens per tile
+void IkForward::Impl::gemm_dense(const TensorInfo& w, IkQuantX& q, int vec, float* y) {
+    const int in = (int)w.dims[0], out = (int)w.dims[1];
+    IkGemmArgs a{};
+    a.w = raw(w).as<uint8_t>(), a.xh = q.xh.as<__half>() + (size_t)vec * nt * in;
+    a.y = y, a.row_bytes = type_row_bytes(w.type, in), a.exp_bytes = 0, a.k = in, a.out_rows = out, a.x_div = 1;
+    a.n_tasks = (nt + 127) / 128, a.dense_n = nt;
+    if (!ik_gemm_launch<128>(w.type, a, a.n_tasks, st)) throw std::runtime_error("IkForward: GEMM type");
+    prof.mark(kKindMv);
+}
+
+// The pairs (token, expert) sorted by expert, with the tiles of up to expert_bm(nt) of them
+void IkForward::Impl::group_experts(const int* ids, int n_pairs) {
+    const int n_expert = (int)h.n_expert, bm = expert_bm(nt);
+    if (gpairs.bytes() < (size_t)n_pairs * 4) gpairs.alloc((size_t)max_pass * h.n_used * 4);
+    if (!gtasks.bytes()) gtasks.alloc(((size_t)max_pass * h.n_used / 32 + n_expert) * sizeof(IkGemmTask));
+    if (!gcount.bytes()) gcount.alloc(4);
+    int32_t* pr = gpairs.as<int32_t>();
+    IkGemmTask* tk = gtasks.as<IkGemmTask>();
+    if (bm == 128)
+        k_ik_group<128><<<1, 256, 0, st>>>(ids, n_pairs, n_expert, pr, tk, gcount.as<int>());
+    else if (bm == 64)
+        k_ik_group<64><<<1, 256, 0, st>>>(ids, n_pairs, n_expert, pr, tk, gcount.as<int>());
+    else
+        k_ik_group<32><<<1, 256, 0, st>>>(ids, n_pairs, n_expert, pr, tk, gcount.as<int>());
+}
+
+// The expert matvec of the narrow passes, else the grouped GEMM over the pairs grouped by group_experts
+void IkForward::Impl::launch_experts(uint32_t type, const kern::MatvecArgs& m, const __half* xh) {
+    if (!wide_pass) {
+        kern::launch_matvec(type, m, st);
+        return;
+    }
+    const int bm = expert_bm(nt);
+    IkGemmArgs a{};
+    a.w = m.w, a.xh = xh, a.pairs = gpairs.as<int32_t>(), a.tasks = gtasks.as<IkGemmTask>();
+    a.y = m.y, a.row_bytes = m.row_bytes, a.exp_bytes = m.exp_bytes, a.k = m.k, a.out_rows = m.out_rows;
+    a.n_tasks_dev = gcount.as<int>(), a.x_div = m.x_div, a.n_tasks = (int)(nt * h.n_used / bm + h.n_expert);
+    const bool wide_n = expert_bn() == 128;
+    const bool ok = bm == 128  ? ik_gemm_launch<128>(type, a, a.n_tasks, st)
+                    : bm == 64 ? (wide_n ? ik_gemm_launch<64, 128>(type, a, a.n_tasks, st)
+                                         : ik_gemm_launch<64>(type, a, a.n_tasks, st))
+                               : ik_gemm_launch<32>(type, a, a.n_tasks, st);
+    if (!ok) throw std::runtime_error("IkForward: expert GEMM type");
+}
+
+}  // namespace tona::cuda

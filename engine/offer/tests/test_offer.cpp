@@ -60,7 +60,14 @@ void test_offers() {
 }
 
 void test_cards() {
-    expect(model_cards().size() == 3, "three cards");
+    size_t listed = 0;
+    for (const ModelCard& c : model_cards()) listed += c.listed;
+    expect(listed == 3 && model_cards().size() == 4, "three listed cards and one not listed (Inkling Mini)");
+    const ModelCard* mini = model_card("inkling-2-mini-iq3_s");
+    expect(mini && !mini->listed && mini->rates.empty(), "the card of a model without an engine path is not listed");
+    expect(mini && mini->license.policy_url == "https://thinkingmachines.ai/model-acceptable-use-policy/" &&
+               mini->license.policy_sha256.size() == 64 && mini->license.policy_read == "2026-11-30",
+           "its use policy carries the hash of the text a reviewer read and the day");
     expect(model_card("nonsense") == nullptr, "unknown model");
     const ModelCard* coder = model_card("coder-iq1_m");
     const ModelCard* ornith = model_card("ornith-1.5-35b-a3b");
@@ -88,7 +95,7 @@ void test_invariants() {
             expect((v.level == Level::Open) == (v.basis == Basis::None || v.basis == Basis::Provisional),
                    "open claims no basis, a verdict names one");
         }
-        expect(!c.rates.empty() && !c.strengths.empty() && !c.weaknesses.empty(), "card is filled");
+        expect((!c.rates.empty() || !c.listed) && !c.strengths.empty() && !c.weaknesses.empty(), "card is filled");
         for (const Rate& r : c.rates)
             expect((r.decode_tps || r.prefill_tps) && !r.source.empty(), "a rate has a number and a source");
         expect(!c.license.text.empty() && !c.license.source.empty(), "license line with source");

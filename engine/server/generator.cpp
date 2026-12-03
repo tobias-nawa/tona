@@ -12,6 +12,7 @@
 #include "core/host_trace.h"
 #include "core/memory/budget.h"
 #include "server/generator_env.h"
+#include "watermark/detect.h"
 
 namespace tona::server {
 
@@ -42,6 +43,7 @@ Generator::Generator(const ModelBase& m, backend::Backend& be, ref::DFlash* dfl,
     reset_calib();
     ram_gb_ = backend::prompt_ram_gb();
     im_start_ = tok.find(std::string(chat.turn_start()));
+    wm_tables_ = watermark::gate_tables(tok);
     if (!disk_dir_.empty()) progress::begin("Checkpoints from the SSD"), disk_scan();
 }
 
@@ -113,6 +115,9 @@ std::unique_ptr<Stream> Generator::begin(int max_tokens, std::function<bool(int3
     s.qs = !s.greedy && mtp_sample && !dfl_;
     if (!dfl_ && backend_.has_mtp()) backend_.mtp_keep_logits(s.qs);
     s.rng.seed(smp.seed ? smp.seed : std::random_device{}());
+    // Text mark: sampled prose only. The first token has no context and is drawn as before.
+    s.wm = smp.mark && !s.greedy;
+    s.wm_base.in_think = smp.start_in_think;
     s.last = s.greedy ? argmax(last_logits_.data(), V) : sample(make_dist(last_logits_.data(), V, smp), s.rng);
     // Thinking budget: count tokens in the <think> block; when it runs out, think_force_ follows in passes of at most
     // n_draft + 1 tokens. The check is per accepted token, so a pass overshoots by at most 8 tokens (in SGLang drafts
@@ -150,6 +155,9 @@ bool Generator::pre(Stream& s) {
 // Catches the drafter up while the features (for MTP: h) of the last pass are still there
 void Generator::finish(Stream& s) {
     s.done = true;
+    if (s.wm_n)
+        std::fprintf(stderr, "wm_stats mark=%d n=%d marked=%d nll=%.6f entropy=%.6f\n", s.wm ? 1 : 0, s.wm_n,
+                     s.wm_marked, s.wm_nll / s.wm_n, s.wm_ent / s.wm_n);
     catch_up_drafter();
     if (calib_keep() || backend::deterministic()) {
         for (int i = 0; i < 2; i++) calib_[i] = s.calib[i], mcal_[i] = s.mcal[i];

@@ -5,6 +5,7 @@
 //       needed; without one: status). When nothing is installed yet: the guided setup.
 //   tona setup ...                              the guided setup and its options (installer/)
 //   tona status|models|use|config|doctor ...    the same logic without a screen, plain text or --json
+//   tona detect <file|->                         does a text carry the Tona mark (docs/use/text-mark.md)
 //   tona claude|opencode|junie|pi [folder] [agent options]
 //   tona start|stop|restart|update|autostart|uninstall|--version
 // Variables: TONA_PORT, TONA_START_CMD, TONA_TOOLS, TONA_EFFORT and more; see docs/use/environment.md.
@@ -37,7 +38,7 @@ using namespace tona::client;
 
 constexpr const char* kUsage =
     "Usage: tona [top] [--url http://127.0.0.1:8662] [--tab start|models|agents|settings]\n"
-    "       tona setup | status | models | use | config | doctor ... (tona help)\n"
+    "       tona setup | status | models | use | config | doctor | detect ... (tona help)\n"
     "       tona claude|opencode|junie|pi [folder] [agent options]\n"
     "       tona start | stop | restart | update | autostart on|off|status | uninstall | --version\n";
 
@@ -146,7 +147,8 @@ int run_app(int argc, char** argv) {
     if (!is_agent(word) && !is_lifecycle(word)) {
         std::cerr << "tona: unknown command '" << word
                   << "'. Commands: tona | tona setup | tona status | tona models | "
-                  << "tona use | tona config | tona doctor | tona claude | tona opencode | tona junie | tona pi | tona "
+                  << "tona use | tona config | tona doctor | tona detect | tona claude | tona opencode | tona junie | "
+                     "tona pi | tona "
                   << "start | tona stop | tona restart | tona update | tona autostart | tona uninstall | tona "
                   << "--version\n";
         return 2;

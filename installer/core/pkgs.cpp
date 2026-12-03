@@ -61,23 +61,63 @@ std::vector<Package> common(const Hardware& h) {
     };
 }
 
+// Windows (checkout mode): MSVC instead of g++, python.exe, and the bash of Git for Windows that runs the steps; no
+// curl or jq (Git Bash and Windows bring curl, the trial run reads JSON with python)
+std::vector<Package> common_windows() {
+    return {
+        {.id = "cl",
+         .purpose = "C++ compiler (MSVC 19.44 or newer, engine and installer)",
+         .hint =
+             "open an x64 Native Tools Command Prompt, or run vcvars64.bat (Visual Studio Build Tools 2022 or newer)"},
+        {.id = "python",
+         .purpose = "fetch the toolchain, download models (3.11 or newer)",
+         .alt = {"py"},
+         .hint = "winget install Python.Python.3.12"},
+        {.id = "cmake", .purpose = "build (3.28 or newer)", .hint = "winget install Kitware.CMake"},
+        {.id = "ninja", .purpose = "build", .hint = "winget install Ninja-build.Ninja"},
+        {.id = "git", .purpose = "sources", .hint = "winget install Git.Git"},
+        {.id = "bash",
+         .purpose = "runs the setup steps (bash.exe of Git for Windows)",
+         .hint = "winget install Git.Git"},
+        {.id = "just", .purpose = "engine commands (just build, just start ...)", .hint = "winget install Casey.Just"},
+        {.id = "claude",
+         .purpose = "Claude Code, with the engine through the command tona claude",
+         .required = false,
+         .hint = "irm https://claude.ai/install.ps1 | iex   (PowerShell)"},
+    };
+}
+
+bool found_on_windows(Package& p) {
+    if (p.id == "bash") return git_bash().has_value();
+    if (which(p.id)) return true;
+    for (const std::string& a : p.alt)
+        if (which(a)) {
+            p.id = a;
+            return true;
+        }
+    return false;
+}
+
 std::string version_problem(const Package& p) {
     if (p.id == "g++" && !at_least(p.version, 13, 0)) return "GCC " + p.version + ", needs 13 or newer";
     if (p.id == "cmake" && !at_least(p.version, 3, 28)) return "CMake " + p.version + ", needs 3.28 or newer";
-    if (p.id == "python3" && !at_least(p.version, 3, 11)) return "Python " + p.version + ", needs 3.11 or newer";
+    if ((p.id == "python3" || p.id == "python" || p.id == "py") && !at_least(p.version, 3, 11))
+        return "Python " + p.version + ", needs 3.11 or newer";
     return {};
 }
 
 }  // namespace
 
 std::vector<Package> check_packages(const Hardware& h, std::vector<Package> extra, bool release) {
-    std::vector<Package> all = common(h);
+    const bool windows = h.os == "windows";
+    std::vector<Package> all = windows ? common_windows() : common(h);
     if (release) std::erase_if(all, [](const Package& p) { return p.required; });
     for (Package& p : extra) all.push_back(std::move(p));
     for (Package& p : all) {
         if (p.id.empty() || p.id.front() == '/') continue;  // the module checks files itself
-        p.found = which(p.id).has_value();
+        p.found = windows ? found_on_windows(p) : which(p.id).has_value();
         if (!p.found) continue;
+        if (p.id == "cl" || p.id == "bash") continue;  // cl has no --version, bash is checked by its file
         p.version = version_of(p.id);
         p.problem = version_problem(p);
     }

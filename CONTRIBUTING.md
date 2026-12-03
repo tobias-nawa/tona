@@ -80,7 +80,7 @@ records, CPU code. The maintainer runs what needs the GPU; say in the pull reque
 
 ## AI tools
 
-Allowed. Read your whole change and be able to explain it without the tool.
+Allowed. You take responsibility for the change, verified by the required gates, tests, and measurements.
 
 - Commits a tool wrote or substantially shaped end with `Assisted-by: <agent>:<model>` (e.g.
   `Assisted-by: Claude Code:claude-sonnet-5-5`). The pull request has `AI use: none` or `AI use: <agent and model, what it

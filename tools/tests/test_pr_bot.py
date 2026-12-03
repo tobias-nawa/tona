@@ -76,9 +76,9 @@ def test_everyone_else_gets_no_welcome(association):
         ("engine/server/generator.cpp", "Engine host code"),
         ("engine/backends/metal/x.mm", "Another backend"),
         ("engine/server/kv_cache.cpp", "long-context run"),
-        ("engine/server/pinned_pool.cpp", "pressure series"),
+        ("engine/server/pinned_pool.cpp", "pressure run"),
         ("installer/main.cpp", "no GPU run"),
-        ("scripts/ab.py", "just test-py"),
+        ("scripts/ab.py", "just test"),
         ("docs/a.md", "gates only"),
         ("toolchain/rocm.lock", "all checks"),
         (".github/workflows/pr-bot.yml", "reads the diff"),
@@ -116,7 +116,7 @@ def test_main_reads_the_files_and_skips_bots(tmp_path, capsys):
     out = tmp_path / "comment.md"
     assert pr_bot.main(["--dir", str(tmp_path), "--out", str(out)]) == 0
     text = out.read_text()
-    assert "Welcome" in text and "just test-py" in text
+    assert "Welcome" in text and "just test" in text
     out.unlink()
     (tmp_path / "author.txt").write_text("dependabot[bot]")
     assert pr_bot.main(["--dir", str(tmp_path), "--out", str(out)]) == 0

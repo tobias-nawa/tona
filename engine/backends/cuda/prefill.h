@@ -8,8 +8,8 @@
 #include <cstdint>
 #include <vector>
 
-#include "backends/cuda/cublaslt.h"
 #include "backends/cuda/device.h"
+#include "backends/cuda/gemm/dense_gemm.h"
 #include "backends/cuda/gemm/grouped_experts.h"
 #include "backends/cuda/kernels/moe_tc_gemm.h"
 #include "backends/cuda/moe_tc_weights.h"
@@ -59,7 +59,6 @@ struct PfMem {
     __half* xn_f16 = nullptr;
     __half* w_f16 = nullptr;
     __half* a_f16 = nullptr;
-    __half* c_f16 = nullptr;
     // Phase A (DeltaNet)
     float* dn_qkv = nullptr;
     float* dn_conv = nullptr;
@@ -92,7 +91,7 @@ public:
     PrefillEngine(const PrefillEngine&) = delete;
     PrefillEngine& operator=(const PrefillEngine&) = delete;
 
-    bool available() const { return chunk_size_ > 0 && lt_.available(); }
+    bool available() const { return chunk_size_ > 0; }
     int chunk_size() const { return available() ? chunk_size_ : 0; }
     size_t allocated_bytes() const { return alloc_bytes_; }
     bool borrowed() const { return borrowed_; }
@@ -103,8 +102,7 @@ private:
     size_t bind_workspace(uint8_t* base);
     void alloc_buffers();
     void gemm_mat(const DevMat& mat, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st);
-    void gemm_raw(const RawMat& mat, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st, int canon_m = 0);
-    void gemm_raw_run(const RawMat& mat, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st, int canon_m);
+    void gemm_raw(const RawMat& mat, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st);
     void run_deltanet_layer(SeqState& seq, uint32_t l, uint32_t dn_idx, int n_tok, cudaStream_t st);
     void run_attn_layer(SeqState& seq, uint32_t l, uint32_t attn_idx, int n_tok, int64_t pos0, cudaStream_t st);
     void run_one_expert(const DevMoe& moe, const ExpPtrs& ep, const ExpBucket& bk, cudaStream_t st);
@@ -128,7 +126,6 @@ private:
     const Weights& w_;
     Qwen35Hparams h_;
     int chunk_size_ = 0;
-    bool fp16_acc_ = false;
     bool flash_tc_ = true;
     bool moe_tc_ = true;
     GroupedExperts gx_;
@@ -138,11 +135,10 @@ private:
     size_t w_f16_elems_ = 0;
     size_t a_f16_elems_ = 0;
     size_t y_elems_ = 0;
-    CublasLt lt_;
     CudaStream copy_stream_;
-    CudaStream moe_streams_[kLtWsSlices];
+    CudaStream moe_streams_[kExpertStreams];
     cudaEvent_t ev_moe_go_ = nullptr;
-    cudaEvent_t ev_moe_done_[kLtWsSlices] = {};
+    cudaEvent_t ev_moe_done_[kExpertStreams] = {};
     cudaEvent_t ev_stage_[2] = {nullptr, nullptr};
     cudaEvent_t ev_free_[2] = {nullptr, nullptr};
     size_t stage_exp_stride_ = 0;

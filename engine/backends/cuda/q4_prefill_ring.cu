@@ -3,7 +3,6 @@
 #include <chrono>
 #include <cstdio>
 
-#include "backends/cuda/gemm/gemm_diag.h"
 #include "backends/cuda/moe_tc_weights.h"
 #include "backends/cuda/q4_prefill.h"
 #include "base/env.h"
@@ -80,7 +79,6 @@ void Q4PrefillEngine::ring_end(cudaStream_t st) {
         delete pf_diag_;
         pf_diag_ = nullptr;
     }
-    GemmDiag::get().report();
 }
 
 void Q4PrefillEngine::ring_begin(const Q4PrefillReq& req) {

@@ -47,4 +47,19 @@ std::string process_name(uint32_t pid);
 // Ends the process and waits up to `wait_ms` for it to be gone; true when it is gone
 bool terminate_process(uint32_t pid, int wait_ms);
 
+// `path` with every / and \ replaced by `sep`: C:\tona/work/profile prints as C:\tona\work\profile on Windows
+std::string with_separator(const std::string& path, char sep);
+
+// bash.exe of Git for Windows, never the WSL launcher in System32 that PATH may hold first. It sits in <git>/bin next
+// to <git>/cmd/git.exe; else in Program Files. `env` reads an environment variable (empty: unset), `exists` tests a
+// file; both are parameters so that tests can simulate a Windows machine.
+std::optional<std::string> find_git_bash(const std::string& git_exe, const std::function<std::string(const char*)>& env,
+                                         const std::function<bool(const std::string&)>& exists);
+// find_git_bash for this machine (git from PATH); nullopt on other systems than Windows
+std::optional<std::string> git_bash();
+// Windows has no sh: a step runs as a script file in Git Bash. The script text (cd into the repository, then the
+// step's command) and the command line that starts it through cmd.exe.
+std::string windows_step_script(const std::string& repo, const std::string& cmd);
+std::string bash_command_line(const std::string& bash, const std::string& script_path);
+
 }  // namespace tona::install
