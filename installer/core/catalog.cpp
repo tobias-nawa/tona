@@ -1,5 +1,6 @@
 #include "core/catalog.h"
 
+#include "core/flow.h"
 #include "core/model_fetch.h"
 
 namespace fs = std::filesystem;
@@ -10,6 +11,19 @@ double CatalogEntry::size_gb() const {
     double n = 0;
     for (const ModelFile& f : files) n += static_cast<double>(f.size);
     return n / 1e9;
+}
+
+std::string default_drafter(const std::string& model) {
+    if (model == "coder-iq1_m") return "mtp";
+    if (const CatalogEntry* e = find_entry(model))
+        return !e->mtp.empty() ? "mtp" : !e->dflash.empty() ? "dflash" : "none";
+    return "none";
+}
+
+// On <=12 GB CUDA cards, DSpark displaces Inkling experts into PCIe host RAM (37.4 vs 80.7 tok/s on RTX 4070 12 GB).
+std::string default_drafter(const std::string& model, const Settings& s) {
+    if (model == "inkling-2-mini-iq3_s" && s.backend == "cuda" && s.vram_gb > 0 && s.vram_gb < 14.0) return "none";
+    return default_drafter(model);
 }
 
 std::string drafter_entry_id(const std::string& drafter, const std::string& model) {

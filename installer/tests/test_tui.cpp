@@ -86,7 +86,7 @@ void test_details_page(const std::string& details, const std::string& unit) {
 void test_review_page(const std::string& review) {
     EXPECT(numbered_rows(review) >= 8 && !review.contains("…"));
     EXPECT(review.contains("Download and verify: Inkling Mini ·") &&
-           review.contains("Download and verify: Bolt · 22.0 GB"));
+           review.contains("Download and verify: Bolt · 23.0 GB"));
     EXPECT(!review.contains("inkling-2-mini-iq3_s") && !review.contains("Fetch and verify"));
     EXPECT(review.contains("Ready to install") && review.contains("Summary"));
     EXPECT(!review.contains("What you get") && !review.contains("Memory      balanced"));

@@ -408,7 +408,16 @@ std::vector<Step> plan_release_steps(const Hardware& h, const Settings& s, const
                       return install_signed_release(h, s, src, t, out);
                   }});
     for (const std::string& id : models_of(s)) st.push_back(model_step(t, s, id, src));
-    if (s.drafter != "none") st.push_back(model_step(t, s, drafter_entry_id(s.drafter, s.model), src));
+    std::vector<std::string> seen_drafters;
+    for (const std::string& id : models_of(s)) {
+        const std::string kind = id == s.model ? s.drafter : default_drafter(id, s);
+        if (kind == "none") continue;
+        const std::string did = drafter_entry_id(kind, id);
+        if (!did.empty() && std::find(seen_drafters.begin(), seen_drafters.end(), did) == seen_drafters.end()) {
+            seen_drafters.push_back(did);
+            st.push_back(model_step(t, s, did, src));
+        }
+    }
     for (const std::string& id : models_of(s)) st.push_back(profile_step(t, id));
     st.push_back(key_step(s));
     st.push_back(conf_step(s));

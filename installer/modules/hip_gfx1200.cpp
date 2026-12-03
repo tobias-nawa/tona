@@ -34,6 +34,8 @@ constexpr double KV_READ_CODER = 0;
 // Fixed VRAM before the expert slots (weights, buffers, prefill workspace, checkpoint), per slot across all 48 layers,
 // and per further conversation (measured with TONA_VRAM_LOG=1). At least 10 slots are needed (experts per token).
 constexpr double VRAM_BASE_GB = 6.3, VRAM_SLOT_GB = 0.0982, VRAM_SEQ_GB = 0.422;
+// Hard floor allows 8 GB GPUs (~6.0-6.5 GB free after desktop) running Inkling/Ornith with host expert offload
+constexpr double kMinVramGb = 5.5;
 
 // The setup of every rate on the models' cards (docs/backends/reference-platform.md), named here once
 constexpr const char* MEASURED_SETUP = "RX 9060 XT 16 GB, Ryzen 9 9950X, 64 GB DDR5-6000";
@@ -236,9 +238,10 @@ public:
         std::vector<Note> n;
         if (!pick(h)) n.push_back({true, "no supported AMD RDNA3/RDNA4 GPU (gfx1101/gfx1200/gfx1201) found"});
         check_cpu(h, n);
-        if (!h.kfd_access) n.push_back({true, "no access to /dev/kfd: add the user to the group render"});
+        if (h.os == "linux" && !h.kfd_access)
+            n.push_back({true, "no access to /dev/kfd: add the user to the group render"});
         const auto& mem = model_memory_of(s.model);
-        const double need = mem.vram_min_gb(s.seqs);
+        const double need = std::min(kMinVramGb + std::max(0, s.seqs - 1) * mem.vram_seq_gb, mem.vram_min_gb(s.seqs));
         const double pin_gb = mem.pin_all_gb();
         if (s.vram_gb < need)
             n.push_back(
@@ -271,6 +274,7 @@ public:
     }
 
     std::vector<Package> packages(const Hardware& h) const override {
+        if (h.os != "linux") return {};
         Package kfd = Package{.id = "/dev/kfd",
                               .purpose = "access to the GPU (group render)",
                               .hint = "sudo usermod -aG render $USER, then log in again"};

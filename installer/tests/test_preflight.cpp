@@ -7,6 +7,7 @@
 #include "core/flow.h"
 #include "core/module.h"
 #include "core/preflight.h"
+#include "core/release_steps.h"
 #include "testing/test_support.h"
 
 namespace in = tona::install;
@@ -154,6 +155,72 @@ void test_plan_carries_support() {
     EXPECT(in::plan_json(p).contains(R"("support": "supported")"));
 }
 
+bool has_blocking(const std::vector<in::Note>& notes) {
+    for (const in::Note& n : notes)
+        if (n.warn) return true;
+    return false;
+}
+
+void test_8gb_gpu_and_win_amd() {
+    // 8 GB NVIDIA GPU with 6.5 GB free VRAM passes check(); 4 GB free still blocks
+    in::Hardware nv8 = win_nvidia_pc(32, 8);
+    nv8.avx2 = true, nv8.gpus[0].vram_used = static_cast<int64_t>(1.2 * (1LL << 30));
+    const in::Module& cuda = in::cuda_nvidia_module();
+    in::Settings s_nv = cuda.recommend(nv8);
+    s_nv.vram_gb = 6.5, s_nv.seqs = 1;
+    EXPECT(!has_blocking(cuda.check(nv8, s_nv)));
+    s_nv.vram_gb = 4.0;
+    EXPECT(has_blocking(cuda.check(nv8, s_nv)));
+
+    // 8 GB AMD GPU with 6.5 GB free VRAM passes check()
+    in::Hardware amd8 = linux_amd_pc(32, 8);
+    amd8.avx2 = true, amd8.gpus[0].vram_used = static_cast<int64_t>(1.2 * (1LL << 30));
+    const in::Module& hip = in::hip_gfx1200_module();
+    in::Settings s_amd = hip.recommend(amd8);
+    s_amd.vram_gb = 6.5, s_amd.seqs = 1;
+    EXPECT(!has_blocking(hip.check(amd8, s_amd)));
+
+    // Windows AMD GPU does not require Linux /dev/kfd or group render
+    in::Hardware win_amd = amd8;
+    win_amd.os = "windows", win_amd.kfd_access = false;
+    EXPECT(!has_blocking(hip.check(win_amd, s_amd)));
+    EXPECT(hip.packages(win_amd).empty());
+}
+
+void test_multi_drafter_steps() {
+    // Hardware-aware default_drafter disables DSpark on <=12 GB CUDA (PCIe offload regression), keeps it on 16 GB+
+    in::Settings cuda12, cuda16, hip16;
+    cuda12.backend = "cuda", cuda12.vram_gb = 11.2;
+    cuda16.backend = "cuda", cuda16.vram_gb = 15.0;
+    hip16.backend = "hip-gfx1200", hip16.vram_gb = 14.5;
+    EXPECT(in::default_drafter("inkling-2-mini-iq3_s", cuda12) == "none");
+    EXPECT(in::default_drafter("inkling-2-mini-iq3_s", cuda16) == "dflash");
+    EXPECT(in::default_drafter("inkling-2-mini-iq3_s", hip16) == "dflash");
+
+    // Multi-model release plan downloads drafters for both primary and secondary selected models
+    const in::Target t = in::release_target("multi-root");
+    in::Settings dual;
+    dual.backend = "hip-gfx1200", dual.vram_gb = 14.5;
+    dual.model = "coder-iq1_m", dual.drafter = "mtp";
+    dual.models = {"coder-iq1_m", "nemotron-bolt-74b-a9b-24gb"};
+    bool has_mtp = false, has_lili = false;
+    for (const in::Step& st : in::plan_release_steps({}, dual, t, {})) {
+        has_mtp = has_mtp || st.title.contains("mtp-q8_0");
+        has_lili = has_lili || st.title.contains("lilicorr-bolt-74b-a9b-24gb");
+    }
+    EXPECT(has_mtp && has_lili);
+
+    // Secondary Inkling gets its DSpark drafter even when primary Ornith uses built-in MTP (drafter == "none")
+    in::Settings orn_ink;
+    orn_ink.backend = "hip-gfx1200", orn_ink.vram_gb = 14.5;
+    orn_ink.model = "ornith-1.5-35b-a3b", orn_ink.drafter = "none";
+    orn_ink.models = {"ornith-1.5-35b-a3b", "inkling-2-mini-iq3_s"};
+    bool has_dspark = false;
+    for (const in::Step& st : in::plan_release_steps({}, orn_ink, t, {}))
+        has_dspark = has_dspark || st.title.contains("dspark-inkling-2-mini-q8_0");
+    EXPECT(has_dspark);
+}
+
 }  // namespace
 
 int main() {
@@ -161,6 +228,8 @@ int main() {
         test_support_levels();
         test_preflight_checklist();
         test_plan_carries_support();
+        test_8gb_gpu_and_win_amd();
+        test_multi_drafter_steps();
         return 0;
     });
 }

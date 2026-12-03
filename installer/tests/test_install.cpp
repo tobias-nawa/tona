@@ -107,7 +107,7 @@ void test_checks(const Module& m) {
     expect(find_module(gfx1201) && find_module(gfx1201)->name() == "hip-gfx1200", "gfx1201 is picked by hip module");
     expect(!has_error(m, gfx1201, sb), "gfx1201 check passes cleanly");
     Settings low = sb;
-    low.vram_gb = 6;
+    low.vram_gb = 4;
     expect(has_error(m, big, low), "VRAM limit below the minimum: error");
 }
 

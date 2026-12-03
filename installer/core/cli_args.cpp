@@ -25,10 +25,17 @@ const char* const kUsage =
     "  --config FILE      no questions: take the settings from FILE (format of work/tona.conf)\n"
     "  --port N           the port of the server (default 8662; the setup proposes the next free one if it is taken)\n"
     "  --updates U        release: check for a new release once a day: on (default) or off\n"
+#ifdef _WIN32
+    "  --modify-path      add %LOCALAPPDATA%\\tona\\current\\bin to user PATH; the guided setup asks\n"
+    "  --no-modify-path   never touch user PATH (without a screen this is the default)\n"
+    "  --autostart        release: start the server at every login (default: off; later: tona autostart on|off)\n"
+    "  --install-dir DIR  release: install root (default $TONA_INSTALL_DIR or %LOCALAPPDATA%\\tona)\n"
+#else
     "  --modify-path      add ~/.local/bin to PATH in your shell profiles (one marked block); the guided setup asks\n"
     "  --no-modify-path   never touch the shell profiles (without a screen this is the default)\n"
     "  --autostart        release: start the server at every login (default: off; later: tona autostart on|off)\n"
     "  --install-dir DIR  release: install root (default $TONA_INSTALL_DIR or ~/.local/share/tona)\n"
+#endif
     "  --models-dir DIR   release: where the models go (default <install-dir>/models)\n"
     "  --cache-dir DIR    release: prompt checkpoints (default <install-dir>/prompt-cache)\n"
     "  -h, --help         this text (--help-dev: the options for developers)\n"
