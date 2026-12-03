@@ -278,6 +278,20 @@ void Pass::attn_step(Dispatch& d, State& st, const PassIn& in, const Inkling2Lay
     conv_all(d, st, in, {attn_raw_, attn_out_, L.post_conv, nullptr, &RingState::hist_o, v.slot, d_dim, 0});
 }
 
+void Pass::set_feat_targets(const std::vector<int64_t>& tl) {
+    feat_targets_ = tl;
+    if (!tl.empty()) feat_buf_ = dev_.floats((uint64_t)tl.size() * (uint64_t)cap_ * (uint64_t)h_.d);
+}
+
+void Pass::capture_feat(Dispatch& d, int visit_idx, const Buf& src, int nb) {
+    for (size_t k = 0; k < feat_targets_.size(); k++) {
+        if (feat_targets_[k] == (int64_t)visit_idx) {
+            const uint64_t off = (uint64_t)k * (uint64_t)nb * (uint64_t)h_.d * 4;
+            copy(d, src, feat_buf_.at(off), (uint32_t)nb * h_.d);
+        }
+    }
+}
+
 void Pass::visit(id<MTLComputeCommandEncoder> enc, State& st, const PassIn& in, uint32_t vi) {
     Dispatch d{enc, dev_};
     const Inkling2Visit& v = sched_[vi];
@@ -309,6 +323,7 @@ void Pass::visit(id<MTLComputeCommandEncoder> enc, State& st, const PassIn& in, 
     moe(d, L.moe, in.nb);
     conv_all(d, st, in, {moe_raw_, ffn_out_, L.ffn_post_conv, nullptr, &RingState::hist_f, v.slot, d_dim, 0});
     add(d, ffn_out_, ffn_inp_, cur_, d_dim * nb);
+    if (!feat_targets_.empty()) capture_feat(d, (int)vi, cur_, in.nb);
 }
 
 void Pass::softcap(Dispatch& d, const Buf& logits, int nb) {
@@ -321,6 +336,7 @@ void Pass::finish(id<MTLComputeCommandEncoder> enc, const PassIn& in) {
     depth_mix(d, {blocks_, cur_, xn_, m_.output_res_query(), n_blocks_, 1, in.nb});
     d.run("rms_rows", {xn_, xn_, w_.vec(m_.output_norm())}, NormParams{h_.d, h_.d, h_.d, h_.d, 1, 1, h_.rms_eps, 1.0f},
           n1(in.nb), n1(256));
+    if (!feat_targets_.empty()) capture_feat(d, (int)sched_.size(), xn_, in.nb);
     if (in.logits.b) mv(d, w_.mat(m_.output()), xn_, in.logits, in.nb), softcap(d, in.logits, in.nb);
 }
 

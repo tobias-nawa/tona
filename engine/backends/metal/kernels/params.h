@@ -295,4 +295,40 @@ struct InklingSoftcapParams {
     float cap;
 };
 
+// Inkling-2-Mini DSpark speculative drafter kernels (kernels/dspark.metal)
+TONA_CONST uint DSPARK_PICK_BLOCKS = 256;
+
+struct DsparkMixParams {
+    uint n, feat_stride, d;
+    float eps;
+};
+
+struct DsparkRopeParams {
+    uint n, nh, hd, pos0, ring, write_cache;
+    float eps;
+};
+
+struct DsparkKvParams {
+    uint n, width, pos0, ring;
+};
+
+struct DsparkInputParams {
+    uint nb, d;
+    float eps;
+};
+
+struct DsparkAttnParams {
+    uint nh, nkv, hd, nb, pos, win, ring;
+    float scale;
+};
+
+struct DsparkMarkovInParams {
+    uint rank, d, w1_bf16;
+};
+
+struct DsparkPickParams {
+    uint vocab, has_bias;
+    float softcap;
+};
+
 TONA_METAL_END

@@ -80,9 +80,13 @@ public:
     uint32_t rcap() const { return rcap_; }
     uint32_t hcap() const { return hcap_; }
     uint32_t router_nans() const { return (uint32_t)nan_.i32()[0]; }
+    void set_feat_targets(const std::vector<int64_t>& tl);
+    const Buf& feat_buf() const { return feat_buf_; }
+    Mat lm_head() const { return w_.mat(m_.output()); }
 
 private:
     MvConfig mv_config() const;
+    void capture_feat(Dispatch& d, int visit_idx, const Buf& src, int nb);
     void mv(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, int nb);
     void copy(Dispatch& d, const Buf& src, const Buf& dst, uint32_t n);
     void add(Dispatch& d, const Buf& a, const Buf& b, const Buf& dst, uint32_t n);
@@ -116,6 +120,8 @@ private:
     Buf q_, k_raw_, v_raw_, k_, v_, kd_, vd_, r_, sink_, o_, gate_, attn_raw_, attn_out_, ffn_inp_, ffn_in_, ffn_out_;
     Buf rlogits_, ids_, ew_, gu_, act_, eout_, moe_raw_;
     Buf tok_, tau_, nan_, goff_, perm_, glist_;
+    std::vector<int64_t> feat_targets_;
+    Buf feat_buf_;
 };
 
 }  // namespace tona::metal::ink
