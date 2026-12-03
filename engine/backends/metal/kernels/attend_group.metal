@@ -2,59 +2,203 @@
 // the part's cells together, so each K and V row comes from memory once and from the cache for the other Q heads.
 // Online softmax per simdgroup; each lane holds hd / 32 elements of the output. The part size depends on the token's
 // cell count alone (at least 32 cells, at most ATTN_GPARTS parts), never on the width of the pass, so every width
-// gives the same bits. attend_dpart (dense.metal) ran a threadgroup per (part of 128, Q head) and re-read each row for
-// every Q head (Bolt 16, Ornith 8; research/measurements/2026-11-27-mac-bolt-anchors.md); a first version of this file
-// with attend_dpart's parts of 128 per KV head was bit-exact but slower: too few threadgroups
-// (research/measurements/2026-11-27-mac-attend-group.md). Token t sees the cells 0 .. ncells + t - 1.
+// gives the same bits. Default path (TONA_METAL_ATTN_LAZY=1) blocks 4 cells at a time with lazy max-rescaling and
+// hardware fast::exp2 in log2 space (q pre-scaled by scale * log2(e), m converted back to natural log at store),
+// cutting 64K attention time by 35-70 % on Apple M1 Max while keeping max diff ~3e-9 and exact width bit-identity.
 
 struct AttnKvVec {
     float4 k0, k1, v0, v1;
 };
 
-template <bool FP16>
-static inline AttnKvVec load_kv_dyn(device const void* kc, device const void* vc, ulong row, uint lane, bool two) {
+struct AttnTokAcc {
+    float4 q0, q1, a0, a1;
+    float m, l;
+};
+
+constant float ATTN_LOG2E = 1.4426950408889634f;
+constant float ATTN_LN2 = 0.6931471805599453f;
+
+template <bool FP16, bool TWO>
+static inline void load_kv_half(device const void* buf, ulong row, uint lane, thread float4& x0, thread float4& x1) {
     if (FP16) {
-        device const half4* kh = (device const half4*)((device const half*)kc + row);
-        device const half4* vh = (device const half4*)((device const half*)vc + row);
-        return {float4(kh[lane]), two ? float4(kh[lane + 32]) : float4(0.f), float4(vh[lane]),
-                two ? float4(vh[lane + 32]) : float4(0.f)};
+        device const half4* h = (device const half4*)((device const half*)buf + row);
+        x0 = float4(h[lane]);
+        if (TWO) x1 = float4(h[lane + 32]);
+    } else {
+        device const float4* f = (device const float4*)((device const float*)buf + row);
+        x0 = f[lane];
+        if (TWO) x1 = f[lane + 32];
     }
-    device const float4* kf = (device const float4*)((device const float*)kc + row);
-    device const float4* vf = (device const float4*)((device const float*)vc + row);
-    return {kf[lane], two ? kf[lane + 32] : float4(0.f), vf[lane], two ? vf[lane + 32] : float4(0.f)};
 }
 
-// part[t][h][p] = [hd | max | sum] of the part's cells; FP16: kc and vc hold IEEE half, widened in hardware to f32
-template <bool G, bool FP16>
+template <bool FP16, bool TWO>
+static inline AttnKvVec load_kv_dyn(device const void* kc, device const void* vc, ulong row, uint lane) {
+    float4 k0, k1 = float4(0.f), v0, v1 = float4(0.f);
+    load_kv_half<FP16, TWO>(kc, row, lane, k0, k1);
+    load_kv_half<FP16, TWO>(vc, row, lane, v0, v1);
+    return {k0, k1, v0, v1};
+}
+
+template <bool TWO>
+static inline void attend_step_lazy_v(thread AttnTokAcc& st, float s, float4 v0, float4 v1) {
+    if (s > st.m) {
+        const float corr = fast::exp2(st.m - s);
+        st.l = st.l * corr + 1.0f;
+        st.a0 = st.a0 * corr + v0;
+        if (TWO) st.a1 = st.a1 * corr + v1;
+        st.m = s;
+    } else {
+        const float p = fast::exp2(s - st.m);
+        st.l += p;
+        st.a0 += p * v0;
+        if (TWO) st.a1 += p * v1;
+    }
+}
+
+template <bool TWO>
+static inline void attend_step_lazy(thread AttnTokAcc& st, AttnKvVec kv) {
+    float d = dot(st.q0, kv.k0);
+    if (TWO) d += dot(st.q1, kv.k1);
+    attend_step_lazy_v<TWO>(st, simd_sum(d), kv.v0, kv.v1);
+}
+
+template <bool TWO>
+static inline void attend_step_legacy(thread AttnTokAcc& st, AttnKvVec kv, float scale) {
+    float d = dot(st.q0, kv.k0);
+    if (TWO) d += dot(st.q1, kv.k1);
+    const float s = simd_sum(d) * scale;
+    const float mn = max(st.m, s), corr = exp(st.m - mn), p = exp(s - mn);
+    st.l = st.l * corr + p;
+    st.a0 = st.a0 * corr + p * kv.v0;
+    if (TWO) st.a1 = st.a1 * corr + p * kv.v1;
+    st.m = mn;
+}
+
+template <bool TWO>
+static inline void store_tok_acc_dyn(device float* out, thread const AttnTokAcc& st, uint hd, uint lane) {
+    for (uint j = 0; j < 4; ++j) out[4 * lane + j] = st.a0[j];
+    if (TWO)
+        for (uint j = 0; j < 4; ++j) out[4 * (lane + 32) + j] = st.a1[j];
+    if (lane == 0) out[hd] = st.m, out[hd + 1] = st.l;
+}
+
+// 4-cell blocked online softmax step for B tokens on aligned cells [c_blk, c_blk + 4) (identical for B = 1 and B > 1)
+template <int B, bool TWO, bool FP16>
+static inline void attend_bk4(thread AttnTokAcc (&st)[B], device const void* kc, device const void* vc,
+                              constant AttnGParams& P, uint3 c_kvh_lane) {
+    const uint c_blk = c_kvh_lane.x, kvh = c_kvh_lane.y, lane = c_kvh_lane.z;
+    float sc[B][4];
+    for (uint k = 0; k < 4; ++k) {
+        float4 k0, k1 = float4(0.f);
+        load_kv_half<FP16, TWO>(kc, (ulong(c_blk + k) * P.nkv + kvh) * P.hd, lane, k0, k1);
+        for (int b = 0; b < B; ++b) {
+            float d = dot(st[b].q0, k0);
+            if (TWO) d += dot(st[b].q1, k1);
+            sc[b][k] = simd_sum(d);
+        }
+    }
+    float p4[B][4];
+    for (int b = 0; b < B; ++b) {
+        const float mb = max(max(sc[b][0], sc[b][1]), max(sc[b][2], sc[b][3]));
+        if (mb > st[b].m) {
+            const float corr = fast::exp2(st[b].m - mb);
+            st[b].l *= corr;
+            st[b].a0 *= corr;
+            if (TWO) st[b].a1 *= corr;
+            st[b].m = mb;
+        }
+        for (uint k = 0; k < 4; ++k) {
+            const float pk = fast::exp2(sc[b][k] - st[b].m);
+            p4[b][k] = pk;
+            st[b].l += pk;
+        }
+    }
+    for (uint k = 0; k < 4; ++k) {
+        float4 v0, v1 = float4(0.f);
+        load_kv_half<FP16, TWO>(vc, (ulong(c_blk + k) * P.nkv + kvh) * P.hd, lane, v0, v1);
+        for (int b = 0; b < B; ++b) {
+            st[b].a0 += p4[b][k] * v0;
+            if (TWO) st[b].a1 += p4[b][k] * v1;
+        }
+    }
+}
+
+// Causal tail for BK=4 multi-token attention (span = {c_blk, n0, c1_max, kvh}): tokens covering [c_blk, c_blk+4)
+// execute the exact same BK=4 math as attend_gpart at B=1, while tokens ending inside run 1-cell steps
+template <int B, bool TWO, bool FP16>
+static inline void attend_tail_bk4(thread AttnTokAcc (&st)[B], device const void* kc, device const void* vc,
+                                   constant AttnGParams& P, uint4 span, uint lane) {
+    const uint c_blk = span.x, n0 = span.y, c1_max = span.z, kvh = span.w, rem = min(4u, c1_max - c_blk);
+    float sc[B][4];
+    for (uint k = 0; k < rem; ++k) {
+        float4 k0, k1 = float4(0.f);
+        load_kv_half<FP16, TWO>(kc, (ulong(c_blk + k) * P.nkv + kvh) * P.hd, lane, k0, k1);
+        for (int b = 0; b < B; ++b) {
+            if (c_blk + k >= n0 + uint(b)) continue;
+            float d = dot(st[b].q0, k0);
+            if (TWO) d += dot(st[b].q1, k1);
+            sc[b][k] = simd_sum(d);
+        }
+    }
+    float p4[B][4];
+    for (int b = 0; b < B; ++b) {
+        if (c_blk + 3 >= min(n0 + uint(b), c1_max)) continue;
+        const float mb = max(max(sc[b][0], sc[b][1]), max(sc[b][2], sc[b][3]));
+        if (mb > st[b].m) {
+            const float corr = fast::exp2(st[b].m - mb);
+            st[b].l *= corr;
+            st[b].a0 *= corr;
+            if (TWO) st[b].a1 *= corr;
+            st[b].m = mb;
+        }
+        for (uint k = 0; k < 4; ++k) {
+            const float pk = fast::exp2(sc[b][k] - st[b].m);
+            p4[b][k] = pk;
+            st[b].l += pk;
+        }
+    }
+    for (uint k = 0; k < rem; ++k) {
+        float4 v0, v1 = float4(0.f);
+        load_kv_half<FP16, TWO>(vc, (ulong(c_blk + k) * P.nkv + kvh) * P.hd, lane, v0, v1);
+        for (int b = 0; b < B; ++b) {
+            const uint nb_lim = min(n0 + uint(b), c1_max);
+            if (c_blk + k >= nb_lim) continue;
+            if (c_blk + 3 < nb_lim) {
+                st[b].a0 += p4[b][k] * v0;
+                if (TWO) st[b].a1 += p4[b][k] * v1;
+            } else {
+                attend_step_lazy_v<TWO>(st[b], sc[b][k], v0, v1);
+            }
+        }
+    }
+}
+
+// Single-token decode attention per (part, KV head, token); LAZY=true uses BK=4 + lazy rescale + fast::exp2
+template <bool G, bool TWO, bool FP16, bool LAZY>
 kernel void attend_gpart(device const float* q [[buffer(0)]], device const void* kc [[buffer(1)]],
                          device const void* vc [[buffer(2)]], device float* part [[buffer(3)]],
                          constant AttnGParams& P [[buffer(4)]], uint3 tg [[threadgroup_position_in_grid]],
                          uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
     const uint t = tg.z, kvh = tg.y, n = P.ncells + t, ps = attn_gpart_size(n), c0 = tg.x * ps;
     if (c0 >= n) return;
-    const uint c1 = min(n, c0 + ps), h = kvh * (P.nh / P.nkv) + sg, hd4 = P.hd / 4;
-    const bool two = lane + 32 < hd4;  // head dim 256: two float4 per lane; 128: one
+    const uint c1 = min(n, c0 + ps), h = kvh * (P.nh / P.nkv) + sg;
+    const float qmul = LAZY ? (P.scale * ATTN_LOG2E) : 1.0f;
     device const float4* qh = (device const float4*)(q + t * P.qstride + h * (G ? 2 : 1) * P.hd);
-    const float4 q0 = qh[lane], q1 = two ? qh[lane + 32] : float4(0.f);
-    float m = -INFINITY, l = 0.f;
-    float4 a0 = float4(0.f), a1 = float4(0.f);
-    for (uint c = c0; c < c1; ++c) {
-        const AttnKvVec kv = load_kv_dyn<FP16>(kc, vc, (ulong(c) * P.nkv + kvh) * P.hd, lane, two);
-        float d = dot(q0, kv.k0);
-        if (two) d += dot(q1, kv.k1);
-        const float s = simd_sum(d) * P.scale;
-        const float mn = max(m, s), corr = exp(m - mn), p = exp(s - mn);
-        l = l * corr + p;
-        a0 = a0 * corr + p * kv.v0;
-        if (two) a1 = a1 * corr + p * kv.v1;
-        m = mn;
+    AttnTokAcc st[1] = {
+        {qh[lane] * qmul, TWO ? qh[lane + 32] * qmul : float4(0.f), float4(0.f), float4(0.f), -INFINITY, 0.f}};
+    uint c = c0;
+    if (LAZY) {
+        for (; c + 3 < c1; c += 4) attend_bk4<1, TWO, FP16>(st, kc, vc, P, uint3(c, kvh, lane));
+        for (; c < c1; ++c)
+            attend_step_lazy<TWO>(st[0], load_kv_dyn<FP16, TWO>(kc, vc, (ulong(c) * P.nkv + kvh) * P.hd, lane));
+        if (st[0].m > -INFINITY) st[0].m *= ATTN_LN2;
+    } else {
+        for (; c < c1; ++c)
+            attend_step_legacy<TWO>(st[0], load_kv_dyn<FP16, TWO>(kc, vc, (ulong(c) * P.nkv + kvh) * P.hd, lane),
+                                    P.scale);
     }
-    // Scalar stores: a part's row of hd + 2 floats is not 16-byte aligned
     device float* out = part + ((ulong(t) * P.nh + h) * P.parts + tg.x) * (P.hd + 2);
-    for (uint j = 0; j < 4; ++j) out[4 * lane + j] = a0[j];
-    if (two)
-        for (uint j = 0; j < 4; ++j) out[4 * (lane + 32) + j] = a1[j];
-    if (lane == 0) out[P.hd] = m, out[P.hd + 1] = l;
+    store_tok_acc_dyn<TWO>(out, st[0], P.hd, lane);
 }
 
 // The parts of Q head tg.x of token tg.y, scaled to the common maximum, times sigmoid(gate) when G (as attend_djoin)
@@ -76,48 +220,24 @@ kernel void attend_gjoin(device const float* q [[buffer(0)]], device const float
     }
 }
 
-// Multi-token decode attention per (part, KV head): shares each K and V cache read across B consecutive verify
-// tokens that have the same part size ps = attn_gpart_size(ncells + b). Every token runs the exact same arithmetic
-// and part boundaries as attend_gpart at B = 1, so outputs are bit-identical across widths 1..8.
-struct AttnTokAcc {
-    float4 q0, q1, a0, a1;
-    float m, l;
-};
-
-template <bool TWO>
-static inline void attend_tok_step(thread AttnTokAcc& st, AttnKvVec kv, float scale) {
-    float d = dot(st.q0, kv.k0);
-    if (TWO) d += dot(st.q1, kv.k1);
-    const float s = simd_sum(d) * scale;
-    const float mn = max(st.m, s), corr = exp(st.m - mn), p = exp(s - mn);
-    st.l = st.l * corr + p;
-    st.a0 = st.a0 * corr + p * kv.v0;
-    if (TWO) st.a1 = st.a1 * corr + p * kv.v1;
-    st.m = mn;
-}
-
-template <bool TWO, bool FP16>
-static inline AttnKvVec load_kv_vec(device const void* kc, device const void* vc, ulong row, uint lane) {
-    if (FP16) {
-        device const half4* k = (device const half4*)((device const half*)kc + row);
-        device const half4* v = (device const half4*)((device const half*)vc + row);
-        return {float4(k[lane]), TWO ? float4(k[lane + 32]) : float4(0.f), float4(v[lane]),
-                TWO ? float4(v[lane + 32]) : float4(0.f)};
+// Legacy per-cell multi-token decode loop (span = {c0, c1_all, c1_max, kvh}), used when TONA_METAL_ATTN_LAZY=0
+template <int B, bool TWO, bool FP16>
+static inline void attend_legacy_m(thread AttnTokAcc (&st)[B], device const void* kc, device const void* vc,
+                                   constant AttnGParams& P, uint4 span, uint lane) {
+    const uint c0 = span.x, c1_all = span.y, c1_max = span.z, kvh = span.w;
+    for (uint c = c0; c < c1_all; ++c) {
+        const AttnKvVec kv = load_kv_dyn<FP16, TWO>(kc, vc, (ulong(c) * P.nkv + kvh) * P.hd, lane);
+        for (int b = 0; b < B; ++b) attend_step_legacy<TWO>(st[b], kv, P.scale);
     }
-    device const float4* k = (device const float4*)((device const float*)kc + row);
-    device const float4* v = (device const float4*)((device const float*)vc + row);
-    return {k[lane], TWO ? k[lane + 32] : float4(0.f), v[lane], TWO ? v[lane + 32] : float4(0.f)};
+    for (uint c = c1_all; c < c1_max; ++c) {
+        const AttnKvVec kv = load_kv_dyn<FP16, TWO>(kc, vc, (ulong(c) * P.nkv + kvh) * P.hd, lane);
+        for (int b = 0; b < B; ++b)
+            if (c < P.ncells + uint(b)) attend_step_legacy<TWO>(st[b], kv, P.scale);
+    }
 }
 
-template <bool TWO>
-static inline void store_tok_acc(device float* out, thread const AttnTokAcc& st, uint hd, uint lane) {
-    for (uint j = 0; j < 4; ++j) out[4 * lane + j] = st.a0[j];
-    if (TWO)
-        for (uint j = 0; j < 4; ++j) out[4 * (lane + 32) + j] = st.a1[j];
-    if (lane == 0) out[hd] = st.m, out[hd + 1] = st.l;
-}
-
-template <bool G, bool TWO, int B, bool FP16>
+// Multi-token decode attention per (part, KV head): shares each K and V cache read across B consecutive verify tokens
+template <bool G, bool TWO, int B, bool FP16, bool LAZY>
 kernel void attend_gpart_m(device const float* q [[buffer(0)]], device const void* kc [[buffer(1)]],
                            device const void* vc [[buffer(2)]], device float* part [[buffer(3)]],
                            constant AttnGParams& P [[buffer(4)]], uint3 tg [[threadgroup_position_in_grid]],
@@ -126,45 +246,58 @@ kernel void attend_gpart_m(device const float* q [[buffer(0)]], device const voi
     const uint ps = attn_gpart_size(n0), c0 = tg.x * ps;
     if (c0 >= n_max) return;
     const uint c1_max = min(n_max, c0 + ps), c1_all = max(c0, min(n0, c1_max)), h = kvh * (P.nh / P.nkv) + sg;
+    const float qmul = LAZY ? (P.scale * ATTN_LOG2E) : 1.0f;
     AttnTokAcc st[B];
     for (int b = 0; b < B; ++b) {
         device const float4* qh = (device const float4*)(q + ulong(b) * P.qstride + h * (G ? 2 : 1) * P.hd);
-        st[b] = {qh[lane], TWO ? qh[lane + 32] : float4(0.f), float4(0.f), float4(0.f), -INFINITY, 0.f};
+        st[b] = {qh[lane] * qmul, TWO ? qh[lane + 32] * qmul : float4(0.f), float4(0.f), float4(0.f), -INFINITY, 0.f};
     }
-    for (uint c = c0; c < c1_all; ++c) {
-        const AttnKvVec kv = load_kv_vec<TWO, FP16>(kc, vc, (ulong(c) * P.nkv + kvh) * P.hd, lane);
-        for (int b = 0; b < B; ++b) attend_tok_step<TWO>(st[b], kv, P.scale);
-    }
-    for (uint c = c1_all; c < c1_max; ++c) {
-        const AttnKvVec kv = load_kv_vec<TWO, FP16>(kc, vc, (ulong(c) * P.nkv + kvh) * P.hd, lane);
-        for (int b = 0; b < B; ++b)
-            if (c < n0 + uint(b)) attend_tok_step<TWO>(st[b], kv, P.scale);
+    if (LAZY) {
+        uint c = c0;
+        for (; c + 3 < c1_all; c += 4) attend_bk4<B, TWO, FP16>(st, kc, vc, P, uint3(c, kvh, lane));
+        for (; c < c1_max; c += 4) attend_tail_bk4<B, TWO, FP16>(st, kc, vc, P, uint4(c, n0, c1_max, kvh), lane);
+    } else {
+        attend_legacy_m<B, TWO, FP16>(st, kc, vc, P, uint4(c0, c1_all, c1_max, kvh), lane);
     }
     for (int b = 0; b < B; ++b) {
         if (c0 >= n0 + uint(b)) continue;
+        if (LAZY && st[b].m > -INFINITY) st[b].m *= ATTN_LN2;
         device float* out = part + ((ulong(b) * P.nh + h) * P.parts + tg.x) * (P.hd + 2);
-        store_tok_acc<TWO>(out, st[b], P.hd, lane);
+        store_tok_acc_dyn<TWO>(out, st[b], P.hd, lane);
     }
 }
 
 // clang-format off
-#define ATTEND_G(G, SUFFIX) \
-    template [[host_name("attend_gpart" SUFFIX)]] kernel void attend_gpart<G, false>(device const float*, \
+#define ATTEND_G(G, TWO, SUFFIX) \
+    template [[host_name("attend_gpart" SUFFIX)]] kernel void attend_gpart<G, TWO, false, true>(device const float*, \
         device const void*, device const void*, device float*, constant AttnGParams&, uint3, uint, uint); \
-    template [[host_name("attend_gpart" SUFFIX "_f16")]] kernel void attend_gpart<G, true>(device const float*, \
-        device const void*, device const void*, device float*, constant AttnGParams&, uint3, uint, uint); \
+    template [[host_name("attend_gpart" SUFFIX "_f16")]] kernel void attend_gpart<G, TWO, true, true>( \
+        device const float*, device const void*, device const void*, device float*, constant AttnGParams&, uint3, \
+        uint, uint); \
+    template [[host_name("attend_gpart" SUFFIX "_legacy")]] kernel void attend_gpart<G, TWO, false, false>( \
+        device const float*, device const void*, device const void*, device float*, constant AttnGParams&, uint3, \
+        uint, uint); \
+    template [[host_name("attend_gpart" SUFFIX "_f16_legacy")]] kernel void attend_gpart<G, TWO, true, false>( \
+        device const float*, device const void*, device const void*, device float*, constant AttnGParams&, uint3, \
+        uint, uint); \
     template [[host_name("attend_gjoin" SUFFIX)]] kernel void attend_gjoin<G>(device const float*, device const float*, \
         device float*, constant AttnGParams&, uint2, uint);
 #define ATTEND_GM(G, TWO, SUFFIX, B) \
-    template [[host_name("attend_gpart" SUFFIX "_m" #B)]] kernel void attend_gpart_m<G, TWO, B, false>( \
+    template [[host_name("attend_gpart" SUFFIX "_m" #B)]] kernel void attend_gpart_m<G, TWO, B, false, true>( \
         device const float*, device const void*, device const void*, device float*, constant AttnGParams&, uint3, \
         uint, uint); \
-    template [[host_name("attend_gpart" SUFFIX "_f16_m" #B)]] kernel void attend_gpart_m<G, TWO, B, true>( \
+    template [[host_name("attend_gpart" SUFFIX "_f16_m" #B)]] kernel void attend_gpart_m<G, TWO, B, true, true>( \
+        device const float*, device const void*, device const void*, device float*, constant AttnGParams&, uint3, \
+        uint, uint); \
+    template [[host_name("attend_gpart" SUFFIX "_legacy_m" #B)]] kernel void attend_gpart_m<G, TWO, B, false, false>( \
+        device const float*, device const void*, device const void*, device float*, constant AttnGParams&, uint3, \
+        uint, uint); \
+    template [[host_name("attend_gpart" SUFFIX "_f16_legacy_m" #B)]] kernel void attend_gpart_m<G, TWO, B, true, false>( \
         device const float*, device const void*, device const void*, device float*, constant AttnGParams&, uint3, \
         uint, uint);
 // clang-format on
-ATTEND_G(true, "")
-ATTEND_G(false, "_plain")
+ATTEND_G(true, true, "")
+ATTEND_G(false, false, "_plain")
 ATTEND_GM(true, true, "", 2)
 ATTEND_GM(false, false, "_plain", 2)
 ATTEND_GM(false, false, "_plain", 3)
