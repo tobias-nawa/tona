@@ -10,67 +10,68 @@ using namespace tona::test::tui;
 
 namespace {
 
-constexpr const char* kToModels = "enter enter enter";  // Machine -> Tasks -> Languages -> Models
-
-// The row with the cursor, of the model list
-std::string cursor_row(Session& s) {
-    const std::string t = s.screen();
-    const size_t a = t.find("▌");
-    return a == std::string::npos ? std::string() : t.substr(a, t.find('\n', a) - a);
-}
+constexpr const char* kToModels = "enter";  // 1 Tasks & Languages -> 2 Models (Machine auto-skipped when hw ok)
 
 void test_first_page_and_back() {
     Session s(amd_pc());
-    SEE(s, "Your machine");
-    SEE(s, "Support         supported");
-    SEE(s, "Preflight");
-    SEE(s, "✓");
-    NOT_SEE(s, "Tier");
-    SEE(s, "Graphics card   AMD gfx1200 · 16 GB");
-    SEE(s, "1/6");
-    s.keys("esc backspace");  // nothing is before the first page
-    SEE(s, "1/6");
+    SEE(s, "What do you want to do?");
+    SEE(s, "Hardware ok");
+    SEE(s, "Coding languages");
+    SEE(s, "Knowledge languages");
+    SEE(s, "1/4");
+    s.keys("esc backspace");  // nothing is before step 1 when Machine was auto-skipped
+    SEE(s, "1/4");
     s.keys("enter");
-    SEE(s, "2/6");
+    SEE(s, "2/4");
+    SEE(s, "Models — recommended pre-selected on top");
     s.keys("esc");
-    SEE(s, "1/6");
-    s.keys("enter enter enter");
-    SEE(s, "4/6");
-    SEE(s, "Recommended for you");
+    SEE(s, "1/4");
+}
+
+void test_hardware_warning_shows_machine_page() {
+    in::Hardware h = amd_pc();
+    h.kfd_access = false;  // preflight fails -> full Machine stop screen appears automatically
+    Session s(h);
+    SEE(s, "Your machine");
+    SEE(s, "Preflight");
+    SEE(s, "1/5");
+    s.keys("enter");
+    SEE(s, "2/5");
+    SEE(s, "What do you want to do?");
 }
 
 void test_tasks_need_one() {
     Session s(amd_pc());
-    s.keys("enter");
     SEE(s, "What do you want to do?");
     s.keys("space down space");  // both tasks off
-    NOT_SEE(s, "[x]");
     s.keys("enter");
     SEE(s, "Choose at least one task.");
-    s.keys("up space enter");  // coding on again: the language page follows
-    SEE(s, "3/6");
+    s.keys("up space enter");  // coding on again -> 2 Models
+    SEE(s, "2/4");
 }
 
 void test_model_list_moves_and_toggles() {
     Session s(amd_pc());
     s.keys(kToModels);
-    EXPECT(cursor_row(s).contains("Coder"));
+    SEE(s, "1 of 5");
+    SEE(s, "Inkling Mini");
+    SEE(s, "Kolibri 1.1");
     s.keys("down");
-    EXPECT(cursor_row(s).contains("Bolt"));
-    s.keys("down down down down");  // the list ends at the last row
-    EXPECT(cursor_row(s).contains("Kolibri 1.1"));
+    SEE(s, "2 of 5");
+    s.keys("down down down down");  // ends at the last row
+    SEE(s, "5 of 5");
     s.keys("k");
-    EXPECT(cursor_row(s).contains("Ornith"));
+    SEE(s, "4 of 5");
     s.keys("j");
-    EXPECT(cursor_row(s).contains("Kolibri 1.1"));
-    s.keys("up up up up");  // and starts at the first
-    EXPECT(cursor_row(s).contains("Coder"));
+    SEE(s, "5 of 5");
+    s.keys("up up up up");  // back to the first
+    SEE(s, "1 of 5");
     SEE(s, "To download 84.6 GB");
-    s.keys("down down space");  // Ornith on
-    SEE(s, "[x] ◆ Ornith");
+    s.keys("down down space");  // 3rd model (Ornith) on
+    SEE(s, "[x] Ornith");
     SEE(s, "To download 106.3 GB");
     s.keys("space");
-    SEE(s, "[ ] ◆ Ornith");
+    SEE(s, "[ ] Ornith");
     SEE(s, "To download 84.6 GB");
 }
 
@@ -80,23 +81,35 @@ void test_model_details_and_none_chosen() {
     s.keys("i");
     SEE(s, "Anchor: measured on RX 9060 XT 16 GB");
     s.keys("esc");
-    SEE(s, "Recommended for you");
+    SEE(s, "Models — recommended pre-selected on top");
     NOT_SEE(s, "Anchor:");
-    s.keys("space down space");  // Coder and Bolt off, the default of Ornith is off
+    s.keys("space down space");  // Coder and Bolt off
     s.keys("enter");
     SEE(s, "Choose at least one model.");
-    SEE(s, "4/6");
+    SEE(s, "2/4");
     s.keys("up space enter");
-    SEE(s, "5/6");
+    SEE(s, "3/4");
 }
 
-void test_room_and_advanced() {
+void test_options_and_advanced() {
     Session s(amd_pc());
     s.keys(kToModels);
     s.keys("enter");
-    SEE(s, "5/6");
-    SEE(s, "What for");
-    SEE(s, "Decode on this PC, estimated");
+    SEE(s, "3/4");
+    SEE(s, "Start at login");
+    SEE(s, "Unload when idle");
+    SEE(s, "Server access");
+    EXPECT(!s.wizard().settings().service);
+    EXPECT(s.wizard().settings().idle_unload);
+    EXPECT(!s.wizard().settings().network);
+    EXPECT(s.wizard().settings().api_key);
+    s.keys("down space");  // toggle Unload when idle off
+    EXPECT(!s.wizard().settings().idle_unload);
+    s.keys("down space");  // Server access -> Network / LAN (0.0.0.0)
+    EXPECT(s.wizard().settings().network && s.wizard().settings().api_key);
+    s.keys("down down space");  // try to toggle API key off while LAN is on -> blocked
+    EXPECT(s.wizard().settings().api_key);
+    SEE(s, "API key is required when Network access is enabled.");
     s.keys("e");
     SEE(s, "Parallel agents");
     SEE(s, "(•) 2");
@@ -107,9 +120,9 @@ void test_room_and_advanced() {
     SEE(s, "(•) 1");
     s.keys("esc");
     NOT_SEE(s, "Parallel agents");
-    SEE(s, "Coder");
+    SEE(s, "Start at login");
     s.keys("esc");
-    SEE(s, "4/6");
+    SEE(s, "2/4");
 }
 
 void test_help_overlay() {
@@ -120,7 +133,7 @@ void test_help_overlay() {
     s.keys("enter");  // swallowed: help is not a page
     SEE(s, "Help");
     s.keys("esc");
-    SEE(s, "Your machine");
+    SEE(s, "What do you want to do?");
     EXPECT(!s.wizard().done());
 }
 
@@ -128,12 +141,12 @@ void test_confirm_runs_the_steps() {
     Session s(amd_pc());
     s.keys(kToModels);
     s.keys("enter enter");
-    SEE(s, "Ready to set up");
+    SEE(s, "Ready to install");
     SEE(s, "Download and verify: Coder · 62.5 GB");
     s.keys("e");  // Advanced from the last page, back again
     SEE(s, "Parallel agents");
     s.keys("esc");
-    SEE(s, "Ready to set up");
+    SEE(s, "Ready to install");
     s.keys("enter");
     s.wizard().wait_installed();
     SEE(s, "Tona is installed");
@@ -141,6 +154,8 @@ void test_confirm_runs_the_steps() {
     EXPECT(!std::filesystem::exists(s.home() / ".zshrc"));  // nothing is written before Enter
     s.keys("enter");
     SEE(s, "What next");
+    SEE(s, "tona-app");
+    SEE(s, "OpenAI API");
 #ifndef _WIN32
     EXPECT(std::filesystem::exists(s.home() / ".zshrc"));  // Windows edits the user PATH instead of a profile
 #endif
@@ -219,10 +234,7 @@ void test_no_gpu() {
         s.keys("down enter");
         EXPECT(!s.wizard().done());
         SEE(s, "What do you want to do?");
-        SEE(s, "2/6");
-        s.keys("esc");
-        SEE(s, "Your machine");
-        SEE(s, "Support         not supported");
+        SEE(s, "1/4");
     }
 }
 
@@ -235,9 +247,9 @@ void test_not_enough_space() {
     SEE(s, "Not enough space:");
     SEE(s, "Nothing is downloaded before it fits.");
     s.keys("esc");  // back to the list
-    SEE(s, "Recommended for you");
+    SEE(s, "Models — recommended pre-selected on top");
     s.keys("down space enter");  // Bolt off: fits
-    SEE(s, "5/6");
+    SEE(s, "3/4");
 }
 
 // A Windows program plans the release install, which puts no step for `tona` on the command line (the command is
@@ -251,12 +263,12 @@ constexpr bool kWindowsHasCommandStep = true;
 
 void test_windows_machine() {
     Session s(amd_pc("windows"));
-    SEE(s, "Your machine");
+    SEE(s, "What do you want to do?");
     s.keys(kToModels);
     SEE(s, "62.5 GB");
     NOT_SEE(s, "GiB");
     s.keys("enter enter");
-    SEE(s, "Ready to set up");
+    SEE(s, "Ready to install");
     SEE(s, "Download    84.6 GB");
     if (kWindowsHasCommandStep)
         SEE(s, "Command tona in");
@@ -271,15 +283,14 @@ void test_windows_machine() {
 
 void test_mac_machine() {
     Session s(mac_pc());
-    SEE(s, "Support         experimental");
-    SEE(s, "Preflight");
-    SEE(s, "Mac, 64 GB");
+    SEE(s, "Apple M1 Max");
+    SEE(s, "Hardware ok");
     s.keys(kToModels);
     SEE(s, "Ornith");
     SEE(s, "Bolt");
     s.keys("enter");
-    SEE(s, "Decode on this Mac");
-    NOT_SEE(s, "this PC");
+    SEE(s, "Start at login");
+    SEE(s, "Unload when idle");
 }
 
 void test_too_small_terminal_is_not_a_page() {
@@ -293,10 +304,11 @@ void test_too_small_terminal_is_not_a_page() {
 int main() {
     return run("tui_flows", [] {
         test_first_page_and_back();
+        test_hardware_warning_shows_machine_page();
         test_tasks_need_one();
         test_model_list_moves_and_toggles();
         test_model_details_and_none_chosen();
-        test_room_and_advanced();
+        test_options_and_advanced();
         test_help_overlay();
         test_confirm_runs_the_steps();
         test_cancel();

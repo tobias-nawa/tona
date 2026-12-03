@@ -87,10 +87,12 @@ Lines view_models(const UiState& s, int rows_available) {
     for (std::string& l : list_block(s, in, v, width)) out.push_back(std::move(l));
     if (s.width < kModelsPaneFrom) {
         out.push_back(rule_line(s.width));
-        out.push_back(row ? line_string(li::detail_line(*v.current, s.width), s.width) : "");
-        const std::vector<std::string> extra = row ? model_extra_lines(*row->card) : std::vector<std::string>{};
-        for (size_t i = 0; i < 2; i++)
-            out.push_back(i < extra.size() ? " " + dim(top::fit(extra[i], s.width - 2)) : "");
+        if (v.current) {
+            for (const li::Line& l : li::detail_strip(*v.current, s.width)) out.push_back(line_string(l, s.width));
+        } else {
+            out.emplace_back();
+            out.emplace_back();
+        }
     }
     out.resize(static_cast<size_t>(rows_available - 1));
     out.push_back(action_line(s, row));

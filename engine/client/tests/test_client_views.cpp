@@ -104,7 +104,7 @@ void test_coming_task_rows() {
     s.filter.task = (size_t)(docs - s.offer.tasks.begin()) + 1;
     s.list.cursor_id.clear();
     const std::string t = plain(render(s));
-    EXPECT(has(t, "Coming to Tona") && has(t, "Documents and images"));
+    EXPECT(has(t, "Documents and images"));
     EXPECT(!has(t, "no model built in"));  // the same long note on every row said nothing
 }
 
@@ -115,11 +115,11 @@ void test_models_page() {
     Lines lines = render(s);
     expect_fits(lines, 80, 24);
     const std::string t = plain(lines);
-    EXPECT(has(t, "Recommended for you · 3") && has(t, "Coming to Tona · 1") && has(t, "3 of 4"));
-    EXPECT(has(t, "running") && has(t, "installed") && has(t, "download") && !has(t, "measured"));  // the state word
+    EXPECT(has(t, "Model") && has(t, "Quality") && has(t, "This PC") && has(t, "Size") && has(t, "Status"));
+    EXPECT(has(t, "3 of 4") && has(t, "active") && has(t, "installed") && !has(t, "measured"));
     EXPECT(has(t, "Qwen3.8 27B") && has(t, "vendor says strong, being built in") == false);
-    EXPECT(has(t, "Ornith  ✓ +RAM  Good for Rust, Go") && has(t, "Weaker at"));
-    EXPECT(has(t, "writes ≈ 120.0 tokens/s at 16K context") && has(t, "Licence MIT, licence text not checked yet"));
+    EXPECT(has(t, "Ornith  Good for Rust, Go") && has(t, "Weaker at"));
+    EXPECT(has(t, "MIT"));
     EXPECT(has(t, "Enter switches to Ornith. Tona asks first, 2 conversations are running."));
     s.switching_from = "coder-iq1_m", s.switching_to = "ornith-1.5-35b-a3b";
     s.server = parse_status(nlohmann::json::parse(read_text(g_data + "/status-loading.json")), true, "");

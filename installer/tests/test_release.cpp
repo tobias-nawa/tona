@@ -449,6 +449,27 @@ void test_macos_plan(const fs::path& dir) {
     EXPECT(!fs::exists(fs::path(t.root) / "start-server.sh"));
 }
 
+void test_network_and_idle_round_trip(const fs::path& dir) {
+    in::Settings s;
+    EXPECT(!s.service && s.idle_unload && !s.network && s.api_key);
+    s.network = true, s.api_key = false, s.idle_unload = true, s.port = 8777;
+    const fs::path conf = dir / "net.conf";
+    std::ofstream(conf) << in::render_release_conf(s);
+    const in::Settings got = in::load(conf.string(), in::Settings{});
+    EXPECT(got.network && got.api_key && got.idle_unload && got.port == 8777);
+    const in::Target t = in::release_target((dir / "net-root").string());
+    const in::UnitSpec u = in::unit_spec(got, t);
+    EXPECT(u.host == "0.0.0.0" && !u.api_key_file.empty() && u.idle_unload_s == in::kDefaultIdleUnloadS);
+    const in::ServerLaunch l = in::server_launch(u, false);
+    EXPECT(std::find(l.argv.begin(), l.argv.end(), "--host") != l.argv.end());
+    EXPECT(std::find(l.argv.begin(), l.argv.end(), "--idle-unload") != l.argv.end());
+    s.network = false, s.idle_unload = false;
+    std::ofstream(conf) << in::render_release_conf(s);
+    const in::Settings off = in::load(conf.string(), in::Settings{});
+    EXPECT(!off.network && !off.idle_unload && in::unit_spec(off, t).host.empty() &&
+           in::unit_spec(off, t).idle_unload_s == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -468,6 +489,7 @@ int main() {
         test_unsigned_release_installs_nothing(dir.path());
         test_command_links_and_path_hint(dir.path());
         test_conf_round_trip();
+        test_network_and_idle_round_trip(dir.path());
         test_plan_order_and_paths(dir.path());
         test_macos_plan(dir.path());
         test_update_checks_step(dir.path());

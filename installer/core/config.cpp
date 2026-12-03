@@ -72,10 +72,20 @@ void read_number(const Values& v, const char* key, T& out) {
 void read_page_choices(const Values& v, Settings& s) {
     if (v.contains("TONA_MODELS")) s.models = split_list(v.at("TONA_MODELS"));
     if (v.contains("TONA_LANGS")) s.languages = split_list(v.at("TONA_LANGS"));
+    if (v.contains("TONA_KNOWLEDGE_LANGS")) s.knowledge_languages = split_list(v.at("TONA_KNOWLEDGE_LANGS"));
     if (v.contains("TONA_USE")) s.use = v.at("TONA_USE");
     if (v.contains("TONA_PRIORITY")) s.priority = v.at("TONA_PRIORITY");
     if (v.contains("TONA_CTX_AUTO")) s.ctx_auto = v.at("TONA_CTX_AUTO") != "0";
     if (v.contains("TONA_BACKEND")) s.backend = v.at("TONA_BACKEND");
+    if (v.contains("TONA_NETWORK")) s.network = v.at("TONA_NETWORK") == "1";
+    if (v.contains("TONA_IDLE_UNLOAD_S"))
+        s.idle_unload = std::strtoll(v.at("TONA_IDLE_UNLOAD_S").c_str(), nullptr, 10) > 0;
+}
+
+std::string parse_drafter_choice(const std::string& d) {
+    if (d.starts_with("--mtp") || d == "mtp") return "mtp";
+    if (d.starts_with("--dflash") || d == "dflash") return "dflash";
+    return "none";
 }
 
 void read_choices(const Values& v, Settings& s) {
@@ -85,13 +95,8 @@ void read_choices(const Values& v, Settings& s) {
     if (v.contains("TONA_CLOCK_HOLD")) s.clock_hold = v.at("TONA_CLOCK_HOLD") == "1" || v.at("TONA_CLOCK_HOLD") == "2";
     if (v.contains("TONA_ROLE_EFFORT")) s.role_effort = v.at("TONA_ROLE_EFFORT");
     if (v.contains("TONA_API_KEY_FILE")) s.api_key = v.at("TONA_API_KEY_FILE") != "none";
-    if (v.contains("TONA_DRAFTER")) {
-        const std::string& d = v.at("TONA_DRAFTER");
-        // "--mtp <file>" in a checkout; the plain mode in a release installation, whose unit holds the files
-        s.drafter = d.starts_with("--mtp") || d == "mtp"         ? "mtp"
-                    : d.starts_with("--dflash") || d == "dflash" ? "dflash"
-                                                                 : "none";
-    }
+    if (s.network) s.api_key = true;  // LAN access always requires an API key
+    if (v.contains("TONA_DRAFTER")) s.drafter = parse_drafter_choice(v.at("TONA_DRAFTER"));
     if (v.contains("TONA_MODEL_ID")) s.model = v.at("TONA_MODEL_ID");
     if (v.contains("TONA_MODEL"))  // work/models/<id>/<file>
         if (const fs::path m = v.at("TONA_MODEL"); m.has_parent_path()) s.model = m.parent_path().filename().string();
@@ -118,10 +123,13 @@ std::string render(const Settings& s, const std::string& repo) {
     kv("TONA_OEA_K0", s.oea ? "7" : "0");
     if (!s.role_effort.empty()) kv("TONA_ROLE_EFFORT", s.role_effort);
     kv("TONA_CLOCK_HOLD", s.clock_hold ? "1" : "0");
-    kv("TONA_API_KEY_FILE", s.api_key ? generic(config_dir() + "/api-key") : "none");  // where key_step writes it
+    kv("TONA_API_KEY_FILE", (s.api_key || s.network) ? generic(config_dir() + "/api-key") : "none");
+    kv("TONA_NETWORK", s.network ? "1" : "0");
+    kv("TONA_IDLE_UNLOAD_S", std::to_string(s.idle_unload ? kDefaultIdleUnloadS : 0));
     kv("TONA_PROMPT_CACHE_GB", std::format("{:g}", s.prompt_cache_gb));
     kv("TONA_MODELS", join_list(models_of(s)));
     kv("TONA_LANGS", join_list(s.languages));
+    if (!s.knowledge_languages.empty()) kv("TONA_KNOWLEDGE_LANGS", join_list(s.knowledge_languages));
     kv("TONA_USE", s.use);
     kv("TONA_PRIORITY", s.priority);
     return o;

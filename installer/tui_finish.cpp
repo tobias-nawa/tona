@@ -101,7 +101,7 @@ void Wizard::apply_finish() {
 void Wizard::stage_finished() {
     plan_ = plan_steps(st_.h, s(), target_);
     state_.assign(plan_.size(), StepState::Done);
-    result_ = 0, finished_ = true, installing_ = true, page_ = Page::Go, view_ = View::Pages;
+    result_ = 0, finished_ = true, installing_ = true, page_ = Page::Review, view_ = View::Pages;
 }
 
 void Wizard::stage_failed(const std::string& message) {
