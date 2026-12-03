@@ -232,7 +232,9 @@ void IkForward::Impl::moe(const Inkling2Layer& L, float* y, float* out) {
     prof.mark(kPartRoute);
     kern::MatvecArgs a{};
     a.xq = qx_y.xq.as<int8_t>(), a.meta = qx_y.meta.as<kern::Q8Meta>(), a.exp_ids = ids, a.n_used = nu, a.n_work = nw;
-    a.nb = 1, a.x_div = nu, a.k = d, a.out_rows = 2 * ff, a.w = raw(*w.gate_exps).as<uint8_t>(),
+    a.nb = 1, a.x_div = nu, a.k = d, a.out_rows = 2 * ff;
+    a.exp_ptrs = exp_ptrs(*w.gate_exps);
+    a.w = a.exp_ptrs ? nullptr : raw(*w.gate_exps).as<uint8_t>();
     a.y = sc("gu", (size_t)nw * 2 * ff);
     a.row_bytes = type_row_bytes(w.gate_exps->type, d), a.exp_bytes = a.row_bytes * 2 * ff;
     if (nt > 8) group_experts(ids, nw);
@@ -246,7 +248,9 @@ void IkForward::Impl::moe(const Inkling2Layer& L, float* y, float* out) {
     prof.mark(kKindMisc);
     kern::MatvecArgs b = a;
     b.xq = qx_act.xq.as<int8_t>(), b.meta = qx_act.meta.as<kern::Q8Meta>(), b.x_div = 1, b.k = ff, b.out_rows = d;
-    b.w = raw(*w.down_exps).as<uint8_t>(), b.y = sc("ey", (size_t)nw * d);
+    b.exp_ptrs = exp_ptrs(*w.down_exps);
+    b.w = b.exp_ptrs ? nullptr : raw(*w.down_exps).as<uint8_t>();
+    b.y = sc("ey", (size_t)nw * d);
     b.row_bytes = type_row_bytes(w.down_exps->type, ff), b.exp_bytes = b.row_bytes * d;
     launch_experts(w.down_exps->type, b, qx_act.xh.bytes() ? qx_act.xh.as<__half>() : nullptr);
     prof.mark(kKindMv);

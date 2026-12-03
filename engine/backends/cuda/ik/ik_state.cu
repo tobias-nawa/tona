@@ -135,4 +135,41 @@ void IkForward::commit_hist(int m) {
     }
 }
 
+const uint8_t* const* IkForward::Impl::exp_ptrs(const TensorInfo& t) {
+    const int E = (int)h.n_expert;
+    if (vram_experts < 0 || vram_experts >= E) return nullptr;
+    auto it = off_exp_.find(&t);
+    if (it != off_exp_.end()) return it->second.ptrs.as<const uint8_t*>();
+    const size_t ebytes = t.bytes / (size_t)E;
+    const int vram_n = std::clamp(vram_experts, 0, E);
+    const size_t vb = (size_t)vram_n * ebytes;
+    const size_t hb = t.bytes - vb;
+    IkOffloadExp ox;
+    if (vb > 0) {
+        ox.vram.alloc(vb);
+        cuda_check(cudaMemcpy(ox.vram.raw(), t.data, vb, cudaMemcpyHostToDevice), "upload vram experts");
+    }
+    if (hb > 0) {
+        ox.host.alloc_mapped(hb);
+        std::memcpy(ox.host.as<void>(), static_cast<const uint8_t*>(t.data) + vb, hb);
+        host_exp_bytes += hb;
+    }
+    std::vector<const uint8_t*> htab((size_t)E);
+    const uint8_t* vbase = ox.vram.as<uint8_t>();
+    const uint8_t* hbase = ox.host.dev_as<uint8_t>();
+    for (int e = 0; e < vram_n; ++e) htab[(size_t)e] = vbase + (size_t)e * ebytes;
+    for (int e = vram_n; e < E; ++e) htab[(size_t)e] = hbase + (size_t)(e - vram_n) * ebytes;
+    ox.ptrs.alloc((size_t)E * sizeof(const uint8_t*));
+    cuda_check(cudaMemcpy(ox.ptrs.raw(), static_cast<const void*>(htab.data()), (size_t)E * sizeof(const uint8_t*),
+                          cudaMemcpyHostToDevice),
+               "upload expert ptr table");
+    return off_exp_.emplace(&t, std::move(ox)).first->second.ptrs.as<const uint8_t*>();
+}
+
+size_t IkForward::host_bytes() const { return p_->host_exp_bytes; }
+
+int IkForward::vram_experts() const {
+    return p_->vram_experts < 0 ? (int)p_->h.n_expert : std::min(p_->vram_experts, (int)p_->h.n_expert);
+}
+
 }  // namespace tona::cuda

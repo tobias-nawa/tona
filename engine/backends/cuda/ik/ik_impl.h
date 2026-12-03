@@ -45,15 +45,23 @@ struct IkSlot {
 constexpr int kSideK = 0, kSideV = 1, kSideG = 2;
 constexpr int kMaxPass = kIkMaxPass;  // the buffers are sized for it by warm_up()
 
+// Split expert tensor: first vram_experts in VRAM, remainder in zero-copy mapped host RAM, indexed via ptrs[E].
+struct IkOffloadExp {
+    DevBuf vram;
+    PinnedBuf host;
+    DevBuf ptrs;
+};
+
 struct IkForward::Impl {
-    Impl(const Inkling2LoopModel& model, int64_t max_ctx, int max_pass);
+    Impl(const Inkling2LoopModel& model, int64_t max_ctx, int max_pass, int vram_experts = -1);
     ~Impl();
     void reset();
 
     // Weights
-    const DevBuf& raw(const TensorInfo& t);         // the bytes of a tensor, uploaded once
-    const float* w32(const TensorInfo& t);          // a small tensor as F32, uploaded once
-    const __nv_bfloat16* w16(const TensorInfo& t);  // exact BF16 when lossless (half the bytes), else null
+    const DevBuf& raw(const TensorInfo& t);               // the bytes of a tensor, uploaded once
+    const uint8_t* const* exp_ptrs(const TensorInfo& t);  // null when all experts reside in VRAM
+    const float* w32(const TensorInfo& t);                // a small tensor as F32, uploaded once
+    const __nv_bfloat16* w16(const TensorInfo& t);        // exact BF16 when lossless (half the bytes), else null
     // Scratch vector of n floats under a name, allocated on first use
     float* sc(const char* name, size_t n);
 
@@ -126,6 +134,9 @@ struct IkForward::Impl {
     ref::Trace* trace = nullptr;
     int ring_len = 0;
     std::unordered_map<const TensorInfo*, DevBuf> raw_, f32_, bf16_;
+    std::unordered_map<const TensorInfo*, IkOffloadExp> off_exp_;
+    int vram_experts = -1;
+    size_t host_exp_bytes = 0;
     std::unordered_map<std::string, DevBuf> scratch_;
     std::vector<IkSlot> slots;
     std::vector<DevBuf> blocks, bank;  // the residual block states and the bank of the loop messages

@@ -17,8 +17,8 @@ constexpr int kIkWidestPass = 4096;  // upper bound of the widest pass (TONA_IK_
 
 class IkForward {
 public:
-    // max_ctx: positions of the global layers' KV cache
-    IkForward(const Inkling2LoopModel& m, int64_t max_ctx, int max_pass = kIkMaxPass);
+    // max_ctx: positions of the global layers' KV cache; vram_experts < 0 keeps all experts in VRAM
+    IkForward(const Inkling2LoopModel& m, int64_t max_ctx, int max_pass = kIkMaxPass, int vram_experts = -1);
     ~IkForward();
     IkForward(const IkForward&) = delete;
     IkForward& operator=(const IkForward&) = delete;
@@ -59,6 +59,8 @@ public:
     const void* lm_head_buf() const;  // opaque pointer to DevBuf of output.weight in VRAM
     uint32_t lm_head_type() const;
     void* stream_raw() const;  // cudaStream_t
+    size_t host_bytes() const;
+    int vram_experts() const;
 
     struct Impl;
 
