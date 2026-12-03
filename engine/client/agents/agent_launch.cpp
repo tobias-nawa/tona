@@ -103,7 +103,6 @@ AgentSettings agent_settings(const Env& env) {
     return s;
 }
 
-#ifdef _WIN32
 namespace {
 
 std::string quote_win_arg(const std::string& arg) {
@@ -127,6 +126,23 @@ std::string quote_win_arg(const std::string& arg) {
     out.push_back('"');
     return out;
 }
+
+bool is_win_batch(const std::string& exe) {
+    const std::string ext = fs::path(exe).extension().string();
+    return ext == ".cmd" || ext == ".bat" || ext == ".CMD" || ext == ".BAT";
+}
+
+}  // namespace
+
+std::string build_win_cmdline(const std::string& exe, const std::vector<std::string>& args) {
+    std::string inner = quote_win_arg(exe);
+    for (const std::string& a : args) inner += " " + quote_win_arg(a);
+    // cmd.exe /d /s /c "<inner>" always strips only the outer quotes, preserving quoted paths and quoted arguments.
+    return is_win_batch(exe) ? "cmd.exe /d /s /c \"" + inner + "\"" : inner;
+}
+
+#ifdef _WIN32
+namespace {
 
 std::vector<char> build_win_env(const std::string& cwd, const std::vector<std::pair<std::string, std::string>>& extra) {
     std::map<std::string, std::string> entries;
@@ -154,10 +170,8 @@ std::vector<char> build_win_env(const std::string& cwd, const std::vector<std::p
 int spawn_agent_win32(const AgentCommand& cmd, const std::string& cwd, std::ostream& err) {
     const std::optional<std::string> resolved = install::which(cmd.program);
     const std::string exe = resolved ? *resolved : cmd.program;
-    const std::string ext = fs::path(exe).extension().string();
-    const bool batch = ext == ".cmd" || ext == ".bat" || ext == ".CMD" || ext == ".BAT";
-    std::string cmdline = batch ? "cmd.exe /c " + quote_win_arg(exe) : quote_win_arg(exe);
-    for (const std::string& a : cmd.args) cmdline += " " + quote_win_arg(a);
+    const bool batch = is_win_batch(exe);
+    std::string cmdline = build_win_cmdline(exe, cmd.args);
     std::vector<char> env = build_win_env(cwd, cmd.env);
     STARTUPINFOA si{};
     si.cb = sizeof si;

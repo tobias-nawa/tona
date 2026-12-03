@@ -18,13 +18,16 @@
 #include <ctime>
 #include <filesystem>
 
+#include "base/env.h"
 #include "client/commands/doctor.h"
 #include "client/history.h"
 #include "client/views/format.h"
 #include "client/views/screen.h"
 #include "client/views/text.h"
 #include "client/views/view.h"
+#include "core/config.h"
 #include "core/hw.h"
+#include "core/sys.h"
 
 namespace fs = std::filesystem;
 
@@ -40,6 +43,23 @@ int port_of(const std::string& url) {
     return colon == std::string::npos ? 0 : to_int(url.substr(colon + 1));
 }
 
+std::string load_api_key(const Env& env, bool enabled) {
+    if (!enabled) return {};
+    std::string key_file;
+    if (const char* v = tona::env::text("TONA_API_KEY_FILE"); v && *v) {
+        key_file = v;
+    } else {
+        const install::Values conf = install::read_values(env.conf);
+        const auto it = conf.find("TONA_API_KEY_FILE");
+        key_file = (it != conf.end() && !it->second.empty() && it->second != "none")
+                       ? it->second
+                       : install::native_path(install::config_dir() + "/api-key");
+    }
+    std::string key = install::read_file(key_file);
+    while (!key.empty() && (key.back() == '\n' || key.back() == '\r')) key.pop_back();
+    return key;
+}
+
 }  // namespace
 
 Center::Center(const Env& env, CenterOptions opts) : Center(env, std::move(opts), system_control(env)) {}
@@ -52,6 +72,8 @@ Center::Center(Env env, CenterOptions opts, std::unique_ptr<Control> control)
     std::string note;
     if (local_) updater_ = update::make_default_updater(opts_.url, note);
     ui_.config = load_config(env_);
+    ui_.api_url = opts_.url;
+    ui_.api_key = load_api_key(env_, ui_.config.s.api_key);
     ui_.launches = load_launches(env_.state_dir);
     std::error_code ec;
     ui_.agents.project = fs::current_path(ec).string();

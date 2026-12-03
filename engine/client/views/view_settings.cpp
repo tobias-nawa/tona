@@ -53,7 +53,7 @@ Lines view_settings(const UiState& s, int rows_available) {
     const std::vector<const SettingSpec*> rows = group_rows(s.settings.group);
     const Lines right = right_pane(s, rows);
     Lines out;
-    const int body = rows_available - 4;
+    const int body = rows_available - 5;
     for (int i = 0; i < body; i++) {
         std::string left(kGroupWidth, ' ');
         if ((size_t)i < groups.size()) {
@@ -65,6 +65,7 @@ Lines view_settings(const UiState& s, int rows_available) {
         out.push_back(left + dim("│") + " " + ((size_t)i < right.size() ? right[(size_t)i] : ""));
     }
     out.emplace_back("");
+    out.push_back(" " + dim("API key: ") + api_key_display(s));
     out.push_back(" " + (s.settings.dirty ? paint_warn(tr("set_unsaved")) : dim(tr("set_saved"))) + "  " +
                   dim(tr("set_applies")));
     const size_t row = std::min(s.settings.row, rows.empty() ? 0 : rows.size() - 1);

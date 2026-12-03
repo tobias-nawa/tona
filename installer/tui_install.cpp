@@ -47,8 +47,10 @@ std::vector<std::string> what_next_lines(const std::vector<std::string>& path_hi
     const auto row = [&](const std::string& cmd, const std::string& what) {
         out.emplace_back(ui::pad(cmd, kCommandWidth) + what);
     };
+    row("tona-app", "open the desktop chat app");
     row("tona", "open the control centre");
     row("tona status", "see the state, also over SSH");
+    row("tona api", "OpenAI & Anthropic endpoints + API key");
     out.emplace_back(kAgentsTitle);
     bool any = false;
     for (const AgentName& a : kAgents) {

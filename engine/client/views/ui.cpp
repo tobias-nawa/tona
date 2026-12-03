@@ -96,8 +96,17 @@ std::vector<Conversation> running_conversations(const UiState& s) {
 }
 
 std::string agent_name(int agent) {
-    static const char* names[] = {"claude", "opencode", "junie"};
-    return names[std::clamp(agent, 0, 2)];
+    static const char* names[] = {"claude", "opencode", "junie", "pi"};
+    return names[std::clamp(agent, 0, 3)];
+}
+
+std::string api_key_display(const UiState& s) {
+    if (!s.config.s.api_key) return "off";
+    if (s.api_key.empty()) return "(not set)";
+    if (s.show_api_key) return s.api_key + "  [k] hide";
+    const std::string masked =
+        s.api_key.size() <= 8 ? "****" : s.api_key.substr(0, 4) + "..." + s.api_key.substr(s.api_key.size() - 4);
+    return masked + "  [k] show";
 }
 
 namespace {
