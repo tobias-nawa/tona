@@ -1,0 +1,5 @@
+date: 2026-11-28
+question: Stage 2a (#32): do lazy sequence slots (`TONA_LAZY_SLOTS=1`) and canonical `SeqPtrPatch` save startup memory without hurting decode or prefill? (`716fad3d` vs `0dfbd6a9`, Coder IQ1_M + MTP)
+setup: `scripts/isa-diff.py`; startup memory check (`TONA_SEQS=4`, `--ctx 262144`, `TONA_VRAM_LOG=1`); `scripts/ab.py --workload ctx` (`--ctx 140000,262144`, 6 rounds AB/BA, `TONA_LAZY_SLOTS=1` on B)
+result: ISA 295/295 identical; startup (`TONA_SEQS=4`, 262K): **load 29.7 -> 9.8 s (3.0x)**, **-1.76 GB VRAM**, **-12.3 GB pinned RAM**, huge pages 0.4 -> 11.3 / 11.7 GB; `scripts/ab.py` (`TONA_LAZY_SLOTS=1`): SHAs 100 % identical, **prefill** 2K/262K **+19.5 %** (1,126.9 -> 1,415.5 tok/s), **decode** equal (128.5 vs 128.2 tok/s at 262K write; R5-R6 had background CPU compile noise), but first-activation **prefill** `2000:write` -19.9 / -27.5 % from one-time `hipHostMalloc` of full 1.9-3.6 GB GTT KV; kept opt-in (`TONA_LAZY_SLOTS=0` default) until Stage 2b stepped 16K KV cuts initial allocation 16x
+file: research/measurements/2026-11-28-lazy-slots-stage2a.md

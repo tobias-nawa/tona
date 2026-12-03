@@ -1,0 +1,5 @@
+date: 2026-11-29
+question: CUDA drafter and wide-verify kernels on Bolt 74B-A9B (RTX 3090 Ti, `sm_86`, #40): do matvecs that read the weights once for 2 to 8 rows (int8 Tensor Cores, R rows per lane group), IQ2_XXS experts with 4 rows per warp, a split-K scorer and a new drafter attention bring the drafter to 4 ms and code 2K to +15 % over plain, bit-identical?
+setup: `tona-server` B=1, 256 decode tokens, 6 runs per cell, base `23a74b54` against `5795beb1`; `TONA_DRAFT_WIDTH` sweep; `tona-check --widths`; `test_cuda_matvec`
+result: **decode** plain 87.0 -> **99.7 tok/s** (code 2K, +15 %; +13 to +15 % on all six workloads); dflash against base dflash +19 to +32 %: short code 174.1 -> **206.8**, prose 120.3 -> **155.6**, code 2K 90.6 -> **111.2** (+12 % over new plain, +28 % over base plain), prose 2K 106.9 -> **140.0**, code 16K 94.0 -> **116.0**, prose 16K 92.7 -> **122.3**; verify pass width 8 30.2 -> 24.7 ms, width 3 16.8 -> 13.6 ms; drafter 8.8 -> 5.1 ms; 0 not bit-identical, SHA equal in all arms, 0 scorer mismatches
+file: research/measurements/2026-11-29-cuda-drafter-kernels-3090ti.md

@@ -142,8 +142,9 @@ record; a drop without one is sent back.
 At least every three days and before every release, on `main`, with a plan. Recipes: all five golden checks (prefill
 with `GOLDEN_PROMPT_NB=1`, 359 s), R4, R5 with `set` and the curve `mid`, `long`, `huge` (one build), R7 needle at 128K
 and 1M, R8, and the peaks at the service default context (host RSS, GTT, VRAM, pinned GB). Expectation: the previous
-scale run with tolerances; every number outside gets an issue. File: `research/measurements/<date>-scale-run.md`, one row
-in BENCHMARKS.md.
+scale run with tolerances; every number outside gets an issue. File: `research/measurements/<date>-scale-run.md` and a
+row file `research/measurements/<date>-scale-run.row.md` (`date`, `question`, `setup`, `result`, `file`); run
+`just benchmarks` (or `python3 tools/gates/benchmarks.py`) to regenerate `BENCHMARKS.md`.
 
 ## Before a release
 

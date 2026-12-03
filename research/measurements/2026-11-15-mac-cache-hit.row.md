@@ -1,0 +1,5 @@
+date: 2026-11-15
+question: Mac (M1 Max, #108): keepalive after a pass (`TONA_METAL_KEEPALIVE_MS`), 500 ms in a 180 s window by default
+setup: agent tool steps (36 new tokens after 7900 cached, pauses 0 to 3 s), single server runs; idle cost A B A B, 60 s each; server `scripts/ab.py --workload set,server --targets 8000:100 --ctx 32768`, DM-T + MTP-164, `--load-log on`, 6 rounds; quiet before; after: GPU busy at 60 s (the last server), then other load 8 %
+result: tool step 1.35 to 1.43 s → 1.04 to 1.07 s (the first command buffer's wait after a pause of 1 s or more 330 to 380 → 9 to 10 ms); prefill@8000 +2.05 % [+0.50, +3.60] (decided), decode @8000 −0.57 % [−1.47, +0.33], code −0.60 % [−1.96, +0.76], text −0.05 % (open); answers identical; idle energy counter +0.3 % (spread 2 %), wired equal; the A/B's build sent during decode too, the default sends only after a pause of 500 ms
+file: [2026-11-15-mac-cache-hit.md](2026-11-15-mac-cache-hit.md), [A/B](2026-11-15-mac-keepalive-server-ab.md)

@@ -71,10 +71,11 @@ Not measured: <!-- ids, or none; others can pick them up in the issue -->
 
 ## Measurements
 
-<!-- Before and after, several runs, spread. Name every rate (decode / prefill). Add a row to BENCHMARKS.md
-     and a file under research/measurements/ that opens with the plan written before the run: scope, size with the
-     arithmetic behind it, expectation with tolerance, active tooling (AGENTS.md rule 2). A dropped gain needs its
-     drop record (docs/contribute/measurement.md). -->
+<!-- Before and after, several runs, spread. Name every rate (decode / prefill). Add a row file
+     research/measurements/<date>-<topic>.row.md (`date`, `question`, `setup`, `result`, `file`), run `just benchmarks`
+     to update BENCHMARKS.md, and add a measurement file under research/measurements/ that opens with the plan written
+     before the run: scope, size with the arithmetic behind it, expectation with tolerance, active tooling (AGENTS.md
+     rule 2). A dropped gain needs its drop record (docs/contribute/measurement.md). -->
 
 | Setup | Before | After | Runs |
 |---|---|---|---|

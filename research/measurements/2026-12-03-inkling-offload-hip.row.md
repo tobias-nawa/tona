@@ -1,0 +1,5 @@
+date: 2026-12-03
+question: How fast does Inkling-2-Mini IQ3_S (+ DSpark Q8_0) run on HIP with zero-copy MoE host-RAM expert offload at 12 GB and 8 GB VRAM budgets (#363)?
+setup: `scripts/ab.py` (`tona-server --dflash dspark-Inkling-2-Mini-Q8_0.gguf`, `--ctx 8192`), `512:200,4096:200`, 3 rounds AB/BA each (`16 GB` vs `TONA_VRAM_GB=12` and `16 GB` vs `TONA_VRAM_GB=8`), RX 9060 XT (`exclusive` queue); `tona-check` vs CPU at `TONA_VRAM_GB=8`
+result: **16 GB full VRAM** (`128/128` experts, `12.44 GB` VRAM, `0.0 GB` pinned): decode **66.1–66.3 / 69.3–69.4 tok/s**, prefill **883.1–884.8 / 1,229.2–1,231.4 tok/s** (zero regression). **12 GB** (`106/128` in VRAM, `10.80 GB` VRAM, `1.6 GB` pinned): decode **57.3 / 59.6 tok/s**, prefill **799.3 / 1,160.6 tok/s** (bit-exact SHA `A = B`). **8 GB** (`52/128` in VRAM, `6.79 GB` VRAM, `5.7 GB` pinned): decode **42.1 / 43.2 tok/s**, prefill **637.2 / 1,001.5 tok/s** (bit-exact SHA `A = B`, `tona-check` 10/10 top-1 equal); quiet check warning (desktop VRAM only)
+file: 2026-12-03-inkling-offload-hip.md

@@ -1,0 +1,5 @@
+date: 2026-11-30
+question: Does the lexical path of the app search index (two FTS5 tables, RRF) stay under p95 100 ms on 10,000 chunks, and what do a save and a delete cost (#48)? (CPU only, one thread, 5 rounds of 1,000 fixed queries; quiet check warning before and after: VRAM held by others, 4 swapped pages per second after, rounds agree within 3 ms p95)
+setup: `app/internal/index` `TestLatency` (`TONA_SEARCH_BENCH`): 10,000 chunks of this repository's text files, classes heading, words, ident, typed, short; and `TestYardstick` for pasted sentences (yardstick queries, 17,995 chunks, dev split)
+result: query p95 (5 rounds): heading 42 to 45 ms, short 42, words 23 to 24, typed 10, ident 5.3; p50 0.8 to 14 ms. Save of one page: replace under 1 ms, background purge 340 ms; delete with purge 337 ms; database 62 MB. Pasted sentences (more than 6 words, word arm alone): p95 28 to 87 ms against 144 to 190 ms with both arms, MRR@10 within -0.0035 (word caps on the longest or rarest words were tried and dropped: -0.0136 or no gain)
+file: research/measurements/2026-11-30-search-lexical-latency.md

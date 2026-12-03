@@ -1,0 +1,5 @@
+date: 2026-11-16
+question: How much faster is the prefill when the borrowed expert slots stay out between the groups of a prompt (lever 3) and the dense weights are unpacked once per layer instead of once per chunk (lever 2) (#159)?
+setup: host code only (`isa-diff`: all kernels identical); `ab.py` mid + long, same binary, A `TONA_PF_WCACHE=0 TONA_PF_LOAN_KEEP=0` against B default, `TONA_DETERMINISTIC=1`, 4 rounds (first run of 6 rounds showed the plan effect: the 107 MB cache moved 30K to a smaller chunk, now used only where the plan is unchanged); lever 2 alone at 130K 1 round; machine not quiet (warning)
+result: **prefill** 30K 1,917 -> 1,927 tok/s (**+0.51 % [+0.42, +0.60]**, lever 3 only), 130K 1,794 -> 1,825 tok/s (**+1.74 % [+1.64, +1.84]**; lever 2 alone +1.24 %), below the planned +2.7 / +3.7 %; **decode** equal within noise; SHAs equal to bench/sha.toml, goldens (decode, CPU plan, prefill, prefill dflash, server) identical
+file: research/measurements/2026-11-16-prefill-levers-2-3.md

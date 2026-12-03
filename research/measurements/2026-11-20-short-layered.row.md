@@ -1,0 +1,5 @@
+date: 2026-11-20
+question: Does layer-by-layer prefill from 640 tokens speed up short Ornith prompts on top of the layered-prefill fix, and does it do the same for Bolt (#175)?
+setup: `scripts/ab.py`, Ornith `server` 500 to 16000 (real tokens 300 to 9,769), ctx 262144, A = main, B = branch (3 to 4 rounds); crossover run (layered forced from 1 token against chunked); identity with `TONA_DETERMINISTIC=1` against `TONA_PF_LAYERED=0`; Bolt with layered forced; queue exclusive, desktop held about 4.2 GiB VRAM
+result: Identity: SHAs equal at 300, 959, 1269, 1907, 3872, 9769 tokens. Crossover: **prefill** 300 tokens -12.8 %, 617 -0.2 %, 959 +12.9 % (layered against chunked). Final against main: **prefill** 959 tokens +11.6 % and +17.7 % (two runs), 1,933 tokens +15.3 % and +16.4 % (3,165 to 3,651 tok/s), 300 / 617 / 3.9K-5.8K / 9.8K / 48K tokens 0 within +-0.5 %; **decode** equal at all sizes. Larger layered chunk (8192) never fits (plan stays 6144): dropped. Bolt: layered is not reachable at the default slots (plan stays chunk by chunk), unchanged. Threshold 640 tokens.
+file: research/measurements/2026-11-20-short-layered.md

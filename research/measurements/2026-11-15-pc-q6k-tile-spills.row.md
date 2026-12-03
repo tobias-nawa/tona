@@ -1,0 +1,5 @@
+date: 2026-11-15
+question: Do the two `case kQ6KTile` of the HIP backend cost production decode (-3.6 % in the coordinator's A/B) and can the tile layout be kept without the cost (#136)?
+setup: spill counts of k_mega for main, main without the cases and 6 candidates; batch bench W = 1..8 with hash, 2 repeats x 3 runs per arm, 10 arms; per-op profile; all goldens with the defaults and with the switch on; `scripts/ab.py` set,mid, 6 rounds, `--load-log on`
+result: cause confirmed: the cases alone cost **+2.2 ms (W1) and +1.4 to +1.8 ms (W2-8) per pass** (+9 % at 1 token), spills 147/121 -> 163/129; a kernel per layout for plain programs equals 519c1ab (+0.01 to +0.15 ms, spills equal); the kernel with the tile loop stays 1.4 to 2.1 ms slower in all 4 variants (the layout gains 0.3 ms at W6-8), so `TONA_Q6_K_TILE` defaults to 0; goldens identical; production **decode** code +0.32 % [-1.37, +2.01], text +0.06 % [-1.67, +1.78], @30000 +1.75 % [-0.56, +4.06] (open, noisy run), prefill@30000 -0.06 % [-0.13, +0.02]
+file: research/measurements/2026-11-15-pc-q6k-tile-spills.md

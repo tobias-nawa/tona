@@ -1,0 +1,5 @@
+date: 2026-11-20
+question: Does a second round on the wave prefill attention (rescale skipped when no row maximum moved, permlanex16 instead of ds_bpermute, both byte-equal; double-buffered staging, coalesced loads and 32-wave blocks tried) speed up Ornith and Bolt prefill (#175)?
+setup: `scripts/ab.py` 4 rounds AB/BA, A = build of the round-1 kernel (`5034f45`), B = this branch; Ornith `server` 2K/16K/64K at ctx 70000, Bolt `prose` 2K/16K and `longdoc` 64K; kernel microbench `test_gpu_fattn --prefill-bench`; queue exclusive
+result: **prefill** Ornith +0.3 % at 2K, +1.4 % at 16K (4045 to 4101 tok/s), +4.8 % at 64K (2829 to 2965 tok/s); Bolt +0.1 %, +0.5 % (1836 to 1846 tok/s), +1.8 % at 64K (1727 to 1757 tok/s); **decode** unchanged (all within 0.2 %); output SHAs equal; kernel per token and layer at 16K -9.6 % (hd 256, 3.24 to 2.93 us, 49 % of peak) and -10.5 % (hd 128, 3.14 to 2.81 us, 51 % of peak); ablations: staging at most 8 to 9 %, softmax 8 to 14 % of the kernel
+file: research/measurements/2026-11-19-prefill-attention.md

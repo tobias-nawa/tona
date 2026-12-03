@@ -151,6 +151,15 @@ repos:
         pass_filenames: false
         files: ^(data/modeldb/offer(\.schema)?\.json|toolchain/models\.toml|data/modeldb/models/.*\.json|docs/hardware/.*|research/.*)$
 
+      # BENCHMARKS.md is generated from research/measurements/*.row.md (tools/gates/benchmarks.py).
+      # Fix with: python3 tools/gates/benchmarks.py (or `just benchmarks`)
+      - id: benchmarks
+        name: BENCHMARKS.md matches research/measurements/*.row.md
+        language: python
+        entry: python tools/gates/benchmarks.py --check
+        pass_filenames: false
+        files: ^(BENCHMARKS\.md|research/measurements/.*\.row\.md)$
+
       # Every relative link and anchor in a Markdown file resolves (tools/gates/md_links.py). A link target that moves
       # breaks files that were not changed, so the hook looks at all of them.
       - id: md-links
