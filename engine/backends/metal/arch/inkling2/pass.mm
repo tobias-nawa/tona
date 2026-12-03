@@ -34,6 +34,7 @@ Pass::Pass(Device& dev, Weights& w, const Inkling2LoopModel& m, int64_t max_ctx,
     mvc_.vocab = h_.vocab;
     mvc_.n_used = h_.n_used;
     moe_group_fast_ = env::integer("TONA_METAL_MOE_GROUP_FAST", 1) != 0;
+    attn_splitk_ = env::integer("TONA_METAL_INK_SPLITK", 1) != 0;
 
     const uint64_t d = h_.d, nq = (uint64_t)h_.n_head * h_.head_dim, nkv = (uint64_t)h_.n_head_kv * h_.head_dim;
     const uint64_t used = h_.n_used;
@@ -51,6 +52,8 @@ Pass::Pass(Device& dev, Weights& w, const Inkling2LoopModel& m, int64_t max_ctx,
     gu_ = pt(used * 2u * h_.expert_ff), act_ = pt(used * h_.expert_ff), eout_ = pt(used * d);
     tok_ = pt(1), tau_ = pt(1), nan_ = dev.floats(1);
     goff_ = dev.floats(h_.n_expert + 1), perm_ = pt(used), glist_ = pt(used);
+    attn_part_ = dev.floats((uint64_t)BMAX * h_.n_head * INK_ATTN_PARTS * 130u);
+    if (h_.vocab > h_.vocab_real) logits_pad_ = dev.floats((uint64_t)std::max(BMAX, 64) * h_.vocab);
 
     kv_idx_.assign(sched_.size(), -1);
     int n_loc = 0, n_glob = 0;
@@ -182,9 +185,20 @@ void Pass::attend_all(Dispatch& d, State& st, const PassIn& in, const Inkling2La
                                   (uint32_t)s.pos,
                                   (uint32_t)s.nb,
                                   L.local ? 1u : 0u,
+                                  INK_ATTN_PARTS,
                                   1.0f / std::sqrt((float)hd)};
-        d.run("inkling_attend", {qb, r_b, sb, rb, kvb, kb, vb, ob}, p, MTLSizeMake(s.nb, nkv, 1),
-              n1(32ull * (nh / nkv)));
+        if (attn_splitk_ && !gemm_ && s.nb <= BMAX && hd == 128u) {
+            const uint32_t last_pos = (uint32_t)s.pos + (uint32_t)s.nb - 1u;
+            const uint32_t c0 = (L.local && last_pos + 1u > h_.window) ? (last_pos + 1u - h_.window) : 0u;
+            const uint32_t max_n = last_pos - c0 + 1u, ps = ink_attn_part_size(max_n);
+            const uint32_t max_parts = (max_n + ps - 1u) / ps;
+            d.run("inkling_attend_part", {qb, r_b, sb, rb, kvb, kb, vb, attn_part_}, p,
+                  MTLSizeMake(max_parts, nkv, s.nb), n1(32ull * (nh / nkv)));
+            d.run("inkling_attend_join", {attn_part_, ob}, p, MTLSizeMake(nh, s.nb, 1), n1(128));
+        } else {
+            d.run(hd == 128u ? "inkling_attend_128" : "inkling_attend", {qb, r_b, sb, rb, kvb, kb, vb, ob}, p,
+                  MTLSizeMake(s.nb, nkv, 1), n1(32ull * (nh / nkv)));
+        }
         const uint32_t nw = L.local ? std::min<uint32_t>((uint32_t)s.nb, rcap_) : (uint32_t)s.nb;
         d.run("inkling_kv_commit", {kb, vb, kvb}, p, n1(ceil_div((uint64_t)nw * nkv * hd, 256)), n1(256));
     };
@@ -326,9 +340,9 @@ void Pass::visit(id<MTLComputeCommandEncoder> enc, State& st, const PassIn& in, 
     if (!feat_targets_.empty()) capture_feat(d, (int)vi, cur_, in.nb);
 }
 
-void Pass::softcap(Dispatch& d, const Buf& logits, int nb) {
+void Pass::softcap(Dispatch& d, const Buf& src, const Buf& dst, int nb) {
     const InklingSoftcapParams p{h_.vocab, h_.vocab_real, (uint32_t)nb, h_.final_softcap};
-    d.run("inkling_softcap", {logits}, p, n1(ceil_div((uint64_t)nb * h_.vocab, 256)), n1(256));
+    d.run("inkling_softcap", {src, dst}, p, n1(ceil_div((uint64_t)nb * h_.vocab_real, 256)), n1(256));
 }
 
 void Pass::finish(id<MTLComputeCommandEncoder> enc, const PassIn& in) {
@@ -337,13 +351,18 @@ void Pass::finish(id<MTLComputeCommandEncoder> enc, const PassIn& in) {
     d.run("rms_rows", {xn_, xn_, w_.vec(m_.output_norm())}, NormParams{h_.d, h_.d, h_.d, h_.d, 1, 1, h_.rms_eps, 1.0f},
           n1(in.nb), n1(256));
     if (!feat_targets_.empty()) capture_feat(d, (int)sched_.size(), xn_, in.nb);
-    if (in.logits.b) mv(d, w_.mat(m_.output()), xn_, in.logits, in.nb), softcap(d, in.logits, in.nb);
+    if (in.logits.b) {
+        const Buf raw = h_.vocab > h_.vocab_real ? logits_pad_ : in.logits;
+        mv(d, w_.mat(m_.output()), xn_, raw, in.nb);
+        softcap(d, raw, in.logits, in.nb);
+    }
 }
 
 void Pass::head(id<MTLComputeCommandEncoder> enc, int t0, int n, const Buf& logits) {
     Dispatch d{enc, dev_};
-    mv(d, w_.mat(m_.output()), xn_.at((uint64_t)t0 * h_.d * 4), logits, n);
-    softcap(d, logits, n);
+    const Buf raw = h_.vocab > h_.vocab_real ? logits_pad_ : logits;
+    mv(d, w_.mat(m_.output()), xn_.at((uint64_t)t0 * h_.d * 4), raw, n);
+    softcap(d, raw, logits, n);
 }
 
 }  // namespace tona::metal::ink

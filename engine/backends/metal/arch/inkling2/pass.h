@@ -97,7 +97,7 @@ private:
     void attn_step(Dispatch& d, State& st, const PassIn& in, const Inkling2Layer& L, const Inkling2Visit& v);
     void attend_all(Dispatch& d, State& st, const PassIn& in, const Inkling2Layer& L, uint32_t slot);
     void moe(Dispatch& d, const MoeWeights& w, int nb);
-    void softcap(Dispatch& d, const Buf& logits, int nb);
+    void softcap(Dispatch& d, const Buf& src, const Buf& dst, int nb);
     void write_tau(int64_t pos, int nb, int row0 = 0);
 
     Device& dev_;
@@ -113,15 +113,16 @@ private:
     MvConfig mvc_;
     bool gemm_ = false;
     bool moe_group_fast_ = true;
+    bool attn_splitk_ = true;
 
     // Scratch buffers
     Buf cur_, prelude_, bank_out_, blocks_, bank_, msgs_, ain_, xn_;
     Buf ctrl_in_, ctrl_gate_, ctrl_gain_, ctrl_forget_;
     Buf q_, k_raw_, v_raw_, k_, v_, kd_, vd_, r_, sink_, o_, gate_, attn_raw_, attn_out_, ffn_inp_, ffn_in_, ffn_out_;
     Buf rlogits_, ids_, ew_, gu_, act_, eout_, moe_raw_;
-    Buf tok_, tau_, nan_, goff_, perm_, glist_;
+    Buf tok_, tau_, nan_, goff_, perm_, glist_, attn_part_;
     std::vector<int64_t> feat_targets_;
-    Buf feat_buf_;
+    Buf feat_buf_, logits_pad_;
 };
 
 }  // namespace tona::metal::ink
