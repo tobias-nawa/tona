@@ -1,11 +1,11 @@
 # Metal backend (Apple silicon)
 
-Experimental backend (`engine/backends/metal/`, `-DTONA_BACKEND_METAL=ON`) for Apple silicon on macOS 15+.
-Runs Coder, Ornith, Bolt (including Bolt's LiLiCorr drafter and zero-blit shared buffers), Kolibri 1.1, and
-Ministral 3 14B Instruct (Mac offers `mac-32gb`
-and `mac-64gb` in `data/modeldb/offer.json`). Linked statically into macOS programs and selected through the registry
-([backends/README.md](README.md#selection)). Marks: [V] read, [S] search result only, [M] measured by us (findings of
-2026-11-11). Build, checks and safety rules: `engine/backends/metal/AGENTS.md`.
+Experimental backend (`engine/backends/metal/`, `-DTONA_BACKEND_METAL=ON`) for Apple silicon on macOS 15+ (continuous
+fit from 16 GB+ unified memory). Runs all six launch models: Coder, Ornith 1.5, Nemotron 3.5 Bolt (including
+LiLiCorr drafter and zero-blit shared buffers), Inkling 2 Mini (+ DSpark), Ministral 3 14B Instruct, and Kolibri 1.1.
+Linked statically into macOS programs and selected through the registry ([backends/README.md](README.md#selection)).
+Marks: [V] read, [S] search result only, [M] measured by us. Build, checks and safety rules:
+`engine/backends/metal/AGENTS.md`.
 
 Classes: [mac-chips.md](../hardware/mac-chips.md), [mac-16-24gb.md](../hardware/mac-16-24gb.md),
 [mac-32gb.md](../hardware/mac-32gb.md), [mac-64gb-and-larger.md](../hardware/mac-64gb-and-larger.md).

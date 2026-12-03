@@ -1,9 +1,9 @@
 # VRAM give-back without idle memory
 
-Rule (maintainer, 2026-11-16): Tona keeps no VRAM free proactively; the expert cache fills the card; when another program needs VRAM
-it gets it at once at Tona's expense (Tona may get slower, neither may fail). Partly built (code read 2026-11-25, not rerun).
-Mechanism and options: [research/58-vram-instant-giveback.md](../../research/58-vram-instant-giveback.md). Tags: [V-code] kernel or
-ROCr source read, [V-local] measured here, [unchecked].
+Decision: Tona keeps no VRAM free proactively; the expert cache fills the card; when another program needs VRAM it
+gets it at once at Tona's expense (Tona may get slower, neither may fail). Mechanism and options:
+[research/58-vram-instant-giveback.md](../../research/58-vram-instant-giveback.md). Tags: [V-code] kernel or ROCr
+source read, [V-local] measured here, [unchecked].
 
 ## Status per part
 

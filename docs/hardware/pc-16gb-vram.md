@@ -97,10 +97,9 @@ experts as slots; the CPU computes missing experts with AVX-512; PCIe 5.0 x16 mo
   the R9700 (gfx1201, 64 CUs); a 9070-class card has fewer CUs.
 - **RDNA3 (gfx1100/1101):** WMMA exists (16x16x16 f16/bf16/int8), FP8 and the RDNA4 int4 path do not; FP8 kernels need a
   rewrite. PCIe 4.0 x16 (about 25 GB/s usable [K]) halves expert streaming in prefill.
-- **NVIDIA 16 GB:** needs a CUDA backend. The 4060 Ti and 5060 Ti sit on x8 links (PCIe 4.0 x8 about 14 GB/s usable [K]):
+- **NVIDIA 16 GB:** supported by the CUDA backend on Linux and Windows ([cuda.md](../backends/cuda.md); measured on RTX 5060 Ti 16 GB). The 4060 Ti and 5060 Ti sit on x8 links (PCIe 4.0 x8 about 14 GB/s usable [M]):
   expert streaming for prefill binds, 25 GB takes 1.8 s per window.
-- **CPU side:** missing experts are computed with AVX-512 (Zen 4/5; not Zen 3 or Intel 12th to 14th generation, which need
-  an AVX2 expert kernel). DDR4-3200 dual channel (about 40 GB/s [K]) makes the CPU part 1.5x slower than 58 GB/s.
+- **CPU side:** missing experts are computed with AVX-512 (Zen 4/5) or the AVX2 fallback (Zen 3 and Intel 12th to 14th generation). DDR4-3200 dual channel (about 40 GB/s [K]) makes the CPU part 1.5x slower than 58 GB/s.
 
 ## What we can reproduce, what only real hardware shows
 

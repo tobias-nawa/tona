@@ -1,7 +1,7 @@
 # Expert tiers: placing experts by usage across VRAM, pinned RAM and SSD
 
-Rule: the least used experts go to the SSD, on every backend, and placement follows the free RAM while other programs come and
-go. Status 2026-11-25 (code read, not rerun); **estimate** and **unchecked** mark what is not measured.
+Decision: the least used experts go to the SSD on every backend, and placement follows free RAM while other programs
+come and go. **Estimate** and **unchecked** mark what is not measured.
 
 | Part | State |
 |---|---|
@@ -194,8 +194,8 @@ driver notifier, whose reclaim evicts the process's queues. So a soft tier must 
 buffers. GTT pieces of 32 MB free one by one (0.35 ms), so a reactive release by pieces is cheap.
 
 **VRAM is the other case.** No OS reclaim exists: amdgpu evicts our buffers to GTT only by evicting the process's compute queue
-(`evicted_ms` in `/sys/class/kfd/kfd/proc/<pid>/stats_*`), which stops the megakernel while it waits for the CPU. A self-calibrating
-reserve was rejected (maintainer, 2026-11-16). See [vram-giveback.md](vram-giveback.md).
+(`evicted_ms` in `/sys/class/kfd/kfd/proc/<pid>/stats_*`), which stops the megakernel while it waits for the CPU. Decision: a
+self-calibrating reserve is not used. See [vram-giveback.md](vram-giveback.md).
 
 ## 5c. No magic numbers
 

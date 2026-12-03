@@ -29,7 +29,7 @@ pressure, not to the limit.
 | Large | ISTA Coder IQ1_M, 58.4 GB (29.6 GB trunk plus 28.8 GB n-gram table) | no: experts **stream from the SSD** | trunk does not fit beside KV and arena |
 | Medium | Gyro-Coder TQ2_0 noPLE, 21.4 GB (23.5 GB resident at 128K) | yes, about 3 GB headroom | needs the trellis dequant kernel; no quality figures by us |
 | Medium | Qwen3.8-27B IQ3_XXS, 10.1 GB (14.5 GB at 128K) | yes | dense, 9.6 GB read per token |
-| Small | Ornith-1.5-35B-A3B Q4_K_M (21.7 GB, 23.2 GB at 128K) or Groot-19B Q4_K_M (11.7 GB) | yes | needs the qwen35moe path in the Metal backend (today only the Coder's architecture) |
+| Small | Ornith-1.5-35B-A3B Q4_K_M (21.7 GB), Ministral 3 14B Instruct (8.2 GB), Inkling 2 Mini (11.9 GB) | yes | all six launch architectures run on the Metal backend ([M1 Max v1.0 suite](../../research/measurements/2026-12-03-metal-m1max-v1-suite.md), [Ministral 3 Metal](../../research/measurements/2026-12-03-ministral3-metal.md)) |
 
 Sizes: research/21-backends.md, "Model tiers" (quality numbers are vendor claims).
 
@@ -47,7 +47,7 @@ Sizes: research/21-backends.md, "Model tiers" (quality numbers are vendor claims
 | Case | Rate | Basis |
 |---|---:|---|
 | Large, upper bound, all resident | 66 passes/s | 5.1 GB at 334 GB/s (bound) |
-| Large, resident pass with current kernels | **about 28 passes/s** | measured parts: dense 21.5 ms, experts 10.2 ms, DeltaNet 0.9 ms, small ops about 3 ms ([M] 2026-11-11-mac-densek.md, -expertk.md) |
+| Large, end-to-end Metal v1.0 suite | Ornith **43 tok/s**, Bolt **22 tok/s**, Ministral 3 14B **15 tok/s**, Coder **10 tok/s** (width-1, no profile) | [M] [2026-12-03-metal-m1max-v1-suite.md](../../research/measurements/2026-12-03-metal-m1max-v1-suite.md), [2026-12-03-ministral3-metal.md](../../research/measurements/2026-12-03-ministral3-metal.md) |
 | Large, streamed, on demand | **20 to 28 passes/s** (planning range, before the dense kernels improved) | research/41-mac-reconciliation.md |
 | Large, streamed, with prediction | 23 to 34 passes/s | same |
 | External yardstick, large model | **8.3 tok/s** | ds4, M1 Max 32 GiB, Qwen3.8 Q2, 512 experts, prefill about 10 tok/s (research/39) |

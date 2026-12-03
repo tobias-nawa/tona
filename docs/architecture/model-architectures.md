@@ -1,22 +1,23 @@
-# ADR: several model architectures in one engine (Coder, Ornith, Bolt)
+# ADR: several model architectures in one engine
 
-Accepted 2026-11-15 and built for the Coder, Ornith and Bolt on the HIP backend (status 2026-11-25, code read, not rerun).
-The plan and its tickets are in the git history of this page.
+Decision: one module and compile-time kernel unit per architecture across HIP, CUDA, and Metal. The plan and its
+tickets are in the git history of this page.
 
 | Part | State |
 |---|---|
 | Model layer: `arch.h`, `model_base.h`, `binder.h`, `blocks.h`, one module per architecture, `load_model` in `model_registry.cpp` | built; the Coder's class is `Qwen4ExpModel` |
 | Registry with `ArchSupport{arch, types, tier}`, refusal at load naming the first tensor without a kernel, `tona-server --list-backends` | built (`engine/core/registry.h`, `builtin.h`) |
 | Server: `ChatFamily`, `ChatFormat`, pixtral pre-tokenizer, `fingerprint` | built (`engine/server/chat_qwen3_*.cpp`, `chat_nemotron_*.cpp`, `engine/gguf/pretok_pixtral.cpp`) |
-| HIP builder split, one kernel translation unit per architecture | built: `engine/backends/hip/models/{qwen4exp,qwen35moe,nemotron_h}/` |
-| CPU reference per architecture | built: `engine/cpu/ref_{qwen4exp,qwen35moe,nemotron_h}.cpp`, `engine/models/inkling/ref/ref_inkling2_loop.cpp` |
+| HIP builder split, one kernel translation unit per architecture | built: `engine/backends/hip/models/{qwen4exp,qwen35moe,nemotron_h,inkling,kolibri1,ministral3}/` |
+| CPU reference per architecture | built: `engine/models/<arch>/ref/` (registered in `engine/backends/cpu/register.cpp`) |
 | Isolation gate | built: `tools/gates/arch_isolation.py` |
 | Ornith, Bolt (NVFP4, IQ2_XXS, Mamba-2 with replay commit, latent MoE, tokenizer, chat) | built, supported, catalogued as tested (`toolchain/models.toml`) |
 | Bolt DFlash drafter with LiLiCorr | built on HIP, CUDA, and Metal (separate GGUF, arch `dflash`) |
-| Inkling-2-Mini (`inkling2_loop`, IQ3_S file) | built as `gpu::inkling::Forward` (`engine/gpu/inkling/`): one kernel per step on the reference GPU, no megakernel, experimental; checked against `ref::Inkling2Oracle`; chat, history drafts and prefill in chunks work, no drafter, no stash (a prompt that does not continue the conversation is computed again) |
-| Metal | experimental: Coder, Ornith, Bolt (with LiLiCorr) |
-| CUDA | experimental: Coder, Ornith, Bolt (own GEMM, no cuBLASLt) |
-| Rates and quality | [BENCHMARKS.md](../../BENCHMARKS.md) (rows of 2026-11-19 and 2026-11-20); promotion not decided here |
+| Inkling-2-Mini (`inkling2_loop`, IQ3_S file) | built on HIP (`engine/backends/hip/models/inkling/`), CUDA, and Metal with DSpark drafter, conversation stash, and zero-copy MoE host-RAM expert offload; checked against `ref::Inkling2Oracle` |
+| Ministral 3 14B (`mistral3`) and Kolibri 1.1 (`kolibri1`) | built on HIP, CUDA, and Metal |
+| Metal | experimental: all six launch models (Coder, Ornith 1.5, Bolt + LiLiCorr, Inkling 2 Mini + DSpark, Ministral 3 14B, Kolibri 1.1) |
+| CUDA | experimental: all six launch models (own GEMM, no cuBLASLt) |
+| Rates and quality | [BENCHMARKS.md](../../BENCHMARKS.md) |
 
 ## 1. Context
 
@@ -42,8 +43,8 @@ Bolt has at most 496 experts per layer (240 in the smallest), pruned unevenly. S
 | Q4_K (12) | Ornith: 15.2 GiB | yes | yes | added by the Ornith line | yes |
 | Q6_K (14) | Ornith: 4.9 GiB | yes | yes | added by the Ornith line | yes |
 | Q8_0 (8) | Bolt: 1.7 GiB | yes | yes | n/a | yes |
-| IQ2_XXS (16) | Bolt: 16.3 GiB (all experts) | added by the Bolt line | yes (`model/quant.cpp`) | added | decoder only |
-| NVFP4 (40) | Bolt: 2.3 GiB (`ssm_in`, `ssm_out`, per-tensor F32 `.scale`) | added | added | n/a | no |
+| IQ2_XXS (16) | Bolt: 16.3 GiB (all experts) | added by the Bolt line | yes (`engine/gguf/quant.cpp`) | added | yes |
+| NVFP4 (40) | Bolt: 2.3 GiB (`ssm_in`, `ssm_out`, per-tensor F32 `.scale`) | added | added | n/a | yes |
 
 ## 2. Decision
 
@@ -81,8 +82,7 @@ Bolt has at most 496 experts per layer (240 in the smallest), pruned unevenly. S
 `backend::registry::Entry` has `name`, `probe`, `archs` (`ArchSupport{arch, QuantSet types, Tier}`) and `create(const ModelBase&, ..)`.
 `pick(name)` takes the model: "auto" chooses, of the backends whose probe passes and which list `model.arch()`, the one with the best
 tier, then the first in `engine/backends/auto_order.txt`; otherwise the error names every backend and why. Before `create` the registry compares `model.weight_types()` with `ArchSupport::types` and names the first
-tensor without a kernel. The downcast lives in each architecture's factory, never in pass code. `add()` still accepts the old Metal
-shape (Coder only). The matrix is printed by `tona-server --list-backends`; tiers: [backends/README.md](../backends/README.md#tiers).
+tensor without a kernel. The downcast lives in each architecture's factory, never in pass code. The matrix is printed by `tona-server --list-backends`; tiers: [backends/README.md](../backends/README.md#tiers).
 
 ### 3.3 HIP backend: program builder and kernel profile
 
@@ -198,12 +198,10 @@ policies), wave 3 (Ornith: module, CPU experts, HIP module, MTP, catalogue; Bolt
 HIP module, tokenizer and chat, DFlash, catalogue). The conflict points between lines are `gpu/matvec_phase.h` (one owner for NVFP4
 and IQ2_XXS), `toolchain/models.toml`, `BENCHMARKS.md` and the registries.
 
-## 8. Decisions of the maintainers (2026-11-15)
+## 8. Decisions
 
 1. Ornith and Bolt are supported on the reference backend.
-2. Whether to offer Bolt through the installer is decided after the Bolt line shows it is worth it; its license (OpenMDW-1.1 per the
-   research notes) is checked per `research/42-model-licenses.md` before any entry exists.
-3. Kernels of all architectures in every binary, with a CMake option to drop some if size or build time matters.
+2. Whether to offer a model through the installer is decided after symmetric benchmarks and a licence check (`docs/contribute/licence-policy.md`).
+3. Kernels of all architectures ship in every binary, with a CMake option to drop some if size or build time matters.
 4. `Model` is renamed `Qwen4ExpModel`.
-5. The Bolt drafter comes last (open on 2026-11-25): Bolt decodes at 9 B active parameters without one, and the server's suffix
-   speculation is model-independent.
+5. The Bolt DFlash/LiLiCorr drafter is a separate GGUF (`arch = dflash`), optional alongside server suffix speculation.

@@ -14,9 +14,9 @@ expert strategy; the rest is shared.
 
 | Shared | Per backend |
 |---|---|
-| `model/`: GGUF loader, tokenizer, quant formats | forward pass and prefill |
+| `gguf/`, `models/`: GGUF loader, tokenizer, quant formats, model modules | forward pass and prefill |
 | `server/`: API, chat template, generator, planner, prompt cache, sampling, speculation | drafts (MTP head, DFlash) |
-| `cpu/ref_*.cpp`: f32 reference | state, slots, checkpoints |
+| `models/<arch>/ref/`: f32 reference | state, slots, checkpoints |
 | `tools/`, `scripts/`, benchmarks | memory plan, expert cache, kernels |
 
 Interface: `engine/core/backend.h` (`tona::backend::Backend`). Reference backend: `engine/backends/hip/` (`gpu::Mega`). New

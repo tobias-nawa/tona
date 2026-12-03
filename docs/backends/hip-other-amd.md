@@ -4,7 +4,7 @@ Candidate backend for AMD cards with another ISA than gfx1200: RDNA3 (gfx1100, g
 (gfx1030 and relatives). RDNA4 gfx1201 uses the gfx1200 code via `-DTONA_HIP_ARCHS="gfx1200;gfx1201"`, not a new
 backend ([pc-16gb-vram.md](../hardware/pc-16gb-vram.md#other-16-gb-cards)). Follow [blueprint.md](blueprint.md).
 Nothing here has been run by us on these cards. Marks: [V] read, [S] search result only, [M] measured, [K] general
-knowledge (2026-11-11).
+knowledge.
 
 Classes: [pc-12gb-vram.md](../hardware/pc-12gb-vram.md), [pc-16gb-vram.md](../hardware/pc-16gb-vram.md),
 [pc-24gb-and-larger.md](../hardware/pc-24gb-and-larger.md).
