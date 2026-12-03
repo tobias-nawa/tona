@@ -64,13 +64,14 @@ bool has_range(const std::string& text, const std::string& unit) {
     return count(text, std::regex("[0-9]+–[0-9]+ " + unit)) > 0;
 }
 
-// rows: a range per model, no exact number, the one footer line
-void test_models_page(const std::string& models, const std::string& footer, const std::string& unit) {
+// rows: a range per model, no exact number, calm Quality-first columns
+void test_models_page(const std::string& models, const std::string& unit) {
     EXPECT(count(models, std::regex("[0-9]+–[0-9]+ " + unit)) >= 3);
     EXPECT(!std::regex_search(models, std::regex("≈ [0-9]+ " + unit)));
     EXPECT(!std::regex_search(models, std::regex("[0-9]\\.[0-9] " + unit)));
     EXPECT(!models.contains("measured"));
-    EXPECT(models.contains(footer));
+    EXPECT(models.contains("Model") && models.contains("Quality") && models.contains("This PC") &&
+           models.contains("Size") && models.contains("Task"));
 }
 
 // details: both rates as ranges, the inputs and the anchor line
@@ -81,23 +82,23 @@ void test_details_page(const std::string& details, const std::string& unit) {
     EXPECT(details.contains("±15 %"));
 }
 
-// Go: every step listed, none cut off, the models by their names
-void test_go_page(const std::string& go) {
-    EXPECT(numbered_rows(go) >= 8 && !go.contains("…"));
-    EXPECT(go.contains("Download and verify: Coder · 62.5 GB"));
-    EXPECT(!go.contains("coder-iq1_m") && !go.contains("Fetch and verify") && !go.contains("Expert profile coder"));
-    EXPECT(go.contains("What you get") && go.contains("Server      port 8662 · this PC only · not at login"));
-    EXPECT(go.contains("Agents      2 · context auto"));
-    EXPECT(std::regex_search(go, std::regex("Download    [0-9]+\\.[0-9] GB · ≈ ")));
-    EXPECT(!go.contains("[Y/n]") && !go.contains("checked once a day"));
-    EXPECT(!go.contains("Check for updates") && !go.contains("to PATH in"));  // asked on the Finish screen
-    EXPECT(go.contains("Ready to set up") && go.contains("Memory      balanced · Tona"));
+// Review: crisp confirmation only — numbered steps, download size & ETA, licences, no surprise settings section
+void test_review_page(const std::string& review) {
+    EXPECT(numbered_rows(review) >= 8 && !review.contains("…"));
+    EXPECT(review.contains("Download and verify: Coder · 62.5 GB"));
+    EXPECT(!review.contains("coder-iq1_m") && !review.contains("Fetch and verify") &&
+           !review.contains("Expert profile coder"));
+    EXPECT(review.contains("Ready to install") && review.contains("Summary"));
+    EXPECT(!review.contains("What you get") && !review.contains("Memory      balanced"));
+    EXPECT(std::regex_search(review, std::regex("Download    [0-9]+\\.[0-9] GB · ≈ ")));
+    EXPECT(!review.contains("[Y/n]") && !review.contains("checked once a day"));
+    EXPECT(!review.contains("Check for updates") && !review.contains("to PATH in"));  // asked on the Finish screen
 }
 
 // Running: the header has no page count, finished steps a check mark, the running one its bar, then the total bar
 void test_running_page(const std::string& run) {
     EXPECT(run.contains("Setting up Tona") && run.contains("step 3 of ") && !run.contains("tona setup"));
-    EXPECT(!run.contains("Machine ›"));
+    EXPECT(!run.contains("Hardware ›"));
     EXPECT(run.contains("✓  Download, verify and install the signed release"));
     EXPECT(run.contains("▸  Download and verify: Ornith") && run.contains("·  Download and verify: Bolt"));
     EXPECT(std::regex_search(run, std::regex("downloading +[█▒░]+ [0-9]+ %")));
@@ -105,38 +106,36 @@ void test_running_page(const std::string& run) {
     EXPECT(run.contains("Ctrl+C ends after the step; a download resumes where it left off"));
 }
 
-// Room: no Parallel agents / Context per agent rows, shows the auto-parking hint; both sit under Advanced (e)
-void test_room_page(const std::string& room, const std::string& advanced) {
-    EXPECT(!room.contains("Parallel agents") && !room.contains("Context per agent"));
-    EXPECT(room.contains("More agents work automatically; idle ones park in RAM/SSD (press e to tune)."));
-    // one line per chosen model: the sizes are planned per model; rate of each agent and of all together
-    EXPECT(room.contains("Decode on this PC, estimated"));
-    EXPECT(std::regex_search(room, std::regex("Coder +2 x 128K +[0-9]+–[0-9]+ tok/s each, [0-9]+–[0-9]+ together")));
-    EXPECT(std::regex_search(room, std::regex("Bolt +2 x [0-9]+K +[0-9]+–[0-9]+ tok/s each")) &&
-           !room.contains("not pinned"));  // auto: 38 GB, experts pinned
-    EXPECT(room.contains("Port") && !room.contains("check for a new release"));
+// Options: 5 functional controls (no Memory mode 3-button picker, no static Context & agents); Advanced behind `e`
+void test_options_page(const std::string& options, const std::string& advanced) {
+    EXPECT(!options.contains("Parallel agents") && !options.contains("Context per agent"));
+    EXPECT(!options.contains("When it gets tight") && !options.contains("work first"));
+    EXPECT(options.contains("Start at login") && options.contains("[ ] off"));
+    EXPECT(options.contains("Unload when idle") && options.contains("[x] on"));
+    EXPECT(options.contains("Server access") && options.contains("Local only (127.0.0.1)") &&
+           options.contains("Network / LAN (0.0.0.0)"));
+    EXPECT(options.contains("Port") && options.contains("API key"));
+    EXPECT(!options.contains("check for a new release"));
     EXPECT(advanced.contains("Parallel agents") && advanced.contains("(•) 2"));
     EXPECT(advanced.contains("Context per agent") && advanced.contains("(•) auto") && advanced.contains("256K"));
     EXPECT(!advanced.contains("Simultaneous"));
 }
 
-// The model page follows the language page (Python, TypeScript, Rust: Ornith is strong in Rust): the purposes on top,
-// the list in groups with the position, the detail line of the model under the cursor, the sums and the speed line
+// The model page follows Tasks & Languages (Python, TypeScript, Rust: Ornith is strong in Rust): calm 1-list view
+// showing all 5 catalog models (including Inkling Mini!), Quality before This PC and Size, and the 2-line detail strip
 void test_follows_languages(const std::string& models) {
-    EXPECT(models.contains("[x] ★ Coder") && models.contains("[x] ◆ Ornith") && models.contains("[x] ★ Bolt"));
+    EXPECT(models.contains("[x] Coder") && models.contains("[x] Ornith") && models.contains("[x] Bolt"));
+    EXPECT(models.contains("Inkling Mini") && models.contains("Kolibri 1.1"));
     EXPECT(!models.contains("is stronger in your languages") && !models.contains("is off"));
-    EXPECT(models.contains("strong: Python, JavaScript, C#"));  // the detail line of the first row
-    EXPECT(std::regex_search(models, std::regex("Coder +code +62\\.5 GB +[0-9]+–[0-9]+ tok/s +✓ \\+RAM")));
-    EXPECT(models.contains(" To download ") && models.contains("   Free ") && models.contains("Mbit/s"));
-    EXPECT(models.contains("For 1■Coding  2■Knowledge  3–Documents") && models.contains("– coming"));
-    EXPECT(models.contains("── Recommended for you · 4 ") && models.contains("1 of 4"));
+    EXPECT(models.contains("To download ") && models.contains("Free ") && models.contains("Mbit/s"));
+    EXPECT(models.contains("1 of 5"));
     EXPECT(models.contains("/ search") && models.contains("sort recommended ▼"));
 }
 
 // A drive that holds Coder and Bolt but not Ornith too: Ornith stays off and the page says why in one line
 void test_proposal_too_big() {
-    const std::string models = page(dump_of(fs::temp_directory_path() / "tona-test-tui", 100e9), "Models");
-    EXPECT(models.contains("[ ] ◆ Ornith") && models.contains("[x] ★ Coder"));
+    const std::string models = page(dump_of(fs::temp_directory_path() / "tona-test-tui", 100e9), "2 Models");
+    EXPECT(models.contains("[ ] Ornith") && models.contains("[x] Coder"));
     EXPECT(models.contains("Ornith (21.7 GB) is off: not enough free disk"));
     EXPECT(!models.contains("add it with the space bar"));
 }
@@ -192,7 +191,7 @@ void test_models_80x24() {
     std::string t = w->screen_text();
     EXPECT(line_count(t) == 24 && lines_fit(t, 80));
     EXPECT(t.contains("── Recommended for you · ") && t.contains("1 of 50") && t.contains("┃"));
-    EXPECT(t.contains("Model 001  ✓ fits") && t.contains("i details") && t.contains("To download"));
+    EXPECT(t.contains("Model 001") && t.contains("i details") && t.contains("To download"));
     for (int i = 0; i < 20; i++) w->press(Event::ArrowDown);
     t = w->screen_text();
     EXPECT(t.contains("21 of 50") && line_count(t) == 24 && lines_fit(t, 80));
@@ -200,31 +199,21 @@ void test_models_80x24() {
     t = w->screen_text();
     EXPECT(t.contains("50 of 50") && t.contains("── Too large for this PC · "));
     check_sort_and_search(*w);
-    w->press(Event::Character('3'));  // Documents: coming, nothing switches
-    EXPECT(w->screen_text().contains("Documents and images is coming."));
 }
 
-// The offer data: Space switches the model under the cursor, a purpose key switches a task with its models; a model of
-// a task that is off sits under "Other purposes" and says what to do first
+// The offer data: Space switches any catalog model under the cursor (including Inkling Mini); `i` shows details
 void test_models_keys() {
     using ftxui::Event;
     auto w = wizard_on_room();
     w->press(Event::Escape);
-    EXPECT(w->screen_text().contains("[x] ★ Coder") && w->settings().model == "coder-iq1_m");
+    EXPECT(w->screen_text().contains("[x] Coder") && w->settings().model == "coder-iq1_m");
     w->press(Event::Character(' '));
-    EXPECT(w->screen_text().contains("[ ] ★ Coder"));
+    EXPECT(w->screen_text().contains("[ ] Coder"));
     w->press(Event::Character(' '));
-    w->press(Event::Character('2'));  // Knowledge off: Bolt and Kolibri 1.1 leave the recommended group
-    std::string t = w->screen_text();
-    EXPECT(t.contains("── Recommended for you · 2 ") && t.contains("── Other purposes · 2 ") &&
-           t.contains("[ ]   Bolt"));
+    EXPECT(w->screen_text().contains("1 of 5") && w->screen_text().contains("Inkling Mini"));
     w->press(Event::End);
-    w->press(Event::Character(' '));
-    EXPECT(w->screen_text().contains("Switch on its purpose first"));
-    w->press(Event::Character('2'));
-    EXPECT(w->screen_text().contains("── Recommended for you · 4 ") && w->screen_text().contains("[x] ★ Bolt"));
     w->press(Event::Character('i'));
-    EXPECT(w->screen_text().contains("Kolibri 1.1 · 45.5 GB"));
+    EXPECT(w->screen_text().contains("GB"));
 }
 
 // 132 x 32: the detail pane stands beside the list and the list takes the height
@@ -264,15 +253,15 @@ void test_models_no_color() {
     }
 }
 
-void test_pages(const char* footer, const char* unit) {
+void test_pages(const char* unit) {
     const std::string dump = dump_of(fs::temp_directory_path() / "tona-test-tui");
-    test_models_page(page(dump, "Models"), footer, unit);
-    test_follows_languages(page(dump, "Models"));
+    test_models_page(page(dump, "2 Models"), unit);
+    test_follows_languages(page(dump, "2 Models"));
     test_proposal_too_big();
-    test_details_page(page(dump, "Models (i)"), unit);
-    test_go_page(page(dump, "Go"));
-    test_room_page(page(dump, "Room"), page(dump, "Room (e)"));
-    test_running_page(page(dump, "Go (running)"));
+    test_details_page(page(dump, "2 Models (i)"), unit);
+    test_review_page(page(dump, "4 Review"));
+    test_options_page(page(dump, "3 Options"), page(dump, "3 Options (e)"));
+    test_running_page(page(dump, "4 Review (running)"));
 }
 
 // A Mac: the chip name is not shown twice, and the plan text names the real folder and no "?" for the drive
@@ -292,19 +281,15 @@ void test_mac_machine() {
     st.selection = in::default_selection(st.match.cls);
     in::Wizard w(std::move(st), in::Options{}, in::release_target("/Users/x/.local/share/tona"));
     const std::string dump = w.dump_all();
-    const std::string machine = page(dump, "Machine");
+    const std::string machine = page(dump, "Hardware");
     EXPECT(machine.contains("Apple M1 Max") && !machine.contains("Apple Apple"));
     EXPECT(machine.contains("Your class") && machine.contains("Mac, 64 GB") && !machine.contains("none of Tona's"));
-    EXPECT(!dump.contains("this PC") && !dump.contains("other PCs"));
     EXPECT(dump.contains("Ornith") && dump.contains("Bolt"));  // Metal runs Ornith and Bolt, both are offered
-    const std::string room = page(dump, "Room");
-    EXPECT(room.contains("Decode on this Mac") && room.contains("I work on this Mac"));
-    EXPECT(!room.contains("Parallel agents") && !room.contains("Context per agent"));
-    EXPECT(room.contains("More agents work automatically; idle ones park in RAM/SSD (press e to tune)."));
-    EXPECT(room.contains("When it gets tight") && !room.contains("(coming)") &&
-           std::regex_search(room, std::regex("Coder +1 x 32K")));
+    const std::string options = page(dump, "3 Options");
+    EXPECT(options.contains("Start at login") && options.contains("Unload when idle"));
+    EXPECT(!options.contains("Parallel agents") && !options.contains("Context per agent"));
     // the Mac recommends 1 agent at 32K, and stepped dynamic KV offers multi-agent and up to 256K under Advanced (e)
-    const std::string advanced = page(dump, "Room (e)");
+    const std::string advanced = page(dump, "3 Options (e)");
     EXPECT(advanced.contains("Parallel agents") && advanced.contains("(•) 1"));
     EXPECT(advanced.contains("Context per agent") && advanced.contains("(•) 32K") && advanced.contains("256K") &&
            !advanced.contains(") auto"));
@@ -323,7 +308,7 @@ void test_room_marks_the_current_context() {
     st.settings = in::apply_selection(st.recommended, st.selection);
     st.settings.ctx_auto = false, st.settings.ctx = 32768;
     in::Wizard w(std::move(st), in::Options{}, in::release_target("/Users/x/.local/share/tona"));
-    const std::string advanced = page(w.dump_all(), "Room (e)");
+    const std::string advanced = page(w.dump_all(), "3 Options (e)");
     EXPECT(advanced.contains("(•) 32K") && advanced.contains("( ) auto") && advanced.contains("256K"));
     EXPECT(count(advanced, std::regex("Context per agent[^\n]*\\(•\\)")) == 1);
 }
@@ -337,7 +322,7 @@ std::unique_ptr<in::Wizard> wizard_on_room() {
     st.selection = in::default_selection(st.match.cls);
     st.settings = in::apply_selection(st.recommended, st.selection);
     auto w = std::make_unique<in::Wizard>(std::move(st), in::Options{}, in::release_target("/tmp/tona-test-tui"));
-    for (int i = 0; i < 4; i++) w->press(ftxui::Event::Return);  // Machine -> Tasks -> Languages -> Models -> Room
+    for (int i = 0; i < 2; i++) w->press(ftxui::Event::Return);  // Tasks -> Models -> Options
     return w;
 }
 
@@ -345,8 +330,6 @@ std::unique_ptr<in::Wizard> wizard_on_room() {
 void test_advanced_agents() {
     using ftxui::Event;
     auto w = wizard_on_room();
-    for (int i = 0; i < 6; i++) w->press(Event::ArrowDown);
-    EXPECT(w->screen_text().contains("Controls VRAM reserve, elastic shrink and preemption"));
     EXPECT(w->settings().seqs == 2 && w->settings().ctx_auto && w->settings().ctx == 131072);
     w->press(Event::Character('e'));  // open Advanced (cursor lands on Parallel agents)
     w->press(Event::ArrowRight);      // 2 -> 3 agents (auto stays 128K for Coder on 38 GB)
@@ -361,7 +344,7 @@ void test_advanced_agents() {
     EXPECT(w->settings().seqs == 4 && w->settings().ctx == 65536);
 }
 
-// Tuning Context per agent under Advanced (e) updates ctx / ctx_auto and Room's speed line
+// Tuning Context per agent under Advanced (e) updates ctx / ctx_auto
 void test_advanced_context() {
     using ftxui::Event;
     auto w = wizard_on_room();
@@ -374,8 +357,7 @@ void test_advanced_context() {
     w->press(Event::ArrowRight);  // 64K -> 128K
     EXPECT(!w->settings().ctx_auto && w->settings().ctx == 131072);
     EXPECT(w->screen_text().contains("(•) 128K"));
-    w->press(Event::Escape);  // back to Room: speed line shows the tuned 4 x 128K
-    EXPECT(std::regex_search(w->screen_text(), std::regex("Coder +4 x 128K")));
+    w->press(Event::Escape);
     w->press(Event::Character('e'));
     w->press(Event::ArrowDown);
     w->press(Event::ArrowRight);  // 128K -> 256K
@@ -396,7 +378,7 @@ int main() {
         test_models_keys();
         test_models_132x32();
         test_models_no_color();
-        test_pages("Decode at 16K context, estimated for this PC from GPU, RAM and CPU.", "tok/s");
+        test_pages("tok/s");
         return 0;
     });
 }

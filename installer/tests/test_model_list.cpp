@@ -234,6 +234,35 @@ void test_theme() {
     EXPECT(style_of(Role::Selected, false).inverse && style_of(Role::Bad, false).bold);
 }
 
+void test_calm_one_list_view() {
+    list::ListInput in;
+    in.calm = true;
+    in.boxes = true;
+    in.status_col = "Task";
+    in.purposes = {{"coding", "Coding", "code", true}, {"knowledge", "Knowledge", "know", true}};
+    list::Item rec;
+    rec.id = "inkling", rec.name = "Inkling Mini", rec.purposes = {"coding"}, rec.recommended_for = {"coding"};
+    rec.size_gb = 11.9, rec.speed = 70, rec.speed_text = "~70 tok/s", rec.fit = list::Fit::Vram;
+    rec.quality_bars = 5, rec.quality_text = "90 %", rec.marked = true;
+    rec.detail_summary = "Rust 90 % · Python 89 %", rec.detail_note = "Fits in VRAM.";
+    list::Item unfit;
+    unfit.id = "big", unfit.name = "Big Model", unfit.purposes = {"knowledge"};
+    unfit.size_gb = 45.5, unfit.fit = list::Fit::TooLarge, unfit.unfit_text = "needs 64 GB";
+    unfit.quality_bars = 5, unfit.quality_text = "DE·EN";
+    in.items = {unfit, rec};
+    list::ListState st;
+    const list::ListView v = list::layout(in, st, 80, 6);
+    EXPECT(joined(v.rows[0]).contains("Model") && joined(v.rows[0]).contains("Quality") &&
+           joined(v.rows[0]).find("Quality") < joined(v.rows[0]).find("This PC"));
+    EXPECT(joined(v.rows[1]).contains("[x] Inkling Mini") && joined(v.rows[1]).contains("█████") &&
+           joined(v.rows[1]).contains("90 %"));
+    EXPECT(joined(v.rows[2]).contains("───"));  // hairline separator between recommended and others
+    EXPECT(joined(v.rows[3]).contains("—") && joined(v.rows[3]).contains("needs 64 GB"));
+    const std::vector<list::Line> strip = list::detail_strip(rec, 80);
+    EXPECT(strip.size() == 2 && joined(strip[0]).contains("Inkling Mini  Rust 90 %") &&
+           joined(strip[1]).contains("Fits in VRAM."));
+}
+
 }  // namespace
 
 int main() {
@@ -250,5 +279,6 @@ int main() {
         test_cursor_leaves_a_hidden_model();
         test_detail();
         test_theme();
+        test_calm_one_list_view();
     });
 }

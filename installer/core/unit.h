@@ -7,6 +7,7 @@
 // no swap, restart on failure at most three times in ten minutes.
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <utility>
 #include <vector>
@@ -25,7 +26,8 @@ struct UnitSpec {
     int port = 8662;
     int ctx = 262144;
     int seqs = 2;
-    double ram_gb = 0;  // TONA_RAM_GB and, as bytes, MemoryMax
+    int64_t idle_unload_s = 0;  // TONA_IDLE_UNLOAD_S / --idle-unload; 0: keep weights loaded
+    double ram_gb = 0;          // TONA_RAM_GB and, as bytes, MemoryMax
     double vram_gb = 0;
     double prompt_cache_gb = 16;
     bool oea = true;

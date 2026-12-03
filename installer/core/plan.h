@@ -12,6 +12,9 @@
 
 namespace tona::install {
 
+// Default idle timeout before unloading weights from VRAM when `idle_unload` is enabled (seconds)
+constexpr int64_t kDefaultIdleUnloadS = 300;
+
 // everything the installer decides; written to work/tona.conf (config.h)
 struct Settings {
     double ram_gb = 0;                  // RAM the engine may use, page cache included (TONA_RAM_GB, MemoryMax)
@@ -25,7 +28,7 @@ struct Settings {
     std::string model_from;             // existing download to verify and link instead of downloading (not saved)
     // What the user chose on the pages (flow.h). `model` stays the one the server starts with; `models` are all that
     // are downloaded (empty: only `model`).
-    std::vector<std::string> models, languages;
+    std::vector<std::string> models, languages, knowledge_languages;
     std::string use = "desktop";        // "desktop": the user works on this PC, "server": only for Tona (room.h)
     std::string priority = "balanced";  // "work", "balanced", "tona": who has priority in a shortage (room.h)
     int ctx = 262144;                   // context per agent; with ctx_auto the module's plan (TONA_CTX)
@@ -36,6 +39,7 @@ struct Settings {
     bool clock_hold = false;  // keep the GPU clock up between requests (TONA_CLOCK_HOLD): the user's choice, off
     bool api_key = true;      // key for the API (~/.config/tona/api-key)
     bool service = false;     // service that starts with the login
+    bool idle_unload = true;  // unload model weights from VRAM after idle (TONA_IDLE_UNLOAD_S)
     bool unit = true;         // release: write the service unit or login agent (false: --no-service)
     bool shell = true;        // the command tona in ~/.local/bin
     bool modify_path = true;  // with it: put ~/.local/bin on PATH in the shell profiles (shell_path.h)

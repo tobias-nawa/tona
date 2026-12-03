@@ -38,13 +38,18 @@ struct Item {
     double size_gb = 0;
     double speed = 0;        // decode tok/s, 0: unknown (sort key)
     std::string speed_text;  // what the row shows; empty: not measured
-    int added = 0;           // order of arrival, larger is newer
+    std::string unfit_text;  // shown in the speed column when fit == Fit::TooLarge (e.g. "needs 64 GB")
+    int quality_bars = 0;    // 0..5 filled blocks for the Quality column
+    std::string quality_text;
+    int added = 0;  // order of arrival, larger is newer
     bool is_new = false;
-    bool marked = false;       // the user switched it on
-    std::string state;         // one word at the end of the row ("running", "installed"); may be empty
-    std::string issue;         // "#49" for a model that is being built in
-    std::string license, why;  // `why`: the one line shown under the list
-    std::vector<Fact> facts;   // the rest of the detail pane
+    bool marked = false;         // the user switched it on
+    std::string state;           // one word at the end of the row ("running", "installed"); may be empty
+    std::string issue;           // "#49" for a model that is being built in
+    std::string license, why;    // `why`: the one line shown under the list
+    std::string detail_summary;  // line 1 of the quiet 2-line detail strip
+    std::string detail_note;     // line 2 of the quiet 2-line detail strip
+    std::vector<Fact> facts;     // the rest of the detail pane
 };
 
 struct Purpose {
@@ -59,6 +64,8 @@ struct ListInput {
     std::vector<Purpose> purposes;
     std::string machine;  // "16 GB VRAM, 64 GB RAM": the detail pane says what "fits" refers to
     bool boxes = true;    // a [x] column for the models the user switches on; false where nothing is switched
+    bool calm = false;    // 1-list calm layout: Quality before Speed and Size, hairline separator after recommended
+    std::string status_col = "Task";  // header for the last column in calm mode ("Task" or "Status")
 };
 
 // What survives between two frames
@@ -139,5 +146,7 @@ std::string pad_left(const std::string& s, int width);  // the same, right align
 std::vector<Line> detail(const Item& m, const ListInput& in, int width);
 // The one line under the list at 80 columns
 Line detail_line(const Item& m, int width);
+// The quiet 2-line detail strip under the calm model list
+std::vector<Line> detail_strip(const Item& m, int width);
 
 }  // namespace tona::install::list

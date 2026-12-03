@@ -38,10 +38,15 @@ void normalize(Selection& sel, const std::string& cls) {
         for (const std::string& m : offered(t.id, cls))
             if (contains(sel.models, m) && !contains(models, m)) models.push_back(m);
     }
-    std::vector<std::string> langs;
+    for (const offer::ModelCard& c : offer::model_cards())
+        if (c.listed && contains(sel.models, c.id) && !contains(models, c.id)) models.push_back(c.id);
+    std::vector<std::string> langs, klangs;
     for (const offer::Language& l : offer::languages())
         if (contains(sel.languages, l.id)) langs.push_back(l.id);
-    sel.tasks = tasks, sel.models = models, sel.languages = langs;
+    for (const KnowledgeLanguage& l : knowledge_languages())
+        if (contains(sel.knowledge_languages, l.id)) klangs.emplace_back(l.id);
+    sel.tasks = std::move(tasks), sel.models = std::move(models);
+    sel.languages = std::move(langs), sel.knowledge_languages = std::move(klangs);
 }
 
 void flip(std::vector<std::string>& v, const std::string& id) {
@@ -143,6 +148,12 @@ HwMatch match_pc_class(const Hardware& h) {
 
 }  // namespace
 
+const std::vector<KnowledgeLanguage>& knowledge_languages() {
+    static const std::vector<KnowledgeLanguage> kLangs = {
+        {"en", "English"}, {"de", "German"}, {"fr", "French"}, {"es", "Spanish"}};
+    return kLangs;
+}
+
 bool contains(const std::vector<std::string>& v, const std::string& id) {
     return std::find(v.begin(), v.end(), id) != v.end();
 }
@@ -158,6 +169,7 @@ Selection default_selection(const std::string& cls) {
     Selection sel;
     for (const char* t : {"coding", "knowledge"})
         if (offer::offer_for(t, cls)) toggle_task(sel, t, cls);
+    if (contains(sel.tasks, "knowledge")) sel.knowledge_languages = {"en"};
     return sel;
 }
 
@@ -187,8 +199,17 @@ void toggle_language(Selection& sel, const std::string& language) {
     sel.languages = std::move(langs);
 }
 
+void toggle_knowledge_language(Selection& sel, const std::string& language) {
+    flip(sel.knowledge_languages, language);
+    std::vector<std::string> klangs;
+    for (const KnowledgeLanguage& l : knowledge_languages())
+        if (contains(sel.knowledge_languages, l.id)) klangs.emplace_back(l.id);
+    sel.knowledge_languages = std::move(klangs);
+}
+
 bool toggle_model(Selection& sel, const std::string& model, const std::string& cls) {
-    if (!offered_by_chosen_task(sel, model, cls)) return false;
+    const offer::ModelCard* card = offer::model_card(model);
+    if (!offered_by_chosen_task(sel, model, cls) && (!card || !card->listed)) return false;
     flip(sel.models, model);
     normalize(sel, cls);
     return true;
@@ -207,21 +228,21 @@ std::vector<TaskModels> task_models(const Selection& sel, const std::string& cls
 
 bool needs_languages(const Selection& sel) { return contains(sel.tasks, "coding"); }
 
-std::vector<Page> page_order(const Selection& sel) {
-    std::vector<Page> p = {Page::Machine, Page::Tasks};
-    if (needs_languages(sel)) p.push_back(Page::Languages);
-    for (Page x : {Page::Models, Page::Room, Page::Go}) p.push_back(x);
+std::vector<Page> page_order(const Selection&, bool show_machine) {
+    std::vector<Page> p;
+    if (show_machine) p.push_back(Page::Machine);
+    for (Page x : {Page::Tasks, Page::Models, Page::Options, Page::Review}) p.push_back(x);
     return p;
 }
 
-Page next_page(Page from, const Selection& sel) {
-    const std::vector<Page> p = page_order(sel);
+Page next_page(Page from, const Selection& sel, bool show_machine) {
+    const std::vector<Page> p = page_order(sel, show_machine);
     const auto it = std::find(p.begin(), p.end(), from);
     return it == p.end() || it + 1 == p.end() ? from : *(it + 1);
 }
 
-Page prev_page(Page from, const Selection& sel) {
-    const std::vector<Page> p = page_order(sel);
+Page prev_page(Page from, const Selection& sel, bool show_machine) {
+    const std::vector<Page> p = page_order(sel, show_machine);
     const auto it = std::find(p.begin(), p.end(), from);
     return it == p.end() || it == p.begin() ? from : *(it - 1);
 }
@@ -250,6 +271,15 @@ std::vector<std::string> proposed_models(const Selection& sel, const std::string
     std::vector<std::string> out;
     for (const LanguageProposal& p : language_proposals(sel, cls))
         if (!contains(out, p.model) && offered_by_chosen_task(sel, p.model, cls)) out.push_back(p.model);
+    if (contains(sel.tasks, "knowledge")) {
+        auto add_if_offered = [&](const std::string& id) {
+            if (!contains(out, id) && contains(offered("knowledge", cls), id)) out.push_back(id);
+        };
+        if (contains(sel.knowledge_languages, "en")) add_if_offered("nemotron-bolt-74b-a9b-24gb");
+        if (contains(sel.knowledge_languages, "de")) add_if_offered("kolibri-1.1-q4_k_m");
+        if (contains(sel.knowledge_languages, "fr") || contains(sel.knowledge_languages, "es"))
+            add_if_offered("ministral-3-14b");
+    }
     return out;
 }
 
@@ -280,6 +310,7 @@ std::string resolve_model(const std::string& name) {
 
 Settings apply_selection(Settings s, const Selection& sel) {
     s.languages = sel.languages;
+    s.knowledge_languages = sel.knowledge_languages;
     if (sel.models.empty()) return s;  // a platform without offer data keeps what its module recommends
     s.models = sel.models, s.model = primary_model(sel);
     s.drafter = default_drafter(s.model);
@@ -381,7 +412,11 @@ Selection selection_from_settings(const Settings& s, const std::string& cls) {
     NamedChoice named;
     named.models = models_of(s);
     named.languages = s.languages;
-    if (selection_from_names(named, cls, sel, err) && !sel.models.empty()) return sel;
+    if (selection_from_names(named, cls, sel, err) && !sel.models.empty()) {
+        sel.knowledge_languages = s.knowledge_languages;
+        if (sel.knowledge_languages.empty() && contains(sel.tasks, "knowledge")) sel.knowledge_languages = {"en"};
+        return sel;
+    }
     return default_selection(cls);
 }
 
