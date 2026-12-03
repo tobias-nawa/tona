@@ -2,7 +2,7 @@
 
 Your local AI Assistant for the Desktop PC.
 
-No single local model fits every task and every machine. Pick what you do — coding with agents, research, or multilingual knowledge — and Tona recommends models that fit your exact GPU VRAM and system RAM continuously, spreading large MoE models across VRAM, RAM, and SSD so they run fast from 8 GB / 12 GB desktop GPUs and 16 GB+ Macs up to flagship workstations.
+No single local model fits every task and every machine. Pick what you do — coding with agents, research, or multilingual knowledge — and Tona recommends models that fit your exact GPU memory and system RAM continuously, spreading large models across GPU memory, system RAM, and SSD so they run fast from 8 GB / 12 GB desktop GPUs and 16 GB+ Macs up to flagship workstations.
 
 ![tona, the control centre](docs/images/tona-start.png)
 
@@ -30,13 +30,13 @@ Invoke-WebRequest https://github.com/tobias-nawa/tona/releases/latest/download/w
 
 ## Hardware
 
-Tona ships native GPU backends for **AMD HIP**, **NVIDIA CUDA**, and **Apple Metal**, sized continuously to your VRAM and RAM (no fixed hardware buckets):
+Tona ships native GPU support for **AMD**, **NVIDIA**, and **Apple Silicon**, automatically sized to your GPU memory and RAM:
 
 | Platform | GPU backend | Minimum memory | Notes |
 |---|---|---|---|
-| Linux (AMD Radeon RX 7700/7800 XT / 9060 XT / 9070 / R9700) | HIP (`gfx1101` / `gfx1200` / `gfx1201`) | 8–16 GB VRAM + 16 GB+ RAM | [Reference platform](docs/backends/reference-platform.md) |
-| Linux & Windows (NVIDIA RTX 30 / 40 / 50 series) | CUDA (`sm_80` / `sm_86` / `sm_89` / `sm_120`) | 8–24 GB VRAM + 16 GB+ RAM | [Linux](docs/install.md#linux-nvidia), [Windows](docs/use/windows.md) |
-| macOS (Apple Silicon M1–M5) | Metal | 16 GB+ unified memory | [macOS guide](docs/use/macos.md) |
+| Linux (AMD Radeon RX 7700/7800 XT / 9060 XT / 9070 / R9700) | AMD ROCm/HIP | 8–16 GB VRAM + 16 GB+ RAM | [Reference platform](docs/backends/reference-platform.md) |
+| Linux & Windows (NVIDIA RTX 30 / 40 / 50 series) | NVIDIA CUDA | 8–24 GB VRAM + 16 GB+ RAM | [Linux](docs/install.md#linux-nvidia), [Windows](docs/use/windows.md) |
+| macOS (Apple Silicon M1–M5) | Apple Metal | 16 GB+ unified memory | [macOS guide](docs/use/macos.md) |
 
 Other hardware: tell your coding agent "optimize Tona for my hardware" ([docs/contribute/optimize-for-your-hardware.md](docs/contribute/optimize-for-your-hardware.md)).
 
@@ -49,7 +49,9 @@ Other hardware: tell your coding agent "optimize Tona for my hardware" ([docs/co
 | `tona` | control centre; starts the guided setup when nothing is installed yet |
 | `tona setup` | run the guided setup again (tasks, languages, models, options) |
 | `tona start` / `stop` / `restart` | start, stop, or restart the local server |
-| `tona status`, `api`, `models`, `models get`, `use`, `config`, `licence`, `accept`, `doctor` | status, API endpoints & key, model downloads, model switch, settings, licences, checks |
+| `tona status` / `api` / `doctor` | server status, API endpoints & key, system checks |
+| `tona models` / `models get` / `use` | list, download, or switch models |
+| `tona config` / `licence` / `accept` | settings and model licences |
 | `tona claude` / `opencode` / `junie` / `pi` | launch a coding agent against the local server in the current folder |
 | `tona update` | check for a new release, install it, restart, or roll back |
 | `tona autostart on` / `off` / `status` | start the server at login |
@@ -68,7 +70,7 @@ Six launch models, all running across AMD HIP, NVIDIA CUDA, and Apple Metal. Mod
 |---|---|---|
 | **Inkling 2 Mini** | 11.9 GB | Best overall coding and agent tool calls; runs from 8 GB VRAM |
 | **Ornith 1.5 35B-A3B** | 21.7 GB | Fastest coding and quick agent turns; runs from 8 GB VRAM |
-| **Coder** | 62.5 GB | Strong C# and large-repository coding (64 GB RAM) |
+| **Coder** | 62.5 GB | Large coding model for 64 GB RAM PCs; strong in C#, Python, and JavaScript; faster decode on 16–24 GB GPUs |
 | **Ministral 3 14B Instruct** | 8.2 GB | Compact multilingual assistant (EN, FR, ES, DE+); fits in 12 GB VRAM & 16 GB Macs |
 | **Nemotron 3.5 Bolt 74B** | 23.0 GB | Deep English knowledge, research, and long documents |
 | **Kolibri 1.1** | 45.5 GB | German and English reasoning and RAG (64 GB RAM / Mac) |
