@@ -5,13 +5,16 @@
 #include <stdexcept>
 
 #include "backends/cuda/kernels/attn.h"
+#include "backends/cuda/kernels/decode_fast.h"
 #include "backends/cuda/kernels/deltanet.h"
 #include "backends/cuda/kernels/matvec.h"
 #include "backends/cuda/kernels/moe_ops.h"
 #include "backends/cuda/kernels/ops.h"
 #include "backends/cuda/kernels/q4_ops.h"
+#include "backends/cuda/kernels/q4_qsa_score.h"
 #include "backends/cuda/offload_split.h"
 #include "backends/cuda/q4_dense_mv.h"
+#include "backends/cuda/q4_ple.h"
 #include "backends/cuda/q4_runner.h"
 #include "base/stall.h"
 
@@ -36,9 +39,12 @@ void Q4Runner::encode_gr(const DevGR& gr, float* inj_out, int nb) {
     if (!q4_is_float_mat(gr.down.type) || (inj_out && gr.inject.ptr() && !q4_is_float_mat(gr.inject.type))) {
         kern::launch_quantize_q8(sc_.xn.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.as<kern::Q8Meta>(), hcd, nb, st);
     }
-    kern::launch_matvec(gr.down.type, q4_dense_mv(gr.down, sc_, sc_.xn.as<float>(), sc_.hc_lo.as<float>(), nb), st);
     if (inj_out && gr.inject.ptr()) {
-        kern::launch_matvec(gr.inject.type, q4_dense_mv(gr.inject, sc_, sc_.xn.as<float>(), inj_out, nb), st);
+        kern::launch_f16_matvec_pair(gr.down.type,
+                                     q4_dense_mv(gr.down, sc_, sc_.xn.as<float>(), sc_.hc_lo.as<float>(), nb),
+                                     gr.inject.type, q4_dense_mv(gr.inject, sc_, sc_.xn.as<float>(), inj_out, nb), st);
+    } else {
+        kern::launch_matvec(gr.down.type, q4_dense_mv(gr.down, sc_, sc_.xn.as<float>(), sc_.hc_lo.as<float>(), nb), st);
     }
     kern::k_hc_silu_div<<<(nb * rank + 255) / 256, 256, 0, st>>>(sc_.hc_lo.as<float>(), nullptr, nb * rank,
                                                                  1.0f / static_cast<float>(hc));
@@ -98,10 +104,12 @@ void Q4Runner::encode_deltanet(int slot_idx, uint32_t l, uint32_t dn_idx, int nb
     cudaStream_t st = stream_.get();
     const DevDeltaNet& dn = w_.layers()[l].dn;
     const float* mx = sc_.mixed.as<float>();
-    kern::launch_matvec(dn.qkv.type, q4_dense_mv(dn.qkv, sc_, mx, sc_.qkv.as<float>(), nb), st);
-    kern::launch_matvec(dn.gate.type, q4_dense_mv(dn.gate, sc_, mx, sc_.dn_z.as<float>(), nb), st);
-    kern::launch_matvec(dn.beta.type, q4_dense_mv(dn.beta, sc_, mx, sc_.dn_beta.as<float>(), nb), st);
-    kern::launch_matvec(dn.alpha.type, q4_dense_mv(dn.alpha, sc_, mx, sc_.dn_alpha.as<float>(), nb), st);
+    kern::launch_matvec_pair(dn.qkv.type, dn.gate.type,
+                             {q4_dense_mv(dn.qkv, sc_, mx, sc_.qkv.as<float>(), nb), dn.gate.ptr(),
+                              sc_.dn_z.as<float>(), dn.gate.row_bytes, 0, static_cast<int>(dn.gate.out_rows)},
+                             st);
+    kern::launch_f16_matvec_pair(dn.beta.type, q4_dense_mv(dn.beta, sc_, mx, sc_.dn_beta.as<float>(), nb),
+                                 dn.alpha.type, q4_dense_mv(dn.alpha, sc_, mx, sc_.dn_alpha.as<float>(), nb), st);
 
     const int kd = static_cast<int>(h_.dn_k_dim());
     const int vd = static_cast<int>(h_.dn_v_dim());
@@ -170,11 +178,13 @@ void Q4Runner::encode_qsa_proj(int slot_idx, uint32_t l, uint32_t qsa_idx, int n
     const int nkv = static_cast<int>(h_.n_head_kv);
     const int hd = static_cast<int>(h_.head_dim);
     const float* mx = sc_.mixed.as<float>();
-    kern::launch_matvec(qsa.idx_k.type, q4_dense_mv(qsa.idx_k, sc_, mx, sc_.idx_k_raw.as<float>(), nb), st);
+    kern::launch_f16_matvec_pair(qsa.idx_k.type, q4_dense_mv(qsa.idx_k, sc_, mx, sc_.idx_k_raw.as<float>(), nb),
+                                 qsa.idx_q.type, q4_dense_mv(qsa.idx_q, sc_, mx, sc_.idx_q.as<float>(), nb), st);
     kern::launch_matvec(qsa.q.type, q4_dense_mv(qsa.q, sc_, mx, sc_.qfull.as<float>(), nb), st);
-    kern::launch_matvec(qsa.k.type, q4_dense_mv(qsa.k, sc_, mx, sc_.k.as<float>(), nb), st);
-    kern::launch_matvec(qsa.v.type, q4_dense_mv(qsa.v, sc_, mx, sc_.v.as<float>(), nb), st);
-    kern::launch_matvec(qsa.idx_q.type, q4_dense_mv(qsa.idx_q, sc_, mx, sc_.idx_q.as<float>(), nb), st);
+    kern::launch_matvec_pair(qsa.k.type, qsa.v.type,
+                             {q4_dense_mv(qsa.k, sc_, mx, sc_.k.as<float>(), nb), qsa.v.ptr(), sc_.v.as<float>(),
+                              qsa.v.row_bytes, 0, static_cast<int>(qsa.v.out_rows)},
+                             st);
     if (nb > 1) {
         const int64_t sl_off = static_cast<int64_t>(slot_idx) * layout_.n_qsa + qsa_idx;
         float* di = pend_idx_k_.as<float>() + sl_off * backend::BMAX * h_.idx_dim;
@@ -248,7 +258,7 @@ void Q4Runner::encode_qsa(int slot_idx, uint32_t l, uint32_t qsa_idx, int nb) {
                           static_cast<int>(h_.idx_top_k),
                           sc_.score_stride,
                           sc_.max_cells};
-    kern::k_qsa_score_blocks<<<dim3((sc_.score_stride + 255) / 256, nb), 256, 0, st>>>(sa);
+    kern::launch_qsa_score_blocks(sa, sc_.score_stride, nb, st);
     kern::k_qsa_topk_blocks<<<nb, 256, 0, st>>>(sa);
 
     kern::QsaSparseAttnArgs da{sc_.q.as<float>(),
@@ -285,8 +295,9 @@ void Q4Runner::encode_qsa(int slot_idx, uint32_t l, uint32_t qsa_idx, int nb) {
         kern::k_qsa_sparse_gen<<<dim3(nh, nb), 32, 0, st>>>(da);
     }
     const int aq = nh * hd;
-    kern::k_attn_gate<<<(nb * aq + 255) / 256, 256, 0, st>>>(sc_.attn_out.as<float>(), sc_.gate.as<float>(), nb * aq);
-    kern::launch_quantize_q8(sc_.attn_out.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.as<kern::Q8Meta>(), aq, nb, st);
+    kern::launch_attn_gate_q8(
+        {sc_.attn_out.as<float>(), sc_.gate.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.as<kern::Q8Meta>(), aq, nb},
+        st);
     kern::launch_matvec(qsa.o.type, q4_dense_mv(qsa.o, sc_, sc_.attn_out.as<float>(), sc_.y.as<float>(), nb), st);
 }
 
@@ -379,11 +390,13 @@ void Q4Runner::encode_layer_sh(uint32_t l, int nb) {
     const DevMoe& moe = w_.layers()[l].moe;
     const float* mx = sc_.mixed.as<float>();
     const int sff = static_cast<int>(h_.shexp_ff);
-    kern::launch_matvec(moe.shexp_gate.type, q4_dense_mv(moe.shexp_gate, sc_, mx, sc_.sh_g.as<float>(), nb), st);
-    kern::launch_matvec(moe.shexp_up.type, q4_dense_mv(moe.shexp_up, sc_, mx, sc_.sh_u.as<float>(), nb), st);
-    kern::k_silu_mul<<<(nb * sff + 255) / 256, 256, 0, st>>>(sc_.sh_g.as<float>(), sc_.sh_u.as<float>(),
-                                                             sc_.sh_act.as<float>(), nb * sff);
-    kern::launch_quantize_q8(sc_.sh_act.as<float>(), sc_.sh_xq.as<int8_t>(), sc_.sh_xmeta.as<kern::Q8Meta>(), sff, nb,
+    kern::launch_matvec_pair(moe.shexp_gate.type, moe.shexp_up.type,
+                             {q4_dense_mv(moe.shexp_gate, sc_, mx, sc_.sh_g.as<float>(), nb), moe.shexp_up.ptr(),
+                              sc_.sh_u.as<float>(), moe.shexp_up.row_bytes, 0, static_cast<int>(moe.shexp_up.out_rows)},
+                             st);
+    kern::launch_silu_mul_q8(false,
+                             {sc_.sh_g.as<float>(), sc_.sh_u.as<float>(), sc_.sh_act.as<float>(),
+                              sc_.sh_xq.as<int8_t>(), sc_.sh_xmeta.as<kern::Q8Meta>(), sff, nb},
                              st);
     kern::MatvecArgs sda = q4_dense_mv(moe.shexp_down, sc_, sc_.sh_act.as<float>(), sc_.sh_down.as<float>(), nb);
     sda.xq = sc_.sh_xq.as<int8_t>();
@@ -418,6 +431,12 @@ void Q4Runner::run_pass_offload(int slot_idx, int nb) {
     kern::k_bcast_hc<<<dim3((d + 255) / 256, nb), 256, 0, st>>>(sc_.emb.as<float>(), sc_.R.as<float>(), d,
                                                                 static_cast<int>(h_.n_hc), nb);
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
+        if (l == h_.ple_layer && !ple_rows_.empty()) {
+            dequant_ple_rows(model_, ple_rows_, nb, h_ple_.as<float>());
+            cuda_check(cudaMemcpyAsync(sc_.ple_emb.raw(), h_ple_.as<float>(),
+                                       static_cast<size_t>(nb) * h_.d * sizeof(float), cudaMemcpyHostToDevice, st),
+                       "q4 upload ple");
+        }
         offload_->lookahead().fence(st);
         exec_layer_pre(slot_idx, l, nb);
         offload_->copy_route_d2h(sc_.exp_ids.as<int>(), sc_.exp_w.as<float>(), sc_.xq.as<int8_t>(), sc_.xmeta.raw(), nb,
