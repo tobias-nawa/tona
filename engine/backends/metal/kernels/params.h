@@ -331,4 +331,9 @@ struct DsparkPickParams {
     float softcap;
 };
 
+// Ministral 3 kernels (kernels/ministral3.metal): NORM interleaved YaRN RoPE + Llama-4 query scale + KV store
+struct M3RopeParams {
+    uint nh, nkv, hd, n_rot, nb;
+};
+
 TONA_METAL_END
