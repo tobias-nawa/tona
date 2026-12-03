@@ -41,6 +41,15 @@ void test_multi_slot_routing() {
     EXPECT(&pool.add("ornith", true) == &second);
     EXPECT(&pool.active() == &second);
     EXPECT(pool.all().size() == 2);
+
+    const ModelPool& cpool = pool;
+    EXPECT(&cpool.active() == &second);
+    EXPECT(cpool.resolve("ornith") == &second);
+    EXPECT(cpool.resolve("nonexistent") == nullptr);
+
+    second.vision_encoder = true;
+    second.reset_runtime();
+    EXPECT(!second.vision_encoder && second.model == nullptr);
 }
 
 void test_request_model_field() {

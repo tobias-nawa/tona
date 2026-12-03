@@ -186,6 +186,16 @@ void test_loading_503_and_acquire_request_lease() {
     check(r_cnt && r_cnt->status == 503, "/v1/messages/count_tokens returns 503 when on-demand load fails");
     auto r_oai = cli.Post("/v1/chat/completions", "{}", "application/json");
     check(r_oai && r_oai->status == 503, "/v1/chat/completions returns 503 when on-demand load fails");
+
+    // Multi-model pool returns 404 for unknown model IDs in both OpenAI and Anthropic formats
+    ts.ctx.pool.set_default_identity("coder", "Coder");
+    ts.ctx.pool.add("ornith");
+    auto r_404_oai = cli.Post("/v1/chat/completions", R"({"model":"missing"})", "application/json");
+    check(r_404_oai && r_404_oai->status == 404, "/v1/chat/completions returns 404 for unknown model");
+    auto r_404_ant = cli.Post("/v1/messages", R"({"model":"missing"})", "application/json");
+    check(r_404_ant && r_404_ant->status == 404, "/v1/messages returns 404 for unknown model");
+    auto r_404_cnt = cli.Post("/v1/messages/count_tokens", R"({"model":"missing"})", "application/json");
+    check(r_404_cnt && r_404_cnt->status == 404, "/v1/messages/count_tokens returns 404 for unknown model");
 }
 
 }  // namespace
