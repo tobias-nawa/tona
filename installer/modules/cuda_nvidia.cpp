@@ -1,10 +1,11 @@
 // Module of the CUDA backend (engine/backends/cuda/): NVIDIA GPUs with compute capability 8.0 or newer, built for
-// sm_80, sm_89 and sm_120. Tier 3 (experimental): the backend runs the models, but no speed is measured on a machine
-// of the offer data's anchor, so the module gives no estimate (docs/backends/cuda.md).
+// sm_80, sm_89 and sm_120. Speeds are scaled from the measured RTX 4090 24 GiB suite
+// (research/measurements/2026-12-02-v1-rtx4090-suite.md).
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <format>
+#include <iterator>
 
 #include "core/context_plan.h"
 #include "core/model_memory.h"
@@ -18,13 +19,40 @@ namespace tona::install {
 namespace {
 
 constexpr double GB = 1e9;
-// The same models, the same int8 KV cache and the same expert pinning as the reference backend (the engine plans RAM
-// in backend/budget.h for every backend); unverified on CUDA beyond the bit-exact cross-check
-// (engine/backends/cuda/AGENTS.md): KV bytes per position and context (0.23 GB at 16K), the RAM at which all experts of
-// the Coder stay pinned
 constexpr double KV_BYTES_PER_POS = 0.23e9 / 16384;
 // Lowest compute capability the build targets (TONA_CUDA_ARCHS default "80;89;120")
 constexpr int kMinSm = 80;
+
+// Measured RTX 4090 24 GiB anchors (research/measurements/2026-12-02-v1-rtx4090-suite.md, 4K context medians)
+struct CudaAnchor {
+    const char* model;
+    double decode, prefill;
+    uint32_t context_tokens;
+    Traffic traffic;
+};
+constexpr CudaAnchor CUDA_ANCHORS[] = {
+    {"coder-iq1_m", 182.5, 2198.0, 4096, {3.52, 0.98, 25.2, 0}},
+    {"ornith-1.5-35b-a3b", 370.0, 8352.0, 4096, {1.17, 0.64, 20.5, 34e3}},
+    {"nemotron-bolt-74b-a9b-24gb", 214.4, 4271.0, 4096, {4.97, 0.30, 17.05, 13e3}},
+    {"inkling-2-mini-iq3_s", 145.4, 3712.0, 4096, {1.50, 0.62, 9.93, 24e3}},
+    {"kolibri-1.1-q4_k_m", 31.8, 77.2, 4096, {2.00, 0.70, 43.50, 20e3}},
+};
+
+Anchor cuda_anchor_of(const CudaAnchor& a) {
+    Anchor r;
+    // RTX 4090 24 GiB (1008 GB/s, 128 SMs), 49 GiB RAM, NVMe
+    r.machine = {1008.0, 128.0, 17.0, 42.0, 72.0, 2.65, 1.0, 1.0};
+    r.decode = a.decode, r.prefill = a.prefill, r.context_tokens = a.context_tokens;
+    r.label = "RTX 4090 24 GB";
+    return r;
+}
+
+double cuda_gpu_gbs(const Gpu* g) {
+    if (!g) return 0;
+    if (g->vram_total >= 22 * GB) return 1008.0;  // 24 GB+ flagship (RTX 3090 / 4090 / 5090 class)
+    if (g->vram_total >= 15 * GB) return 504.0;   // 16 GB class (RTX 4080 / 5060 Ti / 5070 Ti)
+    return 360.0;                                 // 12 GB class (RTX 3060 / 4070)
+}
 
 // "sm120" -> 120, 0 for anything else
 int sm_of(const std::string& arch) {
@@ -68,10 +96,27 @@ public:
         return plan_context({s.ram_gb, mem.pin_all_gb(), KV_BYTES_PER_POS, s.seqs});
     }
 
-    Estimate estimate(const Hardware&, const Settings&, const std::string& model) const override {
+    Estimate estimate(const Hardware& h, const Settings& s, const std::string& model) const override {
         Estimate e;
         e.model = model;
-        e.setup = "no speed is measured on the CUDA backend yet";
+        const auto* a = std::find_if(std::begin(CUDA_ANCHORS), std::end(CUDA_ANCHORS),
+                                     [&](const CudaAnchor& x) { return model == x.model; });
+        if (a == std::end(CUDA_ANCHORS)) {
+            e.setup = "this model has no measured speed on the CUDA backend yet";
+            return e;
+        }
+        const Gpu* g = pick(h);
+        Machine m;
+        m.gpu_gbs = cuda_gpu_gbs(g);
+        m.units = g && g->vram_total >= 22 * GB ? 128.0 : 64.0;
+        m.fast_gb = std::max(0.0, s.vram_gb - VRAM_BASE_GB - (s.seqs - 1) * VRAM_SEQ_GB);
+        const double kv = s.ctx * KV_BYTES_PER_POS * s.seqs / GB;
+        m.ram_gb = std::max(0.0, s.ram_gb - kv - RAM_OVERHEAD_GB);
+        m.ram_gbs = h.ram_gbs;
+        m.drive_gbs = h.disk_speed.measured ? h.disk_speed.seq_mb_s / 1000.0 : 2.6;
+        const bool same_class = g && g->vram_total >= 22 * GB && h.ram_total >= 45 * GB;
+        project(cuda_anchor_of(*a), m, a->traffic, same_class, e);
+        project_load(cuda_anchor_of(*a), m, a->traffic, {s.seqs, static_cast<double>(s.ctx)}, e);
         return e;
     }
 

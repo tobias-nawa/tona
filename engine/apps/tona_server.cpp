@@ -29,6 +29,7 @@
 #include "server/drafter_options.h"
 #include "server/http_util.h"
 #include "server/server_context.h"
+#include "watermark/detect.h"
 
 using tona::server::ServerContext;
 using tona::server::ServerOptions;
@@ -195,6 +196,7 @@ void load_all(ServerContext& ctx, const char* model_path) {
     ctx.pool.set_default_identity(ident.id, ident.display_name);
     c.chat = &tona::server::chat_format(c.model->chat_family());
     c.tok = std::make_unique<tona::Tokenizer>(c.model->gguf());
+    c.wm_gates = tona::watermark::gate_tables(*c.tok);
     load_tower(ctx, model_path);
     tona::server::Drafters dr = tona::server::make_drafters(*c.model, opt.dflash_path, opt.mtp_path);
     c.dg = std::move(dr.dflash_file), c.dfl = std::move(dr.dflash), c.mtp = std::move(dr.mtp);

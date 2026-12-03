@@ -68,26 +68,6 @@ jobs:
         with:
           path: ~/.cache/pre-commit
           key: pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
-      - name: Gates on the changes (strict)
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
-          PUSH_BEFORE: ${{ github.event.before }}
-        run: |
-          # Pull request: its base (the merged base tip, not the event SHA, #293). Push: the previous head; a new branch
-          # or a force push has none, then only the last commit.
-          from="$(scripts/pr-base.sh "$EVENT" "$BASE_REF")"
-          from="${from:-$PUSH_BEFORE}"
-          if [ -z "$from" ] || [ "$from" = 0000000000000000000000000000000000000000 ] || ! git cat-file -e "$from^{commit}"; then
-            from=HEAD~1
-          fi
-          # The first push of the public repository is one commit without a parent: the step after the next one
-          # checks every file, which is the same set.
-          if ! git rev-parse --quiet --verify "$from^{commit}" >/dev/null; then
-            echo "no commit before HEAD: the all-files step covers it"
-            exit 0
-          fi
-          pre-commit run --show-diff-on-failure --color=always --from-ref "$from" --to-ref HEAD
       - name: Secrets in the whole history (strict)
         run: pre-commit run gitleaks-history --hook-stage manual --color=always
       - name: Gates on all files (strict)

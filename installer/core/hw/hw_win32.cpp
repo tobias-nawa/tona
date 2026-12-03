@@ -1,5 +1,6 @@
-// Hardware detection on Windows: CPUID, GlobalMemoryStatusEx, registry OS version, and nvidia-smi when present.
+// Hardware detection on Windows: CPUID, GlobalMemoryStatusEx, registry OS version, DXGI AMD GPUs, and nvidia-smi.
 #ifdef _WIN32
+#include <dxgi.h>
 #include <intrin.h>
 #include <windows.h>
 
@@ -74,12 +75,52 @@ void detect_memory_win32(Hardware& h) {
     h.ram_avail = static_cast<int64_t>(ms.ullAvailPhys);
 }
 
+std::string amd_arch_win32(uint32_t device) {
+    if (device == 0x7590) return "gfx1200";
+    if (device == 0x7550 || device == 0x7551) return "gfx1201";
+    if (device == 0x747e || device == 0x7470) return "gfx1101";
+    return {};
+}
+
+// Detect discrete AMD GPUs via DXGI (dynamically loaded so no extra import lib is required).
+void detect_amd_win32(Hardware& h) {
+    HMODULE mod = LoadLibraryA("dxgi.dll");
+    if (!mod) return;
+    using CreateFactoryFn = HRESULT(WINAPI*)(REFIID, void**);
+    const auto create = reinterpret_cast<CreateFactoryFn>(GetProcAddress(mod, "CreateDXGIFactory1"));
+    IDXGIFactory1* factory = nullptr;
+    if (create && SUCCEEDED(create(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory))) && factory) {
+        IDXGIAdapter1* adapter = nullptr;
+        for (UINT i = 0; factory->EnumAdapters1(i, &adapter) != DXGI_ERROR_NOT_FOUND; ++i) {
+            DXGI_ADAPTER_DESC1 desc{};
+            if (SUCCEEDED(adapter->GetDesc1(&desc)) && desc.VendorId == 0x1002 &&
+                (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) == 0) {
+                Gpu g;
+                g.pci_vendor = desc.VendorId;
+                g.pci_device = desc.DeviceId;
+                g.vendor = "AMD";
+                g.arch = amd_arch_win32(desc.DeviceId);
+                char name[256] = {};
+                WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, name, sizeof name, nullptr, nullptr);
+                g.name = trim(name);
+                g.vram_total = static_cast<int64_t>(desc.DedicatedVideoMemory);
+                g.integrated = g.vram_total < (4LL << 30);
+                h.gpus.push_back(std::move(g));
+            }
+            adapter->Release();
+        }
+        factory->Release();
+    }
+    FreeLibrary(mod);
+}
+
 }  // namespace
 
 void detect_win32(Hardware& h) {
     detect_os_win32(h);
     detect_cpu_win32(h);
     detect_memory_win32(h);
+    detect_amd_win32(h);
     detect_nvidia(h, true);
 }
 

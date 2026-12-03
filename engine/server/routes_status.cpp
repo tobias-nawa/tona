@@ -191,9 +191,8 @@ namespace {
 void detect_route(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
     static constexpr size_t kMaxBytes = 1 << 20;
     const json body = json::parse(req.body, nullptr, false);
-    const ModelSlot& slot = ctx.active();
-    if (!ctx.ready || !slot.tok || !body.is_object() || !body.contains("text") || !body["text"].is_string()) {
-        res.status = ctx.ready ? 400 : 503;
+    if (!body.is_object() || !body.contains("text") || !body["text"].is_string()) {
+        res.status = 400;
         res.set_content(
             anthropic_error("invalid_request_error", R"(POST {"text": "..."} when the model is loaded)").dump(),
             "application/json");
@@ -205,9 +204,21 @@ void detect_route(ServerContext& ctx, const httplib::Request& req, httplib::Resp
         res.set_content(anthropic_error("invalid_request_error", "text over 1 MB").dump(), "application/json");
         return;
     }
-    static const tona::watermark::GateTables gates = tona::watermark::gate_tables(*slot.tok);
+    ModelSlot& slot = ctx.active();
+    std::shared_ptr<ModelLifecycle::Lease> lease;
+    if (slot.lifecycle) {
+        lease = acquire_request_lease(slot, res, false);
+        if (!lease) return;
+    }
+    if (!ctx.ready || !slot.tok) {
+        res.status = 503;
+        res.set_content(
+            anthropic_error("invalid_request_error", R"(POST {"text": "..."} when the model is loaded)").dump(),
+            "application/json");
+        return;
+    }
     const tona::watermark::Result r =
-        tona::watermark::detect(slot.tok->encode(text, tona::Tokenizer::Special::none), gates);
+        tona::watermark::detect(slot.tok->encode(text, tona::Tokenizer::Special::none), slot.wm_gates);
     res.set_content(json({{"score", r.mean},
                           {"tokens", r.tokens},
                           {"counted", r.scored},

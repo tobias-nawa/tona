@@ -36,6 +36,9 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
         ${CMAKE_CURRENT_LIST_DIR}/runtime/inkling/expert_mv.hip
         ${CMAKE_CURRENT_LIST_DIR}/runtime/inkling/visit.hip
         ${CMAKE_CURRENT_LIST_DIR}/runtime/inkling/backend.hip
+        ${CMAKE_CURRENT_LIST_DIR}/models/ministral3/kernels.hip
+        ${CMAKE_CURRENT_LIST_DIR}/models/ministral3/forward.hip
+        ${CMAKE_CURRENT_LIST_DIR}/models/ministral3/backend.hip
         ${CMAKE_CURRENT_LIST_DIR}/models/inkling/gemm_dequant_inkling.hip
         ${CMAKE_CURRENT_LIST_DIR}/models/inkling/gemm_q_inkling.hip
         ${CMAKE_CURRENT_LIST_DIR}/models/nemotron_h/gemm_dequant_bolt.hip

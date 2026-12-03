@@ -28,6 +28,7 @@ double read_num(const std::string& path) {
 }
 
 std::string gpu_device() {
+#if defined(__linux__)
     std::string best;
     double most = 0;
     for (int i = 0; i < 8; i++) {
@@ -35,9 +36,13 @@ std::string gpu_device() {
         if (const double v = read_num(d + "/mem_info_vram_total"); v > most) most = v, best = d;
     }
     return best;
+#else
+    return {};
+#endif
 }
 
 std::string hwmon_dir(const std::string& dev) {
+    if (dev.empty()) return {};
     std::error_code ec;
     for (const auto& e : std::filesystem::directory_iterator(dev + "/hwmon", ec)) return e.path().string();
     return std::string();
@@ -82,11 +87,16 @@ void read_ram(double& total, double& avail) {
 json system_status() {
     static const std::string dev = gpu_device();
     static const std::string hw = hwmon_dir(dev);
-    json g = {
-        {"vram_used", read_num(dev + "/mem_info_vram_used")}, {"vram_total", read_num(dev + "/mem_info_vram_total")},
-        {"busy", read_num(dev + "/gpu_busy_percent")},        {"power_w", read_num(hw + "/power1_average") / 1e6},
-        {"power_cap_w", read_num(hw + "/power1_cap") / 1e6},  {"sclk_mhz", read_num(hw + "/freq1_input") / 1e6},
-        {"temp_c", read_num(hw + "/temp1_input") / 1e3},      {"temp_junction_c", read_num(hw + "/temp2_input") / 1e3}};
+    const bool has_amd = !dev.empty();
+    const bool has_hw = !hw.empty();
+    json g = {{"vram_used", has_amd ? read_num(dev + "/mem_info_vram_used") : -1.0},
+              {"vram_total", has_amd ? read_num(dev + "/mem_info_vram_total") : -1.0},
+              {"busy", has_amd ? read_num(dev + "/gpu_busy_percent") : -1.0},
+              {"power_w", has_hw ? read_num(hw + "/power1_average") / 1e6 : -1e-6},
+              {"power_cap_w", has_hw ? read_num(hw + "/power1_cap") / 1e6 : -1e-6},
+              {"sclk_mhz", has_hw ? read_num(hw + "/freq1_input") / 1e6 : -1e-6},
+              {"temp_c", has_hw ? read_num(hw + "/temp1_input") / 1e3 : -1e-3},
+              {"temp_junction_c", has_hw ? read_num(hw + "/temp2_input") / 1e3 : -1e-3}};
 #if defined(__APPLE__)
     // One memory for CPU and GPU, and no sysfs: the fields above stay -1 (unknown) and the client shows the server's
     // share of the RAM instead of a graphics memory

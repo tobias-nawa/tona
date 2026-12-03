@@ -19,6 +19,7 @@
 #include "server/generator.h"
 #include "server/lifecycle.h"
 #include "server/prompt_images.h"
+#include "watermark/mark.h"
 
 namespace tona::server {
 
@@ -29,6 +30,7 @@ struct ModelSlot {
     std::unique_ptr<tona::ModelBase> model;
     const ChatFormat* chat = nullptr;
     std::unique_ptr<tona::Tokenizer> tok;
+    tona::watermark::GateTables wm_gates;  // rebuilt on every load_all() for the active tokenizer
     std::unique_ptr<vision::Mmproj> tower;
     VisionSetup vision_setup;
     bool vision_encoder = false;
@@ -50,6 +52,7 @@ struct ModelSlot {
         vision_encoder = false;
         vision_setup = {};
         tower = nullptr;
+        wm_gates = {};
         tok = nullptr;
         chat = nullptr;
         model = nullptr;

@@ -5,7 +5,11 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
+#ifdef __APPLE__
+#include <sys/sysctl.h>
+#endif
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -242,6 +246,24 @@ Step update_checks_step(const Settings& s, const Target& t) {
             }};
 }
 
+int macos_perf_threads() {
+#ifdef __APPLE__
+    int n = 0;
+    size_t len = sizeof n;
+    if (sysctlbyname("hw.perflevel0.physicalcpu", &n, &len, nullptr, 0) == 0 && n > 0) return std::clamp(n, 2, 8);
+#endif
+    return 6;
+}
+
+int discrete_amd_index() {
+    if (const char* v = std::getenv("ROCR_VISIBLE_DEVICES"); v && *v) {
+        char* end = nullptr;
+        const long idx = std::strtol(v, &end, 10);
+        if (end != v && idx >= 0) return static_cast<int>(idx);
+    }
+    return 0;
+}
+
 }  // namespace
 
 UnitSpec unit_spec(const Settings& s, const Target& t) {
@@ -265,6 +287,8 @@ UnitSpec unit_spec(const Settings& s, const Target& t) {
     u.oea = s.oea, u.role_effort = s.role_effort, u.clock_hold = s.clock_hold;
     u.priority = s.priority;
     u.backend = s.backend;
+    u.gpu_index = discrete_amd_index();
+    u.omp_threads = macos_perf_threads();
     return u;
 }
 

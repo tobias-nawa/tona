@@ -59,7 +59,11 @@ struct GpuSpec {
     uint32_t pci_device;
     double gbs, units;
 };
-constexpr GpuSpec GPUS[] = {{0x7590, 315, 32}};
+constexpr GpuSpec GPUS[] = {
+    {0x7590, 315, 32},  // RX 9060 XT (gfx1200, measured 315 GB/s, 32 CUs)
+    {0x7550, 640, 64},  // RX 9070 / 9070 XT (gfx1201, 640 GB/s GDDR6, 64 CUs)
+    {0x7551, 640, 64},  // Radeon AI PRO R9700 (gfx1201, 640 GB/s GDDR6, 64 CUs)
+};
 constexpr double REFERENCE_VRAM_GB = 15;  // the 16 GB card's size class
 constexpr double REFERENCE_RAM_GBS = 72;  // docs/backends/reference-platform.md: 72 GB/s read, both CCDs
 // The reference PC's drive in the unit of the setup's probe (DiskSpeed::seq_mb_s, sequential 1 MiB reads, which this
@@ -162,10 +166,7 @@ bool reference_class(const Hardware& h, const Gpu& g) {
            ram_bw;
 }
 
-bool has_gfx1201(const Hardware& h) {
-    return std::any_of(h.gpus.begin(), h.gpus.end(),
-                       [](const Gpu& g) { return g.vendor == "AMD" && g.arch == "gfx1201" && !g.integrated; });
-}
+bool supported_hip_arch(const std::string& arch) { return arch == "gfx1200" || arch == "gfx1201" || arch == "gfx1101"; }
 
 void check_cpu(const Hardware& h, std::vector<Note>& n) {
     if (!h.avx2)
@@ -177,12 +178,15 @@ void check_cpu(const Hardware& h, std::vector<Note>& n) {
 class HipGfx1200 final : public Module {
 public:
     std::string name() const override { return "hip-gfx1200"; }
-    std::string title() const override { return "AMD RDNA4 gfx1200 (RX 9060 XT), HIP"; }
+    std::string title() const override { return "AMD RDNA3/RDNA4 (gfx1101/gfx1200/gfx1201), HIP"; }
 
     const Gpu* pick(const Hardware& h) const override {
+        const Gpu* best = nullptr;
         for (const Gpu& g : h.gpus)
-            if (g.vendor == "AMD" && g.arch == "gfx1200" && !g.integrated) return &g;
-        return nullptr;
+            if (g.vendor == "AMD" && supported_hip_arch(g.arch) && !g.integrated &&
+                (!best || g.vram_total > best->vram_total))
+                best = &g;
+        return best;
     }
 
     Settings recommend(const Hardware& h) const override {
@@ -229,14 +233,7 @@ public:
 
     std::vector<Note> check(const Hardware& h, const Settings& s) const override {
         std::vector<Note> n;
-        if (!pick(h)) {
-            if (has_gfx1201(h))
-                n.push_back({true,
-                             "found RDNA4 gfx1201 (unverified on real hardware); build from source with "
-                             "-DTONA_HIP_ARCHS='gfx1200;gfx1201' to test (docs/hardware/pc-16gb-vram.md)"});
-            else
-                n.push_back({true, "no RX 9060 XT (gfx1200) found; this backend runs only there"});
-        }
+        if (!pick(h)) n.push_back({true, "no supported AMD RDNA3/RDNA4 GPU (gfx1101/gfx1200/gfx1201) found"});
         check_cpu(h, n);
         if (!h.kfd_access) n.push_back({true, "no access to /dev/kfd: add the user to the group render"});
         const auto& mem = model_memory_of(s.model);
