@@ -1,5 +1,19 @@
 # Environment variables
 
+Most users configure Tona through `tona setup` or the Settings page of `tona`. The five settings below cover almost every common adjustment; the full reference follows.
+
+## Most common settings
+
+| Variable | Default | What it controls |
+|---|---|---|
+| `TONA_PORT` | `8662` | Local port the Tona server listens on (`http://127.0.0.1:<port>`). |
+| `TONA_RAM_GB` | auto | Maximum system RAM (in GB) Tona may use. |
+| `TONA_VRAM_GB` | auto | Maximum GPU memory (in GB) Tona may use (default keeps a desktop reserve). |
+| `TONA_TOOLS` | `full` | Set to `lean` for a smaller first prompt and faster initial reply in coding agents. |
+| `TONA_PRIORITY` | `balanced` | How much memory Tona keeps free for other apps (`work`, `balanced`, or `tona`). |
+
+## Full reference
+
 `TONA_*` variables are read through `engine/base/env.h`, once per process. Unset or empty means the default. A
 non-number prints `TONA_X: "abc" is not a number, using <default>` and uses the default. Flags are on when set, non-empty
 and not `0`. Measurement switches and test hooks are listed at the end ([Diagnostics and tests](#diagnostics-and-tests)).

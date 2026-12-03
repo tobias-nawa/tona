@@ -13,7 +13,7 @@ just lint                       # all gates on your commits (hooks alone: pre-co
 just test                       # everything without GPU and model, what CI runs
 ```
 
-Requirements: [docs/contribute/development.md](docs/contribute/development.md). macOS: [docs/use/macos.md](docs/use/macos.md).
+Requirements: [docs/contribute/development.md](docs/contribute/development.md). macOS: [docs/use/macos.md](docs/use/macos.md). Windows: [docs/use/windows.md](docs/use/windows.md).
 
 ## Before you open a pull request
 
@@ -31,8 +31,8 @@ with the missing details any time.
 
 | You want to | Issue form | Your pull request needs |
 |---|---|---|
-| Fix a bug | Bug | a test that fails without the fix; `Change type: bugfix` with the search for the same failure |
-| Improve docs or tests | none for small ones, else Feature or change | `Change type: none`; links resolve, no weaker test |
+| Fix a bug | Bug | a test that fails without the fix; PR template field `Change type: bugfix` with a prior-art search for the same failure |
+| Improve docs or tests | none for small ones, else Feature or change | PR template field `Change type: none`; links resolve, no weaker test |
 | Add a model | Propose a model | [docs/contribute/add-a-model.md](docs/contribute/add-a-model.md): admission criteria, onboarding checklist, lifecycle |
 | New or tuned hardware | Backend proposal | [docs/contribute/optimize-for-your-hardware.md](docs/contribute/optimize-for-your-hardware.md): test conditions, measurements, a named owner |
 | Anything else | Feature or change | the problem first; shared code needs a before/after on the affected profiles |
@@ -48,21 +48,12 @@ in; a model that is only "downloaded and run" does not belong here.
 ## What you can verify without a supported GPU
 
 Gates, `just test`, `just coverage origin/main` (80 % of changed lines), docs, tools, installer, model
-records, CPU code. The maintainer runs what needs the GPU; say in the pull request which of these you touch
-(`python3 tools/select_checks.py`). Other hardware: you bring the evidence ([docs/backends/README.md](docs/backends/README.md#tiers)).
+records, CPU code. The maintainer runs what needs the GPU; run `python3 tools/select_checks.py` (which lists the checks and hardware profiles your diff affects) and note the result in your pull request. Other hardware: you bring the evidence ([docs/backends/README.md](docs/backends/README.md#tiers)).
 
 ## Commits and pull requests
 
 - Fork, one branch per topic, **one topic per pull request**; new contributors have one open pull request at a time.
-- **Every pull request adds a usable benefit:** a working feature, a fix, a measured speed-up, a test, a tool, a
-  research record, or a finished building block that other work depends on (complete for its job, tested, with a
-  stable interface). As small as that allows, no smaller: an unfinished feature (one that does not yet beat what it
-  replaces, or that the next steps will rework) stays on its branch, with `origin/main` merged in regularly; once it
-  delivers its benefit it is merged as one complete pull request, and later pull requests improve it.
-  Test before you open one: is it finished and usable as it is, without the next steps, by a user, a contributor or
-  later work? It need not be used on the day of the merge. If it only becomes usable after more work, it waits on its
-  branch. Example: an engine compaction that is switched off and not yet better than the agent's own compaction waits;
-  a finished tool or a tested building block that later features will call goes in.
+- **Every pull request adds a standalone, usable benefit:** a working feature, a fix, a measured speed-up, a test, a tool, a research record, or a complete, tested building block with a stable interface. Keep work-in-progress that is not yet usable on its own on your branch (merging `origin/main` regularly) until it delivers a complete benefit.
 - English everywhere; comments say why.
 - **The pull request title is the commit** (squash), a [Conventional Commit](https://www.conventionalcommits.org/):
   `type(scope)!: subject (#n)`. Types: `feat fix perf docs test refactor build ci chore revert`. Scopes: `engine`,
@@ -73,9 +64,8 @@ records, CPU code. The maintainer runs what needs the GPU; say in the pull reque
   version follows the titles ([SemVer](CHANGELOG.md#versioning)); CI checks them (`tools/gates/pr_title.py`).
 - Fill in the [template](.github/PULL_REQUEST_TEMPLATE.md) completely (`tools/gates/pr_text.py`,
   `tools/gates/prior_art.py`). Engine code needs "Prior art" (skill `research-before-building`).
-- Measurements follow rule 2 of [AGENTS.md](AGENTS.md#rules-that-are-never-negotiable). A tier-1 profile (RX 9060 XT,
-  gfx1200) never gets slower or worse.
-- Never weaken a test, gate or golden to get through; if a reference changes on purpose, re-record and explain.
+- Measurements follow rule 2 of [AGENTS.md](AGENTS.md#rules-that-are-never-negotiable). The reference platform (AMD RX 9060 XT) never gets slower or worse.
+- Never weaken a test, gate, or golden (saved reference output) to get through; if a reference changes on purpose, re-record and explain.
 - Discuss in the issue first before touching the GPU safety path (kernel-to-CPU wait), the signature check in
   `engine/update/` or quantization numerics.
 

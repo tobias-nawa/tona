@@ -1,7 +1,6 @@
-# Building on macOS
+# macOS
 
-The shared part builds on Apple silicon and its unit tests pass. The Metal backend is experimental (off by
-default): `engine/backends/metal/AGENTS.md`.
+Tona runs natively on Apple silicon Macs (M1–M5, 16 GB+ unified memory, macOS 15 or newer) using Apple Metal — no Homebrew or Xcode required.
 
 ## Install from a release
 
@@ -20,14 +19,13 @@ If you download an unsigned release via a browser instead of `curl`, Gatekeeper 
 Tona's Minisign signature and GitHub build attestation ([release.md](../maintain/release.md#check-a-release-by-hand-users)),
 clear the quarantine attribute once with `xattr -d com.apple.quarantine ./tona`.
 
-The setup names the Mac's class by memory (`mac-32gb`, `mac-64gb`) and offers Coder, Ornith, and Bolt;
-[classes](installer.md#classes).
+Setup sizes all six launch models (**Inkling 2 Mini**, **Ornith 1.5 35B-A3B**, **Coder**, **Ministral 3 14B Instruct**, **Nemotron 3.5 Bolt 74B**, and **Kolibri 1.1**) continuously to your Mac's unified memory; see [hardware fit](installer.md#hardware-fit).
 
 The setup verifies the maintainer's signature and every SHA-256 first, then:
 
 - installs `tona-server`, `tona.metallib`, `libomp.dylib`, `tona` and the licence texts into
-  `~/.local/share/tona/versions/<version>/bin/` and points `current` at it;
-- downloads model and expert profile, writes the API key and `~/.config/tona/tona.conf`;
+  `~/.local/share/tona/versions/<version>/bin/` and activates the new version;
+- downloads your chosen models, writes the API key and `~/.config/tona/tona.conf`;
 - links `tona` into `~/.local/bin` and offers to add that folder to `PATH` ([Finish](installer.md#finish)).
 
 `tona start` runs the server in the background (log `~/.local/state/tona/server.log`), `tona stop` stops it. Start at
@@ -36,6 +34,8 @@ login is off unless you choose it in the setup or run `tona autostart on` (a Lau
 removes Tona.
 
 ## Build from source
+
+Backend developer rules: `engine/backends/metal/AGENTS.md`.
 
 Requirements:
 

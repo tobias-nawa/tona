@@ -35,7 +35,7 @@ There is no switch to turn it off. The mark says only that Tona generated the te
 ## How reliable detection is
 
 The mark is a bias in the choice between likely words, so its strength depends on how much choice the model has (its
-entropy per token). Share of marked texts that `tona detect` finds (p at most 1e-6), from a simulation of the scheme that
+entropy per token, measured in nats — a measure of word variety). Share of marked texts that `tona detect` finds (p at most 1e-6), from a simulation of the scheme that
 matches the measurement on the reference model (about 0.3 nats per token at the default sampling; 24 % found at 500
 tokens measured, 17 % simulated):
 

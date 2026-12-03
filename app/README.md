@@ -1,6 +1,6 @@
 # tona-app
 
-The Tona chat in the browser, served from this PC.
+A local browser app for chatting with your Tona models, writing and linking Markdown notes, searching across chats and notes, and starting or stopping Tona — all served strictly from your own computer.
 
 ```sh
 just app-run              # build with the pinned Go, start on http://127.0.0.1:8667
@@ -25,7 +25,9 @@ Not part of a release yet.
 
 ## Search
 
-One index for notes and chats: `<data-dir>/index.db` (SQLite, mode 0600, `secure_delete` on). Press Ctrl+K (Cmd+K on a Mac) or use Search; hits show while you type, a few per group.
+Press Ctrl+K (Cmd+K on a Mac) or click Search to find any word, phrase, or code identifier across all your notes and chats as you type. Deleted notes and chats are scrubbed from the search index immediately so removed text does not linger on disk.
+
+Technical details: one local SQLite index (`<data-dir>/index.db`, mode 0600, `secure_delete` on):
 
 | Part | Rule |
 |---|---|
@@ -106,6 +108,10 @@ The routes behind "install a model from the chat" (the chat card follows). tona-
 | `--open` | open the sign-in link in the browser |
 
 ## Security
+
+`tona-app` listens only on your own computer (`127.0.0.1`), requires a private local sign-in token stored in your user folder, and blocks other websites or local programs from reading your chats or notes. All notes and chats stay in owner-only files on disk, and model replies are rendered as plain text with no remote scripts or images.
+
+Technical controls:
 
 | Threat | Control |
 |---|---|

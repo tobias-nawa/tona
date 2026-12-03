@@ -6,7 +6,7 @@ and `just build`.
 
 ## Turning it on
 
-The setup asks once, on its Finish screen, with the box "Check for updates once a day" ticked (it only checks and tells
+The setup asks once, at the end of the Review / Finish screen, with the box "Check for updates once a day" ticked (it only checks and tells
 you; nothing installs without your ok). `--updates on|off` does the same without a screen. `c` twice on the Start page of `tona` changes it (stored in `~/.local/share/tona/state.json`). With checks on,
 `tona` looks at start and then at most every 24 hours: it downloads the manifest and its signature from the GitHub
 release page and sends nothing else (GitHub sees your IP). A newer release shows a hint; `u` opens a dialog with size
@@ -43,7 +43,7 @@ If requests keep running, the new version is installed but not started, and `ton
   read. The signed comment must be `tona schema=1 seq=<seq> version=<version>`.
 - Strict manifest: unknown or repeated keys, wrong types, paths other than `bin/<name>` or `runtime/<name>`, modes other
   than 0755 and 0644, more than 256 files or 4 GiB are errors.
-- Every file names its platform (`linux-x86_64-gfx1200`, `macos-arm64`, `windows-x86_64-cuda`, `any`); a client installs its own and `any`, and
+- Every file names its platform (`linux-x86_64-gfx1200`, `linux-x86_64-cuda`, `macos-arm64`, `windows-x86_64-cuda`, `any`); a client installs its own and `any`, and
   needs a `bin/tona-server` (Windows: `bin/tona-server.exe`). The Mac and Windows releases have no `runtime/`.
 - The manifest must not be expired, and its sequence number must not be lower than the highest accepted (an older signed
   manifest is refused).
@@ -107,6 +107,4 @@ an update never writes it.
   state.json                       highest accepted sequence number, whether checks are on
 ```
 
-Variables: [environment.md](environment.md#updater). Tests: `ctest -L unit` runs `update_*` against a server on
-127.0.0.1; `python3 engine/update/tests/data/generate.py --minisign` checks the vectors against real `minisign`;
-`scripts/fuzz.sh` fuzzes the parsers.
+Variables: [environment.md](environment.md#updater). Developer tests and fuzzers: [testing.md](../contribute/testing.md).

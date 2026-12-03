@@ -1,9 +1,6 @@
 # Windows
 
-Tona runs on Windows 11 x64 with an NVIDIA RTX 30 series or newer GPU through the CUDA backend
-(experimental: [backends/README.md](../backends/README.md#tiers)). The core engine (`tona-server.exe`, `tona-check.exe`,
-`tona-bench.exe`, CPU reference), updater, guided setup and control centre (`tona.exe`) build natively with MSVC and pass
-their unit tests (CI job `engine-windows` in `.github/workflows/tests.yml`); the CUDA backend is built by `engine-windows-cuda`.
+Tona runs natively on Windows 11 x64 with an NVIDIA RTX 30, 40, or 50 series GPU — no Git, Visual Studio, or CUDA Toolkit required.
 
 ## Install
 
@@ -22,7 +19,7 @@ Windows code-signing certificate; verify it with Tona's Minisign signature and G
 
 1. Detects the GPU (`nvidia-smi`), recommends models, shows the plan, and asks.
 2. Fetches the signed release, checks the minisign signature of `manifest.json` and the SHA-256 of every file, installs
-   `tona.exe` and `tona-server.exe` into `%LOCALAPPDATA%\tona\versions\<version>\bin` and points the junction `current` at it.
+   `tona.exe` and `tona-server.exe` into `%LOCALAPPDATA%\tona\versions\<version>\bin` and activates the new version.
    Nothing is installed as administrator.
 3. Installs the Microsoft Visual C++ runtime (OpenMP, `vcomp140.dll`) if it is missing: downloads `vc_redist.x64.exe`
    from Microsoft, runs it only if its Authenticode signature is valid and Microsoft's, and Windows asks for
@@ -35,6 +32,8 @@ Then `tona status`, `tona start`, `tona stop`, `tona update`, `tona uninstall` (
 Open a new terminal afterwards: `tona` is then on your `PATH`.
 
 ## Build from source
+
+The core engine (`tona-server.exe`, `tona-check.exe`, `tona-bench.exe`, CPU reference), updater, guided setup, and control centre (`tona.exe`) build natively with MSVC and pass their unit tests (CI jobs `engine-windows` and `engine-windows-cuda` in `.github/workflows/tests.yml`).
 
 Requirements (native Windows, no WSL):
 
