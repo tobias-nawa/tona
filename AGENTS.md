@@ -24,8 +24,9 @@ Hardware classes and their numbers: [docs/hardware/](docs/hardware/README.md); b
 - **Optimize for the platform, do not generalize.** Kernels for this ISA, memory planned for this VRAM, this RAM path
   and this PCIe link. Other engines (e.g. llama.cpp) are yardsticks, not templates.
 - **Research before building.** Approaches change weekly; check papers, issue trackers and PRs first and cite them.
-  Use the skill `research-before-building` (`tools/agent_files/`); engine code needs its "Prior art" section in the
-  pull request, which CI checks (`tools/gates/prior_art.py`).
+  Use the repo skills in `tools/agent_files/` (`research-before-building`, `optimize-for-hardware`, `add-a-model`; model
+  onboarding guide: [docs/contribute/add-a-model.md](docs/contribute/add-a-model.md)); engine code needs the "Prior art"
+  section in the pull request, which CI checks (`tools/gates/prior_art.py`).
 
 ## Rules that are never negotiable
 
@@ -238,7 +239,7 @@ Backend-specific safety rules (the HIP megakernel waits on the CPU inside the ke
 
 | Path | Content |
 |---|---|
-| `engine/` | engine: `base/` (environment, platform), `gguf/` (file format, quants, tokenizer), `models/<arch>/` (one module per model: hparams, oracle, chat format), `core/` (backend interface, memory, experts, speculation), `backends/<name>/` (hip, metal; `models/<arch>/` inside each), `server/` (API, generator), `apps/` (program mains), `testing/` (shared test helpers); tests next to their module (`<module>/tests/`) |
+| `engine/` | engine: `base/` (environment, platform), `gguf/` (file format, quants, tokenizer), `models/<arch>/` (one module per model: hparams, oracle, chat format), `core/` (backend interface, memory, experts, speculation), `backends/<name>/` (hip, cuda, metal; `models/<arch>/` or `arch/<arch>/` inside each), `server/` (API, generator), `apps/` (program mains), `testing/` (shared test helpers); tests next to their module (`<module>/tests/`) |
 | `docs/backends/blueprint.md`, `docs/backends/` | phases, gates and traps for a new GPU backend; one page per candidate (CUDA, other AMD, Metal, Vulkan) |
 | `engine/update/` | the updater of `tona`: signature check, download, install, switch ([docs/use/update.md](docs/use/update.md)); needs OpenSSL |
 | `installer/` | code of `tona setup`: hardware detection, recommendation, setup |
