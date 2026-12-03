@@ -1,5 +1,5 @@
 // Module of the CUDA backend (engine/backends/cuda/): NVIDIA GPUs with compute capability 8.0 or newer, built for
-// sm_80, sm_89 and sm_120. Speeds are scaled from the measured RTX 4090 24 GiB suite
+// sm_80, sm_86, sm_89 and sm_120. Speeds are scaled from the measured RTX 4090 24 GiB suite
 // (research/measurements/2026-12-02-v1-rtx4090-suite.md).
 #include <algorithm>
 #include <cmath>
@@ -20,8 +20,10 @@ namespace {
 
 constexpr double GB = 1e9;
 constexpr double KV_BYTES_PER_POS = 0.23e9 / 16384;
-// Lowest compute capability the build targets (TONA_CUDA_ARCHS default "80;89;120")
+// Lowest compute capability the build targets (TONA_CUDA_ARCHS default "80;86;89;120")
 constexpr int kMinSm = 80;
+// Hard floor allows 8 GB GPUs (~6.0-6.5 GB free after desktop) running Inkling/Ornith with host expert offload
+constexpr double kMinVramGb = 5.5;
 
 // Measured RTX 4090 24 GiB anchors (research/measurements/2026-12-02-v1-rtx4090-suite.md, 4K context medians)
 struct CudaAnchor {
@@ -128,7 +130,7 @@ public:
         if (!g) n.push_back({true, "no supported NVIDIA GPU (RTX 30 / 40 / 50 series) found"});
         if (!h.avx2) n.push_back({true, "this CPU has no AVX2 (x86-64-v3 required): " + h.cpu});
         const auto& mem = model_memory_of(s.model);
-        const double need = mem.vram_min_gb(s.seqs);
+        const double need = std::min(kMinVramGb + std::max(0, s.seqs - 1) * mem.vram_seq_gb, mem.vram_min_gb(s.seqs));
         if (g && s.vram_gb < need)
             n.push_back(
                 {true, std::format("VRAM limit {:.1f} GB too small, at least {:.1f} GB needed", s.vram_gb, need)});

@@ -58,7 +58,7 @@ void test_module() {
     EXPECT(in::metal_apple_model(only({"coder-dmt-164", "mtp-164"})) == "coder-dmt-164");
     EXPECT(in::metal_apple_model(only({"coder-dmt-164"})) == "coder-iq1_m");
     EXPECT(in::metal_apple_model(only({"mtp-164"})) == "coder-iq1_m");
-    EXPECT(!has_error(*m, h) && has_error(*m, mac(16)));
+    EXPECT(!has_error(*m, h) && !has_error(*m, mac(24)) && !has_error(*m, mac(16)) && has_error(*m, mac(8)));
     in::Hardware old = h;
     old.distro_name = "macOS 14.6";
     EXPECT(has_error(*m, old));

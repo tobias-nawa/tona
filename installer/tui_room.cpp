@@ -1,4 +1,4 @@
-// The Room page (how much Tona may take) and the advanced settings behind the key `e`.
+// The Options step (how much Tona may take) and the advanced settings behind the key `e`.
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -287,7 +287,7 @@ std::vector<AdvRow> engine_rows(Settings& s, const Limits& lim, bool coder) {
     };
 }
 
-std::vector<AdvRow> option_rows(Settings& s) {
+std::vector<AdvRow> option_rows(Settings& s, bool windows) {
     const auto toggle = [](bool& b) { return [&b](int) { b = !b; }; };
     return {
         {"Shared experts (OEA)",
@@ -319,7 +319,11 @@ std::vector<AdvRow> option_rows(Settings& s) {
          "Conversations that no longer fit in RAM go to the SSD and are back at once after a restart.",
          gb_text(s.prompt_cache_gb), [&s](int d) { s.prompt_cache_gb = std::max(1.0, s.prompt_cache_gb + d * 2); },
          [&s](double v) { s.prompt_cache_gb = std::max(1.0, v); }},
-        {"Command tona", "Links the command tona into ~/.local/bin.", on_off(s.shell), toggle(s.shell), {}},
+        {"Command tona",
+         windows ? R"(Adds %LOCALAPPDATA%\tona\current\bin to PATH.)" : "Links the command tona into ~/.local/bin.",
+         on_off(s.shell),
+         toggle(s.shell),
+         {}},
     };
 }
 
@@ -330,7 +334,7 @@ int Wizard::advanced_rows() const { return 13; }
 Element Wizard::advanced_body() {
     const Limits lim = st_.module ? st_.module->limits() : Limits{};
     std::vector<AdvRow> rows = engine_rows(s(), lim, s().model == "coder-iq1_m");
-    for (AdvRow& r : option_rows(s())) rows.push_back(std::move(r));
+    for (AdvRow& r : option_rows(s(), target_.windows)) rows.push_back(std::move(r));
     Elements l = {ui::title("Advanced")};
     for (size_t i = 0; i < rows.size(); i++) {
         const bool here = static_cast<int>(i) == adv_cursor_;
@@ -383,7 +387,7 @@ bool Wizard::key_advanced(const Event& e) {
 bool Wizard::key_advanced_row(const Event& e) {
     const Limits lim = st_.module ? st_.module->limits() : Limits{};
     std::vector<AdvRow> rows = engine_rows(s(), lim, s().model == "coder-iq1_m");
-    for (AdvRow& r : option_rows(s())) rows.push_back(std::move(r));
+    for (AdvRow& r : option_rows(s(), target_.windows)) rows.push_back(std::move(r));
     if (editing_) return edit_key(e, editing_, edit_, rows[adv_cursor_]);
     if (ui::is_down(e) && adv_cursor_ + 1 < static_cast<int>(rows.size())) return ++adv_cursor_, true;
     if (ui::is_up(e) && adv_cursor_ > 0) return --adv_cursor_, true;

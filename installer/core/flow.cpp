@@ -299,9 +299,6 @@ Page prev_page(Page from, const Selection& sel, bool show_machine) {
     return it == p.end() || it == p.begin() ? from : *(it - 1);
 }
 std::string primary_model(const Selection& sel) { return sel.models.empty() ? "" : sel.models.front(); }
-std::string default_drafter(const std::string& model) {
-    return model == "coder-iq1_m" ? "mtp" : model == "inkling-2-mini-iq3_s" ? "dflash" : "none";
-}
 
 std::vector<LanguageProposal> language_proposals(const Selection& sel, const HwBudget& budget) {
     std::vector<LanguageProposal> out;
@@ -381,7 +378,7 @@ Settings apply_selection(Settings s, const Selection& sel) {
     s.knowledge_languages = sel.knowledge_languages;
     if (sel.models.empty()) return s;  // a platform without offer data keeps what its module recommends
     s.models = sel.models, s.model = primary_model(sel);
-    s.drafter = default_drafter(s.model);
+    s.drafter = default_drafter(s.model, s);
     return s;
 }
 

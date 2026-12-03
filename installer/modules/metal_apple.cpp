@@ -20,10 +20,11 @@ namespace tona::install {
 namespace {
 
 constexpr double GB = 1e9;
-// The Mac model: 20.5 GB of matrices in the GPU working set, the 28.8 GB n-gram table read through the page cache
-// (engine/backends/metal/AGENTS.md, Memory). Below 32 GB of RAM it has not run.
-constexpr double MIN_RAM_GB = 32 * 1.073741824;  // 32 GiB as sold, in GB
-constexpr double MODEL_GPU_GB = 20.5;
+// Minimum unified memory to run the smallest offered Mac models (Ministral 3 14B 8.2 GB, Inkling 2 Mini 11.4 GB):
+// allows 16 GB and 24 GB Macs while still blocking 8 GB Macs. 32 GiB remains the M1 Max anchor reference class.
+constexpr double kAnchorRamGb = 32 * 1.073741824;
+constexpr double kMinRamGb = 15.0;
+constexpr double kMinGpuGb = 10.0;
 // Measured on the M1 Max 32 GB, server with --ctx 32768. coder-dmt-164 with the MTP-164 drafter: bench-set decode
 // (medians of 6 rounds: code 35.1, text 26.2), prefill of a 2048-token prompt 224.8 tok/s. coder-iq1_m with
 // mtp-q8_0, the start the release installs: decode 17.9 tok/s at 2K and 16K of code, prefill 136.2 tok/s at 16K, all
@@ -159,7 +160,7 @@ public:
             e.setup = "this model has no measured speed on the Mac";
             return e;
         }
-        const bool same_class = h.cpu == ANCHOR_CHIP && h.ram_total >= MIN_RAM_GB * GB;
+        const bool same_class = h.cpu == ANCHOR_CHIP && h.ram_total >= kAnchorRamGb * GB;
         const Machine m = machine_of(h, s, a->fixed_gb);
         project(anchor_of(*a), m, a->traffic, same_class, e);
         project_load(anchor_of(*a), m, a->traffic, {s.seqs, static_cast<double>(s.ctx)}, e);
@@ -171,13 +172,12 @@ public:
         if (!pick(h)) n.push_back({true, "no Apple silicon GPU found; this backend runs only there"});
         if (const int v = macos_major(h); v && v < 15)
             n.push_back({true, std::format("macOS {} is too old: the kernels need Metal 3.2 (macOS 15 or newer)", v)});
-        if (h.ram_total < MIN_RAM_GB * GB)
-            n.push_back({true, std::format("{:.0f} GB RAM: the Mac model needs 32 GB (20.5 GB on the GPU, the n-gram "
-                                           "table through the page cache)",
+        if (h.ram_total < kMinRamGb * GB)
+            n.push_back({true, std::format("{:.0f} GB RAM: at least 16 GB unified memory is needed for the Mac models",
                                            h.ram_total / GB)});
-        if (const Gpu* g = pick(h); g && g->vram_total / GB < MODEL_GPU_GB + 2)
-            n.push_back({true, std::format("GPU working set {:.1f} GB: the model's matrices take {:.1f} GB",
-                                           g->vram_total / GB, MODEL_GPU_GB)});
+        if (const Gpu* g = pick(h); g && g->vram_total / GB < kMinGpuGb)
+            n.push_back({true, std::format("GPU working set {:.1f} GB: at least {:.0f} GB needed for the Mac models",
+                                           g->vram_total / GB, kMinGpuGb)});
         if (s.seqs > 1) n.push_back({false, "more than one conversation is not measured on the Mac"});
         return n;
     }

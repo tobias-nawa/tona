@@ -229,8 +229,8 @@ void test_defaults_and_toggles() {
                default_drafter("ornith-1.5-35b-a3b") == "none",
            "drafters");
     toggle_model(sel, "inkling-2-mini-iq3_s", kClass);
-    expect(apply_selection({}, sel).model == "nemotron-bolt-74b-a9b-24gb" && apply_selection({}, sel).drafter == "none",
-           "knowledge only");
+    const Settings k = apply_selection({}, sel);
+    expect(k.model == "nemotron-bolt-74b-a9b-24gb" && k.drafter == "dflash", "knowledge only");
 }
 
 void test_pages() {

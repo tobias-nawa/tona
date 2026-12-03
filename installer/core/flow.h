@@ -88,8 +88,9 @@ std::vector<Page> page_order(const Selection& sel, bool show_machine = false);
 
 // The model the server starts with: the first chosen one; empty if none is chosen
 std::string primary_model(const Selection& sel);
-// The drafter of a model: only the Coder has an MTP head in the catalog; the others run without (models.toml)
+// Default drafter of a model from the catalog (models.toml); hardware-aware overload disables DSpark on <=12 GB CUDA.
 std::string default_drafter(const std::string& model);
+std::string default_drafter(const std::string& model, const Settings& s);
 
 // Per chosen language the model of the coding offer that is strongest for it
 struct LanguageProposal {
