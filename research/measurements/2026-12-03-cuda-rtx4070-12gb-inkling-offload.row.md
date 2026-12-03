@@ -1,0 +1,5 @@
+date: 2026-12-03
+question: How fast does Inkling-2-Mini IQ3_S run Plain vs `+ DSpark` on a real 12 GB RTX 4070 (`sm_89`, PCIe 3.0 x16, CUDA 12.6) with zero-copy MoE host-RAM expert offload (`0fa05f8`, #363)?
+setup: `tona-server --backend cuda --ctx 8192`, `TONA_DETERMINISTIC=1`, `TONA_RAM_GB=32`, default VRAM reserve, `512:200` and `4096:200`, 3 fresh-server rounds each (Plain vs `--dflash dspark-Inkling-2-Mini-Q8_0.gguf`); `quiet_check.py` `ok -> ok` on both arms
+result: Both arms fit out-of-the-box with 100 % identical output SHAs (`Plain == DSpark`, 6/6 rounds). **Plain offload** (`127/128` experts/layer in VRAM, `11,326 MiB` peak VRAM, `71.0 MiB` host RAM, `4.01 s` load): decode **80.70 / 78.84 tok/s** (90–91 % of earlier `TONA_VRAM_RESERVE_MB=128` resident hack `89.79 / 86.24`), prefill **389.80 / 496.52 tok/s**. **+ DSpark** (`118/128` experts/layer in VRAM, `11,342 MiB` peak VRAM, `709.5 MiB` host RAM, `5.01 s` warm load, `2.22 / 2.15 tok/pass`): decode **37.38 / 35.53 tok/s** (2.16× slower than Plain on 12 GB PCIe 3.0 x16), prefill **188.13 / 208.85 tok/s**
+file: 2026-12-03-cuda-rtx4070-12gb-inkling-offload.md

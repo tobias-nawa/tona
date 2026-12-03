@@ -1,0 +1,5 @@
+date: 2026-11-02
+question: Why does the staged prefill with the KV in RAM lose 1-2 % at 6-16K new tokens, and does the fix let the KV go to RAM at smaller ctx (#82, part 2)?
+setup: server MTP, `ab.py` on ctx 49152 / 32768 / 262144 / 140000: plan lines (`IE_PF_DEBUG`), chunk sweep with `IE_PF_LCHUNK`, equal-chunk rule against the base build (c3ac8ac binary), RAM against VRAM chains (4 rounds) and cold 8K / 13K / 30K, deterministic SHAs
+result: Cause: chunk plan (6144 + 1577 tokens, 23 borrowed layers; 3968 x 2, 17 layers is +1.5 % **prefill**), not the copies; rule for exactly two chunks gives reference **prefill** at 8K +0.8 / +2.4 %, 13K and 30K -0.2 / -0.4 % (open, three-chunk plans unchanged in the final rule); RAM against VRAM at ctx 49152: **prefill** 8K / 16K -0.3 % (open, was -1.5 / -1.9 %), 13K +1.8 %, 32K +2.8 %, **decode** +1.2 to +2.3 %, set +2.1 %; ctx 32768: 31000 **prefill** -1.4 % (decided); SHAs equal; threshold 1 GiB -> 0.6 GiB, then 0.4 GiB (ctx 32768 set +1.6 / +2.0 % outweighs the -1.4 % cold 15K prefill)
+file: research/measurements/2026-11-02-kv-staging.md

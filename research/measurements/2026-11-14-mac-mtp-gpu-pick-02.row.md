@@ -1,0 +1,5 @@
+date: 2026-11-14
+question: Mac (M1 Max, #108): the MTP head's pick on the GPU (`TONA_METAL_GPU_PICK`, the reference's `op_mtp_pick` ported)
+setup: micro probe of the host scan on 1 to 8 threads; server `scripts/ab.py --workload set,server --targets 8000:100 --ctx 32768`, DM-T + MTP-164: identity run (both `TONA_DETERMINISTIC=1`, B with the pick check, 2 rounds) and speed run (A host, B GPU pick, `TONA_GPU_GAPS=500`, draft logs, 4 rounds), `--load-log on`; ok before, ok after
+result: host scan 321 to 337 us per pick, 206 to 225 on 4 threads (bit-identical, rejected); GPU pick: 0 token mismatches in 13,600 picks, q deviation ≤ 4.4e-07, answers identical, chain widths and acceptance identical (2.276, 0.777); backend idle 1.1 → 0.35 ms per cycle, GPU busy +0.25 ms; decode code −0.13 % [−1.27, +1.02], text +0.01 %, @8000 −0.12 %, all open; switch off
+file: [2026-11-14-mac-mtp-gpu-pick.md](2026-11-14-mac-mtp-gpu-pick.md), [speed](2026-11-14-mac-mtp-gpu-pick-server-ab.md), [identity](2026-11-14-mac-mtp-gpu-pick-identity.md)

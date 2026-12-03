@@ -1,0 +1,5 @@
+date: 2026-10-31
+question: Long context (#77, phase 2): can a 1M server refuse a stash instead of dying, does a larger indexer top-k (`IE_IDX_TOPK` 2048 -> 4092) raise retrieval at 250K to 1M, what does it cost?
+setup: `work/build/w77b` against `work/build/p1`; needle test `bench/needle` (greedy chat format, 40 needles per text, plain and `--hard` with decoy revisions; 3 to 4 texts per length), `IE_SEQS=1 IE_PROMPT_RAM_GB=0` from 512K, `MemoryMax=54G`; cost: ABBA, 3 + 2 runs per length; delta-NLL cpp/sh 128K
+result: 1M conversation = 16.8 GB, not stored by default, no OOM; hard test `off` 51 / 50 / 43 / 39 / 39 % at 64K / 128K / 250K / 512K / 1M (plain 99-100 % to 512K, 97.5 % at 1M); top-k 4092 against 2048: +4.4 / 0.0 / -5.0 points at 250K / 512K / 1M (p >= 0.12), misses are decoy revisions; **prefill** -6.8 % (128K) / -6.1 % (512K), decode pass 44.6 -> 46.5 ms / 46.5 -> 49.1 ms; dNLL 128K cpp -0.0037, sh +0.0050 (undecided)
+file: research/measurements/2026-10-31-long-context-topk.md

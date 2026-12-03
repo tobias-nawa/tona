@@ -1,0 +1,5 @@
+date: 2026-11-17
+question: Which steps of the verify pass scale with CUs (R9700 estimate, #164, #163 C2)?
+setup: `tona-hip-gen --mega --batch-bench 400` widths 1, 4, 8, 3 rounds, `TONA_MEGA_PROF=1 TONA_PROF_LAYERS=1 TONA_PLAN=cpu TONA_EXPERT_SLOTS=87`, `TONA_FREE_CUS=16` against all 32 CUs, order 32/16/16/32 (6 rounds per arm), same build, Ryzen 9 9950X host; `gpubench` VRAM read as control; earlier attempts disturbed by a program outside the queue, discarded
+result: VRAM read at 16 CUs 311 to 314 against 316 GB/s (-1 %); **per-pass** time 16 against 32 CUs: W1 23.76 -> 26.06 ms (+9.7 %), W4 36.78 -> 46.41 (+26.2 %), W8 55.70 -> 75.31 (+35.2 %), spread 0.2 to 0.4 % at 16 CUs; CU-scaling part 10 / 26 / 36 % of the pass, bytes 60 / 50 / 40 %, fixed 30 / 24 / 24 %; reproduces the model's R9700 verify-pass curve within 3 % (code **decode** about 145 tok/s); experts at W1 scale more (+36 %), dn.recur and small dense steps less than the model assumes
+file: research/measurements/2026-11-17-cu-scaling.md

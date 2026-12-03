@@ -1,0 +1,5 @@
+date: 2026-11-15
+question: Mac (M1 Max, #108): the MTP pick in one dispatch (last threadgroup merges, MSL 3.2), on by default
+setup: server `scripts/ab.py --workload set,server --targets 8000:100 --ctx 32768`, DM-T + MTP-164, `TONA_GPU_GAPS=500`, `--load-log on`: run 3 (A build before, MSL 3.1 host pick; B `TONA_METAL_GPU_PICK=1`, 6 rounds, draft logs); runs 4 and 5 (A MSL 3.1, B MSL 3.2 both host pick, 4 rounds each); ok before, ok after (run 3: CPU warning after)
+result: run 3: decode code +0.22 % [−0.83, +1.27], text +0.50 %, @8000 +0.22 %, all open; cycle 0.4 to 0.7 ms shorter, answers and chain widths identical. MSL 3.2 alone, 8 rounds pooled: code +0.13 % [−0.32, +0.58], text +0.09 %, @8000 −0.35 % [−1.27, +0.57]; GPU busy equal. Pick in a probe 33 to 37 us against 39 to 42 (two dispatches)
+file: [2026-11-14-mac-mtp-gpu-pick.md](2026-11-14-mac-mtp-gpu-pick.md), [run 3](2026-11-14-mac-mtp-gpu-pick1-server-ab.md), [run 4](2026-11-14-mac-mtp-msl32-server-ab.md), [run 5](2026-11-14-mac-mtp-msl32b-server-ab.md)

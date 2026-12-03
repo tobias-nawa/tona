@@ -1,0 +1,5 @@
+date: 2026-11-27
+question: Mac (M1 Max 32 GB, #75): Ornith's embedded MTP layer on Metal: are the tokens unchanged, what does a pass cost per width, and what does MTP give at 4K and 16K?
+setup: checks (`tona-check --mtp embedded`, dumps and replays, `TONA_DETERMINISTIC=1`); `tona-bench --mtp embedded` W1 to W8 at 3,500 positions, 3 rounds; `work/mtp-short.py`: one server start per point, 3 rounds of 256 tokens, with MTP and with `TONA_NO_MTP=1`; quiet check warning before (12.4 % other CPU, measured anyway), ok after
+result: **answer text identical with and without MTP** in every round (4K, 16K); head: fill and prefill entries agree on 256 of 256 picks (2.7e-06). Pass 25.9 / 40.4 / 51.3 / 62.5 / 74.1 / 89.2 / 100.9 / 110.8 ms (W1 to W8), step 1.56, fill 2.1 to 5.3 ms. **decode** 4K 38.8 to 41.4 tok/s (**+6.6 %**, 2.07 tokens per pass), 16K 25.9 to 24.9 (**−3.8 %**); **prefill** −0.6 / −0.7 %. Below plan: each extra token of a pass costs about half a one-token pass, at 16K also its own full read of the KV cache
+file: research/measurements/2026-11-27-mac-ornith-mtp.md

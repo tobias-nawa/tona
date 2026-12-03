@@ -1,0 +1,5 @@
+date: 2026-11-16
+question: Can a draft pass of the Coder with layers skipped, experts cut or a trained dense helper per layer extend the MTP chain and raise decode with identical output (#155)?
+setup: CPU reference (`tona-layer-skip`): 4 calibration and 6 held-out prompts, 32 and 36 draft starts, depth 8, 10 masks; MTP baseline: `TONA_DRAFT_LOG` over the bench-set on the production build; helper pilot on 3,139 training and 974 validation tokens, h 256 and 1024; deterministic counters, cost model from layer bytes and measured pass costs; quiet check warnings (other VRAM and CPU use)
+result: draft quality good (16 layers skipped: survival 0.75 over 8 tokens, 0.53 held out) but a step costs 16.9 ms against a break-even of 3.9 ms (reference) and 29 ms against 5.2 ms (32 GB class); best scheme with any mask or helper = MTP only (+0.0 %), even with perfect survival; helper val error 1.0 (no better than zero); MTP baseline **decode** code 92.2, text 67.0 tok/s, 3.98 tokens per pass; closes negative
+file: research/measurements/2026-11-15-self-spec-layer-skip.md

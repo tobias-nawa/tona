@@ -69,6 +69,11 @@ fmt:
     go_files=$(echo "$files" | grep -E '^app/.*\.go$' | while read -r f; do [ -e "$f" ] && echo "$PWD/$f"; done || true)
     [ -z "$go_files" ] || echo "$go_files" | xargs scripts/go.sh gofmt -w
 
+# Regenerate the Runs table in BENCHMARKS.md from research/measurements/*.row.md
+[group('every day')]
+benchmarks:
+    python3 tools/gates/benchmarks.py
+
 # All code gates on your commits since the base branch: pre-commit hooks and clang-tidy (AGENTS.md, "Code gates")
 [group('every day')]
 lint: _configure _tidy_venv

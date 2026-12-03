@@ -1,0 +1,5 @@
+date: 2026-11-02
+question: Does a prompt-cache hit compute what a cold run computes, and what does it cost (#81)?
+setup: prefill cut at 1 to 4 places (mini 20K, big 8.2K and 14K, layered and chunk by chunk), `cmp` of the tail logits; `ab.py` `mid,short` (6 rounds) and `mid` (3 rounds) and `mid,long` `IE_DETERMINISTIC=1` (6 rounds) against main 98dc089; hit request with a 29-token rest, 2 x 8; 16 agent-shaped conversations A B B A; `golden-server.sh` case `hit` on mini and big
+result: All 13 cut variants byte-equal to the unsplit prefill, so Δ(-log p) 0, KL 0. Case `hit`: 8 of 8 pairs equal on this branch, 8 of 8 differ on main. Cold single request: prefill@30000 +0.03 %, decode@30000 -0.01 % (equal), prefill@2000 +0.02 %, decode@2000 -0.08 %. Request with a 29-token rest behind a checkpoint 0.390 -> 0.314 s (-19 %), with a 16-20-token rest +10 ms. decode@30000 -4.3 % in the workload where a checkpoint is written is another text, not a loss (control above). References moved: ssd-1/2 (mini, big), `bench/sha.toml` 130000
+file: research/measurements/2026-11-02-prefix-bitexact.md

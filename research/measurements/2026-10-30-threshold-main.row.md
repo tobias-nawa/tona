@@ -1,0 +1,5 @@
+date: 2026-10-30
+question: Does the 0.01-nat rule predict task accuracy? Dose-response of `IE_IDX_SHARE` (#76)
+setup: pydash + boltons, 64K shared context, 600 retrieval questions (A) + 292 code tasks with the repos' tests in a sandbox (B), greedy, MTP, thinking off, `work/build/w76`, 11 runs; delta-NLL (method of #73) on py/cpp/sh 32K and the tails of the two contexts
+result: reference A 93.1 %, B 29.5 %; f0 (`IE_DRAFT_N=1`) A 0.005, B 0.086; 8/6/5/4/2 full layers: A -0.8 to +0.2 pp, B -3.4 to +1.0 pp, none significant (resolution A 2.3 to 2.9 pp, B 6.8 to 8.2 pp); 1 full layer: A -3.4 pp [-5.5, -1.4], B -8.6 pp [-14.2, -2.9]; delta-NLL on 32K texts 0.001 / 0.0014 / 0.0015 / 0.0025 / 0.0091 / 0.0163 for 8/6/5/4/2/1 layers: first significant loss at 1.6 times the limit; on the pydash tail 0.002 to 0.026 (4 layers 0.012 without visible loss), the boltons tail is unusable; 12 h of request time (decode, A 0.8 s, B 10 to 14 s per task)
+file: research/measurements/2026-10-30-threshold-main.md

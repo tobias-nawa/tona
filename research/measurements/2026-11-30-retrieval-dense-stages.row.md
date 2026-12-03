@@ -1,0 +1,5 @@
+date: 2026-11-30
+question: Which semantic arm and fusion go with the lexical base of the local search index (#48)? (RTX 4090 box, 2,875 dev and 725 held-out queries over this repository at `3bbd2a90`, run in stages with a read after each; held-out run once; stage 3 and later quiet before and after)
+setup: `bench/retrieval/run_all.sh` (stages 1 to 3, tune, route, final, final2, held-out): FTS5 trigram, own BM25, Qwen3-Embedding-0.6B dense and hybrid, EmbeddingGemma 2, jina-code-1.5b, Qwen3-Reranker-0.6B, LateOn-Code and -edge, RRF with a query-shape router
+result: file-level MRR@10, macro over six classes, dev / held-out: trigram 0.610 / 0.574, dense hybrid 0.657 / 0.631, rerank on questions 0.711 / 0.685 (p50 519 ms), LateOn-Code alone 0.704 / 0.711 (p50 41 ms), LateOn-Code fused with both lexical sides and the router 0.720 / 0.718 (p50 80 ms, p95 126 ms); dense embedders lose the quote classes to lexical; no fixed fusion weight closes that gap, the router does
+file: research/measurements/2026-11-30-retrieval-dense-stages.md

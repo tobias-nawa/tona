@@ -1,0 +1,5 @@
+date: 2026-10-31
+question: Long context (#77, phase 1): what does static YaRN cost below 262K, does it help at 512K and 1M, who limits?
+setup: `IE_ROPE_YARN` / `IE_YARN_MSCALE` on `work/build/w77` (main c1b42e3 merged), teacher-forced Δ-NLL on cpp/sh 32K and 128K, 8-needle tests (24 needles per length, 16 at 1M) at 32K to 1M, task benchmark (#76) x4 mscale 1.0 against off, greedy 512K / 1M runs, `IE_SEQS=1`, MTP
+result: off is bit-identical and as fast as main within the spread; Δ-NLL x2 ≤ +0.003, x4 mscale 1.0 ≤ +0.003 (upper ends up to 0.0114), x4 with mscale 1.1386 +0.0140 on shell at 128K (fail); task benchmark x4m1 against off A -0.5 pp [-1.8, +0.8], B -2.4 pp [-6.7, +1.9]; needles off / x4: 512K 16 / 17 of 24, 1M 8 / 6 of 16, no step at 262K and 2 of 24 at 250K, test noisy; greedy chat 512K 8/8, 1M 7/8 (off), 8/8 (x4); **prefill** 512K 1,515 tok/s (343 s), 1M 1,141 tok/s (911 s); **decode** pass 44 / 47 / 52 ms at 128K / 512K / 1M, 2.6-2.8 tokens per pass with and without YaRN; 1M start 70 expert slots, a second 1M request is OOM-killed at 54 GB
+file: 2026-10-31-long-context-yarn

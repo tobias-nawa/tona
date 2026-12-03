@@ -1,0 +1,5 @@
+date: 2026-11-15
+question: Are Ornith-1.5-35B-A3B or Nemotron 3.5 Bolt better coding-agent models than our Coder on this PC (stopped by the maintainer, speed complete, quality only for Ornith)?
+setup: `bench/run` short-code, long-decode, needle-30k, 1 run per model; Ornith Q4_K_M and Bolt 24GB IQ2 (2.38 bpw) on llama.cpp-hip b11822, Coder IQ1_M and DM (164 of 256 experts) on Tona 65af5f9 (MTP); BFCL multi-turn 52 cases and 3 SWE-bench Verified tasks, Ornith only
+result: **decode** long-decode / needle-30k: Ornith 47.7 / 34.0, Bolt 33.4 / 30.2, Coder on Tona 79.2 / 68.3, DM on Tona 71.7 / 69.2 tok/s; needle-30k **prefill** 713 / 478 / about 1,900 / about 1,970 tok/s; Coder on llama.cpp (scale run 11-14) 22.5 / 17.6 and 411; **DM loads on Tona HIP**; Ornith BFCL **27/52**, SWE **2/3** resolved (ran with the podman-banner bug, salvaged); Bolt: no SWE task finished in 3 h (about 26 tok/s decode, long reasoning); one run per case, spread unknown; no quality ranking
+file: research/measurements/2026-11-15-model-eval-ornith-bolt.md
