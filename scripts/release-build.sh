@@ -76,8 +76,10 @@ source toolchain/env.sh
 lock12=${lock_sha:0:12}
 
 jobs=${TONA_JOBS:-4}
-echo "== Engine (TONA_RELEASE=ON, TONA_PORTABLE_X86=ON, -j$jobs)"
-cmake -S "$src/engine" -B "$engine_build" -G Ninja -DTONA_RELEASE=ON -DTONA_PORTABLE_X86=ON -DTONA_MODEL=/nonexistent/model.gguf \
+hip_archs=${TONA_HIP_ARCHS:-"gfx1101;gfx1200;gfx1201"}
+echo "== Engine (TONA_RELEASE=ON, TONA_PORTABLE_X86=ON, TONA_HIP_ARCHS=$hip_archs, -j$jobs)"
+cmake -S "$src/engine" -B "$engine_build" -G Ninja -DTONA_RELEASE=ON -DTONA_PORTABLE_X86=ON \
+    -DTONA_HIP_ARCHS="$hip_archs" -DTONA_MODEL=/nonexistent/model.gguf \
     -DTONA_LLAMACPP_BUILD=/nonexistent >/dev/null
 cmake --build "$engine_build" -j"$jobs" --target tona-server tona
 
@@ -101,7 +103,7 @@ add_program "$engine_build/tona" linux-x86_64-gfx1200-tona bin/tona
 [ "${#binaries[@]}" -gt 0 ] || die "no compiled program among the release assets"
 python3 -I "$src/tools/check_hardening.py" "${binaries[@]}" || die "a release program is not hardened (see above)"
 
-# Runtime libraries: whatever tona-server loads from the ROCm wheels. Libraries of the Fedora base system (libc,
+# Runtime libraries: whatever tona-server loads from the ROCm wheels. Libraries of the Linux base system (libc,
 # libstdc++, libm, libgcc_s) are not shipped. Wheel files are fixed by the hashes in the lock file.
 # The OpenMP runtime is shipped: the host code of the HIP sources calls the LLVM one (__kmpc_*), whose libgomp.so.1 and
 # libomp.so (same file, SONAME libomp.so) also serve the GOMP_* calls of the C++ sources; the system libgomp has no

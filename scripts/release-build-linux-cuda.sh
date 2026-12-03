@@ -5,7 +5,7 @@
 # scripts/release-merge.sh joins them into one manifest that gets signed (docs/maintain/release.md).
 #
 #   scripts/release-build-linux-cuda.sh OUTDIR [--version X.Y.Z] [--seq N] [--expires-days D] [--changelog-file FILE]
-#                                              [--work DIR] [--cuda-archs "80;89;120"]
+#                                              [--work DIR] [--cuda-archs "80;86;89;120"]
 #
 # What it ships (flat asset names, docs/maintain/release.md):
 #   linux-x86_64-cuda-tona-server       the server with the CUDA backend linked in (fatbinary for --cuda-archs)
@@ -23,7 +23,7 @@ repo=$(cd "$(dirname "$0")/.." && pwd)
 [ $# -ge 1 ] || die "usage: release-build-linux-cuda.sh OUTDIR [--version X.Y.Z] [--seq N] [--expires-days D] [--changelog-file FILE] [--work DIR] [--cuda-archs LIST]"
 out=$1
 shift
-version="" seq=1 expires_days=180 changelog_file="" work="" cuda_archs="80;89;120"
+version="" seq=1 expires_days=180 changelog_file="" work="" cuda_archs="80;86;89;120"
 while [ $# -gt 0 ]; do
     case $1 in
     --version) version=${2:?}; shift 2 ;;
