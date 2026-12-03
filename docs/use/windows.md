@@ -15,9 +15,10 @@ Invoke-WebRequest https://github.com/tobias-nawa/tona/releases/latest/download/w
 .\tona.exe
 ```
 
-`tona.exe` is the installer and the program in one (`tona setup`; [installer.md](installer.md)). It is not signed with a
-Windows certificate, so SmartScreen asks once ("More info", "Run anyway"); the proof is the signature of the release
-manifest, which `tona.exe` checks before it installs anything ([update.md](update.md#checking-a-release-by-hand)). What it does:
+`tona.exe` is the installer and the program in one (`tona setup`; [installer.md](installer.md)). If you download it via a
+browser instead of PowerShell, Windows SmartScreen asks once (**More info → Run anyway**) because the binary has no
+Windows code-signing certificate; verify it with Tona's Minisign signature and GitHub build attestation
+([release.md](../maintain/release.md#check-a-release-by-hand-users), [update.md](update.md#checking-a-release-by-hand)). What it does:
 
 1. Detects the GPU (`nvidia-smi`), recommends models, shows the plan, and asks.
 2. Fetches the signed release, checks the minisign signature of `manifest.json` and the SHA-256 of every file, installs
