@@ -86,37 +86,39 @@ std::string write_mini_ministral3(const std::string& name, bool with_output = tr
 
 void test_model_and_oracle() {
     const std::string path = write_mini_ministral3("test_ministral3_mini.gguf", true);
-    const auto base = tona::load_model(path);
-    EXPECT(base->arch() == tona::ArchId::Mistral3);
-    const auto& m = tona::model_as<tona::Mistral3Model>(*base);
-    EXPECT(m.hp().n_layer == LAYERS && m.hp().d == D && m.hp().d_ff == FF);
-    EXPECT(m.chat_family() == tona::ChatFamily::Mistral3);
-    EXPECT(m.mtp_source() == tona::MtpSource::None);
-    EXPECT(m.n_blocks() == LAYERS && m.moe_ordinal(0) == -1 && m.has_kv(0));
-    EXPECT(m.plan().dense > 0 && m.plan().embedding > 0 && m.moe_shape().n_layer == 0);
-    EXPECT(throws([&]() { (void)m.moe_weights(0); }));
-    EXPECT(m.describe().contains("mistral3"));
+    {
+        const auto base = tona::load_model(path);
+        EXPECT(base->arch() == tona::ArchId::Mistral3);
+        const auto& m = tona::model_as<tona::Mistral3Model>(*base);
+        EXPECT(m.hp().n_layer == LAYERS && m.hp().d == D && m.hp().d_ff == FF);
+        EXPECT(m.chat_family() == tona::ChatFamily::Mistral3);
+        EXPECT(m.mtp_source() == tona::MtpSource::None);
+        EXPECT(m.n_blocks() == LAYERS && m.moe_ordinal(0) == -1 && m.has_kv(0));
+        EXPECT(m.plan().dense > 0 && m.plan().embedding > 0 && m.moe_shape().n_layer == 0);
+        EXPECT(throws([&]() { (void)m.moe_weights(0); }));
+        EXPECT(m.describe().contains("mistral3"));
 
-    tona::Hasher h1, h2;
-    m.fingerprint(h1);
-    m.fingerprint(h2);
-    EXPECT(h1.digest() == h2.digest());
+        tona::Hasher h1, h2;
+        m.fingerprint(h1);
+        m.fingerprint(h2);
+        EXPECT(h1.digest() == h2.digest());
 
-    EXPECT(std::fabs(m.hp().llama4_attn_scale(0) - 1.0f) < 1e-6f);
-    EXPECT(std::fabs(m.hp().llama4_attn_scale(16383) - 1.0f) < 1e-6f);
-    EXPECT(std::fabs(m.hp().llama4_attn_scale(16384) - (1.0f + 0.1f * std::log(2.0f))) < 1e-5f);
-    EXPECT(m.hp().yarn_inv_freqs().size() == HD / 2);
+        EXPECT(std::fabs(m.hp().llama4_attn_scale(0) - 1.0f) < 1e-6f);
+        EXPECT(std::fabs(m.hp().llama4_attn_scale(16383) - 1.0f) < 1e-6f);
+        EXPECT(std::fabs(m.hp().llama4_attn_scale(16384) - (1.0f + 0.1f * std::log(2.0f))) < 1e-5f);
+        EXPECT(m.hp().yarn_inv_freqs().size() == HD / 2);
 
-    auto oracle = tona::ref::make_oracle(*base);
-    tona::ref::Trace tr;
-    const std::vector<float> l0 = oracle->step(1, &tr);
-    const std::vector<float> l1 = oracle->step(2, nullptr);
-    EXPECT(l0.size() == VOCAB && l1.size() == VOCAB && oracle->pos() == 2);
-    EXPECT(tr.residual.size() == LAYERS);
-    (*oracle).reset();
-    EXPECT(oracle->pos() == 0);
-    const std::vector<float> l0b = oracle->step(1, nullptr);
-    EXPECT(l0 == l0b);
+        auto oracle = tona::ref::make_oracle(*base);
+        tona::ref::Trace tr;
+        const std::vector<float> l0 = oracle->step(1, &tr);
+        const std::vector<float> l1 = oracle->step(2, nullptr);
+        EXPECT(l0.size() == VOCAB && l1.size() == VOCAB && oracle->pos() == 2);
+        EXPECT(tr.residual.size() == LAYERS);
+        (*oracle).reset();
+        EXPECT(oracle->pos() == 0);
+        const std::vector<float> l0b = oracle->step(1, nullptr);
+        EXPECT(l0 == l0b);
+    }
     std::filesystem::remove(path);
 }
 
