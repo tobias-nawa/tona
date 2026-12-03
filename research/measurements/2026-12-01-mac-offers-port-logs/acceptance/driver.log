@@ -1,0 +1,27 @@
+started Di.  1 Dez. 2026 06:33:56 CET
+16384x1 start 0 round 0: prompt 15179 computed 0 reused, prefill 341.9 tok/s together, decode 30.41 per agent 30.41 together
+16384x1 start 0 round 1: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 31.11 per agent 31.11 together
+16384x1 start 0 round 2: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 31.14 per agent 31.14 together
+16384x1 start 0 round 3: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 31.03 per agent 31.03 together
+16384x1 start 0 round 4: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 30.96 per agent 30.96 together
+done det=0 tokens=128 06:35
+16384x1 start 0 round 0: prompt 15179 computed 0 reused, prefill 360.6 tok/s together, decode 32.37 per agent 32.37 together
+16384x1 start 0 round 1: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 32.59 per agent 32.59 together
+16384x1 start 0 round 2: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 31.38 per agent 31.38 together
+16384x1 start 0 round 3: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 32.44 per agent 32.44 together
+16384x1 start 0 round 4: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 32.38 per agent 32.38 together
+done det=0 tokens=256 06:36
+16384x1 start 0 round 0: prompt 15179 computed 0 reused, prefill 360.6 tok/s together, decode 30.92 per agent 30.92 together
+16384x1 start 0 round 1: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 31.71 per agent 31.71 together
+16384x1 start 0 round 2: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 32.37 per agent 32.37 together
+16384x1 start 0 round 3: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 31.58 per agent 31.58 together
+16384x1 start 0 round 4: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 32.43 per agent 32.43 together
+done det=1 tokens=128 06:37
+16384x1 start 0 round 0: prompt 15179 computed 0 reused, prefill 358.9 tok/s together, decode 32.35 per agent 32.35 together
+16384x1 start 0 round 1: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 33.09 per agent 33.09 together
+16384x1 start 0 round 2: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 32.33 per agent 32.33 together
+16384x1 start 0 round 3: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 32.56 per agent 32.56 together
+16384x1 start 0 round 4: prompt 0 computed 15179 reused, prefill 0.0 tok/s together, decode 32.76 per agent 32.76 together
+done det=1 tokens=256 06:38
+chars 50862 tokens 15179 sha 561ec95194e0881e
+ACCEPT-DONE

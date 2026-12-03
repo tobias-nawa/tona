@@ -11,6 +11,7 @@
 #include <string>
 
 #include "backends/cuda/kernels/dequant_q8.h"
+#include "backends/cuda/kernels/dequant_q8_iq1.h"
 #include "backends/cuda/kernels/dequant_q8_staged.h"
 #include "backends/cuda/kernels/matvec_exp_fast.h"
 #include "backends/cuda/kernels/matvec_warp.h"
@@ -159,7 +160,7 @@ inline void dispatch_q8_lanes(const MatvecArgs& a, cudaStream_t st) {
 
 template <uint32_t T>
 constexpr bool is_sb256_exp_w32() {
-    return T == 13 || T == 16 || T == 18 || T == 21 || T == 22 || T == 23;
+    return T == 13 || T == 16 || T == 17 || T == 18 || T == 19 || T == 21 || T == 22 || T == 23;
 }
 
 constexpr int kExpRows = 4;  // rows per warp of the IQ2_XXS experts (test_cuda_matvec --bench)
@@ -307,6 +308,10 @@ inline void dispatch_f32(const MatvecArgs& a, cudaStream_t st) {
 template <bool IsBf16>
 inline void dispatch_f16(const MatvecArgs& a, cudaStream_t st) {
     if (is_f16_v8_aligned(a)) {
+        if (a.nb == 1 && a.out_rows >= 2048 && a.k <= 512 && (a.out_rows & 3) == 0) {
+            dispatch_f16_v8_rows<IsBf16, 1>(a, st);
+            return;
+        }
         dispatch_f16_v8<IsBf16>(a, st);
         return;
     }
@@ -379,8 +384,14 @@ inline bool launch_matvec_iq(uint32_t type, const MatvecArgs& a, cudaStream_t st
         case 16:
             dispatch_q8<16>(a, st);
             return true;
+        case 17:
+            dispatch_q8<17>(a, st);
+            return true;
         case 18:
             dispatch_q8<18>(a, st);
+            return true;
+        case 19:
+            dispatch_q8<19>(a, st);
             return true;
         case 20:
             dispatch_q8<20>(a, st);
@@ -408,6 +419,22 @@ inline bool launch_matvec_iq(uint32_t type, const MatvecArgs& a, cudaStream_t st
 inline void launch_matvec(uint32_t type, const MatvecArgs& a, cudaStream_t st) {
     if (launch_matvec_wide(type, a, st) || launch_matvec_std(type, a, st) || launch_matvec_iq(type, a, st)) return;
     throw std::runtime_error("CUDA matvec: unsupported ggml type " + std::to_string(type));
+}
+
+inline void launch_f16_matvec_pair(uint32_t ta, const MatvecArgs& a, uint32_t tb, const MatvecArgs& b,
+                                   cudaStream_t st) {
+    if (ta == tb && (ta == 1 || ta == 30) && a.k == b.k && a.nb == b.nb && a.xf == b.xf && a.nb == 1 &&
+        is_f16_v8_aligned(a) && is_f16_v8_aligned(b)) {
+        const F16PairArgs p{a, b.w, b.y, b.out_rows, b.row_bytes};
+        if (ta == 30) {
+            dispatch_f16_v8_pair<true>(p, st);
+        } else {
+            dispatch_f16_v8_pair<false>(p, st);
+        }
+        return;
+    }
+    launch_matvec(ta, a, st);
+    launch_matvec(tb, b, st);
 }
 
 }  // namespace tona::cuda::kern

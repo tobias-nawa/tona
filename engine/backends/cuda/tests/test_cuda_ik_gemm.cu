@@ -12,7 +12,6 @@
 #include <random>
 #include <vector>
 
-#include "backends/cuda/cublaslt.h"
 #include "backends/cuda/device.h"
 #include "backends/cuda/kernels/f16_gemm.h"
 #include "backends/cuda/kernels/ik_gemm.h"
@@ -34,8 +33,9 @@ struct TypeInfo {
 
 const TypeInfo kTypes[] = {
     {8, "Q8_0", 34, {0}},     {12, "Q4_K", 144, {0, 2}}, {13, "Q5_K", 176, {0, 2}}, {14, "Q6_K", 210, {208}},
-    {16, "IQ2_XXS", 66, {0}}, {18, "IQ3_XXS", 98, {0}},  {20, "IQ4_NL", 18, {0}},   {21, "IQ3_S", 110, {0}},
-    {22, "IQ2_S", 82, {0}},   {23, "IQ4_XS", 136, {0}},  {42, "Q2_0", 18, {0}},
+    {16, "IQ2_XXS", 66, {0}}, {17, "IQ2_XS", 74, {0}},   {18, "IQ3_XXS", 98, {0}},  {19, "IQ1_S", 50, {0}},
+    {20, "IQ4_NL", 18, {0}},  {21, "IQ3_S", 110, {0}},   {22, "IQ2_S", 82, {0}},    {23, "IQ4_XS", 136, {0}},
+    {42, "Q2_0", 18, {0}},
 };
 
 std::vector<uint8_t> random_rows(const TypeInfo& ti, int64_t rows, int k) {
@@ -250,23 +250,6 @@ void bench_f16() {
     IkGemmArgs a{};
     a.w = dw.as<uint8_t>(), a.xh = dx.as<__half>(), a.y = dy.as<float>(), a.row_bytes = (int64_t)k * 2;
     a.k = k, a.out_rows = rows, a.x_div = 1, a.dense_n = tokens;
-    {  // the call of the library on the same shape, timed from the outside (the A/B of the replacement)
-        CublasLt lt;
-        if (lt.available()) {
-            const GemmShape sh{tokens, rows, k, false, -1, 0};
-            lt.gemm_nt(dx.as<__half>(), dw.as<__half>(), dy.as<float>(), sh, nullptr);
-            cudaEvent_t e0, e1;
-            cudaEventCreate(&e0), cudaEventCreate(&e1);
-            cudaEventRecord(e0);
-            for (int r = 0; r < 20; ++r) lt.gemm_nt(dx.as<__half>(), dw.as<__half>(), dy.as<float>(), sh, nullptr);
-            cudaEventRecord(e1);
-            cudaEventSynchronize(e1);
-            float ms = 0;
-            cudaEventElapsedTime(&ms, e0, e1);
-            std::printf("library call, same shape: %.3f ms (%.1f TFLOPS)\n", ms / 20,
-                        2.0 * tokens * rows * k / (ms / 20 * 1e9));
-        }
-    }
     bench_f16_tile<128, 64, 2, 2, 4>(a, tokens);
     bench_f16_tile<128, 128, 2, 4, 8>(a, tokens);
     bench_f16_tile<128, 128, 3, 4, 8>(a, tokens);

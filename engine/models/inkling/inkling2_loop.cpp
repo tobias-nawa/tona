@@ -17,6 +17,24 @@ uint32_t Inkling2Hparams::pass_of_visit(uint32_t v) const {
     return v >= loop_start && v < loop_start + loop_count * core ? (v - loop_start) / core : 0;
 }
 
+std::vector<Inkling2Visit> Inkling2Hparams::schedule() const {
+    const uint32_t core = loop_end - loop_start;
+    std::vector<Inkling2Visit> list;
+    for (uint32_t v = 0; v < n_visits(); v++) {
+        Inkling2Visit x;
+        x.index = v;
+        x.layer = layer_of_visit(v);
+        x.pass = pass_of_visit(v);
+        x.in_core = x.layer >= loop_start && x.layer < loop_end;
+        x.messages = x.in_core && x.pass > 0;
+        x.starts_pass = x.messages && x.layer == loop_start;
+        x.slot = x.messages ? n_layer + (x.pass - 1) * core + (x.layer - loop_start) : x.layer;
+        x.pushes_block = x.layer % res_block == 0;
+        list.push_back(x);
+    }
+    return list;
+}
+
 uint32_t Inkling2Hparams::n_global_visits() const {
     uint32_t n = 0;
     for (uint32_t v = 0; v < n_visits(); v++) n += !local[layer_of_visit(v)];

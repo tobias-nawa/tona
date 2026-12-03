@@ -353,6 +353,7 @@ static void test_number_parsing() {
 // every card shows the rate of its own model's card, at the context it names (never another model's)
 static void test_card_rates_are_the_models_own(const Offer& o) {
     for (const tona::offer::ModelCard& m : tona::offer::model_cards()) {
+        if (!m.listed) continue;  // not in the client's offer
         const ModelCard* c = o.find(m.id);
         const tona::offer::Rate* r = m.rate_at(16384);
         EXPECT(c && r && c->decode_tok_s == r->decode_tps.value_or(0) && c->speed_context == r->context_tokens);
@@ -361,8 +362,8 @@ static void test_card_rates_are_the_models_own(const Offer& o) {
 
 static void test_offer_languages_and_tasks(const Offer& o);
 
-// A Mac lists the models of its class with the range of the Mac estimate, never the PC rates (same class choice as
-// `tona setup`)
+// A Mac lists the models of its class (the Coder, Ornith and Bolt run on Metal) with the range of the Mac estimate,
+// never the PC rates (same class choice as `tona setup`)
 static void test_offer_on_a_mac() {
     tona::install::Hardware h;
     h.os = "macos", h.cpu = "Apple M1 Max", h.cpu_vendor = "Apple", h.ram_total = 32LL << 30;
@@ -371,10 +372,10 @@ static void test_offer_on_a_mac() {
     h.gpus = {g};
     const Offer o = build_offer(&h);
     const ModelCard* coder = o.find("coder-iq1_m");
-    EXPECT(coder && !o.find("ornith-1.5-35b-a3b") && !o.find("nemotron-bolt-74b-a9b-24gb"));
+    EXPECT(coder && o.find("ornith-1.5-35b-a3b") && o.find("nemotron-bolt-74b-a9b-24gb"));
     EXPECT(coder && coder->decode_tok_s > 0 && coder->decode_tok_s < 17.9 && coder->decode_tok_s_hi > 17.9);
     EXPECT(coder && coder->speed_basis == Basis::Provisional && coder->decode_tok_s_hi < 67.8);
-    EXPECT(build_offer(nullptr).cards.size() > o.cards.size());
+    EXPECT(build_offer(nullptr).cards.size() >= o.cards.size());
 }
 
 static void test_offer_from_data() {
@@ -385,6 +386,8 @@ static void test_offer_from_data() {
     if (!coder || !ornith) return;  // EXPECT records and goes on; the checks below dereference both
     EXPECT(coder->decode_tok_s == 67.8 && coder->speed_context == 16000 && coder->speed_basis == Basis::Measured);
     test_card_rates_are_the_models_own(o);
+    EXPECT(o.find("inkling-2-mini-iq3_s") != nullptr);  // Inkling Mini is listed in v1.0
+    EXPECT(o.find("kolibri-1.1-q4_k_m") != nullptr);    // Kolibri 1.1 is listed in v1.0
     EXPECT(card_strong_in(*coder, "Python") && !card_strong_in(*coder, "Rust"));
     EXPECT(!coder->weak_note.empty() && !coder->open.empty());  // languages without a measurement stay open
     EXPECT(coder->size_gb > 40 && !coder->license.empty());

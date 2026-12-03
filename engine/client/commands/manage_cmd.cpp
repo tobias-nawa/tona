@@ -10,6 +10,7 @@
 #include "core/shell_path.h"
 #include "core/sys.h"
 #include "core/unit.h"
+#include "core/win/user_path.h"
 #include "update/manifest.h"
 
 namespace fs = std::filesystem;
@@ -133,6 +134,9 @@ int run_uninstall(const Env& env, Control& control, const std::vector<std::strin
     remove_unit(env.background(), *io.out);
     remove_command_link(root, *io.out);
     install::remove_from_path(install::current_path_env(), [&](const std::string& l) { *io.out << l << "\n"; });
+    if (env.windows)
+        install::remove_from_user_path((root / "current/bin").string(),
+                                       [&](const std::string& l) { *io.out << l << "\n"; });
     remove_settings(env, *io.out);
     if (const std::string err = remove_installation(root, models, *io.out); !err.empty())
         return *io.err << "tona: " << err << "\n", kExitFailed;

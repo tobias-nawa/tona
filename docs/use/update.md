@@ -30,7 +30,8 @@ tona update --rollback   # back to the previous version, asks first
    `current` and `previous`.
 4. Waits until no request runs, restarts the server and polls `/status` until ready (180 s at most). Linux:
    `systemctl --user restart tona-server`. macOS: ends the `tona-server` of `server.pid` and starts `tona start --foreground`;
-   if another server answers on the port, it starts nothing and says so.
+   if another server answers on the port, it starts nothing and says so. Windows: ends the process of `server.pid` and starts
+   `tona.exe start --foreground` the same way.
 5. If the new server exits or does not become ready, points `current` back at `previous`, restarts and tells you. A
    server that exited is noticed within a second. The release that failed is not offered again.
 
@@ -42,8 +43,8 @@ If requests keep running, the new version is installed but not started, and `ton
   read. The signed comment must be `tona schema=1 seq=<seq> version=<version>`.
 - Strict manifest: unknown or repeated keys, wrong types, paths other than `bin/<name>` or `runtime/<name>`, modes other
   than 0755 and 0644, more than 256 files or 4 GiB are errors.
-- Every file names its platform (`linux-x86_64-gfx1200`, `macos-arm64`, `any`); a client installs its own and `any`, and
-  needs a `bin/tona-server`. The Mac release has no `runtime/`.
+- Every file names its platform (`linux-x86_64-gfx1200`, `macos-arm64`, `windows-x86_64-cuda`, `any`); a client installs its own and `any`, and
+  needs a `bin/tona-server` (Windows: `bin/tona-server.exe`). The Mac and Windows releases have no `runtime/`.
 - The manifest must not be expired, and its sequence number must not be lower than the highest accepted (an older signed
   manifest is refused).
 - HTTPS only, certificate and host checked, at most three redirects, only to https.

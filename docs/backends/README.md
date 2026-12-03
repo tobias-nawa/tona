@@ -36,15 +36,16 @@ One binary, backend chosen at start.
   order never decides. Before `create` the registry names the first tensor without a kernel ("blk.1.ffn_up_exps.weight is
   IQ2_XXS; hip-gfx1200 has no kernel for it for nemotron_h_moe"); embedding tables are not checked. `tona-server
   --list-backends` prints the matrix. A new quant type is declared in the same change as its kernel.
-- **Linked statically:** `hip-gfx1200` on Linux (ROCm toolchain), `metal` on macOS (`-DTONA_BACKEND_METAL=ON`). `dlopen`
-  comes with the first optional backend (planned: one exported C symbol per library, an exactly matching build id,
+- **Linked statically:** `hip-gfx1200` on Linux (ROCm toolchain), `metal` on macOS (`-DTONA_BACKEND_METAL=ON`), `cuda`
+  on Linux and Windows (`-DTONA_BACKEND_CUDA=ON`), and `cpu` on every platform (tests only). `dlopen` comes with the
+  first optional backend (planned: one exported C symbol per library, an exactly matching build id,
   `tona_model`/`tona_cpu` shared).
 
 Virtual calls cost about 30 per pass of 20-60 ms: not measurable.
 
 ## The `cpu` backend
 
-`engine/backend/cpu/`: the interface on top of the CPU reference (`cpu/ref.h`), registered on every platform, never taken
+`engine/backends/cpu/`: the interface on top of the CPU reference (`cpu/ref.h`), registered on every platform, never taken
 by `auto` (`--backend cpu`). It computes every architecture the reference does, one token after the other, without a
 drafter. Its purpose is the whole path without a GPU: `tools/cpu_backend_check.py` (tokens and logits against the
 reference, bit-identical passes of any width) and `tools/e2e_cpu.py` (install, start, chat, stop, uninstall on Linux,
@@ -108,7 +109,7 @@ conversation). Without it a backend may round wide passes differently; quality i
 3. **Tasks:** `scripts/bench-effort.py medium` (23 tasks; finds gross failures only, the reference varies by 1-2 of 46).
 4. **Speed:** `scripts/bench-set.py` (one conversation) and `scripts/bench-parallel.py URL 2`, several runs, alternating
    with the comparison version; name every rate (decode or prefill).
-5. **Tier-1 backends unchanged:** `bench-set` on each affected profile before and after any shared change: same tokens, speed within
+5. **Supported backends unchanged:** `bench-set` on each affected profile before and after any shared change: same tokens, speed within
    spread.
 
 `tona-server`, `tona-gen` (greedy generation) and `tona-check` (any backend against `cpu/ref_*.cpp`) select through the
@@ -119,11 +120,11 @@ registry; `tona-hip-gen` and the other `tona-hip-*` tools run the HIP backend on
 Evidence (goldens, quality check, benchmarks) is per model: a pull request names the model(s) it measured, the rest are
 "not measured" and can be taken over in the issue.
 
-- **Tier 1:** maintainers own the hardware; release-blocking; all gates, goldens and benchmarks per change.
-- **Tier 2, maintained:** a named maintainer with the hardware; CI on their hardware or a runner they provide; checks
-  pass. A regression blocks that backend's release notes, not tier 1.
-- **Tier 3, experimental:** a named maintainer and docs, no CI, no guarantee; off by default (build option); removed
-  without a maintainer.
+- **Supported (reference / maintained):** maintainers own the hardware (or a named maintainer provides public CI on their
+  hardware); release-blocking for the reference platform; all gates, goldens and benchmarks pass.
+- **Experimental:** a named maintainer and docs, off by default (build option), no release guarantee; removed without a
+  maintainer.
+- **Not supported:** no GPU backend for this hardware yet.
 
 ### Time limits
 
@@ -131,7 +132,7 @@ Procedure: [maintainer.md](../maintain/maintainer.md#4-backend-contribution). A 
 
 | Step | Limit |
 |---|---|
-| Tier 3 to tier 2 | 3 weeks stable, public CI on the owner's hardware, checks above passed, and a second person who can build it or a public CI job that builds and tests the documented steps on a GitHub-hosted runner of that platform |
+| Experimental to supported | 3 weeks stable, public CI on the owner's hardware, checks above passed, and a second person who can build it or a public CI job that builds and tests the documented steps on a GitHub-hosted runner of that platform |
 | Owner counts as active | a commit, review or reply in the last 90 days, and CI green |
 | Reply to a mention | 14 days |
 | No reply in 14 days and no activity for 90 days | marked `orphaned` and announced |

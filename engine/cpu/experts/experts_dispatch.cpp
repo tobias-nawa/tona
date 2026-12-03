@@ -1,7 +1,9 @@
 // Runtime CPUID dispatch for CPU experts: picks AVX-512 (Zen 4/5, Ice Lake+) when supported, otherwise the
 // bit-identical AVX2 (x86-64-v3) fallback. On a native -march=znver5 build the check constant-folds to true.
 #include <omp.h>
+#ifndef _WIN32
 #include <sys/resource.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -92,9 +94,13 @@ int expert_threads() {
 }
 
 static Sample take_sample() {
+#ifdef _WIN32
+    return {0, 0};
+#else
     struct rusage ru{};
     getrusage(RUSAGE_SELF, &ru);
     return {read_steal_ticks(), ru.ru_majflt};
+#endif
 }
 
 // Times one call of the experts; on a stall window with steal and no major fault (cpu/stall_guard.h), drops to

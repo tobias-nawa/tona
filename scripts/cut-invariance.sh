@@ -6,7 +6,7 @@
 # from the prefill's, and every cut run reports a difference that is not a bug of the prefill
 # (research/measurements/2026-11-29-cuda-bolt-canon-3090ti.md, section 3).
 # Usage: scripts/cut-invariance.sh MODEL.gguf [build dir, default work/build/engine]
-# Environment: CUT_CHARS (default 8000, about 2800 tokens), CUT_SEED (default 7), TONA_CUDA_LT_CANON passes through.
+# Environment: CUT_CHARS (default 8000, about 2800 tokens), CUT_SEED (default 7).
 set -euo pipefail
 # shellcheck source=/dev/null
 source "$(dirname "$0")/gpu-lock.sh"

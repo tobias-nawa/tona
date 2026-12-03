@@ -50,6 +50,8 @@ name: tests
 #                                                      Windows paths and services); windows = a Windows source or a
 #                                                      CMake file
 #   engine-windows-cuda  cuda windows                  the only job that builds the CUDA backend
+#   release-build-windows cuda installer windows       the Windows release build (scripts/release-build-windows.sh): the
+#                                                      CUDA backend, tona-server and `tona`; no host tests
 # No job compiles HIP device code (no ROCm on the runners): `hip` means the host tests and tools of the HIP backend.
 
 on:
@@ -1012,11 +1014,101 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  release-build-windows:
+    needs: changes
+    # Dry run of the Windows release build (scripts/release-build-windows.sh, the script of the job build-windows in
+    # release.yml): same toolchain, same script, version 0.0.1 from a throw-away changelog. Nothing is uploaded or
+    # published; the release workflow itself cannot run on a pull request. Not on a draft, and only when CI, the
+    # engine, the CUDA backend or the installer change, because it builds the CUDA backend for three architectures.
+    if: (needs.changes.outputs.cuda == 'true' || needs.changes.outputs.installer == 'true' || needs.changes.outputs.windows == 'true' || needs.changes.outputs.ci == 'true') && !github.event.pull_request.draft
+    name: release-build-windows
+    permissions:
+      contents: read
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: MSVC and CUDA toolkit (pinned archives, sha256 checked)
+        shell: pwsh
+        run: ./scripts/ci-windows-toolchain.ps1 -Cuda -NoOpenSSL
+      - name: ccache (pinned release, SHA-256 checked)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # MSVC is a ccache compiler type; the Release build has no /Zi debug information, which ccache cannot cache with Ninja
+          $ver = '4.14.4'
+          $sha = 'e3084bd3660319dd27d561edb95e33a926b11ca1617985ea50ed8a2ec24fe80e'
+          $zip = Join-Path $env:RUNNER_TEMP 'ccache.zip'
+          Invoke-WebRequest -Uri "https://github.com/ccache/ccache/releases/download/v$ver/ccache-$ver-windows-x86_64.zip" -OutFile $zip -UseBasicParsing
+          $got = (Get-FileHash -Algorithm SHA256 -Path $zip).Hash
+          if ($got -ine $sha) { throw "sha256 mismatch for ccache ${ver}: $got" }
+          $bin = Join-Path $env:RUNNER_TEMP 'ccache-bin'
+          Expand-Archive -Path $zip -DestinationPath $bin -Force
+          $exe = Get-ChildItem -Path $bin -Recurse -Filter ccache.exe | Select-Object -First 1
+          if (-not $exe) { throw 'ccache.exe not found in the archive' }
+          $exe.DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          # CMake reads the launcher variables as the initial value; no CUDA launcher: nvcc stays uncached
+          "CMAKE_C_COMPILER_LAUNCHER=ccache" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "CMAKE_CXX_COMPILER_LAUNCHER=ccache" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "CCACHE_COMPILERCHECK=content" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "CCACHE_MAXSIZE=500M" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "CCACHE_DIR=$(Join-Path $env:RUNNER_TEMP 'ccache')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Restore ccache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}\ccache
+          key: ccache-release-windows-${{ github.sha }}
+          restore-keys: ccache-release-windows-
+      - name: Reset ccache statistics
+        shell: pwsh
+        run: ccache --zero-stats
+      - name: OpenSSL 3 (pinned tarball, static, /MT)
+        run: |
+          scripts/ci-openssl-windows.sh "$RUNNER_TEMP/openssl" "$RUNNER_TEMP/openssl-build"
+          echo "OPENSSL_ROOT_DIR=$RUNNER_TEMP/openssl" >> "$GITHUB_ENV"
+      - name: Build the assets (version 0.0.1)
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          printf '## [0.0.1] - 2026-01-01\n\n- dry run\n' > "$RUNNER_TEMP/changelog-dry.md"
+          scripts/release-build-windows.sh "$RUNNER_TEMP/assets" --version 0.0.1 --changelog-file "$RUNNER_TEMP/changelog-dry.md" --work "$RUNNER_TEMP/work"
+          ls -l "$RUNNER_TEMP/assets"
+      - name: The assets are what the release promises
+        run: |
+          cd "$RUNNER_TEMP/assets"
+          for f in windows-x86_64-cuda-tona-server.exe windows-x86_64-cuda-tona.exe windows-x86_64-cuda-tona-LICENSES.txt manifest.json SHA256SUMS; do
+            [ -s "$f" ] || { echo "missing: $f" >&2; exit 1; }
+          done
+          for f in *.dll *.DLL; do [ -e "$f" ] && { echo "a DLL is among the assets: $f" >&2; exit 1; }; done
+          sha256sum -c SHA256SUMS
+          python3 -I "$GITHUB_WORKSPACE/scripts/release_manifest.py" get --manifest manifest.json version
+      - name: ccache statistics
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ccache --show-stats
+      - name: Save ccache
+        if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}\ccache
+          key: ccache-release-windows-${{ github.sha }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        # Kept for three days so a maintainer can try the dry-run assets on a clean Windows PC (never published)
+        with:
+          name: release-dry-run-windows
+          path: ${{ runner.temp }}/assets/
+          if-no-files-found: error
+          retention-days: 3
+
   tests-ok:
     # The one check the ruleset requires for this workflow: skipped jobs count as fine, failed or cancelled ones do not.
     name: tests-ok
     if: always()
-    needs: [changes, engine-cpu-tests, engine-sanitizers, engine-openssl4, clang-tidy, hardening, mini-tokens, e2e-cpu, ubuntu-no-gpu, coverage, engine-macos, engine-windows, engine-windows-cuda, ui-app]
+    needs: [changes, engine-cpu-tests, engine-sanitizers, engine-openssl4, clang-tidy, hardening, mini-tokens, e2e-cpu, ubuntu-no-gpu, coverage, engine-macos, engine-windows, engine-windows-cuda, ui-app, release-build-windows]
     runs-on: ubuntu-24.04
     permissions: {}
     steps:

@@ -44,6 +44,7 @@ Change type: <!-- exactly one word: bugfix | technique | backend | refactor | no
 - [ ] `just test` and `just test-gpu` are green on the platform above (`just test` alone when you have no GPU; say which
       checks only the maintainer can run: `python3 tools/select_checks.py`)
 - [ ] a bug fix has a test that fails without it; no test, gate or golden reference was weakened
+- [ ] affected docs (`README.md`, `docs/install.md`, user/backend docs, and screenshots) are updated
 - [ ] no new dependency, or it has an accepted issue, a pin and a row in docs/contribute/licenses.md
 
 ```text
@@ -93,7 +94,7 @@ Not measured: <!-- ids, or none; others can pick them up in the issue -->
 
 AI use:
 
-By opening this pull request I confirm that I have read every line of this change and can explain it without the
-tool, that I may contribute it under the MIT licence of this repository, and that it reproduces no third-party code
-that I cannot license that way (GitHub Terms of Service, section D.6: inbound = outbound;
+By opening this pull request I take responsibility for this change (verified by the required checks, tests, and
+measurements), confirm that I may contribute it under the MIT licence of this repository, and confirm that it
+reproduces no third-party code that I cannot license that way (GitHub Terms of Service, section D.6: inbound = outbound;
 [CONTRIBUTING.md](../CONTRIBUTING.md#rights-and-dependencies)).

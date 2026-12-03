@@ -125,6 +125,7 @@ __device__ __noinline__ void op_host_wait(const MegaOp& op, const Ctx& c, unsign
     }
     __syncthreads();
     if (!ok) return;
+    __builtin_amdgcn_fence(__ATOMIC_ACQUIRE, "agent");
     const int t = threadIdx.x;  // the mailbox is uncached; read after thread 0's acquire
     if (t < UMAX) c.P->slot[t] = mb->slot[t], c.P->umask[t] = mb->umask[t], c.P->miss_slot[t] = mb->miss_slot[t];
     for (int i = t; i < BMAX * UMAX; i += blockDim.x) c.P->ew[i] = mb->ew[i];

@@ -109,7 +109,7 @@ asset_names=$(find . -maxdepth 1 -type f ! -name manifest.json ! -name manifest.
 sha256sum --check --strict --quiet SHA256SUMS
 
 if [ -z "$local_dir" ]; then
-    step "2b. Local rebuild proof (Linux assets; macOS assets are not rebuildable and keep the attestation check only)"
+    step "2b. Local rebuild proof (Linux assets; macOS and Windows assets are not rebuildable and keep the attestation check only)"
     proof=$(proof_file "$tag")
     rebuild_cmd="scripts/release-verify-build.sh $tag"
     [ -f "$proof" ] || die "no rebuild proof for $tag: check out $tag and run $rebuild_cmd"

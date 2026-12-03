@@ -1,0 +1,160 @@
+// GPU DSpark 3-layer drafter for Inkling-2-Mini (Q8_0 backbone + BF16 Markov RNN head + FP16 draft KV cache).
+#pragma once
+
+#include <hip/hip_runtime.h>
+
+#include <cstdint>
+#include <vector>
+
+#include "backends/hip/kernels/matvec/matvec.h"
+#include "backends/hip/runtime/inkling/weights.h"
+#include "gguf/gguf.h"
+
+namespace tona::gpu::inkling {
+
+struct DsparkCtxMixArgs {
+    const float *feats, *mix, *norm;  // feats: [4][feat_stride][d]
+    float* out;                       // [n][d]
+    int n, feat_stride, d;
+    float eps;
+};
+
+struct DsparkRopeKvArgs {
+    float* x;         // [n][nh * hd]
+    const float* nw;  // [hd]
+    _Float16* cache;  // optional KV cache [cells][nh * hd]
+    int n, nh, hd;
+    int64_t pos0, ring;
+    float eps, rope_base;
+};
+
+struct DsparkAttnArgs {
+    const float *q, *k_blk, *v_blk;
+    const _Float16 *K_ctx, *V_ctx;
+    float* out;
+    int nh, nkv, hd, nb;
+    int64_t pos, window, ring;
+};
+
+struct DsparkMarkovInArgs {
+    const float *state, *h_out, *f_rnn;
+    const uint16_t* w1;  // BF16 [vocab][rank]
+    const int32_t* prev_tok;
+    float* joint_in;  // [2*rank + 2*d]
+    int rank, d;
+};
+
+struct DsparkGruArgs {
+    const float *joint, *bias;  // [3*rank]
+    float *state, *markov;      // [rank]
+    int rank;
+};
+
+struct DsparkPickArgs {
+    const float *base_lg, *m_lg, *bias;
+    float *blk_max, *blk_sum;
+    int32_t* blk_idx;
+    int32_t* out_tok;
+    float* out_prob;
+    int vocab;
+    float softcap;
+};
+
+struct DsparkKvWriteArgs {
+    const float* src;
+    _Float16* cache;
+    int n, width;
+    int64_t pos0, ring;
+};
+
+struct DsparkInputArgs {
+    const float *anchor_emb, *tok_norm, *mask_embd;
+    float* out;
+    int nb, d;
+    float eps;
+};
+
+struct DsparkDraftReq {
+    int32_t last_tok;
+    const float* anchor_emb_dev;
+    int64_t pos;
+    int nb;
+    const DevMat* lm_head;
+};
+
+void dspark_ctx_mix(const DsparkCtxMixArgs& a, hipStream_t st);
+void dspark_head_norm_rope(const DsparkRopeKvArgs& a, hipStream_t st);
+void dspark_kv_write_f16(const DsparkKvWriteArgs& a, hipStream_t st);
+void dspark_build_inputs(const DsparkInputArgs& a, hipStream_t st);
+void dspark_attend(const DsparkAttnArgs& a, hipStream_t st);
+void dspark_swiglu_inplace(float* gate, const float* up, int64_t n, hipStream_t st);
+void dspark_add_inplace(float* x, const float* y, int64_t n, hipStream_t st);
+void dspark_markov_in(const DsparkMarkovInArgs& a, hipStream_t st);
+void dspark_gru_update(const DsparkGruArgs& a, hipStream_t st);
+void dspark_pick_token(const DsparkPickArgs& a, hipStream_t st);
+
+class DSpark {
+public:
+    static constexpr int kLayers = 3;
+    static constexpr int kTargets = 4;
+    static constexpr int kMaxBlock = 8;
+
+    DSpark(const Gguf& g, int64_t max_ctx, int64_t vocab_real, int64_t vocab_pad);
+    ~DSpark();
+    DSpark(const DSpark&) = delete;
+    DSpark& operator=(const DSpark&) = delete;
+
+    // Inject n accepted tokens' target features [4][feat_stride][d] at positions pos0..pos0+n-1
+    void inject(const float* feats_dev, int n, int feat_stride, int64_t pos0, hipStream_t st);
+
+    // Draft (nb - 1) tokens after last_tok (anchor embedding on device [d]) at position pos
+    void draft(const DsparkDraftReq& req, std::vector<int32_t>& out_tokens, std::vector<float>& out_probs,
+               hipStream_t st);
+
+    void reset_state();
+    const std::vector<int64_t>& target_layers() const { return target_layers_; }
+    size_t vram_bytes() const { return vram_; }
+    static size_t estimate_bytes(const Gguf& g, int64_t max_ctx);
+
+private:
+    struct Layer {
+        DevMat q, k, v, o, k_ctx, v_ctx, gate, up, down;
+        const float *attn_norm, *q_norm, *k_norm, *k_ctx_norm, *ffn_norm, *ctx_mix, *ctx_norm;
+        bool is_swa = false;
+        _Float16 *K_cache = nullptr, *V_cache = nullptr;
+        int64_t ring = 0;
+    };
+
+    void* alloc_dev(size_t bytes);
+    DevMat upload_mat(const TensorInfo* t);
+    const float* upload_f32(const TensorInfo* t);
+    void load_weights(const Gguf& g);
+    void alloc_scratch(size_t vocab_alloc);
+    void mm_q(const DevMat& m, const float* x, float* y, int rows, hipStream_t st);
+    void run_layer(int l, int nb, int64_t pos, hipStream_t st);
+
+    int64_t d_ = 0, ff_ = 0, nh_ = 0, nkv_ = 0, hd_ = 0, swa_ = 0, rank_ = 0, vocab_ = 0, max_ctx_ = 0;
+    float eps_ = 1e-6f, rope_base_ = 1e6f, softcap_ = 30.0f;
+    std::vector<int64_t> target_layers_;
+    Layer layers_[kLayers];
+    const float *tok_norm_ = nullptr, *out_norm_ = nullptr, *mask_embd_ = nullptr;
+    const float *markov_ctx_mix_ = nullptr, *markov_ctx_norm_ = nullptr;
+    const float *joint_bias_ = nullptr, *w2_bias_ = nullptr;
+    DevMat joint_proj_, markov_w1_, markov_w2_;
+
+    // Scratch buffers
+    float *ctx_tmp_ = nullptr, *kv_tmp_ = nullptr, *f_rnn_ = nullptr, *x_ = nullptr, *xn_ = nullptr;
+    float *q_ = nullptr, *k_ = nullptr, *v_ = nullptr, *o_ = nullptr, *g_ = nullptr, *u_ = nullptr;
+    float *h_out_ = nullptr, *base_lg_ = nullptr, *m_lg_ = nullptr;
+    float *state_ = nullptr, *joint_in_ = nullptr, *joint_out_ = nullptr, *markov_ = nullptr;
+    float *blk_max_ = nullptr, *blk_sum_ = nullptr;
+    int32_t *blk_idx_ = nullptr, *prev_dev_ = nullptr, *out_tok_dev_ = nullptr;
+    float* out_prob_dev_ = nullptr;
+    _Float16* xh_ = nullptr;
+    int8_t* xq_ = nullptr;
+    tona::gpu::Q8Meta* xm_ = nullptr;
+    std::vector<void*> allocs_;
+    size_t vram_ = 0;
+};
+
+}  // namespace tona::gpu::inkling

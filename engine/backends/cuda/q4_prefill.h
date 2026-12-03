@@ -9,8 +9,8 @@
 #include <cstdint>
 #include <vector>
 
-#include "backends/cuda/cublaslt.h"
 #include "backends/cuda/device.h"
+#include "backends/cuda/gemm/dense_gemm.h"
 #include "backends/cuda/gemm/expert_ring.h"
 #include "backends/cuda/gemm/grouped_experts.h"
 #include "backends/cuda/prefill.h"
@@ -21,6 +21,10 @@
 #include "models/qwen4exp/qwen4exp.h"
 
 namespace tona::cuda {
+
+namespace kern {
+struct QsaScoreArgs;
+}
 
 // Streamed experts per staged batch. A grouped call needs enough tiles to fill the GPU, so a wider batch than 8 may pay
 // (TONA_CUDA_STAGE_BATCH, 2 to 64; the staging buffers grow with it)
@@ -119,7 +123,7 @@ public:
     Q4PrefillEngine(const Q4PrefillEngine&) = delete;
     Q4PrefillEngine& operator=(const Q4PrefillEngine&) = delete;
 
-    bool available() const { return chunk_size_ > 0 && lt_.available(); }
+    bool available() const { return chunk_size_ > 0; }
     int chunk_size() const { return available() ? chunk_size_ : 0; }
     size_t allocated_bytes() const { return alloc_bytes_; }
     bool borrowed() const { return borrowed_; }
@@ -130,13 +134,13 @@ private:
     size_t bind_workspace(uint8_t* base);
     void alloc_buffers();
     void gemm_mat(const DevMat& mat, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st);
-    void gemm_raw(const RawMat& mat, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st, int canon_m = 0);
-    void gemm_raw_run(const RawMat& mat, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st, int canon_m);
+    void gemm_raw(const RawMat& mat, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st);
     void run_gr(const DevGR& gr, float* R_buf, float* inj_out, int n_tok, cudaStream_t st);
     void run_ple_layer(Q4SeqState& seq, const int32_t* chunk_toks, int n_tok, cudaStream_t st);
     void run_deltanet_layer(Q4SeqState& seq, uint32_t l, uint32_t dn_idx, int n_tok, cudaStream_t st);
     void run_qsa_sparse_attn(Q4SeqState& seq, const DevQsa& qsa, uint32_t qsa_idx, int n_tok, int64_t pos0,
                              cudaStream_t st);
+    void qsa_score_topk(const kern::QsaScoreArgs& sa, int n_tok, int n_pool_max, cudaStream_t st);
     void run_qsa_layer(Q4SeqState& seq, uint32_t l, uint32_t qsa_idx, int n_tok, int64_t pos0, cudaStream_t st);
     void run_one_expert(const DevMoe& moe, const ExpPtrs& ep, const ExpBucket& bk, cudaStream_t st);
     void enqueue_host_batch(const HostLayerExps& he, const std::vector<int>& host_exps, size_t start, size_t cnt,
@@ -185,7 +189,6 @@ private:
     int max_cells_ = 0;
     bool flash_tc_ = true;
     bool borrowed_ = false;
-    CublasLt lt_;
     GroupedExperts gx_;
     bool own_moe_ = true;
     CudaStream copy_stream_;

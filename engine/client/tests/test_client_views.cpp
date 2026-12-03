@@ -66,7 +66,7 @@ void test_start_page() {
     EXPECT(has(t, "docs") && has(t, "waits"));                      // the waiting conversation
     EXPECT(has(t, "Graphics memory") && has(t, "15.1 of 17 GB"));
     EXPECT(has(t, "Tona 35 · others 14 · free 15 GB"));  // the numbers of the design
-    EXPECT(has(t, "2 of 6 possible at once"));
+    EXPECT(has(t, "2 of 4 possible at once"));
     EXPECT(has(t, "1,840 tokens written"));
     EXPECT(has(t, "█") && has(t, "▒") && has(t, "░"));  // bars carry characters, not only colour
     s.update.enabled = true, s.update.available = true, s.update.version = "0.3.1";
@@ -98,13 +98,13 @@ void test_coming_task_rows() {
     UiState s = state("status-decode.json");
     s.offer = build_offer(nullptr);
     s.tab = Tab::Models;
-    const auto images =
-        std::find_if(s.offer.tasks.begin(), s.offer.tasks.end(), [](const Task& t) { return t.id == "images"; });
-    EXPECT(images != s.offer.tasks.end());
-    s.filter.task = (size_t)(images - s.offer.tasks.begin()) + 1;
+    const auto docs =
+        std::find_if(s.offer.tasks.begin(), s.offer.tasks.end(), [](const Task& t) { return t.id == "documents"; });
+    EXPECT(docs != s.offer.tasks.end());
+    s.filter.task = (size_t)(docs - s.offer.tasks.begin()) + 1;
     s.list.cursor_id.clear();
     const std::string t = plain(render(s));
-    EXPECT(has(t, "Coming to Tona") && has(t, "Generate images"));
+    EXPECT(has(t, "Coming to Tona") && has(t, "Documents and images"));
     EXPECT(!has(t, "no model built in"));  // the same long note on every row said nothing
 }
 
@@ -371,7 +371,7 @@ void test_feed() {
 
 void test_server_view() {
     const ServerView v = parse_status(nlohmann::json::parse(read_text(g_data + "/status-decode.json")), true, "");
-    EXPECT(v.ready && v.conversation_count() == 2 && v.running.size() == 3 && v.slots == 6 && v.queue == 1);
+    EXPECT(v.ready && v.conversation_count() == 2 && v.running.size() == 3 && v.slots == 4 && v.queue == 1);
     EXPECT(v.running[0].agent == "claude" && v.running[0].state == "decode" && v.running[0].tok_s == 96);
     EXPECT(v.running[1].state == "prefill" && v.running[1].prefill_fraction > 0.41 &&
            v.running[1].prefill_fraction < 0.43);

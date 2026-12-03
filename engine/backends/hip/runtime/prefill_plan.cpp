@@ -13,6 +13,11 @@
 namespace tona::gpu {
 
 bool pf_fp8_on(const ModelBase& m) {
+    static const bool has_fp8 = [] {
+        hipDeviceProp_t p{};
+        return hipGetDeviceProperties(&p, 0) == hipSuccess && p.major >= 12;
+    }();
+    if (!has_fp8) return false;
     const int env = pf_flags().fp8_env;
     return env >= 0 ? env != 0 : prefill_sequence(m).fp8_default();
 }

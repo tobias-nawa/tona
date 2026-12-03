@@ -129,7 +129,7 @@ void test_follows_languages(const std::string& models) {
     EXPECT(std::regex_search(models, std::regex("Coder +code +62\\.5 GB +[0-9]+–[0-9]+ tok/s +✓ \\+RAM")));
     EXPECT(models.contains(" To download ") && models.contains("   Free ") && models.contains("Mbit/s"));
     EXPECT(models.contains("For 1■Coding  2■Knowledge  3–Documents") && models.contains("– coming"));
-    EXPECT(models.contains("── Recommended for you · 3 ") && models.contains("1 of 3"));
+    EXPECT(models.contains("── Recommended for you · 4 ") && models.contains("1 of 4"));
     EXPECT(models.contains("/ search") && models.contains("sort recommended ▼"));
 }
 
@@ -214,17 +214,17 @@ void test_models_keys() {
     w->press(Event::Character(' '));
     EXPECT(w->screen_text().contains("[ ] ★ Coder"));
     w->press(Event::Character(' '));
-    w->press(Event::Character('2'));  // Knowledge off: Bolt leaves the recommended group
+    w->press(Event::Character('2'));  // Knowledge off: Bolt and Kolibri 1.1 leave the recommended group
     std::string t = w->screen_text();
-    EXPECT(t.contains("── Recommended for you · 2 ") && t.contains("── Other purposes · 1 ") &&
+    EXPECT(t.contains("── Recommended for you · 2 ") && t.contains("── Other purposes · 2 ") &&
            t.contains("[ ]   Bolt"));
     w->press(Event::End);
     w->press(Event::Character(' '));
     EXPECT(w->screen_text().contains("Switch on its purpose first"));
     w->press(Event::Character('2'));
-    EXPECT(w->screen_text().contains("── Recommended for you · 3 ") && w->screen_text().contains("[x] ★ Bolt"));
+    EXPECT(w->screen_text().contains("── Recommended for you · 4 ") && w->screen_text().contains("[x] ★ Bolt"));
     w->press(Event::Character('i'));
-    EXPECT(w->screen_text().contains("Bolt · 22.0 GB"));
+    EXPECT(w->screen_text().contains("Kolibri 1.1 · 45.5 GB"));
 }
 
 // 132 x 32: the detail pane stands beside the list and the list takes the height
@@ -294,7 +294,7 @@ void test_mac_machine() {
     EXPECT(machine.contains("Apple M1 Max") && !machine.contains("Apple Apple"));
     EXPECT(machine.contains("Your class") && machine.contains("Mac, 64 GB") && !machine.contains("none of Tona's"));
     EXPECT(!dump.contains("this PC") && !dump.contains("other PCs"));
-    EXPECT(!dump.contains("Ornith") && !dump.contains("Bolt"));  // models the Metal backend cannot run are not offered
+    EXPECT(dump.contains("Ornith") && dump.contains("Bolt"));  // Metal runs Ornith and Bolt, both are offered
     const std::string room = page(dump, "Room");
     EXPECT(room.contains("Decode on this Mac") && room.contains("I work on this Mac"));
     EXPECT(!room.contains("Parallel agents") && !room.contains("Context per agent"));

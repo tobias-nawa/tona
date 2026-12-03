@@ -6,3 +6,7 @@ tona_unit_test(progress SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_progress.cp
     LIBS ${TONA_THREAD_LIB})
 tona_unit_test(uring SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_uring.cpp ${TONA_ROWS_SOURCE} LIBS ${TONA_THREAD_LIB})
 set_tests_properties(uring PROPERTIES SKIP_RETURN_CODE 77)
+
+if(WIN32 AND NOT MSVC)
+    set_source_files_properties(${PROJECT_SOURCE_DIR}/base/io/uring_win32.cpp PROPERTIES COMPILE_OPTIONS -Wno-unused-private-field)
+endif()

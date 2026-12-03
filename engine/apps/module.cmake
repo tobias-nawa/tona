@@ -21,7 +21,7 @@ target_link_libraries(tona-chat PRIVATE tona_chat_lib tona_model)
 
 if(TARGET tona_gpu)
     add_executable(tona-server ${TONA_SERVER_SOURCES} ${PROJECT_SOURCE_DIR}/server/suffix.cpp)
-    target_link_libraries(tona-server PRIVATE tona_gpu tona_cpu tona_chat_lib tona_backend)
+    target_link_libraries(tona-server PRIVATE tona_gpu tona_cpu tona_chat_lib tona_backend ${TONA_THREAD_LIB} ${TONA_NET_LIB})
     tona_openmp_for_pragmas(tona-server)
     target_link_libraries(tona-server PRIVATE tona_backends tona_vision_hip)
     target_compile_definitions(tona-server PRIVATE TONA_HAVE_VISION_HIP=1)
@@ -61,7 +61,7 @@ if(APPLE)
 endif()
 
 # Windows: the server and backend tools as plain C++; backends (CUDA) link in once added
-if(WIN32)
+if(WIN32 AND NOT TARGET tona-server)
     add_executable(tona-server ${TONA_SERVER_SOURCES} ${PROJECT_SOURCE_DIR}/server/suffix.cpp)
     target_link_libraries(tona-server PRIVATE tona_cpu tona_chat_lib tona_backends ws2_32)
     add_executable(tona-check ${CMAKE_CURRENT_LIST_DIR}/tona_check.cpp ${CMAKE_CURRENT_LIST_DIR}/tona_check_mtp.cpp)
@@ -82,6 +82,9 @@ if(TONA_BACKEND_CUDA AND NOT TARGET tona-server)
     # Speed of prefill and decode through the Backend interface alone: the source of tona-hip-bench without its HIP part
     add_executable(tona-cuda-bench ${PROJECT_SOURCE_DIR}/backends/hip/tools/tona_hip_bench.cpp)
     target_link_libraries(tona-cuda-bench PRIVATE tona_cpu tona_backends)
+    # Quality of a prefill variant: the same text prefilled and teacher-forced under two environments
+    add_executable(tona-prefill-ab ${CMAKE_CURRENT_LIST_DIR}/tona_prefill_ab.cpp)
+    target_link_libraries(tona-prefill-ab PRIVATE tona_cpu tona_backends)
 endif()
 
 # Linux without the ROCm toolchain: the same server with the cpu backend (and CUDA, when built) only

@@ -98,6 +98,18 @@ def test_a_source_that_needs_a_llamacpp_build_is_left_out_when_not_configured(re
     assert tidy.without_llamacpp_only("work/build/engine", ["engine/a.cpp", ggml]) == ["engine/a.cpp", ggml]
 
 
+def test_gpu_inkling_forward_test_is_optional_and_a_missing_normal_file_still_fails(repo, capsys):
+    gpu_test = "engine/backends/hip/tests/test_gpu_inkling_forward.cpp"
+    for f in (gpu_test, "engine/a.cpp", "engine/b.cpp"):
+        write(repo, f)
+    write_database(repo, ["engine/a.cpp"])  # configured without HIP and the model: neither the test nor b.cpp is listed
+    kept = tidy.without_unlisted_optional("work/build/engine", [gpu_test, "engine/a.cpp", "engine/b.cpp"])
+    assert kept == ["engine/a.cpp", "engine/b.cpp"]
+    assert "configured without HIP and the Inkling model" in capsys.readouterr().err
+    with pytest.raises(SystemExit):  # a file that should be in the database still fails
+        tidy.check_database("work/build/engine", kept)
+
+
 def test_include_graph(repo):
     write(repo, "engine/util.h")
     write(repo, "engine/mid.h", '#include "util.h"\n')
@@ -237,7 +249,7 @@ def test_only_skipped_files_is_ok_with_the_note(repo, monkeypatch, capsys):
     write(repo, "engine/backends/cuda/k.cu")
     commit_all(repo)
     install_fake_llvm(repo)
-    assert tidy.options_off("work/build/engine") == {"engine/backends/cuda/": "TONA_BACKEND_CUDA"}
+    assert tidy.options_off("work/build/engine") == tidy.OPTIONAL_BACKENDS
     assert run_main(monkeypatch, "engine/backends/cuda/k.cu") == 0
     assert "not linted here" in capsys.readouterr().err
 

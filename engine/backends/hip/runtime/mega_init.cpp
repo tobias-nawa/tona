@@ -1,5 +1,8 @@
+#include <string_view>
 // Construction and destruction of the Mega backend.
+#ifndef _WIN32
 #include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <cstdio>
@@ -21,6 +24,12 @@
 #include "cpu/experts/experts.h"
 #include "models/rope_yarn.h"
 
+#if __cplusplus >= 202302L
+static inline bool has_sub(std::string_view s, std::string_view sub) { return s.contains(sub); }
+#else
+static inline bool has_sub(std::string_view s, std::string_view sub) { return s.find(sub) != std::string_view::npos; }
+#endif
+
 namespace tona::gpu {
 
 // TONA_FREE_CUS=n (multiple of 4): n of the GPU's CUs stay with the desktop. The desktop draws on the same GPU; if the
@@ -40,7 +49,11 @@ __attribute__((constructor)) void set_cu_mask() {
         std::fprintf(stderr, "TONA_FREE_CUS=%d ignored: GPU has %d CUs (KFD topology), no CU mask set\n", f, cus);
         return;
     }
+#ifdef _WIN32
+    _putenv_s("HSA_CU_MASK", mask.c_str());
+#else
     setenv("HSA_CU_MASK", mask.c_str(), 1);
+#endif
 }
 }  // namespace
 
@@ -53,7 +66,7 @@ void with_gtt_hint(F&& f) {
         f();
     } catch (const std::runtime_error& e) {
         const std::string what = e.what();
-        const std::string hint = what.contains("out of memory") ? gtt_full_hint() : std::string();
+        const std::string hint = has_sub(what, "out of memory") ? gtt_full_hint() : std::string();
         if (hint.empty()) throw;
         throw std::runtime_error(what + hint);
     }
@@ -122,7 +135,7 @@ void Mega::check_shapes() const {
 void Mega::begin_load_progress() const {
     double total = 0;
     for (const auto& t : m_.gguf().tensors())
-        if (!t.name.contains("_exps")) total += (double)t.bytes;
+        if (!has_sub(t.name, "_exps")) total += (double)t.bytes;
     if (mtp_)
         for (const auto& t : mtp_->gguf.tensors()) total += (double)t.bytes;
     if (drafter_)
@@ -153,7 +166,7 @@ namespace {
 void release_upload_mappings(const Gguf& g, const TensorInfo* const (&keep)[2], const Gguf* mtp) {
     size_t freed = 0;
     for (const auto& t : g.tensors()) {
-        const bool kept = t.name.contains("_exps") || &t == keep[0] || &t == keep[1];
+        const bool kept = has_sub(t.name, "_exps") || &t == keep[0] || &t == keep[1];
         if (!kept) freed += g.release(t);
     }
     if (mtp)
@@ -170,7 +183,7 @@ void Mega::drop_page_cache(bool release_maps) {
     progress::begin("Releasing page cache");
     if (env::flag("TONA_KEEP_CACHE")) return;
     for (const auto& t : m_.gguf().tensors())
-        if (!t.name.contains("_exps") && &t != m_.embedding_table() && &t != ple_table_) m_.gguf().drop(t);
+        if (!has_sub(t.name, "_exps") && &t != m_.embedding_table() && &t != ple_table_) m_.gguf().drop(t);
     if (release_maps) {
         const TensorInfo* keep[] = {m_.embedding_table(), ple_table_};
         release_upload_mappings(m_.gguf(), keep, mtp_ ? &mtp_->gguf : nullptr);
@@ -247,7 +260,9 @@ void Mega::release_device() {
 }
 
 void Mega::release_host() {
+#ifndef _WIN32
     if (hb_fd_ >= 0) close(hb_fd_);
+#endif
     for (int s = 1; s < (int)seq_host_.size(); s++) free_slot_host(s);
     free_slot0_dynamic_host();
     for (void* p : {static_cast<void*>(fill_), static_cast<void*>(cpu_io_)})
