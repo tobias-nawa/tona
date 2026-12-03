@@ -32,6 +32,7 @@ const float* Runner::trunk_h(const Slot& s, int64_t q, bool& stale) const {
 // One MTP pass of in.nb entries from in.pos; hs: the h of each (nullptr: zeros). Without kv_only the truncated head of
 // the last entry.
 void Runner::mtp_pass(Slot& s, const int32_t* toks, const float* const* hs, const MtpPassIn& in) {
+    ensure_slot_kv(s, in.pos + in.nb);
     const double prepared = GpuGaps::enabled() ? GpuGaps::now() : 0;
     const Hparams& h = m_.hp();
     const int nb = in.nb;

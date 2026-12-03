@@ -120,6 +120,7 @@ void Runner::dispatch_pass(Slot& s, id<MTLCommandBuffer> cb, const PassIn& in, d
 }
 
 void Runner::run(Slot& s, const int32_t* tok, int nb, const Buf& logits, bool backup) {
+    ensure_slot_kv(s, s.pos + nb);
     const double prepared = GpuGaps::enabled() ? GpuGaps::now() : 0;
     fw_ = {&s, s.pos, nb};
     std::vector<int32_t> history(s.tokens);
@@ -141,6 +142,7 @@ void Runner::run_batch(const int* slots, const int* n, int k, const int32_t* tok
     int total = 0;
     for (int i = 0; i < k; i++) {
         Slot& s = *slots_[slots[i]];
+        ensure_slot_kv(s, s.pos + n[i]);
         hist[i] = s.tokens;
         hist[i].insert(hist[i].end(), tok + total, tok + total + n[i]);
         batch[i] = {&s.st, s.pos, total, n[i], &hist[i]};
@@ -413,6 +415,7 @@ void Runner::prefill(const int32_t* tok, int n, std::vector<float>* nll) {
     dev_.touch();
     if (nll) nll->assign(n > 1 ? n - 1 : 0, 0.0f);
     Slot& s = cur();
+    ensure_slot_kv(s, s.pos + n);
     for (int at = 0; at < n; at += chunk_) prefill_chunk(s, tok + at, std::min(chunk_, n - at), nll, at, n);
 }
 
@@ -420,6 +423,7 @@ void Runner::reset() {
     gaps_.cut();
     Slot& s = cur();
     clear(s.st);
+    shrink_seq_kv(dev_, s.st, m_.hp(), max_ctx_);
     s.tokens.clear(), s.pass.clear(), s.snap_tokens.clear();
     s.pos = s.snap_pos = 0;
     s.mtp.on_reset(), s.mtp.nb = 0, fw_.n = 0, s.hpass_n = 0;
@@ -482,6 +486,7 @@ void Runner::unstash(const backend::HostSnap& in) {
     check_idle("unstash");
     if (!snap_fits(in)) throw std::runtime_error("Metal backend: stash of another layout");
     Slot& s = cur();
+    ensure_slot_kv(s, in.pos);
     metal::unstash(s.st, layout_, in);
     s.snap_tokens = in.tokens, s.snap_pos = in.pos, s.snap = true;
     load_state();

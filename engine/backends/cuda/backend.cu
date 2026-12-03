@@ -13,6 +13,7 @@
 #include "base/env.h"
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
+#include "core/memory/kv_pool.h"
 
 namespace tona::cuda {
 
@@ -67,8 +68,10 @@ public:
         info_.name = dev_.arch_name;
         info_.vram_bytes = w_->total_bytes() + run_->allocated_bytes() + (pf_ ? pf_->allocated_bytes() : 0);
         info_.pinned_bytes = w_->pinned_bytes();
-        info_.kv_bytes = static_cast<size_t>(seqs) * (3 * sl.recurrent + static_cast<size_t>(max_ctx_) * sl.kv_row());
         info_.expert_slots = w_->slots_per_layer();
+        kv_pool_.init(seqs, backend::priority());
+        sync_kv_pool();
+        info_.kv_bytes = static_cast<size_t>(seqs) * (3 * sl.recurrent) + kv_pool_.vram_kv_bytes();
     }
 
     backend::Info info() const override { return info_; }
@@ -83,6 +86,7 @@ public:
         const float* lg = run_->forward(slots, n, k, tok, true);
         stats_.launches += k;
         if (k > 1) stats_.multi_passes += 1;
+        sync_kv_pool();
         sync_stats();
         return lg;
     }
@@ -95,8 +99,10 @@ public:
         const int min_pf = static_cast<int>(env::integer("TONA_CUDA_PREFILL_MIN", 64));
         if (pf_ && pf_->available() && n >= min_pf) {
             if (run_->cur_mut().pos + n > max_ctx_) throw std::runtime_error("CUDA backend: context length exceeded");
+            run_->ensure_kv_capacity(s, run_->cur_mut().pos + n);
             run_->invalidate_pass_window(s);
             pf_->run({s, &run_->cur_mut(), tokens, n, nll, run_->offload_engine(), run_->mtp_engine()}, run_->stream());
+            sync_kv_pool();
             sync_stats();
             return;
         }
@@ -115,8 +121,14 @@ public:
     }
 
     int prefill_chunk() const override { return (pf_ && pf_->available()) ? pf_->chunk_size() : 0; }
-    void reset() override { run_->reset(); }
-    void recover() override { run_->recover(); }
+    void reset() override {
+        run_->reset();
+        sync_kv_pool();
+    }
+    void recover() override {
+        run_->recover();
+        sync_kv_pool();
+    }
     int64_t pos() const override { return run_->cur().pos; }
     int64_t max_ctx() const override { return max_ctx_; }
     const std::vector<int32_t>& tokens() const override { return run_->cur().tokens; }
@@ -128,7 +140,10 @@ public:
     const std::vector<int32_t>& snap_tokens_of(int s) const override { return run_->at(s).snap_tokens; }
     void stash(backend::HostSnap& s) const override { run_->stash(s); }
     size_t stash_bytes() const override { return run_->stash_bytes(); }
-    void unstash(const backend::HostSnap& s) override { run_->unstash(s); }
+    void unstash(const backend::HostSnap& s) override {
+        run_->unstash(s);
+        sync_kv_pool();
+    }
     bool snap_fits(const backend::HostSnap& s) const override { return run_->snap_fits(s); }
     size_t state_bytes() const override { return run_->layout().recurrent; }
     size_t dring_bytes() const override { return 0; }
@@ -137,6 +152,7 @@ public:
     int seqs() const override { return run_->seqs(); }
     int slot() const override { return run_->slot(); }
     void use_slot(int s) override { run_->use_slot(s); }
+    backend::KvPoolStats kv_pool_stats() const override { return kv_pool_.snapshot(); }
 
     void draft(int, const float*, int) override { unsupported("the DFlash drafter"); }
     const float* draft_logits() const override { return nullptr; }
@@ -182,12 +198,17 @@ private:
         }
     }
 
+    void sync_kv_pool() {
+        for (int s = 0; s < run_->seqs(); ++s) kv_pool_.set_slot_state(s, true, run_->slot_kv_bytes(s), 0);
+    }
+
     DeviceInfo dev_;
     int64_t max_ctx_ = 0;
     uint32_t vocab_ = 0;
     std::unique_ptr<Weights> w_;
     std::unique_ptr<Runner> run_;
     std::unique_ptr<PrefillEngine> pf_;
+    backend::KvPool kv_pool_;
     backend::PassCosts pass_costs_{};
     backend::Info info_;
     backend::Stats stats_;
