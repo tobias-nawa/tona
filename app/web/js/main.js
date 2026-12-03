@@ -4,6 +4,7 @@ import { ChatView } from "./chat.js";
 import { ChatList } from "./list.js";
 import { EngineControl } from "./engine.js";
 import { Notes } from "./notes.js";
+import { Scheduled } from "./scheduled.js";
 import { Search } from "./search.js";
 
 const $ = (id) => document.getElementById(id);
@@ -11,6 +12,26 @@ const $ = (id) => document.getElementById(id);
 let current = null; // id of the open chat, or null for a new one
 const list = new ChatList(open);
 const notes = new Notes(screen);
+let pickSection = null;
+const scheduled = new Scheduled({
+  onOpenView: () => {
+    $("app").dataset.section = "scheduled";
+    screen("scheduled");
+  },
+  onOpenNote: async (path) => {
+    if (pickSection) {
+      pickSection("notes");
+    }
+    await notes.show();
+    await notes.open(path);
+  },
+  onBack: () => {
+    if (pickSection) {
+      pickSection("chats");
+    }
+    screen("list");
+  },
+});
 const engine = new EngineControl(() => {
   if (view.noticeKind === "engine") {
     view.notice("");
@@ -69,6 +90,7 @@ async function open(id) {
     current = id;
     list.select(id);
     view.show(chat);
+    $("app").dataset.section = "chats";
     screen("chat");
   } catch (err) {
     view.notice(err.message);
@@ -80,6 +102,7 @@ function newChat() {
   list.select(null);
   view.show(null);
   view.notice("");
+  $("app").dataset.section = "chats";
   screen("chat");
   $("input").focus();
 }
@@ -115,6 +138,7 @@ function tabs() {
       $(`panel-${t}`).hidden = !on;
     }
   };
+  pickSection = pick;
   new Search((hit) => openHit(hit, pick));
   all.forEach((t, i) => {
     const tab = $(`tab-${t}`);
@@ -138,6 +162,8 @@ function openSettings() {
 // phone adds the controls of the phone layout: back to the list, the canvas and chat options as sheets.
 function phone() {
   $("back").addEventListener("click", () => screen("list"));
+  $("scheduled-open-phone").addEventListener("click", () => scheduled.openView(""));
+  $("scheduled-open-notes").addEventListener("click", () => scheduled.openView(""));
   $("settings-open-phone").addEventListener("click", openSettings);
   $("settings-open-notes").addEventListener("click", openSettings);
   $("settings-open-sources").addEventListener("click", openSettings);
@@ -197,8 +223,10 @@ async function start() {
     return;
   }
   $("app").hidden = false;
+  $("scheduled-open").hidden = false;
   $("search-open").hidden = false;
   $("settings-open").hidden = false;
+  $("scheduled-open").addEventListener("click", () => scheduled.openView(""));
   tabs();
   dialogs();
   phone();
@@ -207,6 +235,7 @@ async function start() {
   list.set(chats);
   newChat();
   checkEngine();
+  scheduled.start();
 }
 
 start();

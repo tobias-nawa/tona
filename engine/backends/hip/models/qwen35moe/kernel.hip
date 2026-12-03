@@ -21,8 +21,8 @@ using MegaKernel = void (*)(const MegaOp*, const DevTask*, MegaParams*, unsigned
 // One instantiation per width class and Q6_K layout variant (see Q6Layout)
 template <int NB>
 MegaKernel kernel_of(KernelTraits traits) {
-    return traits.q6_tile ? k_mega<NB, Qwen35MoeProfile<Q6Layout::kBoth>>
-                          : k_mega<NB, Qwen35MoeProfile<Q6Layout::kPlain>>;
+    return traits.q6_tile ? MegaKernel(&k_mega<NB, Qwen35MoeProfile<Q6Layout::kBoth>>)
+                          : MegaKernel(&k_mega<NB, Qwen35MoeProfile<Q6Layout::kPlain>>);
 }
 
 MegaKernel kernel_ptr(int width_class, KernelTraits traits) {

@@ -74,6 +74,7 @@ public:
     Mat lm_head_mat() const { return w_.mat(m_.output()); }
     Mat tok_emb_mat() const { return w_.mat(m_.tok_embd()); }
     int cap() const { return cap_; }
+    bool kv_fp16() const { return kv_fp16_; }
     uint32_t router_nans() const { return (uint32_t)nan_.i32()[0]; }
     // Called before each long part ("attend" slice, "experts") of a prefill: returns the encoder to go on with
     std::function<id<MTLComputeCommandEncoder>(const char*)> split;
@@ -83,7 +84,10 @@ private:
     void mv(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, int nb);
     void scaled(Dispatch& d, T scale, const Buf& y, uint32_t n);
     void norm(Dispatch& d, T w, int nb);
+    void norm_with_add(Dispatch& d, T w, int nb);
+    void flush_add(Dispatch& d, int nb);
     void add(Dispatch& d, const Buf& to, const Buf& from, uint32_t n);
+    void relu_sq(Dispatch& d, const Buf& x, uint32_t n);
     void copy_f32(Dispatch& d, const Buf& src, const Buf& dst, uint32_t n);
     void mamba2(Dispatch& d, const NemotronLayer& L, int i, State& st, const PassIn& in);
     struct SsmIn {
@@ -126,8 +130,15 @@ private:
     // Decode attention: [token][head][part][hd | max | sum]; TONA_METAL_ATTN_GROUP (backend/metal/pass.h)
     Buf attn_part_;
     bool attn_group_ = true;
-    bool prefill_tiled_ = true;   // TONA_METAL_PREFILL_TILED (backend/metal/pass.h)
+    bool attn_multi_ = true;
+    int attn_mb_ = BMAX;
+    bool fuse_add_ = true;
+    bool prefill_tiled_ = true;   // TONA_METAL_PREFILL_TILED (backends/metal/pass.h)
     bool moe_group_fast_ = true;  // TONA_METAL_MOE_GROUP_FAST (parallel simdgroup prefix scan)
+    bool kv_fp16_ = false;        // TONA_METAL_KV_FP16 (IEEE half4 KV cache)
+    enum class PendingAdd { None, AddY, AddYSo, AddYScaled };
+    PendingAdd pending_add_ = PendingAdd::None;
+    T pending_scale_{};
     uint32_t parts_cap_ = 0;
     std::vector<int> feat_idx_;  // DFlash feature slot per target layer (-1: not tapped)
     uint32_t n_feat_ = 0;

@@ -12,6 +12,7 @@
 #include "backends/cuda/kernels/mtp_ops.h"
 #include "backends/cuda/kernels/ops.h"
 #include "backends/cuda/kernels/q4_ops.h"
+#include "backends/cuda/q4_ple.h"
 #include "backends/cuda/q4_runner.h"
 #include "base/env.h"
 #include "base/stall.h"
@@ -340,10 +341,16 @@ void Q4Runner::run_slot(int slot_idx, const int32_t* tokens, int nb, float* host
     }
     cudaStream_t st = stream_.get();
     if (backup && nb > 1) copy_q4_recurrent(s.live, s.backup, st);
-    fill_ple_host(model_, s.tokens, tokens, nb, h_ple_.as<float>());
-    cuda_check(cudaMemcpyAsync(sc_.ple_emb.raw(), h_ple_.as<float>(), static_cast<size_t>(nb) * h_.d * sizeof(float),
-                               cudaMemcpyHostToDevice, st),
-               "q4 upload ple");
+    if (!w_.resident() && h_.ple_layer > 0) {
+        collect_ple_rows(h_, s.tokens, tokens, nb, ple_rows_);
+        prefetch_ple_rows(model_, ple_rows_);
+    } else {
+        ple_rows_.clear();
+        fill_ple_host(model_, s.tokens, tokens, nb, h_ple_.as<float>());
+        cuda_check(cudaMemcpyAsync(sc_.ple_emb.raw(), h_ple_.as<float>(),
+                                   static_cast<size_t>(nb) * h_.d * sizeof(float), cudaMemcpyHostToDevice, st),
+                   "q4 upload ple");
+    }
     kern::StepParams sp{};
     for (int i = 0; i < nb; ++i) sp.tokens[i] = tokens[i];
     sp.pos = static_cast<int32_t>(s.pos);

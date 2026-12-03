@@ -143,12 +143,43 @@ int check_situ() {
     return worst < 2e-6 ? 0 : 1;
 }
 
+int check_router_bf16(int n_tok) {
+    auto router = random_vec((size_t)kExperts * kD, -0.05f, 0.05f);
+    std::vector<uint16_t> rb(router.size());
+    for (size_t i = 0; i < router.size(); ++i) {
+        uint32_t u = 0;
+        std::memcpy(&u, &router[i], 4);
+        u &= 0xFFFF0000u;
+        std::memcpy(&router[i], &u, 4);
+        rb[i] = static_cast<uint16_t>(u >> 16);
+    }
+    const auto bias = random_vec(kExperts, -0.1f, 0.1f), x = random_vec((size_t)n_tok * kD, -2, 2);
+    DevBuf dx = upload(x), dr = upload(router), drb = upload(rb), db = upload(bias);
+    DevBuf de0((size_t)n_tok * kUsed * 4), dw0((size_t)n_tok * kUsed * 4);
+    DevBuf de1((size_t)n_tok * kUsed * 4), dw1((size_t)n_tok * kUsed * 4);
+    DevBuf dsc((size_t)n_tok * kExperts * 4), dky((size_t)n_tok * kExperts * 4);
+    IkRouteArgs a0{dx.as<float>(), dr.as<float>(), db.as<float>(), de0.as<int>(), dw0.as<float>(), kD, kExperts,
+                   kUsed,          n_tok,          1e-20f,         8.0f};
+    IkRouteArgs a1 = a0;
+    a1.router = nullptr, a1.router_bf16 = drb.as<__nv_bfloat16>(), a1.experts = de1.as<int>(),
+    a1.weights = dw1.as<float>();
+    launch_ik_route(a0, dsc.as<float>(), dky.as<float>(), nullptr, nullptr);
+    launch_ik_route(a1, dsc.as<float>(), dky.as<float>(), nullptr, nullptr);
+    cuda_check(cudaDeviceSynchronize(), "route bf16");
+    const auto e0 = download<int>(de0, (size_t)n_tok * kUsed), e1 = download<int>(de1, (size_t)n_tok * kUsed);
+    const auto w0 = download<float>(dw0, (size_t)n_tok * kUsed), w1 = download<float>(dw1, (size_t)n_tok * kUsed);
+    const bool ok = e0 == e1 && (n_tok <= 8 ? w0 == w1 : true);
+    std::printf("router BF16, %d tokens: %s\n", n_tok, ok ? "ok" : "FAILED");
+    return ok ? 0 : 1;
+}
+
 }  // namespace
 
 #include "test_cuda_ik_moe_block.h"
 
 int main() {
     int fails = check_router(1) + check_router(5) + check_router(37) + check_router(200) + check_situ();
+    fails += check_router_bf16(1) + check_router_bf16(5) + check_router_bf16(37);
     fails += check_rowgemm(true, 384, 37) + check_rowgemm(false, 24, 200) + check_rowgemm(true, 200, 9) +
              check_rowgemm(true, 288, 512) + check_rowgemm(true, 32, 512) + check_rowgemm(true, 384, 1100) +
              check_rowgemm(false, 64, 512) + check_rowgemm(false, 128, 512);

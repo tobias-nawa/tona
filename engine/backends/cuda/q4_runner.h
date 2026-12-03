@@ -110,6 +110,7 @@ private:
     std::vector<int64_t> fw_pos_;
     std::vector<int64_t> fw_nb_;
     LayerWorkPlan work_plan_;
+    std::vector<int32_t> ple_rows_;
     PinnedBuf h_ple_, h_logits_, h_nan_;
     WatchdogTracker watchdog_;
     int cur_slot_ = 0;

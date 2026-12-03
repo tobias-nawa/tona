@@ -82,4 +82,19 @@ void Q4OffloadEngine::promote_misses(uint32_t l, int nb, int nu, int keep, Layer
     if (moved > 0) cuda_check(cudaEventRecord(ev_fill_done_[l], cst), "promote event");
 }
 
+void Q4OffloadEngine::fetch_cpu_inputs(int nb, cudaStream_t compute_st) {
+    const size_t n_ew = static_cast<size_t>(nb) * h_.n_expert_used;
+    cuda_check(
+        cudaMemcpyAsync(h_exp_w_.as<float>(), d_route_w_, n_ew * sizeof(float), cudaMemcpyDeviceToHost, compute_st),
+        "q4 d2h w");
+    cuda_check(cudaMemcpyAsync(h_xq_.as<int8_t>(), d_route_xq_, static_cast<size_t>(nb) * h_.d, cudaMemcpyDeviceToHost,
+                               compute_st),
+               "q4 d2h xq");
+    cuda_check(cudaMemcpyAsync(h_xmeta_.as<cpu::Q8Meta>(), d_route_xmeta_,
+                               static_cast<size_t>(nb) * (h_.d / 32) * sizeof(cpu::Q8Meta), cudaMemcpyDeviceToHost,
+                               compute_st),
+               "q4 d2h xmeta");
+    cuda_check(cudaStreamSynchronize(compute_st), "q4 sync cpu inp");
+}
+
 }  // namespace tona::cuda

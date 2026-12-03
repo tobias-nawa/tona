@@ -8,10 +8,16 @@ No home PC runs one model that does everything. Pick a task — coding, research
 
 ## Install
 
-Linux:
+Linux (AMD RX 9060 XT):
 
 ```sh
 curl -fL -o tona https://github.com/tobias-nawa/tona/releases/latest/download/linux-x86_64-gfx1200-tona && chmod +x tona && ./tona
+```
+
+Linux (NVIDIA RTX 30 / 40 / 50 series):
+
+```sh
+curl -fL -o tona https://github.com/tobias-nawa/tona/releases/latest/download/linux-x86_64-cuda-tona && chmod +x tona && ./tona
 ```
 
 macOS:
@@ -34,7 +40,7 @@ release before it installs anything. Every platform, update, uninstall and build
 | Platform | Status |
 |---|---|
 | Linux (AMD RX 9060 XT) | supported ([numbers](docs/backends/reference-platform.md)) |
-| Linux (NVIDIA RTX 30 / 40 / 50 series) | experimental (build from source: [docs/install.md](docs/install.md)) |
+| Linux (NVIDIA RTX 30 / 40 / 50 series) | experimental ([docs/install.md](docs/install.md#linux-nvidia)) |
 | macOS (Apple silicon) | experimental ([docs/use/macos.md](docs/use/macos.md)) |
 | Windows 11 (NVIDIA RTX 30 / 40 / 50 series) | experimental ([docs/use/windows.md](docs/use/windows.md)) |
 | Other GPUs, CPU only | not supported |
@@ -58,7 +64,9 @@ Other hardware: tell your coding agent "optimize Tona for my hardware"
 | `tona uninstall` | remove Tona; the models stay unless you say so |
 | `tona --version` | version, platform, backend |
 
-Tona speaks the OpenAI and the Anthropic API on `http://127.0.0.1:8662`, so other tools work with it too.
+Tona speaks the OpenAI and the Anthropic API on `http://127.0.0.1:8662`, so other tools work with it too. For direct chat and local Markdown notes, run `tona-app` ([app/README.md](app/README.md)):
+
+![tona-app, local chat and notes](docs/images/tona-app-chat.png)
 
 ## Models
 

@@ -6,6 +6,7 @@
 #include "core/describe.h"
 #include "core/exit_codes.h"
 #include "core/licence.h"
+#include "core/preflight.h"
 #include "core/report.h"
 #include "core/room.h"
 #include "core/speed.h"
@@ -91,9 +92,11 @@ std::string plan_text(const PlanDoc& p) {
         t += "Class:   " + class_text(*c, p.match.exact, p.hw) + "\n";
     else if (p.match.no_gpu)
         t += "Class:   none (no GPU with a known memory size was found; a class needs one)\n";
+    const SupportNotice sup = hardware_support(p.hw, p.module, p.match);
+    t += std::format("Support: {} ({})\n", sup.label, sup.detail);
     if (!p.module) {  // nothing to offer, no download to size: the error is the plan
-        t += "ERROR: no backend runs on this hardware (AMD RX 9060 XT, Apple silicon, NVIDIA with compute capability "
-             "8.0 or newer on Windows)\n";
+        t += "ERROR: no backend runs on this hardware (AMD RX 9060 XT, Apple silicon, NVIDIA RTX 30 series or newer "
+             "on Windows)\n";
         return t;
     }
     t += "Tasks:   " + join_list(p.selection.tasks) + "\n";
@@ -130,12 +133,14 @@ std::string plan_json(const PlanDoc& p) {
     const Settings& s = p.settings;
     json j;
     j["schema"] = 1;
+    const SupportNotice sup = hardware_support(p.hw, p.module, p.match);
     j["hardware"] = {{"class", p.match.no_gpu ? "none" : p.match.cls},
                      {"class_exact", p.match.exact},
                      {"no_gpu", p.match.no_gpu},
                      {"ram_bytes", p.hw.ram_total},
                      {"disk_free_bytes", p.hw.disk_free},
-                     {"backend", p.module ? json(p.module->name()) : json()}};
+                     {"backend", p.module ? json(p.module->name()) : json()},
+                     {"support", sup.label}};
     j["tasks"] = p.selection.tasks, j["languages"] = p.selection.languages;
     json models = json::array();
     for (const std::string& id : models_of(s)) {

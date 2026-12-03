@@ -35,6 +35,16 @@ func (s *api) sendMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	stream, err := s.cfg.Engine.Chat(r.Context(), history(c))
 	if err != nil {
+		if errors.Is(err, engine.ErrNotRunning) {
+			if m, ok := s.missingModel(r.Context(), ""); ok {
+				writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+					"error":   "model_missing",
+					"message": "No model is installed yet. Download the recommended model to answer.",
+					"model":   m,
+				})
+				return
+			}
+		}
 		engineError(w, err)
 		return
 	}

@@ -32,16 +32,97 @@ kernel void rms_rows(device const float* x [[buffer(0)]], device float* y [[buff
         yr[i] = xr[i] * scale * (P.use_w ? w[(row % P.w_rows) * P.w_stride + i] : 1.0f) * P.post;
 }
 
+// Fused residual add + RMSNorm (bit-identical to add_rows + rms_rows for any batch size, llama.cpp #33217)
+kernel void add_rms_rows(device float* R [[buffer(0)]], device const float* a [[buffer(1)]],
+                         device float* y [[buffer(2)]], device const float* w [[buffer(3)]],
+                         constant NormParams& P [[buffer(4)]], uint row [[threadgroup_position_in_grid]],
+                         uint tid [[thread_index_in_threadgroup]], uint sg [[simdgroup_index_in_threadgroup]],
+                         uint lane [[thread_index_in_simdgroup]]) {
+    threadgroup float tmp[8];
+    device float* Rr = R + row * P.in_stride;
+    device const float* ar = a + row * P.in_stride;
+    device float* yr = y + row * P.out_stride;
+    float ss = 0.f;
+    for (uint i = tid; i < P.n; i += 256) {
+        const float r = Rr[i] + ar[i];
+        Rr[i] = r;
+        ss += r * r;
+    }
+    ss = tg_sum(ss, tmp, tid, sg, lane);
+    const float scale = 1.0f / sqrt(ss / float(P.n) + P.eps);
+    for (uint i = tid; i < P.n; i += 256)
+        yr[i] = Rr[i] * scale * (P.use_w ? w[(row % P.w_rows) * P.w_stride + i] : 1.0f) * P.post;
+}
+
+// Fused 3-way residual add R += (a + b) + RMSNorm (bit-identical to add(a, b) + add(R, a) + rms_rows)
+kernel void add2_rms_rows(device float* R [[buffer(0)]], device const float* a [[buffer(1)]],
+                          device const float* b [[buffer(2)]], device float* y [[buffer(3)]],
+                          device const float* w [[buffer(4)]], constant NormParams& P [[buffer(5)]],
+                          uint row [[threadgroup_position_in_grid]], uint tid [[thread_index_in_threadgroup]],
+                          uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
+    threadgroup float tmp[8];
+    device float* Rr = R + row * P.in_stride;
+    device const float* ar = a + row * P.in_stride;
+    device const float* br = b + row * P.in_stride;
+    device float* yr = y + row * P.out_stride;
+    float ss = 0.f;
+    for (uint i = tid; i < P.n; i += 256) {
+        const float r = Rr[i] + (ar[i] + br[i]);
+        Rr[i] = r;
+        ss += r * r;
+    }
+    ss = tg_sum(ss, tmp, tid, sg, lane);
+    const float scale = 1.0f / sqrt(ss / float(P.n) + P.eps);
+    for (uint i = tid; i < P.n; i += 256)
+        yr[i] = Rr[i] * scale * (P.use_w ? w[(row % P.w_rows) * P.w_stride + i] : 1.0f) * P.post;
+}
+
+static inline float no_fma_add_mul(float r, float a, float s) {
+#pragma clang fp contract(off)
+    return r + a * s;
+}
+
+// Fused scaled residual add R += a * s[0] + RMSNorm (bit-identical to mul_scalar + add_rows + rms_rows)
+kernel void add_scaled_rms_rows(device float* R [[buffer(0)]], device const float* a [[buffer(1)]],
+                                device const float* s [[buffer(2)]], device float* y [[buffer(3)]],
+                                device const float* w [[buffer(4)]], constant NormParams& P [[buffer(5)]],
+                                uint row [[threadgroup_position_in_grid]], uint tid [[thread_index_in_threadgroup]],
+                                uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
+    threadgroup float tmp[8];
+    device float* Rr = R + row * P.in_stride;
+    device const float* ar = a + row * P.in_stride;
+    device float* yr = y + row * P.out_stride;
+    const float sv = s[0];
+    float ss = 0.f;
+    for (uint i = tid; i < P.n; i += 256) {
+        const float r = no_fma_add_mul(Rr[i], ar[i], sv);
+        Rr[i] = r;
+        ss += r * r;
+    }
+    ss = tg_sum(ss, tmp, tid, sg, lane);
+    const float scale = 1.0f / sqrt(ss / float(P.n) + P.eps);
+    for (uint i = tid; i < P.n; i += 256)
+        yr[i] = Rr[i] * scale * (P.use_w ? w[(row % P.w_rows) * P.w_stride + i] : 1.0f) * P.post;
+}
+
 // x <- silu(x * s)
 kernel void silu_scale(device float* x [[buffer(0)]], constant ScaleParams& P [[buffer(1)]],
                        uint i [[thread_position_in_grid]]) {
     if (i < P.n) x[i] = siluf(x[i] * P.s);
 }
 
-// g <- silu(g) * u
+// g <- silu(g) * u (scalar and float4-vectorized)
 kernel void swiglu(device float* g [[buffer(0)]], device const float* u [[buffer(1)]], constant uint& n [[buffer(2)]],
                    uint i [[thread_position_in_grid]]) {
     if (i < n) g[i] = siluf(g[i]) * u[i];
+}
+
+kernel void swiglu_v4(device float4* g [[buffer(0)]], device const float4* u [[buffer(1)]],
+                      constant uint& n4 [[buffer(2)]], uint i [[thread_position_in_grid]]) {
+    if (i < n4) {
+        const float4 gv = g[i];
+        g[i] = (gv / (1.0f + exp(-gv))) * u[i];
+    }
 }
 
 // Gated residual read per token b: mixed[b][i] = mean over streams c of xn[b][c][i] * sigmoid(gate[b][c][i])

@@ -43,7 +43,7 @@ struct Language {
 };
 
 struct Task {
-    std::string id;  // "coding", "knowledge", "documents", "transcription", "speech", "images"
+    std::string id;  // "coding", "knowledge", "documents", "transcription"
     Text label, help;
     bool available = false;  // false: "coming", coming_note says why
     Text coming_note;
@@ -102,6 +102,8 @@ struct ModelCard {
     std::vector<Remark> strengths, weaknesses;
     std::vector<Rate> rates;  // by context, ascending
     License license;
+    bool listed =
+        true;  // false: not shown in the lists and not picked by name; the card still names licence and policy
 
     const LanguageVerdict* verdict(const std::string& language) const;
     // The rate measured at the largest context not above `context_tokens`; the smallest one if all are above.

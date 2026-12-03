@@ -1,5 +1,9 @@
+#ifdef _WIN32
 #include "backends/hip/platform/kfd_smi.h"
-
+namespace tona::gpu::smi {
+void start_log(unsigned int) {}
+}  // namespace tona::gpu::smi
+#else
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/ioctl.h>
@@ -13,6 +17,7 @@
 #include <ctime>
 #include <thread>
 
+#include "backends/hip/platform/kfd_smi.h"
 #include "backends/hip/platform/trace_path.h"
 #include "base/env.h"
 
@@ -208,3 +213,5 @@ void start_log(uint32_t gpu_id) {
 }
 
 }  // namespace tona::gpu::smi
+
+#endif

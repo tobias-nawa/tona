@@ -1,7 +1,7 @@
 {
   "$schema": "./offer.schema.json",
   "version": 1,
-  "updated": "2026-11-28",
+  "updated": "2026-12-03",
   "hw_classes": [
     {
       "id": "pc-16gb-vram-64gb-ram",
@@ -67,20 +67,6 @@
       "help": "transcribe recordings, who speaks when",
       "status": "coming",
       "coming_note": "coming"
-    },
-    {
-      "id": "speech",
-      "label": "Read aloud",
-      "help": "text as speech, German too",
-      "status": "coming",
-      "coming_note": "coming"
-    },
-    {
-      "id": "images",
-      "label": "Generate images",
-      "help": "from a description",
-      "status": "coming",
-      "coming_note": "coming"
     }
   ],
   "offers": [
@@ -96,9 +82,9 @@
       "task": "coding",
       "hw_class": "pc-16gb-vram-32gb-ram",
       "recommended": "coder-iq1_m",
-      "alternative": "ornith-1.5-35b-a3b",
-      "reason": "Coder: runs with tiered expert pinning on 32 GB RAM (emulated on the reference). Ornith: smaller and better at Rust.",
-      "source": "research/measurements/2026-11-15-expert-tiers.md"
+      "alternative": "inkling-2-mini-iq3_s",
+      "reason": "Coder: runs with tiered expert pinning on 32 GB RAM. Inkling Mini: 11.4 GB VRAM-resident alternative with DSpark drafter.",
+      "source": "research/measurements/2026-12-02-inkling-dspark-hip.md"
     },
     {
       "task": "coding",
@@ -120,8 +106,9 @@
       "task": "knowledge",
       "hw_class": "pc-16gb-vram-64gb-ram",
       "recommended": "nemotron-bolt-74b-a9b-24gb",
-      "reason": "Bolt: the largest model that fits this class; coding is not shown. There is no alternative yet.",
-      "source": "data/modeldb/models/nemotron-3.5-bolt-74b-a9b-24gb.json"
+      "alternative": "kolibri-1.1-q4_k_m",
+      "reason": "Bolt: largest resident model for general knowledge. Kolibri 1.1: German-first Apache-2.0 alternative (45.5 GB, streams experts from 64 GB RAM).",
+      "source": "research/measurements/2026-12-02-v1-rtx4090-suite.md"
     },
     {
       "task": "knowledge",
@@ -141,8 +128,9 @@
       "task": "knowledge",
       "hw_class": "mac-64gb",
       "recommended": "nemotron-bolt-74b-a9b-24gb",
-      "reason": "Bolt: the largest model that fits the Metal backend today; coding is not shown. Speed estimated from the M1 Max 32 GB measurements.",
-      "source": "research/measurements/2026-11-27-mac-bolt-anchors.md"
+      "alternative": "kolibri-1.1-q4_k_m",
+      "reason": "Bolt: general knowledge default. Kolibri 1.1: German-first Apache-2.0 alternative (45.5 GB, fits 64 GB+ unified memory).",
+      "source": "research/measurements/2026-12-02-v1-rtx4090-suite.md"
     }
   ],
   "models": {
@@ -257,6 +245,156 @@
         "name": "OpenMDW-1.1",
         "url": "https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-LiLiCorr-GGUF/blob/main/LICENSE",
         "text_url": "https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-LiLiCorr-GGUF/raw/main/LICENSE"
+      }
+    },
+    "inkling-2-mini-iq3_s": {
+      "name": "Inkling Mini",
+      "modeldb": "inkling-2-mini",
+      "languages": {
+        "python": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/inkling-2-mini.json"
+        },
+        "typescript": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/inkling-2-mini.json"
+        },
+        "javascript": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/inkling-2-mini.json"
+        },
+        "rust": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/inkling-2-mini.json"
+        },
+        "csharp": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/inkling-2-mini.json"
+        },
+        "go": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/inkling-2-mini.json"
+        },
+        "java": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/inkling-2-mini.json"
+        },
+        "cpp": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/inkling-2-mini.json"
+        },
+        "php": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/inkling-2-mini.json"
+        },
+        "dart": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/inkling-2-mini.json"
+        },
+        "bash": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/inkling-2-mini.json"
+        }
+      },
+      "strengths": [
+        {
+          "text": "images as input and a 1M-token context window",
+          "brief": "images, long context",
+          "basis": "vendor",
+          "source": "data/modeldb/models/inkling-2-mini.json"
+        }
+      ],
+      "weaknesses": [
+        {
+          "text": "can loop in long reasoning when debugging code; the vendor advises limits on output tokens and agent turns",
+          "brief": "reasoning loops",
+          "basis": "vendor",
+          "source": "data/modeldb/models/inkling-2-mini.json"
+        },
+        {
+          "text": "less reliable than larger models with tools and may overwrite files without asking",
+          "brief": "tool reliability",
+          "basis": "vendor",
+          "source": "data/modeldb/models/inkling-2-mini.json"
+        }
+      ],
+      "rates": [
+        {"context_tokens": 512, "decode_tps": 66.9, "prefill_tps": 884.6, "basis": "measured", "note": "with the DSpark drafter", "source": "research/measurements/2026-12-02-inkling-dspark-hip.md"},
+        {"context_tokens": 4096, "decode_tps": 69.7, "prefill_tps": 1239.1, "basis": "measured", "note": "with the DSpark drafter", "source": "research/measurements/2026-12-02-inkling-dspark-hip.md"}
+      ],
+      "license": {
+        "text": "Apache-2.0 plus the Model Acceptable Use Policy, accepted before the download",
+        "verified": true,
+        "source": "data/modeldb/models/inkling-2-mini.json",
+        "name": "Apache-2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0",
+        "text_url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+        "licence_note": "The publisher's Model Acceptable Use Policy applies on top: read and accept it before the download; you pass it on if you open the API to others.",
+        "use_policy": {
+          "name": "Model Acceptable Use Policy",
+          "url": "https://thinkingmachines.ai/model-acceptable-use-policy/",
+          "sha256": "9c8e51533c1ce8f7c9947f60320fb147ba9759449b5f3aa45c3b24bd6ee77837",
+          "read": "2026-11-30"
+        }
+      }
+    },
+    "kolibri-1.1-q4_k_m": {
+      "name": "Kolibri 1.1",
+      "modeldb": "kolibri-1",
+      "languages": {
+        "python": {"level": "open", "basis": "none", "detail": "not measured yet", "source": "data/modeldb/models/kolibri-1.json"},
+        "typescript": {"level": "open", "basis": "none", "detail": "not measured yet", "source": "data/modeldb/models/kolibri-1.json"},
+        "javascript": {"level": "open", "basis": "none", "detail": "not measured yet", "source": "data/modeldb/models/kolibri-1.json"},
+        "rust": {"level": "open", "basis": "none", "detail": "not measured yet", "source": "data/modeldb/models/kolibri-1.json"},
+        "csharp": {"level": "open", "basis": "none", "detail": "not measured yet", "source": "data/modeldb/models/kolibri-1.json"},
+        "go": {"level": "open", "basis": "none", "detail": "not measured yet", "source": "data/modeldb/models/kolibri-1.json"},
+        "java": {"level": "open", "basis": "none", "detail": "not measured yet", "source": "data/modeldb/models/kolibri-1.json"},
+        "cpp": {"level": "open", "basis": "none", "detail": "not measured yet", "source": "data/modeldb/models/kolibri-1.json"},
+        "php": {"level": "open", "basis": "none", "detail": "not measured yet", "source": "data/modeldb/models/kolibri-1.json"},
+        "dart": {"level": "open", "basis": "none", "detail": "not measured yet", "source": "data/modeldb/models/kolibri-1.json"},
+        "bash": {"level": "open", "basis": "none", "detail": "not measured yet", "source": "data/modeldb/models/kolibri-1.json"}
+      },
+      "strengths": [
+        {"text": "German and English focus with a German-aware tokenizer", "brief": "German, English", "basis": "vendor", "source": "data/modeldb/models/kolibri-1.json"},
+        {"text": "262K native context (1M validated), reasoning and tool calling", "brief": "262K context, reasoning", "basis": "vendor", "source": "data/modeldb/models/kolibri-1.json"}
+      ],
+      "weaknesses": [
+        {"text": "45.5 GB at Q4_K_M, needs 64 GB RAM or a 64 GB+ Mac", "brief": "needs 64 GB memory", "basis": "measured", "source": "research/measurements/2026-12-02-v1-rtx4090-suite.md"},
+        {"text": "German and English only", "brief": "two languages", "basis": "vendor", "source": "data/modeldb/models/kolibri-1.json"}
+      ],
+      "rates": [
+        {"context_tokens": 512, "decode_tps": 72.5, "basis": "measured", "note": "RTX 4090 24 GB + 64 GB RAM, no drafter", "source": "research/measurements/2026-12-02-v1-rtx4090-suite.md"},
+        {"context_tokens": 4096, "decode_tps": 31.8, "prefill_tps": 77.2, "basis": "measured", "note": "RTX 4090 24 GB + 64 GB RAM, no drafter", "source": "research/measurements/2026-12-02-v1-rtx4090-suite.md"}
+      ],
+      "license": {
+        "text": "Apache-2.0: free for private and commercial use",
+        "verified": true,
+        "source": "data/modeldb/models/kolibri-1.json",
+        "name": "Apache-2.0",
+        "url": "https://huggingface.co/Aleph-Alpha/Kolibri-1.1-GGUF/blob/main/LICENSE",
+        "text_url": "https://huggingface.co/Aleph-Alpha/Kolibri-1.1-GGUF/raw/main/LICENSE"
       }
     }
   }

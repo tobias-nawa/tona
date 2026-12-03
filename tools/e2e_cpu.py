@@ -41,7 +41,7 @@ import minisign_py
 ROOT = Path(__file__).resolve().parent.parent
 WINDOWS = sys.platform == "win32"
 EXE = ".exe" if WINDOWS else ""
-PLATFORM = {"win32": "windows-x86_64-cuda", "darwin": "macos-arm64"}.get(sys.platform, "linux-x86_64-gfx1200")
+PLATFORM = {"win32": "windows-x86_64", "darwin": "macos-arm64"}.get(sys.platform, "linux-x86_64-gfx1200")
 VERSION = "0.0.1"
 MODEL_ID = "mini-ornith"
 MODEL_FILE = "mini-ornith.gguf"

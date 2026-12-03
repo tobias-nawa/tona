@@ -33,18 +33,17 @@ static void test_render() {
            on.starts_with("<|im_start|>system\n# Reasoning effort\n\nReasoning effort is set to high."));
     const std::string off = render({{"user", "Hallo", "", {}}}, false);
     expect("thinking off closes an empty block", off.ends_with("<|im_start|>assistant\n<think>\n\n</think>\n\n"));
-    expect("thinking off says so", off.find("Reasoning is disabled.") != std::string::npos);
-    expect("low effort",
-           render({{"user", "x", "", {}}}, true, "low").find("effort is set to low.") != std::string::npos);
+    expect("thinking off says so", off.contains("Reasoning is disabled."));
+    expect("low effort", render({{"user", "x", "", {}}}, true, "low").contains("effort is set to low."));
     const std::string hist =
         render({{"user", "a", "", {}}, {"assistant", "\n\nB", "denken", {}}, {"user", "c", "", {}}}, true);
     expect("history answers before the last query keep no thinking",
-           hist.find("<|im_start|>assistant\nB<|im_end|>") != std::string::npos);
+           hist.contains("<|im_start|>assistant\nB<|im_end|>"));
     const std::string last =
         render({{"user", "a", "", {}}, {"assistant", "B", "denken", {{"", "f", json::object({{"x", 1}})}}}}, true);
     expect("an answer after the last query keeps it",
-           last.find("<|im_start|>assistant\n<think>\ndenken\n</think>\n\nB\n<tool_call>\n{\"name\": \"f\", "
-                     "\"arguments\": {\"x\": 1}}\n</tool_call><|im_end|>\n") != std::string::npos);
+           last.contains("<|im_start|>assistant\n<think>\ndenken\n</think>\n\nB\n<tool_call>\n{\"name\": \"f\", "
+                         "\"arguments\": {\"x\": 1}}\n</tool_call><|im_end|>\n"));
 }
 
 struct Result {

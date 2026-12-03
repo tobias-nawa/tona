@@ -73,7 +73,11 @@ inline void write_tiny_mmproj(const std::filesystem::path& path, const TinyTower
     for (const Entry& e : es) {
         uint64_t n = 1;
         for (const uint64_t d : e.dims) n *= d;
+#if __cplusplus >= 202302L
         const bool norm_w = e.name.contains("ln") && e.name.contains("weight");
+#else
+        const bool norm_w = (e.name.find("ln") != std::string::npos) && (e.name.find("weight") != std::string::npos);
+#endif
         for (uint64_t i = 0; i < n; i++) {
             s = s * 1664525u + 1013904223u;
             const float r = (float(s >> 8) / float(1 << 24) - 0.5f) * 0.4f;  // [-0.2, 0.2)

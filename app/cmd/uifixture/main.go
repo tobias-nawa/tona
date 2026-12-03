@@ -27,7 +27,9 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/engine"
 	"github.com/tobias-nawa/tona/app/internal/enginectl"
 	"github.com/tobias-nawa/tona/app/internal/index"
+	"github.com/tobias-nawa/tona/app/internal/modelctl"
 	"github.com/tobias-nawa/tona/app/internal/notes"
+	"github.com/tobias-nawa/tona/app/internal/schedule"
 	"github.com/tobias-nawa/tona/app/internal/server"
 	"github.com/tobias-nawa/tona/app/web"
 )
@@ -124,16 +126,31 @@ func run(dir, port, ctlPort, enginePort string) error {
 	if err != nil {
 		return err
 	}
-	ctl, err := fakeTona(dir, ctlPort)
+	ctl, models, stateFile, err := fakeTona(dir, ctlPort)
 	if err != nil {
 		return err
 	}
 	defer ctl.Close()
+	defer models.Close()
+	sched, err := seedSchedule(dir)
+	if err != nil {
+		return err
+	}
+	defer sched.Close()
+	clk := schedule.NewClock(sched, nil)
+	_, _ = clk.CatchUp(ctx)
 	runner := &agent.Runner{Engine: client, Notes: pages, Find: syncer.FindNotes, History: hist, Confirms: &agent.Confirms{}}
 	app := server.NewHTTPServer(server.New(server.Config{Port: port, Token: token, Engine: client, Chats: store, Notes: pages,
-		Search: syncer, Control: ctl, Agent: runner, Web: web.Files}))
+		Schedule: sched, Clock: clk, Search: syncer, Control: ctl, Models: models, Agent: runner, Web: web.Files}))
 	app.Addr = "127.0.0.1:" + port
 	control := &http.Server{Addr: "127.0.0.1:" + ctlPort, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/models" {
+			st := r.URL.Query().Get("state")
+			if err := os.WriteFile(stateFile, []byte(st), 0o600); err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+			}
+			return
+		}
 		if err := eng.set(r.URL.Query().Get("state")); err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
@@ -147,16 +164,38 @@ func run(dir, port, ctlPort, enginePort string) error {
 	return nil
 }
 
-// fakeTona writes a program that makes the fake engine load for a moment and then answer: what `tona start` does.
-func fakeTona(dir, ctlPort string) (*enginectl.Controller, error) {
+// fakeTona writes a program that simulates `tona start/stop` and `tona models` for browser tests.
+func fakeTona(dir, ctlPort string) (*enginectl.Controller, *modelctl.Controller, string, error) {
+	stateFile := filepath.Join(dir, "model-state")
+	if err := os.WriteFile(stateFile, []byte("installed"), 0o600); err != nil {
+		return nil, nil, "", err
+	}
 	set := "curl -s -m 5 -X POST 'http://127.0.0.1:" + ctlPort + "/engine?state="
-	script := "#!/bin/sh\ncase \"$1\" in\nstart) " + set + "loading'; sleep 2; " + set + "up'; echo 'started on port 8662';;\n" +
-		"stop) " + set + "down'; echo stopped;;\nesac\n"
+	script := "#!/bin/sh\n" +
+		"case \"$1\" in\n" +
+		"start) " + set + "loading'; sleep 2; " + set + "up'; echo 'started on port 8662';;\n" +
+		"stop) " + set + "down'; echo stopped;;\n" +
+		"models)\n" +
+		"  if [ \"$2\" = \"--json\" ]; then\n" +
+		"    st=$(cat '" + stateFile + "' 2>/dev/null || echo installed)\n" +
+		"    if [ \"$st\" = \"missing\" ]; then mstate=to_download; else mstate=installed; fi\n" +
+		"    printf '[{\"id\":\"coder-iq1_m\",\"name\":\"Coder\",\"state\":\"%s\",\"size_gb\":41.2,\"tasks\":[\"coding\"],\"decode_tok_s\":55,\"decode_tok_s_high\":72,\"speed_basis\":\"measured\"}]\\n' \"$mstate\"\n" +
+		"  elif [ \"$2\" = \"get\" ]; then\n" +
+		"    case \"$*\" in\n" +
+		"      *--yes*) echo '{\"event\":\"progress\",\"line\":\"100 % (41.2 / 41.2 GB)\"}'; echo installed > '" + stateFile + "'; echo '{\"event\":\"done\"}';;\n" +
+		"      *) echo '{\"event\":\"licence\",\"size_gb\":41.2,\"licence\":{\"name\":\"NVIDIA Open Model License\",\"url\":\"https://example.org/license\",\"condition\":\"Non-commercial or commercial with attribution\"}}'; echo '{\"event\":\"needs_confirm\"}';;\n" +
+		"    esac\n" +
+		"  fi;;\n" +
+		"esac\n"
 	bin := filepath.Join(dir, "tona")
 	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
-		return nil, err
+		return nil, nil, "", err
 	}
-	return enginectl.New(bin, "")
+	ctl, err := enginectl.New(bin, "")
+	if err != nil {
+		return nil, nil, "", err
+	}
+	return ctl, modelctl.New(bin), stateFile, nil
 }
 
 // seed fills the data folder: three chats and a small tree of pages, the same on every start.
@@ -195,4 +234,47 @@ func seed(dir string) (*chats.Store, *notes.Store, error) {
 		}
 	}
 	return store, pages, nil
+}
+
+// seedSchedule fills the Scheduled list with upcoming entries matching the design draft (none overdue at startup).
+func seedSchedule(dir string) (*schedule.Store, error) {
+	s, err := schedule.Open(filepath.Join(dir, "scheduled.db"))
+	if err != nil {
+		return nil, err
+	}
+	base := time.Now().Add(48 * time.Hour).Truncate(time.Hour)
+	weekly, err := s.Create(schedule.CreateInput{
+		Title: "Weekly deadlines", Details: "Coder small · reads Documents, writes the note Home",
+		Kind: schedule.KindAgent, Creator: schedule.CreatorAgent,
+		RRule: "FREQ=WEEKLY;BYDAY=FR", DTStart: base, DueAt: base,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.RecordRun(weekly.ID, schedule.RunResult{
+		At: time.Now().Add(-7 * 24 * time.Hour), Summary: "3 deadlines found, 41 s, model unloaded after",
+		DurationMS: 41000, ResultRef: "Home.md", Status: "ok",
+	}); err != nil {
+		return nil, err
+	}
+	if _, err := s.UpsertDocumentDeadline(schedule.DocumentDeadline{
+		SourceRef: "doc:electricity-dec-2025:debit",
+		Title:     "Electricity direct debit 87.40 EUR",
+		Details:   "From the document Electricity bill December 2025",
+		DueAt:     base.Add(5 * 24 * time.Hour),
+	}); err != nil {
+		return nil, err
+	}
+	for _, in := range []schedule.CreateInput{
+		{Title: "Tax objection: decide", Details: "deadline 2 Jan 2027", DueAt: base.Add(10 * 24 * time.Hour)},
+		{Title: "Send invoices", RRule: "FREQ=MONTHLY;BYDAY=1MO", DTStart: base.Add(14 * 24 * time.Hour), DueAt: base.Add(14 * 24 * time.Hour)},
+		{Title: "AWS bill: add to costs", Details: "waits for the invoice in Documents, then updates the chart",
+			Kind: schedule.KindAgent, Creator: schedule.CreatorAgent,
+			RRule: "FREQ=MONTHLY;BYMONTHDAY=1", DTStart: base.Add(20 * 24 * time.Hour), DueAt: base.Add(20 * 24 * time.Hour)},
+	} {
+		if _, err := s.Create(in); err != nil {
+			return nil, err
+		}
+	}
+	return s, nil
 }

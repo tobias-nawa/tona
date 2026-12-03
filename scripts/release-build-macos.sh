@@ -131,7 +131,12 @@ install_name_tool -id @loader_path/libomp.dylib "$out/$p-libomp.dylib"
 install_name_tool -change "$omp_ref" @loader_path/libomp.dylib "$out/$p-tona-server"
 chmod 0755 "$out/$p-tona-server"
 chmod 0644 "$out/$p-libomp.dylib"
-codesign --force --sign - "$out/$p-libomp.dylib" "$out/$p-tona-server"
+if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
+    codesign --force --timestamp --options runtime --sign "$APPLE_SIGNING_IDENTITY" \
+        "$out/$p-libomp.dylib" "$out/$p-tona-server" "$out/$p-tona"
+else
+    codesign --force --sign - "$out/$p-libomp.dylib" "$out/$p-tona-server"
+fi
 
 # A program may depend on the system only: /usr/lib, /System, and what this release ships next to it. A Homebrew path
 # would start on this Mac and fail on every other (the equivalent of scripts/release_needed.py)

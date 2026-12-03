@@ -42,11 +42,25 @@ Windows (x86-64, NVIDIA CUDA, compute capability 8.0+, experimental): prefix `wi
 | `windows-x86_64-cuda-tona.exe` | `bin/tona.exe` | setup, control centre, updater; OpenSSL linked statically |
 | `windows-x86_64-cuda-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, OpenSSL, notes on the CUDA runtime, cuBLASLt and the Visual C++ runtime |
 
-The Mac has no `runtime/`, and neither has Windows. Programs are not notarized; browser downloads need the
-`xattr` command of `docs/use/macos.md`. Homebrew packages are unpinned, so the attestation is the proof there
+The Mac has no `runtime/`, and neither has Windows. When no Apple Developer ID secrets are configured, macOS programs are
+signed ad hoc and browser downloads need `xattr -d com.apple.quarantine ./tona` (`docs/use/macos.md`). Homebrew packages are unpinned, so the attestation is the proof there
 (`release-verify-build.sh` rebuilds Linux only). The same holds for Windows: the Visual Studio of the runner image is not
 pinned by this repository (OpenSSL, the CUDA archives and the toolkit are, with hashes), so the attestation is the proof
 there; `TONA_RELEASE` still makes the PE files deterministic (`/Brepro`, `/pathmap`).
+
+### Optional macOS Developer ID signing and notarization
+
+The `build-macos` job in `.github/workflows/release.yml` automatically signs and notarizes the macOS release binaries when
+the repository secrets below are set, and falls back to ad-hoc signing when any required secret is absent:
+
+| Secret | Purpose |
+|---|---|
+| `APPLE_CERT_P12_BASE64` | Base64-encoded Developer ID Application `.p12` certificate |
+| `APPLE_CERT_PASSWORD` | Password for the `.p12` archive |
+| `APPLE_SIGNING_IDENTITY` | Common name of the certificate (e.g. `Developer ID Application: ...`) |
+| `APPLE_API_KEY_BASE64` | Base64-encoded App Store Connect API `.p8` key for `notarytool` |
+| `APPLE_API_KEY_ID` | App Store Connect API key ID |
+| `APPLE_API_ISSUER_ID` | App Store Connect API issuer UUID |
 
 ### Windows runtime files
 

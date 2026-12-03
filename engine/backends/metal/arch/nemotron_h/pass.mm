@@ -51,9 +51,11 @@ Pass::Pass(Device& dev, Weights& w, const NemotronHMoeModel& m, int64_t max_ctx,
     zx_ = per_token(in_dim_), xbc_ = per_token(conv_dim_), ys_ = per_token(h.ssm_inner);
     q_ = per_token(nq), o_ = per_token(nq);
     moe_group_fast_ = moe_group_fast_from_env();
+    kv_fp16_ = kv_fp16_from_env();
     if (kv_max > 0) {
-        k_tmp_ = dev.floats((uint64_t)BMAX * kv_max * h.head_dim);
-        v_tmp_ = dev.floats((uint64_t)BMAX * kv_max * h.head_dim);
+        const uint64_t kv_rows = kv_fp16_ ? (uint64_t)cap_ : (uint64_t)BMAX;
+        k_tmp_ = dev.floats(kv_rows * kv_max * h.head_dim);
+        v_tmp_ = dev.floats(kv_rows * kv_max * h.head_dim);
     }
     rlogits_ = per_token(experts), ids_ = per_token(used), ew_ = per_token(used);
     lat_ = per_token(h.latent), u_ = per_token((uint64_t)used * ff_max_), eout_ = per_token((uint64_t)used * h.latent);
@@ -61,6 +63,9 @@ Pass::Pass(Device& dev, Weights& w, const NemotronHMoeModel& m, int64_t max_ctx,
     tok_ = per_token(1), nan_ = dev.floats(1);
     goff_ = dev.floats(experts + 1), perm_ = per_token(used), glist_ = per_token(used);
     attn_group_ = attn_group_from_env();
+    attn_multi_ = attn_multi_from_env();
+    attn_mb_ = attn_mb_from_env(4, 4);
+    fuse_add_ = fuse_add_from_env();
     prefill_tiled_ = prefill_tiled_from_env();
     parts_cap_ = (uint32_t)ceil_div(max_ctx, ATTN_PART);
     // The old kernel's parts of one token, or ATTN_GPARTS per token of a pass for attend_gpart
@@ -91,8 +96,9 @@ State Pass::make_state() {
     for (const NemotronLayer& L : m_.layers()) {
         if (L.kind == BoltBlockKind::Attention) {
             const uint64_t nkv = (uint64_t)L.n_kv * h.head_dim;
-            s.kv_k.push_back(dev_.floats(max_ctx_ * nkv));
-            s.kv_v.push_back(dev_.floats(max_ctx_ * nkv));
+            const uint64_t elems = kv_fp16_ ? (max_ctx_ * nkv + 1) / 2 : max_ctx_ * nkv;
+            s.kv_k.push_back(dev_.floats(elems));
+            s.kv_v.push_back(dev_.floats(elems));
             continue;
         }
         if (L.kind != BoltBlockKind::Mamba2) continue;
@@ -114,6 +120,8 @@ void Pass::begin(id<MTLComputeCommandEncoder> enc, const PassIn& in) {
         throw std::runtime_error("Metal: context full");
     }
     gemm_ = in.prefill;
+    pending_add_ = PendingAdd::None;
+    pending_scale_ = {};
     for (int t = 0; t < in.nb; t++) tok_.i32()[t] = in.tokens[t];
     nan_.i32()[0] = 0;
     Dispatch d{enc, dev_};
@@ -124,13 +132,16 @@ void Pass::begin(id<MTLComputeCommandEncoder> enc, const PassIn& in) {
 
 void Pass::layer(id<MTLComputeCommandEncoder> enc, State& st, const PassIn& in, uint32_t l) {
     Dispatch d{enc, dev_};
+    const NemotronLayer& L = m_.layers()[l];
     if (in.feat_n > 0 && feat_idx_[l] >= 0) {
+        flush_add(d, in.nb);
         const Buf dst = in.feat_out.b ? in.feat_out : feat_;
         const DFlashTapParams tp{h_.d, n_feat_, (uint32_t)feat_idx_[l], (uint32_t)in.feat_n, (uint32_t)in.feat_t0};
         d.run("dflash_tap", {R_, dst}, tp, MTLSizeMake(ceil_div(h_.d, 256), in.feat_n, 1), n1(256));
+        norm(d, L.attn_norm, in.nb);
+    } else {
+        norm_with_add(d, L.attn_norm, in.nb);
     }
-    const NemotronLayer& L = m_.layers()[l];
-    norm(d, L.attn_norm, in.nb);
     switch (L.kind) {
         case BoltBlockKind::Mamba2:
             mamba2(d, L, slot_of_layer_[l], st, in);
@@ -142,13 +153,13 @@ void Pass::layer(id<MTLComputeCommandEncoder> enc, State& st, const PassIn& in, 
             moe(d, L, in.nb);
             break;
     }
-    add(d, R_, y_, h_.d * in.nb);
+    if (!fuse_add_) add(d, R_, y_, h_.d * in.nb);
 }
 
 // The final norm always runs, so that head() can read it after a prefill without logits
 void Pass::finish(id<MTLComputeCommandEncoder> enc, const PassIn& in) {
     Dispatch d{enc, dev_};
-    norm(d, m_.output_norm(), in.nb);
+    norm_with_add(d, m_.output_norm(), in.nb);
     if (in.logits.b) mv(d, w_.mat(m_.output()), xn_, in.logits, in.nb);
 }
 
@@ -167,7 +178,13 @@ void Pass::mv(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, int nb) { m
 
 // An NVFP4 projection's F32 scale on its output; a projection of another type has none
 void Pass::scaled(Dispatch& d, T scale, const Buf& y, uint32_t n) {
-    if (scale) d.run("mul_scalar", {y, w_.vec(scale)}, n, n1(ceil_div(n, 256)), n1(256));
+    if (!scale) return;
+    if (n % 4 == 0 && y.off % 16 == 0) {
+        const uint32_t n4 = n / 4;
+        d.run("mul_scalar_v4", {y, w_.vec(scale)}, n4, n1(ceil_div(n4, 256)), n1(256));
+    } else {
+        d.run("mul_scalar", {y, w_.vec(scale)}, n, n1(ceil_div(n, 256)), n1(256));
+    }
 }
 
 void Pass::norm(Dispatch& d, T w, int nb) {
@@ -175,12 +192,67 @@ void Pass::norm(Dispatch& d, T w, int nb) {
     d.run("rms_rows", {R_, xn_, w_.vec(w)}, NormParams{n, n, n, n, 1, 1, h_.rms_eps, 1.0f}, n1(nb), n1(256));
 }
 
+void Pass::norm_with_add(Dispatch& d, T w, int nb) {
+    const uint32_t n = h_.d;
+    const NormParams np{n, n, n, n, 1, 1, h_.rms_eps, 1.0f};
+    const PendingAdd p = pending_add_;
+    pending_add_ = PendingAdd::None;
+    if (p == PendingAdd::AddY)
+        d.run("add_rms_rows", {R_, y_, xn_, w_.vec(w)}, np, n1(nb), n1(256));
+    else if (p == PendingAdd::AddYSo)
+        d.run("add2_rms_rows", {R_, y_, so_, xn_, w_.vec(w)}, np, n1(nb), n1(256));
+    else if (p == PendingAdd::AddYScaled)
+        d.run("add_scaled_rms_rows", {R_, y_, w_.vec(pending_scale_), xn_, w_.vec(w)}, np, n1(nb), n1(256));
+    else
+        d.run("rms_rows", {R_, xn_, w_.vec(w)}, np, n1(nb), n1(256));
+}
+
+void Pass::flush_add(Dispatch& d, int nb) {
+    const PendingAdd p = pending_add_;
+    pending_add_ = PendingAdd::None;
+    const uint32_t n = h_.d * (uint32_t)nb;
+    if (p == PendingAdd::AddY) {
+        add(d, R_, y_, n);
+    } else if (p == PendingAdd::AddYSo) {
+        const uint32_t n4 = n / 4;
+        if (n % 4 == 0)
+            d.run("add2_rows_v4", {R_, y_, so_}, n4, n1(ceil_div(n4, 256)), n1(256));
+        else
+            add(d, y_, so_, n), add(d, R_, y_, n);
+    } else if (p == PendingAdd::AddYScaled) {
+        const uint32_t n4 = n / 4;
+        if (n % 4 == 0)
+            d.run("add_scaled_rows_v4", {R_, y_, w_.vec(pending_scale_)}, n4, n1(ceil_div(n4, 256)), n1(256));
+        else
+            scaled(d, pending_scale_, y_, n), add(d, R_, y_, n);
+    }
+}
+
 void Pass::add(Dispatch& d, const Buf& to, const Buf& from, uint32_t n) {
-    d.run("add_rows", {to, from}, n, n1(ceil_div(n, 256)), n1(256));
+    if (n % 4 == 0 && to.off % 16 == 0 && from.off % 16 == 0) {
+        const uint32_t n4 = n / 4;
+        d.run("add_rows_v4", {to, from}, n4, n1(ceil_div(n4, 256)), n1(256));
+    } else {
+        d.run("add_rows", {to, from}, n, n1(ceil_div(n, 256)), n1(256));
+    }
+}
+
+void Pass::relu_sq(Dispatch& d, const Buf& x, uint32_t n) {
+    if (n % 4 == 0 && x.off % 16 == 0) {
+        const uint32_t n4 = n / 4;
+        d.run("relu_sq_v4", {x}, n4, n1(ceil_div(n4, 256)), n1(256));
+    } else {
+        d.run("relu_sq", {x}, n, n1(ceil_div(n, 256)), n1(256));
+    }
 }
 
 void Pass::copy_f32(Dispatch& d, const Buf& src, const Buf& dst, uint32_t n) {
-    d.run("copy_f32", {src, dst}, n, n1(ceil_div(n, 256)), n1(256));
+    if (n % 4 == 0 && src.off % 16 == 0 && dst.off % 16 == 0) {
+        const uint32_t n4 = n / 4;
+        d.run("copy_f32_v4", {src, dst}, n4, n1(ceil_div(n4, 256)), n1(256));
+    } else {
+        d.run("copy_f32", {src, dst}, n, n1(ceil_div(n, 256)), n1(256));
+    }
 }
 
 void Pass::copy_floats(id<MTLComputeCommandEncoder> enc, const Buf& src, const Buf& dst, uint32_t n) {

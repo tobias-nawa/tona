@@ -72,14 +72,20 @@ bool text_option(const std::string& a, const std::string& v, ServerOptions& opt)
     return to != nullptr;
 }
 
+// Numeric options into opt; returns -1 if a is none of them, 0 on success, else exit code
+int numeric_option(const std::string& a, const std::string& v, ServerOptions& opt) {
+    if (a == "--port") return parse_number(v, opt.port) ? 0 : bad_value(a, v);
+    if (a == "--ctx") return parse_number(v, opt.ctx) ? 0 : bad_value(a, v);
+    if (a == "--idle-unload") return parse_number(v, opt.idle_unload_s) && opt.idle_unload_s >= 0 ? 0 : bad_value(a, v);
+    if (a == "--idle-exit") return parse_number(v, opt.idle_exit_s) && opt.idle_exit_s >= -1 ? 0 : bad_value(a, v);
+    return -1;
+}
+
 // One option with its value into opt; returns the exit code (0: continue)
 int apply_option(const std::string& a, const std::string& v, ServerOptions& opt) {
     if (text_option(a, v, opt)) return 0;
-    if (a == "--port") {
-        if (!parse_number(v, opt.port)) return bad_value(a, v);
-    } else if (a == "--ctx") {
-        if (!parse_number(v, opt.ctx)) return bad_value(a, v);
-    } else if (a == "--thinking")
+    if (const int rc = numeric_option(a, v, opt); rc >= 0) return rc;
+    if (a == "--thinking")
         opt.think_default = v == "on";
     else if (a == "--profile")
 #ifdef _WIN32
@@ -100,10 +106,17 @@ int apply_option(const std::string& a, const std::string& v, ServerOptions& opt)
 int parse_options(int argc, char** argv, ServerOptions& opt) {
     const char* env_backend = tona::env::text("TONA_BACKEND");
     opt.backend = env_backend ? env_backend : "auto";
+    opt.idle_unload_s = std::max<int64_t>(0, tona::env::integer("TONA_IDLE_UNLOAD_S", 0));
+    opt.idle_exit_s = std::max<int64_t>(-1, tona::env::integer("TONA_IDLE_EXIT_S", -1));
+    opt.lazy_load = tona::env::flag("TONA_LAZY_LOAD");
     for (int i = 2; i < argc;) {
         const std::string a = argv[i];
-        if (a == "--no-vision") {  // the one switch without a value
+        if (a == "--no-vision") {
             opt.vision = false, i++;
+            continue;
+        }
+        if (a == "--lazy-load") {
+            opt.lazy_load = true, i++;
             continue;
         }
         if (i + 1 >= argc) break;  // a last argument without a value is ignored, as before
@@ -215,6 +228,31 @@ void load_all(ServerContext& c, const char* model_path) {
             info.expert_slots, info.pinned_bytes / 1e9);
 }
 
+// Tears down the engine, backend and model in reverse order so VRAM and pinned host memory drop to zero (#291)
+void unload_all(ServerContext& c) {
+    c.ready = false;
+    c.engine = nullptr;
+    c.gen = nullptr;
+    c.backend = nullptr;
+    c.mtp = nullptr;
+    c.dfl = nullptr;
+    c.dg = nullptr;
+    c.vision_encoder = false;
+    c.vision_setup = {};
+    c.tower = nullptr;
+    c.tok = nullptr;
+    c.chat = nullptr;
+    c.model = nullptr;
+    {
+        std::lock_guard lk(c.load_mu);
+        c.config["kv_gb"] = 0.0;
+        c.config["vram_gb"] = 0.0;
+        c.config["pinned_gb"] = 0.0;
+        c.config["slots"] = 0;
+    }
+    fprintf(stderr, "unloaded model (0 GB VRAM)\n");
+}
+
 }  // namespace
 
 static int run(int argc, char** argv) {
@@ -226,7 +264,7 @@ static int run(int argc, char** argv) {
         fprintf(stderr,
                 "Tona. Usage: tona-server MODEL.gguf [--dflash DRAFTER.gguf | --mtp MTP.gguf] [--host H] [--port P] "
                 "[--ctx N] [--thinking on|off] [--profile FILE] [--api-key-file FILE] [--backend NAME|auto] [--mmproj "
-                "FILE] [--no-vision]\n"
+                "FILE] [--no-vision] [--lazy-load] [--idle-unload S] [--idle-exit S]\n"
                 "       tona-server --list-backends\n");
         return 2;
     }
@@ -246,6 +284,17 @@ static int run(int argc, char** argv) {
 #else
                   {"pid", (int64_t)getpid()}};
 #endif
+    tona::server::LifecycleConfig lcfg;
+    lcfg.idle_unload = std::chrono::seconds(opt.idle_unload_s);
+    lcfg.idle_exit = opt.idle_exit_s < 0 ? std::chrono::milliseconds(-1) : std::chrono::seconds(opt.idle_exit_s);
+    lcfg.lazy_load = opt.lazy_load;
+    const std::string model_path = argv[1];
+    ctx.lifecycle = std::make_unique<tona::server::ModelLifecycle>(
+        lcfg, [&ctx, model_path] { load_all(ctx, model_path.c_str()); }, [&ctx] { unload_all(ctx); },
+        [&ctx] {
+            fprintf(stderr, "idle exit: stopping tona-server\n");
+            ctx.svr.stop();
+        });
     tona::server::register_gate(ctx);
     tona::server::register_status_routes(ctx);
     tona::server::register_anthropic_routes(ctx);
@@ -255,27 +304,29 @@ static int run(int argc, char** argv) {
         return 1;
     }
     std::thread http([&] { ctx.svr.listen_after_bind(); });
-    fprintf(
-        stderr,
-        "Tona (tona-server) on http://%s:%d (Anthropic: /v1/messages, OpenAI: /v1/chat/completions), %s, loading ...\n",
-        opt.host.c_str(), opt.port, opt.api_key.empty() ? "without key" : "with key");
+    fprintf(stderr,
+            "Tona (tona-server) on http://%s:%d (Anthropic: /v1/messages, OpenAI: /v1/chat/completions), %s, %s\n",
+            opt.host.c_str(), opt.port, opt.api_key.empty() ? "without key" : "with key",
+            opt.lazy_load ? "ready on demand (model unloaded)" : "loading ...");
     if (opt.api_key.empty() && opt.host != "127.0.0.1" && opt.host != "localhost")
         fprintf(stderr, "Warning: %s is reachable from outside and has no key (--api-key-file)\n", opt.host.c_str());
-    try {
-        load_all(ctx, argv[1]);
-    } catch (const std::exception& e) {
-        fprintf(stderr, "Error: %s\n", e.what());
-        {
-            std::lock_guard lk(ctx.load_mu);
-            ctx.load_error = e.what();
+    if (!opt.lazy_load) {
+        if (const std::string err = ctx.lifecycle->load_now(); !err.empty()) {
+            fprintf(stderr, "Error: %s\n", err.c_str());
+            {
+                std::lock_guard lk(ctx.load_mu);
+                ctx.load_error = err;
+            }
+            // Give tona time to pick up the error
+            std::this_thread::sleep_for(std::chrono::seconds(tona::env::integer("TONA_ERROR_LINGER_S", 3)));
+            ctx.lifecycle->shutdown();
+            ctx.svr.stop();
+            http.join();
+            return 1;
         }
-        // Give tona time to pick up the error
-        std::this_thread::sleep_for(std::chrono::seconds(tona::env::integer("TONA_ERROR_LINGER_S", 3)));
-        ctx.svr.stop();
-        http.join();
-        return 1;
     }
     http.join();
+    ctx.lifecycle->shutdown();
     return 0;
 }
 

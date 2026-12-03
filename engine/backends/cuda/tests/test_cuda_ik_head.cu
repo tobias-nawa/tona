@@ -126,10 +126,29 @@ int check_head() {
     return ok ? 0 : 1;
 }
 
+int check_norm_fused_q8(int n_tok) {
+    const auto x = random_vec((size_t)n_tok * kD, -3, 3), w = random_vec(kD, 0.5f, 1.5f);
+    DevBuf dx = upload(x), dw = upload(w), dout((size_t)n_tok * kD * 4);
+    DevBuf xq0((size_t)n_tok * kD), m0((size_t)n_tok * (kD / 32) * sizeof(kern::Q8Meta));
+    DevBuf xq1((size_t)n_tok * kD), m1((size_t)n_tok * (kD / 32) * sizeof(kern::Q8Meta));
+    launch_ik_rmsnorm({dx.as<float>(), dw.as<float>(), dout.as<float>(), kD, n_tok, 1e-6f}, nullptr);
+    kern::launch_quantize_q8(dout.as<float>(), xq0.as<int8_t>(), m0.as<kern::Q8Meta>(), kD, n_tok, nullptr);
+    launch_ik_rmsnorm({dx.as<float>(), dw.as<float>(), dout.as<float>(), kD, n_tok, 1e-6f, xq1.as<int8_t>(),
+                       m1.as<kern::Q8Meta>(), nullptr},
+                      nullptr);
+    cuda_check(cudaDeviceSynchronize(), "norm fused q8");
+    const auto q0 = download<int8_t>(xq0, (size_t)n_tok * kD), q1 = download<int8_t>(xq1, (size_t)n_tok * kD);
+    const auto r0 = download<kern::Q8Meta>(m0, (size_t)n_tok * (kD / 32));
+    const auto r1 = download<kern::Q8Meta>(m1, (size_t)n_tok * (kD / 32));
+    const bool ok = q0 == q1 && std::memcmp(r0.data(), r1.data(), r0.size() * sizeof(kern::Q8Meta)) == 0;
+    std::printf("rms norm fused Q8, %d tokens: %s\n", n_tok, ok ? "ok" : "FAILED");
+    return ok ? 0 : 1;
+}
+
 }  // namespace
 
 int main() {
-    int fails = check_norm(false, 3) + check_norm(true, 3) + check_head();
+    int fails = check_norm(false, 3) + check_norm(true, 3) + check_norm_fused_q8(4) + check_head();
     std::printf(fails ? "test_cuda_ik_head: %d FAILED\n" : "test_cuda_ik_head: ok\n", fails);
     return fails ? 1 : 0;
 }

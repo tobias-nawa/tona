@@ -1,0 +1,241 @@
+// Inkling-2-Mini DSpark 3-layer drafter loader, context injection, and block drafting on HIP.
+#include <algorithm>
+#include <format>
+#include <stdexcept>
+#include <string>
+
+#include "backends/hip/kernels/forward_util.h"
+#include "backends/hip/kernels/gemm/gemm.h"
+#include "backends/hip/kernels/matvec/matvec.h"
+#include "backends/hip/runtime/inkling/dspark.h"
+#include "backends/hip/runtime/inkling/forward.h"
+#include "backends/hip/runtime/inkling/kernels.h"
+#include "gguf/quant.h"
+#include "models/binder.h"
+
+namespace tona::gpu::inkling {
+
+void* DSpark::alloc_dev(size_t bytes) {
+    void* p = nullptr;
+    HIPCHECK(hipMalloc(&p, bytes + kMatvecReadPad));
+    HIPCHECK(hipMemset(p, 0, bytes));
+    allocs_.push_back(p);
+    vram_ += bytes;
+    return p;
+}
+
+DevMat DSpark::upload_mat(const TensorInfo* t) {
+    void* p = alloc_dev(t->bytes);
+    HIPCHECK(hipMemcpy(p, t->data, t->bytes, hipMemcpyHostToDevice));
+    return {p, t->type, (int64_t)t->dims[0], (int64_t)t->dims[1]};
+}
+
+const float* DSpark::upload_f32(const TensorInfo* t) {
+    std::vector<float> v(t->elements());
+    dequantize_row(t->type, t->data, v.data(), (int64_t)v.size());
+    float* p = static_cast<float*>(alloc_dev(v.size() * sizeof(float)));
+    HIPCHECK(hipMemcpy(p, v.data(), v.size() * sizeof(float), hipMemcpyHostToDevice));
+    return p;
+}
+
+size_t DSpark::estimate_bytes(const Gguf& g, int64_t max_ctx) {
+    size_t w = 0;
+    for (const TensorInfo& t : g.tensors()) w += t.bytes;
+    const int64_t kv =
+        (int64_t)g.get_uint("dflash.attention.head_count_kv") * (int64_t)g.get_uint("dflash.attention.key_length");
+    const int64_t swa = (int64_t)g.get_uint("dflash.attention.sliding_window") + kMaxBlock;
+    return w + (size_t)(2 * swa + max_ctx) * kv * 4 + (32ULL << 20);
+}
+
+void DSpark::load_weights(const Gguf& g) {
+    Binder b(g, "DSpark");
+    const uint64_t D = (uint64_t)d_, QD = (uint64_t)(nh_ * hd_), KVD = (uint64_t)(nkv_ * hd_), FF = (uint64_t)ff_;
+    tok_norm_ = upload_f32(b.need("token_embd_norm.weight", {D}));
+    out_norm_ = upload_f32(b.need("output_norm.weight", {D}));
+    mask_embd_ = upload_f32(b.need("mask_embd.weight", {D, (uint64_t)(kMaxBlock - 1)}));
+    markov_ctx_mix_ = upload_f32(b.need("markov_ctx_mix.weight", {kTargets}));
+    markov_ctx_norm_ = upload_f32(b.need("markov_ctx_norm.weight", {D}));
+    const TensorInfo* w1_meta = g.find("markov_w1.weight");
+    if (!w1_meta || w1_meta->dims.size() != 2) throw std::runtime_error("DSpark: missing markov_w1.weight");
+    rank_ = (int64_t)w1_meta->dims[0];
+    const TensorInfo* w1 = b.need("markov_w1.weight", {(uint64_t)rank_, w1_meta->dims[1]});
+    markov_w1_ = upload_mat(w1);
+    markov_w2_ = upload_mat(b.need("markov_w2.weight", {(uint64_t)rank_, w1->dims[1]}));
+    w2_bias_ = upload_f32(b.need("markov_w2.bias", {w1->dims[1]}));
+    joint_proj_ = upload_mat(b.need("joint_proj.weight", {(uint64_t)(2 * d_ + 2 * rank_), (uint64_t)(3 * rank_)}));
+    joint_bias_ = upload_f32(b.need("joint_proj.bias", {(uint64_t)(3 * rank_)}));
+    for (int l = 0; l < kLayers; l++) {
+        Layer& L = layers_[l];
+        const std::string p = "blk." + std::to_string(l) + ".";
+        L.attn_norm = upload_f32(b.need(p + "attn_norm.weight", {D}));
+        L.q_norm = upload_f32(b.need(p + "attn_q_norm.weight", {(uint64_t)hd_}));
+        L.k_norm = upload_f32(b.need(p + "attn_k_norm.weight", {(uint64_t)hd_}));
+        L.k_ctx_norm = upload_f32(b.need(p + "attn_k_ctx_norm.weight", {(uint64_t)hd_}));
+        L.ffn_norm = upload_f32(b.need(p + "ffn_norm.weight", {D}));
+        L.ctx_mix = upload_f32(b.need(p + "ctx_mix.weight", {kTargets}));
+        L.ctx_norm = upload_f32(b.need(p + "ctx_norm.weight", {D}));
+        L.q = upload_mat(b.need(p + "attn_q.weight", {D, QD}));
+        L.k = upload_mat(b.need(p + "attn_k.weight", {D, KVD}));
+        L.v = upload_mat(b.need(p + "attn_v.weight", {D, KVD}));
+        L.o = upload_mat(b.need(p + "attn_output.weight", {QD, D}));
+        L.k_ctx = upload_mat(b.need(p + "attn_k_ctx.weight", {D, KVD}));
+        L.v_ctx = upload_mat(b.need(p + "attn_v_ctx.weight", {D, KVD}));
+        L.gate = upload_mat(b.need(p + "ffn_gate.weight", {D, FF}));
+        L.up = upload_mat(b.need(p + "ffn_up.weight", {D, FF}));
+        L.down = upload_mat(b.need(p + "ffn_down.weight", {FF, D}));
+        L.is_swa = (l != 1);
+        L.ring = L.is_swa ? swa_ + kMaxBlock : 0;
+        const size_t cells = L.is_swa ? (size_t)L.ring : (size_t)max_ctx_;
+        L.K_cache = static_cast<_Float16*>(alloc_dev(cells * KVD * sizeof(_Float16)));
+        L.V_cache = static_cast<_Float16*>(alloc_dev(cells * KVD * sizeof(_Float16)));
+    }
+    b.expect_all_used();
+}
+
+void DSpark::alloc_scratch(size_t v_alloc) {
+    const size_t C = (size_t)Forward::kChunk, D = (size_t)d_, QD = (size_t)(nh_ * hd_);
+    const size_t KVD = (size_t)(nkv_ * hd_), FF = (size_t)ff_;
+    ctx_tmp_ = static_cast<float*>(alloc_dev(C * D * sizeof(float)));
+    kv_tmp_ = static_cast<float*>(alloc_dev(C * KVD * sizeof(float)));
+    f_rnn_ = static_cast<float*>(alloc_dev(D * sizeof(float)));
+    x_ = static_cast<float*>(alloc_dev(kMaxBlock * D * sizeof(float)));
+    xn_ = static_cast<float*>(alloc_dev(kMaxBlock * D * sizeof(float)));
+    q_ = static_cast<float*>(alloc_dev(kMaxBlock * QD * sizeof(float)));
+    k_ = static_cast<float*>(alloc_dev(kMaxBlock * KVD * sizeof(float)));
+    v_ = static_cast<float*>(alloc_dev(kMaxBlock * KVD * sizeof(float)));
+    o_ = static_cast<float*>(alloc_dev(kMaxBlock * QD * sizeof(float)));
+    g_ = static_cast<float*>(alloc_dev(kMaxBlock * FF * sizeof(float)));
+    u_ = static_cast<float*>(alloc_dev(kMaxBlock * FF * sizeof(float)));
+    h_out_ = static_cast<float*>(alloc_dev(kMaxBlock * D * sizeof(float)));
+    base_lg_ = static_cast<float*>(alloc_dev(kMaxBlock * v_alloc * sizeof(float)));
+    m_lg_ = static_cast<float*>(alloc_dev(v_alloc * sizeof(float)));
+    state_ = static_cast<float*>(alloc_dev((size_t)rank_ * sizeof(float)));
+    joint_in_ = static_cast<float*>(alloc_dev((size_t)(2 * rank_ + 2 * d_) * sizeof(float)));
+    joint_out_ = static_cast<float*>(alloc_dev((size_t)(3 * rank_) * sizeof(float)));
+    markov_ = static_cast<float*>(alloc_dev((size_t)rank_ * sizeof(float)));
+    blk_max_ = static_cast<float*>(alloc_dev(256 * sizeof(float)));
+    blk_sum_ = static_cast<float*>(alloc_dev(256 * sizeof(float)));
+    blk_idx_ = static_cast<int32_t*>(alloc_dev(256 * sizeof(int32_t)));
+    prev_dev_ = static_cast<int32_t*>(alloc_dev(sizeof(int32_t)));
+    out_tok_dev_ = static_cast<int32_t*>(alloc_dev(kMaxBlock * sizeof(int32_t)));
+    out_prob_dev_ = static_cast<float*>(alloc_dev(kMaxBlock * sizeof(float)));
+    xh_ = static_cast<_Float16*>(alloc_dev(std::max(C * D, (size_t)kMaxBlock * FF) * sizeof(_Float16)));
+    xq_ = static_cast<int8_t*>(alloc_dev((size_t)kMaxBlock * FF));
+    xm_ = static_cast<tona::gpu::Q8Meta*>(alloc_dev((size_t)kMaxBlock * (FF / 32) * sizeof(tona::gpu::Q8Meta)));
+}
+
+DSpark::DSpark(const Gguf& g, int64_t max_ctx, int64_t vocab_real, int64_t vocab_pad)
+    : vocab_(vocab_real), max_ctx_(max_ctx) {
+    d_ = (int64_t)g.get_uint("dflash.embedding_length");
+    ff_ = (int64_t)g.get_uint("dflash.feed_forward_length");
+    nh_ = (int64_t)g.get_uint("dflash.attention.head_count");
+    nkv_ = (int64_t)g.get_uint("dflash.attention.head_count_kv");
+    hd_ = (int64_t)g.get_uint("dflash.attention.key_length");
+    swa_ = (int64_t)g.get_uint("dflash.attention.sliding_window");
+    eps_ = (float)g.get_float("dflash.attention.layer_norm_rms_epsilon");
+    rope_base_ = (float)g.get_float("dflash.rope.freq_base");
+    softcap_ = g.has("dflash.final_logit_softcapping") ? (float)g.get_float("dflash.final_logit_softcapping") : 30.0f;
+    target_layers_ = g.get_int_array("dflash.target_layers");
+    if ((int)g.get_uint("dflash.block_count") != kLayers || (int)target_layers_.size() != kTargets)
+        throw std::runtime_error("DSpark: expected 3 layers and 4 target_layers");
+    load_weights(g);
+    alloc_scratch(std::max((size_t)markov_w1_.rows, (size_t)vocab_pad));
+}
+
+DSpark::~DSpark() {
+    for (void* p : allocs_) (void)hipFree(p);
+}
+
+void DSpark::reset_state() {}
+
+void DSpark::mm_q(const DevMat& m, const float* x, float* y, int rows, hipStream_t st) {
+    if (rows <= kMaxBlock && matvec_q8_supported(m.type)) {
+        quantize_q8(x, (int64_t)rows * m.in, {xq_, xm_}, st);
+        matvec_q8_batch({m.type, m.in, m.rows, m.w, xq_, xm_, y, rows}, st);
+        return;
+    }
+    to_f16(x, xh_, rows * (int)m.in, st);
+    const GemmQSeg seg{xh_,
+                       static_cast<const uint8_t*>(m.w),
+                       y,
+                       rows,
+                       (int32_t)m.rows,
+                       (int32_t)m.in,
+                       (int32_t)m.in,
+                       (int32_t)m.rows,
+                       type_row_bytes(m.type, m.in)};
+    gemm_q(m.type, &seg, 1, st);
+}
+
+void DSpark::inject(const float* feats_dev, int n, int feat_stride, int64_t pos0, hipStream_t st) {
+    if (n <= 0) return;
+    const int kvd = (int)(nkv_ * hd_);
+    // Save f_rnn for the last injected token (pos0 + n - 1)
+    dspark_ctx_mix({feats_dev, markov_ctx_mix_, markov_ctx_norm_, ctx_tmp_, n, feat_stride, (int)d_, eps_}, st);
+    HIPCHECK(hipMemcpyAsync(f_rnn_, ctx_tmp_ + (size_t)(n - 1) * d_, (size_t)d_ * sizeof(float),
+                            hipMemcpyDeviceToDevice, st));
+    for (int l = 0; l < kLayers; l++) {
+        Layer& L = layers_[l];
+        dspark_ctx_mix({feats_dev, L.ctx_mix, L.ctx_norm, ctx_tmp_, n, feat_stride, (int)d_, eps_}, st);
+        mm_q(L.k_ctx, ctx_tmp_, kv_tmp_, n, st);
+        dspark_head_norm_rope(
+            {kv_tmp_, L.k_ctx_norm, L.K_cache, n, (int)nkv_, (int)hd_, pos0, L.ring, eps_, rope_base_}, st);
+        mm_q(L.v_ctx, ctx_tmp_, kv_tmp_, n, st);
+        dspark_kv_write_f16({kv_tmp_, L.V_cache, n, kvd, pos0, L.ring}, st);
+    }
+}
+
+void DSpark::run_layer(int l, int nb, int64_t pos, hipStream_t st) {
+    Layer& L = layers_[l];
+    rms_rows({x_, L.attn_norm, xn_, nb, (int)d_, eps_}, st);
+    mm_q(L.q, xn_, q_, nb, st);
+    mm_q(L.k, xn_, k_, nb, st);
+    mm_q(L.v, xn_, v_, nb, st);
+    dspark_head_norm_rope({q_, L.q_norm, nullptr, nb, (int)nh_, (int)hd_, pos, 0, eps_, rope_base_}, st);
+    dspark_head_norm_rope({k_, L.k_norm, nullptr, nb, (int)nkv_, (int)hd_, pos, 0, eps_, rope_base_}, st);
+    dspark_attend(
+        {q_, k_, v_, L.K_cache, L.V_cache, o_, (int)nh_, (int)nkv_, (int)hd_, nb, pos, L.is_swa ? swa_ : 0, L.ring},
+        st);
+    mm_q(L.o, o_, xn_, nb, st);
+    dspark_add_inplace(x_, xn_, (int64_t)nb * d_, st);
+    rms_rows({x_, L.ffn_norm, xn_, nb, (int)d_, eps_}, st);
+    mm_q(L.gate, xn_, g_, nb, st);
+    mm_q(L.up, xn_, u_, nb, st);
+    dspark_swiglu_inplace(g_, u_, (int64_t)nb * ff_, st);
+    mm_q(L.down, g_, xn_, nb, st);
+    dspark_add_inplace(x_, xn_, (int64_t)nb * d_, st);
+}
+
+void DSpark::draft(const DsparkDraftReq& req, std::vector<int32_t>& out_tokens, std::vector<float>& out_probs,
+                   hipStream_t st) {
+    const int n_draft = req.nb - 1;
+    out_tokens.resize(n_draft);
+    out_probs.resize(n_draft);
+    if (n_draft <= 0) return;
+    dspark_build_inputs({req.anchor_emb_dev, tok_norm_, mask_embd_, x_, req.nb, (int)d_, eps_}, st);
+    for (int l = 0; l < kLayers; l++) run_layer(l, req.nb, req.pos, st);
+    rms_rows({x_ + d_, out_norm_, h_out_, n_draft, (int)d_, eps_}, st);
+    mm_q(*req.lm_head, h_out_, base_lg_, n_draft, st);
+    const int64_t v_pad = req.lm_head->rows;
+    HIPCHECK(hipMemsetAsync(state_, 0, (size_t)rank_ * sizeof(float), st));
+    HIPCHECK(hipMemcpyAsync(prev_dev_, &req.last_tok, sizeof(int32_t), hipMemcpyHostToDevice, st));
+    for (int i = 0; i < n_draft; i++) {
+        const int32_t* prev_ptr = i == 0 ? prev_dev_ : out_tok_dev_ + (i - 1);
+        dspark_markov_in({state_, h_out_ + (int64_t)i * d_, f_rnn_, static_cast<const uint16_t*>(markov_w1_.w),
+                          prev_ptr, joint_in_, (int)rank_, (int)d_},
+                         st);
+        matvec({joint_proj_.type, joint_proj_.in, joint_proj_.rows, joint_proj_.w, joint_in_, joint_out_}, st);
+        dspark_gru_update({joint_out_, joint_bias_, state_, markov_, (int)rank_}, st);
+        matvec({markov_w2_.type, markov_w2_.in, markov_w2_.rows, markov_w2_.w, markov_, m_lg_}, st);
+        dspark_pick_token({base_lg_ + (int64_t)i * v_pad, m_lg_, w2_bias_, blk_max_, blk_sum_, blk_idx_,
+                           out_tok_dev_ + i, out_prob_dev_ + i, (int)vocab_, softcap_},
+                          st);
+    }
+    HIPCHECK(
+        hipMemcpyAsync(out_tokens.data(), out_tok_dev_, (size_t)n_draft * sizeof(int32_t), hipMemcpyDeviceToHost, st));
+    HIPCHECK(
+        hipMemcpyAsync(out_probs.data(), out_prob_dev_, (size_t)n_draft * sizeof(float), hipMemcpyDeviceToHost, st));
+    HIPCHECK(hipStreamSynchronize(st));
+}
+
+}  // namespace tona::gpu::inkling

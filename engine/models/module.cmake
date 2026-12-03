@@ -20,6 +20,7 @@ tona_unit_test(ref_inkling_ops SOURCES ${CMAKE_CURRENT_LIST_DIR}/inkling/tests/t
 tona_unit_test(qwen35moe SOURCES ${CMAKE_CURRENT_LIST_DIR}/qwen35moe/tests/test_qwen35moe.cpp LIBS tona_cpu)
 tona_unit_test(nemotron_h SOURCES ${CMAKE_CURRENT_LIST_DIR}/nemotron_h/tests/test_nemotron_h.cpp LIBS tona_cpu)
 tona_unit_test(inkling2_loop SOURCES ${CMAKE_CURRENT_LIST_DIR}/inkling/tests/test_inkling2_loop.cpp LIBS tona_cpu)
+tona_unit_test(kolibri1 SOURCES ${CMAKE_CURRENT_LIST_DIR}/kolibri1/tests/test_kolibri1.cpp LIBS tona_cpu)
 tona_unit_test(nvfp4_round SOURCES ${CMAKE_CURRENT_LIST_DIR}/kolibri1/tests/test_nvfp4_round.cpp LIBS tona_cpu)
 tona_unit_test(ple_prefetch SOURCES ${CMAKE_CURRENT_LIST_DIR}/qwen4exp/tests/test_ple_prefetch.cpp)
 tona_unit_test(qwen4exp_hparams SOURCES ${CMAKE_CURRENT_LIST_DIR}/qwen4exp/tests/test_qwen4exp_hparams.cpp LIBS tona_model)

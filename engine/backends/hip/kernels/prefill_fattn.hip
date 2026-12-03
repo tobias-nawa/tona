@@ -116,12 +116,12 @@ __global__ void __launch_bounds__(W * 32) k_fattn_prefill_wave(FattnPrefillArgs 
         }
     }
     if (!row_ok) return;
-    const int64_t base = ((int64_t)tok * a.nh + kvh * G + r16 % G) * HD + kh;
+    const int64_t base = ((int64_t)tok * a.nh + kvh * G + r16 % G) * HD;
 #pragma unroll
     for (int d = 0; d < HD / 16; d++)
 #pragma unroll
         for (int e = 0; e < 8; e++) {
-            const int64_t i = base + 16 * d + e;
+            const int64_t i = base + 16 * d + tona::gpu::wmma_row(kh, e);
             const float ov = s.acc[d][e] / s.l;
             a.o[i] = (_Float16)(a.gate ? ov * sigm(a.gate[i]) : ov);
         }

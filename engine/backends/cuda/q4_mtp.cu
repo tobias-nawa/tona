@@ -9,6 +9,7 @@
 #include "backends/cuda/kernels/mtp_ops.h"
 #include "backends/cuda/kernels/ops.h"
 #include "backends/cuda/kernels/q4_ops.h"
+#include "backends/cuda/kernels/q4_qsa_score.h"
 #include "backends/cuda/q4_mtp.h"
 #include "base/env.h"
 
@@ -244,7 +245,7 @@ void Q4MtpEngine::encode_qsa(int slot, int nb, bool kv_only, cudaStream_t st) {
                           static_cast<int>(h_.idx_top_k),
                           sc_.score_stride,
                           sc_.max_cells};
-    kern::k_qsa_score_blocks<<<dim3((sc_.score_stride + 255) / 256, nb), 256, 0, st>>>(sa);
+    kern::launch_qsa_score_blocks(sa, sc_.score_stride, nb, st);
     kern::k_qsa_topk_blocks<<<nb, 256, 0, st>>>(sa);
 
     kern::QsaSparseAttnArgs da{sc_.q.as<float>(),

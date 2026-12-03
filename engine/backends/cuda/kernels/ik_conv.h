@@ -25,6 +25,9 @@ struct IkConvArgs {
     const float* add = nullptr;
     const float *ey = nullptr, *wts = nullptr;
     int n_used = 0;
+    // Narrow passes (n_tok <= 8): optional trail [taps - 1 + n_tok][channels] storing old hist + call inputs so
+    // partial-commit rollback copies trail[m .. m + taps - 2] -> hist without re-running the forward pass.
+    float* trail = nullptr;
 };
 
 // The input of the convolution at token t of the call: x, or the weighted sum of the expert outputs
@@ -44,6 +47,22 @@ __device__ inline float ik_conv_before(const IkConvArgs& a, int t, int c) {
 
 constexpr int kIkConvTile = 32;  // tokens per block of a wide call
 
+static __device__ __forceinline__ float ik_conv_step(const IkConvArgs& a, const float* win, int t, int c,
+                                                     int per_head) {
+    float acc = 0.0f;
+    for (int i = 0; i < a.taps; ++i) acc = __fadd_rn(acc, __fmul_rn(win[i], a.w[(int64_t)c * a.taps + i]));
+    if (a.dyn) {
+        const float* d = a.dyn + ((int64_t)t * a.n_heads + c / per_head) * a.taps;
+        for (int lag = 0; lag < a.taps; ++lag) acc = __fadd_rn(acc, __fmul_rn(win[a.taps - 1 - lag], d[lag]));
+    }
+    const float r = __fmul_rn(__fadd_rn(win[a.taps - 1], acc), a.factor);
+    return a.add ? __fadd_rn(r, a.add[(int64_t)t * a.channels + c]) : r;
+}
+
+static __device__ __forceinline__ void ik_conv_trail(const IkConvArgs& a, int row, int c, float val) {
+    if (a.trail) a.trail[(int64_t)row * a.channels + c] = val;
+}
+
 // grid (channel blocks, tiles): a call of up to 8 tokens is one tile (the window carries on from the history); in a
 // wide call tile k > 0 starts from the inputs before it (a convolution has no recurrence), and tile 0, which alone
 // reads the history, also writes the new one
@@ -53,19 +72,15 @@ static __global__ void k_ik_short_conv(IkConvArgs a) {
     const bool wide = a.n_tok > 8;
     const int t0 = wide ? blockIdx.y * kIkConvTile : 0, t1 = wide ? min(t0 + kIkConvTile, a.n_tok) : a.n_tok;
     float win[kIkMaxTaps];  // win[0] oldest ... win[taps-1] the current input
-    for (int i = 0; i < a.taps - 1; ++i) win[i] = ik_conv_before(a, t0 - (a.taps - 1) + i, c);
+    for (int i = 0; i < a.taps - 1; ++i) {
+        win[i] = ik_conv_before(a, t0 - (a.taps - 1) + i, c);
+        ik_conv_trail(a, i, c, win[i]);
+    }
     const int per_head = a.channels / a.n_heads;
     for (int t = t0; t < t1; ++t) {
-        const float xv = ik_conv_input(a, t, c);
-        win[a.taps - 1] = xv;
-        float acc = 0.0f;
-        for (int i = 0; i < a.taps; ++i) acc = __fadd_rn(acc, __fmul_rn(win[i], a.w[(int64_t)c * a.taps + i]));
-        if (a.dyn) {
-            const float* d = a.dyn + ((int64_t)t * a.n_heads + c / per_head) * a.taps;
-            for (int lag = 0; lag < a.taps; ++lag) acc = __fadd_rn(acc, __fmul_rn(win[a.taps - 1 - lag], d[lag]));
-        }
-        const float r = __fmul_rn(__fadd_rn(xv, acc), a.factor);
-        a.out[(int64_t)t * a.channels + c] = a.add ? __fadd_rn(r, a.add[(int64_t)t * a.channels + c]) : r;
+        win[a.taps - 1] = ik_conv_input(a, t, c);
+        ik_conv_trail(a, a.taps - 1 + t, c, win[a.taps - 1]);
+        a.out[(int64_t)t * a.channels + c] = ik_conv_step(a, win, t, c, per_head);
         for (int i = 0; i + 1 < a.taps; ++i) win[i] = win[i + 1];
     }
     if (wide && blockIdx.y != 0) return;

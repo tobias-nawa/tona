@@ -121,11 +121,14 @@ def child_env(cfg: ServerConfig, arm: Arm) -> dict:
 
 def server_command(cfg: ServerConfig, arm: Arm) -> list:
     binary = build_dir(cfg.root, arm) / "tona-server"
-    drafter = arm.drafter or cfg.drafter  # empty: a model without an MTP head file (Bolt, Ornith) gets no --mtp
+    drafter = arm.drafter or cfg.drafter  # empty: a model without a drafter file (Bolt, Ornith) gets none
+    drafter_flag = (
+        "--dflash" if drafter and any(k in Path(drafter).name.lower() for k in ("dflash", "dspark")) else "--mtp"
+    )
     server = [
         str(binary),
         arm.model or cfg.model,
-        *(["--mtp", drafter] if drafter else []),
+        *([drafter_flag, drafter] if drafter else []),
         "--port",
         str(cfg.port),
         "--ctx",
@@ -243,11 +246,14 @@ def post(url: str, path: str, body: dict, timeout: float = 3600) -> dict:
 
 
 def chat_body(prompt: str, max_tokens: int) -> dict:
+    # AB_TEMPERATURE: sampled decode (the server's default for chat; the text mark rides on it), same for both arms
+    temperature = float(os.environ.get("AB_TEMPERATURE", "0"))
     return {
         "model": "x",
         "messages": [{"role": "user", "content": prompt}],
         "max_tokens": max_tokens,
-        "temperature": 0,
+        "temperature": temperature,
+        **({"seed": 1} if temperature > 0 else {}),
         "chat_template_kwargs": {"enable_thinking": False},
     }
 

@@ -25,7 +25,12 @@ constexpr int kPerWave = kRows / 8;    // rows scored by one wave
 constexpr int kPerThread = kRows / 2;  // rows summed by one thread (two groups of 128 threads, one per dimension)
 
 struct TileShared {
-    float q[kRows][kD], k[kKeys][kKStride], v[kKeys][kD], p[kRows][kKeys], r[kRows][kRel], corr[kRows], l[kRows];
+    float q[kRows][kD];
+    union {
+        float k[kKeys][kKStride];
+        float v[kKeys][kD];
+    } kv;
+    float p[kRows][kKeys], r[kRows][kRel], corr[kRows], l[kRows];
 };
 
 // The position range of the block and its first token
@@ -56,19 +61,42 @@ __device__ void load_queries(const AttendRel& a, const TileJob& j, TileShared& s
     }
 }
 
-// The keys k0 .. k0 + 31 and their values into the tile (zeros beyond the last key of the block)
+struct Half4 {
+    _Float16 x, y, z, w;
+};
+
+__device__ inline float4 load_f16x4(const _Float16* p) {
+    const Half4 h = *reinterpret_cast<const Half4*>(p);
+    return make_float4((float)h.x, (float)h.y, (float)h.z, (float)h.w);
+}
+
+// The keys k0 .. k0 + 31 into the shared kv tile (zeros beyond the last key of the block)
 __device__ void load_keys(const AttendRel& a, const TileJob& j, int64_t k0, TileShared& s) {
     for (int idx = threadIdx.x; idx < kKeys * (kD / 4); idx += kThreads) {
         const int key = idx / (kD / 4), d4 = idx % (kD / 4);
         const int64_t pk = k0 + key;
-        float4 kk = make_float4(0, 0, 0, 0), vv = kk;
+        float4 kk = make_float4(0, 0, 0, 0);
         if (pk <= j.key_hi) {
             const int64_t cell = a.ring ? pk % a.ring : pk;
             const int64_t at = cell * a.nkv * kD + (int64_t)j.kvh * kD + 4 * d4;
-            kk = *reinterpret_cast<const float4*>(a.K + at), vv = *reinterpret_cast<const float4*>(a.V + at);
+            kk = load_f16x4(a.K + at);
         }
-        *reinterpret_cast<float4*>(&s.k[key][4 * d4]) = kk;
-        *reinterpret_cast<float4*>(&s.v[key][4 * d4]) = vv;
+        *reinterpret_cast<float4*>(&s.kv.k[key][4 * d4]) = kk;
+    }
+}
+
+// The values k0 .. k0 + 31 into the same shared kv tile (after scoring finishes with k)
+__device__ void load_values(const AttendRel& a, const TileJob& j, int64_t k0, TileShared& s) {
+    for (int idx = threadIdx.x; idx < kKeys * (kD / 4); idx += kThreads) {
+        const int key = idx / (kD / 4), d4 = idx % (kD / 4);
+        const int64_t pk = k0 + key;
+        float4 vv = make_float4(0, 0, 0, 0);
+        if (pk <= j.key_hi) {
+            const int64_t cell = a.ring ? pk % a.ring : pk;
+            const int64_t at = cell * a.nkv * kD + (int64_t)j.kvh * kD + 4 * d4;
+            vv = load_f16x4(a.V + at);
+        }
+        *reinterpret_cast<float4*>(&s.kv.v[key][4 * d4]) = vv;
     }
 }
 
@@ -80,7 +108,7 @@ __device__ float tile_logit(const AttendRel& a, const TileJob& j, const TileShar
     if (tok >= a.tokens || pk > pos || pk < first) return -INFINITY;
     float dot = 0;
     const float4* q4 = reinterpret_cast<const float4*>(s.q[rr]);
-    const float4* k4 = reinterpret_cast<const float4*>(s.k[threadIdx.x % kWave]);
+    const float4* k4 = reinterpret_cast<const float4*>(s.kv.k[threadIdx.x % kWave]);
 #pragma unroll 8
     for (int e = 0; e < kD / 4; e++) {
         const float4 qq = q4[e], kk = k4[e];
@@ -88,8 +116,15 @@ __device__ float tile_logit(const AttendRel& a, const TileJob& j, const TileShar
     }
     float bias = 0;
     const int64_t dist = pos - pk;
-    if (dist < a.extent)
-        for (int e = 0; e < kRel; e++) bias += a.rel_bias[dist * kRel + e] * s.r[rr][e];
+    if (dist < a.extent) {
+        const float4* rb4 = reinterpret_cast<const float4*>(a.rel_bias + dist * kRel);
+        const float4* r4 = reinterpret_cast<const float4*>(s.r[rr]);
+#pragma unroll
+        for (int e = 0; e < kRel / 4; e++) {
+            const float4 b = rb4[e], r = r4[e];
+            bias += b.x * r.x + b.y * r.y + b.z * r.z + b.w * r.w;
+        }
+    }
     return dot * (1.0f / sqrtf((float)kD)) + (bias - sink);
 }
 
@@ -135,10 +170,12 @@ __global__ void __launch_bounds__(kThreads) k_attend_tile(AttendRel a) {
         __syncthreads();
         score_rows(a, j, s, k0, sink, st);
         __syncthreads();
+        load_values(a, j, k0, s);
+        __syncthreads();
         for (int k = 0; k < kPerThread; k++) {
             const int rr = g * kPerThread + k;
             float v = acc[k] * s.corr[rr];
-            for (int key = 0; key < kKeys; key++) v += s.p[rr][key] * s.v[key][i];
+            for (int key = 0; key < kKeys; key++) v += s.p[rr][key] * s.kv.v[key][i];
             acc[k] = v;
         }
         __syncthreads();
@@ -155,7 +192,7 @@ __global__ void __launch_bounds__(kThreads) k_attend_tile(AttendRel a) {
 }  // namespace
 
 bool attend_tile_supported(const AttendRel& a) {
-    return a.nh == kGroup * a.nkv && a.hd == kD && a.rel == kRel && a.tokens > 1;
+    return a.nh == kGroup * a.nkv && a.hd == kD && a.rel == kRel && a.tokens > 8;
 }
 
 void attend_tile(const AttendRel& a, hipStream_t s) {

@@ -1,3 +1,4 @@
+#include "backends/hip/kernels/wmma_f16.h"
 // Second form of the QSA prefill attention kernel (see attn_wmma1.h for the shape): the same arithmetic in the same
 // order, so the output is byte-equal to attn_wmma1.h (tests/test_gpu_attn_wmma.hip), with fewer instructions per 32
 // cells:
@@ -130,7 +131,7 @@ __device__ __forceinline__ void scores(const FaCtx& c, const Lds& m, const half8
 #pragma unroll
     for (int kk = 0; kk < 64; kk += 16) {
         const half8 b = *reinterpret_cast<const half8*>(&m.kvbuf[(ct * 16 + c.r16) * LQ + d0 + kk + c.kh]);
-        s = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32_gfx12(b, qa[kk / 16], s);
+        s = tona::gpu::wmma_f16_w32(b, qa[kk / 16], s);
     }
     float4* dst = reinterpret_cast<float4*>(&m.part[c.w >> 1][c.r16][ct * 16 + c.kh]);
     dst[0] = make_float4(s[0], s[1], s[2], s[3]);
@@ -186,7 +187,7 @@ __device__ __forceinline__ void accumulate(const FaCtx& c, const Lds& m, float8 
 #pragma unroll
         for (int j = 0; j < 2; j++) {
             const half8 b = *reinterpret_cast<const half8*>(&m.kvbuf[(c.w * 32 + j * 16 + c.r16) * LV + kk + c.kh]);
-            acc[j] = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32_gfx12(a, b, acc[j]);
+            acc[j] = tona::gpu::wmma_f16_w32(a, b, acc[j]);
         }
     }
 }
