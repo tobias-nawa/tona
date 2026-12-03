@@ -11,13 +11,13 @@
 #include "gguf/gguf.h"
 #include "gguf/quant.h"
 
-#if defined(__x86_64__) && (!defined(_MSC_VER) || defined(__clang__))
+#if defined(__x86_64__) || defined(_M_X64)
 #include "cpu/experts/experts_internal.h"
 #endif
 
 namespace {
 
-#if defined(__x86_64__) && (!defined(_MSC_VER) || defined(__clang__))
+#if defined(__x86_64__) || defined(_M_X64)
 
 int fails = 0;
 void expect(bool ok, const char* what) {
@@ -63,17 +63,20 @@ void check_format(std::mt19937& gen, uint32_t type, int64_t in) {
 
     std::vector<float> row(static_cast<size_t>(in));
     for (uint32_t mask : {0b1111u, 0b1011u, 0b0001u}) {
-        std::vector<float> y2(static_cast<size_t>(NB * out), -7.0f), y5(static_cast<size_t>(NB * out), -7.0f);
+        std::vector<float> y2(static_cast<size_t>(NB * out), -7.0f);
         const tona::cpu::MatvecArgs a2{type,      w.data(), rb, in,   2,         out - 1, xq.data(),
                                        xm.data(), in,       NB, mask, y2.data(), out};
         tona::cpu::detail::avx2::matvec_q8(a2);
+#if !defined(_MSC_VER) || defined(__clang__)
         if (tona::cpu::has_avx512_experts()) {
+            std::vector<float> y5(static_cast<size_t>(NB * out), -7.0f);
             tona::cpu::MatvecArgs a5 = a2;
             a5.y = y5.data();
             tona::cpu::detail::avx512::matvec_q8(a5);
             expect(std::memcmp(y2.data(), y5.data(), y2.size() * sizeof(float)) == 0,
                    "AVX2 matvec_q8 is bit-identical to AVX-512");
         }
+#endif
         double worst = 0;
         for (int64_t r = 2; r < out - 1; r++) {
             tona::dequantize_row(type, w.data() + r * rb, row.data(), in);
@@ -88,6 +91,19 @@ void check_format(std::mt19937& gen, uint32_t type, int64_t in) {
         }
         expect(worst < 1e-5, "AVX2 matvec_q8 matches dequantize_row reference");
     }
+}
+
+void check_ffn_vs_avx512(const tona::cpu::FfnArgs& args, const std::vector<int64_t>& y2, bool gated) {
+#if !defined(_MSC_VER) || defined(__clang__)
+    if (!tona::cpu::has_avx512_experts()) return;
+    std::vector<int64_t> y5(y2.size());
+    tona::cpu::ExpertScratch s5;
+    tona::cpu::detail::avx512::experts_ffn_fix(args, y5.data(), s5);
+    expect(y2 == y5,
+           gated ? "AVX2 gated FFN is bit-identical to AVX-512" : "AVX2 ungated FFN is bit-identical to AVX-512");
+#else
+    (void)args, (void)y2, (void)gated;
+#endif
 }
 
 void check_ffn_bitexact(std::mt19937& gen, bool gated) {
@@ -113,15 +129,11 @@ void check_ffn_bitexact(std::mt19937& gen, bool gated) {
     std::vector<tona::cpu::Q8Meta> xm(static_cast<size_t>(NB * d / 32));
     for (int b = 0; b < NB; b++) tona::cpu::quantize_q8(&xf[b * d], d, &xq[b * d], &xm[b * d / 32]);
 
-    std::vector<int64_t> y2(static_cast<size_t>(NB * d)), y5(static_cast<size_t>(NB * d));
-    tona::cpu::ExpertScratch s2, s5;
+    std::vector<int64_t> y2(static_cast<size_t>(NB * d));
+    tona::cpu::ExpertScratch s2;
     const tona::cpu::FfnArgs args{E, d, ff, xq.data(), xm.data(), NB, wgt.data()};
     tona::cpu::detail::avx2::experts_ffn_fix(args, y2.data(), s2);
-    if (tona::cpu::has_avx512_experts()) {
-        tona::cpu::detail::avx512::experts_ffn_fix(args, y5.data(), s5);
-        expect(y2 == y5,
-               gated ? "AVX2 gated FFN is bit-identical to AVX-512" : "AVX2 ungated FFN is bit-identical to AVX-512");
-    }
+    check_ffn_vs_avx512(args, y2, gated);
     std::vector<float> yd(static_cast<size_t>(NB * d));
     tona::cpu::experts_ffn(args, yd.data(), s2);
     bool nonzero = false;
@@ -135,7 +147,7 @@ void check_ffn_bitexact(std::mt19937& gen, bool gated) {
 
 int main() {
     try {
-#if defined(__x86_64__) && (!defined(_MSC_VER) || defined(__clang__))
+#if defined(__x86_64__) || defined(_M_X64)
         std::mt19937 gen(42);
         for (uint32_t type : {16u, 17u, 19u, 22u, 18u, 21u, 23u, 20u, 42u, 12u, 14u}) {
             expect(tona::cpu::expert_type_supported(type), "type supported");

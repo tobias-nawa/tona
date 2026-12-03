@@ -24,7 +24,9 @@ namespace tona::cpu {
 namespace {
 
 bool detect_avx512_experts() {
-#if defined(__AVX512F__) && defined(__AVX512BW__) && defined(__AVX512DQ__) && defined(__AVX512VL__) && \
+#if defined(_MSC_VER) && !defined(__clang__)
+    return false;
+#elif defined(__AVX512F__) && defined(__AVX512BW__) && defined(__AVX512DQ__) && defined(__AVX512VL__) && \
     defined(__AVX512VNNI__) && defined(__AVX512VBMI__)
     return true;
 #else
@@ -35,6 +37,7 @@ bool detect_avx512_experts() {
 #endif
 }
 
+#if !defined(_MSC_VER) || defined(__clang__)
 bool use_avx512() {
     static const bool enabled = [] {
         if (const char* simd = env::text("TONA_CPU_SIMD"); simd && std::string_view(simd) == "avx2") return false;
@@ -42,6 +45,7 @@ bool use_avx512() {
     }();
     return enabled;
 }
+#endif
 
 }  // namespace
 
@@ -131,7 +135,9 @@ static void guard_stall(double ms) {
 }
 
 void matvec_q8(const MatvecArgs& a) {
+#if !defined(_MSC_VER) || defined(__clang__)
     if (use_avx512()) return detail::avx512::matvec_q8(a);
+#endif
     detail::avx2::matvec_q8(a);
 }
 
@@ -143,9 +149,11 @@ void experts_ffn(const FfnArgs& a, float* y, ExpertScratch& s) {
 
 void experts_ffn_fix(const FfnArgs& a, int64_t* y, ExpertScratch& s) {
     const auto t0 = std::chrono::steady_clock::now();
+#if !defined(_MSC_VER) || defined(__clang__)
     if (use_avx512())
         detail::avx512::experts_ffn_fix(a, y, s);
     else
+#endif
         detail::avx2::experts_ffn_fix(a, y, s);
     guard_stall(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
 }

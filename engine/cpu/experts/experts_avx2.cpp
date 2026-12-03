@@ -32,7 +32,7 @@ struct RowJob {
 };
 
 // Expand 32 sign bits to 32 bytes: 0xff where bit is 1, 0x00 where bit is 0
-[[gnu::always_inline]] inline __m256i mask32_bytes(uint32_t m) {
+TONA_ALWAYS_INLINE __m256i mask32_bytes(uint32_t m) {
     const __m256i v = _mm256_set1_epi32(static_cast<int>(m));
     const __m256i shuf = _mm256_setr_epi8(0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3,
                                           3, 3, 3, 3, 3, 3);
@@ -43,7 +43,7 @@ struct RowJob {
 // Dot product of one 32-value sub-block: lower 128b holds 4 int32 partial sums of lo half, upper 128b of hi half.
 // Magnitudes u are <= 127 and x is in [-127, 127], so maddubs_epi16 (max 2 * 127 * 127 = 32258) never saturates.
 template <bool Unsigned>
-[[gnu::always_inline]] inline __m256i dot_sub32(__m256i u, uint32_t neg, const int8_t* xp) {
+TONA_ALWAYS_INLINE __m256i dot_sub32(__m256i u, uint32_t neg, const int8_t* xp) {
     __m256i x = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(xp));
     if constexpr (!Unsigned) {
         const __m256i m = mask32_bytes(neg);
@@ -53,21 +53,21 @@ template <bool Unsigned>
 }
 
 // Fold 4 sub-block dot vectors into one __m256i: lower 128b = [lo0..lo3], upper 128b = [hi0..hi3]
-[[gnu::always_inline]] inline __m256i fold4_256(__m256i a, __m256i b, __m256i c, __m256i d) {
+TONA_ALWAYS_INLINE __m256i fold4_256(__m256i a, __m256i b, __m256i c, __m256i d) {
     const __m256i t1 = _mm256_add_epi32(_mm256_unpacklo_epi32(a, b), _mm256_unpackhi_epi32(a, b));
     const __m256i t2 = _mm256_add_epi32(_mm256_unpacklo_epi32(c, d), _mm256_unpackhi_epi32(c, d));
     return _mm256_add_epi32(_mm256_unpacklo_epi64(t1, t2), _mm256_unpackhi_epi64(t1, t2));
 }
 
 template <int NCH>
-[[gnu::always_inline]] inline __m256 tail_mask() {
+TONA_ALWAYS_INLINE __m256 tail_mask() {
     constexpr int n = 2 * NCH;
     return _mm256_castsi256_ps(_mm256_setr_epi32(n > 0 ? -1 : 0, n > 1 ? -1 : 0, n > 2 ? -1 : 0, n > 3 ? -1 : 0,
                                                  n > 4 ? -1 : 0, n > 5 ? -1 : 0, n > 6 ? -1 : 0, n > 7 ? -1 : 0));
 }
 
 template <uint32_t T, int R, int NB, int NCH>
-[[gnu::always_inline]] inline void group_step(const RowJob& j, int64_t s0, int64_t r, __m256 (&acc)[R][NB]) {
+TONA_ALWAYS_INLINE void group_step(const RowJob& j, int64_t s0, int64_t r, __m256 (&acc)[R][NB]) {
     const __m256i zero = _mm256_setzero_si256();
     __m256 xd[NB], xs0[NB], xs1[NB];
     for (int b = 0; b < NB; b++) {
