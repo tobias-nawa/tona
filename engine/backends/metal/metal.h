@@ -15,6 +15,7 @@ class Qwen35MoeModel;
 class NemotronHMoeModel;
 class Kolibri1Model;
 class Inkling2LoopModel;
+class Mistral3Model;
 }  // namespace tona
 
 namespace tona::metal {
@@ -30,6 +31,8 @@ std::unique_ptr<backend::Backend> create(const NemotronHMoeModel& m, const backe
 std::unique_ptr<backend::Backend> create(const Kolibri1Model& m, const backend::CreateOptions& o);
 // arch/inkling2/backend.mm
 std::unique_ptr<backend::Backend> create(const Inkling2LoopModel& m, const backend::CreateOptions& o);
+// arch/ministral3/backend.mm
+std::unique_ptr<backend::Backend> create(const Mistral3Model& m, const backend::CreateOptions& o);
 void register_backend();  // backend/metal/register.mm
 
 }  // namespace tona::metal

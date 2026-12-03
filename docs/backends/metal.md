@@ -1,7 +1,8 @@
 # Metal backend (Apple silicon)
 
 Experimental backend (`engine/backends/metal/`, `-DTONA_BACKEND_METAL=ON`) for Apple silicon on macOS 15+.
-Runs Coder, Ornith, and Bolt (including Bolt's LiLiCorr drafter and zero-blit shared buffers; Mac offers `mac-32gb`
+Runs Coder, Ornith, Bolt (including Bolt's LiLiCorr drafter and zero-blit shared buffers), Kolibri 1.1, and
+Ministral 3 14B Instruct (Mac offers `mac-32gb`
 and `mac-64gb` in `data/modeldb/offer.json`). Linked statically into macOS programs and selected through the registry
 ([backends/README.md](README.md#selection)). Marks: [V] read, [S] search result only, [M] measured by us (findings of
 2026-11-11). Build, checks and safety rules: `engine/backends/metal/AGENTS.md`.
