@@ -59,6 +59,7 @@ void read_stops(Request& q, const json& r) {
 
 Request from_openai(const json& r, bool think_default) {
     Request q;
+    if (r.contains("model") && r["model"].is_string()) q.model = r["model"].get<std::string>();
     for (const auto& m : r.at("messages")) {
         Message x = read_message(m, q.images);
         if (x.role == "system")

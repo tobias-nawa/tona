@@ -34,14 +34,14 @@ void dump_request(const httplib::Request& req) {
 }
 
 // Parse the body into q and the job's origin and prompt; on an invalid request answers 400 and returns false
-bool parse_request(const ServerContext& ctx, const httplib::Request& req, httplib::Response& res, Request& q,
-                   Job& job) {
+bool parse_request(const ServerContext& ctx, const ModelSlot& slot, const httplib::Request& req, httplib::Response& res,
+                   Request& q, Job& job) {
     try {
         const json body = json::parse(req.body);
         q = from_anthropic(body, ctx.opt.think_default);
         tag_origin(job, req, body);
         q.effort = role_effort(job.role, q.effort);
-        fill_prompt(ctx, q, job);
+        fill_prompt(slot, q, job);
         return true;
     } catch (const ImageEncoderMissing& e) {
         send_error(res, 501, anthropic_error("api_error", e.what()));
@@ -235,24 +235,26 @@ void stream_message(Job& job, const Request& q, const std::string& id, const Cha
 
 void handle_messages(ServerContext& ctx, const httplib::Request& req, httplib::Response& res) {
     dump_request(req);
-    const auto lease = acquire_request_lease(ctx, res, false);
+    ModelSlot* slot = resolve_request_slot(ctx, req.body, res, false);
+    if (!slot) return;
+    const auto lease = acquire_request_lease(*slot, res, false);
     if (!lease) return;
     Request q;
     auto job = std::make_shared<Job>();
-    if (!parse_request(ctx, req, res, q, *job)) return;
+    if (!parse_request(ctx, *slot, req, res, q, *job)) return;
     // The Anthropic API's wording: Claude Code recognizes the overflow by it (auto-compact)
-    if ((int64_t)job->prompt.size() + 8 > ctx.engine->max_ctx())
+    if ((int64_t)job->prompt.size() + 8 > slot->engine->max_ctx())
         return send_error(
             res, 400,
             anthropic_error("invalid_request_error", std::format("prompt is too long: {} tokens > {} maximum",
-                                                                 job->prompt.size() + 8, ctx.engine->max_ctx())));
+                                                                 job->prompt.size() + 8, slot->engine->max_ctx())));
     configure_job(*job, q);
-    ctx.engine->submit(job);
+    slot->engine->submit(job);
     const std::string id = rand_id("msg_");
-    if (!q.stream) return respond_plain(*job, q, id, *ctx.chat, req, res);
+    if (!q.stream) return respond_plain(*job, q, id, *slot->chat, req, res);
     res.set_header("Cache-Control", "no-cache");
     res.set_chunked_content_provider("text/event-stream",
-                                     [job, lease, q = q, id = id, fmt = ctx.chat](size_t, httplib::DataSink& sink) {
+                                     [job, lease, q = q, id = id, fmt = slot->chat](size_t, httplib::DataSink& sink) {
                                          stream_message(*job, q, id, *fmt, sink);
                                          return true;
                                      });
@@ -262,11 +264,13 @@ void handle_messages(ServerContext& ctx, const httplib::Request& req, httplib::R
 
 void register_anthropic_routes(ServerContext& ctx) {
     ctx.svr.Post("/v1/messages/count_tokens", [&ctx](const httplib::Request& req, httplib::Response& res) {
-        const auto lease = acquire_request_lease(ctx, res, false);
+        ModelSlot* slot = resolve_request_slot(ctx, req.body, res, false);
+        if (!slot) return;
+        const auto lease = acquire_request_lease(*slot, res, false);
         if (!lease) return;
         try {
             const Request q = from_anthropic(json::parse(req.body), ctx.opt.think_default);
-            res.set_content(json({{"input_tokens", prompt_of(ctx, q).size()}}).dump(), "application/json");
+            res.set_content(json({{"input_tokens", prompt_of(*slot, q).size()}}).dump(), "application/json");
         } catch (const std::exception& e) {
             send_error(res, 400, anthropic_error("invalid_request_error", e.what()));
         }

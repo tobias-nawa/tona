@@ -235,4 +235,12 @@ func TestChatToolsSendsTheFunctionList(t *testing.T) {
 	if strings.Contains(got, `"tools":null`) {
 		t.Error("tools null")
 	}
+	if s3, err := c.WithModel("ornith-35b").Chat(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	} else {
+		s3.Close()
+	}
+	if !strings.Contains(got, `"model":"ornith-35b"`) {
+		t.Errorf("request lacks model field: %s", got)
+	}
 }

@@ -8,6 +8,7 @@
 #include <iterator>
 
 #include "core/context_plan.h"
+#include "core/model_memory.h"
 #include "core/module.h"
 #include "core/pkgs.h"
 #include "core/speed.h"
@@ -19,9 +20,7 @@ namespace {
 
 constexpr double GB = 1e9;
 constexpr double KV_BYTES_PER_POS = 0.23e9 / 16384;
-constexpr double PIN_ALL_GB = 31.6;
-constexpr double RAM_OVERHEAD_GB = 6.4;
-constexpr double VRAM_BASE_GB = 6.3, VRAM_SLOT_GB = 0.0982, VRAM_SEQ_GB = 0.422;
+// Lowest compute capability the build targets (TONA_CUDA_ARCHS default "80;89;120")
 constexpr int kMinSm = 80;
 
 // Measured RTX 4090 24 GiB anchors (research/measurements/2026-12-02-v1-rtx4090-suite.md, 4K context medians)
@@ -94,7 +93,8 @@ public:
     }
 
     int auto_context(const Settings& s) const override {
-        return plan_context({s.ram_gb, PIN_ALL_GB, KV_BYTES_PER_POS, s.seqs});
+        const auto& mem = model_memory_of(s.model);
+        return plan_context({s.ram_gb, mem.pin_all_gb(), KV_BYTES_PER_POS, s.seqs});
     }
 
     Estimate estimate(const Hardware& h, const Settings& s, const std::string& model) const override {
@@ -107,12 +107,13 @@ public:
             return e;
         }
         const Gpu* g = pick(h);
+        const auto& mem = model_memory_of(model);
         Machine m;
         m.gpu_gbs = cuda_gpu_gbs(g);
         m.units = g && g->vram_total >= 22 * GB ? 128.0 : 64.0;
-        m.fast_gb = std::max(0.0, s.vram_gb - VRAM_BASE_GB - (s.seqs - 1) * VRAM_SEQ_GB);
+        m.fast_gb = std::max(0.0, s.vram_gb - mem.vram_base_gb - (s.seqs - 1) * mem.vram_seq_gb);
         const double kv = s.ctx * KV_BYTES_PER_POS * s.seqs / GB;
-        m.ram_gb = std::max(0.0, s.ram_gb - kv - RAM_OVERHEAD_GB);
+        m.ram_gb = std::max(0.0, s.ram_gb - kv - mem.ram_overhead_gb);
         m.ram_gbs = h.ram_gbs;
         m.drive_gbs = h.disk_speed.measured ? h.disk_speed.seq_mb_s / 1000.0 : 2.6;
         const bool same_class = g && g->vram_total >= 22 * GB && h.ram_total >= 45 * GB;
@@ -126,14 +127,17 @@ public:
         const Gpu* g = pick(h);
         if (!g) n.push_back({true, "no supported NVIDIA GPU (RTX 30 / 40 / 50 series) found"});
         if (!h.avx2) n.push_back({true, "this CPU has no AVX2 (x86-64-v3 required): " + h.cpu});
-        const double need = VRAM_BASE_GB + 10 * VRAM_SLOT_GB + (s.seqs - 1) * VRAM_SEQ_GB;
+        const auto& mem = model_memory_of(s.model);
+        const double need = mem.vram_min_gb(s.seqs);
         if (g && s.vram_gb < need)
             n.push_back(
                 {true, std::format("VRAM limit {:.1f} GB too small, at least {:.1f} GB needed", s.vram_gb, need)});
         if (s.ram_gb < 20)
             n.push_back({false, "below 20 GB RAM most experts come from the drive: much slower"});
-        else if (s.ram_gb < PIN_ALL_GB)
-            n.push_back({false, "below a RAM limit of ~32 GB the experts do not fit pinned in RAM: slower"});
+        else if (s.ram_gb < mem.pin_all_gb())
+            n.push_back({false, std::format("below a RAM limit of ~{:.0f} GB the experts do not fit pinned in RAM: "
+                                            "slower",
+                                            mem.pin_all_gb())});
         if (s.ram_gb * GB > h.ram_total - 2 * GB)
             n.push_back({true, "RAM limit above installed RAM minus 2 GB: the system gets no room"});
         return n;

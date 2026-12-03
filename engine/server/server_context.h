@@ -8,18 +8,8 @@
 #include <vector>
 
 #include "base/io/httplib_include.h"
-#include "gguf/tokenizer.h"
-#include "media/image/mmproj.h"
-#include "models/chat/chat_format.h"
-#include "models/model_base.h"
-#include "models/nemotron_h/dflash.h"
-#include "models/qwen4exp/qwen4exp.h"
 #include "server/api.h"
-#include "server/engine.h"
-#include "server/generator.h"
-#include "server/lifecycle.h"
-#include "server/prompt_images.h"
-#include "watermark/mark.h"
+#include "server/model_pool.h"
 
 namespace tona::server {
 
@@ -45,35 +35,27 @@ struct ServerContext {
     std::mutex load_mu;  // guards load_error and config
     std::string load_error;
     json config;
-    // Declaration order is destruction order backwards: the engine goes first
-    std::unique_ptr<tona::ModelBase> model;  // any architecture; the Coder-only parts take model_as<Qwen4ExpModel>
-    const ChatFormat* chat = nullptr;        // format of the model's family, set at load
-    std::unique_ptr<tona::Tokenizer> tok;
-    tona::watermark::GateTables wm_gates;   // rebuilt on every load_all() for the active tokenizer
-    std::unique_ptr<vision::Mmproj> tower;  // null: the model has no tower or it is off
-    VisionSetup vision_setup;               // dims point into tower
-    bool vision_encoder = false;            // an encoder runs on the backend (until then image requests get HTTP 501)
-    std::unique_ptr<tona::Gguf> dg;
-    std::unique_ptr<tona::ref::DFlash> dfl;
-    std::unique_ptr<tona::MtpHead> mtp;
-    std::unique_ptr<tona::backend::Backend> backend;  // the backend the registry picked
-    std::unique_ptr<Generator> gen;
-    std::unique_ptr<Engine> engine;
-    std::unique_ptr<ModelLifecycle> lifecycle;  // destroyed first: stops idle timer before tearing down engine/backend
+    ModelPool pool;
+
+    ModelSlot& active() { return pool.active(); }
+    const ModelSlot& active() const { return pool.active(); }
 };
 
-std::vector<int32_t> prompt_of(const ServerContext& ctx, const Request& q);
+std::vector<int32_t> prompt_of(const ModelSlot& slot, const Request& q);
 // The job's prompt ids, image spans and images. std::invalid_argument: the request cannot be served (HTTP 400);
 // ImageEncoderMissing: it names images and no encoder runs (HTTP 501).
 struct ImageEncoderMissing : std::runtime_error {
     ImageEncoderMissing() : std::runtime_error("this server build cannot encode images yet") {}
 };
-void fill_prompt(const ServerContext& ctx, const Request& q, Job& job);
+void fill_prompt(const ModelSlot& slot, const Request& q, Job& job);
 // "vision" object of /status and /v1/models
-json vision_json(const ServerContext& ctx);
+json vision_json(const ModelSlot& slot);
 void send_error(httplib::Response& res, int status, const json& body);
+// Resolves the requested "model" field from req_body against ctx.pool; sends 404 and returns nullptr if unknown.
+ModelSlot* resolve_request_slot(ServerContext& ctx, const std::string& req_body, httplib::Response& res,
+                                bool openai_format);
 // Acquires a lifecycle lease for a /v1/* request (loading on demand if unloaded); on failure sends 503 and returns null
-std::shared_ptr<ModelLifecycle::Lease> acquire_request_lease(ServerContext& ctx, httplib::Response& res,
+std::shared_ptr<ModelLifecycle::Lease> acquire_request_lease(ModelSlot& slot, httplib::Response& res,
                                                              bool openai_format);
 // tona_warm field of a warm-up answer: prompt tokens the stored state covers, the prompt, the last stored position, and
 // whether a real request interrupted it

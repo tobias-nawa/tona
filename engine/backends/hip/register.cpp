@@ -6,7 +6,9 @@
 #include "backends/hip/platform/device_probe.h"
 #include "backends/hip/runtime/inkling/backend.h"
 #include "backends/hip/runtime/mega.h"
+#include "backends/hip/vision/encoder_hip.h"
 #include "core/registry.h"
+#include "media/image/image_encoder.h"
 #include "models/ministral3/ministral3.h"
 
 namespace tona::gpu {
@@ -63,6 +65,10 @@ void register_backend() {
                {ArchId::Kolibri1, kolibri_types(), reg::Tier::Three},
                {ArchId::Mistral3, ministral3_types(), reg::Tier::Three}},
               make});
+    vision::register_encoder_factory([](const vision::Mmproj& tower, bool resident) {
+        return std::make_shared<vision::HipEncoder>(
+            tower, resident ? vision::TowerPlacement::Resident : vision::TowerPlacement::Streamed);
+    });
 }
 
 }  // namespace tona::gpu

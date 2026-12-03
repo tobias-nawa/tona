@@ -7,30 +7,30 @@ namespace tona::server {
 
 namespace {
 
-const VisionSetup* setup_of(const ServerContext& ctx) { return ctx.tower ? &ctx.vision_setup : nullptr; }
+const VisionSetup* setup_of(const ModelSlot& slot) { return slot.tower ? &slot.vision_setup : nullptr; }
 
 }  // namespace
 
-std::vector<int32_t> prompt_of(const ServerContext& ctx, const Request& q) {
-    return encode_prompt(*ctx.tok, request_pieces(*ctx.chat, q), q, setup_of(ctx)).ids;
+std::vector<int32_t> prompt_of(const ModelSlot& slot, const Request& q) {
+    return encode_prompt(*slot.tok, request_pieces(*slot.chat, q), q, setup_of(slot)).ids;
 }
 
-void fill_prompt(const ServerContext& ctx, const Request& q, Job& job) {
-    PromptIds p = encode_prompt(*ctx.tok, request_pieces(*ctx.chat, q), q, setup_of(ctx));
-    if (!p.spans.empty() && !ctx.vision_encoder) throw ImageEncoderMissing();
+void fill_prompt(const ModelSlot& slot, const Request& q, Job& job) {
+    PromptIds p = encode_prompt(*slot.tok, request_pieces(*slot.chat, q), q, setup_of(slot));
+    if (!p.spans.empty() && !slot.vision_encoder) throw ImageEncoderMissing();
     job.prompt = std::move(p.ids), job.spans = std::move(p.spans), job.images = q.images;
 }
 
-json vision_json(const ServerContext& ctx) {
-    if (!ctx.tower) return {{"loaded", false}};
-    const auto& d = ctx.tower->dims();
+json vision_json(const ModelSlot& slot) {
+    if (!slot.tower) return {{"loaded", false}};
+    const auto& d = slot.tower->dims();
     return {
         {"loaded", true},
-        {"encoder", ctx.vision_encoder},
+        {"encoder", slot.vision_encoder},
         {"positions", "mrope"},  // image rows take (t, h, w) positions, the text after them continues at the maximum
-        {"tokens_max", ctx.vision_setup.budget.max_tokens},
-        {"tokens_limit", ctx.vision_setup.hard_max_tokens},
-        {"tower_mb", ctx.tower->weight_bytes() / 1e6},
+        {"tokens_max", slot.vision_setup.budget.max_tokens},
+        {"tokens_limit", slot.vision_setup.hard_max_tokens},
+        {"tower_mb", slot.tower->weight_bytes() / 1e6},
         {"patch", d.patch},
         {"formats", json::array({"png", "jpeg", "gif"})}};
 }
@@ -47,10 +47,28 @@ void send_error(httplib::Response& res, int status, const json& body) {
     res.set_content(body.dump(), "application/json");
 }
 
-std::shared_ptr<ModelLifecycle::Lease> acquire_request_lease(ServerContext& ctx, httplib::Response& res,
+std::string peek_request_model(const std::string& body) {
+    const json j = json::parse(body, nullptr, false);
+    if (j.is_object() && j.contains("model") && j["model"].is_string()) return j["model"].get<std::string>();
+    return {};
+}
+
+ModelSlot* resolve_request_slot(ServerContext& ctx, const std::string& req_body, httplib::Response& res,
+                                bool openai_format) {
+    const std::string requested = peek_request_model(req_body);
+    if (ModelSlot* slot = ctx.pool.resolve(requested)) return slot;
+    const std::string msg = "model not found: " + requested;
+    if (openai_format)
+        send_error(res, 404, {{"error", {{"message", msg}, {"type", "invalid_request_error"}}}});
+    else
+        send_error(res, 404, anthropic_error("not_found_error", msg));
+    return nullptr;
+}
+
+std::shared_ptr<ModelLifecycle::Lease> acquire_request_lease(ModelSlot& slot, httplib::Response& res,
                                                              bool openai_format) {
-    if (!ctx.lifecycle) return std::make_shared<ModelLifecycle::Lease>();
-    auto got = ctx.lifecycle->acquire_lease(true, true);
+    if (!slot.lifecycle) return std::make_shared<ModelLifecycle::Lease>();
+    auto got = slot.lifecycle->acquire_lease(true, true);
     if (got) return std::make_shared<ModelLifecycle::Lease>(std::move(got.lease));
     res.set_header("Retry-After", "5");
     const std::string msg =

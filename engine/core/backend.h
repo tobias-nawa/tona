@@ -147,10 +147,20 @@ struct PassCosts {
     bool dflash_gate = false;
 };
 
-class Backend {
+// Extensible base for all model backends (text today; embedding / audio in v1.1 plug into ModelPool via this base).
+enum class Modality { Text, Embed, Audio };
+
+class BackendBase {
 public:
-    virtual ~Backend() = default;
+    virtual ~BackendBase() = default;
     virtual Info info() const = 0;
+    virtual Modality modality() const = 0;
+};
+
+class Backend : public BackendBase {
+public:
+    ~Backend() override = default;
+    Modality modality() const override { return Modality::Text; }
     virtual const Stats& stats() const = 0;
 
     // Pass: nb tokens from pos(); logits [nb][vocab] until the next call. forward_multi: k slots, n[i] tokens per
@@ -243,5 +253,7 @@ public:
     // stopped). A backend whose GPU needs no help to keep its clock ignores it (server/hold_controller.h)
     virtual void clock_hold(bool on) { (void)on; }
 };
+
+using TextBackend = Backend;
 
 }  // namespace tona::backend

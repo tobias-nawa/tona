@@ -3,6 +3,7 @@
 
 #include "gguf/gguf.h"
 #include "media/image/encoder_ref.h"
+#include "media/image/image_encoder.h"
 #include "media/image/tests/vision_fixture.h"
 #include "testing/test_support.h"
 
@@ -88,6 +89,20 @@ void test_tensor_types() {
     EXPECT(tona::test::throws([&] { convert(2, {0, 0}); }));
 }
 
+void test_encoder_factory(const Mmproj& m) {
+    register_encoder_factory({});
+    EXPECT(!has_registered_encoder());
+    EXPECT(create_registered_encoder(m, false) == nullptr);
+    bool seen_resident = false;
+    register_encoder_factory([&](const Mmproj&, bool resident) {
+        seen_resident = resident;
+        return std::shared_ptr<ImageEncoder>{};
+    });
+    EXPECT(has_registered_encoder());
+    EXPECT(create_registered_encoder(m, true) == nullptr && seen_resident);
+    register_encoder_factory({});
+}
+
 }  // namespace
 
 int main() {
@@ -99,5 +114,6 @@ int main() {
         test_embed(m);
         test_encode(m);
         test_tensor_types();
+        test_encoder_factory(m);
     });
 }

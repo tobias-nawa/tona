@@ -8,7 +8,12 @@
 #include <string>
 #include <thread>
 
+#include "models/chat/chat_format.h"
+#include "models/model_registry.h"
 #include "server/server_context.h"
+#include "server/tests/preempt_fixture.h"
+#include "testing/lilicorr_fixture.h"
+#include "testing/test_support.h"
 
 using namespace tona::server;
 
@@ -82,7 +87,7 @@ void test_disabled_lifecycle_routes() {
     check(r2 && r2->status == 501, "admin/unload returns 501 when lifecycle disabled");
 
     httplib::Response res;
-    auto lease = acquire_request_lease(ts.ctx, res, true);
+    auto lease = acquire_request_lease(ts.ctx.active(), res, true);
     check(lease != nullptr, "acquire_request_lease succeeds when lifecycle disabled");
 }
 
@@ -106,7 +111,7 @@ void test_on_demand_status_health_models_and_admin() {
     ts.ctx.opt.lazy_load = true;
     LifecycleConfig cfg;
     cfg.lazy_load = true;
-    ts.ctx.lifecycle = std::make_unique<ModelLifecycle>(
+    ts.ctx.active().lifecycle = std::make_unique<ModelLifecycle>(
         cfg,
         [&] {
             if (fail_load) throw std::runtime_error("load boom");
@@ -130,7 +135,7 @@ void test_on_demand_status_health_models_and_admin() {
     check(st1 && st1->status == 200 && json::parse(st1->body)["ready"].get<bool>(), "status shows ready");
 
     {
-        auto lease = ts.ctx.lifecycle->try_lease();
+        auto lease = ts.ctx.active().lifecycle->try_lease();
         auto u_busy = cli.Post("/admin/unload", auth, "", "application/json");
         check(u_busy && u_busy->status == 202 && json::parse(u_busy->body)["status"] == "unloading_when_idle",
               "admin/unload returns 202 while busy");
@@ -147,7 +152,7 @@ void test_loading_503_and_acquire_request_lease() {
     ts.ctx.opt.lazy_load = true;
     LifecycleConfig cfg;
     cfg.lazy_load = true;
-    ts.ctx.lifecycle = std::make_unique<ModelLifecycle>(
+    ts.ctx.active().lifecycle = std::make_unique<ModelLifecycle>(
         cfg,
         [&] {
             if (fail_load) throw std::runtime_error("no vram");
@@ -157,7 +162,7 @@ void test_loading_503_and_acquire_request_lease() {
     ts.start();
 
     httplib::Client cli("127.0.0.1", ts.port);
-    std::thread loader([&] { ts.ctx.lifecycle->load_now(); });
+    std::thread loader([&] { ts.ctx.active().lifecycle->load_now(); });
     gate.wait_entered();
     auto h_load = cli.Get("/health");
     check(h_load && h_load->status == 503, "health returns 503 while loading");
@@ -168,17 +173,17 @@ void test_loading_503_and_acquire_request_lease() {
 
     // acquire_request_lease succeeds when loaded
     httplib::Response ok_res;
-    auto ok_lease = acquire_request_lease(ts.ctx, ok_res, true);
+    auto ok_lease = acquire_request_lease(ts.ctx.active(), ok_res, true);
     check(ok_lease != nullptr, "acquire_request_lease returns lease when loaded");
     ok_lease.reset();
 
     // Unload, then fail next load -> 503 in both OpenAI and Anthropic formats and via HTTP routes
-    ts.ctx.lifecycle->request_unload();
+    ts.ctx.active().lifecycle->request_unload();
     fail_load = true;
     httplib::Response oai_res, ant_res;
-    check(acquire_request_lease(ts.ctx, oai_res, true) == nullptr && oai_res.status == 503,
+    check(acquire_request_lease(ts.ctx.active(), oai_res, true) == nullptr && oai_res.status == 503,
           "acquire_request_lease OpenAI 503");
-    check(acquire_request_lease(ts.ctx, ant_res, false) == nullptr && ant_res.status == 503,
+    check(acquire_request_lease(ts.ctx.active(), ant_res, false) == nullptr && ant_res.status == 503,
           "acquire_request_lease Anthropic 503");
     auto r_msg = cli.Post("/v1/messages", "{}", "application/json");
     check(r_msg && r_msg->status == 503, "/v1/messages returns 503 when on-demand load fails");
@@ -190,6 +195,16 @@ void test_loading_503_and_acquire_request_lease() {
     check(r_wm_bad && r_wm_bad->status == 400, "/v1/watermark/detect returns 400 on missing text");
     auto r_wm_503 = cli.Post("/v1/watermark/detect", R"({"text":"hello world"})", "application/json");
     check(r_wm_503 && r_wm_503->status == 503, "/v1/watermark/detect acquires lease and returns 503 on load failure");
+
+    // Multi-model pool returns 404 for unknown model IDs in both OpenAI and Anthropic formats
+    ts.ctx.pool.set_default_identity("coder", "Coder");
+    ts.ctx.pool.add("ornith");
+    auto r_404_oai = cli.Post("/v1/chat/completions", R"({"model":"missing"})", "application/json");
+    check(r_404_oai && r_404_oai->status == 404, "/v1/chat/completions returns 404 for unknown model");
+    auto r_404_ant = cli.Post("/v1/messages", R"({"model":"missing"})", "application/json");
+    check(r_404_ant && r_404_ant->status == 404, "/v1/messages returns 404 for unknown model");
+    auto r_404_cnt = cli.Post("/v1/messages/count_tokens", R"({"model":"missing"})", "application/json");
+    check(r_404_cnt && r_404_cnt->status == 404, "/v1/messages/count_tokens returns 404 for unknown model");
 }
 
 void test_watermark_detect_triggers_on_demand_load() {
@@ -198,7 +213,7 @@ void test_watermark_detect_triggers_on_demand_load() {
     ts.ctx.opt.lazy_load = true;
     LifecycleConfig cfg;
     cfg.lazy_load = true;
-    ts.ctx.lifecycle = std::make_unique<ModelLifecycle>(
+    ts.ctx.active().lifecycle = std::make_unique<ModelLifecycle>(
         cfg,
         [&] {
             loads++;
@@ -212,6 +227,43 @@ void test_watermark_detect_triggers_on_demand_load() {
     check(loads == 1 && r && r->status == 503, "/v1/watermark/detect loads on demand via lifecycle lease");
 }
 
+void test_loaded_chat_and_messages_routes() {
+    tona::test::TempDir dir("lifecycle_routes");
+    const std::string path = tona::test::lc::write_tiny_bolt(dir, "tiny.gguf");
+    TestServer ts;
+    ModelSlot& slot = ts.ctx.active();
+    slot.model = tona::load_model(path);
+    slot.chat = &tona::server::chat_format(slot.model->chat_family());
+    slot.tok = std::make_unique<tona::Tokenizer>(slot.model->gguf());
+    slot.backend = std::make_unique<tona::test::preempt::PreemptBackend>(2, tona::test::lc::VOCAB, 128, false);
+    const tona::backend::BackendBase* base = slot.backend.get();
+    check(base->modality() == tona::backend::Modality::Text, "TextBackend reports Text modality");
+    slot.gen = std::make_unique<Generator>(*slot.model, *slot.backend, nullptr, *slot.tok, *slot.chat);
+    slot.engine = std::make_unique<Engine>(*slot.gen, *slot.tok);
+    ts.ctx.ready = true;
+    ts.start();
+
+    httplib::Client cli("127.0.0.1", ts.port);
+    const std::string ant_plain = R"({"model":"default","max_tokens":2,"messages":[{"role":"user","content":"hi"}]})";
+    const std::string ant_stream =
+        R"({"model":"default","max_tokens":2,"stream":true,"messages":[{"role":"user","content":"hi"}]})";
+    const std::string oai_plain = R"({"model":"default","max_tokens":2,"messages":[{"role":"user","content":"hi"}]})";
+    const std::string oai_stream =
+        R"({"model":"default","max_tokens":2,"stream":true,"messages":[{"role":"user","content":"hi"}]})";
+
+    auto r_cnt = cli.Post("/v1/messages/count_tokens", ant_plain, "application/json");
+    check(r_cnt && r_cnt->status == 200, "/v1/messages/count_tokens succeeds on loaded slot");
+    auto r_ap = cli.Post("/v1/messages", ant_plain, "application/json");
+    check(r_ap && r_ap->status == 200, "/v1/messages plain succeeds on loaded slot");
+    auto r_as = cli.Post("/v1/messages", ant_stream, "application/json");
+    check(r_as && r_as->status == 200, "/v1/messages stream succeeds on loaded slot");
+    auto r_op = cli.Post("/v1/chat/completions", oai_plain, "application/json");
+    check(r_op && r_op->status == 200, "/v1/chat/completions plain succeeds on loaded slot");
+    auto r_os = cli.Post("/v1/chat/completions", oai_stream, "application/json");
+    check(r_os && r_os->status == 200, "/v1/chat/completions stream succeeds on loaded slot");
+    slot.reset_runtime();
+}
+
 }  // namespace
 
 int main() {
@@ -220,6 +272,7 @@ int main() {
         test_on_demand_status_health_models_and_admin();
         test_loading_503_and_acquire_request_lease();
         test_watermark_detect_triggers_on_demand_load();
+        test_loaded_chat_and_messages_routes();
         return fails ? 1 : 0;
     } catch (const std::exception& e) {
         std::printf("exception: %s\n", e.what());
