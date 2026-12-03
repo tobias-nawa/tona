@@ -41,11 +41,9 @@ void Generator::store_warm(PrefillInfo& info, bool logits) {
     } else if (backend_.snap_tokens().size() >= 1024) {  // as stash_current: shorter ones are recomputed in under 1 s
         // The copy is transient but as large as a stash: same rule
         if (!backend::stash_fits(backend_.stash_bytes(), ram_gb_, backend::free_ram_bytes(), 0)) return;
-        Stashed s;
-        s.ckpt = true;
-        backend_.stash(s.snap);
-        s.logits = snap_logits();
-        disk_write(s);
+        backend::HostSnap snap;
+        backend_.stash(snap);
+        disk_write(std::move(snap), snap_logits());
     } else {
         return;
     }

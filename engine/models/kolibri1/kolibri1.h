@@ -64,7 +64,8 @@ public:
 
     // Checks the architecture, the hyperparameters and the shape of every tensor; throws on a mismatch or on a tensor
     // the description does not know.
-    explicit Kolibri1Model(const std::string& path);
+    explicit Kolibri1Model(const std::string& path) : Kolibri1Model(Gguf(path)) {}
+    explicit Kolibri1Model(Gguf&& gguf);
 
     const Kolibri1Hparams& hp() const { return hp_; }
     const std::vector<Kolibri1Layer>& layers() const { return layers_; }

@@ -118,7 +118,7 @@ NemotronLayer bind_layer(Binder& b, const NemotronHparams& h, uint32_t l) {
 
 }  // namespace
 
-NemotronHMoeModel::NemotronHMoeModel(const std::string& path) : ModelBase(ARCH, path) {
+NemotronHMoeModel::NemotronHMoeModel(Gguf&& file) : ModelBase(ARCH, std::move(file)) {
     const Gguf& g = gguf();
     Binder b(g, ARCH_NAME);
     b.check(detect_arch(g) == ARCH,

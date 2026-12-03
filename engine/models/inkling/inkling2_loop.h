@@ -101,7 +101,8 @@ public:
 
     // Checks the architecture, the hyperparameters and the shape of every tensor; throws on a mismatch or a tensor the
     // description does not know.
-    explicit Inkling2LoopModel(const std::string& path);
+    explicit Inkling2LoopModel(const std::string& path) : Inkling2LoopModel(Gguf(path)) {}
+    explicit Inkling2LoopModel(Gguf&& gguf);
 
     const Inkling2Hparams& hp() const { return hp_; }
     const std::vector<Inkling2Layer>& layers() const { return layers_; }

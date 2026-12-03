@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include "gguf/gguf.h"
 #include "gguf/hasher.h"
@@ -110,6 +111,7 @@ public:
 
 protected:
     ModelBase(ArchId arch, const std::string& path) : arch_(arch), gguf_(path) {}
+    ModelBase(ArchId arch, Gguf&& gguf) : arch_(arch), gguf_(std::move(gguf)) {}
     // Called by the module's constructor once it has read its hyperparameters
     void set_dims(const CommonDims& d) { dims_ = d; }
 
