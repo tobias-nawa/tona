@@ -89,7 +89,7 @@ void test_start_variants() {
     EXPECT(has(one, "Now · tona") && !has(one, "opencode") && has(one, "claude"));
     s.project_view = 0, s.show_log = true, s.log = {"line one of the log", "line two"};
     const std::string log = plain(render(s));
-    EXPECT(has(log, "line two") && has(log, "Log (journalctl"));
+    EXPECT(has(log, "line two") && has(log, tr("sec_log")));
     expect_fits(render(s), 80, 24);
 }
 

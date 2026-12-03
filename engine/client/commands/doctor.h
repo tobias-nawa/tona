@@ -24,7 +24,7 @@ struct Facts {
     std::string profile_path;
     std::string unit_state;  // "active", "inactive", "failed", "" (no systemd)
     std::string key_path;    // where the key file is, as the user reads it
-    int port = 8662;
+    int port = tona::kDefaultPort;
     PortState port_state = PortState::Free;
     bool release = false;
     bool server_binary_exists = false;

@@ -5,11 +5,17 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 
+#include "base/net.h"
 #include "core/plan.h"
 #include "core/steps.h"
 
 namespace tona::client {
+
+// True when `url` is an http(s) URL whose parsed host is strictly loopback (127.0.0.1, localhost, or [::1]), rejecting
+// spoofed hosts like http://127.0.0.1.evil.com or userinfo@host tricks.
+bool is_loopback_url(std::string_view url);
 
 struct Env {
     bool release = false;
@@ -22,7 +28,7 @@ struct Env {
     std::string conf;  // tona.conf
     std::string models_dir;
     std::string state_dir;  // launch history and the client's own preferences
-    int port = 8662;
+    int port = tona::kDefaultPort;
 
     // No service manager: the server is a background process of the user (macOS: through sh, Windows: natively)
     bool background() const { return macos || windows; }

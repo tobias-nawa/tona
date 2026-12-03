@@ -55,6 +55,8 @@ type Runner func(ctx context.Context, name string, args ...string) (string, erro
 type Controller struct {
 	bin     string
 	logFile string
+	goos    string
+	getenv  func(string) string
 	run     Runner
 	ctx     context.Context
 	cancel  context.CancelFunc
@@ -105,14 +107,14 @@ func usable(p string) error {
 }
 
 // New returns a controller for the given tona program. logFile, when set, is the file whose tail explains a failed
-// start; without it Linux reads the journal of the user service.
+// start; without it Linux reads the journal of the user service and macOS/Windows read Tona's default server.log.
 func New(bin, logFile string) (*Controller, error) {
 	if err := usable(bin); err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Controller{bin: bin, logFile: logFile, run: execRunner, ctx: ctx, cancel: cancel,
-		now: func() time.Time { return time.Now().UTC() }}, nil
+	return &Controller{bin: bin, logFile: logFile, goos: runtime.GOOS, getenv: os.Getenv, run: execRunner, ctx: ctx,
+		cancel: cancel, now: func() time.Time { return time.Now().UTC() }}, nil
 }
 
 // Close ends a running job and waits for it.
@@ -188,13 +190,41 @@ func execRunner(ctx context.Context, name string, args ...string) (string, error
 	return buf.String(), err
 }
 
+// defaultLogFile returns where `tona start` writes server.log on non-systemd platforms (matches engine/update/config.cpp
+// state_dir() + "/server.log").
+func defaultLogFile(goos string, getenv func(string) string) string {
+	if goos == "windows" {
+		if app := getenv("LOCALAPPDATA"); app != "" {
+			return filepath.Join(app, "tona", "state", "server.log")
+		}
+	}
+	if xdg := getenv("XDG_STATE_HOME"); xdg != "" {
+		return filepath.Join(xdg, "tona", "server.log")
+	}
+	if home := getenv("HOME"); home != "" {
+		return filepath.Join(home, ".local", "state", "tona", "server.log")
+	}
+	return ""
+}
+
 // tail returns the last lines of the engine log: the file given at start, else the journal of the user service on
-// Linux since the job began (a fixed command; the time is a number made here).
+// Linux since the job began, else Tona's default server.log on macOS/Windows.
 func (c *Controller) tail(since time.Time) string {
 	if c.logFile != "" {
 		return fileTail(c.logFile)
 	}
-	if runtime.GOOS != "linux" {
+	goos := c.goos
+	if goos == "" {
+		goos = runtime.GOOS
+	}
+	if goos != "linux" {
+		getenv := c.getenv
+		if getenv == nil {
+			getenv = os.Getenv
+		}
+		if p := defaultLogFile(goos, getenv); p != "" {
+			return fileTail(p)
+		}
 		return ""
 	}
 	ctx, cancel := context.WithTimeout(c.ctx, 10*time.Second)

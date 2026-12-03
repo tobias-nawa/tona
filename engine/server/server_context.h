@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "base/io/httplib_include.h"
+#include "base/net.h"
 #include "server/api.h"
 #include "server/model_pool.h"
 
@@ -15,7 +16,7 @@ namespace tona::server {
 
 struct ServerOptions {
     std::string host = "127.0.0.1", dflash_path, mtp_path, api_key;
-    int port = 8662;
+    int port = tona::kDefaultPort;
     int64_t ctx = 16384;
     bool think_default = false;
     std::string backend;  // --backend, else TONA_BACKEND, else "auto"

@@ -9,6 +9,8 @@
 #include <utility>
 #include <vector>
 
+#include "base/net.h"
+
 namespace tona::client {
 
 // What the environment variables and the settings file say (docs/use/environment.md, "the tona command")
@@ -21,7 +23,7 @@ struct AgentSettings {
 };
 
 struct AgentContext {
-    int port = 8662;
+    int port = tona::kDefaultPort;
     bool vision = false;  // the server reads images (/v1/models): the agent may attach them
     int64_t n_ctx = 0;    // context size of the server (/health); 0 when it did not say
     std::string key = "local";

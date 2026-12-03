@@ -349,8 +349,27 @@ void test_launch_history() {
 
 // The offer comes from the shared data: the measured rates, the verdicts per language, "open" where nothing is known
 static void test_number_parsing() {
-    EXPECT(to_int("8662") == 8662 && to_int("") == 0 && to_int("12x", 7) == 7 && to_int("-3") == -3);
+    EXPECT(to_int("8662") == tona::kDefaultPort && to_int("") == 0 && to_int("12x", 7) == 7 && to_int("-3") == -3);
     EXPECT(to_double("14.5") == 14.5 && to_double("abc", 2.5) == 2.5 && to_double("", 1) == 1);
+}
+
+static void test_loopback_url() {
+    EXPECT(is_loopback_url("http://127.0.0.1:8662"));
+    EXPECT(is_loopback_url("http://127.0.0.1"));
+    EXPECT(is_loopback_url("https://127.0.0.1:8662/v1"));
+    EXPECT(is_loopback_url("http://localhost:8662"));
+    EXPECT(is_loopback_url("http://LOCALHOST:8662/health"));
+    EXPECT(is_loopback_url("http://[::1]:8662"));
+    EXPECT(is_loopback_url("http://[::1]"));
+    EXPECT(!is_loopback_url("http://127.0.0.1.evil.com"));
+    EXPECT(!is_loopback_url("http://127.0.0.1.evil.com:8662"));
+    EXPECT(!is_loopback_url("http://localhost.evil.com:8662"));
+    EXPECT(!is_loopback_url("http://evil.com/?x=127.0.0.1"));
+    EXPECT(!is_loopback_url("http://127.0.0.1@evil.com:8662"));
+    EXPECT(!is_loopback_url("http://evil.com#127.0.0.1"));
+    EXPECT(!is_loopback_url("127.0.0.1:8662"));
+    EXPECT(!is_loopback_url("http://[::1"));
+    EXPECT(!is_loopback_url(""));
 }
 
 // every card shows the rate of its own model's card, at the context it names (never another model's)
@@ -423,6 +442,7 @@ int main(int argc, char** argv) {
         test_language_detection();
         test_launch_history();
         test_number_parsing();
+        test_loopback_url();
         test_offer_from_data();
         test_offer_on_a_mac();
         test_models_on_a_mac();
