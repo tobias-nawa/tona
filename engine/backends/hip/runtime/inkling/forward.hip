@@ -97,10 +97,10 @@ void Forward::alloc_slots(int64_t max_ctx) {
     }
 }
 
-Forward::Forward(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafter)
+Forward::Forward(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafter, int vram_experts)
     : m_(m),
       h_(m.hp()),
-      w_(m),
+      w_(m, vram_experts),
       max_ctx_(max_ctx),
       prof_(std::make_unique<Prof>()),
       fast_(env::integer("TONA_INKLING_FAST", 1) != 0),
@@ -142,6 +142,15 @@ size_t Forward::weight_bytes(const Inkling2LoopModel& m) {
     size_t bytes = 0;
     for (const TensorInfo& t : m.gguf().tensors()) bytes += t.bytes;
     return bytes - m.tok_embd()->bytes;
+}
+
+size_t Forward::expert_weight_bytes(const Inkling2LoopModel& m) {
+    size_t bytes = 0;
+    for (const Inkling2Layer& L : m.layers()) {
+        if (L.moe.gate_exps) bytes += L.moe.gate_exps->bytes;
+        if (L.moe.down_exps) bytes += L.moe.down_exps->bytes;
+    }
+    return bytes;
 }
 
 int64_t Forward::fixed_bytes(const Inkling2LoopModel& m) {

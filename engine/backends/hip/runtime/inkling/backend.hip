@@ -6,32 +6,33 @@
 #include "backends/hip/kernels/forward_util.h"
 #include "backends/hip/runtime/inkling/backend.h"
 #include "backends/hip/runtime/inkling/dspark.h"
+#include "backends/hip/runtime/inkling/vram_plan.h"
+#include "core/memory/budget.h"
+#include "core/memory/priority.h"
 
 namespace tona::gpu::inkling {
 
 namespace {
 
-constexpr int64_t kReserve = 2LL << 30;  // desktop growth and the program's buffers (docs/hardware/README.md)
-
-// The most positions the caches can hold in the VRAM that is free before the weights go up
-int64_t fit_context(const Inkling2LoopModel& m, int64_t wanted, const Gguf* drafter) {
+VramPlan make_vram_plan(const Inkling2LoopModel& m, int64_t wanted, const Gguf* drafter) {
     size_t free_b = 0, total = 0;
     HIPCHECK(hipMemGetInfo(&free_b, &total));
-    const int64_t weights = (int64_t)Forward::weight_bytes(m);
+    int64_t free_vram = (int64_t)free_b;
+    const double cap_gb = backend::vram_limit_gb();
+    if (cap_gb > 0.0) free_vram = std::min(free_vram, (int64_t)(cap_gb * 1e9));
+    const int64_t total_w = (int64_t)Forward::weight_bytes(m);
+    const int64_t exp_w = (int64_t)Forward::expert_weight_bytes(m);
     const int64_t drf = drafter ? (int64_t)DSpark::estimate_bytes(*drafter, wanted) : 0;
-    const int64_t avail = (int64_t)free_b - weights - Forward::fixed_bytes(m) - drf - kReserve;
-    const int64_t fit = avail / Forward::bytes_per_position(m);
-    if (fit < 256)
-        throw std::runtime_error(
-            std::format("Inkling: {:.1f} GiB of VRAM free, not enough for the weights", free_b / 1073741824.0));
-    return std::min(wanted, fit);
+    return plan_vram({free_vram, backend::vram_reserve_bytes(backend::priority()), total_w - exp_w, exp_w,
+                      Forward::fixed_bytes(m), drf, Forward::bytes_per_position(m), wanted, (int)m.hp().n_expert});
 }
 
 }  // namespace
 
-Backend::Backend(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafter)
-    : m_(m), max_ctx_(fit_context(m, max_ctx, drafter)) {
-    fwd_ = std::make_unique<Forward>(m, max_ctx_, drafter);
+Backend::Backend(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafter) : m_(m), max_ctx_(0) {
+    const VramPlan plan = make_vram_plan(m, max_ctx, drafter);
+    max_ctx_ = plan.max_ctx;
+    fwd_ = std::make_unique<Forward>(m, max_ctx_, drafter, plan.vram_experts_per_layer);
     logits_.resize((size_t)backend::BMAX * m.hp().vocab_real);
     kv_row_ = Forward::bytes_per_position(m);
 }
@@ -44,7 +45,9 @@ backend::Info Backend::info() const {
     backend::Info i;
     i.name = "hip-gfx1200";
     i.vram_bytes = fwd_->vram_bytes();
+    i.pinned_bytes = fwd_->host_bytes();
     i.kv_bytes = (size_t)max_ctx_ * kv_row_;
+    i.expert_slots = fwd_->vram_experts();
     return i;
 }
 

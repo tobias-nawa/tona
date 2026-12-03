@@ -1,7 +1,10 @@
+#include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <vector>
 
 #include "backends/hip/kernels/forward_util.h"
+#include "backends/hip/platform/gtt.h"
 #include "backends/hip/runtime/inkling/weights.h"
 #include "base/env.h"
 #include "gguf/quant.h"
@@ -16,7 +19,32 @@ void* Weights::device(size_t bytes) {
     return p;
 }
 
+const uint8_t* Weights::alloc_host_mapped(size_t bytes, void*& host_out) {
+    const size_t total = bytes + kMatvecReadPad;
+    const int64_t room = tona::gpu::gtt_room();
+    if (room == INT64_MAX || (int64_t)(host_bytes + total) <= room) {
+        void* h = nullptr;
+        if (hipHostMalloc(&h, total, hipHostMallocMapped | hipHostMallocNonCoherent) == hipSuccess && h) {
+            host_allocs.push_back(h);
+            host_out = h;
+            host_bytes += bytes;
+            void* dev = nullptr;
+            HIPCHECK(hipHostGetDevicePointer(&dev, h, 0));
+            return static_cast<const uint8_t*>(dev);
+        }
+    }
+    void* h = tona::gpu::register_host_memory(total);
+    used_registered_host = true;
+    host_out = h;
+    host_bytes += bytes;
+    void* dev = nullptr;
+    HIPCHECK(hipHostGetDevicePointer(&dev, h, 0));
+    return static_cast<const uint8_t*>(dev);
+}
+
 Weights::~Weights() {
+    for (void* p : host_allocs) (void)hipHostFree(p);
+    if (used_registered_host) tona::gpu::release_registered_host_memory();
     for (void* p : allocs) (void)hipFree(p);
 }
 
@@ -46,8 +74,40 @@ DevMat Weights::mat_small(const TensorInfo* t) {
 }
 
 DevExperts Weights::experts(const TensorInfo* t) {
-    const DevMat m = mat(t);
-    return {static_cast<const uint8_t*>(m.w), t->type, m.in, m.rows, bytes_per_expert(t)};
+    const size_t ebytes = bytes_per_expert(t);
+    const int E = (int)t->dims[2];
+    const int vram_n = std::clamp(vram_experts, 0, E);
+    if (vram_n >= E) {
+        const DevMat m = mat(t);
+        return {static_cast<const uint8_t*>(m.w), nullptr, nullptr, t->type, m.in, m.rows, ebytes};
+    }
+    const auto* src = static_cast<const uint8_t*>(t->data);
+    uint8_t* vram_buf = nullptr;
+    if (vram_n > 0) {
+        const size_t vb = (size_t)vram_n * ebytes;
+        vram_buf = static_cast<uint8_t*>(device(vb));
+        HIPCHECK(hipMemcpy(vram_buf, src, vb, hipMemcpyHostToDevice));
+    }
+    const int host_n = E - vram_n;
+    const size_t hb = (size_t)host_n * ebytes;
+    void* host_cpu = nullptr;
+    const uint8_t* host_dev = alloc_host_mapped(hb, host_cpu);
+    std::memcpy(host_cpu, src + (size_t)vram_n * ebytes, hb);
+
+    host_ptr_tables.emplace_back((size_t)E);
+    std::vector<const uint8_t*>& htab = host_ptr_tables.back();
+    for (int e = 0; e < vram_n; e++) htab[e] = vram_buf + (size_t)e * ebytes;
+    for (int e = vram_n; e < E; e++) htab[e] = host_dev + (size_t)(e - vram_n) * ebytes;
+    void* dtab = device((size_t)E * sizeof(const uint8_t*));
+    HIPCHECK(hipMemcpy(dtab, static_cast<const void*>(htab.data()), (size_t)E * sizeof(const uint8_t*),
+                       hipMemcpyHostToDevice));
+    return {vram_buf,
+            static_cast<const uint8_t* const*>(dtab),
+            htab.data(),
+            t->type,
+            (int64_t)t->dims[0],
+            (int64_t)t->dims[1],
+            ebytes};
 }
 
 const float* Weights::f32(const TensorInfo* t) {
@@ -80,13 +140,19 @@ void Weights::layer(const Inkling2LoopModel& m, uint32_t il) {
         L.ctrl[c] = {mat_small(S.loop.down[c]), mat_small(S.loop.gain[c]), mat_small(S.loop.forget[c])};
 }
 
-Weights::Weights(const Inkling2LoopModel& m) : layers(m.layers().size()) {
+Weights::Weights(const Inkling2LoopModel& m, int vram_experts_per_layer)
+    : layers(m.layers().size()),
+      vram_experts(vram_experts_per_layer < 0 ? (int)m.hp().n_expert : vram_experts_per_layer) {
+    host_ptr_tables.reserve(layers.size() * 2);
     for (uint32_t il = 0; il < layers.size(); il++) layer(m, il);
     tok_norm = f32(m.tok_embd_norm());
     output_norm = f32(m.output_norm());
     output_res_query = f32(m.output_res_query());
     output = mat(m.output());
     tok_embd = m.tok_embd()->data;
+    if (host_bytes > 0)
+        std::fprintf(stderr, "inkling offload: %d/%d experts/layer in VRAM (%.2f GB total), %.2f GB in host RAM\n",
+                     vram_experts, (int)m.hp().n_expert, vram / 1e9, host_bytes / 1e9);
 }
 
 }  // namespace tona::gpu::inkling
