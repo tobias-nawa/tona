@@ -19,7 +19,8 @@ __global__ void __launch_bounds__(WAVE* ROWS_PER_BLOCK) k_expert_mv(ExpertMv a, 
     TABS_DECL;
     const int slot = blockIdx.y;
     const int xi = a.x_div > 1 ? slot / a.x_div : slot;
-    const uint8_t* w = a.base + (size_t)a.idx[slot] * a.expert_bytes;
+    const int e = a.idx[slot];
+    const uint8_t* w = a.ptrs ? a.ptrs[e] : a.base + (size_t)e * a.expert_bytes;
     const int8_t* xq = a.xq + xi * a.x_stride;
     const Q8Meta* meta = a.meta + xi * a.x_stride / 32;
     const int lane = threadIdx.x % WAVE, per_wave = WAVE / L;
@@ -152,7 +153,8 @@ __global__ void __launch_bounds__(WAVE* ROWS_PER_BLOCK) k_expert_mv_uniq(ExpertM
     const int lane = threadIdx.x % WAVE, per_wave = WAVE / L;
     const int64_t r = ((int64_t)blockIdx.x * ROWS_PER_BLOCK + threadIdx.x / WAVE) * per_wave + lane / L;
     if (r >= a.rows) return;
-    const uint8_t* w = a.base + (size_t)a.grp->uniq_e[u] * a.expert_bytes;
+    const int e = a.grp->uniq_e[u];
+    const uint8_t* w = a.ptrs ? a.ptrs[e] : a.base + (size_t)e * a.expert_bytes;
     const UniqRowCtx ctx{row_at<T>(w, r, row_bytes), r, u, a.grp->uniq_off[u], lane % L, L};
     if (!a.is_down)
         expert_mv_uniq_gu<T, NB>(a, ctx, tabs);

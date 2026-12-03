@@ -38,8 +38,9 @@ public:
     // l_out, result_norm) and the visit slot, for the last token of a call; only when set
     using Tap = std::function<void(const char* name, uint32_t slot, const std::vector<float>& values)>;
 
-    // max_ctx: positions of the global layers' caches; drafter: optional DSpark GGUF
-    Forward(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafter = nullptr);
+    // max_ctx: positions of the global layers' caches; drafter: optional DSpark GGUF; vram_experts: experts per layer
+    // kept in VRAM (-1: all experts in VRAM, fast path)
+    Forward(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafter = nullptr, int vram_experts = -1);
     ~Forward();
     Forward(const Forward&) = delete;
     Forward& operator=(const Forward&) = delete;
@@ -62,12 +63,15 @@ public:
                std::vector<float>& probs);
     int64_t pos() const { return pos_; }
     size_t vram_bytes() const;
+    size_t host_bytes() const { return w_.host_bytes; }
+    int vram_experts() const { return w_.vram_experts; }
     void set_tap(Tap t) { tap_ = std::move(t); }
 
     // VRAM the caches and the weights take, for the choice of the context before the weights go up: the weights (all
-    // tensors but the embedding), the buffers independent of the context (window rings, states, chunk buffers), and
-    // the bytes per position of the global layers' caches
+    // tensors but the embedding), split into routed experts and non-expert weights, the buffers independent of the
+    // context (window rings, states, chunk buffers), and the bytes per position of the global layers' caches
     static size_t weight_bytes(const Inkling2LoopModel& m);
+    static size_t expert_weight_bytes(const Inkling2LoopModel& m);
     static int64_t fixed_bytes(const Inkling2LoopModel& m);
     static int64_t bytes_per_position(const Inkling2LoopModel& m);
 

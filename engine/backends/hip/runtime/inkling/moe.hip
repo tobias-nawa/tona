@@ -23,19 +23,21 @@ void Forward::moe_fast(const DevLayer& L) {
     if (T_ > 1) {
         group_experts(idx_dev_, T_, n, (int)h_.n_expert, exp_grp_, st_);
         prof_->mark("exp_grp");
-        expert_mv_uniq({gu.type, gu.base, gu.bytes, exp_grp_, pairs, gu.in, gu.rows, xq_, xm_, gu_, 2 * ff, T_, false},
-                       st_);
+        expert_mv_uniq(
+            {gu.type, gu.base, gu.bytes, exp_grp_, pairs, gu.in, gu.rows, xq_, xm_, gu_, 2 * ff, T_, false, gu.ptrs},
+            st_);
         prof_->mark("exp_gu");
         situ_q8({gu_, act_, ff, pairs, h_.situ_gate, h_.situ_up}, xq2_, xm2_, st_);
         prof_->mark("situ");
-        expert_mv_uniq({dn.type, dn.base, dn.bytes, exp_grp_, pairs, dn.in, dn.rows, xq2_, xm2_, eout_, d, T_, true},
-                       st_);
+        expert_mv_uniq(
+            {dn.type, dn.base, dn.bytes, exp_grp_, pairs, dn.in, dn.rows, xq2_, xm2_, eout_, d, T_, true, dn.ptrs},
+            st_);
         prof_->mark("exp_dn");
         combine_rows({acc_, eout_, ident_dev_, w_dev_, T_, n, d}, st_);
         prof_->mark("combine");
         return;
     }
-    expert_mv({gu.type, gu.base, gu.bytes, idx_dev_, pairs, gu.in, gu.rows, xq_, xm_, 0, gu_, 2 * ff, 1}, st_);
+    expert_mv({gu.type, gu.base, gu.bytes, idx_dev_, pairs, gu.in, gu.rows, xq_, xm_, 0, gu_, 2 * ff, 1, gu.ptrs}, st_);
     prof_->mark("exp_gu");
     if (turbo || T_ > 1) {
         situ_q8({gu_, act_, ff, pairs, h_.situ_gate, h_.situ_up}, xq2_, xm2_, st_);
@@ -46,7 +48,7 @@ void Forward::moe_fast(const DevLayer& L) {
         quantize_q8(act_, (int64_t)pairs * ff, {xq2_, xm2_}, st_);
         prof_->mark("quant2");
     }
-    expert_mv({dn.type, dn.base, dn.bytes, idx_dev_, pairs, dn.in, dn.rows, xq2_, xm2_, ff, eout_, d, 1}, st_);
+    expert_mv({dn.type, dn.base, dn.bytes, idx_dev_, pairs, dn.in, dn.rows, xq2_, xm2_, ff, eout_, d, 1, dn.ptrs}, st_);
     prof_->mark("exp_dn");
     if (!turbo) {
         combine_rows({acc_, eout_, ident_dev_, w_dev_, T_, n, d}, st_);
@@ -60,7 +62,7 @@ constexpr float kRouterEps = 1e-20f;  // eps of the weights' normalization (llam
 
 GemmQSeg segment(const _Float16* x, const DevExperts& w, int e, float* y, int rows) {
     return {x,
-            w.base + (size_t)e * w.bytes,
+            w.expert_ptr(e),
             y,
             rows,
             (int32_t)w.rows,
