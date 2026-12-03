@@ -106,12 +106,13 @@ public:
             return e;
         }
         const Gpu* g = pick(h);
+        const auto& mem = model_memory_of(model);
         Machine m;
         m.gpu_gbs = cuda_gpu_gbs(g);
         m.units = g && g->vram_total >= 22 * GB ? 128.0 : 64.0;
-        m.fast_gb = std::max(0.0, s.vram_gb - VRAM_BASE_GB - (s.seqs - 1) * VRAM_SEQ_GB);
+        m.fast_gb = std::max(0.0, s.vram_gb - mem.vram_base_gb - (s.seqs - 1) * mem.vram_seq_gb);
         const double kv = s.ctx * KV_BYTES_PER_POS * s.seqs / GB;
-        m.ram_gb = std::max(0.0, s.ram_gb - kv - RAM_OVERHEAD_GB);
+        m.ram_gb = std::max(0.0, s.ram_gb - kv - mem.ram_overhead_gb);
         m.ram_gbs = h.ram_gbs;
         m.drive_gbs = h.disk_speed.measured ? h.disk_speed.seq_mb_s / 1000.0 : 2.6;
         const bool same_class = g && g->vram_total >= 22 * GB && h.ram_total >= 45 * GB;
