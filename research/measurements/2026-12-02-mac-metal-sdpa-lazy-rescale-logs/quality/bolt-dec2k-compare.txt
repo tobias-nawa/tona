@@ -1,0 +1,6 @@
+Conversation A:
+  <repo>/work/worktrees/mac-sdpa-lazy-rescale/research/measurements/2026-12-02-mac-metal-sdpa-lazy-rescale-logs/quality/bolt-dec2k.txt: 2048 tokens, together - alone -0.0000 [-0.0000, +0.0000], KL +0.00000 [+0.00000, +0.00000] (p99 0.0000), top-1 equal 100.00 %
+  Spread per token (reference, together - alone): 0.0000
+Conversation B:
+  <repo>/work/worktrees/mac-sdpa-lazy-rescale/research/measurements/2026-12-02-mac-metal-sdpa-lazy-rescale-logs/quality/bolt-dec2k.txt: 2048 tokens, together - alone +0.0008 [-0.0001, +0.0018], KL +0.00018 [+0.00012, +0.00025] (p99 0.0031), top-1 equal 99.85 %
+  Spread per token (reference, together - alone): 0.0193

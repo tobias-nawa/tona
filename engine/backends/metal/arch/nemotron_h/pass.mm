@@ -64,6 +64,7 @@ Pass::Pass(Device& dev, Weights& w, const NemotronHMoeModel& m, int64_t max_ctx,
     goff_ = dev.floats(experts + 1), perm_ = per_token(used), glist_ = per_token(used);
     attn_group_ = attn_group_from_env();
     attn_multi_ = attn_multi_from_env();
+    attn_lazy_ = attn_lazy_from_env();
     attn_mb_ = attn_mb_from_env(4, 4);
     fuse_add_ = fuse_add_from_env();
     prefill_tiled_ = prefill_tiled_from_env();

@@ -1,0 +1,1 @@
+MTP dump: 48 tokens (16 prompt), 160 calls into <repo>/work/tmp/a3-home/ornith-mtp-legacy.bin

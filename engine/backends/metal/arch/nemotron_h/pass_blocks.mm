@@ -105,7 +105,8 @@ void Pass::attend_decode_one(Dispatch& d, uint32_t nkv, int i, const AttnSlice& 
     const float scale = 1.0f / std::sqrt((float)hd);
     if (attn_group_ || kv_fp16_) {
         const AttnGParams p{nh, nkv, hd, (uint32_t)(s.pos + 1), ATTN_GPARTS, (uint32_t)s.nb, nq, scale};
-        const std::string base = kv_fp16_ ? "attend_gpart_plain_f16" : "attend_gpart_plain";
+        const std::string base =
+            std::string(kv_fp16_ ? "attend_gpart_plain_f16" : "attend_gpart_plain") + (attn_lazy_ ? "" : "_legacy");
         if (attn_multi_ && s.nb > 1) {
             const uint64_t p_stride = (uint64_t)nh * ATTN_GPARTS * (hd + 2) * 4;
             for (int t0 = 0, B = 1; t0 < s.nb; t0 += B) {
