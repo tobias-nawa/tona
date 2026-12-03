@@ -33,16 +33,17 @@ with the missing details any time.
 |---|---|---|
 | Fix a bug | Bug | a test that fails without the fix; `Change type: bugfix` with the search for the same failure |
 | Improve docs or tests | none for small ones, else Feature or change | `Change type: none`; links resolve, no weaker test |
-| Add a model | Propose a model | see below |
+| Add a model | Propose a model | [docs/contribute/add-a-model.md](docs/contribute/add-a-model.md): admission criteria, onboarding checklist, lifecycle |
 | New or tuned hardware | Backend proposal | [docs/contribute/optimize-for-your-hardware.md](docs/contribute/optimize-for-your-hardware.md): test conditions, measurements, a named owner |
 | Anything else | Feature or change | the problem first; shared code needs a before/after on the affected profiles |
 
 **Hardware:** tell your agent "optimize Tona for my hardware"; it hands you a finished pull request text.
 
-**A new model:** the proposal gives purpose, licence (link), size and formats, and why it beats the current offer
-(`data/modeldb/offer.json`), with sources. The pull request brings the record in `data/modeldb/models/`
-([README](data/modeldb/README.md)), the pin in `toolchain/models.toml`, the built-in model path with measurements, and an
-offer card. Say in the issue who builds it in; a model that is only "downloaded and run" does not belong here.
+**A new model:** follow [docs/contribute/add-a-model.md](docs/contribute/add-a-model.md). The proposal gives purpose,
+licence (link), size and formats, and why it beats the current offer (`data/modeldb/offer.json`), with sources. The pull
+request brings the record in `data/modeldb/models/` ([README](data/modeldb/README.md)), the pin in
+`toolchain/models.toml`, the built-in model path with measurements, and an offer card. Say in the issue who builds it
+in; a model that is only "downloaded and run" does not belong here.
 
 ## What you can verify without a supported GPU
 

@@ -1,9 +1,10 @@
 # Model database
 
-What models exist, what they are for, and whether they fit Tona and its users. One JSON file per model release in
-`models/<id>.json`, validated against [`schema.json`](schema.json). Files are the source of truth (diffable, reviewable,
-editable by people and agents). The offer data the installer and the client show is generated from them
-(`tools/gen_offer_data.py`) and checked by `tools/gates/offer.py`.
+What models exist, what they are for, and whether they fit Tona and its users. Admission criteria, onboarding steps and
+offboarding rules live in [docs/contribute/add-a-model.md](../../docs/contribute/add-a-model.md). One JSON file per
+model release in `models/<id>.json`, validated against [`schema.json`](schema.json). Files are the source of truth
+(diffable, reviewable, editable by people and agents). The offer data the installer and the client show is generated
+from them (`tools/gen_offer_data.py`) and checked by `tools/gates/offer.py`.
 
 Rules for every record:
 
