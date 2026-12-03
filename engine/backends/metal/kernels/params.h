@@ -259,4 +259,40 @@ struct KolibriSparseParams {
     float inv, scale;
 };
 
+// Inkling-2-Mini (inkling2_loop) kernels (kernels/inkling.metal)
+struct InklingDepthParams {
+    uint d, nb, nb_stride, n_blocks, nq;
+    float eps, scale;
+};
+
+struct InklingConvParams {
+    uint ch, taps, n_heads, pos0, nb, hcap, has_dyn;
+    float scale;
+};
+
+struct InklingClipParams {
+    uint dim, heads, nb, use_w, use_tau;
+    float thresh;
+};
+
+struct InklingAttnParams {
+    uint nh, nkv, hd, rel, extent, win, rcap, pos0, nb, local;
+    float scale;
+};
+
+struct InklingRouteParams {
+    uint n_expert, n_used;
+    float eps, scale;
+};
+
+struct InklingSituParams {
+    uint ff, slots;
+    float beta, lb;
+};
+
+struct InklingSoftcapParams {
+    uint vocab, vocab_real, nb;
+    float cap;
+};
+
 TONA_METAL_END
