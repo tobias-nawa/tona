@@ -13,6 +13,7 @@
 #include "core/context_plan.h"
 #include "core/hw.h"
 #include "core/module.h"
+#include "core/room.h"
 
 namespace tona::client {
 
@@ -75,9 +76,18 @@ const SettingSpec* find_setting(const std::string& key) {
 
 std::function<void(install::Settings&)> local_resolver(const Env& env) {
     // Hardware detection reads the system: once per resolver, and only when a setting changes
+    auto hw = std::make_shared<std::optional<install::Hardware>>();
     auto module = std::make_shared<std::optional<const install::Module*>>();
-    return [env, module](install::Settings& s) {
-        if (!*module) *module = install::find_module(install::detect(env.target().dir()));
+    auto prev_use = std::make_shared<std::string>();
+    return [env, hw, module, prev_use](install::Settings& s) {
+        if (!*hw) *hw = install::detect(env.target().dir());
+        if (!prev_use->empty() && *prev_use != s.use && (*hw)->ram_total > 0) {
+            const install::RoomPlan rp =
+                install::room_plan(**hw, s.use == "server", install::priority_from_id(s.priority), s.vram_gb);
+            s.ram_gb = rp.tona;
+        }
+        *prev_use = s.use;
+        if (!*module) *module = install::find_module(**hw);
         install::resolve_context(**module, s);
     };
 }
@@ -153,6 +163,8 @@ void store_text(Config& c, const SettingSpec& spec, const std::string& v) {
         c.s.ctx_auto = v == "auto";
         if (!c.s.ctx_auto) c.s.ctx = install::parse_context(v);
     }
+    if (key == "use") c.s.use = v;
+    if (key == "priority") c.s.priority = v;
     if (key == "oea") c.s.oea = v == "on";
     if (key == "api_key") c.s.api_key = v == "on";
     if (key == "clock_hold") c.s.clock_hold = v == "on";
@@ -160,9 +172,10 @@ void store_text(Config& c, const SettingSpec& spec, const std::string& v) {
     if (key == "drafter") c.s.drafter = v;
 }
 
-// The context of "auto" follows what it is made of
+// The context of "auto" follows what it is made of; `use` and `priority` also recompute ram_gb via the resolver
 void resolve_after(Config& c, const std::string& key) {
-    if (c.resolve && (key == "agents" || key == "context" || key == "ram_gb")) c.resolve(c.s);
+    if (c.resolve && (key == "agents" || key == "context" || key == "ram_gb" || key == "use" || key == "priority"))
+        c.resolve(c.s);
 }
 
 }  // namespace

@@ -87,8 +87,8 @@ Gpu read_gpu(const fs::path& dev) {
     g.name = gpu_name(g.pci_vendor, g.pci_device);
     g.vram_total = num(trim(read_file(dev / "mem_info_vram_total")));
     g.vram_used = num(trim(read_file(dev / "mem_info_vram_used")));
-    // like the engine: below 4 GB of own VRAM a card counts as integrated (gpu/mega.hip, vram_free_sysfs)
-    g.integrated = g.pci_vendor == 0x8086 || (g.pci_vendor == 0x1002 && g.vram_total < (4LL << 30));
+    // like the engine: below 4 GB of own VRAM a card counts as integrated (discrete Intel Arc has >= 4 GB)
+    g.integrated = (g.pci_vendor == 0x8086 || g.pci_vendor == 0x1002) && g.vram_total < (4LL << 30);
     return g;
 }
 

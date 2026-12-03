@@ -1,5 +1,6 @@
 #include "core/unit.h"
 
+#include <algorithm>
 #include <format>
 
 #include "core/sys.h"
@@ -34,11 +35,11 @@ std::string render_unit(const std::string& root) {
 ServerLaunch server_launch(const UnitSpec& u, bool macos, bool windows) {
     ServerLaunch l;
     l.workdir = u.root;
-    // 6 threads: what `just start` gives the server on a Mac (justfile, `limited`); without it libomp takes every core
+    // macOS: perf-core count so libomp does not saturate efficiency cores; Linux: selected discrete GPU index
     if (macos)
-        l.env.emplace_back("OMP_NUM_THREADS", "6");
+        l.env.emplace_back("OMP_NUM_THREADS", std::to_string(std::max(1, u.omp_threads)));
     else if (!windows)
-        l.env.emplace_back("ROCR_VISIBLE_DEVICES", "0");
+        l.env.emplace_back("ROCR_VISIBLE_DEVICES", std::to_string(std::max(0, u.gpu_index)));
     const auto set = [&l](const std::string& name, const std::string& value) { l.env.emplace_back(name, value); };
     set("TONA_EXPERT_PROFILE", u.profile);
     set("TONA_PROMPT_CACHE", u.prompt_cache);
@@ -51,6 +52,7 @@ ServerLaunch server_launch(const UnitSpec& u, bool macos, bool windows) {
     if (u.clock_hold) set("TONA_CLOCK_HOLD", "1");
     if (!u.priority.empty()) set("TONA_PRIORITY", u.priority);
     set("TONA_IDLE_UNLOAD_S", std::to_string(u.idle_unload_s));
+    if (!u.backend.empty()) set("TONA_BACKEND", u.backend);
     l.argv = {exe_name(u.root + "/current/bin/tona-server"), u.model_file};
     if (!u.drafter_flag.empty()) l.argv.insert(l.argv.end(), {u.drafter_flag, u.drafter_file});
     if (!u.host.empty()) l.argv.insert(l.argv.end(), {"--host", u.host});
