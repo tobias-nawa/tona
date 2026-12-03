@@ -147,7 +147,8 @@ Step profile_step(const Target& t, const std::string& model) {
 
 Step key_step(const Settings& s) {
     std::error_code ec;
-    const bool done = !s.api_key || (fs::exists(key_path()) && fs::file_size(key_path(), ec) > 0);
+    const bool need_key = s.api_key || s.network;
+    const bool done = !need_key || (fs::exists(key_path()) && fs::file_size(key_path(), ec) > 0);
     return {"API key", "(random key, " + owner_only_text() + ", " + key_path() + ")", done, [](const LineFn& out) {
                 const std::string err = ensure_api_key(key_path());
                 if (!err.empty()) out("Failed: " + err);
@@ -254,10 +255,12 @@ UnitSpec unit_spec(const Settings& s, const Target& t) {
     }
     u.profile = t.root + "/profiles/" + s.model + ".bin";
     u.prompt_cache = t.cache_dir;
-    u.api_key_file = s.api_key ? key_path() : "";
+    const bool key = s.api_key || s.network;
+    u.api_key_file = key ? key_path() : "";
     // other PCs only with a key: a server open to the network without one would answer anyone
-    if (s.network && s.api_key) u.host = "0.0.0.0";
+    if (s.network && key) u.host = "0.0.0.0";
     u.port = s.port, u.ctx = s.ctx, u.seqs = s.seqs;
+    u.idle_unload_s = s.idle_unload ? kDefaultIdleUnloadS : 0;
     u.ram_gb = s.ram_gb, u.vram_gb = s.vram_gb, u.prompt_cache_gb = s.prompt_cache_gb;
     u.oea = s.oea, u.role_effort = s.role_effort, u.clock_hold = s.clock_hold;
     u.priority = s.priority;
@@ -272,17 +275,19 @@ std::string write_unit_file(const std::string& root, const std::string& unit_dir
 std::string render_release_conf(const Settings& s) {
     // The whole of Settings: the command tona reads the port, effort and key file, and `tona start` starts the server
     // from the rest
+    const bool key = s.api_key || s.network;
     return std::format(
         "# written by tona setup; the one file of the settings: tona start reads it and starts the server with them.\n"
-        "TONA_PORT={}\nTONA_EFFORT={}\nTONA_API_KEY_FILE={}\n"
+        "TONA_PORT={}\nTONA_EFFORT={}\nTONA_API_KEY_FILE={}\nTONA_NETWORK={}\nTONA_IDLE_UNLOAD_S={}\n"
         "TONA_MODEL_ID={}\nTONA_DRAFTER={}\nTONA_CTX={}\nTONA_CTX_AUTO={}\nTONA_SEQS={}\nTONA_RAM_GB={:g}\nTONA_VRAM_"
         "GB={:g}\n"
         "TONA_OEA_K0={}\nTONA_CLOCK_HOLD={}\nTONA_PROMPT_CACHE_GB={:g}\nTONA_MODELS={}\nTONA_LANGS={}\n"
         "TONA_USE={}\nTONA_PRIORITY={}\n{}",
-        s.port, s.effort, s.api_key ? key_path() : "none", s.model, s.drafter, s.ctx, s.ctx_auto ? 1 : 0, s.seqs,
-        s.ram_gb, s.vram_gb, s.oea ? 7 : 0, s.clock_hold ? 1 : 0, s.prompt_cache_gb, join_list(models_of(s)),
-        join_list(s.languages), s.use, s.priority,
-        (s.role_effort.empty() ? "" : "TONA_ROLE_EFFORT=" + s.role_effort + "\n") +
+        s.port, s.effort, key ? key_path() : "none", s.network ? 1 : 0, s.idle_unload ? kDefaultIdleUnloadS : 0,
+        s.model, s.drafter, s.ctx, s.ctx_auto ? 1 : 0, s.seqs, s.ram_gb, s.vram_gb, s.oea ? 7 : 0, s.clock_hold ? 1 : 0,
+        s.prompt_cache_gb, join_list(models_of(s)), join_list(s.languages), s.use, s.priority,
+        (s.knowledge_languages.empty() ? "" : "TONA_KNOWLEDGE_LANGS=" + join_list(s.knowledge_languages) + "\n") +
+            (s.role_effort.empty() ? "" : "TONA_ROLE_EFFORT=" + s.role_effort + "\n") +
             (s.backend.empty() ? "" : "TONA_BACKEND=" + s.backend + "\n"));
 }
 

@@ -116,4 +116,10 @@ std::vector<PreflightItem> preflight_checks(const Hardware& h, const Module* mod
     return preflight_checks(in);
 }
 
+bool preflight_all_ok(const std::vector<PreflightItem>& items) {
+    for (const PreflightItem& item : items)
+        if (!item.ok) return false;
+    return !items.empty();
+}
+
 }  // namespace tona::install

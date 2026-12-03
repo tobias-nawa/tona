@@ -200,7 +200,10 @@ void test_defaults_and_toggles() {
     expect(!contains(sel.models, "coder-iq1_m") && !contains(sel.models, "ornith-1.5-35b-a3b"),
            "switching coding off drops its models");
     expect(contains(sel.models, "nemotron-bolt-74b-a9b-24gb"), "and keeps the models of the other task");
-    expect(!toggle_model(sel, "coder-iq1_m", kClass), "a model of a task that is off cannot be chosen");
+    expect(toggle_model(sel, "inkling-2-mini-iq3_s", kClass) && contains(sel.models, "inkling-2-mini-iq3_s"),
+           "any listed catalog model can be chosen");
+    toggle_model(sel, "inkling-2-mini-iq3_s", kClass);
+    expect(!toggle_model(sel, "nonexistent-model", kClass), "an unknown model cannot be chosen");
     expect(default_drafter("coder-iq1_m") == "mtp" && default_drafter("ornith-1.5-35b-a3b") == "none",
            "only the Coder has an MTP head");
     expect(apply_selection({}, sel).model == "nemotron-bolt-74b-a9b-24gb" && apply_selection({}, sel).drafter == "none",
@@ -209,12 +212,15 @@ void test_defaults_and_toggles() {
 
 void test_pages() {
     Selection sel = default_selection(kClass);
-    expect(page_order(sel).size() == 6 && next_page(Page::Tasks, sel) == Page::Languages,
-           "coding adds the language page");
-    toggle_task(sel, "coding", kClass);
-    expect(page_order(sel).size() == 5 && next_page(Page::Tasks, sel) == Page::Models,
-           "without coding six pages become five");
-    expect(prev_page(Page::Models, sel) == Page::Tasks && next_page(Page::Go, sel) == Page::Go, "back and the end");
+    expect(page_order(sel).size() == 4 && page_order(sel).front() == Page::Tasks,
+           "normal hardware uses the 4-step flow starting at Tasks & Languages");
+    expect(page_order(sel, true).size() == 5 && page_order(sel, true).front() == Page::Machine,
+           "hardware warning prepends Machine");
+    expect(next_page(Page::Tasks, sel) == Page::Models && next_page(Page::Models, sel) == Page::Options &&
+               next_page(Page::Options, sel) == Page::Review,
+           "4-step order: Tasks -> Models -> Options -> Review");
+    expect(prev_page(Page::Models, sel) == Page::Tasks && next_page(Page::Review, sel) == Page::Review,
+           "back and the end");
 }
 
 void test_languages() {
@@ -241,10 +247,14 @@ void test_proposed_models() {
     toggle_language(sel, "rust");
     toggle_language(sel, "go");
     const std::vector<std::string> p = proposed_models(sel, kClass);
-    expect(p == std::vector<std::string>{"coder-iq1_m", "ornith-1.5-35b-a3b"},
-           "Python and Go: the Coder, Rust: Ornith, each once");
+    expect(p == std::vector<std::string>{"coder-iq1_m", "ornith-1.5-35b-a3b", "nemotron-bolt-74b-a9b-24gb"},
+           "Python and Go: Coder, Rust: Ornith, English: Bolt, each once");
+    toggle_knowledge_language(sel, "de");
+    const std::vector<std::string> p_de = proposed_models(sel, kClass);
+    expect(contains(p_de, "kolibri-1.1-q4_k_m"), "German knowledge language proposes Kolibri 1.1");
     toggle_task(sel, "coding", kClass);
-    expect(proposed_models(sel, kClass).empty(), "without the coding task nothing is proposed");
+    toggle_task(sel, "knowledge", kClass);
+    expect(proposed_models(sel, kClass).empty(), "without active tasks nothing is proposed");
 }
 
 void test_names() {
