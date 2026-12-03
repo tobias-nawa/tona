@@ -5,6 +5,8 @@
 #include <cstdlib>
 #include <format>
 #include <functional>
+#include <initializer_list>
+#include <string_view>
 
 #include "core/context_plan.h"
 #include "core/describe.h"
@@ -17,6 +19,17 @@ using namespace ftxui;
 namespace tona::install {
 
 namespace {
+
+std::string radios(std::initializer_list<std::string_view> labels, int selected) {
+    std::string out;
+    int i = 0;
+    for (std::string_view label : labels) {
+        if (i) out += "  ";
+        out += ui::radio(i == selected) + " " + std::string(label);
+        ++i;
+    }
+    return out;
+}
 
 std::string radios(const std::vector<std::string>& labels, int selected) {
     std::string out;
