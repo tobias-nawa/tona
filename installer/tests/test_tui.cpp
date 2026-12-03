@@ -278,7 +278,7 @@ void test_mac_machine() {
     st.match = in::match_hw_class(h);
     st.recommended = st.module->recommend(h);
     st.settings = st.recommended;
-    st.selection = in::default_selection(st.match.cls);
+    st.selection = in::default_selection(st.match.budget);
     in::Wizard w(std::move(st), in::Options{}, in::release_target("/Users/x/.local/share/tona"));
     const std::string dump = w.dump_all();
     const std::string machine = page(dump, "Hardware");

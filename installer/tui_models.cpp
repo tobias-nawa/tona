@@ -124,21 +124,17 @@ std::string measured_breakdown(const offer::ModelCard& c) {
     return out;
 }
 
-bool fill_item_purposes(list::Item& m, const offer::ModelCard& c, const std::string& cls) {
-    bool offered_on_cls = false;
+void fill_item_purposes(list::Item& m, const offer::ModelCard& c, const HwBudget& budget) {
     for (const offer::Task& t : offer::tasks()) {
-        const offer::Offer* o = offer::offer_for(t.id, cls);
-        if (!o || (o->recommended != c.id && o->alternative != c.id)) continue;
-        offered_on_cls = true;
+        const std::vector<std::string> models = fitting_models(t.id, budget);
+        if (!contains(models, c.id)) continue;
         m.purposes.push_back(t.id);
-        (o->recommended == c.id ? m.recommended_for : m.alternative_for).push_back(t.id);
+        if (models.front() == c.id)
+            m.recommended_for.push_back(t.id);
+        else if (models.size() > 1 && models[1] == c.id)
+            m.alternative_for.push_back(t.id);
     }
-    if (m.purposes.empty()) {
-        for (const offer::Offer& o : offer::offers())
-            if ((o.recommended == c.id || o.alternative == c.id) && !contains(m.purposes, o.task))
-                m.purposes.push_back(o.task);
-    }
-    return offered_on_cls;
+    if (m.purposes.empty()) m.purposes = c.tasks;
 }
 
 void fill_item_details(list::Item& m, const offer::ModelCard& c) {
@@ -157,10 +153,10 @@ void fill_item_details(list::Item& m, const offer::ModelCard& c) {
 list::Item Wizard::model_item(const offer::ModelCard& c, const std::string& dir, size_t index) const {
     list::Item m;
     m.id = c.id, m.name = c.name, m.size_gb = static_cast<double>(model_bytes(c.id)) / 1e9;
-    const bool offered_on_cls = fill_item_purposes(m, c, st_.match.cls);
+    fill_item_purposes(m, c, st_.match.budget);
     const Estimate e = model_estimate(c.id);
     m.speed = (e.decode.lo + e.decode.hi) / 2, m.speed_text = e.decode.hi > 0 ? speed_text(e) : "";
-    m.fit = list::fit_for(m.size_gb, nominal_ram_gb(st_.h), gpu_gb(st_.h), st_.h.os == "macos", offered_on_cls);
+    m.fit = model_fit(c, st_.match.budget);
     if (m.fit == list::Fit::TooLarge) m.unfit_text = needs_gb_text(m.size_gb);
     fill_card_quality(m, c, st_.selection.languages);
     m.added = static_cast<int>(index), m.license = c.license.text;
@@ -185,7 +181,6 @@ list::ListInput Wizard::model_input() const {
         if (cards[i].listed) in.items.push_back(model_item(cards[i], dir, i));
     return in;
 }
-
 Element Wizard::model_totals(const std::string& dir) const {
     const LoadSplit load = load_split(apply_selection(s(), st_.selection), dir);
     const std::string where = cols_ >= kPaneFrom ? " in " + ui::short_path(target_.dir()) : "";
@@ -203,7 +198,7 @@ Elements Wizard::model_notes() const {
             l.push_back(ui::warn(ui::fit(std::format(" {} ({}) is off: not enough free disk", c->name,
                                                      size_text(static_cast<double>(model_bytes(c->id)))),
                                          cols_ - 2)));
-    for (const std::string& id : models_to_consider(st_.selection, st_.match.cls))
+    for (const std::string& id : models_to_consider(st_.selection, st_.match.budget))
         if (const offer::ModelCard* c = offer::model_card(id); c && !contains(unfit_, id))
             l.push_back(
                 ui::warn(ui::fit(std::format(" {} is stronger in your languages: add it with the space bar ({})",
@@ -261,7 +256,7 @@ bool Wizard::key_model_row(const Event& e, const list::ListInput& in) {
         message_ = m->name + ": " + (m->unfit_text.empty() ? "does not fit this machine" : m->unfit_text);
         return true;
     }
-    if (toggle_model(st_.selection, m->id, st_.match.cls)) {
+    if (toggle_model(st_.selection, m->id, st_.match.budget)) {
         message_.clear(), s() = apply_selection(s(), st_.selection), resolve_context(st_.module, s());
         return true;
     }

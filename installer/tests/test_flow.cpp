@@ -60,7 +60,11 @@ void test_hardware_class() {
     expect(ram32.exact && ram32.cls == "pc-16gb-vram-32gb-ram",
            "a 32 GB PC with 16 GB VRAM matches pc-16gb-vram-32gb-ram");
     const HwMatch small = match_hw_class(ref_pc(30, 12));
-    expect(!small.exact && small.cls == kClass, "another machine falls back to the measured class and says so");
+    expect(!small.exact && small.cls.empty() && !small.no_gpu,
+           "undersized PC does not fall back to a larger reference class");
+    const Selection small_sel = default_selection(small.budget);
+    expect(small_sel.models == std::vector<std::string>{"ornith-1.5-35b-a3b", "nemotron-bolt-74b-a9b-24gb"},
+           "PC 12/30");
 }
 
 // #132: a PC without a GPU (the Linux and Windows CI runners: 16 GB RAM, no GPU) was reported as the class with 16 GB
@@ -109,17 +113,36 @@ void test_mac_class() {
         expect(m.exact && m.cls == cls, "a Mac gets the class of its memory");
     }
     const HwMatch small = match_hw_class(mac_hw(16, "Apple M2"));
-    expect(!small.exact && small.cls == "mac-32gb", "a Mac below the smallest class gets the nearest Mac class");
-    Hardware big_pc = ref_pc(128, 16);
-    expect(match_hw_class(big_pc).cls == kClass, "a PC never gets a Mac class");
-    const Selection sel = default_selection("mac-32gb");
-    expect(sel.tasks == std::vector<std::string>{"coding", "knowledge"} &&
-               sel.models == std::vector<std::string>{"coder-iq1_m", "nemotron-bolt-74b-a9b-24gb"},
-           "the Mac offers coding (Coder, Ornith alternative) and knowledge (Bolt)");
-    const std::string text = plan_text(make_plan(mac_hw(16, "Apple M2"), nullptr, sel, {}, true, "/nonexistent"));
-    expect(text.contains("Class:   Mac, 32 GB (nearest class; this Mac has 16 GB)") && !text.contains("this PC") &&
-               !text.contains("no class of its own"),
-           "the plan names the nearest Mac class");
+    expect(!small.exact && small.cls.empty() && !small.no_gpu, "16 GB Mac does not fall back to mac-32gb");
+    expect(match_hw_class(ref_pc(128, 16)).cls == kClass, "a PC never gets a Mac class");
+    const Selection sel32 = default_selection("mac-32gb");
+    expect(sel32.tasks == std::vector<std::string>{"coding", "knowledge"} &&
+               sel32.models == std::vector<std::string>{"ornith-1.5-35b-a3b", "nemotron-bolt-74b-a9b-24gb"},
+           "32 GB Mac recommends Ornith and Bolt continuously");
+    const std::string text = plan_text(make_plan(mac_hw(16, "Apple M2"), nullptr, {}, {}, true, "/nonexistent"));
+    expect(text.contains("Class:   continuous fit (16 GB unified memory)") && !text.contains("this PC"),
+           "16 GB Mac plan");
+}
+
+void test_continuous_hw_fit() {
+    auto check = [](const Hardware& h, const std::vector<std::string>& want, const char* msg) {
+        const HwMatch m = match_hw_class(h);
+        const Selection sel = default_selection(m.budget);
+        expect(sel.models == want, msg);
+        for (const std::string& id : sel.models) {
+            const auto* c = tona::offer::model_card(id);
+            expect(c && model_fit(*c, m.budget) != list::Fit::TooLarge, msg);
+        }
+    };
+    const std::vector<std::string> ink{"inkling-2-mini-iq3_s"}, ob{"ornith-1.5-35b-a3b", "nemotron-bolt-74b-a9b-24gb"},
+        cb{"coder-iq1_m", "nemotron-bolt-74b-a9b-24gb"};
+    check(ref_pc(16, 12), ink, "PC 12/16");
+    for (double r : {24.0, 32.0}) check(ref_pc(r, 16), ob, "PC 16/24-32");
+    for (double v : {16.0, 24.0, 32.0}) check(ref_pc(64, v), cb, "PC 64 GB");
+    for (double r : {16.0, 24.0}) check(mac_hw(r, "Apple M3"), ink, "Mac 16-24");
+    for (double r : {32.0, 36.0, 48.0, 64.0}) check(mac_hw(r, "Apple M3 Max"), ob, "Mac 32-64");
+    expect(contains(fitting_models("knowledge", budget_of(mac_hw(64, "Apple M2 Max"))), "kolibri-1.1-q4_k_m"), "Mac64");
+    check(mac_hw(96, "Apple M3 Max"), cb, "Mac 96");
 }
 
 Estimate coder_at(const Hardware& h, const Module& m, int agents, int ctx, double ram_gb,
@@ -454,6 +477,7 @@ int main() {
     test_hardware_class();
     test_no_gpu_has_no_class();
     test_mac_class();
+    test_continuous_hw_fit();
     test_load_speed();
     test_pc_anchor();
     test_port_and_updates();

@@ -102,6 +102,9 @@ def offered_ids(offer: dict) -> list[str]:
         for key in ("recommended", "alternative"):
             if task_offer.get(key) and task_offer[key] not in ids:
                 ids.append(task_offer[key])
+    for model_id, card in offer["models"].items():
+        if card.get("listed", True) and card.get("tasks") and model_id not in ids:
+            ids.append(model_id)
     return ids
 
 
@@ -142,6 +145,17 @@ def check_licences(root: Path, offer: dict) -> list[str]:
     return problems
 
 
+def check_model_tasks(offer: dict, tasks: dict) -> list[str]:
+    problems = []
+    for model_id, card in offer["models"].items():
+        for task_id in card.get("tasks", []):
+            if task_id not in tasks:
+                problems.append(f"models/{model_id}: unknown task {task_id!r}")
+            elif tasks[task_id]["status"] != "available":
+                problems.append(f"models/{model_id}: task {task_id!r} is coming and cannot be listed on a model")
+    return problems
+
+
 def check_offers(offer: dict) -> list[str]:
     problems = []
     tasks = {t["id"]: t for t in offer["tasks"]}
@@ -164,7 +178,7 @@ def check_offers(offer: dict) -> list[str]:
         for class_id, hw in classes.items():
             if task["status"] == "available" and hw["measured"] and (task_id, class_id) not in seen:
                 problems.append(f"tasks: {task_id!r} is available but has no offer for the measured class {class_id!r}")
-    return problems
+    return problems + check_model_tasks(offer, tasks)
 
 
 def check_verdicts(offer: dict) -> list[str]:
