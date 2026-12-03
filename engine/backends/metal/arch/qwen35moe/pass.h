@@ -100,7 +100,10 @@ private:
     MvConfig mv_config() const;
     void mv(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, int nb);
     void norm(Dispatch& d, T w, const Buf& out, int nb);
+    void norm_with_add(Dispatch& d, T w, const Buf& out, int nb);
+    void add_rms(Dispatch& d, T w, const Buf& out, int nb);
     void add(Dispatch& d, int nb);
+    void swiglu(Dispatch& d, const Buf& g, const Buf& u, uint32_t n);
     void copy_f32(Dispatch& d, const Buf& src, const Buf& dst, uint32_t n);
     void deltanet(Dispatch& d, const Qwen35Layer& L, int i, State& st, const PassIn& in);
     void dn_recur(Dispatch& d, const DeltaNetWeights& w, int i, const Recurrent& r_in, Recurrent& r_out,
@@ -140,7 +143,11 @@ private:
     // Decode attention: [token][head][part][hd | max | sum]; TONA_METAL_ATTN_GROUP (backend/metal/pass.h)
     Buf attn_part_;
     bool attn_group_ = true;
-    bool prefill_tiled_ = true;   // TONA_METAL_PREFILL_TILED (backend/metal/pass.h)
+    bool attn_multi_ = true;
+    int attn_mb_ = 4;
+    bool fuse_add_ = true;
+    bool pending_add_ = false;
+    bool prefill_tiled_ = true;   // TONA_METAL_PREFILL_TILED (backends/metal/pass.h)
     bool moe_group_fast_ = true;  // TONA_METAL_MOE_GROUP_FAST (parallel simdgroup prefix scan)
     Buf bits_;                    // prefill attention fallback: every block selected (attend_t)
     uint32_t parts_cap_ = 0;

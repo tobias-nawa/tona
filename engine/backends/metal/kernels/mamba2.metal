@@ -9,9 +9,22 @@ kernel void mul_scalar(device float* y [[buffer(0)]], device const float* s [[bu
     if (i < n) y[i] *= s[0];
 }
 
+kernel void mul_scalar_v4(device float4* y [[buffer(0)]], device const float* s [[buffer(1)]],
+                          constant uint& n4 [[buffer(2)]], uint i [[thread_position_in_grid]]) {
+    if (i < n4) y[i] *= s[0];
+}
+
 // x <- relu(x)^2
 kernel void relu_sq(device float* x [[buffer(0)]], constant uint& n [[buffer(1)]], uint i [[thread_position_in_grid]]) {
     if (i < n) x[i] = x[i] > 0.f ? x[i] * x[i] : 0.f;
+}
+
+kernel void relu_sq_v4(device float4* x [[buffer(0)]], constant uint& n4 [[buffer(1)]],
+                       uint i [[thread_position_in_grid]]) {
+    if (i < n4) {
+        const float4 v = x[i];
+        x[i] = select(float4(0.f), v * v, v > 0.f);
+    }
 }
 
 // Causal depthwise conv of channel c over the nb tokens in order: the window holds the last conv - 1 inputs (oldest
