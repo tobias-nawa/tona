@@ -4,8 +4,8 @@ Terms as this code base uses them. Use exactly these words in code, comments and
 
 | Term | Meaning |
 |---|---|
-| target model | the large model that produces the output (Qwen3.8-Flash-Next) |
-| drafter | proposes several next tokens cheaply: the model's own MTP head or the separate DFlash2 model |
+| target model | the main model that produces the output (for example Coder, Ornith 1.5, Inkling 2 Mini, Ministral 3 14B, Bolt, or Kolibri 1.1) |
+| drafter | proposes several next tokens cheaply: an MTP head, a DSpark drafter, or a DFlash / LiLiCorr drafter |
 | draft | the tokens a drafter proposes |
 | pass | one forward pass of the target model over one or more tokens |
 | verify pass | a pass over the drafted tokens; it accepts the longest correct prefix |

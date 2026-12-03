@@ -1,26 +1,27 @@
 # Hardware classes
 
-Each backend is optimized for its own profile; the numbers of the AMD profile are in [reference-platform.md](../backends/reference-platform.md). Classes marked concept below
-are a **concept** for a contributor who owns that hardware: its rates are estimates with the derivation shown, none has
-been run on the target.
+Tona sizes models continuously to your GPU memory and system RAM from **8 GB VRAM** on PC and **16 GB unified memory** on
+Mac (no fixed hardware buckets). Each backend is optimized for its own platform; the numbers of the AMD reference
+machine are in [reference-platform.md](../backends/reference-platform.md). Classes marked concept below are a **concept**
+for a contributor who owns that hardware: its rates are estimates with the derivation shown.
 
 ## Classes and status
 
-**measured** = maintainers own it, release-blocking. **emulated** = a limit of the AMD machine
-reproduces the memory budget (not the bandwidth). **concept only** = needs other hardware or another backend.
+**measured** = verified on real hardware (see linked report). **emulated** = a limit of the reference machine reproduces
+the memory budget (not the bandwidth). **concept only** = needs other hardware or another backend.
 
-| Class | File | Status | Backend needed (new: [docs/backends/](../backends/cuda.md)) |
+| Class | File | Status | Backend |
 |---|---|---|---|
-| PC, 16 GB VRAM, 64 GB RAM (RX 9060 XT) | [pc-16gb-vram.md](pc-16gb-vram.md#64-gb-ram) | **measured** | `hip-gfx1200` (exists) |
-| PC, 16 GB VRAM, 32 GB RAM | [pc-16gb-vram.md](pc-16gb-vram.md#32-gb-ram) | emulated (`MemoryMax`), measured on the RX 9060 XT machine | `hip-gfx1200` |
-| PC, 16 GB VRAM, 16 GB RAM | [pc-16gb-vram.md](pc-16gb-vram.md#16-gb-ram) | emulated, not yet measured | `hip-gfx1200` |
-| PC, 16 GB VRAM, other cards (RDNA3/RDNA4 gfx1201, NVIDIA) | [pc-16gb-vram.md](pc-16gb-vram.md#other-16-gb-cards) | CUDA experimental; other AMD not supported | gfx1201 via `TONA_HIP_ARCHS`; gfx110x not supported; `cuda` experimental |
-| PC, 12 GB VRAM, 16 / 32 / 64 GB RAM | [pc-12gb-vram.md](pc-12gb-vram.md) | budget emulated (`TONA_VRAM_GB=12`), bandwidth not | `cuda` experimental; gfx1101 / Arc not supported |
-| PC, 24 / 32 GB VRAM, 96 / 128 GB RAM | [pc-24gb-and-larger.md](pc-24gb-and-larger.md) | CUDA experimental (24 GB budget partly emulated) | `cuda` experimental; gfx1100 / gfx1201 |
+| PC, 16 GB VRAM, 64 GB RAM (RX 9060 XT) | [pc-16gb-vram.md](pc-16gb-vram.md#64-gb-ram) | **measured** | `hip-gfx1200` |
+| PC, 16 GB VRAM, 32 GB RAM | [pc-16gb-vram.md](pc-16gb-vram.md#32-gb-ram) | emulated (`MemoryMax`), measured on RX 9060 XT | `hip-gfx1200` |
+| PC, 16 GB VRAM, 16 GB RAM | [pc-16gb-vram.md](pc-16gb-vram.md#16-gb-ram) | emulated | `hip-gfx1200` |
+| PC, 16 GB VRAM, other cards (RDNA3/RDNA4 gfx1201, NVIDIA) | [pc-16gb-vram.md](pc-16gb-vram.md#other-16-gb-cards) | **measured** (RTX 5060 Ti 16 GB, `cuda`); other AMD via `TONA_HIP_ARCHS` | `cuda` (experimental), `hip` |
+| PC, 8–12 GB VRAM, 16 / 32 / 64 GB RAM | [pc-12gb-vram.md](pc-12gb-vram.md) | **measured** ([RTX 4060 Ti 8 GB](../../research/measurements/2026-12-03-cuda-rtx4060ti-8gb.md), [RTX 4070 12 GB](../../research/measurements/2026-12-03-cuda-rtx4070-12gb-suite.md), [HIP 8/12 GB offload](../../research/measurements/2026-12-03-inkling-offload-hip.md)) | `cuda`, `hip` |
+| PC, 24 / 32 GB VRAM, 96 / 128 GB RAM | [pc-24gb-and-larger.md](pc-24gb-and-larger.md) | **measured** ([RTX 4090 24 GB](../../research/measurements/2026-12-02-v1-rtx4090-suite.md)) | `cuda` (experimental); `hip` (`gfx1100` / `gfx1201`) |
 | Apple silicon, M1 to M6 | [mac-chips.md](mac-chips.md) | reference data for the Mac files | |
-| Mac, 32 GB (M1 Max) | [mac-32gb.md](mac-32gb.md) | **measured**: maintainers own an M1 Max 32 GB (`mac-32gb`) | `metal` (experimental) |
-| Mac, 16 / 24 GB | [mac-16-24gb.md](mac-16-24gb.md) | emulated by a hard budget on the M1 Max, bandwidth not | `metal` (experimental) |
-| Mac, 64 GB and larger | [mac-64gb-and-larger.md](mac-64gb-and-larger.md) | offer class `mac-64gb` | `metal` (experimental) |
+| Mac, 32 GB (M1 Max) | [mac-32gb.md](mac-32gb.md) | **measured** ([M1 Max 32 GB v1.0 suite](../../research/measurements/2026-12-03-metal-m1max-v1-suite.md)) | `metal` (experimental) |
+| Mac, 16 / 24 GB | [mac-16-24gb.md](mac-16-24gb.md) | continuous fit from 16 GB unified memory | `metal` (experimental) |
+| Mac, 64 GB and larger | [mac-64gb-and-larger.md](mac-64gb-and-larger.md) | continuous fit (resident large models) | `metal` (experimental) |
 
 A class that needs a new backend: start with [blueprint.md](../backends/blueprint.md) and the page of your
 platform ([CUDA](../backends/cuda.md), [other AMD](../backends/hip-other-amd.md), [Metal](../backends/metal.md),
@@ -57,18 +58,18 @@ Same method in every file. All speeds are decode unless "prefill" stands next to
 
 ## Source marks
 
-[V] page read in the relevant part on 2026-11-11, [S] search result only, [M] measured by us (file under
-`research/measurements/`), [K] general knowledge, not re-checked. Numbers of other projects are theirs.
+[V] page read in the relevant part, [S] search result only, [M] measured by us (file under `research/measurements/`),
+[K] general knowledge, not re-checked. Numbers of other projects are theirs.
 
 ## Common sources
 
 | Source | Mark | Used for |
 |---|---|---|
-| <https://rocm.docs.amd.com/en/latest/release/gpu_os_support.html> (2026-11-11) | [V] | ROCm GPU support and gfx targets |
-| <https://en.wikipedia.org/wiki/Apple_M1>, `Apple_M2`, `Apple_M3`, `Apple_M4` (2026-11-11) | [V] | bandwidth, GPU cores, maximum RAM |
-| <https://www.apple.com/newsroom/2026/03/apple-debuts-m5-pro-and-m5-max-to-supercharge-the-most-demanding-pro-workflows/> (2026-03-03) | [V] | M5 Pro and M5 Max |
-| <https://github.com/ggml-org/llama.cpp/discussions/15396> (read 2026-11-11) | [V] | llama.cpp MoE offload measurements, RX 7900 XT and RTX 3060 |
-| <https://jeanfbrito.github.io/posts/running-qwen3.6-35b-moe-rtx3060-ncmoe/> (2026-05-09, updated 2026-09-14) | [V] | RTX 3060 12 GB, 35B-A3B |
+| <https://rocm.docs.amd.com/en/latest/release/gpu_os_support.html> | [V] | ROCm GPU support and gfx targets |
+| <https://en.wikipedia.org/wiki/Apple_M1>, `Apple_M2`, `Apple_M3`, `Apple_M4` | [V] | bandwidth, GPU cores, maximum RAM |
+| <https://www.apple.com/newsroom/2026/03/apple-debuts-m5-pro-and-m5-max-to-supercharge-the-most-demanding-pro-workflows/> | [V] | M5 Pro and M5 Max |
+| <https://github.com/ggml-org/llama.cpp/discussions/15396> | [V] | llama.cpp MoE offload measurements, RX 7900 XT and RTX 3060 |
+| <https://jeanfbrito.github.io/posts/running-qwen3.6-35b-moe-rtx3060-ncmoe/> | [V] | RTX 3060 12 GB, 35B-A3B |
 
 ## Contributing a class
 

@@ -48,7 +48,7 @@ The files in `toolchain/profiles/` are counts of how often each expert of a mode
 Only FTXUI (linked into `tona`) and the ROCm libraries (above) ship in a release. Every name a requirement
 file, `.pre-commit-config.yaml`, a workflow or a CMake file pulls in must stand here with its licence and be pinned by
 hash, SHA or exact tag (`tools/gates/dependencies.py`, [docs/contribute/github.md](github.md#dependencies)). Licences are those the
-package or repository declares (PyPI metadata, GitHub licence field), read on 2026-11-25.
+package or repository declares (PyPI metadata, GitHub licence field).
 
 | Name | Where | Licence |
 |---|---|---|
@@ -56,7 +56,7 @@ package or repository declares (PyPI metadata, GitHub licence field), read on 20
 | cpp-httplib (`LICENSE-httplib`), nlohmann/json (`LICENSE-nlohmann-json`), llama.cpp / ggml (`LICENSE-ggml`) | vendored in `engine/third_party/` | MIT |
 | stb_image (`stb_image.h`, `LICENSE-stb`) | vendored in `engine/third_party/`, v2.34 at commit `6b5799bae8a1fe3792691ef4b72ae26434c3e799` | MIT or public domain (the file offers both) |
 | rocm, rocm-profiler, rocm-sdk-core, rocm-sdk-devel, rocm-sdk-device-gfx1200, rocm-sdk-libraries | `toolchain/rocm-10.1.lock` (AMD wheels) | many open-source licences per component; texts in `LICENSES.txt` next to the libraries (not read per package) |
-| CUDA Toolkit (nvcc, cudart; cuBLASLt is loaded at run time from the system) | system install, minimum 13.0 (`find_package(CUDAToolkit 13.0 REQUIRED)` in `engine/backends/cuda/CMakeLists.txt`; built and tested with 13.0 (RTX 4090 VM), 13.2 (RTX 5060 Ti VM), 13.4 and 13.5, [docs/backends/cuda.md](../backends/cuda.md)) | NVIDIA CUDA Toolkit EULA, system install, not shipped |
+| CUDA Toolkit (nvcc, cudart) | system install, minimum 12.6 (`find_package(CUDAToolkit 12.6 REQUIRED)` in `engine/backends/cuda/CMakeLists.txt`; [docs/backends/cuda.md](../backends/cuda.md)) | NVIDIA CUDA Toolkit EULA, system install, not shipped |
 | CUDA Toolkit 13.5.0 redistributable archives (cuda_nvcc 13.5.37, libnvvm 13.5.37, cuda_cudart 13.5.37, cccl 13.3.5.0.6, cuda_crt 13.5.37, cuda_profiler_api 13.5.25, `windows-x86_64` and `linux-x86_64`) | CI jobs `engine-windows-cuda`, `build-windows`, and `build-linux-cuda` (`scripts/ci-windows-toolchain.ps1`, `scripts/ci-linux-cuda-toolchain.sh`): downloaded from NVIDIA's `redist` server, sha256 of each archive pinned (from `redistrib_13.5.0.json`), build only, no GPU, not shipped (issues #128, #314) | NVIDIA CUDA Toolkit EULA |
 | pre-commit, cfgv, identify, nodeenv, platformdirs, python-discovery, virtualenv, filelock, pyyaml | `tools/gates/requirements.txt` | MIT (nodeenv: BSD) |
 | distlib | same | PSF-2.0 |

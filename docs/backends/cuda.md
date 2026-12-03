@@ -1,18 +1,18 @@
 # CUDA backend (NVIDIA)
 
 Experimental backend (`engine/backends/cuda/`, `-DTONA_BACKEND_CUDA=ON`) for NVIDIA RTX 30 / 40 / 50 series GPUs
-(Ampere `sm_80`, Ada `sm_89`, Blackwell `sm_120`; 16 GB+ VRAM and 32 GB+ RAM recommended) on Linux and Windows.
+(Ampere `sm_80` / `sm_86`, Ada `sm_89`, Blackwell `sm_120`; 8 GB+ VRAM and 16 GB+ RAM) on Linux and Windows.
 Signed releases are built for both platforms (`linux-x86_64-cuda` and `windows-x86_64-cuda`, [install.md](../install.md#linux-nvidia)).
-Runs Coder, Ornith, and Bolt (with MTP/DFlash/LiLiCorr drafters); every matrix runs in our own CUDA GEMM kernels
-(no `cuBLASLt` dependency). Default fatbinary: `-DTONA_CUDA_ARCHS="80;89;120"`. Build, checks, and safety rules:
-`engine/backends/cuda/AGENTS.md`.
+Runs all six launch models (Coder, Ornith 1.5, Nemotron 3.5 Bolt, Inkling 2 Mini + DSpark, Ministral 3 14B, and
+Kolibri 1.1); every matrix runs in our own CUDA GEMM kernels (no `cuBLASLt` dependency). Default fatbinary:
+`-DTONA_CUDA_ARCHS="80;86;89;120"`. Build, checks, and safety rules: `engine/backends/cuda/AGENTS.md`.
 
 Phase 0 was measured on an RTX 5060 Ti 16 GB (`sm_120`, CUDA 13.2, headless Linux, PCIe 4.0 x8) in
 [2026-11-28-cuda-phase0-rtx5060ti.md](../../research/measurements/2026-11-28-cuda-phase0-rtx5060ti.md); architecture
 proposal: [43-cuda-backend-proposal.md](../../research/43-cuda-backend-proposal.md). Marks: [V] read, [S] search result only, [M] measured by us, [K]
-general knowledge (2026-11-28).
+general knowledge.
 
-Toolkit: CUDA 13.0 is the minimum (`find_package(CUDAToolkit 13.0 REQUIRED)`); the backend was built and tested with 13.0.88 (RTX 4090 VM), 13.2 (RTX 5060 Ti VM), 13.4 and 13.5 (GB10), and no older toolkit.
+Toolkit: CUDA 12.6 is the minimum (`find_package(CUDAToolkit 12.6 REQUIRED)`); the backend is tested across CUDA 12.6, 12.8, 13.0, 13.2, 13.4, and 13.5.
 
 Classes: [pc-12gb-vram.md](../hardware/pc-12gb-vram.md), [pc-16gb-vram.md](../hardware/pc-16gb-vram.md),
 [pc-24gb-and-larger.md](../hardware/pc-24gb-and-larger.md).
@@ -95,11 +95,14 @@ written when the program ends); `TONA_IK_GRAPH_OFF=1` runs the kernels one by on
 4. 12 GB and PCIe 4.0: is CPU compute of missing experts faster than streaming (DDR4 about 40 GB/s [K])? PCIe 4.0 x8 measured **14.27 GB/s** [M], so even DDR4 CPU compute beats streaming by ~2.8x.
 5. Which int8 against f16 tensor-core ratio do consumer cards give at sustained clock? Measured on RTX 5060 Ti (2,910 MHz) [M]: `int8 -> i32` **215.5 TOPS** vs `f16 -> f32` **53.9 TFLOPS** (4.0x) and `f16 -> f16` **107.7 TFLOPS** (2.0x); `cuBLASLt` FP8 **191.9 TFLOPS**; `mxf4` FP4 **430.3 TFLOPS** (`sm_120a`).
 
-## First steps
+## Build and test
 
-1. `python3 tools/hw_report.py`; open the class file for your VRAM and RAM.
-2. Phase 0 micro-benchmarks in `bench/cuda/` (list of `research/measurements/2026-10-22-micro.md`): bandwidth, `mma` peaks
-   for f16, int8, fp8 where present, launch, cooperative grid barrier, host flag latency, PCIe, kernel timeout attribute.
-3. Write the proposal; the human decides between persistent kernel and graph.
-4. M0: expert and dense matvec for your model's formats; compare with llama.cpp `mmq` on the same card (setup named).
-5. M1 on the small tier that fits resident; the gates in the blueprint.
+```sh
+cmake -S engine -B work/build/cuda -G Ninja -DTONA_BACKEND_HIP=OFF -DTONA_BACKEND_CUDA=ON
+cmake --build work/build/cuda
+ctest --test-dir work/build/cuda -R cuda --output-on-failure
+```
+
+- Run `python3 tools/hw_report.py` and compare against the class file for your VRAM and RAM.
+- Do not start a second CUDA backend; contribute to `engine/backends/cuda/` through its issue.
+- Selection: `engine/core/registry.h` (`--backend cuda|auto`, `TONA_BACKEND`); details in [backends/README.md](README.md#selection).

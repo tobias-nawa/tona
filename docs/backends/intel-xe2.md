@@ -3,7 +3,7 @@
 Candidate backend for Intel Arc Battlemage (Xe2-HPG), first the **Arc Pro B70** (32 GB GDDR6, 608 GB/s, 32 Xe cores, 256 XMX
 engines, 367 INT8 TOPS dense, PCIe 5.0 x16, 160 to 290 W). Follow [blueprint.md](blueprint.md); evidence with
 sources: [research/48-intel-xe2.md](../../research/48-intel-xe2.md). Nothing here has been run by us on Intel hardware. Marks: [V]
-read, [S] search result only, [K] general knowledge, [D] derived (2026-11-14). Classes: [pc-12gb-vram.md](../hardware/pc-12gb-vram.md)
+read, [S] search result only, [K] general knowledge, [D] derived. Classes: [pc-12gb-vram.md](../hardware/pc-12gb-vram.md)
 (B580), [pc-24gb-and-larger.md](../hardware/pc-24gb-and-larger.md) (B60 24 GB, B70 32 GB).
 
 ## Short answer
@@ -13,7 +13,7 @@ read, [S] search result only, [K] general knowledge, [D] derived (2026-11-14). C
 | Route | native SYCL (DPC++) kernels, Level Zero on the host where SYCL's queue gets in the way. Vulkan ([vulkan.md](vulkan.md)) is the reach route: about 1.5 to 2x slower decode in the one engine with both, no persistent kernel |
 | Make-or-break | `xe` does not kill long-running kernels (kernel and runtime source [V]); a spin on a CPU-written flag in host memory is **undocumented, atomics unsupported on discrete GPUs** [V]; grid-wide barrier only as experimental SYCL `root_group` with unstated co-residency [V]. With every expert resident on 32 GB only the barrier is needed. Phase 0 tests 1 to 3 settle it |
 | Estimate, decode with MTP, large model resident, one B70 | **80 to 190 tok/s, central 110 to 150** ([method](../hardware/pc-24gb-and-larger.md#estimates)); prefill roughly 1,700 to 3,500 tok/s, unmeasured |
-| Tier | 3 ([backends/README.md](README.md#tiers)), off by default, needs a named owner with the card |
+| Tier | Experimental ([backends/README.md](README.md#tiers)), off by default, needs a named owner with the card |
 
 ## Route options
 

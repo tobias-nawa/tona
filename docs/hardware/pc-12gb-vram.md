@@ -35,8 +35,7 @@ ROCm support list: <https://rocm.docs.amd.com/en/latest/release/gpu_os_support.h
 | 32 GB | page cache plus NVMe, slow | Gyro-Coder (21.4 GB): 10 GB VRAM plus 12 GB RAM; 27B IQ3_XXS (10.1 GB) only at 32K context or less (KV 1.07 GB) | **Groot-19B IQ4_XS** (10.9 GB) with 2 GB in RAM; Ornith IQ3_XXS (15.3 GB) with 5 GB in RAM |
 | 16 GB | not recommended | Gyro-Coder possible with 10 GB in RAM | **recommended**: Groot IQ4_XS; Ornith IQ3_XXS |
 
-Sizes: research/21, "Model tiers" [V]; quality is unmeasured by us. The small tier needs the qwen35moe path, Gyro-Coder
-the trellis dequant kernel.
+Measured on RTX 4070 12 GB ([2026-12-03-cuda-rtx4070-12gb-suite.md](../../research/measurements/2026-12-03-cuda-rtx4070-12gb-suite.md), [2026-12-03-cuda-rtx4070-12gb-inkling-offload.md](../../research/measurements/2026-12-03-cuda-rtx4070-12gb-inkling-offload.md)): Ornith 1.5 (113 tok/s), Inkling 2 Mini with host-RAM offload (81 tok/s), Nemotron 3.5 Bolt (61 tok/s), and Ministral 3 14B (54 tok/s, resident) all run on 12 GB cards. On 8 GB cards, Ornith 1.5 runs via MoE offload (39 tok/s on RTX 4060 Ti 8 GB, [2026-12-03-cuda-rtx4060ti-8gb.md](../../research/measurements/2026-12-03-cuda-rtx4060ti-8gb.md)).
 
 ## Expert strategy
 

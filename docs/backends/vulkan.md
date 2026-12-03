@@ -2,7 +2,7 @@
 
 A possible compute backend in Vulkan for NVIDIA, AMD (including RDNA2 and RDNA3 without a ROCm route) and Intel Arc: a real
 option for reach, a weak one for the speed Tona is built for. Follow [blueprint.md](blueprint.md) if you
-take it on. Nothing here has been run by us. Marks: [V] read, [S] search result only, [K] general knowledge (2026-11-11).
+take it on. Nothing here has been run by us. Marks: [V] read, [S] search result only, [K] general knowledge.
 
 ## Advantages
 

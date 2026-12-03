@@ -27,6 +27,8 @@ Qwen3-Next 80B): a full RAM degrades into swap up to a kernel panic, even with `
 | Tier | 24 GB | 16 GB |
 |---|---|---|
 | Large (ISTA Coder IQ1_M, 58.4 GB) | **not recommended**: arena 7 to 9 GB = 28 to 36 % of the experts | no |
+| Small: Ministral 3 14B Instruct (`Q4_K_M`, 8.2 GB) | yes, resident | yes, resident (15 tok/s measured on M1 Max, [2026-12-03-ministral3-metal.md](../../research/measurements/2026-12-03-ministral3-metal.md)) |
+| Small: Inkling 2 Mini (`IQ3_S`, 11.9 GB) | yes, resident | tight (fits at short context with offload) |
 | Medium: Gyro-Coder 21.4 GB (23.5 GB at 128K) | no; with a raised limit at short context only | no |
 | Medium: Qwen3.8-27B IQ3_XXS 10.1 GB, KV 1.1 GB at 32K, 4.3 GB at 128K | yes (14.5 GB at 128K, tight) | 32K context only (11.2 GB), at the limit |
 | Small: Ornith-1.5-35B-A3B IQ3_XXS 15.3 GB plus KV | yes, 16.7 GB at 128K | no (Q2-class 12.5 GB plus KV exceeds the budget) |

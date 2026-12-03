@@ -6,10 +6,12 @@ Golden checks, kernels and speed proofs: [verification.md](verification.md).
 
 | Test | Needs | CI | Locally |
 |---|---|---|---|
-| C++ unit tests (ctest label `unit`) | a compiler | `engine-cpu-tests` | `just test` |
-| the same with ASan and UBSan | nothing | `engine-sanitizers` | `just sanitize` |
+| C++ unit tests (ctest label `unit`) | a compiler | `engine-cpu-tests`, `ubuntu-no-gpu`, `engine-macos`, `engine-windows`, `engine-windows-cuda`, `engine-openssl4` | `just test` |
+| mini-model token check (`tona-ref`, `cpu` backend) | a compiler | `mini-tokens`, `e2e-cpu` | `just test` |
+| C++ unit tests with ASan and UBSan | nothing | `engine-sanitizers` | `just sanitize` |
 | Python tests of gates and tools (`tools/tests`) | pinned tools | `coverage` | `just test` |
 | installer tests (`installer/tests`) | nothing | `installer` in `check.yml` | `just test` |
+| `tona-app` Go and browser UI tests | pinned Go / Chromium | `ui-app` | `just test`, `just test-ui` |
 | tests with the model (`model_shapes`, `cpu_experts`, `chat_vs_jinja`, `chat_tokens`, tokenizer and dequantization against llama.cpp) | model, partly llama.cpp | no | `just test-gpu` |
 | golden checks, `expert_bitexact`, speed | GPU and model | no: the maintainer sets `gpu-golden` | [verification.md](verification.md) |
 

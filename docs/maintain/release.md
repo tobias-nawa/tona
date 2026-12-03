@@ -51,7 +51,7 @@ Windows (x86-64, NVIDIA CUDA, compute capability 8.0+, experimental): prefix `wi
 |---|---|---|
 | `windows-x86_64-cuda-tona-server.exe` | `bin/tona-server.exe` | CUDA backend, fatbinary for sm_80, sm_89, sm_120; the manifest check requires this name |
 | `windows-x86_64-cuda-tona.exe` | `bin/tona.exe` | setup, control centre, updater; OpenSSL linked statically |
-| `windows-x86_64-cuda-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, OpenSSL, notes on the CUDA runtime, cuBLASLt and the Visual C++ runtime |
+| `windows-x86_64-cuda-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, OpenSSL, notes on the CUDA runtime and the Visual C++ runtime |
 
 The Mac has no `runtime/`, and neither has Windows. When no Apple Developer ID secrets are configured, macOS programs are
 signed ad hoc and browser downloads need `xattr -d com.apple.quarantine ./tona` (`docs/use/macos.md`). Homebrew packages are unpinned, so the attestation is the proof there
@@ -93,7 +93,6 @@ OpenSSL 3.5.10 (static libraries from the pinned tarball, `scripts/ci-openssl-wi
 | Windows system DLLs | Windows | n/a |
 | `nvcuda.dll` | NVIDIA display driver | no GPU, `tona setup` finds no backend |
 | `vcomp140.dll` (OpenMP) | Visual C++ Redistributable | `tona.exe` installs it from Microsoft (`installer/core/vcredist.cpp`: signature check, then run, administrator rights asked by Windows) |
-| `cublasLt64_13.dll` (loaded at run time, not imported) | the user's CUDA Toolkit | `tona-server.exe` runs its own kernels (`engine/backends/cuda/dll_search.h`: absolute paths only) |
 
 The build runs `dumpbin /dependents` on both programs through `scripts/release_imports.py` and fails on any other DLL.
 A file that may ship later (after its licence is cleared) is added in two places: `RELEASE_DLLS` in
@@ -199,8 +198,7 @@ computed from the log since the last `vX.Y.Z` tag.
    your editor. Anything you did not make yourself: do not sign.
 5. **Test.** Install the draft into a scratch `~/.local/share/tona`, start `tona-server`, run `scripts/golden.sh compare`.
    On a Mac: `macos-arm64-tona`, `tona start`, one request (Metal library found, no Homebrew path left). On Windows (clean
-user, no CUDA Toolkit): `windows-x86_64-cuda-tona.exe`, setup, `tona start`, one request, `tona status`; then with a CUDA
-Toolkit that has cuBLASLt: the log line "cuBLASLt: loaded".
+   user, no CUDA Toolkit): `windows-x86_64-cuda-tona.exe`, setup, `tona start`, one request, `tona status`.
 6. **Sign and publish:** `scripts/release-sign.sh vX.Y.Z --seq N` (`--expires-days D` default 180, `--severity
    security`). It checks attestations, hashes and `seq`, writes `manifest.json`, asks for the key password, verifies
    against the key compiled into `tona`, uploads, asks again, publishes and verifies the published files.

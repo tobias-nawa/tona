@@ -15,7 +15,7 @@ To run the engine: Linux with the amdgpu driver, access to `/dev/kfd` (group `re
 - about 12 GB of free disk space for the ROCm toolchain (`just lint` needs it for clang-tidy).
 
 Without a supported GPU run `scripts/setup.sh --no-gpu`: same toolchain and gate tools, no step that needs the device.
-macOS: [macos.md](../use/macos.md).
+Other platforms: [Linux NVIDIA](../install.md#linux-nvidia), [Windows](../use/windows.md), [macOS](../use/macos.md).
 
 ## First build
 
@@ -34,7 +34,7 @@ and links an existing download). Or run the guided installer from the checkout; 
 optionally sets up the service and the `tona` command:
 
 ```sh
-work/build/engine/tona setup                 # guided (TUI), six pages, every page pre-filled (after just build)
+work/build/engine/tona setup                 # guided (TUI), four steps, every step pre-filled (after just build)
 ```
 
 In a checkout it works on the checkout and writes `work/tona.conf` (read by `just`, the service and `tona`); `--release`
@@ -61,7 +61,7 @@ server uses port 8662 (8080 clashes with other dev servers); `just run` and `jus
 | every day | `just build` | build the engine |
 | every day | `just fmt` | clang-format, ruff format and gofmt on changed files |
 | every day | `just lint` | all gates on your changes since `origin/main` |
-| every day | `just test` | everything without GPU and model, what CI runs: unit tests, mini-model token check, pytest, installer tests, tona-app tests and cross-compile check |
+| every day | `just test` | everything without GPU and model, what CI runs: unit tests, mini-model token check, pytest, installer tests, `tona-app` and `tona-parse` tests, and cross-compile check |
 | every day | `just test-gpu` | all tests with GPU and model, then the API test (agent round through both APIs) against its own server on a free port |
 | every day | `just ready` | before review: `lint`, `test`, `test-gpu` when GPU and model are here, and the checks `tools/select_checks.py` names |
 | run | `just run [options]` | server from the build in the foreground, 256K context (KV cache then in RAM), free port; options go to `tona-server`; smaller: `just ctx=65536 run` |
