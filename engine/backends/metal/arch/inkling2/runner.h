@@ -4,6 +4,7 @@
 #include <memory>
 #include <vector>
 
+#include "backends/metal/arch/inkling2/dspark.h"
 #include "backends/metal/arch/inkling2/pass.h"
 #include "core/backend.h"
 
@@ -26,9 +27,16 @@ struct Slot {
     std::vector<int32_t> pass;
 };
 
+struct RunnerCfg {
+    int64_t max_ctx = 8192;
+    int seqs = 1;
+    int chunk = 512;
+    const Gguf* drafter = nullptr;
+};
+
 class Runner {
 public:
-    Runner(Device& dev, Weights& w, const Inkling2LoopModel& m, int64_t max_ctx, int seqs, int chunk);
+    Runner(Device& dev, Weights& w, const Inkling2LoopModel& m, const RunnerCfg& cfg);
 
     void use(int s);
     int slot() const { return cur_; }
@@ -38,10 +46,13 @@ public:
     const Slot& cur() const { return *slots_[cur_]; }
     const Slot& at(int s) const;
     uint64_t router_nans() const { return nans_; }
+    bool has_dspark() const { return dspark_ != nullptr; }
+    uint64_t dspark_bytes() const { return dspark_ ? dspark_->vram_bytes() : 0; }
 
     const float* forward(const int* slots, const int* n, int k, const int32_t* tok);
     void commit(int m);
     void prefill(const int32_t* tok, int n, std::vector<float>* nll);
+    void draft(int m, int32_t anchor, const float* emb, int nb, std::vector<int32_t>& toks, std::vector<float>& probs);
 
     void reset();
     void save_state();
@@ -70,6 +81,8 @@ private:
     uint64_t nans_ = 0;
     Buf logits_;
     std::vector<std::unique_ptr<Slot>> slots_;
+    std::unique_ptr<DSpark> dspark_;
+    int last_feat_stride_ = 0;
 };
 
 }  // namespace tona::metal::ink

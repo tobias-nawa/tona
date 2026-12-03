@@ -28,4 +28,5 @@ using namespace metal;
 #include "lilicorr.metal"
 #include "kolibri.metal"
 #include "inkling.metal"
+#include "dspark.metal"
 // clang-format on

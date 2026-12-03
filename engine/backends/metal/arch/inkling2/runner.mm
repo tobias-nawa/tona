@@ -55,17 +55,22 @@ Layout layout_of(const Inkling2Hparams& h, const Pass& pass) {
 
 }  // namespace
 
-Runner::Runner(Device& dev, Weights& w, const Inkling2LoopModel& m, int64_t max_ctx, int seqs, int chunk)
+Runner::Runner(Device& dev, Weights& w, const Inkling2LoopModel& m, const RunnerCfg& cfg)
     : dev_(dev),
-      pass_(dev, w, m, max_ctx, chunk),
+      pass_(dev, w, m, cfg.max_ctx, cfg.chunk),
       layout_(layout_of(m.hp(), pass_)),
-      max_ctx_(max_ctx),
+      max_ctx_(cfg.max_ctx),
       vocab_(m.hp().vocab),
-      chunk_(chunk) {
+      chunk_(cfg.chunk) {
     logits_ = dev.floats((uint64_t)BMAX * backend::SMAX * vocab_);
-    for (int i = 0; i < seqs; i++) {
+    for (int i = 0; i < cfg.seqs; i++) {
         slots_.push_back(std::make_unique<Slot>());
         slots_.back()->st = pass_.make_state();
+    }
+    if (cfg.drafter) {
+        dspark_ =
+            std::make_unique<DSpark>(dev_, *cfg.drafter, max_ctx_, (int64_t)m.hp().vocab_real, (int64_t)vocab_, chunk_);
+        pass_.set_feat_targets(dspark_->target_layers());
     }
 }
 
@@ -97,6 +102,7 @@ void Runner::run(Slot& s, const int32_t* tok, int nb, const Buf& logits) {
     const uint32_t n = pass_.router_nans();
     nans_ += n;
     nan::report("router logits", n, "position " + std::to_string(s.pos));
+    last_feat_stride_ = nb;
 }
 
 void Runner::run_batch(const int* slots, const int* n, int k, const int32_t* tok) {
@@ -206,9 +212,20 @@ void Runner::prefill(const int32_t* tok, int n, std::vector<float>* nll) {
         const uint32_t nr = pass_.router_nans();
         nans_ += nr;
         nan::report("router logits", nr, "position " + std::to_string(s.pos));
+        if (dspark_) dspark_->inject(pass_.feat_buf(), nb, nb, s.pos);
+        last_feat_stride_ = nb;
         s.tokens.insert(s.tokens.end(), tok + done, tok + done + nb);
         s.pos += nb, done += nb;
     }
+}
+
+void Runner::draft(int m, int32_t anchor, const float* emb, int nb, std::vector<int32_t>& toks,
+                   std::vector<float>& probs) {
+    if (!dspark_) throw std::runtime_error("Metal backend (inkling2_loop): draft without DSpark drafter");
+    dev_.touch();
+    const Slot& s = cur();
+    if (m > 0) dspark_->inject(pass_.feat_buf(), m, last_feat_stride_, s.pos - m);
+    dspark_->draft({anchor, emb, s.pos, nb, pass_.lm_head()}, toks, probs);
 }
 
 void Runner::reset() {

@@ -30,18 +30,30 @@ std::string device_name(id<MTLDevice> dev) {
 int seqs_from_env() { return (int)std::clamp<int64_t>(env::integer("TONA_SEQS", 1), 1, backend::SMAX); }
 int chunk_from_env() { return (int)std::clamp<int64_t>(env::integer("TONA_PREFILL_CHUNK", 512) / 32 * 32, 0, 4096); }
 
+const backend::PassCosts& inkling_dspark_costs() {
+    static const backend::PassCosts c = [] {
+        backend::PassCosts p;
+        const double dp[] = {0.0, 20.0, 28.0, 34.0, 40.0, 46.0, 52.0, 58.0, 64.0};
+        for (int i = 0; i <= std::min(backend::BMAX, 8); i++) p.dflash_pass[i] = dp[i];
+        p.dflash_drf = 6.0;
+        p.dflash_gate = false;
+        return p;
+    }();
+    return c;
+}
+
 class Inkling2Backend final : public backend::Backend {
 public:
     Inkling2Backend(const Inkling2LoopModel& m, const backend::CreateOptions& o)
         : w_(dev_, m.gguf()),
-          run_(dev_, w_, m, o.max_ctx > 0 ? o.max_ctx : 8192, seqs_from_env(), chunk_from_env()),
+          run_(dev_, w_, m, {o.max_ctx > 0 ? o.max_ctx : 8192, seqs_from_env(), chunk_from_env(), o.drafter}),
           max_ctx_(o.max_ctx > 0 ? o.max_ctx : 8192),
           vocab_(m.hp().vocab) {
         if (o.mtp) unsupported("an MTP head file");
         run_.set_batch_multi(batch_multi_from_env());
         dev_.keepalive_reads(w_.buffers());
         info_.name = device_name(dev_.dev());
-        info_.vram_bytes = w_.mapped_bytes() + dev_.allocated();
+        info_.vram_bytes = w_.mapped_bytes() + dev_.allocated() + run_.dspark_bytes();
         info_.kv_bytes =
             (uint64_t)run_.seqs() * (2 * run_.layout().ring_bytes + (uint64_t)max_ctx_ * run_.layout().kv_row());
     }
@@ -100,9 +112,20 @@ public:
     int slot() const override { return run_.slot(); }
     void use_slot(int s) override { run_.use(s); }
 
-    void draft(int, const float*, int) override { unsupported("speculative drafting"); }
+    void set_draft_anchor(int32_t tok) override { draft_anchor_ = tok; }
+    void draft(int m, const float* emb, int nb) override {
+        run_.draft(m, draft_anchor_, emb, nb, draft_toks_, draft_probs_);
+    }
     const float* draft_logits() const override { return nullptr; }
     const float* draft_gate() const override { return nullptr; }
+    bool draft_lilicorr_result(std::vector<int32_t>& tokens, std::vector<float>& probs) const override {
+        if (!run_.has_dspark() || draft_toks_.empty()) return false;
+        tokens = draft_toks_, probs = draft_probs_;
+        return true;
+    }
+    const backend::PassCosts* pass_costs() const override {
+        return run_.has_dspark() ? &inkling_dspark_costs() : nullptr;
+    }
 
     bool has_mtp() const override { return false; }
     backend::MtpPick mtp_fill(int32_t) override { unsupported("the MTP layer"); }
@@ -121,6 +144,9 @@ private:
     uint32_t vocab_;
     backend::Info info_;
     backend::Stats stats_;
+    int32_t draft_anchor_ = 0;
+    std::vector<int32_t> draft_toks_;
+    std::vector<float> draft_probs_;
 };
 
 }  // namespace
