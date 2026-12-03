@@ -78,7 +78,10 @@ inline VramPlan plan_vram(const VramBudget& b) {
     p.max_ctx = ctx;
     p.vram_experts_per_layer = vram_e;
     p.n_expert = b.n_expert;
-    p.vram_expert_bytes = (size_t)((__int128)b.expert_weights * vram_e / b.n_expert);
+    const auto q = static_cast<uint64_t>(b.expert_weights / b.n_expert);
+    const auto r = static_cast<uint64_t>(b.expert_weights % b.n_expert);
+    p.vram_expert_bytes = static_cast<size_t>(q * static_cast<uint64_t>(vram_e) +
+                                              (r * static_cast<uint64_t>(vram_e)) / static_cast<uint64_t>(b.n_expert));
     p.host_expert_bytes = (size_t)b.expert_weights - p.vram_expert_bytes;
     return p;
 }
