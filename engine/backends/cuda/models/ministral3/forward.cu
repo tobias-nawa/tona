@@ -1,0 +1,385 @@
+#include <algorithm>
+#include <cstring>
+#include <stdexcept>
+
+#include "backends/cuda/kernels/ik_gemm.h"
+#include "backends/cuda/kernels/matvec.h"
+#include "backends/cuda/kernels/nh_fattn_128.h"
+#include "backends/cuda/models/ministral3/forward.h"
+#include "backends/cuda/models/ministral3/kernels.h"
+#include "core/backend.h"
+#include "gguf/quant.h"
+#include "models/ref/ref_ops.h"
+
+namespace tona::cuda::ministral3 {
+
+namespace {
+
+size_t align256(size_t n) { return (n + 255u) & ~size_t{255}; }
+
+bool is_ik_gemm_type(uint32_t t) {
+    return t == 8 || t == 12 || t == 13 || t == 14 || (t >= 16 && t <= 23) || t == 40 || t == 42;
+}
+
+size_t tensor_arena_bytes(const TensorInfo& t, bool as_f32_1d) {
+    return align256(as_f32_1d ? static_cast<size_t>(t.dims[0]) * sizeof(float) : t.bytes);
+}
+
+WeightView upload_weight(const TensorInfo& t, uint8_t* arena_base, size_t& off, cudaStream_t st) {
+    WeightView w;
+    w.ptr = arena_base + off;
+    w.type = t.type;
+    w.in = static_cast<int>(t.dims[0]);
+    w.out = static_cast<int>(t.dims[1]);
+    w.row_bytes = static_cast<int64_t>(type_row_bytes(t.type, w.in));
+    cuda_check(cudaMemcpyAsync(arena_base + off, t.data, t.bytes, cudaMemcpyHostToDevice, st), "upload weight");
+    off += align256(t.bytes);
+    return w;
+}
+
+const float* upload_norm(const TensorInfo& t, uint8_t* arena_base, size_t& off, cudaStream_t st) {
+    const std::vector<float> f = ref::dequant(t, 0, static_cast<int64_t>(t.dims[0]));
+    float* dst = reinterpret_cast<float*>(arena_base + off);
+    cuda_check(cudaMemcpyAsync(dst, f.data(), f.size() * sizeof(float), cudaMemcpyHostToDevice, st), "upload norm");
+    off += align256(f.size() * sizeof(float));
+    return dst;
+}
+
+}  // namespace
+
+size_t Forward::kv_row_bytes(const Mistral3Hparams& h) {
+    return static_cast<size_t>(h.n_layer) * 2 * h.n_head_kv * h.head_dim * sizeof(__half);
+}
+
+size_t Forward::weight_bytes(const Mistral3Model& m) {
+    size_t total = tensor_arena_bytes(*m.output_norm(), true) + tensor_arena_bytes(*m.output(), false);
+    for (const Mistral3Layer& L : m.layers()) {
+        total += tensor_arena_bytes(*L.attn_norm, true) + tensor_arena_bytes(*L.ffn_norm, true);
+        total += tensor_arena_bytes(*L.attn_q, false) + tensor_arena_bytes(*L.attn_k, false);
+        total += tensor_arena_bytes(*L.attn_v, false) + tensor_arena_bytes(*L.attn_output, false);
+        total += tensor_arena_bytes(*L.ffn_gate, false) + tensor_arena_bytes(*L.ffn_up, false);
+        total += tensor_arena_bytes(*L.ffn_down, false);
+    }
+    return total;
+}
+
+Forward::Forward(const Mistral3Model& m, int64_t max_ctx) : m_(m), h_(m.hp()), max_ctx_(max_ctx) {
+    cuda_check(cudaStreamCreate(&st_), "cudaStreamCreate");
+    alloc_and_upload_weights();
+    alloc_buffers();
+    cuda_check(cudaStreamSynchronize(st_), "init sync");
+}
+
+Forward::~Forward() {
+    if (dec_graph_) cudaGraphExecDestroy(dec_graph_);
+    if (st_) cudaStreamDestroy(st_);
+}
+
+void Forward::alloc_and_upload_weights() {
+    const size_t wb = weight_bytes(m_);
+    weight_arena_.alloc(wb);
+    uint8_t* base = weight_arena_.as<uint8_t>();
+    size_t off = 0;
+    wide_types_ok_ = (h_.head_dim == 128) && (h_.d % 32 == 0) && (h_.d_ff % 32 == 0);
+    layers_.resize(h_.n_layer);
+    for (uint32_t l = 0; l < h_.n_layer; ++l) {
+        const Mistral3Layer& src = m_.layers()[l];
+        LayerWeights& dst = layers_[l];
+        dst.attn_norm = upload_norm(*src.attn_norm, base, off, st_);
+        dst.ffn_norm = upload_norm(*src.ffn_norm, base, off, st_);
+        dst.q = upload_weight(*src.attn_q, base, off, st_);
+        dst.k = upload_weight(*src.attn_k, base, off, st_);
+        dst.v = upload_weight(*src.attn_v, base, off, st_);
+        dst.o = upload_weight(*src.attn_output, base, off, st_);
+        dst.gate = upload_weight(*src.ffn_gate, base, off, st_);
+        dst.up = upload_weight(*src.ffn_up, base, off, st_);
+        dst.down = upload_weight(*src.ffn_down, base, off, st_);
+        wide_types_ok_ = wide_types_ok_ && is_ik_gemm_type(dst.q.type) && is_ik_gemm_type(dst.k.type) &&
+                         is_ik_gemm_type(dst.v.type) && is_ik_gemm_type(dst.o.type) && is_ik_gemm_type(dst.gate.type) &&
+                         is_ik_gemm_type(dst.up.type) && is_ik_gemm_type(dst.down.type);
+    }
+    out_norm_ = upload_norm(*m_.output_norm(), base, off, st_);
+    lm_head_ = upload_weight(*m_.output(), base, off, st_);
+    vram_bytes_ += weight_arena_.bytes();
+
+    const std::vector<double> inv = h_.yarn_inv_freqs();
+    inv_freq_dev_.alloc(inv.size() * sizeof(double));
+    cuda_check(
+        cudaMemcpyAsync(inv_freq_dev_.raw(), inv.data(), inv.size() * sizeof(double), cudaMemcpyHostToDevice, st_),
+        "upload inv_freq");
+    vram_bytes_ += inv_freq_dev_.bytes();
+}
+
+void Forward::alloc_buffers() {
+    const size_t kv_per_layer = static_cast<size_t>(max_ctx_) * h_.n_head_kv * h_.head_dim * sizeof(__half);
+    kv_arena_.alloc(static_cast<size_t>(h_.n_layer) * 2 * kv_per_layer);
+    vram_bytes_ += kv_arena_.bytes();
+    kc_.resize(h_.n_layer);
+    vc_.resize(h_.n_layer);
+    uint8_t* kp = kv_arena_.as<uint8_t>();
+    for (uint32_t l = 0; l < h_.n_layer; ++l) {
+        kc_[l] = reinterpret_cast<__half*>(kp + static_cast<size_t>(l) * 2 * kv_per_layer);
+        vc_[l] = reinterpret_cast<__half*>(kp + (static_cast<size_t>(l) * 2 + 1) * kv_per_layer);
+    }
+
+    const size_t nc = kM3PrefillChunk;
+    const size_t qd = static_cast<size_t>(h_.n_head) * h_.head_dim;
+    const size_t kvd = static_cast<size_t>(h_.n_head_kv) * h_.head_dim;
+    const size_t max_in = std::max<size_t>({h_.d, h_.d_ff, qd});
+    auto alloc_dev = [&](DevBuf& b, size_t bytes) {
+        b.alloc(bytes);
+        vram_bytes_ += b.bytes();
+    };
+    alloc_dev(pos_dev_, sizeof(int64_t));
+    alloc_dev(x_, nc * h_.d * sizeof(float));
+    alloc_dev(xn_, nc * h_.d * sizeof(float));
+    alloc_dev(q_, nc * qd * sizeof(float));
+    alloc_dev(k_, nc * kvd * sizeof(float));
+    alloc_dev(v_, nc * kvd * sizeof(float));
+    alloc_dev(attn_o_, nc * qd * sizeof(float));
+    alloc_dev(g_, nc * h_.d_ff * sizeof(float));
+    alloc_dev(u_, nc * h_.d_ff * sizeof(float));
+    alloc_dev(act_, nc * h_.d_ff * sizeof(float));
+    alloc_dev(logits_, static_cast<size_t>(backend::BMAX) * h_.vocab * sizeof(float));
+    alloc_dev(x16_, nc * max_in * sizeof(__half));
+    alloc_dev(xq_, static_cast<size_t>(backend::BMAX) * max_in * sizeof(int8_t));
+    alloc_dev(xq_meta_, static_cast<size_t>(backend::BMAX) * ((max_in + 31) / 32) * sizeof(kern::Q8Meta));
+    alloc_dev(part_o_, static_cast<size_t>(backend::BMAX) * h_.n_head * kM3AttnSplits * h_.head_dim * sizeof(float));
+    alloc_dev(part_m_, static_cast<size_t>(backend::BMAX) * h_.n_head * kM3AttnSplits * sizeof(float));
+    alloc_dev(part_s_, static_cast<size_t>(backend::BMAX) * h_.n_head * kM3AttnSplits * sizeof(float));
+
+    host_emb_.alloc(nc * h_.d * sizeof(float));
+    host_pos_.alloc(sizeof(int64_t));
+    host_logits_.alloc(static_cast<size_t>(backend::BMAX) * h_.vocab * sizeof(float));
+}
+
+void Forward::reset() { pos_ = 0; }
+
+void Forward::mv(const WeightView& w, const float* xf, float* y, int nb) {
+    kern::MatvecArgs a{};
+    a.w = w.ptr;
+    a.xq = xq_.as<int8_t>();
+    a.meta = xq_meta_.as<kern::Q8Meta>();
+    a.xf = xf;
+    a.y = y;
+    a.row_bytes = w.row_bytes;
+    a.k = w.in;
+    a.out_rows = w.out;
+    a.n_used = 1;
+    a.nb = nb;
+    a.x_div = 1;
+    kern::launch_matvec(w.type, a, st_);
+}
+
+void Forward::gemm_wide(const WeightView& w, const __half* x16, float* y, int nt) {
+    IkGemmArgs a{};
+    a.w = w.ptr;
+    a.xh = x16;
+    a.y = y;
+    a.row_bytes = w.row_bytes;
+    a.k = w.in;
+    a.out_rows = w.out;
+    a.x_div = 1;
+    a.n_tasks = (nt + 127) / 128;
+    a.dense_n = nt;
+    if (!ik_gemm_launch<128>(w.type, a, a.n_tasks, st_)) {
+        throw std::runtime_error("CUDA mistral3: unsupported wide GEMM type " + std::to_string(w.type));
+    }
+}
+
+void Forward::emit_decode_step(int nb, const int64_t* pos_dev, int64_t pos0, int n_logits) {
+    const int d = static_cast<int>(h_.d), ff = static_cast<int>(h_.d_ff);
+    const int nh = static_cast<int>(h_.n_head), nkv = static_cast<int>(h_.n_head_kv);
+    const int hd = static_cast<int>(h_.head_dim), nrot = static_cast<int>(h_.n_rot);
+    float* xd = x_.as<float>();
+    float* xnd = xn_.as<float>();
+    int8_t* xqd = xq_.as<int8_t>();
+    kern::Q8Meta* md = xq_meta_.as<kern::Q8Meta>();
+    for (uint32_t l = 0; l < h_.n_layer; ++l) {
+        const LayerWeights& L = layers_[l];
+        kern::launch_rmsnorm_q8({xd, L.attn_norm, xnd, xqd, md, d, h_.rms_eps}, nb, st_);
+        mv(L.q, xnd, q_.as<float>(), nb);
+        mv(L.k, xnd, k_.as<float>(), nb);
+        mv(L.v, xnd, v_.as<float>(), nb);
+        launch_rope_kv(
+            {q_.as<float>(), k_.as<float>(), v_.as<float>(), kc_[l], vc_[l], inv_freq_dev_.as<double>(), pos_dev, nh,
+             nkv, hd, nrot, nb, pos0, static_cast<int64_t>(h_.yarn_orig_ctx), h_.attn_temp_scale},
+            st_);
+        launch_attn_decode({q_.as<float>(), kc_[l], vc_[l], part_o_.as<float>(), part_m_.as<float>(),
+                            part_s_.as<float>(), attn_o_.as<float>(), pos_dev, nh, nkv, hd, nb, kM3AttnSplits, pos0},
+                           st_);
+        kern::launch_quantize_q8(attn_o_.as<float>(), xqd, md, nh * hd, nb, st_);
+        mv(L.o, attn_o_.as<float>(), xnd, nb);
+        kern::launch_rmsnorm_q8({nullptr, L.ffn_norm, xnd, xqd, md, d, h_.rms_eps, xd, xnd}, nb, st_);
+        mv(L.gate, xnd, g_.as<float>(), nb);
+        mv(L.up, xnd, u_.as<float>(), nb);
+        launch_swiglu(g_.as<float>(), u_.as<float>(), act_.as<float>(), nullptr, static_cast<int64_t>(nb) * ff, st_);
+        kern::launch_quantize_q8(act_.as<float>(), xqd, md, ff, nb, st_);
+        mv(L.down, act_.as<float>(), xnd, nb);
+        launch_add(xd, xnd, static_cast<int64_t>(nb) * d, st_);
+    }
+    if (n_logits > 0) {
+        const float* tail_x = xd + static_cast<size_t>(nb - n_logits) * d;
+        kern::launch_rmsnorm_q8({tail_x, out_norm_, xnd, xqd, md, d, h_.rms_eps}, n_logits, st_);
+        mv(lm_head_, xnd, logits_.as<float>(), n_logits);
+    }
+}
+
+void Forward::ensure_decode_graph() {
+    if (dec_graph_) return;
+    cudaGraph_t graph = nullptr;
+    cuda_check(cudaStreamBeginCapture(st_, cudaStreamCaptureModeRelaxed), "graph begin capture");
+    emit_decode_step(1, pos_dev_.as<int64_t>(), 0, 1);
+    cuda_check(cudaStreamEndCapture(st_, &graph), "graph end capture");
+    cuda_check(cudaGraphInstantiate(&dec_graph_, graph, nullptr, nullptr, 0), "graph instantiate");
+    cudaGraphDestroy(graph);
+}
+
+void Forward::run_decode_one(int32_t tok, int n_logits, float* logits_out) {
+    const std::vector<float> e = ref::dequant(*m_.tok_embd(), tok, h_.d);
+    std::memcpy(host_emb_.as<float>(), e.data(), static_cast<size_t>(h_.d) * sizeof(float));
+    *host_pos_.as<int64_t>() = pos_;
+    cuda_check(cudaMemcpyAsync(x_.raw(), host_emb_.as<float>(), static_cast<size_t>(h_.d) * sizeof(float),
+                               cudaMemcpyHostToDevice, st_),
+               "copy emb");
+    cuda_check(cudaMemcpyAsync(pos_dev_.raw(), host_pos_.as<int64_t>(), sizeof(int64_t), cudaMemcpyHostToDevice, st_),
+               "copy pos");
+    if (n_logits == 1) {
+        ensure_decode_graph();
+        cuda_check(cudaGraphLaunch(dec_graph_, st_), "graph launch");
+        const size_t lb = static_cast<size_t>(h_.vocab) * sizeof(float);
+        cuda_check(cudaMemcpyAsync(host_logits_.as<float>(), logits_.raw(), lb, cudaMemcpyDeviceToHost, st_),
+                   "copy logits");
+        cuda_check(cudaStreamSynchronize(st_), "decode sync");
+        std::memcpy(logits_out, host_logits_.as<float>(), lb);
+    } else {
+        emit_decode_step(1, nullptr, pos_, 0);
+        cuda_check(cudaStreamSynchronize(st_), "decode emb sync");
+    }
+    pos_ += 1;
+}
+
+void Forward::run_narrow_batch(const int32_t* tokens, int n, int n_logits, float* logits_out) {
+    for (int off = 0; off < n; off += backend::BMAX) {
+        const int c = std::min(backend::BMAX, n - off);
+        const int rem_after = n - (off + c);
+        const int nl = std::max(0, std::min(c, n_logits - rem_after));
+        float* dst = nl > 0 ? logits_out + static_cast<size_t>(n_logits - rem_after - nl) * h_.vocab : nullptr;
+        if (c == 1) {
+            run_decode_one(tokens[off], nl, dst);
+            continue;
+        }
+        float* he = host_emb_.as<float>();
+        for (int t = 0; t < c; ++t) {
+            const std::vector<float> e = ref::dequant(*m_.tok_embd(), tokens[off + t], h_.d);
+            std::memcpy(he + static_cast<size_t>(t) * h_.d, e.data(), static_cast<size_t>(h_.d) * sizeof(float));
+        }
+        cuda_check(
+            cudaMemcpyAsync(x_.raw(), he, static_cast<size_t>(c) * h_.d * sizeof(float), cudaMemcpyHostToDevice, st_),
+            "copy batch emb");
+        emit_decode_step(c, nullptr, pos_, nl);
+        if (nl > 0) {
+            const size_t lb = static_cast<size_t>(nl) * h_.vocab * sizeof(float);
+            cuda_check(cudaMemcpyAsync(host_logits_.as<float>(), logits_.raw(), lb, cudaMemcpyDeviceToHost, st_),
+                       "copy batch logits");
+            cuda_check(cudaStreamSynchronize(st_), "batch sync");
+            std::memcpy(dst, host_logits_.as<float>(), lb);
+        } else {
+            cuda_check(cudaStreamSynchronize(st_), "batch emb sync");
+        }
+        pos_ += c;
+    }
+}
+
+void Forward::run_wide(const int32_t* tokens, int n, int n_logits, float* logits_out) {
+    const int d = static_cast<int>(h_.d), ff = static_cast<int>(h_.d_ff);
+    const int nh = static_cast<int>(h_.n_head), nkv = static_cast<int>(h_.n_head_kv);
+    const int hd = static_cast<int>(h_.head_dim), nrot = static_cast<int>(h_.n_rot);
+    float* he = host_emb_.as<float>();
+    for (int t = 0; t < n; ++t) {
+        const std::vector<float> e = ref::dequant(*m_.tok_embd(), tokens[t], h_.d);
+        std::memcpy(he + static_cast<size_t>(t) * d, e.data(), static_cast<size_t>(d) * sizeof(float));
+    }
+    cuda_check(cudaMemcpyAsync(x_.raw(), he, static_cast<size_t>(n) * d * sizeof(float), cudaMemcpyHostToDevice, st_),
+               "copy wide emb");
+    float* xd = x_.as<float>();
+    float* xnd = xn_.as<float>();
+    __half* x16d = x16_.as<__half>();
+    for (uint32_t l = 0; l < h_.n_layer; ++l) {
+        const LayerWeights& L = layers_[l];
+        launch_rmsnorm_f16({xd, L.attn_norm, x16d, d, n, h_.rms_eps}, st_);
+        gemm_wide(L.q, x16d, q_.as<float>(), n);
+        gemm_wide(L.k, x16d, k_.as<float>(), n);
+        gemm_wide(L.v, x16d, v_.as<float>(), n);
+        launch_rope_kv(
+            {q_.as<float>(), k_.as<float>(), v_.as<float>(), kc_[l], vc_[l], inv_freq_dev_.as<double>(), nullptr, nh,
+             nkv, hd, nrot, n, pos_, static_cast<int64_t>(h_.yarn_orig_ctx), h_.attn_temp_scale},
+            st_);
+        kern::launch_gqa_prefill_tc_128(
+            {q_.as<float>(), kc_[l], vc_[l], attn_o_.as<float>(), nh, nkv, hd, static_cast<int>(pos_), n}, st_);
+        launch_f32_to_f16(attn_o_.as<float>(), x16d, static_cast<int64_t>(n) * nh * hd, st_);
+        gemm_wide(L.o, x16d, xnd, n);
+        launch_add(xd, xnd, static_cast<int64_t>(n) * d, st_);
+
+        launch_rmsnorm_f16({xd, L.ffn_norm, x16d, d, n, h_.rms_eps}, st_);
+        gemm_wide(L.gate, x16d, g_.as<float>(), n);
+        gemm_wide(L.up, x16d, u_.as<float>(), n);
+        launch_swiglu(g_.as<float>(), u_.as<float>(), nullptr, x16d, static_cast<int64_t>(n) * ff, st_);
+        gemm_wide(L.down, x16d, xnd, n);
+        launch_add(xd, xnd, static_cast<int64_t>(n) * d, st_);
+    }
+    for (int t = n - n_logits; t < n; ++t) {
+        kern::launch_rmsnorm_q8({xd + static_cast<size_t>(t) * d, out_norm_, xnd, xq_.as<int8_t>(),
+                                 xq_meta_.as<kern::Q8Meta>(), d, h_.rms_eps},
+                                1, st_);
+        mv(lm_head_, xnd, logits_.as<float>(), 1);
+        float* dst = logits_out + static_cast<size_t>(t - (n - n_logits)) * h_.vocab;
+        cuda_check(cudaMemcpyAsync(dst, logits_.raw(), static_cast<size_t>(h_.vocab) * sizeof(float),
+                                   cudaMemcpyDeviceToHost, st_),
+                   "copy wide logits");
+    }
+    pos_ += n;
+    cuda_check(cudaStreamSynchronize(st_), "wide sync");
+}
+
+void Forward::run(const int32_t* tokens, int n, int n_logits, float* logits_out) {
+    if (n <= 0) return;
+    if (pos_ + n > max_ctx_) throw std::runtime_error("CUDA mistral3: context length exceeded");
+    if (!wide_types_ok_ || n < 16) {
+        run_narrow_batch(tokens, n, n_logits, logits_out);
+        return;
+    }
+    for (int off = 0; off < n; off += kM3PrefillChunk) {
+        const int c = std::min(kM3PrefillChunk, n - off);
+        const int rem_after = n - (off + c);
+        const int nl = std::max(0, std::min(c, n_logits - rem_after));
+        float* out = nl > 0 ? logits_out + static_cast<size_t>(n_logits - rem_after - nl) * h_.vocab : nullptr;
+        run_wide(tokens + off, c, nl, out);
+    }
+}
+
+void Forward::export_kv(uint8_t* dst, int64_t n_pos) const {
+    const size_t bytes = static_cast<size_t>(n_pos) * h_.n_head_kv * h_.head_dim * sizeof(__half);
+    size_t off = 0;
+    for (uint32_t l = 0; l < h_.n_layer; ++l) {
+        cuda_check(cudaMemcpyAsync(dst + off, kc_[l], bytes, cudaMemcpyDeviceToHost, st_), "export k");
+        off += bytes;
+        cuda_check(cudaMemcpyAsync(dst + off, vc_[l], bytes, cudaMemcpyDeviceToHost, st_), "export v");
+        off += bytes;
+    }
+    cuda_check(cudaStreamSynchronize(st_), "export kv sync");
+}
+
+void Forward::import_kv(const uint8_t* src, int64_t n_pos) {
+    const size_t bytes = static_cast<size_t>(n_pos) * h_.n_head_kv * h_.head_dim * sizeof(__half);
+    size_t off = 0;
+    for (uint32_t l = 0; l < h_.n_layer; ++l) {
+        cuda_check(cudaMemcpyAsync(kc_[l], src + off, bytes, cudaMemcpyHostToDevice, st_), "import k");
+        off += bytes;
+        cuda_check(cudaMemcpyAsync(vc_[l], src + off, bytes, cudaMemcpyHostToDevice, st_), "import v");
+        off += bytes;
+    }
+    cuda_check(cudaStreamSynchronize(st_), "import kv sync");
+}
+
+}  // namespace tona::cuda::ministral3
