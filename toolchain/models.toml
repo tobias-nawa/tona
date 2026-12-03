@@ -78,19 +78,47 @@ files = [
 ]
 
 # Inkling 2 Mini, GSQ-RCO IQ3_S (ISTA-DASLab, commit of 2026-11-26, read from the Hugging Face API on 2026-11-30). The
-# model file only: not the mmproj (vision) and not the DSpark drafter (separate files in the same repository). Not
-# offered by default until the HIP path runs; the publisher's use policy is accepted by the user before the download
-# (data/modeldb/policies/thinkingmachines-model-aup.txt). Both repositories have no LICENSE file; the cards name Apache-2.0.
+# model file only: not the mmproj (vision); the DSpark drafter is its own entry below. The publisher's use policy is
+# accepted by the user before the download (data/modeldb/policies/thinkingmachines-model-aup.txt).
 [inkling-2-mini-iq3_s]
 title = "Inkling 2 Mini, GSQ-RCO IQ3_S (ISTA-DASLab quantization of Thinking Machines Lab)"
 kind = "model"
-tested = false     # Tona has no engine path for it yet
+tested = true      # runs in our engine on HIP and CUDA with DSpark (research/measurements/2026-12-02-inkling-dspark-hip.md)
 license = "Apache-2.0 plus the Model Acceptable Use Policy (card and GGUF header; data/modeldb/models/inkling-2-mini.json)"
 quality = "no coding accuracy measured on this quant; vendor numbers are for the official checkpoint"
 repo = "ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF"
 revision = "f0da1097633dd7c2f5733e4077cff861be122245"   # 2026-11-26
+dflash = "dspark-inkling-2-mini-q8_0"    # 3-layer DSpark drafter trained for Inkling 2 Mini
 files = [
   { path = "Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf", size = 11425259648, sha256 = "8a3515374c3cd9b65a1677b17e805bb1e32df8e98756e5f0d2fe1837d62aa4cb" },
+]
+
+# DSpark drafter for Inkling 2 Mini (Unsloth GGUF conversion of the official Thinking Machines Lab head; size and
+# SHA-256 read from the Hugging Face API and matched to the local file). The server loads it with --dflash.
+[dspark-inkling-2-mini-q8_0]
+title = "DSpark drafter for Inkling 2 Mini, Q8_0 (Unsloth conversion of Thinking Machines Lab)"
+kind = "drafter"
+tested = true
+license = "Apache-2.0 plus the Model Acceptable Use Policy (card and GGUF header; data/modeldb/models/inkling-2-mini.json)"
+quality = "2.74 tokens per pass at 4K on HIP, +15.8 % decode (research/measurements/2026-12-02-inkling-dspark-hip.md)"
+repo = "unsloth/Inkling-2-Mini-GGUF"
+revision = "8078d149286eec7193795413b9e0643da6d11fa1"
+files = [
+  { path = "dspark-Inkling-2-Mini-Q8_0.gguf", size = 503889952, sha256 = "3da00cf7c31bbe5662b3c0d373ecf782d74d32ef43990acc158ce60c2add72e0" },
+]
+
+# Kolibri 1.1 75B-A3.4B, Q4_K_M (Aleph Alpha official GGUF repository; size and SHA-256 read from the Hugging Face API
+# and matched to the local file). German-first Apache-2.0 alternative for knowledge tasks on 64 GB+ machines.
+["kolibri-1.1-q4_k_m"]
+title = "Kolibri 1.1 75B-A3.4B, Q4_K_M (Aleph Alpha)"
+kind = "model"
+tested = true      # runs in our engine (research/measurements/2026-12-02-v1-rtx4090-suite.md)
+license = "Apache-2.0 (LICENSE file in Aleph-Alpha/Kolibri-1.1-GGUF, data/modeldb/models/kolibri-1.json)"
+quality = "German and English focus, 75B-A3.4B sparse MoE (Aleph Alpha); measured in research/measurements/2026-12-02-v1-rtx4090-suite.md"
+repo = "Aleph-Alpha/Kolibri-1.1-GGUF"
+revision = "90116812a1669494a894b729e677ed75d6068320"
+files = [
+  { path = "Kolibri-1.1-Q4_K_M.gguf", size = 45508762048, sha256 = "ee511452dceb9171e9b2b7c2e585327dbf097b5852fdd2ffbdc4ee1223d1ab10" },
 ]
 
 [swift-iq2_xs]

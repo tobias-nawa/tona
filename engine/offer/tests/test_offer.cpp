@@ -19,17 +19,18 @@ void expect(bool ok, const char* what) {
 constexpr const char* kClass = "pc-16gb-vram-64gb-ram";
 
 void test_tasks() {
-    expect(tasks().size() == 6, "six tasks");
+    expect(tasks().size() == 4, "four tasks");
     const Task* coding = find_task("coding");
     expect(coding && coding->available, "coding is available");
     expect(coding && coding->label == "Coding with agents", "label");
     const Task* knowledge = find_task("knowledge");
     expect(knowledge && knowledge->available, "knowledge is available");
-    for (const char* id : {"documents", "transcription", "speech", "images"}) {
+    for (const char* id : {"documents", "transcription"}) {
         const Task* t = find_task(id);
         expect(t && !t->available && !t->coming_note.empty(), "a coming task says so");
         expect(offer_for(id, kClass) == nullptr, "a coming task has no offer");
     }
+    expect(find_task("speech") == nullptr && find_task("images") == nullptr, "dropped tasks are gone");
     expect(find_task("nonsense") == nullptr, "unknown task");
 }
 
@@ -39,7 +40,8 @@ void test_offers() {
     expect(coding && coding->alternative == "ornith-1.5-35b-a3b", "coding offers Ornith as the alternative");
     const Offer* knowledge = offer_for("knowledge", kClass);
     expect(knowledge && knowledge->recommended == "nemotron-bolt-74b-a9b-24gb", "knowledge recommends Bolt");
-    expect(knowledge && knowledge->alternative.empty(), "knowledge has no alternative yet");
+    expect(knowledge && knowledge->alternative == "kolibri-1.1-q4_k_m",
+           "knowledge offers Kolibri 1.1 as the German alternative on 64 GB");
     expect(offer_for("coding", "no-such-class") == nullptr, "unknown class has no offer");
     const HwClass* hw = find_hw_class(kClass);
     expect(hw && hw->measured, "the reference class is measured");
@@ -47,8 +49,8 @@ void test_offers() {
     const HwClass* hw32 = find_hw_class(kClass32);
     expect(hw32 && hw32->measured, "the 32 GB RAM PC class is measured (emulated on the reference)");
     const Offer* coding32 = offer_for("coding", kClass32);
-    expect(coding32 && coding32->recommended == "coder-iq1_m" && coding32->alternative == "ornith-1.5-35b-a3b",
-           "32 GB coding offers Coder and Ornith");
+    expect(coding32 && coding32->recommended == "coder-iq1_m" && coding32->alternative == "inkling-2-mini-iq3_s",
+           "32 GB coding offers Coder and Inkling Mini");
     const Offer* knowledge32 = offer_for("knowledge", kClass32);
     expect(knowledge32 && knowledge32->recommended == "nemotron-bolt-74b-a9b-24gb" && knowledge32->alternative.empty(),
            "32 GB knowledge offers Bolt");
@@ -59,15 +61,22 @@ void test_offers() {
     }
 }
 
-void test_cards() {
-    size_t listed = 0;
-    for (const ModelCard& c : model_cards()) listed += c.listed;
-    expect(listed == 3 && model_cards().size() == 4, "three listed cards and one not listed (Inkling Mini)");
+void test_v1_cards() {
     const ModelCard* mini = model_card("inkling-2-mini-iq3_s");
-    expect(mini && !mini->listed && mini->rates.empty(), "the card of a model without an engine path is not listed");
+    expect(mini && mini->listed && !mini->rates.empty(), "Inkling Mini is listed with measured rates");
     expect(mini && mini->license.policy_url == "https://thinkingmachines.ai/model-acceptable-use-policy/" &&
                mini->license.policy_sha256.size() == 64 && mini->license.policy_read == "2026-11-30",
            "its use policy carries the hash of the text a reviewer read and the day");
+    const ModelCard* kolibri = model_card("kolibri-1.1-q4_k_m");
+    expect(kolibri && kolibri->listed && kolibri->name == "Kolibri 1.1" && kolibri->size_bytes == 45508762048ULL,
+           "Kolibri 1.1 card and size");
+}
+
+void test_cards() {
+    size_t listed = 0;
+    for (const ModelCard& c : model_cards()) listed += c.listed;
+    expect(listed == 5 && model_cards().size() == 5, "five listed v1.0 launch cards");
+    test_v1_cards();
     expect(model_card("nonsense") == nullptr, "unknown model");
     const ModelCard* coder = model_card("coder-iq1_m");
     const ModelCard* ornith = model_card("ornith-1.5-35b-a3b");
