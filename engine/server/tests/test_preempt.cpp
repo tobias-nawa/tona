@@ -424,6 +424,52 @@ void test_resume_failures(Harness& h) {
 
 }  // namespace
 
+// A prefill next to running conversations is cut into slices of about the time budget at the measured rate: the tokens
+// reach the backend in the same order and the state equals that of a prefill in one go
+void test_sliced_prefill_by_time(Harness& h) {
+    std::vector<int32_t> prompt;
+    for (int i = 0; i < 1500; i++) prompt.push_back((i * 7 + 3) % (int)VOCAB);
+    // A clock the backend advances: 2 tokens per ms in the first 600 tokens, then 1 token per ms (rate falls with
+    // depth)
+    double clock_ms = 0;
+    std::vector<int> slices;
+    int done = 0;
+    PreemptBackend be(1, VOCAB, 2048, false);
+    be.chunk = 64;
+    be.on_prefill = [&](int n) {
+        slices.push_back(n);
+        for (int i = 0; i < n; i++) clock_ms += done++ < 600 ? 0.5 : 1.0;
+    };
+    Generator gen(*h.model, be, nullptr, *h.tok, *h.chat);
+    gen.set_slice_clock([&] { return clock_ms; });
+    gen.set_slice_budget(100);
+    int yields = 0;
+    gen.set_yield([&](double) { yields++; });
+    gen.select_slot(prompt, {});
+    gen.prefill(prompt);
+    const std::vector<int> expect_head = {64, 192, 192, 192};  // first one chunk (it measures), then 2 tok/ms * 100 ms
+    EXPECT(slices.size() > 6 && std::equal(expect_head.begin(), expect_head.end(), slices.begin()));
+    int sum = 0;
+    for (size_t i = 0; i < slices.size(); i++) {
+        sum += slices[i];
+        if (i + 1 < slices.size()) EXPECT(slices[i] % 64 == 0);
+    }
+    EXPECT(sum <= (int)prompt.size());  // the last few tokens go through the forward pass (split_run)
+    EXPECT(be.tokens() == prompt);
+    // The fourth slice crosses the change of rate (165 tok/s-equivalent mix: 1.65 tok/ms -> 128), deeper it is 1 tok/ms
+    // * 100 ms = 100 -> 64
+    EXPECT(slices[4] == 128);
+    for (size_t i = 5; i + 1 < slices.size(); i++) EXPECT(slices[i] == 64);
+    EXPECT(yields == (int)slices.size() - 1);
+    // The same prompt in one go (nothing waits, no yield): the same tokens, the same state
+    PreemptBackend ref(1, VOCAB, 2048, false);
+    ref.chunk = 64;
+    Generator gen_ref(*h.model, ref, nullptr, *h.tok, *h.chat);
+    gen_ref.select_slot(prompt, {});
+    gen_ref.prefill(prompt);
+    EXPECT(be.tokens() == ref.tokens() && be.state_of(0) == ref.state_of(0));
+}
+
 int main() {
     // CI runners (e.g. macOS 14 GB) often have < 8 GB free RAM; disable production reserve for mock stash tests
     tona::test::set_env("TONA_TEST_STASH_RESERVE_GB", "0");
@@ -437,5 +483,6 @@ int main() {
         test_park_copy_stalled(h);
         test_kill_switch_off(h);
         test_resume_failures(h);
+        test_sliced_prefill_by_time(h);
     });
 }

@@ -36,6 +36,7 @@
 #include "models/chat/chat_format.h"
 #include "models/model_base.h"
 #include "models/nemotron_h/dflash.h"
+#include "server/prefill_slice.h"
 #include "server/sampling.h"
 #include "server/suffix.h"
 #include "watermark/mark.h"
@@ -172,9 +173,14 @@ public:
     // busy, never a running stream) to RAM and release its slot. True if one was parked.
     bool park_idle_if_requested(const std::vector<int>& busy);
     int idle_parks() const { return idle_parks_.load(); }  // conversations parked this way since the start
-    // Sliced prefill: if yield is set, prefill computes long prompts in slices of TONA_PREFILL_SLICE tokens (default
-    // 4096) and calls yield in between so other conversations keep running; afterwards the same slot is active
-    void set_yield(std::function<void()> f) { yield_ = std::move(f); }
+    // Sliced prefill: if yield is set, prefill computes long prompts in slices and calls yield in between so other
+    // conversations keep running; afterwards the same slot is active. A slice takes about slice_budget_ms (server/
+    // prefill_slice.h); TONA_PREFILL_SLICE > 0 fixes the tokens per slice instead
+    // yield(ms): the others decode for ms (0: the engine's own window, TONA_PREFILL_YIELD_MS)
+    void set_yield(std::function<void(double)> f) { yield_ = std::move(f); }
+    void set_slice_budget(double ms) { slice_budget_ms_ = ms; }
+    // Clock of the slices in ms; tests replace it, the default is the steady clock
+    void set_slice_clock(std::function<double()> f) { slice_clock_ = std::move(f); }
 
     int64_t max_ctx() const { return max_ctx_; }
     // After an exception: reset the megakernel; the next prefill computes from scratch
@@ -236,6 +242,7 @@ private:
     // drafter context along. final = false: a checkpoint inside the prompt, no forward token
     RunResult run_prompt(const int32_t* ids, size_t n, bool final = true, bool force = false);
     size_t prefill_slices(const int32_t* ids, size_t m);
+    size_t slice_floor() const;
     size_t warm_cut(const std::vector<int32_t>& prompt) const;
     void store_warm(PrefillInfo& info, bool logits);
     Source find_source(const std::vector<int32_t>& prompt) const;
@@ -342,8 +349,10 @@ private:
     double disk_gb_ = 16;
     uint64_t fingerprint_ = 0;
     std::vector<OnDisk> disk_;
-    std::function<void()> yield_;
+    std::function<void(double)> yield_;
     std::function<bool()> abort_;  // warm-up only: true ends the computation at the next slice boundary
+    std::function<double()> slice_clock_;
+    double slice_budget_ms_ = kPrefillYieldMs;
     // The 4-byte and 1-byte members last, so the class has no padding between members (clang-analyzer Padding)
     int32_t think_end_ = -1;  // the format's think_end() as a token
     int pending_ = 0;         // tokens of the last pass the drafter has not been fed yet
@@ -354,8 +363,8 @@ private:
     // Draft from the history instead of the drafter if the end of the text occurred before with this many tokens
     // (TONA_SUFFIX_MIN, default 8; 0: off)
     int sfx_min_ = 8;
-    int pf_min_ = 32;  // prompts with more new tokens go through the prefill (TONA_PREFILL_MIN)
-    int pf_slice_ = 4096;
+    int pf_min_ = 32;   // prompts with more new tokens go through the prefill (TONA_PREFILL_MIN)
+    int pf_slice_ = 0;  // tokens per slice (TONA_PREFILL_SLICE); 0: by time, slice_budget_ms_
     bool full_ = true;  // the last pass accepted all drafts: next drafter block is large
     // Measured without gain, off by default (TONA_MTP_MULTI=1 turns it on)
     bool mtp_multi_ = tona::env::flag("TONA_MTP_MULTI");

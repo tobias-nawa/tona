@@ -86,7 +86,7 @@ PrefillInfo Generator::prefill_warm(const std::vector<int32_t>& prompt, std::fun
             last_logits_ = snap_logits();  // the whole prompt was already there
             logits = !last_logits_.empty();
         }
-        if (aborted_ && pos - from < (size_t)pf_slice_) break;
+        if (aborted_ && pos - from < slice_floor()) break;  // less than one slice: not worth a checkpoint
         store_warm(info, logits);
         if (aborted_) break;
     }

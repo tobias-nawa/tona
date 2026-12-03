@@ -38,7 +38,11 @@ public:
     std::vector<float> flat_row;
     bool fail_next_stash = false;
     bool fail_next_unstash = false;
-    bool park_request = false;  // what the real backend sets under Work priority and short VRAM
+    int chunk = 0;                          // prefill_chunk(): tokens of a kernel chunk, 0: no prefill kernels
+    std::function<void(int n)> on_prefill;  // called inside prefill() with its token count
+    bool park_request = false;              // what the real backend sets under Work priority and short VRAM
+
+    uint64_t state_of(int slot) const { return slots_[(size_t)slot].state; }
 
     std::atomic<int> stash_calls{0};
     std::atomic<int> unstash_calls{0};
@@ -84,6 +88,7 @@ public:
 
     void prefill(const int32_t* tok, int n, std::vector<float>*) override {
         Slot& s = slots_[(size_t)cur_];
+        if (on_prefill) on_prefill(n);
         for (int i = 0; i < n; i++) {
             s.tokens.push_back(tok[i]);
             s.state = step_hash(s.state, tok[i]);
@@ -92,7 +97,7 @@ public:
         }
     }
 
-    int prefill_chunk() const override { return 0; }
+    int prefill_chunk() const override { return chunk; }
     bool take_park_request() override { return std::exchange(park_request, false); }
 
     void reset() override {
