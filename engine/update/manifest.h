@@ -39,6 +39,10 @@ constexpr std::string_view kPlatform = kPlatformLinux;
 constexpr bool is_windows_platform(std::string_view platform) {
     return platform == kPlatformWindows || platform == kPlatformWindowsCuda;
 }
+constexpr bool is_known_platform(std::string_view platform) {
+    return platform == kPlatformLinux || platform == kPlatformLinuxCuda || platform == kPlatformMacos ||
+           platform == kPlatformWindows || platform == kPlatformWindowsCuda;
+}
 // The server of this platform's release, the file the switch starts
 constexpr std::string_view kServerPath = is_windows_platform(kPlatform) ? "bin/tona-server.exe" : "bin/tona-server";
 

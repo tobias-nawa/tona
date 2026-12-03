@@ -180,8 +180,11 @@ void check_text_fields(const json& j, Manifest& m) {
     if (!valid_version(m.version)) throw Invalid("version must be three dot-separated numbers");
     m.commit = text_of(j, "commit");
     if (!is_lower_hex(m.commit, 40)) throw Invalid("commit is not 40 lowercase hex digits");
-    m.rocm_lock_sha256 = text_of(j, "rocm_lock_sha256");
-    if (!is_lower_hex(m.rocm_lock_sha256, 64)) throw Invalid("rocm_lock_sha256 is not 64 lowercase hex digits");
+    if (j.contains("rocm_lock_sha256")) {
+        m.rocm_lock_sha256 = text_of(j, "rocm_lock_sha256");
+        if (!m.rocm_lock_sha256.empty() && !is_lower_hex(m.rocm_lock_sha256, 64))
+            throw Invalid("rocm_lock_sha256 is not 64 lowercase hex digits");
+    }
     const std::string& severity = text_of(j, "severity");
     if (severity != "normal" && severity != "security") throw Invalid("severity must be normal or security");
     m.security = severity == "security";
@@ -208,10 +211,12 @@ void check_freshness(const Manifest& m, const ManifestContext& ctx) {
 
 Manifest build(std::string_view text, std::string_view trusted_comment, const ManifestContext& ctx) {
     const json j = parse_no_duplicates(text);
-    expect_keys(j,
-                {"schema", "product", "version", "seq", "released", "expires", "commit", "rocm_lock_sha256", "severity",
-                 "changelog", "files"},
-                "manifest");
+    const std::initializer_list<const char*> keys_with_rocm = {"schema",   "product",   "version", "seq",
+                                                               "released", "expires",   "commit",  "rocm_lock_sha256",
+                                                               "severity", "changelog", "files"};
+    const std::initializer_list<const char*> keys_no_rocm = {"schema",  "product", "version",  "seq",       "released",
+                                                             "expires", "commit",  "severity", "changelog", "files"};
+    expect_keys(j, j.is_object() && j.contains("rocm_lock_sha256") ? keys_with_rocm : keys_no_rocm, "manifest");
     check_header(j);
     Manifest m;
     check_text_fields(j, m);
@@ -221,6 +226,8 @@ Manifest build(std::string_view text, std::string_view trusted_comment, const Ma
     if (trusted_comment != expected_trusted_comment(m)) throw Invalid("trusted comment does not match the manifest");
     check_freshness(m, ctx);
     check_files(j.at("files"), m, ctx);
+    if (m.has_runtime() && !is_lower_hex(m.rocm_lock_sha256, 64))
+        throw Invalid("rocm_lock_sha256 is required when runtime files are present");
     return m;
 }
 

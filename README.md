@@ -23,7 +23,7 @@ curl -fL -o tona https://github.com/tobias-nawa/tona/releases/latest/download/ma
 Windows (NVIDIA RTX 30 / 40 / 50 series):
 
 ```powershell
-Invoke-WebRequest https://github.com/tobias-nawa/tona/releases/latest/download/windows-x86_64-cuda-tona.exe -OutFile tona.exe; .\tona.exe
+Invoke-WebRequest https://github.com/tobias-nawa/tona/releases/latest/download/windows-x86_64-tona.exe -OutFile tona.exe; .\tona.exe
 ```
 
 `tona` asks what you want to do, picks models that fit your machine, verifies release signatures before installing, and downloads only the models you choose. Every platform, update, uninstall, and building from source: [docs/install.md](docs/install.md). Setup details: [docs/use/installer.md](docs/use/installer.md).

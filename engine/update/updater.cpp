@@ -214,6 +214,8 @@ void Updater::run_roll_back() {
 std::unique_ptr<Updater> make_default_updater(const std::string& status_url, std::string& note) {
     UpdateEnv env;
     env.layout.root = install_root();
+    if (const StateResult st = load_state(env.layout); st.ok && is_known_platform(st.state.platform))
+        env.platform = st.state.platform;
     env.keys = release_keys();
     std::string why;
     auto base = resolve_base(why);

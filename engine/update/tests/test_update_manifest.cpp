@@ -378,6 +378,25 @@ void test_windows_cpu_and_cuda_coexist() {
     EXPECT(up::server_path_for("linux-x86_64-gfx1200") == "bin/tona-server");
 }
 
+void test_optional_rocm_lock_hash() {
+    // Without runtime files (macOS, Windows CUDA, Linux CUDA): rocm_lock_sha256 is optional
+    json m = four_platform_manifest();
+    m.erase("rocm_lock_sha256");
+    for (const char* plat : {"macos-arm64", "windows-x86_64-cuda", "linux-x86_64-cuda"}) {
+        const auto r = parse_for(m, plat);
+        EXPECT(r.ok && !r.manifest.has_runtime() && r.manifest.rocm_lock_sha256.empty());
+    }
+    // With runtime files (ROCm): missing rocm_lock_sha256 is rejected
+    json with_rt = base();
+    with_rt.erase("rocm_lock_sha256");
+    const auto bad_rt = parse(with_rt);
+    EXPECT(!bad_rt.ok && bad_rt.error.contains("rocm_lock_sha256"));
+    // Non-empty invalid rocm_lock_sha256 is always rejected even without runtime files
+    json bad_hex = four_platform_manifest();
+    bad_hex["rocm_lock_sha256"] = "not-a-hash";
+    EXPECT(!parse_for(bad_hex, "macos-arm64").ok);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -391,6 +410,7 @@ int main(int argc, char** argv) {
             test_windows_platform();
             test_windows_cpu_and_cuda_coexist();
             test_linux_cuda_platform();
+            test_optional_rocm_lock_hash();
             test_file_fields();
             test_top_level_fields();
             test_freshness_and_context();

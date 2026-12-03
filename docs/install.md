@@ -111,7 +111,7 @@ Runs natively on Windows 11 x64 via CUDA ([windows.md](use/windows.md)).
 | Disk | 8 GB to 58 GB depending on the models chosen |
 
 ```powershell
-Invoke-WebRequest https://github.com/tobias-nawa/tona/releases/latest/download/windows-x86_64-cuda-tona.exe -OutFile tona.exe; .\tona.exe
+Invoke-WebRequest https://github.com/tobias-nawa/tona/releases/latest/download/windows-x86_64-tona.exe -OutFile tona.exe; .\tona.exe
 ```
 
 `tona.exe` runs the guided setup ([installer.md](use/installer.md)): it checks the signed release, installs it into
