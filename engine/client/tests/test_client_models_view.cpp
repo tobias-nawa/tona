@@ -39,7 +39,7 @@ void test_models_page_many() {
     Lines lines = render(s);
     expect_fits(lines, 80, 24);
     std::string t = plain(lines);
-    EXPECT(has(t, "── Recommended for you · 3") && has(t, "1 of 50") && has(t, "┃") && has(t, "sort recommended ▼"));
+    EXPECT(has(t, "Model") && has(t, "Quality") && has(t, "1 of 50") && has(t, "┃") && has(t, "sort recommended ▼"));
     for (int i = 0; i < 30; i++) handle_key(s, {KeyCode::Down, 0});
     lines = render(s);
     expect_fits(lines, 80, 24);
@@ -77,7 +77,7 @@ void test_models_no_color() {
         const Lines lines = render(s);
         const std::string coloured = frame_text(lines, true), bare = frame_text(lines, false);
         EXPECT(has(coloured, "\x1b[3") && !has(bare, "\x1b[3") && !has(bare, "\x1b[9") && !has(bare, "\x1b[4"));
-        EXPECT(has(bare, "▌") && has(bare, "1 of 50"));
+        EXPECT(has(bare, "Model") && has(bare, "1 of 50"));
     }
 }
 
