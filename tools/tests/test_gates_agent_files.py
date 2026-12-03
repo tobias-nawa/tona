@@ -1,14 +1,13 @@
 import agent_files
 from conftest import write
 
-TEMPLATE = "tools/agent_files/optimize-for-hardware.md"
 TEMPLATE2 = "tools/agent_files/research-before-building.md"
 COPIES = [f"{d}/optimize-for-hardware/SKILL.md" for d in (".agents/skills", ".claude/skills", ".github/skills")]
 
 
 def write_templates(repo, text):
-    write(repo, TEMPLATE, text)
-    write(repo, TEMPLATE2, text)
+    for skill in agent_files.SKILLS:
+        write(repo, f"tools/agent_files/{skill}.md", text)
 
 
 def run(*args):
@@ -22,11 +21,12 @@ def test_generates_three_identical_copies(repo):
     assert run("--check") == 0
 
 
-def test_second_skill_is_generated_next_to_the_first(repo):
+def test_all_skills_are_generated_next_to_the_first(repo):
     write_templates(repo, "x\n")
     run()
     assert all(
-        (repo / f"{d}/research-before-building/SKILL.md").is_file()
+        (repo / f"{d}/{skill}/SKILL.md").is_file()
+        for skill in ("research-before-building", "add-a-model")
         for d in (".agents/skills", ".claude/skills", ".github/skills")
     )
 
