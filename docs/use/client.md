@@ -1,16 +1,15 @@
 # The control centre: `tona`
 
-One program (`engine/apps/tona.cpp`): the guided setup, control centre (four pages, 80 x 24), commands without a screen,
-coding agents, background server, updater. Everything a page does is also a command.
+`tona` is one program for everything: the guided setup, the terminal control centre (four pages, 80 x 24), non-interactive commands, coding agents, background server control, and updates. Everything a page does is also available as a command.
 
 ## Pages
 
 | Page | Key | What it does |
 |---|---|---|
 | Start | `1` | one row per conversation (`writes` = decode rate, `reads in` = prefill rate), graphics and memory, last requests, hints; load phases; if the server is down, what `tona doctor` found |
-| Models | `2` | the offer in groups with state (running, installed, download), filters `f` `t` `m`, `/` search, `s` sort, detail lines (pane from 110 columns). `Enter` switches (asks), `d` downloads, `x` removes (asks) |
+| Models | `2` | available models with state (running, installed, download), filters `f` `t` `m`, `/` search, `s` sort, detail lines (pane from 110 columns). `Enter` switches (asks), `d` downloads, `x` removes (asks) |
 | Agents | `3` | agent, project folder, languages found, loaded model and a suggestion if another installed model suits the languages better, tools, thinking effort. `Enter` runs the command shown |
-| Settings | `4` | rows of [engine/client/settings.cpp](../../engine/client/settings.cpp); `s` writes `tona.conf`, `z` fills in the installer's recommendation |
+| Settings | `4` | edit memory, context, port, and agent settings; `s` saves to `tona.conf`, `z` fills in the setup recommendations |
 
 Keys: `Enter` main action, `↑↓` or `j k` move, `←→` change a value, `Space` on/off, `Esc` or `⌫` back, `Tab` between form
 fields, `1`-`4` pages, `?` help, `q` close (asks whether the server stops too, unless saved under Settings), `w` switch
@@ -40,7 +39,7 @@ tona start, tona stop   # server in the background (also tona restart)
 linked by `tona setup`, or `ln -sfn "$PWD/work/build/engine/tona" ~/.local/bin/tona`; `just tona` runs it).
 
 If no server runs, the agent commands start it and wait for the load (about 20 s), and on exit ask whether to stop it (it
-pins about 25 GB of RAM and almost all VRAM); `tona stop` frees both. Each agent keeps its tools, MCP servers and skills.
+holds the loaded model in GPU memory and RAM until you run `tona stop`). Each agent keeps its tools, MCP servers and skills.
 Claude Code compacts from 128K (`TONA_COMPACT`) and starts with `acceptEdits` (`TONA_MODE`); `TONA_TOOLS=lean` gives a
 faster first answer ([environment.md](environment.md#the-tona-command)). Claude Code's claude.ai connectors do not load
 against a local server; local MCP servers do. Port: `TONA_PORT=9000 tona`. The key comes from `TONA_API_KEY_FILE`
@@ -54,7 +53,7 @@ Plain text without a terminal, `--json` for data. `tona` without a terminal prin
 |---|---|
 | `tona status [--json]` | server state, model, conversations, decode rate, memory |
 | `tona api [--show-key] [--json]` | OpenAI and Anthropic endpoints, active model, API key file, masked API key (`--show-key` reveals it), and agent quick-start |
-| `tona models get <model> [--yes] [--json]` | download one model (and its drafter) without a screen: shows size and licence, asks (`--yes` skips the question; without a terminal and without `--yes` nothing is fetched, exit 4). `--json` prints one JSON object per line: `licence`, `progress` (`line`), then `done`, `error` or `needs_confirm`; a program shows the licence to its user and calls again with `--yes`. A model that is installed already answers `done` with `already_installed` |
+| `tona models get <model> [--yes] [--json]` | download one model (and its drafter) without a screen: shows size and licence, asks (`--yes` skips the question; without a terminal and without `--yes` nothing is fetched, exit 4) |
 | `tona licence <model>` | the licence of a model: name, link, condition, and the licence text stored next to its files after the download (`TONA-LICENCE.txt`) |
 | `tona accept <model>` | the use policy of a model in full, with the licence and the known limitations; asks, then records the acceptance. The control centre asks the same in its download dialog. Neither the download nor a start of the server goes ahead before the current text is accepted |
 | `tona models [--task ID] [--json]` | the offer with its state: `loaded`, `installed`, `to_download`, `coming` (a task without a model is one `coming` row, exit 0; `--json` has `status` and `coming_note`) |
@@ -81,18 +80,8 @@ Plain text without a terminal, `--json` for data. `tona` without a terminal prin
 
 ## Where things are
 
-- Settings: `work/tona.conf` (checkout) or `~/.config/tona/tona.conf` (release); the release file holds all settings;
-  `tona start` reads it and starts the server with them, so the unit and the LaunchAgent hold none. `TONA_USE` and
-  `TONA_CLOSE` belong to the client. `TONA_PRIORITY` sets the stash RAM reserve and idle-slot parking under `work` on
-  the HIP reference backend, and the arena reserve on Metal when `TONA_RAM_GB` is unset
-  ([environment.md](environment.md#tools)).
+- Settings: `work/tona.conf` (checkout) or `~/.config/tona/tona.conf` (release); `tona start` reads this file so every setting stays in one place. `TONA_USE` and `TONA_CLOSE` control client behaviour; `TONA_PRIORITY` controls how much memory Tona keeps free for your other apps and how quickly idle conversations park to free memory ([environment.md](environment.md#tools)).
 - Recently started agents: `launches.json` in `work/tona/` (checkout) or `~/.local/state/tona/` (release).
-- The offer comes from `data/modeldb/offer.json` (generated into `engine/offer/` by `tools/gen_offer_data.py`).
+- Machine-readable downloads: `tona models get <model> --json` streams one JSON object per line (`licence`, `progress`, then `done`, `error`, or `needs_confirm`; an already-installed model returns `done` with `already_installed`).
 
-## Code
-
-`engine/client/`: `feed.cpp` and `poller.cpp` (data), `views/server_view.*` and `views/ui.*` (state), `views/keys*.cpp`,
-`views/view*.cpp`, `commands/commands*.cpp`, `agents/agent*.cpp` (one per agent, shared `agent_launch.cpp`),
-`commands/service_cmd.cpp`, `foreground.cpp` (`start --foreground`), `commands/update_cmd.cpp`, `commands/manage_cmd.cpp`
-(`uninstall`, `--version`), `control.*`, `app*.cpp` (terminal loop). All but
-`app*.cpp` and the poller are tested without a terminal (`client_*`, `agent_commands`, `agent_launch`). No UI library.
+Source code lives in `engine/client/`; see [development.md](../contribute/development.md) to build and test it.

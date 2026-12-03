@@ -1,38 +1,27 @@
-# How the engine works
+# How Tona works
 
-Checked on 2026-11-25 against code, [BENCHMARKS.md](../BENCHMARKS.md) and [research/measurements/](../research/measurements/);
-rates are from runs up to 2026-11-20. Overview, the CUDA backend, Inkling-2-Mini and the offer data: checked on 2026-12-01. Settings: [environment.md](use/environment.md); terms: [glossary.md](glossary.md); cache
-hits: [prompt-cache.md](use/prompt-cache.md).
+**In short:** Modern AI models are often too large to fit inside a desktop graphics card's memory (VRAM) alone. Tona keeps the parts every word needs on your GPU, spreads the specialist parts (experts) across GPU memory, system RAM, and SSD, and lets the CPU help compute whichever parts are not currently on the GPU. That way, large Mixture-of-Experts models run quickly on ordinary desktop PCs and Macs without needing server hardware.
+
+The rest of this page covers the engine internals. Settings: [environment.md](use/environment.md); terms: [glossary.md](glossary.md); prompt cache: [prompt-cache.md](use/prompt-cache.md); benchmarks: [BENCHMARKS.md](../BENCHMARKS.md).
 
 ## Overview
 
-- Own HIP kernels in C++23, no ggml at run time; GGUF files; llama.cpp is the oracle for parity tests.
-- One model module (`engine/models/`), kernel unit (`engine/backends/hip/models/`) and CPU oracle (`engine/models/<arch>/ref/`) per
-  architecture; a `general.architecture` that no backend lists is rejected at load ([model-architectures.md](architecture/model-architectures.md)).
-- The HIP backend `hip-gfx1200` (megakernel) serves the three models of the table below (supported); Metal
-  ([macos.md](use/macos.md)) and CUDA ([cuda.md](backends/cuda.md)) serve all three as experimental backends.
-  ([CUDA backend](#cuda-backend)). A fourth architecture, Inkling-2-Mini, has a model module and a CPU oracle and no backend
-  yet ([Inkling-2-Mini](#inkling-2-mini)). `tona-server --list-backends` prints the matrix.
-- Experts live in VRAM slots and pinned RAM; the CPU computes misses with AVX-512. A persistent megakernel computes
-  decode, WMMA GEMMs compute prefill. Prompt cache over VRAM, RAM and SSD.
+- Native GPU backends in C++23 with no ggml at run time: **AMD HIP** (`hip-gfx1200`), **NVIDIA CUDA** (`cuda`), and **Apple Metal** (`metal`). All three serve all six launch models below. `tona-server --list-backends` prints the supported matrix.
+- One model module (`engine/models/`), backend kernel unit (`engine/backends/<name>/models/`), and CPU reference (`engine/models/<arch>/ref/`) per architecture; a GGUF architecture that no backend lists is rejected at load ([model-architectures.md](architecture/model-architectures.md)).
+- Experts live in VRAM slots and pinned RAM; the CPU computes misses with AVX-512 (or NEON on Apple silicon). On AMD HIP, a persistent megakernel computes decode and WMMA GEMMs compute prefill; CUDA uses CUDA graphs and cuBLASLt; Metal uses Metal compute shaders. Prompt cache spans VRAM, RAM, and SSD.
 
 ## The models
 
-| | Coder | Ornith | Bolt |
-|---|---|---|---|
-| Model | Qwen3.8-Flash-Next Coder, GSQ-RCO IQ1_M | Ornith 1.5 35B-A3B, Q4_K_M | Nemotron 3.5 Bolt 74B-A9B |
-| GGUF architecture | `qwen4exp` | `qwen35moe` | `nemotron_h_moe` |
-| File | 58.4 GB (2 parts) | 21.7 GB | 22.0 GB |
-| Blocks | 48: 36 DeltaNet, 12 QSA (sparse attention) | 40: 30 DeltaNet, 10 gated attention, plus an MTP layer | 88: 40 Mamba-2, 8 attention, 40 latent MoE |
-| d_model, vocabulary | 2560, 248,320 | 2048, 248,320 | 4096, 131,072 |
-| Residual | 4 gated streams (hyper-connections) | one stream | one stream |
-| Experts | 256 per layer, 10 active, plus shared | 256, 8 active, plus shared | 240 to 496, 9 active, latent 1024, plus shared |
-| Extras | n-gram embedding table (PLE, 28.8 GB), QSA indexer | none | none |
-| Drafter | MTP head (own GGUF) or DFlash2 | MTP layer in the model file | none; history drafts only |
-| Expert types | IQ1_M family | Q4_K, Q6_K | IQ2_XXS (Mamba projections NVFP4) |
+| | Inkling 2 Mini | Ornith 1.5 35B-A3B | Coder | Ministral 3 14B Instruct | Nemotron 3.5 Bolt 74B | Kolibri 1.1 |
+|---|---|---|---|---|---|---|
+| Role | #1 coding & tool calls | Fast coding, Rust, images | Large-repo & C# coding | Compact multilingual knowledge | Deep English knowledge & research | German & English reasoning |
+| GGUF architecture | `inkling2_loop` | `qwen35moe` | `qwen4exp` | `mistral3` | `nemotron_h_moe` | `kolibri1` |
+| File size | 11.9 GB | 21.7 GB | 62.5 GB (2 parts) | 8.2 GB | 23.0 GB | 45.5 GB |
+| Structure | 24 stored layers looped 48x, 128 experts (8 active) | 40 blocks (30 DeltaNet, 10 attention), 256 experts (8 active) | 48 blocks (36 DeltaNet, 12 sparse attention), 256 experts (10 active), 4 gated streams | 40 dense attention layers | 88 blocks (40 Mamba-2, 8 attention, 40 latent MoE), 240–496 experts (9 active) | Dense hybrid reasoning architecture |
+| Extras | Sliding-window + global attention | Built-in vision (`--mmproj`) | 28.8 GB n-gram table (PLE), vision (`--mmproj`) | Dense, fits 100 % in 12 GB VRAM / 16 GB Mac | Pixtral pre-tokenizer | 262K context |
+| Drafter | DSpark drafter | Built-in MTP layer (`blk.40`) | External MTP head or DFlash2 | History drafts | LiLiCorr + history drafts | History drafts |
 
-Sources: `engine/models/{qwen4exp/qwen4exp,qwen35moe/qwen35moe,nemotron_h/nemotron_h_moe}.h`, `engine/backends/builtin.h`, `toolchain/models.toml`. Coder:
-experts 25.15 GB (2.05 MB per expert and layer), dense weights 4.11 GB ([reference-platform.md](backends/reference-platform.md)).
+Sources: `engine/models/`, `engine/backends/builtin.h`, `toolchain/models.toml`, and [BENCHMARKS.md](../BENCHMARKS.md). Coder: experts 25.15 GB (2.05 MB per expert and layer), dense weights 4.11 GB ([reference-platform.md](backends/reference-platform.md)).
 
 ## How the engine computes
 
@@ -190,22 +179,6 @@ Measured on an RTX 5060 Ti 16 GB (`sm_120`, PCIe 4.0 x8), not on the reference P
 The MTP head takes expert slots: 80 per layer with it, 113 without (2026-11-29-cuda-m4b-coder-rtx5060ti.md). The Coder
 rows differ in workload and slots, so they are not a speed-up measurement. Rates are in [research/measurements/](../research/measurements/) under the names above.
 
-## Inkling-2-Mini
-
-Architecture `inkling2_loop` (`engine/models/inkling/`): 24 stored layers visited 48 times per token, 128 experts with 8
-used, 20 sliding-window and 4 global attention layers, no RoPE ([research/76-inkling-port.md](../research/76-inkling-port.md)).
-On main today:
-
-- **Model module:** binder for all tensors of the IQ3_S GGUF, visit list, weight plan; tokenizer `inkling2`; chat format
-  `Inkling` with its tool-call parser.
-- **Quantization:** CPU dequantization of IQ1_S and IQ2_XS equal to ggml's; HIP matvec, GEMM and dequantization kernels for both
-  types in their own units (`engine/backends/hip/kernels/gemm/gemm_q_inkling.h`, `engine/backends/hip/models/inkling/`).
-- **CPU oracle:** `ref::Inkling2Oracle` (`engine/models/inkling/ref/`). Against llama.cpp b12828 on two prompts of 64
-  positions, top-1 equal on 96.9 % (prose) and 100 % (code), mean KL 0.0024 and 0.0012 nats; about 1.4 s per token, no
-  product rate ([measurement](../research/measurements/2026-11-29-inkling-oracle-logits.md)).
-- **No backend lists the architecture**, so `tona-server` refuses the file at load; there is no HIP forward path, no entry in
-  `toolchain/models.toml` and none in the offer data. No speed is measured.
-
 ## Measured state
 
 Server, 64 GB RAM, Ryzen 9 9950X, RX 9060 XT, ctx 262144, KV cache in RAM, code workload, greedy, queue exclusive, desktop
@@ -245,9 +218,8 @@ Tona's 111 / 77.9 / 66.1. The bandwidth ceiling is about 21 ms per pass (3.5 GB 
 
 `data/modeldb/offer.json` feeds the installer ([installer.md](use/installer.md)) and the client ([client.md](use/client.md)):
 generated into `engine/offer/` by `tools/gen_offer_data.py`, checked by `tools/gates/offer.py`, records in
-`data/modeldb/models/`. It holds tasks, hardware classes, the recommendation per task and class, and per model strengths,
-weaknesses, licence and rates at 2K, 16K, 64K, each with a basis word (`measured`, `provisional`, `vendor`,
-`independent`, `open`) and a source file. Sizes come from `toolchain/models.toml`. Today four classes (PC with 16 GB VRAM and 64 or 32 GB
-RAM, Mac with 32 or 64 GB); coding: Coder recommended, Ornith the alternative on the PC (better at Rust; the Coder best
-measured for C#, JavaScript, Python); knowledge: Bolt (PC); four tasks are "coming". `TONA_PRIORITY` is read by the engine only in a developer start on the
-Mac without `TONA_RAM_GB` (`engine/core/memory/priority.h`).
+`data/modeldb/models/`. It holds tasks, continuous hardware fit profiles, strengths, weaknesses, licences, and measured
+rates at 2K, 16K, and 64K across all six launch models, each with a basis word (`measured`, `provisional`, `vendor`,
+`independent`, `open`) and a source file. Sizes come from `toolchain/models.toml`. Two tasks are live today (coding with
+agents, knowledge and research) and two more are listed as coming (documents and images, speech to text). `TONA_PRIORITY`
+controls the memory reserve kept for other programs and idle-session parking across backends ([environment.md](use/environment.md)).

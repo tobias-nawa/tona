@@ -20,11 +20,11 @@ Support levels: [backends/README.md](backends/README.md#tiers). Platform status:
 
 | Platform | Release | Status |
 |---|---|---|
-| Linux x86-64, AMD RX 9060 XT (gfx1200) | yes | supported (reference) |
-| Linux x86-64, NVIDIA RTX 30 / 40 / 50 series | yes | experimental |
-| macOS 15+, Apple silicon | yes | experimental |
-| Windows 11 x64, NVIDIA RTX 30 / 40 / 50 series | yes | experimental |
-| Windows, other GPUs | no | not supported |
+| Linux x86-64, AMD Radeon RX 7700 XT / 9060 XT / 9070 / 9070 XT | yes | supported |
+| Linux x86-64, NVIDIA RTX 30 / 40 / 50 series | yes | supported |
+| macOS 15+, Apple silicon (M1–M5, 16 GB+) | yes | supported |
+| Windows 11 x64, NVIDIA RTX 30 / 40 / 50 series | yes | supported |
+| Windows, AMD GPUs | no | experimental / build from source |
 | CPU only, other GPUs | no | not supported (`tona setup` exits 3; `--backend cpu` is for tests) |
 
 Every release program checks the maintainer's signature and the SHA-256 of every file before it installs
@@ -41,18 +41,18 @@ curl -fL -o tona https://github.com/tobias-nawa/tona/releases/latest/download/li
 The guided setup has four pre-filled steps (Tasks & Languages, Models, Options, Review), so Enter alone gives a working setup. Nothing large downloads unasked.
 Details: [installer.md](use/installer.md).
 
-#### Linux, AMD (reference)
+#### Linux, AMD
 
 | Need | Value |
 |---|---|
-| GPU | AMD RX 7700 XT / 9060 XT / 9070 / 9070 XT (gfx1101/gfx1200/gfx1201, 8 GB VRAM or more, 16 GB+ recommended), amdgpu driver, access to `/dev/kfd` (group `render`) |
+| GPU | AMD Radeon RX 7700 XT / 9060 XT / 9070 / 9070 XT (8 GB VRAM or more, 16 GB+ recommended), amdgpu driver, access to `/dev/kfd` (group `render`) |
 | RAM | 16 GB or more (32–64 GB recommended for larger MoE models) |
 | Disk | 8 GB to 58 GB depending on the models chosen; setup shows the total and checks free space before downloading |
 | System | x86-64 Linux with systemd (user unit); glibc, libstdc++, libgomp and OpenSSL from the distribution |
 
 #### Linux, NVIDIA
 
-Experimental: the CUDA backend is experimental ([cuda.md](backends/cuda.md)). Uses the same single Linux download command above.
+Uses the same single Linux download command above ([cuda.md](backends/cuda.md)).
 
 | Need | Value |
 |---|---|
@@ -75,11 +75,11 @@ Setup again: `tona setup`. Without a screen: `tona setup --models coder --yes`. 
 
 ### macOS, Apple silicon
 
-Experimental: the Metal backend is experimental ([macos.md](use/macos.md)).
+Runs natively on Apple silicon via Metal ([macos.md](use/macos.md)).
 
 | Need | Value |
 |---|---|
-| Mac | Apple silicon, macOS 15 or newer |
+| Mac | Apple silicon (M1–M5), macOS 15 or newer |
 | RAM | 16 GB or more (32 GB+ for Ornith/Bolt, 64 GB+ for Coder/Kolibri) |
 | Disk | 8 GB to 58 GB depending on the models chosen |
 | Software | none: no Homebrew, no Xcode |
@@ -102,7 +102,7 @@ The setup is the same as on Linux ([installer.md](use/installer.md)). The server
 
 ### Windows, NVIDIA
 
-Experimental: the CUDA backend is experimental ([windows.md](use/windows.md)).
+Runs natively on Windows 11 x64 via CUDA ([windows.md](use/windows.md)).
 
 | Need | Value |
 |---|---|
@@ -116,7 +116,7 @@ Invoke-WebRequest https://github.com/tobias-nawa/tona/releases/latest/download/w
 
 `tona.exe` runs the guided setup ([installer.md](use/installer.md)): it checks the signed release, installs it into
 `%LOCALAPPDATA%\tona`, installs the Microsoft Visual C++ runtime if it is missing (Windows asks for administrator rights),
-downloads the model and, with "At login" on the room page, starts the server as a background process of your user now and at every login (else `tona start`). The program is not signed with a
+downloads the model and, with "At login" in the Options step, starts the server as a background process of your user now and at every login (else `tona start`). The program is not signed with a
 Windows certificate: SmartScreen asks once. Details: [windows.md](use/windows.md#install).
 
 ## Build from source

@@ -1,37 +1,22 @@
 # What Tona can do today
 
-What is on `main`, one line per feature. `partial`: some of it works; `planned`: not built. Rates are **decode** or
-**prefill**, measured on the RX 9060 XT PC ([reference-platform.md](../backends/reference-platform.md)); speeds per model and context:
-[BENCHMARKS.md](../../BENCHMARKS.md). Other hardware has no backend yet ([backends/README.md](../backends/README.md#tiers)).
+A concise list of what Tona supports today. `partial`: works in part; `planned`: not built yet. Measured speeds are **decode** (writing tokens) or **prefill** (reading your prompt); full numbers across AMD HIP, NVIDIA CUDA, and Apple Metal are in [BENCHMARKS.md](../../BENCHMARKS.md). Supported platforms: Linux (AMD Radeon and NVIDIA GeForce), Windows 11 (NVIDIA GeForce), and macOS (Apple silicon); details in [install.md](../install.md).
 
 ## Models and tasks
 
-- Five launch models: **Coder** (Qwen3.8-Flash-Next, IQ1_M, 58 GB), **Ornith 1.5 35B-A3B** (Q4_K_M, 22 GB),
-  **Nemotron 3.5 Bolt 74B-A9B** (2-bit, 22 GB), **Inkling 2 Mini** (IQ3_S, 11.4 GB, with DSpark drafter), and
-  **Kolibri 1.1** (Q4_K_M, 45.5 GB, German-first Apache-2.0) ([how-it-works](../how-it-works.md#the-models)). Other
-  architectures are rejected at load.
-- Models are downloaded from Hugging Face at a pinned revision and SHA-256 ([toolchain/models.toml](../../toolchain/models.toml))
-  and keep their own licence ([licenses](../contribute/licenses.md#models)).
-- One offer file drives installer and client: tasks, languages, recommendations and alternatives per task,
-  strengths and weaknesses, each with a basis word (measured, provisional, vendor claim)
-  ([data/modeldb/offer.json](../../data/modeldb/offer.json)).
-- Two tasks work: coding with agents, and knowledge and research. Two are listed as "coming" (`planned`): documents
-  and images, audio to text.
-- 299 candidate model records with licence and fit ([data/modeldb/README.md](../../data/modeldb/README.md)).
+- Six launch models across AMD HIP, NVIDIA CUDA, and Apple Metal: **Inkling 2 Mini** (11.9 GB, top coding and tool-calling model), **Ornith 1.5 35B-A3B** (21.7 GB, fast coding and image understanding), **Coder** (62.5 GB, large-repository coding for 64 GB RAM machines), **Ministral 3 14B Instruct** (8.2 GB, compact multilingual knowledge), **Nemotron 3.5 Bolt 74B** (23.0 GB, deep English knowledge and research), and **Kolibri 1.1** (45.5 GB, German and English reasoning). Details: [how-it-works.md](../how-it-works.md#the-models).
+- Models are downloaded directly from Hugging Face at a pinned revision, checked with SHA-256, and keep their own licence ([licenses.md](../contribute/licenses.md#models)).
+- Setup and the control centre share one model catalog with strengths, weaknesses, licences, and measured speeds.
+- Two tasks work today: **coding with agents**, and **knowledge and research**. Two more are planned: documents and images, and speech to text.
 
 ## Setup (`tona setup`)
 
-- Detects hardware and says plainly when there is no backend (exit code 3). Four pre-filled steps (Tasks & Languages, Models, Options, Review), so Enter alone gives a
-  good setup ([installer.md](installer.md#the-pages)).
-- Everything also works without a screen: `--task`, `--lang`, `--models`, `--dry-run`, `--json`, `--yes`, fixed exit codes
-  ([installer.md](installer.md#commands-without-a-screen)).
-- Downloads are verified by SHA-256 and resume.
-- Release installation: signed release into `~/.local/share/tona`, systemd user unit `tona-server`, `tona` in
-  `~/.local/bin` ([release.md](../maintain/release.md#installation-without-a-checkout)). Checkout installation:
-  [development](../contribute/development.md#first-build).
-- API key file `~/.config/tona/api-key`; listening for other PCs is off by default and needs the key.
-- The priority in a shortage only sets the memory share; the engine does not yet throttle the other side (`partial`,
-  [installer.md](installer.md#what-the-priority-does-today)). `tona uninstall` removes the installation.
+- Detects your hardware and tells you plainly if no GPU backend is available (exit code 3). Four pre-filled steps (**Tasks & Languages**, **Models**, **Options**, **Review**), so pressing Enter alone gives a working setup ([installer.md](installer.md#the-four-steps)).
+- Everything also works from the command line without an interactive screen: `--task`, `--lang`, `--models`, `--dry-run`, `--json`, `--yes`, and fixed exit codes ([installer.md](installer.md#commands-without-a-screen)).
+- Downloads are verified by SHA-256 and automatically resume if interrupted.
+- Release installation installs a signed release into your user folder (no administrator or root rights needed) and puts `tona` on your `PATH`. Building from source: [development.md](../contribute/development.md#first-build).
+- Generates an API key in `~/.config/tona/api-key`; listening for other devices on your network is off by default and requires the key.
+- Priority (`work`, `balanced`, `tona`) controls how much memory Tona reserves for your other apps and how aggressively it parks idle sessions ([installer.md](installer.md#what-the-priority-does-today)). `tona uninstall` removes the installation cleanly.
 
 ## Client (`tona`)
 
@@ -68,15 +53,13 @@ What is on `main`, one line per feature. `partial`: some of it works; `planned`:
 
 ## Memory and speed techniques
 
-Details in [how-it-works](../how-it-works.md#how-the-engine-computes).
+Technical details live in [how-it-works.md](../how-it-works.md#how-the-engine-computes).
 
-- Own HIP kernels; a persistent megakernel computes decode, WMMA kernels compute prefill (FP8 for the large dense
-  weights; `TONA_PREFILL_FP8=0` returns to f16).
-- Expert tiers across VRAM, pinned RAM and SSD; the CPU computes misses with AVX-512 ([expert-tiers.md](../architecture/expert-tiers.md)).
-  Per-model expert usage profiles ([toolchain/profiles/](../../toolchain/profiles/)).
-- Speculative decoding with the model's MTP head, drafts from the history, and the DFlash2 drafter as an option.
-- Hot head of the KV cache in VRAM, the rest in pinned RAM, for Ornith and Bolt at long context.
-- `TONA_DETERMINISTIC=1` for bit-exact comparison ([testing.md](../contribute/testing.md)).
+- Native GPU backends for AMD HIP, NVIDIA CUDA, and Apple Metal, built specifically for each platform.
+- Automatic memory tiering across GPU memory, system RAM, and SSD: hot weights stay on the GPU, warm weights stay in RAM, and the CPU helps compute the rest in parallel.
+- Built-in speculative decoding (predicting multiple tokens per step) using each model's drafter or recent prompt history.
+- Smart context-memory placement so long conversations stay fast without running out of GPU memory.
+- Reproducible mode (`TONA_DETERMINISTIC=1`) for repeatable testing ([testing.md](../contribute/testing.md)).
 
 ## Safety and desktop friendliness
 

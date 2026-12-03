@@ -1,20 +1,17 @@
 # Setup (`tona setup`)
 
-`tona` starts it when nothing is installed; `tona setup` runs it again. On Linux, the single `linux-x86_64-tona` release download detects AMD or NVIDIA GPUs and installs the matching signed backend automatically. Detects the machine, proposes fitting models per task with estimated speeds, downloads and verifies what you choose. Four
-pre-filled steps (Tasks & Languages, Models, Options, Review), so Enter alone gives a good setup; nothing large is downloaded unasked. Every step also works from the
-command line (`installer/core/flow.h`). Release against checkout: [release.md](../maintain/release.md#installation-without-a-checkout),
-[README](../../README.md#install). Models come from `data/modeldb/offer.json`, sizes from `toolchain/models.toml`.
+`tona` starts the guided setup when nothing is installed yet; `tona setup` runs it again. On Linux, the single `linux-x86_64-tona` download detects AMD or NVIDIA GPUs and installs the matching signed backend automatically. Setup detects your hardware, recommends models that fit your GPU memory and RAM with estimated speeds, and downloads and verifies only what you choose. Four pre-filled steps (**Tasks & Languages**, **Models**, **Options**, **Review**), so pressing Enter alone gives a working setup; nothing large is downloaded unasked. Every step also works from the command line. Install guide: [docs/install.md](../install.md), [README](../../README.md#install).
 
-## The pages
+## The four steps
 
-| Page | What it asks | Pre-filled |
+When your hardware is ready, setup skips straight to step 1 with a one-line hardware confirmation at the top (the hardware screen appears automatically only if a driver or GPU check needs attention):
+
+| Step | What it asks | Pre-filled |
 |---|---|---|
-| Machine | nothing: graphics card, processor, memory, free space, class | detected |
-| Tasks | what you want to do; unbuilt tasks are "coming" and cannot be switched on | coding and knowledge |
-| Languages | only with coding: your languages; strongest model per language | none |
-| Models | every model of your class in groups (recommended, also fits, coming, other purposes, too large) with size, decode range, fit; purposes `1`-`6` on top; total download | the recommendations |
-| Room | memory Tona may take, priority in a shortage, who may connect, start at login | balanced, this PC only, no autostart |
-| Go | steps, progress, next commands | |
+| 1. Tasks & Languages | what you want to do (coding, knowledge) and your coding and spoken languages | coding and knowledge |
+| 2. Models | models ranked for your hardware in one list (recommended, also fits, too large) with size, estimated decode speed, and fit; total download at the bottom | the recommendations |
+| 3. Options | memory Tona may use, priority when sharing the PC, who may connect, start at login | balanced, this PC only, no autostart |
+| 4. Review | download list, licences, steps, progress, and next commands | |
 
 **Keys:** Enter main action, arrows or `j` `k` move, Space on/off, Esc or Backspace back, `?` help, `q` quit (not while a
 step runs), `/` search, `s` sort (recommended, size, speed, newest, name), `h` hide too large, `1`-`6` purposes, `i` model details, `e` advanced settings, `p` recheck free space, `l` log. Below 80 x 24 only a "too small"
@@ -23,15 +20,9 @@ notice shows. From 110 columns the model page shows a detail pane beside the lis
 A language without measurement says "still open". Download time assumes 100 Mbit/s. Speeds are ranges:
 [speed estimate](#speed-estimate).
 
-### Classes
+### Hardware fit
 
-| Machine | Class | Offer |
-|---|---|---|
-| PC, 16 GB VRAM, 64 GB RAM | `pc-16gb-vram-64gb-ram` | Coder, Ornith, Bolt |
-| PC, 16 GB VRAM, 32 GB RAM | `pc-16gb-vram-32gb-ram` | Coder, Ornith, Bolt |
-| Mac, 32 GB or more (chip sets the speed) | `mac-32gb`, `mac-64gb` from 64 GB | Coder, Ornith, Bolt (Metal backend, experimental) |
-
-A Mac below 32 GB shows the nearest Mac class and the memory it has.
+Tona sizes models continuously to your actual GPU VRAM and system RAM instead of fixed hardware buckets. All six launch models (**Inkling 2 Mini**, **Ornith 1.5 35B-A3B**, **Coder**, **Ministral 3 14B Instruct**, **Nemotron 3.5 Bolt 74B**, and **Kolibri 1.1**) run across AMD HIP, NVIDIA CUDA, and Apple Metal, starting from 8 GB VRAM desktop GPUs and 16 GB Apple silicon Macs up to 24 GB+ GPUs and 64 GB+ workstations. Setup marks each model as **fits**, **fits with offload**, or **too large** for your machine and shows estimated speeds before you download.
 
 ### Finish
 
@@ -73,7 +64,7 @@ GPU memory at its bandwidth, the experts in RAM at the RAM bandwidth, the rest a
 | PC | RX 9060 XT 16 GB, Ryzen 9 9950X, 64 GB DDR5-6000 (rates of `data/modeldb/offer.json`) |
 | Mac | M1 Max 32 GB (`research/measurements/2026-11-26-mac-release-rates.md`) |
 
-**Agents and context.** The rate shown on the Room page, in the plan and in `--json` follows the chosen agents and context
+**Agents and context.** The rate shown in the Options step, in the plan and in `--json` follows the chosen agents and context
 (`installer/core/speed.cpp`, `project_load`): one pass reads the dense weights once, the union of the experts the agents
 route to (it grows with the agents) and every agent's KV cache. The rate of each agent is the anchor's rate times the
 ratio of the pass times; "together" is that times the agents. KV that takes the experts' room in RAM (PC) or in the GPU
@@ -110,7 +101,7 @@ return when needed, so the defaults rarely need tuning.
 | Context per agent | auto, 64K, 128K, 256K (Mac: 32K, one agent) | auto |
 
 Auto keeps the RAM the experts need to stay pinned (31.6 GB for the Coder) and gives each agent the largest context that
-fits in the rest, at least 32K. A fixed size is used as chosen; if the experts then do not fit, the Room page says so.
+fits in the rest, at least 32K. A fixed size is used as chosen; if the experts then do not fit, the Options step says so.
 The speed line under the memory bars follows both fields. Same settings in `tona config`: `agents`, `context`
 ([client](client.md)).
 
@@ -118,7 +109,7 @@ The speed line under the memory bars follows both fields. Same settings in `tona
 
 Parallel agents, context per agent, RAM and VRAM limit, drafter, effort, shared experts (OEA), subagent
 effort, keeping the GPU warm, port, API key, checkpoints on the SSD, the command `tona`. A digit edits a number row; Enter
-keeps, Esc drops. Changing "Room" recomputes the RAM limit.
+keeps, Esc drops. Changing Options recomputes the RAM limit.
 
 ### States
 
@@ -142,8 +133,8 @@ tona setup --print                                  # detect and recommend only
 |---|---|
 | `--task LIST` | `coding`, `knowledge`; a coming task is a usage error (exit 6) |
 | `--lang LIST` | `python`, `typescript`, `javascript`, `rust`, `csharp`, `go`, `java`, `cpp`, `php`, `dart`, `bash` |
-| `--models LIST` | `coder`, `ornith`, `bolt` (card name or id); the tasks follow |
-| `--priority P`, `--use U` | the answers of the page Room |
+| `--models LIST` | `inkling`, `ornith`, `coder`, `ministral`, `bolt`, `kolibri` (card name or id); the tasks follow |
+| `--priority P`, `--use U` | the answers of the Options step |
 | `--updates on\|off` | the question "Check for updates once a day?" on the last page (release; default on) |
 | `--json`, `--dry-run`, `--print` | change nothing; `--json` prints only the JSON |
 | `--backend NAME` | set up this backend instead of the one the hardware picks; `cpu` (processor only, for tests) has no model in a release |
@@ -181,11 +172,7 @@ settings to `work/tona.conf` (checkout) or `~/.config/tona/tona.conf` (release).
 
 ## Tests
 
-`installer/tests/test_flow.cpp` (ctest label `unit`, no network, no model):
-
-```sh
-cmake -S installer -B work/build/installer -G Ninja && cmake --build work/build/installer && ctest --test-dir work/build/installer
-```
+Installer unit tests run without a GPU, network, or model files; see [testing.md](../contribute/testing.md).
 
 ## Licence and gated models
 
