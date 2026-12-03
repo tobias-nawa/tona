@@ -27,7 +27,7 @@ from pathlib import Path
 
 from common import repo_root
 
-SKILLS = ("optimize-for-hardware", "research-before-building")
+SKILLS = ("optimize-for-hardware", "research-before-building", "add-a-model")
 TEMPLATE_DIR = Path("tools/agent_files")
 SKILL_DIRS = (".agents/skills", ".claude/skills", ".github/skills")
 IMPORT_LINE = "@AGENTS.md\n"
