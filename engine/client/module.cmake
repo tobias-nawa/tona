@@ -61,3 +61,4 @@ tona_unit_test(client_center SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client
 tona_unit_test(client_stub SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_stub.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
 tona_unit_test(client_detect SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_detect.cpp LIBS tona_client)
+tona_unit_test(client_api SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_api.cpp LIBS tona_client)
