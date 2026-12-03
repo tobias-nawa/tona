@@ -60,10 +60,9 @@ void test_hardware_class() {
     expect(ram32.exact && ram32.cls == "pc-16gb-vram-32gb-ram",
            "a 32 GB PC with 16 GB VRAM matches pc-16gb-vram-32gb-ram");
     const HwMatch small = match_hw_class(ref_pc(30, 12));
-    expect(!small.exact && small.cls.empty() && !small.no_gpu,
-           "undersized PC does not fall back to a larger reference class");
-    const Selection small_sel = default_selection(small.budget);
-    expect(small_sel.models == std::vector<std::string>{"ornith-1.5-35b-a3b", "nemotron-bolt-74b-a9b-24gb"},
+    expect(!small.exact && small.cls.empty() && !small.no_gpu, "undersized PC does not fall back");
+    expect(default_selection(small.budget).models ==
+               std::vector<std::string>{"inkling-2-mini-iq3_s", "nemotron-bolt-74b-a9b-24gb"},
            "PC 12/30");
 }
 
@@ -117,8 +116,8 @@ void test_mac_class() {
     expect(match_hw_class(ref_pc(128, 16)).cls == kClass, "a PC never gets a Mac class");
     const Selection sel32 = default_selection("mac-32gb");
     expect(sel32.tasks == std::vector<std::string>{"coding", "knowledge"} &&
-               sel32.models == std::vector<std::string>{"ornith-1.5-35b-a3b", "nemotron-bolt-74b-a9b-24gb"},
-           "32 GB Mac recommends Ornith and Bolt continuously");
+               sel32.models == std::vector<std::string>{"inkling-2-mini-iq3_s", "nemotron-bolt-74b-a9b-24gb"},
+           "32 GB Mac recommends Inkling Mini and Bolt continuously");
     const std::string text = plan_text(make_plan(mac_hw(16, "Apple M2"), nullptr, {}, {}, true, "/nonexistent"));
     expect(text.contains("Class:   continuous fit (16 GB unified memory)") && !text.contains("this PC"),
            "16 GB Mac plan");
@@ -134,15 +133,15 @@ void test_continuous_hw_fit() {
             expect(c && model_fit(*c, m.budget) != list::Fit::TooLarge, msg);
         }
     };
-    const std::vector<std::string> ink{"inkling-2-mini-iq3_s"}, ob{"ornith-1.5-35b-a3b", "nemotron-bolt-74b-a9b-24gb"},
-        cb{"coder-iq1_m", "nemotron-bolt-74b-a9b-24gb"};
-    check(ref_pc(16, 12), ink, "PC 12/16");
-    for (double r : {24.0, 32.0}) check(ref_pc(r, 16), ob, "PC 16/24-32");
-    for (double v : {16.0, 24.0, 32.0}) check(ref_pc(64, v), cb, "PC 64 GB");
-    for (double r : {16.0, 24.0}) check(mac_hw(r, "Apple M3"), ink, "Mac 16-24");
-    for (double r : {32.0, 36.0, 48.0, 64.0}) check(mac_hw(r, "Apple M3 Max"), ob, "Mac 32-64");
+    const std::vector<std::string> im{"inkling-2-mini-iq3_s", "ministral-3-14b"},
+        ib{"inkling-2-mini-iq3_s", "nemotron-bolt-74b-a9b-24gb"};
+    for (double v : {8.0, 12.0}) check(ref_pc(16, v), im, "PC 8-12/16");
+    for (double r : {24.0, 32.0}) check(ref_pc(r, 16), ib, "PC 16/24-32");
+    for (double v : {16.0, 24.0, 32.0}) check(ref_pc(64, v), ib, "PC 64 GB");
+    for (double r : {16.0, 24.0}) check(mac_hw(r, "Apple M3"), im, "Mac 16-24");
+    for (double r : {32.0, 36.0, 48.0, 64.0, 96.0}) check(mac_hw(r, "Apple M3 Max"), ib, "Mac 32-96");
     expect(contains(fitting_models("knowledge", budget_of(mac_hw(64, "Apple M2 Max"))), "kolibri-1.1-q4_k_m"), "Mac64");
-    check(mac_hw(96, "Apple M3 Max"), cb, "Mac 96");
+    expect(contains(fitting_models("coding", budget_of(mac_hw(96, "Apple M3 Max"))), "coder-iq1_m"), "Mac96");
 }
 
 Estimate coder_at(const Hardware& h, const Module& m, int agents, int ctx, double ram_gb,
@@ -210,27 +209,28 @@ void test_port_and_updates() {
 void test_defaults_and_toggles() {
     Selection sel = default_selection(kClass);
     expect(sel.tasks == std::vector<std::string>{"coding", "knowledge"}, "coding and knowledge are on by default");
-    expect(sel.models == std::vector<std::string>{"coder-iq1_m", "nemotron-bolt-74b-a9b-24gb"},
+    expect(sel.models == std::vector<std::string>{"inkling-2-mini-iq3_s", "nemotron-bolt-74b-a9b-24gb"},
            "the recommendations are on");
-    expect(!contains(sel.models, "ornith-1.5-35b-a3b"), "the alternative stays off");
-    expect(primary_model(sel) == "coder-iq1_m", "the Coder starts the server");
+    expect(!contains(sel.models, "coder-iq1_m"), "the alternative stays off");
+    expect(primary_model(sel) == "inkling-2-mini-iq3_s", "Inkling Mini starts the server");
     expect(!toggle_task(sel, "documents", kClass) && !contains(sel.tasks, "documents"),
            "a coming task cannot be switched on");
     expect(!toggle_task(sel, "nonsense", kClass), "an unknown task cannot be switched on");
     expect(toggle_model(sel, "ornith-1.5-35b-a3b", kClass) && contains(sel.models, "ornith-1.5-35b-a3b"),
-           "the alternative can be chosen");
+           "another coding model can be chosen");
     toggle_task(sel, "coding", kClass);
-    expect(!contains(sel.models, "coder-iq1_m") && !contains(sel.models, "ornith-1.5-35b-a3b"),
-           "switching coding off drops its models");
+    expect(!contains(sel.models, "ornith-1.5-35b-a3b"), "switching coding off drops coding-only models");
     expect(contains(sel.models, "nemotron-bolt-74b-a9b-24gb"), "and keeps the models of the other task");
-    expect(toggle_model(sel, "inkling-2-mini-iq3_s", kClass) && contains(sel.models, "inkling-2-mini-iq3_s"),
+    expect(toggle_model(sel, "ministral-3-14b", kClass) && contains(sel.models, "ministral-3-14b"),
            "any listed catalog model can be chosen");
-    toggle_model(sel, "inkling-2-mini-iq3_s", kClass);
+    toggle_model(sel, "ministral-3-14b", kClass);
     expect(!toggle_model(sel, "nonexistent-model", kClass), "an unknown model cannot be chosen");
-    expect(default_drafter("coder-iq1_m") == "mtp" && default_drafter("ornith-1.5-35b-a3b") == "none",
-           "only the Coder has an MTP head");
+    expect(default_drafter("coder-iq1_m") == "mtp" && default_drafter("inkling-2-mini-iq3_s") == "dflash" &&
+               default_drafter("ornith-1.5-35b-a3b") == "none",
+           "drafters");
+    toggle_model(sel, "inkling-2-mini-iq3_s", kClass);
     expect(apply_selection({}, sel).model == "nemotron-bolt-74b-a9b-24gb" && apply_selection({}, sel).drafter == "none",
-           "knowledge only: Bolt starts, without a drafter");
+           "knowledge only");
 }
 
 void test_pages() {
@@ -251,15 +251,11 @@ void test_languages() {
     toggle_language(sel, "rust");
     toggle_language(sel, "python");
     const std::vector<LanguageProposal> p = language_proposals(sel, kClass);
-    expect(p.size() == 2 && p[0].language == "python" && p[0].model == "coder-iq1_m", "Python: the Coder is strong");
-    expect(p[1].language == "rust" && p[1].model == "ornith-1.5-35b-a3b" && p[1].level == tona::offer::Level::Strong,
-           "Rust: Ornith is strong");
-    expect(contains(models_to_consider(sel, kClass), "ornith-1.5-35b-a3b"),
-           "Rust: Ornith is named as a hint, not switched on");
-    expect(!contains(sel.models, "ornith-1.5-35b-a3b"), "the hint does not change the selection");
-    toggle_language(sel, "rust");
-    expect(models_to_consider(sel, kClass).empty(), "Python alone needs no hint");
-    toggle_language(sel, "typescript");
+    expect(p.size() == 2 && p[0].language == "python" && p[0].model == "inkling-2-mini-iq3_s", "Python: Inkling");
+    expect(p[1].language == "rust" && p[1].model == "inkling-2-mini-iq3_s" && p[1].level == tona::offer::Level::Strong,
+           "Rust: Inkling is strong");
+    expect(models_to_consider(sel, kClass).empty(), "Inkling already covers Rust and Python");
+    toggle_language(sel, "java");
     expect(language_proposals(sel, kClass).back().level == tona::offer::Level::Open,
            "a language without a measurement stays open, no guess");
 }
@@ -270,11 +266,13 @@ void test_proposed_models() {
     toggle_language(sel, "rust");
     toggle_language(sel, "go");
     const std::vector<std::string> p = proposed_models(sel, kClass);
-    expect(p == std::vector<std::string>{"coder-iq1_m", "ornith-1.5-35b-a3b", "nemotron-bolt-74b-a9b-24gb"},
-           "Python and Go: Coder, Rust: Ornith, English: Bolt, each once");
+    expect(p == std::vector<std::string>{"inkling-2-mini-iq3_s", "nemotron-bolt-74b-a9b-24gb"},
+           "Python, Rust, Go: Inkling Mini; English: Bolt, each once");
     toggle_knowledge_language(sel, "de");
-    const std::vector<std::string> p_de = proposed_models(sel, kClass);
-    expect(contains(p_de, "kolibri-1.1-q4_k_m"), "German knowledge language proposes Kolibri 1.1");
+    toggle_knowledge_language(sel, "fr");
+    const std::vector<std::string> p_eu = proposed_models(sel, kClass);
+    expect(contains(p_eu, "kolibri-1.1-q4_k_m") && contains(p_eu, "ministral-3-14b"),
+           "German proposes Kolibri 1.1 and French proposes Ministral 3 14B");
     toggle_task(sel, "coding", kClass);
     toggle_task(sel, "knowledge", kClass);
     expect(proposed_models(sel, kClass).empty(), "without active tasks nothing is proposed");
@@ -298,11 +296,10 @@ void test_names() {
            "an unknown language: exit 2");
     expect(!selection_from_names({{}, {}, {"gpt"}}, kClass, sel, err) && err.code == kExitUsage,
            "an unknown model: exit 2");
-    expect(resolve_model("Coder") == "coder-iq1_m" && resolve_model("nemotron-bolt") == "nemotron-bolt-74b-a9b-24gb",
-           "model names resolve");
-    expect(resolve_model("inkling") == "inkling-2-mini-iq3_s", "Inkling Mini resolves by short name");
-    expect(resolve_model("Inkling Mini") == "inkling-2-mini-iq3_s", "Inkling Mini resolves by display name");
-    expect(resolve_model("kolibri") == "kolibri-1.1-q4_k_m", "Kolibri 1.1 resolves by name");
+    expect(resolve_model("Coder") == "coder-iq1_m" && resolve_model("nemotron-bolt") == "nemotron-bolt-74b-a9b-24gb" &&
+               resolve_model("inkling") == "inkling-2-mini-iq3_s" && resolve_model("kolibri") == "kolibri-1.1-q4_k_m" &&
+               resolve_model("ministral") == "ministral-3-14b",
+           "v1.0 model names resolve");
 }
 
 void test_args() {
@@ -342,13 +339,13 @@ void test_room() {
 
 void test_space() {
     Settings s = apply_selection({}, default_selection(kClass));
-    const uint64_t coder = entry_bytes("coder-iq1_m");
-    expect(coder > 50'000'000'000ULL, "the catalog knows the Coder's size");
-    expect(bytes_to_load(s, "/nonexistent") > coder, "both models and the drafter count");
-    expect(fits(s, "/nonexistent", 1'000'000'000'000ULL) && !fits(s, "/nonexistent", 60'000'000'000ULL),
+    const uint64_t ink = entry_bytes("inkling-2-mini-iq3_s");
+    expect(ink > 10'000'000'000ULL, "the catalog knows Inkling Mini's size");
+    expect(bytes_to_load(s, "/nonexistent") > ink, "both models and the drafter count");
+    expect(fits(s, "/nonexistent", 1'000'000'000'000ULL) && !fits(s, "/nonexistent", 25'000'000'000ULL),
            "fits against the free space");
     SpaceContext ctx;
-    ctx.free_bytes = 70'000'000'000ULL, ctx.models_dir = "/nonexistent", ctx.places = {{"/data", 900'000'000'000ULL}};
+    ctx.free_bytes = 25'000'000'000ULL, ctx.models_dir = "/nonexistent", ctx.places = {{"/data", 900'000'000'000ULL}};
     const std::vector<SpaceOption> o = space_options(s, default_selection(kClass), kClass, ctx);
     bool shorter = false, place = false;
     for (const SpaceOption& x : o)
@@ -394,7 +391,9 @@ void present_files_body() {
     }
     const LoadSplit all = model_split("coder-iq1_m", dir.string());
     expect(all.download == 0 && all.here == model_bytes("coder-iq1_m"), "files of the pinned size are already here");
-    Settings s = apply_selection({}, default_selection(kClass));
+    Selection cb_sel = default_selection(kClass);
+    cb_sel.models = {"coder-iq1_m", "nemotron-bolt-74b-a9b-24gb"};
+    Settings s = apply_selection({}, cb_sel);
     const LoadSplit both = load_split(s, dir.string());
     expect(both.here == model_bytes("coder-iq1_m") && both.download == entry_bytes("nemotron-bolt-74b-a9b-24gb"),
            "only what is missing counts as download");
@@ -451,7 +450,8 @@ void test_config_round_trip() {
     s.priority = "work", s.use = "server", s.languages = {"rust"};
     const std::string text = render(s, "/nonexistent");
     expect(text.contains("TONA_PRIORITY='work'") && text.contains("TONA_USE='server'"), "priority and use are written");
-    expect(text.contains("TONA_MODELS='coder-iq1_m,nemotron-bolt-74b-a9b-24gb'"), "all chosen models are written");
+    expect(text.contains("TONA_MODELS='inkling-2-mini-iq3_s,nemotron-bolt-74b-a9b-24gb'"),
+           "all chosen models are written");
 }
 
 void test_dynamic_kv_plan_and_unit_priority() {

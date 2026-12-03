@@ -51,6 +51,7 @@ constexpr MacAnchor ANCHORS[] = {
     {"nemotron-bolt-74b-a9b-24gb", 17.9, 156.3, 16000, 6.6, {4.97, 0.30, 17.05, KV_READ_BOLT}},
     {"inkling-2-mini-iq3_s", 52.0, 620.0, 4096, 2.0, {1.50, 0.62, 9.93, 12e3}},
     {"kolibri-1.1-q4_k_m", 22.0, 180.0, 4096, 3.0, {2.00, 0.70, 43.50, 10e3}},
+    {"ministral-3-14b", 15.1, 146.4, 512, 8.8, {8.24, 0.0, 0.0, 160e3}},
 };
 constexpr double ANCHOR_VRAM_GB = 26.8;  // the working set of the 32 GB M1 Max, as recommend() sets it
 

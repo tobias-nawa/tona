@@ -66,32 +66,37 @@ void test_support_levels() {
     EXPECT(s_sup.level == in::SupportLevel::Supported && s_sup.label == "supported");
     EXPECT(!has_tier_jargon(s_sup.label) && !has_tier_jargon(s_sup.detail));
 
-    // 2. experimental: macOS Apple silicon (exact class), Windows NVIDIA RTX (exact class), and CPU module
-    const in::Hardware mac = mac_hw(64);
+    // 2. supported: macOS Apple silicon (16 GB+), NVIDIA RTX 8-24 GB (continuous fit, no rigid buckets)
+    const in::Hardware mac = mac_hw(48);
     const in::SupportNotice s_mac = in::hardware_support(mac, in::find_module(mac), in::match_hw_class(mac));
-    EXPECT(s_mac.level == in::SupportLevel::Experimental && s_mac.label == "experimental");
+    EXPECT(s_mac.level == in::SupportLevel::Supported && s_mac.label == "supported");
     EXPECT(!has_tier_jargon(s_mac.label) && !has_tier_jargon(s_mac.detail));
 
-    const in::Hardware win = win_nvidia_pc(62.2, 16);
+    const in::Hardware win = win_nvidia_pc(62.2, 24);  // RTX 4090 24 GB
     const in::SupportNotice s_win = in::hardware_support(win, in::find_module(win), in::match_hw_class(win));
-    EXPECT(s_win.level == in::SupportLevel::Experimental && s_win.label == "experimental");
+    EXPECT(s_win.level == in::SupportLevel::Supported && s_win.label == "supported");
     EXPECT(!has_tier_jargon(s_win.label) && !has_tier_jargon(s_win.detail));
+
+    const in::Hardware rtx4070 = win_nvidia_pc(32, 12);  // RTX 4070 12 GB
+    const in::SupportNotice s_4070 =
+        in::hardware_support(rtx4070, in::find_module(rtx4070), in::match_hw_class(rtx4070));
+    EXPECT(s_4070.level == in::SupportLevel::Supported && s_4070.label == "supported");
 
     const in::Module* cpu_mod = in::find_module_named("cpu");
     EXPECT(cpu_mod != nullptr);
     const in::SupportNotice s_cpu = in::hardware_support(amd, cpu_mod, in::match_hw_class(amd));
     EXPECT(s_cpu.level == in::SupportLevel::Experimental && s_cpu.label == "experimental");
 
-    // 3. untested: matching backend with non-exact memory class
-    const in::Hardware amd_small = linux_amd_pc(24, 12);
+    // 3. untested: matching backend below 8 GB VRAM / 16 GB RAM
+    const in::Hardware amd_tiny = linux_amd_pc(8, 4);
     const in::SupportNotice s_unt =
-        in::hardware_support(amd_small, in::find_module(amd_small), in::match_hw_class(amd_small));
+        in::hardware_support(amd_tiny, in::find_module(amd_tiny), in::match_hw_class(amd_tiny));
     EXPECT(s_unt.level == in::SupportLevel::Untested && s_unt.label == "untested");
     EXPECT(!has_tier_jargon(s_unt.label) && !has_tier_jargon(s_unt.detail));
 
-    const in::Hardware mac_small = mac_hw(16);
+    const in::Hardware mac_tiny = mac_hw(8);
     const in::SupportNotice s_mac_unt =
-        in::hardware_support(mac_small, in::find_module(mac_small), in::match_hw_class(mac_small));
+        in::hardware_support(mac_tiny, in::find_module(mac_tiny), in::match_hw_class(mac_tiny));
     EXPECT(s_mac_unt.level == in::SupportLevel::Untested && s_mac_unt.label == "untested");
 
     // 4. not supported: no matching backend

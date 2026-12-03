@@ -37,6 +37,7 @@ constexpr CudaAnchor CUDA_ANCHORS[] = {
     {"nemotron-bolt-74b-a9b-24gb", 214.4, 4271.0, 4096, {4.97, 0.30, 17.05, 13e3}},
     {"inkling-2-mini-iq3_s", 145.4, 3712.0, 4096, {1.50, 0.62, 9.93, 24e3}},
     {"kolibri-1.1-q4_k_m", 31.8, 77.2, 4096, {2.00, 0.70, 43.50, 20e3}},
+    {"ministral-3-14b", 100.8, 2868.2, 561, {8.24, 0.0, 0.0, 160e3}},
 };
 
 Anchor cuda_anchor_of(const CudaAnchor& a) {

@@ -70,27 +70,32 @@ void test_v1_cards() {
     const ModelCard* kolibri = model_card("kolibri-1.1-q4_k_m");
     expect(kolibri && kolibri->listed && kolibri->name == "Kolibri 1.1" && kolibri->size_bytes == 45508762048ULL,
            "Kolibri 1.1 card and size");
+    const ModelCard* ministral = model_card("ministral-3-14b");
+    expect(ministral && ministral->listed && ministral->name == "Ministral 3 14B" &&
+               ministral->size_bytes == 8239593024ULL,
+           "Ministral 3 14B card and size");
 }
 
 void test_cards() {
     size_t listed = 0;
     for (const ModelCard& c : model_cards()) listed += c.listed;
-    expect(listed == 5 && model_cards().size() == 5, "five listed v1.0 launch cards");
+    expect(listed == 6 && model_cards().size() == 6, "six listed v1.0 launch cards");
     test_v1_cards();
     expect(model_card("nonsense") == nullptr, "unknown model");
     const ModelCard* coder = model_card("coder-iq1_m");
     const ModelCard* ornith = model_card("ornith-1.5-35b-a3b");
     const ModelCard* bolt = model_card("nemotron-bolt-74b-a9b-24gb");
-    expect(coder && ornith && bolt, "cards of all three models");
-    if (!coder || !ornith || !bolt) return;
+    const ModelCard* mini = model_card("inkling-2-mini-iq3_s");
+    expect(coder && ornith && bolt && mini, "cards of all coding/knowledge models");
+    if (!coder || !ornith || !bolt || !mini) return;
     expect(coder->name == "Coder" && ornith->name == "Ornith" && bolt->name == "Bolt", "display names");
     expect(coder->size_bytes == 29608446496ULL + 28800138432ULL, "Coder size is the sum of its two shards");
     expect(ornith->size_bytes == 21713463040ULL, "Ornith size");
     expect(bolt->size_bytes == 22018326528ULL, "Bolt size");
     expect(coder->verdict("rust")->level == Level::Weak, "the Coder is weak at Rust");
-    expect(ornith->verdict("rust")->level == Level::Strong, "Ornith is strong at Rust");
+    expect(mini->verdict("rust")->level == Level::Strong, "Inkling Mini is strong at Rust");
     expect(coder->verdict("csharp")->level == Level::Strong, "the Coder is strong at C#");
-    expect(ornith->verdict("go")->level == Level::Open, "Ornith's Go is open");
+    expect(ornith->verdict("go")->level == Level::Weak, "Ornith's Go is measured weak");
     expect(coder->verdict("cobol") == nullptr, "unknown language");
 }
 

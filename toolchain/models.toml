@@ -83,14 +83,28 @@ files = [
 [inkling-2-mini-iq3_s]
 title = "Inkling 2 Mini, GSQ-RCO IQ3_S (ISTA-DASLab quantization of Thinking Machines Lab)"
 kind = "model"
-tested = true      # runs in our engine on HIP and CUDA with DSpark (research/measurements/2026-12-02-inkling-dspark-hip.md)
+tested = true      # runs in our engine on HIP (8/12/16 GB via host-RAM offload), CUDA and Metal with DSpark
 license = "Apache-2.0 plus the Model Acceptable Use Policy (card and GGUF header; data/modeldb/models/inkling-2-mini.json)"
-quality = "no coding accuracy measured on this quant; vendor numbers are for the official checkpoint"
+quality = "64/78 (82.1 %) across 6 coding languages and 32/32 tool-call JSON (research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md)"
 repo = "ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF"
 revision = "f0da1097633dd7c2f5733e4077cff861be122245"   # 2026-11-26
 dflash = "dspark-inkling-2-mini-q8_0"    # 3-layer DSpark drafter trained for Inkling 2 Mini
 files = [
   { path = "Inkling-2-Mini-GSQ-RCO-IQ3_S.gguf", size = 11425259648, sha256 = "8a3515374c3cd9b65a1677b17e805bb1e32df8e98756e5f0d2fe1837d62aa4cb" },
+]
+
+# Ministral 3 14B Instruct 2512, Q4_K_M (Mistral AI official first-party GGUF). 8.24 GB dense 14B multilingual model
+# that fits 100 % resident in 12 GB VRAM and 16 GB Macs (HIP, CUDA, Metal).
+[ministral-3-14b]
+title = "Ministral 3 14B Instruct 2512, Q4_K_M (Mistral AI)"
+kind = "model"
+tested = true      # verified on HIP, CUDA (RTX 4070 & 4090) and Metal (M1 Max)
+license = "Apache-2.0 (GGUF header and model card; data/modeldb/models/ministral-3-14b-instruct.json)"
+quality = "EN, FR, ES, DE and 7 more languages; 6/6 top-1 vs CPU oracle on HIP, CUDA and Metal"
+repo = "mistralai/Ministral-3-14B-Instruct-2512-GGUF"
+revision = "74fac473c43357d7fb2671713608183cc72496d0"   # 2025-12-02
+files = [
+  { path = "Ministral-3-14B-Instruct-2512-Q4_K_M.gguf", size = 8239593024, sha256 = "824e0f3373e69b84f2cae46fdcb9bd1ebc6ab3bfc7acc125d818b7b8178cc613" },
 ]
 
 # DSpark drafter for Inkling 2 Mini (Unsloth GGUF conversion of the official Thinking Machines Lab head; size and

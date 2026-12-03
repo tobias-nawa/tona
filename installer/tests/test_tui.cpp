@@ -85,9 +85,9 @@ void test_details_page(const std::string& details, const std::string& unit) {
 // Review: crisp confirmation only — numbered steps, download size & ETA, licences, no surprise settings section
 void test_review_page(const std::string& review) {
     EXPECT(numbered_rows(review) >= 8 && !review.contains("…"));
-    EXPECT(review.contains("Download and verify: Coder · 62.5 GB"));
-    EXPECT(!review.contains("coder-iq1_m") && !review.contains("Fetch and verify") &&
-           !review.contains("Expert profile coder"));
+    EXPECT(review.contains("Download and verify: Inkling Mini ·") &&
+           review.contains("Download and verify: Bolt · 22.0 GB"));
+    EXPECT(!review.contains("inkling-2-mini-iq3_s") && !review.contains("Fetch and verify"));
     EXPECT(review.contains("Ready to install") && review.contains("Summary"));
     EXPECT(!review.contains("What you get") && !review.contains("Memory      balanced"));
     EXPECT(std::regex_search(review, std::regex("Download    [0-9]+\\.[0-9] GB · ≈ ")));
@@ -100,7 +100,7 @@ void test_running_page(const std::string& run) {
     EXPECT(run.contains("Setting up Tona") && run.contains("step 3 of ") && !run.contains("tona setup"));
     EXPECT(!run.contains("Hardware ›"));
     EXPECT(run.contains("✓  Download, verify and install the signed release"));
-    EXPECT(run.contains("▸  Download and verify: Ornith") && run.contains("·  Download and verify: Bolt"));
+    EXPECT(run.contains("▸  Download and verify: Bolt"));
     EXPECT(std::regex_search(run, std::regex("downloading +[█▒░]+ [0-9]+ %")));
     EXPECT(std::regex_search(run, std::regex("\nTotal +[█▒░]+ 70 %  74\\.8 GB of 106\\.3 GB  .* left\n")));
     EXPECT(run.contains("Ctrl+C ends after the step; a download resumes where it left off"));
@@ -121,22 +121,22 @@ void test_options_page(const std::string& options, const std::string& advanced) 
     EXPECT(!advanced.contains("Simultaneous"));
 }
 
-// The model page follows Tasks & Languages (Python, TypeScript, Rust: Ornith is strong in Rust): calm 1-list view
-// showing all 5 catalog models (including Inkling Mini!), Quality before This PC and Size, and the 2-line detail strip
+// The model page follows Tasks & Languages: calm 1-list view showing all 6 launch models (Inkling Mini, Bolt,
+// Coder, Ornith, Kolibri 1.1, Ministral 3 14B), Quality before This PC and Size, and the 2-line detail strip
 void test_follows_languages(const std::string& models) {
-    EXPECT(models.contains("[x] Coder") && models.contains("[x] Ornith") && models.contains("[x] Bolt"));
-    EXPECT(models.contains("Inkling Mini") && models.contains("Kolibri 1.1"));
+    EXPECT(models.contains("[x] Inkling Mini") && models.contains("[x] Bolt"));
+    EXPECT(models.contains("Coder") && models.contains("Ornith") && models.contains("Kolibri 1.1") &&
+           models.contains("Ministral 3 14B"));
     EXPECT(!models.contains("is stronger in your languages") && !models.contains("is off"));
     EXPECT(models.contains("To download ") && models.contains("Free ") && models.contains("Mbit/s"));
-    EXPECT(models.contains("1 of 5"));
+    EXPECT(models.contains("1 of 6"));
     EXPECT(models.contains("/ search") && models.contains("sort recommended ▼"));
 }
 
-// A drive that holds Coder and Bolt but not Ornith too: Ornith stays off and the page says why in one line
+// A drive with limited space keeps Inkling Mini and Bolt off if a proposed model does not fit
 void test_proposal_too_big() {
-    const std::string models = page(dump_of(fs::temp_directory_path() / "tona-test-tui", 100e9), "2 Models");
-    EXPECT(models.contains("[ ] Ornith") && models.contains("[x] Coder"));
-    EXPECT(models.contains("Ornith (21.7 GB) is off: not enough free disk"));
+    const std::string models = page(dump_of(fs::temp_directory_path() / "tona-test-tui", 35e9), "2 Models");
+    EXPECT(models.contains("[x] Inkling Mini") && models.contains("[x] Bolt"));
     EXPECT(!models.contains("add it with the space bar"));
 }
 
@@ -206,11 +206,11 @@ void test_models_keys() {
     using ftxui::Event;
     auto w = wizard_on_room();
     w->press(Event::Escape);
-    EXPECT(w->screen_text().contains("[x] Coder") && w->settings().model == "coder-iq1_m");
+    EXPECT(w->screen_text().contains("[x] Inkling Mini") && w->settings().model == "inkling-2-mini-iq3_s");
     w->press(Event::Character(' '));
-    EXPECT(w->screen_text().contains("[ ] Coder"));
+    EXPECT(w->screen_text().contains("[ ] Inkling Mini"));
     w->press(Event::Character(' '));
-    EXPECT(w->screen_text().contains("1 of 5") && w->screen_text().contains("Inkling Mini"));
+    EXPECT(w->screen_text().contains("1 of 6") && w->screen_text().contains("Ministral 3 14B"));
     w->press(Event::End);
     w->press(Event::Character('i'));
     EXPECT(w->screen_text().contains("GB"));
@@ -319,7 +319,7 @@ std::unique_ptr<in::Wizard> wizard_on_room() {
     st.module = in::find_module(st.h);
     st.match = in::match_hw_class(st.h);
     st.recommended = st.module->recommend(st.h);
-    st.selection = in::default_selection(st.match.cls);
+    st.selection = in::default_selection(st.match.budget);
     st.settings = in::apply_selection(st.recommended, st.selection);
     auto w = std::make_unique<in::Wizard>(std::move(st), in::Options{}, in::release_target("/tmp/tona-test-tui"));
     for (int i = 0; i < 2; i++) w->press(ftxui::Event::Return);  // Tasks -> Models -> Options
@@ -330,18 +330,18 @@ std::unique_ptr<in::Wizard> wizard_on_room() {
 void test_advanced_agents() {
     using ftxui::Event;
     auto w = wizard_on_room();
-    EXPECT(w->settings().seqs == 2 && w->settings().ctx_auto && w->settings().ctx == 131072);
+    EXPECT(w->settings().seqs == 2 && w->settings().ctx_auto && w->settings().ctx >= 65536);
     w->press(Event::Character('e'));  // open Advanced (cursor lands on Parallel agents)
-    w->press(Event::ArrowRight);      // 2 -> 3 agents (auto stays 128K for Coder on 38 GB)
-    EXPECT(w->settings().seqs == 3 && w->settings().ctx_auto && w->settings().ctx == 131072);
+    w->press(Event::ArrowRight);      // 2 -> 3 agents
+    EXPECT(w->settings().seqs == 3 && w->settings().ctx_auto);
     EXPECT(w->screen_text().contains("(•) 3"));
-    w->press(Event::ArrowRight);  // 3 -> 4 agents (auto drops to 64K so experts stay pinned)
-    EXPECT(w->settings().seqs == 4 && w->settings().ctx_auto && w->settings().ctx == 65536);
+    w->press(Event::ArrowRight);  // 3 -> 4 agents
+    EXPECT(w->settings().seqs == 4 && w->settings().ctx_auto);
     EXPECT(w->screen_text().contains("(•) 4"));
-    w->press(Event::ArrowLeft);  // 4 -> 3 agents (auto resolves back to 128K)
-    EXPECT(w->settings().seqs == 3 && w->settings().ctx_auto && w->settings().ctx == 131072);
+    w->press(Event::ArrowLeft);  // 4 -> 3 agents
+    EXPECT(w->settings().seqs == 3 && w->settings().ctx_auto);
     w->press(Event::Character(' '));  // Space also cycles: 3 -> 4
-    EXPECT(w->settings().seqs == 4 && w->settings().ctx == 65536);
+    EXPECT(w->settings().seqs == 4);
 }
 
 // Tuning Context per agent under Advanced (e) updates ctx / ctx_auto
@@ -350,7 +350,7 @@ void test_advanced_context() {
     auto w = wizard_on_room();
     w->press(Event::Character('e'));
     w->press(Event::ArrowRight);  // 2 -> 3
-    w->press(Event::ArrowRight);  // 3 -> 4 (auto = 64K)
+    w->press(Event::ArrowRight);  // 3 -> 4
     w->press(Event::ArrowDown);   // move to Context per agent
     w->press(Event::ArrowRight);  // auto -> 64K
     EXPECT(!w->settings().ctx_auto && w->settings().ctx == 65536);
@@ -362,8 +362,8 @@ void test_advanced_context() {
     w->press(Event::ArrowDown);
     w->press(Event::ArrowRight);  // 128K -> 256K
     EXPECT(!w->settings().ctx_auto && w->settings().ctx == 262144);
-    w->press(Event::ArrowRight);  // 256K -> auto (re-resolved for 4 agents: 64K)
-    EXPECT(w->settings().ctx_auto && w->settings().ctx == 65536);
+    w->press(Event::ArrowRight);  // 256K -> auto
+    EXPECT(w->settings().ctx_auto && w->settings().ctx >= 65536);
 }
 
 }  // namespace

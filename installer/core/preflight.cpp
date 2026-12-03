@@ -67,20 +67,20 @@ SupportNotice hardware_support(const Hardware& h, const Module* module, const Hw
     if (!module)
         return {SupportLevel::NotSupported, "not supported", "No tested GPU backend matches this machine yet."};
     const std::string& name = module->name();
+    const bool pc_mem_ok = match.budget.vram_gb >= 7.5 && match.budget.ram_gb >= 15.0;
+    const bool mac_mem_ok = match.budget.ram_gb >= 15.0;
     if (name == "hip-gfx1200") {
-        if (match.exact && h.os == "linux")
-            return {SupportLevel::Supported, "supported", "Tested platform (AMD RX 9060 XT on Linux)."};
-        return {SupportLevel::Untested, "untested", "Backend matches, but this configuration has not been measured."};
+        if (h.os == "linux" && pc_mem_ok)
+            return {SupportLevel::Supported, "supported", "AMD Radeon HIP backend on Linux."};
+        return {SupportLevel::Untested, "untested", "AMD HIP backend matches, below 8 GB VRAM / 16 GB RAM."};
     }
     if (name == "metal") {
-        if (match.exact) return {SupportLevel::Experimental, "experimental", "Apple silicon support is experimental."};
-        return {SupportLevel::Untested, "untested", "Apple silicon backend matches, below tested memory classes."};
+        if (mac_mem_ok) return {SupportLevel::Supported, "supported", "Apple Silicon Metal backend."};
+        return {SupportLevel::Untested, "untested", "Apple Silicon backend matches, below 16 GB unified memory."};
     }
     if (name == "cuda") {
-        if (match.exact)
-            return {SupportLevel::Experimental, "experimental",
-                    "NVIDIA RTX 30 series or newer support is experimental."};
-        return {SupportLevel::Untested, "untested", "NVIDIA backend matches, but this configuration is unmeasured."};
+        if (pc_mem_ok) return {SupportLevel::Supported, "supported", "NVIDIA CUDA backend (RTX 30/40/50 series)."};
+        return {SupportLevel::Untested, "untested", "NVIDIA CUDA backend matches, below 8 GB VRAM / 16 GB RAM."};
     }
     if (name == "cpu")
         return {SupportLevel::Experimental, "experimental", "CPU-only backend is experimental and slower than GPU."};
