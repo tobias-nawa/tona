@@ -1,0 +1,3 @@
+Backend metal-apple-m1-max, 16 prompt tokens, 120 generated
+Check: 0 steps, top-1 equal in 0, worst relative deviation 0.00e+00
+Widths (seed 7, 2 slots): 62 passes, 504 rows, 0 not bit-identical, save point at 50

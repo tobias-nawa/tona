@@ -1,0 +1,192 @@
+#include <algorithm>
+#include <cstring>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "backends/cuda/cuda.h"
+#include "backends/cuda/device.h"
+#include "backends/cuda/models/ministral3/forward.h"
+#include "core/host_logits.h"
+
+namespace tona::cuda {
+
+namespace {
+
+constexpr int64_t kReserveBytes = 1024LL << 20;  // runtime + desktop headroom
+constexpr int64_t kScratchBytes = 512LL << 20;   // prefill activation buffers (chunk = 1024)
+
+int64_t fit_context(const DeviceInfo& dev, const Mistral3Model& m, int64_t wanted) {
+    const int64_t fixed = static_cast<int64_t>(ministral3::Forward::weight_bytes(m)) + kScratchBytes + kReserveBytes;
+    const int64_t avail = static_cast<int64_t>(dev.free_vram) - fixed;
+    const int64_t row = static_cast<int64_t>(ministral3::Forward::kv_row_bytes(m.hp()));
+    const int64_t fit = avail > 0 ? avail / row : 0;
+    if (fit < 256) throw std::runtime_error("CUDA mistral3: insufficient VRAM for weights and minimum context");
+    const int64_t cap = std::min<int64_t>(fit, static_cast<int64_t>(m.hp().native_context));
+    return wanted > 0 ? std::min(wanted, cap) : cap;
+}
+
+class Mistral3CudaBackend final : public backend::Backend {
+public:
+    Mistral3CudaBackend(const Mistral3Model& m, int64_t max_ctx)
+        : dev_(init_device()),
+          h_(m.hp()),
+          max_ctx_(fit_context(dev_, m, max_ctx)),
+          fw_(std::make_unique<ministral3::Forward>(m, max_ctx_)) {
+        logits_.resize(static_cast<size_t>(backend::BMAX) * h_.vocab);
+        info_.name = dev_.arch_name;
+        info_.vram_bytes = fw_->vram_bytes();
+        info_.kv_bytes = static_cast<size_t>(max_ctx_) * fw_->kv_row_bytes();
+    }
+
+    backend::Info info() const override { return info_; }
+    const backend::Stats& stats() const override { return stats_; }
+
+    const float* forward(const int32_t* tokens, int nb) override {
+        if (nb < 1 || nb > backend::BMAX) throw std::logic_error("CUDA mistral3: pass width out of range");
+        if (!pending_.empty()) {
+            fw_->set_pos(static_cast<int64_t>(tokens_.size()));
+            pending_.clear();
+        }
+        fw_->run(tokens, nb, nb, logits_.data());
+        pending_.assign(tokens, tokens + nb);
+        stats_.launches += 1;
+        return logits_.data();
+    }
+
+    const float* forward_multi(const int* slots, const int* n, int k, const int32_t* tok) override {
+        if (k != 1 || slots[0] != 0) throw std::logic_error("CUDA mistral3: one sequence only");
+        return forward(tok, n[0]);
+    }
+
+    const std::vector<int32_t>& tokens() const override { return tokens_; }
+
+    void commit(int m) override {
+        if (m < 0 || m > static_cast<int>(pending_.size())) {
+            throw std::logic_error("CUDA mistral3: commit out of range");
+        }
+        tokens_.insert(tokens_.end(), pending_.begin(), pending_.begin() + m);
+        fw_->set_pos(static_cast<int64_t>(tokens_.size()));
+        pending_.clear();
+    }
+
+    void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override {
+        if (n <= 0) return;
+        if (!pending_.empty()) {
+            fw_->set_pos(static_cast<int64_t>(tokens_.size()));
+            pending_.clear();
+        }
+        if (nll) nll->assign(static_cast<size_t>(std::max(0, n - 1)), 0.0f);
+        const int chunk = nll ? 64 : ministral3::kM3PrefillChunk;
+        std::vector<float> buf;
+        if (nll) buf.resize(static_cast<size_t>(chunk) * h_.vocab);
+        for (int i = 0; i < n; i += chunk) {
+            const int c = std::min(chunk, n - i);
+            fw_->run(tokens + i, c, nll ? c : 0, nll ? buf.data() : nullptr);
+            for (int t = 0; nll && t < c && i + t + 1 < n; ++t) {
+                (*nll)[static_cast<size_t>(i) + static_cast<size_t>(t)] = static_cast<float>(
+                    backend::neg_log_p(buf.data() + static_cast<size_t>(t) * h_.vocab, h_.vocab, tokens[i + t + 1]));
+            }
+            tokens_.insert(tokens_.end(), tokens + i, tokens + i + c);
+        }
+    }
+
+    int prefill_chunk() const override { return ministral3::kM3PrefillChunk; }
+
+    void reset() override {
+        (*fw_).reset();
+        tokens_.clear();
+        pending_.clear();
+        has_saved_ = false;
+        snap_tokens_.clear();
+    }
+    void recover() override { reset(); }
+    int64_t pos() const override { return static_cast<int64_t>(tokens_.size()); }
+    int64_t max_ctx() const override { return max_ctx_; }
+
+    void save_state() override {
+        if (!pending_.empty()) throw std::logic_error("CUDA mistral3: save_state with uncommitted pass");
+        has_saved_ = true;
+        snap_tokens_ = tokens_;
+    }
+    void load_state() override {
+        if (!has_saved_) throw std::logic_error("CUDA mistral3: load_state without save_state");
+        tokens_ = snap_tokens_;
+        fw_->set_pos(static_cast<int64_t>(tokens_.size()));
+        pending_.clear();
+    }
+    bool has_state() const override { return has_saved_; }
+    const std::vector<int32_t>& snap_tokens() const override { return snap_tokens_; }
+    const std::vector<int32_t>& snap_tokens_of(int) const override { return snap_tokens_; }
+
+    void stash(backend::HostSnap& s) const override {
+        if (!has_saved_) throw std::logic_error("CUDA mistral3: stash without save_state");
+        s.pos = static_cast<int64_t>(snap_tokens_.size());
+        s.tokens = snap_tokens_;
+        s.state.clear();
+        s.kv.resize(static_cast<size_t>(s.pos) * fw_->kv_row_bytes());
+        fw_->export_kv(s.kv.data(), s.pos);
+        s.dring.clear();
+        s.pool.clear();
+    }
+    size_t stash_bytes() const override { return has_saved_ ? snap_tokens_.size() * fw_->kv_row_bytes() : 0; }
+    void unstash(const backend::HostSnap& s) override {
+        if (!snap_fits(s)) throw std::runtime_error("CUDA mistral3: incompatible snapshot");
+        fw_->import_kv(s.kv.data(), s.pos);
+        tokens_ = snap_tokens_ = s.tokens;
+        fw_->set_pos(s.pos);
+        has_saved_ = true;
+        pending_.clear();
+    }
+    bool snap_fits(const backend::HostSnap& s) const override {
+        return s.pos >= 0 && s.pos <= max_ctx_ && s.tokens.size() == static_cast<size_t>(s.pos) && s.state.empty() &&
+               s.kv.size() == static_cast<size_t>(s.pos) * fw_->kv_row_bytes();
+    }
+    size_t state_bytes() const override { return 0; }
+    size_t dring_bytes() const override { return 0; }
+    size_t kv_row_bytes() const override { return fw_->kv_row_bytes(); }
+
+    int seqs() const override { return 1; }
+    int slot() const override { return 0; }
+    void use_slot(int s) override {
+        if (s != 0) throw std::logic_error("CUDA mistral3: one sequence only");
+    }
+
+    void draft(int, const float*, int) override { unsupported("DFlash"); }
+    const float* draft_logits() const override { return nullptr; }
+    const float* draft_gate() const override { return nullptr; }
+    bool has_mtp() const override { return false; }
+    backend::MtpPick mtp_fill(int32_t) override { unsupported("MTP"); }
+    backend::MtpPick mtp_step(int32_t) override { unsupported("MTP"); }
+    void mtp_step_multi(const int*, const int32_t*, int, backend::MtpPick*) override { unsupported("MTP"); }
+    void mtp_keep_logits(bool) override {}
+    const float* mtp_logits() const override { return nullptr; }
+    size_t mtp_rows() const override { return 0; }
+    int32_t mtp_token(size_t) const override { return -1; }
+
+private:
+    [[noreturn]] static void unsupported(const char* what) {
+        throw std::runtime_error(std::string("CUDA mistral3: ") + what + " is not supported");
+    }
+
+    DeviceInfo dev_;
+    const Mistral3Hparams& h_;
+    int64_t max_ctx_ = 0;
+    std::unique_ptr<ministral3::Forward> fw_;
+    std::vector<float> logits_;
+    std::vector<int32_t> tokens_, pending_, snap_tokens_;
+    bool has_saved_ = false;
+    backend::Info info_;
+    backend::Stats stats_;
+};
+
+}  // namespace
+
+std::unique_ptr<backend::Backend> create(const Mistral3Model& m, const backend::CreateOptions& o) {
+    if (o.drafter || !o.feat_layers.empty()) throw std::runtime_error("CUDA mistral3: drafter is not supported");
+    if (o.mtp) throw std::runtime_error("CUDA mistral3: MTP is not supported");
+    return std::make_unique<Mistral3CudaBackend>(m, o.max_ctx);
+}
+
+}  // namespace tona::cuda

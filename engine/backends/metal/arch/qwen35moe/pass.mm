@@ -54,6 +54,7 @@ Pass::Pass(Device& dev, Weights& w, const Qwen35MoeModel& m, int64_t max_ctx, in
     goff_ = dev.floats(h.n_expert + 1), perm_ = per_token(used), glist_ = per_token(used);
     attn_group_ = attn_group_from_env();
     attn_multi_ = attn_multi_from_env();
+    attn_lazy_ = attn_lazy_from_env();
     attn_mb_ = attn_mb_from_env(2, 2);
     fuse_add_ = fuse_add_from_env();
     prefill_tiled_ = prefill_tiled_from_env();
@@ -330,7 +331,8 @@ void Pass::attend_decode_one(Dispatch& d, int i, const AttnSlice& s) {
     if (attn_group_ || kv_fp16_) {  // all tokens and Q heads of a KV head per part (kernels/attend_group.metal)
         const AttnGParams p{h_.n_head,   h_.n_head_kv,   hd,     (uint32_t)(s.pos + 1),
                             ATTN_GPARTS, (uint32_t)s.nb, 2 * nq, scale};
-        const std::string base = kv_fp16_ ? "attend_gpart_f16" : "attend_gpart";
+        const std::string base =
+            std::string(kv_fp16_ ? "attend_gpart_f16" : "attend_gpart") + (attn_lazy_ ? "" : "_legacy");
         if (attn_multi_ && s.nb > 1) {
             const uint64_t p_stride = (uint64_t)h_.n_head * ATTN_GPARTS * (hd + 2) * 4;
             for (int t0 = 0, B = 1; t0 < s.nb; t0 += B) {

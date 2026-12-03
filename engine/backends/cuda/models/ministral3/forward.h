@@ -1,0 +1,90 @@
+// CUDA forward pass for mistral3 (Ministral 3 14B Instruct): single-arena VRAM weights, per-layer FP16 KV cache,
+// CUDA-Graph-captured single-token decode, width-invariant batched decode (nb = 1..8), and Tensor-Core FlashAttention-2
+// + on-the-fly quantized Tensor-Core GEMM prefill.
+#pragma once
+
+#include <cuda_fp16.h>
+#include <cuda_runtime.h>
+
+#include <cstdint>
+#include <vector>
+
+#include "backends/cuda/device.h"
+#include "backends/cuda/kernels/dequant_q8.h"
+#include "models/ministral3/ministral3.h"
+
+namespace tona::cuda::ministral3 {
+
+constexpr int kM3PrefillChunk = 1024;
+
+struct WeightView {
+    const uint8_t* ptr = nullptr;
+    uint32_t type = 0;
+    int in = 0;
+    int out = 0;
+    int64_t row_bytes = 0;
+};
+
+struct LayerWeights {
+    const float* attn_norm = nullptr;
+    const float* ffn_norm = nullptr;
+    WeightView q, k, v, o, gate, up, down;
+};
+
+class Forward {
+public:
+    Forward(const Mistral3Model& m, int64_t max_ctx);
+    ~Forward();
+    Forward(const Forward&) = delete;
+    Forward& operator=(const Forward&) = delete;
+
+    void reset();
+    void set_pos(int64_t p) { pos_ = p; }
+    int64_t pos() const { return pos_; }
+    int64_t max_ctx() const { return max_ctx_; }
+    size_t vram_bytes() const { return vram_bytes_; }
+    size_t kv_row_bytes() const { return kv_row_bytes(h_); }
+
+    static size_t kv_row_bytes(const Mistral3Hparams& h);
+    static size_t weight_bytes(const Mistral3Model& m);
+
+    void run(const int32_t* tokens, int n, int n_logits, float* logits_out);
+    void export_kv(uint8_t* dst, int64_t n_pos) const;
+    void import_kv(const uint8_t* src, int64_t n_pos);
+
+private:
+    void alloc_and_upload_weights();
+    void alloc_buffers();
+    void emit_decode_step(int nb, const int64_t* pos_dev, int64_t pos0, int n_logits);
+    void ensure_decode_graph();
+    void run_decode_one(int32_t tok, int n_logits, float* logits_out);
+    void run_narrow_batch(const int32_t* tokens, int n, int n_logits, float* logits_out);
+    void run_wide(const int32_t* tokens, int n, int n_logits, float* logits_out);
+    void mv(const WeightView& w, const float* xf, float* y, int nb);
+    void gemm_wide(const WeightView& w, const __half* x16, float* y, int nt);
+
+    const Mistral3Model& m_;
+    const Mistral3Hparams& h_;
+    int64_t max_ctx_ = 0;
+    int64_t pos_ = 0;
+    size_t vram_bytes_ = 0;
+    bool wide_types_ok_ = false;
+    cudaStream_t st_ = nullptr;
+    cudaGraphExec_t dec_graph_ = nullptr;
+
+    DevBuf weight_arena_;
+    DevBuf kv_arena_;
+    DevBuf inv_freq_dev_;
+    DevBuf pos_dev_;
+    DevBuf x_, xn_, q_, k_, v_, attn_o_, g_, u_, act_, logits_;
+    DevBuf x16_, xq_, xq_meta_;
+    DevBuf part_o_, part_m_, part_s_;
+    PinnedBuf host_emb_, host_pos_, host_logits_;
+
+    std::vector<LayerWeights> layers_;
+    std::vector<__half*> kc_, vc_;
+    const float* out_norm_ = nullptr;
+    WeightView lm_head_;
+};
+
+}  // namespace tona::cuda::ministral3

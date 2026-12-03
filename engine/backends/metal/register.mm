@@ -4,6 +4,7 @@
 #include "core/registry.h"
 #include "models/inkling/inkling2_loop.h"
 #include "models/kolibri1/kolibri1.h"
+#include "models/ministral3/ministral3.h"
 #include "models/nemotron_h/nemotron_h_moe.h"
 #include "models/qwen35moe/qwen35moe.h"
 #include "models/qwen4exp/qwen4exp.h"
@@ -19,12 +20,14 @@ void register_backend() {
                {ArchId::Qwen35Moe, types(), reg::Tier::Three},
                {ArchId::NemotronHMoe, types(), reg::Tier::Three},
                {ArchId::Kolibri1, types(), reg::Tier::Three},
-               {ArchId::Inkling2Loop, types(), reg::Tier::Three}},
+               {ArchId::Inkling2Loop, types(), reg::Tier::Three},
+               {ArchId::Mistral3, types(), reg::Tier::Three}},
               [](const ModelBase& m, const backend::CreateOptions& o) -> std::unique_ptr<backend::Backend> {
                   if (m.arch() == ArchId::Qwen35Moe) return create(model_as<Qwen35MoeModel>(m), o);
                   if (m.arch() == ArchId::NemotronHMoe) return create(model_as<NemotronHMoeModel>(m), o);
                   if (m.arch() == ArchId::Kolibri1) return create(model_as<Kolibri1Model>(m), o);
                   if (m.arch() == ArchId::Inkling2Loop) return create(model_as<Inkling2LoopModel>(m), o);
+                  if (m.arch() == ArchId::Mistral3) return create(model_as<Mistral3Model>(m), o);
                   return create(model_as<Qwen4ExpModel>(m), o);
               }});
 }

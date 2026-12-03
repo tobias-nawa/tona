@@ -1,6 +1,7 @@
-// FP16 KV cache (TONA_METAL_KV_FP16): verifies that f32_to_f16_v4 rounds f32 to IEEE half (clamping finite overflow to
-// +-65504 while preserving NaN and +-inf) and that every FP16 attention kernel produces bitwise identical results to
-// its f32 twin over the same values widened back to f32. Pass --bench to time f32 vs FP16 decode attention on the GPU.
+// FP16 KV cache (TONA_METAL_KV_FP16) and lazy BK=4 decode attention (TONA_METAL_ATTN_LAZY): verifies f32_to_f16_v4
+// rounding (clamping finite overflow to +-65504, preserving NaN and +-inf), bitwise equality between FP16 kernels and
+// their f32 twins over widened values, bitwise width-identity between B=1 and B=2..4 across part/BK=4 boundaries, and
+// numerical agreement (< 1e-6) against _legacy. Pass --bench to time legacy vs lazy BK=4 on f32 and FP16.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -97,6 +98,12 @@ std::vector<float> rand_vec(uint64_t n, uint32_t seed) {
 
 bool same_bits(const Buf& a, const Buf& b, uint64_t n) { return std::memcmp(a.f32(), b.f32(), n * 4) == 0; }
 
+float max_abs_diff(const Buf& a, const Buf& b, uint64_t n) {
+    float mx = 0.0f;
+    for (uint64_t i = 0; i < n; i++) mx = std::max(mx, std::fabs(a.f32()[i] - b.f32()[i]));
+    return mx;
+}
+
 void test_store_fp16(Device& dev) {
     std::vector<float> v = {0.f,    -0.f,  1.f,    -1.f,   3.14159265f, -2.71828183f, 65504.f, -65504.f, 100000.f,
                             -1e20f, 1e-6f, -1e-6f, 1e-10f, INFINITY,    -INFINITY,    NAN,     0.5f,     0.0009765625f};
@@ -149,38 +156,70 @@ void check_decode_case(Device& dev, const DecodeCase& c) {
     EXPECT(same_bits(o32, o16, (uint64_t)c.nb * c.nh * c.hd));
 }
 
+struct WidthCase {
+    const char* single_kn;
+    const char* multi_kn;
+    const char* legacy_kn;
+    uint32_t nh, nkv, hd, n0, nb;
+    bool gated, fp16;
+};
+
+void check_width_and_accuracy(Device& dev, const WidthCase& c) {
+    const uint32_t qstride = c.nh * (c.gated ? 2u : 1u) * c.hd;
+    const KvPair kv = make_kv(dev, (uint64_t)(c.n0 + c.nb) * c.nkv * c.hd, c.n0 * 53 + c.nb * 7);
+    const Buf q = upload_f32(dev, rand_vec((uint64_t)c.nb * qstride, c.n0 * 71 + 11));
+    const Buf& k = c.fp16 ? kv.k16 : kv.k32;
+    const Buf& v = c.fp16 ? kv.v16 : kv.v32;
+    const uint64_t part_n = (uint64_t)c.nb * c.nh * ATTN_GPARTS * (c.hd + 2);
+    const uint64_t out_n = (uint64_t)c.nb * c.nh * c.hd;
+    const Buf p1 = dev.floats(part_n), pm = dev.floats(part_n), pl = dev.floats(part_n);
+    const Buf o1 = dev.floats(out_n), om = dev.floats(out_n), ol = dev.floats(out_n);
+    const AttnGParams p{c.nh, c.nkv, c.hd, c.n0, ATTN_GPARTS, c.nb, qstride, 1.0f / std::sqrt((float)c.hd)};
+    const uint32_t gp = tona::metal::attn_gparts_of(p);
+    const MTLSize tg = MTLSizeMake(32ull * (c.nh / c.nkv), 1, 1);
+    const char* join = c.gated ? "attend_gjoin" : "attend_gjoin_plain";
+    encode_gpu_us(dev, [&](Dispatch& d) {
+        d.run(c.single_kn, {q, k, v, p1}, p, MTLSizeMake(gp, c.nkv, c.nb), tg);
+        d.run(join, {q, p1, o1}, p, MTLSizeMake(c.nh, c.nb, 1), MTLSizeMake(256, 1, 1));
+        d.run(c.multi_kn, {q, k, v, pm}, p, MTLSizeMake(gp, c.nkv, 1), tg);
+        d.run(join, {q, pm, om}, p, MTLSizeMake(c.nh, c.nb, 1), MTLSizeMake(256, 1, 1));
+        d.run(c.legacy_kn, {q, k, v, pl}, p, MTLSizeMake(gp, c.nkv, 1), tg);
+        d.run(join, {q, pl, ol}, p, MTLSizeMake(c.nh, c.nb, 1), MTLSizeMake(256, 1, 1));
+    });
+    EXPECT(same_bits(o1, om, out_n));
+    EXPECT(max_abs_diff(om, ol, out_n) < 1e-6f);
+}
+
 void test_decode_bitwise(Device& dev) {
-    // Normal positions plus part-boundary crossing n0 = 31, B = 4 (verifies c1_all = max(c0, min(n0, c1_max)))
+    // FP16 vs widened f32 bit-identity on both lazy BK=4 and legacy kernels
     const DecodeCase cases[] = {
         {"attend_gpart", "attend_gpart_f16", 16, 2, 256, 73, 3, true, false},
         {"attend_gpart_m2", "attend_gpart_f16_m2", 16, 2, 256, 73, 2, true, true},
+        {"attend_gpart_legacy", "attend_gpart_f16_legacy", 16, 2, 256, 73, 2, true, false},
         {"attend_gpart_plain", "attend_gpart_plain_f16", 32, 2, 128, 73, 4, false, false},
         {"attend_gpart_plain_m2", "attend_gpart_plain_f16_m2", 32, 2, 128, 73, 2, false, true},
         {"attend_gpart_plain_m3", "attend_gpart_plain_f16_m3", 32, 2, 128, 31, 3, false, true},
         {"attend_gpart_plain_m4", "attend_gpart_plain_f16_m4", 32, 2, 128, 31, 4, false, true},
+        {"attend_gpart_plain_legacy_m4", "attend_gpart_plain_f16_legacy_m4", 32, 2, 128, 31, 4, false, true},
     };
     for (const DecodeCase& c : cases) check_decode_case(dev, c);
 
-    // Cross-check m4 vs single-token gpart across part boundary n0 = 31 (c0 = 32 > n0)
-    const uint32_t nh = 32, nkv = 2, hd = 128, n0 = 31, nb = 4, qstride = nh * hd;
-    const KvPair kv = make_kv(dev, (uint64_t)(n0 + nb) * nkv * hd, 999);
-    const Buf q = upload_f32(dev, rand_vec((uint64_t)nb * qstride, 1001));
-    const uint64_t part_n = (uint64_t)nb * nh * ATTN_GPARTS * (hd + 2);
-    const Buf p1 = dev.floats(part_n), pm = dev.floats(part_n);
-    const Buf o1 = dev.floats((uint64_t)nb * qstride), om = dev.floats((uint64_t)nb * qstride);
-    const AttnGParams p{nh, nkv, hd, n0, ATTN_GPARTS, nb, qstride, 1.0f / std::sqrt((float)hd)};
-    const uint32_t gp = tona::metal::attn_gparts_of(p);
-    encode_gpu_us(dev, [&](Dispatch& d) {
-        d.run("attend_gpart_plain_f16", {q, kv.k16, kv.v16, p1}, p, MTLSizeMake(gp, nkv, nb), MTLSizeMake(512, 1, 1));
-        d.run("attend_gjoin_plain", {q, p1, o1}, p, MTLSizeMake(nh, nb, 1), MTLSizeMake(256, 1, 1));
-        d.run("attend_gpart_plain_f16_m4", {q, kv.k16, kv.v16, pm}, p, MTLSizeMake(gp, nkv, 1), MTLSizeMake(512, 1, 1));
-        d.run("attend_gjoin_plain", {q, pm, om}, p, MTLSizeMake(nh, nb, 1), MTLSizeMake(256, 1, 1));
-    });
-    EXPECT(same_bits(o1, om, (uint64_t)nb * qstride));
+    // Width bit-identity (B=1 vs B=2..4) across BK=4 and part boundaries (n0 = 27, 31, 33, 73) plus accuracy vs legacy
+    for (uint32_t n0 : {27u, 31u, 33u, 73u}) {
+        check_width_and_accuracy(
+            dev, {"attend_gpart", "attend_gpart_m2", "attend_gpart_legacy_m2", 16, 2, 256, n0, 2, true, false});
+        check_width_and_accuracy(dev, {"attend_gpart_f16", "attend_gpart_f16_m2", "attend_gpart_f16_legacy_m2", 16, 2,
+                                       256, n0, 2, true, true});
+        check_width_and_accuracy(dev, {"attend_gpart_plain", "attend_gpart_plain_m3", "attend_gpart_plain_legacy_m3",
+                                       32, 2, 128, n0, 3, false, false});
+        check_width_and_accuracy(dev, {"attend_gpart_plain", "attend_gpart_plain_m4", "attend_gpart_plain_legacy_m4",
+                                       32, 2, 128, n0, 4, false, false});
+        check_width_and_accuracy(dev, {"attend_gpart_plain_f16", "attend_gpart_plain_f16_m4",
+                                       "attend_gpart_plain_f16_legacy_m4", 32, 2, 128, n0, 4, false, true});
+    }
 }
 
 void test_prefill_bitwise(Device& dev) {
-    // Bolt: attend_prefill_128 vs _f16
     {
         const uint32_t nh = 32, nkv = 2, hd = 128, pos0 = 40, nb = 37, qrow = nh * hd;
         const KvPair kv = make_kv(dev, (uint64_t)(pos0 + nb) * nkv * hd, 71);
@@ -194,7 +233,6 @@ void test_prefill_bitwise(Device& dev) {
         });
         EXPECT(same_bits(o32, o16, (uint64_t)nb * qrow));
     }
-    // Ornith: attend_prefill_256_g vs _f16
     {
         const uint32_t nh = 16, nkv = 2, hd = 256, pos0 = 33, nb = 29, nq = nh * hd;
         const KvPair kv = make_kv(dev, (uint64_t)(pos0 + nb) * nkv * hd, 81);
@@ -210,12 +248,22 @@ void test_prefill_bitwise(Device& dev) {
     }
 }
 
-void bench_one(Device& dev, const char* label, const DecodeCase& c, int layers) {
+struct BenchCase {
+    const char* label;
+    const char* leg32;
+    const char* laz32;
+    const char* leg16;
+    const char* laz16;
+    uint32_t nh, nkv, hd, n0, nb;
+    bool gated, multi;
+    int layers;
+};
+
+void bench_one(Device& dev, const BenchCase& c) {
     const uint32_t qstride = c.nh * (c.gated ? 2u : 1u) * c.hd;
     const uint64_t kv_n = (uint64_t)(c.n0 + c.nb) * c.nkv * c.hd;
-    const Buf k32 = dev.floats(kv_n), v32 = dev.floats(kv_n);
-    const Buf k16 = dev.floats((kv_n + 1) / 2), v16 = dev.floats((kv_n + 1) / 2);
-    const Buf q = dev.floats((uint64_t)c.nb * qstride);
+    const KvPair kv = make_kv(dev, kv_n, 42);
+    const Buf q = upload_f32(dev, rand_vec((uint64_t)c.nb * qstride, 43));
     const Buf part = dev.floats((uint64_t)c.nb * c.nh * ATTN_GPARTS * (c.hd + 2));
     const Buf out = dev.floats((uint64_t)c.nb * c.nh * c.hd);
     const AttnGParams p{c.nh, c.nkv, c.hd, c.n0, ATTN_GPARTS, c.nb, qstride, 1.0f / std::sqrt((float)c.hd)};
@@ -226,7 +274,7 @@ void bench_one(Device& dev, const char* label, const DecodeCase& c, int layers) 
         std::vector<double> ts;
         for (int r = 0; r < 25; r++) {
             const double us = encode_gpu_us(dev, [&](Dispatch& d) {
-                for (int l = 0; l < layers; l++) {
+                for (int l = 0; l < c.layers; l++) {
                     d.run(kn, {q, k, v, part}, p, grid, tg);
                     d.run(join, {q, part, out}, p, MTLSizeMake(c.nh, c.nb, 1), MTLSizeMake(256, 1, 1));
                 }
@@ -236,28 +284,33 @@ void bench_one(Device& dev, const char* label, const DecodeCase& c, int layers) 
         std::sort(ts.begin(), ts.end());
         return ts[ts.size() / 2];
     };
-    const double t32 = measure(c.f32_kn, k32, v32);
-    const double t16 = measure(c.f16_kn, k16, v16);
-    printf("%-22s  f32=%7.1f us  fp16=%7.1f us  delta=%+6.1f%%  (%.2fx)\n", label, t32, t16, (t16 - t32) / t32 * 100.0,
-           t32 / t16);
+    const double l32 = measure(c.leg32, kv.k32, kv.v32), z32 = measure(c.laz32, kv.k32, kv.v32);
+    const double l16 = measure(c.leg16, kv.k16, kv.v16), z16 = measure(c.laz16, kv.k16, kv.v16);
+    printf("%-20s | f32: %7.1f -> %7.1f us (%+5.1f%%, %.2fx) | fp16: %7.1f -> %7.1f us (%+5.1f%%, %.2fx)\n", c.label,
+           l32, z32, (z32 - l32) / l32 * 100.0, l32 / z32, l16, z16, (z16 - l16) / l16 * 100.0, l16 / z16);
 }
 
 void run_bench(Device& dev) {
-    printf("=== Metal decode attention GPU microbench (all attn layers per pass) ===\n");
-    bench_one(dev, "Ornith 16K B=1 (10L)", {"attend_gpart", "attend_gpart_f16", 16, 2, 256, 16384, 1, true, false}, 10);
-    bench_one(dev, "Ornith 16K B=2 (10L)", {"attend_gpart_m2", "attend_gpart_f16_m2", 16, 2, 256, 16384, 2, true, true},
-              10);
-    bench_one(dev, "Ornith 64K B=1 (10L)", {"attend_gpart", "attend_gpart_f16", 16, 2, 256, 65536, 1, true, false}, 10);
-    bench_one(dev, "Ornith 64K B=2 (10L)", {"attend_gpart_m2", "attend_gpart_f16_m2", 16, 2, 256, 65536, 2, true, true},
-              10);
-    bench_one(dev, "Bolt   16K B=1 (6L)",
-              {"attend_gpart_plain", "attend_gpart_plain_f16", 32, 2, 128, 16384, 1, false, false}, 6);
-    bench_one(dev, "Bolt   16K B=4 (6L)",
-              {"attend_gpart_plain_m4", "attend_gpart_plain_f16_m4", 32, 2, 128, 16384, 4, false, true}, 6);
-    bench_one(dev, "Bolt   64K B=1 (6L)",
-              {"attend_gpart_plain", "attend_gpart_plain_f16", 32, 2, 128, 65536, 1, false, false}, 6);
-    bench_one(dev, "Bolt   64K B=4 (6L)",
-              {"attend_gpart_plain_m4", "attend_gpart_plain_f16_m4", 32, 2, 128, 65536, 4, false, true}, 6);
+    printf("=== Metal decode attention GPU microbench: legacy vs lazy BK=4 (all attn layers) ===\n");
+    const BenchCase rows[] = {
+        {"Ornith 16K B=1 (10L)", "attend_gpart_legacy", "attend_gpart", "attend_gpart_f16_legacy", "attend_gpart_f16",
+         16, 2, 256, 16384, 1, true, false, 10},
+        {"Ornith 16K B=2 (10L)", "attend_gpart_legacy_m2", "attend_gpart_m2", "attend_gpart_f16_legacy_m2",
+         "attend_gpart_f16_m2", 16, 2, 256, 16384, 2, true, true, 10},
+        {"Ornith 64K B=1 (10L)", "attend_gpart_legacy", "attend_gpart", "attend_gpart_f16_legacy", "attend_gpart_f16",
+         16, 2, 256, 65536, 1, true, false, 10},
+        {"Ornith 64K B=2 (10L)", "attend_gpart_legacy_m2", "attend_gpart_m2", "attend_gpart_f16_legacy_m2",
+         "attend_gpart_f16_m2", 16, 2, 256, 65536, 2, true, true, 10},
+        {"Bolt   16K B=1 (6L)", "attend_gpart_plain_legacy", "attend_gpart_plain", "attend_gpart_plain_f16_legacy",
+         "attend_gpart_plain_f16", 32, 2, 128, 16384, 1, false, false, 6},
+        {"Bolt   16K B=4 (6L)", "attend_gpart_plain_legacy_m4", "attend_gpart_plain_m4",
+         "attend_gpart_plain_f16_legacy_m4", "attend_gpart_plain_f16_m4", 32, 2, 128, 16384, 4, false, true, 6},
+        {"Bolt   64K B=1 (6L)", "attend_gpart_plain_legacy", "attend_gpart_plain", "attend_gpart_plain_f16_legacy",
+         "attend_gpart_plain_f16", 32, 2, 128, 65536, 1, false, false, 6},
+        {"Bolt   64K B=4 (6L)", "attend_gpart_plain_legacy_m4", "attend_gpart_plain_m4",
+         "attend_gpart_plain_f16_legacy_m4", "attend_gpart_plain_f16_m4", 32, 2, 128, 65536, 4, false, true, 6},
+    };
+    for (const BenchCase& r : rows) bench_one(dev, r);
 }
 
 }  // namespace

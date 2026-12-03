@@ -66,7 +66,7 @@ int dump_pages(const tona::install::Options& o, const tona::install::Target& tar
     }
     // Staged: the pages as a fresh machine shows them (no configuration), and the graphics card without the load of
     // whatever runs on it right now, so the numbers are those of the reference PC
-    st.selection = default_selection(st.match.cls);
+    st.selection = default_selection(st.match.budget);
     for (Gpu& g : st.h.gpus)
         if (g.vram_used > 4'000'000'000) g.vram_used = 1'600'000'000;
     if (st.module) st.recommended = st.module->recommend(st.h);

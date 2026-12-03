@@ -315,6 +315,7 @@ struct ExpertMv {
     float* y;
     int64_t y_stride;
     int x_div = 1;
+    const uint8_t* const* ptrs = nullptr;  // optional per-expert device pointers (VRAM + mapped host RAM)
 };
 void expert_mv(const ExpertMv& a, hipStream_t s);
 
@@ -343,6 +344,7 @@ struct ExpertMvUniq {
     int64_t y_stride;
     int nb;
     bool is_down;
+    const uint8_t* const* ptrs = nullptr;  // optional per-expert device pointers (VRAM + mapped host RAM)
 };
 void expert_mv_uniq(const ExpertMvUniq& a, hipStream_t s);
 

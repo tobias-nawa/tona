@@ -131,6 +131,7 @@ private:
     Buf attn_part_;
     bool attn_group_ = true;
     bool attn_multi_ = true;
+    bool attn_lazy_ = true;
     int attn_mb_ = BMAX;
     bool fuse_add_ = true;
     bool prefill_tiled_ = true;   // TONA_METAL_PREFILL_TILED (backends/metal/pass.h)

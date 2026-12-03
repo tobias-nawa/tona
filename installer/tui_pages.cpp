@@ -36,14 +36,15 @@ std::string gpu_text(const Gpu* g) {
     return std::format("{} · {:.0f} GB", who, std::round(static_cast<double>(g->vram_total) / GIB));
 }
 
-std::string model_names_of(const std::string& cls) {
+std::string model_names_of(const HwBudget& budget) {
+    std::vector<std::string> seen;
     std::string out;
     for (const offer::Task& t : offer::tasks()) {
-        const offer::Offer* o = offer::offer_for(t.id, cls);
-        if (!o) continue;
-        for (const std::string& id : {o->recommended, o->alternative})
-            if (const offer::ModelCard* c = id.empty() ? nullptr : offer::model_card(id))
-                out += (out.empty() ? "" : ", ") + c->name;
+        for (const std::string& id : fitting_models(t.id, budget)) {
+            if (contains(seen, id)) continue;
+            seen.push_back(id);
+            if (const offer::ModelCard* c = offer::model_card(id)) out += (out.empty() ? "" : ", ") + c->name;
+        }
     }
     return out;
 }
@@ -107,9 +108,11 @@ Element Wizard::machine_body() {
     if (const offer::HwClass* c = offer::find_hw_class(st_.match.cls)) {
         l.push_back(
             hbox({ui::plain(ui::pad("Your class", 16)), ui::title(class_title(*c, st_.match.exact, h.os == "macos"))}));
-        l.push_back(ui::plain(ui::pad("Models", 16) + model_names_of(st_.match.cls)));
+        l.push_back(ui::plain(ui::pad("Models", 16) + model_names_of(st_.match.budget)));
     } else if (st_.match.no_gpu) {
         l.push_back(hbox({ui::plain(ui::pad("Your class", 16)), ui::title("none, no GPU with a known memory size")}));
+    } else if (const std::string names = model_names_of(st_.match.budget); !names.empty()) {
+        l.push_back(ui::plain(ui::pad("Models", 16) + names));
     }
     l.push_back(ui::blank());
     for (Element& r : preflight_rows()) l.push_back(std::move(r));
@@ -171,11 +174,11 @@ Element Wizard::tasks_body() {
 
 namespace {
 
-void toggle_tasks_cursor(Selection& sel, const std::vector<int>& rows, int cursor, const std::string& cls) {
+void toggle_tasks_cursor(Selection& sel, const std::vector<int>& rows, int cursor, const HwBudget& budget) {
     const int n_tasks = static_cast<int>(rows.size());
     const int n_langs = static_cast<int>(offer::languages().size());
     if (cursor < n_tasks)
-        toggle_task(sel, offer::tasks()[rows[cursor]].id, cls);
+        toggle_task(sel, offer::tasks()[rows[cursor]].id, budget);
     else if (cursor < n_tasks + n_langs)
         toggle_language(sel, offer::languages()[static_cast<size_t>(cursor - n_tasks)].id);
     else
@@ -200,7 +203,7 @@ bool Wizard::key_tasks(const Event& e) {
         return cursor_ = std::max(0, cursor_ - step), true;
     }
     if (ui::is_space(e)) {
-        toggle_tasks_cursor(st_.selection, rows, cursor_, st_.match.cls);
+        toggle_tasks_cursor(st_.selection, rows, cursor_, st_.match.budget);
         s() = apply_selection(s(), st_.selection);
         return message_.clear(), true;
     }

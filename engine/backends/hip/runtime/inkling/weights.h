@@ -15,13 +15,17 @@ struct DevMat {
     int64_t in = 0, rows = 0;
 };
 
-// Expert tensor [in, rows, n_expert]: expert e starts at base + e * bytes
+// Expert tensor [in, rows, n_expert]: expert e starts at base + e * bytes when all experts reside in VRAM
+// (ptrs == nullptr), or at ptrs[e] (device-side) / host_ptrs[e] (host-side) when cold experts live in mapped host RAM.
 struct DevExperts {
     const uint8_t* base = nullptr;
+    const uint8_t* const* ptrs = nullptr;
+    const uint8_t* const* host_ptrs = nullptr;
     uint32_t type = 0;
     int64_t in = 0, rows = 0;
     size_t bytes = 0;
-    DevMat expert(int e) const { return {base + (size_t)e * bytes, type, in, rows}; }
+    const uint8_t* expert_ptr(int e) const { return host_ptrs ? host_ptrs[e] : base + (size_t)e * bytes; }
+    DevMat expert(int e) const { return {expert_ptr(e), type, in, rows}; }
 };
 
 struct Ctrl {
@@ -46,9 +50,14 @@ struct Weights {
     DevMat output;
     const void* tok_embd = nullptr;  // host: the mapped file
     size_t vram = 0;
+    size_t host_bytes = 0;
+    int vram_experts = 0;
     std::vector<void*> allocs;
+    std::vector<void*> host_allocs;
+    std::vector<std::vector<const uint8_t*>> host_ptr_tables;
+    bool used_registered_host = false;
 
-    explicit Weights(const Inkling2LoopModel& m);
+    explicit Weights(const Inkling2LoopModel& m, int vram_experts_per_layer = -1);
     ~Weights();
     Weights(const Weights&) = delete;
     Weights& operator=(const Weights&) = delete;
@@ -59,6 +68,7 @@ private:
     DevExperts experts(const TensorInfo* t);
     const float* f32(const TensorInfo* t);
     void* device(size_t bytes);
+    const uint8_t* alloc_host_mapped(size_t bytes, void*& host_out);
     void layer(const Inkling2LoopModel& m, uint32_t il);
 };
 

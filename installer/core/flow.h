@@ -8,6 +8,7 @@
 
 #include "core/hw.h"
 #include "core/plan.h"
+#include "core/ui/model_list.h"
 #include "offer/offer.h"
 
 namespace tona::install {
@@ -20,15 +21,31 @@ struct KnowledgeLanguage {
 };
 const std::vector<KnowledgeLanguage>& knowledge_languages();
 
-struct HwMatch {
-    std::string cls;      // id of a class of the offer data; empty for a machine without a usable GPU
-    bool exact = false;   // false: this machine is no class of the offer data, the numbers are those of `cls`
-    bool no_gpu = false;  // a PC without a GPU of known memory size: no class (every class needs VRAM), cls is empty
+// Continuous memory budget of a machine, used to compute per-model fit and task recommendations without fixed buckets.
+struct HwBudget {
+    double vram_gb = 0;       // largest discrete GPU VRAM (PC) or unified working set (Mac), in GiB
+    double ram_gb = 0;        // total system RAM, in GiB
+    bool one_memory = false;  // Apple Silicon unified memory
+    bool has_gpu = false;     // false on a PC with no discrete GPU of known VRAM
 };
 
-// The class of the offer data this machine belongs to; else the measured class with exact = false; a PC without a
-// GPU of known memory size gets no class (no_gpu), because a class is a VRAM size and a RAM size
+HwBudget budget_of(const Hardware& h);
+HwBudget budget_for_class(const std::string& cls);
+
+struct HwMatch {
+    std::string cls;      // id of a reference class of the offer data; empty if none matches
+    bool exact = false;   // true only when the machine matches a measured/reference class
+    bool no_gpu = false;  // a PC without a GPU of known memory size: no class, cls is empty
+    HwBudget budget;      // continuous memory budget for model fit and recommendations
+};
+
+// Reference class match plus continuous memory budget. Never falls back to a larger class on undersized hardware.
 HwMatch match_hw_class(const Hardware& h);
+
+// Honest continuous fit of a model on a hardware budget (never clamps TooLarge to Tight).
+list::Fit model_fit(const offer::ModelCard& card, const HwBudget& budget);
+// Listed models that serve `task` and fit `budget` (never Fit::TooLarge), ranked best first.
+std::vector<std::string> fitting_models(const std::string& task, const HwBudget& budget);
 
 // What the user chose. All ids are ids of the offer data; `models` is in the order of the offer (task order, the
 // recommendation before the alternative), so the first one is the model the server starts with.
@@ -39,23 +56,27 @@ struct Selection {
 bool contains(const std::vector<std::string>& v, const std::string& id);
 
 // Coding and knowledge with their recommendations: what Enter on every page gives. The alternatives stay off.
+Selection default_selection(const HwBudget& budget);
 Selection default_selection(const std::string& cls);
 
 // A task that is "coming" or unknown cannot be switched on (returns false). Switching a task on adds its
 // recommendation, switching it off removes the models only that task offered.
+bool toggle_task(Selection& sel, const std::string& task, const HwBudget& budget);
 bool toggle_task(Selection& sel, const std::string& task, const std::string& cls);
 void toggle_language(Selection& sel, const std::string& language);
 void toggle_knowledge_language(Selection& sel, const std::string& language);
 // Any listed catalog model can be switched on or off
+bool toggle_model(Selection& sel, const std::string& model, const HwBudget& budget);
 bool toggle_model(Selection& sel, const std::string& model, const std::string& cls);
 
 struct TaskModels {
     const offer::Task* task = nullptr;
-    const offer::Offer* offer = nullptr;
+    const offer::Offer* offer = nullptr;  // optional reference-class offer metadata
     const offer::ModelCard* recommended = nullptr;
     const offer::ModelCard* alternative = nullptr;  // nullptr: none
 };
-// One entry per chosen task that has an offer on this class
+// One entry per chosen task that has at least one fitting model on this budget
+std::vector<TaskModels> task_models(const Selection& sel, const HwBudget& budget);
 std::vector<TaskModels> task_models(const Selection& sel, const std::string& cls);
 
 // Coding languages apply when coding is chosen
@@ -76,13 +97,16 @@ struct LanguageProposal {
     offer::Level level = offer::Level::Open;
     offer::Basis basis = offer::Basis::None;
 };
+std::vector<LanguageProposal> language_proposals(const Selection& sel, const HwBudget& budget);
 std::vector<LanguageProposal> language_proposals(const Selection& sel, const std::string& cls);
 
 // The models the language page proposed, once each, in the order of the languages; the model page switches them on
+std::vector<std::string> proposed_models(const Selection& sel, const HwBudget& budget);
 std::vector<std::string> proposed_models(const Selection& sel, const std::string& cls);
 
 // Models of the offer that are not chosen but strong in a chosen language where no chosen model is: the hint under
 // the model list. Never switched on by itself, a model that large is the user's choice.
+std::vector<std::string> models_to_consider(const Selection& sel, const HwBudget& budget);
 std::vector<std::string> models_to_consider(const Selection& sel, const std::string& cls);
 
 // The id of a model from what a user types: catalog id, card name ("coder"), or the start of an id; empty if unknown
@@ -105,10 +129,12 @@ struct FlowError {
 };
 // Nothing named: the default selection. Models named: they decide, and the tasks follow from them. Else the named
 // tasks with their recommendations. False with `err` set if a name is unknown or a task is not available yet.
+bool selection_from_names(const NamedChoice& in, const HwBudget& budget, Selection& out, FlowError& err);
 bool selection_from_names(const NamedChoice& in, const std::string& cls, Selection& out, FlowError& err);
 
 // The selection that belongs to settings (an existing configuration, or the defaults of a fresh machine): the models
 // of the settings with the tasks that offer them. Falls back to the default selection if none of them is offered.
+Selection selection_from_settings(const Settings& s, const HwBudget& budget);
 Selection selection_from_settings(const Settings& s, const std::string& cls);
 
 }  // namespace tona::install

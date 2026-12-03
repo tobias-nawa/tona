@@ -32,6 +32,8 @@ inline bool attn_group_from_env() { return env::integer("TONA_METAL_ATTN_GROUP",
 // tokens (attend_gpart_m, bit-exact); TONA_METAL_ATTN_MB caps B (default 4 on hd=128 Bolt, 2 on hd=256 Ornith; wider
 // chunks spill registers on M1 Max, research/measurements/2026-11-28-mac-metal-sdpa-opt.md)
 inline bool attn_multi_from_env() { return env::integer("TONA_METAL_ATTN_MULTI", 1) != 0; }
+// TONA_METAL_ATTN_LAZY=0: use legacy per-cell exp() and unconditional rescale in attend_gpart (for A/B and Rule 3)
+inline bool attn_lazy_from_env() { return env::integer("TONA_METAL_ATTN_LAZY", 1) != 0; }
 inline int attn_mb_from_env(int def, int max_b) {
     return (int)std::clamp<int64_t>(env::integer("TONA_METAL_ATTN_MB", def), 1, max_b);
 }

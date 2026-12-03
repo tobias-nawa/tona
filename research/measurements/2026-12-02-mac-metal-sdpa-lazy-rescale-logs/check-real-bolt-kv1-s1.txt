@@ -1,0 +1,40 @@
+Backend metal-apple-m1-max, 16 prompt tokens, 64 generated
+  step 0 (token 18746): max |d| 0.0002 (relative 3.40e-06), top-1 backend 1044 CPU 1044
+  step 1 (token 1261): max |d| 0.0008 (relative 1.54e-05), top-1 backend 2254 CPU 2254
+  step 2 (token 104335): max |d| 0.0013 (relative 2.60e-05), top-1 backend 1044 CPU 1044
+  step 3 (token 1359): max |d| 0.0011 (relative 1.98e-05), top-1 backend 1670 CPU 1670
+Check: 4 steps, top-1 equal in 4, worst relative deviation 2.60e-05
+Widths (seed 7, 1 slots): 37 passes, 159 rows, 0 not bit-identical, save point at 27
+Cut invariance (seed 7, round 0): 1 cuts, state byte-equal
+Cut invariance (seed 7, round 1): 1 cuts, state byte-equal
+Cut invariance (seed 7, round 2): 1 cuts, state byte-equal
+Against the oracle over 4 tokens: mean |d nll| prefill 7.605e-05, decode 6.876e-05
+Prefill -log p per token: mean 1.03087 (prefill) against 1.03086 (decode), mean |d| 1.51e-05; 0 tokens over 0.01, the first at position -1
+  step 53 (token 1455): max |d| 0.0004 (relative 5.23e-06), top-1 backend 108462 CPU 108462
+  step 54 (token 108462): max |d| 0.0003 (relative 5.42e-06), top-1 backend 1278 CPU 1278
+  step 55 (token 1278): max |d| 0.0007 (relative 1.17e-05), top-1 backend 15137 CPU 15137
+  step 56 (token 15137): max |d| 0.0012 (relative 2.07e-05), top-1 backend 3935 CPU 3935
+  step 57 (token 3935): max |d| 0.0007 (relative 1.05e-05), top-1 backend 1307 CPU 1307
+  step 58 (token 1307): max |d| 0.0005 (relative 8.16e-06), top-1 backend 2295 CPU 2295
+  step 59 (token 2295): max |d| 0.0008 (relative 1.16e-05), top-1 backend 8103 CPU 8103
+  step 60 (token 8103): max |d| 0.0006 (relative 1.04e-05), top-1 backend 26343 CPU 26343
+  step 61 (token 26343): max |d| 0.0003 (relative 4.58e-06), top-1 backend 2100 CPU 2100
+  step 62 (token 2100): max |d| 0.0008 (relative 1.44e-05), top-1 backend 1975 CPU 1975
+  step 63 (token 1975): max |d| 0.0003 (relative 5.24e-06), top-1 backend 51228 CPU 51228
+  step 64 (token 51228): max |d| 0.0005 (relative 1.01e-05), top-1 backend 1010 CPU 1010
+  step 65 (token 1010): max |d| 0.0004 (relative 6.56e-06), top-1 backend 4749 CPU 4749
+  step 66 (token 4749): max |d| 0.0006 (relative 1.01e-05), top-1 backend 1534 CPU 1534
+  step 67 (token 1534): max |d| 0.0003 (relative 4.18e-06), top-1 backend 34592 CPU 34592
+  step 68 (token 34592): max |d| 0.0003 (relative 5.61e-06), top-1 backend 3318 CPU 3318
+  step 69 (token 3318): max |d| 0.0005 (relative 7.61e-06), top-1 backend 13948 CPU 13948
+  step 70 (token 13948): max |d| 0.0009 (relative 1.33e-05), top-1 backend 15137 CPU 15137
+  step 71 (token 15137): max |d| 0.0008 (relative 1.41e-05), top-1 backend 8660 CPU 8660
+  step 72 (token 8660): max |d| 0.0003 (relative 4.50e-06), top-1 backend 32537 CPU 32537
+  step 73 (token 32537): max |d| 0.0003 (relative 5.00e-06), top-1 backend 3568 CPU 3568
+  step 74 (token 3568): max |d| 0.0011 (relative 1.83e-05), top-1 backend 1049 CPU 1049
+  step 75 (token 1049): max |d| 0.0013 (relative 2.06e-05), top-1 backend 51123 CPU 51123
+  step 76 (token 51123): max |d| 0.0020 (relative 2.96e-05), top-1 backend 8103 CPU 8103
+  step 77 (token 8103): max |d| 0.0018 (relative 2.90e-05), top-1 backend 3568 CPU 3568
+  step 78 (token 3568): max |d| 0.0010 (relative 1.97e-05), top-1 backend 1050 CPU 1050
+  step 79 (token 1050): max |d| 0.0012 (relative 2.02e-05), top-1 backend 51123 CPU 51123
+Prefill against decode: 53 tokens prefilled, max |d nll| 6.61e-05; then 27 steps, top-1 equal in 27, worst relative deviation 2.96e-05

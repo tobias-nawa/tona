@@ -136,6 +136,7 @@
   "models": {
     "coder-iq1_m": {
       "name": "Coder",
+      "tasks": ["coding"],
       "modeldb": "qwen3.8-flash-next-gsq-rco-coder-iq1_m",
       "languages": {
         "python": {"level": "strong", "basis": "measured", "detail": "13 of 18 exercises within 4 attempts", "source": "research/measurements/2026-11-18-agent-eval-shard.md"},
@@ -174,6 +175,7 @@
     },
     "ornith-1.5-35b-a3b": {
       "name": "Ornith",
+      "tasks": ["coding"],
       "modeldb": "ornith-1.5-35b-a3b",
       "languages": {
         "python": {"level": "open", "basis": "none", "detail": "not measured yet", "source": "data/modeldb/models/ornith-1.5-35b-a3b.json"},
@@ -212,6 +214,7 @@
     },
     "nemotron-bolt-74b-a9b-24gb": {
       "name": "Bolt",
+      "tasks": ["knowledge"],
       "modeldb": "nemotron-3.5-bolt-74b-a9b-24gb",
       "languages": {
         "python": {"level": "open", "basis": "none", "detail": "not measured", "source": "data/modeldb/models/nemotron-3.5-bolt-74b-a9b-24gb.json"},
@@ -249,6 +252,7 @@
     },
     "inkling-2-mini-iq3_s": {
       "name": "Inkling Mini",
+      "tasks": ["coding", "knowledge"],
       "modeldb": "inkling-2-mini",
       "languages": {
         "python": {
@@ -362,6 +366,7 @@
     },
     "kolibri-1.1-q4_k_m": {
       "name": "Kolibri 1.1",
+      "tasks": ["knowledge"],
       "modeldb": "kolibri-1",
       "languages": {
         "python": {"level": "open", "basis": "none", "detail": "not measured yet", "source": "data/modeldb/models/kolibri-1.json"},

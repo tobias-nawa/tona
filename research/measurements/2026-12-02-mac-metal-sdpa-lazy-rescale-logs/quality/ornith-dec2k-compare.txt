@@ -1,0 +1,6 @@
+Conversation A:
+  <repo>/work/worktrees/mac-sdpa-lazy-rescale/research/measurements/2026-12-02-mac-metal-sdpa-lazy-rescale-logs/quality/ornith-dec2k.txt: 2048 tokens, together - alone +0.0000 [-0.0003, +0.0003], KL +0.00005 [+0.00003, +0.00009] (p99 0.0010), top-1 equal 99.85 %
+  Spread per token (reference, together - alone): 0.0096
+Conversation B:
+  <repo>/work/worktrees/mac-sdpa-lazy-rescale/research/measurements/2026-12-02-mac-metal-sdpa-lazy-rescale-logs/quality/ornith-dec2k.txt: 2048 tokens, together - alone +0.0004 [-0.0003, +0.0012], KL +0.00007 [+0.00002, +0.00016] (p99 0.0010), top-1 equal 99.90 %
+  Spread per token (reference, together - alone): 0.0120
