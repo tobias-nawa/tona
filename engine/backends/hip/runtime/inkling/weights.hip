@@ -64,8 +64,8 @@ void Weights::layer(const Inkling2LoopModel& m, uint32_t il) {
     DevLayer& L = layers[il];
     L.local = S.local;
     L.q = mat(S.q), L.k = mat(S.k), L.v = mat(S.v), L.o = mat(S.o), L.gate = mat(S.gate);
-    L.rel = mat(S.rel), L.sink = mat(S.sink);
-    L.k_conv_proj = mat(S.k_conv_proj), L.v_conv_proj = mat(S.v_conv_proj);
+    L.rel = mat_small(S.rel), L.sink = mat_small(S.sink);
+    L.k_conv_proj = mat_small(S.k_conv_proj), L.v_conv_proj = mat_small(S.v_conv_proj);
     L.attn_norm = f32(S.attn_norm), L.q_inp_norm = f32(S.q_inp_norm);
     L.k_inp_norm = f32(S.k_inp_norm), L.v_inp_norm = f32(S.v_inp_norm);
     L.q_clip = f32(S.q_clip), L.rel_bias = f32(S.rel_bias), L.rel_clip = f32(S.rel_clip);

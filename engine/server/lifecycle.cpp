@@ -1,0 +1,254 @@
+#include "server/lifecycle.h"
+
+#include <exception>
+#include <utility>
+
+namespace tona::server {
+
+const char* model_state_name(ModelState s) {
+    switch (s) {
+        case ModelState::Unloaded:
+            return "unloaded";
+        case ModelState::Loading:
+            return "loading";
+        case ModelState::Loaded:
+            return "loaded";
+        case ModelState::Unloading:
+            return "unloading";
+        case ModelState::Exiting:
+            return "exiting";
+    }
+    return "unknown";
+}
+
+ModelLifecycle::Lease::Lease(Lease&& other) noexcept : owner_(std::exchange(other.owner_, nullptr)) {}
+
+ModelLifecycle::Lease& ModelLifecycle::Lease::operator=(Lease&& other) noexcept {
+    if (this != &other) {
+        release();
+        owner_ = std::exchange(other.owner_, nullptr);
+    }
+    return *this;
+}
+
+ModelLifecycle::Lease::~Lease() { release(); }
+
+void ModelLifecycle::Lease::release() {
+    if (ModelLifecycle* o = std::exchange(owner_, nullptr)) o->release_lease();
+}
+
+ModelLifecycle::ModelLifecycle(LifecycleConfig cfg, LoadFn load_fn, UnloadFn unload_fn, ExitFn exit_fn)
+    : cfg_(cfg),
+      load_fn_(std::move(load_fn)),
+      unload_fn_(std::move(unload_fn)),
+      exit_fn_(std::move(exit_fn)),
+      idle_since_(Clock::now()),
+      unloaded_since_(idle_since_),
+      timer_th_([this] { timer_loop(); }) {}
+
+ModelLifecycle::~ModelLifecycle() {
+    shutdown();
+    if (timer_th_.joinable()) timer_th_.join();
+}
+
+void ModelLifecycle::release_lease() {
+    {
+        std::lock_guard lk(mu_);
+        active_leases_--;
+        if (active_leases_ == 0) idle_since_ = Clock::now();
+    }
+    cv_.notify_all();
+}
+
+ModelLifecycle::Lease ModelLifecycle::try_lease() {
+    std::lock_guard lk(mu_);
+    if (state_ != ModelState::Loaded) return {};
+    active_leases_++;
+    return Lease(this);
+}
+
+void ModelLifecycle::run_load_locked(std::unique_lock<std::mutex>& lk) {
+    state_ = ModelState::Loading;
+    last_error_.clear();
+    cv_.notify_all();
+    lk.unlock();
+    std::string err;
+    try {
+        if (load_fn_) load_fn_();
+    } catch (const std::exception& e) {
+        err = e.what();
+    } catch (...) {
+        err = "unknown load error";
+    }
+    lk.lock();
+    load_epoch_++;
+    if (err.empty()) {
+        state_ = ModelState::Loaded;
+        loads_++;
+        idle_since_ = Clock::now();
+    } else {
+        state_ = ModelState::Unloaded;
+        unloaded_since_ = Clock::now();
+        last_error_ = std::move(err);
+    }
+    cv_.notify_all();
+}
+
+void ModelLifecycle::run_unload_locked(std::unique_lock<std::mutex>& lk) {
+    state_ = ModelState::Unloading;
+    unload_when_idle_ = false;
+    cv_.notify_all();
+    lk.unlock();
+    try {
+        if (unload_fn_) unload_fn_();
+    } catch (...) {  // NOLINT(bugprone-empty-catch) best-effort teardown
+    }
+    lk.lock();
+    state_ = ModelState::Unloaded;
+    unloads_++;
+    unloaded_since_ = Clock::now();
+    cv_.notify_all();
+}
+
+ModelLifecycle::LeaseResult ModelLifecycle::acquire_lease(bool trigger_load, bool wait_if_loading) {
+    std::unique_lock lk(mu_);
+    struct WaitGuard {
+        int& count;
+        std::condition_variable& cv;
+        ~WaitGuard() {
+            count--;
+            cv.notify_all();
+        }
+    };
+    waiting_requesters_++;
+    const WaitGuard guard{waiting_requesters_, cv_};
+    bool tried_load = false;
+
+    while (true) {
+        if (stop_ || state_ == ModelState::Exiting) return {Lease{}, ModelState::Exiting, "server is exiting"};
+        if (state_ == ModelState::Loaded) {
+            active_leases_++;
+            return {Lease(this), ModelState::Loaded, {}};
+        }
+        if (state_ == ModelState::Loading) {
+            if (!wait_if_loading) return {Lease{}, ModelState::Loading, {}};
+            const uint64_t epoch = load_epoch_;
+            cv_.wait(lk, [&] { return stop_ || state_ != ModelState::Loading || load_epoch_ != epoch; });
+            if (state_ == ModelState::Unloaded) return {Lease{}, ModelState::Unloaded, last_error_};
+            continue;
+        }
+        if (state_ == ModelState::Unloading) {
+            if (!trigger_load) return {Lease{}, ModelState::Unloading, {}};
+            cv_.wait(lk, [&] { return stop_ || state_ != ModelState::Unloading; });
+            continue;
+        }
+        // state_ == ModelState::Unloaded
+        if (!trigger_load || tried_load) return {Lease{}, ModelState::Unloaded, last_error_};
+        tried_load = true;
+        run_load_locked(lk);
+    }
+}
+
+std::string ModelLifecycle::load_now() {
+    auto res = acquire_lease(true, true);
+    if (res) return {};
+    return res.error.empty() ? std::string("cannot load model in state ") + model_state_name(res.state) : res.error;
+}
+
+bool ModelLifecycle::request_unload() {
+    std::unique_lock lk(mu_);
+    if (stop_ || state_ == ModelState::Exiting || state_ == ModelState::Unloaded) return true;
+    if (state_ == ModelState::Unloading) {
+        cv_.wait(lk, [&] { return stop_ || state_ != ModelState::Unloading; });
+        return state_ == ModelState::Unloaded;
+    }
+    if (state_ == ModelState::Loading || active_leases_ > 0) {
+        unload_when_idle_ = true;
+        cv_.notify_all();
+        return false;
+    }
+    run_unload_locked(lk);
+    return true;
+}
+
+void ModelLifecycle::shutdown() {
+    {
+        std::unique_lock lk(mu_);
+        stop_ = true;
+        cv_.notify_all();
+        cv_.wait(lk, [&] { return state_ != ModelState::Loading && state_ != ModelState::Unloading; });
+        state_ = ModelState::Exiting;
+    }
+    cv_.notify_all();
+}
+
+LifecycleSnapshot ModelLifecycle::snapshot() const {
+    std::lock_guard lk(mu_);
+    return {state_, active_leases_, loads_, unloads_, unload_when_idle_, last_error_};
+}
+
+ModelState ModelLifecycle::state() const {
+    std::lock_guard lk(mu_);
+    return state_;
+}
+
+bool ModelLifecycle::unload_timer_armed_locked() const {
+    return state_ == ModelState::Loaded && active_leases_ == 0 && waiting_requesters_ == 0 &&
+           cfg_.idle_unload.count() > 0;
+}
+
+bool ModelLifecycle::exit_timer_armed_locked() const {
+    return state_ == ModelState::Unloaded && waiting_requesters_ == 0 && cfg_.idle_exit.count() > 0;
+}
+
+bool ModelLifecycle::should_idle_unload_locked(Clock::time_point now) const {
+    if (state_ != ModelState::Loaded || active_leases_ > 0 || waiting_requesters_ > 0) return false;
+    if (unload_when_idle_) return true;
+    return cfg_.idle_unload.count() > 0 && now >= idle_since_ + cfg_.idle_unload;
+}
+
+bool ModelLifecycle::should_idle_exit_locked(Clock::time_point now) const {
+    if (state_ != ModelState::Unloaded || waiting_requesters_ > 0 || cfg_.idle_exit.count() < 0) return false;
+    if (cfg_.idle_exit.count() == 0) return unloads_ > 0;
+    return now >= unloaded_since_ + cfg_.idle_exit;
+}
+
+void ModelLifecycle::wait_until_next_event(std::unique_lock<std::mutex>& lk) {
+    if (unload_timer_armed_locked()) {
+        const auto deadline = idle_since_ + cfg_.idle_unload;
+        cv_.wait_until(lk, deadline, [&] { return stop_ || !unload_timer_armed_locked() || unload_when_idle_; });
+        return;
+    }
+    if (exit_timer_armed_locked()) {
+        const auto deadline = unloaded_since_ + cfg_.idle_exit;
+        cv_.wait_until(lk, deadline, [&] { return stop_ || !exit_timer_armed_locked(); });
+        return;
+    }
+    cv_.wait(lk, [&] {
+        const auto now = Clock::now();
+        return stop_ || should_idle_unload_locked(now) || should_idle_exit_locked(now) || unload_timer_armed_locked() ||
+               exit_timer_armed_locked();
+    });
+}
+
+void ModelLifecycle::timer_loop() {
+    std::unique_lock lk(mu_);
+    while (!stop_) {
+        const auto now = Clock::now();
+        if (should_idle_unload_locked(now)) {
+            run_unload_locked(lk);
+            continue;
+        }
+        if (should_idle_exit_locked(now)) {
+            state_ = ModelState::Exiting;
+            stop_ = true;
+            cv_.notify_all();
+            lk.unlock();
+            if (exit_fn_) exit_fn_();
+            return;
+        }
+        wait_until_next_event(lk);
+    }
+}
+
+}  // namespace tona::server

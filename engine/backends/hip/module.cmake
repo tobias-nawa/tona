@@ -21,6 +21,9 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
         ${CMAKE_CURRENT_LIST_DIR}/runtime/inkling/attend.hip
         ${CMAKE_CURRENT_LIST_DIR}/runtime/inkling/attend_tile.hip
         ${CMAKE_CURRENT_LIST_DIR}/runtime/inkling/ctl_fused.hip
+        ${CMAKE_CURRENT_LIST_DIR}/runtime/inkling/decode_fused.hip
+        ${CMAKE_CURRENT_LIST_DIR}/runtime/inkling/dspark_kernels.hip
+        ${CMAKE_CURRENT_LIST_DIR}/runtime/inkling/dspark.hip
         ${CMAKE_CURRENT_LIST_DIR}/runtime/inkling/moe_kernels.hip
         ${CMAKE_CURRENT_LIST_DIR}/runtime/inkling/moe.hip
         ${CMAKE_CURRENT_LIST_DIR}/runtime/inkling/weights.hip
@@ -190,6 +193,8 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
     target_link_options(test_lilicorr PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
     tona_openmp_for_pragmas(test_preempt)
     target_link_options(test_preempt PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
+    tona_openmp_for_pragmas(test_watermark_gen)
+    target_link_options(test_watermark_gen PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
     tona_openmp_for_pragmas(test_kv_pool)
     target_link_options(test_kv_pool PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
     # N2c of Bolt: every block of the GPU program against the oracle's trace (needs the model and the GPU)

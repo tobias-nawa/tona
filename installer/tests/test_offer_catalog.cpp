@@ -16,7 +16,7 @@ int main() {
         expect(e != nullptr, card.id + " is in the embedded catalog");
         if (!e) continue;
         expect(tona::install::pinned(*e), card.id + " is pinned (repository and full commit hash)");
-        expect(e->kind == "model" && e->tested, card.id + " is a tested model");
+        expect(e->kind == "model" && (e->tested || !card.listed), card.id + " is a tested model (or not listed)");
         uint64_t sum = 0;
         for (const auto& f : e->files) sum += f.size;
         expect(sum == card.size_bytes, card.id + ": card size equals the pinned files");

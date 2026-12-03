@@ -107,14 +107,17 @@ std::time_t time_of(const json& obj, const char* key) {
     return t;
 }
 
+bool known_platform(std::string_view p) {
+    return p == kPlatformLinux || p == kPlatformLinuxCuda || p == kPlatformMacos || p == kPlatformWindows ||
+           p == kPlatformWindowsCuda || p == kPlatformAny;
+}
+
 ManifestFile file_of(const json& entry) {
     expect_keys(entry, {"asset", "path", "platform", "size", "sha256", "mode"}, "file entry");
     ManifestFile f;
     f.asset = text_of(entry, "asset");
     f.platform = text_of(entry, "platform");
-    if (f.platform != kPlatformLinux && f.platform != kPlatformMacos && f.platform != kPlatformWindows &&
-        f.platform != kPlatformAny)
-        throw Invalid("unknown platform \"" + f.platform + "\" of " + f.asset);
+    if (!known_platform(f.platform)) throw Invalid("unknown platform \"" + f.platform + "\" of " + f.asset);
     if (!valid_name(f.asset)) throw Invalid("bad asset name \"" + f.asset + "\"");
     const std::string& path = text_of(entry, "path");
     const size_t slash = path.find('/');

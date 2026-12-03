@@ -22,20 +22,22 @@
 #include <string>
 #include <vector>
 
+#include "backends/cuda/ik/ik_draft.h"
 #include "backends/cuda/ik/ik_forward.h"
+#include "gguf/gguf.h"
 #include "models/inkling/ref/ref_inkling2_loop.h"
 #include "models/model_registry.h"
 
 namespace {
 
 struct Options {
-    std::string model, ids, out, trace;
+    std::string model, ids, out, trace, dspark;
     int last = 64;
     int64_t ctx = 0;
     std::set<size_t> trace_pos;
-    int time_n = 0, width = 0, prefill = 0;
+    int time_n = 0, width = 0, prefill = 0, draft_k = 3;
     int nll_tail = 0, offset = 0;
-    bool nll_ab = false, wide_hash = false, chunk_probe = false;
+    bool nll_ab = false, wide_hash = false, chunk_probe = false, dspark_check = false;
     bool check_schedule = false, oracle = false;
 };
 
@@ -45,6 +47,7 @@ bool parse_flag(Options& o, const std::string& a) {
     if (a == "--nll-ab") return o.nll_ab = true;
     if (a == "--wide-hash") return o.wide_hash = true;
     if (a == "--chunk-probe") return o.chunk_probe = true;
+    if (a == "--dspark-check") return o.dspark_check = true;
     return false;
 }
 
@@ -55,6 +58,10 @@ bool parse_option(Options& o, const std::string& a, char* value) {
         o.time_n = std::atoi(value);
     else if (a == "--prefill")
         o.prefill = std::atoi(value);
+    else if (a == "--dspark")
+        o.dspark = value;
+    else if (a == "--draft-k")
+        o.draft_k = std::atoi(value);
     else if (a == "--nll-tail")
         o.nll_tail = std::atoi(value);
     else if (a == "--offset")
@@ -80,8 +87,8 @@ Options parse(int argc, char** argv) {
     Options o{argv[1], argv[2], argv[3], {}};
     for (int i = 4; i < argc; i++) {
         const std::string a = argv[i];
-        const bool flag =
-            a == "--check-schedule" || a == "--oracle" || a == "--nll-ab" || a == "--wide-hash" || a == "--chunk-probe";
+        const bool flag = a == "--check-schedule" || a == "--oracle" || a == "--nll-ab" || a == "--wide-hash" ||
+                          a == "--chunk-probe" || a == "--dspark-check";
         if (!parse_option(o, a, flag || i + 1 >= argc ? nullptr : argv[i + 1]))
             throw std::invalid_argument("unknown option: " + a);
         if (!flag) i++;
@@ -352,6 +359,102 @@ int run_forward_mode(const Options& o, tona::cuda::IkForward& fw, const tona::In
     return -1;
 }
 
+int32_t greedy_pick(const float* lg, size_t n) { return (int32_t)(std::max_element(lg, lg + n) - lg); }
+
+int dspark_check_plain(tona::cuda::IkForward& fw, const std::vector<int32_t>& ids, const std::vector<int32_t>& gen,
+                       int pw, size_t vocab, size_t vreal) {
+    fw.reset();
+    for (size_t i = 0; i + 1 < ids.size(); i += (size_t)pw)
+        fw.forward(ids.data() + i, (int)std::min<size_t>((size_t)pw, ids.size() - 1 - i), 0, nullptr);
+    std::vector<float> lg(vocab);
+    fw.forward(&ids.back(), 1, 1, lg.data());
+    int32_t pcur = greedy_pick(lg.data(), vreal);
+    int diffs = pcur != gen[0];
+    for (size_t i = 1; i < gen.size(); ++i) {
+        fw.forward(&pcur, 1, 1, lg.data());
+        pcur = greedy_pick(lg.data(), vreal);
+        diffs += pcur != gen[i];
+    }
+    std::printf("dspark bit-exact check vs plain (%zu tokens): %d diffs (%s)\n", gen.size(), diffs,
+                diffs ? "FAILED" : "OK");
+    return diffs ? 1 : 0;
+}
+
+int dspark_run(tona::cuda::IkForward& fw, tona::cuda::IkDrafter& dr, const tona::Inkling2LoopModel& model,
+               const std::vector<int32_t>& ids, const Options& o) {
+    const size_t vocab = model.hp().vocab, vreal = model.hp().vocab_real;
+    auto* st = static_cast<cudaStream_t>(fw.stream_raw());
+    const auto* lm_buf = static_cast<const tona::cuda::DevBuf*>(fw.lm_head_buf());
+    const uint32_t lm_type = fw.lm_head_type();
+    const int n_gen = o.time_n > 0 ? o.time_n : 64, draft_k = std::clamp(o.draft_k, 1, dr.block_size() - 1);
+    const int pw = o.prefill > 0 ? o.prefill : fw.max_pass();
+    fw.reset();
+    dr.reset();
+    for (size_t i = 0; i + 1 < ids.size(); i += (size_t)pw) {
+        const int c = (int)std::min<size_t>((size_t)pw, ids.size() - 1 - i);
+        const int64_t p0 = fw.pos();
+        fw.forward(ids.data() + i, c, 0, nullptr);
+        dr.inject(fw.feat_dev(), c, p0, st);
+    }
+    std::vector<float> lg((size_t)(draft_k + 1) * vocab);
+    const int64_t plast = fw.pos();
+    fw.forward(&ids.back(), 1, 1, lg.data());
+    dr.inject(fw.feat_dev(), 1, plast, st);
+    int32_t cur = greedy_pick(lg.data(), vreal);
+    std::vector<int32_t> gen = {cur}, drafted, blk;
+    std::vector<float> probs;
+    double draft_ms = 0, verify_ms = 0;
+    int steps = 0;
+    const auto t_start = std::chrono::steady_clock::now();
+    while ((int)gen.size() < n_gen) {
+        const int k = std::min(draft_k, n_gen - (int)gen.size());
+        const auto td0 = std::chrono::steady_clock::now();
+        dr.draft({cur, fw.pos(), k, lm_buf, lm_type}, drafted, probs, st);
+        draft_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - td0).count();
+        blk.assign(1, cur);
+        blk.insert(blk.end(), drafted.begin(), drafted.end());
+        const int nb = (int)blk.size();
+        const int64_t p0 = fw.pos();
+        const auto tv0 = std::chrono::steady_clock::now();
+        fw.forward(blk.data(), nb, nb, lg.data());
+        int acc = 0;
+        for (int i = 0; i < k; ++i) {
+            const int32_t pred = greedy_pick(lg.data() + (size_t)i * vocab, vreal);
+            gen.push_back(pred);
+            if (pred == drafted[(size_t)i]) {
+                ++acc;
+            } else {
+                cur = pred;
+                break;
+            }
+        }
+        if (acc == k) {
+            cur = greedy_pick(lg.data() + (size_t)k * vocab, vreal);
+            gen.push_back(cur);
+        }
+        const int m = acc + 1;
+        dr.inject(fw.feat_dev(), m, p0, st);
+        if (m < nb) {
+            fw.commit_hist(m);
+            fw.set_pos(p0 + m);
+        }
+        verify_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tv0).count();
+        ++steps;
+    }
+    const double total_ms =
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_start).count();
+    uint64_t h64 = 14695981039346656037ULL;
+    for (int i = 0; i < n_gen; ++i) h64 = (h64 ^ (uint64_t)(uint32_t)gen[(size_t)i]) * 1099511628211ULL;
+    std::printf(
+        "dspark k=%d: %d tokens in %.2f ms (%.2f tok/s), steps %d, mean_accept %.2f, draft %.2f ms/step, verify %.2f "
+        "ms/step, tok_hash %016llx\n",
+        draft_k, (int)gen.size() - 1, total_ms, (double)(gen.size() - 1) * 1000.0 / total_ms, steps,
+        (double)(gen.size() - 1) / steps, draft_ms / steps, verify_ms / steps, (unsigned long long)h64);
+    if (!o.dspark_check) return 0;
+    gen.resize((size_t)n_gen);
+    return dspark_check_plain(fw, ids, gen, pw, vocab, vreal);
+}
+
 int run(const Options& o) {
     const auto base = tona::load_model(o.model);
     const auto& model = tona::model_as<tona::Inkling2LoopModel>(*base);
@@ -360,11 +463,20 @@ int run(const Options& o) {
     if (o.check_schedule && check_schedule(model, ids.empty() ? 1 : ids[0])) return 1;
     std::unique_ptr<tona::cuda::IkForward> fw;
     std::unique_ptr<tona::ref::Inkling2Oracle> oracle;
+    const int64_t ctx = o.ctx > 0 ? o.ctx : (int64_t)ids.size() + o.time_n + 16;
     if (o.oracle)
         oracle = std::make_unique<tona::ref::Inkling2Oracle>(model);
     else
-        fw = std::make_unique<tona::cuda::IkForward>(model, o.ctx > 0 ? o.ctx : (int64_t)ids.size() + o.time_n + 16);
+        fw = std::make_unique<tona::cuda::IkForward>(model, ctx);
+    std::unique_ptr<tona::Gguf> dg;
+    std::unique_ptr<tona::cuda::IkDrafter> dr;
+    if (fw && !o.dspark.empty()) {
+        dg = std::make_unique<tona::Gguf>(o.dspark);
+        dr = std::make_unique<tona::cuda::IkDrafter>(*dg, model, ctx);
+        fw->set_feat_taps(dr->target_layers());
+    }
     if (fw) fw->warm();
+    if (fw && dr) return dspark_run(*fw, *dr, model, ids, o);
     if (fw) {
         const int rc = run_forward_mode(o, *fw, model, ids);
         if (rc >= 0) return rc;

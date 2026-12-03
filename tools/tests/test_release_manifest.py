@@ -220,6 +220,20 @@ def test_merge_refuses_builds_that_disagree(tmp_path):
 
 
 WINDOWS = "windows-x86_64-cuda"
+LINUX_CUDA = "linux-x86_64-cuda"
+
+
+def linux_cuda_part(root: Path, server_path: str = "bin/tona-server") -> Path:
+    assets = root / "linux-cuda"
+    assets.mkdir()
+    files = {"linux-x86_64-cuda-tona-server": server_path, "linux-x86_64-cuda-tona": "bin/tona"}
+    specs = []
+    for asset, path in files.items():
+        (assets / asset).write_bytes(asset.encode())
+        specs += ["--file", f"{asset}:{path}:0755:{LINUX_CUDA}"]
+    out = root / "linux-cuda.json"
+    run(create_args(assets, out, specs))
+    return out
 
 
 def windows_part(root: Path, server_path: str = "bin/tona-server.exe") -> Path:
@@ -235,6 +249,16 @@ def windows_part(root: Path, server_path: str = "bin/tona-server.exe") -> Path:
     return out
 
 
+def test_linux_cuda_build_is_a_platform_with_unix_server(tmp_path):
+    manifest = json.loads(linux_cuda_part(tmp_path).read_text())
+    assert {f["platform"] for f in manifest["files"]} == {LINUX_CUDA}
+
+
+def test_linux_cuda_build_without_server_is_refused(tmp_path):
+    with pytest.raises(rm.ManifestError, match=r"has no bin/tona-server"):
+        linux_cuda_part(tmp_path, server_path="bin/tona-server.exe")
+
+
 def test_windows_build_is_a_platform_with_an_exe_server(tmp_path):
     manifest = json.loads(windows_part(tmp_path).read_text())
     assert {f["platform"] for f in manifest["files"]} == {WINDOWS}
@@ -245,25 +269,39 @@ def test_windows_build_without_the_exe_server_is_refused(tmp_path):
         windows_part(tmp_path, server_path="bin/tona-server")
 
 
-def test_merge_joins_windows_with_the_other_platforms(tmp_path):
-    parts = [part(tmp_path, "linux", LINUX), part(tmp_path, "mac", MACOS), windows_part(tmp_path)]
+def test_merge_joins_all_four_platforms(tmp_path):
+    parts = [
+        part(tmp_path, "linux", LINUX),
+        linux_cuda_part(tmp_path),
+        part(tmp_path, "mac", MACOS),
+        windows_part(tmp_path),
+    ]
     merged = tmp_path / "merged.json"
     run(["merge", "--output", str(merged), *[a for p in parts for a in ("--manifest", str(p))]])
     manifest = json.loads(merged.read_text())
-    assert {f["platform"] for f in manifest["files"]} == {LINUX, MACOS, WINDOWS}
+    assert {f["platform"] for f in manifest["files"]} == {LINUX, LINUX_CUDA, MACOS, WINDOWS}
     rm.validate(manifest)
 
 
 def test_windows_release_names_its_server_with_the_extension(tmp_path):
     assets = tmp_path / "assets"
     assets.mkdir()
-    (assets / "tona-server.exe").write_bytes(b"windows server\n")
-    (assets / "tona.exe").write_bytes(b"windows client\n")
-    ok = ["--file", "tona-server.exe:bin/tona-server.exe:0755:windows-x86_64-cuda"]
-    ok += ["--file", "tona.exe:bin/tona.exe:0755:windows-x86_64-cuda"]
+    for name in ("cpu-server.exe", "cpu-tona.exe", "cuda-server.exe", "cuda-tona.exe"):
+        (assets / name).write_bytes(f"windows {name}\n".encode())
+    ok = [
+        "--file",
+        "cpu-server.exe:bin/tona-server.exe:0755:windows-x86_64",
+        "--file",
+        "cpu-tona.exe:bin/tona.exe:0755:windows-x86_64",
+        "--file",
+        "cuda-server.exe:bin/tona-server.exe:0755:windows-x86_64-cuda",
+        "--file",
+        "cuda-tona.exe:bin/tona.exe:0755:windows-x86_64-cuda",
+    ]
     out = tmp_path / "manifest.json"
     run(create_args(assets, out, ok))
-    assert {f["platform"] for f in json.loads(out.read_text())["files"]} == {"windows-x86_64-cuda"}
-    wrong = ["--file", "tona-server.exe:bin/tona-server:0755:windows-x86_64-cuda"]
-    with pytest.raises(rm.ManifestError, match=r"bin/tona-server\.exe"):
-        run(create_args(assets, out, wrong))
+    assert {f["platform"] for f in json.loads(out.read_text())["files"]} == {"windows-x86_64", "windows-x86_64-cuda"}
+    for platform in ("windows-x86_64", "windows-x86_64-cuda"):
+        wrong = ["--file", f"cpu-server.exe:bin/tona-server:0755:{platform}"]
+        with pytest.raises(rm.ManifestError, match=r"bin/tona-server\.exe"):
+            run(create_args(assets, out, wrong))

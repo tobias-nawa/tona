@@ -117,4 +117,22 @@ void IkForward::rewind_hist() {
     cuda_check(cudaStreamSynchronize(p_->st), "rewind");
 }
 
+void IkForward::commit_hist(int m) {
+    const size_t kv = (size_t)p_->h.n_head_kv * p_->h.head_dim, d = p_->h.d, hist = (size_t)(p_->h.conv - 1);
+    for (IkSlot& s : p_->slots) {
+        cuda_check(cudaMemcpyAsync(s.hist_k.raw(), s.trail_k.as<float>() + (size_t)m * kv, hist * kv * 4,
+                                   cudaMemcpyDeviceToDevice, p_->st),
+                   "commit hist_k");
+        cuda_check(cudaMemcpyAsync(s.hist_v.raw(), s.trail_v.as<float>() + (size_t)m * kv, hist * kv * 4,
+                                   cudaMemcpyDeviceToDevice, p_->st),
+                   "commit hist_v");
+        cuda_check(cudaMemcpyAsync(s.hist_o.raw(), s.trail_o.as<float>() + (size_t)m * d, hist * d * 4,
+                                   cudaMemcpyDeviceToDevice, p_->st),
+                   "commit hist_o");
+        cuda_check(cudaMemcpyAsync(s.hist_f.raw(), s.trail_f.as<float>() + (size_t)m * d, hist * d * 4,
+                                   cudaMemcpyDeviceToDevice, p_->st),
+                   "commit hist_f");
+    }
+}
+
 }  // namespace tona::cuda

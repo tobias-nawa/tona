@@ -5,6 +5,7 @@
 
 #include "core/context_plan.h"
 #include "core/describe.h"
+#include "core/preflight.h"
 #include "core/sys.h"
 #include "tui.h"
 #include "tui_widgets.h"
@@ -74,11 +75,28 @@ Elements Wizard::machine_rows() {
     return l;
 }
 
+Element Wizard::support_row() const {
+    const SupportNotice sup = hardware_support(st_.h, st_.module, st_.match);
+    const Element badge = sup.level == SupportLevel::Supported      ? ui::good(sup.label)
+                          : sup.level == SupportLevel::NotSupported ? ui::bad(sup.label)
+                                                                    : ui::warn(sup.label);
+    const int max_detail = std::max(0, 78 - 16 - static_cast<int>(sup.label.size()) - 3);
+    return hbox({ui::plain(ui::pad("Support", 16)), badge, ui::dim(" · " + ui::fit(sup.detail, max_detail))});
+}
+
+Elements Wizard::preflight_rows() const {
+    Elements l = {ui::title("Preflight")};
+    for (const PreflightItem& item : preflight_checks(st_.h, st_.module, st_.match, s().port)) {
+        const Element mark = item.ok ? ui::good("✓ ") : ui::bad("✗ ");
+        l.push_back(hbox({mark, ui::plain(ui::pad(item.label, 14)), ui::dim(ui::fit(item.detail, 60))}));
+    }
+    return l;
+}
+
 Element Wizard::machine_body() {
-    Elements l = {ui::title("Your machine"), ui::blank()};
+    Elements l = {ui::title("Your machine"), support_row()};
     for (Element& r : machine_rows()) l.push_back(std::move(r));
     const Hardware& h = st_.h;
-    l.push_back(ui::blank());
     if (const offer::HwClass* c = offer::find_hw_class(st_.match.cls)) {
         l.push_back(
             hbox({ui::plain(ui::pad("Your class", 16)), ui::title(class_title(*c, st_.match.exact, h.os == "macos"))}));
@@ -86,6 +104,8 @@ Element Wizard::machine_body() {
     } else if (st_.match.no_gpu) {
         l.push_back(hbox({ui::plain(ui::pad("Your class", 16)), ui::title("none, no GPU with a known memory size")}));
     }
+    l.push_back(ui::blank());
+    for (Element& r : preflight_rows()) l.push_back(std::move(r));
     for (const Note& n : st_.module ? st_.module->check(h, s()) : std::vector<Note>{})
         l.push_back(n.warn ? ui::bad(ui::fit("! " + n.text, 78)) : ui::warn(ui::fit("· " + n.text, 78)));
     return vbox(l);

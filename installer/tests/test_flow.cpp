@@ -267,6 +267,8 @@ void test_names() {
            "an unknown model: exit 2");
     expect(resolve_model("Coder") == "coder-iq1_m" && resolve_model("nemotron-bolt") == "nemotron-bolt-74b-a9b-24gb",
            "model names resolve");
+    expect(resolve_model("inkling").empty() && resolve_model("Inkling Mini").empty(),
+           "a model that is not listed is not picked by name");
 }
 
 void test_args() {

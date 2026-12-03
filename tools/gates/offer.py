@@ -83,6 +83,19 @@ def check_models(root: Path, offer: dict, catalog: dict) -> list[str]:
     return problems
 
 
+def check_listing(root: Path, offer: dict) -> list[str]:
+    """A card with no rate is only for a model that is not listed; an offered model is listed and has a rate."""
+    problems = []
+    offered = set(offered_ids(offer))
+    for model_id, card in offer["models"].items():
+        listed = card.get("listed", True)
+        if listed and not card["rates"]:
+            problems.append(f"models/{model_id}: a listed model needs at least one rate (or `listed: false`)")
+        if model_id in offered and not listed:
+            problems.append(f"models/{model_id}: an offered model cannot be `listed: false`")
+    return problems
+
+
 def offered_ids(offer: dict) -> list[str]:
     ids = []
     for task_offer in offer["offers"]:
@@ -198,6 +211,7 @@ def check(root: Path) -> list[str]:
         + check_offers(offer)
         + check_verdicts(offer)
         + check_licences(root, offer)
+        + check_listing(root, offer)
     )
 
 
