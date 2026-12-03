@@ -68,7 +68,7 @@ Center::Center(Env env, CenterOptions opts, std::unique_ptr<Control> control)
     : env_(std::move(env)), opts_(std::move(opts)), control_(std::move(control)) {
     if (opts_.url.empty()) opts_.url = env_.url();
     if (const int port = port_of(opts_.url); port > 0) env_.port = port;
-    local_ = opts_.url.contains("127.0.0.1") || opts_.url.contains("localhost");
+    local_ = is_loopback_url(opts_.url);
     std::string note;
     if (local_) updater_ = update::make_default_updater(opts_.url, note);
     ui_.config = load_config(env_);

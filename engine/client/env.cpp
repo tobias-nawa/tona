@@ -42,10 +42,36 @@ int port_from(const std::string& conf) {
     if (const char* p = tona::env::text("TONA_PORT")) return to_int(p);
     const install::Values v = install::read_values(conf);
     if (const auto it = v.find("TONA_PORT"); it != v.end() && to_int(it->second) > 0) return to_int(it->second);
-    return 8662;
+    return tona::kDefaultPort;
+}
+
+std::string_view authority_host(std::string_view authority) {
+    if (authority.empty() || authority.contains('@')) return {};
+    if (authority.front() == '[') {
+        const size_t close = authority.find(']');
+        if (close == std::string_view::npos) return {};
+        const std::string_view tail = authority.substr(close + 1);
+        return (tail.empty() || tail.front() == ':') ? authority.substr(0, close + 1) : std::string_view{};
+    }
+    const size_t colon = authority.find(':');
+    return colon == std::string_view::npos ? authority : authority.substr(0, colon);
 }
 
 }  // namespace
+
+bool is_loopback_url(std::string_view url) {
+    const size_t sep = url.find("://");
+    if (sep == std::string_view::npos) return false;
+    const std::string_view scheme = url.substr(0, sep);
+    if (scheme != "http" && scheme != "https") return false;
+    const std::string_view rest = url.substr(sep + 3);
+    const size_t end = rest.find_first_of("/?#");
+    const std::string_view host = authority_host(end == std::string_view::npos ? rest : rest.substr(0, end));
+    std::string lower(host);
+    for (char& ch : lower)
+        if (ch >= 'A' && ch <= 'Z') ch = (char)(ch - 'A' + 'a');
+    return lower == "127.0.0.1" || lower == "localhost" || lower == "[::1]";
+}
 
 Env Env::for_checkout(const std::string& repo) {
     Env e;

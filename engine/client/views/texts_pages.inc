@@ -25,7 +25,13 @@
     {"sec_recent", "Recent"},
     {"recent_written", "{} tokens written"},
     {"recent_none", "no request yet"},
+#if defined(_WIN32)
+    {"sec_log", "Log (%LOCALAPPDATA%\\tona\\state\\server.log)"},
+#elif defined(__APPLE__)
+    {"sec_log", "Log (~/.local/state/tona/server.log)"},
+#else
     {"sec_log", "Log (journalctl --user -u tona-server)"},
+#endif
     {"log_none", "no log"},
     {"load_failed", "Load failed: {}"},
     {"update_loading", "Downloading update {}: {} %"},

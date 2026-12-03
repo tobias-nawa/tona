@@ -214,3 +214,58 @@ func TestRunnerReturnsOutputAndError(t *testing.T) {
 		t.Errorf("%q %v", out, err)
 	}
 }
+
+func TestTailUsesServerLogOnMacOSAndWindowsWithoutJournalctl(t *testing.T) {
+	dir := t.TempDir()
+	called := false
+	neverRun := func(ctx context.Context, name string, args ...string) (string, error) {
+		called = true
+		return "", errors.New("unexpected runner call: " + name)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// macOS: reads $HOME/.local/state/tona/server.log without invoking journalctl.
+	macLog := filepath.Join(dir, "mac", ".local", "state", "tona", "server.log")
+	if err := os.MkdirAll(filepath.Dir(macLog), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(macLog, []byte("mac line 1\nmac failed\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	macEnv := map[string]string{"HOME": filepath.Join(dir, "mac")}
+	cMac := &Controller{goos: "darwin", getenv: func(k string) string { return macEnv[k] }, run: neverRun, ctx: ctx, cancel: cancel}
+	if got := cMac.tail(time.Now()); got != "mac line 1\nmac failed" {
+		t.Errorf("darwin tail: %q", got)
+	}
+	if called {
+		t.Error("darwin tail must not invoke journalctl")
+	}
+
+	// Windows: reads %LOCALAPPDATA%/tona/state/server.log without invoking journalctl.
+	winLog := filepath.Join(dir, "win", "tona", "state", "server.log")
+	if err := os.MkdirAll(filepath.Dir(winLog), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(winLog, []byte("win line 1\nwin failed\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	winEnv := map[string]string{"LOCALAPPDATA": filepath.Join(dir, "win")}
+	cWin := &Controller{goos: "windows", getenv: func(k string) string { return winEnv[k] }, run: neverRun, ctx: ctx, cancel: cancel}
+	if got := cWin.tail(time.Now()); got != "win line 1\nwin failed" {
+		t.Errorf("windows tail: %q", got)
+	}
+	if called {
+		t.Error("windows tail must not invoke journalctl")
+	}
+
+	// Linux: uses journalctl --user -u tona-server.
+	var gotCmd string
+	cLin := &Controller{goos: "linux", run: func(ctx context.Context, name string, args ...string) (string, error) {
+		gotCmd = name + " " + strings.Join(args, " ")
+		return "journal line", nil
+	}, ctx: ctx, cancel: cancel}
+	if got := cLin.tail(time.Unix(100, 0)); got != "journal line" || !strings.HasPrefix(gotCmd, "journalctl --user -u tona-server") {
+		t.Errorf("linux tail: got=%q cmd=%q", got, gotCmd)
+	}
+}

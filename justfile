@@ -210,18 +210,6 @@ mem:
     @fincore -b {{model}} | tail -1 | awk '{printf "Model part 1 in page cache: %.1f GB\n", $1/1e9}'
     @echo "VRAM in use: $(( $(cat /sys/class/drm/card1/device/mem_info_vram_used) / 1048576 )) MiB of $(( $(cat /sys/class/drm/card1/device/mem_info_vram_total) / 1048576 )) MiB"
 
-# Check RAM after installing modules (memtester through sudo)
-[group('machine')]
-[confirm("check-ram runs memtester through sudo and loads the RAM for a long time. Continue?")]
-check-ram *args:
-    scripts/check-ram.sh {{args}}
-
-# Reproduce a GPU hang under the watchdog (once beforehand: sudo scripts/debug-setup.sh)
-[group('machine')]
-[confirm("hang-repro provokes a GPU hang, which can take the desktop down. Continue?")]
-hang-repro rounds="3" *env_vars: build
-    scripts/hang-repro.sh {{rounds}} {{env_vars}}
-
 # Hidden recipes: used by tona in a checkout, by the installer and by the recipes above
 
 svc := "TONA_MODEL=" + model + " TONA_DRAFTER='" + drafter + "' TONA_PORT=" + port + " TONA_CTX=" + ctx + " TONA_PROFILE=" + profile + " scripts/tona-service.sh"
