@@ -67,7 +67,8 @@ public:
 
     // Checks the architecture, the hyperparameters and the shape of every tensor; throws on a mismatch or a tensor
     // the description does not know.
-    explicit Qwen35MoeModel(const std::string& path);
+    explicit Qwen35MoeModel(const std::string& path) : Qwen35MoeModel(Gguf(path)) {}
+    explicit Qwen35MoeModel(Gguf&& gguf);
 
     const Qwen35Hparams& hp() const { return hp_; }
     const std::vector<Qwen35Layer>& layers() const { return layers_; }

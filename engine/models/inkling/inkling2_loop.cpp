@@ -212,7 +212,7 @@ Inkling2Layer bind_layer(Binder& b, const Inkling2Hparams& h, uint32_t l) {
 
 }  // namespace
 
-Inkling2LoopModel::Inkling2LoopModel(const std::string& path) : ModelBase(ARCH, path) {
+Inkling2LoopModel::Inkling2LoopModel(Gguf&& file) : ModelBase(ARCH, std::move(file)) {
     const Gguf& g = gguf();
     Binder b(g, ARCH_NAME);
     b.check(detect_arch(g) == ARCH,

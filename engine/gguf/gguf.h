@@ -81,6 +81,10 @@ class Gguf {
 public:
     // Opens path; for part 1 of a split file (split.count > 1) the other parts are loaded too.
     explicit Gguf(const std::string& path);
+    Gguf(const Gguf&) = delete;
+    Gguf& operator=(const Gguf&) = delete;
+    Gguf(Gguf&&) noexcept = default;
+    Gguf& operator=(Gguf&&) noexcept = default;
 
     uint32_t version() const { return version_; }
     const std::map<std::string, GgufValue>& kv() const { return kv_; }

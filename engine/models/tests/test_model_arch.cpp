@@ -262,6 +262,15 @@ void test_model_as_and_registry(const tona::test::TempDir& dir) {
     } catch (const std::exception& e) {
         EXPECT(std::string(e.what()).contains("qwen4exp.block_count"));
     }
+    EXPECT(throws([&] { tona::load_model(write_file(dir, "i.gguf", "inkling2_loop", {{"x", {4}}})); }));
+    EXPECT(throws([&] { tona::load_model(write_file(dir, "k.gguf", "kolibri1", {{"x", {4}}})); }));
+
+    // Moving Gguf keeps mmap'd tensor pointers valid without re-parsing
+    tona::Gguf g1(path);
+    const uint8_t* ptr = g1.find("x")->data;
+    const tona::Gguf g2(std::move(g1));
+    EXPECT(g2.find("x") != nullptr && g2.find("x")->data == ptr);
+    EXPECT(tona::detect_arch(g2) == tona::ArchId::Qwen35Moe);
 }
 
 }  // namespace
