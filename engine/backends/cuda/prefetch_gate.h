@@ -38,10 +38,11 @@ public:
     }
 
     // true while the copies are worth their link time; true as long as nothing is measured. cpu_ms is the CPU price of
-    // one miss at this width (0: not calibrated).
-    bool allow(double copy_ms, double cpu_ms, int nb) const {
+    // one miss at this width (0: not calibrated). When cpu_keep == 0, misses are promoted to the GPU rather than run on
+    // the CPU, so the CPU-price comparison does not apply.
+    bool allow(double copy_ms, double cpu_ms, int nb, int cpu_keep = 1) const {
         if (copy_ms <= 0.0 || disabled_) return true;
-        if (cpu_ms > 0.0 && copy_ms > kCpuRatio * cpu_ms) return false;
+        if (cpu_keep != 0 && cpu_ms > 0.0 && copy_ms > kCpuRatio * cpu_ms) return false;
         if (nb < 1 || nb >= kWidths || layer_ms_[nb] == 0.0) return true;
         return copy_ms <= kRatio * layer_ms_[nb];
     }
