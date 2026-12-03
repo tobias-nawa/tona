@@ -1,3 +1,4 @@
+#include "backends/hip/kernels/wmma_f16.h"
 // Prefill attention with one 16-row tile per wave (prefill_fattn.hip): the work of fattn_tile.h without the split of
 // the head dimension over waves. The tile computes S^T = K Q^T (cells x rows) instead of S = Q K^T, so the WMMA result
 // has one row of the tile per lane (lane % 16) and eight cells per lane: the row maximum and sum need one exchange
@@ -33,7 +34,11 @@ struct Geo {
 // the row lane % 16
 template <int HD>
 struct State {
+#ifdef TONA_HIP_RDNA3
+    tona::gpu::wmma_half16 qa[HD / 16];
+#else
     half8 qa[HD / 16];
+#endif
     float8 acc[HD / 16];
     float m, l;
 };
@@ -41,11 +46,19 @@ struct State {
 // Q of the row of this lane (null: a row past the tokens, zeros), all HD dimensions, as f16 with the scale
 template <int HD>
 __device__ __forceinline__ void load_q(State<HD>& s, const float* qr, float scale, int lane) {
+#ifdef TONA_HIP_RDNA3
+    (void)lane;
+#pragma unroll
+    for (int i = 0; i < HD / 16; i++)
+#pragma unroll
+        for (int j = 0; j < 16; j++) s.qa[i][j] = qr ? (_Float16)(qr[16 * i + j] * scale) : (_Float16)0.0f;
+#else
     const int kh = (lane >> 4) * 8;
 #pragma unroll
     for (int i = 0; i < HD / 16; i++)
 #pragma unroll
         for (int j = 0; j < 8; j++) s.qa[i][j] = qr ? (_Float16)(qr[16 * i + kh + j] * scale) : (_Float16)0.0f;
+#endif
 #pragma unroll
     for (int i = 0; i < HD / 16; i++) s.acc[i] = float8{};
     s.m = -INFINITY, s.l = 0;
@@ -93,13 +106,24 @@ __device__ __forceinline__ float8 scores(const State<HD>& s, const _Float16* Ks,
 #pragma unroll
         for (int k2 = 0; k2 < G::STEPS; k2++) {
             const int i = p * G::STEPS + k2;
+#ifdef TONA_HIP_RDNA3
+            (void)kh;
+            const tona::gpu::wmma_half16 kb =
+                *reinterpret_cast<const tona::gpu::wmma_half16*>(&Ks[(sub * 16 + r16) * G::LQ + 16 * i]);
+            sv = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(kb, s.qa[i], sv);
+#else
             const half8 kb = *reinterpret_cast<const half8*>(&Ks[(sub * 16 + r16) * G::LQ + 16 * i + kh]);
-            sv = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32_gfx12(kb, s.qa[i], sv);
+            sv = tona::gpu::wmma_f16_w32(kb, s.qa[i], sv);
+#endif
         }
 #pragma unroll
         for (int e = 0; e < 8; e++) v[e] += sv[e];
     }
+#ifdef TONA_HIP_RDNA3
+    return tona::gpu::wmma_acc_11_to_12(v);
+#else
     return v;
+#endif
 }
 
 // v of the lane l ^ 16 (the other half wave): permlanex16, not the shuffle of the language, which goes through
@@ -151,11 +175,22 @@ __device__ __forceinline__ void accumulate(State<HD>& s, const _Float16* Vt, int
 #pragma unroll
             for (int e = 0; e < 8; e++) s.acc[d][e] *= al;
     }
+#ifdef TONA_HIP_RDNA3
+    (void)kh;
+    const tona::gpu::wmma_half16 pb16 = tona::gpu::wmma_half8_to_16(pb);
+#pragma unroll
+    for (int d = 0; d < HD / 16; d++) {
+        const tona::gpu::wmma_half16 va =
+            *reinterpret_cast<const tona::gpu::wmma_half16*>(&Vt[(d * 16 + r16) * G::VS + sub * 16]);
+        s.acc[d] = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(va, pb16, s.acc[d]);
+    }
+#else
 #pragma unroll
     for (int d = 0; d < HD / 16; d++) {
         const half8 va = *reinterpret_cast<const half8*>(&Vt[(d * 16 + r16) * G::VS + sub * 16 + kh]);
-        s.acc[d] = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32_gfx12(va, pb, s.acc[d]);
+        s.acc[d] = tona::gpu::wmma_f16_w32(va, pb, s.acc[d]);
     }
+#endif
 }
 
 }  // namespace fw

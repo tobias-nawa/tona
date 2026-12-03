@@ -2,7 +2,9 @@
 
 #include <fcntl.h>
 #include <hip/hip_runtime.h>
+#ifndef _WIN32
 #include <unistd.h>
+#endif
 
 #include <chrono>
 #include <cstdio>
@@ -46,7 +48,12 @@ int64_t test_ms() { return 0; }
 bool read_counter(uint64_t& ms) {
     char buf[32] = {};
     // pread at 0: sysfs runs the show function again for every read
+#ifdef _WIN32
+    (void)buf;
+    const int n = -1;
+#else
     const ssize_t n = pread(state().fd, buf, sizeof buf - 1, 0);
+#endif
     if (n <= 0) return false;
     ms = std::strtoull(buf, nullptr, 10);
     return true;
@@ -92,7 +99,12 @@ namespace {
 
 std::string find_path() {
     const uint32_t id = kfd_gpu_id();
+#ifdef _WIN32
+    (void)id;
+    return "";
+#else
     return id ? kfd_evicted_path((int)getpid(), id) : "";
+#endif
 }
 
 }  // namespace
@@ -109,7 +121,11 @@ bool evict_credit_init() {
         return s.enabled = true;
     }
     const std::string path = find_path();
+#ifdef _WIN32
+    s.fd = -1;
+#else
     s.fd = path.empty() ? -1 : open(path.c_str(), O_RDONLY | O_CLOEXEC);
+#endif
     uint64_t ms;
     s.enabled = s.fd >= 0 && read_counter(ms);
     if (s.enabled)

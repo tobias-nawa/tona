@@ -1,3 +1,4 @@
+#include "backends/hip/kernels/wmma_f16.h"
 // Extended drafter ops for drafter-only profiles (attention sinks, NVFP4 per-tensor scales, anchor ring persistence).
 // Kept separate from mega_op_draft.h / mega_op_dattn.h so Qwen4Exp kernels keep byte-identical ISA.
 // Part of the drafter kernel translation unit (arch/<name>/draft_kernel.hip, no -fgpu-rdc).
@@ -295,8 +296,8 @@ __device__ __forceinline__ void dbf16_wmma_tile(const Dbf16Mat& m, const Ctx& c,
         const dbf8 b1 = *reinterpret_cast<const dbf8*>(wr + k + 16);
         const dbf8 a0 = dbf16_x8(xr + k);
         const dbf8 a1 = dbf16_x8(xr + k + 16);
-        acc = __builtin_amdgcn_wmma_f32_16x16x16_bf16_w32_gfx12(a0, b0, acc);
-        acc = __builtin_amdgcn_wmma_f32_16x16x16_bf16_w32_gfx12(a1, b1, acc);
+        acc = tona::gpu::wmma_bf16_w32(a0, b0, acc);
+        acc = tona::gpu::wmma_bf16_w32(a1, b1, acc);
     }
     if (row < m.rows) {
 #pragma unroll

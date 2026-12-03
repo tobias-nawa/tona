@@ -21,9 +21,9 @@ using MegaKernel = void (*)(const MegaOp*, const DevTask*, MegaParams*, unsigned
 
 // One instantiation per width class
 MegaKernel kernel_ptr(int width_class) {
-    return width_class == 0   ? k_mega<1, NemotronHProfile>
-           : width_class == 1 ? k_mega<4, NemotronHProfile>
-                              : k_mega<8, NemotronHProfile>;
+    return width_class == 0   ? MegaKernel(&k_mega<1, NemotronHProfile>)
+           : width_class == 1 ? MegaKernel(&k_mega<4, NemotronHProfile>)
+                              : MegaKernel(&k_mega<8, NemotronHProfile>);
 }
 
 // No RoPE in the model, so no YaRN table

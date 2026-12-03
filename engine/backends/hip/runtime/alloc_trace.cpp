@@ -1,6 +1,12 @@
 #include "backends/hip/runtime/alloc_trace.h"
 
+#ifdef _WIN32
+#include <process.h>
+static inline int tona_getpid() { return _getpid(); }
+#else
 #include <unistd.h>
+static inline int tona_getpid() { return getpid(); }
+#endif
 
 #include <chrono>
 #include <cstdio>
@@ -20,7 +26,7 @@ struct Sink {
     std::mutex mu;
     Sink() {
         if (const char* path = tona::env::text("TONA_ALLOC_TRACE")) {
-            f = std::fopen(expand_pid(path, static_cast<long>(::getpid())).c_str(), "w");
+            f = std::fopen(expand_pid(path, static_cast<long>(tona_getpid())).c_str(), "w");
         }
     }
     ~Sink() {

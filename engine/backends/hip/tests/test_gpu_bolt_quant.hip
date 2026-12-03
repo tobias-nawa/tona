@@ -1,3 +1,4 @@
+#include <string_view>
 // Built twice: as test_gpu_bolt_quant (NVFP4 and IQ2_XXS) and, with TONA_INKLING_QUANT, as test_gpu_inkling_quant
 // (IQ2_XXS, IQ2_XS and IQ1_S, types 16, 17, 19; the probe kernel set of the Inkling loops, TONA_MODEL = the Inkling
 // GGUF). NVFP4 (type 40) and IQ2_XXS (type 16) on the GPU against the CPU dequantization (model/quant.cpp), no other
@@ -28,6 +29,12 @@
 #include "gguf/gguf.h"
 #include "gguf/quant.h"
 #include "mega_rig.h"
+
+#if __cplusplus >= 202302L
+static inline bool has_sub(std::string_view s, std::string_view sub) { return s.contains(sub); }
+#else
+static inline bool has_sub(std::string_view s, std::string_view sub) { return s.find(sub) != std::string_view::npos; }
+#endif
 
 namespace {
 
@@ -76,7 +83,7 @@ std::vector<Weights> real_weights(const tona::Gguf& g, int64_t max_rows) {
     // The first expert tensor of each type; the file's tensors are [in, rows, experts], expert 0 comes first
     for (uint32_t type : {16u, 17u, 19u})
         for (const auto& t : g.tensors()) {
-            if (t.type != type || !t.name.contains("_exps")) continue;
+            if (t.type != type || !has_sub(t.name, "_exps")) continue;
             Weights w{t.name, type, (int64_t)t.dims[0], std::min<int64_t>(max_rows, (int64_t)t.dims[1]), {}};
             w.bytes.assign(t.data, t.data + w.rows * w.row_bytes());
             out.push_back(std::move(w));
@@ -87,7 +94,7 @@ std::vector<Weights> real_weights(const tona::Gguf& g, int64_t max_rows) {
     for (uint32_t type : {40u, 16u})
         for (const char* key : {type == 40 ? "ssm_in" : "_exps", type == 40 ? "ssm_out" : "shexp"}) {
             for (const auto& t : g.tensors()) {
-                if (t.type != type || !t.name.contains(key)) continue;
+                if (t.type != type || !has_sub(t.name, key)) continue;
                 Weights w{t.name, type, (int64_t)t.dims[0], std::min<int64_t>(max_rows, (int64_t)t.dims[1]), {}};
                 w.bytes.assign(t.data, t.data + w.rows * w.row_bytes());
                 out.push_back(std::move(w));

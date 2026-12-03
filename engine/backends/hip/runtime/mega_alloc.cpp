@@ -16,6 +16,11 @@
 namespace tona::gpu {
 
 int64_t vram_free_sysfs() {
+#ifdef _WIN32
+    size_t free_b = 0, total_b = 0;
+    HIPCHECK(hipMemGetInfo(&free_b, &total_b));
+    return static_cast<int64_t>(free_b);
+#endif
     auto read = [](int card, const char* name) -> int64_t {
         std::ifstream in(std::format("/sys/class/drm/card{}/device/{}", card, name));
         long long v = -1;

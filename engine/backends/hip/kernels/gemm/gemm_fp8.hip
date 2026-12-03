@@ -85,7 +85,15 @@ __global__ __launch_bounds__(256) void k_gemm8(Gemm8Args a) {
             for (int i = 0; i < 4; i++)
 #pragma unroll
                 for (int j = 0; j < 2; j++)
+#if defined(__gfx1100__) || defined(__gfx1101__) || defined(__gfx1102__) || defined(__gfx1150__) || defined(__gfx1151__)
+                {
+                    (void)av;
+                    (void)bv;
+                    (void)acc;
+                }
+#else
                     acc[i][j] = __builtin_amdgcn_wmma_f32_16x16x16_fp8_fp8_w32_gfx12(av[i], bv[j], acc[i][j]);
+#endif
         }
         if (k + BK8 < K) sstore(buf ^ 1);
         lds_sync();
@@ -177,9 +185,17 @@ __device__ __forceinline__ void g8_mma(const uint8_t* sa, const uint8_t* sb, con
             for (int i = 0; i < 4; i++)
 #pragma unroll
                 for (int j = 0; j < FJ; j++)
+#if defined(__gfx1100__) || defined(__gfx1101__) || defined(__gfx1102__) || defined(__gfx1150__) || defined(__gfx1151__)
+                {
+                    (void)av;
+                    (void)bv;
+                    (void)acc;
+                }
+#else
                     acc[i][j] = __builtin_amdgcn_wmma_f32_16x16x16_fp8_fp8_w32_gfx12(
                         h ? int2v{av[i][2], av[i][3]} : int2v{av[i][0], av[i][1]},
                         h ? int2v{bv[j][2], bv[j][3]} : int2v{bv[j][0], bv[j][1]}, acc[i][j]);
+#endif
     }
 }
 
@@ -229,8 +245,13 @@ __global__ __launch_bounds__(256) void k_to_fp8(const _Float16* in, int64_t ld_i
     if (threadIdx.x == 0) scale[blockIdx.x] = sc;
     uint32_t* o = reinterpret_cast<uint32_t*>(out + (int64_t)blockIdx.x * ld_out);
     for (int64_t i = threadIdx.x; i < k / 4; i += 256) {
+#if defined(__gfx1100__) || defined(__gfx1101__) || defined(__gfx1102__) || defined(__gfx1150__) || defined(__gfx1151__)
+        int p = 0;
+        (void)inv;
+#else
         int p = __builtin_amdgcn_cvt_pk_fp8_f32((float)x[4 * i] * inv, (float)x[4 * i + 1] * inv, 0, false);
         p = __builtin_amdgcn_cvt_pk_fp8_f32((float)x[4 * i + 2] * inv, (float)x[4 * i + 3] * inv, p, true);
+#endif
         o[i] = (uint32_t)p;
     }
 }

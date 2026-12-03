@@ -1,3 +1,4 @@
+#include "backends/hip/kernels/wmma_f16.h"
 // Drafter attention: windowed over ring and block, WMMA, split-K and merge.
 // Part of the kernel translation unit (arch/<name>/kernel.hip, no -fgpu-rdc); do not include elsewhere.
 #pragma once
@@ -101,7 +102,7 @@ __device__ __forceinline__ void dw_scores(const aw::half8 (&qa)[2], const DwLds 
 #pragma unroll
         for (int k2 = 0; k2 < 2; k2++) {
             const half8 bb = *reinterpret_cast<const half8*>(&l.Ks[r16 * LQ + w * 32 + 16 * k2 + kh]);
-            sv = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32_gfx12(qa[k2], bb, sv);
+            sv = tona::gpu::wmma_f16_w32(qa[k2], bb, sv);
         }
 #pragma unroll
         for (int e = 0; e < 8; e++) l.pt[(w * 16 + kh + e) * CC + r16] = sv[e];
@@ -138,7 +139,7 @@ __device__ __forceinline__ void dw_accumulate(aw::float8& acc, const DwLds l, in
         for (int e = 0; e < 8; e++) acc[e] *= l.arow[kh + e];
         const half8 a = *reinterpret_cast<const half8*>(&l.Ps[r16 * CC + kh]);
         const half8 bb = *reinterpret_cast<const half8*>(&l.Vt[(w * 16 + r16) * CC + kh]);
-        acc = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32_gfx12(a, bb, acc);
+        acc = tona::gpu::wmma_f16_w32(a, bb, acc);
     }
 }
 

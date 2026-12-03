@@ -1,7 +1,13 @@
 #include "backends/hip/platform/gtt.h"
 
 #include <hip/hip_runtime.h>
+
+#include <string_view>
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <sys/mman.h>
+#endif
 
 #include <algorithm>
 #include <cctype>
@@ -18,6 +24,12 @@
 #include <vector>
 
 #include "base/env.h"
+
+#if __cplusplus >= 202302L
+static inline bool has_sub(std::string_view s, std::string_view sub) { return s.contains(sub); }
+#else
+static inline bool has_sub(std::string_view s, std::string_view sub) { return s.find(sub) != std::string_view::npos; }
+#endif
 
 namespace tona::gpu {
 
@@ -130,10 +142,20 @@ constexpr size_t kHugePage = 2u << 20;
 // registered, 120 s of pressure: 29.6 s of evicted time with 4 KB pages, 2.85 s with huge pages;
 // research/measurements/2026-11-11-evict.md). No root and no sysctl: the mapping is aligned to 2 MB and madvised; if
 // the kernel cannot give huge pages the memory is 4 KB pages as before.
-void* register_host_memory(size_t bytes) {
-    const size_t len = (bytes + 4095) & ~size_t(4095);
-    const bool huge = env::integer("TONA_USERPTR_THP", 1) != 0 && len >= kHugePage;
-    const size_t map_len = huge ? len + kHugePage : len;
+#ifdef _WIN32
+static void* register_host_memory_impl(size_t len, bool, size_t) {
+    void* map = VirtualAlloc(nullptr, len, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    if (!map) throw std::runtime_error(std::format("VirtualAlloc of {} bytes failed", len));
+    const hipError_t e = hipHostRegister(map, len, hipHostRegisterMapped);
+    if (e != hipSuccess) {
+        VirtualFree(map, 0, MEM_RELEASE);
+        throw std::runtime_error(std::format("hipHostRegister of {} bytes: {}", len, hipGetErrorString(e)));
+    }
+    registered().push_back({map, len, map, len});
+    return map;
+}
+#else
+static void* register_host_memory_impl(size_t len, bool huge, size_t map_len) {
     void* map = mmap(nullptr, map_len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (map == MAP_FAILED)
         throw std::runtime_error(std::format("mmap of {} bytes failed: {}", map_len, std::strerror(errno)));
@@ -150,11 +172,23 @@ void* register_host_memory(size_t bytes) {
     registered().push_back({p, len, map, map_len});
     return p;
 }
+#endif
+
+void* register_host_memory(size_t bytes) {
+    const size_t len = (bytes + 4095) & ~size_t(4095);
+    const bool huge = env::integer("TONA_USERPTR_THP", 1) != 0 && len >= kHugePage;
+    const size_t map_len = huge ? len + kHugePage : len;
+    return register_host_memory_impl(len, huge, map_len);
+}
 
 void release_registered_host_memory() {
     for (const Registered& r : registered()) {
         (void)hipHostUnregister(r.base);
+#ifdef _WIN32
+        VirtualFree(r.map, 0, MEM_RELEASE);
+#else
         munmap(r.map, r.map_len);
+#endif
     }
     registered().clear();
 }
@@ -177,7 +211,7 @@ size_t madvised_huge_bytes() {
     while (std::getline(in, line)) {
         if (line.starts_with("AnonHugePages:"))
             kb = std::strtoull(line.c_str() + 14, nullptr, 10);
-        else if (line.starts_with("VmFlags:") && line.contains(" hg"))
+        else if (line.starts_with("VmFlags:") && has_sub(line, " hg"))
             total += kb * 1024;
     }
     return total;
@@ -185,6 +219,10 @@ size_t madvised_huge_bytes() {
 }  // namespace
 
 void log_registered_memory(size_t registered_bytes) {
+#ifdef _WIN32
+    (void)registered_bytes;
+    return;
+#endif
     const std::string enabled = sysfs_mode("/sys/kernel/mm/transparent_hugepage/enabled"),
                       defrag = sysfs_mode("/sys/kernel/mm/transparent_hugepage/defrag");
     const size_t huge = madvised_huge_bytes();

@@ -2,7 +2,9 @@
 #pragma once
 
 #include <hip/hip_runtime.h>
+#ifndef _WIN32
 #include <sys/resource.h>
+#endif
 
 #include <chrono>
 #include <cstdint>
@@ -69,17 +71,24 @@ public:
     CpuStall() : on_(limit_ms() > 0) {
         if (!on_) return;  // no syscall and no clock read on the path the kernel waits for
         t0_ = std::chrono::steady_clock::now();
+#ifndef _WIN32
         getrusage(RUSAGE_SELF, &r0_);
+#endif
     }
     void report(const char* what, int layer, int64_t pos) const {
         if (!on_) return;
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0_).count();
         if (ms <= limit_ms()) return;
+        long minflt = 0, majflt = 0;
+#ifndef _WIN32
         rusage r1;
         getrusage(RUSAGE_SELF, &r1);
+        minflt = r1.ru_minflt - r0_.ru_minflt;
+        majflt = r1.ru_majflt - r0_.ru_majflt;
+#endif
         std::fprintf(stderr,
                      "gpu::Mega: CPU %s %d took %.1f ms at position %lld (minor faults +%ld, major +%ld, %lld ms)\n",
-                     what, layer, ms, (long long)pos, r1.ru_minflt - r0_.ru_minflt, r1.ru_majflt - r0_.ru_majflt,
+                     what, layer, ms, (long long)pos, minflt, majflt,
                      (long long)std::chrono::duration_cast<std::chrono::milliseconds>(
                          std::chrono::system_clock::now().time_since_epoch())
                          .count());
@@ -92,7 +101,9 @@ private:
     }
     bool on_;
     std::chrono::steady_clock::time_point t0_{};
+#ifndef _WIN32
     rusage r0_{};
+#endif
 };
 
 }  // namespace tona::gpu

@@ -2,6 +2,11 @@
 // start and restart of a pass. The kernels themselves are in the architecture's translation unit
 // (gpu/arch/<name>/kernel.hip) and reached through the KernelSet.
 
+#include <fcntl.h>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
+
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -16,6 +21,27 @@
 #include "base/env.h"
 
 namespace tona::gpu {
+
+// Heartbeat for scripts/gpu-watch.sh: TONA_HEARTBEAT=file, one line per layer (phase, position, layer)
+void Mega::beat(const char* phase, int layer) {
+#ifdef _WIN32
+    (void)phase;
+    (void)layer;
+    return;
+#else
+    static const char* path = env::text("TONA_HEARTBEAT");
+    if (!path) return;
+    if (hb_fd_ < 0) hb_fd_ = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (hb_fd_ < 0) return;
+    const long ms =
+        (long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch())
+            .count();
+    char buf[96];
+    const int n =
+        std::snprintf(buf, sizeof buf, "%ld %s pos=%lld layer=%d%40s\n", ms, phase, (long long)pos_, layer, "");
+    (void)!pwrite(hb_fd_, buf, (size_t)std::min<int>(n, 95), 0);
+#endif
+}
 
 // Time limit of the barriers: 100 ms (CHAIN_TIMEOUT_MS) aborted rarely in ordinary steps (gr.up at position 904,
 // qsa.prep), probably when the desktop briefly occupied the GPU. 1 s still detects real hangs.
@@ -132,6 +158,9 @@ void Mega::start_kernel(const LaunchArgs& a, int o0) {
     const MegaScalars scalars = scalars_for({o0, a.o1}, timeout_ms, wall_khz_, d_bar_, stats_.launches);
     kernels_->launch(width_class, {tile_tasks_.contains(a.tasks), a.ops == d_dops_, a.mrope},
                      {a.ops, a.tasks, a.dparams, bar, a.prof, scalars, (unsigned)kblocks_[kix(a.nb)]});
+#ifdef _WIN32
+    (void)hipStreamQuery(nullptr);
+#endif
     evict_begin();  // after the launch call: the kernel is already starting, a late baseline can only lower the credit
 }
 

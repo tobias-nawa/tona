@@ -24,10 +24,11 @@ template <template <Q6Layout, bool> class Profile, int NB>
 MegaKernel kernel_of(KernelTraits traits) {
     if constexpr (Profile<Q6Layout::kPlain, false>::vision) {
         if (traits.mrope)
-            return traits.q6_tile ? k_mega<NB, Profile<Q6Layout::kBoth, true>>
-                                  : k_mega<NB, Profile<Q6Layout::kPlain, true>>;
+            return traits.q6_tile ? MegaKernel(&k_mega<NB, Profile<Q6Layout::kBoth, true>>)
+                                  : MegaKernel(&k_mega<NB, Profile<Q6Layout::kPlain, true>>);
     }
-    return traits.q6_tile ? k_mega<NB, Profile<Q6Layout::kBoth, false>> : k_mega<NB, Profile<Q6Layout::kPlain, false>>;
+    return traits.q6_tile ? MegaKernel(&k_mega<NB, Profile<Q6Layout::kBoth, false>>)
+                          : MegaKernel(&k_mega<NB, Profile<Q6Layout::kPlain, false>>);
 }
 
 template <template <Q6Layout, bool> class Profile>

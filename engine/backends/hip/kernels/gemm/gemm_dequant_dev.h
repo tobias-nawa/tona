@@ -215,8 +215,13 @@ __global__ void __launch_bounds__(256)
     if (threadIdx.x == 0) scale[r] = sc;
     uint32_t* dst = reinterpret_cast<uint32_t*>(out + r * in);
     for (int i = threadIdx.x; i < in / 4; i += 256) {
+#if defined(__gfx1100__) || defined(__gfx1101__) || defined(__gfx1102__) || defined(__gfx1150__) || defined(__gfx1151__)
+        int p = 0;
+        (void)inv;
+#else
         int p = __builtin_amdgcn_cvt_pk_fp8_f32((float)row[4 * i] * inv, (float)row[4 * i + 1] * inv, 0, false);
         p = __builtin_amdgcn_cvt_pk_fp8_f32((float)row[4 * i + 2] * inv, (float)row[4 * i + 3] * inv, p, true);
+#endif
         dst[i] = (uint32_t)p;
     }
 }

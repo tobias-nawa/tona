@@ -11,6 +11,7 @@
 
 #include "backends/hip/kernels/gemm/gemm.h"
 #include "backends/hip/kernels/lds_sync.h"
+#include "backends/hip/kernels/wmma_f16.h"
 
 #define HIPCHECK(x)                                                                                           \
     do {                                                                                                      \
@@ -50,6 +51,17 @@ struct WaveFrag {
 template <int NI, int NJ, int LD>
 __device__ __forceinline__ void mma_kstep(const _Float16* sa, const _Float16* sb, const WaveFrag f, int kk,
                                           float8 (&acc)[NI][NJ]) {
+#ifdef TONA_HIP_RDNA3
+    wmma_half16 av[NI], bv[NJ];
+#pragma unroll
+    for (int i = 0; i < NI; i++) av[i] = *reinterpret_cast<const wmma_half16*>(&sa[(f.wt + i * 16 + f.r) * LD + kk]);
+#pragma unroll
+    for (int j = 0; j < NJ; j++) bv[j] = *reinterpret_cast<const wmma_half16*>(&sb[(f.wn + j * 16 + f.r) * LD + kk]);
+#pragma unroll
+    for (int i = 0; i < NI; i++)
+#pragma unroll
+        for (int j = 0; j < NJ; j++) acc[i][j] = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(av[i], bv[j], acc[i][j]);
+#else
     half8 av[NI], bv[NJ];
 #pragma unroll
     for (int i = 0; i < NI; i++) av[i] = *reinterpret_cast<const half8*>(&sa[(f.wt + i * 16 + f.r) * LD + kk + f.kh]);
@@ -60,6 +72,7 @@ __device__ __forceinline__ void mma_kstep(const _Float16* sa, const _Float16* sb
 #pragma unroll
         for (int j = 0; j < NJ; j++)
             acc[i][j] = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32_gfx12(av[i], bv[j], acc[i][j]);
+#endif
 }
 
 // acc[i][j]: token rows wt + i*16 + kh + e, output column wn + j*16 + r. Columns from s.n2 on go to y2.
@@ -76,7 +89,7 @@ __device__ __forceinline__ void store_tile(const GemmSeg* s, const TileOrigin o,
         for (int i = 0; i < NI; i++)
 #pragma unroll
             for (int e = 0; e < 8; e++) {
-                const int t = o.t0 + f.wt + i * 16 + f.kh + e;
+                const int t = o.t0 + f.wt + i * 16 + wmma_row(f.kh, e);
                 if (t < s->t) y[t * ldy] = acc[i][j][e];
             }
     }
@@ -94,7 +107,7 @@ __device__ __forceinline__ void store_tile_q(const GemmQSeg* s, const TileOrigin
         for (int i = 0; i < NI; i++)
 #pragma unroll
             for (int e = 0; e < 8; e++) {
-                const int t = o.t0 + f.wt + i * 16 + f.kh + e;
+                const int t = o.t0 + f.wt + i * 16 + wmma_row(f.kh, e);
                 if (t < s->t) s->y[(int64_t)t * s->ldy + n] = acc[i][j][e];
             }
     }

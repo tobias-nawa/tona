@@ -1,3 +1,4 @@
+#include "backends/hip/kernels/wmma_f16.h"
 // Kernels of tona-hip-wide-probe: the megakernel's int8 matvec phase (k_probe) and the wide-pass candidate that unpacks
 // into f16 and uses WMMA (k_wide). Included once into tona_wide_probe.hip.
 #pragma once
@@ -83,8 +84,8 @@ __device__ __forceinline__ float8 mma_subblock(float8 acc, const uint32_t* wv, c
     for (int j = 0; j < 8; j++) b0[j] = t[j], b1[j] = t[8 + j];
     const half8 a0 = *reinterpret_cast<const half8*>(xs);
     const half8 a1 = *reinterpret_cast<const half8*>(xs + 16);
-    acc = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32_gfx12(a0, b0, acc);
-    return __builtin_amdgcn_wmma_f32_16x16x16_f16_w32_gfx12(a1, b1, acc);
+    acc = tona::gpu::wmma_f16_w32(a0, b0, acc);
+    return tona::gpu::wmma_f16_w32(a1, b1, acc);
 }
 
 struct WideArgs {
