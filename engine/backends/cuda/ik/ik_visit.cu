@@ -51,17 +51,18 @@ void IkForward::Impl::attention_mix(const Inkling2Visit& v, float* in[3]) {
         for (int j = 0; j < 3; ++j) copy(in[j], cur, d);
         return;
     }
-    const bool fused_norm = !v.messages;  // the norm rides in the mix when no controller follows
+    const bool fused_norm = !v.messages;  // the norm (and quantize) rides in the mix when no controller follows
+    IkMixArgs attn_mix = mix_args(block_ptrs(), cur, w32(*L.attn_res_query), L.local ? 1 : 3, base,
+                                  fused_norm ? (L.local ? local_norm : norms) : nullptr);
+    if (fused_norm) attach_mix_quant(attn_mix, qx_in);
     if (has_msg_mix) {
         has_msg_mix = false;
-        launch_ik_depth_mix_pair(msg_mix,
-                                 mix_args(block_ptrs(), cur, w32(*L.attn_res_query), L.local ? 1 : 3, base,
-                                          fused_norm ? (L.local ? local_norm : norms) : nullptr),
-                                 st);
+        launch_ik_depth_mix_pair(msg_mix, attn_mix, st);
         prof.mark(kKindMix);
     } else {
-        mix(block_ptrs(), cur, w32(*L.attn_res_query), L.local ? 1 : 3, base,
-            fused_norm ? (L.local ? local_norm : norms) : nullptr);
+        flush_msg_mix();
+        launch_ik_depth_mix(attn_mix, st);
+        prof.mark(kKindMix);
     }
     if (L.local && v.messages)
         for (int j = 1; j < 3; ++j) copy(in[j], in[0], d);
@@ -91,6 +92,7 @@ void IkForward::Impl::attention_inputs(const Inkling2Visit& v, float* in[3]) {
             const TensorInfo* wt = L.local ? L.attn_norm : norms[j];
             n3.x[j] = in[j], n3.weight[j] = wt ? w32(*wt) : nullptr;
         }
+        bind_quant(qx_in, 3 * nt, n3.xq, n3.meta, n3.xh);
         launch_ik_rmsnorm3(n3, nt, st);
         prof.mark(kKindRms);
     }
@@ -103,7 +105,8 @@ void IkForward::Impl::attention_core(const Inkling2Visit& v, float* in[3]) {
     IkSlot& S = slots[v.slot];
     const int nh = (int)h.n_head, nkv = (int)h.n_head_kv, hd = (int)h.head_dim, rel = (int)h.rel, kvn = nkv * hd;
     const bool shared = in[1] == in[0];
-    quantize(qx_in, in[0], (int)h.d, (shared ? 1 : 3) * nt);
+    // Wide passes fused F16 conversion into attention_inputs; narrow passes run parallel 72-SM Q8 quantize here
+    if (!wide_pass) quantize_q8(qx_in, in[0], (int)h.d, (shared ? 1 : 3) * nt);
     const int vi[3] = {0, shared ? 0 : 1, shared ? 0 : 2};
     const size_t T = (size_t)nt;
     float *q = sc("q", T * nh * hd), *r = sc("r", T * nh * rel), *kp = sc("kp", T * kvn), *vp = sc("vp", T * kvn);
@@ -115,11 +118,19 @@ void IkForward::Impl::attention_core(const Inkling2Visit& v, float* in[3]) {
     st = side[kSideK];
     mv(*L.k, qx_in, vi[1], in[1], kp);
     if (!L.local) mv(*L.k_conv_proj, qx_in, vi[1], in[1], kd);
-    conv(S.hist_k, kp, w32(*L.k_conv), kk, L.local ? nullptr : kd, kvn);
+    {
+        IkConvArgs ca = conv_args(S.hist_k, kp, w32(*L.k_conv), kk, L.local ? nullptr : kd, kvn);
+        if (!wide_pass) ca.trail = S.trail_k.as<float>();
+        run_conv(ca);
+    }
     st = side[kSideV];
     mv(*L.v, qx_in, vi[2], in[2], vp);
     if (!L.local) mv(*L.v_conv_proj, qx_in, vi[2], in[2], vd);
-    conv(S.hist_v, vp, w32(*L.v_conv), vv, L.local ? nullptr : vd, kvn);
+    {
+        IkConvArgs ca = conv_args(S.hist_v, vp, w32(*L.v_conv), vv, L.local ? nullptr : vd, kvn);
+        if (!wide_pass) ca.trail = S.trail_v.as<float>();
+        run_conv(ca);
+    }
     st = side[kSideG];
     mv(*L.gate, qx_in, 0, in[0], sc("g", T * nh * hd));
     st = main_st;
@@ -190,6 +201,7 @@ void IkForward::Impl::attention(const Inkling2Visit& v, float* in[3], float* out
     mv(*L.o, qx_o, 0, o, proj);
     IkConvArgs ca = conv_args(S.hist_o, proj, w32(*L.post_conv), out, nullptr, (int)h.d);
     if (!trace && !v.pushes_block) ca.add = sc("cur", T * h.d);  // the residual add rides in the convolution
+    if (!wide_pass) ca.trail = S.trail_o.as<float>();
     run_conv(ca);
     prof.mark(kPartOproj);
 }
@@ -197,13 +209,26 @@ void IkForward::Impl::attention(const Inkling2Visit& v, float* in[3], float* out
 void IkForward::Impl::moe(const Inkling2Layer& L, float* y, float* out) {
     const int d = (int)h.d, ff = (int)h.expert_ff, nu = (int)h.n_used, nw = nt * nu;  // nw: (token, expert) pairs
     const MoeWeights& w = L.moe;
-    quantize(qx_y, y, d, nt);
+    // Wide passes fused F16 conversion into run_visit; narrow passes run parallel 72-SM Q8 quantize here
+    if (!wide_pass) quantize_q8(qx_y, y, d, nt);
     prof.mark(kPartQuantY);
     int* ids = reinterpret_cast<int*>(sc("ids", (size_t)nw));
     float* wts = sc("wts", (size_t)nw);
-    launch_ik_route(
-        {y, w32(*w.router), w32(*w.router_bias), ids, wts, d, (int)h.n_expert, nu, nt, 1e-20f, h.expert_scale},
-        sc("route_score", (size_t)h.n_expert * nt), sc("route_key", (size_t)h.n_expert * nt), row_part(st), st);
+    const __nv_bfloat16* rb = w16(*w.router);
+    IkRouteArgs ra{y,
+                   rb ? nullptr : w32(*w.router),
+                   w32(*w.router_bias),
+                   ids,
+                   wts,
+                   d,
+                   (int)h.n_expert,
+                   nu,
+                   nt,
+                   1e-20f,
+                   h.expert_scale,
+                   rb};
+    launch_ik_route(ra, sc("route_score", (size_t)h.n_expert * nt), sc("route_key", (size_t)h.n_expert * nt),
+                    row_part(st), st);
     prof.mark(kPartRoute);
     kern::MatvecArgs a{};
     a.xq = qx_y.xq.as<int8_t>(), a.meta = qx_y.meta.as<kern::Q8Meta>(), a.exp_ids = ids, a.n_used = nu, a.n_work = nw;
@@ -242,6 +267,7 @@ void IkForward::Impl::run_visit(const Inkling2Visit& v) {
     const size_t d = nt * h.d;
     begin_visit(v);
     float* cur = sc("cur", d);
+    capture_tap((int64_t)v.index, cur);
     float* in[3];
     attention_inputs(v, in);
     prof.mark(kPartInputs);
@@ -256,20 +282,35 @@ void IkForward::Impl::run_visit(const Inkling2Visit& v) {
         k_ik_add<<<(unsigned)((d + 255) / 256), 256, 0, st>>>(x, cur, (int64_t)d);
     }
     note("ffn_inp", v.slot, x, d);
-    float* y = sc("y", d);
+    // Last visit with no logits (prefill chunk): cur is discarded; only the last conv-1 tokens are needed to update
+    // hist_f for the next pass (research/77-inkling-speed.md lever 6).
+    const bool tail_only = can_tail_only(v);
+    const int n_all = nt;
+    if (tail_only) {
+        const int tail = (int)h.conv - 1;
+        tok_off = n_all - tail, nt = tail, wide_pass = false;
+    }
+    float* y = sc("y", (size_t)nt * h.d);
     const TensorInfo* ffn_norm[3] = {L.ffn_norm, nullptr, nullptr};
     const bool ffn_fused = !v.messages;
-    mix(block_ptrs(), x, w32(*L.ffn_res_query), 1, y, ffn_fused ? ffn_norm : nullptr);
+    IkMixArgs fm = mix_args(block_ptrs(), x, w32(*L.ffn_res_query), 1, y, ffn_fused ? ffn_norm : nullptr);
+    if (ffn_fused) attach_mix_quant(fm, qx_y);
+    flush_msg_mix();
+    launch_ik_depth_mix(fm, st);
+    prof.mark(kKindMix);
     if (!ffn_fused) {
         if (v.messages) control(L.loop, 3, y, sc("msg", 4 * d) + 3 * d);
-        rms(y, L.ffn_norm, nt);
+        rms(y, L.ffn_norm, nt, &qx_y);
     }
     prof.mark(kPartResid);
     if (!trace) {  // combine, convolution and residual add in one kernel
         moe(L, y, nullptr);
         IkConvArgs ca = conv_args(slots[v.slot].hist_f, nullptr, w32(*L.ffn_post_conv), cur, nullptr, (int)h.d);
-        ca.ey = sc("ey", 0), ca.wts = sc("wts", 0), ca.n_used = (int)h.n_used, ca.add = x;
+        ca.ey = sc("ey", 0), ca.wts = sc("wts", 0), ca.n_used = (int)h.n_used;
+        ca.add = x + (size_t)tok_off * h.d;
+        if (!wide_pass) ca.trail = slots[v.slot].trail_f.as<float>();
         run_conv(ca);
+        if (tail_only) nt = n_all, tok_off = 0, wide_pass = n_all > 8;
         prof.mark(kPartFfnConv);
         return;
     }

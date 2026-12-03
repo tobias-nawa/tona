@@ -22,6 +22,7 @@
 #include "core/module.h"
 #include "core/parse.h"
 #include "core/pkgs.h"
+#include "core/release_steps.h"
 #include "core/report.h"
 #include "core/sys.h"
 #include "offer/offer.h"
@@ -77,10 +78,16 @@ void test_module() {
     // decimal GB, as TONA_VRAM_GB: (97887 - 441) MiB minus a reserve of 0.64 GB
     EXPECT(s.vram_gb > 100 && s.vram_gb < 102 && s.ram_gb > 130 && !s.shell);
     for (const in::Note& n : m->check(h, s)) EXPECT(!n.warn);
-    // only the Windows release has the CUDA backend; an AMD or an old NVIDIA card is not this module's
+    // Linux also has a signed CUDA release (linux-x86_64-cuda), with shell profile setup enabled
     in::Hardware linux_box = h;
     linux_box.os = "linux";
-    EXPECT(!in::cuda_nvidia_module().pick(linux_box));
+    const in::Module* lm = in::find_module(linux_box);
+    EXPECT(lm && lm->name() == "cuda");
+    EXPECT(lm && lm->recommend(linux_box).shell);
+    // macOS or an older NVIDIA card is not this module's
+    in::Hardware mac_box = h;
+    mac_box.os = "macos";
+    EXPECT(!in::cuda_nvidia_module().pick(mac_box));
     in::Hardware old = h;
     old.gpus[0].arch = "sm75";
     EXPECT(!in::cuda_nvidia_module().pick(old));
@@ -118,6 +125,27 @@ void test_text() {
     for (const in::Package& p : pk)
         if (p.id == "claude") hint = has(p.hint, "install.ps1") && !has(p.hint, "| bash");
     EXPECT(hint);
+}
+
+void test_release_platform_selection() {
+    const in::Hardware gpu_box = rtx_pro_6000();
+    in::Settings s;
+    EXPECT(in::release_platform(gpu_box, s) == "windows-x86_64-cuda");
+    s.backend = "cpu";
+    EXPECT(in::release_platform(gpu_box, s) == "windows-x86_64");
+    s.backend.clear();
+    in::Hardware no_gpu = gpu_box;
+    no_gpu.gpus.clear();
+    EXPECT(in::release_platform(no_gpu, s) == "windows-x86_64");
+    in::Hardware old_gpu = gpu_box;
+    old_gpu.gpus[0].arch = "sm75";
+    EXPECT(in::release_platform(old_gpu, s) == "windows-x86_64");
+    in::Hardware linux_box = gpu_box;
+    linux_box.os = "linux";
+    EXPECT(in::release_platform(linux_box, s) == "linux-x86_64-gfx1200");
+    in::Hardware mac_box = gpu_box;
+    mac_box.os = "macos";
+    EXPECT(in::release_platform(mac_box, s) == "macos-arm64");
 }
 
 void test_platform_helpers() {
@@ -218,6 +246,7 @@ int main() {
             test_module();
             test_class_of_a_big_machine();
             test_text();
+            test_release_platform_selection();
             test_platform_helpers();
             test_checkout_packages();
             test_checkout_steps();

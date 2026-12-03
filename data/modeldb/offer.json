@@ -258,6 +258,117 @@
         "url": "https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-LiLiCorr-GGUF/blob/main/LICENSE",
         "text_url": "https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-24GB-LiLiCorr-GGUF/raw/main/LICENSE"
       }
+    },
+    "inkling-2-mini-iq3_s": {
+      "name": "Inkling Mini",
+      "modeldb": "inkling-2-mini",
+      "listed": false,
+      "languages": {
+        "python": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/inkling-2-mini.json"
+        },
+        "typescript": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/inkling-2-mini.json"
+        },
+        "javascript": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/inkling-2-mini.json"
+        },
+        "rust": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/inkling-2-mini.json"
+        },
+        "csharp": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/inkling-2-mini.json"
+        },
+        "go": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/inkling-2-mini.json"
+        },
+        "java": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/inkling-2-mini.json"
+        },
+        "cpp": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/inkling-2-mini.json"
+        },
+        "php": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/inkling-2-mini.json"
+        },
+        "dart": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/inkling-2-mini.json"
+        },
+        "bash": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/inkling-2-mini.json"
+        }
+      },
+      "strengths": [
+        {
+          "text": "images as input and a 1M-token context window",
+          "brief": "images, long context",
+          "basis": "vendor",
+          "source": "data/modeldb/models/inkling-2-mini.json"
+        }
+      ],
+      "weaknesses": [
+        {
+          "text": "can loop in long reasoning when debugging code; the vendor advises limits on output tokens and agent turns",
+          "brief": "reasoning loops",
+          "basis": "vendor",
+          "source": "data/modeldb/models/inkling-2-mini.json"
+        },
+        {
+          "text": "less reliable than larger models with tools and may overwrite files without asking",
+          "brief": "tool reliability",
+          "basis": "vendor",
+          "source": "data/modeldb/models/inkling-2-mini.json"
+        }
+      ],
+      "rates": [],
+      "license": {
+        "text": "Apache-2.0 plus the Model Acceptable Use Policy, accepted before the download",
+        "verified": false,
+        "source": "data/modeldb/models/inkling-2-mini.json",
+        "name": "Apache-2.0",
+        "url": "https://www.apache.org/licenses/LICENSE-2.0",
+        "text_url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+        "licence_note": "The publisher's Model Acceptable Use Policy applies on top: read and accept it before the download; you pass it on if you open the API to others.",
+        "use_policy": {
+          "name": "Model Acceptable Use Policy",
+          "url": "https://thinkingmachines.ai/model-acceptable-use-policy/",
+          "sha256": "9c8e51533c1ce8f7c9947f60320fb147ba9759449b5f3aa45c3b24bd6ee77837",
+          "read": "2026-11-30"
+        }
+      }
     }
   }
 }

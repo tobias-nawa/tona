@@ -39,8 +39,9 @@ What is on `main`, one line per feature. `partial`: some of it works; `planned`:
 - `tona use <model>` restarts the server on another model; it asks first. Switching without cutting running answers is
   `planned` ([client.md](client.md#switching-the-model-restarts-and-updates)).
 - Suggests another installed model when the project's languages fit it better; never switches by itself.
-- `TONA_USE` and `TONA_PRIORITY` are stored; the engine reads only `TONA_PRIORITY`, in a developer start on the Mac
-  (`partial`, [client.md](client.md#where-things-are)).
+- `TONA_USE` is stored for the client; `TONA_PRIORITY` sets the stash RAM reserve and idle-slot parking on the HIP
+  reference backend, and the arena reserve on Metal when `TONA_RAM_GB` is unset
+  ([environment.md](environment.md#tools)).
 
 ## Agents
 
@@ -92,8 +93,8 @@ Details in [how-it-works](../how-it-works.md#how-the-engine-computes).
 
 - `tona` checks for a release, installs it, restarts the server and goes back if it does not start; checks are off until
   switched on ([update.md](update.md)).
-- Only releases with a minisign signature of one of two keys compiled into the program are accepted
-  ([engine/update/keys.h](../../engine/update/keys.h)).
+- Only releases with a minisign signature of the two maintainer keys compiled into the program are accepted
+  ([engine/update/keys.h](../../engine/update/keys.h), main and spare keys set).
 - Releases are built reproducibly in a pinned container, attested, and published after the maintainer signs them locally
   ([release.md](../maintain/release.md)).
 
@@ -104,7 +105,8 @@ Details in [how-it-works](../how-it-works.md#how-the-engine-computes).
   ([measurement.md](../contribute/measurement.md), [testing.md](../contribute/testing.md)); unit tests without model and GPU (`just test`),
   sanitizers, coverage floor and fuzzers.
 - Backend blueprint and one page per candidate platform ([blueprint.md](../backends/blueprint.md), [backends/](../backends/)).
-- macOS: the shared part builds and its tests pass; the Metal backend is in development and off by default (`partial`,
-  [macos.md](macos.md)).
+- macOS (Metal) and NVIDIA (CUDA, Linux and Windows): experimental backends running Coder, Ornith, and Bolt
+  ([macos.md](macos.md), [windows.md](windows.md), [cuda.md](../backends/cuda.md)).
+- Browser app (`tona-app`) and document parser (`tona-parse`, PDFium): in development ([app/README.md](../../app/README.md)).
 - Weekly paper scan with a coverage ledger ([research/papers.md](../../research/papers.md)).
 - [CONTRIBUTING.md](../../CONTRIBUTING.md), [SECURITY.md](../../SECURITY.md).

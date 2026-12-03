@@ -38,6 +38,16 @@ int forced_draft_width() {
     return k;
 }
 
+int pick_draft_nd(const ref::DFlash* dfl, bool full, int n_draft) {
+    if (!dfl) return full ? n_draft : std::min(N_SMALL, n_draft);
+    if (dfl->has_lilicorr()) return dfl->block_size() - 1;
+    if (dfl->has_dspark()) {
+        const int fw = forced_draft_width();
+        return std::min(fw > 0 ? fw : (full ? dfl->block_size() - 1 : 3), n_draft);
+    }
+    return full ? n_draft : std::min(N_SMALL, n_draft);
+}
+
 }  // namespace
 
 // Feed the drafter the features (for MTP: h) of the last pass while they are still there
@@ -56,8 +66,14 @@ void Generator::catch_up_drafter() {
 // for several conversations; the chain ends before the pass exceeds BMAX. TONA_MTP_FIXED=1: always n_draft
 void Generator::chain_draw(Stream& s) {
     if (!s.qs) return;
-    s.qd.push_back(make_dist_rows(
-        backend_.mtp_logits(), backend_.mtp_rows(), [&](size_t r) { return backend_.mtp_token(r); }, s.smp));
+    Dist q = make_dist_rows(
+        backend_.mtp_logits(), backend_.mtp_rows(), [&](size_t r) { return backend_.mtp_token(r); }, s.smp);
+    if (s.wm) {  // the draft comes from the marked distribution too, so it keeps its chance of being accepted
+        watermark::Cursor c = s.wm_base;
+        for (const int32_t t : s.blk) c.advance(wm_tables_, t);
+        mark_dist(s, c, q, false);
+    }
+    s.qd.push_back(std::move(q));
     s.ch_pk.token = sample(s.qd.back(), s.rng), s.ch_pk.q = s.qd.back().prob(s.ch_pk.token);
 }
 
@@ -150,10 +166,11 @@ void Generator::draft_dflash(Stream& s, int n_max) {
     std::vector<float> emb((size_t)(s.nd + 1) * d);
     dfl_->embed(s.last, emb.data());
     for (int i = 1; i <= s.nd; i++) dfl_->embed(dfl_->mask_token(), emb.data() + i * d);
+    backend_.set_draft_anchor(s.last);
     backend_.draft(pending_, emb.data(), s.nd + 1);
     pending_ = 0;
     std::vector<int32_t> picked;
-    if (dfl_->has_lilicorr()) {
+    if (dfl_->has_lilicorr() || dfl_->has_dspark()) {
         if (backend_.draft_lilicorr_result(picked, s.probs))
             check_lilicorr_gpu(*dfl_, backend_, picked, s.probs);
         else
@@ -192,7 +209,7 @@ bool Generator::draft(Stream& s, int cap, bool multi, int n_o, double e_o, bool 
     // A large drafter block (8) costs 8.8 instead of 5.3 ms: only after a pass that accepted all drafts, otherwise 4.
     // LiLiCorr has a fixed-size lattice (attention_bias [56, 56, 8]), so it always requests block_size - 1 drafts
     // before cost-based truncation trims s.blk.
-    s.nd = (dfl_ && dfl_->has_lilicorr()) ? dfl_->block_size() - 1 : (s.full ? n_draft : std::min(N_SMALL, n_draft));
+    s.nd = pick_draft_nd(dfl_, s.full, n_draft);
     s.blk.assign(1, s.last);
     s.qd.clear(), s.pc.clear();
     s.from_sfx = false, s.forcing = !s.forced.empty(), s.fixed = true;

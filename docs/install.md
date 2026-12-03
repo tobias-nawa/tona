@@ -5,6 +5,7 @@ Two paths: **Use Tona** installs a signed release, **Build from source** builds 
 | I want to ... | Go to |
 |---|---|
 | run Tona on Linux with an AMD RX 9060 XT | [Linux, AMD](#linux-amd-reference) |
+| run Tona on Linux with an NVIDIA GPU | [Linux, NVIDIA](#linux-nvidia) |
 | run Tona on a Mac with Apple silicon | [macOS](#macos-apple-silicon) |
 | run Tona on Windows with an NVIDIA GPU | [Windows, NVIDIA](#windows-nvidia) |
 | build and test on Linux without a GPU | [Linux, no GPU](#linux-without-a-gpu) |
@@ -14,18 +15,18 @@ Two paths: **Use Tona** installs a signed release, **Build from source** builds 
 | build the Metal backend | [macOS](#macos-metal) |
 | fix a build error | [Common errors](#common-errors) |
 
-Support tiers: [backends/README.md](backends/README.md#tiers). Platform status: [README](../README.md#hardware).
+Support levels: [backends/README.md](backends/README.md#tiers). Platform status: [README](../README.md#hardware).
 
 ## Use Tona
 
-| Platform | Release | Tier |
+| Platform | Release | Status |
 |---|---|---|
-| Linux x86-64, AMD RX 9060 XT (gfx1200) | yes | 1, reference |
-| macOS 15+, Apple silicon | yes | 3, experimental |
-| Linux, NVIDIA | no | CUDA backend in development |
-| Windows 11 x64, NVIDIA (compute capability 8.0+) | yes | 3, experimental |
-| Windows, other GPUs | no | no GPU backend |
-| CPU only, other GPUs | no | `tona setup` finds no backend (exit code 3) |
+| Linux x86-64, AMD RX 9060 XT (gfx1200) | yes | supported (reference) |
+| Linux x86-64, NVIDIA RTX 30 / 40 / 50 series | yes | experimental |
+| macOS 15+, Apple silicon | yes | experimental |
+| Windows 11 x64, NVIDIA RTX 30 / 40 / 50 series | yes | experimental |
+| Windows, other GPUs | no | not supported |
+| CPU only, other GPUs | no | not supported (`tona setup` exits 3; `--backend cpu` is for tests) |
 
 Every release program checks the maintainer's signature and the SHA-256 of every file before it installs
 ([update.md](use/update.md#checking-a-release-by-hand)). Nothing is installed as root.
@@ -59,15 +60,34 @@ Details: [installer.md](use/installer.md).
 Setup again: `tona setup`. Without a screen: `tona setup --models coder --yes`. The server listens on
 `http://127.0.0.1:8662`.
 
+### Linux, NVIDIA
+
+Experimental: the CUDA backend is experimental ([cuda.md](backends/cuda.md)).
+
+| Need | Value |
+|---|---|
+| GPU | NVIDIA RTX 30 / 40 / 50 series, 16 GB VRAM or more, current NVIDIA driver (`nvidia-smi`) |
+| RAM | 32 GB or more, 64 GB recommended |
+| Disk | Coder 58 GB, Ornith 22 GB, Bolt 22 GB; the setup shows the total and checks the free space before it downloads |
+| System | x86-64 Linux with systemd (user unit); glibc, libstdc++, libgomp and OpenSSL from the distribution; no CUDA Toolkit needed |
+
+```sh
+curl -fL -o tona https://github.com/tobias-nawa/tona/releases/latest/download/linux-x86_64-cuda-tona && chmod +x tona && ./tona
+```
+
+The guided setup, service commands (`tona doctor`, `tona status`, `tona start`, `tona stop`, `tona autostart on`,
+`tona update`, `tona uninstall`) and server address (`http://127.0.0.1:8662`) are the same as on
+[Linux, AMD](#linux-amd-reference).
+
 ### macOS, Apple silicon
 
-Experimental: the Metal backend is tier 3 ([macos.md](use/macos.md)).
+Experimental: the Metal backend is experimental ([macos.md](use/macos.md)).
 
 | Need | Value |
 |---|---|
 | Mac | Apple silicon, macOS 15 or newer |
-| RAM | 32 GB or more (Coder only); a Mac below 32 GB shows the nearest class and the memory it has |
-| Disk | Coder 58 GB |
+| RAM | 32 GB or more (Coder, Ornith); 64 GB or more for Bolt; a Mac below 32 GB shows the nearest class |
+| Disk | Coder 58 GB, Ornith 22 GB, Bolt 22 GB |
 | Software | none: no Homebrew, no Xcode |
 
 ```sh
@@ -88,13 +108,13 @@ The setup is the same as on Linux ([installer.md](use/installer.md)). The server
 
 ### Windows, NVIDIA
 
-Experimental: the CUDA backend is tier 3 ([windows.md](use/windows.md)).
+Experimental: the CUDA backend is experimental ([windows.md](use/windows.md)).
 
 | Need | Value |
 |---|---|
-| GPU | NVIDIA, compute capability 8.0 or newer (RTX 30 series and newer), current display driver |
+| GPU | NVIDIA RTX 30 series or newer, current display driver |
 | System | Windows 11 x64; no Git, no Visual Studio, no CUDA Toolkit |
-| Disk | Coder 58 GB |
+| Disk | Coder 58 GB, Ornith 22 GB, Bolt 22 GB |
 
 ```powershell
 Invoke-WebRequest https://github.com/tobias-nawa/tona/releases/latest/download/windows-x86_64-cuda-tona.exe -OutFile tona.exe; .\tona.exe
@@ -112,11 +132,11 @@ build runs the gates with `just lint` and the tests with `just test`; neither ne
 
 | Platform | Needs | Backend | CI job |
 |---|---|---|---|
-| Linux, AMD | ROCm toolchain from `scripts/setup.sh` | `hip-gfx1200`, runs on the reference GPU | `ubuntu-no-gpu`, container jobs |
-| Linux, no GPU | the same, `--no-gpu` | none, the engine cannot run | `ubuntu-no-gpu` |
-| Linux, NVIDIA | CUDA Toolkit 13.0 or newer | CUDA, tier 3 | none |
-| Windows | Visual Studio, CMake, Ninja, OpenSSL | none, or CUDA | `engine-windows`, `engine-windows-cuda` |
-| macOS | Xcode tools, Homebrew packages | Metal, tier 3 | `engine-macos` |
+| Linux, AMD | ROCm toolchain from `scripts/setup.sh` | `hip-gfx1200` (supported, reference GPU) | `engine-cpu-tests`, `ubuntu-no-gpu` |
+| Linux, no GPU | the same, `--no-gpu` | `cpu` (tests only) | `ubuntu-no-gpu`, `e2e-cpu` |
+| Linux, NVIDIA | CUDA Toolkit 13.0 or newer | CUDA (experimental) | none |
+| Windows | Visual Studio, CMake, Ninja, OpenSSL | `cpu` (tests), or CUDA (experimental) | `engine-windows`, `engine-windows-cuda` |
+| macOS | Xcode tools, Homebrew packages | Metal (experimental) | `engine-macos` |
 
 ### Linux, AMD (ROCm)
 
@@ -171,7 +191,7 @@ its tests run; the server cannot load a model without a backend.
 
 ### Linux, NVIDIA (CUDA)
 
-Tier 3, experimental ([engine/backends/cuda/AGENTS.md](../engine/backends/cuda/AGENTS.md)). Built and tested with CUDA
+Experimental ([engine/backends/cuda/AGENTS.md](../engine/backends/cuda/AGENTS.md)). Built and tested with CUDA
 13.0.88, 13.2, 13.4 and 13.5; 13.0 is the minimum.
 
 | Tool | Version |
@@ -191,9 +211,9 @@ Blackwell. `just lint` and `just test` need `scripts/setup.sh --no-gpu` as above
 ### Windows
 
 Native Windows 11, no WSL. CI builds and tests the engine, `tona.exe` and the installer without a GPU (job
-`engine-windows`); the CUDA backend compiles and links in CI without a device (job `engine-windows-cuda`), and the
-release build runs as a dry run (job `release-build-windows`). The backend runs on a Windows GPU
-([windows.md](use/windows.md)).
+`engine-windows`, including `e2e_cpu.py`); the CUDA backend compiles and links in CI without a device (job
+`engine-windows-cuda`), and the release build runs as a dry run (job `release-build-windows`). The backend runs on
+NVIDIA GPUs ([windows.md](use/windows.md)).
 
 Prerequisites:
 
@@ -273,7 +293,7 @@ measurement: `python tools\hw_report.py` and `python tools\quiet_check.py`.
 
 ### macOS (Metal)
 
-Tier 3, experimental. CI job `engine-macos` runs these steps on `macos-15` without a model.
+Experimental. CI job `engine-macos` runs these steps on `macos-15` without a model.
 
 | Tool | Version |
 |---|---|
@@ -305,10 +325,8 @@ Not part of a release. [app/README.md](../app/README.md) has what it does. Build
 | Linux, macOS | the Linux or macOS prerequisites above | `just app-run`, tests: `just test` |
 | Windows | Git for Windows (Git Bash) | in Git Bash, from `app/`: `bash ../scripts/go.sh build -o ../work/build/app/tona-app.exe ./cmd/tona-app`, tests `bash ../scripts/go.sh test ./...` |
 
-The engine must run on `http://127.0.0.1:8662`; the app listens on `http://127.0.0.1:8667`. Windows state: the app
-packages pass `go test`, and the app against `tona-server --backend cuda` showed sign-in, chat, search and engine
-status, in Edge at 1280 and 400 px. This needs PR #147 (`scripts/go.sh` on Windows); until it is merged `go.sh` stops
-with "unsupported system" on Windows.
+The engine must run on `http://127.0.0.1:8662`; the app listens on `http://127.0.0.1:8667`. On Windows, the app
+packages pass `go test` and run against `tona-server --backend cuda` in Edge at 1280 and 400 px.
 
 ### Common errors
 
@@ -321,7 +339,7 @@ with "unsupported system" on Windows.
 | `only N GB free` in `setup.sh` | free 12 GB |
 | `pip` refuses a system-wide install (PEP 668) | use the venvs `scripts/setup.sh` creates in `work/`; `just` finds them |
 | `toolchain/env.sh: ... is missing` | run `scripts/setup.sh` first |
-| build fails in `httplib.h` on macOS | pass `-DOPENSSL_ROOT_DIR=$(brew --prefix openssl@3)`; `openssl@4` does not build |
+| build fails in `httplib.h` on macOS | pass `-DOPENSSL_ROOT_DIR=$(brew --prefix openssl@3)` (OpenSSL 4 is tested on Linux in CI job `engine-openssl4`) |
 | `libomp` not found on macOS | `brew install libomp` |
 | Metal compiler missing | `xcodebuild -downloadComponent MetalToolchain` |
 | `cudafe++` dies with 0xC0000005 | CUDA 13.2 or 13.3 with Visual Studio 2026: use 13.4.3 or 13.5.0 ([table](#windows)) |

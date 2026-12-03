@@ -5,6 +5,7 @@
 
 #include "base/io/httplib_include.h"
 #include "client/commands/commands_internal.h"
+#include "client/detect_cmd.h"
 #include "client/views/term.h"
 #include "client/views/text.h"
 #include "client/views/ui.h"
@@ -35,7 +36,8 @@ ServerView fetch_server_view(const std::string& url) {
 
 bool is_command(const std::string& word) {
     return word == "status" || word == "models" || word == "licence" || word == "license" || word == "accept" ||
-           word == "use" || word == "config" || word == "doctor" || word == "help" || word == "--help" || word == "-h";
+           word == "use" || word == "config" || word == "doctor" || word == "detect" || word == "help" ||
+           word == "--help" || word == "-h";
 }
 
 std::string usage_text() {
@@ -61,6 +63,9 @@ std::string usage_text() {
            "  tona config get|set <key> [value] [--yes] [--no-restart] | tona config list\n"
            "                               setting agents or context restarts the server like use\n"
            "  tona doctor [--json]         checks with the fix for each line; exit 5 when one is not ok\n"
+           "  tona detect [--model FILE] [--first N] [--json] <file|->...\n"
+           "                               does a text carry the Tona mark? score, tokens, false-positive rate, "
+           "verdict\n"
            "  tona claude|opencode|junie|pi [dir]   start an agent against the server (project folder optional)\n"
            "  tona update [--yes]          check for a new release, show version and size, ask, install, restart;\n"
            "                               goes back by itself if the new version does not start (--rollback: on "
@@ -259,6 +264,7 @@ int run_command(const std::vector<std::string>& args, const Env& env, Services& 
     if (word == "use") return run_use(rest, env, svc, io);
     if (word == "config") return run_config(rest, env, svc, io);
     if (word == "doctor") return run_doctor(rest, env, svc, io);
+    if (word == "detect") return run_detect(env, rest, io);
     *io.err << "tona: unknown command '" << word << "'\n" << usage_text();
     return kExitUsage;
 }

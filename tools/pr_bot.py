@@ -65,17 +65,20 @@ NEEDS = {
     ),
     "host": (
         "Engine host code",
-        "`just test-cpu`; a maintainer adds the golden check of the server and, on the hot path, a speed comparison",
+        "`just test`; a maintainer adds the golden check of the server and, on the hot path, a speed comparison",
     ),
-    "long": ("File names of long-context state", "a long-context run by a maintainer (`scripts/ab.py` workload huge)"),
+    "long": (
+        "Long-context / KV-cache code",
+        "a long-context run by a maintainer (`scripts/ab.py` workload `huge`)",
+    ),
     "pressure": (
-        "File names of memory pressure paths",
-        "a pressure series by a maintainer (20 requests, `TONA_DIAG=1`)",
+        "Memory-pressure / eviction code",
+        "a 20-request pressure run by a maintainer (`TONA_DIAG=1`)",
     ),
     "installer": ("Installer only", "its own build and tests; no GPU run"),
-    "tools": ("Scripts, tools, bench", "gates and `just test-py`; no GPU run"),
-    "ci": ("Workflows or gates", "gates (`just check`); a maintainer reads the diff, no GPU run"),
-    "docs": ("Documents, research", "gates only (`just check`); no GPU run"),
+    "tools": ("Scripts, tools, bench", "gates (`just lint`) and `just test`; no GPU run"),
+    "ci": ("Workflows or gates", "gates (`just lint`); a maintainer reads the diff, no GPU run"),
+    "docs": ("Documents, research", "gates only (`just lint`); no GPU run"),
 }
 
 

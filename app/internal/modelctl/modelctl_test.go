@@ -199,3 +199,23 @@ func TestDownloadNeedsTheLicenceShownFirst(t *testing.T) {
 		t.Errorf("a refused download ran tona with --yes: %q", got)
 	}
 }
+
+func TestRecommendMissing(t *testing.T) {
+	models := []Model{
+		{ID: "coder-iq1_m", Name: "Coder", State: "to_download", SizeGB: 41.2, Tasks: []string{"coding"}, DecodeTokS: 55, DecodeTokSHigh: 72, SpeedBasis: "measured"},
+		{ID: "knowledge-8b", Name: "Knowledge", State: "installed", SizeGB: 6.4, Tasks: []string{"knowledge"}},
+	}
+	if m, ok := RecommendMissing(models, "coding"); !ok || m.ID != "coder-iq1_m" {
+		t.Fatalf("coding task: got (%+v, %v), want coder-iq1_m", m, ok)
+	}
+	if _, ok := RecommendMissing(models, "knowledge"); ok {
+		t.Fatal("knowledge task is installed, want missing=false")
+	}
+	if _, ok := RecommendMissing(models, ""); ok {
+		t.Fatal("at least one model is installed, want general missing=false")
+	}
+	onlyMissing := []Model{models[0]}
+	if m, ok := RecommendMissing(onlyMissing, ""); !ok || m.ID != "coder-iq1_m" {
+		t.Fatalf("no model installed: got (%+v, %v), want coder-iq1_m", m, ok)
+	}
+}

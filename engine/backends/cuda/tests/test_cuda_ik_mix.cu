@@ -169,11 +169,47 @@ int check_controller(int n_tok) {
     return fails;
 }
 
+std::vector<uint16_t> to_bf16_exact(std::vector<float>& v) {
+    std::vector<uint16_t> out(v.size());
+    for (size_t i = 0; i < v.size(); ++i) {
+        uint32_t u = 0;
+        std::memcpy(&u, &v[i], 4);
+        u &= 0xFFFF0000u;
+        std::memcpy(&v[i], &u, 4);
+        out[i] = static_cast<uint16_t>(u >> 16);
+    }
+    return out;
+}
+
+int check_controller_bf16(int n_tok) {
+    CtlWeights w{random_vec((size_t)kRank * 2 * kD, -0.05f, 0.05f), random_vec((size_t)kD * kRank, -0.3f, 0.3f),
+                 random_vec((size_t)kD * kRank, -0.3f, 0.3f)};
+    const auto db = to_bf16_exact(w.down), gb = to_bf16_exact(w.gain), fb = to_bf16_exact(w.forget);
+    const auto cur = random_vec((size_t)n_tok * kD, -2, 2), msg = random_vec((size_t)n_tok * kD, -2, 2);
+    const auto f32_out = ctl_gpu(w, cur, msg, n_tok, n_tok);
+    DevBuf dc = upload(cur), dm = upload(msg), ddb = upload(db), dgb = upload(gb), dfb = upload(fb);
+    DevBuf sgate((size_t)n_tok * kRank * 4), out((size_t)n_tok * kD * 4), xn((size_t)n_tok * 2 * kD * 4);
+    IkCtlArgs a{dc.as<float>(),    dm.as<float>(),  nullptr, nullptr, nullptr,
+                sgate.as<float>(), out.as<float>(), kD,      kRank,   n_tok};
+    a.down_bf16 = ddb.as<__nv_bfloat16>(), a.gain_bf16 = dgb.as<__nv_bfloat16>(),
+    a.forget_bf16 = dfb.as<__nv_bfloat16>();
+    if (n_tok > 8) a.xn = xn.as<float>();
+    launch_ik_controller(a, nullptr);
+    cuda_check(cudaDeviceSynchronize(), "ctl bf16");
+    const auto bf_out = download(out, (size_t)n_tok * kD);
+    const bool ok = n_tok <= 8 ? std::memcmp(bf_out.data(), f32_out.data(), bf_out.size() * 4) == 0
+                               : worst_abs(bf_out, f32_out) < 1e-5;
+    std::printf("controller BF16, %d tokens: worst abs %.2e, %s\n", n_tok, worst_abs(bf_out, f32_out),
+                ok ? "ok" : "FAILED");
+    return ok ? 0 : 1;
+}
+
 }  // namespace
 
 int main() {
     int fails = check_mix(2, 1, 2) + check_mix(7, 1, 4) + check_mix(7, 3, 4) + check_mix(9, 3, 1);
     fails += check_controller(1) + check_controller(4) + check_controller(37) + check_controller(200);
+    fails += check_controller_bf16(1) + check_controller_bf16(4) + check_controller_bf16(37);
     std::printf(fails ? "test_cuda_ik_mix: %d FAILED\n" : "test_cuda_ik_mix: ok\n", fails);
     return fails ? 1 : 0;
 }

@@ -66,7 +66,7 @@ void test_start_page() {
     EXPECT(has(t, "docs") && has(t, "waits"));                      // the waiting conversation
     EXPECT(has(t, "Graphics memory") && has(t, "15.1 of 17 GB"));
     EXPECT(has(t, "Tona 35 · others 14 · free 15 GB"));  // the numbers of the design
-    EXPECT(has(t, "2 of 6 possible at once"));
+    EXPECT(has(t, "2 of 4 possible at once"));
     EXPECT(has(t, "1,840 tokens written"));
     EXPECT(has(t, "█") && has(t, "▒") && has(t, "░"));  // bars carry characters, not only colour
     s.update.enabled = true, s.update.available = true, s.update.version = "0.3.1";
@@ -371,7 +371,7 @@ void test_feed() {
 
 void test_server_view() {
     const ServerView v = parse_status(nlohmann::json::parse(read_text(g_data + "/status-decode.json")), true, "");
-    EXPECT(v.ready && v.conversation_count() == 2 && v.running.size() == 3 && v.slots == 6 && v.queue == 1);
+    EXPECT(v.ready && v.conversation_count() == 2 && v.running.size() == 3 && v.slots == 4 && v.queue == 1);
     EXPECT(v.running[0].agent == "claude" && v.running[0].state == "decode" && v.running[0].tok_s == 96);
     EXPECT(v.running[1].state == "prefill" && v.running[1].prefill_fraction > 0.41 &&
            v.running[1].prefill_fraction < 0.43);

@@ -17,6 +17,7 @@
 #include "server/api.h"
 #include "server/engine.h"
 #include "server/generator.h"
+#include "server/lifecycle.h"
 #include "server/prompt_images.h"
 
 namespace tona::server {
@@ -30,6 +31,10 @@ struct ServerOptions {
     // Vision input: on when the model has a tower (an mmproj file next to it or --mmproj); --no-vision opts out
     std::string mmproj_path;
     bool vision = true;
+    // On-demand lifecycle (#291): 0 = never auto-unload, -1 = never auto-exit
+    int64_t idle_unload_s = 0;
+    int64_t idle_exit_s = -1;
+    bool lazy_load = false;
 };
 
 struct ServerContext {
@@ -52,6 +57,7 @@ struct ServerContext {
     std::unique_ptr<tona::backend::Backend> backend;  // the backend the registry picked
     std::unique_ptr<Generator> gen;
     std::unique_ptr<Engine> engine;
+    std::unique_ptr<ModelLifecycle> lifecycle;  // destroyed first: stops idle timer before tearing down engine/backend
 };
 
 std::vector<int32_t> prompt_of(const ServerContext& ctx, const Request& q);
@@ -64,6 +70,9 @@ void fill_prompt(const ServerContext& ctx, const Request& q, Job& job);
 // "vision" object of /status and /v1/models
 json vision_json(const ServerContext& ctx);
 void send_error(httplib::Response& res, int status, const json& body);
+// Acquires a lifecycle lease for a /v1/* request (loading on demand if unloaded); on failure sends 503 and returns null
+std::shared_ptr<ModelLifecycle::Lease> acquire_request_lease(ServerContext& ctx, httplib::Response& res,
+                                                             bool openai_format);
 // tona_warm field of a warm-up answer: prompt tokens the stored state covers, the prompt, the last stored position, and
 // whether a real request interrupted it
 json warm_json(const Job& j);

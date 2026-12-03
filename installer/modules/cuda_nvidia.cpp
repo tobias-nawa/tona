@@ -40,14 +40,12 @@ int sm_of(const std::string& arch) {
 class CudaNvidia final : public Module {
 public:
     std::string name() const override { return "cuda"; }
-    std::string title() const override {
-        return "NVIDIA CUDA (compute capability 8.0 and newer), experimental backend";
-    }
+    std::string title() const override { return "NVIDIA CUDA (RTX 30 / 40 / 50 series), experimental backend"; }
 
-    // Only on Windows: that is the platform with a CUDA release (windows-x86_64-cuda, engine/update/manifest.h). The
-    // Linux release brings the HIP backend only, so an NVIDIA GPU there gets no offer it could not run.
+    // Windows and Linux both have signed CUDA releases (windows-x86_64-cuda, linux-x86_64-cuda,
+    // engine/update/manifest.h).
     const Gpu* pick(const Hardware& h) const override {
-        if (h.os != "windows") return nullptr;
+        if (h.os != "windows" && h.os != "linux") return nullptr;
         for (const Gpu& g : h.gpus)
             if (g.vendor == "NVIDIA" && !g.integrated && sm_of(g.arch) >= kMinSm) return &g;
         return nullptr;
@@ -62,9 +60,9 @@ public:
         s.seqs = s.ram_gb >= 24 ? 2 : 1;
         s.ctx = auto_context(s);
         s.prompt_cache_gb = h.disk_free > 150 * GB ? 16 : 4;
-        // Windows has no shell profile to edit and no ~/.local/bin: the folder of the command is current/bin (the
-        // user adds it to PATH, docs/use/windows.md)
-        s.shell = false;
+        // Linux adds ~/.local/bin to the shell profile; Windows has none (the user adds current/bin to PATH,
+        // docs/use/windows.md)
+        s.shell = h.os == "linux";
         return s;
     }
 
@@ -82,7 +80,7 @@ public:
     std::vector<Note> check(const Hardware& h, const Settings& s) const override {
         std::vector<Note> n;
         const Gpu* g = pick(h);
-        if (!g) n.push_back({true, "no NVIDIA GPU with compute capability 8.0 or newer found"});
+        if (!g) n.push_back({true, "no supported NVIDIA GPU (RTX 30 / 40 / 50 series) found"});
         if (!h.avx2) n.push_back({true, "this CPU has no AVX2 (x86-64-v3 required): " + h.cpu});
         const double need = VRAM_BASE_GB + 10 * VRAM_SLOT_GB + (s.seqs - 1) * VRAM_SEQ_GB;
         if (g && s.vram_gb < need)

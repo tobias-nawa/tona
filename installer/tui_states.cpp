@@ -119,25 +119,31 @@ Element Wizard::help_body() {
 }
 
 Element Wizard::no_gpu_body() {
-    Elements l = {ui::title("Your machine")};
+    Elements l = {ui::title("Your machine"), support_row()};
     for (Element& r : machine_rows()) l.push_back(std::move(r));
-    l.push_back(ui::blank());
     l.push_back(ui::bad("Tona has no backend for this graphics card yet."));
-    for (Element& w : ui::wrap("Tona is built for AMD RDNA4 today. Other cards come as separate backends "
-                               "(docs/backends/README.md); the status is at tobiasnawa.com/tona."))
-        l.push_back(std::move(w));
-    for (Element& r : Elements{ui::blank(), ui::blank(), ui::title("What you can do now"),
-                               ui::dim(ui::cursor(false) + "Set up with the processor only: not in the installer yet"),
-                               ui::highlight(ui::plain(ui::cursor(true) + "Quit, nothing is installed"), true),
-                               ui::blank(), ui::dim("Tona changed nothing. Report for developers: key b")})
-        l.push_back(std::move(r));
-    if (report_)
+    if (report_) {
+        l.push_back(ui::title("Report for developers"));
         for (Element& w : ui::wrap(hardware_text(st_.h, nullptr))) l.push_back(std::move(w));
+    } else {
+        for (Element& r : preflight_rows()) l.push_back(std::move(r));
+    }
+    l.push_back(ui::blank());
+    l.push_back(ui::title("What you can do now"));
+    const char* const opts[] = {"Quit, nothing is installed", "Continue anyway (unsupported hardware)"};
+    for (int i = 0; i < 2; i++) l.push_back(ui::highlight(ui::plain(ui::cursor(i == cursor_) + opts[i]), i == cursor_));
+    l.push_back(ui::dim("Tona changed nothing. Report for developers: key b"));
     return vbox(l);
 }
 
 bool Wizard::key_no_gpu(const Event& e) {
-    if (e == Event::Return || ui::is_back(e)) return leave(), true;
+    if (ui::is_down(e) && cursor_ < 1) return ++cursor_, true;
+    if (ui::is_up(e) && cursor_ > 0) return --cursor_, true;
+    if (e == Event::Return) {
+        if (cursor_ == 1) return enter_page(Page::Tasks), true;
+        return leave(), true;
+    }
+    if (ui::is_back(e)) return leave(), true;
     if (e == Event::Character('b')) report_ = !report_;
     return true;
 }
