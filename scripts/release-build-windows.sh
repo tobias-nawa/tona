@@ -6,7 +6,7 @@
 # Windows (docs/use/windows.md), in CI (.github/workflows/release.yml) and on a Windows machine.
 #
 #   scripts/release-build-windows.sh OUTDIR [--variant both|cpu|cuda] [--version X.Y.Z] [--seq N]
-#                                    [--expires-days D] [--changelog-file FILE] [--work DIR] [--cuda-archs "80;89;120"]
+#                                    [--expires-days D] [--changelog-file FILE] [--work DIR] [--cuda-archs "80;86;89;120"]
 #
 # Options as in release-build.sh. Needs, on PATH, from a Visual Studio x64 environment (vcvars64): cl, dumpbin, cmake, ninja;
 # nvcc of the CUDA Toolkit (CUDA_PATH) for the cuda/both variants; OpenSSL 3 as static /MT libraries (OPENSSL_ROOT_DIR;
@@ -37,7 +37,7 @@ repo=$(cd "$(dirname "$0")/.." && pwd)
 [ $# -ge 1 ] || die "usage: release-build-windows.sh OUTDIR [--variant both|cpu|cuda] [--version X.Y.Z] [--seq N] [--expires-days D] [--changelog-file FILE] [--work DIR] [--cuda-archs LIST]"
 out=$1
 shift
-variant=both version="" seq=1 expires_days=180 changelog_file="" work="" cuda_archs="80;89;120"
+variant=both version="" seq=1 expires_days=180 changelog_file="" work="" cuda_archs="80;86;89;120"
 while [ $# -gt 0 ]; do
     case $1 in
     --variant) variant=${2:?}; shift 2 ;;
