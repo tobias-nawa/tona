@@ -305,6 +305,10 @@ void test_settings_table_validates() {
     EXPECT(step_value(c, ram, 1) == "8" && step_value(c, ram, -1) == "8");  // unset (0) plus a step: the minimum is 8
     c.s.ram_gb = 40;
     EXPECT(step_value(c, ram, 1) == "42" && step_value(c, ram, -1) == "38");
+    TempDir dir("client-use-resolve");
+    Config live = load_config(Env::for_checkout(dir.path().string()));
+    EXPECT(set_value(live, "use", "desktop").empty());
+    EXPECT(set_value(live, "use", "server").empty() && live.s.use == "server" && live.s.ram_gb > 0);
 }
 
 void write_file(const fs::path& p, size_t bytes) {

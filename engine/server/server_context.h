@@ -19,6 +19,7 @@
 #include "server/generator.h"
 #include "server/lifecycle.h"
 #include "server/prompt_images.h"
+#include "watermark/mark.h"
 
 namespace tona::server {
 
@@ -48,6 +49,7 @@ struct ServerContext {
     std::unique_ptr<tona::ModelBase> model;  // any architecture; the Coder-only parts take model_as<Qwen4ExpModel>
     const ChatFormat* chat = nullptr;        // format of the model's family, set at load
     std::unique_ptr<tona::Tokenizer> tok;
+    tona::watermark::GateTables wm_gates;   // rebuilt on every load_all() for the active tokenizer
     std::unique_ptr<vision::Mmproj> tower;  // null: the model has no tower or it is off
     VisionSetup vision_setup;               // dims point into tower
     bool vision_encoder = false;            // an encoder runs on the backend (until then image requests get HTTP 501)

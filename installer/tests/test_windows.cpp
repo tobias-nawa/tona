@@ -91,7 +91,7 @@ void test_module() {
     in::Hardware old = h;
     old.gpus[0].arch = "sm75";
     EXPECT(!in::cuda_nvidia_module().pick(old));
-    EXPECT(in::cuda_nvidia_module().estimate(h, s, "coder-iq1_m").decode.hi <= 0);
+    EXPECT(in::cuda_nvidia_module().estimate(h, s, "coder-iq1_m").decode.hi > 0);
 }
 
 void test_class_of_a_big_machine() {

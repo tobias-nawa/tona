@@ -21,9 +21,9 @@ concurrency:
 
 jobs:
   analyze:
-    # The ruleset requires the check "CodeQL" (the code scanning results); the job names show per language.
+    # The ruleset requires the check "CodeQL" (the code scanning results); run on every PR event so a draft promoted
+    # to ready is never left with a skipped matrix check.
     name: Analyze (${{ matrix.language }})
-    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read

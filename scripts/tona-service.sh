@@ -33,9 +33,11 @@ elif [ "$(uname -s)" = Darwin ]; then
 else
     limit=$(( $(awk '/^MemTotal:/ {print $2}' /proc/meminfo) / 1048576 - 6 ))G
 fi
-envs=(ROCR_VISIBLE_DEVICES=0 "TONA_EXPERT_PROFILE=${TONA_PROFILE:-$repo/work/profile/experts-coder.bin}"
+envs=("ROCR_VISIBLE_DEVICES=${ROCR_VISIBLE_DEVICES:-0}"
+      "TONA_EXPERT_PROFILE=${TONA_PROFILE:-$repo/work/profile/experts-coder.bin}"
       "TONA_PROMPT_CACHE=$repo/work/prompt-cache")
-for k in TONA_SEQS TONA_RAM_GB TONA_VRAM_GB TONA_OEA_K0 TONA_ROLE_EFFORT TONA_CLOCK_HOLD TONA_PROMPT_CACHE_GB TONA_PREFILL_FP8 TONA_DUMP_DIR; do
+for k in TONA_SEQS TONA_RAM_GB TONA_VRAM_GB TONA_OEA_K0 TONA_ROLE_EFFORT TONA_CLOCK_HOLD TONA_PROMPT_CACHE_GB \
+         TONA_PREFILL_FP8 TONA_DUMP_DIR TONA_PRIORITY TONA_BACKEND TONA_IDLE_UNLOAD_S TONA_IDLE_EXIT_S TONA_LAZY_LOAD; do
     [ -n "${!k:-}" ] && envs+=("$k=${!k}")
 done
 # A rare fault can only be assigned to a buffer with the trace of the run that crashed and the GPU dump, so
