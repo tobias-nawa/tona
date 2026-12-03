@@ -374,6 +374,19 @@ Target release_target(const std::string& root) {
     return t;
 }
 
+namespace {
+
+std::string linux_release_platform(const Hardware& h, const Settings& s) {
+    if (s.backend == "cuda") return std::string(update::kPlatformLinuxCuda);
+    if (s.backend == "hip" || s.backend == "hip-gfx1200" || s.backend == "cpu")
+        return std::string(update::kPlatformLinux);
+    if (cuda_nvidia_module().pick(h) != nullptr && hip_gfx1200_module().pick(h) == nullptr)
+        return std::string(update::kPlatformLinuxCuda);
+    return std::string(update::kPlatformLinux);
+}
+
+}  // namespace
+
 std::string release_platform(const Hardware& h, const Settings& s) {
     if (h.os == "windows") {
         if (s.backend == "cpu") return std::string(update::kPlatformWindows);
@@ -382,7 +395,7 @@ std::string release_platform(const Hardware& h, const Settings& s) {
         return std::string(update::kPlatformWindows);
     }
     if (h.os == "macos") return std::string(update::kPlatformMacos);
-    if (h.os == "linux") return std::string(update::kPlatformLinux);
+    if (h.os == "linux") return linux_release_platform(h, s);
     return std::string(update::kPlatform);
 }
 

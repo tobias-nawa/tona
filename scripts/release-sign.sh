@@ -94,9 +94,16 @@ else
     echo "note: tag $tag is not in this clone, the commit $commit is not compared with it" >&2
 fi
 python3 -I - "$draft" <<'PY'
-import json, os, sys
+import filecmp, json, os, sys
 manifest = json.load(open(sys.argv[1], encoding="utf-8"))
-expected = {entry["asset"] for entry in manifest["files"]} | {"manifest.json", "manifest.draft.json", "SHA256SUMS"}
+assets = {entry["asset"] for entry in manifest["files"]}
+expected = assets | {"manifest.json", "manifest.draft.json", "SHA256SUMS"}
+# linux-x86_64-tona is the unified Linux entry-point download alias of linux-x86_64-cuda-tona (Ubuntu 24.04 glibc 2.39)
+if "linux-x86_64-cuda-tona" in assets:
+    expected.add("linux-x86_64-tona")
+    if os.path.isfile("linux-x86_64-tona") and os.path.isfile("linux-x86_64-cuda-tona"):
+        if not filecmp.cmp("linux-x86_64-tona", "linux-x86_64-cuda-tona", shallow=False):
+            sys.exit("linux-x86_64-tona differs from linux-x86_64-cuda-tona")
 present = set(os.listdir("."))
 extra, missing = present - expected, expected - present
 if extra or missing:

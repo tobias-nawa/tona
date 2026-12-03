@@ -4,8 +4,7 @@ Two paths: **Use Tona** installs a signed release, **Build from source** builds 
 
 | I want to ... | Go to |
 |---|---|
-| run Tona on Linux with an AMD RX 9060 XT | [Linux, AMD](#linux-amd-reference) |
-| run Tona on Linux with an NVIDIA GPU | [Linux, NVIDIA](#linux-nvidia) |
+| run Tona on Linux (AMD or NVIDIA GPU) | [Linux (AMD and NVIDIA)](#linux-amd-and-nvidia) |
 | run Tona on a Mac with Apple silicon | [macOS](#macos-apple-silicon) |
 | run Tona on Windows with an NVIDIA GPU | [Windows, NVIDIA](#windows-nvidia) |
 | build and test on Linux without a GPU | [Linux, no GPU](#linux-without-a-gpu) |
@@ -31,22 +30,36 @@ Support levels: [backends/README.md](backends/README.md#tiers). Platform status:
 Every release program checks the maintainer's signature and the SHA-256 of every file before it installs
 ([update.md](use/update.md#checking-a-release-by-hand)). Nothing is installed as root.
 
-### Linux, AMD (reference)
+### Linux (AMD and NVIDIA)
+
+One Linux download works for both AMD and NVIDIA GPUs: `tona` detects your GPU during setup and fetches the matching signed server and runtime automatically (no CUDA Toolkit or ROCm install needed).
+
+```sh
+curl -fL -o tona https://github.com/tobias-nawa/tona/releases/latest/download/linux-x86_64-tona && chmod +x tona && ./tona
+```
+
+The guided setup has four pre-filled steps (Tasks & Languages, Models, Options, Review), so Enter alone gives a working setup. Nothing large downloads unasked.
+Details: [installer.md](use/installer.md).
+
+#### Linux, AMD (reference)
 
 | Need | Value |
 |---|---|
-| GPU | AMD RX 9060 XT, 16 GB (gfx1200), amdgpu driver, access to `/dev/kfd` (group `render`) |
-| RAM | 32 GB or more, 64 GB recommended |
-| Disk | Coder 58 GB, Ornith 22 GB, Bolt 22 GB; the setup shows the total and checks the free space before it downloads |
+| GPU | AMD RX 7700 XT / 9060 XT / 9070 / 9070 XT (gfx1101/gfx1200/gfx1201, 8 GB VRAM or more, 16 GB+ recommended), amdgpu driver, access to `/dev/kfd` (group `render`) |
+| RAM | 16 GB or more (32–64 GB recommended for larger MoE models) |
+| Disk | 8 GB to 58 GB depending on the models chosen; setup shows the total and checks free space before downloading |
 | System | x86-64 Linux with systemd (user unit); glibc, libstdc++, libgomp and OpenSSL from the distribution |
 
-```sh
-curl -fL -o tona https://github.com/tobias-nawa/tona/releases/latest/download/linux-x86_64-gfx1200-tona && chmod +x tona && ./tona
-```
+#### Linux, NVIDIA
 
-The guided setup has six pages, all pre-filled, so Enter alone gives a working setup: machine, tasks, languages,
-models, room (RAM share, priority, who may connect, autostart), go. Nothing large downloads unasked.
-Details: [installer.md](use/installer.md).
+Experimental: the CUDA backend is experimental ([cuda.md](backends/cuda.md)). Uses the same single Linux download command above.
+
+| Need | Value |
+|---|---|
+| GPU | NVIDIA RTX 30 / 40 / 50 series, 8 GB VRAM or more (12–16 GB+ recommended), current NVIDIA driver (`nvidia-smi`) |
+| RAM | 16 GB or more (32–64 GB recommended for larger MoE models) |
+| Disk | 8 GB to 58 GB depending on the models chosen; setup shows the total and checks free space before downloading |
+| System | x86-64 Linux with systemd (user unit); glibc, libstdc++, libgomp and OpenSSL from the distribution; no CUDA Toolkit needed |
 
 | Step | Command |
 |---|---|
@@ -60,25 +73,6 @@ Details: [installer.md](use/installer.md).
 Setup again: `tona setup`. Without a screen: `tona setup --models coder --yes`. The server listens on
 `http://127.0.0.1:8662`.
 
-### Linux, NVIDIA
-
-Experimental: the CUDA backend is experimental ([cuda.md](backends/cuda.md)).
-
-| Need | Value |
-|---|---|
-| GPU | NVIDIA RTX 30 / 40 / 50 series, 16 GB VRAM or more, current NVIDIA driver (`nvidia-smi`) |
-| RAM | 32 GB or more, 64 GB recommended |
-| Disk | Coder 58 GB, Ornith 22 GB, Bolt 22 GB; the setup shows the total and checks the free space before it downloads |
-| System | x86-64 Linux with systemd (user unit); glibc, libstdc++, libgomp and OpenSSL from the distribution; no CUDA Toolkit needed |
-
-```sh
-curl -fL -o tona https://github.com/tobias-nawa/tona/releases/latest/download/linux-x86_64-cuda-tona && chmod +x tona && ./tona
-```
-
-The guided setup, service commands (`tona doctor`, `tona status`, `tona start`, `tona stop`, `tona autostart on`,
-`tona update`, `tona uninstall`) and server address (`http://127.0.0.1:8662`) are the same as on
-[Linux, AMD](#linux-amd-reference).
-
 ### macOS, Apple silicon
 
 Experimental: the Metal backend is experimental ([macos.md](use/macos.md)).
@@ -86,8 +80,8 @@ Experimental: the Metal backend is experimental ([macos.md](use/macos.md)).
 | Need | Value |
 |---|---|
 | Mac | Apple silicon, macOS 15 or newer |
-| RAM | 32 GB or more (Coder, Ornith); 64 GB or more for Bolt; a Mac below 32 GB shows the nearest class |
-| Disk | Coder 58 GB, Ornith 22 GB, Bolt 22 GB |
+| RAM | 16 GB or more (32 GB+ for Ornith/Bolt, 64 GB+ for Coder/Kolibri) |
+| Disk | 8 GB to 58 GB depending on the models chosen |
 | Software | none: no Homebrew, no Xcode |
 
 ```sh
@@ -112,9 +106,9 @@ Experimental: the CUDA backend is experimental ([windows.md](use/windows.md)).
 
 | Need | Value |
 |---|---|
-| GPU | NVIDIA RTX 30 series or newer, current display driver |
+| GPU | NVIDIA RTX 30 / 40 / 50 series (8 GB VRAM or more, 12–16 GB+ recommended), current display driver |
 | System | Windows 11 x64; no Git, no Visual Studio, no CUDA Toolkit |
-| Disk | Coder 58 GB, Ornith 22 GB, Bolt 22 GB |
+| Disk | 8 GB to 58 GB depending on the models chosen |
 
 ```powershell
 Invoke-WebRequest https://github.com/tobias-nawa/tona/releases/latest/download/windows-x86_64-cuda-tona.exe -OutFile tona.exe; .\tona.exe

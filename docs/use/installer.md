@@ -1,7 +1,7 @@
 # Setup (`tona setup`)
 
-`tona` starts it when nothing is installed; `tona setup` runs it again. Detects the machine, proposes one model per task with its estimated speed, downloads and verifies what you choose. Six
-pre-filled pages, so Enter alone gives a good setup; nothing large is downloaded unasked. Every page also works from the
+`tona` starts it when nothing is installed; `tona setup` runs it again. On Linux, the single `linux-x86_64-tona` release download detects AMD or NVIDIA GPUs and installs the matching signed backend automatically. Detects the machine, proposes fitting models per task with estimated speeds, downloads and verifies what you choose. Four
+pre-filled steps (Tasks & Languages, Models, Options, Review), so Enter alone gives a good setup; nothing large is downloaded unasked. Every step also works from the
 command line (`installer/core/flow.h`). Release against checkout: [release.md](../maintain/release.md#installation-without-a-checkout),
 [README](../../README.md#install). Models come from `data/modeldb/offer.json`, sizes from `toolchain/models.toml`.
 

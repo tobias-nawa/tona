@@ -2,26 +2,37 @@
 
 How a release is built, checked, signed and published, and how the signing keys are kept.
 
-A tag `vX.Y.Z` starts `.github/workflows/release.yml`: it builds Linux assets in the pinned Fedora 44 container, macOS
-assets on a macOS runner and Windows assets on a Windows runner (`build`, `build-macos`, `build-windows`), joins the manifests (`manifest`, `scripts/release-merge.sh`), attests
+A tag `vX.Y.Z` starts `.github/workflows/release.yml`: it builds Linux ROCm assets in the pinned Fedora 44 container, Linux CUDA assets on Ubuntu 24.04 (`glibc 2.39`), macOS
+assets on a macOS runner and Windows assets on a Windows runner (`build`, `build-linux-cuda`, `build-macos`, `build-windows`), joins the manifests (`manifest`, `scripts/release-merge.sh`), attests
 every asset and creates a **draft** release. The workflow has no secrets and cannot sign or publish. The maintainer
 checks the draft locally, signs `manifest.json` with minisign and publishes (`scripts/release-sign.sh`); `tona` trusts
 that signature, the attestation is the second proof.
 
 ## Assets and install layout
 
-Every file is its own asset; `manifest.json` maps each to its path and platform (`linux-x86_64-gfx1200`, `macos-arm64`,
-`any`).
+Every file is its own asset; `manifest.json` maps each to its path and platform (`linux-x86_64-gfx1200`, `linux-x86_64-cuda`, `macos-arm64`,
+`windows-x86_64-cuda`, `any`).
+
+Linux ROCm (`linux-x86_64-gfx1200`, built by `scripts/release-build.sh`):
 
 | Asset | Path in the manifest | Notes |
 |---|---|---|
-| `tona-server` | `bin/tona-server` | the server |
-| `linux-x86_64-gfx1200-tona` | `bin/tona` | the one program of the user: setup, control centre, commands, agents, updater. The asset name is what the install command downloads; other tools stay in the checkout |
+| `tona-server` | `bin/tona-server` | the ROCm server |
+| `linux-x86_64-gfx1200-tona` | `bin/tona` | installed `tona` binary for AMD ROCm (`tona update` stays on `linux-x86_64-gfx1200`) |
 | `rocm-<lockhash12>-<lib>` | `runtime/<lib>` | ROCm libraries from the wheels of `toolchain/rocm-10.1.lock` (`<lockhash12>` = first 12 hex of its SHA-256) |
 | `rocm-<lockhash12>-LICENSES.txt` | `runtime/LICENSES.txt` | licence texts of the shipped ROCm parts |
 | `tona-LICENSES.txt` | `runtime/tona-LICENSES.txt` | MIT licence of Tona and compiled-in code (cpp-httplib, nlohmann/json, ports from llama.cpp/ggml) |
 | `SHA256SUMS` | (not in the manifest) | all assets except `manifest.json` |
 | `manifest.json`, `manifest.json.minisig` | (not in the manifest) | the signed manifest; the draft carries an unsigned one |
+
+Linux CUDA (`linux-x86_64-cuda`, built on Ubuntu 24.04 `glibc 2.39` by `scripts/release-build-linux-cuda.sh`):
+
+| Asset | Path in the manifest | Notes |
+|---|---|---|
+| `linux-x86_64-cuda-tona-server` | `bin/tona-server` | CUDA backend, fatbinary for `sm_80`, `sm_89`, `sm_120`, `cudart_static` linked in |
+| `linux-x86_64-cuda-tona` | `bin/tona` | installed `tona` binary for NVIDIA CUDA (`tona update` stays on `linux-x86_64-cuda`) |
+| `linux-x86_64-tona` | (not in the manifest) | unified Linux entry-point download for AMD and NVIDIA (byte-identical copy of `linux-x86_64-cuda-tona`, built on Ubuntu 24.04 `glibc 2.39`, links neither ROCm nor CUDA; attested, hashed in `SHA256SUMS`, and checked byte-equal in `scripts/release-sign.sh`) |
+| `linux-x86_64-cuda-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, and the NVIDIA CUDA runtime notice |
 
 macOS (Apple silicon, macOS 15+, experimental): prefix `macos-arm64-`, built by `scripts/release-build-macos.sh`.
 

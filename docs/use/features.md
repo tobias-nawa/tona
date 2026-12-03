@@ -21,7 +21,7 @@ What is on `main`, one line per feature. `partial`: some of it works; `planned`:
 
 ## Setup (`tona setup`)
 
-- Detects hardware and says plainly when there is no backend (exit code 3). Six pre-filled pages, so Enter alone gives a
+- Detects hardware and says plainly when there is no backend (exit code 3). Four pre-filled steps (Tasks & Languages, Models, Options, Review), so Enter alone gives a
   good setup ([installer.md](installer.md#the-pages)).
 - Everything also works without a screen: `--task`, `--lang`, `--models`, `--dry-run`, `--json`, `--yes`, fixed exit codes
   ([installer.md](installer.md#commands-without-a-screen)).
@@ -106,7 +106,7 @@ Details in [how-it-works](../how-it-works.md#how-the-engine-computes).
   ([measurement.md](../contribute/measurement.md), [testing.md](../contribute/testing.md)); unit tests without model and GPU (`just test`),
   sanitizers, coverage floor and fuzzers.
 - Backend blueprint and one page per candidate platform ([blueprint.md](../backends/blueprint.md), [backends/](../backends/)).
-- macOS (Metal) and NVIDIA (CUDA, Linux and Windows): experimental backends running Coder, Ornith, and Bolt
+- macOS (Metal) and NVIDIA (CUDA, Linux and Windows): experimental backends running the launch models
   ([macos.md](macos.md), [windows.md](windows.md), [cuda.md](../backends/cuda.md)).
 - Browser app (`tona-app`) and document parser (`tona-parse`, PDFium): in development ([app/README.md](../../app/README.md)).
 - Weekly paper scan with a coverage ledger ([research/papers.md](../../research/papers.md)).

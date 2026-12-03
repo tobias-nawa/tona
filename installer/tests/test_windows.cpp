@@ -140,12 +140,52 @@ void test_release_platform_selection() {
     in::Hardware old_gpu = gpu_box;
     old_gpu.gpus[0].arch = "sm75";
     EXPECT(in::release_platform(old_gpu, s) == "windows-x86_64");
-    in::Hardware linux_box = gpu_box;
-    linux_box.os = "linux";
-    EXPECT(in::release_platform(linux_box, s) == "linux-x86_64-gfx1200");
     in::Hardware mac_box = gpu_box;
     mac_box.os = "macos";
     EXPECT(in::release_platform(mac_box, s) == "macos-arm64");
+}
+
+void test_linux_release_platform_selection() {
+    in::Settings s;
+    in::Hardware nv_box = rtx_pro_6000();
+    nv_box.os = "linux";
+    EXPECT(in::release_platform(nv_box, s) == "linux-x86_64-cuda");
+
+    // Hybrid AMD iGPU + NVIDIA dGPU: unsupported iGPU is ignored, NVIDIA dGPU selects CUDA
+    in::Hardware hybrid = nv_box;
+    in::Gpu igpu;
+    igpu.vendor = "AMD", igpu.arch = "gfx1036", igpu.integrated = true;
+    hybrid.gpus.insert(hybrid.gpus.begin(), igpu);
+    EXPECT(in::release_platform(hybrid, s) == "linux-x86_64-cuda");
+
+    // AMD RDNA4 discrete GPU selects HIP; dual AMD + NVIDIA matches find_module() (HIP first)
+    in::Gpu amd_dgpu;
+    amd_dgpu.vendor = "AMD", amd_dgpu.arch = "gfx1200", amd_dgpu.vram_total = static_cast<int64_t>(16 * kGiB);
+    in::Hardware amd_box = nv_box;
+    amd_box.gpus = {amd_dgpu};
+    EXPECT(in::release_platform(amd_box, s) == "linux-x86_64-gfx1200");
+    in::Hardware dual = nv_box;
+    dual.gpus.push_back(amd_dgpu);
+    EXPECT(in::release_platform(dual, s) == "linux-x86_64-gfx1200");
+
+    // Explicit --backend overrides take precedence over auto-detection
+    s.backend = "cuda";
+    EXPECT(in::release_platform(amd_box, s) == "linux-x86_64-cuda");
+    s.backend = "hip";
+    EXPECT(in::release_platform(nv_box, s) == "linux-x86_64-gfx1200");
+    s.backend = "hip-gfx1200";
+    EXPECT(in::release_platform(nv_box, s) == "linux-x86_64-gfx1200");
+    s.backend = "cpu";
+    EXPECT(in::release_platform(nv_box, s) == "linux-x86_64-gfx1200");
+
+    // Unsupported NVIDIA arch or no GPU falls back to the default Linux platform
+    s.backend.clear();
+    in::Hardware old_nv = nv_box;
+    old_nv.gpus[0].arch = "sm75";
+    EXPECT(in::release_platform(old_nv, s) == "linux-x86_64-gfx1200");
+    in::Hardware cpu_only = nv_box;
+    cpu_only.gpus.clear();
+    EXPECT(in::release_platform(cpu_only, s) == "linux-x86_64-gfx1200");
 }
 
 void test_platform_helpers() {
@@ -247,6 +287,7 @@ int main() {
             test_class_of_a_big_machine();
             test_text();
             test_release_platform_selection();
+            test_linux_release_platform_selection();
             test_platform_helpers();
             test_checkout_packages();
             test_checkout_steps();
