@@ -46,7 +46,9 @@ struct Vocab {
     std::vector<std::string> merges;
     std::string model = "gpt2", pre = "qwen35";
     bool add_bos = false;
+    bool has_bos = false;
     uint32_t eos = 0;
+    uint32_t bos = 0;
 
     int32_t add(const std::string& text, int32_t type = NORMAL) {
         tokens.push_back(text), types.push_back(type);
@@ -54,7 +56,7 @@ struct Vocab {
     }
     void write(const std::filesystem::path& path) const {
         GgufWriter w;
-        w.header(0, 7 + add_bos);
+        w.header(0, 7 + add_bos + has_bos);
         w.kv_str("tokenizer.ggml.model", model);
         w.kv_str("tokenizer.ggml.pre", pre);
         w.kv_arr_str("tokenizer.ggml.tokens", tokens);
@@ -63,6 +65,7 @@ struct Vocab {
         w.kv_u32("tokenizer.ggml.eos_token_id", eos);
         w.kv_str("general.architecture", "test");
         if (add_bos) w.kv_bool("tokenizer.ggml.add_bos_token", true);
+        if (has_bos) w.kv_u32("tokenizer.ggml.bos_token_id", bos);
         w.save(path);
     }
 };
@@ -195,6 +198,11 @@ void test_unsupported_vocabularies(const Fixture& f) {
     EXPECT(tona::test::throws([&] { load(bad); }));
     bad = f.vocab, bad.add_bos = true;
     EXPECT(tona::test::throws([&] { load(bad); }));
+    bad.has_bos = true, bad.bos = (uint32_t)f.id.eos;
+    bad.write(f.dir.path() / "bos.gguf");
+    const tona::Gguf gbos((f.dir.path() / "bos.gguf").string());
+    const Tokenizer tbos(gbos);
+    EXPECT(tbos.add_bos() && tbos.bos() == f.id.eos);
     bad = f.vocab, bad.types.pop_back();
     EXPECT(tona::test::throws([&] { load(bad); }));
     EXPECT(!tona::test::throws([&] { load(f.vocab); }));

@@ -14,6 +14,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$" OR MSVC)
         ${PROJECT_SOURCE_DIR}/models/inkling/ref/ref_inkling2_loop.cpp
         ${PROJECT_SOURCE_DIR}/models/kolibri1/ref/ref_kolibri1.cpp
         ${PROJECT_SOURCE_DIR}/models/kolibri1/ref/ref_kolibri1_select.cpp
+        ${PROJECT_SOURCE_DIR}/models/ministral3/ref/ref_ministral3.cpp
         ${PROJECT_SOURCE_DIR}/models/nemotron_h/ref/lilicorr.cpp
         ${CMAKE_CURRENT_LIST_DIR}/team_pool.cpp ${CMAKE_CURRENT_LIST_DIR}/wait_class.cpp
         ${CMAKE_CURRENT_LIST_DIR}/experts/experts_unsupported.cpp)
@@ -28,6 +29,7 @@ else()
         ${PROJECT_SOURCE_DIR}/models/inkling/ref/ref_inkling2_loop.cpp
         ${PROJECT_SOURCE_DIR}/models/kolibri1/ref/ref_kolibri1.cpp
         ${PROJECT_SOURCE_DIR}/models/kolibri1/ref/ref_kolibri1_select.cpp
+        ${PROJECT_SOURCE_DIR}/models/ministral3/ref/ref_ministral3.cpp
         ${PROJECT_SOURCE_DIR}/models/nemotron_h/ref/lilicorr.cpp ${CMAKE_CURRENT_LIST_DIR}/experts/experts_dispatch.cpp
         ${CMAKE_CURRENT_LIST_DIR}/team_pool.cpp ${CMAKE_CURRENT_LIST_DIR}/wait_class.cpp
         ${CMAKE_CURRENT_LIST_DIR}/experts/experts.cpp ${CMAKE_CURRENT_LIST_DIR}/experts/experts_avx2.cpp)

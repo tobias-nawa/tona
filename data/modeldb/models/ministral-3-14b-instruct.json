@@ -1,0 +1,101 @@
+{
+  "id": "ministral-3-14b-instruct",
+  "name": "Ministral 3 14B Instruct 2512",
+  "vendor": "Mistral AI",
+  "release_date": "2025-12-02",
+  "lineage": {
+    "family": "Ministral 3",
+    "how_derived": "14B dense instruct post-trained edge model from Mistral-3-14B-Base-2512; official GGUF in mistralai/Ministral-3-14B-Instruct-2512-GGUF"
+  },
+  "purpose": "Compact 14B multilingual assistant (English, French, Spanish, German, Italian, Portuguese, Dutch, Chinese, Japanese, Korean, Arabic) that fits 100% resident in 12-16 GB VRAM and 16 GB Macs.",
+  "tasks": [
+    "general",
+    "research",
+    "coding"
+  ],
+  "modalities": {
+    "input": [
+      "text"
+    ],
+    "output": [
+      "text"
+    ]
+  },
+  "languages": {
+    "natural": [
+      "en",
+      "fr",
+      "es",
+      "de",
+      "it",
+      "pt",
+      "nl",
+      "zh",
+      "ja",
+      "ko",
+      "ar"
+    ]
+  },
+  "license": {
+    "name": "Apache-2.0",
+    "verified": true,
+    "commercial_use": "yes",
+    "redistribution": "yes",
+    "notes": "Apache License 2.0 declared in GGUF metadata (general.license = apache-2.0) and model card of mistralai/Ministral-3-14B-Instruct-2512-GGUF.",
+    "text_source": {
+      "url": "https://huggingface.co/mistralai/Ministral-3-14B-Instruct-2512-GGUF",
+      "read": "2026-12-03"
+    }
+  },
+  "architecture": {
+    "kind": "dense transformer, 40 layers, GQA",
+    "params_total_b": 14.0,
+    "params_active_b": 14.0,
+    "layers": 40,
+    "attention": "GQA full attention, 32 Q / 8 KV heads, head dim 128, YaRN RoPE (factor 16, orig 16384, theta 1e9) + Llama-4 query temperature scaling (beta 0.1)",
+    "recurrent": "none",
+    "context_native": 262144,
+    "context_max": 262144,
+    "drafter": "none",
+    "why_this_design": "Pure dense 14B GQA fits completely in 12-16 GB VRAM at Q4_K_M (8.24 GB) with strong European and multilingual fluency."
+  },
+  "variants": [
+    {
+      "repo": "mistralai/Ministral-3-14B-Instruct-2512-GGUF",
+      "format": "GGUF Q4_K_M",
+      "size_gb": 8.24,
+      "official": true,
+      "notes": "Ministral-3-14B-Instruct-2512-Q4_K_M.gguf, 8,239,593,024 bytes, sha256 824e0f3373e69b84f2cae46fdcb9bd1ebc6ab3bfc7acc125d818b7b8178cc613"
+    }
+  ],
+  "hardware_fit": {
+    "pc-12gb": {
+      "fits": "yes",
+      "variant": "official GGUF Q4_K_M",
+      "basis": "measured",
+      "notes": "8.24 GB weights resident in VRAM with ~2 GB left for FP16 KV cache (~12K ctx)"
+    },
+    "pc-16gb": {
+      "fits": "yes",
+      "variant": "official GGUF Q4_K_M",
+      "basis": "measured",
+      "notes": "8.24 GB weights resident in VRAM with >5 GB for FP16 KV cache (32K+ ctx)"
+    },
+    "pc-24gb": {
+      "fits": "yes",
+      "variant": "official GGUF Q4_K_M",
+      "basis": "measured",
+      "notes": "8.24 GB weights resident in VRAM with >13 GB for FP16 KV cache (80K+ ctx)"
+    }
+  },
+  "sources": [
+    {
+      "url": "https://huggingface.co/mistralai/Ministral-3-14B-Instruct-2512-GGUF",
+      "checked": "2026-12-03"
+    },
+    {
+      "url": "https://arxiv.org/abs/2601.08584",
+      "checked": "2026-12-03"
+    }
+  ]
+}

@@ -1,0 +1,172 @@
+// Unit tests for mistral3 (Ministral 3 14B Instruct): synthetic GGUF binding, YaRN + Llama-4 scaling, CPU reference
+// oracle (step/reset/trace), and Mistral 3 chat rendering + streaming tool-call parser.
+#include <cmath>
+#include <cstdint>
+#include <filesystem>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "gguf/hasher.h"
+#include "models/chat/chat_format.h"
+#include "models/ministral3/chat/chat_ministral3.h"
+#include "models/ministral3/ministral3.h"
+#include "models/ministral3/ref/ref_ministral3.h"
+#include "models/model_registry.h"
+#include "models/ref/ref.h"
+#include "testing/test_support.h"
+
+using tona::test::GgufWriter;
+using tona::test::throws;
+
+namespace {
+
+constexpr uint64_t D = 16, FF = 32, HEADS = 4, KV_HEADS = 2, HD = 4, VOCAB = 24, LAYERS = 2;
+
+std::string write_mini_ministral3(const std::string& name, bool with_output = true) {
+    using Dims = std::vector<uint64_t>;
+    std::vector<std::pair<std::string, Dims>> specs = {
+        {"token_embd.weight", {D, VOCAB}},
+        {"output_norm.weight", {D}},
+    };
+    if (with_output) specs.push_back({"output.weight", {D, VOCAB}});
+    for (uint32_t l = 0; l < LAYERS; ++l) {
+        const std::string p = "blk." + std::to_string(l) + ".";
+        specs.push_back({p + "attn_norm.weight", {D}});
+        specs.push_back({p + "attn_q.weight", {D, HEADS * HD}});
+        specs.push_back({p + "attn_k.weight", {D, KV_HEADS * HD}});
+        specs.push_back({p + "attn_v.weight", {D, KV_HEADS * HD}});
+        specs.push_back({p + "attn_output.weight", {HEADS * HD, D}});
+        specs.push_back({p + "ffn_norm.weight", {D}});
+        specs.push_back({p + "ffn_gate.weight", {D, FF}});
+        specs.push_back({p + "ffn_up.weight", {D, FF}});
+        specs.push_back({p + "ffn_down.weight", {FF, D}});
+    }
+    GgufWriter w;
+    w.header(specs.size(), 15);
+    w.kv_str("general.architecture", "mistral3");
+    w.kv_u32("mistral3.block_count", (uint32_t)LAYERS);
+    w.kv_u32("mistral3.embedding_length", (uint32_t)D);
+    w.kv_u32("mistral3.feed_forward_length", (uint32_t)FF);
+    w.kv_u32("mistral3.attention.head_count", (uint32_t)HEADS);
+    w.kv_u32("mistral3.attention.head_count_kv", (uint32_t)KV_HEADS);
+    w.kv_u32("mistral3.attention.key_length", (uint32_t)HD);
+    w.kv_u32("mistral3.rope.dimension_count", (uint32_t)HD);
+    w.kv_u32("mistral3.context_length", 262144);
+    w.kv_f32("mistral3.attention.layer_norm_rms_epsilon", 1e-5f);
+    w.kv_f32("mistral3.rope.freq_base", 1e9f);
+    w.kv_f32("mistral3.rope.scaling.factor", 16.0f);
+    w.kv_u32("mistral3.rope.scaling.original_context_length", 16384);
+    w.kv_f32("mistral3.rope.scaling.yarn_beta_fast", 32.0f);
+    w.kv_f32("mistral3.attention.temperature_scale", 0.1f);
+    uint64_t off = 0;
+    for (const auto& [tname, dims] : specs) {
+        uint64_t n = 1;
+        for (uint64_t d : dims) n *= d;
+        w.tensor(tname, dims, 0, off);
+        off += ((n * 4 + 31) / 32) * 32;
+    }
+    w.align(32);
+    uint32_t seed = 1337;
+    auto next_f = [&]() {
+        seed = seed * 1664525u + 1013904223u;
+        return ((float)(seed >> 8) / 16777216.0f - 0.5f) * 0.2f;
+    };
+    for (const auto& [tname, dims] : specs) {
+        uint64_t n = 1;
+        for (uint64_t d : dims) n *= d;
+        const bool is_norm = tname.contains("_norm.");
+        for (uint64_t i = 0; i < n; ++i) w.put<float>(is_norm ? 1.0f : next_f());
+        w.align(32);
+    }
+    const std::string path = (std::filesystem::temp_directory_path() / name).string();
+    w.save(path);
+    return path;
+}
+
+void test_model_and_oracle() {
+    const std::string path = write_mini_ministral3("test_ministral3_mini.gguf", true);
+    const auto base = tona::load_model(path);
+    EXPECT(base->arch() == tona::ArchId::Mistral3);
+    const auto& m = tona::model_as<tona::Mistral3Model>(*base);
+    EXPECT(m.hp().n_layer == LAYERS && m.hp().d == D && m.hp().d_ff == FF);
+    EXPECT(m.chat_family() == tona::ChatFamily::Mistral3);
+    EXPECT(m.mtp_source() == tona::MtpSource::None);
+    EXPECT(m.n_blocks() == LAYERS && m.moe_ordinal(0) == -1 && m.has_kv(0));
+    EXPECT(m.plan().dense > 0 && m.plan().embedding > 0 && m.moe_shape().n_layer == 0);
+    EXPECT(throws([&]() { (void)m.moe_weights(0); }));
+    EXPECT(m.describe().contains("mistral3"));
+
+    tona::Hasher h1, h2;
+    m.fingerprint(h1);
+    m.fingerprint(h2);
+    EXPECT(h1.digest() == h2.digest());
+
+    EXPECT(std::fabs(m.hp().llama4_attn_scale(0) - 1.0f) < 1e-6f);
+    EXPECT(std::fabs(m.hp().llama4_attn_scale(16383) - 1.0f) < 1e-6f);
+    EXPECT(std::fabs(m.hp().llama4_attn_scale(16384) - (1.0f + 0.1f * std::log(2.0f))) < 1e-5f);
+    EXPECT(m.hp().yarn_inv_freqs().size() == HD / 2);
+
+    auto oracle = tona::ref::make_oracle(*base);
+    tona::ref::Trace tr;
+    const std::vector<float> l0 = oracle->step(1, &tr);
+    const std::vector<float> l1 = oracle->step(2, nullptr);
+    EXPECT(l0.size() == VOCAB && l1.size() == VOCAB && oracle->pos() == 2);
+    EXPECT(tr.residual.size() == LAYERS);
+    (*oracle).reset();
+    EXPECT(oracle->pos() == 0);
+    const std::vector<float> l0b = oracle->step(1, nullptr);
+    EXPECT(l0 == l0b);
+    std::filesystem::remove(path);
+}
+
+void test_chat_format() {
+    using namespace tona::server;
+    const ChatFormat& fmt = chat_format(tona::ChatFamily::Mistral3);
+    EXPECT(fmt.turn_start() == "[INST]" && fmt.stop_texts().size() == 1 && fmt.stop_texts()[0] == "</s>");
+    EXPECT(fmt.think_end() == "[/THINK]" && fmt.think_close(false) == "[/THINK]");
+    EXPECT(fmt.forced_call("") == "[TOOL_CALLS]" && fmt.forced_call("fn") == "[TOOL_CALLS]fn[ARGS]");
+
+    std::vector<Message> msgs = {
+        {"system", "Be brief.", "", {}, ""},
+        {"user", "Hi", "", {}, ""},
+        {"assistant", "Calling.", "", {{"c1", "lookup", json::parse(R"({"q":"Paris"})")}}, ""},
+        {"tool", R"({"ok":true})", "", {}, "c1"},
+        {"user", "Thanks", "", {}, ""},
+    };
+    const json tools = json::parse(R"([{"type":"function","function":{"name":"lookup"}}])");
+    const std::string rendered = render_chat(fmt, msgs, tools, false);
+    EXPECT(rendered.starts_with("<s>[SYSTEM_PROMPT]Be brief.[/SYSTEM_PROMPT]"));
+    EXPECT(rendered.contains("[AVAILABLE_TOOLS]"));
+    EXPECT(rendered.contains("[INST]Hi[/INST]"));
+    EXPECT(rendered.contains("[TOOL_CALLS]lookup[ARGS]"));
+    EXPECT(rendered.contains(R"([TOOL_RESULTS]{"ok":true}[/TOOL_RESULTS])"));
+
+    auto p = fmt.make_parser(false, tools);
+    std::string text;
+    std::vector<ToolCall> calls;
+    auto collect = [&](const std::vector<OutputParser::Event>& evs) {
+        for (const auto& e : evs) {
+            if (e.kind == OutputParser::Event::text) text += e.delta;
+            if (e.kind == OutputParser::Event::tool_call) calls.push_back(e.call);
+        }
+    };
+    collect(p->feed("Hello [TOOL_"));
+    collect(p->feed(R"(CALLS]lookup[ARGS]{"q":"Lyon"})"));
+    collect(p->finish());
+    EXPECT(text == "Hello " && calls.size() == 1 && calls[0].name == "lookup" && !p->truncated());
+
+    auto p2 = fmt.make_parser(false, tools);
+    collect(p2->feed("[TOOL_CALLS]broken"));
+    collect(p2->finish());
+    EXPECT(p2->truncated());
+}
+
+}  // namespace
+
+int main() {
+    return tona::test::run("test_ministral3", [] {
+        test_model_and_oracle();
+        test_chat_format();
+    });
+}

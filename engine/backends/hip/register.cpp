@@ -7,17 +7,23 @@
 #include "backends/hip/runtime/inkling/backend.h"
 #include "backends/hip/runtime/mega.h"
 #include "core/registry.h"
+#include "models/ministral3/ministral3.h"
 
 namespace tona::gpu {
+
+namespace ministral3 {
+std::unique_ptr<backend::Backend> create(const Mistral3Model& m, int64_t max_ctx);
+}
 
 namespace {
 
 // Same constructor call and options as before the registry. Mega takes the model through ModelBase; the
 // architecture's own program and kernels are chosen inside (runtime/arch_registry.h).
 std::unique_ptr<backend::Backend> make(const ModelBase& m, const backend::CreateOptions& o) {
-    // Inkling has its own forward pass, not the megakernel
+    // Inkling and Ministral 3 have their own forward passes, not the megakernel
     if (m.arch() == ArchId::Inkling2Loop)
         return std::make_unique<inkling::Backend>(model_as<Inkling2LoopModel>(m), o.max_ctx, o.drafter);
+    if (m.arch() == ArchId::Mistral3) return ministral3::create(model_as<Mistral3Model>(m), o.max_ctx);
     return std::make_unique<Mega>(m, MegaOptions{-1, o.max_ctx, 0, true, o.feat_layers, o.drafter, o.mtp, true});
 }
 
@@ -41,6 +47,9 @@ backend::registry::QuantSet inkling_types() { return {0, 1, 8, 12, 13, 14, 16, 1
 // Kolibri 1.1 (kolibri1): Q4_K_M uses F32, Q4_K, Q6_K; Q3_K_M / Q5_K / Q8_0 / synthetic mini models also use Q5_K, Q8_0
 backend::registry::QuantSet kolibri_types() { return {0, 8, 12, 13, 14}; }
 
+// Ministral 3 14B (mistral3): Q4_K_M uses F32, Q4_K, Q6_K; Q5_K, Q8_0, F16, BF16 also supported by matvec and gemm_q
+backend::registry::QuantSet ministral3_types() { return {0, 1, 8, 12, 13, 14, 30}; }
+
 }  // namespace
 
 void register_backend() {
@@ -51,7 +60,8 @@ void register_backend() {
                {ArchId::Qwen35Moe, ornith_types(), reg::Tier::Two},
                {ArchId::NemotronHMoe, bolt_types(), reg::Tier::Two},
                {ArchId::Inkling2Loop, inkling_types(), reg::Tier::Three},
-               {ArchId::Kolibri1, kolibri_types(), reg::Tier::Three}},
+               {ArchId::Kolibri1, kolibri_types(), reg::Tier::Three},
+               {ArchId::Mistral3, ministral3_types(), reg::Tier::Three}},
               make});
 }
 
