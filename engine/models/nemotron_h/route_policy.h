@@ -22,7 +22,7 @@
 
 namespace tona::backend {
 
-enum class Gate : int32_t { Softmax = 0, Sigmoid = 1 };
+enum class Gate : int32_t { Softmax = 0, Sigmoid = 1, SigmoidRaw = 2 };
 
 // The policy of one layer. The bias belongs to the policy of its layer: it is a tensor of the model (`exp_probs_b`).
 struct RoutePolicy {
@@ -53,6 +53,15 @@ TONA_HD inline float key(float s, float bias) {
 #pragma clang fp contract(off)
 #endif
     const float k = s + bias;
+    return k != k ? -FLT_MAX : k;
+}
+
+// Raw-logit ranking for Kolibri 1.1: clean(r) + bias (unrenormalized sigmoid weight)
+TONA_HD inline float key_raw(float r, float bias) {
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
+    const float k = clean(r) + bias;
     return k != k ? -FLT_MAX : k;
 }
 

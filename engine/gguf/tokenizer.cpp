@@ -104,7 +104,9 @@ const ByteMap& byte_map() {
 // order of the alternatives, so the first one that matches wins.
 class Qwen35Splitter {
 public:
-    explicit Qwen35Splitter(const std::vector<uint32_t>& cpts) : cpts_(cpts), end_(cpts.size()) {}
+    // marks_are_letters: qwen35 matches [\p{L}\p{M}]; qwen2 (Kolibri) matches \p{L} only, so a mark is a symbol there
+    Qwen35Splitter(const std::vector<uint32_t>& cpts, bool marks_are_letters)
+        : cpts_(cpts), end_(cpts.size()), letter_(marks_are_letters ? (F_LETTER | F_MARK) : F_LETTER) {}
 
     // Word lengths in code points
     std::vector<size_t> run() {
@@ -145,9 +147,9 @@ private:
         const uint32_t c = cpt(pos_);
         const uint16_t f = flags(pos_);
         if (c == '\r' || c == '\n' || (f & F_NUMBER)) return false;
-        if (!(f & (F_LETTER | F_MARK)) && !(flags(pos_ + 1) & (F_LETTER | F_MARK))) return false;
+        if (!(f & letter_) && !(flags(pos_ + 1) & letter_)) return false;
         size_t p = pos_ + 1;
-        while (flags(p) & (F_LETTER | F_MARK)) p++;
+        while (flags(p) & letter_) p++;
         emit(p);
         return true;
     }
@@ -164,9 +166,9 @@ private:
         const uint16_t f = flags(pos_);
         size_t p = pos_;
         uint16_t f2 = c == ' ' ? flags(p + 1) : f;
-        if ((f2 & (F_WS | F_LETTER | F_MARK | F_NUMBER)) || !f) return false;
+        if ((f2 & (F_WS | letter_ | F_NUMBER)) || !f) return false;
         p += (c == ' ');
-        while (!(f2 & (F_WS | F_LETTER | F_MARK | F_NUMBER)) && f2) f2 = flags(++p);
+        while (!(f2 & (F_WS | letter_ | F_NUMBER)) && f2) f2 = flags(++p);
         while (is_newline(cpt(p))) p++;
         emit(p);
         return true;
@@ -187,11 +189,13 @@ private:
 
     const std::vector<uint32_t>& cpts_;
     const size_t end_;
+    const uint16_t letter_;
     size_t pos_ = 0, prev_ = 0;
     std::vector<size_t> lens_;
 };
 
-std::vector<size_t> split_qwen35(const std::vector<uint32_t>& cpts) { return Qwen35Splitter(cpts).run(); }
+std::vector<size_t> split_qwen35(const std::vector<uint32_t>& cpts) { return Qwen35Splitter(cpts, true).run(); }
+std::vector<size_t> split_qwen2(const std::vector<uint32_t>& cpts) { return Qwen35Splitter(cpts, false).run(); }
 
 // The pre-tokenizers (tokenizer.ggml.pre) this build has; a new model family with another regex adds a row
 struct PreTokenizer {
@@ -200,10 +204,8 @@ struct PreTokenizer {
     bool ignore_merges;  // a word that is a token on its own is emitted as that token, without merging (llama.cpp)
 };
 constexpr PreTokenizer kPreTokenizers[] = {
-    {"qwen35", split_qwen35, false},
-    {"pixtral", split_pixtral, true},
-    {"tekken", split_pixtral, true},
-    {"inkling2", split_gpt4o, true},
+    {"qwen35", split_qwen35, false}, {"qwen2", split_qwen2, false},   {"pixtral", split_pixtral, true},
+    {"tekken", split_pixtral, true}, {"inkling2", split_gpt4o, true},
 };
 
 const PreTokenizer& pre_tokenizer_for(const std::string& pre) {

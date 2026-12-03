@@ -204,4 +204,25 @@ std::vector<float> swiglu_expert(const TensorInfo& gate, const TensorInfo& up, c
     return out;
 }
 
+// Round to the nearest even E4M3 (finite, no NaN) for 0 <= v <= 448: the spacing is 2^-9 below 2^-6, else 2^(e-3)
+float e4m3_round(float v) {
+    if (!(v > 0.0f)) return 0.0f;
+    const int e = std::max(-6, (int)std::floor(std::log2(v)));
+    const float step = std::ldexp(1.0f, e - 3);
+    return std::min(448.0f, std::nearbyint(v / step) * step);
+}
+
+void nvfp4_round(float* x, int64_t n) {
+    for (int64_t b = 0; b + 16 <= n; b += 16) {
+        float amax = 0;
+        for (int i = 0; i < 16; i++) amax = std::max(amax, std::fabs(x[b + i]));
+        const float scale = e4m3_round(std::min(448.0f, std::max(amax / 6.0f, 0x1p-9f)));
+        for (int i = 0; i < 16; i++) {
+            const float a = std::min(std::fabs(x[b + i] / scale), 6.0f);
+            const float step = a < 2.0f ? 0.5f : a < 4.0f ? 1.0f : 2.0f;
+            x[b + i] = std::copysign(std::nearbyint(a / step) * step, x[b + i]) * scale;
+        }
+    }
+}
+
 }  // namespace tona::ref

@@ -428,7 +428,8 @@ float bf16_to_fp32(uint16_t h) {
 }
 
 bool dequant_supported(uint32_t type) {
-    static constexpr uint32_t kTypes[] = {0, 1, 8, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 30, 40, 42, 1018, 1019};
+    static constexpr uint32_t kTypes[] = {0,  1,  8,  12, 13, 14, 16, 17, 18,   19,
+                                          20, 21, 22, 23, 29, 30, 40, 42, 1018, 1019};
     return std::find(std::begin(kTypes), std::end(kTypes), type) != std::end(kTypes);
 }
 

@@ -53,6 +53,7 @@ static std::vector<int> scale_offsets(uint32_t type) {
             return {208};  // Q6_K: d at the end
         case 0:
         case 1:
+        case 29:  // IQ1_M: no d; the f16 scale sits in the top nibbles of the four scale words (set_iq1m_scale)
         case 30:
             return {};
         default:
@@ -79,8 +80,18 @@ static void random_float_block(uint32_t t, std::vector<uint8_t>& buf, int n, std
     }
 }
 
+// IQ1_M: nibble j of the f16 super-scale is the top nibble of scale word j (bytes 48 to 55 of the block)
+static void set_iq1m_scale(uint8_t* block, uint16_t h) {
+    for (int j = 0; j < 4; j++) {
+        uint16_t w;
+        std::memcpy(&w, block + 48 + 2 * j, 2);
+        w = (uint16_t)((w & 0x0fff) | (((h >> (4 * j)) & 0xf) << 12));
+        std::memcpy(block + 48 + 2 * j, &w, 2);
+    }
+}
+
 static void check_random_blocks(std::mt19937_64& rng) {
-    const uint32_t types[] = {0, 1, 8, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 30, 40, 42};
+    const uint32_t types[] = {0, 1, 8, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 29, 30, 40, 42};
     for (uint32_t t : types) {
         const tona::GgmlTypeInfo* ti = tona::ggml_type_info(t);
         const int blocks = 64;
@@ -91,6 +102,13 @@ static void check_random_blocks(std::mt19937_64& rng) {
             for (int off : scale_offsets(t)) {
                 _Float16 h = (_Float16)std::uniform_real_distribution<float>(-2, 2)(rng);
                 std::memcpy(&buf[(size_t)b * ti->block_bytes + off], &h, 2);
+            }
+        if (t == 29)
+            for (int b = 0; b < blocks; b++) {
+                const _Float16 h = (_Float16)std::uniform_real_distribution<float>(-2, 2)(rng);
+                uint16_t bitsh;
+                std::memcpy(&bitsh, &h, 2);
+                set_iq1m_scale(&buf[(size_t)b * ti->block_bytes], bitsh);
             }
         compare("random", t, buf.data(), (int64_t)blocks * ti->block_elems);
     }

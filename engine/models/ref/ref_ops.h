@@ -83,4 +83,8 @@ Routing route_softmax_topk(const std::vector<float>& logits, int64_t n_used);
 std::vector<float> swiglu_expert(const TensorInfo& gate, const TensorInfo& up, const TensorInfo& down, const float* x,
                                  int64_t expert);
 
+// Round to NVFP4 (E2M1 values, one E4M3 scale per 16 values, nearest even, saturate at 6), in place (Kolibri QAT)
+float e4m3_round(float v);
+void nvfp4_round(float* x, int64_t n);
+
 }  // namespace tona::ref

@@ -1,0 +1,27 @@
+// Kolibri 1.1 (kolibri1) in the HIP backend: program, megakernel, shape check and prefill sequence.
+#include <memory>
+
+#include "backends/hip/kernels/prefill_run.h"
+#include "backends/hip/models/kolibri1/kernel_set.h"
+#include "backends/hip/models/kolibri1/prefill.h"
+#include "backends/hip/models/kolibri1/program.h"
+#include "backends/hip/runtime/arch_registry.h"
+#include "models/kolibri1/kolibri1.h"
+
+namespace tona::gpu {
+
+namespace {
+
+std::unique_ptr<ArchProgram> program(ProgramBuilder& pb) { return std::make_unique<Kolibri1Program>(pb); }
+
+const KernelSet& kernels(const ModelBase&) { return kolibri1_kernels(); }
+
+void check_shapes(const ModelBase& m, const backend::ExpertLayout& experts) {
+    kolibri1_check_shapes(model_as<Kolibri1Model>(m), experts);
+}
+
+}  // namespace
+
+void register_kolibri1() { add_arch({ArchId::Kolibri1, program, kernels, check_shapes, kolibri1_prefill_sequence}); }
+
+}  // namespace tona::gpu

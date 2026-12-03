@@ -47,6 +47,17 @@ inline int route_sigmoid(const float* r, const float* bias, int E, float* score,
     return bad;
 }
 
+// Raw-logit sigmoid policy (Kolibri 1.1): score[e] = sigmoid(r[e]), key[e] = clean(r[e]) + bias[e]
+inline int route_sigmoid_raw(const float* r, const float* bias, int E, float* score, float* key) {
+    int bad = 0;
+    for (int e = 0; e < E; e++) {
+        bad += !(r[e] == r[e]) || r[e] == INFINITY;
+        score[e] = sigmoid_route::score(r[e]);
+        key[e] = sigmoid_route::key_raw(r[e], bias ? bias[e] : 0.0f);
+    }
+    return bad;
+}
+
 // The k best experts by p, descending; on a tie the smaller index first (the order partial_sort gave with that
 // comparison, which is a strict total order, so the result is the same). One pass over p: an expert enters only when
 // it beats the current k-th, which most do not; k >= 1. idx[k..E) is not written. p must not contain NaN (route_softmax

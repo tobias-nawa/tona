@@ -48,7 +48,7 @@ public:
           umax_(s.umax),
           policy_(s.policy),
           p_((size_t)s.nb * s.n_expert),
-          key_(s.policy.gate == Gate::Sigmoid ? (size_t)s.nb * s.n_expert : 0),
+          key_(s.policy.gate != Gate::Softmax ? (size_t)s.nb * s.n_expert : 0),
           idx_((size_t)s.nb * s.n_expert),
           u_of_(s.n_expert, -1) {}
 
@@ -72,9 +72,10 @@ public:
     int rank_token(int b, const float* r, Resident&& resident) {
         float* p = p_.data() + (size_t)b * E_;
         int* idx = idx_.data() + (size_t)b * E_;
-        if (policy_.gate == Gate::Sigmoid) {
+        if (policy_.gate == Gate::Sigmoid || policy_.gate == Gate::SigmoidRaw) {
             float* key = key_.data() + (size_t)b * E_;
-            const int bad = route_sigmoid(r, policy_.bias, E_, p, key);
+            const int bad = policy_.gate == Gate::SigmoidRaw ? route_sigmoid_raw(r, policy_.bias, E_, p, key)
+                                                             : route_sigmoid(r, policy_.bias, E_, p, key);
             route_top(key, E_, ne_, idx);
             return bad;
         }
@@ -173,8 +174,9 @@ private:
         for (int k = 0; k < ne_ && idx[k] >= 0; k++) {
             const int e = idx[k];
             if (u_of_[e] < 0) u_of_[e] = (int)uni_.size(), uni_.push_back(e);
-            ew[b * umax_ + u_of_[e]] =
-                sigmoid ? sigmoid_route::weight(p[e], fsum, policy_.scale) : (float)(p[e] / wsum);
+            ew[b * umax_ + u_of_[e]] = policy_.gate == Gate::SigmoidRaw ? p[e] * policy_.scale
+                                       : sigmoid ? sigmoid_route::weight(p[e], fsum, policy_.scale)
+                                                 : (float)(p[e] / wsum);
             umask[u_of_[e]] |= 1u << b;
         }
     }
