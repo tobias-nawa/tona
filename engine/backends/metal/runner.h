@@ -71,6 +71,11 @@ public:
     int slot() const { return cur_; }
     void use(int s);
     const SeqLayout& layout() const { return layout_; }
+    size_t slot_kv_bytes(int s) const {
+        const int64_t cap = slots_[s]->st.kv_cap;
+        return (size_t)cap * layout_.kv_row() +
+               (size_t)layout_.n_qsa * ((size_t)(cap / layout_.idx_block) + 32) * layout_.pool;
+    }
     uint64_t router_nans() const { return nans_; }
     bool nan_reported() const { return nan_reported_; }
 
@@ -107,6 +112,10 @@ private:
                     const ChunkTimes& t);
     void blit(const Recurrent& from, Recurrent& to);
     void check_idle(const char* what) const;
+    void ensure_slot_kv(Slot& s, int64_t needed_pos) {
+        const int64_t live = std::max(s.pos, s.snap ? s.snap_pos : int64_t(0));
+        ensure_seq_kv(dev_, s.st, m_.hp(), needed_pos, max_ctx_, live);
+    }
     void save_hpass(Slot& s, int nb, int row0 = 0);
     const float* trunk_h(const Slot& s, int64_t q, bool& stale) const;
     void mtp_pass(Slot& s, const int32_t* toks, const float* const* hs, const MtpPassIn& in);

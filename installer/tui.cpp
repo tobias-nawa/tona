@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "core/pkgs.h"
+#include "core/preflight.h"
 #include "ftxui/screen/terminal.hpp"
 #include "tui_widgets.h"
 
@@ -20,7 +21,15 @@ Wizard::Wizard(Start start, Options opts, Target target)
     pk_ = check_packages(st_.h, st_.module ? st_.module->packages(st_.h) : std::vector<Package>{}, target_.release);
     server_only_ = s().use == "server";
     priority_ = priority_from_id(s().priority);
-    if (!st_.module) view_ = View::NoGpu;
+    if (!st_.module) {
+        view_ = View::NoGpu;
+    } else {
+        const auto checks = preflight_checks(st_.h, st_.module, st_.match, s().port);
+        bool warn = false;
+        for (const Note& n : st_.module->check(st_.h, s())) warn |= n.warn;
+        show_machine_ = !preflight_all_ok(checks) || warn;
+        page_ = show_machine_ ? Page::Machine : Page::Tasks;
+    }
 }
 
 Wizard::~Wizard() {
@@ -30,24 +39,22 @@ Wizard::~Wizard() {
 std::string Wizard::page_name(Page p) const {
     switch (p) {
         case Page::Machine:
-            return "Machine";
+            return "Hardware";
         case Page::Tasks:
-            return "Tasks";
-        case Page::Languages:
-            return "Languages";
+            return "1 Tasks & Languages";
         case Page::Models:
-            return "Models";
-        case Page::Room:
-            return "Room";
-        case Page::Go:
-            return "Go";
+            return "2 Models";
+        case Page::Options:
+            return "3 Options";
+        case Page::Review:
+            return "4 Review";
     }
     return "";
 }
 
 Element Wizard::crumbs() {
     Elements parts;
-    for (Page p : page_order(st_.selection)) {
+    for (Page p : page_order(st_.selection, show_machine_)) {
         if (!parts.empty()) parts.push_back(ui::dim(" › "));
         parts.push_back(p == page_ ? ui::pill(page_name(p)) : ui::dim(page_name(p)));
     }
@@ -56,13 +63,13 @@ Element Wizard::crumbs() {
 
 Element Wizard::frame(const Element& content, Element keys) {
     // while the steps run and after them the pages are behind us: no step count of the pages, no crumbs
-    if (installing_ && page_ == Page::Go && view_ == View::Pages) {
+    if (installing_ && page_ == Page::Review && view_ == View::Pages) {
         const auto [head, tail] = run_header();
         Element top = finishing_now() ? ui::spread_good(head, tail, cols_) : ui::spread(head, tail, cols_);
         return vbox(
             {std::move(top), ui::rule(), content | size(HEIGHT, EQUAL, rows_ - 4), ui::rule(), std::move(keys)});
     }
-    const std::vector<Page> order = page_order(st_.selection);
+    const std::vector<Page> order = page_order(st_.selection, show_machine_);
     const auto at = std::find(order.begin(), order.end(), page_);
     const std::string step = std::format("{}/{}", at - order.begin() + 1, order.size());
     return vbox({ui::spread("Set up Tona", "tona setup  " + step, cols_), crumbs(), ui::rule(),
@@ -97,14 +104,12 @@ Element Wizard::body() {
             return machine_body();
         case Page::Tasks:
             return tasks_body();
-        case Page::Languages:
-            return languages_body();
         case Page::Models:
             return models_body();
-        case Page::Room:
-            return room_body();
-        case Page::Go:
-            return go_body();
+        case Page::Options:
+            return options_body();
+        case Page::Review:
+            return review_body();
     }
     return ui::blank();
 }
@@ -121,13 +126,12 @@ enum KeyLine {
     kFailed,
     kMachine,
     kTasks,
-    kLanguages,
     kModels,
     kSearch,
-    kRoom,
-    kGoReady,
-    kGoRunning,
-    kGoDone,
+    kOptions,
+    kReviewReady,
+    kReviewRunning,
+    kReviewDone,
     kFinish
 };
 
@@ -140,8 +144,7 @@ const std::vector<ui::KeyHint>& hints_for(int k) {
         {{"↑↓", "choose"}, {"Enter", "take"}, {"p", "check again"}, {"Esc", "back"}, {"?", "help"}},
         {{"↑↓", "choose"}, {"Enter", "run"}, {"l", "log"}, {"?", "help"}},
         {{"Enter", "next"}, {"?", "help"}, {"q", "quit"}},
-        {{"↑↓", "choose"}, {"Space", "on/off"}, {"Enter", "next"}, {"Esc", "back"}, {"?", "help"}},
-        {{"←↑↓→", "choose"}, {"Space", "on/off"}, {"Enter", "next"}, {"Esc", "back"}, {"?", "help"}},
+        {{"←↑↓→", "choose"}, {"Space", "on/off"}, {"Enter", "next"}, {"?", "help"}},
         {{"↑↓", "move"},
          {"Space", "on/off"},
          {"/", "search"},
@@ -152,9 +155,9 @@ const std::vector<ui::KeyHint>& hints_for(int k) {
          {"?", "help"}},
         {{"", "type to search"}, {"↑↓", "choose"}, {"Enter", "keep"}, {"Esc", "clear"}},
         {{"↑↓", "row"}, {"←→", "choice"}, {"e", "more"}, {"Enter", "next"}, {"Esc", "back"}, {"?", "help"}},
-        {{"Enter", "start"}, {"e", "more"}, {"Esc", "back"}, {"?", "help"}},
+        {{"Enter", "install"}, {"e", "more"}, {"Esc", "back"}, {"?", "help"}},
         {{"l", "log"}, {"Ctrl+C", "ends after the step; a download resumes where it left off"}},
-        {{"Enter", "finish"}, {"l", "log"}},
+        {{"Enter", "finish"}, {"k", "key"}, {"l", "log"}},
         {{"↑↓", "choose"}, {"Space", "on/off"}, {"Enter", "apply"}},
     };
     return kTable[k];
@@ -168,16 +171,14 @@ int Wizard::page_keys() const {
             return kMachine;
         case Page::Tasks:
             return kTasks;
-        case Page::Languages:
-            return kLanguages;
         case Page::Models:
             return kModels;
-        case Page::Room:
-            return kRoom;
-        case Page::Go:
+        case Page::Options:
+            return kOptions;
+        case Page::Review:
             break;
     }
-    return !installing_ ? kGoReady : finishing_now() ? kFinish : finished_ ? kGoDone : kGoRunning;
+    return !installing_ ? kReviewReady : finishing_now() ? kFinish : finished_ ? kReviewDone : kReviewRunning;
 }
 
 Element Wizard::keys_element() {
@@ -210,7 +211,7 @@ Element Wizard::keys_element() {
 
 // The installation thread cannot touch the view; the screen follows its flag here
 void Wizard::sync_view() {
-    if (fetch_failed_ && finished_ && page_ == Page::Go && view_ == View::Pages) view_ = View::Failed, cursor_ = 0;
+    if (fetch_failed_ && finished_ && page_ == Page::Review && view_ == View::Pages) view_ = View::Failed, cursor_ = 0;
 }
 
 Element Wizard::render() {
@@ -232,17 +233,21 @@ std::vector<int> Wizard::task_rows() const {
 void Wizard::enter_page(Page p) {
     page_ = p, cursor_ = 0, message_.clear(), view_ = View::Pages;
     if (p == Page::Models) list_ = list::ListState{};
-    if (p == Page::Room) room_changed();
-    if (p == Page::Go) plan_ = plan_steps(st_.h, s(), target_);
+    if (p == Page::Options) options_changed();
+    if (p == Page::Review) plan_ = plan_steps(st_.h, s(), target_);
 }
 
-// Per language once: a later visit to the language page keeps what the user switched off on the model page
+// Per language once: a later visit keeps what the user switched off on the model page
 void Wizard::adopt_language_models() {
     Selection fresh = st_.selection;
     fresh.languages.clear();
     for (const std::string& l : st_.selection.languages)
         if (!contains(seen_languages_, l)) fresh.languages.push_back(l);
+    fresh.knowledge_languages.clear();
+    for (const std::string& l : st_.selection.knowledge_languages)
+        if (!contains(seen_knowledge_languages_, l)) fresh.knowledge_languages.push_back(l);
     seen_languages_ = st_.selection.languages;
+    seen_knowledge_languages_ = st_.selection.knowledge_languages;
     const std::string dir = models_dir_of(target_);
     for (const std::string& id : proposed_models(fresh, st_.match.cls)) {
         if (contains(st_.selection.models, id)) continue;
@@ -257,9 +262,12 @@ void Wizard::adopt_language_models() {
 }
 
 void Wizard::forward() {
-    if (page_ == Page::Tasks && st_.selection.tasks.empty()) {
-        message_ = "Choose at least one task.";
-        return;
+    if (page_ == Page::Tasks) {
+        if (st_.selection.tasks.empty()) {
+            message_ = "Choose at least one task.";
+            return;
+        }
+        adopt_language_models();
     }
     if (page_ == Page::Models) {
         if (st_.selection.models.empty()) {
@@ -270,13 +278,13 @@ void Wizard::forward() {
         check_space();
         if (view_ == View::NoSpace) return;
     }
-    if (page_ == Page::Languages) adopt_language_models();
-    if (page_ != Page::Go) enter_page(next_page(page_, st_.selection));
+    if (page_ != Page::Review) enter_page(next_page(page_, st_.selection, show_machine_));
 }
 
 void Wizard::back() {
     if (installing_ && !finished_) return;
-    if (page_ != Page::Machine) enter_page(prev_page(page_, st_.selection));
+    const Page first = page_order(st_.selection, show_machine_).front();
+    if (page_ != first) enter_page(prev_page(page_, st_.selection, show_machine_));
 }
 
 // Keys with the same meaning on every page and state
@@ -327,7 +335,7 @@ bool Wizard::on_event(const Event& e) {
     sync_view();
     const Dimensions d = Terminal::Size();
     if (d.dimx < ui::kWidth || d.dimy < ui::kHeight) return e == Event::Character('q') ? (leave(), true) : true;
-    if (editing_) return key_advanced(e);
+    if (editing_) return view_ == View::Advanced ? key_advanced(e) : key_options(e);
     if (searching()) return key_models(e);  // q and ? are text in the search field
     if (key_common(e)) return true;
     if (view_ != View::Pages) return on_view_event(e);
@@ -337,14 +345,12 @@ bool Wizard::on_event(const Event& e) {
             return true;
         case Page::Tasks:
             return key_tasks(e);
-        case Page::Languages:
-            return key_languages(e);
         case Page::Models:
             return key_models(e);
-        case Page::Room:
-            return key_room(e);
-        case Page::Go:
-            return key_go(e);
+        case Page::Options:
+            return key_options(e);
+        case Page::Review:
+            return key_review(e);
     }
     return false;
 }

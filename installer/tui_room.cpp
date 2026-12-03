@@ -5,6 +5,8 @@
 #include <cstdlib>
 #include <format>
 #include <functional>
+#include <initializer_list>
+#include <string_view>
 
 #include "core/context_plan.h"
 #include "core/describe.h"
@@ -18,7 +20,16 @@ namespace tona::install {
 
 namespace {
 
-constexpr int kBarWidth = 48;
+std::string radios(std::initializer_list<std::string_view> labels, int selected) {
+    std::string out;
+    int i = 0;
+    for (std::string_view label : labels) {
+        if (i) out += "  ";
+        out += ui::radio(i == selected) + " " + std::string(label);
+        ++i;
+    }
+    return out;
+}
 
 std::string radios(const std::vector<std::string>& labels, int selected) {
     std::string out;
@@ -83,51 +94,32 @@ std::string on_off(bool b) { return b ? ui::box(true) + " " + "on" : ui::box(fal
 
 }  // namespace
 
-// The speed of every chosen model under the agents and context chosen above, one line each. The field is one for all
-// models; "auto" is planned per model (its own pinning limit), so the sizes may differ. A conversation's own `tona use`
-// plans "auto" again for the model it switches to (client/control.cpp).
-std::string Wizard::speed_line() const {
-    std::string out = "Decode on " + this_machine(st_.h.os == "macos") + ", estimated";
-    for (const std::string& id : models_of(s())) {
-        Settings t = s();
-        t.model = id;
-        if (t.ctx_auto && st_.module) t.ctx = st_.module->auto_context(t);
-        const Estimate e = st_.module ? st_.module->estimate(st_.h, t, id) : Estimate{};
-        const offer::ModelCard* card = offer::model_card(id);
-        std::string line = std::format("  {}{} x {}   {}", ui::pad(card ? card->name : id, 8), t.seqs,
-                                       context_text(t.ctx), load_speed_text(e));
-        if (!t.ctx_auto && e.decode.hi > 0 && !e.pinned) line += ": experts not pinned, try auto";
-        out += "\n" + line;
-    }
-    return out;
-}
-
-void Wizard::room_changed() {
+void Wizard::options_changed() {
     if (!target_.release) s().network = false;  // the checkout's scripts do not read a host
+    if (s().network) s().api_key = true;        // security: LAN access always requires an API key
     apply_room(s(), room_plan(st_.h, server_only_, priority_, s().vram_gb), server_only_, priority_);
     resolve_context(st_.module, s());
 }
 
-// The rows in the order of the page
-enum class Row { Use, Access, Port, Login, Tight };
+// The five options in the order of the page
+enum class Row { Login, IdleUnload, Access, Port, ApiKey };
 
-std::vector<Row> room_rows() { return {Row::Use, Row::Access, Row::Port, Row::Login, Row::Tight}; }
+std::vector<Row> option_rows_order() { return {Row::Login, Row::IdleUnload, Row::Access, Row::Port, Row::ApiKey}; }
 
-// One line for the row under the cursor; the long explanations are behind `e`
-std::string room_help(Row row) {
+std::string option_help(Row row) {
     switch (row) {
-        case Row::Use:
-            return "A server dedicated to Tona may take more of the memory.";
-        case Row::Access:
-            return "Without a key every program on this machine can use the engine; other machines need one.";
-        case Row::Port:
-            return "Type digits or use the arrows; the page checks the port as you go.";
         case Row::Login:
-            return "The server then starts at login and holds its memory.";
-        case Row::Tight:
+            return "Off by default; tona and tona-app start the server automatically when needed.";
+        case Row::IdleUnload:
+            return "Frees VRAM after idle. Off keeps the model warm for instant replies.";
+        case Row::Access:
+            return "Local only binds 127.0.0.1. Network / LAN binds 0.0.0.0 and requires an API key.";
+        case Row::Port:
+            return "Type digits or use the arrows; default 8662.";
+        case Row::ApiKey:
             break;
     }
-    return "Controls VRAM reserve, elastic shrink and preemption when memory gets tight.";
+    return "Local API key saved in ~/.config/tona/api-key. Required when Network / LAN is enabled.";
 }
 
 // Cached port probe so key presses do not stall for a second on an unresponsive port
@@ -151,26 +143,6 @@ Element port_value_el(int port, bool here) {
     return hbox({ui::plain(num), state == PortState::Busy ? ui::warn(status) : ui::good(status)});
 }
 
-// Two-line bars (label + blue/dim bar, then legend with matching swatches underneath)
-Elements room_bars(const RoomPlan& r) {
-    Elements out;
-    out.push_back(hbox({ui::dim(ui::pad(std::format("Memory {:g} GB", r.ram_total), 15)),
-                        ui::bar_el({r.tona, r.programs, r.system}, kBarWidth)}));
-    out.push_back(hbox({ui::plain(ui::pad("", 15)), ui::swatch("█", true),
-                        ui::plain(std::format(" Tona {:g} GB   ", std::round(r.tona))), ui::swatch("▒", false),
-                        ui::dim(std::format(" your programs {:g} GB   ", std::round(r.programs))),
-                        ui::swatch("░", false), ui::dim(std::format(" system {:g} GB", std::round(r.system)))}));
-    if (!r.unified && r.vram_total > 0) {
-        out.push_back(hbox({ui::dim(ui::pad(std::format("Video {:g} GB", r.vram_total), 15)),
-                            ui::bar_el({r.vram_tona, r.vram_screen}, kBarWidth)}));
-        out.push_back(
-            hbox({ui::plain(ui::pad("", 15)), ui::swatch("█", true),
-                  ui::plain(std::format(" Tona {:g} GB   ", std::round(r.vram_tona * 10) / 10)), ui::swatch("▒", false),
-                  ui::dim(std::format(" screen {:g} GB", std::round(r.vram_screen * 10) / 10))}));
-    }
-    return out;
-}
-
 // Digits type a port, Backspace deletes, Esc drops it, any other key keeps it and does its own work (Enter, `e`, the
 // arrows); true if the key was used up
 bool port_key(const Event& e, bool& editing, std::string& edit, int& port) {
@@ -186,43 +158,32 @@ bool port_key(const Event& e, bool& editing, std::string& edit, int& port) {
     return e == Event::Return;  // Enter only keeps the number; other keys go on to their own work
 }
 
-Element Wizard::room_body() {
-    const RoomPlan r = room_plan(st_.h, server_only_, priority_, s().vram_gb);
-    const bool mac = st_.h.os == "macos";
-    const std::vector<Row> rows = room_rows();
+Element Wizard::options_body() {
+    const std::vector<Row> rows = option_rows_order();
     const auto is_at = [&](Row id) { return rows[static_cast<size_t>(cursor_)] == id; };
     const auto row_el = [&](Row id, const std::string& label, Element val) {
         const bool here = is_at(id);
         return ui::highlight(hbox({ui::plain(ui::cursor(here) + ui::pad(label, 20)), std::move(val)}), here);
     };
-    const auto row = [&](Row id, const std::string& label, const std::string& value) {
-        return row_el(id, label, ui::plain(value));
+    const auto toggle_val = [&](Row id, bool on, const std::string& note) {
+        const std::string head = on_off(on) + "  ";
+        return is_at(id) ? ui::plain(head + note) : hbox({ui::plain(head), ui::dim(note)});
     };
-    Elements l = {ui::title("What for")};
-    l.push_back(
-        row(Row::Use, "Use", radios({"I work on " + this_machine(mac), "only for Tona, a server"}, server_only_)));
-    l.push_back(row(Row::Access, "Access",
-                    radios({this_machine(mac) + " only", other_machines(mac) + ", with a key"}, s().network ? 1 : 0)));
+    Elements l = {ui::title("Options — safe defaults pre-selected (press Enter to keep)"), ui::blank()};
+    l.push_back(row_el(Row::Login, "Start at login",
+                       toggle_val(Row::Login, s().service, "starts automatically when you run tona or tona-app")));
+    l.push_back(row_el(Row::IdleUnload, "Unload when idle",
+                       toggle_val(Row::IdleUnload, s().idle_unload, "frees VRAM after idle (off = stays warm)")));
+    l.push_back(ui::blank());
+    l.push_back(row_el(Row::Access, "Server access",
+                       ui::plain(radios({"Local only (127.0.0.1)", "Network / LAN (0.0.0.0)"}, s().network ? 1 : 0))));
     l.push_back(
         row_el(Row::Port, "Port", editing_ ? ui::plain(edit_ + "_") : port_value_el(s().port, is_at(Row::Port))));
-    l.push_back(row_el(Row::Login, "At login",
-                       is_at(Row::Login) ? ui::plain(ui::box(s().service) + " start the server (then it holds memory)")
-                                         : hbox({ui::plain(ui::box(s().service) + " start the server "),
-                                                 ui::dim("(then it holds memory)")})));
+    const std::string key_note = s().network ? "required for Network access" : "local key in ~/.config/tona/api-key";
+    l.push_back(row_el(Row::ApiKey, "API key", toggle_val(Row::ApiKey, s().api_key || s().network, key_note)));
     l.push_back(ui::blank());
-    l.push_back(ui::title("How much"));
-    const std::string tight_radios = radios({"work first", "balanced", "Tona first"}, static_cast<int>(priority_));
-    l.push_back(row(Row::Tight, "When it gets tight", tight_radios));
-    if (models_of(s()).size() <= 2 || message_.empty()) l.push_back(ui::blank());
-    for (Element& b : room_bars(r)) l.push_back(std::move(b));
-    const std::string speed = speed_line();
-    for (size_t at = 0, end; at < speed.size(); at = end + 1) {
-        end = std::min(speed.find('\n', at), speed.size());
-        l.push_back(at == 0 ? ui::dim(speed.substr(at, end - at)) : ui::plain(speed.substr(at, end - at)));
-    }
-    l.push_back(ui::dim("More agents work automatically; idle ones park in RAM/SSD (press e to tune)."));
-    if (l.size() < static_cast<size_t>(ui::kBody - (message_.empty() ? 0 : 1)))
-        l.push_back(ui::dim(room_help(rows[static_cast<size_t>(cursor_)])));
+    l.push_back(ui::dim(option_help(rows[static_cast<size_t>(cursor_)])));
+    l.push_back(ui::dim("Press e for advanced engine tuning (RAM, VRAM, context, agents)."));
     if (!message_.empty()) l.push_back(ui::warn(message_));
     return vbox(l);
 }
@@ -237,38 +198,42 @@ static void change_context(Settings& s, const Limits& l, int dir) {
 }
 
 // The left and right arrows (dir) and the space bar change the answer of the row under the cursor
-void Wizard::change_room_row(int dir) {
-    const bool mac = st_.h.os == "macos";
-    switch (room_rows()[static_cast<size_t>(cursor_)]) {
-        case Row::Use:
-            server_only_ = !server_only_;
+void Wizard::change_option_row(int dir) {
+    message_.clear();
+    switch (option_rows_order()[static_cast<size_t>(cursor_)]) {
+        case Row::Login:
+            s().service = !s().service;
+            break;
+        case Row::IdleUnload:
+            s().idle_unload = !s().idle_unload;
             break;
         case Row::Access:
-            if (target_.release)
+            if (target_.release) {
                 s().network = !s().network;
-            else
-                message_ = "Other " + std::string(mac ? "computers" : "PCs") +
-                           ": only with the installed release, not in a checkout.";
+                if (s().network) s().api_key = true;
+            } else {
+                message_ = "Network / LAN: only with the installed release, not in a checkout.";
+            }
             break;
         case Row::Port:
             s().port = std::clamp(s().port + dir, 1024, 65535);
             break;
-        case Row::Login:
-            s().service = !s().service;
-            break;
-        case Row::Tight:
-            priority_ = static_cast<Priority>((static_cast<int>(priority_) + dir + 3) % 3);
+        case Row::ApiKey:
+            if (s().network && s().api_key)
+                message_ = "API key is required when Network access is enabled.";
+            else
+                s().api_key = !s().api_key;
             break;
     }
-    room_changed();
+    options_changed();
 }
 
-bool Wizard::key_room(const Event& e) {
-    const std::vector<Row> rows = room_rows();
+bool Wizard::key_options(const Event& e) {
+    const std::vector<Row> rows = option_rows_order();
     if (rows[static_cast<size_t>(cursor_)] == Row::Port && port_key(e, editing_, edit_, s().port)) return true;
     if (ui::is_down(e) && cursor_ + 1 < static_cast<int>(rows.size())) return ++cursor_, true;
     if (ui::is_up(e) && cursor_ > 0) return --cursor_, true;
-    if (ui::is_left(e) || ui::is_right(e) || ui::is_space(e)) return change_room_row(ui::is_left(e) ? -1 : 1), true;
+    if (ui::is_left(e) || ui::is_right(e) || ui::is_space(e)) return change_option_row(ui::is_left(e) ? -1 : 1), true;
     if (e == Event::Character('e')) return view_ = View::Advanced, adv_cursor_ = 0, true;
     if (e == Event::Return) return forward(), true;
     if (ui::is_back(e)) return back(), true;

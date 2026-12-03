@@ -2,6 +2,8 @@
 #include <stdexcept>
 
 #include "backends/cuda/seq.h"
+#include "base/env.h"
+#include "core/memory/kv_dynamic.h"
 #include "core/memory/snap_layout.h"
 
 namespace tona::cuda {
@@ -28,6 +30,8 @@ Recurrent alloc_recurrent(const SeqLayout& l) {
     }
     return r;
 }
+
+int64_t kv_step_init_env() { return env::integer("TONA_KV_STEP_INIT", backend::kDefaultKvStepInit); }
 
 }  // namespace
 
@@ -99,13 +103,51 @@ SeqState make_seq(const Qwen35Hparams& h, const SeqLayout& l, int64_t max_ctx, c
     s.saved = alloc_recurrent(l);
     s.kv_k.resize(l.n_attn);
     s.kv_v.resize(l.n_attn);
-    const size_t kv_bytes = static_cast<size_t>(max_ctx) * l.kv_half_one;
+    s.kv_cap = backend::kv_step_init(max_ctx, kv_step_init_env());
+    const size_t kv_bytes = static_cast<size_t>(s.kv_cap) * l.kv_half_one;
     for (uint32_t i = 0; i < l.n_attn; ++i) {
         s.kv_k[i].alloc(kv_bytes);
         s.kv_v[i].alloc(kv_bytes);
     }
     clear_seq(s, st);
     return s;
+}
+
+bool ensure_seq_kv(SeqState& s, const SeqLayout& l, int64_t needed_pos, int64_t max_ctx, cudaStream_t st) {
+    if (needed_pos <= s.kv_cap || l.n_attn == 0) return false;
+    const int64_t new_cap = backend::kv_next_step(s.kv_cap, needed_pos, max_ctx, kv_step_init_env());
+    if (new_cap <= s.kv_cap) return false;
+    const int64_t live_pos = std::min(s.kv_cap, std::max(s.pos, s.has_saved ? s.snap_pos : int64_t(0)));
+    const size_t new_bytes = static_cast<size_t>(new_cap) * l.kv_half_one;
+    const size_t copy_bytes = static_cast<size_t>(std::max<int64_t>(0, live_pos)) * l.kv_half_one;
+    for (uint32_t i = 0; i < l.n_attn; ++i) {
+        DevBuf nk(new_bytes);
+        DevBuf nv(new_bytes);
+        if (copy_bytes > 0) {
+            cuda_check(cudaMemcpyAsync(nk.raw(), s.kv_k[i].raw(), copy_bytes, cudaMemcpyDeviceToDevice, st),
+                       "grow kv_k");
+            cuda_check(cudaMemcpyAsync(nv.raw(), s.kv_v[i].raw(), copy_bytes, cudaMemcpyDeviceToDevice, st),
+                       "grow kv_v");
+        }
+        s.kv_k[i] = std::move(nk);
+        s.kv_v[i] = std::move(nv);
+    }
+    cuda_check(cudaStreamSynchronize(st), "grow kv sync");
+    s.kv_cap = new_cap;
+    return true;
+}
+
+bool shrink_seq_kv(SeqState& s, const SeqLayout& l, int64_t max_ctx, cudaStream_t st) {
+    (void)st;
+    const int64_t init_cap = backend::kv_step_init(max_ctx, kv_step_init_env());
+    if (s.kv_cap <= init_cap || l.n_attn == 0) return false;
+    const size_t bytes = static_cast<size_t>(init_cap) * l.kv_half_one;
+    for (uint32_t i = 0; i < l.n_attn; ++i) {
+        s.kv_k[i].alloc(bytes);
+        s.kv_v[i].alloc(bytes);
+    }
+    s.kv_cap = init_cap;
+    return true;
 }
 
 void clear_seq(SeqState& s, cudaStream_t st) {

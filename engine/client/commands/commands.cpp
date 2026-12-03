@@ -35,9 +35,9 @@ ServerView fetch_server_view(const std::string& url) {
 }
 
 bool is_command(const std::string& word) {
-    return word == "status" || word == "models" || word == "licence" || word == "license" || word == "accept" ||
-           word == "use" || word == "config" || word == "doctor" || word == "detect" || word == "help" ||
-           word == "--help" || word == "-h";
+    return word == "status" || word == "api" || word == "models" || word == "licence" || word == "license" ||
+           word == "accept" || word == "use" || word == "config" || word == "doctor" || word == "detect" ||
+           word == "help" || word == "--help" || word == "-h";
 }
 
 std::string usage_text() {
@@ -48,6 +48,9 @@ std::string usage_text() {
            "  tona setup                   the guided setup again: models, tasks, room (tona setup --help)\n"
            "  tona start | stop | restart  the server on, off, stop then start\n"
            "  tona status [--json]         server, model, conversations, memory; exit 3 when the server is down\n"
+           "  tona api [--show-key] [--json]\n"
+           "                               OpenAI and Anthropic endpoints, active model, masked API key (--show-key\n"
+           "                               to reveal) and agent quick-start\n"
            "  tona models [--task ID] [--json]\n"
            "                               the models: installed, to download, coming; a task without a model\n"
            "                               is listed as coming with its note (exit 0, nothing is hidden)\n"
@@ -250,6 +253,16 @@ int cmd_accept(const std::vector<std::string>& args, const Env& env, Services& s
     return kExitOk;
 }
 
+int dispatch_more(const std::string& word, const std::vector<std::string>& rest, const Env& env, Services& svc,
+                  Io& io) {
+    if (word == "use") return run_use(rest, env, svc, io);
+    if (word == "config") return run_config(rest, env, svc, io);
+    if (word == "doctor") return run_doctor(rest, env, svc, io);
+    if (word == "detect") return run_detect(env, rest, io);
+    *io.err << "tona: unknown command '" << word << "'\n" << usage_text();
+    return kExitUsage;
+}
+
 }  // namespace
 
 int run_command(const std::vector<std::string>& args, const Env& env, Services& svc, Io& io) {
@@ -258,15 +271,11 @@ int run_command(const std::vector<std::string>& args, const Env& env, Services& 
     const std::string& word = args[0];
     const std::vector<std::string> rest(args.begin() + 1, args.end());
     if (word == "status") return cmd_status(rest, env, svc, io);
+    if (word == "api") return run_api(rest, env, svc, io);
     if (word == "models") return cmd_models(rest, env, svc, io);
     if (word == "licence" || word == "license") return cmd_licence(rest, env, svc, io);
     if (word == "accept") return cmd_accept(rest, env, svc, io);
-    if (word == "use") return run_use(rest, env, svc, io);
-    if (word == "config") return run_config(rest, env, svc, io);
-    if (word == "doctor") return run_doctor(rest, env, svc, io);
-    if (word == "detect") return run_detect(env, rest, io);
-    *io.err << "tona: unknown command '" << word << "'\n" << usage_text();
-    return kExitUsage;
+    return dispatch_more(word, rest, env, svc, io);
 }
 
 }  // namespace tona::client

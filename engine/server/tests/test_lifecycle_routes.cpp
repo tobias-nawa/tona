@@ -186,6 +186,30 @@ void test_loading_503_and_acquire_request_lease() {
     check(r_cnt && r_cnt->status == 503, "/v1/messages/count_tokens returns 503 when on-demand load fails");
     auto r_oai = cli.Post("/v1/chat/completions", "{}", "application/json");
     check(r_oai && r_oai->status == 503, "/v1/chat/completions returns 503 when on-demand load fails");
+    auto r_wm_bad = cli.Post("/v1/watermark/detect", "{}", "application/json");
+    check(r_wm_bad && r_wm_bad->status == 400, "/v1/watermark/detect returns 400 on missing text");
+    auto r_wm_503 = cli.Post("/v1/watermark/detect", R"({"text":"hello world"})", "application/json");
+    check(r_wm_503 && r_wm_503->status == 503, "/v1/watermark/detect acquires lease and returns 503 on load failure");
+}
+
+void test_watermark_detect_triggers_on_demand_load() {
+    std::atomic<int> loads{0};
+    TestServer ts;
+    ts.ctx.opt.lazy_load = true;
+    LifecycleConfig cfg;
+    cfg.lazy_load = true;
+    ts.ctx.lifecycle = std::make_unique<ModelLifecycle>(
+        cfg,
+        [&] {
+            loads++;
+            ts.ctx.ready = true;
+        },
+        [&] { ts.ctx.ready = false; });
+    ts.start();
+    httplib::Client cli("127.0.0.1", ts.port);
+    // Triggers on-demand load through acquire_request_lease; returns 503 cleanly when tok is null (no UAF)
+    auto r = cli.Post("/v1/watermark/detect", R"({"text":"hello"})", "application/json");
+    check(loads == 1 && r && r->status == 503, "/v1/watermark/detect loads on demand via lifecycle lease");
 }
 
 }  // namespace
@@ -195,6 +219,7 @@ int main() {
         test_disabled_lifecycle_routes();
         test_on_demand_status_health_models_and_admin();
         test_loading_503_and_acquire_request_lease();
+        test_watermark_detect_triggers_on_demand_load();
         return fails ? 1 : 0;
     } catch (const std::exception& e) {
         std::printf("exception: %s\n", e.what());

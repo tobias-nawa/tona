@@ -1,0 +1,68 @@
+// Inkling-2-Mini DSpark 3-layer speculative drafter and BF16 Markov RNN head on Metal.
+#pragma once
+#include <cstdint>
+#include <vector>
+
+#include "backends/metal/device.h"
+#include "backends/metal/matmul.h"
+#include "backends/metal/weights.h"
+#include "gguf/gguf.h"
+
+namespace tona::metal::ink {
+
+struct DsparkDraftReq {
+    int32_t last_tok = 0;
+    const float* anchor_emb = nullptr;
+    int64_t pos = 0;
+    int nb = 0;
+    Mat lm_head;
+};
+
+class DSpark {
+public:
+    static constexpr int kLayers = 3;
+    static constexpr int kTargets = 4;
+    static constexpr int kMaxBlock = 8;
+
+    DSpark(Device& dev, const Gguf& g, int64_t max_ctx, int64_t vocab_real, int64_t vocab_pad, int chunk);
+
+    void inject(const Buf& feats, int n, int feat_stride, int64_t pos0);
+    void draft(const DsparkDraftReq& req, std::vector<int32_t>& out_tokens, std::vector<float>& out_probs);
+    void reset_state() {}
+
+    const std::vector<int64_t>& target_layers() const { return target_layers_; }
+    uint64_t vram_bytes() const { return w_.mapped_bytes(); }
+
+private:
+    struct Layer {
+        Mat q, k, v, o, k_ctx, v_ctx, gate, up, down;
+        Buf attn_norm, q_norm, k_norm, k_ctx_norm, ffn_norm, ctx_mix, ctx_norm;
+        bool is_swa = false;
+        uint32_t ring = 0;
+        Buf K_cache, V_cache;
+    };
+
+    void load_weights(const Gguf& g);
+    void alloc_scratch(size_t vocab_alloc);
+    void write_rope(int64_t pos0, int n);
+    void run_layer(Dispatch& d, int l, int nb, int64_t pos);
+
+    Device& dev_;
+    Weights w_;
+    MvConfig mvc_;
+    int64_t d_ = 0, ff_ = 0, nh_ = 0, nkv_ = 0, hd_ = 0, swa_ = 0, rank_ = 0, vocab_ = 0, max_ctx_ = 0;
+    int cap_ = 0;
+    float eps_ = 1e-6f, rope_base_ = 1e6f, softcap_ = 30.0f;
+    std::vector<int64_t> target_layers_;
+    Layer layers_[kLayers];
+
+    Buf tok_norm_, out_norm_, mask_embd_, markov_ctx_mix_, markov_ctx_norm_, joint_bias_, w2_bias_;
+    Mat joint_proj_, markov_w1_, markov_w2_;
+    uint32_t w1_bf16_ = 1;
+
+    // Scratch buffers
+    Buf ctx_tmp_, kv_tmp_, f_rnn_, anchor_, x_, xn_, q_, k_, v_, o_, g_, u_, h_out_, base_lg_, m_lg_;
+    Buf state_, joint_in_, joint_out_, markov_, blk_max_, blk_sum_, blk_idx_, prev_tok_, out_tok_, out_prob_, cs_;
+};
+
+}  // namespace tona::metal::ink

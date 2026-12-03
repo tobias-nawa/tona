@@ -144,11 +144,9 @@ Generator::CheckpointPlan Generator::plan_checkpoints(const std::vector<int32_t>
 
 // A checkpoint from the SSD, if it matches longer than everything in RAM: take it in as a stashed conversation
 void Generator::load_disk_checkpoint(const std::vector<int32_t>& prompt, Source& src, PrefillInfo& info) {
-    const OnDisk* od = nullptr;
-    for (const OnDisk& d : disk_)
-        if (d.tokens.size() > src.len && prefix_of(d.tokens, prompt) && usable(d.tokens.size(), d.logits, prompt))
-            od = &d, src.len = d.tokens.size();
+    const std::optional<OnDisk> od = disk_writer_.find_best(prompt, src.len);
     if (!od) return;
+    src.len = od->tokens.size();
     const auto ts = Clock::now();
     Stashed got;
     if (disk_read(*od, got)) {
@@ -162,8 +160,7 @@ void Generator::load_disk_checkpoint(const std::vector<int32_t>& prompt, Source&
     fprintf(stderr, "Checkpoint unusable, deleted: %s\n", od->path.c_str());
     std::error_code ec;
     std::filesystem::remove(od->path, ec);
-    const std::string bad = od->path;
-    std::erase_if(disk_, [&](const OnDisk& x) { return x.path == bad; });
+    disk_writer_.erase(od->path);
 }
 
 // Brings the megakernel to the chosen source; returns how many prompt tokens it already holds. A restore whose copy

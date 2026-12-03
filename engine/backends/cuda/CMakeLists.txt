@@ -6,8 +6,8 @@ set(CMAKE_CUDA_ARCHITECTURES ${TONA_CUDA_ARCHS})
 set(CMAKE_CUDA_STANDARD 20)
 set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 enable_language(CUDA)
-# 13.0: the oldest toolkit the backend was built and tested with (docs/backends/cuda.md)
-find_package(CUDAToolkit 13.0 REQUIRED)
+# 12.6: oldest toolkit verified with the CUDA test suite (docs/backends/cuda.md)
+find_package(CUDAToolkit 12.6 REQUIRED)
 
 add_library(tona_backend_cuda STATIC
     weights.cu
@@ -56,6 +56,11 @@ add_library(tona_backend_cuda STATIC
     ik/ik_prefill.cu
     ik/ik_draft.cu
     ik/ik_backend.cu
+    models/kolibri1/weights.cu
+    models/kolibri1/offload.cu
+    models/kolibri1/state.cu
+    models/kolibri1/runner.cu
+    models/kolibri1/backend.cu
     register.cpp)
 target_include_directories(tona_backend_cuda PUBLIC ${PROJECT_SOURCE_DIR})
 # Release builds link the CUDA runtime statically (no cudart shared library or DLL to ship; EULA Attachment A lists

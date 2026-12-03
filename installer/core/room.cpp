@@ -36,11 +36,12 @@ RoomPlan room_plan(const Hardware& h, bool server_only, Priority p, double vram_
     r.programs = server_only ? kServerProgramsGb : std::round(usable * kProgramsShare[static_cast<int>(p)]);
     r.tona = std::max(kMinTonaGb, usable - r.programs);
     r.programs = usable - r.tona;
-    for (const Gpu& g : h.gpus) {
-        if (g.integrated) continue;
-        r.unified = g.vendor == "Apple";
-        r.vram_total = std::round(static_cast<double>(g.vram_total) / GIB);
-        break;
+    const Gpu* best = nullptr;
+    for (const Gpu& g : h.gpus)
+        if (!g.integrated && (!best || g.vram_total > best->vram_total)) best = &g;
+    if (best) {
+        r.unified = best->vendor == "Apple";
+        r.vram_total = std::round(static_cast<double>(best->vram_total) / GIB);
     }
     r.vram_tona = vram_limit;
     r.vram_screen = std::max(0.0, r.vram_total - vram_limit);

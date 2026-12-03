@@ -12,6 +12,7 @@ set(TONA_SERVER_SOURCES
     ${CMAKE_CURRENT_LIST_DIR}/engine_report.cpp
     ${CMAKE_CURRENT_LIST_DIR}/generator.cpp ${CMAKE_CURRENT_LIST_DIR}/prefill.cpp
     ${CMAKE_CURRENT_LIST_DIR}/prefill_warm.cpp ${CMAKE_CURRENT_LIST_DIR}/prompt_cache.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/disk_writer.cpp
     ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp ${CMAKE_CURRENT_LIST_DIR}/draft.cpp
     ${CMAKE_CURRENT_LIST_DIR}/verify.cpp
     ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp)
@@ -19,7 +20,9 @@ add_library(tona_chat_lib ${PROJECT_SOURCE_DIR}/models/chat/chat.cpp ${PROJECT_S
     ${PROJECT_SOURCE_DIR}/models/chat/chat_qwen3_render.cpp ${PROJECT_SOURCE_DIR}/models/chat/chat_qwen3_parser.cpp
     ${PROJECT_SOURCE_DIR}/models/nemotron_h/chat/chat_nemotron_render.cpp
     ${PROJECT_SOURCE_DIR}/models/inkling/chat/chat_inkling_render.cpp
-    ${PROJECT_SOURCE_DIR}/models/inkling/chat/chat_inkling_parser.cpp ${CMAKE_CURRENT_LIST_DIR}/api.cpp
+    ${PROJECT_SOURCE_DIR}/models/inkling/chat/chat_inkling_parser.cpp
+    ${PROJECT_SOURCE_DIR}/models/kolibri1/chat/chat_kolibri_render.cpp
+    ${PROJECT_SOURCE_DIR}/models/ministral3/chat/chat_ministral3_render.cpp ${CMAKE_CURRENT_LIST_DIR}/api.cpp
     ${CMAKE_CURRENT_LIST_DIR}/api_anthropic.cpp ${CMAKE_CURRENT_LIST_DIR}/api_openai.cpp
     ${CMAKE_CURRENT_LIST_DIR}/api_image.cpp ${CMAKE_CURRENT_LIST_DIR}/prompt_images.cpp)
 target_include_directories(tona_chat_lib PUBLIC ${PROJECT_SOURCE_DIR})
@@ -39,6 +42,7 @@ tona_unit_test(preempt
                        ${CMAKE_CURRENT_LIST_DIR}/http_util.cpp ${CMAKE_CURRENT_LIST_DIR}/job.cpp
                        ${CMAKE_CURRENT_LIST_DIR}/generator.cpp ${CMAKE_CURRENT_LIST_DIR}/prefill.cpp
                        ${CMAKE_CURRENT_LIST_DIR}/prefill_warm.cpp ${CMAKE_CURRENT_LIST_DIR}/prompt_cache.cpp
+                       ${CMAKE_CURRENT_LIST_DIR}/disk_writer.cpp
                        ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp ${CMAKE_CURRENT_LIST_DIR}/draft.cpp
                        ${CMAKE_CURRENT_LIST_DIR}/verify.cpp ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp
                        ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp
@@ -53,12 +57,14 @@ tona_unit_test(watermark_gen
                ${CMAKE_CURRENT_LIST_DIR}/http_util.cpp ${CMAKE_CURRENT_LIST_DIR}/job.cpp
                ${CMAKE_CURRENT_LIST_DIR}/generator.cpp ${CMAKE_CURRENT_LIST_DIR}/prefill.cpp
                ${CMAKE_CURRENT_LIST_DIR}/prefill_warm.cpp ${CMAKE_CURRENT_LIST_DIR}/prompt_cache.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/disk_writer.cpp
                ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp ${CMAKE_CURRENT_LIST_DIR}/draft.cpp
                ${CMAKE_CURRENT_LIST_DIR}/verify.cpp ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp
                ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp
                LIBS tona_cpu tona_chat_lib ${TONA_THREAD_LIB} ${TONA_NET_LIB})
 target_link_options(test_watermark_gen PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
 tona_unit_test(chat_inkling SOURCES ${PROJECT_SOURCE_DIR}/models/inkling/tests/test_chat_inkling.cpp LIBS tona_chat_lib)
+tona_unit_test(chat_kolibri SOURCES ${PROJECT_SOURCE_DIR}/models/kolibri1/tests/test_chat_kolibri.cpp LIBS tona_chat_lib)
 tona_unit_test(api_anthropic SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_api_anthropic.cpp LIBS tona_chat_lib)
 tona_unit_test(api_openai SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_api_openai.cpp LIBS tona_chat_lib)
 tona_unit_test(api_common SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_api_common.cpp LIBS tona_chat_lib)
@@ -73,6 +79,7 @@ tona_unit_test(kv_pool
                        ${CMAKE_CURRENT_LIST_DIR}/http_util.cpp ${CMAKE_CURRENT_LIST_DIR}/job.cpp
                        ${CMAKE_CURRENT_LIST_DIR}/generator.cpp ${CMAKE_CURRENT_LIST_DIR}/prefill.cpp
                        ${CMAKE_CURRENT_LIST_DIR}/prefill_warm.cpp ${CMAKE_CURRENT_LIST_DIR}/prompt_cache.cpp
+                       ${CMAKE_CURRENT_LIST_DIR}/disk_writer.cpp
                        ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp ${CMAKE_CURRENT_LIST_DIR}/draft.cpp
                        ${CMAKE_CURRENT_LIST_DIR}/verify.cpp ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp
                        ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp
@@ -98,7 +105,8 @@ tona_unit_test(lifecycle_routes
                ${CMAKE_CURRENT_LIST_DIR}/engine_report.cpp ${CMAKE_CURRENT_LIST_DIR}/hold_controller.cpp
                ${CMAKE_CURRENT_LIST_DIR}/job.cpp ${CMAKE_CURRENT_LIST_DIR}/generator.cpp
                ${CMAKE_CURRENT_LIST_DIR}/prefill.cpp ${CMAKE_CURRENT_LIST_DIR}/prefill_warm.cpp
-               ${CMAKE_CURRENT_LIST_DIR}/prompt_cache.cpp ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/prompt_cache.cpp ${CMAKE_CURRENT_LIST_DIR}/disk_writer.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp
                ${CMAKE_CURRENT_LIST_DIR}/draft.cpp ${CMAKE_CURRENT_LIST_DIR}/verify.cpp
                ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp
                ${PROJECT_SOURCE_DIR}/base/progress.cpp
@@ -107,15 +115,19 @@ target_link_options(test_lifecycle_routes PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenm
 tona_unit_test(pyjson SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_pyjson.cpp LIBS tona_chat_lib)
 tona_unit_test(checkpoint_file SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_checkpoint_file.cpp
     ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp)
+tona_unit_test(disk_writer SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_disk_writer.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/disk_writer.cpp ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp LIBS ${TONA_THREAD_LIB})
 tona_unit_test(run_split SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_run_split.cpp)
 tona_unit_test(drafter_options SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_drafter_options.cpp LIBS tona_model)
 tona_unit_test(generator_serial
                SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_generator_serial.cpp ${CMAKE_CURRENT_LIST_DIR}/generator.cpp
                ${CMAKE_CURRENT_LIST_DIR}/prefill.cpp ${CMAKE_CURRENT_LIST_DIR}/prefill_warm.cpp
-               ${CMAKE_CURRENT_LIST_DIR}/prompt_cache.cpp ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/prompt_cache.cpp ${CMAKE_CURRENT_LIST_DIR}/disk_writer.cpp
+               ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp
                ${CMAKE_CURRENT_LIST_DIR}/draft.cpp ${CMAKE_CURRENT_LIST_DIR}/verify.cpp
                ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp
-               ${PROJECT_SOURCE_DIR}/base/progress.cpp LIBS tona_cpu tona_chat_lib OpenMP::OpenMP_CXX)
+               ${PROJECT_SOURCE_DIR}/base/progress.cpp LIBS tona_cpu tona_chat_lib ${TONA_THREAD_LIB}
+               OpenMP::OpenMP_CXX)
 target_link_options(test_generator_serial PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)
 tona_unit_test(job SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_job.cpp ${CMAKE_CURRENT_LIST_DIR}/job.cpp LIBS
     ${TONA_THREAD_LIB} ${TONA_NET_LIB})
@@ -132,9 +144,10 @@ tona_unit_test(lilicorr
                ${CMAKE_CURRENT_LIST_DIR}/drafter_factory.cpp ${CMAKE_CURRENT_LIST_DIR}/generator.cpp
                ${CMAKE_CURRENT_LIST_DIR}/prefill.cpp
                        ${CMAKE_CURRENT_LIST_DIR}/prefill_warm.cpp ${CMAKE_CURRENT_LIST_DIR}/prompt_cache.cpp
+                       ${CMAKE_CURRENT_LIST_DIR}/disk_writer.cpp
                        ${CMAKE_CURRENT_LIST_DIR}/checkpoint_file.cpp ${CMAKE_CURRENT_LIST_DIR}/draft.cpp
                        ${CMAKE_CURRENT_LIST_DIR}/verify.cpp ${CMAKE_CURRENT_LIST_DIR}/sampling.cpp
                        ${CMAKE_CURRENT_LIST_DIR}/suffix.cpp
-               LIBS tona_cpu tona_chat_lib)
+               LIBS tona_cpu tona_chat_lib ${TONA_THREAD_LIB})
 # When ROCm is active, TONA_SERVER_SOURCES (including server/verify.cpp with #pragma omp) are compiled as HIP
 target_link_options(test_lilicorr PRIVATE $<$<LINK_LANGUAGE:HIP>:-fopenmp>)

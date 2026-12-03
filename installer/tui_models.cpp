@@ -2,6 +2,7 @@
 // line below it at 80 columns or a detail pane beside it on a wide terminal, and the sums of what is loaded.
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <format>
 
 #include "core/context_plan.h"
@@ -63,66 +64,126 @@ Element line_element(const list::Line& line, int width) {
     return hbox(std::move(parts));
 }
 
+std::string needs_gb_text(double size_gb) {
+    if (size_gb > 32.0) return "needs 64 GB";
+    if (size_gb > 16.0) return "needs 32 GB";
+    return "needs 16 GB";
+}
+
+// Parse a measured "N of M" ratio from an offer language verdict detail; returns -1 if none.
+int parse_ratio_pct(const std::string& detail) {
+    char* end = nullptr;
+    const long passed = std::strtol(detail.c_str(), &end, 10);
+    if (end == detail.c_str() || !std::string(end).starts_with(" of ")) return -1;
+    char* end2 = nullptr;
+    const long total = std::strtol(end + 4, &end2, 10);
+    if (end2 == end + 4 || total <= 0) return -1;
+    return static_cast<int>(std::lround(100.0 * static_cast<double>(passed) / static_cast<double>(total)));
+}
+
+int bars_for_pct(int avg) { return avg >= 85 ? 5 : avg >= 70 ? 4 : avg >= 55 ? 3 : avg >= 30 ? 2 : 1; }
+
+int measured_avg(const offer::ModelCard& c, const std::vector<std::string>& filter) {
+    int sum = 0, count = 0;
+    for (const offer::LanguageVerdict& v : c.languages) {
+        if (!filter.empty() && !contains(filter, v.language)) continue;
+        if (v.basis != offer::Basis::Measured) continue;
+        if (const int pct = parse_ratio_pct(v.detail); pct >= 0) sum += pct, count++;
+    }
+    return count > 0 ? sum / count : -1;
+}
+
+void fill_card_quality(list::Item& m, const offer::ModelCard& c, const std::vector<std::string>& chosen_langs) {
+    if (contains(m.purposes, "knowledge") && !contains(m.purposes, "coding")) {
+        m.quality_bars = c.id.contains("kolibri") ? 5 : 4;
+        m.quality_text = c.id.contains("kolibri") ? "DE·EN" : c.id.contains("ministral") ? "FR·ES" : "EN";
+        return;
+    }
+    int avg = measured_avg(c, chosen_langs);
+    if (avg < 0 && !chosen_langs.empty()) avg = measured_avg(c, {});
+    if (avg >= 0) {
+        m.quality_bars = bars_for_pct(avg);
+        m.quality_text = std::to_string(avg) + " %";
+        return;
+    }
+    m.quality_bars = !m.recommended_for.empty() ? 5 : 4;
+    m.quality_text = "open";
+}
+
+std::string measured_breakdown(const offer::ModelCard& c) {
+    std::string out;
+    for (const offer::LanguageVerdict& v : c.languages) {
+        if (v.basis != offer::Basis::Measured) continue;
+        const int pct = parse_ratio_pct(v.detail);
+        if (pct < 0) continue;
+        std::string label = v.language;
+        for (const offer::Language& l : offer::languages())
+            if (l.id == v.language) label = l.label;
+        out += (out.empty() ? "" : " · ") + std::format("{} {} %", label, pct);
+    }
+    return out;
+}
+
+bool fill_item_purposes(list::Item& m, const offer::ModelCard& c, const std::string& cls) {
+    bool offered_on_cls = false;
+    for (const offer::Task& t : offer::tasks()) {
+        const offer::Offer* o = offer::offer_for(t.id, cls);
+        if (!o || (o->recommended != c.id && o->alternative != c.id)) continue;
+        offered_on_cls = true;
+        m.purposes.push_back(t.id);
+        (o->recommended == c.id ? m.recommended_for : m.alternative_for).push_back(t.id);
+    }
+    if (m.purposes.empty()) {
+        for (const offer::Offer& o : offer::offers())
+            if ((o.recommended == c.id || o.alternative == c.id) && !contains(m.purposes, o.task))
+                m.purposes.push_back(o.task);
+    }
+    return offered_on_cls;
+}
+
+void fill_item_details(list::Item& m, const offer::ModelCard& c) {
+    const VerdictParts v = verdict_parts(c);
+    m.why = v.strong + (v.strong.empty() || v.weak.empty() ? "" : " · ") + v.weak;
+    const std::string scores = measured_breakdown(c);
+    m.detail_summary = !scores.empty() ? scores : (v.strong.empty() ? c.license.name : v.strong);
+    m.detail_note = !v.weak.empty() ? v.weak + " · " + c.license.name : c.license.name;
+    if (!v.strong.empty()) m.facts.push_back({"Strong", after_colon(v.strong), Role::Ok});
+    if (!v.weak.empty()) m.facts.push_back({"Weak", after_colon(v.weak), Role::Tight});
+    m.facts.push_back({"Speed", m.speed_text.empty() ? "not estimated" : m.speed_text + " decode, 16K", Role::Plain});
+}
+
 }  // namespace
 
 list::Item Wizard::model_item(const offer::ModelCard& c, const std::string& dir, size_t index) const {
     list::Item m;
     m.id = c.id, m.name = c.name, m.size_gb = static_cast<double>(model_bytes(c.id)) / 1e9;
-    for (const offer::Task& t : offer::tasks()) {
-        const offer::Offer* o = offer::offer_for(t.id, st_.match.cls);
-        if (!o || (o->recommended != c.id && o->alternative != c.id)) continue;
-        m.purposes.push_back(t.id);
-        (o->recommended == c.id ? m.recommended_for : m.alternative_for).push_back(t.id);
-    }
+    const bool offered_on_cls = fill_item_purposes(m, c, st_.match.cls);
     const Estimate e = model_estimate(c.id);
     m.speed = (e.decode.lo + e.decode.hi) / 2, m.speed_text = e.decode.hi > 0 ? speed_text(e) : "";
-    m.fit = list::fit_for(m.size_gb, nominal_ram_gb(st_.h), gpu_gb(st_.h), st_.h.os == "macos", true);
+    m.fit = list::fit_for(m.size_gb, nominal_ram_gb(st_.h), gpu_gb(st_.h), st_.h.os == "macos", offered_on_cls);
+    if (m.fit == list::Fit::TooLarge) m.unfit_text = needs_gb_text(m.size_gb);
+    fill_card_quality(m, c, st_.selection.languages);
     m.added = static_cast<int>(index), m.license = c.license.text;
-    m.marked = contains(st_.selection.models, c.id);
+    m.marked = contains(st_.selection.models, c.id) && m.fit != list::Fit::TooLarge;
     m.state = model_split(c.id, dir).download == 0 ? "on disk" : "";
-    const VerdictParts v = verdict_parts(c);
-    m.why = v.strong + (v.strong.empty() || v.weak.empty() ? "" : " · ") + v.weak;
-    if (!v.strong.empty()) m.facts.push_back({"Strong", after_colon(v.strong), Role::Ok});
-    if (!v.weak.empty()) m.facts.push_back({"Weak", after_colon(v.weak), Role::Tight});
-    m.facts.push_back({"Speed", m.speed_text.empty() ? "not estimated" : m.speed_text + " decode, 16K", Role::Plain});
+    fill_item_details(m, c);
     return m;
 }
 
 list::ListInput Wizard::model_input() const {
     if (models_override_) return *models_override_;
     list::ListInput in;
+    in.calm = true;
+    in.boxes = true;
+    in.status_col = "Task";
     const std::string dir = models_dir_of(target_);
     for (const offer::Task& t : offer::tasks())
         in.purposes.push_back({t.id, t.label, list::purpose_brief(t.id), contains(st_.selection.tasks, t.id)});
     in.machine = std::format("{:.0f} GB graphics memory, {:.0f} GB RAM", gpu_gb(st_.h), nominal_ram_gb(st_.h));
     const auto& cards = offer::model_cards();
-    for (size_t i = 0; i < cards.size(); i++) {
-        bool offered = false;
-        for (const offer::Task& t : offer::tasks())
-            if (const offer::Offer* o = offer::offer_for(t.id, st_.match.cls))
-                offered |= o->recommended == cards[i].id || o->alternative == cards[i].id;
-        if (offered) in.items.push_back(model_item(cards[i], dir, i));
-    }
+    for (size_t i = 0; i < cards.size(); i++)
+        if (cards[i].listed) in.items.push_back(model_item(cards[i], dir, i));
     return in;
-}
-
-Element Wizard::purpose_chips() const {
-    Elements parts = {ui::dim(" For ")};
-    const auto& tasks = offer::tasks();
-    for (size_t i = 0; i < tasks.size(); i++) {
-        const offer::Task& t = tasks[i];
-        const bool on = contains(st_.selection.tasks, t.id);
-        const bool offered = t.available && offer::offer_for(t.id, st_.match.cls);
-        const std::string label = std::format("{}{}{}", i + 1,
-                                              !offered ? "–"
-                                              : on     ? "■"
-                                                       : "□",
-                                              list::purpose_chip(t.id));
-        parts.push_back(on ? ui::paint(label, Role::Accent) : ui::dim(label));
-        parts.push_back(ui::plain("  "));
-    }
-    parts.push_back(ui::dim("– coming"));
-    return hbox(std::move(parts));
 }
 
 Element Wizard::model_totals(const std::string& dir) const {
@@ -166,10 +227,10 @@ Element Wizard::models_body() {
     const int list_w = pane ? std::clamp(cols_ - 42, 80, 100) : cols_;
     Elements notes = model_notes();
     if (!message_.empty()) notes.push_back(ui::warn(" " + message_));
-    // chips, head, rule and detail line (no pane), sums, the speed line
-    const int rows = rows_ - 5 - 1 - 1 - 2 - (pane ? 0 : 2) - static_cast<int>(notes.size());
+    // title, head, rule and 2-line detail strip (no pane), sums
+    const int rows = rows_ - 5 - 1 - 1 - 1 - (pane ? 0 : 3) - static_cast<int>(notes.size());
     const list::ListView v = list::layout(in, list_, list_w, std::max(3, rows));
-    Elements out = {purpose_chips()};
+    Elements out = {ui::title("Models — recommended pre-selected on top")};
     Element list = list_element(v, list_w);
     if (pane) {
         Elements side = {ui::plain("")};
@@ -181,28 +242,14 @@ Element Wizard::models_body() {
     out.push_back(list | size(HEIGHT, EQUAL, std::max(3, rows) + 1));
     if (!pane) {
         out.push_back(ui::rule());
-        out.push_back(v.current ? line_element(list::detail_line(*v.current, cols_), cols_) : ui::blank());
+        if (v.current)
+            for (const list::Line& l : list::detail_strip(*v.current, cols_)) out.push_back(line_element(l, cols_));
+        else
+            out.push_back(ui::blank()), out.push_back(ui::blank());
     }
     for (Element& e : notes) out.push_back(std::move(e));
     out.push_back(model_totals(dir));
-    out.push_back(ui::dim(" " + speed_footer(st_.h.os == "macos")));
     return vbox(std::move(out));
-}
-
-bool Wizard::toggle_purpose(size_t index) {
-    const auto& tasks = offer::tasks();
-    if (index >= tasks.size()) return true;
-    const offer::Task& t = tasks[index];
-    if (!t.available || !offer::offer_for(t.id, st_.match.cls)) {
-        message_ =
-            t.label + (t.available ? " is not on " + this_machine(st_.h.os == "macos") + " yet." : " is coming.");
-        return true;
-    }
-    toggle_task(st_.selection, t.id, st_.match.cls);
-    s() = apply_selection(s(), st_.selection);
-    resolve_context(st_.module, s());
-    message_.clear();
-    return true;
 }
 
 bool Wizard::key_model_row(const Event& e, const list::ListInput& in) {
@@ -210,19 +257,20 @@ bool Wizard::key_model_row(const Event& e, const list::ListInput& in) {
     if (!m) return false;
     if (e == Event::Character('i')) return view_ = View::Details, list_.cursor_id = m->id, true;
     if (!ui::is_space(e)) return false;
+    if (m->fit == list::Fit::TooLarge) {
+        message_ = m->name + ": " + (m->unfit_text.empty() ? "does not fit this machine" : m->unfit_text);
+        return true;
+    }
     if (toggle_model(st_.selection, m->id, st_.match.cls)) {
         message_.clear(), s() = apply_selection(s(), st_.selection), resolve_context(st_.module, s());
         return true;
     }
-    message_ = "Switch on its purpose first (keys 1 to 6).";
+    message_ = "This model cannot be selected.";
     return true;
 }
 
 bool Wizard::key_models(const Event& e) {
     const list::ListInput in = model_input();
-    const bool digit =
-        e.is_character() && e.character().size() == 1 && e.character()[0] >= '1' && e.character()[0] <= '9';
-    if (!list_.typing && digit) return toggle_purpose(static_cast<size_t>(e.character()[0] - '1'));
     if (!list_.typing && key_model_row(e, in)) return true;
     if (list::handle_key(in, list_, input_of(e))) return message_.clear(), true;
     if (e == Event::Return) return forward(), true;

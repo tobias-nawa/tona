@@ -463,4 +463,16 @@ std::vector<int64_t> Gguf::get_int_array(const std::string& key) const {
     return out;
 }
 
+std::vector<bool> Gguf::get_bool_array(const std::string& key) const {
+    const auto* a = std::get_if<GgufArray>(&lookup(kv_, key).v);
+    if (!a) throw std::runtime_error(std::format("GGUF: {} is not an array", key));
+    std::vector<bool> out;
+    for (const auto& e : *a) {
+        const auto* b = std::get_if<bool>(&e.v);
+        if (!b) throw std::runtime_error(std::format("GGUF: {} contains non-booleans", key));
+        out.push_back(*b);
+    }
+    return out;
+}
+
 }  // namespace tona

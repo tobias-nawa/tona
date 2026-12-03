@@ -3,11 +3,14 @@
 #include <cctype>
 #include <ostream>
 
+#include "base/env.h"
 #include "client/commands/commands.h"
 #include "client/commands/commands_internal.h"
 #include "client/views/format.h"
 #include "client/views/text.h"
 #include "client/views/ui.h"
+#include "core/config.h"
+#include "core/sys.h"
 
 namespace tona::client {
 
@@ -125,6 +128,65 @@ int run_doctor(std::vector<std::string> args, const Env& env, Services& svc, Io&
     }
     if (as_json) *io.out << out.dump(2) << "\n";
     return warn ? kExitWarnings : kExitOk;
+}
+
+namespace {
+
+std::string mask_api_key(const std::string& key) {
+    if (key.empty()) return {};
+    if (key.size() <= 8) return "****";
+    return key.substr(0, 4) + "..." + key.substr(key.size() - 4);
+}
+
+std::string resolve_api_key_file(const Env& env) {
+    if (const char* v = tona::env::text("TONA_API_KEY_FILE"); v && *v) return v;
+    const install::Values conf = install::read_values(env.conf);
+    const auto it = conf.find("TONA_API_KEY_FILE");
+    if (it != conf.end() && !it->second.empty() && it->second != "none") return it->second;
+    return install::native_path(install::config_dir() + "/api-key");
+}
+
+std::string read_api_key_trimmed(const std::string& path) {
+    std::string key = install::read_file(path);
+    while (!key.empty() && (key.back() == '\n' || key.back() == '\r')) key.pop_back();
+    return key;
+}
+
+std::string format_api_key_line(bool enabled, const std::string& raw_key, bool show_key) {
+    if (!enabled) return "off";
+    if (raw_key.empty()) return "(not created yet - run 'tona setup')";
+    if (show_key) return raw_key;
+    return mask_api_key(raw_key) + " (run 'tona api --show-key' to reveal)";
+}
+
+}  // namespace
+
+int run_api(std::vector<std::string> args, const Env& env, Services& /*svc*/, Io& io) {
+    const bool as_json = take_flag(args, "--json");
+    const bool show_key = take_flag(args, "--show-key");
+    if (!args.empty()) return *io.err << usage_text(), kExitUsage;
+    const install::Settings s = load_settings(env);
+    const std::string base = env.url();
+    const std::string openai = base + "/v1";
+    const std::string model = s.model.empty() ? "default" : s.model;
+    const std::string key_file = s.api_key ? resolve_api_key_file(env) : std::string{};
+    const std::string raw_key = s.api_key ? read_api_key_trimmed(key_file) : std::string{};
+    const std::string shown_key =
+        (!s.api_key || raw_key.empty()) ? std::string{} : (show_key ? raw_key : mask_api_key(raw_key));
+    if (as_json) {
+        const json j = {{"openai_endpoint", openai},    {"anthropic_endpoint", base}, {"model", model},
+                        {"api_key_enabled", s.api_key}, {"api_key_file", key_file},   {"api_key", shown_key}};
+        *io.out << j.dump(2) << "\n";
+        return kExitOk;
+    }
+    *io.out << "OpenAI endpoint:    " << openai << "\n"
+            << "Anthropic endpoint: " << base << "\n"
+            << "Model:              " << model << "\n"
+            << "API key file:       " << (s.api_key ? key_file : "off") << "\n"
+            << "API key:            " << format_api_key_line(s.api_key, raw_key, show_key) << "\n"
+            << "\n"
+            << "Coding agents (run inside your project folder): tona claude | tona opencode | tona junie | tona pi\n";
+    return kExitOk;
 }
 
 Services system_services(const Env& env, Control& control) {

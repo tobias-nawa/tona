@@ -1,7 +1,11 @@
 #include "backends/metal/seq.h"
 
+#include <algorithm>
 #include <cstring>
 #include <stdexcept>
+
+#include "base/env.h"
+#include "core/memory/kv_dynamic.h"
 
 namespace tona::metal {
 
@@ -30,26 +34,83 @@ std::vector<Buf> buffers(const Recurrent& r) {
 
 void zero(const Buf& b) { std::memset(b.b.contents, 0, b.b.length); }
 
+int64_t kv_step_init_env() { return env::integer("TONA_KV_STEP_INIT", backend::kDefaultKvStepInit); }
+
+struct QsaBufs {
+    Buf k, v, raw, pool;
+};
+
+QsaBufs alloc_qsa_bufs(Device& dev, const Hparams& h, int64_t cap) {
+    const uint64_t nkv = (uint64_t)h.n_head_kv * h.head_dim;
+    // Slack for the prefill tiles: attend_t reads K and V in windows of 8 cells, idx_score_t pool rows in tiles of
+    // 32 blocks; what lies past the end is masked, but must be inside the buffer
+    return {dev.floats((cap + 8) * nkv), dev.floats((cap + 8) * nkv), dev.floats(cap * h.idx_dim),
+            dev.floats((cap / h.idx_block + 32) * h.idx_dim)};
+}
+
+void copy_prefix(const Buf& src, Buf& dst, uint64_t bytes) {
+    const uint64_t n = std::min<uint64_t>(bytes, std::min<uint64_t>(src.b.length, dst.b.length));
+    if (n > 0) std::memcpy(dst.b.contents, src.b.contents, n);
+    if (dst.b.length > n) std::memset(static_cast<uint8_t*>(dst.b.contents) + n, 0, dst.b.length - n);
+}
+
 }  // namespace
 
 SeqState make_seq(Device& dev, const Hparams& h, int64_t max_ctx, int extra_qsa) {
-    SeqState s{make_recurrent(dev, h), make_recurrent(dev, h), make_recurrent(dev, h), {}, {}, {}, {}, {}};
+    SeqState s{make_recurrent(dev, h), make_recurrent(dev, h), make_recurrent(dev, h), {}, {}, {}, {}, {}, 0};
     for (size_t i = 0; i < s.live.dn_state.size(); i++) {
         s.keep.qkv.push_back(dev.floats((uint64_t)backend::BMAX * ch_of(h)));
         s.keep.alpha.push_back(dev.floats((uint64_t)backend::BMAX * h.dn_v_heads));
         s.keep.beta.push_back(dev.floats((uint64_t)backend::BMAX * h.dn_v_heads));
     }
-    const uint64_t nkv = (uint64_t)h.n_head_kv * h.head_dim;
+    s.kv_cap = backend::kv_step_init(max_ctx, kv_step_init_env());
     for (uint32_t l = 0; l < h.n_layer + (uint32_t)extra_qsa; l++) {
         if (l < h.n_layer && !h.is_qsa(l)) continue;
-        // Slack for the prefill tiles: attend_t reads K and V in windows of 8 cells, idx_score_t pool rows in tiles of
-        // 32 blocks; what lies past the end is masked, but must be inside the buffer
-        s.kv_k.push_back(dev.floats((max_ctx + 8) * nkv));
-        s.kv_v.push_back(dev.floats((max_ctx + 8) * nkv));
-        s.idx_raw.push_back(dev.floats(max_ctx * h.idx_dim));
-        s.idx_pool.push_back(dev.floats((max_ctx / h.idx_block + 32) * h.idx_dim));
+        QsaBufs b = alloc_qsa_bufs(dev, h, s.kv_cap);
+        s.kv_k.push_back(std::move(b.k));
+        s.kv_v.push_back(std::move(b.v));
+        s.idx_raw.push_back(std::move(b.raw));
+        s.idx_pool.push_back(std::move(b.pool));
     }
     return s;
+}
+
+bool ensure_seq_kv(Device& dev, SeqState& s, const Hparams& h, int64_t needed_pos, int64_t max_ctx, int64_t live_pos) {
+    if (needed_pos <= s.kv_cap || s.kv_k.empty()) return false;
+    const int64_t new_cap = backend::kv_next_step(s.kv_cap, needed_pos, max_ctx, kv_step_init_env());
+    if (new_cap <= s.kv_cap) return false;
+    const int64_t keep = std::clamp<int64_t>(live_pos, 0, s.kv_cap);
+    const uint64_t kv_bytes = (uint64_t)keep * h.n_head_kv * h.head_dim * 4;
+    const uint64_t raw_bytes = (uint64_t)keep * h.idx_dim * 4;
+    const uint64_t pool_bytes = backend::snap_pool_rows(keep, h.idx_block) * h.idx_dim * 4;
+    for (size_t i = 0; i < s.kv_k.size(); i++) {
+        QsaBufs b = alloc_qsa_bufs(dev, h, new_cap);
+        copy_prefix(s.kv_k[i], b.k, kv_bytes);
+        copy_prefix(s.kv_v[i], b.v, kv_bytes);
+        copy_prefix(s.idx_raw[i], b.raw, raw_bytes);
+        copy_prefix(s.idx_pool[i], b.pool, pool_bytes);
+        s.kv_k[i] = std::move(b.k);
+        s.kv_v[i] = std::move(b.v);
+        s.idx_raw[i] = std::move(b.raw);
+        s.idx_pool[i] = std::move(b.pool);
+    }
+    s.kv_cap = new_cap;
+    return true;
+}
+
+bool shrink_seq_kv(Device& dev, SeqState& s, const Hparams& h, int64_t max_ctx) {
+    const int64_t init_cap = backend::kv_step_init(max_ctx, kv_step_init_env());
+    if (s.kv_cap <= init_cap || s.kv_k.empty()) return false;
+    for (size_t i = 0; i < s.kv_k.size(); i++) {
+        QsaBufs b = alloc_qsa_bufs(dev, h, init_cap);
+        zero(b.k), zero(b.v), zero(b.raw), zero(b.pool);
+        s.kv_k[i] = std::move(b.k);
+        s.kv_v[i] = std::move(b.v);
+        s.idx_raw[i] = std::move(b.raw);
+        s.idx_pool[i] = std::move(b.pool);
+    }
+    s.kv_cap = init_cap;
+    return true;
 }
 
 SeqLayout seq_layout(const Hparams& h) {

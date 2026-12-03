@@ -7,7 +7,9 @@ add_library(tona_backend_metal STATIC arena.mm arena_cold.mm arena_govern.mm are
     arch/qwen35moe/backend.mm arch/qwen35moe/pass.mm arch/qwen35moe/pass_mtp.mm arch/qwen35moe/runner.mm
     arch/qwen35moe/runner_mtp.mm
     arch/nemotron_h/backend.mm arch/nemotron_h/pass.mm arch/nemotron_h/pass_blocks.mm arch/nemotron_h/runner.mm
-    arch/nemotron_h/dflash.mm arch/nemotron_h/lilicorr.mm)
+    arch/nemotron_h/dflash.mm arch/nemotron_h/lilicorr.mm
+    arch/kolibri1/backend.mm arch/kolibri1/pass.mm arch/kolibri1/runner.mm
+    arch/inkling2/backend.mm arch/inkling2/dspark.mm arch/inkling2/pass.mm arch/inkling2/runner.mm)
 target_include_directories(tona_backend_metal PUBLIC ${PROJECT_SOURCE_DIR})
 target_compile_options(tona_backend_metal PRIVATE -fobjc-arc)
 target_link_libraries(tona_backend_metal PUBLIC tona_model "-framework Metal" "-framework Foundation")
@@ -16,7 +18,7 @@ set_property(GLOBAL APPEND PROPERTY TONA_BACKEND_LIBS tona_backend_metal)
 
 set(TONA_METAL_KERNELS all.metal params.h decode.metal matvec.metal matvec_mma.metal gemm.metal moe_table.metal ops.metal deltanet.metal qsa.metal qsa_prefill.metal moe.metal
     ple.metal mtp_pick.metal dense.metal attend_group.metal attend_prefill.metal mamba2.metal dflash.metal
-    lilicorr.metal)
+    lilicorr.metal kolibri.metal inkling.metal dspark.metal)
 list(TRANSFORM TONA_METAL_KERNELS PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/kernels/)
 set(TONA_METAL_GEN ${CMAKE_CURRENT_BINARY_DIR}/metal-gen)
 add_custom_command(
@@ -53,6 +55,13 @@ set_target_properties(test_dflash_metal PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CM
 add_test(NAME dflash_metal COMMAND test_dflash_metal)
 set_tests_properties(dflash_metal PROPERTIES LABELS gpu)
 
+add_executable(test_kolibri1_metal ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_kolibri1_metal.cpp)
+target_include_directories(test_kolibri1_metal PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_kolibri1_metal PRIVATE tona_cpu tona_backend tona_backend_metal)
+set_target_properties(test_kolibri1_metal PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+add_test(NAME kolibri1_metal COMMAND test_kolibri1_metal)
+set_tests_properties(kolibri1_metal PROPERTIES LABELS gpu)
+
 add_executable(test_metal_fp16_audit ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_metal_fp16_audit.mm)
 target_include_directories(test_metal_fp16_audit PRIVATE ${PROJECT_SOURCE_DIR})
 target_compile_options(test_metal_fp16_audit PRIVATE -fobjc-arc)
@@ -60,3 +69,17 @@ target_link_libraries(test_metal_fp16_audit PRIVATE tona_backend_metal "-framewo
 set_target_properties(test_metal_fp16_audit PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 add_test(NAME metal_fp16_audit COMMAND test_metal_fp16_audit)
 set_tests_properties(metal_fp16_audit PROPERTIES LABELS gpu)
+
+add_executable(test_inkling2_metal ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_inkling2_metal.cpp)
+target_include_directories(test_inkling2_metal PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_inkling2_metal PRIVATE tona_cpu tona_backends)
+set_target_properties(test_inkling2_metal PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+add_test(NAME inkling2_metal COMMAND test_inkling2_metal)
+set_tests_properties(inkling2_metal PROPERTIES LABELS gpu)
+
+add_executable(test_dspark_metal ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_dspark_metal.cpp)
+target_include_directories(test_dspark_metal PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_dspark_metal PRIVATE tona_cpu tona_backends)
+set_target_properties(test_dspark_metal PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+add_test(NAME dspark_metal COMMAND test_dspark_metal)
+set_tests_properties(dspark_metal PROPERTIES LABELS gpu)

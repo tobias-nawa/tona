@@ -57,14 +57,14 @@ Other hardware: tell your coding agent "optimize Tona for my hardware"
 | `tona` | control centre; the guided setup when nothing is installed yet |
 | `tona setup` | the guided setup again: models, tasks, room |
 | `tona start` / `stop` / `restart` | server on, off, stop then start |
-| `tona status`, `models`, `models get`, `use`, `config`, `licence`, `accept`, `doctor` | server, model offer/download, switch model, settings, licences, checks |
+| `tona status`, `api`, `models`, `models get`, `use`, `config`, `licence`, `accept`, `doctor` | server, API endpoints & key, model offer/download, switch model, settings, licences, checks |
 | `tona claude` / `opencode` / `junie` / `pi` | a coding agent against the local server, in this folder |
 | `tona update` | check for a new release, install it, restart, roll back |
 | `tona autostart on` / `off` / `status` | start the server at login |
 | `tona uninstall` | remove Tona; the models stay unless you say so |
 | `tona --version` | version, platform, backend |
 
-Tona speaks the OpenAI and the Anthropic API on `http://127.0.0.1:8662`, so other tools work with it too. For direct chat and local Markdown notes, run `tona-app` ([app/README.md](app/README.md)):
+Tona speaks the OpenAI and the Anthropic API on `http://127.0.0.1:8662`, so other tools work with it too (run `tona api` for endpoints and the masked API key, or `tona api --show-key` to reveal it). For direct chat and local Markdown notes, run `tona-app` ([app/README.md](app/README.md)):
 
 ![tona-app, local chat and notes](docs/images/tona-app-chat.png)
 

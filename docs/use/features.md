@@ -6,16 +6,17 @@ What is on `main`, one line per feature. `partial`: some of it works; `planned`:
 
 ## Models and tasks
 
-- Three models: the **Coder** (Qwen3.8-Flash-Next, IQ1_M, 58 GB), **Ornith 1.5 35B-A3B** (Q4_K_M, 22 GB) and
-  **Nemotron 3.5 Bolt 74B-A9B** (2-bit, 22 GB) ([how-it-works](../how-it-works.md#the-models)). Other architectures are
-  rejected at load.
+- Five launch models: **Coder** (Qwen3.8-Flash-Next, IQ1_M, 58 GB), **Ornith 1.5 35B-A3B** (Q4_K_M, 22 GB),
+  **Nemotron 3.5 Bolt 74B-A9B** (2-bit, 22 GB), **Inkling 2 Mini** (IQ3_S, 11.4 GB, with DSpark drafter), and
+  **Kolibri 1.1** (Q4_K_M, 45.5 GB, German-first Apache-2.0) ([how-it-works](../how-it-works.md#the-models)). Other
+  architectures are rejected at load.
 - Models are downloaded from Hugging Face at a pinned revision and SHA-256 ([toolchain/models.toml](../../toolchain/models.toml))
   and keep their own licence ([licenses](../contribute/licenses.md#models)).
-- One offer file drives installer and client: tasks, languages, one recommendation and at most one alternative per task,
+- One offer file drives installer and client: tasks, languages, recommendations and alternatives per task,
   strengths and weaknesses, each with a basis word (measured, provisional, vendor claim)
   ([data/modeldb/offer.json](../../data/modeldb/offer.json)).
-- Two tasks work: coding with agents, and knowledge and research. Four are listed as "coming" (`planned`): documents and
-  images, audio to text, reading aloud, image generation.
+- Two tasks work: coding with agents, and knowledge and research. Two are listed as "coming" (`planned`): documents
+  and images, audio to text.
 - 299 candidate model records with licence and fit ([data/modeldb/README.md](../../data/modeldb/README.md)).
 
 ## Setup (`tona setup`)

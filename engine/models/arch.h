@@ -11,12 +11,12 @@
 
 namespace tona {
 
-enum class ArchId { Qwen4Exp, Qwen35Moe, NemotronHMoe, Inkling2Loop };
+enum class ArchId { Qwen4Exp, Qwen35Moe, NemotronHMoe, Inkling2Loop, Kolibri1, Mistral3 };
 
 // Text format of the chat template family (selects the renderer and the tool-call parser in the server)
 // Qwen3Coder: the Coder's template (reasoning-effort lines in the system message); Qwen35: Ornith's, the same tags
 // and tool blocks without those lines
-enum class ChatFamily { Qwen3Coder, Qwen35, Nemotron, Inkling };
+enum class ChatFamily { Qwen3Coder, Qwen35, Nemotron, Inkling, Kolibri, Mistral3 };
 
 // Where the multi-token-prediction head of a model lives
 enum class MtpSource { None, SeparateGguf, EmbeddedInModel };
@@ -32,7 +32,7 @@ struct DrafterSupport {
 
 // Recurrent layer kind of an architecture
 // ShortConv: no recurrent mixer, only the history of causal short convolutions
-enum class RecurrentKind { DeltaNet, Mamba2, ShortConv };
+enum class RecurrentKind { DeltaNet, Mamba2, ShortConv, None };
 
 // Capabilities a backend must have for an architecture; backends compare this with what they implement
 struct ArchNeeds {

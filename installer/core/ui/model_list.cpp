@@ -142,6 +142,15 @@ std::vector<int> order(const ListInput& in, const ListState& st) {
         if (matches(m, st.query)) shown.push_back(static_cast<int>(i));
     }
     std::stable_sort(shown.begin(), shown.end(), [&](int a, int b) {
+        if (in.calm) {
+            const auto tier = [&](const Item& m) {
+                if (m.fit == Fit::TooLarge) return 2;
+                return rank_of(m, in.purposes) == Rank::Recommended ? 0 : 1;
+            };
+            const int ta = tier(in.items[a]), tb = tier(in.items[b]);
+            if (ta != tb) return ta < tb;
+            return less_by(st.sort, in.items[a], in.items[b], in.purposes);
+        }
         const Group ga = group_of(in.items[a], in.purposes), gb = group_of(in.items[b], in.purposes);
         if (ga != gb) return ga < gb;
         return less_by(st.sort, in.items[a], in.items[b], in.purposes);

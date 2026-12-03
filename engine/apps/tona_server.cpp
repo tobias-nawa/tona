@@ -28,6 +28,7 @@
 #include "server/drafter_options.h"
 #include "server/http_util.h"
 #include "server/server_context.h"
+#include "watermark/detect.h"
 #ifdef TONA_HAVE_VISION_HIP
 #include "backends/hip/vision/encoder_hip.h"
 #endif
@@ -196,6 +197,7 @@ void load_all(ServerContext& c, const char* model_path) {
         c.model->gguf().has("general.name") ? c.model->gguf().get_string("general.name") : std::string()));
     c.chat = &tona::server::chat_format(c.model->chat_family());
     c.tok = std::make_unique<tona::Tokenizer>(c.model->gguf());
+    c.wm_gates = tona::watermark::gate_tables(*c.tok);
     load_tower(c, model_path);
     tona::server::Drafters dr = tona::server::make_drafters(*c.model, opt.dflash_path, opt.mtp_path);
     c.dg = std::move(dr.dflash_file), c.dfl = std::move(dr.dflash), c.mtp = std::move(dr.mtp);
@@ -240,6 +242,7 @@ void unload_all(ServerContext& c) {
     c.vision_encoder = false;
     c.vision_setup = {};
     c.tower = nullptr;
+    c.wm_gates = {};
     c.tok = nullptr;
     c.chat = nullptr;
     c.model = nullptr;

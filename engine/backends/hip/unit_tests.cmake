@@ -29,3 +29,4 @@ tona_unit_test(trace_path SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_trace_pat
     ${CMAKE_CURRENT_LIST_DIR}/platform/trace_path.cpp)
 tona_unit_test(prompt_list SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_prompt_list.cpp
     ${CMAKE_CURRENT_LIST_DIR}/tools/tona_prompt_list.cpp)
+tona_unit_test(kolibri_ops SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_kolibri_ops.cpp LIBS tona_cpu)

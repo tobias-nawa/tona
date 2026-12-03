@@ -1,0 +1,92 @@
+// CUDA forward pass runner for Kolibri 1.1 (kolibri1): 40 sliding-window + 10 NVFP4 indexed sparse layers,
+// 2 dense SwiGLU + 48 MoE (384 experts, top-6 Gate::SigmoidRaw, ungated shared expert), resident & offloaded.
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+#include "backends/cuda/device.h"
+#include "backends/cuda/models/kolibri1/offload.h"
+#include "backends/cuda/models/kolibri1/plan.h"
+#include "backends/cuda/models/kolibri1/state.h"
+#include "backends/cuda/models/kolibri1/weights.h"
+#include "core/backend.h"
+#include "models/kolibri1/kolibri1.h"
+
+namespace tona::cuda::kolibri {
+
+struct KolibriScratch {
+    DevBuf step;      // kern::StepParams
+    DevBuf r, xn, y;  // [BMAX, d]
+    DevBuf xq, xm;    // [BMAX, d] int8, [BMAX, d/32] Q8Meta
+    DevBuf t_q, t_k, t_v, t_o;
+    DevBuf qo_q, qo_m;
+    DevBuf q_route;                   // [BMAX, kKolibriRouteMax, 72]
+    DevBuf pool_mask;                 // [BMAX, max_blk]
+    DevBuf scores;                    // [BMAX, max_ctx]
+    DevBuf cells;                     // [BMAX, kKolibriMaxCells]
+    DevBuf n_cells;                   // [BMAX]
+    DevBuf dg, du, dact, dq_q, dq_m;  // dense FFN scratch
+    DevBuf router_logits, exp_ids, exp_w, nan_rows;
+    DevBuf eg, eu, eact, eq_q, eq_m, ed;
+    DevBuf sh_g, sh_u, sh_act, sh_q, sh_m, sh_d;
+    DevBuf logits;  // [BMAX, vocab]
+};
+
+class KolibriRunner {
+public:
+    KolibriRunner(const DeviceInfo& dev, const KolibriWeights& w, const Kolibri1Model& m, int64_t max_ctx, int seqs);
+
+    const float* forward(const int* slots, const int* n, int k, const int32_t* tok);
+    void commit(int m);
+    void reset();
+    void recover();
+
+    void save_state();
+    void load_state();
+    void stash(backend::HostSnap& out) const;
+    size_t stash_bytes() const;
+    void unstash(const backend::HostSnap& in);
+    bool snap_fits(const backend::HostSnap& in) const;
+
+    int seqs() const { return static_cast<int>(slots_.size()); }
+    int slot() const { return cur_slot_; }
+    void use_slot(int s);
+    const KolibriSeqState& cur() const { return slots_[cur_slot_]; }
+    const KolibriSeqState& at(int s) const { return slots_[s]; }
+    const KolibriSeqLayout& layout() const { return layout_; }
+    size_t allocated_bytes() const { return alloc_bytes_; }
+    int64_t router_nans() const { return nan_rows_; }
+    bool nan_reported() const { return nan_reported_; }
+    const OffloadStats* offload_stats() const { return offload_ ? &offload_->stats() : nullptr; }
+
+private:
+    size_t alloc_scratch();
+    void run_slot(int slot_idx, const int32_t* tokens, int nb, float* host_logits);
+    void run_layer(KolibriSeqState& st, uint32_t l, int nb);
+    void run_sliding(KolibriSeqState& st, const KolibriDevLayer& dl, uint32_t l, int nb);
+    void run_sparse(KolibriSeqState& st, const KolibriDevLayer& dl, uint32_t l, int nb);
+    void run_dense_ffn(const KolibriDevLayer& dl, int nb);
+    void run_moe(const KolibriDevLayer& dl, uint32_t l, int nb);
+    void run_shared_expert(const KolibriDevMoe& dm, int nb);
+    void launch_dense_mv(const DevMat& mat, const float* xf, const int8_t* xq, const void* xm, float* y, int nb);
+
+    DeviceInfo dev_;
+    const KolibriWeights& w_;
+    Kolibri1Hparams h_;
+    KolibriSeqLayout layout_;
+    int64_t max_ctx_ = 0;
+    CudaStream stream_;
+    KolibriScratch sc_;
+    std::vector<KolibriSeqState> slots_;
+    std::unique_ptr<KolibriOffload> offload_;
+    LayerWorkPlan work_plan_;
+    PinnedBuf h_logits_, h_nan_;
+    int cur_slot_ = 0;
+    size_t alloc_bytes_ = 0;
+    int64_t nan_rows_ = 0;
+    bool nan_reported_ = false;
+};
+
+}  // namespace tona::cuda::kolibri

@@ -1,16 +1,22 @@
 // `tona update`: check, show, ask, install, restart, and the way back, against a fake release server and a fake status
 // endpoint (the same kit as the updater tests); plus the pieces of `tona start --foreground` that need no process.
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
 #include <sstream>
 
 #include "client/commands/update_cmd.h"
 #include "client/foreground.h"
 #include "client/tests/client_testkit.h"
+#include "core/catalog.h"
+#include "core/release_steps.h"
 #include "update/activate.h"
 #include "update/fsutil.h"
 #include "update/state.h"
 #include "update/tests/update_testkit.h"
 #include "update/tests/update_teststatus.h"
 
+namespace fs = std::filesystem;
 using namespace tona::test;
 namespace {
 
@@ -159,6 +165,29 @@ void test_foreground_plan_refusals() {
     EXPECT(has(checkout.error, "just start"));
 }
 
+// plan_foreground reads TONA_NETWORK and TONA_IDLE_UNLOAD_S from tona.conf and passes --host and --idle-unload
+void test_foreground_plan_network_and_idle() {
+    TempDir dir("cmd-foreground-net");
+    set_env("HOME", dir.path().string().c_str());
+    const tona::client::Env release = tona::client::Env::for_release((dir.path() / "root").string());
+    const tona::install::CatalogEntry* entry = tona::install::find_entry("coder-iq1_m");
+    EXPECT(entry != nullptr);
+    const fs::path model = tona::install::model_dir(release.target().models_dir, *entry) / entry->files[0].name();
+    fs::create_directories(model.parent_path());
+    std::ofstream(model) << "stub";
+    fs::create_directories(fs::path(release.conf).parent_path());
+    tona::install::Settings s;
+    s.network = true, s.api_key = false, s.idle_unload = true, s.port = 8777;
+    std::ofstream(release.conf) << tona::install::render_release_conf(s);
+    const tona::client::ForegroundPlan p = tona::client::plan_foreground(release);
+    EXPECT(p.error.empty());
+    const auto has_arg = [&](const std::string& a) {
+        return std::find(p.launch.argv.begin(), p.launch.argv.end(), a) != p.launch.argv.end();
+    };
+    EXPECT(has_arg("--host") && has_arg("0.0.0.0") && has_arg("--api-key-file") && has_arg("--idle-unload") &&
+           has_arg("300"));
+}
+
 }  // namespace
 
 int main() {
@@ -172,5 +201,6 @@ int main() {
         test_rollback_on_purpose();
         test_unit_name_from_the_cgroup();
         test_foreground_plan_refusals();
+        test_foreground_plan_network_and_idle();
     });
 }

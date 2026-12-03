@@ -10,14 +10,6 @@ using namespace ftxui;
 
 namespace tona::install {
 
-namespace {
-
-const char* priority_word(Priority p) {
-    return p == Priority::Work ? "work first" : p == Priority::Tona ? "Tona first" : "balanced";
-}
-
-}  // namespace
-
 Element plan_line(const std::string& prefix, const std::string& text) {
     const size_t at = text.find("(already here)");
     if (at == std::string::npos) return hbox({ui::dim(prefix), ui::plain(text)});
@@ -62,26 +54,14 @@ Elements licence_block(const std::vector<DownloadLicence>& licences) {
 
 }  // namespace
 
-Element Wizard::go_body() {
+Element Wizard::review_body() {
     if (installing_) return finishing() ? finish_body() : step_rows();
-    const bool mac = st_.h.os == "macos";
-    Elements l = {ui::title("Ready to set up")};
+    Elements l = {ui::title("Ready to install")};
     for (Element& r : plan_rows()) l.push_back(std::move(r));
-    // all steps stay; the blank line before the summary goes first when the page is full (the title and the rows of
-    // settings)
-    const bool gap = l.size() + 6 <= static_cast<size_t>(ui::kBody);
+    const bool gap = l.size() + 5 <= static_cast<size_t>(ui::kBody);
     if (gap) l.push_back(ui::blank());
-    l.push_back(ui::title("What you get"));
+    l.push_back(ui::title("Summary"));
     const auto kv = [](const char* k, const std::string& v) { return hbox({ui::dim(ui::pad(k, 12)), ui::plain(v)}); };
-    l.push_back(
-        kv("Server", std::format("port {} · {} · {}", s().port,
-                                 s().network ? other_machines(mac) + " with a key" : this_machine(mac) + " only",
-                                 s().service ? "starts at login" : "not at login")));
-    l.push_back(kv("Memory", std::format("{} · Tona {:g} GB, video up to {:g} GB", priority_word(priority_), s().ram_gb,
-                                         s().vram_gb)));
-    l.push_back(kv("Agents", std::format("{} · {}", s().seqs,
-                                         s().ctx_auto ? std::string("context auto")
-                                                      : std::format("context {}K", s().ctx / 1024))));
     const uint64_t load = load_split(s(), models_dir_of(target_)).download;
     l.push_back(kv("Download",
                    load == 0 ? std::string("nothing, all models are here")
@@ -91,10 +71,11 @@ Element Wizard::go_body() {
     return vbox(l);
 }
 
-bool Wizard::key_go(const Event& e) {
+bool Wizard::key_review(const Event& e) {
     if (installing_) {
         if (finishing()) return key_finish(e);
         if (finished_ && result_ == 0 && e == Event::Return) leave();
+        if (finished_ && result_ == 0 && e == Event::Character('k')) show_api_key_ = !show_api_key_;
         if (e == Event::Character('l')) show_log_ = !show_log_;
         return true;
     }

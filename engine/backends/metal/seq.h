@@ -29,8 +29,9 @@ struct DnKeep {
 struct SeqState {
     Recurrent live, backup, saved;
     DnKeep keep;
-    std::vector<Buf> kv_k, kv_v;         // per QSA layer [max_ctx][kv heads][head dim]
-    std::vector<Buf> idx_raw, idx_pool;  // per QSA layer [max_ctx][idx dim], [max_ctx / block + 1][idx dim]
+    std::vector<Buf> kv_k, kv_v;         // per QSA layer [kv_cap + 8][kv heads][head dim]
+    std::vector<Buf> idx_raw, idx_pool;  // per QSA layer [kv_cap][idx dim], [kv_cap / block + 32][idx dim]
+    int64_t kv_cap = 0;                  // currently allocated KV cells (grows geometrically up to max_ctx)
 };
 
 // Bytes of the layout, for the sizes of HostSnap and the checks of snap_fits
@@ -45,6 +46,10 @@ struct SeqLayout {
 
 // extra_qsa: QSA buffers behind those of the layers (the MTP head's), never stashed
 SeqState make_seq(Device& dev, const Hparams& h, int64_t max_ctx, int extra_qsa = 0);
+// Grows s's KV + indexer buffers geometrically to hold needed_pos tokens, copying [0..live_pos).
+bool ensure_seq_kv(Device& dev, SeqState& s, const Hparams& h, int64_t needed_pos, int64_t max_ctx, int64_t live_pos);
+// Shrinks s's KV + indexer buffers back to the initial step capacity on reset().
+bool shrink_seq_kv(Device& dev, SeqState& s, const Hparams& h, int64_t max_ctx);
 SeqLayout seq_layout(const Hparams& h);
 void clear(SeqState& s);
 

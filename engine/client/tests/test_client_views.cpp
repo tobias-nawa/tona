@@ -104,7 +104,7 @@ void test_coming_task_rows() {
     s.filter.task = (size_t)(docs - s.offer.tasks.begin()) + 1;
     s.list.cursor_id.clear();
     const std::string t = plain(render(s));
-    EXPECT(has(t, "Coming to Tona") && has(t, "Documents and images"));
+    EXPECT(has(t, "Documents and images"));
     EXPECT(!has(t, "no model built in"));  // the same long note on every row said nothing
 }
 
@@ -115,11 +115,11 @@ void test_models_page() {
     Lines lines = render(s);
     expect_fits(lines, 80, 24);
     const std::string t = plain(lines);
-    EXPECT(has(t, "Recommended for you · 3") && has(t, "Coming to Tona · 1") && has(t, "3 of 4"));
-    EXPECT(has(t, "running") && has(t, "installed") && has(t, "download") && !has(t, "measured"));  // the state word
+    EXPECT(has(t, "Model") && has(t, "Quality") && has(t, "This PC") && has(t, "Size") && has(t, "Status"));
+    EXPECT(has(t, "3 of 4") && has(t, "active") && has(t, "installed") && !has(t, "measured"));
     EXPECT(has(t, "Qwen3.8 27B") && has(t, "vendor says strong, being built in") == false);
-    EXPECT(has(t, "Ornith  ✓ +RAM  Good for Rust, Go") && has(t, "Weaker at"));
-    EXPECT(has(t, "writes ≈ 120.0 tokens/s at 16K context") && has(t, "Licence MIT, licence text not checked yet"));
+    EXPECT(has(t, "Ornith  Good for Rust, Go") && has(t, "Weaker at"));
+    EXPECT(has(t, "MIT"));
     EXPECT(has(t, "Enter switches to Ornith. Tona asks first, 2 conversations are running."));
     s.switching_from = "coder-iq1_m", s.switching_to = "ornith-1.5-35b-a3b";
     s.server = parse_status(nlohmann::json::parse(read_text(g_data + "/status-loading.json")), true, "");
@@ -421,6 +421,36 @@ void test_start_page_kv_pool_and_parked() {
     EXPECT(has(t, "KV pool") && has(t, "46 MB VRAM · 274 MB RAM · 2 active, 2 cold, 1 parked"));
 }
 
+void test_direct_api_and_pi_selector() {
+    UiState s = state("status-decode.json");
+    s.tab = Tab::Agents;
+    s.api_url = "http://127.0.0.1:8662";
+    s.api_key = "abcd11112222wxyz";
+    s.config.s.api_key = true;
+    const std::string masked = plain(render(s));
+    EXPECT(has(masked, "( ) Pi") && has(masked, "Direct API"));
+    EXPECT(has(masked, "http://127.0.0.1:8662/v1") && has(masked, "abcd...wxyz  [k] show"));
+    EXPECT(!has(masked, "abcd11112222wxyz"));
+    // [k] toggles reveal on Agents
+    handle_key(s, {KeyCode::Char, 'k'});
+    EXPECT(s.show_api_key && has(plain(render(s)), "abcd11112222wxyz  [k] hide"));
+    // Selecting Pi via Right x3 produces `tona pi`
+    s.agents.field = AgentForm::Agent;
+    for (int i = 0; i < 3; i++) handle_key(s, {KeyCode::Right, 0});
+    EXPECT(agent_name(s.agents.agent) == "pi" && has(agent_command(s), "tona pi"));
+    // [k] toggles hide on Settings too, plus off/empty/short key states
+    s.tab = Tab::Settings;
+    EXPECT(has(plain(render(s)), "abcd11112222wxyz  [k] hide"));
+    handle_key(s, {KeyCode::Char, 'k'});
+    EXPECT(!s.show_api_key && has(plain(render(s)), "abcd...wxyz  [k] show"));
+    s.api_key = "short";
+    EXPECT(has(api_key_display(s), "****  [k] show"));
+    s.api_key.clear();
+    EXPECT(api_key_display(s) == "(not set)");
+    s.config.s.api_key = false;
+    EXPECT(api_key_display(s) == "off");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -437,6 +467,7 @@ int main(int argc, char** argv) {
         test_start_variants();
         test_models_page();
         test_agents_and_settings_pages();
+        test_direct_api_and_pi_selector();
         test_states();
         test_dialogs();
         test_policy_dialog();

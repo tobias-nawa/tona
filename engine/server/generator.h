@@ -36,6 +36,7 @@
 #include "models/chat/chat_format.h"
 #include "models/model_base.h"
 #include "models/nemotron_h/dflash.h"
+#include "server/disk_writer.h"
 #include "server/sampling.h"
 #include "server/suffix.h"
 #include "watermark/mark.h"
@@ -192,10 +193,11 @@ public:
     const backend::Backend& backend() const { return backend_; }
     backend::Backend& backend() { return backend_; }
     int stashed() const { return (int)stash_.size(); }
-    int on_disk() const { return (int)disk_.size(); }
+    int on_disk() const { return (int)disk_writer_.count(); }
+    void flush_disk() { disk_writer_.flush(); }
 
 private:
-    // One stashed conversation (RAM) and one checkpoint file (SSD)
+    // One stashed conversation (RAM)
     struct Stashed {
         backend::HostSnap snap;
         std::vector<float> logits;
@@ -203,12 +205,6 @@ private:
         bool ckpt = false;  // checkpoint (start of the last message or before the fixed end)
         bool tail = false;  // checkpoint before the fixed end: a longer one that continues it replaces it
         int hits = 0;       // times fetched; an end that continues an older one inherits its count
-    };
-    // Checkpoints on the SSD: head and tokens of each file stay in memory, the rest is read on demand
-    struct OnDisk {
-        std::string path;
-        std::vector<int32_t> tokens;
-        bool logits = true;  // false: a checkpoint inside a prompt, useless for exactly this prompt again
     };
     // Where a new prompt continues from: pick -1 scratch, 0 running tokens, 1 checkpoint, 2 stashed conversation
     struct Source {
@@ -259,7 +255,7 @@ private:
     void make_room(double bytes);  // drops older entries until it fits
     void disk_scan();
     void disk_write(const Stashed& s);
-    void disk_prune(const std::string& keep_path);
+    void disk_write(backend::HostSnap snap, std::vector<float> logits);
     bool disk_read(const OnDisk& d, Stashed& s) const;
     int pick_resume_slot(const std::vector<int>& busy);
     std::vector<float>& snap_logits() { return snap_logits_[backend_.slot()]; }
@@ -341,7 +337,7 @@ private:
     std::string disk_dir_;
     double disk_gb_ = 16;
     uint64_t fingerprint_ = 0;
-    std::vector<OnDisk> disk_;
+    DiskCacheWriter disk_writer_;
     std::function<void()> yield_;
     std::function<bool()> abort_;  // warm-up only: true ends the computation at the next slice boundary
     // The 4-byte and 1-byte members last, so the class has no padding between members (clang-analyzer Padding)

@@ -36,6 +36,8 @@ fuzz() {
 
 [ -z "${CXX:-}" ] || fuzz api engine/server/{api,api_anthropic,api_openai,api_image}.cpp \
     engine/models/inkling/chat/{chat_inkling_render,chat_inkling_parser}.cpp \
+    engine/models/kolibri1/chat/chat_kolibri_render.cpp \
+    engine/models/ministral3/chat/chat_ministral3_render.cpp \
     engine/models/chat/{chat,chat_format,chat_qwen3_render,chat_qwen3_parser}.cpp \
     engine/models/nemotron_h/chat/chat_nemotron_render.cpp engine/media/image/{image_decode,sha256}.cpp
 [ -z "${CXX:-}" ] || fuzz gguf engine/gguf/{gguf,quant,quant_iq1,quant_tile}.cpp

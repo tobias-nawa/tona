@@ -7,8 +7,8 @@ default): `engine/backends/metal/AGENTS.md`.
 
 Overview of all platforms: [install.md](../install.md).
 
-Prebuilt programs for macOS 15 or newer on Apple silicon; no Homebrew or Xcode needed. They are signed ad hoc, not
-notarized.
+Prebuilt programs for macOS 15 or newer on Apple silicon; no Homebrew or Xcode needed. Releases are signed and notarized
+when Apple Developer ID credentials are configured, and signed ad hoc otherwise.
 
 ```sh
 curl -fL -o tona https://github.com/tobias-nawa/tona/releases/latest/download/macos-arm64-tona
@@ -16,12 +16,9 @@ chmod +x tona
 ./tona
 ```
 
-A file downloaded with a browser is quarantined ("cannot be verified"); after checking it
-([release.md](../maintain/release.md#check-a-release-by-hand-users)) remove the flag once, or download again with `curl`:
-
-```sh
-xattr -d com.apple.quarantine tona
-```
+If you download an unsigned release via a browser instead of `curl`, Gatekeeper quarantines the file; after verifying
+Tona's Minisign signature and GitHub build attestation ([release.md](../maintain/release.md#check-a-release-by-hand-users)),
+clear the quarantine attribute once with `xattr -d com.apple.quarantine ./tona`.
 
 The setup names the Mac's class by memory (`mac-32gb`, `mac-64gb`) and offers Coder, Ornith, and Bolt;
 [classes](installer.md#classes).

@@ -95,49 +95,45 @@ private:
 
     // pages (tui_pages.cpp)
     ftxui::Element machine_body();
+    ftxui::Element hardware_strip() const;
     ftxui::Elements machine_rows();
     ftxui::Element support_row() const;
     ftxui::Elements preflight_rows() const;
     ftxui::Element tasks_body();
-    ftxui::Element languages_body() const;
     ftxui::Elements plan_rows() const;
     ftxui::Element details_body() const;
     // speed of a model on this machine under the current settings; hi == 0 without a backend module
     Estimate model_estimate(const std::string& id) const;
     bool key_tasks(const ftxui::Event& e);
-    bool key_languages(const ftxui::Event& e);
 
     // the model page (tui_models.cpp)
     ftxui::Element models_body();
-    ftxui::Element purpose_chips() const;
     ftxui::Elements model_notes() const;
     ftxui::Element model_totals(const std::string& dir) const;
     ftxui::Element list_element(const list::ListView& v, int width) const;
     list::ListInput model_input() const;
     list::Item model_item(const offer::ModelCard& c, const std::string& dir, size_t index) const;
     bool key_models(const ftxui::Event& e);
-    bool toggle_purpose(size_t index);
     bool key_model_row(const ftxui::Event& e, const list::ListInput& in);
     bool searching() const { return page_ == Page::Models && view_ == View::Pages && list_.typing; }
 
-    // room and advanced settings (tui_room.cpp)
-    ftxui::Element room_body();
+    // options and advanced settings (tui_room.cpp)
+    ftxui::Element options_body();
     ftxui::Element advanced_body();
-    bool key_room(const ftxui::Event& e);
+    bool key_options(const ftxui::Event& e);
     bool key_advanced(const ftxui::Event& e);
     bool key_advanced_row(const ftxui::Event& e);
-    void room_changed();
-    void change_room_row(int dir);
-    std::string speed_line() const;
+    void options_changed();
+    void change_option_row(int dir);
     int advanced_rows() const;
 
-    // states and the last page (tui_states.cpp)
-    ftxui::Element go_body();
+    // states and the review page (tui_states.cpp)
+    ftxui::Element review_body();
     ftxui::Element help_body();
     ftxui::Element no_gpu_body();
     ftxui::Element no_space_body();
     ftxui::Element failed_body();
-    bool key_go(const ftxui::Event& e);
+    bool key_review(const ftxui::Event& e);
     bool key_no_space(const ftxui::Event& e);
     bool key_failed(const ftxui::Event& e);
     bool key_no_gpu(const ftxui::Event& e);
@@ -193,8 +189,9 @@ private:
     std::vector<Package> pk_;
     std::vector<SpaceOption> space_opts_;
     std::vector<Place> places_;
-    std::vector<std::string> seen_languages_;  // languages whose proposal is already on the model page
-    std::vector<std::string> unfit_;           // proposed models that stay off because the drive is too small
+    std::vector<std::string> seen_languages_;            // coding languages whose proposal is already on the model page
+    std::vector<std::string> seen_knowledge_languages_;  // knowledge languages whose proposal is already adopted
+    std::vector<std::string> unfit_;                     // proposed models that stay off because the drive is too small
     std::vector<FinishRow> finish_;
     std::vector<std::string> finish_errors_;  // what a failed Finish task said; the page stays until Enter succeeds
     std::vector<Step> plan_;                  // the steps, computed when the last page is entered
@@ -216,7 +213,7 @@ private:
     Target target_;
     Options opts_;
     Start st_;
-    Page page_ = Page::Machine;
+    Page page_ = Page::Tasks;
     View view_ = View::Pages;
     View before_help_ = View::Pages;
     int cols_ = ui::kWidth, rows_ = ui::kHeight;  // the terminal, at least 80 x 24
@@ -224,7 +221,9 @@ private:
     int adv_cursor_ = 0;                          // row in the advanced settings
     Priority priority_ = Priority::Balanced;
     std::atomic<int> result_ = 0;
-    bool report_ = false;  // the hardware report on the page without a graphics card
+    bool show_machine_ = false;  // true only when a hardware warning exists
+    bool show_api_key_ = false;  // [k] reveal/hide API key on Ready screen
+    bool report_ = false;        // the hardware report on the page without a graphics card
     bool show_log_ = false;
     std::atomic<bool> fetch_failed_ = false;  // the installation stopped at a download
     bool server_only_ = false;

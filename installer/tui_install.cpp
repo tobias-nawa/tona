@@ -47,8 +47,10 @@ std::vector<std::string> what_next_lines(const std::vector<std::string>& path_hi
     const auto row = [&](const std::string& cmd, const std::string& what) {
         out.emplace_back(ui::pad(cmd, kCommandWidth) + what);
     };
+    row("tona-app", "open the desktop chat app");
     row("tona", "open the control centre");
     row("tona status", "see the state, also over SSH");
+    row("tona api", "OpenAI & Anthropic endpoints + API key");
     out.emplace_back(kAgentsTitle);
     bool any = false;
     for (const AgentName& a : kAgents) {
@@ -196,6 +198,33 @@ Element Wizard::total_rows() {
     return vbox({ui::dim(rule), hbox({ui::plain(ui::pad("Total", 8)), ui::progress_bar(pct, 24), ui::plain(tail)})});
 }
 
+namespace {
+
+Element api_key_ready_row(bool reveal) {
+    const std::string key = trim(read_file(native_path(config_dir() + "/api-key")));
+    const std::string shown = key.empty()      ? "(saved in ~/.config/tona/api-key)"
+                              : reveal         ? key
+                              : key.size() > 8 ? key.substr(0, 4) + "••••••••" + key.substr(key.size() - 4)
+                                               : "••••••••";
+    return hbox(
+        {ui::dim("API key     "), ui::plain(shown), ui::dim("   [k] " + std::string(reveal ? "hide" : "reveal"))});
+}
+
+void append_what_next_line(Elements& l, const std::string& line) {
+    if (line == kAgentsTitle || line.contains("(not installed)") || line.starts_with("No coding agent"))
+        l.push_back(ui::dim(line));
+    else if (line.starts_with("✓"))
+        l.push_back(hbox({ui::good("✓"), ui::plain(line.substr(3))}));
+    else if (line.starts_with("tona") && line.size() > kCommandWidth)
+        l.push_back(hbox({ui::title(line.substr(0, kCommandWidth)), ui::plain(line.substr(kCommandWidth))}));
+    else if (line.size() <= 78)
+        l.push_back(ui::plain(line));
+    else
+        for (const std::string& w : ui::wrap_lines(line, 78)) l.push_back(ui::plain(w));
+}
+
+}  // namespace
+
 // What follows when the steps are over: the next commands, or why it stopped
 Elements Wizard::finish_rows() {
     Elements l;
@@ -205,23 +234,17 @@ Elements Wizard::finish_rows() {
         return l;
     }
     l.push_back(ui::blank());
+    const std::string base_url = std::format("http://{}:{}", s().network ? "0.0.0.0" : "127.0.0.1", s().port);
+    l.push_back(hbox({ui::good("✓ "), ui::plain(std::format("Server {} · Model {}", base_url, s().model))}));
+    l.push_back(ui::blank());
     l.push_back(ui::title("What next"));
     const std::string bin = target_.bin_dir.empty() ? home() + "/.local/bin" : target_.bin_dir;
     const std::vector<std::string> hint = !s().shell        ? std::vector<std::string>{}
                                           : target_.windows ? user_path_advice(bin, path_env_.path, s().modify_path)
                                                             : path_advice(path_env_, bin, s().modify_path);
-    for (const std::string& line : what_next_lines(hint, installed_agents())) {
-        if (line == kAgentsTitle || line.contains("(not installed)") || line.starts_with("No coding agent"))
-            l.push_back(ui::dim(line));
-        else if (line.starts_with("✓"))
-            l.push_back(hbox({ui::good("✓"), ui::plain(line.substr(3))}));
-        else if (line.starts_with("tona") && line.size() > kCommandWidth)
-            l.push_back(hbox({ui::title(line.substr(0, kCommandWidth)), ui::plain(line.substr(kCommandWidth))}));
-        else if (line.size() <= 78)
-            l.push_back(ui::plain(line));
-        else
-            for (const std::string& w : ui::wrap_lines(line, 78)) l.push_back(ui::plain(w));
-    }
+    for (const std::string& line : what_next_lines(hint, installed_agents())) append_what_next_line(l, line);
+    l.push_back(ui::dim(std::format("OpenAI API  {}/v1   Anthropic  {}", base_url, base_url)));
+    if (s().api_key || s().network) l.push_back(api_key_ready_row(show_api_key_));
     return l;
 }
 

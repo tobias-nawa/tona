@@ -192,7 +192,7 @@ CommonDims common_dims(const Gguf& g, const Hparams& h) {
 
 }  // namespace
 
-Qwen4ExpModel::Qwen4ExpModel(const std::string& path) : ModelBase(ARCH, path) {
+Qwen4ExpModel::Qwen4ExpModel(Gguf&& file) : ModelBase(ARCH, std::move(file)) {
     const Gguf& g = gguf();
     Binder b(g, ARCH_NAME);
     b.check(detect_arch(g) == ARCH,

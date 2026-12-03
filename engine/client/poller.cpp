@@ -119,6 +119,8 @@ private:
     }
 
     void refresh_log() {
+#if defined(__linux__)
+        if (!*cfg_.show_log) return;
         std::string all;
         tona::top::run("journalctl --user -u tona-server -n 60 -o cat --no-pager", &all);
         std::vector<std::string> lines;
@@ -129,6 +131,7 @@ private:
         }
         std::lock_guard lk(sh_.mu);
         sh_.log = std::move(lines);
+#endif
     }
 
     Shared& sh_;

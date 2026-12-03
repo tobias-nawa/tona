@@ -164,14 +164,100 @@ Line header_line(Group g, int count, int inner) {
     return {{{"── ", Role::Dim}, {label, Role::Title}, {tail, Role::Dim}}, false, {}};
 }
 
-// One entry of the list before it is formatted: a header (item < 0) or a model
+// One entry of the list before it is formatted: a header, hairline separator, or a model
 struct Entry {
+    enum class Kind { Item, GroupHeader, ColHeader, Hairline } kind = Kind::Item;
     int item = -1;
     Group group = Group::Recommended;
     int count = 0;
 };
 
+int calm_name_width(int inner) { return std::clamp(inner - 51, 16, 26); }
+
+Line calm_col_header(const ListInput& in, int inner) {
+    const int nw = calm_name_width(inner);
+    const std::string prefix = in.boxes ? "     " : "   ";
+    Line line;
+    line.cells = {{prefix + pad("Model", nw), Role::Dim},
+                  {pad("Quality", 14), Role::Dim},
+                  {pad_left("This PC", 13) + "  ", Role::Dim},
+                  {pad_left("Size", 8) + "  ", Role::Dim},
+                  {pad_left(in.status_col, 9), Role::Dim}};
+    clip(line, inner);
+    return line;
+}
+
+Line hairline_row(int inner) {
+    std::string bar = " ";
+    for (int i = 0; i < std::max(0, inner - 2); i++) bar += "─";
+    return {{{bar, Role::Dim}}, false, {}};
+}
+
+void push_quality_cells(Line& line, const Item& m, bool unfit) {
+    const int bars = std::clamp(m.quality_bars, 0, 5);
+    std::string fill, empty;
+    for (int i = 0; i < bars; i++) fill += "█";
+    for (int i = bars; i < 5; i++) empty += "░";
+    const Role fill_role = (!unfit && bars >= 4) ? Role::Accent : Role::Dim;
+    line.cells.push_back({fill, fill_role});
+    line.cells.push_back({empty + " ", Role::Dim});
+    const std::string q = m.quality_text.empty() ? "open" : m.quality_text;
+    line.cells.push_back({pad(q, 8), unfit ? Role::Dim : Role::Plain});
+}
+
+Cell calm_prefix_cell(const Item& m, const ListInput& in, bool unfit) {
+    if (in.boxes) {
+        const std::string box = unfit ? "  —  " : (m.marked ? " [x] " : " [ ] ");
+        return {box, (!unfit && m.marked) ? Role::Accent : Role::Dim};
+    }
+    const bool active = m.state == "running";
+    return {active ? " ▸ " : "   ", active ? Role::Accent : Role::Plain};
+}
+
+Cell calm_tail_cell(const Item& m, const ListInput& in) {
+    const bool active = !in.boxes && m.state == "running";
+    const std::string tail = active                                                   ? "active"
+                             : !in.boxes && !m.state.empty() && m.state != "download" ? m.state
+                                                                                      : briefs(m, in.purposes);
+    return {pad_left(tail, 9), active ? Role::Accent : Role::Dim};
+}
+
+Line calm_item_line(const Item& m, const ListInput& in, bool cursor, int inner) {
+    const bool unfit = m.fit == Fit::TooLarge;
+    const Role base = unfit ? Role::Dim : Role::Plain;
+    Line line;
+    line.cursor = cursor;
+    line.cells.push_back(calm_prefix_cell(m, in, unfit));
+    line.cells.push_back({pad(m.name, calm_name_width(inner)), cursor ? Role::Title : base});
+    push_quality_cells(line, m, unfit);
+    const std::string pc = unfit && !m.unfit_text.empty() ? m.unfit_text : m.speed_text.empty() ? "–" : m.speed_text;
+    line.cells.push_back({pad_left(pc, 13) + "  ", unfit || m.speed_text.empty() ? Role::Dim : base});
+    line.cells.push_back({pad_left(m.size_gb > 0 ? size_text(m.size_gb) : "", 8) + "  ", base});
+    line.cells.push_back(calm_tail_cell(m, in));
+    clip(line, inner);
+    return line;
+}
+
+std::vector<Entry> calm_entries_of(const ListInput& in, const std::vector<int>& shown) {
+    std::vector<Entry> out;
+    if (shown.empty()) return out;
+    out.push_back({Entry::Kind::ColHeader, -1, Group::Recommended, 0});
+    bool saw_rec = false, drew_sep = false;
+    for (const int i : shown) {
+        const bool rec = in.items[i].fit != Fit::TooLarge && rank_of(in.items[i], in.purposes) == Rank::Recommended;
+        if (rec) {
+            saw_rec = true;
+        } else if (saw_rec && !drew_sep) {
+            out.push_back({Entry::Kind::Hairline, -1, Group::AlsoFits, 0});
+            drew_sep = true;
+        }
+        out.push_back({Entry::Kind::Item, i, Group::Recommended, 0});
+    }
+    return out;
+}
+
 std::vector<Entry> entries_of(const ListInput& in, const std::vector<int>& shown) {
+    if (in.calm) return calm_entries_of(in, shown);
     std::vector<Entry> out;
     int counts[kGroups] = {};
     for (const int i : shown) counts[static_cast<int>(group_of(in.items[i], in.purposes))]++;
@@ -179,8 +265,8 @@ std::vector<Entry> entries_of(const ListInput& in, const std::vector<int>& shown
     for (const int i : shown) {
         const Group g = group_of(in.items[i], in.purposes);
         if (static_cast<int>(g) != last)
-            out.push_back({-1, g, counts[static_cast<int>(g)]}), last = static_cast<int>(g);
-        out.push_back({i, g, 0});
+            out.push_back({Entry::Kind::GroupHeader, -1, g, counts[static_cast<int>(g)]}), last = static_cast<int>(g);
+        out.push_back({Entry::Kind::Item, i, g, 0});
     }
     return out;
 }
@@ -217,6 +303,14 @@ Line head_line(const ListState& st, const ListView& v, int width) {
     return line;
 }
 
+Line render_entry(const Entry& en, const ListInput& in, bool cursor, int inner) {
+    if (en.kind == Entry::Kind::GroupHeader) return header_line(en.group, en.count, inner);
+    if (en.kind == Entry::Kind::ColHeader) return calm_col_header(in, inner);
+    if (en.kind == Entry::Kind::Hairline) return hairline_row(inner);
+    return in.calm ? calm_item_line(in.items[en.item], in, cursor, inner)
+                   : item_line(in.items[en.item], in, cursor, inner);
+}
+
 }  // namespace
 
 ListView layout(const ListInput& in, ListState& st, int width, int rows) {
@@ -241,9 +335,7 @@ ListView layout(const ListInput& in, ListState& st, int width, int rows) {
         const size_t e = static_cast<size_t>(st.scroll) + static_cast<size_t>(r);
         Line line;
         if (e < entries.size()) {
-            const Entry& en = entries[e];
-            line = en.item < 0 ? header_line(en.group, en.count, inner)
-                               : item_line(in.items[en.item], in, static_cast<int>(e) == cursor_row, inner);
+            line = render_entry(entries[e], in, static_cast<int>(e) == cursor_row, inner);
         } else if (r == 0) {
             const std::string msg =
                 st.query.empty() ? "No models." : "No model matches “" + st.query + "”. Esc clears the search.";
@@ -328,6 +420,18 @@ Line detail_line(const Item& m, int width) {
                   {m.why.empty() ? "" : "  " + m.why, Role::Plain}};
     clip(line, width);
     return line;
+}
+
+std::vector<Line> detail_strip(const Item& m, int width) {
+    Line l1;
+    l1.cells = {{" " + m.name, Role::Title}};
+    const std::string& summary = m.detail_summary.empty() ? m.why : m.detail_summary;
+    if (!summary.empty()) l1.cells.push_back({"  " + summary, Role::Dim});
+    clip(l1, width);
+    Line l2;
+    if (!m.detail_note.empty()) l2.cells = {{" " + m.detail_note, Role::Dim}};
+    clip(l2, width);
+    return {std::move(l1), std::move(l2)};
 }
 
 }  // namespace tona::install::list

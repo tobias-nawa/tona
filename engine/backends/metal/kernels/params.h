@@ -234,4 +234,101 @@ struct LcScoreParams {
     float scale;
 };
 
+// Kolibri 1.1 kernels (kernels/kolibri.metal)
+TONA_CONST uint KOLIBRI_NVFP4_HEAD_BYTES = 72;  // 64 nibble bytes + 8 E4M3 scale bytes (head_dim = 128)
+TONA_CONST uint KOLIBRI_SINK = 8;
+TONA_CONST uint KOLIBRI_RECENT = 128;
+TONA_CONST uint KOLIBRI_ROUTE_MAX = 12;
+
+struct KolibriNormParams {
+    uint d, nb, has_y, has_next;
+    float eps;
+};
+
+struct KolibriSlideParams {
+    uint nh, nkv, hd, win, rcap, pos0, nb;
+    float scale;
+};
+
+struct KolibriKvPackParams {
+    uint nkv, pos0, nb, raw_cap, pblk, blk0, n_blks;
+};
+
+struct KolibriSparseParams {
+    uint nh, nkv, n_route, pos0, nb, topk, pblk, pblks, max_blk, max_ctx, max_cells;
+    float inv, scale;
+};
+
+// Inkling-2-Mini (inkling2_loop) kernels (kernels/inkling.metal)
+struct InklingDepthParams {
+    uint d, nb, nb_stride, n_blocks, nq;
+    float eps, scale;
+};
+
+struct InklingConvParams {
+    uint ch, taps, n_heads, pos0, nb, hcap, has_dyn;
+    float scale;
+};
+
+struct InklingClipParams {
+    uint dim, heads, nb, use_w, use_tau;
+    float thresh;
+};
+
+struct InklingAttnParams {
+    uint nh, nkv, hd, rel, extent, win, rcap, pos0, nb, local;
+    float scale;
+};
+
+struct InklingRouteParams {
+    uint n_expert, n_used;
+    float eps, scale;
+};
+
+struct InklingSituParams {
+    uint ff, slots;
+    float beta, lb;
+};
+
+struct InklingSoftcapParams {
+    uint vocab, vocab_real, nb;
+    float cap;
+};
+
+// Inkling-2-Mini DSpark speculative drafter kernels (kernels/dspark.metal)
+TONA_CONST uint DSPARK_PICK_BLOCKS = 256;
+
+struct DsparkMixParams {
+    uint n, feat_stride, d;
+    float eps;
+};
+
+struct DsparkRopeParams {
+    uint n, nh, hd, pos0, ring, write_cache;
+    float eps;
+};
+
+struct DsparkKvParams {
+    uint n, width, pos0, ring;
+};
+
+struct DsparkInputParams {
+    uint nb, d;
+    float eps;
+};
+
+struct DsparkAttnParams {
+    uint nh, nkv, hd, nb, pos, win, ring;
+    float scale;
+};
+
+struct DsparkMarkovInParams {
+    uint rank, d, w1_bf16;
+};
+
+struct DsparkPickParams {
+    uint vocab, has_bias;
+    float softcap;
+};
+
 TONA_METAL_END

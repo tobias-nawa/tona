@@ -4,6 +4,8 @@
 
 #include "models/chat/chat_qwen3.h"
 #include "models/inkling/chat/chat_inkling.h"
+#include "models/kolibri1/chat/chat_kolibri.h"
+#include "models/ministral3/chat/chat_ministral3.h"
 #include "models/nemotron_h/chat/chat_nemotron.h"
 
 namespace tona::server {
@@ -17,6 +19,8 @@ const ChatFormat& chat_format(ChatFamily family) {
     static const NemotronFormat nemotron;
     static const Qwen3CoderFormat qwen35(false);
     static const InklingFormat inkling;
+    static const KolibriFormat kolibri;
+    static const Mistral3Format mistral3;
     switch (family) {
         case ChatFamily::Qwen3Coder:
             return qwen3;
@@ -26,6 +30,10 @@ const ChatFormat& chat_format(ChatFamily family) {
             return nemotron;
         case ChatFamily::Inkling:
             return inkling;
+        case ChatFamily::Kolibri:
+            return kolibri;
+        case ChatFamily::Mistral3:
+            return mistral3;
     }
     throw std::logic_error("unhandled ChatFamily");
 }

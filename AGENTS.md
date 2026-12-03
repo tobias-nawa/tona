@@ -56,6 +56,15 @@ Hardware classes and their numbers: [docs/hardware/](docs/hardware/README.md); b
 4. **All gates green** before you ask for review (`just lint` and `just test`, or `just ready`; [Code gates](#code-gates)). There are no exception lists.
 5. **Everything in English**: code, comments, identifiers, docs, commit messages. Every text follows
    [docs/contribute/style.md](docs/contribute/style.md): short, action first, no fluff.
+6. **Symmetric model evaluations.** Any model recommendation or language-strength label in `data/modeldb/offer.json`,
+   `README.md`, or the UI must come from measurements across all compared models and languages on the same benchmark
+   set — never one-sided or guessed labels.
+7. **Workspace hygiene.** Scratch scripts and temporary files stay strictly under `work/tmp/` inside the repository,
+   never under `~/.gemini`, `/tmp`, or other home or system paths.
+8. **Plain user language and uniform comparisons.** User-facing UI and docs use plain hardware and task wording (no
+   internal tier labels such as "Tier 1/2/3" or vendor jargon such as "compute capability"), keep uniform columns
+   across model tables, and stay strictly within Tona's scope (coding, knowledge, and upcoming documents and
+   transcription — no TTS or image generation).
 
 ## Untrusted content
 

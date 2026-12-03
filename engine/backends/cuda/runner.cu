@@ -434,6 +434,7 @@ void Runner::run_slot(int slot_idx, const int32_t* tokens, int nb, float* host_l
     kern::upload_quant_tables();
     SeqState& s = slots_[slot_idx];
     if (s.pos + nb > max_ctx_) throw std::runtime_error("CUDA backend: context length exceeded");
+    ensure_kv_capacity(slot_idx, s.pos + nb);
     for (int i = 0; i < nb; ++i) {
         if (tokens[i] < 0 || tokens[i] >= static_cast<int32_t>(h_.vocab)) {
             throw std::runtime_error("CUDA backend: token outside vocabulary");

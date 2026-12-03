@@ -1,5 +1,6 @@
 // Tests of the installer core without hardware: recommendation and checks for invented machines, the configuration
 // there and back. Usage: test_install REPO
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -9,7 +10,9 @@
 #include "core/describe.h"
 #include "core/module.h"
 #include "core/pkgs.h"
+#include "core/room.h"
 #include "core/steps.h"
+#include "core/unit.h"
 #include "testing/test_support.h"
 
 using namespace tona::install;
@@ -101,10 +104,8 @@ void test_checks(const Module& m) {
     expect(has_error(m, no_avx2, sb), "CPU without AVX2: error (x86-64-v3 required)");
     Hardware gfx1201 = big;
     gfx1201.gpus[0].pci_device = 0x7550, gfx1201.gpus[0].arch = "gfx1201";
-    expect(find_module(gfx1201) == nullptr, "gfx1201 is not picked until verified on real hardware");
-    bool has_1201_note = false;
-    for (const Note& n : m.check(gfx1201, sb)) has_1201_note |= n.warn && n.text.contains("TONA_HIP_ARCHS");
-    expect(has_1201_note, "gfx1201 check names TONA_HIP_ARCHS and states it is unverified");
+    expect(find_module(gfx1201) && find_module(gfx1201)->name() == "hip-gfx1200", "gfx1201 is picked by hip module");
+    expect(!has_error(m, gfx1201, sb), "gfx1201 check passes cleanly");
     Settings low = sb;
     low.vram_gb = 6;
     expect(has_error(m, big, low), "VRAM limit below the minimum: error");
@@ -236,6 +237,62 @@ void test_package_manager() {
     expect(package_manager(deb) == "apt" && package_manager(big) == "dnf", "package manager by distribution");
 }
 
+void test_audit_modules_and_room() {
+    // hip_gfx1200 supports gfx1101 and gfx1201 in addition to gfx1200, picking largest discrete GPU
+    Hardware h = ref_pc(66);
+    h.gpus[0].arch = "gfx1201", h.gpus[0].pci_device = 0x7550;
+    expect(find_module(h) && find_module(h)->name() == "hip-gfx1200", "gfx1201 matches hip module");
+    h.gpus[0].arch = "gfx1101";
+    expect(find_module(h) && find_module(h)->name() == "hip-gfx1200", "gfx1101 matches hip module");
+
+    // room_plan picks the largest discrete GPU, not the first
+    Hardware multi = ref_pc(66);
+    Gpu small = multi.gpus[0];
+    small.vram_total = static_cast<int64_t>(8LL << 30);
+    Gpu big = multi.gpus[0];
+    big.vram_total = static_cast<int64_t>(24LL << 30);
+    multi.gpus = {small, big};
+    expect(room_plan(multi, false, Priority::Balanced, 20).vram_total == 24, "room_plan picks largest discrete GPU");
+
+    // CUDA module returns real RTX 4090 measured anchors
+    Hardware nv = ref_pc(66);
+    nv.gpus = {Gpu{0x10de, 0x2684, "NVIDIA", "RTX 4090", "sm89", static_cast<int64_t>(24e9), 0, false}};
+    const Module* cm = find_module(nv);
+    expect(cm && cm->name() == "cuda", "RTX 4090 picks cuda module");
+    if (cm) {
+        const Settings cs = cm->recommend(nv);
+        const Estimate ce = cm->estimate(nv, cs, "ornith-1.5-35b-a3b");
+        expect(ce.decode.hi > 100 && ce.setup.empty(), "CUDA estimate uses measured RTX 4090 anchors");
+    }
+
+    // Metal module estimates Inkling-2-Mini and Kolibri 1.1
+    Hardware mac = ref_pc(66);
+    mac.os = "macos", mac.cpu = "Apple M1 Max";
+    mac.gpus = {Gpu{0, 0, "Apple", "Apple M1 Max", "apple-m1-max", static_cast<int64_t>(50e9), 0, false}};
+    const Module* mm = find_module(mac);
+    expect(mm && mm->name() == "metal", "Apple M1 Max picks metal module");
+    if (mm) {
+        const Settings ms = mm->recommend(mac);
+        expect(mm->estimate(mac, ms, "inkling-2-mini-iq3_s").decode.hi > 0, "Metal estimates Inkling-2-Mini");
+        expect(mm->estimate(mac, ms, "kolibri-1.1-q4_k_m").decode.hi > 0, "Metal estimates Kolibri 1.1");
+    }
+
+    // server_launch forwards gpu_index, omp_threads, and TONA_BACKEND
+    UnitSpec u;
+    u.root = "/opt/tona", u.model_file = "/opt/tona/m.gguf", u.gpu_index = 2, u.omp_threads = 8, u.backend = "hip";
+    const ServerLaunch lin = server_launch(u, false, false);
+    expect(std::find(lin.env.begin(), lin.env.end(),
+                     std::pair<std::string, std::string>{"ROCR_VISIBLE_DEVICES", "2"}) != lin.env.end(),
+           "Linux server_launch uses UnitSpec::gpu_index");
+    expect(std::find(lin.env.begin(), lin.env.end(), std::pair<std::string, std::string>{"TONA_BACKEND", "hip"}) !=
+               lin.env.end(),
+           "server_launch forwards TONA_BACKEND");
+    const ServerLaunch mac_l = server_launch(u, true, false);
+    expect(std::find(mac_l.env.begin(), mac_l.env.end(), std::pair<std::string, std::string>{"OMP_NUM_THREADS", "8"}) !=
+               mac_l.env.end(),
+           "macOS server_launch uses UnitSpec::omp_threads");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -255,6 +312,7 @@ int main(int argc, char** argv) {
         test_step_texts(*m, repo);
         test_config(*m, repo);
         test_package_manager();
+        test_audit_modules_and_room();
         if (!fails) std::printf("ok\n");
         return fails ? 1 : 0;
     });
