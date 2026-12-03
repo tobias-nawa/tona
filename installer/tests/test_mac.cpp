@@ -69,16 +69,16 @@ void test_module() {
 
 bool holds(const in::Range& r, double v) { return r.lo <= v && v <= r.hi; }
 
-// The pages offer what the module allows and the settings follow it, so the configuration the setup writes has the
-// Mac's one agent at 32K and no "auto"
+// The pages offer what the module allows: stepped dynamic KV unlocks up to kMaxAgents and standard context steps,
+// while "auto" stays off and recommend() still starts conservatively at 1 agent / 32K.
 void test_limits() {
     const in::Hardware h = mac(32);
     const in::Module* m = in::find_module(h);
     EXPECT(m != nullptr);
     if (!m) return;
     const in::Limits l = m->limits();
-    EXPECT(l.max_agents == 1 && !l.auto_context && l.contexts == std::vector<int>{32768});
-    in::Settings s;  // the generic defaults: 2 agents, 256K, auto
+    EXPECT(l.max_agents == in::kMaxAgents && !l.auto_context && l.contexts.empty());
+    in::Settings s = m->recommend(h);
     in::resolve_context(m, s);
     EXPECT(s.seqs == 1 && s.ctx == 32768 && !s.ctx_auto);
     const std::string conf = in::render(s, "/nonexistent");

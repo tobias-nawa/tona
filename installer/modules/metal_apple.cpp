@@ -150,10 +150,9 @@ public:
         return s;
     }
 
-    // Only what was measured: one agent at 32K. The server can run several sequences (TONA_SEQS up to SMAX, the KV
-    // cache int8, 3.98 GB at 64K per agent) and longer contexts; the runs with 1, 2 and 4 agents at 16K to 256K that
-    // raise this limit are not done yet. "auto" has no plan on the Mac.
-    Limits limits() const override { return {1, {32768}, false}; }
+    // Stepped dynamic KV starts at 16K per slot and grows geometrically on demand, so multi-agent and longer contexts
+    // no longer reserve full max_ctx upfront; "auto" has no Mac plan yet.
+    Limits limits() const override { return {kMaxAgents, {}, false}; }
 
     // The offer data's rates are the reference PC's. The Mac's own measurements, scaled to this chip, are these; a
     // model without one has no estimate.

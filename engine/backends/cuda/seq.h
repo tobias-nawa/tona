@@ -23,8 +23,9 @@ struct SeqState {
     Recurrent live;
     Recurrent backup;
     Recurrent saved;
-    std::vector<DevBuf> kv_k;  // per attention layer: [max_ctx, n_head_kv, head_dim] F16
+    std::vector<DevBuf> kv_k;  // per attention layer: [kv_cap, n_head_kv, head_dim] F16
     std::vector<DevBuf> kv_v;
+    int64_t kv_cap = 0;  // currently allocated KV cells (grows geometrically up to max_ctx)
     int64_t pos = 0;
     std::vector<int32_t> tokens;
     bool has_saved = false;
@@ -48,6 +49,10 @@ struct Scratch {
 Scratch alloc_scratch(const Qwen35Hparams& h, int attn_splits, size_t step_bytes, size_t meta_bytes, cudaStream_t st);
 
 SeqState make_seq(const Qwen35Hparams& h, const SeqLayout& l, int64_t max_ctx, cudaStream_t st);
+// Grows s.kv_k/kv_v geometrically to hold needed_pos tokens, copying [0..live_pos). Returns true if reallocated.
+bool ensure_seq_kv(SeqState& s, const SeqLayout& l, int64_t needed_pos, int64_t max_ctx, cudaStream_t st);
+// Shrinks s.kv_k/kv_v back to the initial step capacity on reset(). Returns true if reallocated.
+bool shrink_seq_kv(SeqState& s, const SeqLayout& l, int64_t max_ctx, cudaStream_t st);
 void clear_seq(SeqState& s, cudaStream_t st);
 void copy_recurrent(const Recurrent& from, Recurrent& to, cudaStream_t st);
 void stash_seq(const SeqState& s, const SeqLayout& l, backend::HostSnap& out, cudaStream_t st);

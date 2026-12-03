@@ -215,7 +215,7 @@ void test_config_keeps_other_lines() {
 
 void test_config_restart(Rig& r);
 
-// On a Mac module the limits apply: one agent at 32K, whatever is asked
+// On a Mac module stepped dynamic KV allows up to kMaxAgents and standard context steps, while "auto" stays off
 void test_config_mac_limits() {
     Rig r("cmd-config-mac");
     r.svc.resolve = [](tona::install::Settings& s) {
@@ -225,7 +225,7 @@ void test_config_mac_limits() {
     EXPECT(r.run({"config", "set", "agents", "3"}) == kExitOk &&
            r.run({"config", "set", "context", "128K"}) == kExitOk);
     const tona::install::Settings s = tona::install::load(r.env.conf, {});
-    EXPECT(s.seqs == 1 && s.ctx == 32768 && !s.ctx_auto);
+    EXPECT(s.seqs == 3 && s.ctx == 131072 && !s.ctx_auto);
 }
 
 // agents and context: "auto" is the default and follows agents; a size is exact; a running server restarts like `use`
