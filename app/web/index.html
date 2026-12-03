@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="referrer" content="no-referrer">
 <title>tona</title>
 <link rel="icon" type="image/svg+xml" href="/icon.svg">
@@ -13,9 +13,31 @@
 <header class="bar">
   <span class="word">tona</span>
   <span class="local">Runs on this PC</span>
+  <button id="scheduled-open" class="plain" type="button" hidden>Scheduled <span id="scheduled-count" class="sched-count" hidden></span></button>
   <button id="search-open" class="plain" type="button" aria-keyshortcuts="Control+K" hidden>Search <kbd>Ctrl K</kbd></button>
   <button id="settings-open" class="plain" type="button" hidden>Settings</button>
 </header>
+
+<div id="reminder-banners" class="rbanners" hidden>
+  <div id="catchup-banner" class="rbanner catchup" role="status" hidden>
+    <span id="catchup-text" class="rbanner-text"></span>
+    <div class="rbanner-acts">
+      <button id="catchup-open" class="send sm" type="button">Open</button>
+      <button id="catchup-dismiss" class="ghost sm" type="button">Dismiss</button>
+    </div>
+  </div>
+  <div id="due-banner" class="rbanner due" role="status" hidden>
+    <div class="rbanner-body">
+      <b id="due-title"></b>
+      <span id="due-meta" class="muted small"></span>
+    </div>
+    <div class="rbanner-acts">
+      <button id="due-done" class="send sm" type="button">Done</button>
+      <button id="due-later" class="ghost sm" type="button">Later</button>
+      <button id="due-open" class="ghost sm" type="button">Open</button>
+    </div>
+  </div>
+</div>
 
 <main id="signin" class="signin" hidden>
   <h1>Sign in to tona</h1>
@@ -33,8 +55,11 @@
     <section id="panel-chats" class="panel" role="tabpanel" aria-labelledby="tab-chats">
       <div class="panel-head phone">
         <h2>Chats</h2>
-        <button id="search-open-phone" class="plain" type="button">Search</button>
-        <button id="settings-open-phone" class="plain" type="button">Settings</button>
+        <div class="panel-head-acts">
+          <button id="scheduled-open-phone" class="plain" type="button">Scheduled <span class="sched-count-phone" hidden></span></button>
+          <button id="search-open-phone" class="plain" type="button">Search</button>
+          <button id="settings-open-phone" class="plain" type="button">Settings</button>
+        </div>
       </div>
       <button id="new-chat" class="newbtn" type="button">New chat</button>
       <ul id="chat-list" class="list"></ul>
@@ -42,8 +67,11 @@
     <section id="panel-notes" class="panel" role="tabpanel" aria-labelledby="tab-notes" hidden>
       <div class="panel-head phone">
         <h2>Notes</h2>
-        <button id="search-open-notes" class="plain" type="button">Search</button>
-        <button id="settings-open-notes" class="plain" type="button">Settings</button>
+        <div class="panel-head-acts">
+          <button id="scheduled-open-notes" class="plain" type="button">Scheduled <span class="sched-count-phone" hidden></span></button>
+          <button id="search-open-notes" class="plain" type="button">Search</button>
+          <button id="settings-open-notes" class="plain" type="button">Settings</button>
+        </div>
       </div>
       <label for="note-search" class="sr">Search notes</label>
       <input id="note-search" class="search" type="search" placeholder="Search notes" autocomplete="off" maxlength="80">
@@ -57,6 +85,11 @@
       </div>
     </section>
     <section id="panel-sources" class="panel" role="tabpanel" aria-labelledby="tab-sources" hidden>
+      <div class="panel-head phone">
+        <h2>Sources</h2>
+        <button id="search-open-sources" class="plain" type="button">Search</button>
+        <button id="settings-open-sources" class="plain" type="button">Settings</button>
+      </div>
       <p class="coming"><b>Coming:</b> every file and page the AI has read, with where it came from.</p>
     </section>
   </nav>
@@ -159,6 +192,41 @@
     <div class="chead"><h3>Canvas</h3><span>Empty</span></div>
     <p class="add">Results of this chat will appear here.</p>
   </aside>
+
+  <section id="scheduled-main" class="sched-main" aria-labelledby="sched-heading">
+    <div class="sched-inner">
+      <button id="sched-back" class="pback phone" type="button">Chats</button>
+      <div class="sched-head">
+        <h2 id="sched-heading">Scheduled</h2>
+        <span id="sched-summary" class="muted small"></span>
+      </div>
+      <form id="sched-add-form" class="sched-add">
+        <div class="sched-add-row">
+          <label for="sched-add-title" class="sr">Reminder title</label>
+          <input id="sched-add-title" class="sched-input" type="text" placeholder="Add a reminder" maxlength="120" autocomplete="off">
+          <label for="sched-add-when" class="sr">When</label>
+          <input id="sched-add-when" class="sched-input" type="text" placeholder="When, e.g. every first Monday 9:00" maxlength="120" autocomplete="off">
+          <label for="sched-add-policy" class="sr">If tona was closed</label>
+          <select id="sched-add-policy" class="sched-select">
+            <option value="catch_up">Catch up at start</option>
+            <option value="skip">Skip if missed</option>
+          </select>
+          <button id="sched-add-submit" class="send sm" type="submit" disabled>Add</button>
+        </div>
+        <p id="sched-add-preview" class="sched-preview muted small" aria-live="polite" hidden></p>
+      </form>
+      <div id="sched-filters" class="sched-seg" role="tablist" aria-label="Filter scheduled items">
+        <button class="sched-tab" type="button" role="tab" data-filter="all" aria-selected="true">All</button>
+        <button class="sched-tab" type="button" role="tab" data-filter="reminder" aria-selected="false">Reminders</button>
+        <button class="sched-tab" type="button" role="tab" data-filter="agent" aria-selected="false">Agent jobs</button>
+        <button class="sched-tab" type="button" role="tab" data-filter="document" aria-selected="false">From documents</button>
+        <button class="sched-tab" type="button" role="tab" data-filter="paused" aria-selected="false">Paused</button>
+      </div>
+      <p id="sched-notice" class="notice sched-notice" role="alert" hidden></p>
+      <ul id="sched-list" class="sched-list" aria-label="Scheduled entries"></ul>
+      <p id="sched-empty" class="welcome" hidden>Nothing scheduled here yet.</p>
+    </div>
+  </section>
 </main>
 
 <dialog id="settings" aria-labelledby="settings-title">
@@ -279,6 +347,29 @@
   <div class="btns">
     <button class="send" type="button" id="note-history-close">Close</button>
   </div>
+</dialog>
+
+<dialog id="sched-edit-dialog" aria-labelledby="sched-edit-title">
+  <form id="sched-edit-form" method="dialog">
+    <h2 id="sched-edit-title">Edit scheduled entry</h2>
+    <label for="sched-edit-name" class="lbl">Title</label>
+    <input id="sched-edit-name" maxlength="120" required autocomplete="off">
+    <label for="sched-edit-details" class="lbl">Details</label>
+    <input id="sched-edit-details" maxlength="500" autocomplete="off">
+    <label for="sched-edit-when" class="lbl">Schedule (leave blank to keep current)</label>
+    <input id="sched-edit-when" maxlength="120" placeholder="e.g. every first Monday 9:00" autocomplete="off">
+    <p id="sched-edit-preview" class="sched-preview muted small" aria-live="polite" hidden></p>
+    <label for="sched-edit-policy" class="lbl">If tona was closed</label>
+    <select id="sched-edit-policy">
+      <option value="catch_up">Catch up at start</option>
+      <option value="skip">Skip if missed</option>
+    </select>
+    <div class="btns">
+      <button class="danger" type="button" id="sched-edit-delete">Delete</button>
+      <button class="ghost" type="button" id="sched-edit-cancel">Cancel</button>
+      <button class="send" type="submit" id="sched-edit-save">Save</button>
+    </div>
+  </form>
 </dialog>
 </body>
 </html>

@@ -112,6 +112,7 @@ applies ([prompt-cache.md](../use/prompt-cache.md)).
 | Path | Content |
 |---|---|
 | [engine/](../../engine/) | C++23/HIP, one directory and one `module.cmake` per module (table below); tests next to their module in `<module>/tests/` |
+| [app/](../../app/) | browser app (`tona-app`, Go) and PDF document parser (`app/parse/`, `tona-parse` with PDFium) |
 | [installer/](../../installer/) | the code of `tona setup`; its tests build as a project of their own |
 | [docs/](..) | documentation, index [README.md](../README.md) |
 | [research/](../../research/) | notes and measurements, [research/README.md](../../research/README.md) (working archive) |
@@ -128,7 +129,7 @@ applies ([prompt-cache.md](../use/prompt-cache.md)).
 | `cpu/` | CPU expert kernels per ISA (`experts/`) |
 | `core/` | backend interface and registry, `memory/`, `experts/`, `spec/` |
 | `media/` | image input: decoding, the vision tower's host reference (the HIP encoder is `backends/hip/vision/`) |
-| `backends/<name>/` | one backend each (`hip/`, `metal/`, `cuda/`): `runtime/`, `kernels/`, `platform/`, `models/<arch>/`, `tools/`, `tests/` |
+| `backends/<name>/` | one backend each (`hip/`, `metal/`, `cuda/`, `cpu/`): `runtime/`, `kernels/`, `platform/`, `models/<arch>/`, `tools/`, `tests/` |
 | `server/`, `apps/` | API and generator; program mains |
 | `client/`, `update/`, `offer/` | the program `tona`, its updater and offer data |
 | `testing/` | helpers and fixtures shared by the tests (`data/`, `fuzz/`) |

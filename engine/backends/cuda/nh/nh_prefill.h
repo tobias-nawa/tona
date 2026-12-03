@@ -7,8 +7,8 @@
 #include <utility>
 #include <vector>
 
-#include "backends/cuda/cublaslt.h"
 #include "backends/cuda/device.h"
+#include "backends/cuda/gemm/dense_gemm.h"
 #include "backends/cuda/gemm/grouped_experts.h"
 #include "backends/cuda/nh/nh_seq.h"
 #include "backends/cuda/nh/nh_weights.h"
@@ -37,7 +37,7 @@ public:
     NhPrefillEngine(const NemotronHMoeModel& m, const NhWeights& w, int chunk_size, int64_t max_ctx, cudaStream_t st);
     ~NhPrefillEngine();
 
-    bool available() const { return lt_.available(); }
+    bool available() const { return chunk_size_ > 0; }
     int chunk_size() const { return chunk_size_; }
     size_t allocated_bytes() const { return alloc_bytes_; }
     void run(const NhPrefillRunReq& req, cudaStream_t st);
@@ -88,7 +88,7 @@ private:
     };
 
     void bind_workspace(uint8_t* base, size_t cap);
-    void gemm_raw(const RawMat& rm, const __half* x_f16, float* y_f32, int m_tok, cudaStream_t st, int canon_m = 0);
+    void gemm_raw(const RawMat& rm, const __half* x_f16, float* y_f32, int m_tok, cudaStream_t st);
     void gemm_mat(const DevMat& mat, const __half* x_f16, float* y_f32, int m_tok, cudaStream_t st);
     void run_mamba_layer(NhSeqState& seq, uint32_t l, uint32_t m_idx, int n_tok, cudaStream_t st);
     void run_attn_layer(NhSeqState& seq, uint32_t l, uint32_t a_idx, int n_tok, int64_t pos0, cudaStream_t st);
@@ -116,11 +116,9 @@ private:
     int chunk_size_ = 0;
     int64_t max_ctx_ = 0;
     uint32_t max_nkv_ = 1;
-    bool fp16_acc_ = false;
     bool borrow_ = false;
     std::vector<uint32_t> mamba_idx_map_;
     std::vector<uint32_t> attn_idx_map_;
-    CublasLt lt_;
     GroupedExperts gx_;
     bool own_moe_ = true;
     DevBuf pool_;
@@ -129,9 +127,9 @@ private:
     size_t stage_down_off_ = 0;
     PinnedBuf h_exp_ids_, h_exp_w_, h_all_idx_, h_all_w_;
     CudaStream copy_stream_;
-    CudaStream moe_streams_[kLtWsSlices];
+    CudaStream moe_streams_[kExpertStreams];
     cudaEvent_t ev_moe_start_ = nullptr;
-    cudaEvent_t ev_moe_done_[kLtWsSlices] = {};
+    cudaEvent_t ev_moe_done_[kExpertStreams] = {};
     cudaEvent_t ev_stage_[2] = {nullptr, nullptr};
     cudaEvent_t ev_free_[2] = {nullptr, nullptr};
     size_t w_f16_elems_ = 0;

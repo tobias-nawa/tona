@@ -7,6 +7,7 @@
 #include <cuda_runtime.h>
 
 #include <cstdint>
+#include <stdexcept>
 
 #include "backends/cuda/kernels/f16_gemm.h"
 #include "backends/cuda/kernels/ik_gemm.h"
@@ -15,8 +16,7 @@
 
 namespace tona::cuda {
 
-// y[n_tok][out_rows] = x[n_tok][k] * W^T in F32. False when the matrix is not one this kernel takes (type, or a k or
-// out_rows its tiles do not cover): the caller keeps its other path.
+// y[n_tok][out_rows] = x[n_tok][k] * W^T in F32, for any weight type and shape.
 struct DenseMat {
     uint32_t type;
     const uint8_t* w;
@@ -28,6 +28,9 @@ struct DenseMat {
 // taller ones decode to F16 first
 constexpr int kDenseFusedMaxTokens = 64;
 
+// Streams that run expert GEMMs side by side, each with its own slice of the scratch buffers
+constexpr int kExpertStreams = 4;
+
 // The tall matrices can accumulate each 64-wide chunk in F16 (twice the tensor-core rate on GeForce) and add the chunk
 // to an F32 sum in a fixed order. Off by default: the chunk sum overflows 65,504 on Nemotron-H (NaN in the prefill);
 // TONA_CUDA_DENSE_ACC16=1 is an opt-in for models whose sums stay in range
@@ -37,29 +40,65 @@ inline bool dense_acc16() {
     return on;
 }
 
-// scratch: room for out_rows * k halves (the F16 copy of the matrix for the tall case). True when handled.
-inline bool dense_gemm(const DenseMat& m, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st,
+// A matrix that already holds F16 values (an expert decoded to its scratch slice)
+inline DenseMat f16_mat(const __half* w, int out_rows, int k) {
+    return {1, reinterpret_cast<const uint8_t*>(w), static_cast<int64_t>(k) * 2, out_rows, k};
+}
+
+// One thread per output element, F32 sum: for a k that is no multiple of 8 (the tile kernel copies 16-byte pieces).
+static __global__ void k_dense_plain(const __half* x, const __half* w, float* y, int n_tok, int out_rows, int k) {
+    const int64_t i = static_cast<int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i >= static_cast<int64_t>(n_tok) * out_rows) return;
+    const int t = static_cast<int>(i / out_rows), r = static_cast<int>(i % out_rows);
+    float s = 0.f;
+    for (int c = 0; c < k; ++c)
+        s += __half2float(x[static_cast<int64_t>(t) * k + c]) * __half2float(w[static_cast<int64_t>(r) * k + c]);
+    y[i] = s;
+}
+
+// The tile follows the token count: a tile taller than the tokens wastes its rows
+inline void launch_f16_tile(const IkGemmArgs& a, int n_tok, cudaStream_t st) {
+    if (n_tok <= 32)
+        f16_gemm_launch<32, 64>(a, st);
+    else if (n_tok <= 64)
+        f16_gemm_launch<64, 64>(a, st);
+    else if (dense_acc16())
+        f16_gemm_launch<128, 64, 2, 4, 4, true>(a, st);
+    else
+        f16_gemm_launch<128, 64, 2, 4, 4>(a, st);
+}
+
+// scratch: room for out_rows * k halves (the F16 copy of the matrix for the tall case or an odd shape; not used for
+// an F16 matrix).
+inline void dense_gemm(const DenseMat& m, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st,
                        __half* scratch) {
-    if (m.k % kIkGemmBk != 0 || m.out_rows % 2 != 0 || n_tok <= 0) return false;
+    if (n_tok <= 0 || m.out_rows <= 0 || m.k <= 0) return;
     IkGemmArgs a{};
     a.xh = x_f16, a.y = y_f32, a.exp_bytes = 0, a.k = m.k, a.out_rows = m.out_rows, a.x_div = 1, a.dense_n = n_tok;
-    if (ik_gemm_supported(m.type) && n_tok <= kDenseFusedMaxTokens) {
-        a.w = m.w, a.row_bytes = m.row_bytes;
-        if (n_tok <= 32) return a.n_tasks = 1, ik_gemm_launch<32>(m.type, a, a.n_tasks, st);
-        return a.n_tasks = 1, ik_gemm_launch<64>(m.type, a, a.n_tasks, st);
+    // the fused kernel decodes 64-wide chunks and stores pairs of columns
+    if (ik_gemm_supported(m.type) && n_tok <= kDenseFusedMaxTokens && m.k % kIkGemmBk == 0 && m.out_rows % 2 == 0) {
+        a.w = m.w, a.row_bytes = m.row_bytes, a.n_tasks = 1;
+        if (n_tok <= 32)
+            ik_gemm_launch<32>(m.type, a, a.n_tasks, st);
+        else
+            ik_gemm_launch<64>(m.type, a, a.n_tasks, st);
+        return;
     }
-    a.row_bytes = (int64_t)m.k * 2;
+    a.row_bytes = static_cast<int64_t>(m.k) * 2;
     if (m.type == 1) {  // F16 matrix: read in place
-        a.w = m.w;
+        a.w = m.w, a.row_bytes = m.row_bytes;
     } else {
-        if (!scratch) return false;
+        if (!scratch) throw std::logic_error("dense_gemm: a quantised matrix needs scratch");
         kern::launch_dequant_to_f16({m.type, m.w, scratch, m.row_bytes, m.out_rows, m.k}, st);
         a.w = reinterpret_cast<const uint8_t*>(scratch);
     }
-    if (n_tok <= 32) return f16_gemm_launch<32, 64>(a, st), true;
-    if (n_tok <= 64) return f16_gemm_launch<64, 64>(a, st), true;
-    if (dense_acc16()) return f16_gemm_launch<128, 64, 2, 4, 4, true>(a, st), true;
-    return f16_gemm_launch<128, 64, 2, 4, 4>(a, st), true;
+    if (m.k % 8 != 0 || a.row_bytes % 16 != 0) {
+        const int64_t n = static_cast<int64_t>(n_tok) * m.out_rows;
+        k_dense_plain<<<static_cast<int>((n + 255) / 256), 256, 0, st>>>(x_f16, reinterpret_cast<const __half*>(a.w),
+                                                                         y_f32, n_tok, m.out_rows, m.k);
+    } else {
+        launch_f16_tile(a, n_tok, st);
+    }
 }
 
 }  // namespace tona::cuda

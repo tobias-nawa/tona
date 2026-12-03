@@ -4,7 +4,6 @@
 #include <cstdio>
 #include <cstring>
 
-#include "backends/cuda/gemm/gemm_diag.h"
 #include "backends/cuda/kernels/ops.h"
 #include "backends/cuda/kernels/prefill_ops.h"
 #include "backends/cuda/kernels/q4_ops.h"
@@ -111,10 +110,10 @@ void Q4PrefillEngine::run_one_expert(const DevMoe& moe, const ExpPtrs& ep, const
     const int32_t* tidx = m_.all_idx + bk.offset;
     const float* tw = m_.all_w + bk.offset;
     kern::k_moe_gather_f16<<<dim3((d + 255) / 256, nt), 256, 0, st>>>(m_.mixed16, tidx, m_.a_f16, d, nt);
-    gemm_raw({moe.gate_exps.type, ep.g, moe.gate_exps.row_bytes, eff, d}, m_.a_f16, m_.y0, nt, st, kLtExpertCanonM);
-    gemm_raw({moe.up_exps.type, ep.u, moe.up_exps.row_bytes, eff, d}, m_.a_f16, m_.y1, nt, st, kLtExpertCanonM);
+    gemm_raw({moe.gate_exps.type, ep.g, moe.gate_exps.row_bytes, eff, d}, m_.a_f16, m_.y0, nt, st);
+    gemm_raw({moe.up_exps.type, ep.u, moe.up_exps.row_bytes, eff, d}, m_.a_f16, m_.y1, nt, st);
     kern::k_silu_mul_to_f16<<<(nt * eff + 255) / 256, 256, 0, st>>>(m_.y0, m_.y1, m_.a_f16, nt * eff);
-    gemm_raw({moe.down_exps.type, ep.d, moe.down_exps.row_bytes, d, eff}, m_.a_f16, m_.y0, nt, st, kLtExpertCanonM);
+    gemm_raw({moe.down_exps.type, ep.d, moe.down_exps.row_bytes, d, eff}, m_.a_f16, m_.y0, nt, st);
     kern::k_moe_scatter_add<<<dim3((d + 255) / 256, nt), 256, 0, st>>>(m_.y0, tidx, tw, m_.moe_acc, d, nt);
 }
 

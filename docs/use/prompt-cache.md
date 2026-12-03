@@ -56,12 +56,12 @@ Behind a checkpoint even a short rest (at most `TONA_PREFILL_MIN` = 32 tokens, w
   turn.
 - **An exact repeat of a prompt whose only stored state is a checkpoint inside it** (no end state) is computed from the
   next shorter state or from scratch: the checkpoint has no logits.
-- **CUDA, Coder (Qwen3.8 MoE, `qwen4exp`): the equality of the cut holds only with `TONA_CUDA_LT_CANON=2`.** At the default
-  (level 1) the experts' prefill GEMMs run through cuBLASLt with the algorithm the heuristic picks for the number of
-  tokens routed to one expert, so a prompt cut at another token leaves a state that differs in the last bits (`tona-check
-  --prefill` reports "state DIFFERS"). Level 2 fixes one algorithm for the experts and makes the cut invariant, but costs
-  17 to 20 % of the Coder prefill on the GB10
-  ([measurement](../../research/measurements/2026-11-29-cuda-spark-unified.md), section 3). Ornith (tensor-core MoE
-  kernel) and Bolt (level 2 by default) are invariant at their defaults.
+- **CUDA, Coder (Qwen3.8 MoE, `qwen4exp`): the equality of the cut is not guaranteed.** The dense matrices and the
+  experts of the prefill run in our own GEMM kernels, which sum a row in one order whatever the number of tokens, but a
+  prompt cut at another token still leaves a state that differs in the last bits (`tona-check --prefill` reports "state
+  DIFFERS"; the logits of one prompt at chunk widths 256, 1,024 and 2,048 differ in the hash, with the previous GEMM
+  library as well; the cause is not isolated, see
+  [measurement](../../research/measurements/2026-12-01-cublaslt-replacement.md)). Ornith (tensor-core MoE kernel) and
+  Bolt were invariant with the previous library at its settings; their state with the own kernels is not re-measured.
 - **Without `TONA_DETERMINISTIC=1`** the prefill and `forward` for one token are the same code, but wide passes of the
   decode path round differently; the equality above is tested with the switch.

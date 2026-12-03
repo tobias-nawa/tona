@@ -113,8 +113,9 @@ void test_mac_class() {
     Hardware big_pc = ref_pc(128, 16);
     expect(match_hw_class(big_pc).cls == kClass, "a PC never gets a Mac class");
     const Selection sel = default_selection("mac-32gb");
-    expect(sel.tasks == std::vector<std::string>{"coding"} && sel.models == std::vector<std::string>{"coder-iq1_m"},
-           "the Mac offers what the Metal backend runs: the Coder for coding");
+    expect(sel.tasks == std::vector<std::string>{"coding", "knowledge"} &&
+               sel.models == std::vector<std::string>{"coder-iq1_m", "nemotron-bolt-74b-a9b-24gb"},
+           "the Mac offers coding (Coder, Ornith alternative) and knowledge (Bolt)");
     const std::string text = plan_text(make_plan(mac_hw(16, "Apple M2"), nullptr, sel, {}, true, "/nonexistent"));
     expect(text.contains("Class:   Mac, 32 GB (nearest class; this Mac has 16 GB)") && !text.contains("this PC") &&
                !text.contains("no class of its own"),
@@ -266,6 +267,8 @@ void test_names() {
            "an unknown model: exit 2");
     expect(resolve_model("Coder") == "coder-iq1_m" && resolve_model("nemotron-bolt") == "nemotron-bolt-74b-a9b-24gb",
            "model names resolve");
+    expect(resolve_model("inkling").empty() && resolve_model("Inkling Mini").empty(),
+           "a model that is not listed is not picked by name");
 }
 
 void test_args() {

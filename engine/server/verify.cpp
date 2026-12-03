@@ -1,5 +1,6 @@
 // Verify pass: accept or reject the drafts against the target model's logits, commit, emit tokens
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
@@ -20,24 +21,56 @@ void Generator::count_think(Stream& s, int32_t token) {
         s.think_left = -1, s.forced.assign(think_force_.begin(), think_force_.end());
 }
 
+// The text mark (watermark/mark.h) replaces the distribution of the next token by its reweighted form; everything after
+// it (the draw, the acceptance of a draft, the residual) works on that distribution and stays exact for it
+void Generator::mark_dist(Stream& s, const watermark::Cursor& c, Dist& d, bool commit) const {
+    if (!s.wm || !c.active()) return;
+    const uint64_t ctx = c.ctx();
+    // A context seen before in this response is left unmarked: repeated contexts would make the draws dependent
+    if (commit ? !s.wm_seen.insert(ctx).second : s.wm_seen.contains(ctx)) return;
+    watermark::reweight(d.tok.data(), d.p.data(), d.tok.size(), ctx);
+    if (commit) s.wm_marked++;
+}
+
+// TONA_WM_STATS=1 (measurement, not a feature): per response the mean -log p and the mean entropy of the model's own
+// distribution (before the mark) at the tokens drawn. Distortion-free means the first equals the entropy in
+// expectation with and without the mark, which the quality check compares.
+static bool wm_stats_on() {
+    static const bool on = tona::env::flag("TONA_WM_STATS");
+    return on;
+}
+
+void Generator::mark_stats(Stream& s, const Dist& before, int32_t token) {
+    if (!wm_stats_on()) return;
+    s.wm_n++, s.wm_nll -= std::log(std::max(before.prob(token), 1e-300));
+    for (const double q : before.p) s.wm_ent -= q > 0 ? q * std::log(q) : 0.0;
+}
+
 // Sampling: accept draft d with probability p(d) / q(d), otherwise draw the residual (speculative sampling)
 int Generator::accept_sampled(Stream& s, const float* lg, int32_t& next) {
     const size_t V = m_.dims().vocab;
     const std::vector<int32_t>& blk = s.blk;
     std::uniform_real_distribution<double> uni(0, 1);
+    watermark::Cursor cur = s.wm_base;
     int a = 0;
     while (true) {
-        const Dist D = make_dist(lg + a * V, V, s.smp);
+        if (s.wm) cur.advance(wm_tables_, blk[a]);
+        Dist D = make_dist(lg + a * V, V, s.smp);
+        const Dist D0 = wm_stats_on() ? D : Dist{};
+        mark_dist(s, cur, D, true);
         if (a + 1 >= (int)blk.size()) {
             next = sample(D, s.rng);
+            mark_stats(s, D0, next);
             return a;
         }
         const Dist* Q = a < (int)s.qd.size() ? &s.qd[a] : nullptr;
         if (uni(s.rng) * (Q ? Q->prob(blk[a + 1]) : 1.0) < D.prob(blk[a + 1])) {
+            mark_stats(s, D0, blk[a + 1]);
             a++;
             continue;
         }
         next = Q ? sample_residual(D, s.rng, *Q) : sample(D, s.rng, blk[a + 1]);
+        mark_stats(s, D0, next);
         return a;
     }
 }
@@ -170,6 +203,8 @@ void Generator::post(Stream& s, const float* lg, double ms_fw) {
     const int a = accept_drafts(s, lg, next);
     const int drafted = (int)s.blk.size() - 1;
     log_pass(s, a, ms_fw);
+    if (s.wm)
+        for (int i = 0; i <= a; i++) s.wm_base.advance(wm_tables_, s.blk[i]);
     if (!s.from_sfx && !s.forcing) (dfl_ ? s.calib : s.mcal)[s.greedy ? 0 : 1].observe(s.raw_q.data(), drafted, a);
     backend_.commit(a + 1);
     if (s.gate_on)

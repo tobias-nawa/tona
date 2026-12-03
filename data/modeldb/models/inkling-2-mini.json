@@ -1,0 +1,172 @@
+{
+  "id": "inkling-2-mini",
+  "name": "Inkling 2 Mini",
+  "vendor": "Thinking Machines Lab",
+  "release_date": "2026-11-20",
+  "purpose": "General-purpose multimodal model (text and image input, text output) for developers building agentic and tool-use systems, coding assistants, chatbots and retrieval-augmented generation; released with open weights (model card).",
+  "tasks": [
+    "general",
+    "coding",
+    "vision"
+  ],
+  "modalities": {
+    "input": [
+      "text",
+      "image"
+    ],
+    "output": [
+      "text"
+    ]
+  },
+  "languages": {
+    "natural": [
+      "en",
+      "many"
+    ]
+  },
+  "license": {
+    "name": "Apache-2.0 plus the Model Acceptable Use Policy (card and GGUF header)",
+    "verified": false,
+    "commercial_use": "limited",
+    "redistribution": "yes",
+    "notes": "The card and the GGUF header name Apache-2.0 and link its text; neither repository has a LICENSE file. The Model Acceptable Use Policy (last updated 2026-07-15) binds on access, download or use and applies on top; the offer card pins the SHA-256 of its normalized text (read 2026-11-30). The Apache text itself was not read from the rights holder's repository, so verified stays false."
+  },
+  "architecture": {
+    "kind": "multimodal MoE, looped transformer (24 layers of weights, 48 layer applications per token)",
+    "gguf_arch": "inkling2_loop",
+    "params_total_b": 26.4,
+    "params_active_b": 3.4,
+    "layers": 24,
+    "attention": "hybrid local and global layers; GQA 24 Q / 8 KV heads, head dim 128 (config.json)",
+    "recurrent": "none",
+    "experts": 128,
+    "experts_active": 8,
+    "context_native": 1048576,
+    "drafter": "DSpark drafter (separate GGUF, 3 layers)",
+    "why_this_design": "The card says the middle 12 layers run three times with shared weights, which gives 48 layer applications from 24 layers of weights, about 5.4B effective active parameters per token; the vendor blog describes the loop design."
+  },
+  "variants": [
+    {
+      "repo": "ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF",
+      "format": "IQ3_S GGUF (ISTA-DASLab GSQ-RCO)",
+      "size_gb": 11.43,
+      "official": false,
+      "notes": "the file Tona pins (revision f0da1097); also IQ2_S 8.98 GB, IQ3_XXS 10.61 GB, Q2_K_XL 9.79 GB; separate DSpark drafter GGUF (0.40 GB Q8_0) and mmproj (0.64 GB), neither pinned"
+    },
+    {
+      "repo": "thinkingmachines/Inkling-2-Mini",
+      "format": "safetensors, mixed NVFP4 and MXFP8",
+      "size_gb": 20,
+      "official": true,
+      "notes": "about 20 GB per the card"
+    }
+  ],
+  "hardware_fit": {
+    "pc-12gb": {
+      "fits": "marginal",
+      "variant": "IQ3_S GGUF (ISTA-DASLab GSQ-RCO)",
+      "basis": "estimate",
+      "notes": "estimate: 9.77 GiB of weights on the GPU against 9.6 GB VRAM, only with experts in RAM (research/76-inkling-port.md, on branch feat/inkling-a)"
+    },
+    "pc-16gb": {
+      "fits": "yes",
+      "variant": "IQ3_S GGUF (ISTA-DASLab GSQ-RCO)",
+      "basis": "estimate",
+      "notes": "estimate: 9.77 GiB weights on the GPU, 0.88 GiB embedding in RAM; the KV of the global layers decides the context (about 73K tokens at f16)"
+    },
+    "pc-24gb": {
+      "fits": "yes",
+      "variant": "IQ3_S GGUF (ISTA-DASLab GSQ-RCO)",
+      "basis": "estimate",
+      "notes": "estimate from file size against the budget of docs/hardware"
+    },
+    "pc-32gb": {
+      "fits": "yes",
+      "variant": "IQ3_S GGUF (ISTA-DASLab GSQ-RCO)",
+      "basis": "estimate",
+      "notes": "estimate from file size against the budget of docs/hardware"
+    },
+    "mac-16-24gb": {
+      "fits": "marginal",
+      "variant": "IQ3_S GGUF (ISTA-DASLab GSQ-RCO)",
+      "basis": "estimate",
+      "notes": "estimate: 11.43 GB file against a GPU share of about 12 GB (KV cache not included)"
+    },
+    "mac-32gb": {
+      "fits": "yes",
+      "variant": "IQ3_S GGUF (ISTA-DASLab GSQ-RCO)",
+      "basis": "estimate",
+      "notes": "estimate: 11.43 GB file against a GPU share of about 22 GB"
+    },
+    "mac-64gb+": {
+      "fits": "yes",
+      "variant": "IQ3_S GGUF (ISTA-DASLab GSQ-RCO)",
+      "basis": "estimate",
+      "notes": "estimate: 11.43 GB file against a GPU share of about 52 GB"
+    }
+  },
+  "engine_support": {
+    "tona": "none",
+    "llama_cpp": "yes",
+    "other": [
+      "SGLang",
+      "vLLM",
+      "Unsloth",
+      "Ollama"
+    ],
+    "notes": "llama.cpp has the inkling2_loop architecture merged (research/76-inkling-port.md, branch feat/inkling-a); Tona has none yet: the HIP path is in development."
+  },
+  "benchmarks": [],
+  "soft": {
+    "strengths": [
+      "multimodal (text and image in) with a 1M-token context window and a looped design that spends more compute per token than its 3.4B active parameters suggest (card)"
+    ],
+    "weaknesses": [
+      "can get stuck in long reasoning loops or re-check its own work without progress, particularly when debugging code; the vendor recommends limits on output tokens and agent turns (card)",
+      "less reliable than larger models at following detailed instructions in tool use; may delete or overwrite files without confirmation and misreport the outcome (card)",
+      "output quality lower outside English (card)"
+    ],
+    "maturity": "released 2026-11-20"
+  },
+  "tona_fit": {
+    "verdict": "candidate",
+    "reason": "Small enough for the 16 GB class and strong on the vendor's agentic coding results, but the vendor numbers are claims, Tona has no engine path for it yet and the use policy needs its acceptance step. Not offered by default until the HIP path runs and one agent eval on it is done.",
+    "blockers": [
+      "no HIP path in Tona yet",
+      "no measurement on Tona",
+      "use policy accepted by the user before download"
+    ]
+  },
+  "open_questions": [
+    "Apache-2.0 text not read from the rights holder's repository",
+    "speed on the 16 GB class (estimate 65 to 90 tok/s decode at 4K context, unmeasured)",
+    "quality of the IQ3_S requant against the official checkpoint"
+  ],
+  "sources": [
+    {
+      "url": "https://thinkingmachines.ai/model-card/inkling-2-mini/",
+      "kind": "primary",
+      "checked": "2026-11-30",
+      "note": "model card: parameters, architecture, 1M context, limitations, Apache 2.0, Model Acceptable Use Policy"
+    },
+    {
+      "url": "https://thinkingmachines.ai/model-acceptable-use-policy/",
+      "kind": "primary",
+      "checked": "2026-11-30",
+      "note": "policy text read, last updated 2026-07-15"
+    },
+    {
+      "url": "https://huggingface.co/ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF",
+      "kind": "primary",
+      "checked": "2026-11-30",
+      "note": "file list, sizes and SHA-256 from the Hugging Face API at commit f0da1097"
+    },
+    {
+      "url": "https://huggingface.co/thinkingmachines/Inkling-2-Mini",
+      "kind": "primary",
+      "checked": "2026-11-30",
+      "note": "official repository, no LICENSE file"
+    }
+  ],
+  "last_checked": "2026-11-30"
+}

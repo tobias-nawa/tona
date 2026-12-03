@@ -25522,3 +25522,193 @@ vllm-project/vllm#70780	2026-11-30	github-issue	speculative	candidate	medium: dr
 vllm-project/vllm#70881	2026-11-30	github-issue	-	note	adjacent: DSpark adaptive verification, illegal memory access	title-read
 vllm-project/vllm#70717	2026-11-30	github-issue	quantization+tool-calling-quality	note	adjacent: batch invariance fails for gpt-oss on H100	title-read
 vllm-project/vllm#70740	2026-11-30	github-issue	-	note	adjacent: pipeline parallelism changes greedy tokens	title-read
+2611.39543	2026-11-29	arxiv	speculative+kv-cache+long-context	candidate	high: CPU-GPU split speculative verification for offloaded long-context KV cache, exact full attention, 2.5x vs SpecStream	abstract-read
+2611.39994	2026-11-29	arxiv	speculative+kv-cache+memory-pressure	note	adjacent: Glimpse draft-attention two-pass verification with NPU hardware unit	abstract-read
+2611.40037	2026-11-29	arxiv	speculative	candidate	high: LoopAhead training-free self-speculative decoding for looped transformers with block wavefront pipeline, 3.75-7.97x vs SGLang	abstract-read
+2611.39521	2026-11-29	arxiv	linear-attention	drop	off-topic	title-read
+2611.39751	2026-11-29	arxiv	linear-attention+kv-cache	note	adjacent: HBFWeave DRAM + High Bandwidth Flash for sparse LLM inference	title-read
+2611.39887	2026-11-29	arxiv	linear-attention	drop	off-topic	title-read
+2611.39931	2026-11-29	arxiv	linear-attention+long-context	drop	off-topic	title-read
+2611.40045	2026-11-29	arxiv	linear-attention	drop	off-topic	title-read
+2611.40077	2026-11-29	arxiv	linear-attention	candidate	medium: scaling Gated DeltaNet decay rates by 2x cuts Qwen3.5 thinking length 12-39% training-free without accuracy loss	abstract-read
+2611.39694	2026-11-29	arxiv	kv-cache	candidate	medium: TALA shared token latents across layers/recursions in looped transformers, 12x KV compression, needs pretraining	abstract-read
+2611.39925	2026-11-29	arxiv	kv-cache+long-context	note	adjacent: RAVEL-KV request-level violation predictor for KV compression	abstract-read
+2611.40049	2026-11-29	arxiv	kv-cache	drop	off-topic	title-read
+2611.39190	2026-11-29	arxiv	quantization	candidate	medium: CMPQ input-aware Hessian damping for 2-3 bit PTQ on Qwen3	abstract-read
+2611.39201	2026-11-29	arxiv	quantization	candidate	medium: NestMSQ nested INT8 checkpoint serving W4A4/W8A8 prefill and W4A16/W8A16 decode from one model	abstract-read
+2611.39489	2026-11-29	arxiv	quantization	drop	off-topic	title-read
+2611.39965	2026-11-29	arxiv	apple-silicon	drop	off-topic	title-read
+2611.39321	2026-11-29	arxiv	long-context	drop	off-topic	title-read
+2611.39396	2026-11-29	arxiv	memory-pressure	drop	off-topic	title-read
+2611.39217	2026-11-29	arxiv	tool-calling-quality	note	adjacent: Omokage agents optimizing GPU HPC kernels	title-read
+2611.39516	2026-11-29	arxiv	tool-calling-quality	drop	off-topic	title-read
+2612.00081	2026-11-30	arxiv	speculative	note	adjacent: workload-aware online drafter training controller in vLLM/SGLang	abstract-read
+2611.40264	2026-11-30	arxiv	linear-attention+kv-cache+long-context	candidate	high: PrefixChain compact prefix caching for hybrid LLMs with anchor I-states and low-rank P-states, 31-56x smaller checkpoints	abstract-read
+2611.40298	2026-11-30	arxiv	linear-attention	drop	off-topic	title-read
+2611.40421	2026-11-30	arxiv	linear-attention	drop	off-topic	title-read
+2611.40469	2026-11-30	arxiv	linear-attention+kv-cache+quantization+long-context	candidate	high: KVSeal bit-exact lossless BF16 KV cache compression in resident pages, 1.3x compression and up to 1.27x decode attention speedup	abstract-read
+2611.40596	2026-11-30	arxiv	linear-attention	note	adjacent: selective recall and compression pressure in recurrent models	title-read
+2611.40678	2026-11-30	arxiv	linear-attention	drop	off-topic	title-read
+2611.40926	2026-11-30	arxiv	linear-attention+long-context	drop	off-topic	title-read
+2611.41087	2026-11-30	arxiv	linear-attention	drop	off-topic	title-read
+2611.41127	2026-11-30	arxiv	linear-attention+long-context	note	datacenter-only: IndexServe disaggregating sparse-attention indexer across Ascend A3 cluster	abstract-read
+2612.00550	2026-11-30	arxiv	linear-attention+kv-cache+long-context	note	needs-training: Native Compressed Attention trainable non-uniform KV compression	title-read
+2611.40457	2026-11-30	arxiv	kv-cache	note	adjacent: TAMER write amplification on High-Bandwidth Flash for LLM serving	title-read
+2611.40486	2026-11-30	arxiv	kv-cache+long-context	note	lossy: FAS-KV offline key-space direction for KV cache eviction	abstract-read
+2611.40631	2026-11-30	arxiv	kv-cache	drop	off-topic	title-read
+2611.40640	2026-11-30	arxiv	kv-cache+tool-calling-quality	drop	off-topic	title-read
+2611.40679	2026-11-30	arxiv	kv-cache	drop	off-topic	title-read
+2611.40782	2026-11-30	arxiv	kv-cache	drop	off-topic	title-read
+2611.40954	2026-11-30	arxiv	kv-cache	drop	off-topic	title-read
+2611.41395	2026-11-30	arxiv	kv-cache+long-context	drop	off-topic	title-read
+2611.41446	2026-11-30	arxiv	kv-cache	drop	off-topic	title-read
+2611.41659	2026-11-30	arxiv	kv-cache	drop	off-topic	title-read
+2611.41720	2026-11-30	arxiv	kv-cache	note	adjacent: position-independent caching damage on reasoning models and training-free fix	abstract-read
+2611.41819	2026-11-30	arxiv	kv-cache	drop	off-topic	title-read
+2611.41820	2026-11-30	arxiv	kv-cache+quantization+tool-calling-quality	drop	off-topic	title-read
+2611.41862	2026-11-30	arxiv	kv-cache+quantization	drop	off-topic	title-read
+2611.40182	2026-11-30	arxiv	quantization	drop	off-topic	title-read
+2611.40349	2026-11-30	arxiv	quantization	drop	off-topic	title-read
+2611.40586	2026-11-30	arxiv	quantization+tool-calling-quality	note	adjacent: SelfQuant memory-budget quantization	title-read
+2611.40625	2026-11-30	arxiv	quantization	drop	off-topic	title-read
+2611.40864	2026-11-30	arxiv	quantization	drop	off-topic	title-read
+2611.41578	2026-11-30	arxiv	quantization	drop	off-topic	title-read
+2612.00510	2026-11-30	arxiv	quantization	drop	off-topic	title-read
+2612.00568	2026-11-30	arxiv	quantization	note	adjacent: Quantization Everywhere with Rotated Fourier Surrogate	title-read
+2611.40314	2026-11-30	arxiv	megakernel	drop	off-topic	title-read
+2612.00096	2026-11-30	arxiv	megakernel	drop	off-topic	title-read
+2611.40689	2026-11-30	arxiv	apple-silicon	drop	off-topic	title-read
+2611.40944	2026-11-30	arxiv	apple-silicon	note	adjacent: Local-First RSI deterministic-verifier agent loops on Apple Silicon	title-read
+2611.41387	2026-11-30	arxiv	apple-silicon	drop	off-topic	title-read
+2611.41691	2026-11-30	arxiv	apple-silicon	drop	off-topic	title-read
+2612.00246	2026-11-30	arxiv	apple-silicon	drop	off-topic	title-read
+2611.40623	2026-11-30	arxiv	long-context	drop	off-topic	title-read
+2612.00074	2026-11-30	arxiv	long-context	drop	off-topic	title-read
+2611.40794	2026-11-30	arxiv	long-context	drop	off-topic	title-read
+2611.41870	2026-11-30	arxiv	long-context	drop	off-topic	title-read
+2611.41874	2026-11-30	arxiv	long-context	candidate	medium: Millie 2 streams 177B MoE at 1M context on 12 GB phone via residency-biased expert and KV-block attention	abstract-read
+2612.00514	2026-11-30	arxiv	long-context+memory-pressure+tool-calling-quality	candidate	medium: LFM3 2B natively multimodal edge backbone (short conv + sliding/global attention, open weights, 256K context)	abstract-read
+2611.41539	2026-11-30	arxiv	memory-pressure	drop	off-topic	title-read
+2611.41807	2026-11-30	arxiv	memory-pressure	drop	off-topic	title-read
+2611.41866	2026-11-30	arxiv	memory-pressure	drop	off-topic	title-read
+2612.00738	2026-12-01	arxiv	moe-offload	candidate	medium: Qwen3-30B-A3B expert usage varies 48% by task function and 37% by domain, informing expert caching	abstract-read
+2612.00644	2026-12-01	arxiv	speculative	candidate	medium: SpecRouter / ReFit cost-aware drafter selection separating acceptance prediction from hardware cost model, 2.75-2.95x	abstract-read
+2612.00870	2026-12-01	arxiv	speculative	drop	off-topic	title-read
+2612.00940	2026-12-01	arxiv	speculative+kv-cache	note	adjacent: lossless speculative tool execution for reasoning agents	title-read
+2612.00989	2026-12-01	arxiv	speculative	candidate	medium: Speculative Loop empirical analysis of draft depth for looped transformers, 1.83-1.93x in vLLM	abstract-read
+2612.01575	2026-12-01	arxiv	speculative	drop	off-topic	title-read
+2612.01605	2026-12-01	arxiv	speculative	drop	off-topic	title-read
+2612.01990	2026-12-01	arxiv	speculative	candidate	high: RIVET training-free lossless MoE self-speculative decoding via per-layer expert budgets and FFN skipping, up to 1.55x	abstract-read
+2612.00790	2026-12-01	arxiv	linear-attention	drop	off-topic	title-read
+2612.01145	2026-12-01	arxiv	linear-attention+tool-calling-quality	drop	off-topic	title-read
+2612.01233	2026-12-01	arxiv	linear-attention+kv-cache+long-context	candidate	medium: AttnEx per-layer sparse-attention indexer head allocation and fused streaming top-k, 1.52-1.76x TTFT	abstract-read
+2612.01267	2026-12-01	arxiv	linear-attention+kv-cache	note	adjacent: how RNNs and Transformers divide labor in hybrid LLMs	title-read
+2612.01720	2026-12-01	arxiv	linear-attention+kv-cache	drop	off-topic	title-read
+2612.01763	2026-12-01	arxiv	linear-attention	drop	off-topic	title-read
+2612.01823	2026-12-01	arxiv	linear-attention+long-context	candidate	medium: Dual-Band Attention training-free block-sparse prefill, 1.82-2.07x at 128K	abstract-read
+2612.01935	2026-12-01	arxiv	linear-attention	drop	off-topic	title-read
+2612.02307	2026-12-01	arxiv	linear-attention+megakernel	candidate	high: Gated DeltaNet state compression via shared value basis + adaptive low-rank residual, 7.2-9.5x smaller INT8 on Qwen3.5	abstract-read
+2612.00779	2026-12-01	arxiv	kv-cache	note	adjacent: quality checking and rewind during generation in LLM server	title-read
+2612.00909	2026-12-01	arxiv	kv-cache	candidate	medium: keeping shared system prompt out of KV eviction at zero memory cost lifts coding-agent tool-format validity by 10-22 pp	abstract-read
+2612.00920	2026-12-01	arxiv	kv-cache+memory-pressure	drop	off-topic	title-read
+2612.00963	2026-12-01	arxiv	kv-cache	drop	off-topic	title-read
+2612.00985	2026-12-01	arxiv	kv-cache	drop	off-topic	title-read
+2612.01105	2026-12-01	arxiv	kv-cache+memory-pressure	drop	off-topic	title-read
+2612.01144	2026-12-01	arxiv	kv-cache	drop	off-topic	title-read
+2612.01168	2026-12-01	arxiv	kv-cache	drop	off-topic	title-read
+2612.01191	2026-12-01	arxiv	kv-cache	note	adjacent: ForkTide lineage-aware placement for branching code-agent sandboxes	title-read
+2612.01288	2026-12-01	arxiv	kv-cache	drop	off-topic	title-read
+2612.01389	2026-12-01	arxiv	kv-cache+quantization	candidate	medium: Greedy Hadamard Alignment data-aware signed-permutation preconditioner improving KV-cache quantization over random Hadamard	abstract-read
+2612.01437	2026-12-01	arxiv	kv-cache	drop	off-topic	title-read
+2612.01782	2026-12-01	arxiv	kv-cache+long-context	note	lossy: AlignKV block-aligned KV eviction for exact span recovery	abstract-read
+2612.02036	2026-12-01	arxiv	kv-cache+quantization+long-context	candidate	high: SealKV calibration-free trellis-coded KV compression in sealed blocks with fused dequant-attention, lossless at 3-bit, 2.8-3.4x decode at 64K	abstract-read
+2612.02084	2026-12-01	arxiv	kv-cache	drop	off-topic	title-read
+2612.02283	2026-12-01	arxiv	kv-cache	note	needs-training: ANCHOR amortized neural KV compaction for procedural skills	abstract-read
+2612.02368	2026-12-01	arxiv	kv-cache+long-context	drop	off-topic	title-read
+2612.02425	2026-12-01	arxiv	kv-cache	drop	off-topic	title-read
+2612.02447	2026-12-01	arxiv	kv-cache	drop	off-topic	title-read
+2612.01009	2026-12-01	arxiv	quantization	drop	off-topic	title-read
+2612.01115	2026-12-01	arxiv	quantization	drop	off-topic	title-read
+2612.01177	2026-12-01	arxiv	quantization	note	adjacent: QWER diagnosis of 3-bit GPTQ reasoning accuracy drop on Qwen3-4B-Thinking	abstract-read
+2612.01198	2026-12-01	arxiv	quantization	drop	off-topic	title-read
+2612.01290	2026-12-01	arxiv	quantization	drop	off-topic	title-read
+2612.01392	2026-12-01	arxiv	quantization	note	adjacent: zk-Sable bit-exact batched LLM inference	title-read
+2612.01664	2026-12-01	arxiv	quantization	drop	off-topic	title-read
+2612.01915	2026-12-01	arxiv	quantization	drop	off-topic	title-read
+2612.02058	2026-12-01	arxiv	quantization	drop	off-topic	title-read
+2612.02106	2026-12-01	arxiv	quantization	drop	off-topic	title-read
+2612.02199	2026-12-01	arxiv	quantization	note	other-modality: STORK steps vs 8-bit/4-bit precision in diffusion models	abstract-read
+2612.02448	2026-12-01	arxiv	quantization	drop	off-topic	title-read
+2612.00782	2026-12-01	arxiv	apple-silicon	drop	off-topic	title-read
+2612.01891	2026-12-01	arxiv	apple-silicon	drop	off-topic	title-read
+2612.01078	2026-12-01	arxiv	long-context	drop	off-topic	title-read
+2612.01902	2026-12-01	arxiv	long-context	note	adjacent: PickPack sparse attention to million-token context	title-read
+2612.02014	2026-12-01	arxiv	long-context	drop	off-topic	title-read
+2612.00822	2026-12-01	arxiv	tool-calling-quality	note	adjacent: grammar-based monitoring for untrusted instructions in AI agents	title-read
+2612.01207	2026-12-01	arxiv	tool-calling-quality	drop	off-topic	title-read
+2612.01860	2026-12-01	arxiv	tool-calling-quality	drop	off-topic	title-read
+ggml-org/llama.cpp#33496	2026-12-01	github-pr	linear-attention+apple-silicon	note	adjacent: do not prefetch input into memory used by current split	title-read
+ggml-org/llama.cpp#33495	2026-12-01	github-pr	-	note	adjacent: cut sparse indexer candidate mask memory	title-read
+ggml-org/llama.cpp#33490	2026-12-01	github-pr	memory-pressure	candidate	medium: moe-cache direct I/O expert uploads (--moe-cache-io-threads)	title-read
+ggml-org/llama.cpp#33482	2026-12-01	github-pr	amd-rocm+memory-pressure	candidate	high: HIP 8 MiB staged uploads for mmapped weights to avoid pinned memory spikes	abstract-read
+ggml-org/llama.cpp#33479	2026-12-01	github-pr	moe-offload	note	adjacent: MoE cache with tensor parallelism	title-read
+ggml-org/llama.cpp#33474	2026-12-01	github-pr	amd-rocm	note	adjacent: ensure all warps reach __syncthreads in topk_moe_cuda	title-read
+ggml-org/llama.cpp#33473	2026-12-01	github-pr	-	candidate	high: reuse prefill compute scratch buffer as VRAM MoE expert cache during decode	abstract-read
+ggml-org/llama.cpp#33472	2026-12-01	github-pr	amd-rocm	candidate	medium: fitted-step Q4_0 KV writer (q4u32)	title-read
+ggml-org/llama.cpp#33454	2026-12-01	github-pr	quantization+apple-silicon	note	adjacent: Metal preserve MXFP4 exponent range and FP16 activations	title-read
+ggml-org/llama.cpp#33450	2026-12-01	github-pr	kv-cache	note	adjacent: co-locate KV cache with attention tensor device overrides	title-read
+ggml-org/llama.cpp#33448	2026-12-01	github-pr	quantization+amd-rocm	note	adjacent: ROCm Vega20 MMVQ-to-MMQ batch crossover for speculative verify	title-read
+ggml-org/llama.cpp#33434	2026-12-01	github-pr	speculative+amd-rocm	candidate	medium: HIP token-chunked MMVQ for RDNA2 64+ expert MUL_MAT_ID	title-read
+ggml-org/llama.cpp#33429	2026-12-01	github-pr	-	candidate	medium: speculative adaptive node selection	title-read
+ggml-org/llama.cpp#33426	2026-12-01	github-pr	quantization	candidate	medium: CUDA prequantize RMSNorm and SwiGLU activations into scheduler scratch	title-read
+ggml-org/llama.cpp#33425	2026-12-01	github-pr	-	note	adjacent: CUDA fix Q8_1 correction sum in FlashAttention	title-read
+vllm-project/vllm#71166	2026-12-01	github-pr	linear-attention	candidate	high: keep FP32 precision in GDN ReplaySSM rings when model dtype is BF16	abstract-read
+vllm-project/vllm#71155	2026-12-01	github-pr	speculative+kv-cache	note	adjacent: keep Laguna DFlash SWA layers on sliding-window KV cache	title-read
+vllm-project/vllm#71151	2026-12-01	github-pr	amd-rocm	candidate	medium: ROCm skip KV tiles before sliding window in paged decode	title-read
+vllm-project/vllm#71131	2026-12-01	github-pr	quantization+amd-rocm	candidate	high: RDNA skip 2880->3072 MXFP4 padding for Triton MoE (7% less work, 1.25 GiB less memory)	abstract-read
+vllm-project/vllm#71111	2026-12-01	github-pr	kv-cache	note	adjacent: SimpleCPU joint GPU+CPU prefix cache lookup	title-read
+vllm-project/vllm#71104	2026-12-01	github-pr	amd-rocm	candidate	high: RDNA4 skip wvSplitK on Infinity-Cache-resident matrices (m*k <= 4096*4096)	abstract-read
+vllm-project/vllm#71103	2026-12-01	github-pr	quantization+amd-rocm	candidate	high: RDNA4 per-tensor FP8 AITER Triton kernel and shape/M-aware hybrid dispatch	abstract-read
+vllm-project/vllm#71102	2026-12-01	github-pr	linear-attention+amd-rocm	candidate	high: RDNA4 decouple GDN decode from CDNA fused_reshape_causal_conv1d	abstract-read
+vllm-project/vllm#71101	2026-12-01	github-pr	amd-rocm	candidate	medium: RDNA4 guard AITER RMSNorm with on_cdna() and honor unified attention flag	title-read
+vllm-project/vllm#71093	2026-12-01	github-pr	quantization	candidate	medium: prefer Humming over Marlin for gpt-oss MXFP4 MoE on SM12x	title-read
+vllm-project/vllm#71090	2026-12-01	github-pr	amd-rocm	note	adjacent: ROCm gfx1100 serving fixes (weight-pad skip, TRITON_ATTN, prefix_prefill)	title-read
+vllm-project/vllm#71075	2026-12-01	github-pr	speculative+quantization	candidate	medium: slice GDN spec-prefix mixed batches to enable fused MTP decode	title-read
+vllm-project/vllm#71070	2026-12-01	github-pr	linear-attention	note	adjacent: deprioritize superseded Mamba states in SimpleCPUOffload	title-read
+vllm-project/vllm#71067	2026-12-01	github-pr	speculative	candidate	high: Inkling 2 DFlash2 drafter target layer capture and selector soft-cap fixes	abstract-read
+vllm-project/vllm#71059	2026-12-01	github-pr	speculative	candidate	medium: run DSpark drafts at scheduled width	title-read
+vllm-project/vllm#70988	2026-12-01	github-pr	kv-cache	candidate	high: Inkling 2 detach 48 ShortConv states into dedicated unpadded BF16 ring-4 pool	abstract-read
+vllm-project/vllm#70975	2026-12-01	github-pr	amd-rocm	note	adjacent: ROCm fused_moe tuned BF16 config for Strix Halo (8060S)	title-read
+vllm-project/vllm#70940	2026-12-01	github-pr	kv-cache+quantization	note	adjacent: Inkling 2 opt-in FP8 KV cache for DSpark draft on Hopper	title-read
+sgl-project/sglang#54533	2026-12-01	github-pr	speculative+quantization+megakernel+amd-rocm	candidate	high: DFlash draft step fusion of small glue kernels	abstract-read
+sgl-project/sglang#54526	2026-12-01	github-pr	quantization+amd-rocm	candidate	medium: enable GGUF quantization on ROCm in SGLang	title-read
+sgl-project/sglang#54520	2026-12-01	github-pr	speculative+apple-silicon	candidate	high: GDN reserve max adaptive verify width for immediate ReplaySSM folds	abstract-read
+sgl-project/sglang#54518	2026-12-01	github-pr	quantization	note	adjacent: Marlin for DeepSeek MXFP4 draft experts on SM90/SM120	title-read
+sgl-project/sglang#54490	2026-12-01	github-pr	kv-cache	note	adjacent: NVIDIA Qwen3 fuse table norm and RoPE decode with KV writes	title-read
+sgl-project/sglang#54421	2026-12-01	github-pr	speculative	note	adjacent: skip KTransformers CPU expert offload for speculative draft models	title-read
+sgl-project/sglang#54413	2026-12-01	github-pr	kv-cache	note	adjacent: size QSA pending ring for speculative verification	title-read
+sgl-project/sglang#54392	2026-12-01	github-pr	amd-rocm	note	adjacent: do not default to AITER attention on gfx1151	title-read
+sgl-project/sglang#54383	2026-12-01	github-pr	speculative+linear-attention	candidate	medium: run steps=0 GDN target verify through decode kernels	title-read
+sgl-project/sglang#54377	2026-12-01	github-pr	-	candidate	medium: overlap MoE shared expert with routed experts in decode CUDA graphs	title-read
+sgl-project/sglang#54360	2026-12-01	github-pr	speculative+quantization	note	adjacent: keep GDN verify snapshots under AMD monokernel	title-read
+ml-explore/mlx#5032	2026-12-01	github-pr	apple-silicon	note	adjacent: MLX kernel= parameter for row-invariant qmv dispatch	title-read
+ROCm/rocm-systems#17180	2026-12-01	github-pr	amd-rocm	candidate	medium: ROCm CLR stage pinned host sources for DuringApiCall batch copies	title-read
+ROCm/rocm-libraries#17082	2026-12-01	github-pr	amd-rocm	note	adjacent: rocwmma geometry-preserving LDS RF roundtrips	title-read
+ROCm/rocm-libraries#17058	2026-12-01	github-pr	quantization+amd-rocm	note	adjacent: ck-tile fused MoE with MXFP4 a4w4 on gfx1250	title-read
+ggml-org/llama.cpp#33424	2026-12-01	github-issue	quantization	candidate	high: Inkling 2 Mini CUDA decode ~10% slower when short conv fusion stops matching	abstract-read
+ggml-org/llama.cpp#33491	2026-12-01	github-issue	amd-rocm+memory-pressure	candidate	medium: loading large models locks up on ROCm when VRAM > system RAM	title-read
+ggml-org/llama.cpp#33418	2026-12-01	github-issue	kv-cache	note	adjacent: CUDA incorrect Q8_1 correction sum in FlashAttention vec kernel	title-read
+ggml-org/llama.cpp#33462	2026-12-01	github-issue	-	note	adjacent: llama-server Anthropic stream drops message_start on split UTF-8 first token	title-read
+vllm-project/vllm#71139	2026-12-01	github-issue	-	note	adjacent: RFC direct device<->NVMe KV offloading via dma-buf	title-read
+vllm-project/vllm#71142	2026-12-01	github-issue	speculative	note	adjacent: Qwen3.8-27B NVFP4 MTP3 KV admission fails at 36k on RTX 5090	title-read
+vllm-project/vllm#71086	2026-12-01	github-issue	-	candidate	high: Inkling 2 fixed-prefix chunk-size log-prob divergence (5.53 nats) under loop_share_cache=True	abstract-read
+vllm-project/vllm#71159	2026-12-01	github-issue	-	note	adjacent: RFC GPU-side confidence-gated early stopping (DeepConf)	title-read
+vllm-project/vllm#71157	2026-12-01	github-issue	tool-calling-quality	candidate	high: Inkling 2 renderer loses long-prefix reuse when tool_choice changes across tool turns	abstract-read
+sgl-project/sglang#54488	2026-12-01	github-issue	apple-silicon	note	adjacent: consider TileLang as optional Metal kernel path	title-read
+sgl-project/sglang#54537	2026-12-01	github-issue	quantization	note	adjacent: gpt-oss-120b 12% decode regression switching SM90 MXFP4 from Triton to CUTLASS	title-read
+sgl-project/sglang#54519	2026-12-01	github-issue	-	candidate	high: GDN ReplaySSM can omit accepted recurrent updates when adaptive verify widens	abstract-read
+ROCm/rocm-systems#17242	2026-12-01	github-issue	amd-rocm	candidate	medium: HIP hipMallocAsync leaks pool memory after out-of-memory	title-read
+ROCm/rocm-systems#17179	2026-12-01	github-issue	amd-rocm	note	adjacent: Linux gfx1200/gfx1201 rocprofiler-compute kernel image invalid (200)	title-read
+ROCm/rocm-libraries#17038	2026-12-01	github-issue	amd-rocm	candidate	medium: hipBLASLt gfx1151 long-K small-output GEMM far below bandwidth; manual split-K up to 20x faster	title-read
+ROCm/rocm-libraries#17037	2026-12-01	github-issue	amd-rocm	note	adjacent: libtensilelite-host links libomp without using it, slowing APU GPUs	title-read
+ROCm/rocm-libraries#17011	2026-12-01	github-issue	amd-rocm	note	adjacent: hipBLASLt empty heuristic lookups not cached (~1 ms/call rescan)	title-read

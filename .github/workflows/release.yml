@@ -3,8 +3,10 @@ name: release
 # A tag vX.Y.Z builds the release assets and puts them into a DRAFT release with build attestations. Nothing here
 # publishes and nothing here can sign: the maintainer checks the draft, signs the manifest on their own machine and
 # publishes it (scripts/release-sign.sh, docs/maintain/release.md). No secrets are used; there is no pull_request trigger.
-# The Linux build runs in the same pinned Fedora 44 image as tests.yml, the macOS (Apple silicon) build on a GitHub-hosted
-# runner; the job `manifest` joins both into one manifest. GPU tests do not run here (no GPU on the runner).
+# The Linux build runs in the same pinned Fedora 44 image as tests.yml, the macOS (Apple silicon) and Windows (x86-64,
+# CUDA) builds on GitHub-hosted runners; the job `manifest` joins the three into one manifest. GPU tests do not run here
+# (no GPU on the runner). The Windows build is checked on every pull request that changes it by the job
+# release-build-windows of tests.yml (same script, no publication).
 
 on:
   push:
@@ -75,6 +77,47 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  build-linux-cuda:
+    name: build-linux-cuda
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Tag name
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          case "$TAG" in
+            v[0-9]*.[0-9]*.[0-9]*) ;;
+            *) echo "tag '$TAG' is not vX.Y.Z" >&2; exit 1 ;;
+          esac
+      - name: Packages
+        # g++-14 matches CUDA 13.5's supported GCC range and glibc 2.39 keeps broad Linux compatibility
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends g++-14 gcc-14 cmake ninja-build libssl-dev curl xz-utils binutils
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: CUDA toolkit 13.5.0 (pinned archives, sha256 checked)
+        run: scripts/ci-linux-cuda-toolchain.sh "$RUNNER_TEMP/cuda-13.5.0" "$RUNNER_TEMP/cuda-dl"
+      - name: Build the assets
+        env:
+          TAG: ${{ github.ref_name }}
+          CC: gcc-14
+          CXX: g++-14
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          scripts/release-build-linux-cuda.sh "$RUNNER_TEMP/assets" --version "${TAG#v}" --work "$RUNNER_TEMP/work"
+          ls -l "$RUNNER_TEMP/assets"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-assets-linux-cuda
+          path: ${{ runner.temp }}/assets/
+          if-no-files-found: error
+          retention-days: 7
+
   build-macos:
     name: build-macos
     permissions:
@@ -112,10 +155,52 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  build-windows:
+    name: build-windows
+    permissions:
+      contents: read
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash # Git Bash, as the scripts expect; the toolchain step below uses pwsh
+    steps:
+      - name: Tag name
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          case "$TAG" in
+            v[0-9]*.[0-9]*.[0-9]*) ;;
+            *) echo "tag '$TAG' is not vX.Y.Z" >&2; exit 1 ;;
+          esac
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: MSVC and CUDA toolkit (pinned archives, sha256 checked)
+        shell: pwsh
+        run: ./scripts/ci-windows-toolchain.ps1 -Cuda -NoOpenSSL
+      - name: OpenSSL 3 (pinned tarball, static, /MT)
+        run: |
+          scripts/ci-openssl-windows.sh "$RUNNER_TEMP/openssl" "$RUNNER_TEMP/openssl-build"
+          echo "OPENSSL_ROOT_DIR=$RUNNER_TEMP/openssl" >> "$GITHUB_ENV"
+      - name: Build the assets
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          scripts/release-build-windows.sh "$RUNNER_TEMP/assets" --version "${TAG#v}" --work "$RUNNER_TEMP/work"
+          ls -l "$RUNNER_TEMP/assets"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-assets-windows
+          path: ${{ runner.temp }}/assets/
+          if-no-files-found: error
+          retention-days: 7
+
   manifest:
     name: manifest
-    needs: [build, build-macos]
-    # Joins the two builds into one manifest and one SHA256SUMS. Reads the repository and the two artifacts, writes
+    needs: [build, build-linux-cuda, build-macos, build-windows]
+    # Joins the four builds into one manifest and one SHA256SUMS. Reads the repository and the four artifacts, writes
     # nothing but its own artifact; the signature and the publication stay with the maintainer.
     permissions:
       contents: read
@@ -130,10 +215,18 @@ jobs:
           path: parts/linux
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          name: release-assets-linux-cuda
+          path: parts/linux-cuda
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
           name: release-assets-macos
           path: parts/macos
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets-windows
+          path: parts/windows
       - name: Merge
-        run: scripts/release-merge.sh "$RUNNER_TEMP/assets" parts/linux parts/macos
+        run: scripts/release-merge.sh "$RUNNER_TEMP/assets" parts/linux parts/linux-cuda parts/macos parts/windows
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-assets

@@ -21,9 +21,13 @@ fi
 unit=tona-server
 file=$HOME/.config/systemd/user/$unit.service
 port=${TONA_PORT:-8662}
+# macOS and Windows (Git Bash) have no systemd: the server is a background process that stop ends via /status
+case "$(uname -s)" in Darwin | MINGW* | MSYS* | CYGWIN*) bg=1 ;; *) bg=0 ;; esac
 # Memory limit as in just run: TONA_RAM_GB (page cache included), else RAM minus 6 GB for the rest of the system
 if [ -n "${TONA_RAM_GB:-}" ]; then
     limit=$(awk "BEGIN {printf \"%d\", $TONA_RAM_GB * 1e9}")
+elif [ "$bg" = 1 ]; then
+    limit=0  # unused without systemd
 elif [ "$(uname -s)" = Darwin ]; then
     limit=$(( $(sysctl -n hw.memsize) / 1073741824 - 6 ))G
 else
@@ -60,8 +64,8 @@ unit_port() {
     systemctl --user show $unit -p ExecStart --value | grep -o -- '--port [0-9]*' | head -1 | cut -d' ' -f2
 }
 
-if [ "$(uname -s)" = Darwin ] && { [ "${1:-}" = install ] || [ "${1:-}" = uninstall ]; }; then
-    echo "no service on macOS yet (launchd): tona start runs the server until tona stop" >&2
+if [ "$bg" = 1 ] && { [ "${1:-}" = install ] || [ "${1:-}" = uninstall ]; }; then
+    echo "no service on macOS or Windows yet (launchd, Task Scheduler): tona start runs the server until tona stop" >&2
     exit 1
 fi
 case "${1:-}" in
@@ -71,12 +75,13 @@ start)
         echo "tona-server already runs as a service on port $p; only one fits on the GPU (first: just port=$p stop)" >&2
         exit 1
     fi
-    if [ "$(uname -s)" = Darwin ]; then
+    if [ "$bg" = 1 ]; then
         # no systemd (launchd comes with the release): a background process that just stop ends via /status
         log=$repo/work/tona-server.log
         cd "$repo"
         # shellcheck disable=SC2086  # cmd is deliberately split at spaces into the command line
         nohup env "${envs[@]}" $cmd >"$log" 2>&1 </dev/null &
+        echo $! >"$repo/work/tona-server.pid"
         echo "started on port $port (progress: tona, log: $log)"
         exit 0
     elif [ -f "$file" ]; then
@@ -93,13 +98,32 @@ start)
     fi
     echo "started on port $port (progress: tona, log: journalctl --user -u $unit -f)"
     ;;
+alive)
+    # exit 0 while the server process that start made is running (the readiness poll of the trial run asks)
+    if [ "$bg" = 1 ]; then
+        pid=$(cat "$repo/work/tona-server.pid" 2>/dev/null) && [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null || exit 1
+        # an exited server that nobody reaped (a container without an init process) still answers kill -0
+        if [ -r "/proc/$pid/stat" ]; then state=$(sed 's/.*) //' "/proc/$pid/stat" | cut -c1); [ "$state" != Z ]; fi
+    else
+        [ "$(unit_port)" = "$port" ]
+    fi
+    ;;
+log)
+    # the last lines of what the server printed
+    if [ "$bg" = 1 ]; then
+        tail -n 20 "$repo/work/tona-server.log" 2>/dev/null || true
+    else
+        journalctl --user -u $unit -n 20 --no-pager 2>/dev/null || true
+    fi
+    ;;
 stop)
     if [ "$(unit_port)" = "$port" ]; then
         systemctl --user stop $unit
         echo "stopped"
     elif pid=$(status | sed -n 's/.*"pid":\([0-9]*\).*/\1/p') && [ -n "$pid" ]; then
-        kill "$pid"
-        echo "SIGTERM sent to PID $pid"
+        # a native Windows process has a Windows PID that kill of Git Bash does not know
+        if [ "$bg" = 1 ] && command -v taskkill >/dev/null && taskkill //PID "$pid" //F >/dev/null 2>&1; then :; else kill "$pid"; fi
+        echo "stop sent to PID $pid"
     else
         echo "no server on port $port"
     fi

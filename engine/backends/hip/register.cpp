@@ -4,6 +4,7 @@
 #include <string>
 
 #include "backends/hip/platform/device_probe.h"
+#include "backends/hip/runtime/inkling/backend.h"
 #include "backends/hip/runtime/mega.h"
 #include "core/registry.h"
 
@@ -14,6 +15,9 @@ namespace {
 // Same constructor call and options as before the registry. Mega takes the model through ModelBase; the
 // architecture's own program and kernels are chosen inside (runtime/arch_registry.h).
 std::unique_ptr<backend::Backend> make(const ModelBase& m, const backend::CreateOptions& o) {
+    // Inkling has its own forward pass, not the megakernel
+    if (m.arch() == ArchId::Inkling2Loop)
+        return std::make_unique<inkling::Backend>(model_as<Inkling2LoopModel>(m), o.max_ctx, o.drafter);
     return std::make_unique<Mega>(m, MegaOptions{-1, o.max_ctx, 0, true, o.feat_layers, o.drafter, o.mtp, true});
 }
 
@@ -30,6 +34,10 @@ backend::registry::QuantSet ornith_types() { return {0, 12, 14}; }
 // (experts) and NVFP4 (Mamba-2 projections); the kernel of Bolt carries the loops of the last two (ExtraQuants)
 backend::registry::QuantSet bolt_types() { return {0, 8, 16, 40}; }
 
+// Inkling-2-Mini (inkling2_loop) in the IQ3_S file: F32 and BF16 small tensors, the K quants, Q8_0, IQ4_XS, IQ4_NL,
+// Q2_0 and the IQ expert types; the matvec and gemm_q of runtime/inkling run them
+backend::registry::QuantSet inkling_types() { return {0, 1, 8, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 30, 42}; }
+
 }  // namespace
 
 void register_backend() {
@@ -38,7 +46,8 @@ void register_backend() {
               hip_device_present,
               {{ArchId::Qwen4Exp, coder_types(), reg::Tier::One},
                {ArchId::Qwen35Moe, ornith_types(), reg::Tier::Two},
-               {ArchId::NemotronHMoe, bolt_types(), reg::Tier::Two}},
+               {ArchId::NemotronHMoe, bolt_types(), reg::Tier::Two},
+               {ArchId::Inkling2Loop, inkling_types(), reg::Tier::Three}},
               make});
 }
 

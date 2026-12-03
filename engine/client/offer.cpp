@@ -106,7 +106,8 @@ Offer build_offer(const install::Hardware* h) {
         c.name = t.label, c.coming = true, c.note = t.coming_note, c.tasks = {t.id};
         o.cards.push_back(c);
     }
-    for (const offer::ModelCard& m : offer::model_cards()) o.cards.push_back(card_from(m));
+    for (const offer::ModelCard& m : offer::model_cards())
+        if (m.listed) o.cards.push_back(card_from(m));
     if (h && h->os == "macos") apply_mac_class(*h, o);
     return o;
 }

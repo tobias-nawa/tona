@@ -24,10 +24,10 @@ void PrefillEngine::run_one_expert(const DevMoe& moe, const ExpPtrs& ep, const E
     const int32_t* tidx = m_.all_idx + bk.offset;
     const float* tw = m_.all_w + bk.offset;
     kern::k_moe_gather_f16<<<dim3((d + 255) / 256, nt), 256, 0, st>>>(m_.xn_f16, tidx, m_.a_f16, d, nt);
-    gemm_raw({moe.gate_exps.type, ep.g, moe.gate_exps.row_bytes, eff, d}, m_.a_f16, m_.y0, nt, st, kLtExpertCanonM);
-    gemm_raw({moe.up_exps.type, ep.u, moe.up_exps.row_bytes, eff, d}, m_.a_f16, m_.y1, nt, st, kLtExpertCanonM);
+    gemm_raw({moe.gate_exps.type, ep.g, moe.gate_exps.row_bytes, eff, d}, m_.a_f16, m_.y0, nt, st);
+    gemm_raw({moe.up_exps.type, ep.u, moe.up_exps.row_bytes, eff, d}, m_.a_f16, m_.y1, nt, st);
     kern::k_silu_mul_to_f16<<<(nt * eff + 255) / 256, 256, 0, st>>>(m_.y0, m_.y1, m_.a_f16, nt * eff);
-    gemm_raw({moe.down_exps.type, ep.d, moe.down_exps.row_bytes, d, eff}, m_.a_f16, m_.y0, nt, st, kLtExpertCanonM);
+    gemm_raw({moe.down_exps.type, ep.d, moe.down_exps.row_bytes, d, eff}, m_.a_f16, m_.y0, nt, st);
     kern::k_moe_scatter_add<<<dim3((d + 255) / 256, nt), 256, 0, st>>>(m_.y0, tidx, tw, m_.moe_acc, d, nt);
 }
 
@@ -37,9 +37,9 @@ void PrefillEngine::run_one_expert_slice(const DevMoe& moe, const ExpPtrs& ep, c
     cudaStream_t st = moe_streams_[sidx].get();
     const int d = static_cast<int>(h_.d);
     const int eff = static_cast<int>(h_.expert_ff);
-    const size_t w_stride = w_f16_elems_ / kLtWsSlices;
-    const size_t a_stride = a_f16_elems_ / kLtWsSlices;
-    const size_t y_stride = y_elems_ / kLtWsSlices;
+    const size_t w_stride = w_f16_elems_ / kExpertStreams;
+    const size_t a_stride = a_f16_elems_ / kExpertStreams;
+    const size_t y_stride = y_elems_ / kExpertStreams;
     __half* wf = m_.w_f16 + static_cast<size_t>(sidx) * w_stride;
     __half* af = m_.a_f16 + static_cast<size_t>(sidx) * a_stride;
     float* y0 = m_.y0 + static_cast<size_t>(sidx) * y_stride;
@@ -49,18 +49,18 @@ void PrefillEngine::run_one_expert_slice(const DevMoe& moe, const ExpPtrs& ep, c
 
     kern::k_moe_gather_f16<<<dim3((d + 255) / 256, nt), 256, 0, st>>>(m_.xn_f16, tidx, af, d, nt);
     kern::launch_dequant_to_f16({moe.gate_exps.type, ep.g, wf, moe.gate_exps.row_bytes, eff, d}, st);
-    lt_.gemm_nt(af, wf, y0, {nt, eff, d, false, sidx, kLtExpertCanonM}, st);
+    dense_gemm(f16_mat(wf, eff, d), af, y0, nt, st, nullptr);
     kern::launch_dequant_to_f16({moe.up_exps.type, ep.u, wf, moe.up_exps.row_bytes, eff, d}, st);
-    lt_.gemm_nt(af, wf, y1, {nt, eff, d, false, sidx, kLtExpertCanonM}, st);
+    dense_gemm(f16_mat(wf, eff, d), af, y1, nt, st, nullptr);
     kern::k_silu_mul_to_f16<<<(nt * eff + 255) / 256, 256, 0, st>>>(y0, y1, af, nt * eff);
     kern::launch_dequant_to_f16({moe.down_exps.type, ep.d, wf, moe.down_exps.row_bytes, d, eff}, st);
-    lt_.gemm_nt(af, wf, y0, {nt, d, eff, false, sidx, kLtExpertCanonM}, st);
+    dense_gemm(f16_mat(wf, d, eff), af, y0, nt, st, nullptr);
     kern::k_moe_scatter_add_atomic<<<dim3((d + 255) / 256, nt), 256, 0, st>>>(y0, tidx, tw, m_.moe_acc, d, nt);
 }
 
 bool PrefillEngine::moe_tc_eligible(const DevMoe& moe, size_t n_vram_exps) const {
     const auto supported = [](uint32_t t) { return t == 12 || t == 14 || t == 8; };
-    return moe_tc_ && !fp16_acc_ && n_vram_exps > 0 && (h_.d % 256) == 0 && (h_.expert_ff % 256) == 0 &&
+    return moe_tc_ && n_vram_exps > 0 && (h_.d % 256) == 0 && (h_.expert_ff % 256) == 0 &&
            moe.gate_exps.type == moe.up_exps.type && supported(moe.gate_exps.type) && supported(moe.down_exps.type);
 }
 
@@ -138,11 +138,11 @@ void PrefillEngine::run_vram_experts(const DevMoe& moe, const std::vector<std::p
                                      cudaStream_t st) {
     if (moe_tc_eligible(moe, vram_exps.size()) && run_vram_experts_tc(moe, vram_exps, st)) return;
     if (run_grouped(tc_weights_resident(moe), vram_exps, st)) return;
-    const int max_slice_nt = chunk_size_ / kLtWsSlices;
+    const int max_slice_nt = chunk_size_ / kExpertStreams;
     const size_t exp_w_elems = static_cast<size_t>(h_.d) * h_.expert_ff;
     const bool use_par =
-        !fp16_acc_ && vram_exps.size() >= 4 && (exp_w_elems * kLtWsSlices <= w_f16_elems_) &&
-        (static_cast<size_t>(max_slice_nt) * std::max<size_t>(h_.d, h_.expert_ff) * kLtWsSlices <= a_f16_elems_);
+        vram_exps.size() >= 4 && (exp_w_elems * kExpertStreams <= w_f16_elems_) &&
+        (static_cast<size_t>(max_slice_nt) * std::max<size_t>(h_.d, h_.expert_ff) * kExpertStreams <= a_f16_elems_);
     auto mk_ep = [&](int slot) -> ExpPtrs {
         return {moe.gate_exps.ptr() + static_cast<int64_t>(slot) * moe.gate_exps.exp_bytes,
                 moe.up_exps.ptr() + static_cast<int64_t>(slot) * moe.up_exps.exp_bytes,
@@ -153,7 +153,7 @@ void PrefillEngine::run_vram_experts(const DevMoe& moe, const std::vector<std::p
         return;
     }
     cuda_check(cudaEventRecord(ev_moe_go_, st), "pf ev_moe_go");
-    for (int s = 0; s < kLtWsSlices; ++s) {
+    for (int s = 0; s < kExpertStreams; ++s) {
         cuda_check(cudaStreamWaitEvent(moe_streams_[s].get(), ev_moe_go_, 0), "pf moe wait go");
     }
     std::vector<std::pair<int, int>> big_exps;
@@ -163,10 +163,10 @@ void PrefillEngine::run_vram_experts(const DevMoe& moe, const std::vector<std::p
             big_exps.emplace_back(e, slot);
             continue;
         }
-        run_one_expert_slice(moe, mk_ep(slot), buckets_[e], rr % kLtWsSlices);
+        run_one_expert_slice(moe, mk_ep(slot), buckets_[e], rr % kExpertStreams);
         ++rr;
     }
-    for (int s = 0; s < kLtWsSlices; ++s) {
+    for (int s = 0; s < kExpertStreams; ++s) {
         cuda_check(cudaEventRecord(ev_moe_done_[s], moe_streams_[s].get()), "pf ev_moe_done");
         cuda_check(cudaStreamWaitEvent(st, ev_moe_done_[s], 0), "pf moe join");
     }
