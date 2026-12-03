@@ -71,8 +71,8 @@
     "pc-16gb": {
       "fits": "yes",
       "variant": "IQ3_S GGUF (ISTA-DASLab GSQ-RCO)",
-      "basis": "estimate",
-      "notes": "estimate: 9.77 GiB weights on the GPU, 0.88 GiB embedding in RAM; the KV of the global layers decides the context (about 73K tokens at f16)"
+      "basis": "measured",
+      "notes": "RX 9060 XT profile: 13.35 GB VRAM with DSpark Q8_0 drafter and 32K int8 KV (1.07 GB KV in VRAM), 0.0 GB pinned host memory (research/measurements/2026-12-03-inkling-coding-eval.md)"
     },
     "pc-24gb": {
       "fits": "yes",
@@ -106,7 +106,7 @@
     }
   },
   "engine_support": {
-    "tona": "none",
+    "tona": "runs",
     "llama_cpp": "yes",
     "other": [
       "SGLang",
@@ -114,9 +114,83 @@
       "Unsloth",
       "Ollama"
     ],
-    "notes": "llama.cpp has the inkling2_loop architecture merged (research/76-inkling-port.md, branch feat/inkling-a); Tona has none yet: the HIP path is in development."
+    "notes": "Tona runs inkling2_loop on HIP (with DSpark drafter) and CUDA; llama.cpp has inkling2_loop merged."
   },
-  "benchmarks": [],
+  "benchmarks": [
+    {
+      "name": "Tool-call JSON (32 prompts)",
+      "score": "32/32",
+      "kind": "ours",
+      "source": "research/measurements/2026-12-03-inkling-coding-eval.md",
+      "variant": "IQ3_S + DSpark Q8_0 on Tona, greedy",
+      "harness": "bench/agent/toolcall32.py",
+      "date": "2026-12-03"
+    },
+    {
+      "name": "Exercism Python (4 attempts)",
+      "score": "16/18",
+      "kind": "ours",
+      "source": "research/measurements/2026-12-03-inkling-coding-eval.md",
+      "variant": "IQ3_S + DSpark Q8_0 on Tona, effort 0 (minimum)",
+      "harness": "bench/polyglot",
+      "date": "2026-12-03"
+    },
+    {
+      "name": "Exercism JavaScript (4 attempts)",
+      "score": "13/20",
+      "kind": "ours",
+      "source": "research/measurements/2026-12-03-inkling-coding-eval.md",
+      "variant": "IQ3_S + DSpark Q8_0 on Tona, effort 0 (minimum)",
+      "harness": "bench/polyglot",
+      "date": "2026-12-03"
+    },
+    {
+      "name": "Exercism TypeScript (4 attempts)",
+      "score": "9/10",
+      "kind": "ours",
+      "source": "research/measurements/2026-12-03-inkling-coding-eval.md",
+      "variant": "IQ3_S + DSpark Q8_0 on Tona, effort 0 (minimum)",
+      "harness": "bench/polyglot",
+      "date": "2026-12-03"
+    },
+    {
+      "name": "Exercism Rust (4 attempts)",
+      "score": "9/10",
+      "kind": "ours",
+      "source": "research/measurements/2026-12-03-inkling-coding-eval.md",
+      "variant": "IQ3_S + DSpark Q8_0 on Tona, effort 0 (minimum)",
+      "harness": "bench/polyglot",
+      "date": "2026-12-03"
+    },
+    {
+      "name": "Exercism Go (4 attempts)",
+      "score": "8/10",
+      "kind": "ours",
+      "source": "research/measurements/2026-12-03-inkling-coding-eval.md",
+      "variant": "IQ3_S + DSpark Q8_0 on Tona, effort 0 (minimum)",
+      "harness": "bench/polyglot",
+      "date": "2026-12-03"
+    },
+    {
+      "name": "Exercism C# (4 attempts)",
+      "score": "9/10",
+      "kind": "ours",
+      "source": "research/measurements/2026-12-03-inkling-coding-eval.md",
+      "variant": "IQ3_S + DSpark Q8_0 on Tona, effort 0 (minimum)",
+      "harness": "bench/polyglot",
+      "date": "2026-12-03"
+    },
+    {
+      "name": "Decode speed on Tona (median per request, DSpark)",
+      "score": 67.8,
+      "kind": "ours",
+      "source": "research/measurements/2026-12-03-inkling-coding-eval.md",
+      "variant": "IQ3_S + DSpark Q8_0, KV int8, ctx 32768",
+      "harness": "225 requests of the coding and tool-call eval, decode",
+      "unit": "tok/s",
+      "date": "2026-12-03"
+    }
+  ],
   "soft": {
     "strengths": [
       "multimodal (text and image in) with a 1M-token context window and a looped design that spends more compute per token than its 3.4B active parameters suggest (card)"
@@ -168,5 +242,5 @@
       "note": "official repository, no LICENSE file"
     }
   ],
-  "last_checked": "2026-11-30"
+  "last_checked": "2026-12-03"
 }
