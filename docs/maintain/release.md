@@ -62,6 +62,15 @@ the repository secrets below are set, and falls back to ad-hoc signing when any 
 | `APPLE_API_KEY_ID` | App Store Connect API key ID |
 | `APPLE_API_ISSUER_ID` | App Store Connect API issuer UUID |
 
+### Protecting release signing secrets
+
+Once additional maintainers join, scope all `MINISIGN_*` and `APPLE_*` signing secrets to a dedicated GitHub Actions
+`release` environment with **Required reviewers** enabled and a deployment tag policy restricted to `v*` tags. That
+prevents any non-tag workflow or unreviewed branch from accessing release signing credentials.
+
+For Windows Authenticode signing after v1.0, the planned path is free open-source code signing through the
+[SignPath Foundation](https://signpath.org/).
+
 ### Windows runtime files
 
 No DLL ships. Linked in: the C runtime (`/MT`, `CMAKE_MSVC_RUNTIME_LIBRARY` in the `TONA_RELEASE` block of
