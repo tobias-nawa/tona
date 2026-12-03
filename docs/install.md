@@ -117,7 +117,7 @@ Experimental: the CUDA backend is experimental ([windows.md](use/windows.md)).
 | Disk | Coder 58 GB, Ornith 22 GB, Bolt 22 GB |
 
 ```powershell
-Invoke-WebRequest https://github.com/tobias-nawa/tona/releases/latest/download/windows-x86_64-cuda-tona.exe -OutFile tona.exe; .\tona.exe
+Invoke-WebRequest https://github.com/tobias-nawa/tona/releases/latest/download/windows-x86_64-tona.exe -OutFile tona.exe; .\tona.exe
 ```
 
 `tona.exe` runs the guided setup ([installer.md](use/installer.md)): it checks the signed release, installs it into

@@ -97,6 +97,7 @@ public:
         activate_version(env_.layout, m_.version);
         State next = st.state;
         next.seq = std::max(next.seq, m_.seq);
+        if (!env_.platform.empty()) next.platform = env_.platform;
         if (std::string err = save_state(env_.layout, next); !err.empty()) throw FsError(err);
         prune(env_.layout);
         out.ok = true;

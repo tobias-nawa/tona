@@ -11,7 +11,9 @@
 #include "core/sys.h"
 #include "core/unit.h"
 #include "core/win/user_path.h"
+#include "update/config.h"
 #include "update/manifest.h"
+#include "update/state.h"
 
 namespace fs = std::filesystem;
 
@@ -158,7 +160,11 @@ std::string version_line(const std::string& exe) {
     // the backend module of this machine's GPU, as the setup picks it; "." because only the drive needs the checkout
     const install::Module* m = install::find_module(install::detect("."));
     const std::string backend = m ? m->name() : "no supported GPU";
-    return "tona " + version_of_exe(exe) + " " + std::string(update::kPlatform) + " " + backend + "\n";
+    std::string platform(update::kPlatform);
+    if (const update::StateResult st = update::load_state(update::Layout{update::install_root()});
+        st.ok && update::is_known_platform(st.state.platform))
+        platform = st.state.platform;
+    return "tona " + version_of_exe(exe) + " " + platform + " " + backend + "\n";
 }
 
 }  // namespace tona::client

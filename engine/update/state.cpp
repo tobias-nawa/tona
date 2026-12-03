@@ -6,6 +6,7 @@
 #include "third_party/nlohmann/json.hpp"
 #include "update/crypto.h"
 #include "update/fsutil.h"
+#include "update/manifest.h"
 
 namespace tona::update {
 
@@ -33,9 +34,16 @@ StateResult load_state(const Layout& layout) {
     const std::string text = ss.str();
     if (text.size() > kMaxStateBytes) return bad("too large");
     const auto j = nlohmann::json::parse(text, nullptr, false);
-    if (!j.is_object() || !j.contains("seq") || !j.contains("checks") || j.size() != 2 ||
+    const size_t expected_keys = j.is_object() && j.contains("platform") ? 3 : 2;
+    if (!j.is_object() || !j.contains("seq") || !j.contains("checks") || j.size() != expected_keys ||
         !j["seq"].is_number_unsigned() || !j["checks"].is_boolean())
         return bad("unexpected content");
+    if (j.contains("platform")) {
+        if (!j["platform"].is_string()) return bad("unexpected content");
+        const std::string plat = j["platform"].get<std::string>();
+        if (!plat.empty() && !is_known_platform(plat)) return bad("unexpected platform");
+        r.state.platform = plat;
+    }
     r.state.seq = j["seq"].get<uint64_t>();
     r.state.checks_enabled = j["checks"].get<bool>();
     r.ok = true;
@@ -44,7 +52,8 @@ StateResult load_state(const Layout& layout) {
 
 std::string save_state(const Layout& layout, const State& state) {
     try {
-        const nlohmann::json j = {{"seq", state.seq}, {"checks", state.checks_enabled}};
+        nlohmann::json j = {{"seq", state.seq}, {"checks", state.checks_enabled}};
+        if (!state.platform.empty()) j["platform"] = state.platform;
         const Dir root = Dir::open(layout.root.string());
         uint8_t rnd[6];
         random_bytes(rnd, sizeof rnd);

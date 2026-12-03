@@ -257,7 +257,7 @@ void test_root_permissions_and_state() {
     ::chmod(s.root().c_str(), 0700);
 #endif
     // A damaged state file must not reset the rollback counter
-    EXPECT(up::save_state(s.env.layout, {5, true}).empty());
+    EXPECT(up::save_state(s.env.layout, {5, true, ""}).empty());
     EXPECT(!s.install(make_release("0.3.0", 3)).ok);  // seq 3 < 5
     {
         std::ofstream(s.env.layout.state()) << R"({"seq": 0, "checks": false, "x": 1})";
@@ -267,7 +267,20 @@ void test_root_permissions_and_state() {
     fs::remove(s.env.layout.state());
     EXPECT(s.install(make_release("0.9.0", 9)).ok);
     const auto st = up::load_state(s.env.layout);
-    EXPECT(st.ok && st.state.seq == 9);
+    EXPECT(st.ok && st.state.seq == 9 && st.state.platform == s.env.platform);
+    // Legacy 2-key state.json (without platform) loads cleanly; unknown platform is rejected
+    {
+        std::ofstream(s.env.layout.state()) << R"({"seq": 9, "checks": true})";
+    }
+    const auto legacy = up::load_state(s.env.layout);
+    EXPECT(legacy.ok && legacy.state.seq == 9 && legacy.state.checks_enabled && legacy.state.platform.empty());
+    {
+        std::ofstream(s.env.layout.state()) << R"({"seq": 9, "checks": true, "platform": "solaris-sparc"})";
+    }
+    EXPECT(!up::load_state(s.env.layout).ok);
+    EXPECT(up::save_state(s.env.layout, {9, true, "linux-x86_64-cuda"}).empty());
+    const auto saved = up::load_state(s.env.layout);
+    EXPECT(saved.ok && saved.state.platform == "linux-x86_64-cuda");
 }
 
 void test_already_installed_only_switches() {

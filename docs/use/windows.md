@@ -11,7 +11,7 @@ Needs a Windows 11 x64 PC with an NVIDIA RTX 30 series or newer GPU and a curren
 no Visual Studio, no CUDA Toolkit.
 
 ```powershell
-Invoke-WebRequest https://github.com/tobias-nawa/tona/releases/latest/download/windows-x86_64-cuda-tona.exe -OutFile tona.exe
+Invoke-WebRequest https://github.com/tobias-nawa/tona/releases/latest/download/windows-x86_64-tona.exe -OutFile tona.exe
 .\tona.exe
 ```
 
