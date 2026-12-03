@@ -41,18 +41,18 @@ struct ModelSlot {
     std::unique_ptr<ModelLifecycle> lifecycle;
 
     void reset_runtime() {
-        engine.reset();
-        gen.reset();
-        backend.reset();
-        mtp.reset();
-        dfl.reset();
-        dg.reset();
+        engine = nullptr;
+        gen = nullptr;
+        backend = nullptr;
+        mtp = nullptr;
+        dfl = nullptr;
+        dg = nullptr;
         vision_encoder = false;
         vision_setup = {};
-        tower.reset();
-        tok.reset();
+        tower = nullptr;
+        tok = nullptr;
         chat = nullptr;
-        model.reset();
+        model = nullptr;
     }
 };
 
