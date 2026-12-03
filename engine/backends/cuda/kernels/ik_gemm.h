@@ -86,6 +86,7 @@ struct IkGemmArgs {
     int n_tasks;
     const int* n_tasks_dev = nullptr;
     int dense_n = 0;  // > 0: one weight matrix, tokens 0..dense_n of x in tiles of BM rows; no task list (tasks unused)
+    const uint8_t* const* exp_ptrs = nullptr;  // optional [n_expert] device pointer table (zero-copy offload)
 };
 
 constexpr int kIkGemmBn = 64, kIkGemmBk = 64;
@@ -178,7 +179,8 @@ __device__ __forceinline__ kern::Dec32 ik_h_fetch(const IkGemmArgs& a, const IkG
     const int r = threadIdx.x >> 1, sb = threadIdx.x & 1;
     kern::Dec32 dec{};
     if (n0 + r < a.out_rows) {
-        const uint8_t* row = a.w + (int64_t)tk.slot * a.exp_bytes + (int64_t)(n0 + r) * a.row_bytes;
+        const uint8_t* base = a.exp_ptrs ? a.exp_ptrs[tk.slot] : a.w + (int64_t)tk.slot * a.exp_bytes;
+        const uint8_t* row = base + (int64_t)(n0 + r) * a.row_bytes;
         // The row is read in chunks of 64 values, a few hundred bytes apart per row: bring the next 256 values to the
         // L2 cache a few chunks early, the decode below waits for global loads otherwise (grouped tiles are short)
         if (sb == 0 && (k0 & 255) == 0 && k0 + 256 < a.k) {

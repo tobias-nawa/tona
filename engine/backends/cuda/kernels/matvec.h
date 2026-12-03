@@ -30,7 +30,7 @@ __global__ void k_matvec_q8_exp(MatvecArgs a) {
     const int work_idx = blockIdx.y;
     const int exp_id = a.exp_ids[work_idx];
     const int x_idx = a.work_x_idx ? a.work_x_idx[work_idx] : (work_idx / a.x_div);
-    const uint8_t* row_ptr = a.w + static_cast<int64_t>(exp_id) * a.exp_bytes + static_cast<int64_t>(row) * a.row_bytes;
+    const uint8_t* row_ptr = exp_base(a, exp_id) + static_cast<int64_t>(row) * a.row_bytes;
     const int subs = a.k / 32;
     const int8_t* xb = a.xq + static_cast<int64_t>(x_idx) * a.k;
     const Q8Meta* mb = a.meta + static_cast<int64_t>(x_idx) * subs;
@@ -88,8 +88,7 @@ __global__ void k_matvec_f32_exp(MatvecArgs a) {
     const int work_idx = blockIdx.y;
     const int exp_id = a.exp_ids[work_idx];
     const int x_idx = work_idx / a.x_div;
-    const float* wrow = reinterpret_cast<const float*>(a.w + static_cast<int64_t>(exp_id) * a.exp_bytes +
-                                                       static_cast<int64_t>(row) * a.row_bytes);
+    const float* wrow = reinterpret_cast<const float*>(exp_base(a, exp_id) + static_cast<int64_t>(row) * a.row_bytes);
     const float* xb = a.xf + static_cast<int64_t>(x_idx) * a.k;
     float acc = 0.0f;
     for (int i = j; i < a.k; i += L) acc = fmaf(wrow[i], xb[i], acc);
@@ -131,8 +130,8 @@ __global__ void k_matvec_f16_exp(MatvecArgs a) {
     const int work_idx = blockIdx.y;
     const int exp_id = a.exp_ids[work_idx];
     const int x_idx = work_idx / a.x_div;
-    const uint16_t* wrow = reinterpret_cast<const uint16_t*>(a.w + static_cast<int64_t>(exp_id) * a.exp_bytes +
-                                                             static_cast<int64_t>(row) * a.row_bytes);
+    const uint16_t* wrow =
+        reinterpret_cast<const uint16_t*>(exp_base(a, exp_id) + static_cast<int64_t>(row) * a.row_bytes);
     const float* xb = a.xf + static_cast<int64_t>(x_idx) * a.k;
     float acc = 0.0f;
     for (int i = j; i < a.k; i += L) {

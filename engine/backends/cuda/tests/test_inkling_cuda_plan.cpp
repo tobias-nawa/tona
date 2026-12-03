@@ -1,0 +1,115 @@
+// Unit tests for CUDA Inkling-2-Mini VRAM planner (ik_vram_plan.h): 24 GB / 16 GB full VRAM, 12 GB & 8 GB offload.
+#include <cstdio>
+#include <exception>
+#include <stdexcept>
+
+#include "backends/cuda/ik/ik_vram_plan.h"
+
+namespace {
+
+int fails = 0;
+
+void expect(bool cond, const char* msg) {
+    if (!cond) {
+        std::fprintf(stderr, "FAIL: %s\n", msg);
+        ++fails;
+    }
+}
+
+constexpr int64_t kMiB = 1024ll * 1024ll;
+constexpr int64_t kGiB = 1024ll * kMiB;
+
+// Inkling-2-Mini IQ3_S geometry: ~1.5 GiB dense, ~9.5 GiB routed experts (128/layer), ~900 MiB state+work,
+// 640 MiB DSpark, 24 KiB/pos global KV.
+tona::cuda::IkVramBudget inkling_budget(double free_gib, double reserve_mib, int64_t wanted_ctx, bool dspark) {
+    tona::cuda::IkVramBudget b{};
+    b.free_vram = (int64_t)(free_gib * (double)kGiB);
+    b.reserve = (int64_t)(reserve_mib * (double)kMiB);
+    b.dense_weights = (int64_t)(1.50 * (double)kGiB);
+    b.expert_weights = (int64_t)(9.50 * (double)kGiB);
+    b.state_and_work = 900 * kMiB;
+    b.drafter_vram = dspark ? 640 * kMiB : 0;
+    b.kv_per_pos = 24 * 1024;
+    b.wanted_ctx = wanted_ctx;
+    b.native_ctx = 131072;
+    b.n_expert = 128;
+    return b;
+}
+
+void test_24gb_and_16gb_full_vram() {
+    const auto p24 = tona::cuda::plan_ik_vram(inkling_budget(23.2, 512, 8192, true));
+    expect(p24.vram_experts_per_layer == 128, "24 GB + DSpark keeps all 128/128 experts in VRAM");
+    expect(p24.host_expert_bytes == 0, "24 GB + DSpark has 0 host expert bytes");
+    expect(p24.max_ctx == 8192, "24 GB + DSpark keeps requested 8192 ctx");
+
+    const auto p16 = tona::cuda::plan_ik_vram(inkling_budget(15.2, 512, 8192, true));
+    expect(p16.vram_experts_per_layer == 128, "16 GB + DSpark keeps all 128/128 experts in VRAM");
+    expect(p16.host_expert_bytes == 0, "16 GB + DSpark has 0 host expert bytes");
+    expect(p16.max_ctx == 8192, "16 GB + DSpark keeps requested 8192 ctx");
+
+    const auto p24_auto = tona::cuda::plan_ik_vram(inkling_budget(23.2, 512, 0, false));
+    expect(p24_auto.vram_experts_per_layer == 128 && p24_auto.max_ctx > 8192,
+           "24 GB auto ctx stays 100 % VRAM resident and expands ctx");
+}
+
+void test_12gb_offload_dspark() {
+    const auto p = tona::cuda::plan_ik_vram(inkling_budget(11.4, 512, 8192, true));
+    expect(p.max_ctx == 8192, "12 GB + DSpark keeps 8192 ctx");
+    expect(p.vram_experts_per_layer >= 95 && p.vram_experts_per_layer < 128,
+           "12 GB + DSpark places ~100-115 experts/layer in VRAM");
+    expect(p.host_expert_bytes > 0, "12 GB + DSpark offloads remaining experts to host RAM");
+    expect(p.vram_expert_bytes + p.host_expert_bytes == (int64_t)(9.50 * (double)kGiB),
+           "12 GB expert byte split sums to total expert weights");
+}
+
+void test_8gb_offload_dspark() {
+    const auto p = tona::cuda::plan_ik_vram(inkling_budget(7.5, 512, 8192, true));
+    expect(p.max_ctx == 8192, "8 GB + DSpark keeps 8192 ctx");
+    expect(p.vram_experts_per_layer >= 40 && p.vram_experts_per_layer < 80,
+           "8 GB + DSpark places ~45-65 experts/layer in VRAM");
+    expect(p.host_expert_bytes > 0, "8 GB + DSpark offloads remaining experts to host RAM");
+
+    const auto p_huge = tona::cuda::plan_ik_vram(inkling_budget(7.5, 512, 131072, true));
+    expect(p_huge.max_ctx < 131072 && p_huge.max_ctx >= 8192, "8 GB + 131K ctx caps KV so experts keep VRAM slots");
+    expect(p_huge.vram_experts_per_layer >= 30, "8 GB + huge ctx retains >= 30 experts/layer in VRAM");
+}
+
+void test_insufficient_vram_throws() {
+    bool threw = false;
+    try {
+        (void)tona::cuda::plan_ik_vram(inkling_budget(2.5, 512, 4096, true));
+    } catch (const std::runtime_error&) {
+        threw = true;
+    }
+    expect(threw, "2.5 GB VRAM throws clean runtime_error when dense weights + state do not fit");
+
+    bool threw_kv = false;
+    try {
+        auto b = inkling_budget(4.0, 512, 4096, true);
+        b.free_vram = b.reserve + b.dense_weights + b.state_and_work + b.drafter_vram + 1024;
+        (void)tona::cuda::plan_ik_vram(b);
+    } catch (const std::runtime_error&) {
+        threw_kv = true;
+    }
+    expect(threw_kv, "VRAM with < 2048 tokens of KV room throws clean runtime_error");
+}
+
+}  // namespace
+
+int main() {
+    try {
+        test_24gb_and_16gb_full_vram();
+        test_12gb_offload_dspark();
+        test_8gb_offload_dspark();
+        test_insufficient_vram_throws();
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "test_inkling_cuda_plan: unexpected exception: %s\n", e.what());
+        return 1;
+    }
+    if (fails) {
+        std::fprintf(stderr, "test_inkling_cuda_plan: %d failure(s)\n", fails);
+        return 1;
+    }
+    std::printf("test_inkling_cuda_plan: all ok\n");
+    return 0;
+}

@@ -25,9 +25,14 @@ struct MatvecArgs {
     int out_rows;
     int n_used;  // 1 for dense; n_expert_used for resident experts
     int nb;
-    int x_div;   // input vector index = blockIdx.y / x_div when work_x_idx == nullptr
-    int n_work;  // > 0 overrides nb * n_used grid.y for sparse offload hit worklists
+    int x_div;                                 // input vector index = blockIdx.y / x_div when work_x_idx == nullptr
+    int n_work;                                // > 0 overrides nb * n_used grid.y for sparse offload hit worklists
+    const uint8_t* const* exp_ptrs = nullptr;  // optional [n_expert] device pointer table (zero-copy offload)
 };
+
+__device__ __forceinline__ const uint8_t* exp_base(const MatvecArgs& a, int exp_id) {
+    return a.exp_ptrs ? a.exp_ptrs[exp_id] : a.w + static_cast<int64_t>(exp_id) * a.exp_bytes;
+}
 
 template <int L, int NB>
 __device__ __forceinline__ void reduce_lanes(float (&acc)[NB]) {

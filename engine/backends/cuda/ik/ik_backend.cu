@@ -3,6 +3,7 @@
 // convolution histories back and replays m tokens (the caches need nothing: global rows are appended, the rings of the
 // local layers are wider than a pass). Everything is resident: the context is what the VRAM leaves after the weights.
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <stdexcept>
 #include <string>
@@ -11,6 +12,7 @@
 #include "backends/cuda/device.h"
 #include "backends/cuda/ik/ik_draft.h"
 #include "backends/cuda/ik/ik_forward.h"
+#include "backends/cuda/ik/ik_vram_plan.h"
 #include "core/host_logits.h"
 #include "core/memory/budget.h"
 
@@ -18,7 +20,9 @@ namespace tona::cuda {
 
 namespace {
 
-constexpr size_t kWorkspace = 640ull << 20;    // scratch vectors, quantized inputs, the graph, the CUDA context
+// Scratch vectors, quantized inputs and CUDA graphs (dev.free_vram already excludes the live CUDA context, and
+// TONA_VRAM_RESERVE_MB separately reserves desktop/driver headroom).
+constexpr size_t kWorkspace = 256ull << 20;
 constexpr size_t kDrafterVram = 640ull << 20;  // DSpark Q8_0 weights (~504 MiB) + draft KV caches + scratch
 
 // Bytes of the state outside the global caches (see ik_state.cu) and of one position of them
@@ -45,44 +49,59 @@ size_t ik_weight_bytes(const Inkling2LoopModel& m) {
     return n - m.tok_embd()->bytes;
 }
 
-int64_t ik_fit_context(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wanted, int pass,
-                       bool has_drafter = false) {
+size_t ik_expert_weight_bytes(const Inkling2LoopModel& m) {
+    size_t n = 0;
+    for (const Inkling2Layer& L : m.layers()) {
+        if (L.moe.gate_exps) n += L.moe.gate_exps->bytes;
+        if (L.moe.down_exps) n += L.moe.down_exps->bytes;
+    }
+    return n;
+}
+
+IkVramPlan ik_make_plan(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wanted, int pass,
+                        bool has_drafter = false) {
     const Inkling2Hparams& h = m.hp();
     const int64_t res_mb = env::integer("TONA_VRAM_RESERVE_MB", cuda_default_reserve_mb(dev.has_watchdog));
     size_t usable = dev.free_vram;
     const double cap_gb = backend::vram_limit_gb();
     if (cap_gb > 0.0) usable = std::min(usable, (size_t)(cap_gb * 1e9));
-    const size_t fixed = ik_weight_bytes(m) + 2 * ik_state_bytes(h, pass) + kWorkspace +
-                         (has_drafter ? kDrafterVram : 0) + ((size_t)std::max<int64_t>(128, res_mb) << 20);
-    if (usable <= fixed)
-        throw std::runtime_error("CUDA inkling2_loop: the weights and the state need " + std::to_string(fixed >> 20) +
-                                 " MiB of VRAM, " + std::to_string(usable >> 20) + " MiB are usable");
-    const int64_t fit = (int64_t)((usable - fixed) / ik_kv_row_bytes(h));
-    const int64_t ctx = std::min({wanted > 0 ? wanted : fit, fit, (int64_t)h.native_context});
-    if (ctx < 2048)
-        throw std::runtime_error("CUDA inkling2_loop: after the weights the VRAM holds a context of only " +
-                                 std::to_string(ctx) + " tokens");
-    return ctx;
+    const size_t total_w = ik_weight_bytes(m);
+    const size_t exp_w = ik_expert_weight_bytes(m);
+    IkVramBudget b{};
+    b.free_vram = (int64_t)usable;
+    b.reserve = (int64_t)std::max<int64_t>(128, res_mb) << 20;
+    b.dense_weights = (int64_t)(total_w - exp_w);
+    b.expert_weights = (int64_t)exp_w;
+    b.state_and_work = (int64_t)(2 * ik_state_bytes(h, pass) + kWorkspace);
+    b.drafter_vram = has_drafter ? (int64_t)kDrafterVram : 0;
+    b.kv_per_pos = (int64_t)ik_kv_row_bytes(h);
+    b.wanted_ctx = wanted;
+    b.native_ctx = (int64_t)h.native_context;
+    b.n_expert = (int)h.n_expert;
+    return plan_ik_vram(b);
 }
 
 // The prefill chunk (the widest pass). Measured on a 4,096-token prompt (research/measurements/
 // 2026-11-30-inkling-cuda-forward.md, run 4): 512 tokens 1,185 tok/s, 1,024 1,286, 2,048 1,311 (the experts' weights
 // are decoded once per chunk; 4,096 gains 0.4 % more). Each doubling holds a longer ring in every local layer, twice
-// (live and saved state), which costs context. A requested context takes the widest chunk it still fits with; without
-// one (the whole VRAM) the chunk may cost at most 5 % of the context that fits with the smallest.
+// (live and saved state), which costs context. When offloading experts to host RAM, stay at kIkMaxPass (512) so local
+// rings do not displace VRAM expert slots.
 int ik_choose_pass(const Inkling2LoopModel& m, const DeviceInfo& dev, int64_t wanted, bool has_drafter = false) {
     const int forced = (int)env::integer("TONA_IK_PREFILL_CHUNK", 0);
     if (forced) return std::clamp(forced, 128, kIkWidestPass);
-    auto fits = [&](int pass, int64_t want) {
+    const int n_expert = (int)m.hp().n_expert;
+    auto fits_full = [&](int pass, int64_t want) {
         try {
-            return ik_fit_context(m, dev, want, pass, has_drafter);
+            const IkVramPlan p = ik_make_plan(m, dev, want, pass, has_drafter);
+            return p.vram_experts_per_layer == n_expert ? p.max_ctx : (int64_t)0;
         } catch (const std::runtime_error&) {
             return (int64_t)0;
         }
     };
-    const int64_t base = fits(kIkMaxPass, wanted);
+    const int64_t base = fits_full(kIkMaxPass, wanted);
+    if (base == 0) return kIkMaxPass;
     for (const int pass : {2048, 1024}) {
-        const int64_t ctx = fits(pass, wanted);
+        const int64_t ctx = fits_full(pass, wanted);
         if (wanted > 0 ? ctx >= wanted : (double)ctx >= 0.95 * (double)base) return pass;
     }
     return kIkMaxPass;
@@ -94,9 +113,10 @@ public:
         : dev_(init_device()),
           h_(m.hp()),
           chunk_(ik_choose_pass(m, dev_, o.max_ctx, o.drafter != nullptr)),
-          max_ctx_(ik_fit_context(m, dev_, o.max_ctx, chunk_, o.drafter != nullptr)) {
+          plan_(ik_make_plan(m, dev_, o.max_ctx, chunk_, o.drafter != nullptr)),
+          max_ctx_(plan_.max_ctx) {
         if (o.mtp) throw std::runtime_error("CUDA inkling2_loop: an MTP head is not supported");
-        fw_ = std::make_unique<IkForward>(m, max_ctx_, chunk_);
+        fw_ = std::make_unique<IkForward>(m, max_ctx_, chunk_, plan_.vram_experts_per_layer);
         if (o.drafter) {
             dr_ = std::make_unique<IkDrafter>(*o.drafter, m, max_ctx_);
             fw_->set_feat_taps(dr_->target_layers());
@@ -104,9 +124,16 @@ public:
         fw_->warm();
         logits_.resize((size_t)backend::BMAX * h_.vocab_real);
         info_.name = dev_.arch_name;
-        info_.vram_bytes = ik_weight_bytes(m) + 2 * ik_state_bytes(h_, chunk_) +
+        const size_t host_b = fw_->host_bytes();
+        info_.vram_bytes = ik_weight_bytes(m) - host_b + 2 * ik_state_bytes(h_, chunk_) +
                            (size_t)max_ctx_ * ik_kv_row_bytes(h_) + (dr_ ? kDrafterVram : 0);
+        info_.pinned_bytes = host_b;
         info_.kv_bytes = (size_t)max_ctx_ * ik_kv_row_bytes(h_);
+        info_.expert_slots = fw_->vram_experts();
+        if (host_b > 0) {
+            std::fprintf(stderr, "inkling offload: %d/%d experts/layer in VRAM (%.2f GB total), %.2f GB in host RAM\n",
+                         fw_->vram_experts(), (int)h_.n_expert, (double)info_.vram_bytes / 1e9, (double)host_b / 1e9);
+        }
     }
 
     backend::Info info() const override { return info_; }
@@ -287,6 +314,7 @@ private:
     DeviceInfo dev_;
     const Inkling2Hparams& h_;
     int chunk_ = kIkMaxPass;  // tokens per prefill pass (the widest pass of the forward)
+    IkVramPlan plan_{};
     int64_t max_ctx_ = 0;
     int64_t last_pos_ = 0;
     int32_t draft_anchor_ = 0;

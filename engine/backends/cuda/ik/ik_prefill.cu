@@ -57,7 +57,7 @@ void IkForward::Impl::launch_experts(uint32_t type, const kern::MatvecArgs& m, c
     }
     const int bm = expert_bm(nt);
     IkGemmArgs a{};
-    a.w = m.w, a.xh = xh, a.pairs = gpairs.as<int32_t>(), a.tasks = gtasks.as<IkGemmTask>();
+    a.w = m.w, a.exp_ptrs = m.exp_ptrs, a.xh = xh, a.pairs = gpairs.as<int32_t>(), a.tasks = gtasks.as<IkGemmTask>();
     a.y = m.y, a.row_bytes = m.row_bytes, a.exp_bytes = m.exp_bytes, a.k = m.k, a.out_rows = m.out_rows;
     a.n_tasks_dev = gcount.as<int>(), a.x_div = m.x_div, a.n_tasks = (int)(nt * h.n_used / bm + h.n_expert);
     const bool wide_n = expert_bn() == 128;

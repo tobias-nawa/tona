@@ -13,8 +13,13 @@ namespace {
 constexpr int kBlockPool = 16, kBankPool = 8;
 }
 
-IkForward::Impl::Impl(const Inkling2LoopModel& model, int64_t max_ctx_, int max_pass_)
-    : m(model), h(model.hp()), sched(model.hp().schedule()), max_ctx(max_ctx_), max_pass(max_pass_) {
+IkForward::Impl::Impl(const Inkling2LoopModel& model, int64_t max_ctx_, int max_pass_, int vram_experts_)
+    : m(model),
+      h(model.hp()),
+      sched(model.hp().schedule()),
+      max_ctx(max_ctx_),
+      vram_experts(vram_experts_),
+      max_pass(max_pass_) {
     cuda_check(cudaStreamCreate(&st), "stream");
     cuda_check(cudaEventCreateWithFlags(&ev_fork, cudaEventDisableTiming), "event");
     for (int k = 0; k < 3; ++k) {
@@ -463,8 +468,8 @@ std::vector<float> IkForward::Impl::step(int32_t token, ref::Trace* tr) {
     return logits;
 }
 
-IkForward::IkForward(const Inkling2LoopModel& m, int64_t max_ctx, int max_pass)
-    : p_(std::make_unique<Impl>(m, max_ctx, max_pass)) {}
+IkForward::IkForward(const Inkling2LoopModel& m, int64_t max_ctx, int max_pass, int vram_experts)
+    : p_(std::make_unique<Impl>(m, max_ctx, max_pass, vram_experts)) {}
 int IkForward::max_pass() const { return p_->max_pass; }
 IkForward::~IkForward() = default;
 std::vector<float> IkForward::step(int32_t token, ref::Trace* trace) { return p_->step(token, trace); }

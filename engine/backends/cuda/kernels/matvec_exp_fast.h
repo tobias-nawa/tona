@@ -61,7 +61,7 @@ static __global__ void k_q4k_exp_l8_coal(MatvecArgs a) {
     const int exp_id = a.exp_ids[work_idx];
     const int x_idx = a.work_x_idx ? a.work_x_idx[work_idx] : (work_idx / a.x_div);
     const Q4kSbCtx ctx{
-        a.w + static_cast<int64_t>(exp_id) * a.exp_bytes + static_cast<int64_t>(row) * a.row_bytes,
+        exp_base(a, exp_id) + static_cast<int64_t>(row) * a.row_bytes,
         a.xq + static_cast<int64_t>(x_idx) * a.k,
         a.meta + static_cast<int64_t>(x_idx) * (a.k >> 5),
     };
@@ -87,7 +87,7 @@ static __global__ void k_q4k_exp_w32_coal(MatvecArgs a) {
     const int exp_id = a.exp_ids[work_idx];
     const int x_idx = a.work_x_idx ? a.work_x_idx[work_idx] : (work_idx / a.x_div);
     const Q4kSbCtx ctx{
-        a.w + static_cast<int64_t>(exp_id) * a.exp_bytes + static_cast<int64_t>(row) * a.row_bytes,
+        exp_base(a, exp_id) + static_cast<int64_t>(row) * a.row_bytes,
         a.xq + static_cast<int64_t>(x_idx) * a.k,
         a.meta + static_cast<int64_t>(x_idx) * (a.k >> 5),
     };
@@ -121,7 +121,7 @@ static __global__ void k_q6k_exp_smem(MatvecArgs a) {
     const int work_idx = blockIdx.y;
     const int exp_id = a.exp_ids[work_idx];
     const int x_idx = a.work_x_idx ? a.work_x_idx[work_idx] : (work_idx / a.x_div);
-    const uint8_t* row_ptr = a.w + static_cast<int64_t>(exp_id) * a.exp_bytes + static_cast<int64_t>(row) * a.row_bytes;
+    const uint8_t* row_ptr = exp_base(a, exp_id) + static_cast<int64_t>(row) * a.row_bytes;
     const int n_sb = a.k >> 8;
     const int8_t* xb = a.xq + static_cast<int64_t>(x_idx) * a.k;
     const Q8Meta* mb = a.meta + static_cast<int64_t>(x_idx) * (a.k >> 5);
@@ -175,7 +175,7 @@ __global__ void k_matvec_q8_exp_w32(MatvecArgs a) {
     const int work_idx = blockIdx.y;
     const int exp_id = a.exp_ids[work_idx];
     const int x_idx = a.work_x_idx ? a.work_x_idx[work_idx] : (work_idx / a.x_div);
-    const uint8_t* row_ptr = a.w + static_cast<int64_t>(exp_id) * a.exp_bytes + static_cast<int64_t>(row) * a.row_bytes;
+    const uint8_t* row_ptr = exp_base(a, exp_id) + static_cast<int64_t>(row) * a.row_bytes;
     const int n_sb = a.k >> 8;
     const int8_t* xb = a.xq + static_cast<int64_t>(x_idx) * a.k;
     const Q8Meta* mb = a.meta + static_cast<int64_t>(x_idx) * (a.k >> 5);
@@ -230,7 +230,7 @@ __global__ void k_matvec_q8_exp_w32_rows(MatvecArgs a) {
     if (row0 >= a.out_rows) return;
     const int work_idx = blockIdx.y;
     const int x_idx = a.work_x_idx ? a.work_x_idx[work_idx] : (work_idx / a.x_div);
-    const uint8_t* base = a.w + static_cast<int64_t>(a.exp_ids[work_idx]) * a.exp_bytes;
+    const uint8_t* base = exp_base(a, a.exp_ids[work_idx]);
     const int n_sb = a.k >> 8;
     const int8_t* xb = a.xq + static_cast<int64_t>(x_idx) * a.k;
     const Q8Meta* mb = a.meta + static_cast<int64_t>(x_idx) * (a.k >> 5);
