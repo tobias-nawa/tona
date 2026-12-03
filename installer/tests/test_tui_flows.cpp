@@ -53,26 +53,27 @@ void test_tasks_need_one() {
 void test_model_list_moves_and_toggles() {
     Session s(amd_pc());
     s.keys(kToModels);
-    SEE(s, "1 of 5");
+    SEE(s, "1 of 6");
     SEE(s, "Inkling Mini");
     SEE(s, "Kolibri 1.1");
+    SEE(s, "Ministral 3 14B");
     s.keys("down");
-    SEE(s, "2 of 5");
-    s.keys("down down down down");  // ends at the last row
-    SEE(s, "5 of 5");
+    SEE(s, "2 of 6");
+    s.keys("down down down down down");  // ends at the last row
+    SEE(s, "6 of 6");
     s.keys("k");
-    SEE(s, "4 of 5");
+    SEE(s, "5 of 6");
     s.keys("j");
-    SEE(s, "5 of 5");
-    s.keys("up up up up");  // back to the first
-    SEE(s, "1 of 5");
-    SEE(s, "To download 84.6 GB");
-    s.keys("down down space");  // 3rd model (Ornith) on
-    SEE(s, "[x] Ornith");
-    SEE(s, "To download 106.3 GB");
+    SEE(s, "6 of 6");
+    s.keys("up up up up up");  // back to the first
+    SEE(s, "1 of 6");
+    SEE(s, "To download 33.9 GB");
+    s.keys("down down space");  // 3rd model (Coder) on
+    SEE(s, "[x] Coder");
+    SEE(s, "To download 92.4 GB");
     s.keys("space");
-    SEE(s, "[ ] Ornith");
-    SEE(s, "To download 84.6 GB");
+    SEE(s, "[ ] Coder");
+    SEE(s, "To download 33.9 GB");
 }
 
 void test_model_details_and_none_chosen() {
@@ -142,7 +143,7 @@ void test_confirm_runs_the_steps() {
     s.keys(kToModels);
     s.keys("enter enter");
     SEE(s, "Ready to install");
-    SEE(s, "Download and verify: Coder · 62.5 GB");
+    SEE(s, "Download and verify: Inkling Mini ·");
     s.keys("e");  // Advanced from the last page, back again
     SEE(s, "Parallel agents");
     s.keys("esc");
@@ -240,7 +241,7 @@ void test_no_gpu() {
 
 void test_not_enough_space() {
     in::Hardware h = amd_pc();
-    h.disk_free = static_cast<int64_t>(70e9);  // Coder fits, Coder and Bolt do not
+    h.disk_free = static_cast<int64_t>(25e9);  // Inkling Mini fits, Inkling Mini and Bolt do not
     Session s(h);
     s.keys(kToModels);
     s.keys("enter");
@@ -269,7 +270,7 @@ void test_windows_machine() {
     NOT_SEE(s, "GiB");
     s.keys("enter enter");
     SEE(s, "Ready to install");
-    SEE(s, "Download    84.6 GB");
+    SEE(s, "Download    33.9 GB");
     if (kWindowsHasCommandStep)
         SEE(s, "Command tona in");
     else

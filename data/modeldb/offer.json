@@ -29,17 +29,50 @@
     }
   ],
   "languages": [
-    {"id": "python", "label": "Python"},
-    {"id": "typescript", "label": "TypeScript"},
-    {"id": "javascript", "label": "JavaScript"},
-    {"id": "rust", "label": "Rust"},
-    {"id": "csharp", "label": "C#"},
-    {"id": "go", "label": "Go"},
-    {"id": "java", "label": "Java"},
-    {"id": "cpp", "label": "C++"},
-    {"id": "php", "label": "PHP"},
-    {"id": "dart", "label": "Dart/Flutter"},
-    {"id": "bash", "label": "Shell/Bash"}
+    {
+      "id": "python",
+      "label": "Python"
+    },
+    {
+      "id": "typescript",
+      "label": "TypeScript"
+    },
+    {
+      "id": "javascript",
+      "label": "JavaScript"
+    },
+    {
+      "id": "rust",
+      "label": "Rust"
+    },
+    {
+      "id": "csharp",
+      "label": "C#"
+    },
+    {
+      "id": "go",
+      "label": "Go"
+    },
+    {
+      "id": "java",
+      "label": "Java"
+    },
+    {
+      "id": "cpp",
+      "label": "C++"
+    },
+    {
+      "id": "php",
+      "label": "PHP"
+    },
+    {
+      "id": "dart",
+      "label": "Dart/Flutter"
+    },
+    {
+      "id": "bash",
+      "label": "Shell/Bash"
+    }
   ],
   "tasks": [
     {
@@ -136,32 +169,124 @@
   "models": {
     "coder-iq1_m": {
       "name": "Coder",
-      "tasks": ["coding"],
+      "tasks": [
+        "coding"
+      ],
       "modeldb": "qwen3.8-flash-next-gsq-rco-coder-iq1_m",
       "languages": {
-        "python": {"level": "strong", "basis": "measured", "detail": "13 of 18 exercises within 4 attempts", "source": "research/measurements/2026-11-18-agent-eval-shard.md"},
-        "typescript": {"level": "open", "basis": "none", "detail": "not measured yet", "source": "research/measurements/2026-11-19-polyglot-languages.md"},
-        "javascript": {"level": "strong", "basis": "measured", "detail": "18 of 27 exercises within 4 attempts", "source": "research/measurements/2026-11-18-agent-eval-shard.md"},
-        "rust": {"level": "weak", "basis": "measured", "detail": "2 of 22 exercises within 4 attempts", "source": "research/measurements/2026-11-19-rust-go-ornith-bolt.md"},
-        "csharp": {"level": "strong", "basis": "measured", "detail": "82 of 100 exercises within 4 attempts", "source": "research/measurements/2026-11-18-agent-eval-shard.md"},
-        "go": {"level": "weak", "basis": "measured", "detail": "7 of 39 exercises within 4 attempts", "source": "research/measurements/2026-11-19-rust-go-ornith-bolt.md"},
-        "java": {"level": "open", "basis": "none", "detail": "not measured yet", "source": "research/measurements/2026-11-19-polyglot-languages.md"},
-        "cpp": {"level": "open", "basis": "none", "detail": "not measured yet", "source": "research/measurements/2026-11-19-polyglot-languages.md"},
-        "php": {"level": "open", "basis": "none", "detail": "not measured yet", "source": "research/measurements/2026-11-19-polyglot-languages.md"},
-        "dart": {"level": "open", "basis": "none", "detail": "not measured yet", "source": "research/measurements/2026-11-19-polyglot-languages.md"},
-        "bash": {"level": "open", "basis": "none", "detail": "not measured yet", "source": "research/measurements/2026-11-19-polyglot-languages.md"}
+        "python": {
+          "level": "strong",
+          "basis": "measured",
+          "detail": "13 of 18 exercises within 4 attempts",
+          "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md"
+        },
+        "typescript": {
+          "level": "strong",
+          "basis": "measured",
+          "detail": "7 of 10 exercises within 4 attempts",
+          "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md"
+        },
+        "javascript": {
+          "level": "strong",
+          "basis": "measured",
+          "detail": "12 of 20 exercises within 4 attempts",
+          "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md"
+        },
+        "rust": {
+          "level": "weak",
+          "basis": "measured",
+          "detail": "0 of 10 exercises within 4 attempts",
+          "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md"
+        },
+        "csharp": {
+          "level": "strong",
+          "basis": "measured",
+          "detail": "10 of 10 exercises within 4 attempts",
+          "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md"
+        },
+        "go": {
+          "level": "weak",
+          "basis": "measured",
+          "detail": "5 of 10 exercises within 4 attempts",
+          "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md"
+        },
+        "java": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "research/measurements/2026-11-19-polyglot-languages.md"
+        },
+        "cpp": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "research/measurements/2026-11-19-polyglot-languages.md"
+        },
+        "php": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "research/measurements/2026-11-19-polyglot-languages.md"
+        },
+        "dart": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "research/measurements/2026-11-19-polyglot-languages.md"
+        },
+        "bash": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "research/measurements/2026-11-19-polyglot-languages.md"
+        }
       },
       "strengths": [
-        {"text": "C#, JavaScript, Python", "basis": "measured", "source": "research/measurements/2026-11-18-agent-eval-shard.md"}
+        {
+          "text": "C# (10/10), Python (13/18), TypeScript (7/10), JavaScript (12/20) and 32/32 tool calls",
+          "brief": "C#, Python, TS, JS",
+          "basis": "measured",
+          "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md"
+        }
       ],
       "weaknesses": [
-        {"text": "Rust and Go", "brief": "Rust, Go", "basis": "measured", "source": "research/measurements/2026-11-19-rust-go-ornith-bolt.md"},
-        {"text": "knowledge and languages other than English", "brief": "knowledge, non-English", "basis": "vendor", "source": "https://huggingface.co/ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-Coder-GGUF/discussions/19"}
+        {
+          "text": "Rust and Go",
+          "brief": "Rust, Go",
+          "basis": "measured",
+          "source": "research/measurements/2026-11-19-rust-go-ornith-bolt.md"
+        },
+        {
+          "text": "knowledge and languages other than English",
+          "brief": "knowledge, non-English",
+          "basis": "vendor",
+          "source": "https://huggingface.co/ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-Coder-GGUF/discussions/19"
+        }
       ],
       "rates": [
-        {"context_tokens": 2000, "decode_tps": 70.6, "basis": "measured", "note": "code, with the MTP drafter", "source": "research/measurements/2026-11-20-coder-decode.md"},
-        {"context_tokens": 16000, "decode_tps": 67.8, "prefill_tps": 1835, "basis": "measured", "note": "code, with the MTP drafter", "source": "research/measurements/2026-11-20-coder-decode.md"},
-        {"context_tokens": 64000, "decode_tps": 74.1, "prefill_tps": 1869, "basis": "measured", "note": "code, with the MTP drafter", "source": "research/measurements/2026-11-20-coder-decode.md"}
+        {
+          "context_tokens": 2000,
+          "decode_tps": 70.6,
+          "basis": "measured",
+          "note": "code, with the MTP drafter",
+          "source": "research/measurements/2026-11-20-coder-decode.md"
+        },
+        {
+          "context_tokens": 16000,
+          "decode_tps": 67.8,
+          "prefill_tps": 1835,
+          "basis": "measured",
+          "note": "code, with the MTP drafter",
+          "source": "research/measurements/2026-11-20-coder-decode.md"
+        },
+        {
+          "context_tokens": 64000,
+          "decode_tps": 74.1,
+          "prefill_tps": 1869,
+          "basis": "measured",
+          "note": "code, with the MTP drafter",
+          "source": "research/measurements/2026-11-20-coder-decode.md"
+        }
       ],
       "license": {
         "text": "Qwen Community License 1.0: free for private and own use; a coding product sold to others needs its own license",
@@ -175,33 +300,125 @@
     },
     "ornith-1.5-35b-a3b": {
       "name": "Ornith",
-      "tasks": ["coding"],
+      "tasks": [
+        "coding"
+      ],
       "modeldb": "ornith-1.5-35b-a3b",
       "languages": {
-        "python": {"level": "open", "basis": "none", "detail": "not measured yet", "source": "data/modeldb/models/ornith-1.5-35b-a3b.json"},
-        "typescript": {"level": "open", "basis": "none", "detail": "not measured yet", "source": "data/modeldb/models/ornith-1.5-35b-a3b.json"},
-        "javascript": {"level": "strong", "basis": "independent", "detail": "third-party test (MultiPL-E 0.90, base model), not measured by us", "source": "research/70-ornith-bolt-rust-go.md"},
-        "rust": {"level": "strong", "basis": "measured", "detail": "8 of 22 exercises within 4 attempts, the Coder 2 of 22", "source": "research/measurements/2026-11-19-rust-go-ornith-bolt.md"},
-        "csharp": {"level": "open", "basis": "none", "detail": "not measured yet", "source": "data/modeldb/models/ornith-1.5-35b-a3b.json"},
-        "go": {"level": "open", "basis": "provisional", "detail": "measurement incomplete: 7 of the first 9 exercises", "source": "research/measurements/2026-11-19-rust-go-ornith-bolt.md"},
-        "java": {"level": "open", "basis": "none", "detail": "not measured yet", "source": "data/modeldb/models/ornith-1.5-35b-a3b.json"},
-        "cpp": {"level": "open", "basis": "none", "detail": "not measured yet", "source": "data/modeldb/models/ornith-1.5-35b-a3b.json"},
-        "php": {"level": "open", "basis": "none", "detail": "not measured yet", "source": "data/modeldb/models/ornith-1.5-35b-a3b.json"},
-        "dart": {"level": "open", "basis": "none", "detail": "not measured yet", "source": "data/modeldb/models/ornith-1.5-35b-a3b.json"},
-        "bash": {"level": "open", "basis": "none", "detail": "not measured yet", "source": "data/modeldb/models/ornith-1.5-35b-a3b.json"}
+        "python": {
+          "level": "weak",
+          "basis": "measured",
+          "detail": "5 of 18 exercises within 4 attempts",
+          "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md"
+        },
+        "typescript": {
+          "level": "strong",
+          "basis": "measured",
+          "detail": "7 of 10 exercises within 4 attempts",
+          "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md"
+        },
+        "javascript": {
+          "level": "weak",
+          "basis": "measured",
+          "detail": "8 of 20 exercises within 4 attempts",
+          "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md"
+        },
+        "rust": {
+          "level": "weak",
+          "basis": "measured",
+          "detail": "5 of 10 exercises within 4 attempts",
+          "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md"
+        },
+        "csharp": {
+          "level": "strong",
+          "basis": "measured",
+          "detail": "8 of 10 exercises within 4 attempts",
+          "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md"
+        },
+        "go": {
+          "level": "weak",
+          "basis": "measured",
+          "detail": "2 of 10 exercises within 4 attempts",
+          "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md"
+        },
+        "java": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/ornith-1.5-35b-a3b.json"
+        },
+        "cpp": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/ornith-1.5-35b-a3b.json"
+        },
+        "php": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/ornith-1.5-35b-a3b.json"
+        },
+        "dart": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/ornith-1.5-35b-a3b.json"
+        },
+        "bash": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/ornith-1.5-35b-a3b.json"
+        }
       },
       "strengths": [
-        {"text": "Rust, better than the Coder", "brief": "Rust", "basis": "measured", "source": "research/measurements/2026-11-19-rust-go-ornith-bolt.md"},
-        {"text": "very fast writing", "brief": "speed", "basis": "measured", "source": "research/measurements/2026-11-20-ornith-bolt-clean-state.md"}
+        {
+          "text": "fastest decode across all GPUs (147 tok/s RX 9060 XT, 370 tok/s RTX 4090, 42.5 tok/s M1 Max) and 32/32 tool calls",
+          "brief": "fastest decode",
+          "basis": "measured",
+          "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md"
+        },
+        {
+          "text": "C# (8/10) and TypeScript (7/10)",
+          "brief": "C#, TypeScript",
+          "basis": "measured",
+          "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md"
+        }
       ],
       "weaknesses": [
-        {"text": "Go and most languages still open", "brief": "Go, most languages open", "basis": "provisional", "source": "research/measurements/2026-11-19-rust-go-ornith-bolt.md"},
-        {"text": "weaker than the Coder on long agent tasks", "brief": "long agent tasks", "basis": "vendor", "source": "data/modeldb/models/ornith-1.5-35b-a3b.json"}
+        {
+          "text": "44.9% overall on the 6-language coding suite (35/78); weaker at Go (2/10) and Python (5/18)",
+          "brief": "Go, Python",
+          "basis": "measured",
+          "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md"
+        }
       ],
       "rates": [
-        {"context_tokens": 2000, "decode_tps": 114.3, "prefill_tps": 2582, "basis": "measured", "note": "code, with the MTP drafter", "source": "research/measurements/2026-11-20-ornith-bolt-clean-state.md"},
-        {"context_tokens": 16000, "decode_tps": 95.5, "prefill_tps": 4082, "basis": "measured", "note": "code, with the MTP drafter", "source": "research/measurements/2026-11-20-ornith-bolt-clean-state.md"},
-        {"context_tokens": 64000, "decode_tps": 64.7, "prefill_tps": 2964, "basis": "measured", "note": "code, with the MTP drafter", "source": "research/measurements/2026-11-20-ornith-bolt-clean-state.md"}
+        {
+          "context_tokens": 2000,
+          "decode_tps": 114.3,
+          "prefill_tps": 2582,
+          "basis": "measured",
+          "note": "code, with the MTP drafter",
+          "source": "research/measurements/2026-11-20-ornith-bolt-clean-state.md"
+        },
+        {
+          "context_tokens": 16000,
+          "decode_tps": 95.5,
+          "prefill_tps": 4082,
+          "basis": "measured",
+          "note": "code, with the MTP drafter",
+          "source": "research/measurements/2026-11-20-ornith-bolt-clean-state.md"
+        },
+        {
+          "context_tokens": 64000,
+          "decode_tps": 64.7,
+          "prefill_tps": 2964,
+          "basis": "measured",
+          "note": "code, with the MTP drafter",
+          "source": "research/measurements/2026-11-20-ornith-bolt-clean-state.md"
+        }
       ],
       "license": {
         "text": "MIT",
@@ -214,32 +431,125 @@
     },
     "nemotron-bolt-74b-a9b-24gb": {
       "name": "Bolt",
-      "tasks": ["knowledge"],
+      "tasks": [
+        "knowledge"
+      ],
       "modeldb": "nemotron-3.5-bolt-74b-a9b-24gb",
       "languages": {
-        "python": {"level": "open", "basis": "none", "detail": "not measured", "source": "data/modeldb/models/nemotron-3.5-bolt-74b-a9b-24gb.json"},
-        "typescript": {"level": "open", "basis": "none", "detail": "not measured", "source": "data/modeldb/models/nemotron-3.5-bolt-74b-a9b-24gb.json"},
-        "javascript": {"level": "open", "basis": "none", "detail": "not measured", "source": "data/modeldb/models/nemotron-3.5-bolt-74b-a9b-24gb.json"},
-        "rust": {"level": "open", "basis": "none", "detail": "not measured", "source": "data/modeldb/models/nemotron-3.5-bolt-74b-a9b-24gb.json"},
-        "csharp": {"level": "open", "basis": "none", "detail": "not measured", "source": "data/modeldb/models/nemotron-3.5-bolt-74b-a9b-24gb.json"},
-        "go": {"level": "open", "basis": "none", "detail": "not measured; one user report names errors (two tasks, uncontrolled)", "source": "data/modeldb/models/nemotron-3.5-bolt-74b-a9b-24gb.json"},
-        "java": {"level": "open", "basis": "none", "detail": "not measured", "source": "data/modeldb/models/nemotron-3.5-bolt-74b-a9b-24gb.json"},
-        "cpp": {"level": "open", "basis": "none", "detail": "not measured", "source": "data/modeldb/models/nemotron-3.5-bolt-74b-a9b-24gb.json"},
-        "php": {"level": "open", "basis": "none", "detail": "not measured", "source": "data/modeldb/models/nemotron-3.5-bolt-74b-a9b-24gb.json"},
-        "dart": {"level": "open", "basis": "none", "detail": "not measured", "source": "data/modeldb/models/nemotron-3.5-bolt-74b-a9b-24gb.json"},
-        "bash": {"level": "open", "basis": "none", "detail": "not measured", "source": "data/modeldb/models/nemotron-3.5-bolt-74b-a9b-24gb.json"}
+        "python": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured",
+          "source": "data/modeldb/models/nemotron-3.5-bolt-74b-a9b-24gb.json"
+        },
+        "typescript": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured",
+          "source": "data/modeldb/models/nemotron-3.5-bolt-74b-a9b-24gb.json"
+        },
+        "javascript": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured",
+          "source": "data/modeldb/models/nemotron-3.5-bolt-74b-a9b-24gb.json"
+        },
+        "rust": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured",
+          "source": "data/modeldb/models/nemotron-3.5-bolt-74b-a9b-24gb.json"
+        },
+        "csharp": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured",
+          "source": "data/modeldb/models/nemotron-3.5-bolt-74b-a9b-24gb.json"
+        },
+        "go": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured; one user report names errors (two tasks, uncontrolled)",
+          "source": "data/modeldb/models/nemotron-3.5-bolt-74b-a9b-24gb.json"
+        },
+        "java": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured",
+          "source": "data/modeldb/models/nemotron-3.5-bolt-74b-a9b-24gb.json"
+        },
+        "cpp": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured",
+          "source": "data/modeldb/models/nemotron-3.5-bolt-74b-a9b-24gb.json"
+        },
+        "php": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured",
+          "source": "data/modeldb/models/nemotron-3.5-bolt-74b-a9b-24gb.json"
+        },
+        "dart": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured",
+          "source": "data/modeldb/models/nemotron-3.5-bolt-74b-a9b-24gb.json"
+        },
+        "bash": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured",
+          "source": "data/modeldb/models/nemotron-3.5-bolt-74b-a9b-24gb.json"
+        }
       },
       "strengths": [
-        {"text": "vendor: strong on agent and browsing tasks, 256K context", "brief": "agents, browsing, 256K context", "basis": "vendor", "source": "data/modeldb/models/nemotron-3.5-bolt-74b-a9b-24gb.json"}
+        {
+          "text": "vendor: strong on agent and browsing tasks, 256K context",
+          "brief": "agents, browsing, 256K context",
+          "basis": "vendor",
+          "source": "data/modeldb/models/nemotron-3.5-bolt-74b-a9b-24gb.json"
+        }
       ],
       "weaknesses": [
-        {"text": "coding not shown, user reports on it negative", "brief": "coding", "basis": "provisional", "source": "data/modeldb/models/nemotron-3.5-bolt-74b-a9b-24gb.json"},
-        {"text": "slower than the Coder and Ornith", "brief": "slower", "basis": "measured", "source": "research/measurements/2026-11-20-ornith-bolt-clean-state.md"}
+        {
+          "text": "coding not shown, user reports on it negative",
+          "brief": "coding",
+          "basis": "provisional",
+          "source": "data/modeldb/models/nemotron-3.5-bolt-74b-a9b-24gb.json"
+        },
+        {
+          "text": "slower than the Coder and Ornith",
+          "brief": "slower",
+          "basis": "measured",
+          "source": "research/measurements/2026-11-20-ornith-bolt-clean-state.md"
+        }
       ],
       "rates": [
-        {"context_tokens": 2000, "decode_tps": 40.1, "prefill_tps": 1415, "basis": "measured", "note": "code, no drafter", "source": "research/measurements/2026-11-20-ornith-bolt-clean-state.md"},
-        {"context_tokens": 16000, "decode_tps": 38.6, "prefill_tps": 1578, "basis": "measured", "note": "code, no drafter", "source": "research/measurements/2026-11-20-ornith-bolt-clean-state.md"},
-        {"context_tokens": 64000, "decode_tps": 36.3, "prefill_tps": 1429, "basis": "measured", "note": "code, no drafter", "source": "research/measurements/2026-11-20-ornith-bolt-clean-state.md"}
+        {
+          "context_tokens": 2000,
+          "decode_tps": 40.1,
+          "prefill_tps": 1415,
+          "basis": "measured",
+          "note": "code, no drafter",
+          "source": "research/measurements/2026-11-20-ornith-bolt-clean-state.md"
+        },
+        {
+          "context_tokens": 16000,
+          "decode_tps": 38.6,
+          "prefill_tps": 1578,
+          "basis": "measured",
+          "note": "code, no drafter",
+          "source": "research/measurements/2026-11-20-ornith-bolt-clean-state.md"
+        },
+        {
+          "context_tokens": 64000,
+          "decode_tps": 36.3,
+          "prefill_tps": 1429,
+          "basis": "measured",
+          "note": "code, no drafter",
+          "source": "research/measurements/2026-11-20-ornith-bolt-clean-state.md"
+        }
       ],
       "license": {
         "text": "OpenMDW-1.1: free to use, license text verified",
@@ -252,44 +562,47 @@
     },
     "inkling-2-mini-iq3_s": {
       "name": "Inkling Mini",
-      "tasks": ["coding", "knowledge"],
+      "tasks": [
+        "coding",
+        "knowledge"
+      ],
       "modeldb": "inkling-2-mini",
       "languages": {
         "python": {
-          "level": "open",
-          "basis": "none",
-          "detail": "not measured yet",
-          "source": "data/modeldb/models/inkling-2-mini.json"
+          "level": "strong",
+          "basis": "measured",
+          "detail": "16 of 18 exercises within 4 attempts",
+          "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md"
         },
         "typescript": {
-          "level": "open",
-          "basis": "none",
-          "detail": "not measured yet",
-          "source": "data/modeldb/models/inkling-2-mini.json"
+          "level": "strong",
+          "basis": "measured",
+          "detail": "9 of 10 exercises within 4 attempts",
+          "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md"
         },
         "javascript": {
-          "level": "open",
-          "basis": "none",
-          "detail": "not measured yet",
-          "source": "data/modeldb/models/inkling-2-mini.json"
+          "level": "strong",
+          "basis": "measured",
+          "detail": "13 of 20 exercises within 4 attempts",
+          "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md"
         },
         "rust": {
-          "level": "open",
-          "basis": "none",
-          "detail": "not measured yet",
-          "source": "data/modeldb/models/inkling-2-mini.json"
+          "level": "strong",
+          "basis": "measured",
+          "detail": "9 of 10 exercises within 4 attempts",
+          "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md"
         },
         "csharp": {
-          "level": "open",
-          "basis": "none",
-          "detail": "not measured yet",
-          "source": "data/modeldb/models/inkling-2-mini.json"
+          "level": "strong",
+          "basis": "measured",
+          "detail": "9 of 10 exercises within 4 attempts",
+          "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md"
         },
         "go": {
-          "level": "open",
-          "basis": "none",
-          "detail": "not measured yet",
-          "source": "data/modeldb/models/inkling-2-mini.json"
+          "level": "strong",
+          "basis": "measured",
+          "detail": "8 of 10 exercises within 4 attempts",
+          "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md"
         },
         "java": {
           "level": "open",
@@ -324,10 +637,16 @@
       },
       "strengths": [
         {
-          "text": "images as input and a 1M-token context window",
-          "brief": "images, long context",
-          "basis": "vendor",
-          "source": "data/modeldb/models/inkling-2-mini.json"
+          "text": "82.1% across 6 coding languages (64/78: Python 16/18, Rust 9/10, TS 9/10, C# 9/10, Go 8/10, JS 13/20) and 32/32 tool calls",
+          "brief": "Python, Rust, TS, C#, Go, JS",
+          "basis": "measured",
+          "source": "research/measurements/2026-12-03-coding-matrix-coder-ornith-inkling.md"
+        },
+        {
+          "text": "11.4 GB + 0.5 GB DSpark runs from 8 GB VRAM via host-RAM expert offload (43.2 / 59.6 / 69.4 tok/s on 8 / 12 / 16 GB HIP)",
+          "brief": "fits 8-16 GB VRAM",
+          "basis": "measured",
+          "source": "research/measurements/2026-12-03-inkling-offload-hip.md"
         }
       ],
       "weaknesses": [
@@ -345,8 +664,22 @@
         }
       ],
       "rates": [
-        {"context_tokens": 512, "decode_tps": 66.9, "prefill_tps": 884.6, "basis": "measured", "note": "with the DSpark drafter", "source": "research/measurements/2026-12-02-inkling-dspark-hip.md"},
-        {"context_tokens": 4096, "decode_tps": 69.7, "prefill_tps": 1239.1, "basis": "measured", "note": "with the DSpark drafter", "source": "research/measurements/2026-12-02-inkling-dspark-hip.md"}
+        {
+          "context_tokens": 512,
+          "decode_tps": 66.9,
+          "prefill_tps": 884.6,
+          "basis": "measured",
+          "note": "with the DSpark drafter",
+          "source": "research/measurements/2026-12-02-inkling-dspark-hip.md"
+        },
+        {
+          "context_tokens": 4096,
+          "decode_tps": 69.7,
+          "prefill_tps": 1239.1,
+          "basis": "measured",
+          "note": "with the DSpark drafter",
+          "source": "research/measurements/2026-12-02-inkling-dspark-hip.md"
+        }
       ],
       "license": {
         "text": "Apache-2.0 plus the Model Acceptable Use Policy, accepted before the download",
@@ -366,32 +699,122 @@
     },
     "kolibri-1.1-q4_k_m": {
       "name": "Kolibri 1.1",
-      "tasks": ["knowledge"],
+      "tasks": [
+        "knowledge"
+      ],
       "modeldb": "kolibri-1",
       "languages": {
-        "python": {"level": "open", "basis": "none", "detail": "not measured yet", "source": "data/modeldb/models/kolibri-1.json"},
-        "typescript": {"level": "open", "basis": "none", "detail": "not measured yet", "source": "data/modeldb/models/kolibri-1.json"},
-        "javascript": {"level": "open", "basis": "none", "detail": "not measured yet", "source": "data/modeldb/models/kolibri-1.json"},
-        "rust": {"level": "open", "basis": "none", "detail": "not measured yet", "source": "data/modeldb/models/kolibri-1.json"},
-        "csharp": {"level": "open", "basis": "none", "detail": "not measured yet", "source": "data/modeldb/models/kolibri-1.json"},
-        "go": {"level": "open", "basis": "none", "detail": "not measured yet", "source": "data/modeldb/models/kolibri-1.json"},
-        "java": {"level": "open", "basis": "none", "detail": "not measured yet", "source": "data/modeldb/models/kolibri-1.json"},
-        "cpp": {"level": "open", "basis": "none", "detail": "not measured yet", "source": "data/modeldb/models/kolibri-1.json"},
-        "php": {"level": "open", "basis": "none", "detail": "not measured yet", "source": "data/modeldb/models/kolibri-1.json"},
-        "dart": {"level": "open", "basis": "none", "detail": "not measured yet", "source": "data/modeldb/models/kolibri-1.json"},
-        "bash": {"level": "open", "basis": "none", "detail": "not measured yet", "source": "data/modeldb/models/kolibri-1.json"}
+        "python": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/kolibri-1.json"
+        },
+        "typescript": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/kolibri-1.json"
+        },
+        "javascript": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/kolibri-1.json"
+        },
+        "rust": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/kolibri-1.json"
+        },
+        "csharp": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/kolibri-1.json"
+        },
+        "go": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/kolibri-1.json"
+        },
+        "java": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/kolibri-1.json"
+        },
+        "cpp": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/kolibri-1.json"
+        },
+        "php": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/kolibri-1.json"
+        },
+        "dart": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/kolibri-1.json"
+        },
+        "bash": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/kolibri-1.json"
+        }
       },
       "strengths": [
-        {"text": "German and English focus with a German-aware tokenizer", "brief": "German, English", "basis": "vendor", "source": "data/modeldb/models/kolibri-1.json"},
-        {"text": "262K native context (1M validated), reasoning and tool calling", "brief": "262K context, reasoning", "basis": "vendor", "source": "data/modeldb/models/kolibri-1.json"}
+        {
+          "text": "German and English focus with a German-aware tokenizer",
+          "brief": "German, English",
+          "basis": "vendor",
+          "source": "data/modeldb/models/kolibri-1.json"
+        },
+        {
+          "text": "262K native context (1M validated), reasoning and tool calling",
+          "brief": "262K context, reasoning",
+          "basis": "vendor",
+          "source": "data/modeldb/models/kolibri-1.json"
+        }
       ],
       "weaknesses": [
-        {"text": "45.5 GB at Q4_K_M, needs 64 GB RAM or a 64 GB+ Mac", "brief": "needs 64 GB memory", "basis": "measured", "source": "research/measurements/2026-12-02-v1-rtx4090-suite.md"},
-        {"text": "German and English only", "brief": "two languages", "basis": "vendor", "source": "data/modeldb/models/kolibri-1.json"}
+        {
+          "text": "45.5 GB at Q4_K_M, needs 64 GB RAM or a 64 GB+ Mac",
+          "brief": "needs 64 GB memory",
+          "basis": "measured",
+          "source": "research/measurements/2026-12-02-v1-rtx4090-suite.md"
+        },
+        {
+          "text": "German and English only",
+          "brief": "two languages",
+          "basis": "vendor",
+          "source": "data/modeldb/models/kolibri-1.json"
+        }
       ],
       "rates": [
-        {"context_tokens": 512, "decode_tps": 72.5, "basis": "measured", "note": "RTX 4090 24 GB + 64 GB RAM, no drafter", "source": "research/measurements/2026-12-02-v1-rtx4090-suite.md"},
-        {"context_tokens": 4096, "decode_tps": 31.8, "prefill_tps": 77.2, "basis": "measured", "note": "RTX 4090 24 GB + 64 GB RAM, no drafter", "source": "research/measurements/2026-12-02-v1-rtx4090-suite.md"}
+        {
+          "context_tokens": 512,
+          "decode_tps": 72.5,
+          "basis": "measured",
+          "note": "RTX 4090 24 GB + 64 GB RAM, no drafter",
+          "source": "research/measurements/2026-12-02-v1-rtx4090-suite.md"
+        },
+        {
+          "context_tokens": 4096,
+          "decode_tps": 31.8,
+          "prefill_tps": 77.2,
+          "basis": "measured",
+          "note": "RTX 4090 24 GB + 64 GB RAM, no drafter",
+          "source": "research/measurements/2026-12-02-v1-rtx4090-suite.md"
+        }
       ],
       "license": {
         "text": "Apache-2.0: free for private and commercial use",
@@ -400,6 +823,129 @@
         "name": "Apache-2.0",
         "url": "https://huggingface.co/Aleph-Alpha/Kolibri-1.1-GGUF/blob/main/LICENSE",
         "text_url": "https://huggingface.co/Aleph-Alpha/Kolibri-1.1-GGUF/raw/main/LICENSE"
+      }
+    },
+    "ministral-3-14b": {
+      "name": "Ministral 3 14B",
+      "tasks": [
+        "knowledge"
+      ],
+      "modeldb": "ministral-3-14b-instruct",
+      "languages": {
+        "python": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/ministral-3-14b-instruct.json"
+        },
+        "typescript": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/ministral-3-14b-instruct.json"
+        },
+        "javascript": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/ministral-3-14b-instruct.json"
+        },
+        "rust": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/ministral-3-14b-instruct.json"
+        },
+        "csharp": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/ministral-3-14b-instruct.json"
+        },
+        "go": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/ministral-3-14b-instruct.json"
+        },
+        "java": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/ministral-3-14b-instruct.json"
+        },
+        "cpp": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/ministral-3-14b-instruct.json"
+        },
+        "php": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/ministral-3-14b-instruct.json"
+        },
+        "dart": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/ministral-3-14b-instruct.json"
+        },
+        "bash": {
+          "level": "open",
+          "basis": "none",
+          "detail": "not measured yet",
+          "source": "data/modeldb/models/ministral-3-14b-instruct.json"
+        }
+      },
+      "strengths": [
+        {
+          "text": "English, French, Spanish, German and 7 more languages",
+          "brief": "EN, FR, ES, DE+",
+          "basis": "vendor",
+          "source": "data/modeldb/models/ministral-3-14b-instruct.json"
+        },
+        {
+          "text": "8.24 GB dense Q4_K_M fits 100% resident in 12 GB VRAM and 16 GB Macs",
+          "brief": "fits 12 GB VRAM",
+          "basis": "measured",
+          "source": "research/measurements/2026-12-03-cuda-rtx4070-12gb-suite.md"
+        }
+      ],
+      "weaknesses": [
+        {
+          "text": "14B dense model, smaller capacity than 74B Bolt or 78B Kolibri",
+          "brief": "14B dense",
+          "basis": "vendor",
+          "source": "data/modeldb/models/ministral-3-14b-instruct.json"
+        }
+      ],
+      "rates": [
+        {
+          "context_tokens": 561,
+          "decode_tps": 31.2,
+          "prefill_tps": 801.0,
+          "basis": "measured",
+          "note": "RX 9060 XT 16 GB, 100% VRAM resident, no drafter",
+          "source": "research/measurements/2026-12-03-ministral3-hip.md"
+        },
+        {
+          "context_tokens": 4462,
+          "decode_tps": 20.8,
+          "prefill_tps": 149.0,
+          "basis": "measured",
+          "note": "RX 9060 XT 16 GB, 100% VRAM resident, no drafter",
+          "source": "research/measurements/2026-12-03-ministral3-hip.md"
+        }
+      ],
+      "license": {
+        "text": "Apache-2.0: free for private and commercial use",
+        "verified": true,
+        "source": "data/modeldb/models/ministral-3-14b-instruct.json",
+        "name": "Apache-2.0",
+        "url": "https://huggingface.co/mistralai/Ministral-3-14B-Instruct-2512-GGUF",
+        "text_url": "https://huggingface.co/mistralai/Ministral-3-14B-Instruct-2512-GGUF"
       }
     }
   }

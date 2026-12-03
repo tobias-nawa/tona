@@ -250,7 +250,7 @@ void test_conf_paths_have_no_backslash() {
     const std::string text = in::render(s, repo.string());
     setenv("HOME", old_home.c_str(), 1);
     fs::remove_all(tmp);
-    for (const char* key : {"TONA_MODEL='", "TONA_DRAFTER='--mtp ", "TONA_PROFILE='", "TONA_API_KEY_FILE='"}) {
+    for (const char* key : {"TONA_MODEL='", "TONA_DRAFTER='--dflash ", "TONA_PROFILE='", "TONA_API_KEY_FILE='"}) {
         const size_t at = text.find(key);
         EXPECT(at != std::string::npos);
         const std::string line = at == std::string::npos ? "" : text.substr(at, text.find('\n', at) - at);

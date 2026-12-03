@@ -194,10 +194,16 @@ std::vector<std::string> fitting_models(const std::string& task, const HwBudget&
         if (model_fit(c, budget) != list::Fit::TooLarge) fit.push_back(&c);
     }
     std::stable_sort(fit.begin(), fit.end(), [&](const offer::ModelCard* a, const offer::ModelCard* b) {
-        const int sa = strong_count(*a), sb = strong_count(*b);
-        if (sa != sb) return sa > sb;
+        if (task == "coding") {
+            const int sa = strong_count(*a), sb = strong_count(*b);
+            if (sa != sb) return sa > sb;
+        }
         const bool pa = is_primary_offer_for(task, a->id), pb = is_primary_offer_for(task, b->id);
         if (pa != pb) return pa;
+        if (task != "coding") {
+            const bool da = !contains(a->tasks, "coding"), db = !contains(b->tasks, "coding");
+            if (da != db) return da;
+        }
         return a->size_bytes > b->size_bytes;
     });
     std::vector<std::string> out;
@@ -293,7 +299,9 @@ Page prev_page(Page from, const Selection& sel, bool show_machine) {
     return it == p.end() || it == p.begin() ? from : *(it - 1);
 }
 std::string primary_model(const Selection& sel) { return sel.models.empty() ? "" : sel.models.front(); }
-std::string default_drafter(const std::string& model) { return model == "coder-iq1_m" ? "mtp" : "none"; }
+std::string default_drafter(const std::string& model) {
+    return model == "coder-iq1_m" ? "mtp" : model == "inkling-2-mini-iq3_s" ? "dflash" : "none";
+}
 
 std::vector<LanguageProposal> language_proposals(const Selection& sel, const HwBudget& budget) {
     std::vector<LanguageProposal> out;
@@ -319,7 +327,6 @@ std::vector<LanguageProposal> language_proposals(const Selection& sel, const HwB
 std::vector<LanguageProposal> language_proposals(const Selection& sel, const std::string& cls) {
     return language_proposals(sel, budget_for_class(cls));
 }
-
 std::vector<std::string> proposed_models(const Selection& sel, const HwBudget& budget) {
     std::vector<std::string> out;
     for (const LanguageProposal& p : language_proposals(sel, budget))
@@ -340,7 +347,6 @@ std::vector<std::string> proposed_models(const Selection& sel, const HwBudget& b
 std::vector<std::string> proposed_models(const Selection& sel, const std::string& cls) {
     return proposed_models(sel, budget_for_class(cls));
 }
-
 std::vector<std::string> models_to_consider(const Selection& sel, const HwBudget& budget) {
     std::vector<std::string> out;
     if (!needs_languages(sel)) return out;
@@ -360,7 +366,6 @@ std::vector<std::string> models_to_consider(const Selection& sel, const HwBudget
 std::vector<std::string> models_to_consider(const Selection& sel, const std::string& cls) {
     return models_to_consider(sel, budget_for_class(cls));
 }
-
 std::string resolve_model(const std::string& name) {
     const std::string n = lower(name);
     if (n.empty()) return "";
@@ -472,7 +477,6 @@ bool selection_from_names(const NamedChoice& in, const HwBudget& budget, Selecti
 bool selection_from_names(const NamedChoice& in, const std::string& cls, Selection& out, FlowError& err) {
     return selection_from_names(in, budget_for_class(cls), out, err);
 }
-
 Selection selection_from_settings(const Settings& s, const HwBudget& budget) {
     Selection sel;
     FlowError err;
@@ -490,5 +494,4 @@ Selection selection_from_settings(const Settings& s, const HwBudget& budget) {
 Selection selection_from_settings(const Settings& s, const std::string& cls) {
     return selection_from_settings(s, budget_for_class(cls));
 }
-
 }  // namespace tona::install
