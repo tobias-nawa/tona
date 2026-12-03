@@ -38,4 +38,8 @@ int run_agent(const Env& env, Control& control, const std::vector<std::string>& 
 // its question). Returns its exit code, 128 + signal after a signal, 127 when the program is not found.
 int spawn_agent(const AgentCommand& cmd, const std::string& cwd, std::ostream& err);
 
+// Builds a Windows CreateProcess command line; wraps .cmd/.bat scripts in `cmd.exe /d /s /c "..."` so inner quotes
+// around paths with spaces and quoted arguments are preserved.
+std::string build_win_cmdline(const std::string& exe, const std::vector<std::string>& args);
+
 }  // namespace tona::client

@@ -39,10 +39,11 @@ int run_steps(const std::vector<Step>& st, const std::string& repo) {
 
 const char* done_text(bool release, bool macos) {
     if (release && macos)
-        return "\nDone. Start the server with tona start (stop: tona stop). Start at login: tona autostart on.\n";
-    return release ? "\nDone. Start the server with tona (also updates) or tona start. Start at login: tona autostart "
-                     "on.\n"
-                   : "\nDone. Start: tona claude (Claude Code with the engine), control centre: tona\n";
+        return "\nDone. Chat app: tona-app, control centre: tona, API & key: tona api, server: tona start (stop: tona "
+               "stop). Start at login: tona autostart on.\n";
+    return release ? "\nDone. Chat app: tona-app, control centre: tona (also updates), API & key: tona api, server: "
+                     "tona start. Start at login: tona autostart on.\n"
+                   : "\nDone. Chat app: tona-app, control centre: tona, API & key: tona api, agent: tona claude\n";
 }
 
 }  // namespace

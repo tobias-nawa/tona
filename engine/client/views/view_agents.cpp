@@ -62,14 +62,23 @@ Lines recent_launch_rows(const UiState& s) {
     return out;
 }
 
+Lines direct_api_rows(const UiState& s) {
+    const std::string base = s.api_url.empty() ? "http://127.0.0.1:8662" : s.api_url;
+    Lines out;
+    out.push_back(section_row("Direct API"));
+    out.push_back("   " + dim("OpenAI ") + paint_info(base + "/v1") + "   " + dim("Anthropic ") + paint_info(base));
+    out.push_back("   " + dim("API key ") + api_key_display(s));
+    return out;
+}
+
 }  // namespace
 
 Lines view_agents(const UiState& s, int) {
     const AgentForm& f = s.agents;
     Lines out;
     out.push_back(field_row(s, AgentForm::Agent, "agents_agent",
-                            radio(f.agent == 0, "Claude Code") + "   " + radio(f.agent == 1, "OpenCode") + "   " +
-                                radio(f.agent == 2, "Junie")));
+                            radio(f.agent == 0, "Claude Code") + "  " + radio(f.agent == 1, "OpenCode") + "  " +
+                                radio(f.agent == 2, "Junie") + "  " + radio(f.agent == 3, "Pi")));
     for (std::string& r : project_rows(s)) out.push_back(std::move(r));
     for (std::string& r : model_rows_agent(s)) out.push_back(std::move(r));
     out.push_back(field_row(
@@ -83,6 +92,8 @@ Lines view_agents(const UiState& s, int) {
     out.push_back("                " + tr("agents_command") + " " + paint_info(cell(agent_command(s), 80 - 17 - 9)));
     const int n = (int)running_conversations(s).size();
     if (n > 0) out.push_back("                " + dim(fill(tr("agents_switch_cuts"), fnum(n))));
+    out.emplace_back("");
+    for (std::string& r : direct_api_rows(s)) out.push_back(std::move(r));
     if (!s.launches.empty()) {
         out.emplace_back("");
         for (std::string& r : recent_launch_rows(s)) out.push_back(std::move(r));

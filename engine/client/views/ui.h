@@ -153,6 +153,8 @@ struct UiState {
     std::string switching_from;  // model id before a switch that is still loading ("" when none)
     std::string switching_to;
     std::string launch_command;  // shown on the Agents page; set by the reducer
+    std::string api_url = "http://127.0.0.1:8662";
+    std::string api_key;  // trimmed engine API key, empty when absent or off
     AgentForm agents;
     Offer offer;
     PolicyView policy;              // what the dialog shows: the live text of the publisher's page
@@ -171,8 +173,12 @@ struct UiState {
     int start_cursor = 0;
     bool remember_choice = false;  // Close dialog: do not ask again
     bool show_log = false;
-    bool restarting = false;  // the job restarts the server (restart, switching the model): it is down on purpose
+    bool show_api_key = false;  // toggled with [k] on Agents and Settings pages
+    bool restarting = false;    // the job restarts the server (restart, switching the model): it is down on purpose
 };
+
+// Formatted API key line value for Agents and Settings pages (masked unless show_api_key is true)
+std::string api_key_display(const UiState& s);
 
 // The rows of the Models page for the current filter, in section order
 std::vector<ModelRow> model_rows(const UiState& s);

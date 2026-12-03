@@ -421,6 +421,36 @@ void test_start_page_kv_pool_and_parked() {
     EXPECT(has(t, "KV pool") && has(t, "46 MB VRAM · 274 MB RAM · 2 active, 2 cold, 1 parked"));
 }
 
+void test_direct_api_and_pi_selector() {
+    UiState s = state("status-decode.json");
+    s.tab = Tab::Agents;
+    s.api_url = "http://127.0.0.1:8662";
+    s.api_key = "abcd11112222wxyz";
+    s.config.s.api_key = true;
+    const std::string masked = plain(render(s));
+    EXPECT(has(masked, "( ) Pi") && has(masked, "Direct API"));
+    EXPECT(has(masked, "http://127.0.0.1:8662/v1") && has(masked, "abcd...wxyz  [k] show"));
+    EXPECT(!has(masked, "abcd11112222wxyz"));
+    // [k] toggles reveal on Agents
+    handle_key(s, {KeyCode::Char, 'k'});
+    EXPECT(s.show_api_key && has(plain(render(s)), "abcd11112222wxyz  [k] hide"));
+    // Selecting Pi via Right x3 produces `tona pi`
+    s.agents.field = AgentForm::Agent;
+    for (int i = 0; i < 3; i++) handle_key(s, {KeyCode::Right, 0});
+    EXPECT(agent_name(s.agents.agent) == "pi" && has(agent_command(s), "tona pi"));
+    // [k] toggles hide on Settings too, plus off/empty/short key states
+    s.tab = Tab::Settings;
+    EXPECT(has(plain(render(s)), "abcd11112222wxyz  [k] hide"));
+    handle_key(s, {KeyCode::Char, 'k'});
+    EXPECT(!s.show_api_key && has(plain(render(s)), "abcd...wxyz  [k] show"));
+    s.api_key = "short";
+    EXPECT(has(api_key_display(s), "****  [k] show"));
+    s.api_key.clear();
+    EXPECT(api_key_display(s) == "(not set)");
+    s.config.s.api_key = false;
+    EXPECT(api_key_display(s) == "off");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -437,6 +467,7 @@ int main(int argc, char** argv) {
         test_start_variants();
         test_models_page();
         test_agents_and_settings_pages();
+        test_direct_api_and_pi_selector();
         test_states();
         test_dialogs();
         test_policy_dialog();

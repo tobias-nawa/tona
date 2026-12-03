@@ -383,6 +383,18 @@ void test_agent_not_installed_and_server_that_never_comes_up() {
 
 }  // namespace
 
+void test_win_cmdline_quoting() {
+    // .cmd in a path with spaces + quoted args with embedded quotes: must wrap in cmd.exe /d /s /c "..."
+    const std::string bat = build_win_cmdline(R"(C:\Users\Jane Doe\AppData\Roaming\npm\claude.cmd)",
+                                              {"--append-system-prompt", R"(say "hi" now)", R"(C:\dir\)"});
+    EXPECT(
+        bat ==
+        R"(cmd.exe /d /s /c ""C:\Users\Jane Doe\AppData\Roaming\npm\claude.cmd" --append-system-prompt "say \"hi\" now" C:\dir\")");
+    // Plain .exe is not wrapped in cmd.exe
+    const std::string exe = build_win_cmdline(R"(C:\Program Files\tona\claude.exe)", {"-p", "hello world"});
+    EXPECT(exe == R"("C:\Program Files\tona\claude.exe" -p "hello world")");
+}
+
 int main(int argc, char** argv) {
 #ifdef _WIN32
     char self_buf[MAX_PATH];
@@ -397,6 +409,7 @@ int main(int argc, char** argv) {
     (void)argv;
 #endif
     return run("agent_launch", [] {
+        test_win_cmdline_quoting();
         test_claude_in_a_folder_with_spaces();
         test_no_folder_runs_in_the_current_directory();
         test_the_agent_exit_code_is_the_result();
