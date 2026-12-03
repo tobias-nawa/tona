@@ -234,4 +234,29 @@ struct LcScoreParams {
     float scale;
 };
 
+// Kolibri 1.1 kernels (kernels/kolibri.metal)
+TONA_CONST uint KOLIBRI_NVFP4_HEAD_BYTES = 72;  // 64 nibble bytes + 8 E4M3 scale bytes (head_dim = 128)
+TONA_CONST uint KOLIBRI_SINK = 8;
+TONA_CONST uint KOLIBRI_RECENT = 128;
+TONA_CONST uint KOLIBRI_ROUTE_MAX = 12;
+
+struct KolibriNormParams {
+    uint d, nb, has_y, has_next;
+    float eps;
+};
+
+struct KolibriSlideParams {
+    uint nh, nkv, hd, win, rcap, pos0, nb;
+    float scale;
+};
+
+struct KolibriKvPackParams {
+    uint nkv, pos0, nb, raw_cap, pblk, blk0, n_blks;
+};
+
+struct KolibriSparseParams {
+    uint nh, nkv, n_route, pos0, nb, topk, pblk, pblks, max_blk, max_ctx, max_cells;
+    float inv, scale;
+};
+
 TONA_METAL_END

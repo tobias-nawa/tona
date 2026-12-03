@@ -26,4 +26,5 @@ using namespace metal;
 #include "mamba2.metal"
 #include "dflash.metal"
 #include "lilicorr.metal"
+#include "kolibri.metal"
 // clang-format on

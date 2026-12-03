@@ -7,7 +7,8 @@ add_library(tona_backend_metal STATIC arena.mm arena_cold.mm arena_govern.mm are
     arch/qwen35moe/backend.mm arch/qwen35moe/pass.mm arch/qwen35moe/pass_mtp.mm arch/qwen35moe/runner.mm
     arch/qwen35moe/runner_mtp.mm
     arch/nemotron_h/backend.mm arch/nemotron_h/pass.mm arch/nemotron_h/pass_blocks.mm arch/nemotron_h/runner.mm
-    arch/nemotron_h/dflash.mm arch/nemotron_h/lilicorr.mm)
+    arch/nemotron_h/dflash.mm arch/nemotron_h/lilicorr.mm
+    arch/kolibri1/backend.mm arch/kolibri1/pass.mm arch/kolibri1/runner.mm)
 target_include_directories(tona_backend_metal PUBLIC ${PROJECT_SOURCE_DIR})
 target_compile_options(tona_backend_metal PRIVATE -fobjc-arc)
 target_link_libraries(tona_backend_metal PUBLIC tona_model "-framework Metal" "-framework Foundation")
@@ -16,7 +17,7 @@ set_property(GLOBAL APPEND PROPERTY TONA_BACKEND_LIBS tona_backend_metal)
 
 set(TONA_METAL_KERNELS all.metal params.h decode.metal matvec.metal matvec_mma.metal gemm.metal moe_table.metal ops.metal deltanet.metal qsa.metal qsa_prefill.metal moe.metal
     ple.metal mtp_pick.metal dense.metal attend_group.metal attend_prefill.metal mamba2.metal dflash.metal
-    lilicorr.metal)
+    lilicorr.metal kolibri.metal)
 list(TRANSFORM TONA_METAL_KERNELS PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/kernels/)
 set(TONA_METAL_GEN ${CMAKE_CURRENT_BINARY_DIR}/metal-gen)
 add_custom_command(
@@ -52,6 +53,13 @@ target_link_libraries(test_dflash_metal PRIVATE tona_cpu tona_backend tona_backe
 set_target_properties(test_dflash_metal PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 add_test(NAME dflash_metal COMMAND test_dflash_metal)
 set_tests_properties(dflash_metal PROPERTIES LABELS gpu)
+
+add_executable(test_kolibri1_metal ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_kolibri1_metal.cpp)
+target_include_directories(test_kolibri1_metal PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(test_kolibri1_metal PRIVATE tona_cpu tona_backend tona_backend_metal)
+set_target_properties(test_kolibri1_metal PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+add_test(NAME kolibri1_metal COMMAND test_kolibri1_metal)
+set_tests_properties(kolibri1_metal PROPERTIES LABELS gpu)
 
 add_executable(test_metal_fp16_audit ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_metal_fp16_audit.mm)
 target_include_directories(test_metal_fp16_audit PRIVATE ${PROJECT_SOURCE_DIR})
