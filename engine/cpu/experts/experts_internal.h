@@ -7,6 +7,12 @@
 
 #include "cpu/experts/experts.h"
 
+#if defined(_MSC_VER) && !defined(__clang__)
+#define TONA_ALWAYS_INLINE __forceinline
+#else
+#define TONA_ALWAYS_INLINE [[gnu::always_inline]] inline
+#endif
+
 namespace tona::cpu::detail {
 
 // Metadata of x per sub-block as float fields (padded to 8), once per call instead of per row; writing them scalar

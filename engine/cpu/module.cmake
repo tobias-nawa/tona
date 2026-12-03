@@ -1,8 +1,8 @@
 # CPU part (cpu/): the shared expert kernels and the f32 oracles of the models (tona_cpu); included by
 # engine/CMakeLists.txt after OpenMP is found.
 # CPU experts must round bit-identically to the GPU (cpu/detmath.h): explicit fma only
-if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$" OR MSVC)
-    # experts/experts.cpp / experts/experts_avx2.cpp use x86 SIMD intrinsics (GCC/Clang syntax); on arm64 and MSVC every entry point throws
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
+    # experts/experts.cpp / experts/experts_avx2.cpp use x86 SIMD intrinsics; on arm64 every entry point throws
     # team_pool.cpp and wait_class.cpp are portable: the CUDA backend parks its CPU expert threads through them on every system
     add_library(tona_cpu ${PROJECT_SOURCE_DIR}/models/ref/ref_factory.cpp ${PROJECT_SOURCE_DIR}/models/ref/ref_ops.cpp
         ${PROJECT_SOURCE_DIR}/models/ref/ref_blocks.cpp ${PROJECT_SOURCE_DIR}/models/ref/ref_helper.cpp
@@ -18,6 +18,23 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$" OR MSVC)
         ${PROJECT_SOURCE_DIR}/models/nemotron_h/ref/lilicorr.cpp
         ${CMAKE_CURRENT_LIST_DIR}/team_pool.cpp ${CMAKE_CURRENT_LIST_DIR}/wait_class.cpp
         ${CMAKE_CURRENT_LIST_DIR}/experts/experts_unsupported.cpp)
+elseif(MSVC)
+    # Windows MSVC x64: build the portable AVX2+FMA+BMI2+F16C expert kernels (/arch:AVX2 /fp:precise)
+    add_library(tona_cpu ${PROJECT_SOURCE_DIR}/models/ref/ref_factory.cpp ${PROJECT_SOURCE_DIR}/models/ref/ref_ops.cpp
+        ${PROJECT_SOURCE_DIR}/models/ref/ref_blocks.cpp ${PROJECT_SOURCE_DIR}/models/ref/ref_helper.cpp
+        ${PROJECT_SOURCE_DIR}/models/qwen4exp/ref/ref_qwen4exp.cpp
+        ${PROJECT_SOURCE_DIR}/models/qwen35moe/ref/ref_qwen35moe.cpp
+        ${PROJECT_SOURCE_DIR}/models/nemotron_h/ref/ref_mamba2.cpp
+        ${PROJECT_SOURCE_DIR}/models/nemotron_h/ref/ref_nemotron_h.cpp ${PROJECT_SOURCE_DIR}/models/nemotron_h/dflash.cpp
+        ${PROJECT_SOURCE_DIR}/models/inkling/ref/ref_inkling_ops.cpp
+        ${PROJECT_SOURCE_DIR}/models/inkling/ref/ref_inkling2_loop.cpp
+        ${PROJECT_SOURCE_DIR}/models/kolibri1/ref/ref_kolibri1.cpp
+        ${PROJECT_SOURCE_DIR}/models/kolibri1/ref/ref_kolibri1_select.cpp
+        ${PROJECT_SOURCE_DIR}/models/ministral3/ref/ref_ministral3.cpp
+        ${PROJECT_SOURCE_DIR}/models/nemotron_h/ref/lilicorr.cpp ${CMAKE_CURRENT_LIST_DIR}/experts/experts_dispatch.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/team_pool.cpp ${CMAKE_CURRENT_LIST_DIR}/wait_class.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/experts/experts_avx2.cpp)
+    set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/experts/experts_avx2.cpp PROPERTIES COMPILE_OPTIONS "/arch:AVX2;/fp:precise")
 else()
     add_library(tona_cpu ${PROJECT_SOURCE_DIR}/models/ref/ref_factory.cpp ${PROJECT_SOURCE_DIR}/models/ref/ref_ops.cpp
         ${PROJECT_SOURCE_DIR}/models/ref/ref_blocks.cpp ${PROJECT_SOURCE_DIR}/models/ref/ref_helper.cpp
@@ -47,14 +64,6 @@ if(NOT MSVC AND NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
 endif()
 find_package(Threads REQUIRED)
 target_link_libraries(tona_cpu PUBLIC tona_model OpenMP::OpenMP_CXX Threads::Threads)
-if(WIN32 AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-    execute_process(COMMAND  -print-resource-dir OUTPUT_VARIABLE _TONA_CLANG_RES OUTPUT_STRIP_TRAILING_WHITESPACE)
-    file(TO_CMAKE_PATH "" _TONA_CLANG_RES)
-    set(_TONA_CLANG_BUILTINS "/lib/windows/clang_rt.builtins-x86_64.lib")
-    if(EXISTS "")
-        target_link_libraries(tona_cpu PUBLIC "")
-    endif()
-endif()
 tona_unit_test(cpu_experts_avx2 SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_cpu_experts_avx2.cpp LIBS tona_cpu)
 add_executable(test_cpu_experts ${CMAKE_CURRENT_LIST_DIR}/tests/test_cpu_experts.cpp)
 target_link_libraries(test_cpu_experts PRIVATE tona_cpu)
