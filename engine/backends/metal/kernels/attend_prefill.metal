@@ -12,13 +12,17 @@ struct KvLoad {
     ulong kv_row;
 };
 
-template <uint HD, uint BK, uint KV_STRIDE, uint NT>
-static inline void load_kv_tile(device const float* src, threadgroup float* dst, KvLoad a) {
+template <uint HD, uint BK, uint KV_STRIDE, uint NT, bool FP16>
+static inline void load_kv_tile(device const void* src, threadgroup float* dst, KvLoad a) {
     constexpr uint HD4 = HD / 4;
     for (uint idx = a.tid; idx < BK * HD4; idx += NT) {
         const uint r = idx / HD4, col4 = idx % HD4, c = a.c0 + r;
-        const float4 v =
-            c <= a.last_pos ? *(device const float4*)(src + ulong(c) * a.kv_row + a.kvh * HD + col4 * 4) : float4(0.f);
+        float4 v = float4(0.f);
+        if (c <= a.last_pos) {
+            const ulong off = ulong(c) * a.kv_row + a.kvh * HD + col4 * 4;
+            v = FP16 ? float4(*(device const half4*)((device const half*)src + off))
+                     : *(device const float4*)((device const float*)src + off);
+        }
         *(threadgroup float4*)(dst + r * KV_STRIDE + col4 * 4) = v;
     }
 }
@@ -123,11 +127,13 @@ static inline void store_out(constant AttnPParams& P, OutIo io, thread simdgroup
 }
 
 // Bolt (G = false, HD = 128, BK = 32): 8 Q heads × 8 tokens = 64 Q-rows per threadgroup (256 threads, 16 acc tiles)
-kernel void attend_prefill_128(device const float* q [[buffer(0)]], device const float* kc [[buffer(1)]],
-                               device const float* vc [[buffer(2)]], device float* o [[buffer(3)]],
-                               constant AttnPParams& P [[buffer(4)]], uint3 tg [[threadgroup_position_in_grid]],
-                               uint tid [[thread_index_in_threadgroup]], uint sg [[simdgroup_index_in_threadgroup]],
-                               uint lane [[thread_index_in_simdgroup]]) {
+template <bool FP16>
+kernel void attend_prefill_128_impl(device const float* q [[buffer(0)]], device const void* kc [[buffer(1)]],
+                                    device const void* vc [[buffer(2)]], device float* o [[buffer(3)]],
+                                    constant AttnPParams& P [[buffer(4)]], uint3 tg [[threadgroup_position_in_grid]],
+                                    uint tid [[thread_index_in_threadgroup]],
+                                    uint sg [[simdgroup_index_in_threadgroup]],
+                                    uint lane [[thread_index_in_simdgroup]]) {
     constexpr uint H = 8, HD = 128, BK = 32, KV_STRIDE = HD + 8, HD8 = 16;
     threadgroup float kv[BK * KV_STRIDE];
     threadgroup float sc[H * 8 * BK];
@@ -149,7 +155,7 @@ kernel void attend_prefill_128(device const float* q [[buffer(0)]], device const
     device const float* qh = q + ulong(t0) * P.q_row + h * HD;
 
     for (uint c0 = 0; c0 <= last_pos; c0 += BK) {
-        load_kv_tile<HD, BK, KV_STRIDE, 256>(kc, kv, KvLoad{c0, last_pos, kvh, tid, kv_row});
+        load_kv_tile<HD, BK, KV_STRIDE, 256, FP16>(kc, kv, KvLoad{c0, last_pos, kvh, tid, kv_row});
         threadgroup_barrier(mem_flags::mem_threadgroup);
         bool any_rescale = false;
         if (active) {
@@ -159,7 +165,7 @@ kernel void attend_prefill_128(device const float* q [[buffer(0)]], device const
             any_rescale = softmax_tile<BK>(SoftmaxBuf{sc_sg + lane * BK, dg_sg}, si, m, l);
         }
         threadgroup_barrier(mem_flags::mem_threadgroup);
-        load_kv_tile<HD, BK, KV_STRIDE, 256>(vc, kv, KvLoad{c0, last_pos, kvh, tid, kv_row});
+        load_kv_tile<HD, BK, KV_STRIDE, 256, FP16>(vc, kv, KvLoad{c0, last_pos, kvh, tid, kv_row});
         threadgroup_barrier(mem_flags::mem_threadgroup);
         if (active) pv_tile<HD8, BK, KV_STRIDE>(any_rescale, dg_sg, sc_sg, kv, acc);
         if (c0 + BK <= last_pos) threadgroup_barrier(mem_flags::mem_threadgroup);
@@ -189,11 +195,13 @@ static inline void merge_softmax_tile(MergeBuf b, SoftmaxIn si, thread float& m,
 
 // Ornith (G = true, HD = 256, BK = 16): all 8 Q heads × 2 D-halves of 128 cols = 16 simdgroups (512 threads),
 // keeping only 16 acc tiles in registers per simdgroup (no spilling) and sharing every KV tile across all 8 Q heads
-kernel void attend_prefill_256_g(device const float* q [[buffer(0)]], device const float* kc [[buffer(1)]],
-                                 device const float* vc [[buffer(2)]], device float* o [[buffer(3)]],
-                                 constant AttnPParams& P [[buffer(4)]], uint3 tg [[threadgroup_position_in_grid]],
-                                 uint tid [[thread_index_in_threadgroup]], uint sg [[simdgroup_index_in_threadgroup]],
-                                 uint lane [[thread_index_in_simdgroup]]) {
+template <bool FP16>
+kernel void attend_prefill_256_g_impl(device const float* q [[buffer(0)]], device const void* kc [[buffer(1)]],
+                                      device const void* vc [[buffer(2)]], device float* o [[buffer(3)]],
+                                      constant AttnPParams& P [[buffer(4)]], uint3 tg [[threadgroup_position_in_grid]],
+                                      uint tid [[thread_index_in_threadgroup]],
+                                      uint sg [[simdgroup_index_in_threadgroup]],
+                                      uint lane [[thread_index_in_simdgroup]]) {
     constexpr uint H = 8, HD = 256, HALF = 128, BK = 16, KV_STRIDE = HD + 8, HALF8 = 16;
     threadgroup float kv[BK * KV_STRIDE];
     threadgroup float sc[2][H * 8 * BK];
@@ -219,11 +227,11 @@ kernel void attend_prefill_256_g(device const float* q [[buffer(0)]], device con
     device const float* qh = q + ulong(t0) * P.q_row + h * 2 * HD + dh * HALF;
 
     for (uint c0 = 0; c0 <= last_pos; c0 += BK) {
-        load_kv_tile<HD, BK, KV_STRIDE, 512>(kc, kv, KvLoad{c0, last_pos, kvh, tid, kv_row});
+        load_kv_tile<HD, BK, KV_STRIDE, 512, FP16>(kc, kv, KvLoad{c0, last_pos, kvh, tid, kv_row});
         threadgroup_barrier(mem_flags::mem_threadgroup);
         if (active) qk_tile<HALF, BK, KV_STRIDE>(qh, P.q_row, kv + dh * HALF, sc_mine);
         threadgroup_barrier(mem_flags::mem_threadgroup);
-        load_kv_tile<HD, BK, KV_STRIDE, 512>(vc, kv, KvLoad{c0, last_pos, kvh, tid, kv_row});
+        load_kv_tile<HD, BK, KV_STRIDE, 512, FP16>(vc, kv, KvLoad{c0, last_pos, kvh, tid, kv_row});
         if (active && dh == 0) {
             const SoftmaxIn si{c0, P.pos0 + t0 + lane, lane, lane < valid_t, P.scale};
             merge_softmax_tile<BK>(MergeBuf{sc0, sc1, dg_h, flag + hh}, si, m, l);
@@ -238,3 +246,13 @@ kernel void attend_prefill_256_g(device const float* q [[buffer(0)]], device con
     if (!active) return;
     store_out<true, HD, HALF8>(P, OutIo{q, o, sc_mine, l_tg + hh * 8}, acc, OutAt{t0, valid_t, h, dh * HALF, lane});
 }
+
+// clang-format off
+#define ATTEND_PF(NAME, IMPL) \
+    template [[host_name(NAME)]] kernel void IMPL<false>(device const float*, device const void*, \
+        device const void*, device float*, constant AttnPParams&, uint3, uint, uint, uint); \
+    template [[host_name(NAME "_f16")]] kernel void IMPL<true>(device const float*, device const void*, \
+        device const void*, device float*, constant AttnPParams&, uint3, uint, uint, uint);
+// clang-format on
+ATTEND_PF("attend_prefill_128", attend_prefill_128_impl)
+ATTEND_PF("attend_prefill_256_g", attend_prefill_256_g_impl)

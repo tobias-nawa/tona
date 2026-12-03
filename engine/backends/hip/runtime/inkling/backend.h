@@ -17,7 +17,7 @@ namespace tona::gpu::inkling {
 class Backend final : public backend::Backend {
 public:
     // max_ctx: the context asked for; the backend keeps what the VRAM left after the weights allows (see max_ctx())
-    Backend(const Inkling2LoopModel& m, int64_t max_ctx);
+    Backend(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafter = nullptr);
 
     backend::Info info() const override;
     const backend::Stats& stats() const override { return stats_; }
@@ -49,7 +49,10 @@ public:
     int slot() const override { return 0; }
     void use_slot(int s) override;
 
-    void draft(int, const float*, int) override { unsupported("draft"); }
+    void set_draft_anchor(int32_t tok) override { draft_anchor_ = tok; }
+    const backend::PassCosts* pass_costs() const override;
+    void draft(int m, const float* emb, int nb) override;
+    bool draft_lilicorr_result(std::vector<int32_t>& tokens, std::vector<float>& probs) const override;
     const float* draft_logits() const override { return nullptr; }
     const float* draft_gate() const override { return nullptr; }
     bool has_mtp() const override { return false; }
@@ -70,7 +73,10 @@ private:
     backend::Stats stats_;
     std::vector<int32_t> tokens_, none_, last_tokens_;
     std::vector<float> logits_;  // [BMAX][vocab_real]
-    int pending_ = 0;            // tokens run by forward() and not yet committed
+    std::vector<int32_t> draft_toks_;
+    std::vector<float> draft_probs_;
+    int32_t draft_anchor_ = 0;
+    int pending_ = 0;  // tokens run by forward() and not yet committed
     size_t kv_row_ = 0;
 };
 

@@ -15,7 +15,7 @@
 #include <string>
 #include <vector>
 
-#include "backends/builtin.h"
+#include "backends/metal/metal.h"
 #include "core/registry.h"
 #include "gguf/gguf.h"
 #include "models/kolibri1/kolibri1.h"
@@ -350,7 +350,7 @@ int main() {
     setenv("TONA_DETERMINISTIC", "1", 1);
     setenv("TONA_SEQS", "2", 1);
     setenv("TONA_PREFILL_CHUNK", "256", 1);
-    tona::backend::register_builtin();
+    tona::metal::register_backend();
     const std::vector<ModelCfg> cfgs = {
         {"sparse",
          {false, false, false, false, false},

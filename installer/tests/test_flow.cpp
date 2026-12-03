@@ -267,6 +267,9 @@ void test_names() {
            "an unknown model: exit 2");
     expect(resolve_model("Coder") == "coder-iq1_m" && resolve_model("nemotron-bolt") == "nemotron-bolt-74b-a9b-24gb",
            "model names resolve");
+    expect(resolve_model("inkling") == "inkling-2-mini-iq3_s", "Inkling Mini resolves by short name");
+    expect(resolve_model("Inkling Mini") == "inkling-2-mini-iq3_s", "Inkling Mini resolves by display name");
+    expect(resolve_model("kolibri") == "kolibri-1.1-q4_k_m", "Kolibri 1.1 resolves by name");
 }
 
 void test_args() {

@@ -308,6 +308,10 @@ inline void dispatch_f32(const MatvecArgs& a, cudaStream_t st) {
 template <bool IsBf16>
 inline void dispatch_f16(const MatvecArgs& a, cudaStream_t st) {
     if (is_f16_v8_aligned(a)) {
+        if (a.nb == 1 && a.out_rows >= 2048 && a.k <= 512 && (a.out_rows & 3) == 0) {
+            dispatch_f16_v8_rows<IsBf16, 1>(a, st);
+            return;
+        }
         dispatch_f16_v8<IsBf16>(a, st);
         return;
     }
@@ -415,6 +419,22 @@ inline bool launch_matvec_iq(uint32_t type, const MatvecArgs& a, cudaStream_t st
 inline void launch_matvec(uint32_t type, const MatvecArgs& a, cudaStream_t st) {
     if (launch_matvec_wide(type, a, st) || launch_matvec_std(type, a, st) || launch_matvec_iq(type, a, st)) return;
     throw std::runtime_error("CUDA matvec: unsupported ggml type " + std::to_string(type));
+}
+
+inline void launch_f16_matvec_pair(uint32_t ta, const MatvecArgs& a, uint32_t tb, const MatvecArgs& b,
+                                   cudaStream_t st) {
+    if (ta == tb && (ta == 1 || ta == 30) && a.k == b.k && a.nb == b.nb && a.xf == b.xf && a.nb == 1 &&
+        is_f16_v8_aligned(a) && is_f16_v8_aligned(b)) {
+        const F16PairArgs p{a, b.w, b.y, b.out_rows, b.row_bytes};
+        if (ta == 30) {
+            dispatch_f16_v8_pair<true>(p, st);
+        } else {
+            dispatch_f16_v8_pair<false>(p, st);
+        }
+        return;
+    }
+    launch_matvec(ta, a, st);
+    launch_matvec(tb, b, st);
 }
 
 }  // namespace tona::cuda::kern

@@ -28,10 +28,11 @@ set(TONA_CLIENT_SOURCES ${CMAKE_CURRENT_LIST_DIR}/views/text.cpp ${CMAKE_CURRENT
     ${CMAKE_CURRENT_LIST_DIR}/agents/agent_launch.cpp ${CMAKE_CURRENT_LIST_DIR}/commands/service_cmd.cpp
     ${CMAKE_CURRENT_LIST_DIR}/foreground.cpp ${CMAKE_CURRENT_LIST_DIR}/background.cpp
     ${CMAKE_CURRENT_LIST_DIR}/commands/update_cmd.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/commands/manage_cmd.cpp)
+    ${CMAKE_CURRENT_LIST_DIR}/commands/manage_cmd.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/detect_cmd.cpp)
 add_library(tona_client STATIC ${TONA_CLIENT_SOURCES})
 target_include_directories(tona_client PUBLIC ${PROJECT_SOURCE_DIR})
-target_link_libraries(tona_client PUBLIC tona_install_core tona_update ${TONA_THREAD_LIB} ${TONA_NET_LIB})
+target_link_libraries(tona_client PUBLIC tona_install_core tona_update tona_watermark ${TONA_THREAD_LIB} ${TONA_NET_LIB})
 add_executable(tona ${PROJECT_SOURCE_DIR}/apps/tona.cpp)
 target_link_libraries(tona PRIVATE tona_client tona_setup)
 tona_unit_test(client_update SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_update.cpp LIBS tona_client)
@@ -59,3 +60,4 @@ tona_unit_test(client_commands SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_clie
 tona_unit_test(client_center SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_center.cpp LIBS tona_client)
 tona_unit_test(client_stub SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_stub.cpp LIBS tona_client
                ARGS ${PROJECT_SOURCE_DIR}/client/tests/data)
+tona_unit_test(client_detect SOURCES ${CMAKE_CURRENT_LIST_DIR}/tests/test_client_detect.cpp LIBS tona_client)

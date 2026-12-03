@@ -34,7 +34,11 @@ void* reserve_arena_va(size_t want, size_t gran, size_t& got) {
 
 bool KvVmmArena::open(size_t va_bytes) {
     if (on()) return true;
+#ifdef _WIN32
+    if (env::integer("TONA_KV_VMM", 0) == 0) return false;
+#else
     if (env::integer("TONA_KV_VMM", 1) == 0) return false;
+#endif
     prop_ = {};
     prop_.type = hipMemAllocationTypePinned;
     prop_.location.type = hipMemLocationTypeDevice;

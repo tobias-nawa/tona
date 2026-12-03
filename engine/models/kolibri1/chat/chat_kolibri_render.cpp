@@ -76,7 +76,7 @@ void render_assistant(Segments& b, Message m, bool keep_think) {
         if (k > 0 || !m.content.empty()) b.scaffold("\n");
         b.scaffold("<tool_call>\n{\"name\": \"");
         b.value(c.name);
-        b.scaffold("\", \"arguments\": ");
+        b.scaffold(R"(", "arguments": )");
         b.value(c.args.is_string() ? c.args.get<std::string>() : to_pyjson(c.args));
         b.scaffold("}\n</tool_call>");
     }
@@ -115,7 +115,7 @@ std::vector<ChatPiece> KolibriFormat::render_pieces(const std::vector<Message>& 
     const bool disabled = !thinking || effort == "none";
     Segments b{"<|im_start|>", "<|im_end|>",   "<think>",         "</think>",
                "<tool_call>",  "</tool_call>", "<tool_response>", "</tool_response>"};
-    render_system(b, msgs[0].role == "system" ? &msgs[0] : nullptr, reasoning_sentence(thinking, effort), tools);
+    render_system(b, msgs[0].role == "system" ? msgs.data() : nullptr, reasoning_sentence(thinking, effort), tools);
     const int64_t last_query = last_query_index(msgs);
     for (size_t i = 0; i < msgs.size(); i++) render_message(b, msgs, i, last_query);
     b.scaffold("<|im_start|>assistant\n");

@@ -17,7 +17,7 @@ namespace {
 std::unique_ptr<backend::Backend> make(const ModelBase& m, const backend::CreateOptions& o) {
     // Inkling has its own forward pass, not the megakernel
     if (m.arch() == ArchId::Inkling2Loop)
-        return std::make_unique<inkling::Backend>(model_as<Inkling2LoopModel>(m), o.max_ctx);
+        return std::make_unique<inkling::Backend>(model_as<Inkling2LoopModel>(m), o.max_ctx, o.drafter);
     return std::make_unique<Mega>(m, MegaOptions{-1, o.max_ctx, 0, true, o.feat_layers, o.drafter, o.mtp, true});
 }
 

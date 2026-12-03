@@ -1,0 +1,161 @@
+// Unit tests for hardware support notices and end-user preflight checks. Usage: test_preflight
+#include <algorithm>
+#include <cctype>
+#include <string>
+
+#include "core/cli_plan.h"
+#include "core/flow.h"
+#include "core/module.h"
+#include "core/preflight.h"
+#include "testing/test_support.h"
+
+namespace in = tona::install;
+using namespace tona::test;
+
+namespace {
+
+bool has_tier_jargon(const std::string& s) {
+    std::string low = s;
+    std::transform(low.begin(), low.end(), low.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return low.contains("tier");
+}
+
+in::Hardware linux_amd_pc(double ram_gib, double vram_gib) {
+    in::Hardware h;
+    h.os = "linux", h.distro = "fedora", h.cpu = "AMD Ryzen 9 9950X", h.cpu_vendor = "AuthenticAMD", h.cpu_family = 26;
+    h.cores = 16, h.ram_total = static_cast<int64_t>(ram_gib * 1073741824.0);
+    h.kfd_access = true, h.disk_free = static_cast<int64_t>(500e9);
+    in::Gpu g;
+    g.vendor = "AMD", g.arch = "gfx1200", g.vram_total = static_cast<int64_t>(vram_gib * 1073741824.0);
+    h.gpus = {g};
+    return h;
+}
+
+in::Hardware mac_hw(double ram_gib) {
+    in::Hardware h;
+    h.os = "macos", h.cpu = "Apple M1 Max", h.cpu_vendor = "Apple", h.cores = 10;
+    h.ram_total = static_cast<int64_t>(ram_gib * 1073741824.0), h.disk_free = static_cast<int64_t>(500e9);
+    in::Gpu g;
+    g.vendor = "Apple", g.name = "Apple M1 Max", g.arch = "apple-m1-max", g.vram_total = h.ram_total / 100 * 78;
+    h.gpus = {g};
+    return h;
+}
+
+in::Hardware win_nvidia_pc(double ram_gib, double vram_gib) {
+    in::Hardware h;
+    h.os = "windows", h.cpu = "AMD Ryzen 9 9950X", h.cores = 16;
+    h.ram_total = static_cast<int64_t>(ram_gib * 1073741824.0), h.disk_free = static_cast<int64_t>(500e9);
+    in::Gpu g;
+    g.vendor = "NVIDIA", g.name = "NVIDIA GeForce RTX 4080", g.arch = "sm89";
+    g.vram_total = static_cast<int64_t>(vram_gib * 1073741824.0);
+    h.gpus = {g};
+    return h;
+}
+
+const in::PreflightItem* find_item(const std::vector<in::PreflightItem>& items, const std::string& label) {
+    for (const in::PreflightItem& it : items)
+        if (it.label == label) return &it;
+    return nullptr;
+}
+
+void test_support_levels() {
+    // 1. supported: AMD RX 9060 XT on Linux (exact class)
+    const in::Hardware amd = linux_amd_pc(62.2, 16);
+    const in::SupportNotice s_sup = in::hardware_support(amd, in::find_module(amd), in::match_hw_class(amd));
+    EXPECT(s_sup.level == in::SupportLevel::Supported && s_sup.label == "supported");
+    EXPECT(!has_tier_jargon(s_sup.label) && !has_tier_jargon(s_sup.detail));
+
+    // 2. experimental: macOS Apple silicon (exact class), Windows NVIDIA RTX (exact class), and CPU module
+    const in::Hardware mac = mac_hw(64);
+    const in::SupportNotice s_mac = in::hardware_support(mac, in::find_module(mac), in::match_hw_class(mac));
+    EXPECT(s_mac.level == in::SupportLevel::Experimental && s_mac.label == "experimental");
+    EXPECT(!has_tier_jargon(s_mac.label) && !has_tier_jargon(s_mac.detail));
+
+    const in::Hardware win = win_nvidia_pc(62.2, 16);
+    const in::SupportNotice s_win = in::hardware_support(win, in::find_module(win), in::match_hw_class(win));
+    EXPECT(s_win.level == in::SupportLevel::Experimental && s_win.label == "experimental");
+    EXPECT(!has_tier_jargon(s_win.label) && !has_tier_jargon(s_win.detail));
+
+    const in::Module* cpu_mod = in::find_module_named("cpu");
+    EXPECT(cpu_mod != nullptr);
+    const in::SupportNotice s_cpu = in::hardware_support(amd, cpu_mod, in::match_hw_class(amd));
+    EXPECT(s_cpu.level == in::SupportLevel::Experimental && s_cpu.label == "experimental");
+
+    // 3. untested: matching backend with non-exact memory class
+    const in::Hardware amd_small = linux_amd_pc(24, 12);
+    const in::SupportNotice s_unt =
+        in::hardware_support(amd_small, in::find_module(amd_small), in::match_hw_class(amd_small));
+    EXPECT(s_unt.level == in::SupportLevel::Untested && s_unt.label == "untested");
+    EXPECT(!has_tier_jargon(s_unt.label) && !has_tier_jargon(s_unt.detail));
+
+    const in::Hardware mac_small = mac_hw(16);
+    const in::SupportNotice s_mac_unt =
+        in::hardware_support(mac_small, in::find_module(mac_small), in::match_hw_class(mac_small));
+    EXPECT(s_mac_unt.level == in::SupportLevel::Untested && s_mac_unt.label == "untested");
+
+    // 4. not supported: no matching backend
+    in::Hardware nv_linux = win_nvidia_pc(62.2, 16);
+    nv_linux.os = "linux";
+    const in::SupportNotice s_nosup = in::hardware_support(nv_linux, nullptr, in::match_hw_class(nv_linux));
+    EXPECT(s_nosup.level == in::SupportLevel::NotSupported && s_nosup.label == "not supported");
+    EXPECT(!has_tier_jargon(s_nosup.label) && !has_tier_jargon(s_nosup.detail));
+}
+
+void test_preflight_checklist() {
+    // Healthy Linux AMD machine: all 5 checks pass
+    const in::Hardware amd = linux_amd_pc(62.2, 16);
+    in::PreflightInput ok_in{&amd, in::find_module(amd), in::match_hw_class(amd), 8662, in::PortState::Free, true};
+    const auto ok_items = in::preflight_checks(ok_in);
+    EXPECT(ok_items.size() == 5);
+    for (const in::PreflightItem& it : ok_items) EXPECT(it.ok);
+
+    // Missing /dev/kfd + busy port + low RAM + low disk
+    in::Hardware bad = linux_amd_pc(8, 16);
+    bad.kfd_access = false, bad.disk_free = static_cast<int64_t>(10e9);
+    in::PreflightInput bad_in{&bad, in::find_module(bad), in::match_hw_class(bad), 8662, in::PortState::Busy, true};
+    const auto bad_items = in::preflight_checks(bad_in);
+    EXPECT(!find_item(bad_items, "Memory")->ok);
+    EXPECT(!find_item(bad_items, "Free disk")->ok);
+    EXPECT(!find_item(bad_items, "GPU access")->ok);
+    EXPECT(!find_item(bad_items, "Local port")->ok);
+
+    // Windows VC++ Redistributable missing vs installed
+    const in::Hardware win = win_nvidia_pc(62.2, 16);
+    in::PreflightInput win_miss{&win, in::find_module(win), in::match_hw_class(win), 8662, in::PortState::Ours, false};
+    const auto win_items = in::preflight_checks(win_miss);
+    EXPECT(!find_item(win_items, "VC++ runtime")->ok);
+    EXPECT(find_item(win_items, "Local port")->ok);
+
+    // macOS Metal runtime ready
+    const in::Hardware mac = mac_hw(64);
+    in::PreflightInput mac_in{&mac, in::find_module(mac), in::match_hw_class(mac), 8662, in::PortState::Free, true};
+    const auto mac_items = in::preflight_checks(mac_in);
+    EXPECT(find_item(mac_items, "Runtime")->ok && find_item(mac_items, "Runtime")->detail.contains("Metal"));
+
+    // Unsupported GPU shows not supported and ok == false
+    in::PreflightInput nosup_in{&amd, nullptr, in::match_hw_class(amd), 8662, in::PortState::Free, true};
+    const auto nosup_items = in::preflight_checks(nosup_in);
+    EXPECT(!find_item(nosup_items, "GPU & driver")->ok);
+    EXPECT(find_item(nosup_items, "GPU & driver")->detail.contains("not supported"));
+}
+
+void test_plan_carries_support() {
+    const in::Hardware amd = linux_amd_pc(62.2, 16);
+    const in::Module* m = in::find_module(amd);
+    const in::PlanDoc p =
+        in::make_plan(amd, m, in::default_selection("pc-16gb-vram-64gb-ram"), m->recommend(amd), true, "/nonexistent");
+    EXPECT(in::plan_text(p).contains("Support: supported"));
+    EXPECT(in::plan_json(p).contains(R"("support": "supported")"));
+}
+
+}  // namespace
+
+int main() {
+    return run("preflight", [] {
+        test_support_levels();
+        test_preflight_checklist();
+        test_plan_carries_support();
+        return 0;
+    });
+}

@@ -53,10 +53,15 @@ var idPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,79}$`)
 
 // Model is one row of `tona models --json` that the app shows.
 type Model struct {
-	ID     string  `json:"id"`
-	Name   string  `json:"name"`
-	State  string  `json:"state"` // loaded, installed, to_download
-	SizeGB float64 `json:"size_gb"`
+	ID             string   `json:"id"`
+	Name           string   `json:"name"`
+	State          string   `json:"state"` // loaded, installed, to_download
+	SizeGB         float64  `json:"size_gb"`
+	Tasks          []string `json:"tasks,omitempty"`
+	DecodeTokS     float64  `json:"decode_tok_s,omitempty"`
+	DecodeTokSHigh float64  `json:"decode_tok_s_high,omitempty"`
+	SpeedBasis     string   `json:"speed_basis,omitempty"`
+	Strong         []string `json:"strong,omitempty"`
 }
 
 // Licence is what tona reports before a download.
@@ -139,10 +144,57 @@ func (c *Controller) List(ctx context.Context) ([]Model, error) {
 	for _, m := range all {
 		if m.State != "coming" && idPattern.MatchString(m.ID) {
 			m.Name = clean(m.Name)
+			m.SpeedBasis = clean(m.SpeedBasis)
+			m.Tasks = cleanSlice(m.Tasks)
+			m.Strong = cleanSlice(m.Strong)
 			models = append(models, m)
 		}
 	}
 	return models, nil
+}
+
+// RecommendMissing returns the recommended model to download for task (or any task when task is empty),
+// or false when a matching model is already installed or loaded.
+func RecommendMissing(models []Model, task string) (Model, bool) {
+	var first *Model
+	for i := range models {
+		m := &models[i]
+		if task != "" && !hasTask(m.Tasks, task) {
+			continue
+		}
+		if m.State == "installed" || m.State == "loaded" {
+			return Model{}, false
+		}
+		if m.State == "to_download" && first == nil {
+			first = m
+		}
+	}
+	if first == nil {
+		return Model{}, false
+	}
+	return *first, true
+}
+
+func hasTask(tasks []string, want string) bool {
+	for _, t := range tasks {
+		if t == want {
+			return true
+		}
+	}
+	return false
+}
+
+func cleanSlice(in []string) []string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(in))
+	for _, s := range in {
+		if c := clean(s); c != "" {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // Begin starts the job for model id in the background and returns at once. Without confirm the job only fetches the

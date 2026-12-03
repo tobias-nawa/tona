@@ -26,12 +26,16 @@ import (
 	"github.com/tobias-nawa/tona/app/internal/index"
 	"github.com/tobias-nawa/tona/app/internal/modelctl"
 	"github.com/tobias-nawa/tona/app/internal/notes"
+	"github.com/tobias-nawa/tona/app/internal/schedule"
 	"github.com/tobias-nawa/tona/app/internal/server"
 	"github.com/tobias-nawa/tona/app/web"
 )
 
 // searchSyncEvery: how often the index looks for pages changed outside the app; changes through the app show at once.
 const searchSyncEvery = 30 * time.Second
+
+// scheduleTickEvery: how often the stage-1 in-app clock ticks while tona-app is open.
+const scheduleTickEvery = 15 * time.Second
 
 type options struct {
 	port, engineURL, keyFile, dataDir, tokenFile string
@@ -163,10 +167,36 @@ func run(o options) error {
 		models = modelctl.New(ctl.Bin())
 		defer models.Close()
 	}
+	sched, clk, stopSched, err := openSchedule(o.dataDir)
+	if err != nil {
+		return err
+	}
+	defer stopSched()
 	srv := server.NewHTTPServer(server.New(server.Config{Port: o.port, Token: token, Engine: eng, Chats: store, Notes: pages,
-		Control: ctl, Models: models, Agent: runner, Search: syncer, Web: ui}))
+		Schedule: sched, Clock: clk, Control: ctl, Models: models, Agent: runner, Search: syncer, Web: ui}))
 	announce(o, token)
 	return serve(srv, ln)
+}
+
+func openSchedule(dataDir string) (*schedule.Store, *schedule.Clock, func(), error) {
+	sched, err := schedule.Open(filepath.Join(dataDir, "scheduled.db"))
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	clk := schedule.NewClock(sched, nil)
+	if _, err := clk.CatchUp(context.Background()); err != nil {
+		_ = sched.Close()
+		return nil, nil, nil, err
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { clk.Run(ctx, scheduleTickEvery); close(done) }()
+	cleanup := func() {
+		cancel()
+		<-done
+		_ = sched.Close()
+	}
+	return sched, clk, cleanup, nil
 }
 
 // announce prints the sign-in link only to a terminal: a service log would keep the token.

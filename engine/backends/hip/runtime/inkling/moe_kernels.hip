@@ -66,6 +66,15 @@ __global__ void k_situ(const float* gu, float* act, int ff, int rows, float beta
     act[i] = a * (lb > 0.0f ? lb * tanhf(u / lb) : u);
 }
 
+__global__ void k_situ_f16(const float* gu, _Float16* act, int ff, int rows, float beta, float lb) {
+    const int64_t i = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= (int64_t)rows * ff) return;
+    const int64_t r = i / ff, j = i % ff;
+    const float g = gu[r * 2 * ff + j], u = gu[r * 2 * ff + ff + j];
+    const float a = beta * tanhf(g / beta) * sigmoid_f(g);
+    act[i] = (_Float16)(a * (lb > 0.0f ? lb * tanhf(u / lb) : u));
+}
+
 __global__ void k_gather_f16(const float* x, const int32_t* tok, _Float16* out, int d) {
     const float* src = x + (int64_t)tok[blockIdx.x] * d;
     for (int i = threadIdx.x; i < d; i += blockDim.x) out[(int64_t)blockIdx.x * d + i] = (_Float16)src[i];
@@ -89,16 +98,41 @@ __device__ inline float weight_at(const void* w, uint32_t type, int64_t i) {
     return __uint_as_float((uint32_t)static_cast<const uint16_t*>(w)[i] << 16);  // BF16
 }
 
-// Wave (token) by block (row): 8 tokens of one row per block
-__global__ void k_small_gemm(SmallGemm a) {
+// Small-batch (tokens <= 8): 8 rows per block (1 wave per row), reading each weight once for all tokens in registers
+__global__ void __launch_bounds__(kThreads) k_small_gemm(SmallGemm a) {
     const int wave = threadIdx.x / kWave, lane = threadIdx.x % kWave;
-    const int t = blockIdx.y * (kThreads / kWave) + wave;
-    if (t >= a.tokens) return;
-    const float* x = a.x + (int64_t)t * a.ldx;
-    float acc = 0;
-    for (int k = lane; k < a.in; k += kWave) acc += x[k] * weight_at(a.w, a.type, (int64_t)blockIdx.x * a.in + k);
-    for (int off = kWave / 2; off > 0; off /= 2) acc += __shfl_xor(acc, off, kWave);
-    if (lane == 0) a.y[(int64_t)t * a.ldy + blockIdx.x] = acc;
+    const int r = blockIdx.x * (kThreads / kWave) + wave;
+    if (r >= a.rows) return;
+    float acc[8] = {};
+    const int T = a.tokens;
+    if (a.type == 30 && (a.in & 7) == 0) {
+        const uint4* w4 = reinterpret_cast<const uint4*>(static_cast<const uint16_t*>(a.w) + (int64_t)r * a.in);
+        const int n8 = a.in / 8;
+        for (int k8 = lane; k8 < n8; k8 += kWave) {
+            const uint4 raw = w4[k8];
+            const uint16_t* h = reinterpret_cast<const uint16_t*>(&raw);
+            float wv[8];
+#pragma unroll
+            for (int j = 0; j < 8; j++) wv[j] = __uint_as_float((uint32_t)h[j] << 16);
+            const int k0 = k8 * 8;
+            for (int t = 0; t < T; t++) {
+                const float4* x4 = reinterpret_cast<const float4*>(a.x + (int64_t)t * a.ldx + k0);
+                const float4 a0 = x4[0], a1 = x4[1];
+                acc[t] += a0.x * wv[0] + a0.y * wv[1] + a0.z * wv[2] + a0.w * wv[3] + a1.x * wv[4] + a1.y * wv[5] +
+                          a1.z * wv[6] + a1.w * wv[7];
+            }
+        }
+    } else {
+        for (int k = lane; k < a.in; k += kWave) {
+            const float wv = weight_at(a.w, a.type, (int64_t)r * a.in + k);
+            for (int t = 0; t < T; t++) acc[t] += a.x[(int64_t)t * a.ldx + k] * wv;
+        }
+    }
+    for (int t = 0; t < T; t++) {
+        float s = acc[t];
+        for (int off = kWave / 2; off > 0; off /= 2) s += __shfl_xor(s, off, kWave);
+        if (lane == 0) a.y[(int64_t)t * a.ldy + r] = s;
+    }
 }
 
 // The same product for many tokens as a tiled GEMM: block (32 rows, 32 tokens), 16 x 16 threads of 2 x 2 outputs, k in
@@ -167,6 +201,10 @@ void situ(const Situ& a, hipStream_t s) {
     hipLaunchKernelGGL(k_situ, dim3(blocks((int64_t)a.rows * a.ff)), dim3(kThreads), 0, s, a.gu, a.act, a.ff, a.rows,
                        a.beta, a.lb);
 }
+void situ_f16(const Situ& a, _Float16* out, hipStream_t s) {
+    hipLaunchKernelGGL(k_situ_f16, dim3(blocks((int64_t)a.rows * a.ff)), dim3(kThreads), 0, s, a.gu, out, a.ff, a.rows,
+                       a.beta, a.lb);
+}
 void gather_f16(const float* x, const int32_t* tok, _Float16* out, int rows, int d, hipStream_t s) {
     if (rows > 0) hipLaunchKernelGGL(k_gather_f16, dim3(rows), dim3(kThreads), 0, s, x, tok, out, d);
 }
@@ -185,8 +223,8 @@ void small_gemm(const SmallGemm& a, hipStream_t s) {
             hipLaunchKernelGGL(k_split_sum, dim3(blocks((int64_t)a.tokens * a.rows)), dim3(kThreads), 0, s, a, splits);
         return;
     }
-    hipLaunchKernelGGL(k_small_gemm, dim3(a.rows, (a.tokens + kThreads / kWave - 1) / (kThreads / kWave)),
-                       dim3(kThreads), 0, s, a);
+    const int rows_per_blk = kThreads / kWave;
+    hipLaunchKernelGGL(k_small_gemm, dim3((a.rows + rows_per_blk - 1) / rows_per_blk), dim3(kThreads), 0, s, a);
 }
 
 }  // namespace tona::gpu::inkling

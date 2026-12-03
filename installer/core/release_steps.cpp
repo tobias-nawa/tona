@@ -15,6 +15,7 @@
 #include "core/autostart.h"
 #include "core/catalog.h"
 #include "core/flow.h"
+#include "core/module.h"
 #include "core/shell_path.h"
 #include "core/sys.h"
 #include "core/win/owner_only.h"
@@ -68,9 +69,11 @@ namespace {
 
 std::string key_path() { return native_path(config_dir() + "/api-key"); }
 
-std::optional<update::UpdateEnv> default_update_env(const Target& t, std::string& error) {
+std::optional<update::UpdateEnv> default_update_env(const Hardware& h, const Settings& s, const Target& t,
+                                                    std::string& error) {
     update::UpdateEnv env;
     env.layout.root = t.root;
+    env.platform = release_platform(h, s);
     env.keys = update::release_keys();
     const auto base = update::resolve_base(error);
     if (!base) return std::nullopt;
@@ -79,9 +82,10 @@ std::optional<update::UpdateEnv> default_update_env(const Target& t, std::string
     return env;
 }
 
-int install_signed_release(const ReleaseSources& src, const Target& t, const LineFn& out) {
+int install_signed_release(const Hardware& h, const Settings& s, const ReleaseSources& src, const Target& t,
+                           const LineFn& out) {
     std::string error;
-    const auto env = src.update ? src.update : default_update_env(t, error);
+    const auto env = src.update ? src.update : default_update_env(h, s, t, error);
     if (!env) {
         out("Nothing installed: " + error);
         return 1;
@@ -341,13 +345,26 @@ Target release_target(const std::string& root) {
     return t;
 }
 
-std::vector<Step> plan_release_steps(const Hardware&, const Settings& s, const Target& t, const ReleaseSources& src) {
+std::string release_platform(const Hardware& h, const Settings& s) {
+    if (h.os == "windows") {
+        if (s.backend == "cpu") return std::string(update::kPlatformWindows);
+        if (s.backend == "cuda" || cuda_nvidia_module().pick(h) != nullptr)
+            return std::string(update::kPlatformWindowsCuda);
+        return std::string(update::kPlatformWindows);
+    }
+    if (h.os == "macos") return std::string(update::kPlatformMacos);
+    if (h.os == "linux") return std::string(update::kPlatformLinux);
+    return std::string(update::kPlatform);
+}
+
+std::vector<Step> plan_release_steps(const Hardware& h, const Settings& s, const Target& t, const ReleaseSources& src) {
     std::vector<Step> st;
     const update::Layout layout{t.root};
     st.push_back({"Fetch the signed release, verify it and install it into " + native_path(t.root),
                   "(minisign signature, then SHA-256 of every file; installs versions/<v> and current)",
-                  fs::exists(layout.current()),
-                  [src = src, t = t](const LineFn& out) { return install_signed_release(src, t, out); }});
+                  fs::exists(layout.current()), [h = h, s = s, src = src, t = t](const LineFn& out) {
+                      return install_signed_release(h, s, src, t, out);
+                  }});
     for (const std::string& id : models_of(s)) st.push_back(model_step(t, s, id, src));
     if (s.drafter != "none") st.push_back(model_step(t, s, drafter_entry_id(s.drafter, s.model), src));
     for (const std::string& id : models_of(s)) st.push_back(profile_step(t, id));

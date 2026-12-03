@@ -11,6 +11,7 @@ Drafters make_drafters(const ModelBase& model, const std::string& dflash_path, c
         switch (model.arch()) {
             case ArchId::Qwen4Exp:
             case ArchId::NemotronHMoe:
+            case ArchId::Inkling2Loop:
                 d.dflash_file = std::make_unique<Gguf>(dflash_path);
                 d.dflash = std::make_unique<ref::DFlash>(*d.dflash_file, model);
                 return d;

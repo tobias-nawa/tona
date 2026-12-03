@@ -1,6 +1,10 @@
 #include "backends/hip/platform/device_probe.h"
 
+#ifdef _WIN32
+#include <hip/hip_runtime.h>
+#else
 #include <unistd.h>
+#endif
 
 #include <filesystem>
 #include <format>
@@ -43,16 +47,42 @@ bool has_gfx_target(const std::string& nodes, const std::vector<std::string>& ta
     return false;
 }
 
-bool hip_device_present(std::string& why) {
-    if (access("/dev/kfd", R_OK | W_OK) != 0) {
-        why = "no access to /dev/kfd (AMD kernel driver)";
+#ifdef _WIN32
+static bool hip_device_present_win32(const std::vector<std::string>& targets, std::string& why) {
+    int count = 0;
+    if (hipGetDeviceCount(&count) != hipSuccess || count <= 0) {
+        why = "no HIP GPU detected";
         return false;
     }
+    std::string found;
+    for (int i = 0; i < count; i++) {
+        hipDeviceProp_t prop{};
+        if (hipGetDeviceProperties(&prop, i) != hipSuccess) continue;
+        std::string gfx = prop.gcnArchName;
+        if (const auto colon = gfx.find(':'); colon != std::string::npos) gfx.resize(colon);
+        if (targets.empty() || std::find(targets.begin(), targets.end(), gfx) != targets.end()) return true;
+        found += (found.empty() ? "" : ", ") + gfx;
+    }
+    why = found.empty() ? "no HIP GPU detected"
+                        : std::format("GPU {} has no code in this build (built for {})", found, TONA_HIP_TARGETS);
+    return false;
+}
+#endif
+
+bool hip_device_present(std::string& why) {
     std::vector<std::string> targets;
     std::stringstream list(TONA_HIP_TARGETS);
     for (std::string t; std::getline(list, t, ',');)
         if (!t.empty()) targets.push_back(t);
+#ifdef _WIN32
+    return hip_device_present_win32(targets, why);
+#else
+    if (access("/dev/kfd", R_OK | W_OK) != 0) {
+        why = "no access to /dev/kfd (AMD kernel driver)";
+        return false;
+    }
     return has_gfx_target("/sys/class/kfd/kfd/topology/nodes", targets, why);
+#endif
 }
 
 }  // namespace tona::gpu

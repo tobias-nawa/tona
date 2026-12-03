@@ -25,6 +25,10 @@ struct IkMixArgs {
     // Fused RMS norm of every output (norm_eps > 0): weights per query, null for none
     float norm_eps = 0.0f;
     const float* norm_w[3] = {};
+    // Optional fused quantize of the normed output (when norm_eps > 0): [n_queries][n_tok][d]
+    int8_t* qx_xq = nullptr;
+    kern::Q8Meta* qx_meta = nullptr;
+    __half* qx_xh = nullptr;
     // When ptrs[0] is set, the states are these device vectors [token][d] (same order) instead of `states`
     const float* ptrs[kIkMaxStates];
 };
@@ -81,13 +85,22 @@ __device__ inline void ik_softmax_states(float* w, int n) {
 }
 
 // The norm exactly as k_ik_rmsnorm does it, on the values this block just wrote (same thread mapping, same sums)
-__device__ inline void ik_norm_output(const IkMixArgs& a, float* o, const float* weight) {
+__device__ inline void ik_norm_output(const IkMixArgs& a, float* o, const float* weight, int q, int t) {
     __shared__ double red[kIkMaxStates];
     __syncthreads();
     const float part = threadIdx.x < kIkMixNormThreads ? ik_sumsq<9>(o, a.d, threadIdx.x, kIkMixNormThreads) : 0.0f;
     const double ss = ik_block_sum((double)part, red);
     const float rs = 1.0f / sqrtf((float)(ss / a.d) + a.norm_eps);
-    for (int i = threadIdx.x; i < a.d; i += blockDim.x) o[i] = o[i] * rs * (weight ? weight[i] : 1.0f);
+    const int64_t base = ((int64_t)q * a.n_tok + t) * a.d;
+    if (threadIdx.x >= kIkMixNormThreads) return;
+    for (int i = threadIdx.x; i < a.d; i += kIkMixNormThreads) {
+        const float v = o[i] * rs * (weight ? weight[i] : 1.0f);
+        o[i] = v;
+        if (a.qx_xh)
+            a.qx_xh[base + i] = __float2half(v);
+        else if (a.qx_xq)
+            ik_quant_warp(v, a.qx_xq + base + (i & ~31), a.qx_meta + (base + i) / 32);
+    }
 }
 
 __device__ inline void ik_depth_mix_block(const IkMixArgs& a, int q, int t) {
@@ -107,7 +120,7 @@ __device__ inline void ik_depth_mix_block(const IkMixArgs& a, int q, int t) {
             if (s < a.n_states) acc = __fadd_rn(acc, __fmul_rn(w[s], sv[s] * scale[s]));
         o[i] = acc;
     }
-    if (a.norm_eps > 0.0f) ik_norm_output(a, o, a.norm_w[q]);
+    if (a.norm_eps > 0.0f) ik_norm_output(a, o, a.norm_w[q], q, t);
 }
 
 // grid (n_queries, n_tok), kIkMixThreads threads (a warp per state): one block per query: scores, softmax over the
@@ -136,7 +149,11 @@ struct IkCtlArgs {
     int d, rank, n_tok;
     float* xn = nullptr;    // wide passes: scratch [n_tok][2 d]
     float* part = nullptr;  // wide passes: partial sums of the row GEMM (IkRowShape::part)
+    // Exact BF16 storage when set (half the bytes, bit-identical to F32)
+    const __nv_bfloat16 *down_bf16 = nullptr, *gain_bf16 = nullptr, *forget_bf16 = nullptr;
 };
+
+inline bool ik_ctl_bf16(const IkCtlArgs& a) { return a.down_bf16 && a.gain_bf16 && a.forget_bf16; }
 
 // Up to three controllers in one launch (the q, k and v inputs of a visit), grid z picks the item
 constexpr int kIkMaxCtl = 3;
@@ -145,22 +162,40 @@ struct IkCtlBatch {
     int n;
 };
 
+template <bool Bf16>
+__device__ inline void ik_ctl_prefetch(const IkCtlArgs& a, int row, int t) {
+    const int64_t row_off = (int64_t)row * 2 * a.d;
+    constexpr int kPfStep = Bf16 ? 64 : 32;
+    for (int o = threadIdx.x * kPfStep; o < 2 * a.d; o += (int)blockDim.x * kPfStep) {
+        if constexpr (Bf16)
+            ik_prefetch_l2(a.down_bf16 + row_off + o);
+        else
+            ik_prefetch_l2(a.down + row_off + o);
+    }
+    if (t != 0) return;
+    for (int o = threadIdx.x * kPfStep; o < a.d; o += (int)blockDim.x * kPfStep) {
+        if constexpr (Bf16) {
+            ik_prefetch_l2(a.gain_bf16 + (int64_t)row * a.d + o);
+            ik_prefetch_l2(a.forget_bf16 + (int64_t)row * a.d + o);
+        } else {
+            ik_prefetch_l2(a.gain + (int64_t)row * a.d + o);
+            ik_prefetch_l2(a.forget + (int64_t)row * a.d + o);
+        }
+    }
+}
+
 // grid (rank, n_tok, n), 128 threads: one row of down per block against [rmsnorm(cur); rmsnorm(message)] (the norms
 // are recomputed by every block, which is cheaper than another launch), the four warps in order
+template <bool Bf16>
 static __global__ void k_ik_ctl_gate(IkCtlBatch b) {
     __shared__ double red[8];
     const IkCtlArgs& a = b.item[blockIdx.z];
     const int t = blockIdx.y, row = blockIdx.x;
     const float* xs[2] = {a.cur + (int64_t)t * a.d, a.msg + (int64_t)t * a.d};
-    const float* wr = a.down + (int64_t)row * 2 * a.d;
+    const int64_t row_off = (int64_t)row * 2 * a.d;
     // The row of down is read after two block sums: bring it into L2 first. Gain and forget (the next kernel reads
     // them) are split over the blocks of the item the same way: this block takes d values of each
-    for (int o = threadIdx.x * 32; o < 2 * a.d; o += (int)blockDim.x * 32) ik_prefetch_l2(wr + o);
-    if (t == 0)
-        for (int o = threadIdx.x * 32; o < a.d; o += (int)blockDim.x * 32) {
-            ik_prefetch_l2(a.gain + (int64_t)row * a.d + o);
-            ik_prefetch_l2(a.forget + (int64_t)row * a.d + o);
-        }
+    ik_ctl_prefetch<Bf16>(a, row, t);
     // float over a thread's few values, double across the block
     double ss0 = ik_sumsq<9>(xs[0], a.d, threadIdx.x, blockDim.x),
            ss1 = ik_sumsq<9>(xs[1], a.d, threadIdx.x, blockDim.x);
@@ -174,7 +209,11 @@ static __global__ void k_ik_ctl_gate(IkCtlBatch b) {
 #pragma unroll
             for (int u = 0; u < 9; ++u) {
                 const int i = i0 + u * (int)blockDim.x;
-                wv[u] = i < a.d ? wr[half * a.d + i] : 0.0f, xv[u] = i < a.d ? xs[half][i] : 0.0f;
+                if constexpr (Bf16)
+                    wv[u] = i < a.d ? __bfloat162float(a.down_bf16[row_off + half * a.d + i]) : 0.0f;
+                else
+                    wv[u] = i < a.d ? a.down[row_off + half * a.d + i] : 0.0f;
+                xv[u] = i < a.d ? xs[half][i] : 0.0f;
             }
 #pragma unroll
             for (int u = 0; u < 9; ++u)
@@ -189,6 +228,7 @@ static __global__ void k_ik_ctl_gate(IkCtlBatch b) {
 }
 
 // grid (ceil(d / 8), n_tok, n), 256 threads: one warp per channel; gain and forget from the gate, then the blend
+template <bool Bf16>
 static __global__ void k_ik_ctl_apply(IkCtlBatch b) {
     const IkCtlArgs& a = b.item[blockIdx.z];
     const int t = blockIdx.y, i = blockIdx.x * 8 + (threadIdx.x >> 5), lane = threadIdx.x & 31;
@@ -200,8 +240,14 @@ static __global__ void k_ik_ctl_apply(IkCtlBatch b) {
 #pragma unroll
         for (int u = 0; u < 4; ++u) {
             const int j = j0 + u * 32;
-            gw[u] = j < a.rank ? a.gain[(int64_t)i * a.rank + j] : 0.0f;
-            fw[u] = j < a.rank ? a.forget[(int64_t)i * a.rank + j] : 0.0f;
+            const int64_t idx = (int64_t)i * a.rank + j;
+            if constexpr (Bf16) {
+                gw[u] = j < a.rank ? __bfloat162float(a.gain_bf16[idx]) : 0.0f;
+                fw[u] = j < a.rank ? __bfloat162float(a.forget_bf16[idx]) : 0.0f;
+            } else {
+                gw[u] = j < a.rank ? a.gain[idx] : 0.0f;
+                fw[u] = j < a.rank ? a.forget[idx] : 0.0f;
+            }
             gv[u] = j < a.rank ? g[j] : 0.0f;
         }
 #pragma unroll
@@ -245,19 +291,22 @@ static __global__ void k_ik_ctl_norm_cat(IkCtlArgs a) {
 // Gain, forget and the blend in one kernel (the vLLM #70466 idea): float sums as fmaf chains over groups of 4 (the
 // groups in order), and gain and forget never go to memory. grid (ceil(d / 64), ceil(n_tok / 16)), 128 threads: 64
 // channels and 16 tokens per block, 8 tokens per thread
+template <bool Bf16>
 static __global__ void k_ik_ctl_up_blend(IkCtlArgs a) {
     constexpr int kRows = 64, kToks = 2 * kIkRowTok;
     __shared__ __align__(16) float wg_s[kRows * kIkRowStride], wf_s[kRows * kIkRowStride];
     __shared__ __align__(16) float x_s[kToks * kIkRowK];
     const int r0 = blockIdx.x * kRows, t0 = blockIdx.y * kToks, r = threadIdx.x % kRows, tg = threadIdx.x / kRows;
     float ag[kIkRowTok] = {}, af[kIkRowTok] = {};
+    const void* wg_p = Bf16 ? static_cast<const void*>(a.gain_bf16) : static_cast<const void*>(a.gain);
+    const void* wf_p = Bf16 ? static_cast<const void*>(a.forget_bf16) : static_cast<const void*>(a.forget);
     for (int k0 = 0; k0 < a.rank; k0 += kIkRowK) {
         for (int i = threadIdx.x; i < kRows * (kIkRowK / 8); i += blockDim.x) {
             const int row = i / (kIkRowK / 8), c8 = (i % (kIkRowK / 8)) * 8;
             float *dg = &wg_s[row * kIkRowStride + c8], *df = &wf_s[row * kIkRowStride + c8];
             if (r0 + row < a.d) {
-                ik_row_load<false>(a.gain, (int64_t)(r0 + row) * a.rank + k0 + c8, dg);
-                ik_row_load<false>(a.forget, (int64_t)(r0 + row) * a.rank + k0 + c8, df);
+                ik_row_load<Bf16>(wg_p, (int64_t)(r0 + row) * a.rank + k0 + c8, dg);
+                ik_row_load<Bf16>(wf_p, (int64_t)(r0 + row) * a.rank + k0 + c8, df);
             } else {
                 *reinterpret_cast<float4*>(dg) = *reinterpret_cast<float4*>(dg + 4) = float4{0, 0, 0, 0};
                 *reinterpret_cast<float4*>(df) = *reinterpret_cast<float4*>(df + 4) = float4{0, 0, 0, 0};
@@ -297,8 +346,14 @@ inline bool ik_ctl_wide(const IkCtlArgs& a) { return a.n_tok > 8 && a.xn && a.ra
 
 inline void launch_ik_controller_wide(const IkCtlArgs& a, cudaStream_t s) {
     k_ik_ctl_norm_cat<<<dim3(a.n_tok, 2), 128, 0, s>>>(a);
-    launch_ik_rowgemm<false>(a.down, a.xn, a.scratch_gate, {2 * a.d, a.rank, a.n_tok, a.part}, s);
-    k_ik_ctl_up_blend<<<dim3((a.d + 63) / 64, (a.n_tok + 15) / 16), 128, 0, s>>>(a);
+    const dim3 up_grid((a.d + 63) / 64, (a.n_tok + 15) / 16);
+    if (ik_ctl_bf16(a)) {
+        launch_ik_rowgemm<true>(a.down_bf16, a.xn, a.scratch_gate, {2 * a.d, a.rank, a.n_tok, a.part}, s);
+        k_ik_ctl_up_blend<true><<<up_grid, 128, 0, s>>>(a);
+    } else {
+        launch_ik_rowgemm<false>(a.down, a.xn, a.scratch_gate, {2 * a.d, a.rank, a.n_tok, a.part}, s);
+        k_ik_ctl_up_blend<false><<<up_grid, 128, 0, s>>>(a);
+    }
 }
 
 inline void launch_ik_controllers(const IkCtlBatch& b, cudaStream_t s) {
@@ -307,8 +362,14 @@ inline void launch_ik_controllers(const IkCtlBatch& b, cudaStream_t s) {
         for (int i = 0; i < b.n; ++i) launch_ik_controller_wide(b.item[i], s);
         return;
     }
-    k_ik_ctl_gate<<<dim3(a.rank, a.n_tok, b.n), 128, 0, s>>>(b);
-    k_ik_ctl_apply<<<dim3((a.d + 7) / 8, a.n_tok, b.n), 256, 0, s>>>(b);
+    const dim3 gate_grid(a.rank, a.n_tok, b.n), apply_grid((a.d + 7) / 8, a.n_tok, b.n);
+    if (ik_ctl_bf16(a)) {
+        k_ik_ctl_gate<true><<<gate_grid, 128, 0, s>>>(b);
+        k_ik_ctl_apply<true><<<apply_grid, 256, 0, s>>>(b);
+    } else {
+        k_ik_ctl_gate<false><<<gate_grid, 128, 0, s>>>(b);
+        k_ik_ctl_apply<false><<<apply_grid, 256, 0, s>>>(b);
+    }
 }
 
 inline void launch_ik_controller(const IkCtlArgs& a, cudaStream_t s) {

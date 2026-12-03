@@ -211,6 +211,7 @@ public:
     }
 
     // DFlash drafter: catch up m committed features, draft a block of nb with emb
+    virtual void set_draft_anchor(int32_t) {}
     virtual void draft(int m, const float* emb, int nb) = 0;
     virtual const float* draft_logits() const = 0;
     virtual const float* draft_gate() const = 0;

@@ -36,16 +36,17 @@ void blit_all(id<MTLCommandBuffer> cb, const Recurrent& from, Recurrent& to) {
     [blit endEncoding];
 }
 
-Layout layout_of(const NemotronHMoeModel& m) {
+Layout layout_of(const NemotronHMoeModel& m, bool kv_fp16) {
     const NemotronHparams& h = m.hp();
     const Mamba2Dims D = h.mamba2();
+    const uint64_t elem = kv_fp16 ? 2 : 4;
     Layout l;
     for (const NemotronLayer& L : m.layers()) {
         if (L.kind == BoltBlockKind::Attention) {
             // One stash row holds every attention layer at the same width
-            if (l.kv && l.kv != (uint64_t)L.n_kv * h.head_dim * 4)
+            if (l.kv && l.kv != (uint64_t)L.n_kv * h.head_dim * elem)
                 throw std::runtime_error("Metal: nemotron_h attention layers of different KV widths");
-            l.kv = (uint64_t)L.n_kv * h.head_dim * 4;
+            l.kv = (uint64_t)L.n_kv * h.head_dim * elem;
             l.n_attn++;
         } else if (L.kind == BoltBlockKind::Mamba2) {
             l.recurrent += (D.inner * D.state + (D.conv - 1) * D.conv_dim()) * 4;
@@ -59,7 +60,7 @@ Layout layout_of(const NemotronHMoeModel& m) {
 Runner::Runner(Device& dev, Weights& w, const NemotronHMoeModel& m, const RunnerCfg& cfg)
     : dev_(dev),
       pass_(dev, w, m, cfg.max_ctx, cfg.chunk),
-      layout_(layout_of(m)),
+      layout_(layout_of(m, pass_.kv_fp16())),
       max_ctx_(cfg.max_ctx),
       vocab_(m.hp().vocab),
       chunk_(cfg.chunk),

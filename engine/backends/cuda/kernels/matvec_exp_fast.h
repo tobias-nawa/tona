@@ -265,4 +265,95 @@ __global__ void k_matvec_q8_exp_w32_rows(MatvecArgs a) {
     if (g == 0) store_exp_rows<R>(a, acc, row0, work_idx);
 }
 
+struct ExpPairArgs {
+    MatvecArgs a0;
+    const uint8_t* w1;
+    float* y1;
+    int64_t row_bytes1;
+    int64_t exp_bytes1;
+    int out_rows1;
+};
+
+// Paired 1-warp-per-row expert matvec (gate + up on the same xq/meta, blockIdx.z = 0/1); bit-identical to two
+// k_matvec_q8_exp_w32 launches.
+template <uint32_t T>
+__global__ void k_matvec_q8_exp_w32_pair(ExpPairArgs p) {
+    const int lane = threadIdx.x & 31, g = lane >> 3, j = lane & 7;
+    const int row = blockIdx.x * (blockDim.x / 32) + (threadIdx.x / 32);
+    const uint64_t* grid = stage_iq2xxs_grid<T>();
+    const uint8_t* w = p.a0.w;
+    float* y = p.a0.y;
+    int64_t rb = p.a0.row_bytes;
+    int64_t eb = p.a0.exp_bytes;
+    int out_rows = p.a0.out_rows;
+    if (blockIdx.z != 0) {
+        w = p.w1;
+        y = p.y1;
+        rb = p.row_bytes1;
+        eb = p.exp_bytes1;
+        out_rows = p.out_rows1;
+    }
+    if (row >= out_rows) return;
+    const int work_idx = blockIdx.y;
+    const int exp_id = p.a0.exp_ids[work_idx];
+    const int x_idx = p.a0.work_x_idx ? p.a0.work_x_idx[work_idx] : (work_idx / p.a0.x_div);
+    const uint8_t* row_ptr = w + static_cast<int64_t>(exp_id) * eb + static_cast<int64_t>(row) * rb;
+    const int n_sb = p.a0.k >> 8;
+    const int8_t* xb = p.a0.xq + static_cast<int64_t>(x_idx) * p.a0.k;
+    const Q8Meta* mb = p.a0.meta + static_cast<int64_t>(x_idx) * (p.a0.k >> 5);
+    float acc = 0.0f;
+    for (int sb0 = 0; sb0 < n_sb; sb0 += 4) {
+        const int sb = sb0 + g;
+        float r = 0.0f, md = 0.0f;
+        if (sb < n_sb) {
+            const int sub = sb * 8 + j;
+            Dec32 o{};
+            decode_sub_g<T>(row_ptr, sub, o, grid);
+            int32_t xi[8];
+            load_x_sub(xb, sub, xi);
+            const Q8Meta m = mb[sub];
+            md = m.d;
+            r = sub_dot_r<T>(o, xi, m);
+        }
+#pragma unroll
+        for (int k = 0; k < 4; ++k) {
+            const float rk = __shfl_sync(0xFFFFFFFFu, r, j + 8 * k);
+            const float dk = __shfl_sync(0xFFFFFFFFu, md, j + 8 * k);
+            if (g == 0 && (sb0 + k) < n_sb) acc = fmaf(dk, rk, acc);
+        }
+    }
+    if (g == 0) {
+#pragma unroll
+        for (int off = 4; off > 0; off >>= 1) acc += __shfl_xor_sync(0xFFu, acc, off);
+        if (j == 0) y[static_cast<int64_t>(work_idx) * out_rows + row] = acc;
+    }
+}
+
+inline bool launch_sb256_exp_w32_pair(uint32_t t0, uint32_t t1, const ExpPairArgs& p, cudaStream_t st) {
+    if (t0 != t1 || !p.a0.exp_ids || (p.a0.k & 255) != 0 || p.a0.k < 1024) return false;
+    const int nw = (p.a0.n_work > 0) ? p.a0.n_work : (p.a0.nb * p.a0.n_used);
+    if (nw <= 0) return true;
+    const int max_r = (p.a0.out_rows > p.out_rows1) ? p.a0.out_rows : p.out_rows1;
+    const dim3 grid((max_r + 3) / 4, nw, 2);
+    switch (t0) {
+        case 13:
+            k_matvec_q8_exp_w32_pair<13><<<grid, 128, 0, st>>>(p);
+            return true;
+        case 18:
+            k_matvec_q8_exp_w32_pair<18><<<grid, 128, 0, st>>>(p);
+            return true;
+        case 21:
+            k_matvec_q8_exp_w32_pair<21><<<grid, 128, 0, st>>>(p);
+            return true;
+        case 22:
+            k_matvec_q8_exp_w32_pair<22><<<grid, 128, 0, st>>>(p);
+            return true;
+        case 23:
+            k_matvec_q8_exp_w32_pair<23><<<grid, 128, 0, st>>>(p);
+            return true;
+        default:
+            return false;
+    }
+}
+
 }  // namespace tona::cuda::kern

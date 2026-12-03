@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <stdexcept>
 
 #include "backends/cuda/ik/ik_impl.h"
@@ -28,13 +29,17 @@ IkForward::Impl::Impl(const Inkling2LoopModel& model, int64_t max_ctx_, int max_
     blocks.resize(kBlockPool);
     bank.resize(kBankPool);
     slots.resize(h.n_visits());
-    const size_t kv = (size_t)h.n_head_kv * h.head_dim, hist = (size_t)(h.conv - 1);
+    const size_t kv = (size_t)h.n_head_kv * h.head_dim, hist = (size_t)(h.conv - 1), trail = hist + 8;
     for (const Inkling2Visit& v : sched) {
         IkSlot& s = slots[v.slot];
         s.hist_k.alloc(hist * kv * 4);
         s.hist_v.alloc(hist * kv * 4);
         s.hist_o.alloc(hist * h.d * 4);
         s.hist_f.alloc(hist * h.d * 4);
+        s.trail_k.alloc(trail * kv * 4);
+        s.trail_v.alloc(trail * kv * 4);
+        s.trail_o.alloc(trail * h.d * 4);
+        s.trail_f.alloc(trail * h.d * 4);
         s.local = h.is_local(v.layer);
         const size_t rows = s.local ? (size_t)ring_len : (size_t)max_ctx;
         s.kc.alloc(rows * kv * 2);
@@ -65,7 +70,7 @@ IkForward::Impl::~Impl() {
         if (ev_join[k]) cudaEventDestroy(ev_join[k]);
     }
     if (ev_fork) cudaEventDestroy(ev_fork);
-    if (graph) cudaGraphExecDestroy(graph);
+    for (auto& g : graph_narrow) cudaGraphExecDestroy(g.second);
     for (auto& g : graph_wide) cudaGraphExecDestroy(g.second);
     if (st) cudaStreamDestroy(st);
 }
@@ -94,6 +99,37 @@ const float* IkForward::Impl::w32(const TensorInfo& t) {
     DevBuf b(v.size() * 4);
     cuda_check(cudaMemcpy(b.raw(), v.data(), v.size() * 4, cudaMemcpyHostToDevice), "upload f32");
     return f32_.emplace(&t, std::move(b)).first->second.as<float>();
+}
+
+// Exact BF16 storage when lossless (GGML_TYPE_BF16 directly, or F32 whose low 16 bits are all zero)
+const __nv_bfloat16* IkForward::Impl::w16(const TensorInfo& t) {
+    if (t.type == 30) return raw(t).as<__nv_bfloat16>();
+    if (t.type != 0) return nullptr;
+    auto it = bf16_.find(&t);
+    if (it != bf16_.end()) return it->second.bytes() ? it->second.as<__nv_bfloat16>() : nullptr;
+    const size_t n = t.bytes / 4;
+    const auto* u = reinterpret_cast<const uint32_t*>(t.data);
+    for (size_t i = 0; i < n; ++i)
+        if ((u[i] & 0xFFFFu) != 0) {
+            bf16_.emplace(&t, DevBuf{});
+            return nullptr;
+        }
+    std::vector<uint16_t> v(n);
+    for (size_t i = 0; i < n; ++i) v[i] = static_cast<uint16_t>(u[i] >> 16);
+    DevBuf b(n * 2);
+    cuda_check(cudaMemcpy(b.raw(), v.data(), n * 2, cudaMemcpyHostToDevice), "upload bf16");
+    return bf16_.emplace(&t, std::move(b)).first->second.as<__nv_bfloat16>();
+}
+
+void IkForward::Impl::bind_quant(IkQuantX& q, int n_vecs, int8_t*& xq, kern::Q8Meta*& meta, __half*& xh) {
+    xq = nullptr, meta = nullptr, xh = nullptr;
+    if (!wide_pass) return;  // narrow Q8 quant runs across 72 SMs in launch_quantize_q8 (faster than 1-block fusion)
+    q.ensure_half((size_t)n_vecs * h.d);
+    xh = q.xh.as<__half>();
+}
+
+void IkForward::Impl::attach_mix_quant(IkMixArgs& a, IkQuantX& q) {
+    bind_quant(q, a.n_queries * a.n_tok, a.qx_xq, a.qx_meta, a.qx_xh);
 }
 
 float* IkForward::Impl::sc(const char* name, size_t n) {
@@ -193,9 +229,19 @@ void IkForward::Impl::flush_msg_mix() {
 IkCtlArgs IkForward::Impl::ctl_args(const Inkling2Loop& L, int c, float* x, const float* message, int slot) {
     const int rank = (int)h.gate_rank, d = (int)h.d;
     const std::string gate = "ctl_gate" + std::to_string(slot);
-    IkCtlArgs a{
-        x,    message, w32(*L.down[c]), w32(*L.gain[c]), w32(*L.forget[c]), sc(gate.c_str(), (size_t)rank * nt), x, d,
-        rank, nt};
+    const __nv_bfloat16 *db = w16(*L.down[c]), *gb = w16(*L.gain[c]), *fb = w16(*L.forget[c]);
+    const bool use_bf16 = db && gb && fb;
+    IkCtlArgs a{x,
+                message,
+                use_bf16 ? nullptr : w32(*L.down[c]),
+                use_bf16 ? nullptr : w32(*L.gain[c]),
+                use_bf16 ? nullptr : w32(*L.forget[c]),
+                sc(gate.c_str(), (size_t)rank * nt),
+                x,
+                d,
+                rank,
+                nt};
+    if (use_bf16) a.down_bf16 = db, a.gain_bf16 = gb, a.forget_bf16 = fb;
     if (wide_pass) {  // the three controllers of a visit share the scratch: they run one after the other
         a.xn = sc("ctl_xn", 2 * (size_t)nt * d);
         a.part = row_part(st);
@@ -208,8 +254,10 @@ void IkForward::Impl::control(const Inkling2Loop& L, int c, float* x, const floa
     prof.mark(kKindCtl);
 }
 
-void IkForward::Impl::rms(float* x, const TensorInfo* weight, int n_vec) {
-    launch_ik_rmsnorm({x, weight ? w32(*weight) : nullptr, x, (int)h.d, n_vec, h.rms_eps}, st);
+void IkForward::Impl::rms(float* x, const TensorInfo* weight, int n_vec, IkQuantX* qx) {
+    IkNormArgs a{x, weight ? w32(*weight) : nullptr, x, (int)h.d, n_vec, h.rms_eps};
+    if (qx) bind_quant(*qx, n_vec, a.xq, a.meta, a.xh);
+    launch_ik_rmsnorm(a, st);
     prof.mark(kKindRms);
 }
 
@@ -235,19 +283,48 @@ std::vector<const float*> IkForward::Impl::block_ptrs() const {
     return p;
 }
 
+int IkForward::Impl::tap_slot(int64_t visit_idx) const {
+    for (size_t i = 0; i < feat_taps.size(); ++i)
+        if (feat_taps[i] == visit_idx) return (int)i;
+    return -1;
+}
+
+void IkForward::Impl::capture_tap(int64_t visit_idx, const float* src) {
+    const int slot = tap_slot(visit_idx);
+    if (slot < 0) return;
+    const size_t need = (size_t)max_pass * feat_taps.size() * h.d * 4;
+    if (feat_buf.bytes() < need) feat_buf.alloc(need);
+    k_ik_copy_tap<<<(unsigned)(((size_t)nt * h.d + 255) / 256), 256, 0, st>>>(src, feat_buf.as<float>(), (int)h.d,
+                                                                              (int)feat_taps.size(), slot, nt);
+}
+
+void IkForward::Impl::capture_final_tap() {
+    if (tap_slot((int64_t)h.n_visits()) < 0) return;
+    float* cur = sc("cur", (size_t)nt * h.d);
+    float* x = sc("feat_out", (size_t)nt * h.d);
+    mix(block_ptrs(), cur, w32(*m.output_res_query()), 1, x);
+    rms(x, m.output_norm(), nt);
+    capture_tap((int64_t)h.n_visits(), x);
+}
+
 // The logits of the last nl tokens of the pass into the device buffer "logits" [nl][vocab]
 void IkForward::Impl::head(int nl) {
     if (nl == 0) return;
     const size_t d = h.d;
-    float* cur = sc("cur", nt * d);
-    float* x = sc("head_x", nl * d);
-    const int skipped = nt - nl;
-    tok_off = skipped;
-    const int n_all = nt;
-    nt = nl;
-    mix(block_ptrs(), cur, w32(*m.output_res_query()), 1, x);
-    nt = n_all, tok_off = 0;
-    rms(x, m.output_norm(), nl);
+    float* x = nullptr;
+    if (tap_slot((int64_t)h.n_visits()) >= 0) {
+        x = sc("feat_out", (size_t)nt * d) + (size_t)(nt - nl) * d;
+    } else {
+        float* cur = sc("cur", nt * d);
+        x = sc("head_x", nl * d);
+        const int skipped = nt - nl;
+        tok_off = skipped;
+        const int n_all = nt;
+        nt = nl;
+        mix(block_ptrs(), cur, w32(*m.output_res_query()), 1, x);
+        nt = n_all, tok_off = 0;
+        rms(x, m.output_norm(), nl);
+    }
     note("result_norm", 0, x, d);
     quantize_q8(qx_head, x, (int)d, nl);
     // the graph owns the buffers of up to 8 rows; a wider pass (the NLL of a prefill) uses its own, they may grow
@@ -274,6 +351,7 @@ void IkForward::Impl::forward_body() {
     rms(sc("cur", nt * h.d), m.tok_embd_norm(), nt);
     n_blocks = n_bank = prelude_blocks = 0;
     for (const Inkling2Visit& v : sched) run_visit(v);
+    capture_final_tap();
     head(n_logits);
 }
 
@@ -295,28 +373,27 @@ void IkForward::Impl::capture_graph(cudaGraphExec_t& exec) {
 }
 
 // The embedding rows are a host lookup (the table stays in RAM) and the log-length temperatures a host formula; both go
-// to the device with the position before a pass
+// to the device with the position asynchronously via pinned host memory (no stream sync before the graph launch)
 void IkForward::Impl::upload_inputs(const int32_t* tokens, int n) {
     for (int i = 0; i < n; ++i)
         if (tokens[i] < 0 || tokens[i] >= (int32_t)h.vocab_real)
             throw std::runtime_error("IkForward::step: token outside the vocabulary");
-    std::vector<float> rows((size_t)n * h.d), taus((size_t)n);
+    if (!host_rows.bytes()) {
+        host_rows.alloc((size_t)max_pass * h.d * 4);
+        host_taus.alloc((size_t)max_pass * 4);
+        host_pos.alloc(8);
+    }
+    float *rows = host_rows.as<float>(), *taus = host_taus.as<float>();
     for (int i = 0; i < n; ++i) {
         const std::vector<float> row = ref::dequant(*m.tok_embd(), tokens[i], h.d);
-        std::copy(row.begin(), row.end(), rows.begin() + (size_t)i * h.d);
-        taus[(size_t)i] = 1.0f + h.log_alpha * std::log(std::max(1.0f, (float)(pos + i + 1) / (float)h.log_floor));
+        std::copy(row.begin(), row.end(), rows + (size_t)i * h.d);
+        taus[i] = 1.0f + h.log_alpha * std::log(std::max(1.0f, (float)(pos + i + 1) / (float)h.log_floor));
     }
-    cuda_check(cudaMemcpyAsync(sc("cur", (size_t)n * h.d), rows.data(), rows.size() * 4, cudaMemcpyHostToDevice, st),
+    *host_pos.as<int64_t>() = pos;
+    cuda_check(cudaMemcpyAsync(sc("cur", (size_t)n * h.d), rows, (size_t)n * h.d * 4, cudaMemcpyHostToDevice, st),
                "embedding");
-    cuda_check(cudaMemcpyAsync(sc("tau", (size_t)n), taus.data(), taus.size() * 4, cudaMemcpyHostToDevice, st), "tau");
-    cuda_check(cudaMemcpyAsync(pos_dev.raw(), &pos, 8, cudaMemcpyHostToDevice, st), "pos");
-    std::vector<IkGemmTask> tasks;  // the dense GEMM takes 128 tokens per tile
-    for (int m0 = 0; m0 < n; m0 += 128) tasks.push_back({0, 0, m0, std::min(128, n - m0)});
-    if (!dense_task.bytes()) dense_task.alloc(sizeof(IkGemmTask) * (size_t)(max_pass / 128));
-    cuda_check(
-        cudaMemcpyAsync(dense_task.raw(), tasks.data(), tasks.size() * sizeof(IkGemmTask), cudaMemcpyHostToDevice, st),
-        "gemm task");
-    cuda_check(cudaStreamSynchronize(st), "inputs");  // the host copies above are only valid until here
+    cuda_check(cudaMemcpyAsync(sc("tau", (size_t)n), taus, (size_t)n * 4, cudaMemcpyHostToDevice, st), "tau");
+    cuda_check(cudaMemcpyAsync(pos_dev.raw(), host_pos.as<void>(), 8, cudaMemcpyHostToDevice, st), "pos");
 }
 
 // The graph of the one-token pass when it can run, else the launches one by one
@@ -331,15 +408,19 @@ void IkForward::Impl::launch_pass(cudaGraphExec_t* exec) {
 }
 
 void IkForward::Impl::fetch_logits(int n_log, float* out) {
-    cuda_check(cudaMemcpyAsync(out, sc(n_log > 8 ? "logits_wide" : "logits", (size_t)n_log * h.vocab),
-                               (size_t)n_log * h.vocab * 4, cudaMemcpyDeviceToHost, st),
-               "logits");
+    const size_t bytes = (size_t)n_log * h.vocab * 4;
+    if (host_logits.bytes() < bytes) host_logits.alloc(bytes);
+    cuda_check(
+        cudaMemcpyAsync(host_logits.as<void>(), sc(n_log > 8 ? "logits_wide" : "logits", (size_t)n_log * h.vocab),
+                        bytes, cudaMemcpyDeviceToHost, st),
+        "logits");
+    (void)out;
 }
 
-// The graph of a pass shape: one token with its logits, or a chunk without logits of a power-of-two size (the sizes the
-// prefill picks); null: the launches one by one
+// The graph of a pass shape: narrow passes (1..8 tokens, decode & speculative verify), or a power-of-two prefill chunk
+// without logits; null: the launches one by one
 cudaGraphExec_t* IkForward::Impl::graph_for(int n, int n_log) {
-    if (n == 1 && n_log == 1 && !trace) return &graph;
+    if (n <= 8 && !trace) return &graph_narrow.try_emplace(n * 16 + n_log, nullptr).first->second;
     if (n_log == 0 && n >= 128 && (n & (n - 1)) == 0) return &graph_wide.try_emplace(n, nullptr).first->second;
     return nullptr;
 }
@@ -351,10 +432,11 @@ void IkForward::Impl::run(const int32_t* tokens, int n, int n_log, float* out, r
     trace = tr && tr->want_named && n == 1 ? tr : nullptr;  // a trace copies to the host: no graph for it
     nt = n, n_logits = n_log, tok_off = 0, wide_pass = n > 8;
     upload_inputs(tokens, n);
-    // The graphs: one token with its logits (decode), and a full chunk without logits (prefill)
+    // The graphs: narrow passes (decode + verify), and full chunks without logits (prefill)
     launch_pass(graph_for(n, n_log));
     if (n_log > 0) fetch_logits(n_log, out);
     cuda_check(cudaStreamSynchronize(st), "logits");
+    if (n_log > 0) std::memcpy(out, host_logits.as<void>(), (size_t)n_log * h.vocab * 4);
     prof.mark(kPartCopy);
     prof.end_step();
     pos += n;
@@ -393,5 +475,11 @@ int64_t IkForward::pos() const { return p_->pos; }
 void IkForward::reset() { p_->reset(); }
 
 void IkForward::prof_clear() { p_->prof.clear(); }
+
+void IkForward::set_feat_taps(std::vector<int64_t> taps) { p_->feat_taps = std::move(taps); }
+const float* IkForward::feat_dev() const { return p_->feat_buf.as<float>(); }
+const void* IkForward::lm_head_buf() const { return &p_->raw(*p_->m.output()); }
+uint32_t IkForward::lm_head_type() const { return p_->m.output()->type; }
+void* IkForward::stream_raw() const { return p_->st; }
 
 }  // namespace tona::cuda

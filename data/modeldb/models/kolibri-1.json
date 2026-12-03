@@ -32,7 +32,11 @@
     "verified": true,
     "commercial_use": "yes",
     "redistribution": "yes",
-    "notes": "Apache License 2.0 text read in the repo LICENSE file: commercial use, modification and redistribution allowed with notice and patent grant."
+    "notes": "Apache License 2.0 text read in the repo LICENSE file (Aleph-Alpha/Kolibri-1.1-GGUF, 11,358 bytes): commercial use, modification and redistribution allowed with notice and patent grant.",
+    "text_source": {
+      "url": "https://huggingface.co/Aleph-Alpha/Kolibri-1.1-GGUF/raw/main/LICENSE",
+      "read": "2026-12-03"
+    }
   },
   "architecture": {
     "kind": "sparse MoE, 50 layers, 4:1 sliding-window to full GQA attention",

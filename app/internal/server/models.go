@@ -1,15 +1,20 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"log"
 	"net/http"
+	"regexp"
 
 	"github.com/tobias-nawa/tona/app/internal/modelctl"
 )
 
+var taskPattern = regexp.MustCompile(`^[a-z0-9_-]{0,40}$`)
+
 func (s *api) modelRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/models", s.sessions.require(s.modelList))
+	mux.HandleFunc("GET /api/models/recommend", s.sessions.require(s.modelRecommend))
 	mux.HandleFunc("GET /api/models/install", s.sessions.require(s.modelJob))
 	mux.HandleFunc("POST /api/models/install", s.sessions.require(s.modelInstall))
 }
@@ -35,6 +40,41 @@ func (s *api) modelList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"models": list, "job": c.Job()})
+}
+
+func (s *api) modelRecommend(w http.ResponseWriter, r *http.Request) {
+	c := s.models(w)
+	if c == nil {
+		return
+	}
+	task := r.URL.Query().Get("task")
+	if !taskPattern.MatchString(task) {
+		writeError(w, http.StatusBadRequest, "bad_task", "That is not a task name.")
+		return
+	}
+	list, err := c.List(r.Context())
+	if err != nil {
+		log.Printf("models: %v", err)
+		writeError(w, http.StatusBadGateway, "models", "tona could not list the models.")
+		return
+	}
+	m, missing := modelctl.RecommendMissing(list, task)
+	resp := map[string]any{"missing": missing, "task": task, "job": c.Job()}
+	if missing {
+		resp["model"] = m
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *api) missingModel(ctx context.Context, task string) (modelctl.Model, bool) {
+	if s.cfg.Models == nil {
+		return modelctl.Model{}, false
+	}
+	list, err := s.cfg.Models.List(ctx)
+	if err != nil {
+		return modelctl.Model{}, false
+	}
+	return modelctl.RecommendMissing(list, task)
 }
 
 func (s *api) modelJob(w http.ResponseWriter, _ *http.Request) {

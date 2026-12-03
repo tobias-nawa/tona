@@ -51,6 +51,13 @@ the sum of the files pinned in `toolchain/models.toml`.
   the rates of the cards were measured on it (today: PC, 16 GB VRAM, 64 GB RAM).
 - To add a model: pin it in `toolchain/models.toml`, add its card (all languages of the list), and name it in an offer.
   To add a measurement: replace the numbers and the `source` together.
+- A card with `listed: false` (a model whose engine path is not done) is not shown in the lists and not picked by name
+  in the setup; it has no rates and no offer, but its licence, its files and its use policy are known. Remove the line
+  when the model runs.
+- A publisher's use policy is `license.use_policy` of the card: name, link, the SHA-256 of the normalized text a reviewer
+  read and the day (`sha256`, `read`). The repository keeps no copy of the text. The download shows the live page and
+  asks the user to accept it ([installer.md](../../docs/use/installer.md#use-policies)); a live text with another hash
+  is shown with the line "changed since <day>".
 
 `python3 tools/gates/offer.py` (pre-commit hook `offer`) checks the schema, that every `source` path exists, that every
 model is in the catalog and that the rules above hold. `tools/gen_offer_data.py` embeds the file in C++

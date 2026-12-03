@@ -45,8 +45,10 @@ struct DepthMix {
     float* out;
     int nb, nq, d, tokens;
     int64_t block_stride;
-    const float* norm[3] = {nullptr, nullptr, nullptr};  // per query: the RMS norm weight applied to the mix, or null
+    const float* norm[4] = {nullptr, nullptr, nullptr, nullptr};  // per query: RMS norm weight, or null
     float norm_eps = 0;
+    int8_t* q8_q[4] = {nullptr, nullptr, nullptr, nullptr};  // optional per-query Q8 output (decode: tokens == 1)
+    tona::gpu::Q8Meta* q8_m[4] = {nullptr, nullptr, nullptr, nullptr};
 };
 void depth_mix(const DepthMix& a, hipStream_t s);  // TONA_INKLING_MIX=2: the batched kernel
 // One pass over the states, all reductions batched; supports the norm weights; at most 15 states
@@ -60,6 +62,8 @@ struct ShortConv {
     const float *x, *w, *dyn;
     float* out;
     int ch, taps, per_head, tokens;  // per_head: channels per head of dyn
+    float* hist_steps = nullptr;     // optional [tokens][step_stride]: per-step hist snapshots for fast rollback
+    int64_t step_stride = 0;
 };
 void short_conv(const ShortConv& a, hipStream_t s);
 struct ShortConvPair {
@@ -77,6 +81,27 @@ struct CtlNorm {
 };
 void ctl_norm(const CtlNorm& a, hipStream_t s);
 
+// Batched controller concat+RMS norm for T tokens: out[t] = [rmsnorm(a[t]); rmsnorm(b[t * b_stride])]
+struct CtlNormRows {
+    const float *a, *b;
+    int64_t b_stride;
+    float* out;
+    int d, tokens;
+    float eps;
+};
+void ctl_norm_rows(const CtlNormRows& a, hipStream_t s);
+
+// Fused decode small matvecs (rel, sink, and optional k_conv_proj, v_conv_proj) in one launch (F32 or BF16 weights)
+struct SmallMvBatch {
+    const void* w[4];
+    uint32_t type[4];
+    const float* x[4];
+    float* y[4];
+    int rows[4];
+    int n_mats, in;
+};
+void small_mv_batch(const SmallMvBatch& a, hipStream_t s);
+
 // One token's controller in two launches (ctl_fused.hip): cur = mix(cur, msg) with the BF16 matrices down [rank][2 d],
 // gain and forget [d][rank]; gate [rank] is scratch
 struct CtlFused {
@@ -85,9 +110,65 @@ struct CtlFused {
     const uint16_t *down, *gain, *forget;
     int d, rank;
     float eps;
+    int tokens = 1;
+    int msg_stride = 0;
 };
 void ctl_fused(const CtlFused& a, hipStream_t s);
 bool ctl_fused_supported(int rank);
+
+// Batched decode controllers (n_ctl in 1..3): reads cur[j] from mixed[j], msg[j] from msg + j*d, writes out[j]
+struct CtlBatch {
+    const float *cur[3], *msg[3];
+    float *out[3], *gate;  // gate: [n_ctl][rank]
+    const uint16_t *down[3], *gain[3], *forget[3];
+    int n_ctl, d, rank;
+    float eps;
+};
+void ctl_fused_batch(const CtlBatch& a, hipStream_t s);
+
+// Batched RMS norm + optional Q8 quantization for 1..3 decode rows in one launch
+struct RmsQ8Batch {
+    float* x[3];
+    const float* w[3];
+    int8_t* q8_q[3];
+    tona::gpu::Q8Meta* q8_m[3];
+    int n_rows, d;
+    float eps;
+};
+void rms_q8_batch(const RmsQ8Batch& a, hipStream_t s);
+
+// Fused decode QKVR prep: K/V short conv + Q/K/R clip + V RMS norm + Q/R tau scale + K/V cache write in one launch
+struct QkvrFused {
+    float *q, *r, *hist_k, *hist_v;
+    _Float16 *K_cache, *V_cache;
+    const float *k_in, *v_in, *k_conv, *v_conv, *k_dyn, *v_dyn, *q_clip, *rel_clip;
+    const int64_t* pos_dev;
+    int64_t pos0, ring;
+    int nh, nkv, hd, rel, taps;
+    float qk_clip, rel_t, rms_eps, log_alpha, log_floor;
+    bool local;
+};
+void qkvr_fused(const QkvrFused& a, hipStream_t s);
+
+// Decode mul_sigmoid + optional Q8 quantization in one launch
+void mulsig_q8(float* x, const float* g, int n, int8_t* q, tona::gpu::Q8Meta* m, hipStream_t s);
+
+// Decode post-attention short conv + residual/block-push into ffn_inp in one launch
+struct ConvResid1 {
+    float *hist_o, *blocks, *ffn_inp;
+    const float *oproj, *post_conv, *cur;
+    int d, taps, nb;
+    bool push_block;
+};
+void conv_resid1(const ConvResid1& a, hipStream_t s);
+
+// Decode expert combine + post-FFN short conv + residual add into cur in one launch
+struct CombineConvResid2 {
+    float *hist_f, *cur;
+    const float *eout, *w, *post_conv, *ffn_inp;
+    int n_used, d, taps;
+};
+void combine_conv_resid2(const CombineConvResid2& a, hipStream_t s);
 
 // out = (cur - tanh(forget) cur) + tanh(gain) msg, per token t: cur, gain, forget, out at t * d, msg at t * msg_stride
 struct ControllerMix {
@@ -124,7 +205,7 @@ void tau_scale(const TauScale& a, const TauScale& b, hipStream_t s);  // both in
 void to_f16(const float* x, _Float16* out, int n, hipStream_t s);
 // Positions pos0 + t of K and V rows [tokens][n] into the cache cell (pos % ring, ring 0: the position itself)
 struct KvWrite {
-    float* cache;
+    _Float16* cache;
     const float* rows;
     int n, tokens;
     int64_t pos0, ring;
@@ -143,6 +224,8 @@ struct Situ {
     float beta, lb;
 };
 void situ(const Situ& a, hipStream_t s);
+void situ_f16(const Situ& a, _Float16* out, hipStream_t s);
+void situ_q8(const Situ& a, int8_t* q, tona::gpu::Q8Meta* m, hipStream_t s);
 
 // Sigmoid router (ref::route_sigmoid_eps) per token: top n_used of sigmoid(logit) + bias, ties to the lower index,
 // weights score / (sum + eps) * scale; idx[t][n_used], w[t][n_used] on the device. One block per token, n_expert <=
@@ -193,12 +276,14 @@ void softcap(float* x, int n_real, int n, float cap, hipStream_t s);
 // [t][nh][hd].
 struct AttendRel {
     const float *q, *r, *sink, *rel_bias;  // rel_bias [extent][rel]
-    const float *K, *V;
+    const _Float16 *K, *V;
     float* out;
     int nh, nkv, hd, rel, extent, tokens;
     int64_t pos0, window, ring;
     const int64_t* pos_dev = nullptr;  // as TauScale
+    float* scratch = nullptr;          // optional split-K scratch for decode GQA [nh * kAttnSplits * (hd + 2)]
 };
+constexpr int kAttnSplits = 8;
 void attend_rel(const AttendRel& a, hipStream_t s);
 // The query-tiled kernel for several tokens (attend_tile.hip), when the shapes are those of Inkling-2-Mini
 bool attend_tile_supported(const AttendRel& a);
@@ -229,7 +314,48 @@ struct ExpertMv {
     int64_t x_stride;
     float* y;
     int64_t y_stride;
+    int x_div = 1;
 };
 void expert_mv(const ExpertMv& a, hipStream_t s);
+
+// Device-side expert deduplication for verify (T = 2..8): groups (token, expert) pairs by unique expert so each
+// expert's gate_up and down weights are read once via row_q8<T, NB> with zero host synchronization.
+struct ExpertGroup {
+    int32_t n_uniq;
+    int32_t uniq_e[128];
+    uint32_t uniq_mask[128];
+    int32_t uniq_off[128];
+    int32_t uniq_cnt[128];
+    int32_t packed_slot[128 * 8];
+};
+void group_experts(const int32_t* idx, int tokens, int n_used, int n_expert, ExpertGroup* grp, hipStream_t s);
+
+struct ExpertMvUniq {
+    uint32_t type;
+    const uint8_t* base;
+    size_t expert_bytes;
+    const ExpertGroup* grp;
+    int max_slots;
+    int64_t in, rows;
+    const int8_t* xq;
+    const tona::gpu::Q8Meta* meta;
+    float* y;
+    int64_t y_stride;
+    int nb;
+    bool is_down;
+};
+void expert_mv_uniq(const ExpertMvUniq& a, hipStream_t s);
+
+// Multi-token int8 matvec (2..8 tokens in one pass over the weights): y[b * rows + r] = W[r] . x[b]
+struct BatchMv {
+    uint32_t type;
+    int64_t in, rows;
+    const void* w;
+    const int8_t* xq;
+    const tona::gpu::Q8Meta* meta;
+    float* y;
+    int nb;
+};
+void matvec_q8_batch(const BatchMv& a, hipStream_t s);
 
 }  // namespace tona::gpu::inkling

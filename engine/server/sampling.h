@@ -22,12 +22,15 @@ struct Sampling {
     // Thinking budget: the answer starts inside the <think> block; after this many tokens in it the engine appends
     // Qwen's closing sentence and </think> (budget forcing, as llama.cpp --reasoning-budget). -1: unlimited
     int think_budget = -1;
+    // Text mark (watermark/mark.h): set by the server for sampled requests; start_in_think: the answer begins inside
+    // the <think> block, which is never marked. Direct users of the generator (tools, goldens) leave it off.
+    bool mark = false, start_in_think = false;
 };
 
 // Distribution over the candidates after temperature, top_k and top_p
 struct Dist {
     std::vector<int32_t> tok;
-    std::vector<double> p;  // descending, sums to 1
+    std::vector<double> p;  // sums to 1; descending out of make_dist, not after the text mark reweighted it
     double prob(int32_t t) const {
         for (size_t i = 0; i < tok.size(); i++)
             if (tok[i] == t) return p[i];

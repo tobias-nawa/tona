@@ -18,8 +18,9 @@ models = ["base", "gguf", "cpu", "models/*"]
 # The CPU reference: ref_factory builds each model's oracle
 "models/ref" = ["base", "gguf", "cpu", "models", "models/*"]
 core = ["base", "gguf", "models", "models/*"]
-server = ["base", "gguf", "cpu", "models", "models/*", "core", "media"]
+server = ["base", "gguf", "cpu", "models", "models/*", "core", "media", "watermark"]
 media = ["base", "gguf", "models", "core"]
+watermark = ["base", "gguf"]
 
 # Backends: never the server, never another backend. The runtime and the shared kernels of a backend do not include
 # its model modules (each registers itself); probes, tools and tests may.
@@ -41,11 +42,11 @@ backends = ["base", "core", "models", "backends/*"]
 
 # Programs: the only layer that links backends
 apps = [
-    "base", "gguf", "cpu", "models", "models/*", "core", "server", "media", "backends", "backends/*", "client", "update",
+    "base", "gguf", "cpu", "models", "models/*", "core", "server", "media", "watermark", "backends", "backends/*", "client", "update",
     "offer",
 ]
-client = ["base", "offer", "update"]
+client = ["base", "gguf", "offer", "update", "watermark"]
 update = ["base"]
 offer = ["base"]
 # Helpers and fixtures shared by the tests, and the fuzz targets
-testing = ["base", "gguf", "cpu", "models", "models/*", "core", "server", "media", "update", "offer"]
+testing = ["base", "gguf", "cpu", "models", "models/*", "core", "server", "media", "watermark", "update", "offer"]
