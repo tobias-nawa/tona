@@ -1,0 +1,35 @@
+Tona (tona-server) on http://127.0.0.1:8679 (Anthropic: /v1/messages, OpenAI: /v1/chat/completions), without key, loading ...
+loaded in 0.4 s: context 65536 (KV int8 1.60 GB in VRAM), VRAM 25.64 GB, 0 expert slots per layer, 0.0 GB pinned
+16:59:56 POST /v1/messages/count_tokens → 200
+16:59:56 POST /v1/messages/count_tokens → 200
+16:59:56 POST /v1/messages/count_tokens → 200
+16:59:56 POST /v1/messages/count_tokens → 200
+16:59:56 POST /v1/messages/count_tokens → 200
+16:59:56 POST /v1/messages/count_tokens → 200
+16:59:56 POST /v1/messages/count_tokens → 200
+17:01:41 Request: 14756 prompt tokens (0 reused, 14756 computed in 94.2 s, new conversation (stashing 0 ms)), 256 tokens in 10.4 s = 24.7 tok/s, 3.37 tokens per pass, 0 of 76 passes from the history (0.00 per pass)
+17:01:41 POST /v1/chat/completions → 200
+17:01:51 Request: 14756 prompt tokens (14756 reused, 0 computed in 0.1 s), 256 tokens in 10.3 s = 25.0 tok/s, 3.37 tokens per pass, 0 of 76 passes from the history (0.00 per pass)
+17:01:51 POST /v1/chat/completions → 200
+17:02:01 Request: 14756 prompt tokens (14756 reused, 0 computed in 0.0 s), 256 tokens in 10.3 s = 25.0 tok/s, 3.37 tokens per pass, 0 of 76 passes from the history (0.00 per pass)
+17:02:01 POST /v1/chat/completions → 200
+17:02:12 Request: 14756 prompt tokens (14756 reused, 0 computed in 0.0 s), 256 tokens in 10.3 s = 25.0 tok/s, 3.37 tokens per pass, 0 of 76 passes from the history (0.00 per pass)
+17:02:12 POST /v1/chat/completions → 200
+17:02:12 POST /v1/messages/count_tokens → 200
+17:02:12 POST /v1/messages/count_tokens → 200
+17:02:12 POST /v1/messages/count_tokens → 200
+17:02:12 POST /v1/messages/count_tokens → 200
+17:02:12 POST /v1/messages/count_tokens → 200
+17:02:12 POST /v1/messages/count_tokens → 200
+17:02:12 POST /v1/messages/count_tokens → 200
+17:02:12 POST /v1/messages/count_tokens → 200
+17:02:12 POST /v1/messages/count_tokens → 200
+Conversation of 14756 tokens not stashed: needs 0.4 GB, budget 12.0 GB (TONA_PROMPT_RAM_GB), free RAM 1.5 GB; further skips are not logged
+17:10:56 Request: 61793 prompt tokens (0 reused, 61793 computed in 507.8 s, new conversation (stashing 0 ms), checkpoint at 61767 (before the fixed end)), 256 tokens in 16.1 s = 15.9 tok/s, 3.28 tokens per pass, 0 of 78 passes from the history (0.00 per pass)
+17:10:56 POST /v1/chat/completions → 200
+17:11:12 Request: 61793 prompt tokens (61793 reused, 0 computed in 0.1 s), 256 tokens in 16.0 s = 16.0 tok/s, 3.28 tokens per pass, 0 of 78 passes from the history (0.00 per pass)
+17:11:12 POST /v1/chat/completions → 200
+17:11:28 Request: 61793 prompt tokens (61793 reused, 0 computed in 0.1 s), 256 tokens in 16.0 s = 16.0 tok/s, 3.28 tokens per pass, 0 of 78 passes from the history (0.00 per pass)
+17:11:28 POST /v1/chat/completions → 200
+17:11:44 Request: 61793 prompt tokens (61793 reused, 0 computed in 0.0 s), 256 tokens in 16.0 s = 16.0 tok/s, 3.28 tokens per pass, 0 of 78 passes from the history (0.00 per pass)
+17:11:44 POST /v1/chat/completions → 200

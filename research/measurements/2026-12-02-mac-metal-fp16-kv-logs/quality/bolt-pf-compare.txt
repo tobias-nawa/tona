@@ -1,0 +1,2 @@
+Prefill Text 0 (9970 tokens from pos 30): mean d(-log p) -0.000198 [-0.000831, +0.000415], max |d| 0.568355, |d|>0.01: 2431, rule 3 (<0.005): pass
+Prefill Text 1 (9970 tokens from pos 30): mean d(-log p) -0.000112 [-0.000790, +0.000610], max |d| 0.611687, |d|>0.01: 2542, rule 3 (<0.005): pass
