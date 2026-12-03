@@ -48,7 +48,14 @@ std::string expand_sources(const std::filesystem::path& dir) {
             continue;
         }
         const std::string name = m[1];
-        out += name == "quant_tables.metal" ? tables_msl(dir / "../../../model/quant_tables.h") : slurp(dir / name);
+        if (name == "quant_tables.metal")
+            out += tables_msl(dir / "../../../gguf/quant_tables.h");
+        else if (name == "quant_tables_iq2xs.metal")
+            out += tables_msl(dir / "../../../gguf/quant_tables_iq2xs.h");
+        else if (name == "quant_tables_iq1s.metal")
+            out += tables_msl(dir / "../../../gguf/quant_tables_iq1s.h");
+        else
+            out += slurp(dir / name);
     }
     return out;
 }
