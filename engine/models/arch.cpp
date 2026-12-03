@@ -16,12 +16,13 @@ struct ArchRow {
 };
 
 // The one table of architectures: a new architecture adds one row here
-constexpr std::array<ArchRow, 5> ARCHS{{
+constexpr std::array<ArchRow, 6> ARCHS{{
     {ArchId::Qwen4Exp, "qwen4exp", {RecurrentKind::DeltaNet, false, true, false, true, false}},
     {ArchId::Qwen35Moe, "qwen35moe", {RecurrentKind::DeltaNet, true, false, false, false, true}},
     {ArchId::NemotronHMoe, "nemotron_h_moe", {RecurrentKind::Mamba2, true, false, true, false, false}},
     {ArchId::Inkling2Loop, "inkling2_loop", {RecurrentKind::ShortConv, true, false, false, false, false}},
     {ArchId::Kolibri1, "kolibri1", {RecurrentKind::None, true, true, false, false, false}},
+    {ArchId::Mistral3, "mistral3", {RecurrentKind::None, true, false, false, false, false}},
 }};
 
 const ArchRow& row(ArchId id) {

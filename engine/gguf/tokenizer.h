@@ -36,6 +36,8 @@ public:
 
     int32_t n_vocab() const { return (int32_t)tokens_.size(); }
     int32_t eos() const { return eos_; }
+    int32_t bos() const { return bos_; }
+    bool add_bos() const { return add_bos_; }
     int32_t find(const std::string& text) const;  // -1 if there is no such token text
 
 private:
@@ -49,7 +51,9 @@ private:
     std::vector<int32_t> special_;                    // by text length, descending
     SplitFn split_ = nullptr;
     bool ignore_merges_ = false;
+    bool add_bos_ = false;
     int32_t eos_ = -1;
+    int32_t bos_ = -1;
 };
 
 }  // namespace tona

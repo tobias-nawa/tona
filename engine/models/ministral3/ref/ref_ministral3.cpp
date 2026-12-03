@@ -1,0 +1,91 @@
+#include "models/ministral3/ref/ref_ministral3.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "models/ref/ref_ops.h"
+
+namespace tona::ref {
+
+namespace {
+
+std::vector<float> mv(const TensorInfo& w, const std::vector<float>& x) {
+    std::vector<float> y((size_t)w.dims[1], 0.0f);
+    matvec(w, x.data(), y.data());
+    return y;
+}
+
+std::vector<float> rmsn(std::vector<float> x, const TensorInfo& w, float eps) {
+    const std::vector<float> wt = dequant(w, 0, (int64_t)x.size());
+    rms_norm(x.data(), (int64_t)x.size(), eps, wt.data());
+    return x;
+}
+
+}  // namespace
+
+Mistral3Oracle::Mistral3Oracle(const Mistral3Model& m) : m_(m), h_(m.hp()), inv_freq_(h_.yarn_inv_freqs()) { reset(); }
+
+void Mistral3Oracle::reset() {
+    pos_ = 0;
+    kc_.assign(h_.n_layer, {});
+    vc_.assign(h_.n_layer, {});
+}
+
+// NORM (interleaved) RoPE: pairs (2i, 2i+1) rotated by pos * inv_freq_[i], plus optional Llama-4 query scale.
+void Mistral3Oracle::apply_rope_norm(float* v, uint32_t n_heads, int64_t pos, float q_scale) const {
+    const uint32_t half = h_.n_rot / 2;
+    for (uint32_t h = 0; h < n_heads; ++h) {
+        float* p = v + (size_t)h * h_.head_dim;
+        for (uint32_t i = 0; i < half; ++i) {
+            const double ang = (double)pos * inv_freq_[i];
+            const float c = (float)std::cos(ang) * q_scale;
+            const float s = (float)std::sin(ang) * q_scale;
+            const size_t idx = (size_t)i * 2;
+            const float x0 = p[idx], x1 = p[idx + 1];
+            p[idx] = x0 * c - x1 * s;
+            p[idx + 1] = x0 * s + x1 * c;
+        }
+        if (q_scale != 1.0f) {
+            for (uint32_t d = h_.n_rot; d < h_.head_dim; ++d) p[d] *= q_scale;
+        }
+    }
+}
+
+std::vector<float> Mistral3Oracle::attention(uint32_t l, const std::vector<float>& x) {
+    const Mistral3Layer& L = m_.layers()[l];
+    std::vector<float> q = mv(*L.attn_q, x);
+    std::vector<float> k = mv(*L.attn_k, x);
+    const std::vector<float> v = mv(*L.attn_v, x);
+    apply_rope_norm(q.data(), h_.n_head, pos_, h_.llama4_attn_scale(pos_));
+    apply_rope_norm(k.data(), h_.n_head_kv, pos_, 1.0f);
+
+    kc_[l].insert(kc_[l].end(), k.begin(), k.end());
+    vc_[l].insert(vc_[l].end(), v.begin(), v.end());
+
+    std::vector<int64_t> cells((size_t)pos_ + 1);
+    for (int64_t t = 0; t <= pos_; ++t) cells[(size_t)t] = t;
+    const AttendShape shape{h_.n_head, h_.n_head_kv, h_.head_dim};
+    const std::vector<float> ctx = attend_cells(shape, q.data(), kc_[l], vc_[l], cells);
+    return mv(*L.attn_output, ctx);
+}
+
+std::vector<float> Mistral3Oracle::ffn(uint32_t l, const std::vector<float>& x) const {
+    const Mistral3Layer& L = m_.layers()[l];
+    return swiglu_expert(*L.ffn_gate, *L.ffn_up, *L.ffn_down, x.data(), 0);
+}
+
+std::vector<float> Mistral3Oracle::step(int32_t token, Trace* trace) {
+    std::vector<float> x = dequant(*m_.tok_embd(), token, h_.d);
+    for (uint32_t l = 0; l < h_.n_layer; ++l) {
+        const Mistral3Layer& L = m_.layers()[l];
+        const std::vector<float> ao = attention(l, rmsn(x, *L.attn_norm, h_.rms_eps));
+        for (uint32_t i = 0; i < h_.d; ++i) x[i] += ao[i];
+        const std::vector<float> fo = ffn(l, rmsn(x, *L.ffn_norm, h_.rms_eps));
+        for (uint32_t i = 0; i < h_.d; ++i) x[i] += fo[i];
+        if (trace) trace->residual.push_back(x);
+    }
+    ++pos_;
+    return mv(*m_.output(), rmsn(x, *m_.output_norm(), h_.rms_eps));
+}
+
+}  // namespace tona::ref

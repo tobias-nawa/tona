@@ -325,6 +325,12 @@ void split_around(std::string_view text, const Frag& f, const std::string& st, i
     }
 }
 
+void read_bos(const Gguf& g, bool& add_bos, int32_t& bos) {
+    add_bos = g.has("tokenizer.ggml.add_bos_token") && std::get<bool>(g.kv().at("tokenizer.ggml.add_bos_token").v);
+    if (g.has("tokenizer.ggml.bos_token_id")) bos = (int32_t)g.get_uint("tokenizer.ggml.bos_token_id");
+    if (add_bos && bos < 0) throw std::runtime_error("Tokenizer: add_bos_token = true without bos_token_id");
+}
+
 }  // namespace
 
 Tokenizer::Tokenizer(const Gguf& g) {
@@ -334,8 +340,7 @@ Tokenizer::Tokenizer(const Gguf& g) {
     const PreTokenizer& pt = pre_tokenizer_for(pre);
     split_ = pt.split;
     ignore_merges_ = pt.ignore_merges;
-    if (g.has("tokenizer.ggml.add_bos_token") && std::get<bool>(g.kv().at("tokenizer.ggml.add_bos_token").v))
-        throw std::runtime_error("Tokenizer: add_bos_token = true is not supported");
+    read_bos(g, add_bos_, bos_);
 
     tokens_ = string_array(g, "tokenizer.ggml.tokens");
     for (int64_t t : g.get_int_array("tokenizer.ggml.token_type")) types_.push_back((int32_t)t);

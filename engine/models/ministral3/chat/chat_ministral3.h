@@ -1,0 +1,35 @@
+// Chat format of Ministral 3 (mistral3): <s>, [SYSTEM_PROMPT]...[/SYSTEM_PROMPT],
+// [AVAILABLE_TOOLS]...[/AVAILABLE_TOOLS], [INST]...[/INST], assistant text + [TOOL_CALLS]name[ARGS]{...} + </s>,
+// [TOOL_RESULTS]...[/TOOL_RESULTS].
+#pragma once
+
+#include "models/chat/chat_format.h"
+
+namespace tona::server {
+
+class Mistral3Format final : public ChatFormat {
+public:
+    std::vector<ChatPiece> render_pieces(const std::vector<Message>& msgs, const json& tools, bool thinking,
+                                         const std::string& effort) const override;
+    std::unique_ptr<OutputParser> make_parser(bool thinking, const json& tools) const override;
+    std::string_view turn_start() const override { return "[INST]"; }
+    std::vector<std::string_view> stop_texts() const override { return {"</s>"}; }
+    std::string_view think_end() const override { return "[/THINK]"; }
+    std::string think_close(bool with_message) const override;
+    std::string forced_call(const std::string& name) const override;
+};
+
+class Mistral3Parser final : public OutputParser {
+public:
+    Mistral3Parser() = default;
+    std::vector<Event> feed(const std::string& piece) override;
+    std::vector<Event> finish() override;
+    bool truncated() const override { return truncated_; }
+
+private:
+    std::string buf_;
+    bool in_tools_ = false;
+    bool truncated_ = false;
+};
+
+}  // namespace tona::server
