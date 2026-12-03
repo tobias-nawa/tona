@@ -8,7 +8,12 @@
 #include <string>
 #include <thread>
 
+#include "models/chat/chat_format.h"
+#include "models/model_registry.h"
 #include "server/server_context.h"
+#include "server/tests/preempt_fixture.h"
+#include "testing/lilicorr_fixture.h"
+#include "testing/test_support.h"
 
 using namespace tona::server;
 
@@ -222,6 +227,43 @@ void test_watermark_detect_triggers_on_demand_load() {
     check(loads == 1 && r && r->status == 503, "/v1/watermark/detect loads on demand via lifecycle lease");
 }
 
+void test_loaded_chat_and_messages_routes() {
+    tona::test::TempDir dir("lifecycle_routes");
+    const std::string path = tona::test::lc::write_tiny_bolt(dir, "tiny.gguf");
+    TestServer ts;
+    ModelSlot& slot = ts.ctx.active();
+    slot.model = tona::load_model(path);
+    slot.chat = &tona::server::chat_format(slot.model->chat_family());
+    slot.tok = std::make_unique<tona::Tokenizer>(slot.model->gguf());
+    slot.backend = std::make_unique<tona::test::preempt::PreemptBackend>(2, tona::test::lc::VOCAB, 128, false);
+    const tona::backend::BackendBase* base = slot.backend.get();
+    check(base->modality() == tona::backend::Modality::Text, "TextBackend reports Text modality");
+    slot.gen = std::make_unique<Generator>(*slot.model, *slot.backend, nullptr, *slot.tok, *slot.chat);
+    slot.engine = std::make_unique<Engine>(*slot.gen, *slot.tok);
+    ts.ctx.ready = true;
+    ts.start();
+
+    httplib::Client cli("127.0.0.1", ts.port);
+    const std::string ant_plain = R"({"model":"default","max_tokens":2,"messages":[{"role":"user","content":"hi"}]})";
+    const std::string ant_stream =
+        R"({"model":"default","max_tokens":2,"stream":true,"messages":[{"role":"user","content":"hi"}]})";
+    const std::string oai_plain = R"({"model":"default","max_tokens":2,"messages":[{"role":"user","content":"hi"}]})";
+    const std::string oai_stream =
+        R"({"model":"default","max_tokens":2,"stream":true,"messages":[{"role":"user","content":"hi"}]})";
+
+    auto r_cnt = cli.Post("/v1/messages/count_tokens", ant_plain, "application/json");
+    check(r_cnt && r_cnt->status == 200, "/v1/messages/count_tokens succeeds on loaded slot");
+    auto r_ap = cli.Post("/v1/messages", ant_plain, "application/json");
+    check(r_ap && r_ap->status == 200, "/v1/messages plain succeeds on loaded slot");
+    auto r_as = cli.Post("/v1/messages", ant_stream, "application/json");
+    check(r_as && r_as->status == 200, "/v1/messages stream succeeds on loaded slot");
+    auto r_op = cli.Post("/v1/chat/completions", oai_plain, "application/json");
+    check(r_op && r_op->status == 200, "/v1/chat/completions plain succeeds on loaded slot");
+    auto r_os = cli.Post("/v1/chat/completions", oai_stream, "application/json");
+    check(r_os && r_os->status == 200, "/v1/chat/completions stream succeeds on loaded slot");
+    slot.reset_runtime();
+}
+
 }  // namespace
 
 int main() {
@@ -230,6 +272,7 @@ int main() {
         test_on_demand_status_health_models_and_admin();
         test_loading_503_and_acquire_request_lease();
         test_watermark_detect_triggers_on_demand_load();
+        test_loaded_chat_and_messages_routes();
         return fails ? 1 : 0;
     } catch (const std::exception& e) {
         std::printf("exception: %s\n", e.what());
