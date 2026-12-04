@@ -48,7 +48,7 @@ public:
         : w_(dev_, m.gguf()),
           run_(dev_, w_, m, {o.max_ctx > 0 ? o.max_ctx : 8192, seqs_from_env(), chunk_from_env(), o.drafter}),
           max_ctx_(o.max_ctx > 0 ? o.max_ctx : 8192),
-          vocab_(m.hp().vocab) {
+          vocab_(m.hp().vocab_real) {
         if (o.mtp) unsupported("an MTP head file");
         run_.set_batch_multi(batch_multi_from_env());
         dev_.keepalive_reads(w_.buffers());

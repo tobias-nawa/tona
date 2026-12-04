@@ -60,7 +60,7 @@ Runner::Runner(Device& dev, Weights& w, const Inkling2LoopModel& m, const Runner
       pass_(dev, w, m, cfg.max_ctx, cfg.chunk),
       layout_(layout_of(m.hp(), pass_)),
       max_ctx_(cfg.max_ctx),
-      vocab_(m.hp().vocab),
+      vocab_(m.hp().vocab_real),
       chunk_(cfg.chunk) {
     logits_ = dev.floats((uint64_t)BMAX * backend::SMAX * vocab_);
     for (int i = 0; i < cfg.seqs; i++) {
@@ -68,8 +68,8 @@ Runner::Runner(Device& dev, Weights& w, const Inkling2LoopModel& m, const Runner
         slots_.back()->st = pass_.make_state();
     }
     if (cfg.drafter) {
-        dspark_ =
-            std::make_unique<DSpark>(dev_, *cfg.drafter, max_ctx_, (int64_t)m.hp().vocab_real, (int64_t)vocab_, chunk_);
+        dspark_ = std::make_unique<DSpark>(dev_, *cfg.drafter, max_ctx_, (int64_t)m.hp().vocab_real,
+                                           (int64_t)m.hp().vocab, chunk_);
         pass_.set_feat_targets(dspark_->target_layers());
     }
 }

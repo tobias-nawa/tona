@@ -232,7 +232,7 @@ double rel_dev(const float* a, const float* b, size_t n) {
 }
 
 void check_oracle_and_widths(const tona::Inkling2LoopModel& model, tona::backend::Backend& be) {
-    const size_t V = model.hp().vocab, VR = model.hp().vocab_real;
+    const size_t V = model.hp().vocab_real, VR = model.hp().vocab_real;
     const int N = 64;
     std::vector<int32_t> seq(N);
     for (int i = 0; i < N; i++) seq[i] = (i * 13 + 3) % (int)VR;
@@ -240,22 +240,19 @@ void check_oracle_and_widths(const tona::Inkling2LoopModel& model, tona::backend
     tona::ref::Inkling2Oracle oracle(model);
     be.reset();
     std::vector<std::vector<float>> w1(N);
-    int top1_ok = 0, pad_bad = 0;
+    int top1_ok = 0;
     double worst_rel = 0.0;
     for (int i = 0; i < N; i++) {
         const float* lg = be.forward(&seq[i], 1);
         be.commit(1);
         w1[i].assign(lg, lg + V);
-        for (size_t j = VR; j < V; j++)
-            if (!std::isinf(lg[j]) || lg[j] > 0.0f) pad_bad++;
         const std::vector<float> ref = oracle.step(seq[i]);
         top1_ok += argmax(lg, VR) == argmax(ref.data(), VR);
         worst_rel = std::max(worst_rel, rel_dev(lg, ref.data(), VR));
     }
-    printf("  oracle: %d/%d top-1 equal, worst rel dev %.2e, pad_bad=%d\n", top1_ok, N, worst_rel, pad_bad);
+    printf("  oracle: %d/%d top-1 equal, worst rel dev %.2e\n", top1_ok, N, worst_rel);
     EXPECT(top1_ok == N);
     EXPECT(worst_rel < 5e-3);
-    EXPECT(pad_bad == 0);
 
     be.reset();
     std::mt19937 rng(7);
@@ -283,7 +280,7 @@ void check_oracle_and_widths(const tona::Inkling2LoopModel& model, tona::backend
 }
 
 void check_prefill_and_multislot(const tona::Inkling2LoopModel& model, tona::backend::Backend& be) {
-    const size_t V = model.hp().vocab, VR = model.hp().vocab_real;
+    const size_t V = model.hp().vocab_real, VR = model.hp().vocab_real;
     const int N = 64, P = 56;
     std::vector<int32_t> seq0(N), seq1(N);
     for (int i = 0; i < N; i++) seq0[i] = (i * 13 + 3) % (int)VR, seq1[i] = (i * 19 + 7) % (int)VR;

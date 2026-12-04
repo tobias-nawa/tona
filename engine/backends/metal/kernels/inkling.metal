@@ -146,44 +146,134 @@ kernel void inkling_clip_rows(device float* x [[buffer(0)]], device const float*
     for (uint i = tid; i < P.dim; i += 256u) xr[i] *= f;
 }
 
-static inline float ink_rel_bias(device const float* rel_bias, device const float* rh, uint dist, uint extent, uint rel,
-                                 uint lane) {
-    if (dist >= extent) return 0.0f;
-    device const float* rb = rel_bias + ulong(dist) * rel;
-    float acc = 0.0f;
-    for (uint i = lane; i < rel; i += 32u) acc += rb[i] * rh[i];
-    return simd_sum(acc);
-}
-
 struct InkKvBufs {
     device const half* kv;
     device const float* kb;
     device const float* vb;
 };
 
-struct InkKvLoc {
+// Vectorized hd=128 K/V load from f16 cache (p < pos0) or current-pass f32 buffer (rounded to half for width identity)
+struct InkKv4 {
+    float4 k, v;
+};
+
+static inline InkKv4 ink_load_kv4(InkKvBufs B, constant InklingAttnParams& P, uint p, uint kvh, uint lane) {
+    if (p < P.pos0) {
+        const ulong slot = P.local ? ulong(p % P.rcap) : ulong(p);
+        const ulong base = slot * 2u * P.nkv;
+        return {float4(((device const half4*)(B.kv + (base + kvh) * 128u))[lane]),
+                float4(((device const half4*)(B.kv + (base + P.nkv + kvh) * 128u))[lane])};
+    }
+    const ulong row = (ulong(p - P.pos0) * P.nkv + kvh) * 128u;
+    return {float4(half4(((device const float4*)(B.kb + row))[lane])),
+            float4(half4(((device const float4*)(B.vb + row))[lane]))};
+}
+
+// Deterministic Split-K decode attention stage 1 (hd = 128): one threadgroup per (part, kv_head, token).
+// Part size depends only on each token's own window length n = pos - c0 + 1, keeping widths 1..8 bit-identical.
+kernel void inkling_attend_part(device const float* q [[buffer(0)]], device const float* r [[buffer(1)]],
+                                device const float* sink [[buffer(2)]], device const float* rel_bias [[buffer(3)]],
+                                device const half* kv [[buffer(4)]], device const float* k_buf [[buffer(5)]],
+                                device const float* v_buf [[buffer(6)]], device float* part [[buffer(7)]],
+                                constant InklingAttnParams& P [[buffer(8)]], uint3 tg [[threadgroup_position_in_grid]],
+                                uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
+    const uint part_idx = tg.x, kvh = tg.y, b = tg.z, h = kvh * (P.nh / P.nkv) + sg;
+    const uint pos = P.pos0 + b;
+    const uint c0 = (P.local && pos + 1u > P.win) ? (pos + 1u - P.win) : 0u;
+    const uint ps = ink_attn_part_size(pos - c0 + 1u), p0 = c0 + part_idx * ps;
+    if (p0 > pos) return;
+    const uint p1 = min(pos + 1u, p0 + ps);
+    const float4 q0 = ((device const float4*)(q + (ulong(b) * P.nh + h) * 128u))[lane];
+    const float rh = lane < P.rel ? r[(ulong(b) * P.nh + h) * P.rel + lane] : 0.0f;
+    const float sink_h = sink[ulong(b) * P.nh + h];
+    float m = -INFINITY, l = 0.0f;
+    float4 a0 = float4(0.0f);
+    for (uint p = p0; p < p1; ++p) {
+        const uint dist = pos - p;
+        const float rb_v = (dist < P.extent && lane < P.rel) ? rel_bias[ulong(dist) * P.rel + lane] * rh : 0.0f;
+        const float bias = simd_sum(rb_v);
+        const InkKv4 kv4 = ink_load_kv4({kv, k_buf, v_buf}, P, p, kvh, lane);
+        const float s = simd_sum(dot(q0, kv4.k)) * P.scale + (bias - sink_h);
+        const float mn = max(m, s), corr = exp(m - mn), w = exp(s - mn);
+        l = l * corr + w;
+        a0 = a0 * corr + w * kv4.v;
+        m = mn;
+    }
+    device float* out = part + ((ulong(b) * P.nh + h) * P.parts + part_idx) * 130u;
+    for (uint j = 0; j < 4u; ++j) out[4u * lane + j] = a0[j];
+    if (lane == 0u) out[128u] = m, out[129u] = l;
+}
+
+// Deterministic Split-K decode attention stage 2 (hd = 128): combines parts 0..parts-1 plus sink key (m=0, l=1, v=0).
+kernel void inkling_attend_join(device const float* part [[buffer(0)]], device float* o [[buffer(1)]],
+                                constant InklingAttnParams& P [[buffer(2)]], uint2 tg [[threadgroup_position_in_grid]],
+                                uint d [[thread_index_in_threadgroup]]) {
+    const uint h = tg.x, b = tg.y, pos = P.pos0 + b;
+    const uint c0 = (P.local && pos + 1u > P.win) ? (pos + 1u - P.win) : 0u;
+    const uint n = pos - c0 + 1u, ps = ink_attn_part_size(n), parts = (n + ps - 1u) / ps;
+    device const float* ph = part + (ulong(b) * P.nh + h) * P.parts * 130u;
+    float mx = 0.0f;
+    for (uint p = 0; p < parts; ++p) mx = max(mx, ph[p * 130u + 128u]);
+    float sum = exp(0.0f - mx), acc = 0.0f;
+    for (uint p = 0; p < parts; ++p) {
+        const float w = exp(ph[p * 130u + 128u] - mx);
+        sum += w * ph[p * 130u + 129u];
+        acc += w * ph[p * 130u + d];
+    }
+    o[(ulong(b) * P.nh + h) * 128u + d] = acc / sum;
+}
+
+// Vectorized prefill / fallback causal relative-position bias + sink attention (hd = 128 fast path)
+kernel void inkling_attend_128(device const float* q [[buffer(0)]], device const float* r [[buffer(1)]],
+                               device const float* sink [[buffer(2)]], device const float* rel_bias [[buffer(3)]],
+                               device const half* kv [[buffer(4)]], device const float* k_buf [[buffer(5)]],
+                               device const float* v_buf [[buffer(6)]], device float* o [[buffer(7)]],
+                               constant InklingAttnParams& P [[buffer(8)]], uint2 tg [[threadgroup_position_in_grid]],
+                               uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
+    const uint b = tg.x, kvh = tg.y, h = kvh * (P.nh / P.nkv) + sg;
+    const uint pos = P.pos0 + b;
+    const uint c0 = (P.local && pos + 1u > P.win) ? (pos + 1u - P.win) : 0u;
+    const float rh = lane < P.rel ? r[(ulong(b) * P.nh + h) * P.rel + lane] : 0.0f;
+    const float sink_h = sink[ulong(b) * P.nh + h];
+    const float4 q0 = ((device const float4*)(q + (ulong(b) * P.nh + h) * 128u))[lane];
+    float m = 0.0f, l = 1.0f;
+    float4 a0 = float4(0.0f);
+    for (uint p = c0; p <= pos; ++p) {
+        const uint dist = pos - p;
+        const float rb_v = (dist < P.extent && lane < P.rel) ? rel_bias[ulong(dist) * P.rel + lane] * rh : 0.0f;
+        const float bias = simd_sum(rb_v);
+        const InkKv4 kv4 = ink_load_kv4({kv, k_buf, v_buf}, P, p, kvh, lane);
+        const float s = simd_sum(dot(q0, kv4.k)) * P.scale + (bias - sink_h);
+        const float mn = max(m, s), corr = exp(m - mn), w = exp(s - mn);
+        l = l * corr + w;
+        a0 = a0 * corr + w * kv4.v;
+        m = mn;
+    }
+    ((device float4*)(o + (ulong(b) * P.nh + h) * 128u))[lane] = a0 * (1.0f / l);
+}
+
+struct InkGenLoc {
     uint p, kvh, n_vec, lane;
 };
 
-static inline float ink_load_kv(InkKvBufs B, constant InklingAttnParams& P, InkKvLoc L, thread const float* qv,
-                                thread float* vv) {
-    float dot = 0.0f;
+static inline float ink_load_kv_gen(InkKvBufs B, constant InklingAttnParams& P, InkGenLoc L, thread const float* qv,
+                                    thread float* vv) {
     const bool cached = L.p < P.pos0;
     const ulong slot = P.local ? ulong(L.p % P.rcap) : ulong(L.p);
-    const ulong base = slot * 2u * P.nkv;
-    const ulong row = (ulong(L.p - P.pos0) * P.nkv + L.kvh) * P.hd;
-    device const half* kh = B.kv + (base + L.kvh) * P.hd;
-    device const half* vh = B.kv + (base + P.nkv + L.kvh) * P.hd;
+    const ulong base = slot * 2u * P.nkv, row = (ulong(L.p - P.pos0) * P.nkv + L.kvh) * P.hd;
+    float dot = 0.0f;
     for (uint v = 0; v < L.n_vec; ++v) {
         const uint d = L.lane + v * 32u;
-        const float kd = d < P.hd ? (cached ? float(kh[d]) : float(half(B.kb[row + d]))) : 0.0f;
-        vv[v] = d < P.hd ? (cached ? float(vh[d]) : float(half(B.vb[row + d]))) : 0.0f;
+        const float kd =
+            d < P.hd ? (cached ? float(B.kv[(base + L.kvh) * P.hd + d]) : float(half(B.kb[row + d]))) : 0.0f;
+        vv[v] =
+            d < P.hd ? (cached ? float(B.kv[(base + P.nkv + L.kvh) * P.hd + d]) : float(half(B.vb[row + d]))) : 0.0f;
         dot += qv[v] * kd;
     }
     return simd_sum(dot);
 }
 
-// Causal relative-position bias + sink attention over f16 KV cache (local ring or global)
+// Generic-head-dim causal relative-position bias + sink attention (for hd != 128 synthetic tests)
 kernel void inkling_attend(device const float* q [[buffer(0)]], device const float* r [[buffer(1)]],
                            device const float* sink [[buffer(2)]], device const float* rel_bias [[buffer(3)]],
                            device const half* kv [[buffer(4)]], device const float* k_buf [[buffer(5)]],
@@ -191,11 +281,10 @@ kernel void inkling_attend(device const float* q [[buffer(0)]], device const flo
                            constant InklingAttnParams& P [[buffer(8)]], uint2 tg [[threadgroup_position_in_grid]],
                            uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
     const uint b = tg.x, kvh = tg.y, h = kvh * (P.nh / P.nkv) + sg;
-    const uint pos = P.pos0 + b;
-    const uint c0 = (P.local && pos + 1u > P.win) ? (pos + 1u - P.win) : 0u;
+    const uint pos = P.pos0 + b, c0 = (P.local && pos + 1u > P.win) ? (pos + 1u - P.win) : 0u;
     const uint n_vec = (P.hd + 31u) / 32u;
     device const float* qh = q + (ulong(b) * P.nh + h) * P.hd;
-    device const float* rh = r + (ulong(b) * P.nh + h) * P.rel;
+    const float rh = lane < P.rel ? r[(ulong(b) * P.nh + h) * P.rel + lane] : 0.0f;
     const float sink_h = sink[ulong(b) * P.nh + h];
     float qv[8], acc[8];
     for (uint v = 0; v < n_vec; ++v) {
@@ -203,23 +292,22 @@ kernel void inkling_attend(device const float* q [[buffer(0)]], device const flo
         qv[v] = d < P.hd ? qh[d] : 0.0f;
         acc[v] = 0.0f;
     }
-    // Sink key (logit 0, value 0) initialized directly in online softmax state
     float m = 0.0f, l = 1.0f;
     for (uint p = c0; p <= pos; ++p) {
-        const float bias = ink_rel_bias(rel_bias, rh, pos - p, P.extent, P.rel, lane);
+        const uint dist = pos - p;
+        const float rb_v = (dist < P.extent && lane < P.rel) ? rel_bias[ulong(dist) * P.rel + lane] * rh : 0.0f;
+        const float bias = simd_sum(rb_v);
         float vv[8];
-        const float dot = ink_load_kv({kv, k_buf, v_buf}, P, {p, kvh, n_vec, lane}, qv, vv);
+        const float dot = ink_load_kv_gen({kv, k_buf, v_buf}, P, {p, kvh, n_vec, lane}, qv, vv);
         const float s = dot * P.scale + (bias - sink_h);
         const float mn = max(m, s), corr = exp(m - mn), w = exp(s - mn);
-        l = l * corr + w;
+        l = l * corr + w, m = mn;
         for (uint v = 0; v < n_vec; ++v) acc[v] = acc[v] * corr + w * vv[v];
-        m = mn;
     }
     device float* oh = o + (ulong(b) * P.nh + h) * P.hd;
-    const float inv = 1.0f / l;
     for (uint v = 0; v < n_vec; ++v) {
         const uint d = lane + v * 32u;
-        if (d < P.hd) oh[d] = acc[v] * inv;
+        if (d < P.hd) oh[d] = acc[v] / l;
     }
 }
 
@@ -303,12 +391,12 @@ kernel void inkling_copy(device const float* src [[buffer(0)]], device float* ds
     if (i < n) dst[i] = src[i];
 }
 
-kernel void inkling_softcap(device float* logits [[buffer(0)]], constant InklingSoftcapParams& P [[buffer(1)]],
-                            uint idx [[thread_position_in_grid]]) {
-    if (idx >= P.nb * P.vocab) return;
-    const uint i = idx % P.vocab;
-    if (i >= P.vocab_real)
-        logits[idx] = -INFINITY;
-    else if (P.cap != 0.0f)
-        logits[idx] = P.cap * tanh(logits[idx] / P.cap);
+// Softcap and pack [nb][vocab] padded LM-head logits into [nb][vocab_real] unpadded output (in-place when vocab ==
+// vocab_real)
+kernel void inkling_softcap(device const float* src [[buffer(0)]], device float* dst [[buffer(1)]],
+                            constant InklingSoftcapParams& P [[buffer(2)]], uint idx [[thread_position_in_grid]]) {
+    if (idx >= P.nb * P.vocab_real) return;
+    const uint t = idx / P.vocab_real, i = idx % P.vocab_real;
+    const float v = src[ulong(t) * P.vocab + i];
+    dst[idx] = P.cap != 0.0f ? P.cap * tanh(v / P.cap) : v;
 }

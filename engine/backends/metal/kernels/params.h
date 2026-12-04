@@ -275,8 +275,14 @@ struct InklingClipParams {
     float thresh;
 };
 
+TONA_CONST uint INK_ATTN_PARTS = 64;
+static inline uint ink_attn_part_size(uint n) {
+    const uint s = ((n + INK_ATTN_PARTS - 1) / INK_ATTN_PARTS + 31) / 32 * 32;
+    return s > 32 ? s : 32;
+}
+
 struct InklingAttnParams {
-    uint nh, nkv, hd, rel, extent, win, rcap, pos0, nb, local;
+    uint nh, nkv, hd, rel, extent, win, rcap, pos0, nb, local, parts;
     float scale;
 };
 
