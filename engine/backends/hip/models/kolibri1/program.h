@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 #include "backends/hip/runtime/arch_program.h"
@@ -34,7 +35,7 @@ private:
     struct Bufs {
         float *R = nullptr, *xn = nullptr, *y = nullptr;
         Q8Vec qxn{};
-        float *t_q = nullptr, *t_k = nullptr, *t_v = nullptr, *t_o = nullptr;
+        float *t_q = nullptr, *t_k = nullptr, *t_v = nullptr, *t_o = nullptr, *attn_part = nullptr;
         Q8Vec q_o{};
         uint8_t* q_route = nullptr;
         uint8_t* pool_mask = nullptr;
@@ -61,7 +62,7 @@ private:
     void layer_dense_ffn(uint32_t l, const Kolibri1Layer& S);
     void layer_moe(uint32_t l, uint32_t ord, const Kolibri1Layer& S);
     void set_route_policy(uint32_t ord, const MoeWeights& W);
-    const void* router_weights(uint32_t ord);
+    std::pair<const void*, uint32_t> router_weights(uint32_t ord);
     void shared(uint32_t l, uint32_t ord, const MoeWeights& S);
     void head();
 
@@ -72,7 +73,7 @@ private:
     const Dims dm_;
     Bufs b_;
     Kolibri1PfRes* res_ = nullptr;
-    std::vector<const void*> router_dev_;
+    std::vector<std::pair<const void*, uint32_t>> router_dev_;
     std::vector<uint8_t*> sparse_kv_;
     std::vector<uint8_t*> sparse_blk_;
     std::vector<float*> sparse_raw_;

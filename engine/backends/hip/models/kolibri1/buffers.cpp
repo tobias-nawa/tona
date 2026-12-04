@@ -15,7 +15,7 @@ void Kolibri1Program::alloc_buffers() {
     setup_kv();
     alloc_moe_buffers();
     const uint32_t n_moe = h_.n_layer - h_.n_dense;
-    router_dev_.assign(n_moe, nullptr);
+    router_dev_.assign(n_moe, {nullptr, 0});
     sparse_kv_.assign(h_.n_layer, nullptr);
     sparse_blk_.assign(h_.n_layer, nullptr);
     sparse_raw_.assign(h_.n_layer, nullptr);
@@ -34,6 +34,7 @@ void Kolibri1Program::alloc_attn_buffers() {
     b_.t_k = g_.alloc_b((size_t)s.nkv * s.hd);
     b_.t_v = g_.alloc_b((size_t)s.nkv * s.hd);
     b_.t_o = g_.alloc_b((size_t)s.nh * s.hd);
+    b_.attn_part = g_.alloc_b((size_t)s.nh * 32 * (s.hd + 2));  // kKolibriSpl = 32 Split-K partials
     b_.q_o = g_.alloc_q8_b((size_t)s.nh * s.hd);
     // Routing Q (up to 12 NVFP4 heads per token), pool mask, scores, and selected cell indices (per-token row stride)
     g_.sstride_ = g_.max_ctx_;

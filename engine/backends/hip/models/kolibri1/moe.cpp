@@ -1,5 +1,6 @@
 // Kolibri 1.1 MoE layers: raw-logit sigmoid+bias router (no renormalization, scale 1.0), SwiGLU routed experts
 // through Mega's expert cache / CPU experts, and ungated shared expert.
+#include <cmath>
 #include <cstring>
 #include <stdexcept>
 
@@ -7,11 +8,35 @@
 #include "backends/hip/models/kolibri1/prefill.h"
 #include "backends/hip/models/kolibri1/program.h"
 #include "backends/hip/runtime/mega_util.h"
+#include "gguf/quant.h"
 
 namespace tona::gpu {
 
-const void* Kolibri1Program::router_weights(uint32_t ord) {
-    if (!router_dev_[ord]) router_dev_[ord] = g_.upload(*m_.moe_weights(ord).router);
+// F32 router weights (0.19 GB/pass across 48 layers) are converted to F16 on load (halves bandwidth, frees 94 MB VRAM,
+// and keeps 10 mantissa bits for exact top-6 routing).
+std::pair<const void*, uint32_t> Kolibri1Program::router_weights(uint32_t ord) {
+    if (router_dev_[ord].first) return router_dev_[ord];
+    const TensorInfo& t = *m_.moe_weights(ord).router;
+    if (t.type == 0 && t.data) {
+        const size_t n = t.elements();
+        std::vector<uint16_t> fp16(n);
+        bool ok = true;
+        for (size_t i = 0; i < n; ++i) {
+            float v = 0.0f;
+            std::memcpy(&v, t.data + i * sizeof(float), sizeof(float));
+            if (!std::isfinite(v) || std::fabs(v) > 65504.0f) {
+                ok = false;
+                break;
+            }
+            fp16[i] = tona::fp32_to_fp16(v);
+        }
+        if (ok) {
+            router_dev_[ord] = {pb_.dev_buf(fp16.data(), fp16.size() * sizeof(uint16_t)), 1u};
+            return router_dev_[ord];
+        }
+    }
+    const void* w = g_.upload(t);
+    router_dev_[ord] = {w, g_.weight_type(t, w)};
     return router_dev_[ord];
 }
 
@@ -50,10 +75,17 @@ void Kolibri1Program::layer_moe(uint32_t l, uint32_t ord, const Kolibri1Layer& S
     set_route_policy(ord, W);
     const uint32_t n_moe = h_.n_layer - h_.n_dense;
     const bool pre = g_.cpu_mode_ && g_.prefetch_n_ > 0 && ord + 1 < n_moe;
-    F.moe.router = pb_.pw(*W.router, router_weights(ord));
+    const auto [rw, rtype] = router_weights(ord);
+    const int64_t rin = (int64_t)W.router->dims[0], rrows = (int64_t)W.router->elements() / rin;
+    F.moe.router = PfW{rtype, rin, rrows, rw};
     pb_.mv_begin();
-    pb_.addw(*W.router, router_weights(ord), b_.xn, &b_.qxn, b_.router_out);
-    if (pre) pb_.addw(*m_.moe_weights(ord + 1).router, router_weights(ord + 1), b_.xn, &b_.qxn, b_.pred_out);
+    pb_.add({rtype, rin, rrows, rw, b_.xn, &b_.qxn, b_.router_out});
+    if (pre) {
+        const TensorInfo& nt = *m_.moe_weights(ord + 1).router;
+        const auto [nw, ntype] = router_weights(ord + 1);
+        const int64_t nin = (int64_t)nt.dims[0];
+        pb_.add({ntype, nin, (int64_t)nt.elements() / nin, nw, b_.xn, &b_.qxn, b_.pred_out});
+    }
     pb_.mv_end("router");
     if (g_.cpu_mode_)
         pb_.op(OP_HOST_WAIT,

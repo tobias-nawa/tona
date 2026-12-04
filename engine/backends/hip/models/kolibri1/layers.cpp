@@ -28,8 +28,9 @@ void Kolibri1Program::layer_sliding(uint32_t l, const Kolibri1Layer& S) {
     F.attn.q_norm = q_norm, F.attn.k_norm = k_norm;
     pb_.op(OP_KOLIBRI_SLIDING_PREP, {b_.t_q, (void*)q_norm, b_.t_k, (void*)k_norm, b_.t_v, ring}, {s.nh, s.nkv, s.rcap},
            {s.eps, s.base});
-    pb_.op(OP_KOLIBRI_SLIDING_ATTN, {b_.t_q, ring, b_.t_o, b_.q_o.q, b_.q_o.meta}, {s.nh, s.nkv, s.win, s.rcap},
+    pb_.op(OP_KOLIBRI_SLIDING_ATTN, {b_.t_q, ring, b_.attn_part}, {s.nh, s.nkv, s.win, s.rcap},
            {1.0f / std::sqrt((float)s.hd)});
+    pb_.op(OP_KOLIBRI_ATTN_MERGE, {b_.attn_part, b_.t_o, b_.q_o.q, b_.q_o.meta}, {s.nh, 0, s.win});
     const void* w_o = g_.upload(*W.o);
     F.attn.o = pb_.pw(*W.o, w_o);
     pb_.mv_begin();
@@ -74,14 +75,20 @@ void Kolibri1Program::layer_sparse(uint32_t l, const Kolibri1Layer& S) {
     const float* k_norm = owns ? g_.upload_f32(*W.k_norm) : nullptr;
     F.attn.q_norm = q_norm, F.attn.k_norm = k_norm;
     pb_.op(OP_KOLIBRI_SPARSE_PREP,
-           {b_.t_q, (void*)q_norm, owns ? b_.t_k : nullptr, (void*)k_norm, owns ? b_.t_v : nullptr, kv, raw},
-           {s.nh, s.nkv, owns ? 1 : 0, s.pblk + MEGA_BMAX}, {s.eps});
-    const int flags = (h_.is_pool_source[l] ? 1 : 0) | (owns ? 2 : 0);
-    pb_.op(OP_KOLIBRI_SPARSE_SCORE,
-           {b_.t_q, kv, blk, b_.pool_mask, b_.scores, b_.cells, b_.q_route, owns ? raw : nullptr},
-           {s.nh, s.nkv, flags, s.topk, s.pblk, s.pblks, s.max_blk, (int)g_.max_ctx_});
-    pb_.op(OP_KOLIBRI_SPARSE_ATTN, {b_.t_q, kv, b_.cells, b_.t_o, b_.q_o.q, b_.q_o.meta}, {s.nh, s.nkv},
+           {b_.t_q, (void*)q_norm, owns ? b_.t_k : nullptr, (void*)k_norm, owns ? b_.t_v : nullptr, kv, raw, b_.q_route,
+            owns ? blk : nullptr},
+           {s.nh, s.nkv, owns ? 1 : 0, s.pblk + MEGA_BMAX, s.pblk}, {s.eps});
+    if (h_.is_pool_source[l] && blk && b_.pool_mask) {
+        pb_.op(OP_KOLIBRI_POOL_SCORE, {blk, b_.pool_mask, b_.scores, b_.q_route},
+               {s.nh, s.nkv, s.pblk, s.pblks, s.max_blk, (int)g_.max_ctx_});
+        pb_.op(OP_KOLIBRI_POOL_SELECT, {b_.pool_mask, b_.scores}, {s.pblk, s.pblks, s.max_blk, (int)g_.max_ctx_});
+    }
+    pb_.op(OP_KOLIBRI_SPARSE_SCORE, {kv, b_.pool_mask, b_.scores, b_.q_route},
+           {s.nh, s.nkv, s.topk, s.pblk, s.max_blk, (int)g_.max_ctx_});
+    pb_.op(OP_KOLIBRI_SPARSE_SELECT, {b_.scores, b_.cells}, {s.topk, (int)g_.max_ctx_});
+    pb_.op(OP_KOLIBRI_SPARSE_ATTN, {b_.t_q, kv, b_.cells, b_.attn_part}, {s.nh, s.nkv},
            {1.0f / std::sqrt((float)s.hd)});
+    pb_.op(OP_KOLIBRI_ATTN_MERGE, {b_.attn_part, b_.t_o, b_.q_o.q, b_.q_o.meta}, {s.nh, 1, 0});
     const void* w_o = g_.upload(*W.o);
     F.attn.o = pb_.pw(*W.o, w_o);
     pb_.mv_begin();
