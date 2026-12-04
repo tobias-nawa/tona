@@ -27,7 +27,14 @@ std::string owner_only_text() {
 
 namespace {
 
-std::wstring wide(const std::string& s) { return std::filesystem::path(s).wstring(); }
+std::wstring wide(const std::string& s) {
+    if (s.empty()) return {};
+    const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
+    if (n <= 0) return {};
+    std::wstring w(static_cast<size_t>(n), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), w.data(), n);
+    return w;
+}
 
 // The SID of the user of this process, in a buffer that outlives the pointer into it
 bool current_user(std::vector<BYTE>& buf) {

@@ -275,6 +275,12 @@ void test_bash_lookup() {
            "\"\"C:\\Git\\bin\\bash.exe\" \"C:\\tona\\s.sh\"\"");
     EXPECT(in::with_separator("C:\\tona/work/x.bin", '\\') == "C:\\tona\\work\\x.bin");
     EXPECT(in::with_separator("C:\\tona/work", '/') == "C:/tona/work");
+    // Shared CommandLineToArgvW quoting helper
+    EXPECT(in::quote_win_arg("") == "\"\"");
+    EXPECT(in::quote_win_arg("plain") == "plain");
+    EXPECT(in::quote_win_arg(R"(a "b" c\)") == R"("a \"b\" c\\")");
+    EXPECT(in::join_win_cmdline({R"(C:\Program Files\tona.exe)", "--flag", "a b"}) ==
+           R"("C:\Program Files\tona.exe" --flag "a b")");
 }
 
 }  // namespace

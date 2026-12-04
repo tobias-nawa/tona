@@ -29,6 +29,37 @@ RunResult run(const std::string& cmd, const std::function<void(const std::string
 std::string quote(const std::string& s);
 // word for the shell that run() uses: single-quoted for sh, double-quoted for cmd.exe
 std::string shell_arg(const std::string& s);
+// Quoting matching Microsoft's CommandLineToArgvW rules for CreateProcess command lines
+inline std::string quote_win_arg(const std::string& arg) {
+    if (!arg.empty() && arg.find_first_of(" \t\n\v\"") == std::string::npos) return arg;
+    std::string out = "\"";
+    size_t slashes = 0;
+    for (const char c : arg) {
+        if (c == '\\') {
+            slashes++;
+        } else if (c == '"') {
+            out.append(slashes * 2 + 1, '\\');
+            out.push_back('"');
+            slashes = 0;
+        } else {
+            out.append(slashes, '\\');
+            out.push_back(c);
+            slashes = 0;
+        }
+    }
+    out.append(slashes * 2, '\\');
+    out.push_back('"');
+    return out;
+}
+
+inline std::string join_win_cmdline(const std::vector<std::string>& argv) {
+    std::string cmd;
+    for (size_t i = 0; i < argv.size(); i++) {
+        if (i > 0) cmd.push_back(' ');
+        cmd += quote_win_arg(argv[i]);
+    }
+    return cmd;
+}
 
 // Folder of the settings of a release installation: ~/.config/tona, on Windows %LOCALAPPDATA%\tona\config
 std::string config_dir();

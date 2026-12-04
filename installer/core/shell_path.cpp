@@ -33,11 +33,23 @@ std::string tilde(const std::string& path, const std::string& home) {
     return !h.empty() && p.starts_with(h + "/") ? "~" + p.substr(h.size()) : path;
 }
 
+// Escapes characters that have special meaning inside shell double quotes
+std::string escape_sh_dquote(const std::string& s) {
+    std::string out;
+    out.reserve(s.size());
+    for (const char c : s) {
+        if (c == '\\' || c == '"' || c == '$' || c == '`') out.push_back('\\');
+        out.push_back(c);
+    }
+    return out;
+}
+
 // "$HOME/.local/bin" below the home folder, so the profile still works if the folder moves
 std::string dir_expr(const std::string& dir, const std::string& home) {
     const std::string d = fs::path(dir).generic_string();
     const std::string h = fs::path(home).generic_string();
-    return !h.empty() && d.starts_with(h + "/") ? "$HOME" + d.substr(h.size()) : dir;
+    if (!h.empty() && d.starts_with(h + "/")) return "$HOME" + escape_sh_dquote(d.substr(h.size()));
+    return escape_sh_dquote(dir);
 }
 
 std::string read_text(const fs::path& p) {
@@ -180,6 +192,13 @@ bool on_path(const std::string& path_env, const std::string& dir) {
 
 std::vector<ProfileFile> add_to_path(const PathEnv& env, const std::string& dir, const LineFn& out) {
     std::vector<ProfileFile> failed;
+    if (dir.find_first_of("\r\n") != std::string::npos) {
+        for (const ProfileFile& p : profile_files(env)) {
+            out(std::format("Skipped {}: PATH directory contains a newline", tilde(p.file.string(), env.home)));
+            failed.push_back(p);
+        }
+        return failed;
+    }
     for (const ProfileFile& p : profile_files(env)) {
         const std::string shown = tilde(p.file.string(), env.home);
         std::error_code ec;

@@ -393,6 +393,34 @@ void test_win_cmdline_quoting() {
     // Plain .exe is not wrapped in cmd.exe
     const std::string exe = build_win_cmdline(R"(C:\Program Files\tona\claude.exe)", {"-p", "hello world"});
     EXPECT(exe == R"("C:\Program Files\tona\claude.exe" -p "hello world")");
+    // cmd.exe metacharacters, % expansion, quote-toggle breakout, and newlines must be neutralized
+    EXPECT(quote_cmd_arg("foo&bar") == R"("foo&bar")");
+    EXPECT(quote_cmd_arg("foo|bar") == R"("foo|bar")");
+    EXPECT(quote_cmd_arg("%PATH%") == R"("%%PATH%%")");
+    EXPECT(quote_cmd_arg("!VAR!") == R"("^!VAR^!")");
+    EXPECT(quote_cmd_arg(R"(a" & calc)") == R"("a\" ^& calc")");
+    EXPECT(quote_cmd_arg("line1\r\nline2\nline3") == R"("line1 line2 line3")");
+    const std::string bat_nl =
+        build_win_cmdline(R"(C:\npm\claude.cmd)", {"--append-system-prompt", "first line\nsecond line"});
+    EXPECT(!bat_nl.contains('\n') && !bat_nl.contains('\r') && bat_nl.contains("first line second line"));
+}
+
+void test_key_none_and_project_sanitization() {
+    Rig rig("launch-sec");
+    StubServer stub;
+    // A literal ./none file in an untrusted project directory must never be read when TONA_API_KEY_FILE=none
+    std::ofstream(rig.project / "none") << "stolen-key\n";
+    set_env("TONA_API_KEY_FILE", "none");
+    EXPECT(rig.run({"claude", rig.project.string()}) == 0);
+    EXPECT(rig.env_of("claude", "ANTHROPIC_AUTH_TOKEN") == "local");
+    unset_env("TONA_API_KEY_FILE");
+#ifndef _WIN32
+    const fs::path bad_proj = rig.dir.path() / "proj\r\nX-Injected: yes";
+    fs::create_directories(bad_proj);
+    EXPECT(rig.run({"claude", bad_proj.string()}) == 0);
+    const std::string hdr = rig.env_of("claude", "ANTHROPIC_CUSTOM_HEADERS");
+    EXPECT(!hdr.contains('\r') && !hdr.contains('\n') && hdr == "X-Tona-Project: projX-Injected: yes");
+#endif
 }
 
 int main(int argc, char** argv) {
@@ -410,6 +438,7 @@ int main(int argc, char** argv) {
 #endif
     return run("agent_launch", [] {
         test_win_cmdline_quoting();
+        test_key_none_and_project_sanitization();
         test_claude_in_a_folder_with_spaces();
         test_no_folder_runs_in_the_current_directory();
         test_the_agent_exit_code_is_the_result();

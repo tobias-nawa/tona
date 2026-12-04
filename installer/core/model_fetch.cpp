@@ -35,7 +35,11 @@ struct Totals {
     uint64_t dl_base = 0, dl_total = 0, vf_base = 0, vf_total = 0;
 };
 
-fs::path mark_of(const fs::path& file) { return file.parent_path() / (file.filename().string() + ".sha256ok"); }
+fs::path mark_of(const fs::path& file) {
+    fs::path p = file;
+    p += ".sha256ok";
+    return p;
+}
 
 nlohmann::json mark_value(const fs::path& resolved, const ModelFile& want) {
 #ifdef _WIN32
@@ -70,7 +74,24 @@ bool verify_and_mark(const fs::path& file, const fs::path& marked, const ModelFi
     const auto step = [&](uint64_t n) { report_progress({Phase::Verify, tot.vf_base + n, tot.vf_total}); };
     if (sha256_of_file(resolved, step) != want.sha256) return false;
     tot.vf_base += want.size;
-    std::ofstream(mark_of(marked)) << mark_value(resolved, want).dump();
+    const fs::path mark = mark_of(marked);
+    fs::path mark_tmp = mark;
+    mark_tmp += ".new";
+    {
+        std::ofstream mf(mark_tmp, std::ios::binary | std::ios::trunc);
+        mf << mark_value(resolved, want).dump();
+        mf.flush();
+        mf.close();
+        if (!mf) {
+            fs::remove(mark_tmp, ec);
+            return false;
+        }
+    }
+    fs::rename(mark_tmp, mark, ec);
+    if (ec) {
+        fs::remove(mark_tmp, ec);
+        return false;
+    }
     return true;
 }
 
@@ -96,14 +117,19 @@ std::string download_rest(const ModelSource& src, const std::string& url, const 
             out(std::format("  {}: {} / {}", f.name(), size_text(static_cast<double>(have + so_far)),
                             size_text(static_cast<double>(f.size))));
         });
+    file.flush();
+    const bool write_ok = static_cast<bool>(file);
     file.close();
     if (!r.ok && is_gate_status(r.status)) return kGatedMark + std::to_string(r.status);
-    return r.ok ? "" : r.error;
+    if (!r.ok) return r.error;
+    return write_ok && !file.fail() ? "" : "cannot write " + part.string();
 }
 
 std::string fetch_file(const CatalogEntry& e, const ModelFile& f, const fs::path& dir, const ModelSource& src,
                        const LineFn& out, Totals& tot) {
-    const fs::path dest = dir / f.name(), part = fs::path(dest.string() + ".part");
+    const fs::path dest = dir / f.name();
+    fs::path part = dest;
+    part += ".part";
     const std::string url = model_url(src, e, f);
     std::string err;
     for (int attempt = 1; attempt <= src.attempts; attempt++) {
@@ -154,7 +180,8 @@ uint64_t missing_bytes(const CatalogEntry& e, const fs::path& dir) {
     std::error_code ec;
     for (const ModelFile& f : e.files) {
         if (file_marked_verified(dir / f.name(), f)) continue;
-        const fs::path part = fs::path((dir / f.name()).string() + ".part");
+        fs::path part = dir / f.name();
+        part += ".part";
         const uint64_t have = fs::exists(part) ? fs::file_size(part, ec) : 0;
         need += f.size - std::min(have, f.size);
     }

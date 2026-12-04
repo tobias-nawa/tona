@@ -90,13 +90,15 @@ namespace {
 // (a child of a terminated process would otherwise run on). The server gets this process's standard handles, which
 // `tona start` pointed at server.log.
 int run_in_job(const std::vector<std::string>& argv, std::ostream& err) {
-    std::string cmd;
-    for (size_t i = 0; i < argv.size(); i++) cmd += (i ? " \"" : "\"") + argv[i] + "\"";
+    std::string cmd = install::join_win_cmdline(argv);
     HANDLE job = CreateJobObjectA(nullptr, nullptr);
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
     limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-    if (!job || !SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof limits))
-        return err << "tona: cannot create the job of the server: error " << GetLastError() << "\n", 1;
+    if (!job || !SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof limits)) {
+        const DWORD e = GetLastError();
+        if (job) CloseHandle(job);
+        return err << "tona: cannot create the job of the server: error " << e << "\n", 1;
+    }
     STARTUPINFOA si{};
     si.cb = sizeof si;
     si.dwFlags = STARTF_USESTDHANDLES;
@@ -106,11 +108,20 @@ int run_in_job(const std::vector<std::string>& argv, std::ostream& err) {
     // suspended, so that the server is in the job before it can start a child of its own
     if (!CreateProcessA(nullptr, cmd.data(), nullptr, nullptr, TRUE, CREATE_SUSPENDED | CREATE_NO_WINDOW, nullptr,
                         nullptr, &si, &pi)) {
-        err << "tona: cannot start " << argv[0] << ": error " << GetLastError() << "\n";
+        const DWORD e = GetLastError();
+        CloseHandle(job);
+        err << "tona: cannot start " << argv[0] << ": error " << e << "\n";
         return 1;
     }
-    if (!AssignProcessToJobObject(job, pi.hProcess))
-        err << "tona: the server is not in a job: error " << GetLastError() << "\n";
+    if (!AssignProcessToJobObject(job, pi.hProcess)) {
+        const DWORD e = GetLastError();
+        TerminateProcess(pi.hProcess, 1);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        CloseHandle(job);
+        err << "tona: cannot assign the server to a job: error " << e << "\n";
+        return 1;
+    }
     ResumeThread(pi.hThread);
     WaitForSingleObject(pi.hProcess, INFINITE);
     DWORD code = 1;

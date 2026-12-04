@@ -321,11 +321,7 @@ int exec_handoff_win32(std::vector<std::string>& argv_in, const std::vector<std:
                        const std::string& chdir_to) {
     for (const auto& [k, v] : env) _putenv_s(k.c_str(), v.c_str());
     if (!chdir_to.empty() && _chdir(chdir_to.c_str()) != 0) return 1;
-    std::string cmd;
-    for (size_t i = 0; i < argv_in.size(); i++) {
-        if (i > 0) cmd.push_back(' ');
-        cmd += "\"" + argv_in[i] + "\"";
-    }
+    std::string cmd = install::join_win_cmdline(argv_in);
     STARTUPINFOA si{};
     si.cb = sizeof si;
     PROCESS_INFORMATION pi{};

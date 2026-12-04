@@ -1,5 +1,9 @@
 #include "core/autostart.h"
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 #include <filesystem>
 
 #include "core/release_steps.h"
@@ -64,21 +68,47 @@ std::string set_launch_agent(const std::string& root, bool on, bool now, const L
 #ifdef _WIN32
 // Windows: a value in the Run key of the user starts `tona start` at every login (no administrator, no service). The
 // value names the program in `current`, so an update needs no new entry.
-const char* const kRunKey = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+constexpr const wchar_t* kRunSubkey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+constexpr const wchar_t* kRunValue = L"Tona";
+
+std::wstring wide_utf8(const std::string& s) {
+    if (s.empty()) return {};
+    const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
+    if (n <= 0) return {};
+    std::wstring w(static_cast<size_t>(n), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), w.data(), n);
+    return w;
+}
 
 std::string set_run_key(const std::string& root, bool on, bool now, const LineFn& out) {
     const std::string launcher = native_path(exe_name(root + "/current/bin/tona"));
+    HKEY key = nullptr;
     if (!on) {
-        // an absent value is the state we want: ask first, and keep the output of reg to ourselves
-        if (run(std::string("reg query ") + kRunKey + " /v Tona").status == 0)
-            run(std::string("reg delete ") + kRunKey + " /v Tona /f");
+        if (RegOpenKeyExW(HKEY_CURRENT_USER, kRunSubkey, 0, KEY_SET_VALUE, &key) != ERROR_SUCCESS) return "";
+        const LSTATUS rc = RegDeleteValueW(key, kRunValue);
+        RegCloseKey(key);
+        if (rc != ERROR_SUCCESS && rc != ERROR_FILE_NOT_FOUND)
+            return "cannot remove Run key value (error " + std::to_string(rc) + ")";
         return "";
     }
-    const RunResult r =
-        run(std::string("reg add ") + kRunKey + " /v Tona /t REG_SZ /d \"\\\"" + launcher + "\\\" start\" /f");
-    if (r.status != 0) return std::string("reg add ") + kRunKey + " failed (status " + std::to_string(r.status) + ")";
+    const LSTATUS open_rc =
+        RegCreateKeyExW(HKEY_CURRENT_USER, kRunSubkey, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key, nullptr);
+    if (open_rc != ERROR_SUCCESS) return "cannot open Run key (error " + std::to_string(open_rc) + ")";
+    const std::wstring val = L"\"" + wide_utf8(launcher) + L"\" start";
+    const LSTATUS set_rc = RegSetValueExW(key, kRunValue, 0, REG_SZ, reinterpret_cast<const BYTE*>(val.c_str()),
+                                          static_cast<DWORD>((val.size() + 1) * sizeof(wchar_t)));
+    RegCloseKey(key);
+    if (set_rc != ERROR_SUCCESS) return "cannot write Run key value (error " + std::to_string(set_rc) + ")";
     if (now) return run(shell_arg(launcher) + " start", out).status == 0 ? "" : "tona start failed";
     return "";
+}
+
+bool query_run_key() {
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, kRunSubkey, 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS) return false;
+    const bool present = RegQueryValueExW(key, kRunValue, nullptr, nullptr, nullptr, nullptr) == ERROR_SUCCESS;
+    RegCloseKey(key);
+    return present;
 }
 #endif
 
@@ -129,7 +159,7 @@ std::string set_autostart(bool macos, const std::string& root, bool on, bool now
 bool autostart_on(bool macos) {
 #ifdef _WIN32
     (void)macos;
-    return run(std::string("reg query ") + kRunKey + " /v Tona").status == 0;
+    return query_run_key();
 #else
     if (macos) return fs::exists(launch_agent_path());
     return run(std::string("systemctl --user -q is-enabled ") + kUnitName + " 2>/dev/null").status == 0;

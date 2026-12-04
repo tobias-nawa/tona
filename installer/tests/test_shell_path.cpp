@@ -166,6 +166,20 @@ void test_remove_takes_exactly_the_block() {
     EXPECT(in::remove_from_path(env, kQuiet) == 0);  // nothing left to remove
 }
 
+void test_escaping_and_newline_rejection() {
+    TempDir dir("shell-path-escape");
+    const fs::path home = dir.path() / "home";
+    fs::create_directories(home);
+    const in::PathEnv env = env_for(home, "/bin/zsh");
+    // Newlines in dir are rejected without touching the profile
+    EXPECT(in::add_to_path(env, home.string() + "/bad\nexport PWN=1", kQuiet).size() == 1);
+    EXPECT(!fs::exists(home / ".zshrc"));
+    // Shell metacharacters are escaped while keeping leading $HOME
+    EXPECT(in::add_to_path(env, home.string() + R"(/bin"$`x)", kQuiet).empty());
+    const std::string zsh = slurp(home / ".zshrc");
+    EXPECT(zsh.contains(R"(export PATH="$HOME/bin\"\$\`x:$PATH")"));
+}
+
 }  // namespace
 
 int main() {
@@ -179,6 +193,7 @@ int main() {
         test_unwritable_file_falls_back_to_the_hint();
         test_advice();
         test_remove_takes_exactly_the_block();
+        test_escaping_and_newline_rejection();
         return 0;
     });
 }

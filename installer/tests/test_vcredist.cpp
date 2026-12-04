@@ -21,9 +21,12 @@ void test_script_checks_the_signature_before_it_runs() {
     const size_t run = s.find("Start-Process");
     EXPECT(has(s, in::kVcRedistUrl) && has(s, "C:\\x\\vc_redist.x64.exe"));
     EXPECT(sig != std::string::npos && run != std::string::npos && sig < run);
-    EXPECT(has(s, "-ne 'Valid'") && has(s, "O=Microsoft Corporation") && has(s, "throw"));
+    EXPECT(has(s, "-ne 'Valid'") && has(s, R"((?:^|,\s*)O=Microsoft Corporation(?:,|$))") && has(s, "throw"));
     EXPECT(has(s, "/quiet") && has(s, "/norestart") && has(s, "3010"));
     EXPECT(has(s, "https://") && !has(s, "http://"));
+    // Single quotes in the path must be doubled for PowerShell single-quoted strings
+    const std::string ap = in::vcredist_script(R"(C:\Users\O'Connor\tona\vc_redist.x64.exe)");
+    EXPECT(has(ap, R"($f = 'C:\Users\O''Connor\tona\vc_redist.x64.exe')"));
 }
 
 void test_the_step_is_part_of_the_windows_plan_only() {

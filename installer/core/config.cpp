@@ -1,5 +1,12 @@
 #include "core/config.h"
 
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
+
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
@@ -33,12 +40,26 @@ bool write_text_atomic(const std::string& path, const std::string& text) {
     std::error_code ec;
     fs::create_directories(fs::path(path).parent_path(), ec);
     const std::string tmp = path + ".new";
-    {
-        std::ofstream f(tmp);
-        if (!(f << text)) return false;
+    std::FILE* f = std::fopen(tmp.c_str(), "wb");
+    if (!f) return false;
+    bool ok = text.empty() || std::fwrite(text.data(), 1, text.size(), f) == text.size();
+    if (ok) ok = std::fflush(f) == 0;
+#ifdef _WIN32
+    if (ok) ok = ::_commit(::_fileno(f)) == 0;
+#else
+    if (ok) ok = ::fsync(::fileno(f)) == 0;
+#endif
+    if (std::fclose(f) != 0) ok = false;
+    if (!ok) {
+        fs::remove(tmp, ec);
+        return false;
     }
     fs::rename(tmp, path, ec);
-    return !ec;
+    if (ec) {
+        fs::remove(tmp, ec);
+        return false;
+    }
+    return true;
 }
 
 std::string unquote(std::string v) {
