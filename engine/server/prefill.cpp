@@ -148,6 +148,7 @@ void Generator::load_disk_checkpoint(const std::vector<int32_t>& prompt, Source&
     if (!od) return;
     src.len = od->tokens.size();
     const auto ts = Clock::now();
+    make_room(static_cast<double>(backend_.stash_bytes()));
     Stashed got;
     if (disk_read(*od, got)) {
         got.ckpt = true, got.used = ++clock_;

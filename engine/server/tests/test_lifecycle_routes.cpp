@@ -59,7 +59,6 @@ struct TestServer {
     std::thread th;
 
     void start() {
-        ctx.opt.host = "127.0.0.1";
         port = ctx.svr.bind_to_any_port("127.0.0.1");
         ctx.opt.port = port;
         register_gate(ctx);
@@ -264,6 +263,49 @@ void test_loaded_chat_and_messages_routes() {
     slot.reset_runtime();
 }
 
+void test_lan_status_auth_and_unload_gate() {
+    const std::string kGood = "local-unit-check-1111";
+    const std::string kBad = "local-unit-check-0000";
+    // Non-loopback bind requires API key on /status; constant-time SHA-256 compare rejects wrong length & wrong key
+    {
+        TestServer ts;
+        ts.ctx.opt.host = "0.0.0.0";
+        ts.ctx.opt.api_key = kGood;
+        ts.ctx.ready = true;
+        ts.start();
+        httplib::Client cli("127.0.0.1", ts.port);
+        auto r_none = cli.Get("/status");
+        check(r_none && r_none->status == 401, "LAN /status rejects missing key");
+        auto r_short = cli.Get("/status", httplib::Headers{{"x-api-key", "short"}});
+        check(r_short && r_short->status == 401, "LAN /status rejects wrong-length key");
+        auto r_wrong = cli.Get("/status", httplib::Headers{{"x-api-key", kBad}});
+        check(r_wrong && r_wrong->status == 401, "LAN /status rejects same-length wrong key");
+        auto r_ok = cli.Get("/status", httplib::Headers{{"x-api-key", kGood}});
+        check(r_ok && r_ok->status == 200, "LAN /status accepts valid x-api-key");
+        auto r_bearer = cli.Get("/status", httplib::Headers{{"Authorization", "Bearer " + kGood}});
+        check(r_bearer && r_bearer->status == 200, "LAN /status accepts valid Bearer key");
+    }
+    // Loopback /status stays open even with api_key set; /health bypasses gate after /admin/unload without --lazy-load
+    {
+        TestServer ts;
+        ts.ctx.opt.host = "127.0.0.1";
+        ts.ctx.opt.api_key = kGood;
+        LifecycleConfig cfg;
+        cfg.lazy_load = false;
+        ts.ctx.active().lifecycle =
+            std::make_unique<ModelLifecycle>(cfg, [&] { ts.ctx.ready = true; }, [&] { ts.ctx.ready = false; });
+        ts.ctx.active().lifecycle->load_now();
+        ts.start();
+        httplib::Client cli("127.0.0.1", ts.port);
+        auto r_st = cli.Get("/status");
+        check(r_st && r_st->status == 200, "loopback /status stays unauthenticated");
+        auto r_un = cli.Post("/admin/unload", httplib::Headers{{"x-api-key", kGood}}, "", "application/json");
+        check(r_un && r_un->status == 200, "/admin/unload succeeds");
+        auto r_hl = cli.Get("/health");
+        check(r_hl && r_hl->status == 200, "/health bypasses gate after /admin/unload even when lazy_load=false");
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -273,6 +315,7 @@ int main() {
         test_loading_503_and_acquire_request_lease();
         test_watermark_detect_triggers_on_demand_load();
         test_loaded_chat_and_messages_routes();
+        test_lan_status_auth_and_unload_gate();
         return fails ? 1 : 0;
     } catch (const std::exception& e) {
         std::printf("exception: %s\n", e.what());

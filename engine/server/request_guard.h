@@ -11,6 +11,9 @@ namespace tona::server {
 // The server is bound to a loopback address (127.0.0.1, localhost, ::1)
 bool is_loopback_bind(const std::string& bind_host);
 
+// True if binding bind_host with api_key is allowed: loopback, non-empty api_key, or explicit allow_no_auth override.
+bool bind_auth_allowed(const std::string& bind_host, const std::string& api_key, bool allow_no_auth);
+
 // The Host header names this server on loopback: 127.0.0.1, localhost or [::1], with this port (no port only for 80)
 bool host_allowed(const std::string& host_header, int port);
 

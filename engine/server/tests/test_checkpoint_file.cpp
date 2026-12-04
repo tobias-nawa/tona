@@ -277,6 +277,19 @@ void test_previous_version_is_refused_and_delta_survives(const std::string& dir)
     EXPECT(read_checkpoint(dir + "/v4.bin", {FP, d.tokens, VOCAB, STATE}, l, got) && got.rope_delta == -37);
 }
 
+void test_size_overflow_is_refused(const std::string& dir) {
+    const HostSnap h = make_snap();
+    const std::string path = dir + "/overflow.bin";
+    DiskHead hd{DISK_MAGIC,       DISK_VERSION, FP, h.tokens.size(), h.pos, h.commit, h.parity, 0, 0, STATE,
+                ~uint64_t{0} - 8, 64,           0};
+    std::vector<char> bytes(sizeof hd);
+    std::memcpy(bytes.data(), &hd, sizeof hd);
+    spit(path, bytes);
+    HostSnap got;
+    std::vector<float> l;
+    EXPECT(!read_checkpoint(path, {FP, h.tokens, VOCAB, STATE}, l, got));
+}
+
 }  // namespace
 
 int main() {
@@ -296,5 +309,6 @@ int main() {
         test_write_failure(dir);
         test_absurd_token_count(dir);
         test_previous_version_is_refused_and_delta_survives(dir);
+        test_size_overflow_is_refused(dir);
     });
 }

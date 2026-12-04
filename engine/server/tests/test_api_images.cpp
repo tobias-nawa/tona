@@ -97,6 +97,13 @@ void test_anthropic() {
     url["messages"][0]["content"][1] = {{"type", "image"},
                                         {"source", {{"type", "url"}, {"url", "https://example.invalid/x.png"}}}};
     EXPECT(error_of([&] { tona::server::from_anthropic(url, false); }).contains("not fetched"));
+    // Oversized base64 payload (> 20 MiB decoded) is rejected before decoding
+    std::string big_b64;
+    big_b64.assign(29000000, 'A');
+    json big = body;
+    big["messages"][0]["content"][1] = {
+        {"type", "image"}, {"source", {{"type", "base64"}, {"media_type", "image/png"}, {"data", std::move(big_b64)}}}};
+    EXPECT(error_of([&] { tona::server::from_anthropic(big, false); }).contains("20 MB"));
 }
 
 void test_text_without_sink() {

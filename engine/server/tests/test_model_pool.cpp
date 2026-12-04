@@ -46,6 +46,8 @@ void test_multi_slot_routing() {
     EXPECT(&cpool.active() == &second);
     EXPECT(cpool.resolve("ornith") == &second);
     EXPECT(cpool.resolve("nonexistent") == nullptr);
+    const SlotIdentity id = cpool.identity_of(second);
+    EXPECT(id.id == "ornith");
 
     second.vision_encoder = true;
     second.reset_runtime();

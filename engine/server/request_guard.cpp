@@ -25,6 +25,10 @@ bool is_loopback_bind(const std::string& bind_host) {
     return h == "127.0.0.1" || h == "localhost" || h == "::1" || h == "[::1]";
 }
 
+bool bind_auth_allowed(const std::string& bind_host, const std::string& api_key, bool allow_no_auth) {
+    return is_loopback_bind(bind_host) || !api_key.empty() || allow_no_auth;
+}
+
 bool host_allowed(const std::string& host_header, int port) {
     const std::string h = lower(trimmed(host_header));
     // The port follows the last colon after the name; an IPv6 name is in brackets and holds colons itself

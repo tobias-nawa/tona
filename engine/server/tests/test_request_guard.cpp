@@ -48,6 +48,10 @@ void test_bind() {
     using tona::server::is_loopback_bind;
     EXPECT(is_loopback_bind("127.0.0.1") && is_loopback_bind("localhost") && is_loopback_bind("::1"));
     EXPECT(!is_loopback_bind("0.0.0.0") && !is_loopback_bind("192.168.1.5"));
+    EXPECT(tona::server::bind_auth_allowed("127.0.0.1", "", false));
+    EXPECT(tona::server::bind_auth_allowed("0.0.0.0", "token-value-123456", false));
+    EXPECT(!tona::server::bind_auth_allowed("0.0.0.0", "", false));
+    EXPECT(tona::server::bind_auth_allowed("0.0.0.0", "", true));
 }
 
 }  // namespace

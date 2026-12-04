@@ -57,7 +57,14 @@ void Generator::disk_scan() {
     }
     std::vector<OnDisk> initial;
     for (const auto& f : std::filesystem::directory_iterator(disk_dir_, ec)) {
-        if (f.path().extension() != ".bin" || f.is_symlink()) continue;
+        if (f.is_symlink()) continue;
+        const auto ext = f.path().extension();
+        if (ext == ".tmp" || ext == ".park") {
+            std::error_code rec;
+            std::filesystem::remove(f.path(), rec);
+            continue;
+        }
+        if (ext != ".bin") continue;
         OnDisk d{f.path().string(), {}, true};
         if (read_checkpoint_tokens(d.path, fingerprint_, d.tokens, d.logits))
             protect_file(d.path), initial.push_back(std::move(d));

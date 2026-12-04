@@ -28,6 +28,7 @@
 #include "server/drafter_factory.h"
 #include "server/drafter_options.h"
 #include "server/http_util.h"
+#include "server/request_guard.h"
 #include "server/server_context.h"
 #include "watermark/detect.h"
 
@@ -118,6 +119,10 @@ int parse_options(int argc, char** argv, ServerOptions& opt) {
             opt.lazy_load = true, i++;
             continue;
         }
+        if (a == "--allow-no-auth") {
+            opt.allow_no_auth = true, i++;
+            continue;
+        }
         if (i + 1 >= argc) break;  // a last argument without a value is ignored, as before
         if (const int rc = apply_option(a, argv[i + 1], opt)) return rc;
         i += 2;
@@ -182,6 +187,13 @@ void attach_encoder(ServerContext& ctx) {
 void load_all(ServerContext& ctx, const char* model_path) {
     const ServerOptions& opt = ctx.opt;
     tona::server::ModelSlot& c = ctx.active();
+    struct LoadGuard {
+        tona::server::ModelSlot& slot;
+        bool armed = true;
+        ~LoadGuard() {
+            if (armed) slot.reset_runtime();
+        }
+    } guard{c};
     const auto t0 = std::chrono::steady_clock::now();
     tona::progress::begin("Open model");
     c.model = tona::load_model(model_path);
@@ -221,6 +233,7 @@ void load_all(ServerContext& ctx, const char* model_path) {
         ctx.config["slots"] = info.expert_slots;
         ctx.config["load_s"] = load_s;
     }
+    guard.armed = false;
     ctx.ready = true;
     fprintf(stderr,
             "loaded in %.1f s: context %lld (KV int8 %.2f GB in %s), VRAM %.2f GB, %d expert slots per layer, "
@@ -243,6 +256,15 @@ void unload_all(ServerContext& c) {
     fprintf(stderr, "unloaded model (0 GB VRAM)\n");
 }
 
+int check_bind_auth(const ServerOptions& opt) {
+    if (!tona::server::bind_auth_allowed(opt.host, opt.api_key, opt.allow_no_auth)) {
+        fprintf(stderr, "Error: refusing to bind %s without --api-key-file (pass --allow-no-auth to override)\n",
+                opt.host.c_str());
+        return 2;
+    }
+    return 0;
+}
+
 }  // namespace
 
 static int run(int argc, char** argv) {
@@ -254,7 +276,7 @@ static int run(int argc, char** argv) {
         fprintf(stderr,
                 "Tona. Usage: tona-server MODEL.gguf [--dflash DRAFTER.gguf | --mtp MTP.gguf] [--host H] [--port P] "
                 "[--ctx N] [--thinking on|off] [--profile FILE] [--api-key-file FILE] [--backend NAME|auto] [--mmproj "
-                "FILE] [--no-vision] [--lazy-load] [--idle-unload S] [--idle-exit S]\n"
+                "FILE] [--no-vision] [--lazy-load] [--idle-unload S] [--idle-exit S] [--allow-no-auth]\n"
                 "       tona-server --list-backends\n");
         return 2;
     }
@@ -289,17 +311,17 @@ static int run(int argc, char** argv) {
     tona::server::register_status_routes(ctx);
     tona::server::register_anthropic_routes(ctx);
     tona::server::register_openai_routes(ctx);
+    if (const int rc = check_bind_auth(opt)) return rc;
     if (!ctx.svr.bind_to_port(opt.host, opt.port)) {
         fprintf(stderr, "Error: cannot listen on %s:%d\n", opt.host.c_str(), opt.port);
         return 1;
     }
+    tona::server::SignalStopGuard sig_guard([&ctx] { ctx.svr.stop(); });
     std::thread http([&] { ctx.svr.listen_after_bind(); });
     fprintf(stderr,
             "Tona (tona-server) on http://%s:%d (Anthropic: /v1/messages, OpenAI: /v1/chat/completions), %s, %s\n",
             opt.host.c_str(), opt.port, opt.api_key.empty() ? "without key" : "with key",
             opt.lazy_load ? "ready on demand (model unloaded)" : "loading ...");
-    if (opt.api_key.empty() && opt.host != "127.0.0.1" && opt.host != "localhost")
-        fprintf(stderr, "Warning: %s is reachable from outside and has no key (--api-key-file)\n", opt.host.c_str());
     if (!opt.lazy_load) {
         if (const std::string err = ctx.active().lifecycle->load_now(); !err.empty()) {
             fprintf(stderr, "Error: %s\n", err.c_str());

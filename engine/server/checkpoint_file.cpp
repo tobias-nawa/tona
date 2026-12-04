@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <limits>
 
 namespace tona::server {
 
@@ -145,6 +146,21 @@ bool read_checkpoint_tokens(const std::string& path, uint64_t fingerprint, std::
     return (bool)in.read(reinterpret_cast<char*>(tokens.data()), hd.ntok * sizeof(int32_t));
 }
 
+namespace {
+
+bool expected_checkpoint_size(const DiskHead& hd, uint64_t& out) {
+    out = sizeof hd;
+    const uint64_t parts[] = {
+        hd.ntok * sizeof(int32_t), hd.n_logits * sizeof(float), hd.n_state, hd.n_kv, hd.n_pool, hd.n_dring};
+    for (const uint64_t p : parts) {
+        if (p > std::numeric_limits<uint64_t>::max() - out) return false;
+        out += p;
+    }
+    return true;
+}
+
+}  // namespace
+
 bool read_checkpoint(const std::string& path, const CheckpointExpect& want, std::vector<float>& logits,
                      backend::HostSnap& h) {
     std::ifstream in(path, std::ios::binary);
@@ -154,9 +170,8 @@ bool read_checkpoint(const std::string& path, const CheckpointExpect& want, std:
         hd.n_state != want.state_bytes)
         return false;
     std::error_code ec;
-    const uint64_t size = sizeof hd + hd.ntok * sizeof(int32_t) + hd.n_logits * sizeof(float) + hd.n_state + hd.n_kv +
-                          hd.n_pool + hd.n_dring;
-    if (std::filesystem::file_size(path, ec) != size || ec) return false;
+    uint64_t size = 0;
+    if (!expected_checkpoint_size(hd, size) || std::filesystem::file_size(path, ec) != size || ec) return false;
     h.tokens.resize(hd.ntok), logits.resize(hd.n_logits);
     h.state.resize(hd.n_state), h.kv.resize(hd.n_kv), h.pool.resize(hd.n_pool), h.dring.resize(hd.n_dring);
     h.pos = hd.pos, h.commit = hd.commit, h.parity = hd.parity, h.rope_delta = hd.rope_delta;

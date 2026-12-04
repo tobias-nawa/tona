@@ -33,8 +33,9 @@ public:
 
     // Initializes the on-disk index and starts the background I/O thread for `dir`.
     void start(std::string dir, uint64_t fingerprint, double disk_gb, std::vector<OnDisk> initial);
-    // Drains any queued writes and joins the background thread. Safe to call multiple times.
-    void stop();
+    // Stops the background thread. When drain is false (default, used on shutdown), unstarted queued writes are
+    // dropped while any in-flight write finishes cleanly; when drain is true, queued writes complete first.
+    void stop(bool drain = false);
     // Blocks until all queued and in-flight writes finish (used by tests and shutdown).
     void flush();
 

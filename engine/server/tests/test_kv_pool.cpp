@@ -1,9 +1,13 @@
 // Stage 3 (#32) unit tests: unified KvPool accounting, TONA_PRIORITY policy (work / balanced / tona|speed),
 // pressure shrink/expand/park decisions, and live /status kv_pool JSON telemetry.
+#include <atomic>
 #include <cmath>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
+#include <thread>
 
 #include "core/memory/kv_pool.h"
 #include "core/memory/priority.h"
@@ -241,6 +245,62 @@ void test_park_request_parks_idle_only() {
     EXPECT(!be.park_request);  // a request is taken once
 }
 
+void test_kv_pool_concurrent_access() {
+    KvPool pool;
+    pool.init(4, Priority::Balanced, 512);
+    std::atomic<bool> stop{false};
+    std::thread writer([&] {
+        for (int i = 0; i < 200; i++) {
+            pool.set_slot_state(i % 4, (i & 1) == 0, 1024ull * (i + 1), 512ull * i);
+            pool.set_vram_reserved(4096ull * (i + 1));
+            pool.set_elastic(i % 8, 8);
+        }
+        stop.store(true, std::memory_order_release);
+    });
+    while (!stop.load(std::memory_order_acquire)) {
+        const KvPoolStats st = pool.snapshot(0);
+        EXPECT(st.slots_total == 4 && st.slots_active >= 0 && st.slots_active <= 4);
+        (void)pool.evaluate(256ll << 20, 1, 1);
+        (void)pool.vram_needed_for_growth(64ull << 20, 256ll << 20);
+    }
+    writer.join();
+}
+
+void test_disk_scan_orphans_and_warm_cache() {
+    const tona::test::TempDir dir("kv-pool-disk-cache");
+    const std::string model_path = tona::test::lc::write_tiny_bolt(dir, "tiny.gguf");
+    const std::filesystem::path cache_dir = dir.path() / "cache";
+    std::filesystem::create_directories(cache_dir);
+    std::filesystem::permissions(cache_dir, std::filesystem::perms::owner_all, std::filesystem::perm_options::replace);
+    std::ofstream(cache_dir / "stale.tmp") << "partial";
+    std::ofstream(cache_dir / "stale.park") << "parked";
+    std::ofstream(cache_dir / "keep.txt") << "note";
+
+    EnvGuard g_cache("TONA_PROMPT_CACHE", cache_dir.string().c_str());
+    const auto model = tona::load_model(model_path);
+    const tona::Tokenizer tok(model->gguf());
+    const tona::server::ChatFormat& chat = tona::server::chat_format(model->chat_family());
+    std::vector<int32_t> long_prompt(1040, 2);
+    long_prompt.back() = 3;
+    {
+        tona::test::preempt::PreemptBackend be(2, tona::test::lc::VOCAB, 2048, false);
+        tona::server::Generator gen(*model, be, nullptr, tok, chat);
+        EXPECT(!std::filesystem::exists(cache_dir / "stale.tmp"));
+        EXPECT(!std::filesystem::exists(cache_dir / "stale.park"));
+        EXPECT(std::filesystem::exists(cache_dir / "keep.txt"));
+        // First warm prefill writes to SSD; second hits has_or_pending()
+        gen.prefill_warm(long_prompt, [] { return false; });
+        gen.prefill_warm(long_prompt, [] { return false; });
+        gen.flush_disk();
+    }
+    // Fresh Generator scans the written checkpoint and loads it via load_disk_checkpoint -> make_room()
+    tona::test::preempt::PreemptBackend be2(2, tona::test::lc::VOCAB, 2048, false);
+    tona::server::Generator gen2(*model, be2, nullptr, tok, chat);
+    EXPECT(gen2.on_disk() >= 1);
+    const auto info = gen2.prefill(long_prompt);
+    EXPECT(info.reused >= 1024);
+}
+
 }  // namespace
 
 int main() {
@@ -252,5 +312,7 @@ int main() {
         test_engine_status_exports_kv_pool();
         test_stash_reserve_follows_policy();
         test_park_request_parks_idle_only();
+        test_kv_pool_concurrent_access();
+        test_disk_scan_orphans_and_warm_cache();
     });
 }
