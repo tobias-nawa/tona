@@ -307,8 +307,9 @@ void test_attend(const char* name, int64_t pos0, int tokens, int64_t window, int
     CHECK(hipMemcpy(dK.get(), Kc.data(), Kc.size() * sizeof(_Float16), hipMemcpyHostToDevice));
     CHECK(hipMemcpy(dV.get(), Vc.data(), Vc.size() * sizeof(_Float16), hipMemcpyHostToDevice));
     Dev dq(q), dr(r), dsink(sink), drb(rb), out(tokens * nh * hd);
+    Dev scratch((size_t)std::min(tokens, 8) * nh * gi::kAttnSplits * (hd + 2));
     gi::attend_rel({dq.f(), dr.f(), dsink.f(), drb.f(), dK.get<_Float16>(), dV.get<_Float16>(), out.f(), nh, nkv, hd,
-                    rel, extent, tokens, pos0, window, ring},
+                    rel, extent, tokens, pos0, window, ring, nullptr, tokens <= 8 ? scratch.f() : nullptr},
                    nullptr);
     Vec want;
     for (int t = 0; t < tokens; t++) {

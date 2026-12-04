@@ -167,109 +167,174 @@ __global__ void __launch_bounds__(kWaves* kWave) k_attend_wave(AttendRel a) {
 constexpr int kGqaGroup = 3;
 constexpr int kGqaWaves = 8;
 constexpr int kGqaThreads = kGqaWaves * kWave;
-constexpr int kGqaTile = 256;
+constexpr int kWaveBatchToks = 4;
 
-struct GqaJob {
-    int kvh, cnt;
-    int64_t pos, first, j0, row;
-    float4 q4[kGqaGroup];
-    float sink[kGqaGroup], scale;
+template <int NT>
+struct GqaWaveSmem {
+    static constexpr int NR = NT * kGqaGroup;
+    float4 q[NR][kWave];
+    float rs[NR][kMaxRel];
+    float sink[NR];
+    float wm[kGqaWaves][NR];
+    float wl[kGqaWaves][NR];
+    float4 wacc[kGqaWaves][kWave];
 };
 
-__device__ void gqa_logits(const AttendRel& a, const GqaJob& w, const float (&rs)[kGqaGroup][kMaxRel],
-                           float (&lg)[kGqaGroup][kGqaTile]) {
-    const int wave = threadIdx.x / kWave, lane = threadIdx.x % kWave;
-    for (int j = wave; j < w.cnt; j += kGqaWaves) {
-        const int64_t p = w.first + w.j0 + j;
-        const float4 kk = load_f16x4(a.K + (a.ring ? p % a.ring : p) * w.row + (int64_t)w.kvh * kHeadDim + 4 * lane);
-        const int64_t dist = w.pos - p;
-        const float rb = (lane < a.rel && dist < a.extent) ? a.rel_bias[dist * a.rel + lane] : 0.0f;
+template <int NT>
+struct GqaWaveJob {
+    int kvh;
+    int64_t pos0, first_min, row;
+    float scale;
+};
+
+struct WaveKvStep {
+    float4 kk, vv;
+    float scale, rb;
+    int rel;
+};
+
+__device__ __forceinline__ void gqa_wave_head(const WaveKvStep& kv, const float4& q4, const float* rs_row, float sink,
+                                              float (&st)[2], float4& acc) {
+    const int lane = threadIdx.x % kWave;
+    float s = (q4.x * kv.kk.x + q4.y * kv.kk.y + q4.z * kv.kk.z + q4.w * kv.kk.w) * kv.scale;
+    if (lane < kv.rel) s += kv.rb * rs_row[lane];
+    for (int off = kWave / 2; off > 0; off /= 2) s += __shfl_xor(s, off, kWave);
+    s -= sink;
+    const float nm = fmaxf(st[0], s);
+    const float c = st[0] == -INFINITY ? 0.0f : __expf(st[0] - nm);
+    const float pw = __expf(s - nm);
+    st[1] = st[1] * c + pw;
+    acc.x = acc.x * c + pw * kv.vv.x, acc.y = acc.y * c + pw * kv.vv.y;
+    acc.z = acc.z * c + pw * kv.vv.z, acc.w = acc.w * c + pw * kv.vv.w;
+    st[0] = nm;
+}
+
+// One key step inside a wave: coalesced half4 loads for K and V, per-wave online softmax with zero barriers.
+template <int NT>
+__device__ __forceinline__ void gqa_wave_step(const AttendRel& a, const GqaWaveJob<NT>& w, const GqaWaveSmem<NT>& sh,
+                                              int64_t p, float (&ml)[NT * kGqaGroup][2],
+                                              float4 (&acc)[NT * kGqaGroup]) {
+    const int lane = threadIdx.x % kWave;
+    const int64_t off_kv = (a.ring ? p % a.ring : p) * w.row + (int64_t)w.kvh * kHeadDim + 4 * lane;
+    WaveKvStep kv{load_f16x4(a.K + off_kv), load_f16x4(a.V + off_kv), w.scale, 0.0f, a.rel};
+#pragma unroll
+    for (int tk = 0; tk < NT; tk++) {
+        const int64_t pt = w.pos0 + tk;
+        const int64_t ft = a.window ? max(pt - a.window + 1, (int64_t)0) : 0;
+        if (p < ft || p > pt) continue;
+        const int64_t dist = pt - p;
+        kv.rb = (lane < a.rel && dist < a.extent) ? a.rel_bias[dist * a.rel + lane] : 0.0f;
 #pragma unroll
         for (int g = 0; g < kGqaGroup; g++) {
-            float s = (w.q4[g].x * kk.x + w.q4[g].y * kk.y + w.q4[g].z * kk.z + w.q4[g].w * kk.w) * w.scale;
-            if (lane < a.rel) s += rb * rs[g][lane];
-            for (int off = kWave / 2; off > 0; off /= 2) s += __shfl_xor(s, off, kWave);
-            if (lane == 0) lg[g][j] = s - w.sink[g];
+            const int r = tk * kGqaGroup + g;
+            gqa_wave_head(kv, sh.q[r][lane], sh.rs[r], sh.sink[r], ml[r], acc[r]);
         }
     }
 }
 
-__device__ void gqa_accum(const AttendRel& a, const GqaJob& w, float (&lg)[kGqaGroup][kGqaTile], float (&m)[kGqaGroup],
-                          float (&l)[kGqaGroup], float (&acc)[kGqaGroup]) {
-    const int t = threadIdx.x, i = t % kHeadDim, half = t / kHeadDim;
-    float tm[kGqaGroup] = {-INFINITY, -INFINITY, -INFINITY};
+struct WaveSplitIds {
+    int kvh, sp, splits, tok0;
+};
+
+template <int NT>
+__device__ __forceinline__ void gqa_wave_merge_row(const AttendRel& a, WaveSplitIds id, int r,
+                                                   const GqaWaveSmem<NT>& sh) {
+    const int lane = threadIdx.x % kWave, stride = kHeadDim + 2;
+    float mx = -INFINITY;
 #pragma unroll
-    for (int g = 0; g < kGqaGroup; g++)
-        for (int j = t; j < w.cnt; j += kGqaThreads) tm[g] = fmaxf(tm[g], lg[g][j]);
-    block_max3(tm);
-    float sum[kGqaGroup] = {}, corr[kGqaGroup];
-#pragma unroll
-    for (int g = 0; g < kGqaGroup; g++) {
-        const float nm = fmaxf(m[g], tm[g]);
-        corr[g] = m[g] == -INFINITY ? 0.0f : expf(m[g] - nm);
-        for (int j = t; j < w.cnt; j += kGqaThreads) sum[g] += (lg[g][j] = expf(lg[g][j] - nm));
-        m[g] = nm;
+    for (int wv = 0; wv < kGqaWaves; wv++) mx = fmaxf(mx, sh.wm[wv][r]);
+    const int tk = r / kGqaGroup, g = r % kGqaGroup;
+    float* dst = a.scratch + (((int64_t)(id.tok0 + tk) * a.nh + id.kvh * kGqaGroup + g) * id.splits + id.sp) * stride;
+    if (mx == -INFINITY) {
+        if (lane == 0) dst[0] = -INFINITY, dst[1] = 0.0f;
+        return;
     }
-    block_sum3(sum);
+    float tl = 0.0f;
+    float4 ta = make_float4(0.0f, 0.0f, 0.0f, 0.0f);
 #pragma unroll
-    for (int g = 0; g < kGqaGroup; g++) {
-        l[g] = l[g] * corr[g] + sum[g];
-        acc[g] *= corr[g];
+    for (int wv = 0; wv < kGqaWaves; wv++) {
+        const float wm = sh.wm[wv][r];
+        if (wm == -INFINITY) continue;
+        const float c = __expf(wm - mx);
+        const float4 wa = sh.wacc[wv][lane];
+        tl += sh.wl[wv][r] * c;
+        ta.x += wa.x * c, ta.y += wa.y * c, ta.z += wa.z * c, ta.w += wa.w * c;
     }
-    for (int j = half; j < w.cnt; j += 2) {
-        const int64_t p = w.first + w.j0 + j;
-        const float v = (float)a.V[(a.ring ? p % a.ring : p) * w.row + (int64_t)w.kvh * kHeadDim + i];
+    if (lane == 0) dst[0] = mx, dst[1] = tl;
+    float* d4 = dst + 2 + 4 * lane;
+    d4[0] = ta.x, d4[1] = ta.y, d4[2] = ta.z, d4[3] = ta.w;
+}
+
+// Merge the 8 wave accumulators of one split into a.scratch (runs once per split after the key loop).
+template <int NT>
+__device__ void gqa_wave_merge(const AttendRel& a, WaveSplitIds id, GqaWaveSmem<NT>& sh,
+                               const float (&ml)[NT * kGqaGroup][2], const float4 (&acc)[NT * kGqaGroup]) {
+    constexpr int NR = NT * kGqaGroup;
+    const int wave = threadIdx.x / kWave, lane = threadIdx.x % kWave;
+    if (lane == 0) {
 #pragma unroll
-        for (int g = 0; g < kGqaGroup; g++) acc[g] += lg[g][j] * v;
+        for (int r = 0; r < NR; r++) sh.wm[wave][r] = ml[r][0], sh.wl[wave][r] = ml[r][1];
+    }
+#pragma unroll
+    for (int r = 0; r < NR; r++) {
+        sh.wacc[wave][lane] = acc[r];
+        __syncthreads();
+        if (wave == 0) gqa_wave_merge_row<NT>(a, id, r, sh);
+        __syncthreads();
     }
 }
 
-// Grouped-head split-K decode/verify attention: 1 KV head loads K and V once for all 3 Q heads; split over context.
-__global__ void __launch_bounds__(kGqaThreads) k_attend_gqa_split(AttendRel a, int splits) {
-    __shared__ float rs[kGqaGroup][kMaxRel], lg[kGqaGroup][kGqaTile], part[kGqaGroup][kHeadDim];
-    const int kvh = blockIdx.x, sp = blockIdx.y, tok = blockIdx.z, t = threadIdx.x;
-    const int64_t pos = (a.pos_dev ? *a.pos_dev : a.pos0) + tok;
-    const int64_t first = a.window ? max(pos - a.window + 1, (int64_t)0) : 0;
-    const int64_t n = pos - first + 1;
+// Per-wave split-K GQA attention: coalesced half4 K/V loads, zero barriers in the key loop, shared across NT * 3 heads.
+template <int NT>
+__global__ void __launch_bounds__(kGqaThreads) k_attend_gqa_wave(AttendRel a, int splits, int tok0) {
+    constexpr int NR = NT * kGqaGroup;
+    __shared__ GqaWaveSmem<NT> sh;
+    const int kvh = blockIdx.x, sp = blockIdx.y, t = threadIdx.x, wave = t / kWave, lane = t % kWave;
+    const int64_t pos0 = (a.pos_dev ? *a.pos_dev : a.pos0) + tok0;
+    const int64_t first_min = a.window ? max(pos0 - a.window + 1, (int64_t)0) : 0;
+    const int64_t n = (pos0 + NT - 1) - first_min + 1;
     const int64_t per = (n + splits - 1) / splits;
     const int64_t jb = (int64_t)sp * per, je = min(n, jb + per);
-    const int stride = kHeadDim + 2;
     if (jb >= je) {
-        if (t < kGqaGroup) {
-            float* dst = a.scratch + (((int64_t)tok * a.nh + kvh * kGqaGroup + t) * splits + sp) * stride;
+        if (t < NR) {
+            const int tk = t / kGqaGroup, g = t % kGqaGroup;
+            float* dst =
+                a.scratch + (((int64_t)(tok0 + tk) * a.nh + kvh * kGqaGroup + g) * splits + sp) * (kHeadDim + 2);
             dst[0] = -INFINITY, dst[1] = 0.0f;
         }
         return;
     }
-    GqaJob w{};
-    w.kvh = kvh, w.pos = pos, w.first = first, w.row = (int64_t)a.nkv * kHeadDim;
-    w.scale = 1.0f / sqrtf((float)kHeadDim);
-    for (int g = 0; g < kGqaGroup; g++) {
-        const int64_t th = (int64_t)tok * a.nh + kvh * kGqaGroup + g;
-        w.q4[g] = reinterpret_cast<const float4*>(a.q + th * kHeadDim)[t % kWave];
-        w.sink[g] = a.sink[th];
-        if (t < a.rel) rs[g][t] = a.r[th * a.rel + t];
+    GqaWaveJob<NT> w{kvh, pos0, first_min, (int64_t)a.nkv * kHeadDim, 1.0f / sqrtf((float)kHeadDim)};
+    for (int idx = t; idx < NR * kWave; idx += kGqaThreads) {
+        const int r = idx / kWave, l4 = idx % kWave, tk = r / kGqaGroup, g = r % kGqaGroup;
+        const int64_t th = (int64_t)(tok0 + tk) * a.nh + kvh * kGqaGroup + g;
+        sh.q[r][l4] = reinterpret_cast<const float4*>(a.q + th * kHeadDim)[l4];
+    }
+    for (int r = wave; r < NR; r += kGqaWaves) {
+        const int tk = r / kGqaGroup, g = r % kGqaGroup;
+        const int64_t th = (int64_t)(tok0 + tk) * a.nh + kvh * kGqaGroup + g;
+        if (lane == 0) sh.sink[r] = a.sink[th];
+        if (lane < a.rel) sh.rs[r][lane] = a.r[th * a.rel + lane];
     }
     __syncthreads();
-    float m[kGqaGroup] = {-INFINITY, -INFINITY, -INFINITY}, l[kGqaGroup] = {}, acc[kGqaGroup] = {};
-    for (w.j0 = jb; w.j0 < je; w.j0 += kGqaTile) {
-        w.cnt = (int)min((int64_t)kGqaTile, je - w.j0);
-        gqa_logits(a, w, rs, lg);
-        __syncthreads();
-        gqa_accum(a, w, lg, m, l, acc);
-        __syncthreads();
-    }
-    const int i = t % kHeadDim, half = t / kHeadDim;
-    if (half == 1)
-        for (int g = 0; g < kGqaGroup; g++) part[g][i] = acc[g];
-    __syncthreads();
-    if (half == 0) {
-        for (int g = 0; g < kGqaGroup; g++) {
-            float* dst = a.scratch + (((int64_t)tok * a.nh + kvh * kGqaGroup + g) * splits + sp) * stride;
-            if (i == 0) dst[0] = m[g], dst[1] = l[g];
-            dst[2 + i] = acc[g] + part[g][i];
-        }
-    }
+    float ml[NR][2];
+    float4 acc[NR];
+#pragma unroll
+    for (int r = 0; r < NR; r++) ml[r][0] = -INFINITY, ml[r][1] = 0.0f, acc[r] = make_float4(0.0f, 0.0f, 0.0f, 0.0f);
+    for (int64_t j = jb + wave; j < je; j += kGqaWaves) gqa_wave_step<NT>(a, w, sh, first_min + j, ml, acc);
+    gqa_wave_merge<NT>(a, {kvh, sp, splits, tok0}, sh, ml, acc);
+}
+
+void launch_gqa_wave(const AttendRel& a, int splits, int tok0, int nt, hipStream_t s) {
+    const dim3 g(a.nkv, splits), b(kGqaThreads);
+    if (nt == 4)
+        hipLaunchKernelGGL((k_attend_gqa_wave<4>), g, b, 0, s, a, splits, tok0);
+    else if (nt == 3)
+        hipLaunchKernelGGL((k_attend_gqa_wave<3>), g, b, 0, s, a, splits, tok0);
+    else if (nt == 2)
+        hipLaunchKernelGGL((k_attend_gqa_wave<2>), g, b, 0, s, a, splits, tok0);
+    else
+        hipLaunchKernelGGL((k_attend_gqa_wave<1>), g, b, 0, s, a, splits, tok0);
 }
 
 __global__ void __launch_bounds__(kHeadDim) k_attend_gqa_reduce(AttendRel a, int splits) {
@@ -277,12 +342,12 @@ __global__ void __launch_bounds__(kHeadDim) k_attend_gqa_reduce(AttendRel a, int
     const float* base = a.scratch + ((int64_t)tok * a.nh + h) * splits * stride;
     float mx = 0.0f;  // sink has logit 0, value 0
     for (int sp = 0; sp < splits; sp++) mx = fmaxf(mx, base[(int64_t)sp * stride]);
-    float l = expf(-mx), acc = 0.0f;
+    float l = __expf(-mx), acc = 0.0f;
     for (int sp = 0; sp < splits; sp++) {
         const float* src = base + (int64_t)sp * stride;
         const float sm = src[0], sl = src[1];
         if (sl <= 0.0f) continue;
-        const float c = expf(sm - mx);
+        const float c = __expf(sm - mx);
         l += sl * c;
         acc += src[2 + i] * c;
     }
@@ -296,8 +361,8 @@ void attend_rel(const AttendRel& a, hipStream_t s) {
         (int)tona::env::integer("TONA_INKLING_ATTN", 3);  // 0: basic, 1: wave, 2: tiled, 3: + decode GQA split-K
     if (mode >= 2 && attend_tile_supported(a)) return attend_tile(a, s);
     if (mode >= 3 && a.tokens <= 8 && a.scratch && a.nh == kGqaGroup * a.nkv && a.hd == kHeadDim && a.rel <= kMaxRel) {
-        hipLaunchKernelGGL(k_attend_gqa_split, dim3(a.nkv, kAttnSplits, a.tokens), dim3(kGqaThreads), 0, s, a,
-                           kAttnSplits);
+        for (int tok0 = 0; tok0 < a.tokens; tok0 += kWaveBatchToks)
+            launch_gqa_wave(a, kAttnSplits, tok0, std::min(kWaveBatchToks, a.tokens - tok0), s);
         hipLaunchKernelGGL(k_attend_gqa_reduce, dim3(a.nh, a.tokens), dim3(kHeadDim), 0, s, a, kAttnSplits);
         return;
     }

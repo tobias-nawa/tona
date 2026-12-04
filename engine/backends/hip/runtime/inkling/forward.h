@@ -55,6 +55,7 @@ public:
     static constexpr int kVerify = 8;
     const std::vector<float>& verify(const int32_t* tokens, int n);
     void save();
+    void mark_verify_pos() { saved_pos_ = pos_; }
     void restore();
     void rollback(int m);
     void reset();
@@ -162,6 +163,7 @@ private:
     int32_t *idx_dev_, *tok_dev_, *pair_dev_;
     _Float16 *xh_, *xg_;
     const float* in_ptr_[3] = {};
+    int64_t in_stride_ = 0;
     ihipStream_t* st_ = nullptr;  // the stream of every launch: the default one, the capture stream during a capture
     unsigned fuse_ = 0;
     bool fast_, graph_on_, decoding_ = false, verifying_ = false, warm_ = false;

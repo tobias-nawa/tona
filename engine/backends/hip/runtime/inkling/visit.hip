@@ -19,9 +19,23 @@ constexpr int kRingLimit = 12;     // as forward.hip: block states per token
 
 bool is_f32_or_bf16(uint32_t t) { return t == 0 || t == 30; }
 
+bool can_batch_small_mv(const DevLayer& L) {
+    if (!is_f32_or_bf16(L.rel.type) || !is_f32_or_bf16(L.sink.type)) return false;
+    return L.local || (is_f32_or_bf16(L.k_conv_proj.type) && is_f32_or_bf16(L.v_conv_proj.type));
+}
+
 bool can_batch_ctrls(const DevLayer& L, int rank) {
     return L.attn_res_query && ctl_fused_supported(rank) && L.ctrl[0].down.type == 30 && L.ctrl[1].down.type == 30 &&
            L.ctrl[2].down.type == 30;
+}
+
+bool use_mixed_inputs(bool decoding, bool verifying, bool turbo, bool qa, bool fuse_mix, const DevLayer& L) {
+    if (decoding) return fuse_mix;
+    return L.local || (verifying && turbo && qa && can_batch_small_mv(L));
+}
+
+bool use_norm_mixed(bool decoding, bool messages, bool fuse_copies, const DevLayer& L) {
+    return decoding && fuse_copies && !messages && L.attn_res_query != nullptr;
 }
 
 }  // namespace
@@ -64,6 +78,7 @@ void Forward::control(const Ctrl& c, float* cur, const float* msg) {
 void Forward::norm_mixed(const DevLayer& L, uint32_t) {
     const int d = (int)h_.d;
     const float eps = h_.rms_eps;
+    in_stride_ = d;
     if (L.local) {
         rms_rows({mixed_, L.attn_norm, in_[0], 1, d, eps}, st_);
         in_ptr_[0] = in_ptr_[1] = in_ptr_[2] = in_[0];
@@ -89,9 +104,10 @@ void Forward::norm_inputs(const DevLayer& L, bool messages) {
         rms_rows({in_[j], L.local ? L.attn_norm : norms[j], in_[j], T_, d, eps}, st_);
         in_ptr_[j] = in_[j];
     }
+    in_stride_ = d;
 }
 
-// Decode without messages: the depth mix, input norms, and Q8 quantization in one launch
+// Decode/verify without messages: the depth mix, input norms, and Q8 quantization in one launch
 void Forward::mixed_inputs(const DevLayer& L) {
     const int d = (int)h_.d, nq = L.local ? 1 : 3;
     DepthMix mix{blocks_, cur_, L.attn_res_query, mixed_, (int)nb_, nq, d, T_, (int64_t)kRingLimit * d};
@@ -100,22 +116,24 @@ void Forward::mixed_inputs(const DevLayer& L) {
         mix.norm[0] = L.attn_norm;
     else
         mix.norm[0] = L.q_inp_norm, mix.norm[1] = L.k_inp_norm, mix.norm[2] = L.v_inp_norm;
-    if (qa_ && decoding_ && (fuse_ & kFuseTurbo)) {
+    if (qa_ && (decoding_ || verifying_) && (fuse_ & kFuseTurbo)) {
         for (int j = 0; j < nq; j++) mix.q8_q[j] = qa_q_[j], mix.q8_m[j] = qa_m_[j];
         qa_done_ = true;
     }
     depth_mix_batched(mix, st_);
     for (int j = 0; j < 3; j++) in_ptr_[j] = mixed_ + (L.local ? 0 : (size_t)j * d);
+    in_stride_ = (int64_t)nq * d;
     prof_->mark("mix_attn");
 }
 
-// Decode with messages: depth mix, 3 batched controllers (2 launches), and 3 batched norms + Q8 (1 launch)
+// Decode/verify with messages: depth mix, 3 batched controllers (2 launches), and 3 batched norms + Q8 (1 launch)
 void Forward::attention_inputs_msg_fast(const DevLayer& L) {
     const int d = (int)h_.d, nq = L.local ? 1 : 3;
-    depth_mix_batched({blocks_, cur_, L.attn_res_query, mixed_, (int)nb_, nq, d, 1, (int64_t)kRingLimit * d}, st_);
+    depth_mix_batched({blocks_, cur_, L.attn_res_query, mixed_, (int)nb_, nq, d, T_, (int64_t)kRingLimit * d}, st_);
     prof_->mark("mix_attn");
     CtlBatch cb{};
     cb.gate = ctl_gate_, cb.n_ctl = 3, cb.d = d, cb.rank = (int)h_.gate_rank, cb.eps = kCtrlEps;
+    cb.tokens = T_, cb.cur_stride = (int64_t)nq * d, cb.msg_stride = (int64_t)4 * d;
     for (int j = 0; j < 3; j++) {
         cb.cur[j] = mixed_ + (L.local ? 0 : (size_t)j * d);
         cb.msg[j] = msgs_ + (size_t)j * d;
@@ -127,13 +145,14 @@ void Forward::attention_inputs_msg_fast(const DevLayer& L) {
     ctl_fused_batch(cb, st_);
     prof_->mark("c_fused");
     RmsQ8Batch rb{};
-    rb.n_rows = 3, rb.d = d, rb.eps = h_.rms_eps;
+    rb.n_rows = 3, rb.d = d, rb.eps = h_.rms_eps, rb.tokens = T_;
     const float* norms[3] = {L.q_inp_norm, L.k_inp_norm, L.v_inp_norm};
     for (int j = 0; j < 3; j++) {
         rb.x[j] = in_[j], rb.w[j] = L.local ? L.attn_norm : norms[j];
         rb.q8_q[j] = qa_ ? qa_q_[j] : nullptr, rb.q8_m[j] = qa_ ? qa_m_[j] : nullptr;
         in_ptr_[j] = in_[j];
     }
+    in_stride_ = d;
     rms_q8_batch(rb, st_);
     qa_done_ = qa_;
     prof_->mark("norm_in");
@@ -157,14 +176,15 @@ void Forward::attention_inputs(uint32_t ip, bool messages) {
     const DevLayer& L = w_.layers[ip];
     const int d = (int)h_.d, nq = L.local ? 1 : 3;
     qa_done_ = false;
-    const bool mix_fast = decoding_ ? (fuse_ & kFuseMix) != 0 : L.local;
-    if (mix_fast && !messages && L.attn_res_query) return mixed_inputs(L);
-    if (decoding_ && (fuse_ & kFuseTurbo) && messages && can_batch_ctrls(L, (int)h_.gate_rank))
-        return attention_inputs_msg_fast(L);
+    const bool turbo = (decoding_ || verifying_) && (fuse_ & kFuseTurbo) && !tap_;
+    if (!messages && L.attn_res_query &&
+        use_mixed_inputs(decoding_, verifying_, turbo, qa_, (fuse_ & kFuseMix) != 0, L))
+        return mixed_inputs(L);
+    if (turbo && messages && can_batch_ctrls(L, (int)h_.gate_rank)) return attention_inputs_msg_fast(L);
     if (L.attn_res_query)
         depth_mix({blocks_, cur_, L.attn_res_query, mixed_, (int)nb_, nq, d, T_, (int64_t)kRingLimit * d}, st_);
     prof_->mark("mix_attn");
-    if (decoding_ && (fuse_ & kFuseCopies) && !messages && L.attn_res_query) {
+    if (use_norm_mixed(decoding_, messages, (fuse_ & kFuseCopies) != 0, L)) {
         norm_mixed(L, ip);
         prof_->mark("norm_in");
         return;
@@ -173,19 +193,19 @@ void Forward::attention_inputs(uint32_t ip, bool messages) {
 }
 
 bool Forward::try_small_mv_batch(const DevLayer& L) {
-    if (!decoding_ || !(fuse_ & kFuseTurbo)) return false;
-    if (!is_f32_or_bf16(L.rel.type) || !is_f32_or_bf16(L.sink.type)) return false;
-    if (!L.local && (!is_f32_or_bf16(L.k_conv_proj.type) || !is_f32_or_bf16(L.v_conv_proj.type))) return false;
+    if (!(decoding_ || verifying_) || !(fuse_ & kFuseTurbo) || !can_batch_small_mv(L)) return false;
     SmallMvBatch sb{};
-    sb.in = (int)h_.d;
+    sb.in = (int)h_.d, sb.tokens = T_;
     sb.w[0] = L.rel.w, sb.type[0] = L.rel.type, sb.x[0] = in_ptr_[0], sb.y[0] = r_, sb.rows[0] = (int)L.rel.rows;
     sb.w[1] = L.sink.w, sb.type[1] = L.sink.type, sb.x[1] = in_ptr_[0], sb.y[1] = sink_, sb.rows[1] = (int)L.sink.rows;
+    sb.x_stride[0] = sb.x_stride[1] = in_stride_;
     sb.n_mats = 2;
     if (!L.local) {
         sb.w[2] = L.k_conv_proj.w, sb.type[2] = L.k_conv_proj.type, sb.x[2] = in_ptr_[1], sb.y[2] = kd_,
         sb.rows[2] = (int)L.k_conv_proj.rows;
         sb.w[3] = L.v_conv_proj.w, sb.type[3] = L.v_conv_proj.type, sb.x[3] = in_ptr_[2], sb.y[3] = vd_,
         sb.rows[3] = (int)L.v_conv_proj.rows;
+        sb.x_stride[2] = sb.x_stride[3] = in_stride_;
         sb.n_mats = 4;
     }
     small_mv_batch(sb, st_);
@@ -236,7 +256,11 @@ void Forward::attention_qkvr_fused(const DevLayer& L, Slot& S) {
                 h_.rms_eps,
                 h_.log_alpha,
                 (float)h_.log_floor,
-                L.local},
+                L.local,
+                T_,
+                hist_step_ptr(S.hist_k),
+                hist_step_ptr(S.hist_v),
+                (int64_t)hist_floats_},
                st_);
     prof_->mark("conv_kv");
 }
@@ -248,7 +272,7 @@ void Forward::attention_qkvr(const DevLayer& L, Slot& S, uint32_t slot) {
     qkv_matvecs(L);
     prof_->mark("mv_qkv");
     const int64_t ring = L.local ? h_.window + kChunk : 0;
-    if (decoding_ && (fuse_ & kFuseTurbo) && !tap_ && hd == 128) return attention_qkvr_fused(L, S);
+    if ((decoding_ || verifying_) && (fuse_ & kFuseTurbo) && !tap_ && hd == 128) return attention_qkvr_fused(L, S);
     const bool rows = decoding_ && (fuse_ & kFuseRows);  // fewer launches, the same arithmetic per element
     const ShortConv conv_k{S.hist_k,
                            k_,
@@ -316,9 +340,9 @@ void Forward::attention(uint32_t slot, uint32_t ip) {
     prof_->mark("attend");
     mmq(L.gate, in_ptr_[0], g_, 0);
     prof_->mark("mv_gate");
-    const bool turbo = decoding_ && (fuse_ & kFuseTurbo) && !tap_;
+    const bool turbo = (decoding_ || verifying_) && (fuse_ & kFuseTurbo) && !tap_;
     if (turbo) {
-        mulsig_q8(o_, g_, nh * hd, qa_ ? qa_q_[3] : nullptr, qa_ ? qa_m_[3] : nullptr, st_);
+        mulsig_q8(o_, g_, T * nh * hd, qa_ ? qa_q_[3] : nullptr, qa_ ? qa_m_[3] : nullptr, st_);
     } else {
         mul_sigmoid(o_, g_, T * nh * hd, st_);
         if (qa_ && (decoding_ || verifying_)) qa_quantize(o_, T * nh * hd, 3);
@@ -370,7 +394,8 @@ void Forward::layer_ffn_prep(const DevLayer& L, bool messages, bool turbo) {
                       {xm_, nullptr, nullptr},
                       1,
                       d,
-                      h_.rms_eps},
+                      h_.rms_eps,
+                      T_},
                      st_);
         ffn_q8_done_ = true;
     } else {
@@ -383,7 +408,7 @@ void Forward::layer_ffn_prep(const DevLayer& L, bool messages, bool turbo) {
 void Forward::layer(uint32_t slot, uint32_t ip, bool messages) {
     const DevLayer& L = w_.layers[ip];
     const int d = (int)h_.d;
-    const bool turbo = decoding_ && (fuse_ & kFuseTurbo) && !tap_;
+    const bool turbo = (decoding_ || verifying_) && (fuse_ & kFuseTurbo) && !tap_;
     if (dspark_) capture_feat(visit_idx_, cur_);
     visit_idx_++;
     messages_ = messages;
@@ -391,8 +416,9 @@ void Forward::layer(uint32_t slot, uint32_t ip, bool messages) {
     attention(slot, ip);
     if (turbo) {
         const bool push = ip % h_.res_block == 0;
-        conv_resid1(
-            {slots_[slot].hist_o, blocks_, ffn_inp_, oproj_, L.post_conv, cur_, d, (int)h_.conv, (int)nb_, push}, st_);
+        conv_resid1({slots_[slot].hist_o, blocks_, ffn_inp_, oproj_, L.post_conv, cur_, d, (int)h_.conv, (int)nb_, push,
+                     T_, (int64_t)kRingLimit * d, hist_step_ptr(slots_[slot].hist_o), (int64_t)hist_floats_},
+                    st_);
         if (push) nb_++;
         prof_->mark("resid1");
     } else {
@@ -408,9 +434,9 @@ void Forward::layer(uint32_t slot, uint32_t ip, bool messages) {
     layer_ffn_prep(L, messages, turbo);
     moe(L, slot);
     if (turbo) {
-        combine_conv_resid2(
-            {slots_[slot].hist_f, cur_, eout_, w_dev_, L.ffn_post_conv, ffn_inp_, (int)h_.n_used, d, (int)h_.conv},
-            st_);
+        combine_conv_resid2({slots_[slot].hist_f, cur_, eout_, w_dev_, L.ffn_post_conv, ffn_inp_, (int)h_.n_used, d,
+                             (int)h_.conv, T_, hist_step_ptr(slots_[slot].hist_f), (int64_t)hist_floats_},
+                            st_);
         prof_->mark("resid2");
         return;
     }

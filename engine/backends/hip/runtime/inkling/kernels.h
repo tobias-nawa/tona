@@ -91,14 +91,16 @@ struct CtlNormRows {
 };
 void ctl_norm_rows(const CtlNormRows& a, hipStream_t s);
 
-// Fused decode small matvecs (rel, sink, and optional k_conv_proj, v_conv_proj) in one launch (F32 or BF16 weights)
+// Fused decode/verify small matvecs (rel, sink, and optional k_conv_proj, v_conv_proj) in one launch (F32 or BF16)
 struct SmallMvBatch {
     const void* w[4];
     uint32_t type[4];
     const float* x[4];
     float* y[4];
     int rows[4];
+    int64_t x_stride[4] = {};  // 0: defaults to in
     int n_mats, in;
+    int tokens = 1;
 };
 void small_mv_batch(const SmallMvBatch& a, hipStream_t s);
 
@@ -116,17 +118,19 @@ struct CtlFused {
 void ctl_fused(const CtlFused& a, hipStream_t s);
 bool ctl_fused_supported(int rank);
 
-// Batched decode controllers (n_ctl in 1..3): reads cur[j] from mixed[j], msg[j] from msg + j*d, writes out[j]
+// Batched decode/verify controllers (n_ctl in 1..3): reads cur[j] + t*cur_stride, msg[j] + t*msg_stride, writes out[j]
 struct CtlBatch {
     const float *cur[3], *msg[3];
-    float *out[3], *gate;  // gate: [n_ctl][rank]
+    float *out[3], *gate;  // gate: [n_ctl][tokens][rank]
     const uint16_t *down[3], *gain[3], *forget[3];
     int n_ctl, d, rank;
     float eps;
+    int tokens = 1;
+    int64_t cur_stride = 0, msg_stride = 0;
 };
 void ctl_fused_batch(const CtlBatch& a, hipStream_t s);
 
-// Batched RMS norm + optional Q8 quantization for 1..3 decode rows in one launch
+// Batched RMS norm + optional Q8 quantization for 1..3 rows across tokens in one launch
 struct RmsQ8Batch {
     float* x[3];
     const float* w[3];
@@ -134,10 +138,11 @@ struct RmsQ8Batch {
     tona::gpu::Q8Meta* q8_m[3];
     int n_rows, d;
     float eps;
+    int tokens = 1;
 };
 void rms_q8_batch(const RmsQ8Batch& a, hipStream_t s);
 
-// Fused decode QKVR prep: K/V short conv + Q/K/R clip + V RMS norm + Q/R tau scale + K/V cache write in one launch
+// Fused decode/verify QKVR prep: K/V short conv + Q/K/R clip + V RMS norm + Q/R tau scale + K/V cache write
 struct QkvrFused {
     float *q, *r, *hist_k, *hist_v;
     _Float16 *K_cache, *V_cache;
@@ -147,26 +152,36 @@ struct QkvrFused {
     int nh, nkv, hd, rel, taps;
     float qk_clip, rel_t, rms_eps, log_alpha, log_floor;
     bool local;
+    int tokens = 1;
+    float *hist_k_steps = nullptr, *hist_v_steps = nullptr;
+    int64_t step_stride = 0;
 };
 void qkvr_fused(const QkvrFused& a, hipStream_t s);
 
-// Decode mul_sigmoid + optional Q8 quantization in one launch
+// Decode/verify mul_sigmoid + optional Q8 quantization in one launch
 void mulsig_q8(float* x, const float* g, int n, int8_t* q, tona::gpu::Q8Meta* m, hipStream_t s);
 
-// Decode post-attention short conv + residual/block-push into ffn_inp in one launch
+// Decode/verify post-attention short conv + residual/block-push into ffn_inp in one launch
 struct ConvResid1 {
     float *hist_o, *blocks, *ffn_inp;
     const float *oproj, *post_conv, *cur;
     int d, taps, nb;
     bool push_block;
+    int tokens = 1;
+    int64_t block_stride = 0;
+    float* hist_steps = nullptr;
+    int64_t step_stride = 0;
 };
 void conv_resid1(const ConvResid1& a, hipStream_t s);
 
-// Decode expert combine + post-FFN short conv + residual add into cur in one launch
+// Decode/verify expert combine + post-FFN short conv + residual add into cur in one launch
 struct CombineConvResid2 {
     float *hist_f, *cur;
     const float *eout, *w, *post_conv, *ffn_inp;
     int n_used, d, taps;
+    int tokens = 1;
+    float* hist_steps = nullptr;
+    int64_t step_stride = 0;
 };
 void combine_conv_resid2(const CombineConvResid2& a, hipStream_t s);
 
@@ -283,7 +298,7 @@ struct AttendRel {
     const int64_t* pos_dev = nullptr;  // as TauScale
     float* scratch = nullptr;          // optional split-K scratch for decode GQA [nh * kAttnSplits * (hd + 2)]
 };
-constexpr int kAttnSplits = 8;
+constexpr int kAttnSplits = 16;
 void attend_rel(const AttendRel& a, hipStream_t s);
 // The query-tiled kernel for several tokens (attend_tile.hip), when the shapes are those of Inkling-2-Mini
 bool attend_tile_supported(const AttendRel& a);

@@ -71,7 +71,7 @@ const float* Backend::forward(const int32_t* tokens, int nb) {
     if (nb == 1) {
         std::memcpy(logits_.data(), fwd_->step(tokens[0]).data(), V * sizeof(float));
     } else {
-        fwd_->save();
+        fwd_->mark_verify_pos();
         const std::vector<float>& lg = fwd_->verify(tokens, nb);
         for (int i = 0; i < nb; i++) std::memcpy(&logits_[(size_t)i * V], &lg[(size_t)i * row], V * sizeof(float));
     }
@@ -97,10 +97,10 @@ const backend::PassCosts* Backend::pass_costs() const {
     if (!fwd_->has_dspark()) return nullptr;
     static const backend::PassCosts kCosts = [] {
         backend::PassCosts c;
-        // Measured on gfx1200 with DSpark Q8_0: decode(1) ~16 ms, verify(4) ~34 ms, verify(8) ~50 ms, draft(4) ~4.2 ms
-        const double dp[] = {0.0, 16.0, 24.0, 29.0, 34.0, 38.0, 42.0, 46.0, 50.0};
+        // Measured on gfx1200 with DSpark Q8_0 (research/measurements/2026-12-05-inkling2-hip-opt-9060xt.md)
+        const double dp[] = {0.0, 15.4, 20.6, 25.7, 29.5, 34.5, 38.4, 42.5, 46.3};
         for (int i = 0; i <= std::min(backend::BMAX, 8); i++) c.dflash_pass[i] = dp[i];
-        c.dflash_drf = 4.2;
+        c.dflash_drf = 2.5;
         c.dflash_gate = false;
         return c;
     }();

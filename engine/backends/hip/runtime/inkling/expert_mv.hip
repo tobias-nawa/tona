@@ -12,18 +12,68 @@ namespace tona::gpu::inkling {
 
 namespace {
 
-// Block (row group, slot): the rows of expert idx[slot], as k_matvec_q8 does for a plain matrix
+template <typename D, typename S>
+__device__ __forceinline__ void copy_to_lds(D* dst, const S* src, int n) {
+    const uint4* s4 = reinterpret_cast<const uint4*>(src);
+    uint4* d4 = reinterpret_cast<uint4*>(dst);
+    for (int i = threadIdx.x; i < n * (int)sizeof(S) / 16; i += blockDim.x) d4[i] = s4[i];
+}
+
+// Per-format LDS table loader: avoids copying 14 KB of IQ lookup tables for formats that use none (Q8_0, K-quants,
+// IQ4_NL/XS, IQ1_S/M) and loads only the needed table for IQ2/IQ3 formats.
 template <uint32_t T>
-__global__ void __launch_bounds__(WAVE* ROWS_PER_BLOCK) k_expert_mv(ExpertMv a, int64_t row_bytes, int L) {
-    if constexpr (T == 16) load_iq2xxs_lds();  // before the barrier in TABS_DECL
-    TABS_DECL;
+__device__ __forceinline__ Tabs load_inkling_tabs() {
+    Tabs tb{d_iq2s_grid, d_iq3xxs_grid, d_iq3s_grid, d_kmask8, d_kmask3};
+#if TONA_Q8_LDS_TABLES
+    if constexpr (T == 16) {
+        load_iq2xxs_lds();
+        __shared__ __attribute__((aligned(16))) uint64_t mk[128];
+        copy_to_lds(mk, d_kmask3, 128);
+        tb.m3 = mk;
+        __syncthreads();
+    } else if constexpr (T == 17) {
+        __shared__ __attribute__((aligned(16))) uint64_t mk[128];
+        copy_to_lds(mk, d_kmask3, 128);
+        tb.m3 = mk;
+        __syncthreads();
+    } else if constexpr (T == 18) {
+        __shared__ __attribute__((aligned(16))) uint32_t g[256];
+        __shared__ __attribute__((aligned(16))) uint64_t mk[128];
+        copy_to_lds(g, d_iq3xxs_grid, 256), copy_to_lds(mk, d_kmask3, 128);
+        tb.iq3xxs = g, tb.m3 = mk;
+        __syncthreads();
+    } else if constexpr (T == 21) {
+        __shared__ __attribute__((aligned(16))) uint32_t g[512];
+        copy_to_lds(g, d_iq3s_grid, 512);
+        tb.iq3s = g;
+        __syncthreads();
+    } else if constexpr (T == 22) {
+        __shared__ __attribute__((aligned(16))) uint64_t g[1024];
+        copy_to_lds(g, d_iq2s_grid, 1024);
+        tb.iq2s = g;
+        __syncthreads();
+    }
+#else
+    if constexpr (T == 16) {
+        load_iq2xxs_lds();
+        __syncthreads();
+    }
+#endif
+    return tb;
+}
+
+// Block (row group, slot): the rows of expert idx[slot], as k_matvec_q8 does for a plain matrix
+template <uint32_t T, int L>
+__global__ void __launch_bounds__(WAVE* ROWS_PER_BLOCK) k_expert_mv(ExpertMv a, int64_t row_bytes) {
+    const Tabs tabs = load_inkling_tabs<T>();
     const int slot = blockIdx.y;
     const int xi = a.x_div > 1 ? slot / a.x_div : slot;
     const int e = a.idx[slot];
     const uint8_t* w = a.ptrs ? a.ptrs[e] : a.base + (size_t)e * a.expert_bytes;
     const int8_t* xq = a.xq + xi * a.x_stride;
     const Q8Meta* meta = a.meta + xi * a.x_stride / 32;
-    const int lane = threadIdx.x % WAVE, per_wave = WAVE / L;
+    const int lane = threadIdx.x % WAVE;
+    constexpr int per_wave = WAVE / L;
     const int64_t r = ((int64_t)blockIdx.x * ROWS_PER_BLOCK + threadIdx.x / WAVE) * per_wave + lane / L;
     if (r >= a.rows) return;  // whole row groups drop out together, the sum stays within the group
     float s[1];
@@ -31,20 +81,41 @@ __global__ void __launch_bounds__(WAVE* ROWS_PER_BLOCK) k_expert_mv(ExpertMv a, 
     if (lane % L == 0) a.y[slot * a.y_stride + r] = s[0];
 }
 
+template <typename Fn>
+void dispatch_lanes(int L, Fn&& fn) {
+    if (L == 32)
+        fn.template operator()<32>();
+    else if (L == 16)
+        fn.template operator()<16>();
+    else if (L == 8)
+        fn.template operator()<8>();
+    else if (L == 4)
+        fn.template operator()<4>();
+    else if (L == 2)
+        fn.template operator()<2>();
+    else
+        fn.template operator()<1>();
+}
+
 template <uint32_t T>
 void launch(const ExpertMv& a, hipStream_t st) {
     const int L = lanes_per_row(a.in);
     const int64_t per_block = (int64_t)ROWS_PER_BLOCK * (WAVE / L);
     const dim3 grid((unsigned)((a.rows + per_block - 1) / per_block), (unsigned)a.n_slots);
-    hipLaunchKernelGGL(k_expert_mv<T>, grid, dim3(WAVE * ROWS_PER_BLOCK), 0, st, a, row_bytes_of(T, a.in), L);
+    const int64_t rb = row_bytes_of(T, a.in);
+    dispatch_lanes(L, [&]<int KL>() {
+        hipLaunchKernelGGL((k_expert_mv<T, KL>), grid, dim3(WAVE * ROWS_PER_BLOCK), 0, st, a, rb);
+    });
 }
 
-template <uint32_t T, int NB>
-__global__ void __launch_bounds__(WAVE* ROWS_PER_BLOCK) k_batch_mv(BatchMv a, int64_t row_bytes, int L) {
-    if constexpr (T == 16) load_iq2xxs_lds();
-    TABS_DECL;
-    const int lane = threadIdx.x % WAVE, per_wave = WAVE / L;
-    const int64_t r = ((int64_t)blockIdx.x * ROWS_PER_BLOCK + threadIdx.x / WAVE) * per_wave + lane / L;
+constexpr int kBatchWaves = 4;  // 128 threads/block: doubles CU block occupancy on 1024-row K/V projections
+
+template <uint32_t T, int NB, int L>
+__global__ void __launch_bounds__(WAVE* kBatchWaves) k_batch_mv(BatchMv a, int64_t row_bytes) {
+    const Tabs tabs = load_inkling_tabs<T>();
+    const int lane = threadIdx.x % WAVE;
+    constexpr int per_wave = WAVE / L;
+    const int64_t r = ((int64_t)blockIdx.x * kBatchWaves + threadIdx.x / WAVE) * per_wave + lane / L;
     if (r >= a.rows) return;
     float s[NB];
     const uint32_t mask = (1u << a.nb) - 1u;
@@ -58,12 +129,15 @@ __global__ void __launch_bounds__(WAVE* ROWS_PER_BLOCK) k_batch_mv(BatchMv a, in
 template <uint32_t T>
 void launch_batch(const BatchMv& a, hipStream_t st) {
     const int L = lanes_per_row(a.in);
-    const int64_t per_block = (int64_t)ROWS_PER_BLOCK * (WAVE / L);
+    const int64_t per_block = (int64_t)kBatchWaves * (WAVE / L);
     const dim3 grid((unsigned)((a.rows + per_block - 1) / per_block));
-    if (a.nb <= 4)
-        hipLaunchKernelGGL((k_batch_mv<T, 4>), grid, dim3(WAVE * ROWS_PER_BLOCK), 0, st, a, row_bytes_of(T, a.in), L);
-    else
-        hipLaunchKernelGGL((k_batch_mv<T, 8>), grid, dim3(WAVE * ROWS_PER_BLOCK), 0, st, a, row_bytes_of(T, a.in), L);
+    const int64_t rb = row_bytes_of(T, a.in);
+    dispatch_lanes(L, [&]<int KL>() {
+        if (a.nb <= 4)
+            hipLaunchKernelGGL((k_batch_mv<T, 4, KL>), grid, dim3(WAVE * kBatchWaves), 0, st, a, rb);
+        else
+            hipLaunchKernelGGL((k_batch_mv<T, 8, KL>), grid, dim3(WAVE * kBatchWaves), 0, st, a, rb);
+    });
 }
 
 __global__ void __launch_bounds__(128)
@@ -144,13 +218,13 @@ __device__ __forceinline__ void expert_mv_uniq_dn(const ExpertMvUniq& a, const U
     for (int k = 0; k < cnt; k++) a.y[(int64_t)a.grp->packed_slot[c.off + k] * a.y_stride + c.r] = s[k];
 }
 
-template <uint32_t T, int NB>
-__global__ void __launch_bounds__(WAVE* ROWS_PER_BLOCK) k_expert_mv_uniq(ExpertMvUniq a, int64_t row_bytes, int L) {
+template <uint32_t T, int NB, int L>
+__global__ void __launch_bounds__(WAVE* ROWS_PER_BLOCK) k_expert_mv_uniq(ExpertMvUniq a, int64_t row_bytes) {
     const int u = blockIdx.y;
     if (u >= a.grp->n_uniq) return;
-    if constexpr (T == 16) load_iq2xxs_lds();
-    TABS_DECL;
-    const int lane = threadIdx.x % WAVE, per_wave = WAVE / L;
+    const Tabs tabs = load_inkling_tabs<T>();
+    const int lane = threadIdx.x % WAVE;
+    constexpr int per_wave = WAVE / L;
     const int64_t r = ((int64_t)blockIdx.x * ROWS_PER_BLOCK + threadIdx.x / WAVE) * per_wave + lane / L;
     if (r >= a.rows) return;
     const int e = a.grp->uniq_e[u];
@@ -167,12 +241,13 @@ void launch_uniq(const ExpertMvUniq& a, hipStream_t st) {
     const int L = lanes_per_row(a.in);
     const int64_t per_block = (int64_t)ROWS_PER_BLOCK * (WAVE / L);
     const dim3 grid((unsigned)((a.rows + per_block - 1) / per_block), (unsigned)a.max_slots);
-    if (a.nb <= 4)
-        hipLaunchKernelGGL((k_expert_mv_uniq<T, 4>), grid, dim3(WAVE * ROWS_PER_BLOCK), 0, st, a, row_bytes_of(T, a.in),
-                           L);
-    else
-        hipLaunchKernelGGL((k_expert_mv_uniq<T, 8>), grid, dim3(WAVE * ROWS_PER_BLOCK), 0, st, a, row_bytes_of(T, a.in),
-                           L);
+    const int64_t rb = row_bytes_of(T, a.in);
+    dispatch_lanes(L, [&]<int KL>() {
+        if (a.nb <= 4)
+            hipLaunchKernelGGL((k_expert_mv_uniq<T, 4, KL>), grid, dim3(WAVE * ROWS_PER_BLOCK), 0, st, a, rb);
+        else
+            hipLaunchKernelGGL((k_expert_mv_uniq<T, 8, KL>), grid, dim3(WAVE * ROWS_PER_BLOCK), 0, st, a, rb);
+    });
 }
 
 template <typename Launch>

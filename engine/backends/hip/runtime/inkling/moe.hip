@@ -16,9 +16,9 @@ namespace tona::gpu::inkling {
 void Forward::moe_fast(const DevLayer& L) {
     const int d = (int)h_.d, ff = (int)h_.expert_ff, n = (int)h_.n_used, pairs = T_ * n;
     const DevExperts &gu = L.gate_up, &dn = L.down;
-    const bool turbo = decoding_ && (fuse_ & kFuseTurbo) && !tap_;
+    const bool turbo = (decoding_ || verifying_) && (fuse_ & kFuseTurbo) && !tap_;
     prof_->mark("route");
-    if (!ffn_q8_done_ || T_ > 1) quantize_q8(y_, (int64_t)T_ * d, {xq_, xm_}, st_);
+    if (!ffn_q8_done_) quantize_q8(y_, (int64_t)T_ * d, {xq_, xm_}, st_);
     prof_->mark("quant1");
     if (T_ > 1) {
         group_experts(idx_dev_, T_, n, (int)h_.n_expert, exp_grp_, st_);
@@ -33,8 +33,10 @@ void Forward::moe_fast(const DevLayer& L) {
             {dn.type, dn.base, dn.bytes, exp_grp_, pairs, dn.in, dn.rows, xq2_, xm2_, eout_, d, T_, true, dn.ptrs},
             st_);
         prof_->mark("exp_dn");
-        combine_rows({acc_, eout_, ident_dev_, w_dev_, T_, n, d}, st_);
-        prof_->mark("combine");
+        if (!turbo) {
+            combine_rows({acc_, eout_, ident_dev_, w_dev_, T_, n, d}, st_);
+            prof_->mark("combine");
+        }
         return;
     }
     expert_mv({gu.type, gu.base, gu.bytes, idx_dev_, pairs, gu.in, gu.rows, xq_, xm_, 0, gu_, 2 * ff, 1, gu.ptrs}, st_);

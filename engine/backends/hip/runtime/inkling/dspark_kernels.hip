@@ -33,7 +33,7 @@ __global__ void __launch_bounds__(kThreads) k_dspark_ctx_mix(DsparkCtxMixArgs a)
 // Block (head, token), 64 threads (1 thread per NeoX RoPE pair in head_dim = 128)
 __global__ void __launch_bounds__(64) k_dspark_head_norm_rope(DsparkRopeKvArgs a) {
     const int h = blockIdx.x, t = blockIdx.y, i = threadIdx.x;
-    const int64_t pos = a.pos0 + t;
+    const int64_t pos = (a.pos_dev ? *a.pos_dev : a.pos0) + t;
     float* x = a.x + ((int64_t)t * a.nh + h) * kHd;
     float x0 = x[i], x1 = x[i + 64];
     const float ss = block_sum(x0 * x0 + x1 * x1);
@@ -133,8 +133,9 @@ __device__ __forceinline__ float dspark_attn_v(const DsparkAttnArgs& a, const Ds
 __global__ void __launch_bounds__(kThreads) k_dspark_attend(DsparkAttnArgs a) {
     __shared__ float lg[256], part[2 * kHd];
     const int h = blockIdx.x, tok = blockIdx.y, tid = threadIdx.x;
-    const int64_t first = a.window ? max(a.pos - a.window + 1, (int64_t)0) : 0;
-    const int64_t n_ctx = max((int64_t)0, a.pos - first);
+    const int64_t pos = a.pos_dev ? *a.pos_dev : a.pos;
+    const int64_t first = a.window ? max(pos - a.window + 1, (int64_t)0) : 0;
+    const int64_t n_ctx = max((int64_t)0, pos - first);
     const int64_t total = n_ctx + a.nb;
     const DsparkAttnState st{
         h / (a.nh / a.nkv),
@@ -157,9 +158,9 @@ __global__ void __launch_bounds__(kThreads) k_dspark_attend(DsparkAttnArgs a) {
         for (int j = tid; j < cnt; j += kThreads) tm = fmaxf(tm, lg[j]);
         tm = block_max(tm);
         const float nm = fmaxf(m, tm);
-        const float corr = m == -INFINITY ? 0.0f : expf(m - nm);
+        const float corr = m == -INFINITY ? 0.0f : __expf(m - nm);
         float sum = 0.0f;
-        for (int j = tid; j < cnt; j += kThreads) sum += (lg[j] = expf(lg[j] - nm));
+        for (int j = tid; j < cnt; j += kThreads) sum += (lg[j] = __expf(lg[j] - nm));
         l = l * corr + block_sum(sum);
         acc = acc * corr + dspark_attn_v(a, st, j0, cnt, lg);
         m = nm;
@@ -168,6 +169,75 @@ __global__ void __launch_bounds__(kThreads) k_dspark_attend(DsparkAttnArgs a) {
     part[st.cg * kHd + st.ci] = acc;
     __syncthreads();
     if (st.cg == 0) a.out[((int64_t)tok * a.nh + h) * kHd + st.ci] = (part[st.ci] + part[kHd + st.ci]) / l;
+}
+
+__global__ void __launch_bounds__(kThreads) k_dspark_attend_split(DsparkAttnArgs a, int splits) {
+    __shared__ float lg[256], part[2 * kHd];
+    const int h = blockIdx.x, sp = blockIdx.y, tok = blockIdx.z, tid = threadIdx.x;
+    const int64_t pos = a.pos_dev ? *a.pos_dev : a.pos;
+    const int64_t first = a.window ? max(pos - a.window + 1, (int64_t)0) : 0;
+    const int64_t n_ctx = max((int64_t)0, pos - first);
+    const int64_t total = n_ctx + a.nb;
+    const int64_t per = (total + splits - 1) / splits;
+    const int64_t jb = (int64_t)sp * per, je = min(total, jb + per);
+    const int stride = kHd + 2;
+    float* dst = a.scratch + (((int64_t)tok * a.nh + h) * splits + sp) * stride;
+    if (jb >= je) {
+        if (tid == 0) dst[0] = -INFINITY, dst[1] = 0.0f;
+        return;
+    }
+    const DsparkAttnState st{
+        h / (a.nh / a.nkv),
+        tid / kWave,
+        tid % kWave,
+        tid % kHd,
+        tid / kHd,
+        first,
+        n_ctx,
+        (int64_t)a.nkv * kHd,
+        reinterpret_cast<const float4*>(a.q + ((int64_t)tok * a.nh + h) * kHd)[tid % kWave],
+        1.0f / sqrtf((float)kHd),
+    };
+    float m = -INFINITY, l = 0.0f, acc = 0.0f;
+    for (int64_t j0 = jb; j0 < je; j0 += 256) {
+        const int cnt = (int)min((int64_t)256, je - j0);
+        dspark_attn_scores(a, st, j0, cnt, lg);
+        __syncthreads();
+        float tm = -INFINITY;
+        for (int j = tid; j < cnt; j += kThreads) tm = fmaxf(tm, lg[j]);
+        tm = block_max(tm);
+        const float nm = fmaxf(m, tm);
+        const float corr = m == -INFINITY ? 0.0f : __expf(m - nm);
+        float sum = 0.0f;
+        for (int j = tid; j < cnt; j += kThreads) sum += (lg[j] = __expf(lg[j] - nm));
+        l = l * corr + block_sum(sum);
+        acc = acc * corr + dspark_attn_v(a, st, j0, cnt, lg);
+        m = nm;
+        __syncthreads();
+    }
+    part[st.cg * kHd + st.ci] = acc;
+    __syncthreads();
+    if (st.cg == 0) {
+        if (st.ci == 0) dst[0] = m, dst[1] = l;
+        dst[2 + st.ci] = part[st.ci] + part[kHd + st.ci];
+    }
+}
+
+__global__ void __launch_bounds__(kHd) k_dspark_attend_reduce(DsparkAttnArgs a, int splits) {
+    const int h = blockIdx.x, tok = blockIdx.y, i = threadIdx.x, stride = kHd + 2;
+    const float* base = a.scratch + ((int64_t)tok * a.nh + h) * splits * stride;
+    float mx = -INFINITY;
+    for (int sp = 0; sp < splits; sp++) mx = fmaxf(mx, base[(int64_t)sp * stride]);
+    float l = 0.0f, acc = 0.0f;
+    for (int sp = 0; sp < splits; sp++) {
+        const float* src = base + (int64_t)sp * stride;
+        const float sm = src[0], sl = src[1];
+        if (sl <= 0.0f) continue;
+        const float c = __expf(sm - mx);
+        l += sl * c;
+        acc += src[2 + i] * c;
+    }
+    a.out[((int64_t)tok * a.nh + h) * kHd + i] = acc / l;
 }
 
 __global__ void __launch_bounds__(kThreads) k_dspark_swiglu_inplace(float* gate, const float* up, int64_t n) {
@@ -247,6 +317,57 @@ __global__ void __launch_bounds__(kThreads) k_dspark_pick_stage1(DsparkPickArgs 
     if (tid == 0) a.blk_sum[b] = sum;
 }
 
+__device__ inline float bf16_dot8(uint4 u, const float* mv) {
+    return __uint_as_float(u.x << 16) * mv[0] + __uint_as_float(u.x & 0xffff0000u) * mv[1] +
+           __uint_as_float(u.y << 16) * mv[2] + __uint_as_float(u.y & 0xffff0000u) * mv[3] +
+           __uint_as_float(u.z << 16) * mv[4] + __uint_as_float(u.z & 0xffff0000u) * mv[5] +
+           __uint_as_float(u.w << 16) * mv[6] + __uint_as_float(u.w & 0xffff0000u) * mv[7];
+}
+
+__device__ inline void online_merge(float& bv, float& se, int32_t& bi, float ov, float os, int32_t oi) {
+    if (ov == -INFINITY) return;
+    if (ov > bv || (ov == bv && oi < bi)) {
+        se = bv == -INFINITY ? os : se * __expf(bv - ov) + os;
+        bv = ov, bi = oi;
+    } else {
+        se += os * __expf(ov - bv);
+    }
+}
+
+// Fused coalesced markov_w2 BF16 matvec + base_lg/bias/softcap + single-pass online argmax/softmax (8 lanes/row).
+__global__ void __launch_bounds__(kThreads) k_dspark_markov_pick_s1(DsparkMarkovPickArgs a) {
+    __shared__ float mv[256], sm_v[32], sm_s[32];
+    __shared__ int32_t sm_i[32];
+    const int b = blockIdx.x, tid = threadIdx.x, wave = tid / kWave, lane = tid % kWave;
+    if (tid < a.rank) mv[tid] = a.markov[tid];
+    __syncthreads();
+    const int grp = lane / 8, sub = lane % 8, row0 = b * 32 + wave * 4 + grp, stride = kPickBlocks * 32;
+    float best_v = -INFINITY, sum_e = 0.0f;
+    int32_t best_id = 0;
+    for (int v = row0; v < a.vocab; v += stride) {
+        const uint4* wp = reinterpret_cast<const uint4*>(a.w2 + (int64_t)v * a.rank);
+        float dot = 0.0f;
+        for (int k = 8 * sub; k < a.rank; k += 64) dot += bf16_dot8(wp[k >> 3], mv + k);
+        for (int off = 4; off > 0; off /= 2) dot += __shfl_xor(dot, off, kWave);
+        if (sub == 0) {
+            float lg = a.base_lg[v] + dot + (a.bias ? a.bias[v] : 0.0f);
+            if (a.softcap > 0.0f) lg = a.softcap * tanhf(lg / a.softcap);
+            online_merge(best_v, sum_e, best_id, lg, 1.0f, v);
+        }
+    }
+    if (sub == 0) {
+        const int slot = wave * 4 + grp;
+        sm_v[slot] = best_v, sm_s[slot] = sum_e, sm_i[slot] = best_id;
+    }
+    __syncthreads();
+    if (tid == 0) {
+        float bv = -INFINITY, se = 0.0f;
+        int32_t bi = 0;
+        for (int s = 0; s < 32; s++) online_merge(bv, se, bi, sm_v[s], sm_s[s], sm_i[s]);
+        a.blk_max[b] = bv, a.blk_sum[b] = se, a.blk_idx[b] = bi;
+    }
+}
+
 __global__ void __launch_bounds__(kThreads) k_dspark_pick_stage2(DsparkPickArgs a) {
     const int tid = threadIdx.x;
     float mx = a.blk_max[tid];
@@ -270,7 +391,7 @@ __global__ void __launch_bounds__(kThreads) k_dspark_pick_stage2(DsparkPickArgs 
         gmx = bv, gidx = bidx;
     }
     __syncthreads();
-    const float sum = block_sum(a.blk_sum[tid] * expf(a.blk_max[tid] - gmx));
+    const float sum = block_sum(a.blk_sum[tid] * __expf(a.blk_max[tid] - gmx));
     if (tid == 0) *a.out_tok = gidx, *a.out_prob = sum > 0.0f ? 1.0f / sum : 0.0f;
 }
 
@@ -293,6 +414,12 @@ void dspark_build_inputs(const DsparkInputArgs& a, hipStream_t st) {
                        a.out, a.d, a.eps);
 }
 void dspark_attend(const DsparkAttnArgs& a, hipStream_t st) {
+    if (a.scratch && a.window == 0) {
+        hipLaunchKernelGGL(k_dspark_attend_split, dim3(a.nh, kDsparkSplits, a.nb), dim3(kThreads), 0, st, a,
+                           kDsparkSplits);
+        hipLaunchKernelGGL(k_dspark_attend_reduce, dim3(a.nh, a.nb), dim3(kHd), 0, st, a, kDsparkSplits);
+        return;
+    }
     hipLaunchKernelGGL(k_dspark_attend, dim3(a.nh, a.nb), dim3(kThreads), 0, st, a);
 }
 void dspark_swiglu_inplace(float* gate, const float* up, int64_t n, hipStream_t st) {
@@ -310,6 +437,12 @@ void dspark_gru_update(const DsparkGruArgs& a, hipStream_t st) {
 void dspark_pick_token(const DsparkPickArgs& a, hipStream_t st) {
     hipLaunchKernelGGL(k_dspark_pick_stage1, dim3(kPickBlocks), dim3(kThreads), 0, st, a);
     hipLaunchKernelGGL(k_dspark_pick_stage2, dim3(1), dim3(kThreads), 0, st, a);
+}
+void dspark_markov_pick(const DsparkMarkovPickArgs& a, hipStream_t st) {
+    hipLaunchKernelGGL(k_dspark_markov_pick_s1, dim3(kPickBlocks), dim3(kThreads), 0, st, a);
+    const DsparkPickArgs s2{a.base_lg, nullptr,   a.bias,     a.blk_max, a.blk_sum,
+                            a.blk_idx, a.out_tok, a.out_prob, a.vocab,   a.softcap};
+    hipLaunchKernelGGL(k_dspark_pick_stage2, dim3(1), dim3(kThreads), 0, st, s2);
 }
 
 }  // namespace tona::gpu::inkling
