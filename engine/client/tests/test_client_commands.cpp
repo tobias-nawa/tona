@@ -435,6 +435,44 @@ void test_models_get_json() {
     EXPECT(events(r.out.str())[0]["already_installed"] == true);
 }
 
+void test_audit_3a_client() {
+    // H2: macOS unified memory allows vram_limit_gb == vram_total_gb without failing doctor
+    Facts mf;
+    mf.ram_total_gb = 32.0, mf.ram_limit_gb = 26.0, mf.vram_total_gb = 24.9, mf.vram_limit_gb = 24.9;
+    mf.unified_memory = true, mf.server_binary_exists = true, mf.model_present = true, mf.drafter_present = true;
+    auto vram_ok = [](const Facts& f) {
+        for (const Check& c : run_checks(f))
+            if (c.name == "vram") return c.ok;
+        return false;
+    };
+    EXPECT(vram_ok(mf));
+    mf.unified_memory = false;
+    EXPECT(!vram_ok(mf));
+
+    // Sec M4: strict model-id validation rejects path separators, drive colons, leading dots, and traversal
+    const TempDir dir("audit3a-rm");
+    Env env = Env::for_release(dir.path().string());
+    auto ctrl = system_control(env);
+    for (const char* bad : {"", "..", "../x", "a/b", R"(a\b)", "C:foo", ".hidden"})
+        EXPECT(ctrl->remove(bad).starts_with("not a model id:"));
+
+    // C2: prepare_switch updates s.drafter to the target model's default_drafter (not the old model's)
+    const std::vector<tona::install::ModelInfo> cat = {
+        {"coder-iq1_m", "", "model", "", "", "", 0, true, true},
+        {"inkling-2-mini-iq3_s", "", "model", "", "", "", 0, true, true},
+        {"ornith-1.5-35b-a3b", "", "model", "", "", "", 0, true, true},
+        {"ministral-3-14b", "", "model", "", "", "", 0, true, true},
+        {"dspark-inkling-2-mini-q8_0", "", "drafter", "", "", "", 0, true, true},
+        {"mtp-q8_0", "", "drafter", "", "", "", 0, true, true},
+    };
+    tona::install::Settings s;
+    s.backend = "hip", s.model = "inkling-2-mini-iq3_s", s.drafter = "dflash", s.ctx_auto = false;
+    EXPECT(save_settings(env, s).empty());
+    EXPECT(prepare_switch(env, cat, "ornith-1.5-35b-a3b").empty() && load_settings(env).drafter == "none");
+    EXPECT(prepare_switch(env, cat, "ministral-3-14b").empty() && load_settings(env).drafter == "none");
+    EXPECT(prepare_switch(env, cat, "coder-iq1_m").empty() && load_settings(env).drafter == "mtp");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -457,5 +495,6 @@ int main(int argc, char** argv) {
         test_space_error();
         test_doctor_and_dispatch();
         test_doctor_checks_pure();
+        test_audit_3a_client();
     });
 }

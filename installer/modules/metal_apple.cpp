@@ -50,7 +50,7 @@ constexpr MacAnchor ANCHORS[] = {
     {"coder-iq1_m", 17.9, 136.2, 16000, 16.0, {3.52, 0.98, 25.2, 0}},
     {"ornith-1.5-35b-a3b", 32.4, 370.9, 16000, 2.6, {1.17, 0.64, 20.5, KV_READ_ORNITH}},
     {"nemotron-bolt-74b-a9b-24gb", 17.9, 156.3, 16000, 6.6, {4.97, 0.30, 17.05, KV_READ_BOLT}},
-    {"inkling-2-mini-iq3_s", 52.0, 620.0, 4096, 2.0, {1.50, 0.62, 9.93, 12e3}},
+    {"inkling-2-mini-iq3_s", 25.0, 177.0, 562, 2.0, {1.50, 0.62, 9.93, 12e3}},
     {"kolibri-1.1-q4_k_m", 22.0, 180.0, 4096, 3.0, {2.00, 0.70, 43.50, 10e3}},
     {"ministral-3-14b", 15.1, 146.4, 512, 8.8, {8.24, 0.0, 0.0, 160e3}},
 };
@@ -118,7 +118,7 @@ int macos_major(const Hardware& h) {
 class MetalApple final : public Module {
 public:
     std::string name() const override { return "metal"; }
-    std::string title() const override { return "Apple silicon (M1 or newer), Metal backend (experimental)"; }
+    std::string title() const override { return "Apple silicon (M1 or newer), Metal backend"; }
 
     const Gpu* pick(const Hardware& h) const override {
         for (const Gpu& g : h.gpus)
@@ -128,6 +128,7 @@ public:
 
     Settings recommend(const Hardware& h) const override {
         Settings s;
+        s.backend = "metal";
         // maintainer decision 2026-11-12: the Mac gets the pre-tiled file, as soon as it is published; until then the
         // installer would end in "not published yet" (models.toml, UNPUBLISHED)
         s.model = metal_apple_model([](const std::string& id) {

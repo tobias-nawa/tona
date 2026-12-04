@@ -56,8 +56,12 @@ Facts gather_facts(const Env& env, const install::Settings& s) {
     f.port = s.port, f.port_state = probe_port(s.port);
     f.unit_state = unit_state();
     f.ram_total_gb = (double)h.ram_total / 1e9;
+    f.unified_memory = h.os == "macos";
     for (const install::Gpu& g : h.gpus)
-        if (!g.integrated) f.vram_total_gb = std::max(f.vram_total_gb, (double)g.vram_total / 1e9);
+        if (!g.integrated) {
+            f.vram_total_gb = std::max(f.vram_total_gb, (double)g.vram_total / 1e9);
+            if (g.vendor == "Apple") f.unified_memory = true;
+        }
     f.ram_limit_gb = s.ram_gb, f.vram_limit_gb = s.vram_gb;
     f.key_needed = s.api_key;
     f.key_path = install::config_dir() + "/api-key";
@@ -100,7 +104,8 @@ std::vector<Check> state_checks(const Facts& f) {
     const bool ram_ok = f.ram_limit_gb <= 0 || f.ram_total_gb <= 0 || f.ram_limit_gb <= f.ram_total_gb - 4;
     out.push_back(check("ram", ram_ok, std::format("limit {:g} of {:.0f} GB", f.ram_limit_gb, f.ram_total_gb),
                         std::format("leave 4 GB for the system: tona config set ram_gb {:.0f}", f.ram_total_gb - 4)));
-    const bool vram_ok = f.vram_limit_gb <= 0 || f.vram_total_gb <= 0 || f.vram_limit_gb <= f.vram_total_gb - 1;
+    const double vram_cap = f.unified_memory ? f.vram_total_gb + 0.1 : f.vram_total_gb - 1;
+    const bool vram_ok = f.vram_limit_gb <= 0 || f.vram_total_gb <= 0 || f.vram_limit_gb <= vram_cap;
     out.push_back(
         check("vram", vram_ok, std::format("limit {:g} of {:.1f} GB", f.vram_limit_gb, f.vram_total_gb),
               std::format("leave 1 GB for the desktop: tona config set vram_gb {:.0f}", f.vram_total_gb - 1)));

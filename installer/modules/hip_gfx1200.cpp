@@ -31,18 +31,16 @@ constexpr double KV_ORNITH = 34e3, KV_BOLT = 13e3;
 // the 14 KB of cache per position are not read in full (sparse attention); no read cost until a measurement shows one.
 // The cache size still takes RAM (kv_gb).
 constexpr double KV_READ_CODER = 0;
-// Fixed VRAM before the expert slots (weights, buffers, prefill workspace, checkpoint), per slot across all 48 layers,
-// and per further conversation (measured with TONA_VRAM_LOG=1). At least 10 slots are needed (experts per token).
-constexpr double VRAM_BASE_GB = 6.3, VRAM_SLOT_GB = 0.0982, VRAM_SEQ_GB = 0.422;
+// Extra VRAM per additional concurrent conversation (measured with TONA_VRAM_LOG=1)
+constexpr double VRAM_SEQ_GB = 0.422;
 // Hard floor allows 8 GB GPUs (~6.0-6.5 GB free after desktop) running Inkling/Ornith with host expert offload
 constexpr double kMinVramGb = 5.5;
 
 // The setup of every rate on the models' cards (docs/backends/reference-platform.md), named here once
 constexpr const char* MEASURED_SETUP = "RX 9060 XT 16 GB, Ryzen 9 9950X, 64 GB DDR5-6000";
 
-// Expert slots of the setup the cards were measured on: what recommend() gives the reference PC (14.8 GB VRAM limit,
-// two conversations), so its estimate is the card's number and not 1 % less.
-constexpr double REFERENCE_SLOTS = 82;
+// VRAM limit recommend() gives the 16 GB reference PC (two conversations), so its estimate matches the card's rate
+constexpr double REFERENCE_VRAM_LIMIT_GB = 14.8;
 
 // From this RAM limit (KV cache already taken off) the engine pins all experts (backend/budget.h); below it they come
 // through the page cache. Measured on the Coder, decode code and prefill at 31.5 GB against 58 GB: 53.5 / 89.2 and
@@ -141,21 +139,21 @@ const GpuSpec* gpu_spec(const Gpu* g) {
 }
 
 // What the speed model reads from this machine under these settings (speed.h)
-Machine machine_of(const Hardware& h, const Settings& s, const Gpu* g) {
+Machine machine_of(const Hardware& h, const Settings& s, const Gpu* g, const std::string& model) {
     Machine m;
     if (const GpuSpec* spec = gpu_spec(g)) m.gpu_gbs = spec->gbs, m.units = spec->units;
-    m.fast_gb = std::max(0.0, s.vram_gb - VRAM_BASE_GB - (s.seqs - 1) * VRAM_SEQ_GB);
+    const auto& mem = model_memory_of(model);
+    m.fast_gb = std::max(0.0, s.vram_gb - mem.vram_base_gb - (s.seqs - 1) * VRAM_SEQ_GB);
     m.ram_gb = std::max(0.0, s.ram_gb - kv_gb(s) - RAM_OVERHEAD_GB);
     m.ram_gbs = h.ram_gbs;
     m.drive_gbs = disk_mb_s(h) / 1000;
     return m;
 }
 
-Anchor reference_anchor(const offer::Rate& r) {
+Anchor reference_anchor(const offer::Rate& r, const std::string& model) {
     Anchor a;
-    a.machine = {
-        315, 32, REFERENCE_SLOTS * VRAM_SLOT_GB, REFERENCE_RAM_FOR_EXPERTS_GB, REFERENCE_RAM_GBS, REFERENCE_DRIVE_GBS,
-        1,   1};
+    const double ref_fast = std::max(0.0, REFERENCE_VRAM_LIMIT_GB - model_memory_of(model).vram_base_gb - VRAM_SEQ_GB);
+    a.machine = {315, 32, ref_fast, REFERENCE_RAM_FOR_EXPERTS_GB, REFERENCE_RAM_GBS, REFERENCE_DRIVE_GBS, 1, 1};
     a.decode = r.decode_tps.value_or(0), a.prefill = r.prefill_tps.value_or(0), a.context_tokens = r.context_tokens;
     a.label = MEASURED_SETUP;
     return a;
@@ -194,6 +192,7 @@ public:
 
     Settings recommend(const Hardware& h) const override {
         Settings s;
+        s.backend = "hip";
         // RAM: everything except 6 GB for system and desktop (the same MemoryMax as in just and the service)
         s.ram_gb = std::max(8.0, std::floor(h.ram_total / GB - 6));
         // VRAM: what is free now (the desktop already holds its share) minus a 0.64 GB reserve
@@ -217,16 +216,17 @@ public:
         const offer::Rate* r = card ? card->rate_at(kListContext) : nullptr;
         const auto* bytes = std::find_if(std::begin(MODEL_BYTES), std::end(MODEL_BYTES),
                                          [&](const ModelBytes& x) { return model == x.id; });
-        if (!r || !r->decode_tps || bytes == std::end(MODEL_BYTES)) {
-            e.setup = "this model has no measured speed in the offer data";
+        if (model == "kolibri-1.1-q4_k_m" || !r || !r->decode_tps || bytes == std::end(MODEL_BYTES)) {
+            e.setup = "this model has no measured speed on the HIP backend yet";
             return e;
         }
         const Gpu* g = pick(h);
-        Machine m = machine_of(h, s, g);
+        Machine m = machine_of(h, s, g, model);
         const bool unpinned = model == CURVE_MODEL && s.ram_gb - kv_gb(s) < PIN_ALL_GB;
         if (unpinned) m.decode_factor = UNPINNED_DECODE, m.prefill_factor = UNPINNED_PREFILL;
-        project(reference_anchor(*r), m, bytes->traffic, g && reference_class(h, *g), e);
-        project_load(reference_anchor(*r), m, bytes->traffic, {s.seqs, static_cast<double>(s.ctx)}, e);
+        const Anchor a = reference_anchor(*r, model);
+        project(a, m, bytes->traffic, g && reference_class(h, *g), e);
+        project_load(a, m, bytes->traffic, {s.seqs, static_cast<double>(s.ctx)}, e);
         const double mb_s = disk_mb_s(h);
         const bool pinned = s.ram_gb - kv_gb(s) >= PIN_ALL_GB;
         e.pinned = s.ram_gb - kv_gb(s) >= pin_all_gb(model);
@@ -246,11 +246,11 @@ public:
         if (s.vram_gb < need)
             n.push_back(
                 {true, std::format("VRAM limit {:.1f} GB too small, at least {:.1f} GB needed", s.vram_gb, need)});
-        if (s.ram_gb < 20)
+        if (mem.experts_gb > 0 && s.ram_gb < 20)
             n.push_back({false,
                          "below 20 GB RAM most experts come from the NVMe: much slower (measured "
                          "from 20 GB)"});
-        else if (s.ram_gb < pin_gb)
+        else if (mem.experts_gb > 0 && s.ram_gb < pin_gb)
             n.push_back({false, std::format("below a RAM limit of ~{:.0f} GB the experts do not fit pinned in RAM: "
                                             "about 40 % slower than from {:.0f} GB",
                                             pin_gb, pin_gb)});

@@ -164,8 +164,8 @@ void test_drafter_entries() {
     EXPECT(in::drafter_entry_id("dflash", "nemotron-bolt-74b-a9b-24gb") == "lilicorr-bolt-74b-a9b-24gb");
     EXPECT(lili && lili->kind == "drafter" && in::pinned(*lili) && lili->license.starts_with("OpenMDW-1.1"));
     EXPECT(in::drafter_entry_id("dflash", "coder-iq1_m") == "dflash-q8_0" &&
-           in::drafter_entry_id("dflash", "ornith-1.5-35b-a3b") == "dflash-q8_0");
-    EXPECT(in::drafter_entry_id("mtp", "nemotron-bolt-74b-a9b-24gb") == "mtp-q8_0");
+           in::drafter_entry_id("dflash", "ornith-1.5-35b-a3b").empty());
+    EXPECT(in::drafter_entry_id("mtp", "nemotron-bolt-74b-a9b-24gb").empty());
     // The plan and the unit of Bolt with dflash fetch and load the LiLiCorr drafter
     in::Settings bolt;
     bolt.model = "nemotron-bolt-74b-a9b-24gb", bolt.drafter = "dflash";

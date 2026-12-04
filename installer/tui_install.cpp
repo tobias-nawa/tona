@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
+#include <filesystem>
 #include <format>
 
 #include "core/describe.h"
@@ -42,12 +43,12 @@ std::vector<std::string> installed_agents() {
 }
 
 std::vector<std::string> what_next_lines(const std::vector<std::string>& path_hint,
-                                         const std::vector<std::string>& installed) {
+                                         const std::vector<std::string>& installed, bool has_tona_app) {
     std::vector<std::string> out;
     const auto row = [&](const std::string& cmd, const std::string& what) {
         out.emplace_back(ui::pad(cmd, kCommandWidth) + what);
     };
-    row("tona-app", "open the desktop chat app");
+    if (has_tona_app) row("tona-app", "open the desktop chat app");
     row("tona", "open the control centre");
     row("tona status", "see the state, also over SSH");
     row("tona api", "OpenAI & Anthropic endpoints + API key");
@@ -242,7 +243,10 @@ Elements Wizard::finish_rows() {
     const std::vector<std::string> hint = !s().shell        ? std::vector<std::string>{}
                                           : target_.windows ? user_path_advice(bin, path_env_.path, s().modify_path)
                                                             : path_advice(path_env_, bin, s().modify_path);
-    for (const std::string& line : what_next_lines(hint, installed_agents())) append_what_next_line(l, line);
+    const bool app_found =
+        std::filesystem::exists(std::filesystem::path(bin) / (target_.windows ? "tona-app.exe" : "tona-app")) ||
+        which("tona-app");
+    for (const std::string& line : what_next_lines(hint, installed_agents(), app_found)) append_what_next_line(l, line);
     l.push_back(ui::dim(std::format("OpenAI API  {}/v1   Anthropic  {}", base_url, base_url)));
     if (s().api_key || s().network) l.push_back(api_key_ready_row(show_api_key_));
     return l;

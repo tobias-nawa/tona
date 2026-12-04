@@ -101,8 +101,8 @@ std::string plan_text(const PlanDoc& p) {
     const SupportNotice sup = hardware_support(p.hw, p.module, p.match);
     t += std::format("Support: {} ({})\n", sup.label, sup.detail);
     if (!p.module) {  // nothing to offer, no download to size: the error is the plan
-        t += "ERROR: no backend runs on this hardware (AMD RX 9060 XT, Apple silicon, NVIDIA RTX 30 series or newer "
-             "on Windows)\n";
+        t += "ERROR: no backend runs on this hardware (AMD RX 7700/7800 XT, RX 9060 XT, RX 9070 / R9700 on Linux; "
+             "NVIDIA RTX 30/40/50 on Linux & Windows; Apple silicon on macOS)\n";
         return t;
     }
     t += "Tasks:   " + join_list(p.selection.tasks) + "\n";
@@ -120,7 +120,7 @@ std::string plan_text(const PlanDoc& p) {
     if (p.module) {
         const RoomPlan r = room_plan(p.hw, s.use == "server", priority_from_id(s.priority), s.vram_gb);
         t += std::format(
-            "Room:    Tona up to {:g} of {:g} GB RAM, own programs {:g} GB, system {:g} GB; use {}, priority {}\n",
+            "Memory:  Tona up to {:g} of {:g} GB RAM, own programs {:g} GB, system {:g} GB; use {}, priority {}\n",
             s.ram_gb, r.ram_total, r.programs, r.system, s.use, s.priority);
     }
     t += "\n" + settings_text(s);

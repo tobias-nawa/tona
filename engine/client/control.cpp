@@ -1,11 +1,13 @@
 #include "client/control.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <format>
 
 #include "client/settings.h"
 #include "core/catalog.h"
 #include "core/config.h"
+#include "core/flow.h"
 #include "core/model_fetch.h"
 #include "core/policy/use_policy.h"
 #include "core/space.h"
@@ -30,6 +32,17 @@ uint64_t free_under(const std::string& dir) {
     while (!p.empty() && !fs::exists(p, ec) && p.has_parent_path() && p != p.parent_path()) p = p.parent_path();
     const fs::space_info sp = fs::space(p, ec);
     return ec ? UINT64_MAX : sp.available;  // unknown: the check inside fetch_model still runs
+}
+
+bool is_model_id_char(unsigned char c) {
+    return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-';
+}
+
+bool valid_model_id(std::string_view id) {
+    if (id.empty() || id.size() > 80 || id.contains("..")) return false;
+    const auto first = static_cast<unsigned char>(id[0]);
+    if (!((first >= 'a' && first <= 'z') || (first >= '0' && first <= '9'))) return false;
+    return std::all_of(id.begin(), id.end(), [](char c) { return is_model_id_char(static_cast<unsigned char>(c)); });
 }
 
 class SystemControl : public Control {
@@ -64,7 +77,7 @@ public:
     }
 
     std::string remove(const std::string& model_id) override {
-        if (model_id.empty() || model_id.contains('/') || model_id.contains("..")) return "not a model id: " + model_id;
+        if (!valid_model_id(model_id)) return "not a model id: " + model_id;
         std::error_code ec;
         const fs::path dir = fs::path(env_.models_dir) / model_id;
         if (!fs::is_directory(dir, ec)) return {};
@@ -131,7 +144,8 @@ std::string prepare_switch(const Env& env, const std::vector<install::ModelInfo>
     const install::ModelInfo* m = find_model(catalog, model_id);
     if (!m || m->kind != "model") return "unknown model: " + model_id;
     install::Settings s = load_settings(env);
-    const std::string drafter = install::drafter_entry_id(s.drafter, model_id);
+    const std::string drafter_kind = install::default_drafter(model_id, s);
+    const std::string drafter = install::drafter_entry_id(drafter_kind, model_id);
     if (!m->present) return model_id + " is not installed (verified) yet: download it first";
     if (const install::CatalogEntry* e = install::find_entry(model_id)) {
         if (const std::string err = install::policy_start_gate(*e, install::use_policy_of(*e), env.models_dir);
@@ -144,6 +158,7 @@ std::string prepare_switch(const Env& env, const std::vector<install::ModelInfo>
             return "the drafter " + drafter + " of " + model_id + " is not installed: download it first";
     }
     s.model = model_id;
+    s.drafter = drafter_kind;
     // "auto" is planned per model (its own pinning limit): the context of the old model does not carry over
     if (s.ctx_auto) local_resolver(env)(s);
     return save_settings(env, s);

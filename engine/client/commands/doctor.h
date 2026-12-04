@@ -33,6 +33,7 @@ struct Facts {
     bool profile_needed = false, profile_exists = false;
     // no service manager on this platform: the server is a process of the user (macOS, Windows)
     bool background = false;
+    bool unified_memory = false;
     bool key_needed = false, key_exists = false;
 };
 

@@ -67,13 +67,13 @@ void test_model_list_moves_and_toggles() {
     SEE(s, "6 of 6");
     s.keys("up up up up up");  // back to the first
     SEE(s, "1 of 6");
-    SEE(s, "To download 33.9 GB");
+    SEE(s, "To download 34.9 GB");
     s.keys("down down space");  // 3rd model (Coder) on
     SEE(s, "[x] Coder");
-    SEE(s, "To download 92.4 GB");
+    SEE(s, "To download 97.5 GB");
     s.keys("space");
     SEE(s, "[ ] Coder");
-    SEE(s, "To download 33.9 GB");
+    SEE(s, "To download 34.9 GB");
 }
 
 void test_model_details_and_none_chosen() {
@@ -155,7 +155,7 @@ void test_confirm_runs_the_steps() {
     EXPECT(!std::filesystem::exists(s.home() / ".zshrc"));  // nothing is written before Enter
     s.keys("enter");
     SEE(s, "What next");
-    SEE(s, "tona-app");
+    NOT_SEE(s, "tona-app");
     SEE(s, "OpenAI API");
 #ifndef _WIN32
     EXPECT(std::filesystem::exists(s.home() / ".zshrc"));  // Windows edits the user PATH instead of a profile
@@ -216,27 +216,17 @@ void test_failed_step_offers_resume() {
 }
 
 void test_no_gpu() {
-    {
-        Session s(nvidia_pc());
-        SEE(s, "Tona has no backend for this graphics card yet.");
-        SEE(s, "Support         not supported");
-        SEE(s, "Preflight");
-        SEE(s, "✗");
-        SEE(s, "Quit, nothing is installed");
-        SEE(s, "Continue anyway (unsupported hardware)");
-        s.keys("b");
-        SEE(s, "Report for developers");
-        s.keys("enter");
-        EXPECT(s.wizard().done());
-    }
-    {  // Non-blocking: user can continue past the unsupported hardware notice into setup
-        Session s(nvidia_pc());
-        SEE(s, "Continue anyway (unsupported hardware)");
-        s.keys("down enter");
-        EXPECT(!s.wizard().done());
-        SEE(s, "What do you want to do?");
-        SEE(s, "1/4");
-    }
+    Session s(nvidia_pc());
+    SEE(s, "Tona has no backend for this graphics card yet.");
+    SEE(s, "Support         not supported");
+    SEE(s, "Preflight");
+    SEE(s, "✗");
+    SEE(s, "Quit, nothing is installed");
+    NOT_SEE(s, "Continue anyway");
+    s.keys("b");
+    SEE(s, "Report for developers");
+    s.keys("enter");
+    EXPECT(s.wizard().done());
 }
 
 void test_not_enough_space() {
@@ -270,7 +260,7 @@ void test_windows_machine() {
     NOT_SEE(s, "GiB");
     s.keys("enter enter");
     SEE(s, "Ready to install");
-    SEE(s, "Download    33.9 GB");
+    SEE(s, "Download    34.9 GB");
     if (kWindowsHasCommandStep)
         SEE(s, "Command tona in");
     else

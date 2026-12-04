@@ -28,10 +28,11 @@ inline constexpr ModelMemoryProfile kDefaultModelMemory = {"coder-iq1_m", 6.3, 0
 
 inline constexpr ModelMemoryProfile kModelMemoryTable[] = {
     kDefaultModelMemory,
-    {"ornith-q4_k_m", 3.6, 0.068, 0.35, 8, 18.6, 6.4},
-    {"bolt-iq2_xxs", 5.8, 0.075, 0.40, 6, 20.4, 6.4},
-    {"inkling-iq3_s", 3.4, 0.055, 0.30, 8, 12.2, 6.4},
-    {"kolibri-q4_k_m", 4.5, 0.085, 0.38, 6, 36.0, 6.4},
+    {"ornith-1.5-35b-a3b", 3.6, 0.068, 0.35, 8, 18.6, 6.4},
+    {"nemotron-bolt-74b-a9b-24gb", 5.8, 0.075, 0.40, 6, 20.4, 6.4},
+    {"inkling-2-mini-iq3_s", 3.4, 0.055, 0.30, 8, 12.2, 6.4},
+    {"kolibri-1.1-q4_k_m", 4.5, 0.085, 0.38, 6, 36.0, 6.4},
+    {"ministral-3-14b", 8.5, 0.0, 0.50, 0, 0.0, 2.0},
 };
 
 inline const ModelMemoryProfile& model_memory_of(std::string_view model_id) {

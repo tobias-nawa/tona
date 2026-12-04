@@ -26,12 +26,11 @@ Settings with_conf(const Settings& rec, const Target& t, const Options& o, bool&
     return rec;
 }
 
-bool choose(const Options& o, const Start& st, bool interactive, Selection& sel, FlowError& err) {
+bool choose(const Options& o, const Start& st, Selection& sel, FlowError& err) {
     // A platform whose model is not in the offer data (the Mac, today) keeps what its module recommends
     if (!o.names_something() && resolve_model(st.recommended.model).empty()) return sel = {}, true;
     if (o.names_something()) return selection_from_names(o.named, st.match.budget, sel, err);
-    if (st.had_conf || !interactive) {
-        // headless on a fresh machine: the model the settings start with is the coding recommendation
+    if (st.had_conf) {
         sel = selection_from_settings(st.settings, st.match.budget);
         return true;
     }
@@ -66,7 +65,7 @@ bool make_start(const Options& o, const Target& t, bool interactive, Start& out,
     st.match = match_hw_class(st.h);
     st.recommended = st.module ? st.module->recommend(st.h) : Settings{};
     st.settings = with_conf(st.recommended, t, o, st.had_conf);
-    if (!choose(o, st, interactive, st.selection, err)) return false;
+    if (!choose(o, st, st.selection, err)) return false;
     st.settings = apply_selection(st.settings, st.selection);
     if (!st.had_conf || !o.priority.empty() || !o.use.empty()) {
         const bool server = (o.use.empty() ? st.settings.use : o.use) == "server";

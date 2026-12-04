@@ -10,6 +10,7 @@
 #endif
 
 #include <algorithm>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -49,23 +50,54 @@ std::string write_atomic(const fs::path& path, const std::string& text, unsigned
         // A secret (mode without group and others) gets its owner-only ACL before it holds the first byte
         if ((mode & 077) == 0) {
             f.flush();
-            if (const std::string err = make_owner_only(tmp.string()); !err.empty()) return err;
+            if (const std::string err = make_owner_only(tmp.string()); !err.empty()) {
+                f.close();
+                fs::remove(tmp, ec);
+                return err;
+            }
         }
         f.write(text.data(), static_cast<std::streamsize>(text.size()));
         f.flush();
-        if (!f) return tmp.string() + ": cannot write";
+        if (!f) {
+            f.close();
+            fs::remove(tmp, ec);
+            return tmp.string() + ": cannot write";
+        }
     }
     fs::rename(tmp, path, ec);
-    return ec ? path.string() + ": " + ec.message() : "";
+    if (ec) {
+        std::error_code rm_ec;
+        fs::remove(tmp, rm_ec);
+        return path.string() + ": " + ec.message();
+    }
+    return "";
 #else
     ::unlink(tmp.c_str());
     const int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, static_cast<mode_t>(mode));
     if (fd < 0) return tmp.string() + ": cannot create";
-    const bool ok = ::write(fd, text.data(), text.size()) == static_cast<ssize_t>(text.size()) && ::fsync(fd) == 0;
+    size_t written = 0;
+    bool ok = true;
+    while (written < text.size()) {
+        const ssize_t n = ::write(fd, text.data() + written, text.size() - written);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            ok = false;
+            break;
+        }
+        written += static_cast<size_t>(n);
+    }
+    ok = ok && ::fsync(fd) == 0;
     ::close(fd);
-    if (!ok) return tmp.string() + ": cannot write";
+    if (!ok) {
+        ::unlink(tmp.c_str());
+        return tmp.string() + ": cannot write";
+    }
     fs::rename(tmp, path, ec);
-    return ec ? path.string() + ": " + ec.message() : "";
+    if (ec) {
+        ::unlink(tmp.c_str());
+        return path.string() + ": " + ec.message();
+    }
+    return "";
 #endif
 }
 

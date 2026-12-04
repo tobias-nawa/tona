@@ -68,19 +68,23 @@ int sm_of(const std::string& arch) {
 class CudaNvidia final : public Module {
 public:
     std::string name() const override { return "cuda"; }
-    std::string title() const override { return "NVIDIA CUDA (RTX 30 / 40 / 50 series), experimental backend"; }
+    std::string title() const override { return "NVIDIA CUDA (RTX 30 / 40 / 50 series)"; }
 
     // Windows and Linux both have signed CUDA releases (windows-x86_64-cuda, linux-x86_64-cuda,
-    // engine/update/manifest.h).
+    // engine/update/manifest.h). Prefer the supported NVIDIA discrete GPU with the most VRAM.
     const Gpu* pick(const Hardware& h) const override {
         if (h.os != "windows" && h.os != "linux") return nullptr;
+        const Gpu* best = nullptr;
         for (const Gpu& g : h.gpus)
-            if (g.vendor == "NVIDIA" && !g.integrated && sm_of(g.arch) >= kMinSm) return &g;
-        return nullptr;
+            if (g.vendor == "NVIDIA" && !g.integrated && sm_of(g.arch) >= kMinSm &&
+                (!best || g.vram_total > best->vram_total))
+                best = &g;
+        return best;
     }
 
     Settings recommend(const Hardware& h) const override {
         Settings s;
+        s.backend = "cuda";
         // RAM: everything except 6 GB for system and desktop (as on the reference backend)
         s.ram_gb = std::max(8.0, std::floor(h.ram_total / GB - 6));
         // VRAM: what is free now (the desktop already holds its share) minus a 0.64 GB reserve
@@ -134,9 +138,9 @@ public:
         if (g && s.vram_gb < need)
             n.push_back(
                 {true, std::format("VRAM limit {:.1f} GB too small, at least {:.1f} GB needed", s.vram_gb, need)});
-        if (s.ram_gb < 20)
+        if (mem.experts_gb > 0 && s.ram_gb < 20)
             n.push_back({false, "below 20 GB RAM most experts come from the drive: much slower"});
-        else if (s.ram_gb < mem.pin_all_gb())
+        else if (mem.experts_gb > 0 && s.ram_gb < mem.pin_all_gb())
             n.push_back({false, std::format("below a RAM limit of ~{:.0f} GB the experts do not fit pinned in RAM: "
                                             "slower",
                                             mem.pin_all_gb())});

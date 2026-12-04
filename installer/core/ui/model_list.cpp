@@ -76,6 +76,7 @@ bool less_by(Sort sort, const Item& a, const Item& b, const std::vector<Purpose>
 
 Fit fit_for(double size_gb, double ram_gb, double vram_gb, bool one_memory, bool offered) {
     if (ram_gb <= 0 && !one_memory) return Fit::Ram;
+    if (one_memory && size_gb > vram_gb && ram_gb >= 60.0 && size_gb <= ram_gb + 2.0) return Fit::Tight;
     const double room = one_memory ? vram_gb : ram_gb + vram_gb - 8;
     if (size_gb > room) return offered ? Fit::Tight : Fit::TooLarge;
     if (size_gb > room - 4) return Fit::Tight;
@@ -110,7 +111,7 @@ Group group_of(const Item& m, const std::vector<Purpose>& purposes) {
 
 const char* group_label(Group g) {
     static const char* const labels[kGroups] = {"Recommended for you", "Also fits", "Coming to Tona", "Other purposes",
-                                                "Too large for this PC"};
+                                                "Too large for this machine"};
     return labels[static_cast<int>(g)];
 }
 
