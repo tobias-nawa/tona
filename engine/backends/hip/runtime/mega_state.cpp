@@ -16,7 +16,7 @@ namespace tona::gpu {
 std::vector<std::pair<uint8_t*, float*>> Mega::qsa_bufs() const {
     std::vector<std::pair<uint8_t*, float*>> v;
     for (uint32_t l = 0; l < m_.n_blocks(); l++)
-        if (m_.has_kv(l)) v.emplace_back(pf_[l].attn.kv, pf_[l].attn.idx.pool);
+        if (m_.has_kv(l) && pf_[l].attn.kv) v.emplace_back(pf_[l].attn.kv, pf_[l].attn.idx.pool);
     if (mtp_on_) v.emplace_back(mtp_kv_, mtp_pool_);
     return v;
 }

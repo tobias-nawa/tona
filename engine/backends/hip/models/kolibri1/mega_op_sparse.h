@@ -9,6 +9,7 @@
 #include "backends/hip/kernels/ops/mega_op_common.h"
 #include "backends/hip/models/kolibri1/mega_op_sliding.h"
 #include "backends/hip/models/kolibri1/nvfp4_dev.h"
+#include "backends/hip/models/kolibri1/radix_select.h"
 
 namespace tona::gpu {
 namespace {
@@ -77,19 +78,6 @@ __device__ __forceinline__ float kolibri_route_score(const uint8_t* qr, int n_ro
     return total * inv;
 }
 
-__device__ __forceinline__ void kolibri_select_topk_mask(const float* scores, int n, int k, uint8_t* mask) {
-    for (int i = 0; i < n; i++) mask[i] = 0;
-    const int want = k < n ? k : n;
-    for (int t = 0; t < want; t++) {
-        int best = -1;
-        float best_v = -INFINITY;
-        for (int i = 0; i < n; i++)
-            if (!mask[i] && scores[i] > best_v) best_v = scores[i], best = i;
-        if (best < 0) break;
-        mask[best] = 1;
-    }
-}
-
 struct SparseScoreCtx {
     const uint8_t* kv;
     const uint8_t* blk_sum;
@@ -102,48 +90,62 @@ struct SparseScoreCtx {
     float inv;
 };
 
-__device__ __forceinline__ void kolibri_update_pool(const SparseScoreCtx& s) {
+__device__ __forceinline__ void kolibri_update_pool(const SparseScoreCtx& s, kolibri::RadixSmem& sm) {
+    const int tid = (int)threadIdx.x, nt = (int)blockDim.x;
     const int n_full = s.n / s.pblk, n_blk = n_full + 1;
     if (s.n <= s.pblks * s.pblk) {
-        for (int bi = 0; bi < n_blk; bi++) s.pm[bi] = 1;
+        for (int bi = tid; bi < n_blk; bi += nt) s.pm[bi] = 1;
+        __syncthreads();
         return;
     }
-    for (int bi = 0; bi < n_full; bi++)
+    for (int bi = tid; bi < n_full; bi += nt)
         s.sc[bi] = kolibri_route_score(s.qr, s.n_route, s.blk_sum + (int64_t)bi * kolibri::kNvfp4HeadBytes, s.inv);
-    s.sc[n_full] = (s.n % s.pblk == 0) ? -INFINITY : 0.0f;
-    kolibri_select_topk_mask(s.sc, n_blk, s.pblks, s.pm);
+    if (tid == 0) s.sc[n_full] = (s.n % s.pblk == 0) ? -INFINITY : 0.0f;
+    for (int bi = tid; bi < n_blk; bi += nt) s.pm[bi] = 0;
+    __syncthreads();
+    kolibri::radix_find_topk_thresh(s.sc, 0, n_blk, s.pblks, sm);
+    kolibri::radix_mark_mask(s.sc, 0, n_blk, s.pm, sm);
 }
 
-__device__ __forceinline__ int kolibri_select_cells(const SparseScoreCtx& s) {
+__device__ __forceinline__ int kolibri_select_cells(const SparseScoreCtx& s, kolibri::RadixSmem& sm) {
+    const int tid = (int)threadIdx.x, nt = (int)blockDim.x;
     if (s.n <= s.topk + kKolibriSink + kKolibriRecent) {
-        for (int j = 0; j < s.n; j++) s.cb[j] = j;
+        for (int j = tid; j < s.n; j += nt) s.cb[j] = j;
+        __syncthreads();
         return s.n;
     }
-    for (int j = 0; j < s.n; j++) s.sc[j] = -INFINITY;
-    for (int j = kKolibriSink; j < s.n - kKolibriRecent; j++) {
-        if (s.pm && !s.pm[j / s.pblk]) continue;
-        s.sc[j] = kolibri_route_score(s.qr, s.n_route, s.kv + (int64_t)j * s.kv_stride, s.inv);
+    const int lo = kKolibriSink, hi = s.n - kKolibriRecent;
+    for (int j = lo + tid; j < hi; j += nt) {
+        s.sc[j] = (s.pm && !s.pm[j / s.pblk])
+                      ? -INFINITY
+                      : kolibri_route_score(s.qr, s.n_route, s.kv + (int64_t)j * s.kv_stride, s.inv);
     }
-    int out_n = 0;
-    for (int j = 0; j < kKolibriSink; j++) s.cb[out_n++] = j;
-    for (int t = 0; t < s.topk; t++) {
-        int best = -1;
-        float best_v = -INFINITY;
-        for (int j = kKolibriSink; j < s.n - kKolibriRecent; j++)
-            if (s.sc[j] > best_v) best_v = s.sc[j], best = j;
-        if (best < 0) break;
-        s.cb[out_n++] = best;
-        s.sc[best] = -INFINITY;
-    }
-    for (int j = s.n - kKolibriRecent; j < s.n; j++) s.cb[out_n++] = j;
-    return out_n;
+    if (tid < kKolibriSink) s.cb[tid] = tid;
+    if (tid == 0) sm.out_n = kKolibriSink;
+    __syncthreads();
+    kolibri::radix_find_topk_thresh(s.sc, lo, hi, s.topk, sm);
+    kolibri::radix_emit_cells(s.sc, lo, hi, s.cb, sm);
+    const int base = sm.out_n;
+    for (int t = tid; t < kKolibriRecent; t += nt) s.cb[base + t] = hi + t;
+    __syncthreads();
+    return base + kKolibriRecent;
+}
+
+__device__ __forceinline__ void kolibri_maybe_flush_blk(const float* raw_k0, uint8_t* blk_sum, int64_t pos, int pblk,
+                                                        bool owns_kv) {
+    if ((int)threadIdx.x != 0 || !owns_kv || !raw_k0 || !blk_sum || pblk <= 0) return;
+    if ((pos + 1) % pblk == 0)
+        kolibri_write_block_summary(raw_k0, pblk + BMAX, pos, pblk, blk_sum + (pos / pblk) * kolibri::kNvfp4HeadBytes);
 }
 
 // p[0] q, p[1] kv_nvfp4, p[2] blk_sum, p[3] pool_mask, p[4] scores, p[5] cells, p[6] q_route, p[7] raw_k0 (if owns_kv);
 // i[0]=nh, i[1]=nkv, i[2]=flags (bit0: is_pool_source, bit1: owns_kv), i[3]=index_topk, i[4]=pool_block,
 // i[5]=pool_blocks, i[6]=max_blocks, i[7]=max_ctx.
 __device__ __noinline__ void op_kolibri_sparse_score(const MegaOp& op, const Ctx& c) {
-    if (blockIdx.x != 0 || threadIdx.x != 0) return;
+    static_assert(sizeof(kolibri::RadixSmem) <= SM_FLOATS * sizeof(float), "RadixSmem must fit in megakernel LDS");
+    if (blockIdx.x != 0) return;
+    const int tid = (int)threadIdx.x;
+    auto& rsm = *reinterpret_cast<kolibri::RadixSmem*>(c.sm);
     const float* q = (const float*)op.p[0];
     const uint8_t* kv = (const uint8_t*)op.p[1];
     uint8_t* blk_sum = (uint8_t*)op.p[2];
@@ -158,15 +160,14 @@ __device__ __noinline__ void op_kolibri_sparse_score(const MegaOp& op, const Ctx
     const int n_route = nh / nkv < kKolibriRouteMax ? nh / nkv : kKolibriRouteMax;
     const float inv = 1.0f / ((float)n_route * sqrtf(128.0f));
     const int64_t kv_stride = (int64_t)2 * nkv * kolibri::kNvfp4HeadBytes;
-    const int raw_cap = pblk + BMAX;
 
     for (int b = 0; b < c.nb; b++) {
         const int64_t pos = c.pos + b;
-        if (owns_kv && raw_k0 && blk_sum && pblk > 0 && (pos + 1) % pblk == 0)
-            kolibri_write_block_summary(raw_k0, raw_cap, pos, pblk, blk_sum + (pos / pblk) * kolibri::kNvfp4HeadBytes);
+        kolibri_maybe_flush_blk(raw_k0, blk_sum, pos, pblk, owns_kv);
         uint8_t* qr = q_route + (int64_t)b * kKolibriRouteMax * kolibri::kNvfp4HeadBytes;
-        for (int h = 0; h < n_route; h++)
-            kolibri::nvfp4_pack_head(q + ((int64_t)b * nh + h) * 128, qr + (int64_t)h * kolibri::kNvfp4HeadBytes);
+        if (tid < n_route)
+            kolibri::nvfp4_pack_head(q + ((int64_t)b * nh + tid) * 128, qr + (int64_t)tid * kolibri::kNvfp4HeadBytes);
+        __syncthreads();
         const SparseScoreCtx s{kv,
                                blk_sum,
                                pool_mask ? pool_mask + (int64_t)b * max_blk : nullptr,
@@ -180,8 +181,10 @@ __device__ __noinline__ void op_kolibri_sparse_score(const MegaOp& op, const Ctx
                                pblks,
                                kv_stride,
                                inv};
-        if (is_pool && blk_sum && s.pm) kolibri_update_pool(s);
-        c.P->n_cells[b] = kolibri_select_cells(s);
+        if (is_pool && blk_sum && s.pm) kolibri_update_pool(s, rsm);
+        const int nc = kolibri_select_cells(s, rsm);
+        if (tid == 0) c.P->n_cells[c.r0 + b] = nc;
+        __syncthreads();
     }
 }
 
@@ -201,7 +204,7 @@ __device__ __noinline__ void op_kolibri_sparse_attn(const MegaOp& op, const Ctx&
         const int b = id / nh, h = id % nh, kvh = h / grp;
         const float* qh = q + ((int64_t)b * nh + h) * 128;
         const float q0 = qh[c.lane], q1 = qh[c.lane + 32], q2 = qh[c.lane + 64], q3 = qh[c.lane + 96];
-        const int nc = c.P->n_cells[b];
+        const int nc = c.P->n_cells[c.r0 + b];
         const int32_t* cb = cells + (int64_t)b * MAX_CELLS;
         float m = -INFINITY, s = 0.0f, a0 = 0.0f, a1 = 0.0f, a2 = 0.0f, a3 = 0.0f;
         for (int ci = 0; ci < nc; ci++) {

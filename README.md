@@ -71,7 +71,7 @@ Six launch models, all running across AMD HIP, NVIDIA CUDA, and Apple Metal. Mod
 |---|---|---|
 | **Inkling 2 Mini** | 11.9 GB | Best overall coding and agent tool calls; runs from 8 GB VRAM |
 | **Ornith 1.5 35B-A3B** | 21.7 GB | Fastest coding and quick agent turns; runs from 8 GB VRAM |
-| **Coder** | 62.5 GB | Large coding model for 64 GB RAM PCs; strong in C#, Python, and JavaScript; faster decode on 16–24 GB GPUs |
+| **Qwen Coder** | 62.5 GB | Large coding model for 64 GB RAM PCs; strong in C#, Python, and JavaScript; fast direct answers on 16–24 GB GPUs |
 | **Ministral 3 14B Instruct** | 8.2 GB | Compact multilingual assistant (EN, FR, ES, DE+); fits in 12 GB VRAM & 16 GB Macs |
 | **Nemotron 3.5 Bolt 74B** | 23.0 GB | Deep English knowledge, research, and long documents |
 | **Kolibri 1.1** | 45.5 GB | German and English reasoning and RAG (64 GB RAM / Mac) |
@@ -80,22 +80,26 @@ Six launch models, all running across AMD HIP, NVIDIA CUDA, and Apple Metal. Mod
 
 ### Decode speed (tokens per second — higher is faster)
 
-| Model | RTX 4060 Ti (8 GB) | RTX 4070 (12 GB) | RX 9060 XT (16 GB) | RTX 4090 (24 GB) | Apple M1 Max (32 GB) |
+| Model | RTX 4060 Ti (8 GB / 32 GB RAM) | RTX 4070 (12 GB / 32 GB RAM) | RX 9060 XT (16 GB / 64 GB RAM) | RTX 4090 (24 GB / 64 GB RAM) | Apple M1 Max (32 GB unified) |
 |---|---:|---:|---:|---:|---:|
 | **Inkling 2 Mini** | 9 tok/s | 81 tok/s | 69 tok/s | 145 tok/s | 25 tok/s |
 | **Ornith 1.5 35B-A3B** | 39 tok/s | 113 tok/s | 147 tok/s | 370 tok/s | 43 tok/s |
-| **Coder** | — | — | 74 tok/s | 183 tok/s | 10 tok/s |
+| **Qwen Coder** | — | — | 74 tok/s | 183 tok/s | 10 tok/s |
 | **Ministral 3 14B Instruct** | — | 54 tok/s | 31 tok/s | 101 tok/s | 15 tok/s |
 | **Nemotron 3.5 Bolt 74B** | — | 61 tok/s | 40 tok/s | 214 tok/s | 22 tok/s |
-| **Kolibri 1.1** | — | — | — | 73 tok/s | — |
+| **Kolibri 1.1** | — | — | 33 tok/s | 73 tok/s | — |
 
-### Coding quality (same 78 tasks across 6 languages + 32 tool-call checks)
+*`—`: not measured on that test machine (exceeds its tested RAM/VRAM budget or not part of that run); `tona setup` checks your actual GPU and RAM automatically.*
 
-| Model | Tasks solved | Tool calls | Strongest languages |
-|---|---:|---:|---|
-| **Inkling 2 Mini** | **82 %** | 100 % | Rust, TypeScript, Python, Go, C# |
-| **Coder** | **60 %** | 100 % | C#, Python, JavaScript |
-| **Ornith 1.5 35B-A3B** | **45 %** | 100 % | C#, TypeScript |
+### Coding quality (same 78 Exercism tasks + 32 tool-call checks, default settings)
+
+| Model | Tool calls | Python (18) | JS (20) | TS (10) | Rust (10) | Go (10) | C# (10) | Answering style |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| **Inkling 2 Mini** | 32/32 | 16/18 | 13/20 | 9/10 | 9/10 | 8/10 | 9/10 | Thinking on (deeper, slower turns) |
+| **Qwen Coder** | 32/32 | 13/18 | 12/20 | 7/10 | 0/10 | 5/10 | 10/10 | Direct answers (fast turns; skip Rust) |
+| **Ornith 1.5 35B-A3B** | 32/32 | 5/18 | 8/20 | 7/10 | 5/10 | 2/10 | 8/10 | Direct answers (fastest; strong C#/TS, handles Rust) |
+
+*Note: Qwen Coder and Ornith 1.5 were evaluated with thinking off (fast direct replies); Inkling 2 Mini uses native reasoning tokens by default.*
 
 Full methodology, prefill speeds, and individual run reports: [BENCHMARKS.md](BENCHMARKS.md).
 

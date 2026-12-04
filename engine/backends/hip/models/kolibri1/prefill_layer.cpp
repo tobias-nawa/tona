@@ -92,7 +92,7 @@ private:
 
     void sliding_layer(uint32_t l, const Kolibri1Hparams& h, const Kolibri1PfRes& res) {
         Carve p{B.phase, 0, arena_end};
-        const KolibriAttnBufs b = carve_kolibri_attn(p, D, C, M.max_ctx_);
+        const KolibriAttnBufs b = carve_kolibri_attn(p, D, C, 0);
         const PfGatedAttn& A = M.pf_[l].attn;
         r_.share_x8(true);
         r_.gemmq(A.q, B.mixed16, D.d, b.q, D.nh * D.hd, n);
@@ -107,7 +107,7 @@ private:
 
     void sparse_layer(uint32_t l, const Kolibri1Hparams& h, const Kolibri1PfRes& res) {
         Carve p{B.phase, 0, arena_end};
-        const KolibriAttnBufs b = carve_kolibri_attn(p, D, C, M.max_ctx_);
+        const KolibriAttnBufs b = carve_kolibri_attn(p, D, C, M.sstride_);
         const PfGatedAttn& A = M.pf_[l].attn;
         const bool owns = h.owns_kv(l);
         r_.share_x8(true);
@@ -219,6 +219,12 @@ public:
             float* fp = reinterpret_cast<float*>(p);
             retarget(fp);
             p = reinterpret_cast<_Float16*>(fp);
+        }
+        for (uint8_t*& p : r.blk_sum) {
+            if (!p) continue;
+            float* fp = reinterpret_cast<float*>(p);
+            retarget(fp);
+            p = reinterpret_cast<uint8_t*>(fp);
         }
         for (float*& p : r.raw_k0)
             if (p) retarget(p);
