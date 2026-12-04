@@ -206,7 +206,7 @@ func announce(o options, token string) {
 	if isTerminal(os.Stdout) {
 		fmt.Printf("Sign in: %s\n", link)
 	} else {
-		fmt.Println("Sign-in link: run `tona-app url`")
+		fmt.Println("Sign-in link: run `tona app url`")
 	}
 	if o.open {
 		if err := openBrowser(link); err != nil {

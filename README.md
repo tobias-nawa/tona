@@ -47,6 +47,7 @@ Other hardware: tell your coding agent "optimize Tona for my hardware" ([docs/co
 | Command | Does |
 |---|---|
 | `tona` | control centre; starts the guided setup when nothing is installed yet |
+| `tona app` | open the local chat and notes app in the browser (`--no-open`, `url`) |
 | `tona setup` | run the guided setup again (tasks, languages, models, options) |
 | `tona start` / `stop` / `restart` | start, stop, or restart the local server |
 | `tona status` / `api` / `doctor` | server status, API endpoints & key, system checks |
@@ -58,7 +59,7 @@ Other hardware: tell your coding agent "optimize Tona for my hardware" ([docs/co
 | `tona uninstall` | remove Tona (keeps downloaded models unless you ask to remove them) |
 | `tona --version` | version, platform, backend |
 
-Tona serves both the OpenAI and Anthropic APIs on `http://127.0.0.1:8662` (run `tona api` for endpoints and the masked key, or `tona api --show-key` to reveal it). For local chat and Markdown notes, run `tona-app` ([app/README.md](app/README.md)):
+Tona serves both the OpenAI and Anthropic APIs on `http://127.0.0.1:8662` (run `tona api` for endpoints and the masked key, or `tona api --show-key` to reveal it). For local chat and Markdown notes, run `tona app` ([app/README.md](app/README.md)):
 
 ![tona-app, local chat and notes](docs/images/tona-app-chat.png)
 

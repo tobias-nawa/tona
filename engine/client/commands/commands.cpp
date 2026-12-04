@@ -45,6 +45,8 @@ std::string usage_text() {
            "\n"
            "  tona                         the control centre (without a terminal: tona status); the guided setup\n"
            "                               when nothing is installed yet\n"
+           "  tona app [--no-open] [url]   open the local chat and notes app in the browser (--no-open: do not open\n"
+           "                               the browser; url: print the sign-in link)\n"
            "  tona setup                   the guided setup again: models, tasks, options (tona setup --help)\n"
            "  tona start | stop | restart  the server on, off, stop then start\n"
            "  tona status [--json]         server, model, conversations, memory; exit 3 when the server is down\n"

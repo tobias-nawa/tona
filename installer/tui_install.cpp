@@ -48,7 +48,7 @@ std::vector<std::string> what_next_lines(const std::vector<std::string>& path_hi
     const auto row = [&](const std::string& cmd, const std::string& what) {
         out.emplace_back(ui::pad(cmd, kCommandWidth) + what);
     };
-    if (has_tona_app) row("tona-app", "open the desktop chat app");
+    if (has_tona_app) row("tona app", "open the local chat and notes app");
     row("tona", "open the control centre");
     row("tona status", "see the state, also over SSH");
     row("tona api", "OpenAI & Anthropic endpoints + API key");
@@ -243,9 +243,12 @@ Elements Wizard::finish_rows() {
     const std::vector<std::string> hint = !s().shell        ? std::vector<std::string>{}
                                           : target_.windows ? user_path_advice(bin, path_env_.path, s().modify_path)
                                                             : path_advice(path_env_, bin, s().modify_path);
-    const bool app_found =
-        std::filesystem::exists(std::filesystem::path(bin) / (target_.windows ? "tona-app.exe" : "tona-app")) ||
-        which("tona-app");
+    const char* app_name = target_.windows ? "tona-app.exe" : "tona-app";
+    const std::filesystem::path app_path =
+        target_.release ? std::filesystem::path(target_.root) / "current" / "bin" / app_name
+                        : std::filesystem::path(target_.repo) / "work" / "build" / "app" / app_name;
+    std::error_code ec;
+    const bool app_found = !target_.dir().empty() && std::filesystem::is_regular_file(app_path, ec);
     for (const std::string& line : what_next_lines(hint, installed_agents(), app_found)) append_what_next_line(l, line);
     l.push_back(ui::dim(std::format("OpenAI API  {}/v1   Anthropic  {}", base_url, base_url)));
     if (s().api_key || s().network) l.push_back(api_key_ready_row(show_api_key_));

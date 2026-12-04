@@ -40,7 +40,7 @@ int run_steps(const std::vector<Step>& st, const std::string& repo) {
 }
 
 std::string done_text(bool release, bool macos, bool has_app) {
-    const std::string app = has_app ? "Chat app: tona-app, " : "";
+    const std::string app = has_app ? "Chat app: tona app, " : "";
     if (release && macos)
         return "\nDone. " + app +
                "control centre: tona, API & key: tona api, server: tona start (stop: tona stop). Start at login: tona "
@@ -76,9 +76,12 @@ int run_headless(const Options& o, const Target& t, bool dry) {
     const int r = run_steps(plan.steps, t.dir());
     if (r == kExitOk) {
         const std::string bin = t.bin_dir.empty() ? env.home + "/.local/bin" : t.bin_dir;
-        const bool app_found =
-            std::filesystem::exists(std::filesystem::path(bin) / (t.windows ? "tona-app.exe" : "tona-app")) ||
-            which("tona-app");
+        const char* app_name = t.windows ? "tona-app.exe" : "tona-app";
+        const std::filesystem::path app_path =
+            t.release ? std::filesystem::path(t.root) / "current" / "bin" / app_name
+                      : std::filesystem::path(t.repo) / "work" / "build" / "app" / app_name;
+        std::error_code ec;
+        const bool app_found = !t.dir().empty() && std::filesystem::is_regular_file(app_path, ec);
         std::fputs(done_text(t.release, t.macos, app_found).c_str(), stdout);
         if (st.settings.shell)
             for (const std::string& line : t.windows ? user_path_advice(bin, env.path, st.settings.modify_path)

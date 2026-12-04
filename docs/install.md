@@ -63,6 +63,7 @@ Uses the same single Linux download command above ([cuda.md](backends/cuda.md)).
 
 | Step | Command |
 |---|---|
+| Browser app | `tona app` ([app/README.md](../app/README.md)) |
 | Check | `tona doctor`, then `tona status` |
 | Start, stop | `tona start`, `tona stop` |
 | Start at login | `tona autostart on` |
@@ -96,6 +97,7 @@ The setup is the same as on Linux ([installer.md](use/installer.md)). The server
 
 | Step | Command |
 |---|---|
+| Browser app | `tona app` ([app/README.md](../app/README.md)) |
 | Check | `tona doctor`, then `tona status` |
 | Update | `tona update` |
 | Uninstall | `tona uninstall` |
@@ -309,14 +311,14 @@ cmake --build work/build/installer && ctest --test-dir work/build/installer --ou
 environment `work/venv-tidy` (`tools/gates/requirements-tidy-macos.txt`). Run the Metal build against the CPU reference
 with a model: `work/build/mtl/tona-check MODEL.gguf "PROMPT" -n 200`. More: [macos.md](use/macos.md#build-from-source).
 
-### tona-app (browser chat)
+### tona app (browser chat)
 
-Not part of a release. [app/README.md](../app/README.md) has what it does. Build, test and run use the pinned Go
+Bundled in releases on Linux, macOS, and Windows — launch it with `tona app` ([app/README.md](../app/README.md)). Building from source uses the pinned Go
 (`toolchain/go.toml`, fetched and SHA-256 checked into `work/go/` by `scripts/go.sh`).
 
 | Platform | Needs | Commands |
 |---|---|---|
-| Linux, macOS | the Linux or macOS prerequisites above | `just app-run`, tests: `just test` |
+| Linux, macOS | the Linux or macOS prerequisites above | `just app` (then `tona app` or `just app-run`), tests: `just test` |
 | Windows | Git for Windows (Git Bash) | in Git Bash, from `app/`: `bash ../scripts/go.sh build -o ../work/build/app/tona-app.exe ./cmd/tona-app`, tests `bash ../scripts/go.sh test ./...` |
 
 The engine must run on `http://127.0.0.1:8662`; the app listens on `http://127.0.0.1:8667`. On Windows, the app

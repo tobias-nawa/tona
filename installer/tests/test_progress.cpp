@@ -72,7 +72,7 @@ void test_what_next() {
     EXPECT(plain[4].starts_with("tona claude ~/project ") && plain[4].ends_with("Claude Code"));
     EXPECT(plain[5].ends_with("OpenCode (not installed)") && plain[7].ends_with("Pi"));
     const std::vector<std::string> with_app = in::what_next_lines({}, {"claude", "pi"}, true);
-    EXPECT(with_app.size() == 9 && with_app[0].starts_with("tona-app "));
+    EXPECT(with_app.size() == 9 && with_app[0].starts_with("tona app "));
     const std::vector<std::string> none = in::what_next_lines({}, {});
     EXPECT(none.size() == 9 && none[8].contains("docs/use/client.md"));
     // every description starts in the same column

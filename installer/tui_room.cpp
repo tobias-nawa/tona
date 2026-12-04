@@ -110,7 +110,7 @@ std::vector<Row> option_rows_order() { return {Row::Login, Row::IdleUnload, Row:
 std::string option_help(Row row) {
     switch (row) {
         case Row::Login:
-            return "Off by default; tona and tona-app start the server automatically when needed.";
+            return "Off by default; tona and tona app start the server automatically when needed.";
         case Row::IdleUnload:
             return "Frees VRAM after idle. Off keeps the model warm for instant replies.";
         case Row::Access:
@@ -172,7 +172,7 @@ Element Wizard::options_body() {
     };
     Elements l = {ui::title("Options — safe defaults pre-selected (press Enter to keep)"), ui::blank()};
     l.push_back(row_el(Row::Login, "Start at login",
-                       toggle_val(Row::Login, s().service, "starts automatically when you run tona or tona-app")));
+                       toggle_val(Row::Login, s().service, "starts automatically when you run tona or tona app")));
     l.push_back(row_el(Row::IdleUnload, "Unload when idle",
                        toggle_val(Row::IdleUnload, s().idle_unload, "frees VRAM after idle (off = stays warm)")));
     l.push_back(ui::blank());

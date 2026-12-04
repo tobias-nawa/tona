@@ -201,11 +201,12 @@ fs::path install_server(const Rig& rig, const std::string& body, in::Settings se
 void test_usage_and_unknown_commands() {
     Rig rig("main-usage");
     const Result unknown = rig.run("frobnicate");
-    EXPECT(unknown.code == 2 && has(unknown.err, "tona: unknown command 'frobnicate'"));
+    EXPECT(unknown.code == 2 && has(unknown.err, "tona: unknown command 'frobnicate'") && has(unknown.err, "tona app"));
     const Result bad = rig.run("--bogus");
-    EXPECT(bad.code == 2 && has(bad.err, "Usage: tona"));
+    EXPECT(bad.code == 2 && has(bad.err, "Usage: tona") && has(bad.err, "tona app"));
     const Result help = rig.run("help");
-    EXPECT(help.code == 0 && has(help.out, "tona setup") && has(help.out, "tona uninstall"));
+    EXPECT(help.code == 0 && has(help.out, "tona app") && has(help.out, "tona setup") &&
+           has(help.out, "tona uninstall"));
     for (const char* gone : {"install-service", "start-server", "--foreground"}) EXPECT(!has(help.out, gone));
 }
 
@@ -357,6 +358,24 @@ void test_a_copy_outside_any_installation_says_so() {
     EXPECT(rig.calls().empty());  // nothing was started
 }
 
+void test_app_command() {
+    Rig rig("main-app");
+    // Missing tona-app prints a clear error and exits 1 (without requiring the server)
+    const Result missing = rig.run("app");
+    EXPECT(missing.code == 1 && has(missing.err, "tona-app not found next to tona"));
+#ifndef _WIN32
+    const fs::path fake_app = rig.root / "versions/0.0.1/bin/tona-app";
+    std::ofstream(fake_app) << "#!/bin/sh\necho \"app:$*\"\nexit 0\n";
+    fs::permissions(fake_app, fs::perms::owner_all);
+    const Result bare = rig.run("app");
+    EXPECT(bare.code == 0 && bare.out == "app:--open\n");
+    const Result no_open = rig.run("app --no-open --port 8669");
+    EXPECT(no_open.code == 0 && no_open.out == "app:--port 8669\n");
+    const Result url = rig.run("app url");
+    EXPECT(url.code == 0 && url.out == "app:url\n");
+#endif
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -364,6 +383,7 @@ int main(int argc, char** argv) {
     g_tona = argv[1];
     return run("tona_main", [] {
         test_usage_and_unknown_commands();
+        test_app_command();
         test_without_a_terminal_the_centre_prints_the_status();
 #ifndef _WIN32
         test_an_agent_and_the_service_commands();
