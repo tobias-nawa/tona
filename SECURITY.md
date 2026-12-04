@@ -47,8 +47,9 @@ wrote), a missing key on a loopback-only server, an agent doing what you allowed
 
 ## Code signing
 
-Official release signing, build provenance, privacy guarantees, and key revocation are documented in
-[CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md).
+Official release signing, build provenance, and key revocation are documented in
+[CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md). Network activity and local data handling are documented in
+[PRIVACY.md](PRIVACY.md).
 
 ## Supported versions
 

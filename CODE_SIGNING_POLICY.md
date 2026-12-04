@@ -40,6 +40,8 @@ Release procedure and manual verification commands: [docs/maintain/release.md](d
   2. **Update checks:** Daily checks against GitHub Releases fetch only `manifest.json` and `manifest.json.minisig` with no user identifier. Update checks are off by default and enabled only when the user opts in during setup or runs `tona update` ([docs/use/update.md](docs/use/update.md)).
   3. **Windows Visual C++ Redistributable:** When `vcomp140.dll` is missing on Windows, `tona.exe` offers to download the official Microsoft Visual C++ Redistributable only after user confirmation, and verifies Microsoft's Authenticode signature before running it.
 
+Full user-facing privacy policy: [PRIVACY.md](PRIVACY.md).
+
 ## Compromise and revocation
 
 If a signing key, certificate, or release credential is suspected of compromise:
