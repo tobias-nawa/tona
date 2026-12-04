@@ -155,6 +155,7 @@ void test_confirm_runs_the_steps() {
     EXPECT(!std::filesystem::exists(s.home() / ".zshrc"));  // nothing is written before Enter
     s.keys("enter");
     SEE(s, "What next");
+    NOT_SEE(s, "tona app");
     NOT_SEE(s, "tona-app");
     SEE(s, "OpenAI API");
 #ifndef _WIN32

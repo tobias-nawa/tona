@@ -23,6 +23,7 @@
 #include "client/agents/agent_launch.h"
 #include "client/app.h"
 #include "client/background.h"
+#include "client/commands/app_cmd.h"
 #include "client/commands/commands.h"
 #include "client/commands/manage_cmd.h"
 #include "client/commands/service_cmd.h"
@@ -38,6 +39,7 @@ using namespace tona::client;
 
 constexpr const char* kUsage =
     "Usage: tona [top] [--url http://127.0.0.1:8662] [--tab start|models|agents|settings]\n"
+    "       tona app [--no-open] [url] [app options]\n"
     "       tona setup | status | api | models | licence | accept | use | config | doctor | detect ... (tona help)\n"
     "       tona claude|opencode|junie|pi [folder] [agent options]\n"
     "       tona start | stop | restart | update | autostart on|off|status | uninstall | --version\n";
@@ -130,24 +132,27 @@ bool is_lifecycle(const std::string& word) {
     return is_service_command(word) || word == "autostart" || word == "update" || word == "uninstall";
 }
 
+int run_default(const std::vector<std::string>& args, const Env& env) {
+    if (not_installed(env))
+        return has_terminal() ? tona::install::run_setup({})
+                              : (std::cerr << "tona: Tona is not installed yet. Run tona setup.\n", 1);
+    return run_center(args.empty() ? args : std::vector<std::string>(args.begin() + 1, args.end()), env, true);
+}
+
 int run_app(int argc, char** argv) {
     const Env env = Env::detect();
     const std::vector<std::string> args(argv + 1, argv + argc);
     const std::string word = args.empty() ? "" : args[0];
     if (word == "--version") return std::fputs(version_line(tona::install::self_exe()).c_str(), stdout), 0;
     if (word == "setup") return tona::install::run_setup(std::vector<std::string>(args.begin() + 1, args.end()));
+    if (word == "app") return run_app_command(env, std::vector<std::string>(args.begin() + 1, args.end()), std::cerr);
     if (is_command(word)) return run_screenless(args, env);
-    if (word.empty() || word == "top") {
-        if (not_installed(env))
-            return has_terminal() ? tona::install::run_setup({})
-                                  : (std::cerr << "tona: Tona is not installed yet. Run tona setup.\n", 1);
-        return run_center(args.empty() ? args : std::vector<std::string>(args.begin() + 1, args.end()), env, true);
-    }
+    if (word.empty() || word == "top") return run_default(args, env);
     if (word.starts_with("--")) return run_center(args, env, false);
     if (!is_agent(word) && !is_lifecycle(word)) {
         std::cerr << "tona: unknown command '" << word
-                  << "'. Commands: tona | tona setup | tona status | tona api | tona models | tona licence | tona "
-                     "accept | "
+                  << "'. Commands: tona | tona app | tona setup | tona status | tona api | tona models | tona "
+                     "licence | tona accept | "
                   << "tona use | tona config | tona doctor | tona detect | tona claude | tona opencode | tona junie | "
                      "tona pi | tona "
                   << "start | tona stop | tona restart | tona update | tona autostart | tona uninstall | tona "

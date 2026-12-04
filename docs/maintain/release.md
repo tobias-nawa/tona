@@ -135,8 +135,8 @@ A file that may ship later (after its licence is cleared) is added in two places
    (`engine/client/foreground.cpp`), so a change of settings never rewrites the unit, and an update moves `current` and
    restarts it. `systemctl --user enable` only with autostart (`--autostart`, default off). On macOS the LaunchAgent runs
    the same command. `scripts/tona-service.sh` writes a unit for a checkout.
-5. **Settings and link:** `~/.config/tona/tona.conf`; links `tona` and `tona-app` in `~/.local/bin` into
-   `current/bin/` (if not in PATH the installer prints the line for bash, zsh, fish; it edits no profile).
+5. **Settings and link:** `~/.config/tona/tona.conf`; links `tona` in `~/.local/bin` into
+   `current/bin/tona` (`tona app` launches `current/bin/tona-app`; if not in PATH the installer prints the line for bash, zsh, fish; it edits no profile).
 
 Expected from the base system, not shipped: glibc, libstdc++, libgcc_s, libgomp, OpenSSL. `env -i ldd
 versions/<v>/bin/tona-server` must resolve every ROCm library next to the programs.

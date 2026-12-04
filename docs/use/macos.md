@@ -27,7 +27,7 @@ The setup verifies the maintainer's signature and every SHA-256 first, then:
 - installs `tona-server`, `tona.metallib`, `libomp.dylib`, `tona`, `tona-app` and the licence texts into
   `~/.local/share/tona/versions/<version>/bin/` and activates the new version;
 - downloads your chosen models, writes the API key and `~/.config/tona/tona.conf`;
-- links `tona` and `tona-app` into `~/.local/bin` and offers to add that folder to `PATH` ([Finish](installer.md#finish)).
+- links `tona` into `~/.local/bin` and offers to add that folder to `PATH` ([Finish](installer.md#finish)); launch the browser app with `tona app`.
 
 `tona start` runs the server in the background (log `~/.local/state/tona/server.log`), `tona stop` stops it. Start at
 login is off unless you choose it in the setup or run `tona autostart on` (a LaunchAgent,

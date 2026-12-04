@@ -3,13 +3,13 @@
 A local browser app for chatting with your Tona models, writing and linking Markdown notes, searching across chats and notes, and starting or stopping Tona — all served strictly from your own computer.
 
 ```sh
-just app-run              # build with the pinned Go, start on http://127.0.0.1:8667
-just app-run --open       # the same, and open the sign-in link in the browser
-work/build/app/tona-app url   # print the sign-in link again
+tona app                    # start on http://127.0.0.1:8667 and open the browser
+tona app --no-open          # start without opening the browser
+tona app url                # print the sign-in link again
 ```
 
-The engine must run on `http://127.0.0.1:8662` (`tona start`); without it the chat says so and keeps your message.
-Releases bundle `tona-app` next to `tona` and `tona-server` on Linux, macOS, and Windows.
+From a checkout, build with `just app` (or build and run directly with `just app-run`). The engine listens on `http://127.0.0.1:8662` (`tona start`); without it the chat says so and keeps your message.
+Releases bundle `tona-app` next to `tona` and `tona-server` on Linux, macOS, and Windows; start it through `tona app`.
 
 ## What works
 
@@ -105,7 +105,7 @@ The routes behind "install a model from the chat" (the chat card follows). tona-
 | `--engine-log` | none |
 | `--token-file` | `~/.config/tona/app-token` |
 | `--new-token` | replace the token: every browser signs in again |
-| `--open` | open the sign-in link in the browser |
+| `--open` | open the sign-in link in the browser (added automatically by `tona app`; pass `tona app --no-open` to skip) |
 
 ## Security
 
