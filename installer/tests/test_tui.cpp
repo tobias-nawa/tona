@@ -197,7 +197,7 @@ void test_models_80x24() {
     EXPECT(t.contains("21 of 50") && line_count(t) == 24 && lines_fit(t, 80));
     w->press(Event::End);
     t = w->screen_text();
-    EXPECT(t.contains("50 of 50") && t.contains("── Too large for this PC · "));
+    EXPECT(t.contains("50 of 50") && t.contains("── Too large for this machine · "));
     check_sort_and_search(*w);
 }
 

@@ -1,10 +1,13 @@
 // The Models page as data: the cards of the offer as items of the shared list (core/model_list.h), with the words the
 // page shows for them. The page itself is in view_models.cpp.
 #include <algorithm>
+#include <cmath>
+#include <cstdlib>
 
 #include "client/views/format.h"
 #include "client/views/text.h"
 #include "client/views/ui.h"
+#include "offer/offer.h"
 
 namespace tona::client {
 
@@ -40,24 +43,61 @@ std::string state_word(const ModelRow& r) {
     return r.section == ModelRow::Section::Installed ? "installed" : "download";
 }
 
-std::string needs_gb_text(double size_gb) {
+std::string needs_gb_text(double size_gb, bool one_memory) {
+    if (one_memory) {
+        const double need = size_gb / 0.78;
+        if (need > 64.0) return "needs 96 GB";
+        if (need > 48.0) return "needs 64 GB";
+        if (need > 32.0) return "needs 48 GB";
+        if (need > 24.0) return "needs 32 GB";
+        if (need > 16.0) return "needs 24 GB";
+        return "needs 16 GB";
+    }
     if (size_gb > 32.0) return "needs 64 GB";
     if (size_gb > 16.0) return "needs 32 GB";
     return "needs 16 GB";
 }
 
+int parse_ratio_pct(const std::string& detail) {
+    char* end = nullptr;
+    const long passed = std::strtol(detail.c_str(), &end, 10);
+    if (end == detail.c_str() || !std::string(end).starts_with(" of ")) return -1;
+    char* end2 = nullptr;
+    const long total = std::strtol(end + 4, &end2, 10);
+    if (end2 == end + 4 || total <= 0) return -1;
+    return static_cast<int>(std::lround(100.0 * static_cast<double>(passed) / static_cast<double>(total)));
+}
+
+int measured_avg_pct(const std::string& id) {
+    const offer::ModelCard* card = offer::model_card(id);
+    if (!card) return -1;
+    int sum = 0, count = 0;
+    for (const offer::LanguageVerdict& v : card->languages) {
+        if (v.basis != offer::Basis::Measured) continue;
+        if (const int pct = parse_ratio_pct(v.detail); pct >= 0) sum += pct, count++;
+    }
+    return count > 0 ? sum / count : -1;
+}
+
+int bars_for_pct(int pct) { return pct >= 85 ? 5 : pct >= 70 ? 4 : pct >= 55 ? 3 : pct >= 30 ? 2 : 1; }
+
 void fill_quality(li::Item& m, const ModelCard& c) {
     const bool is_knowledge = std::find(c.tasks.begin(), c.tasks.end(), "knowledge") != c.tasks.end() &&
                               std::find(c.tasks.begin(), c.tasks.end(), "coding") == c.tasks.end();
     if (is_knowledge) {
-        m.quality_bars = c.id.contains("kolibri") ? 5 : 4;
-        m.quality_text = c.id.contains("kolibri") ? "DE·EN" : c.id.contains("ministral") ? "FR·ES" : "EN";
+        m.quality_bars = 4;
+        m.quality_text = c.id.contains("kolibri") ? "DE·EN" : c.id.contains("ministral") ? "EN·FR·ES·DE+" : "EN";
+        return;
+    }
+    if (const int pct = measured_avg_pct(c.id); pct >= 0) {
+        m.quality_bars = bars_for_pct(pct);
+        m.quality_text = std::to_string(pct) + " %";
         return;
     }
     if (!c.strong.empty()) {
         const size_t total = c.strong.size() + c.weak.size();
         const int pct = total > 0 ? static_cast<int>((c.strong.size() * 100) / total) : 80;
-        m.quality_bars = pct >= 85 ? 5 : pct >= 70 ? 4 : pct >= 55 ? 3 : 2;
+        m.quality_bars = std::max(2, bars_for_pct(pct));
         m.quality_text = std::to_string(pct) + " %";
         return;
     }
@@ -89,10 +129,9 @@ li::Item item_of(const UiState& s, const ModelRow& r, size_t index) {
     m.status = c.coming ? li::Status::Coming : li::Status::Offered;
     m.size_gb = c.size_gb, m.speed = (c.decode_tok_s + c.decode_tok_s_hi) / (c.decode_tok_s_hi > 0 ? 2 : 1);
     m.speed_text = rate_text(c);
-    m.fit = c.coming
-                ? li::Fit::Vram
-                : li::fit_for(c.size_gb, s.ram_total_gb, s.vram_total_gb, s.offer.fits_by_class, s.offer.fits_by_class);
-    if (m.fit == li::Fit::TooLarge) m.unfit_text = needs_gb_text(c.size_gb);
+    m.fit = c.coming ? li::Fit::Vram
+                     : li::fit_for(c.size_gb, s.ram_total_gb, s.vram_total_gb, s.offer.fits_by_class, false);
+    if (m.fit == li::Fit::TooLarge) m.unfit_text = needs_gb_text(c.size_gb, s.offer.fits_by_class);
     fill_quality(m, c);
     m.added = static_cast<int>(index), m.state = state_word(r);
     m.license = c.license.empty() ? "" : c.license + (c.license_checked ? "" : ", " + tr("card_license_unchecked"));

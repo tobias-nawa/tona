@@ -66,6 +66,8 @@ struct SpaceOption {
 
 bool fits(const Settings& s, const std::string& models_dir, uint64_t free_bytes);
 // Options that fit, best first: a shorter list, a smaller alternative, another drive
+std::vector<SpaceOption> space_options(const Settings& s, const Selection& sel, const HwBudget& budget,
+                                       const SpaceContext& ctx);
 std::vector<SpaceOption> space_options(const Settings& s, const Selection& sel, const std::string& cls,
                                        const SpaceContext& ctx);
 

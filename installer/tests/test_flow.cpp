@@ -395,7 +395,7 @@ void present_files_body() {
     cb_sel.models = {"coder-iq1_m", "nemotron-bolt-74b-a9b-24gb"};
     Settings s = apply_selection({}, cb_sel);
     const LoadSplit both = load_split(s, dir.string());
-    expect(both.here == model_bytes("coder-iq1_m") && both.download == entry_bytes("nemotron-bolt-74b-a9b-24gb"),
+    expect(both.here == model_bytes("coder-iq1_m") && both.download == model_bytes("nemotron-bolt-74b-a9b-24gb"),
            "only what is missing counts as download");
     expect(load_text(both).contains("already here, verified on install"), "the text says so");
     const Step model{"Fetch and verify model coder-iq1_m (SHA-256)", "", false, {}};

@@ -203,7 +203,7 @@ bool agents_change_value(AgentForm& f, Key key) {
 }
 
 bool handle_agents(UiState& s, Key key, Action& out) {
-    if (is_char(key, 'k')) return s.show_api_key = !s.show_api_key, true;
+    if (is_char(key, 'v')) return s.show_api_key = !s.show_api_key, true;
     if (agents_move_field(s.agents, key)) return true;
     if (key.code == KeyCode::Enter) return out = act(ActionKind::LaunchAgent), true;
     return agents_change_value(s.agents, key);
@@ -225,7 +225,7 @@ bool settings_change(UiState& s, int direction) {
 
 bool handle_settings(UiState& s, Key key, Action& out) {
     SettingsForm& f = s.settings;
-    if (is_char(key, 'k')) return s.show_api_key = !s.show_api_key, true;
+    if (is_char(key, 'v')) return s.show_api_key = !s.show_api_key, true;
     const size_t groups = setting_groups().size();
     if (key.code == KeyCode::Tab) return f.group = (f.group + 1) % groups, f.row = 0, true;
     if (key.code == KeyCode::BackTab) return f.group = (f.group + groups - 1) % groups, f.row = 0, true;

@@ -38,7 +38,7 @@ using namespace tona::client;
 
 constexpr const char* kUsage =
     "Usage: tona [top] [--url http://127.0.0.1:8662] [--tab start|models|agents|settings]\n"
-    "       tona setup | status | models | use | config | doctor | detect ... (tona help)\n"
+    "       tona setup | status | api | models | licence | accept | use | config | doctor | detect ... (tona help)\n"
     "       tona claude|opencode|junie|pi [folder] [agent options]\n"
     "       tona start | stop | restart | update | autostart on|off|status | uninstall | --version\n";
 
@@ -146,7 +146,8 @@ int run_app(int argc, char** argv) {
     if (word.starts_with("--")) return run_center(args, env, false);
     if (!is_agent(word) && !is_lifecycle(word)) {
         std::cerr << "tona: unknown command '" << word
-                  << "'. Commands: tona | tona setup | tona status | tona models | "
+                  << "'. Commands: tona | tona setup | tona status | tona api | tona models | tona licence | tona "
+                     "accept | "
                   << "tona use | tona config | tona doctor | tona detect | tona claude | tona opencode | tona junie | "
                      "tona pi | tona "
                   << "start | tona stop | tona restart | tona update | tona autostart | tona uninstall | tona "

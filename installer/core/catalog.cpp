@@ -27,14 +27,10 @@ std::string default_drafter(const std::string& model, const Settings& s) {
 }
 
 std::string drafter_entry_id(const std::string& drafter, const std::string& model) {
-    if (drafter == "mtp") {
-        const CatalogEntry* m = find_entry(model);
-        return m && !m->mtp.empty() ? m->mtp : "mtp-q8_0";
-    }
-    if (drafter == "dflash") {
-        const CatalogEntry* m = find_entry(model);
-        return m && !m->dflash.empty() ? m->dflash : "dflash-q8_0";
-    }
+    const CatalogEntry* m = find_entry(model);
+    if (!m) return "";
+    if (drafter == "mtp") return m->mtp;
+    if (drafter == "dflash") return m->dflash;
     return "";
 }
 

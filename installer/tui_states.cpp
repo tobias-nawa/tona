@@ -111,20 +111,15 @@ Element Wizard::no_gpu_body() {
     }
     l.push_back(ui::blank());
     l.push_back(ui::title("What you can do now"));
-    const char* const opts[] = {"Quit, nothing is installed", "Continue anyway (unsupported hardware)"};
-    for (int i = 0; i < 2; i++) l.push_back(ui::highlight(ui::plain(ui::cursor(i == cursor_) + opts[i]), i == cursor_));
-    l.push_back(ui::dim("Tona changed nothing. Report for developers: key b"));
+    l.push_back(ui::highlight(ui::plain(ui::cursor(true) + "Quit, nothing is installed"), true));
+    l.push_back(
+        ui::dim("Supported: AMD RX 7700/7800 XT / 9060 XT / 9070 / R9700, NVIDIA RTX 30/40/50, Apple silicon."));
+    l.push_back(ui::dim("Tona changed nothing. Report for developers: key b (docs/backends/README.md)"));
     return vbox(l);
 }
 
 bool Wizard::key_no_gpu(const Event& e) {
-    if (ui::is_down(e) && cursor_ < 1) return ++cursor_, true;
-    if (ui::is_up(e) && cursor_ > 0) return --cursor_, true;
-    if (e == Event::Return) {
-        if (cursor_ == 1) return enter_page(Page::Tasks), true;
-        return leave(), true;
-    }
-    if (ui::is_back(e)) return leave(), true;
+    if (e == Event::Return || ui::is_back(e)) return leave(), true;
     if (e == Event::Character('b')) report_ = !report_;
     return true;
 }
@@ -156,7 +151,7 @@ void Wizard::check_space() {
     if (fits(s(), dir, static_cast<uint64_t>(st_.h.disk_free))) return;
     SpaceContext ctx;
     ctx.free_bytes = static_cast<uint64_t>(st_.h.disk_free), ctx.models_dir = dir, ctx.places = places_;
-    space_opts_ = space_options(s(), st_.selection, st_.match.cls, ctx);
+    space_opts_ = space_options(s(), st_.selection, st_.match.budget, ctx);
     view_ = View::NoSpace, cursor_ = 0;
 }
 

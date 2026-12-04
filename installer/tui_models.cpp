@@ -19,9 +19,13 @@ namespace {
 
 constexpr int kPaneFrom = 110;  // columns from which the detail pane stands beside the list
 
-double gpu_gb(const Hardware& h) {
+double gpu_gb(const Hardware& h, const Module* module) {
+    if (module)
+        if (const Gpu* picked = module->pick(h)) return static_cast<double>(picked->vram_total) / 1e9;
+    const Gpu* best = nullptr;
     for (const Gpu& g : h.gpus)
-        if (!g.integrated) return static_cast<double>(g.vram_total) / 1e9;
+        if (!g.integrated && (!best || g.vram_total > best->vram_total)) best = &g;
+    if (best) return static_cast<double>(best->vram_total) / 1e9;
     return h.gpus.empty() ? 0 : static_cast<double>(h.gpus.front().vram_total) / 1e9;
 }
 
@@ -64,7 +68,16 @@ Element line_element(const list::Line& line, int width) {
     return hbox(std::move(parts));
 }
 
-std::string needs_gb_text(double size_gb) {
+std::string needs_gb_text(double size_gb, bool one_memory) {
+    if (one_memory) {
+        const double need = size_gb / 0.78;
+        if (need > 64.0) return "needs 96 GB";
+        if (need > 48.0) return "needs 64 GB";
+        if (need > 32.0) return "needs 48 GB";
+        if (need > 24.0) return "needs 32 GB";
+        if (need > 16.0) return "needs 24 GB";
+        return "needs 16 GB";
+    }
     if (size_gb > 32.0) return "needs 64 GB";
     if (size_gb > 16.0) return "needs 32 GB";
     return "needs 16 GB";
@@ -95,8 +108,8 @@ int measured_avg(const offer::ModelCard& c, const std::vector<std::string>& filt
 
 void fill_card_quality(list::Item& m, const offer::ModelCard& c, const std::vector<std::string>& chosen_langs) {
     if (contains(m.purposes, "knowledge") && !contains(m.purposes, "coding")) {
-        m.quality_bars = c.id.contains("kolibri") ? 5 : 4;
-        m.quality_text = c.id.contains("kolibri") ? "DE·EN" : c.id.contains("ministral") ? "FR·ES" : "EN";
+        m.quality_bars = 4;
+        m.quality_text = c.id.contains("kolibri") ? "DE·EN" : c.id.contains("ministral") ? "EN·FR·ES·DE+" : "EN";
         return;
     }
     int avg = measured_avg(c, chosen_langs);
@@ -157,7 +170,7 @@ list::Item Wizard::model_item(const offer::ModelCard& c, const std::string& dir,
     const Estimate e = model_estimate(c.id);
     m.speed = (e.decode.lo + e.decode.hi) / 2, m.speed_text = e.decode.hi > 0 ? speed_text(e) : "";
     m.fit = model_fit(c, st_.match.budget);
-    if (m.fit == list::Fit::TooLarge) m.unfit_text = needs_gb_text(m.size_gb);
+    if (m.fit == list::Fit::TooLarge) m.unfit_text = needs_gb_text(m.size_gb, st_.match.budget.one_memory);
     fill_card_quality(m, c, st_.selection.languages);
     m.added = static_cast<int>(index), m.license = c.license.text;
     m.marked = contains(st_.selection.models, c.id) && m.fit != list::Fit::TooLarge;
@@ -175,7 +188,9 @@ list::ListInput Wizard::model_input() const {
     const std::string dir = models_dir_of(target_);
     for (const offer::Task& t : offer::tasks())
         in.purposes.push_back({t.id, t.label, list::purpose_brief(t.id), contains(st_.selection.tasks, t.id)});
-    in.machine = std::format("{:.0f} GB graphics memory, {:.0f} GB RAM", gpu_gb(st_.h), nominal_ram_gb(st_.h));
+    in.machine = st_.match.budget.one_memory ? std::format("{:.0f} GB unified memory", nominal_ram_gb(st_.h))
+                                             : std::format("{:.0f} GB graphics memory, {:.0f} GB RAM",
+                                                           gpu_gb(st_.h, st_.module), nominal_ram_gb(st_.h));
     const auto& cards = offer::model_cards();
     for (size_t i = 0; i < cards.size(); i++)
         if (cards[i].listed) in.items.push_back(model_item(cards[i], dir, i));

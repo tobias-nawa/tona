@@ -121,6 +121,10 @@ void test_estimate_contains_the_card(const Module& m) {
     for (const tona::offer::ModelCard& c : tona::offer::model_cards()) {
         const tona::offer::Rate* r = c.rate_at(kListContext);
         if (!r || !r->decode_tps) continue;
+        if (c.id == "kolibri-1.1-q4_k_m") {
+            expect(m.estimate(big, s, c.id).decode.hi == 0, "Kolibri 1.1 has no HIP measurement");
+            continue;
+        }
         const Estimate e = m.estimate(big, s, c.id);
         expect(e.model == c.id && e.context_tokens == r->context_tokens, "estimate names the card's model and context");
         expect(contains(e.decode, *r->decode_tps), "decode range contains the card's rate");

@@ -5,9 +5,11 @@
 
 #include "core/cli_plan.h"
 #include "core/flow.h"
+#include "core/model_memory.h"
 #include "core/module.h"
 #include "core/preflight.h"
 #include "core/release_steps.h"
+#include "core/ui/model_list.h"
 #include "testing/test_support.h"
 
 namespace in = tona::install;
@@ -221,6 +223,47 @@ void test_multi_drafter_steps() {
     EXPECT(has_dspark);
 }
 
+void test_audit_3a_cases() {
+    // C4: Hybrid AMD Ryzen iGPU + NVIDIA RTX 4070 Linux without /dev/kfd passes preflight cleanly
+    in::Hardware hybrid = win_nvidia_pc(32, 12);
+    hybrid.os = "linux", hybrid.avx2 = true, hybrid.kfd_access = false;
+    in::Gpu igpu;
+    igpu.vendor = "AMD", igpu.name = "AMD Radeon Graphics", igpu.arch = "gfx1036", igpu.integrated = true;
+    igpu.vram_total = static_cast<int64_t>(2.0 * 1073741824.0);
+    hybrid.gpus.insert(hybrid.gpus.begin(), igpu);
+    const in::Module* mod = in::find_module(hybrid);
+    EXPECT(mod && mod->name() == "cuda");
+    if (!mod) return;
+    in::PreflightInput hyb_in{&hybrid, mod, in::match_hw_class(hybrid), 8662, in::PortState::Free, true};
+    const auto hyb_items = in::preflight_checks(hyb_in);
+    EXPECT(find_item(hyb_items, "Runtime") && find_item(hyb_items, "Runtime")->ok);
+    EXPECT(!find_item(hyb_items, "GPU access"));
+
+    // C1: recommend() sets s.backend="cuda", so 8 GB & 12 GB NVIDIA Inkling pick drafter="none" while 16 GB picks
+    // dflash
+    in::Selection ink_sel;
+    ink_sel.models = {"inkling-2-mini-iq3_s"};
+    EXPECT(in::apply_selection(mod->recommend(hybrid), ink_sel).drafter == "none");
+    in::Hardware nv8 = win_nvidia_pc(32, 8);
+    nv8.avx2 = true;
+    EXPECT(in::apply_selection(in::cuda_nvidia_module().recommend(nv8), ink_sel).drafter == "none");
+    in::Hardware nv16 = win_nvidia_pc(32, 16);
+    nv16.avx2 = true;
+    EXPECT(in::apply_selection(in::cuda_nvidia_module().recommend(nv16), ink_sel).drafter == "dflash");
+    const in::Hardware amd16 = linux_amd_pc(32, 16);
+    EXPECT(in::apply_selection(in::hip_gfx1200_module().recommend(amd16), ink_sel).drafter == "dflash");
+
+    // C3: exact model_memory_of IDs + dense ministral-3-14b gets no expert warning on 16 GB RAM
+    EXPECT(in::model_memory_of("inkling-2-mini-iq3_s").vram_base_gb < 4.0);
+    EXPECT(in::model_memory_of("ministral-3-14b").experts_gb == 0.0);
+    in::Settings s_min = in::cuda_nvidia_module().recommend(nv16);
+    s_min.model = "ministral-3-14b", s_min.ram_gb = 14.0;
+    for (const in::Note& n : in::cuda_nvidia_module().check(nv16, s_min)) EXPECT(!n.text.contains("experts"));
+
+    // H3: 64 GB unified Mac allows SSD-streamed Coder (58.4 GB) as Fit::Tight
+    EXPECT(in::list::fit_for(58.4, 64.0, 49.9, true, false) == in::list::Fit::Tight);
+}
+
 }  // namespace
 
 int main() {
@@ -230,6 +273,7 @@ int main() {
         test_plan_carries_support();
         test_8gb_gpu_and_win_amd();
         test_multi_drafter_steps();
+        test_audit_3a_cases();
         return 0;
     });
 }

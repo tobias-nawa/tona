@@ -429,22 +429,22 @@ void test_direct_api_and_pi_selector() {
     s.config.s.api_key = true;
     const std::string masked = plain(render(s));
     EXPECT(has(masked, "( ) Pi") && has(masked, "Direct API"));
-    EXPECT(has(masked, "http://127.0.0.1:8662/v1") && has(masked, "abcd...wxyz  [k] show"));
+    EXPECT(has(masked, "http://127.0.0.1:8662/v1") && has(masked, "abcd...wxyz  [v] show"));
     EXPECT(!has(masked, "abcd11112222wxyz"));
-    // [k] toggles reveal on Agents
-    handle_key(s, {KeyCode::Char, 'k'});
-    EXPECT(s.show_api_key && has(plain(render(s)), "abcd11112222wxyz  [k] hide"));
+    // [v] toggles reveal on Agents (leaving vim-up 'k' free for navigation)
+    handle_key(s, {KeyCode::Char, 'v'});
+    EXPECT(s.show_api_key && has(plain(render(s)), "abcd11112222wxyz  [v] hide"));
     // Selecting Pi via Right x3 produces `tona pi`
     s.agents.field = AgentForm::Agent;
     for (int i = 0; i < 3; i++) handle_key(s, {KeyCode::Right, 0});
     EXPECT(agent_name(s.agents.agent) == "pi" && has(agent_command(s), "tona pi"));
-    // [k] toggles hide on Settings too, plus off/empty/short key states
+    // [v] toggles hide on Settings too, plus off/empty/short key states
     s.tab = Tab::Settings;
-    EXPECT(has(plain(render(s)), "abcd11112222wxyz  [k] hide"));
-    handle_key(s, {KeyCode::Char, 'k'});
-    EXPECT(!s.show_api_key && has(plain(render(s)), "abcd...wxyz  [k] show"));
+    EXPECT(has(plain(render(s)), "abcd11112222wxyz  [v] hide"));
+    handle_key(s, {KeyCode::Char, 'v'});
+    EXPECT(!s.show_api_key && has(plain(render(s)), "abcd...wxyz  [v] show"));
     s.api_key = "short";
-    EXPECT(has(api_key_display(s), "****  [k] show"));
+    EXPECT(has(api_key_display(s), "****  [v] show"));
     s.api_key.clear();
     EXPECT(api_key_display(s) == "(not set)");
     s.config.s.api_key = false;

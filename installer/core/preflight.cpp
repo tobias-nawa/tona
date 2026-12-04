@@ -15,10 +15,13 @@ namespace {
 constexpr double kMinRamGb = 16.0;
 constexpr int64_t kMinDiskBytes = 25'000'000'000LL;
 
-const Gpu* primary_gpu(const Hardware& h) {
+const Gpu* primary_gpu(const Hardware& h, const Module* module) {
+    if (module)
+        if (const Gpu* picked = module->pick(h)) return picked;
+    const Gpu* best = nullptr;
     for (const Gpu& g : h.gpus)
-        if (!g.integrated) return &g;
-    return h.gpus.empty() ? nullptr : &h.gpus.front();
+        if (!g.integrated && (!best || g.vram_total > best->vram_total)) best = &g;
+    return best ? best : (h.gpus.empty() ? nullptr : &h.gpus.front());
 }
 
 std::string short_gpu_name(const Gpu* g) {
@@ -27,14 +30,14 @@ std::string short_gpu_name(const Gpu* g) {
     return name.starts_with(g->vendor) ? name : g->vendor + " " + name;
 }
 
-bool has_amd_gpu(const Hardware& h) {
+bool has_discrete_amd_gpu(const Hardware& h) {
     for (const Gpu& g : h.gpus)
-        if (g.vendor == "AMD") return true;
+        if (g.vendor == "AMD" && !g.integrated) return true;
     return false;
 }
 
 PreflightItem gpu_item(const Hardware& h, const Module* module, const SupportNotice& sup) {
-    const Gpu* g = primary_gpu(h);
+    const Gpu* g = primary_gpu(h, module);
     if (module && module->name() == "cpu") return {"GPU & driver", "CPU mode (" + sup.label + ")", true};
     if (module) return {"GPU & driver", short_gpu_name(g) + " (" + sup.label + ")", true};
     return {"GPU & driver", short_gpu_name(g) + " (" + sup.label + ")", false};
@@ -47,7 +50,7 @@ PreflightItem runtime_item(const Hardware& h, const Module* module, bool vc_runt
         return {"VC++ runtime", detail, vc_runtime_ok};
     }
     if (h.os == "macos") return {"Runtime", "Metal runtime ready", true};
-    const bool needs_kfd = (module && module->name().starts_with("hip")) || has_amd_gpu(h);
+    const bool needs_kfd = module ? module->name().starts_with("hip") : has_discrete_amd_gpu(h);
     if (needs_kfd) {
         const std::string detail = h.kfd_access ? "/dev/kfd readable" : "/dev/kfd not readable (join render group)";
         return {"GPU access", detail, h.kfd_access};

@@ -6,6 +6,7 @@
 #include "client/history.h"
 #include "client/views/text.h"
 #include "core/catalog.h"
+#include "core/flow.h"
 #include "core/hw.h"
 #include "core/module.h"
 #include "core/policy/use_policy.h"
@@ -50,7 +51,7 @@ void Center::do_switch(const std::string& id) {
 }
 
 void Center::do_download(const std::string& id) {
-    const std::string drafter = install::drafter_entry_id(ui_.config.s.drafter, id);
+    const std::string drafter = install::drafter_entry_id(install::default_drafter(id, ui_.config.s), id);
     background(tr("job_download"), [this, id = id, drafter = drafter] {
         return control_->download(
             id, drafter, [this](const std::string& line) { post([line = line](UiState& ui) { ui.job = line; }); });

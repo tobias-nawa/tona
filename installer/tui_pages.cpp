@@ -22,10 +22,13 @@ Element machine_row(const std::string& label, const std::string& value, const st
     return hbox({ui::plain(ui::pad(label, 16) + ui::pad(value, 46)), ok ? ui::good(" " + mark) : ui::bad(" " + mark)});
 }
 
-const Gpu* shown_gpu(const Hardware& h) {
+const Gpu* shown_gpu(const Hardware& h, const Module* module) {
+    if (module)
+        if (const Gpu* picked = module->pick(h)) return picked;
+    const Gpu* best = nullptr;
     for (const Gpu& g : h.gpus)
-        if (!g.integrated) return &g;
-    return h.gpus.empty() ? nullptr : &h.gpus.front();
+        if (!g.integrated && (!best || g.vram_total > best->vram_total)) best = &g;
+    return best ? best : (h.gpus.empty() ? nullptr : &h.gpus.front());
 }
 
 std::string gpu_text(const Gpu* g) {
@@ -53,7 +56,7 @@ std::string model_names_of(const HwBudget& budget) {
 
 Elements Wizard::machine_rows() {
     const Hardware& h = st_.h;
-    const Gpu* g = shown_gpu(h);
+    const Gpu* g = shown_gpu(h, st_.module);
     const bool gpu_ok = st_.module != nullptr;
     Elements l;
     l.push_back(machine_row("Graphics card", gpu_text(g), gpu_ok ? "ok" : "not supported", gpu_ok));
@@ -90,7 +93,7 @@ Elements Wizard::preflight_rows() const {
 
 Element Wizard::hardware_strip() const {
     const Hardware& h = st_.h;
-    const Gpu* g = shown_gpu(h);
+    const Gpu* g = shown_gpu(h, st_.module);
     const std::string summary = h.os == "macos"
                                     ? std::format("{} · {} free · Port {} free", gpu_text(g),
                                                   size_text(static_cast<double>(h.disk_free)), s().port)

@@ -8,6 +8,7 @@
 #include <initializer_list>
 #include <string_view>
 
+#include "core/catalog.h"
 #include "core/context_plan.h"
 #include "core/describe.h"
 #include "core/port.h"
@@ -242,11 +243,21 @@ bool Wizard::key_options(const Event& e) {
 
 namespace {
 
-std::vector<AdvRow> engine_rows(Settings& s, const Limits& lim, bool coder) {
-    // Static, not captured: a lambda holding a copy of a const vector copies it again when the row is moved, and that
-    // copy may throw
-    static const std::vector<std::string> drafters = {"mtp", "dflash", "none"};
+std::vector<std::string> drafter_choices(const std::string& model) {
+    std::vector<std::string> out;
+    if (const CatalogEntry* e = find_entry(model)) {
+        if (!e->mtp.empty()) out.emplace_back("mtp");
+        if (!e->dflash.empty()) out.emplace_back("dflash");
+    }
+    out.emplace_back("none");
+    return out;
+}
+
+std::vector<AdvRow> engine_rows(Settings& s, const Limits& lim) {
+    // Static, not captured: a lambda holding a copy of a const vector copies it again when the row is moved
     static const std::vector<std::string> efforts = {"low", "medium", "high"};
+    const std::vector<std::string> drafters = drafter_choices(s.model);
+    const bool has_drafter = drafters.size() > 1;
     const std::vector<int> ctx = context_options(s, lim);
     return {
         {"Parallel agents",
@@ -268,14 +279,15 @@ std::vector<AdvRow> engine_rows(Settings& s, const Limits& lim, bool coder) {
          [&s](double v) { s.ram_gb = std::max(8.0, v); }},
         {"VRAM limit of the engine",
          "How much video memory the engine may take. The screen needs its share on the same card.", gb_text(s.vram_gb),
-         [&s](int d) { s.vram_gb = std::max(6.0, s.vram_gb + d * 0.5); },
-         [&s](double v) { s.vram_gb = std::max(6.0, v); }},
+         [&s](int d) { s.vram_gb = std::max(5.5, s.vram_gb + d * 0.5); },
+         [&s](double v) { s.vram_gb = std::max(5.5, v); }},
         {"Drafter",
-         "Proposes several tokens at once, the model checks them in one pass. Only the Coder has a matching MTP "
-         "head.",
-         coder ? s.drafter : "none",
-         [&s, coder](int d) {
-             if (coder) cycle(s.drafter, drafters, d);
+         has_drafter ? "Proposes several tokens at once; the model verifies them in one pass."
+                     : "This model runs without a separate drafter file.",
+         has_drafter ? s.drafter : "none",
+         [&s](int d) {
+             const std::vector<std::string> opts = drafter_choices(s.model);
+             if (opts.size() > 1) cycle(s.drafter, opts, d);
          },
          {}},
         {"Effort for Claude Code",
@@ -310,10 +322,13 @@ std::vector<AdvRow> option_rows(Settings& s, bool windows) {
          [&s](int d) { s.port = std::max(1024, s.port + d); },
          [&s](double v) { s.port = std::clamp(static_cast<int>(v), 1024, 65535); }},
         {"API key",
-         "Without a key every process on the machine can use the engine. tona and the service pass it on "
-         "themselves.",
+         s.network ? "Required while network (LAN) access is enabled."
+                   : "Without a key every process on the machine can use the engine. tona and the service pass it on "
+                     "themselves.",
          on_off(s.api_key),
-         toggle(s.api_key),
+         [&s](int) {
+             if (!s.network || !s.api_key) s.api_key = !s.api_key;
+         },
          {}},
         {"Checkpoints on the SSD",
          "Conversations that no longer fit in RAM go to the SSD and are back at once after a restart.",
@@ -333,7 +348,7 @@ int Wizard::advanced_rows() const { return 13; }
 
 Element Wizard::advanced_body() {
     const Limits lim = st_.module ? st_.module->limits() : Limits{};
-    std::vector<AdvRow> rows = engine_rows(s(), lim, s().model == "coder-iq1_m");
+    std::vector<AdvRow> rows = engine_rows(s(), lim);
     for (AdvRow& r : option_rows(s(), target_.windows)) rows.push_back(std::move(r));
     Elements l = {ui::title("Advanced")};
     for (size_t i = 0; i < rows.size(); i++) {
@@ -386,7 +401,7 @@ bool Wizard::key_advanced(const Event& e) {
 
 bool Wizard::key_advanced_row(const Event& e) {
     const Limits lim = st_.module ? st_.module->limits() : Limits{};
-    std::vector<AdvRow> rows = engine_rows(s(), lim, s().model == "coder-iq1_m");
+    std::vector<AdvRow> rows = engine_rows(s(), lim);
     for (AdvRow& r : option_rows(s(), target_.windows)) rows.push_back(std::move(r));
     if (editing_) return edit_key(e, editing_, edit_, rows[adv_cursor_]);
     if (ui::is_down(e) && adv_cursor_ + 1 < static_cast<int>(rows.size())) return ++adv_cursor_, true;

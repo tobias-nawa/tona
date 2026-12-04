@@ -33,6 +33,7 @@ struct Facts {
     bool profile_needed = false, profile_exists = false;
     // no service manager on this platform: the server is a process of the user (macOS, Windows)
     bool background = false;
+    bool unified_memory = false;
     bool key_needed = false, key_exists = false;
 };
 
@@ -48,6 +49,7 @@ struct Check {
 bool toolchain_needed(bool release, const install::Module* module);
 
 Facts gather_facts(const Env& env, const install::Settings& s);
+void apply_hw_facts(const install::Hardware& h, Facts& f);
 std::vector<Check> run_checks(const Facts& f);
 using install::probe_port;
 

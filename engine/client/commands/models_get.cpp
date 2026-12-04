@@ -7,6 +7,7 @@
 #include "client/views/format.h"
 #include "client/views/text.h"
 #include "client/views/ui.h"
+#include "core/flow.h"
 #include "core/licence.h"
 
 namespace tona::client {
@@ -79,7 +80,8 @@ int run_models_get(std::vector<std::string> args, const Env& env, Services& svc,
             *io.err << tr("use_cancelled") << "\n";
         return kExitNeedsConfirm;
     }
-    const std::string drafter = install::drafter_entry_id(load_settings(env).drafter, id);
+    const install::Settings s = load_settings(env);
+    const std::string drafter = install::drafter_entry_id(install::default_drafter(id, s), id);
     const std::string err = svc.control->download(id, drafter, [&](const std::string& line) {
         if (as_json)
             emit(io, {{"event", "progress"}, {"line", install::printable(line)}});

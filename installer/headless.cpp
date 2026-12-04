@@ -3,6 +3,7 @@
 #include "headless.h"
 
 #include <cstdio>
+#include <filesystem>
 #include <string>
 
 #include "core/cli_plan.h"
@@ -10,6 +11,7 @@
 #include "core/release_steps.h"
 #include "core/shell_path.h"
 #include "core/start.h"
+#include "core/sys.h"
 #include "core/win/user_path.h"
 
 namespace tona::install {
@@ -37,13 +39,16 @@ int run_steps(const std::vector<Step>& st, const std::string& repo) {
     return kExitOk;
 }
 
-const char* done_text(bool release, bool macos) {
+std::string done_text(bool release, bool macos, bool has_app) {
+    const std::string app = has_app ? "Chat app: tona-app, " : "";
     if (release && macos)
-        return "\nDone. Chat app: tona-app, control centre: tona, API & key: tona api, server: tona start (stop: tona "
-               "stop). Start at login: tona autostart on.\n";
-    return release ? "\nDone. Chat app: tona-app, control centre: tona (also updates), API & key: tona api, server: "
-                     "tona start. Start at login: tona autostart on.\n"
-                   : "\nDone. Chat app: tona-app, control centre: tona, API & key: tona api, agent: tona claude\n";
+        return "\nDone. " + app +
+               "control centre: tona, API & key: tona api, server: tona start (stop: tona stop). Start at login: tona "
+               "autostart on.\n";
+    return release ? "\nDone. " + app +
+                         "control centre: tona (also updates), API & key: tona api, server: tona start. Start at "
+                         "login: tona autostart on.\n"
+                   : "\nDone. " + app + "control centre: tona, API & key: tona api, agent: tona claude\n";
 }
 
 }  // namespace
@@ -70,8 +75,11 @@ int run_headless(const Options& o, const Target& t, bool dry) {
     }
     const int r = run_steps(plan.steps, t.dir());
     if (r == kExitOk) {
-        std::fputs(done_text(t.release, t.macos), stdout);
         const std::string bin = t.bin_dir.empty() ? env.home + "/.local/bin" : t.bin_dir;
+        const bool app_found =
+            std::filesystem::exists(std::filesystem::path(bin) / (t.windows ? "tona-app.exe" : "tona-app")) ||
+            which("tona-app");
+        std::fputs(done_text(t.release, t.macos, app_found).c_str(), stdout);
         if (st.settings.shell)
             for (const std::string& line : t.windows ? user_path_advice(bin, env.path, st.settings.modify_path)
                                                      : path_advice(env, bin, st.settings.modify_path))

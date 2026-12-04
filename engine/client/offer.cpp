@@ -82,26 +82,22 @@ void update_card_ranks(ModelCard& c, const install::HwBudget& budget) {
     }
 }
 
-// The models that fit this Mac continuously, with the range of the Mac estimate instead of the PC rates
-void apply_mac_class(const install::Hardware& h, Offer& o) {
+// Rank and estimate the offer for this machine's hardware without hiding larger models (rendered as TooLarge in UI)
+void apply_hw_class(const install::Hardware& h, Offer& o) {
     const install::HwBudget budget = install::budget_of(h);
     const install::Module* module = install::find_module(h);
     const install::Settings settings = module ? module->recommend(h) : install::Settings{};
-    std::vector<std::string> allowed;
-    for (const offer::Task& t : offer::tasks())
-        for (const std::string& id : install::fitting_models(t.id, budget))
-            if (std::find(allowed.begin(), allowed.end(), id) == allowed.end()) allowed.push_back(id);
-    std::erase_if(o.cards, [&](const ModelCard& c) {
-        return !c.coming && std::find(allowed.begin(), allowed.end(), c.id) == allowed.end();
-    });
-    o.fits_by_class = true;
+    o.fits_by_class = h.os == "macos";
     for (ModelCard& c : o.cards) {
         if (c.coming) continue;
         update_card_ranks(c, budget);
         const install::Estimate e = module ? module->estimate(h, settings, c.id) : install::Estimate{};
-        c.decode_tok_s = e.decode.lo, c.decode_tok_s_hi = e.decode.hi;
-        c.speed_context = e.context_tokens, c.speed_basis = e.decode.hi > 0 ? Basis::Provisional : Basis::None;
-        if (e.decode.hi <= 0) c.decode_tok_s = 0;
+        if (e.decode.hi > 0) {
+            c.decode_tok_s = e.decode.lo, c.decode_tok_s_hi = e.decode.hi;
+            c.speed_context = e.context_tokens, c.speed_basis = Basis::Provisional;
+        } else if (h.os == "macos") {
+            c.decode_tok_s = 0, c.decode_tok_s_hi = 0, c.speed_basis = Basis::None;
+        }
     }
 }
 
@@ -119,18 +115,14 @@ Offer build_offer(const install::Hardware* h) {
     }
     for (const offer::ModelCard& m : offer::model_cards())
         if (m.listed) o.cards.push_back(card_from(m));
-    if (h && h->os == "macos") apply_mac_class(*h, o);
+    if (h) apply_hw_class(*h, o);
     return o;
 }
 
 Offer build_offer() {
-#ifdef __APPLE__
     // once per program: the hardware does not change while `tona` runs (the folder only sets where free space is read)
     static const install::Hardware h = install::detect(".");
     return build_offer(&h);
-#else
-    return build_offer(nullptr);
-#endif
 }
 
 bool card_strong_in(const ModelCard& c, const std::string& language) {

@@ -94,7 +94,16 @@ LoadSplit entry_split(const std::string& id, const std::string& models_dir) {
 
 LoadSplit load_split(const Settings& s, const std::string& models_dir) {
     std::vector<std::string> ids = models_of(s);
-    if (s.drafter != "none") ids.push_back(drafter_entry_id(s.drafter, s.model));
+    std::vector<std::string> seen_drafters;
+    for (const std::string& id : models_of(s)) {
+        const std::string kind = id == s.model ? s.drafter : default_drafter(id, s);
+        if (kind == "none") continue;
+        const std::string did = drafter_entry_id(kind, id);
+        if (!did.empty() && std::find(seen_drafters.begin(), seen_drafters.end(), did) == seen_drafters.end()) {
+            seen_drafters.push_back(did);
+            ids.push_back(did);
+        }
+    }
     LoadSplit n;
     for (const std::string& id : ids) {
         const LoadSplit one = entry_split(id, models_dir);
@@ -183,7 +192,7 @@ bool fits(const Settings& s, const std::string& models_dir, uint64_t free_bytes)
 namespace {
 
 // Smaller lists that fit, the longest first (at most two): "only the Coder, Bolt later"
-void add_shorter_list(const Settings& s, const Selection& sel, const std::string& cls, const SpaceContext& ctx,
+void add_shorter_list(const Settings& s, const Selection& sel, const HwBudget& budget, const SpaceContext& ctx,
                       std::vector<SpaceOption>& out) {
     const size_t n = sel.models.size();
     for (size_t keep = n; keep-- > 1 && out.size() < 2;) {
@@ -193,7 +202,7 @@ void add_shorter_list(const Settings& s, const Selection& sel, const std::string
             for (size_t i = 0; i < n; i++) (mask >> i & 1U ? now : later).push_back(sel.models[i]);
             Selection part;
             FlowError err;
-            if (!selection_from_names({{}, sel.languages, now}, cls, part, err)) continue;
+            if (!selection_from_names({{}, sel.languages, now}, budget, part, err)) continue;
             if (!fits(apply_selection(s, part), ctx.models_dir, ctx.free_bytes)) continue;
             out.push_back(
                 {std::format("{} {}, {} {}", "Download only:", names_of(part.models), "later:", names_of(later)), "",
@@ -202,15 +211,15 @@ void add_shorter_list(const Settings& s, const Selection& sel, const std::string
     }
 }
 
-void add_swaps(const Settings& s, const Selection& sel, const std::string& cls, const SpaceContext& ctx,
+void add_swaps(const Settings& s, const Selection& sel, const HwBudget& budget, const SpaceContext& ctx,
                std::vector<SpaceOption>& out) {
-    for (const TaskModels& tm : task_models(sel, cls)) {
+    for (const TaskModels& tm : task_models(sel, budget)) {
         if (!tm.alternative || !contains(sel.models, tm.recommended->id) || contains(sel.models, tm.alternative->id))
             continue;
         if (tm.alternative->size_bytes >= tm.recommended->size_bytes) continue;
         Selection swapped = sel;
-        toggle_model(swapped, tm.recommended->id, cls);
-        toggle_model(swapped, tm.alternative->id, cls);
+        toggle_model(swapped, tm.recommended->id, budget);
+        toggle_model(swapped, tm.alternative->id, budget);
         if (!fits(apply_selection(s, swapped), ctx.models_dir, ctx.free_bytes)) continue;
         const std::string weaker = weaker_in(tm.recommended->id, tm.alternative->id);
         const std::string size = size_text(static_cast<double>(tm.alternative->size_bytes));
@@ -232,13 +241,18 @@ void add_places(const Settings& s, const Selection& sel, const SpaceContext& ctx
 
 }  // namespace
 
-std::vector<SpaceOption> space_options(const Settings& s, const Selection& sel, const std::string& cls,
+std::vector<SpaceOption> space_options(const Settings& s, const Selection& sel, const HwBudget& budget,
                                        const SpaceContext& ctx) {
     std::vector<SpaceOption> out;
-    add_shorter_list(s, sel, cls, ctx, out);
+    add_shorter_list(s, sel, budget, ctx, out);
     add_places(s, sel, ctx, out);
-    add_swaps(s, sel, cls, ctx, out);
+    add_swaps(s, sel, budget, ctx, out);
     return out;
+}
+
+std::vector<SpaceOption> space_options(const Settings& s, const Selection& sel, const std::string& cls,
+                                       const SpaceContext& ctx) {
+    return space_options(s, sel, budget_for_class(cls), ctx);
 }
 
 }  // namespace tona::install

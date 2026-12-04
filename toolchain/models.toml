@@ -13,6 +13,8 @@ license = "Qwen Community License 1.0 (the card text says the weights inherit th
 quality = "SWE-bench Verified 75.6 (ISTA, as of 2026-09-29)"
 repo = "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-Coder-GGUF"
 revision = "bba88856f8c3c0c9e40e45f82d05e228b814ac43"   # 2026-10-19
+mtp = "mtp-q8_0"
+dflash = "dflash-q8_0"
 files = [
   { path = "IQ1_M/Qwen3.8-Flash-Next-GSQ-RCO-IQ1_M-00001-of-00002.gguf", size = 29608446496, sha256 = "bfa3644db4adfff072fc946c20994f2909d2cf89879d83f80a4c811d4016c211" },
   { path = "IQ1_M/Qwen3.8-Flash-Next-GSQ-RCO-IQ1_M-00002-of-00002.gguf", size = 28800138432, sha256 = "316b46f3a2dbd68c900f43136ab9449f9dcc3725dfd8c794847c204bc161e113" },
@@ -163,6 +165,7 @@ quality = "code KLD 0.053 against the 256-expert Coder (research/measurements/20
 repo = "UNPUBLISHED"
 revision = "UNPUBLISHED"
 mtp = "mtp-164"    # the MTP head cut to the same 164 experts
+dflash = "dflash-q8_0"  # dense DFlash2 drafter for Qwen3.8-Flash-Next
 files = [
   { path = "coder-DMT-164e-00001-of-00002.gguf", size = 20548934176, sha256 = "46307cd51f79be7df16e9e4f9c6bc290e8888b56647d21ca7a43ee77495a40fb" },
   { path = "IQ1_M/Qwen3.8-Flash-Next-GSQ-RCO-IQ1_M-00002-of-00002.gguf", size = 28800138432, sha256 = "316b46f3a2dbd68c900f43136ab9449f9dcc3725dfd8c794847c204bc161e113", repo = "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-Coder-GGUF", revision = "bba88856f8c3c0c9e40e45f82d05e228b814ac43", save_as = "coder-DMT-164e-00002-of-00002.gguf" },
