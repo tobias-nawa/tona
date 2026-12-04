@@ -88,8 +88,7 @@ Runs natively on Apple silicon via Metal ([macos.md](use/macos.md)).
 curl -fL -o tona https://github.com/tobias-nawa/tona/releases/latest/download/macos-arm64-tona && chmod +x tona && ./tona
 ```
 
-Releases are signed and notarized when Apple Developer ID credentials are configured, and signed ad hoc otherwise. A file downloaded with a browser when unsigned is quarantined: run
-`xattr -d com.apple.quarantine tona` once, or download with `curl` as above.
+Official macOS releases are Developer ID signed and notarized.
 
 The setup is the same as on Linux ([installer.md](use/installer.md)). The server runs as a background process (log
 `~/.local/state/tona/server.log`); start at login is a LaunchAgent and off unless you choose it.

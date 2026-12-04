@@ -44,6 +44,10 @@ while [ $# -gt 0 ]; do
     esac
 done
 
+if [ "${TONA_REQUIRE_SIGNING:-0}" = 1 ] && [ -z "${APPLE_SIGNING_IDENTITY:-}" ]; then
+    die "TONA_REQUIRE_SIGNING=1 requires APPLE_SIGNING_IDENTITY (refusing ad-hoc fallback)"
+fi
+
 cd "$repo"
 git rev-parse --verify -q HEAD >/dev/null || die "not a git checkout"
 commit=$(git rev-parse HEAD)
@@ -142,6 +146,8 @@ chmod 0644 "$out/$p-libomp.dylib"
 if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
     codesign --force --timestamp --options runtime --sign "$APPLE_SIGNING_IDENTITY" \
         "$out/$p-libomp.dylib" "$out/$p-tona-server" "$out/$p-tona" "$out/$p-tona-app"
+elif [ "${TONA_REQUIRE_SIGNING:-0}" = 1 ]; then
+    die "TONA_REQUIRE_SIGNING=1 requires APPLE_SIGNING_IDENTITY (refusing ad-hoc fallback)"
 else
     codesign --force --sign - "$out/$p-libomp.dylib" "$out/$p-tona-server" "$out/$p-tona-app"
 fi

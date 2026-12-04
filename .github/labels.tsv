@@ -1,7 +1,7 @@
 # Label set of the repository (at most 16, docs/maintain/maintainer.md). Columns, tab separated: name, colour, description.
 # .github/workflows/labels.yml (scripts/sync-labels.sh) creates or updates them on push to main; nothing else manages labels.
 accepted	0e8a16	A maintainer accepted the proposal; a pull request may follow
-needs-info	fbca04	Waiting for the reporter: template incomplete, details missing or a claim without data (AGENTS.md rule 2)
+needs-info	fbca04	Waiting for reporter: incomplete template, missing details or unmeasured claim (AGENTS.md rule 2)
 needs-repro	fbca04	Waiting for a reproduction the reporter ran
 confirmed	d93f0b	Reproduced by a maintainer
 cannot-repro	cfd3d7	A maintainer could not reproduce it

@@ -6,8 +6,8 @@ Tona runs natively on Apple silicon Macs (M1–M5, 16 GB+ unified memory, macOS 
 
 Overview of all platforms: [install.md](../install.md).
 
-Prebuilt programs for macOS 15 or newer on Apple silicon; no Homebrew or Xcode needed. Releases are signed and notarized
-when Apple Developer ID credentials are configured, and signed ad hoc otherwise.
+Prebuilt programs for macOS 15 or newer on Apple silicon; no Homebrew or Xcode needed. Official releases are Developer ID
+signed and notarized.
 
 ```sh
 curl -fL -o tona https://github.com/tobias-nawa/tona/releases/latest/download/macos-arm64-tona
@@ -15,9 +15,10 @@ chmod +x tona
 ./tona
 ```
 
-If you download an unsigned release via a browser instead of `curl`, Gatekeeper quarantines the file; after verifying
-Tona's Minisign signature and GitHub build attestation ([release.md](../maintain/release.md#check-a-release-by-hand-users)),
-clear the quarantine attribute once with `xattr -d com.apple.quarantine ./tona`.
+Local unsigned dry-run builds (built without `TONA_REQUIRE_SIGNING=1`) use ad-hoc signing; if Gatekeeper quarantines a
+locally built binary, clear the attribute once with `xattr -d com.apple.quarantine ./tona`. To verify an official
+release's Minisign signature and GitHub build attestation by hand, see
+[release.md](../maintain/release.md#check-a-release-by-hand-users).
 
 Setup sizes all six launch models (**Inkling 2 Mini**, **Ornith 1.5 35B-A3B**, **Coder**, **Ministral 3 14B Instruct**, **Nemotron 3.5 Bolt 74B**, and **Kolibri 1.1**) continuously to your Mac's unified memory; see [hardware fit](installer.md#hardware-fit).
 
