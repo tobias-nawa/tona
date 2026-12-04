@@ -1,0 +1,77 @@
+"""Checks for release workflow fail-closed macOS signing/notarization and .github/labels.tsv constraints."""
+
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+MAX_LABEL_DESCRIPTION = 100
+MAX_LABELS = 16
+
+MACOS_SIGNING_SECRETS = (
+    "APPLE_CERT_P12_BASE64",
+    "APPLE_CERT_PASSWORD",
+    "APPLE_SIGNING_IDENTITY",
+    "APPLE_API_KEY_BASE64",
+    "APPLE_API_KEY_ID",
+    "APPLE_API_ISSUER_ID",
+)
+
+MACOS_RELEASE_BINARIES = (
+    "macos-arm64-tona",
+    "macos-arm64-tona-server",
+    "macos-arm64-libomp.dylib",
+    "macos-arm64-tona-app",
+)
+
+
+def _build_macos_block() -> str:
+    text = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    m = re.search(r"^  build-macos:\n(.*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)", text, re.MULTILINE | re.DOTALL)
+    assert m, "build-macos job not found in .github/workflows/release.yml"
+    return m.group(1)
+
+
+def test_labels_tsv_valid_and_within_github_limits() -> None:
+    lines = (ROOT / ".github/labels.tsv").read_text(encoding="utf-8").splitlines()
+    labels: list[tuple[str, str, str]] = []
+    for lineno, line in enumerate(lines, 1):
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split("\t")
+        assert len(parts) == 3, f".github/labels.tsv:{lineno}: expected 3 tab-separated columns"
+        name, color, description = parts
+        assert name, f".github/labels.tsv:{lineno}: empty label name"
+        assert re.fullmatch(r"[0-9a-fA-F]{6}", color), f".github/labels.tsv:{lineno}: invalid hex color {color!r}"
+        assert len(description) <= MAX_LABEL_DESCRIPTION, (
+            f".github/labels.tsv:{lineno}: description for {name!r} is {len(description)} chars "
+            f"(GitHub limit is {MAX_LABEL_DESCRIPTION})"
+        )
+        labels.append((name, color, description))
+    assert labels, ".github/labels.tsv has no labels"
+    assert len(labels) <= MAX_LABELS, f".github/labels.tsv has {len(labels)} labels (limit {MAX_LABELS})"
+
+
+def test_release_workflow_requires_macos_signing_and_notarization() -> None:
+    block = _build_macos_block()
+    assert "name: Import Apple Developer ID certificate\n" in block
+    assert "name: Notarize macOS binaries\n" in block
+    assert "(optional)" not in block
+    assert "signed=false" not in block
+    assert "unset APPLE_SIGNING_IDENTITY" not in block
+    assert "skipping notarization" not in block
+    assert 'TONA_REQUIRE_SIGNING: "1"' in block
+    for secret in MACOS_SIGNING_SECRETS:
+        assert f"secrets.{secret}" in block, f"missing secret reference {secret} in build-macos"
+        assert f'"${secret}"' in block, f"missing non-empty check for {secret} in build-macos"
+    for binary in MACOS_RELEASE_BINARIES:
+        assert binary in block, f"missing expected binary {binary} in notarization step"
+    assert "--output-format json" in block
+    assert '"$status" != "Accepted"' in block
+
+
+def test_release_build_macos_enforces_require_signing_and_keeps_local_dry_run() -> None:
+    text = (ROOT / "scripts/release-build-macos.sh").read_text(encoding="utf-8")
+    assert 'TONA_REQUIRE_SIGNING:-0}" = 1' in text
+    assert "TONA_REQUIRE_SIGNING=1 requires APPLE_SIGNING_IDENTITY (refusing ad-hoc fallback)" in text
+    assert "codesign --force --sign -" in text

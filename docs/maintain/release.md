@@ -4,7 +4,7 @@ How a release is built, checked, signed and published, and how the signing keys 
 
 A tag `vX.Y.Z` starts `.github/workflows/release.yml`: it builds Linux ROCm assets in the pinned Ubuntu 24.04 container (`glibc 2.39`, `g++-14`), Linux CUDA assets on Ubuntu 24.04 (`glibc 2.39`), macOS
 assets on a macOS runner and Windows assets on a Windows runner (`build`, `build-linux-cuda`, `build-macos`, `build-windows`), joins the manifests (`manifest`, `scripts/release-merge.sh`), attests
-every asset and creates a **draft** release. No secrets are required (optional `APPLE_*` secrets enable macOS Developer ID signing and notarization); the workflow cannot sign the manifest or publish. The maintainer
+every asset and creates a **draft** release. The workflow requires the six `APPLE_*` secrets for macOS Developer ID signing and notarization (failing closed if any is missing) and holds no minisign or publish secrets; it cannot sign the manifest or publish. The maintainer
 checks the draft locally, signs `manifest.json` with minisign and publishes (`scripts/release-sign.sh`); `tona` trusts
 that signature, the attestation is the second proof.
 
@@ -42,7 +42,7 @@ macOS (Apple silicon, macOS 15+): prefix `macos-arm64-`, built by `scripts/relea
 |---|---|---|
 | `macos-arm64-tona-server` | `bin/tona-server` | Metal backend |
 | `macos-arm64-tona.metallib` | `bin/tona.metallib` | Metal kernels, next to the server |
-| `macos-arm64-libomp.dylib` | `bin/libomp.dylib` | Homebrew OpenMP, install name `@loader_path/libomp.dylib`, re-signed ad hoc |
+| `macos-arm64-libomp.dylib` | `bin/libomp.dylib` | Homebrew OpenMP, install name `@loader_path/libomp.dylib`, Developer ID signed and notarized |
 | `macos-arm64-tona` | `bin/tona` | OpenSSL linked statically |
 | `macos-arm64-tona-app` | `bin/tona-app` | local browser chat and notes app (Go static PIE) |
 | `macos-arm64-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, libomp, OpenSSL, embedded font licences |
@@ -60,16 +60,18 @@ Windows (x86-64, NVIDIA CUDA, compute capability 8.0+): prefixes `windows-x86_64
 | `windows-x86_64-cuda-tona-app.exe` | `bin/tona-app.exe` | local browser chat and notes app (byte-identical copy of `windows-x86_64-tona-app.exe`) |
 | `windows-x86_64-cuda-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, OpenSSL, embedded font licences, notes on the CUDA runtime and the Visual C++ runtime |
 
-The Mac has no `runtime/`, and neither has Windows. When no Apple Developer ID secrets are configured, macOS programs are
-signed ad hoc and browser downloads need `xattr -d com.apple.quarantine ./tona` (`docs/use/macos.md`). Homebrew packages are unpinned, so the attestation is the proof there
+The Mac has no `runtime/`, and neither has Windows. Official macOS release binaries are Developer ID signed and notarized
+(local dry-runs without `TONA_REQUIRE_SIGNING=1` still use ad-hoc signing). Homebrew packages are unpinned, so the attestation is the proof there
 (`release-verify-build.sh` rebuilds Linux only). The same holds for Windows: the Visual Studio of the runner image is not
 pinned by this repository (OpenSSL, the CUDA archives and the toolkit are, with hashes), so the attestation is the proof
 there; `TONA_RELEASE` still makes the PE files deterministic (`/Brepro`, `/pathmap`).
 
-### Optional macOS Developer ID signing and notarization
+### macOS Developer ID signing and notarization (required)
 
-The `build-macos` job in `.github/workflows/release.yml` automatically signs and notarizes the macOS release binaries when
-the repository secrets below are set, and falls back to ad-hoc signing when any required secret is absent:
+The `build-macos` job in `.github/workflows/release.yml` signs (`TONA_REQUIRE_SIGNING=1`) and notarizes all four macOS
+release binaries (`macos-arm64-tona`, `macos-arm64-tona-server`, `macos-arm64-libomp.dylib`, `macos-arm64-tona-app`)
+and fails closed if any of the six repository secrets below is missing. Local dry-runs of `scripts/release-build-macos.sh`
+without `TONA_REQUIRE_SIGNING=1` still use ad-hoc signing:
 
 | Secret | Purpose |
 |---|---|
