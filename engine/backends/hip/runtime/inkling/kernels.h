@@ -49,6 +49,7 @@ struct DepthMix {
     float norm_eps = 0;
     int8_t* q8_q[4] = {nullptr, nullptr, nullptr, nullptr};  // optional per-query Q8 output (decode: tokens == 1)
     tona::gpu::Q8Meta* q8_m[4] = {nullptr, nullptr, nullptr, nullptr};
+    float* inv_rms = nullptr;  // optional [tokens][nq]: 1 / sqrt(mean(out^2) + 1e-6) for downstream controllers
 };
 void depth_mix(const DepthMix& a, hipStream_t s);  // TONA_INKLING_MIX=2: the batched kernel
 // One pass over the states, all reductions batched; supports the norm weights; at most 15 states
@@ -114,6 +115,8 @@ struct CtlFused {
     float eps;
     int tokens = 1;
     int msg_stride = 0;
+    const float *inv_cur = nullptr, *inv_msg = nullptr;  // optional precomputed 1/rms from depth_mix_batched
+    int inv_cur_stride = 1, inv_msg_stride = 1;
 };
 void ctl_fused(const CtlFused& a, hipStream_t s);
 bool ctl_fused_supported(int rank);
@@ -127,6 +130,8 @@ struct CtlBatch {
     float eps;
     int tokens = 1;
     int64_t cur_stride = 0, msg_stride = 0;
+    const float *inv_cur[3] = {}, *inv_msg[3] = {};  // optional precomputed 1/rms
+    int inv_cur_stride = 1, inv_msg_stride = 1;
 };
 void ctl_fused_batch(const CtlBatch& a, hipStream_t s);
 
@@ -253,6 +258,9 @@ struct Route {
     float eps, scale;
 };
 void route(const Route& a, hipStream_t s);
+struct ExpertGroup;
+// Fused route + expert grouping for verify (T = 2..8, n_expert <= 128) in one single launch.
+void route_group(const Route& a, ExpertGroup* grp, hipStream_t s);
 // out[r] = x[tok[r]] as F16 [rows][d]
 void gather_f16(const float* x, const int32_t* tok, _Float16* out, int rows, int d, hipStream_t s);
 // acc[t] = sum over i < n_used of w[p] * y[p] with p = pair[t * n_used + i] (the rows of token t in the order of its
@@ -297,8 +305,12 @@ struct AttendRel {
     int64_t pos0, window, ring;
     const int64_t* pos_dev = nullptr;  // as TauScale
     float* scratch = nullptr;          // optional split-K scratch for decode GQA [nh * kAttnSplits * (hd + 2)]
+    const float* gate = nullptr;       // optional output gate [tokens][nh][hd]: fuses mul_sigmoid into reduce
+    int8_t* q8_q = nullptr;            // optional Q8 output quantized inside reduce (eliminates mulsig_q8 launch)
+    tona::gpu::Q8Meta* q8_m = nullptr;
 };
 constexpr int kAttnSplits = 16;
+bool attend_gqa_supported(const AttendRel& a);
 void attend_rel(const AttendRel& a, hipStream_t s);
 // The query-tiled kernel for several tokens (attend_tile.hip), when the shapes are those of Inkling-2-Mini
 bool attend_tile_supported(const AttendRel& a);
@@ -363,7 +375,7 @@ struct ExpertMvUniq {
 };
 void expert_mv_uniq(const ExpertMvUniq& a, hipStream_t s);
 
-// Multi-token int8 matvec (2..8 tokens in one pass over the weights): y[b * rows + r] = W[r] . x[b]
+// Multi-token int8 matvec (1..8 tokens in one pass over the weights): y[b * rows + r] = W[r] . x[b]
 struct BatchMv {
     uint32_t type;
     int64_t in, rows;
@@ -372,7 +384,23 @@ struct BatchMv {
     const tona::gpu::Q8Meta* meta;
     float* y;
     int nb;
+    int vocab_real = 0;  // optional fused final softcap for LM head (when softcap > 0)
+    float softcap = 0.0f;
 };
 void matvec_q8_batch(const BatchMv& a, hipStream_t s);
+
+// Multi-matrix int8 matvec (up to 4 matrices sharing `in`, e.g. K+V+Q+Gate, possibly different dense quant types) in
+// one full-GPU launch (1..8 tokens).
+struct BatchMvMulti {
+    int64_t in;
+    int n_mats, nb;
+    uint32_t type[4];
+    const void* w[4];
+    int64_t rows[4];
+    const int8_t* xq[4];
+    const tona::gpu::Q8Meta* meta[4];
+    float* y[4];
+};
+void matvec_q8_multi(const BatchMvMulti& a, hipStream_t s);
 
 }  // namespace tona::gpu::inkling

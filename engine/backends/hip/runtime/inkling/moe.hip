@@ -21,8 +21,10 @@ void Forward::moe_fast(const DevLayer& L) {
     if (!ffn_q8_done_) quantize_q8(y_, (int64_t)T_ * d, {xq_, xm_}, st_);
     prof_->mark("quant1");
     if (T_ > 1) {
-        group_experts(idx_dev_, T_, n, (int)h_.n_expert, exp_grp_, st_);
-        prof_->mark("exp_grp");
+        if (!route_grouped_) {
+            group_experts(idx_dev_, T_, n, (int)h_.n_expert, exp_grp_, st_);
+            prof_->mark("exp_grp");
+        }
         expert_mv_uniq(
             {gu.type, gu.base, gu.bytes, exp_grp_, pairs, gu.in, gu.rows, xq_, xm_, gu_, 2 * ff, T_, false, gu.ptrs},
             st_);
@@ -148,9 +150,17 @@ void Forward::moe_batch(const DevLayer& L) {
 // Router and top-k on the device, the picked experts through the path of the call's width
 void Forward::moe(const DevLayer& L, uint32_t slot) {
     const int n = (int)h_.n_used;
+    route_grouped_ = false;
     mm(L.router, y_, router_);
     prof_->mark("mv_router");
-    route({router_, L.router_bias, idx_dev_, w_dev_, (int)h_.n_expert, n, T_, kRouterEps, h_.expert_scale}, st_);
+    const Route r{router_, L.router_bias, idx_dev_, w_dev_, (int)h_.n_expert, n, T_, kRouterEps, h_.expert_scale};
+    const bool fuse_rg = (decoding_ || verifying_) && (fuse_ & kFuseTurbo) && !tap_ && T_ > 1;
+    if (fuse_rg) {
+        route_group(r, exp_grp_, st_);
+        route_grouped_ = true;
+    } else {
+        route(r, st_);
+    }
     if (tap_) {
         std::vector<int32_t> idx(T_ * n);
         HIPCHECK(hipMemcpy(idx.data(), idx_dev_, idx.size() * sizeof(int32_t), hipMemcpyDeviceToHost));
@@ -162,6 +172,18 @@ void Forward::moe(const DevLayer& L, uint32_t slot) {
         moe_decode(L);
     else
         moe_batch(L);
+}
+
+// Last layer in prefill without logits: only the last (conv - 1) tokens feed hist_f for the next token
+void Forward::layer_ffn_tail(uint32_t slot, const DevLayer& L) {
+    const int d = (int)h_.d, tail = (int)h_.conv - 1, first = T_ - tail, saved = T_;
+    const int64_t bs = (int64_t)12 * d;
+    T_ = tail;
+    depth_mix({blocks_ + first * bs, ffn_inp_ + (size_t)first * d, L.ffn_res_query, y_, (int)nb_, 1, d, tail, bs}, st_);
+    rms_rows({y_, L.ffn_norm, y_, tail, d, h_.rms_eps}, st_);
+    moe(L, slot);
+    short_conv({slots_[slot].hist_f, acc_, L.ffn_post_conv, nullptr, f_, d, (int)h_.conv, 1, tail}, st_);
+    T_ = saved;
 }
 
 }  // namespace tona::gpu::inkling

@@ -150,7 +150,9 @@ __device__ void mix_softmax(MixShared& sh, int ns, int d) {
 __device__ void mix_write_out(const DepthMix& a, const float (&v)[kMaxPer], float ss2, int t) {
     const int d = a.d, wave = threadIdx.x / kWave, lane = threadIdx.x % kWave, nw = kMixThreads / kWave;
     const float* w = a.norm[blockIdx.x];
-    const float f = w ? 1.0f / sqrtf(block_sum(ss2) / d + a.norm_eps) : 1.0f;
+    const float sum2 = (w || a.inv_rms) ? block_sum(ss2) : 0.0f;
+    if (a.inv_rms && threadIdx.x == 0) a.inv_rms[(int64_t)t * a.nq + blockIdx.x] = 1.0f / sqrtf(sum2 / d + kDepthEps);
+    const float f = w ? 1.0f / sqrtf(sum2 / d + a.norm_eps) : 1.0f;
     float* out = a.out + ((int64_t)t * a.nq + blockIdx.x) * d;
     int8_t* q8_q = a.q8_q[blockIdx.x] ? a.q8_q[blockIdx.x] + (int64_t)t * d : nullptr;
     tona::gpu::Q8Meta* q8_m = a.q8_m[blockIdx.x] ? a.q8_m[blockIdx.x] + (int64_t)t * (d / 32) : nullptr;

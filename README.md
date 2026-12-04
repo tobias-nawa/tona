@@ -82,7 +82,7 @@ Six launch models, all running across AMD HIP, NVIDIA CUDA, and Apple Metal. Mod
 
 | Model | RTX 4060 Ti (8 GB / 32 GB RAM) | RTX 4070 (12 GB / 32 GB RAM) | RX 9060 XT (16 GB / 64 GB RAM) | RTX 4090 (24 GB / 64 GB RAM) | Apple M1 Max (32 GB unified) |
 |---|---:|---:|---:|---:|---:|
-| **Inkling 2 Mini** | 9 tok/s | 81 tok/s | 76 tok/s | 145 tok/s | 25 tok/s |
+| **Inkling 2 Mini** | 9 tok/s | 81 tok/s | 79 tok/s | 145 tok/s | 25 tok/s |
 | **Ornith 1.5 35B-A3B** | 39 tok/s | 113 tok/s | 147 tok/s | 370 tok/s | 43 tok/s |
 | **Qwen Coder** | — | — | 74 tok/s | 183 tok/s | 10 tok/s |
 | **Ministral 3 14B Instruct** | — | 54 tok/s | 31 tok/s | 101 tok/s | 15 tok/s |

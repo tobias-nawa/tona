@@ -351,16 +351,26 @@ __global__ void __launch_bounds__(kHeadDim) k_attend_gqa_reduce(AttendRel a, int
         l += sl * c;
         acc += src[2 + i] * c;
     }
-    a.out[((int64_t)tok * a.nh + h) * kHeadDim + i] = acc / l;
+    const int64_t idx = ((int64_t)tok * a.nh + h) * kHeadDim + i;
+    float v = acc / l;
+    if (a.gate) v *= sigmoid_f(a.gate[idx]);
+    a.out[idx] = v;
+    if (a.q8_q) quantize_q8_warp(v, idx, (int64_t)a.tokens * a.nh * kHeadDim, a.q8_q, a.q8_m);
 }
 
 }  // namespace
+
+bool attend_gqa_supported(const AttendRel& a) {
+    static const int mode = (int)tona::env::integer("TONA_INKLING_ATTN", 3);
+    if (mode >= 2 && attend_tile_supported(a)) return false;
+    return mode >= 3 && a.tokens <= 8 && a.scratch && a.nh == kGqaGroup * a.nkv && a.hd == kHeadDim && a.rel <= kMaxRel;
+}
 
 void attend_rel(const AttendRel& a, hipStream_t s) {
     static const int mode =
         (int)tona::env::integer("TONA_INKLING_ATTN", 3);  // 0: basic, 1: wave, 2: tiled, 3: + decode GQA split-K
     if (mode >= 2 && attend_tile_supported(a)) return attend_tile(a, s);
-    if (mode >= 3 && a.tokens <= 8 && a.scratch && a.nh == kGqaGroup * a.nkv && a.hd == kHeadDim && a.rel <= kMaxRel) {
+    if (attend_gqa_supported(a)) {
         for (int tok0 = 0; tok0 < a.tokens; tok0 += kWaveBatchToks)
             launch_gqa_wave(a, kAttnSplits, tok0, std::min(kWaveBatchToks, a.tokens - tok0), s);
         hipLaunchKernelGGL(k_attend_gqa_reduce, dim3(a.nh, a.tokens), dim3(kHeadDim), 0, s, a, kAttnSplits);

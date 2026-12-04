@@ -97,8 +97,8 @@ const backend::PassCosts* Backend::pass_costs() const {
     if (!fwd_->has_dspark()) return nullptr;
     static const backend::PassCosts kCosts = [] {
         backend::PassCosts c;
-        // Measured on gfx1200 with DSpark Q8_0 (research/measurements/2026-12-05-inkling2-hip-opt-9060xt.md)
-        const double dp[] = {0.0, 15.4, 20.6, 25.7, 29.5, 34.5, 38.4, 42.5, 46.3};
+        // Measured on gfx1200 with DSpark Q8_0 (research/measurements/2026-12-05-inkling2-hip-fusions-9060xt.md)
+        const double dp[] = {0.0, 14.6, 18.0, 20.9, 23.4, 26.2, 28.6, 30.8, 33.1};
         for (int i = 0; i <= std::min(backend::BMAX, 8); i++) c.dflash_pass[i] = dp[i];
         c.dflash_drf = 2.5;
         c.dflash_gate = false;
