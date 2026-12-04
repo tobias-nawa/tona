@@ -16,11 +16,16 @@ Every proposed model must meet all five criteria.
 
 ## Technical onboarding checklist
 
-1. **Model record:** Add `data/modeldb/models/<id>.json` with primary sources, verified licence, architecture, and hardware fit ([data/modeldb/README.md](../../data/modeldb/README.md)).
-2. **Model module and CPU reference:** Add `engine/models/<arch>/` (hparams, GGUF binder, FP32 CPU reference oracle, chat format and parser, unit tests with >= 80 % line coverage on changed lines) and wire `engine/backends/cpu/register.cpp`.
-3. **GPU backends:** Implement the backend paths (`engine/backends/{hip,cuda,metal}/`) and cross-check against the CPU oracle with `TONA_DETERMINISTIC=1` (`tona-check`: top-1 match, logit deviation, width bit-identity, prefill vs decode).
-4. **Measurements:** Record symmetric quality and speed runs in `research/measurements/<date>-<model>-<backend>.md` with `python3 tools/hw_report.py` and `python3 tools/quiet_check.py` before and after ([measurement.md](measurement.md)).
-5. **Catalog and offer:** Pin the revision and SHA-256 in `toolchain/models.toml`, add the offer card in `data/modeldb/offer.json` (`tools/gen_offer_data.py`, `python3 tools/gates/offer.py`), and add measured speed anchors under `installer/modules/`.
+1. **Research prior art and external yardsticks first:** Before writing kernels, follow `research-before-building` — check recent papers (last 12 months), issue trackers, and PRs of llama.cpp, vLLM, SGLang, MLX, and TensorRT-LLM for the exact architecture (attention/GQA/SSM/MoE kernels, speculative drafting, quantization layouts, KV cache tricks). Treat other engines as performance yardsticks to match or beat, never as templates to copy blindly.
+2. **Model record:** Add `data/modeldb/models/<id>.json` with primary sources, verified licence, architecture, and hardware fit ([data/modeldb/README.md](../../data/modeldb/README.md)).
+3. **Model module and CPU reference:** Add `engine/models/<arch>/` (hparams, GGUF binder, FP32 CPU reference oracle, chat format and parser, unit tests with >= 80 % line coverage on changed lines) and wire `engine/backends/cpu/register.cpp`.
+4. **GPU backends (correctness first):** Implement the backend paths (`engine/backends/{hip,cuda,metal}/`) and cross-check against the CPU oracle with `TONA_DETERMINISTIC=1` (`tona-check`: top-1 match, logit deviation, width bit-identity, prefill vs decode, and full-context needle retrieval past any sliding window).
+5. **Optimize every backend to its hardware ceiling:** Never stop at a working first port. For each target GPU/Mac backend:
+   - Compute the theoretical memory-bandwidth ceiling (`active_bytes / mem_bw`) for both short (~512) and long (~4K+) context and profile every op (`TONA_MEGA_PROF=1` or the backend's profiler).
+   - Attack the measured bottlenecks iteratively until hot ops approach the hardware ceiling: persistent megakernel or graph/command-buffer batching (eliminate launch bubbles), Split-K / WMMA / simdgroup vectorized attention for long context, software-pipelined coalesced quantized matvecs, F16/BF16 small matrices (routers, controllers), MoE expert profiles (`scripts/make_expert_profile.py` -> `toolchain/profiles/<model>.bin`) for VRAM/RAM placement, and fused speculative drafters (MTP / DFlash / DSpark) with **measured per-width `pass_costs()`**.
+   - Re-verify `tona-check`, greedy plain-vs-speculative output, and unit tests after every optimization phase.
+6. **Symmetric measurements and yardstick check:** Record 3-round quiet speed runs at short (~512) and long (~4K+) context (comparing against Tona's own models and external yardsticks such as llama.cpp/MLX on the same machine and GGUF where relevant) plus symmetric task quality evals (e.g., 32 tool-call JSON + 78 Polyglot coding exercises under identical sampler and context budgets) in `research/measurements/<date>-<model>-<backend>.md` with `python3 tools/hw_report.py` and `python3 tools/quiet_check.py` before and after ([measurement.md](measurement.md)).
+7. **Catalog and offer:** Pin the revision and SHA-256 in `toolchain/models.toml`, add the offer card in `data/modeldb/offer.json` (`tools/gen_offer_data.py`, `python3 tools/gates/offer.py`), and add measured speed anchors under `installer/modules/`.
 
 ## Model lifecycle and offboarding
 
