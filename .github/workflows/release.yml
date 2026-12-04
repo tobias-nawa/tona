@@ -41,7 +41,7 @@ jobs:
           DEBIAN_FRONTEND: noninteractive
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends ca-certificates g++-14 gcc-14 cmake ninja-build git python3 python3-venv python3-pip libssl-dev gawk findutils tar diffutils binutils
+          apt-get install -y --no-install-recommends ca-certificates curl g++-14 gcc-14 cmake ninja-build git python3 python3-venv python3-pip libssl-dev gawk findutils tar diffutils binutils
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

@@ -303,7 +303,10 @@ void test_first_install(const fs::path& dir) {
     if (at == steps.end()) return;
     const in::Step& links = *at;
     links.action([](const std::string&) {});
-    EXPECT(fs::read_symlink(dir / "bin/tona") == t.root + "/current/bin/tona");  // the one command
+    EXPECT(fs::read_symlink(dir / "bin/tona") == t.root + "/current/bin/tona" && !fs::exists(dir / "bin/tona-app"));
+    std::ofstream(fs::path(t.root) / "current/bin/tona-app") << "app";
+    links.action([](const std::string&) {});
+    EXPECT(fs::read_symlink(dir / "bin/tona-app") == t.root + "/current/bin/tona-app");
 #endif
     EXPECT(!fs::exists(dir / "bin/tona-install"));
 }

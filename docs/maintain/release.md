@@ -19,6 +19,7 @@ Linux ROCm (`linux-x86_64-gfx1200`, built by `scripts/release-build.sh`):
 |---|---|---|
 | `tona-server` | `bin/tona-server` | the ROCm server |
 | `linux-x86_64-gfx1200-tona` | `bin/tona` | installed `tona` binary for AMD ROCm (`tona update` stays on `linux-x86_64-gfx1200`) |
+| `linux-x86_64-gfx1200-tona-app` | `bin/tona-app` | local browser chat and notes app (Go static PIE) |
 | `rocm-<lockhash12>-<lib>` | `runtime/<lib>` | ROCm libraries from the wheels of `toolchain/rocm-10.1.lock` (`<lockhash12>` = first 12 hex of its SHA-256) |
 | `rocm-<lockhash12>-LICENSES.txt` | `runtime/LICENSES.txt` | licence texts of the shipped ROCm parts |
 | `tona-LICENSES.txt` | `runtime/tona-LICENSES.txt` | MIT licence of Tona and compiled-in code (cpp-httplib, nlohmann/json, ports from llama.cpp/ggml) |
@@ -31,6 +32,7 @@ Linux CUDA (`linux-x86_64-cuda`, built on Ubuntu 24.04 `glibc 2.39` by `scripts/
 |---|---|---|
 | `linux-x86_64-cuda-tona-server` | `bin/tona-server` | CUDA backend, fatbinary for `sm_80`, `sm_86`, `sm_89`, `sm_120`, `cudart_static` linked in |
 | `linux-x86_64-cuda-tona` | `bin/tona` | installed `tona` binary for NVIDIA CUDA (`tona update` stays on `linux-x86_64-cuda`) |
+| `linux-x86_64-cuda-tona-app` | `bin/tona-app` | local browser chat and notes app (Go static PIE) |
 | `linux-x86_64-tona` | (not in the manifest) | unified Linux entry-point download for AMD and NVIDIA (byte-identical copy of `linux-x86_64-cuda-tona`, built on Ubuntu 24.04 `glibc 2.39`, links neither ROCm nor CUDA; attested, hashed in `SHA256SUMS`, and checked byte-equal in `scripts/release-sign.sh`) |
 | `linux-x86_64-cuda-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, and the NVIDIA CUDA runtime notice |
 
@@ -42,7 +44,8 @@ macOS (Apple silicon, macOS 15+): prefix `macos-arm64-`, built by `scripts/relea
 | `macos-arm64-tona.metallib` | `bin/tona.metallib` | Metal kernels, next to the server |
 | `macos-arm64-libomp.dylib` | `bin/libomp.dylib` | Homebrew OpenMP, install name `@loader_path/libomp.dylib`, re-signed ad hoc |
 | `macos-arm64-tona` | `bin/tona` | OpenSSL linked statically |
-| `macos-arm64-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, libomp, OpenSSL |
+| `macos-arm64-tona-app` | `bin/tona-app` | local browser chat and notes app (Go static PIE) |
+| `macos-arm64-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, libomp, OpenSSL, embedded font licences |
 
 Windows (x86-64, NVIDIA CUDA, compute capability 8.0+): prefixes `windows-x86_64-` (unified entry-point and CPU build) and `windows-x86_64-cuda-` (CUDA server), built by `scripts/release-build-windows.sh` (Git Bash on a Windows runner).
 
@@ -50,10 +53,12 @@ Windows (x86-64, NVIDIA CUDA, compute capability 8.0+): prefixes `windows-x86_64
 |---|---|---|
 | `windows-x86_64-tona.exe` | `bin/tona.exe` | unified Windows entry-point download (auto-detects NVIDIA GPU and installs `windows-x86_64-cuda`); OpenSSL linked statically |
 | `windows-x86_64-tona-server.exe` | `bin/tona-server.exe` | CPU reference server (`windows-x86_64`) |
-| `windows-x86_64-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, OpenSSL, and Visual C++ runtime notice |
+| `windows-x86_64-tona-app.exe` | `bin/tona-app.exe` | local browser chat and notes app (Go static PIE) |
+| `windows-x86_64-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, OpenSSL, embedded font licences, and Visual C++ runtime notice |
 | `windows-x86_64-cuda-tona-server.exe` | `bin/tona-server.exe` | CUDA backend, fatbinary for `sm_80`, `sm_86`, `sm_89`, `sm_120`; the manifest check requires this name |
 | `windows-x86_64-cuda-tona.exe` | `bin/tona.exe` | installed `tona.exe` for NVIDIA CUDA; OpenSSL linked statically |
-| `windows-x86_64-cuda-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, OpenSSL, notes on the CUDA runtime and the Visual C++ runtime |
+| `windows-x86_64-cuda-tona-app.exe` | `bin/tona-app.exe` | local browser chat and notes app (byte-identical copy of `windows-x86_64-tona-app.exe`) |
+| `windows-x86_64-cuda-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, OpenSSL, embedded font licences, notes on the CUDA runtime and the Visual C++ runtime |
 
 The Mac has no `runtime/`, and neither has Windows. When no Apple Developer ID secrets are configured, macOS programs are
 signed ad hoc and browser downloads need `xattr -d com.apple.quarantine ./tona` (`docs/use/macos.md`). Homebrew packages are unpinned, so the attestation is the proof there
@@ -96,7 +101,7 @@ OpenSSL 3.5.10 (static libraries from the pinned tarball, `scripts/ci-openssl-wi
 | `nvcuda.dll` | NVIDIA display driver | no GPU, `tona setup` finds no backend |
 | `vcomp140.dll` (OpenMP) | Visual C++ Redistributable | `tona.exe` installs it from Microsoft (`installer/core/vcredist.cpp`: signature check, then run, administrator rights asked by Windows) |
 
-The build runs `dumpbin /dependents` on both programs through `scripts/release_imports.py` and fails on any other DLL.
+The build runs `dumpbin /dependents` on all three programs (`tona-server.exe`, `tona.exe`, `tona-app.exe`) through `scripts/release_imports.py` and fails on any other DLL.
 A file that may ship later (after its licence is cleared) is added in two places: `RELEASE_DLLS` in
 `scripts/release_imports.py` and `WINDOWS_RUNTIME_FILES` in `scripts/release-build-windows.sh`; it then ships as
 `bin/<name>` next to the programs. Programs are not signed with a Windows certificate (SmartScreen asks once).
@@ -128,7 +133,7 @@ A file that may ship later (after its licence is cleared) is added in two places
    (`engine/client/foreground.cpp`), so a change of settings never rewrites the unit, and an update moves `current` and
    restarts it. `systemctl --user enable` only with autostart (`--autostart`, default off). On macOS the LaunchAgent runs
    the same command. `scripts/tona-service.sh` writes a unit for a checkout.
-5. **Settings and link:** `~/.config/tona/tona.conf`; the link `tona` in `~/.local/bin` into
+5. **Settings and link:** `~/.config/tona/tona.conf`; links `tona` and `tona-app` in `~/.local/bin` into
    `current/bin/` (if not in PATH the installer prints the line for bash, zsh, fish; it edits no profile).
 
 Expected from the base system, not shipped: glibc, libstdc++, libgcc_s, libgomp, OpenSSL. `env -i ldd

@@ -19,7 +19,7 @@ Windows code-signing certificate; verify it with Tona's Minisign signature and G
 
 1. Detects the GPU (`nvidia-smi`), recommends models, shows the plan, and asks.
 2. Fetches the signed release, checks the minisign signature of `manifest.json` and the SHA-256 of every file, installs
-   `tona.exe` and `tona-server.exe` into `%LOCALAPPDATA%\tona\versions\<version>\bin` and activates the new version.
+   `tona.exe`, `tona-server.exe` and `tona-app.exe` into `%LOCALAPPDATA%\tona\versions\<version>\bin` and activates the new version.
    Nothing is installed as administrator.
 3. Installs the Microsoft Visual C++ runtime (OpenMP, `vcomp140.dll`) if it is missing: downloads `vc_redist.x64.exe`
    from Microsoft, runs it only if its Authenticode signature is valid and Microsoft's, and Windows asks for

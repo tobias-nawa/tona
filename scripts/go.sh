@@ -14,7 +14,10 @@ unpack_zip() {
     if command -v unzip >/dev/null; then
         unzip -q "$1" -d "$2"
     else
-        powershell.exe -NoProfile -Command "Expand-Archive -LiteralPath '$(cygpath -w "$1")' -DestinationPath '$(cygpath -w "$2")'"
+        local src dst sq="'"
+        src=$(cygpath -w "$1")
+        dst=$(cygpath -w "$2")
+        powershell.exe -NoProfile -Command "Expand-Archive -LiteralPath '${src//"$sq"/"$sq$sq"}' -DestinationPath '${dst//"$sq"/"$sq$sq"}'"
     fi
 }
 

@@ -10,6 +10,7 @@
 # What it ships (flat asset names, docs/maintain/release.md):
 #   linux-x86_64-cuda-tona-server       the server with the CUDA backend linked in (fatbinary for --cuda-archs)
 #   linux-x86_64-cuda-tona              setup, control centre, commands, agents and updater in one program
+#   linux-x86_64-cuda-tona-app          local browser chat and notes app (Go static PIE)
 #   linux-x86_64-tona                   unified Linux entry-point download (byte-identical copy of linux-x86_64-cuda-tona,
 #                                       built on Ubuntu 24.04 glibc 2.39; links neither ROCm nor CUDA; not in manifest.json)
 #   linux-x86_64-cuda-tona-LICENSES.txt Tona, the vendored code, and the NVIDIA CUDA runtime notice
@@ -53,7 +54,7 @@ fi
 SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD)
 export SOURCE_DATE_EPOCH
 
-for tool in cmake ninja nvcc python3 sha256sum readelf tar; do
+for tool in cmake ninja nvcc python3 sha256sum readelf tar curl; do
     command -v "$tool" >/dev/null || die "$tool is required but not on PATH"
 done
 
@@ -83,6 +84,12 @@ cmake -S "$src/engine" -B "$engine_build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
     "${cxx_flags[@]}" >/dev/null
 cmake --build "$engine_build" -j"$jobs" --target tona-server tona
 
+app_bin=$work/tona-app
+echo "== tona-app (Go static PIE, CGO_ENABLED=0)"
+CGO_ENABLED=0 GOCACHE="$work/gocache" GOMODCACHE="$work/gomodcache" \
+    "$src/scripts/go.sh" -C "$src/app" build -trimpath -buildvcs=false -buildmode=pie -ldflags="-s -w" \
+    -o "$app_bin" ./cmd/tona-app
+
 echo "== Assets into $out"
 p=linux-x86_64-cuda
 declare -a specs=()
@@ -94,6 +101,13 @@ add_program() { # SOURCE ASSET PATH
 }
 add_program "$engine_build/tona-server" "$p-tona-server" bin/tona-server
 add_program "$engine_build/tona" "$p-tona" bin/tona
+# Static Go PIE (no glibc, so checked for PIE and RUNPATH rather than C++ glibc FORTIFY/CET symbols below)
+install -m 0755 "$app_bin" "$out/$p-tona-app"
+specs+=("--file" "$p-tona-app:bin/tona-app:0755:$p")
+readelf -h "$out/$p-tona-app" | grep -q 'Type:[[:space:]]*DYN' ||
+    die "tona-app is not a PIE"
+python3 "$src/scripts/release_needed.py" --runpath-only "$out/$p-tona-app" ||
+    die "tona-app has a RUNPATH entry that is not relative to \$ORIGIN (see above)"
 # Unified Linux entry-point download (Ubuntu 24.04, glibc 2.39): byte-identical to linux-x86_64-cuda-tona; links
 # neither ROCm nor CUDA. Omitted from manifest.json so each Linux platform keeps its own bin/tona for `tona update`,
 # included in SHA256SUMS, attested by the workflow, and checked byte-equal in release-sign.sh.
@@ -112,7 +126,7 @@ own=$p-tona-LICENSES.txt
 {
     printf '==== LICENSE (Tona) ====\n\n'
     cat "$src/LICENSE"
-    for f in "$src"/engine/third_party/LICENSE-*; do
+    for f in "$src"/engine/third_party/LICENSE-* "$src"/app/web/fonts/OFL-*.txt; do
         printf '\n==== %s ====\n\n' "${f#"$src"/}"
         cat "$f"
     done

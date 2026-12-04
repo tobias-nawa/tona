@@ -15,6 +15,7 @@
 #   tona-server, tona.metallib   the server with the Metal backend linked in, and its kernel library next to it
 #   tona                         setup, control centre, commands, agents and updater in one program; OpenSSL is
 #                                linked statically (the Mac has no OpenSSL to rely on)
+#   tona-app                     local browser chat and notes app (Go static PIE)
 #   libomp.dylib                 Homebrew's OpenMP runtime, its install name changed to @loader_path: Apple clang ships
 #                                none and a user without Homebrew would not start the server
 #   LICENSES.txt                 Tona, the vendored code, libomp (LLVM) and OpenSSL
@@ -58,7 +59,7 @@ fi
 SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD)
 export SOURCE_DATE_EPOCH
 
-for tool in cmake ninja xcrun codesign otool install_name_tool shasum; do
+for tool in cmake ninja xcrun codesign otool install_name_tool shasum curl; do
     command -v "$tool" >/dev/null || die "$tool is required but not installed"
 done
 brew_prefix=$(brew --prefix 2>/dev/null || echo /opt/homebrew)
@@ -110,6 +111,12 @@ cmake -S "$src/engine" -B "$engine_build" "${common[@]}" -DTONA_BACKEND_METAL=ON
     -DTONA_LLAMACPP_BUILD=/nonexistent -DOPENSSL_ROOT_DIR="$openssl_root" -DOPENSSL_USE_STATIC_LIBS=TRUE >/dev/null
 cmake --build "$engine_build" -j"$jobs" --target tona-server tona tona_metallib
 
+app_bin=$work/tona-app
+echo "== tona-app (Go static PIE, CGO_ENABLED=0)"
+CGO_ENABLED=0 GOCACHE="$work/gocache" GOMODCACHE="$work/gomodcache" \
+    "$src/scripts/go.sh" -C "$src/app" build -trimpath -buildvcs=false -buildmode=pie -ldflags="-s -w" \
+    -o "$app_bin" ./cmd/tona-app
+
 echo "== Assets into $out"
 p=macos-arm64
 declare -a specs=()
@@ -120,6 +127,7 @@ add_file() { # SOURCE ASSET PATH MODE
 add_file "$engine_build/tona-server" $p-tona-server bin/tona-server 0755
 add_file "$engine_build/tona.metallib" $p-tona.metallib bin/tona.metallib 0644
 add_file "$engine_build/tona" $p-tona bin/tona 0755
+add_file "$app_bin" $p-tona-app bin/tona-app 0755
 add_file "$libomp" $p-libomp.dylib bin/libomp.dylib 0644
 
 # The server finds libomp next to itself. The install name is rewritten, then both files are signed again: an arm64
@@ -133,24 +141,24 @@ chmod 0755 "$out/$p-tona-server"
 chmod 0644 "$out/$p-libomp.dylib"
 if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
     codesign --force --timestamp --options runtime --sign "$APPLE_SIGNING_IDENTITY" \
-        "$out/$p-libomp.dylib" "$out/$p-tona-server" "$out/$p-tona"
+        "$out/$p-libomp.dylib" "$out/$p-tona-server" "$out/$p-tona" "$out/$p-tona-app"
 else
-    codesign --force --sign - "$out/$p-libomp.dylib" "$out/$p-tona-server"
+    codesign --force --sign - "$out/$p-libomp.dylib" "$out/$p-tona-server" "$out/$p-tona-app"
 fi
 
 # A program may depend on the system only: /usr/lib, /System, and what this release ships next to it. A Homebrew path
 # would start on this Mac and fail on every other (the equivalent of scripts/release_needed.py)
-for f in tona-server tona libomp.dylib; do
+for f in tona-server tona tona-app libomp.dylib; do
     refs=$(otool -L "$out/$p-$f" | tail -n +2 | awk '{print $1}' | grep -v -e '^/usr/lib/' -e '^/System/' -e '^@loader_path/' || true)
     [ -z "$refs" ] || die "$f depends on files outside the system: $refs"
 done
-codesign --verify "$out/$p-tona-server" "$out/$p-libomp.dylib" "$out/$p-tona"
+codesign --verify "$out/$p-tona-server" "$out/$p-libomp.dylib" "$out/$p-tona" "$out/$p-tona-app"
 
 own=$p-tona-LICENSES.txt
 {
     printf '==== LICENSE (Tona) ====\n\n'
     cat "$src/LICENSE"
-    for f in "$src"/engine/third_party/LICENSE-*; do
+    for f in "$src"/engine/third_party/LICENSE-* "$src"/app/web/fonts/OFL-*.txt; do
         printf '\n==== %s ====\n\n' "${f#"$src"/}"
         cat "$f"
     done

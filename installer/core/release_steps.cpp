@@ -202,12 +202,15 @@ Step login_agent_step(const Settings& s, const Target& t) {
             }};
 }
 
-// ~/.local/bin/tona points into current/, so they follow every update
+// ~/.local/bin/tona (and tona-app when bundled) point into current/, so they follow every update
 Step links_step(const Target& t) {
     return {"Command tona in " + t.bin_dir, "(links to " + native_path(t.root + "/current/bin/") + ")", false,
             [t = t](const LineFn& out) {
                 std::vector<CommandLink> links;
                 links.push_back({"tona", t.root + "/current/bin/tona"});
+                std::error_code ec;
+                const std::string app = t.root + "/current/bin/tona-app";
+                if (std::filesystem::exists(app, ec)) links.push_back({"tona-app", app});
                 link_commands(t.bin_dir, links, out);
                 return 0;
             }};
