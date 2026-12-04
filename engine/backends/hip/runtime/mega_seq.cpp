@@ -393,9 +393,26 @@ void Mega::build_seq_progs() {
     if (n_seqs_ <= 1) return;
     for (int s = 1; s < n_seqs_; s++)
         if (slot_table_.is_active(s)) upload_slot_programs(s);
-    static const std::set<int> stateful = {OP_DN_CONV,    OP_DN_RECUR,    OP_QSA_PREP,    OP_IDX_SCORE,  OP_TOPK,
-                                           OP_ATTN,       OP_ATTN_SPLIT,  OP_ATTN_WMMA,   OP_ATTN_MERGE, OP_PLE_CONV,
-                                           OP_FATTN_PREP, OP_FATTN_SPLIT, OP_FATTN_MERGE, OP_MAMBA_CONV, OP_MAMBA_SCAN};
+    static const std::set<int> stateful = {OP_DN_CONV,
+                                           OP_DN_RECUR,
+                                           OP_QSA_PREP,
+                                           OP_IDX_SCORE,
+                                           OP_TOPK,
+                                           OP_ATTN,
+                                           OP_ATTN_SPLIT,
+                                           OP_ATTN_WMMA,
+                                           OP_ATTN_MERGE,
+                                           OP_PLE_CONV,
+                                           OP_FATTN_PREP,
+                                           OP_FATTN_SPLIT,
+                                           OP_FATTN_MERGE,
+                                           OP_MAMBA_CONV,
+                                           OP_MAMBA_SCAN,
+                                           OP_KOLIBRI_SLIDING_PREP,
+                                           OP_KOLIBRI_SLIDING_ATTN,
+                                           OP_KOLIBRI_SPARSE_PREP,
+                                           OP_KOLIBRI_SPARSE_SCORE,
+                                           OP_KOLIBRI_SPARSE_ATTN};
     SeqExpand target{ops_, labels_, stateful, xops_, xlabels_, xpatch_, xseq_patches_};
     expand_program(target);
     publish_x_program(xops_, xops_host_, d_xops_);

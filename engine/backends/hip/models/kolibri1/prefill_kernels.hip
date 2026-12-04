@@ -7,6 +7,7 @@
 #include "backends/hip/kernels/prefill_check.h"
 #include "backends/hip/models/kolibri1/nvfp4_dev.h"
 #include "backends/hip/models/kolibri1/prefill.h"
+#include "backends/hip/models/kolibri1/radix_select.h"
 #include "models/nemotron_h/route_policy.h"
 
 namespace tona::gpu {
@@ -220,36 +221,32 @@ __global__ void k_kolibri_sparse_attn(KolibriSparsePfArgs a) {
 
 __global__ void k_kolibri_sparse_select(KolibriSparsePfArgs a) {
     const int b = (int)blockIdx.x;
-    if (threadIdx.x != 0 || b >= a.n) return;
+    const int tid = (int)threadIdx.x, nt = (int)blockDim.x;
+    if (b >= a.n) return;
     const int n_keys = (int)(a.pos0 + b + 1);
     if (n_keys <= a.topk + kSink + kRecent) return;
     const int n_route = a.nh / a.nkv < kRouteMax ? a.nh / a.nkv : kRouteMax;
     const float inv = 1.0f / ((float)n_route * sqrtf(128.0f));
     const int64_t kv_stride = (int64_t)2 * a.nkv * kolibri::kNvfp4HeadBytes;
-    uint8_t qr[kRouteMax * kolibri::kNvfp4HeadBytes];
-    for (int h = 0; h < n_route; h++)
-        kolibri::nvfp4_pack_head(a.q + ((int64_t)b * a.nh + h) * 128, qr + (int64_t)h * kolibri::kNvfp4HeadBytes);
+    __shared__ uint8_t qr[kRouteMax * kolibri::kNvfp4HeadBytes];
+    __shared__ kolibri::RadixSmem rsm;
+    if (tid < n_route)
+        kolibri::nvfp4_pack_head(a.q + ((int64_t)b * a.nh + tid) * 128, qr + (int64_t)tid * kolibri::kNvfp4HeadBytes);
+    __syncthreads();
     float* sc = a.scores + (int64_t)b * a.max_ctx;
     uint8_t* sel = a.pool_mask + (int64_t)b * a.max_ctx;
-    for (int j = 0; j < n_keys; j++) sc[j] = -INFINITY, sel[j] = 0;
-    for (int j = kSink; j < n_keys - kRecent; j++) {
+    const int lo = kSink, hi = n_keys - kRecent;
+    for (int j = tid; j < n_keys; j += nt) sel[j] = (j < lo || j >= hi) ? 1 : 0;
+    for (int j = lo + tid; j < hi; j += nt) {
         float tot = 0.0f;
         const uint8_t* k0 = a.kv + (int64_t)j * kv_stride;
         for (int h = 0; h < n_route; h++)
             tot += fmaxf(kolibri::nvfp4_dot128(qr + (int64_t)h * kolibri::kNvfp4HeadBytes, k0), 0.0f);
         sc[j] = tot * inv;
     }
-    for (int t = 0; t < a.topk; t++) {
-        int best = -1;
-        float bv = -INFINITY;
-        for (int j = kSink; j < n_keys - kRecent; j++)
-            if (sc[j] > bv) bv = sc[j], best = j;
-        if (best < 0) break;
-        sel[best] = 1;
-        sc[best] = -INFINITY;
-    }
-    for (int j = 0; j < kSink; j++) sel[j] = 1;
-    for (int j = n_keys - kRecent; j < n_keys; j++) sel[j] = 1;
+    __syncthreads();
+    kolibri::radix_find_topk_thresh(sc, lo, hi, a.topk, rsm);
+    kolibri::radix_mark_mask(sc, lo, hi, sel, rsm);
 }
 
 __global__ void k_kolibri_route_raw(KolibriRoutePfArgs a) {
@@ -309,7 +306,7 @@ void launch_kolibri_sparse_prefill(const KolibriSparsePfArgs& a, hipStream_t st)
     hipLaunchKernelGGL(k_kolibri_sparse_prep, dim3(prep_blocks), dim3(kWave), 0, st, a);
     if (a.owns_kv) hipLaunchKernelGGL(k_kolibri_sparse_blk_sum, dim3(1), dim3(1), 0, st, a);
     if (a.pos0 + a.n > a.topk + kSink + kRecent)
-        hipLaunchKernelGGL(k_kolibri_sparse_select, dim3(a.n), dim3(1), 0, st, a);
+        hipLaunchKernelGGL(k_kolibri_sparse_select, dim3(a.n), dim3(256), 0, st, a);
     hipLaunchKernelGGL(k_kolibri_sparse_attn, dim3(a.n * a.nh), dim3(kWave), 0, st, a);
 }
 

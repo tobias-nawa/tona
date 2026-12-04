@@ -49,7 +49,7 @@ void Kolibri1Program::layer_sparse(uint32_t l, const Kolibri1Layer& S) {
     if (owns) {
         const KvBuf kvb = pb_.kv_buffer(g_.max_ctx_);
         kv = kvb.kv;
-        blk = pb_.alloc_kv((size_t)s.max_blk * kolibri::kNvfp4HeadBytes);
+        blk = reinterpret_cast<uint8_t*>(g_.alloc_state(((size_t)s.max_blk * kolibri::kNvfp4HeadBytes + 3) / 4));
         raw = g_.alloc_state((size_t)(s.pblk + MEGA_BMAX) * s.hd);
         sparse_kv_[l] = kv, sparse_blk_[l] = blk, sparse_raw_[l] = raw;
     } else {

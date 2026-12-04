@@ -35,11 +35,12 @@ void Kolibri1Program::alloc_attn_buffers() {
     b_.t_v = g_.alloc_b((size_t)s.nkv * s.hd);
     b_.t_o = g_.alloc_b((size_t)s.nh * s.hd);
     b_.q_o = g_.alloc_q8_b((size_t)s.nh * s.hd);
-    // Routing Q (up to 12 NVFP4 heads per token), pool mask, scores, and selected cell indices
-    b_.q_route = reinterpret_cast<uint8_t*>(g_.alloc(((size_t)MEGA_BMAX * 12 * kolibri::kNvfp4HeadBytes + 3) / 4));
-    b_.pool_mask = reinterpret_cast<uint8_t*>(g_.alloc(((size_t)MEGA_BMAX * s.max_blk + 3) / 4));
-    b_.scores = g_.alloc((size_t)MEGA_BMAX * g_.max_ctx_);
-    b_.cells = reinterpret_cast<int32_t*>(g_.alloc((size_t)MEGA_BMAX * MEGA_MAX_CELLS));
+    // Routing Q (up to 12 NVFP4 heads per token), pool mask, scores, and selected cell indices (per-token row stride)
+    g_.sstride_ = g_.max_ctx_;
+    b_.q_route = reinterpret_cast<uint8_t*>(g_.alloc_b((size_t)12 * kolibri::kNvfp4HeadBytes / 4));
+    b_.pool_mask = reinterpret_cast<uint8_t*>(g_.alloc_b((size_t)s.max_blk / 4));
+    b_.scores = g_.alloc_b(g_.max_ctx_);
+    b_.cells = reinterpret_cast<int32_t*>(g_.alloc_b(MEGA_MAX_CELLS));
 }
 
 // Indexed sparse KV: 4 owning layers in NVFP4 (2 * nkv * 72 bytes per position) -> ~604 MB at 262K context
