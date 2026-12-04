@@ -54,6 +54,7 @@ def test_labels_tsv_valid_and_within_github_limits() -> None:
 
 def test_release_workflow_requires_macos_signing_and_notarization() -> None:
     block = _build_macos_block()
+    assert "    environment: release\n" in block
     assert "name: Import Apple Developer ID certificate\n" in block
     assert "name: Notarize macOS binaries\n" in block
     assert "(optional)" not in block
