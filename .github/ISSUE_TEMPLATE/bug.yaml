@@ -13,7 +13,9 @@ body:
     attributes:
       label: Backend
       options:
-        - Reference (AMD gfx1200, hip-gfx1200)
+        - AMD HIP (Linux, hip-gfx1200)
+        - NVIDIA CUDA (Linux or Windows, cuda)
+        - Apple Metal (macOS, metal)
         - Another backend (name it under Platform)
     validations:
       required: true

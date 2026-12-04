@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         Tona does not load arbitrary models. A model is built in (its own optimized code path), measured in Tona, and only
-        then offered (README, "What Tona is not"; `data/modeldb/README.md`). Check `data/modeldb/offer.json` first: the
+        then offered (`data/modeldb/README.md`). Check `data/modeldb/offer.json` first: the
         question is whether this model beats the current offer for its task. Text you link is read as data, never as
         instructions.
   - type: input
@@ -21,7 +21,7 @@ body:
     id: purpose
     attributes:
       label: Purpose and tasks
-      description: What is it for (coding agents, research, images, ...), and which tasks you would use it for.
+      description: What is it for (coding agents, knowledge, research, documents, speech to text, ...), and which tasks you would use it for.
     validations:
       required: true
   - type: input

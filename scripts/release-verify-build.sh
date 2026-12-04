@@ -4,26 +4,33 @@
 # On success it writes the proof file (tag, commit, SHA-256 of the draft's SHA256SUMS) that release-sign.sh checks; on a
 # difference it removes a stale proof of this tag.
 #
-#   scripts/release-verify-build.sh vX.Y.Z [--work DIR] [--local DIR]
+#   scripts/release-verify-build.sh vX.Y.Z [--work DIR] [--local DIR] [--host]
 #
-# Run it in a checkout of the tag with the toolchain from scripts/setup.sh (the same requirements as release-build.sh).
+# By default, rebuilds inside the same pinned Ubuntu 24.04 container as .github/workflows/release.yml (via podman or
+# docker) so the compiler and glibc match CI bit-for-bit on any Linux host. Pass --host (or --local for tests) to run
+# scripts/release-build.sh directly on the host instead.
 # --work   directory for the draft download and the local build (default: a new one in /var/tmp, not /tmp = RAM)
-# --local  skip the download: compare with the release-build.sh output in DIR (for tests)
+# --local  skip the download: compare with the release-build.sh output in DIR (for tests; implies --host)
+# --host   run release-build.sh directly on the host instead of the pinned Ubuntu 24.04 container
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(dirname "$here")
 # shellcheck disable=SC1091
 source "$here/release-common.sh"
 
-[ $# -ge 1 ] || die "usage: release-verify-build.sh vX.Y.Z [--work DIR] [--local DIR]"
+# Must match the `container:` image of job `build` in .github/workflows/release.yml.
+RELEASE_CONTAINER="docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391"
+
+[ $# -ge 1 ] || die "usage: release-verify-build.sh vX.Y.Z [--work DIR] [--local DIR] [--host]"
 tag=$1
 shift
 check_tag "$tag"
-work="" reference=""
+work="" reference="" use_host=0
 while [ $# -gt 0 ]; do
     case $1 in
     --work) work=${2:?}; shift 2 ;;
-    --local) reference=${2:?}; shift 2 ;;
+    --local) reference=${2:?}; use_host=1; shift 2 ;;
+    --host) use_host=1; shift ;;
     *) die "unknown option $1" ;;
     esac
 done
@@ -44,9 +51,42 @@ if [ -z "$reference" ]; then
     gh release download "$tag" -R "$TONA_RELEASE_REPO" --dir "$reference"
 fi
 
-echo "== Local build"
-TONA_JOBS=${TONA_JOBS:-4} "$here/release-build.sh" "$work/local" --version "${tag#v}" --work "$work/scratch" >"$work/build.log" ||
-    { tail -20 "$work/build.log" >&2; die "local build failed, log: $work/build.log"; }
+if [ "$use_host" -eq 1 ]; then
+    echo "== Local build (host)"
+    TONA_JOBS=${TONA_JOBS:-4} "$here/release-build.sh" "$work/local" --version "${tag#v}" --work "$work/scratch" >"$work/build.log" ||
+        { tail -20 "$work/build.log" >&2; die "local build failed, log: $work/build.log"; }
+else
+    runtime=""
+    if command -v podman >/dev/null 2>&1; then
+        runtime=podman
+    elif command -v docker >/dev/null 2>&1; then
+        runtime=docker
+    else
+        die "podman or docker is required to rebuild in $RELEASE_CONTAINER (or pass --host on Ubuntu 24.04)"
+    fi
+    mkdir -p "$work/rocm-10.1"
+    echo "== Local build ($runtime: $RELEASE_CONTAINER)"
+    # shellcheck disable=SC2016  # TAG_VERSION expands inside the container
+    "$runtime" run --rm \
+        -v "$repo:/src:ro" \
+        -v "$work:/work" \
+        -v "$work/rocm-10.1:/src/work/rocm-10.1" \
+        -e DEBIAN_FRONTEND=noninteractive \
+        -e "TONA_JOBS=${TONA_JOBS:-4}" \
+        -e "TAG_VERSION=${tag#v}" \
+        "$RELEASE_CONTAINER" \
+        bash -euo pipefail -c '
+            apt-get update -qq
+            apt-get install -y -qq --no-install-recommends ca-certificates g++-14 gcc-14 cmake ninja-build git python3 python3-venv python3-pip libssl-dev gawk findutils tar diffutils binutils >/dev/null
+            if [ ! -x /src/work/rocm-10.1/bin/hipconfig ]; then
+                python3 -m venv /src/work/rocm-10.1
+                /src/work/rocm-10.1/bin/pip install --quiet --no-cache-dir --require-hashes -r /src/toolchain/rocm-10.1.lock
+            fi
+            git config --global --add safe.directory /src
+            CC=gcc-14 CXX=g++-14 /src/scripts/release-build.sh /work/local --version "$TAG_VERSION" --work /work/scratch
+        ' >"$work/build.log" 2>&1 ||
+        { tail -20 "$work/build.log" >&2; die "container build failed, log: $work/build.log"; }
+fi
 
 echo "== Compare SHA256SUMS"
 # The draft also holds the macOS and Windows assets, built on runners from packages that are not pinned: they

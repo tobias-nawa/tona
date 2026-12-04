@@ -5,7 +5,7 @@ the measured ones of [2026-11-30-retrieval-dense-stages.md](measurements/2026-11
 `measurements/2026-11-30-search-lexical-latency.md` (pull request 139, linked once it is on main). Marks as in 73: **[V]** page opened on 2026-11-30,
 **[M]** measured here, **[E]** own estimate with the arithmetic, **Unchecked** = to settle before a release.
 
-## Decision for Tobias
+## Decision
 
 | | Option A: sidecar `tona-embed` on the CPU, index in the app | Option B: inside the engine (own encoder, GPU build at idle, CPU query) |
 |---|---|---|

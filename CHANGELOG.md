@@ -30,6 +30,29 @@ under `research/`, the code of the engine, and measured speeds.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-04
+
+### Added
+
+- **Six launch models across AMD HIP, NVIDIA CUDA, and Apple Metal:**
+  - **Inkling 2 Mini** (11.9 GB, DSpark speculative drafter) — top coding and agent tool-calling model, running from 8 GB VRAM via zero-copy MoE offload and Metal Split-K attention.
+  - **Ornith 1.5 35B-A3B** (21.7 GB, built-in MTP drafter & vision) — fastest coding and quick agent turns, running from 8 GB VRAM.
+  - **Coder** (62.5 GB, MTP / DFlash2 drafter & vision) — large coding model for 64 GB RAM PCs.
+  - **Ministral 3 14B Instruct** (8.2 GB) — compact multilingual assistant fitting completely inside 12 GB VRAM or a 16 GB Mac.
+  - **Nemotron 3.5 Bolt 74B** (23.0 GB, LiLiCorr drafter) — deep English knowledge, research, and long documents.
+  - **Kolibri 1.1** (45.5 GB) — German and English reasoning and RAG.
+- **Continuous hardware fit:** `tona setup` sizes models continuously to your actual GPU VRAM and system RAM (from 8 GB / 12 GB desktop GPUs and 16 GB+ Apple silicon Macs up to 24 GB+ GPUs and 64 GB+ workstations) instead of fixed hardware buckets.
+- **Streamlined 4-step Setup Wizard (`tona setup`):** Tasks & Languages, Models (unified calm single-list view), Options, and Review — automatically skipping the hardware screen when your GPU and driver checks pass.
+- **Unified single download per OS:** one `linux-x86_64-tona` download for Linux (auto-detecting AMD Radeon and NVIDIA GeForce), one `windows-x86_64-tona.exe` for Windows 11, and `macos-arm64-tona` for Apple silicon Macs.
+- **OpenAI & Anthropic APIs, coding agents, and local app:** OpenAI (`/v1/chat/completions`) and Anthropic (`/v1/messages`) endpoints on `http://127.0.0.1:8662`, `tona api` quick-start, launchers for `tona claude`, `tona opencode`, `tona junie`, and `tona pi`, and the local browser app `tona-app` for chat and Markdown notes.
+- **Stepped Dynamic KV & single-pass async caching:** lower idle VRAM footprint and faster cold starts across backends.
+
+### Changed
+
+- Persisted the installed server platform in `state.json` so `tona update` and `tona --version` always follow the active GPU backend.
+- Rewrote user-facing documentation in plain English and aligned all model/platform tables to v1.0.0.
+- Linux release builds run inside a pinned Ubuntu 24.04 container (`glibc 2.39`, `g++-14`) matching `scripts/release-verify-build.sh`.
+
 ## [0.1.0] - 2026-11-27
 
 ### Added

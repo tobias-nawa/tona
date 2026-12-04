@@ -35,6 +35,8 @@ model's own licence. The installer shows it in the model details (key `i`); reco
   GGUF files: [ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF](https://huggingface.co/ISTA-DASLab/Inkling-2-Mini-GSQ-RCO-GGUF);
   neither repository carries a licence file. The installer shows the policy and the user accepts it before the weights
   are fetched. The policy text is not yet read in full ([research/76-inkling-port.md](../../research/76-inkling-port.md)).
+- **Ministral 3 14B Instruct.** Apache-2.0 (`mistralai/Ministral-3-14B-Instruct-2512-GGUF`, first-party GGUF).
+- **Kolibri 1.1.** Apache-2.0 (official GGUF weights).
 - **Mini-model headers.** [data/mini-models/](../../data/mini-models/README.md) holds the tokenizer, chat template and tensor
   directory of the four models above (no weights) under their own licences, with the licence texts next to them.
 

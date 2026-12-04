@@ -88,7 +88,7 @@ Runs natively on Apple silicon via Metal ([macos.md](use/macos.md)).
 curl -fL -o tona https://github.com/tobias-nawa/tona/releases/latest/download/macos-arm64-tona && chmod +x tona && ./tona
 ```
 
-The programs are signed ad hoc, not notarized. A file downloaded with a browser is quarantined: run
+Releases are signed and notarized when Apple Developer ID credentials are configured, and signed ad hoc otherwise. A file downloaded with a browser when unsigned is quarantined: run
 `xattr -d com.apple.quarantine tona` once, or download with `curl` as above.
 
 The setup is the same as on Linux ([installer.md](use/installer.md)). The server runs as a background process (log
@@ -128,9 +128,9 @@ build runs the gates with `just lint` and the tests with `just test`; neither ne
 |---|---|---|---|
 | Linux, AMD | ROCm toolchain from `scripts/setup.sh` | `hip-gfx1200` (supported, reference GPU) | `engine-cpu-tests`, `ubuntu-no-gpu` |
 | Linux, no GPU | the same, `--no-gpu` | `cpu` (tests only) | `ubuntu-no-gpu`, `e2e-cpu` |
-| Linux, NVIDIA | CUDA Toolkit 13.0 or newer | CUDA (experimental) | none |
-| Windows | Visual Studio, CMake, Ninja, OpenSSL | `cpu` (tests), or CUDA (experimental) | `engine-windows`, `engine-windows-cuda` |
-| macOS | Xcode tools, Homebrew packages | Metal (experimental) | `engine-macos` |
+| Linux, NVIDIA | CUDA Toolkit 13.0 or newer | CUDA (supported) | `build-linux-cuda` (release) |
+| Windows | Visual Studio, CMake, Ninja, OpenSSL | `cpu` (tests), or CUDA (supported) | `engine-windows`, `engine-windows-cuda` |
+| macOS | Xcode tools, Homebrew packages | Metal (supported) | `engine-macos` |
 
 ### Linux, AMD (ROCm)
 
@@ -185,7 +185,7 @@ its tests run; the server cannot load a model without a backend.
 
 ### Linux, NVIDIA (CUDA)
 
-Experimental ([engine/backends/cuda/AGENTS.md](../engine/backends/cuda/AGENTS.md)). Built and tested with CUDA
+Backend rules: [engine/backends/cuda/AGENTS.md](../engine/backends/cuda/AGENTS.md). Built and tested with CUDA
 13.0.88, 13.2, 13.4 and 13.5; 13.0 is the minimum.
 
 | Tool | Version |
@@ -199,7 +199,7 @@ ninja -C work/build/cuda tona-check tona-server tona-bolt-bench
 ctest --test-dir work/build/cuda -L unit --output-on-failure
 ```
 
-`TONA_CUDA_ARCHS` is `sm_120` here (Blackwell); the default `"80;89;120"` builds one fatbinary for Ampere, Ada and
+`TONA_CUDA_ARCHS` is `sm_120` here (Blackwell); the default `"80;86;89;120"` builds one fatbinary for Ampere, Ada and
 Blackwell. `just lint` and `just test` need `scripts/setup.sh --no-gpu` as above.
 
 ### Windows
@@ -287,7 +287,7 @@ measurement: `python tools\hw_report.py` and `python tools\quiet_check.py`.
 
 ### macOS (Metal)
 
-Experimental. CI job `engine-macos` runs these steps on `macos-15` without a model.
+CI job `engine-macos` runs these steps on `macos-15` without a model.
 
 | Tool | Version |
 |---|---|
