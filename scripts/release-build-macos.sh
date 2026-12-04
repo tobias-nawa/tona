@@ -95,7 +95,7 @@ mkdir -p "$work"
 work=$(cd "$work" && pwd)
 src=$work/src engine_build=$work/engine
 mkdir -p "$src"
-if [ "${TONA_KEEP_WORK:-0}" != 1 ]; then trap 'rm -rf "$work"' EXIT; fi
+if [ "${TONA_KEEP_WORK:-0}" != 1 ]; then trap 'chmod -R u+w "$work/gomodcache" 2>/dev/null || true; rm -rf "$work"' EXIT; fi
 
 echo "== Source: git archive $commit"
 git archive --format=tar HEAD | tar -x -C "$src"
@@ -114,7 +114,7 @@ cmake --build "$engine_build" -j"$jobs" --target tona-server tona tona_metallib
 app_bin=$work/tona-app
 echo "== tona-app (Go static PIE, CGO_ENABLED=0)"
 CGO_ENABLED=0 GOCACHE="$work/gocache" GOMODCACHE="$work/gomodcache" \
-    "$src/scripts/go.sh" -C "$src/app" build -trimpath -buildvcs=false -buildmode=pie -ldflags="-s -w" \
+    "$src/scripts/go.sh" -C "$src/app" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="-s -w" \
     -o "$app_bin" ./cmd/tona-app
 
 echo "== Assets into $out"

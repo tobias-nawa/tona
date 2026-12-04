@@ -91,7 +91,7 @@ mkdir -p "$work"
 work=$(cd "$work" && pwd)
 src=$work/src
 mkdir -p "$src"
-if [ "${TONA_KEEP_WORK:-0}" != 1 ]; then trap 'rm -rf "$work"' EXIT; fi
+if [ "${TONA_KEEP_WORK:-0}" != 1 ]; then trap 'chmod -R u+w "$work/gomodcache" 2>/dev/null || true; rm -rf "$work"' EXIT; fi
 
 echo "== Source: git archive $commit"
 git archive --format=tar HEAD | tar -x -C "$src"
@@ -100,7 +100,7 @@ git archive --format=tar HEAD | tar -x -C "$src"
 app_bin=$work/tona-app.exe
 echo "== tona-app.exe (Go static PIE, CGO_ENABLED=0)"
 CGO_ENABLED=0 GOCACHE="$(cygpath -m "$work/gocache")" GOMODCACHE="$(cygpath -m "$work/gomodcache")" \
-    "$src/scripts/go.sh" -C "$(cygpath -m "$src/app")" build -trimpath -buildvcs=false -buildmode=pie -ldflags="-s -w" \
+    "$src/scripts/go.sh" -C "$(cygpath -m "$src/app")" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="-s -w" \
     -o "$(cygpath -m "$app_bin")" ./cmd/tona-app
 
 jobs=${TONA_JOBS:-$(nproc)}
