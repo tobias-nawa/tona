@@ -57,6 +57,20 @@ __global__ void k_route(Route a) {
     }
 }
 
+__device__ __forceinline__ int route_wave_best(const float rk[4], int lane) {
+    float bv = rk[0];
+    int bi = lane;
+#pragma unroll
+    for (int j = 1; j < 4; j++)
+        if (better(rk[j], j * kWave + lane, bv, bi)) bv = rk[j], bi = j * kWave + lane;
+    for (int off = kWave / 2; off > 0; off /= 2) {
+        const float pv = __shfl_xor(bv, off, kWave);
+        const int pi = __shfl_xor(bi, off, kWave);
+        if (better(pv, pi, bv, bi)) bv = pv, bi = pi;
+    }
+    return bi;
+}
+
 // Single-wave register top-k for n_expert <= 128 (zero block barriers, 4 experts/lane).
 __device__ __forceinline__ void route_wave_128(const Route& a, int tok, int* sel_out) {
     const int lane = threadIdx.x % kWave;
@@ -65,26 +79,14 @@ __device__ __forceinline__ void route_wave_128(const Route& a, int tok, int* sel
 #pragma unroll
     for (int j = 0; j < 4; j++) {
         const int e = j * kWave + lane;
-        if (e < a.n_expert) {
-            rs[j] = sigmoid_f(logits[e]);
-            rk[j] = rs[j] + (a.bias ? a.bias[e] : 0.0f);
-        } else {
-            rs[j] = 0.0f, rk[j] = -INFINITY;
-        }
+        const bool ok = e < a.n_expert;
+        rs[j] = ok ? sigmoid_f(logits[e]) : 0.0f;
+        rk[j] = ok ? (rs[j] + (a.bias ? a.bias[e] : 0.0f)) : -INFINITY;
     }
     float sum = 0.0f, chosen_s[32];
     int chosen_i[32];
     for (int r = 0; r < a.n_used; r++) {
-        float bv = rk[0];
-        int bi = lane;
-#pragma unroll
-        for (int j = 1; j < 4; j++)
-            if (better(rk[j], j * kWave + lane, bv, bi)) bv = rk[j], bi = j * kWave + lane;
-        for (int off = kWave / 2; off > 0; off /= 2) {
-            const float pv = __shfl_xor(bv, off, kWave);
-            const int pi = __shfl_xor(bi, off, kWave);
-            if (better(pv, pi, bv, bi)) bv = pv, bi = pi;
-        }
+        const int bi = route_wave_best(rk, lane);
         const int win_lane = bi & 31, win_j = bi >> 5;
         const float win_s = __shfl(rs[win_j], win_lane, kWave);
         if (lane == win_lane) rk[win_j] = -INFINITY;
