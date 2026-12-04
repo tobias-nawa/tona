@@ -9,6 +9,7 @@
 #include <string>
 #include <thread>
 
+#include "core/memory/budget.h"
 #include "core/memory/kv_pool.h"
 #include "core/memory/priority.h"
 #include "gguf/tokenizer.h"
@@ -282,23 +283,29 @@ void test_disk_scan_orphans_and_warm_cache() {
     const tona::server::ChatFormat& chat = tona::server::chat_format(model->chat_family());
     std::vector<int32_t> long_prompt(1040, 2);
     long_prompt.back() = 3;
+    bool can_stash = false;
     {
         tona::test::preempt::PreemptBackend be(2, tona::test::lc::VOCAB, 2048, false);
         tona::server::Generator gen(*model, be, nullptr, tok, chat);
         EXPECT(!std::filesystem::exists(cache_dir / "stale.tmp"));
         EXPECT(!std::filesystem::exists(cache_dir / "stale.park"));
         EXPECT(std::filesystem::exists(cache_dir / "keep.txt"));
+        can_stash = tona::backend::stash_fits(be.stash_bytes(), tona::backend::prompt_ram_gb(),
+                                              tona::backend::free_ram_bytes(), 0);
         // First warm prefill writes to SSD; second hits has_or_pending()
         gen.prefill_warm(long_prompt, [] { return false; });
         gen.prefill_warm(long_prompt, [] { return false; });
         gen.flush_disk();
     }
     // Fresh Generator scans the written checkpoint and loads it via load_disk_checkpoint -> make_room()
-    tona::test::preempt::PreemptBackend be2(2, tona::test::lc::VOCAB, 2048, false);
-    tona::server::Generator gen2(*model, be2, nullptr, tok, chat);
-    EXPECT(gen2.on_disk() >= 1);
-    const auto info = gen2.prefill(long_prompt);
-    EXPECT(info.reused >= 1024);
+    // On small CI runners (< 8 GB free RAM), store_warm() intentionally skips stashing to protect the 8 GB reserve.
+    if (can_stash) {
+        tona::test::preempt::PreemptBackend be2(2, tona::test::lc::VOCAB, 2048, false);
+        tona::server::Generator gen2(*model, be2, nullptr, tok, chat);
+        EXPECT(gen2.on_disk() >= 1);
+        const auto info = gen2.prefill(long_prompt);
+        EXPECT(info.reused >= 1024);
+    }
 }
 
 }  // namespace
