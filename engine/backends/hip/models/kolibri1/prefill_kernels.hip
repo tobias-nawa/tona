@@ -98,12 +98,7 @@ __global__ void k_kolibri_sliding_prep(KolibriSlidingPfArgs a) {
     } else {
         const int kid = id - total_q, b = kid / a.nkv, h = kid % a.nkv;
         float* kh = a.k + ((int64_t)b * a.nkv + h) * 128;
-        const float* vh = a.v + ((int64_t)b * a.nkv + h) * 128;
         pf_norm_head128(kh, a.k_norm, {a.eps, a.rope_base, a.pos0 + b, true}, lane);
-        const int64_t slot = (a.pos0 + b) % a.rcap;
-        _Float16* dk = a.ring + (slot * 2 * a.nkv + h) * 128;
-        _Float16* dv = a.ring + (slot * 2 * a.nkv + a.nkv + h) * 128;
-        for (int off = lane; off < 128; off += kWave) dk[off] = (_Float16)kh[off], dv[off] = (_Float16)vh[off];
     }
 }
 
@@ -117,19 +112,30 @@ __global__ void k_kolibri_sliding_attn(KolibriSlidingPfArgs a) {
     const int64_t c0 = pos - a.win + 1 > 0 ? pos - a.win + 1 : 0;
     float m = -INFINITY, s = 0.0f, a0 = 0.0f, a1 = 0.0f, a2 = 0.0f, a3 = 0.0f;
     for (int64_t p = c0; p <= pos; p++) {
-        const int64_t slot = p % a.rcap;
-        const _Float16* kh = a.ring + (slot * 2 * a.nkv + kvh) * 128;
-        const _Float16* vh = a.ring + (slot * 2 * a.nkv + a.nkv + kvh) * 128;
-        float dot =
-            q0 * (float)kh[lane] + q1 * (float)kh[lane + 32] + q2 * (float)kh[lane + 64] + q3 * (float)kh[lane + 96];
-        dot = pf_wave_sum(dot) * scale;
+        float k0, k1, k2, k3, v0, v1, v2, v3;
+        if (p < a.pos0) {
+            const int64_t slot = p % a.rcap;
+            const _Float16* kh = a.ring + (slot * 2 * a.nkv + kvh) * 128;
+            const _Float16* vh = a.ring + (slot * 2 * a.nkv + a.nkv + kvh) * 128;
+            k0 = (float)kh[lane], k1 = (float)kh[lane + 32], k2 = (float)kh[lane + 64], k3 = (float)kh[lane + 96];
+            v0 = (float)vh[lane], v1 = (float)vh[lane + 32], v2 = (float)vh[lane + 64], v3 = (float)vh[lane + 96];
+        } else {
+            const int64_t rel = p - a.pos0;
+            const float* kh = a.k + (rel * a.nkv + kvh) * 128;
+            const float* vh = a.v + (rel * a.nkv + kvh) * 128;
+            k0 = (float)(_Float16)kh[lane], k1 = (float)(_Float16)kh[lane + 32];
+            k2 = (float)(_Float16)kh[lane + 64], k3 = (float)(_Float16)kh[lane + 96];
+            v0 = (float)(_Float16)vh[lane], v1 = (float)(_Float16)vh[lane + 32];
+            v2 = (float)(_Float16)vh[lane + 64], v3 = (float)(_Float16)vh[lane + 96];
+        }
+        float dot = pf_wave_sum(q0 * k0 + q1 * k1 + q2 * k2 + q3 * k3) * scale;
         const float nm = fmaxf(m, dot);
         const float alpha = expf(m - nm), beta = expf(dot - nm);
         s = s * alpha + beta;
-        a0 = a0 * alpha + beta * (float)vh[lane];
-        a1 = a1 * alpha + beta * (float)vh[lane + 32];
-        a2 = a2 * alpha + beta * (float)vh[lane + 64];
-        a3 = a3 * alpha + beta * (float)vh[lane + 96];
+        a0 = a0 * alpha + beta * v0;
+        a1 = a1 * alpha + beta * v1;
+        a2 = a2 * alpha + beta * v2;
+        a3 = a3 * alpha + beta * v3;
         m = nm;
     }
     const float inv = s > 0.0f ? 1.0f / s : 0.0f;
@@ -138,6 +144,19 @@ __global__ void k_kolibri_sliding_attn(KolibriSlidingPfArgs a) {
     oh[lane + 32] = (_Float16)(a1 * inv);
     oh[lane + 64] = (_Float16)(a2 * inv);
     oh[lane + 96] = (_Float16)(a3 * inv);
+}
+
+// Store only the trailing min(n, rcap) tokens into the ring after attention so chunks > rcap never overwrite earlier
+// keys.
+__global__ void k_kolibri_sliding_store(KolibriSlidingPfArgs a, int b0) {
+    const int id = (int)blockIdx.x, lane = (int)threadIdx.x;
+    const int b = b0 + id / a.nkv, h = id % a.nkv;
+    const float* kh = a.k + ((int64_t)b * a.nkv + h) * 128;
+    const float* vh = a.v + ((int64_t)b * a.nkv + h) * 128;
+    const int64_t slot = (a.pos0 + b) % a.rcap;
+    _Float16* dk = a.ring + (slot * 2 * a.nkv + h) * 128;
+    _Float16* dv = a.ring + (slot * 2 * a.nkv + a.nkv + h) * 128;
+    for (int off = lane; off < 128; off += kWave) dk[off] = (_Float16)kh[off], dv[off] = (_Float16)vh[off];
 }
 
 __global__ void k_kolibri_sparse_prep(KolibriSparsePfArgs a) {
@@ -299,6 +318,8 @@ void launch_kolibri_sandwich16(const KolibriSandwichPfArgs& a, int n, hipStream_
 void launch_kolibri_sliding_prefill(const KolibriSlidingPfArgs& a, hipStream_t st) {
     hipLaunchKernelGGL(k_kolibri_sliding_prep, dim3(a.n * (a.nh + a.nkv)), dim3(kWave), 0, st, a);
     hipLaunchKernelGGL(k_kolibri_sliding_attn, dim3(a.n * a.nh), dim3(kWave), 0, st, a);
+    const int b0 = a.n > a.rcap ? a.n - a.rcap : 0;
+    hipLaunchKernelGGL(k_kolibri_sliding_store, dim3((a.n - b0) * a.nkv), dim3(kWave), 0, st, a, b0);
 }
 
 void launch_kolibri_sparse_prefill(const KolibriSparsePfArgs& a, hipStream_t st) {

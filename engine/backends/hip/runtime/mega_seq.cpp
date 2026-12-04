@@ -411,8 +411,12 @@ void Mega::build_seq_progs() {
                                            OP_KOLIBRI_SLIDING_PREP,
                                            OP_KOLIBRI_SLIDING_ATTN,
                                            OP_KOLIBRI_SPARSE_PREP,
+                                           OP_KOLIBRI_POOL_SCORE,
+                                           OP_KOLIBRI_POOL_SELECT,
                                            OP_KOLIBRI_SPARSE_SCORE,
-                                           OP_KOLIBRI_SPARSE_ATTN};
+                                           OP_KOLIBRI_SPARSE_SELECT,
+                                           OP_KOLIBRI_SPARSE_ATTN,
+                                           OP_KOLIBRI_ATTN_MERGE};
     SeqExpand target{ops_, labels_, stateful, xops_, xlabels_, xpatch_, xseq_patches_};
     expand_program(target);
     publish_x_program(xops_, xops_host_, d_xops_);

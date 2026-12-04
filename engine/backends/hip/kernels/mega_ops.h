@@ -62,21 +62,26 @@ enum Kind : int32_t {
     OP_QUANT_LAT,      // latent MoE: the latent input x to int8 (one wave per block of 32)
     OP_DBF16_MV,       // drafter: fused BF16 matmul (gfx1200 BF16 WMMA on wide passes, 1-pass F32 when deterministic)
     OP_SANDWICH_NORM,  // Kolibri 1.1: y' = rmsnorm(y)*w_post; R' = R + y'; xn = rmsnorm(R')*w_next, int8
-    OP_MOE_SUM_UNGATED,       // Kolibri 1.1: y = sum of w_e * out_e + out_shared (no shared gate)
-    OP_KOLIBRI_SLIDING_PREP,  // Kolibri 1.1: per-head QK norm + 128-dim NeoX RoPE + f16 ring KV store
-    OP_KOLIBRI_SLIDING_ATTN,  // Kolibri 1.1: causal sliding-window decode attention over f16 ring
-    OP_KOLIBRI_SPARSE_PREP,   // Kolibri 1.1: per-head QK norm (NoPE) + NVFP4 KV store + block-16 raw mean summary
-    OP_KOLIBRI_SPARSE_SCORE,  // Kolibri 1.1: token-level ReLU-sum indexer + pool select + top-k/sinks/recent cell list
-    OP_KOLIBRI_SPARSE_ATTN,   // Kolibri 1.1: gather decode attention over NVFP4 K/V cells
+    OP_MOE_SUM_UNGATED,        // Kolibri 1.1: y = sum of w_e * out_e + out_shared (no shared gate)
+    OP_KOLIBRI_SLIDING_PREP,   // Kolibri 1.1: per-head QK norm + 128-dim NeoX RoPE + f16 ring KV store
+    OP_KOLIBRI_SLIDING_ATTN,   // Kolibri 1.1: Split-K WMMA GQA-12 sliding-window attention over f16 ring
+    OP_KOLIBRI_SPARSE_PREP,    // Kolibri 1.1: per-head QK norm (NoPE) + NVFP4 KV store + q_route + blk_sum flush
+    OP_KOLIBRI_POOL_SCORE,     // Kolibri 1.1: all-GPU parallel block-summary scoring (or pool_mask=1 when <=16K)
+    OP_KOLIBRI_POOL_SELECT,    // Kolibri 1.1: block-0 256-thread radix-select for top-1024 pool blocks
+    OP_KOLIBRI_SPARSE_SCORE,   // Kolibri 1.1: all-GPU parallel token-level NVFP4 ReLU-sum indexer scoring
+    OP_KOLIBRI_SPARSE_SELECT,  // Kolibri 1.1: block-0 256-thread radix-select for top-2048 + sinks + recent cells
+    OP_KOLIBRI_SPARSE_ATTN,    // Kolibri 1.1: Split-K WMMA GQA-12 gather attention over NVFP4 K/V cells
+    OP_KOLIBRI_ATTN_MERGE,     // Kolibri 1.1: merge Split-K partials + Q8 quant (sliding & sparse)
 };
 const char* const kind_names[] = {
-    "matvec",    "embed",      "combine",    "mix",        "dn.conv",   "dn.recur",   "qsa.prep",   "qsa.score",
-    "qsa.topk",  "qsa.attn",   "ple.gate",   "ple.conv",   "moe.act",   "moe.sum",    "dn.norm",    "host.wait",
-    "moe.copy",  "quant",      "feat",       "d.norm",     "d.conv",    "d.qk",       "d.attn",     "d.swiglu",
-    "host.y",    "qsa.attn",   "qsa.merge",  "d.attn",     "d.merge",   "qsa.attn",   "d.attn",     "mtp.in",
-    "route",     "mtp.pick",   "mtp.proj",   "mtp.dyn",    "fa.prep",   "fa.attn",    "fa.merge",   "res.norm",
-    "route.sig", "mamba.conv", "mamba.scan", "mamba.norm", "moe.relu2", "moe.sumlat", "moe.add",    "quant.lat",
-    "d.bf16",    "sandwich",   "moe.sumu",   "k.sw.prep",  "k.sw.attn", "k.sp.prep",  "k.sp.score", "k.sp.attn"};
+    "matvec",     "embed",      "combine",    "mix",        "dn.conv",   "dn.recur",   "qsa.prep",    "qsa.score",
+    "qsa.topk",   "qsa.attn",   "ple.gate",   "ple.conv",   "moe.act",   "moe.sum",    "dn.norm",     "host.wait",
+    "moe.copy",   "quant",      "feat",       "d.norm",     "d.conv",    "d.qk",       "d.attn",      "d.swiglu",
+    "host.y",     "qsa.attn",   "qsa.merge",  "d.attn",     "d.merge",   "qsa.attn",   "d.attn",      "mtp.in",
+    "route",      "mtp.pick",   "mtp.proj",   "mtp.dyn",    "fa.prep",   "fa.attn",    "fa.merge",    "res.norm",
+    "route.sig",  "mamba.conv", "mamba.scan", "mamba.norm", "moe.relu2", "moe.sumlat", "moe.add",     "quant.lat",
+    "d.bf16",     "sandwich",   "moe.sumu",   "k.sw.prep",  "k.sw.attn", "k.sp.prep",  "k.sp.pscore", "k.sp.psel",
+    "k.sp.score", "k.sp.sel",   "k.sp.attn",  "k.attn.mrg"};
 
 // Waves per block: one block per CU with 16 waves holds as many waves at once as 2 blocks of 8 without a block
 // having to wait for the room of a second one (2 blocks of 8 per CU deadlocked with the desktop,

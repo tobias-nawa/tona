@@ -87,7 +87,7 @@ Six launch models, all running across AMD HIP, NVIDIA CUDA, and Apple Metal. Mod
 | **Qwen Coder** | — | — | 74 tok/s | 183 tok/s | 10 tok/s |
 | **Ministral 3 14B Instruct** | — | 54 tok/s | 31 tok/s | 101 tok/s | 15 tok/s |
 | **Nemotron 3.5 Bolt 74B** | — | 61 tok/s | 40 tok/s | 214 tok/s | 22 tok/s |
-| **Kolibri 1.1** | — | — | 33 tok/s | 73 tok/s | — |
+| **Kolibri 1.1** | — | — | 72 tok/s | 73 tok/s | — |
 
 *`—`: not measured on that test machine (exceeds its tested RAM/VRAM budget or not part of that run); `tona setup` checks your actual GPU and RAM automatically.*
 
