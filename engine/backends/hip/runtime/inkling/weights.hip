@@ -42,11 +42,18 @@ const uint8_t* Weights::alloc_host_mapped(size_t bytes, void*& host_out) {
     return static_cast<const uint8_t*>(dev);
 }
 
-Weights::~Weights() {
+void Weights::release_all() noexcept {
     for (void* p : host_allocs) (void)hipHostFree(p);
-    if (used_registered_host) tona::gpu::release_registered_host_memory();
+    host_allocs.clear();
+    if (used_registered_host) {
+        tona::gpu::release_registered_host_memory();
+        used_registered_host = false;
+    }
     for (void* p : allocs) (void)hipFree(p);
+    allocs.clear();
 }
+
+Weights::~Weights() { release_all(); }
 
 DevMat Weights::mat(const TensorInfo* t) {
     if (!t) return {};
@@ -143,16 +150,21 @@ void Weights::layer(const Inkling2LoopModel& m, uint32_t il) {
 Weights::Weights(const Inkling2LoopModel& m, int vram_experts_per_layer)
     : layers(m.layers().size()),
       vram_experts(vram_experts_per_layer < 0 ? (int)m.hp().n_expert : vram_experts_per_layer) {
-    host_ptr_tables.reserve(layers.size() * 2);
-    for (uint32_t il = 0; il < layers.size(); il++) layer(m, il);
-    tok_norm = f32(m.tok_embd_norm());
-    output_norm = f32(m.output_norm());
-    output_res_query = f32(m.output_res_query());
-    output = mat(m.output());
-    tok_embd = m.tok_embd()->data;
-    if (host_bytes > 0)
-        std::fprintf(stderr, "inkling offload: %d/%d experts/layer in VRAM (%.2f GB total), %.2f GB in host RAM\n",
-                     vram_experts, (int)m.hp().n_expert, vram / 1e9, host_bytes / 1e9);
+    try {
+        host_ptr_tables.reserve(layers.size() * 2);
+        for (uint32_t il = 0; il < layers.size(); il++) layer(m, il);
+        tok_norm = f32(m.tok_embd_norm());
+        output_norm = f32(m.output_norm());
+        output_res_query = f32(m.output_res_query());
+        output = mat(m.output());
+        tok_embd = m.tok_embd()->data;
+        if (host_bytes > 0)
+            std::fprintf(stderr, "inkling offload: %d/%d experts/layer in VRAM (%.2f GB total), %.2f GB in host RAM\n",
+                         vram_experts, (int)m.hp().n_expert, vram / 1e9, host_bytes / 1e9);
+    } catch (...) {
+        release_all();
+        throw;
+    }
 }
 
 }  // namespace tona::gpu::inkling

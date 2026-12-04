@@ -211,18 +211,16 @@ Arena::~Arena() {
     }
 }
 
-// tona-server has no shutdown path: SIGINT or SIGTERM would end it without destructors. With
-// TONA_EXPERT_PROFILE_OUT both write the profile between passes (under the pass lock) and then end the process
+// With TONA_EXPERT_PROFILE_OUT, flush the profile between passes (under the pass lock) on SIGINT/SIGTERM without
+// bypassing tona-server's graceful shutdown and RAII teardown.
 void Arena::write_on_signal() {
     for (int k = 0; k < 2; k++) {
         const int sig = k ? SIGTERM : SIGINT;
-        std::signal(sig, SIG_IGN);
         dispatch_source_t src = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, (uintptr_t)sig, 0,
                                                        dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
         dispatch_source_set_event_handler(src, ^{
           std::lock_guard<std::mutex> hold(mu_);
           write_profile();
-          std::_Exit(0);
         });
         dispatch_resume(src);
         sig_src_[k] = src;  // kept: a released source no longer fires

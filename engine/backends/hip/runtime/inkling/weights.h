@@ -70,6 +70,7 @@ private:
     void* device(size_t bytes);
     const uint8_t* alloc_host_mapped(size_t bytes, void*& host_out);
     void layer(const Inkling2LoopModel& m, uint32_t il);
+    void release_all() noexcept;
 };
 
 }  // namespace tona::gpu::inkling

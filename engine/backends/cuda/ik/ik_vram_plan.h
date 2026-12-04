@@ -19,6 +19,8 @@ struct IkVramBudget {
     int64_t wanted_ctx = 0;
     int64_t native_ctx = 0;
     int n_expert = 0;
+    int64_t free_host_ram = 0;  // 0 = unchecked
+    bool can_map_host = true;
 };
 
 struct IkVramPlan {
@@ -36,6 +38,16 @@ inline int64_t fit_full_vram_ctx(const IkVramBudget& b, int64_t room, int64_t na
     if (ctx < min_ctx) return 0;
     if (b.wanted_ctx > 0 && ctx < std::min(b.wanted_ctx, native)) return 0;
     return ctx;
+}
+
+inline void check_ik_host_offload(const IkVramBudget& b, int64_t host_bytes) {
+    if (host_bytes <= 0) return;
+    if (!b.can_map_host)
+        throw std::runtime_error("CUDA inkling2_loop: GPU does not support mapped host memory for expert offload");
+    if (b.free_host_ram > 0 && host_bytes > b.free_host_ram)
+        throw std::runtime_error("CUDA inkling2_loop: offloaded experts need " + std::to_string(host_bytes >> 20) +
+                                 " MiB of host RAM, only " + std::to_string(b.free_host_ram >> 20) +
+                                 " MiB are available");
 }
 
 inline IkVramPlan plan_ik_vram(const IkVramBudget& b) {
@@ -66,7 +78,9 @@ inline IkVramPlan plan_ik_vram(const IkVramBudget& b) {
     if (b.expert_weights > 0 && b.n_expert > 0)
         vram_exp = (int)std::clamp<int64_t>((exp_room * b.n_expert) / b.expert_weights, 0, b.n_expert);
     const int64_t vram_bytes = b.n_expert > 0 ? (b.expert_weights * vram_exp) / b.n_expert : 0;
-    return {ctx, vram_exp, vram_bytes, b.expert_weights - vram_bytes};
+    const int64_t host_bytes = b.expert_weights - vram_bytes;
+    check_ik_host_offload(b, host_bytes);
+    return {ctx, vram_exp, vram_bytes, host_bytes};
 }
 
 }  // namespace tona::cuda

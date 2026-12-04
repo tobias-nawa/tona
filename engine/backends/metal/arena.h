@@ -136,7 +136,7 @@ private:
     int64_t shrink(int64_t bytes);
     int64_t grow(int64_t bytes);
     void free_block(size_t k);
-    void read_block(size_t k);
+    bool read_block(size_t k);
     void residency(id<MTLBuffer> b, bool add);
     void read_pins(size_t k);
 

@@ -22,6 +22,7 @@ struct VramBudget {
     int64_t bytes_per_pos = 0;       // global KV cache bytes per context position
     int64_t wanted_ctx = 0;          // requested context length
     int n_expert = 0;                // routed experts per physical layer (128 for Inkling-2-Mini)
+    int64_t free_host_ram = 0;       // available host RAM bytes for offloaded experts (0 = unchecked)
 };
 
 struct VramPlan {
@@ -32,6 +33,15 @@ struct VramPlan {
     size_t host_expert_bytes = 0;
     bool offload() const { return vram_experts_per_layer < n_expert; }
 };
+
+inline void check_host_ram(size_t host_bytes, int64_t free_host_ram) {
+    if (host_bytes == 0 || free_host_ram <= 0) return;
+    if ((int64_t)host_bytes > free_host_ram) {
+        throw std::runtime_error(
+            std::format("Inkling: offloaded experts need {:.1f} GiB of host RAM, only {:.1f} GiB are available",
+                        host_bytes / 1073741824.0, free_host_ram / 1073741824.0));
+    }
+}
 
 inline VramPlan plan_vram(const VramBudget& b) {
     const int64_t min_ctx = std::min<int64_t>(b.wanted_ctx, 256);
@@ -83,6 +93,7 @@ inline VramPlan plan_vram(const VramBudget& b) {
     p.vram_expert_bytes = static_cast<size_t>(q * static_cast<uint64_t>(vram_e) +
                                               (r * static_cast<uint64_t>(vram_e)) / static_cast<uint64_t>(b.n_expert));
     p.host_expert_bytes = (size_t)b.expert_weights - p.vram_expert_bytes;
+    check_host_ram(p.host_expert_bytes, b.free_host_ram);
     return p;
 }
 

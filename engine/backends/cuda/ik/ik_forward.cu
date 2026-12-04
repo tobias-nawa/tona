@@ -362,19 +362,20 @@ void IkForward::Impl::forward_body() {
 
 // The whole token as one graph: the launches are the same every token, only the data differs
 void IkForward::Impl::capture_graph(cudaGraphExec_t& exec) {
-    cudaGraph_t g = nullptr;
+    IkCapGuard guard{st, prof};
     cuda_check(cudaStreamBeginCapture(st, cudaStreamCaptureModeThreadLocal), "capture");
+    guard.active = true;
     prof.suspend(true);
     forward_body();
     prof.suspend(false);
-    cuda_check(cudaStreamEndCapture(st, &g), "capture end");
+    guard.active = false;
+    cuda_check(cudaStreamEndCapture(st, &guard.g), "capture end");
     if (env::flag("TONA_IK_PROF")) {
         size_t nodes = 0;
-        cudaGraphGetNodes(g, nullptr, &nodes);
+        cudaGraphGetNodes(guard.g, nullptr, &nodes);
         std::fprintf(stderr, "ik graph: %zu nodes per token\n", nodes);
     }
-    cuda_check(cudaGraphInstantiate(&exec, g, 0), "graph instantiate");
-    cudaGraphDestroy(g);
+    cuda_check(cudaGraphInstantiate(&exec, guard.g, 0), "graph instantiate");
 }
 
 // The embedding rows are a host lookup (the table stays in RAM) and the log-length temperatures a host formula; both go

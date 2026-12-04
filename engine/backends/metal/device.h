@@ -31,7 +31,8 @@ public:
     id<MTLDevice> dev() const { return dev_; }
     id<MTLCommandQueue> queue() const { return queue_; }
     id<MTLComputePipelineState> pipe(const std::string& name);
-    Buf floats(uint64_t n);  // shared storage, zeroed
+    Buf floats(uint64_t n);
+    void release(Buf& b);  // shared storage, zeroed
     uint64_t allocated() const { return allocated_; }
     // Before a pass (keepalive.h)
     void touch() {

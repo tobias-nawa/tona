@@ -23,8 +23,13 @@ VramPlan make_vram_plan(const Inkling2LoopModel& m, int64_t wanted, const Gguf* 
     const int64_t total_w = (int64_t)Forward::weight_bytes(m);
     const int64_t exp_w = (int64_t)Forward::expert_weight_bytes(m);
     const int64_t drf = drafter ? (int64_t)DSpark::estimate_bytes(*drafter, wanted) : 0;
+    double host_ram = backend::free_ram_bytes();
+    if (const double ram_cap = backend::ram_limit_gb(); ram_cap > 0.0) host_ram = std::min(host_ram, ram_cap * 1e9);
+    const int64_t headroom = 1024ll << 20;
+    const int64_t free_host = host_ram > (double)headroom ? (int64_t)host_ram - headroom : 1;
     return plan_vram({free_vram, backend::vram_reserve_bytes(backend::priority()), total_w - exp_w, exp_w,
-                      Forward::fixed_bytes(m), drf, Forward::bytes_per_position(m), wanted, (int)m.hp().n_expert});
+                      Forward::fixed_bytes(m), drf, Forward::bytes_per_position(m), wanted, (int)m.hp().n_expert,
+                      free_host});
 }
 
 }  // namespace

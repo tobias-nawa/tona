@@ -78,6 +78,11 @@ IkVramPlan ik_make_plan(const Inkling2LoopModel& m, const DeviceInfo& dev, int64
     b.wanted_ctx = wanted;
     b.native_ctx = (int64_t)h.native_context;
     b.n_expert = (int)h.n_expert;
+    b.can_map_host = dev.can_map_host;
+    double host_ram = backend::free_ram_bytes();
+    if (const double ram_cap = backend::ram_limit_gb(); ram_cap > 0.0) host_ram = std::min(host_ram, ram_cap * 1e9);
+    const int64_t headroom = 1024ll << 20;
+    b.free_host_ram = host_ram > (double)headroom ? (int64_t)host_ram - headroom : 1;
     return plan_ik_vram(b);
 }
 
