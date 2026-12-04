@@ -179,7 +179,19 @@ void test_security_bounds(const fs::path& dir) {
         w.save(dir / "short_arr.gguf");
         EXPECT(throws([&] { tona::Gguf((dir / "short_arr.gguf").string()); }));
     }
-    // Overflow-safe Gguf::read rejects offset + n wraparound
+    // Nested ARR of ARR exceeding remaining bytes / min_wire_size(ARR=12) is rejected
+    {
+        Writer w;
+        w.header(0, 1);
+        w.str("a");
+        w.put<uint32_t>(9);  // ARR
+        w.put<uint32_t>(9);  // ARR (min 12 bytes each)
+        w.put<uint64_t>(2);  // needs 24 bytes, file has 8
+        w.put<uint64_t>(0);
+        w.save(dir / "short_nested_arr.gguf");
+        EXPECT(throws([&] { tona::Gguf((dir / "short_nested_arr.gguf").string()); }));
+    }
+    // Overflow-safe Gguf::read accepts in-bounds reads and rejects offset + n wraparound
     {
         Writer w;
         w.header(1, 0);
@@ -191,7 +203,9 @@ void test_security_bounds(const fs::path& dir) {
         const tona::TensorInfo* t = g.find("t");
         EXPECT(t != nullptr);
         uint8_t buf[16]{};
+        g.read(*t, 0, buf, sizeof buf);
         EXPECT(throws([&] { g.read(*t, ~uint64_t{0} - 4, buf, 16); }));
+        EXPECT(throws([&] { g.read(*t, 8, buf, 16); }));
     }
 }
 

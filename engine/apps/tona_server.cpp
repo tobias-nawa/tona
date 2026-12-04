@@ -257,15 +257,11 @@ void unload_all(ServerContext& c) {
 }
 
 int check_bind_auth(const ServerOptions& opt) {
-    if (!opt.api_key.empty() || tona::server::is_loopback_bind(opt.host)) return 0;
-    if (!opt.allow_no_auth) {
-        fprintf(stderr,
-                "Error: refusing to bind non-loopback address %s without --api-key-file "
-                "(pass --allow-no-auth to override)\n",
+    if (!tona::server::bind_auth_allowed(opt.host, opt.api_key, opt.allow_no_auth)) {
+        fprintf(stderr, "Error: refusing to bind %s without --api-key-file (pass --allow-no-auth to override)\n",
                 opt.host.c_str());
         return 2;
     }
-    fprintf(stderr, "Warning: %s is reachable from outside and has no key (--allow-no-auth)\n", opt.host.c_str());
     return 0;
 }
 

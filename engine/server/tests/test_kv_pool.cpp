@@ -3,6 +3,8 @@
 #include <atomic>
 #include <cmath>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <thread>
@@ -264,6 +266,41 @@ void test_kv_pool_concurrent_access() {
     writer.join();
 }
 
+void test_disk_scan_orphans_and_warm_cache() {
+    const tona::test::TempDir dir("kv-pool-disk-cache");
+    const std::string model_path = tona::test::lc::write_tiny_bolt(dir, "tiny.gguf");
+    const std::filesystem::path cache_dir = dir.path() / "cache";
+    std::filesystem::create_directories(cache_dir);
+    std::filesystem::permissions(cache_dir, std::filesystem::perms::owner_all, std::filesystem::perm_options::replace);
+    std::ofstream(cache_dir / "stale.tmp") << "partial";
+    std::ofstream(cache_dir / "stale.park") << "parked";
+    std::ofstream(cache_dir / "keep.txt") << "note";
+
+    EnvGuard g_cache("TONA_PROMPT_CACHE", cache_dir.string().c_str());
+    const auto model = tona::load_model(model_path);
+    const tona::Tokenizer tok(model->gguf());
+    const tona::server::ChatFormat& chat = tona::server::chat_format(model->chat_family());
+    std::vector<int32_t> long_prompt(1040, 2);
+    long_prompt.back() = 3;
+    {
+        tona::test::preempt::PreemptBackend be(2, tona::test::lc::VOCAB, 2048, false);
+        tona::server::Generator gen(*model, be, nullptr, tok, chat);
+        EXPECT(!std::filesystem::exists(cache_dir / "stale.tmp"));
+        EXPECT(!std::filesystem::exists(cache_dir / "stale.park"));
+        EXPECT(std::filesystem::exists(cache_dir / "keep.txt"));
+        // First warm prefill writes to SSD; second hits has_or_pending()
+        gen.prefill_warm(long_prompt, [] { return false; });
+        gen.prefill_warm(long_prompt, [] { return false; });
+        gen.flush_disk();
+    }
+    // Fresh Generator scans the written checkpoint and loads it via load_disk_checkpoint -> make_room()
+    tona::test::preempt::PreemptBackend be2(2, tona::test::lc::VOCAB, 2048, false);
+    tona::server::Generator gen2(*model, be2, nullptr, tok, chat);
+    EXPECT(gen2.on_disk() >= 1);
+    const auto info = gen2.prefill(long_prompt);
+    EXPECT(info.reused >= 1024);
+}
+
 }  // namespace
 
 int main() {
@@ -276,5 +313,6 @@ int main() {
         test_stash_reserve_follows_policy();
         test_park_request_parks_idle_only();
         test_kv_pool_concurrent_access();
+        test_disk_scan_orphans_and_warm_cache();
     });
 }
