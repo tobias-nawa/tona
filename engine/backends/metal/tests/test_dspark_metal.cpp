@@ -312,7 +312,7 @@ void dequant_emb(const tona::Inkling2LoopModel& m, int32_t tok, float* out) {
 
 void run_plain_vs_dspark(const tona::Inkling2LoopModel& model, tona::backend::Backend& plain,
                          tona::backend::Backend& spec) {
-    const size_t V = model.hp().vocab, VR = model.hp().vocab_real;
+    const size_t VR = model.hp().vocab_real;
     const int P = 20, GEN = 40;
     std::vector<int32_t> prompt(P);
     for (int i = 0; i < P; i++) prompt[i] = (i * 7 + 1) % (int)VR;
@@ -323,13 +323,13 @@ void run_plain_vs_dspark(const tona::Inkling2LoopModel& model, tona::backend::Ba
     int32_t cur = prompt.back();
     const float* lg = plain.forward(&cur, 1);
     plain.commit(1);
-    plain_lgs.emplace_back(lg, lg + V);
+    plain_lgs.emplace_back(lg, lg + VR);
     plain_toks.push_back(argmax(lg, VR));
     for (int s = 1; s < GEN; s++) {
         cur = plain_toks.back();
         lg = plain.forward(&cur, 1);
         plain.commit(1);
-        plain_lgs.emplace_back(lg, lg + V);
+        plain_lgs.emplace_back(lg, lg + VR);
         plain_toks.push_back(argmax(lg, VR));
     }
 
@@ -340,7 +340,7 @@ void run_plain_vs_dspark(const tona::Inkling2LoopModel& model, tona::backend::Ba
     int32_t anchor = prompt.back();
     const float* slg = spec.forward(&anchor, 1);
     spec.commit(1);
-    if (std::memcmp(slg, plain_lgs[0].data(), V * 4) != 0) bit_diffs++;
+    if (std::memcmp(slg, plain_lgs[0].data(), VR * 4) != 0) bit_diffs++;
     int32_t next_tok = argmax(slg, VR);
     spec_toks.push_back(next_tok);
     int last_m = 1;
@@ -362,8 +362,8 @@ void run_plain_vs_dspark(const tona::Inkling2LoopModel& model, tona::backend::Ba
         int acc = 0;
         for (int b = 0; b < nb; b++) {
             const size_t idx = spec_toks.size();
-            if (std::memcmp(vlg + (size_t)b * V, plain_lgs[idx].data(), V * 4) != 0) bit_diffs++;
-            const int32_t t = argmax(vlg + (size_t)b * V, VR);
+            if (std::memcmp(vlg + (size_t)b * VR, plain_lgs[idx].data(), VR * 4) != 0) bit_diffs++;
+            const int32_t t = argmax(vlg + (size_t)b * VR, VR);
             spec_toks.push_back(t);
             acc++;
             next_tok = t;
