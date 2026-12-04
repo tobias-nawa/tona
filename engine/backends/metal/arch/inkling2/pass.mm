@@ -155,8 +155,10 @@ void Pass::conv_all(Dispatch& d, State& st, const PassIn& in, const ConvOp& op) 
         const InklingConvParams p{op.ch,          h_.conv, op.n_heads,       (uint32_t)s.pos,
                                   (uint32_t)s.nb, hcap_,   op.dyn ? 1u : 0u, sc};
         d.run("inkling_short_conv", {xb, hb, wb, db, yb}, p, n1(ceil_div((uint64_t)s.nb * op.ch, 256)), n1(256));
-        const uint32_t nw = std::min<uint32_t>((uint32_t)s.nb, hcap_);
-        d.run("inkling_conv_commit", {xb, hb}, p, n1(ceil_div((uint64_t)nw * op.ch, 256)), n1(256));
+        if ((uint32_t)s.nb > hcap_) {
+            const uint32_t nw = std::min<uint32_t>((uint32_t)s.nb, hcap_);
+            d.run("inkling_conv_commit", {xb, hb}, p, n1(ceil_div((uint64_t)nw * op.ch, 256)), n1(256));
+        }
     };
     if (in.n_batch == 0) {
         run_one({&st, in.pos, in.nb, 0});
@@ -236,10 +238,12 @@ void Pass::attn_inputs(Dispatch& d, const Inkling2Layer& L, const Inkling2Visit&
     const Buf in0 = ain_, in1 = ain_.at(blk_bytes), in2 = ain_.at(2u * blk_bytes);
     if (L.attn_res_query) {
         depth_mix(d, {blocks_, cur_, ain_, L.attn_res_query, n_blocks_, L.local ? 1u : 3u, nb});
-        if (L.local && v.messages) copy(d, in0, in1, d_dim * unb), copy(d, in0, in2, d_dim * unb);
+        if (L.local && v.messages)
+            d.run("inkling_copy2", {in0, in1, in2}, d_dim * unb, n1(ceil_div(d_dim * unb, 256)), n1(256));
     } else {
         copy(d, cur_, in0, d_dim * unb);
-        if (!L.local || v.messages) copy(d, cur_, in1, d_dim * unb), copy(d, cur_, in2, d_dim * unb);
+        if (!L.local || v.messages)
+            d.run("inkling_copy2", {cur_, in1, in2}, d_dim * unb, n1(ceil_div(d_dim * unb, 256)), n1(256));
     }
     if (v.messages) {
         controller(d, L.loop, 0, in0, msgs_, nb);

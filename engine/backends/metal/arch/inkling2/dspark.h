@@ -63,6 +63,7 @@ private:
     // Scratch buffers
     Buf ctx_tmp_, kv_tmp_, f_rnn_, anchor_, x_, xn_, q_, k_, v_, o_, g_, u_, h_out_, base_lg_, m_lg_;
     Buf state_, joint_in_, joint_out_, markov_, blk_max_, blk_sum_, blk_idx_, prev_tok_, out_tok_, out_prob_, cs_;
+    Buf attn_part_;
 };
 
 }  // namespace tona::metal::ink

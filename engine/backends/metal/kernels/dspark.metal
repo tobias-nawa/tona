@@ -111,6 +111,78 @@ static inline float dspark_load_kv(DsparkKvSrc S, constant DsparkAttnParams& P, 
     return simd_sum(dot);
 }
 
+// Vectorized hd=128 K/V load for DSpark Split-K attention
+struct DsparkKv4 {
+    float4 k, v;
+};
+
+static inline DsparkKv4 dspark_load_kv4(DsparkKvSrc S, constant DsparkAttnParams& P, DsparkAttnPos L) {
+    const ulong row = ulong(P.nkv) * 128u;
+    if (L.idx < L.n_ctx) {
+        const ulong p = L.first + L.idx;
+        const ulong cell = P.ring ? (p % P.ring) : p;
+        const ulong off = cell * row + ulong(L.kvh) * 128u;
+        return {float4(((device const half4*)(S.K_ctx + off))[L.lane]),
+                float4(((device const half4*)(S.V_ctx + off))[L.lane])};
+    }
+    const ulong off = ulong(L.idx - L.n_ctx) * row + ulong(L.kvh) * 128u;
+    return {((device const float4*)(S.k_blk + off))[L.lane], ((device const float4*)(S.v_blk + off))[L.lane]};
+}
+
+// Split-K non-causal block attention stage 1 (hd = 128): one threadgroup per (part, kv_head, tok)
+kernel void dspark_attend_part(device const float* q [[buffer(0)]], device const float* k_blk [[buffer(1)]],
+                               device const float* v_blk [[buffer(2)]], device const half* K_ctx [[buffer(3)]],
+                               device const half* V_ctx [[buffer(4)]], device float* part [[buffer(5)]],
+                               constant DsparkAttnParams& P [[buffer(6)]], uint3 tg [[threadgroup_position_in_grid]],
+                               uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
+    const uint part_idx = tg.x, kvh = tg.y, tok = tg.z, h = kvh * (P.nh / P.nkv) + sg;
+    const uint first = (P.win > 0u && P.pos + 1u > P.win) ? (P.pos + 1u - P.win) : 0u;
+    const uint n_ctx = P.pos > first ? (P.pos - first) : 0u;
+    const uint total = n_ctx + P.nb;
+    const uint ps = dspark_attn_part_size(total), i0 = part_idx * ps;
+    if (i0 >= total) return;
+    const uint i1 = min(total, i0 + ps);
+    const float4 q0 = ((device const float4*)(q + (ulong(tok) * P.nh + h) * 128u))[lane];
+    constexpr float LOG2E = 1.4426950408889634f;
+    float m = -INFINITY, l = 0.0f;
+    float4 a0 = float4(0.0f);
+    for (uint idx = i0; idx < i1; ++idx) {
+        const DsparkKv4 kv4 = dspark_load_kv4({K_ctx, V_ctx, k_blk, v_blk}, P, {idx, first, n_ctx, kvh, 4u, lane});
+        const float s = simd_sum(dot(q0, kv4.k)) * P.scale;
+        const float mn = max(m, s);
+        const float corr = (m == -INFINITY) ? 0.0f : fast::exp2((m - mn) * LOG2E);
+        const float w = fast::exp2((s - mn) * LOG2E);
+        l = l * corr + w;
+        a0 = a0 * corr + w * kv4.v;
+        m = mn;
+    }
+    device float* out = part + ((ulong(tok) * P.nh + h) * P.parts + part_idx) * 130u;
+    for (uint j = 0; j < 4u; ++j) out[4u * lane + j] = a0[j];
+    if (lane == 0u) out[128u] = m, out[129u] = l;
+}
+
+// Split-K non-causal block attention stage 2 (hd = 128): combines parts 0..parts-1
+kernel void dspark_attend_join(device const float* part [[buffer(0)]], device float* o [[buffer(1)]],
+                               constant DsparkAttnParams& P [[buffer(2)]], uint2 tg [[threadgroup_position_in_grid]],
+                               uint d [[thread_index_in_threadgroup]]) {
+    const uint h = tg.x, tok = tg.y;
+    const uint first = (P.win > 0u && P.pos + 1u > P.win) ? (P.pos + 1u - P.win) : 0u;
+    const uint n_ctx = P.pos > first ? (P.pos - first) : 0u;
+    const uint total = n_ctx + P.nb;
+    const uint ps = dspark_attn_part_size(total), parts = (total + ps - 1u) / ps;
+    device const float* ph = part + (ulong(tok) * P.nh + h) * P.parts * 130u;
+    constexpr float LOG2E = 1.4426950408889634f;
+    float mx = -INFINITY;
+    for (uint p = 0; p < parts; ++p) mx = max(mx, ph[p * 130u + 128u]);
+    float sum = 0.0f, acc = 0.0f;
+    for (uint p = 0; p < parts; ++p) {
+        const float w = fast::exp2((ph[p * 130u + 128u] - mx) * LOG2E);
+        sum += w * ph[p * 130u + 129u];
+        acc += w * ph[p * 130u + d];
+    }
+    o[(ulong(tok) * P.nh + h) * 128u + d] = sum > 0.0f ? acc / sum : 0.0f;
+}
+
 // Non-causal block attention: query (h, tok) attends to context [first..pos-1] + block [0..nb-1]
 kernel void dspark_attend(device const float* q [[buffer(0)]], device const float* k_blk [[buffer(1)]],
                           device const float* v_blk [[buffer(2)]], device const half* K_ctx [[buffer(3)]],
@@ -181,14 +253,15 @@ kernel void dspark_gru_update(device const float* joint [[buffer(0)]], device co
     markov[i] = m;
 }
 
-static inline float dspark_logit(device const float* base_lg, device const float* m_lg, device const float* bias,
-                                 constant DsparkPickParams& P, uint i) {
-    float v = base_lg[i] + m_lg[i] + (P.has_bias ? bias[i] : 0.0f);
-    if (P.softcap > 0.0f) v = P.softcap * tanh(v / P.softcap);
-    return v;
+static inline float dspark_raw_logit(device const float* base_lg, device const float* m_lg, device const float* bias,
+                                     constant DsparkPickParams& P, uint i) {
+    return base_lg[i] + m_lg[i] + (P.has_bias ? bias[i] : 0.0f);
 }
 
-// Parallel argmax + softmax denominator over vocab (stage 1: DSPARK_PICK_BLOCKS threadgroups of 256)
+static inline float dspark_cap(float v, float cap) { return cap > 0.0f ? cap * tanh(v / cap) : v; }
+
+// Parallel argmax + softmax denominator over vocab (stage 1: DSPARK_PICK_BLOCKS threadgroups of 256).
+// Since softcap * tanh(v / softcap) is strictly increasing, argmax runs on raw logits and tanh runs only once.
 kernel void dspark_pick_stage1(device const float* base_lg [[buffer(0)]], device const float* m_lg [[buffer(1)]],
                                device const float* bias [[buffer(2)]], device float* blk_max [[buffer(3)]],
                                device float* blk_sum [[buffer(4)]], device int* blk_idx [[buffer(5)]],
@@ -201,7 +274,7 @@ kernel void dspark_pick_stage1(device const float* base_lg [[buffer(0)]], device
     float mx = -INFINITY;
     int bi = 0;
     for (uint i = b * 256u + tid; i < P.vocab; i += stride) {
-        const float v = dspark_logit(base_lg, m_lg, bias, P, i);
+        const float v = dspark_raw_logit(base_lg, m_lg, bias, P, i);
         if (v > mx) mx = v, bi = int(i);
     }
     for (uint off = 16u; off > 0u; off >>= 1u) {
@@ -216,14 +289,74 @@ kernel void dspark_pick_stage1(device const float* base_lg [[buffer(0)]], device
         int bidx = sm_i[0];
         for (uint w = 1u; w < 8u; ++w)
             if (sm_v[w] > bv || (sm_v[w] == bv && sm_i[w] < bidx)) bv = sm_v[w], bidx = sm_i[w];
-        blk_max[b] = bv, blk_idx[b] = bidx;
+        blk_max[b] = dspark_cap(bv, P.softcap), blk_idx[b] = bidx;
     }
     threadgroup_barrier(mem_flags::mem_device);
     const float bmx = blk_max[b];
     float sum = 0.0f;
-    for (uint i = b * 256u + tid; i < P.vocab; i += stride) sum += exp(dspark_logit(base_lg, m_lg, bias, P, i) - bmx);
+    for (uint i = b * 256u + tid; i < P.vocab; i += stride)
+        sum += exp(dspark_cap(dspark_raw_logit(base_lg, m_lg, bias, P, i), P.softcap) - bmx);
     sum = tg_sum(sum, tmp, tid, sg, lane);
     if (tid == 0u) blk_sum[b] = sum;
+}
+
+static inline float dspark_bf16_dot(device const uchar* wr, device const float* x, uint rank, uint lane) {
+    float acc = 0.0f;
+    for (uint g = lane; g < rank / 8u; g += 32u) {
+        const uint4 v = *(device const uint4*)(wr + g * 16u);
+        device const float4* px = (device const float4*)(x + g * 8u);
+        const float4 wa = float4(as_type<float>(v.x << 16), as_type<float>(v.x & 0xFFFF0000u),
+                                 as_type<float>(v.y << 16), as_type<float>(v.y & 0xFFFF0000u));
+        const float4 wc = float4(as_type<float>(v.z << 16), as_type<float>(v.z & 0xFFFF0000u),
+                                 as_type<float>(v.w << 16), as_type<float>(v.w & 0xFFFF0000u));
+        acc += dot(wa, px[0]) + dot(wc, px[1]);
+    }
+    return simd_sum(acc);
+}
+
+static inline void dspark_online_add(float vc, int row, thread float& mx, thread float& sum, thread int& bi) {
+    if (vc > mx) {
+        sum = (mx == -INFINITY ? 0.0f : sum * exp(mx - vc)) + 1.0f;
+        mx = vc, bi = row;
+    } else {
+        if (vc == mx && row < bi) bi = row;
+        sum += exp(vc - mx);
+    }
+}
+
+// Fused BF16 markov_w2 matvec + base_lg + w2_bias + softcap + online-softmax stage 1:
+// Eliminates writing/reading 200K m_lg floats per draft step and runs in one single pass over markov_w2.
+kernel void dspark_markov_pick_s1(device const uchar* w2 [[buffer(0)]], device const float* markov [[buffer(1)]],
+                                  device const float* base_lg [[buffer(2)]], device const float* bias [[buffer(3)]],
+                                  device float* blk_max [[buffer(4)]], device float* blk_sum [[buffer(5)]],
+                                  device int* blk_idx [[buffer(6)]], constant DsparkPickParams& P [[buffer(7)]],
+                                  uint b [[threadgroup_position_in_grid]], uint tid [[thread_index_in_threadgroup]],
+                                  uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
+    threadgroup float sm_v[8], sm_s[8];
+    threadgroup int sm_i[8];
+    const uint stride = DSPARK_PICK_BLOCKS * 8u;
+    const ulong row_bytes = ulong(P.rank) * 2u;
+    float sg_mx = -INFINITY, sg_sum = 0.0f;
+    int sg_bi = 0;
+    for (uint row = b * 8u + sg; row < P.vocab; row += stride) {
+        const float md = dspark_bf16_dot(w2 + ulong(row) * row_bytes, markov, P.rank, lane);
+        if (lane == 0u) {
+            const float raw = base_lg[row] + md + (P.has_bias ? bias[row] : 0.0f);
+            dspark_online_add(dspark_cap(raw, P.softcap), int(row), sg_mx, sg_sum, sg_bi);
+        }
+    }
+    if (lane == 0u) sm_v[sg] = sg_mx, sm_s[sg] = sg_sum, sm_i[sg] = sg_bi;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if (tid == 0u) {
+        float bv = sm_v[0];
+        int bidx = sm_i[0];
+        for (uint w = 1u; w < 8u; ++w)
+            if (sm_v[w] > bv || (sm_v[w] == bv && sm_i[w] < bidx)) bv = sm_v[w], bidx = sm_i[w];
+        float bs = 0.0f;
+        for (uint w = 0u; w < 8u; ++w)
+            if (sm_v[w] != -INFINITY) bs += sm_s[w] * exp(sm_v[w] - bv);
+        blk_max[b] = bv, blk_sum[b] = bs, blk_idx[b] = bidx;
+    }
 }
 
 // Stage 2: reduce DSPARK_PICK_BLOCKS blocks to final (out_tok, out_prob)
@@ -233,6 +366,7 @@ kernel void dspark_pick_stage2(device const float* blk_max [[buffer(0)]], device
                                uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
     threadgroup float sm_v[8], tmp[8], gmx;
     threadgroup int sm_i[8], gidx;
+    if (tid == 0u) gmx = -INFINITY, gidx = 0;
     float mx = blk_max[tid];
     int bi = blk_idx[tid];
     for (uint off = 16u; off > 0u; off >>= 1u) {

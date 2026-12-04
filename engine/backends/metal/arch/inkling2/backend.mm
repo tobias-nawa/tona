@@ -33,9 +33,10 @@ int chunk_from_env() { return (int)std::clamp<int64_t>(env::integer("TONA_PREFIL
 const backend::PassCosts& inkling_dspark_costs() {
     static const backend::PassCosts c = [] {
         backend::PassCosts p;
-        const double dp[] = {0.0, 20.0, 28.0, 34.0, 40.0, 46.0, 52.0, 58.0, 64.0};
+        // Measured on Apple M1 Max 32 GB (research/measurements/2026-12-04-metal-inkling-dspark-opt.md)
+        const double dp[] = {0.0, 42.6, 55.0, 68.6, 76.7, 90.0, 102.0, 114.0, 126.0};
         for (int i = 0; i <= std::min(backend::BMAX, 8); i++) p.dflash_pass[i] = dp[i];
-        p.dflash_drf = 6.0;
+        p.dflash_drf = 10.0;
         p.dflash_gate = false;
         return p;
     }();

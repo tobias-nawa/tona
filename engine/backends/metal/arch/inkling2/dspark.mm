@@ -109,6 +109,7 @@ void DSpark::alloc_scratch(size_t v_alloc) {
     blk_idx_ = dev_.floats(DSPARK_PICK_BLOCKS), prev_tok_ = dev_.floats(1);
     out_tok_ = dev_.floats(kMaxBlock), out_prob_ = dev_.floats(kMaxBlock);
     cs_ = dev_.floats(C * (uint64_t)hd_);
+    attn_part_ = dev_.floats((uint64_t)kMaxBlock * (uint64_t)nh_ * DSPARK_ATTN_PARTS * 130u);
 }
 
 void DSpark::write_rope(int64_t pos0, int n) {
@@ -167,12 +168,22 @@ void DSpark::run_layer(Dispatch& d, int l, int nb, int64_t pos) {
     d.run("dspark_head_norm_rope", {k_, L.k_norm, cs_, L.K_cache},
           DsparkRopeParams{unb, (uint32_t)nkv_, (uint32_t)hd_, (uint32_t)pos, 0u, 0u, eps_}, MTLSizeMake(nkv_, nb, 1),
           n1(256));
-    const DsparkAttnParams ap{(uint32_t)nh_, (uint32_t)nkv_,
-                              (uint32_t)hd_, unb,
-                              (uint32_t)pos, L.is_swa ? (uint32_t)swa_ : 0u,
-                              L.ring,        1.0f / std::sqrt((float)hd_)};
-    d.run("dspark_attend", {q_, k_, v_, L.K_cache, L.V_cache, o_}, ap, MTLSizeMake(nb, nkv_, 1),
-          n1(32ull * (uint64_t)(nh_ / nkv_)));
+    const uint32_t win = L.is_swa ? (uint32_t)swa_ : 0u;
+    const DsparkAttnParams ap{(uint32_t)nh_, (uint32_t)nkv_,    (uint32_t)hd_,
+                              unb,           (uint32_t)pos,     win,
+                              L.ring,        DSPARK_ATTN_PARTS, 1.0f / std::sqrt((float)hd_)};
+    if (hd_ == 128) {
+        const uint32_t first = (win > 0u && (uint32_t)pos + 1u > win) ? ((uint32_t)pos + 1u - win) : 0u;
+        const uint32_t total = ((uint32_t)pos > first ? ((uint32_t)pos - first) : 0u) + unb;
+        const uint32_t ps = dspark_attn_part_size(total);
+        const uint32_t parts = (total + ps - 1u) / ps;
+        d.run("dspark_attend_part", {q_, k_, v_, L.K_cache, L.V_cache, attn_part_}, ap,
+              MTLSizeMake(parts, (uint64_t)nkv_, unb), n1(32ull * (uint64_t)(nh_ / nkv_)));
+        d.run("dspark_attend_join", {attn_part_, o_}, ap, MTLSizeMake((uint64_t)nh_, unb, 1), n1(128));
+    } else {
+        d.run("dspark_attend", {q_, k_, v_, L.K_cache, L.V_cache, o_}, ap, MTLSizeMake(nb, nkv_, 1),
+              n1(32ull * (uint64_t)(nh_ / nkv_)));
+    }
     metal::mv(d, mvc_, L.o, o_, xn_, nb);
     d.run("inkling_add", {x_, xn_, x_}, unb * ud, n1(ceil_div((uint64_t)unb * ud, 256)), n1(256));
     d.run("rms_rows", {x_, xn_, L.ffn_norm}, np, n1(nb), n1(256));
@@ -207,17 +218,25 @@ void DSpark::draft(const DsparkDraftReq& req, std::vector<int32_t>& out_tokens, 
               n1(n_draft), n1(256));
         metal::mv(d, mvc_, req.lm_head, h_out_, base_lg_, n_draft);
         const DsparkMarkovInParams mip{ur, ud, w1_bf16_};
-        const DsparkPickParams pp{(uint32_t)vocab_, 1u, softcap_};
+        const DsparkPickParams pp{(uint32_t)vocab_, 1u, ur, softcap_};
+        const bool fused_w2 = markov_w2_.kernel_type == "BF16" && (rank_ % 8) == 0;
         for (int i = 0; i < n_draft; i++) {
             const Buf prev = i == 0 ? prev_tok_ : out_tok_.at((uint64_t)(i - 1) * 4);
             d.run("dspark_markov_in", {state_, h_out_.at((uint64_t)i * ud * 4), f_rnn_, markov_w1_.w, prev, joint_in_},
                   mip, n1(ceil_div(2ull * ur + 2ull * ud, 256)), n1(256));
             metal::mv(d, mvc_, joint_proj_, joint_in_, joint_out_, 1);
             d.run("dspark_gru_update", {joint_out_, joint_bias_, state_, markov_}, ur, n1(ceil_div(ur, 256)), n1(256));
-            metal::mv(d, mvc_, markov_w2_, markov_, m_lg_, 1);
-            d.run("dspark_pick_stage1",
-                  {base_lg_.at((uint64_t)i * v_pad * 4), m_lg_, w2_bias_, blk_max_, blk_sum_, blk_idx_}, pp,
-                  n1(DSPARK_PICK_BLOCKS), n1(256));
+            if (fused_w2) {
+                d.run("dspark_markov_pick_s1",
+                      {markov_w2_.w, markov_, base_lg_.at((uint64_t)i * v_pad * 4), w2_bias_, blk_max_, blk_sum_,
+                       blk_idx_},
+                      pp, n1(DSPARK_PICK_BLOCKS), n1(256));
+            } else {
+                metal::mv(d, mvc_, markov_w2_, markov_, m_lg_, 1);
+                d.run("dspark_pick_stage1",
+                      {base_lg_.at((uint64_t)i * v_pad * 4), m_lg_, w2_bias_, blk_max_, blk_sum_, blk_idx_}, pp,
+                      n1(DSPARK_PICK_BLOCKS), n1(256));
+            }
             d.run("dspark_pick_stage2",
                   {blk_max_, blk_sum_, blk_idx_, out_tok_.at((uint64_t)i * 4), out_prob_.at((uint64_t)i * 4)}, 0u,
                   n1(1), n1(256));
