@@ -44,7 +44,7 @@ says how to fix a failed title, prior-art or pull request text check, which chec
 paths; `python3 tools/select_checks.py` gives the exact list locally), and welcomes a first contribution. It is a script
 with fixed text (`tools/pr_bot.py`), not a model, and it never runs code of your pull request.
 
-No workflow runs GPU tests, golden comparison or speed. The maintainer sets the status `gpu-golden` after
+No workflow runs GPU tests, golden comparison or speed. The maintainer sets the status `maintainer-verify` after
 `scripts/gpu-status.sh --post`.
 
 ## 2. Host code (C++ that does not run on the GPU)
@@ -66,10 +66,10 @@ No workflow runs GPU tests, golden comparison or speed. The maintainer sets the 
    Whoever changes tokens on purpose (AGENTS.md rule 3) re-records every affected reference in the same PR and names
    the commit and reason in the measurement file.
 
-### The `gpu-golden` status
+### The `maintainer-verify` status
 
 `scripts/gpu-status.sh [--post] [--head REF] [--build DIR]` runs the golden checks `tools/select_checks.py` names and,
-with `--post`, sets the commit status `gpu-golden` through `gh api` (without it, it only shows what it would set). The
+with `--post`, sets the commit status `maintainer-verify` through `gh api` (without it, it only shows what it would set). The
 description names the change class, what ran and skipped, and the real-model runs still needed, e.g. `C3: golden
 identical (server); needs: long-context run; skipped 4`. Documents get `C0`, scripts `C1`. Checks run cheapest first and
 stop at the first red; `--keep-going` runs all. `scripts/isa-diff.py` stays manual.
@@ -106,7 +106,7 @@ A pull request runs on the maintainer's desktop (CMake, scripts, GPU kernels). O
 4. **Post the status only for the sha you read.** Every push invalidates it (`strict_required_status_checks_policy`).
 
 Nobody but maintainers has write access, no GitHub App has the `statuses` permission, and no workflow gets
-`statuses: write` (`tools/gates/workflows.py`): that is what protects `gpu-golden`.
+`statuses: write` (`tools/gates/workflows.py`): that is what protects `maintainer-verify`.
 
 ### Which checks a change needs
 

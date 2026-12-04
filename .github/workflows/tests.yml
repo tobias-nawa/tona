@@ -4,7 +4,7 @@ name: tests
 # the hip-gfx1200 profile (Fedora 44, GCC 16): the engine uses C++23 and is built with -Werror, so another compiler
 # would test another program. The container image is pinned by digest; dnf installs the packages of the day inside it.
 # The unit tests run on any x86-64 CPU with AVX2 (TONA_MARCH=x86-64-v3); the default build keeps -march=znver5.
-# GPU checks cannot run on GitHub: the maintainer sets the commit status `gpu-golden` (scripts/gpu-status.sh).
+# GPU checks cannot run on GitHub: the maintainer sets the commit status `maintainer-verify` (scripts/gpu-status.sh).
 # The job names are the names the rulesets require: engine-cpu-tests, engine-sanitizers, coverage. The jobs
 # engine-macos (Apple silicon, Metal backend) and engine-windows (MSVC host engine, updater, client, and installer
 # unit tests; no GPU backend yet) and engine-windows-cuda (the CUDA backend built with MSVC and nvcc, no device) are not

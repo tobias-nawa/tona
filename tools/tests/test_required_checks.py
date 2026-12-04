@@ -5,7 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 # Posted by hand after the golden comparison (scripts/gpu-status.sh): no workflow job has this name
-COMMIT_STATUSES = {"gpu-golden"}
+COMMIT_STATUSES = {"maintainer-verify"}
 
 
 def required_checks() -> list[str]:

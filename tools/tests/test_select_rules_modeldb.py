@@ -1,5 +1,5 @@
 """data/modeldb (model records, offer data and schemas) feeds tona_offer and the offer gate, not an engine binary with a
-golden check: unit and installer tests, no GPU golden."""
+golden check: unit and installer tests, no GPU verification."""
 
 import select_rules
 

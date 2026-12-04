@@ -40,6 +40,8 @@ Change type: <!-- exactly one word: bugfix | technique | backend | refactor | no
 
 ## Checks
 
+<!-- The `maintainer-verify` status stays pending until a maintainer reviews the pull request (and runs GPU checks when engine code changes). -->
+
 - [ ] `just lint` is green (gates: file/function size, format, lint, scripts, secrets)
 - [ ] `just test` and `just test-gpu` are green on the platform above (`just test` alone when you have no GPU; say which
       checks only the maintainer can run: `python3 tools/select_checks.py`)

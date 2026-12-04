@@ -309,7 +309,7 @@ def test_the_status_script_skips_the_goldens_for_a_script_change(status_repo, tm
     ran = tmp_path / "ran"
     done = run_status(status_repo, ran, "missing", "--own")
     assert done.returncode == 0, done.stderr
-    assert "Status gpu-golden" in done.stdout and "C1: no golden check needed; skipped 5" in done.stdout
+    assert "Status maintainer-verify" in done.stdout and "C1: no golden check needed; skipped 5" in done.stdout
     assert not ran.exists()
 
 
@@ -495,6 +495,6 @@ def test_the_status_script_checks_a_pull_request_head_with_the_scripts_of_the_ba
     ran = tmp_path / "ran"
     done = run_status(status_repo, ran, "missing", "--head", head)
     assert done.returncode == 0, done.stderr
-    assert f"Status gpu-golden on {head}" in done.stdout
+    assert f"Status maintainer-verify on {head}" in done.stdout
     assert len(ran.read_text().splitlines()) == 5
     assert run_status(status_repo, ran, "missing", "--head", "nonexistent").returncode == 2
