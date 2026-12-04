@@ -369,8 +369,10 @@ namespace {
 
 bool is_zombie(uint32_t pid) {
 #ifdef __APPLE__
+    constexpr uint32_t kMacZombie = 5;  // SZOMB in XNU <sys/proc.h> (not exposed to userspace on newer macOS SDKs)
     struct proc_bsdinfo info{};
-    return proc_pidinfo(static_cast<int>(pid), PROC_PIDTBSDINFO, 0, &info, sizeof info) > 0 && info.pbi_status == SZOMB;
+    return proc_pidinfo(static_cast<int>(pid), PROC_PIDTBSDINFO, 0, &info, sizeof info) > 0 &&
+           info.pbi_status == kMacZombie;
 #else
     const std::string stat = read_file("/proc/" + std::to_string(pid) + "/stat");
     const size_t rparen = stat.rfind(')');
