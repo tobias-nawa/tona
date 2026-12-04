@@ -25,20 +25,35 @@ bool vc_runtime_present() {
 #endif
 }
 
+namespace {
+
+std::string ps_single_quote(const std::string& s) {
+    std::string out;
+    out.reserve(s.size());
+    for (const char c : s) {
+        if (c == '\'') out.push_back('\'');
+        out.push_back(c);
+    }
+    return out;
+}
+
+}  // namespace
+
 std::string vcredist_script(const std::string& file) {
     return std::format(
         "$ErrorActionPreference = 'Stop'\n"
         "$f = '{1}'\n"
         "Invoke-WebRequest -UseBasicParsing -Uri '{0}' -OutFile $f\n"
         "$s = Get-AuthenticodeSignature -FilePath $f\n"
-        "if ($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {{\n"
+        "if ($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch "
+        "'(?:^|,\\s*)O=Microsoft Corporation(?:,|$)') {{\n"
         "  Remove-Item -Force $f\n"
         "  throw 'vc_redist.x64.exe has no valid Microsoft signature; nothing was run'\n"
         "}}\n"
         "$p = Start-Process -FilePath $f -ArgumentList '/install', '/quiet', '/norestart' -Wait -PassThru\n"
         "Remove-Item -Force $f\n"
         "if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) {{ throw \"vc_redist.x64.exe exited $($p.ExitCode)\" }}\n",
-        kVcRedistUrl, file);
+        kVcRedistUrl, ps_single_quote(file));
 }
 
 Step vcredist_step(const Target& t) {

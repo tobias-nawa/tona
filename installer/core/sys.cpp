@@ -256,16 +256,8 @@ std::string narrow(const std::wstring& w) {
     return s;
 }
 
-// The command line of CreateProcess: an argument with a space, a tab or a quote (or an empty one) is quoted as it is,
-// the rest stays bare, so that cmd.exe sees its switches (/S /C) as switches
-std::wstring command_line(const std::vector<std::string>& argv) {
-    std::wstring line;
-    for (const std::string& a : argv) {
-        const bool quote_it = a.empty() || a.find_first_of(" \t\"") != std::string::npos;
-        line += (line.empty() ? L"" : L" ") + (quote_it ? L"\"" + wide(a) + L"\"" : wide(a));
-    }
-    return line;
-}
+// The command line of CreateProcess using Microsoft's CommandLineToArgvW quoting rules
+std::wstring command_line(const std::vector<std::string>& argv) { return wide(join_win_cmdline(argv)); }
 
 HANDLE open_inheritable(const std::wstring& path, DWORD access, DWORD disposition) {
     SECURITY_ATTRIBUTES sa{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
@@ -373,11 +365,35 @@ uint32_t spawn_detached(const std::vector<std::string>& argv,
     _exit(127);
 }
 
+namespace {
+
+bool is_zombie(uint32_t pid) {
+#ifdef __APPLE__
+    struct proc_bsdinfo info{};
+    return proc_pidinfo(static_cast<int>(pid), PROC_PIDTBSDINFO, 0, &info, sizeof info) > 0 && info.pbi_status == SZOMB;
+#else
+    const std::string stat = read_file("/proc/" + std::to_string(pid) + "/stat");
+    const size_t rparen = stat.rfind(')');
+    return rparen != std::string::npos && rparen + 2 < stat.size() && stat[rparen + 2] == 'Z';
+#endif
+}
+
+bool wait_dead(uint32_t pid, int wait_ms) {
+    for (int waited = 0; waited <= wait_ms; waited += 10) {
+        if (!process_alive(pid)) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    return !process_alive(pid);
+}
+
+}  // namespace
+
 bool process_alive(uint32_t pid) {
     if (pid == 0) return false;
     int st = 0;
     if (waitpid(static_cast<pid_t>(pid), &st, WNOHANG) > 0) return false;  // a child of ours that has ended
-    return kill(static_cast<pid_t>(pid), 0) == 0 || errno == EPERM;
+    if (kill(static_cast<pid_t>(pid), 0) != 0 && errno != EPERM) return false;
+    return !is_zombie(pid);
 }
 
 std::string process_name(uint32_t pid) {
@@ -393,11 +409,9 @@ std::string process_name(uint32_t pid) {
 
 bool terminate_process(uint32_t pid, int wait_ms) {
     if (kill(static_cast<pid_t>(pid), SIGTERM) != 0) return !process_alive(pid);
-    for (int waited = 0; waited <= wait_ms; waited += 10) {
-        if (!process_alive(pid)) return true;
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    }
-    return false;
+    if (wait_dead(pid, wait_ms)) return true;
+    kill(static_cast<pid_t>(pid), SIGKILL);
+    return wait_dead(pid, 5000);
 }
 
 #endif

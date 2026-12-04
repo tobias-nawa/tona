@@ -1,8 +1,16 @@
 // tona start | stop | restart | autostart with a fake systemctl, launchctl and just on PATH
 // that write down their arguments: what a release installation and a checkout run, what is shown, and what fails.
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
+
 #include <cstdlib>
 
+#include "client/commands/manage_cmd.h"
 #include "client/commands/service_cmd.h"
+#include "client/control.h"
 #include "client/tests/client_testkit.h"
 #include "core/autostart.h"
 #include "core/unit.h"
@@ -239,6 +247,34 @@ void test_layout_and_names() {
     EXPECT(!is_service_command("claude") && !is_service_command("") && !is_service_command("install-service"));
 }
 
+void test_uninstall_aborts_when_stop_fails_with_live_server() {
+    TempDir dir("service-uninstall-live");
+    const fs::path root = dir.path() / "root";
+    fs::create_directories(root / "versions/0.0.1");
+    Env env = Env::for_release(root.string());
+    env.state_dir = (dir.path() / "state").string();
+    env.conf = (dir.path() / "cfg/tona.conf").string();
+    env.port = 1;  // nothing listens on port 1; liveness comes from server.pid
+    fs::create_directories(env.state_dir);
+#ifdef _WIN32
+    std::ofstream(env.server_pid()) << _getpid() << "\n";
+#else
+    std::ofstream(env.server_pid()) << ::getpid() << "\n";
+#endif
+    struct FailingStop : Control {
+        std::string start() override { return ""; }
+        std::string stop() override { return "permission denied"; }
+        std::string restart() override { return ""; }
+        std::string download(const std::string&, const std::string&, const LineFn&) override { return ""; }
+        std::string remove(const std::string&) override { return ""; }
+    } ctl;
+    std::ostringstream out, err;
+    Io io{&out, &err, nullptr};
+    EXPECT(run_uninstall(env, ctl, {"--yes"}, io) == kExitFailed);
+    EXPECT(has(err.str(), "cannot stop the running server") && fs::exists(root / "versions/0.0.1") &&
+           fs::exists(env.server_pid()));
+}
+
 }  // namespace
 
 int main() {
@@ -255,5 +291,6 @@ int main() {
         test_checkout_goes_through_just();
 #endif
         test_layout_and_names();
+        test_uninstall_aborts_when_stop_fails_with_live_server();
     });
 }

@@ -41,9 +41,17 @@ std::string logical_dir(const std::string& arg) {
 }
 
 std::string project_of(const std::string& dir) {
-    // ${PWD##*/}: everything after the last slash, so the root directory has no name
+    // ${PWD##*/}: everything after the last slash, so the root directory has no name; strip control chars so the
+    // project name cannot inject HTTP headers (X-Tona-Project).
     const size_t slash = dir.find_last_of("/\\");
-    return slash == std::string::npos ? dir : dir.substr(slash + 1);
+    const std::string raw = slash == std::string::npos ? dir : dir.substr(slash + 1);
+    std::string clean;
+    clean.reserve(raw.size());
+    for (const char c : raw) {
+        const auto uc = static_cast<unsigned char>(c);
+        if (uc >= 0x20 && uc != 0x7f) clean.push_back(c);
+    }
+    return clean;
 }
 
 std::string conf_value(const install::Values& v, const char* key, const std::string& fallback) {
@@ -61,9 +69,10 @@ std::string read_key(const Env& env) {
     const install::Values conf = install::read_values(env.conf);
     const std::string file =
         env_or("TONA_API_KEY_FILE", conf_value(conf, "TONA_API_KEY_FILE", install::config_dir() + "/api-key"));
+    if (file.empty() || file == "none") return "local";
     std::string key = install::read_file(file);
     if (key.empty()) return "local";
-    while (!key.empty() && key.back() == '\n') key.pop_back();  // as a shell strips them from $(<file)
+    while (!key.empty() && (key.back() == '\n' || key.back() == '\r')) key.pop_back();
     return key;
 }
 
@@ -105,25 +114,19 @@ AgentSettings agent_settings(const Env& env) {
 
 namespace {
 
-std::string quote_win_arg(const std::string& arg) {
-    if (!arg.empty() && arg.find_first_of(" \t\n\v\"") == std::string::npos) return arg;
-    std::string out = "\"";
-    size_t slashes = 0;
-    for (const char c : arg) {
-        if (c == '\\') {
-            slashes++;
-        } else if (c == '"') {
-            out.append(slashes * 2 + 1, '\\');
-            out.push_back('"');
-            slashes = 0;
+bool is_cmd_meta(char c) { return std::string_view("&|<>^()!").contains(c); }
+
+std::string collapse_newlines(const std::string& s) {
+    std::string out;
+    out.reserve(s.size());
+    for (size_t i = 0; i < s.size(); i++) {
+        if (s[i] == '\r' || s[i] == '\n') {
+            if (s[i] == '\r' && i + 1 < s.size() && s[i + 1] == '\n') i++;
+            out.push_back(' ');
         } else {
-            out.append(slashes, '\\');
-            out.push_back(c);
-            slashes = 0;
+            out.push_back(s[i]);
         }
     }
-    out.append(slashes * 2, '\\');
-    out.push_back('"');
     return out;
 }
 
@@ -134,11 +137,51 @@ bool is_win_batch(const std::string& exe) {
 
 }  // namespace
 
+std::string quote_cmd_arg(const std::string& arg) {
+    std::string flat = collapse_newlines(arg);
+    const bool needs_quote = flat.empty() || flat.find_first_of(" \t\v\"&|<>^()%!;,=") != std::string::npos;
+    if (!needs_quote) return flat;
+    std::string out = "\"";
+    size_t slashes = 0;
+    bool in_quotes = true;
+    for (const char c : flat) {
+        if (c == '\\') {
+            slashes++;
+            continue;
+        }
+        if (c == '"') {
+            out.append(slashes * 2 + 1, '\\');
+            out.push_back('"');
+            slashes = 0;
+            in_quotes = !in_quotes;  // cmd.exe toggles quote state on every ", ignoring preceding backslash
+            continue;
+        }
+        out.append(slashes, '\\');
+        slashes = 0;
+        if (c == '%') {
+            out += "%%";  // prevent %VAR% expansion even inside double quotes
+        } else if ((!in_quotes && is_cmd_meta(c)) || c == '!') {
+            out.push_back('^');
+            out.push_back(c);
+        } else {
+            out.push_back(c);
+        }
+    }
+    out.append(slashes * 2, '\\');
+    out.push_back('"');
+    return out;
+}
+
 std::string build_win_cmdline(const std::string& exe, const std::vector<std::string>& args) {
-    std::string inner = quote_win_arg(exe);
-    for (const std::string& a : args) inner += " " + quote_win_arg(a);
+    if (!is_win_batch(exe)) {
+        std::string inner = install::quote_win_arg(exe);
+        for (const std::string& a : args) inner += " " + install::quote_win_arg(a);
+        return inner;
+    }
+    std::string inner = quote_cmd_arg(exe);
+    for (const std::string& a : args) inner += " " + quote_cmd_arg(a);
     // cmd.exe /d /s /c "<inner>" always strips only the outer quotes, preserving quoted paths and quoted arguments.
-    return is_win_batch(exe) ? "cmd.exe /d /s /c \"" + inner + "\"" : inner;
+    return "cmd.exe /d /s /c \"" + inner + "\"";
 }
 
 #ifdef _WIN32

@@ -1,9 +1,11 @@
 #include "client/commands/manage_cmd.h"
 
 #include <filesystem>
+#include <fstream>
 #include <ostream>
 #include <vector>
 
+#include "client/agents/agent_server.h"
 #include "core/autostart.h"
 #include "core/hw.h"
 #include "core/module.h"
@@ -60,12 +62,28 @@ void remove_unit(bool macos, std::ostream& out) {
 }
 
 #ifdef _WIN32
+bool safe_cmd_path(const std::string& p) { return !p.empty() && p.find_first_of("\"%&|<>^\r\n") == std::string::npos; }
+
 // Windows does not delete a program that runs: the files tona.exe of this very run sits in stay, and a detached cmd
 // removes them a few seconds after this process has ended (the ping is the portable sleep of cmd)
 void remove_later(const std::vector<fs::path>& paths, const fs::path& root, bool models, std::ostream& out) {
     std::string script = "ping -n 4 127.0.0.1 >NUL";
-    for (const fs::path& p : paths) script += " & rmdir /s /q \"" + install::native_path(p.string()) + "\"";
-    if (models) script += " & rmdir \"" + install::native_path(root.string()) + "\"";
+    for (const fs::path& p : paths) {
+        const std::string np = install::native_path(p.string());
+        if (!safe_cmd_path(np)) {
+            out << "could not schedule the removal of " << np << "; delete it by hand\n";
+            return;
+        }
+        script += " & rmdir /s /q \"" + np + "\"";
+    }
+    if (models) {
+        const std::string nr = install::native_path(root.string());
+        if (!safe_cmd_path(nr)) {
+            out << "could not schedule the removal of " << nr << "; delete it by hand\n";
+            return;
+        }
+        script += " & rmdir \"" + nr + "\"";
+    }
     if (!install::spawn_detached({"cmd.exe", "/S", "/C", script}, {}, "NUL")) {
         out << "could not schedule the removal of " << install::native_path(root.string()) << "; delete it by hand\n";
         return;
@@ -73,6 +91,24 @@ void remove_later(const std::vector<fs::path>& paths, const fs::path& root, bool
     out << "the program files of this run are removed a few seconds after it ends\n";
 }
 #endif
+
+bool server_still_running(const Env& env) {
+    if (server_answers(env.port)) return true;
+    std::ifstream in(env.server_pid());
+    uint32_t pid = 0;
+    return (in >> pid) && pid > 0 && install::process_alive(pid);
+}
+
+bool stop_for_uninstall(const Env& env, Control& control, Io& io) {
+    const std::string err = control.stop();
+    if (err.empty()) return true;
+    if (server_still_running(env)) {
+        *io.err << "tona: cannot stop the running server: " << err << "\n";
+        return false;
+    }
+    *io.out << "server: " << err << "\n";  // nothing to stop is fine
+    return true;
+}
 
 // Everything in the install directory except the models; with `models` also those and then the directory itself
 std::string remove_installation(const fs::path& root, bool models, [[maybe_unused]] std::ostream& out) {
@@ -129,8 +165,7 @@ int run_uninstall(const Env& env, Control& control, const std::vector<std::strin
     std::error_code ec;
     if (!models && io.ask && fs::exists(fs::path(env.models_dir), ec))
         models = io.ask("Also remove the models (" + env.models_dir + ")?");
-    if (const std::string err = control.stop(); !err.empty())
-        *io.out << "server: " << err << "\n";  // nothing to stop is fine
+    if (!stop_for_uninstall(env, control, io)) return kExitFailed;
     const std::string off = install::set_autostart(env.macos, env.root, false, false, [&](const std::string&) {});
     if (!off.empty()) *io.out << "autostart: " << off << "\n";
     remove_unit(env.background(), *io.out);
