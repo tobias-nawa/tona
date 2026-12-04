@@ -233,6 +233,7 @@ void test_audit_3a_cases() {
     hybrid.gpus.insert(hybrid.gpus.begin(), igpu);
     const in::Module* mod = in::find_module(hybrid);
     EXPECT(mod && mod->name() == "cuda");
+    if (!mod) return;
     in::PreflightInput hyb_in{&hybrid, mod, in::match_hw_class(hybrid), 8662, in::PortState::Free, true};
     const auto hyb_items = in::preflight_checks(hyb_in);
     EXPECT(find_item(hyb_items, "Runtime") && find_item(hyb_items, "Runtime")->ok);
