@@ -52,7 +52,7 @@ var (
 )
 
 const ddl = `
-CREATE TABLE jobs (
+CREATE TABLE IF NOT EXISTS jobs (
   id TEXT PRIMARY KEY,
   title TEXT NOT NULL,
   details TEXT NOT NULL DEFAULT '',
@@ -75,9 +75,9 @@ CREATE TABLE jobs (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
-CREATE INDEX jobs_due ON jobs(done, paused, due_at);
-CREATE UNIQUE INDEX jobs_source_ref ON jobs(source_ref) WHERE source_ref != '';
-CREATE TABLE meta (
+CREATE INDEX IF NOT EXISTS jobs_due ON jobs(done, paused, due_at);
+CREATE UNIQUE INDEX IF NOT EXISTS jobs_source_ref ON jobs(source_ref) WHERE source_ref != '';
+CREATE TABLE IF NOT EXISTS meta (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 ) WITHOUT ROWID;
@@ -204,11 +204,18 @@ func (s *Store) prepare() error {
 	case schemaVersion:
 		return nil
 	case 0:
-		if _, err := s.db.Exec(ddl); err != nil {
+		tx, err := s.db.Begin()
+		if err != nil {
+			return fmt.Errorf("schedule schema tx: %w", err)
+		}
+		defer func() { _ = tx.Rollback() }()
+		if _, err := tx.Exec(ddl); err != nil {
 			return fmt.Errorf("schedule schema: %w", err)
 		}
-		_, err := s.db.Exec(fmt.Sprintf("PRAGMA user_version = %d", schemaVersion))
-		return err
+		if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", schemaVersion)); err != nil {
+			return fmt.Errorf("schedule schema version: %w", err)
+		}
+		return tx.Commit()
 	default:
 		return fmt.Errorf("schedule schema version %d, want %d", v, schemaVersion)
 	}

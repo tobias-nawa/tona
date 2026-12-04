@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"time"
 )
@@ -41,6 +42,19 @@ func newID() (string, error) {
 	return hex.EncodeToString(b[:]), nil
 }
 
+func isValidTrashID(id string) bool {
+	if len(id) != 16 {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Store) loadJournal() error {
 	data, err := s.readFileMax(journalFile, 8<<20)
 	if errors.Is(err, os.ErrNotExist) {
@@ -49,7 +63,17 @@ func (s *Store) loadJournal() error {
 	if err != nil {
 		return err
 	}
-	return json.Unmarshal(data, &s.journal)
+	var entries []Entry
+	if err := json.Unmarshal(data, &entries); err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if e.Trash != "" && !isValidTrashID(e.Trash) {
+			return fmt.Errorf("journal entry %q has invalid trash id", e.ID)
+		}
+	}
+	s.journal = entries
+	return nil
 }
 
 // record appends an entry, saves the journal and drops what fell out of its size limit.
@@ -67,23 +91,44 @@ func (s *Store) record(a Actor, e Entry) (Entry, error) {
 }
 
 func (s *Store) add(e Entry) error {
-	s.journal = append(s.journal, e)
-	for len(s.journal) > MaxJournal {
-		if old := s.journal[0]; old.Trash != "" {
-			_ = s.root.RemoveAll(histTrash + "/" + old.Trash)
-		}
-		s.journal = s.journal[1:]
+	if e.Trash != "" && !isValidTrashID(e.Trash) {
+		return ErrInvalid
 	}
-	return s.saveJournal()
+	next := make([]Entry, len(s.journal)+1)
+	copy(next, s.journal)
+	next[len(s.journal)] = e
+	var dropTrash []string
+	for len(next) > MaxJournal {
+		if old := next[0]; old.Trash != "" && isValidTrashID(old.Trash) {
+			dropTrash = append(dropTrash, old.Trash)
+		}
+		next = next[1:]
+	}
+	if err := s.writeJournal(next); err != nil {
+		return err
+	}
+	s.journal = next
+	s.gen.Add(1)
+	for _, id := range dropTrash {
+		_ = s.root.RemoveAll(histTrash + "/" + id)
+	}
+	return nil
 }
 
-func (s *Store) saveJournal() error {
-	s.gen.Add(1)
-	data, err := json.Marshal(s.journal)
+func (s *Store) writeJournal(entries []Entry) error {
+	data, err := json.Marshal(entries)
 	if err != nil {
 		return err
 	}
 	return s.writeFile(journalFile, data)
+}
+
+func (s *Store) saveJournal() error {
+	if err := s.writeJournal(s.journal); err != nil {
+		return err
+	}
+	s.gen.Add(1)
+	return nil
 }
 
 // Journal returns the operations, newest first.

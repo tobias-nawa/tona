@@ -2,6 +2,7 @@ package schedule
 
 import (
 	"context"
+	"database/sql"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -185,5 +186,35 @@ func TestClockCatchUpAndPolicies(t *testing.T) {
 	clk.DismissCatchUp()
 	if clk.CatchUpSummary() != nil {
 		t.Fatal("expected nil catch-up summary after dismiss")
+	}
+}
+
+func TestOpenRecoversPartialMigrationAtVersionZero(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "partial.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Simulate an interrupted migration where DDL ran before PRAGMA user_version was committed.
+	if _, err := db.Exec(ddl); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open failed on partial schema at user_version=0: %v", err)
+	}
+	defer s.Close()
+
+	var v int
+	if err := s.db.QueryRow("PRAGMA user_version").Scan(&v); err != nil || v != schemaVersion {
+		t.Fatalf("user_version = %d (err %v), want %d", v, err, schemaVersion)
+	}
+	j := createJob(t, s, CreateInput{Title: "Recovered", DueAt: time.Now().UTC()})
+	if j.Title != "Recovered" {
+		t.Fatalf("unexpected job: %+v", j)
 	}
 }

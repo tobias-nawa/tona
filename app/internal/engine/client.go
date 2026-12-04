@@ -126,6 +126,9 @@ func (c *Client) WithModel(model string) *Client {
 
 // ReadKeyFile returns the engine key from a key file, or "" when there is none (the engine then asks for none).
 func ReadKeyFile(path string) (string, error) {
+	if path == "" || path == "none" {
+		return "", nil
+	}
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return "", nil
