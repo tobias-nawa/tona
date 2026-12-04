@@ -45,6 +45,21 @@ struct IkSlot {
 constexpr int kSideK = 0, kSideV = 1, kSideG = 2;
 constexpr int kMaxPass = kIkMaxPass;  // the buffers are sized for it by warm_up()
 
+// RAII guard for CUDA graph capture: ends capture, restores profiler, and destroys intermediate cudaGraph_t on exit.
+struct IkCapGuard {
+    cudaStream_t s;
+    IkProf& p;
+    cudaGraph_t g = nullptr;
+    bool active = false;
+    ~IkCapGuard() {
+        if (active) {
+            p.suspend(false);
+            cudaStreamEndCapture(s, &g);
+        }
+        if (g) cudaGraphDestroy(g);
+    }
+};
+
 // Split expert tensor: first vram_experts in VRAM, remainder in zero-copy mapped host RAM, indexed via ptrs[E].
 struct IkOffloadExp {
     DevBuf vram;

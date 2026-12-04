@@ -190,14 +190,19 @@ void Arena::monitor() {
         // the arena took to react to the pressure level, 2026-11-16-mac-purgeable-balloon.md); the free-RAM window
         // keeps its 250 ms
         std::this_thread::sleep_for(std::chrono::milliseconds(purge_ ? 50 : 250));
-        if (purge_) demand();
-        if (purge_ && tick % 5 != 0) continue;
-        sample_free();
-        if (purge_) read_level();
-        const double idle = now_s() - last_pass_;
-        if (idle < 1.0 || !mu_.try_lock()) continue;
-        if (!purge_) govern(false);
-        mu_.unlock();
+        try {
+            if (purge_) demand();
+            if (purge_ && tick % 5 != 0) continue;
+            sample_free();
+            if (purge_) read_level();
+            const double idle = now_s() - last_pass_;
+            if (idle < 1.0) continue;
+            std::unique_lock<std::mutex> lk(mu_, std::try_to_lock);
+            if (!lk.owns_lock()) continue;
+            if (!purge_) govern(false);
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "Metal arena: monitor error: %s\n", e.what());
+        }
     }
 }
 
@@ -263,8 +268,11 @@ int64_t Arena::grow(int64_t bytes) {
     finish_ahead();
     int64_t done = 0;
     @autoreleasepool {
-        for (size_t k = 0; k + 1 < blocks_.size() && done < bytes; k++)
-            if (!blocks_[k].buf) read_block(k), done += (int64_t)blocks_[k].bytes;
+        for (size_t k = 0; k + 1 < blocks_.size() && done < bytes; k++) {
+            if (blocks_[k].buf) continue;
+            if (!read_block(k)) break;
+            done += (int64_t)blocks_[k].bytes;
+        }
     }
     return done;
 }
@@ -292,10 +300,10 @@ void Arena::free_block(size_t k) {
     held_ -= (int64_t)b.bytes;
 }
 
-void Arena::read_block(size_t k) {
+bool Arena::read_block(size_t k) {
     ArenaBlock& b = blocks_[k];
     b.buf = [dev_->dev() newBufferWithLength:b.bytes options:MTLResourceStorageModeShared];
-    if (!b.buf) throw std::runtime_error("Metal arena: cannot allocate a block again");
+    if (!b.buf) return false;
     b.vol = false;
     held_ += (int64_t)b.bytes;
     residency(b.buf, true);
@@ -303,9 +311,16 @@ void Arena::read_block(size_t k) {
     if (b.at >= cache_at_) {
         for (size_t i = 0; i < coff_.size(); i++)
             if (in(coff_[i])) cexp_[i] = -1, ctick_[i] = 0;
-        return;
+        return true;
     }
-    read_pins(k);
+    try {
+        read_pins(k);
+    } catch (const std::exception& e) {
+        free_block(k);
+        std::fprintf(stderr, "Metal arena: read_block failed: %s\n", e.what());
+        return false;
+    }
+    return true;
 }
 
 void Arena::read_pins(size_t k) {

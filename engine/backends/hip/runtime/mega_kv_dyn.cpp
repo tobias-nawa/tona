@@ -106,7 +106,8 @@ GrowthPlan scan_growth(const std::vector<SeqBuf>& bufs, const KvVmmArena& vmm, i
     return p;
 }
 
-size_t commit_vmm_slot(std::vector<SeqBuf>& bufs, KvVmmArena& vmm, int s, int64_t needed_pos) {
+size_t commit_vmm_slot(std::vector<SeqBuf>& bufs, KvVmmArena& vmm, int s, int64_t needed_pos, size_t& vram_total,
+                       SeqHost& host) {
     size_t added = 0;
     for (SeqBuf& b : bufs) {
         if (b.kind != backend::SlotBufKind::VmmDevice || b.vmm_id[s] < 0) continue;
@@ -114,17 +115,32 @@ size_t commit_vmm_slot(std::vector<SeqBuf>& bufs, KvVmmArena& vmm, int s, int64_
         const size_t delta = vmm.ensure_committed(b.vmm_id[s], req);
         if (delta == 0) continue;
         b.cur_bytes[s] = vmm.committed(b.vmm_id[s]);
+        vram_total += delta;
+        if (s > 0) host.vram_bytes += delta;
         added += delta;
     }
     return added;
 }
 
-size_t grow_host_slot(std::vector<SeqBuf>& bufs, int s, int64_t needed_pos, int64_t live, int64_t step_init) {
+struct HostGrowReq {
+    int s;
+    int64_t needed_pos, live, step_init;
+};
+
+size_t grow_host_slot(std::vector<SeqBuf>& bufs, const HostGrowReq& req, size_t& pin_total, SeqHost& host,
+                      bool& grew_any) {
     size_t added = 0;
     for (SeqBuf& b : bufs) {
         if (b.kind != backend::SlotBufKind::SteppedHost) continue;
-        const int64_t need_cells = b.geo.cells_for_pos(needed_pos);
-        if (need_cells > b.cap_cells[s]) added += grow_one_stepped_host(b, s, need_cells, live, step_init);
+        const int64_t need_cells = b.geo.cells_for_pos(req.needed_pos);
+        if (need_cells <= b.cap_cells[req.s]) continue;
+        const size_t delta = grow_one_stepped_host(b, req.s, need_cells, req.live, req.step_init);
+        grew_any = true;
+        if (req.s > 0) {
+            pin_total += delta;
+            host.pin_bytes += delta;
+        }
+        added += delta;
     }
     return added;
 }
@@ -177,26 +193,15 @@ int64_t live_pos_of(const SeqHost& h, const LivePosInput& cur, bool is_cur) {
     return compute_live_pos({h.pos, h.snap_pos, h.snap_valid, cur.mtp_on, h.mtp});
 }
 
-void add_slot_vram(size_t& total, SeqHost& h, int s, size_t delta) {
-    total += delta;
-    if (s > 0) h.vram_bytes += delta;
-}
-
 void sub_slot_vram(size_t& total, SeqHost& h, int s, size_t freed) {
-    total -= freed;
-    if (s > 0) h.vram_bytes -= freed;
-}
-
-void add_slot_pin(size_t& total, SeqHost& h, int s, size_t delta) {
-    if (s <= 0) return;
-    total += delta;
-    h.pin_bytes += delta;
+    total = total > freed ? total - freed : 0;
+    if (s > 0) h.vram_bytes = h.vram_bytes > freed ? h.vram_bytes - freed : 0;
 }
 
 void sub_slot_pin(size_t& total, SeqHost& h, int s, size_t freed) {
     if (s <= 0) return;
-    total -= freed;
-    h.pin_bytes -= freed;
+    total = total > freed ? total - freed : 0;
+    h.pin_bytes = h.pin_bytes > freed ? h.pin_bytes - freed : 0;
 }
 
 }  // namespace
@@ -226,21 +231,25 @@ void Mega::ensure_kv_capacity(int s, int64_t needed_pos) {
     if (!plan.need_host && plan.vmm_need == 0) return;
 
     size_t vmm_added = 0;
-    if (plan.vmm_need > 0) {
-        make_room_for_slot(plan.vmm_need);
-        vmm_added = commit_vmm_slot(seq_bufs_, kv_vmm_, s, needed_pos);
-        add_slot_vram(vram_, seq_host_[s], s, vmm_added);
-    }
-
     size_t host_added = 0;
-    if (plan.need_host) {
-        prefetch_drain();
-        HIPCHECK(hipDeviceSynchronize());
-        const LivePosInput cur_in{pos_, snap_pos_, snap_valid_, mtp_on_, mtrk_};
-        host_added =
-            grow_host_slot(seq_bufs_, s, needed_pos, live_pos_of(seq_host_[s], cur_in, s == cur_slot_), kv_step_init_);
-        add_slot_pin(pin_bytes_, seq_host_[s], s, host_added);
-        if (host_added > 0) repatch_slot(s);
+    bool host_grew = false;
+    try {
+        if (plan.vmm_need > 0) {
+            make_room_for_slot(plan.vmm_need);
+            vmm_added = commit_vmm_slot(seq_bufs_, kv_vmm_, s, needed_pos, vram_, seq_host_[s]);
+        }
+        if (plan.need_host) {
+            prefetch_drain();
+            HIPCHECK(hipDeviceSynchronize());
+            const LivePosInput cur_in{pos_, snap_pos_, snap_valid_, mtp_on_, mtrk_};
+            const HostGrowReq req{s, needed_pos, live_pos_of(seq_host_[s], cur_in, s == cur_slot_), kv_step_init_};
+            host_added = grow_host_slot(seq_bufs_, req, pin_bytes_, seq_host_[s], host_grew);
+            if (host_grew) repatch_slot(s);
+        }
+    } catch (...) {
+        if (host_grew) repatch_slot(s);
+        sync_kv_pool();
+        throw;
     }
 
     if ((vmm_added > 0 || host_added > 0) && env::text("TONA_VRAM_LOG"))

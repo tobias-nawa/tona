@@ -94,6 +94,34 @@ void test_insufficient_vram_throws() {
     expect(threw_kv, "VRAM with < 2048 tokens of KV room throws clean runtime_error");
 }
 
+void test_host_offload_guards() {
+    auto b_ok = inkling_budget(7.5, 512, 8192, true);
+    b_ok.free_host_ram = 12 * kGiB;
+    const auto p = tona::cuda::plan_ik_vram(b_ok);
+    expect(p.host_expert_bytes > 0 && p.host_expert_bytes <= b_ok.free_host_ram,
+           "8 GB + 12 GiB free host RAM succeeds");
+
+    bool threw_ram = false;
+    try {
+        auto b_low = inkling_budget(7.5, 512, 8192, true);
+        b_low.free_host_ram = 1 * kGiB;
+        (void)tona::cuda::plan_ik_vram(b_low);
+    } catch (const std::runtime_error&) {
+        threw_ram = true;
+    }
+    expect(threw_ram, "8 GB with insufficient host RAM throws actionable error");
+
+    bool threw_map = false;
+    try {
+        auto b_nomap = inkling_budget(7.5, 512, 8192, true);
+        b_nomap.can_map_host = false;
+        (void)tona::cuda::plan_ik_vram(b_nomap);
+    } catch (const std::runtime_error&) {
+        threw_map = true;
+    }
+    expect(threw_map, "offload on GPU without mapped host memory throws actionable error");
+}
+
 }  // namespace
 
 int main() {
@@ -102,6 +130,7 @@ int main() {
         test_12gb_offload_dspark();
         test_8gb_offload_dspark();
         test_insufficient_vram_throws();
+        test_host_offload_guards();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "test_inkling_cuda_plan: unexpected exception: %s\n", e.what());
         return 1;

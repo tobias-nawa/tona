@@ -74,6 +74,23 @@ void test_insufficient_vram_throws() {
     expect(threw, "2.5 GB VRAM throws clean error when dense weights + state do not fit");
 }
 
+void test_host_ram_budget() {
+    auto b_ok = inkling_budget(8.0, 1.07, 8192, true);
+    b_ok.free_host_ram = 12ll * 1024 * 1024 * 1024;
+    const VramPlan p = tona::gpu::inkling::plan_vram(b_ok);
+    expect(p.offload() && (int64_t)p.host_expert_bytes <= b_ok.free_host_ram, "8 GB + 12 GiB free host RAM succeeds");
+
+    bool threw = false;
+    try {
+        auto b_low = inkling_budget(8.0, 1.07, 8192, true);
+        b_low.free_host_ram = 1ll * 1024 * 1024 * 1024;
+        (void)tona::gpu::inkling::plan_vram(b_low);
+    } catch (const std::runtime_error&) {
+        threw = true;
+    }
+    expect(threw, "8 GB with insufficient host RAM throws actionable error");
+}
+
 }  // namespace
 
 int main() {
@@ -82,6 +99,7 @@ int main() {
         test_12gb_offload_dspark();
         test_8gb_offload_dspark();
         test_insufficient_vram_throws();
+        test_host_ram_budget();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "test_inkling_vram_plan: unexpected exception: %s\n", e.what());
         return 1;

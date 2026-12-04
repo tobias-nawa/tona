@@ -151,6 +151,20 @@ Buf Device::floats(uint64_t n) {
     return {b, 0};
 }
 
+void Device::release(Buf& b) {
+    if (!b.b) return;
+    const uint64_t bytes = b.b.length;
+    if (own_) {
+        if (@available(macOS 15.0, *)) {
+            id<MTLResidencySet> s = own_;
+            [s removeAllocation:b.b];
+            [s commit];
+        }
+    }
+    allocated_ = allocated_ > bytes ? allocated_ - bytes : 0;
+    b = {};
+}
+
 void Dispatch::run_raw(const std::string& kernel, std::initializer_list<Buf> bufs, const void* params, size_t bytes,
                        MTLSize grid, MTLSize tg) {
     [enc setComputePipelineState:dev.pipe(kernel)];

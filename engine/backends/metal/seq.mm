@@ -83,16 +83,26 @@ bool ensure_seq_kv(Device& dev, SeqState& s, const Hparams& h, int64_t needed_po
     const uint64_t kv_bytes = (uint64_t)keep * h.n_head_kv * h.head_dim * 4;
     const uint64_t raw_bytes = (uint64_t)keep * h.idx_dim * 4;
     const uint64_t pool_bytes = backend::snap_pool_rows(keep, h.idx_block) * h.idx_dim * 4;
+    std::vector<QsaBufs> next;
+    next.reserve(s.kv_k.size());
+    try {
+        for (size_t i = 0; i < s.kv_k.size(); i++) next.push_back(alloc_qsa_bufs(dev, h, new_cap));
+    } catch (...) {
+        for (QsaBufs& b : next) dev.release(b.k), dev.release(b.v), dev.release(b.raw), dev.release(b.pool);
+        throw;
+    }
     for (size_t i = 0; i < s.kv_k.size(); i++) {
-        QsaBufs b = alloc_qsa_bufs(dev, h, new_cap);
-        copy_prefix(s.kv_k[i], b.k, kv_bytes);
-        copy_prefix(s.kv_v[i], b.v, kv_bytes);
-        copy_prefix(s.idx_raw[i], b.raw, raw_bytes);
-        copy_prefix(s.idx_pool[i], b.pool, pool_bytes);
-        s.kv_k[i] = std::move(b.k);
-        s.kv_v[i] = std::move(b.v);
-        s.idx_raw[i] = std::move(b.raw);
-        s.idx_pool[i] = std::move(b.pool);
+        copy_prefix(s.kv_k[i], next[i].k, kv_bytes);
+        copy_prefix(s.kv_v[i], next[i].v, kv_bytes);
+        copy_prefix(s.idx_raw[i], next[i].raw, raw_bytes);
+        copy_prefix(s.idx_pool[i], next[i].pool, pool_bytes);
+    }
+    for (size_t i = 0; i < s.kv_k.size(); i++) {
+        dev.release(s.kv_k[i]), dev.release(s.kv_v[i]), dev.release(s.idx_raw[i]), dev.release(s.idx_pool[i]);
+        s.kv_k[i] = std::move(next[i].k);
+        s.kv_v[i] = std::move(next[i].v);
+        s.idx_raw[i] = std::move(next[i].raw);
+        s.idx_pool[i] = std::move(next[i].pool);
     }
     s.kv_cap = new_cap;
     return true;
@@ -101,13 +111,21 @@ bool ensure_seq_kv(Device& dev, SeqState& s, const Hparams& h, int64_t needed_po
 bool shrink_seq_kv(Device& dev, SeqState& s, const Hparams& h, int64_t max_ctx) {
     const int64_t init_cap = backend::kv_step_init(max_ctx, kv_step_init_env());
     if (s.kv_cap <= init_cap || s.kv_k.empty()) return false;
+    std::vector<QsaBufs> next;
+    next.reserve(s.kv_k.size());
+    try {
+        for (size_t i = 0; i < s.kv_k.size(); i++) next.push_back(alloc_qsa_bufs(dev, h, init_cap));
+    } catch (...) {
+        for (QsaBufs& b : next) dev.release(b.k), dev.release(b.v), dev.release(b.raw), dev.release(b.pool);
+        throw;
+    }
     for (size_t i = 0; i < s.kv_k.size(); i++) {
-        QsaBufs b = alloc_qsa_bufs(dev, h, init_cap);
-        zero(b.k), zero(b.v), zero(b.raw), zero(b.pool);
-        s.kv_k[i] = std::move(b.k);
-        s.kv_v[i] = std::move(b.v);
-        s.idx_raw[i] = std::move(b.raw);
-        s.idx_pool[i] = std::move(b.pool);
+        zero(next[i].k), zero(next[i].v), zero(next[i].raw), zero(next[i].pool);
+        dev.release(s.kv_k[i]), dev.release(s.kv_v[i]), dev.release(s.idx_raw[i]), dev.release(s.idx_pool[i]);
+        s.kv_k[i] = std::move(next[i].k);
+        s.kv_v[i] = std::move(next[i].v);
+        s.idx_raw[i] = std::move(next[i].raw);
+        s.idx_pool[i] = std::move(next[i].pool);
     }
     s.kv_cap = init_cap;
     return true;

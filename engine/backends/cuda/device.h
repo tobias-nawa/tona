@@ -84,11 +84,15 @@ public:
     ~PinnedBuf() { reset(); }
     PinnedBuf(const PinnedBuf&) = delete;
     PinnedBuf& operator=(const PinnedBuf&) = delete;
-    PinnedBuf(PinnedBuf&& o) noexcept : ptr_(std::exchange(o.ptr_, nullptr)), bytes_(std::exchange(o.bytes_, 0)) {}
+    PinnedBuf(PinnedBuf&& o) noexcept
+        : ptr_(std::exchange(o.ptr_, nullptr)),
+          dev_ptr_(std::exchange(o.dev_ptr_, nullptr)),
+          bytes_(std::exchange(o.bytes_, 0)) {}
     PinnedBuf& operator=(PinnedBuf&& o) noexcept {
         if (this != &o) {
             reset();
             ptr_ = std::exchange(o.ptr_, nullptr);
+            dev_ptr_ = std::exchange(o.dev_ptr_, nullptr);
             bytes_ = std::exchange(o.bytes_, 0);
         }
         return *this;
