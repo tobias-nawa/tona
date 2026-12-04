@@ -81,6 +81,26 @@ void test_models_no_color() {
     }
 }
 
+// Unified memory TooLarge rows format the Apple memory tier across all size buckets
+void test_models_unified_too_large() {
+    UiState s = state("status-decode.json");
+    s.tab = Tab::Models, s.filter.fits_only = false, s.width = 132, s.height = 32;
+    s.offer.fits_by_class = true, s.ram_total_gb = 8, s.vram_total_gb = 6;
+    s.offer.tasks = {{"coding", "Coding", false}};
+    s.offer.cards.clear(), s.catalog.clear(), s.loaded_id.clear();
+    const double sizes[] = {10.0, 14.0, 20.0, 28.0, 40.0, 60.0};
+    for (size_t i = 0; i < std::size(sizes); i++) {
+        const std::string id = "big-" + std::to_string(i);
+        ModelCard c = card(id, "Big " + std::to_string(i), sizes[i], {"Python"});
+        c.tasks = {"coding"};
+        s.offer.cards.push_back(c);
+        s.catalog.push_back(info(id, id + ".gguf", false));
+    }
+    const std::string t = plain(render(s));
+    for (const char* need : {"needs 16 GB", "needs 24 GB", "needs 32 GB", "needs 48 GB", "needs 64 GB", "needs 96 GB"})
+        EXPECT(has(t, need));
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -89,5 +109,6 @@ int main(int argc, char** argv) {
         test_models_page_many();
         test_models_page_wide();
         test_models_no_color();
+        test_models_unified_too_large();
     });
 }

@@ -49,6 +49,7 @@ struct Check {
 bool toolchain_needed(bool release, const install::Module* module);
 
 Facts gather_facts(const Env& env, const install::Settings& s);
+void apply_hw_facts(const install::Hardware& h, Facts& f);
 std::vector<Check> run_checks(const Facts& f);
 using install::probe_port;
 

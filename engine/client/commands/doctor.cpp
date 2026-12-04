@@ -35,6 +35,16 @@ bool toolchain_needed(bool release, const install::Module* module) {
     return !release && module && module->name().starts_with("hip-");
 }
 
+void apply_hw_facts(const install::Hardware& h, Facts& f) {
+    f.ram_total_gb = (double)h.ram_total / 1e9;
+    f.unified_memory = h.os == "macos";
+    for (const install::Gpu& g : h.gpus)
+        if (!g.integrated) {
+            f.vram_total_gb = std::max(f.vram_total_gb, (double)g.vram_total / 1e9);
+            if (g.vendor == "Apple") f.unified_memory = true;
+        }
+}
+
 Facts gather_facts(const Env& env, const install::Settings& s) {
     Facts f;
     f.release = env.release;
@@ -55,13 +65,7 @@ Facts gather_facts(const Env& env, const install::Settings& s) {
     f.profile_exists = fs::exists(f.profile_path);
     f.port = s.port, f.port_state = probe_port(s.port);
     f.unit_state = unit_state();
-    f.ram_total_gb = (double)h.ram_total / 1e9;
-    f.unified_memory = h.os == "macos";
-    for (const install::Gpu& g : h.gpus)
-        if (!g.integrated) {
-            f.vram_total_gb = std::max(f.vram_total_gb, (double)g.vram_total / 1e9);
-            if (g.vendor == "Apple") f.unified_memory = true;
-        }
+    apply_hw_facts(h, f);
     f.ram_limit_gb = s.ram_gb, f.vram_limit_gb = s.vram_gb;
     f.key_needed = s.api_key;
     f.key_path = install::config_dir() + "/api-key";

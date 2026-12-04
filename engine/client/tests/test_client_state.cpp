@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <fstream>
 
+#include "client/commands/doctor.h"
 #include "client/history.h"
 #include "client/settings.h"
 #include "client/tests/client_testkit.h"
@@ -398,6 +399,17 @@ static void test_offer_on_a_mac() {
     EXPECT(ornith && ornith->decode_tok_s > 0 && ornith->decode_tok_s_hi > ornith->decode_tok_s);
     EXPECT(ornith && ornith->speed_basis == Basis::Provisional && ornith->decode_tok_s_hi < 95.5);
     EXPECT(build_offer(nullptr).cards.size() == o.cards.size());
+
+    // Unmeasured Mac chip clears PC rates to Basis::None rather than leaking RX 9060 XT numbers
+    h.cpu = "Apple Unknown", h.gpus[0].arch = "apple-unknown";
+    const Offer unk = build_offer(&h);
+    const ModelCard* unk_ornith = unk.find("ornith-1.5-35b-a3b");
+    EXPECT(unk_ornith && unk_ornith->decode_tok_s == 0 && unk_ornith->speed_basis == Basis::None);
+
+    // Doctor hardware facts: Apple GPU marks unified memory and records VRAM
+    Facts f;
+    apply_hw_facts(h, f);
+    EXPECT(f.unified_memory && f.vram_total_gb > 20.0);
 }
 
 static void test_offer_from_data() {
