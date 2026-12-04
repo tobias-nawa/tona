@@ -2,16 +2,16 @@
 
 How a release is built, checked, signed and published, and how the signing keys are kept.
 
-A tag `vX.Y.Z` starts `.github/workflows/release.yml`: it builds Linux ROCm assets in the pinned Fedora 44 container, Linux CUDA assets on Ubuntu 24.04 (`glibc 2.39`), macOS
+A tag `vX.Y.Z` starts `.github/workflows/release.yml`: it builds Linux ROCm assets in the pinned Ubuntu 24.04 container (`glibc 2.39`, `g++-14`), Linux CUDA assets on Ubuntu 24.04 (`glibc 2.39`), macOS
 assets on a macOS runner and Windows assets on a Windows runner (`build`, `build-linux-cuda`, `build-macos`, `build-windows`), joins the manifests (`manifest`, `scripts/release-merge.sh`), attests
-every asset and creates a **draft** release. The workflow has no secrets and cannot sign or publish. The maintainer
+every asset and creates a **draft** release. No secrets are required (optional `APPLE_*` secrets enable macOS Developer ID signing and notarization); the workflow cannot sign the manifest or publish. The maintainer
 checks the draft locally, signs `manifest.json` with minisign and publishes (`scripts/release-sign.sh`); `tona` trusts
 that signature, the attestation is the second proof.
 
 ## Assets and install layout
 
 Every file is its own asset; `manifest.json` maps each to its path and platform (`linux-x86_64-gfx1200`, `linux-x86_64-cuda`, `macos-arm64`,
-`windows-x86_64-cuda`, `any`).
+`windows-x86_64`, `windows-x86_64-cuda`, `any`).
 
 Linux ROCm (`linux-x86_64-gfx1200`, built by `scripts/release-build.sh`):
 
@@ -29,12 +29,12 @@ Linux CUDA (`linux-x86_64-cuda`, built on Ubuntu 24.04 `glibc 2.39` by `scripts/
 
 | Asset | Path in the manifest | Notes |
 |---|---|---|
-| `linux-x86_64-cuda-tona-server` | `bin/tona-server` | CUDA backend, fatbinary for `sm_80`, `sm_89`, `sm_120`, `cudart_static` linked in |
+| `linux-x86_64-cuda-tona-server` | `bin/tona-server` | CUDA backend, fatbinary for `sm_80`, `sm_86`, `sm_89`, `sm_120`, `cudart_static` linked in |
 | `linux-x86_64-cuda-tona` | `bin/tona` | installed `tona` binary for NVIDIA CUDA (`tona update` stays on `linux-x86_64-cuda`) |
 | `linux-x86_64-tona` | (not in the manifest) | unified Linux entry-point download for AMD and NVIDIA (byte-identical copy of `linux-x86_64-cuda-tona`, built on Ubuntu 24.04 `glibc 2.39`, links neither ROCm nor CUDA; attested, hashed in `SHA256SUMS`, and checked byte-equal in `scripts/release-sign.sh`) |
 | `linux-x86_64-cuda-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, and the NVIDIA CUDA runtime notice |
 
-macOS (Apple silicon, macOS 15+, experimental): prefix `macos-arm64-`, built by `scripts/release-build-macos.sh`.
+macOS (Apple silicon, macOS 15+): prefix `macos-arm64-`, built by `scripts/release-build-macos.sh`.
 
 | Asset | Path | Notes |
 |---|---|---|
@@ -44,13 +44,15 @@ macOS (Apple silicon, macOS 15+, experimental): prefix `macos-arm64-`, built by 
 | `macos-arm64-tona` | `bin/tona` | OpenSSL linked statically |
 | `macos-arm64-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, libomp, OpenSSL |
 
-Windows (x86-64, NVIDIA CUDA, compute capability 8.0+, experimental): prefix `windows-x86_64-cuda-`, platform
-`windows-x86_64-cuda`, built by `scripts/release-build-windows.sh` (Git Bash on a Windows runner).
+Windows (x86-64, NVIDIA CUDA, compute capability 8.0+): prefixes `windows-x86_64-` (unified entry-point and CPU build) and `windows-x86_64-cuda-` (CUDA server), built by `scripts/release-build-windows.sh` (Git Bash on a Windows runner).
 
 | Asset | Path | Notes |
 |---|---|---|
-| `windows-x86_64-cuda-tona-server.exe` | `bin/tona-server.exe` | CUDA backend, fatbinary for sm_80, sm_89, sm_120; the manifest check requires this name |
-| `windows-x86_64-cuda-tona.exe` | `bin/tona.exe` | setup, control centre, updater; OpenSSL linked statically |
+| `windows-x86_64-tona.exe` | `bin/tona.exe` | unified Windows entry-point download (auto-detects NVIDIA GPU and installs `windows-x86_64-cuda`); OpenSSL linked statically |
+| `windows-x86_64-tona-server.exe` | `bin/tona-server.exe` | CPU reference server (`windows-x86_64`) |
+| `windows-x86_64-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, OpenSSL, and Visual C++ runtime notice |
+| `windows-x86_64-cuda-tona-server.exe` | `bin/tona-server.exe` | CUDA backend, fatbinary for `sm_80`, `sm_86`, `sm_89`, `sm_120`; the manifest check requires this name |
+| `windows-x86_64-cuda-tona.exe` | `bin/tona.exe` | installed `tona.exe` for NVIDIA CUDA; OpenSSL linked statically |
 | `windows-x86_64-cuda-tona-LICENSES.txt` | `bin/tona-LICENSES.txt` | Tona, vendored code, OpenSSL, notes on the CUDA runtime and the Visual C++ runtime |
 
 The Mac has no `runtime/`, and neither has Windows. When no Apple Developer ID secrets are configured, macOS programs are
@@ -198,7 +200,7 @@ computed from the log since the last `vX.Y.Z` tag.
    your editor. Anything you did not make yourself: do not sign.
 5. **Test.** Install the draft into a scratch `~/.local/share/tona`, start `tona-server`, run `scripts/golden.sh compare`.
    On a Mac: `macos-arm64-tona`, `tona start`, one request (Metal library found, no Homebrew path left). On Windows (clean
-   user, no CUDA Toolkit): `windows-x86_64-cuda-tona.exe`, setup, `tona start`, one request, `tona status`.
+   user, no CUDA Toolkit): `windows-x86_64-tona.exe`, setup, `tona start`, one request, `tona status`.
 6. **Sign and publish:** `scripts/release-sign.sh vX.Y.Z --seq N` (`--expires-days D` default 180, `--severity
    security`). It checks attestations, hashes and `seq`, writes `manifest.json`, asks for the key password, verifies
    against the key compiled into `tona`, uploads, asks again, publishes and verifies the published files.

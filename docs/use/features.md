@@ -89,7 +89,7 @@ Technical details live in [how-it-works.md](../how-it-works.md#how-the-engine-co
   ([measurement.md](../contribute/measurement.md), [testing.md](../contribute/testing.md)); unit tests without model and GPU (`just test`),
   sanitizers, coverage floor and fuzzers.
 - Backend blueprint and one page per candidate platform ([blueprint.md](../backends/blueprint.md), [backends/](../backends/)).
-- macOS (Metal) and NVIDIA (CUDA, Linux and Windows): experimental backends running the launch models
+- macOS (Apple Metal) and NVIDIA (CUDA on Linux and Windows): native GPU backends running all six launch models
   ([macos.md](macos.md), [windows.md](windows.md), [cuda.md](../backends/cuda.md)).
 - Browser app (`tona-app`) and document parser (`tona-parse`, PDFium): in development ([app/README.md](../../app/README.md)).
 - Weekly paper scan with a coverage ledger ([research/papers.md](../../research/papers.md)).

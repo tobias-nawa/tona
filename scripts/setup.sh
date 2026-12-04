@@ -57,7 +57,7 @@ fi
 say "Code gates: pre-commit into work/venv-tools (pinned in tools/gates/requirements.txt)"
 TOOLS=work/venv-tools
 [ -x $TOOLS/bin/python ] || python3 -m venv $TOOLS
-$TOOLS/bin/pip install --quiet -r tools/gates/requirements.txt
+$TOOLS/bin/pip install --quiet --require-hashes -r tools/gates/requirements.txt
 # Hook tools (ruff, clang-format, shellcheck, lizard, gitleaks) are fetched by pre-commit on first use, pinned
 # in .pre-commit-config.yaml. Skipped outside a git checkout. Hooks are shared by all worktrees of the repository.
 if [ -e .git ]; then $TOOLS/bin/pre-commit install; fi

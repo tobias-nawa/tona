@@ -6,6 +6,7 @@
 # Instructions that agents load as their own: only the maintainer changes them, and reads the raw bytes
 AGENTS.md                                  @tobias-nawa
 CLAUDE.md                                  @tobias-nawa
+/GEMINI.md                                 @tobias-nawa
 SKILL.md                                   @tobias-nawa
 /.claude/                                  @tobias-nawa
 /.agents/                                  @tobias-nawa
@@ -52,6 +53,9 @@ SKILL.md                                   @tobias-nawa
 #   /engine/backends/<name>/               @<owner>
 #   /engine/backends/<name>/AGENTS.md      @tobias-nawa
 #   /engine/backends/<name>/CLAUDE.md      @tobias-nawa
+/engine/backends/cuda/                     @tobias-nawa
+/engine/backends/cuda/AGENTS.md            @tobias-nawa
+/engine/backends/cuda/CLAUDE.md            @tobias-nawa
 /engine/backends/metal/                    @tobias-nawa
 /engine/backends/metal/AGENTS.md           @tobias-nawa
 /engine/backends/metal/CLAUDE.md           @tobias-nawa

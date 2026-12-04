@@ -26,7 +26,7 @@ body:
     id: effect
     attributes:
       label: Effect on speed, quality and the affected profiles
-      description: Shared code must not make a tier-1 backend slower or worse. Say how you would show that.
+      description: Shared code must not make any supported backend slower or worse. Say how you would show that.
   - type: checkboxes
     id: ai
     attributes:
