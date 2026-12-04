@@ -185,8 +185,11 @@ void DSpark::run_layer(Dispatch& d, int l, int nb, int64_t pos) {
 
 void DSpark::draft(const DsparkDraftReq& req, std::vector<int32_t>& out_tokens, std::vector<float>& out_probs) {
     const int n_draft = req.nb - 1;
+    if (n_draft <= 0) {
+        out_tokens.clear(), out_probs.clear();
+        return;
+    }
     out_tokens.resize(n_draft), out_probs.resize(n_draft);
-    if (n_draft <= 0) return;
     std::memcpy(anchor_.f32(), req.anchor_emb, (size_t)d_ * sizeof(float));
     std::memset(state_.f32(), 0, (size_t)rank_ * sizeof(float));
     prev_tok_.i32()[0] = req.last_tok;

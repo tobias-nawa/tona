@@ -27,6 +27,16 @@ add_custom_command(
     COMMAND ${CMAKE_COMMAND} -DIN=${PROJECT_SOURCE_DIR}/gguf/quant_tables.h -DOUT=${TONA_METAL_GEN}/quant_tables.metal
             -P ${CMAKE_CURRENT_SOURCE_DIR}/tables.cmake
     DEPENDS ${PROJECT_SOURCE_DIR}/gguf/quant_tables.h ${CMAKE_CURRENT_SOURCE_DIR}/tables.cmake)
+add_custom_command(
+    OUTPUT ${TONA_METAL_GEN}/quant_tables_iq2xs.metal
+    COMMAND ${CMAKE_COMMAND} -DIN=${PROJECT_SOURCE_DIR}/gguf/quant_tables_iq2xs.h
+            -DOUT=${TONA_METAL_GEN}/quant_tables_iq2xs.metal -P ${CMAKE_CURRENT_SOURCE_DIR}/tables.cmake
+    DEPENDS ${PROJECT_SOURCE_DIR}/gguf/quant_tables_iq2xs.h ${CMAKE_CURRENT_SOURCE_DIR}/tables.cmake)
+add_custom_command(
+    OUTPUT ${TONA_METAL_GEN}/quant_tables_iq1s.metal
+    COMMAND ${CMAKE_COMMAND} -DIN=${PROJECT_SOURCE_DIR}/gguf/quant_tables_iq1s.h
+            -DOUT=${TONA_METAL_GEN}/quant_tables_iq1s.metal -P ${CMAKE_CURRENT_SOURCE_DIR}/tables.cmake
+    DEPENDS ${PROJECT_SOURCE_DIR}/gguf/quant_tables_iq1s.h ${CMAKE_CURRENT_SOURCE_DIR}/tables.cmake)
 # Without fast math, so that every pass width is bit-identical (kernels/all.metal); fast math only as a measurement arm
 option(TONA_METAL_FAST_MATH "Compile the Metal kernels with fast math (measurements only; breaks width bit-identity)" OFF)
 if(TONA_METAL_FAST_MATH)
@@ -38,7 +48,8 @@ add_custom_command(
     OUTPUT ${CMAKE_BINARY_DIR}/tona.metallib
     COMMAND xcrun metal -std=metal3.2 -O2 ${TONA_METAL_MATH} -I ${TONA_METAL_GEN} -I ${CMAKE_CURRENT_SOURCE_DIR}/kernels
             ${CMAKE_CURRENT_SOURCE_DIR}/kernels/all.metal -o ${CMAKE_BINARY_DIR}/tona.metallib
-    DEPENDS ${TONA_METAL_KERNELS} ${TONA_METAL_GEN}/quant_tables.metal)
+    DEPENDS ${TONA_METAL_KERNELS} ${TONA_METAL_GEN}/quant_tables.metal ${TONA_METAL_GEN}/quant_tables_iq2xs.metal
+            ${TONA_METAL_GEN}/quant_tables_iq1s.metal)
 add_custom_target(tona_metallib ALL DEPENDS ${CMAKE_BINARY_DIR}/tona.metallib)
 add_dependencies(tona_backend_metal tona_metallib)
 

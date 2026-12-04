@@ -139,6 +139,34 @@ struct IQ2XXS {
     }
 };
 
+struct IQ2XS {
+    static void dec(device const uchar* p, uint g, thread float* w) {
+        device const uchar* b = p + (g / 32) * 74;
+        uint j = g % 32, ib32 = j / 4, l = j % 4;
+        float d = h2f(b);
+        uchar sc = b[66 + ib32];
+        float db = d * (0.5f + float(l < 2 ? (sc & 0xf) : (sc >> 4))) * 0.25f;
+        uint q = uint(b[2 + 2 * j]) | (uint(b[3 + 2 * j]) << 8);
+        ulong gr = iq2xs_grid[q & 511u];
+        uchar s = ksigns_iq2xs[q >> 9];
+        for (int k = 0; k < 8; ++k) w[k] = db * float((gr >> (8 * k)) & 0xff) * sgn(s, k);
+    }
+};
+
+struct IQ1S {
+    static void dec(device const uchar* p, uint g, thread float* w) {
+        device const uchar* b = p + (g / 32) * 50;
+        uint j = g % 32, ib = j / 4, l = j % 4;
+        float d = h2f(b);
+        uint qh = uint(b[34 + 2 * ib]) | (uint(b[35 + 2 * ib]) << 8);
+        float dl = d * float(2 * ((qh >> 12) & 7u) + 1);
+        float delta = (qh & 0x8000u) ? -0.125f : 0.125f;
+        uint idx = uint(b[2 + j]) | (((qh >> (3 * l)) & 7u) << 8);
+        ulong gr = iq1s_grid[idx];
+        for (int k = 0; k < 8; ++k) w[k] = dl * (float(char((gr >> (8 * k)) & 0xff)) + delta);
+    }
+};
+
 // NVFP4 (ggml type 40): blocks of 64 weights in 36 bytes, a UE4M3 scale per sub-block of 16, then 32 bytes of E2M1
 // codes; byte j of a sub-block holds weight j in its low and weight j + 8 in its high nibble (model/quant.cpp
 // deq_nvfp4). The codes are doubled and the scale halved, as there; the tensor's own scale is applied after the

@@ -8,6 +8,8 @@ using namespace metal;
 // clang-format off
 #include "params.h"
 #include "quant_tables.metal"
+#include "quant_tables_iq2xs.metal"
+#include "quant_tables_iq1s.metal"
 #include "decode.metal"
 #include "matvec.metal"
 #include "matvec_mma.metal"
