@@ -16,102 +16,159 @@ namespace {
 constexpr int kThreads = 256;
 constexpr int kMaxRank = 256;
 
-__device__ inline float bf16_to_f32(uint16_t v) { return __uint_as_float((uint32_t)v << 16); }
+__device__ inline float4 load_bf16x4(const uint16_t* p) {
+    const uint2 u = *reinterpret_cast<const uint2*>(p);
+    return make_float4(__uint_as_float(u.x << 16), __uint_as_float(u.x & 0xffff0000u), __uint_as_float(u.y << 16),
+                       __uint_as_float(u.y & 0xffff0000u));
+}
 
-// Block r: gate[t][r] = down[r] . [rmsnorm(cur[t]); rmsnorm(msg[t])] for all t < tokens (<= 8), reading down once
-__global__ void __launch_bounds__(kThreads) k_ctl_gate(CtlFused a) {
-    const int d = a.d, T = a.tokens, ms = a.msg_stride ? a.msg_stride : d;
-    float fa[8], fb[8], dot[8] = {};
-    for (int t = 0; t < T; t++) {
-        const float* cur = a.cur + (int64_t)t * d;
-        const float* msg = a.msg + (int64_t)t * ms;
-        float ss_a = 0, ss_b = 0;
-        for (int i = threadIdx.x; i < d; i += kThreads) ss_a += cur[i] * cur[i], ss_b += msg[i] * msg[i];
-        fa[t] = 1.0f / sqrtf(block_sum(ss_a) / d + a.eps);
-        fb[t] = 1.0f / sqrtf(block_sum(ss_b) / d + a.eps);
+__device__ inline float2 load_bf16x2(const uint16_t* p) {
+    const uint32_t u = *reinterpret_cast<const uint32_t*>(p);
+    return make_float2(__uint_as_float(u << 16), __uint_as_float(u & 0xffff0000u));
+}
+
+struct CtlGateView {
+    const float *cur, *msg;
+    const uint16_t* down;
+    float* gate;
+    int d, rank, T;
+    int64_t cs, ms;
+    float eps;
+};
+
+struct CtlMixView {
+    const float *cur, *msg, *gsrc;
+    float* out;
+    const uint16_t *gain, *forget;
+    int d, rank, T;
+    int64_t cs, ms;
+};
+
+template <int NT>
+__device__ void ctl_gate_impl(CtlGateView v) {
+    float fa[NT], fb[NT], dot[NT] = {};
+    const int d4 = v.d / 4;
+#pragma unroll
+    for (int t = 0; t < NT; t++) {
+        if (t >= v.T) break;
+        const float4* cur4 = reinterpret_cast<const float4*>(v.cur + (int64_t)t * v.cs);
+        const float4* msg4 = reinterpret_cast<const float4*>(v.msg + (int64_t)t * v.ms);
+        float sa = 0, sb = 0;
+        for (int i = threadIdx.x; i < d4; i += kThreads) {
+            const float4 a4 = cur4[i], b4 = msg4[i];
+            sa += a4.x * a4.x + a4.y * a4.y + a4.z * a4.z + a4.w * a4.w;
+            sb += b4.x * b4.x + b4.y * b4.y + b4.z * b4.z + b4.w * b4.w;
+        }
+        fa[t] = 1.0f / sqrtf(block_sum(sa) / v.d + v.eps);
+        fb[t] = 1.0f / sqrtf(block_sum(sb) / v.d + v.eps);
     }
-    const uint16_t* w = a.down + (int64_t)blockIdx.x * 2 * d;
-    for (int i = threadIdx.x; i < d; i += kThreads) {
-        const float wa = bf16_to_f32(w[i]), wb = bf16_to_f32(w[d + i]);
-        for (int t = 0; t < T; t++)
-            dot[t] += wa * (a.cur[(int64_t)t * d + i] * fa[t]) + wb * (a.msg[(int64_t)t * ms + i] * fb[t]);
+    const uint16_t* w = v.down + (int64_t)blockIdx.x * 2 * v.d;
+    for (int i = threadIdx.x; i < d4; i += kThreads) {
+        const float4 wa = load_bf16x4(w + 4 * i), wb = load_bf16x4(w + v.d + 4 * i);
+#pragma unroll
+        for (int t = 0; t < NT; t++) {
+            if (t >= v.T) break;
+            const float4 a4 = reinterpret_cast<const float4*>(v.cur + (int64_t)t * v.cs)[i];
+            const float4 b4 = reinterpret_cast<const float4*>(v.msg + (int64_t)t * v.ms)[i];
+            const float da = wa.x * a4.x + wa.y * a4.y + wa.z * a4.z + wa.w * a4.w;
+            const float db = wb.x * b4.x + wb.y * b4.y + wb.z * b4.z + wb.w * b4.w;
+            dot[t] += da * fa[t] + db * fb[t];
+        }
     }
-    for (int t = 0; t < T; t++) {
+#pragma unroll
+    for (int t = 0; t < NT; t++) {
+        if (t >= v.T) break;
         const float sum = block_sum(dot[t]);
-        if (threadIdx.x == 0) a.gate[(int64_t)t * a.rank + blockIdx.x] = sum;
+        if (threadIdx.x == 0) v.gate[(int64_t)t * v.rank + blockIdx.x] = sum;
     }
 }
 
-// Wave w of block b: channel i = b * 8 + w; reads gain/forget once for all t < tokens (<= 8)
-__global__ void __launch_bounds__(kThreads) k_ctl_mix(CtlFused a) {
-    __shared__ float gate[8 * kMaxRank];
-    const int T = a.tokens, rank = a.rank, ms = a.msg_stride ? a.msg_stride : a.d;
-    for (int idx = threadIdx.x; idx < T * rank; idx += kThreads) gate[idx] = a.gate[idx];
+template <int NT>
+__device__ void ctl_mix_impl(CtlMixView v) {
+    __shared__ float gate[NT * kMaxRank];
+    for (int idx = threadIdx.x; idx < v.T * v.rank; idx += kThreads) gate[idx] = v.gsrc[idx];
     __syncthreads();
     const int lane = threadIdx.x % kWave, i = blockIdx.x * (kThreads / kWave) + threadIdx.x / kWave;
-    if (i >= a.d) return;
-    const uint16_t *wg = a.gain + (int64_t)i * rank, *wf = a.forget + (int64_t)i * rank;
-    float g[8] = {}, f[8] = {};
-    for (int r = lane; r < rank; r += kWave) {
-        const float wgv = bf16_to_f32(wg[r]), wfv = bf16_to_f32(wf[r]);
-        for (int t = 0; t < T; t++) {
-            const float gv = gate[t * rank + r];
-            g[t] += wgv * gv, f[t] += wfv * gv;
+    if (i >= v.d) return;
+    const uint16_t *wg = v.gain + (int64_t)i * v.rank, *wf = v.forget + (int64_t)i * v.rank;
+    float g[NT] = {}, f[NT] = {};
+    const int r2 = v.rank / 2;
+    for (int k = lane; k < r2; k += kWave) {
+        const float2 wgv = load_bf16x2(wg + 2 * k), wfv = load_bf16x2(wf + 2 * k);
+#pragma unroll
+        for (int t = 0; t < NT; t++) {
+            if (t >= v.T) break;
+            const float g0 = gate[t * v.rank + 2 * k], g1 = gate[t * v.rank + 2 * k + 1];
+            g[t] += wgv.x * g0 + wgv.y * g1;
+            f[t] += wfv.x * g0 + wfv.y * g1;
         }
     }
-    for (int t = 0; t < T; t++) {
+#pragma unroll
+    for (int t = 0; t < NT; t++) {
+        if (t >= v.T) break;
         float gt = g[t], ft = f[t];
         for (int off = kWave / 2; off > 0; off /= 2) gt += __shfl_xor(gt, off, kWave), ft += __shfl_xor(ft, off, kWave);
         if (lane == 0) {
-            float* cur = a.cur + (int64_t)t * a.d;
-            const float* msg = a.msg + (int64_t)t * ms;
-            cur[i] = (cur[i] - tanhf(ft) * cur[i]) + tanhf(gt) * msg[i];
+            const float c = v.cur[(int64_t)t * v.cs + i];
+            v.out[(int64_t)t * v.d + i] = (c - tanhf(ft) * c) + tanhf(gt) * v.msg[(int64_t)t * v.ms + i];
         }
     }
 }
 
-__global__ void __launch_bounds__(kThreads) k_ctl_gate_batch(CtlBatch a) {
-    const int j = blockIdx.y, d = a.d;
-    const float *cur = a.cur[j], *msg = a.msg[j];
-    float ss_a = 0, ss_b = 0;
-    for (int i = threadIdx.x; i < d; i += kThreads) ss_a += cur[i] * cur[i], ss_b += msg[i] * msg[i];
-    const float fa = 1.0f / sqrtf(block_sum(ss_a) / d + a.eps), fb = 1.0f / sqrtf(block_sum(ss_b) / d + a.eps);
-    const uint16_t* w = a.down[j] + (int64_t)blockIdx.x * 2 * d;
-    float dot = 0;
-    for (int i = threadIdx.x; i < d; i += kThreads)
-        dot += bf16_to_f32(w[i]) * (cur[i] * fa) + bf16_to_f32(w[d + i]) * (msg[i] * fb);
-    const float sum = block_sum(dot);
-    if (threadIdx.x == 0) a.gate[(int64_t)j * a.rank + blockIdx.x] = sum;
+// Block r: gate[t][r] = down[r] . [rmsnorm(cur[t]); rmsnorm(msg[t])] for all t < tokens (<= 8), reading down once
+template <int NT>
+__global__ void __launch_bounds__(kThreads) k_ctl_gate(CtlFused a) {
+    ctl_gate_impl<NT>(
+        {a.cur, a.msg, a.down, a.gate, a.d, a.rank, a.tokens, a.d, a.msg_stride ? a.msg_stride : a.d, a.eps});
 }
 
-__global__ void __launch_bounds__(kThreads) k_ctl_mix_batch(CtlBatch a) {
-    __shared__ float gate[kMaxRank];
+// Wave w of block b: channel i = b * 8 + w; reads gain/forget once for all t < tokens (<= 8)
+template <int NT>
+__global__ void __launch_bounds__(kThreads) k_ctl_mix(CtlFused a) {
+    ctl_mix_impl<NT>(
+        {a.cur, a.msg, a.gate, a.cur, a.gain, a.forget, a.d, a.rank, a.tokens, a.d, a.msg_stride ? a.msg_stride : a.d});
+}
+
+template <int NT>
+__global__ void __launch_bounds__(kThreads) k_ctl_gate_batch(CtlBatch a) {
     const int j = blockIdx.y;
-    const float* gsrc = a.gate + (int64_t)j * a.rank;
-    for (int r = threadIdx.x; r < a.rank; r += kThreads) gate[r] = gsrc[r];
-    __syncthreads();
-    const int lane = threadIdx.x % kWave, i = blockIdx.x * (kThreads / kWave) + threadIdx.x / kWave;
-    if (i >= a.d) return;
-    const uint16_t *wg = a.gain[j] + (int64_t)i * a.rank, *wf = a.forget[j] + (int64_t)i * a.rank;
-    float g = 0, f = 0;
-    for (int r = lane; r < a.rank; r += kWave) g += bf16_to_f32(wg[r]) * gate[r], f += bf16_to_f32(wf[r]) * gate[r];
-    for (int off = kWave / 2; off > 0; off /= 2) g += __shfl_xor(g, off, kWave), f += __shfl_xor(f, off, kWave);
-    if (lane == 0) {
-        const float c = a.cur[j][i];
-        a.out[j][i] = (c - tanhf(f) * c) + tanhf(g) * a.msg[j][i];
-    }
+    ctl_gate_impl<NT>({a.cur[j], a.msg[j], a.down[j], a.gate + (int64_t)j * a.tokens * a.rank, a.d, a.rank, a.tokens,
+                       a.cur_stride ? a.cur_stride : a.d, a.msg_stride ? a.msg_stride : a.d, a.eps});
+}
+
+template <int NT>
+__global__ void __launch_bounds__(kThreads) k_ctl_mix_batch(CtlBatch a) {
+    const int j = blockIdx.y;
+    ctl_mix_impl<NT>({a.cur[j], a.msg[j], a.gate + (int64_t)j * a.tokens * a.rank, a.out[j], a.gain[j], a.forget[j],
+                      a.d, a.rank, a.tokens, a.cur_stride ? a.cur_stride : a.d, a.msg_stride ? a.msg_stride : a.d});
+}
+
+template <typename Fn>
+void dispatch_nt(int tokens, Fn&& fn) {
+    if (tokens <= 1)
+        fn.template operator()<1>();
+    else if (tokens <= 2)
+        fn.template operator()<2>();
+    else if (tokens <= 4)
+        fn.template operator()<4>();
+    else
+        fn.template operator()<8>();
 }
 
 }  // namespace
 
 void ctl_fused(const CtlFused& a, hipStream_t s) {
-    hipLaunchKernelGGL(k_ctl_gate, dim3(a.rank), dim3(kThreads), 0, s, a);
-    hipLaunchKernelGGL(k_ctl_mix, dim3((a.d + 7) / 8), dim3(kThreads), 0, s, a);
+    dispatch_nt(a.tokens, [&]<int NT>() {
+        hipLaunchKernelGGL(k_ctl_gate<NT>, dim3(a.rank), dim3(kThreads), 0, s, a);
+        hipLaunchKernelGGL(k_ctl_mix<NT>, dim3((a.d + 7) / 8), dim3(kThreads), 0, s, a);
+    });
 }
 
 void ctl_fused_batch(const CtlBatch& a, hipStream_t s) {
-    hipLaunchKernelGGL(k_ctl_gate_batch, dim3(a.rank, a.n_ctl), dim3(kThreads), 0, s, a);
-    hipLaunchKernelGGL(k_ctl_mix_batch, dim3((a.d + 7) / 8, a.n_ctl), dim3(kThreads), 0, s, a);
+    dispatch_nt(a.tokens, [&]<int NT>() {
+        hipLaunchKernelGGL(k_ctl_gate_batch<NT>, dim3(a.rank, a.n_ctl), dim3(kThreads), 0, s, a);
+        hipLaunchKernelGGL(k_ctl_mix_batch<NT>, dim3((a.d + 7) / 8, a.n_ctl), dim3(kThreads), 0, s, a);
+    });
 }
 
 bool ctl_fused_supported(int rank) { return rank <= kMaxRank; }

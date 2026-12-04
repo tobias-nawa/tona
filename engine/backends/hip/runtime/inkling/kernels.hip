@@ -152,8 +152,8 @@ __device__ void mix_write_out(const DepthMix& a, const float (&v)[kMaxPer], floa
     const float* w = a.norm[blockIdx.x];
     const float f = w ? 1.0f / sqrtf(block_sum(ss2) / d + a.norm_eps) : 1.0f;
     float* out = a.out + ((int64_t)t * a.nq + blockIdx.x) * d;
-    int8_t* q8_q = a.tokens == 1 ? a.q8_q[blockIdx.x] : nullptr;
-    tona::gpu::Q8Meta* q8_m = a.tokens == 1 ? a.q8_m[blockIdx.x] : nullptr;
+    int8_t* q8_q = a.q8_q[blockIdx.x] ? a.q8_q[blockIdx.x] + (int64_t)t * d : nullptr;
+    tona::gpu::Q8Meta* q8_m = a.q8_m[blockIdx.x] ? a.q8_m[blockIdx.x] + (int64_t)t * (d / 32) : nullptr;
     for (int b = wave, k = 0; b * kWave < d; b += nw, k++) {
         const int i = b * kWave + lane;
         const float y = i < d ? (w ? v[k] * f * w[i] : v[k]) : 0.0f;

@@ -304,7 +304,7 @@ void Forward::head_mix_norm(int first, int n, bool fused) {
 // The output head for the n rows of the pass from row `first`; the logits of the n rows land on the host
 void Forward::head_rows(int first, int n) {
     const int d = (int)h_.d;
-    const bool fused = decoding_ && n == 1 && (fuse_ & kFuseTurbo) && !tap_;
+    const bool fused = (decoding_ || verifying_) && (fuse_ & kFuseTurbo) && !tap_;
     head_mix_norm(first, n, fused);
     if (tap_ && n == 1) {
         std::vector<float> v(d);
