@@ -86,6 +86,7 @@ void respond_plain(Job& job, const Request& q, const std::string& id, const Chat
             return true;
         },
         [&] { return !req.is_connection_closed(); });
+    if (job.cancel.load()) return;
     col.take(col.parser->finish());
     if (!job.error.empty()) return send_error(res, 500, anthropic_error("api_error", job.error));
     json& content = col.content;
@@ -219,6 +220,10 @@ void stream_message(Job& job, const Request& q, const std::string& id, const Cha
             return es.ok;
         },
         [&] { return sink.is_writable(); }, [&] { return sink.write(kParkedSse.data(), kParkedSse.size()); });
+    if (job.cancel.load()) {
+        sink.done();
+        return;
+    }
     es.emit(p.finish());
     es.close();
     if (!job.error.empty()) es.put("error", anthropic_error("api_error", job.error));

@@ -1,9 +1,11 @@
 // Stage 3 (#32) unit tests: unified KvPool accounting, TONA_PRIORITY policy (work / balanced / tona|speed),
 // pressure shrink/expand/park decisions, and live /status kv_pool JSON telemetry.
+#include <atomic>
 #include <cmath>
 #include <cstdlib>
 #include <memory>
 #include <string>
+#include <thread>
 
 #include "core/memory/kv_pool.h"
 #include "core/memory/priority.h"
@@ -241,6 +243,27 @@ void test_park_request_parks_idle_only() {
     EXPECT(!be.park_request);  // a request is taken once
 }
 
+void test_kv_pool_concurrent_access() {
+    KvPool pool;
+    pool.init(4, Priority::Balanced, 512);
+    std::atomic<bool> stop{false};
+    std::thread writer([&] {
+        for (int i = 0; i < 200; i++) {
+            pool.set_slot_state(i % 4, (i & 1) == 0, 1024ull * (i + 1), 512ull * i);
+            pool.set_vram_reserved(4096ull * (i + 1));
+            pool.set_elastic(i % 8, 8);
+        }
+        stop.store(true, std::memory_order_release);
+    });
+    while (!stop.load(std::memory_order_acquire)) {
+        const KvPoolStats st = pool.snapshot(0);
+        EXPECT(st.slots_total == 4 && st.slots_active >= 0 && st.slots_active <= 4);
+        (void)pool.evaluate(256ll << 20, 1, 1);
+        (void)pool.vram_needed_for_growth(64ull << 20, 256ll << 20);
+    }
+    writer.join();
+}
+
 }  // namespace
 
 int main() {
@@ -252,5 +275,6 @@ int main() {
         test_engine_status_exports_kv_pool();
         test_stash_reserve_follows_policy();
         test_park_request_parks_idle_only();
+        test_kv_pool_concurrent_access();
     });
 }

@@ -148,6 +148,53 @@ static void test_tile_type_only_for_layer_matrices(const fs::path& dir) {
         EXPECT(!one(name, 8));
 }
 
+void test_security_bounds(const fs::path& dir) {
+    // bytes_per_expert validates non-null, >= 3 dims, and non-zero dims[2]
+    EXPECT(throws([&] { (void)tona::bytes_per_expert(nullptr); }));
+    tona::TensorInfo bad_dims;
+    bad_dims.dims = {4, 4};
+    bad_dims.bytes = 64;
+    EXPECT(throws([&] { (void)tona::bytes_per_expert(&bad_dims); }));
+    bad_dims.dims = {4, 4, 0};
+    EXPECT(throws([&] { (void)tona::bytes_per_expert(&bad_dims); }));
+    bad_dims.dims = {4, 4, 2};
+    EXPECT(tona::bytes_per_expert(&bad_dims) == 32);
+
+    // n_kv > 65536 is rejected before reading
+    {
+        Writer w;
+        w.header(0, 70000);
+        w.save(dir / "too_many_kv.gguf");
+        EXPECT(throws([&] { tona::Gguf((dir / "too_many_kv.gguf").string()); }));
+    }
+    // Array count exceeding remaining bytes / min_wire_size(U64=8) is rejected
+    {
+        Writer w;
+        w.header(0, 1);
+        w.str("a");
+        w.put<uint32_t>(9);   // ARR
+        w.put<uint32_t>(10);  // U64 (8 bytes each)
+        w.put<uint64_t>(4);   // needs 32 bytes, file has 8
+        w.put<uint64_t>(0);
+        w.save(dir / "short_arr.gguf");
+        EXPECT(throws([&] { tona::Gguf((dir / "short_arr.gguf").string()); }));
+    }
+    // Overflow-safe Gguf::read rejects offset + n wraparound
+    {
+        Writer w;
+        w.header(1, 0);
+        w.tensor("t", {4}, 0, 0);
+        w.align();
+        for (int i = 0; i < 4; i++) w.put<float>(1.0f);
+        w.save(dir / "read_ovf.gguf");
+        tona::Gguf g((dir / "read_ovf.gguf").string());
+        const tona::TensorInfo* t = g.find("t");
+        EXPECT(t != nullptr);
+        uint8_t buf[16]{};
+        EXPECT(throws([&] { g.read(*t, ~uint64_t{0} - 4, buf, 16); }));
+    }
+}
+
 int main() {
     return tona::test::guard("gguf", [&] {
         tona::test::TempDir tmp("gguf");
@@ -157,6 +204,7 @@ int main() {
         test_broken_files(dir);
         test_alignment_type(dir);
         test_tile_type_only_for_layer_matrices(dir);
+        test_security_bounds(dir);
         return tona::test::finish("test_gguf");
     });
 }

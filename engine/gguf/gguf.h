@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <variant>
 #include <vector>
@@ -44,7 +45,11 @@ inline int64_t type_row_bytes(uint32_t type, int64_t n) {
 }
 
 // Bytes of one expert in a stacked tensor [.., n_expert]
-inline size_t bytes_per_expert(const TensorInfo* t) { return t->bytes / t->dims[2]; }
+inline size_t bytes_per_expert(const TensorInfo* t) {
+    if (!t || t->dims.size() < 3 || t->dims[2] == 0)
+        throw std::runtime_error("GGUF: invalid stacked expert tensor dimensions");
+    return t->bytes / t->dims[2];
+}
 
 class MappedFile {
 public:

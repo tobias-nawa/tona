@@ -59,6 +59,11 @@ struct ModelSlot {
     }
 };
 
+struct SlotIdentity {
+    std::string id;
+    std::string display_name;
+};
+
 class ModelPool {
 public:
     ModelPool();
@@ -70,6 +75,8 @@ public:
     ModelSlot& add(std::string id, bool make_default = false);
     // Updates the default slot's identity once GGUF metadata is loaded.
     void set_default_identity(std::string id, std::string display_name);
+    // Thread-safe snapshot of a slot's identity fields (avoids concurrent reads while set_default_identity runs).
+    SlotIdentity identity_of(const ModelSlot& slot) const;
 
     // Resolves requested_model to a slot:
     // - empty or "default" -> default slot

@@ -28,6 +28,11 @@ void ModelPool::set_default_identity(std::string id, std::string display_name) {
     if (!display_name.empty()) s.display_name = std::move(display_name);
 }
 
+SlotIdentity ModelPool::identity_of(const ModelSlot& slot) const {
+    std::lock_guard<std::mutex> lock(mu_);
+    return {slot.id, slot.display_name};
+}
+
 ModelSlot* ModelPool::resolve_locked(const std::string& requested_model) const {
     if (slots_.empty()) return nullptr;
     if (requested_model.empty() || requested_model == "default") return slots_[default_idx_].get();

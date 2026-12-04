@@ -1,11 +1,23 @@
 #include "server/http_util.h"
 
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <fcntl.h>
+#include <unistd.h>
+
+#include <csignal>
+#endif
+
 #include <algorithm>
+#include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <ctime>
 #include <format>
 #include <mutex>
 #include <random>
+#include <utility>
 
 #include "base/env.h"
 
@@ -68,8 +80,14 @@ std::string rand_id(const char* prefix) {
 
 std::string hms() {
     const std::time_t t = std::time(nullptr);
+    std::tm tm{};
+#ifdef _WIN32
+    localtime_s(&tm, &t);
+#else
+    localtime_r(&t, &tm);
+#endif
     char b[16];
-    std::strftime(b, sizeof b, "%H:%M:%S", std::localtime(&t));
+    std::strftime(b, sizeof b, "%H:%M:%S", &tm);
     return b;
 }
 
@@ -153,6 +171,89 @@ bool wait_started(Job& j, const std::function<bool()>& ping) {
         }
     }
     return true;
+}
+
+namespace {
+#ifdef _WIN32
+std::atomic<HANDLE> g_stop_event{nullptr};
+std::atomic<bool> g_win_signaled{false};
+
+BOOL WINAPI on_win_ctrl(DWORD ctrl_type) {
+    if (ctrl_type == CTRL_C_EVENT || ctrl_type == CTRL_BREAK_EVENT || ctrl_type == CTRL_CLOSE_EVENT ||
+        ctrl_type == CTRL_SHUTDOWN_EVENT) {
+        g_win_signaled.store(true, std::memory_order_release);
+        if (HANDLE ev = g_stop_event.load(std::memory_order_acquire)) SetEvent(ev);
+        return TRUE;
+    }
+    return FALSE;
+}
+#else
+std::atomic<int> g_sig_write_fd{-1};
+struct sigaction g_prev_int{};
+struct sigaction g_prev_term{};
+
+void on_posix_signal(int) {
+    const int fd = g_sig_write_fd.load(std::memory_order_relaxed);
+    if (fd >= 0) {
+        const char b = 'S';
+        const ssize_t ignored = ::write(fd, &b, 1);
+        (void)ignored;
+    }
+}
+#endif
+}  // namespace
+
+SignalStopGuard::SignalStopGuard(std::function<void()> on_stop) : on_stop_(std::move(on_stop)) {
+#ifdef _WIN32
+    g_win_signaled.store(false, std::memory_order_relaxed);
+    event_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (!event_) return;
+    g_stop_event.store(static_cast<HANDLE>(event_), std::memory_order_release);
+    SetConsoleCtrlHandler(on_win_ctrl, TRUE);
+    watcher_ = std::thread([this] {
+        WaitForSingleObject(static_cast<HANDLE>(event_), INFINITE);
+        if (g_win_signaled.load(std::memory_order_acquire) && on_stop_) on_stop_();
+    });
+#else
+    if (::pipe(pipe_fd_) != 0) return;
+    ::fcntl(pipe_fd_[1], F_SETFL, O_NONBLOCK);
+    g_sig_write_fd.store(pipe_fd_[1], std::memory_order_release);
+    struct sigaction sa{};
+    sa.sa_handler = on_posix_signal;
+    sigemptyset(&sa.sa_mask);
+    ::sigaction(SIGINT, &sa, &g_prev_int);
+    ::sigaction(SIGTERM, &sa, &g_prev_term);
+    watcher_ = std::thread([this] {
+        char b = 0;
+        while (true) {
+            const ssize_t r = ::read(pipe_fd_[0], &b, 1);
+            if (r < 0 && errno == EINTR) continue;
+            if (r == 1 && b == 'S' && on_stop_) on_stop_();
+            break;
+        }
+    });
+#endif
+}
+
+SignalStopGuard::~SignalStopGuard() {
+#ifdef _WIN32
+    SetConsoleCtrlHandler(on_win_ctrl, FALSE);
+    g_stop_event.store(nullptr, std::memory_order_release);
+    if (event_) SetEvent(static_cast<HANDLE>(event_));
+    if (watcher_.joinable()) watcher_.join();
+    if (event_) CloseHandle(static_cast<HANDLE>(event_));
+#else
+    if (pipe_fd_[0] < 0) return;
+    ::sigaction(SIGINT, &g_prev_int, nullptr);
+    ::sigaction(SIGTERM, &g_prev_term, nullptr);
+    g_sig_write_fd.store(-1, std::memory_order_release);
+    const char q = 'Q';
+    const ssize_t ignored = ::write(pipe_fd_[1], &q, 1);
+    (void)ignored;
+    if (watcher_.joinable()) watcher_.join();
+    ::close(pipe_fd_[0]);
+    ::close(pipe_fd_[1]);
+#endif
 }
 
 }  // namespace tona::server

@@ -98,13 +98,24 @@ struct Cursor {
 
 GgufValue read_value(Cursor& c, uint32_t t, int depth = 0);
 
+uint64_t min_wire_size(uint32_t t) {
+    if (t == U8 || t == I8 || t == BOOL) return 1;
+    if (t == U16 || t == I16) return 2;
+    if (t == U32 || t == I32 || t == F32) return 4;
+    if (t == U64 || t == I64 || t == F64 || t == STR) return 8;
+    return t == ARR ? 12 : 0;
+}
+
 GgufValue read_array(Cursor& c, int depth) {
     if (depth > 4) throw std::runtime_error(std::format("{}: arrays nested too deeply", c.path));
     uint32_t et = c.get<uint32_t>();
     uint64_t n = c.get<uint64_t>();
-    if (n > (uint64_t)(c.end - c.p)) throw std::runtime_error(std::format("{}: array too long", c.path));
+    const uint64_t elem_min = min_wire_size(et);
+    if (elem_min == 0) throw std::runtime_error(std::format("{}: unknown GGUF value type {}", c.path, et));
+    const uint64_t rem = static_cast<uint64_t>(c.end - c.p);
+    if (n > rem / elem_min) throw std::runtime_error(std::format("{}: array too long", c.path));
     GgufArray a;
-    a.reserve(n);
+    a.reserve(std::min<uint64_t>(n, 4096));
     for (uint64_t i = 0; i < n; i++) a.push_back(read_value(c, et, depth + 1));
     return {std::move(a)};
 }
@@ -218,7 +229,9 @@ MappedFile::~MappedFile() {
 }
 
 void MappedFile::read(const uint8_t* ptr, void* dst, size_t n) const {
-    if (!contains(ptr) || ptr + n > data_ + size_) throw std::runtime_error(path_ + ": read outside the file");
+    if (!contains(ptr)) throw std::runtime_error(path_ + ": read outside the file");
+    const uint64_t base_off = static_cast<uint64_t>(ptr - data_);
+    if (n > size_ - base_off) throw std::runtime_error(path_ + ": read outside the file");
 #ifdef _WIN32
     uint64_t off = static_cast<uint64_t>(ptr - data_);
     auto* out = static_cast<uint8_t*>(dst);
@@ -269,6 +282,8 @@ Gguf::Gguf(const std::string& path) {
 namespace {
 
 std::map<std::string, GgufValue> read_kv(Cursor& c, uint64_t n_kv) {
+    static constexpr uint64_t kMaxKv = 65536;
+    if (n_kv > kMaxKv) throw std::runtime_error(std::format("{}: too many metadata keys ({})", c.path, n_kv));
     std::map<std::string, GgufValue> kv;
     for (uint64_t i = 0; i < n_kv; i++) {
         std::string key = c.str();
@@ -411,7 +426,8 @@ void Gguf::drop_range(const TensorInfo& t, uint64_t offset, size_t n) const {
 }
 
 void Gguf::read(const TensorInfo& t, uint64_t offset, void* dst, size_t n) const {
-    if (offset + n > t.bytes) throw std::runtime_error(t.name + ": read past the end of the tensor");
+    if (offset > t.bytes || n > t.bytes - offset)
+        throw std::runtime_error(t.name + ": read past the end of the tensor");
     files_[t.file]->read(t.data + offset, dst, n);
 }
 

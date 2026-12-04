@@ -1,6 +1,7 @@
 // Helpers of the HTTP routes: ids, server-sent events, error bodies, and the waits that watch a job.
 #include <atomic>
 #include <chrono>
+#include <csignal>
 #include <set>
 #include <string>
 #include <thread>
@@ -166,6 +167,22 @@ void test_drain_emits_parked_keepalive_and_cancels_on_disconnect() {
     tona::test::unset_env("TONA_PARKED_PING_MS");
 }
 
+void test_signal_stop_guard() {
+    std::atomic<int> stops{0};
+    {
+        tona::server::SignalStopGuard g([&] { stops++; });
+    }
+    EXPECT(stops == 0);
+#ifndef _WIN32
+    {
+        tona::server::SignalStopGuard g([&] { stops++; });
+        std::raise(SIGTERM);
+        for (int i = 0; i < 100 && stops.load() == 0; i++) std::this_thread::sleep_for(5ms);
+    }
+    EXPECT(stops == 1);
+#endif
+}
+
 }  // namespace
 
 int main() {
@@ -181,5 +198,6 @@ int main() {
         test_wait_started();
         test_wait_started_gives_up_when_the_client_leaves();
         test_drain_emits_parked_keepalive_and_cancels_on_disconnect();
+        test_signal_stop_guard();
     });
 }

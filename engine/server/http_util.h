@@ -4,6 +4,7 @@
 #include <functional>
 #include <string>
 #include <string_view>
+#include <thread>
 
 #include "models/chat/chat.h"
 #include "server/job.h"
@@ -46,5 +47,24 @@ void drain(Job& j, const std::function<bool(const std::string&)>& on_piece, cons
 // (Claude Code, Codex, OpenCode; research/07-harnesses.md). If ping returns false the client is gone: mark the job
 // cancelled; the prefill still runs to the end and leaves its checkpoint behind.
 bool wait_started(Job& j, const std::function<bool()>& ping);
+
+// Installs SIGINT/SIGTERM (POSIX self-pipe) or SetConsoleCtrlHandler (Windows) and invokes on_stop() from a watcher
+// thread so HTTP shutdown and RAII teardown run cleanly without blocking inside a signal handler.
+class SignalStopGuard {
+public:
+    explicit SignalStopGuard(std::function<void()> on_stop);
+    ~SignalStopGuard();
+    SignalStopGuard(const SignalStopGuard&) = delete;
+    SignalStopGuard& operator=(const SignalStopGuard&) = delete;
+
+private:
+    std::function<void()> on_stop_;
+    std::thread watcher_;
+#ifdef _WIN32
+    void* event_ = nullptr;
+#else
+    int pipe_fd_[2] = {-1, -1};
+#endif
+};
 
 }  // namespace tona::server

@@ -7,6 +7,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <mutex>
 
 #include "core/memory/priority.h"
 
@@ -44,6 +45,7 @@ struct PoolAction {
 class KvPool {
 public:
     void init(int n_seqs, Priority prio = Priority::Balanced, int64_t reserve_mb = -1) {
+        std::lock_guard<std::mutex> lock(mu_);
         n_seqs_ = std::clamp(n_seqs, 1, kKvPoolMaxSlots);
         prio_ = prio;
         policy_ = priority_policy(prio);
@@ -59,6 +61,7 @@ public:
     }
 
     void set_slot_state(int slot, bool active, size_t vram_bytes, size_t gtt_bytes) {
+        std::lock_guard<std::mutex> lock(mu_);
         // The array bound check lets GCC 14 prove the index in range (-Warray-bounds after inlining in tests).
         if (slot < 0 || slot >= n_seqs_ || static_cast<size_t>(slot) >= active_.size()) return;
         active_[static_cast<size_t>(slot)] = active;
@@ -66,49 +69,60 @@ public:
         gtt_slot_[static_cast<size_t>(slot)] = active ? gtt_bytes : 0;
     }
 
-    void set_vram_reserved(size_t bytes) { vram_reserved_ = bytes; }
+    void set_vram_reserved(size_t bytes) {
+        std::lock_guard<std::mutex> lock(mu_);
+        vram_reserved_ = bytes;
+    }
 
     void set_elastic(int live, int total) {
+        std::lock_guard<std::mutex> lock(mu_);
         elastic_live_ = std::max(0, live);
         elastic_total_ = std::max(elastic_live_, total);
     }
 
-    Priority priority() const { return prio_; }
-    const PriorityPolicy& policy() const { return policy_; }
-    size_t headroom_bytes() const { return headroom_bytes_; }
+    Priority priority() const {
+        std::lock_guard<std::mutex> lock(mu_);
+        return prio_;
+    }
+    PriorityPolicy policy() const {
+        std::lock_guard<std::mutex> lock(mu_);
+        return policy_;
+    }
+    size_t headroom_bytes() const {
+        std::lock_guard<std::mutex> lock(mu_);
+        return headroom_bytes_;
+    }
 
     size_t vram_kv_bytes() const {
-        size_t sum = 0;
-        for (int s = 0; s < n_seqs_; s++)
-            if (active_[static_cast<size_t>(s)]) sum += vram_slot_[static_cast<size_t>(s)];
-        return sum;
+        std::lock_guard<std::mutex> lock(mu_);
+        return vram_kv_bytes_locked();
     }
 
     size_t gtt_kv_bytes() const {
-        size_t sum = 0;
-        for (int s = 0; s < n_seqs_; s++)
-            if (active_[static_cast<size_t>(s)]) sum += gtt_slot_[static_cast<size_t>(s)];
-        return sum;
+        std::lock_guard<std::mutex> lock(mu_);
+        return gtt_kv_bytes_locked();
     }
 
     int slots_active() const {
-        int n = 0;
-        for (int s = 0; s < n_seqs_; s++)
-            if (active_[static_cast<size_t>(s)]) n++;
-        return n;
+        std::lock_guard<std::mutex> lock(mu_);
+        return slots_active_locked();
     }
 
-    int slots_cold() const { return std::max(0, n_seqs_ - slots_active()); }
+    int slots_cold() const {
+        std::lock_guard<std::mutex> lock(mu_);
+        return std::max(0, n_seqs_ - slots_active_locked());
+    }
 
     KvPoolStats snapshot(int slots_parked = 0) const {
+        std::lock_guard<std::mutex> lock(mu_);
         KvPoolStats st;
-        st.vram_kv_bytes = vram_kv_bytes();
-        st.gtt_kv_bytes = gtt_kv_bytes();
+        st.vram_kv_bytes = vram_kv_bytes_locked();
+        st.gtt_kv_bytes = gtt_kv_bytes_locked();
         st.vram_reserved_bytes = vram_reserved_;
         st.headroom_bytes = headroom_bytes_;
         st.slots_total = n_seqs_;
-        st.slots_active = slots_active();
-        st.slots_cold = slots_cold();
+        st.slots_active = slots_active_locked();
+        st.slots_cold = std::max(0, n_seqs_ - st.slots_active);
         st.slots_parked = std::max(0, slots_parked);
         st.elastic_live = elastic_live_;
         st.elastic_total = elastic_total_;
@@ -118,17 +132,15 @@ public:
 
     // Classify current free VRAM against the priority headroom target (research/44-memory-priority.md).
     PoolPressure classify_vram(int64_t free_vram_bytes) const {
-        const auto head = static_cast<int64_t>(headroom_bytes_);
-        if (head <= 0) return PoolPressure::Calm;
-        if (free_vram_bytes < head / 2) return PoolPressure::Short;
-        if (free_vram_bytes < head) return PoolPressure::Tight;
-        return PoolPressure::Calm;
+        std::lock_guard<std::mutex> lock(mu_);
+        return classify_vram_locked(free_vram_bytes);
     }
 
     // Unified pressure decision combining VRAM governor delta, idle KV slots, and priority mode.
     PoolAction evaluate(int64_t free_vram_bytes, int gov_delta, int idle_active_slots) const {
+        std::lock_guard<std::mutex> lock(mu_);
         PoolAction act;
-        act.pressure = classify_vram(free_vram_bytes);
+        act.pressure = classify_vram_locked(free_vram_bytes);
         act.elastic_delta = gov_delta;
         if (act.pressure != PoolPressure::Calm && act.elastic_delta > 0) act.elastic_delta = 0;
         if (act.pressure != PoolPressure::Calm && idle_active_slots > 0) act.shrink_idle_kv = true;
@@ -139,12 +151,43 @@ public:
     // Bytes that must be reclaimed from the elastic pool before committing kv_delta_bytes of VRAM KV so free VRAM
     // stays at or above headroom_bytes_.
     size_t vram_needed_for_growth(size_t kv_delta_bytes, int64_t free_vram_bytes) const {
+        std::lock_guard<std::mutex> lock(mu_);
         const int64_t after = free_vram_bytes - static_cast<int64_t>(kv_delta_bytes);
         const auto head = static_cast<int64_t>(headroom_bytes_);
         return after < head ? static_cast<size_t>(head - after) : 0;
     }
 
 private:
+    size_t vram_kv_bytes_locked() const {
+        size_t sum = 0;
+        for (int s = 0; s < n_seqs_; s++)
+            if (active_[static_cast<size_t>(s)]) sum += vram_slot_[static_cast<size_t>(s)];
+        return sum;
+    }
+
+    size_t gtt_kv_bytes_locked() const {
+        size_t sum = 0;
+        for (int s = 0; s < n_seqs_; s++)
+            if (active_[static_cast<size_t>(s)]) sum += gtt_slot_[static_cast<size_t>(s)];
+        return sum;
+    }
+
+    int slots_active_locked() const {
+        int n = 0;
+        for (int s = 0; s < n_seqs_; s++)
+            if (active_[static_cast<size_t>(s)]) n++;
+        return n;
+    }
+
+    PoolPressure classify_vram_locked(int64_t free_vram_bytes) const {
+        const auto head = static_cast<int64_t>(headroom_bytes_);
+        if (head <= 0) return PoolPressure::Calm;
+        if (free_vram_bytes < head / 2) return PoolPressure::Short;
+        if (free_vram_bytes < head) return PoolPressure::Tight;
+        return PoolPressure::Calm;
+    }
+
+    mutable std::mutex mu_;
     int n_seqs_ = 1;
     Priority prio_ = Priority::Balanced;
     PriorityPolicy policy_;

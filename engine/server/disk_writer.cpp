@@ -18,10 +18,10 @@ bool is_prefix(const std::vector<int32_t>& prefix, const std::vector<int32_t>& f
 
 }  // namespace
 
-DiskCacheWriter::~DiskCacheWriter() { stop(); }
+DiskCacheWriter::~DiskCacheWriter() { stop(false); }
 
 void DiskCacheWriter::start(std::string dir, uint64_t fingerprint, double disk_gb, std::vector<OnDisk> initial) {
-    stop();
+    stop(false);
     std::lock_guard<std::mutex> lock(mu_);
     dir_ = std::move(dir);
     fingerprint_ = fingerprint;
@@ -37,11 +37,15 @@ void DiskCacheWriter::start(std::string dir, uint64_t fingerprint, double disk_g
     }
 }
 
-void DiskCacheWriter::stop() {
+void DiskCacheWriter::stop(bool drain) {
     {
         std::lock_guard<std::mutex> lock(mu_);
         if (!running_) return;
         stop_ = true;
+        if (!drain) {
+            for (const Job& j : queue_) std::erase_if(pending_, [&](const Pending& p) { return p.path == j.path; });
+            queue_.clear();
+        }
     }
     cv_.notify_all();
     if (worker_.joinable()) worker_.join();
@@ -168,11 +172,16 @@ std::vector<std::string> DiskCacheWriter::prune_files(const std::string& keep_pa
     std::sort(files.begin(), files.end());
     std::vector<std::string> removed;
     for (const auto& [t, p] : files) {
-        if (static_cast<double>(total) <= disk_gb_ * 1e9 || p == keep_path) break;
-        const auto sz = std::filesystem::file_size(p, ec);
-        if (!ec) total -= sz;
-        std::filesystem::remove(p, ec);
-        removed.push_back(p);
+        if (static_cast<double>(total) <= disk_gb_ * 1e9) break;
+        if (p == keep_path) continue;
+        std::error_code sec;
+        const auto sz = std::filesystem::file_size(p, sec);
+        std::error_code rec;
+        std::filesystem::remove(p, rec);
+        if (!rec) {
+            if (!sec && total >= sz) total -= sz;
+            removed.push_back(p);
+        }
     }
     return removed;
 }

@@ -87,6 +87,7 @@ void respond_plain(Job& job, const Request& q, const Identity& who, const ChatFo
             return true;
         },
         [&] { return !req.is_connection_closed(); });
+    if (job.cancel.load()) return;
     take(p.finish());
     if (!job.error.empty()) return openai_error(res, 500, job.error);
     json msg = {{"role", "assistant"}, {"content", text.empty() && !calls.empty() ? json(nullptr) : json(text)}};
@@ -151,6 +152,10 @@ void stream_completion(Job& job, const Request& q, const Identity& who, const Ch
             return cs.ok;
         },
         [&] { return sink.is_writable(); }, [&] { return sink.write(kParkedSse.data(), kParkedSse.size()); });
+    if (job.cancel.load()) {
+        sink.done();
+        return;
+    }
     cs.emit(p.finish());
     if (!job.error.empty()) {
         const std::string s = sse("", {{"error", {{"message", job.error}, {"type", "server_error"}}}});

@@ -3,6 +3,7 @@
 #include <cstdlib>
 
 #include "base/progress.h"
+#include "media/image/sha256.h"
 #include "server/http_util.h"
 #include "server/request_guard.h"
 #include "server/server_context.h"
@@ -13,18 +14,21 @@ namespace tona::server {
 
 namespace {
 
-// Constant-time comparison of the presented key with the configured one
+// Constant-time comparison via SHA-256 digests so neither length nor early byte mismatches leak timing.
 bool authorized(const ServerContext& ctx, const httplib::Request& req) {
     const std::string& api_key = ctx.opt.api_key;
-    if (api_key.empty() || (!req.path.starts_with("/v1/") && !req.path.starts_with("/admin/"))) return true;
+    const bool needs_auth = req.path.starts_with("/v1/") || req.path.starts_with("/admin/") ||
+                            (req.path == "/status" && !is_loopback_bind(ctx.opt.host));
+    if (api_key.empty() || !needs_auth) return true;
     std::string got = req.get_header_value("x-api-key");
     if (got.empty()) {
         const std::string a = req.get_header_value("Authorization");
         if (a.starts_with("Bearer ")) got = a.substr(7);
     }
-    if (got.size() != api_key.size()) return false;
-    unsigned char d = 0;
-    for (size_t i = 0; i < got.size(); i++) d |= (unsigned char)(got[i] ^ api_key[i]);
+    const tona::vision::Digest da = tona::vision::sha256(got.data(), got.size());
+    const tona::vision::Digest db = tona::vision::sha256(api_key.data(), api_key.size());
+    volatile uint8_t d = 0;
+    for (size_t i = 0; i < da.size(); i++) d = static_cast<uint8_t>(d | (da[i] ^ db[i]));
     return d == 0;
 }
 
@@ -105,8 +109,9 @@ void handle_health(ServerContext& ctx, httplib::Response& res) {
 json model_entry_json(const ServerContext& ctx, const ModelSlot& slot, bool loaded) {
     const int64_t n_ctx = loaded && slot.engine ? slot.engine->max_ctx() : ctx.opt.ctx;
     const bool has_vision = loaded && slot.tower && slot.vision_encoder;
-    const std::string id = (slot.id.empty() || slot.id == "default") ? model_id() : slot.id;
-    const std::string display = slot.display_name.empty() ? model_display_name() : slot.display_name;
+    const SlotIdentity ident = ctx.pool.identity_of(slot);
+    const std::string id = (ident.id.empty() || ident.id == "default") ? model_id() : ident.id;
+    const std::string display = ident.display_name.empty() ? model_display_name() : ident.display_name;
     // Both shapes in one: OpenAI (object) and Anthropic (type, display_name)
     return {{"id", id},
             {"object", "model"},
@@ -170,8 +175,7 @@ void register_gate(ServerContext& ctx) {
         }
         ModelSlot& slot = ctx.active();
         const bool bypass = req.path == "/status" || req.path.starts_with("/admin/") ||
-                            (slot.lifecycle && slot.lifecycle->on_demand_enabled() &&
-                             (req.path == "/health" || req.path.starts_with("/v1/")));
+                            (slot.lifecycle && (req.path == "/health" || req.path.starts_with("/v1/")));
         if (ctx.ready || bypass) return httplib::Server::HandlerResponse::Unhandled;
         res.status = 503;
         res.set_header("Retry-After", "5");

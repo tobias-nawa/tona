@@ -27,6 +27,7 @@ struct ServerOptions {
     int64_t idle_unload_s = 0;
     int64_t idle_exit_s = -1;
     bool lazy_load = false;
+    bool allow_no_auth = false;
 };
 
 struct ServerContext {

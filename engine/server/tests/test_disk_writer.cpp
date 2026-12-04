@@ -118,19 +118,29 @@ void test_pruning(const std::string& dir) {
     w.stop();
 }
 
-void test_drain_on_destroy(const std::string& dir) {
+void test_stop_drain_and_fast_stop(const std::string& dir) {
     const std::vector<int32_t> t = {99, 100, 101, 102};
     const std::string path = checkpoint_path(dir, FP, t);
     {
         DiskCacheWriter w;
         w.start(dir, FP, 1.0, {});
         EXPECT(w.enqueue(make_snap(t, 4096), make_logits()));
-        // Destructor must drain the queued write before returning
+        w.stop(true);  // explicit drain completes queued write
     }
     EXPECT(fs::exists(path));
     std::vector<int32_t> tokens;
     bool has_logits = false;
     EXPECT(read_checkpoint_tokens(path, FP, tokens, has_logits) && tokens == t && has_logits);
+
+    // Fast stop (default drain=false) drops unstarted queued items and leaves no .tmp behind
+    {
+        DiskCacheWriter w;
+        w.start(dir, FP, 1.0, {});
+        w.enqueue(make_snap({10, 11, 12, 13}, 4096), make_logits());
+        w.enqueue(make_snap({14, 15, 16, 17}, 4096), make_logits());
+        w.stop(false);
+    }
+    for (const auto& f : fs::directory_iterator(dir)) EXPECT(f.path().extension() != ".tmp");
 }
 
 }  // namespace
@@ -144,7 +154,7 @@ int main() {
     fs::create_directories(base / "c");
     test_async_write_dedup_and_lookup((base / "a").string());
     test_pruning((base / "b").string());
-    test_drain_on_destroy((base / "c").string());
+    test_stop_drain_and_fast_stop((base / "c").string());
     printf("disk_writer tests passed\n");
     return 0;
 }
