@@ -303,6 +303,11 @@ struct InklingSoftcapParams {
 
 // Inkling-2-Mini DSpark speculative drafter kernels (kernels/dspark.metal)
 TONA_CONST uint DSPARK_PICK_BLOCKS = 256;
+TONA_CONST uint DSPARK_ATTN_PARTS = 64;
+static inline uint dspark_attn_part_size(uint n) {
+    const uint s = ((n + DSPARK_ATTN_PARTS - 1) / DSPARK_ATTN_PARTS + 31) / 32 * 32;
+    return s > 32 ? s : 32;
+}
 
 struct DsparkMixParams {
     uint n, feat_stride, d;
@@ -324,7 +329,7 @@ struct DsparkInputParams {
 };
 
 struct DsparkAttnParams {
-    uint nh, nkv, hd, nb, pos, win, ring;
+    uint nh, nkv, hd, nb, pos, win, ring, parts;
     float scale;
 };
 
@@ -333,7 +338,7 @@ struct DsparkMarkovInParams {
 };
 
 struct DsparkPickParams {
-    uint vocab, has_bias;
+    uint vocab, has_bias, rank;
     float softcap;
 };
 
