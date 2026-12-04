@@ -77,7 +77,7 @@ else
         "$RELEASE_CONTAINER" \
         bash -euo pipefail -c '
             apt-get update -qq
-            apt-get install -y -qq --no-install-recommends ca-certificates g++-14 gcc-14 cmake ninja-build git python3 python3-venv python3-pip libssl-dev gawk findutils tar diffutils binutils >/dev/null
+            apt-get install -y -qq --no-install-recommends ca-certificates curl g++-14 gcc-14 cmake ninja-build git python3 python3-venv python3-pip libssl-dev gawk findutils tar diffutils binutils >/dev/null
             if [ ! -x /src/work/rocm-10.1/bin/hipconfig ]; then
                 python3 -m venv /src/work/rocm-10.1
                 /src/work/rocm-10.1/bin/pip install --quiet --no-cache-dir --require-hashes -r /src/toolchain/rocm-10.1.lock

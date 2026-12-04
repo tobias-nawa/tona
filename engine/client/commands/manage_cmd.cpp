@@ -31,23 +31,25 @@ bool looks_like_installation(const fs::path& root) {
            fs::is_directory(root / "versions", ec);
 }
 
-// The link of the command `tona` that setup made, only if it points into this installation
+// The links of `tona` and `tona-app` that setup made, only if they point into this installation
 void remove_command_link(const fs::path& root, std::ostream& out) {
     std::error_code ec;
+    for (const char* name : {"tona", "tona-app"}) {
 #ifdef _WIN32
-    const fs::path shim = fs::path(install::home()) / ".local/bin/tona.cmd";
-    if (!fs::exists(shim, ec)) return;
-    if (!install::read_file(shim.string()).contains(root.string())) return;
-    fs::remove(shim, ec);
-    if (!ec) out << "removed " << shim.string() << "\n";
+        const fs::path shim = fs::path(install::home()) / ".local/bin" / (std::string(name) + ".cmd");
+        if (!fs::exists(shim, ec)) continue;
+        if (!install::read_file(shim.string()).contains(root.string())) continue;
+        fs::remove(shim, ec);
+        if (!ec) out << "removed " << shim.string() << "\n";
 #else
-    const fs::path link = fs::path(install::home()) / ".local/bin/tona";
-    if (!fs::is_symlink(link, ec)) return;
-    const fs::path target = fs::read_symlink(link, ec);
-    if (ec || !target.string().starts_with(root.string() + "/")) return;
-    fs::remove(link, ec);
-    if (!ec) out << "removed " << link.string() << "\n";
+        const fs::path link = fs::path(install::home()) / ".local/bin" / name;
+        if (!fs::is_symlink(link, ec)) continue;
+        const fs::path target = fs::read_symlink(link, ec);
+        if (ec || !target.string().starts_with(root.string() + "/")) continue;
+        fs::remove(link, ec);
+        if (!ec) out << "removed " << link.string() << "\n";
 #endif
+    }
 }
 
 void remove_unit(bool macos, std::ostream& out) {

@@ -9,7 +9,7 @@ work/build/app/tona-app url   # print the sign-in link again
 ```
 
 The engine must run on `http://127.0.0.1:8662` (`tona start`); without it the chat says so and keeps your message.
-Not part of a release yet.
+Releases bundle `tona-app` next to `tona` and `tona-server` on Linux, macOS, and Windows.
 
 ## What works
 

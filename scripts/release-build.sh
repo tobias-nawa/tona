@@ -62,7 +62,7 @@ mkdir -p "$work"
 work=$(cd "$work" && pwd)
 src=$work/src engine_build=$work/engine
 mkdir -p "$src"
-if [ "${TONA_KEEP_WORK:-0}" != 1 ]; then trap 'rm -rf "$work"' EXIT; fi
+if [ "${TONA_KEEP_WORK:-0}" != 1 ]; then trap 'chmod -R u+w "$work/gomodcache" 2>/dev/null || true; rm -rf "$work"' EXIT; fi
 
 echo "== Source: git archive $commit"
 git archive --format=tar HEAD | tar -x -C "$src"
@@ -83,6 +83,11 @@ cmake -S "$src/engine" -B "$engine_build" -G Ninja -DTONA_RELEASE=ON -DTONA_PORT
     -DTONA_LLAMACPP_BUILD=/nonexistent >/dev/null
 cmake --build "$engine_build" -j"$jobs" --target tona-server tona
 
+app_bin=$work/tona-app
+echo "== tona-app (Go static PIE, CGO_ENABLED=0)"
+CGO_ENABLED=0 GOCACHE="$work/gocache" GOMODCACHE="$work/gomodcache" \
+    "$src/scripts/go.sh" -C "$src/app" build -modcacherw -trimpath -buildvcs=false -buildmode=pie -ldflags="-s -w" \
+    -o "$app_bin" ./cmd/tona-app
 
 echo "== Assets into $out"
 declare -a specs=()
@@ -97,6 +102,13 @@ add_program "$engine_build/tona-server" tona-server
 # The one program of the user: setup, control centre, commands, coding agents and updater. Its asset carries the platform
 # in the name because it is the file a user downloads first (docs/use/install.md); inside the release it is bin/tona.
 add_program "$engine_build/tona" linux-x86_64-gfx1200-tona bin/tona
+# Static Go PIE (no glibc, so checked for PIE and RUNPATH rather than C++ glibc FORTIFY/CET symbols below)
+install -m 0755 "$app_bin" "$out/linux-x86_64-gfx1200-tona-app"
+specs+=("--file" "linux-x86_64-gfx1200-tona-app:bin/tona-app:0755:linux-x86_64-gfx1200")
+readelf -h "$out/linux-x86_64-gfx1200-tona-app" | grep -q 'Type:[[:space:]]*DYN' ||
+    die "tona-app is not a PIE"
+python3 "$src/scripts/release_needed.py" --runpath-only "$out/linux-x86_64-gfx1200-tona-app" ||
+    die "tona-app has a RUNPATH entry that is not relative to \$ORIGIN (see above)"
 
 # The hardening of engine/cmake/hardening.cmake is in every compiled program of the release (PIE, full RELRO, canary,
 # FORTIFY, CET): the programs are the ones just added, not a list of names kept here
@@ -165,7 +177,7 @@ own=tona-LICENSES.txt
 {
     printf '==== LICENSE (Tona) ====\n\n'
     cat "$src/LICENSE"
-    for f in "$src"/engine/third_party/LICENSE-*; do
+    for f in "$src"/engine/third_party/LICENSE-* "$src"/app/web/fonts/OFL-*.txt; do
         printf '\n==== %s ====\n\n' "${f#"$src"/}"
         cat "$f"
     done

@@ -23,10 +23,10 @@ Setup sizes all six launch models (**Inkling 2 Mini**, **Ornith 1.5 35B-A3B**, *
 
 The setup verifies the maintainer's signature and every SHA-256 first, then:
 
-- installs `tona-server`, `tona.metallib`, `libomp.dylib`, `tona` and the licence texts into
+- installs `tona-server`, `tona.metallib`, `libomp.dylib`, `tona`, `tona-app` and the licence texts into
   `~/.local/share/tona/versions/<version>/bin/` and activates the new version;
 - downloads your chosen models, writes the API key and `~/.config/tona/tona.conf`;
-- links `tona` into `~/.local/bin` and offers to add that folder to `PATH` ([Finish](installer.md#finish)).
+- links `tona` and `tona-app` into `~/.local/bin` and offers to add that folder to `PATH` ([Finish](installer.md#finish)).
 
 `tona start` runs the server in the background (log `~/.local/state/tona/server.log`), `tona stop` stops it. Start at
 login is off unless you choose it in the setup or run `tona autostart on` (a LaunchAgent,
