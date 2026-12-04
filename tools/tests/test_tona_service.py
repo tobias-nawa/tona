@@ -70,3 +70,97 @@ def test_a_running_server_is_alive(tmp_path):
 def test_nothing_started_is_not_alive(tmp_path):
     repo, fake = make_repo(tmp_path, "exit 0\n")
     assert service(repo, fake, "alive").returncode != 0
+
+
+def test_rejects_non_numeric_ram_gb(tmp_path):
+    repo, fake = make_repo(tmp_path, "exit 0\n")
+    marker = tmp_path / "pwned"
+    env = {
+        **os.environ,
+        "PATH": f"{fake}:{os.environ['PATH']}",
+        "TONA_MODEL": "m.gguf",
+        "TONA_DRAFTER": "--mtp d.gguf",
+        "TONA_PORT": "59871",
+        "TONA_API_KEY_FILE": "none",
+        "TONA_RAM_GB": f'1; system("touch {marker}")',
+    }
+    res = subprocess.run(
+        ["bash", str(repo / "scripts/tona-service.sh"), "alive"], env=env, capture_output=True, text=True, check=False
+    )
+    assert res.returncode == 2
+    assert "invalid TONA_RAM_GB" in res.stderr
+    assert not marker.exists()
+
+
+def test_start_preserves_spaces_and_globs_in_model_path(tmp_path):
+    repo, fake = make_repo(tmp_path, 'printf "%s\\n" "$@"\n')
+    env = {
+        **os.environ,
+        "PATH": f"{fake}:{os.environ['PATH']}",
+        "TONA_MODEL": "my model *.gguf",
+        "TONA_DRAFTER": "--mtp d.gguf",
+        "TONA_PORT": "59871",
+        "TONA_API_KEY_FILE": "none",
+    }
+    res = subprocess.run(
+        ["bash", str(repo / "scripts/tona-service.sh"), "start"], env=env, capture_output=True, text=True, check=False
+    )
+    assert res.returncode == 0, res.stderr
+    log = repo / "work/tona-server.log"
+    for _ in range(50):
+        if log.exists() and "my model *.gguf" in log.read_text():
+            break
+        time.sleep(0.05)
+    lines = log.read_text().splitlines()
+    assert lines[:3] == ["my model *.gguf", "--mtp", "d.gguf"]
+
+
+def test_install_rejects_newlines_and_quotes_unit_entries(tmp_path):
+    repo, fake = make_repo(tmp_path, "exit 0\n")
+    # Fake Linux uname and no-op systemctl so install writes the unit under tmp_path HOME.
+    (fake / "uname").write_text('#!/bin/sh\n[ "$1" = -s ] && echo Linux || exec /usr/bin/uname "$@"\n')
+    (fake / "uname").chmod(0o755)
+    sc = fake / "systemctl"
+    sc.write_text('#!/bin/sh\n[ "$2" = is-active ] && exit 3\nexit 0\n')
+    sc.chmod(0o755)
+
+    home = tmp_path / "home"
+    home.mkdir()
+    base_env = {
+        **os.environ,
+        "HOME": str(home),
+        "PATH": f"{fake}:{os.environ['PATH']}",
+        "TONA_MODEL": "my model *.gguf",
+        "TONA_DRAFTER": "--mtp d.gguf",
+        "TONA_PORT": "59871",
+        "TONA_RAM_GB": "16",
+        "TONA_API_KEY_FILE": "none",
+        "TONA_DIAG": "1",
+    }
+
+    bad_env = {**base_env, "TONA_DUMP_DIR": "ok\nExecStartPost=/bin/evil"}
+    bad = subprocess.run(
+        ["bash", str(repo / "scripts/tona-service.sh"), "install"],
+        env=bad_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert bad.returncode == 2
+    unit = home / ".config/systemd/user/tona-server.service"
+    assert not unit.exists()
+
+    ok = subprocess.run(
+        ["bash", str(repo / "scripts/tona-service.sh"), "install"],
+        env=base_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert ok.returncode == 0, ok.stderr
+    text = unit.read_text()
+    assert 'Environment="TONA_ALLOC_TRACE=' in text
+    assert "alloc-trace-%%p.txt" in text
+    assert 'ExecStart="' in text
+    assert '"my model *.gguf"' in text
+    assert "MemoryMax=16000000000" in text

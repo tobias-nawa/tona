@@ -71,50 +71,67 @@ func (h *History) Messages() []Msg {
 func (h *History) Add(msgs ...Msg) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	next := make([]Msg, len(h.msgs), len(h.msgs)+len(msgs))
+	copy(next, h.msgs)
 	for _, m := range msgs {
 		if len(m.Content) > maxContent {
 			m.Content = m.Content[:maxContent]
 		}
-		h.msgs = append(h.msgs, m)
+		next = append(next, m)
 	}
-	for len(h.msgs) > maxMessages || (len(h.msgs) > 0 && h.msgs[0].Role != "user") {
-		h.msgs = h.msgs[1:]
+	for len(next) > maxMessages || (len(next) > 0 && next[0].Role != "user") {
+		next = next[1:]
 	}
-	return h.save()
+	saved, err := h.saveMsgs(next)
+	if err != nil {
+		return err
+	}
+	h.msgs = saved
+	return nil
 }
 
 // DropLast removes the newest message, for a request that never reached the model.
 func (h *History) DropLast() error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if len(h.msgs) > 0 {
-		h.msgs = h.msgs[:len(h.msgs)-1]
+	next := append([]Msg(nil), h.msgs...)
+	if len(next) > 0 {
+		next = next[:len(next)-1]
 	}
-	return h.save()
+	saved, err := h.saveMsgs(next)
+	if err != nil {
+		return err
+	}
+	h.msgs = saved
+	return nil
 }
 
 // Reset starts a new conversation.
 func (h *History) Reset() error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.msgs = nil
-	return h.save()
-}
-
-func (h *History) save() error {
-	data, err := json.Marshal(h.msgs)
+	saved, err := h.saveMsgs(nil)
 	if err != nil {
 		return err
 	}
-	for len(data) > maxLogBytes && len(h.msgs) > 1 {
-		h.msgs = h.msgs[1:]
-		if data, err = json.Marshal(h.msgs); err != nil {
-			return err
+	h.msgs = saved
+	return nil
+}
+
+func (h *History) saveMsgs(msgs []Msg) ([]Msg, error) {
+	data, err := json.Marshal(msgs)
+	if err != nil {
+		return nil, err
+	}
+	for len(data) > maxLogBytes && len(msgs) > 1 {
+		msgs = msgs[1:]
+		if data, err = json.Marshal(msgs); err != nil {
+			return nil, err
 		}
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(h.path), ".tmp-chat-*") // mode 0600
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer os.Remove(tmp.Name())
 	_, werr := tmp.Write(data)
@@ -125,9 +142,12 @@ func (h *History) save() error {
 		werr = cerr
 	}
 	if werr != nil {
-		return werr
+		return nil, werr
 	}
-	return os.Rename(tmp.Name(), h.path)
+	if err := os.Rename(tmp.Name(), h.path); err != nil {
+		return nil, err
+	}
+	return msgs, nil
 }
 
 // View is a message as the page shows it: no function arguments, no results for the model.

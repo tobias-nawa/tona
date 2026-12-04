@@ -80,7 +80,7 @@ func (s *Store) RestoreDeleted(id string) error {
 
 func (s *Store) restore(i int) error {
 	e := s.journal[i]
-	if e.Op != "delete" || e.Undone || e.Trash == "" {
+	if e.Op != "delete" || e.Undone || !isValidTrashID(e.Trash) {
 		return ErrConflict
 	}
 	segs, err := ParsePage(e.Path)
@@ -103,7 +103,11 @@ func (s *Store) restore(i int) error {
 	}
 	_ = s.root.RemoveAll(base)
 	s.journal[i].Undone = true
-	return s.saveJournal()
+	if err := s.saveJournal(); err != nil {
+		s.journal[i].Undone = false
+		return err
+	}
+	return nil
 }
 
 // Undo takes back the newest operation that is not undone yet. It goes back one operation at a time, so that the
@@ -139,7 +143,11 @@ func (s *Store) undoLocked() (Entry, error) {
 		return Entry{}, err
 	}
 	s.journal[i].Undone = true
-	return e, s.saveJournal()
+	if err := s.saveJournal(); err != nil {
+		s.journal[i].Undone = false
+		return Entry{}, err
+	}
+	return e, nil
 }
 
 func (s *Store) undoSave(e Entry) error {

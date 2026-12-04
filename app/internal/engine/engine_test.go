@@ -149,6 +149,16 @@ func TestHealthReadsContext(t *testing.T) {
 
 func TestReadKeyFile(t *testing.T) {
 	dir := t.TempDir()
+	if k, err := ReadKeyFile(""); k != "" || err != nil {
+		t.Errorf("empty path: %q, %v", k, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "none"), []byte("should-not-read\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	if k, err := ReadKeyFile("none"); k != "" || err != nil {
+		t.Errorf("none sentinel read literal file: %q, %v", k, err)
+	}
 	if k, err := ReadKeyFile(filepath.Join(dir, "missing")); k != "" || err != nil {
 		t.Errorf("missing file: %q, %v", k, err)
 	}
