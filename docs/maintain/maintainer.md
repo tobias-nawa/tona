@@ -67,7 +67,7 @@ Cheapest check first; stop at the first failure and say which.
    (AGENTS.md rules 1 and 3). A bug fix needs a test. A speed claim needs the files and the BENCHMARKS.md row.
 8. A backend pull request touches only `engine/backends/<name>/`, its docs and a build option, and has a named owner
    (runbook 4).
-9. Merge: squash, subject with the issue number (`#n`), the author's `Assisted-by:` line kept. Post `gpu-golden` for the
+9. Merge: squash, subject with the issue number (`#n`), the author's `Assisted-by:` line kept. Post `maintainer-verify` for the
    sha you merge.
 
 Close without a full review: no accepted issue, author cannot explain it, opened by an autonomous agent, unrelated to the

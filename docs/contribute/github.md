@@ -79,13 +79,13 @@ requests only restore the newest cache of `main`; a push to `main` saves it, so 
 
 | Setting | Value |
 |---|---|
-| Ruleset `main` | PR only, squash only, linear history, no force push or deletion, threads resolved, checks `check-ok`, `tests-ok`, `pr-meta-ok`, status `gpu-golden`, no CodeQL alerts of severity high or above (rule `code_scanning`) |
+| Ruleset `main` | PR only, squash only, linear history, no force push or deletion, threads resolved, checks `check-ok`, `tests-ok`, `pr-meta-ok`, status `maintainer-verify`, no CodeQL alerts of severity high or above (rule `code_scanning`) |
 | Ruleset `release tags` | `v*`: only admins create, nobody moves or deletes |
 | Secret scanning, push protection, Dependabot alerts and security updates, private vulnerability reporting | on |
 | Immutable releases | on (draft, attach assets, publish) |
 | Actions | only SHA-pinned actions; read-only token; workflows cannot approve PRs; maintainer approves every outside contributor's runs |
 
-`gpu-golden` is a status a maintainer posts after `scripts/golden.sh compare`; every new head needs it again. Branches
+`maintainer-verify` is a status a maintainer posts after `scripts/golden.sh compare`; every new head needs it again. Branches
 need not be up to date with `main` (the push run on `main` checks each merged combination).
 
 ## First day
@@ -98,7 +98,7 @@ need not be up to date with `main` (the push run on `main` checks each merged co
 4. **Wait for the first runs** on `main`: `gates`, `installer`, `engine-cpu-tests`, `engine-sanitizers`, `coverage`,
    `Analyze (c-cpp)`, `Analyze (python)`, `Analyze (actions)`, Scorecard (`prior-art`, `pr-text`, `commits`,
    `agent-config` only on PRs). A required check that never reported blocks PRs.
-5. **Test PR** from a second account or fork: look at Insights, Rules (every rule satisfiable); post `gpu-golden` with
+5. **Test PR** from a second account or fork: look at Insights, Rules (every rule satisfiable); post `maintainer-verify` with
    `scripts/gpu-status.sh`; workflows must wait for approval and run without secrets.
 6. **Switch both rulesets to Active** (rerun without `ENFORCEMENT`).
 7. **Notifications** (account settings, github.com/settings/notifications, Actions): "Send notifications for failed

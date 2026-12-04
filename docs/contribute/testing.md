@@ -13,7 +13,7 @@ Golden checks, kernels and speed proofs: [verification.md](verification.md).
 | installer tests (`installer/tests`) | nothing | `installer` in `check.yml` | `just test` |
 | `tona-app` Go and browser UI tests | pinned Go / Chromium | `ui-app` | `just test`, `just test-ui` |
 | tests with the model (`model_shapes`, `cpu_experts`, `chat_vs_jinja`, `chat_tokens`, tokenizer and dequantization against llama.cpp) | model, partly llama.cpp | no | `just test-gpu` |
-| golden checks, `expert_bitexact`, speed | GPU and model | no: the maintainer sets `gpu-golden` | [verification.md](verification.md) |
+| golden checks, `expert_bitexact`, speed | GPU and model | no: the maintainer sets `maintainer-verify` | [verification.md](verification.md) |
 
 Unit tests need no model, GPU or network and write only into a temporary directory. CI (`tests.yml`) runs them in a
 pinned `fedora:44` container (GCC 16) with `-DTONA_MARCH=x86-64-v3`; the default is `znver5`. Other CMake options:

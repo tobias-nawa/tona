@@ -15,12 +15,12 @@ set -euo pipefail
 
 # Checks the ruleset of `main` requires: the summary job of each workflow (`ok` jobs: they pass when every job that ran
 # passed, so a pull request that skips the heavy jobs is not blocked; scripts/ci-changes.sh says which run).
-# "gpu-golden" is a commit status that the maintainers post by hand after
+# "maintainer-verify" is a commit status that the maintainers post by hand after
 # scripts/golden.sh (no runner has the GPU). The code scanning result of CodeQL is required through its own rule.
 # `engine-macos` (tests.yml) is not in the list on purpose: it has not run on GitHub yet, and a required check that
 # fails for a runner reason (Homebrew, the Metal toolchain download) would block every pull request. Add it after a
 # week of green runs on main.
-REQUIRED_CHECKS=(check-ok tests-ok pr-meta-ok gpu-golden)
+REQUIRED_CHECKS=(check-ok tests-ok pr-meta-ok maintainer-verify)
 REQUIRED_APPROVALS=${REQUIRED_APPROVALS:-0}
 # "active" enforces; "evaluate" only records what the rules would have blocked (first day, docs/contribute/github.md)
 ENFORCEMENT=${ENFORCEMENT:-active}

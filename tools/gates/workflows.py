@@ -3,8 +3,9 @@
 Usage: workflows.py [FILE...]  (no arguments: all tracked workflow files)
 
 Rules, with the reason (GitHub Docs, "Secure use": https://docs.github.com/en/actions/reference/security/secure-use):
-- `statuses: write` (also `permissions: write-all`): a workflow that can set commit statuses could post `gpu-golden`,
-  the required check that only a maintainer sets after a local GPU run (docs/contribute/verification.md).
+- `statuses: write` (also `permissions: write-all`): a workflow that can set commit statuses could post
+  `maintainer-verify`, the required check that only a maintainer sets after a local GPU run
+  (docs/contribute/verification.md).
 - `self-hosted` runners: they are not ephemeral, so code from a pull request can persist on the maintainer's machine.
 - `${{ github.event.* }}` inside `run:`: the value is pasted into the shell script before it runs, so a title or branch
   name of a pull request becomes code. Pass it through `env:` instead. zizmor only flags the fields it knows to be

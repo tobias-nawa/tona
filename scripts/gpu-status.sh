@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the local golden checks that need the GPU and the model, and reports the result to GitHub as the commit status
-# `gpu-golden` (a required check of the rulesets; only users with write access can set a status, so a fork cannot fake
+# `maintainer-verify` (a required check of the rulesets; only users with write access can set a status, so a fork cannot fake
 # it). GitHub runners have no RDNA4 GPU, so this is the maintainer's step before merging a pull request.
 #
 # Usage: scripts/gpu-status.sh [--post] [--head REF] [--own] [--base REF] [--build DIR] [--keep-going]
@@ -133,12 +133,12 @@ fi
 [[ $skipped_count -eq 0 ]] || description+="; skipped $skipped_count"
 description=${description:0:140}  # GitHub cuts a status description at 140 characters
 
-echo "Status gpu-golden on $sha: $state - $description"
+echo "Status maintainer-verify on $sha: $state - $description"
 if [[ $post -eq 0 ]]; then
     echo "Dry run. With --post this would run:"
-    echo "  $GH api repos/{owner}/{repo}/statuses/$sha -f state=$state -f context=gpu-golden -f description=\"$description\""
+    echo "  $GH api repos/{owner}/{repo}/statuses/$sha -f state=$state -f context=maintainer-verify -f description=\"$description\""
     [[ $state == success ]]
     exit
 fi
-"$GH" api "repos/{owner}/{repo}/statuses/$sha" -f state="$state" -f context=gpu-golden -f description="$description"
+"$GH" api "repos/{owner}/{repo}/statuses/$sha" -f state="$state" -f context=maintainer-verify -f description="$description"
 [[ $state == success ]]

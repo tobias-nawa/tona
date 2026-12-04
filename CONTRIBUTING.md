@@ -48,7 +48,7 @@ in; a model that is only "downloaded and run" does not belong here.
 ## What you can verify without a supported GPU
 
 Gates, `just test`, `just coverage origin/main` (80 % of changed lines), docs, tools, installer, model
-records, CPU code. The maintainer runs what needs the GPU; run `python3 tools/select_checks.py` (which lists the checks and hardware profiles your diff affects) and note the result in your pull request. Other hardware: you bring the evidence ([docs/backends/README.md](docs/backends/README.md#tiers)).
+records, CPU code. The maintainer runs what needs the GPU; run `python3 tools/select_checks.py` (which lists the checks and hardware profiles your diff affects) and note the result in your pull request. The `maintainer-verify` status stays pending until a maintainer reviews the pull request (and runs GPU checks when engine code changes). Other hardware: you bring the evidence ([docs/backends/README.md](docs/backends/README.md#tiers)).
 
 ## Commits and pull requests
 
