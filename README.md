@@ -104,7 +104,7 @@ Full methodology, prefill speeds, and individual run reports: [BENCHMARKS.md](BE
 - [How it works](docs/how-it-works.md) and [all features](docs/use/features.md)
 - [The control centre](docs/use/client.md), [browser app](app/README.md), and [settings](docs/use/environment.md)
 - [Install and build from source](docs/install.md), [development setup](docs/contribute/development.md)
-- [Contributing](CONTRIBUTING.md), [security](SECURITY.md)
+- [Contributing](CONTRIBUTING.md), [security](SECURITY.md), [code signing policy](CODE_SIGNING_POLICY.md)
 - [Full index](docs/README.md)
 
 Tona sends your prompts nowhere. It downloads only the models you choose and, only if you switch it on, checks for updates ([docs/use/update.md](docs/use/update.md)).
@@ -117,4 +117,4 @@ One maintainer. A first reply to issues and pull requests within 14 days, to sec
 
 Tona is free and open source ([MIT](LICENSE)). No paid features, no accounts, no telemetry, no hosted service.
 
-Third-party code: [docs/contribute/licenses.md](docs/contribute/licenses.md). Rules for code, dependencies, models and data: [docs/contribute/licence-policy.md](docs/contribute/licence-policy.md).
+Third-party code: [docs/contribute/licenses.md](docs/contribute/licenses.md). Rules for code, dependencies, models and data: [docs/contribute/licence-policy.md](docs/contribute/licence-policy.md). Code signing: [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) (Windows Authenticode signing via SignPath Foundation pending approval).

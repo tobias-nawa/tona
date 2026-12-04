@@ -68,10 +68,11 @@ there; `TONA_RELEASE` still makes the PE files deterministic (`/Brepro`, `/pathm
 
 ### macOS Developer ID signing and notarization (required)
 
-The `build-macos` job in `.github/workflows/release.yml` signs (`TONA_REQUIRE_SIGNING=1`) and notarizes all four macOS
-release binaries (`macos-arm64-tona`, `macos-arm64-tona-server`, `macos-arm64-libomp.dylib`, `macos-arm64-tona-app`)
-and fails closed if any of the six repository secrets below is missing. Local dry-runs of `scripts/release-build-macos.sh`
-without `TONA_REQUIRE_SIGNING=1` still use ad-hoc signing:
+The `build-macos` job in `.github/workflows/release.yml` runs in the protected `release` environment, signs
+(`TONA_REQUIRE_SIGNING=1`) and notarizes all four macOS release binaries (`macos-arm64-tona`,
+`macos-arm64-tona-server`, `macos-arm64-libomp.dylib`, `macos-arm64-tona-app`), and fails closed if any of the six
+environment secrets below is missing. Local dry-runs of `scripts/release-build-macos.sh` without
+`TONA_REQUIRE_SIGNING=1` still use ad-hoc signing:
 
 | Secret | Purpose |
 |---|---|
@@ -84,9 +85,11 @@ without `TONA_REQUIRE_SIGNING=1` still use ad-hoc signing:
 
 ### Protecting release signing secrets
 
-Once additional maintainers join, scope all `MINISIGN_*` and `APPLE_*` signing secrets to a dedicated GitHub Actions
-`release` environment with **Required reviewers** enabled and a deployment tag policy restricted to `v*` tags. That
-prevents any non-tag workflow or unreviewed branch from accessing release signing credentials.
+`build-macos` is bound to the protected GitHub Actions `release` environment (`environment: release`), with **Required
+reviewers** enabled and a deployment tag policy restricted to `v*` tags. All six `APPLE_*` signing and notarization
+secrets live in that environment rather than as global repository secrets, so no non-tag workflow or unreviewed branch
+can read them. Minisign keys never enter GitHub Actions and stay offline on the maintainer's machine. See
+[CODE_SIGNING_POLICY.md](../../CODE_SIGNING_POLICY.md).
 
 For Windows Authenticode signing after v1.0, the planned path is free open-source code signing through the
 [SignPath Foundation](https://signpath.org/).
