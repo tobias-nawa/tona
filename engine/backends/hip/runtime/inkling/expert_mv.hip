@@ -122,8 +122,13 @@ __global__ void __launch_bounds__(WAVE* kBatchWaves) k_batch_mv(BatchMv a, int64
     row_q8<T, NB>(Q8RowArgs{row_at<T>(static_cast<const uint8_t*>(a.w), r, row_bytes), a.xq, a.meta, (int)a.in,
                             lane % L, L, a.nb, a.in, mask},
                   tabs, s);
-    if (lane % L == 0)
-        for (int b = 0; b < a.nb; b++) a.y[(int64_t)b * a.rows + r] = s[b];
+    if (lane % L == 0) {
+        for (int b = 0; b < a.nb; b++) {
+            float v = s[b];
+            if (a.softcap > 0.0f) v = r >= a.vocab_real ? -INFINITY : a.softcap * tanhf(v / a.softcap);
+            a.y[(int64_t)b * a.rows + r] = v;
+        }
+    }
 }
 
 template <uint32_t T>
@@ -133,11 +138,86 @@ void launch_batch(const BatchMv& a, hipStream_t st) {
     const dim3 grid((unsigned)((a.rows + per_block - 1) / per_block));
     const int64_t rb = row_bytes_of(T, a.in);
     dispatch_lanes(L, [&]<int KL>() {
-        if (a.nb <= 4)
+        if (a.nb <= 1)
+            hipLaunchKernelGGL((k_batch_mv<T, 1, KL>), grid, dim3(WAVE * kBatchWaves), 0, st, a, rb);
+        else if (a.nb <= 4)
             hipLaunchKernelGGL((k_batch_mv<T, 4, KL>), grid, dim3(WAVE * kBatchWaves), 0, st, a, rb);
         else
             hipLaunchKernelGGL((k_batch_mv<T, 8, KL>), grid, dim3(WAVE * kBatchWaves), 0, st, a, rb);
     });
+}
+
+struct MultiPlan {
+    BatchMvMulti a;
+    int64_t row_bytes[4];
+    int blk_end[4];
+};
+
+template <uint32_t T, int NB, int L>
+__device__ __forceinline__ void multi_run_row(const MultiPlan& p, int m, int64_t r, int lane, float (&s)[NB]) {
+    const uint32_t mask = (1u << p.a.nb) - 1u;
+    const Tabs tb{d_iq2s_grid, d_iq3xxs_grid, d_iq3s_grid, d_kmask8, d_kmask3};
+    row_q8<T, NB>(Q8RowArgs{row_at<T>(static_cast<const uint8_t*>(p.a.w[m]), r, p.row_bytes[m]), p.a.xq[m], p.a.meta[m],
+                            (int)p.a.in, lane % L, L, p.a.nb, p.a.in, mask},
+                  tb, s);
+}
+
+// Mixed-type 1-launch Q/K/V/Gate matvec for dense K-quants / Q8_0 / IQ4_XS (no IQ2/3 LDS tables needed).
+template <int NB, int L>
+__global__ void __launch_bounds__(WAVE* kBatchWaves) k_batch_mv_multi(MultiPlan p) {
+    const int bidx = (int)blockIdx.x;
+    int m = 0;
+    while (m + 1 < p.a.n_mats && bidx >= p.blk_end[m]) m++;
+    const int local_blk = bidx - (m > 0 ? p.blk_end[m - 1] : 0);
+    const int lane = threadIdx.x % WAVE;
+    constexpr int per_wave = WAVE / L;
+    const int64_t r = ((int64_t)local_blk * kBatchWaves + threadIdx.x / WAVE) * per_wave + lane / L;
+    const int64_t rows = p.a.rows[m];
+    if (r >= rows) return;
+    float s[NB];
+    switch (p.a.type[m]) {
+        case 8:
+            multi_run_row<8, NB, L>(p, m, r, lane, s);
+            break;
+        case 12:
+            multi_run_row<12, NB, L>(p, m, r, lane, s);
+            break;
+        case 13:
+            multi_run_row<13, NB, L>(p, m, r, lane, s);
+            break;
+        case 14:
+            multi_run_row<14, NB, L>(p, m, r, lane, s);
+            break;
+        case 23:
+            multi_run_row<23, NB, L>(p, m, r, lane, s);
+            break;
+        default:
+            return;
+    }
+    if (lane % L == 0)
+        for (int b = 0; b < p.a.nb; b++) p.a.y[m][(int64_t)b * rows + r] = s[b];
+}
+
+bool is_multi_dense(uint32_t t) { return t == 8 || t == 12 || t == 13 || t == 14 || t == 23; }
+
+void launch_multi(const BatchMvMulti& a, hipStream_t st) {
+    const int L = lanes_per_row(a.in);
+    const int64_t per_block = (int64_t)kBatchWaves * (WAVE / L);
+    MultiPlan p{a, {}, {}};
+    int total = 0;
+    for (int i = 0; i < a.n_mats; i++) {
+        p.row_bytes[i] = row_bytes_of(a.type[i], a.in);
+        total += (int)((a.rows[i] + per_block - 1) / per_block);
+        p.blk_end[i] = total;
+    }
+    if (total <= 0) return;
+    const dim3 grid((unsigned)total), block(WAVE * kBatchWaves);
+    if (a.nb <= 1)
+        hipLaunchKernelGGL((k_batch_mv_multi<1, 8>), grid, block, 0, st, p);
+    else if (a.nb <= 4)
+        hipLaunchKernelGGL((k_batch_mv_multi<4, 8>), grid, block, 0, st, p);
+    else
+        hipLaunchKernelGGL((k_batch_mv_multi<8, 8>), grid, block, 0, st, p);
 }
 
 __global__ void __launch_bounds__(128)
@@ -297,6 +377,17 @@ void matvec_q8_batch(const BatchMv& a, hipStream_t st) {
     if (a.in % 32 != 0 || a.nb < 1 || a.nb > 8)
         throw std::runtime_error(std::format("inkling::matvec_q8_batch: in={} nb={}", a.in, a.nb));
     dispatch_q8_type(a.type, "matvec_q8_batch", [&]<uint32_t T>() { launch_batch<T>(a, st); });
+}
+
+void matvec_q8_multi(const BatchMvMulti& a, hipStream_t st) {
+    upload_tables();
+    if (a.n_mats < 1 || a.n_mats > 4 || a.in % 32 != 0 || a.nb < 1 || a.nb > 8)
+        throw std::runtime_error(std::format("inkling::matvec_q8_multi: n={} in={} nb={}", a.n_mats, a.in, a.nb));
+    bool ok = lanes_per_row(a.in) == 8;
+    for (int i = 0; i < a.n_mats && ok; i++) ok = is_multi_dense(a.type[i]);
+    if (ok) return launch_multi(a, st);
+    for (int i = 0; i < a.n_mats; i++)
+        matvec_q8_batch({a.type[i], a.in, a.rows[i], a.w[i], a.xq[i], a.meta[i], a.y[i], a.nb}, st);
 }
 
 void group_experts(const int32_t* idx, int tokens, int n_used, int n_expert, ExpertGroup* grp, hipStream_t st) {

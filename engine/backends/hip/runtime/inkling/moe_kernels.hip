@@ -57,6 +57,80 @@ __global__ void k_route(Route a) {
     }
 }
 
+__device__ __forceinline__ int route_wave_best(const float rk[4], int lane) {
+    float bv = rk[0];
+    int bi = lane;
+#pragma unroll
+    for (int j = 1; j < 4; j++)
+        if (better(rk[j], j * kWave + lane, bv, bi)) bv = rk[j], bi = j * kWave + lane;
+    for (int off = kWave / 2; off > 0; off /= 2) {
+        const float pv = __shfl_xor(bv, off, kWave);
+        const int pi = __shfl_xor(bi, off, kWave);
+        if (better(pv, pi, bv, bi)) bv = pv, bi = pi;
+    }
+    return bi;
+}
+
+// Single-wave register top-k for n_expert <= 128 (zero block barriers, 4 experts/lane).
+__device__ __forceinline__ void route_wave_128(const Route& a, int tok, int* sel_out) {
+    const int lane = threadIdx.x % kWave;
+    const float* logits = a.logits + (int64_t)tok * a.n_expert;
+    float rk[4], rs[4];
+#pragma unroll
+    for (int j = 0; j < 4; j++) {
+        const int e = j * kWave + lane;
+        const bool ok = e < a.n_expert;
+        rs[j] = ok ? sigmoid_f(logits[e]) : 0.0f;
+        rk[j] = ok ? (rs[j] + (a.bias ? a.bias[e] : 0.0f)) : -INFINITY;
+    }
+    float sum = 0.0f, chosen_s[32];
+    int chosen_i[32];
+    for (int r = 0; r < a.n_used; r++) {
+        const int bi = route_wave_best(rk, lane);
+        const int win_lane = bi & 31, win_j = bi >> 5;
+        const float win_s = __shfl(rs[win_j], win_lane, kWave);
+        if (lane == win_lane) rk[win_j] = -INFINITY;
+        if (lane == 0) chosen_i[r] = bi, chosen_s[r] = win_s, sum += win_s;
+    }
+    if (lane == 0) {
+        const float inv = a.scale / (sum + a.eps);
+        for (int r = 0; r < a.n_used; r++) {
+            a.idx[(int64_t)tok * a.n_used + r] = chosen_i[r];
+            a.w[(int64_t)tok * a.n_used + r] = chosen_s[r] * inv;
+            if (sel_out) sel_out[r] = chosen_i[r];
+        }
+    }
+}
+
+__global__ void __launch_bounds__(kWave) k_route_wave(Route a) { route_wave_128(a, blockIdx.x, nullptr); }
+
+// Wave-parallel fused route + expert grouping (T = 2..8, n_expert <= 128): 1 wave per token selects top-n_used in
+// registers (4 experts/lane, zero block barriers during top-k), then 128 threads pack ExpertGroup in LDS.
+__global__ void __launch_bounds__(256) k_route_group(Route a, ExpertGroup* grp) {
+    __shared__ int sel[8 * 32], s_uniq, s_off;
+    const int tid = threadIdx.x, wave = tid / kWave;
+    if (wave < a.tokens) route_wave_128(a, wave, sel + wave * a.n_used);
+    if (tid == 0) s_uniq = 0, s_off = 0;
+    __syncthreads();
+    if (tid < a.n_expert) {
+        uint32_t mask = 0;
+        int slots[8];
+        for (int tok = 0; tok < a.tokens; tok++)
+            for (int i = 0; i < a.n_used; i++)
+                if (sel[tok * a.n_used + i] == tid) mask |= (1u << tok), slots[tok] = tok * a.n_used + i;
+        if (mask != 0) {
+            const int cnt = __popc(mask);
+            const int u = atomicAdd(&s_uniq, 1), off = atomicAdd(&s_off, cnt);
+            grp->uniq_e[u] = tid, grp->uniq_mask[u] = mask, grp->uniq_off[u] = off, grp->uniq_cnt[u] = cnt;
+            int k = 0;
+            for (int tok = 0; tok < a.tokens; tok++)
+                if (mask >> tok & 1) grp->packed_slot[off + k++] = slots[tok];
+        }
+    }
+    __syncthreads();
+    if (tid == 0) grp->n_uniq = s_uniq;
+}
+
 __global__ void k_situ(const float* gu, float* act, int ff, int rows, float beta, float lb) {
     const int64_t i = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= (int64_t)rows * ff) return;
@@ -123,6 +197,21 @@ __device__ __forceinline__ void small_gemm_bf16(const SmallGemm& a, int r, int l
 }
 
 template <int NT>
+__device__ __forceinline__ void small_gemm_f32(const SmallGemm& a, int r, int lane, float (&acc)[NT]) {
+    const float4* w4 = reinterpret_cast<const float4*>(static_cast<const float*>(a.w) + (int64_t)r * a.in);
+    const int n4 = a.in / 4, T = a.tokens;
+    for (int k4 = lane; k4 < n4; k4 += kWave) {
+        const float4 wv = w4[k4];
+#pragma unroll
+        for (int t = 0; t < NT; t++) {
+            if (t >= T) break;
+            const float4 xv = reinterpret_cast<const float4*>(a.x + (int64_t)t * a.ldx)[k4];
+            acc[t] += xv.x * wv.x + xv.y * wv.y + xv.z * wv.z + xv.w * wv.w;
+        }
+    }
+}
+
+template <int NT>
 __device__ __forceinline__ void small_gemm_scalar(const SmallGemm& a, int r, int lane, float (&acc)[NT]) {
     const int T = a.tokens;
     for (int k = lane; k < a.in; k += kWave) {
@@ -144,6 +233,8 @@ __global__ void __launch_bounds__(kSmallGemmThreads) k_small_gemm(SmallGemm a) {
     float acc[NT] = {};
     if (a.type == 30 && (a.in & 7) == 0)
         small_gemm_bf16<NT>(a, r, lane, acc);
+    else if (a.type == 0 && (a.in & 3) == 0)
+        small_gemm_f32<NT>(a, r, lane, acc);
     else
         small_gemm_scalar<NT>(a, r, lane, acc);
 #pragma unroll
@@ -214,8 +305,21 @@ int blocks(int64_t n) { return (int)((n + kThreads - 1) / kThreads); }
 }  // namespace
 
 void route(const Route& a, hipStream_t s) {
+    if (a.n_expert <= 128 && a.n_used <= 32) {
+        hipLaunchKernelGGL(k_route_wave, dim3(a.tokens), dim3(kWave), 0, s, a);
+        return;
+    }
     const int threads = (a.n_expert + kWave - 1) / kWave * kWave;
     hipLaunchKernelGGL(k_route, dim3(a.tokens), dim3(threads), 0, s, a);
+}
+void route_group(const Route& a, ExpertGroup* grp, hipStream_t s) {
+    if (a.tokens > 1 && a.tokens <= 8 && a.n_expert <= 128 && a.n_used <= 32) {
+        const int threads = a.tokens <= 4 ? 128 : 256;
+        hipLaunchKernelGGL(k_route_group, dim3(1), dim3(threads), 0, s, a, grp);
+        return;
+    }
+    route(a, s);
+    group_experts(a.idx, a.tokens, a.n_used, a.n_expert, grp, s);
 }
 void situ(const Situ& a, hipStream_t s) {
     hipLaunchKernelGGL(k_situ, dim3(blocks((int64_t)a.rows * a.ff)), dim3(kThreads), 0, s, a.gu, a.act, a.ff, a.rows,

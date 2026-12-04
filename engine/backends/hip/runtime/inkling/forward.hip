@@ -66,6 +66,7 @@ void Forward::alloc_buffers() {
         qa_m_[k] = reinterpret_cast<tona::gpu::Q8Meta*>(alloc((size_t)kVerify * qd / 16));
     gemm_scratch_ = alloc((size_t)kSplitK * kChunk * 128);
     attn_scratch_ = alloc((size_t)kVerify * h_.n_head * kAttnSplits * (h_.head_dim + 2));
+    inv_rms_ = alloc((size_t)kVerify * 8);
     logits_.resize(kVerify * h_.vocab);
     embed_.resize(T * d);
     HIPCHECK(hipHostMalloc(reinterpret_cast<void**>(&embed_pin_), T * d * sizeof(float)));
@@ -304,15 +305,19 @@ void Forward::head_mix_norm(int first, int n, bool fused) {
 // The output head for the n rows of the pass from row `first`; the logits of the n rows land on the host
 void Forward::head_rows(int first, int n) {
     const int d = (int)h_.d;
-    const bool fused = (decoding_ || verifying_) && (fuse_ & kFuseTurbo) && !tap_;
+    const bool fused = turbo_on();
     head_mix_norm(first, n, fused);
-    if (tap_ && n == 1) {
-        std::vector<float> v(d);
-        HIPCHECK(hipMemcpy(v.data(), y_, d * sizeof(float), hipMemcpyDeviceToHost));
-        tap_("result_norm", 0, v);
-    }
+    if (tap_ && n == 1) note("result_norm", 0, y_, d);
     const int saved = T_;
     T_ = n;  // mm takes the GEMM for several tokens, the matvec for one
+    if (fused && qa_ && matvec_q8_supported(w_.output.type)) {
+        matvec_q8_batch({w_.output.type, w_.output.in, w_.output.rows, w_.output.w, qa_q_[0], qa_m_[0], logits_w_, n,
+                         (int)h_.vocab_real, h_.final_softcap},
+                        st_);
+        T_ = saved;
+        prof_->mark("h_out");
+        return;
+    }
     if (qa_ && (decoding_ || verifying_) && !fused) qa_quantize(y_, n * d, 0);
     mmq(w_.output, y_, logits_w_, 0);  // the head is 320 MB of weights: the int8 matvec reads them twice as fast
     T_ = saved;
@@ -370,8 +375,15 @@ void Forward::loop_passes() {
         const uint32_t bank_nb = pass > 0 ? begin_pass(prelude_nb, bs) : 0;
         for (uint32_t ip = start; ip < end; ip++) {
             const uint32_t slot = pass == 0 ? ip : h_.n_layer + (pass - 1) * n_core + (ip - start);
-            if (pass > 0)
-                depth_mix({bank_, bank_out_, w_.layers[ip].msg_query, msgs_, (int)bank_nb, 4, d, T_, bs}, st_);
+            if (pass > 0) {
+                DepthMix mm{bank_, bank_out_, w_.layers[ip].msg_query, msgs_, (int)bank_nb, 4, d, T_, bs};
+                if ((decoding_ || verifying_) && (fuse_ & kFuseTurbo) && !tap_) {
+                    mm.inv_rms = inv_rms_;
+                    depth_mix_batched(mm, st_);
+                } else {
+                    depth_mix(mm, st_);
+                }
+            }
             prof_->mark("msg_mix");
             layer(slot, ip, pass > 0);
         }

@@ -14,6 +14,7 @@ namespace tona::gpu::inkling {
 namespace {
 
 constexpr int kThreads = 256;
+constexpr int kGateFastThreads = 128;  // 4 waves/row when inv_cur/inv_msg are precomputed by depth_mix_batched
 constexpr int kMaxRank = 256;
 
 __device__ inline float4 load_bf16x4(const uint16_t* p) {
@@ -34,6 +35,8 @@ struct CtlGateView {
     int d, rank, T;
     int64_t cs, ms;
     float eps;
+    const float *inv_cur, *inv_msg;
+    int inv_cs, inv_ms;
 };
 
 struct CtlMixView {
@@ -44,17 +47,25 @@ struct CtlMixView {
     int64_t cs, ms;
 };
 
-template <int NT>
-__device__ void ctl_gate_impl(CtlGateView v) {
-    float fa[NT], fb[NT], dot[NT] = {};
+template <int NT, int TH>
+__device__ __forceinline__ void ctl_load_inv_rms(const CtlGateView& v, float fa[NT], float fb[NT]) {
     const int d4 = v.d / 4;
+    if (v.inv_cur && v.inv_msg) {
+#pragma unroll
+        for (int t = 0; t < NT; t++) {
+            if (t >= v.T) break;
+            fa[t] = v.inv_cur[t * v.inv_cs];
+            fb[t] = v.inv_msg[t * v.inv_ms];
+        }
+        return;
+    }
 #pragma unroll
     for (int t = 0; t < NT; t++) {
         if (t >= v.T) break;
         const float4* cur4 = reinterpret_cast<const float4*>(v.cur + (int64_t)t * v.cs);
         const float4* msg4 = reinterpret_cast<const float4*>(v.msg + (int64_t)t * v.ms);
         float sa = 0, sb = 0;
-        for (int i = threadIdx.x; i < d4; i += kThreads) {
+        for (int i = threadIdx.x; i < d4; i += TH) {
             const float4 a4 = cur4[i], b4 = msg4[i];
             sa += a4.x * a4.x + a4.y * a4.y + a4.z * a4.z + a4.w * a4.w;
             sb += b4.x * b4.x + b4.y * b4.y + b4.z * b4.z + b4.w * b4.w;
@@ -62,8 +73,15 @@ __device__ void ctl_gate_impl(CtlGateView v) {
         fa[t] = 1.0f / sqrtf(block_sum(sa) / v.d + v.eps);
         fb[t] = 1.0f / sqrtf(block_sum(sb) / v.d + v.eps);
     }
+}
+
+template <int NT, int TH>
+__device__ void ctl_gate_impl(CtlGateView v) {
+    float fa[NT], fb[NT], dot[NT] = {};
+    const int d4 = v.d / 4;
+    ctl_load_inv_rms<NT, TH>(v, fa, fb);
     const uint16_t* w = v.down + (int64_t)blockIdx.x * 2 * v.d;
-    for (int i = threadIdx.x; i < d4; i += kThreads) {
+    for (int i = threadIdx.x; i < d4; i += TH) {
         const float4 wa = load_bf16x4(w + 4 * i), wb = load_bf16x4(w + v.d + 4 * i);
 #pragma unroll
         for (int t = 0; t < NT; t++) {
@@ -116,10 +134,10 @@ __device__ void ctl_mix_impl(CtlMixView v) {
 }
 
 // Block r: gate[t][r] = down[r] . [rmsnorm(cur[t]); rmsnorm(msg[t])] for all t < tokens (<= 8), reading down once
-template <int NT>
-__global__ void __launch_bounds__(kThreads) k_ctl_gate(CtlFused a) {
-    ctl_gate_impl<NT>(
-        {a.cur, a.msg, a.down, a.gate, a.d, a.rank, a.tokens, a.d, a.msg_stride ? a.msg_stride : a.d, a.eps});
+template <int NT, int TH>
+__global__ void __launch_bounds__(TH) k_ctl_gate(CtlFused a) {
+    ctl_gate_impl<NT, TH>({a.cur, a.msg, a.down, a.gate, a.d, a.rank, a.tokens, a.d, a.msg_stride ? a.msg_stride : a.d,
+                           a.eps, a.inv_cur, a.inv_msg, a.inv_cur_stride, a.inv_msg_stride});
 }
 
 // Wave w of block b: channel i = b * 8 + w; reads gain/forget once for all t < tokens (<= 8)
@@ -129,11 +147,12 @@ __global__ void __launch_bounds__(kThreads) k_ctl_mix(CtlFused a) {
         {a.cur, a.msg, a.gate, a.cur, a.gain, a.forget, a.d, a.rank, a.tokens, a.d, a.msg_stride ? a.msg_stride : a.d});
 }
 
-template <int NT>
-__global__ void __launch_bounds__(kThreads) k_ctl_gate_batch(CtlBatch a) {
+template <int NT, int TH>
+__global__ void __launch_bounds__(TH) k_ctl_gate_batch(CtlBatch a) {
     const int j = blockIdx.y;
-    ctl_gate_impl<NT>({a.cur[j], a.msg[j], a.down[j], a.gate + (int64_t)j * a.tokens * a.rank, a.d, a.rank, a.tokens,
-                       a.cur_stride ? a.cur_stride : a.d, a.msg_stride ? a.msg_stride : a.d, a.eps});
+    ctl_gate_impl<NT, TH>({a.cur[j], a.msg[j], a.down[j], a.gate + (int64_t)j * a.tokens * a.rank, a.d, a.rank,
+                           a.tokens, a.cur_stride ? a.cur_stride : a.d, a.msg_stride ? a.msg_stride : a.d, a.eps,
+                           a.inv_cur[j], a.inv_msg[j], a.inv_cur_stride, a.inv_msg_stride});
 }
 
 template <int NT>
@@ -159,14 +178,21 @@ void dispatch_nt(int tokens, Fn&& fn) {
 
 void ctl_fused(const CtlFused& a, hipStream_t s) {
     dispatch_nt(a.tokens, [&]<int NT>() {
-        hipLaunchKernelGGL(k_ctl_gate<NT>, dim3(a.rank), dim3(kThreads), 0, s, a);
+        if (a.inv_cur && a.inv_msg)
+            hipLaunchKernelGGL((k_ctl_gate<NT, kGateFastThreads>), dim3(a.rank), dim3(kGateFastThreads), 0, s, a);
+        else
+            hipLaunchKernelGGL((k_ctl_gate<NT, kThreads>), dim3(a.rank), dim3(kThreads), 0, s, a);
         hipLaunchKernelGGL(k_ctl_mix<NT>, dim3((a.d + 7) / 8), dim3(kThreads), 0, s, a);
     });
 }
 
 void ctl_fused_batch(const CtlBatch& a, hipStream_t s) {
     dispatch_nt(a.tokens, [&]<int NT>() {
-        hipLaunchKernelGGL(k_ctl_gate_batch<NT>, dim3(a.rank, a.n_ctl), dim3(kThreads), 0, s, a);
+        if (a.inv_cur[0] && a.inv_msg[0])
+            hipLaunchKernelGGL((k_ctl_gate_batch<NT, kGateFastThreads>), dim3(a.rank, a.n_ctl), dim3(kGateFastThreads),
+                               0, s, a);
+        else
+            hipLaunchKernelGGL((k_ctl_gate_batch<NT, kThreads>), dim3(a.rank, a.n_ctl), dim3(kThreads), 0, s, a);
         hipLaunchKernelGGL(k_ctl_mix_batch<NT>, dim3((a.d + 7) / 8, a.n_ctl), dim3(kThreads), 0, s, a);
     });
 }

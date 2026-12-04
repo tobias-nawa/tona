@@ -113,8 +113,10 @@ private:
     // TONA_INKLING_FUSE: bit mask of the fusions of the decode pass (each one measured on its own)
     static constexpr unsigned kFuseCopies = 1, kFuseCtrl = 2, kFuseCtl2 = 8, kFuseRows = 16, kFuseMix = 32,
                               kFuseTurbo = 128;
-    bool messages_ = false, qa_done_ = false, ffn_q8_done_ = false, skip_last_moe_ = false, recording_steps_ = false;
+    bool messages_ = false, qa_done_ = false, ffn_q8_done_ = false, gate_done_ = false, route_grouped_ = false,
+         skip_last_moe_ = false, recording_steps_ = false;
     const int64_t* posp() const { return (decoding_ || verifying_) ? pos_dev_ : nullptr; }
+    bool turbo_on() const { return (decoding_ || verifying_) && (fuse_ & kFuseTurbo) && !tap_; }
     float* hist_step_ptr(const float* h) const { return recording_steps_ ? hist_steps_ + (h - hist_) : nullptr; }
     void capture_feat(int visit, const float* src);
     uint32_t begin_pass(uint32_t prelude_nb, int64_t bs);
@@ -127,6 +129,7 @@ private:
     void attention_inputs_slow(const DevLayer& L, int nq, bool messages);
     bool try_small_mv_batch(const DevLayer& L);
     void attention(uint32_t slot, uint32_t ip);
+    void attention_mulsig(const DevLayer& L, int n, bool turbo, bool fuse_mulsig);
     void attention_qkvr_fused(const DevLayer& L, Slot& S);
     void attention_qkvr(const DevLayer& L, Slot& S, uint32_t slot);
     void moe(const DevLayer& L, uint32_t slot);
@@ -173,6 +176,7 @@ private:
     // int8 like the experts do; slot 0..2 the three inputs of a visit, slot 3 the attention output
     float* gemm_scratch_ = nullptr;  // partial sums of the split small GEMM
     float* attn_scratch_ = nullptr;  // split-K partials of decode GQA attention
+    float* inv_rms_ = nullptr;       // [kVerify * 8]: precomputed 1/rms from depth_mix_batched for ctl_fused
     bool qa_ = false;
     int8_t* qa_q_[4] = {};
     tona::gpu::Q8Meta* qa_m_[4] = {};

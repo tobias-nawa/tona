@@ -328,6 +328,72 @@ void test_attend(const char* name, int64_t pos0, int tokens, int64_t window, int
     compare(name, out.read(), want);
 }
 
+void test_route_group() {
+    const int E = 128, nu = 8, T = 5;
+    const Vec lg = random_vec((size_t)T * E, 3.0f), bias = random_vec(E, 0.5f);
+    Dev dlg(lg), db(bias), idx_ref((size_t)T * nu), w_ref((size_t)T * nu), idx_fg((size_t)T * nu), w_fg((size_t)T * nu);
+    Dev grp_ref((sizeof(gi::ExpertGroup) + 3) / 4), grp_fg((sizeof(gi::ExpertGroup) + 3) / 4);
+    gi::route({dlg.f(), db.f(), idx_ref.buf.get<int32_t>(), w_ref.f(), E, nu, T, 1e-20f, 1.5f}, nullptr);
+    gi::group_experts(idx_ref.buf.get<int32_t>(), T, nu, E, grp_ref.buf.get<gi::ExpertGroup>(), nullptr);
+    gi::route_group({dlg.f(), db.f(), idx_fg.buf.get<int32_t>(), w_fg.f(), E, nu, T, 1e-20f, 1.5f},
+                    grp_fg.buf.get<gi::ExpertGroup>(), nullptr);
+    std::vector<int32_t> ir((size_t)T * nu), ifg((size_t)T * nu);
+    CHECK(hipMemcpy(ir.data(), idx_ref.buf.get(), ir.size() * 4, hipMemcpyDeviceToHost));
+    CHECK(hipMemcpy(ifg.data(), idx_fg.buf.get(), ifg.size() * 4, hipMemcpyDeviceToHost));
+    gi::ExpertGroup gr{}, gfg{};
+    CHECK(hipMemcpy(&gr, grp_ref.buf.get(), sizeof(gr), hipMemcpyDeviceToHost));
+    CHECK(hipMemcpy(&gfg, grp_fg.buf.get(), sizeof(gfg), hipMemcpyDeviceToHost));
+    const bool ok = (ir == ifg) && (gr.n_uniq == gfg.n_uniq);
+    std::printf("%-34s %s\n", "route_group (5 tokens)", ok ? "ok" : "FAIL");
+    if (!ok) fails++;
+    compare("route_group weights", w_fg.read(), w_ref.read());
+}
+
+void test_attend_fused_gate() {
+    const int nh = 6, nkv = 2, hd = 128, rel = 16, extent = 32, tokens = 4;
+    const int64_t pos0 = 60, cells = pos0 + tokens, kv = nkv * hd;
+    const Vec q = random_vec((size_t)tokens * nh * hd, 0.5f), r = random_vec((size_t)tokens * nh * rel, 0.5f);
+    const Vec sink = random_vec((size_t)tokens * nh, 1.0f), rb = random_vec((size_t)extent * rel, 0.2f);
+    const Vec K = random_vec((size_t)cells * kv, 0.5f), V = random_vec((size_t)cells * kv, 0.5f);
+    const Vec gate = random_vec((size_t)tokens * nh * hd, 1.0f);
+    Dev dq(q), dr(r), dsink(sink), drb(rb), dg(gate), out_ref((size_t)tokens * nh * hd),
+        out_f((size_t)tokens * nh * hd);
+    Dev dK((size_t)cells * kv / 2), dV((size_t)cells * kv / 2);
+    Dev scratch((size_t)tokens * nh * gi::kAttnSplits * (hd + 2));
+    Dev q8q((size_t)tokens * nh * hd / 4), q8m((size_t)tokens * nh * hd / 16);
+    std::vector<_Float16> kh(K.size()), vh(V.size());
+    for (size_t i = 0; i < K.size(); i++) kh[i] = (_Float16)K[i], vh[i] = (_Float16)V[i];
+    CHECK(hipMemcpy(dK.buf.get(), kh.data(), kh.size() * 2, hipMemcpyHostToDevice));
+    CHECK(hipMemcpy(dV.buf.get(), vh.data(), vh.size() * 2, hipMemcpyHostToDevice));
+    gi::attend_rel({dq.f(), dr.f(), dsink.f(), drb.f(), dK.buf.get<_Float16>(), dV.buf.get<_Float16>(), out_ref.f(), nh,
+                    nkv, hd, rel, extent, tokens, pos0, 0, 0, nullptr, scratch.f()},
+                   nullptr);
+    gi::mul_sigmoid(out_ref.f(), dg.f(), tokens * nh * hd, nullptr);
+    gi::attend_rel({dq.f(),
+                    dr.f(),
+                    dsink.f(),
+                    drb.f(),
+                    dK.buf.get<_Float16>(),
+                    dV.buf.get<_Float16>(),
+                    out_f.f(),
+                    nh,
+                    nkv,
+                    hd,
+                    rel,
+                    extent,
+                    tokens,
+                    pos0,
+                    0,
+                    0,
+                    nullptr,
+                    scratch.f(),
+                    dg.f(),
+                    q8q.buf.get<int8_t>(),
+                    q8m.buf.get<tona::gpu::Q8Meta>()},
+                   nullptr);
+    compare("attend_rel fused gate+q8 (4 tok)", out_f.read(), out_ref.read());
+}
+
 }  // namespace
 
 int main() {
@@ -338,7 +404,9 @@ int main() {
     test_short_conv(false, 5);
     test_short_conv(true, 5);
     test_situ_route_cap();
+    test_route_group();
     test_small_ops();
+    test_attend_fused_gate();
     test_attend("attend_rel (3 positions)", 2, 1, 0, 0);
     test_attend("attend_rel (window ring, pos 1500)", 1500, 1, 1024, 1280);
     test_attend("attend_rel (window, pos 300)", 300, 1, 1024, 1280);
