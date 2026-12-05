@@ -82,6 +82,35 @@ __global__ void k_route(RouteArgs a) {
         }
 }
 
+__global__ void __launch_bounds__(512) k_route_prefix_sum(int32_t* cnt_d, int E, int off_word, int fill_word) {
+    __shared__ int32_t wsum[16];
+    const int tid = (int)threadIdx.x, lane = tid & 31, wave = tid >> 5;
+    const int32_t v = tid < E ? cnt_d[tid] : 0;
+    int32_t inc = v;
+#pragma unroll
+    for (int d = 1; d < 32; d <<= 1) {
+        const int32_t u = __shfl_up(inc, d, 32);
+        if (lane >= d) inc += u;
+    }
+    if (lane == 31) wsum[wave] = inc;
+    __syncthreads();
+    if (wave == 0) {
+        const int32_t wv = lane < 16 ? wsum[lane] : 0;
+        int32_t winc = wv;
+#pragma unroll
+        for (int d = 1; d < 16; d <<= 1) {
+            const int32_t u = __shfl_up(winc, d, 32);
+            if (lane >= d) winc += u;
+        }
+        if (lane < 16) wsum[lane] = winc - wv;
+    }
+    __syncthreads();
+    if (tid < E) {
+        cnt_d[off_word + tid] = (inc - v) + wsum[wave];
+        cnt_d[fill_word + tid] = 0;
+    }
+}
+
 __global__ void k_scatter(ScatterArgs args) {
     const auto& [sel, off, fill, rowmap, x, xg, n, ne, d] = args;
     const int64_t a = ((int64_t)blockIdx.x * TPB + threadIdx.x) / WAVE;
@@ -119,14 +148,85 @@ __global__ void k_swiglu16_v4(Swiglu16Args a) {
     *reinterpret_cast<half4v*>(act + j) = h;
 }
 
-__global__ void k_moe_sum(MoeSumArgs a) {
+struct Half4Moe {
+    _Float16 x, y, z, w;
+};
+
+__global__ void __launch_bounds__(TPB) k_moe_sum(MoeSumArgs a) {
     const auto& [out, rowmap, sw, sho, shi, y, n, d, ne] = a;
-    const int64_t i = (int64_t)blockIdx.x * TPB + threadIdx.x;
-    if (i >= (int64_t)n * d) return;
-    const int64_t t = i / d, k = i % d;
-    float s = 0;
-    for (int r = 0; r < ne; r++) s += sw[t * ne + r] * out[(int64_t)rowmap[t * ne + r] * d + k];
-    y[i] = s + sigm(shi[t]) * sho[i];
+    const int t = (int)blockIdx.x;
+    if (t >= n) return;
+    const float shg = sigm(shi[t]);
+    int32_t rm[16];
+    float wt[16];
+    for (int r = 0; r < ne; r++) rm[r] = rowmap[(int64_t)t * ne + r], wt[r] = sw[(int64_t)t * ne + r];
+    if ((d & 3) == 0) {
+        const int d4 = d >> 2;
+        const float4* const out4 = reinterpret_cast<const float4*>(out);
+        const float4* const sh4 = reinterpret_cast<const float4*>(sho) + (int64_t)t * d4;
+        float4* const y4 = reinterpret_cast<float4*>(y) + (int64_t)t * d4;
+        for (int i = (int)threadIdx.x; i < d4; i += TPB) {
+            float4 s{0.0f, 0.0f, 0.0f, 0.0f};
+            for (int r = 0; r < ne; r++) {
+                const float4 v = out4[(int64_t)rm[r] * d4 + i];
+                const float w = wt[r];
+                s = {s.x + w * v.x, s.y + w * v.y, s.z + w * v.z, s.w + w * v.w};
+            }
+            const float4 sh = sh4[i];
+            y4[i] = {s.x + shg * sh.x, s.y + shg * sh.y, s.z + shg * sh.z, s.w + shg * sh.w};
+        }
+        return;
+    }
+    const float* sht = sho + (int64_t)t * d;
+    float* yt = y + (int64_t)t * d;
+    for (int k = (int)threadIdx.x; k < d; k += TPB) {
+        float s = 0.0f;
+        for (int r = 0; r < ne; r++) s += wt[r] * out[(int64_t)rm[r] * d + k];
+        yt[k] = s + shg * sht[k];
+    }
+}
+
+__global__ void __launch_bounds__(TPB) k_moe_sum_res_norm16(MoeSumResNormArgs a) {
+    constexpr int MAX_Q = 4;  // 4 * 256 * 4 = 4096 floats
+    __shared__ float red[TPB / WAVE];
+    const int t = (int)blockIdx.x;
+    if (t >= a.n) return;
+    const float shg = sigm(a.shi[t]);
+    int32_t rm[16];
+    float wt[16];
+    for (int r = 0; r < a.ne; r++) rm[r] = a.rowmap[(int64_t)t * a.ne + r], wt[r] = a.sw[(int64_t)t * a.ne + r];
+    const int d4 = a.d >> 2, tid = (int)threadIdx.x;
+    const int64_t base4 = (int64_t)t * d4;
+    const float4* const out4 = reinterpret_cast<const float4*>(a.out);
+    const float4* const sh4 = reinterpret_cast<const float4*>(a.sho) + base4;
+    float4* const r4 = reinterpret_cast<float4*>(a.R) + base4;
+    float4 cached[MAX_Q];
+    float ss = 0.0f;
+    for (int q = 0, i = tid; i < d4; i += TPB, q++) {
+        float4 s{0.0f, 0.0f, 0.0f, 0.0f};
+        for (int r = 0; r < a.ne; r++) {
+            const float4 v = out4[(int64_t)rm[r] * d4 + i];
+            const float w = wt[r];
+            s = {s.x + w * v.x, s.y + w * v.y, s.z + w * v.z, s.w + w * v.w};
+        }
+        const float4 sh = sh4[i];
+        const float4 cur = r4[i];
+        const float4 rv = {cur.x + (s.x + shg * sh.x), cur.y + (s.y + shg * sh.y), cur.z + (s.z + shg * sh.z),
+                           cur.w + (s.w + shg * sh.w)};
+        r4[i] = rv;
+        if (q < MAX_Q) cached[q] = rv;
+        ss += rv.x * rv.x + rv.y * rv.y + rv.z * rv.z + rv.w * rv.w;
+    }
+    if (!a.norm_w || !a.xn) return;
+    const float scale = rsqrtf(block_sum256(ss, red) / (float)a.d + a.eps);
+    const float4* const w4 = reinterpret_cast<const float4*>(a.norm_w);
+    Half4Moe* const xn4 = reinterpret_cast<Half4Moe*>(a.xn) + base4;
+    for (int q = 0, i = tid; i < d4; i += TPB, q++) {
+        const float4 v = (q < MAX_Q) ? cached[q] : r4[i];
+        const float4 w = w4[i];
+        xn4[i] = {(_Float16)(v.x * scale * w.x), (_Float16)(v.y * scale * w.y), (_Float16)(v.z * scale * w.z),
+                  (_Float16)(v.w * scale * w.w)};
+    }
 }
 
 __global__ void __launch_bounds__(TPB) k_moe_sum_combine(MoeSumCombineArgs a) {
@@ -171,6 +271,9 @@ void launch_route(const RouteArgs& a, hipStream_t st) {
     else
         k_route<MEGA_MAX_EXPERTS><<<blocks_for((int64_t)a.n * WAVE), TPB, 0, st>>>(a);
 }
+void launch_route_prefix_sum(int32_t* cnt_d, int E, int max_e, hipStream_t st) {
+    k_route_prefix_sum<<<1, 512, 0, st>>>(cnt_d, E, route_off_word(max_e), route_fill_word(max_e));
+}
 void launch_scatter(const ScatterArgs& a, hipStream_t st) {
     k_scatter<<<blocks_for((int64_t)a.n * a.ne * WAVE), TPB, 0, st>>>(a);
 }
@@ -185,7 +288,17 @@ void launch_moe_sum(const MoeSumArgs& a, hipStream_t st) {
         MoeSumArgs b = a;  // out stays: rowmap holds absolute rows of it
         b.rowmap += (int64_t)t0 * a.ne, b.sw += (int64_t)t0 * a.ne, b.shi += t0, b.sho += (int64_t)t0 * a.d;
         b.y += (int64_t)t0 * a.d, b.n = m;
-        k_moe_sum<<<blocks_for((int64_t)m * a.d), TPB, 0, st>>>(b);
+        k_moe_sum<<<m, TPB, 0, st>>>(b);
+    });
+}
+void launch_moe_sum_res_norm16(const MoeSumResNormArgs& a, hipStream_t st) {
+    for_row_pieces(a.n, [&](int t0, int m) {
+        MoeSumResNormArgs b = a;
+        b.rowmap += (int64_t)t0 * a.ne, b.sw += (int64_t)t0 * a.ne, b.shi += t0, b.sho += (int64_t)t0 * a.d;
+        b.R += (int64_t)t0 * a.d;
+        if (b.xn) b.xn += (int64_t)t0 * a.d;
+        b.n = m;
+        k_moe_sum_res_norm16<<<m, TPB, 0, st>>>(b);
     });
 }
 void launch_moe_sum_combine(const MoeSumCombineArgs& a, hipStream_t st) {

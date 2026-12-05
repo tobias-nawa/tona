@@ -117,9 +117,10 @@ struct MegaPrefillData {
     bool extras_on_ = false;  // extra slots in the workspace (mega_extra.h)
     float* pf_host_ =
         nullptr;  // pinned, twice: embedding and PLE vector per token of the chunk [2][max(chunk, lchunk)][2*d]
-    int32_t* pf_hostc_ = nullptr;  // pinned: counts and offsets of the experts per layer
-    hipStream_t pf_cs_ = nullptr;  // copy stream: pinned experts into VRAM
-    hipEvent_t pf_ev_[4] = {};     // per buffer: free (0, 1), filled (2, 3)
+    int32_t* pf_hostc_ = nullptr;       // pinned: counts and offsets of the experts per layer
+    hipStream_t pf_cs_ = nullptr;       // copy stream: pinned experts into VRAM
+    hipEvent_t pf_ev_[4] = {};          // per buffer: free (0, 1), filled (2, 3)
+    hipEvent_t pf_route_ev_ = nullptr;  // signals D2H copy of router expert counts done (before shared expert)
     int pf_last_chunk_ = 0, pf_last_group_ = 0;
     int pf_lchunk_ = 0;              // chunk size of the layered prefill (TONA_PF_LCHUNK)
     uint8_t* slots_base_ = nullptr;  // all slots in one allocation, layer by layer

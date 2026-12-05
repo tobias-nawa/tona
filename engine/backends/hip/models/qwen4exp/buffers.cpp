@@ -30,7 +30,7 @@ void Qwen4ExpProgram::alloc_buffers() {
     setup_kv();
     alloc_attention_buffers();
     alloc_moe_buffers();
-    router_dev_.assign(h_.n_layer, nullptr);
+    router_dev_.assign(h_.n_layer, {nullptr, 0u});
 }
 
 void Qwen4ExpProgram::alloc_streams() {

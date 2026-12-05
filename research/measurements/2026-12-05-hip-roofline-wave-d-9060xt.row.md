@@ -1,0 +1,5 @@
+date: 2026-12-05
+question: HIP Roofline Wave D (compact Q8_0 routers on Kolibri/Bolt/Coder, zero-drain async MoE route prefix-sum/scatter, L1-const 2-WG/CU IQ3/IQ1_M GEMM, fused Bolt y2 and Ornith MoE residual+norm) on RX 9060 XT
+setup: RX 9060 XT (gfx1200, 16 GB VRAM, 64 GB RAM), ROCm 10.1, 3 interleaved rounds via tona-server + exact 4K tona-logits-dump across all 6 models
+result: Bolt + LiLiCorr short decode 58.51 -> 62.76 tok/s (+7.3%), 5.5K prefill 2,307 -> 2,341 tok/s (+1.5%), 4K prefill 2,208 tok/s (+13.6% / +2.3% vs Wave C peak, +238 MB VRAM freed, NLL +0.0017 PASS, y2+async bit-exact); Kolibri IQ2_XS decode 73.11 -> 74.58 tok/s (+2.0%), 4K prefill 3,246 -> 3,528 tok/s (+8.7%, NLL +0.0023 PASS); Coder + MTP 5.5K prefill 2,006 -> 2,081 tok/s (+3.7%), decode 70.23 -> 70.70 (+0.7%, NLL +0.0000 PASS); Ornith 5.5K prefill 4,484 -> 4,553 tok/s (+1.5%, bit-exact); Inkling 4K prefill 2,342 -> 2,366 (+1.0%); Ministral 3 zero regression (+0.1% pf / +0.0% dec); 7 dropped trials recorded
+file: research/measurements/2026-12-05-hip-roofline-wave-d-9060xt.md

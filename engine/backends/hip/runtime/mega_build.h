@@ -7,6 +7,7 @@
 
 #include <initializer_list>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "backends/hip/runtime/arch_program.h"
@@ -71,6 +72,9 @@ public:
             std::initializer_list<float> f = {}) const;
     void group(const Mv& mv, int64_t slot_bytes, int64_t x_e, int64_t y_e);
     PfW pw(const TensorInfo& t, const void* w) const;
+    // Uploads an F32 router weight matrix in compact form (default_type: 8 = Q8_0, 1 = F16, 0 = raw; overridden by
+    // TONA_ROUTER_QUANT=q8|f16|off) to reduce VRAM and router matvec traffic; falls back to raw upload otherwise.
+    std::pair<const void*, uint32_t> upload_router(const TensorInfo& t, uint32_t default_type = 8u);
 
     // --- buffers (mega_build_bufs.cpp)
     uint8_t* alloc_kv(size_t bytes);  // in the place of Mega::kv_host_

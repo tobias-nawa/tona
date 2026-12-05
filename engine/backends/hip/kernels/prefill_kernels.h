@@ -340,6 +340,8 @@ struct RouteArgs {
     int max_e = 256;
 };
 void launch_route(const RouteArgs& a, hipStream_t st);
+// Exclusive prefix sum of cnt_d[0..E-1] into cnt_d + route_off_word(max_e) and zero cnt_d + route_fill_word(max_e)
+void launch_route_prefix_sum(int32_t* cnt_d, int E, int max_e, hipStream_t st);
 
 // Wave per assignment (token, rank): take a row in the expert's batch, copy x (f16, d values) there
 struct ScatterArgs {
@@ -387,6 +389,21 @@ struct MoeSumArgs {
     int n, d, ne;
 };
 void launch_moe_sum(const MoeSumArgs& a, hipStream_t st);
+
+// Fused MoE weighted sum + residual add + optional RMSNorm -> f16 (skips writing/reading B.y)
+struct MoeSumResNormArgs {
+    const float* out;
+    const int32_t* rowmap;
+    const float* sw;
+    const float* sho;
+    const float* shi;
+    float* R;
+    const float* norm_w;
+    _Float16* xn;
+    int n, d, ne;
+    float eps;
+};
+void launch_moe_sum_res_norm16(const MoeSumResNormArgs& a, hipStream_t st);
 
 // Fused MoE weighted sum + HC stream combine: computes y in registers and updates R[t][g*d+k] += y * 2*sigm(inj[g]/hc)
 struct MoeSumCombineArgs {
