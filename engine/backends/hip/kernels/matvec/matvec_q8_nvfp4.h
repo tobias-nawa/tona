@@ -9,19 +9,23 @@
 
 #include "backends/hip/kernels/matvec/matvec_q8_core.h"
 
+#ifndef TONA_Q8_RAW40
+#define TONA_Q8_RAW40 1
+#endif
+
 namespace tona::gpu {
 namespace {
 
 // kvalues_mxfp4 as the four words of lut16 (entry i in byte i)
 constexpr int kFp4Lut0 = 0x03020100, kFp4Lut1 = 0x0C080604, kFp4Lut2 = (int)0xFDFEFF00u, kFp4Lut3 = (int)0xF4F8FAFCu;
 
-// UE4M3 byte (unsigned, 4 exponent bits with bias 7, 3 mantissa bits) halved; 0 and 0x7F (NaN) give 0. Both branches
-// are exact in float, so the value equals ggml_ue4m3_to_fp32 and the CPU dequantization bit for bit.
+// UE4M3 byte (unsigned, 4 exponent bits with bias 7, 3 mantissa bits) halved; 0 and 0x7F (NaN) give 0. Normal values
+// (e > 0) are (1 + m/8) * 2^(e-8), which packs directly into IEEE-754 FP32 exponent e + 119 and mantissa m << 20;
+// bit-identical to ggml_ue4m3_to_fp32 and the CPU dequantization across all 256 byte values.
 __device__ __forceinline__ float ue4m3_half(uint32_t x) {
-    const int e = (x >> 3) & 0xF, m = x & 7;
-    const float sub = (float)m * 0x1p-10f;                                               // e = 0: m / 8 * 2^-6 / 2
-    const float nrm = (float)(8 + m) * __uint_as_float((uint32_t)(e - 11 + 127) << 23);  // (1 + m / 8) * 2^(e-7) / 2
-    return x == 0x7F ? 0.0f : (e == 0 ? sub : nrm);
+    if (x == 0x7Fu) return 0.0f;
+    if ((x & 0x78u) == 0u) return (float)(x & 7u) * 0x1p-10f;
+    return __uint_as_float(((x & 0x7Fu) + (119u << 3)) << 20);
 }
 
 // One sub-block of 16 weights from its 8 code bytes (lo: bytes 0..3, hi: bytes 4..7) into 4 words
@@ -33,14 +37,35 @@ __device__ __forceinline__ void fp4_words(int lo, int hi, int* w) {
 }
 
 template <>
-__device__ __forceinline__ void decode_q8<40>(const uint8_t* row, int sub, const Tabs&, Dec& o) {
+struct Raw<40> {
+    static constexpr bool kOn = TONA_Q8_RAW40 != 0;
+    int q0, q1, q2, q3;
+    uint32_t sc2;
+};
+
+__device__ __forceinline__ void load_raw(const uint8_t* row, int sub, Raw<40>& r) {
     const uint8_t* b = row + (sub / 2) * 36;
-    const int h = sub & 1;  // the sub-block of 32 is the sub-blocks of 16 numbered 2h and 2h + 1 of the block
+    const int h = sub & 1;
     const uint8_t* q = b + 4 + 16 * h;
-    fp4_words(ld4(q), ld4(q + 4), o.w);
-    fp4_words(ld4(q + 8), ld4(q + 12), o.w + 4);
-    o.s_lo = ue4m3_half(b[2 * h]);
-    o.s_hi = ue4m3_half(b[2 * h + 1]);
+    r.sc2 = u16(b + 2 * h);
+    r.q0 = ld4(q);
+    r.q1 = ld4(q + 4);
+    r.q2 = ld4(q + 8);
+    r.q3 = ld4(q + 12);
+}
+
+__device__ __forceinline__ void decode_raw(const Raw<40>& r, const Tabs&, Dec& o) {
+    fp4_words(r.q0, r.q1, o.w);
+    fp4_words(r.q2, r.q3, o.w + 4);
+    o.s_lo = ue4m3_half(r.sc2 & 0xFFu);
+    o.s_hi = ue4m3_half(r.sc2 >> 8);
+}
+
+template <>
+__device__ __forceinline__ void decode_q8<40>(const uint8_t* row, int sub, const Tabs& tb, Dec& o) {
+    Raw<40> r;
+    load_raw(row, sub, r);
+    decode_raw(r, tb, o);
 }
 
 }  // namespace

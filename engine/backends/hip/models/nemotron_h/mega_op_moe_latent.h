@@ -26,10 +26,10 @@ __device__ __noinline__ void op_act_relu2(const MegaOp& op, const Ctx& c) {
     Q8Meta* meta = (Q8Meta*)op.p[3];
     const int n = op.i[0], ff = op.i[1];
     const int64_t stride = op.i[2] ? op.i[2] : n;
-    const int64_t used = (int64_t)c.P->n_u * ff / 32, per = used + (n - UMAX * ff) / 32;
-    for (int64_t w = c.gw; w < c.nb * per; w += c.GW) {
-        const int64_t b = w / per, r = w % per;
-        const int64_t i = b * stride + (r < used ? r * 32 : (int64_t)UMAX * ff + (r - used) * 32) + c.lane;
+    const int used = c.P->n_u * ff / 32, per = used + (n - UMAX * ff) / 32;
+    for (int w = (int)c.gw; w < c.nb * per; w += (int)c.GW) {
+        const int b = w / per, r = w % per;
+        const int64_t i = (int64_t)b * stride + (r < used ? r * 32 : UMAX * ff + (r - used) * 32) + c.lane;
         const float v = u[i];
         const float a = v > 0.0f ? v * v : 0.0f;  // as the oracle's relu_sq
         out[i] = a;
@@ -49,9 +49,9 @@ __device__ __noinline__ void op_moe_sum_lat(const MegaOp& op, const Ctx& c) {
     float* w_all = c.sm;  // the weights once per block into LDS
     for (int k = threadIdx.x; k < c.nb * UMAX; k += THREADS) w_all[k] = c.P->ew[k];
     lds_sync();
-    for (int64_t t = c.gt; t < (int64_t)c.nb * lat; t += c.GT) {  // whole waves: nb * lat and GT are multiples of 32
-        const int b = (int)(t / lat);
-        const int64_t i = t % lat;
+    for (int t = (int)c.gt; t < c.nb * lat; t += (int)c.GT) {  // whole waves: nb * lat and GT are multiples of 32
+        const int b = t / lat;
+        const int i = t % lat;
         const float* w = w_all + b * UMAX;
         int64_t a = c.P->n_cpu ? ((const int64_t*)op.p[4])[t] : 0;
         for (int e = 0; e < nu; e++)

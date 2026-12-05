@@ -70,14 +70,20 @@ lc::Linear LiLiCorrGpu::upload_linear(Binder& b, const std::string& prefix, int6
     L.in = in_dim, L.out = out_dim;
     L.bias = upload_f32_vec(dequant_host(*bias), vram_bytes);
     if (const T s = b.optional(prefix + ".scale", {1})) L.scale = dequant_host(*s)[0];
-    if (w->type == 0 || (w->type == 40 && in_dim % 64 == 0)) {
+    if (w->type == 40 && in_dim % 64 == 0) {
         L.type = w->type;
         void* p = dev_alloc(w->bytes, vram_bytes);
         HIPCHECK(hipMemcpy(p, w->data, w->bytes, hipMemcpyHostToDevice));
         L.w = p;
     } else {
-        L.type = 0;
-        L.w = upload_f32_vec(dequant_host(*w), vram_bytes);
+        // Store dense F32/other linear weights as FP16 in VRAM (halves bandwidth and matches WMMA FP16 input)
+        L.type = 1;
+        const std::vector<float> f32 = dequant_host(*w);
+        std::vector<uint16_t> f16(f32.size());
+        for (size_t i = 0; i < f32.size(); i++) f16[i] = fp32_to_fp16(f32[i]);
+        void* p = dev_alloc(f16.size() * sizeof(uint16_t), vram_bytes);
+        HIPCHECK(hipMemcpy(p, f16.data(), f16.size() * sizeof(uint16_t), hipMemcpyHostToDevice));
+        L.w = p;
     }
     return L;
 }
@@ -198,8 +204,15 @@ void LiLiCorrGpu::run_layer(const Layer& L, hipStream_t st) {
     lc::launch_linear({L.ffn_down, d_mlp_, d_x_, N, false, true}, st);
 }
 
-void LiLiCorrGpu::score_and_fetch(ref::LiLiCorrLattice& out, hipStream_t st) {
+void LiLiCorrGpu::emit_post_emb(hipStream_t st) {
     const int S = (int)p_.slots(), K = (int)p_.top_k, N = (int)p_.nodes(), H = (int)p_.hidden, F = (int)p_.factor_dim;
+    const size_t emb_bytes = (size_t)N * (size_t)p_.n_embd * sizeof(float);
+    float* tok_dst = token_proj_.w ? d_tok_emb_ : d_x_;
+    HIPCHECK(hipMemcpyAsync(tok_dst, h_tok_emb_, emb_bytes, hipMemcpyHostToDevice, st));
+    if (token_proj_.w) lc::launch_linear({token_proj_, d_tok_emb_, d_x_, N}, st);
+    lc::launch_combine({d_x_, d_pass_, d_fout_, slot_emb_, rank_emb_, S, K, H}, st);
+    for (const Layer& L : layers_) run_layer(L, st);
+
     lc::launch_rmsnorm({d_x_, out_norm_, d_xhat_, N, H, p_.rms_eps}, st);
     lc::launch_rmsnorm({d_anchor_, anchor_norm_, d_ahat_, 1, H, p_.rms_eps}, st);
     lc::launch_factor_in({d_xhat_, d_ahat_, d_fac_in_, N, H}, st);
@@ -211,11 +224,14 @@ void LiLiCorrGpu::score_and_fetch(ref::LiLiCorrLattice& out, hipStream_t st) {
     lc::launch_l2norm({d_in_v_, N, F, p_.vector_eps}, st);
     lc::launch_l2norm({d_anc_v_, 1, F, p_.vector_eps}, st);
     lc::launch_cosine({d_anc_v_, d_out_v_, d_in_v_, d_first_, d_trans_, S, K, F, p_.logit_scale}, st);
-
-    const size_t n_scores = (size_t)p_.top_k + (size_t)(p_.slots() - 1) * (size_t)p_.top_k * (size_t)p_.top_k;
+    const size_t n_scores = (size_t)K + (size_t)(S - 1) * (size_t)K * (size_t)K;
     HIPCHECK(hipMemcpyAsync(h_scores_, d_first_, n_scores * sizeof(float), hipMemcpyDeviceToHost, st));
-    HIPCHECK(hipStreamSynchronize(st));
+}
 
+void LiLiCorrGpu::fetch_scores(ref::LiLiCorrLattice& out, hipStream_t st) {
+    const int S = (int)p_.slots(), K = (int)p_.top_k, N = (int)p_.nodes();
+    const size_t n_scores = (size_t)K + (size_t)(S - 1) * (size_t)K * (size_t)K;
+    HIPCHECK(hipStreamSynchronize(st));
     out.slots = S, out.top_k = K;
     out.candidates.assign(h_cands_, h_cands_ + N);
     out.first_scores.assign(h_scores_, h_scores_ + K);
@@ -225,7 +241,7 @@ void LiLiCorrGpu::score_and_fetch(ref::LiLiCorrLattice& out, hipStream_t st) {
 
 void LiLiCorrGpu::run(const float* d_logits, const float* d_pass_hidden, const float* d_anchor_ctx, int64_t vocab,
                       ref::LiLiCorrLattice& out, hipStream_t st) {
-    const int S = (int)p_.slots(), K = (int)p_.top_k, N = (int)p_.nodes(), H = (int)p_.hidden;
+    const int S = (int)p_.slots(), K = (int)p_.top_k, N = (int)p_.nodes();
     if (vocab < K) throw std::runtime_error("gpu::LiLiCorrGpu: vocabulary smaller than candidate_topk");
     HIPCHECK(hipMemsetAsync(d_nan_, 0, sizeof(uint32_t), st));
     lc::launch_topk_feat({d_logits, feat_norm_w_, feat_norm_b_, d_cands_, d_feats_, d_nan_, d_part_val_, d_part_id_,
@@ -243,14 +259,8 @@ void LiLiCorrGpu::run(const float* d_logits, const float* d_pass_hidden, const f
     if (*h_nan_ > 0) tona::nan::report("LiLiCorr GPU logits", *h_nan_);
 
     lookup_token_embeddings(N);
-    const size_t emb_bytes = (size_t)N * (size_t)p_.n_embd * sizeof(float);
-    float* tok_dst = token_proj_.w ? d_tok_emb_ : d_x_;
-    HIPCHECK(hipMemcpyAsync(tok_dst, h_tok_emb_, emb_bytes, hipMemcpyHostToDevice, st));
-    if (token_proj_.w) lc::launch_linear({token_proj_, d_tok_emb_, d_x_, N}, st);
-    lc::launch_combine({d_x_, d_pass_, d_fout_, slot_emb_, rank_emb_, S, K, H}, st);
-
-    for (const Layer& L : layers_) run_layer(L, st);
-    score_and_fetch(out, st);
+    emit_post_emb(st);
+    fetch_scores(out, st);
 }
 
 namespace {
