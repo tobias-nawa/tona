@@ -131,10 +131,9 @@ void PrefillRun::Step<Qwen35MoePrefillTag>::body(uint32_t l, int j) {
         dn_layer(F, j == 0 ? M.pending_commit_ : 0);  // the first chunk commits the open decode tokens
     }
     launch_res_norm16({B.R, B.y, res.norm_ffn[l], B.mixed16, D.d, D.eps}, n, st);
-    r_.moe(l, j);
     const bool last = l + 1 == M.h_.n_layer;
     // The last layer only adds: the output norm is the head's (head_input)
-    launch_res_norm16({B.R, B.y, last ? nullptr : res.norm_attn[l + 1], last ? nullptr : B.mixed16, D.d, D.eps}, n, st);
+    r_.moe_res_norm(l, j, last ? nullptr : res.norm_attn[l + 1], last ? nullptr : B.mixed16);
 }
 
 void PrefillRun::Step<Qwen35MoePrefillTag>::resume(uint32_t l) {

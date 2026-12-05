@@ -6,6 +6,7 @@
 
 #include "backends/hip/kernels/matvec/matvec_dev.h"
 #include "backends/hip/kernels/prefill_check.h"
+#include "backends/hip/kernels/prefill_res.h"
 #include "backends/hip/kernels/prefill_run.h"
 #include "backends/hip/models/nemotron_h/prefill_moe_latent.h"
 #include "backends/hip/models/nemotron_h/prefill_route_sig.h"
@@ -89,6 +90,7 @@ void PrefillRun::moe_latent(uint32_t l, int j) {
     HIPCHECK(hipMemcpyAsync(M.pf_hostc_, b.cnt_d, E * sizeof(int32_t), hipMemcpyDeviceToHost, st));
     HIPCHECK(hipMemcpyAsync(M.pf_hostc_ + route_nan_word(D.max_e), b.cnt_d + route_nan_word(D.max_e), sizeof(int32_t),
                             hipMemcpyDeviceToHost, st));
+    route_finish(b, E);
     share_x8(true);
     gemmq(F.sh_up, B.mixed16, d, b.su, sff, n);
     gemmq(F.lat_down, B.mixed16, d, b.G, lat, n);
@@ -108,6 +110,38 @@ void PrefillRun::moe_latent(uint32_t l, int j) {
     else
         gemmq_out(F.lat_up, b.xg, lat, B.y, d, n);
     launch_add_into(B.y, b.sho, (int64_t)n * d, st);
+}
+
+void PrefillRun::moe_latent_res_norm(uint32_t l, int j, const float* norm_w, _Float16* xn) {
+    const MoeBufs b = moe_buffers();
+    const PfMoe& F = M.pf_[M.m_.moe_block(l)].moe;
+    const int d = D.d, sff = D.sff, E = (int)M.experts_.experts(l);
+    const int ne = (int)M.m_.expert_used(l);
+    const int lat = (int)F.lat_down.rows;
+    gemmq_f16(F.router, B.mixed16, d, b.rl, E, n);
+    HIPCHECK(hipMemsetAsync(b.cnt_d, 0, route_count_words(D.max_e) * sizeof(int32_t), st));
+    launch_route_sig({b.rl, F.router_bias, b.sel, b.sw, b.cnt_d, n, E, ne, route_nan_word(D.max_e), F.route_scale}, st);
+    HIPCHECK(hipMemcpyAsync(M.pf_hostc_, b.cnt_d, E * sizeof(int32_t), hipMemcpyDeviceToHost, st));
+    HIPCHECK(hipMemcpyAsync(M.pf_hostc_ + route_nan_word(D.max_e), b.cnt_d + route_nan_word(D.max_e), sizeof(int32_t),
+                            hipMemcpyDeviceToHost, st));
+    route_finish(b, E);
+    share_x8(true);
+    gemmq(F.sh_up, B.mixed16, d, b.su, sff, n);
+    gemmq(F.lat_down, B.mixed16, d, b.G, lat, n);
+    share_x8(false);
+    launch_relu2_16({b.su, b.sa16, 0, n, sff}, st);
+    gemmq(F.sh_down, b.sa16, sff, b.sho, d, n);
+    launch_f32_to_f16(b.G, b.A16, (int64_t)n * lat, st);
+    const std::vector<int> used = moe_group(l, b, b.A16, lat, ne);
+    moe_experts(l, j, b, used);
+    if (flags_.check) moe_check(l, b, 2, ne);
+    launch_moe_sum_latent({b.O, b.rowmap, b.sw, b.xg, n, lat, ne}, st);
+    static const bool out_fp8 = env::integer("TONA_BOLT_OUT_FP8", 1) != 0;
+    if (out_fp8)
+        gemmq(F.lat_up, b.xg, lat, B.y, d, n);
+    else
+        gemmq_out(F.lat_up, b.xg, lat, B.y, d, n);
+    launch_res_norm16({B.R, B.y, norm_w, xn, d, D.eps, b.sho}, n, st);
 }
 
 }  // namespace tona::gpu

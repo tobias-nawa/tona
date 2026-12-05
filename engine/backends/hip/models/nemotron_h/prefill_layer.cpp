@@ -143,13 +143,16 @@ void PrefillRun::Step<NemotronHPrefillTag>::body(uint32_t l, int j) {
     M.beat("prefill", (int)l);
     if (l == 0) embed_chunk(j);
     feature_taps(l);
-    if (res.ordinal[l] >= 0)
-        r_.moe((uint32_t)res.ordinal[l], j);
-    else if (F.attn.kv)
+    const bool last = l + 1 == res.norm.size();
+    if (res.ordinal[l] >= 0) {
+        r_.moe_latent_res_norm((uint32_t)res.ordinal[l], j, last ? nullptr : res.norm[l + 1],
+                               last ? nullptr : B.mixed16);
+        return;
+    }
+    if (F.attn.kv)
         attention_block(F.attn);
     else
         mamba_block(F.mamba, j == 0 ? M.pending_commit_ : 0);  // the first chunk commits the open decode tokens
-    const bool last = l + 1 == res.norm.size();
     launch_res_norm16({B.R, B.y, last ? nullptr : res.norm[l + 1], last ? nullptr : B.mixed16, D.d, D.eps}, n, st);
 }
 

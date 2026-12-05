@@ -7,9 +7,11 @@
 #include "backends/hip/kernels/matvec/matvec_dev.h"
 #include "backends/hip/kernels/prefill_check.h"
 #include "backends/hip/kernels/prefill_layer_loader.h"
+#include "backends/hip/kernels/prefill_res.h"
 #include "backends/hip/kernels/prefill_run.h"
 #include "backends/hip/runtime/expert_parts.h"
 #include "backends/hip/runtime/mega_util.h"
+#include "base/env.h"
 
 namespace tona::gpu {
 
@@ -86,6 +88,7 @@ void PrefillRun::moe_route(uint32_t l, const MoeBufs& b) {
     HIPCHECK(hipMemcpyAsync(M.pf_hostc_, b.cnt_d, E * sizeof(int32_t), hipMemcpyDeviceToHost, st));
     HIPCHECK(hipMemcpyAsync(M.pf_hostc_ + route_nan_word(D.max_e), b.cnt_d + route_nan_word(D.max_e), sizeof(int32_t),
                             hipMemcpyDeviceToHost, st));
+    route_finish(b, E);
     share_x8(true);
     gemmq(F.moe.sh_gate, B.mixed16, d, b.sg, sff, n);
     gemmq(F.moe.sh_up, B.mixed16, d, b.su, sff, n);
@@ -95,25 +98,50 @@ void PrefillRun::moe_route(uint32_t l, const MoeBufs& b) {
     gemmq(F.moe.sh_inp, B.mixed16, d, b.shi, 1, n);
 }
 
+void PrefillRun::route_finish(const MoeBufs& b, int E) {
+    static const bool async_on = env::integer("TONA_PF_ASYNC_ROUTE", 1) != 0;
+    route_async_ = async_on && !flags_.check && E <= MEGA_MAX_EXPERTS_WIDE;
+    if (!route_async_) return;
+    if (!M.pf_route_ev_) HIPCHECK(hipEventCreateWithFlags(&M.pf_route_ev_, hipEventDisableTiming));
+    HIPCHECK(hipEventRecord(M.pf_route_ev_, st));
+    launch_route_prefix_sum(b.cnt_d, E, D.max_e, st);
+}
+
+void PrefillRun::moe_scatter_sync(uint32_t l, const MoeBufs& b, const _Float16* x, int width, int ne) {
+    const int32_t* cnt = M.pf_hostc_;
+    const int32_t* off = M.pf_hostc_ + route_off_word(D.max_e);
+    const int E = (int)M.experts_.experts(l);
+    if (flags_.check) {
+        if (!pf_counts_ok(cnt, E, (int64_t)n * ne)) check_bad++, log_check(l, "counts", 0, 0, 0);
+        moe_check(l, b, 0, ne);
+    }
+    HIPCHECK(hipMemcpyAsync(b.cnt_d + route_off_word(D.max_e), off, E * sizeof(int32_t), hipMemcpyHostToDevice, st));
+    HIPCHECK(hipMemsetAsync(b.cnt_d + route_fill_word(D.max_e), 0, E * sizeof(int32_t), st));
+    launch_scatter(
+        {b.sel, b.cnt_d + route_off_word(D.max_e), b.cnt_d + route_fill_word(D.max_e), b.rowmap, x, b.xg, n, ne, width},
+        st);
+    if (flags_.check) moe_check(l, b, 1, ne);
+}
+
 // Offsets of the experts' rows from the counts, rows of x grouped by expert; returns the experts with tokens
 std::vector<int> PrefillRun::moe_group(uint32_t l, const MoeBufs& b, const _Float16* x, int width, int ne) {
-    HIPCHECK(hipStreamSynchronize(st));
+    const bool async = route_async_;
+    route_async_ = false;
+    if (async) {
+        launch_scatter({b.sel, b.cnt_d + route_off_word(D.max_e), b.cnt_d + route_fill_word(D.max_e), b.rowmap, x, b.xg,
+                        n, ne, width},
+                       st);
+        HIPCHECK(hipEventSynchronize(M.pf_route_ev_));
+    } else {
+        HIPCHECK(hipStreamSynchronize(st));
+    }
     const int32_t* cnt = M.pf_hostc_;
     int32_t* off = M.pf_hostc_ + route_off_word(D.max_e);
     const int E = (int)M.experts_.experts(l);
     int32_t acc = 0;
     for (int e = 0; e < E; e++) off[e] = acc, acc += cnt[e], M.use_[M.experts_.offset(l) + e] += cnt[e];
     report_nan_rows(l, M.pf_hostc_[route_nan_word(D.max_e)]);
-    if (flags_.check) {
-        if (!pf_counts_ok(cnt, E, (int64_t)n * ne)) check_bad++, log_check(l, "counts", 0, 0, 0);
-        moe_check(l, b, 0, ne);
-    }
-    HIPCHECK(hipMemcpyAsync(b.cnt_d + route_off_word(D.max_e), off, E * sizeof(int32_t), hipMemcpyHostToDevice, st));
-    HIPCHECK(hipMemsetAsync(b.cnt_d + route_fill_word(D.max_e), 0, E * sizeof(int32_t), st));  // fill level per expert
-    launch_scatter(
-        {b.sel, b.cnt_d + route_off_word(D.max_e), b.cnt_d + route_fill_word(D.max_e), b.rowmap, x, b.xg, n, ne, width},
-        st);
-    if (flags_.check) moe_check(l, b, 1, ne);
+    if (!async) moe_scatter_sync(l, b, x, width, ne);
     std::vector<int> used;
     for (int e = 0; e < E; e++)
         if (cnt[e] > 0) used.push_back(e);
@@ -314,6 +342,20 @@ void PrefillRun::moe(uint32_t l, int j) {
     moe_experts(l, j, b, used);
     if (flags_.check) moe_check(l, b, 2, D.ne);  // the rowmap must survive the expert GEMMs
     launch_moe_sum({b.O, b.rowmap, b.sw, b.sho, b.shi, B.y, n, D.d, D.ne}, st);
+}
+
+void PrefillRun::moe_res_norm(uint32_t l, int j, const float* norm_w, _Float16* xn) {
+    if (M.pf_[M.m_.moe_block(l)].moe.lat_down.w || (D.d & 3) != 0) {
+        moe(l, j);
+        launch_res_norm16({B.R, B.y, norm_w, xn, D.d, D.eps}, n, st);
+        return;
+    }
+    const MoeBufs b = moe_buffers();
+    moe_route(l, b);
+    const std::vector<int> used = moe_group(l, b, B.mixed16, D.d, D.ne);
+    moe_experts(l, j, b, used);
+    if (flags_.check) moe_check(l, b, 2, D.ne);
+    launch_moe_sum_res_norm16({b.O, b.rowmap, b.sw, b.sho, b.shi, B.R, norm_w, xn, n, D.d, D.ne, D.eps}, st);
 }
 
 void PrefillRun::moe_combine(uint32_t l, int j, float* R, const float* inj, int hc) {

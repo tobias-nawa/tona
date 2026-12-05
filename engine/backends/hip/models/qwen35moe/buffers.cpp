@@ -16,7 +16,7 @@ void Qwen35MoeProgram::alloc_buffers() {
     alloc_mixer_buffers();
     setup_kv();
     alloc_moe_buffers();
-    router_dev_.assign(h_.n_layer, nullptr);
+    router_dev_.assign(h_.n_layer, {nullptr, 0u});
 }
 
 void Qwen35MoeProgram::alloc_streams() {

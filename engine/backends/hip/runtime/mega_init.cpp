@@ -238,6 +238,14 @@ void Mega::write_profile() const {
     (void)backend::write_expert_profile(out, experts_, sum);
 }
 
+namespace {
+
+void destroy_event(hipEvent_t e) {
+    if (e) (void)hipEventDestroy(e);
+}
+
+}  // namespace
+
 void Mega::release_device() {
     lilicorr_gpu_.reset();
     if (const std::string h = d_bar_ ? gap_hist_info() : ""; !h.empty()) std::fprintf(stderr, "%s\n", h.c_str());
@@ -251,10 +259,9 @@ void Mega::release_device() {
     if (arr_fp_) std::fclose(arr_fp_);
     delete tap_;
     for (hipEvent_t e : pre_ev_) (void)hipEventDestroy(e);
-    for (hipEvent_t e : pf_ev_)
-        if (e) (void)hipEventDestroy(e);
-    for (hipEvent_t e : pf_lev_)
-        if (e) (void)hipEventDestroy(e);
+    for (hipEvent_t e : pf_ev_) destroy_event(e);
+    destroy_event(pf_route_ev_);
+    for (hipEvent_t e : pf_lev_) destroy_event(e);
     for (hipStream_t st : {pre_st_, pf_cs_})
         if (st) (void)hipStreamDestroy(st);
 }

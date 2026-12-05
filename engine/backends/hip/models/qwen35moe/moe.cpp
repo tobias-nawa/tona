@@ -6,18 +6,26 @@
 
 namespace tona::gpu {
 
-// Router weights once per layer in VRAM (layer l also needs that of l + 1 for prefetching)
-const void* Qwen35MoeProgram::router_weights(uint32_t l) {
-    if (!router_dev_[l]) router_dev_[l] = g_.upload(*m_.layers()[l].moe.router);
+// Router weights once per layer in VRAM (layer l also needs that of l + 1 for prefetching); Ornith keeps F32 by default
+// (Q8_0 exceeds Rule 3 4K NLL at +0.0124 upper CI; F16 regresses unvectorized float matvec).
+std::pair<const void*, uint32_t> Qwen35MoeProgram::router_weights(uint32_t l) {
+    if (!router_dev_[l].first) router_dev_[l] = pb_.upload_router(*m_.layers()[l].moe.router, 0u);
     return router_dev_[l];
 }
 
 void Qwen35MoeProgram::layer_router(uint32_t l, const Qwen35Layer& S, PfLayer& F) {
     const bool pre = g_.cpu_mode_ && g_.prefetch_n_ > 0 && l + 1 < h_.n_layer;
-    F.moe.router = pb_.pw(*S.moe.router, router_weights(l));
+    const auto [rw, rtype] = router_weights(l);
+    const int64_t rin = (int64_t)S.moe.router->dims[0], rrows = (int64_t)S.moe.router->elements() / rin;
+    F.moe.router = PfW{rtype, rin, rrows, rw};
     pb_.mv_begin();
-    pb_.addw(*S.moe.router, router_weights(l), b_.xn, &b_.qxn, b_.router_out);
-    if (pre) pb_.addw(*m_.layers()[l + 1].moe.router, router_weights(l + 1), b_.xn, &b_.qxn, b_.pred_out);
+    pb_.add({rtype, rin, rrows, rw, b_.xn, &b_.qxn, b_.router_out});
+    if (pre) {
+        const TensorInfo& nt = *m_.layers()[l + 1].moe.router;
+        const auto [nw, ntype] = router_weights(l + 1);
+        const int64_t nin = (int64_t)nt.dims[0];
+        pb_.add({ntype, nin, (int64_t)nt.elements() / nin, nw, b_.xn, &b_.qxn, b_.pred_out});
+    }
     pb_.mv_end("router");
     const LayerCache& C = g_.cache_[l];
     if (g_.cpu_mode_)

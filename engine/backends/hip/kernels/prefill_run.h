@@ -302,16 +302,22 @@ private:
     std::map<std::tuple<const void*, int64_t, int>, uint8_t*> wc_map_;
     // prefill_moe_run.cpp: MoE with the expert weights streamed in batches
     void moe(uint32_t l, int j);
+    void moe_res_norm(uint32_t l, int j, const float* norm_w, _Float16* xn);
     void moe_combine(uint32_t l, int j, float* R, const float* inj, int hc);
     MoeBufs moe_buffers();
     void trace_loan(const char* name, const void* p, size_t bytes) const;
     void moe_route(uint32_t l, const MoeBufs& b);
+    // Records pf_route_ev_ right after the D2H count copy and computes expert offsets on GPU so moe_group overlaps
+    // host prefix-sum setup with the shared expert + scatter without draining the compute stream.
+    void route_finish(const MoeBufs& b, int E);
+    void moe_scatter_sync(uint32_t l, const MoeBufs& b, const _Float16* x, int width, int ne);
     // x: the tokens' input rows (f16), width: values per token of the rows the experts read (d, or the latent width);
     // ne: experts per token of layer l
     std::vector<int> moe_group(uint32_t l, const MoeBufs& b, const _Float16* x, int width, int ne);
     // arch/nemotron_h/moe_prefill.cpp: the latent MoE of a layer (router, shared expert, latent projections around the
     // shared streaming of the experts); the result is B.y, as for moe()
     void moe_latent(uint32_t l, int j);
+    void moe_latent_res_norm(uint32_t l, int j, const float* norm_w, _Float16* xn);
     void run_batch_ungated(uint32_t l, const MoeBufs& b, const std::vector<int>& used, const BatchPlan& bp,
                            const ExpertBatch& eb);
     void moe_check(uint32_t l, const MoeBufs& b, int stage, int ne);
@@ -342,6 +348,7 @@ private:
     hipStream_t st = nullptr;
     int C, nsub;
     bool layered;
+    bool route_async_ = false;
     bool nan_reported = false;
     bool mtp_by_pass_ = false;  // the MTP entries of the prompt come from passes (mtp_publish)
     void report_nan_rows(uint32_t l, int32_t rows);
