@@ -85,14 +85,11 @@ environment secrets below is missing. Local dry-runs of `scripts/release-build-m
 
 ### Protecting release signing secrets
 
-`build-macos` is bound to the protected GitHub Actions `release` environment (`environment: release`), with **Required
-reviewers** enabled and a deployment tag policy restricted to `v*` tags. All six `APPLE_*` signing and notarization
-secrets live in that environment rather than as global repository secrets, so no non-tag workflow or unreviewed branch
-can read them. Minisign keys never enter GitHub Actions and stay offline on the maintainer's machine. See
-[CODE_SIGNING_POLICY.md](../../CODE_SIGNING_POLICY.md).
+Both `build-macos` and `build-windows` are bound to the protected GitHub Actions `release` environment (`environment: release`), restricted to `v*` tags. All six `APPLE_*` secrets and the three Azure OIDC identifiers (`AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`) live in that environment rather than as global repository secrets, so no non-tag workflow or pull request can use them. Minisign keys never enter GitHub Actions and stay offline on the maintainer's machine. See [CODE_SIGNING_POLICY.md](../../CODE_SIGNING_POLICY.md).
 
-For Windows Authenticode signing after v1.0, the planned path is free open-source code signing through the
-[SignPath Foundation](https://signpath.org/).
+### Windows Authenticode signing (Azure Artifact Signing)
+
+`build-windows` authenticates via GitHub Actions OIDC (`azure/login`, no static Azure secret) to the Azure Artifact Signing account `tobiasnawa-signing` (`https://neu.codesigning.azure.net`, certificate profile `tobiasnawa-public`, `Public Trust`), signs all six Windows `.exe` binaries (`windows-x86_64-*` and `windows-x86_64-cuda-*`) with SHA-256 and an RFC 3161 timestamp (`http://timestamp.acs.microsoft.com`), verifies every signature with `Get-AuthenticodeSignature` (fail closed), and refreshes `manifest.json` and `SHA256SUMS` after signing.
 
 ### Windows runtime files
 
@@ -109,7 +106,7 @@ OpenSSL 3.5.10 (static libraries from the pinned tarball, `scripts/ci-openssl-wi
 The build runs `dumpbin /dependents` on all three programs (`tona-server.exe`, `tona.exe`, `tona-app.exe`) through `scripts/release_imports.py` and fails on any other DLL.
 A file that may ship later (after its licence is cleared) is added in two places: `RELEASE_DLLS` in
 `scripts/release_imports.py` and `WINDOWS_RUNTIME_FILES` in `scripts/release-build-windows.sh`; it then ships as
-`bin/<name>` next to the programs. Programs are not signed with a Windows certificate (SmartScreen asks once).
+`bin/<name>` next to the programs. All shipped `.exe` binaries are Authenticode-signed and RFC 3161 timestamped via Azure Artifact Signing.
 
 ```
 ~/.local/share/tona/

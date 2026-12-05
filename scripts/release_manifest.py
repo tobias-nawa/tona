@@ -176,6 +176,17 @@ def reseal(args: argparse.Namespace) -> None:
     write(manifest, Path(args.output))
 
 
+def refresh(args: argparse.Namespace) -> None:
+    """Recompute size and sha256 of existing manifest entries after in-place code signing."""
+    directory = Path(args.dir)
+    manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
+    manifest["files"] = [
+        file_entry(directory, entry["asset"], entry["path"], entry["mode"], entry["platform"])
+        for entry in manifest["files"]
+    ]
+    write(manifest, Path(args.output))
+
+
 def merge(args: argparse.Namespace) -> None:
     """One manifest from the manifests of the per-platform builds of the same tag (the release workflow)."""
     parts = [json.loads(Path(name).read_text(encoding="utf-8")) for name in args.manifest]
@@ -225,6 +236,12 @@ def build_parser() -> argparse.ArgumentParser:
     seal.add_argument("--expires-days", type=int, required=True)
     seal.add_argument("--severity", choices=["normal", "security"])
     seal.set_defaults(run=reseal)
+
+    rehash = sub.add_parser("refresh", help="recompute size and sha256 of existing entries after code signing")
+    rehash.add_argument("--dir", required=True)
+    rehash.add_argument("--manifest", required=True)
+    rehash.add_argument("--output", required=True)
+    rehash.set_defaults(run=refresh)
 
     get = sub.add_parser("get", help="print one top-level field of a manifest")
     get.add_argument("--manifest", required=True)
