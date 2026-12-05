@@ -31,6 +31,7 @@ bool Mega::vram_tick() {
     if (act.elastic_delta == 0) return true;
     prefetch_drain();  // no copy into a slot may be in flight
     P.step(cache_, act.elastic_delta, now, free_bytes);
+    slot_map_dirty_ = true;
     kv_pool_.set_elastic(P.live_generations(), elastic_steps_);
     return true;
 }

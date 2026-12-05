@@ -16,6 +16,7 @@ struct Kolibri1Profile {
     static constexpr Q6Layout q6 = L;
     static constexpr ExtraQuants quants = X;
     static constexpr int max_experts = MEGA_MAX_EXPERTS_WIDE;
+    static constexpr bool bypass = (X == ExtraQuants::kKolibri);
 
     template <int NB>
     static __device__ __forceinline__ bool dispatch(const MegaOp& op, const Ctx& c) {

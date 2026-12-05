@@ -65,28 +65,54 @@ __device__ __forceinline__ float pf_reduce_rms(float ss, int d, float eps, float
     return sm[0];
 }
 
-__global__ void k_kolibri_sandwich16(KolibriSandwichPfArgs a) {
+__global__ void __launch_bounds__(256) k_kolibri_sandwich16(KolibriSandwichPfArgs a) {
     const int row = (int)blockIdx.x, tid = (int)threadIdx.x;
     __shared__ float sm[8];
-    float* R = a.R + (int64_t)row * a.d;
-    const float* y = a.y ? a.y + (int64_t)row * a.d : nullptr;
+    float* const R = a.R + (int64_t)row * a.d;
+    const float* const y = a.y ? a.y + (int64_t)row * a.d : nullptr;
+    const int d4 = a.d >> 2;
+    float4* const R4 = reinterpret_cast<float4*>(R);
+    const float4* const y4 = reinterpret_cast<const float4*>(y);
+    const float4* const wp4 = reinterpret_cast<const float4*>(a.w_post);
     float y_scale = 1.0f;
     if (y && a.w_post) {
         float ss = 0.0f;
-        for (int i = tid; i < a.d; i += blockDim.x) ss += y[i] * y[i];
+        for (int i = tid; i < d4; i += blockDim.x) {
+            const float4 v = y4[i];
+            ss += v.x * v.x + v.y * v.y + v.z * v.z + v.w * v.w;
+        }
         y_scale = pf_reduce_rms(ss, a.d, a.eps, sm, tid);
     }
     float ss_r = 0.0f;
-    for (int i = tid; i < a.d; i += blockDim.x) {
-        const float add = y ? (a.w_post ? y[i] * y_scale * a.w_post[i] : y[i]) : 0.0f;
-        const float v = R[i] + add;
-        R[i] = v;
-        ss_r += v * v;
+    for (int i = tid; i < d4; i += blockDim.x) {
+        float4 r = R4[i];
+        if (y) {
+            const float4 yv = y4[i];
+            if (a.w_post) {
+                const float4 w = wp4[i];
+                r.x += yv.x * y_scale * w.x;
+                r.y += yv.y * y_scale * w.y;
+                r.z += yv.z * y_scale * w.z;
+                r.w += yv.w * y_scale * w.w;
+            } else {
+                r.x += yv.x, r.y += yv.y, r.z += yv.z, r.w += yv.w;
+            }
+            R4[i] = r;
+        }
+        ss_r += r.x * r.x + r.y * r.y + r.z * r.z + r.w * r.w;
     }
     if (!a.w_next || !a.out16) return;
     const float r_scale = pf_reduce_rms(ss_r, a.d, a.eps, sm, tid);
-    _Float16* out = a.out16 + (int64_t)row * a.d;
-    for (int i = tid; i < a.d; i += blockDim.x) out[i] = (_Float16)(R[i] * r_scale * a.w_next[i]);
+    const float4* const wn4 = reinterpret_cast<const float4*>(a.w_next);
+    _Float16* const out = a.out16 + (int64_t)row * a.d;
+    for (int i = tid; i < d4; i += blockDim.x) {
+        const float4 r = R4[i], w = wn4[i];
+        const int j = i << 2;
+        out[j] = (_Float16)(r.x * r_scale * w.x);
+        out[j + 1] = (_Float16)(r.y * r_scale * w.y);
+        out[j + 2] = (_Float16)(r.z * r_scale * w.z);
+        out[j + 3] = (_Float16)(r.w * r_scale * w.w);
+    }
 }
 
 // Token-shared FP64 RoPE + per-head RMSNorm: computes pow/cos/sin once per token in LDS and reuses across all
@@ -368,17 +394,31 @@ __global__ void __launch_bounds__(256) k_kolibri_route_raw(KolibriRoutePfArgs a)
     }
 }
 
-__global__ void k_kolibri_moe_sum(KolibriMoeSumPfArgs a) {
-    const int64_t idx = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
-    const int64_t total = (int64_t)a.n * a.d;
-    if (idx >= total) return;
-    const int tok = (int)(idx / a.d), col = (int)(idx % a.d);
-    float acc = a.sho[idx];
-    for (int k = 0; k < a.ne; k++) {
-        const int r = a.rowmap[(int64_t)tok * a.ne + k];
-        acc += a.sw[(int64_t)tok * a.ne + k] * a.O[(int64_t)r * a.d + col];
+__global__ void __launch_bounds__(256) k_kolibri_moe_sum(KolibriMoeSumPfArgs a) {
+    __shared__ int s_row[16];
+    __shared__ float s_sw[16];
+    const int tok = (int)blockIdx.x, tid = (int)threadIdx.x;
+    if (tid < a.ne) {
+        s_row[tid] = a.rowmap[(int64_t)tok * a.ne + tid];
+        s_sw[tid] = a.sw[(int64_t)tok * a.ne + tid];
     }
-    a.y[idx] = acc;
+    __syncthreads();
+    const int d4 = a.d >> 2;
+    const float4* const sho4 = reinterpret_cast<const float4*>(a.sho + (int64_t)tok * a.d);
+    float4* const y4 = reinterpret_cast<float4*>(a.y + (int64_t)tok * a.d);
+    const float4* const O4 = reinterpret_cast<const float4*>(a.O);
+    for (int c = tid; c < d4; c += blockDim.x) {
+        float4 acc = sho4[c];
+        for (int k = 0; k < a.ne; k++) {
+            const float w = s_sw[k];
+            const float4 v = O4[(int64_t)s_row[k] * d4 + c];
+            acc.x += w * v.x;
+            acc.y += w * v.y;
+            acc.z += w * v.z;
+            acc.w += w * v.w;
+        }
+        y4[c] = acc;
+    }
 }
 
 }  // namespace
@@ -422,8 +462,7 @@ void launch_kolibri_route_raw(const KolibriRoutePfArgs& a, hipStream_t st) {
 }
 
 void launch_kolibri_moe_sum(const KolibriMoeSumPfArgs& a, hipStream_t st) {
-    const int64_t total = (int64_t)a.n * a.d;
-    hipLaunchKernelGGL(k_kolibri_moe_sum, dim3((unsigned)((total + 255) / 256)), dim3(256), 0, st, a);
+    hipLaunchKernelGGL(k_kolibri_moe_sum, dim3((unsigned)a.n), dim3(256), 0, st, a);
 }
 
 }  // namespace tona::gpu

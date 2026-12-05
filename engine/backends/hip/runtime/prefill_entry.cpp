@@ -103,6 +103,7 @@ int PrefillRun::short_chunk(const Mega& m, int n) {
 void PrefillRun::extras_out(Mega& m, const PfPlan& plan, int n) {
     if (!m.extras_on_ || plan.layered) return;
     const int taken = evict_extras(m.cache_, (m.prefill_arena_bytes(plan.chunk) + 511) / 256 * 256);
+    if (taken > 0) m.slot_map_dirty_ = true;
     if (tona::env::flag("TONA_PF_DEBUG"))
         std::fprintf(stderr, "Prefill %d tokens: %d extra slots given up\n", n, taken);
 }
@@ -110,7 +111,7 @@ void PrefillRun::extras_out(Mega& m, const PfPlan& plan, int n) {
 // The stream is idle (run() synchronized): the workspace is slots again, empty. After an exception they stay out of use
 // until the next prefill gets here.
 void PrefillRun::extras_back(Mega& m) {
-    if (m.extras_on_) restore_extras(m.cache_);
+    if (m.extras_on_) restore_extras(m.cache_), m.slot_map_dirty_ = true;
 }
 
 // Every group of the prompt fits into the borrowed slots with chunk and group of plan p

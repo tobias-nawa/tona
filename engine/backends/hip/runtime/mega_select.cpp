@@ -9,11 +9,14 @@
 #include <numeric>
 
 #include "backends/hip/kernels/mega_ops.h"
+#include "backends/hip/runtime/evict_counter.h"
 #include "backends/hip/runtime/expert_parts.h"
 #include "backends/hip/runtime/mega_util.h"
 #include "base/env.h"
+#include "base/nan_guard.h"
 #include "base/omp_guard.h"
 #include "core/experts/route_rank.h"
+#include "core/host_trace.h"
 
 namespace tona::gpu {
 
@@ -224,7 +227,166 @@ void ExpertSelect::assign_slots() {
         g_.elastic_.require_live(C_, (int)l_, miss[i].second);  // the moe.copy writes there
         mb_.miss_slot[i] = miss[i].second;
     }
+    mb_.map_n = 0;
+    if (g_.bypass_pass_) {
+        auto& owner = g_.slot_owner_[l_];
+        int mn = 0;
+        for (const auto& [e, s] : miss) {
+            if (const auto it = owner.find(s); it != owner.end())
+                mb_.map_exp[mn] = (int16_t)it->second, mb_.map_slot[mn] = g_.fallback_slot(l_, it->second), mn++;
+        }
+        for (const auto& [e, s] : miss) {
+            owner[s] = e;
+            mb_.map_exp[mn] = (int16_t)e, mb_.map_slot[mn] = s, mn++;
+        }
+        mb_.map_n = mn;
+    } else if (g_.gpu_hit_bypass_ && !miss.empty()) {
+        g_.slot_map_dirty_ = true;
+    }
     if (!miss.empty()) read_misses(miss);
+}
+
+int32_t Mega::fallback_slot(uint32_t l, int e) const {
+    static const bool direct = env::integer("TONA_GPU_DIRECT_BYPASS", 1) != 0;
+    if (direct && l < pin_.size() && e >= 0 && e < (int)pin_[l].idx.size() && pin_[l].idx[e] >= 0)
+        return (int32_t)(pin_[l].slot0 + pin_[l].idx[e]);
+    return INT32_MIN;
+}
+
+void Mega::sync_slot_map() {
+    const size_t stride = experts_.max_experts();
+    std::fill(slot_map_host_.begin(), slot_map_host_.end(), INT32_MIN);
+    for (uint32_t l = 0; l < h_.n_layer; l++) {
+        slot_owner_[l].clear();
+        int32_t* const row = slot_map_host_.data() + (size_t)l * stride;
+        const int E = (int)experts_.experts(l);
+        for (int e = 0; e < E; e++) row[e] = fallback_slot(l, e);
+        for (const auto& [e, where] : cache_[l].where) {
+            row[e] = where.first;
+            slot_owner_[l][where.first] = e;
+        }
+    }
+    HIPCHECK(hipMemcpyAsync(slot_map_dev_, slot_map_host_.data(), slot_map_host_.size() * sizeof(int32_t),
+                            hipMemcpyHostToDevice, nullptr));
+    slot_map_dirty_ = false;
+}
+
+void Mega::touch_bypassed(uint32_t l) {
+    if (l == 0) pf_pass_ = std::min(pf_pass_ + 1, 1 << 30);
+    LayerCache& C = cache_[l];
+    const int ne = C.n_used;
+    const int16_t* const exps = mbox_host_->bypass_exp + (size_t)l * 16;
+    if (C.order) {
+        std::vector<int> uni(exps, exps + ne);
+        C.credit(uni);
+    }
+    for (int k = 0; k < ne; k++) {
+        const int e = exps[k];
+        use_[experts_.offset(l) + e]++;
+        if (const auto it = C.where.find(e); it != C.where.end()) {
+            C.touch(it);
+            stats_.expert_hits++;
+            if (pf_pass_ <= 10) stats_.early_hits++;
+        } else {
+            stats_.expert_misses++;
+            if (pf_pass_ <= 10) stats_.early_misses++;
+            bypass_misses_.emplace_back(l, e);
+        }
+    }
+    C.tick(1);
+}
+
+bool Mega::promote_one_miss(uint32_t l, int e, int& copied) {
+    static const uint32_t admit_min = (uint32_t)std::max<int64_t>(1, env::integer("TONA_BYPASS_ADMIT", 2));
+    static const int max_warm = (int)std::max<int64_t>(0, env::integer("TONA_BYPASS_FILL_WARM", 288));
+    static const int max_steady = (int)std::max<int64_t>(0, env::integer("TONA_BYPASS_FILL_STEADY", 2));
+    LayerCache& C = cache_[l];
+    if (C.where.contains(e) || l >= pin_.size()) return false;
+    const int pj = pin_[l].idx[e];
+    if (pj < 0) return false;
+    const bool has_free = !C.free_slots.empty();
+    if (copied >= (has_free ? max_warm : max_steady)) return false;
+    if (!has_free && use_[experts_.offset(l) + e] < admit_min) return false;
+    const int s = C.take_slot();
+    if (s < 0) return false;
+    elastic_.require_live(C, (int)l, s);
+    C.add_front(e, s);
+    int32_t* const row = slot_map_host_.data() + (size_t)l * experts_.max_experts();
+    auto& owner = slot_owner_[l];
+    if (const auto it = owner.find(s); it != owner.end()) row[it->second] = fallback_slot(l, it->second);
+    owner[s] = e, row[e] = s;
+    HIPCHECK(hipMemcpyAsync(C.slots + (size_t)s * C.slot_bytes, pin_[l].host + (size_t)pj * C.slot_bytes, C.slot_bytes,
+                            hipMemcpyHostToDevice, nullptr));
+    stats_.upload_bytes += (double)C.slot_bytes;
+    copied++;
+    return true;
+}
+
+void Mega::promote_bypass_misses() {
+    if (bypass_misses_.empty()) return;
+    int copied = 0;
+    bool changed = false;
+    for (const auto& [l, e] : bypass_misses_) changed |= promote_one_miss(l, e, copied);
+    bypass_misses_.clear();
+    if (changed)
+        HIPCHECK(hipMemcpyAsync(slot_map_dev_, slot_map_host_.data(), slot_map_host_.size() * sizeof(int32_t),
+                                hipMemcpyHostToDevice, nullptr));
+}
+
+uint32_t Mega::wait_bypass_seq(uint32_t next_l, uint32_t n_moe) {
+    const auto t0 = std::chrono::steady_clock::now();
+    for (uint64_t spin = 0;; spin++) {
+        const uint32_t got = __atomic_load_n(&mbox_host_->gpu_seq, __ATOMIC_ACQUIRE);
+        const uint32_t delta = got - (uint32_t)seq_;
+        if (delta >= next_l + 1 && delta <= n_moe + 1) {
+            stats_.wait_s += seconds_since<std::chrono::steady_clock>(t0);
+            return delta;
+        }
+        __builtin_ia32_pause();
+        if (resume_if_yielded(seq_)) continue;
+        evict_serve(mbox_host_);
+        if (__atomic_load_n(&mbox_host_->aborted, __ATOMIC_ACQUIRE) == (uint32_t)(seq_ + 63)) {
+            beat("gpu-aborted", (int)next_l);
+            (void)hipDeviceSynchronize();
+            check_aborts();
+            throw std::runtime_error(
+                std::format("gpu::Mega: pass aborted before router {} at position {}{}", next_l, pos_, abort_info()));
+        }
+        if ((spin & 0xffff) == 0 && std::chrono::steady_clock::now() - t0 > std::chrono::seconds(10)) {
+            beat("waiting-for-gpu", (int)next_l);
+            (void)hipDeviceSynchronize();
+            throw std::runtime_error(
+                std::format("gpu::Mega: no message from router {} at position {}{}", next_l, pos_, abort_info()));
+        }
+    }
+}
+
+void Mega::serve_bypass_pass() {
+    uint32_t next_l = 0;
+    const uint32_t n_moe = h_.n_layer;
+    while (next_l < n_moe) {
+        const uint32_t delta = wait_bypass_seq(next_l, n_moe);
+        if (delta == n_moe + 1) {
+            for (uint32_t k = next_l; k < n_moe; k++) touch_bypassed(k);
+            break;
+        }
+        const uint32_t l = delta - 1;
+        if (mbox_host_->nan_router || mbox_host_->nan_pred) {
+            const std::string where = std::format("layer {}, position {}", l, pos_);
+            tona::nan::report("router logits", mbox_host_->nan_router, where);
+            tona::nan::report("predicted router logits", mbox_host_->nan_pred, where);
+        }
+        beat("forward", (int)l);
+        const auto t1 = std::chrono::steady_clock::now();
+        const CpuStall stall;
+        select(l, 1);
+        __atomic_store_n(&mbox_host_->cpu_seq, (uint32_t)(seq_ + l + 1), __ATOMIC_RELEASE);
+        stats_.select_s += seconds_since<std::chrono::steady_clock>(t1);
+        for (uint32_t k = next_l; k < l; k++) touch_bypassed(k);
+        stall.report("router", (int)l, pos_);
+        next_l = l + 1;
+    }
+    seq_ += 64;
 }
 
 void ExpertSelect::read_misses(const std::vector<std::pair<int, int>>& miss) {

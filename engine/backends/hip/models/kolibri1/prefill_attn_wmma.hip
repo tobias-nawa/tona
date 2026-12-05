@@ -63,15 +63,15 @@ __device__ __forceinline__ half8 softmax_window(float8 v, WinRange r, SoftState&
 // Every NVFP4 value (E2M1 * E4M3) is represented without rounding error in FP16.
 __device__ __forceinline__ void nvfp4_unpack_sub32(const uint8_t* head, int sub, half8 (&out)[4]) {
     const uint8_t* const sc_ptr = head + 64;
+    const uint32_t* const words = reinterpret_cast<const uint32_t*>(head + sub * 16);
 #pragma unroll
     for (int b = 0; b < 2; b++) {
-        const int blk = sub * 2 + b;
-        const float sc = kolibri::e4m3_decode(sc_ptr[blk]);
-        const uint8_t* const nibs = head + blk * 8;
+        const float sc = kolibri::e4m3_decode(sc_ptr[sub * 2 + b]);
+        const uint32_t w0 = words[2 * b], w1 = words[2 * b + 1];
         half8 h0, h1;
 #pragma unroll
         for (int i = 0; i < 4; i++) {
-            const uint8_t pa = nibs[i], pb = nibs[i + 4];
+            const uint8_t pa = (uint8_t)(w0 >> (8 * i)), pb = (uint8_t)(w1 >> (8 * i));
             h0[2 * i] = (_Float16)(kolibri::e2m1_decode(pa & 0x0fu) * sc);
             h0[2 * i + 1] = (_Float16)(kolibri::e2m1_decode(pa >> 4) * sc);
             h1[2 * i] = (_Float16)(kolibri::e2m1_decode(pb & 0x0fu) * sc);
@@ -100,10 +100,13 @@ __device__ __forceinline__ void stage_sliding_kv(const KolibriSlidingPfArgs& a, 
                 vh8 = *reinterpret_cast<const half8*>(a.ring + (slot * 2 * a.nkv + a.nkv + kvh) * 128 + gq * 8);
             } else {
                 const int64_t rel = p - a.pos0;
-                const float* const kf = a.k + (rel * a.nkv + kvh) * 128 + gq * 8;
-                const float* const vf = a.v + (rel * a.nkv + kvh) * 128 + gq * 8;
-#pragma unroll
-                for (int j = 0; j < 8; j++) kh8[j] = (_Float16)kf[j], vh8[j] = (_Float16)vf[j];
+                const float4* const kf4 = reinterpret_cast<const float4*>(a.k + (rel * a.nkv + kvh) * 128 + gq * 8);
+                const float4* const vf4 = reinterpret_cast<const float4*>(a.v + (rel * a.nkv + kvh) * 128 + gq * 8);
+                const float4 ka = kf4[0], kb = kf4[1], va = vf4[0], vb = vf4[1];
+                kh8 = {(_Float16)ka.x, (_Float16)ka.y, (_Float16)ka.z, (_Float16)ka.w,
+                       (_Float16)kb.x, (_Float16)kb.y, (_Float16)kb.z, (_Float16)kb.w};
+                vh8 = {(_Float16)va.x, (_Float16)va.y, (_Float16)va.z, (_Float16)va.w,
+                       (_Float16)vb.x, (_Float16)vb.y, (_Float16)vb.z, (_Float16)vb.w};
             }
         }
         *reinterpret_cast<half8*>(&Ks[cc * Geo::LQ + gq * 8]) = kh8;

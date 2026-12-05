@@ -238,6 +238,7 @@ void Mega::pf_return_loans() {
     if (pf_loans_.empty()) return;
     std::vector<PfLoan> loans = std::move(pf_loans_);
     pf_loans_.clear();
+    slot_map_dirty_ = true;
     if (trace::on()) trace::record("loan_return", slots_base_ + slot_off_[loans.front().layer], 0, "pf_return_loans");
     for (PfLoan& L : loans) cache_[L.layer] = std::move(L.saved);
     auto drop = [&](uint32_t l) { reset_slots(cache_[l], slots_); };

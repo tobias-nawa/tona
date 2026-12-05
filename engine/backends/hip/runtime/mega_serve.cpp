@@ -155,6 +155,11 @@ void Mega::begin_pass(const int32_t* tokens, int nb) {
     params_host_->commit = pending_commit_;
     params_host_->parity = parity_;
     params_host_->nseq = 0, params_host_->arr = d_arr_;
+    bypass_pass_ = gpu_hit_bypass_ && nb == 1;
+    bypass_misses_.clear();
+    params_host_->done_mb = bypass_pass_ ? mbox_dev_ : nullptr;
+    params_host_->n_moe = (int32_t)h_.n_layer;
+    if (bypass_pass_ && slot_map_dirty_) sync_slot_map();
     for (int s = 0; s < n_seqs_; s++)
         if (s != cur_slot_) seq_host_[s].trunk_ok = false;  // h_trunk_ now belongs to this pass
     fw_row0_ = 0;
@@ -187,12 +192,14 @@ const float* Mega::forward(const int32_t* tokens, int nb) {
     if (tap_) tap_->dump(nb, pos_);
     check_aborts();
     for (LayerCache& C : cache_) C.installed.clear();  // arrived: a later recover does not discard them
+    if (bypass_pass_) promote_bypass_misses();
     awaiting_commit_ = true;
     return dst;
 }
 
 // Serve the mailbox of the running pass: the selection at every router, in CPU mode the CPU's experts
 void Mega::serve_pass(int nb) {
+    if (bypass_pass_) return serve_bypass_pass();
     for (uint32_t l = 0; l < h_.n_layer; l++) {
         const uint32_t want = (uint32_t)(seq_ + l + 1);
         const auto t0 = std::chrono::steady_clock::now();
@@ -318,6 +325,7 @@ const float* Mega::forward_multi(const int* slots, const int* n, int k, const in
     HIPCHECK(hipMemcpyAsync(d_xops_, xops_host_, xops_.size() * sizeof(MegaOp), hipMemcpyHostToDevice, nullptr));
     P.pos = P.spos[slots[0]], P.rdelta = P.srdelta[slots[0]], P.seq = (int64_t)seq_, P.nb = nb, P.nseq = k,
     P.commit = 0, P.parity = 0, P.arr = nullptr;  // arr: TONA_BAR_PROF measures one sequence only
+    P.done_mb = nullptr, P.n_moe = (int32_t)h_.n_layer, bypass_pass_ = false;
     launch_program({nb, (int)xops_.size(), d_xops_, d_tasks_, d_params_, nullptr}, 0, params_host_);
     multi_pass_ = true;
     serve_pass(nb);
@@ -420,6 +428,7 @@ void Mega::recover() {
     seq_ += 64;  // do not reuse the sequence numbers of the aborted pass
     awaiting_commit_ = false;
     snap_valid_ = false;
+    slot_map_dirty_ = true;
     reset();
 }
 
