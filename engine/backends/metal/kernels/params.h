@@ -117,7 +117,7 @@ struct AttnDParams {
 // Decode attention per (part, KV head, token) with a simdgroup per Q head (kernels/attend_group.metal): ncells of
 // token 0 (token t sees ncells + t), parts the stride of the part buffer per (token, head) = ATTN_GPARTS, qstride the
 // floats of q per token. The part size of a token with n cells: at least 32 cells, at most ATTN_GPARTS parts
-TONA_CONST uint ATTN_GPARTS = 256;
+TONA_CONST uint ATTN_GPARTS = 64;
 static inline uint attn_gpart_size(uint n) {
     const uint s = ((n + ATTN_GPARTS - 1) / ATTN_GPARTS + 31) / 32 * 32;
     return s > 32 ? s : 32;
