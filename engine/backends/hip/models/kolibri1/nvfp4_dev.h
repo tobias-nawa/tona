@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 
 #include "cpu/detmath.h"
 
@@ -20,7 +21,7 @@ TONA_HD inline uint32_t f32_to_bits(float v) {
     return __float_as_uint(v);
 #else
     uint32_t bits;
-    __builtin_memcpy(&bits, &v, sizeof(bits));
+    std::memcpy(&bits, &v, sizeof(bits));
     return bits;
 #endif
 }
@@ -30,7 +31,7 @@ TONA_HD inline float bits_to_f32(uint32_t bits) {
     return __uint_as_float(bits);
 #else
     float out;
-    __builtin_memcpy(&out, &bits, sizeof(out));
+    std::memcpy(&out, &bits, sizeof(out));
     return out;
 #endif
 }
@@ -85,7 +86,7 @@ TONA_HD inline float e2m1_decode(uint8_t nib) {
     return __uint_as_float(bits);
 #else
     float out;
-    __builtin_memcpy(&out, &bits, sizeof(out));
+    std::memcpy(&out, &bits, sizeof(out));
     return out;
 #endif
 }
