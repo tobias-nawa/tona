@@ -18,8 +18,15 @@ kernel void mv(device const uchar* w [[buffer(0)]], device const float* x [[buff
     uint r0 = (tg.x * nsg + sg) * R;
     if (r0 >= P.rows) return;
     device const uchar* ws = mv_weights(w, ids, P, tg.y);
+    device const float* xs = x + (tg.y / P.xdiv) * P.xstride;
     float a[R][B];
-    rows_dot<T, B, R>(ws, r0, P.row_bytes, x + (tg.y / P.xdiv) * P.xstride, P.k, lane, a);
+    if (RowsDotIq<T, B, R>::enabled() && (P.k & 255u) == 0u) {
+        XRow xp[B];
+        for (int b = 0; b < B; ++b) xp[b] = xs + ulong(b) * P.k;
+        RowsDotIq<T, B, R>::run({ws, r0, P.row_bytes, P.k}, xp, lane, a);
+    } else {
+        rows_dot<T, B, R>(ws, r0, P.row_bytes, xs, P.k, lane, a);
+    }
     if (lane == 0)
         for (int r = 0; r < R; ++r)
             for (int b = 0; b < B; ++b) y[(tg.y + b) * P.rows + r0 + r] = a[r][b];
@@ -68,11 +75,13 @@ kernel void mvs(device const uchar* w [[buffer(0)]], device const float* x [[buf
 }
 
 // rows_dot with the input of token b at xs[b]: the same loop and order, so a row and token get the same bits
-using XRow = device const float*;
-
 template <typename T, int B, int R>
 static inline void rows_dot_at(device const uchar* row, uint rs, thread const XRow (&xs)[B], uint k, uint lane,
                                thread float (&acc)[R][B]) {
+    if (RowsDotIq<T, B, R>::enabled() && (k & 255u) == 0u) {
+        RowsDotIq<T, B, R>::run({row, 0u, rs, k}, xs, lane, acc);
+        return;
+    }
     for (int r = 0; r < R; ++r)
         for (int b = 0; b < B; ++b) acc[r][b] = 0.f;
     for (uint g = lane; g < k / 8; g += 32) {

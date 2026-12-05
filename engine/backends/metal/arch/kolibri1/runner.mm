@@ -86,6 +86,7 @@ void Runner::use(int s) {
 }
 
 void Runner::profiled(State& st, const PassIn& in) {
+    pass_.concurrent = false;
     pass_.split = [this](const char* name) { return prof_->next(name); };
     pass_.begin(prof_->next("embed"), in);
     for (uint32_t l = 0; l < pass_.layers(); l++) pass_.layer(nil, st, in, l);
@@ -100,12 +101,14 @@ void Runner::run(Slot& s, const int32_t* tok, int nb, const Buf& logits) {
         if (prof_) {
             profiled(s.st, in);
         } else {
+            pass_.concurrent = true;
             id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
-            id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+            id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
             pass_.begin(enc, in);
             for (uint32_t l = 0; l < pass_.layers(); l++) pass_.layer(enc, s.st, in, l);
             pass_.finish(enc, in);
             [enc endEncoding];
+            pass_.concurrent = false;
             finish(cb);
         }
     }
@@ -123,13 +126,15 @@ void Runner::run_batch(const int* slots, const int* n, int k, const int32_t* tok
         total += n[i];
     }
     @autoreleasepool {
+        pass_.concurrent = true;
         id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
-        id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+        id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
         const PassIn in{tok, total, 0, logits_, false, batch, k};
         pass_.begin(enc, in);
         for (uint32_t l = 0; l < pass_.layers(); l++) pass_.layer(enc, *batch[0].st, in, l);
         pass_.finish(enc, in);
         [enc endEncoding];
+        pass_.concurrent = false;
         finish(cb);
     }
     for (int i = 0; i < k; i++) slots_[slots[i]]->pass.assign(tok + batch[i].row0, tok + batch[i].row0 + n[i]);
@@ -176,17 +181,18 @@ void Runner::by_layer(State& st, const PassIn& in) {
     std::vector<id<MTLCommandBuffer>> cbs;
     id<MTLCommandBuffer> cb = nil;
     id<MTLComputeCommandEncoder> enc = nil;
+    pass_.concurrent = true;
     pass_.split = [&](const char*) {
         [enc endEncoding];
         [cb commit];
         cbs.push_back(cb);
         cb = [dev_.queue() commandBuffer];
-        return enc = [cb computeCommandEncoder];
+        return enc = [cb computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
     };
     const uint32_t layers = pass_.layers();
     for (uint32_t part = 0; part < layers + 2; part++) {
         cb = [dev_.queue() commandBuffer];
-        enc = [cb computeCommandEncoder];
+        enc = [cb computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
         if (part == 0)
             pass_.begin(enc, in);
         else if (part <= layers)
@@ -198,6 +204,7 @@ void Runner::by_layer(State& st, const PassIn& in) {
         cbs.push_back(cb);
     }
     pass_.split = nullptr;
+    pass_.concurrent = false;
     for (id<MTLCommandBuffer> c : cbs) {
         [c waitUntilCompleted];
         if (c.error) throw std::runtime_error(std::string("Metal: prefill failed: ") + c.error.description.UTF8String);

@@ -73,6 +73,12 @@ void mv_experts(Dispatch& d, const MvConfig& c, const Mat& w, const Buf& x, cons
     if (c.gemm) {  // a tile column per expert; an expert has at most one slot per token
         if (w.k % 32) throw std::runtime_error("Metal: GEMM needs K a multiple of 32");
         const GemmParams p{w.rows, w.k, w.row_bytes, sl.n, (uint32_t)w.expert_bytes, sl.xdiv};
+        if (c.gemm_glist && !sl.tab.b) {
+            const uint32_t max_g = std::min<uint32_t>(sl.n, w.experts + sl.n / 64u);
+            d.run("gemmxg_" + w.kernel_type, {w.w, x, y, g.goff, g.perm, g.glist}, p,
+                  MTLSizeMake(ceil_div(w.rows, 64), max_g, 1), n1(256));
+            return;
+        }
         const MTLSize grid = MTLSizeMake(ceil_div(w.rows, 64), ceil_div(sl.n / c.n_used, 64), w.experts);
         if (sl.tab.b)
             d.run("gemmxt_" + w.kernel_type, {x, y, g.goff, g.perm, sl.tab}, p, grid, n1(256));
