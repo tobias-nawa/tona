@@ -116,11 +116,22 @@ uint64_t Weights::pin(const std::string& mode) {
 Mat Weights::mat(T t) const {
     if (!t) throw std::logic_error("Metal: missing tensor");
     Mat w = shape(*t);
-    if (t == host_)
+    if (t == host_) {
         w.host = t->data;
-    else
-        w.w = at_.at(t);
-    return w;
+        return w;
+    }
+    if (auto it = at_.find(t); it != at_.end()) {
+        w.w = it->second;
+        return w;
+    }
+    // Synthetic row-sliced view of a fused GGUF tensor (e.g. Qwen4 attn_qkv_gate, hc_*_down_inject)
+    for (auto it = bufs_.rbegin(); it != bufs_.rend(); ++it) {
+        if (t->data >= it->second && t->data + t->bytes <= it->second + it->first.length) {
+            w.w = {it->first, (uint64_t)(t->data - it->second)};
+            return w;
+        }
+    }
+    throw std::out_of_range("Metal: tensor outside mapped buffers: " + t->name);
 }
 
 Mat Weights::shape(const TensorInfo& tensor) {

@@ -204,8 +204,8 @@ struct PreTokenizer {
     bool ignore_merges;  // a word that is a token on its own is emitted as that token, without merging (llama.cpp)
 };
 constexpr PreTokenizer kPreTokenizers[] = {
-    {"qwen35", split_qwen35, false}, {"qwen2", split_qwen2, false},   {"pixtral", split_pixtral, true},
-    {"tekken", split_pixtral, true}, {"inkling2", split_gpt4o, true},
+    {"qwen35", split_qwen35, false},  {"qwen4", split_qwen35, true},   {"qwen2", split_qwen2, false},
+    {"pixtral", split_pixtral, true}, {"tekken", split_pixtral, true}, {"inkling2", split_gpt4o, true},
 };
 
 const PreTokenizer& pre_tokenizer_for(const std::string& pre) {
