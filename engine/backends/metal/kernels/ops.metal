@@ -136,6 +136,20 @@ kernel void hc_mixed(device const float* xn [[buffer(0)]], device const float* g
     mixed[i] = m / float(P.hc);
 }
 
+kernel void hc_mixed_v4(device const float4* xn [[buffer(0)]], device const float4* gate [[buffer(1)]],
+                        device float4* mixed [[buffer(2)]], constant HcParams& P [[buffer(3)]],
+                        uint i [[thread_position_in_grid]]) {
+    const uint d4 = P.d >> 2;
+    if (i >= d4 * P.nb) return;
+    const uint b = i / d4, j = i % d4, base = b * P.hc * d4;
+    float4 m = float4(0.f);
+    for (uint c = 0; c < P.hc; ++c) {
+        const float4 g = gate[base + c * d4 + j];
+        m += xn[base + c * d4 + j] / (1.0f + exp(-g));
+    }
+    mixed[i] = m / float(P.hc);
+}
+
 // Gated residual write per token b: R[b][c][i] += y[b][i] * 2 sigmoid(inject[b][c] / hc)
 kernel void hc_combine(device float* R [[buffer(0)]], device const float* y [[buffer(1)]],
                        device const float* inject [[buffer(2)]], constant HcParams& P [[buffer(3)]],
@@ -143,6 +157,30 @@ kernel void hc_combine(device float* R [[buffer(0)]], device const float* y [[bu
     if (i >= P.d * P.hc * P.nb) return;
     const uint b = i / (P.d * P.hc), c = i / P.d % P.hc;
     R[i] += y[b * P.d + i % P.d] * 2.0f * sigmoidf(inject[b * P.hc + c] / float(P.hc));
+}
+
+// Fused hc_combine + per-stream RMSNorm into xn (bit-identical to hc_combine followed by rms_rows)
+kernel void hc_combine_rms(device float* R [[buffer(0)]], device const float* y [[buffer(1)]],
+                           device const float* inject [[buffer(2)]], device const float* w [[buffer(3)]],
+                           device float* xn [[buffer(4)]], constant NormParams& P [[buffer(5)]],
+                           uint row [[threadgroup_position_in_grid]], uint tid [[thread_index_in_threadgroup]],
+                           uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
+    threadgroup float tmp[8];
+    const uint hc = P.w_rows, b = row / hc, c = row % hc;
+    const float g = 2.0f * sigmoidf(inject[row] / float(hc));
+    device float* Rr = R + row * P.n;
+    device const float* yb = y + b * P.n;
+    device float* xr = xn + row * P.n;
+    device const float* wr = w + c * P.n;
+    float ss = 0.f;
+    for (uint i = tid; i < P.n; i += 256) {
+        const float r = Rr[i] + yb[i] * g;
+        Rr[i] = r;
+        ss += r * r;
+    }
+    ss = tg_sum(ss, tmp, tid, sg, lane);
+    const float scale = 1.0f / sqrt(ss / float(P.n) + P.eps);
+    for (uint i = tid; i < P.n; i += 256) xr[i] = Rr[i] * scale * wr[i];
 }
 
 // Per head: RMS norm with a weight shared by the heads, then NeoX RoPE on the first rope_dims dimensions with the

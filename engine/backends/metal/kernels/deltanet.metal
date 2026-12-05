@@ -23,16 +23,25 @@ kernel void dn_conv(device const float* qkv [[buffer(0)]], device const float* w
     for (uint k = 0; k + 1 < K; ++k) win_out[k * P.ch + c] = wr[k];
 }
 
+static inline float tg_sum4(float v, threadgroup float* tmp, uint sg, uint lane) {
+    v = simd_sum(v);
+    if (lane == 0) tmp[sg] = v;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    const float s = (tmp[0] + tmp[1]) + (tmp[2] + tmp[3]);
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    return s;
+}
+
 // L2 norm per head of q and k (the first 2 nk heads of each token's conv output): rms_norm(eps / 128) / sqrt(128)
 kernel void dn_l2(device float* x [[buffer(0)]], constant DnParams& P [[buffer(1)]],
                   uint head [[threadgroup_position_in_grid]], uint tid [[thread_index_in_threadgroup]],
                   uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
-    threadgroup float tmp[8];
+    threadgroup float tmp[4];
     device float* xh = x + (head / (2 * P.nk)) * P.ch + (head % (2 * P.nk)) * 128;
-    const float v = tid < 128 ? xh[tid] : 0.f;
-    const float ss = tg_sum(v * v, tmp, tid, sg, lane);
+    const float v = xh[tid];
+    const float ss = tg_sum4(v * v, tmp, sg, lane);
     const float scale = 1.0f / sqrt(ss / 128.0f + P.eps / 128.0f);
-    if (tid < 128) xh[tid] = v * scale * (1.0f / sqrt(128.0f));
+    xh[tid] = v * scale * (1.0f / sqrt(128.0f));
 }
 
 // Per V head j and state row vi, for each token t in order: s *= alpha; d = (v - s.k) * beta; s += k d;
@@ -79,10 +88,10 @@ kernel void dn_out(device float* o [[buffer(0)]], device const float* z [[buffer
                    device const float* w [[buffer(2)]], constant DnParams& P [[buffer(3)]],
                    uint head [[threadgroup_position_in_grid]], uint tid [[thread_index_in_threadgroup]],
                    uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
-    threadgroup float tmp[8];
+    threadgroup float tmp[4];
     device float* oh = o + head * 128;
-    const float v = tid < 128 ? oh[tid] : 0.f;
-    const float ss = tg_sum(v * v, tmp, tid, sg, lane);
+    const float v = oh[tid];
+    const float ss = tg_sum4(v * v, tmp, sg, lane);
     const float scale = 1.0f / sqrt(ss / 128.0f + P.eps);
-    if (tid < 128) oh[tid] = v * scale * w[tid] * sigmoidf(z[head * 128 + tid]);
+    oh[tid] = v * scale * w[tid] * sigmoidf(z[head * 128 + tid]);
 }

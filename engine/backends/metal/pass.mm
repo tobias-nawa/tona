@@ -199,8 +199,7 @@ void Pass::layer(id<MTLComputeCommandEncoder> enc, SeqState& st, const PassIn& i
     else
         deltanet(d, L, slot_of_layer_[l], st, in);
     part(d, "gated_read");
-    hc_combine(d, nb);
-    hc_mix(d, L.gr_ffn, true, nb);
+    hc_combine_mix(d, L.gr_ffn, true, nb);
     moe(d, L, nb);
     part(d, "gated_read");
     hc_combine(d, nb);
@@ -258,8 +257,30 @@ void Pass::hc_mix_to(Dispatch& d, const GatedResidual& gr, int nb, const HcOut& 
     mv(d, w_.mat(gr.down), o.xn, o.lo, nb);
     d.run("silu_scale", {o.lo}, ScaleParams{rank, 1.0f / (float)hc}, n1(ceil_div(rank, 256)), n1(256));
     mv(d, w_.mat(gr.up), o.lo, o.gate, nb);
-    d.run("hc_mixed", {o.xn, o.gate, o.mixed}, HcParams{D, hc, (uint32_t)nb}, n1(ceil_div((uint64_t)D * nb, 256)),
-          n1(256));
+    if (D % 4 == 0) {
+        const uint32_t n4 = (D / 4) * (uint32_t)nb;
+        d.run("hc_mixed_v4", {o.xn, o.gate, o.mixed}, HcParams{D, hc, (uint32_t)nb}, n1(ceil_div(n4, 256)), n1(256));
+    } else {
+        d.run("hc_mixed", {o.xn, o.gate, o.mixed}, HcParams{D, hc, (uint32_t)nb}, n1(ceil_div((uint64_t)D * nb, 256)),
+              n1(256));
+    }
+}
+
+void Pass::hc_combine_mix(Dispatch& d, const GatedResidual& gr, bool inject, int nb) {
+    const uint32_t D = h_.d, hc = h_.n_hc, rank = h_.hc_rank * nb;
+    d.run("hc_combine_rms", {s_.R, s_.y, s_.inject, w_.vec(gr.norm), s_.xn},
+          NormParams{D, D, D, D, 1, hc, h_.rms_eps, 1.0f}, n1((uint64_t)hc * nb), n1(256));
+    mv(d, w_.mat(gr.down), s_.xn, s_.lo, nb);
+    d.run("silu_scale", {s_.lo}, ScaleParams{rank, 1.0f / (float)hc}, n1(ceil_div(rank, 256)), n1(256));
+    mv(d, w_.mat(gr.up), s_.lo, s_.gate, nb);
+    if (D % 4 == 0) {
+        const uint32_t n4 = (D / 4) * (uint32_t)nb;
+        d.run("hc_mixed_v4", {s_.xn, s_.gate, s_.mixed}, HcParams{D, hc, (uint32_t)nb}, n1(ceil_div(n4, 256)), n1(256));
+    } else {
+        d.run("hc_mixed", {s_.xn, s_.gate, s_.mixed}, HcParams{D, hc, (uint32_t)nb},
+              n1(ceil_div((uint64_t)D * nb, 256)), n1(256));
+    }
+    if (inject) mv(d, w_.mat(gr.inject), s_.xn, s_.inject, nb);
 }
 
 void Pass::hc_combine(Dispatch& d, int nb) {
