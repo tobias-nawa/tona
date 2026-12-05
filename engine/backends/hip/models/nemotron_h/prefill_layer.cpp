@@ -97,7 +97,12 @@ void PrefillRun::Step<NemotronHPrefillTag>::mamba_block(const PfMamba2& P, int p
         launch_mamba_ssd(
             {b.conv, b.da, b.dt, P.D, P.ssm, b.y, b.cb, pos0, n, 0, s.heads, P_rows, groups, s.conv_dim, s.inner}, st);
     launch_mamba_norm({b.y, b.zx, P.norm, b.o16, n, s.inner, groups, s.in_dim, D.eps, P.in_scale, P.out_scale}, st);
-    r_.gemmq_out(P.out_proj, b.o16, s.inner, B.y, D.d, n);
+    // NVFP4/Q8_0 output projections fit E4M3 FP8 cleanly (Rule 3 4K NLL +0.0010); opt-out via TONA_BOLT_OUT_FP8=0
+    static const bool out_fp8 = env::integer("TONA_BOLT_OUT_FP8", 1) != 0;
+    if (out_fp8)
+        r_.gemmq(P.out_proj, b.o16, s.inner, B.y, D.d, n);
+    else
+        r_.gemmq_out(P.out_proj, b.o16, s.inner, B.y, D.d, n);
 }
 
 // Attention: projections, K and V into the int8 cache, attention over every cached position, o projection
@@ -116,7 +121,11 @@ void PrefillRun::Step<NemotronHPrefillTag>::attention_block(const PfGatedAttn& A
     const FattnPrefillArgs a{
         b.q, kv, M.kv_row_, nullptr, b.o16, pos0, n, nh, nkv, hd, 1.0f / std::sqrt((float)hd), cut.cold, cut.hot};
     if (!launch_fattn_prefill(a, st)) throw std::runtime_error("gpu::Mega: no prefill attention kernel for this shape");
-    r_.gemmq_out(A.o, b.o16, nh * hd, B.y, d, n);
+    static const bool out_fp8 = env::integer("TONA_BOLT_OUT_FP8", 1) != 0;
+    if (out_fp8)
+        r_.gemmq(A.o, b.o16, nh * hd, B.y, d, n);
+    else
+        r_.gemmq_out(A.o, b.o16, nh * hd, B.y, d, n);
 }
 
 void PrefillRun::Step<NemotronHPrefillTag>::feature_taps(uint32_t l) {
@@ -203,12 +212,14 @@ size_t NemotronHPrefill::phase_bytes(const ModelBase& m, const PfDims& D, int C,
 
 size_t NemotronHPrefill::wcache_bytes(const std::vector<PfLayer>& layers, const std::any&, const MoeShape&,
                                       const WcSizer& w) const {
+    static const bool out_fp8 = env::integer("TONA_BOLT_OUT_FP8", 1) != 0;
     size_t most = 0;
     for (uint32_t l = 2; l < layers.size(); l++) {
         const PfLayer& F = layers[l];
-        const size_t b = w.moe(F.moe) + w.dense(F.moe.lat_down) + w.out(F.moe.lat_up) + w.dense(F.mamba.in_proj) +
-                         w.out(F.mamba.out_proj) + w.dense(F.attn.q) + w.dense(F.attn.k) + w.dense(F.attn.v) +
-                         w.out(F.attn.o);
+        auto proj_b = [&](const PfW& pw) { return out_fp8 ? w.dense(pw) : w.out(pw); };
+        const size_t b = w.moe(F.moe) + w.dense(F.moe.lat_down) + proj_b(F.moe.lat_up) + w.dense(F.mamba.in_proj) +
+                         proj_b(F.mamba.out_proj) + w.dense(F.attn.q) + w.dense(F.attn.k) + w.dense(F.attn.v) +
+                         proj_b(F.attn.o);
         most = std::max(most, b);
     }
     return most;

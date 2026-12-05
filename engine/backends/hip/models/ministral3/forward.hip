@@ -82,6 +82,8 @@ Forward::Forward(const Mistral3Model& m, int64_t max_ctx) : m_(m), h_(m.hp()), m
     HIPCHECK(hipStreamCreate(&st_));
     fp8_on_ = device_supports_fp8() && env::integer("TONA_M3_FP8", 1) != 0 && (h_.d % 64 == 0) && (h_.d_ff % 64 == 0);
     fp8_out_ = fp8_on_ && env::integer("TONA_M3_FP8_OUT", 1) != 0;
+    graph_on_ = env::integer("TONA_M3_GRAPH", 1) != 0 && (h_.d % 32 == 0) && (h_.d_ff % 32 == 0) &&
+                ((h_.n_head * h_.head_dim) % 32 == 0);
     upload_weights();
     alloc_kv_and_scratch();
     HIPCHECK(hipStreamSynchronize(st_));
@@ -89,32 +91,17 @@ Forward::Forward(const Mistral3Model& m, int64_t max_ctx) : m_(m), h_(m.hp()), m
 
 Forward::~Forward() {
     if (st_) (void)hipStreamSynchronize(st_);
+    if (decode_graph_) (void)hipGraphExecDestroy(decode_graph_), decode_graph_ = nullptr;
     auto freep = [](auto*& p) {
         if (p) (void)hipFree(p), p = nullptr;
     };
-    freep(w_arena_);
-    freep(inv_freq_dev_);
-    freep(kv_buf_);
-    freep(x_);
-    freep(xn_);
-    freep(q_);
-    freep(k_);
-    freep(v_);
-    freep(attn_o_);
-    freep(g_);
-    freep(u_);
-    freep(act_);
-    freep(logits_);
-    freep(part_o_);
-    freep(part_m_);
-    freep(part_s_);
-    freep(x16_);
-    freep(x8_);
-    freep(w8_);
-    freep(sx_);
-    freep(sw_);
-    freep(xq_buf_);
-    freep(xq_meta_);
+    auto freeh = [](auto*& p) {
+        if (p) (void)hipHostFree(p), p = nullptr;
+    };
+    freep(w_arena_), freep(inv_freq_dev_), freep(kv_buf_), freep(x_), freep(xn_), freep(q_), freep(k_), freep(v_);
+    freep(attn_o_), freep(g_), freep(u_), freep(act_), freep(logits_), freep(part_o_), freep(part_m_), freep(part_s_);
+    freep(x16_), freep(x8_), freep(w8_), freep(sx_), freep(sw_), freep(xq_buf_), freep(xq_meta_), freep(pos_dev_);
+    freeh(host_emb_pin_), freeh(host_pos_pin_), freeh(host_logits_pin_);
     if (st_) (void)hipStreamDestroy(st_);
 }
 
@@ -152,11 +139,19 @@ void Forward::alloc_kv_and_scratch() {
         kc_[l] = kv_buf_ + (size_t)(2 * l) * one_kv;
         vc_[l] = kv_buf_ + (size_t)(2 * l + 1) * one_kv;
     }
-    const size_t T = kM3PrefillChunk;
+    const int64_t env_chunk = env::integer("TONA_M3_CHUNK", 0);
+    if (env_chunk > 0) {
+        prefill_chunk_ = (int)std::clamp<int64_t>(env_chunk, 256, 4096);
+    } else {
+        size_t free_b = 0, tot_b = 0;
+        const bool ok = hipMemGetInfo(&free_b, &tot_b) == hipSuccess;
+        prefill_chunk_ = (ok && free_b > (size_t)2048 * 1024 * 1024) ? kM3PrefillChunk : 1024;
+    }
+    const size_t T = (size_t)prefill_chunk_;
     const size_t qd = (size_t)h_.n_head * h_.head_dim;
     const size_t kvd = (size_t)h_.n_head_kv * h_.head_dim;
     const size_t max_in = std::max<size_t>({h_.d, qd, h_.d_ff});
-    const size_t max_out = std::max<size_t>({h_.d, qd, h_.d_ff});
+    const size_t max_out = std::max<size_t>({h_.d, qd, h_.d_ff, qd + 2 * kvd});
     x_ = static_cast<float*>(alloc_dev(T * h_.d * 4, vram_bytes_));
     xn_ = static_cast<float*>(alloc_dev(T * h_.d * 4, vram_bytes_));
     q_ = static_cast<float*>(alloc_dev(T * qd * 4, vram_bytes_));
@@ -180,6 +175,10 @@ void Forward::alloc_kv_and_scratch() {
     }
     xq_buf_ = static_cast<int8_t*>(alloc_dev(max_in, vram_bytes_));
     xq_meta_ = static_cast<Q8Meta*>(alloc_dev((max_in / 32 + 1) * sizeof(Q8Meta), vram_bytes_));
+    pos_dev_ = static_cast<int64_t*>(alloc_dev(sizeof(int64_t), vram_bytes_));
+    HIPCHECK(hipHostMalloc(&host_emb_pin_, (size_t)h_.d * sizeof(float)));
+    HIPCHECK(hipHostMalloc(&host_pos_pin_, sizeof(int64_t)));
+    HIPCHECK(hipHostMalloc(&host_logits_pin_, (size_t)h_.vocab * sizeof(float)));
 }
 
 void Forward::mv(const WeightView& w, const float* x, float* y, bool use_xq) const {
@@ -218,6 +217,28 @@ void Forward::proj_fp8_prequant(const WeightView& w, float* y, int nt) const {
     }
 }
 
+void Forward::proj_fp8_qkv(const LayerWeights& L, int nt) const {
+    proj_prefill(L.q, q_, nt, true);  // keep Q (N >= 4096) on wide BN = 256 k_gemm8b<256>
+    const size_t kb = (size_t)L.k.out * (size_t)L.k.in;
+    const size_t vb = (size_t)L.v.out * (size_t)L.v.in;
+    if (!fp8_on_ || L.k.in % 64 != 0 || L.k.out < 512 || L.v.out < 512 || kb + vb > w8_bytes_) {
+        proj_prefill(L.k, k_, nt, true);
+        proj_prefill(L.v, v_, nt, true);
+        return;
+    }
+    uint8_t* const wv = w8_ + kb;
+    float* const swv = sw_ + L.k.out;
+    dequant_fp8({L.k.type, L.k.out, L.k.in, L.k.in}, static_cast<const uint8_t*>(L.k.ptr), w8_, sw_, st_);
+    dequant_fp8({L.v.type, L.v.out, L.v.in, L.v.in}, static_cast<const uint8_t*>(L.v.ptr), wv, swv, st_);
+    const Gemm8Seg segs[2] = {
+        {x8_, sx_, w8_, sw_, k_, nt, (int32_t)L.k.out, (int32_t)L.k.in, (int32_t)L.k.in, (int32_t)L.k.in,
+         (int32_t)L.k.out},
+        {x8_, sx_, wv, swv, v_, nt, (int32_t)L.v.out, (int32_t)L.v.in, (int32_t)L.v.in, (int32_t)L.v.in,
+         (int32_t)L.v.out},
+    };
+    gemm_fp8(segs, 2, st_);
+}
+
 void Forward::proj_prefill(const WeightView& w, float* y, int nt, bool allow_fp8) const {
     if (allow_fp8 && fp8_on_ && (w.in % 64 == 0) && (w.out >= 512))
         proj_fp8_prequant(w, y, nt);
@@ -225,49 +246,142 @@ void Forward::proj_prefill(const WeightView& w, float* y, int nt, bool allow_fp8
         proj_wide(w, x16_, y, nt);
 }
 
-void Forward::run_narrow(const int32_t* tokens, int n, int n_logits, float* logits_out) {
+void Forward::record_decode_step(int64_t cur_pos, const int64_t* pos_dev, bool with_logits) {
     const int d = (int)h_.d, ff = (int)h_.d_ff, nh = (int)h_.n_head, nkv = (int)h_.n_head_kv, hd = (int)h_.head_dim;
-    for (int t = 0; t < n; ++t) {
-        const std::vector<float> emb = ref::dequant(*m_.tok_embd(), tokens[t], h_.d);
-        HIPCHECK(hipMemcpyAsync(x_, emb.data(), (size_t)d * 4, hipMemcpyHostToDevice, st_));
-        const int64_t cur_pos = pos_ + t;
-        const int splits = (cur_pos + 1 >= 256) ? kM3AttnSplits : 1;
-        for (uint32_t l = 0; l < h_.n_layer; ++l) {
-            const LayerWeights& L = layers_[l];
-            launch_rmsnorm({x_, L.attn_norm, xn_, nullptr, d, 1, h_.rms_eps}, st_);
-            quantize_q8(xn_, d, {xq_buf_, xq_meta_}, st_);
-            mv(L.q, xn_, q_, true);
-            mv(L.k, xn_, k_, true);
-            mv(L.v, xn_, v_, true);
-            launch_rope_kv({q_, k_, v_, kc_[l], vc_[l], inv_freq_dev_, nh, nkv, hd, (int)h_.n_rot, 1, cur_pos,
-                            (int64_t)h_.yarn_orig_ctx, h_.attn_temp_scale},
-                           st_);
-            launch_attn_decode(
-                {q_, kc_[l], vc_[l], part_o_, part_m_, part_s_, attn_o_, nullptr, nh, nkv, hd, 1, splits, cur_pos},
-                st_);
+    const int splits = pos_dev ? kM3AttnSplits : ((cur_pos + 1 >= 64) ? kM3AttnSplits : 1);
+    for (uint32_t l = 0; l < h_.n_layer; ++l) {
+        const LayerWeights& L = layers_[l];
+        const bool qkv_q8 =
+            matvec_q8_supported(L.q.type) && matvec_q8_supported(L.k.type) && matvec_q8_supported(L.v.type);
+        launch_add_rmsnorm_q8(
+            {x_, l > 0 ? xn_ : nullptr, L.attn_norm, qkv_q8 ? nullptr : xn_, xq_buf_, xq_meta_, d, h_.rms_eps}, st_);
+        mv(L.q, xn_, q_, true);
+        mv(L.k, xn_, k_, true);
+        mv(L.v, xn_, v_, true);
+        launch_rope_kv({q_, k_, v_, kc_[l], vc_[l], inv_freq_dev_, nh, nkv, hd, (int)h_.n_rot, 1, cur_pos,
+                        (int64_t)h_.yarn_orig_ctx, h_.attn_temp_scale, pos_dev},
+                       st_);
+        const bool o_q8 = matvec_q8_supported(L.o.type);
+        const AttnArgs aa{q_,      kc_[l],  vc_[l],  part_o_, part_m_, part_s_, o_q8 ? nullptr : attn_o_,
+                          nullptr, nh,      nkv,     hd,      1,       splits,  cur_pos,
+                          pos_dev, xq_buf_, xq_meta_};
+        if (!launch_attn_decode_gqa(aa, st_)) {
+            AttnArgs la = aa;
+            la.out = attn_o_;
+            la.xq = nullptr;
+            la.xqm = nullptr;
+            launch_attn_decode(la, st_);
             quantize_q8(attn_o_, (int64_t)nh * hd, {xq_buf_, xq_meta_}, st_);
-            mv(L.o, attn_o_, xn_, true);
-            launch_add(x_, xn_, d, st_);
+        }
+        mv(L.o, attn_o_, xn_, true);
 
-            launch_rmsnorm({x_, L.ffn_norm, xn_, nullptr, d, 1, h_.rms_eps}, st_);
-            quantize_q8(xn_, d, {xq_buf_, xq_meta_}, st_);
-            mv(L.gate, xn_, g_, true);
-            mv(L.up, xn_, u_, true);
-            launch_swiglu(g_, u_, act_, nullptr, ff, st_);
-            quantize_q8(act_, ff, {xq_buf_, xq_meta_}, st_);
-            mv(L.down, act_, xn_, true);
-            launch_add(x_, xn_, d, st_);
-        }
-        if (t >= n - n_logits) {
-            launch_rmsnorm({x_, out_norm_, xn_, nullptr, d, 1, h_.rms_eps}, st_);
-            quantize_q8(xn_, d, {xq_buf_, xq_meta_}, st_);
-            mv(lm_head_, xn_, logits_, true);
-            float* dst = logits_out + (size_t)(t - (n - n_logits)) * h_.vocab;
-            HIPCHECK(hipMemcpyAsync(dst, logits_, (size_t)h_.vocab * 4, hipMemcpyDeviceToHost, st_));
-        }
+        const bool gu_q8 = matvec_q8_supported(L.gate.type) && matvec_q8_supported(L.up.type);
+        launch_add_rmsnorm_q8({x_, xn_, L.ffn_norm, gu_q8 ? nullptr : xn_, xq_buf_, xq_meta_, d, h_.rms_eps}, st_);
+        mv(L.gate, xn_, g_, true);
+        mv(L.up, xn_, u_, true);
+        const bool dn_q8 = matvec_q8_supported(L.down.type);
+        launch_swiglu_q8({g_, u_, dn_q8 ? nullptr : act_, xq_buf_, xq_meta_, ff}, st_);
+        mv(L.down, act_, xn_, true);
+    }
+    if (with_logits) {
+        const bool lm_q8 = matvec_q8_supported(lm_head_.type);
+        launch_add_rmsnorm_q8({x_, xn_, out_norm_, lm_q8 ? nullptr : xn_, xq_buf_, xq_meta_, d, h_.rms_eps}, st_);
+        mv(lm_head_, xn_, logits_, true);
+    } else {
+        launch_add(x_, xn_, d, st_);
+    }
+}
+
+void Forward::ensure_decode_graph() {
+    if (decode_graph_) return;
+    hipGraph_t g = nullptr;
+    HIPCHECK(hipStreamBeginCapture(st_, hipStreamCaptureModeThreadLocal));
+    record_decode_step(0, pos_dev_, true);
+    HIPCHECK(hipStreamEndCapture(st_, &g));
+    HIPCHECK(hipGraphInstantiate(&decode_graph_, g, nullptr, nullptr, 0));
+    HIPCHECK(hipGraphDestroy(g));
+}
+
+void Forward::stage_decode_input(int32_t token, bool with_pos) {
+    const std::vector<float> emb = ref::dequant(*m_.tok_embd(), token, h_.d);
+    std::memcpy(host_emb_pin_, emb.data(), (size_t)h_.d * sizeof(float));
+    HIPCHECK(hipMemcpyAsync(x_, host_emb_pin_, (size_t)h_.d * sizeof(float), hipMemcpyHostToDevice, st_));
+    if (with_pos) {
+        *host_pos_pin_ = pos_;
+        HIPCHECK(hipMemcpyAsync(pos_dev_, host_pos_pin_, sizeof(int64_t), hipMemcpyHostToDevice, st_));
+    }
+}
+
+void Forward::fetch_logits_pinned(float* dst) const {
+    HIPCHECK(hipMemcpyAsync(host_logits_pin_, logits_, (size_t)h_.vocab * sizeof(float), hipMemcpyDeviceToHost, st_));
+    HIPCHECK(hipStreamSynchronize(st_));
+    std::memcpy(dst, host_logits_pin_, (size_t)h_.vocab * sizeof(float));
+}
+
+void Forward::run_decode_one(int32_t token, float* logits_out) {
+    stage_decode_input(token, true);
+    if (graph_on_ && decode_warm_) {
+        ensure_decode_graph();
+        HIPCHECK(hipGraphLaunch(decode_graph_, st_));
+    } else {
+        record_decode_step(pos_, pos_dev_, true);
+        decode_warm_ = true;
+    }
+    fetch_logits_pinned(logits_out);
+    pos_ += 1;
+}
+
+void Forward::run_narrow_legacy(int64_t cur_pos, bool want_logits) {
+    const int d = (int)h_.d, ff = (int)h_.d_ff, nh = (int)h_.n_head, nkv = (int)h_.n_head_kv, hd = (int)h_.head_dim;
+    const int splits = (cur_pos + 1 >= 256) ? kM3AttnSplits : 1;
+    for (uint32_t l = 0; l < h_.n_layer; ++l) {
+        const LayerWeights& L = layers_[l];
+        launch_rmsnorm({x_, L.attn_norm, xn_, nullptr, d, 1, h_.rms_eps}, st_);
+        quantize_q8(xn_, d, {xq_buf_, xq_meta_}, st_);
+        mv(L.q, xn_, q_, true);
+        mv(L.k, xn_, k_, true);
+        mv(L.v, xn_, v_, true);
+        launch_rope_kv({q_, k_, v_, kc_[l], vc_[l], inv_freq_dev_, nh, nkv, hd, (int)h_.n_rot, 1, cur_pos,
+                        (int64_t)h_.yarn_orig_ctx, h_.attn_temp_scale},
+                       st_);
+        launch_attn_decode(
+            {q_, kc_[l], vc_[l], part_o_, part_m_, part_s_, attn_o_, nullptr, nh, nkv, hd, 1, splits, cur_pos}, st_);
+        quantize_q8(attn_o_, (int64_t)nh * hd, {xq_buf_, xq_meta_}, st_);
+        mv(L.o, attn_o_, xn_, true);
+        launch_add(x_, xn_, d, st_);
+        launch_rmsnorm({x_, L.ffn_norm, xn_, nullptr, d, 1, h_.rms_eps}, st_);
+        quantize_q8(xn_, d, {xq_buf_, xq_meta_}, st_);
+        mv(L.gate, xn_, g_, true);
+        mv(L.up, xn_, u_, true);
+        launch_swiglu(g_, u_, act_, nullptr, ff, st_);
+        quantize_q8(act_, ff, {xq_buf_, xq_meta_}, st_);
+        mv(L.down, act_, xn_, true);
+        launch_add(x_, xn_, d, st_);
+    }
+    if (want_logits) {
+        launch_rmsnorm({x_, out_norm_, xn_, nullptr, d, 1, h_.rms_eps}, st_);
+        quantize_q8(xn_, d, {xq_buf_, xq_meta_}, st_);
+        mv(lm_head_, xn_, logits_, true);
+    }
+}
+
+void Forward::run_narrow(const int32_t* tokens, int n, int n_logits, float* logits_out) {
+    const bool fused_ok = (h_.d % 32 == 0) && (h_.d_ff % 32 == 0) && ((h_.n_head * h_.head_dim) % 32 == 0);
+    if (n == 1 && n_logits == 1 && fused_ok) {
+        run_decode_one(tokens[0], logits_out);
+        return;
+    }
+    for (int t = 0; t < n; ++t) {
+        stage_decode_input(tokens[t], false);
+        const int64_t cur_pos = pos_ + t;
+        const bool want_logits = t >= n - n_logits;
+        if (fused_ok)
+            record_decode_step(cur_pos, nullptr, want_logits);
+        else
+            run_narrow_legacy(cur_pos, want_logits);
+        if (want_logits) fetch_logits_pinned(logits_out + (size_t)(t - (n - n_logits)) * h_.vocab);
     }
     pos_ += n;
-    if (n_logits > 0) HIPCHECK(hipStreamSynchronize(st_));
 }
 
 void Forward::run_wide_layer(uint32_t l, int n) {
@@ -278,9 +392,7 @@ void Forward::run_wide_layer(uint32_t l, int n) {
     uint8_t* const y8 = fp8_on_ ? x8_ : nullptr;
     float* const ys = fp8_on_ ? sx_ : nullptr;
     launch_add_rmsnorm_fp8({x_, l > 0 ? xn_ : nullptr, L.attn_norm, y16, y8, ys, d, n, h_.rms_eps}, st_);
-    proj_prefill(L.q, q_, n, true);
-    proj_prefill(L.k, k_, n, true);
-    proj_prefill(L.v, v_, n, true);
+    proj_fp8_qkv(L, n);
     launch_rope_kv({q_, k_, v_, kc_[l], vc_[l], inv_freq_dev_, nh, nkv, hd, (int)h_.n_rot, n, pos_,
                     (int64_t)h_.yarn_orig_ctx, h_.attn_temp_scale},
                    st_);
@@ -329,8 +441,8 @@ void Forward::run(const int32_t* tokens, int n, int n_logits, float* logits_out)
         run_narrow(tokens, n, n_logits, logits_out);
         return;
     }
-    for (int off = 0; off < n; off += kM3PrefillChunk) {
-        const int c = std::min(kM3PrefillChunk, n - off);
+    for (int off = 0; off < n; off += prefill_chunk_) {
+        const int c = std::min(prefill_chunk_, n - off);
         const int rem_after = n - (off + c);
         const int nl = std::max(0, std::min(c, n_logits - rem_after));
         float* out = nl > 0 ? logits_out + (size_t)(n_logits - rem_after - nl) * h_.vocab : nullptr;

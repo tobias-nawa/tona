@@ -282,8 +282,11 @@ void PrefillRun::moe_experts(uint32_t l, int j, const MoeBufs& b, const std::vec
         wait_layer(l);
         HIPCHECK(hipStreamWaitEvent(st, M.pf_lev_[2 + (l & 1)], 0));  // layer buffer full
     }
-    if (layered && M.m_.moe_weights(l).gate_exps) {
-        moe_experts_layered(l, b, used);
+    if (layered) {
+        if (M.m_.moe_weights(l).gate_exps)
+            moe_experts_layered(l, b, used);
+        else
+            moe_experts_layered_ungated(l, b, used);
         return;
     }
     ensure_copy_stream();
