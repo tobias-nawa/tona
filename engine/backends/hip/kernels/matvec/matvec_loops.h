@@ -15,7 +15,9 @@ namespace {
 // Float path, one row times one vector. Type 31 stands for BF16 rows whose length is not a multiple of 8.
 template <uint32_t T>
 __device__ __forceinline__ float row_dot(const uint8_t* row, const float* x, int in, int lane, uint8_t* stage) {
-    if constexpr (T == 14)
+    if constexpr (T == 0)
+        return row_f32(row, x, in, lane);
+    else if constexpr (T == 14)
         return row_q6k(row, x, in, lane);
     else if constexpr (T == 30)
         return row_bf16(row, x, in, lane);
@@ -39,7 +41,22 @@ __device__ __forceinline__ void rows_loop_tsplit(const DevTask& t0, int64_t r0, 
     }
 }
 
-// Float path with several vectors: the row is read again per vector (the weights then come from cache)
+template <uint32_t T, int NB>
+__device__ __forceinline__ void rows_unit_multi(const DevTask& t, const uint8_t* row, int64_t r, int lane,
+                                                uint32_t mask, const Batch& bt) {
+    float s[NB];
+    const FloatRowArgs fa{row, t.x, t.in, lane, bt.nb, t.xb, mask};
+    if constexpr (T == 0)
+        row_f32_multi<NB>(fa, s);
+    else
+        row_bf16_multi<NB>(fa, s);
+    if (lane != 0) return;
+#pragma unroll
+    for (int b = 0; b < NB; b++)
+        if (b < bt.nb && (mask >> b & 1)) t.y[b * t.yb + r] = epilogue(t, s[b]);
+}
+
+// Float path with several vectors: F32 and BF16 reuse each weight load across all active vectors; other formats reread.
 template <uint32_t T, int NB>
 __device__ __forceinline__ void rows_loop_vectors(const DevTask& t0, int64_t r0, int64_t W, int lane, uint8_t* stage,
                                                   const Batch& bt) {
@@ -48,11 +65,15 @@ __device__ __forceinline__ void rows_loop_vectors(const DevTask& t0, int64_t r0,
         uint32_t mask;
         const int64_t r = resolve_unit(t, r0, bt, mask);
         const uint8_t* row = t.w + r * t.row_bytes;
+        if constexpr (T == 0 || T == 30) {
+            rows_unit_multi<T, NB>(t, row, r, lane, mask, bt);
+        } else {
 #pragma unroll
-        for (int b = 0; b < NB; b++) {
-            if (b >= bt.nb || !(mask >> b & 1)) continue;
-            const float s = row_dot<T>(row, t.x + b * t.xb, t.in, lane, stage);
-            if (lane == 0) t.y[b * t.yb + r] = epilogue(t, s);
+            for (int b = 0; b < NB; b++) {
+                if (b >= bt.nb || !(mask >> b & 1)) continue;
+                const float s = row_dot<T>(row, t.x + b * t.xb, t.in, lane, stage);
+                if (lane == 0) t.y[b * t.yb + r] = epilogue(t, s);
+            }
         }
     }
 }

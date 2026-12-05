@@ -228,6 +228,7 @@ CommonDims common_dims(const Gguf& g, const Hparams& h) {
 
 Qwen4ExpModel::Qwen4ExpModel(Gguf&& file) : ModelBase(ARCH, std::move(file)) {
     const Gguf& g = gguf();
+    if (g.has("tokenizer.ggml.pre") && g.get_string("tokenizer.ggml.pre") == "qwen4") chat_family_ = ChatFamily::Qwen4;
     Binder b(g, ARCH_NAME);
     b.check(detect_arch(g) == ARCH,
             std::format("architecture {} instead of {}", g.get_string("general.architecture"), ARCH_NAME));

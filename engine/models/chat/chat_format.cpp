@@ -3,6 +3,7 @@
 #include <stdexcept>
 
 #include "models/chat/chat_qwen3.h"
+#include "models/chat/chat_qwen4.h"
 #include "models/inkling/chat/chat_inkling.h"
 #include "models/kolibri1/chat/chat_kolibri.h"
 #include "models/ministral3/chat/chat_ministral3.h"
@@ -18,6 +19,7 @@ const ChatFormat& chat_format(ChatFamily family) {
     static const Qwen3CoderFormat qwen3;
     static const NemotronFormat nemotron;
     static const Qwen3CoderFormat qwen35(false);
+    static const Qwen4Format qwen4;
     static const InklingFormat inkling;
     static const KolibriFormat kolibri;
     static const Mistral3Format mistral3;
@@ -26,6 +28,8 @@ const ChatFormat& chat_format(ChatFamily family) {
             return qwen3;
         case ChatFamily::Qwen35:
             return qwen35;
+        case ChatFamily::Qwen4:
+            return qwen4;
         case ChatFamily::Nemotron:
             return nemotron;
         case ChatFamily::Inkling:
