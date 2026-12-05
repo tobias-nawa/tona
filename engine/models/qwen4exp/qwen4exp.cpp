@@ -133,11 +133,37 @@ Dims dims_of(const Hparams& h, uint64_t n_expert) {
     return {h.d, (uint64_t)h.n_hc * h.d, h.hc_rank, n_expert, h.expert_ff, h.shexp_ff};
 }
 
-GatedResidual bind_gr(Binder& b, const std::string& s, const Dims& D, uint32_t n_hc, const char* kind) {
-    return GatedResidual{b.need(s + "hc_" + kind + "_norm.weight", {D.hc}),
-                         b.need(s + "hc_" + kind + "_down.weight", {D.hc, D.r}),
-                         b.need(s + "hc_" + kind + "_up.weight", {D.r, D.hc}),
-                         b.need(s + "hc_" + kind + "_inject.weight", {D.hc, n_hc})};
+struct PairSpec {
+    std::string merged, a, b;
+    uint64_t in, ra, rb;
+};
+
+// Zero-copy row split of a merged 2D tensor [in, ra + rb] into [in, ra] and [in, rb], or separate tensors when present.
+std::pair<const TensorInfo*, const TensorInfo*> bind_pair(Binder& b, std::deque<TensorInfo>& slices,
+                                                          const PairSpec& p) {
+    if (b.gguf().find(p.a)) return {b.need(p.a, {p.in, p.ra}), b.need(p.b, {p.in, p.rb})};
+    const TensorInfo* m = b.need(p.merged, {p.in, p.ra + p.rb});
+    const uint64_t rb_bytes = m->bytes / (p.ra + p.rb);
+    b.check(rb_bytes * (p.ra + p.rb) == m->bytes, p.merged + ": row size does not divide tensor bytes");
+    TensorInfo ta = *m;
+    ta.name = p.a, ta.dims = {p.in, p.ra}, ta.bytes = p.ra * rb_bytes;
+    TensorInfo tb = *m;
+    tb.name = p.b, tb.dims = {p.in, p.rb}, tb.bytes = p.rb * rb_bytes;
+    tb.offset = m->offset + ta.bytes;
+    if (m->data) tb.data = m->data + ta.bytes;
+    slices.push_back(std::move(ta));
+    const TensorInfo* pa = &slices.back();
+    slices.push_back(std::move(tb));
+    return {pa, &slices.back()};
+}
+
+GatedResidual bind_gr(Binder& b, std::deque<TensorInfo>& slices, const std::string& s, const Dims& D, uint32_t n_hc,
+                      const char* kind) {
+    const auto [down, inject] = bind_pair(b, slices,
+                                          {s + "hc_" + kind + "_down_inject.weight", s + "hc_" + kind + "_down.weight",
+                                           s + "hc_" + kind + "_inject.weight", D.hc, D.r, n_hc});
+    return GatedResidual{b.need(s + "hc_" + kind + "_norm.weight", {D.hc}), down,
+                         b.need(s + "hc_" + kind + "_up.weight", {D.r, D.hc}), inject};
 }
 
 // The shared block binders return their own weight structs; the Coder's flat Layer takes the pointers over
@@ -148,10 +174,18 @@ void bind_qsa(Binder& b, const std::string& s, const Hparams& h, Layer& L) {
     L.idx_q = w.idx_q, L.idx_k = w.idx_k, L.idx_q_norm = w.idx_q_norm, L.idx_k_norm = w.idx_k_norm;
 }
 
-void bind_deltanet(Binder& b, const std::string& s, const Hparams& h, Layer& L) {
-    const DeltaNetWeights w = bind_deltanet_weights(b, s, {h.d, h.dn_k_heads, h.dn_v_heads, h.dn_head_dim, h.dn_conv});
-    L.qkv = w.qkv, L.gate = w.gate, L.beta = w.beta, L.alpha = w.alpha, L.conv1d = w.conv1d;
-    L.dt_bias = w.dt_bias, L.a = w.a, L.ssm_norm = w.ssm_norm, L.ssm_out = w.ssm_out;
+void bind_deltanet(Binder& b, std::deque<TensorInfo>& slices, const std::string& s, const Hparams& h, Layer& L) {
+    const uint64_t kd = h.dn_k_dim(), vd = h.dn_v_dim(), nv = h.dn_v_heads;
+    const auto [qkv, gate] = bind_pair(
+        b, slices, {s + "attn_qkv_gate.weight", s + "attn_qkv.weight", s + "attn_gate.weight", h.d, 2 * kd + vd, vd});
+    const auto [beta, alpha] =
+        bind_pair(b, slices, {s + "ssm_beta_alpha.weight", s + "ssm_beta.weight", s + "ssm_alpha.weight", h.d, nv, nv});
+    L.qkv = qkv, L.gate = gate, L.beta = beta, L.alpha = alpha;
+    L.conv1d = b.need(s + "ssm_conv1d.weight", {h.dn_conv, 2 * kd + vd});
+    L.dt_bias = b.need(s + "ssm_dt.bias", {nv});
+    L.a = b.need(s + "ssm_a", {nv});
+    L.ssm_norm = b.need(s + "ssm_norm.weight", {h.dn_head_dim});
+    L.ssm_out = b.need(s + "ssm_out.weight", {vd, h.d});
 }
 
 void bind_moe(Binder& b, const std::string& s, const Dims& D, Layer& L) {
@@ -170,15 +204,15 @@ void bind_ple(Binder& b, const std::string& s, const Hparams& h, const Dims& D, 
     L.ple_norm_conv = b.need(s + "ple_norm_conv.weight", {D.hc});
 }
 
-Layer bind_layer(Binder& b, const Hparams& h, const Dims& D, uint32_t l) {
+Layer bind_layer(Binder& b, std::deque<TensorInfo>& slices, const Hparams& h, const Dims& D, uint32_t l) {
     const std::string s = std::format("blk.{}.", l);
     Layer L;
-    L.gr_attn = bind_gr(b, s, D, h.n_hc, "attn");
-    L.gr_ffn = bind_gr(b, s, D, h.n_hc, "ffn");
+    L.gr_attn = bind_gr(b, slices, s, D, h.n_hc, "attn");
+    L.gr_ffn = bind_gr(b, slices, s, D, h.n_hc, "ffn");
     if (h.is_qsa(l))
         bind_qsa(b, s, h, L);
     else
-        bind_deltanet(b, s, h, L);
+        bind_deltanet(b, slices, s, h, L);
     bind_moe(b, s, D, L);
     if (l == h.ple_layer) bind_ple(b, s, h, D, L);
     return L;
@@ -217,7 +251,7 @@ Qwen4ExpModel::Qwen4ExpModel(Gguf&& file) : ModelBase(ARCH, std::move(file)) {
         "per_layer_token_embd is missing or too small");
     b.mark_used("per_layer_token_embd.weight");
 
-    for (uint32_t l = 0; l < h.n_layer; l++) layers_.push_back(bind_layer(b, h, D, l));
+    for (uint32_t l = 0; l < h.n_layer; l++) layers_.push_back(bind_layer(b, slices_, h, D, l));
     for (const Layer& L : layers_) {
         MoeWeights w;
         w.router = L.router, w.gate_exps = L.gate_exps, w.up_exps = L.up_exps, w.down_exps = L.down_exps;
@@ -250,8 +284,8 @@ MtpHead::MtpHead(const std::string& path, const Hparams& h) : gguf(path) {
     rope_base = (float)g.get_float(p + "rope.freq_base");
     const Dims D = dims_of(h, n_expert);
     const std::string s = std::format("blk.{}.", h.n_layer);
-    L.gr_attn = bind_gr(b, s, D, h.n_hc, "attn");
-    L.gr_ffn = bind_gr(b, s, D, h.n_hc, "ffn");
+    L.gr_attn = bind_gr(b, slices, s, D, h.n_hc, "attn");
+    L.gr_ffn = bind_gr(b, slices, s, D, h.n_hc, "ffn");
     bind_qsa(b, s, h, L);
     bind_moe(b, s, D, L);
     eh_proj = b.need(s + "nextn.eh_proj.weight", {2 * D.d, D.d});

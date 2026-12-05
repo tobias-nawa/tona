@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <deque>
 #include <string>
 #include <vector>
 
@@ -82,8 +83,9 @@ struct Layer {
 // embedding as in the target model (research/06-qwen38-architecture.md section 8)
 struct MtpHead {
     Gguf gguf;
-    Layer L;              // QSA and MoE like a layer of the target
-    T eh_proj = nullptr;  // [2d → d]: x = [enorm(e) | hnorm(h_c)] per stream c
+    std::deque<TensorInfo> slices;  // zero-copy views into merged GGUF tensors (e.g. hc_*_down_inject)
+    Layer L;                        // QSA and MoE like a layer of the target
+    T eh_proj = nullptr;            // [2d → d]: x = [enorm(e) | hnorm(h_c)] per stream c
     T enorm = nullptr, hnorm = nullptr;
     GatedResidual gr_head;  // hc_head_norm/down/up, without inject
     uint32_t n_expert = 0, n_used = 0;
@@ -146,6 +148,7 @@ private:
     void rows_at(const int32_t* seq, int64_t i, int64_t* out) const override;
 
     Hparams hp_;
+    std::deque<TensorInfo> slices_;  // zero-copy views into merged GGUF tensors (Qwen4 fused projections)
     std::vector<Layer> layers_;
     std::vector<MoeWeights> moe_;  // the MoE tensors of each layer in the shared block's form
     T tok_embd_ = nullptr, output_ = nullptr, ple_embd_ = nullptr;
