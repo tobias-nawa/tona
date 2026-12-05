@@ -86,7 +86,7 @@ void test_details_page(const std::string& details, const std::string& unit) {
 void test_review_page(const std::string& review) {
     EXPECT(numbered_rows(review) >= 8 && !review.contains("…"));
     EXPECT(review.contains("Download and verify: Inkling Mini ·") &&
-           review.contains("Download and verify: Bolt · 23.0 GB"));
+           review.contains("Download and verify: Ornith · 21.7 GB"));
     EXPECT(!review.contains("inkling-2-mini-iq3_s") && !review.contains("Fetch and verify"));
     EXPECT(review.contains("Ready to install") && review.contains("Summary"));
     EXPECT(!review.contains("What you get") && !review.contains("Memory      balanced"));
@@ -100,7 +100,7 @@ void test_running_page(const std::string& run) {
     EXPECT(run.contains("Setting up Tona") && run.contains("step 3 of ") && !run.contains("tona setup"));
     EXPECT(!run.contains("Hardware ›"));
     EXPECT(run.contains("✓  Download, verify and install the signed release"));
-    EXPECT(run.contains("▸  Download and verify: Bolt"));
+    EXPECT(run.contains("▸  Download and verify: Ornith"));
     EXPECT(std::regex_search(run, std::regex("downloading +[█▒░]+ [0-9]+ %")));
     EXPECT(std::regex_search(run, std::regex("\nTotal +[█▒░]+ 70 %  74\\.8 GB of 106\\.3 GB  .* left\n")));
     EXPECT(run.contains("Ctrl+C ends after the step; a download resumes where it left off"));
@@ -124,8 +124,8 @@ void test_options_page(const std::string& options, const std::string& advanced) 
 // The model page follows Tasks & Languages: calm 1-list view showing all 6 launch models (Inkling Mini, Bolt,
 // Coder, Ornith, Kolibri 1.1, Ministral 3 14B), Quality before This PC and Size, and the 2-line detail strip
 void test_follows_languages(const std::string& models) {
-    EXPECT(models.contains("[x] Inkling Mini") && models.contains("[x] Bolt"));
-    EXPECT(models.contains("Coder") && models.contains("Ornith") && models.contains("Kolibri 1.1") &&
+    EXPECT(models.contains("[x] Inkling Mini") && models.contains("[x] Ornith"));
+    EXPECT(models.contains("Coder") && models.contains("Bolt") && models.contains("Kolibri 1.1") &&
            models.contains("Ministral 3 14B"));
     EXPECT(!models.contains("is stronger in your languages") && !models.contains("is off"));
     EXPECT(models.contains("To download ") && models.contains("Free ") && models.contains("Mbit/s"));
@@ -133,10 +133,10 @@ void test_follows_languages(const std::string& models) {
     EXPECT(models.contains("/ search") && models.contains("sort recommended ▼"));
 }
 
-// A drive with limited space keeps Inkling Mini and Bolt off if a proposed model does not fit
+// A drive with limited space keeps Inkling Mini and Ornith off if a proposed model does not fit
 void test_proposal_too_big() {
     const std::string models = page(dump_of(fs::temp_directory_path() / "tona-test-tui", 35e9), "2 Models");
-    EXPECT(models.contains("[x] Inkling Mini") && models.contains("[x] Bolt"));
+    EXPECT(models.contains("[x] Inkling Mini") && models.contains("[x] Ornith"));
     EXPECT(!models.contains("add it with the space bar"));
 }
 
