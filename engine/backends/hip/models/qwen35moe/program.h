@@ -82,6 +82,7 @@ private:
         Q8Vec mq{};
         float* saved_R = nullptr;
         uint8_t* experts = nullptr;
+        uint32_t ex_type[3] = {0, 0, 0};      // gate, up, down types (raw or Q2_0 = 42)
         int64_t up = 0, down = 0, bytes = 0;  // offsets and size of one expert: [gate | up | down]
     };
     void mtp_enter();

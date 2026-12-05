@@ -9,6 +9,7 @@
 #include "backends/hip/kernels/matvec/matvec_dev.h"
 #include "backends/hip/kernels/mega_dev.h"
 #include "backends/hip/runtime/lilicorr_gpu.h"
+#include "base/env.h"
 
 namespace tona::gpu::lc {
 
@@ -428,6 +429,11 @@ __global__ void __launch_bounds__(128) k_lc_cosine(CosineArgs a) {
 }
 
 }  // namespace
+}  // namespace tona::gpu::lc
+
+#include "backends/hip/models/nemotron_h/lilicorr_wmma.h"
+
+namespace tona::gpu::lc {
 
 void launch_feat_pack(const FeatPackArgs& a, hipStream_t st) {
     const int64_t total = (int64_t)a.nb * a.n_taps * a.d;
@@ -441,6 +447,17 @@ void launch_topk_feat(const TopkArgs& a, hipStream_t st) {
 
 void launch_linear(const LinearArgs& a, hipStream_t st) {
     const dim3 grid((unsigned)((a.L.out + 31) / 32), (unsigned)((a.nb + 63) / 64));
+#ifndef TONA_HIP_RDNA3
+    static const bool use_wmma = env::integer("TONA_LC_WMMA", 1) != 0;
+    if (use_wmma && a.L.type == 40 && a.nb >= 8) {
+        k_lc_linear_wmma<true><<<grid, 128, 0, st>>>(a);
+        return;
+    }
+    if (use_wmma && a.L.type == 0 && a.L.in >= 64 && a.nb >= 16) {
+        k_lc_linear_wmma<false><<<grid, 128, 0, st>>>(a);
+        return;
+    }
+#endif
     k_lc_linear<<<grid, dim3(8, 16), 0, st>>>(a);
 }
 

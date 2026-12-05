@@ -448,6 +448,7 @@ void Forward::run(const int32_t* tokens, int n, int n_logits, float* logits_out)
         float* out = nl > 0 ? logits_out + (size_t)(n_logits - rem_after - nl) * h_.vocab : nullptr;
         run_wide(tokens + off, c, nl, out);
     }
+    if (n_logits == 0) HIPCHECK(hipStreamSynchronize(st_));
 }
 
 void Forward::export_kv(uint8_t* dst, int64_t n_pos) const {

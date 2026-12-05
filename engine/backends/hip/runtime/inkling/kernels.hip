@@ -172,8 +172,8 @@ __device__ void mix_write_out(const DepthMix& a, const float (&v)[kMaxPer], floa
     const float* w = a.norm[blockIdx.x];
     const float f = w ? 1.0f / sqrtf(block_sum(ss2) / d + a.norm_eps) : 1.0f;
     float* out = a.out + ((int64_t)t * a.nq + blockIdx.x) * d;
-    int8_t* q8_q = a.tokens == 1 ? a.q8_q[blockIdx.x] : nullptr;
-    tona::gpu::Q8Meta* q8_m = a.tokens == 1 ? a.q8_m[blockIdx.x] : nullptr;
+    int8_t* q8_q = a.q8_q[blockIdx.x] ? a.q8_q[blockIdx.x] + (int64_t)t * d : nullptr;
+    tona::gpu::Q8Meta* q8_m = a.q8_m[blockIdx.x] ? a.q8_m[blockIdx.x] + (int64_t)t * (d / 32) : nullptr;
     for (int b = wave, k = 0; b * kWave < d; b += nw, k++) {
         const int i = b * kWave + lane;
         const float y = i < d ? (w ? v[k] * f * w[i] : v[k]) : 0.0f;
@@ -186,6 +186,7 @@ __device__ void mix_write_out(const DepthMix& a, const float (&v)[kMaxPer], floa
 }  // namespace tona::gpu::inkling
 
 #include "backends/hip/runtime/inkling/depth_mix_multi.h"
+#include "backends/hip/runtime/inkling/row_wave.h"
 
 namespace tona::gpu::inkling {
 namespace {
@@ -382,7 +383,8 @@ __global__ void k_kv_write_pair(KvWritePair p) {
 __global__ void k_softcap(float* x, int n_real, int n, float cap) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n) return;
-    x[i] = i >= n_real ? -INFINITY : cap * tanhf(x[i] / cap);
+    float* const row = x + (int64_t)blockIdx.y * n;
+    row[i] = i >= n_real ? -INFINITY : cap * tanhf(row[i] / cap);
 }
 
 __global__ void k_copy_rows(StridedCopy a) {
@@ -396,6 +398,11 @@ int blocks(int64_t n) { return (int)((n + kThreads - 1) / kThreads); }
 }  // namespace
 
 void rms_rows(const RmsRows& a, hipStream_t s) {
+    if (a.n <= 128 && (a.n & 3) == 0) {
+        hipLaunchKernelGGL(k_rms_rows_wave, dim3((a.rows + kWaveRowsPerBlk - 1) / kWaveRowsPerBlk), dim3(kThreads), 0,
+                           s, a);
+        return;
+    }
     hipLaunchKernelGGL(k_rms_rows, dim3(a.rows), dim3(kThreads), 0, s, a);
 }
 void ctl_norm(const CtlNorm& a, hipStream_t s) { hipLaunchKernelGGL(k_ctl_norm, dim3(2), dim3(kThreads), 0, s, a); }
@@ -403,6 +410,11 @@ void ctl_norm_rows(const CtlNormRows& a, hipStream_t s) {
     hipLaunchKernelGGL(k_ctl_norm_rows, dim3(2, a.tokens), dim3(kThreads), 0, s, a);
 }
 void clip_rows(const ClipRows& a, hipStream_t s) {
+    if (a.n <= 128 && (a.n & 3) == 0) {
+        hipLaunchKernelGGL(k_clip_rows_wave, dim3((a.rows + kWaveRowsPerBlk - 1) / kWaveRowsPerBlk), dim3(kThreads), 0,
+                           s, a);
+        return;
+    }
     hipLaunchKernelGGL(k_clip_rows, dim3(a.rows), dim3(kThreads), 0, s, a);
 }
 void depth_mix(const DepthMix& a, hipStream_t s) {
@@ -473,8 +485,8 @@ void tau_scale(const TauScale& a, const TauScale& b, hipStream_t s) {
 void strided_copy(const StridedCopy& a, hipStream_t s) {
     hipLaunchKernelGGL(k_copy_rows, dim3(a.rows), dim3(kThreads), 0, s, a);
 }
-void softcap(float* x, int n_real, int n, float cap, hipStream_t s) {
-    hipLaunchKernelGGL(k_softcap, dim3(blocks(n)), dim3(kThreads), 0, s, x, n_real, n, cap);
+void softcap(float* x, int n_real, int n, float cap, hipStream_t s, int rows) {
+    hipLaunchKernelGGL(k_softcap, dim3(blocks(n), rows), dim3(kThreads), 0, s, x, n_real, n, cap);
 }
 
 }  // namespace tona::gpu::inkling

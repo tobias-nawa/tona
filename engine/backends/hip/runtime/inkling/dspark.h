@@ -26,6 +26,7 @@ struct DsparkRopeKvArgs {
     int n, nh, hd;
     int64_t pos0, ring;
     float eps, rope_base;
+    const int64_t* pos_dev = nullptr;
 };
 
 struct DsparkAttnArgs {
@@ -34,7 +35,10 @@ struct DsparkAttnArgs {
     float* out;
     int nh, nkv, hd, nb;
     int64_t pos, window, ring;
+    const int64_t* pos_dev = nullptr;
+    float* scratch = nullptr;
 };
+constexpr int kDsparkSplits = 8;
 
 struct DsparkMarkovInArgs {
     const float *state, *h_out, *f_rnn;
@@ -99,7 +103,7 @@ public:
     static constexpr int kTargets = 4;
     static constexpr int kMaxBlock = 8;
 
-    DSpark(const Gguf& g, int64_t max_ctx, int64_t vocab_real, int64_t vocab_pad);
+    DSpark(const Gguf& g, int64_t max_ctx, int64_t vocab_real, int64_t vocab_pad, int chunk = 1024);
     ~DSpark();
     DSpark(const DSpark&) = delete;
     DSpark& operator=(const DSpark&) = delete;
@@ -129,9 +133,12 @@ private:
     DevMat upload_mat(const TensorInfo* t);
     const float* upload_f32(const TensorInfo* t);
     void load_weights(const Gguf& g);
-    void alloc_scratch(size_t vocab_alloc);
-    void mm_q(const DevMat& m, const float* x, float* y, int rows, hipStream_t st);
-    void run_layer(int l, int nb, int64_t pos, hipStream_t st);
+    void alloc_scratch(size_t vocab_alloc, int chunk);
+    void mm_q(const DevMat& m, const float* x, float* y, int rows, hipStream_t st, bool pre_quant = false);
+    void run_layer(int l, int nb, int64_t pos, const int64_t* pos_dev, hipStream_t st);
+    void draft_body(const DsparkDraftReq& req, const int64_t* pos_dev, hipStream_t st);
+    void capture_draft(const DsparkDraftReq& req);
+    void replay_draft(const DsparkDraftReq& req, hipStream_t st);
 
     int64_t d_ = 0, ff_ = 0, nh_ = 0, nkv_ = 0, hd_ = 0, swa_ = 0, rank_ = 0, vocab_ = 0, max_ctx_ = 0;
     float eps_ = 1e-6f, rope_base_ = 1e6f, softcap_ = 30.0f;
@@ -147,12 +154,21 @@ private:
     float *q_ = nullptr, *k_ = nullptr, *v_ = nullptr, *o_ = nullptr, *g_ = nullptr, *u_ = nullptr;
     float *h_out_ = nullptr, *base_lg_ = nullptr, *m_lg_ = nullptr;
     float *state_ = nullptr, *joint_in_ = nullptr, *joint_out_ = nullptr, *markov_ = nullptr;
-    float *blk_max_ = nullptr, *blk_sum_ = nullptr;
+    float *blk_max_ = nullptr, *blk_sum_ = nullptr, *attn_scratch_ = nullptr;
     int32_t *blk_idx_ = nullptr, *prev_dev_ = nullptr, *out_tok_dev_ = nullptr;
+    int64_t* pos_dev_ = nullptr;
     float* out_prob_dev_ = nullptr;
+    int32_t* out_tok_pin_ = nullptr;
+    float* out_prob_pin_ = nullptr;
     _Float16* xh_ = nullptr;
     int8_t* xq_ = nullptr;
     tona::gpu::Q8Meta* xm_ = nullptr;
+    hipStream_t cap_ = nullptr;
+    hipGraphExec_t draft_exec_[kMaxBlock + 1] = {};
+    const void* draft_lm_w_[kMaxBlock + 1] = {};
+    const float* draft_anc_[kMaxBlock + 1] = {};
+    bool draft_warm_[kMaxBlock + 1] = {};
+    bool graph_on_ = true;
     std::vector<void*> allocs_;
     size_t vram_ = 0;
 };

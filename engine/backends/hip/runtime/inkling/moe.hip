@@ -16,9 +16,9 @@ namespace tona::gpu::inkling {
 void Forward::moe_fast(const DevLayer& L) {
     const int d = (int)h_.d, ff = (int)h_.expert_ff, n = (int)h_.n_used, pairs = T_ * n;
     const DevExperts &gu = L.gate_up, &dn = L.down;
-    const bool turbo = decoding_ && (fuse_ & kFuseTurbo) && !tap_;
+    const bool turbo = (decoding_ || verifying_) && (fuse_ & kFuseTurbo) && !tap_;
     prof_->mark("route");
-    if (!ffn_q8_done_ || T_ > 1) quantize_q8(y_, (int64_t)T_ * d, {xq_, xm_}, st_);
+    if (!ffn_q8_done_) quantize_q8(y_, (int64_t)T_ * d, {xq_, xm_}, st_);
     prof_->mark("quant1");
     if (T_ > 1) {
         group_experts(idx_dev_, T_, n, (int)h_.n_expert, exp_grp_, st_);
@@ -33,8 +33,10 @@ void Forward::moe_fast(const DevLayer& L) {
             {dn.type, dn.base, dn.bytes, exp_grp_, pairs, dn.in, dn.rows, xq2_, xm2_, eout_, d, T_, true, dn.ptrs},
             st_);
         prof_->mark("exp_dn");
-        combine_rows({acc_, eout_, ident_dev_, w_dev_, T_, n, d}, st_);
-        prof_->mark("combine");
+        if (!turbo) {
+            combine_rows({acc_, eout_, ident_dev_, w_dev_, T_, n, d}, st_);
+            prof_->mark("combine");
+        }
         return;
     }
     expert_mv({gu.type, gu.base, gu.bytes, idx_dev_, pairs, gu.in, gu.rows, xq_, xm_, 0, gu_, 2 * ff, 1, gu.ptrs}, st_);
@@ -72,35 +74,13 @@ GemmQSeg segment(const _Float16* x, const DevExperts& w, int e, float* y, int ro
             type_row_bytes(w.type, w.in)};
 }
 
-struct PairPins {
-    const int32_t* idx;
-    const float* wt;
-    int32_t* tok;
-    float* w;
-    int32_t* pair;
-};
-
-std::vector<int> group_expert_pairs(PairPins p, int T, int n, int E) {
-    const int pairs = T * n;
-    std::vector<int> first(E + 1, 0), fill(E, 0);
-    for (int i = 0; i < pairs; i++) first[p.idx[i] + 1]++;
-    for (int e = 0; e < E; e++) first[e + 1] += first[e];
-    for (int t = 0; t < T; t++)
-        for (int i = 0; i < n; i++) {
-            const int e = p.idx[t * n + i], at = first[e] + fill[e]++;
-            p.tok[at] = t, p.w[at] = p.wt[t * n + i], p.pair[t * n + i] = at;
-        }
-    return first;
-}
-
-std::vector<GemmQSeg> build_segments(const std::vector<int>& first, const _Float16* x, int x_stride,
-                                     const DevExperts& w, float* y, int y_stride) {
+std::vector<GemmQSeg> build_segments(const int32_t* first, int E, const _Float16* x, const DevExperts& w, float* y) {
     std::vector<GemmQSeg> segs;
-    const int E = (int)first.size() - 1;
+    segs.reserve(E);
     for (int e = 0; e < E; e++) {
         const int rows = first[e + 1] - first[e];
         if (rows == 0) continue;
-        segs.push_back(segment(x + (size_t)first[e] * x_stride, w, e, y + (size_t)first[e] * y_stride, rows));
+        segs.push_back(segment(x + (size_t)first[e] * w.in, w, e, y + (size_t)first[e] * w.rows, rows));
     }
     return segs;
 }
@@ -131,25 +111,22 @@ void Forward::moe_decode(const DevLayer& L) {
     }
 }
 
-// Pairs (token, expert) sorted by expert; the segments of the gate-up and the down GEMM follow the same order
+// Pairs (token, expert) sorted by expert on the device; only the (E + 1) prefix offsets come back while gather_f16 runs
 void Forward::moe_batch(const DevLayer& L) {
     const int d = (int)h_.d, ff = (int)h_.expert_ff, n = (int)h_.n_used, E = (int)h_.n_expert, T = T_;
     const int pairs = T * n;
-    HIPCHECK(hipMemcpyAsync(moe_idx_pin_, idx_dev_, pairs * sizeof(int32_t), hipMemcpyDeviceToHost, st_));
-    HIPCHECK(hipMemcpyAsync(moe_wt_pin_, w_dev_, pairs * sizeof(float), hipMemcpyDeviceToHost, st_));
-    HIPCHECK(hipStreamSynchronize(st_));
-    const std::vector<int> first =
-        group_expert_pairs({moe_idx_pin_, moe_wt_pin_, moe_tok_pin_, moe_w_pin_, moe_pair_pin_}, T, n, E);
-    HIPCHECK(hipMemcpyAsync(tok_dev_, moe_tok_pin_, pairs * sizeof(int32_t), hipMemcpyHostToDevice, st_));
-    HIPCHECK(hipMemcpyAsync(pair_dev_, moe_pair_pin_, pairs * sizeof(int32_t), hipMemcpyHostToDevice, st_));
-    HIPCHECK(hipMemcpyAsync(wt_dev_, moe_w_pin_, pairs * sizeof(float), hipMemcpyHostToDevice, st_));
+    moe_scatter({idx_dev_, w_dev_, moe_off_dev_, moe_fill_dev_, tok_dev_, pair_dev_, wt_dev_, T, n, E}, st_);
+    HIPCHECK(hipMemcpyAsync(moe_off_pin_, moe_off_dev_, (size_t)(E + 1) * sizeof(int32_t), hipMemcpyDeviceToHost, st_));
+    HIPCHECK(hipEventRecord(moe_ev_, st_));
     gather_f16(y_, tok_dev_, xg_, pairs, d, st_);
-    const std::vector<GemmQSeg> gate = build_segments(first, xg_, d, L.gate_up, gu_, 2 * ff);
+    HIPCHECK(hipEventSynchronize(moe_ev_));
+    const std::vector<GemmQSeg> gate = build_segments(moe_off_pin_, E, xg_, L.gate_up, gu_);
+    const std::vector<GemmQSeg> down = build_segments(moe_off_pin_, E, xg_, L.down, eout_);
     run_partitioned_gemm(L.gate_up.type, gate, st_);
     situ_f16({gu_, nullptr, ff, pairs, h_.situ_gate, h_.situ_up}, xg_, st_);
-    const std::vector<GemmQSeg> down = build_segments(first, xg_, ff, L.down, eout_, d);
     run_partitioned_gemm(L.down.type, down, st_);
     combine_rows({acc_, eout_, pair_dev_, wt_dev_, T, n, d}, st_);
+    prof_->mark("moe_batch");
 }
 
 // Router and top-k on the device, the picked experts through the path of the call's width
