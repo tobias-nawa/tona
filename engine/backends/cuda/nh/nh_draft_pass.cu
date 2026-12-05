@@ -48,7 +48,7 @@ void NhDrafter::encode_inject(int m) {
                                          anchor_ring_.as<float>(), step, d_, m, ring_rows_, eps_, fc_scale_});
     for (const Layer& L : layers_) {
         mv(L.k, dgn_.as<float>(), kb_.as<float>(), m);
-        mv(L.v, dgn_.as<float>(), vb_.as<float>(), m);
+        mv(L.v, dgn_.as<float>(), vb_.as<float>(), m, !needs_q8(L.k.type));
         kern::DrQkArgs qa{nullptr,
                           nullptr,
                           kb_.as<float>(),
@@ -81,8 +81,8 @@ void NhDrafter::encode_attention(const Layer& L) {
     kern::k_dr_conv<<<cb, 256, 0, st_>>>(
         {hn_.as<float>(), dyn_.as<float>(), L.attn_base.as<float>(), h2_.as<float>(), d_, group_, nb, 0, false, 1.0f});
     mv(L.q, h2_.as<float>(), qb_.as<float>(), nb);
-    mv(L.k, h2_.as<float>(), kb_.as<float>(), nb);
-    mv(L.v, h2_.as<float>(), vb_.as<float>(), nb);
+    mv(L.k, h2_.as<float>(), kb_.as<float>(), nb, !needs_q8(L.q.type));
+    mv(L.v, h2_.as<float>(), vb_.as<float>(), nb, !needs_q8(L.q.type) && !needs_q8(L.k.type));
     kern::DrQkArgs qa{qb_.as<float>(),
                       L.q_norm.as<float>(),
                       kb_.as<float>(),

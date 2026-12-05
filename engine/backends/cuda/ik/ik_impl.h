@@ -67,6 +67,11 @@ struct IkOffloadExp {
     DevBuf ptrs;
 };
 
+// Persistent Ada/Blackwell (sm_89+) FP8 E4M3 copy of a looped dense layer matrix (quantized once, reused across loops).
+struct IkFp8Mat {
+    DevBuf w8, sw;
+};
+
 struct IkForward::Impl {
     Impl(const Inkling2LoopModel& model, int64_t max_ctx, int max_pass, int vram_experts = -1);
     ~Impl();
@@ -77,6 +82,8 @@ struct IkForward::Impl {
     const uint8_t* const* exp_ptrs(const TensorInfo& t);  // null when all experts reside in VRAM
     const float* w32(const TensorInfo& t);                // a small tensor as F32, uploaded once
     const __nv_bfloat16* w16(const TensorInfo& t);        // exact BF16 when lossless (half the bytes), else null
+    const IkFp8Mat* fp8_mat(const TensorInfo& t);         // persistent E4M3 weight cache on sm_89+ (wide prefill)
+    int stream_slot(cudaStream_t s) const { return s == side[0] ? 1 : s == side[1] ? 2 : s == side[2] ? 3 : 0; }
     // Scratch vector of n floats under a name, allocated on first use
     float* sc(const char* name, size_t n);
 
@@ -149,7 +156,11 @@ struct IkForward::Impl {
     ref::Trace* trace = nullptr;
     int ring_len = 0;
     std::unordered_map<const TensorInfo*, DevBuf> raw_, f32_, bf16_;
+    std::unordered_map<const TensorInfo*, IkFp8Mat> fp8_w_;
     std::unordered_map<const TensorInfo*, IkOffloadExp> off_exp_;
+    DevBuf fp8_x8_, fp8_sx_;
+    size_t fp8_max_k_ = 0;
+    bool use_fp8_dense = false;
     int vram_experts = -1;
     size_t host_exp_bytes = 0;
     std::unordered_map<std::string, DevBuf> scratch_;

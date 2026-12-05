@@ -8,6 +8,7 @@
 #include "backends/cuda/cuda.h"
 #include "backends/cuda/device.h"
 #include "backends/cuda/models/ministral3/forward.h"
+#include "base/env.h"
 #include "core/host_logits.h"
 
 namespace tona::cuda {
@@ -17,8 +18,19 @@ namespace {
 constexpr int64_t kReserveBytes = 1024LL << 20;  // runtime + desktop headroom
 constexpr int64_t kScratchBytes = 512LL << 20;   // prefill activation buffers (chunk = 1024)
 
-int64_t fit_context(const DeviceInfo& dev, const Mistral3Model& m, int64_t wanted) {
-    const int64_t fixed = static_cast<int64_t>(ministral3::Forward::weight_bytes(m)) + kScratchBytes + kReserveBytes;
+int choose_m3_chunk(const DeviceInfo& dev) {
+    const int64_t ov = env::integer("TONA_CUDA_PREFILL_CHUNK", 0);
+    if (ov >= 64) return static_cast<int>(std::min<int64_t>(ov, 4096));
+    return dev.free_vram >= (16ULL << 30) ? 2048 : ministral3::kM3PrefillChunk;
+}
+
+bool choose_m3_fp8(const DeviceInfo& dev) {
+    return (dev.major * 10 + dev.minor >= 89) && (env::integer("TONA_CUDA_FP8", 1) != 0);
+}
+
+int64_t fit_context(const DeviceInfo& dev, const Mistral3Model& m, int64_t wanted, int chunk) {
+    const int64_t scratch = kScratchBytes * (chunk > ministral3::kM3PrefillChunk ? 2 : 1) + (160LL << 20);
+    const int64_t fixed = static_cast<int64_t>(ministral3::Forward::weight_bytes(m)) + scratch + kReserveBytes;
     const int64_t avail = static_cast<int64_t>(dev.free_vram) - fixed;
     const int64_t row = static_cast<int64_t>(ministral3::Forward::kv_row_bytes(m.hp()));
     const int64_t fit = avail > 0 ? avail / row : 0;
@@ -32,8 +44,9 @@ public:
     Mistral3CudaBackend(const Mistral3Model& m, int64_t max_ctx)
         : dev_(init_device()),
           h_(m.hp()),
-          max_ctx_(fit_context(dev_, m, max_ctx)),
-          fw_(std::make_unique<ministral3::Forward>(m, max_ctx_)) {
+          chunk_(choose_m3_chunk(dev_)),
+          max_ctx_(fit_context(dev_, m, max_ctx, chunk_)),
+          fw_(std::make_unique<ministral3::Forward>(m, max_ctx_, chunk_, choose_m3_fp8(dev_))) {
         logits_.resize(static_cast<size_t>(backend::BMAX) * h_.vocab);
         info_.name = dev_.arch_name;
         info_.vram_bytes = fw_->vram_bytes();
@@ -78,7 +91,7 @@ public:
             pending_.clear();
         }
         if (nll) nll->assign(static_cast<size_t>(std::max(0, n - 1)), 0.0f);
-        const int chunk = nll ? 64 : ministral3::kM3PrefillChunk;
+        const int chunk = nll ? 64 : chunk_;
         std::vector<float> buf;
         if (nll) buf.resize(static_cast<size_t>(chunk) * h_.vocab);
         for (int i = 0; i < n; i += chunk) {
@@ -92,7 +105,7 @@ public:
         }
     }
 
-    int prefill_chunk() const override { return ministral3::kM3PrefillChunk; }
+    int prefill_chunk() const override { return chunk_; }
 
     void reset() override {
         (*fw_).reset();
@@ -172,6 +185,7 @@ private:
 
     DeviceInfo dev_;
     const Mistral3Hparams& h_;
+    int chunk_ = ministral3::kM3PrefillChunk;
     int64_t max_ctx_ = 0;
     std::unique_ptr<ministral3::Forward> fw_;
     std::vector<float> logits_;

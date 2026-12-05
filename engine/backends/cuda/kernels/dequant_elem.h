@@ -169,6 +169,25 @@ __device__ __forceinline__ float deq_elem_iq1_s(const uint8_t* src, int i) {
     return __fmul_rn(dl, __fadd_rn(static_cast<float>(gv), delta));
 }
 
+__device__ __forceinline__ float deq_elem_iq1_m(const uint8_t* src, int i) {
+    const uint8_t* b = src + (i / 256) * 56;
+    const int off = i & 255;
+    const int ib = off / 32;
+    const int l = (off & 31) / 8;
+    const int j = off & 7;
+    const uint32_t s0 = ld_u16(b + 48), s1 = ld_u16(b + 50), s2 = ld_u16(b + 52), s3 = ld_u16(b + 54);
+    const uint16_t d16 =
+        static_cast<uint16_t>((s0 >> 12) | ((s1 >> 8) & 0x00F0u) | ((s2 >> 4) & 0x0F00u) | (s3 & 0xF000u));
+    const uint32_t sc = ld_u16(b + 48 + 2 * (ib >> 1)) >> (6 * (ib & 1) + (l < 2 ? 0 : 3));
+    const float dl = __fmul_rn(fp16_bits_to_f32(d16), static_cast<float>(2 * static_cast<int>(sc & 7u) + 1));
+    const uint32_t qh = ld_u16(b + 32 + 2 * ib);
+    const uint32_t qhb = (l < 2) ? (qh & 0xFFu) : (qh >> 8);
+    const uint32_t idx = b[4 * ib + l] | ((qhb << (8 - 4 * (l & 1))) & 0x700u);
+    const float delta = (qhb & ((l & 1) ? 0x80u : 0x08u)) ? -0.125f : 0.125f;
+    const int8_t gv = static_cast<int8_t>((c_iq1s_grid.v[idx] >> (8 * j)) & 0xFFu);
+    return __fmul_rn(dl, __fadd_rn(static_cast<float>(gv), delta));
+}
+
 __device__ __forceinline__ float deq_elem_iq2_s(const uint8_t* src, int i) {
     const uint8_t* b = src + (i / 256) * 82;
     const int off = i & 255;
@@ -291,6 +310,8 @@ __device__ __forceinline__ float deq_elem_iq(uint32_t type, const uint8_t* src, 
             return deq_elem_iq3_s(src, i);
         case 22:
             return deq_elem_iq2_s(src, i);
+        case 29:
+            return deq_elem_iq1_m(src, i);
         case 40:
             return deq_elem_nvfp4(src, i);
         case 42: {

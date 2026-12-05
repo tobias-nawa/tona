@@ -10,6 +10,7 @@
 #include <stdexcept>
 
 #include "backends/cuda/kernels/f16_gemm.h"
+#include "backends/cuda/kernels/fp8_gemm.h"
 #include "backends/cuda/kernels/ik_gemm.h"
 #include "backends/cuda/kernels/prefill_ops.h"
 #include "base/env.h"
@@ -37,6 +38,20 @@ constexpr int kExpertStreams = 4;
 // (research/measurements/2026-12-01-cublaslt-replacement.md).
 inline bool dense_acc16() {
     static const bool on = env::integer("TONA_CUDA_DENSE_ACC16", 0) != 0;
+    return on;
+}
+
+// Ada/Blackwell (sm_89+) FP8 E4M3 tensor-core GEMM with F32 accumulation (2x GeForce FP16-F32 rate, no FP16
+// overflow). TONA_CUDA_FP8=0 forces FP16-F32 for Rule 3 NLL verification.
+inline bool dense_fp8_enabled() {
+    static const bool on = []() {
+        if (env::integer("TONA_CUDA_FP8", 1) == 0) return false;
+        int dev = 0, maj = 0, min = 0;
+        if (cudaGetDevice(&dev) != cudaSuccess) return false;
+        if (cudaDeviceGetAttribute(&maj, cudaDevAttrComputeCapabilityMajor, dev) != cudaSuccess) return false;
+        if (cudaDeviceGetAttribute(&min, cudaDevAttrComputeCapabilityMinor, dev) != cudaSuccess) return false;
+        return (maj > 8) || (maj == 8 && min >= 9);
+    }();
     return on;
 }
 
@@ -99,6 +114,43 @@ inline void dense_gemm(const DenseMat& m, const __half* x_f16, float* y_f32, int
     } else {
         launch_f16_tile(a, n_tok, st);
     }
+}
+
+struct DenseFp8Scratch {
+    __half* ptr = nullptr;
+    size_t bytes = 0;
+    int max_tok = 0;
+};
+
+// Cut-invariant FP8 tensor-core dense GEMM on sm_89+ (falls back to dense_gemm on Ampere or odd shapes).
+// Carves w8, x8, sw, sx inside `sc.ptr` (`sc.bytes`) when it fits for any chunk up to `sc.max_tok`.
+inline void dense_gemm_fp8(const DenseMat& m, const __half* x_f16, float* y_f32, int n_tok, cudaStream_t st,
+                           const DenseFp8Scratch& sc) {
+    if (n_tok <= 0 || m.out_rows <= 0 || m.k <= 0) return;
+    if (dense_fp8_enabled() && sc.ptr && m.k >= 512 && (m.k % 32) == 0 && m.k <= 24576 && m.out_rows >= 512) {
+        auto al256 = [](size_t v) { return (v + 255) & ~size_t{255}; };
+        const size_t need = al256(static_cast<size_t>(m.out_rows) * m.k) +
+                            al256(static_cast<size_t>(sc.max_tok) * m.k) +
+                            al256(static_cast<size_t>(m.out_rows) * sizeof(float)) +
+                            al256(static_cast<size_t>(sc.max_tok) * sizeof(float));
+        if (need <= sc.bytes) {
+            uint8_t* base = reinterpret_cast<uint8_t*>(sc.ptr);
+            size_t off = 0;
+            uint8_t* w8 = base + off;
+            off += al256(static_cast<size_t>(m.out_rows) * m.k);
+            uint8_t* x8 = base + off;
+            off += al256(static_cast<size_t>(sc.max_tok) * m.k);
+            float* sw = reinterpret_cast<float*>(base + off);
+            off += al256(static_cast<size_t>(m.out_rows) * sizeof(float));
+            float* sx = reinterpret_cast<float*>(base + off);
+            if (launch_dequant_to_fp8({m.type, m.w, w8, sw, m.row_bytes, m.out_rows, m.k}, st)) {
+                launch_f16_to_fp8_rows(x_f16, x8, sx, n_tok, m.k, st);
+                launch_fp8_gemm({x8, sx, w8, sw, y_f32, n_tok, m.out_rows, m.k}, st);
+                return;
+            }
+        }
+    }
+    dense_gemm(m, x_f16, y_f32, n_tok, st, sc.ptr);
 }
 
 }  // namespace tona::cuda
