@@ -6,11 +6,27 @@
 
 #include "backends/hip/kernels/matvec/matvec_dev.h"
 #include "backends/hip/kernels/prefill_check.h"
+#include "backends/hip/kernels/prefill_layer_loader.h"
 #include "backends/hip/kernels/prefill_run.h"
 #include "backends/hip/runtime/expert_parts.h"
 #include "backends/hip/runtime/mega_util.h"
 
 namespace tona::gpu {
+
+PrefillRun::~PrefillRun() = default;
+
+void PrefillRun::start_layer_loader() {
+    for (uint32_t l = 0; l < M.h_.n_layer; l++)
+        for (int32_t i : M.pin_[l].idx)
+            if (i < 0) {
+                loader_ = std::make_shared<LayerLoader>(M, lbuf, max_sb);
+                return;
+            }
+}
+
+void PrefillRun::wait_layer(uint32_t l) {
+    if (loader_) loader_->wait(l);
+}
 
 // The regions of the count area must not run into the NaN word and the flags
 static_assert(route_nan_word(MEGA_MAX_EXPERTS) == 768 && route_flag_word(MEGA_MAX_EXPERTS) == 1000 &&
@@ -33,6 +49,7 @@ void PrefillRun::issue_layer(uint32_t l) {
     const LayerCache& LC = M.cache_[l];
     const size_t sb = LC.slot_bytes;
     const int E = (int)M.experts_.experts(l);
+    if (loader_) return loader_->enqueue_layer(l, res[b]);
     HIPCHECK(hipStreamWaitEvent(M.pf_cs_, M.pf_lev_[b], 0));
     for (int e = 0; e < E;) {
         if (auto it = LC.where.find(e); it != LC.where.end()) {
@@ -261,7 +278,10 @@ void PrefillRun::moe_experts_layered(uint32_t l, const MoeBufs& b, const std::ve
 // bytes per row and K step: IQ4_NL 0.92 instead of 0.25 ms per batch.
 void PrefillRun::moe_experts(uint32_t l, int j, const MoeBufs& b, const std::vector<int>& used) {
     const size_t sb = M.cache_[l].slot_bytes;
-    if (layered && j == 0) HIPCHECK(hipStreamWaitEvent(st, M.pf_lev_[2 + (l & 1)], 0));  // layer buffer full
+    if (layered && j == 0) {
+        wait_layer(l);
+        HIPCHECK(hipStreamWaitEvent(st, M.pf_lev_[2 + (l & 1)], 0));  // layer buffer full
+    }
     if (layered && M.m_.moe_weights(l).gate_exps) {
         moe_experts_layered(l, b, used);
         return;

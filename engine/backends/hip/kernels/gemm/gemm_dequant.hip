@@ -37,7 +37,7 @@ void dequant_f16_multi(const DequantShape& d, const void* const* w, _Float16* co
 
 void dequant_fp8(const DequantShape& d, const void* w, uint8_t* out, float* scale, hipStream_t stream) {
     upload_tables();
-    if (d.in % 64 || d.in > FP8_MAX_IN || d.ld_out != d.in)
+    if (d.in % 64 || d.ld_out != d.in)
         throw std::runtime_error(std::format("dequant_fp8: row length {} does not fit", d.in));
     if (gemm_q_bolt_type(d.type)) return dequant_bolt_fp8(d, w, out, scale, stream);
     if (gemm_q_inkling_type(d.type)) return dequant_inkling_fp8(d, w, out, scale, stream);

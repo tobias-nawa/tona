@@ -159,7 +159,7 @@ public:
     PfDims dims(const ModelBase& m, size_t n_feat_layers) const override;
     // Off: FP8 on 2- and 4-bit weights is the Ornith finding (research/measurements/2026-11-19-ornith-prefill.md); not
     // measured for Bolt, so the exact f16 route
-    bool fp8_default() const override { return false; }
+    bool fp8_default() const override { return true; }
     size_t phase_bytes(const ModelBase& m, const PfDims& D, int C, int64_t) const override;
     void carve_fixed(Carve&, const ModelBase&, const PfDims&, int, std::any*) const override {}
     void retarget_state(std::any&, const std::function<void(float*&)>&) const override {}

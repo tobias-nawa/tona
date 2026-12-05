@@ -150,20 +150,167 @@ __global__ __launch_bounds__(256) void k_gemm_q2(GemmQArgs a) {
 namespace tona::gpu {
 namespace {
 
+#ifndef TONA_HIP_RDNA3
+// Per-format minimal LDS table loader: allocates and copies only the table(s) TY actually reads (0 B for non-IQ
+// formats, 1-3 KB for IQ2_XXS/IQ2_XS/IQ3_XXS/IQ3_S, 8 KB for IQ2_S) instead of TABS_DECL's unconditional 14 KB.
+template <uint32_t TY>
+__device__ __forceinline__ void copy_tab16(void* dst, const void* src, int bytes) {
+    const uint4* s4 = reinterpret_cast<const uint4*>(src);
+    uint4* d4 = reinterpret_cast<uint4*>(dst);
+    for (int i = (int)threadIdx.x; i < bytes / 16; i += 256) d4[i] = s4[i];
+}
+
+template <uint32_t TY>
+constexpr bool q2_has_iq_tabs() {
+    return TY == 16 || TY == 17 || TY == 18 || TY == 21 || TY == 22;
+}
+
+struct SwizDst {
+    _Float16* row_sb;
+    int dr, dh;
+};
+
+template <uint32_t TY>
+__device__ __forceinline__ void deq_lds_swiz(const uint8_t* row, int in, int sub, const Tabs& tb, SwizDst dst) {
+    const int sw = dst.dr & 7;
+    if constexpr (TY == 0 || TY == 1 || TY == 30) {
+        float o[32];
+        deq_sub<TY>(row, sub, o);
+#pragma unroll
+        for (int q = 0; q < 4; q++) {
+            half8 h;
+#pragma unroll
+            for (int j = 0; j < 8; j++) h[j] = (_Float16)o[8 * q + j];
+            *reinterpret_cast<half8*>(dst.row_sb + ((dst.dh * 4 + q) ^ sw) * 8) = h;
+        }
+    } else {
+        Dec o;
+        decode_row<TY>(row, in, sub, tb, o);
+#pragma unroll
+        for (int q = 0; q < 4; q++) {
+            const float sc = q < 2 ? o.s_lo : o.s_hi, bo = q < 2 ? o.b_lo : o.b_hi;
+            half8 h;
+#pragma unroll
+            for (int j = 0; j < 8; j++) {
+                const uint32_t wd = (uint32_t)o.w[2 * q + j / 4], by = (wd >> (8 * (j % 4))) & 0xff;
+                const float v = q8_unsigned<TY>() ? (float)by : (float)(int8_t)by;
+                h[j] = (_Float16)(sc * v + bo);
+            }
+            *reinterpret_cast<half8*>(dst.row_sb + ((dst.dh * 4 + q) ^ sw) * 8) = h;
+        }
+    }
+}
+
+template <int XR>
+__device__ __forceinline__ void q2_load_x(const _Float16* const (&xr)[XR], int k, int4v (&xv)[XR]) {
+#pragma unroll
+    for (int q = 0; q < XR; q++) xv[q] = *reinterpret_cast<const int4v*>(xr[q] + k);
+}
+
+template <int NI>
+__device__ __forceinline__ void q2_mma_k64(const _Float16* sa, const _Float16* sb, WaveFrag f, bool active,
+                                           float8 (&acc)[NI][2]) {
+    if (!active) return;
+#pragma unroll
+    for (int kk = 0; kk < BK2; kk += 16) mma_kstep_swiz<NI, 2>(sa, sb, f, kk, acc);
+}
+
+// Swizzled, minimal-LDS, register-pipelined k_gemm_q2 for RDNA4 (gfx12), bit-identical to k_gemm_q2<TY, TT>:
+// - XOR-swizzled LD = 64 (no padding -> 24 KB at TT=64, 32 KB at TT=128 -> 2 WG/CU on all non-table formats and
+//   all formats at TT=64, zero bank conflicts)
+// - Minimal per-type LDS tables (saves 6-14 KB LDS and global table copies per workgroup)
+// - Overlaps next K-step X global loads with the 4 WMMA K-steps
+template <uint32_t TY, int TT>
+__global__ __launch_bounds__(256, (TT == 64 || !q2_has_iq_tabs<TY>()) ? 2 : 1) void k_gemm_q2_swiz(GemmQArgs a) {
+    constexpr int NI = TT / 32, XR = TT / 32;
+    Tabs tabs{};
+    if constexpr (TY == 16) {
+        load_iq2xxs_lds();
+        __shared__ __attribute__((aligned(16))) uint64_t lds_m3[128];
+        copy_tab16<TY>(lds_m3, d_kmask3, sizeof(lds_m3));
+        tabs.m3 = lds_m3;
+        lds_sync();
+    } else if constexpr (TY == 17) {
+        __shared__ __attribute__((aligned(16))) uint64_t lds_m3[128];
+        copy_tab16<TY>(lds_m3, d_kmask3, sizeof(lds_m3));
+        tabs.m3 = lds_m3;
+        lds_sync();
+    } else if constexpr (TY == 18) {
+        __shared__ __attribute__((aligned(16))) uint32_t lds_iq3xxs[256];
+        __shared__ __attribute__((aligned(16))) uint64_t lds_m3[128];
+        copy_tab16<TY>(lds_iq3xxs, d_iq3xxs_grid, sizeof(lds_iq3xxs));
+        copy_tab16<TY>(lds_m3, d_kmask3, sizeof(lds_m3));
+        tabs.iq3xxs = lds_iq3xxs, tabs.m3 = lds_m3;
+        lds_sync();
+    } else if constexpr (TY == 21) {
+        __shared__ __attribute__((aligned(16))) uint32_t lds_iq3s[512];
+        copy_tab16<TY>(lds_iq3s, d_iq3s_grid, sizeof(lds_iq3s));
+        tabs.iq3s = lds_iq3s;
+        lds_sync();
+    } else if constexpr (TY == 22) {
+        __shared__ __attribute__((aligned(16))) uint64_t lds_iq2s[1024];
+        copy_tab16<TY>(lds_iq2s, d_iq2s_grid, sizeof(lds_iq2s));
+        tabs.iq2s = lds_iq2s;
+        lds_sync();
+    }
+    __shared__ __attribute__((aligned(16))) _Float16 sa[TT * Q4K_LD], sb[BN * Q4K_LD];
+    const int b = blockIdx.x;
+    int si = 0;
+    while (si + 1 < a.nseg && b >= a.tile0[si + 1]) si++;
+    const GemmQSeg& S = a.s[si];
+    const int T = S.t, N = S.n, K = S.k;
+    const TileOrigin o = tile_origin(b - a.tile0[si], (T + TT - 1) / TT, (N + BN - 1) / BN, TT, BN);
+    const int tid = threadIdx.x, lane = tid & 31, wave = tid >> 5;
+    const bool active = (T - o.t0 > TT / 2) || (wave < 4);
+    const WaveFrag f{(wave >> 2) * (TT / 2), (wave & 3) * 32, lane & 15, (lane >> 4) * 8};
+    const int dr = tid >> 1, dh = tid & 1;
+    const uint8_t* wrow = row_at<TY>(S.w, min(o.n0 + dr, N - 1), S.row_bytes);
+    const _Float16* xr[XR];
+#pragma unroll
+    for (int q = 0; q < XR; q++) xr[q] = S.x + (int64_t)min(o.t0 + 32 * q + (tid >> 3), T - 1) * S.ldx + (tid & 7) * 8;
+
+    int4v xv[XR];
+    q2_load_x<XR>(xr, 0, xv);
+    q4k_store_sa<XR>(sa, tid, xv);
+    deq_lds_swiz<TY>(wrow, K, dh, tabs, {&sb[dr * Q4K_LD], dr, dh});
+    lds_sync();
+
+    float8 acc[NI][2] = {};
+    for (int k = 0; k < K; k += BK2) {
+        const int kn = k + BK2;
+        int4v xv_n[XR];
+        if (kn < K) q2_load_x<XR>(xr, kn, xv_n);
+        q2_mma_k64<NI>(sa, sb, f, active, acc);
+        lds_sync();
+        if (kn < K) {
+            q4k_store_sa<XR>(sa, tid, xv_n);
+            deq_lds_swiz<TY>(wrow, K, kn / 32 + dh, tabs, {&sb[dr * Q4K_LD], dr, dh});
+            lds_sync();
+        }
+    }
+    if (active) store_tile_q<NI, 2>(&S, o, f, acc);
+}
+#endif
+
 using QLauncher = void (*)(const GemmQArgs&, int, bool, bool, hipStream_t);
 
 template <uint32_t TY>
 void launch_gemm_q(const GemmQArgs& a, int tiles, bool k64, bool wide, hipStream_t stream) {
 #ifndef TONA_HIP_RDNA3
-    if constexpr (TY == 12) {
-        static const bool legacy = tona::env::flag("TONA_GEMMQ_LEGACY");
-        if (k64 && !legacy) {
+    static const bool legacy = tona::env::flag("TONA_GEMMQ_LEGACY");
+    if (k64 && !legacy) {
+        if constexpr (TY == 12) {
             if (wide)
                 k_gemm_q4k<128><<<tiles, 256, 0, stream>>>(a);
             else
                 k_gemm_q4k<64><<<tiles, 256, 0, stream>>>(a);
-            return;
+        } else {
+            if (wide)
+                k_gemm_q2_swiz<TY, 128><<<tiles, 256, 0, stream>>>(a);
+            else
+                k_gemm_q2_swiz<TY, 64><<<tiles, 256, 0, stream>>>(a);
         }
+        return;
     }
 #endif
     if (k64 && wide)

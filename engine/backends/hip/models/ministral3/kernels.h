@@ -45,11 +45,34 @@ struct RmsNormArgs {
     float eps;
 };
 
+struct AddRmsNormFp8Args {
+    float* x;          // [nt][d]; if add != nullptr, updated in place: x += add
+    const float* add;  // optional [nt][d] residual delta
+    const float* w;    // [d]
+    _Float16* y16;     // optional [nt][d]
+    uint8_t* y8;       // optional [nt][d] E4M3 FP8
+    float* scale;      // optional [nt] per-row FP8 scale
+    int d, nt;
+    float eps;
+};
+
+struct SwiGluFp8Args {
+    const float* g;  // [nt][ff]
+    const float* u;  // [nt][ff]
+    _Float16* y16;   // optional [nt][ff]
+    uint8_t* y8;     // optional [nt][ff] E4M3 FP8
+    float* scale;    // optional [nt] per-row FP8 scale
+    int nt, ff;
+};
+
 void launch_rmsnorm(const RmsNormArgs& a, hipStream_t st);
+void launch_add_rmsnorm_fp8(const AddRmsNormFp8Args& a, hipStream_t st);
 void launch_rope_kv(const RopeKvArgs& a, hipStream_t st);
 void launch_attn_decode(const AttnArgs& a, hipStream_t st);
 void launch_attn_prefill(const AttnArgs& a, hipStream_t st);
+bool launch_attn_prefill_wmma(const AttnArgs& a, hipStream_t st);
 void launch_swiglu(const float* g, const float* u, float* y, _Float16* y16, int64_t n, hipStream_t st);
+void launch_swiglu_fp8(const SwiGluFp8Args& a, hipStream_t st);
 void launch_add(float* x, const float* y, int64_t n, hipStream_t st);
 
 }  // namespace tona::gpu::ministral3

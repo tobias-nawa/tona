@@ -202,9 +202,12 @@ bool Mega::pf_stage_on(int64_t end) const {
     return !off && kv_host_ && kv_row_ > 0 && (!kv_split_.planned() || end > std::min(kv_split_.hot, max_ctx_));
 }
 
-// Layered prefill possible: all experts pinned (otherwise the prefill would have to read from the NVMe)
+// Layered prefill possible whenever slots can be borrowed: pinned experts copy straight from RAM, and unpinned ones
+// stream once per layer into the layer buffer instead of once per chunk over zero-copy staging.
 bool Mega::pf_layered_ok() const {
     if (pin_.size() != h_.n_layer) return false;
+    static const bool unpinned_ok = tona::env::integer("TONA_PF_LAYERED_UNPINNED", 1) != 0;
+    if (unpinned_ok) return true;
     for (const PinLayer& P : pin_)
         for (int32_t i : P.idx)
             if (i < 0) return false;
@@ -212,8 +215,25 @@ bool Mega::pf_layered_ok() const {
 }
 
 // Give the borrowed slots back: the same experts as before from the pinned RAM into their slots, restore the cache.
+// Unpinned experts that held borrowed base slots release their slots cleanly so decode refills them on demand.
 // Exception safe: first all caches back without throwing, then copy. If a copy fails, the layer loses its cache (all
 // slots free) instead of claiming experts whose slots still hold prefill data.
+namespace {
+
+void drop_unpinned_base_slots(LayerCache& C, const PinLayer& P, int slots) {
+    std::vector<int> unpinned;
+    for (const auto& kv : C.where)
+        if (kv.second.first < slots && P.idx[kv.first] < 0) unpinned.push_back(kv.first);
+    for (int e : unpinned) {
+        const auto it = C.where.find(e);
+        if (it == C.where.end()) continue;
+        C.free_slots.push_back(it->second.first);
+        C.erase(it);
+    }
+}
+
+}  // namespace
+
 void Mega::pf_return_loans() {
     if (pf_loans_.empty()) return;
     std::vector<PfLoan> loans = std::move(pf_loans_);
@@ -225,6 +245,7 @@ void Mega::pf_return_loans() {
     for (const PfLoan& L : loans) {
         LayerCache& C = cache_[L.layer];
         const PinLayer& P = pin_[L.layer];
+        drop_unpinned_base_slots(C, P, slots_);
         // Extra slots lie in the workspace: the loan did not touch them
         const bool lok = ok && std::all_of(C.where.begin(), C.where.end(), [&](const auto& kv) {
                              return kv.second.first >= slots_ ||

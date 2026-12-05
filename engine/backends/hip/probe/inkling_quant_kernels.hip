@@ -8,7 +8,7 @@ namespace {
 
 struct InklingQuantProfile {
     static constexpr Q6Layout q6 = Q6Layout::kPlain;
-    static constexpr ExtraQuants quants = ExtraQuants::kInkling;
+    static constexpr ExtraQuants quants = ExtraQuants::kKolibri;
     static constexpr int max_experts = MEGA_MAX_EXPERTS;
     template <int NB>
     static __device__ __forceinline__ bool dispatch(const MegaOp&, const Ctx&) {

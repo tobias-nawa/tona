@@ -13,7 +13,7 @@
 
 namespace tona::gpu::ministral3 {
 
-constexpr int kM3PrefillChunk = 256;
+constexpr int kM3PrefillChunk = 1024;
 
 struct WeightView {
     const void* ptr = nullptr;
@@ -54,9 +54,12 @@ private:
     void upload_weights();
     void alloc_kv_and_scratch();
     void run_narrow(const int32_t* tokens, int n, int n_logits, float* logits_out);
+    void run_wide_layer(uint32_t l, int n);
     void run_wide(const int32_t* tokens, int n, int n_logits, float* logits_out);
     void mv(const WeightView& w, const float* x, float* y, bool use_xq) const;
     void proj_wide(const WeightView& w, const _Float16* x16, float* y, int nt) const;
+    void proj_fp8_prequant(const WeightView& w, float* y, int nt) const;
+    void proj_prefill(const WeightView& w, float* y, int nt, bool allow_fp8) const;
 
     const Mistral3Model& m_;
     const Mistral3Hparams& h_;
@@ -64,6 +67,9 @@ private:
     int64_t pos_ = 0;
     size_t vram_bytes_ = 0;
     hipStream_t st_ = nullptr;
+    bool fp8_on_ = false;
+    bool fp8_out_ = false;
+    size_t w8_bytes_ = 0;
 
     uint8_t* w_arena_ = nullptr;
     const float* out_norm_ = nullptr;
@@ -80,6 +86,8 @@ private:
     float *attn_o_ = nullptr, *g_ = nullptr, *u_ = nullptr, *act_ = nullptr, *logits_ = nullptr;
     float *part_o_ = nullptr, *part_m_ = nullptr, *part_s_ = nullptr;
     _Float16* x16_ = nullptr;
+    uint8_t *x8_ = nullptr, *w8_ = nullptr;
+    float *sx_ = nullptr, *sw_ = nullptr;
     int8_t* xq_buf_ = nullptr;
     Q8Meta* xq_meta_ = nullptr;
     std::vector<float> host_emb_;

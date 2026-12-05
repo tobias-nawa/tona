@@ -204,7 +204,7 @@ public:
         D.in_row = D.d;
         return D;
     }
-    bool fp8_default() const override { return false; }
+    bool fp8_default() const override { return true; }
     int short_layered_min() const override { return 640; }
     size_t phase_bytes(const ModelBase& m, const PfDims& D, int C, int64_t max_ctx) const override {
         const int dense_ff = (int)model_as<Kolibri1Model>(m).hp().dense_ff;

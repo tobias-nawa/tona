@@ -14,7 +14,19 @@ namespace {
 
 std::unique_ptr<ArchProgram> program(ProgramBuilder& pb) { return std::make_unique<Kolibri1Program>(pb); }
 
-const KernelSet& kernels(const ModelBase&) { return kolibri1_kernels(); }
+bool uses_iq_extra(const ModelBase& m) {
+    const uint32_t nl = m.moe_shape().n_layer;
+    auto is_extra = [](const TensorInfo* t) {
+        return t && (t->type == 16 || t->type == 17 || t->type == 19 || t->type == 29);
+    };
+    for (uint32_t l = 0; l < nl; l++) {
+        const MoeWeights& w = m.moe_weights(l);
+        if (is_extra(w.gate_exps) || is_extra(w.up_exps) || is_extra(w.down_exps)) return true;
+    }
+    return false;
+}
+
+const KernelSet& kernels(const ModelBase& m) { return uses_iq_extra(m) ? kolibri1_iq_kernels() : kolibri1_kernels(); }
 
 void check_shapes(const ModelBase& m, const backend::ExpertLayout& experts) {
     kolibri1_check_shapes(model_as<Kolibri1Model>(m), experts);
