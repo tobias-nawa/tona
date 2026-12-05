@@ -48,19 +48,20 @@ kernel void f32_to_f16_v4(device const float4* src [[buffer(0)]], device half4* 
 }
 
 // dn_out with the silu gate of Qwen3.5 (z * sigmoid(z)) instead of the Coder's sigmoid(z) (cpu/ref_blocks.cpp, OutGate)
+// 4 heads per threadgroup = 4 simdgroups × 32 lanes × float4, zero TG memory/barriers.
 kernel void dn_out_silu(device float* o [[buffer(0)]], device const float* z [[buffer(1)]],
                         device const float* w [[buffer(2)]], constant DnParams& P [[buffer(3)]],
-                        uint head [[threadgroup_position_in_grid]], uint tid [[thread_index_in_threadgroup]],
-                        uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
-    threadgroup float tmp[8];
-    device float* oh = o + head * 128;
-    const float v = tid < 128 ? oh[tid] : 0.f;
-    const float ss = tg_sum(v * v, tmp, tid, sg, lane);
-    const float scale = 1.0f / sqrt(ss / 128.0f + P.eps);
-    if (tid < 128) {
-        const float g = z[head * 128 + tid];
-        oh[tid] = v * scale * w[tid] * (g / (1.0f + exp(-g)));
-    }
+                        uint tg [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]],
+                        uint lane [[thread_index_in_simdgroup]]) {
+    const uint head = tg * 4 + sg;
+    if (head >= P.nv * P.nb) return;
+    device float4* oh = (device float4*)(o + ulong(head) * 128);
+    const float4 v = oh[lane];
+    const float ss = simd_sum(dot(v, v));
+    const float scale = rsqrt(ss / 128.0f + P.eps);
+    const float4 ww = ((device const float4*)w)[lane];
+    const float4 g = ((device const float4*)(z + ulong(head) * 128))[lane];
+    oh[lane] = v * scale * ww * (g / (1.0f + exp(-g)));
 }
 
 // Decode attention over the positions 0 .. ncells - 1 (all cached), split as attend_part: threadgroup (part p, Q head

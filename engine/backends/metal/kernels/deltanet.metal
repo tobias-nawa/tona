@@ -1,21 +1,22 @@
 // Gated DeltaNet of nb consecutive tokens, as engine/models/qwen4exp/ref/ref_qwen4exp.cpp Qwen4ExpOracle::deltanet once
-// per token, in order. Needs ops.metal (sigmoidf, siluf, softplusf, tg_sum). Head dim 128 (checked on the host).
+// per token, in order. Needs ops.metal (sigmoidf, siluf, softplusf). Head dim 128 (checked on the host).
+// Prefill uses 2D-parallel conv1d (dn_conv_prefill + dn_conv_win, bit-exact with dn_conv).
 
-// Causal depthwise conv over [kconv - 1 old inputs; current] with SiLU; then the window moves by one; token by token.
-// Split win_in/win_out allows zero-blit speculative passes (win_in == win_out runs in-place).
+// Causal depthwise conv over [kconv - 1 old inputs; current] with SiLU; token by token for decode (small nb).
 kernel void dn_conv(device const float* qkv [[buffer(0)]], device const float* win_in [[buffer(1)]],
                     device float* win_out [[buffer(2)]], device const float* w [[buffer(3)]],
                     device float* out [[buffer(4)]], constant DnParams& P [[buffer(5)]],
                     uint c [[thread_position_in_grid]]) {
     if (c >= P.ch) return;
     const uint K = P.kconv;
-    float wr[3];
+    float wr[3], ww[4];
+    for (uint k = 0; k < K; ++k) ww[k] = w[c * K + k];
     for (uint k = 0; k + 1 < K; ++k) wr[k] = win_in[k * P.ch + c];
     for (uint t = 0; t < P.nb; ++t) {
         const float in = qkv[t * P.ch + c];
         float acc = 0.f;
-        for (uint k = 0; k + 1 < K; ++k) acc += w[c * K + k] * wr[k];
-        acc += w[c * K + K - 1] * in;
+        for (uint k = 0; k + 1 < K; ++k) acc += ww[k] * wr[k];
+        acc += ww[K - 1] * in;
         out[t * P.ch + c] = siluf(acc);
         for (uint k = 0; k + 2 < K; ++k) wr[k] = wr[k + 1];
         wr[K - 2] = in;
@@ -23,66 +24,133 @@ kernel void dn_conv(device const float* qkv [[buffer(0)]], device const float* w
     for (uint k = 0; k + 1 < K; ++k) win_out[k * P.ch + c] = wr[k];
 }
 
-// L2 norm per head of q and k (the first 2 nk heads of each token's conv output): rms_norm(eps / 128) / sqrt(128)
+// 2D-parallel causal conv1d for prefill (bit-exact with dn_conv): tg.x covers 256 channels, tg.y covers 32 tokens.
+// Does not touch win_in; dn_conv_win updates win_out afterwards so in-place win_in == win_out is race-free.
+kernel void dn_conv_prefill(device const float* qkv [[buffer(0)]], device const float* win_in [[buffer(1)]],
+                            device const float* w [[buffer(2)]], device float* out [[buffer(3)]],
+                            constant DnParams& P [[buffer(4)]], uint2 gid [[thread_position_in_grid]]) {
+    const uint c = gid.x, t0 = gid.y * 32;
+    if (c >= P.ch || t0 >= P.nb) return;
+    const uint K = P.kconv, t_end = min(t0 + 32, P.nb);
+    float wr[3], ww[4];
+    for (uint k = 0; k < K; ++k) ww[k] = w[c * K + k];
+    for (uint k = 0; k + 1 < K; ++k) {
+        const int src = int(t0) - int(K - 1) + int(k);
+        wr[k] = src < 0 ? win_in[(src + int(K - 1)) * P.ch + c] : qkv[ulong(src) * P.ch + c];
+    }
+    for (uint t = t0; t < t_end; ++t) {
+        const float in = qkv[ulong(t) * P.ch + c];
+        float acc = 0.f;
+        for (uint k = 0; k + 1 < K; ++k) acc += ww[k] * wr[k];
+        acc += ww[K - 1] * in;
+        out[ulong(t) * P.ch + c] = siluf(acc);
+        for (uint k = 0; k + 2 < K; ++k) wr[k] = wr[k + 1];
+        wr[K - 2] = in;
+    }
+}
+
+// Updates the (K - 1)-row sliding conv window after dn_conv_prefill; safe when win_in == win_out.
+kernel void dn_conv_win(device const float* qkv [[buffer(0)]], device const float* win_in [[buffer(1)]],
+                        device float* win_out [[buffer(2)]], constant DnParams& P [[buffer(3)]],
+                        uint c [[thread_position_in_grid]]) {
+    if (c >= P.ch) return;
+    const uint K = P.kconv;
+    float wr[3];
+    for (uint k = 0; k + 1 < K; ++k) {
+        const int src = int(P.nb) - int(K - 1) + int(k);
+        wr[k] = src < 0 ? win_in[(src + int(K - 1)) * P.ch + c] : qkv[ulong(src) * P.ch + c];
+    }
+    for (uint k = 0; k + 1 < K; ++k) win_out[k * P.ch + c] = wr[k];
+}
+
+// L2 norm per head of q and k (4 heads per threadgroup = 4 simdgroups × 32 lanes × float4, zero TG memory/barriers)
 kernel void dn_l2(device float* x [[buffer(0)]], constant DnParams& P [[buffer(1)]],
-                  uint head [[threadgroup_position_in_grid]], uint tid [[thread_index_in_threadgroup]],
-                  uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
-    threadgroup float tmp[8];
-    device float* xh = x + (head / (2 * P.nk)) * P.ch + (head % (2 * P.nk)) * 128;
-    const float v = tid < 128 ? xh[tid] : 0.f;
-    const float ss = tg_sum(v * v, tmp, tid, sg, lane);
-    const float scale = 1.0f / sqrt(ss / 128.0f + P.eps / 128.0f);
-    if (tid < 128) xh[tid] = v * scale * (1.0f / sqrt(128.0f));
+                  uint tg [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]],
+                  uint lane [[thread_index_in_simdgroup]]) {
+    const uint head = tg * 4 + sg;
+    if (head >= 2 * P.nk * P.nb) return;
+    device float4* xh = (device float4*)(x + ulong(head / (2 * P.nk)) * P.ch + (head % (2 * P.nk)) * 128);
+    const float4 v = xh[lane];
+    const float ss = simd_sum(dot(v, v));
+    const float scale = rsqrt(ss / 128.0f + P.eps / 128.0f) * (1.0f / sqrt(128.0f));
+    xh[lane] = v * scale;
 }
 
 // Per V head j and state row vi, for each token t in order: s *= alpha; d = (v - s.k) * beta; s += k d;
-// o = (s.q) / sqrt(128). One simdgroup per 8 rows (4 values per lane each), the rows in registers across the tokens.
-// The 8 rows go through each token together: they share k, q, alpha and beta, and their independent sums hide each
-// other's latency; every row's operations keep their order, so the result is the same as row by row.
-// alpha = exp(softplus(a + dt) * A), beta = sigmoid(b); a, b [nb][nv], o [nb][nv][128].
+// o = (s.q) / sqrt(128). 8 simdgroups × 8 rows = 64 rows per threadgroup (2 threadgroups per V head, 256 threads).
+// Stages 8 tokens of K, Q, V, alpha, beta cooperatively in 10.1 KB TG memory (<= 16 KB -> 2+ TGs/core), cutting
+// global K/Q/V loads and exp/softplus/sigmoid evaluations by 8× while keeping per-row arithmetic 100 % bit-identical.
 kernel void dn_step(device const float* state_in [[buffer(0)]], device float* state_out [[buffer(1)]],
                     device const float* conv [[buffer(2)]], device const float* a [[buffer(3)]],
                     device const float* b [[buffer(4)]], device const float* dt [[buffer(5)]],
                     device const float* A [[buffer(6)]], device float* o [[buffer(7)]],
                     constant DnParams& P [[buffer(8)]], uint2 tg [[threadgroup_position_in_grid]],
-                    uint sg [[simdgroup_index_in_threadgroup]], uint nsg [[simdgroups_per_threadgroup]],
-                    uint lane [[thread_index_in_simdgroup]]) {
-    const uint j = tg.y, kh = j % P.nk;
-    const uint v0 = (tg.x * nsg + sg) * 8;
+                    uint tid [[thread_index_in_threadgroup]], uint sg [[simdgroup_index_in_threadgroup]],
+                    uint nsg [[simdgroups_per_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
+    threadgroup float4 kt[8 * 32], qt[8 * 32];
+    threadgroup float vt[8 * 64], at[8], bt[8];
+    const uint j = tg.y, kh = j % P.nk, v_tg = tg.x * 64;
+    const uint v0 = v_tg + sg * 8;
     const ulong off = (ulong(j) * 128 + v0) * 128;
     device const float4* rows_in = (device const float4*)(state_in + off) + lane;
     device float4* rows_out = (device float4*)(state_out + off) + lane;
     float4 s[8];
     for (uint r = 0; r < 8; ++r) s[r] = rows_in[r * 32];
-    for (uint t = 0; t < P.nb; ++t) {
-        device const float* ct = conv + t * P.ch;
-        const float alpha = exp(softplusf(a[t * P.nv + j] + dt[j]) * A[j]);
-        const float beta = sigmoidf(b[t * P.nv + j]);
-        const float4 kk = ((device const float4*)(ct + P.nk * 128 + kh * 128))[lane];
-        const float4 qq = ((device const float4*)(ct + kh * 128))[lane];
-        device const float* v = ct + 2 * P.nk * 128 + j * 128 + v0;
-        float ov[8];
-        for (uint r = 0; r < 8; ++r) {
-            s[r] *= alpha;
-            const float sk = simd_sum(dot(s[r], kk));
-            s[r] += kk * ((v[r] - sk) * beta);
-            ov[r] = simd_sum(dot(s[r], qq));
+    const float dtj = dt[j], Aj = A[j];
+    constexpr float inv_sqrt128 = 0.08838834764831845f;
+    for (uint t0 = 0; t0 < P.nb; t0 += 8) {
+        const uint cnt = min(8u, P.nb - t0);
+        const uint tk = tid >> 5, kl = tid & 31u;
+        if (tk < cnt) {
+            device const float* ct = conv + ulong(t0 + tk) * P.ch;
+            kt[tid] = ((device const float4*)(ct + P.nk * 128 + kh * 128))[kl];
+            qt[tid] = ((device const float4*)(ct + kh * 128))[kl];
+            const uint vr = kl * 2;
+            device const float* vp = ct + 2 * P.nk * 128 + j * 128 + v_tg + vr;
+            vt[tk * 64 + vr] = vp[0];
+            vt[tk * 64 + vr + 1] = vp[1];
         }
-        if (lane < 8) o[(t * P.nv + j) * 128 + v0 + lane] = ov[lane] * (1.0f / sqrt(128.0f));
+        if (tid < cnt) {
+            at[tid] = exp(softplusf(a[(t0 + tid) * P.nv + j] + dtj) * Aj);
+            bt[tid] = sigmoidf(b[(t0 + tid) * P.nv + j]);
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        for (uint k = 0; k < cnt; ++k) {
+            const float alpha = at[k], beta = bt[k];
+            const float4 kk = kt[k * 32 + lane], qq = qt[k * 32 + lane];
+            threadgroup const float* v = vt + k * 64 + sg * 8;
+            float d[8], ov[8];
+            for (uint r = 0; r < 8; ++r) {
+                s[r] *= alpha;
+                d[r] = dot(s[r], kk);
+            }
+            for (uint r = 0; r < 8; ++r) {
+                const float sk = simd_sum(d[r]);
+                s[r] += kk * ((v[r] - sk) * beta);
+                d[r] = dot(s[r], qq);
+            }
+            for (uint r = 0; r < 8; ++r) ov[r] = simd_sum(d[r]);
+            if (lane < 8) o[(ulong(t0 + k) * P.nv + j) * 128 + v0 + lane] = ov[lane] * inv_sqrt128;
+        }
+        if (t0 + 8 < P.nb) threadgroup_barrier(mem_flags::mem_threadgroup);
     }
     for (uint r = 0; r < 8; ++r) rows_out[r * 32] = s[r];
+    (void)nsg;
 }
 
-// Per V head of every token (o and z [nb][nv][128]): RMS norm with the weight as it is (not 1 + w), then the sigmoid
-// gate z
+// Per V head of every token (o and z [nb][nv][128]): RMS norm with the weight as it is (not 1 + w), then sigmoid(z).
+// 4 heads per threadgroup = 4 simdgroups × 32 lanes × float4, zero TG memory/barriers.
 kernel void dn_out(device float* o [[buffer(0)]], device const float* z [[buffer(1)]],
                    device const float* w [[buffer(2)]], constant DnParams& P [[buffer(3)]],
-                   uint head [[threadgroup_position_in_grid]], uint tid [[thread_index_in_threadgroup]],
-                   uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
-    threadgroup float tmp[8];
-    device float* oh = o + head * 128;
-    const float v = tid < 128 ? oh[tid] : 0.f;
-    const float ss = tg_sum(v * v, tmp, tid, sg, lane);
-    const float scale = 1.0f / sqrt(ss / 128.0f + P.eps);
-    if (tid < 128) oh[tid] = v * scale * w[tid] * sigmoidf(z[head * 128 + tid]);
+                   uint tg [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]],
+                   uint lane [[thread_index_in_simdgroup]]) {
+    const uint head = tg * 4 + sg;
+    if (head >= P.nv * P.nb) return;
+    device float4* oh = (device float4*)(o + ulong(head) * 128);
+    const float4 v = oh[lane];
+    const float ss = simd_sum(dot(v, v));
+    const float scale = rsqrt(ss / 128.0f + P.eps);
+    const float4 ww = ((device const float4*)w)[lane];
+    const float4 zz = ((device const float4*)(z + ulong(head) * 128))[lane];
+    oh[lane] = v * scale * ww * (1.0f / (1.0f + exp(-zz)));
 }
