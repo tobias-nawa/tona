@@ -91,11 +91,13 @@ void Runner::use(int s) {
 void Runner::run(Slot& s, const int32_t* tok, int nb, const Buf& logits) {
     @autoreleasepool {
         id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
-        id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+        id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
+        pass_.concurrent = true;
         const PassIn in{tok, nb, s.pos, logits, false, nullptr, 0};
         pass_.begin(enc, in);
         for (uint32_t vi = 0; vi < pass_.visits(); vi++) pass_.visit(enc, s.st, in, vi);
         pass_.finish(enc, in);
+        pass_.concurrent = false;
         [enc endEncoding];
         finish(cb);
     }
@@ -115,11 +117,13 @@ void Runner::run_batch(const int* slots, const int* n, int k, const int32_t* tok
     }
     @autoreleasepool {
         id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
-        id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+        id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
+        pass_.concurrent = true;
         const PassIn in{tok, total, 0, logits_, false, batch, k};
         pass_.begin(enc, in);
         for (uint32_t vi = 0; vi < pass_.visits(); vi++) pass_.visit(enc, *batch[0].st, in, vi);
         pass_.finish(enc, in);
+        pass_.concurrent = false;
         [enc endEncoding];
         finish(cb);
     }
@@ -165,8 +169,15 @@ void Runner::by_visit(State& st, const PassIn& in) {
     std::vector<id<MTLCommandBuffer>> cbs;
     id<MTLCommandBuffer> cb = nil;
     id<MTLComputeCommandEncoder> enc = nil;
-    auto open = [&] { cb = [dev_.queue() commandBuffer], enc = [cb computeCommandEncoder]; };
-    auto close = [&] { [enc endEncoding], [cb commit], cbs.push_back(cb), enc = nil, cb = nil; };
+    auto open = [&] {
+        cb = [dev_.queue() commandBuffer];
+        enc = [cb computeCommandEncoderWithDispatchType:MTLDispatchTypeConcurrent];
+        pass_.concurrent = true;
+    };
+    auto close = [&] {
+        pass_.concurrent = false;
+        [enc endEncoding], [cb commit], cbs.push_back(cb), enc = nil, cb = nil;
+    };
     open();
     pass_.begin(enc, in);
     const uint32_t nv = pass_.visits();

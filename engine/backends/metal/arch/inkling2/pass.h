@@ -83,8 +83,12 @@ public:
     void set_feat_targets(const std::vector<int64_t>& tl);
     const Buf& feat_buf() const { return feat_buf_; }
     Mat lm_head() const { return w_.mat(m_.output()); }
+    bool concurrent = false;
 
 private:
+    void bar(Dispatch& d) const {
+        if (concurrent) [d.enc memoryBarrierWithScope:MTLBarrierScopeBuffers];
+    }
     MvConfig mv_config() const;
     void capture_feat(Dispatch& d, int visit_idx, const Buf& src, int nb);
     void mv(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, int nb);
@@ -92,6 +96,8 @@ private:
     void add(Dispatch& d, const Buf& a, const Buf& b, const Buf& dst, uint32_t n);
     void depth_mix(Dispatch& d, const DepthOp& op);
     void controller(Dispatch& d, const Inkling2Loop& lp, int c, const Buf& cur, const Buf& msg, int nb);
+    void conv_run(Dispatch& d, State& st, const PassIn& in, const ConvOp& op);
+    void conv_commit(Dispatch& d, State& st, const PassIn& in, const ConvOp& op);
     void conv_all(Dispatch& d, State& st, const PassIn& in, const ConvOp& op);
     void attn_inputs(Dispatch& d, const Inkling2Layer& L, const Inkling2Visit& v, int nb);
     void attn_step(Dispatch& d, State& st, const PassIn& in, const Inkling2Layer& L, const Inkling2Visit& v);

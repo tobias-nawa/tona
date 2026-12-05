@@ -110,8 +110,10 @@ void Pass::begin(id<MTLComputeCommandEncoder> enc, const PassIn& in) {
     const Mat te = w_.mat(m_.tok_embd());
     d.run("gather_" + te.kernel_type, {te.w, tok_, cur_}, GatherParams{h_.d, te.row_bytes, 1},
           MTLSizeMake(ceil_div(h_.d / 8, 64), in.nb, 1), n1(64));
+    bar(d);
     d.run("rms_rows", {cur_, cur_, w_.vec(m_.tok_embd_norm())}, NormParams{h_.d, h_.d, h_.d, h_.d, 1, 1, h_.rms_eps, 1},
           n1(in.nb), n1(256));
+    bar(d);
 }
 
 MvConfig Pass::mv_config() const {
@@ -138,14 +140,18 @@ void Pass::depth_mix(Dispatch& d, const DepthOp& op) {
 
 void Pass::controller(Dispatch& d, const Inkling2Loop& lp, int c, const Buf& cur, const Buf& msg, int nb) {
     d.run("inkling_ctrl_in", {cur, msg, ctrl_in_}, h_.d, n1(nb), n1(256));
+    bar(d);
     mv(d, w_.mat(lp.down[c]), ctrl_in_, ctrl_gate_, nb);
+    bar(d);
     mv(d, w_.mat(lp.gain[c]), ctrl_gate_, ctrl_gain_, nb);
     mv(d, w_.mat(lp.forget[c]), ctrl_gate_, ctrl_forget_, nb);
+    bar(d);
     const uint32_t n = h_.d * (uint32_t)nb;
     d.run("inkling_ctrl_apply", {cur, msg, ctrl_gain_, ctrl_forget_}, n, n1(ceil_div(n, 256)), n1(256));
+    bar(d);
 }
 
-void Pass::conv_all(Dispatch& d, State& st, const PassIn& in, const ConvOp& op) {
+void Pass::conv_run(Dispatch& d, State& st, const PassIn& in, const ConvOp& op) {
     const float sc = 1.0f / std::sqrt((float)((op.dyn ? 2u : 1u) * h_.conv + 1u));
     const Buf wb = w_.vec(op.w);
     auto run_one = [&](const Slice& s) {
@@ -155,6 +161,21 @@ void Pass::conv_all(Dispatch& d, State& st, const PassIn& in, const ConvOp& op) 
         const InklingConvParams p{op.ch,          h_.conv, op.n_heads,       (uint32_t)s.pos,
                                   (uint32_t)s.nb, hcap_,   op.dyn ? 1u : 0u, sc};
         d.run("inkling_short_conv", {xb, hb, wb, db, yb}, p, n1(ceil_div((uint64_t)s.nb * op.ch, 256)), n1(256));
+    };
+    if (in.n_batch == 0) {
+        run_one({&st, in.pos, in.nb, 0});
+    } else {
+        for (int j = 0; j < in.n_batch; j++)
+            run_one({in.batch[j].st, in.batch[j].pos, in.batch[j].nb, in.batch[j].row0});
+    }
+}
+
+void Pass::conv_commit(Dispatch& d, State& st, const PassIn& in, const ConvOp& op) {
+    auto run_one = [&](const Slice& s) {
+        const Buf xb = op.x.at((uint64_t)s.row0 * op.ch * 4);
+        const Buf& hb = (s.st->live.*(op.ring))[op.slot];
+        const InklingConvParams p{op.ch,          h_.conv, op.n_heads,       (uint32_t)s.pos,
+                                  (uint32_t)s.nb, hcap_,   op.dyn ? 1u : 0u, 0.0f};
         const uint32_t nw = std::min<uint32_t>((uint32_t)s.nb, hcap_);
         d.run("inkling_conv_commit", {xb, hb}, p, n1(ceil_div((uint64_t)nw * op.ch, 256)), n1(256));
     };
@@ -164,6 +185,12 @@ void Pass::conv_all(Dispatch& d, State& st, const PassIn& in, const ConvOp& op) 
         for (int j = 0; j < in.n_batch; j++)
             run_one({in.batch[j].st, in.batch[j].pos, in.batch[j].nb, in.batch[j].row0});
     }
+}
+
+void Pass::conv_all(Dispatch& d, State& st, const PassIn& in, const ConvOp& op) {
+    conv_run(d, st, in, op);
+    bar(d);
+    conv_commit(d, st, in, op);
 }
 
 void Pass::attend_all(Dispatch& d, State& st, const PassIn& in, const Inkling2Layer& L, uint32_t slot) {
@@ -194,10 +221,12 @@ void Pass::attend_all(Dispatch& d, State& st, const PassIn& in, const Inkling2La
             const uint32_t max_parts = (max_n + ps - 1u) / ps;
             d.run("inkling_attend_part", {qb, r_b, sb, rb, kvb, kb, vb, attn_part_}, p,
                   MTLSizeMake(max_parts, nkv, s.nb), n1(32ull * (nh / nkv)));
+            bar(d);
             d.run("inkling_attend_join", {attn_part_, ob}, p, MTLSizeMake(nh, s.nb, 1), n1(128));
         } else {
             d.run(hd == 128u ? "inkling_attend_128" : "inkling_attend", {qb, r_b, sb, rb, kvb, kb, vb, ob}, p,
                   MTLSizeMake(s.nb, nkv, 1), n1(32ull * (nh / nkv)));
+            bar(d);
         }
         const uint32_t nw = L.local ? std::min<uint32_t>((uint32_t)s.nb, rcap_) : (uint32_t)s.nb;
         d.run("inkling_kv_commit", {kb, vb, kvb}, p, n1(ceil_div((uint64_t)nw * nkv * hd, 256)), n1(256));
@@ -205,8 +234,10 @@ void Pass::attend_all(Dispatch& d, State& st, const PassIn& in, const Inkling2La
     if (in.n_batch == 0) {
         run_one({&st, in.pos, in.nb, 0});
     } else {
-        for (int j = 0; j < in.n_batch; j++)
+        for (int j = 0; j < in.n_batch; j++) {
+            if (j > 0) bar(d);
             run_one({in.batch[j].st, in.batch[j].pos, in.batch[j].nb, in.batch[j].row0});
+        }
     }
 }
 
@@ -214,20 +245,28 @@ void Pass::moe(Dispatch& d, const MoeWeights& w, int nb) {
     const Mat router = w_.mat(w.router);
     const uint32_t used = h_.n_used, slots = used * (uint32_t)nb, n_expert = router.rows;
     mv(d, router, ffn_in_, rlogits_, nb);
+    bar(d);
     d.run("inkling_route_sig_norm", {rlogits_, w_.vec(w.router_bias), ids_, ew_, nan_},
           InklingRouteParams{n_expert, used, 1e-20f, h_.expert_scale}, n1(nb), n1(1024));
+    bar(d);
     const bool grouped = gemm_ || nb > 1;
-    if (grouped)
+    if (grouped) {
         d.run(moe_group_fast_ ? "moe_group_fast" : "moe_group", {ids_, goff_, perm_, glist_},
               GroupParams{n_expert, slots, gemm_ ? 0u : mvc_.mvg_split}, n1(1), n1(1024));
+        bar(d);
+    }
     const Groups g{goff_, perm_, glist_};
     const MvConfig c = mv_config();
     mv_experts(d, c, w_.mat(w.gate_exps), ffn_in_, gu_, {{slots, ids_, h_.d, used, grouped, {}}, g});
+    bar(d);
     d.run("inkling_situ", {gu_, act_}, InklingSituParams{h_.expert_ff, slots, h_.situ_gate, h_.situ_up},
           n1(ceil_div((uint64_t)slots * h_.expert_ff, 256)), n1(256));
+    bar(d);
     mv_experts(d, c, w_.mat(w.down_exps), act_, eout_, {{slots, ids_, h_.expert_ff, 1, grouped, {}}, g});
+    bar(d);
     d.run("inkling_moe_sum", {eout_, ew_, moe_raw_}, SumParams{h_.d, used, (uint32_t)nb},
           n1(ceil_div((uint64_t)h_.d * (uint32_t)nb, 256)), n1(256));
+    bar(d);
 }
 
 void Pass::attn_inputs(Dispatch& d, const Inkling2Layer& L, const Inkling2Visit& v, int nb) {
@@ -236,11 +275,15 @@ void Pass::attn_inputs(Dispatch& d, const Inkling2Layer& L, const Inkling2Visit&
     const Buf in0 = ain_, in1 = ain_.at(blk_bytes), in2 = ain_.at(2u * blk_bytes);
     if (L.attn_res_query) {
         depth_mix(d, {blocks_, cur_, ain_, L.attn_res_query, n_blocks_, L.local ? 1u : 3u, nb});
-        if (L.local && v.messages) copy(d, in0, in1, d_dim * unb), copy(d, in0, in2, d_dim * unb);
+        if (L.local && v.messages) {
+            bar(d);
+            copy(d, in0, in1, d_dim * unb), copy(d, in0, in2, d_dim * unb);
+        }
     } else {
         copy(d, cur_, in0, d_dim * unb);
         if (!L.local || v.messages) copy(d, cur_, in1, d_dim * unb), copy(d, cur_, in2, d_dim * unb);
     }
+    bar(d);
     if (v.messages) {
         controller(d, L.loop, 0, in0, msgs_, nb);
         controller(d, L.loop, 1, in1, msgs_.at(blk_bytes), nb);
@@ -254,11 +297,13 @@ void Pass::attn_inputs(Dispatch& d, const Inkling2Layer& L, const Inkling2Visit&
             d.run("rms_rows", {in1, in1, nw}, np, n1(nb), n1(256));
             d.run("rms_rows", {in2, in2, nw}, np, n1(nb), n1(256));
         }
+        bar(d);
         return;
     }
     d.run("rms_rows", {in0, in0, w_.vec(L.q_inp_norm)}, np, n1(nb), n1(256));
     d.run("rms_rows", {in1, in1, w_.vec(L.k_inp_norm)}, np, n1(nb), n1(256));
     d.run("rms_rows", {in2, in2, w_.vec(L.v_inp_norm)}, np, n1(nb), n1(256));
+    bar(d);
 }
 
 void Pass::attn_step(Dispatch& d, State& st, const PassIn& in, const Inkling2Layer& L, const Inkling2Visit& v) {
@@ -273,23 +318,34 @@ void Pass::attn_step(Dispatch& d, State& st, const PassIn& in, const Inkling2Lay
     mv(d, w_.mat(L.k), k_in, k_raw_, in.nb);
     mv(d, w_.mat(L.v), v_in, v_raw_, in.nb);
     if (!L.local) mv(d, w_.mat(L.k_conv_proj), k_in, kd_, in.nb), mv(d, w_.mat(L.v_conv_proj), v_in, vd_, in.nb);
-    conv_all(d, st, in, {k_raw_, k_, L.k_conv, L.local ? nullptr : &kd_, &RingState::hist_k, v.slot, nkv * hd, nkv});
-    conv_all(d, st, in, {v_raw_, v_, L.v_conv, L.local ? nullptr : &vd_, &RingState::hist_v, v.slot, nkv * hd, nkv});
+    mv(d, w_.mat(L.gate), in0, gate_, in.nb);
+    bar(d);
+    const ConvOp k_op{k_raw_, k_, L.k_conv, L.local ? nullptr : &kd_, &RingState::hist_k, v.slot, nkv * hd, nkv};
+    const ConvOp v_op{v_raw_, v_, L.v_conv, L.local ? nullptr : &vd_, &RingState::hist_v, v.slot, nkv * hd, nkv};
+    conv_run(d, st, in, k_op);
+    conv_run(d, st, in, v_op);
     const uint32_t gt = L.local ? 0u : 1u;
     d.run("inkling_clip_rows", {q_, w_.vec(L.q_clip), tau_}, InklingClipParams{hd, nh, nb, 1, gt, h_.qk_clip},
           n1((uint64_t)nh * nb), n1(256));
+    d.run("inkling_clip_rows", {r_, w_.vec(L.rel_clip), tau_}, InklingClipParams{h_.rel, nh, nb, 1, gt, h_.rel_clip},
+          n1((uint64_t)nh * nb), n1(256));
+    bar(d);
+    conv_commit(d, st, in, k_op);
+    conv_commit(d, st, in, v_op);
     d.run("inkling_clip_rows", {k_, k_, tau_}, InklingClipParams{hd, nkv, nb, 0, 0, h_.qk_clip}, n1((uint64_t)nkv * nb),
           n1(256));
     d.run("rms_rows", {v_, v_, v_}, NormParams{hd, hd, hd, hd, 0, 1, h_.rms_eps, 1.0f}, n1((uint64_t)nkv * nb),
           n1(256));
-    d.run("inkling_clip_rows", {r_, w_.vec(L.rel_clip), tau_}, InklingClipParams{h_.rel, nh, nb, 1, gt, h_.rel_clip},
-          n1((uint64_t)nh * nb), n1(256));
+    bar(d);
     attend_all(d, st, in, L, v.slot);
-    mv(d, w_.mat(L.gate), in0, gate_, in.nb);
+    bar(d);
     const uint32_t nqo = nh * hd * nb;
     d.run("inkling_mul_sigmoid", {o_, gate_}, nqo, n1(ceil_div(nqo, 256)), n1(256));
+    bar(d);
     mv(d, w_.mat(L.o), o_, attn_raw_, in.nb);
+    bar(d);
     conv_all(d, st, in, {attn_raw_, attn_out_, L.post_conv, nullptr, &RingState::hist_o, v.slot, d_dim, 0});
+    bar(d);
 }
 
 void Pass::set_feat_targets(const std::vector<int64_t>& tl) {
@@ -312,13 +368,19 @@ void Pass::visit(id<MTLComputeCommandEncoder> enc, State& st, const PassIn& in, 
     const Inkling2Layer& L = m_.layers()[v.layer];
     const uint32_t nb = (uint32_t)in.nb, d_dim = h_.d;
     const uint64_t blk_bytes = (uint64_t)cap_ * d_dim * 4;
-    if (vi == h_.loop_start) copy(d, cur_, prelude_, d_dim * nb), prelude_blocks_ = n_blocks_;
+    if (vi == h_.loop_start) {
+        copy(d, cur_, prelude_, d_dim * nb);
+        prelude_blocks_ = n_blocks_;
+        bar(d);
+    }
     if (v.starts_pass) {
         bank_n_ = n_blocks_ > prelude_blocks_ + 1u ? n_blocks_ - (prelude_blocks_ + 1u) : 0u;
         for (uint32_t i = 0; i < bank_n_; i++)
             copy(d, blocks_.at((prelude_blocks_ + 1u + i) * blk_bytes), bank_.at(i * blk_bytes), d_dim * nb);
         copy(d, cur_, bank_out_, d_dim * nb);
+        bar(d);
         copy(d, prelude_, cur_, d_dim * nb);
+        bar(d);
         n_blocks_ = prelude_blocks_;
     }
     if (v.messages) depth_mix(d, {bank_, bank_out_, msgs_, L.loop.msg_query, bank_n_, 4, in.nb});
@@ -330,14 +392,22 @@ void Pass::visit(id<MTLComputeCommandEncoder> enc, State& st, const PassIn& in, 
     } else {
         add(d, attn_out_, cur_, ffn_inp_, d_dim * nb);
     }
+    bar(d);
     depth_mix(d, {blocks_, ffn_inp_, ffn_in_, L.ffn_res_query, n_blocks_, 1, in.nb});
+    bar(d);
     if (v.messages) controller(d, L.loop, 3, ffn_in_, msgs_.at(3u * blk_bytes), in.nb);
     d.run("rms_rows", {ffn_in_, ffn_in_, w_.vec(L.ffn_norm)},
           NormParams{d_dim, d_dim, d_dim, d_dim, 1, 1, h_.rms_eps, 1}, n1(nb), n1(256));
+    bar(d);
     moe(d, L.moe, in.nb);
     conv_all(d, st, in, {moe_raw_, ffn_out_, L.ffn_post_conv, nullptr, &RingState::hist_f, v.slot, d_dim, 0});
+    bar(d);
     add(d, ffn_out_, ffn_inp_, cur_, d_dim * nb);
-    if (!feat_targets_.empty()) capture_feat(d, (int)vi, cur_, in.nb);
+    bar(d);
+    if (!feat_targets_.empty()) {
+        capture_feat(d, (int)vi, cur_, in.nb);
+        bar(d);
+    }
 }
 
 void Pass::softcap(Dispatch& d, const Buf& src, const Buf& dst, int nb) {
@@ -348,12 +418,15 @@ void Pass::softcap(Dispatch& d, const Buf& src, const Buf& dst, int nb) {
 void Pass::finish(id<MTLComputeCommandEncoder> enc, const PassIn& in) {
     Dispatch d{enc, dev_};
     depth_mix(d, {blocks_, cur_, xn_, m_.output_res_query(), n_blocks_, 1, in.nb});
+    bar(d);
     d.run("rms_rows", {xn_, xn_, w_.vec(m_.output_norm())}, NormParams{h_.d, h_.d, h_.d, h_.d, 1, 1, h_.rms_eps, 1.0f},
           n1(in.nb), n1(256));
+    bar(d);
     if (!feat_targets_.empty()) capture_feat(d, (int)sched_.size(), xn_, in.nb);
     if (in.logits.b) {
         const Buf raw = h_.vocab > h_.vocab_real ? logits_pad_ : in.logits;
         mv(d, w_.mat(m_.output()), xn_, raw, in.nb);
+        bar(d);
         softcap(d, raw, in.logits, in.nb);
     }
 }
@@ -362,6 +435,7 @@ void Pass::head(id<MTLComputeCommandEncoder> enc, int t0, int n, const Buf& logi
     Dispatch d{enc, dev_};
     const Buf raw = h_.vocab > h_.vocab_real ? logits_pad_ : logits;
     mv(d, w_.mat(m_.output()), xn_.at((uint64_t)t0 * h_.d * 4), raw, n);
+    bar(d);
     softcap(d, raw, logits, n);
 }
 
