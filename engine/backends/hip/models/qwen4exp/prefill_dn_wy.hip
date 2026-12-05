@@ -308,6 +308,21 @@ __device__ __forceinline__ void wy_state_to_f16(const float8 (&S)[8], half8 (&sf
         for (int e = 0; e < 8; e++) sf[k16][e] = (_Float16)S[k16][e];
 }
 
+__device__ __forceinline__ void wy_scan_update_state(const _Float16* Ktc, const half8 (&dreg)[2], float cdec, int r16,
+                                                     int kh, float8 (&S)[8]) {
+#pragma unroll
+    for (int k16 = 0; k16 < 8; k16++) {
+#pragma unroll
+        for (int e = 0; e < 8; e++) S[k16][e] *= cdec;
+        const _Float16* kr = Ktc + (k16 * 16 + r16) * WY_BT;
+#pragma unroll
+        for (int ti = 0; ti < 2; ti++) {
+            const half8 kv = *reinterpret_cast<const half8*>(kr + ti * 16 + kh);
+            S[k16] = wmma_f16_w32(kv, dreg[ti], S[k16]);
+        }
+    }
+}
+
 // Kernel 2: zero-LDS, zero-barrier recurrent state loop per (V-head j, V-half vh).
 // Each of the 4 waves owns 16 V-cols x all 128 K-rows in float8 S[8], keeping S, sf, and Delta in registers.
 __global__ void __launch_bounds__(WY_SCAN_TPB) k_dn_wy_scan(DnWyArgs a) {
@@ -364,18 +379,7 @@ __global__ void __launch_bounds__(WY_SCAN_TPB) k_dn_wy_scan(DnWyArgs a) {
             for (int e = 0; e < 8; e++) a.raw[(int64_t)(t0 + to * 16 + kh + e) * vd + j * DS + v] = oa[e] * inv_s;
         }
         // 3. S = exp(G[31]) * S + Kt_dec * Delta
-        const float cdec = __expf(G_head[t0 + WY_BT - 1]);
-#pragma unroll
-        for (int k16 = 0; k16 < 8; k16++) {
-#pragma unroll
-            for (int e = 0; e < 8; e++) S[k16][e] *= cdec;
-            const _Float16* kr = Ktc + (k16 * 16 + r16) * WY_BT;
-#pragma unroll
-            for (int ti = 0; ti < 2; ti++) {
-                const half8 kv = *reinterpret_cast<const half8*>(kr + ti * 16 + kh);
-                S[k16] = wmma_f16_w32(kv, dreg[ti], S[k16]);
-            }
-        }
+        wy_scan_update_state(Ktc, dreg, __expf(G_head[t0 + WY_BT - 1]), r16, kh, S);
     }
     wy_store_state(st, kh, S);
 }
