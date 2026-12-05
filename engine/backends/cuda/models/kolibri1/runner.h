@@ -2,6 +2,7 @@
 // 2 dense SwiGLU + 48 MoE (384 experts, top-6 Gate::SigmoidRaw, ungated shared expert), resident & offloaded.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -9,6 +10,7 @@
 #include "backends/cuda/device.h"
 #include "backends/cuda/models/kolibri1/offload.h"
 #include "backends/cuda/models/kolibri1/plan.h"
+#include "backends/cuda/models/kolibri1/prefill.h"
 #include "backends/cuda/models/kolibri1/state.h"
 #include "backends/cuda/models/kolibri1/weights.h"
 #include "core/backend.h"
@@ -21,6 +23,7 @@ struct KolibriScratch {
     DevBuf r, xn, y;  // [BMAX, d]
     DevBuf xq, xm;    // [BMAX, d] int8, [BMAX, d/32] Q8Meta
     DevBuf t_q, t_k, t_v, t_o;
+    DevBuf part_o, part_m, part_l;
     DevBuf qo_q, qo_m;
     DevBuf q_route;                   // [BMAX, kKolibriRouteMax, 72]
     DevBuf pool_mask;                 // [BMAX, max_blk]
@@ -37,18 +40,32 @@ struct KolibriScratch {
 class KolibriRunner {
 public:
     KolibriRunner(const DeviceInfo& dev, const KolibriWeights& w, const Kolibri1Model& m, int64_t max_ctx, int seqs);
+    ~KolibriRunner();
+    KolibriRunner(const KolibriRunner&) = delete;
+    KolibriRunner& operator=(const KolibriRunner&) = delete;
 
     const float* forward(const int* slots, const int* n, int k, const int32_t* tok);
+    void prefill(const int32_t* tokens, int n, std::vector<float>* nll);
+    int prefill_chunk() const { return prefill_ ? prefill_->chunk_size() : 0; }
     void commit(int m);
     void reset();
     void recover();
 
-    void save_state();
-    void load_state();
-    void stash(backend::HostSnap& out) const;
-    size_t stash_bytes() const;
-    void unstash(const backend::HostSnap& in);
-    bool snap_fits(const backend::HostSnap& in) const;
+    void save_state() {
+        slots_[cur_slot_].save_state(stream_.get());
+        stream_.sync();
+    }
+    void load_state() {
+        slots_[cur_slot_].load_state(stream_.get());
+        stream_.sync();
+    }
+    void stash(backend::HostSnap& out) const { slots_[cur_slot_].stash(layout_, out, stream_.get()); }
+    size_t stash_bytes() const { return slots_[cur_slot_].stash_bytes(layout_); }
+    void unstash(const backend::HostSnap& in) {
+        slots_[cur_slot_].unstash(layout_, in, stream_.get());
+        stream_.sync();
+    }
+    bool snap_fits(const backend::HostSnap& in) const { return slots_[cur_slot_].snap_fits(layout_, in); }
 
     int seqs() const { return static_cast<int>(slots_.size()); }
     int slot() const { return cur_slot_; }
@@ -57,13 +74,14 @@ public:
     const KolibriSeqState& at(int s) const { return slots_[s]; }
     const KolibriSeqLayout& layout() const { return layout_; }
     size_t allocated_bytes() const { return alloc_bytes_; }
-    int64_t router_nans() const { return nan_rows_; }
+    int64_t router_nans() const { return nan_rows_ + (prefill_ ? prefill_->router_nans() : 0); }
     bool nan_reported() const { return nan_reported_; }
     const OffloadStats* offload_stats() const { return offload_ ? &offload_->stats() : nullptr; }
 
 private:
     size_t alloc_scratch();
     void run_slot(int slot_idx, const int32_t* tokens, int nb, float* host_logits);
+    void run_slot_kernels(KolibriSeqState& st, int nb);
     void run_layer(KolibriSeqState& st, uint32_t l, int nb);
     void run_sliding(KolibriSeqState& st, const KolibriDevLayer& dl, uint32_t l, int nb);
     void run_sparse(KolibriSeqState& st, const KolibriDevLayer& dl, uint32_t l, int nb);
@@ -81,8 +99,11 @@ private:
     KolibriScratch sc_;
     std::vector<KolibriSeqState> slots_;
     std::unique_ptr<KolibriOffload> offload_;
+    std::unique_ptr<KolibriPrefillEngine> prefill_;
     LayerWorkPlan work_plan_;
-    PinnedBuf h_logits_, h_nan_;
+    PinnedBuf h_logits_, h_nan_, h_step_;
+    std::vector<std::array<cudaGraphExec_t, backend::BMAX + 1>> graphs_;
+    bool use_graph_ = false;
     int cur_slot_ = 0;
     size_t alloc_bytes_ = 0;
     int64_t nan_rows_ = 0;

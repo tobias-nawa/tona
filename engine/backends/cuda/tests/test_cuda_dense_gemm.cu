@@ -14,6 +14,7 @@
 
 #include "backends/cuda/device.h"
 #include "backends/cuda/gemm/dense_gemm.h"
+#include "backends/cuda/kernels/fp8_gemm.h"
 
 namespace {
 
@@ -82,6 +83,42 @@ int check(const Case& c) {
     return !ok;
 }
 
+int check_fp8(int n_tok, int rows, int k) {
+    cudaDeviceProp prop{};
+    cudaGetDeviceProperties(&prop, 0);
+    if (prop.major * 10 + prop.minor < 89) return 0;
+    std::normal_distribution<float> nd(0.f, 1.f);
+    std::vector<__half> wh(static_cast<size_t>(rows) * k), xh(static_cast<size_t>(n_tok) * k);
+    for (__half& v : wh) v = __float2half(nd(rng));
+    for (__half& v : xh) v = __float2half(nd(rng));
+    DevBuf dw = upload(wh), dx = upload(xh);
+    DevBuf dx8(static_cast<size_t>(n_tok) * k), dw8(static_cast<size_t>(rows) * k);
+    DevBuf dsx(static_cast<size_t>(n_tok) * 4), dsw(static_cast<size_t>(rows) * 4);
+    DevBuf dy(static_cast<size_t>(n_tok) * rows * 4);
+    launch_f16_to_fp8_rows(dx.as<__half>(), dx8.as<uint8_t>(), dsx.as<float>(), n_tok, k, nullptr);
+    launch_f16_to_fp8_rows(dw.as<__half>(), dw8.as<uint8_t>(), dsw.as<float>(), rows, k, nullptr);
+    launch_fp8_gemm(
+        {dx8.as<uint8_t>(), dsx.as<float>(), dw8.as<uint8_t>(), dsw.as<float>(), dy.as<float>(), n_tok, rows, k},
+        nullptr);
+    cuda_check(cudaDeviceSynchronize(), "fp8_gemm");
+    std::vector<float> y(static_cast<size_t>(n_tok) * rows);
+    cuda_check(cudaMemcpy(y.data(), dy.raw(), y.size() * 4, cudaMemcpyDeviceToHost), "fp8 dl");
+    double worst = 0;
+    for (int t = 0; t < n_tok; ++t)
+        for (int r = 0; r < rows; ++r) {
+            double acc = 0, mag = 0;
+            for (int i = 0; i < k; ++i) {
+                const double p = static_cast<double>(__half2float(wh[static_cast<size_t>(r) * k + i])) *
+                                 __half2float(xh[static_cast<size_t>(t) * k + i]);
+                acc += p, mag += std::fabs(p);
+            }
+            worst = std::max(worst, std::fabs(y[static_cast<size_t>(t) * rows + r] - acc) / (mag + 1e-30));
+        }
+    const bool ok = worst < 0.03;
+    std::printf("fp8 tokens %3d rows %3d k %3d: worst rel %.2e%s\n", n_tok, rows, k, worst, ok ? "" : "  FAILED");
+    return !ok;
+}
+
 }  // namespace
 
 int main() {
@@ -91,6 +128,8 @@ int main() {
                              Case{type, 33, 130, 64}, Case{type, 64, 96, 1024}, Case{type, 65, 65, 192},
                              Case{type, 130, 257, 320}, Case{type, 300, 96, 1000}, Case{type, 19, 41, 100}})
             fails += check(c);
+    for (const Case c : {Case{1, 32, 64, 128}, Case{1, 130, 257, 256}, Case{1, 256, 512, 512}})
+        fails += check_fp8(c.n_tok, c.rows, c.k);
     std::printf(fails ? "test_cuda_dense_gemm: %d FAILED\n" : "test_cuda_dense_gemm: ok\n", fails);
     return fails ? 1 : 0;
 }

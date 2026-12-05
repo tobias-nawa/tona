@@ -44,4 +44,35 @@ __device__ __forceinline__ void decode_sub_q8<19>(const uint8_t* row, int sub, D
     o.b_lo = o.b_hi = __fmul_rn(s, (qh & 0x8000u) ? -0.125f : 0.125f);
 }
 
+// IQ1_M (type 29): 56 bytes per 256 weights = 32B qs + 16B qh + 8B scales.
+// Exact folding: dl * (grid +- 1/8) = (dl / 8) * (8 * grid +- 1) in signed int8 ({-9,-7,-1,+1,+7,+9}), zero offset.
+__device__ __forceinline__ int32_t iq1m_scale8_add(uint32_t g32, bool neg) {
+    const uint32_t s = (g32 << 3) & 0xF8F8F8F8u;
+    return static_cast<int32_t>(__vadd4(s, neg ? 0xFFFFFFFFu : 0x01010101u));
+}
+
+template <>
+__device__ __forceinline__ void decode_sub_q8<29>(const uint8_t* row, int sub, Dec32& o) {
+    const uint8_t* b = row + (sub >> 3) * 56;
+    const int ib = sub & 7;
+    const uint32_t qs = ld_u32_a2(b + 4 * ib);
+    const uint32_t qh = ld_u16(b + 32 + 2 * ib);
+    const uint32_t s0 = ld_u16(b + 48), s1 = ld_u16(b + 50), s2 = ld_u16(b + 52), s3 = ld_u16(b + 54);
+    const uint16_t d16 =
+        static_cast<uint16_t>((s0 >> 12) | ((s1 >> 8) & 0x00F0u) | ((s2 >> 4) & 0x0F00u) | (s3 & 0xF000u));
+    const float d = __fmul_rn(fp16_bits_to_f32(d16), 0.125f);
+    const uint32_t sc = ld_u16(b + 48 + 2 * (ib >> 1)) >> (6 * (ib & 1));
+    o.s_lo = __fmul_rn(d, static_cast<float>(1 + 2 * static_cast<int>(sc & 7u)));
+    o.s_hi = __fmul_rn(d, static_cast<float>(1 + 2 * static_cast<int>((sc >> 3) & 7u)));
+    const uint32_t idx[4] = {(qs & 0xFFu) | ((qh << 8) & 0x700u), ((qs >> 8) & 0xFFu) | ((qh << 4) & 0x700u),
+                             ((qs >> 16) & 0xFFu) | (qh & 0x700u), ((qs >> 24) & 0xFFu) | ((qh >> 4) & 0x700u)};
+    const bool neg[4] = {(qh & 0x0008u) != 0, (qh & 0x0080u) != 0, (qh & 0x0800u) != 0, (qh & 0x8000u) != 0};
+#pragma unroll
+    for (int l = 0; l < 4; ++l) {
+        const uint64_t g = __ldg(&c_iq1s_grid.v[idx[l]]);
+        o.w[2 * l] = iq1m_scale8_add(static_cast<uint32_t>(g), neg[l]);
+        o.w[2 * l + 1] = iq1m_scale8_add(static_cast<uint32_t>(g >> 32), neg[l]);
+    }
+}
+
 }  // namespace tona::cuda::kern

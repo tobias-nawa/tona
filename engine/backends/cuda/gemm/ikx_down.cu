@@ -6,7 +6,8 @@
 namespace tona::cuda {
 
 bool ikx_launch_scatter(uint32_t type, int bm, const IkxArgs& a, int n_tasks, cudaStream_t st) {
-    return ikx_launch_any<kIkxScatter, 8, 12, 13, 14, 16, 18, 20, 21, 22, 23, 40, 42>(type, bm, a, n_tasks, st);
+    return ikx_launch_any<kIkxScatter, 8, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 29, 40, 42>(type, bm, a, n_tasks,
+                                                                                                  st);
 }
 
 }  // namespace tona::cuda

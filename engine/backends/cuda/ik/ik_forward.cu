@@ -4,6 +4,7 @@
 #include <cstring>
 #include <stdexcept>
 
+#include "backends/cuda/gemm/dense_gemm.h"
 #include "backends/cuda/ik/ik_impl.h"
 #include "backends/cuda/kernels/ik_gemm.h"
 
@@ -30,6 +31,12 @@ IkForward::Impl::Impl(const Inkling2LoopModel& model, int64_t max_ctx_, int max_
     row_part_buf.alloc(4 * kIkRowPartFloats * sizeof(float));
     use_graph = !env::flag("TONA_IK_GRAPH_OFF");
     max_pass = (int)std::clamp<int64_t>(env::integer("TONA_IK_MAX_PASS", max_pass), 8, kIkWidestPass);  // test switch
+    use_fp8_dense = dense_fp8_enabled() && (vram_experts < 0 || vram_experts >= (int)h.n_expert);
+    if (use_fp8_dense) {
+        fp8_max_k_ = std::max<size_t>(h.d, static_cast<size_t>(h.n_head) * h.head_dim);
+        fp8_x8_.alloc(4 * static_cast<size_t>(max_pass) * fp8_max_k_);
+        fp8_sx_.alloc(4 * static_cast<size_t>(max_pass) * sizeof(float));
+    }
     ring_len = (int)h.window + max_pass;  // the window plus the widest pass
     blocks.resize(kBlockPool);
     bank.resize(kBankPool);
@@ -55,8 +62,7 @@ IkForward::Impl::Impl(const Inkling2LoopModel& model, int64_t max_ctx_, int max_
 
 // Partial sums of the split-K row GEMMs: one region per stream (the main one and the three side ones run side by side)
 float* IkForward::Impl::row_part(cudaStream_t s) {
-    const int slot = s == side[0] ? 1 : s == side[1] ? 2 : s == side[2] ? 3 : 0;
-    return row_part_buf.as<float>() + slot * kIkRowPartFloats;
+    return row_part_buf.as<float>() + stream_slot(s) * kIkRowPartFloats;
 }
 
 void IkForward::Impl::fork() {

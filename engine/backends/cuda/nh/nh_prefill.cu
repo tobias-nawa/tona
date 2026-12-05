@@ -163,7 +163,8 @@ NhPrefillEngine::~NhPrefillEngine() {
 }
 
 void NhPrefillEngine::gemm_raw(const RawMat& rm, const __half* x_f16, float* y_f32, int m_tok, cudaStream_t st) {
-    dense_gemm({rm.type, rm.ptr, rm.row_bytes, rm.out_rows, rm.k}, x_f16, y_f32, m_tok, st, m_.w_f16);
+    dense_gemm_fp8({rm.type, rm.ptr, rm.row_bytes, rm.out_rows, rm.k}, x_f16, y_f32, m_tok, st,
+                   {m_.w_f16, w_f16_elems_ * sizeof(__half), chunk_size_});
 }
 
 void NhPrefillEngine::gemm_mat(const DevMat& mat, const __half* x_f16, float* y_f32, int m_tok, cudaStream_t st) {

@@ -12,7 +12,7 @@
 
 namespace tona::cuda::kolibri {
 
-constexpr size_t kKolibriScratchBytes = 64ull * 1024 * 1024;  // runner scratch + offload staging
+constexpr size_t kKolibriScratchBytes = 384ull * 1024 * 1024;  // decode + batched prefill scratch + offload staging
 
 struct KolibriSeqLayout {
     uint32_t n_window = 0;
