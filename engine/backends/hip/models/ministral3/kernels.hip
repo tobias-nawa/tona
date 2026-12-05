@@ -11,20 +11,24 @@ __device__ __forceinline__ float wave_sum(float v) {
     return v;
 }
 
-__device__ __forceinline__ float block_sum_128(float v, float* smem) {
-    const int tid = threadIdx.x;
-    v = wave_sum(v);
-    if ((tid & 31) == 0) smem[tid >> 5] = v;
-    __syncthreads();
-    if (tid == 0) smem[0] = smem[0] + smem[1] + smem[2] + smem[3];
-    __syncthreads();
-    return smem[0];
+__device__ __forceinline__ float wave_max(float v) {
+    for (int off = 16; off > 0; off >>= 1) v = fmaxf(v, __shfl_xor(v, off, 32));
+    return v;
+}
+
+__device__ __forceinline__ void wave_quantize_32(float v, int64_t idx, int lane, int8_t* q, Q8Meta* meta) {
+    const float d = wave_max(fabsf(v)) / 127.0f;
+    const int qi = d > 0.0f ? (int)rintf(v / d) : 0;
+    int s = qi;
+    for (int off = 8; off > 0; off >>= 1) s += __shfl_xor(s, off, 32);
+    q[idx] = (int8_t)qi;
+    if (lane == 0) meta[idx / 32].d = d, meta[idx / 32].s0 = (int16_t)s;
+    if (lane == 16) meta[idx / 32].s1 = (int16_t)s;
 }
 
 __global__ void k_m3_rmsnorm(const float* x, const float* w, float* y, _Float16* y16, int d, float eps) {
     __shared__ float smem[8];
-    const int row = blockIdx.x;
-    const int tid = threadIdx.x;
+    const int row = blockIdx.x, tid = threadIdx.x;
     const float* xr = x + (int64_t)row * d;
     float* yr = y + (int64_t)row * d;
     _Float16* yr16 = y16 ? y16 + (int64_t)row * d : nullptr;
@@ -47,11 +51,47 @@ __global__ void k_m3_rmsnorm(const float* x, const float* w, float* y, _Float16*
     }
 }
 
+// Single-token fused (optional residual add) + RMSNorm + Q8 quantization: 1 launch instead of 3, wave-aligned blocks
+// of 32 so quantization uses warp shuffles with zero extra LDS.
+__global__ void k_m3_rmsnorm_q8(FuseNormQ8Args a) {
+    __shared__ float smem[8];
+    const int tid = threadIdx.x, lane = tid & 31, wv = tid >> 5, nw = blockDim.x >> 5;
+    const int nblk = a.d >> 5;
+    float ss = 0.0f;
+    if (a.add_y) {
+        for (int blk = wv; blk < nblk; blk += nw) {
+            const int i = (blk << 5) + lane;
+            const float xv = a.x[i] + a.add_y[i];
+            a.x[i] = xv;
+            ss += xv * xv;
+        }
+    } else {
+        for (int blk = wv; blk < nblk; blk += nw) {
+            const float xv = a.x[(blk << 5) + lane];
+            ss += xv * xv;
+        }
+    }
+    ss = wave_sum(ss);
+    if (lane == 0) smem[wv] = ss;
+    __syncthreads();
+    if (tid == 0) {
+        float tot = 0.0f;
+        for (int k = 0; k < nw; ++k) tot += smem[k];
+        smem[0] = rsqrtf(tot / (float)a.d + a.eps);
+    }
+    __syncthreads();
+    const float sc = smem[0];
+    for (int blk = wv; blk < nblk; blk += nw) {
+        const int i = (blk << 5) + lane;
+        const float val = a.x[i] * sc * a.w[i];
+        if (a.y) a.y[i] = val;
+        wave_quantize_32(val, i, lane, a.xq, a.xm);
+    }
+}
+
 __global__ void k_m3_rope_kv(RopeKvArgs a) {
-    const int h = blockIdx.x;
-    const int t = blockIdx.y;
-    const int i = threadIdx.x;  // 0 .. hd/2 - 1
-    const int64_t pos = a.pos0 + t;
+    const int h = blockIdx.x, t = blockIdx.y, i = threadIdx.x;  // 0 .. hd/2 - 1
+    const int64_t pos = (a.pos_dev ? *a.pos_dev : a.pos0) + t;
     const int half = a.n_rot / 2;
     const bool is_q = h < a.nh;
     float q_scale = 1.0f;
@@ -63,14 +103,11 @@ __global__ void k_m3_rope_kv(RopeKvArgs a) {
         float* qp = a.q + ((int64_t)t * a.nh + h) * a.hd;
         if (i < half) {
             const double ang = (double)pos * a.inv_freq[i];
-            const float c = (float)cos(ang) * q_scale;
-            const float s = (float)sin(ang) * q_scale;
+            const float c = (float)cos(ang) * q_scale, s = (float)sin(ang) * q_scale;
             const float x0 = qp[2 * i], x1 = qp[2 * i + 1];
-            qp[2 * i] = x0 * c - x1 * s;
-            qp[2 * i + 1] = x0 * s + x1 * c;
+            qp[2 * i] = x0 * c - x1 * s, qp[2 * i + 1] = x0 * s + x1 * c;
         } else if (2 * i + 1 < a.hd) {
-            qp[2 * i] *= q_scale;
-            qp[2 * i + 1] *= q_scale;
+            qp[2 * i] *= q_scale, qp[2 * i + 1] *= q_scale;
         }
         return;
     }
@@ -81,100 +118,14 @@ __global__ void k_m3_rope_kv(RopeKvArgs a) {
     _Float16* vdst = a.vc + (pos * a.nkv + kh) * a.hd;
     if (i < half) {
         const double ang = (double)pos * a.inv_freq[i];
-        const float c = (float)cos(ang);
-        const float s = (float)sin(ang);
+        const float c = (float)cos(ang), s = (float)sin(ang);
         const float x0 = kp[2 * i], x1 = kp[2 * i + 1];
-        const float r0 = x0 * c - x1 * s;
-        const float r1 = x0 * s + x1 * c;
-        kdst[2 * i] = (_Float16)r0;
-        kdst[2 * i + 1] = (_Float16)r1;
+        kdst[2 * i] = (_Float16)(x0 * c - x1 * s);
+        kdst[2 * i + 1] = (_Float16)(x0 * s + x1 * c);
     } else if (2 * i + 1 < a.hd) {
-        kdst[2 * i] = (_Float16)kp[2 * i];
-        kdst[2 * i + 1] = (_Float16)kp[2 * i + 1];
+        kdst[2 * i] = (_Float16)kp[2 * i], kdst[2 * i + 1] = (_Float16)kp[2 * i + 1];
     }
-    if (2 * i + 1 < a.hd) {
-        vdst[2 * i] = (_Float16)vp[2 * i];
-        vdst[2 * i + 1] = (_Float16)vp[2 * i + 1];
-    }
-}
-
-__global__ void k_m3_attn_decode_s1(AttnArgs a) {
-    __shared__ float qs[128];
-    __shared__ float red[4];
-    const int qh = blockIdx.x, sp = blockIdx.y, d = threadIdx.x;
-    const int kvh = qh / (a.nh / a.nkv);
-    const float scale = rsqrtf((float)a.hd);
-    qs[d] = (d < a.hd) ? a.q[(int64_t)qh * a.hd + d] * scale : 0.0f;
-    __syncthreads();
-    const int64_t seq = a.pos0 + 1;
-    const int64_t chunk = (seq + a.splits - 1) / a.splits;
-    const int64_t p0 = sp * chunk;
-    const int64_t p1 = (p0 + chunk < seq) ? (p0 + chunk) : seq;
-    float mx = -INFINITY, sum = 0.0f, acc = 0.0f;
-    for (int64_t p = p0; p < p1; ++p) {
-        const int64_t off = (p * a.nkv + kvh) * a.hd + d;
-        const float kv = (d < a.hd) ? (float)a.kc[off] : 0.0f;
-        const float dot = block_sum_128(qs[d] * kv, red);
-        const float nm = fmaxf(mx, dot);
-        const float os = expf(mx - nm), cs = expf(dot - nm);
-        const float vv = (d < a.hd) ? (float)a.vc[off] : 0.0f;
-        acc = acc * os + cs * vv;
-        sum = sum * os + cs;
-        mx = nm;
-    }
-    if (a.splits == 1) {
-        if (d < a.hd) a.out[(int64_t)qh * a.hd + d] = sum > 0.0f ? acc / sum : 0.0f;
-        return;
-    }
-    const int64_t pidx = (int64_t)qh * a.splits + sp;
-    if (d < a.hd) a.part_o[pidx * a.hd + d] = acc;
-    if (d == 0) a.part_m[pidx] = mx, a.part_s[pidx] = sum;
-}
-
-__global__ void k_m3_attn_decode_s2(AttnArgs a) {
-    const int qh = blockIdx.x, d = threadIdx.x;
-    if (d >= a.hd) return;
-    const int64_t base = (int64_t)qh * a.splits;
-    float mx = -INFINITY;
-    for (int sp = 0; sp < a.splits; ++sp) mx = fmaxf(mx, a.part_m[base + sp]);
-    float sum = 0.0f, acc = 0.0f;
-    for (int sp = 0; sp < a.splits; ++sp) {
-        const float s = a.part_s[base + sp];
-        if (s <= 0.0f) continue;
-        const float w = expf(a.part_m[base + sp] - mx);
-        acc += w * a.part_o[(base + sp) * a.hd + d];
-        sum += w * s;
-    }
-    a.out[(int64_t)qh * a.hd + d] = sum > 0.0f ? acc / sum : 0.0f;
-}
-
-__global__ void k_m3_attn_prefill(AttnArgs a) {
-    __shared__ float qs[128];
-    __shared__ float red[4];
-    const int qh = blockIdx.x, t = blockIdx.y, d = threadIdx.x;
-    const int kvh = qh / (a.nh / a.nkv);
-    const float scale = rsqrtf((float)a.hd);
-    const int64_t qoff = ((int64_t)t * a.nh + qh) * a.hd + d;
-    qs[d] = (d < a.hd) ? a.q[qoff] * scale : 0.0f;
-    __syncthreads();
-    const int64_t seq = a.pos0 + t + 1;
-    float mx = -INFINITY, sum = 0.0f, acc = 0.0f;
-    for (int64_t p = 0; p < seq; ++p) {
-        const int64_t off = (p * a.nkv + kvh) * a.hd + d;
-        const float kv = (d < a.hd) ? (float)a.kc[off] : 0.0f;
-        const float dot = block_sum_128(qs[d] * kv, red);
-        const float nm = fmaxf(mx, dot);
-        const float os = expf(mx - nm), cs = expf(dot - nm);
-        const float vv = (d < a.hd) ? (float)a.vc[off] : 0.0f;
-        acc = acc * os + cs * vv;
-        sum = sum * os + cs;
-        mx = nm;
-    }
-    if (d < a.hd) {
-        const float val = sum > 0.0f ? acc / sum : 0.0f;
-        a.out[qoff] = val;
-        if (a.out16) a.out16[qoff] = (_Float16)val;
-    }
+    if (2 * i + 1 < a.hd) vdst[2 * i] = (_Float16)vp[2 * i], vdst[2 * i + 1] = (_Float16)vp[2 * i + 1];
 }
 
 __global__ void k_m3_swiglu(const float* g, const float* u, float* y, _Float16* y16, int64_t n) {
@@ -184,6 +135,28 @@ __global__ void k_m3_swiglu(const float* g, const float* u, float* y, _Float16* 
     const float val = (gv / (1.0f + expf(-gv))) * u[i];
     y[i] = val;
     if (y16) y16[i] = (_Float16)val;
+}
+
+__global__ void k_m3_swiglu_q8(const float* g, const float* u, float* y, int8_t* xq, Q8Meta* xm, int64_t n) {
+    const int64_t i = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
+    const int lane = threadIdx.x & 31;
+    const float gv = i < n ? g[i] : 0.0f;
+    const float val = i < n ? (gv / (1.0f + expf(-gv))) * u[i] : 0.0f;
+    if (y && i < n) y[i] = val;
+    if (i < n) wave_quantize_32(val, i, lane, xq, xm);
+}
+
+// Wide prefill SwiGLU reading merged gate+up output [nt][2 * ff] produced by one fused gemm_q call.
+__global__ void k_m3_swiglu_gu_wide(const float* gu, float* y, _Float16* y16, int nt, int ff) {
+    const int64_t idx = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
+    const int64_t total = (int64_t)nt * ff;
+    if (idx >= total) return;
+    const int64_t t = idx / ff, j = idx % ff;
+    const float* row = gu + t * (2 * (int64_t)ff);
+    const float gv = row[j];
+    const float val = (gv / (1.0f + expf(-gv))) * row[ff + j];
+    if (y) y[idx] = val;
+    if (y16) y16[idx] = (_Float16)val;
 }
 
 __global__ void k_m3_add(float* x, const float* y, int64_t n) {
@@ -197,20 +170,24 @@ void launch_rmsnorm(const RmsNormArgs& a, hipStream_t st) {
     k_m3_rmsnorm<<<a.nt, 256, 0, st>>>(a.x, a.w, a.y, a.y16, a.d, a.eps);
 }
 
+void launch_rmsnorm_q8(const FuseNormQ8Args& a, hipStream_t st) { k_m3_rmsnorm_q8<<<1, 256, 0, st>>>(a); }
+
 void launch_rope_kv(const RopeKvArgs& a, hipStream_t st) {
     const int threads = (a.hd + 1) / 2;
     k_m3_rope_kv<<<dim3(a.nh + a.nkv, a.nt), threads, 0, st>>>(a);
 }
 
-void launch_attn_decode(const AttnArgs& a, hipStream_t st) {
-    k_m3_attn_decode_s1<<<dim3(a.nh, a.splits), 128, 0, st>>>(a);
-    if (a.splits > 1) k_m3_attn_decode_s2<<<a.nh, 128, 0, st>>>(a);
-}
-
-void launch_attn_prefill(const AttnArgs& a, hipStream_t st) { k_m3_attn_prefill<<<dim3(a.nh, a.nt), 128, 0, st>>>(a); }
-
 void launch_swiglu(const float* g, const float* u, float* y, _Float16* y16, int64_t n, hipStream_t st) {
     k_m3_swiglu<<<(unsigned)((n + 255) / 256), 256, 0, st>>>(g, u, y, y16, n);
+}
+
+void launch_swiglu_q8(const float* g, const float* u, float* y, Q8Vec q8, int64_t n, hipStream_t st) {
+    k_m3_swiglu_q8<<<(unsigned)((n + 255) / 256), 256, 0, st>>>(g, u, y, q8.q, q8.meta, n);
+}
+
+void launch_swiglu_gu_wide(const float* gu, float* y, _Float16* y16, int nt, int ff, hipStream_t st) {
+    const int64_t total = (int64_t)nt * ff;
+    k_m3_swiglu_gu_wide<<<(unsigned)((total + 255) / 256), 256, 0, st>>>(gu, y, y16, nt, ff);
 }
 
 void launch_add(float* x, const float* y, int64_t n, hipStream_t st) {
