@@ -22,8 +22,27 @@ kernel void rms_rows(device const float* x [[buffer(0)]], device float* y [[buff
                      uint row [[threadgroup_position_in_grid]], uint tid [[thread_index_in_threadgroup]],
                      uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
     threadgroup float tmp[8];
-    device const float* xr = x + row * P.in_stride;
-    device float* yr = y + row * P.out_stride;
+    device const float* xr = x + ulong(row) * P.in_stride;
+    device float* yr = y + ulong(row) * P.out_stride;
+    if ((P.n & 3u) == 0u && (P.in_stride & 3u) == 0u && (P.out_stride & 3u) == 0u &&
+        (!P.use_w || (P.w_stride & 3u) == 0u) && P.n <= 8192u) {
+        const uint n4 = P.n >> 2;
+        device const float4* x4 = (device const float4*)xr;
+        device float4* y4 = (device float4*)yr;
+        device const float4* w4 = P.use_w ? (device const float4*)(w + ulong(row % P.w_rows) * P.w_stride) : nullptr;
+        float4 rv[8];
+        float ss = 0.f;
+        uint cnt = 0;
+        for (uint i = tid; i < n4; i += 256, ++cnt) {
+            const float4 v = x4[i];
+            rv[cnt] = v;
+            ss += dot(v, v);
+        }
+        ss = tg_sum(ss, tmp, tid, sg, lane);
+        const float sp = rsqrt(ss / float(P.n) + P.eps) * P.post;
+        for (uint i = tid, c = 0; i < n4; i += 256, ++c) y4[i] = rv[c] * (P.use_w ? w4[i] * sp : float4(sp));
+        return;
+    }
     float ss = 0.f;
     for (uint i = tid; i < P.n; i += 256) ss += xr[i] * xr[i];
     ss = tg_sum(ss, tmp, tid, sg, lane);
@@ -32,16 +51,37 @@ kernel void rms_rows(device const float* x [[buffer(0)]], device float* y [[buff
         yr[i] = xr[i] * scale * (P.use_w ? w[(row % P.w_rows) * P.w_stride + i] : 1.0f) * P.post;
 }
 
-// Fused residual add + RMSNorm (bit-identical to add_rows + rms_rows for any batch size, llama.cpp #33217)
+// Fused residual add + RMSNorm (vectorized float4 with register cache for n <= 8192, llama.cpp #33217)
 kernel void add_rms_rows(device float* R [[buffer(0)]], device const float* a [[buffer(1)]],
                          device float* y [[buffer(2)]], device const float* w [[buffer(3)]],
                          constant NormParams& P [[buffer(4)]], uint row [[threadgroup_position_in_grid]],
                          uint tid [[thread_index_in_threadgroup]], uint sg [[simdgroup_index_in_threadgroup]],
                          uint lane [[thread_index_in_simdgroup]]) {
     threadgroup float tmp[8];
-    device float* Rr = R + row * P.in_stride;
-    device const float* ar = a + row * P.in_stride;
-    device float* yr = y + row * P.out_stride;
+    device float* Rr = R + ulong(row) * P.in_stride;
+    device const float* ar = a + ulong(row) * P.in_stride;
+    device float* yr = y + ulong(row) * P.out_stride;
+    if ((P.n & 3u) == 0u && (P.in_stride & 3u) == 0u && (P.out_stride & 3u) == 0u &&
+        (!P.use_w || (P.w_stride & 3u) == 0u) && P.n <= 8192u) {
+        const uint n4 = P.n >> 2;
+        device float4* R4 = (device float4*)Rr;
+        device const float4* a4 = (device const float4*)ar;
+        device float4* y4 = (device float4*)yr;
+        device const float4* w4 = P.use_w ? (device const float4*)(w + ulong(row % P.w_rows) * P.w_stride) : nullptr;
+        float4 rv[8];
+        float ss = 0.f;
+        uint cnt = 0;
+        for (uint i = tid; i < n4; i += 256, ++cnt) {
+            const float4 r = R4[i] + a4[i];
+            R4[i] = r;
+            rv[cnt] = r;
+            ss += dot(r, r);
+        }
+        ss = tg_sum(ss, tmp, tid, sg, lane);
+        const float sp = rsqrt(ss / float(P.n) + P.eps) * P.post;
+        for (uint i = tid, c = 0; i < n4; i += 256, ++c) y4[i] = rv[c] * (P.use_w ? w4[i] * sp : float4(sp));
+        return;
+    }
     float ss = 0.f;
     for (uint i = tid; i < P.n; i += 256) {
         const float r = Rr[i] + ar[i];

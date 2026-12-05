@@ -82,18 +82,22 @@ static inline void store_tok_acc_dyn(device float* out, thread const AttnTokAcc&
     if (lane == 0) out[hd] = st.m, out[hd + 1] = st.l;
 }
 
-// 4-cell blocked online softmax step for B tokens on aligned cells [c_blk, c_blk + 4) (identical for B = 1 and B > 1)
+// 4-cell blocked online softmax step for B tokens on aligned cells [c_blk, c_blk + 4) (identical for B = 1 and B > 1).
+// Preloads all 4 K rows and all 4 V rows into registers before reduction/accumulation for 4x memory-level parallelism.
 template <int B, bool TWO, bool FP16>
 static inline void attend_bk4(thread AttnTokAcc (&st)[B], device const void* kc, device const void* vc,
                               constant AttnGParams& P, uint3 c_kvh_lane) {
     const uint c_blk = c_kvh_lane.x, kvh = c_kvh_lane.y, lane = c_kvh_lane.z;
+    float4 k0[4], k1[4];
+    for (uint k = 0; k < 4; ++k) {
+        k1[k] = float4(0.f);
+        load_kv_half<FP16, TWO>(kc, (ulong(c_blk + k) * P.nkv + kvh) * P.hd, lane, k0[k], k1[k]);
+    }
     float sc[B][4];
     for (uint k = 0; k < 4; ++k) {
-        float4 k0, k1 = float4(0.f);
-        load_kv_half<FP16, TWO>(kc, (ulong(c_blk + k) * P.nkv + kvh) * P.hd, lane, k0, k1);
         for (int b = 0; b < B; ++b) {
-            float d = dot(st[b].q0, k0);
-            if (TWO) d += dot(st[b].q1, k1);
+            float d = dot(st[b].q0, k0[k]);
+            if (TWO) d += dot(st[b].q1, k1[k]);
             sc[b][k] = simd_sum(d);
         }
     }
@@ -113,12 +117,15 @@ static inline void attend_bk4(thread AttnTokAcc (&st)[B], device const void* kc,
             st[b].l += pk;
         }
     }
+    float4 v0[4], v1[4];
     for (uint k = 0; k < 4; ++k) {
-        float4 v0, v1 = float4(0.f);
-        load_kv_half<FP16, TWO>(vc, (ulong(c_blk + k) * P.nkv + kvh) * P.hd, lane, v0, v1);
+        v1[k] = float4(0.f);
+        load_kv_half<FP16, TWO>(vc, (ulong(c_blk + k) * P.nkv + kvh) * P.hd, lane, v0[k], v1[k]);
+    }
+    for (uint k = 0; k < 4; ++k) {
         for (int b = 0; b < B; ++b) {
-            st[b].a0 += p4[b][k] * v0;
-            if (TWO) st[b].a1 += p4[b][k] * v1;
+            st[b].a0 += p4[b][k] * v0[k];
+            if (TWO) st[b].a1 += p4[b][k] * v1[k];
         }
     }
 }
