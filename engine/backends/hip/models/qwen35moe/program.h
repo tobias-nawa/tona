@@ -5,6 +5,7 @@
 // filled here while the decode program is built.
 #pragma once
 
+#include <utility>
 #include <vector>
 
 #include "backends/hip/runtime/arch_program.h"
@@ -68,7 +69,7 @@ private:
     void head();
     // TONA_TAP_OUT: a copy step of the residual into the next tap buffer (gpu/mega_tap.h); nothing without the variable
     void tap();
-    const void* router_weights(uint32_t l);
+    std::pair<const void*, uint32_t> router_weights(uint32_t l);
     void layer_router(uint32_t l, const Qwen35Layer& S, PfLayer& F);
     void shared(uint32_t l);
     void shared_matvecs(const MoeWeights& S, PfLayer& F);
@@ -102,7 +103,7 @@ private:
     Bufs b_;
     Qwen35PfRes* res_ = nullptr;  // the norm gains recorded for the prefill (prefill.h)
     MtpState mt_;
-    std::vector<const void*> router_dev_;
+    std::vector<std::pair<const void*, uint32_t>> router_dev_;
     size_t kv_allocated_ = 0;  // KV buffers allocated so far (attention layers, then the MTP layer)
     size_t kv_main_ = 0;       // attention layers of the trunk
 };

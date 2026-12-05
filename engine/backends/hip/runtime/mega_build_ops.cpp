@@ -1,8 +1,14 @@
 // Building blocks of the op programs that every architecture uses: matvec phases and ops.
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <string_view>
+
 #include "backends/hip/kernels/mega_ops.h"
 #include "backends/hip/runtime/mega_build.h"
 #include "backends/hip/runtime/mega_util.h"
 #include "base/env.h"
+#include "gguf/quant.h"
 
 namespace tona::gpu {
 
@@ -78,6 +84,62 @@ void ProgramBuilder::group(const Mv& mv, int64_t slot_bytes, int64_t x_e, int64_
 PfW ProgramBuilder::pw(const TensorInfo& t, const void* w) const {
     const int64_t in = (int64_t)t.dims[0];
     return PfW{g_.weight_type(t, w), in, (int64_t)t.elements() / in, w};
+}
+
+namespace {
+
+bool pack_router_f16(const TensorInfo& t, std::vector<uint16_t>& out) {
+    const size_t n = t.elements();
+    out.resize(n);
+    for (size_t i = 0; i < n; ++i) {
+        float v = 0.0f;
+        std::memcpy(&v, t.data + i * sizeof(float), sizeof(float));
+        if (!std::isfinite(v) || std::fabs(v) > 65504.0f) return false;
+        out[i] = tona::fp32_to_fp16(v);
+    }
+    return true;
+}
+
+bool pack_router_q8(const TensorInfo& t, std::vector<uint8_t>& out) {
+    const size_t n = t.elements();
+    if (n % 32 != 0 || t.dims[0] % 32 != 0) return false;
+    const size_t nb = n / 32;
+    out.resize(nb * 34);
+    for (size_t b = 0; b < nb; ++b) {
+        float vals[32], amax = 0.0f;
+        std::memcpy(vals, t.data + b * 32 * sizeof(float), sizeof(vals));
+        for (float v : vals) {
+            if (!std::isfinite(v)) return false;
+            amax = std::max(amax, std::fabs(v));
+        }
+        const uint16_t dh = tona::fp32_to_fp16(amax / 127.0f);
+        const float d = tona::fp16_to_fp32(dh);
+        const float inv = d > 0.0f ? 1.0f / d : 0.0f;
+        uint8_t* dst = out.data() + b * 34;
+        std::memcpy(dst, &dh, 2);
+        for (int j = 0; j < 32; ++j)
+            dst[2 + j] = (uint8_t)(int8_t)std::clamp<int>((int)std::lround(vals[j] * inv), -127, 127);
+    }
+    return true;
+}
+
+}  // namespace
+
+std::pair<const void*, uint32_t> ProgramBuilder::upload_router(const TensorInfo& t, uint32_t default_type) {
+    uint32_t want = default_type;
+    if (const char* env_q = env::text("TONA_ROUTER_QUANT")) {
+        const std::string_view mode(env_q);
+        want = mode == "q8" ? 8u : mode == "f16" ? 1u : 0u;
+    }
+    if (t.type == 0 && t.data && want == 8u) {
+        std::vector<uint8_t> q8;
+        if (pack_router_q8(t, q8)) return {dev_buf(q8.data(), q8.size()), 8u};
+    } else if (t.type == 0 && t.data && want == 1u) {
+        std::vector<uint16_t> f16;
+        if (pack_router_f16(t, f16)) return {dev_buf(f16.data(), f16.size() * sizeof(uint16_t)), 1u};
+    }
+    const void* w = g_.upload(t);
+    return {w, g_.weight_type(t, w)};
 }
 
 }  // namespace tona::gpu

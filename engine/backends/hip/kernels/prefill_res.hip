@@ -19,12 +19,17 @@ __global__ void __launch_bounds__(TPB) k_res_norm16_v4(ResNorm16Args a) {
     const int d4 = a.d >> 2, tid = (int)threadIdx.x;
     float4* const r4 = reinterpret_cast<float4*>(a.R) + base4;
     const float4* const y4 = a.y ? reinterpret_cast<const float4*>(a.y) + base4 : nullptr;
+    const float4* const y24 = a.y2 ? reinterpret_cast<const float4*>(a.y2) + base4 : nullptr;
     float4 cached[MAX_Q];
     float ss = 0.0f;
     for (int q = 0, i = tid; i < d4; i += TPB, q++) {
         float4 v = r4[i];
         if (y4) {
-            const float4 dy = y4[i];
+            float4 dy = y4[i];
+            if (y24) {
+                const float4 d2 = y24[i];
+                dy = {dy.x + d2.x, dy.y + d2.y, dy.z + d2.z, dy.w + d2.w};
+            }
             v = {v.x + dy.x, v.y + dy.y, v.z + dy.z, v.w + dy.w};
             r4[i] = v;
         }
@@ -48,7 +53,8 @@ __global__ void __launch_bounds__(TPB) k_res_norm16(ResNorm16Args a) {
     const int64_t t = blockIdx.x, base = t * a.d;
     float ss = 0;
     for (int i = threadIdx.x; i < a.d; i += TPB) {
-        const float v = a.R[base + i] + (a.y ? a.y[base + i] : 0.0f);
+        const float dy = a.y ? (a.y[base + i] + (a.y2 ? a.y2[base + i] : 0.0f)) : 0.0f;
+        const float v = a.R[base + i] + dy;
         if (a.y) a.R[base + i] = v;
         ss += v * v;
     }

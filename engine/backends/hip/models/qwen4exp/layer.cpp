@@ -148,17 +148,24 @@ void Qwen4ExpProgram::layer_deltanet(const Layer& S, PfLayer& F) {
 }
 
 // Router weights once per layer in VRAM (layer l also needs that of l + 1 for prefetching)
-const void* Qwen4ExpProgram::router_weights(uint32_t l) {
-    if (!router_dev_[l]) router_dev_[l] = g_.upload(*m_.layers()[l].router);
+std::pair<const void*, uint32_t> Qwen4ExpProgram::router_weights(uint32_t l) {
+    if (!router_dev_[l].first) router_dev_[l] = pb_.upload_router(*m_.layers()[l].router);
     return router_dev_[l];
 }
 
 void Qwen4ExpProgram::layer_router(uint32_t l, const Layer& S, PfLayer& F) {
-    F.moe.router = pb_.pw(*S.router, router_weights(l));
+    const auto [rw, rtype] = router_weights(l);
+    const int64_t rin = (int64_t)S.router->dims[0], rrows = (int64_t)S.router->elements() / rin;
+    F.moe.router = PfW{rtype, rin, rrows, rw};
     const bool pre = g_.cpu_mode_ && g_.prefetch_n_ > 0 && l + 1 < h_.n_layer;
     pb_.mv_begin();
-    pb_.addw(*S.router, F.moe.router.w, b_.mixed, &b_.qmix, b_.router_out);
-    if (pre) pb_.addw(*m_.layers()[l + 1].router, router_weights(l + 1), b_.mixed, &b_.qmix, b_.pred_out);
+    pb_.add({rtype, rin, rrows, rw, b_.mixed, &b_.qmix, b_.router_out});
+    if (pre) {
+        const TensorInfo& nt = *m_.layers()[l + 1].router;
+        const auto [nw, ntype] = router_weights(l + 1);
+        const int64_t nin = (int64_t)nt.dims[0];
+        pb_.add({ntype, nin, (int64_t)nt.elements() / nin, nw, b_.mixed, &b_.qmix, b_.pred_out});
+    }
     pb_.mv_end("router");
     const LayerCache& C = g_.cache_[l];
     if (g_.cpu_mode_)

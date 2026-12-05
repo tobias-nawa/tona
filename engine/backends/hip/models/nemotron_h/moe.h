@@ -6,6 +6,7 @@
 #pragma once
 
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 #include "backends/hip/runtime/mega_build.h"
@@ -55,7 +56,7 @@ private:
               *yl = nullptr, *y_up = nullptr;
         Q8Vec qxl{}, q_act{}, q_yl{};
     };
-    const void* router_weights(const TensorInfo& t, uint32_t i);
+    std::pair<const void*, uint32_t> router_weights(const TensorInfo& t, uint32_t i);
     void route_policy(uint32_t i, const NemotronLayer& L);
     void router_and_latent(uint32_t i, const LatentGeom& G, const MoeWeights& S, const Io& io);
     void shared_up(uint32_t i, const MoeWeights& S, const LatentGeom& G, const Io& io);
@@ -67,7 +68,7 @@ private:
     const NemotronHMoeModel& m_;
     LatentMax mx_;
     Bufs b_;
-    std::vector<const void*> router_dev_;
+    std::vector<std::pair<const void*, uint32_t>> router_dev_;
 };
 
 }  // namespace tona::gpu

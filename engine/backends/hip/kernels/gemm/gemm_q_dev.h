@@ -152,6 +152,7 @@ __global__ __launch_bounds__(256) void k_gemm_q2(GemmQArgs a) {
 }  // namespace
 }  // namespace tona::gpu
 
+#include "backends/hip/kernels/gemm/gemm_iq_l1_dev.h"
 #include "backends/hip/kernels/gemm/gemm_q4k_dev.h"
 
 namespace tona::gpu {
@@ -177,10 +178,32 @@ struct SwizDst {
     int dr, dh;
 };
 
-template <uint32_t TY>
-__device__ __forceinline__ void deq_lds_swiz(const uint8_t* row, int in, int sub, const Tabs& tb, SwizDst dst) {
+template <uint32_t TY, bool L1>
+__device__ __forceinline__ void deq_lds_swiz_quant(const uint8_t* row, int in, int sub, const Tabs& tb, SwizDst dst) {
     const int sw = dst.dr & 7;
+    Dec o;
+    if constexpr (L1)
+        decode_row_l1<TY>(row, in, sub, tb, o);
+    else
+        decode_row<TY>(row, in, sub, tb, o);
+#pragma unroll
+    for (int q = 0; q < 4; q++) {
+        const float sc = q < 2 ? o.s_lo : o.s_hi, bo = q < 2 ? o.b_lo : o.b_hi;
+        half8 h;
+#pragma unroll
+        for (int j = 0; j < 8; j++) {
+            const uint32_t wd = (uint32_t)o.w[2 * q + j / 4], by = (wd >> (8 * (j % 4))) & 0xff;
+            const float v = q8_unsigned<TY>() ? (float)by : (float)(int8_t)by;
+            h[j] = (_Float16)(sc * v + bo);
+        }
+        *reinterpret_cast<half8*>(dst.row_sb + ((dst.dh * 4 + q) ^ sw) * 8) = h;
+    }
+}
+
+template <uint32_t TY, bool L1 = false>
+__device__ __forceinline__ void deq_lds_swiz(const uint8_t* row, int in, int sub, const Tabs& tb, SwizDst dst) {
     if constexpr (TY == 0 || TY == 1 || TY == 30) {
+        const int sw = dst.dr & 7;
         float o[32];
         deq_sub<TY>(row, sub, o);
 #pragma unroll
@@ -191,20 +214,7 @@ __device__ __forceinline__ void deq_lds_swiz(const uint8_t* row, int in, int sub
             *reinterpret_cast<half8*>(dst.row_sb + ((dst.dh * 4 + q) ^ sw) * 8) = h;
         }
     } else {
-        Dec o;
-        decode_row<TY>(row, in, sub, tb, o);
-#pragma unroll
-        for (int q = 0; q < 4; q++) {
-            const float sc = q < 2 ? o.s_lo : o.s_hi, bo = q < 2 ? o.b_lo : o.b_hi;
-            half8 h;
-#pragma unroll
-            for (int j = 0; j < 8; j++) {
-                const uint32_t wd = (uint32_t)o.w[2 * q + j / 4], by = (wd >> (8 * (j % 4))) & 0xff;
-                const float v = q8_unsigned<TY>() ? (float)by : (float)(int8_t)by;
-                h[j] = (_Float16)(sc * v + bo);
-            }
-            *reinterpret_cast<half8*>(dst.row_sb + ((dst.dh * 4 + q) ^ sw) * 8) = h;
-        }
+        deq_lds_swiz_quant<TY, L1>(row, in, sub, tb, dst);
     }
 }
 
@@ -227,8 +237,13 @@ __device__ __forceinline__ void q2_mma_k64(const _Float16* sa, const _Float16* s
 //   all formats at TT=64, zero bank conflicts)
 // - Minimal per-type LDS tables (saves 6-14 KB LDS and global table copies per workgroup)
 // - Overlaps next K-step X global loads with the 4 WMMA K-steps
-template <uint32_t TY>
+template <uint32_t TY, bool L1 = false>
 __device__ __forceinline__ void load_swiz_tabs(Tabs& tabs) {
+    if constexpr (L1 && q2_l1_capable<TY>()) {
+        if constexpr (TY == 18) tabs.iq3xxs = d_iq3xxs_grid, tabs.m3 = d_kmask3;
+        if constexpr (TY == 21) tabs.iq3s = d_iq3s_grid;
+        return;
+    }
     if constexpr (TY == 16) {
         load_iq2xxs_lds();
         __shared__ __attribute__((aligned(16))) uint64_t lds_m3[128];
@@ -264,11 +279,13 @@ __device__ __forceinline__ void load_swiz_tabs(Tabs& tabs) {
     }
 }
 
-template <uint32_t TY, int TT>
-__global__ __launch_bounds__(256, (TT == 64 || !q2_has_iq_tabs<TY>()) ? 2 : 1) void k_gemm_q2_swiz(GemmQArgs a) {
+template <uint32_t TY, int TT, bool L1 = false>
+__global__ __launch_bounds__(256, (TT == 64 || !q2_has_iq_tabs<TY>() || (L1 && q2_l1_capable<TY>()))
+                                      ? 2
+                                      : 1) void k_gemm_q2_swiz(GemmQArgs a) {
     constexpr int NI = TT / 32, XR = TT / 32;
     Tabs tabs{};
-    load_swiz_tabs<TY>(tabs);
+    load_swiz_tabs<TY, L1>(tabs);
     __shared__ __attribute__((aligned(16))) _Float16 sa[TT * Q4K_LD], sb[BN * Q4K_LD];
     const int b = blockIdx.x;
     int si = 0;
@@ -288,7 +305,7 @@ __global__ __launch_bounds__(256, (TT == 64 || !q2_has_iq_tabs<TY>()) ? 2 : 1) v
     int4v xv[XR];
     q2_load_x<XR>(xr, 0, xv);
     q4k_store_sa<XR>(sa, tid, xv);
-    deq_lds_swiz<TY>(wrow, K, dh, tabs, {&sb[dr * Q4K_LD], dr, dh});
+    deq_lds_swiz<TY, L1>(wrow, K, dh, tabs, {&sb[dr * Q4K_LD], dr, dh});
     lds_sync();
 
     float8 acc[NI][2] = {};
@@ -300,7 +317,7 @@ __global__ __launch_bounds__(256, (TT == 64 || !q2_has_iq_tabs<TY>()) ? 2 : 1) v
         lds_sync();
         if (kn < K) {
             q4k_store_sa<XR>(sa, tid, xv_n);
-            deq_lds_swiz<TY>(wrow, K, kn / 32 + dh, tabs, {&sb[dr * Q4K_LD], dr, dh});
+            deq_lds_swiz<TY, L1>(wrow, K, kn / 32 + dh, tabs, {&sb[dr * Q4K_LD], dr, dh});
             lds_sync();
         }
     }
@@ -309,6 +326,14 @@ __global__ __launch_bounds__(256, (TT == 64 || !q2_has_iq_tabs<TY>()) ? 2 : 1) v
 #endif
 
 using QLauncher = void (*)(const GemmQArgs&, int, bool, bool, hipStream_t);
+
+template <uint32_t TY>
+bool iq_l1_enabled() {
+    static const int mask = (int)tona::env::integer("TONA_GEMMQ_IQ_L1", 9);
+    if constexpr (TY == 18 || TY == 21) return (mask & 1) != 0;
+    if constexpr (TY == 29) return (mask & 8) != 0;
+    return false;
+}
 
 template <uint32_t TY>
 void launch_gemm_q(const GemmQArgs& a, int tiles, bool k64, bool wide, hipStream_t stream) {
@@ -320,6 +345,13 @@ void launch_gemm_q(const GemmQArgs& a, int tiles, bool k64, bool wide, hipStream
                 k_gemm_q4k<128><<<tiles, 256, 0, stream>>>(a);
             else
                 k_gemm_q4k<64><<<tiles, 256, 0, stream>>>(a);
+        } else if constexpr (q2_l1_capable<TY>()) {
+            if (wide && iq_l1_enabled<TY>())
+                k_gemm_q2_swiz<TY, 128, true><<<tiles, 256, 0, stream>>>(a);
+            else if (wide)
+                k_gemm_q2_swiz<TY, 128, false><<<tiles, 256, 0, stream>>>(a);
+            else
+                k_gemm_q2_swiz<TY, 64, false><<<tiles, 256, 0, stream>>>(a);
         } else {
             if (wide)
                 k_gemm_q2_swiz<TY, 128><<<tiles, 256, 0, stream>>>(a);

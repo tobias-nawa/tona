@@ -4,6 +4,7 @@
 #pragma once
 
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "backends/hip/models/qwen4exp/prefill.h"
@@ -95,7 +96,7 @@ private:
     void between_layers(uint32_t l);
     void ple_block(uint32_t l);
     void head_block();
-    const void* router_weights(uint32_t l);
+    std::pair<const void*, uint32_t> router_weights(uint32_t l);
     void shared_matvecs(const Layer& S, PfLayer& F, bool ple);
     void shared(uint32_t l, bool ple);
     void experts(uint32_t l, bool ple);
@@ -139,7 +140,7 @@ private:
     std::vector<bool> idx_full_;    // per QSA layer: runs its own indexer (TONA_IDX_SHARE)
     bool idx_shared_ = false;       // the QSA layer being built reuses the selection of the last full one
     bool attn_old_ = false, attn_wave_ = false;
-    std::vector<const void*> router_dev_;
+    std::vector<std::pair<const void*, uint32_t>> router_dev_;
     DraftBufs db_;
     float* dattn_part_ = nullptr;
     // MTP program: the buffers of its own and the target's residual streams while it is being built
