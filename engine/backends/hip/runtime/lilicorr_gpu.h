@@ -19,7 +19,7 @@ namespace tona::gpu {
 
 namespace lc {
 
-// One uploaded linear projection (F32 type 0 or NVFP4 type 40) with F32 bias and optional per-tensor NVFP4 scale
+// One uploaded linear projection (F16 type 1 or NVFP4 type 40) with F32 bias and optional per-tensor NVFP4 scale
 struct Linear {
     const void* w = nullptr;
     const float* bias = nullptr;
@@ -28,7 +28,7 @@ struct Linear {
     float scale = 1.0f;
 };
 
-constexpr int kTopkSplits = 8;
+constexpr int kTopkSplits = 32;
 
 struct FeatPackArgs {
     const float* taps;
@@ -137,7 +137,8 @@ private:
     void alloc_scratch(size_t& vram_bytes);
     void lookup_token_embeddings(int64_t n) const;
     void run_layer(const Layer& L, hipStream_t st);
-    void score_and_fetch(ref::LiLiCorrLattice& out, hipStream_t st);
+    void emit_post_emb(hipStream_t st);
+    void fetch_scores(ref::LiLiCorrLattice& out, hipStream_t st);
 
     const ModelBase& target_;
     ref::LiLiCorrParams p_;

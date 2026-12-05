@@ -156,15 +156,19 @@ __device__ __noinline__ void op_mamba_norm(const MegaOp& op, const Ctx& c) {
         const int b = (int)(u / G), g = (int)(u % G);
         const float* yb = y + (int64_t)b * inner + g * gs;
         const float* zb = zx + (int64_t)b * in_dim + g * gs;
+        const float in_sc = op.f[1], out_sc = op.f[2];
+        float vs[4];
+        const bool cached = gs <= 4 * THREADS;
         float ss = 0;
-        for (int i = threadIdx.x; i < gs; i += THREADS) {
-            const float v = yb[i] * silu_f(zb[i] * op.f[1]);
+        for (int k = 0, i = threadIdx.x; i < gs; ++k, i += THREADS) {
+            const float v = yb[i] * silu_f(zb[i] * in_sc);
+            if (cached) vs[k] = v;
             ss += v * v;
         }
         const float scale = rsqrtf(block_sum(ss, c.sm) / gs + op.f[0]);
-        for (int i = threadIdx.x; i < gs; i += THREADS) {
-            const float v = yb[i] * silu_f(zb[i] * op.f[1]);
-            const float ov = v * scale * w[g * gs + i] * op.f[2];
+        for (int k = 0, i = threadIdx.x; i < gs; ++k, i += THREADS) {
+            const float v = cached ? vs[k] : yb[i] * silu_f(zb[i] * in_sc);
+            const float ov = v * scale * w[g * gs + i] * out_sc;
             const int64_t at = (int64_t)b * inner + g * gs + i;
             if (o) o[at] = ov;
             wave_q8(ov, at, q8, meta);
