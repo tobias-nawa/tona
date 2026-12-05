@@ -57,17 +57,20 @@ if [ "$use_host" -eq 1 ]; then
         { tail -20 "$work/build.log" >&2; die "local build failed, log: $work/build.log"; }
 else
     runtime=""
+    runtime_opts=()
     if command -v podman >/dev/null 2>&1; then
         runtime=podman
+        # Disable container SELinux labeling so rootless podman can read /src:ro without relabeling host files.
+        runtime_opts=(--security-opt label=disable)
     elif command -v docker >/dev/null 2>&1; then
         runtime=docker
     else
         die "podman or docker is required to rebuild in $RELEASE_CONTAINER (or pass --host on Ubuntu 24.04)"
     fi
-    mkdir -p "$work/rocm-10.1"
+    mkdir -p "$work/rocm-10.1" "$repo/work/rocm-10.1"
     echo "== Local build ($runtime: $RELEASE_CONTAINER)"
     # shellcheck disable=SC2016  # TAG_VERSION expands inside the container
-    "$runtime" run --rm \
+    "$runtime" run --rm "${runtime_opts[@]}" \
         -v "$repo:/src:ro" \
         -v "$work:/work" \
         -v "$work/rocm-10.1:/src/work/rocm-10.1" \
