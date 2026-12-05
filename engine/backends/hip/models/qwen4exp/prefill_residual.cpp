@@ -88,7 +88,7 @@ void PrefillRun::Step<Qwen4ExpPrefillTag>::combine(const float* inj) {
 bool PrefillRun::Step<Qwen4ExpPrefillTag>::can_fuse_hc_fp8(const PfGR& G, bool has_inj) const {
     static const bool hc_fp8 = tona::env::integer("TONA_PF_HC_FP8", 1) != 0;
     if (!hc_fp8 || !pf_fp8_on(M.m_) || hc_ != 4 || D.d > 3072 || D.d % 4 != 0) return false;
-    if (G.down.rows < 256 || G.down.in != D.hcd || G.down.in % 128 != 0 || G.down.in > 8192) return false;
+    if (G.down.rows < 256 || G.down.in != D.hcd || G.down.in % 128 != 0 || G.down.in > 16384) return false;
     if (G.down.in > M.pf_max_in() || G.down.rows > M.pf_max_rows()) return false;
     return !has_inj || (G.inject.rows == 4 && G.inject.in == D.hcd);
 }

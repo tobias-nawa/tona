@@ -233,14 +233,22 @@ void ExpertSelect::read_misses(const std::vector<std::pair<int, int>>& miss) {
     const auto& parts = P.t;
     const auto& offs = P.off;
     const auto t0 = std::chrono::steady_clock::now();
+    const PinLayer* pin = g_.pin_.empty() ? nullptr : &g_.pin_[l_];
     backend::OmpErrors err;  // a failing pread must reach the request, not end the process
-#pragma omp parallel for collapse(2) schedule(static)
-    for (int i = 0; i < (int)miss.size(); i++)
+#pragma omp parallel for schedule(static)
+    for (int i = 0; i < (int)miss.size(); i++) {
+        const int e = miss[i].first;
+        const int pj = pin ? pin->idx[e] : -1;
+        if (pj >= 0) {
+            std::memcpy(g_.staging_ + (size_t)i * C_.slot_bytes, pin->host + (size_t)pj * C_.slot_bytes, C_.slot_bytes);
+            continue;
+        }
         for (int k = 0; k < P.n; k++)
             err.run([&] {
                 const size_t n = parts[k]->bytes / parts[k]->dims[2];
-                g_.m_.gguf().read(*parts[k], (size_t)miss[i].first * n, g_.staging_ + i * C_.slot_bytes + offs[k], n);
+                g_.m_.gguf().read(*parts[k], (size_t)e * n, g_.staging_ + (size_t)i * C_.slot_bytes + offs[k], n);
             });
+    }
     err.rethrow();
     g_.stats_.read_s += seconds_since<std::chrono::steady_clock>(t0);
     g_.stats_.upload_bytes += (double)miss.size() * C_.slot_bytes;

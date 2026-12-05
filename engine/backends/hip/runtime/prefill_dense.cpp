@@ -159,7 +159,7 @@ void PrefillRun::gemmq_fp8_prequant(const PfW& w, float* y, int ldy, int rows_t)
 
 // Matmul with a weight in GGUF format: unpack rows in slices to f16, then GEMM
 bool pf_fp8_route(const PfW& w, bool fp8_on, int64_t max_in, int64_t max_rows) {
-    return fp8_on && w.rows >= 512 && w.in % 64 == 0 && w.in <= 8192 && w.in <= max_in && w.rows <= max_rows &&
+    return fp8_on && w.rows >= 512 && w.in % 64 == 0 && w.in <= 16384 && w.in <= max_in && w.rows <= max_rows &&
            !fp8_skipped(w);
 }
 

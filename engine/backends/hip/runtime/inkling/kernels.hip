@@ -39,6 +39,26 @@ __device__ void clip_row(const ClipRows& a, int row) {
     float* x = a.x + (int64_t)row * a.n;
     const float* scale = a.scale ? a.scale + (int64_t)(row % a.period) * a.n : nullptr;
     float ss = 0;
+    if ((a.n & 3) == 0) {
+        const int n4 = a.n >> 2;
+        float4* const x4 = reinterpret_cast<float4*>(x);
+        const float4* const s4 = scale ? reinterpret_cast<const float4*>(scale) : nullptr;
+        for (int i = threadIdx.x; i < n4; i += blockDim.x) {
+            float4 v = x4[i];
+            if (s4) {
+                const float4 sv = s4[i];
+                v = {v.x * sv.x, v.y * sv.y, v.z * sv.z, v.w * sv.w};
+                x4[i] = v;
+            }
+            ss += v.x * v.x + v.y * v.y + v.z * v.z + v.w * v.w;
+        }
+        const float f = a.t / fmaxf(sqrtf(block_sum(ss)), a.t);
+        for (int i = threadIdx.x; i < n4; i += blockDim.x) {
+            const float4 v = x4[i];
+            x4[i] = {v.x * f, v.y * f, v.z * f, v.w * f};
+        }
+        return;
+    }
     for (int i = threadIdx.x; i < a.n; i += blockDim.x) {
         if (scale) x[i] *= scale[i];
         ss += x[i] * x[i];
@@ -162,6 +182,14 @@ __device__ void mix_write_out(const DepthMix& a, const float (&v)[kMaxPer], floa
     }
 }
 
+}  // namespace
+}  // namespace tona::gpu::inkling
+
+#include "backends/hip/runtime/inkling/depth_mix_multi.h"
+
+namespace tona::gpu::inkling {
+namespace {
+
 __global__ void __launch_bounds__(kMixThreads) k_depth_mix_batched(DepthMix a) {
     __shared__ MixShared sh;
     const int d = a.d, ns = a.nb + 1, t = blockIdx.y;
@@ -278,6 +306,20 @@ __global__ void k_short_conv_pair(ShortConvPair p) {
     if (c < a.ch) short_conv_channel(a, c);
 }
 
+__global__ void k_controller_mix_v4(ControllerMix a) {
+    const int k4 = (int)(blockIdx.x * blockDim.x + threadIdx.x), t = (int)blockIdx.y;
+    const int d4 = a.d >> 2;
+    if (k4 >= d4 || t >= a.tokens) return;
+    const int64_t off = (int64_t)t * d4 + k4;
+    const float4 c = reinterpret_cast<const float4*>(a.cur)[off];
+    const float4 fg = reinterpret_cast<const float4*>(a.forget)[off];
+    const float4 gn = reinterpret_cast<const float4*>(a.gain)[off];
+    const float4 m = reinterpret_cast<const float4*>(a.msg + (int64_t)t * a.msg_stride)[k4];
+    reinterpret_cast<float4*>(a.out)[off] = {
+        (c.x - tanhf(fg.x) * c.x) + tanhf(gn.x) * m.x, (c.y - tanhf(fg.y) * c.y) + tanhf(gn.y) * m.y,
+        (c.z - tanhf(fg.z) * c.z) + tanhf(gn.z) * m.z, (c.w - tanhf(fg.w) * c.w) + tanhf(gn.w) * m.w};
+}
+
 __global__ void k_controller_mix(ControllerMix a) {
     const int64_t i = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= (int64_t)a.tokens * a.d) return;
@@ -310,6 +352,17 @@ __global__ void k_tau_scale(TauScale a) {
     if (i >= (int64_t)a.per_token * a.tokens) return;
     const int64_t pos = (a.pos_dev ? *a.pos_dev : a.pos0) + i / a.per_token;
     a.x[i] *= 1.0f + a.alpha * logf(fmaxf(1.0f, (float)(pos + 1) / a.floor_pos));
+}
+
+struct Half4 {
+    _Float16 x, y, z, w;
+};
+
+__global__ void k_to_f16_v4(const float4* x, Half4* out, int n4) {
+    const int i = (int)(blockIdx.x * blockDim.x + threadIdx.x);
+    if (i >= n4) return;
+    const float4 v = x[i];
+    out[i] = {(_Float16)v.x, (_Float16)v.y, (_Float16)v.z, (_Float16)v.w};
 }
 
 __global__ void k_to_f16(const float* x, _Float16* out, int n) {
@@ -362,6 +415,10 @@ void depth_mix(const DepthMix& a, hipStream_t s) {
 void depth_mix_batched(const DepthMix& a, hipStream_t s) {
     if (a.nb + 1 > kMaxStates || a.d > kMaxPer * kMixThreads)
         throw std::runtime_error("inkling::depth_mix: too many states");
+    if (a.tokens > 1 && a.nq > 1 && a.nq <= 4 && (a.d & 3) == 0 && !a.q8_q[0]) {
+        hipLaunchKernelGGL(k_depth_mix_multi, dim3((unsigned)a.tokens), dim3(kThreads), 0, s, a);
+        return;
+    }
     hipLaunchKernelGGL(k_depth_mix_batched, dim3(a.nq, a.tokens), dim3(kMixThreads), 0, s, a);
 }
 void short_conv(const ShortConv& a, hipStream_t s) {
@@ -373,6 +430,11 @@ void short_conv(const ShortConv& a, hipStream_t s) {
     hipLaunchKernelGGL(k_short_conv, dim3(blocks(a.ch)), dim3(kThreads), 0, s, a);
 }
 void controller_mix(const ControllerMix& a, hipStream_t s) {
+    if ((a.d & 3) == 0 && (a.msg_stride & 3) == 0) {
+        hipLaunchKernelGGL(k_controller_mix_v4, dim3((unsigned)blocks(a.d >> 2), (unsigned)a.tokens), dim3(kThreads), 0,
+                           s, a);
+        return;
+    }
     hipLaunchKernelGGL(k_controller_mix, dim3(blocks((int64_t)a.tokens * a.d)), dim3(kThreads), 0, s, a);
 }
 void concat_rows(const ConcatRows& a, hipStream_t s) {
@@ -386,6 +448,11 @@ void tau_scale(const TauScale& a, hipStream_t s) {
     hipLaunchKernelGGL(k_tau_scale, dim3(blocks((int64_t)a.per_token * a.tokens)), dim3(kThreads), 0, s, a);
 }
 void to_f16(const float* x, _Float16* out, int n, hipStream_t s) {
+    if ((n & 3) == 0) {
+        hipLaunchKernelGGL(k_to_f16_v4, dim3((unsigned)blocks(n >> 2)), dim3(kThreads), 0, s,
+                           reinterpret_cast<const float4*>(x), reinterpret_cast<Half4*>(out), n >> 2);
+        return;
+    }
     hipLaunchKernelGGL(k_to_f16, dim3(blocks(n)), dim3(kThreads), 0, s, x, out, n);
 }
 void kv_write(const KvWrite& k, const KvWrite& v, hipStream_t s) {

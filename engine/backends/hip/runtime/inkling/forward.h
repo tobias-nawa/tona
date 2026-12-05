@@ -165,6 +165,11 @@ private:
     ihipStream_t* st_ = nullptr;  // the stream of every launch: the default one, the capture stream during a capture
     unsigned fuse_ = 0;
     bool fast_, graph_on_, decoding_ = false, verifying_ = false, warm_ = false;
+    bool share_x_ = false;
+    const float* xh_src_ = nullptr;
+    int xh_n_ = 0;
+    void share_x(bool on) { share_x_ = on, xh_src_ = nullptr; }
+    void ensure_xh(const float* x, int n_elems);
     int64_t* pos_dev_ = nullptr;
     int8_t *xq_ = nullptr, *xq2_ = nullptr;
     // int8 inputs of the attention matvecs (TONA_INKLING_QA): Q, K, V, gate and the output projection take x rounded to

@@ -189,7 +189,8 @@ k_chain_persistent(const DevTask* __restrict__ tasks, const int* __restrict__ ph
 
 void check_task(const MatvecTask& t) {
     // The chain kernels have no loops for NVFP4 and IQ2_XXS (ExtraQuants, matvec_phase.h): a task would compute nothing
-    if (!matvec_supported(t.type) || t.in % 32 || t.type == 16 || t.type == 40 || t.type == 17 || t.type == 19)
+    if (!matvec_supported(t.type) || t.in % 32 || t.type == 16 || t.type == 40 || t.type == 17 || t.type == 19 ||
+        t.type == 29)
         throw std::runtime_error(std::format("MatvecChain: type {} with row length {}", t.type, t.in));
 }
 
@@ -318,7 +319,7 @@ void quantize_q8(const float* x, int64_t n, Q8Vec out, hipStream_t st) {
 // NVFP4, IQ2_XXS, IQ2_XS and IQ1_S (40, 16, 17, 19) count as supported for the program builder of the megakernel, whose
 // kernel for a model that has them runs the loops (ExtraQuants); matvec_q8 and the chain kernels of this unit have none
 bool matvec_q8_supported(uint32_t type) {
-    static constexpr uint32_t kTypes[] = {8, 12, 13, 14, 20, 23, 22, 18, 21, 42, 1019, 16, 17, 19, 40};
+    static constexpr uint32_t kTypes[] = {8, 12, 13, 14, 20, 23, 22, 18, 21, 42, 1019, 16, 17, 19, 29, 40};
     return std::find(std::begin(kTypes), std::end(kTypes), type) != std::end(kTypes);
 }
 

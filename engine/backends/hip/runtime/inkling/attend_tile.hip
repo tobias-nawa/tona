@@ -4,10 +4,13 @@
 // every query: at 4,000 tokens of context that was half of the prefill time. Same arithmetic per logit as k_attend_rel
 // (the dot and the bias sum in the same order); only the running softmax is split in tiles of 32 instead of 512.
 // Requires 24 query heads over 8 KV heads, head dim 128, 16 bias terms.
+#include <algorithm>
 #include <cmath>
 
+#include "backends/hip/kernels/fattn_wave.h"
 #include "backends/hip/runtime/inkling/kernels.h"
 #include "backends/hip/runtime/inkling/reduce_dev.h"
+#include "base/env.h"
 
 namespace tona::gpu::inkling {
 
@@ -189,6 +192,229 @@ __global__ void __launch_bounds__(kThreads) k_attend_tile(AttendRel a) {
     }
 }
 
+// WMMA relative-bias attention for Inkling-2-Mini prefill: 8 waves (256 threads) per block, each wave owns 5 tokens x
+// 3 query heads = 15 rows (40 tokens/block sharing one LDS staging of 64 FP16 KV cells). Q*K^T and P*V run on WMMA;
+// the 16-dim relative bias dot and attention sink (m = 0, l = 1) stay in FP32 registers.
+constexpr int kWmmaWaves = 8;
+constexpr int kWmmaToksPerWave = 5;
+constexpr int kWmmaBlockToks = kWmmaWaves * kWmmaToksPerWave;  // 40 tokens/block
+constexpr int kWmmaCcb = 64;
+
+template <int THREADS>
+__device__ __forceinline__ void stage_inkling_kv(const AttendRel& a, int kvh, int64_t k_hi, _Float16* Ks, _Float16* Vt,
+                                                 int64_t c0) {
+    using Geo = tona::gpu::fw::Geo<kD, kWmmaCcb>;
+    constexpr int GROUPS = kD / 8, ITEMS = kWmmaCcb * GROUPS;
+#pragma unroll
+    for (int i = 0; i < ITEMS / THREADS; i++) {
+        const int it = (int)threadIdx.x + i * THREADS;
+        const int cc = it % kWmmaCcb, gq = it / kWmmaCcb;
+        const int64_t pk = c0 + cc;
+        tona::gpu::fa::half8 kh8 = {}, vh8 = {};
+        if (pk <= k_hi) {
+            const int64_t cell = a.ring ? pk % a.ring : pk;
+            const int64_t at = (cell * a.nkv + kvh) * kD + gq * 8;
+            kh8 = *reinterpret_cast<const tona::gpu::fa::half8*>(a.K + at);
+            vh8 = *reinterpret_cast<const tona::gpu::fa::half8*>(a.V + at);
+        }
+        *reinterpret_cast<tona::gpu::fa::half8*>(&Ks[cc * Geo::LQ + gq * 8]) = kh8;
+#pragma unroll
+        for (int j = 0; j < 8; j++) Vt[(gq * 8 + j) * Geo::VS + cc] = vh8[j];
+    }
+}
+
+struct InkRowCtx {
+    int64_t row_pos, row_lo;
+    float sink;
+    float4 r4[4];
+    bool row_ok;
+};
+
+struct InkQPair {
+#ifdef TONA_HIP_RDNA3
+    tona::gpu::wmma_half16 hi[kD / 16], lo[kD / 16];
+#else
+    tona::gpu::fa::half8 hi[kD / 16], lo[kD / 16];
+#endif
+};
+
+__device__ __forceinline__ void load_q_pair(InkQPair& qp, const float* qr, float scale, int lane) {
+#ifdef TONA_HIP_RDNA3
+    (void)lane;
+#pragma unroll
+    for (int i = 0; i < kD / 16; i++)
+#pragma unroll
+        for (int j = 0; j < 16; j++) {
+            const float v = qr ? qr[16 * i + j] * scale : 0.0f;
+            const _Float16 hi = (_Float16)v;
+            qp.hi[i][j] = hi;
+            qp.lo[i][j] = (_Float16)(v - (float)hi);
+        }
+#else
+    const int kh = (lane >> 4) * 8;
+#pragma unroll
+    for (int i = 0; i < kD / 16; i++)
+#pragma unroll
+        for (int j = 0; j < 8; j++) {
+            const float v = qr ? qr[16 * i + kh + j] * scale : 0.0f;
+            const _Float16 hi = (_Float16)v;
+            qp.hi[i][j] = hi;
+            qp.lo[i][j] = (_Float16)(v - (float)hi);
+        }
+#endif
+}
+
+__device__ __forceinline__ tona::gpu::fa::float8 scores_pair(const InkQPair& qp, const _Float16* Ks, int sub,
+                                                             int lane) {
+    using Geo = tona::gpu::fw::Geo<kD, kWmmaCcb>;
+    const int r16 = lane & 15, kh = (lane >> 4) * 8;
+    tona::gpu::fa::float8 sv_hi = {}, sv_lo = {};
+#pragma unroll
+    for (int i = 0; i < kD / 16; i++) {
+#ifdef TONA_HIP_RDNA3
+        (void)kh;
+        const tona::gpu::wmma_half16 kb =
+            *reinterpret_cast<const tona::gpu::wmma_half16*>(&Ks[(sub * 16 + r16) * Geo::LQ + 16 * i]);
+        sv_hi = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(kb, qp.hi[i], sv_hi);
+        sv_lo = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(kb, qp.lo[i], sv_lo);
+#else
+        const tona::gpu::fa::half8 kb =
+            *reinterpret_cast<const tona::gpu::fa::half8*>(&Ks[(sub * 16 + r16) * Geo::LQ + 16 * i + kh]);
+        sv_hi = tona::gpu::wmma_f16_w32(kb, qp.hi[i], sv_hi);
+        sv_lo = tona::gpu::wmma_f16_w32(kb, qp.lo[i], sv_lo);
+#endif
+    }
+    tona::gpu::fa::float8 out;
+#pragma unroll
+    for (int e = 0; e < 8; e++) out[e] = sv_hi[e] + sv_lo[e];
+#ifdef TONA_HIP_RDNA3
+    return tona::gpu::wmma_acc_11_to_12(out);
+#else
+    return out;
+#endif
+}
+
+struct InkProbPair {
+    tona::gpu::fa::half8 hi, lo;
+    float al;
+};
+
+__device__ __forceinline__ InkProbPair inkling_softmax_step(tona::gpu::fa::float8 v, const AttendRel& a,
+                                                            const InkRowCtx& rc, int64_t cb,
+                                                            tona::gpu::fw::State<kD>& s) {
+    const int kh = ((int)threadIdx.x & 16) >> 1;
+    float mx = -INFINITY;
+#pragma unroll
+    for (int e = 0; e < 8; e++) {
+        const int64_t pk = cb + kh + e;
+        if (!rc.row_ok || pk > rc.row_pos || pk < rc.row_lo) {
+            v[e] = -INFINITY;
+        } else {
+            const int64_t dist = rc.row_pos - pk;
+            float bias = 0.0f;
+            if (dist < a.extent) {
+                const float4* const rb4 = reinterpret_cast<const float4*>(a.rel_bias + dist * kRel);
+#pragma unroll
+                for (int q = 0; q < 4; q++) {
+                    const float4 b = rb4[q], r = rc.r4[q];
+                    bias += b.x * r.x + b.y * r.y + b.z * r.z + b.w * r.w;
+                }
+            }
+            v[e] += bias - rc.sink;
+        }
+        mx = fmaxf(mx, v[e]);
+    }
+    mx = fmaxf(s.m, fmaxf(mx, tona::gpu::fw::xor16(mx)));
+    tona::gpu::fa::float8 p;
+#pragma unroll
+    for (int e = 0; e < 8; e++) p[e] = v[e] > -INFINITY ? expf(v[e] - mx) : 0.0f;
+    tona::gpu::fa::float8 t, u, w;
+#pragma unroll
+    for (int e = 0; e < 8; e++) t[e] = p[e] + tona::gpu::fw::xor16(p[e]);
+#pragma unroll
+    for (int e = 0; e < 8; e++) u[e] = t[e] + t[e ^ 4];
+#pragma unroll
+    for (int e = 0; e < 8; e++) w[e] = u[e] + u[e ^ 2];
+    const float sum = w[0] + w[1];
+    InkProbPair out{};
+    out.al = expf(s.m - mx);
+    s.m = mx, s.l = s.l * out.al + sum;
+#pragma unroll
+    for (int e = 0; e < 8; e++) {
+        const _Float16 hi = (_Float16)p[e];
+        out.hi[e] = hi;
+        out.lo[e] = (_Float16)(p[e] - (float)hi);
+    }
+    return out;
+}
+
+__device__ __forceinline__ void accumulate_pair(tona::gpu::fw::State<kD>& s, const _Float16* Vt, int sub,
+                                                const InkProbPair& pp, int lane) {
+    tona::gpu::fw::accumulate<kD, kWmmaCcb>(s, Vt, sub, pp.hi, pp.al, lane);
+    tona::gpu::fw::accumulate<kD, kWmmaCcb>(s, Vt, sub, pp.lo, 1.0f, lane);
+}
+
+__device__ __forceinline__ InkRowCtx load_ink_row_ctx(const AttendRel& a, int tok, int h, int r16, int64_t base) {
+    InkRowCtx rc{};
+    rc.row_ok = (r16 < kWmmaToksPerWave * kGroup) && (tok < a.tokens);
+    rc.row_pos = base + tok;
+    rc.row_lo = a.window ? max(rc.row_pos - a.window + 1, (int64_t)0) : 0;
+    if (rc.row_ok) {
+        rc.sink = a.sink[(int64_t)tok * a.nh + h];
+        const float4* const rp = reinterpret_cast<const float4*>(a.r + ((int64_t)tok * a.nh + h) * kRel);
+#pragma unroll
+        for (int q = 0; q < 4; q++) rc.r4[q] = rp[q];
+    }
+    return rc;
+}
+
+__global__ void __launch_bounds__(kWmmaWaves * 32) k_attend_wmma(AttendRel a) {
+    using Geo = tona::gpu::fw::Geo<kD, kWmmaCcb>;
+    __shared__ __attribute__((aligned(16))) _Float16 sm[Geo::BYTES / 2];
+    _Float16* const Ks = sm;
+    _Float16* const Vt = sm + kWmmaCcb * Geo::LQ;
+    const int kvh = (int)blockIdx.x, tb = (int)blockIdx.y * kWmmaBlockToks;
+    const int lane = (int)threadIdx.x & 31, wave = (int)threadIdx.x >> 5;
+    const int r16 = lane & 15, kh = (lane >> 4) * 8;
+    const int t0 = tb + wave * kWmmaToksPerWave;
+    const int tok = t0 + r16 / kGroup, h = kvh * kGroup + r16 % kGroup;
+    const int64_t base = a.pos_dev ? *a.pos_dev : a.pos0;
+    const InkRowCtx rc = load_ink_row_ctx(a, tok, h, r16, base);
+
+    InkQPair qp{};
+    const float* const qr = rc.row_ok ? a.q + ((int64_t)tok * a.nh + h) * kD : nullptr;
+    load_q_pair(qp, qr, rsqrtf((float)kD), lane);
+    tona::gpu::fw::State<kD> s{};
+    s.m = 0.0f, s.l = 1.0f;  // attention sink's zero logit starts softmax
+
+    const int ntok = min(kWmmaBlockToks, a.tokens - tb);
+    const int64_t blk_first = base + tb;
+    const int64_t key_lo = a.window ? max(blk_first - a.window + 1, (int64_t)0) : 0;
+    const int64_t key_hi = blk_first + ntok - 1;
+    const int64_t wave_lo = a.window ? max(base + t0 - a.window + 1, (int64_t)0) : 0;
+    const int64_t wave_hi = t0 < a.tokens ? base + min(t0 + kWmmaToksPerWave, a.tokens) - 1 : -1;
+
+    for (int64_t c0 = key_lo; c0 <= key_hi; c0 += kWmmaCcb) {
+        __syncthreads();
+        stage_inkling_kv<kWmmaWaves * 32>(a, kvh, key_hi, Ks, Vt, c0);
+        __syncthreads();
+#pragma unroll
+        for (int sub = 0; sub < kWmmaCcb / 16; sub++) {
+            const int64_t cb = c0 + sub * 16;
+            if (cb > key_hi || cb > wave_hi || cb + 15 < wave_lo) continue;
+            const InkProbPair pp = inkling_softmax_step(scores_pair(qp, Ks, sub, lane), a, rc, cb, s);
+            accumulate_pair(s, Vt, sub, pp, lane);
+        }
+    }
+    if (!rc.row_ok) return;
+    float* const out = a.out + ((int64_t)tok * a.nh + h) * kD;
+    const float inv_l = 1.0f / s.l;
+#pragma unroll
+    for (int d = 0; d < kD / 16; d++)
+#pragma unroll
+        for (int e = 0; e < 8; e++) out[16 * d + tona::gpu::wmma_row(kh, e)] = s.acc[d][e] * inv_l;
+}
+
 }  // namespace
 
 bool attend_tile_supported(const AttendRel& a) {
@@ -196,6 +422,12 @@ bool attend_tile_supported(const AttendRel& a) {
 }
 
 void attend_tile(const AttendRel& a, hipStream_t s) {
+    static const bool legacy = tona::env::flag("TONA_INKLING_ATTN_LEGACY");
+    if (!legacy) {
+        const unsigned grid_y = (unsigned)((a.tokens + kWmmaBlockToks - 1) / kWmmaBlockToks);
+        hipLaunchKernelGGL(k_attend_wmma, dim3((unsigned)a.nkv, grid_y), dim3(kWmmaWaves * 32), 0, s, a);
+        return;
+    }
     hipLaunchKernelGGL(k_attend_tile, dim3(a.nkv, (a.tokens + kTq - 1) / kTq), dim3(kThreads), 0, s, a);
 }
 

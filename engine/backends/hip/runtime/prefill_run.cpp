@@ -181,6 +181,7 @@ void PrefillRun::borrow_slots() {
         for (auto& ev : M.pf_lev_) HIPCHECK(hipEventCreateWithFlags(&ev, hipEventDisableTiming));
     HIPCHECK(hipEventRecord(M.pf_lev_[0], st));
     HIPCHECK(hipEventRecord(M.pf_lev_[1], st));
+    start_layer_loader();
 }
 
 // Fixed buffers, in the order of Mega::prefill_arena_bytes

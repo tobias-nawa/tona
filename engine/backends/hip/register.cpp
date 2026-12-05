@@ -46,8 +46,8 @@ backend::registry::QuantSet bolt_types() { return {0, 8, 16, 40}; }
 // Q2_0 and the IQ expert types; the matvec and gemm_q of runtime/inkling run them
 backend::registry::QuantSet inkling_types() { return {0, 1, 8, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 30, 42}; }
 
-// Kolibri 1.1 (kolibri1): Q4_K_M uses F32, Q4_K, Q6_K; Q3_K_M / Q5_K / Q8_0 / synthetic mini models also use Q5_K, Q8_0
-backend::registry::QuantSet kolibri_types() { return {0, 8, 12, 13, 14}; }
+// Kolibri 1.1 (kolibri1): Q4_K_M uses F32, Q4_K, Q6_K; IQ2_XS-GSQ-RCO adds Q5_K, Q8_0 and the IQ1/IQ2/IQ3 expert types
+backend::registry::QuantSet kolibri_types() { return {0, 8, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 29}; }
 
 // Ministral 3 14B (mistral3): Q4_K_M uses F32, Q4_K, Q6_K; Q5_K, Q8_0, F16, BF16 also supported by matvec and gemm_q
 backend::registry::QuantSet ministral3_types() { return {0, 1, 8, 12, 13, 14, 30}; }
