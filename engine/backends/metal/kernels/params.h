@@ -342,4 +342,16 @@ struct M3RopeParams {
     uint nh, nkv, hd, n_rot, nb;
 };
 
+struct M3SwigluParams {
+    uint rows, k, row_bytes;
+};
+
+struct M3QkvParams {
+    uint nq, nkv, k, row_bytes, has_v;
+};
+
+struct M3MvParams {
+    uint rows, k, row_bytes;
+};
+
 TONA_METAL_END
