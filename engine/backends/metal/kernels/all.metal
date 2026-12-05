@@ -12,6 +12,7 @@ using namespace metal;
 #include "quant_tables_iq1s.metal"
 #include "decode.metal"
 #include "decode_dot.metal"
+#include "decode_dot_bolt.metal"
 #include "matvec.metal"
 #include "matvec_mma.metal"
 #include "gemm.metal"
