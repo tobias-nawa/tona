@@ -201,22 +201,39 @@ kernel void attend_gpart(device const float* q [[buffer(0)]], device const void*
     store_tok_acc_dyn<TWO>(out, st[0], P.hd, lane);
 }
 
-// The parts of Q head tg.x of token tg.y, scaled to the common maximum, times sigmoid(gate) when G (as attend_djoin)
+static inline float attn_tg_max(float v, threadgroup float* tmp, uint sg, uint lane) {
+    v = simd_max(v);
+    if (lane == 0) tmp[sg] = v;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    float m = tmp[0];
+    for (uint i = 1; i < 8; ++i) m = max(m, tmp[i]);
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    return m;
+}
+
+// The parts of Q head tg.x of token tg.y, scaled to the common maximum, times sigmoid(gate) when G (as attend_djoin).
+// Computes per-part weights once in parallel across threads and caches them in threadgroup memory (eliminating
+// redundant per-thread exp() calls and metadata loads inside the head-dim accumulation loop).
 template <bool G>
 kernel void attend_gjoin(device const float* q [[buffer(0)]], device const float* part [[buffer(1)]],
                          device float* o [[buffer(2)]], constant AttnGParams& P [[buffer(3)]],
-                         uint2 tg [[threadgroup_position_in_grid]], uint tid [[thread_index_in_threadgroup]]) {
+                         uint2 tg [[threadgroup_position_in_grid]], uint tid [[thread_index_in_threadgroup]],
+                         uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
+    threadgroup float sm_w[ATTN_GPARTS], sm_tmp[8];
     const uint h = tg.x, t = tg.y, n = P.ncells + t, ps = attn_gpart_size(n), parts = (n + ps - 1) / ps;
-    device const float* ph = part + (ulong(t) * P.nh + h) * P.parts * (P.hd + 2);
-    float mx = -INFINITY;
-    for (uint p = 0; p < parts; ++p) mx = max(mx, ph[p * (P.hd + 2) + P.hd]);
-    float sum = 0.f;
-    for (uint p = 0; p < parts; ++p) sum += exp(ph[p * (P.hd + 2) + P.hd] - mx) * ph[p * (P.hd + 2) + P.hd + 1];
+    const uint stride = P.hd + 2;
+    device const float* ph = part + (ulong(t) * P.nh + h) * P.parts * stride;
+    const float m_p = tid < parts ? ph[tid * stride + P.hd] : -INFINITY;
+    const float mx = attn_tg_max(m_p, sm_tmp, sg, lane);
+    const float w_p = (tid < parts && m_p > -INFINITY) ? fast::exp2((m_p - mx) * ATTN_LOG2E) : 0.f;
+    if (tid < parts) sm_w[tid] = w_p;
+    const float sum = tg_sum(tid < parts ? w_p * ph[tid * stride + P.hd + 1] : 0.f, sm_tmp, tid, sg, lane);
+    const float inv_sum = 1.0f / sum;
     device const float* gate = q + t * P.qstride + h * 2 * P.hd + P.hd;
     for (uint i = tid; i < P.hd; i += 256) {
         float acc = 0.f;
-        for (uint p = 0; p < parts; ++p) acc += exp(ph[p * (P.hd + 2) + P.hd] - mx) * ph[p * (P.hd + 2) + i];
-        o[(ulong(t) * P.nh + h) * P.hd + i] = G ? acc / sum * sigmoidf(gate[i]) : acc / sum;
+        for (uint p = 0; p < parts; ++p) acc += sm_w[p] * ph[p * stride + i];
+        o[(ulong(t) * P.nh + h) * P.hd + i] = G ? acc * inv_sum * sigmoidf(gate[i]) : acc * inv_sum;
     }
 }
 
@@ -281,7 +298,7 @@ kernel void attend_gpart_m(device const float* q [[buffer(0)]], device const voi
         device const float*, device const void*, device const void*, device float*, constant AttnGParams&, uint3, \
         uint, uint); \
     template [[host_name("attend_gjoin" SUFFIX)]] kernel void attend_gjoin<G>(device const float*, device const float*, \
-        device float*, constant AttnGParams&, uint2, uint);
+        device float*, constant AttnGParams&, uint2, uint, uint, uint);
 #define ATTEND_GM(G, TWO, SUFFIX, B) \
     template [[host_name("attend_gpart" SUFFIX "_m" #B)]] kernel void attend_gpart_m<G, TWO, B, false, true>( \
         device const float*, device const void*, device const void*, device float*, constant AttnGParams&, uint3, \
