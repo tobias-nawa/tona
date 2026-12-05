@@ -60,15 +60,26 @@ bool serial_multi_for(bool resident) {
     return env::integer("TONA_METAL_SERIAL_MULTI", 1) != 0;
 }
 
-backend::PassCosts pass_costs_of(const double (&ms)[backend::BMAX + 1]) {
+backend::PassCosts pass_costs_of(const double (&ms)[backend::BMAX + 1], double step = 2.13, double fill = 4.0) {
     backend::PassCosts p;
     std::copy(ms, ms + backend::BMAX + 1, p.pass);
     std::copy(ms, ms + backend::BMAX + 1, p.multi);
-    p.step = 2.13, p.fill = 4.0;
+    p.step = step, p.fill = fill;
     return p;
 }
 
-backend::PassCosts metal_pass_costs(bool tiled, bool resident) {
+backend::PassCosts metal_pass_costs(const Qwen4ExpModel& m, bool tiled, bool resident) {
+    // Qwen4-35B-A3B (d = 2048, 40 layers) measured on M1 Max at 512 tokens of context; Coder (d >= 4096) uses its own
+    // table below.
+    if (m.hp().d <= 2048) {
+        static const backend::PassCosts q35_f32 =
+            pass_costs_of({0, 23.9, 33.2, 44.5, 51.5, 62.0, 71.0, 79.0, 87.0}, 1.35, 2.5);
+        static const backend::PassCosts q35_mma =
+            pass_costs_of({0, 23.9, 33.2, 42.8, 47.9, 55.6, 63.0, 68.7, 74.4}, 1.35, 2.5);
+        backend::PassCosts p = mma_from_env() ? q35_mma : q35_f32;
+        p.serial_multi = serial_multi_for(resident);
+        return p;
+    }
     static const backend::PassCosts f32 = pass_costs_of({0, 44.5, 61.2, 78.5, 94.2, 127.4, 141.6, 159.4, 173.1});
     static const backend::PassCosts mma = pass_costs_of({0, 44.5, 61.2, 78.5, 87.0, 120.5, 134.9, 152.6, 161.4});
     static const backend::PassCosts mma_tiled = pass_costs_of({0, 42.4, 59.7, 75.0, 85.0, 117.0, 131.8, 146.4, 157.0});
@@ -97,7 +108,7 @@ public:
           run_(dev_, w_, m, RunnerOptions{o.max_ctx, seqs_from_env(), chunk_from_env(), o.mtp}),
           max_ctx_(o.max_ctx),
           vocab_(m.hp().vocab),
-          costs_(metal_pass_costs(has_tiles(m), w_.arena() == nullptr)) {
+          costs_(metal_pass_costs(m, has_tiles(m), w_.arena() == nullptr)) {
         if (o.drafter || !o.feat_layers.empty()) unsupported("the DFlash drafter");
         if (Arena* a = w_.arena()) a->load(dev_, w_.mapped_bytes(), w_.mapped_bytes() + dev_.allocated());
         info_.name = device_name(dev_.dev());
