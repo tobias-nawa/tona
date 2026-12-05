@@ -39,7 +39,7 @@ void gemm(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, int nb) {
         return;
     }
     d.run("gemm_" + w.kernel_type, {w.w, x, y}, GemmParams{w.rows, w.k, w.row_bytes, (uint32_t)nb, 0, 1},
-          MTLSizeMake(ceil_div(w.rows, 64), ceil_div(nb, 64), 1), n1(256));
+          MTLSizeMake(ceil_div(w.rows, 64), ceil_div(nb, 64), 1), n1(128));
 }
 
 }  // namespace
@@ -75,9 +75,9 @@ void mv_experts(Dispatch& d, const MvConfig& c, const Mat& w, const Buf& x, cons
         const GemmParams p{w.rows, w.k, w.row_bytes, sl.n, (uint32_t)w.expert_bytes, sl.xdiv};
         const MTLSize grid = MTLSizeMake(ceil_div(w.rows, 64), ceil_div(sl.n / c.n_used, 64), w.experts);
         if (sl.tab.b)
-            d.run("gemmxt_" + w.kernel_type, {x, y, g.goff, g.perm, sl.tab}, p, grid, n1(256));
+            d.run("gemmxt_" + w.kernel_type, {x, y, g.goff, g.perm, sl.tab}, p, grid, n1(128));
         else
-            d.run("gemmx_" + w.kernel_type, {w.w, x, y, g.goff, g.perm}, p, grid, n1(256));
+            d.run("gemmx_" + w.kernel_type, {w.w, x, y, g.goff, g.perm}, p, grid, n1(128));
         return;
     }
     // Grouped by expert: a threadgroup row per expert the pass uses, at most one per slot. One token: a row per slot
