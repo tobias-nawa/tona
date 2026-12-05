@@ -56,7 +56,8 @@ void Weights::add(const Gguf& g, const std::vector<std::string>& skip) {
         if (ts.empty()) continue;
         std::ranges::sort(ts, {}, &TensorInfo::offset);  // file order (all tensors of ts share a file)
         const uint64_t limit = window_limit(dev.dev().maxBufferLength) / page * page;
-        for (const Window& w : windows(ts, limit, page, arena_ ? page : UINT64_MAX)) {
+        // Never bridge across a skipped host_ tensor (e.g. Qwen4's 11.52 GiB per_layer_token_embd inside a shard)
+        for (const Window& w : windows(ts, limit, page, (arena_ || host_) ? page : UINT64_MAX)) {
             // The mapping covers whole pages, so a window may end past the end of the file inside its last page
             id<MTLBuffer> b = [dev.dev() newBufferWithBytesNoCopy:(void*)w.base
                                                            length:w.bytes

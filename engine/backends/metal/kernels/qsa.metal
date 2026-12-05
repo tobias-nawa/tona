@@ -84,8 +84,9 @@ kernel void attend_part(device const float* q [[buffer(0)]], device const float*
         if (lane == 0) sc[c] = d * P.scale;
     }
     threadgroup_barrier(mem_flags::mem_threadgroup);
+    constexpr float LOG2E = 1.4426950408889634f;
     const float mx = tg_max(tid < n ? sc[tid] : -INFINITY, tmp, sg, lane);
-    const float e = tid < n ? exp(sc[tid] - mx) : 0.f;
+    const float e = tid < n ? fast::exp2((sc[tid] - mx) * LOG2E) : 0.f;
     threadgroup_barrier(mem_flags::mem_threadgroup);
     if (tid < n) sc[tid] = e;
     const float sum = tg_sum(e, tmp, tid, sg, lane);  // its barriers also publish sc
@@ -99,20 +100,25 @@ kernel void attend_part(device const float* q [[buffer(0)]], device const float*
 }
 
 // The parts of Q head h, in part order, scaled to the common maximum, times sigmoid(gate). One threadgroup of 256 per
-// head.
+// head; computes per-part weights once in parallel into threadgroup SRAM with fast::exp2.
 kernel void attend_join(device const float* q [[buffer(0)]], device const float* part [[buffer(1)]],
                         device float* o [[buffer(2)]], constant AttnParams& P [[buffer(3)]],
-                        uint h [[threadgroup_position_in_grid]], uint tid [[thread_index_in_threadgroup]]) {
-    const uint parts = (P.ncells + ATTN_PART - 1) / ATTN_PART;
-    device const float* ph = part + ulong(h) * ATTN_PARTS * (P.hd + 2);
-    float mx = -INFINITY;
-    for (uint p = 0; p < parts; ++p) mx = max(mx, ph[p * (P.hd + 2) + P.hd]);
-    float sum = 0.f;
-    for (uint p = 0; p < parts; ++p) sum += exp(ph[p * (P.hd + 2) + P.hd] - mx) * ph[p * (P.hd + 2) + P.hd + 1];
+                        uint h [[threadgroup_position_in_grid]], uint tid [[thread_index_in_threadgroup]],
+                        uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
+    constexpr float LOG2E = 1.4426950408889634f;
+    threadgroup float sm_w[ATTN_PARTS], sm_tmp[8];
+    const uint parts = (P.ncells + ATTN_PART - 1) / ATTN_PART, stride = P.hd + 2;
+    device const float* ph = part + ulong(h) * ATTN_PARTS * stride;
+    const float m_p = tid < parts ? ph[tid * stride + P.hd] : -INFINITY;
+    const float mx = tg_max(m_p, sm_tmp, sg, lane);
+    const float w_p = (tid < parts && m_p > -INFINITY) ? fast::exp2((m_p - mx) * LOG2E) : 0.f;
+    if (tid < parts) sm_w[tid] = w_p;
+    const float sum = tg_sum(tid < parts ? w_p * ph[tid * stride + P.hd + 1] : 0.f, sm_tmp, tid, sg, lane);
+    const float inv_sum = 1.0f / sum;
     device const float* gate = q + h * 2 * P.hd + P.hd;
     for (uint i = tid; i < P.hd; i += 256) {
         float acc = 0.f;
-        for (uint p = 0; p < parts; ++p) acc += exp(ph[p * (P.hd + 2) + P.hd] - mx) * ph[p * (P.hd + 2) + i];
-        o[h * P.hd + i] = acc / sum * sigmoidf(gate[i]);
+        for (uint p = 0; p < parts; ++p) acc += sm_w[p] * ph[p * stride + i];
+        o[h * P.hd + i] = acc * inv_sum * sigmoidf(gate[i]);
     }
 }

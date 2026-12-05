@@ -254,7 +254,7 @@ void Pass::dn_recur(Dispatch& d, const DeltaNetWeights& w, int i, const Recurren
     const uint32_t nv = h_.dn_v_heads;
     const DnParams p{(uint32_t)(2 * D.k_dim() + D.v_dim()), h_.dn_conv, h_.dn_k_heads, nv, (uint32_t)in.nb, h_.rms_eps};
     d.run("dn_conv", {in.qkv, r_in.win[i], r_out.win[i], w_.vec(w.conv1d), conv_}, p, n1(ceil_div(p.ch, 256)), n1(256));
-    d.run("dn_l2", {conv_}, p, n1(2ull * h_.dn_k_heads * in.nb), n1(256));
+    d.run("dn_l2", {conv_}, p, n1(2ull * h_.dn_k_heads * in.nb), n1(128));
     d.run("dn_step", {r_in.state[i], r_out.state[i], conv_, in.alpha, in.beta, w_.vec(w.dt_bias), w_.vec(w.a), in.out},
           p, MTLSizeMake(4, nv, 1), n1(128));
 }
