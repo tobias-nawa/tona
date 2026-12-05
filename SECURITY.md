@@ -45,6 +45,45 @@ older release; a secret in a log, a file with a wider mode than stated, or the k
 Does not count: the out-of-scope items (plain HTTP on a network you opened, another local user, a crash from a GGUF you
 wrote), a missing key on a loopback-only server, an agent doing what you allowed, findings without a reproduction.
 
+## Supply-chain and man-in-the-middle defenses
+
+How Tona protects source code, builds, releases, updates, and downloads from tampering or interception.
+
+### Supply-chain defenses
+
+| Layer | Protection | Where it is enforced |
+|---|---|---|
+| **Dependencies and toolchains** | Every GitHub Action, build container (`@sha256:...`), ROCm/CUDA/MSVC archive, and package is pinned to an exact commit SHA, hash, or tag and recorded with its licence | `tools/gates/dependencies.py`, [docs/contribute/licenses.md](docs/contribute/licenses.md), `.github/workflows/*.yml` |
+| **Workflow security** | Workflows run under `actionlint`, `zizmor`, and `tools/gates/workflows.py` (blocks `github.event.*` injection, self-hosted runners, and LLM actions). Outside pull requests require maintainer approval before CI runs | `.github/workflows/check.yml`, `.pre-commit-config.yaml` |
+| **Repository governance** | Maintainer account uses hardware FIDO2 multi-factor authentication and hardware-backed SSH commit/tag signing (`ed25519-sk`). `.github/CODEOWNERS` protects workflows, CI gates, updater, installer, release scripts, and `engine/core/`; `main` requires green CI (`check-ok`, `tests-ok`, `pr-meta-ok`, CodeQL) | `.github/CODEOWNERS`, [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) |
+| **Build provenance** | Official binaries are built only on GitHub-hosted runners from `v*` tags in the protected `release` environment, published to immutable GitHub Releases, and accompanied by cryptographic build attestations (`actions/attest`). Linux binaries are locally rebuilt and SHA-256 matched against the CI draft before signing | [.github/workflows/release.yml](.github/workflows/release.yml), `scripts/release-verify-build.sh` |
+| **Hardware-backed signing** | Release manifests (`manifest.json`, covering every asset's size and SHA-256) are signed offline with a non-exportable PIV Ed25519 key stored on a hardware YubiKey (`touch` required per signature); a separate offline backup YubiKey handles key rotation (`release/main.pub`, `release/backup.pub`). Windows binaries are signed via Microsoft Azure Artifact Signing over short-lived GitHub OIDC (no static key in CI); macOS binaries are Apple Developer ID signed and notarized | `engine/update/keys.h`, [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md), [docs/maintain/release.md](docs/maintain/release.md) |
+| **Static, dynamic, and binary checks** | Release binaries are built and verified for `FORTIFY_SOURCE=3`, stack protector, CET, PIE, full RELRO, and non-executable stack; runtime library imports are allow-listed; API, GGUF, chat, and update parsers run under libFuzzer with ASan and UBSan on every PR (60 s) and nightly (30 min); `gitleaks` scans staged changes and full history | `tools/check_hardening.py`, `scripts/release_imports.py`, `scripts/fuzz.sh`, `.github/workflows/fuzz.yml` |
+
+### Man-in-the-middle defenses
+
+- **Updates (`tona update`, off by default):** Uses HTTPS only, verifies the offline minisign signature (prehashed BLAKE2b-512) against the Ed25519 public keys compiled into the binary (`engine/update/keys.h`), rejects expired manifests and lower sequence numbers (rollback protection), and verifies asset size and SHA-256 twice (on download and before switching). Even an attacker who controls both DNS and a certificate authority cannot forge a valid update.
+- **Model downloads (`tona setup`, `tools/get_model.py`):** Download over HTTPS from pinned Hugging Face commits and verify the full SHA-256 digest against `toolchain/models.toml` before accepting a file.
+- **Windows VC++ runtime:** Offered only after user confirmation when `vcomp140.dll` is missing, and verified against Microsoft's Authenticode signature before execution.
+- **Local API and browser app:** Both `tona-server` (`127.0.0.1:8662`) and `tona-app` (`127.0.0.1:8667`) bind to loopback by default with `Host`/`Origin` checks. For remote access across a network, use an SSH tunnel (`ssh -N -L 8662:127.0.0.1:8662 user@host`) or a TLS reverse proxy rather than plain HTTP.
+
+### Verify a release yourself
+
+Anyone can independently verify a downloaded release asset against both GitHub build provenance and the offline hardware minisign signature:
+
+```sh
+# 1. Verify GitHub build provenance attestation (proves the file came from .github/workflows/release.yml)
+gh attestation verify <asset-file> --repo tobias-nawa/tona
+
+# 2. Verify the offline hardware minisign signature on manifest.json
+minisign -Vm manifest.json -p release/main.pub -H
+
+# 3. Match the asset SHA-256 against manifest.json (or SHA256SUMS)
+sha256sum -c SHA256SUMS --ignore-missing
+```
+
+Full verification steps and platform signature checks (`codesign`, `spctl`, `Get-AuthenticodeSignature`): [docs/maintain/release.md](docs/maintain/release.md#check-a-release-by-hand-users).
+
 ## Code signing
 
 Official release signing, build provenance, and key revocation are documented in
