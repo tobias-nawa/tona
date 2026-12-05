@@ -273,6 +273,7 @@ private:
     void gemmq_f16(const PfW& w, const _Float16* x, int ldx, float* y, int ldy, int rows_t);
     void gemmq_out(const PfW& w, const _Float16* x, int ldx, float* y, int ldy, int rows_t);
     void gemmq_fp8(const PfW& w, const _Float16* x, int ldx, float* y, int ldy, int rows_t);
+    void gemmq_fp8_prequant(const PfW& w, float* y, int ldy, int rows_t);
     // Between share_x8(true) and share_x8(false) the FP8 copy of the input stays in B.x8: GEMMs that read the same
     // f16 input (q/k/v, gate/up) convert it once. The caller closes the group before the input is rewritten.
     void share_x8(bool open) {
@@ -299,6 +300,7 @@ private:
     std::map<std::tuple<const void*, int64_t, int>, uint8_t*> wc_map_;
     // prefill_moe_run.cpp: MoE with the expert weights streamed in batches
     void moe(uint32_t l, int j);
+    void moe_combine(uint32_t l, int j, float* R, const float* inj, int hc);
     MoeBufs moe_buffers();
     void trace_loan(const char* name, const void* p, size_t bytes) const;
     void moe_route(uint32_t l, const MoeBufs& b);
@@ -313,6 +315,7 @@ private:
     void moe_check(uint32_t l, const MoeBufs& b, int stage, int ne);
     void log_check(uint32_t l, const char* what, int a, int e, int r) const;
     void moe_experts(uint32_t l, int j, const MoeBufs& b, const std::vector<int>& used);
+    void moe_experts_layered(uint32_t l, const MoeBufs& b, const std::vector<int>& used);
     const uint8_t* expert_weights(uint32_t l, int e, int s, const BatchPlan& bp, BatchState& bs);
     ExpertBatch stage_batch(uint32_t l, const std::vector<int>& used, const BatchPlan& bp);
     void run_batch(uint32_t l, const MoeBufs& b, const std::vector<int>& used, const BatchPlan& bp,

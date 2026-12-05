@@ -4,10 +4,12 @@
 #include <cmath>
 
 #include "backends/hip/kernels/matvec/matvec_dev.h"
+#include "backends/hip/kernels/prefill_fattn.h"
 #include "backends/hip/kernels/prefill_run.h"
 #include "backends/hip/models/qwen4exp/prefill_step.h"
 #include "backends/hip/runtime/mega_extra.h"
 #include "backends/hip/runtime/mega_util.h"
+#include "base/env.h"
 
 namespace tona::gpu {
 
@@ -60,12 +62,20 @@ void PrefillRun::Step<Qwen4ExpPrefillTag>::ple_step() {
     launch_ring_store({b.pn, M.pf_ple_hist_, n, pos0, (int)D.hcd, RG}, st);
 }
 
+// Tokens scored per indexer pass: up to 256 within an 8 MB score buffer budget (bit-identical to SCORE_TOK = 32)
+int qsa_score_tok(int64_t sstride) {
+    if (sstride <= 0) return SCORE_TOK;
+    const int fit = (int)((8 * 1024 * 1024 / (int64_t)sizeof(float)) / sstride) / SCORE_TOK * SCORE_TOK;
+    return std::clamp(fit, SCORE_TOK, 256);
+}
+
 // Selection of the pool blocks, only for tokens that see more blocks than top_k holds
 void PrefillRun::Step<Qwen4ExpPrefillTag>::select_blocks(const PfLayer& F, const QsaBufs& b) {
     const int64_t first_sel = (int64_t)D.topk + D.blk - 1;  // first position with a selection: (pos+1)/blk > topk/blk
     const bool scalar = flags_.idx_scalar || D.ih != 4 || D.idim != 128;
-    for (int t0 = (int)std::clamp<int64_t>(first_sel - pos0, 0, n); t0 < n; t0 += SCORE_TOK) {
-        const int cnt = std::min(SCORE_TOK, n - t0);
+    const int step = qsa_score_tok(M.sstride_);
+    for (int t0 = (int)std::clamp<int64_t>(first_sel - pos0, 0, n); t0 < n; t0 += step) {
+        const int cnt = std::min(step, n - t0);
         const int64_t per_pool = (pos0 + t0 + cnt) / D.blk;
         if (scalar)
             launch_idx_score(
@@ -125,13 +135,26 @@ bool PrefillRun::Step<Qwen4ExpPrefillTag>::qsa_layer(const PfLayer& F, bool tail
     if (tail) return false;  // KV, pool and indexer ring stand, the rest is never read
     select_blocks(F, b);
     const float scale = 1.0f / std::sqrt((float)hd);
-    if (hd == 256 && nh / nkv <= 16 && !flags_.attn_scalar)
-        launch_attn_wmma({b.qn, kv, M.kv_row_, b.cells, b.ncells, b.g, b.o16, pos0, nh, nkv, D.blk, D.topk, scale,
-                          M.kv_host() && !kv_now_},
-                         n, st);
-    else
+    if (hd == 256 && nh / nkv <= 16 && !flags_.attn_scalar) {
+        static const bool dense_fa = tona::env::integer("TONA_QSA_DENSE_FA", 1) != 0;
+        const int64_t first_sel = (int64_t)D.topk + D.blk - 1;
+        const int n_dense =
+            dense_fa && (!M.kv_host() || kv_now_) ? (int)std::clamp<int64_t>(first_sel - pos0, 0, n) : 0;
+        int done = 0;
+        if (n_dense > 0 &&
+            launch_fattn_prefill({b.qn, kv, M.kv_row_, b.g, b.o16, pos0, n_dense, nh, nkv, hd, scale}, st))
+            done = n_dense;
+        if (n > done) {
+            const int64_t qoff = (int64_t)done * nh * hd;
+            launch_attn_wmma(
+                {b.qn + qoff, kv, M.kv_row_, b.cells + (int64_t)done * MEGA_MAX_CELLS, b.ncells + done, b.g + qoff,
+                 b.o16 + qoff, pos0 + done, nh, nkv, D.blk, D.topk, scale, M.kv_host() && !kv_now_},
+                n - done, st);
+        }
+    } else {
         launch_attn({b.qn, kv, M.kv_row_, b.cells, b.ncells, b.g, b.o16, pos0, nh, nkv, hd, D.blk, D.topk, scale}, n,
                     st);
+    }
     r_.gemmq_out(F.attn.o, b.o16, nh * hd, B.y, d, n);
     return true;
 }
@@ -164,7 +187,20 @@ void PrefillRun::Step<Qwen4ExpPrefillTag>::dn_layer(const PfLayer& F, int pendin
             commit.n = 0;
             launch_dn_recur(commit, st);
         }
-        launch_dn_wave({b.conv, b.ba, F.dn.dt_bias, F.dn.A, F.dn.state, b.raw, n, D.nk, nv, D.kd, ch}, st);
+        static const bool dn_wave_only =
+            tona::env::text("TONA_DN_KERNEL") && std::string(tona::env::text("TONA_DN_KERNEL")) == "wave";
+        const int nc = !dn_wave_only ? n / 32 : 0;
+        const size_t wy_need = (size_t)nc * 32 * nv * (6 * 128 + 64 + 4);
+        if (nc > 0 && wy_need <= (size_t)C * ch * sizeof(float)) {
+            launch_dn_wy({b.conv, b.ba, F.dn.dt_bias, F.dn.A, F.dn.state, b.raw, b.qkv, nc, D.nk, nv, D.kd, ch}, st);
+            const int done = nc * 32;
+            if (n > done)
+                launch_dn_wave({b.conv + (int64_t)done * ch, b.ba + (int64_t)done * 2 * nv, F.dn.dt_bias, F.dn.A,
+                                F.dn.state, b.raw + (int64_t)done * D.vd, n - done, D.nk, nv, D.kd, ch},
+                               st);
+        } else {
+            launch_dn_wave({b.conv, b.ba, F.dn.dt_bias, F.dn.A, F.dn.state, b.raw, n, D.nk, nv, D.kd, ch}, st);
+        }
     }
     launch_dn_norm({b.raw, F.dn.ssm_norm, b.z, b.o16, n, nv, D.eps}, st);
     r_.gemmq_out(F.dn.ssm_out, b.o16, D.vd, B.y, d, n);
@@ -188,8 +224,13 @@ void PrefillRun::Step<Qwen4ExpPrefillTag>::body(uint32_t l, int j) {
     }
     combine(X.inj_a);
     gated_residual(res.layers[l].ffn, X.inj_f);
-    r_.moe(l, j);
-    combine(X.inj_f);
+    // In layered mode end_chunk() flushes the post-MoE combine before switching chunks: fuse it into moe_sum directly
+    if (r_.layered && hc_ <= 4) {
+        r_.moe_combine(l, j, B.R, X.inj_f, hc_);
+    } else {
+        r_.moe(l, j);
+        combine(X.inj_f);
+    }
 }
 
 QsaBufs carve_qsa(Carve& p, const PfDims& D, int C, int64_t sstride) {
@@ -202,7 +243,7 @@ QsaBufs carve_qsa(Carve& p, const PfDims& D, int C, int64_t sstride) {
     b.qn = p.take<float>((size_t)C * D.nh * D.hd);
     b.g = p.take<float>((size_t)C * D.nh * D.hd);
     b.o16 = p.take<_Float16>((size_t)C * D.nh * D.hd);
-    b.score = p.take<float>((size_t)SCORE_TOK * sstride);
+    b.score = p.take<float>((size_t)qsa_score_tok(sstride) * sstride);
     b.cells = p.take<int32_t>((size_t)C * MEGA_MAX_CELLS);
     b.ncells = p.take<int32_t>(C);
     return b;

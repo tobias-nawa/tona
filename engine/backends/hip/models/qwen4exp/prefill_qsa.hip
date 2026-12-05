@@ -16,12 +16,30 @@ struct QsaUnit {
     int lane;
 };
 
-// K or V of one KV head to int8 in the KV cache (K gets norm + RoPE first)
-__device__ __forceinline__ void qsa_kv_unit(const QsaPrepArgs a, const QsaUnit w) {
+// RMSNorm + RoPE with precomputed (c, s) for pair lane: bit-identical to wave_norm_rope<NV>
+template <int NV>
+__device__ __forceinline__ void wave_norm_rope_cs(const float* src, float* dst, const float* w, float c, float s,
+                                                  float eps) {
+    const int lane = threadIdx.x % WAVE;
+    float v[NV], ss = 0;
+#pragma unroll
+    for (int k = 0; k < NV; k++) v[k] = src[lane + 32 * k], ss += v[k] * v[k];
+    const float scale = rsqrtf(wave_sum(ss) / (NV * 32) + eps);
+#pragma unroll
+    for (int k = 0; k < NV; k++) v[k] *= scale * w[lane + 32 * k];
+    const float a = v[0], b = v[1];
+    v[0] = a * c - b * s;
+    v[1] = a * s + b * c;
+#pragma unroll
+    for (int k = 0; k < NV; k++) dst[lane + 32 * k] = v[k];
+}
+
+// K or V of one KV head to int8 in the KV cache (K gets norm + RoPE first, using precomputed c, s)
+__device__ __forceinline__ void qsa_kv_unit_cs(const QsaPrepArgs a, const QsaUnit w, float rc, float rs) {
     const bool is_v = w.u >= a.nh + a.nkv;
     const int h = (int)(w.u - a.nh - (is_v ? a.nkv : 0));
     float* src = (is_v ? (float*)a.tv : a.tk) + (w.t * a.nkv + h) * a.hd;
-    if (!is_v) wave_norm_rope<8>(src, src, a.k_norm, w.pos, a.base, a.eps);
+    if (!is_v) wave_norm_rope_cs<8>(src, src, a.k_norm, rc, rs, a.eps);
     float v[8];
 #pragma unroll
     for (int k = 0; k < 8; k++) v[k] = src[w.lane + 32 * k];
@@ -54,25 +72,35 @@ __device__ __forceinline__ void qsa_pool_unit(const QsaPrepArgs a, const QsaUnit
     for (int k = 0; k < 4; k++) dst[w.lane + 32 * k] = v[k];
 }
 
-__global__ void k_qsa_prep(QsaPrepArgs a) {
+// One block per token: computes the 32 FP64 RoPE (cos, sin) pairs once per token in LDS instead of repeating
+// pow/cos/sin across all nh + nkv + ih heads (22x less FP64 math on RDNA4, bit-identical).
+__global__ void __launch_bounds__(TPB) k_qsa_prep(QsaPrepArgs a) {
     const auto& [qfull, qn, g, q_norm, tk, k_norm, tv, kv, row, rk, ring, pool, idx_k_norm, iq, idx_q_norm, n, pos0, nh,
                  nkv, hd, idim, ih, blk, eps, base] = a;
+    const int64_t t = blockIdx.x;
+    if (t >= n) return;
+    const int64_t pos = pos0 + t;
+    const int tid = threadIdx.x, lane = tid % WAVE, wv = tid / WAVE;
+    __shared__ float rc_s[WAVE], rs_s[WAVE];
+    if (tid < WAVE) rope_cs(tid, 64, pos, base, rc_s[tid], rs_s[tid]);
+    lds_sync();
+    const float rc = rc_s[lane], rs = rs_s[lane];
     const int64_t per = nh + 2 * nkv + 1 + ih;
-    const int64_t u0 = ((int64_t)blockIdx.x * TPB + threadIdx.x) / WAVE;
-    const int lane = threadIdx.x % WAVE;
-    if (u0 >= n * per) return;
-    const int64_t t = u0 / per, u = u0 % per, pos = pos0 + t;
     const float* qf = qfull + t * 2 * nh * hd;
-    if (u < nh) {
-        wave_norm_rope<8>(qf + u * 2 * hd, qn + t * nh * hd + u * hd, q_norm, pos, base, eps);
-        for (int i = lane; i < hd; i += WAVE) g[t * nh * hd + u * hd + i] = qf[u * 2 * hd + hd + i];
-    } else if (u < nh + 2 * nkv) {
-        qsa_kv_unit(a, {t, u, pos, lane});
-    } else if (u == nh + 2 * nkv) {
-        qsa_pool_unit(a, {t, u, pos, lane});
-    } else {
-        float* q = iq + t * ih * idim + (u - nh - 2 * nkv - 1) * idim;
-        wave_norm_rope<4>(q, q, idx_q_norm, pos, base, eps);
+    for (int64_t u = wv; u < per; u += TPB / WAVE) {
+        if (u < nh) {
+            wave_norm_rope_cs<8>(qf + u * 2 * hd, qn + t * nh * hd + u * hd, q_norm, rc, rs, eps);
+            const float4* gs = reinterpret_cast<const float4*>(qf + u * 2 * hd + hd);
+            float4* gd = reinterpret_cast<float4*>(g + t * nh * hd + u * hd);
+            for (int i = lane; i < hd / 4; i += WAVE) gd[i] = gs[i];
+        } else if (u < nh + 2 * nkv) {
+            qsa_kv_unit_cs(a, {t, u, pos, lane}, rc, rs);
+        } else if (u == nh + 2 * nkv) {
+            qsa_pool_unit(a, {t, u, pos, lane});
+        } else {
+            float* q = iq + t * ih * idim + (u - nh - 2 * nkv - 1) * idim;
+            wave_norm_rope_cs<4>(q, q, idx_q_norm, rc, rs, eps);
+        }
     }
 }
 
@@ -260,8 +288,8 @@ void launch_qsa_prep(const QsaPrepArgs& a, hipStream_t st, const QsaMrope& m) {
     const int64_t per = a.nh + 2 * a.nkv + 1 + a.ih;
     if (m.active())
         k_qsa_prep_mrope<<<blocks_for((int64_t)a.n * per * WAVE), TPB, 0, st>>>(a, m);
-    else
-        k_qsa_prep<<<blocks_for((int64_t)a.n * per * WAVE), TPB, 0, st>>>(a);
+    else if (a.n > 0)
+        k_qsa_prep<<<(unsigned)a.n, TPB, 0, st>>>(a);
 }
 void launch_idx_score(const IdxScoreArgs& a, hipStream_t st) {
     k_idx_score<<<blocks_for((int64_t)a.cnt * a.per * WAVE), TPB, 0, st>>>(a);

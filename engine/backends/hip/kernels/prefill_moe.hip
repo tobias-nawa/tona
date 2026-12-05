@@ -97,12 +97,26 @@ __global__ void k_scatter(ScatterArgs args) {
     for (int k = lane; k < d / 8; k += WAVE) dst[k] = src[k];
 }
 
+using half4v = _Float16 __attribute__((ext_vector_type(4)));
+
 __global__ void k_swiglu16(Swiglu16Args a) {
     const auto& [g, u, act, row0, rows, ff] = a;
     const int64_t i = (int64_t)blockIdx.x * TPB + threadIdx.x;
     if (i >= rows * ff) return;
     const int64_t j = row0 * ff + i;
     act[j] = (_Float16)(silu_f(g[j]) * u[j]);
+}
+
+__global__ void k_swiglu16_v4(Swiglu16Args a) {
+    const auto& [g, u, act, row0, rows, ff] = a;
+    const int64_t i4 = (int64_t)blockIdx.x * TPB + threadIdx.x;
+    if (i4 * 4 >= rows * ff) return;
+    const int64_t j = row0 * ff + i4 * 4;
+    const float4 gv = *reinterpret_cast<const float4*>(g + j);
+    const float4 uv = *reinterpret_cast<const float4*>(u + j);
+    const half4v h = {(_Float16)(silu_f(gv.x) * uv.x), (_Float16)(silu_f(gv.y) * uv.y), (_Float16)(silu_f(gv.z) * uv.z),
+                      (_Float16)(silu_f(gv.w) * uv.w)};
+    *reinterpret_cast<half4v*>(act + j) = h;
 }
 
 __global__ void k_moe_sum(MoeSumArgs a) {
@@ -113,6 +127,26 @@ __global__ void k_moe_sum(MoeSumArgs a) {
     float s = 0;
     for (int r = 0; r < ne; r++) s += sw[t * ne + r] * out[(int64_t)rowmap[t * ne + r] * d + k];
     y[i] = s + sigm(shi[t]) * sho[i];
+}
+
+__global__ void __launch_bounds__(TPB) k_moe_sum_combine(MoeSumCombineArgs a) {
+    const auto& [out, rowmap, sw, sho, shi, R, inj, n, d, ne, hc] = a;
+    const int t = blockIdx.x;
+    if (t >= n) return;
+    float f[4];
+    for (int g = 0; g < hc; g++) f[g] = 2.0f * sigm(inj[t * 4 + g] / hc);
+    const float shg = sigm(shi[t]);
+    const float* sht = sho + (int64_t)t * d;
+    float* rt = R + (int64_t)t * hc * d;
+    int32_t rm[16];
+    float wt[16];
+    for (int r = 0; r < ne; r++) rm[r] = rowmap[(int64_t)t * ne + r], wt[r] = sw[(int64_t)t * ne + r];
+    for (int k = threadIdx.x; k < d; k += TPB) {
+        float s = 0;
+        for (int r = 0; r < ne; r++) s += wt[r] * out[(int64_t)rm[r] * d + k];
+        const float yv = s + shg * sht[k];
+        for (int g = 0; g < hc; g++) rt[g * d + k] += yv * f[g];
+    }
 }
 
 __global__ void k_moe_check(MoeCheckArgs a) {
@@ -141,7 +175,10 @@ void launch_scatter(const ScatterArgs& a, hipStream_t st) {
     k_scatter<<<blocks_for((int64_t)a.n * a.ne * WAVE), TPB, 0, st>>>(a);
 }
 void launch_swiglu16(const Swiglu16Args& a, hipStream_t st) {
-    k_swiglu16<<<blocks_for(a.rows * a.ff), TPB, 0, st>>>(a);
+    if (a.ff % 4 == 0)
+        k_swiglu16_v4<<<blocks_for(a.rows * a.ff / 4), TPB, 0, st>>>(a);
+    else
+        k_swiglu16<<<blocks_for(a.rows * a.ff), TPB, 0, st>>>(a);
 }
 void launch_moe_sum(const MoeSumArgs& a, hipStream_t st) {
     for_row_pieces(a.n, [&](int t0, int m) {
@@ -149,6 +186,15 @@ void launch_moe_sum(const MoeSumArgs& a, hipStream_t st) {
         b.rowmap += (int64_t)t0 * a.ne, b.sw += (int64_t)t0 * a.ne, b.shi += t0, b.sho += (int64_t)t0 * a.d;
         b.y += (int64_t)t0 * a.d, b.n = m;
         k_moe_sum<<<blocks_for((int64_t)m * a.d), TPB, 0, st>>>(b);
+    });
+}
+void launch_moe_sum_combine(const MoeSumCombineArgs& a, hipStream_t st) {
+    const int64_t nd = (int64_t)a.hc * a.d;
+    for_row_pieces(a.n, [&](int t0, int m) {
+        MoeSumCombineArgs b = a;
+        b.rowmap += (int64_t)t0 * a.ne, b.sw += (int64_t)t0 * a.ne, b.shi += t0, b.sho += (int64_t)t0 * a.d;
+        b.R += t0 * nd, b.inj += t0 * 4, b.n = m;
+        k_moe_sum_combine<<<m, TPB, 0, st>>>(b);
     });
 }
 

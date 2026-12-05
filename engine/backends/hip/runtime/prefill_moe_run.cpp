@@ -212,12 +212,60 @@ void PrefillRun::run_batch(uint32_t l, const MoeBufs& b, const std::vector<int>&
     gemm_q(S.down_exps->type, sd, m, st);
 }
 
+// Layered mode: all experts of layer l are already resident in VRAM (cache slots or layer buffer l & 1), so no
+// staging-buffer slicing or per-batch events are needed. Partition by token count around T = 96 so wide experts run
+// TT = 128 without dragging narrow experts into half-empty tiles, and fuse all SwiGLU rows into one launch.
+void PrefillRun::moe_experts_layered(uint32_t l, const MoeBufs& b, const std::vector<int>& used) {
+    const MoeWeights& S = M.m_.moe_weights(l);
+    const LayerCache& LC = M.cache_[l];
+    const int d = D.d, ff = D.ff;
+    const int32_t* cnt = M.pf_hostc_;
+    const int32_t* off = M.pf_hostc_ + route_off_word(D.max_e);
+    const int64_t rbg = row_bytes_of(S.gate_exps->type, d), rbu = row_bytes_of(S.up_exps->type, d);
+    const int64_t rbd = row_bytes_of(S.down_exps->type, ff);
+    const bool same_gu = S.gate_exps->type == S.up_exps->type;
+    static const int wide_thr = (int)tona::env::integer("TONA_GEMMQ_T128_MIN", 96);
+    std::vector<GemmQSeg> gu_w, gu_n, up_w, up_n, dn_w, dn_n;
+    for (int e : used) {
+        const uint8_t* w = res[l & 1][e];
+        const GemmQSeg sg{b.xg + (size_t)off[e] * d, w, b.G + (size_t)off[e] * ff, cnt[e], ff, d, d, ff, rbg};
+        const GemmQSeg su{
+            b.xg + (size_t)off[e] * d, w + LC.off_up, b.U + (size_t)off[e] * ff, cnt[e], ff, d, d, ff, rbu};
+        const GemmQSeg sd{
+            b.A16 + (size_t)off[e] * ff, w + LC.off_down, b.O + (size_t)off[e] * d, cnt[e], d, ff, ff, d, rbd};
+        const bool wide = wide_thr > 0 && cnt[e] >= wide_thr;
+        (wide ? gu_w : gu_n).push_back(sg);
+        if (same_gu)
+            (wide ? gu_w : gu_n).push_back(su);
+        else
+            (wide ? up_w : up_n).push_back(su);
+        (wide ? dn_w : dn_n).push_back(sd);
+    }
+    auto run_segs = [&](uint32_t ty, const std::vector<GemmQSeg>& v) {
+        if (!v.empty()) gemm_q(ty, v.data(), (int)v.size(), st);
+    };
+    run_segs(S.gate_exps->type, gu_w);
+    run_segs(S.gate_exps->type, gu_n);
+    if (!same_gu) {
+        run_segs(S.up_exps->type, up_w);
+        run_segs(S.up_exps->type, up_n);
+    }
+    const int64_t total_rows = (int64_t)n * D.ne;
+    if (total_rows > 0) launch_swiglu16({b.G, b.U, b.A16, 0, total_rows, ff}, st);
+    run_segs(S.down_exps->type, dn_w);
+    run_segs(S.down_exps->type, dn_n);
+}
+
 // The batches of the experts that have tokens. Pinned experts are copied to VRAM in one piece on the copy stream (two
 // buffers inside w16) while the previous batch computes. Read directly over PCIe, gemm_q fetched 18-98 scattered
 // bytes per row and K step: IQ4_NL 0.92 instead of 0.25 ms per batch.
 void PrefillRun::moe_experts(uint32_t l, int j, const MoeBufs& b, const std::vector<int>& used) {
     const size_t sb = M.cache_[l].slot_bytes;
     if (layered && j == 0) HIPCHECK(hipStreamWaitEvent(st, M.pf_lev_[2 + (l & 1)], 0));  // layer buffer full
+    if (layered && M.m_.moe_weights(l).gate_exps) {
+        moe_experts_layered(l, b, used);
+        return;
+    }
     ensure_copy_stream();
     // As many experts per batch as two copy buffers in w16 hold, at most MB: with 8 experts per batch gate and up had
     // only 40 blocks for 32 CUs
@@ -243,6 +291,15 @@ void PrefillRun::moe(uint32_t l, int j) {
     moe_experts(l, j, b, used);
     if (flags_.check) moe_check(l, b, 2, D.ne);  // the rowmap must survive the expert GEMMs
     launch_moe_sum({b.O, b.rowmap, b.sw, b.sho, b.shi, B.y, n, D.d, D.ne}, st);
+}
+
+void PrefillRun::moe_combine(uint32_t l, int j, float* R, const float* inj, int hc) {
+    const MoeBufs b = moe_buffers();
+    moe_route(l, b);
+    const std::vector<int> used = moe_group(l, b, B.mixed16, D.d, D.ne);
+    moe_experts(l, j, b, used);
+    if (flags_.check) moe_check(l, b, 2, D.ne);
+    launch_moe_sum_combine({b.O, b.rowmap, b.sw, b.sho, b.shi, R, inj, n, D.d, D.ne, hc}, st);
 }
 
 }  // namespace tona::gpu
