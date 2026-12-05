@@ -89,16 +89,44 @@ __global__ void k_kolibri_sandwich16(KolibriSandwichPfArgs a) {
     for (int i = tid; i < a.d; i += blockDim.x) out[i] = (_Float16)(R[i] * r_scale * a.w_next[i]);
 }
 
-__global__ void k_kolibri_sliding_prep(KolibriSlidingPfArgs a) {
-    const int id = (int)blockIdx.x, lane = (int)threadIdx.x;
-    const int total_q = a.n * a.nh;
-    if (id < total_q) {
-        const int b = id / a.nh, h = id % a.nh;
-        pf_norm_head128(a.q + ((int64_t)b * a.nh + h) * 128, a.q_norm, {a.eps, a.rope_base, a.pos0 + b, true}, lane);
-    } else {
-        const int kid = id - total_q, b = kid / a.nkv, h = kid % a.nkv;
-        float* kh = a.k + ((int64_t)b * a.nkv + h) * 128;
-        pf_norm_head128(kh, a.k_norm, {a.eps, a.rope_base, a.pos0 + b, true}, lane);
+// Token-shared FP64 RoPE + per-head RMSNorm: computes pow/cos/sin once per token in LDS and reuses across all
+// nh + nkv heads (52x less FP64 trig on Kolibri 1.1, bit-identical to pf_neox_pair).
+__device__ __forceinline__ void pf_norm_head128_trig(float* x, const float* w, float eps, const double* cs,
+                                                     const double* sn, int lane) {
+    float a0 = x[lane], a1 = x[lane + 64], b0 = x[lane + 32], b1 = x[lane + 96];
+    const float ss = pf_wave_sum(a0 * a0 + a1 * a1 + b0 * b0 + b1 * b1);
+    const float inv = rsqrtf(ss * (1.0f / 128.0f) + eps);
+    a0 *= inv * w[lane];
+    a1 *= inv * w[lane + 64];
+    b0 *= inv * w[lane + 32];
+    b1 *= inv * w[lane + 96];
+    const double c0 = cs[lane], s0 = sn[lane], c1 = cs[lane + 32], s1 = sn[lane + 32];
+    const double da0 = a0, da1 = a1, db0 = b0, db1 = b1;
+    x[lane] = (float)(da0 * c0 - da1 * s0);
+    x[lane + 64] = (float)(da0 * s0 + da1 * c0);
+    x[lane + 32] = (float)(db0 * c1 - db1 * s1);
+    x[lane + 96] = (float)(db0 * s1 + db1 * c1);
+}
+
+__global__ void __launch_bounds__(256) k_kolibri_sliding_prep(KolibriSlidingPfArgs a) {
+    __shared__ double cs[64], sn[64];
+    const int b = (int)blockIdx.x, tid = (int)threadIdx.x;
+    const int wave = tid >> 5, lane = tid & 31;
+    const int64_t pos = a.pos0 + b;
+    if (tid < 64) {
+        const double theta = (double)pos * pow((double)a.rope_base, -2.0 * (double)tid / 128.0);
+        cs[tid] = cos(theta);
+        sn[tid] = sin(theta);
+    }
+    __syncthreads();
+    const int total = a.nh + a.nkv;
+    for (int h = wave; h < total; h += 8) {
+        if (h < a.nh) {
+            pf_norm_head128_trig(a.q + ((int64_t)b * a.nh + h) * 128, a.q_norm, a.eps, cs, sn, lane);
+        } else {
+            const int kh = h - a.nh;
+            pf_norm_head128_trig(a.k + ((int64_t)b * a.nkv + kh) * 128, a.k_norm, a.eps, cs, sn, lane);
+        }
     }
 }
 
@@ -171,34 +199,35 @@ __global__ void k_kolibri_sparse_prep(KolibriSparsePfArgs a) {
         float* kh = a.k + ((int64_t)b * a.nkv + h) * 128;
         const float* vh = a.v + ((int64_t)b * a.nkv + h) * 128;
         pf_norm_head128(kh, a.k_norm, {a.eps, 0.0f, 0, false}, lane);
-        if (lane == 0) {
-            uint8_t* row = a.kv + (a.pos0 + b) * kv_stride;
-            kolibri::nvfp4_pack_head(kh, row + (int64_t)h * kolibri::kNvfp4HeadBytes);
-            kolibri::nvfp4_pack_head(vh, row + (int64_t)(a.nkv + h) * kolibri::kNvfp4HeadBytes);
-        }
+        uint8_t* row = a.kv + (a.pos0 + b) * kv_stride;
+        kolibri::nvfp4_pack_head_wave(kh, row + (int64_t)h * kolibri::kNvfp4HeadBytes, lane);
+        kolibri::nvfp4_pack_head_wave(vh, row + (int64_t)(a.nkv + h) * kolibri::kNvfp4HeadBytes, lane);
     }
 }
 
-__global__ void k_kolibri_sparse_blk_sum(KolibriSparsePfArgs a) {
-    if (blockIdx.x != 0 || threadIdx.x != 0 || !a.owns_kv || !a.raw_k0 || !a.blk_sum || a.pblk <= 0) return;
+// Block-parallel pool block summary: one block (128 threads) per completed pblk in [pos0, pos0 + n).
+__global__ void __launch_bounds__(128) k_kolibri_blk_sum_emit(KolibriSparsePfArgs a, int64_t blk0) {
+    __shared__ float mean[128];
+    const int64_t blk = blk0 + (int64_t)blockIdx.x;
+    const int i = (int)threadIdx.x;
     const int raw_cap = a.pblk + MEGA_BMAX;
-    for (int b = 0; b < a.n; b++) {
-        const int64_t pos = a.pos0 + b;
-        const float* kh = a.k + (int64_t)b * a.nkv * 128;
-        float* dst = a.raw_k0 + (pos % raw_cap) * 128;
-        for (int i = 0; i < 128; i++) dst[i] = kh[i];
-        if ((pos + 1) % a.pblk == 0) {
-            float mean[128];
-            const float inv = 1.0f / (float)a.pblk;
-            const int64_t start = pos - a.pblk + 1;
-            for (int i = 0; i < 128; i++) {
-                float acc = 0.0f;
-                for (int j = 0; j < a.pblk; j++) acc += a.raw_k0[((start + j) % raw_cap) * 128 + i];
-                mean[i] = acc * inv;
-            }
-            kolibri::nvfp4_pack_head(mean, a.blk_sum + (pos / a.pblk) * kolibri::kNvfp4HeadBytes);
-        }
+    const int64_t start = blk * a.pblk;
+    float acc = 0.0f;
+    for (int j = 0; j < a.pblk; j++) {
+        const int64_t p = start + j;
+        acc += (p >= a.pos0) ? a.k[(p - a.pos0) * a.nkv * 128 + i] : a.raw_k0[(p % raw_cap) * 128 + i];
     }
+    mean[i] = acc * (1.0f / (float)a.pblk);
+    __syncthreads();
+    if (i < kWave) kolibri::nvfp4_pack_head_wave(mean, a.blk_sum + blk * kolibri::kNvfp4HeadBytes, i);
+}
+
+// Copy the trailing min(n, raw_cap) tokens of head 0 into raw_k0 ring for future chunks/decode.
+__global__ void __launch_bounds__(128) k_kolibri_raw_k0_store(KolibriSparsePfArgs a, int b0) {
+    const int b = b0 + (int)blockIdx.x, i = (int)threadIdx.x;
+    const int raw_cap = a.pblk + MEGA_BMAX;
+    const int64_t pos = a.pos0 + b;
+    a.raw_k0[(pos % raw_cap) * 128 + i] = a.k[(int64_t)b * a.nkv * 128 + i];
 }
 
 // Per-token sparse attention during prefill (exact match to Kolibri1Oracle::sparse_attention)
@@ -268,31 +297,74 @@ __global__ void k_kolibri_sparse_select(KolibriSparsePfArgs a) {
     kolibri::radix_mark_mask(sc, lo, hi, sel, rsm);
 }
 
-__global__ void k_kolibri_route_raw(KolibriRoutePfArgs a) {
-    const int tok = (int)blockIdx.x;
-    if (threadIdx.x != 0 || tok >= a.n) return;
-    const float* r = a.rl + (int64_t)tok * a.E;
-    int32_t* sel = a.sel + (int64_t)tok * a.ne;
-    float* sw = a.sw + (int64_t)tok * a.ne;
+__global__ void __launch_bounds__(256) k_kolibri_sparse_radix(KolibriSparsePfArgs a) {
+    const int b = (int)blockIdx.x, tid = (int)threadIdx.x, nt = (int)blockDim.x;
+    if (b >= a.n) return;
+    const int n_keys = (int)(a.pos0 + b + 1);
+    if (n_keys <= a.topk + kSink + kRecent) return;
+    __shared__ kolibri::RadixSmem rsm;
+    const float* const sc = a.scores + (int64_t)b * a.max_ctx;
+    uint8_t* const sel = a.pool_mask + (int64_t)b * a.max_ctx;
+    const int lo = kSink, hi = n_keys - kRecent;
+    for (int j = tid; j < n_keys; j += nt) sel[j] = (j < lo || j >= hi) ? 1 : 0;
+    __syncthreads();
+    kolibri::radix_find_topk_thresh(sc, lo, hi, a.topk, rsm);
+    kolibri::radix_mark_mask(sc, lo, hi, sel, rsm);
+}
+
+__device__ __forceinline__ int route_argmax256(const float* keys, int E, float* wval, int* widx) {
+    const int tid = (int)threadIdx.x, wave = tid >> 5, lane = tid & 31;
+    float bv = -INFINITY;
+    int bi = E;
+    for (int e = tid; e < E; e += 256) {
+        const float kv = keys[e];
+        if (kv > bv || (kv == bv && e < bi)) bv = kv, bi = e;
+    }
+    for (int off = 16; off > 0; off >>= 1) {
+        const float ov = __shfl_xor(bv, off, 32);
+        const int oi = __shfl_xor(bi, off, 32);
+        if (ov > bv || (ov == bv && oi < bi)) bv = ov, bi = oi;
+    }
+    if (lane == 0) wval[wave] = bv, widx[wave] = bi;
+    __syncthreads();
+    int gi = 0;
+    if (tid == 0) {
+        float gv = -INFINITY;
+        for (int w = 0; w < 8; w++) {
+            if (wval[w] > gv || (wval[w] == gv && widx[w] < gi)) gv = wval[w], gi = widx[w];
+        }
+    }
+    return gi;
+}
+
+// Parallel 256-thread raw-logit sigmoid+bias router: scores/keys in LDS, deterministic smallest-index tiebreak.
+__global__ void __launch_bounds__(256) k_kolibri_route_raw(KolibriRoutePfArgs a) {
+    __shared__ float keys[512], scs[512];
+    __shared__ float wval[8];
+    __shared__ int widx[8];
+    const int tok = (int)blockIdx.x, tid = (int)threadIdx.x;
+    if (tok >= a.n) return;
+    const float* const r = a.rl + (int64_t)tok * a.E;
     int bad = 0;
-    float keys[512];
-    float scs[512];
-    for (int e = 0; e < a.E; e++) {
+    for (int e = tid; e < a.E; e += 256) {
         const float v = r[e];
         bad += !(v == v) || v == INFINITY;
         scs[e] = tona::backend::sigmoid_route::score(v);
         keys[e] = tona::backend::sigmoid_route::key_raw(v, a.bias ? a.bias[e] : 0.0f);
     }
-    if (bad > 0) atomicAdd(a.cnt + route_nan_word(a.max_e), 1);
+    if (bad > 0) atomicAdd(a.cnt + route_nan_word(a.max_e), bad);
+    __syncthreads();
+    int32_t* const sel = a.sel + (int64_t)tok * a.ne;
+    float* const sw = a.sw + (int64_t)tok * a.ne;
     for (int k = 0; k < a.ne; k++) {
-        int best = 0;
-        float bv = -INFINITY;
-        for (int e = 0; e < a.E; e++)
-            if (keys[e] > bv) bv = keys[e], best = e;
-        sel[k] = best;
-        sw[k] = scs[best];
-        keys[best] = -INFINITY;
-        atomicAdd(a.cnt + best, 1);
+        const int gi = route_argmax256(keys, a.E, wval, widx);
+        if (tid == 0) {
+            sel[k] = gi;
+            sw[k] = scs[gi];
+            keys[gi] = -INFINITY;
+            atomicAdd(a.cnt + gi, 1);
+        }
+        __syncthreads();
     }
 }
 
@@ -316,8 +388,9 @@ void launch_kolibri_sandwich16(const KolibriSandwichPfArgs& a, int n, hipStream_
 }
 
 void launch_kolibri_sliding_prefill(const KolibriSlidingPfArgs& a, hipStream_t st) {
-    hipLaunchKernelGGL(k_kolibri_sliding_prep, dim3(a.n * (a.nh + a.nkv)), dim3(kWave), 0, st, a);
-    hipLaunchKernelGGL(k_kolibri_sliding_attn, dim3(a.n * a.nh), dim3(kWave), 0, st, a);
+    hipLaunchKernelGGL(k_kolibri_sliding_prep, dim3((unsigned)a.n), dim3(256), 0, st, a);
+    if (!launch_kolibri_sliding_wmma(a, st))
+        hipLaunchKernelGGL(k_kolibri_sliding_attn, dim3(a.n * a.nh), dim3(kWave), 0, st, a);
     const int b0 = a.n > a.rcap ? a.n - a.rcap : 0;
     hipLaunchKernelGGL(k_kolibri_sliding_store, dim3((a.n - b0) * a.nkv), dim3(kWave), 0, st, a, b0);
 }
@@ -325,14 +398,27 @@ void launch_kolibri_sliding_prefill(const KolibriSlidingPfArgs& a, hipStream_t s
 void launch_kolibri_sparse_prefill(const KolibriSparsePfArgs& a, hipStream_t st) {
     const int prep_blocks = a.n * (a.nh + (a.owns_kv ? a.nkv : 0));
     hipLaunchKernelGGL(k_kolibri_sparse_prep, dim3(prep_blocks), dim3(kWave), 0, st, a);
-    if (a.owns_kv) hipLaunchKernelGGL(k_kolibri_sparse_blk_sum, dim3(1), dim3(1), 0, st, a);
-    if (a.pos0 + a.n > a.topk + kSink + kRecent)
-        hipLaunchKernelGGL(k_kolibri_sparse_select, dim3(a.n), dim3(256), 0, st, a);
-    hipLaunchKernelGGL(k_kolibri_sparse_attn, dim3(a.n * a.nh), dim3(kWave), 0, st, a);
+    if (a.owns_kv && a.raw_k0 && a.blk_sum && a.pblk > 0) {
+        const int64_t blk0 = a.pos0 / a.pblk;
+        const int64_t blk1 = (a.pos0 + a.n) / a.pblk;
+        if (blk1 > blk0)
+            hipLaunchKernelGGL(k_kolibri_blk_sum_emit, dim3((unsigned)(blk1 - blk0)), dim3(128), 0, st, a, blk0);
+        const int raw_cap = a.pblk + MEGA_BMAX;
+        const int b0 = a.n > raw_cap ? a.n - raw_cap : 0;
+        if (a.n > b0) hipLaunchKernelGGL(k_kolibri_raw_k0_store, dim3((unsigned)(a.n - b0)), dim3(128), 0, st, a, b0);
+    }
+    if (a.pos0 + a.n > a.topk + kSink + kRecent) {
+        if (launch_kolibri_sparse_score_wmma(a, st))
+            hipLaunchKernelGGL(k_kolibri_sparse_radix, dim3((unsigned)a.n), dim3(256), 0, st, a);
+        else
+            hipLaunchKernelGGL(k_kolibri_sparse_select, dim3((unsigned)a.n), dim3(256), 0, st, a);
+    }
+    if (!launch_kolibri_sparse_attn_wmma(a, st))
+        hipLaunchKernelGGL(k_kolibri_sparse_attn, dim3(a.n * a.nh), dim3(kWave), 0, st, a);
 }
 
 void launch_kolibri_route_raw(const KolibriRoutePfArgs& a, hipStream_t st) {
-    hipLaunchKernelGGL(k_kolibri_route_raw, dim3(a.n), dim3(1), 0, st, a);
+    hipLaunchKernelGGL(k_kolibri_route_raw, dim3((unsigned)a.n), dim3(256), 0, st, a);
 }
 
 void launch_kolibri_moe_sum(const KolibriMoeSumPfArgs& a, hipStream_t st) {

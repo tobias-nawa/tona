@@ -91,6 +91,19 @@ Six launch models, all running across AMD HIP, NVIDIA CUDA, and Apple Metal. Mod
 
 *`—`: not measured on that test machine (exceeds its tested RAM/VRAM budget or not part of that run); `tona setup` checks your actual GPU and RAM automatically.*
 
+### Prefill speed (4K prompt, tokens per second — higher is faster)
+
+| Model | RTX 4060 Ti (8 GB / 32 GB RAM) | RTX 4070 (12 GB / 32 GB RAM) | RX 9060 XT (16 GB / 64 GB RAM) | RTX 4090 (24 GB / 64 GB RAM) | Apple M1 Max (32 GB unified) |
+|---|---:|---:|---:|---:|---:|
+| **Inkling 2 Mini** | 50 tok/s | 497 tok/s | 2,088 tok/s | 3,712 tok/s | 158 tok/s |
+| **Ornith 1.5 35B-A3B** | 303 tok/s | 590 tok/s | 5,311 tok/s | 8,352 tok/s | 491 tok/s |
+| **Qwen Coder** | — | — | 2,428 tok/s | 2,198 tok/s | 173 tok/s |
+| **Ministral 3 14B Instruct** | — | 1,292 tok/s | 2,915 tok/s | 2,651 tok/s | 124 tok/s |
+| **Nemotron 3.5 Bolt 74B** | — | 444 tok/s | 1,929 tok/s | 4,271 tok/s | 171 tok/s |
+| **Kolibri 1.1** | — | — | 2,871 tok/s | 77 tok/s | — |
+
+*4K prompt (~4,096 tokens; Kolibri 1.1 row is Q4_K_M 45.5 GB — the compact 21.3 GB IQ2_XS file reaches 3,843 tok/s prefill and 75 tok/s decode on RX 9060 XT). `—`: not measured on that test machine.*
+
 ### Coding quality (same 78 Exercism tasks + 32 tool-call checks, default settings)
 
 | Model | Tool calls | Python (18) | JS (20) | TS (10) | Rust (10) | Go (10) | C# (10) | Answering style |

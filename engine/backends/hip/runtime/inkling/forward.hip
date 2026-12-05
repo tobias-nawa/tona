@@ -239,6 +239,12 @@ void Forward::mmq(const DevMat& m, const float* x, float* y, int slot) {
 
 // T_ tokens through one matrix: the decode path for one token, else F32 products for the small F32 and BF16 matrices
 // (router, controllers, bias, sink, taps) and the GEMM with F16 inputs for the quantized ones
+void Forward::ensure_xh(const float* x, int n_elems) {
+    if (share_x_ && xh_src_ == x && xh_n_ == n_elems) return;
+    to_f16(x, xh_, n_elems, st_);
+    if (share_x_) xh_src_ = x, xh_n_ = n_elems;
+}
+
 void Forward::mm(const DevMat& m, const float* x, float* y) {
     if (T_ == 1) return mv(m, x, y);
     if ((m.type == 0 || m.type == 30) && (T_ < 32 || m.in % 32 != 0 || m.rows < 64)) {
@@ -252,7 +258,7 @@ void Forward::mm(const DevMat& m, const float* x, float* y) {
         matvec_q8_batch({m.type, m.in, m.rows, m.w, qa_q_[0], qa_m_[0], y, T_}, st_);
         return;
     }
-    to_f16(x, xh_, T_ * (int)m.in, st_);
+    ensure_xh(x, T_ * (int)m.in);
     const GemmQSeg seg{xh_,
                        static_cast<const uint8_t*>(m.w),
                        y,

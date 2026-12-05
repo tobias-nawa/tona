@@ -72,5 +72,37 @@ __device__ __forceinline__ void decode_q8<19>(const uint8_t* row, int sub, const
     o.b_lo = o.b_hi = s * ((qh & 0x8000u) ? -0.125f : 0.125f);
 }
 
+// Pack four signed ternary bytes {-1, 0, +1} into exact 8*(grid +- 1/8) = {-9, -7, -1, +1, +7, +9} without cross-byte
+// borrow: w8 = (g & 0x1f) << 3 gives {-8, 0, +8}, then | 0x01 adds +1 and ((^0x80) - 1) ^ 0x80 subtracts 1.
+__device__ __forceinline__ int iq1m_pack4(uint32_t g, bool neg_delta) {
+    const uint32_t w8 = (g & 0x1f1f1f1fu) << 3;
+    return neg_delta ? (int)(((w8 ^ 0x80808080u) - 0x01010101u) ^ 0x80808080u) : (int)(w8 | 0x01010101u);
+}
+
+// IQ1_M, 56 bytes per 256: 32 x u8 qs, 16 x u8 qh, 4 x u16 scales. The f16 super-scale sits in the four high nibbles
+// of scales[0..3]; sub-block ib has two 3-bit scales (lo/hi 16 weights) and four per-8-weight delta signs in qh.
+template <>
+__device__ __forceinline__ void decode_q8<29>(const uint8_t* row, int sub, const Tabs&, Dec& o) {
+    const uint8_t* b = row + (sub / 8) * 56;
+    const int ib = sub % 8;
+    const uint32_t qs = (uint32_t)ld4_a2(b + 4 * ib);
+    const uint32_t qh = u16(b + 32 + 2 * ib);
+    const uint32_t s0 = u16(b + 48), s1 = u16(b + 50), s2 = u16(b + 52), s3 = u16(b + 54);
+    const uint16_t d16 = (uint16_t)((s0 >> 12) | ((s1 >> 8) & 0x00f0u) | ((s2 >> 4) & 0x0f00u) | (s3 & 0xf000u));
+    const float d = h2f(reinterpret_cast<const uint8_t*>(&d16)) * 0.125f;
+    const uint32_t sc = u16(b + 48 + 2 * (ib >> 1)) >> (6 * (ib & 1));
+    o.s_lo = d * (float)(1 + 2 * (int)(sc & 7u));
+    o.s_hi = d * (float)(1 + 2 * (int)((sc >> 3) & 7u));
+    const uint32_t idx[4] = {(qs & 0xffu) | ((qh << 8) & 0x700u), ((qs >> 8) & 0xffu) | ((qh << 4) & 0x700u),
+                             ((qs >> 16) & 0xffu) | (qh & 0x700u), ((qs >> 24) & 0xffu) | ((qh >> 4) & 0x700u)};
+    const bool neg[4] = {(qh & 0x0008u) != 0, (qh & 0x0080u) != 0, (qh & 0x0800u) != 0, (qh & 0x8000u) != 0};
+#pragma unroll
+    for (int l = 0; l < 4; l++) {
+        const uint64_t g = d_iq1s_grid.v[idx[l]];
+        o.w[2 * l] = iq1m_pack4((uint32_t)g, neg[l]);
+        o.w[2 * l + 1] = iq1m_pack4((uint32_t)(g >> 32), neg[l]);
+    }
+}
+
 }  // namespace
 }  // namespace tona::gpu

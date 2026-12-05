@@ -226,12 +226,57 @@ __global__ void __launch_bounds__(256)
     }
 }
 
+// Two-pass fallback for wide rows (in > FP8_MAX_IN, e.g. 10240 or 16384): zero LDS row buffer, re-reads the quantized
+// row from L1/L2 in pass 2, bit-identical to k_dequant_fp8.
+template <uint32_t T>
+__global__ void __launch_bounds__(256)
+    k_dequant_fp8_wide(const uint8_t* w, int64_t in, int64_t row_bytes, uint8_t* out, float* scale) {
+    __shared__ float red[8];
+    const int64_t r = blockIdx.x;
+    const uint8_t* const rptr = row_at<T>(w, r, row_bytes);
+    float mx = 0.0f;
+    for (int s = threadIdx.x; s < in / 32; s += 256) {
+        float o[32];
+        deq_sub_in<T>(rptr, in, s, o);
+#pragma unroll
+        for (int j = 0; j < 32; j++) mx = fmaxf(mx, fabsf((float)(_Float16)o[j]));
+    }
+    for (int o = 16; o > 0; o >>= 1) mx = fmaxf(mx, __shfl_xor(mx, o, 32));
+    if ((threadIdx.x & 31) == 0) red[threadIdx.x >> 5] = mx;
+    lds_sync();
+    mx = 0.0f;
+    for (int i = 0; i < 8; i++) mx = fmaxf(mx, red[i]);
+    const float sc = mx > 0.0f ? mx / 448.0f : 1.0f, inv = 1.0f / sc;
+    if (threadIdx.x == 0) scale[r] = sc;
+    uint32_t* const dst = reinterpret_cast<uint32_t*>(out + r * in);
+    for (int s = threadIdx.x; s < in / 32; s += 256) {
+        float o[32];
+        deq_sub_in<T>(rptr, in, s, o);
+#pragma unroll
+        for (int j = 0; j < 8; j++) {
+#if defined(__gfx1100__) || defined(__gfx1101__) || defined(__gfx1102__) || defined(__gfx1150__) || defined(__gfx1151__)
+            int p = 0;
+            (void)inv;
+#else
+            int p = __builtin_amdgcn_cvt_pk_fp8_f32((float)(_Float16)o[4 * j] * inv,
+                                                    (float)(_Float16)o[4 * j + 1] * inv, 0, false);
+            p = __builtin_amdgcn_cvt_pk_fp8_f32((float)(_Float16)o[4 * j + 2] * inv,
+                                                (float)(_Float16)o[4 * j + 3] * inv, p, true);
+#endif
+            dst[s * 8 + j] = (uint32_t)p;
+        }
+    }
+}
+
 using Fp8Launcher = void (*)(const uint8_t*, const DequantShape&, int64_t, uint8_t*, float*, hipStream_t);
 
 template <uint32_t T>
 void launch_dequant_fp8(const uint8_t* w, const DequantShape& d, int64_t row_bytes, uint8_t* out, float* scale,
                         hipStream_t stream) {
-    k_dequant_fp8<T><<<(unsigned)d.rows, 256, 0, stream>>>(w, d.in, row_bytes, out, scale);
+    if (d.in <= FP8_MAX_IN)
+        k_dequant_fp8<T><<<(unsigned)d.rows, 256, 0, stream>>>(w, d.in, row_bytes, out, scale);
+    else
+        k_dequant_fp8_wide<T><<<(unsigned)d.rows, 256, 0, stream>>>(w, d.in, row_bytes, out, scale);
 }
 
 using DequantLauncher = void (*)(const DeqBatch&, dim3, const DequantShape&, int64_t, hipStream_t);

@@ -10,11 +10,11 @@ namespace tona::gpu {
 
 namespace {
 
-constexpr QFormat FORMATS[] = {{17, launch_gemm_q<17>}, {19, launch_gemm_q<19>}};
+constexpr QFormat FORMATS[] = {{17, launch_gemm_q<17>}, {19, launch_gemm_q<19>}, {29, launch_gemm_q<29>}};
 
 }  // namespace
 
-bool gemm_q_inkling_type(uint32_t type) { return type == 17 || type == 19; }
+bool gemm_q_inkling_type(uint32_t type) { return type == 17 || type == 19 || type == 29; }
 
 void gemm_q_inkling(uint32_t type, const GemmQSeg* segs, int nseg, hipStream_t stream) {
     upload_tables();

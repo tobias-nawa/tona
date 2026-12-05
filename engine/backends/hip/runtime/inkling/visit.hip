@@ -53,8 +53,10 @@ void Forward::control(const Ctrl& c, float* cur, const float* msg) {
     prof_->mark("c_norm");
     mm(c.down, ctl_in_, ctl_gate_);
     prof_->mark("c_down");
+    share_x(true);
     mm(c.gain, ctl_gate_, ctl_gain_);
     mm(c.forget, ctl_gate_, ctl_forget_);
+    share_x(false);
     prof_->mark("c_gain_forget");
     controller_mix({cur, msg, ctl_gain_, ctl_forget_, cur, d, T_, 4 * d}, st_);
     prof_->mark("c_mix");
@@ -200,11 +202,16 @@ void Forward::qkv_matvecs(const DevLayer& L) {
         if (sk) qa_quantize(in_ptr_[1], T_ * (int)h_.d, 1);
         if (sv) qa_quantize(in_ptr_[2], T_ * (int)h_.d, 2);
     }
+    share_x(true);
     mmq(L.k, in_ptr_[1], k_, sk), mmq(L.v, in_ptr_[2], v_, sv);
     mmq(L.q, in_ptr_[0], q_, 0);
-    if (try_small_mv_batch(L)) return;
+    if (try_small_mv_batch(L)) {
+        share_x(false);
+        return;
+    }
     if (!L.local) mm(L.k_conv_proj, in_ptr_[1], kd_), mm(L.v_conv_proj, in_ptr_[2], vd_);
     mm(L.rel, in_ptr_[0], r_), mm(L.sink, in_ptr_[0], sink_);
+    share_x(false);
 }
 
 void Forward::attention_qkvr_fused(const DevLayer& L, Slot& S) {

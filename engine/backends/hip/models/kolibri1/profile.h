@@ -11,9 +11,10 @@
 namespace tona::gpu {
 namespace {
 
-template <Q6Layout L>
+template <Q6Layout L, ExtraQuants X = ExtraQuants::kNone>
 struct Kolibri1Profile {
     static constexpr Q6Layout q6 = L;
+    static constexpr ExtraQuants quants = X;
     static constexpr int max_experts = MEGA_MAX_EXPERTS_WIDE;
 
     template <int NB>
