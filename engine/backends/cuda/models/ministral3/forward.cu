@@ -2,6 +2,8 @@
 #include <cstring>
 #include <stdexcept>
 
+#include "backends/cuda/gemm/dense_gemm.h"
+#include "backends/cuda/kernels/fp8_gemm.h"
 #include "backends/cuda/kernels/ik_gemm.h"
 #include "backends/cuda/kernels/matvec.h"
 #include "backends/cuda/kernels/nh_fattn_128.h"
@@ -18,7 +20,7 @@ namespace {
 size_t align256(size_t n) { return (n + 255u) & ~size_t{255}; }
 
 bool is_ik_gemm_type(uint32_t t) {
-    return t == 8 || t == 12 || t == 13 || t == 14 || (t >= 16 && t <= 23) || t == 40 || t == 42;
+    return t == 8 || t == 12 || t == 13 || t == 14 || (t >= 16 && t <= 23) || t == 29 || t == 40 || t == 42;
 }
 
 size_t tensor_arena_bytes(const TensorInfo& t, bool as_f32_1d) {
@@ -63,7 +65,8 @@ size_t Forward::weight_bytes(const Mistral3Model& m) {
     return total;
 }
 
-Forward::Forward(const Mistral3Model& m, int64_t max_ctx) : m_(m), h_(m.hp()), max_ctx_(max_ctx) {
+Forward::Forward(const Mistral3Model& m, int64_t max_ctx, int prefill_chunk, bool use_fp8)
+    : m_(m), h_(m.hp()), max_ctx_(max_ctx), prefill_chunk_(prefill_chunk), use_fp8_(use_fp8) {
     cuda_check(cudaStreamCreate(&st_), "cudaStreamCreate");
     alloc_and_upload_weights();
     alloc_buffers();
@@ -122,10 +125,12 @@ void Forward::alloc_buffers() {
         vc_[l] = reinterpret_cast<__half*>(kp + (static_cast<size_t>(l) * 2 + 1) * kv_per_layer);
     }
 
-    const size_t nc = kM3PrefillChunk;
+    const size_t nc = static_cast<size_t>(prefill_chunk_);
     const size_t qd = static_cast<size_t>(h_.n_head) * h_.head_dim;
     const size_t kvd = static_cast<size_t>(h_.n_head_kv) * h_.head_dim;
     const size_t max_in = std::max<size_t>({h_.d, h_.d_ff, qd});
+    const size_t max_out = std::max<size_t>({h_.d, h_.d_ff, qd});
+    const size_t max_w_elems = std::max<size_t>({static_cast<size_t>(h_.d_ff) * h_.d, qd * h_.d});
     auto alloc_dev = [&](DevBuf& b, size_t bytes) {
         b.alloc(bytes);
         vram_bytes_ += b.bytes();
@@ -144,6 +149,12 @@ void Forward::alloc_buffers() {
     alloc_dev(x16_, nc * max_in * sizeof(__half));
     alloc_dev(xq_, static_cast<size_t>(backend::BMAX) * max_in * sizeof(int8_t));
     alloc_dev(xq_meta_, static_cast<size_t>(backend::BMAX) * ((max_in + 31) / 32) * sizeof(kern::Q8Meta));
+    alloc_dev(w_scratch_, max_w_elems * (use_fp8_ ? sizeof(uint8_t) : sizeof(__half)));
+    if (use_fp8_) {
+        alloc_dev(w_scale_, max_out * sizeof(float));
+        alloc_dev(x8_, nc * max_in * sizeof(uint8_t));
+        alloc_dev(x_scale_, nc * sizeof(float));
+    }
     alloc_dev(part_o_, static_cast<size_t>(backend::BMAX) * h_.n_head * kM3AttnSplits * h_.head_dim * sizeof(float));
     alloc_dev(part_m_, static_cast<size_t>(backend::BMAX) * h_.n_head * kM3AttnSplits * sizeof(float));
     alloc_dev(part_s_, static_cast<size_t>(backend::BMAX) * h_.n_head * kM3AttnSplits * sizeof(float));
@@ -172,19 +183,15 @@ void Forward::mv(const WeightView& w, const float* xf, float* y, int nb) {
 }
 
 void Forward::gemm_wide(const WeightView& w, const __half* x16, float* y, int nt) {
-    IkGemmArgs a{};
-    a.w = w.ptr;
-    a.xh = x16;
-    a.y = y;
-    a.row_bytes = w.row_bytes;
-    a.k = w.in;
-    a.out_rows = w.out;
-    a.x_div = 1;
-    a.n_tasks = (nt + 127) / 128;
-    a.dense_n = nt;
-    if (!ik_gemm_launch<128>(w.type, a, a.n_tasks, st_)) {
-        throw std::runtime_error("CUDA mistral3: unsupported wide GEMM type " + std::to_string(w.type));
+    dense_gemm({w.type, w.ptr, w.row_bytes, w.out, w.in}, x16, y, nt, st_, w_scratch_.as<__half>());
+}
+
+void Forward::gemm_wide_fp8(const WeightView& w, const uint8_t* x8, const float* sx, float* y, int nt) {
+    if (!launch_dequant_to_fp8(
+            {w.type, w.ptr, w_scratch_.as<uint8_t>(), w_scale_.as<float>(), w.row_bytes, w.out, w.in}, st_)) {
+        throw std::runtime_error("CUDA mistral3: unsupported FP8 GEMM type " + std::to_string(w.type));
     }
+    launch_fp8_gemm({x8, sx, w_scratch_.as<uint8_t>(), w_scale_.as<float>(), y, nt, w.out, w.in}, st_);
 }
 
 void Forward::emit_decode_step(int nb, const int64_t* pos_dev, int64_t pos0, int n_logits) {
@@ -305,12 +312,21 @@ void Forward::run_wide(const int32_t* tokens, int n, int n_logits, float* logits
     float* xd = x_.as<float>();
     float* xnd = xn_.as<float>();
     __half* x16d = x16_.as<__half>();
+    uint8_t* x8d = use_fp8_ ? x8_.as<uint8_t>() : nullptr;
+    float* sxd = use_fp8_ ? x_scale_.as<float>() : nullptr;
+    auto proj = [&](const WeightView& w, float* y) {
+        if (use_fp8_)
+            gemm_wide_fp8(w, x8d, sxd, y, n);
+        else
+            gemm_wide(w, x16d, y, n);
+    };
     for (uint32_t l = 0; l < h_.n_layer; ++l) {
         const LayerWeights& L = layers_[l];
         launch_rmsnorm_f16({xd, L.attn_norm, x16d, d, n, h_.rms_eps}, st_);
-        gemm_wide(L.q, x16d, q_.as<float>(), n);
-        gemm_wide(L.k, x16d, k_.as<float>(), n);
-        gemm_wide(L.v, x16d, v_.as<float>(), n);
+        if (use_fp8_) launch_f16_to_fp8_rows(x16d, x8d, sxd, n, d, st_);
+        proj(L.q, q_.as<float>());
+        proj(L.k, k_.as<float>());
+        proj(L.v, v_.as<float>());
         launch_rope_kv(
             {q_.as<float>(), k_.as<float>(), v_.as<float>(), kc_[l], vc_[l], inv_freq_dev_.as<double>(), nullptr, nh,
              nkv, hd, nrot, n, pos_, static_cast<int64_t>(h_.yarn_orig_ctx), h_.attn_temp_scale},
@@ -318,14 +334,17 @@ void Forward::run_wide(const int32_t* tokens, int n, int n_logits, float* logits
         kern::launch_gqa_prefill_tc_128(
             {q_.as<float>(), kc_[l], vc_[l], attn_o_.as<float>(), nh, nkv, hd, static_cast<int>(pos_), n}, st_);
         launch_f32_to_f16(attn_o_.as<float>(), x16d, static_cast<int64_t>(n) * nh * hd, st_);
-        gemm_wide(L.o, x16d, xnd, n);
+        if (use_fp8_) launch_f16_to_fp8_rows(x16d, x8d, sxd, n, nh * hd, st_);
+        proj(L.o, xnd);
         launch_add(xd, xnd, static_cast<int64_t>(n) * d, st_);
 
         launch_rmsnorm_f16({xd, L.ffn_norm, x16d, d, n, h_.rms_eps}, st_);
-        gemm_wide(L.gate, x16d, g_.as<float>(), n);
-        gemm_wide(L.up, x16d, u_.as<float>(), n);
+        if (use_fp8_) launch_f16_to_fp8_rows(x16d, x8d, sxd, n, d, st_);
+        proj(L.gate, g_.as<float>());
+        proj(L.up, u_.as<float>());
         launch_swiglu(g_.as<float>(), u_.as<float>(), nullptr, x16d, static_cast<int64_t>(n) * ff, st_);
-        gemm_wide(L.down, x16d, xnd, n);
+        if (use_fp8_) launch_f16_to_fp8_rows(x16d, x8d, sxd, n, ff, st_);
+        proj(L.down, xnd);
         launch_add(xd, xnd, static_cast<int64_t>(n) * d, st_);
     }
     for (int t = n - n_logits; t < n; ++t) {
@@ -349,8 +368,8 @@ void Forward::run(const int32_t* tokens, int n, int n_logits, float* logits_out)
         run_narrow_batch(tokens, n, n_logits, logits_out);
         return;
     }
-    for (int off = 0; off < n; off += kM3PrefillChunk) {
-        const int c = std::min(kM3PrefillChunk, n - off);
+    for (int off = 0; off < n; off += prefill_chunk_) {
+        const int c = std::min(prefill_chunk_, n - off);
         const int rem_after = n - (off + c);
         const int nl = std::max(0, std::min(c, n_logits - rem_after));
         float* out = nl > 0 ? logits_out + static_cast<size_t>(n_logits - rem_after - nl) * h_.vocab : nullptr;

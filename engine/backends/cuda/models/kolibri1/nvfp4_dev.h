@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 
 namespace tona::cuda::kolibri {
 
@@ -31,7 +32,14 @@ TONA_CUDA_HD float e4m3_decode(uint8_t b) {
     const uint32_t mant = u & 7u;
     if (exp == 0) return static_cast<float>(mant) * (1.0f / 512.0f);
     if (u == 0x7Fu) return 448.0f;
-    return (1.0f + static_cast<float>(mant) * 0.125f) * ldexpf(1.0f, static_cast<int>(exp) - 7);
+    const uint32_t bits = ((exp + 120u) << 23) | (mant << 20);
+#ifdef __CUDA_ARCH__
+    return __uint_as_float(bits);
+#else
+    float out = 0.0f;
+    std::memcpy(&out, &bits, sizeof(out));
+    return out;
+#endif
 }
 
 // Encode positive float x to nearest unsigned E4M3 (ties to even, clamped to [0, 448]); matches ref::e4m3_round

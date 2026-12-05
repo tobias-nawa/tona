@@ -170,6 +170,57 @@ static __global__ void k_m3_attn_decode_s1(AttnDecArgs a) {
     if (tid < a.hd) a.part_o[p_idx * a.hd + tid] = acc;
 }
 
+// Warp-per-head GQA-4 Split-K decode stage 1 (hd = 128, gqa = 4): 4 warps share 1 KV head in L1,
+// 8-byte vectorized KV loads (4 halfs/lane), zero __syncthreads() in the KV loop. Grid: (nkv, splits, nt), 128 thr.
+static __global__ void k_m3_attn_decode_gqa4_s1(AttnDecArgs a) {
+    const int kvh = blockIdx.x, sp = blockIdx.y, tok = blockIdx.z;
+    const int warp = threadIdx.x >> 5, lane = threadIdx.x & 31;
+    const int qh = kvh * 4 + warp;
+    const int64_t seq = (a.pos_dev ? *a.pos_dev : a.pos0) + tok + 1;
+    const int64_t chunk = (seq + a.splits - 1) / a.splits;
+    const int64_t t0 = static_cast<int64_t>(sp) * chunk;
+    const int64_t t1 = (t0 + chunk < seq) ? (t0 + chunk) : seq;
+    const int64_t p_idx = (static_cast<int64_t>(tok) * a.nh + qh) * a.splits + sp;
+    if (t0 >= t1) {
+        if (lane == 0) {
+            a.part_m[p_idx] = -INFINITY;
+            a.part_s[p_idx] = 0.0f;
+        }
+        return;
+    }
+    const float scale = rsqrtf(128.0f);
+    const float4 q4 = *reinterpret_cast<const float4*>(a.q + (static_cast<int64_t>(tok) * a.nh + qh) * 128 + lane * 4);
+    const float q0 = q4.x * scale, q1 = q4.y * scale, q2 = q4.z * scale, q3 = q4.w * scale;
+    const int64_t kv_stride = static_cast<int64_t>(a.nkv) * 128;
+    const int64_t kv_off = static_cast<int64_t>(kvh) * 128 + lane * 4;
+    float m = -INFINITY, s = 0.0f, o0 = 0.0f, o1 = 0.0f, o2 = 0.0f, o3 = 0.0f;
+    for (int64_t t = t0; t < t1; ++t) {
+        const uint2 kv = *reinterpret_cast<const uint2*>(a.kc + t * kv_stride + kv_off);
+        const float2 ka = __half22float2(*reinterpret_cast<const __half2*>(&kv.x));
+        const float2 kb = __half22float2(*reinterpret_cast<const __half2*>(&kv.y));
+        float dot = fmaf(q0, ka.x, fmaf(q1, ka.y, fmaf(q2, kb.x, q3 * kb.y)));
+#pragma unroll
+        for (int off = 16; off > 0; off >>= 1) dot += __shfl_xor_sync(0xFFFFFFFFu, dot, off);
+        const float nm = fmaxf(m, dot);
+        const float al = (m == -INFINITY) ? 0.0f : __expf(m - nm);
+        const float pw = __expf(dot - nm);
+        s = s * al + pw;
+        m = nm;
+        const uint2 vv = *reinterpret_cast<const uint2*>(a.vc + t * kv_stride + kv_off);
+        const float2 va = __half22float2(*reinterpret_cast<const __half2*>(&vv.x));
+        const float2 vb = __half22float2(*reinterpret_cast<const __half2*>(&vv.y));
+        o0 = fmaf(pw, va.x, o0 * al);
+        o1 = fmaf(pw, va.y, o1 * al);
+        o2 = fmaf(pw, vb.x, o2 * al);
+        o3 = fmaf(pw, vb.y, o3 * al);
+    }
+    if (lane == 0) {
+        a.part_m[p_idx] = m;
+        a.part_s[p_idx] = s;
+    }
+    *reinterpret_cast<float4*>(a.part_o + p_idx * 128 + lane * 4) = make_float4(o0, o1, o2, o3);
+}
+
 // Split-K GQA FlashDecoding stage 2: grid (nh, nt), blockDim = 128.
 static __global__ void k_m3_attn_decode_s2(AttnDecArgs a) {
     const int qh = blockIdx.x;
@@ -216,7 +267,11 @@ inline void launch_rope_kv(const RopeKvArgs& a, cudaStream_t st) {
 }
 
 inline void launch_attn_decode(const AttnDecArgs& a, cudaStream_t st) {
-    k_m3_attn_decode_s1<<<dim3(a.nh, a.splits, a.nt), 128, 0, st>>>(a);
+    if (a.hd == 128 && a.nh == a.nkv * 4) {
+        k_m3_attn_decode_gqa4_s1<<<dim3(a.nkv, a.splits, a.nt), 128, 0, st>>>(a);
+    } else {
+        k_m3_attn_decode_s1<<<dim3(a.nh, a.splits, a.nt), 128, 0, st>>>(a);
+    }
     k_m3_attn_decode_s2<<<dim3(a.nh, a.nt), 128, 0, st>>>(a);
 }
 

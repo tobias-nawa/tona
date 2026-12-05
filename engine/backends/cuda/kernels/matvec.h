@@ -159,7 +159,7 @@ inline void dispatch_q8_lanes(const MatvecArgs& a, cudaStream_t st) {
 
 template <uint32_t T>
 constexpr bool is_sb256_exp_w32() {
-    return T == 13 || T == 16 || T == 17 || T == 18 || T == 19 || T == 21 || T == 22 || T == 23;
+    return T == 13 || T == 16 || T == 17 || T == 18 || T == 19 || T == 21 || T == 22 || T == 23 || T == 29;
 }
 
 constexpr int kExpRows = 4;  // rows per warp of the IQ2_XXS experts (test_cuda_matvec --bench)
@@ -403,6 +403,9 @@ inline bool launch_matvec_iq(uint32_t type, const MatvecArgs& a, cudaStream_t st
             return true;
         case 23:
             dispatch_q8<23>(a, st);
+            return true;
+        case 29:
+            dispatch_q8<29>(a, st);
             return true;
         case 40:
             dispatch_q8<40>(a, st);

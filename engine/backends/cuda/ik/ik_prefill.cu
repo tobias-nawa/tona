@@ -1,5 +1,6 @@
 // The wide passes of the Inkling forward (IkForward::Impl): dense matrices and the experts through the F16 tensor-core
 // GEMM of kernels/ik_gemm.h, with the experts grouped so that each one is read once per pass.
+#include "backends/cuda/gemm/dense_gemm.h"
 #include "backends/cuda/ik/ik_impl.h"
 #include "backends/cuda/kernels/ik_gemm.h"
 
@@ -22,9 +23,39 @@ int expert_bn() {
 }
 }  // namespace
 
-// Dense: 128 tokens per tile
+const IkFp8Mat* IkForward::Impl::fp8_mat(const TensorInfo& t) {
+    auto it = fp8_w_.find(&t);
+    if (it != fp8_w_.end()) return it->second.w8.bytes() ? &it->second : nullptr;
+    const int in = (int)t.dims[0], out = (int)t.dims[1];
+    const DevBuf& rw = raw(t);
+    IkFp8Mat fm;
+    fm.w8.alloc(static_cast<size_t>(out) * in);
+    fm.sw.alloc(static_cast<size_t>(out) * sizeof(float));
+    if (!launch_dequant_to_fp8(
+            {t.type, rw.as<uint8_t>(), fm.w8.as<uint8_t>(), fm.sw.as<float>(), type_row_bytes(t.type, in), out, in},
+            st)) {
+        fp8_w_.emplace(&t, IkFp8Mat{});
+        return nullptr;
+    }
+    return &fp8_w_.emplace(&t, std::move(fm)).first->second;
+}
+
+// Dense: persistent FP8 E4M3 tensor-core GEMM on sm_89+ (zero per-pass weight dequant across loops), else F16 ik_gemm
 void IkForward::Impl::gemm_dense(const TensorInfo& w, IkQuantX& q, int vec, float* y) {
     const int in = (int)w.dims[0], out = (int)w.dims[1];
+    if (use_fp8_dense && out >= 512 && in >= 512 && (in % 32) == 0 && static_cast<size_t>(in) <= fp8_max_k_ &&
+        static_cast<size_t>(out) * in <= 16ull * 1024 * 1024) {
+        if (const IkFp8Mat* fm = fp8_mat(w)) {
+            const int slot = stream_slot(st);
+            uint8_t* x8 = fp8_x8_.as<uint8_t>() + static_cast<size_t>(slot) * max_pass * fp8_max_k_;
+            float* sx = fp8_sx_.as<float>() + static_cast<size_t>(slot) * max_pass;
+            const __half* xh = q.xh.as<__half>() + (size_t)vec * nt * in;
+            launch_f16_to_fp8_rows(xh, x8, sx, nt, in, st);
+            launch_fp8_gemm({x8, sx, fm->w8.as<uint8_t>(), fm->sw.as<float>(), y, nt, out, in}, st);
+            prof.mark(kKindMv);
+            return;
+        }
+    }
     IkGemmArgs a{};
     a.w = raw(w).as<uint8_t>(), a.xh = q.xh.as<__half>() + (size_t)vec * nt * in;
     a.y = y, a.row_bytes = type_row_bytes(w.type, in), a.exp_bytes = 0, a.k = in, a.out_rows = out, a.x_div = 1;

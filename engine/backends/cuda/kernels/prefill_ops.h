@@ -35,55 +35,20 @@ static __global__ void k_dequant_elem_to_f16(DeqF16Args a) {
     a.out[idx] = __float2half_rn(dequant_elem(a.type, a.w + static_cast<int64_t>(row) * a.row_bytes, col));
 }
 
+template <uint32_t... Ts>
+inline bool launch_dequant_q8_f16_any(const DeqF16Args& a, int blks, cudaStream_t st) {
+    bool found = false;
+    ((a.type == Ts
+          ? (k_dequant_q8_to_f16<Ts><<<blks, 128, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k), found = true)
+          : false),
+     ...);
+    return found;
+}
+
 inline bool launch_dequant_q8_f16(const DeqF16Args& a, cudaStream_t st) {
     const int64_t total = static_cast<int64_t>(a.out_rows) * (a.k / 32);
     const int blks = static_cast<int>((total + 127) / 128);
-    switch (a.type) {
-        case 8:
-            k_dequant_q8_to_f16<8><<<blks, 128, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
-            return true;
-        case 12:
-            k_dequant_q8_to_f16<12><<<blks, 128, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
-            return true;
-        case 13:
-            k_dequant_q8_to_f16<13><<<blks, 128, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
-            return true;
-        case 14:
-            k_dequant_q8_to_f16<14><<<blks, 128, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
-            return true;
-        case 16:
-            k_dequant_q8_to_f16<16><<<blks, 128, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
-            return true;
-        case 17:
-            k_dequant_q8_to_f16<17><<<blks, 128, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
-            return true;
-        case 18:
-            k_dequant_q8_to_f16<18><<<blks, 128, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
-            return true;
-        case 19:
-            k_dequant_q8_to_f16<19><<<blks, 128, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
-            return true;
-        case 20:
-            k_dequant_q8_to_f16<20><<<blks, 128, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
-            return true;
-        case 21:
-            k_dequant_q8_to_f16<21><<<blks, 128, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
-            return true;
-        case 22:
-            k_dequant_q8_to_f16<22><<<blks, 128, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
-            return true;
-        case 23:
-            k_dequant_q8_to_f16<23><<<blks, 128, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
-            return true;
-        case 40:
-            k_dequant_q8_to_f16<40><<<blks, 128, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
-            return true;
-        case 42:
-            k_dequant_q8_to_f16<42><<<blks, 128, 0, st>>>(a.w, a.out, a.row_bytes, a.out_rows, a.k);
-            return true;
-        default:
-            return false;
-    }
+    return launch_dequant_q8_f16_any<8, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 23, 29, 40, 42>(a, blks, st);
 }
 
 inline void launch_dequant_to_f16(const DeqF16Args& a, cudaStream_t st) {
