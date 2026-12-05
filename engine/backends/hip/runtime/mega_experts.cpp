@@ -230,7 +230,7 @@ void Mega::pin_layer(uint32_t l, const std::vector<int>& chosen) {
     const int64_t delta = ((diff % (int64_t)sb) + (int64_t)sb) % (int64_t)sb;
     P.host = static_cast<uint8_t*>(raw) + delta;
     P.slot0 = (reinterpret_cast<intptr_t>(dev) + delta - reinterpret_cast<intptr_t>(C.slots)) / (int64_t)sb;
-    if (P.slot0 < INT32_MIN || P.slot0 + n > INT32_MAX)
+    if (P.slot0 <= INT32_MIN || P.slot0 + n > INT32_MAX)
         throw std::runtime_error("gpu::Mega: the pinned buffer is too far from the slots");
     const ExpertParts XP = expert_parts(S, C);
     const auto& parts = XP.t;

@@ -56,11 +56,18 @@ __device__ __forceinline__ void deq_lds(const uint8_t* row, int in, int sub, con
     }
 }
 
+template <uint32_t TY>
+__device__ __forceinline__ void load_iq_lds() {
+    if constexpr (TY == 16) load_iq2xxs_lds();  // before the barrier in TABS_DECL
+    if constexpr (TY == 17) load_iq2xs_lds();
+    if constexpr (TY == 19 || TY == 29) load_iq1s_lds();
+}
+
 // Per K step (32 values) threads 0..127 unpack one row of the output tile, 128..255 load X (64 x 32).
 // 8 waves as 2 (T) x 4 (N), 32 x 32 per wave = 2 x 2 WMMA tiles.
 template <uint32_t TY>
 __global__ __launch_bounds__(256) void k_gemm_q(GemmQArgs a) {
-    if constexpr (TY == 16) load_iq2xxs_lds();  // before the barrier in TABS_DECL
+    load_iq_lds<TY>();
     TABS_DECL;
     __shared__ __attribute__((aligned(16))) _Float16 sa[QT * LDK], sb[BN * LDK];
     const int b = blockIdx.x;
@@ -101,7 +108,7 @@ __global__ __launch_bounds__(256) void k_gemm_q(GemmQArgs a) {
 template <uint32_t TY, int TT>
 __global__ __launch_bounds__(256) void k_gemm_q2(GemmQArgs a) {
     constexpr int NI = TT / 32, XR = TT / 32;
-    if constexpr (TY == 16) load_iq2xxs_lds();  // before the barrier in TABS_DECL
+    load_iq_lds<TY>();
     TABS_DECL;
     __shared__ __attribute__((aligned(16))) _Float16 sa[TT * LDK2], sb[BN * LDK2];
     const int b = blockIdx.x;
@@ -162,7 +169,7 @@ __device__ __forceinline__ void copy_tab16(void* dst, const void* src, int bytes
 
 template <uint32_t TY>
 constexpr bool q2_has_iq_tabs() {
-    return TY == 16 || TY == 17 || TY == 18 || TY == 21 || TY == 22;
+    return TY == 16 || TY == 17 || TY == 18 || TY == 19 || TY == 21 || TY == 22 || TY == 29;
 }
 
 struct SwizDst {
@@ -220,10 +227,8 @@ __device__ __forceinline__ void q2_mma_k64(const _Float16* sa, const _Float16* s
 //   all formats at TT=64, zero bank conflicts)
 // - Minimal per-type LDS tables (saves 6-14 KB LDS and global table copies per workgroup)
 // - Overlaps next K-step X global loads with the 4 WMMA K-steps
-template <uint32_t TY, int TT>
-__global__ __launch_bounds__(256, (TT == 64 || !q2_has_iq_tabs<TY>()) ? 2 : 1) void k_gemm_q2_swiz(GemmQArgs a) {
-    constexpr int NI = TT / 32, XR = TT / 32;
-    Tabs tabs{};
+template <uint32_t TY>
+__device__ __forceinline__ void load_swiz_tabs(Tabs& tabs) {
     if constexpr (TY == 16) {
         load_iq2xxs_lds();
         __shared__ __attribute__((aligned(16))) uint64_t lds_m3[128];
@@ -231,9 +236,13 @@ __global__ __launch_bounds__(256, (TT == 64 || !q2_has_iq_tabs<TY>()) ? 2 : 1) v
         tabs.m3 = lds_m3;
         lds_sync();
     } else if constexpr (TY == 17) {
+        load_iq2xs_lds();
         __shared__ __attribute__((aligned(16))) uint64_t lds_m3[128];
         copy_tab16<TY>(lds_m3, d_kmask3, sizeof(lds_m3));
         tabs.m3 = lds_m3;
+        lds_sync();
+    } else if constexpr (TY == 19 || TY == 29) {
+        load_iq1s_lds();
         lds_sync();
     } else if constexpr (TY == 18) {
         __shared__ __attribute__((aligned(16))) uint32_t lds_iq3xxs[256];
@@ -253,6 +262,13 @@ __global__ __launch_bounds__(256, (TT == 64 || !q2_has_iq_tabs<TY>()) ? 2 : 1) v
         tabs.iq2s = lds_iq2s;
         lds_sync();
     }
+}
+
+template <uint32_t TY, int TT>
+__global__ __launch_bounds__(256, (TT == 64 || !q2_has_iq_tabs<TY>()) ? 2 : 1) void k_gemm_q2_swiz(GemmQArgs a) {
+    constexpr int NI = TT / 32, XR = TT / 32;
+    Tabs tabs{};
+    load_swiz_tabs<TY>(tabs);
     __shared__ __attribute__((aligned(16))) _Float16 sa[TT * Q4K_LD], sb[BN * Q4K_LD];
     const int b = blockIdx.x;
     int si = 0;

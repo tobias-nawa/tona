@@ -196,6 +196,16 @@ void ProgramBuilder::init_cache_layout() {
     }
 }
 
+namespace {
+
+bool gpu_bypass_allowed(bool cpu_mode, uint32_t n_layer, uint32_t n_used) {
+    return !cpu_mode && !fake_experts() && n_layer <= 60 && n_used <= 16 &&
+           env::integer("TONA_GPU_HIT_BYPASS", 1) != 0 && !env::text("TONA_ROUTE_LOG") &&
+           !env::text("TONA_ROUTE_TRACE") && !env::text("TONA_ROUTE_TRACE_P") && !env::text("TONA_FAKE_ROUTE");
+}
+
+}  // namespace
+
 // Misses: the CPU reads them here, the GPU copies them into their slots itself
 void ProgramBuilder::setup_host_io() {
     max_slot_ = 0;
@@ -217,6 +227,14 @@ void ProgramBuilder::setup_host_io() {
         if (S.gate_exps) g_.cpu_mode_ = g_.cpu_mode_ && cpu::expert_type_supported(S.gate_exps->type);
     }
     if (g_.cpu_mode_) setup_cpu_mode();
+    g_.gpu_hit_bypass_ = gpu_bypass_allowed(g_.cpu_mode_, h_.n_layer, h_.n_expert_used);
+    if (g_.gpu_hit_bypass_) {
+        const size_t n = (size_t)h_.n_layer * g_.experts_.max_experts();
+        g_.slot_map_dev_ = reinterpret_cast<int32_t*>(g_.alloc(n));
+        g_.slot_map_host_.assign(n, -1);
+        g_.slot_owner_.resize(h_.n_layer);
+        g_.slot_map_dirty_ = true;
+    }
     // The shared expert (gate, up, weight) and PLE do not depend on the routing: with share_wait_ the other blocks
     // compute them while block 0 waits for the CPU (host.wait without a barrier after it), otherwise they sit in
     // moe.gate_up

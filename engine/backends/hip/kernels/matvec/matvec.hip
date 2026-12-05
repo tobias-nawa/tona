@@ -101,6 +101,15 @@ __device__ __forceinline__ void tables_to_lds(Tabs& tb) {
         copy_to_lds(g, d_iq3s_grid, 512), copy_to_lds(mk, d_kmask8, 256);
         tb.iq3s = g, tb.m8 = mk;
         __syncthreads();
+    } else if constexpr (T == 17) {
+        load_iq2xs_lds();
+        __shared__ __attribute__((aligned(16))) uint64_t mk[128];
+        copy_to_lds(mk, d_kmask3, 128);
+        tb.m3 = mk;
+        __syncthreads();
+    } else if constexpr (T == 19 || T == 29) {
+        load_iq1s_lds();
+        __syncthreads();
     }
 #endif
 }

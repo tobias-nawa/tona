@@ -2,7 +2,11 @@
 // Part of the kernel translation unit (arch/<name>/kernel.hip, no -fgpu-rdc); do not include elsewhere.
 #pragma once
 
+#include <cfloat>
+#include <climits>
+
 #include "backends/hip/kernels/ops/mega_op_common.h"
+#include "cpu/detmath.h"
 
 namespace tona::gpu {
 namespace {
@@ -85,9 +89,118 @@ __device__ __forceinline__ float copy_logits_clamped(float* dst, const float* sr
     return nan_n;
 }
 
-template <int MaxE>
+__device__ __forceinline__ float bypass_sig_score(float r) {
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
+    const float cl = r != r ? -FLT_MAX : fminf(fmaxf(r, -FLT_MAX), FLT_MAX);
+    return 1.0f / (1.0f + tona::det::exp(-cl));
+}
+
+__device__ __forceinline__ float bypass_sig_key_raw(float r, float b) {
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#endif
+    const float cl = r != r ? -FLT_MAX : fminf(fmaxf(r, -FLT_MAX), FLT_MAX);
+    const float k = cl + b;
+    return k != k ? -FLT_MAX : k;
+}
+
+__device__ __forceinline__ int bypass_argmax(const float* keys, int E, float* wval, int* widx) {
+    const int tid = (int)threadIdx.x, wave = tid / WAVE, lane = tid % WAVE;
+    float bv = -INFINITY;
+    int bi = E;
+    for (int e = tid; e < E; e += blockDim.x) {
+        const float kv = keys[e];
+        if (kv > bv || (kv == bv && e < bi)) bv = kv, bi = e;
+    }
+    for (int off = WAVE / 2; off > 0; off >>= 1) {
+        const float ov = __shfl_xor(bv, off, WAVE);
+        const int oi = __shfl_xor(bi, off, WAVE);
+        if (ov > bv || (ov == bv && oi < bi)) bv = ov, bi = oi;
+    }
+    if (lane == 0) wval[wave] = bv, widx[wave] = bi;
+    __syncthreads();
+    int gi = 0;
+    if (tid == 0) {
+        float gv = -INFINITY;
+        for (int w = 0; w < MWAVES; w++)
+            if (wval[w] > gv || (wval[w] == gv && widx[w] < gi)) gv = wval[w], gi = widx[w];
+    }
+    return gi;
+}
+
+// GPU-side top-k raw-logit sigmoid routing and VRAM slot-map check (block 0, single-token non-CPU passes).
+// Returns true iff all ne chosen experts are resident in VRAM (zero NaN logits), bypassing the host mailbox and
+// system L2 fence completely.
+[[maybe_unused]] __device__ bool try_gpu_bypass(const MegaOp& op, const Ctx& c) {
+    const int E = op.i[2], ne = op.i[3], tid = (int)threadIdx.x;
+    const float* const router = (const float*)op.p[1];
+    const int32_t* const smap = (const int32_t*)op.p[4];
+    const float* const bias = (const float*)op.p[5];
+    float* const keys = c.sm;
+    float* const wval = c.sm + 512;
+    int* const widx = reinterpret_cast<int*>(c.sm + 512 + MWAVES);
+    int* const top_e = widx + MWAVES;
+    int* const top_s = top_e + 16;
+    __shared__ int abort_bypass;
+    if (tid == 0) abort_bypass = 0;
+    __syncthreads();
+    int bad = 0;
+    for (int e = tid; e < E; e += blockDim.x) {
+        const float v = router[e];
+        bad += !(v == v) || v == INFINITY;
+        keys[e] = bypass_sig_key_raw(v, bias ? bias[e] : 0.0f);
+    }
+    if (bad > 0) atomicOr(&abort_bypass, 1);
+    __syncthreads();
+    if (abort_bypass) return false;
+    for (int k = 0; k < ne; k++) {
+        const int gi = bypass_argmax(keys, E, wval, widx);
+        if (tid == 0) {
+            const int s = smap[gi];
+            if (s == INT32_MIN)
+                abort_bypass = 1;
+            else
+                top_e[k] = gi, top_s[k] = s, keys[gi] = -INFINITY;
+        }
+        __syncthreads();
+        if (abort_bypass) return false;
+    }
+    MegaMailbox* const mb = (MegaMailbox*)op.p[0];
+    if (tid < ne) {
+        const int e = top_e[tid];
+        c.P->slot[tid] = top_s[tid];
+        c.P->umask[tid] = 1u;
+        c.P->ew[tid] = bypass_sig_score(router[e]);
+        mb->bypass_exp[op.i[0] * 16 + tid] = (int16_t)e;
+    }
+    if (tid == 0) c.P->n_u = ne, c.P->n_miss = 0, c.P->n_cpu = 0, c.P->fill_half = 0;
+    __syncthreads();
+    return true;
+}
+
+template <bool Bypass>
+__device__ __forceinline__ bool maybe_gpu_bypass(const MegaOp& op, const Ctx& c) {
+    if constexpr (Bypass) return c.P->done_mb && c.nb == 1 && !op.p[2] && op.p[4] && try_gpu_bypass(op, c);
+    return false;
+}
+
+template <bool Bypass>
+__device__ __forceinline__ void apply_bypass_map(const MegaOp& op, const Ctx& c, const MegaMailbox* mb) {
+    if constexpr (Bypass) {
+        if (c.P->done_mb && op.p[4]) {
+            int32_t* const smap = (int32_t*)op.p[4];
+            const int mn = mb->map_n;
+            for (int i = 0; i < mn; i++) smap[mb->map_exp[i]] = mb->map_slot[i];
+        }
+    }
+}
+
+template <int MaxE, bool Bypass = false>
 __device__ __noinline__ void op_host_wait(const MegaOp& op, const Ctx& c, unsigned* bar, int wall_khz, int o) {
     if (blockIdx.x != 0) return;
+    if (maybe_gpu_bypass<Bypass>(op, c)) return;
     MegaMailbox* mb = (MegaMailbox*)op.p[0];
     const float* router = (const float*)op.p[1];
     const uint32_t want = (uint32_t)(c.P->seq + op.i[0] + 1);
@@ -129,7 +242,10 @@ __device__ __noinline__ void op_host_wait(const MegaOp& op, const Ctx& c, unsign
     const int t = threadIdx.x;  // the mailbox is uncached; read after thread 0's acquire
     if (t < UMAX) c.P->slot[t] = mb->slot[t], c.P->umask[t] = mb->umask[t], c.P->miss_slot[t] = mb->miss_slot[t];
     for (int i = t; i < BMAX * UMAX; i += blockDim.x) c.P->ew[i] = mb->ew[i];
-    if (t == 0) c.P->n_u = mb->n_u, c.P->n_miss = mb->n_miss, c.P->n_cpu = mb->n_cpu, c.P->fill_half = mb->fill_half;
+    if (t == 0) {
+        c.P->n_u = mb->n_u, c.P->n_miss = mb->n_miss, c.P->n_cpu = mb->n_cpu, c.P->fill_half = mb->fill_half;
+        apply_bypass_map<Bypass>(op, c, mb);
+    }
 }
 
 // maybe_unused: a unit that includes this header without a kernel profile does not reach it through dispatch_host
@@ -194,11 +310,11 @@ __device__ __forceinline__ bool dep_wait(unsigned* bar, unsigned long long* acc,
 }
 
 // Runs the step if it waits for the CPU or copies experts; false for the other groups.
-template <int MaxE>
+template <int MaxE, bool Bypass = false>
 __device__ __forceinline__ bool dispatch_host(const MegaOp& op, const Ctx& c, const StepEnv env) {
     switch (op.kind) {
         case OP_HOST_WAIT:
-            op_host_wait<MaxE>(op, c, env.bar, env.wall_khz, env.o);
+            op_host_wait<MaxE, Bypass>(op, c, env.bar, env.wall_khz, env.o);
             return true;
         case OP_HOST_Y:
             op_host_y(op, c, env.bar, env.wall_khz, env.o);

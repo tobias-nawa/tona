@@ -237,17 +237,17 @@ private:
 
     // --- selection and experts (mega_select*.cpp, mega_experts.cpp, mega_prefetch.cpp)
     // Router logits of the nb tokens -> union of the experts, slots, weights into the mailbox, read misses
-    void select(uint32_t l, int nb);
-    // CPU mode, after select: compute the experts of cpu_list_, then read up to fill_n_ of them for the cache
-    void cpu_experts(uint32_t l, int nb);
-    void compute_cpu_experts(uint32_t l, int nb);
-    void refill_cache(uint32_t l);
+    void select(uint32_t l, int nb), sync_slot_map(), touch_bypassed(uint32_t l), promote_bypass_misses();
+    int32_t fallback_slot(uint32_t l, int e) const;
+    bool promote_one_miss(uint32_t l, int e, int& copied);
+    uint32_t wait_bypass_seq(uint32_t next_l, uint32_t n_moe);
+    void cpu_experts(uint32_t l, int nb), compute_cpu_experts(uint32_t l, int nb), refill_cache(uint32_t l);
     bool share_wait_ = true;  // shared expert during host.wait (TONA_SHARE_WAIT=0: in moe.gate_up)
     int pass_nb_ = 1;         // tokens of the running pass (commit at most this many)
 
     // --- running passes (mega_launch.cpp, mega_serve.cpp)
     void launch(int nb);
-    void serve_pass(int nb);  // serve the mailbox of the running pass (router, CPU experts), continue yields
+    void serve_pass(int nb), serve_bypass_pass();  // serve the mailbox of the running pass (router, CPU experts)
     // Yield of the kernel (MegaParams::yield_ms): set? Then restart at the reported step
     bool resume_if_yielded(uint64_t pass_seq);
     bool

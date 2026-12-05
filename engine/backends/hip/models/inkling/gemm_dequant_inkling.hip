@@ -32,8 +32,8 @@ __device__ void deq_sub<19>(const uint8_t* row, int sub, float* o) {  // IQ1_S, 
     const float dl = h2f(b) * (float)(2 * ((qh >> 12) & 7) + 1);
     const float delta = qh & 0x8000 ? -0.125f : 0.125f;
     for (int l = 0; l < 4; l++) {
-        const uint64_t g = d_iq1s_grid.v[b[2 + 4 * ib + l] | (((qh >> 3 * l) & 7) << 8)];
-        for (int j = 0; j < 8; j++) o[8 * l + j] = dl * ((float)(int8_t)(g >> 8 * j) + delta);
+        const uint16_t p = d_iq1s_pack.v[b[2 + 4 * ib + l] | (((qh >> 3 * l) & 7) << 8)];
+        for (int j = 0; j < 8; j++) o[8 * l + j] = dl * ((float)((int)((p >> (2 * j)) & 3u) - 1) + delta);
     }
 }
 template <>
@@ -52,8 +52,8 @@ __device__ void deq_sub<29>(const uint8_t* row, int sub, float* o) {  // IQ1_M, 
     const float delta[4] = {qh[0] & 0x08 ? -0.125f : 0.125f, qh[0] & 0x80 ? -0.125f : 0.125f,
                             qh[1] & 0x08 ? -0.125f : 0.125f, qh[1] & 0x80 ? -0.125f : 0.125f};
     for (int l = 0; l < 4; l++) {
-        const uint64_t g = d_iq1s_grid.v[idx[l]];
-        for (int j = 0; j < 8; j++) o[8 * l + j] = dl[l / 2] * ((float)(int8_t)(g >> 8 * j) + delta[l]);
+        const uint16_t p = d_iq1s_pack.v[idx[l]];
+        for (int j = 0; j < 8; j++) o[8 * l + j] = dl[l / 2] * ((float)((int)((p >> (2 * j)) & 3u) - 1) + delta[l]);
     }
 }
 constexpr DequantFormat FORMATS[] = {

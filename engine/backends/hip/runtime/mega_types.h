@@ -73,6 +73,10 @@ struct MegaParams {
     // steps rotate at pos + rdelta and store at pos
     int64_t rdelta;
     int64_t srdelta[MEGA_SMAX];
+    // GPU-side all-hit bypass (single-token non-CPU-mode passes): non-null signals the kernel to bypass the host
+    // mailbox whenever all top-k experts are already in VRAM and post seq + n_moe + 1 at pass end.
+    MegaMailbox* done_mb;
+    int32_t n_moe, pad_bypass_;
 };
 
 // Mailbox in host memory (coherent, mapped): at the router the GPU reports gpu_seq and waits for cpu_seq; in
@@ -96,6 +100,12 @@ struct MegaMailboxT {
     // NaN values among the E router logits (router) and the predicted ones (pred) of the last step; the GPU clamped
     // them before the copy (op_host_wait), the CPU reports them
     uint32_t nan_router, nan_pred, pad7[14];
+    // Incremental slot-map updates written by the host on misses (evictions -1 first, then installs) and hit logs
+    // written by block 0 on bypassed layers so host LRU stays exact.
+    int32_t map_n, pad8[15];
+    int16_t map_exp[2 * MEGA_UMAX];
+    int32_t map_slot[2 * MEGA_UMAX];
+    int16_t bypass_exp[64 * 16];
 };
 
 // The router rows (and the predicted ones) of a pass: in the mailbox for up to MEGA_MAX_EXPERTS experts per layer, for
