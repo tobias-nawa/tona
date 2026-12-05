@@ -1,0 +1,5 @@
+date: 2026-12-05
+question: Qwen4-35B-A3B and Ornith 1.5 HIP prefill optimization (chunked WY/UT WMMA DeltaNet, fused HC RMSNorm+FP8+inject, dense-prefix FA + 2-token parallel block-union QSA, swizzled Q4_K GEMM + layered MoE batching, sliding-window conv, token-shared RoPE) on RX 9060 XT (#350)
+setup: RX 9060 XT 16 GB / 64 GB RAM (`hip-gfx1200`), 3-round interleaved A/B (`f5750704` vs optimized) on `tona-hip-bench` (Qwen4 4K & 13.3K, Ornith 1.5 13.3K) and `tona-server --mtp --ctx 32768` (`bench-openai.py long,rust`), plus 49,149-token Rule 3 NLL (`tona-logits-dump --prefill --max 16384`) and `test_gpu_attn_wmma`
+result: Rule 3 pass 3/3 (Qwen4 code `+0.00178 [-0.00160, +0.00508]`, docs+sh `-0.00180 [-0.00495, +0.00115]`, Ornith code `-0.00017 [-0.00227, +0.00188]`); Qwen4 13.3K prefill 3,570 -> **4,401 tok/s** warm (+23.3 %, -703 ms), 3,458 -> **4,273 tok/s** cold (+23.6 %), 4K 3,473 -> **4,255 tok/s** (+22.5 %, 0.962 s), server `long` 3,344 -> **4,212 tok/s** (+26.0 %, decode 88.7); Ornith 1.5 13.3K 4,376 -> **5,039 tok/s** (+15.1 %, -400 ms)
+file: 2026-12-05-qwen4-hip-prefill-9060xt.md
