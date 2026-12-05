@@ -51,6 +51,7 @@ public:
     int cap() const { return cap_; }
     bool kv_fp16() const { return kv_fp16_; }
     std::function<id<MTLComputeCommandEncoder>(const char*)> split;
+    bool concurrent = false;
 
 private:
     struct AttnSlice {
@@ -73,6 +74,9 @@ private:
     void ffn(Dispatch& d, const Mistral3Layer& L, int nb);
     void part(Dispatch& d, const char* name) const {
         if (split) d.enc = split(name);
+    }
+    void bar(Dispatch& d) const {
+        if (concurrent) [d.enc memoryBarrierWithScope:MTLBarrierScopeBuffers];
     }
 
     Device& dev_;

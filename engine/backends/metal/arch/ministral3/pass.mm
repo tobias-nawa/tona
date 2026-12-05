@@ -100,7 +100,9 @@ void Pass::begin(id<MTLComputeCommandEncoder> enc, const PassIn& in) {
     const Mat te = w_.mat(m_.tok_embd());
     d.run("gather_" + te.kernel_type, {te.w, tok_, R_}, GatherParams{h_.d, te.row_bytes, 1},
           MTLSizeMake(ceil_div(h_.d / 8, 64), in.nb, 1), n1(64));
+    bar(d);
     rms_norm(d, R_, m_.layers()[0].attn_norm, xn_, in.nb);
+    bar(d);
 }
 
 void Pass::layer(id<MTLComputeCommandEncoder> enc, State& st, const PassIn& in, uint32_t l) {
@@ -139,6 +141,7 @@ void Pass::rms_norm(Dispatch& d, const Buf& x, T w, const Buf& y, int nb) {
 void Pass::add_rms_norm(Dispatch& d, const Buf& a, T w, const Buf& y, int nb) {
     const NormParams p{h_.d, h_.d, h_.d, h_.d, 1u, 1u, h_.rms_eps, 1.0f};
     d.run("add_rms_rows", {R_, a, y, w_.vec(w)}, p, n1(nb), n1(256));
+    bar(d);
 }
 
 void Pass::swiglu(Dispatch& d, const Buf& g, const Buf& u, uint32_t n) {
@@ -194,7 +197,9 @@ void Pass::attend_decode_one(Dispatch& d, uint32_t l, const AttnSlice& s) {
         d.run(base, {s.q, s.st->kv_k[l], s.st->kv_v[l], attn_part_}, p, MTLSizeMake(attn_gparts_of(p), nkv, s.nb),
               n1(32ull * (nh / nkv)));
     }
+    bar(d);
     d.run("attend_gjoin_plain", {s.q, attn_part_, s.o}, p, MTLSizeMake(nh, s.nb, 1), n1(256));
+    bar(d);
 }
 
 void Pass::attend_decode(Dispatch& d, uint32_t l, State& st, const PassIn& in) {
@@ -212,7 +217,9 @@ void Pass::attention(Dispatch& d, const Mistral3Layer& L, uint32_t l, State& st,
     mv(d, w_.mat(L.attn_q), xn_, q_, nb);
     mv(d, w_.mat(L.attn_k), xn_, k_, nb);
     mv(d, w_.mat(L.attn_v), xn_, v_, nb);
+    bar(d);
     rope_and_kv(d, l, st, in);
+    bar(d);
     part(d, "attend");
     if (gemm_) {
         const uint32_t group = nh / nkv;
@@ -225,17 +232,22 @@ void Pass::attention(Dispatch& d, const Mistral3Layer& L, uint32_t l, State& st,
             d.run(kn, {q_, st.kv_k[l], st.kv_v[l], o_}, p,
                   MTLSizeMake(ceil_div(std::min(ATTN_SLICE, nb - t), 8), nkv, ceil_div(group, 8)), n1(256));
         }
+        bar(d);
     } else {
         attend_decode(d, l, st, in);
     }
     mv(d, w_.mat(L.attn_output), o_, y_, nb);
+    bar(d);
 }
 
 void Pass::ffn(Dispatch& d, const Mistral3Layer& L, int nb) {
     mv(d, w_.mat(L.ffn_gate), xn_, g_, nb);
     mv(d, w_.mat(L.ffn_up), xn_, u_, nb);
+    bar(d);
     swiglu(d, g_, u_, h_.d_ff * (uint32_t)nb);
+    bar(d);
     mv(d, w_.mat(L.ffn_down), g_, y_, nb);
+    bar(d);
 }
 
 }  // namespace tona::metal::m3
