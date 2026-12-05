@@ -2,8 +2,9 @@
 # Maintainer only, on the maintainer's machine: check a draft release, sign its manifest with minisign and publish.
 # The CI never has the signing key; this script is the only place where a release becomes installable.
 #
-#   scripts/release-sign.sh vX.Y.Z --seq N [--expires-days 180] [--key FILE] [--pubkey FILE] [--severity normal|security]
-#                           [--yes] [--dir DIR] [--keys-h FILE] [--local DIR [--prev-seq N] [--no-builtin-check]]
+#   scripts/release-sign.sh vX.Y.Z --seq N [--expires-days 180] [--yubikey | --key FILE] [--pubkey FILE]
+#                           [--severity normal|security] [--yes] [--dir DIR] [--keys-h FILE]
+#                           [--local DIR [--prev-seq N] [--no-builtin-check]]
 #
 # Steps (all must pass, in this order; nothing is uploaded before the signature has been verified):
 #   1. download the draft (gh release download) into a fresh directory
@@ -32,6 +33,7 @@ repo=$(dirname "$here")
 source "$here/release-common.sh"
 
 tag="" seq="" expires_days=180 key="" pubkey="$repo/release/main.pub" severity="" yes=0 dir="" local_dir="" prev_seq=""
+yubikey=0
 builtin_check=1
 keys_h="$repo/engine/update/keys.h"
 [ $# -ge 1 ] || die "usage: release-sign.sh vX.Y.Z --seq N [options], see the header of the script"
@@ -43,6 +45,7 @@ while [ $# -gt 0 ]; do
     --seq) seq=${2:?}; shift 2 ;;
     --expires-days) expires_days=${2:?}; shift 2 ;;
     --key) key=${2:?}; shift 2 ;;
+    --yubikey) yubikey=1; shift ;;
     --pubkey) pubkey=${2:?}; shift 2 ;;
     --severity) severity=${2:?}; shift 2 ;;
     --yes) yes=1; shift ;;
@@ -54,6 +57,7 @@ while [ $# -gt 0 ]; do
     *) die "unknown option $1" ;;
     esac
 done
+[ "$yubikey" = 0 ] || [ -z "$key" ] || die "--yubikey and --key are mutually exclusive"
 [[ $seq =~ ^[1-9][0-9]*$ ]] || die "--seq N (positive integer) is required"
 [[ $expires_days =~ ^[1-9][0-9]*$ ]] || die "--expires-days must be a positive integer"
 [ -f "$pubkey" ] || die "public key $pubkey not found (--pubkey)"
@@ -152,7 +156,11 @@ step "5. Manifest and signature"
 reseal_args=(--dir . --manifest "$draft" --output manifest.json --seq "$seq" --expires-days "$expires_days")
 [ -z "$severity" ] || reseal_args+=(--severity "$severity")
 "${manifest_tool[@]}" reseal "${reseal_args[@]}"
-minisign -S "${sign_args[@]}" -m manifest.json -t "$trusted"
+if [ "$yubikey" = 1 ]; then
+    python3 "$here/release_sign_yubikey.py" sign --pubkey "$pubkey" -m manifest.json -t "$trusted"
+else
+    minisign -S "${sign_args[@]}" -m manifest.json -t "$trusted"
+fi
 
 step "6. Check against the built-in public key"
 pub_line=$(sed -n 2p "$pubkey")

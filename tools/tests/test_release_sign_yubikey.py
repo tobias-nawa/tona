@@ -1,0 +1,86 @@
+"""scripts/release_sign_yubikey.py: YubiKey PIV Ed25519 output matches standard prehashed minisign format."""
+
+import base64
+import hashlib
+import shutil
+import subprocess
+
+import pytest
+from conftest import load_script
+
+yk = load_script("scripts/release_sign_yubikey.py")
+
+
+def test_pubkey_roundtrip_and_deterministic_id() -> None:
+    raw = bytes(range(32))
+    text = yk.format_pubkey(raw)
+    kid, parsed = yk.parse_pubkey(text)
+    assert parsed == raw
+    assert kid == yk.derive_key_id(raw)
+    assert text.splitlines()[1].startswith("RW")
+
+
+def test_pem_loader_roundtrip(tmp_path) -> None:
+    raw = bytes(range(10, 42))
+    pem_b64 = base64.b64encode(yk.ED25519_SPKI_PREFIX + raw).decode("ascii")
+    pem = tmp_path / "key.pem"
+    pem.write_text(f"-----BEGIN PUBLIC KEY-----\n{pem_b64}\n-----END PUBLIC KEY-----\n", encoding="utf-8")
+    assert yk.load_pem_ed25519(pem) == raw
+
+
+def test_sign_minisig_structure_and_digest_inputs() -> None:
+    raw_pub = bytes(range(32))
+    kid = yk.derive_key_id(raw_pub)
+    payload = b'{"schema":1,"version":"1.0.0"}\n'
+    trusted = "tona schema=1 seq=1 version=1.0.0"
+    calls: list[tuple[bytes, str]] = []
+
+    def fake_hw_sign(msg: bytes, label: str) -> bytes:
+        calls.append((msg, label))
+        return hashlib.sha512(msg).digest()
+
+    sig_text = yk.sign_minisig_bytes(payload, kid, trusted, fake_hw_sign)
+    lines = sig_text.splitlines()
+    assert len(lines) == 4
+    assert lines[0].startswith("untrusted comment: ")
+    assert lines[2] == f"trusted comment: {trusted}"
+    assert len(calls) == 2
+    assert calls[0][0] == hashlib.blake2b(payload, digest_size=64).digest()
+    head = base64.b64decode(lines[1])
+    assert head[:2] == b"ED" and head[2:10] == kid and len(head) == 74
+    assert calls[1][0] == head[10:] + trusted.encode("utf-8")
+    assert len(base64.b64decode(lines[3])) == 64
+
+
+def test_sign_minisig_verifies_with_minisign_cli(tmp_path) -> None:
+    ed = pytest.importorskip("cryptography.hazmat.primitives.asymmetric.ed25519")
+    ser = pytest.importorskip("cryptography.hazmat.primitives.serialization")
+    if not shutil.which("minisign"):
+        pytest.skip("minisign not installed")
+
+    priv = ed.Ed25519PrivateKey.generate()
+    raw_pub = priv.public_key().public_bytes(ser.Encoding.Raw, ser.PublicFormat.Raw)
+    pub_text = yk.format_pubkey(raw_pub)
+    kid, _ = yk.parse_pubkey(pub_text)
+    payload = b'{"schema":1,"version":"1.0.0"}\n'
+    trusted = "tona schema=1 seq=1 version=1.0.0"
+
+    sig_text = yk.sign_minisig_bytes(payload, kid, trusted, lambda msg, _: priv.sign(msg))
+    pub_file, msg_file, sig_file = tmp_path / "test.pub", tmp_path / "manifest.json", tmp_path / "manifest.json.minisig"
+    pub_file.write_text(pub_text, encoding="utf-8")
+    msg_file.write_bytes(payload)
+    sig_file.write_text(sig_text, encoding="utf-8")
+
+    res = subprocess.run(
+        ["minisign", "-V", "-H", "-p", str(pub_file), "-m", str(msg_file)],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode == 0, res.stderr
+    assert trusted in res.stdout
+
+
+def test_rejects_non_printable_trusted_comment() -> None:
+    with pytest.raises(yk.YubiSignError):
+        yk.format_minisig(b"12345678", b"a" * 64, "bad\nline", b"b" * 64)
