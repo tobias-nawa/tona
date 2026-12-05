@@ -33,7 +33,7 @@ __global__ void __launch_bounds__(kThreads) k_dspark_ctx_mix(DsparkCtxMixArgs a)
 // Block (head, token), 64 threads (1 thread per NeoX RoPE pair in head_dim = 128)
 __global__ void __launch_bounds__(64) k_dspark_head_norm_rope(DsparkRopeKvArgs a) {
     const int h = blockIdx.x, t = blockIdx.y, i = threadIdx.x;
-    const int64_t pos = a.pos0 + t;
+    const int64_t pos = (a.pos_dev ? *a.pos_dev : a.pos0) + t;
     float* x = a.x + ((int64_t)t * a.nh + h) * kHd;
     float x0 = x[i], x1 = x[i + 64];
     const float ss = block_sum(x0 * x0 + x1 * x1);
@@ -133,8 +133,9 @@ __device__ __forceinline__ float dspark_attn_v(const DsparkAttnArgs& a, const Ds
 __global__ void __launch_bounds__(kThreads) k_dspark_attend(DsparkAttnArgs a) {
     __shared__ float lg[256], part[2 * kHd];
     const int h = blockIdx.x, tok = blockIdx.y, tid = threadIdx.x;
-    const int64_t first = a.window ? max(a.pos - a.window + 1, (int64_t)0) : 0;
-    const int64_t n_ctx = max((int64_t)0, a.pos - first);
+    const int64_t pos = a.pos_dev ? *a.pos_dev : a.pos;
+    const int64_t first = a.window ? max(pos - a.window + 1, (int64_t)0) : 0;
+    const int64_t n_ctx = max((int64_t)0, pos - first);
     const int64_t total = n_ctx + a.nb;
     const DsparkAttnState st{
         h / (a.nh / a.nkv),
@@ -168,6 +169,132 @@ __global__ void __launch_bounds__(kThreads) k_dspark_attend(DsparkAttnArgs a) {
     part[st.cg * kHd + st.ci] = acc;
     __syncthreads();
     if (st.cg == 0) a.out[((int64_t)tok * a.nh + h) * kHd + st.ci] = (part[st.ci] + part[kHd + st.ci]) / l;
+}
+
+constexpr int kDgqa = 3;
+
+struct DsparkGqaTile {
+    const DsparkAttnArgs& a;
+    int kvh;
+    int64_t first, n_ctx;
+    const float4 (&q4)[kDgqa];
+    float (&lg)[kDgqa][256];
+    float (&m)[kDgqa];
+    float (&l)[kDgqa];
+    float (&acc)[kDgqa];
+};
+
+__device__ void dspark_gqa_qk(const DsparkGqaTile& d, int64_t j0, int cnt) {
+    const int tid = (int)threadIdx.x, wave = tid / kWave, lane = tid % kWave;
+    const int64_t row = (int64_t)d.a.nkv * kHd;
+    const float scale = 1.0f / sqrtf((float)kHd);
+    for (int j = wave; j < cnt; j += kThreads / kWave) {
+        const int64_t idx = j0 + j;
+        float4 k4;
+        if (idx < d.n_ctx) {
+            const int64_t p = d.first + idx;
+            k4 = load_h4(d.a.K_ctx + (d.a.ring ? p % d.a.ring : p) * row + (int64_t)d.kvh * kHd + 4 * lane);
+        } else {
+            k4 = reinterpret_cast<const float4*>(d.a.k_blk + (idx - d.n_ctx) * row + (int64_t)d.kvh * kHd)[lane];
+        }
+#pragma unroll
+        for (int g = 0; g < kDgqa; g++) {
+            float s = (d.q4[g].x * k4.x + d.q4[g].y * k4.y + d.q4[g].z * k4.z + d.q4[g].w * k4.w) * scale;
+            for (int off = kWave / 2; off > 0; off /= 2) s += __shfl_xor(s, off, kWave);
+            if (lane == 0) d.lg[g][j] = s;
+        }
+    }
+}
+
+__device__ void dspark_gqa_step(const DsparkGqaTile& d, int64_t j0, int cnt) {
+    const int tid = (int)threadIdx.x;
+    dspark_gqa_qk(d, j0, cnt);
+    __syncthreads();
+    float tm[kDgqa] = {-INFINITY, -INFINITY, -INFINITY};
+#pragma unroll
+    for (int g = 0; g < kDgqa; g++)
+        for (int j = tid; j < cnt; j += kThreads) tm[g] = fmaxf(tm[g], d.lg[g][j]);
+    block_max3(tm);
+    float sum[kDgqa] = {}, corr[kDgqa];
+#pragma unroll
+    for (int g = 0; g < kDgqa; g++) {
+        const float nm = fmaxf(d.m[g], tm[g]);
+        corr[g] = d.m[g] == -INFINITY ? 0.0f : expf(d.m[g] - nm);
+        for (int j = tid; j < cnt; j += kThreads) sum[g] += (d.lg[g][j] = expf(d.lg[g][j] - nm));
+        d.m[g] = nm;
+    }
+    block_sum3(sum);
+#pragma unroll
+    for (int g = 0; g < kDgqa; g++) d.l[g] = d.l[g] * corr[g] + sum[g], d.acc[g] *= corr[g];
+    const int ci = tid % kHd, cg = tid / kHd;
+    const int64_t row = (int64_t)d.a.nkv * kHd;
+    for (int j = cg; j < cnt; j += 2) {
+        const int64_t idx = j0 + j;
+        float vv;
+        if (idx < d.n_ctx) {
+            const int64_t p = d.first + idx;
+            vv = (float)d.a.V_ctx[(d.a.ring ? p % d.a.ring : p) * row + (int64_t)d.kvh * kHd + ci];
+        } else {
+            vv = d.a.v_blk[(idx - d.n_ctx) * row + (int64_t)d.kvh * kHd + ci];
+        }
+#pragma unroll
+        for (int g = 0; g < kDgqa; g++) d.acc[g] += d.lg[g][j] * vv;
+    }
+}
+
+__global__ void __launch_bounds__(kThreads) k_dspark_attend_gqa_split(DsparkAttnArgs a, int splits) {
+    __shared__ float lg[kDgqa][256], part[kDgqa][kHd];
+    const int kvh = blockIdx.x, sp = blockIdx.y, tok = blockIdx.z, tid = threadIdx.x;
+    const int64_t pos = a.pos_dev ? *a.pos_dev : a.pos;
+    const int64_t first = a.window ? max(pos - a.window + 1, (int64_t)0) : 0;
+    const int64_t n_ctx = max((int64_t)0, pos - first);
+    const int64_t total = n_ctx + a.nb;
+    const int64_t per = (total + splits - 1) / splits;
+    const int64_t jb = (int64_t)sp * per, je = min(total, jb + per);
+    const int stride = kHd + 2;
+    if (jb >= je) {
+        if (tid < kDgqa) {
+            float* dst = a.scratch + (((int64_t)tok * a.nh + kvh * kDgqa + tid) * splits + sp) * stride;
+            dst[0] = -INFINITY, dst[1] = 0.0f;
+        }
+        return;
+    }
+    float4 q4[kDgqa];
+    for (int g = 0; g < kDgqa; g++)
+        q4[g] = reinterpret_cast<const float4*>(a.q + ((int64_t)tok * a.nh + kvh * kDgqa + g) * kHd)[tid % kWave];
+    float m[kDgqa] = {-INFINITY, -INFINITY, -INFINITY}, l[kDgqa] = {}, acc[kDgqa] = {};
+    const DsparkGqaTile tile{a, kvh, first, n_ctx, q4, lg, m, l, acc};
+    for (int64_t j0 = jb; j0 < je; j0 += 256) {
+        dspark_gqa_step(tile, j0, (int)min((int64_t)256, je - j0));
+        __syncthreads();
+    }
+    const int ci = tid % kHd, cg = tid / kHd;
+    if (cg == 1)
+        for (int g = 0; g < kDgqa; g++) part[g][ci] = acc[g];
+    __syncthreads();
+    if (cg == 0) {
+        for (int g = 0; g < kDgqa; g++) {
+            float* dst = a.scratch + (((int64_t)tok * a.nh + kvh * kDgqa + g) * splits + sp) * stride;
+            if (ci == 0) dst[0] = m[g], dst[1] = l[g];
+            dst[2 + ci] = acc[g] + part[g][ci];
+        }
+    }
+}
+
+__global__ void __launch_bounds__(kHd) k_dspark_attend_reduce(DsparkAttnArgs a, int splits) {
+    const int h = blockIdx.x, tok = blockIdx.y, i = threadIdx.x, stride = kHd + 2;
+    const float* base = a.scratch + ((int64_t)tok * a.nh + h) * splits * stride;
+    float mx = -INFINITY;
+    for (int sp = 0; sp < splits; sp++) mx = fmaxf(mx, base[(int64_t)sp * stride]);
+    float l = 0.0f, acc = 0.0f;
+    for (int sp = 0; sp < splits; sp++) {
+        const float* src = base + (int64_t)sp * stride;
+        const float sl = src[1];
+        if (sl <= 0.0f) continue;
+        const float c = expf(src[0] - mx);
+        l += sl * c, acc += src[2 + i] * c;
+    }
+    a.out[((int64_t)tok * a.nh + h) * kHd + i] = acc / l;
 }
 
 __global__ void __launch_bounds__(kThreads) k_dspark_swiglu_inplace(float* gate, const float* up, int64_t n) {
@@ -293,6 +420,12 @@ void dspark_build_inputs(const DsparkInputArgs& a, hipStream_t st) {
                        a.out, a.d, a.eps);
 }
 void dspark_attend(const DsparkAttnArgs& a, hipStream_t st) {
+    if (a.scratch && a.nh == kDgqa * a.nkv && a.hd == kHd) {
+        hipLaunchKernelGGL(k_dspark_attend_gqa_split, dim3(a.nkv, kDsparkSplits, a.nb), dim3(kThreads), 0, st, a,
+                           kDsparkSplits);
+        hipLaunchKernelGGL(k_dspark_attend_reduce, dim3(a.nh, a.nb), dim3(kHd), 0, st, a, kDsparkSplits);
+        return;
+    }
     hipLaunchKernelGGL(k_dspark_attend, dim3(a.nh, a.nb), dim3(kThreads), 0, st, a);
 }
 void dspark_swiglu_inplace(float* gate, const float* up, int64_t n, hipStream_t st) {

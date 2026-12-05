@@ -82,11 +82,11 @@ Six launch models, all running across AMD HIP, NVIDIA CUDA, and Apple Metal. Mod
 
 | Model | RTX 4060 Ti (8 GB / 32 GB RAM) | RTX 4070 (12 GB / 32 GB RAM) | RX 9060 XT (16 GB / 64 GB RAM) | RTX 4090 (24 GB / 64 GB RAM) | Apple M1 Max (32 GB unified) |
 |---|---:|---:|---:|---:|---:|
-| **Inkling 2 Mini** | 9 tok/s | 81 tok/s | 69 tok/s | 145 tok/s | 25 tok/s |
+| **Inkling 2 Mini** | 9 tok/s | 81 tok/s | 92 tok/s | 145 tok/s | 25 tok/s |
 | **Ornith 1.5 35B-A3B** | 39 tok/s | 113 tok/s | 147 tok/s | 370 tok/s | 43 tok/s |
 | **Qwen Coder** | — | — | 74 tok/s | 183 tok/s | 10 tok/s |
-| **Ministral 3 14B Instruct** | — | 54 tok/s | 31 tok/s | 101 tok/s | 15 tok/s |
-| **Nemotron 3.5 Bolt 74B** | — | 61 tok/s | 40 tok/s | 214 tok/s | 22 tok/s |
+| **Ministral 3 14B Instruct** | — | 54 tok/s | 35 tok/s | 101 tok/s | 15 tok/s |
+| **Nemotron 3.5 Bolt 74B** | — | 61 tok/s | 49 tok/s | 214 tok/s | 22 tok/s |
 | **Kolibri 1.1** | — | — | 72 tok/s | 73 tok/s | — |
 
 *`—`: not measured on that test machine (exceeds its tested RAM/VRAM budget or not part of that run); `tona setup` checks your actual GPU and RAM automatically.*
@@ -95,14 +95,14 @@ Six launch models, all running across AMD HIP, NVIDIA CUDA, and Apple Metal. Mod
 
 | Model | RTX 4060 Ti (8 GB / 32 GB RAM) | RTX 4070 (12 GB / 32 GB RAM) | RX 9060 XT (16 GB / 64 GB RAM) | RTX 4090 (24 GB / 64 GB RAM) | Apple M1 Max (32 GB unified) |
 |---|---:|---:|---:|---:|---:|
-| **Inkling 2 Mini** | 50 tok/s | 497 tok/s | 2,088 tok/s | 3,712 tok/s | 158 tok/s |
+| **Inkling 2 Mini** | 50 tok/s | 497 tok/s | 2,369 tok/s | 3,712 tok/s | 158 tok/s |
 | **Ornith 1.5 35B-A3B** | 303 tok/s | 590 tok/s | 5,311 tok/s | 8,352 tok/s | 491 tok/s |
 | **Qwen Coder** | — | — | 2,428 tok/s | 2,198 tok/s | 173 tok/s |
-| **Ministral 3 14B Instruct** | — | 1,292 tok/s | 2,915 tok/s | 2,651 tok/s | 124 tok/s |
-| **Nemotron 3.5 Bolt 74B** | — | 444 tok/s | 1,929 tok/s | 4,271 tok/s | 171 tok/s |
+| **Ministral 3 14B Instruct** | — | 1,292 tok/s | 2,304 tok/s | 2,651 tok/s | 124 tok/s |
+| **Nemotron 3.5 Bolt 74B** | — | 444 tok/s | 2,158 tok/s | 4,271 tok/s | 171 tok/s |
 | **Kolibri 1.1** | — | — | 2,871 tok/s | 77 tok/s | — |
 
-*4K prompt (~4,096 tokens; Kolibri 1.1 row is Q4_K_M 45.5 GB — the compact 21.3 GB IQ2_XS file reaches 3,843 tok/s prefill and 75 tok/s decode on RX 9060 XT). `—`: not measured on that test machine.*
+*4K prompt (~4,096 tokens; Kolibri 1.1 row is Q4_K_M 45.5 GB — the compact 21.3 GB IQ2_XS file reaches 3,843 tok/s prefill and 77 tok/s decode on RX 9060 XT). `—`: not measured on that test machine.*
 
 ### Coding quality (same 78 Exercism tasks + 32 tool-call checks, default settings)
 

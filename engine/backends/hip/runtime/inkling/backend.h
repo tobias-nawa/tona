@@ -25,7 +25,7 @@ public:
     const float* forward_multi(const int* slots, const int* n, int k, const int32_t* tok) override;
     void commit(int m) override;
     void prefill(const int32_t* tokens, int n, std::vector<float>* nll) override;
-    int prefill_chunk() const override { return Forward::kChunk; }
+    int prefill_chunk() const override { return fwd_->chunk(); }
     void reset() override;
     void recover() override { reset(); }
     int64_t pos() const override { return (int64_t)tokens_.size(); }

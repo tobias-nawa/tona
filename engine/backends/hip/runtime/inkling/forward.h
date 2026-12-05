@@ -18,6 +18,7 @@
 
 // The HIP types by name only: the test and the server include this header in plain C++ units
 struct ihipStream_t;
+struct ihipEvent_t;
 struct hipGraphExec;
 namespace tona::gpu {
 struct Q8Meta;
@@ -39,11 +40,14 @@ public:
     using Tap = std::function<void(const char* name, uint32_t slot, const std::vector<float>& values)>;
 
     // max_ctx: positions of the global layers' caches; drafter: optional DSpark GGUF; vram_experts: experts per layer
-    // kept in VRAM (-1: all experts in VRAM, fast path)
-    Forward(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafter = nullptr, int vram_experts = -1);
+    // kept in VRAM (-1: all experts in VRAM, fast path); chunk: prompt chunk width (1024 or 2048); fp8_core: cache
+    // looped core dense weights in FP8 for prefill
+    Forward(const Inkling2LoopModel& m, int64_t max_ctx, const Gguf* drafter = nullptr, int vram_experts = -1,
+            int chunk = kChunk, bool fp8_core = false);
     ~Forward();
     Forward(const Forward&) = delete;
     Forward& operator=(const Forward&) = delete;
+    int chunk() const { return chunk_; }
 
     // One token at the next position; returns the logits [vocab] (-inf beyond the tokenizer's vocabulary)
     const std::vector<float>& step(int32_t token);
@@ -72,7 +76,8 @@ public:
     // context (window rings, states, chunk buffers), and the bytes per position of the global layers' caches
     static size_t weight_bytes(const Inkling2LoopModel& m);
     static size_t expert_weight_bytes(const Inkling2LoopModel& m);
-    static int64_t fixed_bytes(const Inkling2LoopModel& m);
+    static int64_t fixed_bytes(const Inkling2LoopModel& m, int chunk = kChunk);
+    static int64_t fp8_core_bytes(const Inkling2LoopModel& m);
     static int64_t bytes_per_position(const Inkling2LoopModel& m);
 
 private:
@@ -142,6 +147,7 @@ private:
     const Inkling2Hparams& h_;
     Weights w_;
     int64_t pos_ = 0, max_ctx_;
+    int chunk_ = kChunk;
     Tap tap_;
     std::unique_ptr<Prof> prof_;
     std::unique_ptr<DSpark> dspark_;
@@ -159,8 +165,10 @@ private:
     float *q_, *r_, *sink_, *k_, *v_, *kd_, *vd_, *kc_, *vc_, *o_, *g_, *oproj_, *attn_, *ffn_inp_, *f_, *acc_;
     float *ctl_in_, *ctl_gate_, *ctl_gain_, *ctl_forget_, *ctl_out_, *router_, *gu_, *act_, *eout_, *logits_w_;
     float *w_dev_, *wt_dev_;
-    int32_t *idx_dev_, *tok_dev_, *pair_dev_;
+    int32_t *idx_dev_, *tok_dev_, *pair_dev_, *moe_off_dev_ = nullptr, *moe_fill_dev_ = nullptr;
     _Float16 *xh_, *xg_;
+    uint8_t* x8_ = nullptr;
+    float* sx8_ = nullptr;
     const float* in_ptr_[3] = {};
     ihipStream_t* st_ = nullptr;  // the stream of every launch: the default one, the capture stream during a capture
     unsigned fuse_ = 0;
@@ -168,8 +176,11 @@ private:
     bool share_x_ = false;
     const float* xh_src_ = nullptr;
     int xh_n_ = 0;
-    void share_x(bool on) { share_x_ = on, xh_src_ = nullptr; }
+    const float* x8_src_ = nullptr;
+    int x8_n_ = 0;
+    void share_x(bool on) { share_x_ = on, xh_src_ = nullptr, x8_src_ = nullptr; }
     void ensure_xh(const float* x, int n_elems);
+    void ensure_x8(const float* x, int rows, int in);
     int64_t* pos_dev_ = nullptr;
     int8_t *xq_ = nullptr, *xq2_ = nullptr;
     // int8 inputs of the attention matvecs (TONA_INKLING_QA): Q, K, V, gate and the output projection take x rounded to
@@ -185,8 +196,8 @@ private:
     int32_t* ident_dev_ = nullptr;
     ExpertGroup* exp_grp_ = nullptr;
     float *logits_pin_ = nullptr, *embed_pin_ = nullptr;
-    int32_t *moe_idx_pin_ = nullptr, *moe_tok_pin_ = nullptr, *moe_pair_pin_ = nullptr;
-    float *moe_wt_pin_ = nullptr, *moe_w_pin_ = nullptr;
+    int32_t* moe_off_pin_ = nullptr;
+    ihipEvent_t* moe_ev_ = nullptr;
     ihipStream_t* cap_ = nullptr;
     hipGraphExec* exec_ = nullptr;
     hipGraphExec* verify_exec_[kVerify + 1] = {};

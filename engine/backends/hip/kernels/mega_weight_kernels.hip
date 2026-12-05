@@ -76,17 +76,7 @@ struct Q2Dims {
     int64_t ebytes, rb;
 };
 
-__global__ void k_q8_to_q2(const uint8_t* src, uint8_t* dst, const Q2Dims a) {
-    const int64_t b = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
-    if (b >= a.nblk) return;
-    const int per = a.in / 64;
-    const int64_t r = b / per;
-    const int j = (int)(b % per);
-    float v[64];
-    const float amax = q2_load(src + r * (a.in / 32 * 34) + (int64_t)j * 68, v);
-    const float best_d = q2_search(v, amax);
-    const int64_t e = a.e0 + r / a.rows, i = r % a.rows;
-    uint8_t* o = dst + e * a.ebytes + i * a.rb + (int64_t)j * 18;
+__device__ __forceinline__ void q2_pack(const float (&v)[64], float best_d, uint8_t* o) {
     const _Float16 h = (_Float16)best_d;
     memcpy(o, &h, 2);
     for (int q = 0; q < 16; q++) {
@@ -99,6 +89,36 @@ __global__ void k_q8_to_q2(const uint8_t* src, uint8_t* dst, const Q2Dims a) {
     }
 }
 
+__global__ void k_q8_to_q2(const uint8_t* src, uint8_t* dst, const Q2Dims a) {
+    const int64_t b = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (b >= a.nblk) return;
+    const int per = a.in / 64;
+    const int64_t r = b / per;
+    const int j = (int)(b % per);
+    float v[64];
+    const float amax = q2_load(src + r * (a.in / 32 * 34) + (int64_t)j * 68, v);
+    const float best_d = q2_search(v, amax);
+    const int64_t e = a.e0 + r / a.rows, i = r % a.rows;
+    q2_pack(v, best_d, dst + e * a.ebytes + i * a.rb + (int64_t)j * 18);
+}
+
+__global__ void k_f16_to_q2(const _Float16* src, uint8_t* dst, const Q2Dims a) {
+    const int64_t b = (int64_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (b >= a.nblk) return;
+    const int per = a.in / 64;
+    const int64_t r = b / per;
+    const int j = (int)(b % per);
+    const _Float16* s = src + r * a.in + (int64_t)j * 64;
+    float v[64], amax = 0.0f;
+    for (int k = 0; k < 64; k++) {
+        v[k] = (float)s[k];
+        amax = fmaxf(amax, fabsf(v[k]));
+    }
+    const float best_d = q2_search(v, amax);
+    const int64_t e = a.e0 + r / a.rows, i = r % a.rows;
+    q2_pack(v, best_d, dst + e * a.ebytes + i * a.rb + (int64_t)j * 18);
+}
+
 // Rows r0 ... of the truncated MTP head from the full LM head in VRAM (token per row from map), one block per row
 __global__ void k_mtp_rows(const uint8_t* head, uint8_t* dst, const int32_t* map, int64_t r0, int row_bytes) {
     const int64_t r = r0 + blockIdx.x;
@@ -107,6 +127,12 @@ __global__ void k_mtp_rows(const uint8_t* head, uint8_t* dst, const int32_t* map
 
 void launch_q8_to_q2(const Q8ToQ2& a) {
     hipLaunchKernelGGL(k_q8_to_q2, dim3((unsigned)((a.nblk + 255) / 256)), dim3(256), 0, 0, a.src, a.dst,
+                       Q2Dims{a.nblk, a.in, a.rows, a.e0, a.ebytes, a.rb});
+    HIPCHECK(hipGetLastError());
+}
+
+void launch_f16_to_q2(const F16ToQ2& a) {
+    hipLaunchKernelGGL(k_f16_to_q2, dim3((unsigned)((a.nblk + 255) / 256)), dim3(256), 0, 0, a.src, a.dst,
                        Q2Dims{a.nblk, a.in, a.rows, a.e0, a.ebytes, a.rb});
     HIPCHECK(hipGetLastError());
 }

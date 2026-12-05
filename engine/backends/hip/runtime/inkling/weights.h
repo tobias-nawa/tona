@@ -13,6 +13,8 @@ struct DevMat {
     const void* w = nullptr;
     uint32_t type = 0;
     int64_t in = 0, rows = 0;
+    const uint8_t* w8 = nullptr;
+    const float* sw8 = nullptr;
 };
 
 // Expert tensor [in, rows, n_expert]: expert e starts at base + e * bytes when all experts reside in VRAM
@@ -56,14 +58,15 @@ struct Weights {
     std::vector<void*> host_allocs;
     std::vector<std::vector<const uint8_t*>> host_ptr_tables;
     bool used_registered_host = false;
+    bool fp8_core_ = false;
 
-    explicit Weights(const Inkling2LoopModel& m, int vram_experts_per_layer = -1);
+    explicit Weights(const Inkling2LoopModel& m, int vram_experts_per_layer = -1, bool fp8_core_cache = false);
     ~Weights();
     Weights(const Weights&) = delete;
     Weights& operator=(const Weights&) = delete;
 
 private:
-    DevMat mat(const TensorInfo* t);
+    DevMat mat(const TensorInfo* t, bool cache_fp8 = false);
     DevMat mat_small(const TensorInfo* t);
     DevExperts experts(const TensorInfo* t);
     const float* f32(const TensorInfo* t);
