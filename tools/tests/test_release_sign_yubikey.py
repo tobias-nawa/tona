@@ -13,10 +13,10 @@ yk = load_script("scripts/release_sign_yubikey.py")
 
 def test_pubkey_roundtrip_and_deterministic_id() -> None:
     raw = bytes(range(32))
-    text = yk.format_pubkey(raw)
-    kid, parsed = yk.parse_pubkey(text)
+    text = yk.format_public_key(raw)
+    pid, parsed = yk.parse_public_key(text)
     assert parsed == raw
-    assert kid == yk.derive_key_id(raw)
+    assert pid == yk.derive_public_id(raw)
     assert text.splitlines()[1].startswith("RW")
 
 
@@ -29,8 +29,8 @@ def test_pem_loader_roundtrip(tmp_path) -> None:
 
 
 def test_sign_minisig_structure_and_digest_inputs() -> None:
-    raw_pub = bytes(range(32))
-    kid = yk.derive_key_id(raw_pub)
+    raw_public = bytes(range(32))
+    pid = yk.derive_public_id(raw_public)
     payload = b'{"schema":1,"version":"1.0.0"}\n'
     trusted = "tona schema=1 seq=1 version=1.0.0"
     calls: list[tuple[bytes, str]] = []
@@ -39,7 +39,7 @@ def test_sign_minisig_structure_and_digest_inputs() -> None:
         calls.append((msg, label))
         return hashlib.sha512(msg).digest()
 
-    sig_text = yk.sign_minisig_bytes(payload, kid, trusted, fake_hw_sign)
+    sig_text = yk.sign_minisig_bytes(payload, pid, trusted, fake_hw_sign)
     lines = sig_text.splitlines()
     assert len(lines) == 4
     assert lines[0].startswith("untrusted comment: ")
@@ -47,7 +47,7 @@ def test_sign_minisig_structure_and_digest_inputs() -> None:
     assert len(calls) == 2
     assert calls[0][0] == hashlib.blake2b(payload, digest_size=64).digest()
     head = base64.b64decode(lines[1])
-    assert head[:2] == b"ED" and head[2:10] == kid and len(head) == 74
+    assert head[:2] == b"ED" and head[2:10] == pid and len(head) == 74
     assert calls[1][0] == head[10:] + trusted.encode("utf-8")
     assert len(base64.b64decode(lines[3])) == 64
 
@@ -58,14 +58,14 @@ def test_sign_minisig_verifies_with_minisign_cli(tmp_path) -> None:
     if not shutil.which("minisign"):
         pytest.skip("minisign not installed")
 
-    priv = ed.Ed25519PrivateKey.generate()
-    raw_pub = priv.public_key().public_bytes(ser.Encoding.Raw, ser.PublicFormat.Raw)
-    pub_text = yk.format_pubkey(raw_pub)
-    kid, _ = yk.parse_pubkey(pub_text)
+    signer = ed.Ed25519PrivateKey.generate()
+    raw_public = signer.public_key().public_bytes(ser.Encoding.Raw, ser.PublicFormat.Raw)
+    pub_text = yk.format_public_key(raw_public)
+    pid, _ = yk.parse_public_key(pub_text)
     payload = b'{"schema":1,"version":"1.0.0"}\n'
     trusted = "tona schema=1 seq=1 version=1.0.0"
 
-    sig_text = yk.sign_minisig_bytes(payload, kid, trusted, lambda msg, _: priv.sign(msg))
+    sig_text = yk.sign_minisig_bytes(payload, pid, trusted, lambda msg, _: signer.sign(msg))
     pub_file, msg_file, sig_file = tmp_path / "test.pub", tmp_path / "manifest.json", tmp_path / "manifest.json.minisig"
     pub_file.write_text(pub_text, encoding="utf-8")
     msg_file.write_bytes(payload)
@@ -88,13 +88,13 @@ def test_rejects_non_printable_trusted_comment() -> None:
 
 def test_validation_errors(tmp_path) -> None:
     with pytest.raises(yk.YubiSignError):
-        yk.derive_key_id(b"short")
+        yk.derive_public_id(b"short")
     with pytest.raises(yk.YubiSignError):
-        yk.format_pubkey(bytes(32), key_id=b"bad")
+        yk.format_public_key(bytes(32), public_id=b"bad")
     with pytest.raises(yk.YubiSignError):
-        yk.parse_pubkey("only one line\n")
+        yk.parse_public_key("only one line\n")
     with pytest.raises(yk.YubiSignError):
-        yk.parse_pubkey("untrusted comment: x\n" + base64.b64encode(b"XX" + bytes(40)).decode("ascii") + "\n")
+        yk.parse_public_key("untrusted comment: x\n" + base64.b64encode(b"XX" + bytes(40)).decode("ascii") + "\n")
     with pytest.raises(yk.YubiSignError):
         yk.format_minisig(b"short", b"a" * 64, "ok", b"b" * 64)
     bad_pem = tmp_path / "bad.pem"
@@ -112,11 +112,11 @@ def test_cli_pubkey_and_sign_and_errors(tmp_path, monkeypatch, capsys) -> None:
 
     monkeypatch.setattr("sys.argv", ["release_sign_yubikey.py", "pubkey", "--pem", str(pem), "--output", str(pub_out)])
     assert yk.main() == 0
-    assert pub_out.read_text(encoding="utf-8") == yk.format_pubkey(raw)
+    assert pub_out.read_text(encoding="utf-8") == yk.format_public_key(raw)
 
     monkeypatch.setattr("sys.argv", ["release_sign_yubikey.py", "pubkey", "--pem", str(pem)])
     assert yk.main() == 0
-    assert capsys.readouterr().out == yk.format_pubkey(raw)
+    assert capsys.readouterr().out == yk.format_public_key(raw)
 
     msg = tmp_path / "manifest.json"
     msg.write_bytes(b'{"v":1}\n')
