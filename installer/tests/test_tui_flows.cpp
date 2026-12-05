@@ -67,13 +67,13 @@ void test_model_list_moves_and_toggles() {
     SEE(s, "6 of 6");
     s.keys("up up up up up");  // back to the first
     SEE(s, "1 of 6");
-    SEE(s, "To download 34.9 GB");
+    SEE(s, "To download 33.6 GB");
     s.keys("down down space");  // 3rd model (Coder) on
     SEE(s, "[x] Coder");
-    SEE(s, "To download 97.5 GB");
+    SEE(s, "To download 96.2 GB");
     s.keys("space");
     SEE(s, "[ ] Coder");
-    SEE(s, "To download 34.9 GB");
+    SEE(s, "To download 33.6 GB");
 }
 
 void test_model_details_and_none_chosen() {
@@ -261,7 +261,7 @@ void test_windows_machine() {
     NOT_SEE(s, "GiB");
     s.keys("enter enter");
     SEE(s, "Ready to install");
-    SEE(s, "Download    34.9 GB");
+    SEE(s, "Download    33.6 GB");
     if (kWindowsHasCommandStep)
         SEE(s, "Command tona in");
     else

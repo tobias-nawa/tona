@@ -62,7 +62,7 @@ void test_hardware_class() {
     const HwMatch small = match_hw_class(ref_pc(30, 12));
     expect(!small.exact && small.cls.empty() && !small.no_gpu, "undersized PC does not fall back");
     expect(default_selection(small.budget).models ==
-               std::vector<std::string>{"inkling-2-mini-iq3_s", "nemotron-bolt-74b-a9b-24gb"},
+               std::vector<std::string>{"inkling-2-mini-iq3_s", "ornith-1.5-35b-a3b"},
            "PC 12/30");
 }
 
@@ -116,8 +116,8 @@ void test_mac_class() {
     expect(match_hw_class(ref_pc(128, 16)).cls == kClass, "a PC never gets a Mac class");
     const Selection sel32 = default_selection("mac-32gb");
     expect(sel32.tasks == std::vector<std::string>{"coding", "knowledge"} &&
-               sel32.models == std::vector<std::string>{"inkling-2-mini-iq3_s", "nemotron-bolt-74b-a9b-24gb"},
-           "32 GB Mac recommends Inkling Mini and Bolt continuously");
+               sel32.models == std::vector<std::string>{"inkling-2-mini-iq3_s", "ornith-1.5-35b-a3b"},
+           "32 GB Mac recommends Inkling Mini and Ornith continuously");
     const std::string text = plan_text(make_plan(mac_hw(16, "Apple M2"), nullptr, {}, {}, true, "/nonexistent"));
     expect(text.contains("Class:   continuous fit (16 GB unified memory)") && !text.contains("this PC"),
            "16 GB Mac plan");
@@ -134,13 +134,14 @@ void test_continuous_hw_fit() {
         }
     };
     const std::vector<std::string> im{"inkling-2-mini-iq3_s", "ministral-3-14b"},
-        ib{"inkling-2-mini-iq3_s", "nemotron-bolt-74b-a9b-24gb"};
+        io{"inkling-2-mini-iq3_s", "ornith-1.5-35b-a3b"};
     for (double v : {8.0, 12.0}) check(ref_pc(16, v), im, "PC 8-12/16");
-    for (double r : {24.0, 32.0}) check(ref_pc(r, 16), ib, "PC 16/24-32");
-    for (double v : {16.0, 24.0, 32.0}) check(ref_pc(64, v), ib, "PC 64 GB");
+    for (double r : {24.0, 32.0}) check(ref_pc(r, 16), io, "PC 16/24-32");
+    for (double v : {16.0, 24.0, 32.0}) check(ref_pc(64, v), io, "PC 64 GB");
     for (double r : {16.0, 24.0}) check(mac_hw(r, "Apple M3"), im, "Mac 16-24");
-    for (double r : {32.0, 36.0, 48.0, 64.0, 96.0}) check(mac_hw(r, "Apple M3 Max"), ib, "Mac 32-96");
-    expect(contains(fitting_models("knowledge", budget_of(mac_hw(64, "Apple M2 Max"))), "kolibri-1.1-q4_k_m"), "Mac64");
+    for (double r : {32.0, 36.0, 48.0, 64.0, 96.0}) check(mac_hw(r, "Apple M3 Max"), io, "Mac 32-96");
+    expect(contains(fitting_models("knowledge", budget_of(mac_hw(32, "Apple M2 Max"))), "kolibri-1.1-iq2_xs"), "Mac32");
+    expect(contains(fitting_models("knowledge", budget_of(mac_hw(64, "Apple M2 Max"))), "kolibri-1.1-iq2_xs"), "Mac64");
     expect(contains(fitting_models("coding", budget_of(mac_hw(96, "Apple M3 Max"))), "coder-iq1_m"), "Mac96");
 }
 
@@ -209,18 +210,18 @@ void test_port_and_updates() {
 void test_defaults_and_toggles() {
     Selection sel = default_selection(kClass);
     expect(sel.tasks == std::vector<std::string>{"coding", "knowledge"}, "coding and knowledge are on by default");
-    expect(sel.models == std::vector<std::string>{"inkling-2-mini-iq3_s", "nemotron-bolt-74b-a9b-24gb"},
+    expect(sel.models == std::vector<std::string>{"inkling-2-mini-iq3_s", "ornith-1.5-35b-a3b"},
            "the recommendations are on");
     expect(!contains(sel.models, "coder-iq1_m"), "the alternative stays off");
     expect(primary_model(sel) == "inkling-2-mini-iq3_s", "Inkling Mini starts the server");
     expect(!toggle_task(sel, "documents", kClass) && !contains(sel.tasks, "documents"),
            "a coming task cannot be switched on");
     expect(!toggle_task(sel, "nonsense", kClass), "an unknown task cannot be switched on");
-    expect(toggle_model(sel, "ornith-1.5-35b-a3b", kClass) && contains(sel.models, "ornith-1.5-35b-a3b"),
+    expect(toggle_model(sel, "coder-iq1_m", kClass) && contains(sel.models, "coder-iq1_m"),
            "another coding model can be chosen");
     toggle_task(sel, "coding", kClass);
-    expect(!contains(sel.models, "ornith-1.5-35b-a3b"), "switching coding off drops coding-only models");
-    expect(contains(sel.models, "nemotron-bolt-74b-a9b-24gb"), "and keeps the models of the other task");
+    expect(!contains(sel.models, "coder-iq1_m"), "switching coding off drops coding-only models");
+    expect(contains(sel.models, "ornith-1.5-35b-a3b"), "and keeps the models of the other task");
     expect(toggle_model(sel, "ministral-3-14b", kClass) && contains(sel.models, "ministral-3-14b"),
            "any listed catalog model can be chosen");
     toggle_model(sel, "ministral-3-14b", kClass);
@@ -230,7 +231,7 @@ void test_defaults_and_toggles() {
            "drafters");
     toggle_model(sel, "inkling-2-mini-iq3_s", kClass);
     const Settings k = apply_selection({}, sel);
-    expect(k.model == "nemotron-bolt-74b-a9b-24gb" && k.drafter == "dflash", "knowledge only");
+    expect(k.model == "ornith-1.5-35b-a3b" && k.drafter == "none", "knowledge only");
 }
 
 void test_pages() {
@@ -266,13 +267,13 @@ void test_proposed_models() {
     toggle_language(sel, "rust");
     toggle_language(sel, "go");
     const std::vector<std::string> p = proposed_models(sel, kClass);
-    expect(p == std::vector<std::string>{"inkling-2-mini-iq3_s", "nemotron-bolt-74b-a9b-24gb"},
-           "Python, Rust, Go: Inkling Mini; English: Bolt, each once");
+    expect(p == std::vector<std::string>{"inkling-2-mini-iq3_s", "ornith-1.5-35b-a3b"},
+           "Python, Rust, Go: Inkling Mini; English: Ornith, each once");
     toggle_knowledge_language(sel, "de");
     toggle_knowledge_language(sel, "fr");
     const std::vector<std::string> p_eu = proposed_models(sel, kClass);
-    expect(contains(p_eu, "kolibri-1.1-q4_k_m") && contains(p_eu, "ministral-3-14b"),
-           "German proposes Kolibri 1.1 and French proposes Ministral 3 14B");
+    expect(contains(p_eu, "kolibri-1.1-iq2_xs") && contains(p_eu, "ministral-3-14b"),
+           "German proposes Kolibri 1.1 IQ2_XS and French proposes Ministral 3 14B");
     toggle_task(sel, "coding", kClass);
     toggle_task(sel, "knowledge", kClass);
     expect(proposed_models(sel, kClass).empty(), "without active tasks nothing is proposed");
@@ -297,7 +298,7 @@ void test_names() {
     expect(!selection_from_names({{}, {}, {"gpt"}}, kClass, sel, err) && err.code == kExitUsage,
            "an unknown model: exit 2");
     expect(resolve_model("Coder") == "coder-iq1_m" && resolve_model("nemotron-bolt") == "nemotron-bolt-74b-a9b-24gb" &&
-               resolve_model("inkling") == "inkling-2-mini-iq3_s" && resolve_model("kolibri") == "kolibri-1.1-q4_k_m" &&
+               resolve_model("inkling") == "inkling-2-mini-iq3_s" && resolve_model("kolibri") == "kolibri-1.1-iq2_xs" &&
                resolve_model("ministral") == "ministral-3-14b",
            "v1.0 model names resolve");
 }
@@ -450,8 +451,7 @@ void test_config_round_trip() {
     s.priority = "work", s.use = "server", s.languages = {"rust"};
     const std::string text = render(s, "/nonexistent");
     expect(text.contains("TONA_PRIORITY='work'") && text.contains("TONA_USE='server'"), "priority and use are written");
-    expect(text.contains("TONA_MODELS='inkling-2-mini-iq3_s,nemotron-bolt-74b-a9b-24gb'"),
-           "all chosen models are written");
+    expect(text.contains("TONA_MODELS='inkling-2-mini-iq3_s,ornith-1.5-35b-a3b'"), "all chosen models are written");
 }
 
 void test_dynamic_kv_plan_and_unit_priority() {

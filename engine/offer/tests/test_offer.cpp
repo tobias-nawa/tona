@@ -39,9 +39,9 @@ void test_offers() {
     expect(coding && coding->recommended == "coder-iq1_m", "coding recommends the Coder");
     expect(coding && coding->alternative == "ornith-1.5-35b-a3b", "coding offers Ornith as the alternative");
     const Offer* knowledge = offer_for("knowledge", kClass);
-    expect(knowledge && knowledge->recommended == "nemotron-bolt-74b-a9b-24gb", "knowledge recommends Bolt");
-    expect(knowledge && knowledge->alternative == "kolibri-1.1-q4_k_m",
-           "knowledge offers Kolibri 1.1 as the German alternative on 64 GB");
+    expect(knowledge && knowledge->recommended == "ornith-1.5-35b-a3b", "knowledge recommends Ornith");
+    expect(knowledge && knowledge->alternative == "kolibri-1.1-iq2_xs",
+           "knowledge offers Kolibri 1.1 IQ2_XS as the German alternative on 64 GB");
     expect(offer_for("coding", "no-such-class") == nullptr, "unknown class has no offer");
     const HwClass* hw = find_hw_class(kClass);
     expect(hw && hw->measured, "the reference class is measured");
@@ -52,8 +52,9 @@ void test_offers() {
     expect(coding32 && coding32->recommended == "coder-iq1_m" && coding32->alternative == "inkling-2-mini-iq3_s",
            "32 GB coding offers Coder and Inkling Mini");
     const Offer* knowledge32 = offer_for("knowledge", kClass32);
-    expect(knowledge32 && knowledge32->recommended == "nemotron-bolt-74b-a9b-24gb" && knowledge32->alternative.empty(),
-           "32 GB knowledge offers Bolt");
+    expect(knowledge32 && knowledge32->recommended == "ornith-1.5-35b-a3b" &&
+               knowledge32->alternative == "kolibri-1.1-iq2_xs",
+           "32 GB knowledge offers Ornith and Kolibri 1.1 IQ2_XS");
     for (const Offer& o : offers()) {
         expect(model_card(o.recommended) != nullptr, "the recommended model has a card");
         expect(o.alternative.empty() || (o.alternative != o.recommended && model_card(o.alternative)),
@@ -67,9 +68,9 @@ void test_v1_cards() {
     expect(mini && mini->license.policy_url == "https://thinkingmachines.ai/model-acceptable-use-policy/" &&
                mini->license.policy_sha256.size() == 64 && mini->license.policy_read == "2026-11-30",
            "its use policy carries the hash of the text a reviewer read and the day");
-    const ModelCard* kolibri = model_card("kolibri-1.1-q4_k_m");
-    expect(kolibri && kolibri->listed && kolibri->name == "Kolibri 1.1" && kolibri->size_bytes == 45508762048ULL,
-           "Kolibri 1.1 card and size");
+    const ModelCard* kolibri = model_card("kolibri-1.1-iq2_xs");
+    expect(kolibri && kolibri->listed && kolibri->name == "Kolibri 1.1" && kolibri->size_bytes == 21336904128ULL,
+           "Kolibri 1.1 IQ2_XS card and size");
     const ModelCard* ministral = model_card("ministral-3-14b");
     expect(ministral && ministral->listed && ministral->name == "Ministral 3 14B" &&
                ministral->size_bytes == 8239593024ULL,
