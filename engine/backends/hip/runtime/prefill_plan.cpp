@@ -138,9 +138,11 @@ size_t Mega::prefill_arena_bytes(int C) const {
     return c.off + 256 + ph;
 }
 
-// Borrow at most TONA_PF_LOAN_PCT % of the layers (default 50), from the back
+// Borrow at most TONA_PF_LOAN_PCT % of the layers from the back (default 50, or 80 when a drafter shrinks the expert
+// cache and adds feature buffers; loan_fit always borrows only the minimum layers needed).
 uint32_t Mega::pf_loan_layers() const {
-    static const int pct = (int)std::clamp<int64_t>(tona::env::integer("TONA_PF_LOAN_PCT", 50), 1, 90);
+    static const int env_pct = (int)tona::env::integer("TONA_PF_LOAN_PCT", 0);
+    const int pct = env_pct > 0 ? std::clamp(env_pct, 1, 90) : (drafter_ ? 80 : 50);
     return (uint32_t)pct * h_.n_layer / 100;
 }
 size_t Mega::pf_loan_cap() const {

@@ -12,13 +12,58 @@ namespace tona::gpu::inkling {
 
 namespace {
 
+template <typename D, typename S>
+__device__ __forceinline__ void copy_tbl(D* dst, const S* src, int n) {
+    const uint4* const s4 = reinterpret_cast<const uint4*>(src);
+    uint4* const d4 = reinterpret_cast<uint4*>(dst);
+    for (int i = threadIdx.x; i < n * (int)sizeof(S) / 16; i += blockDim.x) d4[i] = s4[i];
+}
+
+// Per-format minimal LDS lookup tables: avoids allocating and copying 14 KB of unused tables for formats like IQ3_S
+// (needs only 2 KB) or Q8_0 / K-quants / IQ4 / NVFP4 (need 0 B).
+template <uint32_t T>
+__device__ __forceinline__ Tabs load_mv_tabs() {
+    Tabs tb{};
+    if constexpr (T == 16) {
+        load_iq2xxs_lds();
+        __shared__ __attribute__((aligned(16))) uint64_t s_m3[128];
+        copy_tbl(s_m3, d_kmask3, 128);
+        __syncthreads();
+        tb.m3 = s_m3;
+    } else if constexpr (T == 17) {
+        load_iq2xs_lds();
+        __shared__ __attribute__((aligned(16))) uint64_t s_m3[128];
+        copy_tbl(s_m3, d_kmask3, 128);
+        __syncthreads();
+        tb.m3 = s_m3;
+    } else if constexpr (T == 18) {
+        __shared__ __attribute__((aligned(16))) uint32_t s_g[256];
+        __shared__ __attribute__((aligned(16))) uint64_t s_m3[128];
+        copy_tbl(s_g, d_iq3xxs_grid, 256);
+        copy_tbl(s_m3, d_kmask3, 128);
+        __syncthreads();
+        tb.iq3xxs = s_g, tb.m3 = s_m3;
+    } else if constexpr (T == 19 || T == 29) {
+        load_iq1s_lds();
+        __syncthreads();
+    } else if constexpr (T == 21) {
+        __shared__ __attribute__((aligned(16))) uint32_t s_g[512];
+        copy_tbl(s_g, d_iq3s_grid, 512);
+        __syncthreads();
+        tb.iq3s = s_g;
+    } else if constexpr (T == 22) {
+        __shared__ __attribute__((aligned(16))) uint64_t s_g[1024];
+        copy_tbl(s_g, d_iq2s_grid, 1024);
+        __syncthreads();
+        tb.iq2s = s_g;
+    }
+    return tb;
+}
+
 // Block (row group, slot): the rows of expert idx[slot], as k_matvec_q8 does for a plain matrix
 template <uint32_t T>
 __global__ void __launch_bounds__(WAVE* ROWS_PER_BLOCK) k_expert_mv(ExpertMv a, int64_t row_bytes, int L) {
-    if constexpr (T == 16) load_iq2xxs_lds();  // before the barrier in TABS_DECL
-    if constexpr (T == 17) load_iq2xs_lds();
-    if constexpr (T == 19 || T == 29) load_iq1s_lds();
-    TABS_DECL;
+    const Tabs tabs = load_mv_tabs<T>();
     const int slot = blockIdx.y;
     const int xi = a.x_div > 1 ? slot / a.x_div : slot;
     const int e = a.idx[slot];
@@ -43,10 +88,7 @@ void launch(const ExpertMv& a, hipStream_t st) {
 
 template <uint32_t T, int NB>
 __global__ void __launch_bounds__(WAVE* ROWS_PER_BLOCK) k_batch_mv(BatchMv a, int64_t row_bytes, int L) {
-    if constexpr (T == 16) load_iq2xxs_lds();
-    if constexpr (T == 17) load_iq2xs_lds();
-    if constexpr (T == 19 || T == 29) load_iq1s_lds();
-    TABS_DECL;
+    const Tabs tabs = load_mv_tabs<T>();
     const int lane = threadIdx.x % WAVE, per_wave = WAVE / L;
     const int64_t r = ((int64_t)blockIdx.x * ROWS_PER_BLOCK + threadIdx.x / WAVE) * per_wave + lane / L;
     if (r >= a.rows) return;
@@ -152,10 +194,7 @@ template <uint32_t T, int NB>
 __global__ void __launch_bounds__(WAVE* ROWS_PER_BLOCK) k_expert_mv_uniq(ExpertMvUniq a, int64_t row_bytes, int L) {
     const int u = blockIdx.y;
     if (u >= a.grp->n_uniq) return;
-    if constexpr (T == 16) load_iq2xxs_lds();
-    if constexpr (T == 17) load_iq2xs_lds();
-    if constexpr (T == 19 || T == 29) load_iq1s_lds();
-    TABS_DECL;
+    const Tabs tabs = load_mv_tabs<T>();
     const int lane = threadIdx.x % WAVE, per_wave = WAVE / L;
     const int64_t r = ((int64_t)blockIdx.x * ROWS_PER_BLOCK + threadIdx.x / WAVE) * per_wave + lane / L;
     if (r >= a.rows) return;
