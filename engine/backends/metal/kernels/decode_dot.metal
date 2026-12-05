@@ -383,24 +383,32 @@ static inline void rows_dot_q6k(device const uchar* w, uint r0, uint rs, thread 
         for (int b = 0; b < B; ++b) acc[r][b] = simd_sum(acc[r][b]);
 }
 
+// 32-lanes-per-superblock dot loop (used by mvg and mve for Q4K so k = 512 keeps all 32 lanes active, MB = 4 avoids
+// register spills, and B = 1..4 remain bit-identical).
+template <typename T, int B, int R>
+static inline void rows_dot_fast32(device const uchar* w, uint r0, uint rs, thread const XRow (&xs)[B], uint k,
+                                   uint lane, thread float (&acc)[R][B]) {
+    for (int r = 0; r < R; ++r)
+        for (int b = 0; b < B; ++b) acc[r][b] = 0.f;
+    for (uint g = lane; g < k / 8u; g += 32u) {
+        float4 xa[B], xc[B];
+        float xsum[B];
+        for (int b = 0; b < B; ++b) {
+            device const float4* xv = (device const float4*)(xs[b] + g * 8u);
+            xa[b] = xv[0], xc[b] = xv[1];
+            xsum[b] = sum4(xa[b]) + sum4(xc[b]);
+        }
+        for (int r = 0; r < R; ++r) FastDot<T, B>::add(w, r0 + uint(r), rs, g, xa, xc, xsum, acc[r]);
+    }
+    for (int r = 0; r < R; ++r)
+        for (int b = 0; b < B; ++b) acc[r][b] = simd_sum(acc[r][b]);
+}
+
 template <typename T, int B, int R>
 struct RowsDotFast {
     static inline void run(device const uchar* w, uint r0, uint rs, thread const XRow (&xs)[B], uint k, uint lane,
                            thread float (&acc)[R][B]) {
-        for (int r = 0; r < R; ++r)
-            for (int b = 0; b < B; ++b) acc[r][b] = 0.f;
-        for (uint g = lane; g < k / 8u; g += 32u) {
-            float4 xa[B], xc[B];
-            float xsum[B];
-            for (int b = 0; b < B; ++b) {
-                device const float4* xv = (device const float4*)(xs[b] + g * 8u);
-                xa[b] = xv[0], xc[b] = xv[1];
-                xsum[b] = sum4(xa[b]) + sum4(xc[b]);
-            }
-            for (int r = 0; r < R; ++r) FastDot<T, B>::add(w, r0 + uint(r), rs, g, xa, xc, xsum, acc[r]);
-        }
-        for (int r = 0; r < R; ++r)
-            for (int b = 0; b < B; ++b) acc[r][b] = simd_sum(acc[r][b]);
+        rows_dot_fast32<T, B, R>(w, r0, rs, xs, k, lane, acc);
     }
 };
 
