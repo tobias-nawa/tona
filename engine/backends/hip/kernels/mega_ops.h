@@ -72,6 +72,8 @@ enum Kind : int32_t {
     OP_KOLIBRI_SPARSE_SELECT,  // Kolibri 1.1: block-0 256-thread radix-select for top-2048 + sinks + recent cells
     OP_KOLIBRI_SPARSE_ATTN,    // Kolibri 1.1: Split-K WMMA GQA-12 gather attention over NVFP4 K/V cells
     OP_KOLIBRI_ATTN_MERGE,     // Kolibri 1.1: merge Split-K partials + Q8 quant (sliding & sparse)
+    OP_GR_DOWN,                // qwen4exp: split-K=2 Q8_0 gated-residual down + split-K=8 inject
+    OP_GR_UP_MIX,              // qwen4exp: fused Q8_0 gated-residual up + 4-stream HC mix + Q8 quant
 };
 const char* const kind_names[] = {
     "matvec",     "embed",      "combine",    "mix",        "dn.conv",   "dn.recur",   "qsa.prep",    "qsa.score",
@@ -81,7 +83,7 @@ const char* const kind_names[] = {
     "route",      "mtp.pick",   "mtp.proj",   "mtp.dyn",    "fa.prep",   "fa.attn",    "fa.merge",    "res.norm",
     "route.sig",  "mamba.conv", "mamba.scan", "mamba.norm", "moe.relu2", "moe.sumlat", "moe.add",     "quant.lat",
     "d.bf16",     "sandwich",   "moe.sumu",   "k.sw.prep",  "k.sw.attn", "k.sp.prep",  "k.sp.pscore", "k.sp.psel",
-    "k.sp.score", "k.sp.sel",   "k.sp.attn",  "k.attn.mrg"};
+    "k.sp.score", "k.sp.sel",   "k.sp.attn",  "k.attn.mrg", "gr.down",   "gr.up.mix"};
 
 // Waves per block: one block per CU with 16 waves holds as many waves at once as 2 blocks of 8 without a block
 // having to wait for the room of a second one (2 blocks of 8 per CU deadlocked with the desktop,

@@ -65,42 +65,128 @@ __device__ __forceinline__ float row_generic(const uint8_t* row, const float* xs
         return row_direct<T>(row, xs, in, lane);
 }
 
+// Arguments for multi-token F32/BF16 row dot products (matches Q8RowArgs).
+struct FloatRowArgs {
+    const uint8_t* w;
+    const float* x;
+    int in, lane, nb;
+    int64_t xb;
+    uint32_t mask;
+};
+
+__device__ __forceinline__ float f32_accum(float acc, float4 w, float4 x) {
+    acc = fmaf(w.x, x.x, acc);
+    acc = fmaf(w.y, x.y, acc);
+    acc = fmaf(w.z, x.z, acc);
+    return fmaf(w.w, x.w, acc);
+}
+
+template <int G>
+__device__ __forceinline__ float f32_chunk_token(const float4* x4, const float4 (&wv)[G], int c0, int n_chunks,
+                                                 float acc) {
+    float4 xv[G];
+#pragma unroll
+    for (int g = 0; g < G; g++)
+        if (c0 + g * WAVE < n_chunks) xv[g] = x4[c0 + g * WAVE];
+#pragma unroll
+    for (int g = 0; g < G; g++)
+        if (c0 + g * WAVE < n_chunks) acc = f32_accum(acc, wv[g], xv[g]);
+    return acc;
+}
+
+// F32: coalesced float4 loads (512 contiguous bytes per wave), reading weights once for all active tokens in a pass.
+// Fixed G = 4 and explicit fmaf across all pass widths guarantee bit-identical output from width 1 to 8 while hiding
+// VRAM latency with four 16-byte weight loads in flight per lane.
+template <int NB>
+__device__ __forceinline__ void row_f32_multi(const FloatRowArgs& a, float (&s)[NB]) {
+    constexpr int G = 4;
+    const float4* row = reinterpret_cast<const float4*>(a.w);
+    const int n_chunks = a.in / 4;
+#pragma unroll
+    for (int b = 0; b < NB; b++) s[b] = 0;
+    for (int c0 = a.lane; c0 < n_chunks; c0 += G * WAVE) {
+        float4 wv[G];
+#pragma unroll
+        for (int g = 0; g < G; g++)
+            if (c0 + g * WAVE < n_chunks) wv[g] = row[c0 + g * WAVE];
+#pragma unroll
+        for (int b = 0; b < NB; b++) {
+            if (b >= a.nb || !(a.mask >> b & 1)) continue;
+            s[b] = f32_chunk_token<G>(reinterpret_cast<const float4*>(a.x + b * a.xb), wv, c0, n_chunks, s[b]);
+        }
+    }
+#pragma unroll
+    for (int b = 0; b < NB; b++)
+        if (b < a.nb && (a.mask >> b & 1)) s[b] = wave_sum(s[b]);
+}
+
+__device__ __forceinline__ float row_f32(const uint8_t* w, const float* x, int in, int lane) {
+    float s[1];
+    row_f32_multi<1>({w, x, in, lane, 1, 0, 1u}, s);
+    return s[0];
+}
+
+__device__ __forceinline__ float bf16_accum(float acc, uint4 v, float4 x0, float4 x1) {
+    const float xc[8] = {x0.x, x0.y, x0.z, x0.w, x1.x, x1.y, x1.z, x1.w};
+    const uint32_t u[4] = {v.x, v.y, v.z, v.w};
+#pragma unroll
+    for (int k = 0; k < 4; k++) {
+        acc = fmaf(__uint_as_float(u[k] << 16), xc[2 * k], acc);
+        acc = fmaf(__uint_as_float(u[k] & 0xffff0000u), xc[2 * k + 1], acc);
+    }
+    return acc;
+}
+
+template <int G>
+__device__ __forceinline__ float bf16_chunk_token(const float4* x4, const uint4 (&v)[G], int c0, int n_chunks,
+                                                  float acc) {
+    float4 x0[G], x1[G];
+#pragma unroll
+    for (int g = 0; g < G; g++) {
+        if (c0 + g * WAVE < n_chunks) {
+            const int c = c0 + g * WAVE;
+            x0[g] = x4[2 * c], x1[g] = x4[2 * c + 1];
+        }
+    }
+#pragma unroll
+    for (int g = 0; g < G; g++)
+        if (c0 + g * WAVE < n_chunks) acc = bf16_accum(acc, v[g], x0[g], x1[g]);
+    return acc;
+}
+
 // BF16: each lane reads 16 bytes (8 values) at a time, a wave reads 512 contiguous bytes.
-// Load G chunks per lane first, then compute in the same order (bit-identical): the load counters count in order,
-// while loading one by one made every lane wait a full latency per chunk. G = 4: pass -2.1 % (1 token), -0.7 % (4),
-// -1.1 % (8); G = 8 is worse (research/measurements/2026-10-25-hc-matvec.md).
+// Load G = 4 chunks per lane first (research/measurements/2026-10-25-hc-matvec.md: -2.1 % at width 1, -0.7 % at 4),
+// reusing every weight load across active tokens in multi-token verify passes with explicit fmaf for bit-identity.
 #ifndef ROWBF16_G
 #define ROWBF16_G 4
 #endif
-__device__ __forceinline__ float row_bf16(const uint8_t* w, const float* x, int in, int lane) {
+template <int NB>
+__device__ __forceinline__ void row_bf16_multi(const FloatRowArgs& a, float (&s)[NB]) {
     constexpr int G = ROWBF16_G;
-    const uint4* row = reinterpret_cast<const uint4*>(w);
-    const int n_chunks = in / 8;
-    float s = 0;
-    for (int c0 = lane; c0 < n_chunks; c0 += G * WAVE) {
+    const uint4* row = reinterpret_cast<const uint4*>(a.w);
+    const int n_chunks = a.in / 8;
+#pragma unroll
+    for (int b = 0; b < NB; b++) s[b] = 0;
+    for (int c0 = a.lane; c0 < n_chunks; c0 += G * WAVE) {
         uint4 v[G];
-        float4 x0[G], x1[G];
 #pragma unroll
         for (int g = 0; g < G; g++)
-            if (c0 + g * WAVE < n_chunks) {
-                const int c = c0 + g * WAVE;
-                v[g] = row[c];
-                x0[g] = reinterpret_cast<const float4*>(x)[2 * c],
-                x1[g] = reinterpret_cast<const float4*>(x)[2 * c + 1];
-            }
+            if (c0 + g * WAVE < n_chunks) v[g] = row[c0 + g * WAVE];
 #pragma unroll
-        for (int g = 0; g < G; g++)
-            if (c0 + g * WAVE < n_chunks) {
-                const float xc[8] = {x0[g].x, x0[g].y, x0[g].z, x0[g].w, x1[g].x, x1[g].y, x1[g].z, x1[g].w};
-                const uint32_t u[4] = {v[g].x, v[g].y, v[g].z, v[g].w};
-#pragma unroll
-                for (int k = 0; k < 4; k++) {
-                    s += __uint_as_float(u[k] << 16) * xc[2 * k];
-                    s += __uint_as_float(u[k] & 0xffff0000u) * xc[2 * k + 1];
-                }
-            }
+        for (int b = 0; b < NB; b++) {
+            if (b >= a.nb || !(a.mask >> b & 1)) continue;
+            s[b] = bf16_chunk_token<G>(reinterpret_cast<const float4*>(a.x + b * a.xb), v, c0, n_chunks, s[b]);
+        }
     }
-    return wave_sum(s);
+#pragma unroll
+    for (int b = 0; b < NB; b++)
+        if (b < a.nb && (a.mask >> b & 1)) s[b] = wave_sum(s[b]);
+}
+
+__device__ __forceinline__ float row_bf16(const uint8_t* w, const float* x, int in, int lane) {
+    float s[1];
+    row_bf16_multi<1>({w, x, in, lane, 1, 0, 1u}, s);
+    return s[0];
 }
 
 // Q6_K: 16 lanes per super-block; lane l handles positions 2l, 2l+1 in all four parts of both halves (16 values)

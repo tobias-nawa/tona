@@ -10,6 +10,7 @@
 #include "backends/hip/kernels/ops/mega_op_moe.h"
 #include "backends/hip/kernels/ops/mega_op_mtp.h"
 #include "backends/hip/kernels/ops/mega_op_norm.h"
+#include "backends/hip/models/qwen4exp/mega_op_hc.h"
 #include "backends/hip/models/qwen4exp/mega_op_ple.h"
 
 namespace tona::gpu {
@@ -28,8 +29,8 @@ struct Qwen4ExpProfile {
     // first family that knows the step kind runs it.
     template <int NB>
     static __device__ __forceinline__ bool dispatch(const MegaOp& op, const Ctx& c) {
-        return dispatch_norm(op, c) || dispatch_dn<NB>(op, c) || dispatch_qsa_m<M>(op, c) || dispatch_draft(op, c) ||
-               dispatch_moe(op, c) || dispatch_ple(op, c) || dispatch_mtp(op, c);
+        return dispatch_hc<NB>(op, c) || dispatch_norm(op, c) || dispatch_dn<NB>(op, c) || dispatch_qsa_m<M>(op, c) ||
+               dispatch_draft(op, c) || dispatch_moe(op, c) || dispatch_ple(op, c) || dispatch_mtp(op, c);
     }
 };
 

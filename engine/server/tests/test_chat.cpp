@@ -308,9 +308,41 @@ static void test_stray_im_start_in_tool_call() {
            r2.calls.size() == 1 && r2.calls[0].name == "get_weather" && r2.calls[0].args["city"] == "Paris");
 }
 
+static void test_qwen4_render() {
+    const auto& q4 = tona::server::chat_format(tona::ChatFamily::Qwen4);
+    expect("qwen4 facts", q4.turn_start() == "<|im_start|>" && q4.stop_texts().size() == 1 &&
+                              q4.stop_texts()[0] == "<|im_end|>" && q4.think_end() == "</think>" &&
+                              q4.think_close(false) == "</think>" && q4.think_close(true).ends_with("</think>"));
+    tona::server::Message u, a, tr;
+    u.role = "user", u.content = "hi";
+    expect("qwen4 off", tona::server::render_chat(q4, {u}, json::array(), false) ==
+                            "<|im_start|>system\nReasoning effort is set to off.<|im_end|>\n"
+                            "<|im_start|>user\nhi<|im_end|>\n<|im_start|>assistant\n<think></think>");
+    expect("qwen4 high", tona::server::render_chat(q4, {u}, json::array(), true, "high") ==
+                             "<|im_start|>system\nReasoning effort is set to high.<|im_end|>\n"
+                             "<|im_start|>user\nhi<|im_end|>\n<|im_start|>assistant\n<think>");
+    expect("qwen4 low", tona::server::render_chat(q4, {u}, json::array(), true, "low")
+                            .starts_with("<|im_start|>system\nReasoning effort is set to low.<|im_end|>\n"));
+    a.role = "assistant", a.reasoning = "r", a.content = "ok";
+    a.calls.push_back({"call_1", "read_file", json::parse(R"({"path":"a.py"})")});
+    tr.role = "tool", tr.content = "file body";
+    const json tools =
+        json::parse(R"([{"type":"function","function":{"name":"read_file","parameters":{"type":"object"}}}])");
+    const std::string conv = tona::server::render_chat(q4, {u, a, tr}, tools, false);
+    expect("qwen4 tools", conv.contains("You may call one or more functions to assist with the user query."));
+    expect("qwen4 assistant+tool",
+           conv.contains("<|im_start|>assistant\n<think>r</think>ok<tool_call>\n<function=read_file>\n"
+                         "<parameter=path>\na.py\n</parameter>\n</function>\n</tool_call><|im_end|>\n"
+                         "<|im_start|>tool\nfile body\n<|im_end|>\n"));
+    const auto p = q4.make_parser(true, tools);
+    auto ev = p->feed("plan</think>done");
+    expect("qwen4 parser", ev.size() == 2 && ev[0].delta == "plan" && ev[1].delta == "done");
+}
+
 static void run_all() {
     test_format_facts();
     test_nemotron_render();
+    test_qwen4_render();
     test_thinking_and_call();
     test_stray_im_start_in_tool_call();
     test_python_literals();
