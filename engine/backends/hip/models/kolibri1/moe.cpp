@@ -92,8 +92,11 @@ void Kolibri1Program::layer_moe(uint32_t l, uint32_t ord, const Kolibri1Layer& S
                {g_.mbox_dev_, b_.router_out, b_.qxn.q, b_.qxn.meta, g_.cpu_io_dev_, g_.cpu_io_dev_ + g_.cpu_xm_off_,
                 pre ? b_.pred_out : nullptr},
                {(int)ord, dm_.d, (int)g_.experts_.experts(ord)});
-    else
-        pb_.op(OP_HOST_WAIT, {g_.mbox_dev_, b_.router_out}, {(int)ord, 0, (int)g_.experts_.experts(ord)});
+    else {
+        int32_t* const smap = g_.gpu_hit_bypass_ ? g_.slot_map_dev_ + (size_t)ord * g_.experts_.max_experts() : nullptr;
+        pb_.op(OP_HOST_WAIT, {g_.mbox_dev_, b_.router_out, nullptr, nullptr, smap, (void*)res_->router_bias[ord]},
+               {(int)ord, 0, (int)g_.experts_.experts(ord), (int)h_.n_expert_used});
+    }
     pb_.program().ops->back().f[3] = HOST_WAIT_MS + 200;
     shared(l, ord, W);
     pb_.op(OP_EXPERT_COPY, {g_.cpu_mode_ ? g_.fill_dev_ + ord * g_.fill_stride_ : g_.staging_dev_, C.slots},

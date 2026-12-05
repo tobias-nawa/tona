@@ -37,6 +37,14 @@ constexpr ExtraQuants profile_quants() {
         return ExtraQuants::kNone;
 }
 
+template <class P>
+constexpr bool profile_bypass() {
+    if constexpr (requires { P::bypass; })
+        return P::bypass;
+    else
+        return false;
+}
+
 // Everything the steps need from the kernel arguments
 struct MegaRun {
     int o0, o1;
@@ -104,7 +112,7 @@ __device__ __forceinline__ void run_op(const MegaOp& op, const Ctx& c, const Ste
         return;
     }
     if (Prof::template dispatch<NB>(op, c)) return;
-    dispatch_host<Prof::max_experts>(op, c, env);
+    dispatch_host<Prof::max_experts, profile_bypass<Prof>()>(op, c, env);
 }
 
 // After an abort of a barrier or dependency wait: record the first aborted step and tell the CPU at once (it would
@@ -175,6 +183,28 @@ __device__ __forceinline__ bool step_end(const MegaOp* ops, int o, const Ctx& c,
     return true;
 }
 
+template <KernelProfile Prof>
+__device__ __forceinline__ void load_profile_iq_lds() {
+    if constexpr (profile_quants<Prof>() == ExtraQuants::kNvfp4Iq2xxs ||
+                  profile_quants<Prof>() == ExtraQuants::kInkling || profile_quants<Prof>() == ExtraQuants::kKolibri)
+        load_iq2xxs_lds();
+    if constexpr (profile_quants<Prof>() == ExtraQuants::kInkling || profile_quants<Prof>() == ExtraQuants::kKolibri) {
+        load_iq2xs_lds();
+        load_iq1s_lds();
+    }
+}
+
+template <KernelProfile Prof>
+__device__ __forceinline__ void signal_bypass_done(MegaParams* P) {
+    if constexpr (profile_bypass<Prof>()) {
+        if (P->done_mb && blockIdx.x == 0 && threadIdx.x == 0) {
+            __threadfence_system();
+            __hip_atomic_store(&P->done_mb->gpu_seq, (uint32_t)(P->seq + P->n_moe + 1), __ATOMIC_RELEASE,
+                               __HIP_MEMORY_SCOPE_SYSTEM);
+        }
+    }
+}
+
 template <int NB, KernelProfile Prof>
 __global__ void __launch_bounds__(THREADS) __attribute__((amdgpu_waves_per_eu(CHAIN_WAVES)))
 k_mega(const MegaOp* __restrict__ ops, const DevTask* __restrict__ tasks, MegaParams* P, unsigned* bar,
@@ -189,10 +219,8 @@ k_mega(const MegaOp* __restrict__ ops, const DevTask* __restrict__ tasks, MegaPa
     const uint64_t timeout_ticks = sc.timeout_ticks;
     unsigned long long* const start = reinterpret_cast<unsigned long long*>(bar + 4);
     unsigned long long* const acc = reinterpret_cast<unsigned long long*>(bar + 8);
-    // The IQ2_XXS grid goes into LDS before the barrier inside TABS_DECL; absent for a profile without the format
-    if constexpr (profile_quants<Prof>() == ExtraQuants::kNvfp4Iq2xxs ||
-                  profile_quants<Prof>() == ExtraQuants::kInkling || profile_quants<Prof>() == ExtraQuants::kKolibri)
-        load_iq2xxs_lds();
+    // The IQ grids go into LDS before the barrier inside TABS_DECL; absent for profiles without them
+    load_profile_iq_lds<Prof>();
     TABS_DECL;
     __shared__ __attribute__((aligned(16))) float sm[SM_FLOATS];
     if (threadIdx.x == 0) {
@@ -221,6 +249,7 @@ k_mega(const MegaOp* __restrict__ ops, const DevTask* __restrict__ tasks, MegaPa
         if (c.nb > 0 || op.cond == 1) run_op<NB, Prof>(op, c, env);
         if (!step_end(ops, o, c, r, flags, first)) return;
     }
+    signal_bypass_done<Prof>(P);
 }
 
 }  // namespace
