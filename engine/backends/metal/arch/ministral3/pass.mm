@@ -215,15 +215,16 @@ void Pass::attention(Dispatch& d, const Mistral3Layer& L, uint32_t l, State& st,
     rope_and_kv(d, l, st, in);
     part(d, "attend");
     if (gemm_) {
-        const uint32_t group = nh / nkv;
+        const uint32_t group = nh / nkv, h_tile = group <= 4 ? 4u : 8u, bq = h_tile == 4u ? 16u : 8u;
         const float scale = 1.0f / std::sqrt((float)hd);
         AttnPParams p{nh, nkv, hd, nq, nq, (uint32_t)in.pos, 0, nb, scale};
-        const std::string kn = kv_fp16_ ? "attend_prefill_128_f16" : "attend_prefill_128";
+        const std::string kn =
+            (h_tile == 4u ? "attend_prefill_128_g4" : "attend_prefill_128") + std::string(kv_fp16_ ? "_f16" : "");
         for (uint32_t t = 0; t < nb; t += ATTN_SLICE) {
             if (t > 0) part(d, "attend");
             p.t_base = t;
             d.run(kn, {q_, st.kv_k[l], st.kv_v[l], o_}, p,
-                  MTLSizeMake(ceil_div(std::min(ATTN_SLICE, nb - t), 8), nkv, ceil_div(group, 8)), n1(256));
+                  MTLSizeMake(ceil_div(std::min(ATTN_SLICE, nb - t), bq), nkv, ceil_div(group, h_tile)), n1(256));
         }
     } else {
         attend_decode(d, l, st, in);
