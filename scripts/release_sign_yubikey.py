@@ -62,20 +62,20 @@ def parse_pubkey(text: str) -> tuple[bytes, bytes]:
     return raw[2 : 2 + KEY_ID_LEN], raw[2 + KEY_ID_LEN :]
 
 
-def format_minisig(key_id: bytes, file_sig: bytes, trusted_comment: str, global_sig: bytes) -> str:
+def format_minisig(pub_id: bytes, file_sig: bytes, trusted_comment: str, global_sig: bytes) -> str:
     """Assemble a strict four-line prehashed (ED) minisign signature."""
-    if len(key_id) != KEY_ID_LEN or len(file_sig) != SIG_LEN or len(global_sig) != SIG_LEN:
-        raise YubiSignError("invalid signature or key id length")
+    if len(pub_id) != KEY_ID_LEN or len(file_sig) != SIG_LEN or len(global_sig) != SIG_LEN:
+        raise YubiSignError("invalid signature or public id length")
     if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in trusted_comment):
         raise YubiSignError("trusted comment contains non-printable characters")
-    sig_line = base64.b64encode(SIG_PREFIX + key_id + file_sig).decode("ascii")
+    sig_line = base64.b64encode(SIG_PREFIX + pub_id + file_sig).decode("ascii")
     global_line = base64.b64encode(global_sig).decode("ascii")
     return f"untrusted comment: {UNTRUSTED_COMMENT}\n{sig_line}\ntrusted comment: {trusted_comment}\n{global_line}\n"
 
 
 def sign_minisig_bytes(
     data: bytes,
-    key_id: bytes,
+    pub_id: bytes,
     trusted_comment: str,
     ed25519_sign: Callable[[bytes, str], bytes],
 ) -> str:
@@ -84,7 +84,7 @@ def sign_minisig_bytes(
     file_sig = ed25519_sign(digest, "1/2: manifest digest")
     global_msg = file_sig + trusted_comment.encode("utf-8")
     global_sig = ed25519_sign(global_msg, "2/2: trusted comment")
-    return format_minisig(key_id, file_sig, trusted_comment, global_sig)
+    return format_minisig(pub_id, file_sig, trusted_comment, global_sig)
 
 
 ED25519_SPKI_PREFIX = bytes.fromhex("302a300506032b6570032100")
@@ -136,14 +136,16 @@ def cmd_pubkey(args: argparse.Namespace) -> None:
         sys.stdout.write(text)
 
 
-def cmd_sign(args: argparse.Namespace) -> None:
+def _verify_piv_pin(piv: object) -> None:
+    piv.verify_pin(getpass.getpass("YubiKey PIV PIN: "))  # type: ignore[attr-defined]
+
+
+def _sign_with_piv(data: bytes, pub_id: bytes, expected_pub: bytes, trusted_comment: str) -> str:
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
     from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
     from yubikit.core.smartcard import SmartCardConnection
     from yubikit.piv import KEY_TYPE, SLOT, PivSession
 
-    key_id, expected_pub = parse_pubkey(Path(args.pubkey).read_text(encoding="utf-8"))
-    data = Path(args.message).read_bytes()
     dev = _open_piv_device()
     with dev.open_connection(SmartCardConnection) as conn:
         piv = PivSession(conn)
@@ -153,17 +155,21 @@ def cmd_sign(args: argparse.Namespace) -> None:
         card_pub = meta.public_key.public_bytes(Encoding.Raw, PublicFormat.Raw)
         if card_pub != expected_pub:
             raise YubiSignError("plugged-in YubiKey slot 9c public key does not match --pubkey")
-        pin = getpass.getpass("YubiKey PIV PIN: ")
-        piv.verify_pin(pin)
+        _verify_piv_pin(piv)
 
         def hw_sign(payload: bytes, label: str) -> bytes:
             print(f"Touch your YubiKey ({label})...", file=sys.stderr, flush=True)
             return piv.sign(SLOT.SIGNATURE, KEY_TYPE.ED25519, payload, None)
 
-        sig_text = sign_minisig_bytes(data, key_id, args.trusted_comment, hw_sign)
+        return sign_minisig_bytes(data, pub_id, trusted_comment, hw_sign)
 
+
+def cmd_sign(args: argparse.Namespace) -> None:
+    pub_id, expected_pub = parse_pubkey(Path(args.pubkey).read_text(encoding="utf-8"))
+    data = Path(args.message).read_bytes()
+    manifest_sig = _sign_with_piv(data, pub_id, expected_pub, args.trusted_comment)
     out = Path(args.output) if args.output else Path(f"{args.message}.minisig")
-    out.write_text(sig_text, encoding="utf-8")
+    out.write_text(manifest_sig, encoding="utf-8")
 
 
 def build_parser() -> argparse.ArgumentParser:

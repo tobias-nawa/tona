@@ -84,3 +84,66 @@ def test_sign_minisig_verifies_with_minisign_cli(tmp_path) -> None:
 def test_rejects_non_printable_trusted_comment() -> None:
     with pytest.raises(yk.YubiSignError):
         yk.format_minisig(b"12345678", b"a" * 64, "bad\nline", b"b" * 64)
+
+
+def test_validation_errors(tmp_path) -> None:
+    with pytest.raises(yk.YubiSignError):
+        yk.derive_key_id(b"short")
+    with pytest.raises(yk.YubiSignError):
+        yk.format_pubkey(bytes(32), key_id=b"bad")
+    with pytest.raises(yk.YubiSignError):
+        yk.parse_pubkey("only one line\n")
+    with pytest.raises(yk.YubiSignError):
+        yk.parse_pubkey("untrusted comment: x\n" + base64.b64encode(b"XX" + bytes(40)).decode("ascii") + "\n")
+    with pytest.raises(yk.YubiSignError):
+        yk.format_minisig(b"short", b"a" * 64, "ok", b"b" * 64)
+    bad_pem = tmp_path / "bad.pem"
+    bad_pem.write_text("-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----\n", encoding="utf-8")
+    with pytest.raises(yk.YubiSignError):
+        yk.load_pem_ed25519(bad_pem)
+
+
+def test_cli_pubkey_and_sign_and_errors(tmp_path, monkeypatch, capsys) -> None:
+    raw = bytes(range(32))
+    pem_b64 = base64.b64encode(yk.ED25519_SPKI_PREFIX + raw).decode("ascii")
+    pem = tmp_path / "k.pem"
+    pem.write_text(f"-----BEGIN PUBLIC KEY-----\n{pem_b64}\n-----END PUBLIC KEY-----\n", encoding="utf-8")
+    pub_out = tmp_path / "out.pub"
+
+    monkeypatch.setattr("sys.argv", ["release_sign_yubikey.py", "pubkey", "--pem", str(pem), "--output", str(pub_out)])
+    assert yk.main() == 0
+    assert pub_out.read_text(encoding="utf-8") == yk.format_pubkey(raw)
+
+    monkeypatch.setattr("sys.argv", ["release_sign_yubikey.py", "pubkey", "--pem", str(pem)])
+    assert yk.main() == 0
+    assert capsys.readouterr().out == yk.format_pubkey(raw)
+
+    msg = tmp_path / "manifest.json"
+    msg.write_bytes(b'{"v":1}\n')
+    sig_out = tmp_path / "custom.minisig"
+    monkeypatch.setattr(
+        yk,
+        "_sign_with_piv",
+        lambda data, pub_id, _exp, tc: yk.sign_minisig_bytes(data, pub_id, tc, lambda m, _: hashlib.sha512(m).digest()),
+    )
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "release_sign_yubikey.py",
+            "sign",
+            "--pubkey",
+            str(pub_out),
+            "-m",
+            str(msg),
+            "-t",
+            "tona schema=1 seq=1 version=1.0.0",
+            "-x",
+            str(sig_out),
+        ],
+    )
+    assert yk.main() == 0
+    assert len(sig_out.read_text(encoding="utf-8").splitlines()) == 4
+
+    monkeypatch.setattr("sys.argv", ["release_sign_yubikey.py", "pubkey", "--pem", str(tmp_path / "missing.pem")])
+    assert yk.main() == 1
+    assert "release_sign_yubikey:" in capsys.readouterr().err
