@@ -318,6 +318,7 @@ private:
     void log_check(uint32_t l, const char* what, int a, int e, int r) const;
     void moe_experts(uint32_t l, int j, const MoeBufs& b, const std::vector<int>& used);
     void moe_experts_layered(uint32_t l, const MoeBufs& b, const std::vector<int>& used);
+    void moe_experts_layered_ungated(uint32_t l, const MoeBufs& b, const std::vector<int>& used);
     const uint8_t* expert_weights(uint32_t l, int e, int s, const BatchPlan& bp, BatchState& bs);
     ExpertBatch stage_batch(uint32_t l, const std::vector<int>& used, const BatchPlan& bp);
     void run_batch(uint32_t l, const MoeBufs& b, const std::vector<int>& used, const BatchPlan& bp,
