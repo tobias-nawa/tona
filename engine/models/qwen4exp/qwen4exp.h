@@ -137,7 +137,7 @@ public:
     const NgramInput* ngram_input() const override { return this; }
     T embedding_table() const override { return tok_embd_; }
     T lm_head() const override { return output_; }
-    ChatFamily chat_family() const override { return ChatFamily::Qwen3Coder; }
+    ChatFamily chat_family() const override { return chat_family_; }
     MtpSource mtp_source() const override { return MtpSource::SeparateGguf; }
     DrafterSupport drafters() const override { return {true, true, true}; }
     void fingerprint(Hasher& h) const override;
@@ -148,6 +148,7 @@ private:
     void rows_at(const int32_t* seq, int64_t i, int64_t* out) const override;
 
     Hparams hp_;
+    ChatFamily chat_family_ = ChatFamily::Qwen3Coder;
     std::deque<TensorInfo> slices_;  // zero-copy views into merged GGUF tensors (Qwen4 fused projections)
     std::vector<Layer> layers_;
     std::vector<MoeWeights> moe_;  // the MoE tensors of each layer in the shared block's form

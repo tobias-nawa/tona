@@ -106,14 +106,18 @@ __device__ __forceinline__ CombineFirst combine_request_first(const CombineOpera
 
 __device__ __forceinline__ void combine_apply(const CombineOperands& a, const CombineLds& lds, const CombineFirst& f,
                                               const Ctx& c) {
-    const int64_t n = (int64_t)a.hc * a.d, first = c.gt;
-    for (int64_t t = first; t < (int64_t)c.nb * n; t += c.GT) {
-        const int b = (int)(t / n);
-        const int64_t j = t % n;
-        const int k = b * a.hc + (int)(j / a.d);
+    const int64_t n = (int64_t)a.hc * a.d, d_blk = a.d / WAVE, n_blk = n / WAVE;
+    const int64_t first = c.gt;
+    for (int64_t u = c.gw; u < (int64_t)c.nb * n_blk; u += c.GW) {
+        const int b = (int)(u / n_blk);
+        const int64_t jb = u - (int64_t)b * n_blk;
+        const int g = (int)(jb / d_blk);
+        const int k = b * a.hc + g;
+        const int64_t j = jb * WAVE + c.lane, t = (int64_t)b * n + j;
+        const int64_t y_idx = (int64_t)b * a.d + (jb - (int64_t)g * d_blk) * WAVE + c.lane;
         const bool pre = t == first;
         const float rv = pre ? f.r : a.R[t];
-        const float v = rv + (a.y ? (pre ? f.y : a.y[(int64_t)b * a.d + j % a.d]) * lds.coef[k] : 0.0f);
+        const float v = rv + (a.y ? (pre ? f.y : a.y[y_idx]) * lds.coef[k] : 0.0f);
         if (a.Rout) a.Rout[t] = v;
         if (a.w) {
             const float o = v * lds.scale[k] * (pre ? f.w : a.w[j]);
@@ -139,7 +143,6 @@ __device__ __noinline__ void op_combine_norm(const MegaOp& op, const Ctx& c) {
     const CombineLds lds{c.sm, c.sm + 32, c.sm + 64};
     CombineFirst first;
     if (c.gt < (int64_t)c.nb * hc * d) first = combine_request_first(a, c.gt, (int64_t)hc * d);
-    lds_sync();
     if ((int)threadIdx.x < c.nb * hc) {
         const int b = threadIdx.x / hc, g = threadIdx.x % hc;
         lds.coef[threadIdx.x] = a.y ? 2.0f * sigm(inject[b * 32 + g] / hc) : 0.0f;

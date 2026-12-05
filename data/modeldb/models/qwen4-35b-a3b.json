@@ -1,0 +1,304 @@
+{
+  "id": "qwen4-35b-a3b",
+  "name": "Qwen4-35B-A3B",
+  "vendor": "Qwen",
+  "release_date": "2026-12",
+  "purpose": "Open-weight multimodal hybrid MoE model (text and image input, text output) built on the qwen4exp architecture with 35B total parameters (~3B active) and 1M native context. Designed for coding, tool calling, agentic workflows, and general reasoning with configurable reasoning effort (off, low, high, xhigh) and an official MTP drafter.",
+  "tasks": [
+    "coding",
+    "general",
+    "vision"
+  ],
+  "modalities": {
+    "input": [
+      "text",
+      "image"
+    ],
+    "output": [
+      "text"
+    ]
+  },
+  "languages": {
+    "natural": [
+      "en",
+      "zh",
+      "many"
+    ],
+    "programming": {
+      "C#": {
+        "level": "strong",
+        "evidence": "our eval (thinking off): 9/10 within 4 attempts (5/10 first-try) on Exercism C#, tying Inkling-2-Mini (9/10) and beating Ornith 1.5 (8/10)",
+        "sources": [
+          "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md"
+        ]
+      },
+      "TypeScript": {
+        "level": "strong",
+        "evidence": "our eval (thinking off): 8/10 within 4 attempts (2/10 first-try) on Exercism TypeScript, beating Coder (7/10) and Ornith 1.5 (7/10)",
+        "sources": [
+          "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md"
+        ]
+      },
+      "Rust": {
+        "level": "good",
+        "evidence": "our eval (thinking off): 6/10 within 4 attempts on Exercism Rust, beating Ornith 1.5 (5/10) and Coder (0/10)",
+        "sources": [
+          "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md"
+        ]
+      },
+      "Go": {
+        "level": "good",
+        "evidence": "our eval (thinking off): 5/10 within 4 attempts on Exercism Go, tying Coder (5/10) and beating Ornith 1.5 (2/10)",
+        "sources": [
+          "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md"
+        ]
+      },
+      "Python": {
+        "level": "weak",
+        "evidence": "our eval (thinking off): 7/18 within 4 attempts on Exercism Python, above Ornith 1.5 (5/18) but below Coder (13/18) and Inkling-2-Mini (16/18)",
+        "sources": [
+          "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md"
+        ]
+      },
+      "JavaScript": {
+        "level": "weak",
+        "evidence": "our eval (thinking off): 7/20 within 4 attempts on Exercism JavaScript, below Ornith 1.5 (8/20), Coder (12/20), and Inkling-2-Mini (13/20)",
+        "sources": [
+          "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md"
+        ]
+      }
+    }
+  },
+  "license": {
+    "name": "Apache-2.0",
+    "verified": true,
+    "commercial_use": "yes",
+    "redistribution": "yes",
+    "notes": "Standard Apache License 2.0 text verified directly from the official Qwen/Qwen4-35B-A3B repository LICENSE file and confirmed in GGUF metadata (general.license = apache-2.0).",
+    "text_source": {
+      "url": "https://huggingface.co/Qwen/Qwen4-35B-A3B/raw/main/LICENSE",
+      "read": "2026-12-04"
+    }
+  },
+  "architecture": {
+    "kind": "hybrid Gated DeltaNet + QSA sparse attention MoE with 4-stream hyper-connections and per-layer n-gram embeddings (PLE)",
+    "gguf_arch": "qwen4exp",
+    "params_total_b": 35,
+    "params_active_b": 3,
+    "layers": 40,
+    "attention": "30 Gated DeltaNet + 10 QSA sparse attention layers (16 Q / 2 KV heads, head dim 256, indexer top_k 2048)",
+    "recurrent": "Gated DeltaNet",
+    "experts": 256,
+    "experts_active": 8,
+    "context_native": 1048576,
+    "context_max": 1048576,
+    "drafter": "MTP head (separate GGUF, Q8_0, 2.01 GB)",
+    "why_this_design": "Uses the qwen4exp hybrid DeltaNet + QSA sparse attention backbone with 4-stream hyper-connections, fused GGUF projections (hc_down_inject, attn_qkv_gate, ssm_beta_alpha), and a single PLE layer (layer 1, 11.52 GiB in host RAM) to keep active weights near 3B per token at 1M native context."
+  },
+  "variants": [
+    {
+      "repo": "ggml-org/Qwen4-35B-A3B-GGUF",
+      "revision": "06c1bf24df22f0045948928730f4ac8169a81f30",
+      "format": "GGUF Q4_K_M (3-part split) + mtp-Qwen4-35B-A3B-Q8_0.gguf",
+      "size_gb": 32.9,
+      "official": false,
+      "notes": "3-shard main model (32.90 GB total including 11.52 GiB PLE table) plus 2.01 GB Q8_0 MTP drafter; measured on Tona HIP and Metal"
+    }
+  ],
+  "hardware_fit": {
+    "pc-12gb": {
+      "fits": "marginal",
+      "variant": "GGUF Q4_K_M + MTP Q8_0",
+      "basis": "estimate",
+      "notes": "estimate: PLE table stays in host RAM (11.52 GiB) and most experts stream from RAM; requires 32 GB+ system RAM"
+    },
+    "pc-16gb": {
+      "fits": "yes",
+      "variant": "GGUF Q4_K_M + MTP Q8_0",
+      "basis": "measured",
+      "notes": "RX 9060 XT 16 GB + 64 GB RAM: 11.88 GB VRAM at 32K ctx (12.58 GB at 64K ctx), 116-126 expert slots/layer in VRAM, 18.1 GB pinned host memory, 11.52 GiB PLE in RAM; 101.5-105.4 tok/s MTP decode, 3,465 tok/s 13.4K prefill"
+    },
+    "pc-24gb": {
+      "fits": "yes",
+      "variant": "GGUF Q4_K_M + MTP Q8_0",
+      "basis": "estimate",
+      "notes": "estimate: nearly all active trunk and experts fit in 24 GB VRAM with PLE in host RAM"
+    },
+    "pc-32gb": {
+      "fits": "yes",
+      "variant": "GGUF Q4_K_M + MTP Q8_0",
+      "basis": "estimate",
+      "notes": "estimate: full trunk and all 256 experts fit in 32 GB VRAM with PLE in host RAM"
+    },
+    "mac-16-24gb": {
+      "fits": "no",
+      "variant": "GGUF Q4_K_M + MTP Q8_0",
+      "basis": "estimate",
+      "notes": "estimate: 20.56 GiB working set without PLE exceeds the GPU share of 16-24 GB unified memory"
+    },
+    "mac-32gb": {
+      "fits": "yes",
+      "variant": "GGUF Q4_K_M + MTP Q8_0",
+      "basis": "measured",
+      "notes": "Apple M1 Max 32 GB (26.8 GB Metal working set): 20.56 GiB Metal buffer footprint (PLE stays host-only); 39.2-41.3 tok/s plain, 47.4-51.3 tok/s MTP decode"
+    },
+    "mac-64gb+": {
+      "fits": "yes",
+      "variant": "GGUF Q4_K_M + MTP Q8_0",
+      "basis": "estimate",
+      "notes": "estimate: 34.9 GB total footprint fits comfortably in 64 GB+ unified memory"
+    }
+  },
+  "engine_support": {
+    "tona": "runs",
+    "llama_cpp": "yes",
+    "other": [
+      "SGLang",
+      "vLLM"
+    ],
+    "notes": "Tona runs Qwen4-35B-A3B natively on HIP (gfx1200) and Metal (Apple Silicon) with fused GGUF tensor slicing, qwen4 tokenizer (ignore_merges), Qwen4Format chat template, and MTP speculative decoding."
+  },
+  "benchmarks": [
+    {
+      "name": "Tool-call JSON (32 prompts)",
+      "score": "32/32",
+      "kind": "ours",
+      "source": "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md",
+      "variant": "Q4_K_M + MTP Q8_0 on Tona, greedy",
+      "harness": "bench/agent/toolcall32.py",
+      "date": "2026-12-05"
+    },
+    {
+      "name": "Exercism Python (4 attempts)",
+      "score": "7/18",
+      "kind": "ours",
+      "source": "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md",
+      "variant": "Q4_K_M + MTP Q8_0 on Tona, thinking off",
+      "harness": "bench/polyglot",
+      "date": "2026-12-05"
+    },
+    {
+      "name": "Exercism JavaScript (4 attempts)",
+      "score": "7/20",
+      "kind": "ours",
+      "source": "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md",
+      "variant": "Q4_K_M + MTP Q8_0 on Tona, thinking off",
+      "harness": "bench/polyglot",
+      "date": "2026-12-05"
+    },
+    {
+      "name": "Exercism TypeScript (4 attempts)",
+      "score": "8/10",
+      "kind": "ours",
+      "source": "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md",
+      "variant": "Q4_K_M + MTP Q8_0 on Tona, thinking off",
+      "harness": "bench/polyglot",
+      "date": "2026-12-05"
+    },
+    {
+      "name": "Exercism Rust (4 attempts)",
+      "score": "6/10",
+      "kind": "ours",
+      "source": "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md",
+      "variant": "Q4_K_M + MTP Q8_0 on Tona, thinking off",
+      "harness": "bench/polyglot",
+      "date": "2026-12-05"
+    },
+    {
+      "name": "Exercism Go (4 attempts)",
+      "score": "5/10",
+      "kind": "ours",
+      "source": "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md",
+      "variant": "Q4_K_M + MTP Q8_0 on Tona, thinking off",
+      "harness": "bench/polyglot",
+      "date": "2026-12-05"
+    },
+    {
+      "name": "Exercism C# (4 attempts)",
+      "score": "9/10",
+      "kind": "ours",
+      "source": "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md",
+      "variant": "Q4_K_M + MTP Q8_0 on Tona, thinking off",
+      "harness": "bench/polyglot",
+      "date": "2026-12-05"
+    },
+    {
+      "name": "Decode speed on Tona HIP (RX 9060 XT, MTP, rust prompt)",
+      "score": 105.4,
+      "unit": "tok/s",
+      "kind": "ours",
+      "source": "research/measurements/2026-12-05-qwen4-35b-a3b-hip-9060xt.md",
+      "variant": "Q4_K_M + MTP Q8_0, KV int8, ctx 32768",
+      "harness": "scripts/bench-openai.py (3 quiet rounds, rust)",
+      "date": "2026-12-05"
+    },
+    {
+      "name": "Prefill speed on Tona HIP (RX 9060 XT, 13.4K prompt)",
+      "score": 3465,
+      "unit": "tok/s",
+      "kind": "ours",
+      "source": "research/measurements/2026-12-05-qwen4-35b-a3b-hip-9060xt.md",
+      "variant": "Q4_K_M + MTP Q8_0, KV int8, ctx 32768",
+      "harness": "scripts/bench-openai.py (3 quiet rounds, long)",
+      "date": "2026-12-05"
+    },
+    {
+      "name": "Decode speed on Tona HIP (coding eval median, MTP)",
+      "score": 107.6,
+      "unit": "tok/s",
+      "kind": "ours",
+      "source": "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md",
+      "variant": "Q4_K_M + MTP Q8_0, KV int8, ctx 65536",
+      "harness": "279 requests of the coding and tool-call eval, decode",
+      "date": "2026-12-05"
+    }
+  ],
+  "soft": {
+    "strengths": [
+      "strong on strongly typed languages even with thinking off (C# 9/10, TypeScript 8/10, Rust 6/10, Go 5/10) and 32/32 reliable tool calling",
+      "fast MTP speculative decode (101.5-107.6 tok/s on RX 9060 XT, 47.4-51.3 tok/s on M1 Max) and 3,465 tok/s 13.4K prefill",
+      "clean Apache-2.0 license with zero truncation loops (0/247) when using the native Qwen4Format chat template"
+    ],
+    "weaknesses": [
+      "32.90 GB file size (including 11.52 GiB PLE table) requires 32 GB+ host RAM alongside a 16 GB GPU or a 32 GB+ Mac",
+      "with thinking off, Python (7/18) and JavaScript (7/20) trail Coder (13/18, 12/20) and Inkling-2-Mini (16/18, 13/20)"
+    ],
+    "behavior": "concise and direct with Qwen4Format reasoning effort off (0/247 truncated attempts); sensitive to exact chat template formatting (requires Reasoning effort preamble and compact <think></think>)",
+    "maturity": "released 2026-12"
+  },
+  "tona_fit": {
+    "verdict": "candidate",
+    "reason": "Clean Apache-2.0 license, fast MTP decode (101.5-107.6 tok/s on RX 9060 XT, 47.4-51.3 tok/s on M1 Max), 32/32 tool calls, and 42/78 coding (beating Ornith 1.5 by +7 tasks and leading non-reasoning models in TypeScript and Rust). Strong candidate for Tona's catalog alongside Inkling-2-Mini and Coder.",
+    "blockers": []
+  },
+  "open_questions": [
+    "Coding accuracy with --thinking (low/high reasoning effort) on Python and JavaScript"
+  ],
+  "sources": [
+    {
+      "url": "https://huggingface.co/Qwen/Qwen4-35B-A3B",
+      "kind": "primary",
+      "checked": "2026-12-04",
+      "note": "official model repo and Apache-2.0 LICENSE"
+    },
+    {
+      "url": "https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF",
+      "kind": "primary",
+      "checked": "2026-12-04",
+      "note": "Q4_K_M 3-part GGUF and Q8_0 MTP drafter at commit 06c1bf24df22f0045948928730f4ac8169a81f30"
+    },
+    {
+      "url": "research/measurements/2026-12-05-qwen4-35b-a3b-hip-9060xt.md",
+      "kind": "own",
+      "checked": "2026-12-05",
+      "note": "RX 9060 XT bring-up, HIP kernel optimization A/B, and Ornith 1.5 Rule 1 check"
+    },
+    {
+      "url": "research/measurements/2026-12-05-qwen4-35b-a3b-coding-eval.md",
+      "kind": "own",
+      "checked": "2026-12-05",
+      "note": "symmetric 110-task coding and tool-call evaluation on Tona"
+    }
+  ],
+  "last_checked": "2026-12-05"
+}

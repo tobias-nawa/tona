@@ -264,11 +264,11 @@ void test_pixtral_vocabulary(const Fixture& f) {
     const tona::Gguf g3((f.dir.path() / "qw2.gguf").string());
     EXPECT((Tokenizer(g3).encode("xyz") == Ids_t{'x', 'y', 'z'}));
     EXPECT((Tokenizer(g3).encode("hello world") == Ids_t{f.id.hello, f.id.space_world}));
-    // Qwen4's "qwen4": same pre-tokenizer as qwen35 (split_qwen35)
+    // Qwen4's "qwen4": same split as qwen35 (split_qwen35), with ignore_merges = true (matching llama.cpp)
     v.pre = "qwen4";
     v.write(f.dir.path() / "qw4.gguf");
     const tona::Gguf g4((f.dir.path() / "qw4.gguf").string());
-    EXPECT((Tokenizer(g4).encode("xyz") == Ids_t{'x', 'y', 'z'}));
+    EXPECT(Tokenizer(g4).encode("xyz") == Ids_t{xyz});
     EXPECT((Tokenizer(g4).encode("hello world") == Ids_t{f.id.hello, f.id.space_world}));
 }
 
