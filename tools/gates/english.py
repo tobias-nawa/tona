@@ -32,6 +32,7 @@ GERMAN_OK_PATHS = (
     *TEST_PATHS,
     "research/2026-11-25-ornith-license.md",
     "bench/chat/prompts.txt",
+    "bench/quality/",
     "scripts/bench-set.py",
     "scripts/effort_tasks.py",
     "scripts/make_prose_corpus.py",
