@@ -14,6 +14,17 @@ state, slots, drafts, memory plan and expert strategy. Everything else is shared
 the yardstick, not a template. A backend starts as **experimental** ([backends/README.md](README.md#tiers)): named owner, off by
 default.
 
+## Execution architecture (megakernel vs graph vs encoder)
+
+Choose the decode and prefill execution model by platform and op density rather than forcing one pattern everywhere:
+
+| Workload and platform | Default architecture | Why |
+|---|---|---|
+| **HIP / CUDA decode and verify**, high op density (MoE, hybrid SSM, or looped models with >= ~400 small ops/pass: Qwen, Kolibri, Bolt, Inkling) | **Persistent megakernel** | Eliminates ~3–5 us launch and L2-drain bubbles per op (4–6 ms/pass on ~960 launches) via ~0.5 us grid barriers and keeps activations hot in L2/L3. |
+| **HIP / CUDA decode**, simple dense transformers (~8 ops/layer, >90 % time in large matvecs: e.g. Ministral 3) | **HIP / CUDA graph** (megakernel only if profiler shows >5 % launch overhead) | Matches megakernel speed without cross-op VGPR/LDS pressure or watchdog complexity. |
+| **Apple Metal (M1–M4)** | **Single command encoder + op fusion** (no persistent megakernel) | Metal lacks portable device-wide grid barriers and intra-encoder dispatches cost <1 us. |
+| **Prefill (all backends, `T >= 16`)** | **Separate tiled/WMMA GEMMs + FlashAttention** | Compute-bound; needs flexible grid scaling rather than a fixed persistent CU grid. |
+
 ## Phases
 
 Every phase ends with a gate; do not start the next before it is met and written down. Every measurement file opens with
