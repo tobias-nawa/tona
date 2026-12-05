@@ -7,6 +7,9 @@
 // Needs ops.metal and moe.metal.
 
 constant float kKolibriE2M1Mag[8] = {0.0f, 0.5f, 1.0f, 1.5f, 2.0f, 3.0f, 4.0f, 6.0f};
+constant float kKolibriE2M1[16] = {
+    0.0f, 0.5f, 1.0f, 1.5f, 2.0f, 3.0f, 4.0f, 6.0f, -0.0f, -0.5f, -1.0f, -1.5f, -2.0f, -3.0f, -4.0f, -6.0f,
+};
 
 static inline uchar k_e4m3_encode(float v) {
     if (!(v > 0.0f)) return 0;
@@ -49,10 +52,7 @@ static inline uchar k_e2m1_encode(float x, float scale) {
     return uchar((signbit(x) ? 8u : 0u) | mag);
 }
 
-static inline float k_e2m1_decode(uchar nib) {
-    const float v = kKolibriE2M1Mag[nib & 7u];
-    return (nib & 8u) ? -v : v;
-}
+static inline float k_e2m1_decode(uchar nib) { return kKolibriE2M1[nib & 15u]; }
 
 static inline void k_nvfp4_pack16_dev(device const float* src, device uchar* dst_nib, device uchar* dst_scale) {
     float amax = 0.0f;
@@ -91,24 +91,43 @@ static inline float k_nvfp4_read_val(device const uchar* head, uint idx) {
     return k_e2m1_decode(nib) * k_e4m3_decode(head[64u + (idx >> 4)]);
 }
 
-static inline float k_nvfp4_dot128(device const uchar* a, device const uchar* b) {
-    device const uchar* sa = a + 64;
-    device const uchar* sb = b + 64;
-    float sum = 0.0f;
-    for (int blk = 0; blk < 8; ++blk) {
-        const float sc = k_e4m3_decode(sa[blk]) * k_e4m3_decode(sb[blk]);
-        float acc = 0.0f;
-        for (int i = 0; i < 8; ++i) {
-            const uchar pa = a[blk * 8 + i], pb = b[blk * 8 + i];
-            acc += k_e2m1_decode(pa & 0x0fu) * k_e2m1_decode(pb & 0x0fu);
-            acc += k_e2m1_decode(pa >> 4) * k_e2m1_decode(pb >> 4);
+struct KolibriNormBufs {
+    device float* Rr;
+    device const float* y;
+    device const float* wp;
+    device const float* wn;
+    device float* xn;
+    uint row, tid, sg, lane;
+};
+
+static inline void k_sandwich_norm_v4(KolibriNormBufs b, constant KolibriNormParams& P, threadgroup float* tmp) {
+    const uint d4 = P.d >> 2u;
+    device float4* R4 = (device float4*)b.Rr;
+    float4 rv[4];
+    float ss_r = 0.0f;
+    if (P.has_y) {
+        device const float4* y4 = (device const float4*)(b.y + ulong(b.row) * P.d);
+        device const float4* wp4 = (device const float4*)b.wp;
+        float4 yv[4];
+        float ss_y = 0.0f;
+        for (uint k = 0u, i = b.tid; i < d4; i += 256u, ++k) yv[k] = y4[i], ss_y += dot(yv[k], yv[k]);
+        const float ys = 1.0f / sqrt(tg_sum(ss_y, tmp, b.tid, b.sg, b.lane) / float(P.d) + P.eps);
+        for (uint k = 0u, i = b.tid; i < d4; i += 256u, ++k) {
+            rv[k] = R4[i] + yv[k] * ys * wp4[i];
+            R4[i] = rv[k], ss_r += dot(rv[k], rv[k]);
         }
-        sum += acc * sc;
+    } else if (P.has_next) {
+        for (uint k = 0u, i = b.tid; i < d4; i += 256u, ++k) rv[k] = R4[i], ss_r += dot(rv[k], rv[k]);
     }
-    return sum;
+    if (P.has_next) {
+        const float rs = 1.0f / sqrt(tg_sum(ss_r, tmp, b.tid, b.sg, b.lane) / float(P.d) + P.eps);
+        device const float4* wn4 = (device const float4*)b.wn;
+        device float4* x4 = (device float4*)(b.xn + ulong(b.row) * P.d);
+        for (uint k = 0u, i = b.tid; i < d4; i += 256u, ++k) x4[i] = rv[k] * rs * wn4[i];
+    }
 }
 
-// Fused sandwich RMSNorm: optionally R += rmsnorm(y) * w_post, then optionally xn = rmsnorm(R) * w_next
+// Fused sandwich RMSNorm: optionally R += rmsnorm(y) * w_post, then optionally xn = rmsnorm(R) * w_next.
 kernel void kolibri_sandwich_norm(device float* R [[buffer(0)]], device const float* y [[buffer(1)]],
                                   device const float* w_post [[buffer(2)]], device const float* w_next [[buffer(3)]],
                                   device float* xn [[buffer(4)]], constant KolibriNormParams& P [[buffer(5)]],
@@ -116,6 +135,10 @@ kernel void kolibri_sandwich_norm(device float* R [[buffer(0)]], device const fl
                                   uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
     threadgroup float tmp[8];
     device float* Rr = R + ulong(row) * P.d;
+    if ((P.d & 3u) == 0u && P.d <= 4096u) {
+        k_sandwich_norm_v4({Rr, y, w_post, w_next, xn, row, tid, sg, lane}, P, tmp);
+        return;
+    }
     if (P.has_y) {
         device const float* yr = y + ulong(row) * P.d;
         float ss = 0.0f;
@@ -130,55 +153,6 @@ kernel void kolibri_sandwich_norm(device float* R [[buffer(0)]], device const fl
         device float* xr = xn + ulong(row) * P.d;
         for (uint i = tid; i < P.d; i += 256) xr[i] = Rr[i] * r_scale * w_next[i];
     }
-}
-
-// Sliding-window causal attention (head_dim = 128): reads p < pos0 from f16 ring and p >= pos0 from k_buf/v_buf
-// rounded to half4 so prefill chunks of any size produce identical bits to decode passes.
-kernel void kolibri_sliding_attn(device const float* q [[buffer(0)]], device const half* ring [[buffer(1)]],
-                                 device const float* k_buf [[buffer(2)]], device const float* v_buf [[buffer(3)]],
-                                 device float* o [[buffer(4)]], constant KolibriSlideParams& P [[buffer(5)]],
-                                 uint2 tg [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]],
-                                 uint lane [[thread_index_in_simdgroup]]) {
-    const uint b = tg.x, kvh = tg.y, h = kvh * (P.nh / P.nkv) + sg;
-    const uint pos = P.pos0 + b, c0 = pos + 1u > P.win ? pos + 1u - P.win : 0u;
-    const float4 qv = ((device const float4*)(q + (ulong(b) * P.nh + h) * 128u))[lane];
-    float m = -INFINITY, l = 0.0f;
-    float4 acc = float4(0.0f);
-    for (uint p = c0; p <= pos; ++p) {
-        float4 kv, vv;
-        if (p < P.pos0) {
-            const ulong slot = p % P.rcap;
-            const ulong base = slot * 2u * P.nkv;
-            kv = float4(((device const half4*)(ring + (base + kvh) * 128u))[lane]);
-            vv = float4(((device const half4*)(ring + (base + P.nkv + kvh) * 128u))[lane]);
-        } else {
-            const ulong row = (ulong(p - P.pos0) * P.nkv + kvh) * 128u;
-            kv = float4(half4(((device const float4*)(k_buf + row))[lane]));
-            vv = float4(half4(((device const float4*)(v_buf + row))[lane]));
-        }
-        const float s = simd_sum(dot(qv, kv)) * P.scale;
-        const float mn = max(m, s), corr = exp(m - mn), w = exp(s - mn);
-        l = l * corr + w;
-        acc = acc * corr + w * vv;
-        m = mn;
-    }
-    ((device float4*)(o + (ulong(b) * P.nh + h) * 128u))[lane] = l > 0.0f ? acc / l : float4(0.0f);
-}
-
-// Commit the last min(nb, rcap) tokens of k_buf and v_buf into the f16 sliding ring cache
-kernel void kolibri_ring_commit(device const float* k_buf [[buffer(0)]], device const float* v_buf [[buffer(1)]],
-                                device half* ring [[buffer(2)]], constant KolibriSlideParams& P [[buffer(3)]],
-                                uint idx [[thread_position_in_grid]]) {
-    const uint n_write = min(P.nb, P.rcap), b_off = P.nb - n_write;
-    const uint total = n_write * P.nkv * 32u;
-    if (idx >= total) return;
-    const uint vec = idx % 32u, rem = idx / 32u, kvh = rem % P.nkv, b = b_off + rem / P.nkv;
-    const ulong src_row = (ulong(b) * P.nkv + kvh) * 128u;
-    const ulong slot = (P.pos0 + b) % P.rcap;
-    const ulong dst_base = slot * 2u * P.nkv;
-    ((device half4*)(ring + (dst_base + kvh) * 128u))[vec] = half4(((device const float4*)(k_buf + src_row))[vec]);
-    ((device half4*)(ring + (dst_base + P.nkv + kvh) * 128u))[vec] =
-        half4(((device const float4*)(v_buf + src_row))[vec]);
 }
 
 // Exact raw-mean block-16 summaries for blocks completing inside [pos0, pos0 + nb); reads raw_k0 for p < pos0
@@ -230,20 +204,58 @@ kernel void kolibri_q_route_pack(device const float* q [[buffer(0)]], device uch
     k_nvfp4_pack_head_dev(qh, dst);
 }
 
-static inline float k_route_score(device const uchar* qr, uint n_route, device const uchar* k0, float inv) {
+// Unpack n_route Q-route NVFP4 heads into threadgroup float[KOLIBRI_ROUTE_MAX][128] once per TG
+static inline void k_unpack_qroute_tg(device const uchar* qr, uint n_route, threadgroup float sQ[][128], uint tid) {
+    const uint total = n_route * 128u;
+    for (uint idx = tid; idx < total; idx += 256u) {
+        const uint h = idx >> 7u, d = idx & 127u;
+        sQ[h][d] = k_nvfp4_read_val(qr + ulong(h) * KOLIBRI_NVFP4_HEAD_BYTES, d);
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+}
+
+// Score one NVFP4 key against all n_route unpacked Q-route heads in TG memory (decodes k0 once instead of n_route
+// times)
+static inline float k_route_score_tg(threadgroup const float sQ[][128], uint n_route, device const uchar* k0,
+                                     float inv) {
+    float acc[KOLIBRI_ROUTE_MAX];
+    for (uint h = 0; h < n_route; ++h) acc[h] = 0.0f;
+    for (uint blk = 0; blk < 8u; ++blk) {
+        const float sc = k_e4m3_decode(k0[64u + blk]);
+        const uchar b0 = k0[blk * 8u + 0u], b1 = k0[blk * 8u + 1u];
+        const uchar b2 = k0[blk * 8u + 2u], b3 = k0[blk * 8u + 3u];
+        const uchar b4 = k0[blk * 8u + 4u], b5 = k0[blk * 8u + 5u];
+        const uchar b6 = k0[blk * 8u + 6u], b7 = k0[blk * 8u + 7u];
+        const float4 k4_0 =
+            float4(kKolibriE2M1[b0 & 15u], kKolibriE2M1[b0 >> 4], kKolibriE2M1[b1 & 15u], kKolibriE2M1[b1 >> 4]) * sc;
+        const float4 k4_1 =
+            float4(kKolibriE2M1[b2 & 15u], kKolibriE2M1[b2 >> 4], kKolibriE2M1[b3 & 15u], kKolibriE2M1[b3 >> 4]) * sc;
+        const float4 k4_2 =
+            float4(kKolibriE2M1[b4 & 15u], kKolibriE2M1[b4 >> 4], kKolibriE2M1[b5 & 15u], kKolibriE2M1[b5 >> 4]) * sc;
+        const float4 k4_3 =
+            float4(kKolibriE2M1[b6 & 15u], kKolibriE2M1[b6 >> 4], kKolibriE2M1[b7 & 15u], kKolibriE2M1[b7 >> 4]) * sc;
+        const uint base = blk * 4u;
+        for (uint h = 0; h < n_route; ++h) {
+            threadgroup const float4* qh = (threadgroup const float4*)sQ[h] + base;
+            acc[h] += dot(k4_0, qh[0]) + dot(k4_1, qh[1]) + dot(k4_2, qh[2]) + dot(k4_3, qh[3]);
+        }
+    }
     float total = 0.0f;
-    for (uint h = 0; h < n_route; ++h) total += max(k_nvfp4_dot128(qr + ulong(h) * KOLIBRI_NVFP4_HEAD_BYTES, k0), 0.0f);
+    for (uint h = 0; h < n_route; ++h) total += max(acc[h], 0.0f);
     return total * inv;
 }
 
 // Score candidate block summaries for pool-source layers (grid: ceil(max_blk, 256) x nb)
 kernel void kolibri_pool_score(device const uchar* q_route [[buffer(0)]], device const uchar* blk_sum [[buffer(1)]],
                                device float* scores [[buffer(2)]], constant KolibriSparseParams& P [[buffer(3)]],
-                               uint2 gid [[thread_position_in_grid]]) {
+                               uint2 gid [[thread_position_in_grid]], uint tid [[thread_index_in_threadgroup]]) {
+    threadgroup float sQ[KOLIBRI_ROUTE_MAX][128];
     const uint bi = gid.x, b = gid.y;
     if (b >= P.nb) return;
     const uint n = P.pos0 + b + 1u;
     if (n <= P.pblks * P.pblk) return;
+    device const uchar* qr = q_route + ulong(b) * P.n_route * KOLIBRI_NVFP4_HEAD_BYTES;
+    k_unpack_qroute_tg(qr, P.n_route, sQ, tid);
     const uint n_full = n / P.pblk;
     if (bi > n_full) return;
     device float* sc = scores + ulong(b) * P.max_ctx;
@@ -251,65 +263,132 @@ kernel void kolibri_pool_score(device const uchar* q_route [[buffer(0)]], device
         sc[bi] = (n % P.pblk == 0u) ? -INFINITY : 0.0f;
         return;
     }
-    device const uchar* qr = q_route + ulong(b) * P.n_route * KOLIBRI_NVFP4_HEAD_BYTES;
-    sc[bi] = k_route_score(qr, P.n_route, blk_sum + ulong(bi) * KOLIBRI_NVFP4_HEAD_BYTES, P.inv);
+    sc[bi] = k_route_score_tg(sQ, P.n_route, blk_sum + ulong(bi) * KOLIBRI_NVFP4_HEAD_BYTES, P.inv);
 }
 
-// Parallel reduction across 256 threads to find (max value, lowest index on tie)
-static inline int tg256_argmax(float val, int idx, threadgroup float* s_val, threadgroup int* s_idx, uint tid) {
-    s_val[tid] = val;
-    s_idx[tid] = idx;
+// Order-preserving float -> uint32 bijection (-0.0f canonicalized to +0.0f); larger float -> larger uint32
+static inline uint k_float_key(float v) {
+    const uint u = as_type<uint>(v == 0.0f ? 0.0f : v);
+    return (u & 0x80000000u) ? ~u : (u | 0x80000000u);
+}
+
+// 256-thread inclusive prefix sum across 8 simdgroups; writes total to *out_total when tid == 255
+static inline uint tg256_scan_incl(uint val, threadgroup uint* sg_tot, uint sg, uint lane) {
+    const uint s = simd_prefix_inclusive_sum(val);
+    if (lane == 31u) sg_tot[sg] = s;
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    for (uint s = 128u; s > 0u; s >>= 1u) {
-        if (tid < s) {
-            const float ov = s_val[tid + s];
-            const int oi = s_idx[tid + s];
-            if (ov > s_val[tid] || (ov == s_val[tid] && oi >= 0 && (s_idx[tid] < 0 || oi < s_idx[tid])))
-                s_val[tid] = ov, s_idx[tid] = oi;
+    if (sg == 0u) sg_tot[lane] = lane < 8u ? simd_prefix_exclusive_sum(sg_tot[lane]) : 0u;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    return s + sg_tot[sg];
+}
+
+struct KolibriRadixScratch {
+    threadgroup atomic_uint* hist;
+    threadgroup uint* sg_tot;
+    threadgroup uint* meta;
+};
+
+struct KolibriTgId {
+    uint tid, sg, lane;
+};
+
+struct KolibriRadixRange {
+    uint start, end, want;
+};
+
+// Exact 4-pass 8-bit radix top-k threshold finder over sc[start..end) ignoring <= -INFINITY.
+// Writes (thresh_key, rem_eq, n_valid) to s.meta[0..2].
+static inline void tg256_radix_topk(device const float* sc, KolibriRadixRange r, KolibriRadixScratch s,
+                                    KolibriTgId id) {
+    uint prefix = 0u, rem = r.want;
+    for (int pass = 0; pass < 4; ++pass) {
+        const uint shift = uint(24 - pass * 8);
+        const uint mask = pass == 0 ? 0u : (~0u << (shift + 8u));
+        atomic_store_explicit(&s.hist[id.tid], 0u, memory_order_relaxed);
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        for (uint j = r.start + id.tid; j < r.end; j += 256u) {
+            const float v = sc[j];
+            if (v > -INFINITY) {
+                const uint k = k_float_key(v);
+                if ((k & mask) == prefix)
+                    atomic_fetch_add_explicit(&s.hist[(k >> shift) & 0xffu], 1u, memory_order_relaxed);
+            }
         }
         threadgroup_barrier(mem_flags::mem_threadgroup);
+        const uint rev = 255u - id.tid;
+        const uint c = atomic_load_explicit(&s.hist[rev], memory_order_relaxed);
+        const uint incl = tg256_scan_incl(c, s.sg_tot, id.sg, id.lane);
+        const uint excl = incl - c;
+        if (pass == 0 && id.tid == 255u) s.meta[2] = incl;
+        if (excl < rem && incl >= rem) s.meta[0] = rev, s.meta[1] = rem - excl;
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        if (pass == 0 && s.meta[2] <= r.want) {
+            if (id.tid == 0u) s.meta[0] = 0u, s.meta[1] = 0u;
+            threadgroup_barrier(mem_flags::mem_threadgroup);
+            return;
+        }
+        prefix |= (s.meta[0] << shift);
+        rem = s.meta[1];
     }
-    return s_idx[0];
+    if (id.tid == 0u) s.meta[0] = prefix, s.meta[1] = rem;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+}
+
+// Decide whether element `idx < end` belongs to the top-k (strictly > thresh, or == thresh within rem_eq).
+static inline bool k_radix_take(device const float* sc, uint idx, uint end, KolibriRadixScratch s, KolibriTgId id,
+                                thread uint& eq_base) {
+    const bool valid = idx < end && sc[idx] > -INFINITY;
+    const uint k = valid ? k_float_key(sc[idx]) : 0u;
+    const bool take_all = s.meta[2] <= s.meta[4];
+    const bool eq = !take_all && valid && k == s.meta[0];
+    const uint eq_incl = tg256_scan_incl(eq ? 1u : 0u, s.sg_tot, id.sg, id.lane);
+    if (id.tid == 255u) s.meta[3] = eq_incl;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    const bool take = take_all ? valid : (valid && (k > s.meta[0] || (eq && eq_base + eq_incl - 1u < s.meta[1])));
+    eq_base += s.meta[3];
+    return take;
 }
 
 // Select top pool_blocks into pool_mask[b] (1 threadgroup of 256 per token)
 kernel void kolibri_pool_select(device float* scores [[buffer(0)]], device uchar* pool_mask [[buffer(1)]],
                                 constant KolibriSparseParams& P [[buffer(2)]], uint b [[threadgroup_position_in_grid]],
-                                uint tid [[thread_index_in_threadgroup]]) {
-    threadgroup float s_val[256];
-    threadgroup int s_idx[256];
+                                uint tid [[thread_index_in_threadgroup]], uint sg [[simdgroup_index_in_threadgroup]],
+                                uint lane [[thread_index_in_simdgroup]]) {
+    threadgroup atomic_uint hist[256];
+    threadgroup uint sg_tot[32], meta[5];
     const uint n = P.pos0 + b + 1u, n_blk = n / P.pblk + 1u;
     device uchar* pm = pool_mask + ulong(b) * P.max_blk;
     if (n <= P.pblks * P.pblk) {
         for (uint i = tid; i < n_blk; i += 256u) pm[i] = 1;
         return;
     }
-    for (uint i = tid; i < n_blk; i += 256u) pm[i] = 0;
-    threadgroup_barrier(mem_flags::mem_device);
-    device float* sc = scores + ulong(b) * P.max_ctx;
+    device const float* sc = scores + ulong(b) * P.max_ctx;
     const uint want = min(P.pblks, n_blk);
-    for (uint t = 0; t < want; ++t) {
-        float bv = -INFINITY;
-        int bi = -1;
-        for (uint i = tid; i < n_blk; i += 256u) {
-            const float v = sc[i];
-            if (v > bv) bv = v, bi = int(i);
-        }
-        const int best = tg256_argmax(bv, bi, s_val, s_idx, tid);
-        if (best < 0) break;
-        if (tid == 0u) pm[best] = 1, sc[best] = -INFINITY;
-        threadgroup_barrier(mem_flags::mem_device);
+    if (tid == 0u) meta[4] = want;
+    const KolibriRadixScratch rs{hist, sg_tot, meta};
+    const KolibriTgId id{tid, sg, lane};
+    tg256_radix_topk(sc, {0u, n_blk, want}, rs, id);
+    uint eq_base = 0u;
+    for (uint base = 0u; base < n_blk; base += 256u) {
+        const uint i = base + tid;
+        const bool take = k_radix_take(sc, i, n_blk, rs, id, eq_base);
+        if (i < n_blk) pm[i] = take ? 1 : 0;
     }
 }
 
 // Score candidate keys j in [N_SINK, n - N_RECENT) belonging to selected pool blocks (grid: ceil(max_n, 256) x nb)
 kernel void kolibri_key_score(device const uchar* q_route [[buffer(0)]], device const uchar* kv_nvfp4 [[buffer(1)]],
                               device const uchar* pool_mask [[buffer(2)]], device float* scores [[buffer(3)]],
-                              constant KolibriSparseParams& P [[buffer(4)]], uint2 gid [[thread_position_in_grid]]) {
+                              constant KolibriSparseParams& P [[buffer(4)]], uint2 gid [[thread_position_in_grid]],
+                              uint tid [[thread_index_in_threadgroup]]) {
+    threadgroup float sQ[KOLIBRI_ROUTE_MAX][128];
     const uint j = gid.x, b = gid.y;
     if (b >= P.nb) return;
     const uint n = P.pos0 + b + 1u;
-    if (n <= P.topk + KOLIBRI_SINK + KOLIBRI_RECENT || j >= n) return;
+    if (n <= P.topk + KOLIBRI_SINK + KOLIBRI_RECENT) return;
+    device const uchar* qr = q_route + ulong(b) * P.n_route * KOLIBRI_NVFP4_HEAD_BYTES;
+    k_unpack_qroute_tg(qr, P.n_route, sQ, tid);
+    if (j >= n) return;
     device float* sc = scores + ulong(b) * P.max_ctx;
     if (j < KOLIBRI_SINK || j >= n - KOLIBRI_RECENT) {
         sc[j] = -INFINITY;
@@ -321,16 +400,16 @@ kernel void kolibri_key_score(device const uchar* q_route [[buffer(0)]], device 
         return;
     }
     const ulong kv_stride = ulong(2u * P.nkv) * KOLIBRI_NVFP4_HEAD_BYTES;
-    device const uchar* qr = q_route + ulong(b) * P.n_route * KOLIBRI_NVFP4_HEAD_BYTES;
-    sc[j] = k_route_score(qr, P.n_route, kv_nvfp4 + ulong(j) * kv_stride, P.inv);
+    sc[j] = k_route_score_tg(sQ, P.n_route, kv_nvfp4 + ulong(j) * kv_stride, P.inv);
 }
 
 // Select sinks + top-k scored keys + recent keys into cells[b] and write n_cells[b] (1 TG of 256 per token)
 kernel void kolibri_key_select(device float* scores [[buffer(0)]], device int* cells [[buffer(1)]],
                                device int* n_cells [[buffer(2)]], constant KolibriSparseParams& P [[buffer(3)]],
-                               uint b [[threadgroup_position_in_grid]], uint tid [[thread_index_in_threadgroup]]) {
-    threadgroup float s_val[256];
-    threadgroup int s_idx[256];
+                               uint b [[threadgroup_position_in_grid]], uint tid [[thread_index_in_threadgroup]],
+                               uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
+    threadgroup atomic_uint hist[256];
+    threadgroup uint sg_tot[32], meta[6];
     const uint n = P.pos0 + b + 1u;
     device int* cb = cells + ulong(b) * P.max_cells;
     if (n <= P.topk + KOLIBRI_SINK + KOLIBRI_RECENT) {
@@ -339,86 +418,73 @@ kernel void kolibri_key_select(device float* scores [[buffer(0)]], device int* c
         return;
     }
     if (tid < KOLIBRI_SINK) cb[tid] = int(tid);
-    device float* sc = scores + ulong(b) * P.max_ctx;
-    uint out_n = KOLIBRI_SINK;
+    device const float* sc = scores + ulong(b) * P.max_ctx;
     const uint end_j = n - KOLIBRI_RECENT;
-    for (uint t = 0; t < P.topk; ++t) {
-        float bv = -INFINITY;
-        int bi = -1;
-        for (uint j = KOLIBRI_SINK + tid; j < end_j; j += 256u) {
-            const float v = sc[j];
-            if (v > bv) bv = v, bi = int(j);
-        }
-        const int best = tg256_argmax(bv, bi, s_val, s_idx, tid);
-        if (best < 0) break;
-        if (tid == 0u) cb[out_n] = best, sc[best] = -INFINITY;
-        out_n++;
-        threadgroup_barrier(mem_flags::mem_device);
+    if (tid == 0u) meta[4] = P.topk;
+    const KolibriRadixScratch rs{hist, sg_tot, meta};
+    const KolibriTgId id{tid, sg, lane};
+    tg256_radix_topk(sc, {KOLIBRI_SINK, end_j, P.topk}, rs, id);
+    uint eq_base = 0u, out_n = KOLIBRI_SINK;
+    for (uint base = KOLIBRI_SINK; base < end_j; base += 256u) {
+        const uint j = base + tid;
+        const bool take = k_radix_take(sc, j, end_j, rs, id, eq_base);
+        const uint tk_incl = tg256_scan_incl(take ? 1u : 0u, sg_tot, sg, lane);
+        if (tid == 255u) meta[5] = tk_incl;
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        if (take) cb[out_n + tk_incl - 1u] = int(j);
+        out_n += meta[5];
     }
     if (tid < KOLIBRI_RECENT) cb[out_n + tid] = int(end_j + tid);
     if (tid == 0u) n_cells[b] = int(out_n + KOLIBRI_RECENT);
 }
 
-// Gather attention over NVFP4 K/V cells selected in cells[b][0..n_cells[b]) (grid: nb x nkv, TG: 32 * (nh / nkv))
-kernel void kolibri_sparse_attn(device const float* q [[buffer(0)]], device const uchar* kv_nvfp4 [[buffer(1)]],
-                                device const int* cells [[buffer(2)]], device const int* n_cells [[buffer(3)]],
-                                device float* o [[buffer(4)]], constant KolibriSparseParams& P [[buffer(5)]],
-                                uint2 tg [[threadgroup_position_in_grid]], uint sg [[simdgroup_index_in_threadgroup]],
-                                uint lane [[thread_index_in_simdgroup]]) {
-    const uint b = tg.x, kvh = tg.y, h = kvh * (P.nh / P.nkv) + sg;
-    device const float* qh = q + (ulong(b) * P.nh + h) * 128u;
-    const float q0 = qh[lane], q1 = qh[lane + 32u], q2 = qh[lane + 64u], q3 = qh[lane + 96u];
-    const int nc = n_cells[b];
-    device const int* cb = cells + ulong(b) * P.max_cells;
-    const ulong kv_stride = ulong(2u * P.nkv) * KOLIBRI_NVFP4_HEAD_BYTES;
-    float m = -INFINITY, s = 0.0f, a0 = 0.0f, a1 = 0.0f, a2 = 0.0f, a3 = 0.0f;
-    for (int ci = 0; ci < nc; ++ci) {
-        device const uchar* row = kv_nvfp4 + ulong(cb[ci]) * kv_stride;
-        device const uchar* kh = row + ulong(kvh) * KOLIBRI_NVFP4_HEAD_BYTES;
-        device const uchar* vh = row + ulong(P.nkv + kvh) * KOLIBRI_NVFP4_HEAD_BYTES;
-        float dot = q0 * k_nvfp4_read_val(kh, lane) + q1 * k_nvfp4_read_val(kh, lane + 32u) +
-                    q2 * k_nvfp4_read_val(kh, lane + 64u) + q3 * k_nvfp4_read_val(kh, lane + 96u);
-        dot = simd_sum(dot) * P.scale;
-        const float mn = max(m, dot), alpha = exp(m - mn), beta = exp(dot - mn);
-        s = s * alpha + beta;
-        a0 = a0 * alpha + beta * k_nvfp4_read_val(vh, lane);
-        a1 = a1 * alpha + beta * k_nvfp4_read_val(vh, lane + 32u);
-        a2 = a2 * alpha + beta * k_nvfp4_read_val(vh, lane + 64u);
-        a3 = a3 * alpha + beta * k_nvfp4_read_val(vh, lane + 96u);
-        m = mn;
-    }
-    const float inv = s > 0.0f ? 1.0f / s : 0.0f;
-    device float* oh = o + (ulong(b) * P.nh + h) * 128u;
-    oh[lane] = a0 * inv;
-    oh[lane + 32u] = a1 * inv;
-    oh[lane + 64u] = a2 * inv;
-    oh[lane + 96u] = a3 * inv;
-}
-
-// Raw-logit sigmoid+bias router: top n_used by (logit + bias), weights = sigmoid(logit), NOT renormalized
+// Raw-logit sigmoid+bias router: top n_used by (logit + bias), weights = sigmoid(logit), NOT renormalized.
+// Uses n_used simd_max + simdgroup-reduce passes (tie-break: lowest index) with TG = ceil(n_expert, 32) * 32.
 kernel void kolibri_route_sig_raw(device const float* logits [[buffer(0)]], device const float* bias [[buffer(1)]],
                                   device int* ids [[buffer(2)]], device float* weights [[buffer(3)]],
                                   device atomic_uint* nan_count [[buffer(4)]], constant RouteParams& P [[buffer(5)]],
-                                  uint t [[threadgroup_position_in_grid]], uint tid [[thread_index_in_threadgroup]]) {
+                                  uint t [[threadgroup_position_in_grid]], uint tid [[thread_index_in_threadgroup]],
+                                  uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
     logits += t * P.n_expert, ids += t * P.n_used, weights += t * P.n_used;
-    threadgroup float key[1024];
+    threadgroup float sg_val[32];
+    threadgroup uint sg_idx[32];
+    const uint n_sg = (P.n_expert + 31u) >> 5u;
     const float l = clean_logit(logits, tid, P.n_expert, nan_count);
-    key[tid] = tid < P.n_expert ? l + bias[tid] : -INFINITY;
-    threadgroup_barrier(mem_flags::mem_threadgroup);
-    if (tid >= P.n_expert) return;
-    const float ke = key[tid];
-    uint rank = 0;
-    for (uint j = 0; j < P.n_expert; ++j) rank += key[j] > ke || (key[j] == ke && j < tid);
-    if (rank < P.n_used) ids[rank] = int(tid), weights[rank] = sigmoidf(l);
+    float ke = tid < P.n_expert ? l + bias[tid] : -INFINITY;
+    for (uint s = 0u; s < P.n_used; ++s) {
+        const float sm = simd_max(ke);
+        const uint cand = (ke == sm && sm > -INFINITY) ? tid : 0xffffffffu;
+        const uint win_tid = simd_min(cand);
+        if (lane == 0u) sg_val[sg] = sm, sg_idx[sg] = win_tid;
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        if (sg == 0u) {
+            const float v = lane < n_sg ? sg_val[lane] : -INFINITY;
+            const uint i = lane < n_sg ? sg_idx[lane] : 0xffffffffu;
+            const float gm = simd_max(v);
+            const uint gi = simd_min((v == gm && gm > -INFINITY) ? i : 0xffffffffu);
+            if (lane == 0u) sg_idx[0] = gi;
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        const uint best = sg_idx[0];
+        if (tid == best) {
+            ids[s] = int(tid);
+            weights[s] = sigmoidf(l);
+            ke = -INFINITY;
+        }
+    }
 }
 
-// Ungated MoE sum: y[t][j] = sum_s weights[t][s] * out[t][s][j] + shared_out[t][j]
+// Ungated MoE sum: y[t][j] = sum_s weights[t][s] * out[t][s][j] + shared_out[t][j] (float4 vectorized)
 kernel void kolibri_moe_sum(device const float* out [[buffer(0)]], device const float* weights [[buffer(1)]],
                             device const float* shared_out [[buffer(2)]], device float* y [[buffer(3)]],
                             constant SumParams& P [[buffer(4)]], uint i [[thread_position_in_grid]]) {
-    if (i >= P.d * P.nb) return;
-    const uint t = i / P.d, j = i % P.d;
-    float acc = 0.0f;
-    for (uint s = 0; s < P.n_used; ++s) acc += weights[t * P.n_used + s] * out[(t * P.n_used + s) * P.d + j];
-    y[i] = acc + shared_out[i];
+    const uint d4 = P.d >> 2u;
+    if (i >= d4 * P.nb) return;
+    const uint t = i / d4, j4 = i % d4;
+    float4 acc = float4(0.0f);
+    for (uint s = 0; s < P.n_used; ++s) {
+        const ulong off = ulong(t * P.n_used + s) * d4 + j4;
+        acc = fma(float4(weights[t * P.n_used + s]), ((device const float4*)out)[off], acc);
+    }
+    ((device float4*)y)[i] = acc + ((device const float4*)shared_out)[i];
 }

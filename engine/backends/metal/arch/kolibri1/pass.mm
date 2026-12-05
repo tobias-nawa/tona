@@ -41,7 +41,7 @@ Pass::Pass(Device& dev, Weights& w, const Kolibri1Model& m, int64_t max_ctx, int
     const uint64_t used = h.n_expert_used;
     auto per_token = [&](uint64_t n) { return dev.floats(n * (uint64_t)cap_); };
     R_ = per_token(d), xn_ = per_token(d), y_ = per_token(d);
-    q_ = per_token(nq), k_ = per_token(nkv), v_ = per_token(nkv), o_ = per_token(nq);
+    q_ = dev.floats(nq * (uint64_t)(cap_ + 8)), k_ = per_token(nkv), v_ = per_token(nkv), o_ = per_token(nq);
     dg_ = per_token(h.dense_ff), du_ = per_token(h.dense_ff);
     rlogits_ = per_token(h.n_expert), ids_ = per_token(used), ew_ = per_token(used);
     g_ = per_token(used * h.expert_ff), u_ = per_token(used * h.expert_ff), eout_ = per_token(used * d);
@@ -49,12 +49,16 @@ Pass::Pass(Device& dev, Weights& w, const Kolibri1Model& m, int64_t max_ctx, int
     tok_ = per_token(1), cs_pos_ = per_token(h.head_dim), nan_ = dev.floats(1);
     goff_ = dev.floats(h.n_expert + 1), perm_ = per_token(used), glist_ = per_token(used);
 
-    // Sparse indexer scratch
+    // Sparse indexer scratch and split-K decode attention scratch
     q_route_ = dev.floats(ceil_div((uint64_t)cap_ * n_route_ * KOLIBRI_NVFP4_HEAD_BYTES, 4));
     pool_mask_ = dev.floats(ceil_div((uint64_t)cap_ * max_blk_, 4));
     scores_ = dev.floats((uint64_t)cap_ * (uint64_t)max_ctx_);
     cells_ = dev.floats((uint64_t)cap_ * max_cells_);
     n_cells_ = dev.floats((uint64_t)cap_);
+    slide_parts_ = (uint32_t)std::max<uint64_t>(1, ceil_div(h.window, 64));
+    sparse_parts_ = (uint32_t)std::max<uint64_t>(1, ceil_div(max_cells_, 256));
+    const uint32_t max_parts = std::max(slide_parts_, sparse_parts_);
+    attn_part_ = dev.floats((uint64_t)BMAX * h.n_head * max_parts * 130u);
 
     slide_slot_.assign(h.n_layer, -1);
     sparse_slot_.assign(h.n_layer, -1);
@@ -159,6 +163,7 @@ MvConfig Pass::mv_config() const {
 void Pass::mv(Dispatch& d, const Mat& w, const Buf& x, const Buf& y, int nb) { metal::mv(d, mv_config(), w, x, y, nb); }
 
 void Pass::sandwich(Dispatch& d, T w_post, T w_next, int nb) {
+    ppart(d, "sandwich");
     const Buf wp = w_post ? w_.vec(w_post) : y_;
     const Buf wn = w_next ? w_.vec(w_next) : xn_;
     const KolibriNormParams p{h_.d, (uint32_t)nb, w_post ? 1u : 0u, w_next ? 1u : 0u, h_.rms_eps};
@@ -166,17 +171,34 @@ void Pass::sandwich(Dispatch& d, T w_post, T w_next, int nb) {
 }
 
 void Pass::swiglu(Dispatch& d, const Buf& g, const Buf& u, uint32_t n) {
-    d.run("swiglu", {g, u}, n, n1(ceil_div(n, 256)), n1(256));
+    if ((n & 3u) == 0u) {
+        const uint32_t n4 = n >> 2u;
+        d.run("swiglu_v4", {g, u}, n4, n1(ceil_div(n4, 256)), n1(256));
+    } else {
+        d.run("swiglu", {g, u}, n, n1(ceil_div(n, 256)), n1(256));
+    }
 }
 
 void Pass::sliding_one(Dispatch& d, int slot_i, const AttnSlice& s) {
-    const uint32_t nh = h_.n_head, nkv = h_.n_head_kv, hd = h_.head_dim;
+    const uint32_t nh = h_.n_head, nkv = h_.n_head_kv, hd = h_.head_dim, gqa = nh / nkv;
     const uint64_t qoff = (uint64_t)s.row0 * nh * hd * 4, kvoff = (uint64_t)s.row0 * nkv * hd * 4;
     const Buf qb = q_.at(qoff), kb = k_.at(kvoff), vb = v_.at(kvoff), ob = o_.at(qoff);
+    const bool use_fa2 = gemm_ && s.nb > BMAX && gqa <= 12;
+    const uint32_t parts = (!gemm_ && s.nb <= BMAX) ? slide_parts_ : 1u;
     const KolibriSlideParams p{
-        nh, nkv, hd, h_.window, rcap_, (uint32_t)s.pos, (uint32_t)s.nb, 1.0f / std::sqrt((float)hd)};
-    d.run("kolibri_sliding_attn", {qb, s.st->live.slide_ring[slot_i], kb, vb, ob}, p, MTLSizeMake(s.nb, nkv, 1),
-          n1(32ull * (nh / nkv)));
+        nh, nkv, hd, h_.window, rcap_, (uint32_t)s.pos, (uint32_t)s.nb, parts, 1.0f / std::sqrt((float)hd)};
+    if (use_fa2) {
+        d.run("kolibri_sliding_prefill", {qb, s.st->live.slide_ring[slot_i], kb, vb, ob}, p,
+              MTLSizeMake(ceil_div((uint64_t)s.nb, 8), nkv, 1), n1(32ull * gqa));
+    } else if (parts > 1u) {
+        d.run("kolibri_sliding_part", {qb, s.st->live.slide_ring[slot_i], kb, vb, attn_part_}, p,
+              MTLSizeMake(s.nb, nkv, parts), n1(32ull * gqa));
+        d.run("kolibri_attn_join", {attn_part_, ob}, KolibriJoinParams{nh, (uint32_t)s.nb, parts},
+              MTLSizeMake(s.nb, nh, 1), n1(32));
+    } else {
+        d.run("kolibri_sliding_part", {qb, s.st->live.slide_ring[slot_i], kb, vb, ob}, p, MTLSizeMake(s.nb, nkv, 1),
+              n1(32ull * gqa));
+    }
     const uint32_t n_write = std::min<uint32_t>((uint32_t)s.nb, rcap_);
     d.run("kolibri_ring_commit", {kb, vb, s.st->live.slide_ring[slot_i]}, p,
           n1(ceil_div((uint64_t)n_write * nkv * 32u, 256)), n1(256));
@@ -185,6 +207,7 @@ void Pass::sliding_one(Dispatch& d, int slot_i, const AttnSlice& s) {
 void Pass::sliding(Dispatch& d, const Kolibri1Layer& L, uint32_t l, State& st, const PassIn& in) {
     const GatedAttentionWeights& w = L.attn;
     const uint32_t hd = h_.head_dim, nh = h_.n_head, nkv = h_.n_head_kv, nb = in.nb;
+    ppart(d, "qkv");
     mv(d, w_.mat(w.q), xn_, q_, nb);
     mv(d, w_.mat(w.k), xn_, k_, nb);
     mv(d, w_.mat(w.v), xn_, v_, nb);
@@ -192,7 +215,7 @@ void Pass::sliding(Dispatch& d, const Kolibri1Layer& L, uint32_t l, State& st, c
           n1((uint64_t)nh * nb), n1(256));
     d.run("norm_rope", {k_, w_.vec(w.k_norm), cs_pos_}, NormRopeParams{hd, hd, hd, nkv, nkv * hd, h_.rms_eps},
           n1((uint64_t)nkv * nb), n1(256));
-    part(d, "attend");
+    part(d, "slide_attn");
     const int si = slide_slot_[l];
     if (in.n_batch == 0) {
         sliding_one(d, si, {&st, in.pos, in.nb, 0});
@@ -202,6 +225,7 @@ void Pass::sliding(Dispatch& d, const Kolibri1Layer& L, uint32_t l, State& st, c
             sliding_one(d, si, {b.st, b.pos, b.nb, b.row0});
         }
     }
+    ppart(d, "o_proj");
     mv(d, w_.mat(w.o), o_, y_, nb);
 }
 
@@ -227,6 +251,7 @@ void Pass::sparse_one(Dispatch& d, uint32_t l, int kv_i, const AttnSlice& s) {
     const Buf sc = scores_.at((uint64_t)s.row0 * (uint64_t)max_ctx_ * 4);
     const Buf cb = cells_.at((uint64_t)s.row0 * max_cells_ * 4);
     const Buf nc = n_cells_.at((uint64_t)s.row0 * 4);
+    const uint32_t sparts = (!gemm_ && s.nb <= BMAX) ? sparse_parts_ : 1u;
     const KolibriSparseParams sp{nh,
                                  nkv,
                                  n_route_,
@@ -238,6 +263,7 @@ void Pass::sparse_one(Dispatch& d, uint32_t l, int kv_i, const AttnSlice& s) {
                                  max_blk_,
                                  (uint32_t)max_ctx_,
                                  max_cells_,
+                                 sparts,
                                  1.0f / ((float)n_route_ * std::sqrt((float)hd)),
                                  1.0f / std::sqrt((float)hd)};
     d.run("kolibri_q_route_pack", {qb, qr}, sp, n1(ceil_div((uint64_t)s.nb * n_route_, 256)), n1(256));
@@ -248,13 +274,22 @@ void Pass::sparse_one(Dispatch& d, uint32_t l, int kv_i, const AttnSlice& s) {
         d.run("kolibri_pool_select", {sc, pm}, sp, n1(s.nb), n1(256));
     }
     d.run("kolibri_key_score", {qr, kv_buf, pm, sc}, sp, MTLSizeMake(ceil_div(max_n, 256), s.nb, 1), n1(256));
+    ppart(d, "key_select");
     d.run("kolibri_key_select", {sc, cb, nc}, sp, n1(s.nb), n1(256));
-    d.run("kolibri_sparse_attn", {qb, kv_buf, cb, nc, ob}, sp, MTLSizeMake(s.nb, nkv, 1), n1(32ull * (nh / nkv)));
+    ppart(d, "sparse_attn");
+    if (sparts > 1u) {
+        d.run("kolibri_sparse_attn", {qb, kv_buf, cb, nc, attn_part_}, sp, MTLSizeMake(s.nb, nkv, sparts), n1(128));
+        d.run("kolibri_attn_join", {attn_part_, ob}, KolibriJoinParams{nh, (uint32_t)s.nb, sparts},
+              MTLSizeMake(s.nb, nh, 1), n1(32));
+    } else {
+        d.run("kolibri_sparse_attn", {qb, kv_buf, cb, nc, ob}, sp, MTLSizeMake(s.nb, nkv, 1), n1(128));
+    }
 }
 
 void Pass::sparse(Dispatch& d, const Kolibri1Layer& L, uint32_t l, State& st, const PassIn& in) {
     const GatedAttentionWeights& w = L.attn;
     const uint32_t hd = h_.head_dim, nh = h_.n_head, nkv = h_.n_head_kv, nb = in.nb;
+    ppart(d, "qkv");
     mv(d, w_.mat(w.q), xn_, q_, nb);
     d.run("rms_rows", {q_, q_, w_.vec(w.q_norm)}, NormParams{hd, hd, hd, hd, 1, 1, h_.rms_eps, 1.0f},
           n1((uint64_t)nh * nb), n1(256));
@@ -264,7 +299,7 @@ void Pass::sparse(Dispatch& d, const Kolibri1Layer& L, uint32_t l, State& st, co
         d.run("rms_rows", {k_, k_, w_.vec(w.k_norm)}, NormParams{hd, hd, hd, hd, 1, 1, h_.rms_eps, 1.0f},
               n1((uint64_t)nkv * nb), n1(256));
     }
-    part(d, "attend");
+    part(d, "sparse_idx");
     const int ki = sparse_slot_[l];
     if (in.n_batch == 0) {
         sparse_one(d, l, ki, {&st, in.pos, in.nb, 0});
@@ -274,10 +309,12 @@ void Pass::sparse(Dispatch& d, const Kolibri1Layer& L, uint32_t l, State& st, co
             sparse_one(d, l, ki, {b.st, b.pos, b.nb, b.row0});
         }
     }
+    ppart(d, "o_proj");
     mv(d, w_.mat(w.o), o_, y_, nb);
 }
 
 void Pass::dense_ffn(Dispatch& d, const Kolibri1Layer& L, int nb) {
+    ppart(d, "dense_ffn");
     mv(d, w_.mat(L.dense_gate), xn_, dg_, nb);
     mv(d, w_.mat(L.dense_up), xn_, du_, nb);
     swiglu(d, dg_, du_, h_.dense_ff * (uint32_t)nb);
@@ -287,9 +324,10 @@ void Pass::dense_ffn(Dispatch& d, const Kolibri1Layer& L, int nb) {
 void Pass::moe(Dispatch& d, const MoeWeights& w, int nb) {
     const Mat router = w_.mat(w.router);
     const uint32_t used = h_.n_expert_used, slots = used * (uint32_t)nb, n_expert = router.rows;
+    ppart(d, "router");
     mv(d, router, xn_, rlogits_, nb);
     d.run("kolibri_route_sig_raw", {rlogits_, w_.vec(w.router_bias), ids_, ew_, nan_}, RouteParams{n_expert, used},
-          n1(nb), n1(1024));
+          n1(nb), n1(ceil_div(n_expert, 32) * 32));
     part(d, "experts");
     const bool grouped = gemm_ || nb > 1;
     if (grouped)
@@ -301,12 +339,13 @@ void Pass::moe(Dispatch& d, const MoeWeights& w, int nb) {
     mv_experts(d, c, w_.mat(w.up_exps), xn_, u_, {{slots, ids_, h_.d, used, grouped, {}}, g});
     swiglu(d, g_, u_, slots * h_.expert_ff);
     mv_experts(d, c, w_.mat(w.down_exps), g_, eout_, {{slots, ids_, h_.expert_ff, 1, grouped, {}}, g});
+    ppart(d, "shexp");
     mv(d, w_.mat(w.shexp_gate), xn_, sg_, nb);
     mv(d, w_.mat(w.shexp_up), xn_, su_, nb);
     swiglu(d, sg_, su_, h_.shexp_ff * (uint32_t)nb);
     mv(d, w_.mat(w.shexp_down), sg_, so_, nb);
     d.run("kolibri_moe_sum", {eout_, ew_, so_, y_}, SumParams{h_.d, used, (uint32_t)nb},
-          n1(ceil_div((uint64_t)h_.d * (uint32_t)nb, 256)), n1(256));
+          n1(ceil_div((uint64_t)(h_.d >> 2u) * (uint32_t)nb, 256)), n1(256));
 }
 
 }  // namespace tona::metal::kol

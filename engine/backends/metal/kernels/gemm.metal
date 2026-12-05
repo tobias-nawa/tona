@@ -170,6 +170,7 @@ GEMM(IQ2XXS)
 GEMM(IQ2XS)
 GEMM(IQ2S)
 GEMM(IQ1S)
+GEMM(IQ1M)
 GEMM(IQ3XXS)
 GEMM(IQ3XXSR)
 // tile type: dense matrices only, no expert GEMM
