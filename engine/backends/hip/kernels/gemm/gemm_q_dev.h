@@ -15,10 +15,11 @@ namespace tona::gpu {
 namespace {
 
 constexpr int QT = 64;  // tokens per tile
+constexpr int GEMM_Q_MAX_SEGS = 64;
 
 struct GemmQArgs {
-    GemmQSeg s[GEMM_MAX_SEGS];
-    int32_t tile0[GEMM_MAX_SEGS + 1];
+    GemmQSeg s[GEMM_Q_MAX_SEGS];
+    int32_t tile0[GEMM_Q_MAX_SEGS + 1];
     int32_t nseg;
 };
 
@@ -141,10 +142,30 @@ __global__ __launch_bounds__(256) void k_gemm_q2(GemmQArgs a) {
     if (!half || wave < 4) store_tile_q<NI, 2>(&S, {t0, n0}, f, acc);
 }
 
+}  // namespace
+}  // namespace tona::gpu
+
+#include "backends/hip/kernels/gemm/gemm_q4k_dev.h"
+
+namespace tona::gpu {
+namespace {
+
 using QLauncher = void (*)(const GemmQArgs&, int, bool, bool, hipStream_t);
 
 template <uint32_t TY>
 void launch_gemm_q(const GemmQArgs& a, int tiles, bool k64, bool wide, hipStream_t stream) {
+#ifndef TONA_HIP_RDNA3
+    if constexpr (TY == 12) {
+        static const bool legacy = tona::env::flag("TONA_GEMMQ_LEGACY");
+        if (k64 && !legacy) {
+            if (wide)
+                k_gemm_q4k<128><<<tiles, 256, 0, stream>>>(a);
+            else
+                k_gemm_q4k<64><<<tiles, 256, 0, stream>>>(a);
+            return;
+        }
+    }
+#endif
     if (k64 && wide)
         k_gemm_q2<TY, 128><<<tiles, 256, 0, stream>>>(a);
     else if (k64)
@@ -180,7 +201,7 @@ QLaunch collect_q(const GemmQSeg* segs, int nseg, int first, bool allow_k64) {
     l.k64 = allow_k64;
     int i = first;  // empty segments do not count: continue at i
     int64_t tokens = 0;
-    for (; i < nseg && l.a.nseg < GEMM_MAX_SEGS; i++) {
+    for (; i < nseg && l.a.nseg < GEMM_Q_MAX_SEGS; i++) {
         const GemmQSeg& s = segs[i];
         if (s.t <= 0 || s.n <= 0) continue;
         if (s.k % BK || s.ldx % 8 || reinterpret_cast<uintptr_t>(s.x) % 16)

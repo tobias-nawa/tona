@@ -85,19 +85,48 @@ void PrefillRun::Step<Qwen4ExpPrefillTag>::combine(const float* inj) {
     if (Qwen4ExpPfFlags::get().unfused) flush();
 }
 
-// Gated residual: norm of the streams, down (silu(. / hc)), up, mix; inject (optional) from xn
+bool PrefillRun::Step<Qwen4ExpPrefillTag>::can_fuse_hc_fp8(const PfGR& G, bool has_inj) const {
+    static const bool hc_fp8 = tona::env::integer("TONA_PF_HC_FP8", 1) != 0;
+    if (!hc_fp8 || !pf_fp8_on(M.m_) || hc_ != 4 || D.d > 3072 || D.d % 4 != 0) return false;
+    if (G.down.rows < 256 || G.down.in != D.hcd || G.down.in % 128 != 0 || G.down.in > 8192) return false;
+    if (G.down.in > M.pf_max_in() || G.down.rows > M.pf_max_rows()) return false;
+    return !has_inj || (G.inject.rows == 4 && G.inject.in == D.hcd);
+}
+
+const _Float16* PrefillRun::Step<Qwen4ExpPrefillTag>::pack_inj_weight(const PfW& inject) {
+    bool fill = true;
+    const size_t bytes = (size_t)(inject.rows * inject.in) * sizeof(_Float16);
+    uint8_t* kept = r_.wc_get(inject.w, 0, 4, bytes, fill);
+    _Float16* dst = kept ? reinterpret_cast<_Float16*>(kept) : B.w16 + inject.rows * inject.in;
+    if (fill) {
+        dequant_f16({inject.type, inject.rows, inject.in, inject.in}, inject.w, B.w16, st);
+        launch_pack_inj4(B.w16, dst, (int)inject.in, st);
+    }
+    return dst;
+}
+
+// Gated residual: when FP8 is active on gfx12 with hc == 4 and d <= 3072, fuse (combine +) RMSNorm + E4M3 FP8
+// quantization + packed half4 inject dot in one pass (skipping X.xn16 and k_to_fp8), then run G.down in FP8.
 void PrefillRun::Step<Qwen4ExpPrefillTag>::gated_residual(const PfGR& G, float* inj) {
     const int n = r_.n;  // the MTP entries run on parts of the chunk
-    if (pend_inj_) {
-        launch_combine_norm16({B.R, B.y, pend_inj_, G.norm, X.xn16, B.sc, hc_, D.d, D.eps}, n, st);
+    if (can_fuse_hc_fp8(G, inj != nullptr)) {
+        const _Float16* winj4 = inj ? pack_inj_weight(G.inject) : nullptr;
+        launch_norm_fp8_inj(
+            {B.R, pend_inj_ ? B.y : nullptr, pend_inj_, G.norm, B.x8, B.sx, B.sc, winj4, inj, D.d, D.eps}, n, st);
         pend_inj_ = nullptr;
+        r_.gemmq_fp8_prequant(G.down, X.lo, rank_, n);
     } else {
-        launch_norm16({B.R, G.norm, X.xn16, B.sc, hc_, D.d, D.eps}, n, st);
+        if (pend_inj_) {
+            launch_combine_norm16({B.R, B.y, pend_inj_, G.norm, X.xn16, B.sc, hc_, D.d, D.eps}, n, st);
+            pend_inj_ = nullptr;
+        } else {
+            launch_norm16({B.R, G.norm, X.xn16, B.sc, hc_, D.d, D.eps}, n, st);
+        }
+        if (inj)
+            pair(G.down, G.inject, {X.xn16, (int)D.hcd}, {X.lo, rank_}, {inj, 4}, n);
+        else
+            r_.gemmq(G.down, X.xn16, (int)D.hcd, X.lo, rank_, n);
     }
-    if (inj)
-        pair(G.down, G.inject, {X.xn16, (int)D.hcd}, {X.lo, rank_}, {inj, 4}, n);
-    else
-        r_.gemmq(G.down, X.xn16, (int)D.hcd, X.lo, rank_, n);
     launch_act16({X.lo, X.lo16, (int64_t)n * rank_, 1.0f / hc_}, st);
     // up with the mix in the epilogue (gate is not written); TONA_PF_MIX=0: GEMM and k_mix separate
     if (qwen4exp_mix_fused(M.h_.n_hc, M.h_.d)) {
@@ -107,7 +136,7 @@ void PrefillRun::Step<Qwen4ExpPrefillTag>::gated_residual(const PfGR& G, float* 
         if (fill) dequant_f16({G.up.type, G.up.rows, G.up.in, G.up.in}, G.up.w, wp, st);
         const GemmSeg s{X.lo16,        wp, X.gate, n, (int32_t)G.up.rows, (int32_t)G.up.in, rank_, (int32_t)G.up.in,
                         (int32_t)D.hcd};
-        gemm_f16_mix(s, GemmMix{B.R, B.sc, G.norm, B.mixed, B.mixed16, (int32_t)D.d}, st);
+        gemm_f16_mix(s, GemmMix{B.R, B.sc, G.norm, nullptr, B.mixed16, (int32_t)D.d}, st);
     } else {
         r_.gemmq(G.up, X.lo16, rank_, X.gate, (int)D.hcd, n);
         launch_mix({B.R, B.sc, G.norm, X.gate, B.mixed, B.mixed16, n, hc_, D.d}, st);

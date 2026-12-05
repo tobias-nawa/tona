@@ -1,6 +1,7 @@
 // Prefill kernels of the attention over the KV cache (int8): a scalar form and a flash-attention form with WMMA.
 #include "backends/hip/kernels/attn_wmma1.h"
 #include "backends/hip/kernels/attn_wmma2.h"
+#include "backends/hip/kernels/attn_wmma2_pair.h"
 #include "backends/hip/kernels/prefill_dev.h"
 #include "backends/hip/kernels/prefill_kernels.h"
 #include "base/env.h"
@@ -84,11 +85,19 @@ void launch_attn_wmma_gather(const AttnWmmaArgs& a, int n_tokens, hipStream_t st
 
 void launch_attn_wmma(const AttnWmmaArgs& a, int n_tokens, hipStream_t st) {
     static const bool old_kernel = env::flag("TONA_ATTN_WMMA_OLD");
+    static const bool pair_on = env::integer("TONA_ATTN_PAIR", 1) != 0;
     if (old_kernel) {
         if (a.kv_host)
             k_attn_wmma<false><<<n_tokens * a.nkv, TPB, 0, st>>>(a);
         else
             k_attn_wmma<true><<<n_tokens * a.nkv, TPB, 0, st>>>(a);
+        return;
+    }
+    const int64_t first_sel = (int64_t)a.topk + a.blk - 1;
+    if (pair_on && !a.kv_host && a.nh / a.nkv <= 8 && a.blk == 4 && a.topk <= 2048 && n_tokens >= 2 &&
+        a.pos0 >= first_sel && a.pos0 + n_tokens < 262144) {
+        const unsigned blocks = (unsigned)((n_tokens + 1) / 2) * a.nkv;
+        k_attn_wmma2_pair<<<blocks, TPB, 0, st>>>(a, n_tokens);
         return;
     }
     launch_attn_wmma_gather(a, n_tokens, st, a.kv_host ? 0 : 2);

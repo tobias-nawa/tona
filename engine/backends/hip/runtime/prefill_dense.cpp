@@ -140,6 +140,23 @@ void PrefillRun::gemmq_fp8(const PfW& w, const _Float16* x, int ldx, float* y, i
     }
 }
 
+void PrefillRun::gemmq_fp8_prequant(const PfW& w, float* y, int ldy, int rows_t) {
+    const int64_t rb = row_bytes_of(w.type, w.in);
+    const int64_t per8 = std::max<int64_t>(1, (int64_t)(2 * B.w16_elems / w.in) / 128 * 128);
+    uint8_t* w8 = reinterpret_cast<uint8_t*>(B.w16);
+    for (int64_t r0 = 0; r0 < w.rows; r0 += per8) {
+        const int64_t rs = std::min(per8, w.rows - r0);
+        bool fill = true;
+        uint8_t* kept = wc_get(w.w, r0, 1, (size_t)(rs * w.in + rs * 4), fill);
+        uint8_t* w8s = kept ? kept : w8;
+        float* sws = kept ? reinterpret_cast<float*>(kept + rs * w.in) : B.sw + r0;
+        if (fill) dequant_fp8({w.type, rs, w.in, w.in}, static_cast<const uint8_t*>(w.w) + r0 * rb, w8s, sws, st);
+        const Gemm8Seg s{B.x8,        B.sx,          w8s,           sws,           y + r0, rows_t,
+                         (int32_t)rs, (int32_t)w.in, (int32_t)w.in, (int32_t)w.in, ldy};
+        gemm_fp8(&s, 1, st);
+    }
+}
+
 // Matmul with a weight in GGUF format: unpack rows in slices to f16, then GEMM
 bool pf_fp8_route(const PfW& w, bool fp8_on, int64_t max_in, int64_t max_rows) {
     return fp8_on && w.rows >= 512 && w.in % 64 == 0 && w.in <= 8192 && w.in <= max_in && w.rows <= max_rows &&

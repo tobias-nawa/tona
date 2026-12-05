@@ -164,7 +164,7 @@ __device__ __forceinline__ void g2_mix_one(const GemmMix mx, const float* gv, in
         s += mx.R[jj] * mx.sc[t * 4 + g] * mx.w[g * mx.d + kk] * sigm(gv[g]);
     }
     const float m = s / hc;
-    mx.mixed[(int64_t)t * mx.d + kk] = m;
+    if (mx.mixed) mx.mixed[(int64_t)t * mx.d + kk] = m;
     mx.mixed16[(int64_t)t * mx.d + kk] = (_Float16)m;
 }
 

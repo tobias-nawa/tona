@@ -14,6 +14,7 @@
 #include "backends/hip/models/qwen35moe/prefill_step.h"
 #include "backends/hip/runtime/mega_extra.h"
 #include "backends/hip/runtime/mega_util.h"
+#include "base/env.h"
 #include "models/qwen35moe/qwen35moe.h"
 
 namespace tona::gpu {
@@ -69,7 +70,20 @@ void PrefillRun::Step<Qwen35MoePrefillTag>::dn_layer(const PfLayer& F, int pendi
                                  pending, M.parity_ ^ 1, b.raw,     0,   D.nk,    nv,       D.kd,     ch};
         launch_dn_recur(commit, st);
     }
-    launch_dn_wave({b.conv, b.ba, N.dt_bias, N.A, N.state, b.raw, n, D.nk, nv, D.kd, ch}, st);
+    static const bool dn_wave_only =
+        tona::env::text("TONA_DN_KERNEL") && std::string(tona::env::text("TONA_DN_KERNEL")) == "wave";
+    const int nc = !dn_wave_only ? n / 32 : 0;
+    const size_t wy_need = (size_t)nc * 32 * nv * (6 * 128 + 64 + 4);
+    if (nc > 0 && wy_need <= (size_t)C * ch * sizeof(float)) {
+        launch_dn_wy({b.conv, b.ba, N.dt_bias, N.A, N.state, b.raw, b.qkv, nc, D.nk, nv, D.kd, ch}, st);
+        const int done = nc * 32;
+        if (n > done)
+            launch_dn_wave({b.conv + (int64_t)done * ch, b.ba + (int64_t)done * 2 * nv, N.dt_bias, N.A, N.state,
+                            b.raw + (int64_t)done * D.vd, n - done, D.nk, nv, D.kd, ch},
+                           st);
+    } else {
+        launch_dn_wave({b.conv, b.ba, N.dt_bias, N.A, N.state, b.raw, n, D.nk, nv, D.kd, ch}, st);
+    }
     launch_dn_norm_silu({b.raw, N.ssm_norm, b.z, b.o16, n, nv, D.eps}, st);
     r_.gemmq_out(N.ssm_out, b.o16, D.vd, B.y, d, n);
 }

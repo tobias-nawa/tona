@@ -45,6 +45,7 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
         ${CMAKE_CURRENT_LIST_DIR}/models/nemotron_h/gemm_q_bolt.hip
         ${CMAKE_CURRENT_LIST_DIR}/models/qwen4exp/prefill_hc.hip ${CMAKE_CURRENT_LIST_DIR}/kernels/prefill_res.hip
         ${CMAKE_CURRENT_LIST_DIR}/models/qwen4exp/prefill_dn.hip
+        ${CMAKE_CURRENT_LIST_DIR}/models/qwen4exp/prefill_dn_wy.hip
         ${CMAKE_CURRENT_LIST_DIR}/models/qwen4exp/prefill_qsa.hip
         ${CMAKE_CURRENT_LIST_DIR}/models/qwen4exp/prefill_topk.hip ${CMAKE_CURRENT_LIST_DIR}/kernels/prefill_attn.hip
         ${CMAKE_CURRENT_LIST_DIR}/kernels/prefill_fattn.hip ${CMAKE_CURRENT_LIST_DIR}/kernels/prefill_moe.hip
