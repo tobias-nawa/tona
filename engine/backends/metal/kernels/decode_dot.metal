@@ -31,15 +31,20 @@ static inline void dot8_q4k(device const uchar* p, uint g, thread const float4 (
                             thread const float (&xsum)[B], thread float (&acc)[B]) {
     device const uchar* blk = p + (g >> 5) * 144u;
     const uint j = g & 31u, c = j >> 3, h = (j >> 2) & 1u, sub = j & 3u, idx = (c << 1) | h;
-    const half2 dm = *(device const half2*)blk;
+    const uint4 hdr = *(device const uint4*)blk;
+    const half2 dm = as_type<half2>(hdr.x);
     uint sc, mn;
-    k4_sc_mn(idx, *(device const uint*)(blk + 4u), *(device const uint*)(blk + 8u), *(device const uint*)(blk + 12u),
-             sc, mn);
-    const float dl = float(dm.x) * float(sc), ml = float(dm.y) * float(mn);
-    const uint2 q = *(device const uint2*)(blk + 16u + (c << 5) + (sub << 3));
+    k4_sc_mn(idx, hdr.y, hdr.z, hdr.w, sc, mn);
+    const float dl = float(dm.x) * float(sc), ml = float(dm.y) * float(mn) + 1024.0f * dl;
+    const ushort4 q = as_type<ushort4>(*(device const uint2*)(blk + 16u + (c << 5) + (sub << 3)));
     const uint s4 = h << 2;
-    const float4 wa = f4_u8((q.x >> s4) & 0x0F0F0F0Fu), wc = f4_u8((q.y >> s4) & 0x0F0F0F0Fu);
-    for (int b = 0; b < B; ++b) acc[b] += dl * (dot(wa, xa[b]) + dot(wc, xc[b])) - ml * xsum[b];
+    const half4 we = as_type<half4>(((q >> s4) & 0x000Fu) | 0x6400u);
+    const half4 wo = as_type<half4>(((q >> (s4 + 8u)) & 0x000Fu) | 0x6400u);
+    for (int b = 0; b < B; ++b) {
+        const float4 ev = float4(xa[b].x, xa[b].z, xc[b].x, xc[b].z);
+        const float4 od = float4(xa[b].y, xa[b].w, xc[b].y, xc[b].w);
+        acc[b] += dl * sum4(fma(float4(wo), od, float4(we) * ev)) - ml * xsum[b];
+    }
 }
 
 template <int B>
@@ -47,18 +52,21 @@ static inline void dot8_q5k(device const uchar* p, uint g, thread const float4 (
                             thread const float (&xsum)[B], thread float (&acc)[B]) {
     device const uchar* blk = p + (g >> 5) * 176u;
     const uint j = g & 31u, c = j >> 3, h = (j >> 2) & 1u, sub = j & 3u, idx = (c << 1) | h;
-    const half2 dm = *(device const half2*)blk;
+    const uint4 hdr = *(device const uint4*)blk;
+    const half2 dm = as_type<half2>(hdr.x);
     uint sc, mn;
-    k4_sc_mn(idx, *(device const uint*)(blk + 4u), *(device const uint*)(blk + 8u), *(device const uint*)(blk + 12u),
-             sc, mn);
-    const float dl = float(dm.x) * float(sc), ml = float(dm.y) * float(mn);
-    const uint2 q = *(device const uint2*)(blk + 48u + (c << 5) + (sub << 3));
-    const uint2 qh = *(device const uint2*)(blk + 16u + (sub << 3));
+    k4_sc_mn(idx, hdr.y, hdr.z, hdr.w, sc, mn);
+    const float dl = float(dm.x) * float(sc), ml = float(dm.y) * float(mn) + 1024.0f * dl;
+    const ushort4 q = as_type<ushort4>(*(device const uint2*)(blk + 48u + (c << 5) + (sub << 3)));
+    const ushort4 qh = as_type<ushort4>(*(device const uint2*)(blk + 16u + (sub << 3)));
     const uint s4 = h << 2;
-    const uint lo = ((q.x >> s4) & 0x0F0F0F0Fu) | (((qh.x >> idx) & 0x01010101u) << 4);
-    const uint hi = ((q.y >> s4) & 0x0F0F0F0Fu) | (((qh.y >> idx) & 0x01010101u) << 4);
-    const float4 wa = f4_u8(lo), wc = f4_u8(hi);
-    for (int b = 0; b < B; ++b) acc[b] += dl * (dot(wa, xa[b]) + dot(wc, xc[b])) - ml * xsum[b];
+    const half4 we = as_type<half4>((((q >> s4) & 0x000Fu) | (((qh >> idx) & 0x0001u) << 4)) | 0x6400u);
+    const half4 wo = as_type<half4>((((q >> (s4 + 8u)) & 0x000Fu) | (((qh >> (idx + 8u)) & 0x0001u) << 4)) | 0x6400u);
+    for (int b = 0; b < B; ++b) {
+        const float4 ev = float4(xa[b].x, xa[b].z, xc[b].x, xc[b].z);
+        const float4 od = float4(xa[b].y, xa[b].w, xc[b].y, xc[b].w);
+        acc[b] += dl * sum4(fma(float4(wo), od, float4(we) * ev)) - ml * xsum[b];
+    }
 }
 
 template <int B>
@@ -66,14 +74,17 @@ static inline void dot8_q6k(device const uchar* p, uint g, thread const float4 (
                             thread const float (&xsum)[B], thread float (&acc)[B]) {
     device const uchar* blk = p + (g >> 5) * 210u;
     const uint j = g & 31u, n = j >> 4, v0 = (j & 15u) << 3, qq = v0 >> 5, l0 = v0 & 31u;
-    const uint2 ql = load8_a2(blk + (n << 6) + ((qq & 1u) << 5) + l0);
-    const uint2 qh = load8_a2(blk + 128u + (n << 5) + l0);
+    const ushort4 ql = ushort4(*(device const packed_ushort4*)(blk + (n << 6) + ((qq & 1u) << 5) + l0));
+    const ushort4 qh = ushort4(*(device const packed_ushort4*)(blk + 128u + (n << 5) + l0));
     const float d = h2f(blk + 208u) * float(((device const char*)(blk + 192u + (n << 3)))[(l0 >> 4) + (qq << 1)]);
     const uint s4 = qq < 2u ? 0u : 4u, s2 = qq << 1;
-    const uint lo = ((ql.x >> s4) & 0x0F0F0F0Fu) | (((qh.x >> s2) & 0x03030303u) << 4);
-    const uint hi = ((ql.y >> s4) & 0x0F0F0F0Fu) | (((qh.y >> s2) & 0x03030303u) << 4);
-    const float4 wa = f4_u8(lo), wc = f4_u8(hi);
-    for (int b = 0; b < B; ++b) acc[b] += d * ((dot(wa, xa[b]) + dot(wc, xc[b])) - 32.0f * xsum[b]);
+    const half4 we = as_type<half4>((((ql >> s4) & 0x000Fu) | (((qh >> s2) & 0x0003u) << 4)) | 0x6400u);
+    const half4 wo = as_type<half4>((((ql >> (s4 + 8u)) & 0x000Fu) | (((qh >> (s2 + 8u)) & 0x0003u) << 4)) | 0x6400u);
+    for (int b = 0; b < B; ++b) {
+        const float4 ev = float4(xa[b].x, xa[b].z, xc[b].x, xc[b].z);
+        const float4 od = float4(xa[b].y, xa[b].w, xc[b].y, xc[b].w);
+        acc[b] += d * (sum4(fma(float4(wo), od, float4(we) * ev)) - 1056.0f * xsum[b]);
+    }
 }
 
 template <int B>
@@ -257,8 +268,8 @@ FAST_DOT_SPEC(Q20, dot8_q20)
 
 using XRow = device const float*;
 
-// 8-lanes-per-superblock (32 weights/lane, 4 superblocks = 576 B/SG-iter) for Q4K in full FP32 (immune to FP16
-// activation outliers while reading 128 contiguous bytes of qs per superblock in one coalesced uint4 transaction).
+// 8-lanes-per-superblock (32 weights/lane, 4 superblocks = 576 B/SG-iter) for Q4K in full FP32 with IEEE-754
+// 0x6400u FP16-magic dequant (zero u8->f32 i2f; free f16->f32 FMA modifier on Apple AGX).
 template <int B, int R>
 static inline void rows_dot_q4k(device const uchar* w, uint r0, uint rs, thread const XRow (&xs)[B], uint k, uint lane,
                                 thread float (&acc)[R][B]) {
@@ -268,32 +279,45 @@ static inline void rows_dot_q4k(device const uchar* w, uint r0, uint rs, thread 
     const uint q_off = 16u + (c << 5) + (hc << 4), x_lo = (c << 6) + (hc << 4);
     for (uint sb = sb0; sb < n_sb; sb += 4u) {
         const uint xbase = (sb << 8) + x_lo;
+        float4 l0[B], l1[B], l2[B], l3[B], h0[B], h1[B], h2[B], h3[B];
         float sl[B], sh[B];
         for (int b = 0; b < B; ++b) {
             device const float4* px = (device const float4*)(xs[b] + xbase);
-            sl[b] = sum4(px[0]) + sum4(px[1]) + sum4(px[2]) + sum4(px[3]);
-            sh[b] = sum4(px[8]) + sum4(px[9]) + sum4(px[10]) + sum4(px[11]);
+            const float4 a0 = px[0], a1 = px[1], a2 = px[2], a3 = px[3];
+            const float4 b0 = px[8], b1 = px[9], b2 = px[10], b3 = px[11];
+            sl[b] = sum4((a0 + a1) + (a2 + a3));
+            sh[b] = sum4((b0 + b1) + (b2 + b3));
+            l0[b] = float4(a0.x, a0.z, a1.x, a1.z);
+            l1[b] = float4(a0.y, a0.w, a1.y, a1.w);
+            l2[b] = float4(a2.x, a2.z, a3.x, a3.z);
+            l3[b] = float4(a2.y, a2.w, a3.y, a3.w);
+            h0[b] = float4(b0.x, b0.z, b1.x, b1.z) * (1.0f / 16.0f);
+            h1[b] = float4(b0.y, b0.w, b1.y, b1.w) * (1.0f / 16.0f);
+            h2[b] = float4(b2.x, b2.z, b3.x, b3.z) * (1.0f / 16.0f);
+            h3[b] = float4(b2.y, b2.w, b3.y, b3.w) * (1.0f / 16.0f);
         }
         for (int r = 0; r < R; ++r) {
             device const uchar* blk = w + ulong(r0 + uint(r)) * rs + sb * 144u;
-            const half2 dm = *(device const half2*)blk;
-            const uint s0 = *(device const uint*)(blk + 4u);
-            const uint s1 = *(device const uint*)(blk + 8u);
-            const uint s2 = *(device const uint*)(blk + 12u);
+            const uint4 hdr = *(device const uint4*)blk;
+            const half2 dm = as_type<half2>(hdr.x);
             uint sc0, mn0, sc1, mn1;
-            k4_sc_mn(c << 1, s0, s1, s2, sc0, mn0);
-            k4_sc_mn((c << 1) | 1u, s0, s1, s2, sc1, mn1);
-            const float dl0 = float(dm.x) * float(sc0), ml0 = float(dm.y) * float(mn0);
-            const float dl1 = float(dm.x) * float(sc1), ml1 = float(dm.y) * float(mn1);
+            k4_sc_mn(c << 1, hdr.y, hdr.z, hdr.w, sc0, mn0);
+            k4_sc_mn((c << 1) | 1u, hdr.y, hdr.z, hdr.w, sc1, mn1);
+            const float dl0 = float(dm.x) * float(sc0), ml0 = float(dm.y) * float(mn0) + 1024.0f * dl0;
+            const float dl1 = float(dm.x) * float(sc1), ml1 = float(dm.y) * float(mn1) + 64.0f * dl1;
             const uint4 q = *(device const uint4*)(blk + q_off);
+            const ushort4 q0 = as_type<ushort4>(q.xy), q1 = as_type<ushort4>(q.zw);
+            const ushort4 q0h = q0 >> 8, q1h = q1 >> 8;
             for (int b = 0; b < B; ++b) {
-                device const float4* px = (device const float4*)(xs[b] + xbase);
-                const float dlo = dot(f4_u8(q.x & 0x0F0F0F0Fu), px[0]) + dot(f4_u8(q.y & 0x0F0F0F0Fu), px[1]) +
-                                  dot(f4_u8(q.z & 0x0F0F0F0Fu), px[2]) + dot(f4_u8(q.w & 0x0F0F0F0Fu), px[3]);
-                const float dhi =
-                    dot(f4_u8((q.x >> 4) & 0x0F0F0F0Fu), px[8]) + dot(f4_u8((q.y >> 4) & 0x0F0F0F0Fu), px[9]) +
-                    dot(f4_u8((q.z >> 4) & 0x0F0F0F0Fu), px[10]) + dot(f4_u8((q.w >> 4) & 0x0F0F0F0Fu), px[11]);
-                acc[r][b] += (dl0 * dlo - ml0 * sl[b]) + (dl1 * dhi - ml1 * sh[b]);
+                float4 slo = float4(as_type<half4>((q0 & 0x000Fu) | 0x6400u)) * l0[b];
+                slo = fma(float4(as_type<half4>((q0h & 0x000Fu) | 0x6400u)), l1[b], slo);
+                slo = fma(float4(as_type<half4>((q1 & 0x000Fu) | 0x6400u)), l2[b], slo);
+                slo = fma(float4(as_type<half4>((q1h & 0x000Fu) | 0x6400u)), l3[b], slo);
+                float4 shi = float4(as_type<half4>((q0 & 0x00F0u) | 0x6400u)) * h0[b];
+                shi = fma(float4(as_type<half4>((q0h & 0x00F0u) | 0x6400u)), h1[b], shi);
+                shi = fma(float4(as_type<half4>((q1 & 0x00F0u) | 0x6400u)), h2[b], shi);
+                shi = fma(float4(as_type<half4>((q1h & 0x00F0u) | 0x6400u)), h3[b], shi);
+                acc[r][b] += (dl0 * sum4(slo) - ml0 * sl[b]) + (dl1 * sum4(shi) - ml1 * sh[b]);
             }
         }
     }
@@ -345,7 +369,7 @@ static inline void rows_dot_q5k(device const uchar* w, uint r0, uint rs, thread 
         for (int b = 0; b < B; ++b) acc[r][b] = simd_sum(acc[r][b]);
 }
 
-// 16-lanes-per-superblock (16 weights/lane, 2 superblocks = 420 B/SG-iter) for Q6K in full FP32.
+// 16-lanes-per-superblock (16 weights/lane, 2 superblocks = 420 B/SG-iter) for Q6K in full FP32 with 0x6400u magic.
 template <int B, int R>
 static inline void rows_dot_q6k(device const uchar* w, uint r0, uint rs, thread const XRow (&xs)[B], uint k, uint lane,
                                 thread float (&acc)[R][B]) {
@@ -358,24 +382,35 @@ static inline void rows_dot_q6k(device const uchar* w, uint r0, uint rs, thread 
     const uint s4 = qq < 2u ? 0u : 4u, s2 = qq << 1, x_off = (n << 7) + (qq << 5) + l0;
     for (uint sb = sb0; sb < n_sb; sb += 2u) {
         const uint xbase = (sb << 8) + x_off;
+        float4 x0[B], x1[B], x2[B], x3[B];
         float xsum[B];
         for (int b = 0; b < B; ++b) {
             device const float4* px = (device const float4*)(xs[b] + xbase);
-            xsum[b] = sum4(px[0]) + sum4(px[1]) + sum4(px[2]) + sum4(px[3]);
+            const float4 p0 = px[0], p1 = px[1], p2 = px[2], p3 = px[3];
+            xsum[b] = sum4((p0 + p1) + (p2 + p3));
+            x0[b] = float4(p0.x, p0.z, p1.x, p1.z);
+            x1[b] = float4(p0.y, p0.w, p1.y, p1.w);
+            x2[b] = float4(p2.x, p2.z, p3.x, p3.z);
+            x3[b] = float4(p2.y, p2.w, p3.y, p3.w);
         }
         for (int r = 0; r < R; ++r) {
             device const uchar* blk = w + ulong(r0 + uint(r)) * rs + sb * 210u;
             const float d = h2f(blk + 208u) * float(((device const char*)blk)[sc_off]);
-            const uint2 ql0 = load8_a2(blk + ql_off), ql1 = load8_a2(blk + ql_off + 8u);
-            const uint2 qh0 = load8_a2(blk + qh_off), qh1 = load8_a2(blk + qh_off + 8u);
+            const ushort4 ql0 = ushort4(*(device const packed_ushort4*)(blk + ql_off));
+            const ushort4 ql1 = ushort4(*(device const packed_ushort4*)(blk + ql_off + 8u));
+            const ushort4 qh0 = ushort4(*(device const packed_ushort4*)(blk + qh_off));
+            const ushort4 qh1 = ushort4(*(device const packed_ushort4*)(blk + qh_off + 8u));
+            const ushort4 ql0h = ql0 >> 8, ql1h = ql1 >> 8, qh0h = qh0 >> 8, qh1h = qh1 >> 8;
             for (int b = 0; b < B; ++b) {
-                device const float4* px = (device const float4*)(xs[b] + xbase);
-                const float qd =
-                    dot(f4_u8(((ql0.x >> s4) & 0x0F0F0F0Fu) | (((qh0.x >> s2) & 0x03030303u) << 4)), px[0]) +
-                    dot(f4_u8(((ql0.y >> s4) & 0x0F0F0F0Fu) | (((qh0.y >> s2) & 0x03030303u) << 4)), px[1]) +
-                    dot(f4_u8(((ql1.x >> s4) & 0x0F0F0F0Fu) | (((qh1.x >> s2) & 0x03030303u) << 4)), px[2]) +
-                    dot(f4_u8(((ql1.y >> s4) & 0x0F0F0F0Fu) | (((qh1.y >> s2) & 0x03030303u) << 4)), px[3]);
-                acc[r][b] += d * (qd - 32.0f * xsum[b]);
+                float4 s =
+                    float4(as_type<half4>(((ql0 >> s4) & 0x000Fu) | (((qh0 >> s2) & 0x0003u) << 4) | 0x6400u)) * x0[b];
+                s = fma(float4(as_type<half4>(((ql0h >> s4) & 0x000Fu) | (((qh0h >> s2) & 0x0003u) << 4) | 0x6400u)),
+                        x1[b], s);
+                s = fma(float4(as_type<half4>(((ql1 >> s4) & 0x000Fu) | (((qh1 >> s2) & 0x0003u) << 4) | 0x6400u)),
+                        x2[b], s);
+                s = fma(float4(as_type<half4>(((ql1h >> s4) & 0x000Fu) | (((qh1h >> s2) & 0x0003u) << 4) | 0x6400u)),
+                        x3[b], s);
+                acc[r][b] += d * (sum4(s) - 1056.0f * xsum[b]);
             }
         }
     }
