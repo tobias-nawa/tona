@@ -97,6 +97,189 @@ static inline void gemm_body(device const uchar* w, device const float* x, devic
         for (int j = 0; j < 2; ++j) gemm_store(acc[i][j], y, P, uint2(a.r0 + mr + i * 8, mt + j * 8), m, a);
 }
 
+// Small-batch expert GEMM path (n <= 16 tokens): all 8 simdgroups split GM = 64 rows (8 rows/sg) instead of
+// idling 6/8 simdgroups on the 4-token-column split. Bit-identical to gemm_body (same K=32/kk=8 MMA order).
+template <typename T>
+static inline void gemm_body16(device const uchar* w, device const float* x, device float* y, constant GemmParams& P,
+                               GemmTg m, GemmAt a) {
+    const uint mr = a.sg * 8u;
+    simdgroup_float8x8 acc0 = make_filled_simdgroup_matrix<float, 8, 8>(0.f);
+    simdgroup_float8x8 acc1 = make_filled_simdgroup_matrix<float, 8, 8>(0.f);
+    threadgroup_barrier(mem_flags::mem_threadgroup);  // xr, yr written
+    const bool has1 = m.xr[8] >= 0;
+    for (uint k0 = 0; k0 < P.k; k0 += GK) {
+        gemm_load_w<T>(w, P, a.r0, k0, a.tid, m.ws);
+        if (a.tid < 16u * (GK / 4u)) {
+            const uint t = a.tid / (GK / 4u), q = a.tid % (GK / 4u);
+            const int row = m.xr[t];
+            const float4 v = row >= 0 ? ((device const float4*)(x + ulong(row) * P.k + k0))[q] : float4(0.f);
+            for (uint e = 0; e < 4; ++e) m.xs[(q * 4 + e) * XS + t] = v[e];
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        for (uint kk = 0; kk < GK; kk += 8) {
+            simdgroup_float8x8 wa, xb0;
+            simdgroup_load(wa, m.ws + mr * GS + kk, GS);
+            simdgroup_load(xb0, m.xs + kk * XS, XS);
+            simdgroup_multiply_accumulate(acc0, wa, xb0, acc0);
+            if (has1) {
+                simdgroup_float8x8 xb1;
+                simdgroup_load(xb1, m.xs + kk * XS + 8u, XS);
+                simdgroup_multiply_accumulate(acc1, wa, xb1, acc1);
+            }
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+    }
+    gemm_store(acc0, y, P, uint2(a.r0 + mr, 0u), m, a);
+    if (has1) gemm_store(acc1, y, P, uint2(a.r0 + mr, 8u), m, a);
+}
+
+// FP16-staged GEMM helpers for low-bit IQ* types (1-3 bpw): half the TG memory (2x occupancy) and 2x MMA throughput
+// on Apple Silicon while accumulating in FP32. Kept off for Q8_0/K-quants so synthetic 1e-4 tests stay bit-identical.
+template <typename T>
+struct GemmUseFp16 {
+    static inline bool enabled() { return false; }
+};
+template <>
+struct GemmUseFp16<IQ1S> {
+    static inline bool enabled() { return true; }
+};
+template <>
+struct GemmUseFp16<IQ1M> {
+    static inline bool enabled() { return true; }
+};
+template <>
+struct GemmUseFp16<IQ2XS> {
+    static inline bool enabled() { return true; }
+};
+template <>
+struct GemmUseFp16<IQ2XXS> {
+    static inline bool enabled() { return true; }
+};
+template <>
+struct GemmUseFp16<IQ2S> {
+    static inline bool enabled() { return true; }
+};
+template <>
+struct GemmUseFp16<IQ3XXS> {
+    static inline bool enabled() { return true; }
+};
+template <>
+struct GemmUseFp16<IQ3S> {
+    static inline bool enabled() { return true; }
+};
+
+constant constexpr uint GS_H = GK + 8;  // half stride: 40 halfs = 80 B
+constant constexpr uint XS_H = GT + 8;  // half stride: 72 halfs = 144 B
+
+struct GemmTgH {
+    threadgroup half* ws;
+    threadgroup half* xs;
+    threadgroup int* xr;
+    threadgroup int* yr;
+};
+
+template <typename T>
+static inline void gemm_load_w_h(device const uchar* w, constant GemmParams& P, uint r0, uint k0, uint tid,
+                                 threadgroup half* ws) {
+    for (uint i = tid; i < GM * GK / 8; i += GTH) {
+        const uint r = i / (GK / 8), g = i % (GK / 8);
+        float v[8];
+        if (r0 + r < P.rows)
+            RowAt<T>::dec(w, r0 + r, P.row_bytes, k0 / 8 + g, v);
+        else
+            for (int j = 0; j < 8; ++j) v[j] = 0.f;
+        threadgroup half4* dst = (threadgroup half4*)(ws + r * GS_H + g * 8);
+        dst[0] = half4(v[0], v[1], v[2], v[3]);
+        dst[1] = half4(v[4], v[5], v[6], v[7]);
+    }
+}
+
+static inline void gemm_load_x_h(device const float* x, constant GemmParams& P, uint k0, uint tid, GemmTgH m) {
+    for (uint i = tid; i < GT * GK / 4; i += GTH) {
+        const uint t = i / (GK / 4), q = i % (GK / 4);
+        const int row = m.xr[t];
+        const half4 v = row >= 0 ? half4(((device const float4*)(x + ulong(row) * P.k + k0))[q]) : half4(0.h);
+        for (uint e = 0; e < 4; ++e) m.xs[(q * 4 + e) * XS_H + t] = v[e];
+    }
+}
+
+static inline void gemm_store_h(simdgroup_float8x8 c, device float* y, constant GemmParams& P, uint2 at, GemmTgH m,
+                                GemmAt a) {
+    const uint r = at.x, j = at.y;
+    if (a.contig && r + 8 <= P.rows && m.yr[j + 7] >= 0) {
+        simdgroup_store(c, y + ulong(m.yr[j]) * P.rows + r, P.rows, ulong2(0, 0), true);
+        return;
+    }
+    threadgroup float* stage = (threadgroup float*)m.ws + a.sg * 64;
+    simdgroup_store(c, stage, 8);
+    simdgroup_barrier(mem_flags::mem_threadgroup);
+    for (uint e = a.lane; e < 64; e += 32) {
+        const int row = m.yr[j + e % 8];
+        if (r + e / 8 < P.rows && row >= 0) y[ulong(row) * P.rows + r + e / 8] = stage[e];
+    }
+    simdgroup_barrier(mem_flags::mem_threadgroup);
+}
+
+template <typename T>
+static inline void gemm_body16_h(device const uchar* w, device const float* x, device float* y, constant GemmParams& P,
+                                 GemmTgH m, GemmAt a) {
+    const uint mr = a.sg * 8u;
+    simdgroup_float8x8 acc0 = make_filled_simdgroup_matrix<float, 8, 8>(0.f);
+    simdgroup_float8x8 acc1 = make_filled_simdgroup_matrix<float, 8, 8>(0.f);
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    const bool has1 = m.xr[8] >= 0;
+    for (uint k0 = 0; k0 < P.k; k0 += GK) {
+        gemm_load_w_h<T>(w, P, a.r0, k0, a.tid, m.ws);
+        if (a.tid < 16u * (GK / 4u)) {
+            const uint t = a.tid / (GK / 4u), q = a.tid % (GK / 4u);
+            const int row = m.xr[t];
+            const half4 v = row >= 0 ? half4(((device const float4*)(x + ulong(row) * P.k + k0))[q]) : half4(0.h);
+            for (uint e = 0; e < 4; ++e) m.xs[(q * 4 + e) * XS_H + t] = v[e];
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        for (uint kk = 0; kk < GK; kk += 8) {
+            simdgroup_half8x8 wa, xb0;
+            simdgroup_load(wa, m.ws + mr * GS_H + kk, GS_H);
+            simdgroup_load(xb0, m.xs + kk * XS_H, XS_H);
+            simdgroup_multiply_accumulate(acc0, wa, xb0, acc0);
+            if (has1) {
+                simdgroup_half8x8 xb1;
+                simdgroup_load(xb1, m.xs + kk * XS_H + 8u, XS_H);
+                simdgroup_multiply_accumulate(acc1, wa, xb1, acc1);
+            }
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+    }
+    gemm_store_h(acc0, y, P, uint2(a.r0 + mr, 0u), m, a);
+    if (has1) gemm_store_h(acc1, y, P, uint2(a.r0 + mr, 8u), m, a);
+}
+
+template <typename T>
+static inline void gemm_body_h(device const uchar* w, device const float* x, device float* y, constant GemmParams& P,
+                               GemmTgH m, GemmAt a) {
+    const uint mr = (a.sg / 4) * 32, mt = (a.sg % 4) * 16;
+    simdgroup_float8x8 acc[4][2];
+    for (int i = 0; i < 4; ++i)
+        for (int j = 0; j < 2; ++j) acc[i][j] = make_filled_simdgroup_matrix<float, 8, 8>(0.f);
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    const bool busy = m.xr[mt] >= 0;
+    for (uint k0 = 0; k0 < P.k; k0 += GK) {
+        gemm_load_w_h<T>(w, P, a.r0, k0, a.tid, m.ws);
+        gemm_load_x_h(x, P, k0, a.tid, m);
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        for (uint kk = 0; busy && kk < GK; kk += 8) {
+            simdgroup_half8x8 wa[4], xb[2];
+            for (int i = 0; i < 4; ++i) simdgroup_load(wa[i], m.ws + (mr + i * 8) * GS_H + kk, GS_H);
+            for (int j = 0; j < 2; ++j) simdgroup_load(xb[j], m.xs + kk * XS_H + mt + j * 8, XS_H);
+            for (int i = 0; i < 4; ++i)
+                for (int j = 0; j < 2; ++j) simdgroup_multiply_accumulate(acc[i][j], wa[i], xb[j], acc[i][j]);
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+    }
+    for (int i = 0; i < 4 && busy; ++i)
+        for (int j = 0; j < 2; ++j) gemm_store_h(acc[i][j], y, P, uint2(a.r0 + mr + i * 8, mt + j * 8), m, a);
+}
+
 // Dense: tokens t0 ... t0 + 63 of x and y
 template <typename T>
 kernel void gemm(device const uchar* w [[buffer(0)]], device const float* x [[buffer(1)]],
@@ -109,8 +292,37 @@ kernel void gemm(device const uchar* w [[buffer(0)]], device const float* x [[bu
     gemm_body<T>(w, x, y, P, GemmTg{ws, xs, xr, yr}, GemmAt{tg.x * GM, tid, sg, lane, true});
 }
 
+struct GemmxIo {
+    device const uchar* we;
+    device const float* x;
+    device float* y;
+    device const int* perm;
+    int first, n;
+};
+
+template <typename T>
+static inline void gemmx_dispatch(GemmxIo io, constant GemmParams& P, GemmTg m, GemmAt at) {
+    if (at.tid < GT) {
+        const int s = int(at.tid) < io.n ? io.perm[io.first + int(at.tid)] : -1;
+        m.xr[at.tid] = s >= 0 ? s / int(P.xdiv) : -1;
+        m.yr[at.tid] = s;
+    }
+    if (GemmUseFp16<T>::enabled()) {
+        threadgroup half* hb = (threadgroup half*)m.ws;
+        const GemmTgH tgh{hb, hb + GM * GS_H, m.xr, m.yr};
+        if (io.n <= 16)
+            gemm_body16_h<T>(io.we, io.x, io.y, P, tgh, at);
+        else
+            gemm_body_h<T>(io.we, io.x, io.y, P, tgh, at);
+        return;
+    }
+    if (io.n <= 16)
+        gemm_body16<T>(io.we, io.x, io.y, P, m, at);
+    else
+        gemm_body<T>(io.we, io.x, io.y, P, m, at);
+}
+
 // Routed experts grouped by expert (tg.z): the tile takes slots off[e] + tg.y * 64 ... of the slot list perm
-// (moe_group); slot s reads x row s / xdiv and writes y row s, with the weights of expert e
 template <typename T>
 kernel void gemmx(device const uchar* w [[buffer(0)]], device const float* x [[buffer(1)]],
                   device float* y [[buffer(2)]], device const int* off [[buffer(3)]],
@@ -118,15 +330,30 @@ kernel void gemmx(device const uchar* w [[buffer(0)]], device const float* x [[b
                   uint3 tg [[threadgroup_position_in_grid]], uint tid [[thread_index_in_threadgroup]],
                   uint sg [[simdgroup_index_in_threadgroup]], uint lane [[thread_index_in_simdgroup]]) {
     const int first = off[tg.z] + int(tg.y * GT), n = off[tg.z + 1] - first;
-    if (n <= 0) return;  // the whole threadgroup: no expert has a tile here
-    threadgroup float ws[GM * GS], xs[GK * XS];
+    if (n <= 0) return;
+    threadgroup float tg_buf[GM * GS + GK * XS];
     threadgroup int xr[GT], yr[GT];
-    if (tid < GT) {
-        const int s = int(tid) < n ? perm[first + int(tid)] : -1;
-        xr[tid] = s >= 0 ? s / int(P.xdiv) : -1;
-        yr[tid] = s;
-    }
-    gemm_body<T>(w + ulong(tg.z) * P.ebytes, x, y, P, GemmTg{ws, xs, xr, yr}, GemmAt{tg.x * GM, tid, sg, lane, false});
+    gemmx_dispatch<T>({w + ulong(tg.z) * P.ebytes, x, y, perm, first, n}, P, {tg_buf, tg_buf + GM * GS, xr, yr},
+                      GemmAt{tg.x * GM, tid, sg, lane, false});
+}
+
+// Compacted routed-expert GEMM over glist (split = 64): avoids launching empty TGs for sparse 384-expert MoE
+template <typename T>
+kernel void gemmxg(device const uchar* w [[buffer(0)]], device const float* x [[buffer(1)]],
+                   device float* y [[buffer(2)]], device const int* off [[buffer(3)]],
+                   device const int* perm [[buffer(4)]], device const int* glist [[buffer(5)]],
+                   constant GemmParams& P [[buffer(6)]], uint2 tg [[threadgroup_position_in_grid]],
+                   uint tid [[thread_index_in_threadgroup]], uint sg [[simdgroup_index_in_threadgroup]],
+                   uint lane [[thread_index_in_simdgroup]]) {
+    const int g = glist[tg.y];
+    if (g < 0) return;
+    const uint e = uint(g & 0xffff), chunk = uint(g >> 16);
+    const int first = off[e] + int(chunk * GT), n = off[e + 1] - first;
+    if (n <= 0) return;
+    threadgroup float tg_buf[GM * GS + GK * XS];
+    threadgroup int xr[GT], yr[GT];
+    gemmx_dispatch<T>({w + ulong(e) * P.ebytes, x, y, perm, first, n}, P, {tg_buf, tg_buf + GM * GS, xr, yr},
+                      GemmAt{tg.x * GM, tid, sg, lane, false});
 }
 
 // Matrices of fewer than 16 rows (the gated reads' inject, 4 rows): a GEMM tile of 64 rows would idle 94 % of its
@@ -155,6 +382,8 @@ kernel void gemv_narrow(device const uchar* w [[buffer(0)]], device const float*
                                                            constant GemmParams&, uint2, uint, uint, uint); \
     template [[host_name("gemmx_" #T)]] kernel void gemmx<T>(device const uchar*, device const float*, device float*, \
         device const int*, device const int*, constant GemmParams&, uint3, uint, uint, uint); \
+    template [[host_name("gemmxg_" #T)]] kernel void gemmxg<T>(device const uchar*, device const float*, device float*, \
+        device const int*, device const int*, device const int*, constant GemmParams&, uint2, uint, uint, uint); \
     template [[host_name("gemv_narrow_" #T)]] kernel void gemv_narrow<T>(device const uchar*, device const float*, \
         device float*, constant GemmParams&, uint, uint, uint);
 GEMM(F32)

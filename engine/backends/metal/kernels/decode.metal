@@ -7,6 +7,20 @@ static inline uint rd32(device const uchar* p) {
     return uint(p[0]) | uint(p[1]) << 8 | uint(p[2]) << 16 | uint(p[3]) << 24;
 }
 static inline float sgn(uchar s, int k) { return (s & kmask_iq2xs[k]) ? -1.f : 1.f; }
+// Bit-exact vectorized signed 8-byte grid unpack: XOR IEEE-754 sign bit instead of 8x kmask_iq2xs branches
+static inline void put8_signed(thread float* w, uint lo_u, uint hi_u, uchar s, float db) {
+    const uint4 slo = select(uint4(0u), uint4(0x80000000u), (uint4(s) & uint4(1u, 2u, 4u, 8u)) != 0u);
+    const uint4 shi = select(uint4(0u), uint4(0x80000000u), (uint4(s) & uint4(16u, 32u, 64u, 128u)) != 0u);
+    const float4 a = as_type<float4>(as_type<uint4>(float4(as_type<uchar4>(lo_u))) ^ slo) * db;
+    const float4 b = as_type<float4>(as_type<uint4>(float4(as_type<uchar4>(hi_u))) ^ shi) * db;
+    w[0] = a.x, w[1] = a.y, w[2] = a.z, w[3] = a.w, w[4] = b.x, w[5] = b.y, w[6] = b.z, w[7] = b.w;
+}
+static inline void put8_iq1(thread float* w, ulong gr, float delta, float dl) {
+    const uint2 g2 = as_type<uint2>(gr);
+    const float4 a = (float4(as_type<char4>(g2.x)) + delta) * dl;
+    const float4 b = (float4(as_type<char4>(g2.y)) + delta) * dl;
+    w[0] = a.x, w[1] = a.y, w[2] = a.z, w[3] = a.w, w[4] = b.x, w[5] = b.y, w[6] = b.z, w[7] = b.w;
+}
 
 // group g (of 8 weights) of a row starting at p
 struct IQ2S {
@@ -17,9 +31,9 @@ struct IQ2S {
         uchar sc = b[2 + 64 + 8 + ib];
         float dl = d * (0.5f + ((sc >> (4 * (l / 2))) & 0xf)) * 0.25f;
         uint idx = b[2 + ib * 4 + l] | ((uint(b[2 + 64 + ib]) << (8 - 2 * l)) & 0x300);
-        ulong gr = iq2s_grid[idx];
+        uint2 g2 = as_type<uint2>(iq2s_grid[idx]);
         uchar s = b[2 + 32 + ib * 4 + l];
-        for (int k = 0; k < 8; ++k) w[k] = dl * float((gr >> (8 * k)) & 0xff) * sgn(s, k);
+        put8_signed(w, g2.x, g2.y, s, dl);
     }
 };
 
@@ -32,10 +46,7 @@ struct IQ3XXS {
         float db = d * (0.5f + (aux >> 28)) * 0.5f;
         uchar s = ksigns_iq2xs[(aux >> (7 * l)) & 127];
         uint g1 = iq3xxs_grid[b[2 + ib * 8 + 2 * l]], g2 = iq3xxs_grid[b[2 + ib * 8 + 2 * l + 1]];
-        for (int k = 0; k < 4; ++k) {
-            w[k] = db * float((g1 >> (8 * k)) & 0xff) * sgn(s, k);
-            w[k + 4] = db * float((g2 >> (8 * k)) & 0xff) * sgn(s, k + 4);
-        }
+        put8_signed(w, g1, g2, s, db);
     }
 };
 
@@ -52,10 +63,7 @@ struct IQ3XXSR {
         uchar s = ksigns_iq2xs[(aux >> (7 * l)) & 127];
         ushort ix = *(device const ushort*)(b + 2 * j);
         uint g1 = iq3xxs_grid[ix & 0xff], g2 = iq3xxs_grid[ix >> 8];
-        for (int k = 0; k < 4; ++k) {
-            w[k] = db * float((g1 >> (8 * k)) & 0xff) * sgn(s, k);
-            w[k + 4] = db * float((g2 >> (8 * k)) & 0xff) * sgn(s, k + 4);
-        }
+        put8_signed(w, g1, g2, s, db);
     }
 };
 
@@ -71,10 +79,7 @@ struct IQ3S {
         uint i2 = b[2 + 8 * ib + 2 * l + 1] | ((qh << (7 - 2 * l)) & 256);
         uchar s = b[2 + 64 + 8 + 4 * ib + l];
         uint g1 = iq3s_grid[i1], g2 = iq3s_grid[i2];
-        for (int k = 0; k < 4; ++k) {
-            w[k] = db * float((g1 >> (8 * k)) & 0xff) * sgn(s, k);
-            w[k + 4] = db * float((g2 >> (8 * k)) & 0xff) * sgn(s, k + 4);
-        }
+        put8_signed(w, g1, g2, s, db);
     }
 };
 
@@ -133,9 +138,9 @@ struct IQ2XXS {
         float d = h2f(b);
         uint aux = rd32(b + 2 + 8 * ib + 4);
         float db = d * (0.5f + (aux >> 28)) * 0.25f;
-        ulong gr = iq2xxs_grid[b[2 + 8 * ib + l]];
+        uint2 g2 = as_type<uint2>(iq2xxs_grid[b[2 + 8 * ib + l]]);
         uchar s = ksigns_iq2xs[(aux >> (7 * l)) & 127];
-        for (int k = 0; k < 8; ++k) w[k] = db * float((gr >> (8 * k)) & 0xff) * sgn(s, k);
+        put8_signed(w, g2.x, g2.y, s, db);
     }
 };
 
@@ -147,9 +152,9 @@ struct IQ2XS {
         uchar sc = b[66 + ib32];
         float db = d * (0.5f + float(l < 2 ? (sc & 0xf) : (sc >> 4))) * 0.25f;
         uint q = uint(b[2 + 2 * j]) | (uint(b[3 + 2 * j]) << 8);
-        ulong gr = iq2xs_grid[q & 511u];
+        uint2 g2 = as_type<uint2>(iq2xs_grid[q & 511u]);
         uchar s = ksigns_iq2xs[q >> 9];
-        for (int k = 0; k < 8; ++k) w[k] = db * float((gr >> (8 * k)) & 0xff) * sgn(s, k);
+        put8_signed(w, g2.x, g2.y, s, db);
     }
 };
 
@@ -162,8 +167,7 @@ struct IQ1S {
         float dl = d * float(2 * ((qh >> 12) & 7u) + 1);
         float delta = (qh & 0x8000u) ? -0.125f : 0.125f;
         uint idx = uint(b[2 + j]) | (((qh >> (3 * l)) & 7u) << 8);
-        ulong gr = iq1s_grid[idx];
-        for (int k = 0; k < 8; ++k) w[k] = dl * (float(char((gr >> (8 * k)) & 0xff)) + delta);
+        put8_iq1(w, iq1s_grid[idx], delta, dl);
     }
 };
 
@@ -181,8 +185,7 @@ struct IQ1M {
         const uint nib = (l & 1u) ? (qhb >> 4) : (qhb & 0xFu);
         const uint idx = uint(b[j]) | ((nib & 7u) << 8);
         const float delta = (nib & 8u) ? -0.125f : 0.125f;
-        const ulong gr = iq1s_grid[idx];
-        for (int k = 0; k < 8; ++k) w[k] = dl * (float(char((gr >> (8 * k)) & 0xff)) + delta);
+        put8_iq1(w, iq1s_grid[idx], delta, dl);
     }
 };
 
@@ -376,6 +379,8 @@ struct Rows<Q6KT, 4> {
     }
     void dec(thread const Q6KT4& f, int r, thread float* v) const { Q6KT::put(f.ql[r], f.qh[r], f.d[r], v); }
 };
+
+using XRow = device const float*;
 
 // dot products of rows r0 .. r0 + R (row stride rs bytes) with B inputs; every input load serves all R rows
 template <typename T, int B, int R>

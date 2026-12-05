@@ -63,6 +63,7 @@ public:
     uint32_t router_nans() const { return (uint32_t)nan_.i32()[0]; }
     std::function<id<MTLComputeCommandEncoder>(const char*)> split;
     bool prof_parts = false;
+    bool concurrent = false;
 
 private:
     struct AttnSlice {
@@ -88,6 +89,9 @@ private:
     }
     void ppart(Dispatch& d, const char* name) const {
         if (prof_parts && split) d.enc = split(name);
+    }
+    void bar(Dispatch& d) const {
+        if (concurrent) [d.enc memoryBarrierWithScope:MTLBarrierScopeBuffers];
     }
 
     Device& dev_;
