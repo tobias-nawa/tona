@@ -130,7 +130,12 @@ __global__ void __launch_bounds__(TPB) k_mamba_scan(MambaScanArgs a) {
     mb_store(r, st, lane);
 }
 
-// One wave per (token, group)
+struct Half4 {
+    _Float16 x, y, z, w;
+};
+
+// One wave per (token, group): single-pass float4 register-buffered path for gs <= 1024 (Bolt: gs = 1024) avoids
+// reading y/zx and computing silu_f twice, with 4x wider global loads and stores.
 __global__ void __launch_bounds__(TPB) k_mamba_norm(MambaNormArgs a) {
     const int lane = threadIdx.x % WAVE;
     const int64_t u = ((int64_t)blockIdx.x * TPB + threadIdx.x) / WAVE;
@@ -138,6 +143,36 @@ __global__ void __launch_bounds__(TPB) k_mamba_norm(MambaNormArgs a) {
     const int b = (int)(u / a.groups), g = (int)(u % a.groups), gs = a.inner / a.groups;
     const float* yb = a.y + (int64_t)b * a.inner + g * gs;
     const float* zb = a.zx + (int64_t)b * a.in_dim + g * gs;
+    if (gs <= 1024 && (gs & 127) == 0) {
+        const int vecs = gs >> 7;  // gs / (WAVE * 4), 8 on Bolt
+        const float4* yb4 = reinterpret_cast<const float4*>(yb);
+        const float4* zb4 = reinterpret_cast<const float4*>(zb);
+        float buf[32];
+        float ss = 0.0f;
+        for (int k = 0; k < vecs; ++k) {
+            const int idx = k * WAVE + lane;
+            const float4 yv = yb4[idx], zv = zb4[idx];
+            const float v0 = yv.x * silu_f(zv.x * a.in_scale);
+            const float v1 = yv.y * silu_f(zv.y * a.in_scale);
+            const float v2 = yv.z * silu_f(zv.z * a.in_scale);
+            const float v3 = yv.w * silu_f(zv.w * a.in_scale);
+            buf[4 * k + 0] = v0;
+            buf[4 * k + 1] = v1;
+            buf[4 * k + 2] = v2;
+            buf[4 * k + 3] = v3;
+            ss += v0 * v0 + v1 * v1 + v2 * v2 + v3 * v3;
+        }
+        const float scale = rsqrtf(wave_sum(ss) / (float)gs + a.eps) * a.out_scale;
+        const float4* wb4 = reinterpret_cast<const float4*>(a.w + g * gs);
+        Half4* ob4 = reinterpret_cast<Half4*>(a.o + (int64_t)b * a.inner + g * gs);
+        for (int k = 0; k < vecs; ++k) {
+            const int idx = k * WAVE + lane;
+            const float4 wv = wb4[idx];
+            ob4[idx] = {(_Float16)(buf[4 * k + 0] * scale * wv.x), (_Float16)(buf[4 * k + 1] * scale * wv.y),
+                        (_Float16)(buf[4 * k + 2] * scale * wv.z), (_Float16)(buf[4 * k + 3] * scale * wv.w)};
+        }
+        return;
+    }
     float ss = 0;
     for (int i = lane; i < gs; i += WAVE) {
         const float v = yb[i] * silu_f(zb[i] * a.in_scale);

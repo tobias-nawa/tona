@@ -11,6 +11,7 @@
 #include "backends/hip/models/nemotron_h/prefill_route_sig.h"
 #include "backends/hip/runtime/expert_parts.h"
 #include "backends/hip/runtime/mega_util.h"
+#include "base/env.h"
 
 namespace tona::gpu {
 
@@ -35,6 +36,40 @@ void PrefillRun::run_batch_ungated(uint32_t l, const MoeBufs& b, const std::vect
     const int64_t r0 = off[e0], rows = off[e1] + cnt[e1] - r0;
     launch_relu2_16({b.U, b.A16, r0, rows, ff}, st);
     gemm_q(S.down_exps->type, sd, m, st);
+}
+
+// Layered ungated MoE (Bolt): all experts of layer l are already resident in VRAM (cache slots or layer buffer l & 1),
+// so skip staging-buffer slicing and per-batch events, partition by T >= 96 for TT = 128 vs TT = 64, and fuse ReLU^2.
+void PrefillRun::moe_experts_layered_ungated(uint32_t l, const MoeBufs& b, const std::vector<int>& used) {
+    if (used.empty()) return;
+    const MoeWeights& S = M.m_.moe_weights(l);
+    const LayerCache& LC = M.cache_[l];
+    const int in = (int)S.up_exps->dims[0], ff = (int)S.up_exps->dims[1], out = (int)S.down_exps->dims[1];
+    const int32_t* cnt = M.pf_hostc_;
+    const int32_t* off = M.pf_hostc_ + route_off_word(D.max_e);
+    const int64_t rbu = row_bytes_of(S.up_exps->type, in), rbd = row_bytes_of(S.down_exps->type, ff);
+    static const int wide_thr = (int)tona::env::integer("TONA_GEMMQ_T128_MIN", 96);
+    std::vector<GemmQSeg> up_w, up_n, dn_w, dn_n;
+    for (int e : used) {
+        const uint8_t* w = res[l & 1][e];
+        const GemmQSeg su{
+            b.xg + (size_t)off[e] * in, w + LC.off_up, b.U + (size_t)off[e] * ff, cnt[e], ff, in, in, ff, rbu};
+        const GemmQSeg sd{
+            b.A16 + (size_t)off[e] * ff, w + LC.off_down, b.O + (size_t)off[e] * out, cnt[e], out, ff, ff, out, rbd};
+        const bool wide = wide_thr > 0 && cnt[e] >= wide_thr;
+        (wide ? up_w : up_n).push_back(su);
+        (wide ? dn_w : dn_n).push_back(sd);
+    }
+    auto run_segs = [&](uint32_t ty, const std::vector<GemmQSeg>& v) {
+        if (!v.empty()) gemm_q(ty, v.data(), (int)v.size(), st);
+    };
+    run_segs(S.up_exps->type, up_w);
+    run_segs(S.up_exps->type, up_n);
+    const int last_e = used.back();
+    const int64_t total_rows = (int64_t)off[last_e] + cnt[last_e];
+    if (total_rows > 0) launch_relu2_16({b.U, b.A16, 0, total_rows, ff}, st);
+    run_segs(S.down_exps->type, dn_w);
+    run_segs(S.down_exps->type, dn_n);
 }
 
 // Router and the shared expert's first half while the CPU reads the counts; returns the latent input in b.A16 (f16)
@@ -67,7 +102,11 @@ void PrefillRun::moe_latent(uint32_t l, int j) {
     // The sum in the latent space (f16, in xg: the experts are done with it), back to the full width, plus the shared
     // expert
     launch_moe_sum_latent({b.O, b.rowmap, b.sw, b.xg, n, lat, ne}, st);
-    gemmq_out(F.lat_up, b.xg, lat, B.y, d, n);
+    static const bool out_fp8 = env::integer("TONA_BOLT_OUT_FP8", 1) != 0;
+    if (out_fp8)
+        gemmq(F.lat_up, b.xg, lat, B.y, d, n);
+    else
+        gemmq_out(F.lat_up, b.xg, lat, B.y, d, n);
     launch_add_into(B.y, b.sho, (int64_t)n * d, st);
 }
 

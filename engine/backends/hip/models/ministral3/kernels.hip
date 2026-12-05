@@ -107,7 +107,7 @@ __global__ void k_m3_rope_kv(RopeKvArgs a) {
     const int h = blockIdx.x;
     const int t = blockIdx.y;
     const int i = threadIdx.x;  // 0 .. hd/2 - 1
-    const int64_t pos = a.pos0 + t;
+    const int64_t pos = (a.pos_dev ? *a.pos_dev : a.pos0) + t;
     const int half = a.n_rot / 2;
     const bool is_q = h < a.nh;
     float q_scale = 1.0f;
@@ -253,7 +253,7 @@ __global__ void __launch_bounds__(256) k_m3_rope_kv_shared(RopeKvArgs a) {
     __shared__ float cs[128], sn[128];
     const int t = (int)blockIdx.x;
     const int tid = (int)threadIdx.x;
-    const int64_t pos = a.pos0 + t;
+    const int64_t pos = (a.pos_dev ? *a.pos_dev : a.pos0) + t;
     const int half = a.n_rot / 2, pairs = a.hd / 2;
     if (tid < half) {
         const double ang = (double)pos * a.inv_freq[tid];
@@ -382,7 +382,7 @@ void launch_add_rmsnorm_fp8(const AddRmsNormFp8Args& a, hipStream_t st) {
 }
 
 void launch_rope_kv(const RopeKvArgs& a, hipStream_t st) {
-    if (a.nt > 1 && a.hd % 2 == 0 && a.n_rot <= 256) {
+    if ((a.nt > 1 || a.pos_dev != nullptr) && a.hd % 2 == 0 && a.n_rot <= 256) {
         k_m3_rope_kv_shared<<<a.nt, 256, 0, st>>>(a);
         return;
     }

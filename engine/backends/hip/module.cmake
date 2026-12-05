@@ -37,6 +37,7 @@ if(DEFINED ENV{ROCM_PATH} AND DEFINED ENV{TONA_HIPCXX})
         ${CMAKE_CURRENT_LIST_DIR}/runtime/inkling/visit.hip
         ${CMAKE_CURRENT_LIST_DIR}/runtime/inkling/backend.hip
         ${CMAKE_CURRENT_LIST_DIR}/models/ministral3/kernels.hip
+        ${CMAKE_CURRENT_LIST_DIR}/models/ministral3/decode_kernels.hip
         ${CMAKE_CURRENT_LIST_DIR}/models/ministral3/prefill_fattn.hip
         ${CMAKE_CURRENT_LIST_DIR}/models/ministral3/forward.hip
         ${CMAKE_CURRENT_LIST_DIR}/models/ministral3/backend.hip
