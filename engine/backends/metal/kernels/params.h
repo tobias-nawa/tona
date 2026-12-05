@@ -246,7 +246,7 @@ struct KolibriNormParams {
 };
 
 struct KolibriSlideParams {
-    uint nh, nkv, hd, win, rcap, pos0, nb;
+    uint nh, nkv, hd, win, rcap, pos0, nb, parts;
     float scale;
 };
 
@@ -255,8 +255,12 @@ struct KolibriKvPackParams {
 };
 
 struct KolibriSparseParams {
-    uint nh, nkv, n_route, pos0, nb, topk, pblk, pblks, max_blk, max_ctx, max_cells;
+    uint nh, nkv, n_route, pos0, nb, topk, pblk, pblks, max_blk, max_ctx, max_cells, parts;
     float inv, scale;
+};
+
+struct KolibriJoinParams {
+    uint nh, nb, parts;
 };
 
 // Inkling-2-Mini (inkling2_loop) kernels (kernels/inkling.metal)

@@ -167,6 +167,25 @@ struct IQ1S {
     }
 };
 
+// IQ1_M (ggml type 29): 56 bytes per 256 weights; super-scale f16 sits in the 4 high nibbles of scales[0..3].
+struct IQ1M {
+    static void dec(device const uchar* p, uint g, thread float* w) {
+        device const uchar* b = p + (g / 32) * 56;
+        const ushort4 sc = ushort4(*(device const packed_ushort4*)(b + 48));
+        const ushort s16 = (sc[0] >> 12) | ((sc[1] >> 8) & 0x00F0u) | ((sc[2] >> 4) & 0x0F00u) | (sc[3] & 0xF000u);
+        const float d = float(as_type<half>(s16));
+        const uint j = g % 32, ib = j / 4, l = j % 4;
+        const uint sh = 6u * (ib & 1u) + 3u * (l >> 1);
+        const float dl = d * float(2u * ((uint(sc[ib >> 1]) >> sh) & 7u) + 1u);
+        const uint qhb = uint(b[32 + 2 * ib + (l >> 1)]);
+        const uint nib = (l & 1u) ? (qhb >> 4) : (qhb & 0xFu);
+        const uint idx = uint(b[j]) | ((nib & 7u) << 8);
+        const float delta = (nib & 8u) ? -0.125f : 0.125f;
+        const ulong gr = iq1s_grid[idx];
+        for (int k = 0; k < 8; ++k) w[k] = dl * (float(char((gr >> (8 * k)) & 0xff)) + delta);
+    }
+};
+
 // NVFP4 (ggml type 40): blocks of 64 weights in 36 bytes, a UE4M3 scale per sub-block of 16, then 32 bytes of E2M1
 // codes; byte j of a sub-block holds weight j in its low and weight j + 8 in its high nibble (model/quant.cpp
 // deq_nvfp4). The codes are doubled and the scale halved, as there; the tensor's own scale is applied after the

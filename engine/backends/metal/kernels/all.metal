@@ -29,6 +29,7 @@ using namespace metal;
 #include "dflash.metal"
 #include "lilicorr.metal"
 #include "kolibri.metal"
+#include "kolibri_attn.metal"
 #include "inkling.metal"
 #include "dspark.metal"
 #include "ministral3.metal"

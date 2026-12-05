@@ -19,7 +19,7 @@ set_property(GLOBAL APPEND PROPERTY TONA_BACKEND_LIBS tona_backend_metal)
 
 set(TONA_METAL_KERNELS all.metal params.h decode.metal matvec.metal matvec_mma.metal gemm.metal moe_table.metal ops.metal deltanet.metal qsa.metal qsa_prefill.metal moe.metal
     ple.metal mtp_pick.metal dense.metal attend_group.metal attend_prefill.metal mamba2.metal dflash.metal
-    lilicorr.metal kolibri.metal inkling.metal dspark.metal ministral3.metal)
+    lilicorr.metal kolibri.metal kolibri_attn.metal inkling.metal dspark.metal ministral3.metal)
 list(TRANSFORM TONA_METAL_KERNELS PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/kernels/)
 set(TONA_METAL_GEN ${CMAKE_CURRENT_BINARY_DIR}/metal-gen)
 add_custom_command(

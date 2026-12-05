@@ -6,6 +6,7 @@
 #include <string>
 
 #include "backends/metal/kernels/params.h"
+#include "base/env.h"
 #include "base/nan_guard.h"
 #include "core/host_logits.h"
 #include "core/memory/snap_layout.h"
@@ -65,6 +66,10 @@ Runner::Runner(Device& dev, Weights& w, const Kolibri1Model& m, int64_t max_ctx,
       vocab_(m.hp().vocab),
       chunk_(chunk) {
     logits_ = dev.floats((uint64_t)BMAX * backend::SMAX * vocab_);
+    if (env::flag("TONA_METAL_PROFILE")) {
+        prof_ = std::make_unique<Profiler>(dev);
+        pass_.prof_parts = true;
+    }
     for (int i = 0; i < seqs; i++) {
         slots_.push_back(std::make_unique<Slot>());
         slots_.back()->st = pass_.make_state();
@@ -80,16 +85,29 @@ void Runner::use(int s) {
     cur_ = s;
 }
 
+void Runner::profiled(State& st, const PassIn& in) {
+    pass_.split = [this](const char* name) { return prof_->next(name); };
+    pass_.begin(prof_->next("embed"), in);
+    for (uint32_t l = 0; l < pass_.layers(); l++) pass_.layer(nil, st, in, l);
+    pass_.finish(prof_->next("lm_head"), in);
+    prof_->end();
+    pass_.split = nullptr;
+}
+
 void Runner::run(Slot& s, const int32_t* tok, int nb, const Buf& logits) {
     @autoreleasepool {
-        id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
-        id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
         const PassIn in{tok, nb, s.pos, logits, false, nullptr, 0};
-        pass_.begin(enc, in);
-        for (uint32_t l = 0; l < pass_.layers(); l++) pass_.layer(enc, s.st, in, l);
-        pass_.finish(enc, in);
-        [enc endEncoding];
-        finish(cb);
+        if (prof_) {
+            profiled(s.st, in);
+        } else {
+            id<MTLCommandBuffer> cb = [dev_.queue() commandBuffer];
+            id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+            pass_.begin(enc, in);
+            for (uint32_t l = 0; l < pass_.layers(); l++) pass_.layer(enc, s.st, in, l);
+            pass_.finish(enc, in);
+            [enc endEncoding];
+            finish(cb);
+        }
     }
     const uint32_t n = pass_.router_nans();
     nans_ += n;
@@ -200,7 +218,11 @@ void Runner::nll_of(const int32_t* next, int t0, int n, float* out) {
 
 void Runner::prefill_chunk(Slot& s, const int32_t* tok, int nb, std::vector<float>* nll, size_t at, int64_t total) {
     @autoreleasepool {
-        by_layer(s.st, PassIn{tok, nb, s.pos, Buf{}, true});
+        const PassIn in{tok, nb, s.pos, Buf{}, true};
+        if (prof_)
+            profiled(s.st, in);
+        else
+            by_layer(s.st, in);
     }
     const uint32_t n = pass_.router_nans();
     nans_ += n;
